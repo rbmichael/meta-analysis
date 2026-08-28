@@ -1,0 +1,209 @@
+# Keeps the `offline` branch in lockstep with `main`, hands-off.
+#
+# offline is a pure derivative of main: main's tree (minus .github) plus the
+# three artifacts build-offline.mjs generates. Nothing on it is hand-edited, so
+# this rebuilds the tree from scratch instead of merging — index.html can never
+# throw a merge conflict, and modulepreload/CDN changes on main are picked up
+# automatically.
+#
+# Two notes on GITHUB_TOKEN, both load-bearing:
+#   * A push made with GITHUB_TOKEN cannot create or update files under
+#     .github/workflows — hence the "restore offline's own .github" dance below.
+#   * A push made with GITHUB_TOKEN does not trigger other workflows, so
+#     release-offline.yml (which lives on the offline branch and fires on push)
+#     will NOT run for these commits. That is why the release is published here.
+
+name: Sync offline bundle
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 4 * * 0'      # Sunday 04:00 UTC — safety net for missed pushes
+  workflow_dispatch:
+
+concurrency:
+  group: offline-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  issues: write
+
+jobs:
+  sync:
+    name: Rebuild offline from main
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # ── Gate ────────────────────────────────────────────────────────────────
+      # Never publish a bundle built from a red main: the release asset is what
+      # end users download. On failure the branch is left exactly as it was.
+      - name: Test suite
+        id: gate
+        continue-on-error: true
+        run: |
+          node scripts/run_tests.mjs
+          node scripts/diff_benchmarks.mjs
+
+      - name: Open an issue when the gate fails
+        if: steps.gate.outcome == 'failure'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = 'Offline sync blocked: main is failing its test suite';
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const body = [
+              `The offline branch was **not** rebuilt: \`node scripts/run_tests.mjs\` or`,
+              `\`node scripts/diff_benchmarks.mjs\` failed on \`main@${context.sha.slice(0, 7)}\`.`,
+              '',
+              `The offline branch and the \`offline-latest\` release still hold the last good build.`,
+              `They will catch up automatically on the next green push to main.`,
+              '',
+              `Failing run: ${run}`,
+            ].join('\n');
+
+            const { data: open } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner, repo: context.repo.repo, state: 'open',
+            });
+            const existing = open.find(i => i.title === title);
+            if (existing) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner, repo: context.repo.repo,
+                issue_number: existing.number, body,
+              });
+              core.info(`Commented on existing issue #${existing.number}`);
+            } else {
+              const { data: created } = await github.rest.issues.create({
+                owner: context.repo.owner, repo: context.repo.repo, title, body,
+              });
+              core.info(`Opened issue #${created.number}`);
+            }
+
+      - name: Fail the run when the gate fails
+        if: steps.gate.outcome == 'failure'
+        run: exit 1
+
+      # ── Is offline already current? ─────────────────────────────────────────
+      # .offline-source records the main commit the branch was built from, so a
+      # scheduled run with no new commits is a clean no-op: no empty commit, no
+      # republished release.
+      - name: Inspect offline branch
+        id: state
+        run: |
+          set -euo pipefail
+          MAIN_SHA=$(git rev-parse HEAD)
+          echo "main_sha=$MAIN_SHA" >> "$GITHUB_OUTPUT"
+
+          if git ls-remote --exit-code --heads origin offline >/dev/null 2>&1; then
+            git fetch --no-tags origin offline
+            PREV=$(git show origin/offline:.offline-source 2>/dev/null | tr -d '[:space:]' || true)
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            PREV=""
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "offline branch does not exist yet — it will be created"
+          fi
+
+          if [ "$PREV" = "$MAIN_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+            echo "offline already built from $MAIN_SHA — nothing to do"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "offline built from ${PREV:-<unknown>}; main is now $MAIN_SHA"
+          fi
+
+      # ── Rebuild ─────────────────────────────────────────────────────────────
+      - name: Rebuild offline branch
+        id: rebuild
+        if: steps.state.outputs.current != 'true'
+        env:
+          MAIN_SHA: ${{ steps.state.outputs.main_sha }}
+          OFFLINE_EXISTS: ${{ steps.state.outputs.exists }}
+        run: |
+          set -euo pipefail
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if [ "$OFFLINE_EXISTS" = "true" ]; then
+            git checkout -B offline origin/offline
+          else
+            git checkout -B offline "$MAIN_SHA"
+          fi
+
+          # Replace the tracked tree wholesale with main's. Untracked paths
+          # (node_modules from npm ci) survive, so no reinstall is needed.
+          git rm -rqf --ignore-unmatch .
+          git checkout "$MAIN_SHA" -- .
+
+          # ...but keep offline's own .github: GITHUB_TOKEN is not allowed to
+          # push changes to workflow files, so main's copies must not land here.
+          git rm -rqf --ignore-unmatch .github
+          if [ "$OFFLINE_EXISTS" = "true" ]; then
+            git checkout HEAD -- .github 2>/dev/null || true
+          fi
+
+          echo "$MAIN_SHA" > .offline-source
+          node build-offline.mjs
+
+          git add -A
+          git add -f bundle.js lib .offline-source
+
+          if git diff --cached --quiet; then
+            echo "rebuild produced no changes"
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          git commit \
+            -m "Rebuild offline from main@${MAIN_SHA:0:7}" \
+            -m "Generated by .github/workflows/offline-sync.yml from ${MAIN_SHA}."
+          git push origin offline
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+
+      # ── Publish ─────────────────────────────────────────────────────────────
+      - name: Package offline zip
+        if: steps.rebuild.outputs.pushed == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp index.html bundle.js dist/
+          cp -r css lib dist/
+          cd dist && zip -rq ../fosma-offline.zip .
+
+      - name: Publish release
+        if: steps.rebuild.outputs.pushed == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: offline-latest
+          name: Offline bundle (latest)
+          body: |
+            Pre-built offline version — download, unzip, open `index.html`.
+            No server, no internet, no install required.
+
+            Built from `main@${{ steps.state.outputs.main_sha }}`.
+          files: fosma-offline.zip
+          make_latest: true
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Offline sync"
+            echo ""
+            echo "- main: \`${{ steps.state.outputs.main_sha }}\`"
+            echo "- gate: ${{ steps.gate.outcome }}"
+            echo "- rebuilt: ${{ steps.rebuild.outputs.pushed || 'no' }}"
+          } >> "$GITHUB_STEP_SUMMARY"
