@@ -195,7 +195,8 @@ jobs:
 
             Built from `main@${{ steps.state.outputs.main_sha }}`.
           files: fosma-offline.zip
-          make_latest: true
+          # "Latest" belongs to the versioned releases published by release.yml.
+          make_latest: false
 
       - name: Summary
         if: always()

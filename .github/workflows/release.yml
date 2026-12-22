@@ -1,0 +1,132 @@
+# Publishes a versioned release, hands-off.
+#
+# The trigger is the version in package.json: when a push to main carries a
+# version that has no GitHub release yet, this tests it, builds the offline zip,
+# and publishes v<version> with the matching CHANGELOG.md section as its notes.
+# Every other push is a no-op. To cut a release, see "Releasing" in CONTRIBUTING.md.
+#
+# Publishing also makes Zenodo archive the release and mint a DOI. That is
+# permanent, hence the version and changelog checks before anything is published.
+#
+# If the tag already exists, the release is built from the tag, not from main.
+
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Publish release if the version is new
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Is this version already released?
+        id: check
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "$VERSION is not a plain x.y.z version — nothing to release"
+            exit 0
+          fi
+
+          # List rather than view, so an API failure stops the job instead of
+          # looking like "not released yet".
+          TAGS=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+          if grep -qxF "$TAG" <<< "$TAGS"; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "$TAG is already released — nothing to do"
+            exit 0
+          fi
+
+          echo "new=true" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            git checkout -q "$TAG"
+            echo "building from existing tag $TAG"
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Check version references and extract release notes
+        if: steps.check.outputs.new == 'true'
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          FAIL=0
+          need() {
+            grep -qF "$2" "$1" || { echo "::error file=$1::expected \"$2\""; FAIL=1; }
+          }
+          need package.json "\"version\": \"$VERSION\""
+          # Whole line, so the file's own "cff-version:" cannot match.
+          grep -qxF "version: $VERSION" CITATION.cff \
+            || { echo "::error file=CITATION.cff::expected \"version: $VERSION\""; FAIL=1; }
+          need README.md    "(Version $VERSION)"
+          need README.md    "{$VERSION}"
+          need index.html   "Version $VERSION ·"
+          need index.html   "(Version $VERSION)"
+
+          # The section between this version's heading and the next one.
+          awk -v h="## [$VERSION]" '
+            index($0, h) == 1 { on = 1; next }
+            /^## \[/          { on = 0 }
+            on && $0 != "---" { print }
+          ' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "::error file=CHANGELOG.md::no notes under \"## [$VERSION]\""
+            FAIL=1
+          fi
+          exit "$FAIL"
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.new == 'true'
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Test suite
+        if: steps.check.outputs.new == 'true'
+        run: |
+          npm ci
+          node scripts/run_tests.mjs
+          node scripts/diff_benchmarks.mjs
+
+      - name: Build offline zip
+        if: steps.check.outputs.new == 'true'
+        run: |
+          set -euo pipefail
+          node build-offline.mjs
+          mkdir -p "$RUNNER_TEMP/dist"
+          cp index.html bundle.js "$RUNNER_TEMP/dist/"
+          cp -r css lib "$RUNNER_TEMP/dist/"
+          cd "$RUNNER_TEMP/dist" && zip -rq ../fosma-offline.zip .
+
+      - name: Publish
+        if: steps.check.outputs.new == 'true'
+        env:
+          TAG: ${{ steps.check.outputs.tag }}
+          SHA: ${{ steps.check.outputs.sha }}
+        run: |
+          gh release create "$TAG" "$RUNNER_TEMP/fosma-offline.zip" \
+            --target "$SHA" --title "$TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md" --latest
