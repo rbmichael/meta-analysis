@@ -60,7 +60,7 @@ const ref = JSON.parse(readFileSync(fileURLToPath(new URL('../benchmark_referenc
 // Phase 5 (audit 2026-05-29):
 //   default   ±0.0001  — R reports 6–8 dp; after updating benchmarks.js to 5dp this is achievable
 //   tau2      1% rel   — COR/PHI/all others match R at < 0.01% once expected values are at 5dp
-//   I2        ±0.1     — Q-based vs τ²-based formula divergence; see F-06/F-29
+//   I2        ±0.1     — same τ²-based formula as metafor, so a mismatch is a real difference; see F-29
 //   vhDelta   5% rel   — VH-A/B/D converge cleanly; VH-C excluded (jsOnly)
 //   vhLRT     5% rel   — all VH LRT values match R within 5%
 //   betaDelta 20% rel  — BETA model se_mu: Hessian curvature differs between JS and R at same MLE (F-10/F-33)

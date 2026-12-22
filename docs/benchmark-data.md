@@ -2064,70 +2064,60 @@ purely an optimizer sensitivity issue, not a constraint boundary artefact.
 
 ### I² formula convention (F-29)
 
-The app and metafor use **different I² formulas** throughout all analysis types.
-This is a deliberate convention difference, not a bug.
-
-**App formula (Q-based, Higgins & Thompson 2002):**
-
-    I² = max(0, (Q − (k−1)) / Q) × 100
-
-- Q is Cochran's heterogeneity statistic, df = k−1.
-- This formula is used consistently for all τ² estimators (REML, DL, ML, HS, …).
-- Recommended in the Cochrane Handbook for Systematic Reviews; widely used in
-  clinical meta-analysis.
-
-**metafor formula (τ²-based, Nakagawa & Santos 2012 / Higgins et al. 2019):**
+`meta()` and metafor use the **same τ²-based I² formula** for every τ² estimator:
 
     I² = τ² / (τ² + ṽ) × 100
 
-- ṽ = typical within-study variance = (k−1) / (Σwᵢ − Σwᵢ²/Σwᵢ).
-- This formula is the default in metafor (`res$I2`).
+- ṽ = typical within-study variance = (k−1) / (Σwᵢ − Σwᵢ²/Σwᵢ), with FE weights wᵢ = 1/vᵢ.
+- For DL, when Q > k−1, this is algebraically identical to the Q-based formula
+  `(Q − (k−1)) / Q × 100`. For other estimators the two can differ widely (by up
+  to ~21 pp for the ML benchmark), because τ² is no longer the DL estimate.
+- `metaMH()` / `metaPeto()` (binary.js) and GOSH (gosh.js) are fixed-effect
+  paths with no τ², and use the Q-based formula.
 
-**Divergence magnitude:**
-
-| Estimator | Max observed Δ(I²) |
-|-----------|--------------------|
-| DL        | < 1 pp             |
-| REML      | < 3 pp             |
-| ML        | up to ~21 pp       |
-
-The ML divergence is large because ML systematically underestimates τ²,
-producing a lower τ²-based I² while the Q-statistic (which is not directly
-affected by the estimator) yields a higher value.
+**Observed agreement:** computing I² with `meta()` for every benchmark that has a
+stored R value (DL, REML, ML, HE, PM, HS, SJ) gives a largest difference of
+0.004 pp. The HS and SJ reference values come from a manual calculation of the
+formula above in `generate.R`, not from `res$I2`.
 
 **diff_benchmarks.mjs tolerance:** `I2` uses `approxEqual(..., 'I2')` with an
-absolute tolerance of ±0.1 (pp). This covers the DL and REML cases. ML is not
-cross-validated for I² because the divergence is structural (different formulas),
-not a numerical approximation error.
+absolute tolerance of ±0.1 (pp). A mismatch is a real difference, not a formula
+convention, and should be investigated.
 
 **Citation:** Higgins & Thompson (2002) *Statistics in Medicine* 21:1539–1558,
-eq. (9). For the τ²-based alternative: Nakagawa & Santos (2012) *Methods in
-Ecology and Evolution* 3:133–142.
+eqs. (6) and (9).
 
 ### BETA selection model se_mu Hessian divergence (F-33)
 
-The BETA selection model (`veveaHedges` with `modelType="beta"`) estimates a
-location parameter μ. The standard error of μ is derived from the observed
-information matrix (negative Hessian of the log-likelihood at the MLE).
+The BETA selection model (`betaSelModel()` in selection.js) estimates a location
+parameter μ. Its standard error comes from the inverse of a numerical Hessian of
+the negative log-likelihood at the MLE.
 
-**Source of divergence:** JS uses a numerical Hessian (finite-differences with
-step `h = 1e-5 × max(|θ|, 1)`). metafor uses its own numerical Hessian with
-different step size and parametrization. For the BETA model the log-likelihood
-surface near the MLE is sharply curved with respect to μ, so small differences
-in step size produce noticeable differences in the observed information.
+**Observed magnitude (BETA-1, BCG OR, two-sided):** JS gives se_mu = 0.310 and
+metafor 4.8.0 gives 0.153, about half. The benchmark values for μ, τ², a, b and
+the LRT agree.
 
-**Observed magnitude:** Δ(se_mu) / se_mu up to ~15% across test datasets.
-The point estimate μ itself matches to < 0.01%.
+**Source of divergence:** metafor's value is numerically unstable here. With the
+estimates and log-likelihood unchanged, changing only its `numDeriv` settings
+(`control=list(hessianCtrl=...)`) moves se_mu from 0.153 (default) to `NA`
+(r=4, d=0.01), and `htransf=TRUE` gives 0.098. A likely reason, not proven, is
+that error in metafor's numerical integration (default `rel.tol` ≈ 1.2e-4) is
+amplified by differentiating twice.
+
+The JS value was checked separately (2026-12-23) with a different integration
+scheme: se_mu = 0.310 at Hessian steps from 3e-4 to 1e-2, and the profile
+likelihood implies 0.30–0.33. The expected value in benchmarks.js is therefore
+the JS one.
 
 **diff_benchmarks.mjs tolerance:** `se_mu` for the BETA model uses
-`approxEqual(..., 'betaDelta')` with 20% relative tolerance. This covers the
-observed range while still catching regressions that move se_mu by more than 20%.
+`approxEqual(..., 'betaDelta')`, which allows 20% of max(|expected|, 1). For
+values below 1 that is ±0.20 absolute, so it covers the 0.157 gap but is a weak
+regression check. `tests.js` checks the JS value to within
+`max(0.05, 0.6 × |expected|)`.
 
-**Impact on inference:** se_mu feeds the confidence interval for μ. A 15%
-difference in se_mu shifts the CI boundary by ~0.15 × z_α × se_mu. For typical
-values this is < 0.02 on the log-odds scale — unlikely to affect qualitative
-conclusions. The divergence is accepted pending a shared closed-form Hessian
-implementation.
+**Impact on inference:** the JS confidence interval for μ is about twice as wide
+as metafor's on this dataset, which can change conclusions. Do not adjust the JS
+value to match metafor's.
 
 ### META_REGRESSION_BENCHMARKS — R-verified with one documented QE difference
 
@@ -2265,24 +2255,13 @@ Blocks RVE-MoM-1 and RVE-MoM-2 use `robu(..., modelweights="HIER", small=FALSE)`
 
 ### I² in RVE output (F-06)
 
-The app reports I² alongside RVE results. The value is computed using the same
-Q-based formula as the underlying `meta()` call:
+`rvePooled()` does not compute an I². The I² shown in the results comes from the
+standard `meta()` fit on the same studies, which uses the τ²-based formula
+(see "I² formula convention (F-29)" above) and ignores clustering.
 
-    I² = max(0, (Q − (k−1)) / Q) × 100
-
-where Q is from the RE fit with the composite within-cluster variance.
-
-metafor's `robust()` function does not report I² directly in the robustified
-output. When comparing via `res$I2` after a `rma()` + `robust()` call, metafor
-uses the τ²-based formula `τ²/(τ²+ṽ)` (same convention as for standard RE).
-
-Because the Q-based and τ²-based formulas diverge (see I² formula convention
-section below), the I² value shown alongside RVE results is not directly
-comparable to any single metafor field. The `generate.R` RVE blocks do not
-store `I2` in `BENCH`, so `diff_benchmarks.mjs` does not compare it.
-
-This is the same convention difference documented in the I² section below;
-it applies equally to the RVE code path.
+It is therefore comparable to `res$I2` from a plain `rma()` fit with the same τ²
+estimator, but it is not an RVE-specific statistic. The `generate.R` RVE blocks
+do not store `I2` in `BENCH`, so `diff_benchmarks.mjs` does not compare it.
 
 ---
 
@@ -2414,9 +2393,10 @@ Distinct from DL which uses `c = Σwᵢ − Σwᵢ²/Σwᵢ` as denominator.
 τ²⁽ᵗ⁺¹⁾ = [(k−1)·Σwᵢ*(yᵢ−ȳ*)² / (Σwᵢ*)²] + 1/k·Σ(1/wᵢ*²) − 1/(Σwᵢ*²)
 where wᵢ* = 1/(vᵢ + τ²⁽ᵗ⁾). Matches Sidik & Jonkman (2005) equation (6).
 
-**I² note:** BENCH stores τ²-based I² (formula: τ²/(τ²+σ²) where σ²=(k−1)/c) to match
-the JS `computeI2()` function. metafor computes Q-based I² for HS/SJ; these diverge by
-~10 pp for the k=3 test dataset.
+**I² note:** BENCH stores τ²-based I² (τ²/(τ²+σ²) where σ²=(k−1)/c), as computed by
+`meta()`. metafor uses the same formula for HS and SJ, but its I² still differs
+because its τ² differs (see above). For the k=3 test dataset, the app gives
+47.1% for HS and 45.8% for SJ; metafor gives 35.7% and 58.7%.
 
 ---
 
