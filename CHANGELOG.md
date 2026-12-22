@@ -6,16 +6,27 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.1.0] — 2026-12-23
+
+Results for Ratio of Means (ROM) and Coefficient of Variation Ratio (CVR) differ slightly from
+1.0.0. No other effect type or analysis method changed.
 
 ### Changed
 - **ROM and CVR now include the full small-sample bias correction** (Lajeunesse 2015; Senior et al. 2020),
   matching the default in metafor 5.0-1 and later. Estimates for these two effect types change slightly;
   variances do not. The CVR estimator previously corrected only the log-SD bias.
 - `benchmark_reference.json` regenerated with metafor 5.2.1.
+- Citations use the all-versions Zenodo DOI (`10.5281/zenodo.20470389`).
+
+### Added
+- The `offline` branch and its download are rebuilt automatically on every push to `main`.
+- DOCX/HTML export integration tests and export wiring checks.
+- About page: author, citation and keyboard-shortcut sections; RVE CR2/CR3 limitation documented.
 
 ### Fixed
 - `scripts/generate.R` writes `benchmark_reference.json` to the repo root from any working directory.
+- Benchmark docs: corrected the explanations of I² and the beta selection model `se_mu`.
+- README offline download link points to the offline bundle instead of the latest release.
 
 ---
 

@@ -1,10 +1,10 @@
 cff-version: 1.2.0
 message: "If you use this software in published work, please cite it as below."
 title: "Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool"
-version: 1.0.0
-date-released: 2026-05-31
+version: 1.1.0
+date-released: 2026-12-23
 license: MIT
-doi: 10.5281/zenodo.20470390
+doi: 10.5281/zenodo.20470389
 url: "https://github.com/rbmichael/meta-analysis"
 repository-code: "https://github.com/rbmichael/meta-analysis"
 authors:

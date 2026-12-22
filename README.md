@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/rbmichael/meta-analysis/actions/workflows/test.yml/badge.svg)](https://github.com/rbmichael/meta-analysis/actions/workflows/test.yml)
 
-[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.20470390.svg)](https://doi.org/10.5281/zenodo.20470390)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.20470389.svg)](https://doi.org/10.5281/zenodo.20470389)
 
 A browser-based meta-analysis tool. No installation, no server, no dependencies beyond a modern browser. All computation runs locally in JavaScript.
 
@@ -250,7 +250,7 @@ npx serve .
 
 **Option 3 — Fully offline (no server, no internet required):**
 
-The easiest path is to download the pre-built zip from the [latest release](https://github.com/rbmichael/meta-analysis/releases/latest), unzip it, and open `index.html` directly in a browser — no installation, server, or internet connection needed.
+The easiest path is to download the pre-built zip from the [offline release](https://github.com/rbmichael/meta-analysis/releases/tag/offline-latest), unzip it, and open `index.html` directly in a browser — no installation, server, or internet connection needed.
 
 Alternatively, clone the `offline` branch directly:
 
@@ -332,7 +332,9 @@ git checkout offline
 
 If you use FOSMA in published work, please cite:
 
-> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.0.0). Zenodo. https://doi.org/10.5281/zenodo.20470390
+> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.1.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
+
+This DOI covers all versions and resolves to the latest. To cite one exact version, use its own DOI from the Zenodo page (v1.0.0: `10.5281/zenodo.20470390`).
 
 BibTeX:
 
@@ -341,10 +343,10 @@ BibTeX:
   author    = {Michael, R. B.},
   title     = {Free and Open-Source Meta-Analysis ({FOSMA}): a browser-based meta-analysis tool},
   year      = {2026},
-  version   = {1.0.0},
+  version   = {1.1.0},
   publisher = {Zenodo},
-  doi       = {10.5281/zenodo.20470390},
-  url       = {https://doi.org/10.5281/zenodo.20470390}
+  doi       = {10.5281/zenodo.20470389},
+  url       = {https://doi.org/10.5281/zenodo.20470389}
 }
 ```
 
