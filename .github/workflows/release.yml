@@ -53,7 +53,7 @@ jobs:
 
           # List rather than view, so an API failure stops the job instead of
           # looking like "not released yet".
-          TAGS=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+          TAGS=$(gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName')
           if grep -qxF "$TAG" <<< "$TAGS"; then
             echo "new=false" >> "$GITHUB_OUTPUT"
             echo "$TAG is already released — nothing to do"
@@ -127,6 +127,19 @@ jobs:
           TAG: ${{ steps.check.outputs.tag }}
           SHA: ${{ steps.check.outputs.sha }}
         run: |
-          gh release create "$TAG" "$RUNNER_TEMP/fosma-offline.zip" \
-            --target "$SHA" --title "$TAG" \
-            --notes-file "$RUNNER_TEMP/notes.md" --latest
+          set -euo pipefail
+          # Name a target only when creating the tag. For an existing tag it is
+          # redundant, and GITHUB_TOKEN can be refused a target commit whose
+          # workflow files differ from main's.
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            REF=(--verify-tag)
+          else
+            REF=(--target "$SHA")
+          fi
+          if ! OUT=$(gh release create "$TAG" "$RUNNER_TEMP/fosma-offline.zip" \
+              "${REF[@]}" --title "$TAG" \
+              --notes-file "$RUNNER_TEMP/notes.md" --latest 2>&1); then
+            echo "::error::gh release create failed: ${OUT//$'\n'/ }"
+            exit 1
+          fi
+          echo "$OUT"
