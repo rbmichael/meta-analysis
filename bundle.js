@@ -1248,8 +1248,10 @@ var App = (() => {
           inputs: ["m1", "sd1", "n1", "m2", "sd2", "n2"],
           compute(s) {
             const { m1, sd1, n1, m2, sd2, n2 } = s;
-            const yi = Math.log(m1 / m2);
-            const vi = clampVi(sd1 ** 2 / (n1 * m1 ** 2) + sd2 ** 2 / (n2 * m2 ** 2));
+            const a1 = sd1 ** 2 / (n1 * m1 ** 2);
+            const a2 = sd2 ** 2 / (n2 * m2 ** 2);
+            const yi = Math.log(m1 / m2) + (a1 - a2) / 2;
+            const vi = clampVi(a1 + a2);
             return { yi, vi };
           },
           transform: (x) => Math.exp(x),
@@ -1309,7 +1311,7 @@ var App = (() => {
             const { m1, sd1, n1, m2, sd2, n2 } = s;
             const cv1 = sd1 / m1;
             const cv2 = sd2 / m2;
-            const yi = Math.log(cv1 / cv2) + 1 / (2 * (n1 - 1)) - 1 / (2 * (n2 - 1));
+            const yi = Math.log(cv1 / cv2) + 1 / (2 * (n1 - 1)) - 1 / (2 * (n2 - 1)) - (cv1 ** 2 / n1 - cv2 ** 2 / n2) / 2;
             const vi = clampVi(1 / (2 * (n1 - 1)) + cv1 ** 2 / n1 + 1 / (2 * (n2 - 1)) + cv2 ** 2 / n2);
             return { yi, vi };
           },
@@ -14248,11 +14250,11 @@ ${linkRels}
         // ------------------------------------------------------------------ //
         "effect.ROM": {
           title: "Ratio of Means (ROM)",
-          body: "The log ratio of two group means: yi = log(m\u2081/m\u2082), with variance vi = sd\u2081\xB2/(n\u2081\xB7m\u2081\xB2) + sd\u2082\xB2/(n\u2082\xB7m\u2082\xB2) from the delta method. Results are back-transformed to the ratio scale (m\u2081/m\u2082) for display: a value of 1 indicates no difference, values above 1 indicate a higher mean in group 1. Both means must be strictly positive \u2014 the log is undefined at zero or below. Widely used in ecology (plant biomass, population abundance) and increasingly in psychology. Introduced by Hedges, Gurevitch & Curtis (1999). The delta-method variance approximation becomes unreliable when the coefficient of variation (SD/mean) exceeds 1."
+          body: "The log ratio of two group means, with a small-sample bias correction: yi = log(m\u2081/m\u2082) + \xBD[sd\u2081\xB2/(n\u2081\xB7m\u2081\xB2) \u2212 sd\u2082\xB2/(n\u2082\xB7m\u2082\xB2)] (Lajeunesse 2015), with variance vi = sd\u2081\xB2/(n\u2081\xB7m\u2081\xB2) + sd\u2082\xB2/(n\u2082\xB7m\u2082\xB2) from the delta method. Results are back-transformed to the ratio scale (m\u2081/m\u2082) for display: a value of 1 indicates no difference, values above 1 indicate a higher mean in group 1. Both means must be strictly positive \u2014 the log is undefined at zero or below. Widely used in ecology (plant biomass, population abundance) and increasingly in psychology. Introduced by Hedges, Gurevitch & Curtis (1999). The delta-method variance approximation becomes unreliable when the coefficient of variation (SD/mean) exceeds 1."
         },
         "effect.CVR": {
           title: "Coefficient of Variation Ratio (CVR)",
-          body: 'The log ratio of two coefficients of variation: yi = log(CV\u2081 / CV\u2082), where CV\u2081 = sd\u2081/m\u2081 and CV\u2082 = sd\u2082/m\u2082. Results are back-transformed to the ratio scale (CV\u2081/CV\u2082) for display: a value of 1 means equal relative variability across groups, values above 1 indicate greater relative dispersion in group 1. The variance formula is vi = 1/(2\xB7(n\u2081\u22121)) + CV\u2081\xB2/n\u2081 + 1/(2\xB7(n\u2082\u22121)) + CV\u2082\xB2/n\u2082, which combines the sampling variance of each log-CV estimate. Both means must be strictly positive (the CV is undefined at zero or below), and both SDs must be positive; a minimum n of 2 per group is required. The variance approximation degrades when CVs exceed 1 (highly skewed populations). CVR is useful when you want to compare variability independently of the mean \u2014 for example, to test whether an intervention homogenises or disperses outcomes beyond any shift in the mean. Corresponds to measure="CVR" in metafor. Reference: Nakagawa et al. (2015), Methods in Ecology and Evolution.'
+          body: 'The log ratio of two coefficients of variation: yi = log(CV\u2081 / CV\u2082), where CV\u2081 = sd\u2081/m\u2081 and CV\u2082 = sd\u2082/m\u2082, plus small-sample bias corrections for the log SDs and log means (Senior et al. 2020). Results are back-transformed to the ratio scale (CV\u2081/CV\u2082) for display: a value of 1 means equal relative variability across groups, values above 1 indicate greater relative dispersion in group 1. The variance formula is vi = 1/(2\xB7(n\u2081\u22121)) + CV\u2081\xB2/n\u2081 + 1/(2\xB7(n\u2082\u22121)) + CV\u2082\xB2/n\u2082, which combines the sampling variance of each log-CV estimate. Both means must be strictly positive (the CV is undefined at zero or below), and both SDs must be positive; a minimum n of 2 per group is required. The variance approximation degrades when CVs exceed 1 (highly skewed populations). CVR is useful when you want to compare variability independently of the mean \u2014 for example, to test whether an intervention homogenises or disperses outcomes beyond any shift in the mean. Corresponds to measure="CVR" in metafor 5.0 and later. References: Nakagawa et al. (2015), Methods in Ecology and Evolution; Senior et al. (2020), Research Synthesis Methods.'
         },
         "effect.VR": {
           title: "Variability Ratio (VR)",
@@ -15100,8 +15102,11 @@ use SMCR (SMD paired) instead.</p>`,
 indicate a higher mean in group 1. Introduced by Hedges, Gurevitch &amp;
 Curtis (1999) and widely used in ecology.</p>
 <p><strong>Formula:</strong><br>
-<code>yi = log(m\u2081 / m\u2082)</code><br>
+<code>yi = log(m\u2081 / m\u2082) + \xBD[s\u2081\xB2/(n\u2081\xB7m\u2081\xB2) \u2212 s\u2082\xB2/(n\u2082\xB7m\u2082\xB2)]</code>&ensp;(bias-corrected)<br>
 <code>vi = s\u2081\xB2/(n\u2081\xB7m\u2081\xB2) + s\u2082\xB2/(n\u2082\xB7m\u2082\xB2)</code> (delta method)</p>
+<p>The bias correction accounts for the fact that E[log m] \u2248 log \u03BC \u2212 \u03C3\xB2/(2n\u03BC\xB2)
+(Lajeunesse, 2015). It is zero when both groups have the same CV and n, and matches
+the default in metafor 5.0 and later (<code>correct=FALSE</code> there gives the plain log ratio).</p>
 <p><strong>When to use:</strong> Both means are strictly positive (e.g. plant
 biomass, population abundance). The ratio scale is more interpretable than
 the raw difference.</p>
@@ -15109,7 +15114,8 @@ the raw difference.</p>
 when the coefficient of variation (SD/mean) exceeds 1, the delta-method
 variance approximation becomes unreliable.</p>`,
               citations: [
-                "Hedges, L. V., Gurevitch, J., & Curtis, P. S. (1999). The meta-analysis of response ratios in experimental ecology. <em>Ecology, 80</em>(4), 1150\u20131156."
+                "Hedges, L. V., Gurevitch, J., & Curtis, P. S. (1999). The meta-analysis of response ratios in experimental ecology. <em>Ecology, 80</em>(4), 1150\u20131156.",
+                "Lajeunesse, M. J. (2015). Bias and correction for the log response ratio in ecological meta-analysis. <em>Ecology, 96</em>(8), 2056\u20132063."
               ]
             },
             {
@@ -15120,17 +15126,19 @@ when you want to compare variability independently of the mean \u2014 e.g. to te
 whether an intervention homogenises or disperses outcomes beyond any shift
 in the mean.</p>
 <p><strong>Formula:</strong><br>
-<code>yi = log(CV\u2081 / CV\u2082) + 1/(2(n\u2081\u22121)) \u2212 1/(2(n\u2082\u22121))</code>&ensp;(bias-corrected)<br>
+<code>yi = log(CV\u2081 / CV\u2082) + 1/(2(n\u2081\u22121)) \u2212 1/(2(n\u2082\u22121)) \u2212 \xBD[CV\u2081\xB2/n\u2081 \u2212 CV\u2082\xB2/n\u2082]</code>&ensp;(bias-corrected)<br>
 <code>vi = 1/(2(n\u2081\u22121)) + CV\u2081\xB2/n\u2081 + 1/(2(n\u2082\u22121)) + CV\u2082\xB2/n\u2082</code></p>
-<p>The bias correction accounts for the fact that E[log S] \u2248 log \u03C3 \u2212 1/(2(n\u22121)); adding
-1/(2(n\u22121)) per group recovers an unbiased estimate of the log CV ratio (Nakagawa et al., 2015, eq. 1).</p>
+<p>Two small-sample biases are corrected: E[log S] \u2248 log \u03C3 \u2212 1/(2(n\u22121)) for the SDs
+(Nakagawa et al., 2015) and E[log m] \u2248 log \u03BC \u2212 CV\xB2/(2n) for the means (Senior et al., 2020).
+This matches the default in metafor 5.0 and later.</p>
 <p><strong>When to use:</strong> Both means are strictly positive; you are
 specifically interested in dispersion differences after controlling for the
 mean.</p>
 <p><strong>When to avoid:</strong> CVs exceed 1 (highly skewed populations),
 where the variance approximation degrades. For absolute spread, use VR.</p>`,
               citations: [
-                "Nakagawa, S., Poulin, R., Mengersen, K., Reinhold, K., Engqvist, L., Lagisz, M., & Senior, A. M. (2015). Meta-analysis of variation: Ecological and evolutionary applications and beyond. <em>Methods in Ecology and Evolution, 6</em>(2), 143\u2013152."
+                "Nakagawa, S., Poulin, R., Mengersen, K., Reinhold, K., Engqvist, L., Lagisz, M., & Senior, A. M. (2015). Meta-analysis of variation: Ecological and evolutionary applications and beyond. <em>Methods in Ecology and Evolution, 6</em>(2), 143\u2013152.",
+                "Senior, A. M., Viechtbauer, W., & Nakagawa, S. (2020). Revisiting and expanding the meta-analysis of variation: The log coefficient of variation ratio. <em>Research Synthesis Methods, 11</em>(4), 553\u2013567."
               ]
             },
             {
@@ -19994,10 +20002,11 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // ----------------------------------------------------------------
         // ROM — Normand 1999 (dat.normand1999, all 9 studies)
         // Same raw data as the MD / SMDH benchmarks above.
-        // yi = ln(m1/m2),  vi = sd1²/(n1·m1²) + sd2²/(n2·m2²)
+        // yi = ln(m1/m2) + (sd1²/(n1·m1²) − sd2²/(n2·m2²))/2,  vi = sd1²/(n1·m1²) + sd2²/(n2·m2²)
+        // Bias correction per Lajeunesse (2015); metafor ≥ 5.0 default.
         // All 9 means are strictly positive; Montreal-Home (n1=8) triggers a
         // soft warning but is not excluded.
-        // Pooled FE analytically derived; RE/τ²/I² via REML (Python script).
+        // Expected values: metafor 5.2.1 escalc("ROM") + rma(method="REML"), R block 23.
         // ----------------------------------------------------------------
         {
           name: "Normand 1999 \u2013 ROM (log ratio of means, REML)",
@@ -20016,14 +20025,13 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Uppsala", n1: 60, m1: 30, sd1: 27, n2: 52, m2: 23, sd2: 20 }
           ],
           expected: {
-            // yi = ln(m1/m2) per study, verified by formula
-            yi: [-0.3102, -0.0715, -0.6202, -0.7303, -0.2513, 0.0541, 0.2377, -0.3895, 0.2657],
-            FE: -0.30278,
-            RE: -0.21837,
-            tau2: 0.108,
-            I2: 94.3547
+            yi: [-0.310133, -0.070672, -0.620188, -0.731185, -0.24527, 0.054783, 0.238265, -0.388899, 0.265183],
+            FE: -0.302402,
+            RE: -0.217706,
+            tau2: 0.108196,
+            I2: 94.3632
           },
-          citation: "Normand (1999) Stat Med 18:321\u2013359. dat.normand1999 in metafor. REML values computed analytically (Python)."
+          citation: "Normand (1999) Stat Med 18:321\u2013359. dat.normand1999 in metafor. R-verified (metafor 5.2.1, generate.R block 23)."
         },
         // ----------------------------------------------------------------
         // SMCC — Morris (2008), treatment arm (5 studies)
@@ -20429,8 +20437,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // CVR — Synthetic variability dataset (profiles.js CVR exampleData, DL)
         // 5 studies with n≥28, m>0, CV<1, SD ratio<4 — all soft-warning
         // thresholds satisfied.
-        // yi = ln(cv1/cv2) + 1/(2(n1−1)) − 1/(2(n2−1)),  vi = 1/(2(n1−1)) + cv1²/n1 + 1/(2(n2−1)) + cv2²/n2
-        // Bias correction per Nakagawa et al. (2015) eq. 1. τ²=0 reflects homogeneous CVR.
+        // yi = ln(cv1/cv2) + 1/(2(n1−1)) − 1/(2(n2−1)) − (cv1²/n1 − cv2²/n2)/2,  vi = 1/(2(n1−1)) + cv1²/n1 + 1/(2(n2−1)) + cv2²/n2
+        // Bias correction per Senior et al. (2020); metafor ≥ 5.0 default. τ²=0 reflects homogeneous CVR.
         // ----------------------------------------------------------------
         {
           name: "Synthetic Variability \u2013 CVR (log CV ratio, DL)",
@@ -20446,9 +20454,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           ],
           expected: {
             // yi = ln(cv1/cv2) + bias correction; verified via metafor escalc("CVR"), R block 29
-            yi: [0.5631, 0.6147, 0.556, 0.5812, 0.4996],
-            FE: 0.568,
-            RE: 0.568,
+            yi: [0.562554, 0.614124, 0.555198, 0.580851, 0.498757],
+            FE: 0.567486,
+            RE: 0.567486,
             tau2: 0,
             I2: 0
           },
@@ -20514,7 +20522,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // ----------------------------------------------------------------
         // CVR heterogeneous — 6 studies with strongly divergent CV ratios (DL)
         // Designed so that τ²>0 exercises the heterogeneous-RE path.
-        // yi = log(cv1/cv2);  vi = 1/(2(n1−1)) + cv1²/n1 + 1/(2(n2−1)) + cv2²/n2
+        // yi = log(cv1/cv2) + bias corrections (Senior et al. 2020);  vi = 1/(2(n1−1)) + cv1²/n1 + 1/(2(n2−1)) + cv2²/n2
         // Ground truth: metafor escalc("CVR") + rma(method="DL"), R block 49.
         // ----------------------------------------------------------------
         {
@@ -20531,11 +20539,11 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Study 6", m1: 18, sd1: 7, n1: 55, m2: 18, sd2: 2.5, n2: 55 }
           ],
           expected: {
-            yi: [-1.0986, 1.0986, 0, 0.9808, -1.0986, 1.0296],
-            FE: 0.07833,
-            RE: 0.14977,
-            tau2: 1.03874,
-            I2: 97.7028
+            yi: [-1.097812, 1.096835, 0, 0.978865, -1.097723, 1.02842],
+            FE: 0.077923,
+            RE: 0.149226,
+            tau2: 1.036317,
+            I2: 97.6975
           },
           citation: 'Synthetic dataset. Designed to give \u03C4\xB2>0 with strongly divergent log(cv1/cv2) values. Verified via metafor escalc("CVR") + rma(method="DL"), R block 49 in generate.R.'
         },
@@ -24988,7 +24996,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     console.log("--- 1. yi / vi formulas ---");
     {
       const s = compute({ m1: 2, sd1: 0.5, n1: 20, m2: 1, sd2: 0.4, n2: 25 }, "ROM");
-      romchk("yi = ln(2/1)", s.yi, Math.log(2));
+      romchk("yi = ln(2/1) + bias corr.", s.yi, Math.log(2) + (3125e-6 - 64e-4) / 2);
+      romchk("equal cv\xB2/n \u2192 no correction", compute({ m1: 2, sd1: 0.8, n1: 20, m2: 1, sd2: 0.4, n2: 20 }, "ROM").yi, Math.log(2));
       romchk("vi = 0.25/80 + 0.16/25", s.vi, 3125e-6 + 64e-4);
       romchk("se = sqrt(vi)", s.se, Math.sqrt(9525e-6));
       romchk("w  = 1/vi", s.w, 1 / 9525e-6);
@@ -25029,9 +25038,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         compute({ m1: 3, sd1: 0.9, n1: 40, m2: 2, sd2: 0.7, n2: 40 }, "ROM"),
         compute({ m1: 5, sd1: 1.2, n1: 25, m2: 3, sd2: 1, n2: 25 }, "ROM")
       ];
-      romchk("yi[0] = ln(2)", studies[0].yi, Math.log(2), 1e-6);
-      romchk("yi[1] = ln(1.5)", studies[1].yi, Math.log(1.5), 1e-6);
-      romchk("yi[2] = ln(5/3)", studies[2].yi, Math.log(5 / 3), 1e-6);
+      romchk("yi[0] = ln(2) + bias corr.", studies[0].yi, Math.log(2) + (1 / 480 - 0.64 / 120) / 2, 1e-6);
+      romchk("yi[1] = ln(1.5) + bias corr.", studies[1].yi, Math.log(1.5) + (0.81 / 360 - 0.49 / 160) / 2, 1e-6);
+      romchk("yi[2] = ln(5/3) + bias corr.", studies[2].yi, Math.log(5 / 3) + (1.44 / 625 - 1 / 225) / 2, 1e-6);
       const m = meta(studies, "DL");
       romchk("FE   \u2248 0.521", m.FE, 0.521, 0.01);
       romchk("RE   \u2248 0.532", m.RE, 0.532, 0.01);
@@ -25115,9 +25124,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     {
       const s = compute({ m1: 20, sd1: 4, n1: 40, m2: 20, sd2: 2, n2: 38 }, "CVR");
       const cv1 = 0.2, cv2 = 0.1;
-      const yi_exp = Math.log(cv1 / cv2) + 1 / (2 * 39) - 1 / (2 * 37);
+      const yi_exp = Math.log(cv1 / cv2) + 1 / (2 * 39) - 1 / (2 * 37) - (cv1 ** 2 / 40 - cv2 ** 2 / 38) / 2;
       const vi_exp = 1 / (2 * 39) + cv1 ** 2 / 40 + 1 / (2 * 37) + cv2 ** 2 / 38;
-      cvrchk("yi = log(cv1/cv2) + bias", s.yi, yi_exp);
+      cvrchk("yi = log(cv1/cv2) + bias", s.yi, yi_exp, 1e-9);
       cvrchk("vi formula", s.vi, vi_exp);
       cvrchk("se = \u221Avi", s.se, Math.sqrt(vi_exp));
       cvrchk("w  = 1/vi", s.w, 1 / vi_exp, 1e-3);
@@ -25143,7 +25152,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     console.log("--- 4. Back-transform: exp(yi) = CV\u2081/CV\u2082 ---");
     {
       const s = compute({ m1: 20, sd1: 4, n1: 40, m2: 20, sd2: 2, n2: 40 }, "CVR");
-      cvrchk("exp(yi) = 2.0", transformEffect(s.yi, "CVR"), 2, 1e-9);
+      cvrchk("exp(yi) = 2\xB7exp(bias corr.)", transformEffect(s.yi, "CVR"), 2 * Math.exp(-(0.04 - 0.01) / 80), 1e-9);
       const ciLb = transformEffect(s.yi - 1.96 * s.se, "CVR");
       const ciUb = transformEffect(s.yi + 1.96 * s.se, "CVR");
       cvrchkTrue("CI lb > 0", ciLb > 0);
@@ -25156,9 +25165,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         compute({ m1: 15, sd1: 3, n1: 30, m2: 15, sd2: 1.5, n2: 30 }, "CVR"),
         compute({ m1: 25, sd1: 6, n1: 50, m2: 24, sd2: 2.4, n2: 50 }, "CVR")
       ];
-      cvrchk("yi[0] = log(2)", studies[0].yi, Math.log(2), 1e-9);
-      cvrchk("yi[1] = log(2)", studies[1].yi, Math.log(2), 1e-9);
-      cvrchk("yi[2] = log(2.4)", studies[2].yi, Math.log(2.4), 1e-9);
+      cvrchk("yi[0] = log(2) + bias corr.", studies[0].yi, Math.log(2) - 0.03 / 80, 1e-9);
+      cvrchk("yi[1] = log(2) + bias corr.", studies[1].yi, Math.log(2) - 0.03 / 60, 1e-9);
+      cvrchk("yi[2] = log(2.4) + bias corr.", studies[2].yi, Math.log(2.4) - 0.0476 / 100, 1e-9);
       const m = meta(studies, "DL");
       cvrchkTrue("FE in (log2, log2.4)", m.FE > Math.log(2) && m.FE < Math.log(2.4));
       cvrchkTrue("RE in (log2, log2.4)", m.RE > Math.log(2) && m.RE < Math.log(2.4));

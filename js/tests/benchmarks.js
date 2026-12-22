@@ -1307,10 +1307,11 @@ export const BENCHMARKS = [
   // ----------------------------------------------------------------
   // ROM — Normand 1999 (dat.normand1999, all 9 studies)
   // Same raw data as the MD / SMDH benchmarks above.
-  // yi = ln(m1/m2),  vi = sd1²/(n1·m1²) + sd2²/(n2·m2²)
+  // yi = ln(m1/m2) + (sd1²/(n1·m1²) − sd2²/(n2·m2²))/2,  vi = sd1²/(n1·m1²) + sd2²/(n2·m2²)
+  // Bias correction per Lajeunesse (2015); metafor ≥ 5.0 default.
   // All 9 means are strictly positive; Montreal-Home (n1=8) triggers a
   // soft warning but is not excluded.
-  // Pooled FE analytically derived; RE/τ²/I² via REML (Python script).
+  // Expected values: metafor 5.2.1 escalc("ROM") + rma(method="REML"), R block 23.
   // ----------------------------------------------------------------
   {
     name: "Normand 1999 – ROM (log ratio of means, REML)",
@@ -1329,14 +1330,13 @@ export const BENCHMARKS = [
       { label: "Uppsala",            n1:  60, m1:  30, sd1: 27, n2:  52, m2:  23, sd2: 20 }
     ],
     expected: {
-      // yi = ln(m1/m2) per study, verified by formula
-      yi:   [-0.3102, -0.0715, -0.6202, -0.7303, -0.2513, 0.0541, 0.2377, -0.3895, 0.2657],
-      FE:   -0.30278,
-      RE:   -0.21837,
-      tau2:  0.108,
-      I2:   94.3547
+      yi:   [-0.310133, -0.070672, -0.620188, -0.731185, -0.245270, 0.054783, 0.238265, -0.388899, 0.265183],
+      FE:   -0.302402,
+      RE:   -0.217706,
+      tau2:  0.108196,
+      I2:   94.3632
     },
-    citation: "Normand (1999) Stat Med 18:321–359. dat.normand1999 in metafor. REML values computed analytically (Python)."
+    citation: "Normand (1999) Stat Med 18:321–359. dat.normand1999 in metafor. R-verified (metafor 5.2.1, generate.R block 23)."
   },
 
   // ----------------------------------------------------------------
@@ -1743,8 +1743,8 @@ export const BENCHMARKS = [
   // CVR — Synthetic variability dataset (profiles.js CVR exampleData, DL)
   // 5 studies with n≥28, m>0, CV<1, SD ratio<4 — all soft-warning
   // thresholds satisfied.
-  // yi = ln(cv1/cv2) + 1/(2(n1−1)) − 1/(2(n2−1)),  vi = 1/(2(n1−1)) + cv1²/n1 + 1/(2(n2−1)) + cv2²/n2
-  // Bias correction per Nakagawa et al. (2015) eq. 1. τ²=0 reflects homogeneous CVR.
+  // yi = ln(cv1/cv2) + 1/(2(n1−1)) − 1/(2(n2−1)) − (cv1²/n1 − cv2²/n2)/2,  vi = 1/(2(n1−1)) + cv1²/n1 + 1/(2(n2−1)) + cv2²/n2
+  // Bias correction per Senior et al. (2020); metafor ≥ 5.0 default. τ²=0 reflects homogeneous CVR.
   // ----------------------------------------------------------------
   {
     name: "Synthetic Variability – CVR (log CV ratio, DL)",
@@ -1760,9 +1760,9 @@ export const BENCHMARKS = [
     ],
     expected: {
       // yi = ln(cv1/cv2) + bias correction; verified via metafor escalc("CVR"), R block 29
-      yi:   [0.5631, 0.6147, 0.5560, 0.5812, 0.4996],
-      FE:    0.568,
-      RE:    0.568,
+      yi:   [0.562554, 0.614124, 0.555198, 0.580851, 0.498757],
+      FE:    0.567486,
+      RE:    0.567486,
       tau2:  0.000,
       I2:    0.0
     },
@@ -1831,7 +1831,7 @@ export const BENCHMARKS = [
   // ----------------------------------------------------------------
   // CVR heterogeneous — 6 studies with strongly divergent CV ratios (DL)
   // Designed so that τ²>0 exercises the heterogeneous-RE path.
-  // yi = log(cv1/cv2);  vi = 1/(2(n1−1)) + cv1²/n1 + 1/(2(n2−1)) + cv2²/n2
+  // yi = log(cv1/cv2) + bias corrections (Senior et al. 2020);  vi = 1/(2(n1−1)) + cv1²/n1 + 1/(2(n2−1)) + cv2²/n2
   // Ground truth: metafor escalc("CVR") + rma(method="DL"), R block 49.
   // ----------------------------------------------------------------
   {
@@ -1848,11 +1848,11 @@ export const BENCHMARKS = [
       { label: "Study 6", m1: 18.0, sd1: 7.0, n1: 55, m2: 18.0, sd2: 2.5, n2: 55 }
     ],
     expected: {
-      yi:   [-1.0986, 1.0986, 0.0000, 0.9808, -1.0986, 1.0296],
-      FE:    0.07833,
-      RE:    0.14977,
-      tau2:  1.03874,
-      I2:   97.7028
+      yi:   [-1.097812, 1.096835, 0.000000, 0.978865, -1.097723, 1.028420],
+      FE:    0.077923,
+      RE:    0.149226,
+      tau2:  1.036317,
+      I2:   97.6975
     },
     citation: "Synthetic dataset. Designed to give τ²>0 with strongly divergent log(cv1/cv2) values. Verified via metafor escalc(\"CVR\") + rma(method=\"DL\"), R block 49 in generate.R."
   },

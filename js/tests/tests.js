@@ -1463,17 +1463,17 @@ export function runTests() {
   //   5. Pooled meta() on a 3-study dataset (DL)
   //
   // Spot-check study:  m1=2, sd1=0.5, n1=20,  m2=1, sd2=0.4, n2=25
-  //   yi = ln(2/1) = ln(2) = 0.693147
+  //   yi = ln(2/1) + (0.003125 − 0.0064)/2 = 0.691510  (Lajeunesse 2015 bias correction)
   //   vi = 0.5²/(20×2²) + 0.4²/(25×1²)
   //      = 0.25/80 + 0.16/25  =  0.003125 + 0.0064  =  0.009525
   //
   // 3-study pool (DL):
   //   Study 1: m1=4, sd1=1, n1=30,  m2=2, sd2=0.8, n2=30
-  //     yi=ln(2)=0.6931,  vi=1/480+0.64/120=0.007417
+  //     yi=ln(2)−0.0016=0.6915,  vi=1/480+0.64/120=0.007417
   //   Study 2: m1=3, sd1=0.9, n1=40,  m2=2, sd2=0.7, n2=40
-  //     yi=ln(1.5)=0.4055,  vi=0.81/360+0.49/160=0.005313
+  //     yi=ln(1.5)−0.0004=0.4051,  vi=0.81/360+0.49/160=0.005313
   //   Study 3: m1=5, sd1=1.2, n1=25,  m2=3, sd2=1, n2=25
-  //     yi=ln(5/3)=0.5108,  vi=1.44/625+1/225=0.006748
+  //     yi=ln(5/3)−0.0011=0.5098,  vi=1.44/625+1/225=0.006748
   //   FE≈0.521,  RE≈0.532,  tau2≈0.0146,  I2≈69.3%
   // ================================================================
   let romPass = true;
@@ -1484,7 +1484,8 @@ export function runTests() {
   console.log("--- 1. yi / vi formulas ---");
   {
     const s = compute({ m1: 2, sd1: 0.5, n1: 20, m2: 1, sd2: 0.4, n2: 25 }, "ROM");
-    romchk("yi = ln(2/1)",    s.yi, Math.log(2));
+    romchk("yi = ln(2/1) + bias corr.", s.yi, Math.log(2) + (0.003125 - 0.0064) / 2);
+    romchk("equal cv²/n → no correction", compute({ m1: 2, sd1: 0.8, n1: 20, m2: 1, sd2: 0.4, n2: 20 }, "ROM").yi, Math.log(2));
     romchk("vi = 0.25/80 + 0.16/25", s.vi, 0.003125 + 0.0064);
     romchk("se = sqrt(vi)",   s.se, Math.sqrt(0.009525));
     romchk("w  = 1/vi",       s.w,  1 / 0.009525);
@@ -1535,9 +1536,9 @@ export function runTests() {
     ];
 
     // Verify per-study yi values first
-    romchk("yi[0] = ln(2)",   studies[0].yi, Math.log(2),     1e-6);
-    romchk("yi[1] = ln(1.5)", studies[1].yi, Math.log(1.5),   1e-6);
-    romchk("yi[2] = ln(5/3)", studies[2].yi, Math.log(5 / 3), 1e-6);
+    romchk("yi[0] = ln(2) + bias corr.",   studies[0].yi, Math.log(2)     + (1 / 480 - 0.64 / 120) / 2,       1e-6);
+    romchk("yi[1] = ln(1.5) + bias corr.", studies[1].yi, Math.log(1.5)   + (0.81 / 360 - 0.49 / 160) / 2,    1e-6);
+    romchk("yi[2] = ln(5/3) + bias corr.", studies[2].yi, Math.log(5 / 3) + (1.44 / 625 - 1 / 225) / 2,       1e-6);
 
     const m = meta(studies, "DL");
     romchk("FE   ≈ 0.521",  m.FE,   0.521,  0.01);
@@ -1670,16 +1671,16 @@ export function runTests() {
   // 1. yi / vi formula spot-check
   // m1=20, sd1=4, n1=40, m2=20, sd2=2, n2=38
   // cv1 = 4/20 = 0.2,  cv2 = 2/20 = 0.1
-  // yi  = log(cv1/cv2) + 1/(2*(n1-1)) - 1/(2*(n2-1))  [Nakagawa 2015 eq. 1 bias correction]
-  //     = log(2) + 1/78 - 1/74
+  // yi  = log(cv1/cv2) + 1/(2*(n1-1)) - 1/(2*(n2-1)) - (cv1²/n1 - cv2²/n2)/2  [Senior 2020 bias correction]
+  //     = log(2) + 1/78 - 1/74 - (0.04/40 - 0.01/38)/2
   // vi  = 1/(2·39) + 0.04/40 + 1/(2·37) + 0.01/38
   console.log("--- 1. yi / vi formulas ---");
   {
     const s = compute({ m1: 20, sd1: 4, n1: 40, m2: 20, sd2: 2, n2: 38 }, "CVR");
     const cv1 = 0.2, cv2 = 0.1;
-    const yi_exp = Math.log(cv1 / cv2) + 1 / (2 * 39) - 1 / (2 * 37);
+    const yi_exp = Math.log(cv1 / cv2) + 1 / (2 * 39) - 1 / (2 * 37) - (cv1**2 / 40 - cv2**2 / 38) / 2;
     const vi_exp = 1 / (2 * 39) + cv1**2 / 40 + 1 / (2 * 37) + cv2**2 / 38;
-    cvrchk("yi = log(cv1/cv2) + bias", s.yi, yi_exp);
+    cvrchk("yi = log(cv1/cv2) + bias", s.yi, yi_exp, 1e-9);
     cvrchk("vi formula",        s.vi, vi_exp);
     cvrchk("se = √vi",          s.se, Math.sqrt(vi_exp));
     cvrchk("w  = 1/vi",         s.w,  1 / vi_exp, 1e-3);
@@ -1708,21 +1709,22 @@ export function runTests() {
     cvrchkTrue("vi > 0 (sampling variance present)", isFinite(s.vi) && s.vi > 0);
   }
 
-  // 4. transformEffect back-transform: exp(yi) = cv1/cv2 (use n1=n2 so bias correction = 0)
+  // 4. transformEffect back-transform: exp(yi) = cv1/cv2 × exp(bias correction)
   console.log("--- 4. Back-transform: exp(yi) = CV₁/CV₂ ---");
   {
     const s = compute({ m1: 20, sd1: 4, n1: 40, m2: 20, sd2: 2, n2: 40 }, "CVR");
-    cvrchk("exp(yi) = 2.0", transformEffect(s.yi, "CVR"), 2.0, 1e-9);
+    // n1=n2 cancels the log(S) terms; the log(m̄) term −(0.04 − 0.01)/(2·40) remains.
+    cvrchk("exp(yi) = 2·exp(bias corr.)", transformEffect(s.yi, "CVR"), 2 * Math.exp(-(0.04 - 0.01) / 80), 1e-9);
     const ciLb = transformEffect(s.yi - 1.96 * s.se, "CVR");
     const ciUb = transformEffect(s.yi + 1.96 * s.se, "CVR");
     cvrchkTrue("CI lb > 0", ciLb > 0);
     cvrchkTrue("CI lb < exp(yi) < ub", ciLb < 2.0 && 2.0 < ciUb);
   }
 
-  // 5. Pooled meta() — 3-study DL (use n1=n2 so bias correction = 0 and yi are exact)
-  // Study 1: m1=20, sd1=4, n1=40, m2=20, sd2=2, n2=40  → cv1=0.2, cv2=0.1, yi=log(2)
-  // Study 2: m1=15, sd1=3, n1=30, m2=15, sd2=1.5, n2=30  → yi=log(2)
-  // Study 3: m1=25, sd1=6, n1=50, m2=24, sd2=2.4, n2=50  → cv1=0.24, cv2=0.1, yi=log(2.4)
+  // 5. Pooled meta() — 3-study DL (n1=n2, so only the log(m̄) correction −(cv1²−cv2²)/(2n) remains)
+  // Study 1: m1=20, sd1=4, n1=40, m2=20, sd2=2, n2=40  → cv1=0.2, cv2=0.1, yi=log(2)−0.03/80
+  // Study 2: m1=15, sd1=3, n1=30, m2=15, sd2=1.5, n2=30  → yi=log(2)−0.03/60
+  // Study 3: m1=25, sd1=6, n1=50, m2=24, sd2=2.4, n2=50  → cv1=0.24, cv2=0.1, yi=log(2.4)−0.0476/100
   console.log("--- 5. Pooled meta() (k=3, DL) ---");
   {
     const studies = [
@@ -1730,9 +1732,9 @@ export function runTests() {
       compute({ m1: 15, sd1: 3,   n1: 30, m2: 15, sd2: 1.5, n2: 30 }, "CVR"),
       compute({ m1: 25, sd1: 6,   n1: 50, m2: 24, sd2: 2.4, n2: 50 }, "CVR"),
     ];
-    cvrchk("yi[0] = log(2)",     studies[0].yi, Math.log(2),    1e-9);
-    cvrchk("yi[1] = log(2)",     studies[1].yi, Math.log(2),    1e-9);
-    cvrchk("yi[2] = log(2.4)",   studies[2].yi, Math.log(2.4),  1e-9);
+    cvrchk("yi[0] = log(2) + bias corr.",   studies[0].yi, Math.log(2)   - 0.03 / 80,    1e-9);
+    cvrchk("yi[1] = log(2) + bias corr.",   studies[1].yi, Math.log(2)   - 0.03 / 60,    1e-9);
+    cvrchk("yi[2] = log(2.4) + bias corr.", studies[2].yi, Math.log(2.4) - 0.0476 / 100, 1e-9);
 
     const m = meta(studies, "DL");
     // FE and RE should lie between log(2) and log(2.4); τ² should be small but positive

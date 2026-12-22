@@ -49,7 +49,7 @@ Exit 0 means all `benchmark_reference.json` blocks match `js/tests/benchmarks.js
 
 ## Regenerating benchmark_reference.json
 
-R and the `metafor` + `jsonlite` packages are required:
+R with `metafor` ≥ 5.0-1 and the other packages listed at the top of `scripts/generate.R` are required:
 
 ```bash
 Rscript scripts/generate.R
