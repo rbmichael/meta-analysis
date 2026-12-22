@@ -77,10 +77,3 @@ complete; CI badge live; Zenodo DOI minted.
 ### Changed
 - Benchmark tolerances tightened (Phase 5 audit 2026-05-29).
 - File and folder reorganisation (scripts, tests, docs moved to canonical locations).
-
----
-
-## [Unreleased]
-
-_Next items: CITATION.cff ORCID verify, CONTRIBUTING.md, README Reproducibility section,
-About section author block, issue templates, tutorial._
