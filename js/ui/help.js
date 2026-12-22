@@ -90,7 +90,8 @@ export const HELP = {
 
   "effect.ROM": {
     title: "Ratio of Means (ROM)",
-    body:  "The log ratio of two group means: yi = log(m₁/m₂), " +
+    body:  "The log ratio of two group means, with a small-sample bias correction: " +
+           "yi = log(m₁/m₂) + ½[sd₁²/(n₁·m₁²) − sd₂²/(n₂·m₂²)] (Lajeunesse 2015), " +
            "with variance vi = sd₁²/(n₁·m₁²) + sd₂²/(n₂·m₂²) " +
            "from the delta method. Results are back-transformed to the ratio scale " +
            "(m₁/m₂) for display: a value of 1 indicates no difference, values above 1 " +
@@ -105,7 +106,8 @@ export const HELP = {
   "effect.CVR": {
     title: "Coefficient of Variation Ratio (CVR)",
     body:  "The log ratio of two coefficients of variation: yi = log(CV₁ / CV₂), " +
-           "where CV₁ = sd₁/m₁ and CV₂ = sd₂/m₂. " +
+           "where CV₁ = sd₁/m₁ and CV₂ = sd₂/m₂, plus small-sample bias corrections for " +
+           "the log SDs and log means (Senior et al. 2020). " +
            "Results are back-transformed to the ratio scale (CV₁/CV₂) for display: " +
            "a value of 1 means equal relative variability across groups, " +
            "values above 1 indicate greater relative dispersion in group 1. " +
@@ -117,8 +119,9 @@ export const HELP = {
            "CVR is useful when you want to compare variability independently of the mean — " +
            "for example, to test whether an intervention homogenises or disperses outcomes " +
            "beyond any shift in the mean. " +
-           "Corresponds to measure=\"CVR\" in metafor. " +
-           "Reference: Nakagawa et al. (2015), Methods in Ecology and Evolution.",
+           "Corresponds to measure=\"CVR\" in metafor 5.0 and later. " +
+           "References: Nakagawa et al. (2015), Methods in Ecology and Evolution; " +
+           "Senior et al. (2020), Research Synthesis Methods.",
   },
 
   "effect.VR": {

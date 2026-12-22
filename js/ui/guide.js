@@ -180,8 +180,11 @@ use SMCR (SMD paired) instead.</p>`,
 indicate a higher mean in group 1. Introduced by Hedges, Gurevitch &amp;
 Curtis (1999) and widely used in ecology.</p>
 <p><strong>Formula:</strong><br>
-<code>yi = log(m₁ / m₂)</code><br>
+<code>yi = log(m₁ / m₂) + ½[s₁²/(n₁·m₁²) − s₂²/(n₂·m₂²)]</code>&ensp;(bias-corrected)<br>
 <code>vi = s₁²/(n₁·m₁²) + s₂²/(n₂·m₂²)</code> (delta method)</p>
+<p>The bias correction accounts for the fact that E[log m] ≈ log μ − σ²/(2nμ²)
+(Lajeunesse, 2015). It is zero when both groups have the same CV and n, and matches
+the default in metafor 5.0 and later (<code>correct=FALSE</code> there gives the plain log ratio).</p>
 <p><strong>When to use:</strong> Both means are strictly positive (e.g. plant
 biomass, population abundance). The ratio scale is more interpretable than
 the raw difference.</p>
@@ -190,6 +193,7 @@ when the coefficient of variation (SD/mean) exceeds 1, the delta-method
 variance approximation becomes unreliable.</p>`,
         citations: [
           "Hedges, L. V., Gurevitch, J., & Curtis, P. S. (1999). The meta-analysis of response ratios in experimental ecology. <em>Ecology, 80</em>(4), 1150–1156.",
+          "Lajeunesse, M. J. (2015). Bias and correction for the log response ratio in ecological meta-analysis. <em>Ecology, 96</em>(8), 2056–2063.",
         ],
       },
 
@@ -201,10 +205,11 @@ when you want to compare variability independently of the mean — e.g. to test
 whether an intervention homogenises or disperses outcomes beyond any shift
 in the mean.</p>
 <p><strong>Formula:</strong><br>
-<code>yi = log(CV₁ / CV₂) + 1/(2(n₁−1)) − 1/(2(n₂−1))</code>&ensp;(bias-corrected)<br>
+<code>yi = log(CV₁ / CV₂) + 1/(2(n₁−1)) − 1/(2(n₂−1)) − ½[CV₁²/n₁ − CV₂²/n₂]</code>&ensp;(bias-corrected)<br>
 <code>vi = 1/(2(n₁−1)) + CV₁²/n₁ + 1/(2(n₂−1)) + CV₂²/n₂</code></p>
-<p>The bias correction accounts for the fact that E[log S] ≈ log σ − 1/(2(n−1)); adding
-1/(2(n−1)) per group recovers an unbiased estimate of the log CV ratio (Nakagawa et al., 2015, eq. 1).</p>
+<p>Two small-sample biases are corrected: E[log S] ≈ log σ − 1/(2(n−1)) for the SDs
+(Nakagawa et al., 2015) and E[log m] ≈ log μ − CV²/(2n) for the means (Senior et al., 2020).
+This matches the default in metafor 5.0 and later.</p>
 <p><strong>When to use:</strong> Both means are strictly positive; you are
 specifically interested in dispersion differences after controlling for the
 mean.</p>
@@ -212,6 +217,7 @@ mean.</p>
 where the variance approximation degrades. For absolute spread, use VR.</p>`,
         citations: [
           "Nakagawa, S., Poulin, R., Mengersen, K., Reinhold, K., Engqvist, L., Lagisz, M., & Senior, A. M. (2015). Meta-analysis of variation: Ecological and evolutionary applications and beyond. <em>Methods in Ecology and Evolution, 6</em>(2), 143–152.",
+          "Senior, A. M., Viechtbauer, W., & Nakagawa, S. (2020). Revisiting and expanding the meta-analysis of variation: The log coefficient of variation ratio. <em>Research Synthesis Methods, 11</em>(4), 553–567.",
         ],
       },
 

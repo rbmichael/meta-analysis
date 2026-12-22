@@ -386,8 +386,12 @@ const _profileSpecs = {
     inputs: ["m1", "sd1", "n1", "m2", "sd2", "n2"],
     compute(s) {
       const { m1, sd1, n1, m2, sd2, n2 } = s;
-      const yi = Math.log(m1 / m2);
-      const vi = clampVi((sd1 ** 2) / (n1 * m1 ** 2) + (sd2 ** 2) / (n2 * m2 ** 2));
+      const a1 = (sd1 ** 2) / (n1 * m1 ** 2);
+      const a2 = (sd2 ** 2) / (n2 * m2 ** 2);
+      // Bias correction for log(m̄): E[log m̄] ≈ log μ − σ²/(2nμ²); add back.
+      // Lajeunesse (2015, Ecology 96:2056–2063); metafor ≥ 5.0 default.
+      const yi = Math.log(m1 / m2) + (a1 - a2) / 2;
+      const vi = clampVi(a1 + a2);
       return { yi, vi };
     },
     transform:   (x) => Math.exp(x),
@@ -451,9 +455,11 @@ const _profileSpecs = {
       const { m1, sd1, n1, m2, sd2, n2 } = s;
       const cv1 = sd1 / m1;
       const cv2 = sd2 / m2;
-      // Bias correction for log(S): E[log S] ≈ log σ − 1/(2(n−1)); add back.
-      // Nakagawa et al. (2015, Methods Ecol Evol 6:143–152, eq. 1).
-      const yi  = Math.log(cv1 / cv2) + 1 / (2 * (n1 - 1)) - 1 / (2 * (n2 - 1));
+      // Bias corrections for log(S), +1/(2(n−1)), and log(m̄), −cv²/(2n) (see ROM).
+      // Senior et al. (2020, Res Synth Methods 11:553–567); metafor ≥ 5.0 default.
+      // Nakagawa et al. (2015) omitted the log(m̄) term.
+      const yi  = Math.log(cv1 / cv2) + 1 / (2 * (n1 - 1)) - 1 / (2 * (n2 - 1))
+                - (cv1 ** 2 / n1 - cv2 ** 2 / n2) / 2;
       // Delta-method variance (eq. 5); vi uses raw sample CVs regardless of bias correction.
       const vi  = clampVi(1 / (2 * (n1 - 1)) + cv1 ** 2 / n1 + 1 / (2 * (n2 - 1)) + cv2 ** 2 / n2);
       return { yi, vi };

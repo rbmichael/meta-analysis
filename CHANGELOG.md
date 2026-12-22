@@ -6,6 +6,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Changed
+- **ROM and CVR now include the full small-sample bias correction** (Lajeunesse 2015; Senior et al. 2020),
+  matching the default in metafor 5.0-1 and later. Estimates for these two effect types change slightly;
+  variances do not. The CVR estimator previously corrected only the log-SD bias.
+- `benchmark_reference.json` regenerated with metafor 5.2.1.
+
+### Fixed
+- `scripts/generate.R` writes `benchmark_reference.json` to the repo root from any working directory.
+
+---
+
 ## [1.0.0] — 2026-05-31
 
 First citable release. Milestones A (numerical hardening) and B (cross-validation coverage)

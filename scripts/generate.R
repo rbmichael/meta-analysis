@@ -22,8 +22,9 @@
 # Block 39 covers the synthetic asymmetric funnel (second PUB_BIAS_BENCHMARKS entry).
 #
 # Requirements:
-#   install.packages(c("metafor", "metadat", "clubSandwich"))
-#   R >= 4.0, metafor >= 4.0
+#   install.packages(c("metafor", "metadat", "jsonlite", "clubSandwich",
+#                      "robumeta", "mvtnorm", "gsl", "CompQuadForm"))
+#   R >= 4.0, metafor >= 5.0-1 (ROM and CVR bias corrections changed in 5.0-1)
 #
 # Usage:
 #   Rscript generate.R          # command line
@@ -34,6 +35,14 @@ suppressPackageStartupMessages({
   library(metadat)
   library(jsonlite)
 })
+if (packageVersion("metafor") < "5.0.1")
+  stop("generate.R needs metafor >= 5.0-1: older versions compute ROM and CVR differently.")
+
+# Write to the repo root whatever directory the script is run from.
+.file_arg   <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
+.script_dir <- if (length(.file_arg)) dirname(normalizePath(sub("^--file=", "", .file_arg[1]))) else
+  if (file.exists("scripts/generate.R")) "scripts" else "."
+OUT_FILE <- file.path(.script_dir, "..", "benchmark_reference.json")
 
 cat("metafor", as.character(packageVersion("metafor")),
     "/ metadat", as.character(packageVersion("metadat")), "\n\n")
@@ -376,7 +385,7 @@ sho(res); yis(esc)
 
 # =================================================================
 # Block 23 — ROM  (Normand 1999, REML)
-# yi = log(m1/m2),  vi = sd1^2/(n1*m1^2) + sd2^2/(n2*m2^2)
+# yi = log(m1/m2) + bias correction (metafor >= 5.0 default),  vi = sd1^2/(n1*m1^2) + sd2^2/(n2*m2^2)
 # =================================================================
 hdr(23, "ROM — Normand 1999 log ratio of means (REML)")
 esc <- escalc("ROM",
@@ -436,7 +445,7 @@ sho(res); yis(esc)
 
 # =================================================================
 # Block 29 — CVR  (profiles.js CVR exampleData, DL)
-# yi = log(cv1/cv2),  vi = 1/(2(n1-1)) + cv1^2/n1 + 1/(2(n2-1)) + cv2^2/n2
+# yi = log(cv1/cv2) + bias corrections (metafor >= 5.0 default),  vi = 1/(2(n1-1)) + cv1^2/n1 + 1/(2(n2-1)) + cv2^2/n2
 # =================================================================
 hdr(29, "CVR — Synthetic log CV ratio (DL)")
 cvr_dat <- data.frame(
@@ -488,7 +497,7 @@ sho(res); yis(esc)
 
 # =================================================================
 # Block 49 — CVR heterogeneous  (6-study synthetic, DL, τ²>0)
-# yi = log(cv1/cv2);  vi = 1/(2(n1-1)) + cv1^2/n1 + 1/(2(n2-1)) + cv2^2/n2
+# yi = log(cv1/cv2) + bias corrections (metafor >= 5.0 default);  vi = 1/(2(n1-1)) + cv1^2/n1 + 1/(2(n2-1)) + cv2^2/n2
 # Designed to exercise the heterogeneous-RE path (τ²≈1.04, I²≈97.7%).
 # =================================================================
 hdr(49, "CVR heterogeneous — Synthetic log CV ratio (DL, tau2>0)")
@@ -3801,6 +3810,6 @@ BENCH[["__meta"]] <- list(
   generated       = format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC"),
   blocks          = length(BENCH)
 )
-jsonlite::write_json(BENCH, "../benchmark_reference.json",
+jsonlite::write_json(BENCH, OUT_FILE,
                      auto_unbox = TRUE, digits = 8, pretty = FALSE)
 cat("\nWrote benchmark_reference.json  (", length(BENCH), "blocks)\n")

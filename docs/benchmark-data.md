@@ -197,26 +197,50 @@ REML τ² derived via Fisher-scoring (analysis.js algorithm, verified against Br
 
 ### Normand 1999 as ROM (log ratio of means) — app formula
 
-App formula: yi = log(m1/m2),  vi = sd1²/(n1·m1²) + sd2²/(n2·m2²)
+App formula: yi = log(m1/m2) + ½[sd1²/(n1·m1²) − sd2²/(n2·m2²)],  vi = sd1²/(n1·m1²) + sd2²/(n2·m2²)
+(see "ROM and CVR bias corrections" below)
 
-Per-study log(m1/m2) values:
+Per-study yi values:
 
 | Label              |      yi |
 |--------------------|--------:|
-| Edinburgh          | -0.3102 |
-| Orpington-Mild     | -0.0715 |
+| Edinburgh          | -0.3101 |
+| Orpington-Mild     | -0.0707 |
 | Orpington-Moderate | -0.6202 |
-| Orpington-Severe   | -0.7303 |
-| Montreal-Home      | -0.2513 |
-| Montreal-Transfer  | +0.0541 |
-| Newcastle          | +0.2377 |
-| Umea               | -0.3895 |
-| Uppsala            | +0.2657 |
+| Orpington-Severe   | -0.7312 |
+| Montreal-Home      | -0.2453 |
+| Montreal-Transfer  | +0.0548 |
+| Newcastle          | +0.2383 |
+| Umea               | -0.3889 |
+| Uppsala            | +0.2652 |
 
-- FE:      -0.303
-- RE (REML): -0.218, τ²=0.108, I²=94.6%
+- FE:      -0.3024
+- RE (REML): -0.2177, τ²=0.1082, I²=94.4%
 
-REML τ² derived analytically (Python Fisher-scoring).
+R-verified (metafor 5.2.1, generate.R block 23).
+
+### ROM and CVR bias corrections (adopted 2026-12-23)
+
+The app follows metafor ≥ 5.0-1, which applies these corrections by default. Before
+this, ROM was the plain log ratio and CVR corrected only the log-SD bias, as in
+metafor 4.8.0.
+
+- **ROM:** E[log m̄] ≈ log μ − σ²/(2nμ²), so ½[sd1²/(n1·m1²) − sd2²/(n2·m2²)] is added
+  (Lajeunesse 2015, appendix eq. A.8).
+- **CVR:** the log-SD correction 1/(2(n1−1)) − 1/(2(n2−1)) is kept and the same mean term
+  is subtracted. Senior, Viechtbauer & Nakagawa (2020) recommend this estimator and note
+  that the Nakagawa et al. (2015) version omitted the mean term.
+- Variances are unchanged (metafor `vtype="LS"`).
+
+**Checked by simulation (normal data, 2×10⁶ draws):** for a single study the correction
+removes most of the bias, e.g. CV 0.5/0.2, n 10/40: ROM −0.012 → 0.001, CVR 0.010 → −0.003.
+It is unstable when a mean is within a few standard errors of zero.
+
+**Limitation:** it does not always reduce bias in the *pooled* estimate, because the
+weights 1/vi are correlated with yi. With 10 studies per meta-analysis, the corrected
+pooled ROM was closer to the truth for lognormal data but often further away for normal
+data. The corrected pooled CVR was usually further away for both. Shifts were at most about 0.03 on the log scale, in the smallest and most variable
+designs. This is a property of inverse-variance weighting and applies equally to metafor.
 
 ---
 
@@ -653,19 +677,20 @@ SD ratio < 4, means > 0).
 ### CVR — Coefficient of variation ratio (log scale)
 
 App formula: cv1 = sd1/m1,  cv2 = sd2/m2
-yi = log(cv1/cv2),  vi = 1/(2(n1−1)) + cv1²/n1 + 1/(2(n2−1)) + cv2²/n2
+yi = log(cv1/cv2) + 1/(2(n1−1)) − 1/(2(n2−1)) − ½[cv1²/n1 − cv2²/n2]
+vi = 1/(2(n1−1)) + cv1²/n1 + 1/(2(n2−1)) + cv2²/n2
 
 | Label   |  cv1   |  cv2   |      yi |      vi |
 |---------|-------:|-------:|--------:|--------:|
-| Study 1 | 0.2480 | 0.1411 |  0.5638 | 0.02840 |
-| Study 2 | 0.2990 | 0.1616 |  0.6152 | 0.02119 |
-| Study 3 | 0.2757 | 0.1579 |  0.5573 | 0.03918 |
-| Study 4 | 0.2738 | 0.1531 |  0.5814 | 0.01613 |
-| Study 5 | 0.3498 | 0.2121 |  0.5001 | 0.02703 |
+| Study 1 | 0.2480 | 0.1411 |  0.5626 | 0.02840 |
+| Study 2 | 0.2990 | 0.1616 |  0.6141 | 0.02119 |
+| Study 3 | 0.2757 | 0.1579 |  0.5552 | 0.03918 |
+| Study 4 | 0.2738 | 0.1531 |  0.5809 | 0.01613 |
+| Study 5 | 0.3498 | 0.2121 |  0.4988 | 0.02703 |
 
-Pooled (DL): FE=RE=0.569, τ²=0.000, I²=0.0%
+Pooled (DL): FE=RE=0.567, τ²=0.000, I²=0.0%
 
-Back-transformed: exp(0.569) ≈ 1.77 — group 1 has ~77% higher CV than group 2.
+Back-transformed: exp(0.567) ≈ 1.76 — group 1 has ~76% higher CV than group 2.
 τ²=0 because all five log-CVR values cluster tightly around 0.57.
 
 ### VR — Variability ratio (log SD ratio)
