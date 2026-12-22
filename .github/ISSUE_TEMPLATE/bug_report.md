@@ -14,7 +14,7 @@ A clear description of what went wrong and what you expected to happen.
 4. What happened
 
 **FOSMA version**
-<!-- Check the About tab → version number and DOI, e.g. "v1.0.0 · 10.5281/zenodo.20470390" -->
+<!-- Check the About tab → version number and DOI, e.g. "v1.1.0 · 10.5281/zenodo.20470389" -->
 
 **Browser and OS**
 <!-- e.g. Chrome 124 on Windows 11 -->
