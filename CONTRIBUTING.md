@@ -73,6 +73,17 @@ See `comparisons/scripts/README.md` for the full coverage table.
 
 ---
 
+## Releasing
+
+Releases are automatic. In one commit on `main`:
+
+1. Set the new version in `package.json`, `CITATION.cff` (and `date-released`), `README.md` and `index.html`.
+2. Add a `## [x.y.z] — YYYY-MM-DD` section to `CHANGELOG.md`. It becomes the release notes.
+
+On push, `.github/workflows/release.yml` runs the tests, tags the commit, builds the offline zip and publishes the release as Latest. It stops if a version reference or the changelog section is missing. Zenodo then archives the release under a new, permanent DOI.
+
+---
+
 ## Adding a new effect type
 
 1. Add an entry to `js/core/profiles.js` (`compute`, `validate`, `transform`, `inputs`, `exampleData`).
