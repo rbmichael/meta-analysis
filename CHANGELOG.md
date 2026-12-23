@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.4.0] — 2026-12-23
 
 **Results change for the analyses below. Re-run them if you used them:**
 - Meta-regression after a moderator was removed with the × of its tag, or with a scale moderator added before a moderator.
