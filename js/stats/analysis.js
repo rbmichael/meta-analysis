@@ -205,7 +205,7 @@ const TAU2_FN = {
   PM:     (s, t0) => tau2_PM   (s, REML_TOL, _ITER_PM,   t0),
   EB:     (s, t0) => tau2_EB   (s, REML_TOL, _ITER_STD,  t0),
   PMM:    (s, t0) => tau2_PMM  (s, REML_TOL, _ITER_STD,  t0),
-  SJ:     (s, t0) => tau2_SJ   (s, REML_TOL, _ITER_STD,  t0),
+  SJ:     (s, t0) => tau2_SJ   (s),
   DLIT:   (s, t0) => tau2_DLIT (s, REML_TOL, _ITER_STD,  t0),
 };
 
@@ -276,8 +276,7 @@ export function meta(studies, method="DL", ciMethod="normal", alpha=0.05, tau2In
   const wRE = studies.map(d => 1 / Math.max(d.vi + tau2, MIN_VAR));
   const WRE = sum(wRE);
   const RE = WRE>0 ? studies.reduce((acc, d, i) => acc + d.yi * wRE[i], 0)/WRE : NaN;
-  const seRE_base = WRE>0 ? Math.sqrt(1/WRE) : NaN;  // used for prediction interval
-  let seRE = seRE_base;
+  let seRE = WRE>0 ? Math.sqrt(1/WRE) : NaN;
 
 	let crit, stat, pval, dist;
 
@@ -319,8 +318,8 @@ export function meta(studies, method="DL", ciMethod="normal", alpha=0.05, tau2In
   // assumption, consistent with metafor predict.rma() behaviour:
   //   normal → z(1−α/2)          (test="z" in metafor)
   //   t / KH → t(k−1, 1−α/2)    (test="t" / "knha"; df = k − p, p=1)
-  // Requires k >= 3. Uses base seRE (not KH-adjusted variance).
-  const predVar  = seRE_base * seRE_base + tau2;
+  // Requires k >= 3. Uses the same SE as the CI, so KH-adjusted for "KH".
+  const predVar  = seRE * seRE + tau2;
   const predCrit = k >= 3
     ? (ciMethod === "normal"
         ? normalQuantile(1 - alpha / 2)

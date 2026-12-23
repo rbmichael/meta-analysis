@@ -6,6 +6,31 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.1.2] — 2026-12-23
+
+**Results change for the cases below. Re-run any analysis that used them.** The default settings (REML with
+common effect types and no zero-event studies) are not affected, except Begg's test and Knapp-Hartung
+prediction intervals.
+
+### Fixed
+- **Begg's test** ranked raw effects instead of standardised effects, so τ and p were wrong. It now matches
+  metafor's `ranktest()`, with an exact p-value for small samples.
+- **Sidik-Jonkman (SJ)** did not implement the published estimator and could badly underestimate τ².
+- **GENQM** could be badly wrong with few studies or tied variances.
+- **HS, HSk and DLIT** now match metafor.
+- **Meta-regression** silently used DL when EB, PMM, GENQM, HSk, DLIT, SQGENQ or EBLUP was chosen, and HE was
+  wrong with moderators. Permutation tests had the same problems.
+- **Zero events:** a study with 0% or 100% events (PR), or no events in either arm (RD, IRD), got almost all the
+  weight. 0.5 is now added, as in metafor. YUQ and YUY no longer exclude studies with a zero cell.
+- **Tetrachoric correlation (RTET)** variances were up to twice too large.
+- **Prediction intervals** with Knapp-Hartung now use the Knapp-Hartung standard error, as in metafor.
+- UCOR is more accurate for very small n with r near 0.
+
+### Added
+- The test suite now compares the app with metafor on random data, edge cases and 23 published datasets.
+
+---
+
 ## [1.1.1] — 2026-12-23
 
 **Results for Cronbach's α (ARAW, ABT, AHW) change. Re-run any analysis that used them.**

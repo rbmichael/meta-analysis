@@ -650,8 +650,7 @@ correlation between two underlying continuous, bivariate-normal variables from
 their dichotomisation in a 2×2 table (Pearson 1900). Thresholds
 h = Φ⁻¹((a+b)/N) and k = Φ⁻¹((a+c)/N) are computed from the marginal
 proportions; the tetrachoric ρ is then found by bisecting Φ₂(h, k; ρ) = a/N.
-Variance uses the delta-method approximation
-p<sub>r</sub>(1−p<sub>r</sub>)·p<sub>c</sub>(1−p<sub>c</sub>) / (N·φ₂(h,k;ρ)²).
+Variance uses the delta method with estimated thresholds (Brown &amp; Benedetti 1977).
 A zero cell triggers a +0.5 continuity correction to all cells before estimation.</p>
 <p>Key properties: |ρ<sub>tet</sub>| ≥ |φ| for the same table; ρ<sub>tet</sub> = φ
 only when marginals are 50/50. Appropriate when binary outcomes reflect an
@@ -831,9 +830,9 @@ would fall with 95% probability. Unlike the confidence interval (uncertainty
 about the pooled mean), the prediction interval also accounts for τ² and
 therefore widens as studies differ more from one another.</p>
 <p><strong>Formula (Higgins et al. 2009):</strong><br>
-<code>PI = μ̂ ± t* · √(SE_RE² + τ̂²)</code><br>
-where t* is the critical value from t(k − 2) and SE_RE is the base
-random-effects standard error.</p>
+<code>PI = μ̂ ± c · √(SE² + τ̂²)</code><br>
+where c and SE are those of the chosen CI method: the normal quantile for Wald,
+and t(k − 1) for t and Knapp-Hartung (with the Knapp-Hartung SE).</p>
 <p>Requires k ≥ 3. If the PI includes the null value even when the CI does
 not, this is an important signal that the evidence base is heterogeneous and
 the effect may not replicate in all settings.</p>`,
@@ -1017,10 +1016,9 @@ S(τ²)·P·S(τ²) (P = fixed FE projection, S = diag(√(vᵢ+τ²))). GENQM i
 therefore more accurate for datasets with highly variable within-study
 variances, at the cost of greater computation.</p>
 
-<p><strong>Implementation:</strong> eigenvalues are found via a secular-equation
-solver (O(k log k)); the median of the weighted chi-square distribution is
-approximated by a 2-moment scaled chi-square (Patnaik method). Typical
-accuracy: ~3–4 % of the exact value.</p>`,
+<p><strong>Implementation:</strong> the distribution is computed exactly, by numerical
+inversion of its Laplace transform. In a permutation test, PMM is used in place of
+GENQM because solving GENQM for every permutation is too slow.</p>`,
         citations: [
           "Viechtbauer, W. (2007). Confidence intervals for the amount of heterogeneity. <em>Statistics in Medicine, 26</em>(1), 37–52.",
           "Veroniki, A. A., et al. (2016). Methods to estimate the between-study variance. <em>Research Synthesis Methods, 7</em>(1), 55–79.",

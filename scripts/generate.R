@@ -269,34 +269,24 @@ sho(res); yis(esc)
 # Blocks 15–18 — tau2 estimator tests  (k=3, yi=[0,1,3], vi=[1,1,1])
 # Block 38    — PM tau2 test (k=3, unequal vi=[0.25,0.50,1.00])
 #
-# NOTE: metafor 4.x "HS" and "SJ" use different algorithms than the JS app.
-# Blocks 15 (HS) and 18 (SJ) compute tau2 manually matching tau2_HS / tau2_SJ
-# in js/tau2.js; blocks 16 (HE) and 17 (ML) use metafor directly.
 # =================================================================
 
-# Block 15 — HS: tau2 = max(0, (Q-df)/ΣW)  (FE weights)
-hdr(15, "tau2 estimator test — HS (k=3, vi=1)")
+# Blocks 15 and 18 — HS and SJ
+for (m in c("HS", "SJ")) {
+  hdr(if (m == "HS") 15 else 18, paste0("tau2 estimator test — ", m, " (k=3, vi=1)"))
+  sav(paste0(m, "-1"), rma(yi, vi, data=tau_dat, method=m))
+}
+
+# DLIT, HSk, SQGENQ and EBLUP on BCG log risk ratios. metafor has DLIT and HSk directly;
+# SQGENQ is GENQ with weights sqrt(1/vi), and EBLUP is REML.
 {
-  k   <- nrow(tau_dat)
-  w   <- 1 / tau_dat$vi
-  W   <- sum(w)
-  mu  <- sum(w * tau_dat$yi) / W
-  Q   <- sum(w * (tau_dat$yi - mu)^2)
-  t2  <- max(0, (Q - (k - 1)) / W)
-  W2  <- sum(1 / (tau_dat$vi + t2))
-  I2v <- 100 * max(0, (Q - (k - 1)) / Q)
-  cat(sprintf("   beta=%.4f  se=%.4f  tau2=%.4f  I2=%.2f%%\n", mu, 1/sqrt(W2), t2, I2v))
-  cat(sprintf("   [all yi=FE=RE=%.4f since equal vi; only tau2 differs by method]\n", mu))
-  # τ²-based I2 matching JS formula τ²/(τ²+σ²) where σ²=(k-1)/c, c=W-Σw²/W
-  # AUDITED: JS tau2.js uses this formula for all methods; HS/SJ I2 validated analytically (2026-05-30); see benchmark-data.md §F-14.
-  c_hs    <- W - sum(w^2) / W
-  sig2_hs <- (k - 1) / c_hs
-  BENCH[["HS-1"]] <- list(
-    FE   = round(mu, 7),
-    RE   = round(mu, 7),
-    tau2 = round(t2, 7),
-    I2   = round(100 * t2 / (t2 + sig2_hs), 4)
-  )
+  bcg <- escalc("RR", ai=tpos, bi=tneg, ci=cpos, di=cneg, data=dat.bcg)
+  sav("DLIT-1",  rma(yi, vi, data=bcg, method="DLIT", control=list(threshold=1e-10, maxiter=10000)))
+  sav("HSK-1",   rma(yi, vi, data=bcg, method="HSk"))
+  sav("EBLUP-1", rma(yi, vi, data=bcg, method="REML"))
+  gq <- rma(yi, vi, data=bcg, method="GENQ", weights=sqrt(1/vi))
+  # The app pools with 1/(vi + tau2) for every estimator, so refit with tau2 fixed.
+  sav("SQGENQ-1", rma(yi, vi, data=bcg, tau2=gq$tau2))
 }
 
 # Blocks 16–17 — HE and ML: metafor matches JS
@@ -308,41 +298,6 @@ for (blk_meth in list(c(16,"HE"), c(17,"ML"))) {
   sho(res)
   cat(sprintf("   [all yi=FE=RE=%.4f since equal vi; only tau2 differs by method]\n",
               as.numeric(coef(res))))
-}
-
-# Block 18 — SJ: iterative fixed-point tau2*(1+tau2) = Q/k  (JS tau2_SJ algorithm)
-hdr(18, "tau2 estimator test — SJ (k=3, vi=1)")
-{
-  k   <- nrow(tau_dat)
-  # Seed: unweighted between-study variance
-  yb0 <- mean(tau_dat$yi)
-  t2  <- sum((tau_dat$yi - yb0)^2) / k
-  for (iter in seq_len(500)) {
-    W_   <- sum(1 / (tau_dat$vi + t2))
-    mu_  <- sum(tau_dat$yi / (tau_dat$vi + t2)) / W_
-    s_   <- sum(tau_dat$vi * (tau_dat$yi - mu_)^2 / (tau_dat$vi + t2))
-    nt2  <- s_ / k
-    if (abs(nt2 - t2) < 1e-10) { t2 <- max(0, nt2); break }
-    t2   <- max(0, nt2)
-  }
-  w   <- 1 / tau_dat$vi
-  W   <- sum(w)
-  mu  <- sum(w * tau_dat$yi) / W
-  Q   <- sum(w * (tau_dat$yi - mu)^2)
-  W2  <- sum(1 / (tau_dat$vi + t2))
-  I2v <- 100 * max(0, (Q - (k - 1)) / Q)
-  cat(sprintf("   beta=%.4f  se=%.4f  tau2=%.4f  I2=%.2f%%\n", mu, 1/sqrt(W2), t2, I2v))
-  cat(sprintf("   [all yi=FE=RE=%.4f since equal vi; only tau2 differs by method]\n", mu))
-  # τ²-based I2 matching JS formula τ²/(τ²+σ²) where σ²=(k-1)/c, c=W-Σw²/W
-  # AUDITED: JS tau2.js uses this formula for all methods; HS/SJ I2 validated analytically (2026-05-30); see benchmark-data.md §F-14.
-  c_sj    <- W - sum(w^2) / W
-  sig2_sj <- (k - 1) / c_sj
-  BENCH[["SJ-1"]] <- list(
-    FE   = round(mu, 7),
-    RE   = round(mu, 7),
-    tau2 = round(t2, 7),
-    I2   = round(100 * t2 / (t2 + sig2_sj), 4)
-  )
 }
 
 # =================================================================
@@ -711,27 +666,20 @@ BENCH[["PB"]] <- list(
 
 # -----------------------------------------------------------------
 # PB-1. Begg's rank correlation test
-# JS beggTest(): Kendall tau_b between yi and vi (raw, not residuals).
-# Any common FE offset cancels in pairwise sign comparisons, so
-# tau(yi, vi) = tau(yi - mu_FE, vi).
-# z: continuity-corrected normal approximation (Kendall & Gibbons 1990).
-# Benchmark: tau=-0.128, S=-10, z=-0.549, p=0.583
+# metafor ranktest(): Kendall tau between (yi - mu_FE)/sqrt(vi - 1/sum(wi)) and vi,
+# with an exact p-value. z is the normal approximation from cor.test().
 # -----------------------------------------------------------------
 cat("\n## PB-1. Begg's rank correlation test\n")
-k_bcg   <- nrow(bcg_esc)
-yi_b    <- bcg_esc$yi; vi_b <- bcg_esc$vi
-S_begg  <- 0L
-for (i in seq_len(k_bcg-1))
-  for (j in seq(i+1, k_bcg))
-    S_begg <- S_begg + sign(yi_b[i]-yi_b[j]) * sign(vi_b[i]-vi_b[j])
-p0_begg  <- k_bcg*(k_bcg-1)/2
-tau_begg <- S_begg / p0_begg          # no ties in this dataset
-varS_begg <- k_bcg*(k_bcg-1)*(2*k_bcg+5)/18
-z_begg   <- if (S_begg == 0) 0 else (abs(S_begg)-1)/sqrt(varS_begg)*sign(S_begg)
-p_begg   <- 2*(1-pnorm(abs(z_begg)))
-cat(sprintf("   tau=%.4f  S=%.0f  z=%.4f  p=%.4f\n",
-            tau_begg, S_begg, z_begg, p_begg))
-BENCH[["PB"]]$begg <- list(tau=round(tau_begg,4), S=as.integer(S_begg), z=round(z_begg,4), p=round(p_begg,4))
+rk_begg <- ranktest(yi, vi, data=bcg_esc)
+{
+  w <- 1 / bcg_esc$vi
+  ts <- (bcg_esc$yi - weighted.mean(bcg_esc$yi, w)) / sqrt(bcg_esc$vi - 1/sum(w))
+  ct <- cor.test(ts, bcg_esc$vi, method="kendall", exact=FALSE)
+  stopifnot(abs(ct$estimate - rk_begg$tau) < 1e-12)
+  BENCH[["PB"]]$begg <- list(tau=round(as.numeric(rk_begg$tau), 6), S=as.integer(round(rk_begg$tau * choose(nrow(bcg_esc), 2))),
+                             z=round(as.numeric(ct$statistic), 6), p=round(rk_begg$pval, 6))
+}
+print(rk_begg)
 
 # -----------------------------------------------------------------
 # PB-2. Egger's test
@@ -1686,44 +1634,11 @@ cat("PEESE slopeP =",     sprintf("%.7f", coef(sm_peese)[2,"Pr(>|t|)"]),  "\n")
 # implementation matches rvePooled() which uses vi directly (omega^2 = 0).
 # =============================================================================
 
-rve_manual <- function(yi, vi, cluster, rho = 0.80, alpha = 0.05) {
-  rho1 <- 1 - rho
-  cl_ids <- unique(as.character(cluster))
-  m <- length(cl_ids)
-
-  sumA <- 0; sumB <- 0
-  clList <- list()
-  for (id in cl_ids) {
-    idx  <- which(as.character(cluster) == id)
-    yi_i <- yi[idx]; vi_i <- vi[idx]
-    ki   <- length(idx)
-    ci   <- rho1 + rho * ki
-    wi   <- 1/vi_i; si <- sqrt(wi)
-    Wi   <- sum(wi); WYi <- sum(wi * yi_i)
-    Si   <- sum(si); SYi <- sum(si * yi_i)
-    Ai   <- (Wi - rho * Si^2 / ci) / rho1
-    bi   <- (WYi - rho * Si * SYi / ci) / rho1
-    sumA <- sumA + Ai; sumB <- sumB + bi
-    clList[[id]] <- list(Ai=Ai, bi=bi, wi=wi, si=si, yi=yi_i, Si=Si, ci=ci)
-  }
-  est <- sumB / sumA
-
-  sumEps2 <- 0
-  for (cl in clList) {
-    ei   <- cl$yi - est
-    WXEi <- sum(cl$wi * ei)
-    SEi  <- sum(cl$si * ei)
-    gi   <- (WXEi - rho * cl$Si * SEi / cl$ci) / rho1
-    sumEps2 <- sumEps2 + gi^2
-  }
-
-  varEst <- (m / (m - 1)) * sumEps2 / sumA^2
-  se  <- sqrt(varEst)
-  df  <- m - 1
-  crit <- qt(1 - alpha/2, df)
-  t   <- est / se
-  p   <- 2 * (1 - pt(abs(t), df))
-  list(est=est, se=se, ciLow=est-crit*se, ciHigh=est+crit*se, t=t, p=p, df=df, kCluster=m)
+rve_metafor <- function(yi, vi, cluster, rho = 0.80) {
+  V <- vcalc(vi, cluster=cluster, obs=seq_along(yi), rho=rho)
+  r <- robust(rma.mv(yi, V), cluster=cluster, adjust=TRUE)
+  list(est=as.numeric(r$beta), se=as.numeric(r$se), ciLow=as.numeric(r$ci.lb), ciHigh=as.numeric(r$ci.ub),
+       t=as.numeric(r$zval), p=as.numeric(r$pval), df=length(unique(cluster)) - 1, kCluster=length(unique(cluster)))
 }
 
 rve_manual_reg <- function(yi, vi, cluster, x_mod, rho = 0.80, alpha = 0.05) {
@@ -1778,7 +1693,7 @@ cat("\n## RVE-1. 3-cluster 6-study intercept-only (rho=0.80)\n")
 yi1 <- c(0.10, 0.30, 0.50, 0.70, 0.20, 0.80)
 vi1 <- c(0.04, 0.05, 0.03, 0.06, 0.04, 0.05)
 cl1 <- c(  "1",  "1",  "2",  "2",  "3",  "3")
-rv1 <- rve_manual(yi1, vi1, cl1, rho=0.80)
+rv1 <- rve_metafor(yi1, vi1, cl1, rho=0.80)
 cat("est =",    sprintf("%.7f", rv1$est),     "\n")
 cat("se =",     sprintf("%.7f", rv1$se),      "\n")
 cat("ciLow =",  sprintf("%.7f", rv1$ciLow),   "\n")
@@ -1793,7 +1708,7 @@ cat("\n## RVE-2. 4-cluster 8-study heterogeneous sizes (rho=0.80)\n")
 yi2 <- c( 0.20,  0.40,  0.60, -0.10,  0.30,  0.80,  0.50,  0.15)
 vi2 <- c(0.020, 0.030, 0.025, 0.040, 0.035, 0.020, 0.030, 0.050)
 cl2 <- c(  "1",  "1",  "1",  "2",  "2",  "3",  "3",  "4")
-rv2 <- rve_manual(yi2, vi2, cl2, rho=0.80)
+rv2 <- rve_metafor(yi2, vi2, cl2, rho=0.80)
 cat("est =",    sprintf("%.7f", rv2$est),     "\n")
 cat("se =",     sprintf("%.7f", rv2$se),      "\n")
 cat("ciLow =",  sprintf("%.7f", rv2$ciLow),   "\n")

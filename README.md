@@ -12,7 +12,7 @@ A browser-based meta-analysis tool. No installation, no server, no dependencies 
 
 All numerical results are cross-validated against [metafor](https://github.com/wviechtb/metafor) (R). The pipeline:
 
-1. `Rscript scripts/generate.R` — runs 143 named R/metafor blocks and writes `benchmark_reference.json`.
+1. `Rscript scripts/generate.R` — runs 147 named R/metafor blocks and writes `benchmark_reference.json`. `Rscript scripts/crosscheck.R` adds metafor results for random data and 23 published datasets, which the test suite also checks.
 2. `node scripts/diff_benchmarks.mjs` — compares every block against `js/tests/benchmarks.js` within documented tolerances. Exit 0 = all match.
 3. `node scripts/run_tests.mjs` — full test suite (benchmarks, unit tests, export-parity, plot smoke tests). Exit 0 required before every release.
 
@@ -332,7 +332,7 @@ git checkout offline
 
 If you use FOSMA in published work, please cite:
 
-> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.1.1). Zenodo. https://doi.org/10.5281/zenodo.20470389
+> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.1.2). Zenodo. https://doi.org/10.5281/zenodo.20470389
 
 This DOI covers all versions and resolves to the latest. To cite one exact version, use its own DOI from the Zenodo page (v1.0.0: `10.5281/zenodo.20470390`).
 
@@ -343,7 +343,7 @@ BibTeX:
   author    = {Michael, R. B.},
   title     = {Free and Open-Source Meta-Analysis ({FOSMA}): a browser-based meta-analysis tool},
   year      = {2026},
-  version   = {1.1.1},
+  version   = {1.1.2},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.20470389},
   url       = {https://doi.org/10.5281/zenodo.20470389}

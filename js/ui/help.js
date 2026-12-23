@@ -244,7 +244,7 @@ export const HELP = {
     body:  "Absolute difference in event proportions (p₁ − p₂) from a 2×2 table. " +
            "Clinically interpretable: the number needed to treat is 1 / |RD|. " +
            "Tends to show greater heterogeneity than ratio measures and can be " +
-           "bounded by the baseline risk.",
+           "bounded by the baseline risk. 0.5 is added to all cells if any is zero, as in metafor.",
   },
 
   "effect.AS": {
@@ -262,7 +262,7 @@ export const HELP = {
     body:  "Bounded association measure for 2×2 tables: yi = (a·d − b·c)/(a·d + b·c). " +
            "Ranges from −1 to +1. Related to the odds ratio by Q = (OR−1)/(OR+1). " +
            "Variance: vi = (1−Q²)²/4 · (1/a+1/b+1/c+1/d). " +
-           "Undefined when a·d + b·c = 0. Equivalent to metafor escalc('YUQ').",
+           "0.5 is added to all cells if any is zero. Equivalent to metafor escalc('YUQ').",
   },
 
   "effect.YUY": {
@@ -270,7 +270,7 @@ export const HELP = {
     body:  "Bounded association measure for 2×2 tables: yi = (√(a·d)−√(b·c))/(√(a·d)+√(b·c)). " +
            "Ranges from −1 to +1. Related to Q by Q = 2Y/(1+Y²). " +
            "Variance: vi = (1−Y²)²/16 · (1/a+1/b+1/c+1/d). " +
-           "Compresses extreme values relative to Q. Equivalent to metafor escalc('YUY').",
+           "Compresses extreme values relative to Q. 0.5 is added to all cells if any is zero. Equivalent to metafor escalc('YUY').",
   },
 
   "effect.HR": {
@@ -293,7 +293,7 @@ export const HELP = {
            "vi = x₁/t₁² + x₂/t₂² (delta method). " +
            "Directly interpretable as an absolute risk reduction. " +
            "Results are on the events-per-person-time scale. " +
-           "No log or continuity correction applied.",
+           "If either count is zero, 0.5 is added to both, as in metafor.",
   },
 
   "effect.IRSD": {
@@ -457,9 +457,8 @@ export const HELP = {
            "Algorithm: thresholds h = Φ⁻¹((a+b)/N) and k = Φ⁻¹((a+c)/N) are computed from " +
            "the marginal proportions; the tetrachoric ρ is then found by bisecting the bivariate " +
            "normal CDF Φ₂(h, k; ρ) = a/N. " +
-           "Variance: √(p₁₁·p₁₂·p₂₁·p₂₂) / (N · φ₂(h,k;ρ)²), where p₁₁–p₂₂ are the cell " +
-           "proportions and φ₂ is the bivariate normal PDF at the thresholds — cell-product " +
-           "delta-method (Pearson 1913 / Brown & Benedetti 1977; matches metafor escalc('RTET')). " +
+           "Variance: delta method for the maximum-likelihood estimate with estimated thresholds " +
+           "(Brown & Benedetti 1977), as in metafor escalc('RTET'). " +
            "A zero cell triggers a +0.5 continuity correction to all cells before estimation. " +
            "Key properties: |ρ_tet| ≥ |φ| for the same table; ρ_tet = φ only when marginals are 50/50. " +
            "Appropriate when the binary outcomes reflect an underlying continuous normal construct. " +
@@ -472,7 +471,7 @@ export const HELP = {
     body:  "Single-group event proportion pooled on the untransformed (0–1) scale. " +
            "Simple to interpret but the variance depends on the true proportion, " +
            "which causes problems near 0 or 1. Consider a transformation (PLO, PFT) " +
-           "for sparse data.",
+           "for sparse data. With 0 or n events, 0.5 is added to x and 1 to n, as in metafor.",
   },
 
   "effect.PLN": {
@@ -603,7 +602,7 @@ export const HELP = {
   "tau.HS": {
     title: "Hunter-Schmidt (HS)",
     body:  "A moment estimator from the Hunter-Schmidt meta-analytic tradition, " +
-           "commonly used in industrial-organisational psychology. " +
+           "commonly used in industrial-organisational psychology: τ² = (Q − k) / Σw. " +
            "Can produce negative estimates (clamped to 0). " +
            "Less efficient than REML for general use.",
   },
@@ -617,7 +616,8 @@ export const HELP = {
 
   "tau.SJ": {
     title: "Sidik-Jonkman (SJ)",
-    body:  "Starts from an initial non-zero τ² seed, reducing the downward bias " +
+    body:  "Two-step estimator (Sidik & Jonkman, 2005): starts from the raw variance of the " +
+           "effects and rescales it by a weighted Q statistic. It is always above zero, reducing the downward bias " +
            "seen in DL and ML when true heterogeneity is large. " +
            "Can overestimate τ² when studies are homogeneous. " +
            "Useful as a sensitivity check against DL/REML.",
@@ -639,10 +639,9 @@ export const HELP = {
 
   "tau.DLIT": {
     title: "DL with iteration (DLIT)",
-    body:  "Applies the DL moment formula iteratively: after each estimate of τ², weights are " +
+    body:  "Applies the generalised DL moment formula iteratively: after each estimate of τ², weights are " +
            "updated as 1/(vᵢ + τ²) and the formula is re-applied until convergence. " +
-           "Seeds from the DL estimate and typically converges in 2–3 steps. " +
-           "Can reduce the underestimation bias of plain DL.",
+           "At convergence it solves the Paule-Mandel equation, so it equals PM.",
   },
 
   "tau.EBLUP": {
@@ -654,7 +653,7 @@ export const HELP = {
 
   "tau.HSk": {
     title: "Hunter-Schmidt corrected (HSk)",
-    body:  "The standard Hunter-Schmidt (HS) estimate multiplied by k/(k−1) to correct the " +
+    body:  "The Hunter-Schmidt (HS) estimate with Q multiplied by k/(k−1) to correct the " +
            "downward bias in small samples. Reduces to HS as k → ∞. " +
            "Recommended over plain HS when k is small.",
   },
@@ -794,11 +793,10 @@ export const HELP = {
            "between-study heterogeneity (τ²) and therefore widens as studies " +
            "differ more from one another.\n\n" +
            "Method: Higgins, Thompson & Spiegelhalter (2009, J R Stat Soc A " +
-           "172:137-159). Critical value from the t-distribution with df = k − 2, " +
-           "where k is the number of studies. Requires k ≥ 3; reported as NA " +
-           "otherwise. The base random-effects standard error (seRE) is used — " +
-           "not the Knapp-Hartung-adjusted value — consistent with metafor's " +
-           "default behaviour.",
+           "172:137-159), as in metafor. The critical value and standard error are those of " +
+           "the chosen CI method: normal quantile for Wald; t with df = k − 1 for t and " +
+           "Knapp-Hartung, the latter with the Knapp-Hartung standard error. " +
+           "Requires k ≥ 3; reported as NA otherwise.",
   },
 
   // ------------------------------------------------------------------ //

@@ -36,14 +36,11 @@ export const BENCHMARKS = [
   },
 
   // ----------------------------------------------------------------
-  // GENERIC — BCG Vaccine, DLIT estimator
-  // Same 13-study dataset as above; tauMethod changed to DLIT.
-  // Expected values computed from tau2_DLIT() in analysis.js (JS engine).
-  // DLIT iterates the DL moment formula with RE-updated weights until
-  // convergence (tol=1e-10).  Produces lower τ² than plain DL for BCG.
+  // DLIT — iterated DL. Its fixed point is the Paule-Mandel equation.
   // ----------------------------------------------------------------
   {
     name: "BCG Vaccine – GENERIC (log RR, DLIT)",
+    rBlock: "DLIT-1",
     type: "GENERIC",
     tauMethod: "DLIT",
     data: [
@@ -62,21 +59,20 @@ export const BENCHMARKS = [
       { label: "Comstock 1976",          yi: -0.017313948216879493,vi: 0.0714046596839863   }
     ],
     expected: {
-      FE:   -0.430,
-      RE:   -0.691,
-      tau2:  0.158,
-      I2:   85.6658
+      FE:   -0.43028516,
+      RE:   -0.71496815,
+      tau2:  0.31806845,
+      I2:   92.3303
     },
-    citation: "Colditz et al. (1994) JAMA 271:698–702. Expected values from JS tau2_DLIT()."
+    citation: "Colditz et al. (1994) JAMA 271:698–702. Expected values: metafor rma(method='DLIT')."
   },
 
   // ----------------------------------------------------------------
-  // GENERIC — BCG Vaccine, HSk estimator
-  // Same dataset; tauMethod = HSk (HS * k/(k-1) small-sample correction).
-  // Expected values computed from tau2_HSk() in analysis.js.
+  // HSk — Hunter-Schmidt with small-sample correction.
   // ----------------------------------------------------------------
   {
     name: "BCG Vaccine – GENERIC (log RR, HSk)",
+    rBlock: "HSK-1",
     type: "GENERIC",
     tauMethod: "HSk",
     data: [
@@ -95,21 +91,20 @@ export const BENCHMARKS = [
       { label: "Comstock 1976",          yi: -0.017313948216879493,vi: 0.0714046596839863   }
     ],
     expected: {
-      FE:   -0.430,
-      RE:   -0.707,
-      tau2:  0.249,
+      FE:   -0.43028516,
+      RE:   -0.70747605,
+      tau2:  0.24916993,
       I2:   90.4129
     },
-    citation: "Colditz et al. (1994) JAMA 271:698–702. Expected values from JS tau2_HSk()."
+    citation: "Colditz et al. (1994) JAMA 271:698–702. Expected values: metafor rma(method='HSk')."
   },
 
   // ----------------------------------------------------------------
-  // GENERIC — BCG Vaccine, SQGENQ estimator
-  // Same dataset; tauMethod = SQGENQ (GENQ with sqrt(1/vi) weights).
-  // Expected values computed from tau2_SQGENQ() in analysis.js.
+  // SQGENQ — generalised Q with weights sqrt(1/vi).
   // ----------------------------------------------------------------
   {
     name: "BCG Vaccine – GENERIC (log RR, SQGENQ)",
+    rBlock: "SQGENQ-1",
     type: "GENERIC",
     tauMethod: "SQGENQ",
     data: [
@@ -128,21 +123,20 @@ export const BENCHMARKS = [
       { label: "Comstock 1976",          yi: -0.017313948216879493,vi: 0.0714046596839863   }
     ],
     expected: {
-      FE:   -0.430,
-      RE:   -0.715,
-      tau2:  0.315,
+      FE:   -0.43028516,
+      RE:   -0.71473716,
+      tau2:  0.31549551,
       I2:   92.2726
     },
-    citation: "Colditz et al. (1994) JAMA 271:698–702. Expected values from JS tau2_SQGENQ()."
+    citation: "Colditz et al. (1994) JAMA 271:698–702. Expected values: tau2 from metafor rma(method='GENQ', weights=sqrt(1/vi)); pooled with 1/(vi + tau2), the app convention."
   },
 
   // ----------------------------------------------------------------
-  // GENERIC — BCG Vaccine, EBLUP estimator
-  // Same dataset; EBLUP aliases REML in analysis.js (Harville 1977).
-  // Expected values ≈ REML benchmark above (sub-0.001 difference).
+  // EBLUP — identical to REML.
   // ----------------------------------------------------------------
   {
     name: "BCG Vaccine – GENERIC (log RR, EBLUP)",
+    rBlock: "EBLUP-1",
     type: "GENERIC",
     tauMethod: "EBLUP",
     data: [
@@ -161,12 +155,12 @@ export const BENCHMARKS = [
       { label: "Comstock 1976",          yi: -0.017313948216879493,vi: 0.0714046596839863   }
     ],
     expected: {
-      FE:   -0.430,
-      RE:   -0.715,
-      tau2:  0.313,
+      FE:   -0.43028516,
+      RE:   -0.71453235,
+      tau2:  0.31324333,
       I2:   92.2214
     },
-    citation: "Colditz et al. (1994) JAMA 271:698–702. EBLUP = REML (Harville 1977). Expected values from JS meta()."
+    citation: "Colditz et al. (1994) JAMA 271:698–702. Expected values: metafor rma(method='REML'), to which EBLUP is identical."
   },
 
   // ----------------------------------------------------------------
@@ -247,10 +241,7 @@ export const BENCHMARKS = [
   // Generalised-Q Median: finds τ² such that the observed FE Q-statistic
   // equals the median of its distribution under the RE model.
   // The distribution Σλᵢ χ²(1) uses eigenvalues from the secular equation
-  // (rank-1 perturbed diagonal); the median is found via the exact Imhof (1961)
-  // numerical integral (composite GL20, 16 subintervals) — equivalent to the
-  // Farebrother/Davies algorithm used by metafor's CompQuadForm. Residual error
-  // vs metafor: ~0.05%, well within the 5% relative tau2 tolerance.
+  // (rank-1 perturbed diagonal); its median is found with weightedChiSqCDF().
   // RE estimate uses RE weights 1/(vᵢ+τ²) as in all other app estimators
   // (metafor GENQM uses FE weights for the pooled estimate — different convention).
   // ----------------------------------------------------------------
@@ -718,8 +709,7 @@ export const BENCHMARKS = [
   // ================================================================
 
   // ----------------------------------------------------------------
-  // HS — Hunter-Schmidt
-  // τ²_HS = max(0, (Q−df) / ΣW) = (4.667−2)/3 = 8/9 ≈ 0.889
+  // HS — (Q − k)/Σw = (42/9 − 3)/3 = 5/9.
   // ----------------------------------------------------------------
   {
     name: "Synthetic τ² test – HS (k=3, equal vi)",
@@ -732,12 +722,12 @@ export const BENCHMARKS = [
       { label: "Study 3", yi: 3, vi: 1 }
     ],
     expected: {
-      FE:   1.33333,  // 4/3
-      RE:   1.33333,  // equal vi → RE = FE
-      tau2: 0.8889,   // 8/9
-      I2:  47.0588
+      FE:   1.33333333,
+      RE:   1.33333333,
+      tau2: 0.55555556,
+      I2:  35.7143
     },
-    citation: "Synthetic. τ²_HS = (Q−df)/ΣW = (42/9−2)/3 = 8/9. Derived analytically."
+    citation: "Synthetic. Expected values: metafor rma(method='HS')."
   },
 
   // ----------------------------------------------------------------
@@ -789,10 +779,7 @@ export const BENCHMARKS = [
   },
 
   // ----------------------------------------------------------------
-  // SJ — Sidik-Jonkman
-  // Fixed point: τ²(1+τ²) = (1/k)·Σvᵢ(yᵢ−μ)²/(vᵢ+τ²)·(1+τ²)
-  // With equal vᵢ=1: τ²(1+τ²) = (42/9)/3 = 14/9
-  // → τ² = (√65−3)/6 ≈ 0.844
+  // SJ — two-step: τ²₀ = 14/9, then τ² = 98/69 ≈ 1.4203.
   // ----------------------------------------------------------------
   {
     name: "Synthetic τ² test – SJ (k=3, equal vi)",
@@ -805,12 +792,12 @@ export const BENCHMARKS = [
       { label: "Study 3", yi: 3, vi: 1 }
     ],
     expected: {
-      FE:   1.33333,  // 4/3
-      RE:   1.33333,  // equal vi → RE = FE
-      tau2: 0.8437,   // (√65−3)/6
-      I2:  45.7615
+      FE:   1.33333333,
+      RE:   1.33333333,
+      tau2: 1.42028986,
+      I2:  58.6826
     },
-    citation: "Synthetic. τ²_SJ fixed point: τ²(1+τ²) = 14/9 → τ² = (√65−3)/6. Derived analytically."
+    citation: "Synthetic. Expected values: metafor rma(method='SJ')."
   },
 
   // ----------------------------------------------------------------
@@ -2416,7 +2403,7 @@ export const PUB_BIAS_BENCHMARKS = [
       { label: "Comstock 1976",           a:  27, b: 16886, c:  29, d: 17825 }
     ],
     tests: {
-      begg:     { tau: -0.12821, S: -10, z: -0.549, p: 0.583 },
+      begg:     { tau: 0.025641, S: 2, z: 0.122018, p: 0.952362 },
       egger:    { intercept: -2.34534, slope: -0.157, p: 0.160 },
       fatPet:   { intercept: -0.157, interceptP: 0.52136, slope: -2.34534, slopeP: 0.160 },
       petPeese: { usePeese: false,

@@ -112,7 +112,7 @@
 //   restores any autosave draft, and attaches all event listeners.
 // =============================================================================
 import { eggerTest, beggTest, fatPetTest, petPeeseTest, failSafeN, tesTest, waapWls, clES, pCurve, pUniform, baujat, blupMeta, meta, metaMH, metaPeto, robustMeta, influenceDiagnostics, subgroupAnalysis, metaRegression, testContrast, cumulativeMeta, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, bayesMeta, priorSensitivity, rvePooled, meta3level, harbordTest, petersTest, deeksTest, rueckerTest, lsModel, henmiCopas, isValidStudy } from "../stats/analysis.js";
-import { normalQuantile, normalCDF, chiSquareCDF, tCritical } from "../core/utils.js";
+import { normalQuantile, normalCDF, chiSquareCDF, chiSquareQuantile, tCritical } from "../core/utils.js";
 import { fmt, fmtP_APA as fmtPval } from "../core/format.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { effectProfiles, getProfile } from "../core/profiles.js";
@@ -2856,6 +2856,7 @@ function _startPermTest() {
     w.postMessage(
       { yi: yiTA, vi: viTA, X: XTA, QM_obs: reg.QM, nPerm, seed, p, k,
         method: reg.method || 'REML',
+        chi2Median: chiSquareQuantile(0.5, k - p),
         nMods: modTests.length, modColIdxs: modColIdxsTA, modColLens },
       [yiTA.buffer, viTA.buffer, XTA.buffer]
     );

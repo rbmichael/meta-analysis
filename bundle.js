@@ -454,13 +454,17 @@ var App = (() => {
     const r2 = 1 - rho * rho;
     const bvd = Math.exp(-(h * h + k * k - 2 * rho * h * k) / (2 * r2)) / (2 * Math.PI * Math.sqrt(r2));
     if (!isFinite(bvd) || bvd === 0) return nan;
-    const v = Math.sqrt(p11 * p12 * p21 * p22) / (N * bvd * bvd);
+    const A = normalCDF((k - rho * h) / Math.sqrt(r2));
+    const B = normalCDF((h - rho * k) / Math.sqrt(r2));
+    const g = [1 - A - B, -A, -B], p = [p11, p12, p21];
+    const m1 = g.reduce((s, x, i) => s + p[i] * x, 0);
+    const v = (g.reduce((s, x, i) => s + p[i] * x * x, 0) - m1 * m1) / (N * bvd * bvd);
     return { rho, var: Math.max(v, MIN_VAR) };
   }
   function hyperg2F1_ucor(c, z) {
     if (z === 0) return 1;
     let sum2 = 1, term = 1;
-    for (let k = 1; k <= 500; k++) {
+    for (let k = 1; k <= 1e5; k++) {
       term *= (k - 0.5) * (k - 0.5) / ((c + k - 1) * k) * z;
       sum2 += term;
       if (Math.abs(term) < 1e-15 * Math.abs(sum2)) break;
@@ -546,6 +550,12 @@ var App = (() => {
     return tau2Core_DL(vi, () => ({ e: yi.map((y) => y - mu), h: vi.map((v) => 1 / (W * v)), W }), k - 1);
   }
   function tau2_HS(studies) {
+    return hsCore(studies, false);
+  }
+  function tau2_HSk(studies) {
+    return hsCore(studies, true);
+  }
+  function hsCore(studies, corrected) {
     const k = studies.length;
     if (k <= 1) return 0;
     const vi = studies.map((d) => d.vi);
@@ -557,34 +567,10 @@ var App = (() => {
       Wmu += wi * yi[i];
     }
     const mu = Wmu / W;
-    return tau2Core_HS(vi, () => ({ e: yi.map((y) => y - mu), W }), k - 1);
+    return tau2Core_HS(vi, () => ({ e: yi.map((y) => y - mu), W }), k - 1, corrected);
   }
   function tau2_DLIT(studies, tol = REML_TOL, maxIter = 200, tau2Init = null) {
-    const k = studies.length;
-    if (k <= 1) return 0;
-    const seed = tau2Init !== null ? Math.max(0, tau2Init) : tau2_GENQ(studies);
-    return iterate(seed, (tau2) => {
-      let W = 0, W2 = 0, Wmu = 0;
-      for (const d of studies) {
-        const wi = 1 / (d.vi + tau2);
-        W += wi;
-        W2 += wi * wi;
-        Wmu += wi * d.yi;
-      }
-      const mu = Wmu / W;
-      let Q = 0;
-      for (const d of studies) {
-        const r = d.yi - mu;
-        Q += r * r / (d.vi + tau2);
-      }
-      const c = W - W2 / W;
-      return Math.max(0, (Q - (k - 1)) / c);
-    }, maxIter, tol);
-  }
-  function tau2_HSk(studies) {
-    const k = studies.length;
-    if (k <= 1) return 0;
-    return tau2_HS(studies) * k / (k - 1);
+    return tau2_PM(studies, tol, maxIter, tau2Init);
   }
   function tau2_HE(studies) {
     const k = studies.length;
@@ -592,44 +578,23 @@ var App = (() => {
     const vi = studies.map((d) => d.vi);
     const yi = studies.map((d) => d.yi);
     const mu = yi.reduce((s, y) => s + y, 0) / k;
-    return tau2Core_HE(vi, () => ({ e: yi.map((y) => y - mu) }), k - 1);
+    return tau2Core_HE(vi, () => ({ e: yi.map((y) => y - mu), h: vi.map(() => 1 / k) }), k - 1);
   }
-  function tau2_SJ(studies, tol = REML_TOL, maxIter = 200, tau2Init = null) {
+  function tau2_SJ(studies) {
     const k = studies.length;
-    if (k <= 1) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter, tau2Boundary: false };
-    let tau2;
-    if (tau2Init !== null) {
-      tau2 = Math.max(0, tau2Init);
-    } else {
-      const ybar0 = studies.reduce((acc, d) => acc + d.yi, 0) / k;
-      tau2 = studies.reduce((acc, d) => acc + (d.yi - ybar0) ** 2, 0) / k;
-      if (tau2 === 0) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter, tau2Boundary: false };
-    }
-    let iters = 0;
-    let converged = false;
-    for (; iters < maxIter; iters++) {
+    if (k <= 1) return { tau2: 0, converged: true, iters: 0, maxIters: 0, tau2Boundary: false };
+    const vi = studies.map((d) => d.vi);
+    const yi = studies.map((d) => d.yi);
+    return tau2Core_SJ(vi, yi, (tau2) => {
       let W = 0, Wmu = 0;
-      for (const d of studies) {
-        const wi = 1 / (d.vi + tau2);
+      for (let i = 0; i < k; i++) {
+        const wi = 1 / (vi[i] + tau2);
         W += wi;
-        Wmu += wi * d.yi;
+        Wmu += wi * yi[i];
       }
       const mu = Wmu / W;
-      let s = 0;
-      for (const d of studies) {
-        const r = d.yi - mu;
-        s += d.vi * r * r / (d.vi + tau2);
-      }
-      const newTau2 = s / k;
-      if (Math.abs(newTau2 - tau2) < tol) {
-        tau2 = Math.max(0, newTau2);
-        converged = true;
-        iters++;
-        break;
-      }
-      tau2 = Math.max(0, newTau2);
-    }
-    return { tau2, converged, iters, maxIters: maxIter, tau2Boundary: converged && tau2 === 0 };
+      return { e: yi.map((y) => y - mu) };
+    }, k - 1);
   }
   function fisherScoringCore(vi, fitFn, seed, tol, maxIter, useHat) {
     const k = vi.length;
@@ -791,12 +756,8 @@ var App = (() => {
       const secular = (lam) => b2s.reduce((s, b, i) => s + b / (ds[i] - lam), 0) - W;
       const lams = [];
       for (let i = 0; i < k - 1; i++) {
-        const pad = Math.max(1e-14, Math.abs(ds[i]) * 1e-14);
-        const lo2 = ds[i + 1] + pad;
-        const hi2 = ds[i] - pad;
-        if (secular(lo2) >= 0 || secular(hi2) <= 0) continue;
-        let a = lo2, b = hi2;
-        for (let j = 0; j < 64; j++) {
+        let a = ds[i + 1], b = ds[i];
+        for (let j = 0; j < 64 && b - a > 1e-15 * b; j++) {
           const m = (a + b) / 2;
           if (secular(m) < 0) a = m;
           else b = m;
@@ -805,56 +766,48 @@ var App = (() => {
       }
       return lams;
     }
-    function imhofCDF(lams, q) {
-      if (lams.length === 0) return chiSquareCDF(q, k - 1);
-      if (lams.length === 1) return chiSquareCDF(q / lams[0], 1);
-      if (q <= 0) return 0;
-      const n = lams.length;
-      function integrand(u) {
-        let theta = 0, logRho = 0;
-        for (let j = 0; j < n; j++) {
-          const lu = lams[j] * u;
-          theta += Math.atan(lu);
-          logRho += Math.log1p(lu * lu);
-        }
-        return Math.sin(theta * 0.5 - u * q * 0.5) / (u * Math.exp(logRho * 0.25));
+    return solveGENQM(eigenvalues, Q_obs, tol, maxIter);
+  }
+  function weightedChiSqCDF(lams, q) {
+    if (!(q > 0)) return 0;
+    const N = 24;
+    let sum2 = 0;
+    for (let n = 0; n < N / 2; n++) {
+      const th = (2 * n + 1) * Math.PI / N;
+      const cot = 1 / Math.tan(0.6407 * th);
+      const zr = N * (0.5017 * th * cot - 0.6122), zi = N * 0.2645 * th;
+      const dr = N * (0.5017 * cot - 0.5017 * 0.6407 * th * (1 + cot * cot)), di = N * 0.2645;
+      const sr = zr / q, si = zi / q;
+      let logR = zr, arg = zi;
+      for (const lam of lams) {
+        const re = 1 + 2 * lam * sr, im = 2 * lam * si;
+        logR -= 0.5 * Math.log(Math.hypot(re, im));
+        arg -= 0.5 * Math.atan2(im, re);
       }
-      let T = Math.max(4 / Math.max(...lams), 1e-3);
-      for (let it = 0; it < 50; it++) {
-        let logRho = 0;
-        for (let j = 0; j < n; j++) {
-          const lu = lams[j] * T;
-          logRho += Math.log1p(lu * lu);
-        }
-        if (Math.exp(-logRho * 0.25) / T < 1e-10) break;
-        T *= 2;
-      }
-      const halfH = T / 32;
-      let s = 0;
-      for (let m = 0; m < 16; m++) {
-        const mid = (m + 0.5) * halfH * 2;
-        for (let i = 0; i < 20; i++) s += GL20_W[i] * integrand(mid + halfH * GL20_X[i]);
-      }
-      return clamp01(0.5 - s * halfH / Math.PI);
+      logR -= Math.log(Math.hypot(sr, si));
+      arg -= Math.atan2(si, sr);
+      sum2 += Math.exp(logR) * (Math.sin(arg) * dr + Math.cos(arg) * di);
     }
-    if (imhofCDF(eigenvalues(0), Q_obs) <= 0.5) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter, tau2Boundary: true };
+    return clamp01(2 * sum2 / (N * q));
+  }
+  function solveGENQM(eigFn, Q_obs, tol = REML_TOL, maxIter = 200) {
+    const cdf = (tau2) => weightedChiSqCDF(eigFn(tau2), Q_obs);
+    if (cdf(0) <= 0.5) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter, tau2Boundary: true };
     let lo = 0, hi = 1;
-    while (imhofCDF(eigenvalues(hi), Q_obs) > 0.5 && hi < 1e6) hi *= 2;
-    if (hi >= 1e6) return { tau2: hi / 2, converged: false, iters: 0, maxIters: maxIter, tau2Boundary: false };
-    let bisIters = 0;
-    let bisConverged = false;
-    for (; bisIters < maxIter; bisIters++) {
+    while (cdf(hi) > 0.5 && hi < 1e12) hi *= 2;
+    if (hi >= 1e12) return { tau2: hi / 2, converged: false, iters: 0, maxIters: maxIter, tau2Boundary: false };
+    let iters = 0, converged = false;
+    for (; iters < maxIter; iters++) {
       const mid = (lo + hi) / 2;
-      if (imhofCDF(eigenvalues(mid), Q_obs) > 0.5) lo = mid;
+      if (cdf(mid) > 0.5) lo = mid;
       else hi = mid;
-      if (hi - lo < tol) {
-        bisConverged = true;
-        bisIters++;
+      if (hi - lo < tol * Math.max(1, hi)) {
+        converged = true;
+        iters++;
         break;
       }
     }
-    const bisResult = Math.max(0, (lo + hi) / 2);
-    return { tau2: bisResult, converged: bisConverged, iters: bisIters, maxIters: maxIter, tau2Boundary: bisResult === 0 };
+    return { tau2: (lo + hi) / 2, converged, iters, maxIters: maxIter, tau2Boundary: false };
   }
   function genqCore(studies, weights) {
     const k = studies.length;
@@ -911,48 +864,47 @@ var App = (() => {
     const c = vi.reduce((s, v, i) => s + (1 - h[i]) / v, 0);
     return c > 0 ? Math.max(0, (QE - df) / c) : 0;
   }
-  function tau2Core_HS(vi, fitFn0, df) {
+  function tau2Core_HS(vi, fitFn0, df, corrected = false) {
     if (df <= 0) return 0;
     const fit = fitFn0();
     if (!fit) return 0;
     const { e, W } = fit;
+    const k = vi.length;
     const QE = vi.reduce((s, v, i) => s + e[i] * e[i] / v, 0);
-    return W > 0 ? Math.max(0, (QE - df) / W) : 0;
+    return W > 0 ? Math.max(0, ((corrected ? k / df : 1) * QE - k) / W) : 0;
+  }
+  function tau2Core_GENQ(vi, a, fit) {
+    if (!fit) return 0;
+    let Q = 0, trP = 0, trPV = 0;
+    for (let i = 0; i < vi.length; i++) {
+      const pii = a[i] * (1 - fit.h[i]);
+      Q += a[i] * fit.e[i] ** 2;
+      trP += pii;
+      trPV += pii * vi[i];
+    }
+    return trP > 0 ? Math.max(0, (Q - trPV) / trP) : 0;
   }
   function tau2Core_HE(vi, fitFn0, df) {
     if (df <= 0) return 0;
     const fit = fitFn0();
     if (!fit) return 0;
     const SS = fit.e.reduce((s, ei) => s + ei * ei, 0);
-    const meanV = vi.reduce((s, v) => s + v, 0) / vi.length;
-    return Math.max(0, SS / df - meanV);
+    const trPV = vi.reduce((s, v, i) => s + v * (1 - fit.h[i]), 0);
+    return Math.max(0, (SS - trPV) / df);
   }
-  function tau2Core_SJ(vi, fitFn, seed, tol = REML_TOL, maxIter = 200) {
+  function tau2Core_SJ(vi, yi, fitFn, df) {
     const k = vi.length;
-    let tau2 = seed;
-    if (tau2 === 0) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter, tau2Boundary: false };
-    let iters = 0;
-    let converged = false;
-    for (; iters < maxIter; iters++) {
-      const fit = fitFn(tau2);
-      if (!fit) break;
-      const { e } = fit;
-      const newTau2 = vi.reduce((s, v, i) => s + v * e[i] * e[i] / (v + tau2), 0) / k;
-      if (Math.abs(newTau2 - tau2) < tol) {
-        tau2 = Math.max(0, newTau2);
-        converged = true;
-        iters++;
-        break;
-      }
-      tau2 = Math.max(0, newTau2);
-    }
-    return { tau2, converged, iters, maxIters: maxIter, tau2Boundary: converged && tau2 === 0 };
+    const ybar = yi.reduce((s, y) => s + y, 0) / k;
+    const tau0 = yi.reduce((s, y) => s + (y - ybar) ** 2, 0) / k;
+    const done = (tau2) => ({ tau2, converged: true, iters: 1, maxIters: 1, tau2Boundary: false });
+    const fit = tau0 > 0 && df > 0 ? fitFn(tau0) : null;
+    if (!fit) return done(0);
+    return done(tau0 * vi.reduce((s, v, i) => s + fit.e[i] ** 2 / (v + tau0), 0) / df);
   }
   var init_tau2 = __esm({
     "js/stats/tau2.js"() {
       init_utils();
       init_constants();
-      init_quadrature();
     }
   });
 
@@ -1021,7 +973,7 @@ var App = (() => {
     if (isFinite(s.x) && isFinite(s.n) && s.n > 0) {
       const p = s.x / s.n;
       if (zeroOne && (p === 0 || p === 1))
-        w.push(`\u26A0\uFE0F ${label}: extreme proportion (0 or 1) \u2014 variance is zero, study has no weight`);
+        w.push(`\u26A0\uFE0F ${label}: proportion is 0 or 1 (continuity correction applied)`);
       else if (p < 0.05 || p > 0.95)
         w.push(`\u26A0\uFE0F ${label}: extreme proportion (< 5% or > 95%) \u2014 consider log or logit transform`);
     }
@@ -1478,7 +1430,7 @@ var App = (() => {
           group: "Binary outcomes",
           inputs: ["a", "b", "c", "d"],
           compute(s) {
-            const { a, b, c, d } = s;
+            const { a, b, c, d } = continuityCorrect(s);
             const risk1 = a / (a + b);
             const risk2 = c / (c + d);
             const yi = risk1 - risk2;
@@ -1561,7 +1513,7 @@ var App = (() => {
           group: "Binary outcomes",
           inputs: ["a", "b", "c", "d"],
           compute(s) {
-            const { a, b, c, d } = s;
+            const { a, b, c, d } = continuityCorrect(s);
             const ad = a * d, bc = b * c;
             const denom = ad + bc;
             if (denom === 0) return { yi: NaN, vi: NaN };
@@ -1577,10 +1529,8 @@ var App = (() => {
             const errors = validateCells(s);
             if (!Object.keys(errors).length) {
               const { a, b, c, d } = s;
-              if (a * d + b * c === 0)
-                errors.a = "a\xB7d + b\xB7c = 0 \u2014 Yule's Q is undefined";
-              if (a + b + c + d === 0)
-                errors.a = "All cells are zero \u2014 no data";
+              if (a + b === 0) errors.a = errors.b = "row-1 total (a+b) must be > 0";
+              if (c + d === 0) errors.c = errors.d = "row-2 total (c+d) must be > 0";
             }
             return { valid: Object.keys(errors).length === 0, errors };
           },
@@ -1588,7 +1538,7 @@ var App = (() => {
             const w = [];
             const { a, b, c, d } = s;
             if ([a, b, c, d].some((v) => v === 0))
-              w.push(`\u26A0\uFE0F ${label}: zero cell \u2014 Yule's Q may be undefined or unstable`);
+              w.push(`\u26A0\uFE0F ${label}: zero cell detected (continuity correction applied)`);
             return w;
           },
           exampleData: [
@@ -1613,7 +1563,7 @@ var App = (() => {
           group: "Binary outcomes",
           inputs: ["a", "b", "c", "d"],
           compute(s) {
-            const { a, b, c, d } = s;
+            const { a, b, c, d } = continuityCorrect(s);
             const sqrtAD = Math.sqrt(a * d), sqrtBC = Math.sqrt(b * c);
             const denom = sqrtAD + sqrtBC;
             if (denom === 0) return { yi: NaN, vi: NaN };
@@ -1629,10 +1579,8 @@ var App = (() => {
             const errors = validateCells(s);
             if (!Object.keys(errors).length) {
               const { a, b, c, d } = s;
-              if (Math.sqrt(a * d) + Math.sqrt(b * c) === 0)
-                errors.a = "\u221A(a\xB7d) + \u221A(b\xB7c) = 0 \u2014 Yule's Y is undefined";
-              if (a + b + c + d === 0)
-                errors.a = "All cells are zero \u2014 no data";
+              if (a + b === 0) errors.a = errors.b = "row-1 total (a+b) must be > 0";
+              if (c + d === 0) errors.c = errors.d = "row-2 total (c+d) must be > 0";
             }
             return { valid: Object.keys(errors).length === 0, errors };
           },
@@ -1640,7 +1588,7 @@ var App = (() => {
             const w = [];
             const { a, b, c, d } = s;
             if ([a, b, c, d].some((v) => v === 0))
-              w.push(`\u26A0\uFE0F ${label}: zero cell \u2014 Yule's Y may be undefined or unstable`);
+              w.push(`\u26A0\uFE0F ${label}: zero cell detected (continuity correction applied)`);
             return w;
           },
           exampleData: [
@@ -2161,7 +2109,11 @@ var App = (() => {
           group: "Proportions",
           inputs: ["x", "n"],
           compute(s) {
-            const { x, n } = s;
+            let { x, n } = s;
+            if (x === 0 || x === n) {
+              x += 0.5;
+              n += 1;
+            }
             const p = x / n;
             const yi = p;
             const vi = clampVi(p * (1 - p) / n);
@@ -2402,14 +2354,18 @@ var App = (() => {
         // ------------------------------------------------------------------ //
         // Threshold rationale for IRD (incidence rate difference):
         //   vi = x1/t1² + x2/t2²  (delta method; Poisson sampling).
-        //   When both counts are 0, vi = 0 → excluded via MIN_VAR floor.
-        //   No ratio is taken, so no log-continuity correction is applied.
+        //   If either count is 0, 0.5 is added to both, as in metafor. Without it a
+        //   study with no events would have vi = 0 and dominate the pooled estimate.
         "IRD": {
           label: "Incidence Rate Difference (IRD)",
           group: "Time-to-event / Rates",
           inputs: ["x1", "t1", "x2", "t2"],
           compute(s) {
-            const { x1, t1, x2, t2 } = s;
+            let { x1, t1, x2, t2 } = s;
+            if (x1 === 0 || x2 === 0) {
+              x1 += 0.5;
+              x2 += 0.5;
+            }
             const yi = x1 / t1 - x2 / t2;
             const vi = clampVi(x1 / (t1 * t1) + x2 / (t2 * t2));
             return { yi, vi };
@@ -2425,8 +2381,8 @@ var App = (() => {
           },
           softWarnings(s, label) {
             const w = [];
-            if (isFinite(s.x1) && isFinite(s.x2) && s.x1 === 0 && s.x2 === 0)
-              w.push(`\u26A0\uFE0F ${label}: both event counts are zero \u2014 study contributes no information`);
+            if (s.x1 === 0 || s.x2 === 0)
+              w.push(`\u26A0\uFE0F ${label}: zero events detected (continuity correction applied)`);
             return w;
           },
           exampleData: [
@@ -3417,6 +3373,34 @@ var App = (() => {
   }
   function diagSE(vcov, s2 = 1) {
     return vcov.map((row, j) => Math.sqrt(Math.max(0, row[j] * s2)));
+  }
+  function symEigenvalues(A) {
+    const n = A.length, M = A.map((r) => r.slice());
+    for (let sweep = 0; sweep < 50; sweep++) {
+      let off = 0, diag = 0;
+      for (let i = 0; i < n; i++) {
+        diag += M[i][i] ** 2;
+        for (let j = 0; j < i; j++) off += M[i][j] ** 2;
+      }
+      if (off <= 1e-28 * diag) break;
+      for (let p = 0; p < n - 1; p++) for (let q = p + 1; q < n; q++) {
+        if (M[p][q] === 0) continue;
+        const th = (M[q][q] - M[p][p]) / (2 * M[p][q]);
+        const t = (th >= 0 ? 1 : -1) / (Math.abs(th) + Math.sqrt(th * th + 1));
+        const c = 1 / Math.sqrt(t * t + 1), s = t * c;
+        for (let i = 0; i < n; i++) {
+          const a = M[i][p], b = M[i][q];
+          M[i][p] = c * a - s * b;
+          M[i][q] = s * a + c * b;
+        }
+        for (let i = 0; i < n; i++) {
+          const a = M[p][i], b = M[q][i];
+          M[p][i] = c * a - s * b;
+          M[q][i] = s * a + c * b;
+        }
+      }
+    }
+    return M.map((r, i) => r[i]).sort((a, b) => b - a);
   }
   var init_linalg = __esm({
     "js/core/linalg.js"() {
@@ -4469,45 +4453,59 @@ var App = (() => {
   function tau2_metaReg(yi, vi, X, method = "REML", tol = REML_TOL, maxIter = 100) {
     const k = vi.length, p = X[0].length, df = k - p;
     if (df <= 0) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter };
-    const reFitFn = (tau2) => {
-      const w = vi.map((v) => 1 / (v + tau2));
+    const fitW = (w) => {
       const { beta, vcov, rankDeficient } = wlsCholesky(X, yi, w);
       if (rankDeficient) return null;
-      const W = w.reduce((s, v) => s + v, 0);
       return {
         e: yi.map((y, i) => y - dot(X[i], beta)),
         h: X.map((xi, i) => w[i] * quadForm(vcov, xi)),
-        W
+        W: w.reduce((s, v) => s + v, 0),
+        vcov
       };
     };
-    const feFitFn = () => {
-      const w0 = vi.map((v) => 1 / v);
-      const { beta, vcov, rankDeficient } = wlsCholesky(X, yi, w0);
-      if (rankDeficient) return null;
-      const W = w0.reduce((s, v) => s + v, 0);
-      return {
-        e: yi.map((y, i) => y - dot(X[i], beta)),
-        h: X.map((xi, i) => w0[i] * quadForm(vcov, xi)),
-        W
-      };
-    };
-    const uwFitFn = () => {
-      const { beta, rankDeficient } = wls(X, yi, vi.map(() => 1));
-      if (rankDeficient) return null;
-      return { e: yi.map((y, i) => y - dot(X[i], beta)) };
-    };
-    if (method === "REML") return tau2Core_REML(vi, reFitFn, tau2Core_DL(vi, feFitFn, df), tol, maxIter);
-    if (method === "ML") return tau2Core_ML(vi, reFitFn, tau2Core_DL(vi, feFitFn, df), tol, maxIter);
-    if (method === "PM") return tau2Core_PM(vi, reFitFn, df, 0, tol, maxIter);
-    if (method === "HS") return { tau2: tau2Core_HS(vi, feFitFn, df), converged: true, iters: 0, maxIters: 0 };
-    if (method === "HE") return { tau2: tau2Core_HE(vi, uwFitFn, df), converged: true, iters: 0, maxIters: 0 };
-    if (method === "SJ") {
-      const fit0 = uwFitFn();
-      if (!fit0) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter };
-      const seed = fit0.e.reduce((s, ei) => s + ei * ei, 0) / k;
-      return tau2Core_SJ(vi, reFitFn, seed, tol, maxIter);
+    const reFitFn = (tau2) => fitW(vi.map((v) => 1 / (v + tau2)));
+    const feFitFn = () => fitW(vi.map((v) => 1 / v));
+    const uwFitFn = () => fitW(vi.map(() => 1));
+    const oneShot = (tau2) => ({ tau2, converged: true, iters: 0, maxIters: 0 });
+    switch (method) {
+      case "REML":
+      case "EBLUP":
+        return tau2Core_REML(vi, reFitFn, tau2Core_DL(vi, feFitFn, df), tol, maxIter);
+      case "ML":
+        return tau2Core_ML(vi, reFitFn, tau2Core_DL(vi, feFitFn, df), tol, maxIter);
+      case "PM":
+      case "EB":
+      case "DLIT":
+        return tau2Core_PM(vi, reFitFn, df, 0, tol, maxIter);
+      // same solution
+      case "PMM":
+        return tau2Core_PM(vi, reFitFn, chiSquareQuantile(0.5, df), 0, tol, maxIter);
+      case "HS":
+        return oneShot(tau2Core_HS(vi, feFitFn, df));
+      case "HSk":
+        return oneShot(tau2Core_HS(vi, feFitFn, df, true));
+      case "HE":
+        return oneShot(tau2Core_HE(vi, uwFitFn, df));
+      case "SJ":
+        return tau2Core_SJ(vi, yi, reFitFn, df);
+      case "SQGENQ": {
+        const a = vi.map((v) => Math.sqrt(1 / v));
+        return oneShot(tau2Core_GENQ(vi, a, fitW(a)));
+      }
+      case "GENQM": {
+        const fit = feFitFn();
+        if (!fit) return oneShot(0);
+        const Q = fit.e.reduce((s, e, i) => s + e * e / vi[i], 0);
+        const P = X.map((xi, i) => X.map((xj, j) => (i === j ? 1 / vi[i] : 0) - dot(xi, fit.vcov.map((r) => dot(r, xj))) / (vi[i] * vi[j])));
+        const eig = (tau2) => {
+          const s = vi.map((v) => Math.sqrt(v + tau2));
+          return symEigenvalues(P.map((r, i) => r.map((pij, j) => s[i] * pij * s[j]))).slice(0, df);
+        };
+        return solveGENQM(eig, Q, tol, 200);
+      }
+      default:
+        return oneShot(tau2Core_DL(vi, feFitFn, df));
     }
-    return { tau2: tau2Core_DL(vi, feFitFn, df), converged: true, iters: 0, maxIters: 0 };
   }
   function metaRegression(studies, moderators2 = [], method = "REML", ciMethod = "normal", opts = {}) {
     const { alpha = 0.05, interactions: interactions2 = [] } = opts;
@@ -6162,34 +6160,46 @@ var App = (() => {
     const valid = validStudies(studies);
     const k = valid.length;
     if (k < 3) return { tau: NaN, S: NaN, z: NaN, p: NaN };
-    const adj = valid.map((s) => s.yi);
+    const vi = valid.map((s) => s.vi);
+    const W = vi.reduce((s, v) => s + 1 / v, 0);
+    const mu = valid.reduce((s, d) => s + d.yi / d.vi, 0) / W;
+    const t = valid.map((d) => (d.yi - mu) / Math.sqrt(d.vi - 1 / W));
     let S = 0;
-    for (let i = 0; i < k - 1; i++) {
-      for (let j = i + 1; j < k; j++) {
-        S += Math.sign(adj[i] - adj[j]) * Math.sign(valid[i].vi - valid[j].vi);
-      }
-    }
+    for (let i = 0; i < k - 1; i++)
+      for (let j = i + 1; j < k; j++)
+        S += Math.sign(t[i] - t[j]) * Math.sign(vi[i] - vi[j]);
     const tieStats = (vals) => {
       const counts = /* @__PURE__ */ new Map();
       for (const v of vals) counts.set(v, (counts.get(v) || 0) + 1);
-      let varTerm = 0, pairs = 0;
-      for (const t of counts.values()) {
-        if (t > 1) {
-          varTerm += t * (t - 1) * (2 * t + 5);
-          pairs += t * (t - 1) / 2;
-        }
+      let a = 0, b = 0, c = 0;
+      for (const n of counts.values()) {
+        a += n * (n - 1) * (2 * n + 5);
+        b += n * (n - 1);
+        c += n * (n - 1) * (n - 2);
       }
-      return { varTerm, pairs };
+      return { a, b, c };
     };
-    const tsX = tieStats(adj);
-    const tsY = tieStats(valid.map((s) => s.vi));
-    const varS = (k * (k - 1) * (2 * k + 5) - tsX.varTerm - tsY.varTerm) / 18;
-    const z = S === 0 || varS <= 0 ? 0 : (Math.abs(S) - 1) / Math.sqrt(varS) * Math.sign(S);
-    const p = 2 * (1 - normalCDF(Math.abs(z)));
-    const p0 = k * (k - 1) / 2;
-    const denom = Math.sqrt((p0 - tsX.pairs) * (p0 - tsY.pairs));
-    const tau = denom > 0 ? S / denom : 0;
-    return { tau, S, z, p };
+    const x = tieStats(t), y = tieStats(vi);
+    const varS = (k * (k - 1) * (2 * k + 5) - x.a - y.a) / 18 + x.b * y.b / (2 * k * (k - 1)) + x.c * y.c / (9 * k * (k - 1) * (k - 2));
+    const z = varS > 0 ? S / Math.sqrt(varS) : 0;
+    const p = x.b === 0 && y.b === 0 && k < 50 ? kendallExactP(S, k) : 2 * (1 - normalCDF(Math.abs(z)));
+    const pairs = k * (k - 1);
+    const denom = Math.sqrt((pairs - x.b) * (pairs - y.b)) / 2;
+    return { tau: denom > 0 ? S / denom : 0, S, z, p };
+  }
+  function kendallExactP(S, k) {
+    let prob = [1];
+    for (let n = 2; n <= k; n++) {
+      const next2 = new Array(prob.length + n - 1).fill(0);
+      prob.forEach((q, d) => {
+        for (let m = 0; m < n; m++) next2[d + m] += q / n;
+      });
+      prob = next2;
+    }
+    const extreme = (k * (k - 1) / 2 - Math.abs(S)) / 2;
+    let tail = 0;
+    for (let d = 0; d <= extreme; d++) tail += prob[d];
+    return Math.min(1, 2 * tail);
   }
   function _pubBiasNaN(df, singularMatrix = false) {
     const r = {
@@ -6550,7 +6560,7 @@ var App = (() => {
   function looEngine(studies, full, method, ciMethod, alpha = 0.05) {
     const n = studies.length;
     const W = studies.reduce((acc, d) => acc + 1 / (d.vi + full.tau2), 0);
-    const DL_SS_METHODS = /* @__PURE__ */ new Set(["DL", "GENQ", "HS", "HSk", "DLIT"]);
+    const DL_SS_METHODS = /* @__PURE__ */ new Set(["DL", "GENQ", "HS", "HSk"]);
     let W_fe = 0, WY = 0, WY2 = 0, W2 = 0;
     for (const d of studies) {
       const wi = 1 / d.vi;
@@ -6617,13 +6627,7 @@ var App = (() => {
       }
       pmSS = { WY_re, WY2_re };
     }
-    let sjSS = null;
-    if (method === "SJ" && ciMethod !== "PL") {
-      const tau2 = full.tau2, mu = full.RE;
-      const perStudy = studies.map((d) => d.vi * (d.yi - mu) ** 2 / (d.vi + tau2));
-      sjSS = { totalSJ: n * tau2, perStudy };
-    }
-    const FAST_PATH_METHODS = /* @__PURE__ */ new Set([...DL_SS_METHODS, "HE", "SQGENQ", ...LIKEL_METHODS, "PM", "SJ"]);
+    const FAST_PATH_METHODS = /* @__PURE__ */ new Set([...DL_SS_METHODS, "HE", "SQGENQ", ...LIKEL_METHODS, "PM"]);
     const useFastPath = FAST_PATH_METHODS.has(method) && ciMethod !== "PL";
     const df_loo = n - 2;
     return studies.map((study, idx) => {
@@ -6638,47 +6642,14 @@ var App = (() => {
           const Q_l = WY2_l - WY_l * WY_l / W_l;
           const c_l = W_l - W2_l / W_l;
           tau2_loo = c_l > 0 ? Math.max(0, (Q_l - (n - 2)) / c_l) : 0;
-        } else if (method === "HS") {
+        } else if (method === "HS" || method === "HSk") {
+          const k_l = n - 1;
           const W_l = dlSS.W_fe - wi_fe;
           const WY_l = dlSS.WY - wi_fe * study.yi;
           const WY2_l = dlSS.WY2 - wi_fe * study.yi * study.yi;
           const Q_l = WY2_l - WY_l * WY_l / W_l;
-          tau2_loo = W_l > 0 ? Math.max(0, (Q_l - (n - 2)) / W_l) : 0;
-        } else if (method === "HSk") {
-          const W_l = dlSS.W_fe - wi_fe;
-          const WY_l = dlSS.WY - wi_fe * study.yi;
-          const WY2_l = dlSS.WY2 - wi_fe * study.yi * study.yi;
-          const Q_l = WY2_l - WY_l * WY_l / W_l;
-          const tau2_hs_l = W_l > 0 ? Math.max(0, (Q_l - (n - 2)) / W_l) : 0;
-          tau2_loo = n > 2 ? tau2_hs_l * (n - 1) / (n - 2) : 0;
-        } else if (method === "DLIT") {
-          const W_l = dlSS.W_fe - wi_fe;
-          const WY_l = dlSS.WY - wi_fe * study.yi;
-          const WY2_l = dlSS.WY2 - wi_fe * study.yi * study.yi;
-          const W2_l = dlSS.W2 - wi_fe * wi_fe;
-          const Q_l = WY2_l - WY_l * WY_l / W_l;
-          const c_l = W_l - W2_l / W_l;
-          let t2 = c_l > 0 ? Math.max(0, (Q_l - (n - 2)) / c_l) : 0;
-          for (let iter = 0; iter < 200; iter++) {
-            let Wit = 0, W2it = 0, Wmuit = 0, WY2it = 0;
-            for (let j = 0; j < n; j++) {
-              if (j === idx) continue;
-              const wj = 1 / (studies[j].vi + t2);
-              Wit += wj;
-              W2it += wj * wj;
-              Wmuit += wj * studies[j].yi;
-              WY2it += wj * studies[j].yi * studies[j].yi;
-            }
-            const Qit = WY2it - Wmuit * Wmuit / Wit;
-            const cit = Wit - W2it / Wit;
-            const newT2 = Math.max(0, (Qit - (n - 2)) / cit);
-            if (Math.abs(newT2 - t2) < REML_TOL) {
-              t2 = newT2;
-              break;
-            }
-            t2 = newT2;
-          }
-          tau2_loo = t2;
+          const adj = method === "HSk" ? k_l / (k_l - 1) : 1;
+          tau2_loo = k_l > 1 && W_l > 0 ? Math.max(0, (adj * Q_l - k_l) / W_l) : 0;
         } else if (method === "HE") {
           const k_l = n - 1;
           const SY_l = heSS.SY - study.yi;
@@ -6721,32 +6692,6 @@ var App = (() => {
             if (Wit <= 0) break;
             const Qit = WY2it - WYit * WYit / Wit;
             const newT2 = Math.max(0, t2 + (Qit - (n - 2)) / Wit);
-            if (Math.abs(newT2 - t2) < REML_TOL) {
-              t2 = newT2;
-              break;
-            }
-            t2 = newT2;
-          }
-          tau2_loo = t2;
-        } else if (method === "SJ") {
-          let t2 = Math.max(0, (sjSS.totalSJ - sjSS.perStudy[idx]) / (n - 1));
-          for (let iter = 0; iter < 200; iter++) {
-            let Wit = 0, WYit = 0;
-            for (let j = 0; j < n; j++) {
-              if (j === idx) continue;
-              const wj = 1 / (studies[j].vi + t2);
-              Wit += wj;
-              WYit += wj * studies[j].yi;
-            }
-            if (Wit <= 0) break;
-            const mu_it = WYit / Wit;
-            let s = 0;
-            for (let j = 0; j < n; j++) {
-              if (j === idx) continue;
-              const rj = studies[j].yi - mu_it;
-              s += studies[j].vi * rj * rj / (studies[j].vi + t2);
-            }
-            const newT2 = Math.max(0, s / (n - 1));
             if (Math.abs(newT2 - t2) < REML_TOL) {
               t2 = newT2;
               break;
@@ -7214,8 +7159,7 @@ var App = (() => {
     const wRE = studies.map((d) => 1 / Math.max(d.vi + tau2, MIN_VAR));
     const WRE = sum(wRE);
     const RE = WRE > 0 ? studies.reduce((acc, d, i) => acc + d.yi * wRE[i], 0) / WRE : NaN;
-    const seRE_base = WRE > 0 ? Math.sqrt(1 / WRE) : NaN;
-    let seRE = seRE_base;
+    let seRE = WRE > 0 ? Math.sqrt(1 / WRE) : NaN;
     let crit, stat, pval, dist;
     if (ciMethod === "KH" && k > 1) {
       const df = k - 1;
@@ -7241,7 +7185,7 @@ var App = (() => {
       dist = "z";
       pval = k <= 1 ? NaN : 2 * (1 - normalCDF(Math.abs(stat)));
     }
-    const predVar = seRE_base * seRE_base + tau2;
+    const predVar = seRE * seRE + tau2;
     const predCrit = k >= 3 ? ciMethod === "normal" ? normalQuantile(1 - alpha / 2) : tCritical(k - 1, alpha) : NaN;
     const hetCI = heterogeneityCIs(studies, tau2, alpha);
     let ciLow = RE - crit * seRE;
@@ -7320,7 +7264,7 @@ var App = (() => {
         PM: (s, t0) => tau2_PM(s, REML_TOL, _ITER_PM, t0),
         EB: (s, t0) => tau2_EB(s, REML_TOL, _ITER_STD, t0),
         PMM: (s, t0) => tau2_PMM(s, REML_TOL, _ITER_STD, t0),
-        SJ: (s, t0) => tau2_SJ(s, REML_TOL, _ITER_STD, t0),
+        SJ: (s, t0) => tau2_SJ(s),
         DLIT: (s, t0) => tau2_DLIT(s, REML_TOL, _ITER_STD, t0)
       };
     }
@@ -10229,16 +10173,21 @@ var App = (() => {
     if (df <= 0) return 0;
     const feFit0 = buildFeFit0(X, yi, vi);
     const reFitFn = buildReFitFn(X, yi, vi);
-    if (method === "REML") return tau2Core_REML(vi, reFitFn, tau2Core_DL(vi, feFit0, df)).tau2;
+    if (method === "REML" || method === "EBLUP") return tau2Core_REML(vi, reFitFn, tau2Core_DL(vi, feFit0, df)).tau2;
     if (method === "ML") return tau2Core_ML(vi, reFitFn, tau2Core_DL(vi, feFit0, df)).tau2;
-    if (method === "PM") return tau2Core_PM(vi, reFitFn, df, 0).tau2;
+    if (method === "PM" || method === "EB" || method === "DLIT")
+      return tau2Core_PM(vi, reFitFn, df, 0).tau2;
+    if (method === "PMM" || method === "GENQM")
+      return tau2Core_PM(vi, reFitFn, chiSquareQuantile(0.5, df), 0).tau2;
     if (method === "HS") return tau2Core_HS(vi, feFit0, df);
+    if (method === "HSk") return tau2Core_HS(vi, feFit0, df, true);
+    if (method === "SJ") return tau2Core_SJ(vi, yi, reFitFn, df).tau2;
+    if (method === "SQGENQ") {
+      const a = vi.map((v) => Math.sqrt(1 / v));
+      return tau2Core_GENQ(vi, a, buildReFitFn(X, yi, vi.map(Math.sqrt))(0));
+    }
     if (method === "HE") {
-      const w1 = vi.map(() => 1);
-      const { beta, rankDeficient: rd } = wls(X, yi, w1);
-      if (rd) return 0;
-      const e = yi.map((y, i) => y - X[i].reduce((a, xi, j) => a + xi * beta[j], 0));
-      return tau2Core_HE(vi, () => ({ e }), df);
+      return tau2Core_HE(vi, () => buildReFitFn(X, yi, vi.map(() => 1))(0), df);
     }
     return tau2Core_DL(vi, feFit0, df);
   }
@@ -10344,6 +10293,7 @@ var App = (() => {
   var init_perm = __esm({
     "js/stats/perm.js"() {
       init_linalg();
+      init_utils();
       init_tau2();
     }
   });
@@ -14314,7 +14264,7 @@ ${linkRels}
         },
         "effect.RD": {
           title: "Risk Difference (RD)",
-          body: "Absolute difference in event proportions (p\u2081 \u2212 p\u2082) from a 2\xD72 table. Clinically interpretable: the number needed to treat is 1 / |RD|. Tends to show greater heterogeneity than ratio measures and can be bounded by the baseline risk."
+          body: "Absolute difference in event proportions (p\u2081 \u2212 p\u2082) from a 2\xD72 table. Clinically interpretable: the number needed to treat is 1 / |RD|. Tends to show greater heterogeneity than ratio measures and can be bounded by the baseline risk. 0.5 is added to all cells if any is zero, as in metafor."
         },
         "effect.AS": {
           title: "Arcsine-transformed Risk Difference (AS)",
@@ -14322,11 +14272,11 @@ ${linkRels}
         },
         "effect.YUQ": {
           title: "Yule's Q (YUQ)",
-          body: "Bounded association measure for 2\xD72 tables: yi = (a\xB7d \u2212 b\xB7c)/(a\xB7d + b\xB7c). Ranges from \u22121 to +1. Related to the odds ratio by Q = (OR\u22121)/(OR+1). Variance: vi = (1\u2212Q\xB2)\xB2/4 \xB7 (1/a+1/b+1/c+1/d). Undefined when a\xB7d + b\xB7c = 0. Equivalent to metafor escalc('YUQ')."
+          body: "Bounded association measure for 2\xD72 tables: yi = (a\xB7d \u2212 b\xB7c)/(a\xB7d + b\xB7c). Ranges from \u22121 to +1. Related to the odds ratio by Q = (OR\u22121)/(OR+1). Variance: vi = (1\u2212Q\xB2)\xB2/4 \xB7 (1/a+1/b+1/c+1/d). 0.5 is added to all cells if any is zero. Equivalent to metafor escalc('YUQ')."
         },
         "effect.YUY": {
           title: "Yule's Y (YUY) \u2014 coefficient of colligation",
-          body: "Bounded association measure for 2\xD72 tables: yi = (\u221A(a\xB7d)\u2212\u221A(b\xB7c))/(\u221A(a\xB7d)+\u221A(b\xB7c)). Ranges from \u22121 to +1. Related to Q by Q = 2Y/(1+Y\xB2). Variance: vi = (1\u2212Y\xB2)\xB2/16 \xB7 (1/a+1/b+1/c+1/d). Compresses extreme values relative to Q. Equivalent to metafor escalc('YUY')."
+          body: "Bounded association measure for 2\xD72 tables: yi = (\u221A(a\xB7d)\u2212\u221A(b\xB7c))/(\u221A(a\xB7d)+\u221A(b\xB7c)). Ranges from \u22121 to +1. Related to Q by Q = 2Y/(1+Y\xB2). Variance: vi = (1\u2212Y\xB2)\xB2/16 \xB7 (1/a+1/b+1/c+1/d). Compresses extreme values relative to Q. 0.5 is added to all cells if any is zero. Equivalent to metafor escalc('YUY')."
         },
         "effect.HR": {
           title: "Hazard Ratio (HR)",
@@ -14338,7 +14288,7 @@ ${linkRels}
         },
         "effect.IRD": {
           title: "Incidence Rate Difference (IRD)",
-          body: "Absolute difference of two Poisson incidence rates: yi = x\u2081/t\u2081 \u2212 x\u2082/t\u2082; vi = x\u2081/t\u2081\xB2 + x\u2082/t\u2082\xB2 (delta method). Directly interpretable as an absolute risk reduction. Results are on the events-per-person-time scale. No log or continuity correction applied."
+          body: "Absolute difference of two Poisson incidence rates: yi = x\u2081/t\u2081 \u2212 x\u2082/t\u2082; vi = x\u2081/t\u2081\xB2 + x\u2082/t\u2082\xB2 (delta method). Directly interpretable as an absolute risk reduction. Results are on the events-per-person-time scale. If either count is zero, 0.5 is added to both, as in metafor."
         },
         "effect.IRSD": {
           title: "Incidence Rate Difference \u2014 sqrt (IRSD)",
@@ -14402,11 +14352,11 @@ ${linkRels}
         },
         "effect.RTET": {
           title: "Tetrachoric Correlation (RTET)",
-          body: "Estimates the latent Pearson correlation between two underlying continuous, bivariate-normal variables from their dichotomisation in a 2\xD72 table (Pearson 1900). Algorithm: thresholds h = \u03A6\u207B\xB9((a+b)/N) and k = \u03A6\u207B\xB9((a+c)/N) are computed from the marginal proportions; the tetrachoric \u03C1 is then found by bisecting the bivariate normal CDF \u03A6\u2082(h, k; \u03C1) = a/N. Variance: \u221A(p\u2081\u2081\xB7p\u2081\u2082\xB7p\u2082\u2081\xB7p\u2082\u2082) / (N \xB7 \u03C6\u2082(h,k;\u03C1)\xB2), where p\u2081\u2081\u2013p\u2082\u2082 are the cell proportions and \u03C6\u2082 is the bivariate normal PDF at the thresholds \u2014 cell-product delta-method (Pearson 1913 / Brown & Benedetti 1977; matches metafor escalc('RTET')). A zero cell triggers a +0.5 continuity correction to all cells before estimation. Key properties: |\u03C1_tet| \u2265 |\u03C6| for the same table; \u03C1_tet = \u03C6 only when marginals are 50/50. Appropriate when the binary outcomes reflect an underlying continuous normal construct. Contrast with PHI (distribution-free) and COR/ZCOR (continuous r input). Same inputs as OR/RR/PHI: a, b, c, d \u2265 0 with all four marginal totals > 0."
+          body: "Estimates the latent Pearson correlation between two underlying continuous, bivariate-normal variables from their dichotomisation in a 2\xD72 table (Pearson 1900). Algorithm: thresholds h = \u03A6\u207B\xB9((a+b)/N) and k = \u03A6\u207B\xB9((a+c)/N) are computed from the marginal proportions; the tetrachoric \u03C1 is then found by bisecting the bivariate normal CDF \u03A6\u2082(h, k; \u03C1) = a/N. Variance: delta method for the maximum-likelihood estimate with estimated thresholds (Brown & Benedetti 1977), as in metafor escalc('RTET'). A zero cell triggers a +0.5 continuity correction to all cells before estimation. Key properties: |\u03C1_tet| \u2265 |\u03C6| for the same table; \u03C1_tet = \u03C6 only when marginals are 50/50. Appropriate when the binary outcomes reflect an underlying continuous normal construct. Contrast with PHI (distribution-free) and COR/ZCOR (continuous r input). Same inputs as OR/RR/PHI: a, b, c, d \u2265 0 with all four marginal totals > 0."
         },
         "effect.PR": {
           title: "Proportion \u2014 raw (PR)",
-          body: "Single-group event proportion pooled on the untransformed (0\u20131) scale. Simple to interpret but the variance depends on the true proportion, which causes problems near 0 or 1. Consider a transformation (PLO, PFT) for sparse data."
+          body: "Single-group event proportion pooled on the untransformed (0\u20131) scale. Simple to interpret but the variance depends on the true proportion, which causes problems near 0 or 1. Consider a transformation (PLO, PFT) for sparse data. With 0 or n events, 0.5 is added to x and 1 to n, as in metafor."
         },
         "effect.PLN": {
           title: "Proportion \u2014 log (PLN)",
@@ -14473,7 +14423,7 @@ ${linkRels}
         },
         "tau.HS": {
           title: "Hunter-Schmidt (HS)",
-          body: "A moment estimator from the Hunter-Schmidt meta-analytic tradition, commonly used in industrial-organisational psychology. Can produce negative estimates (clamped to 0). Less efficient than REML for general use."
+          body: "A moment estimator from the Hunter-Schmidt meta-analytic tradition, commonly used in industrial-organisational psychology: \u03C4\xB2 = (Q \u2212 k) / \u03A3w. Can produce negative estimates (clamped to 0). Less efficient than REML for general use."
         },
         "tau.HE": {
           title: "Hedges (HE)",
@@ -14481,7 +14431,7 @@ ${linkRels}
         },
         "tau.SJ": {
           title: "Sidik-Jonkman (SJ)",
-          body: "Starts from an initial non-zero \u03C4\xB2 seed, reducing the downward bias seen in DL and ML when true heterogeneity is large. Can overestimate \u03C4\xB2 when studies are homogeneous. Useful as a sensitivity check against DL/REML."
+          body: "Two-step estimator (Sidik & Jonkman, 2005): starts from the raw variance of the effects and rescales it by a weighted Q statistic. It is always above zero, reducing the downward bias seen in DL and ML when true heterogeneity is large. Can overestimate \u03C4\xB2 when studies are homogeneous. Useful as a sensitivity check against DL/REML."
         },
         "tau.GENQ": {
           title: "Generalized Q (GENQ)",
@@ -14493,7 +14443,7 @@ ${linkRels}
         },
         "tau.DLIT": {
           title: "DL with iteration (DLIT)",
-          body: "Applies the DL moment formula iteratively: after each estimate of \u03C4\xB2, weights are updated as 1/(v\u1D62 + \u03C4\xB2) and the formula is re-applied until convergence. Seeds from the DL estimate and typically converges in 2\u20133 steps. Can reduce the underestimation bias of plain DL."
+          body: "Applies the generalised DL moment formula iteratively: after each estimate of \u03C4\xB2, weights are updated as 1/(v\u1D62 + \u03C4\xB2) and the formula is re-applied until convergence. At convergence it solves the Paule-Mandel equation, so it equals PM."
         },
         "tau.EBLUP": {
           title: "EBLUP (= REML)",
@@ -14501,7 +14451,7 @@ ${linkRels}
         },
         "tau.HSk": {
           title: "Hunter-Schmidt corrected (HSk)",
-          body: "The standard Hunter-Schmidt (HS) estimate multiplied by k/(k\u22121) to correct the downward bias in small samples. Reduces to HS as k \u2192 \u221E. Recommended over plain HS when k is small."
+          body: "The Hunter-Schmidt (HS) estimate with Q multiplied by k/(k\u22121) to correct the downward bias in small samples. Reduces to HS as k \u2192 \u221E. Recommended over plain HS when k is small."
         },
         "tau.MH": {
           title: "Mantel-Haenszel (MH)",
@@ -14559,7 +14509,7 @@ ${linkRels}
         },
         "het.pred": {
           title: "Prediction interval",
-          body: "The prediction interval estimates the range within which the true effect of a new, comparable study would fall with 95% probability. Unlike the confidence interval (which quantifies uncertainty about the pooled mean), the prediction interval also accounts for between-study heterogeneity (\u03C4\xB2) and therefore widens as studies differ more from one another.\n\nMethod: Higgins, Thompson & Spiegelhalter (2009, J R Stat Soc A 172:137-159). Critical value from the t-distribution with df = k \u2212 2, where k is the number of studies. Requires k \u2265 3; reported as NA otherwise. The base random-effects standard error (seRE) is used \u2014 not the Knapp-Hartung-adjusted value \u2014 consistent with metafor's default behaviour."
+          body: "The prediction interval estimates the range within which the true effect of a new, comparable study would fall with 95% probability. Unlike the confidence interval (which quantifies uncertainty about the pooled mean), the prediction interval also accounts for between-study heterogeneity (\u03C4\xB2) and therefore widens as studies differ more from one another.\n\nMethod: Higgins, Thompson & Spiegelhalter (2009, J R Stat Soc A 172:137-159), as in metafor. The critical value and standard error are those of the chosen CI method: normal quantile for Wald; t with df = k \u2212 1 for t and Knapp-Hartung, the latter with the Knapp-Hartung standard error. Requires k \u2265 3; reported as NA otherwise."
         },
         // ------------------------------------------------------------------ //
         // Publication bias                                                     //
@@ -15568,8 +15518,7 @@ correlation between two underlying continuous, bivariate-normal variables from
 their dichotomisation in a 2\xD72 table (Pearson 1900). Thresholds
 h = \u03A6\u207B\xB9((a+b)/N) and k = \u03A6\u207B\xB9((a+c)/N) are computed from the marginal
 proportions; the tetrachoric \u03C1 is then found by bisecting \u03A6\u2082(h, k; \u03C1) = a/N.
-Variance uses the delta-method approximation
-p<sub>r</sub>(1\u2212p<sub>r</sub>)\xB7p<sub>c</sub>(1\u2212p<sub>c</sub>) / (N\xB7\u03C6\u2082(h,k;\u03C1)\xB2).
+Variance uses the delta method with estimated thresholds (Brown &amp; Benedetti 1977).
 A zero cell triggers a +0.5 continuity correction to all cells before estimation.</p>
 <p>Key properties: |\u03C1<sub>tet</sub>| \u2265 |\u03C6| for the same table; \u03C1<sub>tet</sub> = \u03C6
 only when marginals are 50/50. Appropriate when binary outcomes reflect an
@@ -15740,9 +15689,9 @@ would fall with 95% probability. Unlike the confidence interval (uncertainty
 about the pooled mean), the prediction interval also accounts for \u03C4\xB2 and
 therefore widens as studies differ more from one another.</p>
 <p><strong>Formula (Higgins et al. 2009):</strong><br>
-<code>PI = \u03BC\u0302 \xB1 t* \xB7 \u221A(SE_RE\xB2 + \u03C4\u0302\xB2)</code><br>
-where t* is the critical value from t(k \u2212 2) and SE_RE is the base
-random-effects standard error.</p>
+<code>PI = \u03BC\u0302 \xB1 c \xB7 \u221A(SE\xB2 + \u03C4\u0302\xB2)</code><br>
+where c and SE are those of the chosen CI method: the normal quantile for Wald,
+and t(k \u2212 1) for t and Knapp-Hartung (with the Knapp-Hartung SE).</p>
 <p>Requires k \u2265 3. If the PI includes the null value even when the CI does
 not, this is an important signal that the evidence base is heterogeneous and
 the effect may not replicate in all settings.</p>`,
@@ -15917,10 +15866,9 @@ S(\u03C4\xB2)\xB7P\xB7S(\u03C4\xB2) (P = fixed FE projection, S = diag(\u221A(v\
 therefore more accurate for datasets with highly variable within-study
 variances, at the cost of greater computation.</p>
 
-<p><strong>Implementation:</strong> eigenvalues are found via a secular-equation
-solver (O(k log k)); the median of the weighted chi-square distribution is
-approximated by a 2-moment scaled chi-square (Patnaik method). Typical
-accuracy: ~3\u20134 % of the exact value.</p>`,
+<p><strong>Implementation:</strong> the distribution is computed exactly, by numerical
+inversion of its Laplace transform. In a permutation test, PMM is used in place of
+GENQM because solving GENQM for every permutation is too slow.</p>`,
               citations: [
                 "Viechtbauer, W. (2007). Confidence intervals for the amount of heterogeneity. <em>Statistics in Medicine, 26</em>(1), 37\u201352.",
                 "Veroniki, A. A., et al. (2016). Methods to estimate the between-study variance. <em>Research Synthesis Methods, 7</em>(1), 55\u201379."
@@ -18733,14 +18681,11 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           citation: "Colditz et al. (1994) JAMA 271:698\u2013702. dat.bcg in metafor."
         },
         // ----------------------------------------------------------------
-        // GENERIC — BCG Vaccine, DLIT estimator
-        // Same 13-study dataset as above; tauMethod changed to DLIT.
-        // Expected values computed from tau2_DLIT() in analysis.js (JS engine).
-        // DLIT iterates the DL moment formula with RE-updated weights until
-        // convergence (tol=1e-10).  Produces lower τ² than plain DL for BCG.
+        // DLIT — iterated DL. Its fixed point is the Paule-Mandel equation.
         // ----------------------------------------------------------------
         {
           name: "BCG Vaccine \u2013 GENERIC (log RR, DLIT)",
+          rBlock: "DLIT-1",
           type: "GENERIC",
           tauMethod: "DLIT",
           data: [
@@ -18759,20 +18704,19 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Comstock 1976", yi: -0.017313948216879493, vi: 0.0714046596839863 }
           ],
           expected: {
-            FE: -0.43,
-            RE: -0.691,
-            tau2: 0.158,
-            I2: 85.6658
+            FE: -0.43028516,
+            RE: -0.71496815,
+            tau2: 0.31806845,
+            I2: 92.3303
           },
-          citation: "Colditz et al. (1994) JAMA 271:698\u2013702. Expected values from JS tau2_DLIT()."
+          citation: "Colditz et al. (1994) JAMA 271:698\u2013702. Expected values: metafor rma(method='DLIT')."
         },
         // ----------------------------------------------------------------
-        // GENERIC — BCG Vaccine, HSk estimator
-        // Same dataset; tauMethod = HSk (HS * k/(k-1) small-sample correction).
-        // Expected values computed from tau2_HSk() in analysis.js.
+        // HSk — Hunter-Schmidt with small-sample correction.
         // ----------------------------------------------------------------
         {
           name: "BCG Vaccine \u2013 GENERIC (log RR, HSk)",
+          rBlock: "HSK-1",
           type: "GENERIC",
           tauMethod: "HSk",
           data: [
@@ -18791,20 +18735,19 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Comstock 1976", yi: -0.017313948216879493, vi: 0.0714046596839863 }
           ],
           expected: {
-            FE: -0.43,
-            RE: -0.707,
-            tau2: 0.249,
+            FE: -0.43028516,
+            RE: -0.70747605,
+            tau2: 0.24916993,
             I2: 90.4129
           },
-          citation: "Colditz et al. (1994) JAMA 271:698\u2013702. Expected values from JS tau2_HSk()."
+          citation: "Colditz et al. (1994) JAMA 271:698\u2013702. Expected values: metafor rma(method='HSk')."
         },
         // ----------------------------------------------------------------
-        // GENERIC — BCG Vaccine, SQGENQ estimator
-        // Same dataset; tauMethod = SQGENQ (GENQ with sqrt(1/vi) weights).
-        // Expected values computed from tau2_SQGENQ() in analysis.js.
+        // SQGENQ — generalised Q with weights sqrt(1/vi).
         // ----------------------------------------------------------------
         {
           name: "BCG Vaccine \u2013 GENERIC (log RR, SQGENQ)",
+          rBlock: "SQGENQ-1",
           type: "GENERIC",
           tauMethod: "SQGENQ",
           data: [
@@ -18823,20 +18766,19 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Comstock 1976", yi: -0.017313948216879493, vi: 0.0714046596839863 }
           ],
           expected: {
-            FE: -0.43,
-            RE: -0.715,
-            tau2: 0.315,
+            FE: -0.43028516,
+            RE: -0.71473716,
+            tau2: 0.31549551,
             I2: 92.2726
           },
-          citation: "Colditz et al. (1994) JAMA 271:698\u2013702. Expected values from JS tau2_SQGENQ()."
+          citation: "Colditz et al. (1994) JAMA 271:698\u2013702. Expected values: tau2 from metafor rma(method='GENQ', weights=sqrt(1/vi)); pooled with 1/(vi + tau2), the app convention."
         },
         // ----------------------------------------------------------------
-        // GENERIC — BCG Vaccine, EBLUP estimator
-        // Same dataset; EBLUP aliases REML in analysis.js (Harville 1977).
-        // Expected values ≈ REML benchmark above (sub-0.001 difference).
+        // EBLUP — identical to REML.
         // ----------------------------------------------------------------
         {
           name: "BCG Vaccine \u2013 GENERIC (log RR, EBLUP)",
+          rBlock: "EBLUP-1",
           type: "GENERIC",
           tauMethod: "EBLUP",
           data: [
@@ -18855,12 +18797,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Comstock 1976", yi: -0.017313948216879493, vi: 0.0714046596839863 }
           ],
           expected: {
-            FE: -0.43,
-            RE: -0.715,
-            tau2: 0.313,
+            FE: -0.43028516,
+            RE: -0.71453235,
+            tau2: 0.31324333,
             I2: 92.2214
           },
-          citation: "Colditz et al. (1994) JAMA 271:698\u2013702. EBLUP = REML (Harville 1977). Expected values from JS meta()."
+          citation: "Colditz et al. (1994) JAMA 271:698\u2013702. Expected values: metafor rma(method='REML'), to which EBLUP is identical."
         },
         // ----------------------------------------------------------------
         // GENERIC — BCG Vaccine, EB estimator
@@ -18938,10 +18880,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // Generalised-Q Median: finds τ² such that the observed FE Q-statistic
         // equals the median of its distribution under the RE model.
         // The distribution Σλᵢ χ²(1) uses eigenvalues from the secular equation
-        // (rank-1 perturbed diagonal); the median is found via the exact Imhof (1961)
-        // numerical integral (composite GL20, 16 subintervals) — equivalent to the
-        // Farebrother/Davies algorithm used by metafor's CompQuadForm. Residual error
-        // vs metafor: ~0.05%, well within the 5% relative tau2 tolerance.
+        // (rank-1 perturbed diagonal); its median is found with weightedChiSqCDF().
         // RE estimate uses RE weights 1/(vᵢ+τ²) as in all other app estimators
         // (metafor GENQM uses FE weights for the pooled estimate — different convention).
         // ----------------------------------------------------------------
@@ -19433,8 +19372,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         //   c  = ΣW − ΣW²/ΣW = 2   (DL denominator)
         // ================================================================
         // ----------------------------------------------------------------
-        // HS — Hunter-Schmidt
-        // τ²_HS = max(0, (Q−df) / ΣW) = (4.667−2)/3 = 8/9 ≈ 0.889
+        // HS — (Q − k)/Σw = (42/9 − 3)/3 = 5/9.
         // ----------------------------------------------------------------
         {
           name: "Synthetic \u03C4\xB2 test \u2013 HS (k=3, equal vi)",
@@ -19447,15 +19385,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Study 3", yi: 3, vi: 1 }
           ],
           expected: {
-            FE: 1.33333,
-            // 4/3
-            RE: 1.33333,
-            // equal vi → RE = FE
-            tau2: 0.8889,
-            // 8/9
-            I2: 47.0588
+            FE: 1.33333333,
+            RE: 1.33333333,
+            tau2: 0.55555556,
+            I2: 35.7143
           },
-          citation: "Synthetic. \u03C4\xB2_HS = (Q\u2212df)/\u03A3W = (42/9\u22122)/3 = 8/9. Derived analytically."
+          citation: "Synthetic. Expected values: metafor rma(method='HS')."
         },
         // ----------------------------------------------------------------
         // HE — Hedges (unweighted method of moments)
@@ -19506,10 +19441,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           citation: "Synthetic. \u03C4\xB2_ML fixed point: (42/9)/(1+\u03C4\xB2) = 3 \u2192 \u03C4\xB2 = 5/9. Derived analytically."
         },
         // ----------------------------------------------------------------
-        // SJ — Sidik-Jonkman
-        // Fixed point: τ²(1+τ²) = (1/k)·Σvᵢ(yᵢ−μ)²/(vᵢ+τ²)·(1+τ²)
-        // With equal vᵢ=1: τ²(1+τ²) = (42/9)/3 = 14/9
-        // → τ² = (√65−3)/6 ≈ 0.844
+        // SJ — two-step: τ²₀ = 14/9, then τ² = 98/69 ≈ 1.4203.
         // ----------------------------------------------------------------
         {
           name: "Synthetic \u03C4\xB2 test \u2013 SJ (k=3, equal vi)",
@@ -19522,15 +19454,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Study 3", yi: 3, vi: 1 }
           ],
           expected: {
-            FE: 1.33333,
-            // 4/3
-            RE: 1.33333,
-            // equal vi → RE = FE
-            tau2: 0.8437,
-            // (√65−3)/6
-            I2: 45.7615
+            FE: 1.33333333,
+            RE: 1.33333333,
+            tau2: 1.42028986,
+            I2: 58.6826
           },
-          citation: "Synthetic. \u03C4\xB2_SJ fixed point: \u03C4\xB2(1+\u03C4\xB2) = 14/9 \u2192 \u03C4\xB2 = (\u221A65\u22123)/6. Derived analytically."
+          citation: "Synthetic. Expected values: metafor rma(method='SJ')."
         },
         // ----------------------------------------------------------------
         // PM — Paule-Mandel iterative moment-matching
@@ -21092,7 +21021,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Comstock 1976", a: 27, b: 16886, c: 29, d: 17825 }
           ],
           tests: {
-            begg: { tau: -0.12821, S: -10, z: -0.549, p: 0.583 },
+            begg: { tau: 0.025641, S: 2, z: 0.122018, p: 0.952362 },
             egger: { intercept: -2.34534, slope: -0.157, p: 0.16 },
             fatPet: { intercept: -0.157, interceptP: 0.52136, slope: -2.34534, slopeP: 0.16 },
             petPeese: {
@@ -24100,7 +24029,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const { chkField: ichk } = makeChk(() => {
       intPass = false;
     });
-    const META_REG_METHODS = /* @__PURE__ */ new Set(["DL", "REML", "PM", "ML", "HS", "HE", "SJ"]);
+    const META_REG_METHODS = /* @__PURE__ */ new Set(["DL", "REML", "PM", "ML", "HS", "HE", "SJ", "EB", "PMM", "DLIT", "HSk", "GENQ", "SQGENQ", "GENQM", "EBLUP"]);
     BENCHMARKS.forEach((test) => {
       const tauMethod = test.tauMethod || "REML";
       if (!META_REG_METHODS.has(tauMethod)) return;
@@ -24261,10 +24190,10 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     });
     const s3 = [{ yi: 0, vi: 1 }, { yi: 1, vi: 1 }, { yi: 3, vi: 1 }];
     console.log("--- Analytical values (yi=[0,1,3], vi=[1,1,1]) ---");
-    tchk("HS  \u03C4\xB2 = 8/9", tau2_HS(s3), 8 / 9, 0.05);
+    tchk("HS  \u03C4\xB2 = 5/9", tau2_HS(s3), 5 / 9, 1e-9);
     tchk("HE  \u03C4\xB2 = 4/3", tau2_HE(s3), 4 / 3, 0.05);
     tchk("ML  \u03C4\xB2 = 5/9", tau2_ML(s3).tau2, 5 / 9, 0.05);
-    tchk("SJ  \u03C4\xB2 = (\u221A65\u22123)/6", tau2_SJ(s3).tau2, (Math.sqrt(65) - 3) / 6, 0.05);
+    tchk("SJ  \u03C4\xB2 = 98/69", tau2_SJ(s3).tau2, 98 / 69, 1e-9);
     console.log("--- Ordering: ML \u2264 HS \u2264 DL = HE = REML ---");
     const hs = tau2_HS(s3), he = tau2_HE(s3), ml = tau2_ML(s3).tau2, sj = tau2_SJ(s3).tau2;
     tchkTrue("ML \u2264 HS", ml <= hs + 1e-9);
@@ -24286,10 +24215,10 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const mHE = meta(s3, "HE");
     const mML = meta(s3, "ML");
     const mSJ = meta(s3, "SJ");
-    tchk("meta(HS).tau2", mHS.tau2, 8 / 9, 0.05);
+    tchk("meta(HS).tau2", mHS.tau2, 5 / 9, 1e-9);
     tchk("meta(HE).tau2", mHE.tau2, 4 / 3, 0.05);
     tchk("meta(ML).tau2", mML.tau2, 5 / 9, 0.05);
-    tchk("meta(SJ).tau2", mSJ.tau2, (Math.sqrt(65) - 3) / 6, 0.05);
+    tchk("meta(SJ).tau2", mSJ.tau2, 98 / 69, 1e-9);
     console.log(tauPass ? "\n\u2705 ALL TAU\xB2 UNIT TESTS PASSED" : "\n\u274C SOME TAU\xB2 UNIT TESTS FAILED");
     console.log("\n===== META() EDGE CASE UNIT TESTS =====\n");
     let edgePass = true;
@@ -30670,14 +30599,14 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         {
           const pr = effectProfiles["PR"];
           const r = pr.compute({ x: 0, n: 100 });
-          mvChkTrue("PR x=0 n=100: vi === MIN_VAR", r.vi === MIN_VAR);
-          mvChkTrue("PR x=0 n=100: yi === 0", r.yi === 0);
-          mvChkTrue("PR x=0 n=100: w = 1/MIN_VAR", r.w === 1 / MIN_VAR);
+          const p = 0.5 / 101;
+          mvChkTrue("PR x=0 n=100: yi = 0.5/101", Math.abs(r.yi - p) < 1e-12);
+          mvChkTrue("PR x=0 n=100: vi = p(1\u2212p)/101", Math.abs(r.vi - p * (1 - p) / 101) < 1e-15);
         }
         {
           const pr = effectProfiles["PR"];
           const r = pr.compute({ x: 100, n: 100 });
-          mvChkTrue("PR x=n: vi === MIN_VAR", r.vi === MIN_VAR);
+          mvChkTrue("PR x=n: vi > MIN_VAR", r.vi > MIN_VAR);
         }
         {
           const gen = effectProfiles["GENERIC"];
@@ -36423,6 +36352,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           p,
           k,
           method: reg.method || "REML",
+          chi2Median: chiSquareQuantile(0.5, k - p),
           nMods: modTests.length,
           modColIdxs: modColIdxsTA,
           modColLens

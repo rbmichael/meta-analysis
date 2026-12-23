@@ -123,4 +123,4 @@ Each snapshot's `=== KNOWN DIVERGENCES ===` section lists expected differences b
 - **Permutation p-values** — PRNG-dependent (JS: mulberry32; R: Mersenne-Twister). Observed test statistics must match; p-values will differ.
 - **GOR, HR** — no metafor equivalent; not covered.
 
-For estimators with no metafor equivalent at all (`DLIT`, `HSk`, `SQGENQ`, `EBLUP`, `GOR`), see `../benchmark-data.md`.
+`GOR` has no metafor equivalent; see `docs/benchmark-data.md`. Every τ² estimator has one, and is checked by `scripts/crosscheck.R`.

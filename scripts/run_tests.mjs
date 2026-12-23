@@ -3,6 +3,7 @@
 import { runTests } from "../js/tests/tests.js";
 import { runPlotTests } from "../js/tests/harness/run-plot-tests.mjs";
 import { runExportTests } from "../js/tests/harness/run-export-tests.mjs";
+import { runCrosscheck } from "../js/tests/harness/run-crosscheck.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -66,10 +67,10 @@ runTests();
   chk("perm.worker.js MAX_ITER = 100 present",        permWorker.includes("MAX_ITER = 100"));
 
   // estimateTau2 must dispatch the same method names in the same order in both perm files
-  const methods = ["REML", "ML", "PM", "HS", "HE"];
+  const methods = ["REML", "EBLUP", "ML", "PM", "EB", "DLIT", "PMM", "GENQM", "HS", "HSk", "SJ", "SQGENQ", "HE"];
   const methodOrder = (src) => {
     const start = src.indexOf("function estimateTau2");
-    const section = src.slice(start, start + 600);
+    const section = src.slice(start, src.indexOf("\n}", start));
     return methods.filter(m => section.includes(`'${m}'`));
   };
   const pmOrder = methodOrder(permJs);
@@ -193,6 +194,14 @@ runTests();
   origLog("\n===== PLOT SMOKE TESTS =====\n");
   const { fail: plotFail } = runPlotTests();
   if (plotFail > 0) failed = true;
+}
+
+// ===== METAFOR CROSS-CHECK =====
+// Random and published data, all reference values from metafor (scripts/crosscheck.R).
+{
+  origLog("\n===== METAFOR CROSS-CHECK =====\n");
+  const { fail: crossFail } = runCrosscheck();
+  if (crossFail > 0) failed = true;
 }
 
 process.exit(failed ? 1 : 0);
