@@ -367,7 +367,12 @@ interpreted cautiously.</p>`,
 <p>Extends the odds ratio to outcomes with more than two ordered categories
 (Agresti 1980). GOR = P(Y₁ &gt; Y₂) / P(Y₁ &lt; Y₂): the odds that a randomly
 drawn participant from group 1 scores higher than one from group 2, relative
-to the reverse. GOR &gt; 1 means group 1 tends to score higher.</p>
+to the reverse. GOR &gt; 1 means group 1 tends to score higher. With two categories it
+is the odds ratio.</p>
+<p><strong>Ties:</strong> pairs with the same score are left out. Some papers and programs
+count them half for each group instead (the default of the R package <em>genodds</em>),
+which gives values closer to 1. Do not mix the two. Results match <em>genodds</em> with
+<code>ties = "drop"</code>.</p>
 <p><strong>Inputs:</strong> category counts from lowest to highest, entered as
 comma- or space-separated integers for each group (e.g. <code>15,28,22,10</code>).
 Both groups must have the same number of categories. Stored on the log scale;

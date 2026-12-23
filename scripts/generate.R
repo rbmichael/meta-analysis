@@ -4,7 +4,7 @@
 # Each numbered block (1–49) corresponds to one entry in js/benchmarks.js and
 # produces the yi, FE, RE, tau2, I2, and (for blocks 35–37) ciLow/ciHigh
 # values used in that benchmark.
-# Blocks 27–30, 32–34 use metafor escalc; block 31 (GOR) uses a manual R helper.
+# Blocks 27–30, 32–34 use metafor escalc; block 31 (GOR) uses the package genodds.
 # Blocks 35–37 are CI method benchmarks (KH, t, PL) on the same 5-study log-RR
 # dataset; only the CI bounds differ from the default normal/Wald CI.
 #
@@ -23,7 +23,7 @@
 #
 # Requirements:
 #   install.packages(c("metafor", "metadat", "jsonlite", "clubSandwich",
-#                      "robumeta", "mvtnorm", "gsl", "CompQuadForm", "puniform"))
+#                      "robumeta", "mvtnorm", "gsl", "CompQuadForm", "puniform", "genodds"))
 #   R >= 4.0, metafor >= 5.0-1 (ROM and CVR bias corrections changed in 5.0-1)
 #
 # Usage:
@@ -482,37 +482,10 @@ sho(res); yis(esc)
 
 # =================================================================
 # Block 31 — GOR  (Synthetic 4-study 3-category ordinal, DL)
-# No metafor equivalent; computed via the gorFromCounts algorithm
-# (concordance/discordance probability sums with delta-method variance).
+# No metafor equivalent; yi and vi from the package genodds (see gor_genodds.R).
 # =================================================================
 hdr(31, "GOR — Synthetic generalised odds ratio (DL)")
-
-gor_from_counts <- function(c1, c2) {
-  C  <- length(c1)
-  N1 <- sum(c1); N2 <- sum(c2)
-  p1 <- c1 / N1;  p2 <- c2 / N2
-
-  L2   <- c(0, cumsum(p2[-C]))           # P(Y2 < j), j=0..C-1
-  H2   <- c(rev(cumsum(rev(p2[-1]))), 0) # P(Y2 > j), j=0..C-1
-  P1gt <- c(rev(cumsum(rev(p1[-1]))), 0) # P(Y1 > k), k=0..C-1
-  P1lt <- c(0, cumsum(p1[-C]))           # P(Y1 < k), k=0..C-1
-
-  theta <- sum(p1 * L2)
-  phi   <- sum(p1 * H2)
-
-  at <- L2   - theta;  ap <- H2   - phi
-  bt <- P1gt - theta;  bp <- P1lt - phi
-
-  V1t <- sum(p1 * at^2) / N1;  V1p <- sum(p1 * ap^2) / N1
-  Cov1 <- sum(p1 * at * ap) / N1
-  V2t <- sum(p2 * bt^2) / N2;  V2p <- sum(p2 * bp^2) / N2
-  Cov2 <- sum(p2 * bt * bp) / N2
-
-  varLog <- (V1t + V2t) / theta^2 +
-            (V1p + V2p) / phi^2   -
-            2 * (Cov1 + Cov2) / (theta * phi)
-  list(es = log(theta) - log(phi), var = varLog)
-}
+source(file.path(.script_dir, "gor_genodds.R"))
 
 gor_studies <- list(
   list(c1 = c(15, 20, 35), c2 = c(30, 25, 15)),
@@ -520,11 +493,9 @@ gor_studies <- list(
   list(c1 = c(20, 30, 30), c2 = c(35, 30, 15)),
   list(c1 = c(12, 18, 40), c2 = c(28, 32, 20))
 )
-gor_yi <- sapply(gor_studies, function(s) gor_from_counts(s$c1, s$c2)$es)
-gor_vi <- sapply(gor_studies, function(s) gor_from_counts(s$c1, s$c2)$var)
-res <- rma(gor_yi, gor_vi, method="DL")
-sho(res)
-cat("   yi:", paste(round(gor_yi, 4), collapse=", "), "\n")
+gor_es <- sapply(gor_studies, function(s) gor_genodds(s$c1, s$c2))
+res <- rma(gor_es["yi", ], gor_es["vi", ], method="DL")
+sho(res); sav("31", res)
 
 # =================================================================
 # Block 32 — PCOR  (Synthetic partial correlation, DL)

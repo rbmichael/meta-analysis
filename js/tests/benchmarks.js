@@ -1868,7 +1868,7 @@ export const BENCHMARKS = [
   // Group 1 (treatment) skews toward higher categories;
   // Group 2 (control) skews toward lower categories.
   // yi = ln(θ/φ),  θ=P(Y1>Y2),  φ=P(Y1<Y2)  (concordance probability
-  // ratio); variance via delta method (gorFromCounts in utils.js).
+  // ratio); variance via delta method. Expected values: R package genodds.
   // τ²=0 reflects consistent ordering effect across studies.
   // ----------------------------------------------------------------
   {
@@ -1883,14 +1883,15 @@ export const BENCHMARKS = [
       { label: "Study 4", counts1: "12,18,40", counts2: "28,32,20" }
     ],
     expected: {
-      // yi = ln(theta/phi) per study, verified by gorFromCounts (Python)
+      // yi, vi: genodds(ties = "drop"), scripts/gor_genodds.R
       yi:   [1.0316, 1.0385, 0.7985, 1.0822],
+      vi:   [0.08381, 0.08152, 0.07159, 0.08248],
       FE:    0.98074,
       RE:    0.98074,
       tau2:  0.000,
       I2:    0.0
     },
-    citation: "Synthetic dataset. GOR via concordance/discordance probability sums (gorFromCounts in utils.js). τ²=0 reflects homogeneous effect."
+    citation: "Synthetic dataset. Verified with the R package genodds, R block 31 in generate.R. τ²=0 reflects homogeneous effect."
   },
 
   // ----------------------------------------------------------------

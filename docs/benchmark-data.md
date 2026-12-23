@@ -749,6 +749,17 @@ Variance (delta method):
   where P1gt[k] = P(Y₁ > k) = Σ_{i>k} p1[i]
 - vi = (V1θ+V2θ)/θ² + (V1φ+V2φ)/φ² − 2(Cov1+Cov2)/(θ·φ)
 
+**Independent check (2026-12-23).** metafor has no such measure, so yi and vi are compared with the R package `genodds`
+(`scripts/gor_genodds.R`; block 31 and `crosscheck.R`). They agree within rounding error on random tables with 2 to 7 categories.
+
+- `genodds` treats the whole table as one multinomial sample, the app each group as its own. The variance of log(θ/φ) is the same
+  either way, because the mean of L2/θ − H2/φ is 0 within each group.
+- `ties = "drop"` is this ratio (Agresti 1980). The default of `genodds`, `"split"`, counts ties half for each group, which gives
+  a ratio closer to 1. Such published values are not comparable.
+- `genodds` compares its second group with its first; the app group 1 with group 2.
+- With two categories the ratio is the odds ratio, and yi and vi are those of metafor's `escalc("OR")`.
+- If θ or φ is 0, the app excludes the study; no correction is applied.
+
 ### Per-study GOR values
 
 | Label   |    θ    |    φ    |      yi |      vi |
@@ -3086,7 +3097,8 @@ writes `js/tests/crosscheck_reference.json`. `js/tests/harness/run-crosscheck.mj
 - **TES:** χ² agrees to 1e-4 only, because metafor cuts its integral over the true effects at ±5τ. The exact p is
   compared up to 15 studies, beyond that metafor is too slow.
 - **Prediction interval:** not given by the app for k = 2.
-- Not covered, because metafor has no equivalent: GOR, SMD1, SMD1H (checked by simulation: variances within
+- **GOR** is compared with the package `genodds`, and for two categories with metafor's OR.
+- Not covered, because metafor has no equivalent: SMD1, SMD1H (checked by simulation: variances within
   about 2% of the truth, and 3–11% low for SMD1 and SMD1H at n = 15–40).
 - **p-uniform and p-curve** are compared with `puniform` and `scripts/pcurve.R` instead of metafor.
 

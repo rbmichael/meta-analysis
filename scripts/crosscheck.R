@@ -8,12 +8,12 @@
 # (zero cells, tiny n, extreme r), so an error that a chosen example hides shows up.
 #
 # RULE: every value here must come from metafor, or from another independent source: bayesmeta for the
-# Bayesian analysis, puniform for p-uniform, scripts/pcurve.R for p-curve, and R's own lm() with the
+# Bayesian analysis, genodds for the generalised odds ratio, puniform for p-uniform, scripts/pcurve.R for p-curve, and R's own lm() with the
 # regression described in the paper for Peters, Deeks, PET-PEESE and WAAP. Never copy a formula from
 # the app: a copy agrees with the app even when both are wrong.
 # =============================================================================
 suppressWarnings(suppressPackageStartupMessages({ library(metafor); library(metadat); library(jsonlite) }))
-source("scripts/pcurve.R"); source("scripts/puniform_tight.R")
+source("scripts/pcurve.R"); source("scripts/puniform_tight.R"); source("scripts/gor_genodds.R")
 set.seed(20261223)
 num  <- function(x) if (length(x) == 0 || !is.finite(x[1])) NA else as.numeric(x[1])
 quiet <- function(expr) suppressWarnings(suppressMessages(expr))
@@ -268,10 +268,32 @@ source("scripts/crosscheck_models.R")
 more <- crosscheck_models(cl)
 parallel::stopCluster(cl)
 
+# ---- 6. Generalised odds ratio (package genodds; last, so that the random data above stay the same) ----
+gor <- function(rows) {
+  e <- mapply(function(a, b) gor_genodds(a, b), rows$c1, rows$c2)
+  text <- function(x) vapply(x, paste, "", collapse = ",")
+  list(rows = data.frame(counts1 = text(rows$c1), counts2 = text(rows$c2)), yi = e["yi", ], vi = e["vi", ])
+}
+k <- I(2, 7); top <- sample(c(3, 10, 60), N, TRUE)              # few or many per category, so also zeros
+draw <- function(i) { x <- sample(0:top[i], k[i], TRUE); if (sum(x) == 0) x[1] <- 1; x }
+g <- gor(list(c1 = c(lapply(1:N, draw), list(c(0, 0, 20), c(20, 0, 0), c(0, 5, 0), c(12, 30))),     # 2 without overlap,
+              c2 = c(lapply(1:N, draw), list(c(20, 0, 0), c(0, 0, 20), c(4, 0, 4), c(25, 18)))))    # one group all in the middle
+effects[[length(effects) + 1]] <- c(list(type = "GOR", measure = "genodds"), g)
+# With two categories it is the odds ratio, so metafor can check it: highest category = event
+tab <- data.frame(a = I(1, 60), b = I(1, 60), c = I(1, 60), d = I(1, 60))
+e <- escalc("OR", ai = a, bi = b, ci = c, di = d, data = tab)
+effects[[length(effects) + 1]] <- list(type = "GOR", measure = "OR", yi = as.numeric(e$yi), vi = as.numeric(e$vi),
+  rows = data.frame(counts1 = paste(tab$b, tab$a, sep = ","), counts2 = paste(tab$d, tab$c, sep = ",")))
+# Lees et al. (2010): modified Rankin Scale after stroke, alteplase and placebo, by time to treatment
+lees <- table(genodds::alteplase$mRS, genodds::alteplase$treat, genodds::alteplase$time)
+g <- gor(list(c1 = lapply(1:4, function(i) lees[, "Alteplase", i]), c2 = lapply(1:4, function(i) lees[, "Placebo", i])))
+pub[[length(pub) + 1]] <- c(list(name = "alteplase (genodds)", type = "GOR"), g, list(fits =
+  lapply(c("REML", "DL", "PM", "ML", "SJ", "HS"), function(m) c(list(method = m, test = "z"), summ(fit(g$yi, g$vi, m))))))
+
 out <- file.path("js", "tests", "crosscheck_reference.json")
 write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), metadat = as.character(packageVersion("metadat")),
                             R = paste(R.version$major, R.version$minor, sep = ".")),
                 effects = effects, pool = pool, reg = reg, published = pub, other = other, selmodel = cont, more = more),
            out, digits = base::I(13), na = "null", auto_unbox = TRUE, dataframe = "columns")
-cat(length(effects), "effect types,", length(pool), "pooling,", length(other), "other and", length(reg), "regression datasets,", length(cont), "continuous selection models,", length(more), "other models,",
+cat(length(unique(sapply(effects, `[[`, "type"))), "effect types,", length(pool), "pooling,", length(other), "other and", length(reg), "regression datasets,", length(cont), "continuous selection models,", length(more), "other models,",
     length(pub), "analyses of", length(unique(sapply(pub, `[[`, "name"))), "published datasets\n")

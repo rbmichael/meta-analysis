@@ -25,6 +25,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 The pooled results of these analyses are the same.
 
+### Added
+- The **generalised odds ratio** is now checked against the R package `genodds`: the results were right. The guide says how ties are treated.
+
 ### Changed
 - **Funnel plots** are centred on the pooled estimate, as the help says and as metafor does. The funnel was drawn around no effect. The
   contour-enhanced plot still has it there, because its bands are about no effect.

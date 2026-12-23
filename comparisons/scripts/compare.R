@@ -24,8 +24,8 @@
 # Unsupported effect types (no metafor escalc equivalent):
 #   HR  -- Hazard ratio: inputs are (hr, ci_lo, ci_hi); vi is CI-derived, not escalc.
 #           Use --effect GENERIC with precomputed yi=log(hr), vi from the CI width.
-#   GOR -- Generalised odds ratio: app-only delta-method implementation; no metafor measure.
-#           See benchmark-data.md for analogous no-R-equivalent documentation.
+#   GOR -- Generalised odds ratio: no metafor measure. Checked against the package genodds
+#           in scripts/crosscheck.R; see docs/benchmark-data.md.
 
 suppressPackageStartupMessages(library(metafor))
 

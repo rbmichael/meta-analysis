@@ -17,6 +17,7 @@
 //   Continuous selection models  the likelihood can have several maxima. So: the app's likelihood at
 //          metafor's solution must equal metafor's, the app must find one at least as high, and the
 //          estimates are compared (in units of the SE, tolerance 0.01) if both found the same one.
+//   GOR    not in metafor: compared with the package genodds, and with two categories with metafor's OR
 //   k = 2  the app gives no prediction interval
 // =============================================================================
 import { readFileSync } from "node:fs";
@@ -70,7 +71,7 @@ export function runCrosscheck(log = console.log) {
   }
 
   log(`--- Effect sizes and variances (metafor ${ref.meta.metafor}) ---`);
-  for (const e of ref.effects) group(e.type, chk => {
+  for (const e of ref.effects) group(e.type === "GOR" ? `GOR (R: ${e.measure})` : e.type, chk => {
     e.yi.forEach((yi, i) => {
       const row = at(e.rows, i), o = effectProfiles[e.type].compute(row), se = Math.sqrt(e.vi[i]);
       chk(`yi ${JSON.stringify(row)}`, o.yi, yi, TOL[e.type] ?? 1e-6, Math.max(Math.abs(yi), se));
