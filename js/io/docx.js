@@ -27,7 +27,8 @@ import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          regressionFittedData, locationScaleData, permutationData,
          rveData, threeLevelData, sensitivityData,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge,
-         mvPooledData, mvHeterogeneityData, mvTestsData, mvModeratorData, mvFitLine, mvStudyData } from "./sections.js";
+         mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData,
+         mvTables, mvFitLine, mvStudyData } from "./sections.js";
 
 // serializeSVG and collectPagedSVGs are imported from export.js.
 
@@ -1013,27 +1014,13 @@ export async function buildDocx(args) {
 // Multivariate DOCX builder
 // ---------------------------------------------------------------------------
 
-export async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 3 }) {
-  const { outcomeIds, k, P, method, struct, convergence } = res;
+// forestSVGs: SVG strings of every forest plot page, from mvForestSVGs() in ui-mv.js.
+export async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 3, forestSVGs = [] }) {
+  const { k, P, method, struct, warnings: engineWarnings = [] } = res;
   const toDocxRows = dataRows => dataRows.map(r => r.map(c => richRuns(c)));
 
-  // Collect MV forest SVG strings from DOM
-  const forestSVGStrings = (() => {
-    const combined = document.getElementById("mvForestPlotCombined");
-    const combinedBlock = document.getElementById("mvForestCombinedBlock");
-    if (combinedBlock && combinedBlock.style.display !== "none" && combined) {
-      const s = serializeSVG(combined); return s ? [s] : [];
-    }
-    const result = [];
-    for (let o = 0; o < outcomeIds.length; o++) {
-      const el = document.getElementById(`mvForestPlot-${o}`);
-      if (el) { const s = serializeSVG(el); if (s) result.push(s); }
-    }
-    return result;
-  })();
-
   // Convert SVGs to PNGs
-  const pngResults = await Promise.all(forestSVGStrings.map(s => svgStringToPng(s, exportScale)));
+  const pngResults = await Promise.all(forestSVGs.map(s => svgStringToPng(s, exportScale)));
   let imgCounter = 0;
   const forestImgs = pngResults.map(png => {
     if (!png || !png.blob) return null;
@@ -1046,18 +1033,14 @@ export async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 
   const nextTable  = () => ++_tblN;
   const nextFigure = () => ++_figN;
 
-  const pooledD = mvPooledData(res, alpha);
-  const hetD    = mvHeterogeneityData(res);
-  const testD   = mvTestsData(res);
-  const modD    = mvModeratorData(res, alpha);
-  const studyD  = mvStudyData(rows, alpha);
-  const fitText = mvFitLine(res);
+  // Tables and figures are numbered as they are built, so build them in document order.
+  const tableChunks = d => [...apaTableDocx(nextTable(), d.title, d.headers, toDocxRows(d.rows), d.note), para("")];
 
-  const modChunks = modD
-    ? [...apaTableDocx(nextTable(), modD.title, modD.headers, toDocxRows(modD.rows)), para("")]
-    : [];
-  const studyChunks = studyD
-    ? [...apaTableDocx(nextTable(), studyD.title, studyD.headers, toDocxRows(studyD.rows)), para("")]
+  const resultChunks = mvTables(res, alpha).flatMap(tableChunks);
+  const studyD       = mvStudyData(rows, alpha);
+  const studyChunks  = studyD ? tableChunks(studyD) : [];
+  const forestChunks = forestImgs.length
+    ? [...apaFigureDocx(nextFigure(), "Forest plot of multivariate meta-analysis results", forestImgs, ""), para("")]
     : [];
 
   // RoB images
@@ -1102,19 +1085,13 @@ export async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 
   const bodyChunks = [
     para(bold("Multivariate Meta-Analysis Report"), "Heading1"),
     paraText(`Generated ${new Date().toLocaleDateString()} · k = ${k} studies, P = ${P} outcomes · ${method}, Ψ = ${struct}`, "APANote"),
-    ...convWarnPara(pooledD.convergence),
+    ...convWarnPara(convergenceBadge(res.convergence)),
+    ...engineWarnings.map(w => paraText(`⚠ ${w}`)),
     para(""),
-    ...apaTableDocx(nextTable(), pooledD.title, pooledD.headers, toDocxRows(pooledD.rows)),
+    ...resultChunks,
+    paraText(mvFitLine(res), "APANote"),
     para(""),
-    ...apaTableDocx(nextTable(), hetD.title, hetD.headers, toDocxRows(hetD.rows)),
-    para(""),
-    ...apaTableDocx(nextTable(), testD.title, testD.headers, toDocxRows(testD.rows)),
-    para(""),
-    ...modChunks,
-    paraText(fitText, "APANote"),
-    para(""),
-    ...forestImgs.flatMap(img => apaFigureDocx(nextFigure(), "Forest plot of multivariate meta-analysis results", [img], "")),
-    para(""),
+    ...forestChunks,
     ...studyChunks,
     ...robChunks,
     ...refChunks,
@@ -1222,7 +1199,7 @@ export function buildDocxBodyXML(args) {
 }
 
 // docMVSectionXML — headless OOXML generator for MV export-parity tests
-// Supports: mvPooled | mvHeterogeneity | mvTests
+// Supports: mvPooled | mvHeterogeneity | mvCovariance | mvCorrelation | mvTests
 // No JSZip, no DOM, no async — safe to call from Node.js tests.
 export function docMVSectionXML(sectionName, mvRes, alpha = 0.05) {
   let _n = 0;
@@ -1234,7 +1211,12 @@ export function docMVSectionXML(sectionName, mvRes, alpha = 0.05) {
     }
     case "mvHeterogeneity": {
       const d = mvHeterogeneityData(mvRes);
-      return apaTableDocx(++_n, d.title, d.headers, toDocxRows(d.rows)).join("");
+      return apaTableDocx(++_n, d.title, d.headers, toDocxRows(d.rows), d.note).join("");
+    }
+    case "mvCovariance":
+    case "mvCorrelation": {
+      const d = sectionName === "mvCovariance" ? mvCovarianceData(mvRes) : mvCorrelationData(mvRes);
+      return d ? apaTableDocx(++_n, d.title, d.headers, toDocxRows(d.rows)).join("") : "";
     }
     case "mvTests": {
       const d = mvTestsData(mvRes);

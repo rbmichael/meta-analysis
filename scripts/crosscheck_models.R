@@ -31,11 +31,12 @@ job_mv <- function(j) {
   suppressPackageStartupMessages(library(metafor)); d <- j$rows; P <- length(unique(d$outcome))
   V <- vcalc(vi, cluster = study, obs = outcome, rho = j$rho, data = d)
   mods <- switch(j$mod, none = ~ outcome - 1, separate = ~ outcome - 1 + outcome:x, common = ~ outcome - 1 + x)
+  btt <- if (j$mod != "none") (P + 1):(if (j$mod == "separate") 2 * P else P + 1)   # QM tests the moderator only
   fits <- Filter(Negate(is.null), lapply(list(
     list(optimizer = "nlminb", rel.tol = 1e-13, iter.max = 5000, eval.max = 5000),
     list(optimizer = "optim", optmethod = "BFGS", reltol = 1e-14, maxit = 5000),
     list(optimizer = "optim", optmethod = "Nelder-Mead", reltol = 1e-14, maxit = 20000)), function(o)
-      try0(rma.mv(yi, V, mods = mods, random = ~ outcome | study, struct = c(CS = "CS", Diag = "DIAG", UN = "UN")[[j$struct]],
+      try0(rma.mv(yi, V, mods = mods, btt = btt, random = ~ outcome | study, struct = c(CS = "CS", Diag = "DIAG", UN = "UN")[[j$struct]],
                   method = j$method, data = d, test = j$test, control = o))))
   if (!length(fits)) return(NULL)
   f <- fits[[which.max(sapply(fits, function(f) as.numeric(logLik(f))))]]
@@ -184,6 +185,7 @@ quick_checks <- function() {
     pt <- escalc("PETO", ai = a, bi = b, ci = c, di = d, data = t2, add = 0, to = "none", drop00 = FALSE); as <- escalc("AS", ai = a, bi = b, ci = c, di = d, data = t2)
     tp <- function(r) c(num1(r$zval), num1(r$pval)); dor <- escalc("OR", ai = a, bi = b, ci = c, di = d, data = t2, add = 1/2, to = "if0all")$yi
     rec("Harbord, Peters, Deeks, Ruecker", t2, harbord = tp(regtest(pt$yi, pt$vi, model = "lm")), ruecker = tp(regtest(as$yi, as$vi, model = "lm")),
+        rueckerTau2 = { r <- regtest(as$yi, as$vi, model = "rma", method = "DL", test = "t"); c(tp(r), r$fit$tau2) },
         peters = co(lm(e$yi ~ I(1 / N), weights = S * (N - S) / N), 2, 3:4), deeks = co(lm(dor ~ I(1 / sqrt(ess)), weights = ess), 2, 3:4))
   }
   out

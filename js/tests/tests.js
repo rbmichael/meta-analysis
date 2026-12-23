@@ -6,7 +6,7 @@ import { continuousNLL } from "../stats/selection.js";
 import { msgMinVarClamp } from "../ui/ui-warnings.js";
 import { BENCHMARKS, PUB_BIAS_BENCHMARKS, INFLUENCE_BENCHMARKS, META_REGRESSION_BENCHMARKS, VH_BENCHMARKS, MH_BENCHMARKS, CLUSTER_BENCHMARKS, RVE_BENCHMARKS, RVE_MOM_BENCHMARKS, THREE_LEVEL_BENCHMARKS, LS_BENCHMARKS, CONTRAST_BENCHMARKS, INTERACTION_BENCHMARKS, HALFNORM_BENCHMARKS, POWER_BENCHMARKS, NEGEXP_BENCHMARKS, BETA_BENCHMARKS, PERM_BENCHMARKS, TRIMFILL_BENCHMARKS, CUMULATIVE_BENCHMARKS, HC_BENCHMARKS, WAAP_BENCHMARKS, PCURVE_BENCHMARKS, PUNIFORM_BENCHMARKS } from "./benchmarks.js";
 import { permTestSync, permPval } from "../stats/perm.js";
-import { compute, meta, metaMH, metaPeto, robustMeta, sandwichVar, robustWlsResult, metaRegression, testContrast, tau2_HS, tau2_HE, tau2_ML, tau2_REML, tau2_SJ, beggTest, eggerTest, fatPetTest, petPeeseTest, failSafeN, tesTest, heterogeneityCIs, cumulativeMeta, influenceDiagnostics, harbordTest, petersTest, deeksTest, rueckerTest, leaveOneOut, baujat, blupMeta, pCurve, pUniform, estimatorComparison, subgroupAnalysis, logLik, bfgs, selIntervalProbs, selIntervalIdx, selectionLogLik, SEL_CUTS_ONE_SIDED, SEL_CUTS_TWO_SIDED, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, profileLikCI, bayesMeta, priorSensitivity, rvePooled, meta3level, lsModel, adjustPvals, henmiCopas, waapWls, clES, vcalc, mvMeta, validStudies } from "../stats/analysis.js";
+import { compute, meta, metaMH, metaPeto, robustMeta, sandwichVar, robustWlsResult, metaRegression, testContrast, tau2_HS, tau2_HE, tau2_ML, tau2_REML, tau2_SJ, beggTest, eggerTest, fatPetTest, petPeeseTest, failSafeN, tesTest, heterogeneityCIs, cumulativeMeta, influenceDiagnostics, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, leaveOneOut, baujat, blupMeta, pCurve, pUniform, estimatorComparison, subgroupAnalysis, logLik, bfgs, selIntervalProbs, selIntervalIdx, selectionLogLik, SEL_CUTS_ONE_SIDED, SEL_CUTS_TWO_SIDED, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, profileLikCI, bayesMeta, priorSensitivity, rvePooled, meta3level, lsModel, adjustPvals, henmiCopas, waapWls, clES, vcalc, mvMeta, validStudies } from "../stats/analysis.js";
 import { trimFill } from "../stats/trimfill.js";
 import { getProfile } from "../core/profiles.js";
 import { parseCSV, detectCsvFormat, parseNumberWithDecimal } from "../io/csv.js";
@@ -16,7 +16,7 @@ import { fmt } from "../core/format.js";
 import { runAnalysisHeadless, computeStudies, buildReportArgs } from "./analysis-headless.js";
 import { summaryData, pubBiasData, regressionData, influenceData,
          selModelData, pCurveData, puniformData, rveData, threeLevelData, bayesData,
-         mvPooledData, mvHeterogeneityData, mvTestsData } from "../io/sections.js";
+         mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData } from "../io/sections.js";
 import { buildTableAPA } from "../io/report.js";
 import { docSectionXML, docMVSectionXML } from "../io/docx.js";
 import fixtureSmReml     from "./fixtures/fixture_smd_reml_normal.mjs";
@@ -29,6 +29,8 @@ import fixturePcurve     from "./fixtures/fixture_pcurve_puniform.mjs";
 import fixtureBayes      from "./fixtures/fixture_bayes.mjs";
 import fixtureInfluence  from "./fixtures/fixture_normand_influence.mjs";
 import fixtureMvBerkey   from "./fixtures/fixture_mv_berkey.mjs";
+import fixtureMvUn  from "./fixtures/fixture_mv_unstructured.mjs";
+import fixtureBinaryBias from "./fixtures/fixture_binary_bias.mjs";
 
 // Tolerances vary by field:
 //   FE, RE  — absolute 0.01   (pooled estimates are on a stable scale)
@@ -861,6 +863,19 @@ export function runTests() {
     bchk("interceptP = 0.1156",      r.interceptP,  0.1156, 0.0001);
     bchk("slope = 0.6562",           r.slope,        0.6562, 0.0001);
     bchk("slopeP = 0.0203",          r.slopeP,       0.0203, 0.0001);
+  }
+
+  console.log("--- Rücker with τ²: edge cases ---");
+  {
+    const s = [{ a:2, b:3, c:4, d:6 }, { a:15, b:10, c:10, d:20 }, { a:40, b:20, c:30, d:60 }, { a:80, b:20, c:60, d:140 }];
+    bchkNaN("k=2 → NaN slope", rueckerTau2Test(s.slice(0, 2)).slope);
+    bchkNaN("no 2×2 counts → NaN slope", rueckerTau2Test(s.map(() => ({ yi: 0.1, vi: 0.02 }))).slope);
+    const same = rueckerTau2Test(s.map(() => s[1]));
+    bchkTrue("equal sizes → singularMatrix", same.singularMatrix === true && !isFinite(same.slope));
+    // Doubling every sample leaves the effects alone; identical proportions give τ² = 0 and a slope of 0
+    const flat = rueckerTau2Test([1, 2, 4, 8].map(m => ({ a: 10 * m, b: 30 * m, c: 5 * m, d: 35 * m })));
+    bchk("identical effects → τ² = 0", flat.tau2, 0, 1e-12);
+    bchk("identical effects → slope 0", flat.slope, 0, 1e-9);
   }
 
   // ---- BCG OR k=13: cross-validation against PUB_BIAS_BENCHMARKS ----
@@ -3318,6 +3333,13 @@ export function runTests() {
       if (exp.ruecker.slope      !== undefined) pbchk("ruecker.slope",      rr.slope,      exp.ruecker.slope,      0.001);
       if (exp.ruecker.slopeP     !== undefined) pbchk("ruecker.slopeP",     rr.slopeP,     exp.ruecker.slopeP,     0.001);
       if (exp.ruecker.df         !== undefined) pbchkTrue(`ruecker.df = ${exp.ruecker.df}`, rr.df === exp.ruecker.df);
+    }
+    if (exp.rueckerTau2) {
+      const rt = rueckerTau2Test(studies);
+      pbchk("rueckerTau2.slope",  rt.slope,  exp.rueckerTau2.slope,  0.0001);
+      pbchk("rueckerTau2.slopeP", rt.slopeP, exp.rueckerTau2.slopeP, 0.00001);
+      pbchk("rueckerTau2.tau2",   rt.tau2,   exp.rueckerTau2.tau2,   0.000001);
+      pbchkTrue(`rueckerTau2.df = ${exp.rueckerTau2.df}`, rt.df === exp.rueckerTau2.df);
     }
     if (exp.tes) {
       const tauM = bm.tauMethod || "DL";
@@ -7537,7 +7559,8 @@ export function runTests() {
     mvchkExact("mod: beta.length = 3",  r.beta.length, 3);
     mvchkExact("mod: betaNames.length", r.betaNames.length, 3);
     mvchkExact("mod: betaNames[2]",     r.betaNames[2], "x");
-    mvchkExact("mod: df_QM = 3",        r.df_QM, 3);
+    mvchkExact("mod: df_QM = 1 (slope only)", r.df_QM, 1);
+    mvchkTrue("mod: QM = z² of the one slope", Math.abs(r.QM - r.z[2] ** 2) < 1e-6 * Math.max(1, r.QM));
     mvchkExact("mod: df_QE = n-3",      r.df_QE, r.n - 3);
     mvchkTrue("mod: logLik finite",     isFinite(r.logLik));
     mvchkTrue("mod: convergence",       r.convergence);
@@ -7557,7 +7580,7 @@ export function runTests() {
     mvchkExact("sep: beta.length = 4",  r.beta.length, 4);
     mvchkExact("sep: betaNames[2]",     r.betaNames[2], "A:x");
     mvchkExact("sep: betaNames[3]",     r.betaNames[3], "B:x");
-    mvchkExact("sep: df_QM = 4",        r.df_QM, 4);
+    mvchkExact("sep: df_QM = 2 (slopes only)", r.df_QM, 2);
     mvchkTrue("sep: logLik finite",     isFinite(r.logLik));
   }
 
@@ -8433,6 +8456,10 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
       const d = mvHeterogeneityData(mvRes);
       return buildTableAPA(1, d.title, d.headers, d.rows, "");
     }
+    if (name === "mvCovariance" || name === "mvCorrelation") {
+      const d = name === "mvCovariance" ? mvCovarianceData(mvRes) : mvCorrelationData(mvRes);
+      return d ? buildTableAPA(1, d.title, d.headers, d.rows, "") : "";
+    }
     if (name === "mvTests") {
       const d = mvTestsData(mvRes);
       return buildTableAPA(1, d.title, d.headers, d.rows, "");
@@ -8555,6 +8582,8 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
   runParityFixture(fixtureBayes);
   runParityFixture(fixtureInfluence);
   runParityFixture(fixtureMvBerkey);
+  runParityFixture(fixtureMvUn);
+  runParityFixture(fixtureBinaryBias);
 
   console.log(parityPass
     ? "\n✅ ALL EXPORT PARITY TESTS PASSED"

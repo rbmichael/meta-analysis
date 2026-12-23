@@ -126,7 +126,7 @@ import {
   initMV, gatherMVState, runMVAnalysis,
   populateMVExample, commitImportMV, redrawAllMVForestPlots,
   renderMVModTags, rebuildMVTableHeaders, addMVRow,
-  buildMVReportHTML, mvDownloadHTML, mvOpenPrintPreview, clearMV,
+  buildMVReportHTML, mvForestSVGs, mvDownloadHTML, mvOpenPrintPreview, clearMV,
 } from "./ui-mv.js";
 import { exportSVG, exportPNG, exportTIFF } from "../io/export.js";
 import { PLOT_THEMES } from "../plots/plotThemes.js";
@@ -1323,6 +1323,7 @@ document.getElementById("exportReportDOCX").addEventListener("click", async () =
         rows:        appState.reportArgs.mvRows ?? [],
         alpha:       appState.reportArgs.mvAlpha ?? 0.05,
         exportScale: appState.exportScale,
+        forestSVGs:  mvForestSVGs(),
       });
     } else {
       const args = {
@@ -3142,7 +3143,7 @@ function _renderPooledPanel(ctx) {
 
 function _renderPubBiasPanel(ctx) {
   const { profile, m, egger, begg, fatpet, petpeese, fsn, tes, waap, hc,
-          harbord, peters, deeks, ruecker, mAdjusted, tf } = ctx;
+          harbord, peters, deeks, ruecker, rueckerTau2, mAdjusted, tf } = ctx;
   const { alpha, tfEstimator, useTF, fsnTrivial = 0.1, fsnDirection = "auto" } = ctx.opts;
 
   const eggerRobustNote  = egger.clustersUsed  ? ` | <em>p</em><sub>robust</sub> ${isFinite(egger.robustInterceptP)  ? fmtPval(egger.robustInterceptP)  : "= —"}` : "";
@@ -3220,7 +3221,8 @@ function _renderPubBiasPanel(ctx) {
           ["bias.harbord", "Harbord",  harbord,  "intercept", "k&lt;3 or no 2×2 counts"],
           ["bias.peters",  "Peters",   peters,   "slope",     "k&lt;3 or no sample sizes"],
           ["bias.deeks",   "Deeks",    deeks,    "slope",     "k&lt;3 or no 2×2 counts"],
-          ["bias.ruecker", "Rücker", ruecker,  "intercept", "k&lt;3 or no 2×2 counts"],
+          ["bias.ruecker", "Rücker (AS-Egger)", ruecker, "intercept", "k&lt;3 or no 2×2 counts"],
+          ["bias.rueckertau2", "Rücker with τ² (AS-Thompson)", rueckerTau2, "slope", "k&lt;3 or no 2×2 counts"],
         ].map(([key, name, r, coef, naMsg]) =>
           `&nbsp;&nbsp;${hBtn(key)}${name}: ${coef} = ${isFinite(r[coef])?fmt(r[coef]):"NA"} | <em>p</em> ${isFinite(r[coef + "P"])?fmtPval(r[coef + "P"]):`NA (${r.singularMatrix ? "singular design matrix" : naMsg})`}`
         ).join("<br>\n        ")}
@@ -3235,7 +3237,7 @@ function _renderForestAndBubbles(ctx) {
           influence, baujatResult, blupResult, qqResiduals, qqLabels,
           cumResults, cumulativeStudies, excluded, softWarnings,
           tf, begg, fatpet, fsn, tes, waap, hc,
-          harbord, peters, deeks, ruecker, selResult,
+          harbord, peters, deeks, ruecker, rueckerTau2, selResult,
           rveResult, threeLevelResult, bayesResult, profileLikResult,
           pcurve, puniform, subgroup } = ctx;
   const { mAdjusted } = ctx;
@@ -3319,7 +3321,7 @@ function _renderForestAndBubbles(ctx) {
   appState.reportArgs = {
     studies: all, m, profile, reg, ls,
     tf, egger, begg, fatpet, petpeese, fsn, tes, waap, cles, pcurve, puniform,
-    harbord, peters, deeks, ruecker, hc, baujatResult,
+    harbord, peters, deeks, ruecker, rueckerTau2, hc, baujatResult,
     influence, subgroup, method, ciMethod,
     rveResult, threeLevelResult,
     rveRho:           parseFloat(document.getElementById("rveRho")?.value ?? 0.8),

@@ -187,6 +187,8 @@ export const CITATIONS = {
 
   RUECKER: `Rücker, G., Schwarzer, G., &amp; Carpenter, J. (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. <em>Statistics in Medicine</em>, <em>27</em>(5), 746–763. <a href="https://doi.org/10.1002/sim.2971">https://doi.org/10.1002/sim.2971</a>`,
 
+  THOMPSON_SHARP: `Thompson, S. G., &amp; Sharp, S. J. (1999). Explaining heterogeneity in meta-analysis: A comparison of methods. <em>Statistics in Medicine</em>, <em>18</em>(20), 2693–2708. <a href="https://doi.org/10.1002/(SICI)1097-0258(19991030)18:20&lt;2693::AID-SIM235&gt;3.0.CO;2-V">https://doi.org/10.1002/(SICI)1097-0258(19991030)18:20&lt;2693::AID-SIM235&gt;3.0.CO;2-V</a>`,
+
   HC: `Henmi, M., &amp; Copas, J. B. (2010). Confidence intervals for random effects meta-analysis and robustness to publication bias. <em>Statistics in Medicine</em>, <em>29</em>(29), 2969–2983. <a href="https://doi.org/10.1002/sim.4029">https://doi.org/10.1002/sim.4029</a>`,
 
   // ── Meta-regression ───────────────────────────────────────────────────────
@@ -234,7 +236,7 @@ export function collectCitations(args) {
   const {
     method, ciMethod,
     egger, begg, fatpet, fsn,
-    harbord, peters, deeks, ruecker,
+    harbord, peters, deeks, ruecker, rueckerTau2,
     useTF, tf,
     puniform, pcurve,
     sel,
@@ -275,11 +277,12 @@ export function collectCitations(args) {
   // Publication bias tests
   if (egger   && isFinite(egger.p))             add("EGGER");
   if (begg    && isFinite(begg.p))              add("BEGG");
-  if (fatpet  && isFinite(fatpet.p))            add("FATPET");
+  if (fatpet  && isFinite(fatpet.slopeP))       add("FATPET");
   if (harbord && isFinite(harbord.interceptP))  add("HARBORD");
   if (peters  && isFinite(peters.interceptP))   add("PETERS");
   if (deeks   && isFinite(deeks.interceptP))    add("DEEKS");
   if (ruecker && isFinite(ruecker.interceptP))  add("RUECKER");
+  if (rueckerTau2 && isFinite(rueckerTau2.slopeP)) add("THOMPSON_SHARP");
   if (fsn    && isFinite(fsn.rosenthal)) add("FSN_R");
   if (fsn    && isFinite(fsn.orwin))     add("FSN_O");
   if (args.tes && isFinite(args.tes.p)) { add("TES"); add("TES2"); }

@@ -1,16 +1,16 @@
 # Published meta-analyses reproduced by the app
 
-The app is run on the data of 22 published meta-analyses and compared with the results they report. It passes
+The app is run on the data of 24 published meta-analyses and compared with the results they report. It passes
 if its result rounds to the reported number. This runs in the test suite, or alone with
 `node js/tests/harness/run-published.mjs`.
 
 | File | Contents |
 |---|---|
 | `js/tests/published.js` | reported numbers, typed by hand, with source and table or page |
-| `js/tests/published_data.json` | study data from the R packages metadat, robumeta and puniform, or typed from the paper; written by `Rscript scripts/published.R` |
+| `js/tests/published_data.json` | study data from the R packages metadat, robumeta and puniform, typed from the paper, or from the authors' data file; written by `Rscript scripts/published.R` |
 | `js/tests/harness/run-published.mjs` | runs the app and compares |
 
-Every reported number is reproduced except the 34 under [Known differences](#known-differences). There the
+Every reported number is reproduced except the 38 under [Known differences](#known-differences). There the
 app must match an independent R value instead, so a known difference cannot hide a bug.
 
 For two publications the study data are printed with only two decimals, so the results cannot be reproduced to the digit.
@@ -47,6 +47,8 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Vevea & Woods 2005 (teacher expectancy) | Table 3 | selection model with fixed weights, no heterogeneity |
 | Carter et al. 2015 (ego depletion, 6 of 9 datasets) | Tables 3, 6, 7 | REML with Knapp-Hartung, Q-profile CI, trim-and-fill, FAT-PET, PEESE; rounded data |
 | Stanley et al. 2021 (ego depletion) | section 5 | excess significance (TES) with heterogeneity, DL; rounded data |
+| Viechtbauer 2010 (BCG data) | p. 30 | RR, Egger's test |
+| Holgado et al. 2020, correction (mental fatigue) | correction (10.5334/joc.178), results | REML, Egger's test as a mixed-effects model, selection model with estimated weights |
 
 ## Known differences
 
@@ -69,6 +71,7 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Vevea & Woods 2005, Table 3 | moderate two-tailed, prior contact | −0.06 | −0.05 | Probably the sum of the rounded coefficients, 0.18 − 0.24. |
 | Vevea & Woods 2005, Table 3 | severe two-tailed, no prior contact | 0.18 | 0.16 | Misprint: this is the intercept, printed as 0.16 in the same row. |
 | Stanley & Doucouliagos 2014 | FAT slope (t) | 1.09 (2.38) | 1.10 (3.01) | The slope is 1.097, cut off instead of rounded. The printed t uses robust (HC3) standard errors, which give 2.376; the t of PET in the same table is the ordinary one. `lm()` gives the app's values. |
+| Holgado et al. 2020, correction | lower limit; Egger intercept; selection model estimate and p of the likelihood ratio test | −0.76; 0.83; −0.14; .012 | −0.77; 0.84; −0.15; .013 | The values are −0.769, 0.838, −0.149 and .0126, cut off instead of rounded. |
 
 ## Choices made
 
@@ -113,9 +116,16 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 - **Vevea & Woods, Table 3:** the paper uses a moderator and no τ². The app has no selection model for that, so only
   the likelihood function is tested, separately for the two groups. Table 4 needs a continuous moderator and is left out.
 
+- **Viechtbauer 2010:** this is the paper that introduced metafor, so its Egger result was calculated with metafor. It is
+  published, but not independent of the metafor cross-check.
+- **Holgado et al. 2020:** t and n come from the authors' file (osf.io/s5tz6, `Data-meta-mf_Long_20200831.xlsx`), copied to
+  `scripts/holgado2020.csv`. That file gives the results of the original article. The numbers compared are those of the
+  correction, for which the sign of one study (Filipas et al. 2018) is inverted, as the correction says. The authors fitted the
+  selection model with weightr, not metafor. The paper does not print the estimated weight. The analysis of perceived exertion
+  is left out: the corrections listed there give Q = 59.32, the paper 59.08.
+
 ## Not covered
 
-- **Selection models with estimated weights, Egger:** no published result was found that could be both read and reproduced.
-  Baskerville et al. 2012 reports p = .003 for both Egger and Begg; metafor gives .002 and .005.
+- **Egger, other results:** Baskerville et al. 2012 reports p = .003 for both Egger and Begg; metafor gives .002 and .005.
 - **Location-scale models:** Viechtbauer & López-López 2022 use REML; the app offers ML only.
 - **SMD from means and SDs:** covered against metafor in `scripts/crosscheck.R`, but not here.

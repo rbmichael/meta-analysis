@@ -1150,7 +1150,7 @@
         <li><strong>Harbord's test</strong> — score-based Egger variant for binary OR studies; avoids inflated Type I error when effect size and SE share cell-count information (Harbord et al., 2006)</li>
         <li><strong>Peters' test</strong> — WLS regression on 1/<em>N</em>, testing the slope; weights are events × non-events / <em>N</em> for 2×2 tables; works with any effect type where total <em>N</em> is available; preferred over Egger for OR/RR (Peters et al., 2006)</li>
         <li><strong>Deeks' test</strong> — funnel-asymmetry test for diagnostic accuracy (DOR) studies using effective sample size as the precision surrogate and testing the slope; 0.5 is added to all cells if any study has a zero cell (Deeks et al., 2005)</li>
-        <li><strong>Rücker's test</strong> — arcsine-transformation Egger variant for binary outcomes with better-controlled Type I error (Rücker et al., 2008)</li>
+        <li><strong>Rücker's test</strong> — arcsine-transformation Egger variant for binary outcomes with better-controlled Type I error; also with a τ² term for effects that vary between studies, which its authors then prefer (Rücker et al., 2008; Thompson &amp; Sharp, 1999)</li>
         <li><strong>Fail-safe N</strong> — Rosenthal and Orwin estimators</li>
         <li><strong>Test of Excess Significance (TES)</strong> — compares the observed number of significant studies (O) with the number expected (E) from their power, averaged over the estimated distribution of true effects N(μ̂<sub>FE</sub>, τ²); exact one-sided p; p &lt; .10 flags excess significance (Ioannidis &amp; Trikalinos, 2007; Stanley et al., 2021)</li>
         <li><strong>WAAP-WLS</strong> — Weighted Average of Adequately Powered studies; restricts pooling to studies with ≥ 80% power to detect the fixed-effect estimate; if fewer than two qualify, uses all studies; unrestricted weighted least squares, so the CI allows for heterogeneity; a WAAP near zero with a large RE estimate suggests publication bias is inflating the pooled effect (Stanley et al., 2017)</li>
@@ -1450,6 +1450,7 @@
         <li>Stanley TD, Doucouliagos H, Ioannidis JPA (2017). Finding the power to reduce publication bias. <em>Stat Med,</em> 36(10), 1580–1598.</li>
         <li>Stanley TD, Doucouliagos H, Ioannidis JPA, Carter EC (2021). Detecting publication selection bias through excess statistical significance. <em>Res Synth Methods,</em> 12(6), 776–795.</li>
         <li>Stone CJ, Koo C-Y (1985). Additive splines in statistics. <em>ASA Proceedings of the Statistical Computing Section,</em> 45–48.</li>
+        <li>Thompson SG, Sharp SJ (1999). Explaining heterogeneity in meta-analysis: a comparison of methods. <em>Stat Med,</em> 18(20), 2693–2708.</li>
         <li>van Aert RCM, Wicherts JM, van Assen MALM (2016). Conducting meta-analyses based on p values: Reservations and recommendations for applying p-uniform and p-curve. <em>Perspect Psychol Sci,</em> 11(5), 713–729.</li>
         <li>van Assen MALM, van Aert RCM, Wicherts JM (2015). Meta-analysis using effect size distributions of only statistically significant studies. <em>Psychol Methods,</em> 20(3), 293–309.</li>
         <li>Van den Noortgate W, López-López JA, Marín-Martínez F, Sánchez-Meca J (2013). Three-level meta-analysis of dependent effect sizes. <em>Behav Res Methods,</em> 45(2), 576–594.</li>

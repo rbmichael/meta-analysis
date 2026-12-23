@@ -194,6 +194,10 @@ for (const bm of PUB_BIAS_BENCHMARKS) {
     chk(`${label} ruecker.slope`,      r.slope,      T.ruecker.slope,      'default');
     chk(`${label} ruecker.slopeP`,     r.slopeP,     T.ruecker.slopeP,     'default');
   }
+  if (T.rueckerTau2) {
+    for (const f of ['slope', 'slopeP', 'df']) chk(`${label} rueckerTau2.${f}`, r[f], T.rueckerTau2[f], 'default');
+    chk(`${label} rueckerTau2.tau2`, r.tau2, T.rueckerTau2.tau2, 'tau2');
+  }
 }
 
 // ---- INFLUENCE_BENCHMARKS ----

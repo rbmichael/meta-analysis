@@ -498,23 +498,30 @@ export function mvMeta(rows, V, opts = {}) {
     dist  = "z";
   }
 
-  // QM — omnibus Wald test for β = 0, evaluated at Ω = V + ZΨ*Z'
-  //   QM  = β̂'(X'Ω⁻¹X)β̂ = XOy'·XOXinv·XOy
-  // logLik residual: y'Ω⁻¹y − QM  (used below for logL)
+  // y'Ω⁻¹X(X'Ω⁻¹X)⁻¹X'Ω⁻¹y, for the residual y'Ω⁻¹y − crossTerm in logL below
   let crossTerm = 0;
   for (let j = 0; j < q_total; j++) {
     let s = 0;
     for (let kk = 0; kk < q_total; kk++) s += XOXinv[j][kk] * XOy[kk];
     crossTerm += XOy[j] * s;
   }
-  const QM    = Math.max(0, crossTerm);
-  const df_QM = q_total;
-  const pQM   = 1 - chiSquareCDF(QM, q_total);
+  // QM — omnibus Wald test at Ω = V + ZΨ*Z'. With moderators it tests only their coefficients
+  // (columns P and up); without, it tests all pooled effects. Same rule as metafor's rma(), and as
+  // rma.mv() with btt = the moderator coefficients. By default rma.mv() also tests the pooled effects here,
+  // because the model has no intercept.
+  const first = q_total > P ? P : 0;
+  const bTest = beta.slice(first);
+  const covInv = matInverse(XOXinv.slice(first).map(row => row.slice(first)));
+  const QM    = covInv
+    ? Math.max(0, bTest.reduce((s, bi, i) => s + bi * bTest.reduce((t, bj, j) => t + covInv[i][j] * bj, 0), 0))
+    : NaN;
+  const df_QM = bTest.length;
+  const pQM   = isFinite(QM) ? 1 - chiSquareCDF(QM, df_QM) : NaN;
   // F-test equivalent (used when ciMethod === "t"): F = QM/df_QM ~ F(df_QM, df_residual)
   const Fstat = df_QM > 0 ? QM / df_QM : NaN;
   const pF    = (ciMethod === "t" && df_residual > 0 && isFinite(Fstat))
                 ? fTailP(Fstat, df_QM, df_residual) : NaN;
-  const residOmega  = Math.max(0, yOy - QM);   // used only for logLik below
+  const residOmega  = Math.max(0, yOy - crossTerm);   // used only for logLik below
 
   // QE — Cochran residual heterogeneity test, evaluated at Ψ = 0 (V only).
   // Matches metafor rma.mv() QE definition:
@@ -586,7 +593,7 @@ export function mvMeta(rows, V, opts = {}) {
     return tau2_o + medVi > 0 ? 100 * tau2_o / (tau2_o + medVi) : 0;
   });
 
-  // Full log-likelihood at (β̂, Ψ*):  −½[n·log(2π) + log|Ω| + y'Ω⁻¹y − QM]
+  // Full log-likelihood at (β̂, Ψ*):  −½[n·log(2π) + log|Ω| + y'Ω⁻¹y − crossTerm]
   let logL = -0.5 * (n * Math.log(2 * Math.PI) + logDetSum + residOmega);
   if (method === "REML") {
     logL -= 0.5 * logDet(XOX);
@@ -628,7 +635,7 @@ export function mvMeta(rows, V, opts = {}) {
     tau2,
     rho_between,
 
-    // Omnibus Wald/F test (β = 0)
+    // Omnibus Wald/F test (moderators, or all pooled effects if there are none)
     QM, df_QM, pQM,   // χ²-based (always available)
     Fstat, pF,        // F-based (defined when ciMethod === "t")
 

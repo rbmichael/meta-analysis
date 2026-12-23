@@ -26,6 +26,7 @@
 //   constants.js BISECTION_ITERS
 
 import { robustWlsResult, validStudies, resolveClusterIds } from "./analysis.js";
+import { tau2_metaReg } from "./regression.js";
 import { wls, diagSE } from "../core/linalg.js";
 import { normalCDF, normalQuantile, tCDF, tCritical, regularizedGammaP, sum, mean, bisect } from "../core/utils.js";
 import { BISECTION_ITERS } from "../core/constants.js";
@@ -136,7 +137,7 @@ function kendallExactP(S, k) {
 }
 
 // ================= SHARED WLS HELPERS (pub-bias tests) =================
-// Used by fatPetTest, harbordTest, petersTest, deeksTest, rueckerTest.
+// Used by fatPetTest, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test.
 
 // NaN result object for when a pub-bias regression cannot be computed.
 // singularMatrix=true when caused by a rank-deficient design matrix (not just k<3).
@@ -158,7 +159,11 @@ function _wlsFinish(beta, vcov, ys, xs, ws, df) {
     const e = ys[i] - beta[0] - beta[1] * xs[i];
     rss += ws[i] * e * e;
   }
-  const s2          = df > 0 ? rss / df : NaN;
+  return _coefTests(beta, vcov, df > 0 ? rss / df : NaN, df);
+}
+
+// t tests of intercept and slope; the covariance matrix is s2·vcov.
+function _coefTests(beta, vcov, s2, df) {
   const [interceptSE, slopeSE] = diagSE(vcov, s2);
   const interceptT  = beta[0] / interceptSE;
   const slopeT      = beta[1] / slopeSE;
@@ -389,29 +394,22 @@ export function deeksTest(studies) {
 // OLS regression (weights = 1) of z_i on 1/se_i (precision);
 // test H₀: intercept = 0.
 // Studies with n1 = 0 or n2 = 0 are skipped (se undefined).
-export function rueckerTest(studies) {
-  const valid = studies.filter(s => {
-    const { a, b, c, d } = s;
-    if (!isFinite(a) || !isFinite(b) || !isFinite(c) || !isFinite(d)) return false;
-    if (a < 0 || b < 0 || c < 0 || d < 0) return false;
-    return (a + b) > 0 && (c + d) > 0;
-  });
+function _arcsineEffects(studies) {
+  return studies
+    .filter(({ a, b, c, d }) => [a, b, c, d].every(x => isFinite(x) && x >= 0) && a + b > 0 && c + d > 0)
+    .map(({ a, b, c, d }) => ({
+      y:  Math.asin(Math.sqrt(a / (a + b))) - Math.asin(Math.sqrt(c / (c + d))),
+      se: Math.sqrt(1 / (4 * (a + b)) + 1 / (4 * (c + d))),
+    }));
+}
 
-  const k = valid.length;
+export function rueckerTest(studies) {
+  const eff = _arcsineEffects(studies);
+  const k = eff.length;
   if (k < 3) return _pubBiasNaN(k - 2);
 
-  const ys = [], xs = [];
-  for (const s of valid) {
-    const { a, b, c, d } = s;
-    const n1  = a + b;
-    const n2  = c + d;
-    const p1  = a / n1;
-    const p2  = c / n2;
-    const se  = Math.sqrt(1 / (4 * n1) + 1 / (4 * n2));
-    const y   = Math.asin(Math.sqrt(p1)) - Math.asin(Math.sqrt(p2));
-    ys.push(y / se);
-    xs.push(1 / se);
-  }
+  const ys = eff.map(({ y, se }) => y / se);
+  const xs = eff.map(({ se }) => 1 / se);
 
   const X  = xs.map(x => [1, x]);
   const ws = xs.map(() => 1);   // OLS — uniform weights
@@ -419,6 +417,30 @@ export function rueckerTest(studies) {
   if (rankDeficient) return _pubBiasNaN(k - 2, true);
 
   return _wlsFinish(beta, vcov, ys, xs, ws, k - 2);
+}
+
+// ================= RÜCKER TEST WITH τ² =================
+// The "AS-Thompson" test of the same paper, which its authors prefer when effects vary between studies:
+//   y_i ~ N(α + β·se_i, se_i² + τ²),  weights 1/(se_i² + τ²);  test H₀: β = 0.
+// τ² is the moment estimator of Thompson & Sharp (1999), with se_i in the model. The slope β
+// corresponds to the intercept of rueckerTest.
+// The weights are treated as known, so the SE is not multiplied by the residual SD; t with k − 2 df. The
+// paper does not say this, but the authors' R package meta does it (versions 0.9-15 and 9.0-0), and only
+// this version is conservative without heterogeneity, as the paper reports. See docs/benchmark-data.md.
+export function rueckerTau2Test(studies) {
+  const eff = _arcsineEffects(studies);
+  const k = eff.length;
+  const none = singular => ({ ..._pubBiasNaN(k - 2, singular), tau2: NaN });
+  if (k < 3) return none(false);
+
+  const ys = eff.map(e => e.y);
+  const vs = eff.map(e => e.se ** 2);
+  const X  = eff.map(e => [1, e.se]);
+  if (wls(X, ys, vs.map(v => 1 / v)).rankDeficient) return none(true);
+  const { tau2 } = tau2_metaReg(ys, vs, X, "DL");
+  const { beta, vcov, rankDeficient } = wls(X, ys, vs.map(v => 1 / (v + tau2)));
+  if (rankDeficient) return none(true);
+  return { ..._coefTests(beta, vcov, 1, k - 2), tau2 };
 }
 
 // ================= FAIL-SAFE N =================

@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { PUBLISHED } from "../published.js";
 import { effectProfiles } from "../../core/profiles.js";
-import { meta, metaPeto, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, petPeeseTest, tesTest, pCurve, pUniform, veveaHedges, selectionLogLik, bfgs, SELECTION_PRESETS } from "../../stats/analysis.js";
+import { meta, metaPeto, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, eggerTest, petPeeseTest, tesTest, pCurve, pUniform, veveaHedges, selectionLogLik, bfgs, SELECTION_PRESETS } from "../../stats/analysis.js";
 import { metaRegression } from "../../stats/regression.js";
 import { trimFill } from "../../stats/trimfill.js";
 
@@ -192,6 +192,17 @@ const ANALYSES = {
       Object.assign(out, { [`${name}, intercept`]: none, [`${name}, no prior contact`]: none, [`${name}, difference`]: prior - none, [`${name}, prior contact`]: prior });
     }
     return out;
+  },
+  metafor: s => { const e = eggerTest(s("bcg", "RR")); return { "Egger t": e.t, "Egger df": e.df, "Egger p": e.p }; },
+  holgado: s => {
+    const d = s("holgado"), m = meta(d, "REML"), g = metaRegression(d, [{ key: "se", type: "continuous" }], "REML");
+    const v = veveaHedges(d, [0.025, 1], 1, null, "negative");                 // weightr's default: one step, one-sided
+    return {
+      "d": m.RE, "lower": m.ciLow, "upper": m.ciHigh, "Q": m.Q, "I2": m.I2,
+      "Egger intercept": g.beta[0], "SE Egger intercept": g.se[0], "z Egger intercept": g.beta[0] / g.se[0], "p Egger intercept": g.pval[0],
+      "Egger slope": g.beta[1], "SE Egger slope": g.se[1], "z Egger slope": g.beta[1] / g.se[1],
+      "selection d": v.mu, "selection lower": v.ci_mu[0], "selection upper": v.ci_mu[1], "selection LRT": v.LRT, "selection LRT p": v.LRTp,
+    };
   },
 };
 

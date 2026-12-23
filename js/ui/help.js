@@ -946,8 +946,19 @@ export const HELP = {
            "Designed specifically for diagnostic ORs — not appropriate for therapeutic OR/RR studies.",
   },
 
+  "bias.rueckertau2": {
+    title: "Rücker's Test with τ² (AS-Thompson)",
+    body:  "Rücker's arcsine test with an extra term, τ², for effects that vary between studies " +
+           "(Rücker et al. 2008, Stat Med 27:746–763). " +
+           "Regresses the arcsine risk difference y_i on se_i with weights 1/(se_i² + τ²) and tests the slope, " +
+           "using a t distribution with k − 2 df. τ² is the moment estimator of Thompson & Sharp (1999). " +
+           "The authors prefer it to AS-Egger when effects vary, because AS-Egger then finds asymmetry too often. " +
+           "With few studies and no heterogeneity it is too cautious and can miss bias. " +
+           "Requires raw 2×2 cell counts.",
+  },
+
   "bias.ruecker": {
-    title: "Rücker's Test",
+    title: "Rücker's Test (AS-Egger)",
     body:  "Arcsine-based Egger test for binary outcomes proposed by " +
            "Rücker et al. (2008, Stat Med 27:746–763). " +
            "Applies the variance-stabilising arcsine transformation: " +

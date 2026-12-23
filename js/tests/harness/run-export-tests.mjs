@@ -17,8 +17,10 @@
 
 import { setup, makeSvg } from "./plot-test-env.mjs";
 import { computeStudies, runAnalysisHeadless, buildReportArgs } from "../analysis-headless.js";
-import { buildReport } from "../../io/report.js";
-import { buildDocxBodyXML, docSectionXML } from "../../io/docx.js";
+import { buildReport, reportCSS, buildTableAPA, buildFigureAPA } from "../../io/report.js";
+import { buildDocxBodyXML, docSectionXML, buildMVDocx } from "../../io/docx.js";
+import { buildMVReportHTML, mvForestSVGs, mvForestState } from "../../ui/ui-mv.js";
+import { vcalc, mvMeta } from "../../stats/multivariate.js";
 import { drawBayesMuPosterior } from "../../plots/plots.js";
 import { fmt } from "../../core/format.js";
 
@@ -92,7 +94,7 @@ const BASE_OPTS = {
 
 // ── Exported test entry point ─────────────────────────────────────────────────
 
-export function runExportTests() {
+export async function runExportTests() {
   // jsdom + D3 globals required by report.js (document.getElementById, plots.js).
   // collectPagedSVGs() returns [] early when getElementById returns null, so no
   // actual SVG rendering occurs — text sections produce their full HTML output.
@@ -174,6 +176,7 @@ export function runExportTests() {
   chk('sectionThreeLevel — Three-Level',     html.includes('Three-Level'));
   chk('sectionSelectionModel — Selection Model',
       html.includes('Selection Model'));
+  chk('references — FAT-PET (Stanley 2005)', html.includes('Beyond publication bias'));
 
   // ── buildDocxBodyXML integration ──────────────────────────────────────────
   console.log('--- buildDocxBodyXML integration ---');
@@ -241,6 +244,71 @@ export function runExportTests() {
   chk('HTML — posterior mean and SD of τ', buildReport(farArgs).includes('0.574') && buildReport(farArgs).includes('0.360'));
   chk('DOCX — section heading', extractWt(docSectionXML('bayes', { ...farArgs, getImgs: fakeImgs })).includes('Bayesian Meta-Analysis'));
 
+  // ── Multivariate mode ─────────────────────────────────────────────────────
+  // Runs the real builders. The titles are typed here, not taken from sections.js, so a table that
+  // disappears from the shared list fails too.
+  console.log('--- Multivariate reports ---');
+  class FakeZip {
+    files = {};
+    file(name, content) { this.files[name] = content; }
+    async generateAsync() { return this.files; }
+  }
+  const realZip = window.JSZip;
+  window.JSZip = FakeZip;
+  const TITLES = {
+    pooled: 'Pooled effect estimates per outcome', mod: 'Meta-regression coefficients',
+    het: 'Between-study heterogeneity', cov: 'Between-study covariance matrix',
+    cor: 'Between-study correlations', tests: 'Hypothesis tests', studies: 'Individual study effect sizes',
+  };
+  // B<i> tests escaping. C never varies, so its τ² is 0; B<i> and C are never in the same study.
+  const mvRows = [];
+  for (let i = 1; i <= 12; i++) {
+    mvRows.push({ study_id: `S${i}`, outcome_id: 'A', yi: 0.5 * Math.sin(i), vi: 0.02, dose: i });
+    mvRows.push(i % 2
+      ? { study_id: `S${i}`, outcome_id: 'B<i>', yi: 0.4 + 0.5 * Math.cos(i), vi: 0.02, dose: i }
+      : { study_id: `S${i}`, outcome_id: 'C', yi: 0.1, vi: 0.02, dose: i });
+  }
+  const dose = [{ key: 'dose', type: 'continuous' }];
+  for (const [struct, moderators, want] of [
+    ['UN',   [],   ['pooled', 'het', 'cov', 'cor', 'tests', 'studies']],
+    ['UN',   dose, ['pooled', 'mod', 'het', 'cov', 'cor', 'tests', 'studies']],
+    ['CS',   dose, ['pooled', 'mod', 'het', 'tests', 'studies']],
+    ['Diag', [],   ['pooled', 'het', 'tests', 'studies']],
+  ]) {
+    const res = mvMeta(mvRows, vcalc(mvRows, { rho: 0.5 }), { struct, method: 'REML', moderators });
+    const html = buildMVReportHTML(res, mvRows, 0.05, { reportCSS, buildTableAPA, buildFigureAPA });
+    const xml  = (await buildMVDocx({ res, rows: mvRows }))['word/document.xml'];
+    const paras = xml.split('</w:p>').map(extractWt);
+    const body = html.slice(html.indexOf('<body>'));
+    const name = `${struct}${moderators.length ? ' + moderator' : ''}`;
+
+    // "Table N" and the title after it, in document order
+    const htmlTables = [...body.matchAll(/Table (\d+)<[\s\S]*?>([^<>\s][^<>]*)</g)].map(m => [+m[1], m[2].trim()]);
+    const docxTables = paras.flatMap((t, i) => /^Table \d+$/.test(t) ? [[+t.slice(6), paras[i + 1]]] : []);
+    for (const [format, tables] of [['HTML', htmlTables], ['DOCX', docxTables]]) {
+      chk(`MV ${name}, ${format} — tables complete and numbered in order`,
+        tables.length === want.length && tables.every(([n, title], i) => n === i + 1 && title.startsWith(TITLES[want[i]])));
+    }
+    const docxText = paras.join('\n');
+    chk(`MV ${name} — no markup shown as text`, !body.includes('&lt;sub') && !docxText.includes('&lt;sub'));
+    chk(`MV ${name} — outcome names escaped`, body.includes('B&lt;i&gt;') && !body.includes('B<i>') && !xml.includes('B<i>'));
+    if (struct === 'Diag')
+      chk(`MV ${name} — note about τ² ≈ 0`, body.includes('τ² ≈ 0 for C') && docxText.includes('τ² ≈ 0 for C'));
+    if (struct === 'UN')
+      chk(`MV ${name} — warning about a correlation without data`, [body, docxText].every(t => t.includes('never reported in the same study')));
+
+    if (struct === 'UN' && !moderators.length) {
+      Object.assign(mvForestState, { lastRes: res, lastRows: mvRows, alpha: 0.05, pageSize: 5, viewMode: 'separate' });
+      const svgs = mvForestSVGs();  // A: 12 studies = 3 pages; B<i> and C: 6 studies = 2 pages each
+      chk('MV forest plots — every page exported', svgs.length === 7 &&
+        mvRows.every(r => svgs.some(s => s.includes(`>${r.study_id}<`))));
+      mvForestState.viewMode = 'combined';
+      chk('MV combined forest plot — every page exported', mvForestSVGs().length === 3);
+      mvForestState.lastRes = null;
+    }
+  }
+  window.JSZip = realZip;
+
   const total = pass + fail;
   console.log(`\n${fail === 0 ? 'PASSED' : 'FAILED'} ${pass}/${total} export integration tests`);
 
@@ -258,6 +326,6 @@ const isMain =
 
 if (isMain) {
   console.log('\n===== EXPORT INTEGRATION TESTS =====\n');
-  const { fail } = runExportTests();
+  const { fail } = await runExportTests();
   if (fail > 0) process.exit(1);
 }

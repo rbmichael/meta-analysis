@@ -23,7 +23,7 @@ File names are first author and year. To add one, save it in this folder and add
 | `macaskill2001.pdf` | Macaskill, Walter & Irwig 2001, A comparison of methods to detect publication bias in meta-analysis | 10.1002/sim.698 | weights of Peters' test (section 2) |
 | `normand1999.pdf` | Normand 1999, Meta-analysis: formulating, evaluating, combining, and reporting | 10.1002/(SICI)1097-0258(19990215)18:3<321::AID-SIM28>3.0.CO;2-P | published results (Tables VII, VIII, X) |
 | `peters2006.pdf` | Peters et al. 2006, Comparison of two methods to detect publication bias | 10.1001/jama.295.6.676 | Peters' test |
-| `rucker2008.pdf` | Rücker, Schwarzer & Carpenter 2008, Arcsine test for publication bias in meta-analyses with binary outcomes | 10.1002/sim.2971 | Rücker's test: formula (section 2, "AS-Egger") |
+| `rucker2008.pdf` | Rücker, Schwarzer & Carpenter 2008, Arcsine test for publication bias in meta-analyses with binary outcomes | 10.1002/sim.2971 | Rücker's tests without and with τ² (section 2, "AS-Egger" and "AS-Thompson") |
 | `simmons2017.pdf`, `simmons2017_disclosure.xlsx` | Simmons & Simonsohn 2017, Power posing: P-curving the evidence, and its disclosure table | 10.1177/0956797616658563 | published result: p-curve |
 | `simonsohn2014.pdf` | Simonsohn, Nelson & Simmons 2014, P-curve: A key to the file-drawer | 10.1037/a0033242 | p-curve |
 | `simonsohn2015.pdf` | Simonsohn, Simmons & Nelson 2015, Better P-curves | 10.1037/xge0000104 | p-curve: Stouffer's method, half curve, rule for "evidential value" |
@@ -41,4 +41,5 @@ File names are first author and year. To add one, save it in this folder and add
 
 ## Wanted
 
-Nothing at the moment.
+- Egger, Davey Smith, Schneider & Minder 1997, Bias in meta-analysis detected by a simple, graphical test,
+  10.1136/bmj.315.7109.629: a published Egger result that was not calculated with metafor.

@@ -1554,25 +1554,34 @@ transformation to risk proportions, then runs OLS regression:</p>
 <p>H₀: α = 0. Has better-controlled Type I error than Egger for binary outcomes
 because the arcsine risk difference and its SE depend on different aspects
 of the data than the log-OR. Requires raw 2×2 counts. Trials without events are included. This is the paper's
-“AS-Egger” test; its authors prefer a variant with a τ² term when effects vary between studies, which this app does not have.</p>
+“AS-Egger” test.</p>
+<p><strong>With τ² (“AS-Thompson”):</strong> the same effects, with a term for effects that vary between studies:</p>
+<p style="margin-left:1em"><code>y<sub>i</sub> = α + β·se<sub>i</sub> + ε<sub>i</sub>, &nbsp;weights 1/(se<sub>i</sub>² + τ²)</code></p>
+<p>H₀: β = 0, with a t distribution (k − 2 df). τ² is the moment estimator of Thompson &amp; Sharp (1999). The slope β
+corresponds to the intercept α of AS-Egger. The authors prefer this version when effects vary, because AS-Egger then
+finds asymmetry too often. Without heterogeneity it is too cautious, mostly with few studies. The two can differ a lot,
+so choose one before looking at the results. Matches <code>regtest(model = "rma", method = "DL", test = "t")</code> in
+metafor with arcsine effects, and <code>metabias(method.bias = "Thompson")</code> in the R package meta.</p>
 
 <h4>Choosing a test</h4>
 <ul>
   <li><strong>Therapeutic OR/RR studies:</strong> Harbord or Peters (both outperform Egger)</li>
   <li><strong>Diagnostic accuracy (DOR) studies:</strong> Deeks</li>
-  <li><strong>General binary outcome, any scale:</strong> Rücker</li>
+  <li><strong>General binary outcome, any scale:</strong> Rücker; with τ² if effects vary between studies</li>
   <li><strong>Cohort studies with very unequal groups:</strong> Egger, if effects are modest and events many; not Harbord</li>
   <li><strong>Non-binary effect types:</strong> Egger or FAT-PET</li>
 </ul>
-<p>With considerable heterogeneity none of these tests works well: they find asymmetry too often. Look for the reasons
+<p>With considerable heterogeneity most of these tests find asymmetry too often; Rücker's test with τ² holds up best in its
+authors' simulations. Still look for the reasons
 the results differ instead (Harbord et al., 2006).</p>
 <p>All tests require k ≥ 3 valid studies with the necessary cell or sample-size
-data. Harbord's and Rücker's tests are on the intercept, Peters' and Deeks' on the slope.</p>`,
+data. Harbord's test and Rücker's AS-Egger are on the intercept; Peters', Deeks' and AS-Thompson on the slope.</p>`,
         citations: [
           "Harbord, R. M., Egger, M., & Sterne, J. A. C. (2006). A modified test for small-study effects in meta-analyses of controlled trials with binary endpoints. <em>Statistics in Medicine, 25</em>(20), 3443–3457.",
           "Peters, J. L., Sutton, A. J., Jones, D. R., Abrams, K. R., & Rushton, L. (2006). Comparison of two methods to detect publication bias in meta-analysis. <em>JAMA, 295</em>(6), 676–680.",
           "Deeks, J. J., Macaskill, P., & Irwig, L. (2005). The performance of tests of publication bias and other sample size effects in systematic reviews of diagnostic test accuracy was assessed. <em>Journal of Clinical Epidemiology, 58</em>(9), 882–893.",
           "Rücker, G., Schwarzer, G., & Carpenter, J. (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. <em>Statistics in Medicine, 27</em>(5), 746–763.",
+          "Thompson, S. G., & Sharp, S. J. (1999). Explaining heterogeneity in meta-analysis: A comparison of methods. <em>Statistics in Medicine, 18</em>(20), 2693–2708.",
         ],
       },
 
@@ -3398,8 +3407,10 @@ common slopes (one β per moderator, shared across all outcomes) or separate slo
     for fixed effects. df = n − q (n = observations, q = fixed-effect parameters).</li>
   <li><strong>I²</strong> — per-outcome I²: τ²_j / (τ²_j + median v_ij), generalising
     Higgins' I² to the multivariate setting (Cheung, 2014).</li>
-  <li><strong>Q<sub>M</sub></strong> — omnibus Wald test of β = 0; χ²(q) where q is the
-    number of fixed-effect parameters. Shown only when moderators are present.</li>
+  <li><strong>Q<sub>M</sub></strong> — omnibus Wald test that all moderator coefficients are 0;
+    χ²(m), where m is their number. The pooled effects are not part of the test. Shown only when moderators are present.
+    Matches <code>anova(res, btt = ...)</code> in metafor with the moderator coefficients; the Q<sub>M</sub> that
+    <code>rma.mv()</code> prints for a model without an intercept also tests the pooled effects.</li>
   <li><strong>AIC, BIC, AICc</strong> — count the fixed effects and the parameters of Ψ, as in metafor. With
     REML they can only be compared between models with the same fixed effects. A correlation between two outcomes
     that no study reports together cannot be estimated; it is shown as — and not counted.</li>
@@ -3415,7 +3426,7 @@ confidence intervals and p-values are computed for the pooled effects.</p>
   <li><strong>t-distribution:</strong> Uses a t-critical value with df = n − q (n = total
     observations, q = number of fixed-effect parameters) for both CIs and individual
     coefficient p-values. The omnibus Q<sub>M</sub> Wald statistic is divided by its
-    degrees of freedom and referred to an F(q, df) distribution. More conservative
+    degrees of freedom m and referred to an F(m, df) distribution. More conservative
     than the z-test; recommended when the number of studies is small. Matches
     <code>rma.mv(test = "t")</code> in metafor.</li>
 </ul>
@@ -3531,6 +3542,7 @@ export const HELP_TO_GUIDE = {
   "bias.peters":      "guide-binary-bias",
   "bias.deeks":       "guide-binary-bias",
   "bias.ruecker":     "guide-binary-bias",
+  "bias.rueckertau2": "guide-binary-bias",
   "cumorder.input":           "guide-cumulative",
   "cumorder.precision_desc":  "guide-cumulative",
   "cumorder.precision_asc":   "guide-cumulative",

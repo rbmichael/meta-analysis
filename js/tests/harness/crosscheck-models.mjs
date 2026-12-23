@@ -17,7 +17,7 @@
 //   Permutation test  metafor runs all 720 orders, the app 5000 random ones
 // =============================================================================
 import { meta, compute, influenceDiagnostics, blupMeta, cumulativeMeta, subgroupAnalysis, metaRegression, testContrast, lsModel, veveaHedges,
-  henmiCopas, robustMeta, petPeeseTest, failSafeN, waapWls, harbordTest, petersTest, deeksTest, rueckerTest, bayesMeta, profileLikTau2,
+  henmiCopas, robustMeta, petPeeseTest, failSafeN, waapWls, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, bayesMeta, profileLikTau2,
   vcalc, mvMeta } from "../../stats/analysis.js";
 import { permTestSync } from "../../stats/perm.js";
 
@@ -42,7 +42,7 @@ const ANALYSES = {
     const ix = arr(e.names).map(s => o.betaNames.indexOf(s === "x" ? "x" : s.replace("outcome", ""))), pick = a => ix.map(i => a[i]);
     return fitted(o.logLik, e.ll, [
       ["beta", pick(o.beta), e.beta, e.se, 1e-3], ["se", pick(o.se), e.se, e.se, 1e-3], ["lower", pick(o.ci).map(x => x[0]), e.lo, e.se, 2e-3],
-      ["p", pick(o.pval), e.p, 1, 1e-3], ["QM", d.test === "t" ? o.Fstat : o.QM, e.QM, Math.max(1, e.QM), 1e-3], ["QE", o.QE, e.QE, Math.max(1, e.QE), 1e-6],
+      ["p", pick(o.pval), e.p, 1, 1e-3], ["QM", d.test === "t" ? o.Fstat : o.QM, e.QM, Math.max(1, e.QM), 1e-3], ["QM p", d.test === "t" ? o.pF : o.pQM, e.QMp, 1, 1e-3], ["QE", o.QE, e.QE, Math.max(1, e.QE), 1e-6],
       ["AIC", o.AIC, e.AIC, 1, 1e-3], ["BIC", o.BIC, e.BIC, 1, 1e-3], ["AICc", o.AICc, e.AICc, 1, 1e-3]]);
   },
   "Location-scale"(d, e) {
@@ -116,9 +116,10 @@ const ANALYSES = {
     return [["adequate", o.kAdequate, e.kAdequate, 1], ["estimate", o.estimate, est, se], ["se", o.se, se], ["t", o.t, t, 1], ["p", o.p, p, 1], ["CI", o.ci, [lo, hi], se]];
   },
   "Harbord, Peters, Deeks, Ruecker"(d, e) {
-    const s = d.a.map((a, i) => { const x = { a, b: d.b[i], c: d.c[i], d: d.d[i] }; return { ...x, ...compute(x, "OR") }; });
+    const s = d.a.map((a, i) => { const x = { a, b: d.b[i], c: d.c[i], d: d.d[i] }; return { ...x, ...compute(x, "OR") }; }), rt = rueckerTau2Test(s);
     return [["Harbord", harbordTest(s), e.harbord, "intercept"], ["Rücker", rueckerTest(s), e.ruecker, "intercept"], ["Peters", petersTest(s), e.peters, "slope"], ["Deeks", deeksTest(s), e.deeks, "slope"]]
-      .map(([n, o, r, w]) => [n, [o[w + "T"], o[w + "P"]], r, 1]);
+      .map(([n, o, r, w]) => [n, [o[w + "T"], o[w + "P"]], r, 1])
+      .concat([["Rücker with tau2", [rt.slopeT, rt.slopeP], e.rueckerTau2.slice(0, 2), 1], ["Rücker tau2", rt.tau2, e.rueckerTau2[2], 1e-2]]);
   },
   "Bayesian"(d, e) {
     const [mu0, sigma_mu, sigma_tau] = d.prior, o = bayesMeta(studies(d), { mu0, sigma_mu, sigma_tau });

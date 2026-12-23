@@ -14,6 +14,7 @@
 //   populateMVExample()
 //   commitImportMV(parsed, mvHeaders)
 //   redrawAllMVForestPlots()
+//   mvForestSVGs() → string[] — every page of the forest plot(s), for the exports
 //   renderMVModTags()
 //   rebuildMVTableHeaders()
 //   addMVRow() → <tr>
@@ -27,7 +28,7 @@ import { normalQuantile, tCritical } from "../core/utils.js";
 import { fmt } from "../core/format.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { renderWarningBlocks, msgExcluded, msgNonNumericMod, analysisChecks } from "./ui-warnings.js";
-import { cellRich, mvPooledData, mvHeterogeneityData, mvTestsData, mvModeratorData, mvFitLine, mvStudyData, convergenceBadge } from "../io/sections.js";
+import { cellRich, mvTables, mvBoundaryNote, mvFitLine, mvStudyData, convergenceBadge } from "../io/sections.js";
 import { PLOT_THEMES } from "../plots/plotThemes.js";
 import { resolveThemeVars, hasEmbeddedBackground, currentBgColour } from "../io/export.js";
 import { downloadBlob } from "../io/io.js";
@@ -747,9 +748,9 @@ function _renderMVResults(res, { alpha, rows = [] } = {}) {
     ${convergence && convergence.converged === false ? `&nbsp;·&nbsp; <span style="color:var(--color-warning)">convergence uncertain</span>` : ""}
   </div>`;
 
-  const boundaryOutcomes = outcomeIds.filter((_, o) => tau2[o] < 1e-6).map(id => escapeHTML(String(id)));
-  const boundaryNote = boundaryOutcomes.length
-    ? `<p style="color:var(--fg-muted);font-size:0.8em;margin:0 0 6px">ℹ τ² ≈ 0 for ${boundaryOutcomes.join(", ")} — estimate is at the boundary; no detectable between-study heterogeneity for these outcomes.</p>`
+  const boundaryText = mvBoundaryNote(res);
+  const boundaryNote = boundaryText
+    ? `<p style="color:var(--fg-muted);font-size:0.8em;margin:0 0 6px">ℹ ${escapeHTML(boundaryText)}</p>`
     : "";
 
   document.getElementById("results").innerHTML =
@@ -801,10 +802,51 @@ function _renderMVResults(res, { alpha, rows = [] } = {}) {
   redrawAllMVForestPlots();
 }
 
-export function redrawAllMVForestPlots() {
-  const { lastRes: res, lastRows: rows, alpha, pages, pageSize, showPI, viewMode, combinedPage } = mvForestState;
-  if (!res) return;
+// Draw one page of the combined plot, or of the plot of outcome o, into svgEl with the current display settings.
+function _drawCombinedPage(svgEl, page) {
+  const { lastRes: res, lastRows: rows, alpha, pageSize, showPI } = mvForestState;
+  return _drawMVForestCombined(svgEl, rows, res, alpha, {
+    page, pageSize, showPI, theme: _appState?.plotTheme ?? "default",
+  });
+}
+
+function _mvOutcomeRows(o) {
+  const id = String(mvForestState.lastRes.outcomeIds[o]);
+  return mvForestState.lastRows.filter(r => String(r.outcome_id) === id);
+}
+
+function _drawOutcomePage(svgEl, o, page) {
+  const { lastRes: res, alpha, pageSize, showPI } = mvForestState;
   const { beta, ci, se, tau2, outcomeIds, k, P } = res;
+  const half = tCritical(Math.max(k - P - 1, 1), alpha) * Math.sqrt(tau2[o] + se[o] ** 2);
+  return _drawMVForestPlot(svgEl, _mvOutcomeRows(o), { est: beta[o], lo: ci[o][0], hi: ci[o][1] }, String(outcomeIds[o]), alpha, {
+    page, pageSize, pi: showPI ? { lo: beta[o] - half, hi: beta[o] + half } : null, theme: _appState?.plotTheme ?? "default",
+  });
+}
+
+// SVG strings of every page of the forest plot(s) in the current view. Pages are drawn into
+// detached elements, so the page shown on screen does not change.
+export function mvForestSVGs() {
+  const { lastRes: res, viewMode } = mvForestState;
+  if (!res) return [];
+  const plots = viewMode === "combined"
+    ? [_drawCombinedPage]
+    : res.outcomeIds.map((_, o) => (svgEl, page) => _drawOutcomePage(svgEl, o, page));
+  const out = [];
+  for (const draw of plots) {
+    for (let page = 0, totalPages = 1; page < totalPages; page++) {
+      const svgEl = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      ({ totalPages } = draw(svgEl, page));
+      if (svgEl.childNodes.length) out.push(_mvSerializeSVG(svgEl));
+    }
+  }
+  return out;
+}
+
+export function redrawAllMVForestPlots() {
+  const { lastRes: res, lastRows: rows, pages, viewMode, combinedPage } = mvForestState;
+  if (!res) return;
+  const { outcomeIds } = res;
 
   const isCombined = viewMode === "combined";
   const combinedBlockEl = document.getElementById("mvForestCombinedBlock");
@@ -819,28 +861,18 @@ export function redrawAllMVForestPlots() {
     const navEl = document.getElementById("mvForestNavCombined");
     if (!svgEl) return;
     const allStudyIds = [...new Set(rows.map(r => String(r.study_id)))];
-    const { totalPages } = _drawMVForestCombined(svgEl, rows, res, alpha, {
-      page: combinedPage, pageSize, showPI, theme: _appState.plotTheme ?? "default",
-    });
+    const { totalPages } = _drawCombinedPage(svgEl, combinedPage);
     _renderMVForestNavCombined(navEl, totalPages, allStudyIds.length);
     return;
   }
 
-  const dfPred = Math.max(k - P - 1, 1);
-  outcomeIds.forEach((id, o) => {
+  outcomeIds.forEach((_, o) => {
     const svgEl = document.getElementById(`mvForestPlot-${o}`);
     const navEl = document.getElementById(`mvForestNav-${o}`);
     if (!svgEl) return;
-    const outcomeRows = rows.filter(r => String(r.outcome_id) === String(id));
+    const outcomeRows = _mvOutcomeRows(o);
     if (!outcomeRows.length) return;
-    const pooled = { est: beta[o], lo: ci[o][0], hi: ci[o][1] };
-    const piOpts = showPI ? {
-      lo: beta[o] - tCritical(dfPred, alpha) * Math.sqrt(tau2[o] + se[o] ** 2),
-      hi: beta[o] + tCritical(dfPred, alpha) * Math.sqrt(tau2[o] + se[o] ** 2),
-    } : null;
-    const { totalPages } = _drawMVForestPlot(svgEl, outcomeRows, pooled, String(id), alpha, {
-      page: pages[o] ?? 0, pageSize, pi: piOpts, theme: _appState.plotTheme ?? "default",
-    });
+    const { totalPages } = _drawOutcomePage(svgEl, o, pages[o] ?? 0);
     _renderMVForestNav(navEl, o, totalPages, outcomeRows.length);
   });
 }
@@ -1256,7 +1288,7 @@ function _renderRich(s) {
 }
 
 export function buildMVReportHTML(res, rows = [], alpha = 0.05, { reportCSS, buildTableAPA, buildFigureAPA } = {}) {
-  const { outcomeIds, k, P, method, struct, convergence, warnings: engineWarnings = [] } = res;
+  const { k, P, method, struct, convergence, warnings: engineWarnings = [] } = res;
   const date = new Date().toLocaleDateString(undefined, { year:"numeric", month:"long", day:"numeric" });
 
   let _tblN = 0, _figN = 0;
@@ -1266,37 +1298,17 @@ export function buildMVReportHTML(res, rows = [], alpha = 0.05, { reportCSS, bui
   const toHtmlRows = dataRows => dataRows.map(r =>
     `<tr>${r.map(c => `<td>${_renderRich(c)}</td>`).join("")}</tr>`);
 
-  const pooledD = mvPooledData(res, alpha);
-  const pooledSection = buildTableAPA(nextTable(), pooledD.title, pooledD.headers, toHtmlRows(pooledD.rows));
+  // Headers can contain outcome names, so they are escaped like the cells.
+  const toSection = d => `<section>${buildTableAPA(nextTable(), d.title, d.headers.map(_renderRich),
+    toHtmlRows(d.rows), _renderRich(d.note ?? ""))}</section>`;
 
-  const modD = mvModeratorData(res, alpha);
-  const modSection = modD
-    ? buildTableAPA(nextTable(), modD.title, modD.headers, toHtmlRows(modD.rows))
-    : "";
-
-  const hetD = mvHeterogeneityData(res);
-  const hetSection = buildTableAPA(nextTable(), hetD.title, hetD.headers, toHtmlRows(hetD.rows));
-
-  const testD = mvTestsData(res);
-  const testSection = buildTableAPA(nextTable(), testD.title, testD.headers, toHtmlRows(testD.rows));
+  const resultSections = mvTables(res, alpha).map(toSection);
 
   const fitLine = escapeHTML(mvFitLine(res));
 
-  const forestSVGs = (() => {
-    const combined    = document.getElementById("mvForestPlotCombined");
-    const combinedBlk = document.getElementById("mvForestCombinedBlock");
-    if (combinedBlk && combinedBlk.style.display !== "none" && combined) {
-      const s = _mvSerializeSVG(combined); return s ? [s] : [];
-    }
-    const out = [];
-    for (let o = 0; o < outcomeIds.length; o++) {
-      const el = document.getElementById(`mvForestPlot-${o}`);
-      if (el) { const s = _mvSerializeSVG(el); if (s) out.push(s); }
-    }
-    return out;
-  })();
+  const forestSVGs = mvForestSVGs();
 
-  const _convBadge = convergenceBadge(pooledD.convergence);
+  const _convBadge = convergenceBadge(convergence);
   const warnHTML = [
     _convBadge ? `<p class="convergence-warning">⚠ ${escapeHTML(_convBadge.text)}</p>` : "",
     ...engineWarnings.map(w => `<p style="color:#c0392b">${escapeHTML(w)}</p>`),
@@ -1307,12 +1319,10 @@ export function buildMVReportHTML(res, rows = [], alpha = 0.05, { reportCSS, bui
     : "";
 
   const studyD = mvStudyData(rows, alpha);
-  const studySection = studyD
-    ? buildTableAPA(nextTable(), studyD.title, studyD.headers, toHtmlRows(studyD.rows))
-    : "";
+  const studySection = studyD ? toSection(studyD) : "";
 
   let robSection = "";
-  if (_robPlotState.domains.length > 0) {
+  if (_robPlotState?.domains.length > 0) {
     const robSVGs = [
       _mvSerializeSVG(document.getElementById("robTrafficLight")),
       _mvSerializeSVG(document.getElementById("robSummary")),
@@ -1337,13 +1347,10 @@ export function buildMVReportHTML(res, rows = [], alpha = 0.05, { reportCSS, bui
 
   const body = [
     warnHTML,
-    wrapSec(pooledSection),
-    wrapSec(modSection),
-    wrapSec(hetSection),
-    wrapSec(testSection),
+    ...resultSections,
     `<p class="report-meta" style="margin-top:8px">${fitLine}</p>`,
     wrapSec(forestSection),
-    wrapSec(studySection),
+    studySection,
     wrapSec(robSection),
     refSection,
   ].filter(Boolean).join("\n");

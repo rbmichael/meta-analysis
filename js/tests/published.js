@@ -266,4 +266,26 @@ export const PUBLISHED = [
     url: "https://doi.org/10.1002/jrsm.1512",
     printed: { "fixed effect": "0.347", "tau2 (DL)": "0.1464", "excess (points)": "10.7", "Z (PSST)": "2.43" },
   },
+  {
+    id: "metafor", covers: "Egger's test, RR",
+    source: "Viechtbauer 2010, J Stat Softw 36(3) (BCG data)", where: "p. 30",
+    url: "https://doi.org/10.18637/jss.v036.i03",
+    printed: { "Egger t": "-1.4013", "Egger df": "11", "Egger p": "0.1887" },
+  },
+  {
+    id: "holgado", covers: "REML, Egger's test as a mixed-effects model, selection model with estimated weights",
+    source: "Holgado et al. 2020, J Cogn 3:38, corrected in J Cogn 4 (mental fatigue, endurance performance)", where: "correction, results",
+    url: "https://doi.org/10.5334/joc.178",
+    printed: {
+      "d": "-0.53", "upper": "-0.28", "Q": "72.53", "I2": "72.88",
+      "Egger slope": "-4.25", "SE Egger slope": "1.26", "z Egger slope": "-3.37",
+      "SE Egger intercept": "0.41", "z Egger intercept": "2.03", "p Egger intercept": "0.04",
+      "selection LRT": "6.22", "selection lower": "-0.46", "selection upper": "0.16",
+    },
+    differs: {
+      "lower": { printed: "-0.76", key: "lower" }, "Egger intercept": { printed: "0.83", key: "intercept" },
+      "selection d": { printed: "-0.14", key: "sel" }, "selection LRT p": { printed: "0.012", key: "lrtp" },
+    },
+    note: "cut off instead of rounded",
+  },
 ];

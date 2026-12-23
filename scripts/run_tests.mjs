@@ -188,7 +188,7 @@ runTests();
 // Catches: section dropped/renamed in the body array; buildReport() throwing.
 {
   origLog("\n===== EXPORT INTEGRATION TESTS =====\n");
-  const { fail: exportFail } = runExportTests();
+  const { fail: exportFail } = await runExportTests();
   if (exportFail > 0) failed = true;
 }
 
