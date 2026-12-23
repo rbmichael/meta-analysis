@@ -481,7 +481,8 @@ function estimateTau2(X_flat, yi, vi, k, p, method, chi2Median) {
 // Compute QM from V (flat p*p) and beta for given column-index subsets.
 // Returns { QM_omni, QM_mods_arr }.
 // ---------------------------------------------------------------------------
-function computeQMs(V, beta, p, pm1, omniIdxs, modIdxArrays, modVinvs, nMods) {
+// scale: 0 = χ² statistics; otherwise F = χ² / (scale · df)
+function computeQMs(V, beta, p, pm1, omniIdxs, modIdxArrays, modVinvs, nMods, scale) {
   let betaMod = new Float64Array(pm1);
   let QM_omni = NaN;
   if (pm1 > 0) {
@@ -489,7 +490,7 @@ function computeQMs(V, beta, p, pm1, omniIdxs, modIdxArrays, modVinvs, nMods) {
     let V22inv = matInv(V22, pm1);
     if (V22inv !== null) {
       for (let j = 0; j < pm1; j++) betaMod[j] = beta[j + 1];
-      QM_omni = quadForm(V22inv, pm1, betaMod);
+      QM_omni = quadForm(V22inv, pm1, betaMod) / (scale ? scale * pm1 : 1);
     }
   }
   let QM_mods = new Float64Array(nMods);
@@ -500,9 +501,24 @@ function computeQMs(V, beta, p, pm1, omniIdxs, modIdxArrays, modVinvs, nMods) {
     if (mVinv === null || mLen === 0) { QM_mods[m] = NaN; continue; }
     let bm = new Float64Array(mLen);
     for (let jj = 0; jj < mLen; jj++) bm[jj] = beta[mIdxs[jj]];
-    QM_mods[m] = quadForm(mVinv, mLen, bm);
+    QM_mods[m] = quadForm(mVinv, mLen, bm) / (scale ? scale * mLen : 1);
   }
   return { QM_omni: QM_omni, QM_mods: QM_mods };
+}
+
+// ---------------------------------------------------------------------------
+// Scale for computeQMs: 0 for z tests, 1 for t, the Knapp-Hartung s² for KH.
+// ---------------------------------------------------------------------------
+function testScale(test, X, yi, w, beta, k, p) {
+  if (test === 'z') return 0;
+  if (test !== 'KH') return 1;
+  let rss = 0;
+  for (let i = 0; i < k; i++) {
+    let e = yi[i];
+    for (let j = 0; j < p; j++) e -= X[i * p + j] * beta[j];
+    rss += w[i] * e * e;
+  }
+  return rss / (k - p);
 }
 
 // ---------------------------------------------------------------------------
@@ -519,6 +535,7 @@ self.onmessage = function (e) {
   let p          = data.p;
   let k          = data.k;
   let method     = data.method  || 'REML';
+  let test       = data.test    || 'z';      // 'z' | 't' | 'KH'
   let nMods      = data.nMods   || 0;
   let modColIdxs = data.modColIdxs || new Int32Array(0);
   let modColLens = data.modColLens  || new Int32Array(0);
@@ -567,7 +584,7 @@ self.onmessage = function (e) {
         let Vmm = subMatrix(res_obs.V, p, idxs, idxs.length);
         modVinvs_obs[m] = matInv(Vmm, idxs.length);
       }
-      let q0 = computeQMs(res_obs.V, res_obs.beta, p, pm1, omniIdxs, modIdxArrays, modVinvs_obs, nMods);
+      let q0 = computeQMs(res_obs.V, res_obs.beta, p, pm1, omniIdxs, modIdxArrays, modVinvs_obs, nMods, testScale(test, X, yi, w_obs, res_obs.beta, k, p));
       // QM_obs might differ slightly from q0.QM_omni due to rounding; keep data.QM_obs
       for (let m = 0; m < nMods; m++) modQM_dist[0 * nMods + m] = q0.QM_mods[m];
     }
@@ -628,7 +645,7 @@ self.onmessage = function (e) {
         let Vmm = subMatrix(res.V, p, idxs, idxs.length);
         modVinvs[m] = matInv(Vmm, idxs.length);
       }
-      let q = computeQMs(res.V, res.beta, p, pm1, omniIdxs, modIdxArrays, modVinvs, nMods);
+      let q = computeQMs(res.V, res.beta, p, pm1, omniIdxs, modIdxArrays, modVinvs, nMods, testScale(test, X_perm, yi, w_perm, res.beta, k, p));
       QM_dist[perm] = q.QM_omni;
       for (let m = 0; m < nMods; m++) modQM_dist[perm * nMods + m] = q.QM_mods[m];
     }

@@ -8,7 +8,7 @@
 // Circular imports — safe: these are only called inside function bodies.
 import { meta, robustWlsResult, logLik, validStudies, resolveClusterIds, groupByCluster } from "./analysis.js";
 import { tau2Core_REML, tau2Core_ML, tau2Core_PM, tau2Core_DL, tau2Core_HS, tau2Core_HE, tau2Core_SJ, tau2Core_GENQ, solveGENQM } from "./tau2.js";
-import { wls, wlsCholesky, matInverse, logDet, numericalHessian, diagSE, symEigenvalues } from "../core/linalg.js";
+import { wls, wlsCholesky, cholFactor, matInverse, logDet, numericalHessian, diagSE, symEigenvalues } from "../core/linalg.js";
 import { normalCDF, normalQuantile, tCDF, tCritical, fCDF, fTailP, chiSquareCDF, chiSquareQuantile, median, sum, bisect } from "../core/utils.js";
 import { MIN_VAR, REML_TOL, BISECTION_ITERS } from "../core/constants.js";
 import { bfgs } from "./selection.js";
@@ -427,7 +427,7 @@ export function tau2_metaReg(yi, vi, X, method = "REML", tol = REML_TOL, maxIter
 //   studies    — array of study objects, each with { yi, vi, ... }
 //   moderators — array of { key, type } passed to buildDesignMatrix
 //   method     — τ² estimator: "REML" (default), "DL", "PM"
-//   ciMethod   — "normal" (default) or "KH" (Knapp-Hartung)
+//   ciMethod   — "normal" (default), "t" or "KH" (Knapp-Hartung); "PL" is treated as "normal"
 //
 // Returns:
 //   beta       — p-vector of coefficients
@@ -464,7 +464,7 @@ export function tau2_metaReg(yi, vi, X, method = "REML", tol = REML_TOL, maxIter
  * @param {{ yi: number, vi: number, [key: string]: * }[]} studies
  * @param {{ key: string, type: "continuous"|"categorical" }[]} [moderators=[]]
  * @param {string} [method="REML"]     - τ² estimator: "REML","DL","PM","ML".
- * @param {string} [ciMethod="normal"] - CI method: "normal" | "KH" (Knapp-Hartung).
+ * @param {string} [ciMethod="normal"] - "KH" (Knapp-Hartung) or "t": t and F tests with k−p df; anything else: z and χ².
  * @returns {{ beta: number[], se: number[], zval: number[], pval: number[],
  *             ci: {lb: number, ub: number}[], tau2: number,
  *             QE: number, QEp: number, QM: number, QMp: number,
@@ -550,19 +550,21 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
   // Uses RE residuals (RE weights × RE-fitted values), NOT QE (which uses FE
   // weights × FE-fitted values).  These are distinct quantities — QE tests
   // residual heterogeneity while s2 scales the RE-WLS covariance matrix.
-  const useKH = ciMethod === "KH" && kf > p && QEdf > 0;
+  // s2 may be below 1, as in meta() and in metafor (test = "knha").
+  const useKH = ciMethod === "KH";
+  const useT  = useKH || ciMethod === "t";   // kf > p, checked above
   let s2 = 1;
   if (useKH) {
     const rssRE = yi.reduce((acc, y, i) => {
       const e = y - dot(Xf[i], beta);  // RE-WLS residuals
       return acc + w[i] * e * e;       // RE weights
     }, 0);
-    s2 = Math.max(1, rssRE / QEdf);
+    s2 = rssRE / QEdf;
   }
 
   let se, crit, zval, pval, ci, dist;
 
-  if (useKH) {
+  if (useT) {
     se    = diagSE(vcov, s2);
     crit  = tCritical(QEdf, alpha);
     dist  = "t";
@@ -579,8 +581,8 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
   }
 
   // ---- Omnibus test for moderators (QM) ----
-  // Normal: Wald chi-sq on beta[1..p-1] with p-1 df.
-  // KH:     F = QM_chi / (s2 * (p-1))  with F(p-1, k-p) distribution.
+  // Normal:  Wald chi-sq on beta[1..p-1] with p-1 df.
+  // t or KH: F = QM_chi / (s2 * (p-1))  with F(p-1, k-p) distribution (s2 = 1 for t).
   let QM = NaN, QMdf = p - 1, QMp = NaN;
   if (p > 1) {
     const idx = Array.from({ length: p - 1 }, (_, i) => i + 1);
@@ -590,7 +592,7 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
     if (invMod !== null) {
       const QMchi = betaMod.reduce((acc, bi, r) =>
         acc + bi * invMod[r].reduce((iacc, v, c) => iacc + v * betaMod[c], 0), 0);
-      if (useKH) {
+      if (useT) {
         QM  = QMchi / (s2 * QMdf);   // F-statistic
         QMp = fTailP(QM, QMdf, QEdf);
       } else {
@@ -623,7 +625,7 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
       acc + bi * invMod[r].reduce((iacc, v, c) => iacc + v * betaMod[c], 0), 0);
 
     let modQM, modQMp;
-    if (useKH) {
+    if (useT) {
       modQM  = QMchi / (s2 * df);
       modQMp = fTailP(modQM, df, QEdf);
     } else {
@@ -668,14 +670,19 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
 
   const fitted      = Xf.map(xi => dot(xi, beta));
   const eRE         = yi.map((y, i) => y - fitted[i]);
-  const stdResiduals = eRE.map((ei, i) => ei / Math.sqrt(vi[i] + tau2));
+  // Internally standardised, as metafor's rstandard(): Var(e) = (vᵢ + τ²)(1 − hᵢ). NaN for a study
+  // that fits exactly because it alone determines a coefficient (hᵢ = 1).
+  const stdResiduals = eRE.map((ei, i) => {
+    const oneMinusH = 1 - w[i] * quadForm(vcov, Xf[i]);
+    return oneMinusH > 1e-10 ? ei / Math.sqrt((vi[i] + tau2) * oneMinusH) : NaN;
+  });
 
   // ---- Cluster-robust SEs for regression coefficients ----
   // Reads study.cluster from each study in rows (the filtered set used in the fit).
   let robustSE, robustZ, robustP, robustCi, robustDf, robustC, robustError, allSingletons;
   if (rows.some(s => s.cluster?.trim())) {
     const clusters = resolveClusterIds(rows);
-    const rob = robustWlsResult(Xf, w, yi, beta, clusters);
+    const rob = robustWlsResult(Xf, w, yi, beta, clusters, alpha);
     if (!rob.error) {
       robustSE      = rob.robustSE;
       robustZ       = rob.robustZ;
@@ -785,7 +792,8 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
     beta, se, zval, pval, ci, vcov, crit, s2,
     tau2, tau2_0, R2,
     QE, QEdf, QEp,
-    QM, QMdf, QMp, QMdist: useKH ? "F" : "chi2",
+    QM, QMdf, QMp, QMdist: useT ? "F" : "chi2",
+    test: useKH ? "KH" : useT ? "t" : "z",
     modTests, vif, maxVIF,
     I2, colNames, modColMap, modKnots, k: kf, p, rankDeficient: false, dist,
     method,
@@ -816,9 +824,9 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
  * @returns {{ est: number, se: number, stat: number, p: number, ci: [number,number] }}
  */
 export function testContrast(reg, L) {
-  const { beta, vcov, crit, dist, QEdf } = reg;
+  const { beta, vcov, crit, dist, QEdf, s2 = 1 } = reg;   // vcov excludes the Knapp-Hartung factor s2
   const est    = dot(L, beta);
-  const varEst = quadForm(vcov, L);          // L' V L
+  const varEst = s2 * quadForm(vcov, L);     // L' V L
   const se     = Math.sqrt(Math.max(0, varEst));
   const stat   = se > 0 ? est / se : NaN;
   const p      = !isFinite(stat) ? NaN
@@ -883,7 +891,8 @@ export function adjustPvals(pvals, method) {
  * @param {object[]} locMods      - location moderators { key, type, transform }
  * @param {object[]} scaleMods    - scale moderators { key, type, transform }
  * @param {object}   [opts]
- *   ciMethod  "normal"|"t"  (default "normal")
+ *   ciMethod  "normal"|"t"|"KH"  (default "normal"). "t" and "KH": t and F tests with k−p df
+ *             (location) and k−q df (scale); "KH" also rescales the location SEs
  *   alpha     confidence level (default 0.05)
  * @returns structured result object
  */
@@ -932,10 +941,26 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
 
   if (kf < p + q) return { ...emptyResult, rankDeficientCause: "insufficient_k" };
 
-  // ---- Profile likelihood over γ ----
+  // ---- Standardise the scale moderators ----
+  // The search over γ fails when a column of Z has a large mean or range, such as a year or a
+  // sample size. So it uses (z − mean)/SD, and the result is converted back below, as in metafor.
+  const zMean = Array(q).fill(0), zSD = Array(q).fill(1);
+  for (let j = 1; j < q; j++) {
+    const col = Zscale.map(z => z[j]);
+    zMean[j]  = col.reduce((s, v) => s + v, 0) / kf;
+    zSD[j]    = Math.sqrt(col.reduce((s, v) => s + (v - zMean[j]) ** 2, 0) / (kf - 1));
+    if (!(zSD[j] > 0)) return { ...emptyResult, rankDeficientCause: "collinear",    // constant moderator
+      convergence: { converged: false, iters: 0, maxIters: 600, reason: 'singular_hessian', source: 'bfgs_locScale' } };
+  }
+  const Zstd = Zscale.map(z => z.map((v, j) => (v - zMean[j]) / zSD[j]));
+  // γ = M·γ_std
+  const M = Array.from({ length: q }, (_, i) => Array.from({ length: q }, (_, j) =>
+    i === j ? 1 / zSD[j] : i === 0 ? -zMean[j] / zSD[j] : 0));
+
+  // ---- Profile likelihood over γ (for the standardised Z) ----
   // Returns { beta, tau2_i, LL } for a given gamma vector.
   function profileAt(gamma) {
-    const tau2_i = Zscale.map(z => Math.max(MIN_VAR, Math.exp(dot(z, gamma))));
+    const tau2_i = Zstd.map(z => Math.max(MIN_VAR, Math.exp(dot(z, gamma))));
     const w      = vi.map((v, i) => 1 / (v + tau2_i[i]));
     const { beta, rankDeficient } = wls(Xloc, yi, w);
     if (rankDeficient) return null;
@@ -952,42 +977,68 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     return res ? -res.LL : 1e10;
   }
 
-  // ---- Starting point: γ₀ = [log(median vi), 0, 0, …] ----
-  const medVi  = median(vi);
-  const gamma0 = Array(q).fill(0);
-  gamma0[0]    = Math.log(Math.max(medVi * 0.1, 1e-6));
+  // ---- Model without scale moderators (one τ²): baseline of the LR test and a start ----
+  const best    = fits => fits.reduce((a, b) => b.fval < a.fval ? b : a);
+  const search  = (fn, start) => bfgs(fn, start, { maxIter: 600, gtol: 1e-7 });
+  const medVi   = median(vi);
+  const tau2ML  = tau2_metaReg(yi, vi, Xloc, "ML").tau2;
+  const logTau2 = [tau2ML, medVi * 0.1, medVi].filter(t => t > 0).map(Math.log);
+  const null1   = g => negLL([g[0], ...Array(q - 1).fill(0)]);
+  const opt0    = best(logTau2.map(g => search(null1, [g])));
 
-  // ---- Optimize ----
-  const opt = bfgs(negLL, gamma0, { maxIter: 600, gtol: 1e-7 });
-  const gamma_hat = opt.x;
-  const pr        = profileAt(gamma_hat);
+  // ---- Optimise ----
+  // Several starts, because the likelihood can have more than one maximum. The first is the
+  // solution without scale moderators, so the full model never fits worse than that one.
+  const starts = [opt0.x[0], ...logTau2].map(g => [g, ...Array(q - 1).fill(0)]);
+  for (let j = 1; j < q; j++) for (const s of [-1, 1])
+    starts.push(starts[0].map((g, i) => i === j ? s : g));
+  const opt = best(starts.map(s => search(negLL, s)));
+  const gamma_std = opt.x;
+  const gamma_hat = M.map(row => dot(row, gamma_std));
+  const pr        = profileAt(gamma_std);
   if (!pr) return emptyResult;
 
   const { beta, tau2_i, w, resid, LL } = pr;
 
   // ---- SE for β: (X'W(γ̂)X)⁻¹ ----
-  const { vcov: vcov_beta, rankDeficient: rdBeta } = wls(Xloc, yi, w);
+  // Knapp-Hartung: multiplied by s² = Σ wᵢeᵢ² / (k−p). vcov_beta includes s².
+  const { vcov: vcov_beta0, rankDeficient: rdBeta } = wls(Xloc, yi, w);
   if (rdBeta) return emptyResult;
+  const useT = ciMethod === "t" || ciMethod === "KH";
+  const s2   = ciMethod === "KH" ? resid.reduce((acc, e, i) => acc + w[i] * e * e, 0) / (kf - p) : 1;
+  const vcov_beta = vcov_beta0.map(row => row.map(v => v * s2));
 
   // ---- SE for γ: numerical Hessian of negLL at γ̂ ----
-  const H_gamma = numericalHessian(negLL, gamma_hat);
+  const H_gamma = numericalHessian(negLL, gamma_std);
 
-  const vcov_gamma_raw = matInverse(H_gamma);
-  const vcov_gamma = vcov_gamma_raw ?? Array.from({ length: q }, () => Array(q).fill(NaN));
+  // γ is not estimable when the likelihood stays flat in some direction, for example when τ² is
+  // estimated as 0. Then the Hessian is not positive definite, or an SE of log τ² is enormous.
+  const H_inv = cholFactor(H_gamma) === null ? null : matInverse(H_gamma);
+  const vcov_gamma_raw = H_inv?.every((row, j) => row[j] < 100 ** 2) ? H_inv : null;
+  const vcov_gamma = vcov_gamma_raw
+    ? M.map(r => M.map(c => r.reduce((acc, a, i) => acc + a * dot(vcov_gamma_raw[i], c), 0)))   // M V M'
+    : Array.from({ length: q }, () => Array(q).fill(NaN));
   const rdGamma    = vcov_gamma_raw === null;
 
   // ---- Inference for β ----
-  const crit = normalQuantile(1 - alpha / 2);
+  const df_beta = kf - p, df_gamma = kf - q;
+  const critFor = df => useT ? tCritical(df, alpha) : normalQuantile(1 - alpha / 2);
+  const pFor    = (stat, df) => useT ? 2 * tCDF(-Math.abs(stat), df) : 2 * (1 - normalCDF(Math.abs(stat)));
+  // Wald test of several coefficients: F (statistic divided by its df) or χ²
+  const waldFor = (Q, df, df2) => useT
+    ? { stat: Q / df, p: fTailP(Q / df, df, df2) }
+    : { stat: Q, p: 1 - chiSquareCDF(Q, df) };
+  const crit = critFor(df_beta), crit_gamma = critFor(df_gamma);
   const se_beta  = diagSE(vcov_beta);
   const zval_beta = beta.map((b, j) => b / se_beta[j]);
-  const pval_beta = zval_beta.map(z => 2 * (1 - normalCDF(Math.abs(z))));
+  const pval_beta = zval_beta.map(z => pFor(z, df_beta));
   const ci_beta   = beta.map((b, j) => [b - crit * se_beta[j], b + crit * se_beta[j]]);
 
   // ---- Inference for γ ----
   const se_gamma   = diagSE(vcov_gamma);
   const zval_gamma = gamma_hat.map((g, j) => g / se_gamma[j]);
-  const pval_gamma = zval_gamma.map(z => 2 * (1 - normalCDF(Math.abs(z))));
-  const ci_gamma   = gamma_hat.map((g, j) => [g - crit * se_gamma[j], g + crit * se_gamma[j]]);
+  const pval_gamma = zval_gamma.map(z => pFor(z, df_gamma));
+  const ci_gamma   = gamma_hat.map((g, j) => [g - crit_gamma * se_gamma[j], g + crit_gamma * se_gamma[j]]);
 
   // ---- QE: residual heterogeneity (FE-based, same convention as metaRegression) ----
   const w0  = vi.map(v => 1 / v);
@@ -1007,8 +1058,7 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     const Vm  = idx.map(r => idx.map(c => vcov_beta[r][c]));
     const iVm = matInverse(Vm);
     if (iVm) {
-      QM_loc  = bm.reduce((acc, b, r) => acc + b * iVm[r].reduce((s, v, c) => s + v * bm[c], 0), 0);
-      QM_locP = 1 - chiSquareCDF(QM_loc, QM_locDf);
+      ({ stat: QM_loc, p: QM_locP } = waldFor(quadForm(iVm, bm), QM_locDf, df_beta));
     }
   }
 
@@ -1020,27 +1070,15 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     const Vgm = idx.map(r => idx.map(c => vcov_gamma[r][c]));
     const iVgm = matInverse(Vgm);
     if (iVgm) {
-      QM_scale  = gm.reduce((acc, g, r) => acc + g * iVgm[r].reduce((s, v, c) => s + v * gm[c], 0), 0);
-      QM_scaleP = 1 - chiSquareCDF(QM_scale, QM_scaleDf);
+      ({ stat: QM_scale, p: QM_scaleP } = waldFor(quadForm(iVgm, gm), QM_scaleDf, df_gamma));
     }
   }
 
   // ---- Likelihood ratio test for scale moderators ----
   // Compare full model (q scale params) vs intercept-only scale model (1 scale param).
-  // The null model uses only the intercept of the scale matrix.
   let LRchi2 = NaN, LRdf = q - 1, LRp = NaN, LL0 = NaN;
   if (q > 1) {
-    // Negative profile LL for intercept-only scale model (gamma is a scalar).
-    function negLL0_fn(g1) {
-      const tau2_0 = Math.exp(g1[0]);
-      const w_0    = vi.map(v => 1 / (v + tau2_0));
-      const { beta: b0, rankDeficient: rd0 } = wls(Xloc, yi, w_0);
-      if (rd0) return 1e10;
-      const e0 = yi.map((y, i) => y - dot(Xloc[i], b0));
-      return 0.5 * e0.reduce((acc, e, i) => acc + Math.log(vi[i] + tau2_0) + e * e * w_0[i], 0);
-    }
-    const opt0  = bfgs(negLL0_fn, [gamma_hat[0]], { maxIter: 600, gtol: 1e-7 });
-    LL0    = -negLL0_fn(opt0.x);
+    LL0    = -opt0.fval;
     LRchi2 = 2 * (LL - LL0);
     LRp    = LRchi2 > 0 ? 1 - chiSquareCDF(LRchi2, LRdf) : 1;
   }
@@ -1067,8 +1105,8 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     const Vm  = colIdxs.map(r => colIdxs.map(c => vcov_beta[r][c]));
     const iVm = matInverse(Vm);
     if (!iVm) return { name: key, QM: NaN, QMdf: df, QMp: NaN };
-    const QMchi = bm.reduce((acc, b, r) => acc + b * iVm[r].reduce((s, v, c) => s + v * bm[c], 0), 0);
-    return { name: key, colIdxs, QM: QMchi, QMdf: df, QMp: 1 - chiSquareCDF(QMchi, df) };
+    const { stat, p: pv } = waldFor(quadForm(iVm, bm), df, df_beta);
+    return { name: key, colIdxs, QM: stat, QMdf: df, QMp: pv };
   });
 
   // ---- Per-scale-moderator Wald tests ----
@@ -1080,8 +1118,8 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     const Vgm = colIdxs.map(r => colIdxs.map(c => vcov_gamma[r][c]));
     const iVgm = matInverse(Vgm);
     if (!iVgm) return { name: key, colIdxs, QM: NaN, QMdf: df, QMp: NaN };
-    const QMchi = gm.reduce((acc, g, r) => acc + g * iVgm[r].reduce((s, v, c) => s + v * gm[c], 0), 0);
-    return { name: key, colIdxs, QM: QMchi, QMdf: df, QMp: 1 - chiSquareCDF(QMchi, df) };
+    const { stat, p: pv } = waldFor(quadForm(iVgm, gm), df, df_gamma);
+    return { name: key, colIdxs, QM: stat, QMdf: df, QMp: pv };
   });
 
   // ---- Fitted values and residuals ----
@@ -1114,7 +1152,8 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     fitted, residuals,
     yi, vi,
     labels: rows.map(s => s.label || ""),
-    crit, alpha,
+    crit, alpha, s2,
+    test: useT ? ciMethod : "z", dist: useT ? "t" : "z", QMdist: useT ? "F" : "chi2", df_beta, df_gamma,
   };
 }
 

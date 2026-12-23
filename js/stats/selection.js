@@ -39,8 +39,8 @@
 // sections.js, and report.js in the same commit.
 
 import { meta, logLik, validStudies } from "./analysis.js";
-import { inverseWithRidge, numericalHessian, cholFactor, cholInverse } from "../core/linalg.js";
-import { normalCDF, normalQuantile, normalSF, normalMills, chiSquareCDF, bisect } from "../core/utils.js";
+import { numericalHessian, cholFactor, cholInverse } from "../core/linalg.js";
+import { normalCDF, normalQuantile, normalSF, normalMills, chiSquareCDF, bisect, median } from "../core/utils.js";
 import { Z_95, BISECTION_ITERS } from "../core/constants.js";
 import { GL20_X, GL20_W } from "../core/quadrature.js";
 
@@ -812,7 +812,7 @@ export const betaSelModel       = (studies, opts) => continuousSelModel(studies,
 //   mu, se_mu, zval_mu, pval_mu, ci_mu
 //     Pooled mean and inference on the selection-model adjusted estimate.
 //   tau2, se_tau2
-//     Between-study variance (τ²) and its SE (delta method on log scale).
+//     Between-study variance (τ²) and its SE (delta method on log scale; NaN if τ² is 0).
 //   omega[K], se_omega[K]
 //     Selection weights on natural scale (ω₀ = 1 fixed; se_omega[0] = NaN).
 //   alpha[K], se_alpha[K]
@@ -845,7 +845,22 @@ export function veveaHedges(studies, cuts = SEL_CUTS_ONE_SIDED, sides = 1, fixed
     return { error: "invalid_input", message, K, mu: NaN, tau2: NaN, omega: nan(), se_omega: nan(),
              LRT: NaN, LRTdf: NaN, LRTp: NaN, converged: false };
   }
-  return fitInDirection(studies, sides, direction, d => _veveaHedgesPositive(d, cuts, sides, fixedOmega));
+  return fitInDirection(studies, sides, direction, d => _veveaHedgesScaled(d, cuts, sides, fixedOmega));
+}
+
+// The search and the numerical SEs assume effects of ordinary size. So fit in units of a typical
+// SE and convert back; p-values, and with them the weights, do not depend on the units.
+function _veveaHedgesScaled(studies, cuts, sides, fixedOmega) {
+  const valid = validStudies(studies);
+  const u = Math.sqrt(median(valid.map(s => s.vi)));
+  if (!(u > 0)) return _veveaHedgesPositive(valid, cuts, sides, fixedOmega);
+  const r = _veveaHedgesPositive(valid.map(s => ({ yi: s.yi / u, vi: s.vi / (u * u), se: Math.sqrt(s.vi) / u, w: u * u / s.vi })),
+                                 cuts, sides, fixedOmega);
+  for (const key of ["mu", "se_mu", "RE_unsel", "ciLow_unsel", "ciHigh_unsel"]) if (key in r) r[key] *= u;
+  for (const key of ["tau2", "se_tau2", "tau2_unsel"]) if (key in r) r[key] *= u * u;
+  for (const key of ["logLikSel", "logLikUnsel"]) if (key in r) r[key] -= valid.length * Math.log(u);
+  if (r.ci_mu) r.ci_mu = r.ci_mu.map(x => x * u);
+  return r;
 }
 
 function selectionInputError(cuts, omega) {
@@ -884,15 +899,17 @@ function _veveaHedgesPositive(studies, cuts, sides, fixedOmega) {
   const mUnsel      = meta(valid, "ML");
   const logLikUnsel = logLik(valid, mUnsel.RE, mUnsel.tau2);
 
-  // ---- Shared helper: invert Hessian with progressive ridge fallback ----
-  function invertHess(params, fval, f2) {
-    const hess = numericalHessian(f2, params, fval);
-    return { hess, inv: inverseWithRidge(hess) };
-  }
-
-  function getSE(hess, inv, j) {
-    if (inv !== null && inv[j][j] > 0) return Math.sqrt(inv[j][j]);
-    return hess[j][j] > 0 ? 1 / Math.sqrt(hess[j][j]) : NaN;
+  // ---- Standard errors ----
+  // From the Hessian for x = [μ, log τ², free α…]. As in metafor and in the continuous models
+  // above, a τ² of practically 0 is treated as known: the likelihood is flat in log τ² there.
+  function standardErrors(x, nll) {
+    const minV = Math.min(...vi), tau2 = Math.exp(x[1]);
+    const free = x.map((_, j) => j).filter(j => j !== 1 || tau2 >= Math.max(Math.min(minV / 10, 1e-4), minV / 1000));
+    const at   = y => { const z = x.slice(); free.forEach((j, i) => { z[j] = y[i]; }); return nll(z); };
+    const L    = cholFactor(numericalHessian(at, free.map(j => x[j]), undefined, 1e-3));
+    const se   = x.map(() => NaN);
+    if (L) cholInverse(L).forEach((row, i) => { se[free[i]] = Math.sqrt(row[i]); });
+    return se;
   }
 
   // Starting values for τ². Not 0: there log τ² has no slope, so the optimiser would stay.
@@ -921,10 +938,8 @@ function _veveaHedgesPositive(studies, cuts, sides, fixedOmega) {
     const omega = fixedOmega.slice();
     const logLikSel = -result.fval;
 
-    const { hess, inv } = invertHess(result.x, result.fval, f2);
-    const se_mu   = getSE(hess, inv, 0);
-    const se_rho  = getSE(hess, inv, 1);
-    const se_tau2 = isFinite(se_rho) ? tau2 * se_rho : NaN;
+    const [se_mu, se_rho] = standardErrors(result.x, f2);
+    const se_tau2 = tau2 * se_rho;
     // Weights are fixed — no SEs
     const se_omega = new Array(K).fill(NaN);
     const se_alpha = new Array(K).fill(NaN);
@@ -1032,19 +1047,14 @@ function _veveaHedgesPositive(studies, cuts, sides, fixedOmega) {
 
   const logLikSel = -result.fval;
 
-  // ---- Standard errors via numerical observed Fisher information ----
-  // Hessian is over the reduced param space (only free indices).  Empty
-  // intervals contribute no information, so their SEs remain NaN.
-  const { hess: hessMat, inv: hessInv } = invertHess(params, result.fval, f);
-
-  const se_mu  = getSE(hessMat, hessInv, 0);
-  const se_rho = getSE(hessMat, hessInv, 1);   // SE of log(τ²)
-
+  // ---- Standard errors ----
+  // Empty intervals contribute no information, so their SEs remain NaN.
+  const [se_mu, se_rho, ...seFree] = standardErrors(params, f);
   const se_alpha = new Array(K).fill(NaN);     // NaN for reference and empty intervals
-  for (let fi = 0; fi < nFree; fi++) se_alpha[freeIdx[fi]] = getSE(hessMat, hessInv, fi + 2);
+  for (let fi = 0; fi < nFree; fi++) se_alpha[freeIdx[fi]] = seFree[fi];
 
   // Delta method: SE(τ²) = τ² · SE(log τ²); SE(ωⱼ) = ωⱼ · SE(αⱼ)
-  const se_tau2  = isFinite(se_rho) ? tau2 * se_rho : NaN;
+  const se_tau2  = tau2 * se_rho;
   const se_omega = omega.map((w, j) => j === 0 ? NaN : (isFinite(se_alpha[j]) ? w * se_alpha[j] : NaN));
 
   // ---- Inference on mu ----

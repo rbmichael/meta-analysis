@@ -598,7 +598,7 @@ function sectionBayes(args) {
 <section>
   <h2>Bayesian Meta-Analysis</h2>
   <p class="meta-line">${esc(d.priorLine)}</p>
-  ${convWarn(d.gridStatus)}${buildTableAPA(nextTable(), d.tableName, d.headers, bodyRows, renderRich(d.note))}
+  ${buildTableAPA(nextTable(), d.tableName, d.headers, bodyRows, renderRich(d.note))}
   ${sensitivitySection}
   ${plotMu}
   ${plotTau}
@@ -1139,7 +1139,7 @@ export function buildReport(args) {
     sectionSummary(rArgs),
     sectionPlot("Forest Plot", forestSVGs, nextFigure,
       `Forest plot of ${esc(profile.label)}, k = ${k} studies`,
-      `RE = random effects. Error bars represent 95% ${esc(ciLabel)} CI. τ² estimated by ${esc(method)}. Diamond = pooled estimate and ${widthCiLabel}.`),
+      `RE = random effects. Error bars = ${widthCiLabel} (${esc(ciLabel)}). τ² estimated by ${esc(method)}. Diamond = pooled estimate and ${widthCiLabel}.`),
     sectionStudyTable(rArgs),
     (() => {
       const svg = liveSVG("profileLikTau2Plot");
@@ -1184,7 +1184,7 @@ export function buildReport(args) {
       ``),
     sectionPlot("Orchard Plot", [liveSVG("orchardPlot")], nextFigure,
       `Orchard plot of ${esc(profile.label)}`,
-      `Points scaled by random-effects weight. Thick bar = ${widthCiLabel}; thin bar = 95% prediction interval.`),
+      `Points scaled by random-effects weight. Thick bar = ${widthCiLabel}; thin bar = ${args.ciLevel ?? "95"}% prediction interval.`),
     sectionPlot("Caterpillar Plot", caterpillarSVGs.length ? caterpillarSVGs : [liveSVG("caterpillarPlot")], nextFigure,
       `Caterpillar plot of study-level ${esc(profile.label)}, sorted by effect size`,
       `Error bars = ${widthCiLabel}.`),

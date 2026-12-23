@@ -15,7 +15,6 @@
 // Usage (orchestrated): import { runExportTests } from '...'
 // =============================================================================
 
-import { readFileSync } from "node:fs";
 import { setup, makeSvg } from "./plot-test-env.mjs";
 import { computeStudies, runAnalysisHeadless, buildReportArgs } from "../analysis-headless.js";
 import { buildReport } from "../../io/report.js";
@@ -230,40 +229,17 @@ export function runExportTests() {
   chk('invalid custom weights: no selection model section, no crash',
       badArgs.sel.error === 'invalid_input' && !buildReport(badArgs).includes('Selection Model Results'));
 
-  // ── Bayesian τ-grid warnings ──────────────────────────────────────────────
-  // The exports must show the same warnings, in the same words, as the app.
-  console.log('--- Bayesian grid warnings ---');
-  const indexHtml = readFileSync(new URL('../../../index.html', import.meta.url), 'utf8');
-  const uiText = id => indexHtml.match(new RegExp(`id="${id}"[^>]*>([^<]*)<`))[1].trim();
-  const truncatedText = uiText('bayesGridWarning');
-  const extendedText  = uiText('bayesGridExtendedWarning');
+  // ── Bayesian section with a plot ─────────────────────────────────────────
+  // Two distant studies, so τ̂ is far beyond the prior scale. Values checked with bayesmeta.
+  console.log('--- Bayesian section ---');
   const fakeImgs = () => [{ blob: {}, rId: 'rId1', svgW: 500, svgH: 340, idx: 1 }];
   makeSvg('bayesMuPlot', 500, 340);
-
-  // Two distant studies: REML τ̂ is large enough to extend the grid for real.
   const farStudies = computeStudies(
     [{ label: 'A', yi: -2, vi: 1 }, { label: 'B', yi: 2, vi: 1 }], 'GENERIC');
-  const extArgs = buildReportArgs(runAnalysisHeadless(farStudies, 'GENERIC', BASE_OPTS));
-  const truncArgs = { ...extArgs, bayesResult: { ...extArgs.bayesResult, grid_truncated: true } };
-  chk('fixture extends the grid', extArgs.bayesResult.gridExtended && !extArgs.bayesResult.grid_truncated);
-
-  for (const [name, args, wanted, absent] of [
-    ['extended',  extArgs,   extendedText,  truncatedText],
-    ['truncated', truncArgs, truncatedText, extendedText],
-    ['no warning', args1,    null,          null],
-  ]) {
-    drawBayesMuPosterior(args.bayesResult, {});
-    const outputs = {
-      HTML: buildReport(args),
-      DOCX: extractWt(docSectionXML('bayes', { ...args, getImgs: fakeImgs })),
-    };
-    for (const [fmtName, out] of Object.entries(outputs)) {
-      const ok = out.includes('Bayesian Meta-Analysis') && (wanted
-        ? out.includes(wanted) && !out.includes(absent)
-        : !out.includes(truncatedText) && !out.includes(extendedText));
-      chk(`${fmtName} — grid ${name}`, ok);
-    }
-  }
+  const farArgs = buildReportArgs(runAnalysisHeadless(farStudies, 'GENERIC', BASE_OPTS));
+  drawBayesMuPosterior(farArgs.bayesResult, {});
+  chk('HTML — posterior mean and SD of τ', buildReport(farArgs).includes('0.574') && buildReport(farArgs).includes('0.360'));
+  chk('DOCX — section heading', extractWt(docSectionXML('bayes', { ...farArgs, getImgs: fakeImgs })).includes('Bayesian Meta-Analysis'));
 
   const total = pass + fail;
   console.log(`\n${fail === 0 ? 'PASSED' : 'FAILED'} ${pass}/${total} export integration tests`);

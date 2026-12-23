@@ -1364,7 +1364,7 @@ document.addEventListener("click", e => {
   const L = Array.from(inputs).map(inp => parseFloat(inp.value) || 0);
   if (isLs) {
     if (!appState.results.ls) return;
-    const regLike = { beta: appState.results.ls.beta, vcov: appState.results.ls.vcov_beta, crit: appState.results.ls.crit, dist: "z", QEdf: appState.results.ls.QEdf };
+    const regLike = { beta: appState.results.ls.beta, vcov: appState.results.ls.vcov_beta, crit: appState.results.ls.crit, dist: appState.results.ls.dist, QEdf: appState.results.ls.QEdf };   // vcov_beta includes s²
     section.querySelector(".contrast-result").innerHTML = formatContrastResult(testContrast(regLike, L), regLike, getCiAlpha());
   } else {
     if (!appState.results.reg) return;
@@ -1386,7 +1386,8 @@ document.addEventListener("click", e => {
     vcov = appState.results.ls.vcov_gamma; colNames = appState.results.ls.scaleColNames; filename = "vcov_gamma.csv";
   } else {
     if (!appState.results.reg?.vcov || !appState.results.reg?.colNames) return;
-    vcov = appState.results.reg.vcov; colNames = appState.results.reg.colNames; filename = "vcov.csv";
+    const { s2 = 1 } = appState.results.reg;     // Knapp-Hartung factor
+    vcov = appState.results.reg.vcov.map(row => row.map(v => v * s2)); colNames = appState.results.reg.colNames; filename = "vcov.csv";
   }
   const headers = ["", ...colNames];
   const rows = vcov.map((row, i) => [colNames[i], ...row.map(v => isFinite(v) ? v.toFixed(6) : "NA")]);
@@ -2848,13 +2849,13 @@ function _startPermTest() {
       }
       // file:// load failure — synchronous fallback
       const result = permTestSync({ yi: reg.yi, vi: reg.vi, Xf: reg.Xf,
-        QM_obs: reg.QM, nPerm, seed, method: reg.method || 'REML', modTests });
+        QM_obs: reg.QM, nPerm, seed, method: reg.method || 'REML', modTests, test: reg.test });
       if (result.error) { onError(result.error); return; }
       onDone(result);
     };
     w.postMessage(
       { yi: yiTA, vi: viTA, X: XTA, QM_obs: reg.QM, nPerm, seed, p, k,
-        method: reg.method || 'REML',
+        method: reg.method || 'REML', test: reg.test,
         chi2Median: chiSquareQuantile(0.5, k - p),
         nMods: modTests.length, modColIdxs: modColIdxsTA, modColLens },
       [yiTA.buffer, viTA.buffer, XTA.buffer]
@@ -2865,7 +2866,7 @@ function _startPermTest() {
 
   if (!workerOk) {
     const result = permTestSync({ yi: reg.yi, vi: reg.vi, Xf: reg.Xf,
-      QM_obs: reg.QM, nPerm, seed, method: reg.method || 'REML', modTests });
+      QM_obs: reg.QM, nPerm, seed, method: reg.method || 'REML', modTests, test: reg.test });
     if (result.error) { onError(result.error); return; }
     onDone(result);
   }
@@ -3020,11 +3021,6 @@ function _renderPooledPanel(ctx) {
       bayesClusterNote + buildBayesSummaryHTML(bayesResult, profile, reMeanRef, alpha);
     drawBayesMuPosterior(bayesResult, { reMean: reMeanRef, theme: appState.plotTheme });
     drawBayesTauPosterior(bayesResult, { theme: appState.plotTheme });
-    document.getElementById("bayesGridWarning").style.display =
-      bayesResult.grid_truncated ? "" : "none";
-    const elGridExt = document.getElementById("bayesGridExtendedWarning");
-    if (elGridExt)
-      elGridExt.style.display = bayesResult.gridExtended && !bayesResult.grid_truncated ? "" : "none";
     const ciLevel = document.getElementById("ciLevel")?.value ?? "95";
     renderSensitivity(bayesMu0, bayesSigmaMu, bayesSigmaTau, ciLevel);
   } else {
@@ -3068,7 +3064,7 @@ function _renderPooledPanel(ctx) {
     ? { lb: profile.transform(m.robustCiLow), ub: profile.transform(m.robustCiHigh) }
     : null;
   const robustCILine = m.isClustered
-    ? `Robust CI [${fmt(robust_ci_disp.lb)}, ${fmt(robust_ci_disp.ub)}] | SE = ${fmt(m.robustSE)} | <em>z</em> = ${fmt(m.robustStat)} | <em>p</em> ${fmtPval(m.robustPval)} (df = ${m.robustDf})${hBtn("cluster.robust")}<br>`
+    ? `Robust CI [${fmt(robust_ci_disp.lb)}, ${fmt(robust_ci_disp.ub)}] | SE = ${fmt(m.robustSE)} | <em>t</em>(${m.robustDf}) = ${fmt(m.robustStat)} | <em>p</em> ${fmtPval(m.robustPval)}${hBtn("cluster.robust")}<br>`
     : "";
 
   const SMD_TYPES = new Set(["SMD","SMDH","SMD_paired","SMD1","SMD1H","SMCC"]);
@@ -3190,18 +3186,16 @@ function _renderPubBiasPanel(ctx) {
     return `${fmt(profile.transform(ppSrc.intercept))}, SE = ${fmt(ppSrc.interceptSE)}, ${ciPct} [${lo}, ${hi}], <em>t</em>(${ppSrc.df}) = ${fmt(ppSrc.interceptT)}, <em>p</em> ${fmtPval(ppSrc.interceptP)} [${ppLabel}]`;
   })();
 
-  const waapZ     = normalQuantile(1 - alpha / 2);
   const waapStats = (() => {
     if (!isFinite(waap.estimate)) return `NA (k&lt;1)`;
-    const lo = fmt(profile.transform(waap.estimate - waapZ * waap.se));
-    const hi = fmt(profile.transform(waap.estimate + waapZ * waap.se));
-    const fb = waap.fallback ? ` <span style='color:var(--fg-muted)'>(fallback to WLS)</span>` : "";
-    return `${fmt(profile.transform(waap.estimate))}, SE = ${fmt(waap.se)}, ${ciPct} [${lo}, ${hi}], <em>z</em> = ${fmt(waap.z)}, <em>p</em> ${fmtPval(waap.p)} | k<sub>adequate</sub> = ${waap.kAdequate}/${waap.k}${fb}`;
+    const [lo, hi] = waap.ci.map(v => fmt(profile.transform(v)));
+    const fb = waap.fallback ? ` <span style='color:var(--fg-muted)'>(fewer than 2: all studies used)</span>` : "";
+    return `${fmt(profile.transform(waap.estimate))}, SE = ${fmt(waap.se)}, ${ciPct} [${lo}, ${hi}], <em>t</em>(${waap.df}) = ${fmt(waap.t)}, <em>p</em> ${isFinite(waap.p) ? fmtPval(waap.p) : "= NA"} | k<sub>adequate</sub> = ${waap.kAdequate}/${waap.k}${fb}`;
   })();
 
   const hcStats = hc.error
     ? `NA (${escapeHTML(hc.error)})`
-    : `${fmt(profile.transform(hc.beta))}, SE = ${fmt(hc.se)}, 95% CI [${fmt(profile.transform(hc.ci[0]))}, ${fmt(profile.transform(hc.ci[1]))}] (DL τ² = ${fmt(hc.tau2)})`;
+    : `${fmt(profile.transform(hc.beta))}, SE = ${fmt(hc.se)}, ${ciPct} [${fmt(profile.transform(hc.ci[0]))}, ${fmt(profile.transform(hc.ci[1]))}] (DL τ² = ${fmt(hc.tau2)})`;
 
   document.getElementById("pubBiasStats").innerHTML = `
     &nbsp;&nbsp;${hBtn("bias.egger")}Egger: ${eggerStats}${eggerRobustNote}<br>
@@ -3215,7 +3209,7 @@ function _renderPubBiasPanel(ctx) {
     <b>Trim &amp; Fill:</b>${hBtn("bias.trimfill")} ${useTF ? (() => {
       const k0Line = `k₀ = ${tf.length} (${tfEstimator} estimator)`;
       const adjLine = mAdjusted
-        ? `, adjusted RE = ${fmt(profile.transform(mAdjusted.RE))}, SE = ${fmt(mAdjusted.seRE)}, τ² = ${fmt(mAdjusted.tau2)}, 95% CI [${fmt(profile.transform(mAdjusted.ciLow))}, ${fmt(profile.transform(mAdjusted.ciHigh))}]`
+        ? `, adjusted RE = ${fmt(profile.transform(mAdjusted.RE))}, SE = ${fmt(mAdjusted.seRE)}, τ² = ${fmt(mAdjusted.tau2)}, ${ciPct} [${fmt(profile.transform(mAdjusted.ciLow))}, ${fmt(profile.transform(mAdjusted.ciHigh))}]`
         : "";
       return k0Line + adjLine;
     })() : "OFF"}
@@ -3223,12 +3217,12 @@ function _renderPubBiasPanel(ctx) {
       <summary style="cursor:pointer;color:var(--fg-muted);font-size:0.9em">Additional regression tests (binary outcomes)</summary>
       <div style="margin-top:4px">
         ${[
-          ["bias.harbord", "Harbord",  harbord,  "k&lt;3 or no 2×2 counts"],
-          ["bias.peters",  "Peters",   peters,   "k&lt;3 or no sample sizes"],
-          ["bias.deeks",   "Deeks",    deeks,    "k&lt;3 or no 2×2 counts"],
-          ["bias.ruecker", "Rücker", ruecker,  "k&lt;3 or no 2×2 counts"],
-        ].map(([key, name, r, naMsg]) =>
-          `&nbsp;&nbsp;${hBtn(key)}${name}: intercept = ${isFinite(r.intercept)?fmt(r.intercept):"NA"} | <em>p</em> ${isFinite(r.interceptP)?fmtPval(r.interceptP):`NA (${r.singularMatrix ? "singular design matrix" : naMsg})`}`
+          ["bias.harbord", "Harbord",  harbord,  "intercept", "k&lt;3 or no 2×2 counts"],
+          ["bias.peters",  "Peters",   peters,   "slope",     "k&lt;3 or no sample sizes"],
+          ["bias.deeks",   "Deeks",    deeks,    "slope",     "k&lt;3 or no 2×2 counts"],
+          ["bias.ruecker", "Rücker", ruecker,  "intercept", "k&lt;3 or no 2×2 counts"],
+        ].map(([key, name, r, coef, naMsg]) =>
+          `&nbsp;&nbsp;${hBtn(key)}${name}: ${coef} = ${isFinite(r[coef])?fmt(r[coef]):"NA"} | <em>p</em> ${isFinite(r[coef + "P"])?fmtPval(r[coef + "P"]):`NA (${r.singularMatrix ? "singular design matrix" : naMsg})`}`
         ).join("<br>\n        ")}
       </div>
     </details>

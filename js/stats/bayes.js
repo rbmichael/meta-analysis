@@ -14,11 +14,11 @@
 // Dependencies
 // ------------
 //   tau2.js      logLik(), tau2_REML(), tau2_ML()  [no circular dep]
-//   utils.js     chiSquareQuantile
+//   utils.js     chiSquareQuantile, normalCDF, sum, bisect
 //   constants.js REML_TOL, BISECTION_ITERS, MIN_VAR
 
 import { logLik, tau2_REML, tau2_ML } from "./tau2.js";
-import { chiSquareQuantile, sum, bisect } from "../core/utils.js";
+import { chiSquareQuantile, normalCDF, sum, bisect } from "../core/utils.js";
 import { REML_TOL, BISECTION_ITERS, MIN_VAR } from "../core/constants.js";
 
 // ================= PROFILE TAU² =================
@@ -168,6 +168,7 @@ export function profileLikTau2(studies, opts = {}) {
     lCritRel: lCrit - lMax,             // ≈ −1.921 for 95%
     ciLow,
     ciHigh,
+    alpha,
     method,
     k,
     alpha,
@@ -175,254 +176,147 @@ export function profileLikTau2(studies, opts = {}) {
 }
 
 // ================= BAYESIAN META-ANALYSIS =================
-// Conjugate normal-normal random-effects model approximated by a 1-D grid
-// over τ.  Integrating μ out at each grid point is analytic (conjugate
-// normal prior), so no MCMC or 2-D quadrature is needed.
+// Normal-normal random-effects model. Given τ, μ has a normal posterior, so only a
+// 1-D integral over τ is left; no MCMC is needed.
 //
-// Prior:    μ | μ₀, σ_μ  ~ N(μ₀, σ_μ²)
-//           τ             ~ HalfNormal(0, σ_τ)
+// Prior:    μ ~ N(μ₀, σ_μ²)      τ ~ HalfNormal(σ_τ)
 //
-// At each grid point τ_g the conditional posterior of μ is:
-//   p(μ | τ_g, y) = N(m_g, V_g)
-//   P_g = 1/σ_μ² + Σ 1/(vᵢ+τ_g²)
-//   m_g = [μ₀/σ_μ² + Σ yᵢ/(vᵢ+τ_g²)] / P_g
-//   V_g = 1 / P_g
+// Given τ, with wᵢ = 1/(vᵢ+τ²):
+//   p(μ | τ, y) = N(m, V),   1/V = 1/σ_μ² + Σ wᵢ,   m = V·[μ₀/σ_μ² + Σ wᵢyᵢ]
+//   log p(τ | y) = ½[log V + Σ log wᵢ − Σ wᵢyᵢ² + m²/V] − τ²/(2σ_τ²) + const
 //
-// Log unnormalised grid weight:
-//   log w_g = logML_g + logPrior_g
-//   logML_g = ½[log(V_g) − log(σ_μ²) − Σ log(vᵢ+τ_g²)]
-//             − ½[Σ yᵢ²/(vᵢ+τ_g²) + μ₀²/σ_μ² − precYmu² · V_g]
-//   logPrior_g = −τ_g² / (2 σ_τ²)   (constants that cancel are dropped)
+// The posterior of τ can be much narrower than its prior or sit against 0, with a long tail. So
+// the integral runs over u, with τ = c·sinh(u): even steps near 0, growing steps further out.
+// A scan finds the range that holds the posterior, then Simpson's rule is used on that range.
+// c is the SE of a typical study, so results do not depend on the units of the effect.
 //
-// The marginal posterior of μ is a mixture of Gaussians:
-//   p(μ | y) = Σ_g w_g · N(μ; m_g, V_g)
+// The marginal posterior of μ is the mixture ∫ N(μ; m, V) p(τ | y) dτ.
+const BAYES_SCAN  = 400;    // points in the scan
+const BAYES_NODES = 401;    // Simpson nodes, odd
+const BAYES_DROP  = 40;     // ignore τ where the log posterior is this far below its maximum
+
 export function bayesMeta(studies, opts = {}) {
   const k         = studies.length;
   const mu0       = opts.mu0       ?? 0;
   const sigma_mu  = opts.sigma_mu  ?? 1;
   const sigma_tau = opts.sigma_tau ?? 0.5;
   const alpha     = opts.alpha     ?? 0.05;
-  // Grid density adapts to k: coarser grid for large k (smooth posterior).
-  // Manual overrides via opts.nGrid / opts.nMu are respected.
-  const nGrid = opts.nGrid ?? Math.round(Math.max(100, Math.min(300, 4500 / k)));
-  const nMu   = opts.nMu   ?? Math.round(Math.max(200, Math.min(500, 100000 / k)));
+  // Points of the density curves for the plots; they do not affect the estimates.
+  const nGrid = opts.nGrid ?? 300;
+  const nMu   = opts.nMu   ?? 300;
 
   if (k < 2)         return { error: "Bayesian meta-analysis requires at least 2 studies." };
   if (sigma_mu  <= 0) return { error: "sigma_mu must be positive." };
   if (sigma_tau <= 0) return { error: "sigma_tau must be positive." };
 
-  // ---- Inline DL τ estimate for initial grid sizing ----
-  const wFE   = studies.map(d => 1 / Math.max(d.vi, MIN_VAR));
-  const W     = wFE.reduce((s, w) => s + w, 0);
-  const FE    = studies.reduce((s, d, i) => s + d.yi * wFE[i], 0) / W;
-  const Q     = studies.reduce((s, d, i) => s + wFE[i] * (d.yi - FE) ** 2, 0);
-  const sumW2 = wFE.reduce((s, w) => s + w * w, 0);
-  const C     = W - sumW2 / W;
-  const tauDL = Math.sqrt(C > 0 ? Math.max(0, (Q - (k - 1)) / C) : 0);
+  const ys = studies.map(d => d.yi);
+  const vs = studies.map(d => Math.max(d.vi, MIN_VAR));
+  const precMu = 1 / (sigma_mu * sigma_mu);
 
-  // ---- REML τ̂ for pre-quadrature grid extension check (A.6) ----
-  // REML is less downward-biased than DL for small k; use it to detect when the
-  // DL-based initial tauMax undershoots the posterior support.
-  const tauREML = Math.sqrt(Math.max(0, tau2_REML(studies).tau2));
-
-  // ---- Compute grid weights for a given tauMax ----
-  const computeGrid = (tauMax) => {
-    const dtau      = tauMax / (nGrid - 1);
-    const tauGrid   = new Float64Array(nGrid);
-    const condMeans = new Float64Array(nGrid);
-    const condVars  = new Float64Array(nGrid);
-    const logW      = new Float64Array(nGrid);
-
-    const precMu    = 1 / (sigma_mu * sigma_mu);
-    const mu0PrecMu = mu0 * precMu;
-    const logSigMu2 = Math.log(sigma_mu * sigma_mu);
-    const inv2SigTau2 = 1 / (2 * sigma_tau * sigma_tau);
-
-    for (let g = 0; g < nGrid; g++) {
-      const tau  = g * dtau;
-      const tau2 = tau * tau;
-      tauGrid[g] = tau;
-
-      let sumW = 0, sumWy = 0, sumWy2 = 0, sumLogV = 0;
-      for (const d of studies) {
-        const v  = d.vi + tau2;
-        const w  = 1 / v;
-        sumW    += w;
-        sumWy   += w * d.yi;
-        sumWy2  += w * d.yi * d.yi;
-        sumLogV += Math.log(v);
-      }
-
-      const Pg      = precMu + sumW;
-      const Vg      = 1 / Pg;
-      const precYmu = mu0PrecMu + sumWy;
-      const mg      = precYmu * Vg;
-
-      condMeans[g] = mg;
-      condVars[g]  = Vg;
-
-      // Log marginal likelihood (2π constants drop in normalisation)
-      const logML = 0.5 * (Math.log(Vg) - logSigMu2 - sumLogV)
-                    - 0.5 * (sumWy2 + mu0 * mu0 * precMu - precYmu * precYmu * Vg);
-
-      // Log half-normal prior on τ (constant terms drop in normalisation)
-      logW[g] = logML - tau2 * inv2SigTau2;
+  // Posterior of μ given τ, and log[p(y | τ) p(τ)] up to a constant. Also the same with μ = 0,
+  // for the Bayes factor. Effects are taken relative to μ₀, which avoids cancellation.
+  function atTau(tau) {
+    const tau2 = tau * tau;
+    let P = precMu, S = 0, SS = 0, SS0 = 0, logDetV = 0;
+    for (let i = 0; i < k; i++) {
+      const w = 1 / (vs[i] + tau2), d = ys[i] - mu0;
+      P += w; S += w * d; SS += w * d * d; SS0 += w * ys[i] * ys[i]; logDetV -= Math.log(w);
     }
-
-    return { tauGrid, condMeans, condVars, logW, dtau };
-  };
-
-  // ---- Initial grid ----
-  // Start with the hard-coded floor of 3 (the "grid_max" in A.6 parlance).
-  // REML τ̂ is then used as a proactive probe: if it exceeds half the initial
-  // range (> 1.5), the posterior likely has substantial mass beyond τ=3, so
-  // we extend before computing any grid weights.
-  // After the REML check, also apply the DL*8 heuristic as a safety floor.
-  const TAU_MAX_FLOOR = 3;
-  let tauMax = TAU_MAX_FLOOR;
-
-  let gridExtended = false;
-  if (tauREML > 0.5 * TAU_MAX_FLOOR) {        // tauREML > 1.5
-    tauMax = Math.max(tauREML * 8, TAU_MAX_FLOOR);
-    gridExtended = true;
+    const prior = -tau2 / (2 * sigma_tau * sigma_tau);
+    return { m: mu0 + S / P, V: 1 / P,
+             logp:  -0.5 * (Math.log(P / precMu) + logDetV + SS - S * S / P) + prior,
+             logp0: -0.5 * (logDetV + SS0) + prior };
   }
-  tauMax = Math.max(tauMax, tauDL * 8);        // DL-based safety floor
 
-  let { tauGrid, condMeans, condVars, logW, dtau } = computeGrid(tauMax);
+  // Above the SD of the effects the likelihood falls, so the posterior falls at least as fast as
+  // the prior: beyond √(SD² + 80σ_τ²) it is below e⁻⁴⁰ of its maximum.
+  const c     = 1 / Math.sqrt(vs.reduce((s, v) => s + 1 / v, 0) / k);
+  const yMean = sum(ys) / k;
+  const spread2 = [yMean, mu0, 0].reduce((a, m) => Math.max(a, ys.reduce((s, y) => s + (y - m) ** 2, 0)), 0);
+  const uTop  = Math.asinh(Math.sqrt(spread2 + 2 * BAYES_DROP * sigma_tau * sigma_tau) / c);
 
-  // ---- Normalise via log-sum-exp ----
-  const normalise = (lw) => {
-    const lmax  = lw.reduce((m, v) => Math.max(m, v), -Infinity);
-    const raw   = lw.map(v => Math.exp(v - lmax));
-    const total = raw.reduce((s, v) => s + v, 0);
-    return new Float64Array(raw.map(v => v / total));
-  };
-
-  let tauWeights = normalise(logW);
-
-  // ---- Grid truncation check: double tauMax up to 3 times if needed ----
-  let grid_truncated = false;
-  for (let _expand = 0; _expand < 3; _expand++) {
-    const maxW = tauWeights.reduce((m, v) => Math.max(m, v), 0);
-    if (tauWeights[nGrid - 1] <= 1e-4 * maxW) break;
-    tauMax *= 2;
-    ({ tauGrid, condMeans, condVars, logW, dtau } = computeGrid(tauMax));
-    tauWeights = normalise(logW);
-    grid_truncated = true;   // at least one expansion occurred; flag for callers
+  // Integrates exp(atTau(τ)[key]) over τ: range from a scan, then Simpson. Node fields:
+  // d = density of u, w = weight (both scaled to a total of 1); h = step in u.
+  function integrate(key) {
+    const uAt  = i => uTop * i / (BAYES_SCAN - 1);
+    const at   = u => { const a = atTau(c * Math.sinh(u)); a.logd = a[key] + Math.log(Math.cosh(u)); return a; };
+    const scan = Array.from({ length: BAYES_SCAN }, (_, i) => at(uAt(i)).logd);
+    const top  = scan.reduce((a, b) => Math.max(a, b), -Infinity);
+    const inside = scan.map(l => l > top - BAYES_DROP);
+    const uLo = uAt(Math.max(0, inside.indexOf(true) - 1));
+    const uHi = uAt(Math.min(BAYES_SCAN - 1, inside.lastIndexOf(true) + 1));
+    const h   = (uHi - uLo) / (BAYES_NODES - 1);
+    const nodes = Array.from({ length: BAYES_NODES }, (_, i) => {
+      const u = uLo + i * h;
+      return { ...at(u), tau: c * Math.sinh(u) };
+    });
+    const peak = nodes.reduce((a, n) => Math.max(a, n.logd), -Infinity);
+    let total = 0;
+    nodes.forEach((n, i) => {
+      n.d = Math.exp(n.logd - peak);
+      n.w = n.d * (i === 0 || i === BAYES_NODES - 1 ? 1 : i % 2 ? 4 : 2) * h / 3;
+      total += n.w;
+    });
+    nodes.forEach(n => { n.w /= total; n.d /= total; });
+    return { nodes, h, uLo, logTotal: peak + Math.log(total) };
   }
-  // Final check: still truncated after expansions?
-  {
-    const maxW = tauWeights.reduce((m, v) => Math.max(m, v), 0);
-    grid_truncated = tauWeights[nGrid - 1] > 1e-4 * maxW;
-  }
+  const { nodes, h, uLo, logTotal } = integrate("logp");
+  const mean = f => nodes.reduce((s, n) => s + n.w * f(n), 0);
 
   // ---- Marginal posterior of τ ----
-  let tauMean = 0, tauMeanSq = 0;
-  for (let g = 0; g < nGrid; g++) {
-    tauMean   += tauWeights[g] * tauGrid[g];
-    tauMeanSq += tauWeights[g] * tauGrid[g] * tauGrid[g];
-  }
-  const tauVar = Math.max(0, tauMeanSq - tauMean * tauMean);
-  const tauSD  = Math.sqrt(tauVar);
+  const tauMean = mean(n => n.tau);
+  const tauSD   = Math.sqrt(mean(n => (n.tau - tauMean) ** 2));
 
-  // τ CI by cumulative-weight interpolation
-  const tauCDF = new Float64Array(nGrid);
-  tauCDF[0] = 0;
-  for (let g = 1; g < nGrid; g++) tauCDF[g] = tauCDF[g - 1] + tauWeights[g];
-
-  const quantileTau = (p) => {
-    for (let g = 1; g < nGrid; g++) {
-      if (tauCDF[g] >= p) {
-        const frac = (p - tauCDF[g - 1]) / Math.max(tauCDF[g] - tauCDF[g - 1], 1e-300);
-        return tauGrid[g - 1] + frac * dtau;
+  // CDF over pairs of steps by Simpson, inside a pair by integrating its parabola.
+  const quantileTau = p => {
+    let F = 0;
+    for (let i = 0; i + 2 < BAYES_NODES; i += 2) {
+      const [a, b, e] = [nodes[i].d, nodes[i + 1].d, nodes[i + 2].d];
+      const step = (a + 4 * b + e) * h / 3;
+      if (F + step >= p || i + 3 === BAYES_NODES) {
+        const part = x => h * (a * x + (4 * b - 3 * a - e) * x * x / 4 + (a - 2 * b + e) * x ** 3 / 6);
+        const x = bisect(x => p - F - part(x), 0, 2);
+        return c * Math.sinh(uLo + (i + x) * h);
       }
+      F += step;
     }
-    return tauGrid[nGrid - 1];
   };
+  const tauCI = [quantileTau(alpha / 2), quantileTau(1 - alpha / 2)];
 
-  const _blo = alpha / 2, _bhi = 1 - alpha / 2;
-  const tauCI = [quantileTau(_blo), quantileTau(_bhi)];
-
-  // ---- Marginal posterior of μ (law of total expectation / variance) ----
-  let muMean = 0, muMeanSq = 0, muMeanVar = 0;
-  for (let g = 0; g < nGrid; g++) {
-    muMean    += tauWeights[g] * condMeans[g];
-    muMeanSq  += tauWeights[g] * condMeans[g] * condMeans[g];
-    muMeanVar += tauWeights[g] * condVars[g];
-  }
-  // Var[μ|y] = E[Var[μ|τ,y]] + Var[E[μ|τ,y]]  (law of total variance)
-  const muVar = Math.max(0, muMeanVar + muMeanSq - muMean * muMean);
-  const muSD  = Math.sqrt(muVar);
-
-  // ---- μ density grid ----
-  const muLo   = muMean - 6 * Math.max(muSD, 1e-6);
-  const muHi   = muMean + 6 * Math.max(muSD, 1e-6);
-  const dMu    = (muHi - muLo) / (nMu - 1);
-  const muGrid = new Float64Array(nMu);
-  for (let j = 0; j < nMu; j++) muGrid[j] = muLo + j * dMu;
-
-  // Mixture density p(μ|y) = Σ_g w_g · N(μ; m_g, V_g)
-  const LOG_2PI   = Math.log(2 * Math.PI);
-  const muDensity = new Float64Array(nMu);
-  for (let j = 0; j < nMu; j++) {
-    const mu = muGrid[j];
-    let d = 0;
-    for (let g = 0; g < nGrid; g++) {
-      const Vg   = condVars[g];
-      const mg   = condMeans[g];
-      const logN = -0.5 * (LOG_2PI + Math.log(Vg) + (mu - mg) * (mu - mg) / Vg);
-      d += tauWeights[g] * Math.exp(logN);
-    }
-    muDensity[j] = d;
-  }
-
-  // Normalise muDensity (trapezoidal rule)
-  let integral = 0;
-  for (let j = 0; j < nMu; j++) {
-    integral += muDensity[j] * (j === 0 || j === nMu - 1 ? 0.5 : 1);
-  }
-  integral *= dMu;
-  if (integral > 0) for (let j = 0; j < nMu; j++) muDensity[j] /= integral;
-
-  // μ CI from mixture CDF (trapezoidal)
-  const muCDF = new Float64Array(nMu);
-  muCDF[0] = 0;
-  for (let j = 1; j < nMu; j++) {
-    muCDF[j] = muCDF[j - 1] + 0.5 * (muDensity[j - 1] + muDensity[j]) * dMu;
-  }
-
-  const quantileMu = (p) => {
-    for (let j = 1; j < nMu; j++) {
-      if (muCDF[j] >= p) {
-        const frac = (p - muCDF[j - 1]) / Math.max(muCDF[j] - muCDF[j - 1], 1e-300);
-        return muGrid[j - 1] + frac * dMu;
-      }
-    }
-    return muGrid[nMu - 1];
+  // ---- Marginal posterior of μ ----
+  const muMean = mean(n => n.m);
+  const muSD   = Math.sqrt(mean(n => n.V + (n.m - muMean) ** 2));   // law of total variance
+  const muCDF  = x => mean(n => normalCDF((x - n.m) / Math.sqrt(n.V)));
+  const quantileMu = p => {
+    let lo = muMean - 2 * muSD, hi = muMean + 2 * muSD;
+    while (muCDF(lo) > p) lo -= 2 * muSD;
+    while (muCDF(hi) < p) hi += 2 * muSD;
+    return bisect(x => p - muCDF(x), lo, hi);
   };
+  const muCI = [quantileMu(alpha / 2), quantileMu(1 - alpha / 2)];
 
-  const muCI = [quantileMu(_blo), quantileMu(_bhi)];
+  // ---- Bayes factor BF₁₀ (H₁: μ ~ prior vs H₀: μ = 0) ----
+  // p(y | H₁) / p(y | H₀), with the same prior for τ. Equal to the Savage-Dickey ratio (prior over
+  // posterior density at μ = 0), but also accurate when the posterior density at 0 is tiny.
+  const logBF10  = logTotal - integrate("logp0").logTotal;
+  const BF10     = Math.exp(logBF10);
+  const BF01     = Math.exp(-logBF10);
 
-  // ---- Savage-Dickey Bayes Factor BF₁₀ (H₁: μ≠0 vs H₀: μ=0) ----
-  // BF₁₀ = p(μ=0 | H₁) / p(μ=0 | y, H₁)
-  //       = prior_density(0) / posterior_density(0)
-  //
-  // Prior density at 0: N(0; mu0, sigma_mu²)
-  const priorAt0 = Math.exp(-0.5 * mu0 * mu0 / (sigma_mu * sigma_mu))
-                 / Math.sqrt(2 * Math.PI * sigma_mu * sigma_mu);
+  // ---- Density curves for the plots ----
+  // τ: even steps from 0 to where the density is below 1/1000 of its maximum. tauWeights are
+  // probabilities per step and add up to 1.
+  const logDens = nodes.map(n => n.logd - Math.log(Math.hypot(1, n.tau / c)));
+  const dMax    = logDens.reduce((a, b) => Math.max(a, b), -Infinity);
+  let last = BAYES_NODES - 1;
+  while (last > 1 && logDens[last - 1] < dMax - Math.log(1000)) last--;
+  const tauMax  = Math.max(nodes[last].tau, 1.05 * tauCI[1]);
+  const tauGrid = Float64Array.from({ length: nGrid }, (_, g) => tauMax * g / (nGrid - 1));
+  const raw     = tauGrid.map(tau => Math.exp(atTau(tau).logp - dMax));
+  const rawSum  = raw.reduce((a, b) => a + b, 0);
+  const tauWeights = raw.map(r => r / rawSum);
 
-  // Posterior mixture density at 0: Σ_g w_g · N(0; m_g, V_g)
-  let postAt0 = 0;
-  for (let g = 0; g < nGrid; g++) {
-    const mg = condMeans[g], Vg = condVars[g];
-    postAt0 += tauWeights[g]
-             * Math.exp(-0.5 * mg * mg / Vg)
-             / Math.sqrt(2 * Math.PI * Vg);
-  }
-
-  const BF10    = (priorAt0 > 0 && postAt0 > 0) ? priorAt0 / postAt0 : NaN;
-  const BF01    = isFinite(BF10) && BF10 > 0 ? 1 / BF10 : NaN;
-  const logBF10 = isFinite(BF10) && BF10 > 0 ? Math.log(BF10) : NaN;
+  const muGrid    = Float64Array.from({ length: nMu }, (_, j) => muMean + muSD * 12 * (j / (nMu - 1) - 0.5));
+  const muDensity = muGrid.map(x => mean(n => Math.exp(-0.5 * (x - n.m) ** 2 / n.V) / Math.sqrt(2 * Math.PI * n.V)));
 
   return {
     mu0, sigma_mu, sigma_tau, alpha,
@@ -430,12 +324,9 @@ export function bayesMeta(studies, opts = {}) {
     tauMean, tauSD, tauCI,
     tauGrid, tauWeights,
     muGrid, muDensity,
-    grid_truncated,
-    gridExtended,
-    tauREML,
     k,
     BF10, BF01, logBF10,
-    convergence: { converged: true, iters: 0, maxIters: 0, reason: null, source: 'bayesMeta_grid' },
+    convergence: { converged: true, iters: 0, maxIters: 0, reason: null, source: 'bayesMeta' },
   };
 }
 

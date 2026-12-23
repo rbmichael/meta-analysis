@@ -674,7 +674,7 @@
               <button class="export-btn" data-target="profileLikTau2Plot" data-format="tiff">TIFF</button>
             </div>
             <svg id="profileLikTau2Plot" role="img" aria-label="Profile likelihood plot for τ²" width="500" height="380"></svg>
-            <p class="plot-note">95% CI from likelihood-ratio inversion (LRT). Note: the τ² CI shown in the summary table uses the Q-profile method, which is moment-based and will differ.</p>
+            <p class="plot-note">CI from likelihood-ratio inversion (LRT). Note: the τ² CI shown in the summary table uses the Q-profile method, which is moment-based and will differ.</p>
           </div>
         </details>
 
@@ -706,12 +706,6 @@
               <button class="export-btn" data-target="bayesTauPlot" data-format="tiff">TIFF</button>
             </div>
             <svg id="bayesTauPlot" role="img" aria-label="Bayesian posterior for heterogeneity (τ)" width="500" height="340"></svg>
-            <p id="bayesGridWarning" class="warn-banner" style="display:none">
-              ⚠ Posterior did not fully decay at the grid boundary — the τ credible interval upper bound may be underestimated. Consider increasing σ_τ.
-            </p>
-            <p id="bayesGridExtendedWarning" class="warn-banner" style="display:none;color:var(--muted)">
-              ℹ τ grid was automatically extended: REML τ̂ exceeded half the initial grid range. Results should be reliable.
-            </p>
           </div>
         </details>
 
@@ -1154,12 +1148,12 @@
         <li><strong>Begg's rank correlation</strong> — Kendall's τ<sub>b</sub> with tie correction</li>
         <li><strong>FAT-PET / PET-PEESE</strong> — funnel asymmetry test and precision-effect test; when FAT detects bias (p &lt; .10) the two-stage PET-PEESE correction is applied and the PEESE intercept is highlighted as the corrected effect estimate; the PEESE regression line is overlaid on the contour-enhanced funnel plot (Stanley &amp; Doucouliagos, 2014)</li>
         <li><strong>Harbord's test</strong> — score-based Egger variant for binary OR studies; avoids inflated Type I error when effect size and SE share cell-count information (Harbord et al., 2006)</li>
-        <li><strong>Peters' test</strong> — WLS regression on 1/<em>N</em>; works with any effect type where total <em>N</em> is available; preferred over Egger for OR/RR (Peters et al., 2006)</li>
-        <li><strong>Deeks' test</strong> — funnel-asymmetry test for diagnostic accuracy (DOR) studies using effective sample size as the precision surrogate (Deeks et al., 2005)</li>
+        <li><strong>Peters' test</strong> — WLS regression on 1/<em>N</em>, testing the slope; weights are events × non-events / <em>N</em> for 2×2 tables; works with any effect type where total <em>N</em> is available; preferred over Egger for OR/RR (Peters et al., 2006)</li>
+        <li><strong>Deeks' test</strong> — funnel-asymmetry test for diagnostic accuracy (DOR) studies using effective sample size as the precision surrogate and testing the slope (Deeks et al., 2005)</li>
         <li><strong>Rücker's test</strong> — arcsine-transformation Egger variant for binary outcomes with better-controlled Type I error (Rücker et al., 2008)</li>
         <li><strong>Fail-safe N</strong> — Rosenthal and Orwin estimators</li>
         <li><strong>Test of Excess Significance (TES)</strong> — compares the observed number of significant studies (O) with the number expected (E) from their power, averaged over the estimated distribution of true effects N(μ̂<sub>FE</sub>, τ²); exact one-sided p; p &lt; .10 flags excess significance (Ioannidis &amp; Trikalinos, 2007; Stanley et al., 2021)</li>
-        <li><strong>WAAP-WLS</strong> — Weighted Average of Adequately Powered studies; restricts pooling to studies with ≥ 80% power to detect the fixed-effect estimate; if no study qualifies, falls back to the full WLS estimate; a WAAP near zero with a large RE estimate suggests publication bias is inflating the pooled effect (Stanley &amp; Doucouliagos, 2015)</li>
+        <li><strong>WAAP-WLS</strong> — Weighted Average of Adequately Powered studies; restricts pooling to studies with ≥ 80% power to detect the fixed-effect estimate; if fewer than two qualify, uses all studies; unrestricted weighted least squares, so the CI allows for heterogeneity; a WAAP near zero with a large RE estimate suggests publication bias is inflating the pooled effect (Stanley et al., 2017)</li>
         <li><strong>Henmi-Copas bias-robust CI</strong> — confidence interval robust to publication bias; always uses DL τ² and fixed-effect weights; centred on the FE estimate with half-width u₀ × SE, where u₀ = SDR × t₀ and t₀ is solved by numerical integration over the conditional distribution of Q given R; wider than the standard RE CI when small-study effects are present (Henmi &amp; Copas, 2010)</li>
         <li><strong>Trim-and-fill</strong> (L0, R0, Q0 estimators) — imputes missing studies and reports the adjusted pooled estimate; estimator selectable in the UI</li>
         <li><strong>Funnel plot</strong> — standard or contour-enhanced (α = .10, .05, .01 regions)</li>
@@ -1242,9 +1236,9 @@
 
       <p><strong>Permutation tests</strong> — after running meta-regression, click
       <em>Run permutation test</em> to compute non-parametric p-values for the omnibus
-      Q<sub>M</sub> and each per-moderator Q<sub>M</sub>. Labels y<sub>i</sub> are shuffled
-      across studies (v<sub>i</sub> and τ² held fixed) to build the null distribution.
-      Permutation p = (1 + #{Q<sub>M,perm</sub> ≥ Q<sub>M,obs</sub>}) / (nPerm + 1).
+      Q<sub>M</sub> and each per-moderator Q<sub>M</sub>. Moderator values are shuffled
+      across studies, and τ² is estimated again each time, to build the null distribution.
+      Permutation p = share of the statistics, including the observed one, that are at least Q<sub>M,obs</sub>.
       Recommended when k &lt; 20 and parametric approximations may be unreliable
       (Higgins &amp; Thompson, 2004). Runs in a Web Worker with a live progress bar;
       equivalent to <code>metafor::permutest(res, iter=999)</code>.</p>
@@ -1261,8 +1255,8 @@
       Output includes separate coefficient tables for location (β) and scale (γ),
       a Wald test per moderator, and a likelihood ratio test comparing the full scale
       model against the intercept-only scale model. Equivalent to
-      <code>rma(..., scale = ~ ..., method = "ML")</code> in metafor
-      (Viechtbauer, 2021).</p>
+      <code>rma(..., scale = ~ ..., method = "ML")</code> in metafor, also with the t and
+      Knapp-Hartung methods (Viechtbauer, 2021).</p>
 
       <!-- ---- Subgroup analysis ---- -->
       <h2>Subgroup analysis</h2>
@@ -1277,14 +1271,14 @@
 
       <!-- ---- Bayesian meta-analysis ---- -->
       <h2>Bayesian meta-analysis</h2>
-      <p>Conjugate normal-normal random-effects model fit via grid approximation (300 points over τ) —
+      <p>Conjugate normal-normal random-effects model fit by numerical integration over τ —
       no MCMC, no external libraries. Prior on μ: N(μ₀, σ<sub>μ</sub>²); prior on τ: HalfNormal(σ<sub>τ</sub>).
       Because the prior on μ is conjugate given τ, the marginal posterior of μ is an analytic mixture of
       normals. Reports posterior mean and 95% credible interval for μ (overall effect) and τ (heterogeneity SD),
       plus posterior density plots for both parameters. Diffuse priors recover the REML random-effects estimate.</p>
       <p><strong>Bayes Factor BF<sub>10</sub></strong> — tests H<sub>1</sub>: μ ≠ 0 vs
-      H<sub>0</sub>: μ = 0 via the Savage-Dickey density ratio: BF<sub>10</sub> = prior density(0) /
-      posterior density(0). Reported with log(BF<sub>10</sub>) and a Jeffreys (1961) verbal
+      H<sub>0</sub>: μ = 0 as the ratio of the marginal likelihoods, which equals the
+      Savage-Dickey density ratio. Reported with log(BF<sub>10</sub>) and a Jeffreys (1961) verbal
       interpretation (Anecdotal / Moderate / Strong / Very strong / Decisive).</p>
       <p><strong>Prior sensitivity analysis</strong> — loops the Bayesian model over a 3 × 3 grid of
       (σ<sub>μ</sub>, σ<sub>τ</sub>) pairs ({0.5, 1, 2} × {0.25, 0.5, 1}, nine combinations) and
@@ -1302,7 +1296,7 @@
         <tbody>
           <tr>
             <td><strong>Cluster-robust SE</strong></td>
-            <td>SE only (point estimate unchanged); sandwich CR1 correction on the RE estimate</td>
+            <td>SE only (point estimate unchanged); sandwich estimator with correction C/(C − p) and a t-distribution, as in metafor's <code>robust()</code></td>
             <td>—</td>
           </tr>
           <tr>
@@ -1368,7 +1362,7 @@
             <tr><td>RoB summary</td><td>Stacked bar chart of domain-level rating distributions.</td></tr>
             <tr><td>Bubble plots</td><td>Meta-regression fit per continuous moderator, bubbles sized by weight.</td></tr>
             <tr><td>GOSH plot</td><td>Graphical display of study heterogeneity: I² and μ̂ for every non-empty subset of studies. Reveals influential studies and heterogeneity patterns invisible to leave-one-out. Enumerated exactly for k ≤ 15; random-sampled for k ≤ 30.</td></tr>
-            <tr><td>Profile likelihood (τ²)</td><td>Profile log-likelihood curve for τ² with a 95% CI from likelihood-ratio inversion (LRT). Available for ML and REML only. x-axis toggles between τ² and τ.</td></tr>
+            <tr><td>Profile likelihood (τ²)</td><td>Profile log-likelihood curve for τ² with a CI from likelihood-ratio inversion (LRT). Available for ML and REML only. x-axis toggles between τ² and τ.</td></tr>
             <tr><td>Bayesian posterior (μ)</td><td>Marginal posterior density of the overall effect μ with 95% credible interval shaded.</td></tr>
             <tr><td>Bayesian posterior (τ)</td><td>Marginal posterior density of the heterogeneity SD τ with 95% credible interval shaded.</td></tr>
           </tbody>
@@ -1452,6 +1446,7 @@
         <li>Simonsohn U, Simmons JP, Nelson LD (2015). Better p-curves: Making p-curve analysis more robust to errors, fraud, and ambitious p-hacking, a reply to Ulrich and Miller (2015). <em>J Exp Psychol Gen,</em> 144(6), 1146–1152.</li>
         <li>Stanley TD, Doucouliagos H (2014). Meta-regression approximations to reduce publication selection bias. <em>Res Synth Methods,</em> 5(1), 60–78.</li>
         <li>Stanley TD, Doucouliagos H (2015). Neither fixed nor random: Weighted least squares meta-regression. <em>Res Synth Methods,</em> 6(1), 67–87.</li>
+        <li>Stanley TD, Doucouliagos H, Ioannidis JPA (2017). Finding the power to reduce publication bias. <em>Stat Med,</em> 36(10), 1580–1598.</li>
         <li>Stanley TD, Doucouliagos H, Ioannidis JPA, Carter EC (2021). Detecting publication selection bias through excess statistical significance. <em>Res Synth Methods,</em> 12(6), 776–795.</li>
         <li>Stone CJ, Koo C-Y (1985). Additive splines in statistics. <em>ASA Proceedings of the Statistical Computing Section,</em> 45–48.</li>
         <li>van Aert RCM, Wicherts JM, van Assen MALM (2016). Conducting meta-analyses based on p values: Reservations and recommendations for applying p-uniform and p-curve. <em>Perspect Psychol Sci,</em> 11(5), 713–729.</li>

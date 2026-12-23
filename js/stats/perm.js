@@ -19,6 +19,9 @@
 //     seed:     number     — PRNG seed (default 12345)
 //     method:   string     — tau2 method ("REML"|"DL"|"PM"|"ML"|"HS"|"HE")
 //     modTests: { colIdxs: number[] }[]
+//     test:     string     — "z" (default): QM is χ². "t": F = QM/df. "KH": F = QM/(s²·df), with
+//                            s² re-estimated for every permutation, as in metafor. QM_obs must
+//                            be the same statistic (metaRegression() returns it).
 //   }
 //
 //   PermResult: {
@@ -152,6 +155,7 @@ export function permTestSync(params) {
     seed   = 12345, // fixed seed — reproducible results; not exposed in UI
     method = 'REML',
     modTests = [],
+    test = 'z',
   } = params;
 
   const k = yi.length;
@@ -167,6 +171,19 @@ export function permTestSync(params) {
   const nMods = modTests.length;
   const QM_dist    = new Float64Array(nPerm);
   const modQM_dist = nMods > 0 ? new Float64Array(nPerm * nMods) : new Float64Array(0);
+
+  // Divisor that turns the χ² of `df` coefficients into the statistic of the chosen test
+  const divisor = (X_, w, beta, df) => {
+    if (test === 'z') return 1;
+    if (test !== 'KH') return df;
+    let rss = 0;
+    for (let i = 0; i < k; i++) {
+      let e = yi[i];
+      for (let j = 0; j < p; j++) e -= X_[i][j] * beta[j];
+      rss += w[i] * e * e;
+    }
+    return df * rss / (k - p);
+  };
 
   // Position 0: observed
   QM_dist[0] = QM_obs;
@@ -184,7 +201,7 @@ export function permTestSync(params) {
         const Vinv = matInverse(Vmm);
         if (Vinv === null) { modQM_dist[m] = NaN; continue; }
         const bm = colIdxs.map(j => b0[j]);
-        modQM_dist[m] = quadForm(Vinv, bm);
+        modQM_dist[m] = quadForm(Vinv, bm) / divisor(X, w_obs, b0, colIdxs.length);
       }
     }
   }
@@ -221,7 +238,7 @@ export function permTestSync(params) {
       const V22inv = matInverse(V22);
       if (V22inv !== null) {
         const bMod = omniIdxs.map(j => beta[j]);
-        QM_dist[perm] = quadForm(V22inv, bMod);
+        QM_dist[perm] = quadForm(V22inv, bMod) / divisor(X_perm, w_p, beta, pm1);
       } else {
         QM_dist[perm] = NaN;
       }
@@ -235,7 +252,7 @@ export function permTestSync(params) {
       const Vinv = matInverse(Vmm);
       if (Vinv === null) { modQM_dist[perm * nMods + m] = NaN; continue; }
       const bm = colIdxs.map(j => beta[j]);
-      modQM_dist[perm * nMods + m] = quadForm(Vinv, bm);
+      modQM_dist[perm * nMods + m] = quadForm(Vinv, bm) / divisor(X_perm, w_p, beta, colIdxs.length);
     }
   }
 

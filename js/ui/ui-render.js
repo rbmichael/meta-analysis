@@ -13,18 +13,16 @@ import { effectProfiles } from "../core/profiles.js";
 import { Z_95 } from "../core/constants.js";
 import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
 import { adjustPvals } from "../stats/regression.js";
-import { permPval, selModelData } from "../io/sections.js";
+import { normalQuantile } from "../core/utils.js";
+import { permPval, selModelData, REG_CI_LABEL, convergenceBadge } from "../io/sections.js";
 import { drawPCurve, drawPUniform } from "../plots/plots.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { HELP_LABELS } from "./help-labels.js";
 
 // Returns an HTML string for a yellow convergence-warning chip, or "" if converged.
 export function renderConvergenceBadge(convergence) {
-  if (!convergence || convergence.converged !== false) return "";
-  const src  = convergence.source ?? "optimizer";
-  const note = (isFinite(convergence.iters) && isFinite(convergence.maxIters))
-    ? ` (${convergence.iters}/${convergence.maxIters} iters)` : "";
-  return `<div class="convergence-warning">⚠ Optimizer did not converge${note} [${src}]</div>`;
+  const badge = convergenceBadge(convergence);
+  return badge ? `<div class="convergence-warning">⚠ ${badge.text}</div>` : "";
 }
 
 // Build a <span class="mod-tag"> with label text and a remove button.
@@ -186,7 +184,7 @@ export function buildRegFittedRows(reg) {
 // cis        [lo,hi][]
 // modTests   modTest[]|null  when non-null and length > 0, group rows are emitted
 // extraCell  (j) => string   HTML for the trailing cell (stars or special content)
-function _lsCoefRows(colNames, coefs, ses, zvals, pvals, cis, modTests, extraCell) {
+function _lsCoefRows(colNames, coefs, ses, zvals, pvals, cis, modTests, extraCell, QMlabel) {
   function dataRow(j) {
     const [lo, hi] = cis[j];
     return `<tr class="${j === 0 ? "reg-intercept" : ""}">
@@ -205,7 +203,7 @@ function _lsCoefRows(colNames, coefs, ses, zvals, pvals, cis, modTests, extraCel
   for (const mt of modTests) {
     if (!mt.colIdxs || mt.colIdxs.length === 0) continue;
     const qmStr = isFinite(mt.QM)
-      ? ` &nbsp;·&nbsp; <em>Q</em>M χ²(${mt.QMdf}) = ${fmt(mt.QM)}, <em>p</em> = ${regFmtP(mt.QMp)}`
+      ? ` &nbsp;·&nbsp; <em>Q</em>M ${QMlabel(mt.QMdf)} = ${fmt(mt.QM)}, <em>p</em> = ${regFmtP(mt.QMp)}`
       : "";
     html += `<tr class="reg-mod-group"><td colspan="7"><span class="reg-mod-name">${escapeHTML(mt.name)}</span>${qmStr}</td></tr>`;
     for (const j of mt.colIdxs) html += dataRow(j);
@@ -257,7 +255,9 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
     return;
   }
 
-  const crit   = ls.crit;
+  const statLabel = df => ls.dist === "t" ? `<em>t</em>(${df})` : "<em>z</em>";
+  const QMlabelFor = df2 => df => ls.QMdist === "F" ? `<em>F</em>(${df}, ${df2})` : `χ²(${df})`;
+  const QMlabelLoc = QMlabelFor(ls.df_beta), QMlabelScale = QMlabelFor(ls.df_gamma);
   const ciLbl  = _ciLabel(alpha);
   const tau2min = Math.min(...ls.tau2_i);
   const tau2max = Math.max(...ls.tau2_i);
@@ -269,7 +269,8 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
   const locRows = () => _lsCoefRows(
     ls.locColNames, ls.beta, ls.se_beta, ls.zval_beta, ls.pval_beta, ls.ci_beta,
     ls.p > 1 ? ls.locModTests : null,
-    j => regStars(ls.pval_beta[j])
+    j => regStars(ls.pval_beta[j]),
+    QMlabelLoc
   );
 
   // Scale coefficient rows (log τ² = Zγ)
@@ -278,7 +279,8 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
     ls.q > 1 ? ls.scaleModTests : null,
     j => j === 0
       ? `<span title="exp(γ₀) = τ²">eˣ=${fmt(Math.exp(ls.gamma[j]))}</span>`
-      : regStars(ls.pval_gamma[j])
+      : regStars(ls.pval_gamma[j]),
+    QMlabelScale
   );
 
   // Fitted values table with study-specific τ²ᵢ
@@ -298,10 +300,10 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
     : "";
 
   const QM_locRow = ls.p > 1 && isFinite(ls.QM_loc)
-    ? ` &nbsp;·&nbsp; <em>Q</em>M<sub>loc</sub> χ²(${ls.QM_locDf}) = ${fmt(ls.QM_loc)}, <em>p</em> = ${regFmtP(ls.QM_locP)}`
+    ? ` &nbsp;·&nbsp; <em>Q</em>M<sub>loc</sub> ${QMlabelLoc(ls.QM_locDf)} = ${fmt(ls.QM_loc)}, <em>p</em> = ${regFmtP(ls.QM_locP)}`
     : "";
   const QM_scaleRow = ls.q > 1 && isFinite(ls.QM_scale)
-    ? ` &nbsp;·&nbsp; <em>Q</em>M<sub>scale</sub> χ²(${ls.QM_scaleDf}) = ${fmt(ls.QM_scale)}, <em>p</em> = ${regFmtP(ls.QM_scaleP)}`
+    ? ` &nbsp;·&nbsp; <em>Q</em>M<sub>scale</sub> ${QMlabelScale(ls.QM_scaleDf)} = ${fmt(ls.QM_scale)}, <em>p</em> = ${regFmtP(ls.QM_scaleP)}`
     : "";
   const lrRow = ls.q > 1 && isFinite(ls.LRchi2)
     ? `<br><span style="color:var(--fg-muted);font-size:0.93em">LR test (scale mods): χ²(${ls.LRdf}) = ${fmt(ls.LRchi2)}, <em>p</em> = ${regFmtP(ls.LRp)}</span>`
@@ -312,7 +314,7 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
   panel.innerHTML = `
     <div class="reg-header">
       <span class="reg-title">Location-Scale Model${hBtn("diag.locationscale")}</span>
-      <span class="reg-meta">k = ${ls.k} &nbsp;·&nbsp; ML &nbsp;·&nbsp; Normal CI</span>
+      <span class="reg-meta">k = ${ls.k} &nbsp;·&nbsp; ML &nbsp;·&nbsp; ${REG_CI_LABEL[ls.test]}</span>
     </div>
     <div class="reg-het">
       ${tau2rng} &nbsp;·&nbsp; I² = ${fmt(ls.I2)}%
@@ -326,7 +328,7 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
       <p style="margin:4px 0 2px;font-weight:600;font-size:0.95em">Location model — E[yᵢ] = Xᵢβ</p>
       <table class="reg-table">
         <thead><tr>
-          <th>Term</th><th>β</th><th>SE</th><th><em>z</em></th>
+          <th>Term</th><th>β</th><th>SE</th><th>${statLabel(ls.df_beta)}</th>
           <th><em>p</em></th><th>${ciLbl}</th><th></th>
         </tr></thead>
         <tbody>${locRows()}</tbody>
@@ -334,7 +336,7 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
       <p style="margin:10px 0 2px;font-weight:600;font-size:0.95em">Scale model — log τ²ᵢ = Zᵢγ</p>
       <table class="reg-table">
         <thead><tr>
-          <th>Term</th><th>γ</th><th>SE</th><th><em>z</em></th>
+          <th>Term</th><th>γ</th><th>SE</th><th>${statLabel(ls.df_gamma)}</th>
           <th><em>p</em></th><th>${ciLbl}</th><th></th>
         </tr></thead>
         <tbody>${scaleRows()}</tbody>
@@ -351,13 +353,13 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
         </table>
       </details>` : ""}
       ${(ls.locModTests.length + ls.scaleModTests.length) > 0 ? (() => {
-        function modTestRows(tests) {
+        function modTestRows(tests, QMlabel) {
           return tests.map(mt => {
             if (mt.QMdf === 0) return `<tr><td>${escapeHTML(mt.name)}</td><td colspan="3"><i>degenerate (≤ 1 level)</i></td></tr>`;
             return `<tr>
               <td>${escapeHTML(mt.name)}</td>
               <td>${isFinite(mt.QM) ? fmt(mt.QM) : "—"}</td>
-              <td>χ²(${mt.QMdf})</td>
+              <td>${QMlabel(mt.QMdf)}</td>
               <td>${regFmtP(mt.QMp)}</td>
             </tr>`;
           }).join("");
@@ -366,12 +368,12 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
           ? `<p style="margin:6px 0 2px;font-weight:600;font-size:0.93em">Location model</p>
              <table class="reg-table"><thead><tr>
                <th>Moderator</th><th><em>Q</em>M (Wald)</th><th>df</th><th><em>p</em></th>
-             </tr></thead><tbody>${modTestRows(ls.locModTests)}</tbody></table>` : "";
+             </tr></thead><tbody>${modTestRows(ls.locModTests, QMlabelLoc)}</tbody></table>` : "";
         const scaleBlock = ls.scaleModTests.length > 0
           ? `<p style="margin:8px 0 2px;font-weight:600;font-size:0.93em">Scale model</p>
              <table class="reg-table"><thead><tr>
                <th>Moderator</th><th><em>Q</em>M (Wald)</th><th>df</th><th><em>p</em></th>
-             </tr></thead><tbody>${modTestRows(ls.scaleModTests)}</tbody></table>` : "";
+             </tr></thead><tbody>${modTestRows(ls.scaleModTests, QMlabelScale)}</tbody></table>` : "";
         return `<details><summary>Per-moderator tests</summary>${locBlock}${scaleBlock}</details>`;
       })() : ""}
       ${_contrastBlock(
@@ -427,7 +429,7 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
   const QMlabel   = reg.QMdist === "F"
     ? `<em>F</em>(${reg.QMdf}, ${reg.QEdf})`
     : `χ²(${reg.QMdf})`;
-  const ciLabel   = ciMethod === "KH" ? "Knapp-Hartung" : "Normal CI";
+  const ciLabel   = REG_CI_LABEL[reg.test];
 
   const QMrow = reg.p > 1
     ? ` &nbsp;·&nbsp; <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> = ${regFmtP(reg.QMp)}`
@@ -689,7 +691,7 @@ export function renderSensitivityPanel(studies, m, method, ciMethod, profile, al
   const looBody = buildLooBody(loo, fullSig, fullEst, profile, alpha);
 
   // ---- Estimator comparison ----
-  const estBody = buildEstimatorBody(estimatorComparison(studies, ciMethod), method, profile, alpha);
+  const estBody = buildEstimatorBody(estimatorComparison(studies, ciMethod, alpha), method, profile, alpha);
 
   const ivNote = isMHFallback
     ? `<p class="reg-note" style="margin:4px 0 8px">⚠ Leave-one-out and estimator comparison use inverse-variance (DL) weights — M-H/Peto per-fold pooling is not yet supported.</p>`
@@ -734,6 +736,8 @@ export function renderStudyTable(studies, m, profile, alpha = 0.05) {
   const showFEcol = !m.isMH && !m.isPeto;
   const totalWfe  = showFEcol ? real.reduce((s, d) => s + 1 / d.vi, 0) : 0;
 
+  const zCrit   = normalQuantile(1 - alpha / 2);
+
   // SE column header: label the scale when yi is stored on a transformed scale.
   const seLabel = profile.isTransformedScale ? "SE (transformed)" : "SE";
 
@@ -743,8 +747,8 @@ export function renderStudyTable(studies, m, profile, alpha = 0.05) {
     const pct   = d.filled ? null : wi / totalW * 100;
     const pctFE = (showFEcol && !d.filled) ? (1 / d.vi) / totalWfe * 100 : null;
     const ef    = profile.transform(d.yi);
-    const lo    = profile.transform(d.yi - Z_95 * d.se);
-    const hi    = profile.transform(d.yi + Z_95 * d.se);
+    const lo    = profile.transform(d.yi - zCrit * d.se);
+    const hi    = profile.transform(d.yi + zCrit * d.se);
     return { label: escapeHTML(d.label), ef, lo, hi, se: d.se, pct, pctFE, filled: !!d.filled };
   });
 
@@ -788,8 +792,8 @@ export function renderStudyTable(studies, m, profile, alpha = 0.05) {
     <tr class="pooled-row">
       <td>Pooled (FE)</td>
       <td>${fmtVal(profile.transform(m.FE))}</td>
-      <td>${fmtVal(profile.transform(m.FE - Z_95 * m.seFE))}</td>
-      <td>${fmtVal(profile.transform(m.FE + Z_95 * m.seFE))}</td>
+      <td>${fmtVal(profile.transform(m.FE - zCrit * m.seFE))}</td>
+      <td>${fmtVal(profile.transform(m.FE + zCrit * m.seFE))}</td>
       <td>${fmtVal(m.seFE)}</td>
       <td>—</td>
       <td>100%</td>
@@ -1038,7 +1042,7 @@ export function buildBayesSummaryHTML(result, profile, reMean, alpha = 0.05) {
     <p style="font-size:0.82em;color:var(--fg-muted);margin:0 0 8px">
       Prior: μ\u202F~\u202FN(${result.mu0},\u202F${result.sigma_mu}\u00B2)\u2003
       τ\u202F~\u202FHalfNormal(${result.sigma_tau}).
-      Posterior via 1-D grid over τ (${result.k} studies).
+      Posterior by numerical integration over τ (${result.k} studies).
     </p>`;
 }
 

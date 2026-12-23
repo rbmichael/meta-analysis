@@ -863,14 +863,14 @@ export const HELP = {
 
   "bias.waap": {
     title: "WAAP-WLS",
-    body:  "Stanley & Doucouliagos (2015). Weighted Average of Adequately Powered studies.\n" +
+    body:  "Stanley, Doucouliagos & Ioannidis (2017). Weighted Average of Adequately Powered studies.\n" +
            "Step 1: compute the fixed-effect (WLS) estimate θ̂_WLS using all studies.\n" +
            "Step 2: keep only studies with power ≥ 80% to detect |θ̂_WLS|: " +
            "powerᵢ = Φ(|θ̂_WLS|/SEᵢ − 1.96) + Φ(−1.96 − |θ̂_WLS|/SEᵢ).\n" +
-           "Step 3: re-run WLS on the adequate subset (fallback: all studies if none qualify).\n" +
+           "Step 3: re-run WLS on the adequate subset (all studies if fewer than two qualify). " +
+           "WLS is unrestricted: its SE grows with the spread of the effects, and the CI uses a t-distribution.\n" +
            "Interpretation: if WAAP ≈ 0 while RE is large, high-power studies support a " +
-           "weaker effect — a sign of publication bias inflating the pooled estimate. " +
-           "Verified against independent R implementation (generate.R WAAP-1/WAAP-2).",
+           "weaker effect — a sign of publication bias inflating the pooled estimate.",
   },
 
   "bias.fsn": {
@@ -926,8 +926,8 @@ export const HELP = {
     body:  "Modified Egger test proposed by Peters et al. (2006, JAMA 295:676-680). " +
            "Rather than regressing on the standard error (which shares variance components with log-OR), " +
            "Peters regresses the effect size yi on 1/N (inverse total sample size) using " +
-           "inverse-variance weighted regression (weights = 1/vi). " +
-           "A significant non-zero intercept indicates small-study effects. " +
+           "weighted regression (weights: events × non-events / N for 2×2 tables, otherwise 1/vi). " +
+           "A significant slope indicates small-study effects. " +
            "Works with any effect type where total N can be determined (from a+b+c+d, n1+n2, or n). " +
            "Preferred over Egger's test when the effect measure is an OR or RR.",
   },
@@ -936,10 +936,10 @@ export const HELP = {
     title: "Deeks' Test",
     body:  "Funnel-plot asymmetry test for meta-analyses of diagnostic accuracy studies, " +
            "proposed by Deeks et al. (2005, J Clin Epidemiol 58:882-893). " +
-           "Uses the effective sample size ESS_i = 2(a+c)(b+d)/N (harmonic mean of diseased " +
-           "and non-diseased group sizes, scaled by 2) as the precision surrogate. " +
+           "Uses the effective sample size ESS_i = 4(a+c)(b+d)/N (twice the harmonic mean of diseased " +
+           "and non-diseased group sizes) as the precision surrogate. " +
            "Regresses log(DOR_i) on 1/√ESS_i using weighted regression with weights ESS_i; " +
-           "a significant non-zero intercept indicates asymmetry. " +
+           "a significant slope indicates asymmetry. " +
            "Requires raw 2×2 counts with all cells > 0 (zero cells make log DOR undefined; " +
            "no continuity correction is applied). " +
            "Designed specifically for diagnostic ORs — not appropriate for therapeutic OR/RR studies.",
@@ -1205,6 +1205,7 @@ export const HELP = {
            "QM_loc: Wald test for location moderators. " +
            "QM_scale: Wald test for scale moderators. " +
            "LR test: likelihood ratio test comparing the full scale model vs intercept-only scale. " +
+           "With the t and Knapp-Hartung CI methods, t and F tests replace z and χ². " +
            "Equivalent to metafor rma(..., scale = ~ ..., method = 'ML') (Viechtbauer, 2021).",
   },
 
@@ -1224,12 +1225,11 @@ export const HELP = {
   "perm.run": {
     title: "Permutation test",
     body:  "Non-parametric test of the omnibus moderator effect (QM). " +
-           "Shuffles the observed effect sizes yi across studies while keeping sampling " +
-           "variances vi fixed, refits the WLS regression, and records the resulting QM statistic. " +
+           "Shuffles the moderator values across studies, estimates τ² again, " +
+           "refits the regression, and records the resulting QM statistic. " +
            "Repeating this nPerm times builds a null distribution; the permutation p-value is " +
-           "(1 + #{QM_perm ≥ QM_obs}) / (nPerm + 1). " +
-           "τ² is fixed at the observed value (no re-estimation per permutation), " +
-           "matching metafor's permutest() default. " +
+           "share of the nPerm statistics, including the observed one, that are at least QM_obs. " +
+           "As in metafor's permutest(), the statistic follows the CI method: F for t and Knapp-Hartung, otherwise χ². " +
            "Useful when k is small (< 20) and parametric χ² or F approximations are unreliable. " +
            "A fixed random seed (12345) is used so results are fully reproducible across runs " +
            "for the same data and nPerm setting.",
@@ -1297,7 +1297,7 @@ export const HELP = {
            "Values < 1 indicate the study inflates precision (removing it widens the CI); " +
            "values > 1 indicate below-average precision contribution. " +
            "Flag threshold: covRatio > 1 + 1/k (metafor convention). " +
-           "Cross-validated against metafor 4.8-0 to floating-point precision.",
+           "Equal to metafor's influence().",
   },
 
   "diag.dffits": {
@@ -1306,8 +1306,8 @@ export const HELP = {
            "DFFITS_i = (μ̂_full − μ̂_loo) / √(h_i · (τ²_loo + v_i)). " +
            "The denominator is the leave-one-out SE of the fitted value, incorporating leverage. " +
            "Flag threshold: |DFFITS| > 3·√(1/(k−1)). " +
-           "Complements DFBETA (divides by SE_loo) and Cook's D (uses full-model variance). " +
-           "Cross-validated against metafor 4.8-0 to floating-point precision.",
+           "Complements DFBETA (divides by the SE of the pooled estimate at the leave-one-out τ²) and Cook's D (uses full-model variance). " +
+           "Equal to metafor's influence().",
   },
 
   "diag.influence": {
@@ -1340,8 +1340,9 @@ export const HELP = {
     title: "Cluster-robust SE",
     body:  "The cluster-robust (sandwich) standard error accounts for dependence among effect sizes " +
            "that share a Cluster ID. It replaces the model-based SE without changing the point estimate. " +
-           "The CR1 small-sample correction (C / (C − p)) is applied, and a t-distribution with " +
-           "df = C − p degrees of freedom is used for the confidence interval when C < 30. " +
+           "The small-sample correction C / (C − p) is applied, and a t-distribution with " +
+           "C − p degrees of freedom is used for the confidence interval and p-value, " +
+           "as in metafor's robust(). " +
            "When every row has a distinct cluster ID the result is the HC1 " +
            "heteroscedasticity-robust SE. " +
            "Not available for M-H/Peto methods. " +
@@ -1461,8 +1462,8 @@ export const HELP = {
   "bayes.tau": {
     title: "Posterior of τ",
     body:  "Marginal posterior density of the between-study SD τ. " +
-           "Computed from the same 1-D grid approximation used for μ: " +
-           "each grid point weight is proportional to the marginal likelihood × HalfNormal(σ_τ) prior. " +
+           "Computed by numerical integration over τ: " +
+           "each value has a weight proportional to the marginal likelihood × HalfNormal(σ_τ) prior. " +
            "The 95% credible interval is shaded. A spike near zero indicates " +
            "the data are consistent with little heterogeneity.",
   },
@@ -1517,12 +1518,12 @@ export const HELP = {
   "bayes.model": {
     title: "Bayesian meta-analysis",
     body:  "Fits a conjugate normal-normal random-effects model using an " +
-           "adaptive grid approximation over τ (100–300 points, scaled to k). " +
+           "numerical integration over τ, in a range adapted to the data. " +
            "Prior on μ: N(μ₀, σ_μ²); prior on τ: HalfNormal(σ_τ). " +
            "Because the prior on μ is conjugate given τ, the marginal " +
            "posterior of μ is an analytic mixture of normals — no MCMC required. " +
            "Outputs: posterior mean and 95% credible interval for μ and τ; " +
-           "Bayes Factor BF₁₀ (Savage-Dickey ratio, H₁: μ≠0 vs H₀: μ=0) " +
+           "Bayes Factor BF₁₀ (ratio of marginal likelihoods, H₁: μ≠0 vs H₀: μ=0) " +
            "with Jeffreys-scale interpretation; posterior density plots. " +
            "Defaults: μ₀ = 0, σ_μ = 1, σ_τ = 0.5. All three are adjustable in the " +
            "Bayesian Meta-Analysis section of the Results tab. " +

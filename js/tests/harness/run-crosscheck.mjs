@@ -4,8 +4,8 @@
 //   node js/tests/harness/run-crosscheck.mjs            (also part of run_tests.mjs)
 //
 // Reads js/tests/crosscheck_reference.json, written by scripts/crosscheck.R. Every
-// reference value comes from metafor (p-uniform: the authors' package; p-curve: scripts/pcurve.R),
-// never from a copy of an app formula.
+// reference value comes from metafor or another independent source (see crosscheck.R), never from a
+// copy of an app formula. The analyses of scripts/crosscheck_models.R are in crosscheck-models.mjs.
 //
 // Known differences:
 //   UCOR   looser tolerance: metafor's ₂F₁ (package gsl) is off by up to about 5e-4 of yi
@@ -29,6 +29,7 @@ import { meta, metaMH, metaPeto, rvePooled, meta3level, eggerTest, beggTest, tes
 import { metaRegression } from "../../stats/regression.js";
 import { trimFill } from "../../stats/trimfill.js";
 import { permTestSync } from "../../stats/perm.js";
+import { crosscheckModels } from "./crosscheck-models.mjs";
 
 const TOL = { UCOR: 2e-4, RTET: 1e-3 };
 const CI = { z: "normal", t: "t", knha: "KH" };
@@ -87,8 +88,8 @@ export function runCrosscheck(log = console.log) {
 
   log("--- Meta-regression: every τ² estimator, two moderators ---");
   const mods = [{ key: "x", type: "continuous" }, { key: "z", type: "continuous" }];
-  const regress = (d, method) => metaRegression(
-    d.yi.map((yi, i) => ({ yi, vi: d.vi[i], se: Math.sqrt(d.vi[i]), x: d.x[i], z: d.z[i] })), mods, method, "normal");
+  const regress = (d, method, ci = "normal") => metaRegression(
+    d.yi.map((yi, i) => ({ yi, vi: d.vi[i], se: Math.sqrt(d.vi[i]), x: d.x[i], z: d.z[i] })), mods, method, ci);
   for (const method of new Set(ref.reg[0].fits.map(f => f.method))) group(method, chk =>
     ref.reg.forEach((d, i) => {
       const f = d.fits.find(x => x.method === method), o = regress(d, method), at = `#${i} k=${d.yi.length}`;
@@ -169,18 +170,20 @@ export function runCrosscheck(log = console.log) {
   log("--- Permutation test: worker and main thread agree for every estimator ---");
   const src = readFileSync(new URL("../../workers/perm.worker.js", import.meta.url), "utf8");
   group("perm.worker.js vs perm.js", chk => {
-    for (const { method } of ref.reg[4].fits) {
-      const o = regress(ref.reg[4], method), X = o.Xf, k = X.length, p = X[0].length;
-      const common = { QM_obs: o.QM, nPerm: 40, seed: 5, method };
+    for (const { method } of ref.reg[4].fits) for (const ci of ["normal", "t", "KH"]) {
+      const o = regress(ref.reg[4], method, ci), X = o.Xf, k = X.length, p = X[0].length;
+      const common = { QM_obs: o.QM, nPerm: 40, seed: 5, method, test: o.test };
       const main = permTestSync({ yi: o.yi, vi: o.vi, Xf: X, modTests: [], ...common });
       let out;
       const self = { postMessage: m => { if (m.type !== "progress") out = m; } };
       vm.runInNewContext(src, { self, Math, Float64Array, Int32Array, Array, Number, isFinite, isNaN });
       self.onmessage({ data: { yi: new Float64Array(o.yi), vi: new Float64Array(o.vi), X: new Float64Array(X.flat()), p, k, nMods: 0,
         modColIdxs: new Int32Array(0), modColLens: new Int32Array(0), chi2Median: chiSquareQuantile(0.5, k - p), ...common } });
-      main.QM_dist.forEach((q, i) => chk(`${method} permutation ${i}`, out.QM_dist?.[i], q));
+      main.QM_dist.forEach((q, i) => chk(`${method} ${ci} permutation ${i}`, out.QM_dist?.[i], q));
     }
   });
+
+  crosscheckModels(ref.more, group, log);
 
   log(`--- Published datasets (metadat ${ref.meta.metadat}) ---`);
   for (const d of ref.published) group(`${d.name} ${d.type}, k=${d.yi.length}`, chk => {
