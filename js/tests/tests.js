@@ -7863,10 +7863,10 @@ export function runTests() {
   }
 
   // ── Single-group continuous ───────────────────────────────────────────────
-  console.log("--- Single-group (SMD1, SMD1H, MN, MNLN) ---");
+  console.log("--- Single-group (SMD1, MN, MNLN) ---");
   ecInvalid("SMD1: n=0",   "SMD1",  { m:1,  sd:1, n:0,  ref:0 }); // needs n≥2
   ecInvalid("SMD1: sd=0",  "SMD1",  { m:1,  sd:0, n:10, ref:0 });
-  ecInvalid("SMD1H: n=1",  "SMD1H", { m:1,  sd:1, n:1,  ref:0 }); // needs n≥2
+  ecInvalid("SMD1: n=1",   "SMD1",  { m:1,  sd:1, n:1,  ref:0 }); // needs n≥2
   ecInvalid("MN: n=0",     "MN",    { m:1,  sd:1, n:0  });
   ecInvalid("MN: sd=0",    "MN",    { m:1,  sd:0, n:10 });
   ecInvalid("MNLN: m=0",   "MNLN",  { m:0,  sd:1, n:10 });

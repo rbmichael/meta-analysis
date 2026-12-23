@@ -8,6 +8,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Removed
+- **SMD1H**, the second one-sample SMD. It was the same effect as SMD1 with a less accurate variance: 8% too small for n = 20, against 1% for SMD1, at an
+  effect of 0.5. Use SMD1.
+
 ### Fixed
 - **Meta-regression with a moderator on a large scale**, such as a sample size: with a quadratic term the test of moderators (QM) was missing, and a
   cubic term or a spline was refused as "perfectly collinear". The permutation test had the same problem. Other results are the same.

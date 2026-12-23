@@ -271,7 +271,7 @@ export function buildReportArgs(r, settings = {}) {
           rveRho, rveMode, threeLevelMethod,
           fsnTrivial, fsnDirection, useTF, tfEstimator, cumulativeOrder } = opts;
 
-  const SMD_TYPES = new Set(["SMD", "SMDH", "SMD_paired", "SMD1", "SMD1H", "SMCC"]);
+  const SMD_TYPES = new Set(["SMD", "SMDH", "SMD_paired", "SMD1", "SMCC"]);
   const cles = SMD_TYPES.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
 
 

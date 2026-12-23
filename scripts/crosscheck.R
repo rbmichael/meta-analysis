@@ -71,15 +71,11 @@ i1 <- data.frame(x = c(I(1, 60), 0), t = U(20, 2000, N + 1)); add("IR", i1, "IRL
 
 mn <- data.frame(m = U(1, 40), sd = U(.5, 12), n = I(3, 150))
 for (m in c("MN", "MNLN")) add(m, mn, m, mi = mn$m, sdi = mn$sd, ni = mn$n)
-# One-sample SMD against a reference value: SMN, and with the variance scaled by J^2 SMCC with vtype "LS2" (SD of the changes =
-# sd). metafor has 2n in the variance where the app has 2(n - 1), as in Hedges (1981), p. 117. vi0 is metafor's vi
+# One-sample SMD against a reference value: SMN. metafor has 2n in the variance where the app has 2(n - 1), as in Hedges (1981), p. 117. vi0 is metafor's vi
 # without an effect, so that run-crosscheck.mjs can multiply only the rest by n/(n - 1).
 one <- cbind(mn, ref = rep(c(0, 5, 20), length.out = N)); z <- 0 * one$m
 add("SMD1", one, "SMN", mi = one$m - one$ref, sdi = one$sd, ni = one$n)
 effects[[length(effects)]]$vi0 <- as.numeric(escalc("SMN", mi = z, sdi = one$sd, ni = one$n)$vi)
-ls2 <- function(m2) list(m1i = one$m, m2i = m2, sd1i = one$sd, sd2i = z, ri = z, ni = one$n, vtype = "LS2")
-do.call(add, c(list("SMD1H", one, "SMCC"), ls2(one$ref)))
-effects[[length(effects)]]$vi0 <- as.numeric(do.call(escalc, c(list(measure = "SMCC"), ls2(one$m)))$vi)
 # The exact variance of the corrected effect g, by integration over the noncentral t distribution of sqrt(n) d.
 # The app's vi is linear in d^2, so its mean over all samples is its value at d = sqrt(E d^2).
 exact <- expand.grid(n = c(5, 10, 15, 20, 30, 60, 120), delta = c(.2, .5, 1, 2))

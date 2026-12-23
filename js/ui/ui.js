@@ -3050,7 +3050,7 @@ function _renderPooledPanel(ctx) {
     ? `Robust CI [${fmt(robust_ci_disp.lb)}, ${fmt(robust_ci_disp.ub)}] | SE = ${fmt(m.robustSE)} | <em>t</em>(${m.robustDf}) = ${fmt(m.robustStat)} | <em>p</em> ${fmtPval(m.robustPval)}${hBtn("cluster.robust")}<br>`
     : "";
 
-  const SMD_TYPES = new Set(["SMD","SMDH","SMD_paired","SMD1","SMD1H","SMCC"]);
+  const SMD_TYPES = new Set(["SMD","SMDH","SMD_paired","SMD1","SMCC"]);
   const cles = SMD_TYPES.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
   const clesLine = cles
     ? `CLES: ${fmt(cles.estimate)} [${fmt(cles.ci[0])}, ${fmt(cles.ci[1])}]${hBtn("pool.cles")}<br>`
@@ -3299,7 +3299,7 @@ function _renderForestAndBubbles(ctx) {
 
   // ── Report args cache ─────────────────────────────────────────────────────────
   const elProfileLikScale = document.getElementById("profileLikScale");
-  const SMD_TYPES_REP = new Set(["SMD","SMDH","SMD_paired","SMD1","SMD1H","SMCC"]);
+  const SMD_TYPES_REP = new Set(["SMD","SMDH","SMD_paired","SMD1","SMCC"]);
   const cles = SMD_TYPES_REP.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
 
   appState.reportArgs = {

@@ -1775,24 +1775,20 @@ const _profileSpecs = {
   },
 
   // ------------------------------------------------------------------ //
-  // SMD1 / SMD1H — One-sample standardized mean difference
+  // SMD1 — One-sample standardized mean difference
   //
   // Inputs: m (sample mean), sd (standard deviation), n (sample size),
   //         ref (reference value; default 0 when omitted or non-finite).
   //
-  // Both types share the same point estimate:
   //   d  = (m − ref) / sd          (raw Cohen's d, one-sample)
   //   df = n − 1
   //   J  = Γ(df/2) / (√(df/2)·Γ((df−1)/2))  exact Hedges' bias correction (hedgesJ)
   //   yi = d · J                   (bias-corrected one-sample SMD)
   //
-  // Variance differs:
-  //   SMD1:  vi = 1/n + yi²/(2·df)            Hedges (1981), p. 117: 1/ñ + δ²/(2m), with ñ = n and m = df
-  //   SMD1H: vi = J² · (1/n + d²/(2·df))      the same, also scaled by J² (as metafor's vtype "LS2")
+  //   vi = 1/n + yi²/(2·df)        Hedges (1981), p. 117: 1/ñ + δ²/(2m), with ñ = n and m = df
   //
-  // Both are below the exact variance (noncentral t), and SMD1H always more so: at n = 20 and δ = 0.5,
-  // 1.4% and 8.1% on average. SMD1H has nothing to do with unequal variances: there is one group.
-  // metafor's nearest measure is escalc("SMN"), with 2n in place of 2·df. Its "SMD1" and "SMD1H" are for
+  // This is slightly below the exact variance (noncentral t): 1.4% on average at n = 20 and δ = 0.5.
+  // metafor's nearest measure is escalc("SMN"), with 2n in place of 2·df. Its "SMD1" is for
   // two groups. See docs/benchmark-data.md, "One-sample SMD".
   "SMD1": {
     label:  "Standardized Mean Difference — one sample (SMD1)",
@@ -1823,50 +1819,6 @@ const _profileSpecs = {
       const w = [];
       if (isFinite(s.n) && s.n < 10)
         w.push(`⚠️ ${label}: small sample size (n < 10) — the variance is approximate and usually too small`);
-      return w;
-    },
-
-    exampleData: [
-      ["Study 1", 2.0, 1.0, 30, 0, "A"],
-      ["Study 2", 1.0, 1.5, 25, 0, "A"],
-      ["Study 3", 3.5, 1.2, 40, 0, "B"],
-      ["Study 4", 1.5, 2.0, 35, 0, "B"],
-      ["Study 5", 4.0, 1.0, 20, 0, ""],
-    ],
-  },
-
-  // ------------------------------------------------------------------ //
-  "SMD1H": {
-    label:  "Standardized Mean Difference — one sample, variance × J² (SMD1H)",
-    group:  "Continuous (single group)",
-    inputs: ["m", "sd", "n", "ref"],
-    compute(s) {
-      const { m, sd, n } = s;
-      const ref  = isFinite(s.ref) ? s.ref : 0;
-      const d    = (m - ref) / sd;
-      const df   = n - 1;
-      const J    = hedgesJ(df);
-      const yi   = d * J;
-      const vi_d = 1 / n + d * d / (2 * df);
-      const vi   = clampVi(J * J * vi_d);
-      return { yi, vi };
-    },
-    transform: (x) => x,
-
-    validate(s) {
-      const errors = {};
-      if (!isFinite(s.m))               errors.m  = "m must be numeric";
-      if (!isFinite(s.sd) || s.sd <= 0) errors.sd = "sd must be > 0";
-      if (!isFinite(s.n)  || s.n  <  2) errors.n  = "n must be ≥ 2";
-      return { valid: Object.keys(errors).length === 0, errors };
-    },
-
-    softWarnings(s, label) {
-      const w = [];
-      if (isFinite(s.n) && s.n < 10)
-        w.push(`⚠️ ${label}: small sample size (n < 10) — the variance is approximate and usually too small`);
-      if (isFinite(s.n) && s.n >= 100)
-        w.push(`⚠️ ${label}: large n — SMD1 and SMD1H variance differ negligibly; SMD1 is conventional`);
       return w;
     },
 

@@ -66,29 +66,24 @@ SMDH and SMD agree closely and SMD is more widely understood.</p>`,
 
       {
         id: "guide-smd1",
-        title: "Standardised Mean Difference — one sample (SMD1 / SMD1H)",
+        title: "Standardised Mean Difference — one sample (SMD1)",
         body: `<p>A one-sample standardised effect: a single group's mean compared to a
 known reference value (e.g. a population norm or test threshold), divided
 by the group's standard deviation, with Hedges' small-sample correction
-applied. SMD1 and SMD1H give the same effect, but SMD1H has a smaller
-variance.</p>
-<p><strong>Formula (both types):</strong><br>
+applied.</p>
+<p><strong>Formula:</strong><br>
 <code>d = (m − ref) / sd</code>&ensp;(raw one-sample Cohen's d)<br>
 <code>df = n − 1</code><br>
 <code>J = Γ(df/2) / (√(df/2) · Γ((df − 1)/2))</code>&ensp;(Hedges' exact small-sample correction, about 1 − 3 / (4·df − 1))<br>
 <code>yi = d · J</code>&ensp;(bias-corrected effect)</p>
 <p><strong>Variance:</strong><br>
-SMD1:&ensp;<code>vi = 1/n + yi² / (2·df)</code>&ensp;(Hedges, 1981)<br>
-SMD1H:&ensp;<code>vi = J² · (1/n + d² / (2·df))</code>&ensp;(the same, scaled by J²)</p>
-<p><strong>Which one:</strong> SMD1. Both variances are approximations that are
-too small in small studies, but SMD1 is closer to the exact variance at every
-<em>n</em>. For a true effect of 0.5 it is on average 4% too small at
-<em>n</em> = 10 and 1% at <em>n</em> = 20; SMD1H is 17% and 8% too small. For
-large <em>n</em> they are the same. The H does not stand for unequal variances
-here, as there is only one group. The default reference value is 0.</p>
+<code>vi = 1/n + yi² / (2·df)</code>&ensp;(Hedges, 1981)</p>
+<p>This is an approximation that is slightly too small in small studies. For a
+true effect of 0.5 it is on average 4% too small at <em>n</em> = 10 and 1% at
+<em>n</em> = 20. The default reference value is 0.</p>
 <p><strong>In metafor:</strong> the nearest measure is <code>SMN</code>, with
-2<em>n</em> in place of 2·df in the variance. metafor's <code>SMD1</code> and
-<code>SMD1H</code> are measures for two groups.</p>
+2<em>n</em> in place of 2·df in the variance. metafor's own <code>SMD1</code> is
+a measure for two groups.</p>
 <p><strong>When to use:</strong> A single-group study is compared to an
 external norm or known standard (e.g. checking whether a clinical sample
 deviates from a healthy-population mean). No control group is available.</p>
@@ -886,7 +881,7 @@ and upper limits of the RE confidence interval for d:</p>
 
 <h4>Applicability</h4>
 <p>Shown for standardised mean difference types: SMD, SMDH, SMD_paired,
-SMD1, SMD1H, and SMCC. Not shown for mean differences (MD), correlations,
+SMD1, and SMCC. Not shown for mean differences (MD), correlations,
 or ratio-scale effects. The formula assumes normality and equal within-group
 variances; these assumptions are inherited from the parent SMD effect size.</p>
 <p>Verified against R (<code>pnorm(RE / sqrt(2))</code>) to ≤ 0.001.</p>`,
@@ -3485,7 +3480,6 @@ export const HELP_TO_GUIDE = {
   "effect.SMD":       "guide-smd",
   "effect.SMDH":      "guide-smdh",
   "effect.SMD1":      "guide-smd1",
-  "effect.SMD1H":     "guide-smd1",
   "effect.MD":        "guide-md",
   "effect.MD_paired": "guide-md-paired",
   "effect.SMD_paired":"guide-smd-paired",

@@ -1180,61 +1180,6 @@ export const BENCHMARKS = [
   },
 
   // ----------------------------------------------------------------
-  // SMD1H — same dataset, DL
-  //   vi_SMD1H = J² * (1/n + d²/(2*(n-1))):
-  //     [0.09703, 0.04621, 0.12889, 0.03522, 0.43412]
-  //   FE = 1.220,  tau2_DL = 1.044,  I2 = 92.86%,  RE_DL = 1.886
-  // ----------------------------------------------------------------
-  {
-    name: "Synthetic – SMD1H (one-sample SMD, variance × J², DL)",
-    rBlock: "SMD1H-1",
-    type: "SMD1H",
-    tauMethod: "DL",
-    data: [
-      { label: "Study 1", m: 2.0, sd: 1.0, n: 30, ref: 0 },
-      { label: "Study 2", m: 1.0, sd: 1.5, n: 25, ref: 0 },
-      { label: "Study 3", m: 3.5, sd: 1.2, n: 40, ref: 0 },
-      { label: "Study 4", m: 1.5, sd: 2.0, n: 35, ref: 0 },
-      { label: "Study 5", m: 4.0, sd: 1.0, n: 20, ref: 0 },
-    ],
-    expected: {
-      FE:   1.220077,
-      RE:   1.886035,
-      tau2: 1.04292776,
-      I2:   92.8577,
-      yi:   [1.94775, 0.645577, 2.860154, 0.733313, 3.839641],
-      vi:   [0.09702355, 0.04619195, 0.12891856, 0.0352222, 0.43404103],
-    },
-    citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi has 2(n−1) as in Hedges (1981), metafor 2n (generate.R block SMD1H-1).",
-  },
-
-  // ----------------------------------------------------------------
-  // SMD1H — REML (same data as SMD1H-1)
-  // ----------------------------------------------------------------
-  {
-    name: "Synthetic – SMD1H (one-sample SMD, variance × J², REML)",
-    rBlock: "SMD1H-2",
-    type: "SMD1H",
-    tauMethod: "REML",
-    data: [
-      { label: "Study 1", m: 2.0, sd: 1.0, n: 30, ref: 0 },
-      { label: "Study 2", m: 1.0, sd: 1.5, n: 25, ref: 0 },
-      { label: "Study 3", m: 3.5, sd: 1.2, n: 40, ref: 0 },
-      { label: "Study 4", m: 1.5, sd: 2.0, n: 35, ref: 0 },
-      { label: "Study 5", m: 4.0, sd: 1.0, n: 20, ref: 0 },
-    ],
-    expected: {
-      FE:   1.220077,
-      RE:   1.921887,
-      tau2: 1.61104461,
-      I2:   95.2569,
-      yi:   [1.94775, 0.645577, 2.860154, 0.733313, 3.839641],
-      vi:   [0.09702355, 0.04619195, 0.12891856, 0.0352222, 0.43404103],
-    },
-    citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi has 2(n−1) as in Hedges (1981), metafor 2n (generate.R block SMD1H-2).",
-  },
-
-  // ----------------------------------------------------------------
   // IR — Synthetic incidence rate dataset (hand-computed, DL)
   // yi = log(x/t),  vi = 1/x
   // 4 studies: x=[10,25,5,20], t=[200,300,400,250].
