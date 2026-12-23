@@ -71,7 +71,7 @@ export function bisect(f, lo, hi, iters = BISECTION_ITERS) {
 }
 
 // ================= T CRITICAL =================
-// Two-tailed 95% critical value via bisection on tCDF.
+// Two-tailed critical value (95% by default) via bisection on tCDF.
 const _tCriticalCache = new Map();
 export function tCritical(df, alpha = 0.05) {
   const target = 1 - alpha / 2;
@@ -80,7 +80,8 @@ export function tCritical(df, alpha = 0.05) {
   const key = `${df}:${alpha}`;
   if (_tCriticalCache.has(key)) return _tCriticalCache.get(key);
 
-  let lo = 0, hi = 20;  // t_{0.975,1} ≈ 12.706; 20 is a safe upper bound
+  let lo = 0, hi = 20;
+  while (tCDF(hi, df) < target && hi < 1e150) { lo = hi; hi *= 2; }     // needed with few df: 63.66 for 1 df at 99%
 
   for (let i = 0; i < BISECTION_ITERS; i++) {
     const mid = (lo + hi) / 2;

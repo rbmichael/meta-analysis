@@ -6600,6 +6600,14 @@ export function runTests() {
   // df=10: t_{0.05, two-sided} = t_{0.95} ≈ 1.8125; t_{0.005, two-sided} ≈ 3.1693
   ciwChk("tCritical(10, 0.10) ≈ 1.8125", tCritical(10, 0.10), 1.8125, 5e-4);
   ciwChk("tCritical(10, 0.01) ≈ 3.1693", tCritical(10, 0.01), 3.1693, 5e-4);
+  // Large values: 1 df at 99% is beyond 20. From R: qt(1 - alpha/2, df)
+  const tAlphas = [0.1, 0.05, 0.01, 0.001];
+  for (const [df, ...values] of [
+    [0.5, 41.13600009, 164.5576735, 4113.964589, 411396.4625], [1, 6.313751515, 12.70620474, 63.65674116, 636.6192488],
+    [1.5, 3.70518082, 6.016663104, 17.82031051, 82.8474467],   [2, 2.91998558, 4.30265273, 9.924843201, 31.59905458],
+    [3, 2.353363435, 3.182446305, 5.84090931, 12.92397864],    [5, 2.015048373, 2.570581836, 4.032142984, 6.868826626],
+    [30, 1.697260887, 2.042272456, 2.749995654, 3.645958635],  [1000, 1.646378817, 1.962339081, 2.580754698, 3.300282648],
+  ]) values.forEach((v, i) => ciwChk(`tCritical(${df}, ${tAlphas[i]}) = ${v}`, tCritical(df, tAlphas[i]), v, 1e-8 * v));
   // df=∞ → normalQuantile; tCritical(1e6, 0.05) ≈ 1.96
   ciwChk("tCritical(1e6, 0.05) ≈ 1.96",  tCritical(1e6, 0.05), 1.96, 1e-3);
   // monotonicity: larger alpha → smaller critical value

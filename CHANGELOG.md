@@ -6,6 +6,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **Intervals based on the t distribution with 1 degree of freedom at 99%** were too narrow: the critical value was 20 instead of 63.66. This affects every
+  analysis that uses t with 1 df, such as Knapp-Hartung and t intervals of 2 studies, prediction intervals in Multivariate mode, and meta-regression, Egger's test and robust
+  standard errors with 1 df left. At 90% and 95%, and with 2 or more df, nothing changes.
+
 ## [1.5.0] — 2026-12-23
 
 **Results change for the analyses below. Re-run them if you used them:**
