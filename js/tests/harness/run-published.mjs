@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { PUBLISHED } from "../published.js";
 import { effectProfiles } from "../../core/profiles.js";
-import { meta, metaMH, metaPeto, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, eggerTest, petPeeseTest, tesTest, pCurve, pUniform, veveaHedges, selectionLogLik, continuousNLL, betaSelModel, halfNormalSelModel, negexpSelModel, bfgs, SELECTION_PRESETS } from "../../stats/analysis.js";
+import { meta, metaMH, metaPeto, glmm, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, eggerTest, petPeeseTest, tesTest, pCurve, pUniform, veveaHedges, selectionLogLik, continuousNLL, betaSelModel, halfNormalSelModel, negexpSelModel, bfgs, SELECTION_PRESETS } from "../../stats/analysis.js";
 import { metaRegression } from "../../stats/regression.js";
 import { tCritical } from "../../core/utils.js";
 import { trimFill } from "../../stats/trimfill.js";
@@ -53,12 +53,26 @@ const ANALYSES = {
       return { [label]: m.RE, [`SE ${label}`]: m.seRE, [`tau2 ${label}`]: m.tau2 };
     };
     const r = meta(s("stijnen_irr", "IRR"), "REML");
+    const exact = (label, unit, group, data, type) => {                       // GLMM
+      const m = glmm(s(data, type), type), f = effectProfiles[type].transform;
+      return {
+        [`GLMM ${label}${group}`]: m.RE, [`GLMM SE ${label}${group}`]: m.seRE, [`GLMM tau2 ${label}${group}`]: m.tau2, [`GLMM ${unit} tau${group}`]: Math.sqrt(m.tau2),
+        [`GLMM ${unit}${group}`]: f(m.RE), [`GLMM ${unit} lower${group}`]: f(m.ciLow), [`GLMM ${unit} upper${group}`]: f(m.ciHigh),
+      };
+    };
     return {
+      ...exact("logit", "risk", ", standard", "stijnen_ctl", "PLO"), ...exact("logit", "risk", ", treated", "stijnen_trt", "PLO"),
+      ...exact("log OR", "OR", "", "stijnen_or", "OR"), ...exact("log IRR", "IRR", "", "stijnen_irr", "IRR"),
+      ...exact("log rate", "rate", ", standard", "stijnen_rate_ctl", "IR"), ...exact("log rate", "rate", ", treated", "stijnen_rate_trt", "IR"),
       ...arm("logit, standard", "stijnen_ctl", "PLO"), ...arm("logit, treated", "stijnen_trt", "PLO"),
       ...arm("log rate, standard", "stijnen_rate_ctl", "IR"), ...arm("log rate, treated", "stijnen_rate_trt", "IR"),
       "log IRR": r.RE, "SE log IRR": r.seRE, "IRR tau": Math.sqrt(r.tau2), "IRR": exp(r.RE), "IRR lower": exp(r.ciLow), "IRR upper": exp(r.ciHigh),
     };
   },
+  jackson: s => Object.fromEntries(["pneumonia", "diarrhoea", "otitis"].flatMap(o => {
+    const m = glmm(s(`jackson_${o}`, "OR"), "OR");
+    return [[`${o} log OR`, m.RE], [`${o} SE`, m.seRE], [`${o} tau2`, m.tau2]];
+  })),
   bcg: s => {
     const d = s("bcg", "OR"), m = meta(d, "ML"), pl = meta(d, "ML", "PL");
     const g = metaRegression(d, [{ key: "ablat", type: "continuous" }], "ML");

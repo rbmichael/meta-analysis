@@ -29,7 +29,7 @@
 //     { yi: NaN, vi: NaN, se: NaN, w: 0 }  on validation failure.
 //     Callers pass these to meta(); meta() skips w=0 rows automatically.
 //
-//   Top-level analyses (meta, metaRegression, metaMH, metaPeto, meta3level,
+//   Top-level analyses (meta, metaRegression, metaMH, metaPeto, glmm, meta3level,
 //     mvMeta, goshCompute, …):
 //     { error: string, …NaN fields }  on any error.
 //     Always check `if (result.error)` first; remaining fields are NaN (not
@@ -44,13 +44,14 @@
 //   bayes.js        — export *
 //   multivariate.js — export *
 //   binary.js       — export *
+//   glmm.js         — export *
 //   pubbias.js      — export *
 //   influence.js    — export *
 //   regression.js   — export *
 //   selection.js    — export *
 //   robust.js       — export *
 //
-// Circular imports (bayes.js, regression.js, robust.js) are safe: cross-module
+// Circular imports (bayes.js, regression.js, robust.js, glmm.js) are safe: cross-module
 // calls only happen inside function bodies, never at module initialisation time.
 // =============================================================================
 
@@ -140,6 +141,7 @@ export * from "./tau2.js";
 export * from "./bayes.js";
 export * from "./multivariate.js";
 export * from "./binary.js";
+export * from "./glmm.js";
 export * from "./pubbias.js";
 export * from "./influence.js";
 export * from "./regression.js";

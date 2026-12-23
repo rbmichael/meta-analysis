@@ -3178,6 +3178,115 @@ YUQ and YUY also add 0.5 instead of excluding the study.
 
 **Prediction interval, fixed 2026-12-23.** With Knapp-Hartung it now uses the Knapp-Hartung SE, as metafor does.
 
+## GLMM
+
+`glmm()` in `js/stats/glmm.js` pools OR, IRR, PLO and IR with a generalized linear mixed model (Stijnen, Hamza & Özdemir 2010): the counts have
+their exact distribution, the true effects are normal, θᵢ ~ N(μ, τ²), and μ and τ² are fitted by maximum likelihood.
+
+| Type | Counts, given θᵢ | Stijnen | metafor |
+|---|---|---|---|
+| OR | a: noncentral hypergeometric, given a + c and the group sizes | eq. 10 | `rma.glmm(measure="OR", model="CM.EL")` |
+| IRR | x₁: binomial(x₁ + x₂, expit(θᵢ + log(t₁/t₂))) | eq. 15 | `rma.glmm(measure="IRR", model="CM.EL")` |
+| PLO | x: binomial(n, expit(θᵢ)) | eq. 7 | `rma.glmm(measure="PLO")` |
+| IR | x: Poisson(t·exp(θᵢ)) | eq. 13 | `rma.glmm(measure="IRLN")` |
+
+metafor's default for OR and IRR is another model (`UM.FS`, a fixed intercept for each study), so its results differ from the app's.
+
+### Choices
+
+- **Raw counts**, without continuity correction. They must be whole numbers.
+- **Studies without information** are left out, and do not count in k or the df: OR if there are no events, only events, or an empty group; IRR if
+  there are no events in either group. metafor does the same (`drop00`). PLO and IR studies without events are used.
+- **τ² = 0** is chosen if the likelihood is highest there. The SE of μ then comes from the information about μ alone, otherwise from the Hessian over μ
+  and τ, as in metafor. The SE therefore jumps when τ² goes to 0. Example, from the reference data (IRR, "random, k = 5"): the
+  maximum is at τ² = 0.00007 with SE 0.2548; at τ² = 0 the SE would be 0.2345. So a small τ² is not rounded to 0.
+- **FE** is the same likelihood with τ² = 0 (metafor `method="EE"`).
+- **Q** is the likelihood ratio test against the saturated model, in which each study has its own effect (metafor `QE.LRT`). metafor also gives a Wald
+  version, which is unreliable with zero cells.
+- **Intervals:** for μ, z, t with k − 1 df, or profile likelihood (over τ²). For τ² always profile likelihood; the intervals for I² and H² follow from it.
+  With two maxima the values that are not rejected can be in two pieces; the interval then runs from the lowest to the highest one, so it includes the gap.
+  A limit is ±∞ if the likelihood never falls far enough. That can happen if in every study the
+  count is at one end of its range, for example all events in one group. It is also ±∞ if it would need τ above 100, where the search ends.
+- **I²** = τ²/(τ² + ṽ), with ṽ the typical variance calculated from yᵢ and vᵢ of the studies used, as in metafor. Only here the continuity correction plays a part.
+- **Prediction interval:** as in `meta()`: normal with the normal method, otherwise t with k − 1 df, and none for k = 2.
+- **No estimate:** fewer than 2 studies with information, or μ infinite because every study is at the same end of its range (no events in one
+  group anywhere). If every study is at an end, but not the same one, the likelihood often keeps rising with τ²: `convergence.converged` is then false,
+  and the numbers have no meaning.
+
+### Numerical integration
+
+Adaptive Gauss-Hermite with 30 points, centred at the highest point of the integrand and scaled by its curvature. Compared with integration on a dense grid,
+the log-likelihood of one study is off by at most 3e-10 if τ ≤ 1 or if the integrand's SD is below 0.3, whatever the counts. For wide integrands
+30 points are not enough: one that is one-sided, because a study has few events, is off by 6e-7 at τ = 2, 5e-5 at τ = 3 and 3e-3 at τ = 5. There the app uses Gauss-Legendre with 20
+points on each of a number of intervals, short near the highest point and where the likelihood of the study levels off, longer further away: about 160 points in all,
+with an error below 1e-10 up to τ = 100. This matters: for x = (0, 3, 20, 7, 0, 25, 11), n = (30, 28, 20, 25, 18, 25, 40), exact
+integration and the app give μ = −0.73043, SE 2.42125, τ² = 34.3460; 25 points give −0.73019, 2.41551 and 34.1846.
+
+The first and second derivatives with respect to μ and τ come from the same points, so the SE does not depend on the steps of a numerical
+derivative. For a study that is precise compared with τ they are calculated from the moments of θᵢ instead of those of the score: with 1e8 events the latter
+lose all their digits. For each τ the log-likelihood is concave in μ, so the best μ is found by Newton's method. Over τ there can be several maxima. The search
+goes through a grid, from below the smallest standard error of a study to 100 in steps of 50%, and refines each maximum between two points. It does not stop where the
+likelihood is low, because several large studies that agree and small ones that do not give a maximum near τ = 0, a deep valley, and a higher maximum. It stops early only when
+no larger τ can matter: the likelihood of a study is at most A/(τ√(2π)), with A the area under it as a function of θ.
+
+The limits of the profile interval for μ are searched outwards from the outermost point (μ̂(τ), τ) that is not rejected. That is enough to find all pieces: for a given τ
+the log-likelihood is concave in μ, so each piece of the region in (μ, τ) contains such a point.
+
+For OR the sum over all possible tables is taken in steps of half its SD if that SD is above 60, which is exact to 13 digits for a smooth bell shape. The time then does not
+depend on the counts. Measured in Node, the fit and the extra time for the profile interval of μ: about 25 + 45 ms for BCG (OR, k = 13), 40 + 40 ms for the infarctions in `dat.nissen2007` (OR, k = 42), 5 + 10 ms for the IRR of `dat.nielweise2008`, and 70 + 150 ms for 5 studies with 1e8 people per arm (OR).
+
+### Comparison with R
+
+`scripts/crosscheck_glmm.R` writes `js/tests/crosscheck_glmm.json`: 62 datasets and 27 subsets of them (subgroups, or one study left out), each fitted by metafor and by an independent maximisation of the same
+likelihood in R (`ml`). `js/tests/harness/crosscheck-glmm.mjs` (part of `run-crosscheck.mjs`) compares the app with both. Largest differences:
+
+| | OR | IRR | PLO | IR | tolerance |
+|---|---|---|---|---|---|
+| μ, against `ml` | 4e-10 | 3e-8 | 1e-6 | 1e-7 | 2e-6 |
+| SE, relative, against `ml` | 9e-9 | 2e-5 | 3e-6 | 2e-7 | 2e-5 |
+| τ², relative (absolute if below 0.1), against `ml` | 2e-9 | 5e-7 | 5e-6 | 3e-7 | 1e-5 (1e-6) |
+| Q, relative | 5e-12 | 4e-13 | 2e-13 | 2e-13 | 1e-8 |
+| μ, against metafor | 2e-6 | 3e-8 | 1e-6 | 4e-8 | 1e-4 |
+| SE, relative, against metafor | 4e-4 | 2e-5 | 3e-6 | 8e-7 | 1e-3 |
+| Profile limits of μ | 4e-7 | 2e-4 | 6e-5 | 5e-6 | 5e-4 |
+| Profile limits of τ², relative | 1e-4 | 2e-4 | 6e-4 | 5e-5 | 1e-3 |
+
+The larger differences in the profile limits are lme4's: it has at most 25 quadrature points. Where τ² is about 30 or more, the limits are also compared
+with exact integration, and agree to 7 digits.
+
+`node scripts/glmm_robustness.mjs` (not part of the test suite, about 15 minutes) fits 1000 random datasets: two thirds with rare events, one third with 1 to 8 large studies that agree
+and small ones. It looks for a higher likelihood on a grid, and for values outside the profile interval of μ that should be inside, with the likelihood calculated in
+another way. With seed 1: 951 have an estimate and SE, 20 an infinite estimate, 14 fewer than 2 studies with information, and 15
+(OR and IRR) are reported as not converged, because τ grows without end. In all 951 the grid agreed with the app: its highest log-likelihood was never higher by more than 1e-7, and
+at the limits of μ the log-likelihood was within 2e-6 of the value it must have. In 10 the interval has a gap. Seeds 2 and 3 gave no errors either.
+In 18 datasets the profile interval is more than 6 times as wide as the Wald interval: when large studies dominate and τ² = 0, the SE says
+nothing about the uncertainty in τ².
+
+### Where metafor's results differ (5.2.1, with lme4 2.1.0)
+
+- **OR, the fit stops** with an error, usually "did not achieve convergence", in 5 of the 18 OR datasets, all with τ² = 0.
+- **OR, wrong standard errors.** metafor takes a numerical Hessian in very small steps (it halves them 15 times), so small that the error of the integrals counts.
+  Example: 0.00012 instead of 0.352 ("double zeros left out"), and 0.152 instead of 0.146 ("random, k = 20"). With
+  `control = list(hessianCtrl = list(r = 4), intCtrl = list(rel.tol = 1e-9))` metafor gives the app's SEs. Jackson et al. 2018 (section 6.4) also report unreliable SEs with this model, most of them far too small.
+- **τ² = 0:** metafor stops slightly above it (up to about 1e-4).
+- **Two maxima.** With one very precise study the likelihood can have one at τ² = 0 and another above it. For PLO with
+  x = (6000, 17, 15, 12, 13, 23), n = (20000, 34, 27, 40, 61, 70) metafor gives μ = −0.652, τ² = 0.127; the log-likelihood is 0.59 higher at τ² = 0, μ = −0.845, which the app gives.
+- **Log-likelihood and AIC** of `rma.glmm()` are wrong for IRR, PLO and IR with these versions: −29.58 for the control groups of `dat.nielweise2007`; `glmer()` itself and
+  direct integration give −48.23. The estimates are right.
+- **k = 2:** metafor gives a prediction interval, the app does not.
+
+### Published results
+
+The GLMM results in Tables II, III, VII and VIII of Stijnen et al. 2010 and those of model 7 in Table 4 of Jackson et al. 2018 are part of
+`js/tests/published.js`; differences are in `docs/published-results.md`. For Jackson's outcome 4 (otitis media) the paper has −0.793 with τ² = 0.001, the app
+−0.798 with τ² = 0. The log-likelihood is −4.33273 at the app's values and −4.33584 at the printed ones (calculated in R with metafor's own
+likelihood). The authors had loosened the optimizer's tolerance to 1e-4 to make it converge (section 5.2); with those settings metafor now stops
+at −0.801.
+Stijnen's P-values for heterogeneity are not compared. For the hypergeometric model (0.06) a likelihood ratio test of τ² = 0 against χ²(1) fits (0.063), but for the
+binomial approximation in the same table (0.11) it does not (0.094), so it is not clear which test they are.
+
+---
+
 ## Analyses without entries in benchmarks.js
 
 The GOSH plot has no complete R comparison. The Bayesian analysis has no entry in `js/tests/benchmarks.js`, but is compared with `bayesmeta` in the cross-check.

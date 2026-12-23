@@ -53,8 +53,8 @@ export const PUBLISHED = [
     },
   },
   {
-    id: "stijnen", covers: "PLO, IR, IRR, REML, zero events",
-    source: "Stijnen, Hamza & Ozdemir 2010, Stat Med 29:3046", where: "Tables II, VII and VIII",
+    id: "stijnen", covers: "PLO, IR, IRR, REML, zero events; GLMM for PLO, OR, IR, IRR",
+    source: "Stijnen, Hamza & Ozdemir 2010, Stat Med 29:3046", where: "Tables II, III, VII and VIII",
     url: "https://doi.org/10.1002/sim.4040",
     printed: {
       "logit, standard": "-3.30", "SE logit, standard": "0.24", "tau2 logit, standard": "0.663",
@@ -62,9 +62,38 @@ export const PUBLISHED = [
       "log rate, standard": "1.468", "SE log rate, standard": "0.243", "tau2 log rate, standard": "0.370",
       "log rate, treated": "0.981", "SE log rate, treated": "0.326", "tau2 log rate, treated": "0.639",
       "log IRR": "-0.396", "IRR": "0.67", "IRR lower": "0.43", "IRR tau": "0.31",
+      // GLMM: "BN" in Tables II and VIII, "HN" in Table III, "PN" in Table VII
+      "GLMM logit, standard": "-3.50", "GLMM SE logit, standard": "0.26", "GLMM tau2 logit, standard": "0.81",
+      "GLMM risk, standard": "0.029", "GLMM risk lower, standard": "0.018", "GLMM risk upper, standard": "0.048",
+      "GLMM logit, treated": "-4.81", "GLMM SE logit, treated": "0.36", "GLMM tau2 logit, treated": "0.83",
+      "GLMM risk, treated": "0.008", "GLMM risk lower, treated": "0.004", "GLMM risk upper, treated": "0.016",
+      "GLMM log OR": "-1.353", "GLMM SE log OR": "0.351", "GLMM OR lower": "0.13", "GLMM OR upper": "0.51", "GLMM OR tau": "0.83",
+      "GLMM log rate, standard": "1.401", "GLMM SE log rate, standard": "0.231",
+      "GLMM rate, standard": "4.06", "GLMM rate lower, standard": "2.58", "GLMM rate upper, standard": "6.38",
+      "GLMM SE log rate, treated": "0.330", "GLMM tau2 log rate, treated": "0.654", "GLMM rate, treated": "2.34", "GLMM rate upper, treated": "4.47",
+      "GLMM log IRR": "-0.476", "GLMM SE log IRR": "0.238", "GLMM IRR": "0.62", "GLMM IRR lower": "0.39", "GLMM IRR upper": "0.99", "GLMM IRR tau": "0.35",
     },
-    differs: { "SE log IRR": { printed: "0.223", key: "se" }, "IRR upper": { printed: "1.04", key: "upper" } },
-    note: "metafor gives the app's values; cause unknown",
+    differs: {
+      "SE log IRR": { printed: "0.223", key: "se" }, "IRR upper": { printed: "1.04", key: "upper" },
+      "GLMM OR": { printed: "0.25", key: "or" }, "GLMM tau2 log rate, standard": { printed: "0.316", key: "tau2" },
+      "GLMM log rate, treated": { printed: "0.850", key: "rate" }, "GLMM rate lower, treated": { printed: "1.23", key: "rateLo" },
+    },
+    note: "metafor gives the app's values; the OR (0.258) and τ² (0.3165) were probably cut off, the other causes are unknown",
+  },
+  {
+    id: "jackson", covers: "GLMM for OR, few events, no events in one study",
+    source: "Jackson et al. 2018, Stat Med 37:1059 (antibiotics for children with measles)", where: "Table 4, model 7",
+    url: "https://doi.org/10.1002/sim.7588",
+    printed: {
+      "pneumonia log OR": "-1.143", "pneumonia SE": "0.888",
+      "diarrhoea log OR": "-0.635", "diarrhoea SE": "0.416", "diarrhoea tau2": "0.099",
+      "otitis SE": "0.395",
+    },
+    differs: {
+      "pneumonia tau2": { printed: "4.341", key: "tau2" },
+      "otitis log OR": { printed: "-0.793", key: "est" }, "otitis tau2": { printed: "0.001", key: "zero" },
+    },
+    note: "metafor gives the app's values; pneumonia: τ² is 4.3416, cut off; otitis: the authors loosened the optimizer's tolerance to 1e-4, and the likelihood is higher at the app's values",
   },
   {
     id: "bcg", covers: "OR, ML, profile likelihood CI, meta-regression",

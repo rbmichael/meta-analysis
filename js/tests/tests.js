@@ -1,12 +1,12 @@
 import { round, transformEffect, chiSquareCDF, chiSquareQuantile, parseCounts, bivariateNormalCDF, normalQuantile, tCritical, fCDF, fTailP, normalCDF, tCDF, logGamma } from "../core/utils.js";
 import { validateStudy, effectProfiles } from "../core/profiles.js";
 import { MIN_VAR } from "../core/constants.js";
-import { GL20_X, GL20_W } from "../core/quadrature.js";
+import { GL20_X, GL20_W, GH30_X, GH30_W } from "../core/quadrature.js";
 import { continuousNLL } from "../stats/selection.js";
 import { msgMinVarClamp } from "../ui/ui-warnings.js";
 import { BENCHMARKS, PUB_BIAS_BENCHMARKS, INFLUENCE_BENCHMARKS, META_REGRESSION_BENCHMARKS, VH_BENCHMARKS, MH_BENCHMARKS, CLUSTER_BENCHMARKS, RVE_BENCHMARKS, RVE_MOM_BENCHMARKS, THREE_LEVEL_BENCHMARKS, LS_BENCHMARKS, CONTRAST_BENCHMARKS, INTERACTION_BENCHMARKS, HALFNORM_BENCHMARKS, POWER_BENCHMARKS, NEGEXP_BENCHMARKS, BETA_BENCHMARKS, PERM_BENCHMARKS, TRIMFILL_BENCHMARKS, CUMULATIVE_BENCHMARKS, HC_BENCHMARKS, WAAP_BENCHMARKS, PCURVE_BENCHMARKS, PUNIFORM_BENCHMARKS } from "./benchmarks.js";
 import { permTestSync, permPval } from "../stats/perm.js";
-import { compute, meta, metaMH, metaPeto, robustMeta, sandwichVar, robustWlsResult, metaRegression, testContrast, tau2_HS, tau2_HE, tau2_ML, tau2_REML, tau2_SJ, beggTest, eggerTest, fatPetTest, petPeeseTest, failSafeN, tesTest, heterogeneityCIs, cumulativeMeta, influenceDiagnostics, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, leaveOneOut, baujat, blupMeta, pCurve, pUniform, estimatorComparison, subgroupAnalysis, logLik, bfgs, selIntervalProbs, selIntervalIdx, selectionLogLik, SEL_CUTS_ONE_SIDED, SEL_CUTS_TWO_SIDED, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, profileLikCI, bayesMeta, priorSensitivity, rvePooled, meta3level, lsModel, adjustPvals, henmiCopas, waapWls, clES, vcalc, mvMeta, validStudies } from "../stats/analysis.js";
+import { compute, meta, metaMH, metaPeto, glmm, glmmLogLik, robustMeta, sandwichVar, robustWlsResult, metaRegression, testContrast, tau2_HS, tau2_HE, tau2_ML, tau2_REML, tau2_SJ, beggTest, eggerTest, fatPetTest, petPeeseTest, failSafeN, tesTest, heterogeneityCIs, cumulativeMeta, influenceDiagnostics, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, leaveOneOut, baujat, blupMeta, pCurve, pUniform, estimatorComparison, subgroupAnalysis, logLik, bfgs, selIntervalProbs, selIntervalIdx, selectionLogLik, SEL_CUTS_ONE_SIDED, SEL_CUTS_TWO_SIDED, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, profileLikCI, bayesMeta, priorSensitivity, rvePooled, meta3level, lsModel, adjustPvals, henmiCopas, waapWls, clES, vcalc, mvMeta, validStudies } from "../stats/analysis.js";
 import { trimFill } from "../stats/trimfill.js";
 import { getProfile } from "../core/profiles.js";
 import { parseCSV, detectCsvFormat, parseNumberWithDecimal } from "../io/csv.js";
@@ -5309,6 +5309,9 @@ export function runTests() {
   const { chkTrue: quadTrue } = makeChk(() => { quadPass = false; });
   const powerError = n => Math.abs(GL20_X.reduce((sum, x, i) => sum + GL20_W[i] * x ** n, 0) - 2 / (n + 1));
   quadTrue("20-point rule is exact for x^0, x^2, … x^38", Array.from({ length: 20 }, (_, i) => 2 * i).every(n => powerError(n) < 1e-14));
+  // ∫ x^(2m) exp(−x²) dx = √π · ½ · 1½ · … · (m − ½)
+  const hermiteError = m => { let exact = Math.sqrt(Math.PI); for (let i = 1; i <= m; i++) exact *= i - 0.5; return Math.abs(GH30_X.reduce((sum, x, i) => sum + GH30_W[i] * x ** (2 * m), 0) / exact - 1); };
+  quadTrue("30-point Hermite rule is exact for x^0, x^2, … x^58", Array.from({ length: 30 }, (_, m) => m).every(m => hermiteError(m) < 1e-13));
   for (const [type, none] of [["halfnorm", [0]], ["negexp", [0]], ["power", [0]], ["beta", [1, 1]]])
     for (const sides of [1, 2]) {                    // without selection E[w] = 1, whatever μ and τ²
       const nll = continuousNLL([0.3], [0.04], sides, type);
@@ -6369,6 +6372,107 @@ export function runTests() {
   }
 
   console.log(mhPass ? "\n✅ ALL MANTEL-HAENSZEL AND PETO TESTS PASSED" : "\n❌ SOME MANTEL-HAENSZEL AND PETO TESTS FAILED");
+
+  // ===== GLMM TESTS =====
+  // Properties and special cases. Results on ordinary data are compared with R in crosscheck-glmm.mjs.
+  console.log("\n===== GLMM TESTS =====\n");
+  let glmmPass = true;
+  {
+    const { chk: gchk, chkTrue: gTrue, chkExact: gExact } = makeChk(() => { glmmPass = false; });
+    const fit = (type, rows, ciMethod, alpha) => glmm(rows.map(r => compute(r, type)), type, ciMethod, alpha);
+    const or = (...rows) => rows.map(([a, b, c, d]) => ({ a, b, c, d })), plo = (x, n) => x.map((v, i) => ({ x: v, n: n[i] }));
+    const irr = (...rows) => rows.map(([x1, t1, x2, t2]) => ({ x1, t1, x2, t2 }));
+    const few = or([3, 97, 12, 88], [12, 48, 6, 54], [0, 80, 4, 76], [2, 148, 4, 146], [14, 46, 5, 55]);
+    const close = (a, b, tol = 1e-8) => (Number.isNaN(a) && Number.isNaN(b)) || a === b || Math.abs(a - b) < tol;
+
+    // --- Shape of the result ---
+    const g = fit("OR", few), m = meta(few.map(r => compute(r, "OR")), "ML");
+    gTrue("has every field of meta(), of the same type", Object.keys(m).every(f => typeof g[f] === typeof m[f] && Array.isArray(g[f]) === Array.isArray(m[f])));
+    gTrue("isGLMM, k, kLeftOut; no weights", g.isGLMM === true && g.k === 5 && g.kLeftOut === 0 && !Object.keys(g).some(f => /weight/i.test(f)));
+    const studies = few.map(r => compute(r, "OR"));
+    gTrue("same array: result from the memo; another CI method or level: another result",
+      glmm(studies, "OR") === glmm(studies, "OR") && glmm(studies, "OR", "t").ciLow < glmm(studies, "OR").ciLow && glmm(studies, "OR", "normal", 0.01).ciLow < glmm(studies, "OR").ciLow);
+    const both = plo([3, 9, 2], [40, 60, 50]).map(r => ({ ...compute(r, "PLO"), t: r.n }));
+    gTrue("one array, two types: two results", glmm(both, "IR").RE < glmm(both, "PLO").RE);
+    const pl = fit("OR", few, "PL"), t = fit("OR", few, "t");
+    gTrue("PL: other limits, same estimate and Wald test", pl.ciLow !== g.ciLow && pl.RE === g.RE && pl.pval === g.pval && pl.dist === "z");
+    gTrue("CI for τ² does not depend on the CI method", close(pl.tauCI[1], g.tauCI[1]) && close(t.tauCI[1], g.tauCI[1]));
+    for (const [side, x] of [["lower", pl.ciLow], ["upper", pl.ciHigh]]) {      // from its definition: the best τ on a fine grid
+      const best = Math.max(...Array.from({ length: 3000 }, (_, i) => glmmLogLik(studies, "OR", x, (i / 1000) ** 2)));
+      gchk(`PL ${side} limit: 2 × difference in log-likelihood`, 2 * (glmmLogLik(studies, "OR", pl.RE, pl.tau2) - best), chiSquareQuantile(0.95, 1), 1e-5);
+    }
+
+    // --- Symmetry ---
+    const swapped = fit("OR", few.map(({ a, b, c, d }) => ({ a: c, b: d, c: a, d: b })), "PL"), outcome = fit("OR", few.map(({ a, b, c, d }) => ({ a: b, b: a, c: d, d: c })), "PL");
+    for (const [what, o] of [["arms", swapped], ["events and non-events", outcome]])
+      gTrue(`OR: swapping ${what} flips the sign`, close(o.RE, -pl.RE) && close(o.seRE, pl.seRE) && close(o.tau2, pl.tau2) && close(o.Q, pl.Q) && close(o.ciLow, -pl.ciHigh, 1e-6) && close(o.tauCI[1], pl.tauCI[1], 1e-6));
+    const rates = irr([0, 1.2, 4, 1.1], [2, 3.4, 6, 3.5], [5, 5.1, 1, 4.8], [3, 1.7, 7, 1.6]), back = fit("IRR", rates.map(({ x1, t1, x2, t2 }) => ({ x1: x2, t1: t2, x2: x1, t2: t1 }))), rate = fit("IRR", rates);
+    gTrue("IRR: swapping arms flips the sign", close(back.RE, -rate.RE) && close(back.seRE, rate.seRE) && close(back.tau2, rate.tau2));
+    const p = fit("PLO", plo([0, 3, 9, 7], [12, 28, 9, 25])), q = fit("PLO", plo([12, 25, 0, 18], [12, 28, 9, 25]));
+    gTrue("PLO: counting non-events flips the sign", close(p.RE, -q.RE) && close(p.seRE, q.seRE) && close(p.tau2, q.tau2));
+
+    // --- Studies without information, and invalid ones ---
+    const more = fit("OR", [...few, ...or([0, 50, 0, 60], [20, 0, 30, 0], [0, 0, 5, 20])]);
+    gTrue("OR: no events, only events, or an empty group: left out, nothing else changes", more.k === 5 && more.kLeftOut === 3 && more.df === 4 && close(more.RE, g.RE) && close(more.seRE, g.seRE) && close(more.I2, g.I2) && close(more.tauCI[1], g.tauCI[1]));
+    const noEvents = fit("IRR", [...rates, { x1: 0, t1: 9, x2: 0, t2: 8 }]);
+    gTrue("IRR: no events in either group: left out", noEvents.k === 4 && noEvents.kLeftOut === 1 && close(noEvents.RE, rate.RE) && close(noEvents.I2, rate.I2));
+    const zeros = plo([0, 1, 0, 3], [40, 50, 60, 70]);
+    gTrue("PLO and IR: studies without events are used", fit("PLO", zeros).k === 4 && fit("PLO", zeros).kLeftOut === 0 && fit("IR", zeros.map(({ x, n }) => ({ x, t: n }))).k === 4);
+    const invalid = fit("PLO", [...plo([3, 9, 2], [40, 60, 50]), { x: 5, n: 3 }]);
+    gTrue("a study that failed validation is neither used nor counted as left out", invalid.k === 3 && invalid.kLeftOut === 0);
+    gTrue("yi and vi, which contain the continuity correction, do not enter the fit", (r => r.RE === g.RE && r.seRE === g.seRE && r.tau2 === g.tau2)(glmm(studies.map(s => ({ ...s, yi: 1, vi: 1 })), "OR")));
+
+    // --- No estimate ---
+    const errors = {
+      "k = 0": glmm([], "OR"), "k = 1": fit("OR", or([3, 97, 12, 88])), "one study with information": fit("OR", or([3, 97, 12, 88], [0, 50, 0, 50])),
+      "no events in arm 1": fit("OR", or([0, 97, 12, 88], [0, 30, 2, 40])), "no events in arm 2": fit("IRR", irr([3, 10, 0, 10], [1, 10, 0, 12])),
+      "PLO, no events": fit("PLO", plo([0, 0, 0], [10, 20, 30])), "PLO, only events": fit("PLO", plo([10, 20], [10, 20])), "IR, no events": fit("IR", [{ x: 0, t: 10 }, { x: 0, t: 20 }]),
+      "other type": glmm([compute({ yi: 1, vi: 1 }, "GENERIC"), compute({ yi: 2, vi: 1 }, "GENERIC")], "GENERIC"), "no counts": glmm([{ yi: 1, vi: 1 }, { yi: 2, vi: 1 }], "OR"),
+      "not whole numbers": fit("OR", or([3.5, 97, 12, 88], [2, 30, 2, 40])), "Knapp-Hartung": fit("OR", few, "KH"),
+    };
+    for (const [what, e] of Object.entries(errors))
+      gTrue(`${what}: error, all other fields NaN`, typeof e.error === "string" && e.isGLMM && Object.keys(m).every(f => f in e) && [e.RE, e.seRE, e.FE, e.tau2, e.Q, e.pval, e.ciLow, ...e.tauCI, ...e.I2CI, ...e.H2CI].every(Number.isNaN));
+    gTrue("infinite estimate: the message says so", errors["no events in arm 1"].error.includes("infinite") && errors["PLO, only events"].error.includes("infinite"));
+
+    // --- Limits of what can be estimated ---
+    const ends = fit("PLO", plo([0, 10, 0, 12], [12, 10, 9, 12]), "PL");
+    gTrue("τ² grows without end: not converged, no finite limits", ends.convergence.converged === false && ends.convergence.reason === "tau_range" && ends.ciLow === -Infinity && ends.ciHigh === Infinity && ends.tauCI[1] === Infinity && ends.I2CI[1] === 100 && ends.H2CI[1] === Infinity);
+    const wide = fit("OR", or([0, 40, 8, 32], [9, 31, 0, 40], [4, 36, 5, 35]), "PL", 0.01);
+    gTrue("PL limit that needs τ > 100: ±∞, not the value for τ = 100", wide.convergence.converged && wide.ciLow === -Infinity && wide.ciHigh === Infinity);
+    gTrue("k = 2: estimate, no prediction interval", (r => r.RE < 0 && r.seRE > 0 && r.df === 1 && Number.isNaN(r.predLow))(fit("OR", few.slice(0, 2).map((r, i) => i ? { a: 5, b: 95, c: 22, d: 78 } : r))));
+    // Data in which the likelihood is exactly flat at τ² = 0, or for every τ²: rounding errors must not decide
+    const flat = fit("PLO", plo([1, 3], [4, 4])), single = fit("PLO", plo([1, 0, 1, 0], [1, 1, 1, 1]));
+    gTrue("flat likelihood: τ² = 0", flat.tau2 === 0 && flat.tau2Boundary && single.tau2 === 0 && single.tauCI[1] === Infinity);
+    gchk("flat likelihood: SE = 1/√(Σn/4)", flat.seRE, Math.SQRT1_2, 1e-12); gchk("one person per study: SE", single.seRE, 1, 1e-12);
+
+    // --- Two maxima of the likelihood, large counts: values from R (maximise() in scripts/crosscheck_glmm.R) ---
+    const A = fit("PLO", plo([6000, 17, 15, 12, 13, 23], [20000, 34, 27, 40, 61, 70])), B = fit("PLO", plo([6000, 16, 38, 30, 14], [20000, 37, 79, 51, 74]));
+    gExact("two maxima, the one at 0 is higher (metafor finds the other, τ² = 0.127)", A.tau2, 0);
+    gchk("  μ", A.RE, -0.84485126, 1e-6); gchk("  SE", A.seRE, 0.01533411, 1e-6);
+    gchk("two maxima, the one above 0 is higher: τ²", B.tau2, 0.32234409, 1e-6); gchk("  μ", B.RE, -0.4767461, 1e-6); gchk("  SE", B.seRE, 0.27711499, 1e-6);
+    // Several precise studies that agree, and small ones that do not: a maximum near τ² = 0 and, after a deep valley, a higher one. Expected values
+    // from R by brute force: dpois() or dbinom() summed over a grid of true effects, for 250 values of τ
+    const ten = (n, v) => Array(n).fill(v);
+    for (const [what, r, mu, se, tau2, lo, hi] of [
+      ["IR", fit("IR", [...ten(8, { x: 1e6, t: 1e6 }), ...ten(8, { x: 30, t: 5 })], "PL"), 0.86842128, 0.22205549, 0.77098076, 0.4099648, 1.3350946],
+      ["PLO", fit("PLO", plo([1003210, 998760, 1000450, 1001100, 999300, 1000020, 1000500, 999900, 20, 21, 22, 20], [...ten(8, 1e7), ...ten(4, 50)]), "PL"), -1.62920464, 0.24194423, 0.67117066, -2.1327965, -1.0986647],
+      // Here the values of μ in the interval are in two pieces, with a gap between −1.66 and −1.54
+      ["two pieces", fit("PLO", plo([18071, 17875, 10, 3, 9, 16, 12, 5], [...ten(2, 1e5), ...ten(6, 74)]), "PL"), -1.51901729, 0.00581877, 0, -2.0104378, -1.5045013],
+    ]) {
+      gchk(`deep valley, ${what}: μ`, r.RE, mu, 1e-6); gchk("  SE", r.seRE, se, 1e-6); gchk("  τ²", r.tau2, tau2, 1e-6);
+      gchk("  lower limit", r.ciLow, lo, 1e-6); gchk("  upper limit", r.ciHigh, hi, 1e-6);
+    }
+    const big = {
+      PLO: [fit("PLO", plo([5000, 48000, 120000], [100000, 500000, 1000000])), -2.3929289, 0.23261036, 0.16224166],
+      IRR: [fit("IRR", irr([5000, 100000, 5200, 99200], [48000, 500000, 50500, 499500], [120000, 1000000, 121000, 1000000])), -0.03313748, 0.01283491, 0.00038159],
+      OR:  [fit("OR", or([500, 9500, 620, 9300], [4800, 45200, 5050, 44900], [2000, 8000, 2300, 7900])), -0.13084766, 0.04187752, 0.00327139],
+    };
+    for (const [type, [r, mu, se, tau2]] of Object.entries(big)) { gchk(`large counts, ${type}: μ`, r.RE, mu, 1e-6); gchk("  SE", r.seRE, se, 1e-6); gchk("  τ²", r.tau2, tau2, 1e-6); }
+    // So large that rounding errors matter: l″ and the variance of l′ nearly cancel. From R: binomial likelihood, integrated with integrate(), optim()
+    const huge = fit("PLO", plo([14211, 326, 361110763, 1144940, 94, 28909224], [37501, 398, 473196023, 1147834, 15053704, 40452220]));
+    gchk("hundreds of millions of events: μ", huge.RE, -0.4826737, 1e-5); gchk("  SE", huge.seRE, 2.2535055, 1e-5); gchk("  τ²", huge.tau2, 30.4650503, 1e-5);
+  }
+  console.log(glmmPass ? "\n✅ ALL GLMM TESTS PASSED" : "\n❌ SOME GLMM TESTS FAILED");
 
   // ===== CLUSTER-ROBUST SE TESTS =====
   console.log("\n===== CLUSTER-ROBUST SE TESTS =====\n");

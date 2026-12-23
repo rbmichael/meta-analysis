@@ -4,7 +4,7 @@
 #   Rscript scripts/published.R      writes js/tests/published_data.json
 #
 # The study data come from the packages metadat, robumeta and puniform, or are copied from the
-# paper where noted (Carter et al. 2015: scripts/carter2015.csv), or are the authors' own file (scripts/holgado2020.csv). The results printed in each
+# paper where noted (Carter et al. 2015: scripts/carter2015.csv; Jackson et al. 2018: below), or are the authors' own file (scripts/holgado2020.csv). The results printed in each
 # paper are typed by hand in js/tests/published.js, and js/tests/harness/run-published.mjs
 # compares the app with them. Sources and known differences: docs/published-results.md
 #
@@ -74,6 +74,11 @@ francis <- as.data.frame(matrix(c(39,39,.453, 33,34,.498, 28,28,.644, 44,44,.526
   30,30,.175, 30,30,.182, 20,20,.339, 40,40,.245, 27,32,.320, 97,68,.307, 25,29,.659, 30,30,-.403, 30,30,.000, 30,30,.711),
   ncol = 3, byrow = TRUE))
 francis <- with(francis, data.frame(yi = V3, vi = 1 / V1 + 1 / V2))
+# Jackson et al. 2018, Table 3: outcomes 1, 2 and 4 (antibiotic: event, no event; no antibiotic: event, no event)
+cells <- function(...) setNames(as.data.frame(matrix(c(...), ncol = 4, byrow = TRUE)), c("a", "b", "c", "d"))
+jackson_pneumonia <- cells(1,155,12,69, 0,89,3,40, 1,43,6,32, 13,64,27,53, 2,157,5,165, 4,43,6,43, 6,76,0,148)
+jackson_diarrhoea <- cells(5,45,12,38, 2,42,5,32, 8,151,7,163, 0,175,1,80)
+jackson_otitis    <- cells(3,57,7,52, 1,43,2,35, 0,195,0,180, 5,154,12,158, 1,85,0,38)
 stopifnot(nrow(francis) == 18, nrow(carter) == 118, nrow(depletion) == 116)
 
 out <- list(
@@ -93,6 +98,8 @@ out <- list(
   stijnen_trt    = pick(nw7, x = "ai", n = "n1i"),
   stijnen_rate_ctl = transform(pick(nw8, x = "x2i", t = "t2i"), t = t / 1000),   # per 1000 catheter days
   stijnen_rate_trt = transform(pick(nw8, x = "x1i", t = "t1i"), t = t / 1000),
+  stijnen_or     = tab(nw7, "ai", "n1i", "ci", "n2i"),
+  jackson_pneumonia = jackson_pneumonia, jackson_diarrhoea = jackson_diarrhoea, jackson_otitis = jackson_otitis,
   stijnen_irr    = pick(nw8, x1 = "x1i", t1 = "t1i", x2 = "x2i", t2 = "t2i"),
   bcg            = pick(dat.colditz1994, a = "tpos", b = "tneg", c = "cpos", d = "cneg", ablat = "ablat"),
   diuretics      = tab(dat.collins1985b, "pre.xti", "pre.nti", "pre.xci", "pre.nci"),
@@ -140,14 +147,21 @@ pre_mh  <- rma.mh(ai = a, bi = b, ci = c, di = d, data = out$preston, measure = 
 pre_iv  <- rma(measure = "OR", ai = a, bi = b, ci = c, di = d, data = out$preston, method = "EE")
 pre_sel <- function(type) { s <- selmodel(pre_iv, type = type, alternative = "less")
   list(or = exp(s$b[1]), lower = exp(s$ci.lb), upper = exp(s$ci.ub), se = s$se.delta) }
+# GLMMs. For the odds ratio metafor needs BiasedUrn, for the rates lme4. For Jackson's otitis data metafor's ML fit does not converge with its default
+# optimizer; others stop at tau2 = 3e-5, with the same likelihood as tau2 = 0, which is the equal-effects model
+glmm_or <- function(d, ...) rma.glmm(measure = "OR", model = "CM.EL", ai = a, bi = b, ci = c, di = d, data = d, ...)
+glmm_ir <- function(d) rma.glmm(measure = "IRLN", xi = x, ti = t, data = d, nAGQ = 25, control = list(glmerCtrl = list(optimizer = "bobyqa", tolPwrss = 1e-10, optCtrl = list(rhobeg = .2, rhoend = 1e-8))))
+rate_trt <- glmm_ir(out$stijnen_rate_trt); otitis <- glmm_or(out$jackson_otitis, method = "EE")
 independent <- list(
+  jackson = list(tau2 = glmm_or(out$jackson_pneumonia)$tau2, est = otitis$beta[1], zero = otitis$tau2),
   preston = c(list(mhLo = exp(pre_mh$ci.lb), mhUp = exp(pre_mh$ci.ub), Q = pre_mh$QE), hn = pre_sel("halfnorm"), ne = pre_sel("negexp")),
   citkowicz = list(a = cit$delta[1], b = cit$delta[2], mu = cit$b[1], lrt = cit$LRT),
   francis = list(E = with(francis, tes(yi, vi, theta = rma(yi, vi, method = "FE")$b[1], test = "chi2"))$E),
   holgado = list(lower = rma(yi, vi, data = holgado)$ci.lb, intercept = rma(yi, vi, mods = ~ sqrt(vi), data = holgado)$b[1], sel = hol_ml$b[1], lrtp = hol_ml$LRTp),
   normand = with(out$normand_md, { e <- escalc("MD", m1i = m1, sd1i = sd1, n1i = n1, m2i = m2, sd2i = sd2, n2i = n2)
     list(feUp = rma(yi, vi, data = e, method = "FE")$ci.ub, reLo = rma(yi, vi, data = e, method = "REML")$ci.lb) }),
-  stijnen = with(rma(measure = "IRR", x1i = x1, t1i = t1, x2i = x2, t2i = t2, data = out$stijnen_irr, control = list(threshold = 1e-10)), list(se = se, upper = exp(ci.ub))),
+  stijnen = c(with(rma(measure = "IRR", x1i = x1, t1i = t1, x2i = x2, t2i = t2, data = out$stijnen_irr, control = list(threshold = 1e-10)), list(se = se, upper = exp(ci.ub))),
+              list(or = exp(glmm_or(out$stijnen_or)$beta[1]), tau2 = glmm_ir(out$stijnen_rate_ctl)$tau2, rate = rate_trt$beta[1], rateLo = exp(rate_trt$ci.lb))),
   henmi   = list(lower = rma(measure = "OR", ai = a, bi = b, ci = c, di = d, data = out$henmi, method = "DL")$ci.lb),
   nrt     = list(slope = unname(coef(nrt_fat)[2]), t = summary(nrt_fat)$coef[2, 3]),
   ratings = c(list(se = ratings$se), sapply(sel_vw, function(s) s$beta[1]), sapply(sel_vw, function(s) s$tau2) |> (\(x) setNames(x, paste("tau2", names(x))))()) |> as.list(),

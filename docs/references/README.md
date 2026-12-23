@@ -23,6 +23,7 @@ File names are first author and year. To add one, save it in this folder and add
 | `henmi2010.pdf` | Henmi & Copas 2010, Confidence intervals for random effects meta-analysis and robustness to publication bias | 10.1002/sim.4029 | Henmi-Copas interval; published result (p. 2978) |
 | `ioannidis2007.pdf` | Ioannidis & Trikalinos 2007, An exploratory test for an excess of significant findings | 10.1177/1740774507079441 | TES |
 | `ioannidis2013.pdf` | Ioannidis 2013, Clarifications on the test for excess significance | 10.1016/j.jmp.2013.03.002 | TES |
+| `jackson2018.pdf` | Jackson, Law, Stijnen, Viechtbauer & White 2018, A comparison of seven random-effects models for meta-analyses that estimate the summary odds ratio | 10.1002/sim.7588 | GLMM: model 7 is the one for OR; published result (Table 4); advice on use |
 | `lehmann2018.xml` | Lehmann, Elliot & Calin-Jageman 2018, Red and perceived attractiveness | 10.1177/1474704918802412 | published result: REML with Knapp-Hartung |
 | `macaskill2001.pdf` | Macaskill, Walter & Irwig 2001, A comparison of methods to detect publication bias in meta-analysis | 10.1002/sim.698 | weights of Peters' test (section 2) |
 | `normand1999.pdf` | Normand 1999, Meta-analysis: formulating, evaluating, combining, and reporting | 10.1002/(SICI)1097-0258(19990215)18:3<321::AID-SIM28>3.0.CO;2-P | published results (Tables VII, VIII, X) |
@@ -36,7 +37,7 @@ File names are first author and year. To add one, save it in this folder and add
 | `stanley2017.pdf` | Stanley, Doucouliagos & Ioannidis 2017, Finding the power to reduce publication bias | 10.1002/sim.7228 | WAAP-WLS; rule for choosing PET or PEESE |
 | `stanley2017_2.pdf` | Stanley 2017, Limitations of PET-PEESE and other meta-analysis methods | 10.1177/1948550617693062 | rule for choosing PET or PEESE; limits of the method |
 | `stanley2021.pdf` | Stanley et al. 2021, Detecting publication selection bias through excess statistical significance | 10.1002/jrsm.1512 | TES; published result (section 5) |
-| `stijnen2010.pdf` | Stijnen, Hamza & Özdemir 2010, Random effects meta-analysis of event outcome in the framework of the GLMM | 10.1002/sim.4040 | published results (Tables II, VII, VIII); GLMM, not in the app yet |
+| `stijnen2010.pdf` | Stijnen, Hamza & Özdemir 2010, Random effects meta-analysis of event outcome in the framework of the GLMM | 10.1002/sim.4040 | GLMM: the likelihoods (eqs. 7, 10, 13, 15), not on screen yet; published results (Tables II, III, VII, VIII) |
 | `vanaert2016.pdf` | van Aert, Wicherts & van Assen 2016, Conducting meta-analyses based on p values | 10.1177/1745691616650874 | p-uniform: advice on use; published result (Table 2) |
 | `vanassen2015.pdf` | van Assen, van Aert & Wicherts 2015, Meta-analysis using effect size distributions of only statistically significant studies | 10.1037/met0000025 | p-uniform; published result |
 | `vanhouwelingen2002.pdf` | van Houwelingen, Arends & Stijnen 2002, Advanced methods in meta-analysis | 10.1002/sim.1040 | published results: ML, profile likelihood, meta-regression |
