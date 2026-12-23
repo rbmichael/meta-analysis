@@ -84,10 +84,12 @@ export function gatherSessionState(mods, scaleMods, ixs, robState) {
     bayesSigmaTau:   parseFloat(document.getElementById("bayesSigmaTau")?.value) || 0.5,
     // Vevea-Hedges selection model
     selMode:         document.getElementById("selMode")?.value      ?? "sensitivity",
-    selPreset:       document.getElementById("selPreset")?.value    ?? "mild1",
+    selPreset:       document.getElementById("selPreset")?.value    ?? "moderate1",
     selWeightFn:     document.getElementById("selWeightFn")?.value  ?? "stepfun",
     selSides:        document.getElementById("selSides")?.value     ?? "1",
     selCuts:         document.getElementById("selCuts")?.value      ?? "0.025, 0.05, 0.10, 0.25, 0.50, 1.0",
+    selWeights:      document.getElementById("selWeights")?.value   ?? "1, 1, 1, 1, 1, 1",
+    selDirection:    document.getElementById("selDirection")?.value ?? "auto",
     // Display / reporting settings
     mccMethod:       document.getElementById("mccMethod")?.value    ?? "none",
     rveRho:           parseFloat(document.getElementById("rveRho")?.value) || 0.8,

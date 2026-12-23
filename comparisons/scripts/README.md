@@ -116,8 +116,7 @@ Output files follow the pattern `results_<SPEC>.txt`. They are committed alongsi
 Each snapshot's `=== KNOWN DIVERGENCES ===` section lists expected differences between the app and metafor. Recurring ones:
 
 - **Log-likelihood constants** — JS `evalLL` omits normalising constants (`-k/2·log(2π)`, `+½·log|X'X|`) that are constant in θ and irrelevant for optimisation. LRTs cancel the offset; raw LL values differ by a fixed constant documented per script.
-- **VH-C one-sided selection model** — metafor caps `log(delta) ≤ 100`; JS BFGS is unconstrained. Only affects VH-C.
-- **Beta selection model se_mu** — JS and R use different Hessian approximations at the same MLE. See `../memory/feedback_beta_selmodel.md`.
+- **Beta selection model se_mu** — metafor's default integration is too coarse for this SE. See `docs/benchmark-data.md`, "Continuous selection models".
 - **Cook's D** — metafor normalises by `(p+1)`; JS uses `W·Δ²` directly. Values differ by a factor of 2 for intercept-only models.
 - **Externally vs internally studentized residuals** — metafor `rstudent` uses LOO variance; JS `stdResidual` uses full-model variance.
 - **Permutation p-values** — PRNG-dependent (JS: mulberry32; R: Mersenne-Twister). Observed test statistics must match; p-values will differ.

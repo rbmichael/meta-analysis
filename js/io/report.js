@@ -431,39 +431,25 @@ function sectionPUniform(puniform, m, profile, nextTable, widthCiLabel = "95% CI
 </section>`;
 }
 
-// sectionSelectionModel(sel, profile, selMode, selLabel, nextTable) → HTML string
-function sectionSelectionModel(sel, profile, selMode, selLabel, nextTable, widthCiLabel = "95% CI") {
-  if (!sel || sel.error) return "";
-  const d = selModelData({ sel, profile, selMode, selLabel, ciLevel: widthCiLabel.replace("% CI", "") });
-  const K = d.nCols - 1;
-  const htmlRows = d.rows.map((r, ri) => {
-    if (r.length === 2) {
-      return `<tr><td>${renderRich(r[0])}</td><td colspan="${K}">${renderRich(r[1])}</td></tr>`;
-    }
-    return `<tr>${r.map((c, ci) => {
-      if (ci > 0 && ri === 1 && c === "0") return `<td class="flagged">${c}</td>`;
-      return `<td>${renderRich(c)}</td>`;
-    }).join("")}</tr>`;
-  });
-  const emptyWarning = (() => {
-    const empty = d.nPerInterval.map((n, j) => n === 0 ? j + 1 : -1).filter(j => j > 0);
-    return empty.length > 0
-      ? ` Warning: interval${empty.length > 1 ? "s" : ""} ${empty.join(", ")} ha${empty.length > 1 ? "ve" : "s"} 0 studies.`
-      : "";
-  })();
+// sectionSelectionModel(sel, profile, selLabel, nextTable) → HTML string
+function sectionSelectionModel(sel, profile, selLabel, nextTable) {
+  const d = selModelData({ sel, profile, selLabel });
+  if (!d) return "";
+  const htmlRows = d.rows.map(r => r.length < d.nCols
+    ? `<tr><td>${renderRich(r[0])}</td><td colspan="${d.nCols - 1}">${renderRich(r[1])}</td></tr>`
+    : `<tr>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
   const direction = sel.mu > sel.RE_unsel ? "higher" : "lower";
   const schemeText = d.isMLE ? "the estimated selection pattern" : `<em>${esc(selLabel)}</em> selection`;
-  const interpNote = `Under ${schemeText} the bias-corrected estimate is ${d.muAdj} [${d.ciLo}, ${d.ciHi}]`
+  const interpNote = `Under ${schemeText} the adjusted estimate is ${d.muAdj} [${d.ciLo}, ${d.ciHi}]`
     + ` — ${direction} than the unadjusted RE estimate of ${d.muUnadj}.`
     + (d.isMLE && isFinite(d.LRTp) && d.LRTp < 0.05
         ? ` The LRT rejects the null of no selection (<em>p</em> ${fmtP_APA(d.LRTp)}).`
         : "");
-  const note = renderRich(d.note) + " " + interpNote + emptyWarning;
   return `
 <section>
-  <h2>Selection Model (Vevea-Hedges, 1995)</h2>
+  <h2>${d.title}</h2>
   <p class="meta-line">${renderRich(d.metaLine)}</p>
-  ${convWarn(d.convergence)}${buildTableAPA(nextTable(), "Vevea-Hedges Selection Model Results", d.headers, htmlRows, note)}
+  ${convWarn(d.convergence)}${buildTableAPA(nextTable(), "Selection Model Results", d.headers, htmlRows, renderRich(d.note) + " " + interpNote)}
 </section>`;
 }
 
@@ -1074,7 +1060,7 @@ export function buildReport(args) {
     method, ciMethod, useTF, forestOptions,
     cumForestOptions, caterpillarOptions,
     pcurve, puniform,
-    sel, selMode, selLabel,
+    sel, selLabel,
     gosh, goshXAxis,
     bayesResult, bayesReMean,
     sensitivityRows,
@@ -1210,7 +1196,7 @@ export function buildReport(args) {
     sectionPlot("P-uniform", [liveSVG("pUniformPlot")], nextFigure,
       `P-uniform plot (van Assen et al., 2015)`,
       ``),
-    sectionSelectionModel(sel ?? null, profile, selMode ?? "mle", selLabel ?? "", nextTable, widthCiLabel),
+    sectionSelectionModel(sel ?? null, profile, selLabel ?? "", nextTable),
     sectionGosh(gosh ?? null, profile, goshXAxis ?? "I2", nextFigure, theme),
     sectionPlot("Risk-of-bias Traffic Light", [liveSVG("robTrafficLight")], nextFigure,
       `Risk-of-bias traffic-light plot`,

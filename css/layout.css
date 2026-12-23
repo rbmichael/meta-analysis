@@ -339,15 +339,6 @@
   width: 80px;
 }
 
-/* Selection-model custom row: explicit flex so the two inline labels
-   sit side-by-side and wrap predictably */
-#selCustomRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
-}
-
 /* Replace fixed pixel widths with responsive min/max pairs */
 #rveRho {
   min-width: 80px;
@@ -356,7 +347,8 @@
   vertical-align: middle;
 }
 
-#selCuts {
+#selCuts,
+#selWeights {
   min-width: 120px;
   max-width: 220px;
 }
@@ -393,7 +385,10 @@
 #interactionManager,
 #selWeightFnRow,
 #selPresetRow,
-#selCustomRow {
+#selSidesRow,
+#selDirectionRow,
+#selCutsRow,
+#selWeightsRow {
   transition: opacity 0.12s ease;
 }
 
@@ -402,7 +397,10 @@
   #interactionManager,
   #selWeightFnRow,
   #selPresetRow,
-  #selCustomRow {
+  #selSidesRow,
+  #selDirectionRow,
+  #selCutsRow,
+  #selWeightsRow {
     transition: none;
   }
 }
@@ -975,15 +973,9 @@
     text-align: center;
   }
 
-  /* Selection-model custom row stacks Sides + Cutpoints vertically */
-  #selCustomRow {
-    flex-direction: column;
-    gap: 4px;
-    align-items: flex-start;
-  }
-
-  /* Cutpoints input fills available width at narrow viewport */
-  #selCuts {
+  /* Cutpoints and weights fill the available width at narrow viewport */
+  #selCuts,
+  #selWeights {
     max-width: 100%;
     width: auto;
   }

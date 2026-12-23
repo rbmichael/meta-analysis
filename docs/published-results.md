@@ -1,6 +1,6 @@
 # Published meta-analyses reproduced by the app
 
-The app is run on the data of 17 published meta-analyses and compared with the results they report. It passes
+The app is run on the data of 19 published meta-analyses and compared with the results they report. It passes
 if its result rounds to the reported number. This runs in the test suite, or alone with
 `node js/tests/harness/run-published.mjs`.
 
@@ -10,7 +10,7 @@ if its result rounds to the reported number. This runs in the test suite, or alo
 | `js/tests/published_data.json` | study data from the R packages metadat, robumeta and puniform, or typed from the paper; written by `Rscript scripts/published.R` |
 | `js/tests/harness/run-published.mjs` | runs the app and compares |
 
-Every reported number is reproduced except the 16 under [Known differences](#known-differences). There the
+Every reported number is reproduced except the 26 under [Known differences](#known-differences). There the
 app must match an independent R value instead, so a known difference cannot hide a bug.
 
 ## Sources
@@ -39,6 +39,8 @@ they have not been checked against the papers themselves.
 | van Assen et al. 2015 (McCall & Carriger data) | pp. 304–305 | paper | ZCOR (fixed), Begg, trim-and-fill (L0, R0), TES |
 | Simmons & Simonsohn 2017 | Results, Fig. 1 | paper | p-curve |
 | van Aert et al. 2016 (Rabelo et al. data) | Table 2 | paper | p-uniform |
+| Vevea & Woods 2005 (student ratings) | Table 2 | paper | ZCOR, ML, selection model with fixed weights |
+| Vevea & Woods 2005 (teacher expectancy) | Table 3 | paper | selection model with fixed weights, no heterogeneity |
 
 ## Known differences
 
@@ -51,6 +53,11 @@ they have not been checked against the papers themselves.
 | van Assen 2015 | χ² of the excess significance test | 6.22 | 6.21 | Probably rounding: with E rounded to 6.71 it is 6.22. The paper does not print E. metafor gives 6.21. |
 | Simmons 2017 | flatness Z (p) | −2.95 (.0016) | −3.07 (.0011) | The paper uses each study's t, F or χ² distribution; the app a normal one. `scripts/pcurve.R` gives −2.95 with the former and −3.07 with the latter. |
 | van Aert 2016 | p-uniform estimate (95% CI); test of no effect Z, p; bias test Z | −0.179 (−0.676, 0.160); 0.959, .831; 5.058 | −0.149 (−0.628, 0.186); 0.803, .789; 4.803 | The paper decides significance by each study's t-test (23 studies), the app by effect/SE (21). `puniform` gives the app's values from the same effects and SEs. |
+| Vevea & Woods 2005, Table 2 | SE without selection | 0.044 | 0.045 | Figure 2 shows the largest study at a weight of about 125, the metadat copy of the data has 118. With 125 the SE is 0.044. |
+| Vevea & Woods 2005, Table 2 | adjusted mean: moderate one-tailed, moderate two-tailed, severe two-tailed | 0.35, 0.35, 0.32 | 0.36, 0.36, 0.33 | Unknown. metafor gives the app's values. The larger study above does not explain it. Perhaps the authors' optimiser stopped early: the likelihood is nearly flat there. |
+| Vevea & Woods 2005, Table 2 | adjusted τ², same order as in the paper | 0.002, 0.005, 0.002, 0.004 | 0.004, 0.010, 0.003, 0.006 | As above. |
+| Vevea & Woods 2005, Table 3 | moderate two-tailed, prior contact | −0.06 | −0.05 | Probably the sum of the rounded coefficients, 0.18 − 0.24. |
+| Vevea & Woods 2005, Table 3 | severe two-tailed, no prior contact | 0.18 | 0.16 | Misprint: this is the intercept, printed as 0.16 in the same row. |
 
 ## Choices made
 
@@ -77,9 +84,14 @@ they have not been checked against the papers themselves.
 - **Lehmann, Assink, Berkey, Fisher & Tipton:** entered as effects and variances, so these test the pooling, not
   the effect-size formulas.
 
+- **Vevea & Woods (weights):** typed from Table 1 of the paper. metafor's help page has an error there, see
+  `docs/benchmark-data.md`.
+- **Vevea & Woods, Table 3:** the paper uses a moderator and no τ². The app has no selection model for that, so only
+  the likelihood function is tested, separately for the two groups. Table 4 needs a continuous moderator and is left out.
+
 ## Not covered
 
-- **Selection models, Egger:** no published result was found that could be both read and reproduced.
+- **Selection models with estimated weights, Egger:** no published result was found that could be both read and reproduced.
   Baskerville et al. 2012 reports p = .003 for both Egger and Begg; metafor gives .002 and .005.
 - **Location-scale models:** Viechtbauer & López-López 2022 use REML; the app offers ML only.
 - **SMD from means and SDs:** covered against metafor in `scripts/crosscheck.R`, but not here.

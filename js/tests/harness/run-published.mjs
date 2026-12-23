@@ -11,11 +11,12 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { PUBLISHED } from "../published.js";
 import { effectProfiles } from "../../core/profiles.js";
-import { meta, metaPeto, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, tesTest, pCurve, pUniform } from "../../stats/analysis.js";
+import { meta, metaPeto, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, tesTest, pCurve, pUniform, veveaHedges, selectionLogLik, bfgs, SELECTION_PRESETS } from "../../stats/analysis.js";
 import { metaRegression } from "../../stats/regression.js";
 import { trimFill } from "../../stats/trimfill.js";
 
 const { exp } = Math;
+const VW = { "moderate one-tailed": "moderate1", "severe one-tailed": "severe1", "moderate two-tailed": "moderate2", "severe two-tailed": "severe2" };
 
 // One function per publication; each returns the app's result for every name in published.js.
 const ANALYSES = {
@@ -139,6 +140,28 @@ const ANALYSES = {
       "fixed d": u.fe, "fixed lower": u.fe - 1.959964 * u.feSE, "fixed upper": u.fe + 1.959964 * u.feSE, "fixed z": u.fe / u.feSE, "random d": m.RE, "Q": m.Q,
       "estimate": u.estimate, "lower": u.ciLow, "upper": u.ciHigh, "effect z": u.Z_sig, "effect p": u.p_sig, "bias z": u.Z_bias,
     };
+  },
+  ratings: s => {
+    const d = s("student_ratings", "ZCOR"), m = meta(d, "ML");
+    const out = { "no selection": m.RE, "SE no selection": m.seRE, "tau2 no selection": m.tau2 };
+    for (const [name, key] of Object.entries(VW)) {
+      const p = SELECTION_PRESETS[key], r = veveaHedges(d, p.cuts, p.sides, p.omega, "auto");
+      out[name] = r.mu; out[`tau2 ${name}`] = r.tau2;
+    }
+    return out;
+  },
+  teachers: s => {
+    // The app has no selection model with a moderator or without τ². With one two-group moderator and
+    // no τ² the model splits into one per group, so the app's likelihood is maximised for each group.
+    const d = s("teachers"), out = {};
+    const fit = (g, { cuts, sides, omega }) => bfgs(x => selectionLogLik([x[0], -40, ...omega.slice(1).map(Math.log)],
+      g.map(r => r.yi), g.map(r => r.vi), cuts, sides), [0]).x[0];
+    for (const [name, key] of [["none", null], ...Object.entries(VW)]) {
+      const p = key ? SELECTION_PRESETS[key] : { cuts: [0.5, 1], sides: 1, omega: [1, 1] };
+      const none = fit(d.filter(r => r.weeks <= 2), p), prior = fit(d.filter(r => r.weeks > 2), p);
+      Object.assign(out, { [`${name}, intercept`]: none, [`${name}, no prior contact`]: none, [`${name}, difference`]: prior - none, [`${name}, prior contact`]: prior });
+    }
+    return out;
   },
 };
 

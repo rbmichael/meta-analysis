@@ -3164,21 +3164,12 @@ export const VH_BENCHMARKS = [
   // ----------------------------------------------------------------
   // VH-C: Synthetic (positive effects), one-sided, 4 steps
   // 20 synthetic studies designed so all 4 one-sided intervals are
-  // populated: [7,2,7,4] studies per interval.
-  // jsOnly: true — expected values are JS-verified, not R-verified.
-  // R block "47" finds a local optimum (mu=0.9194, ll=-4.668) due to optimizer
-  // differences (R uses L-BFGS-B in log-space parameterization; convergence is
-  // sensitive to the ridge structure of the VH log-likelihood surface).
-  // JS unconstrained BFGS finds the global optimum (mu=0.9366, ll=-3.124,
-  // omega[3]=149.84), confirmed by higher log-likelihood (Δll=+1.54).
-  // LRT: JS=16.96, R=13.87 — consistent with JS reaching the better solution.
-  // Excluded from diff_benchmarks.mjs R cross-check; rBlock kept for traceability.
-  // Audit 2026-05-29: classified Bucket D (R optimizer limitation, JS correct).
+  // populated: [7,2,8,3] studies per interval. One study has an effect of exactly 0, so its
+  // p = .5 is on a cutpoint and belongs in the interval that ends there.
   // ----------------------------------------------------------------
   {
     name: "Synthetic (positive effects) – one-sided, 4 steps [0.025,0.10,0.50,1.0]",
     rBlock: "47",
-    jsOnly: true,
     cuts: [0.025, 0.10, 0.50, 1.0],
     sides: 1,
     data: [
@@ -3191,28 +3182,28 @@ export const VH_BENCHMARKS = [
       { yi: -0.15, vi: 0.25 }, { yi:  0.08, vi: 0.30 }
     ],
     expected: {
-      mu:        0.93664,
-      se_mu:     0.08420,
-      zval_mu:  11.1236,
+      mu:        0.91943751,
+      se_mu:     0.08422393,
+      zval_mu:  10.916583,
       pval_mu:   0,
-      tau2:      0,
-      omega:    [1, 4.45266, 25.32767, 149.84286],
-      LRT:      16.96038,
+      tau2:      1.081e-05,
+      omega:    [1, 3.88256428, 24.00179007, 87.41062528],
+      LRT:      13.873011,
       LRTdf:     3,
-      LRTp:      0.00072,
-      ll_sel:   -3.12412,
-      ll_unsel: -11.60431,
+      LRTp:      0.0030832,
+      ll_sel:   -4.667805,
+      ll_unsel: -11.604311,
       RE_unsel:  0.5953773,
       tau2_unsel: 0.06011935
     },
-    citation: "Synthetic dataset (20 studies, positive effects). JS-verified (unconstrained optimum); differs from metafor R block 47. ll_sel/ll_unsel include −k/2·log(2π) normalising constant."
+    citation: "Synthetic dataset (20 studies, positive effects). R-verified (metafor, generate.R block 47)."
   }
 
 ];
 
 // =============================================================================
 // HALFNORM_BENCHMARKS — half-normal continuous selection model
-// Weight function: w(p; δ) = Φ(Φ⁻¹(1−p) · δ), δ ≥ 0.
+// Weight function: w(p; δ) = exp(−δ · p²), δ ≥ 0.
 // Ground truth: metafor selmodel(rma(method="ML"), type="halfnorm").
 // =============================================================================
 export const HALFNORM_BENCHMARKS = [
@@ -3286,13 +3277,14 @@ export const HALFNORM_BENCHMARKS = [
   },
 
   // ----------------------------------------------------------------
-  // HN-EDGE-HIGH: strong-selection k=10 dataset — delta → 1 (upper bound)
-  // All effects large; all p < 0.001. Expected: delta≈1, LRT≈0 (flat weight fn).
+  // HN-EDGE-HIGH: k=10, every p < .001. The function is 1 there for any delta, so delta
+  // cannot be estimated: metafor returns its starting value (1), the app 0. LRT≈0.
   // Verified against: metafor selmodel(type="halfnorm", alternative="two.sided")
   //   (generate.R block HN-EDGE-HIGH).
   // ----------------------------------------------------------------
   {
-    name: "Synthetic strong-selection – half-normal edge (δ → 1)",
+    name: "Synthetic, every p < .001 – half-normal (δ not identified)",
+    deltaNotIdentified: true,
     rBlock: "HN-EDGE-HIGH",
     sides: 2,
     data: [
@@ -3310,7 +3302,7 @@ export const HALFNORM_BENCHMARKS = [
       LRTdf: 1,
       LRTp:  0.99921203,
     },
-    citation: "Synthetic strong-selection (k=10, all p<0.001). Verified against metafor selmodel(type='halfnorm') (generate.R block HN-EDGE-HIGH)."
+    citation: "Synthetic (k=10, all p<0.001). Verified against metafor selmodel(type='halfnorm') (generate.R block HN-EDGE-HIGH)."
   },
 
 ];

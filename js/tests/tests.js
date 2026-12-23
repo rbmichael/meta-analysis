@@ -1,6 +1,8 @@
 import { round, transformEffect, chiSquareCDF, chiSquareQuantile, parseCounts, bivariateNormalCDF, normalQuantile, tCritical, fCDF, fTailP, normalCDF, tCDF, logGamma } from "../core/utils.js";
 import { validateStudy, effectProfiles } from "../core/profiles.js";
 import { MIN_VAR } from "../core/constants.js";
+import { GL20_X, GL20_W } from "../core/quadrature.js";
+import { continuousNLL } from "../stats/selection.js";
 import { msgMinVarClamp } from "../ui/ui-warnings.js";
 import { BENCHMARKS, PUB_BIAS_BENCHMARKS, INFLUENCE_BENCHMARKS, META_REGRESSION_BENCHMARKS, VH_BENCHMARKS, MH_BENCHMARKS, CLUSTER_BENCHMARKS, RVE_BENCHMARKS, RVE_MOM_BENCHMARKS, THREE_LEVEL_BENCHMARKS, LS_BENCHMARKS, CONTRAST_BENCHMARKS, INTERACTION_BENCHMARKS, HALFNORM_BENCHMARKS, POWER_BENCHMARKS, NEGEXP_BENCHMARKS, BETA_BENCHMARKS, PERM_BENCHMARKS, TRIMFILL_BENCHMARKS, CUMULATIVE_BENCHMARKS, HC_BENCHMARKS, WAAP_BENCHMARKS, PCURVE_BENCHMARKS, PUNIFORM_BENCHMARKS } from "./benchmarks.js";
 import { permTestSync, permPval } from "../stats/perm.js";
@@ -22,6 +24,7 @@ import fixtureSmKh       from "./fixtures/fixture_smd_reml_kh.mjs";
 import fixtureBcgReg     from "./fixtures/fixture_bcg_regression.mjs";
 import fixtureClusterRve from "./fixtures/fixture_cluster_rve.mjs";
 import fixtureVhSel      from "./fixtures/fixture_vh_selection.mjs";
+import fixtureSelFixed   from "./fixtures/fixture_selection_fixed.mjs";
 import fixturePcurve     from "./fixtures/fixture_pcurve_puniform.mjs";
 import fixtureBayes      from "./fixtures/fixture_bayes.mjs";
 import fixtureInfluence  from "./fixtures/fixture_normand_influence.mjs";
@@ -5141,7 +5144,7 @@ export function runTests() {
     hnchk("mu",      r.mu,    exp.mu,    0.03);
     hnchk("se_mu",   r.se_mu, exp.se_mu, 0.03);
     hnchk("tau2",    r.tau2,  exp.tau2,  Math.max(0.01, 0.05 * Math.abs(exp.tau2)));
-    hnchk("delta",   r.delta, exp.delta, Math.max(0.1, 0.6 * Math.abs(exp.delta)));
+    if (!bm.deltaNotIdentified) hnchk("delta", r.delta, exp.delta, Math.max(0.1, 0.6 * Math.abs(exp.delta)));
     hnchk("LRT",     r.LRT,   exp.LRT,   0.2);
     hnchkTrue("LRTdf = 1", r.LRTdf === 1);
     hnchk("LRTp",    r.LRTp,  exp.LRTp,  0.05);
@@ -5255,53 +5258,95 @@ export function runTests() {
 
   console.log(betaPass ? "\n✅ ALL BETA TESTS PASSED" : "\n❌ SOME BETA TESTS FAILED");
 
-  // ---- SELECTION_PRESETS structure ----
+  // ---- Gauss-Legendre table and the integral in the continuous selection models ----
+  console.log("\n===== QUADRATURE TESTS =====\n");
+  let quadPass = true;
+  const { chkTrue: quadTrue } = makeChk(() => { quadPass = false; });
+  const powerError = n => Math.abs(GL20_X.reduce((sum, x, i) => sum + GL20_W[i] * x ** n, 0) - 2 / (n + 1));
+  quadTrue("20-point rule is exact for x^0, x^2, … x^38", Array.from({ length: 20 }, (_, i) => 2 * i).every(n => powerError(n) < 1e-14));
+  for (const [type, none] of [["halfnorm", [0]], ["negexp", [0]], ["power", [0]], ["beta", [1, 1]]])
+    for (const sides of [1, 2]) {                    // without selection E[w] = 1, whatever μ and τ²
+      const nll = continuousNLL([0.3], [0.04], sides, type);
+      const plain = (mu, tau2) => 0.5 * (Math.log(0.04 + tau2) + (0.3 - mu) ** 2 / (0.04 + tau2));
+      quadTrue(`${type}, ${sides}-sided: integral is 1 without selection`,
+        [[0, 0], [1, 0], [0.2, 0.05], [3, 2], [-30, 1000]].every(([m, t]) => Math.abs(nll(m, t, none) - plain(m, t)) < 1e-12));
+    }
+  {
+    // With one-sided p, w(p; a, b) in one direction is w(p; b, a) in the other
+    const s = VH_BENCHMARKS[2].data;
+    const up = betaSelModel(s, { direction: "positive" }), down = betaSelModel(s, { direction: "negative" });
+    quadTrue("beta: reversing the direction swaps a and b",
+      Math.abs(up.mu - down.mu) < 1e-3 * up.se_mu && Math.abs(up.a / down.b - 1) < 1e-2 && Math.abs(up.b / down.a - 1) < 1e-2);
+  }
+  console.log(quadPass ? "\n✅ ALL QUADRATURE TESTS PASSED" : "\n❌ SOME QUADRATURE TESTS FAILED");
+
+  // ---- SELECTION_PRESETS against the source ----
   console.log("\n===== SELECTION PRESETS TESTS =====\n");
   let presetPass = true;
   const { chk: prchk, chkTrue: prchkTrue } = makeChk(() => { presetPass = false; });
 
-  const EXPECTED_KEYS   = ["mild1", "moderate1", "severe1", "mild2", "moderate2"];
-  const EXPECTED_OMEGA  = {
-    mild1:     [1, 1, 0.75, 0.75, 0.5, 0.25],
-    moderate1: [1, 0.9, 0.5, 0.3, 0.2, 0.1],
-    severe1:   [1, 0.5, 0.1, 0.1, 0.05, 0.01],
-    mild2:     [1, 1, 0.75, 0.75, 0.5, 0.25],
-    moderate2: [1, 0.9, 0.5, 0.3, 0.2, 0.1],
-  };
-  const EXPECTED_SIDES  = { mild1: 1, moderate1: 1, severe1: 1, mild2: 2, moderate2: 2 };
-  const STD_CUTS = [0.025, 0.05, 0.10, 0.25, 0.50, 1.0];
+  // Vevea & Woods (2005), Table 1, p. 435, typed from the printed page: end of the one-tailed
+  // p interval, then moderate one-tailed, severe one-tailed, moderate two-tailed, severe two-tailed.
+  // Do not take it from metafor's help page, which has an error in the second column.
+  const VW_TABLE1 = [
+    [ .005, 1.00, 1.00, 1.00, 1.00],
+    [ .010,  .99,  .99,  .99,  .99],
+    [ .050,  .95,  .90,  .95,  .90],
+    [ .100,  .90,  .75,  .90,  .75],
+    [ .250,  .80,  .60,  .80,  .60],
+    [ .350,  .75,  .50,  .75,  .50],
+    [ .500,  .65,  .40,  .60,  .25],
+    [ .650,  .60,  .35,  .60,  .25],
+    [ .750,  .55,  .30,  .75,  .50],
+    [ .900,  .50,  .25,  .80,  .60],
+    [ .950,  .50,  .10,  .90,  .75],
+    [ .990,  .50,  .10,  .95,  .90],
+    [ .995,  .50,  .10,  .99,  .99],
+    [1.000,  .50,  .10, 1.00, 1.00],
+  ];
+  const weightAt = (cuts, w, p) => w[cuts.findIndex(c => p <= c)];
+  prchkTrue("four presets", Object.keys(SELECTION_PRESETS).join() === "moderate1,severe1,moderate2,severe2");
+  ["moderate1", "severe1", "moderate2", "severe2"].forEach((key, col) => {
+    const { sides, cuts, omega } = SELECTION_PRESETS[key];
+    // Compare as functions of the one-tailed p, at the middle of every printed interval
+    prchkTrue(`${key} equals Table 1`, cuts.length === omega.length && VW_TABLE1.every((row, i) => {
+      const p = (row[0] + (i ? VW_TABLE1[i - 1][0] : 0)) / 2;
+      return weightAt(cuts, omega, sides === 2 ? 2 * Math.min(p, 1 - p) : p) === row[col + 1];
+    }));
+    // Every cutpoint is one from the table
+    prchkTrue(`${key} cutpoints`, cuts.every(c => VW_TABLE1.some(row => Math.abs(row[0] - c / sides) < 1e-12) || c === 1));
+  });
 
-  prchkTrue("SELECTION_PRESETS is an object",
-    typeof SELECTION_PRESETS === "object" && SELECTION_PRESETS !== null);
-  prchkTrue("has exactly 5 keys",
-    Object.keys(SELECTION_PRESETS).length === 5);
+  // Direction of one-sided selection
+  {
+    const y = [0.9, 0.4, 0.35, 0.1, 0.6, 0.05], v = [0.09, 0.03, 0.02, 0.01, 0.06, 0.04];
+    const mk = sign => y.map((q, i) => ({ yi: sign * q, vi: v[i], se: Math.sqrt(v[i]), w: 1 / v[i] }));
+    const { cuts, omega } = SELECTION_PRESETS.severe1;
+    const fits = {
+      "fixed weights": (s, d) => veveaHedges(s, cuts, 1, omega, d),
+      "power":         (s, d) => powerSelModel(s, { direction: d }),
+    };
+    for (const [name, fit] of Object.entries(fits)) {
+      const pos = fit(mk(1), "auto"), neg = fit(mk(-1), "auto"), wrong = fit(mk(-1), "positive");
+      prchkTrue(`${name}: auto finds the direction`, pos.direction === 1 && neg.direction === -1);
+      prchk(`${name}: mirrored effects give the mirrored estimate`, neg.mu, -pos.mu, 1e-10);
+      prchk(`${name}: mirrored CI`, neg.ci_mu[0], -pos.ci_mu[1], 1e-10);
+      prchk(`${name}: mirrored unadjusted estimate`, neg.RE_unsel, -pos.RE_unsel, 1e-10);
+      prchkTrue(`${name}: the estimate moves towards 0`, neg.mu > neg.RE_unsel && pos.mu < pos.RE_unsel);
+      prchkTrue(`${name}: the other direction can be chosen`, wrong.direction === 1 && wrong.mu !== neg.mu);
+    }
+    prchkTrue("two-sided: no direction", veveaHedges(mk(-1), [0.05, 1], 2, [1, 0.5], "auto").direction === null);
 
-  for (const key of EXPECTED_KEYS) {
-    const p = SELECTION_PRESETS[key];
-    prchkTrue(`${key} exists`, p != null);
-    if (!p) continue;
-
-    prchkTrue(`${key}.label is non-empty string`,
-      typeof p.label === "string" && p.label.length > 0);
-    prchkTrue(`${key}.sides = ${EXPECTED_SIDES[key]}`, p.sides === EXPECTED_SIDES[key]);
-    prchkTrue(`${key}.cuts has 6 entries`, Array.isArray(p.cuts) && p.cuts.length === 6);
-    prchkTrue(`${key}.cuts last = 1.0`, p.cuts[p.cuts.length - 1] === 1.0);
-    prchkTrue(`${key}.cuts matches standard`,
-      p.cuts.every((c, i) => Math.abs(c - STD_CUTS[i]) < 1e-12));
-    prchkTrue(`${key}.omega has 6 entries`, Array.isArray(p.omega) && p.omega.length === 6);
-    prchkTrue(`${key}.omega[0] = 1 (reference)`, p.omega[0] === 1);
-    prchkTrue(`${key}.omega matches expected`,
-      p.omega.every((w, i) => Math.abs(w - EXPECTED_OMEGA[key][i]) < 1e-12));
-    prchkTrue(`${key}.omega all positive`, p.omega.every(w => w > 0));
-    prchkTrue(`${key}.omega[0] ≥ all others`,
-      p.omega.slice(1).every(w => w <= p.omega[0] + 1e-12));
+    // User-entered weights and cutpoints
+    const err = (c, w) => veveaHedges(mk(1), c, 1, w).error;
+    prchkTrue("weights: valid, also above 1",  err([0.05, 1], [1, 1.5]) === undefined);
+    prchkTrue("weights: too few",              err([0.05, 0.5, 1], [1, 0.5]) === "invalid_input");
+    prchkTrue("weights: first is not 1",       err([0.05, 1], [0.9, 0.5]) === "invalid_input");
+    prchkTrue("weights: 0 or not a number",    err([0.05, 1], [1, 0]) === "invalid_input" && err([0.05, 1], [1, NaN]) === "invalid_input");
+    prchkTrue("cutpoints: not increasing",     err([0.5, 0.05, 1], [1, 1, 1]) === "invalid_input");
+    prchk("all weights 1 gives the unadjusted estimate",
+      veveaHedges(mk(1), [0.05, 1], 1, [1, 1]).mu, meta(mk(1), "ML").RE, 1e-5);
   }
-
-  // Mild and moderate presets share the same omega across sides
-  prchkTrue("mild1.omega equals mild2.omega",
-    SELECTION_PRESETS.mild1.omega.every((w, i) => w === SELECTION_PRESETS.mild2.omega[i]));
-  prchkTrue("moderate1.omega equals moderate2.omega",
-    SELECTION_PRESETS.moderate1.omega.every((w, i) => w === SELECTION_PRESETS.moderate2.omega[i]));
 
   console.log(presetPass ? "\n✅ ALL SELECTION PRESET TESTS PASSED" : "\n❌ SOME SELECTION PRESET TESTS FAILED");
 
@@ -8514,6 +8559,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
   runParityFixture(fixtureBcgReg);
   runParityFixture(fixtureClusterRve);
   runParityFixture(fixtureVhSel);
+  runParityFixture(fixtureSelFixed);
   runParityFixture(fixturePcurve);
   runParityFixture(fixtureBayes);
   runParityFixture(fixtureInfluence);
