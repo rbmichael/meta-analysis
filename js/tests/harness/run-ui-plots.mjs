@@ -135,6 +135,8 @@ const tooNarrow = tables.flatMap(t => {
   }));
 });
 chk(`Word: every number and interval in ${tables.length} tables fits in its column`, tables.length > 8 && !tooNarrow.length, tooNarrow.slice(0, 8).join(" / "));
+const borders = tables.map(t => [...t.split("</w:tblBorders>")[0].split("<w:tblBorders>")[1].matchAll(/<w:(\w+)/g)].map(b => b[1]).join(" "));
+chk("Word: borders in the order of the file format", borders.every(b => b === "top left bottom right insideH insideV"), borders[0]);
 const grids = tables.map(t => [...t.matchAll(/<w:gridCol w:w="(\d+)"/g)].map(c => +c[1]));
 chk("Word: the column of long names is the widest", tables.some(t => t.includes("A name that is much too long")) && tables.every((t, i) => !t.includes("A name that is much too long") || grids[i][0] === Math.max(...grids[i])), grids.map(g => g.join(" ")).join(" / "));
 chk("the notes describe the influence and L'Abbé plots that are shown", [htmlText(await report()), word].every(t => /Cook.s distance 4\/k/.test(t) && t.includes("proportional to the number of participants") && !t.includes("Left panel")));

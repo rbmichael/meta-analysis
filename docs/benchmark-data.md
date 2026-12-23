@@ -3061,7 +3061,7 @@ Blocks SMD1-1 and SMD1-2, DL and REML, 5 synthetic studies.
 metafor's `SMD1` is a two-group measure. Its nearest measure is `escalc("SMN")`, the single-group standardized mean. yi matches
 exactly. The variance is 1/n + yi² / (2(n−1)) in the app, and 1/n + yi² / (2n) in metafor.
 
-**SMD1H was removed (after 1.4.0).** It was the same effect with the variance J² · (1/n + d² / (2(n−1))), which is further below the
+**SMD1H was removed in 1.5.0.** It was the same effect with the variance J² · (1/n + d² / (2(n−1))), which is further below the
 exact one (last column of the table). Its name suggested unequal variances, but there is only one group.
 
 **Source (checked 2026-12-23).** Hedges (1981), p. 117, treats the corrected effect as normal with variance 1/ñ + δ²/(2m),
