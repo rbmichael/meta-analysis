@@ -19,6 +19,7 @@ File names are first author and year. To add one, save it in this folder and add
 | `francis2012.pdf` | Francis 2012, Too good to be true: Publication bias in two prominent studies from experimental psychology | 10.3758/s13423-012-0227-9 | excess significance (TES): exact p; published result (Table 2) |
 | `francis2013.pdf` | Francis 2013, Replication, statistical consistency, and publication bias | 10.1016/j.jmp.2013.02.003 | excess significance (TES) |
 | `harbord2005.pdf` | Harbord, Egger & Sterne 2006 (online 2005), A modified test for small-study effects | 10.1002/sim.2380 | Harbord's test: formula (section 4), when not to use it |
+| `hedges1981.pdf` | Hedges 1981, Distribution theory for Glass's estimator of effect size and related estimators | 10.3102/10769986006002107 | one-sample SMD: variance (p. 117), exact variance (Theorem 1) |
 | `henmi2010.pdf` | Henmi & Copas 2010, Confidence intervals for random effects meta-analysis and robustness to publication bias | 10.1002/sim.4029 | Henmi-Copas interval; published result (p. 2978) |
 | `ioannidis2007.pdf` | Ioannidis & Trikalinos 2007, An exploratory test for an excess of significant findings | 10.1177/1740774507079441 | TES |
 | `ioannidis2013.pdf` | Ioannidis 2013, Clarifications on the test for excess significance | 10.1016/j.jmp.2013.03.002 | TES |

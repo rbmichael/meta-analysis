@@ -184,19 +184,18 @@ export const HELP = {
            "d = (m − ref) / sd; yi = d · J; vi = 1/n + yi² / (2(n−1)). " +
            "Use when studies report a single group measured against an external norm " +
            "or established threshold with no control group. " +
-           "Formula follows Hedges & Olkin (1985) for a one-sample design where the reference is a fixed constant. " +
-           "Note: metafor's escalc(\"SMD1\") expects a two-group design (group 2 provides the standardizer SD) " +
-           "and applies a different vi formula; FE and Q will differ when mapping single-group data.",
+           "The variance is the approximation of Hedges (1981), with the reference as a fixed constant. " +
+           "The nearest measure in metafor is escalc(\"SMN\"), which has 2n in place of 2(n−1). " +
+           "metafor's own \"SMD1\" is a measure for two groups and not comparable.",
   },
 
   "effect.SMD1H": {
-    title: "Standardized Mean Difference — one sample, heteroscedastic (SMD1H)",
-    body:  "Same as SMD1 but with the full J² correction applied to both variance terms: " +
-           "vi = J² · (1/n + d² / (2(n−1))). " +
-           "SMD1 and SMD1H are identical for large n (J → 1) but differ for n < 20. " +
-           "Prefer SMD1H when consistency with the heteroscedastic two-group SMDH is desired. " +
-           "Note: metafor's escalc(\"SMD1H\") uses a different vi formula suited to two-group designs; " +
-           "direct numerical comparison requires awareness of this distinction.",
+    title: "Standardized Mean Difference — one sample, variance × J² (SMD1H)",
+    body:  "The same effect as SMD1, with a smaller variance: vi = J² · (1/n + d² / (2(n−1))). " +
+           "SMD1 is the better choice: its variance is closer to the exact one. That of SMD1H is about 8% too small " +
+           "for n = 20 and 17% for n = 10. For large n the two are the same. " +
+           "The H does not stand for unequal variances here, as there is only one group. " +
+           "metafor's own \"SMD1H\" is a measure for two groups and not comparable.",
   },
 
   "effect.MD_paired": {

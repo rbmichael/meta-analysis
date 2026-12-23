@@ -70,18 +70,25 @@ SMDH and SMD agree closely and SMD is more widely understood.</p>`,
         body: `<p>A one-sample standardised effect: a single group's mean compared to a
 known reference value (e.g. a population norm or test threshold), divided
 by the group's standard deviation, with Hedges' small-sample correction
-applied. SMD1H is the heteroscedastic variant that applies the J²
-correction to both variance terms.</p>
+applied. SMD1 and SMD1H give the same effect, but SMD1H has a smaller
+variance.</p>
 <p><strong>Formula (both types):</strong><br>
 <code>d = (m − ref) / sd</code>&ensp;(raw one-sample Cohen's d)<br>
 <code>df = n − 1</code><br>
-<code>J = 1 − 3 / (4·df − 1)</code>&ensp;(Hedges' small-sample correction)<br>
+<code>J = Γ(df/2) / (√(df/2) · Γ((df − 1)/2))</code>&ensp;(Hedges' exact small-sample correction, about 1 − 3 / (4·df − 1))<br>
 <code>yi = d · J</code>&ensp;(bias-corrected effect)</p>
 <p><strong>Variance:</strong><br>
-SMD1:&ensp;<code>vi = 1/n + yi² / (2·df)</code>&ensp;(1/n unscaled)<br>
-SMD1H:&ensp;<code>vi = J² · (1/n + d² / (2·df))</code>&ensp;(full J² scaling)</p>
-<p>For large <em>n</em>, J → 1 and SMD1 ≈ SMD1H. The two differ
-meaningfully when <em>n</em> &lt; 20. The default reference value is 0.</p>
+SMD1:&ensp;<code>vi = 1/n + yi² / (2·df)</code>&ensp;(Hedges, 1981)<br>
+SMD1H:&ensp;<code>vi = J² · (1/n + d² / (2·df))</code>&ensp;(the same, scaled by J²)</p>
+<p><strong>Which one:</strong> SMD1. Both variances are approximations that are
+too small in small studies, but SMD1 is closer to the exact variance at every
+<em>n</em>. For a true effect of 0.5 it is on average 4% too small at
+<em>n</em> = 10 and 1% at <em>n</em> = 20; SMD1H is 17% and 8% too small. For
+large <em>n</em> they are the same. The H does not stand for unequal variances
+here, as there is only one group. The default reference value is 0.</p>
+<p><strong>In metafor:</strong> the nearest measure is <code>SMN</code>, with
+2<em>n</em> in place of 2·df in the variance. metafor's <code>SMD1</code> and
+<code>SMD1H</code> are measures for two groups.</p>
 <p><strong>When to use:</strong> A single-group study is compared to an
 external norm or known standard (e.g. checking whether a clinical sample
 deviates from a healthy-population mean). No control group is available.</p>
@@ -89,7 +96,7 @@ deviates from a healthy-population mean). No control group is available.</p>
 or SMDH instead, which account for between-group variance. Avoid when the
 reference value is itself estimated with uncertainty.</p>`,
         citations: [
-          "Hedges, L. V., & Olkin, I. (1985). <em>Statistical methods for meta-analysis</em>. Academic Press.",
+          "Hedges, L. V. (1981). Distribution theory for Glass's estimator of effect size and related estimators. <em>Journal of Educational Statistics, 6</em>(2), 107–128.",
           "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1–48.",
         ],
       },

@@ -27,6 +27,7 @@ The pooled results of these analyses are the same.
 
 ### Added
 - The **generalised odds ratio** is now checked against the R package `genodds`: the results were right. The guide says how ties are treated.
+- The **one-sample SMD** (SMD1, SMD1H) is now checked against metafor and against the exact variance. The results are the same as before.
 
 ### Changed
 - **Funnel plots** are centred on the pooled estimate, as the help says and as metafor does. The funnel was drawn around no effect. The
@@ -55,6 +56,9 @@ The pooled results of these analyses are the same.
 - **Black & white plots:** groups could get the same line in the caterpillar plot, the groups in the legend of the L'Abbé plot all had the same symbol, and
   the note under the risk-of-bias plot did not fit. The caterpillar plot now uses the same group colours as the other plots.
 - **SVG export of the funnel plot:** the PEESE line had a colour that programs other than browsers may not understand.
+- **One-sample SMD:** the help, the guide and the name of SMD1H called it a version for unequal variances, but there is only one group. The two types differ only
+  in the variance, and that of SMD1H is further below the exact one (8% for n = 20, against 1% for SMD1, at an effect of 0.5). The guide now advises SMD1, and names the source
+  of the formula, Hedges (1981).
 - **Help:** the texts on the caterpillar and Q-Q plots described things that they don't do.
 - **Sessions:** loading one kept the Multivariate table, and RVE weighting HIER and three-level ML, of the previous data. Settings that a session
   lacks now get their default value.

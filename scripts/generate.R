@@ -2128,18 +2128,19 @@ BENCH[["LS-C"]] <- list(beta=round(as.vector(res2$b),7), gamma=round(as.vector(r
 ## SMD1-1, SMD1-2, SMD1H-1, SMD1H-2 — One-sample SMD (DL and REML)
 ## yi comes from metafor escalc("SMN"), the single-group standardized mean. metafor's own
 ## "SMD1"/"SMD1H" are two-group measures, so they are not used here.
-## vi uses the app's formulas: metafor SMN has 1/n + yi^2/(2n), the app has 1/n + yi^2/(2(n-1)),
-## and SMD1H scales both terms by J^2. So FE/RE/tau2/I2 check the pooling, not the choice of vi.
-## AUDITED: vi convention differs from metafor SMN (2026-12-23); app is canonical; see docs/benchmark-data.md §"One-sample SMD"
+## vi also comes from metafor: SMN for SMD1 and SMCC with vtype "LS2" for SMD1H. Only the part that depends on
+## the effect is multiplied by n/(n-1), because metafor has 2n where the app has 2(n-1), as in Hedges (1981), p. 117.
+## AUDITED: 2(n-1) instead of metafor's 2n (2026-12-23); app is canonical (Hedges 1981); see docs/benchmark-data.md §"One-sample SMD"
 {
   m   <- c(2.0, 1.0, 3.5, 1.5, 4.0)
   sd  <- c(1.0, 1.5, 1.2, 2.0, 1.0)
   n   <- c(30, 25, 40, 35, 20)
   esc <- escalc("SMN", mi=m, sdi=sd, ni=n)
   yi  <- as.numeric(esc$yi)
-  J   <- yi / (m / sd)
-  vi1  <- 1/n + yi^2 / (2*(n - 1))
-  vi1h <- J^2 * (1/n + (m/sd)^2 / (2*(n - 1)))
+  smn  <- function(m) as.numeric(escalc("SMN", mi=m, sdi=sd, ni=n)$vi)
+  ls2  <- function(m) as.numeric(escalc("SMCC", m1i=m, m2i=0*m, sd1i=sd, sd2i=0*m, ri=0*m, ni=n, vtype="LS2")$vi)
+  vi1  <- smn(0*m) + (smn(m) - smn(0*m)) * n/(n - 1)
+  vi1h <- ls2(0*m) + (ls2(m) - ls2(0*m)) * n/(n - 1)
   for (spec in list(list("SMD1-1", vi1, "DL"),   list("SMD1-2", vi1, "REML"),
                     list("SMD1H-1", vi1h, "DL"), list("SMD1H-2", vi1h, "REML"))) {
     res <- rma(yi, spec[[2]], method=spec[[3]])
