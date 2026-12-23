@@ -1015,7 +1015,7 @@ export async function buildDocx(args) {
 // ---------------------------------------------------------------------------
 
 // forestSVGs: SVG strings of every forest plot page, from mvForestSVGs() in ui-mv.js.
-export async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 3, forestSVGs = [] }) {
+export async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 3, forestSVGs = [], rho, messages = [] }) {
   const { k, P, method, struct, warnings: engineWarnings = [] } = res;
   const toDocxRows = dataRows => dataRows.map(r => r.map(c => richRuns(c)));
 
@@ -1086,10 +1086,10 @@ export async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 
     para(bold("Multivariate Meta-Analysis Report"), "Heading1"),
     paraText(`Generated ${new Date().toLocaleDateString()} · k = ${k} studies, P = ${P} outcomes · ${method}, Ψ = ${struct}`, "APANote"),
     ...convWarnPara(convergenceBadge(res.convergence)),
-    ...engineWarnings.map(w => paraText(`⚠ ${w}`)),
+    ...[...messages, ...engineWarnings].map(w => paraText(`⚠ ${w}`)),
     para(""),
     ...resultChunks,
-    paraText(mvFitLine(res), "APANote"),
+    paraText(mvFitLine(res, rho), "APANote"),
     para(""),
     ...forestChunks,
     ...studyChunks,

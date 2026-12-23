@@ -269,6 +269,7 @@ export async function runExportTests() {
       : { study_id: `S${i}`, outcome_id: 'C', yi: 0.1, vi: 0.02, dose: i });
   }
   const dose = [{ key: 'dose', type: 'continuous' }];
+  const extra = { rho: 0.35, messages: ['Excluded: S<13> (Invalid input)'] };
   for (const [struct, moderators, want] of [
     ['UN',   [],   ['pooled', 'het', 'cov', 'cor', 'tests', 'studies']],
     ['UN',   dose, ['pooled', 'mod', 'het', 'cov', 'cor', 'tests', 'studies']],
@@ -276,8 +277,8 @@ export async function runExportTests() {
     ['Diag', [],   ['pooled', 'het', 'tests', 'studies']],
   ]) {
     const res = mvMeta(mvRows, vcalc(mvRows, { rho: 0.5 }), { struct, method: 'REML', moderators });
-    const html = buildMVReportHTML(res, mvRows, 0.05, { reportCSS, buildTableAPA, buildFigureAPA });
-    const xml  = (await buildMVDocx({ res, rows: mvRows }))['word/document.xml'];
+    const html = buildMVReportHTML(res, mvRows, 0.05, { reportCSS, buildTableAPA, buildFigureAPA, ...extra });
+    const xml  = (await buildMVDocx({ res, rows: mvRows, ...extra }))['word/document.xml'];
     const paras = xml.split('</w:p>').map(extractWt);
     const body = html.slice(html.indexOf('<body>'));
     const name = `${struct}${moderators.length ? ' + moderator' : ''}`;
@@ -292,6 +293,8 @@ export async function runExportTests() {
     const docxText = paras.join('\n');
     chk(`MV ${name} — no markup shown as text`, !body.includes('&lt;sub') && !docxText.includes('&lt;sub'));
     chk(`MV ${name} — outcome names escaped`, body.includes('B&lt;i&gt;') && !body.includes('B<i>') && !xml.includes('B<i>'));
+    chk(`MV ${name} — messages and assumed ρ`, [body, docxText].map(t => t.replaceAll('&lt;', '<').replaceAll('&gt;', '>')).every(t =>
+      t.includes('⚠ Excluded: S<13> (Invalid input)') && t.includes('assumed within-study correlation ρ = 0.35')) && !body.includes('S<13>') && !xml.includes('S<13>'));
     if (struct === 'Diag')
       chk(`MV ${name} — note about τ² ≈ 0`, body.includes('τ² ≈ 0 for C') && docxText.includes('τ² ≈ 0 for C'));
     if (struct === 'UN')

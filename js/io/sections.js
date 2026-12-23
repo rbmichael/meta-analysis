@@ -966,14 +966,16 @@ export function mvTables(res, alpha = 0.05) {
   ].filter(Boolean);
 }
 
-export function mvFitLine(res) {
+// rho is the within-study correlation the user assumed.
+export function mvFitLine(res, rho) {
   const { k, n, P, logLik, AIC, BIC, AICc, method, struct, ciMethod = "normal", slopes = "separate", beta } = res;
   const hasMods = beta.length > P;
   return `k = ${k} · n = ${n} obs · P = ${P} outcomes`
     + ` | log-lik = ${fmt(logLik, 4)} · AIC = ${fmt(AIC, 2)} · BIC = ${fmt(BIC, 2)}`
     + (isFinite(AICc) ? ` · AICc = ${fmt(AICc, 2)}` : "")
     + ` | ${method}, Ψ = ${struct}, CI = ${ciMethod === "t" ? "t-dist" : "normal"}`
-    + (hasMods ? ` · slopes = ${slopes}` : "");
+    + (hasMods ? ` · slopes = ${slopes}` : "")
+    + (isFinite(rho) ? ` | assumed within-study correlation ρ = ${rho}` : "");
 }
 
 export function mvStudyData(rows, alpha = 0.05) {

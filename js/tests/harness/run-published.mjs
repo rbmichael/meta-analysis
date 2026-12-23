@@ -14,6 +14,7 @@ import { PUBLISHED } from "../published.js";
 import { effectProfiles } from "../../core/profiles.js";
 import { meta, metaPeto, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, eggerTest, petPeeseTest, tesTest, pCurve, pUniform, veveaHedges, selectionLogLik, bfgs, SELECTION_PRESETS } from "../../stats/analysis.js";
 import { metaRegression } from "../../stats/regression.js";
+import { tCritical } from "../../core/utils.js";
 import { trimFill } from "../../stats/trimfill.js";
 
 const { exp } = Math;
@@ -194,6 +195,13 @@ const ANALYSES = {
     return out;
   },
   metafor: s => { const e = eggerTest(s("bcg", "RR")); return { "Egger t": e.t, "Egger df": e.df, "Egger p": e.p }; },
+  stata: s => {
+    const d = s("pupiliq"), e = eggerTest(d), g = metaRegression(d, [{ key: "se", type: "continuous" }], "REML"), half = tCritical(e.df, 0.05) * e.se;
+    return {
+      "Egger": e.intercept, "Egger SE": e.se, "Egger t": e.t, "Egger df": e.df, "Egger p": e.p, "Egger lower": e.intercept - half, "Egger upper": e.intercept + half,
+      "limit": e.slope, "REML slope": g.beta[1], "REML SE": g.se[1], "REML z": g.beta[1] / g.se[1], "REML p": g.pval[1],
+    };
+  },
   holgado: s => {
     const d = s("holgado"), m = meta(d, "REML"), g = metaRegression(d, [{ key: "se", type: "continuous" }], "REML");
     const v = veveaHedges(d, [0.025, 1], 1, null, "negative");                 // weightr's default: one step, one-sided

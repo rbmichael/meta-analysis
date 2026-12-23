@@ -13,6 +13,7 @@ File names are first author and year. To add one, save it in this folder and add
 | `berkey1998.pdf` | Berkey et al. 1998, Meta-analysis of multiple outcomes by regression with random effects | 10.1002/(SICI)1097-0258(19981130)17:22<2537::AID-SIM953>3.0.CO;2-C | published results (Table II): multivariate model, meta-regression |
 | `carter2015.pdf` | Carter et al. 2015, A series of meta-analytic tests of the depletion effect | 10.1037/xge0000083 | study data (Table 1) and published results (Tables 3, 6, 7) |
 | `deeks2005.pdf` | Deeks, Macaskill & Irwig 2005, tests of publication bias in reviews of diagnostic test accuracy | 10.1016/j.jclinepi.2005.01.016 | Deeks' test |
+| `egger1997.pdf` | Egger, Davey Smith, Schneider & Minder 1997, Bias in meta-analysis detected by a simple, graphical test | 10.1136/bmj.315.7109.629 | Egger's test: formula; why its results are not in the published-results check |
 | `fisher2015.pdf` | Fisher & Tipton 2015, robumeta | arXiv:1503.02220 | published result: robust variance |
 | `francis2013.pdf` | Francis 2013, Replication, statistical consistency, and publication bias | 10.1016/j.jmp.2013.02.003 | excess significance (TES) |
 | `harbord2005.pdf` | Harbord, Egger & Sterne 2006 (online 2005), A modified test for small-study effects | 10.1002/sim.2380 | Harbord's test: formula (section 4), when not to use it |
@@ -41,5 +42,4 @@ File names are first author and year. To add one, save it in this folder and add
 
 ## Wanted
 
-- Egger, Davey Smith, Schneider & Minder 1997, Bias in meta-analysis detected by a simple, graphical test,
-  10.1136/bmj.315.7109.629: a published Egger result that was not calculated with metafor.
+Nothing at the moment.

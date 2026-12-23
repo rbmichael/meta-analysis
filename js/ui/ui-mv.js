@@ -18,7 +18,7 @@
 //   renderMVModTags()
 //   rebuildMVTableHeaders()
 //   addMVRow() → <tr>
-//   buildMVReportHTML(res, rows, alpha, { reportCSS, buildTableAPA, buildFigureAPA })
+//   buildMVReportHTML(res, rows, alpha, { reportCSS, buildTableAPA, buildFigureAPA, rho, messages })
 //   mvDownloadHTML(html)
 //   mvOpenPrintPreview(html)
 // =============================================================================
@@ -452,9 +452,9 @@ function _mvAnalysisChecks(rows) {
   return { errors, warnings };
 }
 
-function _updateMVValidationWarnings() {
-  const warningsEl = document.getElementById("mvValidationWarnings");
-  const errors = [], warnings = [];
+// Rows left out because of invalid input, and moderator values that are not numbers.
+function _mvRowWarnings() {
+  const warnings = [];
   document.querySelectorAll("#mvTableBody tr").forEach((tr, i) => {
     if (tr.classList.contains("row-pending-delete")) return;
     const allInputs = [...tr.querySelectorAll("input")];
@@ -478,6 +478,12 @@ function _updateMVValidationWarnings() {
       }
     });
   });
+  return warnings;
+}
+
+function _updateMVValidationWarnings() {
+  const warningsEl = document.getElementById("mvValidationWarnings");
+  const errors = [], warnings = _mvRowWarnings();
   const rows = _collectMVRows();
   if (!rows.length) {
     errors.push("No valid rows — fill in Study ID, Outcome ID, y<sub>i</sub>, and v<sub>i</sub>.");
@@ -501,7 +507,7 @@ export function runMVAnalysis() {
 
   if (!rows.length) return false;
 
-  const runErrors = [], runWarnings = [];
+  const runErrors = [], runWarnings = _mvRowWarnings();
   const flush = () => renderWarningBlocks(warningsEl, { errors: runErrors, warnings: runWarnings });
 
   let activeModerators = [...mvModerators];
@@ -519,7 +525,7 @@ export function runMVAnalysis() {
   }
   const mvChecks = _mvAnalysisChecks(rows);
   runErrors.push(...mvChecks.errors);
-  runWarnings.push(...mvChecks.warnings);
+  runWarnings.push(...analysisChecks({ studies: rows, biasTests: false }).warnings, ...mvChecks.warnings);
 
   if (runErrors.length) {
     flush();
@@ -569,7 +575,10 @@ export function runMVAnalysis() {
 
   _renderMVResults(res, { alpha, rows });
 
-  _appState.reportArgs = { mv: true, mvRes: res, mvRows: rows, mvAlpha: alpha, mvCiMethod: ciMethod };
+  // The messages are escaped HTML; the exports take plain text.
+  const toText = m => { const el = document.createElement("div"); el.innerHTML = m; return el.textContent; };
+  _appState.reportArgs = { mv: true, mvRes: res, mvRows: rows, mvAlpha: alpha, mvCiMethod: ciMethod,
+    mvRho: rho, mvMessages: runWarnings.map(toText) };
 
   const _studyTableSection = document.getElementById("studyTableSection");
   const _studyTableEl      = document.getElementById("studyTable");
@@ -1287,7 +1296,7 @@ function _renderRich(s) {
   return cellRich(s).map(r => r.italic ? `<em>${escapeHTML(r.text)}</em>` : escapeHTML(r.text)).join("");
 }
 
-export function buildMVReportHTML(res, rows = [], alpha = 0.05, { reportCSS, buildTableAPA, buildFigureAPA } = {}) {
+export function buildMVReportHTML(res, rows = [], alpha = 0.05, { reportCSS, buildTableAPA, buildFigureAPA, rho, messages = [] } = {}) {
   const { k, P, method, struct, convergence, warnings: engineWarnings = [] } = res;
   const date = new Date().toLocaleDateString(undefined, { year:"numeric", month:"long", day:"numeric" });
 
@@ -1304,14 +1313,14 @@ export function buildMVReportHTML(res, rows = [], alpha = 0.05, { reportCSS, bui
 
   const resultSections = mvTables(res, alpha).map(toSection);
 
-  const fitLine = escapeHTML(mvFitLine(res));
+  const fitLine = escapeHTML(mvFitLine(res, rho));
 
   const forestSVGs = mvForestSVGs();
 
   const _convBadge = convergenceBadge(convergence);
   const warnHTML = [
     _convBadge ? `<p class="convergence-warning">⚠ ${escapeHTML(_convBadge.text)}</p>` : "",
-    ...engineWarnings.map(w => `<p style="color:#c0392b">${escapeHTML(w)}</p>`),
+    ...[...messages, ...engineWarnings].map(w => `<p style="color:#c0392b">⚠ ${escapeHTML(w)}</p>`),
   ].filter(Boolean).join("");
 
   const forestSection = forestSVGs.length

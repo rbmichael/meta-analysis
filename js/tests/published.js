@@ -288,4 +288,13 @@ export const PUBLISHED = [
     },
     note: "cut off instead of rounded",
   },
+  {
+    id: "stata", covers: "Egger's test, classic and as a mixed-effects model",
+    source: "Stata 19 Meta-Analysis Reference Manual, meta bias (teacher expectancy, data of Raudenbush 1984)", where: "Examples 1 and 2",
+    url: "https://www.stata.com/manuals/metametabias.pdf",
+    printed: {
+      "Egger": "1.627717", "Egger SE": ".7975212", "Egger t": "2.04", "Egger df": "17", "Egger p": "0.057", "Egger lower": "-.0549052", "Egger upper": "3.31034",
+      "limit": "-.1797108", "REML slope": "1.83", "REML SE": "0.724", "REML z": "2.53", "REML p": "0.0115",
+    },
+  },
 ];

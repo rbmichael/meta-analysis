@@ -64,12 +64,17 @@ depletion <- do.call(rbind, lapply(split(carter, factor(carter$experiment, uniqu
 # with mental fatigue. The sign of Filipas et al. 2018 is inverted, as their correction (10.5334/joc.178) says.
 # Cohen's dz and its variance as in the authors' script.
 holgado <- with(read.csv("scripts/holgado2020.csv"), data.frame(yi = t / sqrt(n), vi = 1 / n + (t / sqrt(n))^2 / (2 * n)))
+# Stata's example data for `meta bias` (https://www.stata-press.com/data/r19/pupiliqset.dta). metadat has the same studies,
+# but with rounded variances instead of these SEs.
+pupiliq <- data.frame(yi = c(.03, .12, -.14, 1.18, .26, -.06, -.02, -.32, .27, .80, .54, .18, -.02, .23, -.18, -.06, .30, .07, -.07),
+  vi = c(.125, .147, .167, .373, .369, .103, .103, .220, .164, .251, .302, .223, .289, .290, .159, .167, .139, .094, .174)^2)
 stopifnot(nrow(carter) == 118, nrow(depletion) == 116)
 
 out <- list(
   carter         = data.frame(outcome = carter$outcome, yi = carter$g, vi = carter$v)[carter$outcome %in% outcomes, ],
   depletion      = depletion,
   holgado        = holgado,
+  pupiliq        = pupiliq,
   nissen_mi      = tab(dat.nissen2007, "treat.infarction", "treat.total", "cont.infarction", "cont.total"),
   nissen_death   = tab(dat.nissen2007, "treat.death", "treat.total", "cont.death", "cont.total"),
   hackshaw       = pick(dat.hackshaw1998, hr = "or", ci_lo = "or.lb", ci_hi = "or.ub"),

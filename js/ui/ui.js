@@ -1245,7 +1245,7 @@ async function buildReportAndResync() {
       appState.reportArgs.mvRes,
       appState.reportArgs.mvRows ?? [],
       appState.reportArgs.mvAlpha ?? 0.05,
-      { reportCSS, buildTableAPA, buildFigureAPA },
+      { reportCSS, buildTableAPA, buildFigureAPA, rho: appState.reportArgs.mvRho, messages: appState.reportArgs.mvMessages },
     );
     return { html, downloadHTML: mvDownloadHTML, openPrintPreview: mvOpenPrintPreview };
   }
@@ -1324,6 +1324,8 @@ document.getElementById("exportReportDOCX").addEventListener("click", async () =
         alpha:       appState.reportArgs.mvAlpha ?? 0.05,
         exportScale: appState.exportScale,
         forestSVGs:  mvForestSVGs(),
+        rho:         appState.reportArgs.mvRho,
+        messages:    appState.reportArgs.mvMessages,
       });
     } else {
       const args = {

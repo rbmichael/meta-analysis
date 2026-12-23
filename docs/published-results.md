@@ -1,6 +1,6 @@
 # Published meta-analyses reproduced by the app
 
-The app is run on the data of 24 published meta-analyses and compared with the results they report. It passes
+The app is run on the data of 25 published meta-analyses and compared with the results they report. It passes
 if its result rounds to the reported number. This runs in the test suite, or alone with
 `node js/tests/harness/run-published.mjs`.
 
@@ -48,6 +48,7 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Carter et al. 2015 (ego depletion, 6 of 9 datasets) | Tables 3, 6, 7 | REML with Knapp-Hartung, Q-profile CI, trim-and-fill, FAT-PET, PEESE; rounded data |
 | Stanley et al. 2021 (ego depletion) | section 5 | excess significance (TES) with heterogeneity, DL; rounded data |
 | Viechtbauer 2010 (BCG data) | p. 30 | RR, Egger's test |
+| Stata 19 manual, `meta bias` (teacher expectancy) | Examples 1 and 2 | Egger's test, classic and as a mixed-effects model |
 | Holgado et al. 2020, correction (mental fatigue) | correction (10.5334/joc.178), results | REML, Egger's test as a mixed-effects model, selection model with estimated weights |
 
 ## Known differences
@@ -117,7 +118,13 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
   the likelihood function is tested, separately for the two groups. Table 4 needs a continuous moderator and is left out.
 
 - **Viechtbauer 2010:** this is the paper that introduced metafor, so its Egger result was calculated with metafor. It is
-  published, but not independent of the metafor cross-check.
+  published, but not independent of the metafor cross-check. The Stata example is.
+- **Stata manual:** the study data are Stata's own (`pupiliqset.dta`), with standard errors of 3 decimals. metadat has the same studies with
+  rounded variances (`dat.raudenbush1985`), which give a slope of 1.6243 instead of 1.6277.
+- **Egger et al. 1997 (not included):** the authors ran the regression with and without weights 1/v and report the intercept
+  further from zero. The app, like metafor and Stata, uses the version without them. For the 15 magnesium trials before ISIS-4
+  (`dat.egger2001`) the weighted version gives the printed −1.36 (90% CI −2.06 to −0.66), with p = .0044 (paper .005); the app gives
+  −1.19. The trials behind the other intercepts are not listed.
 - **Holgado et al. 2020:** t and n come from the authors' file (osf.io/s5tz6, `Data-meta-mf_Long_20200831.xlsx`), copied to
   `scripts/holgado2020.csv`. That file gives the results of the original article. The numbers compared are those of the
   correction, for which the sign of one study (Filipas et al. 2018) is inverted, as the correction says. The authors fitted the

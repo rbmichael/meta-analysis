@@ -15,7 +15,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Rücker's test with τ² (AS-Thompson)** for 2×2 tables, next to the existing test, now labelled AS-Egger. It allows for
   heterogeneity, and its authors prefer it when there is a lot of it. It is in the results, both reports and the guide, and checked
   against metafor.
-- The test suite now also checks Egger's test and a selection model with estimated weights against published results: 24 publications.
+- The test suite now also checks Egger's test and a selection model with estimated weights against published results: 25 publications.
 
 ### Fixed
 - **Multivariate mode, omnibus test of moderators:** it also tested whether the pooled effects are zero, so it could be
@@ -28,6 +28,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   - Word numbered the tables in the wrong order (for example 3, 4, 5, 1, 2), and gave each outcome's forest plot its own
     figure number with the same title. They are now one figure, as in the HTML report.
   - The test names showed formatting code: `Q<sub>E</sub>` instead of *Q*E.
+  - The messages above the results, such as rows left out, and the assumed within-study correlation ρ were missing.
+- **Multivariate mode:** running the analysis removed the messages about rows left out because of invalid input.
 - The reference for the FAT-PET test was missing from the reports.
 
 ---
