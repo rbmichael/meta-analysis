@@ -5,57 +5,95 @@ Effect Type:   AHW (Cronbach's α (cube-root transform, AHW))
 Estimator:     REML (Restricted Maximum Likelihood)
 CI Method:     normal (Normal (z-distribution))
 Studies (k):   12
-Generated:     2026-05-14 20:54:54
+Generated:     2026-12-23 13:27:45
 
-  Scale note: yi = (k/(k-1) * (1-α))^(1/3) is on the CUBE-ROOT scale.
-  The app displays this scale directly (no back-transform to α). RE matches app.
+  Scale note: yi = 1 - (1-α)^(1/3) is on the CUBE-ROOT scale.
+  Back-transform: 1 - (1 - yi)^3 = α. Apply to Estimate, CI lower, CI upper.
 
 --- RANDOM-EFFECTS MODEL ---
-Estimate:      0.5985
-SE:            0.0304
-95% CI:        [0.5389, 0.6581]
-z-value:       19.6747
+Estimate:      0.4120
+SE:            0.0266
+95% CI:        [0.3598, 0.4642]
+z-value:       15.4652
 p-value:       < 0.0001
 
 --- FIXED-EFFECTS MODEL ---
-Estimate:      0.5786
-SE:            0.0213
-95% CI:        [0.5368, 0.6203]
+Estimate:      0.4619
+SE:            0.0067
+95% CI:        [0.4488, 0.4750]
 
 --- HETEROGENEITY ---
-Q:             20.9721  (df = 11, p = 0.0337)
-tau2:          0.005166  95% CI: [0.000000, 0.0245]
-tau:           0.071872
-I2 (Q-based):  47.5%  95% CI: [0.0%, 81.6%]
-H2 (clamped):  1.9066  95% CI: [1.0000, 5.4263]
+Q:             155.8144  (df = 11, p = < 0.0001)
+tau2:          0.007747  95% CI: [0.003511, 0.0238]
+tau:           0.088020
+I2 (Q-based):  92.9%  95% CI: [86.3%, 97.7%]
+H2 (clamped):  14.1649  95% CI: [7.2947, 43.5786]
 
   Notes on heterogeneity:
   - I2 point estimate uses Q-based formula (Q-df)/Q, matching the app.
     metafor prints tau2/(tau2+v_typical) instead; they may diverge slightly.
-  - H2 clamped to >= 1. Raw Q/df = 1.9066.
+  - H2 clamped to >= 1. Raw Q/df = 14.1649.
   - I2/H2 CI bounds use Q-profile inversion (same method as the app).
 
 --- PREDICTION INTERVAL (95%) ---
-[0.4455, 0.7515]
+[0.2318, 0.5922]
   Formula: RE +/- z(0.975) = 1.96 * sqrt(tau2 + seRE^2)
-  tau2 = 0.005166,  seRE = 0.030420
-  sqrt(tau2 + seRE^2) = 0.078045
+  tau2 = 0.007747,  seRE = 0.026640
+  sqrt(tau2 + seRE^2) = 0.091963
+
+--- PUBLICATION BIAS ---
+  Tests use yi/vi on the analysis scale (same scale as the RE model).
+
+Egger (1997):
+  intercept = -11.4084  SE = 0.8371  t = -13.6283  p = < 0.0001  [df = 10]
+  OLS of yi/sei on 1/sei; H0: intercept = 0 (asymmetry indicator)
+
+Begg (1994):
+  tau = -0.8788  z = -3.9086  p = < 0.0001
+  Kendall rank correlation (continuity-corrected z)
+
+FAT bias test (Stanley-Doucouliagos 2008):
+  slope_sei = -11.4084  SE = 0.8371  t = -13.6283  p = < 0.0001  [df = 10]
+  WLS of yi ~ sei, weights=1/vi; H0: slope_sei = 0
+
+PET-PEESE:
+  [FAT intercept p = < 0.0001 < 0.10  =>  using PEESE]
+  PEESE estimate = 0.5754  SE = 0.0158  t = 36.5178  p = < 0.0001  [df = 10]
+  95% CI: [0.5403, 0.6105]
+  WLS of yi ~ vi (not sei), weights=1/vi
+
+Fail-safe N (Rosenthal 1979):
+  N = 17015
+  (sum_z = 214.6333  z_crit = 1.6449  [one-tailed, alpha=0.05])
+
+TES (Ioannidis-Trikalinos 2007):
+  O = 12  E = 12.0000  chi2 = 0.0000  p = 0.5000  [one-sided: excess significance]
+  theta = RE estimate = 0.4120
+
+WAAP-WLS (Stanley-Doucouliagos 2015):
+  estimate = 0.4619  SE = 0.0067  z = 69.0502  p = < 0.0001
+  95% CI: [0.4488, 0.4750]
+  WLS est (all studies) = 0.4619  k adequate (power >= 0.80) = 12 / 12
+
+Henmi-Copas (2010):
+  FE estimate = 0.4619  95% CI: [0.3947, 0.5290]
+  (DL tau2 = 0.007343)
 
 --- PER-STUDY ESTIMATES ---
 Label            yi        SE   CI Lower   CI Upper     RE Wt %     FE Wt %
 ---------------------------------------------------------------------------
-Study 01     0.6840    0.0890     0.5096     0.8584       7.07%       5.73%
-Study 02     0.5503    0.0645     0.4240     0.6766       9.93%      10.92%
-Study 03     0.7268    0.0969     0.5369     0.9168       6.36%       4.83%
-Study 04     0.4613    0.0556     0.3523     0.5704      11.20%      14.66%
-Study 05     0.6497    0.0756     0.5015     0.7979       8.50%       7.94%
-Study 06     0.7629    0.1079     0.5514     0.9743       5.51%       3.90%
-Study 07     0.5109    0.0635     0.3865     0.6353      10.07%      11.27%
-Study 08     0.6673    0.0907     0.4896     0.8451       6.91%       5.52%
-Study 09     0.5848    0.0777     0.4326     0.7370       8.26%       7.52%
-Study 10     0.7417    0.0938     0.5578     0.9256       6.63%       5.16%
-Study 11     0.4778    0.0549     0.3701     0.5855      11.31%      15.03%
-Study 12     0.6214    0.0777     0.4692     0.7737       8.26%       7.52%
+Study 01     0.3458    0.0303     0.2864     0.4051       8.19%       4.88%
+Study 02     0.4687    0.0198     0.4299     0.5074       8.72%      11.46%
+Study 03     0.3160    0.0375     0.2424     0.3896       7.75%       3.18%
+Study 04     0.5519    0.0157     0.5212     0.5826       8.88%      18.25%
+Study 05     0.3786    0.0257     0.3282     0.4289       8.44%       6.78%
+Study 06     0.2821    0.0418     0.2001     0.3641       7.47%       2.56%
+Study 07     0.5068    0.0195     0.4686     0.5449       8.73%      11.81%
+Study 08     0.3617    0.0309     0.3012     0.4223       8.16%       4.69%
+Study 09     0.4354    0.0238     0.3887     0.4821       8.53%       7.88%
+Study 10     0.3020    0.0363     0.2309     0.3732       7.83%       3.39%
+Study 11     0.5358    0.0155     0.5055     0.5661       8.89%      18.72%
+Study 12     0.4056    0.0264     0.3538     0.4574       8.40%       6.41%
 
 --- KNOWN DIVERGENCES ---
 All differences below are expected. None indicate computation errors.
@@ -64,11 +102,27 @@ All differences below are expected. None indicate computation errors.
    Both use: RE +/- crit * sqrt(tau2 + seRE^2).
    For CI method = normal, crit = z(0.975) = 1.96 in both.
    For CI method = t or KH, crit = t(k-1, 0.975) in both.
+   For CI method = PL, crit = t(k-1, 0.975) in both (app convention).
    Any residual difference reflects independent REML tau2 estimates
    converging to slightly different values; this is negligible when tau2 > 0.
-   metafor tau2 = 0.005166
+   metafor tau2 = 0.007747
 
-2. DISPLAY PRECISION
+2. PUBLICATION BIAS METHODS
+   Egger: R uses OLS (lm without weights), matching js/pubbias.js. Both use
+   df = k-2 t-test on the intercept of yi/sei ~ 1/sei. Should match exactly.
+   Begg: R uses a manual implementation matching js/pubbias.js exactly.
+   Both correlate raw yi vs vi with continuity-corrected normal z and tau_b.
+   metafor::ranktest() diverges because it adjusts yi by y*_j = y_j - v_j*FE
+   (a study-specific offset that changes the ranking) — do not use ranktest().
+   FAT-PET/PEESE: R uses lm() with weights=1/vi, same as JS. Should match.
+   Fail-safe N (Rosenthal): manual calculation in both; should match exactly.
+   TES: manual calculation in both using identical formulas; should match.
+   WAAP-WLS: manual calculation in both; should match exactly.
+   Henmi-Copas: R uses metafor::hc(), JS uses an independent port of Henmi &
+   Copas (2010). Both use DL tau2 and FE weights. CI bounds may differ by
+   ~0.001 due to numerical integration (JS: Simpson N=400; R: adaptive quadrature).
+
+3. DISPLAY PRECISION
    The app displays 3 decimal places; this script prints 4.
    Differences of 0.001 in displayed values may be rounding only.
 

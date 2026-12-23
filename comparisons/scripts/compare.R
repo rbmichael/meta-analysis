@@ -346,32 +346,26 @@ effect_configs <- list(
     manual_esc = function(d) data.frame(yi = d$yi, vi = d$vi)
   ),
   ARAW = list(
+    measure    = "ARAW",
     label      = "Cronbach's α (raw, ARAW)",
     cols       = c("alpha", "k", "n"),
-    manual_esc = function(d) data.frame(
-      yi = d$alpha,
-      vi = 2 * d$k^2 * (1 - d$alpha)^2 / (d$n * (d$k - 1))
-    )
+    esc_args   = function(d) list(ai = d$alpha, mi = d$k, ni = d$n)
   ),
   ABT = list(
+    measure    = "ABT",
     label      = "Cronbach's α (log transform, ABT)",
     cols       = c("alpha", "k", "n"),
-    trans_note = "yi = log(1-α) is on the LOG(1-α) scale.",
-    trans_cmp  = "Back-transform: 1 - exp(yi) = α. Apply to Estimate, CI lower, CI upper.",
-    manual_esc = function(d) data.frame(
-      yi = log(1 - d$alpha),
-      vi = 2 * d$k / (d$n * (d$k - 1))
-    )
+    trans_note = "yi = -log(1-α) is on the -LOG(1-α) scale.",
+    trans_cmp  = "Back-transform: 1 - exp(-yi) = α. Apply to Estimate, CI lower, CI upper.",
+    esc_args   = function(d) list(ai = d$alpha, mi = d$k, ni = d$n)
   ),
   AHW = list(
+    measure    = "AHW",
     label      = "Cronbach's α (cube-root transform, AHW)",
     cols       = c("alpha", "k", "n"),
-    trans_note = "yi = (k/(k-1) * (1-α))^(1/3) is on the CUBE-ROOT scale.",
-    trans_cmp  = "The app displays this scale directly (no back-transform to α). RE matches app.",
-    manual_esc = function(d) {
-      u <- (d$k / (d$k - 1)) * (1 - d$alpha)
-      data.frame(yi = u^(1/3), vi = 2 * d$k^2 / (9 * d$n * (d$k - 1)) * u^(2/3))
-    }
+    trans_note = "yi = 1 - (1-α)^(1/3) is on the CUBE-ROOT scale.",
+    trans_cmp  = "Back-transform: 1 - (1 - yi)^3 = α. Apply to Estimate, CI lower, CI upper.",
+    esc_args   = function(d) list(ai = d$alpha, mi = d$k, ni = d$n)
   ),
   MD_paired = list(
     measure  = "MC",
@@ -443,7 +437,7 @@ effect_configs <- list(
   # (m1i, m2i, sd1i, sd2i, n1i, n2i) — they do not accept a pre-computed r_pb.
   # The app accepts r_pb (+ p for RBIS) directly and computes yi/vi via the
   # same closed-form formula metafor uses internally.  We therefore use
-  # manual_esc (identical to the ARAW/ABT/PFT pattern) so the pooled estimates
+  # manual_esc (identical to the PFT pattern) so the pooled estimates
   # can be cross-validated even though escalc() is bypassed.
   # ---------------------------------------------------------------------------
   RBIS = list(
@@ -589,7 +583,7 @@ if (is_fe_only) {
 } else {
   # Standard RE path.
   # cfg$manual_esc overrides escalc() for types where metafor's escalc uses a
-  # different formula or convention than the app (ARAW, ABT, AHW, GENERIC, etc.).
+  # different formula or convention than the app (GENERIC, etc.).
   if (!is.null(cfg$manual_esc)) {
     esc <- cfg$manual_esc(dat)
   } else {

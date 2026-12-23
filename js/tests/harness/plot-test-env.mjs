@@ -32,6 +32,8 @@ export function setup() {
   globalThis.window   = _window;
   globalThis.document = _document;
   globalThis.d3       = d3;
+  globalThis.getComputedStyle = _window.getComputedStyle.bind(_window);  // used by export.js
+  globalThis.XMLSerializer = _window.XMLSerializer;                     // used by export.js
 
   // ── SVGElement stubs ──────────────────────────────────────────────────────
   // jsdom does not implement getBBox or getComputedTextLength (layout).

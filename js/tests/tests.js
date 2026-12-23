@@ -6,6 +6,7 @@ import { BENCHMARKS, PUB_BIAS_BENCHMARKS, INFLUENCE_BENCHMARKS, META_REGRESSION_
 import { permTestSync, permPval } from "../stats/perm.js";
 import { compute, meta, metaMH, metaPeto, robustMeta, sandwichVar, robustWlsResult, metaRegression, testContrast, tau2_HS, tau2_HE, tau2_ML, tau2_REML, tau2_SJ, beggTest, eggerTest, fatPetTest, petPeeseTest, failSafeN, tesTest, heterogeneityCIs, cumulativeMeta, influenceDiagnostics, harbordTest, petersTest, deeksTest, rueckerTest, leaveOneOut, baujat, blupMeta, pCurve, pUniform, estimatorComparison, subgroupAnalysis, logLik, bfgs, selIntervalProbs, selIntervalIdx, selectionLogLik, SEL_CUTS_ONE_SIDED, SEL_CUTS_TWO_SIDED, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, profileLikCI, bayesMeta, priorSensitivity, rvePooled, meta3level, lsModel, adjustPvals, henmiCopas, waapWls, clES, vcalc, mvMeta, validStudies } from "../stats/analysis.js";
 import { trimFill } from "../stats/trimfill.js";
+import { getProfile } from "../core/profiles.js";
 import { parseCSV, detectCsvFormat, parseNumberWithDecimal } from "../io/csv.js";
 import { goshCompute, GOSH_MAX_ENUM_K, GOSH_MAX_K, GOSH_DEFAULT_MAX_SUBSETS } from "../stats/gosh.js";
 // ── Export-parity harness imports ────────────────────────────────────────────
@@ -30,6 +31,7 @@ import fixtureMvBerkey   from "./fixtures/fixture_mv_berkey.mjs";
 //   tau2    — 5% relative     (spans several orders of magnitude across benchmarks)
 //   I2      — absolute 0.2    (percentage, small noise acceptable)
 //   yi      — absolute 0.001  (per-study effect sizes, verified to high precision)
+//   vi      — 0.1% relative   (variances can be ~1e-4, so an absolute tolerance would miss errors)
 function approxEqual(a, b, field) {
   if (!isFinite(a) || !isFinite(b)) return false;
   if (field === "tau2") {
@@ -38,6 +40,7 @@ function approxEqual(a, b, field) {
   }
   if (field === "I2")   return Math.abs(a - b) < 0.2;
   if (field === "yi")   return Math.abs(a - b) < 0.001;
+  if (field === "vi")   return Math.abs(a - b) <= 1e-3 * Math.abs(b);
   return Math.abs(a - b) < 0.01;
 }
 
@@ -127,6 +130,13 @@ export function runTests() {
         const exp = test.expected.yi[i];
         if (exp === undefined) return;
         check(`  yi[${i}] (${test.data[i].label})`, s.yi, exp, "yi");
+      });
+    }
+    if (test.expected.vi) {
+      studies.forEach((s, i) => {
+        const exp = test.expected.vi[i];
+        if (exp === undefined) return;
+        check(`  vi[${i}] (${test.data[i].label})`, s.vi, exp, "vi");
       });
     }
   });
@@ -3997,9 +4007,10 @@ export function runTests() {
       else console.log(`  ok  colNames = ${JSON.stringify(r.colNames)}`);
     }
 
-    // beta / se — abs 0.01 tolerance
-    exp.beta.forEach((b, j) => mrchk(`beta[${j}] (${r.colNames[j]})`, r.beta[j], b, 0.01));
-    exp.se.forEach((s, j) => mrchk(`se[${j}]   (${r.colNames[j]})`, r.se[j], s, 0.01));
+    // beta / se — abs 0.01 tolerance, or 0.1% relative when coefficients are tiny (relCoef)
+    const coefTol = v => bm.relCoef ? 1e-3 * Math.abs(v) : 0.01;
+    exp.beta.forEach((b, j) => mrchk(`beta[${j}] (${r.colNames[j]})`, r.beta[j], b, coefTol(b)));
+    exp.se.forEach((s, j) => mrchk(`se[${j}]   (${r.colNames[j]})`, r.se[j], s, coefTol(s)));
 
     // heterogeneity
     mrfield("tau2", r.tau2, exp.tau2, "tau2");
@@ -7831,6 +7842,17 @@ export function runTests() {
     ecInvalid(`${type}: alpha<0`, type, { alpha:-0.1, k:5, n:20 });
     ecInvalid(`${type}: alpha>1`, type, { alpha:1.1,  k:5, n:20 });
     ecInvalid(`${type}: k<2`,     type, { alpha:0.8,  k:1, n:20 });
+  }
+  ecInvalid("ARAW: n=2", "ARAW", { alpha:0.8, k:5, n:2 });  // vi divides by n−2
+  ecInvalid("ABT: n=2",  "ABT",  { alpha:0.8, k:5, n:2 });
+  // Back-transforms must return the α that went in, and must increase with yi
+  // so that displayed CI bounds stay in order.
+  for (const type of ["ARAW", "ABT", "AHW"]) {
+    const p = getProfile(type);
+    const back = [0.3, 0.6, 0.9].map(alpha => p.transform(compute({ alpha, k:10, n:100 }, type).yi));
+    const ok = [0.3, 0.6, 0.9].every((a, i) => Math.abs(back[i] - a) < 1e-12) && p.transform(0.2) < p.transform(0.3);
+    console.log(`  ${type} back-transform → ${ok ? "PASS" : "FAIL"}`);
+    if (!ok) ecPass = false;
   }
 
   // ── GENERIC ──────────────────────────────────────────────────────────────

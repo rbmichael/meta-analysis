@@ -3213,20 +3213,20 @@ when exported.</p>`,
     <tr>
       <td style="padding:3px 8px"><strong>ARAW</strong></td>
       <td style="padding:3px 8px">α (raw)</td>
-      <td style="padding:3px 8px">2k²(1−α)² / [n(k−1)]</td>
+      <td style="padding:3px 8px">2k(1−α)² / [(k−1)(n−2)]</td>
       <td style="padding:3px 8px">α directly</td>
     </tr>
     <tr>
       <td style="padding:3px 8px"><strong>ABT</strong></td>
-      <td style="padding:3px 8px">ln(1−α)</td>
-      <td style="padding:3px 8px">2k / [n(k−1)]</td>
-      <td style="padding:3px 8px">Back-transformed to α = 1 − e<sup>yi</sup></td>
+      <td style="padding:3px 8px">−ln(1−α)</td>
+      <td style="padding:3px 8px">2k / [(k−1)(n−2)]</td>
+      <td style="padding:3px 8px">Back-transformed to α = 1 − e<sup>−yi</sup></td>
     </tr>
     <tr>
       <td style="padding:3px 8px"><strong>AHW</strong></td>
-      <td style="padding:3px 8px">[k/(k−1) · (1−α)]<sup>1/3</sup></td>
-      <td style="padding:3px 8px">2k² / [9n(k−1)] · u<sup>2/3</sup></td>
-      <td style="padding:3px 8px">Internal (cube-root) scale</td>
+      <td style="padding:3px 8px">1 − (1−α)<sup>1/3</sup></td>
+      <td style="padding:3px 8px">18k(n−1)(1−α)<sup>2/3</sup> / [(k−1)(9n−11)²]</td>
+      <td style="padding:3px 8px">Back-transformed to α = 1 − (1−yi)³</td>
     </tr>
   </tbody>
 </table>
@@ -3235,13 +3235,13 @@ when exported.</p>`,
 <ul>
   <li><strong>ARAW</strong> — simplest; works well for moderate α (0.6–0.9) and large n. Variance stabilisation is incomplete near 0 or 1.</li>
   <li><strong>ABT</strong> — Bonett's (2002) log transform gives better variance stabilisation across a wide range of α values and is generally preferred over ARAW. The pooled estimate is back-transformed to the α scale for display.</li>
-  <li><strong>AHW</strong> — Hakstian &amp; Whalen's (1976) cube-root transform. Similar properties to ABT. Results are displayed on the internal cube-root scale (back-transform to α requires the study-level k, which varies across studies).</li>
+  <li><strong>AHW</strong> — Hakstian &amp; Whalen's (1976) cube-root transform. Similar properties to ABT. The pooled estimate is back-transformed to the α scale for display.</li>
 </ul>
 
 <p>All three implementations match metafor's <code>escalc(measure="ARAW"/"ABT"/"AHW")</code> formulas.</p>`,
         citations: [
           "Feldt, L. S. (1965). The approximate sampling distribution of Kuder-Richardson reliability coefficient twenty. <em>Psychometrika</em>, 30(3), 357–370.",
-          "Bonett, D. G. (2002). Sample size requirements for estimating intraclass correlations with desired precision. <em>Statistics in Medicine</em>, 21(9), 1331–1335.",
+          "Bonett, D. G. (2002). Sample size requirements for testing and estimating coefficient alpha. <em>Journal of Educational and Behavioral Statistics</em>, 27(4), 335–340.",
           "Hakstian, A. R., &amp; Whalen, T. E. (1976). A k-sample significance test for independent alpha coefficients. <em>Psychometrika</em>, 41(2), 219–231.",
         ],
       },

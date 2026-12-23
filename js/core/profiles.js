@@ -2038,9 +2038,11 @@ const _profileSpecs = {
   },
 
   // ------------------------------------------------------------------ //
+  // Variances for all three α types follow metafor escalc("ARAW"/"ABT"/"AHW").
+  //
   // ARAW — Cronbach's α (raw scale, Feldt 1965)
   //   yi = α
-  //   vi = 2k²(1−α)² / (n(k−1))
+  //   vi = 2k(1−α)² / ((k−1)(n−2))
   // Source: Feldt, L. S. (1965). The approximate sampling distribution
   //   of Kuder-Richardson reliability coefficient twenty.
   //   Psychometrika, 30(3), 357–370.
@@ -2052,7 +2054,7 @@ const _profileSpecs = {
     compute(s) {
       const { alpha, k, n } = s;
       const yi = alpha;
-      const vi = clampVi(2 * k * k * (1 - alpha) ** 2 / (n * (k - 1)));
+      const vi = clampVi(2 * k * (1 - alpha) ** 2 / ((k - 1) * (n - 2)));
       return { yi, vi };
     },
     transform: (x) => x,
@@ -2061,7 +2063,7 @@ const _profileSpecs = {
       const errors = {};
       if (!isFinite(s.alpha) || s.alpha <= 0 || s.alpha >= 1) errors.alpha = "α must be strictly between 0 and 1";
       if (!isFinite(s.k)     || s.k     <  2)                 errors.k     = "k (items) must be ≥ 2";
-      if (!isFinite(s.n)     || s.n     <  2)                 errors.n     = "n must be ≥ 2";
+      if (!isFinite(s.n)     || s.n     <  3)                 errors.n     = "n must be ≥ 3";
       return { valid: Object.keys(errors).length === 0, errors };
     },
 
@@ -2085,32 +2087,32 @@ const _profileSpecs = {
 
   // ------------------------------------------------------------------ //
   // ABT — Cronbach's α (log-transformed, Bonett 2002)
-  //   yi = ln(1−α)
-  //   vi = 2k / (n(k−1))
-  // Back-transform: α = 1 − exp(yi)
-  // Source: Bonett, D. G. (2002). Sample size requirements for estimating
-  //   intraclass correlations with desired precision.
-  //   Statistics in Medicine, 21(9), 1331–1335.
+  //   yi = −ln(1−α)      (increasing in α, so CI bounds keep their order)
+  //   vi = 2k / ((k−1)(n−2))
+  // Back-transform: α = 1 − exp(−yi)
+  // Source: Bonett, D. G. (2002). Sample size requirements for testing and
+  //   estimating coefficient alpha. Journal of Educational and Behavioral
+  //   Statistics, 27(4), 335–340.
   // ------------------------------------------------------------------ //
   "ABT": {
     label: "Cronbach's α (log transform; ABT)",
     group: "Reliability",
     isTransformedScale: true,
-    analysisScaleLabel: "log(1−α) scale",
+    analysisScaleLabel: "−log(1−α) scale",
     inputs: ["alpha", "k", "n"],
     compute(s) {
       const { alpha, k, n } = s;
-      const yi = Math.log(1 - alpha);
-      const vi = clampVi(2 * k / (n * (k - 1)));
+      const yi = -Math.log(1 - alpha);
+      const vi = clampVi(2 * k / ((k - 1) * (n - 2)));
       return { yi, vi };
     },
-    transform: (x) => 1 - Math.exp(x),
+    transform: (x) => 1 - Math.exp(-x),
 
     validate(s) {
       const errors = {};
       if (!isFinite(s.alpha) || s.alpha <= 0 || s.alpha >= 1) errors.alpha = "α must be strictly between 0 and 1";
       if (!isFinite(s.k)     || s.k     <  2)                 errors.k     = "k (items) must be ≥ 2";
-      if (!isFinite(s.n)     || s.n     <  2)                 errors.n     = "n must be ≥ 2";
+      if (!isFinite(s.n)     || s.n     <  3)                 errors.n     = "n must be ≥ 3";
       return { valid: Object.keys(errors).length === 0, errors };
     },
 
@@ -2134,11 +2136,9 @@ const _profileSpecs = {
 
   // ------------------------------------------------------------------ //
   // AHW — Cronbach's α (cube-root transform, Hakstian & Whalen 1976)
-  //   u  = k/(k−1) · (1−α)
-  //   yi = u^(1/3)
-  //   vi = 2k² / (9n(k−1)) · u^(2/3)    [delta method from Feldt base]
-  // Note: back-transform to α requires k, so the forest plot displays the
-  // internal cube-root scale (analogous to Fisher's z for correlations).
+  //   yi = 1 − (1−α)^(1/3)
+  //   vi = 18k(n−1)(1−α)^(2/3) / ((k−1)(9n−11)²)
+  // Back-transform: α = 1 − (1−yi)³
   // Source: Hakstian, A. R., & Whalen, T. E. (1976). A k-sample significance
   //   test for independent alpha coefficients.
   //   Psychometrika, 41(2), 219–231.
@@ -2147,16 +2147,16 @@ const _profileSpecs = {
     label: "Cronbach's α (cube-root transform; AHW)",
     group: "Reliability",
     isTransformedScale: true,
+    analysisScaleLabel: "cube-root scale",
     inputs: ["alpha", "k", "n"],
     compute(s) {
       const { alpha, k, n } = s;
-      const u  = (k / (k - 1)) * (1 - alpha);
-      const yi = Math.cbrt(u);
-      const vi = clampVi(2 * k * k * yi * yi / (9 * n * (k - 1)));
+      const c  = Math.cbrt(1 - alpha);
+      const yi = 1 - c;
+      const vi = clampVi(18 * k * (n - 1) * c * c / ((k - 1) * (9 * n - 11) ** 2));
       return { yi, vi };
     },
-    // Back-transform to α requires k (unavailable here); display on internal scale.
-    transform: (x) => x,
+    transform: (x) => 1 - (1 - x) ** 3,
 
     validate(s) {
       const errors = {};

@@ -2751,9 +2751,11 @@ var App = (() => {
           ]
         },
         // ------------------------------------------------------------------ //
+        // Variances for all three α types follow metafor escalc("ARAW"/"ABT"/"AHW").
+        //
         // ARAW — Cronbach's α (raw scale, Feldt 1965)
         //   yi = α
-        //   vi = 2k²(1−α)² / (n(k−1))
+        //   vi = 2k(1−α)² / ((k−1)(n−2))
         // Source: Feldt, L. S. (1965). The approximate sampling distribution
         //   of Kuder-Richardson reliability coefficient twenty.
         //   Psychometrika, 30(3), 357–370.
@@ -2765,7 +2767,7 @@ var App = (() => {
           compute(s) {
             const { alpha, k, n } = s;
             const yi = alpha;
-            const vi = clampVi(2 * k * k * (1 - alpha) ** 2 / (n * (k - 1)));
+            const vi = clampVi(2 * k * (1 - alpha) ** 2 / ((k - 1) * (n - 2)));
             return { yi, vi };
           },
           transform: (x) => x,
@@ -2773,7 +2775,7 @@ var App = (() => {
             const errors = {};
             if (!isFinite(s.alpha) || s.alpha <= 0 || s.alpha >= 1) errors.alpha = "\u03B1 must be strictly between 0 and 1";
             if (!isFinite(s.k) || s.k < 2) errors.k = "k (items) must be \u2265 2";
-            if (!isFinite(s.n) || s.n < 2) errors.n = "n must be \u2265 2";
+            if (!isFinite(s.n) || s.n < 3) errors.n = "n must be \u2265 3";
             return { valid: Object.keys(errors).length === 0, errors };
           },
           softWarnings(s, label) {
@@ -2794,31 +2796,31 @@ var App = (() => {
         },
         // ------------------------------------------------------------------ //
         // ABT — Cronbach's α (log-transformed, Bonett 2002)
-        //   yi = ln(1−α)
-        //   vi = 2k / (n(k−1))
-        // Back-transform: α = 1 − exp(yi)
-        // Source: Bonett, D. G. (2002). Sample size requirements for estimating
-        //   intraclass correlations with desired precision.
-        //   Statistics in Medicine, 21(9), 1331–1335.
+        //   yi = −ln(1−α)      (increasing in α, so CI bounds keep their order)
+        //   vi = 2k / ((k−1)(n−2))
+        // Back-transform: α = 1 − exp(−yi)
+        // Source: Bonett, D. G. (2002). Sample size requirements for testing and
+        //   estimating coefficient alpha. Journal of Educational and Behavioral
+        //   Statistics, 27(4), 335–340.
         // ------------------------------------------------------------------ //
         "ABT": {
           label: "Cronbach's \u03B1 (log transform; ABT)",
           group: "Reliability",
           isTransformedScale: true,
-          analysisScaleLabel: "log(1\u2212\u03B1) scale",
+          analysisScaleLabel: "\u2212log(1\u2212\u03B1) scale",
           inputs: ["alpha", "k", "n"],
           compute(s) {
             const { alpha, k, n } = s;
-            const yi = Math.log(1 - alpha);
-            const vi = clampVi(2 * k / (n * (k - 1)));
+            const yi = -Math.log(1 - alpha);
+            const vi = clampVi(2 * k / ((k - 1) * (n - 2)));
             return { yi, vi };
           },
-          transform: (x) => 1 - Math.exp(x),
+          transform: (x) => 1 - Math.exp(-x),
           validate(s) {
             const errors = {};
             if (!isFinite(s.alpha) || s.alpha <= 0 || s.alpha >= 1) errors.alpha = "\u03B1 must be strictly between 0 and 1";
             if (!isFinite(s.k) || s.k < 2) errors.k = "k (items) must be \u2265 2";
-            if (!isFinite(s.n) || s.n < 2) errors.n = "n must be \u2265 2";
+            if (!isFinite(s.n) || s.n < 3) errors.n = "n must be \u2265 3";
             return { valid: Object.keys(errors).length === 0, errors };
           },
           softWarnings(s, label) {
@@ -2839,11 +2841,9 @@ var App = (() => {
         },
         // ------------------------------------------------------------------ //
         // AHW — Cronbach's α (cube-root transform, Hakstian & Whalen 1976)
-        //   u  = k/(k−1) · (1−α)
-        //   yi = u^(1/3)
-        //   vi = 2k² / (9n(k−1)) · u^(2/3)    [delta method from Feldt base]
-        // Note: back-transform to α requires k, so the forest plot displays the
-        // internal cube-root scale (analogous to Fisher's z for correlations).
+        //   yi = 1 − (1−α)^(1/3)
+        //   vi = 18k(n−1)(1−α)^(2/3) / ((k−1)(9n−11)²)
+        // Back-transform: α = 1 − (1−yi)³
         // Source: Hakstian, A. R., & Whalen, T. E. (1976). A k-sample significance
         //   test for independent alpha coefficients.
         //   Psychometrika, 41(2), 219–231.
@@ -2852,16 +2852,16 @@ var App = (() => {
           label: "Cronbach's \u03B1 (cube-root transform; AHW)",
           group: "Reliability",
           isTransformedScale: true,
+          analysisScaleLabel: "cube-root scale",
           inputs: ["alpha", "k", "n"],
           compute(s) {
             const { alpha, k, n } = s;
-            const u = k / (k - 1) * (1 - alpha);
-            const yi = Math.cbrt(u);
-            const vi = clampVi(2 * k * k * yi * yi / (9 * n * (k - 1)));
+            const c = Math.cbrt(1 - alpha);
+            const yi = 1 - c;
+            const vi = clampVi(18 * k * (n - 1) * c * c / ((k - 1) * (9 * n - 11) ** 2));
             return { yi, vi };
           },
-          // Back-transform to α requires k (unavailable here); display on internal scale.
-          transform: (x) => x,
+          transform: (x) => 1 - (1 - x) ** 3,
           validate(s) {
             const errors = {};
             if (!isFinite(s.alpha) || s.alpha <= 0 || s.alpha >= 1) errors.alpha = "\u03B1 must be strictly between 0 and 1";
@@ -10991,6 +10991,13 @@ var App = (() => {
     if (!isFinite(bf)) return "NA";
     return bf >= 1e3 || bf < 1e-3 ? bf.toExponential(2) : bf.toFixed(3);
   }
+  function bayesGridBadge(bayesResult) {
+    if (bayesResult.grid_truncated)
+      return { severity: "warn", text: "Posterior did not fully decay at the grid boundary \u2014 the \u03C4 credible interval upper bound may be underestimated. Consider increasing \u03C3_\u03C4." };
+    if (bayesResult.gridExtended)
+      return { severity: "info", text: "\u03C4 grid was automatically extended: REML \u03C4\u0302 exceeded half the initial grid range. Results should be reliable." };
+    return null;
+  }
   function bayesData(args) {
     const { bayesResult, bayesReMean, profile, ciLevel = "95" } = args;
     if (!bayesResult || bayesResult.error) return null;
@@ -11022,7 +11029,8 @@ var App = (() => {
       note: `CrI = credible interval. Posterior mean \u03BC on ${profile.label} scale. Frequentist RE shown for comparison only.`,
       muPriorNote: `Prior: \u03BC ~ N(${bayesResult.mu0}, ${bayesResult.sigma_mu}\xB2); \u03C4 ~ HalfNormal(${bayesResult.sigma_tau}). Vertical line = posterior mean; shaded region = ${widthCrLabel}.`,
       tauPriorNote: `Prior: \u03C4 ~ HalfNormal(${bayesResult.sigma_tau}).`,
-      profileLabel: profile.label
+      profileLabel: profile.label,
+      gridStatus: bayesGridBadge(bayesResult)
     };
   }
   function bayesSensitivityData(sensitivityRows, profile, ciLevel = "95") {
@@ -12122,7 +12130,7 @@ ${noteBlock}`;
   }
   function convWarn(badge) {
     if (!badge) return "";
-    return `<p class="convergence-warning">\u26A0 ${esc(badge.text)}</p>`;
+    return `<p class="convergence-warning">${badge.severity === "info" ? "\u2139" : "\u26A0"} ${esc(badge.text)}</p>`;
   }
   function sectionSummary(args) {
     const { m, profile, method, ciMethod, useTF, tf, studies, nextTable, ciLevel } = args;
@@ -12363,7 +12371,7 @@ ${noteBlock}`;
 <section>
   <h2>Bayesian Meta-Analysis</h2>
   <p class="meta-line">${esc(d.priorLine)}</p>
-  ${buildTableAPA(nextTable(), d.tableName, d.headers, bodyRows, renderRich(d.note))}
+  ${convWarn(d.gridStatus)}${buildTableAPA(nextTable(), d.tableName, d.headers, bodyRows, renderRich(d.note))}
   ${sensitivitySection}
   ${plotMu}
   ${plotTau}
@@ -13247,7 +13255,7 @@ ${bodyRowsXML}
   }
   function convWarnPara(badge) {
     if (!badge) return [];
-    return [paraText(`\u26A0 ${badge.text}`)];
+    return [paraText(`${badge.severity === "info" ? "\u2139" : "\u26A0"} ${badge.text}`)];
   }
   function docSummary(args, ctx) {
     const d = summaryData(args);
@@ -13449,6 +13457,7 @@ ${bodyRowsXML}
     const chunks = [
       paraText("Bayesian Meta-Analysis", "Heading1"),
       paraText(d.priorLine),
+      ...convWarnPara(d.gridStatus),
       ...apaTableDocx(
         ctx.nextTable(),
         d.tableName,
@@ -14095,7 +14104,7 @@ ${linkRels}
       imgReg: /* @__PURE__ */ new Map(),
       linkMgr: { getId: () => "rId0" }
     };
-    const args = { ...reportArgs, getImgs: () => [] };
+    const args = { getImgs: () => [], ...reportArgs };
     let chunks;
     switch (sectionName) {
       case "summary":
@@ -14118,6 +14127,9 @@ ${linkRels}
         break;
       case "threeLevel":
         chunks = docThreeLevel(args, ctx);
+        break;
+      case "bayes":
+        chunks = docBayes(args, ctx);
         break;
       default:
         return "";
@@ -14418,15 +14430,15 @@ ${linkRels}
         },
         "effect.ARAW": {
           title: "Cronbach's \u03B1 \u2014 raw (ARAW)",
-          body: "Meta-analysis of Cronbach's \u03B1 on the raw (untransformed) scale. Inputs: \u03B1 (observed reliability), k (number of items), n (sample size). Variance: 2k\xB2(1\u2212\u03B1)\xB2 / [n(k\u22121)] (Feldt, 1965). Best for moderate \u03B1 (0.6\u20130.9) and large n; variance stabilisation is incomplete near 0 or 1. Consider ABT for a variance-stabilised alternative."
+          body: "Meta-analysis of Cronbach's \u03B1 on the raw (untransformed) scale. Inputs: \u03B1 (observed reliability), k (number of items), n (sample size). Variance: 2k(1\u2212\u03B1)\xB2 / [(k\u22121)(n\u22122)] (Feldt, 1965). Best for moderate \u03B1 (0.6\u20130.9) and large n; variance stabilisation is incomplete near 0 or 1. Consider ABT for a variance-stabilised alternative."
         },
         "effect.ABT": {
           title: "Cronbach's \u03B1 \u2014 log transform (ABT)",
-          body: "Meta-analysis of Cronbach's \u03B1 using Bonett's (2002) log transformation: yi = ln(1\u2212\u03B1). Inputs: \u03B1 (observed reliability), k (number of items), n (sample size). Variance: 2k / [n(k\u22121)]. The pooled estimate is back-transformed to the \u03B1 scale (1 \u2212 exp(RE)) for display. Generally preferred over ARAW for better variance stabilisation across the full range of \u03B1."
+          body: "Meta-analysis of Cronbach's \u03B1 using Bonett's (2002) log transformation: yi = \u2212ln(1\u2212\u03B1). Inputs: \u03B1 (observed reliability), k (number of items), n (sample size). Variance: 2k / [(k\u22121)(n\u22122)]. The pooled estimate is back-transformed to the \u03B1 scale (1 \u2212 exp(\u2212RE)) for display. Generally preferred over ARAW for better variance stabilisation across the full range of \u03B1."
         },
         "effect.AHW": {
           title: "Cronbach's \u03B1 \u2014 cube-root transform (AHW)",
-          body: "Meta-analysis of Cronbach's \u03B1 using Hakstian & Whalen's (1976) cube-root transformation: yi = [k/(k\u22121) \xB7 (1\u2212\u03B1)]^(1/3). Inputs: \u03B1 (observed reliability), k (number of items), n (sample size). Results are displayed on the internal cube-root scale (back-transform to \u03B1 requires k, which may vary across studies). Similar properties to ABT."
+          body: "Meta-analysis of Cronbach's \u03B1 using Hakstian & Whalen's (1976) cube-root transformation: yi = 1 \u2212 (1\u2212\u03B1)^(1/3). Inputs: \u03B1 (observed reliability), k (number of items), n (sample size). Variance: 18k(n\u22121)(1\u2212\u03B1)^(2/3) / [(k\u22121)(9n\u221211)\xB2]. The pooled estimate is back-transformed to the \u03B1 scale (1 \u2212 (1\u2212RE)\xB3) for display. Similar properties to ABT."
         },
         // ------------------------------------------------------------------ //
         // τ² estimators                                                        //
@@ -18036,20 +18048,20 @@ when exported.</p>`,
     <tr>
       <td style="padding:3px 8px"><strong>ARAW</strong></td>
       <td style="padding:3px 8px">\u03B1 (raw)</td>
-      <td style="padding:3px 8px">2k\xB2(1\u2212\u03B1)\xB2 / [n(k\u22121)]</td>
+      <td style="padding:3px 8px">2k(1\u2212\u03B1)\xB2 / [(k\u22121)(n\u22122)]</td>
       <td style="padding:3px 8px">\u03B1 directly</td>
     </tr>
     <tr>
       <td style="padding:3px 8px"><strong>ABT</strong></td>
-      <td style="padding:3px 8px">ln(1\u2212\u03B1)</td>
-      <td style="padding:3px 8px">2k / [n(k\u22121)]</td>
-      <td style="padding:3px 8px">Back-transformed to \u03B1 = 1 \u2212 e<sup>yi</sup></td>
+      <td style="padding:3px 8px">\u2212ln(1\u2212\u03B1)</td>
+      <td style="padding:3px 8px">2k / [(k\u22121)(n\u22122)]</td>
+      <td style="padding:3px 8px">Back-transformed to \u03B1 = 1 \u2212 e<sup>\u2212yi</sup></td>
     </tr>
     <tr>
       <td style="padding:3px 8px"><strong>AHW</strong></td>
-      <td style="padding:3px 8px">[k/(k\u22121) \xB7 (1\u2212\u03B1)]<sup>1/3</sup></td>
-      <td style="padding:3px 8px">2k\xB2 / [9n(k\u22121)] \xB7 u<sup>2/3</sup></td>
-      <td style="padding:3px 8px">Internal (cube-root) scale</td>
+      <td style="padding:3px 8px">1 \u2212 (1\u2212\u03B1)<sup>1/3</sup></td>
+      <td style="padding:3px 8px">18k(n\u22121)(1\u2212\u03B1)<sup>2/3</sup> / [(k\u22121)(9n\u221211)\xB2]</td>
+      <td style="padding:3px 8px">Back-transformed to \u03B1 = 1 \u2212 (1\u2212yi)\xB3</td>
     </tr>
   </tbody>
 </table>
@@ -18058,13 +18070,13 @@ when exported.</p>`,
 <ul>
   <li><strong>ARAW</strong> \u2014 simplest; works well for moderate \u03B1 (0.6\u20130.9) and large n. Variance stabilisation is incomplete near 0 or 1.</li>
   <li><strong>ABT</strong> \u2014 Bonett's (2002) log transform gives better variance stabilisation across a wide range of \u03B1 values and is generally preferred over ARAW. The pooled estimate is back-transformed to the \u03B1 scale for display.</li>
-  <li><strong>AHW</strong> \u2014 Hakstian &amp; Whalen's (1976) cube-root transform. Similar properties to ABT. Results are displayed on the internal cube-root scale (back-transform to \u03B1 requires the study-level k, which varies across studies).</li>
+  <li><strong>AHW</strong> \u2014 Hakstian &amp; Whalen's (1976) cube-root transform. Similar properties to ABT. The pooled estimate is back-transformed to the \u03B1 scale for display.</li>
 </ul>
 
 <p>All three implementations match metafor's <code>escalc(measure="ARAW"/"ABT"/"AHW")</code> formulas.</p>`,
               citations: [
                 "Feldt, L. S. (1965). The approximate sampling distribution of Kuder-Richardson reliability coefficient twenty. <em>Psychometrika</em>, 30(3), 357\u2013370.",
-                "Bonett, D. G. (2002). Sample size requirements for estimating intraclass correlations with desired precision. <em>Statistics in Medicine</em>, 21(9), 1331\u20131335.",
+                "Bonett, D. G. (2002). Sample size requirements for testing and estimating coefficient alpha. <em>Journal of Educational and Behavioral Statistics</em>, 27(4), 335\u2013340.",
                 "Hakstian, A. R., &amp; Whalen, T. E. (1976). A k-sample significance test for independent alpha coefficients. <em>Psychometrika</em>, 41(2), 219\u2013231."
               ]
             }
@@ -18859,6 +18871,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // ----------------------------------------------------------------
         {
           name: "BCG Vaccine \u2013 GENERIC (log RR, EB)",
+          rBlock: "EB-1",
           type: "GENERIC",
           tauMethod: "EB",
           data: [
@@ -18877,9 +18890,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Comstock 1976", yi: -0.017313948216879493, vi: 0.0714046596839863 }
           ],
           expected: {
-            FE: -0.43,
-            RE: -0.715,
-            tau2: 0.318,
+            FE: -0.430285,
+            RE: -0.714968,
+            tau2: 0.31806852,
             I2: 92.3303
           },
           citation: "Colditz et al. (1994) JAMA 271:698\u2013702. Expected values from metafor rma(method='EB'). Morris (1983)."
@@ -18894,6 +18907,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // ----------------------------------------------------------------
         {
           name: "BCG Vaccine \u2013 GENERIC (log RR, PMM)",
+          rBlock: "PMM-1",
           type: "GENERIC",
           tauMethod: "PMM",
           data: [
@@ -18912,10 +18926,10 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Comstock 1976", yi: -0.017313948216879493, vi: 0.0714046596839863 }
           ],
           expected: {
-            FE: -0.43,
-            RE: -0.717,
-            tau2: 0.343,
-            I2: 92.8555
+            FE: -0.430285,
+            RE: -0.717085,
+            tau2: 0.3434087,
+            I2: 92.8559
           },
           citation: "Colditz et al. (1994) JAMA 271:698\u2013702. Expected values from metafor rma(method='PMM')."
         },
@@ -18933,6 +18947,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // ----------------------------------------------------------------
         {
           name: "BCG Vaccine \u2013 GENERIC (log RR, GENQM)",
+          rBlock: "GENQM-1",
           type: "GENERIC",
           tauMethod: "GENQM",
           data: [
@@ -18951,10 +18966,10 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Comstock 1976", yi: -0.017313948216879493, vi: 0.0714046596839863 }
           ],
           expected: {
-            FE: -0.43,
-            RE: -0.719,
-            tau2: 0.383,
-            I2: 93.5435
+            FE: -0.430285,
+            RE: -0.719884,
+            tau2: 0.38278791,
+            I2: 93.5434
           },
           citation: "Colditz et al. (1994) JAMA 271:698\u2013702. tau2 from metafor rma(method='GENQM', weights=1/vi). RE uses app convention (RE weights)."
         },
@@ -19842,6 +19857,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // ----------------------------------------------------------------
         {
           name: "Synthetic \u2013 SMD1 (one-sample SMD, DL)",
+          rBlock: "SMD1-1",
           type: "SMD1",
           tauMethod: "DL",
           data: [
@@ -19852,19 +19868,21 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Study 5", m: 4, sd: 1, n: 20, ref: 0 }
           ],
           expected: {
-            yi: [1.94783, 0.64561, 2.8602, 0.73333, 3.84],
-            FE: 1.232,
-            RE: 1.887,
-            tau2: 1.055,
-            I2: 92.728
+            FE: 1.23233,
+            RE: 1.88697,
+            tau2: 1.05449091,
+            I2: 92.728,
+            yi: [1.94775, 0.645577, 2.860154, 0.733313, 3.839641],
+            vi: [0.09874247, 0.0486827, 0.12987796, 0.03647948, 0.43796964]
           },
-          citation: "Synthetic dataset; cross-validated with metafor escalc('SMD1') + rma(method='DL')."
+          citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi follows the app's n\u22121 convention (generate.R block SMD1-1)."
         },
         // ----------------------------------------------------------------
         // SMD1 — REML (same data as SMD1-1)
         // ----------------------------------------------------------------
         {
           name: "Synthetic \u2013 SMD1 (one-sample SMD, REML)",
+          rBlock: "SMD1-2",
           type: "SMD1",
           tauMethod: "REML",
           data: [
@@ -19875,13 +19893,14 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Study 5", m: 4, sd: 1, n: 20, ref: 0 }
           ],
           expected: {
-            yi: [1.94783, 0.64561, 2.8602, 0.73333, 3.84],
-            FE: 1.232,
-            RE: 1.922,
-            tau2: 1.608,
-            I2: 95.1088
+            FE: 1.23233,
+            RE: 1.921611,
+            tau2: 1.60800017,
+            I2: 95.1088,
+            yi: [1.94775, 0.645577, 2.860154, 0.733313, 3.839641],
+            vi: [0.09874247, 0.0486827, 0.12987796, 0.03647948, 0.43796964]
           },
-          citation: "Synthetic dataset; cross-validated with metafor escalc('SMD1') + rma(method='REML')."
+          citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi follows the app's n\u22121 convention (generate.R block SMD1-2)."
         },
         // ----------------------------------------------------------------
         // SMD1H — same dataset, DL
@@ -19892,6 +19911,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // ----------------------------------------------------------------
         {
           name: "Synthetic \u2013 SMD1H (one-sample SMD heteroscedastic, DL)",
+          rBlock: "SMD1H-1",
           type: "SMD1H",
           tauMethod: "DL",
           data: [
@@ -19902,19 +19922,21 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Study 5", m: 4, sd: 1, n: 20, ref: 0 }
           ],
           expected: {
-            yi: [1.94783, 0.64561, 2.8602, 0.73333, 3.84],
-            FE: 1.22,
-            RE: 1.886,
-            tau2: 1.044,
-            I2: 92.8577
+            FE: 1.220077,
+            RE: 1.886035,
+            tau2: 1.04292776,
+            I2: 92.8577,
+            yi: [1.94775, 0.645577, 2.860154, 0.733313, 3.839641],
+            vi: [0.09702355, 0.04619195, 0.12891856, 0.0352222, 0.43404103]
           },
-          citation: "Synthetic dataset; cross-validated with metafor escalc('SMD1H') + rma(method='DL')."
+          citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi follows the app's n\u22121 convention (generate.R block SMD1H-1)."
         },
         // ----------------------------------------------------------------
         // SMD1H — REML (same data as SMD1H-1)
         // ----------------------------------------------------------------
         {
           name: "Synthetic \u2013 SMD1H (one-sample SMD heteroscedastic, REML)",
+          rBlock: "SMD1H-2",
           type: "SMD1H",
           tauMethod: "REML",
           data: [
@@ -19925,13 +19947,14 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Study 5", m: 4, sd: 1, n: 20, ref: 0 }
           ],
           expected: {
-            yi: [1.94783, 0.64561, 2.8602, 0.73333, 3.84],
-            FE: 1.22,
-            RE: 1.922,
-            tau2: 1.611,
-            I2: 95.2569
+            FE: 1.220077,
+            RE: 1.921887,
+            tau2: 1.61104461,
+            I2: 95.2569,
+            yi: [1.94775, 0.645577, 2.860154, 0.733313, 3.839641],
+            vi: [0.09702355, 0.04619195, 0.12891856, 0.0352222, 0.43404103]
           },
-          citation: "Synthetic dataset; cross-validated with metafor escalc('SMD1H') + rma(method='REML')."
+          citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi follows the app's n\u22121 convention (generate.R block SMD1H-2)."
         },
         // ----------------------------------------------------------------
         // IR — Synthetic incidence rate dataset (hand-computed, DL)
@@ -20099,6 +20122,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // ----------------------------------------------------------------
         {
           name: "Synthetic \u2013 RPB (point-biserial, DL)",
+          rBlock: "RPB-1",
           type: "RPB",
           tauMethod: "DL",
           data: [
@@ -20109,13 +20133,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Study 5", r: 0.396108, n: 40 }
           ],
           expected: {
-            // yi = r_pb (identity); vi = (1−r²)³/(n−2) + r²(1−r²)²/(2n)
-            yi: [0.435497, 0.225079, 0.32952, 0.467504, 0.396108],
-            vi: [0.010212, 0.018281, 9621e-6, 7971e-6, 0.017165],
-            FE: 0.388,
-            RE: 0.388,
+            FE: 0.388244,
+            RE: 0.388244,
             tau2: 0,
-            I2: 0
+            I2: 0,
+            yi: [0.435497, 0.225079, 0.32952, 0.467504, 0.396108],
+            vi: [0.01021224, 0.01828132, 962055e-8, 797073e-8, 0.01716483]
           },
           citation: "Synthetic dataset derived from 5 equal-group studies. Expected values from metafor escalc('RPB') + rma(method='DL'). Block RPB-1 in generate.R."
         },
@@ -20129,6 +20152,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // ----------------------------------------------------------------
         {
           name: "Synthetic \u2013 RPB heterogeneous (REML, \u03C4\xB2>0)",
+          rBlock: "RPB-2",
           type: "RPB",
           tauMethod: "REML",
           data: [
@@ -20139,12 +20163,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Study 5", r: 0.455383, n: 45 }
           ],
           expected: {
+            FE: 0.228287,
+            RE: 0.321316,
+            tau2: 0.03847333,
+            I2: 85.1683,
             yi: [0.099834, 0.119618, 0.489494, 0.524222, 0.455383],
-            vi: [3273e-6, 3889e-6, 0.010545, 0.011843, 0.013028],
-            FE: 0.228,
-            RE: 0.321,
-            tau2: 0.0385,
-            I2: 85.1682
+            vi: [327265e-8, 388944e-8, 0.01054503, 0.01184283, 0.01302837]
           },
           citation: "Synthetic. Designed to give \u03C4\xB2>0 with RE\u2260FE. Expected from metafor escalc('RPB') + rma(method='REML'). Block RPB-2 in generate.R."
         },
@@ -20158,6 +20182,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // ----------------------------------------------------------------
         {
           name: "Synthetic \u2013 RBIS (biserial, DL, p=0.5)",
+          rBlock: "RBIS-1",
           type: "RBIS",
           tauMethod: "DL",
           data: [
@@ -20168,13 +20193,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Study 5", r: 0.396108, n: 40, p: 0.5 }
           ],
           expected: {
-            // yi = r_bis ≈ 1.2533 × r_pb (for p=0.5)
-            yi: [0.545814, 0.282095, 0.412992, 0.58593, 0.496447],
-            vi: [0.015505, 0.028126, 0.014854, 0.012034, 0.026036],
-            FE: 0.487,
-            RE: 0.487,
+            FE: 0.487378,
+            RE: 0.487378,
             tau2: 0,
-            I2: 0
+            I2: 0,
+            yi: [0.545814, 0.282095, 0.412992, 0.58593, 0.496447],
+            vi: [0.01550451, 0.02812623, 0.0148542, 0.01203444, 0.02603562]
           },
           citation: "Synthetic. Same studies as RPB-1 with p=0.5 (equal groups). Expected from metafor escalc('RBIS') + rma(method='DL'). Block RBIS-1 in generate.R."
         },
@@ -20186,6 +20210,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // ----------------------------------------------------------------
         {
           name: "Synthetic \u2013 RBIS heterogeneous (REML, unequal groups)",
+          rBlock: "RBIS-2",
           type: "RBIS",
           tauMethod: "REML",
           data: [
@@ -20196,12 +20221,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Study 5", r: 0.434372, n: 45, p: 0.3333 }
           ],
           expected: {
+            FE: 0.282086,
+            RE: 0.395761,
+            tau2: 0.05878738,
+            I2: 83.9569,
             yi: [0.122099, 0.146271, 0.607053, 0.650084, 0.563161],
-            vi: [5494e-6, 6538e-6, 0.01751, 0.019909, 0.02187],
-            FE: 0.282,
-            RE: 0.396,
-            tau2: 0.0588,
-            I2: 83.9568
+            vi: [549367e-8, 653821e-8, 0.01750997, 0.01990944, 0.02186983]
           },
           citation: "Synthetic. Unequal-group version of RPB-2 (n1\u2248n/3). Tests RBIS formula with z\u22600. Expected from metafor escalc('RBIS') + rma(method='REML'). Block RBIS-2 in generate.R."
         },
@@ -20212,6 +20237,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // ----------------------------------------------------------------
         {
           name: "Synthetic \u2013 R2 (raw R\xB2, DL)",
+          rBlock: "R2-1",
           type: "R2",
           tauMethod: "DL",
           data: [
@@ -20222,12 +20248,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Study 5", r2: 0.26, n: 90 }
           ],
           expected: {
-            yi: [0.25, 0.22, 0.28, 0.24, 0.26],
-            vi: [7031e-6, 5354e-6, 9677e-6, 4621e-6, 6328e-6],
-            FE: 0.246,
-            RE: 0.246,
+            FE: 0.246174,
+            RE: 0.246174,
             tau2: 0,
-            I2: 0
+            I2: 0,
+            yi: [0.25, 0.22, 0.28, 0.24, 0.26],
+            vi: [703125e-8, 535392e-8, 96768e-7, 46208e-7, 632782e-8]
           },
           citation: "Synthetic. Expected from metafor escalc('R2') + rma(method='DL'). Block R2-1 in generate.R."
         },
@@ -20238,6 +20264,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // ----------------------------------------------------------------
         {
           name: "Synthetic \u2013 R2 heterogeneous (REML, \u03C4\xB2>0)",
+          rBlock: "R2-2",
           type: "R2",
           tauMethod: "REML",
           data: [
@@ -20248,12 +20275,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Study 5", r2: 0.25, n: 100 }
           ],
           expected: {
+            FE: 0.106064,
+            RE: 0.229216,
+            tau2: 0.02908664,
+            I2: 90.5854,
             yi: [0.04, 0.09, 0.49, 0.36, 0.25],
-            vi: [737e-6, 1987e-6, 0.010196, 7373e-6, 5625e-6],
-            FE: 0.106,
-            RE: 0.229,
-            tau2: 0.0291,
-            I2: 90.5854
+            vi: [73728e-8, 198744e-8, 0.01019592, 73728e-7, 5625e-6]
           },
           citation: "Synthetic. Expected from metafor escalc('R2') + rma(method='REML'). Block R2-2 in generate.R."
         },
@@ -20266,6 +20293,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // ----------------------------------------------------------------
         {
           name: "Synthetic \u2013 ZR2 (Fisher z of \u221AR\xB2, DL)",
+          rBlock: "ZR2-1",
           type: "ZR2",
           tauMethod: "DL",
           data: [
@@ -20276,12 +20304,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Study 5", r2: 0.26, n: 90 }
           ],
           expected: {
-            yi: [0.549306, 0.508841, 0.588964, 0.535926, 0.562597],
-            vi: [0.0125, 0.01, 0.016667, 8333e-6, 0.011111],
-            FE: 0.545,
-            RE: 0.545,
+            FE: 0.544692,
+            RE: 0.544692,
             tau2: 0,
-            I2: 0
+            I2: 0,
+            yi: [0.549306, 0.508841, 0.588964, 0.535926, 0.562597],
+            vi: [0.0125, 0.01, 0.01666667, 833333e-8, 0.01111111]
           },
           citation: "Synthetic. Same studies as R2-1 on z scale. Expected from metafor escalc('ZR2') + rma(method='DL'). Block ZR2-1 in generate.R."
         },
@@ -20294,6 +20322,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // ----------------------------------------------------------------
         {
           name: "Synthetic \u2013 ZR2 heterogeneous (REML, \u03C4\xB2>0)",
+          rBlock: "ZR2-2",
           type: "ZR2",
           tauMethod: "REML",
           data: [
@@ -20304,12 +20333,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Study 5", r2: 0.25, n: 100 }
           ],
           expected: {
+            FE: 0.415038,
+            RE: 0.507818,
+            tau2: 0.06157909,
+            I2: 87.1273,
             yi: [0.202733, 0.30952, 0.867301, 0.693147, 0.549306],
-            vi: [5e-3, 6667e-6, 0.02, 0.0125, 0.01],
-            FE: 0.415,
-            RE: 0.508,
-            tau2: 0.0616,
-            I2: 87.1273
+            vi: [5e-3, 666667e-8, 0.02, 0.0125, 0.01]
           },
           citation: "Synthetic. Same studies as R2-2 on z scale. Expected from metafor escalc('ZR2') + rma(method='REML'). Back-transform: tanh(RE)\xB2\u22480.219. Block ZR2-2 in generate.R."
         },
@@ -20836,6 +20865,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // ----------------------------------------------------------------
         {
           name: "BCG Vaccine \u2013 AS (dat.bcg, DL)",
+          rBlock: "AS-1",
           type: "AS",
           tauMethod: "DL",
           data: [
@@ -20854,48 +20884,18 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Comstock 1976", a: 27, b: 16886, c: 29, d: 17825 }
           ],
           expected: {
-            // asin(sqrt(a/(a+b))) - asin(sqrt(c/(c+d))) per study
-            // verified against metafor escalc("AS") to 5 dp
-            yi: [
-              -0.10384,
-              -0.17404,
-              -0.11131,
-              -0.07171,
-              -931e-5,
-              -0.18213,
-              -0.07033,
-              45e-5,
-              -0.01649,
-              -0.09919,
-              -0.01123,
-              895e-5,
-              -35e-5
-            ],
-            // 1/(4*(a+b)) + 1/(4*(c+d)) per study
-            vi: [
-              3831e-6,
-              1642e-6,
-              2219e-6,
-              378e-7,
-              924e-7,
-              335e-6,
-              496e-6,
-              566e-8,
-              677e-7,
-              296e-6,
-              141e-7,
-              207e-6,
-              288e-7
-            ],
-            FE: -0.01184,
+            FE: -0.011836,
             RE: -0.05005,
-            tau2: 1084e-6,
-            I2: 95.5662
+            tau2: 108401e-8,
+            I2: 95.5662,
+            yi: [-0.103836, -0.17404, -0.111305, -0.071706, -9306e-6, -0.182129, -0.070329, 452e-6, -0.016492, -0.099194, -0.011233, 8948e-6, -348e-6],
+            vi: [383108e-8, 164208e-8, 221861e-8, 3781e-8, 9236e-8, 33453e-8, 49569e-8, 566e-8, 6769e-8, 29584e-8, 1408e-8, 20687e-8, 2878e-8]
           },
           citation: "Colditz et al. (1994) JAMA 271:698\u2013702. dat.bcg in metafor. Expected values from metafor 4.8-0 escalc('AS') + rma(method='DL')."
         },
         {
           name: "BCG Vaccine \u2013 AS (dat.bcg, REML)",
+          rBlock: "AS-2",
           type: "AS",
           tauMethod: "REML",
           data: [
@@ -20914,11 +20914,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Comstock 1976", a: 27, b: 16886, c: 29, d: 17825 }
           ],
           expected: {
-            FE: -0.01184,
-            RE: -0.05799,
-            tau2: 3775e-6,
-            I2: 98.6853
-            // Q-based formula (same Q as DL); metafor reports 98.69 using τ²-based I²
+            FE: -0.011836,
+            RE: -0.057994,
+            tau2: 377515e-8,
+            I2: 98.6853,
+            yi: [-0.103836, -0.17404, -0.111305, -0.071706, -9306e-6, -0.182129, -0.070329, 452e-6, -0.016492, -0.099194, -0.011233, 8948e-6, -348e-6],
+            vi: [383108e-8, 164208e-8, 221861e-8, 3781e-8, 9236e-8, 33453e-8, 49569e-8, 566e-8, 6769e-8, 29584e-8, 1408e-8, 20687e-8, 2878e-8]
           },
           citation: "Colditz et al. (1994) JAMA 271:698\u2013702. dat.bcg in metafor. FE/RE/tau2/I2 from metafor 4.8-0 escalc('AS') + rma(method='REML')."
         },
@@ -20977,11 +20978,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // ----------------------------------------------------------------
         // ALPHA-1 — Cronbach's α (raw, ARAW, DL)
         // Synthetic 3-study dataset: alpha=[0.60,0.85,0.90], k=10, n=100.
-        // yi=α (raw), vi=2k²(1−α)²/(n(k−1)).
-        // DL values computed analytically (closed form); generate.R ALPHA-1 verifies.
+        // yi=α (raw), vi=2k(1−α)²/((k−1)(n−2)).
+        // Expected values come from metafor escalc() (generate.R ALPHA-1).
         // ----------------------------------------------------------------
         {
           name: "Cronbach's \u03B1 (ARAW, DL, k_studies=3)",
+          rBlock: "ALPHA-1",
           type: "ARAW",
           tauMethod: "DL",
           data: [
@@ -20990,22 +20992,24 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Study 3", alpha: 0.9, k: 10, n: 100 }
           ],
           expected: {
-            FE: 0.8728,
-            RE: 0.8641,
-            tau2: 166e-5,
-            I2: 20.9472,
-            yi: [0.6, 0.85, 0.9]
+            FE: 0.872811,
+            RE: 0.80397,
+            tau2: 728303e-8,
+            I2: 91.9334,
+            yi: [0.6, 0.85, 0.9],
+            vi: [362812e-8, 5102e-7, 22676e-8]
           },
-          citation: "Synthetic. Formulas: Feldt (1965) Psychometrika 30:357\u2013370. R-verified (metafor 4.8.0, generate.R ALPHA-1)."
+          citation: "Synthetic. Feldt (1965) Psychometrika 30:357\u2013370. Expected values from metafor 5.2.1 escalc('ARAW') + rma(method='DL') (generate.R ALPHA-1)."
         },
         // ----------------------------------------------------------------
         // ALPHA-2 — Cronbach's α (log transform, ABT, DL)
         // Same 3-study dataset as ALPHA-1.
-        // yi=ln(1−α), vi=2k/(n(k−1)); back-transform: 1−exp(yi).
-        // DL values computed analytically; generate.R ALPHA-2 verifies.
+        // yi=−ln(1−α), vi=2k/((k−1)(n−2)); back-transform: 1−exp(−yi).
+        // Expected values come from metafor escalc() (generate.R ALPHA-2).
         // ----------------------------------------------------------------
         {
           name: "Cronbach's \u03B1 (ABT, DL, k_studies=3)",
+          rBlock: "ALPHA-2",
           type: "ABT",
           tauMethod: "DL",
           data: [
@@ -21014,22 +21018,24 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Study 3", alpha: 0.9, k: 10, n: 100 }
           ],
           expected: {
-            FE: -1.7053,
-            RE: -1.7053,
-            tau2: 0.486,
-            I2: 95.6259,
-            yi: [-0.916291, -1.89712, -2.302585]
+            FE: 1.705332,
+            RE: 1.705332,
+            tau2: 0.48536427,
+            I2: 95.5366,
+            yi: [0.916291, 1.89712, 2.302585],
+            vi: [0.02267574, 0.02267574, 0.02267574]
           },
-          citation: "Synthetic. Formulas: Bonett (2002) Stat Med 21:1331\u20131335. R-verified (metafor 4.8.0, generate.R ALPHA-2)."
+          citation: "Synthetic. Bonett (2002) J Educ Behav Stat 27:335\u2013340. Expected values from metafor 5.2.1 escalc('ABT') + rma(method='DL') (generate.R ALPHA-2)."
         },
         // ----------------------------------------------------------------
         // ALPHA-3 — Cronbach's α (cube-root transform, AHW, DL)
         // Same 3-study dataset as ALPHA-1.
-        // u=k/(k−1)·(1−α), yi=u^(1/3), vi=2k²/(9n(k−1))·u^(2/3).
-        // DL values computed analytically; generate.R ALPHA-3 verifies.
+        // yi=1−(1−α)^(1/3), vi=18k(n−1)(1−α)^(2/3)/((k−1)(9n−11)²).
+        // Expected values come from metafor escalc() (generate.R ALPHA-3).
         // ----------------------------------------------------------------
         {
           name: "Cronbach's \u03B1 (AHW, DL, k_studies=3)",
+          rBlock: "ALPHA-3",
           type: "AHW",
           tauMethod: "DL",
           data: [
@@ -21038,13 +21044,14 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Study 3", alpha: 0.9, k: 10, n: 100 }
           ],
           expected: {
-            FE: 0.5573,
-            RE: 0.5751,
-            tau2: 834e-5,
-            I2: 49.7477,
-            yi: [0.763143, 0.550321, 0.48075]
+            FE: 0.462016,
+            RE: 0.425147,
+            tau2: 0.01483364,
+            I2: 94.9012,
+            yi: [0.263194, 0.468671, 0.535841],
+            vi: [136009e-8, 70728e-8, 53975e-8]
           },
-          citation: "Synthetic. Formulas: Hakstian & Whalen (1976) Psychometrika 41:219\u2013231. R-verified (metafor 4.8.0, generate.R ALPHA-3)."
+          citation: "Synthetic. Hakstian & Whalen (1976) Psychometrika 41:219\u2013231. Expected values from metafor 5.2.1 escalc('AHW') + rma(method='DL') (generate.R ALPHA-3)."
         }
       ];
       PUB_BIAS_BENCHMARKS = [
@@ -21572,6 +21579,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // ----------------------------------------------------------------
         {
           name: "BCG \u2013 ablat poly\xB2 (REML, normal CI)",
+          relCoef: true,
+          // compare beta/se relatively: the nonlinear coefficients are tiny
+          rBlock: "MR-POLY2",
           moderators: [
             { key: "ablat", type: "continuous", transform: "poly2" }
           ],
@@ -21593,33 +21603,36 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Comstock 1976", yi: -0.017313948216879493, vi: 0.0714046596839863, ablat: 33 }
           ],
           expected: {
-            beta: [-0.3889, 0.0218, -8e-4],
-            se: [0.6285, 0.0464, 7e-4],
-            tau2: 0.0806,
-            QE: 28.4961,
+            beta: [-0.38892565, 0.02180603, -79629e-8],
+            se: [0.62847166, 0.04641029, 71738e-8],
+            tau2: 0.08063463,
+            QE: 28.496086,
             QEdf: 10,
-            QEp: 15e-4,
-            QM: 16.9158,
+            QEp: 1503e-6,
+            QM: 16.915784,
             QMdf: 2,
-            QMp: 2e-4,
-            I2: 66.62,
-            R2: 0.7426,
+            QMp: 21222e-8,
+            I2: 66.6229,
+            R2: 0.742581,
             colNames: ["intercept", "ablat", "ablat\xB2"],
             modTests: [
               { name: "ablat", QM: 16.9158, QMdf: 2, QMp: 2e-4 }
             ]
           },
-          citation: "Colditz et al. (1994) dat.bcg. R-verified (metafor 4.8.0, crossval_nonlinear.R block 48). Equivalent to metafor rma(mods = ~ ablat + I(ablat^2))."
+          citation: "Colditz et al. (1994) dat.bcg. R-verified (metafor 5.2.1, generate.R block MR-POLY2). Equivalent to metafor rma(mods = ~ ablat + I(ablat^2))."
         },
         // ----------------------------------------------------------------
         // MR-E: restricted cubic spline (3 knots) — ablat, REML
         // Knots at 10th/50th/90th percentiles of ablat: [14, 33, 50.4]
         // Equivalent to metafor: rma(yi, vi, mods = ~ ablat + phi1, data=dat.bcg)
         //   where phi1 is the single RCS nonlinear term computed from Harrell's formula.
-        // Cross-verified against metafor (generate.R block 49).
+        // Cross-verified against metafor (generate.R block MR-RCS3).
         // ----------------------------------------------------------------
         {
           name: "BCG \u2013 ablat RCS (3 knots, REML, normal CI)",
+          relCoef: true,
+          // compare beta/se relatively: the nonlinear coefficients are tiny
+          rBlock: "MR-RCS3",
           moderators: [
             { key: "ablat", type: "continuous", transform: "rcs3" }
           ],
@@ -21642,29 +21655,30 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           ],
           expected: {
             // Knots at 10th/50th/90th percentiles of ablat: [14, 33, 50.4]
-            beta: [-0.2099, -29e-4, -264e-7],
-            se: [0.4384, 0.0217, 206e-7],
-            tau2: 0.0766,
-            QE: 27.9911,
+            beta: [-0.2098994, -290885e-8, -2637e-8],
+            se: [0.43838558, 0.02170295, 2061e-8],
+            tau2: 0.07660132,
+            QE: 27.991066,
             QEdf: 10,
-            QEp: 18e-4,
+            QEp: 1811e-6,
             QM: 17.9533,
             QMdf: 2,
-            QMp: 1e-4,
-            I2: 65.96,
-            R2: 0.7555,
+            QMp: 12633e-8,
+            I2: 65.964,
+            R2: 0.755457,
             colNames: ["intercept", "ablat", "ablat_rcs1"],
             modTests: [
               { name: "ablat", QM: 17.9533, QMdf: 2, QMp: 1e-4 }
             ]
           },
-          citation: "Colditz et al. (1994) dat.bcg. R-verified (metafor 4.8.0, crossval_nonlinear.R block 49). Harrell RCS formula with 3 knots at 10th/50th/90th pct of ablat (14, 33, 50.4). phi1 values and all statistics match metafor exactly."
+          citation: "Colditz et al. (1994) dat.bcg. R-verified (metafor 5.2.1, generate.R block MR-RCS3). Harrell RCS formula with 3 knots at 10th/50th/90th pct of ablat (14, 33, 50.4). phi1 values and all statistics match metafor exactly."
         },
         // ----------------------------------------------------------------
         // MR-D: BCG year + ablat (ML) — verifies LRT alongside Wald QM
         // ----------------------------------------------------------------
         {
           name: "BCG \u2013 year + ablat (ML, normal CI) [LRT]",
+          rBlock: "MR-D",
           moderators: [
             { key: "year", type: "continuous" },
             { key: "ablat", type: "continuous" }
@@ -21687,27 +21701,27 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Comstock 1976", yi: -0.017313948216879493, vi: 0.0714046596839863, year: 1976, ablat: 33 }
           ],
           expected: {
-            beta: [6.6109, -32e-4, -0.0309],
-            se: [18.1913, 92e-4, 63e-4],
-            tau2: 0.0269,
-            QE: 28.3251,
+            beta: [6.6109241, -319006e-8, -0.03085142],
+            se: [18.191326, 917981e-8, 628706e-8],
+            tau2: 0.0268732,
+            QE: 28.325144,
             QEdf: 10,
-            QEp: 16e-4,
-            QM: 33.9382,
+            QEp: 1601e-6,
+            QM: 33.938205,
             QMdf: 2,
-            QMp: 0,
-            I2: 38.39,
-            R2: 0.904,
+            QMp: 4e-8,
+            I2: 38.3877,
+            R2: 0.904034,
             colNames: ["intercept", "year", "ablat"],
             modTests: [
               // R: anova(rma(yi~year+ablat,vi,data=dat.bcg,method="ML"), rma(yi~ablat,vi,data=dat.bcg,method="ML"))
-              { name: "year", QM: 0.1208, QMdf: 1, QMp: 0.7282, lrt: 0.0791, lrtDf: 1, lrtP: 0.7785 },
-              { name: "ablat", QM: 24.0799, QMdf: 1, QMp: 0, lrt: 7.1799, lrtDf: 1, lrtP: 74e-4 }
+              { name: "year", QM: 0.1208, QMdf: 1, QMp: 0.7282, lrt: 0.079101, lrtDf: 1, lrtP: 0.77852 },
+              { name: "ablat", QM: 24.0799, QMdf: 1, QMp: 0, lrt: 7.179889, lrtDf: 1, lrtP: 7373e-6 }
             ],
             // R: logLik(rma(yi~year+ablat,vi,data=dat.bcg,method="ML"))
-            LL: -7.6461,
-            AIC: 23.2922,
-            BIC: 25.552
+            LL: -7.646115,
+            AIC: 23.29223,
+            BIC: 25.552028
           },
           citation: "Colditz et al. (1994) dat.bcg. ML method; LRT values cross-validated via R anova.rma() (generate.R block MR-D)."
         }
@@ -23956,6 +23970,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     }
     if (field === "I2") return Math.abs(a - b) < 0.2;
     if (field === "yi") return Math.abs(a - b) < 1e-3;
+    if (field === "vi") return Math.abs(a - b) <= 1e-3 * Math.abs(b);
     return Math.abs(a - b) < 0.01;
   }
   function makeChk(onFail, defaultTol = 1e-3) {
@@ -24031,6 +24046,13 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           const exp = test.expected.yi[i];
           if (exp === void 0) return;
           check(`  yi[${i}] (${test.data[i].label})`, s.yi, exp, "yi");
+        });
+      }
+      if (test.expected.vi) {
+        studies.forEach((s, i) => {
+          const exp = test.expected.vi[i];
+          if (exp === void 0) return;
+          check(`  vi[${i}] (${test.data[i].label})`, s.vi, exp, "vi");
         });
       }
     });
@@ -26863,8 +26885,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           mrBenchPass = false;
         } else console.log(`  ok  colNames = ${JSON.stringify(r.colNames)}`);
       }
-      exp.beta.forEach((b, j) => mrchk(`beta[${j}] (${r.colNames[j]})`, r.beta[j], b, 0.01));
-      exp.se.forEach((s, j) => mrchk(`se[${j}]   (${r.colNames[j]})`, r.se[j], s, 0.01));
+      const coefTol = (v) => bm.relCoef ? 1e-3 * Math.abs(v) : 0.01;
+      exp.beta.forEach((b, j) => mrchk(`beta[${j}] (${r.colNames[j]})`, r.beta[j], b, coefTol(b)));
+      exp.se.forEach((s, j) => mrchk(`se[${j}]   (${r.colNames[j]})`, r.se[j], s, coefTol(s)));
       mrfield("tau2", r.tau2, exp.tau2, "tau2");
       mrchk("QE", r.QE, exp.QE, 0.01);
       mrchk("QEp", r.QEp, exp.QEp, 0.01);
@@ -29320,6 +29343,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       init_perm();
       init_analysis();
       init_trimfill();
+      init_profiles();
       init_csv();
       init_gosh();
       init_format();
@@ -30047,6 +30071,15 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         ecInvalid(`${type}: alpha<0`, type, { alpha: -0.1, k: 5, n: 20 });
         ecInvalid(`${type}: alpha>1`, type, { alpha: 1.1, k: 5, n: 20 });
         ecInvalid(`${type}: k<2`, type, { alpha: 0.8, k: 1, n: 20 });
+      }
+      ecInvalid("ARAW: n=2", "ARAW", { alpha: 0.8, k: 5, n: 2 });
+      ecInvalid("ABT: n=2", "ABT", { alpha: 0.8, k: 5, n: 2 });
+      for (const type of ["ARAW", "ABT", "AHW"]) {
+        const p = getProfile(type);
+        const back = [0.3, 0.6, 0.9].map((alpha) => p.transform(compute({ alpha, k: 10, n: 100 }, type).yi));
+        const ok = [0.3, 0.6, 0.9].every((a, i) => Math.abs(back[i] - a) < 1e-12) && p.transform(0.2) < p.transform(0.3);
+        console.log(`  ${type} back-transform \u2192 ${ok ? "PASS" : "FAIL"}`);
+        if (!ok) ecPass = false;
       }
       console.log("--- GENERIC ---");
       ecInvalid("GENERIC: vi=0", "GENERIC", { yi: 0.5, vi: 0 });

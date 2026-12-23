@@ -6,6 +6,27 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.1.1] — 2026-12-23
+
+**Results for Cronbach's α (ARAW, ABT, AHW) change. Re-run any analysis that used them.**
+
+### Fixed
+- **ARAW and AHW variances were too large by a factor of about k, the number of items.** Standard errors
+  and confidence intervals were too wide, and study weights and heterogeneity were wrong. Both now match
+  metafor's `escalc()`.
+- ABT uses n − 2 instead of n in its variance, and AHW uses the 1 − (1 − α)^(1/3) transform, as in
+  metafor. AHW results are now shown on the α scale. ABT confidence bounds are no longer reversed.
+- ARAW and ABT need n ≥ 3.
+- Corrected the Bonett (2002) reference for ABT.
+- HTML and DOCX exports now include the Bayesian τ-grid warnings shown in the app.
+
+### Added
+- R cross-validation for `AS`, `RPB`, `RBIS`, `R2`, `ZR2`, `SMD1`, `SMD1H`, `ARAW`, `ABT`, `AHW`, the
+  `EB`, `PMM` and `GENQM` estimators, and quadratic, spline and ML meta-regression (143 R blocks, up
+  from 120). Benchmarks for these effect types now also check per-study variances.
+
+---
+
 ## [1.1.0] — 2026-12-23
 
 Results for Ratio of Means (ROM) and Coefficient of Variation Ratio (CVR) differ slightly from
