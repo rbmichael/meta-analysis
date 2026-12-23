@@ -1670,41 +1670,47 @@ estimate.</p>`,
         id: "guide-tes",
         title: "Test of Excess Significance (TES)",
         body: `<p>Ioannidis &amp; Trikalinos (2007) test whether the number of statistically
-significant results observed across studies (O) exceeds the number expected (E)
-given the per-study power to detect the pooled effect θ = μ̂<sub>RE</sub>.</p>
+significant studies (O) exceeds the number expected (E) from the power of the
+studies.</p>
 
-<h4>Per-study power</h4>
-<p>For each study with standard error SEᵢ, the two-tailed power to detect |θ|
-at α = 0.05 is:</p>
+<h4>Expected power</h4>
+<p>The true effects are assumed to follow a normal distribution with the fixed-effect
+estimate μ̂<sub>FE</sub> as mean and the model's τ² as variance (Stanley et al., 2021).
+The fixed-effect estimate is used because selective reporting inflates the
+random-effects estimate more (Ioannidis, 2013). The expected power of a study with
+standard error SEᵢ (two-tailed, α = 0.05) is then:</p>
 <p style="margin-left:1em">
-  <code>powerᵢ = Φ(|θ|/SEᵢ − 1.96) + Φ(−1.96 − |θ|/SEᵢ)</code>
+  <code>powerᵢ = Φ((μ̂ − 1.96·SEᵢ)/√(SEᵢ² + τ²)) + Φ((−μ̂ − 1.96·SEᵢ)/√(SEᵢ² + τ²))</code>
 </p>
-<p>where Φ is the standard normal CDF and 1.96 = Φ⁻¹(0.975).</p>
+<p>E = Σ powerᵢ. With τ² = 0 this is the ordinary power to detect μ̂. The test is not
+available for Mantel-Haenszel and Peto, which do not estimate τ².</p>
 
-<h4>Test statistic</h4>
-<p>E = Σ powerᵢ (expected significant results). O is counted from the
-individual study p-values (two-tailed, α = 0.05).</p>
-<p style="margin-left:1em">
-  <code>χ² = (O − E)² / [E(1 − E/k)]</code>
-</p>
-<p>The denominator uses a binomial approximation for the variance of O.
-p = 1 − Φ(z), always one-sided (O &gt; E is the direction of excess
-significance). When O &lt; E, the test is uninformative and p &gt; 0.50.</p>
+<h4>p-value</h4>
+<p>p is the exact probability of at least O significant studies, given these powers.
+It is one-sided (Francis, 2013). The original paper uses a χ² or binomial test with a
+two-tailed p.</p>
 
 <h4>Interpretation</h4>
 <ul>
-  <li><strong>p &lt; 0.10:</strong> statistically significant excess — a warning
-  sign of selective reporting, p-hacking, or inflated individual study estimates.</li>
-  <li><strong>O &gt; E:</strong> more significant results than power predicts.</li>
-  <li><strong>High power studies:</strong> if E ≈ k, the test has little
-  discriminating ability.</li>
+  <li><strong>p &lt; 0.10:</strong> more significant studies than expected, a warning
+  sign of selective reporting or p-hacking.</li>
+  <li><strong>p ≥ 0.10 does not rule out bias.</strong> Power is low with few studies.
+  Bias also inflates μ̂ and τ², which raises E and can hide the excess, above all
+  when the true effect is close to zero.</li>
+  <li><strong>O = 0:</strong> the test says nothing.</li>
+  <li><strong>Heterogeneity:</strong> explain it first, for example with subgroups.
+  Averaging over τ² keeps ordinary heterogeneity from looking like bias, but assumes
+  normally distributed true effects. With many studies of very different size, false
+  alarms can slightly exceed 10%.</li>
 </ul>
-<p>TES is a complement to funnel-plot methods: it focuses on the count of
-significant results rather than effect-size asymmetry. It tends to be sensitive
-when individual study samples are small (low power) and false-positivity is
-high. Matched against <code>metafor::tes()</code> to ≤ 0.001.</p>`,
+<p>Checked against <code>metafor::tes(yi, vi, theta, tau2, test="exact")</code> with the
+fixed-effect estimate as <code>theta</code>. Given a random-effects model, metafor uses that
+model's estimate instead, so its result differs.</p>`,
         citations: [
           "Ioannidis, J. P. A., & Trikalinos, T. A. (2007). An exploratory test for an excess of significant findings. <em>Clinical Trials, 4</em>(3), 245–253.",
+          "Francis, G. (2013). Replication, statistical consistency, and publication bias. <em>Journal of Mathematical Psychology, 57</em>(5), 153–169.",
+          "Ioannidis, J. P. A. (2013). Clarifications on the application and interpretation of the test for excess significance and its extensions. <em>Journal of Mathematical Psychology, 57</em>(5), 184–187.",
+          "Stanley, T. D., Doucouliagos, H., Ioannidis, J. P. A., & Carter, E. C. (2021). Detecting publication selection bias through excess statistical significance. <em>Research Synthesis Methods, 12</em>(6), 776–795.",
         ],
       },
 

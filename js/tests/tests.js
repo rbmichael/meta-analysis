@@ -3303,9 +3303,9 @@ export function runTests() {
       const m    = meta(studies, tauM);
       const t    = tesTest(studies, m);
       if (exp.tes.O    !== undefined) pbchkTrue(`tes.O = ${exp.tes.O}`, t.O === exp.tes.O);
-      if (exp.tes.E    !== undefined) pbchk("tes.E",    t.E,    exp.tes.E,    0.001);
-      if (exp.tes.chi2 !== undefined) pbchk("tes.chi2", t.chi2, exp.tes.chi2, 0.001);
-      if (exp.tes.p    !== undefined) pbchk("tes.p",    t.p,    exp.tes.p,    0.001);
+      if (exp.tes.E    !== undefined) pbchk("tes.E",    t.E,    exp.tes.E,    1e-4);
+      if (exp.tes.chi2 !== undefined) pbchk("tes.chi2", t.chi2, exp.tes.chi2, 1e-4);
+      if (exp.tes.p    !== undefined) pbchk("tes.p",    t.p,    exp.tes.p,    1e-4);
     }
     if (exp.hc) {
       const h = henmiCopas(studies, 0.05);
@@ -3336,6 +3336,26 @@ export function runTests() {
       }
     }
   });
+
+  {
+    console.log("\n--- TES: exact test ---");
+    const make = (yi, vi, n) => Array.from({ length: n }, () => ({ yi, vi, se: Math.sqrt(vi), w: 1 / vi }));
+    // Equal studies: E = k·power and p is a binomial tail. θ = 1.959964·SE gives power 0.5 (+ 4e-5 in the other tail).
+    const half = [...make(1, 0.04, 6), ...make(0.1, 0.04, 4)], pw = 0.5 + 0.0000443;
+    const t = tesTest(half, { FE: 0.3919928, tau2: 0 });
+    const binom = [6, 7, 8, 9, 10].reduce((a, j) => a + [210, 120, 45, 10, 1][j - 6] * pw ** j * (1 - pw) ** (10 - j), 0);
+    pbchkTrue("tes: O = 6", t.O === 6);
+    pbchk("tes: E", t.E, 10 * pw, 1e-5);
+    pbchk("tes: p is the binomial tail", t.p, binom, 1e-5);
+    // θ = 0: power = P(|N(0, vi + τ²)| ≥ 1.96·SE). With τ² = vi that is 2·Φ(−1.959964/√2) = 0.165776.
+    pbchk("tes: averaged power", tesTest(half, { FE: 0, tau2: 0.04 }).powers[0], 0.165776, 1e-5);
+    pbchk("tes: sign of the effect does not matter", tesTest(half.map(s => ({ ...s, yi: -s.yi })), { FE: -0.3919928, tau2: 0 }).p, t.p, 1e-9);
+    const all = tesTest(make(9, 0.0001, 5), { FE: 9, tau2: 0 });
+    pbchkTrue("tes: every study at full power gives O = E, p = 1", all.O === 5 && Math.abs(all.E - 5) < 1e-6 && Math.abs(all.p - 1) < 1e-6);
+    pbchkTrue("tes: no significant study gives p = 1", tesTest(make(0.1, 0.04, 5), { FE: 0.1, tau2: 0 }).p === 1);
+    pbchkTrue("tes: large k stays a probability", (p => p >= 0 && p <= 1)(tesTest(make(0.5, 0.04, 800), { FE: 0.3, tau2: 0.02 }).p));
+    pbchkTrue("tes: NA for Mantel-Haenszel", Number.isNaN(tesTest(half, { FE: 0.4, RE: NaN, tau2: NaN }).p));
+  }
 
   console.log(pubBiasPass ? "\n✅ ALL PUB BIAS BENCHMARK TESTS PASSED" : "\n❌ SOME PUB BIAS BENCHMARK TESTS FAILED");
 

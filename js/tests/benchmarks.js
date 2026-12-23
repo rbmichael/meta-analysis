@@ -2417,7 +2417,7 @@ export const PUB_BIAS_BENCHMARKS = [
         R0: { k0: 0, adjustedRE: -0.747 },
         Q0: { k0: 0, adjustedRE: -0.747 },
       },
-      tes:      { O: 8, E: 8.70259, chi2: 0.17159, p: 0.66065 },
+      tes:      { O: 8, E: 6.557838, chi2: 0.639999, p: 0.275201 },
       // hc() from metafor: verified via generate.R block HC-1
       hc:       { beta: -0.4361, tau2: 0.3663, t0: 0.3252, ciLb: -1.1910, ciUb: 0.3187 },
       // waapWls(): verified via generate.R block WAAP-1
@@ -2458,7 +2458,7 @@ export const PUB_BIAS_BENCHMARKS = [
       petPeese: { usePeese: true,
                   fat:   { intercept: -0.286, interceptP: 0.092, slope: 1.917, slopeP: 0.019 },
                   peese: { intercept: -0.017, interceptP: 0.819, slope: 2.439, slopeP: 0.014 } },
-      tes:      { O: 0, E: 0.707, chi2: 0.802, p: 0.815 },
+      tes:      { O: 0, E: 0.791524, chi2: 0.911811, p: 1 },
       // hc() verified via generate.R block HC-2
       hc:       { beta: 0.1436, tau2: 0.0278, t0: 1.6528, ciLb: -0.1760, ciUb: 0.4633 },
       // waapWls(): verified via generate.R block WAAP-2

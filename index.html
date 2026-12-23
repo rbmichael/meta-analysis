@@ -1140,7 +1140,7 @@
         <li><strong>Deeks' test</strong> — funnel-asymmetry test for diagnostic accuracy (DOR) studies using effective sample size as the precision surrogate (Deeks et al., 2005)</li>
         <li><strong>Rücker's test</strong> — arcsine-transformation Egger variant for binary outcomes with better-controlled Type I error (Rücker et al., 2008)</li>
         <li><strong>Fail-safe N</strong> — Rosenthal and Orwin estimators</li>
-        <li><strong>Test of Excess Significance (TES)</strong> — compares the observed number of significant results (O) against the expected (E = Σ power<sub>i</sub>) given per-study power to detect the pooled effect; χ² = (O − E)² / [E(1 − E/k)]; p &lt; .10 flags excess significance (Ioannidis &amp; Trikalinos, 2007)</li>
+        <li><strong>Test of Excess Significance (TES)</strong> — compares the observed number of significant studies (O) with the number expected (E) from their power, averaged over the estimated distribution of true effects N(μ̂<sub>FE</sub>, τ²); exact one-sided p; p &lt; .10 flags excess significance (Ioannidis &amp; Trikalinos, 2007; Stanley et al., 2021)</li>
         <li><strong>WAAP-WLS</strong> — Weighted Average of Adequately Powered studies; restricts pooling to studies with ≥ 80% power to detect the fixed-effect estimate; if no study qualifies, falls back to the full WLS estimate; a WAAP near zero with a large RE estimate suggests publication bias is inflating the pooled effect (Stanley &amp; Doucouliagos, 2015)</li>
         <li><strong>Henmi-Copas bias-robust CI</strong> — confidence interval robust to publication bias; always uses DL τ² and fixed-effect weights; centred on the FE estimate with half-width u₀ × SE, where u₀ = SDR × t₀ and t₀ is solved by numerical integration over the conditional distribution of Q given R; wider than the standard RE CI when small-study effects are present (Henmi &amp; Copas, 2010)</li>
         <li><strong>Trim-and-fill</strong> (L0, R0, Q0 estimators) — imputes missing studies and reports the adjusted pooled estimate; estimator selectable in the UI</li>
@@ -1396,6 +1396,7 @@
         <li>Deeks JJ, Macaskill P, Irwig L (2005). The performance of tests of publication bias and other sample size effects in systematic reviews of diagnostic test accuracy was assessed. <em>J Clin Epidemiol,</em> 58(9), 882–893.</li>
         <li>DerSimonian R, Laird N (1986). Meta-analysis in clinical trials. <em>Controlled Clinical Trials,</em> 7, 177–188.</li>
         <li>Feldt LS (1965). The approximate sampling distribution of Kuder-Richardson reliability coefficient twenty. <em>Psychometrika,</em> 30(3), 357–370.</li>
+        <li>Francis G (2013). Replication, statistical consistency, and publication bias. <em>J Math Psychol,</em> 57(5), 153–169.</li>
         <li>Galbraith RF (1988). Graphical display of estimates having differing standard errors. <em>Technometrics,</em> 30(3), 271–281.</li>
         <li>Gelman A, Carlin JB, Stern HS, Dunson DB, Vehtari A, Rubin DB (2013). <em>Bayesian Data Analysis</em> (3rd ed.). CRC Press.</li>
         <li>Hakstian AR, Whalen TE (1976). A k-sample significance test for independent alpha coefficients. <em>Psychometrika,</em> 41(2), 219–231.</li>
@@ -1407,6 +1408,7 @@
         <li>Higgins JPT, Thompson SG, Spiegelhalter DJ (2009). A re-evaluation of random-effects meta-analysis. <em>J R Stat Soc A,</em> 172, 137–159.</li>
         <li>Henmi M, Copas JB (2010). Confidence intervals for random effects meta-analysis and robustness to publication bias. <em>Stat Med,</em> 29(29), 2969–2983.</li>
         <li>Holm S (1979). A simple sequentially rejective multiple test procedure. <em>Scand J Stat,</em> 6(2), 65–70.</li>
+        <li>Ioannidis JPA (2013). Clarifications on the application and interpretation of the test for excess significance and its extensions. <em>J Math Psychol,</em> 57(5), 184–187.</li>
         <li>Ioannidis JPA, Trikalinos TA (2007). An exploratory test for an excess of significant findings. <em>Clin Trials,</em> 4(3), 245–253.</li>
         <li>Jackson D, Riley R, White IR (2011). Multivariate meta-analysis: Potential and promise. <em>Stat Med,</em> 30(20), 2333–2351.</li>
         <li>Jeffreys H (1961). <em>Theory of Probability</em> (3rd ed.). Oxford University Press.</li>
@@ -1431,6 +1433,7 @@
         <li>Simonsohn U, Simmons JP, Nelson LD (2015). Better p-curves: Making p-curve analysis more robust to errors, fraud, and ambitious p-hacking, a reply to Ulrich and Miller (2015). <em>J Exp Psychol Gen,</em> 144(6), 1146–1152.</li>
         <li>Stanley TD, Doucouliagos H (2014). Meta-regression approximations to reduce publication selection bias. <em>Res Synth Methods,</em> 5(1), 60–78.</li>
         <li>Stanley TD, Doucouliagos H (2015). Neither fixed nor random: Weighted least squares meta-regression. <em>Res Synth Methods,</em> 6(1), 67–87.</li>
+        <li>Stanley TD, Doucouliagos H, Ioannidis JPA, Carter EC (2021). Detecting publication selection bias through excess statistical significance. <em>Res Synth Methods,</em> 12(6), 776–795.</li>
         <li>Stone CJ, Koo C-Y (1985). Additive splines in statistics. <em>ASA Proceedings of the Statistical Computing Section,</em> 45–48.</li>
         <li>van Aert RCM, Wicherts JM, van Assen MALM (2016). Conducting meta-analyses based on p values: Reservations and recommendations for applying p-uniform and p-curve. <em>Perspect Psychol Sci,</em> 11(5), 713–729.</li>
         <li>van Assen MALM, van Aert RCM, Wicherts JM (2015). Meta-analysis using effect size distributions of only statistically significant studies. <em>Psychol Methods,</em> 20(3), 293–309.</li>

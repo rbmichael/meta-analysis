@@ -169,6 +169,8 @@ export const CITATIONS = {
 
   TES: `Ioannidis, J. P. A., &amp; Trikalinos, T. A. (2007). An exploratory test for an excess of significant findings. <em>Clinical Trials</em>, <em>4</em>(3), 245–253. <a href="https://doi.org/10.1177/1740774507079441">https://doi.org/10.1177/1740774507079441</a>`,
 
+  TES2: `Stanley, T. D., Doucouliagos, H., Ioannidis, J. P. A., &amp; Carter, E. C. (2021). Detecting publication selection bias through excess statistical significance. <em>Research Synthesis Methods</em>, <em>12</em>(6), 776–795. <a href="https://doi.org/10.1002/jrsm.1512">https://doi.org/10.1002/jrsm.1512</a>`,
+
   PCURVE: `Simonsohn, U., Nelson, L. D., &amp; Simmons, J. P. (2014). P-curve: A key to the file-drawer. <em>Journal of Experimental Psychology: General</em>, <em>143</em>(2), 534–547. <a href="https://doi.org/10.1037/a0033242">https://doi.org/10.1037/a0033242</a>`,
 
   PCURVE2: `Simonsohn, U., Simmons, J. P., &amp; Nelson, L. D. (2015). Better p-curves: Making p-curve analysis more robust to errors, fraud, and ambitious p-hacking, a reply to Ulrich and Miller (2015). <em>Journal of Experimental Psychology: General</em>, <em>144</em>(6), 1146–1152. <a href="https://doi.org/10.1037/xge0000104">https://doi.org/10.1037/xge0000104</a>`,
@@ -280,7 +282,7 @@ export function collectCitations(args) {
   if (ruecker && isFinite(ruecker.interceptP))  add("RUECKER");
   if (fsn    && isFinite(fsn.rosenthal)) add("FSN_R");
   if (fsn    && isFinite(fsn.orwin))     add("FSN_O");
-  if (args.tes && isFinite(args.tes.chi2)) add("TES");
+  if (args.tes && isFinite(args.tes.p)) { add("TES"); add("TES2"); }
   if (args.hc  && !args.hc.error)  add("HC");
   if (useTF  && tf && tf.length)    add("TF");
   if (pcurve && pcurve.k >= 3)      { add("PCURVE"); add("PCURVE2"); }

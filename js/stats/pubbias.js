@@ -614,50 +614,58 @@ export function henmiCopas(studies, alpha = 0.05) {
 // ================= TEST OF EXCESS SIGNIFICANCE (TES) =================
 /**
  * Ioannidis & Trikalinos (2007) test of excess significance.
- * Tests whether the observed number of statistically significant results
- * exceeds what is expected given the per-study power under the true effect θ.
+ * Tests whether the observed number of statistically significant results (O)
+ * exceeds the number expected (E) given the power of the studies.
  *
- * θ defaults to the RE pooled estimate m.RE (passed as the second argument).
- * Significance threshold is always α = 0.05 two-tailed (z_{0.025} ≈ 1.96).
+ * The true effects are taken as N(m.FE, m.tau2), so each study's power is its
+ * expected power over that distribution (Stanley et al. 2021). With tau2 = 0 this is
+ * the ordinary power at the pooled effect. The mean is the fixed-effect estimate because
+ * selective reporting inflates the random-effects one more (Ioannidis 2013).
+ * Same as metafor's tes(yi, vi, theta = FE estimate, tau2 = tau2, test = "exact");
+ * tes(model) would use the random-effects estimate.
+ *
+ * Studies count as significant at two-tailed α = 0.05, in either direction.
  *
  * @param {{ yi: number, vi: number, label?: string }[]} studies
- * @param {{ RE: number }}                                m   — fitted meta object
- * @returns {{ O: number, E: number, Var: number, z: number, chi2: number,
- *             p: number, k: number, theta: number,
- *             powers: number[], sig: boolean[] }}
+ * @param {{ FE: number, tau2: number }}                  m   — fitted meta object
+ * @returns {{ O: number, E: number, chi2: number, p: number, k: number,
+ *             theta: number, tau2: number, powers: number[], sig: boolean[] }}
+ *   p is exact and one-sided (O > E). chi2 (1 df) is Pearson's statistic from the
+ *   paper; it is not shown in the app, only compared with metafor and published results.
+ *   All NaN for Mantel-Haenszel and Peto results, which have no τ².
  */
 export function tesTest(studies, m) {
   const valid = validStudies(studies);
   const k = valid.length;
-  const nan = { O: NaN, E: NaN, Var: NaN, z: NaN, chi2: NaN, p: NaN, k, theta: NaN, powers: [], sig: [] };
-  if (k < 2 || !m || !isFinite(m.RE)) return nan;
+  if (k < 2 || !m || !isFinite(m.FE) || !isFinite(m.tau2))
+    return { O: NaN, E: NaN, chi2: NaN, p: NaN, k, theta: NaN, tau2: NaN, powers: [], sig: [] };
 
-  const theta = m.RE;
+  const theta = m.FE, tau2 = m.tau2;
   const z025  = normalQuantile(0.975);   // ≈ 1.959964
 
+  // yi ~ N(θ, vi + τ²), significant when |yi| ≥ z·SEi. This is the closed form of
+  // the power averaged over N(θ, τ²).
   const powers = valid.map(s => {
-    const se = Math.sqrt(s.vi);
-    const ncp = Math.abs(theta) / se;
-    // Two-tailed power: Φ(ncp − z) + Φ(−z − ncp)
-    return normalCDF(ncp - z025) + normalCDF(-z025 - ncp);
+    const crit = z025 * Math.sqrt(s.vi), sd = Math.sqrt(s.vi + tau2);
+    return normalCDF((theta - crit) / sd) + normalCDF((-crit - theta) / sd);
   });
+  const sig = valid.map(s => Math.abs(s.yi) >= z025 * Math.sqrt(s.vi));
+  const O   = sig.filter(Boolean).length;
+  const E   = sum(powers);
 
-  const sig = valid.map(s => Math.abs(s.yi / Math.sqrt(s.vi)) > z025);
+  // Exact distribution of the number of significant studies, adding one study at a time.
+  let dist = [1];
+  for (const pw of powers) {
+    const next = new Array(dist.length + 1).fill(0);
+    dist.forEach((q, j) => { next[j] += q * (1 - pw); next[j + 1] += q * pw; });
+    dist = next;
+  }
+  const p = O === 0 ? 1 : Math.min(1, sum(dist.slice(O)));
 
-  const O   = sig.reduce((n, b) => n + (b ? 1 : 0), 0);
-  const E   = powers.reduce((s, p) => s + p, 0);
-  // Binomial-approximation variance: E*(1-E/k)  — matches metafor tes()
-  const Var = E * (1 - E / k);
+  const Var  = E * (1 - E / k);
+  const chi2 = Var > 0 ? (O - E) ** 2 / Var : NaN;
 
-  if (Var <= 0) return nan;
-
-  const z    = (O - E) / Math.sqrt(Var);
-  const chi2 = z * z;
-  // One-sided p for excess significance: p < 0.5 when O > E.
-  // pval = 1 − Φ(z); when O < E, z < 0 and p > 0.5 (no excess).
-  const p = 1 - normalCDF(z);
-
-  return { O, E, Var, z, chi2, p, k, theta, powers, sig };
+  return { O, E, chi2, p, k, theta, tau2, powers, sig };
 }
 
 // ================= WAAP-WLS =================

@@ -5,7 +5,7 @@ Effect Type:   SMD (Standardized Mean Difference (Hedges' g))
 Estimator:     REML (Restricted Maximum Likelihood)
 CI Method:     normal (Normal (z-distribution))
 Studies (k):   12
-Generated:     2026-05-15 16:51:27
+Generated:     2026-12-23 15:55:59
 
 --- RANDOM-EFFECTS MODEL ---
 Estimate:      0.6173
@@ -66,8 +66,8 @@ Fail-safe N (Rosenthal 1979):
   (sum_z = 35.0583  z_crit = 1.6449  [one-tailed, alpha=0.05])
 
 TES (Ioannidis-Trikalinos 2007):
-  O = 8  E = 9.9054  chi2 = 2.0997  p = 0.9263  [one-sided: excess significance]
-  theta = RE estimate = 0.6173
+  O = 8  E = 7.8653  p = 0.5999  [one-sided, exact test]
+  True effects ~ N(FE estimate, tau2) = N(0.5547, 0.0885)
 
 WAAP-WLS (Stanley-Doucouliagos 2015):
   estimate = 0.2771  SE = 0.0862  z = 3.2159  p = 0.0013
@@ -97,14 +97,7 @@ Study 12     1.1307    0.2439     0.6526     1.6088       7.47%       5.78%
 --- KNOWN DIVERGENCES ---
 All differences below are expected. None indicate computation errors.
 
-1. J CORRECTION (yi/vi residual ~3-4e-5, sub-display-precision)
-   The app uses the approximate J correction: J = 1 - 3/(4*df-1).
-   metafor uses the exact J via gamma functions: Gamma(df/2)/(sqrt(df/2)*Gamma((df-1)/2)).
-   For typical df the two agree to ~5 decimal places, causing a difference
-   of ~0.001 in Q and ~0.001 in the z-statistic. Both round to the same
-   value at 2-3 decimal places. Not scientifically meaningful.
-
-2. PREDICTION INTERVAL (residual < 0.01 per bound)
+1. PREDICTION INTERVAL (residual < 0.01 per bound)
    Both use: RE +/- crit * sqrt(tau2 + seRE^2).
    For CI method = normal, crit = z(0.975) = 1.96 in both.
    For CI method = t or KH, crit = t(k-1, 0.975) in both.
@@ -113,7 +106,7 @@ All differences below are expected. None indicate computation errors.
    converging to slightly different values; this is negligible when tau2 > 0.
    metafor tau2 = 0.088503
 
-3. PUBLICATION BIAS METHODS
+2. PUBLICATION BIAS METHODS
    Egger: R uses OLS (lm without weights), matching js/pubbias.js. Both use
    df = k-2 t-test on the intercept of yi/sei ~ 1/sei. Should match exactly.
    Begg: R uses a manual implementation matching js/pubbias.js exactly.
@@ -122,13 +115,13 @@ All differences below are expected. None indicate computation errors.
    (a study-specific offset that changes the ranking) — do not use ranktest().
    FAT-PET/PEESE: R uses lm() with weights=1/vi, same as JS. Should match.
    Fail-safe N (Rosenthal): manual calculation in both; should match exactly.
-   TES: manual calculation in both using identical formulas; should match.
+   TES: R uses metafor::tes() with the FE estimate and the model's tau2; should match.
    WAAP-WLS: manual calculation in both; should match exactly.
    Henmi-Copas: R uses metafor::hc(), JS uses an independent port of Henmi &
    Copas (2010). Both use DL tau2 and FE weights. CI bounds may differ by
    ~0.001 due to numerical integration (JS: Simpson N=400; R: adaptive quadrature).
 
-4. DISPLAY PRECISION
+3. DISPLAY PRECISION
    The app displays 3 decimal places; this script prints 4.
    Differences of 0.001 in displayed values may be rounding only.
 

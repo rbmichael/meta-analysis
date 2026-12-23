@@ -48,7 +48,7 @@ they have not been checked against the papers themselves.
 | Assink 2016 | Q | 808.848 | 809.461 | metafor gives 809.461 from the metadat copy of the data. Probably rounded data. |
 | Demir 2024 | α (95% CI) | 0.73 (0.68–0.77) | 0.74 (0.69–0.78) | Unknown. metafor gives the app's result; no τ² estimator gives the reported one. |
 | Michael 2013 | z | 1.84 | 1.94 | Unknown. metafor gives 1.94. The paper used ESCI. The estimate and CI match. |
-| van Assen 2015 | χ² of the excess significance test | 6.22 | 6.21 | Unknown. metafor gives 6.21. |
+| van Assen 2015 | χ² of the excess significance test | 6.22 | 6.21 | Probably rounding: with E rounded to 6.71 it is 6.22. The paper does not print E. metafor gives 6.21. |
 | Simmons 2017 | flatness Z (p) | −2.95 (.0016) | −3.07 (.0011) | The paper uses each study's t, F or χ² distribution; the app a normal one. `scripts/pcurve.R` gives −2.95 with the former and −3.07 with the latter. |
 | van Aert 2016 | p-uniform estimate (95% CI); test of no effect Z, p; bias test Z | −0.179 (−0.676, 0.160); 0.959, .831; 5.058 | −0.149 (−0.628, 0.186); 0.803, .789; 4.803 | The paper decides significance by each study's t-test (23 studies), the app by effect/SE (21). `puniform` gives the app's values from the same effects and SEs. |
 
@@ -69,6 +69,11 @@ they have not been checked against the papers themselves.
 - **van Assen (McCall data):** the p-uniform results in the paper use another estimator (Fisher's method), so they
   are not compared. Egger's test is not compared either: the paper gives z = 2.24 from a
   meta-regression with known variances, the app the classic regression test (t = 5.41).
+- **van Assen (excess significance):** the paper's p (.013) is two-tailed and from χ², the app's is exact and one-tailed,
+  so only χ² is compared. The app calculates χ² but does not show it.
+- **Ioannidis & Trikalinos 2007 (not included):** the χ² p-values in Table 2 follow from the printed O, E and number of
+  studies, but the study data are not printed, so the app's E cannot be checked. The same goes for the two examples in
+  Stanley et al. 2021 and those in Francis 2013.
 - **Lehmann, Assink, Berkey, Fisher & Tipton:** entered as effects and variances, so these test the pooling, not
   the effect-size formulas.
 

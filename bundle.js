@@ -6530,24 +6530,30 @@ var App = (() => {
   function tesTest(studies, m) {
     const valid = validStudies(studies);
     const k = valid.length;
-    const nan = { O: NaN, E: NaN, Var: NaN, z: NaN, chi2: NaN, p: NaN, k, theta: NaN, powers: [], sig: [] };
-    if (k < 2 || !m || !isFinite(m.RE)) return nan;
-    const theta = m.RE;
+    if (k < 2 || !m || !isFinite(m.FE) || !isFinite(m.tau2))
+      return { O: NaN, E: NaN, chi2: NaN, p: NaN, k, theta: NaN, tau2: NaN, powers: [], sig: [] };
+    const theta = m.FE, tau2 = m.tau2;
     const z025 = normalQuantile(0.975);
     const powers = valid.map((s) => {
-      const se2 = Math.sqrt(s.vi);
-      const ncp = Math.abs(theta) / se2;
-      return normalCDF(ncp - z025) + normalCDF(-z025 - ncp);
+      const crit = z025 * Math.sqrt(s.vi), sd = Math.sqrt(s.vi + tau2);
+      return normalCDF((theta - crit) / sd) + normalCDF((-crit - theta) / sd);
     });
-    const sig = valid.map((s) => Math.abs(s.yi / Math.sqrt(s.vi)) > z025);
-    const O = sig.reduce((n, b) => n + (b ? 1 : 0), 0);
-    const E = powers.reduce((s, p2) => s + p2, 0);
+    const sig = valid.map((s) => Math.abs(s.yi) >= z025 * Math.sqrt(s.vi));
+    const O = sig.filter(Boolean).length;
+    const E = sum(powers);
+    let dist = [1];
+    for (const pw of powers) {
+      const next2 = new Array(dist.length + 1).fill(0);
+      dist.forEach((q, j) => {
+        next2[j] += q * (1 - pw);
+        next2[j + 1] += q * pw;
+      });
+      dist = next2;
+    }
+    const p = O === 0 ? 1 : Math.min(1, sum(dist.slice(O)));
     const Var = E * (1 - E / k);
-    if (Var <= 0) return nan;
-    const z = (O - E) / Math.sqrt(Var);
-    const chi2 = z * z;
-    const p = 1 - normalCDF(z);
-    return { O, E, Var, z, chi2, p, k, theta, powers, sig };
+    const chi2 = Var > 0 ? (O - E) ** 2 / Var : NaN;
+    return { O, E, chi2, p, k, theta, tau2, powers, sig };
   }
   function waapWls(studies) {
     const valid = validStudies(studies);
@@ -10480,7 +10486,7 @@ var App = (() => {
         ["Deeks (intercept)", deeks],
         ["R\xFCcker (intercept)", ruecker]
       ].map(([label, r]) => [label, na(r?.intercept), naP(r?.interceptP)]),
-      tes && isFinite(tes.chi2) ? [`TES \u2014 \u03C7\xB2 (O=${tes.O}, E=${fmt(tes.E)})`, fmt(tes.chi2), naP(tes.p)] : ["TES (test of excess significance)", "\u2014", "NA"],
+      tes && isFinite(tes.p) ? ["TES (exact test)", `O = ${tes.O}, E = ${fmt(tes.E)}`, naP(tes.p)] : ["TES (test of excess significance)", "\u2014", "NA"],
       waap && isFinite(waap.estimate) ? [
         `WAAP-WLS (k_adequate\u202F=\u202F${waap.kAdequate} of ${waap.k}${waap.fallback ? "; WLS fallback" : ""})`,
         `${fmt(profile.transform(waap.estimate))} [${fmt(profile.transform(waap.ci[0]))}, ${fmt(profile.transform(waap.ci[1]))}]`,
@@ -10498,7 +10504,7 @@ var App = (() => {
       `Fail-safe N (Orwin, trivial=${fsnTrivial2}, dir=${fsnDirection2}): ${isFinite(fsn?.orwin) ? Math.round(fsn.orwin) : "\u2014"}`,
       `Trim\u202F&\u202FFill: ${useTF ? "ON" : "OFF"}${tf?.length > 0 ? ` (${tf.length} filled)` : ""}`
     ].join("  \xB7  ");
-    const note = "FAT = funnel asymmetry test; PET = precision-effect test; PEESE = precision-effect estimate with standard error (Stanley & Doucouliagos, 2014); \u2713 = PEESE preferred (FAT p < .10). Harbord, Peters, Deeks, and R\xFCcker are binary-outcome variants of the Egger test; TES = test of excess significance; WAAP-WLS = weighted average of adequately powered studies; statistic is bias-corrected effect estimate [95% CI]; Henmi-Copas = bias-robust CI centred on FE estimate (DL \u03C4\xB2). NA = fewer than 3 eligible studies or missing cell counts.";
+    const note = "FAT = funnel asymmetry test; PET = precision-effect test; PEESE = precision-effect estimate with standard error (Stanley & Doucouliagos, 2014); \u2713 = PEESE preferred (FAT p < .10). Harbord, Peters, Deeks, and R\xFCcker are binary-outcome variants of the Egger test; TES = test of excess significance; O and E = observed and expected number of significant studies, E from the fixed-effect estimate and \u03C4\xB2, one-sided <em>p</em>; WAAP-WLS = weighted average of adequately powered studies; statistic is bias-corrected effect estimate [95% CI]; Henmi-Copas = bias-robust CI centred on FE estimate (DL \u03C4\xB2). NA = fewer than 3 eligible studies or missing cell counts.";
     return { headers: ["Test", "Statistic", "<em>p</em>"], rows, note, fsnLine };
   }
   function pCurveData(pcurve) {
@@ -12118,7 +12124,10 @@ ${noteBlock}`;
     if (ruecker && isFinite(ruecker.interceptP)) add("RUECKER");
     if (fsn && isFinite(fsn.rosenthal)) add("FSN_R");
     if (fsn && isFinite(fsn.orwin)) add("FSN_O");
-    if (args.tes && isFinite(args.tes.chi2)) add("TES");
+    if (args.tes && isFinite(args.tes.p)) {
+      add("TES");
+      add("TES2");
+    }
     if (args.hc && !args.hc.error) add("HC");
     if (useTF && tf && tf.length) add("TF");
     if (pcurve && pcurve.k >= 3) {
@@ -12898,6 +12907,7 @@ ${noteBlock}`;
         FSN_O: `Orwin, R. G. (1983). A fail-safe N for effect size in meta-analysis. <em>Journal of Educational Statistics</em>, <em>8</em>(2), 157\u2013159.`,
         TF: `Duval, S., &amp; Tweedie, R. (2000a). Trim and fill: A simple funnel-plot\u2013based method of testing and adjusting for publication bias in meta-analysis. <em>Biometrics</em>, <em>56</em>(2), 455\u2013463. <a href="https://doi.org/10.1111/j.0006-341X.2000.00455.x">https://doi.org/10.1111/j.0006-341X.2000.00455.x</a><br>Duval, S., &amp; Tweedie, R. (2000b). A nonparametric "trim and fill" method of accounting for publication bias in meta-analysis. <em>Journal of the American Statistical Association</em>, <em>95</em>(449), 89\u201398.`,
         TES: `Ioannidis, J. P. A., &amp; Trikalinos, T. A. (2007). An exploratory test for an excess of significant findings. <em>Clinical Trials</em>, <em>4</em>(3), 245\u2013253. <a href="https://doi.org/10.1177/1740774507079441">https://doi.org/10.1177/1740774507079441</a>`,
+        TES2: `Stanley, T. D., Doucouliagos, H., Ioannidis, J. P. A., &amp; Carter, E. C. (2021). Detecting publication selection bias through excess statistical significance. <em>Research Synthesis Methods</em>, <em>12</em>(6), 776\u2013795. <a href="https://doi.org/10.1002/jrsm.1512">https://doi.org/10.1002/jrsm.1512</a>`,
         PCURVE: `Simonsohn, U., Nelson, L. D., &amp; Simmons, J. P. (2014). P-curve: A key to the file-drawer. <em>Journal of Experimental Psychology: General</em>, <em>143</em>(2), 534\u2013547. <a href="https://doi.org/10.1037/a0033242">https://doi.org/10.1037/a0033242</a>`,
         PCURVE2: `Simonsohn, U., Simmons, J. P., &amp; Nelson, L. D. (2015). Better p-curves: Making p-curve analysis more robust to errors, fraud, and ambitious p-hacking, a reply to Ulrich and Miller (2015). <em>Journal of Experimental Psychology: General</em>, <em>144</em>(6), 1146\u20131152. <a href="https://doi.org/10.1037/xge0000104">https://doi.org/10.1037/xge0000104</a>`,
         PUNIF: `van Assen, M. A. L. M., van Aert, R. C. M., &amp; Wicherts, J. M. (2015). Meta-analysis using effect size distributions of only statistically significant studies. <em>Psychological Methods</em>, <em>20</em>(3), 293\u2013309. <a href="https://doi.org/10.1037/met0000025">https://doi.org/10.1037/met0000025</a>`,
@@ -14600,7 +14610,8 @@ ${linkRels}
         },
         "bias.tes": {
           title: "Test of Excess Significance (TES)",
-          body: "Ioannidis & Trikalinos (2007). Tests whether the observed number of statistically significant results (O) exceeds the number expected (E) given the per-study power to detect the pooled effect \u03B8 = \u03BC\u0302_RE.\nPer-study power: \u03A6(|\u03B8|/SE\u1D62 \u2212 1.96) + \u03A6(\u22121.96 \u2212 |\u03B8|/SE\u1D62). E = \u03A3 power\u1D62. Test statistic: \u03C7\xB2 = (O\u2212E)\xB2 / [E(1\u2212E/k)]. p < 0.10 indicates excess significance \u2014 a sign of selective reporting or inflated individual study estimates. Matched against metafor::tes() to \u2264 0.001."
+          body: `Ioannidis & Trikalinos (2007). Tests whether the observed number of statistically significant studies (O) exceeds the number expected (E) from their power.
+Power is averaged over the estimated distribution of true effects, N(\u03BC\u0302_FE, \u03C4\xB2), so ordinary heterogeneity is rarely mistaken for bias. E = \u03A3 power\u1D62. p is exact and one-sided; p < 0.10 suggests selective reporting or p-hacking. A larger p does not rule out bias: power is low with few studies, and bias also inflates \u03BC\u0302 and \u03C4\xB2. Same as metafor::tes() with theta = fixed-effect estimate, the model's \u03C4\xB2 and test="exact".`
         },
         "bias.waap": {
           title: "WAAP-WLS",
@@ -16567,41 +16578,47 @@ estimate.</p>`,
               id: "guide-tes",
               title: "Test of Excess Significance (TES)",
               body: `<p>Ioannidis &amp; Trikalinos (2007) test whether the number of statistically
-significant results observed across studies (O) exceeds the number expected (E)
-given the per-study power to detect the pooled effect \u03B8 = \u03BC\u0302<sub>RE</sub>.</p>
+significant studies (O) exceeds the number expected (E) from the power of the
+studies.</p>
 
-<h4>Per-study power</h4>
-<p>For each study with standard error SE\u1D62, the two-tailed power to detect |\u03B8|
-at \u03B1 = 0.05 is:</p>
+<h4>Expected power</h4>
+<p>The true effects are assumed to follow a normal distribution with the fixed-effect
+estimate \u03BC\u0302<sub>FE</sub> as mean and the model's \u03C4\xB2 as variance (Stanley et al., 2021).
+The fixed-effect estimate is used because selective reporting inflates the
+random-effects estimate more (Ioannidis, 2013). The expected power of a study with
+standard error SE\u1D62 (two-tailed, \u03B1 = 0.05) is then:</p>
 <p style="margin-left:1em">
-  <code>power\u1D62 = \u03A6(|\u03B8|/SE\u1D62 \u2212 1.96) + \u03A6(\u22121.96 \u2212 |\u03B8|/SE\u1D62)</code>
+  <code>power\u1D62 = \u03A6((\u03BC\u0302 \u2212 1.96\xB7SE\u1D62)/\u221A(SE\u1D62\xB2 + \u03C4\xB2)) + \u03A6((\u2212\u03BC\u0302 \u2212 1.96\xB7SE\u1D62)/\u221A(SE\u1D62\xB2 + \u03C4\xB2))</code>
 </p>
-<p>where \u03A6 is the standard normal CDF and 1.96 = \u03A6\u207B\xB9(0.975).</p>
+<p>E = \u03A3 power\u1D62. With \u03C4\xB2 = 0 this is the ordinary power to detect \u03BC\u0302. The test is not
+available for Mantel-Haenszel and Peto, which do not estimate \u03C4\xB2.</p>
 
-<h4>Test statistic</h4>
-<p>E = \u03A3 power\u1D62 (expected significant results). O is counted from the
-individual study p-values (two-tailed, \u03B1 = 0.05).</p>
-<p style="margin-left:1em">
-  <code>\u03C7\xB2 = (O \u2212 E)\xB2 / [E(1 \u2212 E/k)]</code>
-</p>
-<p>The denominator uses a binomial approximation for the variance of O.
-p = 1 \u2212 \u03A6(z), always one-sided (O &gt; E is the direction of excess
-significance). When O &lt; E, the test is uninformative and p &gt; 0.50.</p>
+<h4>p-value</h4>
+<p>p is the exact probability of at least O significant studies, given these powers.
+It is one-sided (Francis, 2013). The original paper uses a \u03C7\xB2 or binomial test with a
+two-tailed p.</p>
 
 <h4>Interpretation</h4>
 <ul>
-  <li><strong>p &lt; 0.10:</strong> statistically significant excess \u2014 a warning
-  sign of selective reporting, p-hacking, or inflated individual study estimates.</li>
-  <li><strong>O &gt; E:</strong> more significant results than power predicts.</li>
-  <li><strong>High power studies:</strong> if E \u2248 k, the test has little
-  discriminating ability.</li>
+  <li><strong>p &lt; 0.10:</strong> more significant studies than expected, a warning
+  sign of selective reporting or p-hacking.</li>
+  <li><strong>p \u2265 0.10 does not rule out bias.</strong> Power is low with few studies.
+  Bias also inflates \u03BC\u0302 and \u03C4\xB2, which raises E and can hide the excess, above all
+  when the true effect is close to zero.</li>
+  <li><strong>O = 0:</strong> the test says nothing.</li>
+  <li><strong>Heterogeneity:</strong> explain it first, for example with subgroups.
+  Averaging over \u03C4\xB2 keeps ordinary heterogeneity from looking like bias, but assumes
+  normally distributed true effects. With many studies of very different size, false
+  alarms can slightly exceed 10%.</li>
 </ul>
-<p>TES is a complement to funnel-plot methods: it focuses on the count of
-significant results rather than effect-size asymmetry. It tends to be sensitive
-when individual study samples are small (low power) and false-positivity is
-high. Matched against <code>metafor::tes()</code> to \u2264 0.001.</p>`,
+<p>Checked against <code>metafor::tes(yi, vi, theta, tau2, test="exact")</code> with the
+fixed-effect estimate as <code>theta</code>. Given a random-effects model, metafor uses that
+model's estimate instead, so its result differs.</p>`,
               citations: [
-                "Ioannidis, J. P. A., & Trikalinos, T. A. (2007). An exploratory test for an excess of significant findings. <em>Clinical Trials, 4</em>(3), 245\u2013253."
+                "Ioannidis, J. P. A., & Trikalinos, T. A. (2007). An exploratory test for an excess of significant findings. <em>Clinical Trials, 4</em>(3), 245\u2013253.",
+                "Francis, G. (2013). Replication, statistical consistency, and publication bias. <em>Journal of Mathematical Psychology, 57</em>(5), 153\u2013169.",
+                "Ioannidis, J. P. A. (2013). Clarifications on the application and interpretation of the test for excess significance and its extensions. <em>Journal of Mathematical Psychology, 57</em>(5), 184\u2013187.",
+                "Stanley, T. D., Doucouliagos, H., Ioannidis, J. P. A., & Carter, E. C. (2021). Detecting publication selection bias through excess statistical significance. <em>Research Synthesis Methods, 12</em>(6), 776\u2013795."
               ]
             },
             {
@@ -21116,7 +21133,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
               R0: { k0: 0, adjustedRE: -0.747 },
               Q0: { k0: 0, adjustedRE: -0.747 }
             },
-            tes: { O: 8, E: 8.70259, chi2: 0.17159, p: 0.66065 },
+            tes: { O: 8, E: 6.557838, chi2: 0.639999, p: 0.275201 },
             // hc() from metafor: verified via generate.R block HC-1
             hc: { beta: -0.4361, tau2: 0.3663, t0: 0.3252, ciLb: -1.191, ciUb: 0.3187 },
             // waapWls(): verified via generate.R block WAAP-1
@@ -21158,7 +21175,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
               fat: { intercept: -0.286, interceptP: 0.092, slope: 1.917, slopeP: 0.019 },
               peese: { intercept: -0.017, interceptP: 0.819, slope: 2.439, slopeP: 0.014 }
             },
-            tes: { O: 0, E: 0.707, chi2: 0.802, p: 0.815 },
+            tes: { O: 0, E: 0.791524, chi2: 0.911811, p: 1 },
             // hc() verified via generate.R block HC-2
             hc: { beta: 0.1436, tau2: 0.0278, t0: 1.6528, ciLb: -0.176, ciUb: 0.4633 },
             // waapWls(): verified via generate.R block WAAP-2
@@ -23691,7 +23708,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           // ── Publication-bias table (sections.pubBiasData) ───────────────────────
           { section: "pubBias", path: "egger.intercept", label: "Egger intercept" },
           { section: "pubBias", path: "hc.beta", label: "HC estimate" },
-          { section: "pubBias", path: "waap.estimate", label: "WAAP estimate" }
+          { section: "pubBias", path: "waap.estimate", label: "WAAP estimate" },
+          { section: "pubBias", path: "tes.E", label: "TES expected" }
         ]
       };
     }
@@ -26490,9 +26508,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         const m = meta(studies, tauM);
         const t = tesTest(studies, m);
         if (exp.tes.O !== void 0) pbchkTrue(`tes.O = ${exp.tes.O}`, t.O === exp.tes.O);
-        if (exp.tes.E !== void 0) pbchk("tes.E", t.E, exp.tes.E, 1e-3);
-        if (exp.tes.chi2 !== void 0) pbchk("tes.chi2", t.chi2, exp.tes.chi2, 1e-3);
-        if (exp.tes.p !== void 0) pbchk("tes.p", t.p, exp.tes.p, 1e-3);
+        if (exp.tes.E !== void 0) pbchk("tes.E", t.E, exp.tes.E, 1e-4);
+        if (exp.tes.chi2 !== void 0) pbchk("tes.chi2", t.chi2, exp.tes.chi2, 1e-4);
+        if (exp.tes.p !== void 0) pbchk("tes.p", t.p, exp.tes.p, 1e-4);
       }
       if (exp.hc) {
         const h = henmiCopas(studies, 0.05);
@@ -26526,6 +26544,23 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         }
       }
     });
+    {
+      console.log("\n--- TES: exact test ---");
+      const make = (yi2, vi, n) => Array.from({ length: n }, () => ({ yi: yi2, vi, se: Math.sqrt(vi), w: 1 / vi }));
+      const half = [...make(1, 0.04, 6), ...make(0.1, 0.04, 4)], pw = 0.5 + 443e-7;
+      const t = tesTest(half, { FE: 0.3919928, tau2: 0 });
+      const binom = [6, 7, 8, 9, 10].reduce((a, j) => a + [210, 120, 45, 10, 1][j - 6] * pw ** j * (1 - pw) ** (10 - j), 0);
+      pbchkTrue("tes: O = 6", t.O === 6);
+      pbchk("tes: E", t.E, 10 * pw, 1e-5);
+      pbchk("tes: p is the binomial tail", t.p, binom, 1e-5);
+      pbchk("tes: averaged power", tesTest(half, { FE: 0, tau2: 0.04 }).powers[0], 0.165776, 1e-5);
+      pbchk("tes: sign of the effect does not matter", tesTest(half.map((s) => ({ ...s, yi: -s.yi })), { FE: -0.3919928, tau2: 0 }).p, t.p, 1e-9);
+      const all = tesTest(make(9, 1e-4, 5), { FE: 9, tau2: 0 });
+      pbchkTrue("tes: every study at full power gives O = E, p = 1", all.O === 5 && Math.abs(all.E - 5) < 1e-6 && Math.abs(all.p - 1) < 1e-6);
+      pbchkTrue("tes: no significant study gives p = 1", tesTest(make(0.1, 0.04, 5), { FE: 0.1, tau2: 0 }).p === 1);
+      pbchkTrue("tes: large k stays a probability", ((p) => p >= 0 && p <= 1)(tesTest(make(0.5, 0.04, 800), { FE: 0.3, tau2: 0.02 }).p));
+      pbchkTrue("tes: NA for Mantel-Haenszel", Number.isNaN(tesTest(half, { FE: 0.4, RE: NaN, tau2: NaN }).p));
+    }
     console.log(pubBiasPass ? "\n\u2705 ALL PUB BIAS BENCHMARK TESTS PASSED" : "\n\u274C SOME PUB BIAS BENCHMARK TESTS FAILED");
     console.log("\n===== CLES UNIT TESTS =====\n");
     let clesPass = true;
@@ -36882,7 +36917,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     &nbsp;&nbsp;${hBtn2("bias.fatpet")}FAT (bias): ${fatStats} &nbsp;\xB7&nbsp; PET (effect at SE\u21920): ${petStats}${fatpetRobustNote}<br>
     &nbsp;&nbsp;${hBtn2("bias.petpeese")}${petpeese.usePeese ? "<b>" : ""}PET-PEESE (corrected): ${ppStats}${petpeese.usePeese ? "</b>" : ""}<br>
     &nbsp;&nbsp;${hBtn2("bias.fsn")}Fail-safe N (Rosenthal): ${isFinite(fsn.rosenthal) ? Math.round(fsn.rosenthal) : "NA"} &nbsp;\xB7&nbsp; Orwin (trivial=${fsnTrivial2}, dir=${fsnDirection2}): ${isFinite(fsn.orwin) ? Math.round(fsn.orwin) : "NA"}<br>
-    &nbsp;&nbsp;${hBtn2("bias.tes")}TES: O = ${isFinite(tes.O) ? tes.O : "NA"} | E = ${isFinite(tes.E) ? fmt(tes.E) : "NA"} | \u03C7\xB2(k\u22121) = ${isFinite(tes.chi2) ? fmt(tes.chi2) : "NA (k<2)"} | ${isFinite(tes.p) ? `<em>p</em> ${fmtP_APA(tes.p)}` : "<em>p</em> (k<2)"}${isFinite(tes.p) && tes.p < 0.1 ? " <span style='color:var(--color-warning)'>\u26A0 excess</span>" : ""}<br>
+    &nbsp;&nbsp;${hBtn2("bias.tes")}TES: ${isFinite(tes.p) ? `O = ${tes.O} | E = ${fmt(tes.E)} | <em>p</em> ${fmtP_APA(tes.p)} (exact, one-sided)${tes.p < 0.1 ? " <span style='color:var(--color-warning)'>\u26A0 excess</span>" : ""}` : `NA ${tes.k < 2 ? "(k<2)" : "(not available for Mantel-Haenszel or Peto)"}`}<br>
     &nbsp;&nbsp;${hBtn2("bias.waap")}WAAP-WLS: ${waapStats}<br>
     &nbsp;&nbsp;${hBtn2("bias.hc")}Henmi-Copas: ${hcStats}<br>
     <b>Trim &amp; Fill:</b>${hBtn2("bias.trimfill")} ${useTF ? (() => {

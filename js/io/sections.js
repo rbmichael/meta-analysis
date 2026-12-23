@@ -132,8 +132,8 @@ export function pubBiasData(args) {
       ["Deeks (intercept)",   deeks],
       ["Rücker (intercept)", ruecker],
     ].map(([label, r]) => [label, na(r?.intercept), naP(r?.interceptP)])),
-    tes && isFinite(tes.chi2)
-      ? [`TES — χ² (O=${tes.O}, E=${fmt(tes.E)})`, fmt(tes.chi2), naP(tes.p)]
+    tes && isFinite(tes.p)
+      ? ["TES (exact test)", `O = ${tes.O}, E = ${fmt(tes.E)}`, naP(tes.p)]
       : ["TES (test of excess significance)", "—", "NA"],
     waap && isFinite(waap.estimate)
       ? [`WAAP-WLS (k_adequate = ${waap.kAdequate} of ${waap.k}${waap.fallback ? "; WLS fallback" : ""})`,
@@ -158,7 +158,7 @@ export function pubBiasData(args) {
 
   const note = "FAT = funnel asymmetry test; PET = precision-effect test; PEESE = precision-effect estimate with standard error (Stanley & Doucouliagos, 2014); ✓ = PEESE preferred (FAT p < .10). "
     + "Harbord, Peters, Deeks, and Rücker are binary-outcome variants of the Egger test; "
-    + "TES = test of excess significance; "
+    + "TES = test of excess significance; O and E = observed and expected number of significant studies, E from the fixed-effect estimate and τ², one-sided <em>p</em>; "
     + "WAAP-WLS = weighted average of adequately powered studies; statistic is bias-corrected effect estimate [95% CI]; "
     + "Henmi-Copas = bias-robust CI centred on FE estimate (DL τ²). "
     + "NA = fewer than 3 eligible studies or missing cell counts.";

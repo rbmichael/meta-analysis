@@ -3,7 +3,7 @@
 // against js/benchmarks.js expected values with NO tolerances.
 //
 // Reports every numerical difference from canonical metafor, including intentional
-// divergences (I² formula, TES power formula, etc.).  Always exits 0 — this is a
+// divergences.  Always exits 0 — this is a
 // reference tool, not a CI gate.  Run it periodically to keep the full drift picture
 // visible without waiting for an audit.
 //

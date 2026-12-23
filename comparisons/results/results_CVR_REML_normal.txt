@@ -5,7 +5,7 @@ Effect Type:   CVR (Coefficient of Variation Ratio (log scale; app displays exp(
 Estimator:     REML (Restricted Maximum Likelihood)
 CI Method:     normal (Normal (z-distribution))
 Studies (k):   12
-Generated:     2026-12-23 12:02:32
+Generated:     2026-12-23 15:55:51
 
   Scale note: all statistics below are on the LOG scale (analysis scale).
   The app displays exp(estimate) and exp(CI) — i.e. the ratio of means.
@@ -67,8 +67,8 @@ Fail-safe N (Rosenthal 1979):
   (sum_z = 25.4713  z_crit = 1.6449  [one-tailed, alpha=0.05])
 
 TES (Ioannidis-Trikalinos 2007):
-  O = 8  E = 0.6024  chi2 = 95.6405  p = < 0.0001  [one-sided: excess significance]
-  theta = RE estimate = 0.0071
+  O = 8  E = 5.4727  p = 0.1195  [one-sided, exact test]
+  True effects ~ N(FE estimate, tau2) = N(0.0086, 0.1712)
 
 WAAP-WLS (Stanley-Doucouliagos 2015):
   estimate = 0.0086  SE = 0.0487  z = 0.1772  p = 0.8594
@@ -116,7 +116,7 @@ All differences below are expected. None indicate computation errors.
    (a study-specific offset that changes the ranking) — do not use ranktest().
    FAT-PET/PEESE: R uses lm() with weights=1/vi, same as JS. Should match.
    Fail-safe N (Rosenthal): manual calculation in both; should match exactly.
-   TES: manual calculation in both using identical formulas; should match.
+   TES: R uses metafor::tes() with the FE estimate and the model's tau2; should match.
    WAAP-WLS: manual calculation in both; should match exactly.
    Henmi-Copas: R uses metafor::hc(), JS uses an independent port of Henmi &
    Copas (2010). Both use DL tau2 and FE weights. CI bounds may differ by

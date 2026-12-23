@@ -8,7 +8,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-**P-curve and p-uniform results change. Re-run any analysis that used them.**
+**P-curve, p-uniform and excess significance (TES) results change. Re-run any analysis that used them.**
 
 ### Fixed
 - **P-uniform** ignored the sign of the effects. With negative effects, such as a log OR below 0, it reported the
@@ -21,6 +21,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **P-curve** now combines studies with Stouffer's method, as its authors do. The flatness Z has the opposite sign
   from before: negative means flatter than expected at 33% power.
 - The app called p-uniform "p-uniform*" in places, which is a different method.
+- **Test of excess significance (TES)** often mistook ordinary heterogeneity for bias. The expected number of
+  significant studies now allows for heterogeneity (τ²) and assumes the fixed-effect estimate, as in Stanley et al.
+  (2021), and the p-value is exact. The χ² value is no longer shown; its label also gave the wrong degrees of freedom.
+- The excess significance test gave a wrong reason ("k<2") for being unavailable with Mantel-Haenszel and Peto.
 
 ### Added
 - **P-curve:** half p-curve, binomial tests and the authors' 2015 verdict rule, so some verdicts can change.

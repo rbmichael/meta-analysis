@@ -88,7 +88,7 @@ All Phase 4 items closed except item 4 (I² documentation):
 5. **F-07** (PFT formula) — **CLOSED 2026-05-29**
 6. **F-02 / F-08** (GENQM/GENQ RE weights) — **CLOSED 2026-05-29**
 7. **F-12 / F-13 / F-34 / F-35** — **DONE 2026-05-29**
-8. **F-01** (TES) — **CLOSED 2026-05-29 — A** (formulas confirmed identical)
+8. **F-01** (TES) — **CLOSED 2026-05-29 — A** (formulas confirmed identical). **Superseded 2026-12-23:** they were identical only for `test="chi2"` with the same single effect. `js_tes()` was removed and the app now matches `tes()` with the fixed-effect estimate, the model's τ² and `test="exact"`.
 9. **Phase 4 item 4** (I² convention) — **DONE 2026-05-29**: app uses Q-based consistently ✓; diff checks I² at ±0.1 ✓; benchmark-data.md sections added for F-29 ("I² formula convention") and F-06 ("I² in RVE output") ✓
 
 ## Open items (remaining work)
