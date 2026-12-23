@@ -8,7 +8,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-**P-curve, p-uniform and excess significance (TES) results change. Re-run any analysis that used them.**
+**P-curve, p-uniform, excess significance (TES) and selection model results change. Re-run any analysis that used them.**
 
 ### Fixed
 - **P-uniform** ignored the sign of the effects. With negative effects, such as a log OR below 0, it reported the
@@ -24,13 +24,32 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Test of excess significance (TES)** often mistook ordinary heterogeneity for bias. The expected number of
   significant studies now allows for heterogeneity (τ²) and assumes the fixed-effect estimate, as in Stanley et al.
   (2021), and the p-value is exact. The χ² value is no longer shown; its label also gave the wrong degrees of freedom.
+- **Selection model, fixed weights:** the Mild, Moderate and Severe weights were credited to Vevea & Woods (2005) but are
+  not in that paper, and no source for them was found. They are replaced by the paper's four functions: moderate and
+  severe, each one- and two-sided. The new weights are weaker, so estimates move less. The default is now moderate
+  one-sided. Sessions saved with an old scheme open with the new weights.
+- **One-sided selection models** always assumed that positive effects are favoured. With negative effects, such as a log
+  OR below 0, the adjustment went the wrong way. The direction now follows the pooled estimate.
+- **"Custom" fixed weights** were estimated from the data but labelled as fixed. You can now enter the weights.
+- A study with an effect of exactly 0 could be counted in the wrong p-value interval of the selection model. Standard
+  errors of the step-function model are also more accurate.
+- **Beta, half-normal, power and negative exponential selection models** could be wrong, because an integral was not
+  computed precisely enough and the search could stop at the wrong solution. One-sided beta models were worst: one
+  published dataset gave μ = 5.3 instead of 0.94.
+- **Half-normal selection model** now uses e^(−δp²) (Preston et al., 2004), as in metafor. The app used another formula and
+  the guide showed a third. δ is not comparable with earlier versions.
+- **Selection models when τ² = 0:** the step-function model could not move away from an unadjusted τ² of 0.
+- HTML and Word exports failed when a half-normal, power, negative exponential or beta selection model was chosen.
+- Exports labelled the selection model's confidence interval with the chosen level, but it is always 95%.
 - The excess significance test gave a wrong reason ("k<2") for being unavailable with Mantel-Haenszel and Peto.
 
 ### Added
+- **Selection models:** a setting for which effects one-sided selection favours (automatic, positive or negative), and a
+  field for your own fixed weights.
 - **P-curve:** half p-curve, binomial tests and the authors' 2015 verdict rule, so some verdicts can change.
 - P-uniform and p-curve are now checked against the authors' R package `puniform` and a published p-curve.
-- The test suite now checks the app against the results reported by 17 published meta-analyses. All are
-  reproduced except 16 numbers, explained in `docs/published-results.md`.
+- The test suite now checks the app against the results reported by 19 published meta-analyses. All are
+  reproduced except 26 numbers, explained in `docs/published-results.md`.
 
 ## [1.1.2] — 2026-12-23
 

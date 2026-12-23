@@ -13,7 +13,7 @@ import { effectProfiles } from "../core/profiles.js";
 import { Z_95 } from "../core/constants.js";
 import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
 import { adjustPvals } from "../stats/regression.js";
-import { permPval } from "../io/sections.js";
+import { permPval, selModelData } from "../io/sections.js";
 import { drawPCurve, drawPUniform } from "../plots/plots.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { HELP_LABELS } from "./help-labels.js";
@@ -895,245 +895,44 @@ export function renderPUniformPanel(puniform, m, profile, options = {}) {
 }
 
 // ---------------- SELECTION MODEL PANEL ----------------
-export function renderSelectionModelPanel(r, mode, weightFn, profile) {
+const SEL_FORMULA = {
+  halfnorm: "w(p; δ) = e<sup>−δp²</sup>",
+  power:    "w(p; δ) = (1 − p)<sup>δ</sup>",
+  negexp:   "w(p; δ) = e<sup>−δp</sup>",
+  beta:     "w(p; a, b) = p<sup>a−1</sup>(1−p)<sup>b−1</sup>",
+};
+
+// r: result of the selection model, or null when not run. label: name of the weight scheme.
+export function renderSelectionModelPanel(r, label, profile) {
   const panel = document.getElementById("selectionModelPanel");
   if (!panel) return;
+  const note = (text, cls = "sel-note") => `<p class="${cls}">${text}</p>`;
+  const help = hBtn(`sel.${r?.weightFn ?? "model"}`);
 
-  function fmtV(v) { return isFinite(v) ? fmt(v) : "—"; }
-  function fmtP(p) { return fmtPval(p); }
-  function fmtDisp(v) { return isFinite(v) ? fmt(profile.transform(v)) : "—"; }
-
-  // Not run (meta-regression active)
   if (r === null) {
-    panel.innerHTML = `${hBtn("sel.model")}<p class="sel-note">Selection model not available when meta-regression is active.</p>`;
+    panel.innerHTML = help + note("Selection model not available when meta-regression is active.");
+    return;
+  }
+  if (r.error) {
+    panel.innerHTML = help + (r.error === "insufficient_k"
+      ? note(`Insufficient studies: need at least ${r.minK ?? r.K + 2} (have ${r.k}).`)
+      : note(escapeHTML(r.message), "sel-warn"));
     return;
   }
 
-  // Insufficient k (both step-function and continuous models)
-  if (r.error === "insufficient_k") {
-    const need = r.minK ?? r.K + 2;
-    panel.innerHTML = `${hBtn("sel.model")}<p class="sel-note">Insufficient studies: need at least ${need} (have ${r.k}).</p>`;
-    return;
-  }
-
-  // ── Half-normal (and future continuous models) branch ──
-  if (r.weightFn === "halfnorm") {
-    const muAdj  = fmtDisp(r.mu);
-    const ciLo   = fmtDisp(r.ci_mu[0]);
-    const ciHi   = fmtDisp(r.ci_mu[1]);
-    const muUnadj = fmtDisp(r.RE_unsel);
-    const convNote = renderConvergenceBadge(r.convergence);
-    const tau2Warn = (r.tau2_unsel !== undefined && r.tau2_unsel < 0.01)
-      ? `<p class="sel-note">Note: Heterogeneity near zero (τ² ≈ 0). Selection model may be underidentified.</p>`
-      : "";
-    const sidesLabel = r.sides === 2 ? "two-sided" : "one-sided";
-    panel.innerHTML = `
-      ${hBtn("sel.halfnorm")}${tau2Warn}
-      <p class="sel-note">Half-normal weight function · w(p; δ) = Φ(Φ⁻¹(1−p) · δ) · ${sidesLabel} p-values</p>
-      <table class="sel-table">
-        <thead><tr><th>Quantity</th><th>Value</th></tr></thead>
-        <tbody>
-          <tr><td>Selection parameter δ̂</td>
-              <td>${fmtV(r.delta)}${isFinite(r.se_delta) ? ` ± ${fmtV(r.se_delta)}` : ""}</td></tr>
-          <tr><td>Adjusted μ̂ [95% CI]</td>
-              <td>${muAdj} [${ciLo}, ${ciHi}] &nbsp;·&nbsp; unadjusted: ${muUnadj}</td></tr>
-          <tr><td>Adjusted τ²</td>
-              <td>${fmtV(r.tau2)} &nbsp;·&nbsp; unadjusted: ${fmtV(r.tau2_unsel)}</td></tr>
-          <tr><td>LRT (H₀: δ = 0)</td>
-              <td>χ²(1) = ${fmtV(r.LRT)}, <em>p</em> ${fmtP(r.LRTp)}</td></tr>
-          <tr><td>Log-likelihood</td>
-              <td>sel: ${fmtV(r.logLikSel)} · unsel: ${fmtV(r.logLikUnsel)}</td></tr>
-        </tbody>
-      </table>
-      ${convNote}`;
-    return;
-  }
-
-  // ── Power branch ──
-  if (r.weightFn === "power") {
-    const muAdj  = fmtDisp(r.mu);
-    const ciLo   = fmtDisp(r.ci_mu[0]);
-    const ciHi   = fmtDisp(r.ci_mu[1]);
-    const muUnadj = fmtDisp(r.RE_unsel);
-    const convNote = renderConvergenceBadge(r.convergence);
-    const tau2Warn = (r.tau2_unsel !== undefined && r.tau2_unsel < 0.01)
-      ? `<p class="sel-note">Note: Heterogeneity near zero (τ² ≈ 0). Selection model may be underidentified.</p>`
-      : "";
-    const sidesLabel = r.sides === 2 ? "two-sided" : "one-sided";
-    panel.innerHTML = `
-      ${hBtn("sel.power")}${tau2Warn}
-      <p class="sel-note">Power weight function · w(p; δ) = (1 − p)<sup>δ</sup> · ${sidesLabel} p-values</p>
-      <table class="sel-table">
-        <thead><tr><th>Quantity</th><th>Value</th></tr></thead>
-        <tbody>
-          <tr><td>Selection parameter δ̂</td>
-              <td>${fmtV(r.delta)}${isFinite(r.se_delta) ? ` ± ${fmtV(r.se_delta)}` : ""}</td></tr>
-          <tr><td>Adjusted μ̂ [95% CI]</td>
-              <td>${muAdj} [${ciLo}, ${ciHi}] &nbsp;·&nbsp; unadjusted: ${muUnadj}</td></tr>
-          <tr><td>Adjusted τ²</td>
-              <td>${fmtV(r.tau2)} &nbsp;·&nbsp; unadjusted: ${fmtV(r.tau2_unsel)}</td></tr>
-          <tr><td>LRT (H₀: δ = 0)</td>
-              <td>χ²(1) = ${fmtV(r.LRT)}, <em>p</em> ${fmtP(r.LRTp)}</td></tr>
-          <tr><td>Log-likelihood</td>
-              <td>sel: ${fmtV(r.logLikSel)} · unsel: ${fmtV(r.logLikUnsel)}</td></tr>
-        </tbody>
-      </table>
-      ${convNote}`;
-    return;
-  }
-
-  // ── Negative exponential branch ──
-  if (r.weightFn === "negexp") {
-    const muAdj  = fmtDisp(r.mu);
-    const ciLo   = fmtDisp(r.ci_mu[0]);
-    const ciHi   = fmtDisp(r.ci_mu[1]);
-    const muUnadj = fmtDisp(r.RE_unsel);
-    const convNote = renderConvergenceBadge(r.convergence);
-    const tau2Warn = (r.tau2_unsel !== undefined && r.tau2_unsel < 0.01)
-      ? `<p class="sel-note">Note: Heterogeneity near zero (τ² ≈ 0). Selection model may be underidentified.</p>`
-      : "";
-    const sidesLabel = r.sides === 2 ? "two-sided" : "one-sided";
-    panel.innerHTML = `
-      ${hBtn("sel.negexp")}${tau2Warn}
-      <p class="sel-note">Negative exponential weight function · w(p; δ) = e<sup>−δp</sup> · ${sidesLabel} p-values</p>
-      <table class="sel-table">
-        <thead><tr><th>Quantity</th><th>Value</th></tr></thead>
-        <tbody>
-          <tr><td>Selection parameter δ̂</td>
-              <td>${fmtV(r.delta)}${isFinite(r.se_delta) ? ` ± ${fmtV(r.se_delta)}` : ""}</td></tr>
-          <tr><td>Adjusted μ̂ [95% CI]</td>
-              <td>${muAdj} [${ciLo}, ${ciHi}] &nbsp;·&nbsp; unadjusted: ${muUnadj}</td></tr>
-          <tr><td>Adjusted τ²</td>
-              <td>${fmtV(r.tau2)} &nbsp;·&nbsp; unadjusted: ${fmtV(r.tau2_unsel)}</td></tr>
-          <tr><td>LRT (H₀: δ = 0)</td>
-              <td>χ²(1) = ${fmtV(r.LRT)}, <em>p</em> ${fmtP(r.LRTp)}</td></tr>
-          <tr><td>Log-likelihood</td>
-              <td>sel: ${fmtV(r.logLikSel)} · unsel: ${fmtV(r.logLikUnsel)}</td></tr>
-        </tbody>
-      </table>
-      ${convNote}`;
-    return;
-  }
-
-  // ── Beta branch ──
-  if (r.weightFn === "beta") {
-    const muAdj   = fmtDisp(r.mu);
-    const ciLo    = fmtDisp(r.ci_mu[0]);
-    const ciHi    = fmtDisp(r.ci_mu[1]);
-    const muUnadj = fmtDisp(r.RE_unsel);
-    const convNote = renderConvergenceBadge(r.convergence);
-    const tau2Warn = (r.tau2_unsel !== undefined && r.tau2_unsel < 0.01)
-      ? `<p class="sel-note">Note: Heterogeneity near zero (τ² ≈ 0). Selection model may be underidentified.</p>`
-      : "";
-    const sidesLabel = r.sides === 2 ? "two-sided" : "one-sided";
-    panel.innerHTML = `
-      ${hBtn("sel.beta")}${tau2Warn}
-      <p class="sel-note">Beta weight function · w(p; a, b) = p<sup>a−1</sup>(1−p)<sup>b−1</sup> · ${sidesLabel} p-values</p>
-      <table class="sel-table">
-        <thead><tr><th>Quantity</th><th>Value</th></tr></thead>
-        <tbody>
-          <tr><td>Shape â</td>
-              <td>${fmtV(r.a)}${isFinite(r.se_a) ? ` ± ${fmtV(r.se_a)}` : ""}</td></tr>
-          <tr><td>Shape b̂</td>
-              <td>${fmtV(r.b)}${isFinite(r.se_b) ? ` ± ${fmtV(r.se_b)}` : ""}</td></tr>
-          <tr><td>Adjusted μ̂ [95% CI]</td>
-              <td>${muAdj} [${ciLo}, ${ciHi}] &nbsp;·&nbsp; unadjusted: ${muUnadj}</td></tr>
-          <tr><td>Adjusted τ²</td>
-              <td>${fmtV(r.tau2)} &nbsp;·&nbsp; unadjusted: ${fmtV(r.tau2_unsel)}</td></tr>
-          <tr><td>LRT (H₀: a = b = 1)</td>
-              <td>χ²(2) = ${fmtV(r.LRT)}, <em>p</em> ${fmtP(r.LRTp)}</td></tr>
-          <tr><td>Log-likelihood</td>
-              <td>sel: ${fmtV(r.logLikSel)} · unsel: ${fmtV(r.logLikUnsel)}</td></tr>
-        </tbody>
-      </table>
-      ${convNote}`;
-    return;
-  }
-
-  const K    = r.K;
-  const isMLE = mode === "mle";
-
-  // Warn if any interval is empty
-  const emptyIntervals = r.nPerInterval
-    .map((n, j) => n === 0 ? j : -1)
-    .filter(j => j >= 0);
-  const emptyWarn = emptyIntervals.length > 0
-    ? `<p class="sel-warn">⚠ Interval${emptyIntervals.length > 1 ? "s" : ""} ${emptyIntervals.map(j => j + 1).join(", ")} ha${emptyIntervals.length > 1 ? "ve" : "s"} 0 studies — weight fixed at ω = 1${isMLE ? " and excluded from optimisation" : ""}.</p>`
-    : "";
-
-  // Build cutpoint labels for column headers: (0, c₁], (c₁, c₂], …
-  const cuts = r.cuts;
-  const intervalLabels = cuts.map((c, j) => {
-    const lo = j === 0 ? "0" : cuts[j - 1];
-    return `(${lo},&nbsp;${c}]`;
-  });
-
-  // ---- ω rows ----
-  const omegaCells = r.omega.map((w, j) => {
-    const se  = isMLE && j > 0 && isFinite(r.se_omega[j]) ? ` ± ${fmtV(r.se_omega[j])}` : "";
-    const fix = !isMLE || j === 0 ? " (fixed)" : "";
-    return `<td>${fmtV(w)}${se}${fix}</td>`;
-  }).join("");
-
-  // ---- Studies per interval ----
-  const kCells = r.nPerInterval.map((n, j) => {
-    const warn = n === 0 ? ` class="sel-zero"` : "";
-    return `<td${warn}>${n}</td>`;
-  }).join("");
-
-  // ---- Adjusted vs unadjusted μ ----
-  const muAdj   = fmtDisp(r.mu);
-  const ciLo    = fmtDisp(r.mu - Z_95 * r.se_mu);
-  const ciHi    = fmtDisp(r.mu + Z_95 * r.se_mu);
-  const muUnadj = fmtDisp(r.RE_unsel);
-
-  // ---- LRT + LL rows (MLE only) ----
-  const lrtRow = isMLE
-    ? `<tr><td>LRT (H₀: no selection)</td><td colspan="${K}">χ²(${r.LRTdf}) = ${fmtV(r.LRT)}, <em>p</em> ${fmtP(r.LRTp)}</td></tr>
-       <tr><td>Log-likelihood</td><td colspan="${K}">sel: ${fmtV(r.logLikSel)} · unsel: ${fmtV(r.logLikUnsel)}</td></tr>`
-    : "";
-
-  // ---- Convergence note (MLE only) ----
-  const convNote = isMLE ? renderConvergenceBadge(r.convergence) : "";
-
-  // ---- τ² ≈ 0 warning: selection model underidentified when heterogeneity is near zero ----
-  const tau2Warn = (r.tau2_unsel !== undefined && r.tau2_unsel < 0.01)
-    ? `<p class="sel-note">Note: Heterogeneity is near zero (τ² ≈ 0). The selection model may be underidentified and results unreliable.</p>`
-    : "";
-
-  const headerCells = intervalLabels.map(l => `<th>${l}</th>`).join("");
-
-  panel.innerHTML = `
-    ${hBtn("sel.model")}${emptyWarn}
-    ${tau2Warn}
-    <table class="sel-table">
-      <thead>
-        <tr>
-          <th>Quantity</th>
-          ${headerCells}
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td>Selection weight ω</td>
-          ${omegaCells}
-        </tr>
-        <tr>
-          <td>Studies per interval k</td>
-          ${kCells}
-        </tr>
-        <tr>
-          <td>Adjusted μ̂</td>
-          <td colspan="${K}">${muAdj} [${ciLo}, ${ciHi}] &nbsp;·&nbsp; unadjusted: ${muUnadj}</td>
-        </tr>
-        <tr>
-          <td>Adjusted τ²</td>
-          <td colspan="${K}">${fmtV(r.tau2)} &nbsp;·&nbsp; unadjusted: ${fmtV(r.tau2_unsel)}</td>
-        </tr>
-        ${lrtRow}
-      </tbody>
-    </table>
-    ${convNote}`;
+  // Same table as in the exports. Cells may contain <em>, never user text.
+  const d = selModelData({ sel: r, profile, selLabel: label });
+  const rows = d.rows.map(cells => cells.length < d.nCols
+    ? `<tr><td>${cells[0]}</td><td colspan="${d.nCols - 1}">${cells[1]}</td></tr>`
+    : `<tr>${cells.map(c => `<td>${c}</td>`).join("")}</tr>`).join("");
+  panel.innerHTML = help
+    + note(escapeHTML(d.metaLine))
+    + (r.weightFn ? note(SEL_FORMULA[r.weightFn]) : "")
+    + (d.isMLE && r.tau2_unsel < 0.01
+        ? note("Note: Heterogeneity is near zero (τ² ≈ 0). The selection model may be underidentified and results unreliable.") : "")
+    + `<table class="sel-table"><thead><tr>${d.headers.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>`
+    + note(escapeHTML(d.note))
+    + (d.isMLE ? renderConvergenceBadge(r.convergence) : "");
 }
 
 export function buildInfluenceHTML(influence, isOpen = true) {

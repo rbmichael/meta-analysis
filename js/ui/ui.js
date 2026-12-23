@@ -167,7 +167,7 @@ import { initTable, moderators, doAddModerator, removeModerator, clearModerators
          refreshPreviewUI, previewCSV, commitImport, cancelImport, getPendingImport,
          reparseWithDelimiter, updatePendingDecimal }
   from "./ui-table.js";
-import { runAnalysisHeadless } from "../tests/analysis-headless.js";
+import { runAnalysisHeadless, selectionLabel } from "../tests/analysis-headless.js";
 
 const USE_EXAMPLES = new URLSearchParams(window.location.search).has("tests");
 
@@ -434,9 +434,9 @@ function _checkAdvancedBadge() {
   const custom =
     selDiffers("ciLevel") || selDiffers("mccMethod") ||
     selDiffers("tfEstimator") || chkDiffers("useTrimFill") || chkDiffers("useTFAdjusted") ||
-    selDiffers("selMode") || selDiffers("selPreset") || selDiffers("selSides") || selDiffers("selWeightFn") ||
+    selDiffers("selMode") || selDiffers("selPreset") || selDiffers("selSides") || selDiffers("selWeightFn") || selDiffers("selDirection") ||
     valDiffers("bayesMu0") || valDiffers("bayesSigmaMu") || valDiffers("bayesSigmaTau") ||
-    valDiffers("selCuts") || valDiffers("rveRho") || selDiffers("rveWeighting") || selDiffers("threeLevelMethod") ||
+    valDiffers("selCuts") || valDiffers("selWeights") || valDiffers("rveRho") || selDiffers("rveWeighting") || selDiffers("threeLevelMethod") ||
     valDiffers("fsnTrivial") || selDiffers("fsnDirection");
 
   const badge = document.getElementById("advancedBadge");
@@ -1158,11 +1158,11 @@ document.getElementById("draftStartFresh").addEventListener("click", () => {
   resetSel("effectType"); resetSel("tauMethod"); resetSel("ciMethod");
   resetSel("ciLevel");    resetSel("mccMethod"); resetSel("cumulativeOrder");
   resetSel("tfEstimator"); resetSel("plotTheme");
-  resetSel("selMode");    resetSel("selPreset"); resetSel("selSides"); resetSel("selWeightFn");
+  resetSel("selMode");    resetSel("selPreset"); resetSel("selSides"); resetSel("selWeightFn"); resetSel("selDirection");
   resetChk("useTrimFill"); resetChk("useTFAdjusted");
   resetNum("bayesMu0"); resetNum("bayesSigmaMu"); resetNum("bayesSigmaTau");
   resetSel("bayesPreset");
-  resetNum("selCuts");
+  resetNum("selCuts"); resetNum("selWeights");
   resetNum("fsnTrivial"); resetSel("fsnDirection");
   // RVE: reset weighting select (fires change to show/hide ρ row), then reset ρ slider.
   const rveWeightingReset = document.getElementById("rveWeighting");
@@ -1499,34 +1499,27 @@ document.getElementById("tfEstimator").addEventListener("change", markStale);
 
 // ---------------- SELECTION MODEL CONTROLS ----------------
 function syncSelControls() {
-  const mode     = document.getElementById("selMode").value;
-  const preset   = document.getElementById("selPreset").value;
-  const weightFn = document.getElementById("selWeightFn").value;
-  const presetRow   = document.getElementById("selPresetRow");
-  const customRow   = document.getElementById("selCustomRow");
-  const weightFnRow = document.getElementById("selWeightFnRow");
+  const val = id => document.getElementById(id).value;
+  const isSensitivity = val("selMode") === "sensitivity";
+  const isCustom      = isSensitivity && val("selPreset") === "custom";
+  const isStepMLE     = !isSensitivity && val("selWeightFn") === "stepfun";
+  const preset        = isSensitivity && !isCustom ? SELECTION_PRESETS[val("selPreset")] : null;
+  const sides         = preset ? preset.sides : Number(val("selSides"));
 
-  const isSensitivity = mode === "sensitivity";
-  const showStepCtrls = !isSensitivity && weightFn === "stepfun";
-
-  setVisible(weightFnRow, !isSensitivity);
-  setVisible(presetRow,   isSensitivity);
-  // Show sides/cuts for: sensitivity custom preset, or MLE step function
-  const showCustom = (isSensitivity && preset === "custom") || showStepCtrls;
-  setVisible(customRow, showCustom);
-
-  // When a named preset is selected, mirror its sides into the (hidden) selSides field
-  if (isSensitivity && preset !== "custom") {
-    const p = SELECTION_PRESETS[preset];
-    if (p) document.getElementById("selSides").value = String(p.sides);
-  }
+  const show = (id, on) => setVisible(document.getElementById(id), on);
+  show("selWeightFnRow",  !isSensitivity);
+  show("selPresetRow",    isSensitivity);
+  show("selSidesRow",     !preset);
+  show("selDirectionRow", sides === 1);
+  show("selCutsRow",      isCustom || isStepMLE);
+  show("selWeightsRow",   isCustom);
 }
 
 document.getElementById("selMode").addEventListener("change", () => { syncSelControls(); markStale(); });
 document.getElementById("selPreset").addEventListener("change", () => { syncSelControls(); markStale(); });
 document.getElementById("selWeightFn").addEventListener("change", () => { syncSelControls(); markStale(); });
-document.getElementById("selSides").addEventListener("change", markStale);
-document.getElementById("selCuts").addEventListener("change", markStale);
+document.getElementById("selSides").addEventListener("change", () => { syncSelControls(); markStale(); });
+["selDirection", "selCuts", "selWeights"].forEach(id => document.getElementById(id).addEventListener("change", markStale));
 syncSelControls();
 
 // ---------------- ADVANCED SETTINGS: BADGE + RESET ----------------
@@ -1548,10 +1541,10 @@ function resetAdvancedSettings() {
   resetSel("ciLevel"); resetSel("mccMethod"); resetSel("cumulativeOrder");
   resetSel("tfEstimator");
   resetChk("useTrimFill"); resetChk("useTFAdjusted");
-  resetSel("selMode"); resetSel("selPreset"); resetSel("selSides"); resetSel("selWeightFn");
+  resetSel("selMode"); resetSel("selPreset"); resetSel("selSides"); resetSel("selWeightFn"); resetSel("selDirection");
   resetNum("bayesMu0"); resetNum("bayesSigmaMu"); resetNum("bayesSigmaTau");
   resetSel("bayesPreset");
-  resetNum("selCuts");
+  resetNum("selCuts"); resetNum("selWeights");
   resetNum("fsnTrivial"); resetSel("fsnDirection");
   const rveWeightingReset2 = document.getElementById("rveWeighting");
   if (rveWeightingReset2) { rveWeightingReset2.selectedIndex = 0; rveWeightingReset2.dispatchEvent(new Event("change")); }
@@ -1756,13 +1749,19 @@ function applySession(session) {
   }
   if (s.selPreset) {
     const el = document.getElementById("selPreset");
-    if (el && el.querySelector(`option[value="${s.selPreset}"]`)) el.value = s.selPreset;
+    // Unknown names (mild1 and mild2, dropped after 1.1.2) fall back to the default
+    if (el) el.value = SELECTION_PRESETS[s.selPreset] || s.selPreset === "custom" ? s.selPreset : "moderate1";
   }
   if (s.selSides) {
     const el = document.getElementById("selSides");
     if (el && el.querySelector(`option[value="${s.selSides}"]`)) el.value = s.selSides;
   }
   if (s.selCuts) { const el = document.getElementById("selCuts"); if (el) el.value = s.selCuts; }
+  if (s.selWeights) { const el = document.getElementById("selWeights"); if (el) el.value = s.selWeights; }
+  if (s.selDirection) {
+    const el = document.getElementById("selDirection");
+    if (el && el.querySelector(`option[value="${s.selDirection}"]`)) el.value = s.selDirection;
+  }
   if (s.selWeightFn) {
     const el = document.getElementById("selWeightFn");
     if (el && el.querySelector(`option[value="${s.selWeightFn}"]`)) el.value = s.selWeightFn;
@@ -3247,7 +3246,7 @@ function _renderForestAndBubbles(ctx) {
           pcurve, puniform, subgroup } = ctx;
   const { mAdjusted } = ctx;
   const { method, ciMethod, alpha, isMHorPeto, hasClusters, useTF,
-          selModeVal, selWeightFn } = ctx.opts;
+          selModeVal, selPreset } = ctx.opts;
 
   // ── Bubble plots ─────────────────────────────────────────────────────────────
   const bubbleContainer = document.getElementById("bubblePlots");
@@ -3319,16 +3318,9 @@ function _renderForestAndBubbles(ctx) {
   renderForestNav(totalPages);
 
   // ── Report args cache ─────────────────────────────────────────────────────────
-  const elSelPreset       = document.getElementById("selPreset");
   const elProfileLikScale = document.getElementById("profileLikScale");
   const SMD_TYPES_REP = new Set(["SMD","SMDH","SMD_paired","SMD1","SMD1H","SMCC"]);
   const cles = SMD_TYPES_REP.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
-  const _selPreset = elSelPreset.value;
-  const _selLabel  = selModeVal === "mle"
-    ? "MLE"
-    : _selPreset !== "custom"
-      ? (SELECTION_PRESETS[_selPreset]?.label ?? _selPreset)
-      : "Custom";
 
   appState.reportArgs = {
     studies: all, m, profile, reg, ls,
@@ -3344,7 +3336,7 @@ function _renderForestAndBubbles(ctx) {
     ciLevel:   document.getElementById("ciLevel")?.value   ?? "95",
     mccMethod: document.getElementById("mccMethod")?.value ?? "none",
     useTF, mAdjusted,
-    sel: selResult, selMode: selModeVal, selLabel: _selLabel,
+    sel: selResult, selLabel: selectionLabel(selModeVal, selPreset),
     gosh: goshState.result,
     goshXAxis: document.getElementById("goshXAxis")?.value ?? "I2",
     profileLik: profileLikResult,
@@ -3479,7 +3471,7 @@ function _renderAllResults(ctx) {
           influence, subgroup, reg, ls,
           pcurve, puniform, selResult } = ctx;
   const { method, ciMethod, alpha, isMHorPeto, hasClusters,
-          selModeVal, selWeightFn } = ctx.opts;
+          selModeVal, selPreset } = ctx.opts;
 
   _renderPooledPanel(ctx);
   _renderPubBiasPanel(ctx);
@@ -3509,7 +3501,7 @@ function _renderAllResults(ctx) {
   pUniformPlot.result = puniform; pUniformPlot.m = m; pUniformPlot.profile = profile;
   renderPCurvePanel(pcurve, { theme: appState.plotTheme });
   renderPUniformPanel(puniform, m, profile, { theme: appState.plotTheme });
-  renderSelectionModelPanel(selResult, selModeVal, selWeightFn, profile);
+  renderSelectionModelPanel(selResult, selectionLabel(selModeVal, selPreset), profile);
 
   // ── Regression panel ─────────────────────────────────────────────────────────
   const kExcluded = (reg ?? ls) ? studies.length - (reg ?? ls).k : 0;
@@ -3626,6 +3618,9 @@ async function runAnalysis() {
     const selCuts = rawSelCuts.length >= 2 && Math.abs(rawSelCuts[rawSelCuts.length - 1] - 1) < 1e-9
       ? rawSelCuts
       : [...rawSelCuts.filter(c => c < 1), 1.0];
+    // Number(), not a filter: a mistyped weight must be reported, not dropped
+    const selWeights   = document.getElementById("selWeights").value.split(",").map(s => s.trim() === "" ? NaN : Number(s));
+    const selDirection = document.getElementById("selDirection").value;
 
     // Bayesian prior settings
     const bayesMu0      = parseFloat(document.getElementById("bayesMu0")?.value)      || 0;
@@ -3639,7 +3634,7 @@ async function runAnalysis() {
     const opts = {
       method, ciMethod, alpha, type, useTF, tfEstimator, useTFAdjusted,
       isMHorPeto, hasClusters, rveRho, rveMode, threeLevelMethod, modSpec, scaleModSpec, interactionSpec, cumulativeOrder,
-      selModeVal, selPreset, selWeightFn, selSides, selCuts,
+      selModeVal, selPreset, selWeightFn, selSides, selCuts, selWeights, selDirection,
       bayesMu0, bayesSigmaMu, bayesSigmaTau,
       fsnTrivial, fsnDirection,
     };

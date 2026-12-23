@@ -1054,22 +1054,21 @@ export const HELP = {
     body:  "Models the publication process by assigning relative selection weights ω " +
            "to studies based on their p-value interval. " +
            "MLE mode estimates ω jointly with μ and τ² (requires k ≥ 8); " +
-           "fixed-ω sensitivity mode holds ω at Mild / Moderate / Severe presets " +
-           "(requires k ≥ 3). " +
-           "A μ substantially lower than the standard RE estimate indicates publication bias. " +
-           "Vevea & Hedges (1995); presets from Vevea & Woods (2005).",
+           "sensitivity mode holds ω at fixed weights: a moderate or severe pattern, or your own (requires k ≥ 3). " +
+           "With fixed weights the question is how much μ moves, not whether there is bias. " +
+           "One-sided p-values assume that effects in one direction are favoured: by default the direction of " +
+           "the pooled estimate. " +
+           "Vevea & Hedges (1995); fixed weights from Vevea & Woods (2005), who call them examples.",
   },
 
   "sel.halfnorm": {
     title: "Half-normal selection model",
     body:  "A continuous selection model where the probability of observing a study " +
-           "with p-value p is proportional to w(p; δ) = Φ(Φ⁻¹(1−p) · δ), where Φ is " +
-           "the standard normal CDF. " +
+           "with p-value p is proportional to w(p; δ) = exp(−δ · p²). " +
            "δ = 0 gives uniform selection (reduces exactly to the RE model); " +
            "δ > 0 gives progressively more weight to studies with smaller p-values. " +
            "The selection-corrected μ̂ and τ² are obtained by MLE jointly with δ. " +
            "The likelihood ratio test (H₀: δ = 0) tests for selective reporting. " +
-           "Normalising constants are computed by 20-point Gauss-Hermite quadrature. " +
            "Requires k ≥ 4. Matches metafor selmodel(type='halfnorm').",
   },
 
@@ -1081,7 +1080,6 @@ export const HELP = {
            "δ > 0 gives more weight to studies with smaller p-values. " +
            "The selection-corrected μ̂ and τ² are obtained by MLE jointly with δ. " +
            "The likelihood ratio test (H₀: δ = 0) tests for selective reporting. " +
-           "Normalising constants are computed by 20-point Gauss-Hermite quadrature. " +
            "Requires k ≥ 4. Matches metafor selmodel(type='power').",
   },
 
@@ -1094,7 +1092,6 @@ export const HELP = {
            "The two-parameter shape allows flexible asymmetric selection patterns. " +
            "The selection-corrected μ̂ and τ² are obtained by MLE jointly with a and b. " +
            "The likelihood ratio test (H₀: a = b = 1) uses df = 2. " +
-           "Normalising constants are computed by 20-point Gauss-Hermite quadrature. " +
            "Requires k ≥ 4. Matches metafor selmodel(type='beta').",
   },
 
@@ -1106,7 +1103,6 @@ export const HELP = {
            "δ > 0 gives more weight to studies with smaller p-values. " +
            "The selection-corrected μ̂ and τ² are obtained by MLE jointly with δ. " +
            "The likelihood ratio test (H₀: δ = 0) tests for selective reporting. " +
-           "Normalising constants are computed by 20-point Gauss-Hermite quadrature. " +
            "Requires k ≥ 4. Matches metafor selmodel(type='negexp').",
   },
 

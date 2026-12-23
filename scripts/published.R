@@ -66,7 +66,9 @@ out <- list(
   michael        = pick(brain, m1 = "Brain_m", sd1 = "Brain_s", n1 = "Brain_n", m2 = "No_brain_m", sd2 = "No_brain_s", n2 = "No_brain_n"),
   mccall         = pick(data.mccall93, r = "ri", n = "ni"),
   power_posing   = data.frame(yi = qnorm(pp_p / 2, lower.tail = FALSE), vi = 1),
-  rabelo         = pick(rab, yv)
+  rabelo         = pick(rab, yv),
+  student_ratings = pick(dat.cohen1981, r = "ri", n = "ni"),
+  teachers       = pick(dat.raudenbush1985, yv, weeks = "weeks")
 )
 
 # ---- Independent values for the known differences ----
@@ -78,7 +80,19 @@ dev <- function(mu) optimize(function(t2) -2 * sum(dnorm(bcg$yi, mu, sqrt(bcg$vi
 best <- optimize(dev, c(-3, 2), tol = 1e-10)
 edge <- function(a, b) uniroot(function(mu) dev(mu) - best$objective - qchisq(.95, 1), c(a, b), tol = 1e-10)$root
 mccall <- rma(measure = "ZCOR", ri = ri, ni = ni, data = data.mccall93, method = "FE")
+# Vevea & Woods 2005: the weights are typed from Table 1 of the paper
+vw <- list(steps = c(.005, .01, .05, .10, .25, .35, .50, .65, .75, .90, .95, .99, .995, 1),
+  moderate1 = c(1, .99, .95, .90, .80, .75, .65, .60, .55, .50, .50, .50, .50, .50),
+  severe1   = c(1, .99, .90, .75, .60, .50, .40, .35, .30, .25, .10, .10, .10, .10),
+  moderate2 = c(1, .99, .95, .90, .80, .75, .60, .60, .75, .80, .90, .95, .99, 1),
+  severe2   = c(1, .99, .90, .75, .60, .50, .25, .25, .50, .60, .75, .90, .99, 1))
+ratings <- rma(measure = "ZCOR", ri = ri, ni = ni, data = dat.cohen1981, method = "ML", control = list(threshold = 1e-11, maxiter = 20000))
+teach   <- rma(yi, vi, mods = ~ I(weeks > 2), data = dat.raudenbush1985, method = "FE")
+sel     <- function(r, w) selmodel(r, type = "stepfun", steps = vw$steps, delta = vw[[w]])
+sel_vw  <- lapply(c(moderate1 = "moderate1", severe1 = "severe1", moderate2 = "moderate2", severe2 = "severe2"), function(w) sel(ratings, w))
 independent <- list(
+  ratings = c(list(se = ratings$se), sapply(sel_vw, function(s) s$beta[1]), sapply(sel_vw, function(s) s$tau2) |> (\(x) setNames(x, paste("tau2", names(x))))()) |> as.list(),
+  teachers = list(prior_moderate2 = sum(sel(teach, "moderate2")$beta), none_severe2 = sel(teach, "severe2")$beta[1]),
   mccall  = list(tes = tes(mccall, test = "chi2")$X2),
   power_posing = pcurve_z(out$power_posing$yi, out$power_posing$vi)[c("flatnessZ", "flatnessP")],
   rabelo  = puniform_ref(rab$yi, rab$vi),

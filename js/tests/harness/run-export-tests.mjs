@@ -21,6 +21,7 @@ import { computeStudies, runAnalysisHeadless, buildReportArgs } from "../analysi
 import { buildReport } from "../../io/report.js";
 import { buildDocxBodyXML, docSectionXML } from "../../io/docx.js";
 import { drawBayesMuPosterior } from "../../plots/plots.js";
+import { fmt } from "../../core/format.js";
 
 // Concatenate all <w:t> text runs in an OOXML string.
 // Long strings are split across runs; joining gives searchable plain text.
@@ -199,6 +200,35 @@ export function runExportTests() {
   chk('docRve — Robust Variance',             wt.includes('Robust Variance'));
   chk('docThreeLevel — Three-Level',          wt.includes('Three-Level'));
   chk('docSelectionModel — Selection Model',  wt.includes('Selection Model'));
+
+  // ── Selection models ──────────────────────────────────────────────────────
+  // Every kind of model must reach both exports. BCG effects are mostly negative.
+  console.log('--- Selection models ---');
+  const selArgs = opts => buildReportArgs(runAnalysisHeadless(bcgStudies, 'GENERIC', { ...BASE_OPTS, ...opts }));
+  const custom = { selModeVal: 'sensitivity', selPreset: 'custom', selSides: 1, selCuts: [0.05, 1] };
+  for (const [name, opts, wanted] of [
+    ['Moderate one-sided',  { selModeVal: 'sensitivity', selPreset: 'moderate1' }, ['fixed weights: Moderate (one-sided)', 'negative effects favoured', 'The CI holds only if']],
+    ['chosen direction',    { selModeVal: 'sensitivity', selPreset: 'severe1', selDirection: 'positive' }, ['positive effects favoured']],
+    ['Severe two-sided',    { selModeVal: 'sensitivity', selPreset: 'severe2' }, ['Severe (two-sided)', 'p-values: two-sided']],
+    ['custom weights',      { ...custom, selWeights: [1, 0.37] }, ['fixed weights: Custom', fmt(0.37)]],
+    ['estimated weights',   {}, ['Estimated weights (MLE)', 'LRT', 'Log-likelihood']],
+    ['half-normal',         { selWeightFn: 'halfnorm' }, ['Half-Normal Selection Model', 'Selection parameter δ', 'Log-likelihood']],
+    ['power',               { selWeightFn: 'power' },    ['Power Selection Model', 'Selection parameter δ']],
+    ['negative exponential', { selWeightFn: 'negexp' },  ['Negative Exponential Selection Model', 'Selection parameter δ']],
+    ['beta',                { selWeightFn: 'beta' },     ['Beta Selection Model', 'Shape a']],
+  ]) {
+    const args = selArgs(opts);
+    const values = [args.sel.mu, args.sel.tau2, args.sel.ci_mu[0]].map(v => fmt(v));
+    const outputs = {
+      HTML: buildReport(args).replace(/<\/?em>/g, ''),
+      DOCX: extractWt(docSectionXML('selModel', args)),
+    };
+    for (const [fmtName, out] of Object.entries(outputs))
+      chk(`${fmtName} — ${name}`, [...wanted, ...values].every(t => out.includes(t)));
+  }
+  const badArgs = selArgs({ ...custom, selWeights: [1] });
+  chk('invalid custom weights: no selection model section, no crash',
+      badArgs.sel.error === 'invalid_input' && !buildReport(badArgs).includes('Selection Model Results'));
 
   // ── Bayesian τ-grid warnings ──────────────────────────────────────────────
   // The exports must show the same warnings, in the same words, as the app.

@@ -249,11 +249,6 @@
   white-space: nowrap;
 }
 
-.sel-table td.sel-zero {
-  color: var(--color-error);
-  font-weight: 600;
-}
-
 .sel-note,
 .sel-warn {
   font-size: 0.85rem;

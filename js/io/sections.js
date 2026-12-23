@@ -249,63 +249,75 @@ export function puniformData(args) {
 }
 
 // ---------------------------------------------------------------------------
-// Selection model (Vevea-Hedges)
+// Selection models (step function and continuous), used by the results panel too
 // ---------------------------------------------------------------------------
 
+const SEL_WEIGHT_FN = {
+  halfnorm: { title: "Half-Normal Selection Model",          name: "half-normal",          h0: "δ = 0" },
+  power:    { title: "Power Selection Model",                name: "power",                h0: "δ = 0" },
+  negexp:   { title: "Negative Exponential Selection Model", name: "negative exponential", h0: "δ = 0" },
+  beta:     { title: "Beta Selection Model",                 name: "beta",                 h0: "<em>a</em> = <em>b</em> = 1" },
+};
+
+// rows holds full rows (one cell per header) followed by summary rows [label, value], where the
+// value spans the remaining columns.
 export function selModelData(args) {
-  const { sel, profile, selMode, selLabel, ciLevel = "95" } = args;
+  const { sel, profile, selLabel } = args;
   if (!sel || sel.error) return null;
-  const widthCiLabel = ciLevel + "% CI";
-  const isMLE = selMode === "mle";
+  const fn    = SEL_WEIGHT_FN[sel.weightFn];        // undefined for the step function
+  const isMLE = !sel.fixed;
 
   const fmtDisp = v => isFinite(v) ? fmt(profile.transform(v)) : "—";
   const fmtV    = v => isFinite(v) ? fmt(v) : "—";
+  const est     = (v, se) => fmtV(v) + (isFinite(se) ? ` ± ${fmtV(se)}` : "");
 
-  const cuts           = sel.cuts;
-  const intervalLabels = cuts.map((c, j) => `(${j === 0 ? "0" : cuts[j - 1]}, ${c}]`);
+  const muAdj   = fmtDisp(sel.mu);
+  const muUnadj = fmtDisp(sel.RE_unsel);
+  const [ciLo, ciHi] = sel.ci_mu.map(fmtDisp);      // always 95%, whatever level is chosen
 
-  const muAdj = fmtDisp(sel.mu);
-  const ciLo  = fmtDisp(sel.mu - Z_95 * sel.se_mu);
-  const ciHi  = fmtDisp(sel.mu + Z_95 * sel.se_mu);
+  const headers = fn ? ["Quantity", "Value"] : ["<em>p</em>-value interval", "Selection weight ω", "Studies"];
+  const rows = !fn
+    ? sel.cuts.map((c, j) => [
+        `(${j === 0 ? "0" : sel.cuts[j - 1]}, ${c}]`,
+        isMLE && !isFinite(sel.se_omega[j]) ? `${fmtV(sel.omega[j])} (fixed)` : est(sel.omega[j], sel.se_omega[j]),
+        String(sel.nPerInterval[j]),
+      ])
+    : sel.weightFn === "beta"
+      ? [["Shape <em>a</em>", est(sel.a, sel.se_a)], ["Shape <em>b</em>", est(sel.b, sel.se_b)]]
+      : [["Selection parameter δ", est(sel.delta, sel.se_delta)]];
+  rows.push(
+    ["Adjusted μ̂ [95% CI]", `${muAdj} [${ciLo}, ${ciHi}]  ·  unadjusted: ${muUnadj}`],
+    ["Adjusted τ²", `${fmtV(sel.tau2)}  ·  unadjusted: ${fmtV(sel.tau2_unsel)}`],
+  );
+  if (isMLE && isFinite(sel.LRT)) rows.push(
+    [`LRT (H₀: ${fn ? fn.h0 : "no selection"})`, `χ²(${sel.LRTdf}) = ${fmtV(sel.LRT)}, <em>p</em> ${fmtP_APA(sel.LRTp)}`],
+    ["Log-likelihood", `selection model: ${fmtV(sel.logLikSel)}  ·  unadjusted: ${fmtV(sel.logLikUnsel)}`],
+  );
 
-  const omegaRow = [
-    "Selection weight ω",
-    ...sel.omega.map((w, j) => {
-      if (!isMLE || j === 0) return `${fmtV(w)} (fixed)`;
-      const se = isFinite(sel.se_omega[j]) ? ` ± ${fmtV(sel.se_omega[j])}` : "";
-      return `${fmtV(w)}${se}`;
-    }),
-  ];
+  const sides = sel.sides === 2 ? "two-sided"
+    : `one-sided, ${sel.direction === -1 ? "negative" : "positive"} effects favoured`;
+  const mode = !isMLE ? `Sensitivity analysis with fixed weights: ${selLabel}`
+    : fn ? `Estimated ${fn.name} weight function` : "Estimated weights (MLE)";
 
-  // Full rows: omega + nPerInterval (one cell per interval + label).
-  // Spanning rows: muAdj, tau2, LRT (label + combined value cell; renderers handle colspan/padding).
-  const rows = [
-    omegaRow,
-    ["Studies per interval", ...sel.nPerInterval.map(String)],
-    [`Adjusted μ̂ [${widthCiLabel}]`, `${muAdj} [${ciLo}, ${ciHi}]  ·  unadjusted: ${fmtDisp(sel.RE_unsel)}`],
-    [`Adjusted τ²`, `${fmtV(sel.tau2)}  ·  unadjusted: ${fmtV(sel.tau2_unsel)}`],
-    ...(isMLE && isFinite(sel.LRT) ? [
-      [`LRT (H₀: no selection)`, `χ²(${sel.LRTdf}) = ${fmtV(sel.LRT)}, <em>p</em> ${fmtP_APA(sel.LRTp)}`],
-    ] : []),
-  ];
-
-  const modeLabel  = isMLE ? "MLE (estimated weights)" : `Sensitivity — ${selLabel}`;
-  const sidesLabel = sel.sides === 2 ? "two-sided" : "one-sided";
+  const empty = isMLE && !fn ? sel.nPerInterval.map((n, j) => n === 0 ? j + 1 : 0).filter(Boolean) : [];
+  const emptyNote = empty.length === 0 ? ""
+    : ` Interval${empty.length > 1 ? "s" : ""} ${empty.join(", ")} contain${empty.length > 1 ? "" : "s"} no studies, so the weight is fixed at 1.`;
 
   return {
-    metaLine:     `Mode: ${modeLabel}  ·  p-values: ${sidesLabel}  ·  k = ${sel.k}`,
-    subtitle:     "Selection Model Results",
-    headers:      ["Quantity", ...intervalLabels],
-    rows,
-    note:         "ω = selection weight; μ̂ = bias-corrected pooled estimate; CI = confidence interval; LRT = likelihood ratio test.",
-    nCols:        1 + cuts.length,
-    nPerInterval: sel.nPerInterval,
+    title:       fn ? fn.title : "Step-Function Selection Model",
+    metaLine:    `${mode}  ·  p-values: ${sides}  ·  k = ${sel.k}`,
+    headers, rows,
+    note: (fn ? "" : "ω = selection weight relative to the first interval; ") + "μ̂ = pooled estimate; CI = confidence interval"
+      + (isMLE ? "; LRT = likelihood ratio test." + emptyNote
+               : ". The weights are assumed, not estimated from the data, so compare how much the estimate moves under different weights."
+                 + " The CI holds only if the weights are correct; Vevea & Woods (2005) advise against reporting it."),
+    emptyNote:   emptyNote.trim(),
+    nCols:       headers.length,
     isMLE,
-    converged:    sel.converged,
-    convergence:  convergenceBadge(sel.convergence),
-    LRTp:         sel.LRTp,
-    muAdj, ciLo, ciHi,
-    muUnadj:      fmtDisp(sel.RE_unsel),
+    converged:   sel.converged,
+    convergence: convergenceBadge(sel.convergence),
+    LRTp:        sel.LRTp,
+    muAdj, ciLo, ciHi, muUnadj,
   };
 }
 

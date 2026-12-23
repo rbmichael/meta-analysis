@@ -344,25 +344,32 @@
               </label>
               <label class="inline" id="selPresetRow">Weight scheme:
                 <select id="selPreset">
-                  <option value="mild1">Mild (1-sided)</option>
                   <option value="moderate1">Moderate (1-sided)</option>
                   <option value="severe1">Severe (1-sided)</option>
-                  <option value="mild2">Mild (2-sided)</option>
                   <option value="moderate2">Moderate (2-sided)</option>
+                  <option value="severe2">Severe (2-sided)</option>
                   <option value="custom">Custom…</option>
                 </select>
               </label>
-              <span id="selCustomRow">
-                <label class="inline">Sides:
-                  <select id="selSides">
-                    <option value="1">1-sided</option>
-                    <option value="2">2-sided</option>
-                  </select>
-                </label>
-                <label class="inline">Cutpoints:
-                  <input type="text" id="selCuts" value="0.025, 0.05, 0.10, 0.25, 0.50, 1.0">
-                </label>
-              </span>
+              <label class="inline" id="selSidesRow">P-values:
+                <select id="selSides">
+                  <option value="1">1-sided</option>
+                  <option value="2">2-sided</option>
+                </select>
+              </label>
+              <label class="inline" id="selDirectionRow">Favoured effects:
+                <select id="selDirection">
+                  <option value="auto">Same sign as the pooled estimate</option>
+                  <option value="positive">Positive</option>
+                  <option value="negative">Negative</option>
+                </select>
+              </label>
+              <label class="inline" id="selCutsRow">Cutpoints:
+                <input type="text" id="selCuts" value="0.025, 0.05, 0.10, 0.25, 0.50, 1.0">
+              </label>
+              <label class="inline" id="selWeightsRow">Weights:
+                <input type="text" id="selWeights" value="1, 1, 1, 1, 1, 1">
+              </label>
             </div>
           </div>
 
@@ -1156,13 +1163,13 @@
         <li><strong>Henmi-Copas bias-robust CI</strong> — confidence interval robust to publication bias; always uses DL τ² and fixed-effect weights; centred on the FE estimate with half-width u₀ × SE, where u₀ = SDR × t₀ and t₀ is solved by numerical integration over the conditional distribution of Q given R; wider than the standard RE CI when small-study effects are present (Henmi &amp; Copas, 2010)</li>
         <li><strong>Trim-and-fill</strong> (L0, R0, Q0 estimators) — imputes missing studies and reports the adjusted pooled estimate; estimator selectable in the UI</li>
         <li><strong>Funnel plot</strong> — standard or contour-enhanced (α = .10, .05, .01 regions)</li>
-        <li><strong>Selection model (Vevea–Hedges step function)</strong> — ω-weighted likelihood model; MLE mode (k ≥ 8) estimates selection weights jointly with μ and τ²; fixed-ω sensitivity presets (Mild / Moderate / Severe, Vevea &amp; Woods 2005) available from k ≥ 3</li>
-        <li><strong>Continuous selection models</strong> — four smooth weight functions estimated by ML alongside μ and τ²; LRT against unweighted RE model (requires k ≥ 6):
+        <li><strong>Selection model (Vevea–Hedges step function)</strong> — ω-weighted likelihood model; MLE mode (k ≥ 8) estimates selection weights jointly with μ and τ²; moderate and severe fixed-ω functions for sensitivity analysis (Vevea &amp; Woods 2005) or your own weights, from k ≥ 3; one-sided selection can favour positive or negative effects</li>
+        <li><strong>Continuous selection models</strong> — four smooth weight functions estimated by ML alongside μ and τ²; LRT against unweighted RE model (requires k ≥ 4):
           <ul>
-            <li><em>Half-normal</em> — w(p; δ) = exp(−δ·[Φ⁻¹(1−p)]²/2); matches Andrews &amp; Kasy (2019)</li>
+            <li><em>Half-normal</em> — w(p; δ) = e<sup>−δp²</sup> (Preston et al., 2004)</li>
             <li><em>Power</em> — w(p; δ) = (1−p)<sup>δ</sup></li>
-            <li><em>Negative exponential</em> — w(p; δ) = e<sup>−δp</sup></li>
-            <li><em>Beta</em> — w(p; a, b) = p<sup>a−1</sup>(1−p)<sup>b−1</sup>; two free parameters, LRT χ²(2)</li>
+            <li><em>Negative exponential</em> — w(p; δ) = e<sup>−δp</sup> (Preston et al., 2004)</li>
+            <li><em>Beta</em> — w(p; a, b) = p<sup>a−1</sup>(1−p)<sup>b−1</sup>; two free parameters, LRT χ²(2) (Citkowicz &amp; Vevea, 2017)</li>
           </ul>
         </li>
       </ul>
@@ -1397,13 +1404,13 @@
       <ol class="about-refs">
         <li>Agresti A (1980). Generalized odds ratios for ordinal data. <em>Biometrics,</em> 36(1), 59–67.</li>
         <li>Akaike H (1974). A new look at the statistical model identification. <em>IEEE Trans Autom Control,</em> 19(6), 716–723.</li>
-        <li>Andrews I, Kasy M (2019). Identification of and correction for publication bias. <em>Am Econ Rev,</em> 109(8), 2766–2794.</li>
         <li>Berkey CS, Hoaglin DC, Antczak-Bouckoms A, Mosteller F, Colditz GA (1998). Meta-analysis of multiple outcomes by regression with random effects. <em>Stat Med,</em> 17(22), 2537–2550.</li>
         <li>Blom G (1958). <em>Statistical Estimates and Transformed Beta-Variables.</em> Wiley.</li>
         <li>Bonett DG (2002). Sample size requirements for testing and estimating coefficient alpha. <em>J Educ Behav Stat,</em> 27(4), 335–340.</li>
         <li>Borenstein M, Hedges LV, Higgins JPT, Rothstein HR (2009). <em>Introduction to Meta-Analysis.</em> Wiley.</li>
         <li>Burnham KP, Anderson DR (2002). <em>Model Selection and Multimodel Inference</em> (2nd ed.). Springer.</li>
         <li>Cheung MWL (2014). Modeling dependent effect sizes with three-level meta-analyses: A structural equation modeling approach. <em>Psychol Methods,</em> 19(2), 211–229.</li>
+        <li>Citkowicz M, Vevea JL (2017). A parsimonious weight function for modeling publication bias. <em>Psychol Methods,</em> 22(1), 28–41.</li>
         <li>Deeks JJ, Macaskill P, Irwig L (2005). The performance of tests of publication bias and other sample size effects in systematic reviews of diagnostic test accuracy was assessed. <em>J Clin Epidemiol,</em> 58(9), 882–893.</li>
         <li>DerSimonian R, Laird N (1986). Meta-analysis in clinical trials. <em>Controlled Clinical Trials,</em> 7, 177–188.</li>
         <li>Feldt LS (1965). The approximate sampling distribution of Kuder-Richardson reliability coefficient twenty. <em>Psychometrika,</em> 30(3), 357–370.</li>
@@ -1436,6 +1443,7 @@
         <li>Pearson K (1900). Mathematical contributions to the theory of evolution. VII. On the correlation of characters not quantitatively measurable. <em>Phil Trans R Soc Lond A,</em> 195, 1–47.</li>
         <li>Peters JL, Sutton AJ, Jones DR, Abrams KR, Rushton L (2006). Comparison of two methods to detect publication bias in meta-analysis. <em>JAMA,</em> 295(6), 676–680.</li>
         <li>Peto R, Pike MC, Armitage P, et al. (1976). Design and analysis of randomized clinical trials requiring prolonged observation of each patient. <em>Br J Cancer,</em> 34, 585–612.</li>
+        <li>Preston C, Ashby D, Smyth R (2004). Adjusting for publication bias: modelling the selection process. <em>J Eval Clin Pract,</em> 10(2), 313–322.</li>
         <li>Riley RD, Abrams KR, Lambert PC, Sutton AJ, Thompson JR (2007). An evaluation of bivariate random-effects meta-analysis for the joint synthesis of two correlated outcomes. <em>Stat Med,</em> 26(1), 78–97.</li>
         <li>Rücker G, Schwarzer G, Carpenter J (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. <em>Stat Med,</em> 27(19), 4450–4465.</li>
         <li>Schwarz G (1978). Estimating the dimension of a model. <em>Ann Stat,</em> 6(2), 461–464.</li>

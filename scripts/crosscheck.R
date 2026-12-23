@@ -204,10 +204,64 @@ for (i in 1:40) {                                            # p-uniform and p-c
   do.call(rec, c(list(kind = "p-curve", data = d), lapply(r, num)))
 }
 
+# Step-function selection models. The weights are Table 1 of Vevea & Woods (2005), typed from the paper
+# (not from metafor's help page, which has an error in the moderate one-tailed column). The two-tailed
+# functions are fitted here as printed, on one-tailed p-values; the app uses two-sided ones.
+vw <- list(steps = c(.005, .01, .05, .10, .25, .35, .50, .65, .75, .90, .95, .99, .995, 1),
+  moderate1 = c(1, .99, .95, .90, .80, .75, .65, .60, .55, .50, .50, .50, .50, .50),
+  severe1   = c(1, .99, .90, .75, .60, .50, .40, .35, .30, .25, .10, .10, .10, .10),
+  moderate2 = c(1, .99, .95, .90, .80, .75, .60, .60, .75, .80, .90, .95, .99, 1),
+  severe2   = c(1, .99, .90, .75, .60, .50, .25, .25, .50, .60, .75, .90, .99, 1))
+sel_data <- lapply(rep(c(5, 6, 8, 10), 2), function(k) {     # first half positive effects, second half negative
+  v <- signif(runif(k, .1, .5)^2, 6); list(yi = signif(rnorm(k, .3, sqrt(v + .04)), 8), vi = v) })
+for (i in 5:8) sel_data[[i]]$yi <- -sel_data[[i]]$yi
+sel_fit <- function(d) {
+  suppressPackageStartupMessages(library(metafor))
+  r <- rma(yi, vi, data = d, method = "ML", control = list(threshold = 1e-11, maxiter = 20000))
+  same <- if (r$beta[1] < 0) "less" else "greater"; other <- if (same == "less") "greater" else "less"
+  one <- function(kind, ...) {
+    s <- suppressWarnings(selmodel(r, type = "stepfun", control = list(rel.tol = 1e-15, x.tol = 1e-12, iter.max = 5000, eval.max = 5000), ...))
+    list(kind = kind, est = s$beta[1], se = s$se[1], tau2 = s$tau2)
+  }
+  c(lapply(c("moderate1", "severe1"), function(w) one(paste("Fixed weights,", w), steps = vw$steps, delta = vw[[w]], alternative = same)),
+    lapply(c("moderate2", "severe2"), function(w) one(paste("Fixed weights,", w), steps = vw$steps, delta = vw[[w]])),
+    list(one("Fixed weights, opposite direction", steps = vw$steps, delta = vw$severe1, alternative = other),
+         one("Fixed weights, custom one-sided", steps = c(.025, .5, 1), delta = c(1, .6, 1.3), alternative = same),
+         one("Fixed weights, custom two-sided", steps = c(.05, .3, 1), delta = c(1, .5, .2), alternative = "two.sided")))
+}
+cl <- parallel::makeCluster(max(1, parallel::detectCores() - 2))   # selmodel() is slow
+parallel::clusterExport(cl, "vw")
+fits <- parallel::parLapplyLB(cl, sel_data, sel_fit)
+
+# Continuous selection models. metafor's default integration is too coarse for the likelihood and for the
+# standard errors, so it is tightened here, with the integral cut at y = -8 and 8 for the check of the SE.
+# The SE is kept only if two settings agree within 0.5%, and not for the two-sided power model: its log(1 - p)
+# has a sharp dip at y = 0 that integrate() can miss at every setting. Fits that do not converge are left out.
+cont_data <- c(list(                                         # the slowest first; Hackshaw (k = 37) in one direction only
+  with(dat.hackshaw1998, list(yi = as.numeric(yi), vi = as.numeric(vi), alts = "greater")),
+  with(escalc("RR", ai = tpos, bi = tneg, ci = cpos, di = cneg, data = dat.bcg), list(yi = as.numeric(yi), vi = as.numeric(vi)))),
+  sel_data[c(1, 3, 4, 6, 7)])
+cont_jobs <- list()
+for (d in cont_data) for (type in c("halfnorm", "negexp", "power", "beta")) for (alt in if (is.null(d$alts)) c("greater", "less", "two.sided") else d$alts)
+  cont_jobs[[length(cont_jobs) + 1]] <- list(type = type, alt = alt, yi = d$yi, vi = d$vi)
+cont_fit <- function(j) {
+  suppressPackageStartupMessages(library(metafor))
+  r <- rma(j$yi, j$vi, method = "ML", control = list(threshold = 1e-11, maxiter = 20000))
+  fit <- function(int, ...) tryCatch(suppressWarnings(selmodel(r, type = j$type, alternative = j$alt,
+    control = c(list(optimizer = "nlminb", intCtrl = c(list(subdivisions = 1000), int)), list(...)))), error = function(e) NULL)
+  s <- fit(list(rel.tol = 1e-8)); if (is.null(s)) return(NULL)
+  s2 <- fit(list(rel.tol = 1e-9, lower = -8, upper = 8), beta.init = s$beta[1], tau2.init = max(s$tau2, 1e-6), delta.init = pmin(pmax(s$delta, 1e-4), 99))
+  ok <- !(j$type == "power" && j$alt == "two.sided") && !is.null(s2) && isTRUE(abs(s2$se / s$se - 1) < .005)
+  c(j, list(ll = as.numeric(logLik(s)), mu = s$beta[1], se = if (ok) s$se else NA, tau2 = s$tau2, shape = I(as.numeric(s$delta))))
+}
+cont <- Filter(Negate(is.null), parallel::parLapplyLB(cl, cont_jobs, cont_fit, chunk.size = 1))
+parallel::stopCluster(cl)
+for (i in seq_along(fits)) for (f in fits[[i]]) rec(f$kind, sel_data[[i]], est = f$est, se = f$se, tau2 = f$tau2)
+
 out <- file.path("js", "tests", "crosscheck_reference.json")
 write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), metadat = as.character(packageVersion("metadat")),
                             R = paste(R.version$major, R.version$minor, sep = ".")),
-                effects = effects, pool = pool, reg = reg, published = pub, other = other),
+                effects = effects, pool = pool, reg = reg, published = pub, other = other, selmodel = cont),
            out, digits = base::I(13), na = "null", auto_unbox = TRUE, dataframe = "columns")
-cat(length(effects), "effect types,", length(pool), "pooling,", length(other), "other and", length(reg), "regression datasets,",
+cat(length(effects), "effect types,", length(pool), "pooling,", length(other), "other and", length(reg), "regression datasets,", length(cont), "continuous selection models,",
     length(pub), "analyses of", length(unique(sapply(pub, `[[`, "name"))), "published datasets\n")

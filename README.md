@@ -66,8 +66,8 @@ Known formula divergences from metafor are listed with bounded tolerances in [`d
 - **Fail-safe N** — Rosenthal and Orwin estimators
 - **Trim-and-fill** (L0, R0, Q0 estimators) — imputes missing studies and reports the adjusted pooled estimate; estimator selectable in the UI
 - **Funnel plot** — standard or contour-enhanced (p-value regions at α = .10, .05, .01)
-- **Selection model (Vevea-Hedges step function)** — ω-weighted likelihood model for publication bias; MLE mode (k ≥ 8) estimates selection weights jointly with μ and τ²; fixed-ω sensitivity presets (Mild / Moderate / Severe, Vevea & Woods 2005) available from k ≥ 3
-- **Continuous selection models** (k ≥ 6) — four smooth weight functions estimated by ML with LRT against unweighted RE: half-normal w(p; δ) = exp(−δ·[Φ⁻¹(1−p)]²/2) (Andrews & Kasy 2019), power (1−p)<sup>δ</sup>, negative exponential e<sup>−δp</sup>, beta p<sup>a−1</sup>(1−p)<sup>b−1</sup>
+- **Selection model (Vevea-Hedges step function)** — ω-weighted likelihood model for publication bias; MLE mode (k ≥ 8) estimates selection weights jointly with μ and τ²; moderate and severe fixed-ω functions for sensitivity analysis (Vevea & Woods 2005) or your own weights, from k ≥ 3; one-sided selection can favour positive or negative effects
+- **Continuous selection models** (k ≥ 4) — four smooth weight functions estimated by ML with LRT against unweighted RE: half-normal e<sup>−δp²</sup> (Preston et al. 2004), power (1−p)<sup>δ</sup>, negative exponential e<sup>−δp</sup>, beta p<sup>a−1</sup>(1−p)<sup>b−1</sup>
 
 ### P-value analyses
 
@@ -267,13 +267,13 @@ git checkout offline
 
 - Agresti A (1980). Generalized odds ratios for ordinal data. *Biometrics*, 36(1), 59–67.
 - Akaike H (1974). A new look at the statistical model identification. *IEEE Trans Autom Control*, 19(6), 716–723.
-- Andrews I, Kasy M (2019). Identification of and correction for publication bias. *Am Econ Rev*, 109(8), 2766–2794.
 - Berkey CS, Hoaglin DC, Antczak-Bouckoms A, Mosteller F, Colditz GA (1998). Meta-analysis of multiple outcomes by regression with random effects. *Stat Med*, 17(22), 2537–2550.
 - Blom G (1958). *Statistical Estimates and Transformed Beta-Variables*. Wiley.
 - Bonett DG (2002). Sample size requirements for testing and estimating coefficient alpha. *J Educ Behav Stat*, 27(4), 335–340.
 - Borenstein M, Hedges LV, Higgins JPT, Rothstein HR (2009). *Introduction to Meta-Analysis*. Wiley.
 - Burnham KP, Anderson DR (2002). *Model Selection and Multimodel Inference* (2nd ed.). Springer.
 - Cheung MWL (2014). Modeling dependent effect sizes with three-level meta-analyses: A structural equation modeling approach. *Psychol Methods*, 19(2), 211–229.
+- Citkowicz M, Vevea JL (2017). A parsimonious weight function for modeling publication bias. *Psychol Methods*, 22(1), 28–41.
 - Deeks JJ, Macaskill P, Irwig L (2005). The performance of tests of publication bias and other sample size effects in systematic reviews of diagnostic test accuracy was assessed. *J Clin Epidemiol*, 58(9), 882–893.
 - DerSimonian R, Laird N (1986). Meta-analysis in clinical trials. *Controlled Clinical Trials*, 7, 177–188.
 - Feldt LS (1965). The approximate sampling distribution of Kuder-Richardson reliability coefficient twenty. *Psychometrika*, 30(3), 357–370.
@@ -307,6 +307,7 @@ git checkout offline
 - Pearson K (1900). Mathematical contributions to the theory of evolution. VII. On the correlation of characters not quantitatively measurable. *Phil Trans R Soc Lond A*, 195, 1–47.
 - Peters JL, Sutton AJ, Jones DR, Abrams KR, Rushton L (2006). Comparison of two methods to detect publication bias in meta-analysis. *JAMA*, 295(6), 676–680.
 - Peto R, Pike MC, Armitage P, et al. (1976). Design and analysis of randomized clinical trials requiring prolonged observation of each patient. *Br J Cancer*, 34, 585–612.
+- Preston C, Ashby D, Smyth R (2004). Adjusting for publication bias: modelling the selection process. *J Eval Clin Pract*, 10(2), 313–322.
 - Riley RD, Abrams KR, Lambert PC, Sutton AJ, Thompson JR (2007). An evaluation of bivariate random-effects meta-analysis for the joint synthesis of two correlated outcomes. *Stat Med*, 26(1), 78–97.
 - Rücker G, Schwarzer G, Carpenter J (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. *Stat Med*, 27(19), 4450–4465.
 - Schwarz G (1978). Estimating the dimension of a model. *Ann Stat*, 6(2), 461–464.

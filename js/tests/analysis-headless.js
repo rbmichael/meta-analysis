@@ -20,7 +20,7 @@
 //   method, ciMethod, alpha, useTF, tfEstimator, useTFAdjusted,
 //   isMHorPeto, hasClusters, rveRho, rveMode, threeLevelMethod,
 //   modSpec, scaleModSpec, interactionSpec, cumulativeOrder,
-//   selModeVal, selPreset, selWeightFn, selSides, selCuts,
+//   selModeVal, selPreset, selWeightFn, selSides, selCuts, selDirection, selWeights,
 //   bayesMu0, bayesSigmaMu, bayesSigmaTau,
 //   fsnTrivial, fsnDirection
 // =============================================================================
@@ -87,6 +87,7 @@ function _runBayesBatch(studies, m, opts) {
 
 function _runPubBiasBatch(studies, m, opts) {
   const { alpha, selModeVal, selPreset, selWeightFn, selSides, selCuts,
+          selDirection = "auto", selWeights = [],
           fsnTrivial = 0.1, fsnDirection = "auto",
           modSpec = [], scaleModSpec = [] } = opts;
 
@@ -108,29 +109,22 @@ function _runPubBiasBatch(studies, m, opts) {
   // Selection model — skip when meta-regression moderators are active
   let selResult = null;
   if (modSpec.length === 0 && scaleModSpec.length === 0) {
+    const selOpts = { sides: selSides, direction: selDirection };
     if (selModeVal === "sensitivity") {
-      let selCutsEff, selSidesEff, selOmegaFixed;
-      if (selPreset !== "custom") {
-        const p       = SELECTION_PRESETS[selPreset];
-        selCutsEff    = p.cuts;
-        selSidesEff   = p.sides;
-        selOmegaFixed = p.omega;
-      } else {
-        selCutsEff    = selCuts;
-        selSidesEff   = selSides;
-        selOmegaFixed = null;
-      }
-      selResult = veveaHedges(studies, selCutsEff, selSidesEff, selOmegaFixed);
+      const p = selPreset === "custom"
+        ? { cuts: selCuts, sides: selSides, omega: selWeights }
+        : SELECTION_PRESETS[selPreset];
+      selResult = veveaHedges(studies, p.cuts, p.sides, p.omega, selDirection);
     } else if (selWeightFn === "halfnorm") {
-      selResult = halfNormalSelModel(studies, { sides: selSides });
+      selResult = halfNormalSelModel(studies, selOpts);
     } else if (selWeightFn === "power") {
-      selResult = powerSelModel(studies, { sides: selSides });
+      selResult = powerSelModel(studies, selOpts);
     } else if (selWeightFn === "negexp") {
-      selResult = negexpSelModel(studies, { sides: selSides });
+      selResult = negexpSelModel(studies, selOpts);
     } else if (selWeightFn === "beta") {
-      selResult = betaSelModel(studies, { sides: selSides });
+      selResult = betaSelModel(studies, selOpts);
     } else {
-      selResult = veveaHedges(studies, selCuts, selSides, null);
+      selResult = veveaHedges(studies, selCuts, selSides, null, selDirection);
     }
   }
 
@@ -173,6 +167,10 @@ function _runRegressionBatch(studies, m, opts) {
 }
 
 // ── Public API ────────────────────────────────────────────────────────────────
+
+// Name of the selection model's weight scheme, for the results panel and exports
+export const selectionLabel = (mode, preset) =>
+  mode === "mle" ? "MLE" : SELECTION_PRESETS[preset]?.label ?? "Custom";
 
 /**
  * Run the full statistical pipeline without touching the DOM.
@@ -274,9 +272,6 @@ export function buildReportArgs(r, settings = {}) {
   const SMD_TYPES = new Set(["SMD", "SMDH", "SMD_paired", "SMD1", "SMD1H", "SMCC"]);
   const cles = SMD_TYPES.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
 
-  const _selLabel = selModeVal === "mle" ? "MLE"
-    : selPreset !== "custom" ? (SELECTION_PRESETS[selPreset]?.label ?? selPreset)
-    : "Custom";
 
   const ciPct = Math.round((1 - alpha) * 100);
   const ciLabel = `${ciPct}% CI`;
@@ -295,7 +290,7 @@ export function buildReportArgs(r, settings = {}) {
     fsnTrivial, fsnDirection,
     permResult: null, ciLevel, mccMethod,
     useTF, mAdjusted,
-    sel: selResult, selMode: selModeVal, selLabel: _selLabel,
+    sel: selResult, selLabel: selectionLabel(selModeVal, selPreset),
     gosh: null, goshXAxis,
     profileLik: profileLikResult, profileLikXScale,
     bayesResult, bayesReMean: m.RE,

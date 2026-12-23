@@ -2032,7 +2032,7 @@ Blocks CL-1 through CL-3 (REML/DL + `coef_test(vcov="CR1")`). All values match
 to 7 decimal places: RE, tau2, robustSE, robustCiLow, robustCiHigh. df and
 clustersUsed are exact integers.
 
-### VH_BENCHMARKS — R-verified with one documented difference
+### VH_BENCHMARKS — R-verified
 
 Blocks 45–47. VH-A and VH-B: mu, se, zval, pval, tau2, delta, LRT, LRTdf, LRTp
 all match metafor `selmodel()` exactly to 6–8 significant figures.
@@ -2043,22 +2043,41 @@ log-likelihood (includes `−½ log(2π vᵢ)` terms). JS uses the reduced form
 dataset. LRT = 2(ll_sel − ll_unsel) is identical under both normalizations and
 matches R exactly (VH-A: 1.8074, VH-B: 1.1927).
 
-**VH-C (synthetic, one-sided) — Bucket D: R optimizer finds local minimum.**
+**VH-C (synthetic, one-sided).** Until 2026-12-23 the app gave μ = 0.9366 and a log-likelihood of −3.124, against
+0.9194 and −4.668 in metafor, and this file blamed metafor's optimizer (F-26). That was wrong. One study has an
+effect of exactly 0, so its one-sided p is .5, which is a cutpoint. `normalCDF()` has an error of about 1e-7 and gave
+p = .50000015, so the study was counted in the next interval. With the exact p both programs fit the same model:
 
-| Solution | mu | omega[3] | ll_sel | LRT |
+| | mu | omega[3] | tau2 | ll_sel |
 |---|---|---|---|---|
-| JS (unconstrained BFGS) | 0.9366 | 149.84 | −3.124 | 16.96 |
-| R (L-BFGS-B log-space)  | 0.9194 | 87.41  | −4.668 | 13.87 |
+| App | 0.9201 | 88.67 | 2e-11 | −4.6670 |
+| metafor | 0.9194 | 87.41 | 1e-5 | −4.6678 |
 
-JS log-likelihood is higher by Δll = +1.54 log units (unselected ll matches:
-both give −11.604). JS reaches the true global optimum; R's L-BFGS-B optimizer
-converges to a local optimum due to the ridge structure of the VH log-likelihood
-surface when weights are large. The constraint `log-omega ≤ 100` (i.e. omega ≤
-exp(100) ≈ 2.7e43) is not binding for either solution — the divergence is
-purely an optimizer sensitivity issue, not a constraint boundary artefact.
+The small difference that is left is metafor stopping just above τ² = 0.
 
-`jsOnly: true` flag in `js/benchmarks.js` correctly excludes this entry from
-`diff_benchmarks.mjs` R cross-check. Audit 2026-05-29: classified Bucket D.
+### Step-function selection model: weights, precision and direction (2026-12-23)
+
+**Source of the fixed weights.** `SELECTION_PRESETS` holds the four functions of Vevea & Woods (2005), Table 1,
+read in the printed paper. Up to version 1.1.2 the app had other weights (Mild, Moderate, Severe on six intervals)
+credited to that paper and to JASP. Neither has them, and no other source was found, so they were removed. They were
+also much stronger: "Mild" moved the estimate more than the paper's "Moderate" on all datasets tried, and "Severe"
+reversed its sign on all eight.
+
+**metafor's help page has an error.** `?selmodel` (metafor 5.2.1) reproduces Table 1, but its `delta.mod.1` lacks the
+.90 for p = .05–.10, so the later weights are one row too high. The paper's Table 3 (teacher expectancy, moderate
+one-tailed: 0.17, −0.26, −0.09) follows from the printed weights (0.174, −0.260, −0.086) and not from those on the help
+page (0.171, −0.252, −0.081). Never copy the weights from the help page.
+
+**Two-tailed functions.** The paper gives them on one-tailed p-values with weights symmetric around .5. The app uses
+two-sided p-values with doubled cutpoints and half the intervals. This is the same model: estimates agree within
+3e-6 on eight datasets, and `scripts/crosscheck.R` fits the printed form.
+
+**Precision.** Interval probabilities and p-values use `normalSF()`, not `normalCDF()`. The latter's error of 1e-7, with
+a jump at 0, was magnified by the numerical Hessian: `se_mu` was 1.4% off in one of 56 cross-check fits.
+
+**Direction.** One-sided selection used to favour positive effects always. The app now takes the sign of the unadjusted ML
+estimate unless the user chooses, and mirrors the effects, which equals metafor's `alternative = "less"`. JASP uses the
+sign of the median effect. The functions themselves default to `"positive"`, like metafor.
 
 ### I² formula convention (F-29)
 
@@ -2084,27 +2103,34 @@ convention, and should be investigated.
 **Citation:** Higgins & Thompson (2002) *Statistics in Medicine* 21:1539–1558,
 eqs. (6) and (9).
 
+### Continuous selection models (rewritten 2026-12-23)
+
+Half-normal exp(−δp²), negative exponential exp(−δp), power (1−p)^δ and beta, with metafor's formulas and limits.
+Earlier versions had four faults, none visible in the benchmarks above, which are all two-sided with little selection:
+
+- **Half-normal** used Φ(Φ⁻¹(1−p)·δ), which is not metafor's function, and the guide and README gave a third formula.
+- **The integral** in the likelihood used 20 fixed points and was too coarse. On `dat.hackshaw1998` (one-sided beta) this
+  gave μ = 5.3 and τ² = 57,639; correct is 0.94 and 0.10.
+- **The Gauss-Legendre table** had a mistyped node (0.7463062 for 0.7463319). It is also used for the tetrachoric
+  correlation, where the effect was below 1e-7. `tests.js` now checks that the rule is exact.
+- **The search** missed maxima, and could not leave τ² = 0. It now starts from a coarse grid of μ, τ² and δ.
+
+**Agreement with metafor** (`scripts/crosscheck.R`, 70 fits): the likelihoods at metafor's solution agree within 1e-4 and
+the app always finds one at least as high. Where both find the same maximum, estimates and standard errors agree within
+1% of the SE. In a few small datasets the app finds a higher maximum elsewhere, sometimes with an extreme estimate.
+
+**metafor's defaults are not precise enough for this check.** They use an integration tolerance of 1.2e-4. The standard
+error of one fit was 0.58, 0.83 or 0.62 depending on the tolerance; the app gives 0.62. For the two-sided power model
+`integrate()` can miss a dip at y = 0: with BCG data metafor gives 0.1879 or 0.1728, direct integration 0.1878, the app 0.1877.
+
+**HN-EDGE-HIGH:** every p is below .001, where the function is 1 for any δ. metafor returns its starting value δ = 1. The
+app returns the model without selection (δ = 0) whenever that fits as well.
+
 ### BETA selection model se_mu Hessian divergence (F-33)
 
-The BETA selection model (`betaSelModel()` in selection.js) estimates a location
-parameter μ. Its standard error comes from the inverse of a numerical Hessian of
-the negative log-likelihood at the MLE.
-
-**Observed magnitude (BETA-1, BCG OR, two-sided):** JS gives se_mu = 0.310 and
-metafor 4.8.0 gives 0.153, about half. The benchmark values for μ, τ², a, b and
-the LRT agree.
-
-**Source of divergence:** metafor's value is numerically unstable here. With the
-estimates and log-likelihood unchanged, changing only its `numDeriv` settings
-(`control=list(hessianCtrl=...)`) moves se_mu from 0.153 (default) to `NA`
-(r=4, d=0.01), and `htransf=TRUE` gives 0.098. A likely reason, not proven, is
-that error in metafor's numerical integration (default `rel.tol` ≈ 1.2e-4) is
-amplified by differentiating twice.
-
-The JS value was checked separately (2026-12-23) with a different integration
-scheme: se_mu = 0.310 at Hessian steps from 3e-4 to 1e-2, and the profile
-likelihood implies 0.30–0.33. The expected value in benchmarks.js is therefore
-the JS one.
+The app gives se_mu = 0.310 for BETA-1 (BCG, two-sided) and metafor 4.8.0 0.153, with the same estimates and
+likelihood. metafor's value is an artefact of its integration tolerance, see the section above. The app's value was
+also confirmed with a different integration scheme and by the profile likelihood (0.30–0.33).
 
 **diff_benchmarks.mjs tolerance:** `se_mu` for the BETA model uses
 `approxEqual(..., 'betaDelta')`, which allows 20% of max(|expected|, 1). For

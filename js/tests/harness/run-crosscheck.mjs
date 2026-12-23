@@ -12,6 +12,11 @@
 //          when r is near 0. Direct integration agrees with the app.
 //   RTET   looser tolerance: metafor fits this numerically
 //   GENQ*  only τ² is compared; metafor also pools with the custom weights
+//   Fixed weights (selection model)  est and se are compared in units of the SE, tolerance 0.002:
+//          when the best τ² is 0, metafor stops slightly above it (up to 8e-5 here)
+//   Continuous selection models  the likelihood can have several maxima. So: the app's likelihood at
+//          metafor's solution must equal metafor's, the app must find one at least as high, and the
+//          estimates are compared (in units of the SE, tolerance 0.01) if both found the same one.
 //   k = 2  the app gives no prediction interval
 // =============================================================================
 import { readFileSync } from "node:fs";
@@ -19,7 +24,8 @@ import { pathToFileURL } from "node:url";
 import vm from "node:vm";
 import { effectProfiles } from "../../core/profiles.js";
 import { chiSquareQuantile } from "../../core/utils.js";
-import { meta, metaMH, metaPeto, rvePooled, meta3level, eggerTest, beggTest, tesTest, influenceDiagnostics, pUniform, pCurve } from "../../stats/analysis.js";
+import { meta, metaMH, metaPeto, rvePooled, meta3level, eggerTest, beggTest, tesTest, influenceDiagnostics, pUniform, pCurve, veveaHedges, SELECTION_PRESETS,
+  continuousNLL, halfNormalSelModel, negexpSelModel, powerSelModel, betaSelModel } from "../../stats/analysis.js";
 import { metaRegression } from "../../stats/regression.js";
 import { trimFill } from "../../stats/trimfill.js";
 import { permTestSync } from "../../stats/perm.js";
@@ -94,7 +100,18 @@ export function runCrosscheck(log = console.log) {
     }));
 
   log("--- Other analyses, random datasets ---");
+  const selection = {                       // cutpoints, sides, weights, direction
+    ...Object.fromEntries(Object.entries(SELECTION_PRESETS).map(([k, p]) => [k, [p.cuts, p.sides, p.omega, "auto"]])),
+    "custom one-sided": [[0.025, 0.5, 1], 1, [1, 0.6, 1.3], "auto"],
+    "custom two-sided": [[0.05, 0.3, 1], 2, [1, 0.5, 0.2], "auto"],
+  };
   const run = (kind, s) => {
+    if (kind.startsWith("Fixed weights")) {
+      const what = kind.split(", ")[1], { cuts, omega } = SELECTION_PRESETS.severe1;
+      const opposite = [cuts, 1, omega, meta(s, "ML").RE < 0 ? "positive" : "negative"];
+      const r = veveaHedges(s, ...(selection[what] ?? opposite));
+      return { est: r.mu, se: r.se_mu, tau2: r.tau2 };
+    }
     const [name, opt] = kind.split(/[- ](?=[A-Za-z0-9]+$)/);
     if (name === "MH" || kind === "Peto") {
       const m = name === "MH" ? metaMH(s, opt) : metaPeto(s);
@@ -123,9 +140,31 @@ export function runCrosscheck(log = console.log) {
       const s = Array.from({ length: n }, (_, j) => { const r = at(o.data, j); if ("vi" in r) { r.se = Math.sqrt(r.vi); r.w = 1 / r.vi; } if ("cluster" in r) r.cluster = String(r.cluster); return r; });
       const got = run(kind, s);
       for (const [key, r] of Object.entries(o.expected))
-        [].concat(r).forEach((x, j) => chk(`#${i} ${key} ${j}`, [].concat(got[key])[j], x, kind === "Three-level" ? 1e-3 : key === "chi2" ? 1e-4 : 1e-5,   // chi2: metafor cuts its integral over the true effects at ±5τ
-          /^p$|^p_|P$/.test(key) ? 1 : undefined));
+        [].concat(r).forEach((x, j) => chk(`#${i} ${key} ${j}`, [].concat(got[key])[j], x, kind.startsWith("Fixed weights") ? 2e-3 : kind === "Three-level" ? 1e-3 : key === "chi2" ? 1e-4 : 1e-5,   // chi2: metafor cuts its integral over the true effects at ±5τ
+          /^p$|^p_|P$/.test(key) ? 1 : !kind.startsWith("Fixed weights") ? undefined : key === "tau2" ? Math.max(x, 0.1) : o.expected.se));
     }));
+
+  log("--- Continuous selection models ---");
+  const continuous = { halfnorm: halfNormalSelModel, negexp: negexpSelModel, power: powerSelModel, beta: betaSelModel };
+  for (const [type, fit] of Object.entries(continuous)) {
+    let same = 0;
+    const all = ref.selmodel.filter(r => r.type === type);
+    group(`${type}, ${all.length} fits`, chk => all.forEach((r, i) => {
+      const s = r.yi.map((yi, j) => ({ yi, vi: r.vi[j], se: Math.sqrt(r.vi[j]), w: 1 / r.vi[j] }));
+      const sides = r.alt === "two.sided" ? 2 : 1, sign = r.alt === "less" ? -1 : 1;
+      const at = `#${i} ${r.alt}`, constant = s.length / 2 * Math.log(2 * Math.PI);
+      const nll = continuousNLL(r.yi.map(y => sign * y), r.vi, sides, type);
+      chk(`${at} log-likelihood at metafor's solution`, -nll(sign * r.mu, r.tau2, r.shape) - constant, r.ll, 1e-4, 1);
+      const o = fit(s, { sides, direction: sign === 1 ? "positive" : "negative" });
+      chk(`${at} best log-likelihood`, Math.max(o.logLikSel, r.ll), o.logLikSel, 2e-4, 1);
+      if (o.logLikSel - r.ll > 1e-4) return;
+      same++;
+      chk(`${at} mu`, o.mu, r.mu, 1e-2, o.se_mu);
+      chk(`${at} tau2`, o.tau2, r.tau2, 1e-2, Math.max(r.tau2, 0.1));
+      if (r.se !== null) chk(`${at} se`, o.se_mu, r.se, 1e-2);
+    }));
+    log(`       same maximum as metafor: ${same} of ${all.length}`);
+  }
 
   log("--- Permutation test: worker and main thread agree for every estimator ---");
   const src = readFileSync(new URL("../../workers/perm.worker.js", import.meta.url), "utf8");

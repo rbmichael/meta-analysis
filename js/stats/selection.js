@@ -15,7 +15,8 @@
 //   SEL_CUTS_ONE_SIDED
 //   SEL_CUTS_TWO_SIDED
 //   SELECTION_PRESETS
-//   veveaHedges(studies, cuts, sides, fixedOmega)
+//   selectionDirection(studies, direction)
+//   veveaHedges(studies, cuts, sides, fixedOmega, direction)
 //   halfNormalSelModel(studies, opts)
 //   powerSelModel(studies, opts)
 //   negexpSelModel(studies, opts)
@@ -38,10 +39,10 @@
 // sections.js, and report.js in the same commit.
 
 import { meta, logLik, validStudies } from "./analysis.js";
-import { inverseWithRidge, numericalHessian } from "../core/linalg.js";
+import { inverseWithRidge, numericalHessian, cholFactor, cholInverse } from "../core/linalg.js";
 import { normalCDF, normalQuantile, normalSF, normalMills, chiSquareCDF, bisect } from "../core/utils.js";
 import { Z_95, BISECTION_ITERS } from "../core/constants.js";
-import { GL20_X, GL20_W, GH20_X, GH20_W } from "../core/quadrature.js";
+import { GL20_X, GL20_W } from "../core/quadrature.js";
 
 // ================ P-CURVE ANALYSIS ================
 // pCurve(studies)
@@ -395,6 +396,12 @@ export function bfgs(f, x0, opts = {}) {
 //   j=0     :  y ∈ [se_i·z₀,  +∞)           — smallest p-values
 //   j=1..K-2:  y ∈ [se_i·zⱼ,  se_i·zⱼ₋₁)
 //   j=K-1   :  y ∈ (−∞,        se_i·z_{K-2}) — largest p-values
+//
+// Uses normalSF(), not normalCDF(): the latter is off by about 1e-7 and jumps at 0, which the
+// second differences behind the standard errors magnify (SEs could be off by 1% or more).
+// The area is taken from the nearer tail: 1 − 1 would lose small probabilities below the mean.
+const tail = z => z === Infinity ? 0 : z === -Infinity ? 1 : normalSF(z);
+const normalArea = (lo, hi) => Math.max(0, hi < 0 ? tail(-hi) - tail(-lo) : tail(lo) - tail(hi));
 export function selIntervalProbs(mu, totalVar, se_i, zcuts, sides) {
   const K  = zcuts.length;
   const sd = Math.sqrt(totalVar);
@@ -406,7 +413,7 @@ export function selIntervalProbs(mu, totalVar, se_i, zcuts, sides) {
       const hiZ = j === 0   ? Infinity  : (se_i * zcuts[j - 1] - mu) / sd;
       // Lower boundary: −∞ for j=K-1, else se_i·z_j
       const loZ = j === K - 1 ? -Infinity : (se_i * zcuts[j]     - mu) / sd;
-      p[j] = Math.max(0, normalCDF(hiZ) - normalCDF(loZ));
+      p[j] = normalArea(loZ, hiZ);
     }
   } else {
     // Two-sided: p = 2·(1 − Φ(|y/se_i|)).
@@ -414,14 +421,11 @@ export function selIntervalProbs(mu, totalVar, se_i, zcuts, sides) {
     //   j=0:     |y| ∈ [se_i·z_0,    ∞)             — most significant
     //   j=1..K-2:|y| ∈ [se_i·z_j,    se_i·z_{j-1})
     //   j=K-1:   |y| ∈ [0,           se_i·z_{K-2})  — least significant
-    // P(|Y| ∈ [lo, hi)) = P(|Y| ≥ lo) − P(|Y| ≥ hi)
-    //   P(|Y| ≥ a) = Φ((−a−μ)/sd) + 1 − Φ((a−μ)/sd)
+    // Its probability is the area of [lo, hi) plus that of (−hi, −lo].
     for (let j = 0; j < K; j++) {
       const lo = j === K - 1 ? 0       : se_i * zcuts[j];
       const hi = j === 0     ? Infinity : se_i * zcuts[j - 1];
-      const pLo = lo === 0        ? 1 : normalCDF((-lo - mu) / sd) + (1 - normalCDF((lo - mu) / sd));
-      const pHi = hi === Infinity ? 0 : normalCDF((-hi - mu) / sd) + (1 - normalCDF((hi - mu) / sd));
-      p[j] = Math.max(0, pLo - pHi);
+      p[j] = normalArea((lo - mu) / sd, (hi - mu) / sd) + normalArea((lo + mu) / sd, (hi + mu) / sd);
     }
   }
   return p;
@@ -436,8 +440,8 @@ export function selIntervalProbs(mu, totalVar, se_i, zcuts, sides) {
 //   sides: 1 (one-sided) or 2 (two-sided)
 export function selIntervalIdx(yi, se_i, cuts, sides) {
   const pval = sides === 2
-    ? 2 * (1 - normalCDF(Math.abs(yi / se_i)))
-    : 1 - normalCDF(yi / se_i);
+    ? 2 * normalSF(Math.abs(yi / se_i))
+    : normalSF(yi / se_i);
   for (let j = 0; j < cuts.length; j++) {
     if (pval <= cuts[j]) return j;
   }
@@ -501,6 +505,7 @@ export function selectionLogLik(params, yi, vi, cuts, sides = 1) {
 
     // Selection term: log(ω_{j_i}) − log(c_i)
     const j_i = selIntervalIdx(yi[i], se_i, cuts, sides);
+    if (!(probs[j_i] > 0)) return Infinity;
     negLL -= Math.log(omega[j_i]);
     negLL += Math.log(c_i);
   }
@@ -519,521 +524,274 @@ export const SEL_CUTS_ONE_SIDED = [0.025, 0.05, 0.10, 0.25, 0.50, 1.0];
 export const SEL_CUTS_TWO_SIDED = [0.025, 0.05, 0.10, 0.25, 0.50, 1.0];
 
 // =============================================================================
-// SELECTION_PRESETS — named fixed-weight sensitivity presets
+// SELECTION_PRESETS — fixed-weight functions for sensitivity analysis
 // =============================================================================
-// Follows Vevea & Woods (2005) Table 1 and JASP conventions.
-// Each preset specifies a fixed ω vector and the corresponding p-value
-// cutpoints and sidedness.  ω[0] = 1 is the reference interval (most
-// significant); ω[j] < 1 means studies in that interval are under-represented
-// relative to the reference.
+// The four functions in Table 1 of Vevea & Woods (2005, p. 435). The authors call them "merely
+// examples" that "should not be regarded as canonical". Only μ and τ² are estimated.
 //
-// These are used for sensitivity analysis: ω is held fixed, and only μ and τ²
-// are estimated via veveaHedges().  The "1" suffix → one-sided p-values;
-// the "2" suffix → two-sided p-values.
+// The table gives all four on one-tailed p-values with 14 intervals. The two-tailed functions are
+// symmetric around p = .5, so they are written here with two-sided p-values (cutpoints doubled, 7
+// intervals), which is the same model. For one-sided functions the direction of selection is
+// chosen separately, see selectionDirection().
 //
-// Reference cuts for all presets: [0.025, 0.05, 0.10, 0.25, 0.50, 1.0]
-// =============================================================================
+// metafor's help page for selmodel() copies this table with an error: "moderate one-tailed" lacks
+// the .90 for p = .05–.10, which moves the later weights up one row. The printed table is right:
+// it reproduces the paper's Table 3 and the help page does not. See docs/benchmark-data.md.
+const VW_CUTS_ONE = [0.005, 0.01, 0.05, 0.10, 0.25, 0.35, 0.50, 0.65, 0.75, 0.90, 0.95, 0.99, 0.995, 1.0];
+const VW_CUTS_TWO = [0.01, 0.02, 0.10, 0.20, 0.50, 0.70, 1.0];
 export const SELECTION_PRESETS = {
-  // ---- One-sided ----
-  mild1: {
-    label:  "Mild (one-sided)",
-    sides:  1,
-    cuts:   [0.025, 0.05, 0.10, 0.25, 0.50, 1.0],
-    omega:  [1, 1, 0.75, 0.75, 0.5, 0.25],
-  },
-  moderate1: {
-    label:  "Moderate (one-sided)",
-    sides:  1,
-    cuts:   [0.025, 0.05, 0.10, 0.25, 0.50, 1.0],
-    omega:  [1, 0.9, 0.5, 0.3, 0.2, 0.1],
-  },
-  severe1: {
-    label:  "Severe (one-sided)",
-    sides:  1,
-    cuts:   [0.025, 0.05, 0.10, 0.25, 0.50, 1.0],
-    omega:  [1, 0.5, 0.1, 0.1, 0.05, 0.01],
-  },
-  // ---- Two-sided ----
-  mild2: {
-    label:  "Mild (two-sided)",
-    sides:  2,
-    cuts:   [0.025, 0.05, 0.10, 0.25, 0.50, 1.0],
-    omega:  [1, 1, 0.75, 0.75, 0.5, 0.25],
-  },
-  moderate2: {
-    label:  "Moderate (two-sided)",
-    sides:  2,
-    cuts:   [0.025, 0.05, 0.10, 0.25, 0.50, 1.0],
-    omega:  [1, 0.9, 0.5, 0.3, 0.2, 0.1],
-  },
+  moderate1: { label: "Moderate (one-sided)", sides: 1, cuts: VW_CUTS_ONE,
+    omega: [1, 0.99, 0.95, 0.90, 0.80, 0.75, 0.65, 0.60, 0.55, 0.50, 0.50, 0.50, 0.50, 0.50] },
+  severe1:   { label: "Severe (one-sided)",   sides: 1, cuts: VW_CUTS_ONE,
+    omega: [1, 0.99, 0.90, 0.75, 0.60, 0.50, 0.40, 0.35, 0.30, 0.25, 0.10, 0.10, 0.10, 0.10] },
+  moderate2: { label: "Moderate (two-sided)", sides: 2, cuts: VW_CUTS_TWO,
+    omega: [1, 0.99, 0.95, 0.90, 0.80, 0.75, 0.60] },
+  severe2:   { label: "Severe (two-sided)",   sides: 2, cuts: VW_CUTS_TWO,
+    omega: [1, 0.99, 0.90, 0.75, 0.60, 0.50, 0.25] },
 };
 
-
-// GL20_X/GL20_W and GH20_X/GH20_W imported from quadrature.js (single source of truth).
-const _SQRT_PI = Math.sqrt(Math.PI);
-
-// continuousNormConst — normalising constant for a continuous weight function.
-// Computes A_i = ∫ wFn(p(y)) · φ((y−μ)/σᵢ)/σᵢ dy via 20-point GH quadrature.
+// =============================================================================
+// Direction of one-sided selection
+// =============================================================================
+// One-sided p-values are small for effects in one direction only, so the models need to know which
+// direction is favoured (metafor: alternative = "greater" or "less").
 //
-//   p(y) = 1 − Φ(y/seᵢ)         when sides = 1 (one-sided)
-//   p(y) = 2·(1 − Φ(|y|/seᵢ))   when sides = 2 (two-sided)
+//   "positive" | "negative"  as given
+//   "auto"                   the sign of the unadjusted ML estimate (positive if exactly 0)
 //
-// Returns a positive scalar (≈ E[w(p(Y_i)) | μ, τ²+vᵢ]).
-function continuousNormConst(mu, tau2, vi, wFn, sides) {
-  const sigma_i = Math.sqrt(vi + tau2);
-  const se_i    = Math.sqrt(vi);
-  let sum = 0;
-  for (let j = 0; j < 20; j++) {
-    const y = mu + GH20_X[j] * Math.SQRT2 * sigma_i;
-    const p = sides === 2
-      ? 2 * (1 - normalCDF(Math.abs(y) / se_i))
-      : 1 - normalCDF(y / se_i);
-    sum += GH20_W[j] * wFn(p);
-  }
-  return sum / _SQRT_PI;
+// Returns 1 or −1.
+export function selectionDirection(studies, direction = "auto") {
+  if (direction === "positive") return 1;
+  if (direction === "negative") return -1;
+  return meta(validStudies(studies), "ML").RE < 0 ? -1 : 1;
 }
 
-// betaNormConst — normalising constant for the beta weight w(p;a,b)=p^(a−1)·(1−p)^(b−1).
-//
-// Two-sided case: the integrand has an integrable singularity at y=0 (p→1,
-// (1−p)^(b−1)→∞ when b<1).  Near y=0: (1−p) ≈ K·y, p ≈ 1 with K=√(2/π)/seᵢ,
-// so the integrand behaves like (K·y)^(b−1)·φ(0;μ,σ), and
-//   ∫_0^ε (K·y)^(b−1) dy  = K^(b−1)·ε^b / b  → ∞  as b→0.
-// GL-20 on [0, δ] places its closest node at y ≈ 0.003·δ — too far from y=0
-// when b is small, so it misses the spike and computes A_i ≈ 0 instead of ∞.
-//
-// Fix: compute ±[0, ε] analytically via the incomplete beta series
-//   ∫_0^ε p^{a−1}·(1−p)^{b−1}·φ(y;μ,σ) dy  ≈  φ(0;μ,σ)/K · B_inc(K·ε; b, a)
-//   B_inc(x; p, q) = ∫_0^x t^{p−1}·(1−t)^{q−1} dt
-//                  = Σ_{k=0}^∞ (−1)^k·C(q−1,k)·x^{p+k}/(p+k)
-// then use GL-20 on [ε, δ] and the outer pieces where the integrand is smooth.
-// pval_min: lower bound for p-value clamping (1e-5 for beta to match metafor, 1e-15 otherwise)
-function betaNormConst(mu, tau2, vi, a, b, sides, pval_min = 1e-5) {
-  const sigma_i  = Math.sqrt(vi + tau2);
-  const se_i     = Math.sqrt(vi);
-  const inv_norm = 1 / (sigma_i * Math.SQRT2 * Math.sqrt(Math.PI));
-
-  function integrand(y) {
-    const p  = sides === 2
-      ? 2 * (1 - normalCDF(Math.abs(y) / se_i))
-      : 1 - normalCDF(y / se_i);
-    const pc = Math.max(pval_min, Math.min(1 - pval_min, p));
-    const w  = Math.pow(pc, a - 1) * Math.pow(1 - pc, b - 1);
-    if (!isFinite(w)) return 0;
-    const z  = (y - mu) / sigma_i;
-    return w * Math.exp(-0.5 * z * z) * inv_norm;
-  }
-
-  function glIntegral(lo, hi) {
-    const mid  = 0.5 * (lo + hi);
-    const half = 0.5 * (hi - lo);
-    let s = 0;
-    for (let j = 0; j < 20; j++) s += GL20_W[j] * integrand(mid + half * GL20_X[j]);
-    return s * half;
-  }
-
-  const y_lo = mu - 8 * sigma_i;
-  const y_hi = mu + 8 * sigma_i;
-
-  if (sides !== 2) {
-    return glIntegral(y_lo, y_hi);
-  }
-
-  // Analytical piece for ±[0, ε], ε = seᵢ/10.
-  // K·ε = √(2/π)/10 ≈ 0.0798 — a universal constant independent of seᵢ.
-  // Error of linear approximation (1−p) ≈ K·y at y=ε: < 0.3%.
-  const eps   = se_i / 10;
-  const delta = 6 * se_i;
-  const K     = Math.sqrt(2 / Math.PI) / se_i;
-  const x_inc = K * eps;     // ≈ 0.0798
-  const D0    = Math.exp(-0.5 * (mu / sigma_i) ** 2) * inv_norm;  // φ(0; μ, σᵢ)/σᵢ
-
-  // Incomplete beta series: B_inc(x; b, a) = Σ_{k≥0} (−1)^k·C(a−1,k)·x^{b+k}/(b+k)
-  let B_inc = 0, coeff = 1;
-  for (let k = 0; k < 80; k++) {
-    const contrib = Math.pow(x_inc, b + k) / (b + k);
-    B_inc += (k % 2 === 0 ? 1 : -1) * coeff * contrib;
-    const next = coeff * (a - 1 - k) / (k + 1);
-    if (!isFinite(next) || Math.abs(next * Math.pow(x_inc, b + k + 1)) < 1e-14 * Math.abs(B_inc) + 1e-300) break;
-    coeff = next;
-  }
-  if (!isFinite(B_inc) || B_inc < 0) B_inc = 0;
-
-  // Factor 2: both positive and negative halves are symmetric in |y|.
-  const analytical = 2 * D0 / K * B_inc;
-
-  // GL-20 on [ε, δ] and [−δ, −ε] (smooth, singularity not reached) plus outer pieces.
-  let numerical = 0;
-  if (delta > eps) numerical += glIntegral(eps, delta) + glIntegral(-delta, -eps);
-  if (y_lo < -delta) numerical += glIntegral(y_lo, -delta);
-  if (y_hi >  delta) numerical += glIntegral(delta, y_hi);
-
-  return analytical + numerical;
-}
-
-// Upper bound on log-scale shape parameters for continuous selection models.
-// Matches metafor selmodel() which constrains δ ≤ exp(100) ≈ 2.7×10^43.
-// Beyond this the weight function collapses to a step function, the Hessian
-// becomes ill-conditioned, and the asymptotic theory for the LRT breaks down.
-// The soft-wall is applied inside makeWFn and extractShapeParams: any logδ > 100
-// evaluates identically to logδ = 100, so BFGS sees zero gradient there and stops.
-const SEL_MAX_LOG_SHAPE = 100;
-
-// =============================================================================
-// _fitContinuousSelModel — shared BFGS/Hessian/LRT engine for all four
-// continuous selection models (halfnorm, power, negexp, beta).
-//
-//   makeWFn(logShapes) → { w, normConst }
-//     logShapes: log-scale shape params from result.x.slice(2).
-//     w(p):                weight function — must be positive for observed pvals.
-//     normConst(mu, tau2, vi_i): normalising constant E[w(p(Y))|mu, tau2, vi_i].
-//
-//   initGrid: array of initial log-shape vectors, e.g. [[ld0], [ld1], ...]
-//   lrtDf: degrees of freedom for the LRT (1 for 1-param models, 2 for beta)
-//   pvalMin: p-value floor for clamping observed p-values (1e-15 or 1e-5 for beta)
-//
-//   extractShapeParams(logShapeFits, getSE) → object with named shape params.
-// =============================================================================
-function _fitContinuousSelModel({ studies, sides, weightFn, makeWFn, initGrid, lrtDf, pvalMin, extractShapeParams }) {
-  const valid = validStudies(studies);
-  const k     = valid.length;
-  if (k < 4) return { error: "insufficient_k", k, minK: 4, weightFn };
-
-  const yi = valid.map(s => s.yi);
-  const vi = valid.map(s => s.vi);
-  const mUnsel      = meta(valid, "ML");
-  const logLikUnsel = logLik(valid, mUnsel.RE, mUnsel.tau2);
-
-  const pvals = yi.map((y, i) => {
-    const se_i = Math.sqrt(vi[i]);
-    const p    = sides === 2
-      ? 2 * (1 - normalCDF(Math.abs(y) / se_i))
-      : 1 - normalCDF(y / se_i);
-    return Math.max(pvalMin, Math.min(1 - pvalMin, p));
-  });
-
-  function nLL(params) {
-    const mu   = params[0];
-    const tau2 = Math.exp(params[1]);
-    const { w, normConst } = makeWFn(params.slice(2));
-    let ll = 0;
-    for (let i = 0; i < k; i++) {
-      const totalVar = vi[i] + tau2;
-      ll += 0.5 * (Math.log(totalVar) + (yi[i] - mu) ** 2 / totalVar);
-      const wi = w(pvals[i]);
-      if (!(wi > 0)) return Infinity;
-      ll -= Math.log(wi);
-      const c_i = normConst(mu, tau2, vi[i]);
-      if (!(c_i > 0) || !isFinite(c_i)) return Infinity;
-      ll += Math.log(c_i);
-    }
-    return ll;
-  }
-
-  const mu0  = mUnsel.RE;
-  const rho0 = Math.log(Math.max(mUnsel.tau2, 1e-9));
-  let result = null;
-  for (const init of initGrid) {
-    const r = bfgs(nLL, [mu0, rho0, ...init]);
-    if (result === null || r.fval < result.fval) result = r;
-  }
-
-  const [mu_fit, rho_fit, ...logShapeFits] = result.x;
-  const mu   = mu_fit;
-  const tau2 = Math.exp(rho_fit);
-  const logLikSel = -result.fval;
-
-  const hess = numericalHessian(nLL, result.x, result.fval);
-  const inv  = inverseWithRidge(hess);
-
-  function getSE(j) {
-    if (inv !== null && inv[j][j] > 0) return Math.sqrt(inv[j][j]);
-    return hess[j][j] > 0 ? 1 / Math.sqrt(hess[j][j]) : NaN;
-  }
-
-  const se_mu   = getSE(0);
-  const se_rho  = getSE(1);
-  const se_tau2 = isFinite(se_rho) ? tau2 * se_rho : NaN;
-
-  const zval_mu = mu / se_mu;
-  const pval_mu = 2 * (1 - normalCDF(Math.abs(zval_mu)));
-  const ci_mu   = [mu - Z_95 * se_mu, mu + Z_95 * se_mu];
-
-  const lrt_stat = 2 * (logLikSel - logLikUnsel);
-  const lrt_p    = lrt_stat > 0 ? 1 - chiSquareCDF(lrt_stat, lrtDf) : 1;
-
-  const _log2pi = Math.log(2 * Math.PI);
+// Runs fit(studies), which assumes that positive effects are favoured. For the negative direction
+// the effects are mirrored before the fit and the results mirrored back. Adds `direction` to the
+// result: 1, −1, or null for two-sided p-values, where it has no meaning.
+function fitInDirection(studies, sides, direction, fit) {
+  if (sides === 2) return { ...fit(studies), direction: null };
+  const dir = selectionDirection(studies, direction);
+  if (dir === 1) return { ...fit(studies), direction: 1 };
+  const r = fit(studies.map(s => ({ ...s, yi: -s.yi })));
+  if (r.error) return { ...r, direction: -1 };
   return {
-    mu, se_mu, zval_mu, pval_mu, ci_mu,
-    tau2, se_tau2,
-    ...extractShapeParams(logShapeFits, getSE),
-    logLikSel:   logLikSel   - k * 0.5 * _log2pi,
-    logLikUnsel: logLikUnsel - k * 0.5 * _log2pi,
-    LRT: lrt_stat, LRTdf: lrtDf, LRTp: lrt_p,
-    RE_unsel:     mUnsel.RE,
-    tau2_unsel:   mUnsel.tau2,
-    ciLow_unsel:  mUnsel.ciLow,
-    ciHigh_unsel: mUnsel.ciHigh,
-    converged: result.converged,
-    iters:     result.iters,
-    convergence: { converged: result.converged, iters: result.iters, maxIters: 500,
-                   reason: result.converged ? null : 'max_iters', source: 'bfgs_' + weightFn },
-    k, sides,
-    weightFn,
+    ...r, direction: -1,
+    mu: -r.mu, zval_mu: -r.zval_mu, ci_mu: [-r.ci_mu[1], -r.ci_mu[0]],
+    RE_unsel: -r.RE_unsel, ciLow_unsel: -r.ciHigh_unsel, ciHigh_unsel: -r.ciLow_unsel,
   };
 }
 
 // =============================================================================
-// HALF-NORMAL SELECTION MODEL
+// CONTINUOUS SELECTION MODELS (half-normal, power, negative exponential, beta)
 // =============================================================================
-// halfNormalSelModel(studies, opts)
+// Study i is observed with probability proportional to w(p_i):
 //
-// Fits a continuous selection model with a half-normal-inspired weight function:
-//   w(p; δ) = Φ(Φ⁻¹(1−p) · δ),   δ ≥ 0
+//   halfnorm   w(p; δ) = exp(−δ·p²)                 δ ≥ 0
+//   negexp     w(p; δ) = exp(−δ·p)                  δ ≥ 0
+//   power      w(p; δ) = (1 − p)^δ                  δ ≥ 0
+//   beta       w(p; a, b) = p^(a−1) · (1 − p)^(b−1)  a, b > 0
 //
-// p is the one- or two-sided p-value of the observed effect.
-// z_p = Φ⁻¹(1−p) is the standard normal quantile (z-statistic for one-sided p).
+// Same functions, bounds and p-value limits as metafor selmodel(). Half-normal and negative
+// exponential: Preston, Ashby & Smyth (2004); beta: Citkowicz & Vevea (2017); power: metafor.
+// δ = 0, or a = b = 1, means no selection.
 //
-// Interpretation:
-//   δ = 0   → w = Φ(0) = 0.5 for all p; after normalising, weights are equal
-//              (no selection; selection terms cancel, reduces to unweighted RE)
-//   δ > 0   → smaller p → larger z_p → Φ(z_p·δ) → 1  (significant results preferred)
-//   δ → ∞   → sharp threshold at p = 0.5 (only studies with p < 0.5 selected)
-//
-// This formulation is monotone decreasing in p: most significant studies (p→0)
-// always have the highest selection weight (w→1), giving positive publication bias
-// when δ > 0.
-//
-// BFGS is run over [μ, log(τ²+ε), log(δ+ε)] to enforce δ ≥ 0.
-//
-// NOTE: The exact formula may differ from metafor selmodel(type="halfnorm").
-// Cross-validate with generate.R block HN-1 and adjust if needed.
-//
-// Parameters estimated:
-//   μ   — pooled mean
-//   τ²  — between-study variance
-//   δ   — selection parameter (unrestricted)
-//
-// BFGS is run over [μ, log(τ²+ε), δ]; SEs from numerical Hessian (delta method).
-// LRT compares the selection model vs. the unweighted ML model (df = 1).
-//
-// Arguments:
-//   studies — array of { yi, vi } objects (invalid rows silently dropped)
-//   opts    — { sides: 1|2 (default 1) }
-//
-// Returns:
-//   mu, se_mu, zval_mu, pval_mu, ci_mu   — pooled estimate with inference
-//   tau2, se_tau2                          — between-study variance
-//   delta, se_delta                        — selection parameter
-//   logLikSel, logLikUnsel                 — log-likelihoods
-//   LRT, LRTdf, LRTp                       — likelihood ratio test (df = 1)
-//   RE_unsel, tau2_unsel, ciLow_unsel, ciHigh_unsel
-//   converged, iters, k, sides, weightFn: "halfnorm"
-//   error: "insufficient_k" if k < 4
-export function halfNormalSelModel(studies, opts = {}) {
-  const sides   = opts.sides ?? 1;
-  const pvalMin = 1e-15;
-  return _fitContinuousSelModel({
-    studies, sides,
-    weightFn: "halfnorm",
-    pvalMin,
-    makeWFn: ([logDelta]) => {
-      const delta = Math.exp(Math.min(logDelta, SEL_MAX_LOG_SHAPE));
-      const w = p => {
-        const pc = Math.max(pvalMin, Math.min(1 - pvalMin, p));
-        return normalCDF(normalQuantile(1 - pc) * delta);
-      };
-      return { w, normConst: (mu, tau2, vi) => continuousNormConst(mu, tau2, vi, w, sides) };
-    },
-    initGrid:           [[Math.log(1e-3)], [Math.log(0.5)], [Math.log(1.0)], [Math.log(2.0)]],
-    lrtDf:              1,
-    extractShapeParams: ([logDelta], getSE) => {
-      const delta = Math.exp(Math.min(logDelta, SEL_MAX_LOG_SHAPE));
-      const se_logDelta = getSE(2);
-      return { delta, se_delta: isFinite(se_logDelta) ? delta * se_logDelta : NaN };
-    },
-  });
+//   logW(shapes, q, j)  log weight at p-value j of q = { p, lp = log p, lq = log(1 − p) }
+//   starts      starting values on the log scale
+//   pMin        p-values are kept within [pMin, 1 − pMin], where the function can reach 0 or ∞
+
+const SEL_SHAPE_MAX = 100;
+const DELTA_STARTS  = [0.1, 0.5, 1, 2, 5, 25].map(d => [Math.log(d)]);
+const CONTINUOUS_MODELS = {
+  halfnorm: { pMin: 0,    logW: ([d], q, j) => -d * q.p[j] ** 2, starts: DELTA_STARTS },
+  negexp:   { pMin: 0,    logW: ([d], q, j) => -d * q.p[j],      starts: DELTA_STARTS },
+  power:    { pMin: 1e-5, logW: ([d], q, j) => d * q.lq[j],      starts: DELTA_STARTS },
+  beta:     { pMin: 1e-5, logW: ([a, b], q, j) => (a - 1) * q.lp[j] + (b - 1) * q.lq[j],
+              starts: [0.05, 0.4, 1, 2, 6].flatMap(a => [0.05, 0.4, 1, 2, 6].map(b => [a, b])).map(s => s.map(Math.log)) },
+};
+
+// p, log p and log(1 − p) for each z = y/se
+function pValuesAt(z, sides, pMin) {
+  const clamp = x => Math.min(Math.max(x, pMin), 1 - pMin);
+  const p = [], lp = [], lq = [];
+  for (const zi of z) {
+    const upper = sides === 2 ? 2 * normalSF(Math.abs(zi)) : normalSF(zi);
+    const lower = sides === 2 ? 1 - upper : normalSF(-zi);      // 1 − p without rounding error
+    p.push(clamp(upper));
+    lp.push(Math.log(clamp(upper)));
+    lq.push(Math.log(clamp(lower)));
+  }
+  return { p, lp, lq };
 }
 
-// =============================================================================
-// POWER SELECTION MODEL
-// =============================================================================
-// powerSelModel(studies, opts)
-//
-// Fits a continuous selection model with a power weight function:
-//   w(p; δ) = (1 − p)^δ,   δ ≥ 0
-//
-// Interpretation:
-//   δ = 0   → w = 1 for all p; no selection (reduces to unweighted RE)
-//   δ > 0   → smaller p → larger (1−p) → higher selection weight
-//
-// BFGS is run over [μ, log(τ²+ε), log(δ+ε)] to enforce δ ≥ 0.
-// LRT compares the selection model vs. the unweighted ML model (df = 1).
-//
-// Arguments:
-//   studies — array of { yi, vi } objects (invalid rows silently dropped)
-//   opts    — { sides: 1|2 (default 1) }
-//
-// Returns:
-//   mu, se_mu, zval_mu, pval_mu, ci_mu   — pooled estimate with inference
-//   tau2, se_tau2                          — between-study variance
-//   delta, se_delta                        — selection parameter
-//   logLikSel, logLikUnsel                 — log-likelihoods
-//   LRT, LRTdf, LRTp                       — likelihood ratio test (df = 1)
-//   RE_unsel, tau2_unsel, ciLow_unsel, ciHigh_unsel
-//   converged, iters, k, sides, weightFn: "power"
-//   error: "insufficient_k" if k < 4
-export function powerSelModel(studies, opts = {}) {
-  const sides   = opts.sides ?? 1;
-  const pvalMin = 1e-15;
-  return _fitContinuousSelModel({
-    studies, sides,
-    weightFn: "power",
-    pvalMin,
-    makeWFn: ([logDelta]) => {
-      const delta = Math.exp(Math.min(logDelta, SEL_MAX_LOG_SHAPE));
-      const w = p => {
-        const pc = Math.max(pvalMin, Math.min(1 - pvalMin, p));
-        return Math.pow(1 - pc, delta);
-      };
-      return { w, normConst: (mu, tau2, vi) => continuousNormConst(mu, tau2, vi, w, sides) };
-    },
-    initGrid:           [[Math.log(1e-3)], [Math.log(0.5)], [Math.log(1.0)], [Math.log(2.0)]],
-    lrtDf:              1,
-    extractShapeParams: ([logDelta], getSE) => {
-      const delta = Math.exp(Math.min(logDelta, SEL_MAX_LOG_SHAPE));
-      const se_logDelta = getSE(2);
-      return { delta, se_delta: isFinite(se_logDelta) ? delta * se_logDelta : NaN };
-    },
-  });
+// Gauss-Legendre nodes for E[w(p(Z))], Z = Y/se ~ N(μ/se, 1 + τ²/v).
+// w depends on z only, so one set of nodes serves all studies. It covers lo ≤ |z| ≤ hi; w is
+// constant below lo (two-sided only) and above hi, where the normal tail areas are used instead.
+// Panels are 2 wide. Near z = 0 the two-sided beta function behaves as |z|^(b−1), so there each
+// panel ends at 4 times its start.
+function selectionNodes(sides, pMin) {
+  const hi = pMin > 0 ? -normalQuantile(pMin / sides) : 8.3;       // p < 1e-16 beyond 8.3
+  const lo = sides === 2 && pMin > 0 ? normalQuantile(0.5 + pMin / 2) : 0;
+  const edges = [sides === 2 ? lo : -hi];
+  while (edges.at(-1) < hi) {
+    const last = edges.at(-1);
+    edges.push(Math.min(hi, lo > 0 && last < 2 / 3 ? 4 * last : last + 2));
+  }
+  const z = [], wt = [];
+  for (let e = 1; e < edges.length; e++) {
+    const mid = (edges[e] + edges[e - 1]) / 2, half = (edges[e] - edges[e - 1]) / 2;
+    GL20_X.forEach((x, j) => { z.push(mid + half * x); wt.push(half * GL20_W[j] / Math.sqrt(2 * Math.PI)); });
+  }
+  return { z, wt, lo, hi, q: pValuesAt([...z, hi, sides === 2 ? 0 : -hi], sides, pMin) };
 }
 
-// =============================================================================
-// NEGATIVE EXPONENTIAL SELECTION MODEL
-// =============================================================================
-// negexpSelModel(studies, opts)
-//
-// Fits a continuous selection model with a negative exponential weight function:
-//   w(p; δ) = exp(−δ · p),   δ ≥ 0
-//
-// Interpretation:
-//   δ = 0   → w = 1 for all p; no selection (reduces to unweighted RE)
-//   δ > 0   → smaller p → smaller −δ·p → exp closer to 1 → higher weight
-//
-// BFGS is run over [μ, log(τ²+ε), log(δ+ε)] to enforce δ ≥ 0.
-// LRT compares the selection model vs. the unweighted ML model (df = 1).
-//
-// Arguments:
-//   studies — array of { yi, vi } objects (invalid rows silently dropped)
-//   opts    — { sides: 1|2 (default 1) }
-//
-// Returns:
-//   mu, se_mu, zval_mu, pval_mu, ci_mu   — pooled estimate with inference
-//   tau2, se_tau2                          — between-study variance
-//   delta, se_delta                        — selection parameter
-//   logLikSel, logLikUnsel                 — log-likelihoods
-//   LRT, LRTdf, LRTp                       — likelihood ratio test (df = 1)
-//   RE_unsel, tau2_unsel, ciLow_unsel, ciHigh_unsel
-//   converged, iters, k, sides, weightFn: "negexp"
-//   error: "insufficient_k" if k < 4
-export function negexpSelModel(studies, opts = {}) {
-  const sides   = opts.sides ?? 1;
-  const pvalMin = 1e-15;
-  return _fitContinuousSelModel({
-    studies, sides,
-    weightFn: "negexp",
-    pvalMin,
-    makeWFn: ([logDelta]) => {
-      const delta = Math.exp(Math.min(logDelta, SEL_MAX_LOG_SHAPE));
-      const w = p => {
-        const pc = Math.max(pvalMin, Math.min(1 - pvalMin, p));
-        return Math.exp(-delta * pc);
-      };
-      return { w, normConst: (mu, tau2, vi) => continuousNormConst(mu, tau2, vi, w, sides) };
-    },
-    initGrid:           [[Math.log(1e-3)], [Math.log(0.5)], [Math.log(1.0)], [Math.log(2.0)]],
-    lrtDf:              1,
-    extractShapeParams: ([logDelta], getSE) => {
-      const delta = Math.exp(Math.min(logDelta, SEL_MAX_LOG_SHAPE));
-      const se_logDelta = getSE(2);
-      return { delta, se_delta: isFinite(se_logDelta) ? delta * se_logDelta : NaN };
-    },
-  });
+// Returns shapes → { logMax, mean(μ/se, sd) }: E[w] = exp(logMax) · mean. Scaling by the largest
+// weight prevents overflow.
+function selectionMean(model, sides) {
+  const { z, wt, lo, hi, q } = selectionNodes(sides, model.pMin);
+  const n = z.length;
+  return shapes => {
+    const logW = q.p.map((_, j) => model.logW(shapes, q, j));
+    const logMax = Math.max(...logW);
+    const w = logW.map((l, j) => Math.exp(l - logMax) * (j < n ? wt[j] : 1));
+    const mean = (m, sd) => {
+      let sum = 0;
+      for (let j = 0; j < n; j++) {
+        const u = (z[j] - m) / sd;
+        sum += w[j] * Math.exp(-u * u / 2);
+        if (sides === 2) { const v = (z[j] + m) / sd; sum += w[j] * Math.exp(-v * v / 2); }
+      }
+      const above = normalSF((hi - m) / sd), below = normalSF((hi + m) / sd);
+      return sum / sd + (sides === 2
+        ? w[n] * (above + below) + (lo > 0 ? w[n + 1] * (normalSF((-lo - m) / sd) - normalSF((lo - m) / sd)) : 0)
+        : w[n] * above + w[n + 1] * below);
+    };
+    return { logMax, mean };
+  };
 }
 
-// =============================================================================
-// BETA SELECTION MODEL
-// =============================================================================
-// betaSelModel(studies, opts)
-//
-// Fits a continuous selection model with an unnormalised beta density weight:
-//   w(p; a, b) = p^(a−1) · (1−p)^(b−1),   a > 0, b > 0
-//
-// Interpretation:
-//   a = 1, b = 1   → w = 1 for all p; no selection (reduces to unweighted RE)
-//   a = 1, b > 1   → smaller p preferred (typical publication bias)
-//   a < 1, b = 1   → larger p preferred (rare/perverse selection)
-//   Most flexible shape among the four continuous weight models.
-//
-// BFGS is run over [μ, log(τ²+ε), log(a), log(b)] to enforce a, b > 0.
-// LRT compares the selection model vs. the unweighted ML model (df = 2).
-//
-// Arguments:
-//   studies — array of { yi, vi } objects (invalid rows silently dropped)
-//   opts    — { sides: 1|2 (default 1) }
-//
-// Returns:
-//   mu, se_mu, zval_mu, pval_mu, ci_mu   — pooled estimate with inference
-//   tau2, se_tau2                          — between-study variance
-//   a, se_a, b, se_b                       — beta shape parameters
-//   logLikSel, logLikUnsel                 — log-likelihoods
-//   LRT, LRTdf, LRTp                       — likelihood ratio test (df = 2)
-//   RE_unsel, tau2_unsel, ciLow_unsel, ciHigh_unsel
-//   converged, iters, k, sides, weightFn: "beta"
-//   error: "insufficient_k" if k < 4
-export function betaSelModel(studies, opts = {}) {
-  const sides   = opts.sides ?? 1;
-  // pvalMin=1e-5: clamp both observed pvals and the normConst integral.
-  // Matches metafor's behavior — prevents degenerate a < 0.1 solutions when
-  // some studies have extreme p-values (< 1e-5 in double precision).
-  const pvalMin = 1e-5;
-  return _fitContinuousSelModel({
-    studies, sides,
-    weightFn: "beta",
-    pvalMin,
-    makeWFn: ([logA, logB]) => {
-      const a = Math.exp(Math.min(logA, SEL_MAX_LOG_SHAPE));
-      const b = Math.exp(Math.min(logB, SEL_MAX_LOG_SHAPE));
-      const w = p => {
-        const pc = Math.max(pvalMin, Math.min(1 - pvalMin, p));
-        return Math.pow(pc, a - 1) * Math.pow(1 - pc, b - 1);
-      };
-      return { w, normConst: (mu, tau2, vi) => betaNormConst(mu, tau2, vi, a, b, sides, pvalMin) };
-    },
-    // Multi-start: (log a, log b) pairs covering b<1 (near-null) and b>1 (pub bias)
-    initGrid: [
-      [0,              0              ],  // a=1, b=1 — uniform
-      [0,              Math.log(2)    ],  // a=1, b=2 — mild selection
-      [0,              Math.log(4)    ],  // a=1, b=4 — strong selection
-      [Math.log(0.5),  Math.log(2)    ],  // a=0.5, b=2
-      [0,              Math.log(0.75) ],  // a=1, b=0.75 — typical near-null
-      [Math.log(1.2),  Math.log(0.75) ],  // a=1.2, b=0.75
-      [Math.log(0.8),  Math.log(0.8)  ],  // a=0.8, b=0.8
-      [0,              Math.log(0.5)  ],  // a=1, b=0.5
-    ],
-    lrtDf: 2,
-    extractShapeParams: ([logA, logB], getSE) => {
-      const a = Math.exp(Math.min(logA, SEL_MAX_LOG_SHAPE));
-      const b = Math.exp(Math.min(logB, SEL_MAX_LOG_SHAPE));
-      const se_logA = getSE(2);
-      const se_logB = getSE(3);
-      return {
-        a, se_a: isFinite(se_logA) ? a * se_logA : NaN,
-        b, se_b: isFinite(se_logB) ? b * se_logB : NaN,
-      };
-    },
-  });
+// Negative log-likelihood without the constant k/2·log(2π), as a function of μ, τ² and the
+// shape parameters on their natural scale.
+export function continuousNLL(yi, vi, sides, weightFn) {
+  const model = CONTINUOUS_MODELS[weightFn];
+  const se    = vi.map(Math.sqrt);
+  const obs   = pValuesAt(yi.map((y, i) => y / se[i]), sides, model.pMin);
+  const expectedWeight = selectionMean(model, sides);
+  return (mu, tau2, shapes) => {
+    const { logMax, mean } = expectedWeight(shapes);
+    let nll = 0;
+    for (let i = 0; i < yi.length; i++) {
+      const total = vi[i] + tau2;
+      nll += 0.5 * (Math.log(total) + (yi[i] - mu) ** 2 / total)
+           - (model.logW(shapes, obs, i) - logMax) + Math.log(mean(mu / se[i], Math.sqrt(total / vi[i])));
+    }
+    return Number.isFinite(nll) ? nll : Infinity;      // −∞ or NaN: the integral underflowed far from the data
+  };
 }
+
+function continuousSelModel(studies, weightFn, { sides = 1, direction = "positive" } = {}) {
+  return fitInDirection(studies, sides, direction, d => fitContinuousPositive(d, sides, weightFn));
+}
+
+function fitContinuousPositive(studies, sides, weightFn) {
+  const valid = validStudies(studies);
+  const k     = valid.length;
+  if (k < 4) return { error: "insufficient_k", k, minK: 4, weightFn };
+
+  const yi = valid.map(s => s.yi), vi = valid.map(s => s.vi);
+  const mUnsel      = meta(valid, "ML");
+  const logLikUnsel = logLik(valid, mUnsel.RE, mUnsel.tau2);
+  const nll    = continuousNLL(yi, vi, sides, weightFn);
+  const model  = CONTINUOUS_MODELS[weightFn];
+  const isBeta = weightFn === "beta";
+
+  // Optimise [(μ − μ₀)/se₀, log τ², log shapes]. τ² must not start at 0, where log τ² has no slope.
+  const mu0 = mUnsel.RE, se0 = mUnsel.seRE;
+  const minV = Math.min(...vi);
+  const shapesAt = logs => logs.map(l => Math.min(SEL_SHAPE_MAX, Math.max(isBeta ? 1e-5 : 0, Math.exp(l))));
+  const objective = x => nll(mu0 + se0 * x[0], Math.exp(x[1]), shapesAt(x.slice(2)));
+  // The likelihood can have several maxima, some far from μ₀. So evaluate it on a coarse grid of μ and τ²
+  // for each starting shape, and start the optimiser from the best grid points.
+  const meanV = vi.reduce((a, v) => a + v, 0) / k;
+  const unit  = Math.sqrt(mUnsel.tau2 + meanV) / se0;
+  const best  = model.starts.map(shape => {
+    let top = { fval: Infinity, x: [0, Math.log(mUnsel.tau2 + minV / 10), ...shape] };
+    for (const extra of [minV / 10, meanV, 5 * meanV])
+      for (const m of [-6, -4, -2, -1, 0, 1, 2, 4, 6]) {
+        const x = [m * unit, Math.log(mUnsel.tau2 + extra), ...shape], fval = objective(x);
+        if (fval < top.fval) top = { fval, x };
+      }
+    return top;
+  }).sort((a, b) => a.fval - b.fval).slice(0, 6)
+    .map(start => bfgs(objective, start.x))
+    .reduce((a, b) => b.fval < a.fval ? b : a);
+  let mu = mu0 + se0 * best.x[0], tau2 = Math.exp(best.x[1]), shapes = shapesAt(best.x.slice(2));
+  let logLikSel = -best.fval, converged = best.converged;
+
+  // The optimiser only approaches δ = 0. And δ cannot be estimated if, say, every p is tiny. So take the
+  // model without selection if it fits as well.
+  if (!isBeta && logLikSel <= logLikUnsel + 1e-4) {
+    mu = mu0; tau2 = mUnsel.tau2; shapes = [0]; logLikSel = logLikUnsel; converged = true;
+  }
+
+  // Standard errors: Hessian in μ, log τ² and the shapes on their natural scale (weights are defined
+  // for δ < 0 too, so δ = 0 is no obstacle). As in metafor, a τ² of practically 0 is treated as known.
+  // If that has no inverse, parameters on a bound are treated as known too.
+  const tau2Zero = tau2 < Math.max(Math.min(minV / 10, 1e-4), minV / 1000);
+  const onBound  = shapes.map(s => s >= SEL_SHAPE_MAX || s <= (isBeta ? 1e-5 : 0));
+  const point = [mu, tau2Zero ? tau2 : Math.log(tau2), ...shapes];
+  const steps = [1e-3 * se0, 1e-3, ...shapes.map(s => 1e-3 * Math.max(s, 0.1))];
+  function standardErrors(known) {
+    const free = point.map((_, j) => j).filter(j => !known[j]);
+    const f = y => {
+      const x = point.slice();
+      free.forEach((j, i) => { x[j] = y[i]; });
+      return nll(x[0], tau2Zero ? tau2 : Math.exp(x[1]), x.slice(2));
+    };
+    const L = cholFactor(numericalHessian(f, free.map(j => point[j]), undefined, free.map(j => steps[j])));
+    if (!L) return null;
+    const inv = cholInverse(L), se = point.map(() => NaN);
+    free.forEach((j, i) => { se[j] = Math.sqrt(inv[i][i]); });
+    return se;
+  }
+  const se = standardErrors([false, tau2Zero, ...shapes.map(() => false)])
+          ?? standardErrors([false, tau2Zero, ...onBound])
+          ?? point.map(() => NaN);
+
+  const se_mu = se[0], zval_mu = mu / se_mu;
+  const LRT   = Math.max(0, 2 * (logLikSel - logLikUnsel));
+  const LRTdf = shapes.length;
+  const constant = k * 0.5 * Math.log(2 * Math.PI);
+  return {
+    mu, se_mu, zval_mu,
+    pval_mu: 2 * normalSF(Math.abs(zval_mu)),
+    ci_mu: [mu - Z_95 * se_mu, mu + Z_95 * se_mu],
+    tau2, se_tau2: tau2 * se[1],
+    ...(isBeta ? { a: shapes[0], se_a: se[2], b: shapes[1], se_b: se[3] } : { delta: shapes[0], se_delta: se[2] }),
+    logLikSel:   logLikSel   - constant,
+    logLikUnsel: logLikUnsel - constant,
+    LRT, LRTdf, LRTp: LRT > 0 ? 1 - chiSquareCDF(LRT, LRTdf) : 1,
+    RE_unsel:     mUnsel.RE,
+    tau2_unsel:   mUnsel.tau2,
+    ciLow_unsel:  mUnsel.ciLow,
+    ciHigh_unsel: mUnsel.ciHigh,
+    converged,
+    iters:       best.iters,
+    convergence: { converged, iters: best.iters, maxIters: 400,
+                   reason: converged ? null : 'max_iters', source: 'bfgs_' + weightFn },
+    k, sides, weightFn,
+  };
+}
+
+// opts: { sides: 1 (default) | 2, direction: "positive" (default) | "negative" | "auto" }
+//
+// Each returns mu, se_mu, zval_mu, pval_mu, ci_mu; tau2, se_tau2; delta, se_delta (beta: a, se_a,
+// b, se_b); logLikSel, logLikUnsel, LRT, LRTdf, LRTp; RE_unsel, tau2_unsel, ciLow_unsel,
+// ciHigh_unsel; converged, iters, k, sides, direction, weightFn. With k < 4: error "insufficient_k".
+export const halfNormalSelModel = (studies, opts) => continuousSelModel(studies, "halfnorm", opts);
+export const negexpSelModel     = (studies, opts) => continuousSelModel(studies, "negexp",   opts);
+export const powerSelModel      = (studies, opts) => continuousSelModel(studies, "power",    opts);
+export const betaSelModel       = (studies, opts) => continuousSelModel(studies, "beta",     opts);
 
 // =============================================================================
 // veveaHedges(studies, cuts, sides)
@@ -1069,14 +827,39 @@ export function betaSelModel(studies, opts = {}) {
 //   cuts, sides, k, K   — configuration and study count
 //   nPerInterval[K]     — observed study count per selection interval
 // =============================================================================
-// veveaHedges(studies, cuts, sides, fixedOmega)
+// veveaHedges(studies, cuts, sides, fixedOmega, direction)
 //
 // fixedOmega — optional K-element array of fixed selection weights for
 //   sensitivity analysis (Vevea & Woods 2005).  When provided, only μ and τ²
 //   are estimated; the selection weights are held at the specified values and
 //   no LRT is computed.  When null (default), all parameters are estimated
-//   by MLE (full Vevea-Hedges model).
-export function veveaHedges(studies, cuts = SEL_CUTS_ONE_SIDED, sides = 1, fixedOmega = null) {
+//   by MLE (full Vevea-Hedges model).  One positive weight per interval, the first 1.
+//   The SE and CI assume that the weights are correct; Vevea & Woods advise against using them.
+//
+// direction — for sides = 1: which effects are favoured, "positive" (default), "negative" or
+//   "auto"; see selectionDirection().  The result has direction 1, −1, or null for sides = 2.
+export function veveaHedges(studies, cuts = SEL_CUTS_ONE_SIDED, sides = 1, fixedOmega = null, direction = "positive") {
+  const message = selectionInputError(cuts, fixedOmega);
+  if (message) {
+    const K = cuts.length, nan = () => new Array(K).fill(NaN);
+    return { error: "invalid_input", message, K, mu: NaN, tau2: NaN, omega: nan(), se_omega: nan(),
+             LRT: NaN, LRTdf: NaN, LRTp: NaN, converged: false };
+  }
+  return fitInDirection(studies, sides, direction, d => _veveaHedgesPositive(d, cuts, sides, fixedOmega));
+}
+
+function selectionInputError(cuts, omega) {
+  if (cuts.length < 2 || cuts[cuts.length - 1] !== 1 || !cuts.every((c, j) => c > (j ? cuts[j - 1] : 0)))
+    return "Cutpoints must be increasing numbers between 0 and 1, ending with 1.";
+  if (omega === null) return null;
+  if (omega.length !== cuts.length)
+    return `Enter one weight per p-value interval: ${cuts.length} cutpoints need ${cuts.length} weights, but there ${omega.length === 1 ? "is" : "are"} ${omega.length}.`;
+  if (omega[0] !== 1) return "The first weight must be 1. The others are relative to it.";
+  if (!omega.every(w => w > 0 && isFinite(w))) return "Weights must be numbers greater than 0.";
+  return null;
+}
+
+function _veveaHedgesPositive(studies, cuts, sides, fixedOmega) {
   const valid = validStudies(studies);
   const k = valid.length;
   const K = cuts.length;
@@ -1112,6 +895,9 @@ export function veveaHedges(studies, cuts = SEL_CUTS_ONE_SIDED, sides = 1, fixed
     return hess[j][j] > 0 ? 1 / Math.sqrt(hess[j][j]) : NaN;
   }
 
+  // Starting values for τ². Not 0: there log τ² has no slope, so the optimiser would stay.
+  const tau2Starts = [Math.min(...vi) / 10, vi.reduce((a, v) => a + v, 0) / k].map(extra => mUnsel.tau2 + extra);
+
   // ---- Study counts per selection interval (same for both branches) ----
   const nPerInterval = new Array(K).fill(0);
   for (let i = 0; i < k; i++)
@@ -1127,8 +913,7 @@ export function veveaHedges(studies, cuts = SEL_CUTS_ONE_SIDED, sides = 1, fixed
       [x[0], x[1], ...fixedAlpha.slice(1)], yi, vi, cuts, sides
     );
 
-    const x0     = [mUnsel.RE, Math.log(Math.max(mUnsel.tau2, 1e-9))];
-    const result = bfgs(f2, x0);
+    const result = tau2Starts.map(t => bfgs(f2, [mUnsel.RE, Math.log(t)])).reduce((a, b) => b.fval < a.fval ? b : a);
     const [mu_fit, rho_fit] = result.x;
     const mu    = mu_fit;
     const tau2  = Math.exp(rho_fit);
@@ -1223,7 +1008,7 @@ export function veveaHedges(studies, cuts = SEL_CUTS_ONE_SIDED, sides = 1, fixed
   // empty the model is unidentifiable and extreme starting points produce
   // degenerate (spuriously high-likelihood) solutions.
   const mu0  = mUnsel.RE;
-  const rho0 = Math.log(Math.max(mUnsel.tau2, 1e-9));
+
   const alphaInits = nPerInterval[0] > 0
     ? [
         new Array(nFree).fill(0),               // ω = 1
@@ -1232,8 +1017,8 @@ export function veveaHedges(studies, cuts = SEL_CUTS_ONE_SIDED, sides = 1, fixed
       ]
     : [ new Array(nFree).fill(0) ];             // single start: reference is empty
   let result = null;
-  for (const aInit of alphaInits) {
-    const r = bfgs(f, [mu0, rho0, ...aInit]);
+  for (const aInit of alphaInits) for (const t of tau2Starts) {
+    const r = bfgs(f, [mu0, Math.log(t), ...aInit]);
     if (result === null || r.fval < result.fval) result = r;
   }
   const params = result.x;

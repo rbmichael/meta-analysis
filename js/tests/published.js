@@ -191,4 +191,35 @@ export const PUBLISHED = [
     },
     note: "the paper uses each study's t-test (23 significant), the app effect/SE (21); puniform gives the app's values from the same effects and SEs",
   },
+  {
+    id: "ratings", covers: "selection model with fixed weights, ML",
+    source: "Vevea & Woods 2005, Psychol Methods 10:428 (student ratings, data of Cohen 1981)", where: "Table 2",
+    readFrom: "paper", url: "https://doi.org/10.1037/1082-989X.10.4.428",
+    printed: { "no selection": "0.38", "tau2 no selection": "0.001", "severe one-tailed": "0.32" },
+    differs: {
+      "SE no selection": { printed: "0.044", key: "se" },
+      "moderate one-tailed": { printed: "0.35", key: "moderate1" }, "moderate two-tailed": { printed: "0.35", key: "moderate2" },
+      "severe two-tailed": { printed: "0.32", key: "severe2" },
+      "tau2 moderate one-tailed": { printed: "0.002", key: "tau2 moderate1" }, "tau2 severe one-tailed": { printed: "0.005", key: "tau2 severe1" },
+      "tau2 moderate two-tailed": { printed: "0.002", key: "tau2 moderate2" }, "tau2 severe two-tailed": { printed: "0.004", key: "tau2 severe2" },
+    },
+    note: "metafor gives the app's values; cause unknown",
+  },
+  {
+    id: "teachers", covers: "selection model with fixed weights, no heterogeneity (function level)",
+    source: "Vevea & Woods 2005, Psychol Methods 10:428 (teacher expectancy, data of Raudenbush 1984)", where: "Table 3",
+    readFrom: "paper", url: "https://doi.org/10.1037/1082-989X.10.4.428",
+    printed: {
+      "none, intercept": "0.20", "none, difference": "-0.26", "none, prior contact": "-0.06",
+      "moderate one-tailed, intercept": "0.17", "moderate one-tailed, difference": "-0.26", "moderate one-tailed, prior contact": "-0.09",
+      "severe one-tailed, intercept": "0.14", "severe one-tailed, difference": "-0.28", "severe one-tailed, prior contact": "-0.14",
+      "moderate two-tailed, intercept": "0.18", "moderate two-tailed, difference": "-0.24",
+      "severe two-tailed, intercept": "0.16", "severe two-tailed, difference": "-0.20", "severe two-tailed, prior contact": "-0.04",
+    },
+    differs: {
+      "moderate two-tailed, prior contact": { printed: "-0.06", key: "prior_moderate2" },
+      "severe two-tailed, no prior contact": { printed: "0.18", key: "none_severe2" },
+    },
+    note: "the first is the sum of the rounded coefficients, the second contradicts the printed intercept",
+  },
 ];

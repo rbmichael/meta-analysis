@@ -1917,21 +1917,33 @@ significant studies receive relative weights ω &lt; 1.</p>
   τ² by maximum likelihood (BFGS optimisation). A likelihood-ratio test (LRT)
   compares the selection model to an unweighted RE model. Requires at least
   k ≥ K + 2 studies, where K = 6 is the number of p-value intervals.</li>
-  <li><strong>Sensitivity / fixed-ω mode</strong> — ω is held fixed at a
-  pre-specified severity pattern and only μ and τ² are estimated. Follows the
-  Vevea &amp; Woods (2005) presets: Mild, Moderate, and Severe (both one-sided
-  and two-sided). Requires k ≥ 3.</li>
+  <li><strong>Sensitivity mode</strong> — ω is held fixed at a pattern you choose
+  and only μ and τ² are estimated. Requires k ≥ 3.</li>
 </ul>
-<p><strong>P-value intervals (one-sided):</strong><br>
+<p><strong>Fixed weights:</strong> the app offers the four functions of Vevea &amp;
+Woods (2005, Table 1): moderate and severe selection, each one- and two-sided.
+The authors call them examples that "should not be regarded as canonical" and advise
+trying several. With <em>Custom</em> you enter your own cutpoints and one weight per
+interval; the first weight must be 1.</p>
+<p><strong>One- or two-sided:</strong> one-sided selection favours significant results
+in one direction. By default this is the direction of the unadjusted pooled estimate;
+set <em>Favoured effects</em> if you expect the opposite, for example when harmful
+effects are more likely to be published. Two-sided selection favours significant
+results in either direction. The authors state that most estimated weight functions
+look one-sided.</p>
+<p><strong>P-value intervals in MLE mode (default):</strong><br>
 p ≤ .025, .025–.05, .05–.10, .10–.25, .25–.50, .50–1.0</p>
-<p><strong>Interpretation:</strong> A substantially lower μ under the selection
-model than in the standard RE model is evidence of publication bias. The LRT
-tests whether assuming ω &lt; 1 for non-significant results significantly
-improves model fit over the unweighted RE model.</p>
+<p><strong>Interpretation with fixed weights:</strong> the weights are assumed, not
+estimated, so a lower μ is not evidence of publication bias. Look at how much μ moves:
+if it hardly changes under severe selection, bias of that kind is unlikely to explain
+the result. The confidence interval holds only if the weights are correct; Vevea &amp;
+Woods advise against reporting standard errors for these estimates.</p>
+<p><strong>Interpretation in MLE mode:</strong> the LRT tests whether estimated
+weights fit better than equal weights (no selection).</p>
 <p><strong>Limitations:</strong> The model assumes the same selection function
 operates across all studies and that p-values are the sole driver of publication
-decisions. With small k the ω parameters may not be well-identified; the
-fixed-ω sensitivity presets are more reliable in that case.</p>`,
+decisions. With small k the ω parameters may not be well-identified; use
+sensitivity mode in that case.</p>`,
         citations: [
           "Vevea, J. L., & Hedges, L. V. (1995). A general linear model for estimating effect size in the presence of publication bias. <em>Psychometrika, 60</em>(3), 419–435.",
           "Vevea, J. L., & Woods, C. M. (2005). Publication bias in research synthesis: Sensitivity analysis using a priori weight functions. <em>Psychological Methods, 10</em>(4), 428–443.",
@@ -1941,26 +1953,28 @@ fixed-ω sensitivity presets are more reliable in that case.</p>`,
       {
         id: "guide-sel-halfnorm",
         title: "Half-normal selection model",
-        body: `<p>The half-normal selection model (Andrews &amp; Kasy, 2019; implemented in
-metafor as <code>type="halfnorm"</code>) uses a continuous weight function based
-on the probit transform of the one- or two-sided p-value:</p>
-<p style="margin-left:1.5em"><em>w(p; δ) = exp(−δ · [Φ⁻¹(1−p)]² / 2)</em></p>
-<p>where δ ≥ 0 is estimated by maximum likelihood alongside μ and τ².</p>
+        body: `<p>The half-normal selection model (Preston et al., 2004) lets the
+probability of publication fall smoothly with the p-value:</p>
+<p style="margin-left:1.5em"><em>w(p; δ) = e<sup>−δp²</sup></em></p>
+<p>where δ ≥ 0 is estimated by maximum likelihood alongside μ and τ². This is
+metafor's <code>type="halfnorm"</code>.</p>
 <ul>
-  <li><strong>δ = 0</strong> — no selection (reduces to standard RE).</li>
-  <li><strong>δ &gt; 0</strong> — exponentially less weight on non-significant
-  studies; the penalty grows with the probit distance from significance.</li>
+  <li><strong>δ = 0</strong> — no selection (reduces to the standard RE model).</li>
+  <li><strong>δ &gt; 0</strong> — studies with larger p-values are less likely to
+  be published. The curve is flat near p = 0, so small differences between
+  significant p-values matter little.</li>
 </ul>
-<p><strong>Normalising constant:</strong> Each study contributes a per-study
-integral A<sub>i</sub>(μ, τ², δ) = ∫ w(p(y)) · φ((y−μ)/σ<sub>i</sub>) / σ<sub>i</sub> dy
-computed by 20-point Gauss-Hermite quadrature.</p>
-<p><strong>Inference:</strong> A likelihood-ratio test (LRT) against the
-unweighted RE model (H₀: δ = 0) has χ²(1) distribution under the null. SE of
-δ̂ is from the numerical Hessian; 95% CI for μ̂ uses ±1.96 × SE.</p>
-<p><strong>Requires k ≥ 6.</strong></p>`,
+<p><strong>Inference:</strong> a likelihood ratio test (LRT) against the
+unweighted RE model (H₀: δ = 0) with χ²(1). The 95% CI for μ̂ is ±1.96 × SE.</p>
+<p><strong>If δ̂ = 0</strong>, the data show no selection of this kind and μ̂ equals
+the unadjusted estimate. Its CI is wider, because δ is still uncertain.</p>
+<p><strong>With few studies</strong> the likelihood can have several maxima. The app
+searches widely and reports the highest, which other software may miss. An
+estimate far from the data, with a very wide CI, means that the data cannot
+separate selection from the true effect. Requires k ≥ 4, but many more are
+needed for a useful estimate.</p>`,
         citations: [
-          "Andrews, I., & Kasy, M. (2019). Identification of and correction for publication bias. <em>American Economic Review, 109</em>(8), 2766–2794.",
-          "Vevea, J. L., & Hedges, L. V. (1995). A general linear model for estimating effect size in the presence of publication bias. <em>Psychometrika, 60</em>(3), 419–435.",
+          "Preston, C., Ashby, D., & Smyth, R. (2004). Adjusting for publication bias: Modelling the selection process. <em>Journal of Evaluation in Clinical Practice, 10</em>(2), 313–322.",
         ],
       },
 
@@ -1978,9 +1992,10 @@ unweighted RE model (H₀: δ = 0) has χ²(1) distribution under the null. SE o
 </ul>
 <p><strong>Interpretation:</strong> δ̂ reflects how steeply the probability of
 being observed falls as p increases. A LRT against the unweighted RE model
-(H₀: δ = 0) provides a formal test of selection. Requires k ≥ 6.</p>`,
+(H₀: δ = 0) provides a formal test of selection. As in metafor, p-values are
+kept between 0.00001 and 0.99999. Requires k ≥ 4.</p>`,
         citations: [
-          "Vevea, J. L., & Hedges, L. V. (1995). A general linear model for estimating effect size in the presence of publication bias. <em>Psychometrika, 60</em>(3), 419–435.",
+          "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1–48.",
         ],
       },
 
@@ -1995,12 +2010,12 @@ function in p directly:</p>
   <li><strong>δ = 0</strong> — uniform weight.</li>
   <li><strong>δ &gt; 0</strong> — studies with small p-values (significant
   results) are relatively more likely to be published; the penalty for large
-  p is exponential in p rather than in the probit of p (cf. half-normal).</li>
+  p is exponential in p rather than in p² (cf. half-normal).</li>
 </ul>
 <p>LRT against the unweighted RE model (H₀: δ = 0) has χ²(1) distribution.
-Requires k ≥ 6.</p>`,
+Requires k ≥ 4.</p>`,
         citations: [
-          "Vevea, J. L., & Hedges, L. V. (1995). A general linear model for estimating effect size in the presence of publication bias. <em>Psychometrika, 60</em>(3), 419–435.",
+          "Preston, C., Ashby, D., & Smyth, R. (2004). Adjusting for publication bias: Modelling the selection process. <em>Journal of Evaluation in Clinical Practice, 10</em>(2), 313–322.",
         ],
       },
 
@@ -2022,9 +2037,13 @@ can represent a wider range of selection mechanisms.</p>
 </ul>
 <p><strong>LRT</strong> against the unweighted RE model (H₀: a = 1, b = 1)
 has χ²(2) distribution (two free parameters). SE of â and b̂ from the
-numerical Hessian. Requires k ≥ 7 (two selection parameters).</p>`,
+numerical Hessian. As in metafor, p-values are kept between 0.00001 and 0.99999
+and the shapes between 0.00001 and 100. Requires k ≥ 4.</p>
+<p><strong>With few studies</strong> this model often has several maxima and can give
+extreme estimates with very wide CIs. The app reports the highest maximum it
+finds. Prefer a simpler model if that happens.</p>`,
         citations: [
-          "Vevea, J. L., & Hedges, L. V. (1995). A general linear model for estimating effect size in the presence of publication bias. <em>Psychometrika, 60</em>(3), 419–435.",
+          "Citkowicz, M., & Vevea, J. L. (2017). A parsimonious weight function for modeling publication bias. <em>Psychological Methods, 22</em>(1), 28–41.",
         ],
       },
 

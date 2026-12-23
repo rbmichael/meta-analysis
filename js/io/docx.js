@@ -370,10 +370,10 @@ function docSelectionModel(args, ctx) {
     return padded.slice(0, N).map(richRuns);
   });
   return [
-    paraText("Selection Model (Vevea-Hedges, 1995)", "Heading1"),
+    paraText(d.title, "Heading1"),
     paraText(d.metaLine),
     ...convWarnPara(d.convergence),
-    ...apaTableDocx(ctx.nextTable(), d.subtitle, d.headers, normalizedRows, d.note),
+    ...apaTableDocx(ctx.nextTable(), "Selection Model Results", d.headers, normalizedRows, d.note),
   ];
 }
 
@@ -707,7 +707,7 @@ export async function buildDocx(args) {
     studies, m, profile, reg, tf, influence, subgroup,
     method, ciMethod, ciLevel, useTF, mAdjusted,
     forestOptions, cumForestOptions, caterpillarOptions,
-    pcurve, puniform, sel, selMode, selLabel,
+    pcurve, puniform, sel, selLabel,
     gosh, goshXAxis,
     bayesResult, bayesReMean,
     sensitivityRows,
