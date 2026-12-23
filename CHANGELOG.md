@@ -6,6 +6,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **Meta-regression with a moderator on a large scale**, such as a sample size: with a quadratic term the test of moderators (QM) was missing, and a
+  cubic term or a spline was refused as "perfectly collinear". The permutation test had the same problem. Other results are the same.
+- **Quadratic and cubic terms of a year** were refused as "perfectly collinear". A moderator whose mean is more than 50 SDs from 0 is now centred before
+  its powers are taken. The value is given below the table. This also applies to the location-scale model.
+- **Selection models:** the confidence interval was always 95%. It now follows the chosen level.
+- **Bayesian section:** the SD of μ was labelled "(log)" for all transformed effect types. It now names the scale, such as "Fisher z scale".
+- **Reports left out some of what the screen shows.** Added: the SE, interval and τ² of the trim-and-fill adjusted estimate; SEs and intervals of the
+  Egger, PET, PEESE, WAAP-WLS and Henmi-Copas results; their cluster-robust *p*-values; log(BF₁₀); and the message why there is no cluster-robust interval.
+
+---
+
 ## [1.4.0] — 2026-12-23
 
 **Results change for the analyses below. Re-run them if you used them:**

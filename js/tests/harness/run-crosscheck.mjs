@@ -137,6 +137,18 @@ export function runCrosscheck(log = console.log) {
     if (kind === "Egger") return eggerTest(s);
     if (kind === "Begg")  return beggTest(s);
     if (name === "TES")   return tesTest(s, opt === "FE" ? { FE: meta(s).FE, tau2: 0 } : meta(s, opt));   // the app has no FE method; this checks tau2 = 0
+    if (kind.startsWith("Curve")) {
+      const [, transform, , test] = kind.split(" ");
+      const r = metaRegression(s, [{ key: "x", type: "continuous", transform }], "REML", test === "knha" ? "KH" : "normal");
+      return { ...r, top: r.beta.at(-1) };
+    }
+    if (kind.startsWith("Selection interval")) {
+      const [, , type, level] = kind.split(" "), alpha = 1 - level / 100;
+      const r = type === "halfnorm" ? halfNormalSelModel(s, { direction: "negative", alpha })
+        : type === "step" ? veveaHedges(s, [0.025, 1], 1, null, "negative", alpha)
+        : veveaHedges(s, [0.025, 0.5, 1], 1, [1, 0.6, 1.3], "negative", alpha);
+      return { lo: r.ci_mu[0], hi: r.ci_mu[1], se: r.se_mu };
+    }
     if (kind === "p-uniform") return pUniform(s);
     if (name === "p-uniform") return pUniform(s, 1 - opt / 100);
     if (kind === "p-curve") {
@@ -156,8 +168,8 @@ export function runCrosscheck(log = console.log) {
       const s = Array.from({ length: n }, (_, j) => { const r = at(o.data, j); if ("vi" in r) { r.se = Math.sqrt(r.vi); r.w = 1 / r.vi; } if ("cluster" in r) r.cluster = String(r.cluster); return r; });
       const got = run(kind, s);
       for (const [key, r] of Object.entries(o.expected))
-        [].concat(r).forEach((x, j) => chk(`#${i} ${key} ${j}`, [].concat(got[key])[j], x, kind.startsWith("Fixed weights") ? 2e-3 : kind === "Three-level" ? 1e-3 : key === "chi2" ? 1e-4 : 1e-5,   // chi2: metafor cuts its integral over the true effects at ±5τ
-          /^p$|^p_|P$/.test(key) ? 1 : !kind.startsWith("Fixed weights") ? undefined : key === "tau2" ? Math.max(x, 0.1) : o.expected.se));
+        [].concat(r).forEach((x, j) => chk(`#${i} ${key} ${j}`, [].concat(got[key])[j], x, /^Fixed weights|^Selection interval/.test(kind) ? 2e-3 : kind === "Three-level" ? 1e-3 : key === "chi2" ? 1e-4 : 1e-5,   // chi2: metafor cuts its integral over the true effects at ±5τ
+          /^p$|^p_|P$|^QMp$/.test(key) ? 1 : !/^Fixed weights|^Selection interval/.test(kind) ? undefined : key === "tau2" ? Math.max(x, 0.1) : o.expected.se));
     }));
 
   log("--- Continuous selection models ---");
@@ -196,6 +208,21 @@ export function runCrosscheck(log = console.log) {
         modColIdxs: new Int32Array(0), modColLens: new Int32Array(0), chi2Median: chiSquareQuantile(0.5, k - p), ...common } });
       main.QM_dist.forEach((q, i) => chk(`${method} ${ci} permutation ${i}`, out.QM_dist?.[i], q));
     }
+  });
+
+  // x² of a sample size of 100,000 has a variance of about 1e-20, which was taken for a singular matrix
+  group("perm.worker.js vs perm.js, quadratic sample size", chk => {
+    const d = ref.other.find(o => o.kind === "Curve poly2 size z").data;
+    const o = metaRegression(d.yi.map((yi, i) => ({ yi, vi: d.vi[i], se: Math.sqrt(d.vi[i]), x: d.x[i] })), [{ key: "x", type: "continuous", transform: "poly2" }]);
+    const X = o.Xf, k = X.length, p = X[0].length, common = { QM_obs: o.QM, nPerm: 40, seed: 5, method: "REML", test: o.test };
+    const main = permTestSync({ yi: o.yi, vi: o.vi, Xf: X, modTests: o.modTests, ...common });
+    let out;
+    const self = { postMessage: m => { if (m.type !== "progress") out = m; } };
+    vm.runInNewContext(src, { self, Math, Float64Array, Int32Array, Array, Number, isFinite, isNaN });
+    self.onmessage({ data: { yi: new Float64Array(o.yi), vi: new Float64Array(o.vi), X: new Float64Array(X.flat()), p, k, nMods: 1,
+      modColIdxs: new Int32Array(o.modTests[0].colIdxs), modColLens: new Int32Array([p - 1]), chi2Median: chiSquareQuantile(0.5, k - p), ...common } });
+    main.QM_dist.forEach((q, i) => { chk(`permutation ${i}`, out.QM_dist?.[i], q); chk(`moderator, permutation ${i}`, out.modQM_dist?.[i], main.modQM_dist[i]); });
+    chk("observed", main.modQM_dist[0], o.QM);
   });
 
   crosscheckModels(ref.more, group, log);

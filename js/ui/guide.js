@@ -2006,7 +2006,8 @@ metafor's <code>type="halfnorm"</code>.</p>
   significant p-values matter little.</li>
 </ul>
 <p><strong>Inference:</strong> a likelihood ratio test (LRT) against the
-unweighted RE model (H₀: δ = 0) with χ²(1). The 95% CI for μ̂ is ±1.96 × SE.</p>
+unweighted RE model (H₀: δ = 0) with χ²(1). The CI for μ̂ is ±z × SE, with z for
+the chosen level (1.96 at 95%).</p>
 <p><strong>If δ̂ = 0</strong>, the data show no selection of this kind and μ̂ equals
 the unadjusted estimate. Its CI is wider, because δ is still uncertain.</p>
 <p><strong>With few studies</strong> the likelihood can have several maxima. The app
@@ -2349,6 +2350,15 @@ Select <em>Poly ²</em> or <em>Poly ³</em> from the transform menu when adding
 the moderator. These are equivalent to metafor's <code>I(x^2)</code> syntax.
 Because raw polynomial columns are correlated, VIF typically exceeds 5; this is
 expected and does not affect estimates.</p>
+<p><strong>Centring.</strong> A moderator whose values are far from 0 compared
+with their spread, such as a publication year, is centred before its powers are
+taken: x becomes x − c, with c close to the mean. This is done when the mean is
+more than 50 SDs from 0, and the value of c is given below the table. The fitted
+curve, Q<sub>M</sub>, τ² and the highest power do not change. The intercept and
+the lower powers then describe a study at c instead of at 0 (the year 0).
+Without centring the columns are almost collinear, and metafor refuses such a
+model. To get the same coefficients there, use <code>I(x − c)</code> and
+<code>I((x − c)^2)</code>.</p>
 
 <p><strong>Restricted cubic splines (RCS)</strong><br>
 RCS, also called natural splines, are piecewise cubic polynomials that are:

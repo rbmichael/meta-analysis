@@ -118,7 +118,7 @@ Estimation by REML or ML via BFGS. Optional meta-regression adds common moderato
 
 Continuous and categorical moderators. Multiple moderators may be added simultaneously. Results include coefficients, standard errors, *z*/*t* statistics, *p*-values, *R*² (proportion of heterogeneity explained), and model-fit indices (AIC, BIC, log-likelihood) for comparing competing models. Bubble plots are generated per continuous moderator.
 
-**Non-linear transforms** (Poly², Poly³, RCS 3–5 knots) are available via the moderator transform dropdown.
+**Non-linear transforms** (Poly², Poly³, RCS 3–5 knots) are available via the moderator transform dropdown. For values far from 0, such as a year, polynomial terms are centred automatically.
 
 **Interaction terms** — when 2+ moderators are present, an *Interaction terms* row lets you add an A×B term from two existing moderators. Product columns are computed automatically (continuous×continuous → 1 column x₁·x₂; continuous×categorical → k−1 columns; categorical×categorical → (j−1)×(k−1) columns). Main effects are retained automatically, and each interaction gets its own Wald QM and LRT in the per-term table.
 

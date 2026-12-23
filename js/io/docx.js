@@ -320,6 +320,7 @@ function docSummary(args, ctx) {
     paraText("Summary", "Heading1"),
     paraText(d.settings),
     ...convWarnPara(d.missingR),
+    ...convWarnPara(d.cluster),
     ...convWarnPara(d.convergence),
     ...apaTableDocx(ctx.nextTable(), d.subtitle, d.headers,
       d.rows.map(r => r.map(richRuns)), d.note),

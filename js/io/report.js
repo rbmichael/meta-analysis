@@ -363,7 +363,7 @@ function sectionSummary(args) {
 <section>
   <h2>Summary</h2>
   ${settingsProse}
-  ${convWarn(d.missingR)}${convWarn(d.convergence)}${statsTable}
+  ${convWarn(d.missingR)}${convWarn(d.cluster)}${convWarn(d.convergence)}${statsTable}
 </section>`;
 }
 
@@ -434,9 +434,9 @@ function sectionPUniform(puniform, m, profile, nextTable, widthCiLabel = "95% CI
 </section>`;
 }
 
-// sectionSelectionModel(sel, profile, selLabel, nextTable) → HTML string
-function sectionSelectionModel(sel, profile, selLabel, nextTable) {
-  const d = selModelData({ sel, profile, selLabel });
+// sectionSelectionModel(sel, profile, selLabel, nextTable, ciLevel) → HTML string
+function sectionSelectionModel(sel, profile, selLabel, nextTable, ciLevel) {
+  const d = selModelData({ sel, profile, selLabel, ciLevel });
   if (!d) return "";
   const htmlRows = d.rows.map(r => r.length < d.nCols
     ? `<tr><td>${renderRich(r[0])}</td><td colspan="${d.nCols - 1}">${renderRich(r[1])}</td></tr>`
@@ -1200,7 +1200,7 @@ export function buildReport(args) {
     sectionPlot("P-uniform", [liveSVG("pUniformPlot")], nextFigure,
       `P-uniform plot (van Assen et al., 2015)`,
       ``),
-    sectionSelectionModel(sel ?? null, profile, selLabel ?? "", nextTable),
+    sectionSelectionModel(sel ?? null, profile, selLabel ?? "", nextTable, args.ciLevel ?? "95"),
     sectionGosh(gosh ?? null, profile, goshXAxis ?? "I2", nextFigure, theme),
     sectionPlot("Risk-of-bias Traffic Light", [liveSVG("robTrafficLight")], nextFigure,
       `Risk-of-bias traffic-light plot`,

@@ -67,22 +67,26 @@ export function wls(X, y, w) {
   return { beta, vcov: inv, rankDeficient: false };
 }
 
+// Factors that give a symmetric matrix a diagonal of ones. All 1 if a diagonal entry is not positive.
+// Without them, whether a matrix counts as singular depends on units: x² of a sample size of 100,000 has a
+// variance of about 1e-20.
+const unitDiagonal = A => A.every((row, i) => row[i] > 0 && isFinite(row[i])) ? A.map((row, i) => 1 / Math.sqrt(row[i])) : A.map(() => 1);
+
 // Gauss-Jordan elimination with partial pivoting.
-// Returns the inverse of the p×p matrix A, or null if singular.
+// Returns the inverse of the symmetric p×p matrix A, or null if singular.
 export function matInverse(A) {
   const p = A.length;
+  const d = unitDiagonal(A);
 
-  // Augment A with the identity: M = [A | I]
+  // Augment the scaled A with the identity: M = [D·A·D | I]
   const M = A.map((row, i) => {
-    const aug = row.slice();
+    const aug = row.map((v, j) => v * d[i] * d[j]);
     for (let j = 0; j < p; j++) aug.push(i === j ? 1 : 0);
     return aug;
   });
 
-  // Scale singularity threshold by the largest entry in A so tiny-valued
-  // matrices (e.g. scaled covariates) are not incorrectly flagged singular.
-  const matScale = A.reduce((m, row) => Math.max(m, ...row.map(Math.abs)), 0);
-  const singTol  = 1e-14 * Math.max(1, matScale);
+  // Relative to the largest entry, which is 1 for a covariance or X'WX matrix
+  const singTol = 1e-14 * M.reduce((m, row) => Math.max(m, ...row.slice(0, p).map(Math.abs)), 0);
 
   for (let col = 0; col < p; col++) {
     // Partial pivoting: swap in the row with the largest absolute value
@@ -93,7 +97,7 @@ export function matInverse(A) {
     [M[col], M[pivotRow]] = [M[pivotRow], M[col]];
 
     const pivot = M[col][col];
-    if (Math.abs(pivot) < singTol) return null;   // singular or near-singular
+    if (Math.abs(pivot) <= singTol) return null;   // singular or near-singular
 
     // Scale the pivot row so the leading entry becomes 1
     for (let j = col; j < 2 * p; j++) M[col][j] /= pivot;
@@ -107,8 +111,8 @@ export function matInverse(A) {
     }
   }
 
-  // The right half of M is now A⁻¹
-  return M.map(row => row.slice(p));
+  // The right half of M is now (D·A·D)⁻¹, and A⁻¹ = D·(D·A·D)⁻¹·D
+  return M.map((row, i) => row.slice(p).map((v, j) => v * d[i] * d[j]));
 }
 
 // numericalHessian(f, x, fval?, h?) → n×n matrix
@@ -263,8 +267,9 @@ export function wlsCholesky(X, y, w) {
 // Returns -Infinity if the matrix is (near-)singular.
 export function logDet(A) {
   const n = A.length;
-  const M = A.map(row => row.slice());
-  let logd = 0;
+  const d = unitDiagonal(A);
+  const M = A.map((row, i) => row.map((v, j) => v * d[i] * d[j]));
+  let logd = -2 * d.reduce((s, v) => s + Math.log(v), 0);
   for (let i = 0; i < n; i++) {
     let maxVal = Math.abs(M[i][i]), maxRow = i;
     for (let k = i + 1; k < n; k++) {

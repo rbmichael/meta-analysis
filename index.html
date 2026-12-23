@@ -1212,7 +1212,8 @@
       <ul>
         <li><strong>Linear</strong> (default) — standard single-column predictor</li>
         <li><strong>Quadratic (x²)</strong> — adds x² to the design matrix (quadratic curve)</li>
-        <li><strong>Cubic (x², x³)</strong> — adds x² and x³ (cubic curve)</li>
+        <li><strong>Cubic (x², x³)</strong> — adds x² and x³ (cubic curve). For quadratic and cubic terms, a
+        moderator far from 0 compared with its spread, such as a year, is centred first</li>
         <li><strong>RCS (3–5 knots)</strong> — restricted cubic spline; knots placed at
         Harrell's recommended percentiles (10/50/90 for 3 knots, etc.). Produces a smooth
         curve that is linear outside the outermost knots. The per-moderator Wald test covers

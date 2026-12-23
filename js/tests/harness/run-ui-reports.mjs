@@ -13,6 +13,8 @@ const bcg = REF.bcg.counts.map((c, i) => [`T${i + 1}`, ...c, "", ""]);
 const reports = async () => [htmlText(await report()), await wordText()];
 const both = async test => (await reports()).every(test);
 
+const REF_YEAR = [1948, 1949, 1960, 1977, 1973, 1953, 1973, 1980, 1968, 1961, 1974, 1969, 1976];      // dat.bcg$year
+
 console.log("--- Moderators named like an internal field ---");
 const OR = `${Math.exp(REF.bcg.OR["95"].RE[0]).toFixed(3)} SE = ${REF.bcg.OR["95"].RE[1].toFixed(3)}`;
 for (const name of ["vi", "yi", "se", "w", "cluster", "group", "label", "a", "filled"]) {
@@ -70,5 +72,66 @@ for (const r of ["", 0.6]) {
   await run();
   chk(r === "" ? "blank r: the reports say that 0.5 was assumed" : "no such message when r is given", says(screenText("results")) === (r === "") && await both(t => says(t) === (r === "")), screenText("results").slice(0, 200));
 }
+
+console.log("--- Numbers that were only on screen ---");
+// R: rma, trimfill (L0), lm for Egger, PET (yi ~ se) and PEESE (yi ~ vi), robust(rma(yi, vi, mods = ~ se, method = "FE"), cluster),
+// hc, and bayesmeta with the app's default priors
+const [Y, V] = [[.05, .12, .1, .2, .35, .3, .62, .7, .95, 1.1, 1.3, .15], [.01, .012, .015, .02, .04, .05, .08, .1, .14, .2, .25, .013]];
+const small = cluster => Y.map((y, i) => [`S${i + 1}`, y, V[i], "", cluster(i)]);
+const setCheck = (id, on) => { if ($(id).checked !== on) $(id).click(); };
+const has = async (name, ...texts) => { const got = await reports(); for (const t of texts) chk(`${name}: ${t}`, got.every(r => r.includes(t)), got.map(r => r.includes(t)).join()); };
+fill("GENERIC", small(i => `c${i % 4}`));
+setCheck("useTrimFill", true); setCheck("useTFAdjusted", true);
+await run();
+await has("trim-and-fill", "RE (trim-and-fill adjusted) | 0.157, SE = 0.113, 95% CI [-0.063, 0.378] · τ² = 0.140");
+await has("bias tests", "Egger’s test (intercept) | 2.931, SE = 0.168, 95% CI [2.558, 3.304]", "FAT — β₁ (bias) | 2.931, SE = 0.168",
+  "PET — effect at SE → 0 | -0.226, SE = 0.027, 95% CI [-0.286, -0.165]", "0.044, SE = 0.019, 95% CI [0.001, 0.087]", "0.196, SE = 0.079, 95% CI [0.011, 0.381]");
+await has("cluster-robust bias tests", "Egger’s test, cluster-robust (C = 4) | SE = 0.211 | = .005", "PET, cluster-robust (C = 4) | SE = 0.039 | = .028");
+await has("Bayes factor", "log(BF₁₀) | 3.518", "does not incorporate cluster-robust adjustment");
+setCheck("useTFAdjusted", false); setCheck("useTrimFill", false);
+
+console.log("--- Why there is no cluster-robust interval ---");
+fill("GENERIC", small(() => "same"));
+await run();
+const why = "Cluster-robust SE: Need at least 2 clusters for robust SE.";
+chk("one cluster: on screen", screenText("results").includes(why), screenText("results").slice(0, 200));
+await has("one cluster", why);
+fill("OR", bcg.map((r, i) => [...r.slice(0, -1), `c${i % 5}`]));
+choose("tauMethod", "MH");
+await run();
+const noMH = "Cluster-robust SE is not available for M-H/Peto methods.";
+chk("Mantel-Haenszel: on screen", screenText("results").includes(noMH));
+await has("Mantel-Haenszel", noMH);
+choose("tauMethod", "REML");
+fill("OR", bcg);
+await run();
+chk("no such message without clusters", (await reports()).every(t => !t.includes("Cluster-robust SE")));
+
+console.log("--- Scale of the posterior SD ---");
+for (const [type, scale] of [["OR", " (log)"], ["ZCOR", " (Fisher z scale)"], ["PLO", " (logit scale)"], ["AHW", " (cube-root scale)"], ["SMD", ""]]) {
+  fill(type);
+  await run();
+  chk(`${type}: SD${scale} =`, screenText("bayesSummary").includes(`SD${scale} =`) && await both(t => t.includes(`SD${scale} =`)), screenText("bayesSummary").slice(0, 90));
+}
+
+console.log("--- Curved moderators on a large scale ---");
+// d <- escalc("OR", dat.bcg); x <- year - 1966.2; rma(yi, vi, mods = ~ x + I(x^2), data = d)
+fill("OR", bcg);
+$("modType").value = "poly2"; addModerator("year", REF_YEAR); $("modType").value = "linear";
+await run();
+const YEAR = ["year is centred at 1966.2", "year 0.032 0.019 1.656", "χ²(2) = 3.216"];
+chk("quadratic term of the year", YEAR.every(t => screenText("regressionPanel").replace(/ \| /g, " ").includes(t)), screenText("regressionPanel").slice(0, 700));
+await has("quadratic term of the year", "year is centred at 1966.2", "year | 0.032 | 0.019 | 1.656", "χ²(2) = 3.216");
+chk("the bubble plot has its curve and band", clean(bubbles()) && bubbles().every(s => s.querySelectorAll("path").length > 2));
+const curve = [...bubbles()[0].querySelectorAll("path")].map(e => e.getAttribute("d")).filter(d => d && !d.includes("Z")).sort((a, b) => b.length - a.length)[0];
+const ys = [...curve.matchAll(/[ML,]?(-?[\d.]+),(-?[\d.]+)/g)].map(m => +m[2]);
+chk("  and the curve runs through the plot", ys.length > 50 && ys.every(y => y > -50 && y < 350), `${Math.min(...ys)} to ${Math.max(...ys)}`);
+// rma(yi, vi, mods = ~ x + I(x^2), scale = ~ ablat, data = d, method = "ML")
+addModerator("ablat", REF.bcg.ablat, "scaleMod");
+await run();
+chk("location-scale model, quadratic term of the year", ["year is centred at 1966.2", "year 0.037 0.005", "ablat 0.558 0.504"].every(t => screenText("regressionPanel").includes(t)), screenText("regressionPanel").slice(0, 700));
+await has("location-scale model", "year is centred at 1966.2", "year | 0.037 | 0.005", "ablat | 0.558 | 0.504");
+removeTag("scaleModTags", "ablat");
+removeTag("modTags", "year");
 
 finish("tests of what the reports say");

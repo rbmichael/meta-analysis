@@ -15,7 +15,7 @@ import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
 import { adjustPvals } from "../stats/regression.js";
 import { studyWeights } from "../stats/binary.js";
 import { normalQuantile } from "../core/utils.js";
-import { permPval, selModelData, REG_CI_LABEL, convergenceBadge, influenceFlags, influenceThresholds } from "../io/sections.js";
+import { permPval, selModelData, sdScaleNote, centredNote, REG_CI_LABEL, convergenceBadge, influenceFlags, influenceThresholds } from "../io/sections.js";
 import { drawPCurve, drawPUniform } from "../plots/plots.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { HELP_LABELS } from "./help-labels.js";
@@ -46,6 +46,10 @@ function hBtn(key) {
   const aria  = label === key ? "Help" : `Help: ${label}`;
   return `<button class="help-btn" data-help="${key}" aria-label="${aria}" title="Help">?</button>`;
 }
+const _centredHTML = centres => {
+  const note = centredNote(centres);
+  return note ? `<div class="reg-note">ℹ ${escapeHTML(note)}</div>` : "";
+};
 const _ciLabel = alpha => Math.round((1 - alpha) * 100) + "% CI";
 
 // ---------------- META-REGRESSION RESULTS PANEL ----------------
@@ -334,6 +338,7 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
         </tr></thead>
         <tbody>${locRows()}</tbody>
       </table>
+      ${_centredHTML(ls.locCentres)}
       <p style="margin:10px 0 2px;font-weight:600;font-size:0.95em">Scale model — log τ²ᵢ = Zᵢγ</p>
       <table class="reg-table">
         <thead><tr>
@@ -342,6 +347,7 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
         </tr></thead>
         <tbody>${scaleRows()}</tbody>
       </table>
+      ${_centredHTML(ls.scaleCentres)}
       <div class="reg-note">*** <em>p</em> &lt; .001 &nbsp;·&nbsp; ** <em>p</em> &lt; .01 &nbsp;·&nbsp; * <em>p</em> &lt; .05 &nbsp;·&nbsp; · <em>p</em> &lt; .10 &nbsp;·&nbsp; eˣ: exponentiated intercept = τ² when all scale predictors = 0</div>
       ${fRows ? `
       <details>
@@ -538,6 +544,7 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>
+      ${_centredHTML(reg.modCentres)}
       <div class="reg-note">*** <em>p</em> &lt; .001 &nbsp;·&nbsp; ** <em>p</em> &lt; .01 &nbsp;·&nbsp; * <em>p</em> &lt; .05 &nbsp;·&nbsp; · <em>p</em> &lt; .10</div>
       ${modTestsBlock}
       ${_contrastBlock(
@@ -903,7 +910,7 @@ const SEL_FORMULA = {
 };
 
 // r: result of the selection model, or null when not run. label: name of the weight scheme.
-export function renderSelectionModelPanel(r, label, profile) {
+export function renderSelectionModelPanel(r, label, profile, ciLevel = "95") {
   const panel = document.getElementById("selectionModelPanel");
   if (!panel) return;
   const note = (text, cls = "sel-note") => `<p class="${cls}">${text}</p>`;
@@ -921,7 +928,7 @@ export function renderSelectionModelPanel(r, label, profile) {
   }
 
   // Same table as in the exports. Cells may contain <em>, never user text.
-  const d = selModelData({ sel: r, profile, selLabel: label });
+  const d = selModelData({ sel: r, profile, selLabel: label, ciLevel });
   const rows = d.rows.map(cells => cells.length < d.nCols
     ? `<tr><td>${cells[0]}</td><td colspan="${d.nCols - 1}">${cells[1]}</td></tr>`
     : `<tr>${cells.map(c => `<td>${c}</td>`).join("")}</tr>`).join("");
@@ -989,7 +996,7 @@ export function bayesInterpretation(BF10) {
 export function buildBayesSummaryHTML(result, profile, reMean, alpha = 0.05) {
   const muDisp   = profile.transform(result.muMean);
   const muCIDisp = result.muCI.map(v => profile.transform(v));
-  const muSDNote = profile.isTransformedScale ? " (log)" : "";
+  const muSDNote = sdScaleNote(profile);
   const crLabel  = _ciLabel(alpha).replace("CI", "CrI");
   const fmtBF    = bf => !isFinite(bf) ? "NA" : bf >= 1000 || bf < 0.001 ? bf.toExponential(2) : bf.toFixed(3);
   return `

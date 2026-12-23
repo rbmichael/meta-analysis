@@ -2691,6 +2691,19 @@ coefficient of about 1e-5.
 
 The very small nonlinear coefficient (−0.0000264) with se ~0.0000206 (z≈−1.28) indicates no significant nonlinearity in the BCG ablat data — expected for a 13-study dataset.
 
+### Curved moderators on a large scale (year, sample size)
+
+**Singularity check.** `matInverse()` used to compare pivots with 1e-14 times the largest entry, or with 1e-14 if that was below 1. So the result
+depended on units: the variance of the coefficient of a squared sample size is about 1e-20, and was taken for a singular matrix. With the
+sample size of the BCG trials (log RR, quadratic, REML) QM was NaN; metafor gives 4.2996. The matrix is now scaled to a diagonal of ones first,
+also in `logDet()` and in the permutation worker. Exactly collinear columns are still found (20,000 random designs of five kinds).
+
+**Centring.** `polyCentre()` in `regression.js` subtracts a rounded mean before taking powers if the mean is more than 50 SDs from 0. metafor
+stops with "Model matrix not of full rank" from about 100 SDs for a quadratic term, less for a cubic one; it depends on the units.
+The fit is the same as `rma(yi, vi, mods = ~ I(x - c) + I((x - c)^2))`. Only the intercept and the lower powers depend on c.
+
+Checked by the "Curve …" groups of `run-crosscheck.mjs`, where metafor is fitted on (x − mean)/SD.
+
 ### MR-D convergence
 
 MR-D is the ML model with year + ablat, including likelihood-ratio tests. metafor's default τ² convergence

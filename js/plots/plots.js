@@ -421,11 +421,11 @@ const columnMean = (reg, i, studies, valid, w, wSum) => reg.colNames[i].includes
   : valid.reduce((sum, s, k) => sum + w[k] * reg.Xf[studies.indexOf(s)][i], 0) / wSum;
 
 // Delta-method SE factory — identical implementation in both bubble functions.
-function makeBubbleSeAt(vcov, wmeans, colIdxs, transform, knots, s2) {
+function makeBubbleSeAt(vcov, wmeans, colIdxs, basisAt, s2) {
   return function seAt(x) {
     if (!vcov) return NaN;
     const l = wmeans.slice();
-    const basis = evalModBasis(x, transform, knots);
+    const basis = basisAt(x);
     colIdxs.forEach((ci, j) => { l[ci] = basis[j]; });
     let q = 0;
     for (let r = 0; r < l.length; r++)
@@ -504,7 +504,8 @@ export function drawBubble(studies, reg, mod, container, options = {}) {
 
   // ---- Nonlinear setup ----
   const colIdxs  = (reg.modColMap && reg.modColMap[modName]) || [];
-  const knots    = reg.modKnots && reg.modKnots[modName];
+  const centre   = reg.modCentres?.[modName] ?? 0;
+  const basisAt  = x => evalModBasis(x - centre, transform, reg.modKnots?.[modName]);
   const isLinear = transform === "linear" || colIdxs.length <= 1;
 
   // ---- Marginal line: hold every other predictor at its RE-weighted mean ----
@@ -525,11 +526,11 @@ export function drawBubble(studies, reg, mod, container, options = {}) {
 
   function fitAt(x) {
     if (!isFinite(intercept0)) return NaN;
-    const basis = evalModBasis(x, transform, knots);
+    const basis = basisAt(x);
     return colIdxs.reduce((acc, ci, j) => acc + beta[ci] * basis[j], intercept0);
   }
 
-  const seAt = makeBubbleSeAt(vcov, wmeans, colIdxs, transform, knots, s2);
+  const seAt = makeBubbleSeAt(vcov, wmeans, colIdxs, basisAt, s2);
 
   // ---- Scales + SVG ----
   const xScale = bubbleXScale(valid.map(s => modValue(s, modName)));
@@ -603,7 +604,8 @@ export function drawPartialResidualBubble(studies, reg, mod, container, options 
 
   // ---- Nonlinear setup ----
   const colIdxs  = (reg.modColMap && reg.modColMap[modName]) || [];
-  const knots    = reg.modKnots && reg.modKnots[modName];
+  const centre   = reg.modCentres?.[modName] ?? 0;
+  const basisAt  = x => evalModBasis(x - centre, transform, reg.modKnots?.[modName]);
   const isLinear = transform === "linear" || colIdxs.length <= 1;
 
   const { beta, colNames, vcov, crit, s2 } = reg;
@@ -617,7 +619,7 @@ export function drawPartialResidualBubble(studies, reg, mod, container, options 
     wmeans[i] = columnMean(reg, i, studies, valid, wArr, wSum);
   }
 
-  const seAt = makeBubbleSeAt(vcov, wmeans, colIdxs, transform, knots, s2);
+  const seAt = makeBubbleSeAt(vcov, wmeans, colIdxs, basisAt, s2);
 
   // ---- Partial residuals ----
   // y*_i = residuals_i + focalContrib_i
@@ -628,7 +630,7 @@ export function drawPartialResidualBubble(studies, reg, mod, container, options 
   const residualsMap = new Map((reg.studiesUsed || []).map((s, i) => [s, reg.residuals[i]]));
 
   function focalContrib(x) {
-    const basis = evalModBasis(x, transform, knots);
+    const basis = basisAt(x);
     return colIdxs.reduce((acc, ci, j) => acc + beta[ci] * basis[j], 0);
   }
 

@@ -16,7 +16,7 @@
 //   SEL_CUTS_TWO_SIDED
 //   SELECTION_PRESETS
 //   selectionDirection(studies, direction)
-//   veveaHedges(studies, cuts, sides, fixedOmega, direction)
+//   veveaHedges(studies, cuts, sides, fixedOmega, direction, ciAlpha)
 //   halfNormalSelModel(studies, opts)
 //   powerSelModel(studies, opts)
 //   negexpSelModel(studies, opts)
@@ -26,7 +26,7 @@
 // ------------
 //   analysis.js  meta(), logLik(), validStudies()
 //   utils.js     normalCDF, normalQuantile, normalSF, normalMills
-//   constants.js Z_95, BISECTION_ITERS
+//   constants.js BISECTION_ITERS
 //
 // Naming convention
 // -----------------
@@ -41,7 +41,7 @@
 import { meta, logLik, validStudies } from "./analysis.js";
 import { numericalHessian, cholFactor, cholInverse } from "../core/linalg.js";
 import { normalCDF, normalQuantile, normalSF, normalMills, chiSquareCDF, bisect, median } from "../core/utils.js";
-import { Z_95, BISECTION_ITERS } from "../core/constants.js";
+import { BISECTION_ITERS } from "../core/constants.js";
 import { GL20_X, GL20_W } from "../core/quadrature.js";
 
 // ================ P-CURVE ANALYSIS ================
@@ -175,7 +175,7 @@ export function pCurve(studies) {
 //   Z_bias, p_bias   — publication-bias test
 //   significantEffect, biasDetected — p < .05 and k ≥ 3
 
-const Z_CRIT = -normalQuantile(0.025);     // not the rounded Z_95: must match the p < .05 filter exactly
+const Z_CRIT = -normalQuantile(0.025);     // not the rounded 1.96: must match the p < .05 filter exactly
 
 // q for one study: P(Z ≥ z − λ) / P(Z ≥ c − λ), with z ≥ c. Mills ratios avoid 0/0 far in the tail.
 function conditionalP(z, c, lambda) {
@@ -690,17 +690,22 @@ export function continuousNLL(yi, vi, sides, weightFn) {
   };
 }
 
-function continuousSelModel(studies, weightFn, { sides = 1, direction = "positive" } = {}) {
-  return fitInDirection(studies, sides, direction, d => fitContinuousPositive(d, sides, weightFn));
+const waldCI = (est, se, alpha) => {
+  const half = normalQuantile(1 - alpha / 2) * se;
+  return [est - half, est + half];
+};
+
+function continuousSelModel(studies, weightFn, { sides = 1, direction = "positive", alpha = 0.05 } = {}) {
+  return fitInDirection(studies, sides, direction, d => fitContinuousPositive(d, sides, weightFn, alpha));
 }
 
-function fitContinuousPositive(studies, sides, weightFn) {
+function fitContinuousPositive(studies, sides, weightFn, alpha) {
   const valid = validStudies(studies);
   const k     = valid.length;
   if (k < 4) return { error: "insufficient_k", k, minK: 4, weightFn };
 
   const yi = valid.map(s => s.yi), vi = valid.map(s => s.vi);
-  const mUnsel      = meta(valid, "ML");
+  const mUnsel      = meta(valid, "ML", "normal", alpha);
   const logLikUnsel = logLik(valid, mUnsel.RE, mUnsel.tau2);
   const nll    = continuousNLL(yi, vi, sides, weightFn);
   const model  = CONTINUOUS_MODELS[weightFn];
@@ -766,7 +771,7 @@ function fitContinuousPositive(studies, sides, weightFn) {
   return {
     mu, se_mu, zval_mu,
     pval_mu: 2 * normalSF(Math.abs(zval_mu)),
-    ci_mu: [mu - Z_95 * se_mu, mu + Z_95 * se_mu],
+    ci_mu: waldCI(mu, se_mu, alpha),
     tau2, se_tau2: tau2 * se[1],
     ...(isBeta ? { a: shapes[0], se_a: se[2], b: shapes[1], se_b: se[3] } : { delta: shapes[0], se_delta: se[2] }),
     logLikSel:   logLikSel   - constant,
@@ -784,7 +789,8 @@ function fitContinuousPositive(studies, sides, weightFn) {
   };
 }
 
-// opts: { sides: 1 (default) | 2, direction: "positive" (default) | "negative" | "auto" }
+// opts: { sides: 1 (default) | 2, direction: "positive" (default) | "negative" | "auto",
+//         alpha: 0.05 (default), sets only the width of the intervals }
 //
 // Each returns mu, se_mu, zval_mu, pval_mu, ci_mu; tau2, se_tau2; delta, se_delta (beta: a, se_a,
 // b, se_b); logLikSel, logLikUnsel, LRT, LRTdf, LRTp; RE_unsel, tau2_unsel, ciLow_unsel,
@@ -823,7 +829,7 @@ export const betaSelModel       = (studies, opts) => continuousSelModel(studies,
 //   LRT, LRTdf, LRTp
 //     Likelihood ratio test: H₀: all ωⱼ = 1 (no selection); χ²(K−1).
 //   RE_unsel, tau2_unsel, ciLow_unsel, ciHigh_unsel
-//     Unweighted RE estimate and 95% CI (for display alongside corrected estimate).
+//     Unweighted RE estimate and its CI (for display alongside corrected estimate).
 //   converged, iters    — BFGS convergence status
 //   cuts, sides, k, K   — configuration and study count
 //   nPerInterval[K]     — observed study count per selection interval
@@ -839,24 +845,26 @@ export const betaSelModel       = (studies, opts) => continuousSelModel(studies,
 //
 // direction — for sides = 1: which effects are favoured, "positive" (default), "negative" or
 //   "auto"; see selectionDirection().  The result has direction 1, −1, or null for sides = 2.
-export function veveaHedges(studies, cuts = SEL_CUTS_ONE_SIDED, sides = 1, fixedOmega = null, direction = "positive") {
+//
+// ciAlpha — sets only the width of the intervals (0.05: 95%). Not to be confused with the log weights α.
+export function veveaHedges(studies, cuts = SEL_CUTS_ONE_SIDED, sides = 1, fixedOmega = null, direction = "positive", ciAlpha = 0.05) {
   const message = selectionInputError(cuts, fixedOmega);
   if (message) {
     const K = cuts.length, nan = () => new Array(K).fill(NaN);
     return { error: "invalid_input", message, K, mu: NaN, tau2: NaN, omega: nan(), se_omega: nan(),
              LRT: NaN, LRTdf: NaN, LRTp: NaN, converged: false };
   }
-  return fitInDirection(studies, sides, direction, d => _veveaHedgesScaled(d, cuts, sides, fixedOmega));
+  return fitInDirection(studies, sides, direction, d => _veveaHedgesScaled(d, cuts, sides, fixedOmega, ciAlpha));
 }
 
 // The search and the numerical SEs assume effects of ordinary size. So fit in units of a typical
 // SE and convert back; p-values, and with them the weights, do not depend on the units.
-function _veveaHedgesScaled(studies, cuts, sides, fixedOmega) {
+function _veveaHedgesScaled(studies, cuts, sides, fixedOmega, ciAlpha) {
   const valid = validStudies(studies);
   const u = Math.sqrt(median(valid.map(s => s.vi)));
-  if (!(u > 0)) return _veveaHedgesPositive(valid, cuts, sides, fixedOmega);
+  if (!(u > 0)) return _veveaHedgesPositive(valid, cuts, sides, fixedOmega, ciAlpha);
   const r = _veveaHedgesPositive(valid.map(s => ({ yi: s.yi / u, vi: s.vi / (u * u), se: Math.sqrt(s.vi) / u, w: u * u / s.vi })),
-                                 cuts, sides, fixedOmega);
+                                 cuts, sides, fixedOmega, ciAlpha);
   for (const key of ["mu", "se_mu", "RE_unsel", "ciLow_unsel", "ciHigh_unsel"]) if (key in r) r[key] *= u;
   for (const key of ["tau2", "se_tau2", "tau2_unsel"]) if (key in r) r[key] *= u * u;
   for (const key of ["logLikSel", "logLikUnsel"]) if (key in r) r[key] -= valid.length * Math.log(u);
@@ -875,7 +883,7 @@ function selectionInputError(cuts, omega) {
   return null;
 }
 
-function _veveaHedgesPositive(studies, cuts, sides, fixedOmega) {
+function _veveaHedgesPositive(studies, cuts, sides, fixedOmega, ciAlpha) {
   const valid = validStudies(studies);
   const k = valid.length;
   const K = cuts.length;
@@ -897,7 +905,7 @@ function _veveaHedgesPositive(studies, cuts, sides, fixedOmega) {
   const vi = valid.map(s => s.vi);
 
   // ---- Unweighted ML model (starting values and LRT baseline) ----
-  const mUnsel      = meta(valid, "ML");
+  const mUnsel      = meta(valid, "ML", "normal", ciAlpha);
   const logLikUnsel = logLik(valid, mUnsel.RE, mUnsel.tau2);
 
   // ---- Standard errors ----
@@ -947,7 +955,7 @@ function _veveaHedgesPositive(studies, cuts, sides, fixedOmega) {
 
     const zval_mu = mu / se_mu;
     const pval_mu = 2 * (1 - normalCDF(Math.abs(zval_mu)));
-    const ci_mu   = [mu - Z_95 * se_mu, mu + Z_95 * se_mu];
+    const ci_mu   = waldCI(mu, se_mu, ciAlpha);
 
     const _log2pi_f = Math.log(2 * Math.PI);
     return {
@@ -1061,7 +1069,7 @@ function _veveaHedgesPositive(studies, cuts, sides, fixedOmega) {
   // ---- Inference on mu ----
   const zval_mu = mu / se_mu;
   const pval_mu = 2 * (1 - normalCDF(Math.abs(zval_mu)));
-  const ci_mu   = [mu - Z_95 * se_mu, mu + Z_95 * se_mu];
+  const ci_mu   = waldCI(mu, se_mu, ciAlpha);
 
   // ---- Likelihood ratio test: H₀: all ωⱼ = 1 ----
   // df = nFree (free alpha params only; empty intervals excluded from test)
