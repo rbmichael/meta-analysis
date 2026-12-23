@@ -12,7 +12,7 @@ A browser-based meta-analysis tool. No installation, no server, no dependencies 
 
 All numerical results are cross-validated against [metafor](https://github.com/wviechtb/metafor) (R). The pipeline:
 
-1. `Rscript scripts/generate.R` — runs 120 named R/metafor blocks and writes `benchmark_reference.json`.
+1. `Rscript scripts/generate.R` — runs 143 named R/metafor blocks and writes `benchmark_reference.json`.
 2. `node scripts/diff_benchmarks.mjs` — compares every block against `js/tests/benchmarks.js` within documented tolerances. Exit 0 = all match.
 3. `node scripts/run_tests.mjs` — full test suite (benchmarks, unit tests, export-parity, plot smoke tests). Exit 0 required before every release.
 
@@ -270,7 +270,7 @@ git checkout offline
 - Andrews I, Kasy M (2019). Identification of and correction for publication bias. *Am Econ Rev*, 109(8), 2766–2794.
 - Berkey CS, Hoaglin DC, Antczak-Bouckoms A, Mosteller F, Colditz GA (1998). Meta-analysis of multiple outcomes by regression with random effects. *Stat Med*, 17(22), 2537–2550.
 - Blom G (1958). *Statistical Estimates and Transformed Beta-Variables*. Wiley.
-- Bonett DG (2002). Sample size requirements for estimating intraclass correlations with desired precision. *Stat Med*, 21(9), 1331–1335.
+- Bonett DG (2002). Sample size requirements for testing and estimating coefficient alpha. *J Educ Behav Stat*, 27(4), 335–340.
 - Borenstein M, Hedges LV, Higgins JPT, Rothstein HR (2009). *Introduction to Meta-Analysis*. Wiley.
 - Burnham KP, Anderson DR (2002). *Model Selection and Multimodel Inference* (2nd ed.). Springer.
 - Cheung MWL (2014). Modeling dependent effect sizes with three-level meta-analyses: A structural equation modeling approach. *Psychol Methods*, 19(2), 211–229.
@@ -332,7 +332,7 @@ git checkout offline
 
 If you use FOSMA in published work, please cite:
 
-> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.1.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
+> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.1.1). Zenodo. https://doi.org/10.5281/zenodo.20470389
 
 This DOI covers all versions and resolves to the latest. To cite one exact version, use its own DOI from the Zenodo page (v1.0.0: `10.5281/zenodo.20470390`).
 
@@ -343,7 +343,7 @@ BibTeX:
   author    = {Michael, R. B.},
   title     = {Free and Open-Source Meta-Analysis ({FOSMA}): a browser-based meta-analysis tool},
   year      = {2026},
-  version   = {1.1.0},
+  version   = {1.1.1},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.20470389},
   url       = {https://doi.org/10.5281/zenodo.20470389}

@@ -70,6 +70,8 @@ const ref = JSON.parse(readFileSync(fileURLToPath(new URL('../benchmark_referenc
 function approxEqual(a, b, field) {
   if (!isFinite(a) || !isFinite(b)) return false;
   if (field === 'tau2')      return Math.abs(a - b) / Math.max(Math.abs(b), 0.001) < 0.01;
+  if (field === 'vi')        return Math.abs(a - b) <= 1e-3 * Math.abs(b);   // relative: variances can be ~1e-4
+  if (field === 'relCoef')   return Math.abs(a - b) <= 1e-3 * Math.abs(b);   // relative: spline coefficients are ~1e-5
   if (field === 'I2')        return Math.abs(a - b) < 0.1;
   if (field === 'vhDelta')   return Math.abs(a - b) / Math.max(Math.abs(b), 1) < 0.05;
   if (field === 'vhLRT')     return Math.abs(a - b) / Math.max(Math.abs(b), 1) < 0.05;
@@ -113,6 +115,8 @@ for (const bm of BENCHMARKS) {
     chk(label, r[f], ex[f], f);
   if (r.yi && ex.yi)
     r.yi.forEach((v, i) => chk(`${label} yi[${i}]`, v, ex.yi[i], 'yi'));
+  if (r.vi && ex.vi)
+    r.vi.forEach((v, i) => chk(`${label} vi[${i}]`, v, ex.vi[i], 'vi'));
 }
 
 // ---- PUB_BIAS_BENCHMARKS ----
@@ -213,13 +217,21 @@ for (const bm of META_REGRESSION_BENCHMARKS) {
   if (!r) continue;
   const label = `[${bm.rBlock}] ${bm.name}`;
   const ex = bm.expected;
+  const coef = bm.relCoef ? 'relCoef' : 'default';
   chk(label, r.tau2, ex.tau2, 'tau2');
   chk(label, r.QE,   ex.QE,   'default');
   chk(label, r.QEp,  ex.QEp,  'default');
+  chk(label, r.I2,   ex.I2,   'I2');
+  for (const f of ['QM', 'QMp', 'R2', 'LL', 'AIC', 'BIC'])
+    chk(`${label} ${f}`, r[f], ex[f], 'default');
+  r.lrt?.forEach((v, i) => {
+    chk(`${label} LRT[${i}]`,  v,         ex.modTests[i].lrt,  'default');
+    chk(`${label} lrtP[${i}]`, r.lrtP[i], ex.modTests[i].lrtP, 'default');
+  });
   if (r.beta && ex.beta)
-    r.beta.forEach((v, i) => chk(`${label} beta[${i}]`, v, ex.beta[i], 'default'));
+    r.beta.forEach((v, i) => chk(`${label} beta[${i}]`, v, ex.beta[i], coef));
   if (r.se && ex.se)
-    r.se.forEach((v, i) => chk(`${label} se[${i}]`, v, ex.se[i], 'default'));
+    r.se.forEach((v, i) => chk(`${label} se[${i}]`, v, ex.se[i], coef));
 }
 
 // ---- INTERACTION_BENCHMARKS ----

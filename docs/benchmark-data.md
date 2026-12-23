@@ -2682,11 +2682,11 @@ cat("O =", t1$O, "E =", round(t1$E,3), "chi2 =", round(t1$X2,3), "p =", round(t1
 
 ---
 
-## Non-linear Meta-regression Benchmarks (MR-D, MR-E)
+## Non-linear Meta-regression Benchmarks (MR-POLY2, MR-RCS3)
 
 Added in `META_REGRESSION_BENCHMARKS[3]` and `[4]`.
 
-### MR-D — Polynomial quadratic (BCG ablat + ablat², REML)
+### MR-POLY2 — Polynomial quadratic (BCG ablat + ablat², REML)
 
 **Equivalent R code:**
 ```r
@@ -2694,7 +2694,7 @@ library(metafor)
 res <- rma(yi, vi, mods = ~ ablat + I(ablat^2), data=dat.bcg, method="REML")
 ```
 
-Corresponds to `META_REGRESSION_BENCHMARKS[3]`. R-verified (metafor 4.8.0, crossval_nonlinear.R block 48).
+Corresponds to `META_REGRESSION_BENCHMARKS[3]`. R-verified (metafor 5.2.1, generate.R block MR-POLY2).
 
 **Expected values:**
 
@@ -2708,9 +2708,9 @@ Corresponds to `META_REGRESSION_BENCHMARKS[3]`. R-verified (metafor 4.8.0, cross
 | I²    | 66.62% |
 | R²    | 0.7426 |
 
-**R-verified** (metafor 4.8.0, crossval_nonlinear.R block 48). All values match exactly.
+**R-verified** (metafor 5.2.1, generate.R block MR-POLY2). All values match exactly.
 
-### MR-E — Restricted cubic spline (BCG ablat, 3 knots, REML)
+### MR-RCS3 — Restricted cubic spline (BCG ablat, 3 knots, REML)
 
 **Knot placement:** 10th/50th/90th percentiles of `ablat` (sorted: 13,13,18,19,27,33,33,42,42,44,44,52,55):
 - 10th pct: idx=1.2 → 13+0.2×(18−13) = **14**
@@ -2745,11 +2745,20 @@ res  <- rma(dat.bcg$yi, dat.bcg$vi, mods = ~ dat.bcg$ablat + phi1, method="REML"
 | I²    | 65.96% |
 | R²    | 0.7555 |
 
-**R-verified** (metafor 4.8.0, crossval_nonlinear.R block 49). All values match exactly.
+**R-verified** (metafor 5.2.1, generate.R block MR-RCS3). The block also fits `splines::ns()` with the same
+knots, which spans the same space, and stops if the two fits differ.
 
-**Tolerance:** abs 0.01 for beta/se, 5% rel for τ², abs 0.2 for I².
+**Tolerance:** 0.1% relative for beta/se (`relCoef`), because an absolute tolerance cannot check a
+coefficient of about 1e-5.
 
 The very small nonlinear coefficient (−0.0000264) with se ~0.0000206 (z≈−1.28) indicates no significant nonlinearity in the BCG ablat data — expected for a 13-study dataset.
+
+### MR-D convergence
+
+MR-D is the ML model with year + ablat, including likelihood-ratio tests. metafor's default τ² convergence
+threshold (1e-5) stops slightly early here: τ² = 0.026897 and QM = 33.919, against 0.026873 and 33.938 when
+the likelihood is maximized directly. The app gives the latter. The MR-D, MR-POLY2 and MR-RCS3 blocks
+therefore set `control=list(threshold=1e-10)`.
 
 ---
 
@@ -3080,63 +3089,37 @@ CI = [Φ(−2.2245 / √2), Φ(−0.1902 / √2)] = [Φ(−1.5727), Φ(−0.1345
 
 ## Cronbach's α benchmarks
 
-### ALPHA-1 — ARAW (raw α), DL, k_studies=3
+Blocks ALPHA-1 (ARAW), ALPHA-2 (ABT) and ALPHA-3 (AHW) pool alpha = [0.60, 0.85, 0.90] with 10 items and
+n = 100 per study, using DL. yi and vi come from metafor `escalc()`, and the app uses the same formulas:
 
-**Method:** Raw α pooling (Feldt, 1965). yi = α, vi = 2k²(1−α)² / [n(k−1)].
+| Type | yi | vi | Back-transform |
+|------|----|----|----------------|
+| ARAW | α | 2k(1−α)² / [(k−1)(n−2)] | none |
+| ABT | −ln(1−α) | 2k / [(k−1)(n−2)] | 1 − exp(−yi) |
+| AHW | 1 − (1−α)^(1/3) | 18k(n−1)(1−α)^(2/3) / [(k−1)(9n−11)²] | 1 − (1−yi)³ |
 
-**Data:** alpha = [0.60, 0.85, 0.90], k = [10, 10, 10], n = [100, 100, 100].
-
-**Derivation (DL, closed form):**
-- yi = [0.60, 0.85, 0.90] (trivially)
-- vi = [0.035556, 0.005000, 0.002222]
-- wi = [28.125, 200, 450]
-- FE = (28.125×0.60 + 200×0.85 + 450×0.90) / (28.125+200+450) = 591.875/678.125 = 0.8728
-- Q = 2.530, k−1=2, c = 319.33 → tau2_DL = 0.530/319.33 = 0.00166
-- I2 = 0.530/2.530 × 100 = 20.95
-- RE(DL) = 0.8641
-
-**Stored in `benchmarks.js`:** "Cronbach's α (ARAW, DL, k_studies=3)".
+**Bug fixed 2026-12-23.** The app had k² instead of k in the ARAW and AHW variances, so they were too
+large by a factor of about k. The benchmarks missed it because `generate.R` and `compare.R` used copies of
+the app's formulas instead of calling `escalc()`. A simulation of parallel items (20,000 replicates)
+confirmed metafor's values: for k=10, n=100, α=0.60 the variance of α̂ is 0.0039; metafor gives 0.0036
+and the old app formula gave 0.0356.
 
 ---
 
-### ALPHA-2 — ABT (log-transformed α), DL, k_studies=3
+## One-sample SMD
 
-**Method:** Bonett (2002) log transform. yi = ln(1−α), vi = 2k/[n(k−1)]. Back-transform: 1−exp(yi).
+Blocks SMD1-1, SMD1-2 (SMD1) and SMD1H-1, SMD1H-2 (SMD1H), DL and REML, 5 synthetic studies.
 
-**Data:** Same 3 studies as ALPHA-1.
+metafor's `SMD1` and `SMD1H` are two-group measures, so the nearest equivalent is `escalc("SMN")`, the
+single-group standardized mean. yi matches it exactly. The variances differ by convention:
 
-**Derivation (DL, closed form):**
-- yi = [ln(0.40), ln(0.15), ln(0.10)] = [−0.916291, −1.897120, −2.302585]
-- vi = 20/900 = 0.022222 (identical for all studies since k and n are equal)
-- wi = 45 (all equal)
-- FE = mean(yi) = −1.7053
-- Q = 45.727, k−1=2, c = 90 → tau2_DL = 43.727/90 = 0.4860
-- I2 = 43.727/45.727 × 100 = 95.63
-- RE(DL) = FE = −1.7053 (equal weights)
+- metafor SMN: 1/n + yi² / (2n)
+- app SMD1: 1/n + yi² / (2(n−1))
+- app SMD1H: J² · (1/n + d² / (2(n−1)))
 
-**Stored in `benchmarks.js`:** "Cronbach's α (ABT, DL, k_studies=3)".
-
----
-
-### ALPHA-3 — AHW (cube-root-transformed α), DL, k_studies=3
-
-**Method:** Hakstian & Whalen (1976) cube-root transform. u = k/(k−1)·(1−α), yi = u^(1/3), vi = 2k²/[9n(k−1)]·u^(2/3).
-
-**Data:** Same 3 studies as ALPHA-1.
-
-**Derivation (DL, closed form):**
-- u = [10/9·0.40, 10/9·0.15, 10/9·0.10] = [4/9, 1/6, 1/9]
-- yi = [(4/9)^(1/3), (1/6)^(1/3), (1/9)^(1/3)] = [0.763143, 0.550321, 0.480750]
-- vi = 200/8100 × yi² = [0.014378, 0.007479, 0.005709]
-- wi = [69.55, 133.70, 175.16]
-- FE = 210.89/378.41 = 0.5573
-- Q = 3.980, k−1=2, c = 237.32 → tau2_DL = 1.980/237.32 = 0.00834
-- I2 = 1.980/3.980 × 100 = 49.76
-- RE(DL) = 102.57/178.36 = 0.5751
-
-**R verification (generate.R blocks ALPHA-1, ALPHA-2, ALPHA-3):** all values verified against direct formula computation; no metafor escalc call needed (formulas are exact).
-
-**Stored in `benchmarks.js`:** "Cronbach's α (AHW, DL, k_studies=3)".
+In these data SMD1 differs from SMN by up to 4.6% (n = 20, yi = 3.84), and less for larger n or smaller
+effects. The blocks take yi from SMN but use the app's vi, so they check yi and the pooling, not the choice
+of variance formula.
 
 ---
 
@@ -3154,9 +3137,14 @@ contains the R ground truth, and `diff_benchmarks.mjs` compares JS against R aut
 | F-24 | UCOR (uncorrected correlation) | UCOR-1, UCOR-2 | BENCH added 2026-05-30; rBlock in benchmarks.js; diff passes |
 | F-18 | IRD (incidence rate difference), IRSD (incidence rate SD) | IRD-1, IRD-2, IRSD-1, IRSD-2 | BENCH added 2026-05-30; rBlock in benchmarks.js; diff passes |
 | F-19 | YUQ (Yule's Q), YUY (Yule's Y) | YUQ-1, YUQ-2, YUY-1, YUY-2 | BENCH added 2026-05-30; rBlock in benchmarks.js; diff passes |
+| F-20 | SMD1, SMD1H | SMD1-1, SMD1-2, SMD1H-1, SMD1H-2 | Added 2026-12-23; see "One-sample SMD" |
+| F-25 | ARAW, ABT, AHW (Cronbach's α) | ALPHA-1, ALPHA-2, ALPHA-3 | Added 2026-12-23; exposed and fixed a variance bug |
+| — | AS, RPB, RBIS, R2, ZR2 | AS-1/2, RPB-1/2, RBIS-1/2, R2-1/2, ZR2-1/2 | Added 2026-12-23 |
+| — | EB, PMM, GENQM (τ² estimators) | EB-1, PMM-1, GENQM-1 | Added 2026-12-23 |
+| — | Quadratic, spline and ML meta-regression | MR-POLY2, MR-RCS3, MR-D | Added 2026-12-23 |
 
-All 10 blocks now use `BENCH[["ID"]] <- list(...)` (top-level `<-`, not `<<-` which fails outside a function),
-pass `node diff_benchmarks.mjs`, and are included in the 120-block `benchmark_reference.json`.
+These blocks all use `BENCH[["ID"]] <- list(...)` (top-level `<-`, not `<<-` which fails outside a function),
+pass `node diff_benchmarks.mjs`, and are included in `benchmark_reference.json`.
 
 ---
 

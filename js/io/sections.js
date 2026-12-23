@@ -777,6 +777,16 @@ function _fmtBF(bf) {
   return (bf >= 1000 || bf < 0.001) ? bf.toExponential(2) : bf.toFixed(3);
 }
 
+// τ-grid status as a convergenceBadge()-shaped object, or null when there is nothing to report.
+// Same wording as #bayesGridWarning / #bayesGridExtendedWarning in index.html.
+export function bayesGridBadge(bayesResult) {
+  if (bayesResult.grid_truncated)
+    return { severity: 'warn', text: "Posterior did not fully decay at the grid boundary — the τ credible interval upper bound may be underestimated. Consider increasing σ_τ." };
+  if (bayesResult.gridExtended)
+    return { severity: 'info', text: "τ grid was automatically extended: REML τ̂ exceeded half the initial grid range. Results should be reliable." };
+  return null;
+}
+
 export function bayesData(args) {
   const { bayesResult, bayesReMean, profile, ciLevel = "95" } = args;
   if (!bayesResult || bayesResult.error) return null;
@@ -808,6 +818,7 @@ export function bayesData(args) {
     muPriorNote: `Prior: μ ~ N(${bayesResult.mu0}, ${bayesResult.sigma_mu}²); τ ~ HalfNormal(${bayesResult.sigma_tau}). Vertical line = posterior mean; shaded region = ${widthCrLabel}.`,
     tauPriorNote: `Prior: τ ~ HalfNormal(${bayesResult.sigma_tau}).`,
     profileLabel: profile.label,
+    gridStatus: bayesGridBadge(bayesResult),
   };
 }
 

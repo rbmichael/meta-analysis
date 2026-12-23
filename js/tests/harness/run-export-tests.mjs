@@ -6,18 +6,21 @@
 // from the body array, section function renamed without updating the call site,
 // buildReport() throwing at runtime on fixture data.
 //
-// Text sections only — plot / Bayes sections are image-gated (liveSVG returns ""
-// when getElementById returns null in jsdom) and are covered by the static
-// wiring check in run_tests.mjs.
+// Plot sections are image-gated (liveSVG returns "" when getElementById returns
+// null in jsdom) and are covered by the static wiring check in run_tests.mjs.
+// The Bayes section is image-gated too, so its τ-grid warnings are tested here
+// with a posterior plot drawn first.
 //
 // Usage (standalone):  node js/tests/harness/run-export-tests.mjs
 // Usage (orchestrated): import { runExportTests } from '...'
 // =============================================================================
 
-import { setup } from "./plot-test-env.mjs";
+import { readFileSync } from "node:fs";
+import { setup, makeSvg } from "./plot-test-env.mjs";
 import { computeStudies, runAnalysisHeadless, buildReportArgs } from "../analysis-headless.js";
 import { buildReport } from "../../io/report.js";
-import { buildDocxBodyXML } from "../../io/docx.js";
+import { buildDocxBodyXML, docSectionXML } from "../../io/docx.js";
+import { drawBayesMuPosterior } from "../../plots/plots.js";
 
 // Concatenate all <w:t> text runs in an OOXML string.
 // Long strings are split across runs; joining gives searchable plain text.
@@ -196,6 +199,41 @@ export function runExportTests() {
   chk('docRve — Robust Variance',             wt.includes('Robust Variance'));
   chk('docThreeLevel — Three-Level',          wt.includes('Three-Level'));
   chk('docSelectionModel — Selection Model',  wt.includes('Selection Model'));
+
+  // ── Bayesian τ-grid warnings ──────────────────────────────────────────────
+  // The exports must show the same warnings, in the same words, as the app.
+  console.log('--- Bayesian grid warnings ---');
+  const indexHtml = readFileSync(new URL('../../../index.html', import.meta.url), 'utf8');
+  const uiText = id => indexHtml.match(new RegExp(`id="${id}"[^>]*>([^<]*)<`))[1].trim();
+  const truncatedText = uiText('bayesGridWarning');
+  const extendedText  = uiText('bayesGridExtendedWarning');
+  const fakeImgs = () => [{ blob: {}, rId: 'rId1', svgW: 500, svgH: 340, idx: 1 }];
+  makeSvg('bayesMuPlot', 500, 340);
+
+  // Two distant studies: REML τ̂ is large enough to extend the grid for real.
+  const farStudies = computeStudies(
+    [{ label: 'A', yi: -2, vi: 1 }, { label: 'B', yi: 2, vi: 1 }], 'GENERIC');
+  const extArgs = buildReportArgs(runAnalysisHeadless(farStudies, 'GENERIC', BASE_OPTS));
+  const truncArgs = { ...extArgs, bayesResult: { ...extArgs.bayesResult, grid_truncated: true } };
+  chk('fixture extends the grid', extArgs.bayesResult.gridExtended && !extArgs.bayesResult.grid_truncated);
+
+  for (const [name, args, wanted, absent] of [
+    ['extended',  extArgs,   extendedText,  truncatedText],
+    ['truncated', truncArgs, truncatedText, extendedText],
+    ['no warning', args1,    null,          null],
+  ]) {
+    drawBayesMuPosterior(args.bayesResult, {});
+    const outputs = {
+      HTML: buildReport(args),
+      DOCX: extractWt(docSectionXML('bayes', { ...args, getImgs: fakeImgs })),
+    };
+    for (const [fmtName, out] of Object.entries(outputs)) {
+      const ok = out.includes('Bayesian Meta-Analysis') && (wanted
+        ? out.includes(wanted) && !out.includes(absent)
+        : !out.includes(truncatedText) && !out.includes(extendedText));
+      chk(`${fmtName} — grid ${name}`, ok);
+    }
+  }
 
   const total = pass + fail;
   console.log(`\n${fail === 0 ? 'PASSED' : 'FAILED'} ${pass}/${total} export integration tests`);

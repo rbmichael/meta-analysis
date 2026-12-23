@@ -178,6 +178,7 @@ export const BENCHMARKS = [
   // ----------------------------------------------------------------
   {
     name: "BCG Vaccine – GENERIC (log RR, EB)",
+    rBlock: "EB-1",
     type: "GENERIC",
     tauMethod: "EB",
     data: [
@@ -196,10 +197,10 @@ export const BENCHMARKS = [
       { label: "Comstock 1976",          yi: -0.017313948216879493,vi: 0.0714046596839863   }
     ],
     expected: {
-      FE:   -0.430,
-      RE:   -0.715,
-      tau2:  0.318,
-      I2:   92.3303
+      FE:   -0.430285,
+      RE:   -0.714968,
+      tau2: 0.31806852,
+      I2:   92.3303,
     },
     citation: "Colditz et al. (1994) JAMA 271:698–702. Expected values from metafor rma(method='EB'). Morris (1983)."
   },
@@ -214,6 +215,7 @@ export const BENCHMARKS = [
   // ----------------------------------------------------------------
   {
     name: "BCG Vaccine – GENERIC (log RR, PMM)",
+    rBlock: "PMM-1",
     type: "GENERIC",
     tauMethod: "PMM",
     data: [
@@ -232,10 +234,10 @@ export const BENCHMARKS = [
       { label: "Comstock 1976",          yi: -0.017313948216879493,vi: 0.0714046596839863   }
     ],
     expected: {
-      FE:   -0.430,
-      RE:   -0.717,
-      tau2:  0.343,
-      I2:   92.8555
+      FE:   -0.430285,
+      RE:   -0.717085,
+      tau2: 0.3434087,
+      I2:   92.8559,
     },
     citation: "Colditz et al. (1994) JAMA 271:698–702. Expected values from metafor rma(method='PMM')."
   },
@@ -254,6 +256,7 @@ export const BENCHMARKS = [
   // ----------------------------------------------------------------
   {
     name: "BCG Vaccine – GENERIC (log RR, GENQM)",
+    rBlock: "GENQM-1",
     type: "GENERIC",
     tauMethod: "GENQM",
     data: [
@@ -272,10 +275,10 @@ export const BENCHMARKS = [
       { label: "Comstock 1976",          yi: -0.017313948216879493,vi: 0.0714046596839863   }
     ],
     expected: {
-      FE:   -0.430,
-      RE:   -0.719,
-      tau2:  0.383,
-      I2:   93.5435
+      FE:   -0.430285,
+      RE:   -0.719884,
+      tau2: 0.38278791,
+      I2:   93.5434,
     },
     citation: "Colditz et al. (1994) JAMA 271:698–702. tau2 from metafor rma(method='GENQM', weights=1/vi). RE uses app convention (RE weights)."
   },
@@ -1143,6 +1146,7 @@ export const BENCHMARKS = [
   // ----------------------------------------------------------------
   {
     name: "Synthetic – SMD1 (one-sample SMD, DL)",
+    rBlock: "SMD1-1",
     type: "SMD1",
     tauMethod: "DL",
     data: [
@@ -1153,13 +1157,14 @@ export const BENCHMARKS = [
       { label: "Study 5", m: 4.0, sd: 1.0, n: 20, ref: 0 },
     ],
     expected: {
-      yi:   [1.94783, 0.64561, 2.86020, 0.73333, 3.84000],
-      FE:   1.232,
-      RE:   1.887,
-      tau2: 1.055,
+      FE:   1.23233,
+      RE:   1.88697,
+      tau2: 1.05449091,
       I2:   92.728,
+      yi:   [1.94775, 0.645577, 2.860154, 0.733313, 3.839641],
+      vi:   [0.09874247, 0.0486827, 0.12987796, 0.03647948, 0.43796964],
     },
-    citation: "Synthetic dataset; cross-validated with metafor escalc('SMD1') + rma(method='DL').",
+    citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi follows the app's n−1 convention (generate.R block SMD1-1).",
   },
 
   // ----------------------------------------------------------------
@@ -1167,6 +1172,7 @@ export const BENCHMARKS = [
   // ----------------------------------------------------------------
   {
     name: "Synthetic – SMD1 (one-sample SMD, REML)",
+    rBlock: "SMD1-2",
     type: "SMD1",
     tauMethod: "REML",
     data: [
@@ -1177,12 +1183,14 @@ export const BENCHMARKS = [
       { label: "Study 5", m: 4.0, sd: 1.0, n: 20, ref: 0 },
     ],
     expected: {
-      yi:   [1.94783, 0.64561, 2.86020, 0.73333, 3.84000],
-      FE:   1.232,
-      RE:   1.922,
-      tau2: 1.608,
-      I2:   95.1088,    },
-    citation: "Synthetic dataset; cross-validated with metafor escalc('SMD1') + rma(method='REML').",
+      FE:   1.23233,
+      RE:   1.921611,
+      tau2: 1.60800017,
+      I2:   95.1088,
+      yi:   [1.94775, 0.645577, 2.860154, 0.733313, 3.839641],
+      vi:   [0.09874247, 0.0486827, 0.12987796, 0.03647948, 0.43796964],
+    },
+    citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi follows the app's n−1 convention (generate.R block SMD1-2).",
   },
 
   // ----------------------------------------------------------------
@@ -1194,6 +1202,7 @@ export const BENCHMARKS = [
   // ----------------------------------------------------------------
   {
     name: "Synthetic – SMD1H (one-sample SMD heteroscedastic, DL)",
+    rBlock: "SMD1H-1",
     type: "SMD1H",
     tauMethod: "DL",
     data: [
@@ -1204,13 +1213,14 @@ export const BENCHMARKS = [
       { label: "Study 5", m: 4.0, sd: 1.0, n: 20, ref: 0 },
     ],
     expected: {
-      yi:   [1.94783, 0.64561, 2.86020, 0.73333, 3.84000],
-      FE:   1.220,
-      RE:   1.886,
-      tau2: 1.044,
+      FE:   1.220077,
+      RE:   1.886035,
+      tau2: 1.04292776,
       I2:   92.8577,
+      yi:   [1.94775, 0.645577, 2.860154, 0.733313, 3.839641],
+      vi:   [0.09702355, 0.04619195, 0.12891856, 0.0352222, 0.43404103],
     },
-    citation: "Synthetic dataset; cross-validated with metafor escalc('SMD1H') + rma(method='DL').",
+    citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi follows the app's n−1 convention (generate.R block SMD1H-1).",
   },
 
   // ----------------------------------------------------------------
@@ -1218,6 +1228,7 @@ export const BENCHMARKS = [
   // ----------------------------------------------------------------
   {
     name: "Synthetic – SMD1H (one-sample SMD heteroscedastic, REML)",
+    rBlock: "SMD1H-2",
     type: "SMD1H",
     tauMethod: "REML",
     data: [
@@ -1228,12 +1239,14 @@ export const BENCHMARKS = [
       { label: "Study 5", m: 4.0, sd: 1.0, n: 20, ref: 0 },
     ],
     expected: {
-      yi:   [1.94783, 0.64561, 2.86020, 0.73333, 3.84000],
-      FE:   1.220,
-      RE:   1.922,
-      tau2: 1.611,
-      I2:   95.2569,    },
-    citation: "Synthetic dataset; cross-validated with metafor escalc('SMD1H') + rma(method='REML').",
+      FE:   1.220077,
+      RE:   1.921887,
+      tau2: 1.61104461,
+      I2:   95.2569,
+      yi:   [1.94775, 0.645577, 2.860154, 0.733313, 3.839641],
+      vi:   [0.09702355, 0.04619195, 0.12891856, 0.0352222, 0.43404103],
+    },
+    citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi follows the app's n−1 convention (generate.R block SMD1H-2).",
   },
 
   // ----------------------------------------------------------------
@@ -1407,6 +1420,7 @@ export const BENCHMARKS = [
   // ----------------------------------------------------------------
   {
     name: "Synthetic – RPB (point-biserial, DL)",
+    rBlock: "RPB-1",
     type: "RPB",
     tauMethod: "DL",
     data: [
@@ -1417,13 +1431,12 @@ export const BENCHMARKS = [
       { label: "Study 5", r: 0.396108, n: 40 },
     ],
     expected: {
-      // yi = r_pb (identity); vi = (1−r²)³/(n−2) + r²(1−r²)²/(2n)
-      yi:   [0.435497, 0.225079, 0.329520, 0.467504, 0.396108],
-      vi:   [0.010212, 0.018281, 0.009621, 0.007971, 0.017165],
-      FE:    0.388,
-      RE:    0.388,
-      tau2:  0.000,
-      I2:    0,
+      FE:   0.388244,
+      RE:   0.388244,
+      tau2: 0,
+      I2:   0,
+      yi:   [0.435497, 0.225079, 0.32952, 0.467504, 0.396108],
+      vi:   [0.01021224, 0.01828132, 0.00962055, 0.00797073, 0.01716483],
     },
     citation: "Synthetic dataset derived from 5 equal-group studies. Expected values from metafor escalc('RPB') + rma(method='DL'). Block RPB-1 in generate.R.",
   },
@@ -1438,6 +1451,7 @@ export const BENCHMARKS = [
   // ----------------------------------------------------------------
   {
     name: "Synthetic – RPB heterogeneous (REML, τ²>0)",
+    rBlock: "RPB-2",
     type: "RPB",
     tauMethod: "REML",
     data: [
@@ -1448,12 +1462,12 @@ export const BENCHMARKS = [
       { label: "Study 5", r: 0.455383, n:  45 },
     ],
     expected: {
+      FE:   0.228287,
+      RE:   0.321316,
+      tau2: 0.03847333,
+      I2:   85.1683,
       yi:   [0.099834, 0.119618, 0.489494, 0.524222, 0.455383],
-      vi:   [0.003273, 0.003889, 0.010545, 0.011843, 0.013028],
-      FE:    0.228,
-      RE:    0.321,
-      tau2:  0.0385,
-      I2:   85.1682,
+      vi:   [0.00327265, 0.00388944, 0.01054503, 0.01184283, 0.01302837],
     },
     citation: "Synthetic. Designed to give τ²>0 with RE≠FE. Expected from metafor escalc('RPB') + rma(method='REML'). Block RPB-2 in generate.R.",
   },
@@ -1468,6 +1482,7 @@ export const BENCHMARKS = [
   // ----------------------------------------------------------------
   {
     name: "Synthetic – RBIS (biserial, DL, p=0.5)",
+    rBlock: "RBIS-1",
     type: "RBIS",
     tauMethod: "DL",
     data: [
@@ -1478,13 +1493,12 @@ export const BENCHMARKS = [
       { label: "Study 5", r: 0.396108, n: 40, p: 0.5 },
     ],
     expected: {
-      // yi = r_bis ≈ 1.2533 × r_pb (for p=0.5)
-      yi:   [0.545814, 0.282095, 0.412992, 0.585930, 0.496447],
-      vi:   [0.015505, 0.028126, 0.014854, 0.012034, 0.026036],
-      FE:    0.487,
-      RE:    0.487,
-      tau2:  0.000,
-      I2:    0,
+      FE:   0.487378,
+      RE:   0.487378,
+      tau2: 0,
+      I2:   0,
+      yi:   [0.545814, 0.282095, 0.412992, 0.58593, 0.496447],
+      vi:   [0.01550451, 0.02812623, 0.0148542, 0.01203444, 0.02603562],
     },
     citation: "Synthetic. Same studies as RPB-1 with p=0.5 (equal groups). Expected from metafor escalc('RBIS') + rma(method='DL'). Block RBIS-1 in generate.R.",
   },
@@ -1497,6 +1511,7 @@ export const BENCHMARKS = [
   // ----------------------------------------------------------------
   {
     name: "Synthetic – RBIS heterogeneous (REML, unequal groups)",
+    rBlock: "RBIS-2",
     type: "RBIS",
     tauMethod: "REML",
     data: [
@@ -1507,12 +1522,12 @@ export const BENCHMARKS = [
       { label: "Study 5", r: 0.434372, n:  45, p: 0.3333 },
     ],
     expected: {
+      FE:   0.282086,
+      RE:   0.395761,
+      tau2: 0.05878738,
+      I2:   83.9569,
       yi:   [0.122099, 0.146271, 0.607053, 0.650084, 0.563161],
-      vi:   [0.005494, 0.006538, 0.017510, 0.019909, 0.021870],
-      FE:    0.282,
-      RE:    0.396,
-      tau2:  0.0588,
-      I2:   83.9568,
+      vi:   [0.00549367, 0.00653821, 0.01750997, 0.01990944, 0.02186983],
     },
     citation: "Synthetic. Unequal-group version of RPB-2 (n1≈n/3). Tests RBIS formula with z≠0. Expected from metafor escalc('RBIS') + rma(method='REML'). Block RBIS-2 in generate.R.",
   },
@@ -1524,6 +1539,7 @@ export const BENCHMARKS = [
   // ----------------------------------------------------------------
   {
     name: "Synthetic – R2 (raw R², DL)",
+    rBlock: "R2-1",
     type: "R2",
     tauMethod: "DL",
     data: [
@@ -1534,12 +1550,12 @@ export const BENCHMARKS = [
       { label: "Study 5", r2: 0.26, n:  90 },
     ],
     expected: {
-      yi:   [0.250000, 0.220000, 0.280000, 0.240000, 0.260000],
-      vi:   [0.007031, 0.005354, 0.009677, 0.004621, 0.006328],
-      FE:    0.246,
-      RE:    0.246,
-      tau2:  0.000,
-      I2:    0,
+      FE:   0.246174,
+      RE:   0.246174,
+      tau2: 0,
+      I2:   0,
+      yi:   [0.25, 0.22, 0.28, 0.24, 0.26],
+      vi:   [0.00703125, 0.00535392, 0.0096768, 0.0046208, 0.00632782],
     },
     citation: "Synthetic. Expected from metafor escalc('R2') + rma(method='DL'). Block R2-1 in generate.R.",
   },
@@ -1551,6 +1567,7 @@ export const BENCHMARKS = [
   // ----------------------------------------------------------------
   {
     name: "Synthetic – R2 heterogeneous (REML, τ²>0)",
+    rBlock: "R2-2",
     type: "R2",
     tauMethod: "REML",
     data: [
@@ -1561,12 +1578,12 @@ export const BENCHMARKS = [
       { label: "Study 5", r2: 0.25, n: 100 },
     ],
     expected: {
-      yi:   [0.040000, 0.090000, 0.490000, 0.360000, 0.250000],
-      vi:   [0.000737, 0.001987, 0.010196, 0.007373, 0.005625],
-      FE:    0.106,
-      RE:    0.229,
-      tau2:  0.0291,
+      FE:   0.106064,
+      RE:   0.229216,
+      tau2: 0.02908664,
       I2:   90.5854,
+      yi:   [0.04, 0.09, 0.49, 0.36, 0.25],
+      vi:   [0.00073728, 0.00198744, 0.01019592, 0.0073728, 0.005625],
     },
     citation: "Synthetic. Expected from metafor escalc('R2') + rma(method='REML'). Block R2-2 in generate.R.",
   },
@@ -1580,6 +1597,7 @@ export const BENCHMARKS = [
   // ----------------------------------------------------------------
   {
     name: "Synthetic – ZR2 (Fisher z of √R², DL)",
+    rBlock: "ZR2-1",
     type: "ZR2",
     tauMethod: "DL",
     data: [
@@ -1590,12 +1608,12 @@ export const BENCHMARKS = [
       { label: "Study 5", r2: 0.26, n:  90 },
     ],
     expected: {
+      FE:   0.544692,
+      RE:   0.544692,
+      tau2: 0,
+      I2:   0,
       yi:   [0.549306, 0.508841, 0.588964, 0.535926, 0.562597],
-      vi:   [0.012500, 0.010000, 0.016667, 0.008333, 0.011111],
-      FE:    0.545,
-      RE:    0.545,
-      tau2:  0.000,
-      I2:    0,
+      vi:   [0.0125, 0.01, 0.01666667, 0.00833333, 0.01111111],
     },
     citation: "Synthetic. Same studies as R2-1 on z scale. Expected from metafor escalc('ZR2') + rma(method='DL'). Block ZR2-1 in generate.R.",
   },
@@ -1609,6 +1627,7 @@ export const BENCHMARKS = [
   // ----------------------------------------------------------------
   {
     name: "Synthetic – ZR2 heterogeneous (REML, τ²>0)",
+    rBlock: "ZR2-2",
     type: "ZR2",
     tauMethod: "REML",
     data: [
@@ -1619,12 +1638,12 @@ export const BENCHMARKS = [
       { label: "Study 5", r2: 0.25, n: 100 },
     ],
     expected: {
-      yi:   [0.202733, 0.309520, 0.867301, 0.693147, 0.549306],
-      vi:   [0.005000, 0.006667, 0.020000, 0.012500, 0.010000],
-      FE:    0.415,
-      RE:    0.508,
-      tau2:  0.0616,
+      FE:   0.415038,
+      RE:   0.507818,
+      tau2: 0.06157909,
       I2:   87.1273,
+      yi:   [0.202733, 0.30952, 0.867301, 0.693147, 0.549306],
+      vi:   [0.005, 0.00666667, 0.02, 0.0125, 0.01],
     },
     citation: "Synthetic. Same studies as R2-2 on z scale. Expected from metafor escalc('ZR2') + rma(method='REML'). Back-transform: tanh(RE)²≈0.219. Block ZR2-2 in generate.R.",
   },
@@ -2156,6 +2175,7 @@ export const BENCHMARKS = [
   // ----------------------------------------------------------------
   {
     name: "BCG Vaccine – AS (dat.bcg, DL)",
+    rBlock: "AS-1",
     type: "AS",
     tauMethod: "DL",
     data: [
@@ -2174,23 +2194,19 @@ export const BENCHMARKS = [
       { label: "Comstock 1976",           a:  27, b: 16886, c:  29, d: 17825 }
     ],
     expected: {
-      // asin(sqrt(a/(a+b))) - asin(sqrt(c/(c+d))) per study
-      // verified against metafor escalc("AS") to 5 dp
-      yi:   [-0.10384, -0.17404, -0.11131, -0.07171, -0.00931, -0.18213,
-             -0.07033,  0.00045, -0.01649, -0.09919, -0.01123,  0.00895, -0.00035],
-      // 1/(4*(a+b)) + 1/(4*(c+d)) per study
-      vi:   [0.003831, 0.001642, 0.002219, 0.0000378, 0.0000924, 0.000335,
-             0.000496, 0.00000566, 0.0000677, 0.000296, 0.0000141, 0.000207, 0.0000288],
-      FE:   -0.01184,
+      FE:   -0.011836,
       RE:   -0.05005,
-      tau2:  0.001084,
-      I2:   95.5662
+      tau2: 0.00108401,
+      I2:   95.5662,
+      yi:   [-0.103836, -0.17404, -0.111305, -0.071706, -0.009306, -0.182129, -0.070329, 0.000452, -0.016492, -0.099194, -0.011233, 0.008948, -0.000348],
+      vi:   [0.00383108, 0.00164208, 0.00221861, 0.00003781, 0.00009236, 0.00033453, 0.00049569, 0.00000566, 0.00006769, 0.00029584, 0.00001408, 0.00020687, 0.00002878],
     },
     citation: "Colditz et al. (1994) JAMA 271:698–702. dat.bcg in metafor. Expected values from metafor 4.8-0 escalc('AS') + rma(method='DL')."
   },
 
   {
     name: "BCG Vaccine – AS (dat.bcg, REML)",
+    rBlock: "AS-2",
     type: "AS",
     tauMethod: "REML",
     data: [
@@ -2209,10 +2225,12 @@ export const BENCHMARKS = [
       { label: "Comstock 1976",           a:  27, b: 16886, c:  29, d: 17825 }
     ],
     expected: {
-      FE:   -0.01184,
-      RE:   -0.05799,
-      tau2:  0.003775,
-      I2:   98.6853   // Q-based formula (same Q as DL); metafor reports 98.69 using τ²-based I²
+      FE:   -0.011836,
+      RE:   -0.057994,
+      tau2: 0.00377515,
+      I2:   98.6853,
+      yi:   [-0.103836, -0.17404, -0.111305, -0.071706, -0.009306, -0.182129, -0.070329, 0.000452, -0.016492, -0.099194, -0.011233, 0.008948, -0.000348],
+      vi:   [0.00383108, 0.00164208, 0.00221861, 0.00003781, 0.00009236, 0.00033453, 0.00049569, 0.00000566, 0.00006769, 0.00029584, 0.00001408, 0.00020687, 0.00002878],
     },
     citation: "Colditz et al. (1994) JAMA 271:698–702. dat.bcg in metafor. FE/RE/tau2/I2 from metafor 4.8-0 escalc('AS') + rma(method='REML')."
   },
@@ -2274,11 +2292,12 @@ export const BENCHMARKS = [
   // ----------------------------------------------------------------
   // ALPHA-1 — Cronbach's α (raw, ARAW, DL)
   // Synthetic 3-study dataset: alpha=[0.60,0.85,0.90], k=10, n=100.
-  // yi=α (raw), vi=2k²(1−α)²/(n(k−1)).
-  // DL values computed analytically (closed form); generate.R ALPHA-1 verifies.
+  // yi=α (raw), vi=2k(1−α)²/((k−1)(n−2)).
+  // Expected values come from metafor escalc() (generate.R ALPHA-1).
   // ----------------------------------------------------------------
   {
     name: "Cronbach's α (ARAW, DL, k_studies=3)",
+    rBlock: "ALPHA-1",
     type: "ARAW",
     tauMethod: "DL",
     data: [
@@ -2287,23 +2306,25 @@ export const BENCHMARKS = [
       { label: "Study 3", alpha: 0.90, k: 10, n: 100 },
     ],
     expected: {
-      FE:   0.8728,
-      RE:   0.8641,
-      tau2: 0.00166,
-      I2:   20.9472,
-      yi:   [0.600, 0.850, 0.900],
+      FE:   0.872811,
+      RE:   0.80397,
+      tau2: 0.00728303,
+      I2:   91.9334,
+      yi:   [0.6, 0.85, 0.9],
+      vi:   [0.00362812, 0.0005102, 0.00022676],
     },
-    citation: "Synthetic. Formulas: Feldt (1965) Psychometrika 30:357–370. R-verified (metafor 4.8.0, generate.R ALPHA-1).",
+    citation: "Synthetic. Feldt (1965) Psychometrika 30:357–370. Expected values from metafor 5.2.1 escalc('ARAW') + rma(method='DL') (generate.R ALPHA-1).",
   },
 
   // ----------------------------------------------------------------
   // ALPHA-2 — Cronbach's α (log transform, ABT, DL)
   // Same 3-study dataset as ALPHA-1.
-  // yi=ln(1−α), vi=2k/(n(k−1)); back-transform: 1−exp(yi).
-  // DL values computed analytically; generate.R ALPHA-2 verifies.
+  // yi=−ln(1−α), vi=2k/((k−1)(n−2)); back-transform: 1−exp(−yi).
+  // Expected values come from metafor escalc() (generate.R ALPHA-2).
   // ----------------------------------------------------------------
   {
     name: "Cronbach's α (ABT, DL, k_studies=3)",
+    rBlock: "ALPHA-2",
     type: "ABT",
     tauMethod: "DL",
     data: [
@@ -2312,23 +2333,25 @@ export const BENCHMARKS = [
       { label: "Study 3", alpha: 0.90, k: 10, n: 100 },
     ],
     expected: {
-      FE:   -1.7053,
-      RE:   -1.7053,
-      tau2:  0.4860,
-      I2:   95.6259,
-      yi:   [-0.916291, -1.897120, -2.302585],
+      FE:   1.705332,
+      RE:   1.705332,
+      tau2: 0.48536427,
+      I2:   95.5366,
+      yi:   [0.916291, 1.89712, 2.302585],
+      vi:   [0.02267574, 0.02267574, 0.02267574],
     },
-    citation: "Synthetic. Formulas: Bonett (2002) Stat Med 21:1331–1335. R-verified (metafor 4.8.0, generate.R ALPHA-2).",
+    citation: "Synthetic. Bonett (2002) J Educ Behav Stat 27:335–340. Expected values from metafor 5.2.1 escalc('ABT') + rma(method='DL') (generate.R ALPHA-2).",
   },
 
   // ----------------------------------------------------------------
   // ALPHA-3 — Cronbach's α (cube-root transform, AHW, DL)
   // Same 3-study dataset as ALPHA-1.
-  // u=k/(k−1)·(1−α), yi=u^(1/3), vi=2k²/(9n(k−1))·u^(2/3).
-  // DL values computed analytically; generate.R ALPHA-3 verifies.
+  // yi=1−(1−α)^(1/3), vi=18k(n−1)(1−α)^(2/3)/((k−1)(9n−11)²).
+  // Expected values come from metafor escalc() (generate.R ALPHA-3).
   // ----------------------------------------------------------------
   {
     name: "Cronbach's α (AHW, DL, k_studies=3)",
+    rBlock: "ALPHA-3",
     type: "AHW",
     tauMethod: "DL",
     data: [
@@ -2337,13 +2360,14 @@ export const BENCHMARKS = [
       { label: "Study 3", alpha: 0.90, k: 10, n: 100 },
     ],
     expected: {
-      FE:   0.5573,
-      RE:   0.5751,
-      tau2: 0.00834,
-      I2:   49.7477,
-      yi:   [0.763143, 0.550321, 0.480750],
+      FE:   0.462016,
+      RE:   0.425147,
+      tau2: 0.01483364,
+      I2:   94.9012,
+      yi:   [0.263194, 0.468671, 0.535841],
+      vi:   [0.00136009, 0.00070728, 0.00053975],
     },
-    citation: "Synthetic. Formulas: Hakstian & Whalen (1976) Psychometrika 41:219–231. R-verified (metafor 4.8.0, generate.R ALPHA-3).",
+    citation: "Synthetic. Hakstian & Whalen (1976) Psychometrika 41:219–231. Expected values from metafor 5.2.1 escalc('AHW') + rma(method='DL') (generate.R ALPHA-3).",
   },
 
 ];
@@ -2902,6 +2926,8 @@ export const META_REGRESSION_BENCHMARKS = [
   // ----------------------------------------------------------------
   {
     name: "BCG – ablat poly² (REML, normal CI)",
+    relCoef: true,   // compare beta/se relatively: the nonlinear coefficients are tiny
+    rBlock: "MR-POLY2",
     moderators: [
       { key: "ablat", type: "continuous", transform: "poly2" }
     ],
@@ -2923,23 +2949,23 @@ export const META_REGRESSION_BENCHMARKS = [
       { label: "Comstock 1976",          yi: -0.017313948216879493,vi: 0.0714046596839863,   ablat: 33 }
     ],
     expected: {
-      beta:     [-0.3889, 0.0218, -0.0008],
-      se:       [ 0.6285, 0.0464,  0.0007],
-      tau2:     0.0806,
-      QE:       28.4961,
+      beta:     [-0.38892565, 0.02180603, -0.00079629],
+      se:       [0.62847166, 0.04641029, 0.00071738],
+      tau2:     0.08063463,
+      QE:       28.496086,
       QEdf:     10,
-      QEp:      0.0015,
-      QM:       16.9158,
+      QEp:      0.001503,
+      QM:       16.915784,
       QMdf:     2,
-      QMp:      0.0002,
-      I2:       66.62,
-      R2:       0.7426,
+      QMp:      0.00021222,
+      I2:       66.6229,
+      R2:       0.742581,
       colNames: ["intercept", "ablat", "ablat²"],
       modTests: [
         { name: "ablat", QM: 16.9158, QMdf: 2, QMp: 0.0002 }
       ]
     },
-    citation: "Colditz et al. (1994) dat.bcg. R-verified (metafor 4.8.0, crossval_nonlinear.R block 48). Equivalent to metafor rma(mods = ~ ablat + I(ablat^2))."
+    citation: "Colditz et al. (1994) dat.bcg. R-verified (metafor 5.2.1, generate.R block MR-POLY2). Equivalent to metafor rma(mods = ~ ablat + I(ablat^2))."
   },
 
   // ----------------------------------------------------------------
@@ -2947,10 +2973,12 @@ export const META_REGRESSION_BENCHMARKS = [
   // Knots at 10th/50th/90th percentiles of ablat: [14, 33, 50.4]
   // Equivalent to metafor: rma(yi, vi, mods = ~ ablat + phi1, data=dat.bcg)
   //   where phi1 is the single RCS nonlinear term computed from Harrell's formula.
-  // Cross-verified against metafor (generate.R block 49).
+  // Cross-verified against metafor (generate.R block MR-RCS3).
   // ----------------------------------------------------------------
   {
     name: "BCG – ablat RCS (3 knots, REML, normal CI)",
+    relCoef: true,   // compare beta/se relatively: the nonlinear coefficients are tiny
+    rBlock: "MR-RCS3",
     moderators: [
       { key: "ablat", type: "continuous", transform: "rcs3" }
     ],
@@ -2973,23 +3001,23 @@ export const META_REGRESSION_BENCHMARKS = [
     ],
     expected: {
       // Knots at 10th/50th/90th percentiles of ablat: [14, 33, 50.4]
-      beta:     [-0.2099, -0.0029, -0.0000264],
-      se:       [ 0.4384,  0.0217,  0.0000206],
-      tau2:     0.0766,
-      QE:       27.9911,
+      beta:     [-0.2098994, -0.00290885, -0.00002637],
+      se:       [0.43838558, 0.02170295, 0.00002061],
+      tau2:     0.07660132,
+      QE:       27.991066,
       QEdf:     10,
-      QEp:      0.0018,
+      QEp:      0.001811,
       QM:       17.9533,
       QMdf:     2,
-      QMp:      0.0001,
-      I2:       65.96,
-      R2:       0.7555,
+      QMp:      0.00012633,
+      I2:       65.964,
+      R2:       0.755457,
       colNames: ["intercept", "ablat", "ablat_rcs1"],
       modTests: [
         { name: "ablat", QM: 17.9533, QMdf: 2, QMp: 0.0001 }
       ]
     },
-    citation: "Colditz et al. (1994) dat.bcg. R-verified (metafor 4.8.0, crossval_nonlinear.R block 49). Harrell RCS formula with 3 knots at 10th/50th/90th pct of ablat (14, 33, 50.4). phi1 values and all statistics match metafor exactly."
+    citation: "Colditz et al. (1994) dat.bcg. R-verified (metafor 5.2.1, generate.R block MR-RCS3). Harrell RCS formula with 3 knots at 10th/50th/90th pct of ablat (14, 33, 50.4). phi1 values and all statistics match metafor exactly."
   },
 
   // ----------------------------------------------------------------
@@ -2997,6 +3025,7 @@ export const META_REGRESSION_BENCHMARKS = [
   // ----------------------------------------------------------------
   {
     name: "BCG – year + ablat (ML, normal CI) [LRT]",
+    rBlock: "MR-D",
     moderators: [
       { key: "year",  type: "continuous" },
       { key: "ablat", type: "continuous" }
@@ -3019,27 +3048,27 @@ export const META_REGRESSION_BENCHMARKS = [
       { label: "Comstock 1976",          yi: -0.017313948216879493,vi: 0.0714046596839863,   year: 1976, ablat: 33 }
     ],
     expected: {
-      beta:  [6.6109, -0.0032, -0.0309],
-      se:    [18.1913, 0.0092,  0.0063],
-      tau2:  0.0269,
-      QE:    28.3251,
+      beta:  [6.6109241, -0.00319006, -0.03085142],
+      se:    [18.191326, 0.00917981, 0.00628706],
+      tau2:  0.0268732,
+      QE:    28.325144,
       QEdf:  10,
-      QEp:   0.0016,
-      QM:    33.9382,
+      QEp:   0.001601,
+      QM:    33.938205,
       QMdf:  2,
-      QMp:   0.0000,
-      I2:    38.39,
-      R2:    0.9040,
+      QMp:   4e-8,
+      I2:    38.3877,
+      R2:    0.904034,
       colNames: ["intercept", "year", "ablat"],
       modTests: [
         // R: anova(rma(yi~year+ablat,vi,data=dat.bcg,method="ML"), rma(yi~ablat,vi,data=dat.bcg,method="ML"))
-        { name: "year",  QM: 0.1208, QMdf: 1, QMp: 0.7282, lrt: 0.0791, lrtDf: 1, lrtP: 0.7785 },
-        { name: "ablat", QM: 24.0799, QMdf: 1, QMp: 0.0000, lrt: 7.1799, lrtDf: 1, lrtP: 0.0074 }
+        { name: "year",  QM: 0.1208, QMdf: 1, QMp: 0.7282, lrt: 0.079101, lrtDf: 1, lrtP: 0.77852 },
+        { name: "ablat", QM: 24.0799, QMdf: 1, QMp: 0.0000, lrt: 7.179889, lrtDf: 1, lrtP: 0.007373 }
       ],
       // R: logLik(rma(yi~year+ablat,vi,data=dat.bcg,method="ML"))
-      LL:  -7.6461,
-      AIC: 23.2922,
-      BIC: 25.5520
+      LL:  -7.646115,
+      AIC: 23.29223,
+      BIC: 25.552028
     },
     citation: "Colditz et al. (1994) dat.bcg. ML method; LRT values cross-validated via R anova.rma() (generate.R block MR-D)."
   }

@@ -311,10 +311,10 @@ function apaFigureDocx(figNum, title, imgs, note) {
 // Each returns an array of OOXML XML string chunks.
 // ---------------------------------------------------------------------------
 
-// Returns a one-element array with a warning paragraph, or [] when converged.
+// Returns a one-element array with a warning paragraph (ℹ for severity "info"), or [] when there is no badge.
 function convWarnPara(badge) {
   if (!badge) return [];
-  return [paraText(`⚠ ${badge.text}`)];
+  return [paraText(`${badge.severity === "info" ? "ℹ" : "⚠"} ${badge.text}`)];
 }
 
 function docSummary(args, ctx) {
@@ -467,6 +467,7 @@ function docBayes(args, ctx) {
   const chunks = [
     paraText("Bayesian Meta-Analysis", "Heading1"),
     paraText(d.priorLine),
+    ...convWarnPara(d.gridStatus),
     ...apaTableDocx(ctx.nextTable(), d.tableName,
       d.headers, d.rows.map(r => r.map(richRuns)), d.note),
   ];
@@ -1140,8 +1141,9 @@ export async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 
 // No JSZip, no DOM, no PNG conversion — safe to call from Node.js tests.
 //
 // Sections supported: summary | pubBias | regression | influence |
-//                     selModel | rve | threeLevel
-// (Bayes is image-gated inside docBayes and returns "" without SVG figures.)
+//                     selModel | rve | threeLevel | bayes
+// (Bayes is image-gated inside docBayes: it returns "" unless reportArgs.getImgs
+// supplies figures.)
 //
 // @param {string} sectionName
 // @param {object} reportArgs  Same shape as buildReportArgs() output.
@@ -1155,7 +1157,7 @@ export function docSectionXML(sectionName, reportArgs) {
     imgReg:     new Map(),
     linkMgr:    { getId: () => "rId0" },
   };
-  const args = { ...reportArgs, getImgs: () => [] };
+  const args = { getImgs: () => [], ...reportArgs };
   let chunks;
   switch (sectionName) {
     case "summary":    chunks = docSummary(args, ctx);         break;
@@ -1165,6 +1167,7 @@ export function docSectionXML(sectionName, reportArgs) {
     case "selModel":   chunks = docSelectionModel(args, ctx);  break;
     case "rve":        chunks = docRve(args, ctx);             break;
     case "threeLevel": chunks = docThreeLevel(args, ctx);      break;
+    case "bayes":      chunks = docBayes(args, ctx);           break;
     default: return "";
   }
   return chunks.join("");

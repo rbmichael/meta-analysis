@@ -71,6 +71,18 @@ sho <- function(res) {
     )
   }
 }
+# Save one meta-analysis (FE/RE/tau2/I2 plus per-study yi and vi) for diff_benchmarks.mjs.
+sav <- function(id, res) {
+  yi_v <- as.vector(res$yi); vi_v <- as.vector(res$vi)
+  BENCH[[id]] <<- list(
+    FE   = round(sum(yi_v / vi_v) / sum(1 / vi_v), 8),
+    RE   = round(as.numeric(res$b[1]), 8),
+    tau2 = round(res$tau2, 8),
+    I2   = round(res$I2, 4),
+    yi   = round(yi_v, 8),
+    vi   = round(vi_v, 10)
+  )
+}
 yis <- function(esc) {
   cat("   yi:", paste(round(esc$yi, 4), collapse=", "), "\n")
   if (!is.null(.cur_id) && !is.null(BENCH[[.cur_id]]))
@@ -2175,6 +2187,7 @@ BENCH[["LS-C"]] <- list(beta=round(as.vector(res2$b),7), gamma=round(as.vector(r
   cat("RE:", round(m_DL$b, 5), "\n")
   cat("tau2:", round(m_DL$tau2, 6), "\n")
   cat("I2:", round(m_DL$I2, 2), "\n")
+  sav("AS-1", m_DL)
 }
 
 ## AS-2 — BCG Vaccine (dat.bcg, REML)
@@ -2189,6 +2202,7 @@ BENCH[["LS-C"]] <- list(beta=round(as.vector(res2$b),7), gamma=round(as.vector(r
   cat("RE:", round(m_REML$b,  5), "\n")
   cat("tau2:", round(m_REML$tau2, 6), "\n")
   cat("I2 (tau2-based):", round(m_REML$I2, 2), "\n")
+  sav("AS-2", m_REML)
 }
 
 ## UCOR-1 — Bias-corrected correlation (DL)
@@ -2410,99 +2424,50 @@ BENCH[["LS-C"]] <- list(beta=round(as.vector(res2$b),7), gamma=round(as.vector(r
   )
 }
 
-## SMD1-1 — One-sample SMD (DL)
+## SMD1-1, SMD1-2, SMD1H-1, SMD1H-2 — One-sample SMD (DL and REML)
+## yi comes from metafor escalc("SMN"), the single-group standardized mean. metafor's own
+## "SMD1"/"SMD1H" are two-group measures, so they are not used here.
+## vi uses the app's formulas: metafor SMN has 1/n + yi^2/(2n), the app has 1/n + yi^2/(2(n-1)),
+## and SMD1H scales both terms by J^2. So FE/RE/tau2/I2 check the pooling, not the choice of vi.
+## AUDITED: vi convention differs from metafor SMN (2026-12-23); app is canonical; see docs/benchmark-data.md §"One-sample SMD"
 {
-  library(metafor)
   m   <- c(2.0, 1.0, 3.5, 1.5, 4.0)
   sd  <- c(1.0, 1.5, 1.2, 2.0, 1.0)
   n   <- c(30, 25, 40, 35, 20)
-  # escalc("SMD1") broken in newer metafor; compute directly (matches JS formula)
-  df <- n - 1
-  J  <- 1 - 3 / (4*df - 1)
-  yi <- (m / sd) * J
-  vi <- 1/n + yi^2 / (2*df)
-  res    <- data.frame(yi=yi, vi=vi)
-  m_FE   <- rma(yi, vi, data=res, method="FE")
-  m_DL   <- rma(yi, vi, data=res, method="DL")
-  cat("=== SMD1-1 (DL) ===\n")
-  cat("yi:", round(res$yi, 6), "\n")
-  cat("vi:", round(res$vi, 5), "\n")
-  cat("FE:", round(m_FE$b, 3), "\n")
-  cat("RE:", round(m_DL$b, 3), "\n")
-  cat("tau2:", round(m_DL$tau2, 3), "\n")
-  cat("I2:", round(m_DL$I2, 2), "\n")
+  esc <- escalc("SMN", mi=m, sdi=sd, ni=n)
+  yi  <- as.numeric(esc$yi)
+  J   <- yi / (m / sd)
+  vi1  <- 1/n + yi^2 / (2*(n - 1))
+  vi1h <- J^2 * (1/n + (m/sd)^2 / (2*(n - 1)))
+  for (spec in list(list("SMD1-1", vi1, "DL"),   list("SMD1-2", vi1, "REML"),
+                    list("SMD1H-1", vi1h, "DL"), list("SMD1H-2", vi1h, "REML"))) {
+    res <- rma(yi, spec[[2]], method=spec[[3]])
+    cat("===", spec[[1]], "(", spec[[3]], ") ===\n")
+    cat("yi:", round(yi, 6), "\n")
+    cat("vi:", round(spec[[2]], 6), "\n")
+    cat("RE:", round(res$b[1], 6), " tau2:", round(res$tau2, 6), " I2:", round(res$I2, 4), "\n")
+    sav(spec[[1]], res)
+  }
 }
 
-## SMD1-2 — One-sample SMD (REML)
-{
-  library(metafor)
-  m   <- c(2.0, 1.0, 3.5, 1.5, 4.0)
-  sd  <- c(1.0, 1.5, 1.2, 2.0, 1.0)
-  n   <- c(30, 25, 40, 35, 20)
-  df <- n - 1
-  J  <- 1 - 3 / (4*df - 1)
-  yi <- (m / sd) * J
-  vi <- 1/n + yi^2 / (2*df)
-  res    <- data.frame(yi=yi, vi=vi)
-  m_REML <- rma(yi, vi, data=res, method="REML")
-  cat("=== SMD1-2 (REML) ===\n")
-  cat("RE:", round(m_REML$b, 3), "\n")
-  cat("tau2:", round(m_REML$tau2, 3), "\n")
-  cat("I2:", round(m_REML$I2, 2), "\n")
-}
-
-## SMD1H-1 — One-sample SMD heteroscedastic (DL)
-{
-  library(metafor)
-  m   <- c(2.0, 1.0, 3.5, 1.5, 4.0)
-  sd  <- c(1.0, 1.5, 1.2, 2.0, 1.0)
-  n   <- c(30, 25, 40, 35, 20)
-  # escalc("SMD1H") broken in newer metafor; compute directly (matches JS formula)
-  df <- n - 1
-  J  <- 1 - 3 / (4*df - 1)
-  d  <- m / sd
-  yi <- d * J
-  vi <- J^2 * (1/n + d^2 / (2*df))
-  res    <- data.frame(yi=yi, vi=vi)
-  m_FE   <- rma(yi, vi, data=res, method="FE")
-  m_DL   <- rma(yi, vi, data=res, method="DL")
-  cat("=== SMD1H-1 (DL) ===\n")
-  cat("yi:", round(res$yi, 6), "\n")
-  cat("vi:", round(res$vi, 5), "\n")
-  cat("FE:", round(m_FE$b, 3), "\n")
-  cat("RE:", round(m_DL$b, 3), "\n")
-  cat("tau2:", round(m_DL$tau2, 3), "\n")
-  cat("I2:", round(m_DL$I2, 2), "\n")
-}
-
-## SMD1H-2 — One-sample SMD heteroscedastic (REML)
-{
-  library(metafor)
-  m   <- c(2.0, 1.0, 3.5, 1.5, 4.0)
-  sd  <- c(1.0, 1.5, 1.2, 2.0, 1.0)
-  n   <- c(30, 25, 40, 35, 20)
-  df <- n - 1
-  J  <- 1 - 3 / (4*df - 1)
-  d  <- m / sd
-  yi <- d * J
-  vi <- J^2 * (1/n + d^2 / (2*df))
-  res    <- data.frame(yi=yi, vi=vi)
-  m_REML <- rma(yi, vi, data=res, method="REML")
-  cat("=== SMD1H-2 (REML) ===\n")
-  cat("RE:", round(m_REML$b, 3), "\n")
-  cat("tau2:", round(m_REML$tau2, 3), "\n")
-  cat("I2:", round(m_REML$I2, 2), "\n")
-}
+# Fields saved for the MR-D, MR-POLY2 and MR-RCS3 regressions. Coefficients keep 6 significant
+# digits because the spline coefficient is about 1e-5.
+# AUDITED: tight convergence for metafor's tau2 iterations (2026-12-23); both sides then agree; see docs/benchmark-data.md §"MR-D convergence"
+mr_ctrl <- list(threshold = 1e-10, maxiter = 1000)
+mr_fields <- function(res) list(
+  beta = signif(as.vector(coef(res)), 8), se = signif(as.vector(res$se), 8),
+  tau2 = round(res$tau2, 8), I2 = round(res$I2, 4), R2 = round(res$R2 / 100, 6),
+  QE = round(res$QE, 6), QEp = round(res$QEp, 6), QM = round(res$QM, 6), QMp = round(res$QMp, 8))
 
 ## MR-D — BCG year + ablat (ML) with LRT per moderator
 {
   library(metafor)
   dat <- escalc("RR", ai=tpos, bi=tneg, ci=cpos, di=cneg, data=dat.bcg)
   # Full model (ML)
-  res_full  <- rma(yi ~ year + ablat, vi, data=dat, method="ML")
+  res_full  <- rma(yi ~ year + ablat, vi, data=dat, method="ML", control=mr_ctrl)
   # Reduced models for LRT
-  res_red_year  <- rma(yi ~ ablat, vi, data=dat, method="ML")
-  res_red_ablat <- rma(yi ~ year,  vi, data=dat, method="ML")
+  res_red_year  <- rma(yi ~ ablat, vi, data=dat, method="ML", control=mr_ctrl)
+  res_red_ablat <- rma(yi ~ year,  vi, data=dat, method="ML", control=mr_ctrl)
   cat("=== MR-D ML (year + ablat) ===\n")
   cat("beta:", round(coef(res_full), 4), "\n")
   cat("se:  ", round(sqrt(diag(vcov(res_full))), 4), "\n")
@@ -2517,6 +2482,33 @@ BENCH[["LS-C"]] <- list(beta=round(as.vector(res2$b),7), gamma=round(as.vector(r
   lrt_ablat_stat <- as.numeric(-2 * (logLik(res_red_ablat) - logLik(res_full)))
   cat("LRT year:  LRT=", round(lrt_year_stat,  6), "df=", 1, "p=", round(pchisq(lrt_year_stat,  1, lower.tail=FALSE), 6), "\n")
   cat("LRT ablat: LRT=", round(lrt_ablat_stat, 6), "df=", 1, "p=", round(pchisq(lrt_ablat_stat, 1, lower.tail=FALSE), 6), "\n")
+  BENCH[["MR-D"]] <- c(mr_fields(res_full), list(
+    LL = round(as.numeric(logLik(res_full)), 6), AIC = round(AIC(res_full), 6), BIC = round(BIC(res_full), 6),
+    lrt  = round(c(lrt_year_stat, lrt_ablat_stat), 6),
+    lrtP = round(pchisq(c(lrt_year_stat, lrt_ablat_stat), 1, lower.tail=FALSE), 6)))
+}
+
+## MR-POLY2 / MR-RCS3 — BCG nonlinear meta-regression on ablat (REML)
+## Quadratic, and restricted cubic spline with Harrell's basis (knots at the 10th/50th/90th
+## percentiles of ablat: 14, 33, 50.4). splines::ns() with the same knots spans the same space,
+## so it must give the same fit; that checks the hand-written basis independently.
+{
+  dat <- escalc("RR", ai=tpos, bi=tneg, ci=cpos, di=cneg, data=dat.bcg)
+  res_poly <- rma(yi, vi, mods = ~ ablat + I(ablat^2), data=dat, method="REML", control=mr_ctrl)
+  kn   <- as.numeric(quantile(dat$ablat, c(0.10, 0.50, 0.90), type=7))
+  pos3 <- function(x, k) pmax(x - k, 0)^3
+  dat$rcs1 <- pos3(dat$ablat, kn[1]) -
+              (kn[3]-kn[1])/(kn[3]-kn[2]) * pos3(dat$ablat, kn[2]) +
+              (kn[2]-kn[1])/(kn[3]-kn[2]) * pos3(dat$ablat, kn[3])
+  res_rcs <- rma(yi, vi, mods = ~ ablat + rcs1, data=dat, method="REML", control=mr_ctrl)
+  res_ns  <- rma(yi, vi, mods = ~ splines::ns(ablat, knots=kn[2], Boundary.knots=kn[c(1,3)]),
+                 data=dat, method="REML", control=mr_ctrl)
+  stopifnot(abs(res_rcs$tau2 - res_ns$tau2) < 1e-6, abs(res_rcs$QM - res_ns$QM) < 1e-4,
+            abs(res_rcs$QE - res_ns$QE) < 1e-6)
+  cat("=== MR-POLY2 ===\n"); print(res_poly)
+  cat("=== MR-RCS3 (knots", kn, ") ===\n"); print(res_rcs)
+  BENCH[["MR-POLY2"]] <- mr_fields(res_poly)
+  BENCH[["MR-RCS3"]]  <- mr_fields(res_rcs)
 }
 
 ## HC-1 — Henmi-Copas CI: BCG Vaccine log-OR (dat.bcg, 13 studies)
@@ -2680,6 +2672,7 @@ BENCH[["LS-C"]] <- list(beta=round(as.vector(res2$b),7), gamma=round(as.vector(r
   cat("=== EB-1 (BCG log RR, EB) ===\n")
   cat("tau2:", round(res$tau2, 6), "\n")
   cat("RE:  ", round(res$b[1], 6), "\n")
+  sav("EB-1", res)
 }
 
 ## PMM-1 — Paule-Mandel Median: BCG Vaccine log-RR (GENERIC benchmark data)
@@ -2702,6 +2695,7 @@ BENCH[["LS-C"]] <- list(beta=round(as.vector(res2$b),7), gamma=round(as.vector(r
   cat("tau2:", round(res$tau2, 6), "\n")
   cat("RE:  ", round(res$b[1], 6), "\n")
   cat("I2:  ", round(res$I2,   4), "(app uses FE-Q-based I2, not tau2-based)\n")
+  sav("PMM-1", res)
 }
 
 ## GENQM-1 — Generalised Q Median: BCG Vaccine log-RR (GENERIC benchmark data)
@@ -2732,6 +2726,8 @@ BENCH[["LS-C"]] <- list(beta=round(as.vector(res2$b),7), gamma=round(as.vector(r
   RE_app <- sum(wi_re * yi) / sum(wi_re)
   cat("RE (app conv, 1/(vi+tau2) weights):", round(RE_app, 6), "\n")
   cat("RE (metafor, FE weights):           ", round(res$b[1], 6), "\n")
+  sav("GENQM-1", res)
+  BENCH[["GENQM-1"]]$RE <- round(RE_app, 8)  # app convention, see AUDITED note above
 }
 
 ## RPB-1 — Point-Biserial Correlation: 5 synthetic studies, equal groups (DL)
@@ -2751,6 +2747,7 @@ BENCH[["LS-C"]] <- list(beta=round(as.vector(res2$b),7), gamma=round(as.vector(r
   cat("tau2:", round(res$tau2, 6), "\n")
   Q <- res$QE; k <- 5
   cat("I2:", round(max(0,(Q-(k-1))/Q)*100, 4), "\n")
+  sav("RPB-1", res)
 }
 
 ## RPB-2 — Point-Biserial Correlation: heterogeneous (REML, tau2>0)
@@ -2773,6 +2770,7 @@ BENCH[["LS-C"]] <- list(beta=round(as.vector(res2$b),7), gamma=round(as.vector(r
   cat("tau2:", round(res$tau2, 6), "\n")
   Q <- res$QE; k <- 5
   cat("I2:", round(max(0,(Q-(k-1))/Q)*100, 4), "\n")
+  sav("RPB-2", res)
 }
 
 ## RBIS-1 — Biserial Correlation: 5 synthetic studies, equal groups p=0.5 (DL)
@@ -2792,6 +2790,7 @@ BENCH[["LS-C"]] <- list(beta=round(as.vector(res2$b),7), gamma=round(as.vector(r
   cat("tau2:", round(res$tau2, 6), "\n")
   Q <- res$QE; k <- 5
   cat("I2:", round(max(0,(Q-(k-1))/Q)*100, 4), "\n")
+  sav("RBIS-1", res)
 }
 
 ## RBIS-2 — Biserial Correlation: heterogeneous (REML), unequal groups (~1:2 ratio)
@@ -2820,6 +2819,7 @@ BENCH[["LS-C"]] <- list(beta=round(as.vector(res2$b),7), gamma=round(as.vector(r
   cat("tau2:", round(res$tau2, 6), "\n")
   Q <- res$QE; k <- 5
   cat("I2:", round(max(0,(Q-(k-1))/Q)*100, 4), "\n")
+  sav("RBIS-2", res)
 }
 
 ## R2-1 — R-squared (raw), homogeneous (DL, tau2=0)
@@ -2839,6 +2839,7 @@ BENCH[["LS-C"]] <- list(beta=round(as.vector(res2$b),7), gamma=round(as.vector(r
   cat("tau2:", round(res_dl$tau2, 6), "\n")
   Q <- res_dl$QE; k <- 5
   cat("I2:", round(max(0,(Q-(k-1))/Q)*100, 4), "\n")
+  sav("R2-1", res_dl)
 }
 
 ## R2-2 — R-squared (raw), heterogeneous (REML, tau2>0)
@@ -2858,6 +2859,7 @@ BENCH[["LS-C"]] <- list(beta=round(as.vector(res2$b),7), gamma=round(as.vector(r
   cat("tau2:", round(res$tau2, 6), "\n")
   Q <- res$QE; k <- 5
   cat("I2:", round(max(0,(Q-(k-1))/Q)*100, 4), "\n")
+  sav("R2-2", res)
 }
 
 ## ZR2-1 — R-squared (Fisher z of √R²), homogeneous (DL, tau2=0)
@@ -2879,6 +2881,7 @@ BENCH[["LS-C"]] <- list(beta=round(as.vector(res2$b),7), gamma=round(as.vector(r
   cat("I2:", round(max(0,(Q-(k-1))/Q)*100, 4), "\n")
   # Back-transform pooled RE to R²
   cat("RE back-transformed R²:", round(tanh(res_dl$b[1])^2, 6), "\n")
+  sav("ZR2-1", res_dl)
 }
 
 ## ZR2-2 — R-squared (Fisher z of √R²), heterogeneous (REML, tau2>0)
@@ -2900,6 +2903,7 @@ BENCH[["LS-C"]] <- list(beta=round(as.vector(res2$b),7), gamma=round(as.vector(r
   cat("I2:", round(max(0,(Q-(k-1))/Q)*100, 4), "\n")
   # Back-transform pooled RE to R²
   cat("RE back-transformed R²:", round(tanh(res$b[1])^2, 6), "\n")
+  sav("ZR2-2", res)
 }
 
 ## CLES-1 — Common Language Effect Size: Normand 1999 SMD (REML, k=4)
@@ -2928,85 +2932,23 @@ BENCH[["LS-C"]] <- list(beta=round(as.vector(res2$b),7), gamma=round(as.vector(r
   cat("ci.ub:    ", round(pnorm(ub / sqrt(2)), 4), "\n")
 }
 
-## ALPHA-1 — Cronbach's α (raw, ARAW), DL, k_studies=3
-## Synthetic dataset: alpha=[0.60,0.85,0.90], k=10 items, n=100 per study.
-## yi=alpha, vi=2k^2*(1-alpha)^2/(n*(k-1)) (Feldt 1965).
-## Verifies BENCHMARKS entries "Cronbach's α (ARAW, DL, k_studies=3)".
+## ALPHA-1 (ARAW), ALPHA-2 (ABT), ALPHA-3 (AHW) — Cronbach's α, DL, k_studies=3
+## Synthetic dataset: alpha=[0.60,0.85,0.90], 10 items, n=100 per study.
+## yi and vi come straight from metafor escalc(). Do not replace them with hand-written
+## formulas: before 2026-12-23 that is how a wrong variance in the app went unnoticed.
 {
-  library(metafor)
-  alpha  <- c(0.60, 0.85, 0.90)
-  k_i    <- c(10, 10, 10)
-  n      <- c(100, 100, 100)
-
-  yi <- alpha
-  vi <- 2 * k_i^2 * (1 - alpha)^2 / (n * (k_i - 1))
-
-  res_fe <- rma(yi, vi, method="FE")
-  res_dl <- rma(yi, vi, method="DL")
-
-  cat("=== ALPHA-1 (ARAW, DL, k_studies=3) ===\n")
-  cat("yi:", round(yi, 6), "\n")
-  cat("vi:", round(vi, 9), "\n")
-  cat("FE:", round(as.numeric(res_fe$beta), 6), "\n")
-  cat("RE:", round(as.numeric(res_dl$beta), 6), "\n")
-  cat("tau2:", round(res_dl$tau2, 6), "\n")
-  Q <- res_fe$QE; k_s <- length(yi)
-  cat("I2:", round(max(0, (Q - (k_s - 1)) / Q) * 100, 4), "\n")
-}
-
-## ALPHA-2 — Cronbach's α (log transform, ABT), DL, k_studies=3
-## Same dataset as ALPHA-1.
-## yi=log(1-alpha), vi=2k/(n*(k-1)) (Bonett 2002).
-## Back-transform: alpha = 1 - exp(yi).
-## Verifies BENCHMARKS entries "Cronbach's α (ABT, DL, k_studies=3)".
-{
-  library(metafor)
-  alpha  <- c(0.60, 0.85, 0.90)
-  k_i    <- c(10, 10, 10)
-  n      <- c(100, 100, 100)
-
-  yi <- log(1 - alpha)
-  vi <- 2 * k_i / (n * (k_i - 1))
-
-  res_fe <- rma(yi, vi, method="FE")
-  res_dl <- rma(yi, vi, method="DL")
-
-  cat("=== ALPHA-2 (ABT, DL, k_studies=3) ===\n")
-  cat("yi:", round(yi, 6), "\n")
-  cat("vi:", round(vi, 9), "\n")
-  cat("FE:", round(as.numeric(res_fe$beta), 6), "\n")
-  cat("RE:", round(as.numeric(res_dl$beta), 6), "\n")
-  cat("tau2:", round(res_dl$tau2, 6), "\n")
-  Q <- res_fe$QE; k_s <- length(yi)
-  cat("I2:", round(max(0, (Q - (k_s - 1)) / Q) * 100, 4), "\n")
-  cat("RE back-transformed alpha: 1-exp(RE) =", round(1 - exp(as.numeric(res_dl$beta)), 4), "\n")
-}
-
-## ALPHA-3 — Cronbach's α (cube-root transform, AHW), DL, k_studies=3
-## Same dataset as ALPHA-1.
-## u=k/(k-1)*(1-alpha), yi=u^(1/3), vi=2k^2/(9*n*(k-1))*u^(2/3) (Hakstian & Whalen 1976).
-## Verifies BENCHMARKS entries "Cronbach's α (AHW, DL, k_studies=3)".
-{
-  library(metafor)
-  alpha  <- c(0.60, 0.85, 0.90)
-  k_i    <- c(10, 10, 10)
-  n      <- c(100, 100, 100)
-
-  u  <- (k_i / (k_i - 1)) * (1 - alpha)
-  yi <- u^(1/3)
-  vi <- 2 * k_i^2 / (9 * n * (k_i - 1)) * u^(2/3)
-
-  res_fe <- rma(yi, vi, method="FE")
-  res_dl <- rma(yi, vi, method="DL")
-
-  cat("=== ALPHA-3 (AHW, DL, k_studies=3) ===\n")
-  cat("yi:", round(yi, 6), "\n")
-  cat("vi:", round(vi, 9), "\n")
-  cat("FE:", round(as.numeric(res_fe$beta), 6), "\n")
-  cat("RE:", round(as.numeric(res_dl$beta), 6), "\n")
-  cat("tau2:", round(res_dl$tau2, 6), "\n")
-  Q <- res_fe$QE; k_s <- length(yi)
-  cat("I2:", round(max(0, (Q - (k_s - 1)) / Q) * 100, 4), "\n")
+  alpha <- c(0.60, 0.85, 0.90)
+  items <- c(10, 10, 10)
+  n     <- c(100, 100, 100)
+  for (spec in list(c("ALPHA-1", "ARAW"), c("ALPHA-2", "ABT"), c("ALPHA-3", "AHW"))) {
+    esc <- escalc(spec[2], ai=alpha, mi=items, ni=n)
+    res <- rma(yi, vi, data=esc, method="DL")
+    cat("===", spec[1], "(", spec[2], ", DL) ===\n")
+    cat("yi:", round(as.numeric(esc$yi), 6), "\n")
+    cat("vi:", round(as.numeric(esc$vi), 9), "\n")
+    cat("RE:", round(res$b[1], 6), " tau2:", round(res$tau2, 6), " I2:", round(res$I2, 4), "\n")
+    sav(spec[1], res)
+  }
 }
 
 ## MR-CONTRAST-1 — linear combination test (custom contrast) on BCG data

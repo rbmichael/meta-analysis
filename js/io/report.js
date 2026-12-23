@@ -314,10 +314,10 @@ export function collectCitations(args) {
 // Section builders
 // ---------------------------------------------------------------------------
 
-// Returns an HTML convergence-warning chip, or "" when converged.
+// Returns an HTML warning chip (ℹ for severity "info", ⚠ otherwise), or "" when there is no badge.
 function convWarn(badge) {
   if (!badge) return "";
-  return `<p class="convergence-warning">⚠ ${esc(badge.text)}</p>`;
+  return `<p class="convergence-warning">${badge.severity === "info" ? "ℹ" : "⚠"} ${esc(badge.text)}</p>`;
 }
 
 // sectionSummary(args) → HTML string
@@ -608,7 +608,7 @@ function sectionBayes(args) {
 <section>
   <h2>Bayesian Meta-Analysis</h2>
   <p class="meta-line">${esc(d.priorLine)}</p>
-  ${buildTableAPA(nextTable(), d.tableName, d.headers, bodyRows, renderRich(d.note))}
+  ${convWarn(d.gridStatus)}${buildTableAPA(nextTable(), d.tableName, d.headers, bodyRows, renderRich(d.note))}
   ${sensitivitySection}
   ${plotMu}
   ${plotTau}
