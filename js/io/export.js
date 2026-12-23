@@ -6,6 +6,9 @@
 //   serializeSVG(svgEl) → string
 //     Clone + self-contained SVG string (shared by report.js, docx.js).
 //
+//   liveSVG(id) → string
+//     The plot now in the results, serialized, or "" if it is empty or hidden.
+//
 //   collectPagedSVGs(svgId, drawFn, drawArgs, options) → string[]
 //     Render every page of a paginated plot into SVG strings.
 //     Replaces the three near-identical collectors that lived in report.js.
@@ -180,6 +183,16 @@ export function serializeSVG(svgEl) {
     clone.insertBefore(bg, clone.firstChild);
   }
   return new XMLSerializer().serializeToString(clone);
+}
+
+// The plot with this id for a report, or "" if there is none. A plot that no longer applies (L'Abbé after
+// a change of effect type, say) is hidden but keeps its drawing, so hidden plots must be left out.
+// A section that is only collapsed counts as shown.
+export function liveSVG(id) {
+  const el = document.getElementById(id);
+  if (!el || el.childElementCount === 0) return "";
+  const hidden = [".plot-block", ".results-section"].some(s => el.closest(s)?.style.display === "none");
+  return hidden ? "" : serializeSVG(el);
 }
 
 // Render every page of a paginated plot into SVG strings.

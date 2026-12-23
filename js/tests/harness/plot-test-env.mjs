@@ -58,10 +58,11 @@ export function setup() {
         createImageData: (w, h) => ({
           data: new Uint8ClampedArray(w * h * 4),
         }),
-        putImageData: () => {},
+        putImageData: () => {}, scale: () => {}, fillRect: () => {}, drawImage: () => {},   // the last three: docx.js
         toDataURL:    () => "data:image/png;base64,",
       });
       el.toDataURL = () => "data:image/png;base64,";
+      el.toBlob = done => done({});
       return el;
     }
     return origCreate(tag);

@@ -29,7 +29,7 @@
 //   plots.js     drawForest()
 //   io.js        downloadBlob()
 //   constants.js Z_95
-//   export.js    serializeSVG(), collectPagedSVGs()
+//   export.js    serializeSVG(), liveSVG(), collectPagedSVGs()
 
 import { fmt, fmtCI_APA, escHTML, fmtP as _fmtP, fmtP_APA as _fmtP_APA } from "../core/format.js";
 import { drawForest, drawCumulativeForest, drawCaterpillarPlot } from "../plots/plots.js";
@@ -37,14 +37,14 @@ import { downloadBlob } from "./io.js";
 import { Z_95 } from "../core/constants.js";
 import { normalQuantile } from "../core/utils.js";
 import { adjustPvals } from "../stats/regression.js";
-import { serializeSVG, collectPagedSVGs } from "./export.js";
+import { serializeSVG, liveSVG, collectPagedSVGs } from "./export.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
          regressionFittedData, locationScaleData, permutationData,
          rveData, threeLevelData, sensitivityData,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge } from "./sections.js";
 
-// serializeSVG and collectPagedSVGs are imported from export.js.
+// serializeSVG, liveSVG and collectPagedSVGs are imported from export.js.
 
 // ---------------------------------------------------------------------------
 // Formatting helpers (plain-text core in format.js; wrappers add HTML escaping)
@@ -1110,10 +1110,6 @@ export function buildReport(args) {
         { ...caterpillarOptions, theme })
     : [];
 
-  function liveSVG(id) {
-    const el = document.getElementById(id);
-    return (el && el.childElementCount > 0) ? serializeSVG(el) : "";
-  }
   // Collect bubble plot SVGs with their moderator names (set via data-moderator
   // on the wrapper div in ui.js).  Falls back to unnamed SVG scan when the
   // attribute is absent so older cached DOM states don't silently drop plots.

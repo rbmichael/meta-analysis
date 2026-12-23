@@ -68,13 +68,21 @@ holgado <- with(read.csv("scripts/holgado2020.csv"), data.frame(yi = t / sqrt(n)
 # but with rounded variances instead of these SEs.
 pupiliq <- data.frame(yi = c(.03, .12, -.14, 1.18, .26, -.06, -.02, -.32, .27, .80, .54, .18, -.02, .23, -.18, -.06, .30, .07, -.07),
   vi = c(.125, .147, .167, .373, .369, .103, .103, .220, .164, .251, .302, .223, .289, .290, .159, .167, .139, .094, .174)^2)
-stopifnot(nrow(carter) == 118, nrow(depletion) == 116)
+# Francis 2012, Table 2 (experiments of Meissner & Brigham 2001): group sizes and the difference of the arcsine square-root
+# proportions times 2 (Cohen's h), whose variance is 1/n1 + 1/n2
+francis <- as.data.frame(matrix(c(39,39,.453, 33,34,.498, 28,28,.644, 44,44,.526, 35,35,.692, 23,27,-.675, 80,80,.102, 60,60,.479,
+  30,30,.175, 30,30,.182, 20,20,.339, 40,40,.245, 27,32,.320, 97,68,.307, 25,29,.659, 30,30,-.403, 30,30,.000, 30,30,.711),
+  ncol = 3, byrow = TRUE))
+francis <- with(francis, data.frame(yi = V3, vi = 1 / V1 + 1 / V2))
+stopifnot(nrow(francis) == 18, nrow(carter) == 118, nrow(depletion) == 116)
 
 out <- list(
   carter         = data.frame(outcome = carter$outcome, yi = carter$g, vi = carter$v)[carter$outcome %in% outcomes, ],
   depletion      = depletion,
   holgado        = holgado,
   pupiliq        = pupiliq,
+  francis        = francis,
+  preston        = tab(subset(dat.hahn2001, ai + ci > 0), "ai", "n1i", "ci", "n2i"),   # as in the paper, without the 3 trials that had no events
   nissen_mi      = tab(dat.nissen2007, "treat.infarction", "treat.total", "cont.infarction", "cont.total"),
   nissen_death   = tab(dat.nissen2007, "treat.death", "treat.total", "cont.death", "cont.total"),
   hackshaw       = pick(dat.hackshaw1998, hr = "or", ci_lo = "or.lb", ci_hi = "or.ub"),
@@ -126,7 +134,16 @@ sel     <- function(r, w) selmodel(r, type = "stepfun", steps = vw$steps, delta 
 sel_vw  <- lapply(c(moderate1 = "moderate1", severe1 = "severe1", moderate2 = "moderate2", severe2 = "severe2"), function(w) sel(ratings, w))
 nrt_fat <- lm(yi ~ se, nrt, weights = 1 / se^2)
 hol_ml  <- selmodel(rma(yi, vi, data = holgado, method = "ML"), type = "stepfun", steps = .025, alternative = "less")
+cit     <- suppressWarnings(selmodel(rma(yi, vi, data = dat.raudenbush1985, method = "ML"), type = "beta", alternative = "greater", control = list(optimizer = "nlminb")))
+# Preston et al. 2004: tau2 is 0, so metafor's equal-effects model gives the same with better convergence
+pre_mh  <- rma.mh(ai = a, bi = b, ci = c, di = d, data = out$preston, measure = "OR")
+pre_iv  <- rma(measure = "OR", ai = a, bi = b, ci = c, di = d, data = out$preston, method = "EE")
+pre_sel <- function(type) { s <- selmodel(pre_iv, type = type, alternative = "less")
+  list(or = exp(s$b[1]), lower = exp(s$ci.lb), upper = exp(s$ci.ub), se = s$se.delta) }
 independent <- list(
+  preston = c(list(mhLo = exp(pre_mh$ci.lb), mhUp = exp(pre_mh$ci.ub), Q = pre_mh$QE), hn = pre_sel("halfnorm"), ne = pre_sel("negexp")),
+  citkowicz = list(a = cit$delta[1], b = cit$delta[2], mu = cit$b[1], lrt = cit$LRT),
+  francis = list(E = with(francis, tes(yi, vi, theta = rma(yi, vi, method = "FE")$b[1], test = "chi2"))$E),
   holgado = list(lower = rma(yi, vi, data = holgado)$ci.lb, intercept = rma(yi, vi, mods = ~ sqrt(vi), data = holgado)$b[1], sel = hol_ml$b[1], lrtp = hol_ml$LRTp),
   normand = with(out$normand_md, { e <- escalc("MD", m1i = m1, sd1i = sd1, n1i = n1, m2i = m2, sd2i = sd2, n2i = n2)
     list(feUp = rma(yi, vi, data = e, method = "FE")$ci.ub, reLo = rma(yi, vi, data = e, method = "REML")$ci.lb) }),

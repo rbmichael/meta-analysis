@@ -889,7 +889,7 @@ export function renderPUniformPanel(puniform, m, profile, options = {}) {
   panel.innerHTML = `
     <div class="puniform-summary">
       <span>P-uniform &nbsp;·&nbsp; <strong>${puniform.k}</strong> significant result${puniform.k !== 1 ? "s" : ""} (p &lt; .05)${puniform.kOpposite ? `; ${puniform.kOpposite} in the opposite direction left out` : ""}</span>
-      <span>Estimate: <strong>${est}</strong> [${lo}, ${hi}]</span>
+      <span>Estimate: <strong>${est}</strong> ${options.ciLabel ?? "95% CI"} [${lo}, ${hi}]</span>
       <span>Significance test: <em>Z</em> = <strong>${fmtZ(puniform.Z_sig)}</strong>, <em>p</em> <strong>${fmtP(puniform.p_sig)}</strong></span>
       <span>Bias test (fixed-effect estimate ${fmtEst(puniform.fe)}): <em>Z</em> = <strong>${fmtZ(puniform.Z_bias)}</strong>, <em>p</em> <strong>${fmtP(puniform.p_bias)}</strong></span>
       ${flags.join(" ")}

@@ -7,7 +7,7 @@
 // Exports
 // -------
 //   pCurve(studies)
-//   pUniform(studies)
+//   pUniform(studies, alpha)
 //   bfgs(f, x0, opts)
 //   selIntervalProbs(mu, totalVar, se_i, zcuts, sides)
 //   selIntervalIdx(yi, se_i, cuts, sides)
@@ -145,7 +145,7 @@ export function pCurve(studies) {
 }
 
 // ================ P-UNIFORM (van Assen, van Aert & Wicherts, 2015) ================
-// pUniform(studies)
+// pUniform(studies, alpha = 0.05)      alpha sets only the width of the intervals
 //
 // Bias-corrected effect estimate and two tests, based on the p-values of the significant
 // studies being uniform, given that they are significant, at the true effect δ. Same as
@@ -161,7 +161,7 @@ export function pCurve(studies) {
 //
 // Σq_i(δ) increases with δ and is a sum of k uniforms (Irwin-Hall) at the true δ:
 //   estimate      : Σq_i(δ) = k/2
-//   95% CI        : Σq_i(δ) = the 2.5% and 97.5% points of that distribution (exact for k ≤ 100)
+//   CI            : Σq_i(δ) = the α/2 and 1 − α/2 points of that distribution (exact for k ≤ 100)
 //   test of δ = 0 : Z = [Σq_i(0) − k/2] / √(k/12),     p = Φ(Z)
 //   bias test     : same with the fixed-effect estimate of ALL studies in place of 0, p = 1 − Φ(Z)
 //
@@ -170,7 +170,7 @@ export function pCurve(studies) {
 //   k, kOpposite     — significant studies used, and left out because of their direction
 //   direction        — 1 or −1, the direction used
 //   estimate, ciLow, ciHigh — on the scale and with the sign of yi (NaN if not solvable)
-//   fe, feSE         — fixed-effect estimate of all studies, tested by the bias test
+//   fe, feSE, feLow, feHigh — fixed-effect estimate of all studies, tested by the bias test
 //   Z_sig, p_sig     — test of no effect
 //   Z_bias, p_bias   — publication-bias test
 //   significantEffect, biasDetected — p < .05 and k ≥ 3
@@ -184,10 +184,10 @@ function conditionalP(z, c, lambda) {
                 : Math.exp(-(z - c) * (a + b) / 2) * normalMills(a) / normalMills(b);
 }
 
-// 2.5% point of the sum of k independent uniforms. The recurrence
+// The point of the sum of k independent uniforms with probability p below it (p < .5). The recurrence
 // F_n(x) = [x F_{n−1}(x) + (n − x) F_{n−1}(x − 1)] / n has only positive terms, so it is stable.
-function uniformSumLower(k) {
-  if (k > 100) return k / 2 - Z_CRIT * Math.sqrt(k / 12);
+function uniformSumLower(k, p) {
+  if (k > 100) return k / 2 + normalQuantile(p) * Math.sqrt(k / 12);
   const cdf = x => {
     const F = Array.from({ length: k + 1 }, (_, i) => x - i >= 0 ? 1 : 0);          // F_0(x − i)
     for (let n = 1; n <= k; n++)
@@ -197,10 +197,10 @@ function uniformSumLower(k) {
       }
     return F[0];
   };
-  return bisect(x => 0.025 - cdf(x), 0, k / 2);
+  return bisect(x => p - cdf(x), 0, k / 2);
 }
 
-export function pUniform(studies) {
+export function pUniform(studies, alpha = 0.05) {
   const all = studies.filter(d => isFinite(d.yi) && isFinite(d.se) && d.se > 0);
   const W   = all.reduce((acc, d) => acc + 1 / d.se ** 2, 0);
   const fe  = all.reduce((acc, d) => acc + d.yi / d.se ** 2, 0) / W;                // NaN with no studies
@@ -209,8 +209,9 @@ export function pUniform(studies) {
   const significant = all.filter(d => 2 * normalSF(Math.abs(d.yi / d.se)) < 0.05);
   const used = significant.filter(d => d.yi * direction > 0).map(d => ({ z: Math.abs(d.yi / d.se), se: d.se }));
   const k = used.length, kOpposite = significant.length - k;
+  const feSE = Math.sqrt(1 / W), half = normalQuantile(1 - alpha / 2) * feSE;
   const result = {
-    k, kOpposite, direction, fe, feSE: Math.sqrt(1 / W),
+    k, kOpposite, direction, fe, feSE, feLow: fe - half, feHigh: fe + half,
     estimate: NaN, ciLow: NaN, ciHigh: NaN,
     Z_sig: NaN, p_sig: NaN, Z_bias: NaN, p_bias: NaN,
     significantEffect: false, biasDetected: false,
@@ -228,7 +229,7 @@ export function pUniform(studies) {
     for (let i = 0; sumQ(lo) > target; i++) { if (i > 60) return NaN; lo *= 2; }
     return bisect(delta => target - sumQ(delta), lo, hi);
   }
-  const cv = uniformSumLower(k);
+  const cv = uniformSumLower(k, alpha / 2);
   const low = solve(cv), high = solve(k - cv);
 
   result.estimate = direction * solve(k / 2);

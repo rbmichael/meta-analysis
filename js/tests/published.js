@@ -267,6 +267,41 @@ export const PUBLISHED = [
     printed: { "fixed effect": "0.347", "tau2 (DL)": "0.1464", "excess (points)": "10.7", "Z (PSST)": "2.43" },
   },
   {
+    id: "citkowicz", covers: "beta selection model, ML",
+    source: "Citkowicz 2012, dissertation, UC Merced (teacher expectancy, data of Raudenbush 1984)", where: "chapter 6, pp. 115-116",
+    url: "https://escholarship.org/uc/item/9hw610q5",
+    printed: {
+      "mean": "0.08", "tau2": "0.01", "Q": "35.83", "df": "18",
+      "a": "1.61", "b": "1.53", "adjusted mean": "1.33", "adjusted tau2": "0.53", "LRT": "5.82",
+    },
+    differs: {
+      "a, best fit": { printed: "1.61", key: "a" }, "b, best fit": { printed: "1.53", key: "b" },
+      "adjusted mean, best fit": { printed: "1.33", key: "mu" }, "LRT, best fit": { printed: "5.82", key: "lrt" },
+    },
+    note: "the likelihood has several maxima and the dissertation reports a lower one; metafor finds the app's",
+  },
+  {
+    id: "francis", covers: "excess significance (TES), exact p",
+    source: "Francis 2012, Psychon Bull Rev 19:151 (verbal overshadowing, data of Meissner & Brigham 2001)", where: "Table 2, pp. 153-154",
+    url: "https://doi.org/10.3758/s13423-012-0227-9",
+    printed: { "pooled effect": "0.301", "exact p": ".022", "pooled effect, positive only": "0.373" },
+    differs: { "expected significant": { printed: "4.65", key: "E" } },
+    note: "the paper uses the t distribution for power, the app and metafor the normal one",
+  },
+  {
+    id: "preston", covers: "half-normal and negative exponential selection models, MH",
+    source: "Preston, Ashby & Smyth 2004, J Eval Clin Pract 10:313 (oral rehydration solution, data of Hahn et al. 2001)", where: "Figs. 2 and 7, Table 1",
+    url: "https://doi.org/10.1111/j.1365-2753.2003.00457.x",
+    printed: { "MH OR": "0.61", "df": "8", "half-normal OR": "0.71", "half-normal b": "3.16", "neg. exponential b": "2.66" },
+    differs: {
+      "MH lower": { printed: "0.47", key: "mhLo" }, "MH upper": { printed: "0.81", key: "mhUp" }, "Q": { printed: "6.52", key: "Q" },
+      "half-normal lower": { printed: "0.45", key: "hn.lower" }, "half-normal upper": { printed: "1.13", key: "hn.upper" }, "half-normal SE b": { printed: "3.23", key: "hn.se" },
+      "neg. exponential OR": { printed: "0.75", key: "ne.or" }, "neg. exponential lower": { printed: "0.41", key: "ne.lower" },
+      "neg. exponential upper": { printed: "1.4", key: "ne.upper" }, "neg. exponential SE b": { printed: "2.65", key: "ne.se" },
+    },
+    note: "the paper's SEs count τ² = 0 as estimated, the app and metafor as known",
+  },
+  {
     id: "metafor", covers: "Egger's test, RR",
     source: "Viechtbauer 2010, J Stat Softw 36(3) (BCG data)", where: "p. 30",
     url: "https://doi.org/10.18637/jss.v036.i03",

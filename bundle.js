@@ -3400,8 +3400,8 @@ var App = (() => {
     const a = z - lambda, b = c - lambda;
     return b <= 0 ? normalSF(a) / normalSF(b) : Math.exp(-(z - c) * (a + b) / 2) * normalMills(a) / normalMills(b);
   }
-  function uniformSumLower(k) {
-    if (k > 100) return k / 2 - Z_CRIT * Math.sqrt(k / 12);
+  function uniformSumLower(k, p) {
+    if (k > 100) return k / 2 + normalQuantile(p) * Math.sqrt(k / 12);
     const cdf = (x) => {
       const F = Array.from({ length: k + 1 }, (_, i) => x - i >= 0 ? 1 : 0);
       for (let n = 1; n <= k; n++)
@@ -3411,9 +3411,9 @@ var App = (() => {
         }
       return F[0];
     };
-    return bisect((x) => 0.025 - cdf(x), 0, k / 2);
+    return bisect((x) => p - cdf(x), 0, k / 2);
   }
-  function pUniform(studies) {
+  function pUniform(studies, alpha = 0.05) {
     const all = studies.filter((d) => isFinite(d.yi) && isFinite(d.se) && d.se > 0);
     const W2 = all.reduce((acc, d) => acc + 1 / d.se ** 2, 0);
     const fe = all.reduce((acc, d) => acc + d.yi / d.se ** 2, 0) / W2;
@@ -3421,12 +3421,15 @@ var App = (() => {
     const significant = all.filter((d) => 2 * normalSF(Math.abs(d.yi / d.se)) < 0.05);
     const used = significant.filter((d) => d.yi * direction > 0).map((d) => ({ z: Math.abs(d.yi / d.se), se: d.se }));
     const k = used.length, kOpposite = significant.length - k;
+    const feSE = Math.sqrt(1 / W2), half = normalQuantile(1 - alpha / 2) * feSE;
     const result = {
       k,
       kOpposite,
       direction,
       fe,
-      feSE: Math.sqrt(1 / W2),
+      feSE,
+      feLow: fe - half,
+      feHigh: fe + half,
       estimate: NaN,
       ciLow: NaN,
       ciHigh: NaN,
@@ -3453,7 +3456,7 @@ var App = (() => {
       }
       return bisect((delta) => target - sumQ(delta), lo, hi);
     }
-    const cv = uniformSumLower(k);
+    const cv = uniformSumLower(k, alpha / 2);
     const low = solve(cv), high = solve(k - cv);
     result.estimate = direction * solve(k / 2);
     result.ciLow = direction > 0 ? low : -high;
@@ -10428,8 +10431,8 @@ var App = (() => {
       useTF,
       tf,
       profile,
-      fsnTrivial: fsnTrivial2 = 0.1,
-      fsnDirection: fsnDirection2 = "auto",
+      fsnTrivial = 0.1,
+      fsnDirection = "auto",
       ciLevel = "95"
     } = args;
     const na = (v) => isFinite(v) ? fmt(v) : "\u2014";
@@ -10467,7 +10470,7 @@ var App = (() => {
     ].filter(Boolean);
     const fsnLine = [
       `Fail-safe N (Rosenthal): ${isFinite(fsn?.rosenthal) ? Math.round(fsn.rosenthal) : "\u2014"}`,
-      `Fail-safe N (Orwin, trivial=${fsnTrivial2}, dir=${fsnDirection2}): ${isFinite(fsn?.orwin) ? Math.round(fsn.orwin) : "\u2014"}`,
+      `Fail-safe N (Orwin, trivial=${fsnTrivial}, dir=${fsnDirection}): ${isFinite(fsn?.orwin) ? Math.round(fsn.orwin) : "\u2014"}`,
       `Trim\u202F&\u202FFill: ${useTF ? "ON" : "OFF"}${tf?.length > 0 ? ` (${tf.length} filled)` : ""}`
     ].join("  \xB7  ");
     const note = `FAT = funnel asymmetry test; PET = precision-effect test; PEESE = precision-effect estimate with standard error (Stanley & Doucouliagos, 2014); \u2713 = PEESE preferred (PET one-sided p < .10). Harbord, Peters, Deeks, and R\xFCcker are variants of the Egger test for 2\xD72 tables; Peters and Deeks regress on a function of sample size, so there the slope measures bias; R\xFCcker with \u03C4\xB2 allows for effects that vary between studies, and its slope corresponds to the intercept of AS-Egger; TES = test of excess significance; O and E = observed and expected number of significant studies, E from the fixed-effect estimate and \u03C4\xB2, one-sided <em>p</em>; WAAP-WLS = weighted average of adequately powered studies; statistic is bias-corrected effect estimate [${ciLevel}% CI], unrestricted WLS; Henmi-Copas = bias-robust CI centred on FE estimate (DL \u03C4\xB2). NA = fewer than 3 eligible studies or missing cell counts.`;
@@ -10530,7 +10533,7 @@ var App = (() => {
       [
         "Fixed effect (uncorrected)",
         fmt(tr(puniform.fe)),
-        fmtCI_APA(tr(puniform.fe - Z_95 * puniform.feSE), tr(puniform.fe + Z_95 * puniform.feSE)),
+        fmtCI_APA(tr(puniform.feLow), tr(puniform.feHigh)),
         fmt(puniform.Z_bias),
         fmtP_APA(puniform.p_bias)
       ],
@@ -10542,7 +10545,7 @@ var App = (() => {
         fmtP_APA(puniform.p_sig)
       ]
     ];
-    const note = "Fixed-effect row: bias test (H\u2080: fixed-effect estimate = true effect). P-uniform row: significance test (H\u2080: \u03B4\u202F=\u202F0). CI = confidence interval." + (ciLevel !== "95" ? " The fixed-effect and p-uniform intervals are 95% intervals." : "") + (noteExtra ? " " + noteExtra : "");
+    const note = "Fixed-effect row: bias test (H\u2080: fixed-effect estimate = true effect). P-uniform row: significance test (H\u2080: \u03B4\u202F=\u202F0). CI = confidence interval." + (noteExtra ? " " + noteExtra : "");
     return {
       kLine: `${puniform.k} significant result${puniform.k !== 1 ? "s" : ""} (p < .05) used${puniform.kOpposite ? `, ${puniform.kOpposite} in the opposite direction left out` : ""}  \xB7  effect scale: ${profile.label}`,
       headers: ["Method", "Estimate", widthCiLabel, "<em>Z</em>", "<em>p</em>"],
@@ -11382,6 +11385,12 @@ var App = (() => {
     }
     return new XMLSerializer().serializeToString(clone);
   }
+  function liveSVG(id) {
+    const el = document.getElementById(id);
+    if (!el || el.childElementCount === 0) return "";
+    const hidden = [".plot-block", ".results-section"].some((s) => el.closest(s)?.style.display === "none");
+    return hidden ? "" : serializeSVG(el);
+  }
   function collectPagedSVGs(svgId, drawFn, drawArgs, options) {
     const svgEl = document.getElementById(svgId);
     if (!svgEl) return [];
@@ -11720,8 +11729,8 @@ var App = (() => {
       selCuts,
       selDirection = "auto",
       selWeights = [],
-      fsnTrivial: fsnTrivial2 = 0.1,
-      fsnDirection: fsnDirection2 = "auto",
+      fsnTrivial = 0.1,
+      fsnDirection = "auto",
       modSpec = [],
       scaleModSpec = []
     } = opts;
@@ -11729,11 +11738,11 @@ var App = (() => {
     const begg = beggTest(studies);
     const petpeese = petPeeseTest(studies);
     const fatpet = petpeese.fat;
-    const fsn = failSafeN(studies, alpha, fsnTrivial2, fsnDirection2);
+    const fsn = failSafeN(studies, alpha, fsnTrivial, fsnDirection);
     const tes = tesTest(studies, m);
     const waap = waapWls(studies, alpha);
     const pcurve = pCurve(studies);
-    const puniform = pUniform(studies);
+    const puniform = pUniform(studies, alpha);
     const harbord = harbordTest(studies);
     const peters = petersTest(studies);
     const deeks = deeksTest(studies);
@@ -11933,8 +11942,8 @@ var App = (() => {
       rveRho,
       rveMode,
       threeLevelMethod,
-      fsnTrivial: fsnTrivial2,
-      fsnDirection: fsnDirection2,
+      fsnTrivial,
+      fsnDirection,
       useTF
     } = opts;
     const SMD_TYPES = /* @__PURE__ */ new Set(["SMD", "SMDH", "SMD_paired", "SMD1", "SMD1H", "SMCC"]);
@@ -11983,8 +11992,8 @@ var App = (() => {
       rveRho,
       rveMode,
       threeLevelMethod,
-      fsnTrivial: fsnTrivial2,
-      fsnDirection: fsnDirection2,
+      fsnTrivial,
+      fsnDirection,
       permResult: null,
       ciLevel,
       mccMethod,
@@ -12174,14 +12183,14 @@ ${noteBlock}`;
       nextTable,
       nextFigure,
       profile,
-      fsnTrivial: fsnTrivial2 = 0.1,
-      fsnDirection: fsnDirection2 = "auto"
+      fsnTrivial = 0.1,
+      fsnDirection = "auto"
     } = args;
     const fsnProse = `
   <p style="margin-top:10px">
     Fail-safe N (Rosenthal): <strong>${isFinite(args.fsn.rosenthal) ? Math.round(args.fsn.rosenthal) : "\u2014"}</strong>
     &nbsp;\xB7&nbsp;
-    Fail-safe N (Orwin, trivial = ${fsnTrivial2}, dir = ${fsnDirection2}): <strong>${isFinite(args.fsn.orwin) ? Math.round(args.fsn.orwin) : "\u2014"}</strong>
+    Fail-safe N (Orwin, trivial = ${fsnTrivial}, dir = ${fsnDirection}): <strong>${isFinite(args.fsn.orwin) ? Math.round(args.fsn.orwin) : "\u2014"}</strong>
   </p>
   <p>Trim &amp; Fill: <strong>${useTF ? "ON" : "OFF"}</strong>${tf.length > 0 ? ` (${tf.length} filled)` : ""}</p>`;
     const d = pubBiasData(args);
@@ -12660,10 +12669,6 @@ ${noteBlock}`;
       [caterpillarOptions.studies ?? studies, caterpillarOptions.m ?? m, caterpillarOptions.profile ?? profile],
       { ...caterpillarOptions, theme }
     ) : [];
-    function liveSVG(id) {
-      const el = document.getElementById(id);
-      return el && el.childElementCount > 0 ? serializeSVG(el) : "";
-    }
     const bubbleSVGs = (() => {
       const c = document.getElementById("bubblePlots");
       if (!c) return [];
@@ -13074,10 +13079,6 @@ ${noteBlock}`;
     docMVSectionXML: () => docMVSectionXML,
     docSectionXML: () => docSectionXML
   });
-  function liveSVGString(id) {
-    const el = document.getElementById(id);
-    return el && el.childElementCount > 0 ? serializeSVG(el) : "";
-  }
   function parseSVGDims(svgString) {
     const w = parseFloat(svgString.match(/\swidth="([^"]+)"/)?.[1] || "800");
     const h = parseFloat(svgString.match(/\sheight="([^"]+)"/)?.[1] || "600");
@@ -13737,15 +13738,15 @@ ${linkRels}
     const svgArrays = /* @__PURE__ */ new Map();
     svgArrays.set(
       "forest",
-      forestOptions ? collectPagedSVGs("forestPlot", drawForest, [studies, m], { ...forestOptions, theme }) : [liveSVGString("forestPlot")].filter(Boolean)
+      forestOptions ? collectPagedSVGs("forestPlot", drawForest, [studies, m], { ...forestOptions, theme }) : [liveSVG("forestPlot")].filter(Boolean)
     );
-    svgArrays.set("funnel", [liveSVGString("funnelPlot")].filter(Boolean));
-    svgArrays.set("influence", [liveSVGString("influencePlot")].filter(Boolean));
-    svgArrays.set("blup", [liveSVGString("blupPlot")].filter(Boolean));
-    svgArrays.set("baujat", [liveSVGString("baujatPlot")].filter(Boolean));
-    svgArrays.set("qqplot", [liveSVGString("qqPlot")].filter(Boolean));
-    svgArrays.set("radial", [liveSVGString("radialPlot")].filter(Boolean));
-    svgArrays.set("labbe", [liveSVGString("labbePlot")].filter(Boolean));
+    svgArrays.set("funnel", [liveSVG("funnelPlot")].filter(Boolean));
+    svgArrays.set("influence", [liveSVG("influencePlot")].filter(Boolean));
+    svgArrays.set("blup", [liveSVG("blupPlot")].filter(Boolean));
+    svgArrays.set("baujat", [liveSVG("baujatPlot")].filter(Boolean));
+    svgArrays.set("qqplot", [liveSVG("qqPlot")].filter(Boolean));
+    svgArrays.set("radial", [liveSVG("radialPlot")].filter(Boolean));
+    svgArrays.set("labbe", [liveSVG("labbePlot")].filter(Boolean));
     svgArrays.set(
       "cumForest",
       cumForestOptions ? collectPagedSVGs(
@@ -13753,12 +13754,12 @@ ${linkRels}
         drawCumulativeForest,
         [cumForestOptions.results, cumForestOptions.profile ?? profile],
         { ...cumForestOptions, theme }
-      ) : [liveSVGString("cumulativePlot")].filter(Boolean)
+      ) : [liveSVG("cumulativePlot")].filter(Boolean)
     );
-    svgArrays.set("cumFunnel", [liveSVGString("cumulativeFunnelPlot")].filter(Boolean));
-    svgArrays.set("pcurve", [liveSVGString("pCurvePlot")].filter(Boolean));
-    svgArrays.set("puniformPlot", [liveSVGString("pUniformPlot")].filter(Boolean));
-    svgArrays.set("orchard", [liveSVGString("orchardPlot")].filter(Boolean));
+    svgArrays.set("cumFunnel", [liveSVG("cumulativeFunnelPlot")].filter(Boolean));
+    svgArrays.set("pcurve", [liveSVG("pCurvePlot")].filter(Boolean));
+    svgArrays.set("puniformPlot", [liveSVG("pUniformPlot")].filter(Boolean));
+    svgArrays.set("orchard", [liveSVG("orchardPlot")].filter(Boolean));
     svgArrays.set(
       "caterpillar",
       caterpillarOptions ? collectPagedSVGs(
@@ -13766,10 +13767,10 @@ ${linkRels}
         drawCaterpillarPlot,
         [caterpillarOptions.studies ?? studies, caterpillarOptions.m ?? m, caterpillarOptions.profile ?? profile],
         { ...caterpillarOptions, theme }
-      ) : [liveSVGString("caterpillarPlot")].filter(Boolean)
+      ) : [liveSVG("caterpillarPlot")].filter(Boolean)
     );
-    svgArrays.set("robTL", [liveSVGString("robTrafficLight")].filter(Boolean));
-    svgArrays.set("robSummary", [liveSVGString("robSummary")].filter(Boolean));
+    svgArrays.set("robTL", [liveSVG("robTrafficLight")].filter(Boolean));
+    svgArrays.set("robSummary", [liveSVG("robSummary")].filter(Boolean));
     const bubbleMods = [];
     const bubbleContainer = document.getElementById("bubblePlots");
     const rawBubbles = bubbleContainer ? Array.from(bubbleContainer.querySelectorAll("[data-moderator]")).map((el) => ({ svg: serializeSVG(el.querySelector("svg")), mod: el.dataset.moderator })).filter((b) => b.svg) : [];
@@ -13781,12 +13782,12 @@ ${linkRels}
       bubbleMods.push({ key, mod: allBubbles[i].mod });
     }
     if (gosh && !gosh.error) {
-      svgArrays.set("gosh", [liveSVGString("goshPlot")].filter(Boolean));
+      svgArrays.set("gosh", [liveSVG("goshPlot")].filter(Boolean));
     }
-    svgArrays.set("profileLik", [liveSVGString("profileLikTau2Plot")].filter(Boolean));
+    svgArrays.set("profileLik", [liveSVG("profileLikTau2Plot")].filter(Boolean));
     if (bayesResult && !bayesResult.error) {
-      svgArrays.set("bayesMu", [liveSVGString("bayesMuPlot")].filter(Boolean));
-      svgArrays.set("bayesTau", [liveSVGString("bayesTauPlot")].filter(Boolean));
+      svgArrays.set("bayesMu", [liveSVG("bayesMuPlot")].filter(Boolean));
+      svgArrays.set("bayesTau", [liveSVG("bayesTauPlot")].filter(Boolean));
     }
     const flatItems = [];
     for (const [key, svgs] of svgArrays) {
@@ -14008,24 +14009,6 @@ ${linkRels}
     const studyD = mvStudyData(rows, alpha);
     const studyChunks = studyD ? tableChunks(studyD) : [];
     const forestChunks = forestImgs.length ? [...apaFigureDocx(nextFigure(), "Forest plot of multivariate meta-analysis results", forestImgs, ""), para("")] : [];
-    const robSVGStrings = (() => {
-      const result = [];
-      ["robTrafficLight", "robSummary"].forEach((id) => {
-        const el = document.getElementById(id);
-        if (el && el.children.length > 0) {
-          const s = serializeSVG(el);
-          if (s) result.push(s);
-        }
-      });
-      return result;
-    })();
-    const robPngResults = await Promise.all(robSVGStrings.map((s) => svgStringToPng(s, exportScale)));
-    const robImgs = robPngResults.map((png) => {
-      if (!png || !png.blob) return null;
-      imgCounter++;
-      return { ...png, rId: `rId${imgCounter}`, idx: imgCounter };
-    }).filter(Boolean);
-    const robChunks = robImgs.length ? [...robImgs.flatMap((img) => apaFigureDocx(nextFigure(), "Risk of bias assessment", [img], "")), para("")] : [];
     const linkMgr = new HyperlinkManager();
     const mvCitationHTMLs = [
       `Berkey, C. S., Hoaglin, D. C., Antczak-Bouckoms, A., Mosteller, F., &amp; Colditz, G. A. (1998). Meta-analysis of multiple outcomes by regression with random effects. <em>Statistics in Medicine</em>, <em>17</em>(22), 2537\u20132550.`,
@@ -14042,7 +14025,6 @@ ${linkRels}
         (html) => `<w:p><w:pPr><w:pStyle w:val="APAReference"/></w:pPr>${citationToRunXML(html, linkMgr)}</w:p>`
       )
     ];
-    const allImgs = [...forestImgs, ...robImgs];
     const bodyChunks = [
       para(bold("Multivariate Meta-Analysis Report"), "Heading1"),
       paraText(`Generated ${(/* @__PURE__ */ new Date()).toLocaleDateString()} \xB7 k = ${k} studies, P = ${P} outcomes \xB7 ${method}, \u03A8 = ${struct}`, "APANote"),
@@ -14054,7 +14036,6 @@ ${linkRels}
       para(""),
       ...forestChunks,
       ...studyChunks,
-      ...robChunks,
       ...refChunks
     ].filter(Boolean);
     const zip = new window.JSZip();
@@ -14064,7 +14045,7 @@ ${linkRels}
     zip.file("word/styles.xml", stylesXML());
     zip.file("word/settings.xml", settingsXML());
     zip.file("word/_rels/document.xml.rels", docRelsXML(imgCounter, linkMgr));
-    allImgs.forEach((img, i) => zip.file(`word/media/image${i + 1}.png`, img.blob));
+    forestImgs.forEach((img, i) => zip.file(`word/media/image${i + 1}.png`, img.blob));
     return zip.generateAsync({ type: "blob" });
   }
   function docSectionXML(sectionName, reportArgs) {
@@ -14646,7 +14627,7 @@ Power is averaged over the estimated distribution of true effects, N(\u03BC\u030
         },
         "bias.puniform": {
           title: "P-uniform",
-          body: "Estimates an effect size corrected for publication bias from the p-values of the significant studies. Uses only significant results in the direction of the fixed-effect estimate. Reports an estimate with 95% CI, a test of no effect, and a publication-bias test of whether the fixed-effect estimate is inflated. Flags need at least 3 significant studies. van Assen, van Aert & Wicherts (2015)."
+          body: "Estimates an effect size corrected for publication bias from the p-values of the significant studies. Uses only significant results in the direction of the fixed-effect estimate. Reports an estimate with a confidence interval, a test of no effect, and a publication-bias test of whether the fixed-effect estimate is inflated. Flags need at least 3 significant studies. van Assen, van Aert & Wicherts (2015)."
         },
         // ------------------------------------------------------------------ //
         // Selection model                                                      //
@@ -16774,9 +16755,9 @@ a good choice.</p>
   <li><strong>Estimate</strong> \u2014 the effect size at which the conditional p-values average
   0.5. It can be far from zero in the opposite direction when most p-values are just below .05;
   the authors suggest setting it to zero when the average significant p-value is above .025.</li>
-  <li><strong>95% CI</strong> \u2014 the effect sizes for which the sum of the conditional p-values is
-  within the central 95% of its exact distribution. Always 95%, whatever level is chosen in the
-  settings.</li>
+  <li><strong>Confidence interval</strong> \u2014 the effect sizes for which the sum of the conditional
+  p-values is within the central part (for example 95%) of its exact distribution. It follows the
+  level chosen in the settings.</li>
   <li><strong>Significance test</strong> (H\u2080: no effect) \u2014 a small p means the corrected effect
   differs from zero.</li>
   <li><strong>Publication-bias test</strong> (H\u2080: the fixed-effect estimate of all studies is the
@@ -24049,12 +24030,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   });
 
   // js/tests/fixtures/fixture_pcurve_puniform.mjs
-  var yi, se, fixture_pcurve_puniform_default;
+  var yi, se, fixture, fixture_pcurve_puniform_default, puniform90;
   var init_fixture_pcurve_puniform = __esm({
     "js/tests/fixtures/fixture_pcurve_puniform.mjs"() {
       yi = [0.45, 0.52, 0.3, 0.61, 0.38, 0.7, -0.55, -0.48, 0.12, 0.05];
       se = [0.15, 0.2, 0.14, 0.22, 0.12, 0.25, 0.2, 0.19, 0.1, 0.2];
-      fixture_pcurve_puniform_default = {
+      fixture = {
         name: "P-curve and p-uniform \u2014 mixed directions (GENERIC)",
         rawData: yi.map((y, i) => ({ label: `Study ${i + 1}`, yi: y, vi: se[i] ** 2 })),
         type: "GENERIC",
@@ -24096,6 +24077,20 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           { section: "pUniform", path: "puniform.fe", label: "fixed-effect estimate" },
           { section: "pUniform", path: "puniform.Z_sig", label: "p-uniform test of no effect" },
           { section: "pUniform", path: "puniform.Z_bias", label: "p-uniform bias test" }
+        ]
+      };
+      fixture_pcurve_puniform_default = fixture;
+      puniform90 = {
+        ...fixture,
+        name: "P-uniform \u2014 90% intervals",
+        opts: { ...fixture.opts, alpha: 0.1 },
+        reportSettings: { ciLevel: "90" },
+        expected: [
+          { section: "pUniform", path: "puniform.ciLow", label: "p-uniform CI lower" },
+          { section: "pUniform", path: "puniform.ciHigh", label: "p-uniform CI upper" },
+          { section: "pUniform", path: "puniform.feLow", label: "fixed-effect CI lower" },
+          { section: "pUniform", path: "puniform.feHigh", label: "fixed-effect CI upper" },
+          { section: "pUniform", path: "m.ciLow", label: "random-effects CI lower" }
         ]
       };
     }
@@ -27013,6 +27008,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       const barely = [2, 2.05, 2.1, 2.02, 2.2].map((z, i) => ({ yi: z * (0.1 + i / 20), se: 0.1 + i / 20 }));
       uchk("bias detected, positive effects", pUniform(barely).biasDetected, true);
       uchk("bias detected, negative effects", pUniform(flip(barely)).biasDetected, true);
+      const mixed = [0.45, 0.52, 0.3, 0.61, 0.38, 0.7, -0.55, -0.48, 0.12, 0.05].map((yi2, i) => ({ yi: yi2, se: [0.15, 0.2, 0.14, 0.22, 0.12, 0.25, 0.2, 0.19, 0.1, 0.2][i] }));
+      for (const [alpha, lo, hi] of [[0.1, 0.19205412, 0.51231477], [0.01, 0.04005708, 0.60693739]]) {
+        const r = pUniform(mixed, alpha), r95 = pUniform(mixed);
+        uchk(`${100 - 100 * alpha}% CI as in puniform`, Math.abs(r.ciLow - lo) < 1e-6 && Math.abs(r.ciHigh - hi) < 1e-6, true);
+        uchk(`${100 - 100 * alpha}% level: estimate and tests unchanged`, r.estimate === r95.estimate && r.p_sig === r95.p_sig && r.p_bias === r95.p_bias, true);
+      }
       const single = pUniform([{ yi: 0.5, se: 0.2 }]);
       uchk("k=1: CI finite", single.k === 1 && isFinite(single.ciLow) && isFinite(single.ciHigh), true);
       const against = pUniform([{ yi: 0.05, se: 0.03 }, { yi: 0.04, se: 0.03 }, { yi: -1, se: 0.3 }]);
@@ -30943,10 +30944,10 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             return buildTableAPA(1, d.title, d.headers, d.rows, "");
           }
           return "";
-        }, runParityFixture = function(fixture) {
-          console.log(`--- ${fixture.name} ---`);
-          if (fixture.mode === "mv") {
-            const { rawData: rawData2, mvOpts, expected: expected2 } = fixture;
+        }, runParityFixture = function(fixture2) {
+          console.log(`--- ${fixture2.name} ---`);
+          if (fixture2.mode === "mv") {
+            const { rawData: rawData2, mvOpts, expected: expected2 } = fixture2;
             const V = vcalc(rawData2, { rho: mvOpts.rho });
             const r2 = mvMeta(rawData2, V, mvOpts);
             if (r2.error) {
@@ -30980,7 +30981,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             if (!fixtureOk2) onParityFail();
             return;
           }
-          const { name, rawData, type, opts, reportSettings = {}, expected } = fixture;
+          const { name, rawData, type, opts, reportSettings = {}, expected } = fixture2;
           const studies = computeStudies(rawData, type);
           if (!studies.length) {
             console.log("  FAIL: no valid studies after compute");
@@ -31036,6 +31037,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         runParityFixture(fixture_vh_selection_default);
         runParityFixture(fixture_selection_fixed_default);
         runParityFixture(fixture_pcurve_puniform_default);
+        runParityFixture(puniform90);
         runParityFixture(fixture_bayes_default);
         runParityFixture(fixture_normand_influence_default);
         runParityFixture(fixture_mv_berkey_default);
@@ -32137,7 +32139,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     panel.innerHTML = `
     <div class="puniform-summary">
       <span>P-uniform &nbsp;\xB7&nbsp; <strong>${puniform.k}</strong> significant result${puniform.k !== 1 ? "s" : ""} (p &lt; .05)${puniform.kOpposite ? `; ${puniform.kOpposite} in the opposite direction left out` : ""}</span>
-      <span>Estimate: <strong>${est}</strong> [${lo}, ${hi}]</span>
+      <span>Estimate: <strong>${est}</strong> ${options.ciLabel ?? "95% CI"} [${lo}, ${hi}]</span>
       <span>Significance test: <em>Z</em> = <strong>${fmtZ(puniform.Z_sig)}</strong>, <em>p</em> <strong>${fmtP2(puniform.p_sig)}</strong></span>
       <span>Bias test (fixed-effect estimate ${fmtEst(puniform.fe)}): <em>Z</em> = <strong>${fmtZ(puniform.Z_bias)}</strong>, <em>p</em> <strong>${fmtP2(puniform.p_bias)}</strong></span>
       ${flags.join(" ")}
@@ -33038,7 +33040,6 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
 
   // js/ui/ui-mv.js
   var _appState;
-  var _robPlotState;
   var _markStale;
   var _getCiAlpha;
   var _onRunSuccess;
@@ -33060,7 +33061,6 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   };
   function initMV(deps) {
     _appState = deps.appState;
-    _robPlotState = deps.robPlotState;
     _markStale = deps.markStale;
     _getCiAlpha = deps.getCiAlpha;
     _onRunSuccess = deps.onRunSuccess;
@@ -33533,7 +33533,6 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       _studyTableSection.style.display = "";
       _studyTableEl.innerHTML = _buildMVStudyTable(rows, alpha);
     }
-    document.getElementById("robSection")?.style.setProperty("display", "none");
     _onRunSuccess();
     return true;
   }
@@ -34108,14 +34107,6 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const forestSection = forestSVGs.length ? buildFigureAPA2(nextFigure(), "Forest plot of multivariate meta-analysis results", forestSVGs) : "";
     const studyD = mvStudyData(rows, alpha);
     const studySection = studyD ? toSection(studyD) : "";
-    let robSection = "";
-    if (_robPlotState?.domains.length > 0) {
-      const robSVGs = [
-        _mvSerializeSVG(document.getElementById("robTrafficLight")),
-        _mvSerializeSVG(document.getElementById("robSummary"))
-      ].filter(Boolean);
-      if (robSVGs.length) robSection = buildFigureAPA2(nextFigure(), "Risk of bias assessment", robSVGs);
-    }
     const mvRefList = [
       "Berkey, C. S., Hoaglin, D. C., Antczak-Bouckoms, A., Mosteller, F., &amp; Colditz, G. A. (1998). Meta-analysis of multiple outcomes by regression with random effects. <em>Statistics in Medicine</em>, <em>17</em>(22), 2537\u20132550.",
       "Cheung, M. W.-L. (2014). Modeling dependent effect sizes with three-level meta-analyses: a structural equation modeling approach. <em>Psychological Methods</em>, <em>19</em>(2), 211\u2013229.",
@@ -34133,7 +34124,6 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       `<p class="report-meta" style="margin-top:8px">${fitLine}</p>`,
       wrapSec(forestSection),
       studySection,
-      wrapSec(robSection),
       refSection
     ].filter(Boolean).join("\n");
     return `<!DOCTYPE html>
@@ -36008,7 +35998,6 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     });
     initMV({
       appState,
-      robPlotState,
       markStale,
       getCiAlpha,
       showConvergenceToast,
@@ -36161,8 +36150,10 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     // active Worker instance (null when idle)
     result: null,
     // last GoshResult from worker 'done' message
-    profile: null
+    profile: null,
     // profile used for last result (for axis transform)
+    studies: null
+    // studies used for last result
   };
   var bayesState = {
     studies: null,
@@ -36452,24 +36443,16 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     _toggleResults.classList.add("stale");
     if (inputStaleBadge) inputStaleBadge.hidden = false;
   }
+  function _dropOldGosh(studies, profile) {
+    const old = goshState.studies;
+    if (!old || profile === goshState.profile && old.length === studies.length && old.every((s, i) => s.yi === studies[i].yi && s.vi === studies[i].vi)) return;
+    goshState.result = goshState.profile = goshState.studies = null;
+    document.getElementById("goshPlotBlock").style.display = "none";
+    document.getElementById("goshInfo").innerHTML = "";
+    document.getElementById("goshEmptyState").hidden = false;
+  }
   function runGosh() {
-    const effectType = document.getElementById("effectType").value;
-    const profile = getProfile(effectType);
-    const rows = document.querySelectorAll("#inputTable tr");
-    const studies = [];
-    for (let i = 1; i < rows.length; i++) {
-      const row = rows[i];
-      if (!validateRow(row)) continue;
-      const inputs = [...row.querySelectorAll("input")].map((x) => x.value);
-      const studyInput = { label: inputs[0] || `Row ${i}` };
-      profile.inputs.forEach((key, idx) => {
-        studyInput[key] = profile.rawInputs?.has(key) ? inputs[idx + 1] : +inputs[idx + 1];
-      });
-      const s = profile.compute(studyInput);
-      if (isValidStudy(s)) {
-        studies.push(s);
-      }
-    }
+    const { studies = [], profile } = appState.reportArgs ?? {};
     const k = studies.length;
     const elInfo = document.getElementById("goshInfo");
     const elPlot = document.getElementById("goshPlotBlock");
@@ -36527,6 +36510,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     function onDone(result) {
       goshState.result = result;
       goshState.profile = profile;
+      goshState.studies = studies;
       if (elProg) {
         elProg.hidden = true;
       }
@@ -37012,7 +36996,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       mAdjusted,
       tf
     } = ctx;
-    const { alpha, tfEstimator, useTF, fsnTrivial: fsnTrivial2 = 0.1, fsnDirection: fsnDirection2 = "auto" } = ctx.opts;
+    const { alpha, tfEstimator, useTF, fsnTrivial = 0.1, fsnDirection = "auto" } = ctx.opts;
     const eggerRobustNote = egger.clustersUsed ? ` | <em>p</em><sub>robust</sub> ${isFinite(egger.robustInterceptP) ? fmtP_APA(egger.robustInterceptP) : "= \u2014"}` : "";
     const fatpetRobustNote = fatpet.clustersUsed ? ` | <em>p</em><sub>FAT,rob</sub> ${isFinite(fatpet.robustSlopeP) ? fmtP_APA(fatpet.robustSlopeP) : "= \u2014"} \xB7 <em>p</em><sub>PET,rob</sub> ${isFinite(fatpet.robustInterceptP) ? fmtP_APA(fatpet.robustInterceptP) : "= \u2014"}` : "";
     const ciPct = `${Math.round((1 - alpha) * 100)}% CI`;
@@ -37052,7 +37036,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     &nbsp;&nbsp;${hBtn2("bias.begg")}Begg: ${beggStats}<br>
     &nbsp;&nbsp;${hBtn2("bias.fatpet")}FAT (bias): ${fatStats} &nbsp;\xB7&nbsp; PET (effect at SE\u21920): ${petStats}${fatpetRobustNote}<br>
     &nbsp;&nbsp;${hBtn2("bias.petpeese")}${petpeese.usePeese ? "<b>" : ""}PET-PEESE (corrected): ${ppStats}${petpeese.usePeese ? "</b>" : ""}<br>
-    &nbsp;&nbsp;${hBtn2("bias.fsn")}Fail-safe N (Rosenthal): ${isFinite(fsn.rosenthal) ? Math.round(fsn.rosenthal) : "NA"} &nbsp;\xB7&nbsp; Orwin (trivial=${fsnTrivial2}, dir=${fsnDirection2}): ${isFinite(fsn.orwin) ? Math.round(fsn.orwin) : "NA"}<br>
+    &nbsp;&nbsp;${hBtn2("bias.fsn")}Fail-safe N (Rosenthal): ${isFinite(fsn.rosenthal) ? Math.round(fsn.rosenthal) : "NA"} &nbsp;\xB7&nbsp; Orwin (trivial=${fsnTrivial}, dir=${fsnDirection}): ${isFinite(fsn.orwin) ? Math.round(fsn.orwin) : "NA"}<br>
     &nbsp;&nbsp;${hBtn2("bias.tes")}TES: ${isFinite(tes.p) ? `O = ${tes.O} | E = ${fmt(tes.E)} | <em>p</em> ${fmtP_APA(tes.p)} (exact, one-sided)${tes.p < 0.1 ? " <span style='color:var(--color-warning)'>\u26A0 excess</span>" : ""}` : `NA ${tes.k < 2 ? "(k<2)" : "(not available for Mantel-Haenszel or Peto)"}`}<br>
     &nbsp;&nbsp;${hBtn2("bias.waap")}WAAP-WLS: ${waapStats}<br>
     &nbsp;&nbsp;${hBtn2("bias.hc")}Henmi-Copas: ${hcStats}<br>
@@ -37128,7 +37112,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       hasClusters,
       useTF,
       selModeVal,
-      selPreset
+      selPreset,
+      fsnTrivial,
+      fsnDirection
     } = ctx.opts;
     const bubbleContainer = document.getElementById("bubblePlots");
     bubbleContainer.innerHTML = "";
@@ -37397,7 +37383,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     pUniformPlot.m = m;
     pUniformPlot.profile = profile;
     renderPCurvePanel(pcurve, { theme: appState.plotTheme });
-    renderPUniformPanel(puniform, m, profile, { theme: appState.plotTheme });
+    renderPUniformPanel(puniform, m, profile, { theme: appState.plotTheme, ciLabel: `${Math.round((1 - alpha) * 100)}% CI` });
     renderSelectionModelPanel(selResult, selectionLabel(selModeVal, selPreset), profile);
     const kExcluded = reg ?? ls ? studies.length - (reg ?? ls).k : 0;
     if (ls) {
@@ -37501,8 +37487,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       const bayesMu0 = parseFloat(document.getElementById("bayesMu0")?.value) || 0;
       const bayesSigmaMu = Math.max(0.01, parseFloat(document.getElementById("bayesSigmaMu")?.value) || 1);
       const bayesSigmaTau = Math.max(0.01, parseFloat(document.getElementById("bayesSigmaTau")?.value) || 0.5);
-      const fsnTrivial2 = Math.max(1e-3, parseFloat(document.getElementById("fsnTrivial")?.value) || 0.1);
-      const fsnDirection2 = document.getElementById("fsnDirection")?.value ?? "auto";
+      const fsnTrivial = Math.max(1e-3, parseFloat(document.getElementById("fsnTrivial")?.value) || 0.1);
+      const fsnDirection = document.getElementById("fsnDirection")?.value ?? "auto";
       const opts = {
         method,
         ciMethod,
@@ -37530,8 +37516,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         bayesMu0,
         bayesSigmaMu,
         bayesSigmaTau,
-        fsnTrivial: fsnTrivial2,
-        fsnDirection: fsnDirection2
+        fsnTrivial,
+        fsnDirection
       };
       const r = runAnalysisHeadless(studies, type, opts);
       const { m, threeLevelResult } = r;
@@ -37556,6 +37542,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           showConvergenceToast(sources);
         }
       }
+      _dropOldGosh(studies, profile);
       _renderAllResults({
         ...r,
         excluded,

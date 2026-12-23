@@ -124,6 +124,7 @@ export function runCrosscheck(log = console.log) {
     if (kind === "Begg")  return beggTest(s);
     if (name === "TES")   return tesTest(s, opt === "FE" ? { FE: meta(s).FE, tau2: 0 } : meta(s, opt));   // the app has no FE method; this checks tau2 = 0
     if (kind === "p-uniform") return pUniform(s);
+    if (name === "p-uniform") return pUniform(s, 1 - opt / 100);
     if (kind === "p-curve") {
       const r = pCurve(s);
       return { ...r, verdict: ["insufficient", "evidential", "no-evidential", "inconclusive"].indexOf(r.verdict) + 1 };

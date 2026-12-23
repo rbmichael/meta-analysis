@@ -230,7 +230,7 @@ export function puniformData(args) {
      "—"],
     ["Fixed effect (uncorrected)",
      fmt(tr(puniform.fe)),
-     fmtCI_APA(tr(puniform.fe - Z_95 * puniform.feSE), tr(puniform.fe + Z_95 * puniform.feSE)),
+     fmtCI_APA(tr(puniform.feLow), tr(puniform.feHigh)),
      fmt(puniform.Z_bias),
      fmtP_APA(puniform.p_bias)],
     ["P-uniform (bias-corrected)",
@@ -241,7 +241,6 @@ export function puniformData(args) {
   ];
 
   const note = "Fixed-effect row: bias test (H₀: fixed-effect estimate = true effect). P-uniform row: significance test (H₀: δ = 0). CI = confidence interval."
-    + (ciLevel !== "95" ? " The fixed-effect and p-uniform intervals are 95% intervals." : "")
     + (noteExtra ? " " + noteExtra : "");
 
   return {

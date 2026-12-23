@@ -1051,7 +1051,7 @@ export const HELP = {
     title: "P-uniform",
     body:  "Estimates an effect size corrected for publication bias from the p-values of the significant studies. " +
            "Uses only significant results in the direction of the fixed-effect estimate. " +
-           "Reports an estimate with 95% CI, a test of no effect, and a publication-bias test of " +
+           "Reports an estimate with a confidence interval, a test of no effect, and a publication-bias test of " +
            "whether the fixed-effect estimate is inflated. " +
            "Flags need at least 3 significant studies. " +
            "van Assen, van Aert & Wicherts (2015).",
