@@ -317,7 +317,7 @@ function tau2REML(X_flat, yi, vi, k, p, tol, maxIter) {
     if (Math.abs(newTau2 - tau2) < tol) { tau2 = newTau2; break; }
     tau2 = newTau2;
   }
-  return tau2;
+  return zeroIfHigher(tau2, X_flat, yi, vi, k, p, true);
 }
 
 // ---------------------------------------------------------------------------
@@ -347,12 +347,16 @@ function tau2ML(X_flat, yi, vi, k, p, tol, maxIter) {
     if (Math.abs(newTau2 - tau2) < tol) { tau2 = newTau2; break; }
     tau2 = newTau2;
   }
-  // Use tau2 = 0 if its likelihood is higher (see tau2Core_ML in tau2.js)
-  if (tau2 > 0 && mlLogLik(X_flat, yi, vi, k, p, 0) > mlLogLik(X_flat, yi, vi, k, p, tau2) + 1e-10) return 0;
+  return zeroIfHigher(tau2, X_flat, yi, vi, k, p, false);
+}
+
+// Use tau2 = 0 if its likelihood is higher (see zeroIfHigher in tau2.js)
+function zeroIfHigher(tau2, X_flat, yi, vi, k, p, isREML) {
+  if (tau2 > 0 && logLikAt(X_flat, yi, vi, k, p, 0, isREML) > logLikAt(X_flat, yi, vi, k, p, tau2, isREML) + 1e-10) return 0;
   return tau2;
 }
 
-function mlLogLik(X_flat, yi, vi, k, p, tau2) {
+function logLikAt(X_flat, yi, vi, k, p, tau2, isREML) {
   let w = new Float64Array(k);
   for (let i = 0; i < k; i++) w[i] = 1.0 / (vi[i] + tau2);
   let res = wlsSolve(X_flat, yi, w, k, p);
@@ -361,6 +365,16 @@ function mlLogLik(X_flat, yi, vi, k, p, tau2) {
   for (let i = 0; i < k; i++) {
     let e = yi[i] - rowDot(X_flat, i, res.beta, p);
     s += w[i] * e * e - Math.log(w[i]);
+  }
+  if (isREML) {                       // log|V|, from the correlation matrix so that units do not matter
+    let V = res.V, C = new Float64Array(p * p);
+    for (let r = 0; r < p; r++) {
+      s -= Math.log(V[r*p+r]);
+      for (let c = 0; c < p; c++) C[r*p+c] = V[r*p+c] / Math.sqrt(V[r*p+r] * V[c*p+c]);
+    }
+    let L = cholFactor(C, p);
+    if (L === null) return NaN;
+    for (let r = 0; r < p; r++) s -= 2 * Math.log(L[r*p+r]);
   }
   return -0.5 * s;
 }

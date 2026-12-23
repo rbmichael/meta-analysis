@@ -53,7 +53,7 @@ const ANALYSES = {
     return {
       ...arm("logit, standard", "stijnen_ctl", "PLO"), ...arm("logit, treated", "stijnen_trt", "PLO"),
       ...arm("log rate, standard", "stijnen_rate_ctl", "IR"), ...arm("log rate, treated", "stijnen_rate_trt", "IR"),
-      "IRR": exp(r.RE), "IRR lower": exp(r.ciLow), "IRR upper": exp(r.ciHigh),
+      "log IRR": r.RE, "SE log IRR": r.seRE, "IRR tau": Math.sqrt(r.tau2), "IRR": exp(r.RE), "IRR lower": exp(r.ciLow), "IRR upper": exp(r.ciHigh),
     };
   },
   bcg: s => {
@@ -62,6 +62,7 @@ const ANALYSES = {
     return {
       "fixed OR": exp(m.FE), "fixed lower": exp(m.FE - 1.959964 * m.seFE), "fixed upper": exp(m.FE + 1.959964 * m.seFE),
       "ML OR": exp(m.RE), "ML lower": exp(m.ciLow), "ML upper": exp(m.ciHigh), "ML tau2": m.tau2,
+      "ML log OR": m.RE, "ML log lower": m.ciLow, "ML log upper": m.ciHigh,
       "profile lower": exp(pl.ciLow), "profile upper": exp(pl.ciHigh),
       "latitude intercept": g.beta[0], "SE intercept": g.se[0],
       "latitude slope": g.beta[1], "SE slope": g.se[1], "residual tau2": g.tau2,

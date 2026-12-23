@@ -2455,7 +2455,7 @@ export const PUB_BIAS_BENCHMARKS = [
     tests: {
       egger:    { intercept: 1.91667, slope: -0.28571, se: 0.504, t: 3.804, df: 4, p: 0.019 },
       fatPet:   { intercept: -0.286, interceptP: 0.092, slope: 1.917, slopeP: 0.019 },
-      petPeese: { usePeese: true,
+      petPeese: { usePeese: false,   // PET is negative, the fixed-effect estimate positive: no evidence of an effect
                   fat:   { intercept: -0.286, interceptP: 0.092, slope: 1.917, slopeP: 0.019 },
                   peese: { intercept: -0.017, interceptP: 0.819, slope: 2.439, slopeP: 0.014 } },
       tes:      { O: 0, E: 0.791524, chi2: 0.911811, p: 1 },

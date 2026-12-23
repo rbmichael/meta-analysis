@@ -1448,7 +1448,7 @@ cat("FAT-PET interceptSE =",sprintf("%.7f", coef(sm_fat)[1,"Std. Error"]), "\n")
 cat("FAT-PET interceptP =", sprintf("%.7f", coef(sm_fat)[1,"Pr(>|t|)"]),  "\n")
 cat("FAT-PET slope =",      sprintf("%.7f", coef(fit_fat)[2]),              "\n")
 cat("FAT-PET slopeP =",     sprintf("%.7f", coef(sm_fat)[2,"Pr(>|t|)"]),  "\n")
-cat("usePeese (FAT interceptP < 0.10):", coef(sm_fat)[1,"Pr(>|t|)"] < 0.10, "\n")
+cat("usePeese (PET one-sided p < 0.10, in the direction of the fixed effect):", pt(sign(coef(lm(yi_pp ~ 1, weights = wi_pp))) * coef(sm_fat)[1,"t value"], length(yi_pp) - 2, lower.tail = FALSE) < 0.10, "\n")
 
 fit_peese <- lm(yi_pp ~ vi_pp, weights = wi_pp)
 sm_peese  <- summary(fit_peese)

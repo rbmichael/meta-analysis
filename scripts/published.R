@@ -105,6 +105,8 @@ sel     <- function(r, w) selmodel(r, type = "stepfun", steps = vw$steps, delta 
 sel_vw  <- lapply(c(moderate1 = "moderate1", severe1 = "severe1", moderate2 = "moderate2", severe2 = "severe2"), function(w) sel(ratings, w))
 nrt_fat <- lm(yi ~ se, nrt, weights = 1 / se^2)
 independent <- list(
+  stijnen = with(rma(measure = "IRR", x1i = x1, t1i = t1, x2i = x2, t2i = t2, data = out$stijnen_irr, control = list(threshold = 1e-10)), list(se = se, upper = exp(ci.ub))),
+  henmi   = list(lower = rma(measure = "OR", ai = a, bi = b, ci = c, di = d, data = out$henmi, method = "DL")$ci.lb),
   nrt     = list(slope = unname(coef(nrt_fat)[2]), t = summary(nrt_fat)$coef[2, 3]),
   ratings = c(list(se = ratings$se), sapply(sel_vw, function(s) s$beta[1]), sapply(sel_vw, function(s) s$tau2) |> (\(x) setNames(x, paste("tau2", names(x))))()) |> as.list(),
   teachers = list(prior_moderate2 = sum(sel(teach, "moderate2")$beta), none_severe2 = sel(teach, "severe2")$beta[1]),
@@ -114,7 +116,7 @@ independent <- list(
   demir   = bounds(demir, transf.iabt),
   michael = list(z = rma(yi, vi, data = dat.michael2013, method = "DL")$zval),
   assink  = list(Q = rma.mv(yi, vi, random = ~ 1 | study/esid, data = dat.assink2016)$QE),
-  bcg     = list(plLo = exp(edge(-3, best$minimum)), plHi = exp(edge(best$minimum, 2)))
+  bcg     = list(feUp = exp(rma(measure = "OR", ai = a, bi = b, ci = c, di = d, data = out$bcg, method = "FE")$ci.ub), plLo = exp(edge(-3, best$minimum)), plHi = exp(edge(best$minimum, 2)))
 )
 
 write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), metadat = as.character(packageVersion("metadat")), robumeta = as.character(packageVersion("robumeta")), puniform = as.character(packageVersion("puniform"))),

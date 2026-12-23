@@ -1272,8 +1272,10 @@ slope     = −2.3453  (FAT; p = 0.160 → asymmetry not significant)
 **Algorithm** (Stanley & Doucouliagos 2014; Stanley 2008):
 
 Stage 1 — FAT-PET (identical to `fatPetTest`): WLS of yᵢ on SEᵢ, weights 1/vᵢ.
-If the intercept (PET) has `fat.interceptP < 0.10` → `usePeese = true`. The papers in `docs/references/` use other levels: 5% two-sided in
-the example of Stanley & Doucouliagos (2014), 10% one-sided in Stanley et al. (2017, section 3).
+If the intercept (PET) is significant at 10% one-sided → `usePeese = true`. This is the rule recommended by Stanley, Doucouliagos & Ioannidis
+(2017, section 3) and Stanley (2017, Soc Psychol Personal Sci 8:581: H₀: β₀ ≤ 0 at 10%). They assume positive effects; the app tests in the
+direction of the fixed-effect estimate. **Changed 2026-12-23**, before it was 10% two-sided. The example of Stanley & Doucouliagos (2014) uses 5%
+two-sided.
 
 Stage 2 — PEESE: WLS of yᵢ on vᵢ (not SEᵢ), weights 1/vᵢ:
   `yᵢ = γ₀ + γ₁·vᵢ + εᵢ`
@@ -1292,7 +1294,7 @@ Stage 2 — PEESE: WLS of yᵢ on vᵢ (not SEᵢ), weights 1/vᵢ:
 
 **Synthetic funnel (k=6, df=4):**
 
-`usePeese = true` (PET interceptP = 0.092 < 0.10)
+`usePeese = false`: PET (−0.286) points against the fixed-effect estimate (0.144), one-sided p = 0.954
 
 | Stage | Statistic  | Value  |
 |-------|------------|-------:|
@@ -1386,8 +1388,9 @@ BCG OR, k = 13 (base R `lm()`, generate.R block PB-6): intercept −0.4293, slop
 ### Benchmark PB-8: Deeks test (BCG OR, k=13)
 
 **Algorithm** (Deeks et al. 2005, J Clin Epidemiol 58:882–893): WLS regression of log(DORᵢ) on 1/√ESSᵢ with weights
-ESSᵢ = 4(aᵢ+cᵢ)(bᵢ+dᵢ)/Nᵢ and DORᵢ = aᵢdᵢ/(bᵢcᵢ). The test is on the **slope**, df = k − 2. Studies with a zero cell
-are left out.
+ESSᵢ = 4(aᵢ+cᵢ)(bᵢ+dᵢ)/Nᵢ and DORᵢ = aᵢdᵢ/(bᵢcᵢ). The test is on the **slope**, df = k − 2. If any
+study has a zero cell, 0.5 is added to all cells of all studies to calculate DORᵢ, as in the paper (section 4) and as in `escalc(add = 1/2,
+to = "if0all")`; ESSᵢ uses the observed counts. Until 2026-12-23 studies with a zero cell were left out, often the most accurate ones.
 
 **Changed 2026-12-23.** The app showed the p-value of the intercept (significant in 41% of simulated meta-analyses without
 bias at OR = 0.5; the slope 5.3%), and used 2 instead of 4 in ESS. The factor changes the slope by √2, not its p-value.
@@ -3066,12 +3069,12 @@ likelihood at least as high; estimates are compared if both found the same maxim
 - **Identical effects in all studies:** the app gives a robust SE of 0, metafor none. Not in the data.
 - **Orwin's N** equals metafor's with `weighted = TRUE`.
 
-**Two maxima of the ML likelihood.** With one study far more precise than the others, the likelihood of τ² can have a maximum at 0 and
-another above it, and Fisher scoring stops at the nearest one. Since 2026-12-23 the app, like metafor, uses τ² = 0 if its likelihood is higher.
-Example: yᵢ = (0.589, −0.349, 0.899, 1.862, −0.043, 0.899, 0.002), vᵢ = (0.00001, 0.151, 0.228, 0.281, 0.106, 0.297, 0.051): τ² was 0.209, now 0.
+**Two maxima of the likelihood (ML and REML).** With one study far more precise than the others, the likelihood of τ² can have a maximum at 0
+and another above it, and Fisher scoring stops at the nearest one. Since 2026-12-23 the app, like metafor, uses τ² = 0 if its likelihood is higher.
+Example (ML): yᵢ = (0.589, −0.349, 0.899, 1.862, −0.043, 0.899, 0.002), vᵢ = (0.00001, 0.151, 0.228, 0.281, 0.106, 0.297, 0.051): τ² was 0.209, now 0.
 Checked with 900 random datasets made to cause this (k = 3 to 14, one very precise study in two thirds, with and without a moderator) against a grid
-search of the likelihood: the app was below the best likelihood in 130 before and in none after. metafor is still below it in 79. With REML
-the app does not make this comparison; in the same data it was below the best likelihood in 3, once because τ² = 0 was better.
+search of the likelihood. τ² = 0 was better than the app's estimate in 130 with ML and 1 with REML before, and in none after. With ML, metafor is
+still below the best likelihood in 79.
 
 **Changes made after this comparison (2026-12-23):** Peters and Deeks (PB-6, PB-8), WAAP, multivariate, cluster-robust SEs,
 influence diagnostics and BLUPs: see their sections. Also:

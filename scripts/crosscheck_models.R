@@ -170,7 +170,8 @@ quick_checks <- function() {
       r <- if (p == 1) fit(d, "REML") else fit(d, "REML", mods = ~ x); if (is.null(r)) next; b <- robust(r, cluster = cl, adjust = TRUE)
       rec(if (p == 1) "Cluster-robust" else "Cluster-robust regression", c(d, list(cluster = cl, x = x)), est = as.numeric(b$beta), se = as.numeric(b$se), lo = as.numeric(b$ci.lb), hi = as.numeric(b$ci.ub), p = as.numeric(b$pval)) }
     # bias
-    if (length(unique(d$vi)) > 1) rec("PET-PEESE", d, pet = co(lm(d$yi ~ se, weights = 1 / d$vi), 1), fat = co(lm(d$yi ~ se, weights = 1 / d$vi), 2), peese = co(lm(d$yi ~ d$vi, weights = 1 / d$vi), 1))
+    if (length(unique(d$vi)) > 1) rec("PET-PEESE", d, pet = co(lm(d$yi ~ se, weights = 1 / d$vi), 1), fat = co(lm(d$yi ~ se, weights = 1 / d$vi), 2), peese = co(lm(d$yi ~ d$vi, weights = 1 / d$vi), 1),
+      petP1 = pt(sign(coef(lm(d$yi ~ 1, weights = 1 / d$vi))) * co(lm(d$yi ~ se, weights = 1 / d$vi), 1)[3], k - 2, lower.tail = FALSE))
     o <- try0(fsn(d$yi, d$vi, type = "Orwin", target = .1, weighted = TRUE)); rec("Fail-safe N", d, rosenthal = num1(try0(fsn(d$yi, d$vi, type = "Rosenthal"))$fsnum), orwin = if (is.null(o)) NA else num1(o$fsnum))
     w <- function(s) { m <- lm(d$yi[s] ~ 1, weights = 1 / d$vi[s]); c(co(m, 1), as.numeric(confint(m))) }
     all <- w(rep(TRUE, k)); ad <- pnorm(abs(all[1]) / se - qnorm(.975)) + pnorm(-abs(all[1]) / se - qnorm(.975)) >= .8
@@ -181,9 +182,9 @@ quick_checks <- function() {
     p2 <- runif(k, .1, .5); t2 <- data.frame(a = rbinom(k, n1, plogis(qlogis(p2) + rnorm(k, sample(c(-.6, 0, .6), 1), .3))), c = rbinom(k, n2, p2)); t2$b <- n1 - t2$a; t2$d <- n2 - t2$c; if (i %in% c(4, 9)) t2$a[1] <- 0
     N <- rowSums(t2); S <- t2$a + t2$c; e <- escalc("OR", ai = a, bi = b, ci = c, di = d, data = t2); ess <- 4 * (t2$a + t2$c) * (t2$b + t2$d) / N
     pt <- escalc("PETO", ai = a, bi = b, ci = c, di = d, data = t2, add = 0, to = "none", drop00 = FALSE); as <- escalc("AS", ai = a, bi = b, ci = c, di = d, data = t2)
-    tp <- function(r) c(num1(r$zval), num1(r$pval)); ok <- t2$a > 0
+    tp <- function(r) c(num1(r$zval), num1(r$pval)); dor <- escalc("OR", ai = a, bi = b, ci = c, di = d, data = t2, add = 1/2, to = "if0all")$yi
     rec("Harbord, Peters, Deeks, Ruecker", t2, harbord = tp(regtest(pt$yi, pt$vi, model = "lm")), ruecker = tp(regtest(as$yi, as$vi, model = "lm")),
-        peters = co(lm(e$yi ~ I(1 / N), weights = S * (N - S) / N), 2, 3:4), deeks = co(lm(log(a * d / (b * c)) ~ I(1 / sqrt(ess)), weights = ess, data = t2, subset = ok), 2, 3:4))
+        peters = co(lm(e$yi ~ I(1 / N), weights = S * (N - S) / N), 2, 3:4), deeks = co(lm(dor ~ I(1 / sqrt(ess)), weights = ess), 2, 3:4))
   }
   out
 }

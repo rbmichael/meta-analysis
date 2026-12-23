@@ -53,37 +53,40 @@ export const PUBLISHED = [
   {
     id: "stijnen", covers: "PLO, IR, IRR, REML, zero events",
     source: "Stijnen, Hamza & Ozdemir 2010, Stat Med 29:3046", where: "Tables II, VII and VIII",
-    readFrom: "site", url: SITE + "stijnen2010",
+    readFrom: "paper", url: "https://doi.org/10.1002/sim.4040",
     printed: {
-      "logit, standard": "-3.302", "SE logit, standard": "0.238", "tau2 logit, standard": "0.663",
-      "logit, treated": "-4.260", "SE logit, treated": "0.259", "tau2 logit, treated": "0.393",
+      "logit, standard": "-3.30", "SE logit, standard": "0.24", "tau2 logit, standard": "0.663",
+      "logit, treated": "-4.26", "SE logit, treated": "0.26", "tau2 logit, treated": "0.393",
       "log rate, standard": "1.468", "SE log rate, standard": "0.243", "tau2 log rate, standard": "0.370",
       "log rate, treated": "0.981", "SE log rate, treated": "0.326", "tau2 log rate, treated": "0.639",
-      "IRR": "0.67", "IRR lower": "0.43", "IRR upper": "1.05",
+      "log IRR": "-0.396", "IRR": "0.67", "IRR lower": "0.43", "IRR tau": "0.31",
     },
+    differs: { "SE log IRR": { printed: "0.223", key: "se" }, "IRR upper": { printed: "1.04", key: "upper" } },
+    note: "metafor gives the app's values; cause unknown",
   },
   {
     id: "bcg", covers: "OR, ML, profile likelihood CI, meta-regression",
     source: "van Houwelingen, Arends & Stijnen 2002, Stat Med 21:589", where: "pp. 595–598 and 608",
-    readFrom: "site", url: SITE + "vanhouwelingen2002",
+    readFrom: "paper", url: "https://doi.org/10.1002/sim.1040",
     printed: {
-      "fixed OR": "0.647", "fixed lower": "0.595", "fixed upper": "0.702",
-      "ML OR": "0.476", "ML lower": "0.336", "ML upper": "0.675", "ML tau2": "0.3025",
-      // the site shows 0.3710 and 0.1061, but the 4th decimal is metafor's default convergence;
-      // strict convergence gives 0.37107 and 0.10597, as the app does
-      "latitude intercept": "0.371", "SE intercept": "0.106",
+      "fixed OR": "0.647", "fixed lower": "0.595", 
+      "ML OR": "0.476", "ML lower": "0.336", "ML upper": "0.675", "ML tau2": "0.302",
+      "ML log OR": "-0.742", "ML log lower": "-1.091", "ML log upper": "-0.393",
+      // the SAS output has 0.37108745 and 0.10596655; metafor with strict convergence and the app give 0.37107 and 0.10597
+      "latitude intercept": "0.3711", "SE intercept": "0.1060",
       "latitude slope": "-0.0327", "SE slope": "0.0034", "residual tau2": "0.0040",
     },
     differs: {
+      "fixed upper": { printed: "0.703", key: "feUp" },
       "profile lower": { printed: "0.323", key: "plLo" },
       "profile upper": { printed: "0.691", key: "plHi" },
     },
-    note: "the printed profile limits are slightly off the 95% cut-off; direct optimisation agrees with the app",
+    note: "0.703 was calculated from the rounded log limit; the printed profile limits are slightly off the 95% cut-off; direct optimisation agrees with the app",
   },
   {
     id: "diuretics", covers: "τ² estimators, Q-profile and profile likelihood CIs",
-    source: "Viechtbauer 2007, Stat Med 26:37", where: "Table II",
-    readFrom: "site", url: SITE + "viechtbauer2007a",
+    source: "Viechtbauer 2007, Stat Med 26:37", where: "Table II and pp. 48-49",
+    readFrom: "paper", url: "https://doi.org/10.1002/sim.2514",
     printed: {
       "tau2 DL": "0.23", "tau2 ML": "0.24", "tau2 REML": "0.30", "tau2 SJ": "0.46",
       "Q-profile lower": "0.07", "Q-profile upper": "2.20",
@@ -105,11 +108,13 @@ export const PUBLISHED = [
   {
     id: "henmi", covers: "OR, DL, Henmi-Copas CI",
     source: "Henmi & Copas 2010, Stat Med 29:2969", where: "p. 2978",
-    readFrom: "site", url: SITE + "henmi2010",
+    readFrom: "paper", url: "https://doi.org/10.1002/sim.4029",
     printed: {
-      "DL log OR": "-0.68", "DL lower": "-1.07", "DL upper": "-0.29", "DL tau2": "0.33",
-      "HC log OR": "-0.51", "HC lower": "-1.00", "HC upper": "-0.03",
+      "DL log OR": "-0.68", "DL upper": "-0.29", "DL tau2": "0.33",
+      "HC lower": "-1.00", "HC upper": "-0.03",
     },
+    differs: { "DL lower": { printed: "-1.06", key: "lower" } },
+    note: "the limit is -1.066, cut off instead of rounded",
   },
   {
     id: "assink", covers: "three-level model, REML",

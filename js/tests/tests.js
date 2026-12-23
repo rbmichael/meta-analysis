@@ -764,15 +764,31 @@ export function runTests() {
   console.log("--- Deeks: k < 3 → NaN ---");
   bchkNaN("k=2 → NaN intercept", deeksTest([{ a:40,b:10,c:10,d:40 }, { a:30,b:15,c:15,d:30 }]).intercept);
 
-  // Zero cell (a=0) → log DOR undefined → study skipped; remaining k=2 → NaN
-  console.log("--- Deeks: zero-cell study skipped ---");
+  // Zero cell: 0.5 is added to all cells of all studies (R: escalc(add = 1/2, to = "if0all") and lm())
+  console.log("--- Deeks: zero cell ---");
   {
     const s = [
-      { a:0, b:10,c:10,d:30 },   // a=0 → log DOR undefined → skipped
+      { a:0, b:10,c:10,d:30 },
       { a:40,b:10,c:10,d:40 },
       { a:30,b:15,c:15,d:30 },
     ];
-    bchkNaN("zero-cell study skipped → k=2 → NaN", deeksTest(s).intercept);
+    const d = deeksTest(s);
+    bchkTrue("zero cell: all 3 studies used", d.df === 1);
+    bchk("zero cell: slope", d.slope, -56.21235, 1e-4);
+    bchk("zero cell: slopeP", d.slopeP, 0.202054, 1e-4);
+    bchkNaN("no diseased subjects → left out", deeksTest([{ a:0, b:10, c:0, d:30 }, ...s.slice(1)]).intercept);
+  }
+
+  // PET is tested one-sided at 10% in the direction of the fixed-effect estimate (Stanley 2017)
+  console.log("--- PET-PEESE: choice of estimate ---");
+  {
+    const vi = [0.01, 0.02, 0.05, 0.1, 0.2, 0.3];
+    const run = (yi, sign = 1) => petPeeseTest(yi.map((y, i) => ({ yi: sign * y, vi: vi[i] })));
+    const weak = run([0.35, 0.20, 0.85, 0.40, 0.20, 0.35]), mirrored = run([0.35, 0.20, 0.85, 0.40, 0.20, 0.35], -1);
+    bchkTrue("two-sided p between .10 and .20 → PEESE", weak.fat.interceptP > 0.10 && weak.fat.interceptP < 0.20 && weak.usePeese);
+    bchkTrue("same choice for negative effects", mirrored.usePeese && Math.abs(mirrored.petP1 - weak.petP1) < 1e-12);
+    const opposite = run([0.02, 0.10, 0.50, 0.80, 1.30, 1.60]);
+    bchkTrue("PET against the overall direction → PET", opposite.fat.interceptT < 0 && opposite.petP1 > 0.5 && !opposite.usePeese);
   }
 
   // Structural: k=4 studies with spread ESS values → df=2.
@@ -5708,6 +5724,9 @@ export function runTests() {
     const yi = [0.589, -0.349, 0.899, 1.862, -0.043, 0.899, 0.002], vi = [0.00001, 0.151, 0.228, 0.281, 0.106, 0.297, 0.051];
     const r = tau2_ML(yi.map((y, i) => ({ yi: y, vi: vi[i] })));
     plChkTrue("two maxima: ML takes tau2 = 0", r.tau2 === 0 && r.converged && r.tau2Boundary);
+    const y2 = [-0.22849, -0.96109, -0.02926, -0.01899, -4.46326], v2 = [2.2618e-06, 0.13922, 0.083864, 0.06661, 1.76];   // metafor REML: 0
+    const q = tau2_REML(y2.map((y, i) => ({ yi: y, vi: v2[i] })), undefined, 1000);
+    plChkTrue("two maxima: REML takes tau2 = 0", q.tau2 === 0 && q.converged && q.tau2Boundary);
   }
 
   // ---- 10. Cross-check: tau2hat matches tau2_ML directly ----

@@ -1146,10 +1146,10 @@
       <ul>
         <li><strong>Egger's regression</strong> — intercept test for funnel plot asymmetry</li>
         <li><strong>Begg's rank correlation</strong> — Kendall's τ<sub>b</sub> with tie correction</li>
-        <li><strong>FAT-PET / PET-PEESE</strong> — funnel asymmetry test and precision-effect test; when PET finds an effect (intercept p &lt; .10) the PEESE intercept is highlighted as the corrected effect estimate, otherwise the PET intercept; the PEESE regression line is overlaid on the contour-enhanced funnel plot (Stanley &amp; Doucouliagos, 2014)</li>
+        <li><strong>FAT-PET / PET-PEESE</strong> — funnel asymmetry test and precision-effect test; when PET finds an effect (intercept, one-sided p &lt; .10) the PEESE intercept is highlighted as the corrected effect estimate, otherwise the PET intercept; the PEESE regression line is overlaid on the contour-enhanced funnel plot (Stanley &amp; Doucouliagos, 2014)</li>
         <li><strong>Harbord's test</strong> — score-based Egger variant for binary OR studies; avoids inflated Type I error when effect size and SE share cell-count information (Harbord et al., 2006)</li>
         <li><strong>Peters' test</strong> — WLS regression on 1/<em>N</em>, testing the slope; weights are events × non-events / <em>N</em> for 2×2 tables; works with any effect type where total <em>N</em> is available; preferred over Egger for OR/RR (Peters et al., 2006)</li>
-        <li><strong>Deeks' test</strong> — funnel-asymmetry test for diagnostic accuracy (DOR) studies using effective sample size as the precision surrogate and testing the slope (Deeks et al., 2005)</li>
+        <li><strong>Deeks' test</strong> — funnel-asymmetry test for diagnostic accuracy (DOR) studies using effective sample size as the precision surrogate and testing the slope; 0.5 is added to all cells if any study has a zero cell (Deeks et al., 2005)</li>
         <li><strong>Rücker's test</strong> — arcsine-transformation Egger variant for binary outcomes with better-controlled Type I error (Rücker et al., 2008)</li>
         <li><strong>Fail-safe N</strong> — Rosenthal and Orwin estimators</li>
         <li><strong>Test of Excess Significance (TES)</strong> — compares the observed number of significant studies (O) with the number expected (E) from their power, averaged over the estimated distribution of true effects N(μ̂<sub>FE</sub>, τ²); exact one-sided p; p &lt; .10 flags excess significance (Ioannidis &amp; Trikalinos, 2007; Stanley et al., 2021)</li>
@@ -1444,6 +1444,7 @@
         <li>Senior AM, Viechtbauer W, Nakagawa S (2020). Revisiting and expanding the meta-analysis of variation: The log coefficient of variation ratio. <em>Res Synth Methods,</em> 11(4), 553–567.</li>
         <li>Simonsohn U, Nelson LD, Simmons JP (2014). P-curve: A key to the file-drawer. <em>J Exp Psychol Gen,</em> 143(2), 534–547.</li>
         <li>Simonsohn U, Simmons JP, Nelson LD (2015). Better p-curves: Making p-curve analysis more robust to errors, fraud, and ambitious p-hacking, a reply to Ulrich and Miller (2015). <em>J Exp Psychol Gen,</em> 144(6), 1146–1152.</li>
+        <li>Stanley TD (2017). Limitations of PET-PEESE and other meta-analysis methods. <em>Soc Psychol Personal Sci,</em> 8(5), 581–591.</li>
         <li>Stanley TD, Doucouliagos H (2014). Meta-regression approximations to reduce publication selection bias. <em>Res Synth Methods,</em> 5(1), 60–78.</li>
         <li>Stanley TD, Doucouliagos H (2017). Neither fixed nor random: Weighted least squares meta-regression. <em>Res Synth Methods,</em> 8(1), 19–42.</li>
         <li>Stanley TD, Doucouliagos H, Ioannidis JPA (2017). Finding the power to reduce publication bias. <em>Stat Med,</em> 36(10), 1580–1598.</li>

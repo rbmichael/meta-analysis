@@ -104,8 +104,8 @@ const ANALYSES = {
     return [["est", m.beta, e.est, e.se], ["se", m.robustSE, e.se], ["lower", m.robustCi.map(c => c[0]), e.lo, e.se], ["p", m.robustP, e.p, 1]];
   },
   "PET-PEESE"(d, e) {
-    const { fat, peese } = petPeeseTest(studies(d)), get = (o, w) => ["", "SE", "T", "P"].map(x => o[w + x]);
-    return [["PET", get(fat, "intercept"), e.pet], ["FAT", get(fat, "slope"), e.fat], ["PEESE", get(peese, "intercept"), e.peese]].map(([n, a, r]) => [n, a, r, [r[1], r[1], 1, 1]]);
+    const { fat, peese, petP1 } = petPeeseTest(studies(d)), get = (o, w) => ["", "SE", "T", "P"].map(x => o[w + x]);
+    return [["PET", get(fat, "intercept"), e.pet], ["FAT", get(fat, "slope"), e.fat], ["PEESE", get(peese, "intercept"), e.peese]].map(([n, a, r]) => [n, a, r, [r[1], r[1], 1, 1]]).concat([["PET one-sided p", petP1, e.petP1, 1]]);
   },
   "Fail-safe N"(d, e) {
     const o = failSafeN(studies(d), 0.05, 0.1, "auto");

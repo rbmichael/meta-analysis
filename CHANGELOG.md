@@ -9,8 +9,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 **Results change for the analyses below. Re-run any analysis that used them:**
-- Publication bias: p-curve, p-uniform, excess significance (TES), Peters, Deeks, WAAP-WLS and all selection models.
-- Models: ML estimates of τ² (rarely), multivariate, location-scale, Bayesian, and meta-regression with the Knapp-Hartung or t method.
+- Publication bias: p-curve, p-uniform, excess significance (TES), Peters, Deeks, WAAP-WLS, PET-PEESE and all selection models.
+- Models: ML and REML estimates of τ² (rarely), multivariate, location-scale, Bayesian, and meta-regression with the Knapp-Hartung or t method.
 - Diagnostics and dependent effects: standardised residuals, DFBETA, and cluster-robust SEs in meta-regression or with 30 or more clusters.
 
 
@@ -58,9 +58,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Multivariate model:** the search could stop at a solution that was not the best one, and with three or more outcomes the
   compound-symmetric structure allowed an impossible between-study correlation. AIC, BIC and AICc now equal metafor's. A correlation
   between outcomes that no study reports together is no longer shown, because it cannot be estimated.
-- **ML** could stop at a τ² above 0 although τ² = 0 has a higher likelihood, mainly when one study is far more precise than the rest.
+- **ML and REML** could stop at a τ² above 0 although τ² = 0 has a higher likelihood, mainly when one study is far more precise than the
+  rest. With REML this is very rare.
+- **Deeks' test** left out studies with a zero cell. As in the paper, 0.5 is now added to all cells of all studies if any cell is zero.
+- **PET-PEESE** now uses PEESE if PET is significant at 10% one-sided, as its authors recommend, instead of 10% two-sided. PET must point the
+  same way as the fixed-effect estimate. The choice between the two estimates can change, the estimates do not.
 - **PET-PEESE:** the help texts said that the bias test (FAT) decides whether PEESE is used. It is the test of the effect (PET). The
   calculation was right.
+- **Session files** made by other programs, with counts stored as numbers, lost every 0. Files saved by the app were not affected.
 - **References:** wrong volume, pages or DOI for Rücker et al. 2008 (also in exported reports), Jackson et al. 2011, the location-scale
   paper (Viechtbauer & López-López 2022), and Stanley & Doucouliagos 2017.
 - **Step-function selection model:** wrong standard errors when τ² = 0, and wrong results for effects in very small units.
@@ -81,7 +86,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   cluster-robust SEs, confidence intervals for τ², the bias tests, the permutation test and the Bayesian analysis.
 - P-uniform and p-curve are now checked against the authors' R package `puniform` and a published p-curve.
 - The test suite now checks the app against the results reported by 20 published meta-analyses. All are
-  reproduced except 28 numbers, explained in `docs/published-results.md`.
+  reproduced except 32 numbers, explained in `docs/published-results.md`.
 
 ## [1.1.2] — 2026-12-23
 

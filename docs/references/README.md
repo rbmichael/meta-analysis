@@ -13,17 +13,23 @@ File names are first author and year. To add one, save it in this folder and add
 | `deeks2005.pdf` | Deeks, Macaskill & Irwig 2005, tests of publication bias in reviews of diagnostic test accuracy | 10.1016/j.jclinepi.2005.01.016 | Deeks' test |
 | `fisher2015.pdf` | Fisher & Tipton 2015, robumeta | arXiv:1503.02220 | published result: robust variance |
 | `francis2013.pdf` | Francis 2013, Replication, statistical consistency, and publication bias | 10.1016/j.jmp.2013.02.003 | excess significance (TES) |
+| `henmi2010.pdf` | Henmi & Copas 2010, Confidence intervals for random effects meta-analysis and robustness to publication bias | 10.1002/sim.4029 | Henmi-Copas interval; published result (p. 2978) |
 | `ioannidis2007.pdf` | Ioannidis & Trikalinos 2007, An exploratory test for an excess of significant findings | 10.1177/1740774507079441 | TES |
 | `ioannidis2013.pdf` | Ioannidis 2013, Clarifications on the test for excess significance | 10.1016/j.jmp.2013.03.002 | TES |
 | `lehmann2018.xml` | Lehmann, Elliot & Calin-Jageman 2018, Red and perceived attractiveness | 10.1177/1474704918802412 | published result: REML with Knapp-Hartung |
+| `macaskill2001.pdf` | Macaskill, Walter & Irwig 2001, A comparison of methods to detect publication bias in meta-analysis | 10.1002/sim.698 | weights of Peters' test (section 2) |
 | `peters2006.pdf` | Peters et al. 2006, Comparison of two methods to detect publication bias | 10.1001/jama.295.6.676 | Peters' test |
 | `simmons2017.pdf`, `simmons2017_disclosure.xlsx` | Simmons & Simonsohn 2017, Power posing: P-curving the evidence, and its disclosure table | 10.1177/0956797616658563 | published result: p-curve |
 | `simonsohn2014.pdf` | Simonsohn, Nelson & Simmons 2014, P-curve: A key to the file-drawer | 10.1037/a0033242 | p-curve |
 | `stanley2013.pdf` | Stanley & Doucouliagos 2014 (online 2013), Meta-regression approximations to reduce publication selection bias | 10.1002/jrsm.1095 | FAT-PET, PET-PEESE; published result (Tables 9, A1) |
 | `stanley2017.pdf` | Stanley, Doucouliagos & Ioannidis 2017, Finding the power to reduce publication bias | 10.1002/sim.7228 | WAAP-WLS; rule for choosing PET or PEESE |
+| `stanley2017_2.pdf` | Stanley 2017, Limitations of PET-PEESE and other meta-analysis methods | 10.1177/1948550617693062 | rule for choosing PET or PEESE; limits of the method |
 | `stanley2021.pdf` | Stanley et al. 2021, Detecting publication selection bias through excess statistical significance | 10.1002/jrsm.1512 | TES |
+| `stijnen2010.pdf` | Stijnen, Hamza & Özdemir 2010, Random effects meta-analysis of event outcome in the framework of the GLMM | 10.1002/sim.4040 | published results (Tables II, VII, VIII); GLMM, not in the app yet |
 | `vanassen2015.pdf` | van Assen, van Aert & Wicherts 2015, Meta-analysis using effect size distributions of only statistically significant studies | 10.1037/met0000025 | p-uniform; published result |
+| `vanhouwelingen2002.pdf` | van Houwelingen, Arends & Stijnen 2002, Advanced methods in meta-analysis | 10.1002/sim.1040 | published results: ML, profile likelihood, meta-regression |
 | `vevea2005.pdf` | Vevea & Woods 2005, Sensitivity analysis using a priori weight functions | 10.1037/1082-989X.10.4.428 | selection model weights; published results |
+| `viechtbauer2006.pdf` | Viechtbauer 2007 (online 2006), Confidence intervals for the amount of heterogeneity in meta-analysis | 10.1002/sim.2514 | intervals for τ²; published results (Table II) |
 | `viechtbauer2022.pdf` | Viechtbauer & López-López 2022, Location-scale models for meta-analysis | 10.1002/jrsm.1562 | location-scale model |
 
 ## Wanted
@@ -32,13 +38,7 @@ Most useful first.
 
 | Paper | DOI | Why |
 |---|---|---|
-| Macaskill, Walter & Irwig 2001 | 10.1002/sim.698 | the weights of Peters' test: Peters et al. 2006 only refer to this paper |
-| Stanley 2017, Limitations of PET-PEESE | 10.1177/1948550617693062 | rule for choosing PET or PEESE |
-| Stijnen, Hamza & Özdemir 2010 | 10.1002/sim.4040 | printed numbers were read from the metafor website, not the paper |
-| van Houwelingen, Arends & Stijnen 2002 | 10.1002/sim.1040 | same |
-| Viechtbauer 2007 | 10.1002/sim.2514 | same |
-| Henmi & Copas 2010 | 10.1002/sim.4029 | same |
-| Berkey et al. 1998 | 10.1002/(SICI)1097-0258(19981130)17:22<2537::AID-SIM953>3.0.CO;2-C | same |
+| Berkey et al. 1998 | 10.1002/(SICI)1097-0258(19981130)17:22<2537::AID-SIM953>3.0.CO;2-C | printed numbers were read from the metafor website, not the paper |
 | Normand 1999 | 10.1002/(SICI)1097-0258(19990215)18:3<321::AID-SIM28>3.0.CO;2-P | same |
 | Harbord, Egger & Sterne 2006 | 10.1002/sim.2380 | Harbord's test: formula and example |
 | Rücker, Schwarzer & Carpenter 2008 | 10.1002/sim.2971 | Rücker's test: formula and example |

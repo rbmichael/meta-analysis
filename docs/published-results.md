@@ -10,7 +10,7 @@ if its result rounds to the reported number. This runs in the test suite, or alo
 | `js/tests/published_data.json` | study data from the R packages metadat, robumeta and puniform, or typed from the paper; written by `Rscript scripts/published.R` |
 | `js/tests/harness/run-published.mjs` | runs the app and compares |
 
-Every reported number is reproduced except the 28 under [Known differences](#known-differences). There the
+Every reported number is reproduced except the 32 under [Known differences](#known-differences). There the
 app must match an independent R value instead, so a known difference cannot hide a bug.
 
 ## Sources
@@ -28,11 +28,11 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Hackshaw et al. 1997 | abstract | paper | ratio with CI, DL |
 | Normand 1999 | Tables VII, X | site | RD (fixed), MD (DL, REML) |
 | Molloy et al. 2014 | abstract | paper | COR and ZCOR, DL |
-| Stijnen et al. 2010 | Tables II, VII, VIII | site | PLO, IR, IRR, REML, zero events |
-| van Houwelingen et al. 2002 | pp. 595–598, 608 | site | OR, ML, profile likelihood CI, meta-regression |
-| Viechtbauer 2007 (Stat Med) | Table II | site | DL, ML, REML, SJ; Q-profile and profile likelihood CIs for τ² |
+| Stijnen et al. 2010 | Tables II, VII, VIII | paper | PLO, IR, IRR, REML, zero events |
+| van Houwelingen et al. 2002 | pp. 595–598, 608 | paper | OR, ML, profile likelihood CI, meta-regression |
+| Viechtbauer 2007 (Stat Med) | Table II, pp. 48–49 | paper | DL, ML, REML, SJ; Q-profile and profile likelihood CIs for τ² |
 | Lehmann et al. 2018 | abstract | paper | REML with Knapp-Hartung, CI for I² |
-| Henmi & Copas 2010 | p. 2978 | site | OR, DL, Henmi-Copas CI |
+| Henmi & Copas 2010 | p. 2978 | paper | OR, DL, Henmi-Copas CI |
 | Assink & Wibbelink 2016 | p. 160 | paper | three-level model |
 | Berkey et al. 1998 | Table II | site | multivariate, ML, unstructured, moderator |
 | Fisher & Tipton 2015 | section 6.7 | paper | robust variance, hierarchical weights, moderators |
@@ -49,6 +49,9 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 
 | Publication | Result | Reported | App | Cause |
 |---|---|---|---|---|
+| van Houwelingen 2002 | fixed-effect OR, upper limit | 0.703 | 0.702 | Calculated from the rounded log limit, −0.353. |
+| Stijnen 2010, Table VIII | SE of the log IRR; upper limit of the IRR | 0.223; 1.04 | 0.227; 1.05 | Unknown. metafor gives the app's values. The estimate, the lower limit and τ match. |
+| Henmi & Copas 2010 | DL interval, lower limit | −1.06 | −1.07 | The limit is −1.066, cut off instead of rounded. |
 | van Houwelingen 2002 | profile likelihood CI for the OR | 0.323–0.691 | 0.322–0.689 | The reported limits are slightly off: the deviance there is 3.81 and 3.90, not 3.84. Direct optimisation in R gives the app's limits. |
 | Assink 2016 | Q | 808.848 | 809.461 | metafor gives 809.461 from the metadat copy of the data. Probably rounded data. |
 | Demir 2024 | α (95% CI) | 0.73 (0.68–0.77) | 0.74 (0.69–0.78) | Unknown. metafor gives the app's result; no τ² estimator gives the reported one. |
@@ -67,8 +70,8 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 
 - **Normand (MD):** the paper uses one pooled SD per study. The app, like metafor by default, uses the two SDs
   separately, so the pooled SD is entered for both groups.
-- **van Houwelingen (latitude model):** the intercept and its SE are compared to 3 decimals. The site shows 0.3710
-  and 0.1061, but metafor with strict convergence gives 0.37107 and 0.10597, as the app does.
+- **van Houwelingen (latitude model):** the SAS output in the paper has 0.37109 and 0.10597 for the intercept and its SE.
+  metafor with strict convergence and the app give 0.37107 and 0.10597; 4 decimals are compared.
 - **Molloy:** the abstract does not say whether r or Fisher's z was pooled. Both give the reported numbers.
 - **Assink:** the paper uses t-based intervals and the app normal ones, so the CI is not compared.
 - **Fisher & Tipton:** the paper's SEs use a small-sample correction the app does not have, so only coefficients

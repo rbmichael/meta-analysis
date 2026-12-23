@@ -55,10 +55,10 @@ Known formula divergences from metafor are listed with bounded tolerances in [`d
 
 - **Egger's regression** — intercept test for funnel plot asymmetry
 - **Begg's rank correlation** — Kendall's τ_b with tie correction
-- **FAT-PET / PET-PEESE** — funnel asymmetry test, precision-effect test, and the two-stage PET-PEESE correction (Stanley & Doucouliagos 2014); when PET finds an effect (intercept p < .10) the PEESE intercept is highlighted as the corrected effect estimate, otherwise the PET intercept; the PEESE regression line is overlaid on the contour-enhanced funnel plot
+- **FAT-PET / PET-PEESE** — funnel asymmetry test, precision-effect test, and the two-stage PET-PEESE correction (Stanley & Doucouliagos 2014); when PET finds an effect (intercept, one-sided p < .10) the PEESE intercept is highlighted as the corrected effect estimate, otherwise the PET intercept; the PEESE regression line is overlaid on the contour-enhanced funnel plot
 - **Harbord's test** — score-based Egger variant for binary OR studies; avoids inflated Type I error when effect size and SE share cell-count information (Harbord et al. 2006)
 - **Peters' test** — WLS regression on 1/*N*, testing the slope; weights are events × non-events / *N* for 2×2 tables; works with any effect type where total *N* is available; preferred over Egger for OR/RR (Peters et al. 2006)
-- **Deeks' test** — funnel-asymmetry test for diagnostic accuracy (DOR) studies using effective sample size as the precision surrogate and testing the slope (Deeks et al. 2005)
+- **Deeks' test** — funnel-asymmetry test for diagnostic accuracy (DOR) studies using effective sample size as the precision surrogate and testing the slope; 0.5 is added to all cells if any study has a zero cell (Deeks et al. 2005)
 - **Rücker's test** — arcsine-transformation Egger variant for binary outcomes with better-controlled Type I error (Rücker et al. 2008)
 - **Test of Excess Significance (TES)** — compares the observed number of significant studies (O) with the number expected (E) from their power, averaged over the estimated distribution of true effects N(μ̂_FE, τ²); exact one-sided p; p < .10 flags excess significance (Ioannidis & Trikalinos 2007; Stanley et al. 2021)
 - **WAAP-WLS** — Weighted Average of Adequately Powered studies; restricts pooling to studies with ≥ 80% power to detect the FE estimate; all studies are used if fewer than two qualify; unrestricted WLS, so the CI allows for heterogeneity; a WAAP near zero with a large RE estimate is a sign of publication bias (Stanley et al. 2017)
@@ -314,6 +314,7 @@ git checkout offline
 - Senior AM, Viechtbauer W, Nakagawa S (2020). Revisiting and expanding the meta-analysis of variation: The log coefficient of variation ratio. *Res Synth Methods*, 11(4), 553–567.
 - Simonsohn U, Nelson LD, Simmons JP (2014). P-curve: A key to the file-drawer. *J Exp Psychol Gen*, 143(2), 534–547.
 - Simonsohn U, Simmons JP, Nelson LD (2015). Better p-curves: Making p-curve analysis more robust to errors, fraud, and ambitious p-hacking, a reply to Ulrich and Miller (2015). *J Exp Psychol Gen*, 144(6), 1146–1152.
+- Stanley TD (2017). Limitations of PET-PEESE and other meta-analysis methods. *Soc Psychol Personal Sci*, 8(5), 581–591.
 - Stanley TD, Doucouliagos H (2014). Meta-regression approximations to reduce publication selection bias. *Res Synth Methods*, 5(1), 60–78.
 - Stanley TD, Doucouliagos H (2017). Neither fixed nor random: Weighted least squares meta-regression. *Res Synth Methods*, 8(1), 19–42.
 - Stanley TD, Doucouliagos H, Ioannidis JPA (2017). Finding the power to reduce publication bias. *Stat Med*, 36(10), 1580–1598.

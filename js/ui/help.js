@@ -597,7 +597,7 @@ export const HELP = {
     body:  "Similar to REML but does not apply a degrees-of-freedom correction " +
            "for estimating the pooled mean, producing a downward-biased τ² estimate. " +
            "Rarely preferred over REML in practice. If τ² = 0 has a higher likelihood than the " +
-           "estimate the search stops at, τ² is set to 0, as in metafor.",
+           "estimate the search stops at, τ² is set to 0, as in metafor (also for REML).",
   },
 
   "tau.HS": {
@@ -900,7 +900,7 @@ export const HELP = {
     title: "PET-PEESE",
     body:  "Two-stage pub-bias correction (Stanley & Doucouliagos 2014). " +
            "Stage 1 runs FAT-PET (WLS of effect on SE). " +
-           "If PET is significant (its intercept, p < .10), Stage 2 — PEESE — replaces the predictor " +
+           "If PET is significant (its intercept, one-sided p < .10; Stanley 2017), Stage 2 — PEESE — replaces the predictor " +
            "with variance (vᵢ) instead of SE: yᵢ = γ₀ + γ₁·vᵢ. " +
            "The intercept γ₀ estimates the true effect at infinite precision (vᵢ → 0). " +
            "PEESE is preferred when there is a real effect, because PET then corrects too much. " +
@@ -940,8 +940,8 @@ export const HELP = {
            "and non-diseased group sizes) as the precision surrogate. " +
            "Regresses log(DOR_i) on 1/√ESS_i using weighted regression with weights ESS_i; " +
            "a significant slope indicates asymmetry. " +
-           "Requires raw 2×2 counts with all cells > 0 (zero cells make log DOR undefined; " +
-           "no continuity correction is applied). " +
+           "Requires raw 2×2 counts. If any study has a zero cell, 0.5 is added to all cells of all studies " +
+           "to calculate the DOR, as in the paper. " +
            "Designed specifically for diagnostic ORs — not appropriate for therapeutic OR/RR studies.",
   },
 

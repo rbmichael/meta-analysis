@@ -223,15 +223,17 @@ export function fatPetTest(studies) {
 //
 // Stage 1 — FAT-PET (same WLS as fatPetTest):
 //   yᵢ = β₀ + β₁·SEᵢ + εᵢ,  wᵢ = 1/vᵢ
-//   If β₀ is significant (PET, interceptP < 0.10) → evidence of an effect → use PEESE.
+//   If β₀ is significant (PET) → evidence of an effect → use PEESE. PET is tested one-sided at 10%, as
+//   recommended by Stanley, Doucouliagos & Ioannidis (2017, section 3) and Stanley (2017, SPPS 8:581).
+//   They assume a positive effect; here the direction is that of the fixed-effect estimate.
 //
 // Stage 2 — PEESE (Precision-Effect Estimate with Standard Error):
 //   yᵢ = γ₀ + γ₁·vᵢ  + εᵢ,  wᵢ = 1/vᵢ
 //   γ₀ is the bias-corrected effect estimate (effect as vᵢ → 0).
 //
-// usePeese = (fat.interceptP < 0.10)
+// usePeese = (petP1 < 0.10); petP1 is the one-sided p-value of PET
 //
-// Returns: { fat, peese, usePeese }
+// Returns: { fat, peese, petP1, usePeese }
 //   fat/peese each have the same shape as _wlsFinish output.
 export function petPeeseTest(studies) {
   const fat = fatPetTest(studies);
@@ -246,8 +248,9 @@ export function petPeeseTest(studies) {
     const { beta, vcov, rankDeficient } = wls(X, ys, ws);
     if (!rankDeficient) peese = _wlsFinish(beta, vcov, ys, xs, ws, k - 2);
   }
-  const usePeese = isFinite(fat.interceptP) && fat.interceptP < 0.10;
-  return { fat, peese, usePeese };
+  const dir   = Math.sign(valid.reduce((a, s) => a + s.yi / s.vi, 0));
+  const petP1 = dir * fat.interceptT > 0 ? fat.interceptP / 2 : 1 - fat.interceptP / 2;
+  return { fat, peese, petP1, usePeese: petP1 < 0.10 };
 }
 
 // ================= HARBORD TEST =================
@@ -349,29 +352,19 @@ export function petersTest(studies) {
 //
 // WLS regression of log(DOR_i) on 1/√ESS_i with weights ESS_i;
 // test H₀: slope = 0. The intercept estimates the log DOR in very large studies.
-// Studies with any zero cell (log DOR undefined) or ESS ≤ 0 are skipped.
+// If any study has a zero cell, 0.5 is added to all cells of all studies to calculate the DOR, as in
+// the paper (section 4). ESS uses the observed counts. Studies with ESS = 0 are skipped.
 export function deeksTest(studies) {
-  const valid = studies.filter(s => {
-    const { a, b, c, d } = s;
-    if (!isFinite(a) || !isFinite(b) || !isFinite(c) || !isFinite(d)) return false;
-    if (a <= 0 || b <= 0 || c <= 0 || d <= 0) return false;   // log DOR requires all > 0
-    const N = a + b + c + d;
-    const ESS = 4 * (a + c) * (b + d) / N;
-    return ESS > 0;
-  });
+  const ess = ({ a, b, c, d }) => 4 * (a + c) * (b + d) / (a + b + c + d);
+  const valid = studies.filter(s => [s.a, s.b, s.c, s.d].every(x => isFinite(x) && x >= 0) && ess(s) > 0);
 
   const k = valid.length;
   if (k < 3) return _pubBiasNaN(k - 2);
 
-  const ys = [], xs = [], ws = [];
-  for (const s of valid) {
-    const { a, b, c, d } = s;
-    const N   = a + b + c + d;
-    const ESS = 4 * (a + c) * (b + d) / N;
-    ys.push(Math.log((a * d) / (b * c)));
-    xs.push(1 / Math.sqrt(ESS));
-    ws.push(ESS);
-  }
+  const add = valid.some(s => [s.a, s.b, s.c, s.d].includes(0)) ? 0.5 : 0;
+  const ys = valid.map(({ a, b, c, d }) => Math.log((a + add) * (d + add) / ((b + add) * (c + add))));
+  const ws = valid.map(ess);
+  const xs = ws.map(e => 1 / Math.sqrt(e));
 
   const X = xs.map(x => [1, x]);
   const { beta, vcov, rankDeficient } = wls(X, ys, ws);

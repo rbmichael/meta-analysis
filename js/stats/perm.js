@@ -110,7 +110,7 @@ function buildReFitFn(X, yi, vi) {
     const e = yi.map((y, i) => y - X[i].reduce((a, xi, j) => a + xi * beta[j], 0));
     const h = w.map((wi, i) => wi * quadForm(V, X[i]));
     const W = w.reduce((s, wi) => s + wi, 0);
-    return { e, h, W };
+    return { e, h, W, vcov: V };
   };
 }
 

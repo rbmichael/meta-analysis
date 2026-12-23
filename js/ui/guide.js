@@ -1540,8 +1540,8 @@ Uses the effective sample size ESS<sub>i</sub> = 4(a+c)(b+d)/N as the precision
 surrogate, then runs weighted regression:</p>
 <p style="margin-left:1em"><code>log(DOR<sub>i</sub>) = α + β·(1/√ESS<sub>i</sub>) + ε<sub>i</sub></code></p>
 <p>with weights ESS<sub>i</sub>. H₀: β = 0: the slope is tested, and α estimates the
-log DOR of a very large study. Requires all 2×2 cells > 0
-(zero cells make log DOR undefined). Not appropriate for therapeutic OR/RR.</p>
+log DOR of a very large study. If any study has a zero cell, 0.5 is added to all cells
+of all studies to calculate the DOR, as in the paper. Not appropriate for therapeutic OR/RR.</p>
 
 <h4>Rücker's test (Rücker et al., 2008)</h4>
 <p>Arcsine-based Egger variant. Applies the variance-stabilising arcsine
@@ -1640,16 +1640,21 @@ Closely related to Egger's test but uses unstandardised effect sizes.</p>`,
         id: "guide-petpeese",
         title: "PET-PEESE",
         body: `<p>PET-PEESE is a two-stage bias-correction procedure. Stage 1 runs FAT-PET
-(WLS of effect on SE). If PET is significant (its intercept, p &lt; .10), there is evidence of
+(WLS of effect on SE). If PET is significant (its intercept, one-sided p &lt; .10), there is evidence of
 a real effect, and Stage 2 — PEESE — replaces the predictor with variance (vᵢ):</p>
 <p><strong>PEESE formula:</strong><br>
 <code>yᵢ = γ₀ + γ₁·vᵢ + εᵢ</code> (WLS, weights = 1/vᵢ)<br>
 The intercept γ₀ is the bias-corrected effect at infinite precision (vᵢ → 0).</p>
 <p>When there is a real effect, PET corrects too much and PEESE is less biased. When PET is
-not significant, the PET intercept is reported instead. FAT, the test for bias, plays no part in this choice. The funnel plot shows the FAT-PET line (orange)
-and PEESE curve (green); the active estimate is highlighted.</p>`,
+not significant, the PET intercept is reported instead. FAT, the test for bias, plays no part in this choice.
+The level is the one Stanley (2017) recommends. The one-sided p is half the PET p shown if PET points the same way as
+the fixed-effect estimate. The funnel plot shows the FAT-PET line (orange)
+and PEESE curve (green); the active estimate is highlighted.</p>
+<p><strong>Limits</strong> (Stanley, 2017): not reliable when I² is above 80%, when all studies are small, or with
+about 20 or fewer studies, where PET often misses a small real effect.</p>`,
         citations: [
           "Stanley, T. D., & Doucouliagos, H. (2014). Meta-regression approximations to reduce publication selection bias. <em>Research Synthesis Methods, 5</em>(1), 60–78.",
+          "Stanley, T. D. (2017). Limitations of PET-PEESE and other meta-analysis methods. <em>Social Psychological and Personality Science, 8</em>(5), 581–591.",
           "Stanley, T. D. (2008). Meta-regression methods for detecting and estimating empirical effects in the presence of publication selection. <em>Oxford Bulletin of Economics and Statistics, 70</em>(1), 103–127.",
         ],
       },
