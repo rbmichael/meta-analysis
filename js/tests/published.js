@@ -1,0 +1,159 @@
+// =============================================================================
+// published.js — results reported by published meta-analyses
+//
+// Numbers are strings, copied with the decimals shown by the source: the app passes if its
+// result rounds to the same number. Compared by js/tests/harness/run-published.mjs.
+// Details and explanations: docs/published-results.md
+//
+//   readFrom  "paper": read in the paper or its abstract
+//             "site":  read on metafor-project.org, which cites the page or table of the
+//                      paper and states that it matches; the decimals are the site's
+//   differs   printed numbers the app does not reproduce, with the reason. The app must match
+//             the independent R value (scripts/published.R) instead.
+//
+// RULE: never add a number computed by the app or by R here.
+// =============================================================================
+const SITE = "https://www.metafor-project.org/doku.php/analyses:";
+
+export const PUBLISHED = [
+  {
+    id: "nissen", covers: "OR, Peto, rare events",
+    source: "Nissen & Wolski 2007, N Engl J Med 356:2457", where: "abstract",
+    readFrom: "paper", url: "https://doi.org/10.1056/NEJMoa072761",
+    printed: {
+      "MI OR": "1.43", "MI lower": "1.03", "MI upper": "1.98", "MI p": "0.03",
+      "death OR": "1.64", "death lower": "0.98", "death upper": "2.74", "death p": "0.06",
+    },
+  },
+  {
+    id: "hackshaw", covers: "ratio with CI (HR type), DL",
+    source: "Hackshaw, Law & Wald 1997, BMJ 315:980", where: "abstract",
+    readFrom: "paper", url: "https://doi.org/10.1136/bmj.315.7114.980",
+    printed: { "RR": "1.24", "lower": "1.13", "upper": "1.36" },
+  },
+  {
+    id: "normand", covers: "RD (fixed), MD (DL and REML)",
+    source: "Normand 1999, Stat Med 18:321", where: "Tables VII and X",
+    readFrom: "site", url: SITE + "normand1999",
+    printed: {
+      "RD (points)": "2.94", "RD lower": "0.4", "RD upper": "5.5",
+      "MD DL": "-14", "MD DL lower": "-24", "MD DL upper": "-4", "MD DL tau2": "219",
+      "MD REML": "-15", "MD REML lower": "-33", "MD REML upper": "2", "MD REML tau2": "685",
+    },
+  },
+  {
+    id: "molloy", covers: "COR and ZCOR, DL",
+    source: "Molloy, O'Carroll & Ferguson 2014, Ann Behav Med 47:92", where: "abstract",
+    readFrom: "paper", url: "https://doi.org/10.1007/s12160-013-9524-4",
+    printed: {
+      "r (COR)": "0.15", "lower (COR)": "0.09", "upper (COR)": "0.21",
+      "r (ZCOR)": "0.15", "lower (ZCOR)": "0.09", "upper (ZCOR)": "0.21",
+    },
+  },
+  {
+    id: "stijnen", covers: "PLO, IR, IRR, REML, zero events",
+    source: "Stijnen, Hamza & Ozdemir 2010, Stat Med 29:3046", where: "Tables II, VII and VIII",
+    readFrom: "site", url: SITE + "stijnen2010",
+    printed: {
+      "logit, standard": "-3.302", "SE logit, standard": "0.238", "tau2 logit, standard": "0.663",
+      "logit, treated": "-4.260", "SE logit, treated": "0.259", "tau2 logit, treated": "0.393",
+      "log rate, standard": "1.468", "SE log rate, standard": "0.243", "tau2 log rate, standard": "0.370",
+      "log rate, treated": "0.981", "SE log rate, treated": "0.326", "tau2 log rate, treated": "0.639",
+      "IRR": "0.67", "IRR lower": "0.43", "IRR upper": "1.05",
+    },
+  },
+  {
+    id: "bcg", covers: "OR, ML, profile likelihood CI, meta-regression",
+    source: "van Houwelingen, Arends & Stijnen 2002, Stat Med 21:589", where: "pp. 595–598 and 608",
+    readFrom: "site", url: SITE + "vanhouwelingen2002",
+    printed: {
+      "fixed OR": "0.647", "fixed lower": "0.595", "fixed upper": "0.702",
+      "ML OR": "0.476", "ML lower": "0.336", "ML upper": "0.675", "ML tau2": "0.3025",
+      // the site shows 0.3710 and 0.1061, but the 4th decimal is metafor's default convergence;
+      // strict convergence gives 0.37107 and 0.10597, as the app does
+      "latitude intercept": "0.371", "SE intercept": "0.106",
+      "latitude slope": "-0.0327", "SE slope": "0.0034", "residual tau2": "0.0040",
+    },
+    differs: {
+      "profile lower": { printed: "0.323", key: "plLo" },
+      "profile upper": { printed: "0.691", key: "plHi" },
+    },
+    note: "the printed profile limits are slightly off the 95% cut-off; direct optimisation agrees with the app",
+  },
+  {
+    id: "diuretics", covers: "τ² estimators, Q-profile and profile likelihood CIs",
+    source: "Viechtbauer 2007, Stat Med 26:37", where: "Table II",
+    readFrom: "site", url: SITE + "viechtbauer2007a",
+    printed: {
+      "tau2 DL": "0.23", "tau2 ML": "0.24", "tau2 REML": "0.30", "tau2 SJ": "0.46",
+      "Q-profile lower": "0.07", "Q-profile upper": "2.20",
+      "profile ML lower": "0.03", "profile ML upper": "1.13",
+      "profile REML lower": "0.04", "profile REML upper": "1.47",
+    },
+  },
+  {
+    id: "lehmann", covers: "REML with Knapp-Hartung, CI for I²",
+    source: "Lehmann, Elliot & Calin-Jageman 2018, Evol Psychol 16(4)", where: "abstract",
+    readFrom: "paper", url: "https://doi.org/10.1177/1474704918802412",
+    printed: {
+      "men d": "0.26", "men lower": "0.12", "men upper": "0.40", "men p": "0.0004",
+      "men Q": "172.5", "men I2": "89", "men I2 lower": "82", "men I2 upper": "94",
+      "women d": "0.13", "women lower": "0.01", "women upper": "0.25", "women p": "0.03",
+      "women Q": "73.0", "women I2": "53", "women I2 lower": "33", "women I2 upper": "80",
+    },
+  },
+  {
+    id: "henmi", covers: "OR, DL, Henmi-Copas CI",
+    source: "Henmi & Copas 2010, Stat Med 29:2969", where: "p. 2978",
+    readFrom: "site", url: SITE + "henmi2010",
+    printed: {
+      "DL log OR": "-0.68", "DL lower": "-1.07", "DL upper": "-0.29", "DL tau2": "0.33",
+      "HC log OR": "-0.51", "HC lower": "-1.00", "HC upper": "-0.03",
+    },
+  },
+  {
+    id: "assink", covers: "three-level model, REML",
+    source: "Assink & Wibbelink 2016, Quant Methods Psychol 12:154", where: "overall model output, p. 160",
+    readFrom: "paper", url: "https://doi.org/10.20982/tqmp.12.3.p154",
+    printed: { "d": "0.427", "SE": "0.118", "t": "3.604", "variance between": "0.188", "variance within": "0.112" },
+    differs: { "Q": { printed: "808.848", key: "Q" } },
+    note: "the metadat copy of the data gives a slightly different Q in metafor too, probably from rounding",
+  },
+  {
+    id: "berkey", covers: "multivariate, ML, unstructured, moderator",
+    source: "Berkey et al. 1998, Stat Med 17:2537", where: "Table II",
+    readFrom: "site", url: SITE + "berkey1998",
+    printed: {
+      "PD": "0.348", "SE PD": "0.052", "AL": "-0.335", "SE AL": "0.079",
+      "PD year": "0.001", "SE PD year": "0.015", "AL year": "-0.011", "SE AL year": "0.024",
+      "tau2 PD": "0.008", "tau2 AL": "0.025", "covariance": "0.009",
+    },
+  },
+  {
+    id: "robumeta_hier", covers: "robust variance, hierarchical weights, moderators",
+    source: "Fisher & Tipton 2015, arXiv:1503.02220", where: "section 6.7",
+    readFrom: "paper", url: "https://arxiv.org/abs/1503.02220",
+    printed: {
+      "omega2": "0.1650524", "tau2": "0.02479249", "intercept": "-0.154226",
+      "followup_c": "-0.000162", "followup_m": "0.003467", "binge": "0.666645",
+    },
+  },
+  {
+    id: "demir", covers: "Cronbach's α (ABT)",
+    source: "Demir et al. 2024, Psychol Rep 127:447", where: "abstract",
+    readFrom: "paper", url: "https://doi.org/10.1177/00332941221114413",
+    printed: {},
+    differs: {
+      "alpha": { printed: "0.73", key: "est" }, "lower": { printed: "0.68", key: "lo" }, "upper": { printed: "0.77", key: "hi" },
+    },
+    note: "metafor gives 0.74 (0.69–0.78) from the same data; cause unknown",
+  },
+  {
+    id: "michael", covers: "MD, DL",
+    source: "Michael et al. 2013, Psychon Bull Rev 20:720", where: "Results",
+    readFrom: "paper", url: "https://doi.org/10.3758/s13423-013-0391-6",
+    printed: { "MD": "0.07", "lower": "0.00", "upper": "0.14" },
+    differs: { "z": { printed: "1.84", key: "z" } },
+    note: "metafor gives z = 1.94 from the same data; the paper used ESCI, cause unknown",
+  },
+];

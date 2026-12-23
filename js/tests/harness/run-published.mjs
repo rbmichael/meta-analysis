@@ -1,0 +1,159 @@
+// =============================================================================
+// run-published.mjs — does the app give the numbers printed in published meta-analyses?
+//
+//   node js/tests/harness/run-published.mjs             (also part of run_tests.mjs)
+//
+// Printed numbers: js/tests/published.js. Study data: js/tests/published_data.json, written by
+// scripts/published.R. A result passes if it rounds to the printed number. Known differences
+// must match an independent R value instead.
+// =============================================================================
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { PUBLISHED } from "../published.js";
+import { effectProfiles } from "../../core/profiles.js";
+import { meta, metaPeto, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta } from "../../stats/analysis.js";
+import { metaRegression } from "../../stats/regression.js";
+
+const { exp } = Math;
+
+// One function per publication; each returns the app's result for every name in published.js.
+const ANALYSES = {
+  nissen: s => {
+    const mi = metaPeto(s("nissen_mi", "OR")), d = metaPeto(s("nissen_death", "OR"));
+    return {
+      "MI OR": exp(mi.FE), "MI lower": exp(mi.ciLow), "MI upper": exp(mi.ciHigh), "MI p": mi.pval,
+      "death OR": exp(d.FE), "death lower": exp(d.ciLow), "death upper": exp(d.ciHigh), "death p": d.pval,
+    };
+  },
+  hackshaw: s => {
+    const m = meta(s("hackshaw", "HR"), "DL");
+    return { "RR": exp(m.RE), "lower": exp(m.ciLow), "upper": exp(m.ciHigh) };
+  },
+  normand: s => {
+    const rd = s("normand_rd", "RD"), md = s("normand_md", "MD");
+    const f = meta(rd, "REML"), dl = meta(md, "DL"), re = meta(md, "REML");     // f: fixed-effect fields only
+    return {
+      "RD (points)": 100 * f.FE, "RD lower": 100 * (f.FE - 1.959964 * f.seFE), "RD upper": 100 * (f.FE + 1.959964 * f.seFE),
+      "MD DL": dl.RE, "MD DL lower": dl.ciLow, "MD DL upper": dl.ciHigh, "MD DL tau2": dl.tau2,
+      "MD REML": re.RE, "MD REML lower": re.ciLow, "MD REML upper": re.ciHigh, "MD REML tau2": re.tau2,
+    };
+  },
+  molloy: s => Object.fromEntries(["COR", "ZCOR"].flatMap(t => {               // the abstract does not say which was pooled
+    const m = meta(s("molloy", t), "DL"), f = effectProfiles[t].transform;
+    return [[`r (${t})`, f(m.RE)], [`lower (${t})`, f(m.ciLow)], [`upper (${t})`, f(m.ciHigh)]];
+  })),
+  stijnen: s => {
+    const arm = (label, data, type) => {
+      const m = meta(s(data, type), "REML");
+      return { [label]: m.RE, [`SE ${label}`]: m.seRE, [`tau2 ${label}`]: m.tau2 };
+    };
+    const r = meta(s("stijnen_irr", "IRR"), "REML");
+    return {
+      ...arm("logit, standard", "stijnen_ctl", "PLO"), ...arm("logit, treated", "stijnen_trt", "PLO"),
+      ...arm("log rate, standard", "stijnen_rate_ctl", "IR"), ...arm("log rate, treated", "stijnen_rate_trt", "IR"),
+      "IRR": exp(r.RE), "IRR lower": exp(r.ciLow), "IRR upper": exp(r.ciHigh),
+    };
+  },
+  bcg: s => {
+    const d = s("bcg", "OR"), m = meta(d, "ML"), pl = meta(d, "ML", "PL");
+    const g = metaRegression(d, [{ key: "ablat", type: "continuous" }], "ML");
+    return {
+      "fixed OR": exp(m.FE), "fixed lower": exp(m.FE - 1.959964 * m.seFE), "fixed upper": exp(m.FE + 1.959964 * m.seFE),
+      "ML OR": exp(m.RE), "ML lower": exp(m.ciLow), "ML upper": exp(m.ciHigh), "ML tau2": m.tau2,
+      "profile lower": exp(pl.ciLow), "profile upper": exp(pl.ciHigh),
+      "latitude intercept": g.beta[0], "SE intercept": g.se[0],
+      "latitude slope": g.beta[1], "SE slope": g.se[1], "residual tau2": g.tau2,
+    };
+  },
+  diuretics: s => {
+    const d = s("diuretics", "OR"), q = meta(d, "DL").tauCI;
+    const ml = profileLikTau2(d, { method: "ML" }), re = profileLikTau2(d, { method: "REML" });
+    return {
+      ...Object.fromEntries(["DL", "ML", "REML", "SJ"].map(e => [`tau2 ${e}`, meta(d, e).tau2])),
+      "Q-profile lower": q[0], "Q-profile upper": q[1],
+      "profile ML lower": ml.ciLow, "profile ML upper": ml.ciHigh,
+      "profile REML lower": re.ciLow, "profile REML upper": re.ciHigh,
+    };
+  },
+  lehmann: s => Object.fromEntries(["men", "women"].flatMap(g => {
+    const m = meta(s(`lehmann_${g}`), "REML", "KH");
+    return Object.entries({ d: m.RE, lower: m.ciLow, upper: m.ciHigh, p: m.pval, Q: m.Q, I2: m.I2, "I2 lower": m.I2CI[0], "I2 upper": m.I2CI[1] })
+      .map(([k, v]) => [`${g} ${k}`, v]);
+  })),
+  henmi: s => {
+    const d = s("henmi", "OR"), m = meta(d, "DL"), h = henmiCopas(d);
+    return {
+      "DL log OR": m.RE, "DL lower": m.ciLow, "DL upper": m.ciHigh, "DL tau2": m.tau2,
+      "HC log OR": h.beta, "HC lower": h.ci[0], "HC upper": h.ci[1],
+    };
+  },
+  assink: s => {
+    const r = meta3level(s("assink"));
+    return { "d": r.mu, "SE": r.se, "t": r.z, "variance between": r.tau2_between, "variance within": r.tau2_within, "Q": r.Q };
+  },
+  berkey: (_, rows) => {
+    const d = rows("berkey").map(r => ({ ...r, vi: r.outcome_id === "PD" ? r.v1 : r.v2, y: r.year - 1983 }));
+    // Each study has its own covariance (v2 of the PD row); vcalc() takes only one correlation.
+    const V = vcalc(d, { rho: 0 });
+    for (const b of V.blocks) b.matrix[0][1] = b.matrix[1][0] = b.rows.find(r => r.outcome_id === "PD").v2;
+    const m = mvMeta(d, V, { struct: "UN", method: "ML", moderators: [{ key: "y", type: "continuous" }] });
+    const at = name => m.betaNames.indexOf(name), PD = V.outcomeIds.indexOf("PD"), AL = V.outcomeIds.indexOf("AL");
+    const coef = (label, name) => ({ [label]: m.beta[at(name)], [`SE ${label}`]: m.se[at(name)] });
+    return {
+      ...coef("PD", "PD"), ...coef("AL", "AL"), ...coef("PD year", "PD:y"), ...coef("AL year", "AL:y"),
+      "tau2 PD": m.Psi[PD][PD], "tau2 AL": m.Psi[AL][AL], "covariance": m.Psi[PD][AL],
+    };
+  },
+  robumeta_hier: s => {
+    const r = rvePooled(s("robumeta_hier"), { omega2: "MoM", moderators: ["followup_c", "followup_m", "binge"] });
+    return { "omega2": r.omega2, "tau2": r.tau2, ...Object.fromEntries(r.coefs.map(c => [c.name, c.est])) };
+  },
+  demir: s => {
+    const m = meta(s("demir", "ABT"), "REML"), f = effectProfiles.ABT.transform;
+    return { "alpha": f(m.RE), "lower": f(m.ciLow), "upper": f(m.ciHigh) };
+  },
+  michael: s => {
+    const m = meta(s("michael", "MD"), "DL");
+    return { "MD": m.RE, "lower": m.ciLow, "upper": m.ciHigh, "z": m.RE / m.seRE };
+  },
+};
+
+// Same number once rounded to the decimals printed (the tiny margin is for floating point only)
+const decimals = s => (s.split(".")[1] ?? "").length;
+export const rounds = (x, s) => Number.isFinite(x) && Math.abs(x - Number(s)) <= 0.5 * 10 ** -decimals(s) + 1e-9;
+
+export function runPublished(log = console.log) {
+  const { data, independent } = JSON.parse(readFileSync(new URL("../published_data.json", import.meta.url), "utf8"));
+  const rows = name => {
+    const cols = Object.entries(data[name]);
+    return cols[0][1].map((_, i) => Object.fromEntries(cols.map(([k, v]) => [k, v[i]])));
+  };
+  const studies = (name, type = "GENERIC") => rows(name).map(r => {
+    const e = effectProfiles[type].compute(r), s = { ...r, ...e, se: Math.sqrt(e.vi), w: 1 / e.vi };
+    if ("cluster" in r) s.cluster = String(r.cluster);
+    return s;
+  });
+
+  let pass = 0, fail = 0;
+  for (const p of PUBLISHED) {
+    const got = ANALYSES[p.id](studies, rows), bad = [], differ = [];
+    for (const [what, s] of Object.entries(p.printed))
+      if (!rounds(got[what], s)) bad.push(`${what}: app ${got[what]}, printed ${s}`);
+    for (const [what, { printed, key }] of Object.entries(p.differs ?? {})) {
+      const x = got[what], r = independent[p.id][key];
+      if (!(Math.abs(x - r) <= 1e-4 * Math.abs(r))) bad.push(`${what}: app ${x}, independent R value ${r}`);
+      else if (rounds(x, printed)) bad.push(`${what}: now rounds to the printed ${printed}; move it from differs to printed`);
+      else differ.push(`${what} ${x.toFixed(decimals(printed))} (printed ${printed})`);
+    }
+    if (bad.length) fail++; else pass++;
+    const n = Object.keys(p.printed).length;
+    log(`  ${bad.length ? "❌" : "✅"} ${p.source}: ${n} printed numbers checked [${p.covers}]`);
+    if (differ.length) log(`       known difference: ${differ.join(", ")}; ${p.note}`);
+    bad.forEach(b => log(`       ${b}`));
+  }
+  log(`\nPASSED ${pass}/${pass + fail} published meta-analyses`);
+  return { pass, fail };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+  process.exit(runPublished().fail ? 1 : 0);

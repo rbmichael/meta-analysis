@@ -6,6 +6,12 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Added
+- The test suite now checks the app against the results reported by 14 published meta-analyses. All are
+  reproduced except seven numbers, explained in `docs/published-results.md`.
+
 ## [1.1.2] — 2026-12-23
 
 **Results change for the cases below. Re-run any analysis that used them.** The default settings (REML with
