@@ -5703,6 +5703,13 @@ export function runTests() {
     plChkTrue("k=0 → error", !!e0.error);
   }
 
+  // ---- One very precise study: the likelihood has a second, lower maximum at tau2 = 0.209. metafor gives 0. ----
+  {
+    const yi = [0.589, -0.349, 0.899, 1.862, -0.043, 0.899, 0.002], vi = [0.00001, 0.151, 0.228, 0.281, 0.106, 0.297, 0.051];
+    const r = tau2_ML(yi.map((y, i) => ({ yi: y, vi: vi[i] })));
+    plChkTrue("two maxima: ML takes tau2 = 0", r.tau2 === 0 && r.converged && r.tau2Boundary);
+  }
+
   // ---- 10. Cross-check: tau2hat matches tau2_ML directly ----
   {
     console.log("--- 10. cross-check vs tau2_ML / profileLikCI ---");

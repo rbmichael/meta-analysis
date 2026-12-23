@@ -1568,7 +1568,7 @@ data. Harbord's and Rücker's tests are on the intercept, Peters' and Deeks' on 
           "Harbord, R. M., Egger, M., & Sterne, J. A. C. (2006). A modified test for small-study effects in meta-analyses of controlled trials with binary endpoints. <em>Statistics in Medicine, 25</em>(20), 3443–3457.",
           "Peters, J. L., Sutton, A. J., Jones, D. R., Abrams, K. R., & Rushton, L. (2006). Comparison of two methods to detect publication bias in meta-analysis. <em>JAMA, 295</em>(6), 676–680.",
           "Deeks, J. J., Macaskill, P., & Irwig, L. (2005). The performance of tests of publication bias and other sample size effects in systematic reviews of diagnostic test accuracy was assessed. <em>Journal of Clinical Epidemiology, 58</em>(9), 882–893.",
-          "Rücker, G., Schwarzer, G., & Carpenter, J. (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. <em>Statistics in Medicine, 27</em>(19), 4450–4465.",
+          "Rücker, G., Schwarzer, G., & Carpenter, J. (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. <em>Statistics in Medicine, 27</em>(5), 746–763.",
         ],
       },
 
@@ -1640,14 +1640,13 @@ Closely related to Egger's test but uses unstandardised effect sizes.</p>`,
         id: "guide-petpeese",
         title: "PET-PEESE",
         body: `<p>PET-PEESE is a two-stage bias-correction procedure. Stage 1 runs FAT-PET
-(WLS of effect on SE). If FAT is significant (p &lt; .10), Stage 2 — PEESE —
-replaces the predictor with variance (vᵢ):</p>
+(WLS of effect on SE). If PET is significant (its intercept, p &lt; .10), there is evidence of
+a real effect, and Stage 2 — PEESE — replaces the predictor with variance (vᵢ):</p>
 <p><strong>PEESE formula:</strong><br>
 <code>yᵢ = γ₀ + γ₁·vᵢ + εᵢ</code> (WLS, weights = 1/vᵢ)<br>
 The intercept γ₀ is the bias-corrected effect at infinite precision (vᵢ → 0).</p>
-<p>Regressing on variance rather than SE reduces over-correction in moderately
-biased literatures. When FAT is non-significant (usePeese = false), the PET
-intercept is reported instead. The funnel plot shows the FAT-PET line (orange)
+<p>When there is a real effect, PET corrects too much and PEESE is less biased. When PET is
+not significant, the PET intercept is reported instead. FAT, the test for bias, plays no part in this choice. The funnel plot shows the FAT-PET line (orange)
 and PEESE curve (green); the active estimate is highlighted.</p>`,
         citations: [
           "Stanley, T. D., & Doucouliagos, H. (2014). Meta-regression approximations to reduce publication selection bias. <em>Research Synthesis Methods, 5</em>(1), 60–78.",
@@ -1766,7 +1765,7 @@ effect with publication bias driven by significance thresholds.</p>
 <p>Checked against R's <code>lm()</code> on the studies selected.</p>`,
         citations: [
           "Stanley, T. D., Doucouliagos, H., & Ioannidis, J. P. A. (2017). Finding the power to reduce publication bias. <em>Statistics in Medicine, 36</em>(10), 1580–1598.",
-          "Stanley, T. D., & Doucouliagos, H. (2015). Neither fixed nor random: Weighted least squares meta-regression. <em>Research Synthesis Methods, 6</em>(1), 67–87.",
+          "Stanley, T. D., & Doucouliagos, H. (2017). Neither fixed nor random: Weighted least squares meta-regression. <em>Research Synthesis Methods, 8</em>(1), 19–42.",
         ],
       },
 
@@ -2445,7 +2444,7 @@ variance, even if it explains mean effects (a significant β).</p>
   <li>Removing all scale moderators restores the standard meta-regression fit.</li>
 </ul>`,
         citations: [
-          "Viechtbauer, W. (2021). Location-scale models for meta-analytic data. <em>Research Synthesis Methods, 12</em>(5), 567–583.",
+          "Viechtbauer, W., & López-López, J. A. (2022). Location-scale models for meta-analysis. <em>Research Synthesis Methods, 13</em>(6), 697–715.",
           "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1–48.",
         ],
       },
@@ -3370,7 +3369,7 @@ estimated as</p>
 <p>where ρ is an assumed within-study correlation (typically obtained from the
 literature or a sensitivity range) and v_j, v_k are the sampling variances. This is
 the constant-ρ approximation implemented by metafor's <code>vcalc()</code> function
-(Viechtbauer et al., 2021).</p>
+(Viechtbauer, 2010).</p>
 
 <p><strong>Fixed effects (β):</strong> The pooled effect for each outcome is estimated by
 generalised least squares: β̂ = (XʹΩ⁻¹X)⁻¹ XʹΩ⁻¹y, with standard errors from the

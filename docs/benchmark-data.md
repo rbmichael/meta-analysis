@@ -1272,7 +1272,8 @@ slope     = −2.3453  (FAT; p = 0.160 → asymmetry not significant)
 **Algorithm** (Stanley & Doucouliagos 2014; Stanley 2008):
 
 Stage 1 — FAT-PET (identical to `fatPetTest`): WLS of yᵢ on SEᵢ, weights 1/vᵢ.
-If `fat.interceptP < 0.10` → `usePeese = true`.
+If the intercept (PET) has `fat.interceptP < 0.10` → `usePeese = true`. The papers in `docs/references/` use other levels: 5% two-sided in
+the example of Stanley & Doucouliagos (2014), 10% one-sided in Stanley et al. (2017, section 3).
 
 Stage 2 — PEESE: WLS of yᵢ on vᵢ (not SEᵢ), weights 1/vᵢ:
   `yᵢ = γ₀ + γ₁·vᵢ + εᵢ`
@@ -1280,7 +1281,7 @@ Stage 2 — PEESE: WLS of yᵢ on vᵢ (not SEᵢ), weights 1/vᵢ:
 
 **BCG dataset (k=13, df=11):**
 
-`usePeese = false` (FAT interceptP = 0.521 ≥ 0.10)
+`usePeese = false` (PET interceptP = 0.521 ≥ 0.10)
 
 | Stage | Statistic  | Value  |
 |-------|------------|-------:|
@@ -1291,7 +1292,7 @@ Stage 2 — PEESE: WLS of yᵢ on vᵢ (not SEᵢ), weights 1/vᵢ:
 
 **Synthetic funnel (k=6, df=4):**
 
-`usePeese = true` (FAT interceptP = 0.092 < 0.10)
+`usePeese = true` (PET interceptP = 0.092 < 0.10)
 
 | Stage | Statistic  | Value  |
 |-------|------------|-------:|
@@ -1397,7 +1398,7 @@ BCG OR, k = 13 (generate.R block PB-8, printed only): intercept −0.2492, slope
 
 ### Benchmark PB-9: Rücker test (BCG OR, k=13)
 
-**Algorithm** (Rücker et al. 2008, Stat Med 27:4450–4465):
+**Algorithm** (Rücker et al. 2008, Stat Med 27:746–763):
 Arcsine-based Egger variant for binary outcomes. Applies the variance-stabilising
 arcsine transformation so that effect size and precision are decorrelated, reducing
 artefactual type-I error inflation.
@@ -3062,15 +3063,15 @@ likelihood at least as high; estimates are compared if both found the same maxim
 - **Location-scale, τ² = 0 for some or all studies:** the scale coefficients go to minus infinity or are not identified. metafor
   prints whatever values its search stopped at. The app reports no standard errors and says why.
 - **Step function:** metafor stops weights at 100, the app does not.
-- **Profile likelihood:** compared only if both found the same τ², see below.
 - **Identical effects in all studies:** the app gives a robust SE of 0, metafor none. Not in the data.
 - **Orwin's N** equals metafor's with `weighted = TRUE`.
 
-**Known, not changed: local maxima of the ML likelihood.** With one study far more precise than the others, the likelihood of τ² can
-have a maximum at 0 and another above it. metafor compares its solution with τ² = 0 and moves there if the likelihood is higher; the app
-does not. Example: yᵢ = (0.589, −0.349, 0.899, 1.862, −0.043, 0.899, 0.002), vᵢ = (0.00001, 0.151, 0.228, 0.281, 0.106, 0.297, 0.051). With ML
-the app gives τ² = 0.209, metafor 0, which has the higher likelihood. A meta-regression in units of thousands (k = 9, ML) also stopped at a
-maximum 0.04 log-likelihood units too low.
+**Two maxima of the ML likelihood.** With one study far more precise than the others, the likelihood of τ² can have a maximum at 0 and
+another above it, and Fisher scoring stops at the nearest one. Since 2026-12-23 the app, like metafor, uses τ² = 0 if its likelihood is higher.
+Example: yᵢ = (0.589, −0.349, 0.899, 1.862, −0.043, 0.899, 0.002), vᵢ = (0.00001, 0.151, 0.228, 0.281, 0.106, 0.297, 0.051): τ² was 0.209, now 0.
+Checked with 900 random datasets made to cause this (k = 3 to 14, one very precise study in two thirds, with and without a moderator) against a grid
+search of the likelihood: the app was below the best likelihood in 130 before and in none after. metafor is still below it in 79. With REML
+the app does not make this comparison; in the same data it was below the best likelihood in 3, once because τ² = 0 was better.
 
 **Changes made after this comparison (2026-12-23):** Peters and Deeks (PB-6, PB-8), WAAP, multivariate, cluster-robust SEs,
 influence diagnostics and BLUPs: see their sections. Also:

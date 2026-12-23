@@ -9,8 +9,6 @@
 //          app then says so and gives no SE for them; only the likelihood is compared.
 //   Multivariate, CS  metafor allows ρ below −1/(outcomes − 1), where the between-study matrix is not a
 //          covariance matrix. crosscheck_models.R leaves such fits out.
-//   Profile likelihood CI  with one study far more precise than the others the likelihood can have two
-//          maxima; the app and metafor can then start from different ones. Compared if τ² is the same.
 //   Cluster-robust  fits use normal tests: with Knapp-Hartung, metafor's robust() counts the factor s² in its
 //          coefficient matrix (clubSandwich does not, and agrees with the app)
 //   Orwin  metafor's weighted version
@@ -95,7 +93,6 @@ const ANALYSES = {
   },
   "Profile likelihood CI"(d, e) {
     const s = studies(d), o = profileLikTau2(s, { method: d.method, alpha: d.alpha });
-    if (Math.abs(meta(s, d.method).tau2 - e.est) > 0.01 * Math.max(e.est, mean(d.vi) / 100)) return { rows: [], note: "another maximum of the likelihood" };
     return [["tau2", [o.ciLow, o.ciHigh], e.tau2, e.tau2[1]]];
   },
   "Cluster-robust"(d, e) {

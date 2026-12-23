@@ -347,7 +347,22 @@ function tau2ML(X_flat, yi, vi, k, p, tol, maxIter) {
     if (Math.abs(newTau2 - tau2) < tol) { tau2 = newTau2; break; }
     tau2 = newTau2;
   }
+  // Use tau2 = 0 if its likelihood is higher (see tau2Core_ML in tau2.js)
+  if (tau2 > 0 && mlLogLik(X_flat, yi, vi, k, p, 0) > mlLogLik(X_flat, yi, vi, k, p, tau2) + 1e-10) return 0;
   return tau2;
+}
+
+function mlLogLik(X_flat, yi, vi, k, p, tau2) {
+  let w = new Float64Array(k);
+  for (let i = 0; i < k; i++) w[i] = 1.0 / (vi[i] + tau2);
+  let res = wlsSolve(X_flat, yi, w, k, p);
+  if (res === null) return NaN;
+  let s = 0.0;
+  for (let i = 0; i < k; i++) {
+    let e = yi[i] - rowDot(X_flat, i, res.beta, p);
+    s += w[i] * e * e - Math.log(w[i]);
+  }
+  return -0.5 * s;
 }
 
 // ---------------------------------------------------------------------------

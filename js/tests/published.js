@@ -222,4 +222,14 @@ export const PUBLISHED = [
     },
     note: "the first is the sum of the rounded coefficients, the second contradicts the printed intercept",
   },
+  {
+    id: "nrt", covers: "FAT-PET and PEESE",
+    source: "Stanley & Doucouliagos 2014, Res Synth Methods 5:60 (nicotine patches, data of Stead et al. 2008)", where: "Table 9, column 3",
+    readFrom: "paper", url: "https://doi.org/10.1002/jrsm.1095",
+    printed: {
+      "PET": "0.197", "PET t": "2.00", "PEESE": "0.314", "simple mean": "0.657", "studies": "42",
+    },
+    differs: { "FAT slope": { printed: "1.09", key: "slope" }, "FAT t": { printed: "2.38", key: "t" } },
+    note: "the slope is cut off, not rounded; the printed t uses robust (HC3) standard errors, unlike the t of PET",
+  },
 ];

@@ -104,7 +104,7 @@ If a result from FOSMA differs from metafor or another reference implementation,
 - The FOSMA output and the reference output side by side.
 - The R code that produces the reference value (ideally a `metafor::rma(...)` call).
 
-Known divergences are documented in `docs/benchmark-data.md`. Check there first — some differences are intentional formula choices, not bugs.
+Known divergences are documented in `docs/benchmark-data.md`. Check there first — some differences are intentional formula choices, not bugs. The papers behind the formulas are listed with DOIs in `docs/references/README.md`; the files themselves are not in the repository.
 
 ---
 

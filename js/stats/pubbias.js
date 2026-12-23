@@ -218,7 +218,7 @@ export function fatPetTest(studies) {
 }
 
 // ================= PET-PEESE =================
-// Two-stage pub-bias correction (Stanley & Doucouliagos 2014, J Econ Surveys 28:103-121;
+// Two-stage pub-bias correction (Stanley & Doucouliagos 2014, Res Synth Methods 5:60-78;
 // Stanley 2008, Oxford Bull Econ Stat 70:103-127).
 //
 // Stage 1 — FAT-PET (same WLS as fatPetTest):
@@ -381,7 +381,7 @@ export function deeksTest(studies) {
 }
 
 // ================= RÜCKER TEST =================
-// Rücker et al. (2008, Stat Med 27:4450-4465): arcsine-based Egger test for
+// Rücker et al. (2008, Stat Med 27:746–763): arcsine-based Egger test for
 // binary outcomes. Applies the variance-stabilising arcsine transformation so
 // that the effect size and its precision are less correlated than for log-OR,
 // reducing the artefactual bias inflated type-I error of the standard Egger test.

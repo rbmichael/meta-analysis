@@ -1,6 +1,6 @@
 # Published meta-analyses reproduced by the app
 
-The app is run on the data of 19 published meta-analyses and compared with the results they report. It passes
+The app is run on the data of 20 published meta-analyses and compared with the results they report. It passes
 if its result rounds to the reported number. This runs in the test suite, or alone with
 `node js/tests/harness/run-published.mjs`.
 
@@ -10,7 +10,7 @@ if its result rounds to the reported number. This runs in the test suite, or alo
 | `js/tests/published_data.json` | study data from the R packages metadat, robumeta and puniform, or typed from the paper; written by `Rscript scripts/published.R` |
 | `js/tests/harness/run-published.mjs` | runs the app and compares |
 
-Every reported number is reproduced except the 26 under [Known differences](#known-differences). There the
+Every reported number is reproduced except the 28 under [Known differences](#known-differences). There the
 app must match an independent R value instead, so a known difference cannot hide a bug.
 
 ## Sources
@@ -19,6 +19,8 @@ app must match an independent R value instead, so a known difference cannot hide
 [metafor-project.org](https://www.metafor-project.org/doku.php/analyses), which cites the paper's table or page
 and says the results match. The site's numbers are metafor output and can have more decimals than the paper, so
 they have not been checked against the papers themselves.
+
+The papers read so far are in `docs/references/` (maintainer's computer only; the list is in its `README.md`).
 
 | Publication | Where | Read from | Methods covered |
 |---|---|---|---|
@@ -39,6 +41,7 @@ they have not been checked against the papers themselves.
 | van Assen et al. 2015 (McCall & Carriger data) | pp. 304–305 | paper | ZCOR (fixed), Begg, trim-and-fill (L0, R0), TES |
 | Simmons & Simonsohn 2017 | Results, Fig. 1 | paper | p-curve |
 | van Aert et al. 2016 (Rabelo et al. data) | Table 2 | paper | p-uniform |
+| Stanley & Doucouliagos 2014 (nicotine patches) | Table 9, column 3 | paper | FAT-PET, PEESE |
 | Vevea & Woods 2005 (student ratings) | Table 2 | paper | ZCOR, ML, selection model with fixed weights |
 | Vevea & Woods 2005 (teacher expectancy) | Table 3 | paper | selection model with fixed weights, no heterogeneity |
 
@@ -58,6 +61,7 @@ they have not been checked against the papers themselves.
 | Vevea & Woods 2005, Table 2 | adjusted τ², same order as in the paper | 0.002, 0.005, 0.002, 0.004 | 0.004, 0.010, 0.003, 0.006 | As above. |
 | Vevea & Woods 2005, Table 3 | moderate two-tailed, prior contact | −0.06 | −0.05 | Probably the sum of the rounded coefficients, 0.18 − 0.24. |
 | Vevea & Woods 2005, Table 3 | severe two-tailed, no prior contact | 0.18 | 0.16 | Misprint: this is the intercept, printed as 0.16 in the same row. |
+| Stanley & Doucouliagos 2014 | FAT slope (t) | 1.09 (2.38) | 1.10 (3.01) | The slope is 1.097, cut off instead of rounded. The printed t uses robust (HC3) standard errors, which give 2.376; the t of PET in the same table is the ordinary one. `lm()` gives the app's values. |
 
 ## Choices made
 

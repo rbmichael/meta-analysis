@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { PUBLISHED } from "../published.js";
 import { effectProfiles } from "../../core/profiles.js";
-import { meta, metaPeto, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, tesTest, pCurve, pUniform, veveaHedges, selectionLogLik, bfgs, SELECTION_PRESETS } from "../../stats/analysis.js";
+import { meta, metaPeto, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, petPeeseTest, tesTest, pCurve, pUniform, veveaHedges, selectionLogLik, bfgs, SELECTION_PRESETS } from "../../stats/analysis.js";
 import { metaRegression } from "../../stats/regression.js";
 import { trimFill } from "../../stats/trimfill.js";
 
@@ -117,6 +117,11 @@ const ANALYSES = {
   michael: s => {
     const m = meta(s("michael", "MD"), "DL");
     return { "MD": m.RE, "lower": m.ciLow, "upper": m.ciHigh, "z": m.RE / m.seRE };
+  },
+  nrt: s => {
+    const d = s("nrt"), { fat, peese } = petPeeseTest(d);
+    return { "FAT slope": fat.slope, "FAT t": fat.slopeT, "PET": fat.intercept, "PET t": fat.interceptT, "PEESE": peese.intercept,
+      "simple mean": d.reduce((a, x) => a + x.yi, 0) / d.length, "studies": d.length };
   },
   mccall: s => {
     const d = s("mccall", "ZCOR"), m = meta(d, "DL"), b = beggTest(d), { tanh } = Math;

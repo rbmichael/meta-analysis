@@ -41,6 +41,18 @@ rab <- puniform:::escompute(tobs = rab$V3, n1i = rab$V1, n2i = rab$V2, alpha = .
 
 red <- dat.lehmann2018; nw7 <- dat.nielweise2007; nw8 <- dat.nielweise2008
 brain <- dat.michael2013
+# Stanley & Doucouliagos 2014, Table A1: log risk ratio, SE of 42 trials of nicotine patches (Stead et al. 2008)
+nrt <- as.data.frame(matrix(c(
+  0.517974,0.173580, 1.321756,0.532291, 0.379032,0.288775, 1.252763,0.779194, 1.212758,0.530483,
+  0.467009,0.100209, 0.530899,0.534102, 0.355630,0.121645, 0.721681,0.304625, 0.591664,0.188984,
+  0.123060,0.245511, 0.418471,0.337193, 1.163151,0.616329, 2.104759,0.732925, 1.551034,0.769624,
+  0.362814,0.172201, 0.287682,0.476603, 0.070068,0.303622, 1.666596,0.746123, 0.880573,0.560602,
+  1.233715,0.507001, 0.807430,0.287888, 0.558835,0.377398, 0.975060,0.342810, 0.377294,0.245931,
+  1.379374,0.441013, 0.425268,0.360044, -0.051293,0.364186, 0.090972,0.285768, 0.376273,0.344040,
+  0.723919,0.296337, 0.367725,0.390282, 0.663294,0.269184, 0.668636,0.432090, -0.239248,0.224243,
+  0.538997,0.404587, 0.451707,0.302754, -0.201751,0.237075, 0.510826,0.363763, 0.363618,0.408670,
+  0.882389,0.304657, 0.706219,0.248734), ncol = 2, byrow = TRUE, dimnames = list(NULL, c("yi", "se"))))
+
 out <- list(
   nissen_mi      = tab(dat.nissen2007, "treat.infarction", "treat.total", "cont.infarction", "cont.total"),
   nissen_death   = tab(dat.nissen2007, "treat.death", "treat.total", "cont.death", "cont.total"),
@@ -65,6 +77,7 @@ out <- list(
   demir          = pick(dat.demir2022, alpha = "alpha", k = "items", n = "n"),
   michael        = pick(brain, m1 = "Brain_m", sd1 = "Brain_s", n1 = "Brain_n", m2 = "No_brain_m", sd2 = "No_brain_s", n2 = "No_brain_n"),
   mccall         = pick(data.mccall93, r = "ri", n = "ni"),
+  nrt            = data.frame(yi = nrt$yi, vi = nrt$se^2),
   power_posing   = data.frame(yi = qnorm(pp_p / 2, lower.tail = FALSE), vi = 1),
   rabelo         = pick(rab, yv),
   student_ratings = pick(dat.cohen1981, r = "ri", n = "ni"),
@@ -90,7 +103,9 @@ ratings <- rma(measure = "ZCOR", ri = ri, ni = ni, data = dat.cohen1981, method 
 teach   <- rma(yi, vi, mods = ~ I(weeks > 2), data = dat.raudenbush1985, method = "FE")
 sel     <- function(r, w) selmodel(r, type = "stepfun", steps = vw$steps, delta = vw[[w]])
 sel_vw  <- lapply(c(moderate1 = "moderate1", severe1 = "severe1", moderate2 = "moderate2", severe2 = "severe2"), function(w) sel(ratings, w))
+nrt_fat <- lm(yi ~ se, nrt, weights = 1 / se^2)
 independent <- list(
+  nrt     = list(slope = unname(coef(nrt_fat)[2]), t = summary(nrt_fat)$coef[2, 3]),
   ratings = c(list(se = ratings$se), sapply(sel_vw, function(s) s$beta[1]), sapply(sel_vw, function(s) s$tau2) |> (\(x) setNames(x, paste("tau2", names(x))))()) |> as.list(),
   teachers = list(prior_moderate2 = sum(sel(teach, "moderate2")$beta), none_severe2 = sel(teach, "severe2")$beta[1]),
   mccall  = list(tes = tes(mccall, test = "chi2")$X2),

@@ -1146,7 +1146,7 @@
       <ul>
         <li><strong>Egger's regression</strong> — intercept test for funnel plot asymmetry</li>
         <li><strong>Begg's rank correlation</strong> — Kendall's τ<sub>b</sub> with tie correction</li>
-        <li><strong>FAT-PET / PET-PEESE</strong> — funnel asymmetry test and precision-effect test; when FAT detects bias (p &lt; .10) the two-stage PET-PEESE correction is applied and the PEESE intercept is highlighted as the corrected effect estimate; the PEESE regression line is overlaid on the contour-enhanced funnel plot (Stanley &amp; Doucouliagos, 2014)</li>
+        <li><strong>FAT-PET / PET-PEESE</strong> — funnel asymmetry test and precision-effect test; when PET finds an effect (intercept p &lt; .10) the PEESE intercept is highlighted as the corrected effect estimate, otherwise the PET intercept; the PEESE regression line is overlaid on the contour-enhanced funnel plot (Stanley &amp; Doucouliagos, 2014)</li>
         <li><strong>Harbord's test</strong> — score-based Egger variant for binary OR studies; avoids inflated Type I error when effect size and SE share cell-count information (Harbord et al., 2006)</li>
         <li><strong>Peters' test</strong> — WLS regression on 1/<em>N</em>, testing the slope; weights are events × non-events / <em>N</em> for 2×2 tables; works with any effect type where total <em>N</em> is available; preferred over Egger for OR/RR (Peters et al., 2006)</li>
         <li><strong>Deeks' test</strong> — funnel-asymmetry test for diagnostic accuracy (DOR) studies using effective sample size as the precision surrogate and testing the slope (Deeks et al., 2005)</li>
@@ -1256,7 +1256,7 @@
       a Wald test per moderator, and a likelihood ratio test comparing the full scale
       model against the intercept-only scale model. Equivalent to
       <code>rma(..., scale = ~ ..., method = "ML")</code> in metafor, also with the t and
-      Knapp-Hartung methods (Viechtbauer, 2021).</p>
+      Knapp-Hartung methods (Viechtbauer &amp; López-López, 2022).</p>
 
       <!-- ---- Subgroup analysis ---- -->
       <h2>Subgroup analysis</h2>
@@ -1422,7 +1422,7 @@
         <li>Holm S (1979). A simple sequentially rejective multiple test procedure. <em>Scand J Stat,</em> 6(2), 65–70.</li>
         <li>Ioannidis JPA (2013). Clarifications on the application and interpretation of the test for excess significance and its extensions. <em>J Math Psychol,</em> 57(5), 184–187.</li>
         <li>Ioannidis JPA, Trikalinos TA (2007). An exploratory test for an excess of significant findings. <em>Clin Trials,</em> 4(3), 245–253.</li>
-        <li>Jackson D, Riley R, White IR (2011). Multivariate meta-analysis: Potential and promise. <em>Stat Med,</em> 30(20), 2333–2351.</li>
+        <li>Jackson D, Riley R, White IR (2011). Multivariate meta-analysis: Potential and promise. <em>Stat Med,</em> 30(20), 2481–2498.</li>
         <li>Jeffreys H (1961). <em>Theory of Probability</em> (3rd ed.). Oxford University Press.</li>
         <li>Kraemer HC (1975). On estimation and hypothesis testing problems for correlation coefficients. <em>Psychometrika,</em> 40(4), 473–485.</li>
         <li>Knapp G, Hartung J (2003). Improved tests for a random effects meta-regression with a single covariate. <em>Stat Med,</em> 22, 2693–2710.</li>
@@ -1439,13 +1439,13 @@
         <li>Peto R, Pike MC, Armitage P, et al. (1976). Design and analysis of randomized clinical trials requiring prolonged observation of each patient. <em>Br J Cancer,</em> 34, 585–612.</li>
         <li>Preston C, Ashby D, Smyth R (2004). Adjusting for publication bias: modelling the selection process. <em>J Eval Clin Pract,</em> 10(2), 313–322.</li>
         <li>Riley RD, Abrams KR, Lambert PC, Sutton AJ, Thompson JR (2007). An evaluation of bivariate random-effects meta-analysis for the joint synthesis of two correlated outcomes. <em>Stat Med,</em> 26(1), 78–97.</li>
-        <li>Rücker G, Schwarzer G, Carpenter J (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. <em>Stat Med,</em> 27(19), 4450–4465.</li>
+        <li>Rücker G, Schwarzer G, Carpenter J (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. <em>Stat Med,</em> 27(5), 746–763.</li>
         <li>Schwarz G (1978). Estimating the dimension of a model. <em>Ann Stat,</em> 6(2), 461–464.</li>
         <li>Senior AM, Viechtbauer W, Nakagawa S (2020). Revisiting and expanding the meta-analysis of variation: The log coefficient of variation ratio. <em>Res Synth Methods,</em> 11(4), 553–567.</li>
         <li>Simonsohn U, Nelson LD, Simmons JP (2014). P-curve: A key to the file-drawer. <em>J Exp Psychol Gen,</em> 143(2), 534–547.</li>
         <li>Simonsohn U, Simmons JP, Nelson LD (2015). Better p-curves: Making p-curve analysis more robust to errors, fraud, and ambitious p-hacking, a reply to Ulrich and Miller (2015). <em>J Exp Psychol Gen,</em> 144(6), 1146–1152.</li>
         <li>Stanley TD, Doucouliagos H (2014). Meta-regression approximations to reduce publication selection bias. <em>Res Synth Methods,</em> 5(1), 60–78.</li>
-        <li>Stanley TD, Doucouliagos H (2015). Neither fixed nor random: Weighted least squares meta-regression. <em>Res Synth Methods,</em> 6(1), 67–87.</li>
+        <li>Stanley TD, Doucouliagos H (2017). Neither fixed nor random: Weighted least squares meta-regression. <em>Res Synth Methods,</em> 8(1), 19–42.</li>
         <li>Stanley TD, Doucouliagos H, Ioannidis JPA (2017). Finding the power to reduce publication bias. <em>Stat Med,</em> 36(10), 1580–1598.</li>
         <li>Stanley TD, Doucouliagos H, Ioannidis JPA, Carter EC (2021). Detecting publication selection bias through excess statistical significance. <em>Res Synth Methods,</em> 12(6), 776–795.</li>
         <li>Stone CJ, Koo C-Y (1985). Additive splines in statistics. <em>ASA Proceedings of the Statistical Computing Section,</em> 45–48.</li>
@@ -1457,8 +1457,8 @@
         <li>Viechtbauer W (2005). Bias and efficiency of meta-analytic variance estimators in the random-effects model. <em>J Educ Behav Stat,</em> 30, 261–293.</li>
         <li>Viechtbauer W (2007). Confidence intervals for the amount of heterogeneity in meta-analysis. <em>Stat Med,</em> 26(1), 37–52.</li>
         <li>Viechtbauer W (2010). Conducting meta-analyses in R with the metafor package. <em>J Stat Softw,</em> 36(3), 1–48.</li>
-        <li>Viechtbauer W (2021). Location-scale models for meta-analytic data. <em>Res Synth Methods,</em> 12(5), 567–583.</li>
         <li>Viechtbauer W, Cheung MWL (2010). Outlier and influence diagnostics for meta-analysis. <em>Res Synth Methods,</em> 1(2), 112–125.</li>
+        <li>Viechtbauer W, López-López JA (2022). Location-scale models for meta-analysis. <em>Res Synth Methods,</em> 13(6), 697–715.</li>
         <li>Wagenmakers EJ, Lodewyckx T, Kuriyal H, Grasman R (2010). Bayesian hypothesis testing for psychologists: A tutorial on the Savage-Dickey method. <em>Cogn Psychol,</em> 60(3), 158–189.</li>
         <li>Yule GU (1900). On the association of attributes in statistics. <em>Phil Trans R Soc Lond A,</em> 194, 257–319.</li>
         <li>Yule GU (1912). On the methods of measuring association between two attributes. <em>J R Stat Soc,</em> 75(6), 579–642.</li>

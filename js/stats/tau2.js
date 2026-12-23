@@ -445,8 +445,16 @@ export function tau2Core_REML(vi, fitFn, seed = 0, tol = REML_TOL, maxIter = 100
 
 // ML core: Fisher scoring without leverage correction.
 // fitFn(tau2) → { e: residual[], W: sumW } | null
+// The likelihood can have one peak at τ² = 0 and another above it. Fisher scoring stops at the
+// nearest one, so τ² = 0 is used if its likelihood is higher, as in metafor's rma.uni().
 export function tau2Core_ML(vi, fitFn, seed = 0, tol = REML_TOL, maxIter = 100) {
-  return fisherScoringCore(vi, fitFn, seed, tol, maxIter, false);
+  const r = fisherScoringCore(vi, fitFn, seed, tol, maxIter, false);
+  if (!(r.tau2 > 0)) return r;
+  const logL = tau2 => {
+    const fit = fitFn(tau2);
+    return fit ? -0.5 * vi.reduce((s, v, i) => s + Math.log(v + tau2) + fit.e[i] ** 2 / (v + tau2), 0) : NaN;
+  };
+  return logL(0) > logL(r.tau2) + 1e-10 ? { ...r, tau2: 0, tau2Boundary: r.converged } : r;
 }
 
 // PM core: fixed-point iteration. df = k − p.

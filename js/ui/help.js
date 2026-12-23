@@ -72,7 +72,7 @@ export const HELP = {
            "Scale moderators must reference column names already present in the data table. " +
            "Adding any scale moderator switches the analysis from standard meta-regression " +
            "to the location-scale model (ML estimation). " +
-           "Implements metafor's rma.ls() (Viechtbauer, 2021).",
+           "Implements metafor's rma.ls() (Viechtbauer & López-López, 2022).",
   },
 
   "input.rob": {
@@ -596,7 +596,8 @@ export const HELP = {
     title: "Maximum Likelihood (ML)",
     body:  "Similar to REML but does not apply a degrees-of-freedom correction " +
            "for estimating the pooled mean, producing a downward-biased τ² estimate. " +
-           "Rarely preferred over REML in practice.",
+           "Rarely preferred over REML in practice. If τ² = 0 has a higher likelihood than the " +
+           "estimate the search stops at, τ² is set to 0, as in metafor.",
   },
 
   "tau.HS": {
@@ -899,11 +900,10 @@ export const HELP = {
     title: "PET-PEESE",
     body:  "Two-stage pub-bias correction (Stanley & Doucouliagos 2014). " +
            "Stage 1 runs FAT-PET (WLS of effect on SE). " +
-           "If the FAT is significant (p < .10), Stage 2 — PEESE — replaces the predictor " +
+           "If PET is significant (its intercept, p < .10), Stage 2 — PEESE — replaces the predictor " +
            "with variance (vᵢ) instead of SE: yᵢ = γ₀ + γ₁·vᵢ. " +
            "The intercept γ₀ estimates the true effect at infinite precision (vᵢ → 0). " +
-           "PEESE is preferred when bias is present because regressing on variance " +
-           "reduces over-correction for moderately-biased literatures. " +
+           "PEESE is preferred when there is a real effect, because PET then corrects too much. " +
            "The selected estimate is shown in bold; orange = FAT-PET line, green = PEESE curve on the funnel plot.",
   },
 
@@ -948,7 +948,7 @@ export const HELP = {
   "bias.ruecker": {
     title: "Rücker's Test",
     body:  "Arcsine-based Egger test for binary outcomes proposed by " +
-           "Rücker et al. (2008, Stat Med 27:4450-4465). " +
+           "Rücker et al. (2008, Stat Med 27:746–763). " +
            "Applies the variance-stabilising arcsine transformation: " +
            "y_i = asin(√p1) − asin(√p2) with se_i = √(1/(4n1) + 1/(4n2)), " +
            "then regresses the standardised statistic z_i = y_i/se_i on precision 1/se_i using OLS. " +
@@ -1206,7 +1206,7 @@ export const HELP = {
            "QM_scale: Wald test for scale moderators. " +
            "LR test: likelihood ratio test comparing the full scale model vs intercept-only scale. " +
            "With the t and Knapp-Hartung CI methods, t and F tests replace z and χ². " +
-           "Equivalent to metafor rma(..., scale = ~ ..., method = 'ML') (Viechtbauer, 2021).",
+           "Equivalent to metafor rma(..., scale = ~ ..., method = 'ML') (Viechtbauer & López-López, 2022).",
   },
 
   "mreg.lrt": {
