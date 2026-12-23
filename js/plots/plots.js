@@ -2291,7 +2291,7 @@ export function drawPCurve(result, options = {}) {
 // A vertical dashed reference line is drawn at x = 0 (null effect).
 //
 // Parameters:
-//   result  — object returned by pUniform() in analysis.js
+//   result  — object returned by pUniform() in analysis.js (estimate has the sign of yi)
 //   m       — meta() result, used for RE estimate and CI
 //   profile — effect profile (provides .transform and .label)
 export function drawPUniform(result, m, profile, options = {}) {

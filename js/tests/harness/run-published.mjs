@@ -11,8 +11,9 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { PUBLISHED } from "../published.js";
 import { effectProfiles } from "../../core/profiles.js";
-import { meta, metaPeto, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta } from "../../stats/analysis.js";
+import { meta, metaPeto, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, tesTest, pCurve, pUniform } from "../../stats/analysis.js";
 import { metaRegression } from "../../stats/regression.js";
+import { trimFill } from "../../stats/trimfill.js";
 
 const { exp } = Math;
 
@@ -115,6 +116,29 @@ const ANALYSES = {
   michael: s => {
     const m = meta(s("michael", "MD"), "DL");
     return { "MD": m.RE, "lower": m.ciLow, "upper": m.ciHigh, "z": m.RE / m.seRE };
+  },
+  mccall: s => {
+    const d = s("mccall", "ZCOR"), m = meta(d, "DL"), b = beggTest(d), { tanh } = Math;
+    const r = (label, x) => ({ [`${label} z`]: x.FE, [`${label} r`]: tanh(x.FE), [`${label} lower`]: tanh(x.FE - 1.959964 * x.seFE), [`${label} upper`]: tanh(x.FE + 1.959964 * x.seFE) });
+    const fill = e => {
+      const { filled } = trimFill(d, "DL", e);
+      return { [`${e} added`]: filled.length, ...r(e, meta([...d, ...filled], "DL")) };
+    };
+    return { ...r("fixed", m), "Q": m.Q, "Begg tau": b.tau, "Begg p": b.p, "TES chi2": tesTest(d, m).chi2, "significant": pUniform(d).k, ...fill("L0"), ...fill("R0") };
+  },
+  power_posing: s => {
+    const r = pCurve(s("power_posing"));
+    return {
+      "significant": r.k, "p < .025": r.kHalf, "right-skew full z": r.rightSkewZ, "right-skew full p": r.rightSkewP,
+      "right-skew half z": r.rightSkewHalfZ, "right-skew half p": r.rightSkewHalfP, "flatness z": r.flatnessZ, "flatness p": r.flatnessP,
+    };
+  },
+  rabelo: s => {
+    const d = s("rabelo"), m = meta(d, "DL"), u = pUniform(d);
+    return {
+      "fixed d": u.fe, "fixed lower": u.fe - 1.959964 * u.feSE, "fixed upper": u.fe + 1.959964 * u.feSE, "fixed z": u.fe / u.feSE, "random d": m.RE, "Q": m.Q,
+      "estimate": u.estimate, "lower": u.ciLow, "upper": u.ciHigh, "effect z": u.Z_sig, "effect p": u.p_sig, "bias z": u.Z_bias,
+    };
   },
 };
 

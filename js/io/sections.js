@@ -182,19 +182,23 @@ export function pCurveData(pcurve) {
 
   const fmtZ = z => isFinite(z) ? z.toFixed(3) : "—";
 
+  const fmtPv = p => isFinite(p) ? fmtP_APA(p) : "—";
+
   const rows = [
-    ["Right-skew test", fmtZ(pcurve.rightSkewZ), fmtP_APA(pcurve.rightSkewP)],
-    ["Flatness test",   fmtZ(pcurve.flatnessZ),  fmtP_APA(pcurve.flatnessP)],
+    ["Right-skew test", fmtZ(pcurve.rightSkewZ), fmtPv(pcurve.rightSkewP),
+     fmtZ(pcurve.rightSkewHalfZ), fmtPv(pcurve.rightSkewHalfP), fmtPv(pcurve.rightSkewBinomP)],
+    ["Flatness test",   fmtZ(pcurve.flatnessZ),  fmtPv(pcurve.flatnessP),
+     fmtZ(pcurve.flatnessHalfZ),  fmtPv(pcurve.flatnessHalfP),  fmtPv(pcurve.flatnessBinomP)],
   ];
 
   const verdict = verdictLabels[pcurve.verdict] ?? pcurve.verdict ?? "—";
 
   return {
-    kLine:   `${pcurve.k} significant result${pcurve.k !== 1 ? "s" : ""} (p < .05)`,
-    headers: ["Test", "<em>Z</em>", "<em>p</em>"],
+    kLine:   `${pcurve.k} significant result${pcurve.k !== 1 ? "s" : ""} (p < .05), ${pcurve.kHalf} with p < .025`,
+    headers: ["Test", "Full <em>Z</em>", "Full <em>p</em>", "Half <em>Z</em>", "Half <em>p</em>", "Binomial <em>p</em>"],
     rows,
     verdict,
-    note: `Right-skew test H₀: p-curve is uniform or left-skewed (no evidential value). Flatness test H₀: p-curve has evidential value. Verdict: ${verdict}. Simonsohn et al. (2014).`,
+    note: `Right-skew test H₀: no effect. Flatness test H₀: 33% power; a negative Z means flatter than that. Full curve: p < .05; half curve: p < .025. Stouffer's method. Verdict: ${verdict}, by the rule of Simonsohn et al. (2015).`,
   };
 }
 
@@ -218,6 +222,11 @@ export function puniformData(args) {
     ["RE (uncorrected)",
      isFinite(m.RE)              ? fmt(tr(m.RE))              : "—",
      fmtCI_APA(tr(m.ciLow),     tr(m.ciHigh)),
+     "—",
+     "—"],
+    ["Fixed effect (uncorrected)",
+     fmt(tr(puniform.fe)),
+     fmtCI_APA(tr(puniform.fe - Z_95 * puniform.feSE), tr(puniform.fe + Z_95 * puniform.feSE)),
      fmt(puniform.Z_bias),
      fmtP_APA(puniform.p_bias)],
     ["P-uniform (bias-corrected)",
@@ -227,11 +236,12 @@ export function puniformData(args) {
      fmtP_APA(puniform.p_sig)],
   ];
 
-  const note = "RE row: bias test (H₀: RE = true effect). P-uniform row: significance test (H₀: δ = 0). CI = confidence interval."
+  const note = "Fixed-effect row: bias test (H₀: fixed-effect estimate = true effect). P-uniform row: significance test (H₀: δ = 0). CI = confidence interval."
+    + (ciLevel !== "95" ? " The fixed-effect and p-uniform intervals are 95% intervals." : "")
     + (noteExtra ? " " + noteExtra : "");
 
   return {
-    kLine:   `${puniform.k} significant result${puniform.k !== 1 ? "s" : ""} (p < .05) used  ·  effect scale: ${profile.label}`,
+    kLine:   `${puniform.k} significant result${puniform.k !== 1 ? "s" : ""} (p < .05) used${puniform.kOpposite ? `, ${puniform.kOpposite} in the opposite direction left out` : ""}  ·  effect scale: ${profile.label}`,
     headers: ["Method", "Estimate", widthCiLabel, "<em>Z</em>", "<em>p</em>"],
     rows,
     note,

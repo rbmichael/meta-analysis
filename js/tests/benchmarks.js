@@ -4792,77 +4792,117 @@ export const WAAP_BENCHMARKS = [
 ];
 
 // =============================================================================
-// PCURVE_BENCHMARKS — p-curve distributional test (Simonsohn, Nelson & Simmons
-// 2014, JPSP). Tests right-skew and flatness statistics against the JS formula
-// implemented directly in R (generate.R blocks PCURVE-*).
+// PCURVE_BENCHMARKS — p-curve (Simonsohn, Nelson & Simmons 2014; Simonsohn, Simmons & Nelson 2015).
+// Reference: scripts/pcurve.R, which must first reproduce a published p-curve.
 //
-// Note: metafor::selmodel(type="pcurve") is a different model (Kim &
-// Viechtbauer 2022) — NOT equivalent to this distributional test.
+// PUNIFORM_BENCHMARKS — p-uniform (van Assen, van Aert & Wicherts 2015).
+// Reference: the authors' R package puniform, method "P". Estimates have the sign of yi.
+//
+// Note: metafor::selmodel(type="pcurve") and selmodel(type="puni") are different models.
 // =============================================================================
+const _genericRows = (yi, se) => yi.map((y, i) => ({ yi: y, vi: se[i] ** 2, se: se[i] }));
+const _NEAR05 = _genericRows([.20, .303, .42, .43, .575, .72, .05], [.1, .15, .2, .2, .25, .3, .2]);
+const _MIXED  = _genericRows([.45, .52, .30, .61, .38, .70, -.55, -.48, .12, .05], [.15, .2, .14, .22, .12, .25, .2, .19, .1, .2]);
+
 export const PCURVE_BENCHMARKS = [
   {
     rBlock: "PCURVE-BCG-OR",
-    name: "BCG log-OR p-curve (DL, k=13, k_sig=8)",
-    type: "OR", tauMethod: "DL",
+    name: "BCG log-OR (k=13), all effects negative p-curve",
+    type: "OR",
     data: _BCG_2x2,
     expected: {
-      k: 8,
-      rightSkewZ: -2.77934871, rightSkewP: 0.00272340,
-      flatnessZ:  -2.25930807, flatnessP:  0.98806789,
+      k: 8, kHalf: 6, verdict: "evidential",
+      rightSkewZ: -8.50072796, rightSkewP: 0, rightSkewHalfZ: -10.2636569, rightSkewHalfP: 0, rightSkewBinomP: 0.14453125,
+      flatnessZ: 7.11107029, flatnessP: 1, flatnessHalfZ: 9.17674209, flatnessHalfP: 1, flatnessBinomP: 0.71565737,
     },
-    citation: "Colditz et al. (1994) dat.bcg log-OR. JS formula verified via generate.R block PCURVE-BCG-OR.",
+    citation: "Colditz et al. (1994) dat.bcg.",
   },
   {
     rBlock: "PCURVE-NORMAND-MD",
-    name: "Normand 1999 MD p-curve (DL, k=9, k_sig=4)",
-    type: "MD", tauMethod: "DL",
+    name: "Normand 1999 MD (k=9) p-curve",
+    type: "MD",
     data: _NORMAND_MD,
     expected: {
-      k: 4,
-      rightSkewZ: -3.40367025, rightSkewP: 0.00033243,
-      flatnessZ:  -3.15325365, flatnessP:  0.99919269,
+      k: 4, kHalf: 4, verdict: "evidential",
+      rightSkewZ: -8.86001689, rightSkewP: 0, rightSkewHalfZ: -8.47417649, rightSkewHalfP: 0, rightSkewBinomP: 0.0625,
+      flatnessZ: 7.58087152, flatnessP: 1, flatnessHalfZ: 7.35079185, flatnessHalfP: 1, flatnessBinomP: 1,
     },
-    citation: "Normand (1999) Stat Med 18:321 dat.normand1999. JS formula verified via generate.R block PCURVE-NORMAND-MD.",
+    citation: "Normand (1999) Stat Med 18:321, dat.normand1999.",
+  },
+  {
+    rBlock: "PCURVE-NEAR05",
+    name: "p-values just below .05 (k=7) p-curve",
+    type: "GENERIC",
+    data: _NEAR05,
+    expected: {
+      k: 6, kHalf: 2, verdict: "no-evidential",
+      rightSkewZ: 1.11577516, rightSkewP: 0.86774081, rightSkewHalfZ: 1.04092854, rightSkewHalfP: 0.85104564, rightSkewBinomP: 0.890625,
+      flatnessZ: -2.3380958, flatnessP: 0.00969114, flatnessHalfZ: -1.62940517, flatnessHalfP: 0.05161364, flatnessBinomP: 0.05978738,
+    },
+    citation: "Made-up data. The estimate is far into the tail, where a floor in the old code gave a wrong lower limit.",
+  },
+  {
+    rBlock: "PCURVE-MIXED",
+    name: "significant results in both directions (k=10) p-curve",
+    type: "GENERIC",
+    data: _MIXED,
+    expected: {
+      k: 8, kHalf: 7, verdict: "evidential",
+      rightSkewZ: -2.97244247, rightSkewP: 0.0014772, rightSkewHalfZ: -2.07949133, rightSkewHalfP: 0.01878611, rightSkewBinomP: 0.03515625,
+      flatnessZ: 0.92080379, flatnessP: 0.82142356, flatnessHalfZ: 0.39560207, flatnessHalfP: 0.6538007, flatnessBinomP: 0.93232922,
+    },
+    citation: "Made-up data. p-uniform uses the 6 positive results and leaves out 2 negative ones.",
   },
 ];
 
-// =============================================================================
-// PUNIFORM_BENCHMARKS — p-uniform bias-corrected effect estimator (van Assen,
-// van Aert & Wicherts 2015). Tests estimate, CI, and significance / bias-test
-// statistics against the JS formula implemented directly in R (generate.R
-// blocks PUNIFORM-*).
-//
-// Note: estimate = |delta| (uses folded |z| = |yi/se|); Z_sig coincides with
-// rightSkewZ from p-curve (both equal (sumQ(0) − k/2) / sqrt(k/12)).
-// Note: metafor::selmodel(type="puni") is a different model (van Aert &
-// van Assen 2023) — NOT equivalent to this conditional-uniformity estimator.
-// =============================================================================
 export const PUNIFORM_BENCHMARKS = [
   {
     rBlock: "PUNIFORM-BCG-OR",
-    name: "BCG log-OR p-uniform (DL, k=13, k_sig=8)",
-    type: "OR", tauMethod: "DL",
+    name: "BCG log-OR (k=13), all effects negative p-uniform",
+    type: "OR",
     data: _BCG_2x2,
     expected: {
-      k: 8,
-      estimate:  1.02651826, ciLow: 0.35293979, ciHigh: 1.42891878,
-      Z_sig:    -2.77934871, p_sig: 0.00272340,
-      Z_bias:   -3.03168535, p_bias: 0.99878638,
+      k: 8, kOpposite: 0,
+      estimate: -1.02651826, ciLow: -1.42739266, ciHigh: -0.35570834, Z_sig: -2.77934871,
+      p_sig: 0.0027234, Z_bias: -1.66667927, p_bias: 0.9522109,
     },
-    citation: "Colditz et al. (1994) dat.bcg log-OR. JS formula verified via generate.R block PUNIFORM-BCG-OR.",
+    citation: "Colditz et al. (1994) dat.bcg.",
   },
   {
     rBlock: "PUNIFORM-NORMAND-MD",
-    name: "Normand 1999 MD p-uniform (DL, k=9, k_sig=4)",
-    type: "MD", tauMethod: "DL",
+    name: "Normand 1999 MD (k=9) p-uniform",
+    type: "MD",
     data: _NORMAND_MD,
     expected: {
-      k: 4,
-      estimate:  37.19929330, ciLow: 11.09426612, ciHigh: 60.80492792,
-      Z_sig:    -3.40367025,  p_sig:  0.00033243,
-      Z_bias:   -3.45909170,  p_bias: 0.99972966,
+      k: 4, kOpposite: 0,
+      estimate: -37.1992933, ciLow: -60.60512163, ciHigh: -11.16410183, Z_sig: -3.40367025,
+      p_sig: 0.00033243, Z_bias: -3.33199002, p_bias: 0.99956886,
     },
-    citation: "Normand (1999) Stat Med 18:321 dat.normand1999. JS formula verified via generate.R block PUNIFORM-NORMAND-MD.",
+    citation: "Normand (1999) Stat Med 18:321, dat.normand1999.",
+  },
+  {
+    rBlock: "PUNIFORM-NEAR05",
+    name: "p-values just below .05 (k=7) p-uniform",
+    type: "GENERIC",
+    data: _NEAR05,
+    expected: {
+      k: 6, kOpposite: 0,
+      estimate: -0.38687399, ciLow: -1.37310466, ciHigh: 0.18723377, Z_sig: 1.24481904,
+      p_sig: 0.89340086, Z_bias: 2.35928518, p_bias: 0.00915509,
+    },
+    citation: "Made-up data. The estimate is far into the tail, where a floor in the old code gave a wrong lower limit.",
+  },
+  {
+    rBlock: "PUNIFORM-MIXED",
+    name: "significant results in both directions (k=10) p-uniform",
+    type: "GENERIC",
+    data: _MIXED,
+    expected: {
+      k: 6, kOpposite: 2,
+      estimate: 0.36643179, ciLow: 0.14745005, ciHigh: 0.54253234, Z_sig: -2.64860019,
+      p_sig: 0.00404129, Z_bias: -1.51999738, p_bias: 0.93574418,
+    },
+    citation: "Made-up data. p-uniform uses the 6 positive results and leaves out 2 negative ones.",
   },
 ];
 

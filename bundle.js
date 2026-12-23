@@ -157,6 +157,22 @@ var App = (() => {
     if (x > 0) prob = 1 - prob;
     return prob;
   }
+  function normalMills(x) {
+    if (x < 3) {
+      let term = x, total = x;
+      for (let i = 1; i < 60; i++) {
+        term *= x * x / (2 * i + 1);
+        total += term;
+      }
+      return 0.5 / _phi(x) - total;
+    }
+    let f = 0;
+    for (let i = 80; i > 0; i--) f = i / (x + f);
+    return 1 / (x + f);
+  }
+  function normalSF(x) {
+    return x < 0 ? 1 - normalSF(-x) : _phi(x) * normalMills(x);
+  }
   function regularizedBeta(x, a, b) {
     if (x < 0 || x > 1) return NaN;
     if (x === 0) return 0;
@@ -165,28 +181,28 @@ var App = (() => {
     if (x > (a + 1) / (a + b + 2)) return 1 - regularizedBeta(1 - x, b, a);
     const lbeta = logGamma(a) + logGamma(b) - logGamma(a + b);
     const front = Math.exp(a * Math.log(x) + b * Math.log(1 - x) - lbeta) / a;
-    const TINY = 1e-30;
+    const TINY2 = 1e-30;
     const EPS = 1e-14;
     const MAX_ITER = 200;
     let c = 1;
     let d = 1 - (a + b) * x / (a + 1);
-    if (Math.abs(d) < TINY) d = TINY;
+    if (Math.abs(d) < TINY2) d = TINY2;
     d = 1 / d;
     let h = d;
     for (let m = 1; m <= MAX_ITER; m++) {
       const m2 = 2 * m;
       let aa = m * (b - m) * x / ((a + m2 - 1) * (a + m2));
       d = 1 + aa * d;
-      if (Math.abs(d) < TINY) d = TINY;
+      if (Math.abs(d) < TINY2) d = TINY2;
       c = 1 + aa / c;
-      if (Math.abs(c) < TINY) c = TINY;
+      if (Math.abs(c) < TINY2) c = TINY2;
       d = 1 / d;
       h *= d * c;
       aa = -(a + m) * (a + b + m) * x / ((a + m2) * (a + m2 + 1));
       d = 1 + aa * d;
-      if (Math.abs(d) < TINY) d = TINY;
+      if (Math.abs(d) < TINY2) d = TINY2;
       c = 1 + aa / c;
-      if (Math.abs(c) < TINY) c = TINY;
+      if (Math.abs(c) < TINY2) c = TINY2;
       d = 1 / d;
       const delta = d * c;
       h *= delta;
@@ -478,12 +494,13 @@ var App = (() => {
     console.warn("Unknown effect type in transformEffect:", type);
     return x;
   }
-  var _tCriticalCache, _clamp01, _TRANSFORMS;
+  var _tCriticalCache, _phi, _clamp01, _TRANSFORMS;
   var init_utils = __esm({
     "js/core/utils.js"() {
       init_constants();
       init_quadrature();
       _tCriticalCache = /* @__PURE__ */ new Map();
+      _phi = (x) => Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI);
       _clamp01 = (v) => Math.min(1, Math.max(0, v));
       _TRANSFORMS = {
         // Log-scale ratio measures → exp(yi)
@@ -539,15 +556,15 @@ var App = (() => {
     const k = studies.length;
     if (k <= 1) return 0;
     const vi = studies.map((d) => d.vi);
-    const yi = studies.map((d) => d.yi);
+    const yi2 = studies.map((d) => d.yi);
     let W = 0, Wmu = 0;
     for (let i = 0; i < k; i++) {
       const wi = 1 / vi[i];
       W += wi;
-      Wmu += wi * yi[i];
+      Wmu += wi * yi2[i];
     }
     const mu = Wmu / W;
-    return tau2Core_DL(vi, () => ({ e: yi.map((y) => y - mu), h: vi.map((v) => 1 / (W * v)), W }), k - 1);
+    return tau2Core_DL(vi, () => ({ e: yi2.map((y) => y - mu), h: vi.map((v) => 1 / (W * v)), W }), k - 1);
   }
   function tau2_HS(studies) {
     return hsCore(studies, false);
@@ -559,15 +576,15 @@ var App = (() => {
     const k = studies.length;
     if (k <= 1) return 0;
     const vi = studies.map((d) => d.vi);
-    const yi = studies.map((d) => d.yi);
+    const yi2 = studies.map((d) => d.yi);
     let W = 0, Wmu = 0;
     for (let i = 0; i < k; i++) {
       const wi = 1 / vi[i];
       W += wi;
-      Wmu += wi * yi[i];
+      Wmu += wi * yi2[i];
     }
     const mu = Wmu / W;
-    return tau2Core_HS(vi, () => ({ e: yi.map((y) => y - mu), W }), k - 1, corrected);
+    return tau2Core_HS(vi, () => ({ e: yi2.map((y) => y - mu), W }), k - 1, corrected);
   }
   function tau2_DLIT(studies, tol = REML_TOL, maxIter = 200, tau2Init = null) {
     return tau2_PM(studies, tol, maxIter, tau2Init);
@@ -576,24 +593,24 @@ var App = (() => {
     const k = studies.length;
     if (k <= 1) return 0;
     const vi = studies.map((d) => d.vi);
-    const yi = studies.map((d) => d.yi);
-    const mu = yi.reduce((s, y) => s + y, 0) / k;
-    return tau2Core_HE(vi, () => ({ e: yi.map((y) => y - mu), h: vi.map(() => 1 / k) }), k - 1);
+    const yi2 = studies.map((d) => d.yi);
+    const mu = yi2.reduce((s, y) => s + y, 0) / k;
+    return tau2Core_HE(vi, () => ({ e: yi2.map((y) => y - mu), h: vi.map(() => 1 / k) }), k - 1);
   }
   function tau2_SJ(studies) {
     const k = studies.length;
     if (k <= 1) return { tau2: 0, converged: true, iters: 0, maxIters: 0, tau2Boundary: false };
     const vi = studies.map((d) => d.vi);
-    const yi = studies.map((d) => d.yi);
-    return tau2Core_SJ(vi, yi, (tau2) => {
+    const yi2 = studies.map((d) => d.yi);
+    return tau2Core_SJ(vi, yi2, (tau2) => {
       let W = 0, Wmu = 0;
       for (let i = 0; i < k; i++) {
         const wi = 1 / (vi[i] + tau2);
         W += wi;
-        Wmu += wi * yi[i];
+        Wmu += wi * yi2[i];
       }
       const mu = Wmu / W;
-      return { e: yi.map((y) => y - mu) };
+      return { e: yi2.map((y) => y - mu) };
     }, k - 1);
   }
   function fisherScoringCore(vi, fitFn, seed, tol, maxIter, useHat) {
@@ -635,17 +652,17 @@ var App = (() => {
     const k = studies.length;
     if (k <= 1) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter };
     const vi = studies.map((d) => d.vi);
-    const yi = studies.map((d) => d.yi);
+    const yi2 = studies.map((d) => d.yi);
     const seed = tau2Init !== null ? Math.max(0, tau2Init) : tau2_DL(studies);
     const reFitFn = (tau2) => {
       let W = 0, Wmu = 0;
       for (let i = 0; i < k; i++) {
         const wi = 1 / (vi[i] + tau2);
         W += wi;
-        Wmu += wi * yi[i];
+        Wmu += wi * yi2[i];
       }
       const mu = Wmu / W;
-      return { e: yi.map((y) => y - mu), W };
+      return { e: yi2.map((y) => y - mu), W };
     };
     return tau2Core_ML(vi, reFitFn, seed, tol, maxIter);
   }
@@ -661,17 +678,17 @@ var App = (() => {
     const k = studies.length;
     if (k <= 1) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter };
     const vi = studies.map((d) => d.vi);
-    const yi = studies.map((d) => d.yi);
+    const yi2 = studies.map((d) => d.yi);
     const seed = tau2Init !== null ? Math.max(0, tau2Init) : tau2_DL(studies);
     const reFitFn = (tau2) => {
       let W = 0, Wmu = 0;
       for (let i = 0; i < k; i++) {
         const wi = 1 / (vi[i] + tau2);
         W += wi;
-        Wmu += wi * yi[i];
+        Wmu += wi * yi2[i];
       }
       const mu = Wmu / W;
-      return { e: yi.map((y) => y - mu), h: vi.map((v) => 1 / (W * (v + tau2))), W };
+      return { e: yi2.map((y) => y - mu), h: vi.map((v) => 1 / (W * (v + tau2))), W };
     };
     return tau2Core_REML(vi, reFitFn, seed, tol, maxIter);
   }
@@ -741,11 +758,11 @@ var App = (() => {
     const k = studies.length;
     if (k <= 1) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter };
     const vi = studies.map((d) => d.vi);
-    const yi = studies.map((d) => d.yi);
+    const yi2 = studies.map((d) => d.yi);
     const wi = vi.map((v) => 1 / v);
     const W = wi.reduce((s, w) => s + w, 0);
-    const ybarFE = yi.reduce((s, y, i) => s + wi[i] * y, 0) / W;
-    const Q_obs = yi.reduce((s, y, i) => s + wi[i] * (y - ybarFE) ** 2, 0);
+    const ybarFE = yi2.reduce((s, y, i) => s + wi[i] * y, 0) / W;
+    const Q_obs = yi2.reduce((s, y, i) => s + wi[i] * (y - ybarFE) ** 2, 0);
     if (Q_obs <= 0) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter, tau2Boundary: true };
     function eigenvalues(tau2) {
       const d = vi.map((v) => (v + tau2) / v);
@@ -892,10 +909,10 @@ var App = (() => {
     const trPV = vi.reduce((s, v, i) => s + v * (1 - fit.h[i]), 0);
     return Math.max(0, (SS - trPV) / df);
   }
-  function tau2Core_SJ(vi, yi, fitFn, df) {
+  function tau2Core_SJ(vi, yi2, fitFn, df) {
     const k = vi.length;
-    const ybar = yi.reduce((s, y) => s + y, 0) / k;
-    const tau0 = yi.reduce((s, y) => s + (y - ybar) ** 2, 0) / k;
+    const ybar = yi2.reduce((s, y) => s + y, 0) / k;
+    const tau0 = yi2.reduce((s, y) => s + (y - ybar) ** 2, 0) / k;
     const done = (tau2) => ({ tau2, converged: true, iters: 1, maxIters: 1, tau2Boundary: false });
     const fit = tau0 > 0 && df > 0 ? fitFn(tau0) : null;
     if (!fit) return done(0);
@@ -1202,9 +1219,9 @@ var App = (() => {
             const { m1, sd1, n1, m2, sd2, n2 } = s;
             const a1 = sd1 ** 2 / (n1 * m1 ** 2);
             const a2 = sd2 ** 2 / (n2 * m2 ** 2);
-            const yi = Math.log(m1 / m2) + (a1 - a2) / 2;
+            const yi2 = Math.log(m1 / m2) + (a1 - a2) / 2;
             const vi = clampVi(a1 + a2);
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => Math.exp(x),
           validate(s) {
@@ -1263,9 +1280,9 @@ var App = (() => {
             const { m1, sd1, n1, m2, sd2, n2 } = s;
             const cv1 = sd1 / m1;
             const cv2 = sd2 / m2;
-            const yi = Math.log(cv1 / cv2) + 1 / (2 * (n1 - 1)) - 1 / (2 * (n2 - 1)) - (cv1 ** 2 / n1 - cv2 ** 2 / n2) / 2;
+            const yi2 = Math.log(cv1 / cv2) + 1 / (2 * (n1 - 1)) - 1 / (2 * (n2 - 1)) - (cv1 ** 2 / n1 - cv2 ** 2 / n2) / 2;
             const vi = clampVi(1 / (2 * (n1 - 1)) + cv1 ** 2 / n1 + 1 / (2 * (n2 - 1)) + cv2 ** 2 / n2);
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => Math.exp(x),
           validate(s) {
@@ -1323,9 +1340,9 @@ var App = (() => {
           inputs: ["sd1", "n1", "sd2", "n2"],
           compute(s) {
             const { sd1, n1, sd2, n2 } = s;
-            const yi = Math.log(sd1 / sd2) + 1 / (2 * (n1 - 1)) - 1 / (2 * (n2 - 1));
+            const yi2 = Math.log(sd1 / sd2) + 1 / (2 * (n1 - 1)) - 1 / (2 * (n2 - 1));
             const vi = clampVi(1 / (2 * (n1 - 1)) + 1 / (2 * (n2 - 1)));
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => Math.exp(x),
           validate(s) {
@@ -1374,9 +1391,9 @@ var App = (() => {
           inputs: ["a", "b", "c", "d"],
           compute(s) {
             let { a, b, c, d } = continuityCorrect(s);
-            const yi = Math.log(a * d / (b * c));
+            const yi2 = Math.log(a * d / (b * c));
             const vi = clampVi(1 / a + 1 / b + 1 / c + 1 / d);
-            return { yi, vi, md: yi, varMD: vi };
+            return { yi: yi2, vi, md: yi2, varMD: vi };
           },
           transform: (x) => Math.exp(x),
           validate(s) {
@@ -1404,9 +1421,9 @@ var App = (() => {
           compute(s) {
             let { a, b, c, d } = continuityCorrect(s);
             const risk1 = a / (a + b), risk2 = c / (c + d);
-            const yi = Math.log(risk1 / risk2);
+            const yi2 = Math.log(risk1 / risk2);
             const vi = clampVi(1 / a - 1 / (a + b) + (1 / c - 1 / (c + d)));
-            return { yi, vi, md: yi, varMD: vi };
+            return { yi: yi2, vi, md: yi2, varMD: vi };
           },
           transform: (x) => Math.exp(x),
           validate(s) {
@@ -1433,9 +1450,9 @@ var App = (() => {
             const { a, b, c, d } = continuityCorrect(s);
             const risk1 = a / (a + b);
             const risk2 = c / (c + d);
-            const yi = risk1 - risk2;
+            const yi2 = risk1 - risk2;
             const vi = clampVi(risk1 * (1 - risk1) / (a + b) + risk2 * (1 - risk2) / (c + d));
-            return { yi, vi, md: yi, varMD: vi };
+            return { yi: yi2, vi, md: yi2, varMD: vi };
           },
           transform: (x) => x,
           validate(s) {
@@ -1477,9 +1494,9 @@ var App = (() => {
             const { a, b, c, d } = s;
             const n1 = a + b, n2 = c + d;
             const p1 = a / n1, p2 = c / n2;
-            const yi = Math.asin(Math.sqrt(p1)) - Math.asin(Math.sqrt(p2));
+            const yi2 = Math.asin(Math.sqrt(p1)) - Math.asin(Math.sqrt(p2));
             const vi = clampVi(1 / (4 * n1) + 1 / (4 * n2));
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => x,
           validate(s) {
@@ -1517,12 +1534,12 @@ var App = (() => {
             const ad = a * d, bc = b * c;
             const denom = ad + bc;
             if (denom === 0) return { yi: NaN, vi: NaN };
-            const yi = (ad - bc) / denom;
+            const yi2 = (ad - bc) / denom;
             const vi = Math.max(
-              (1 - yi * yi) ** 2 / 4 * (1 / a + 1 / b + 1 / c + 1 / d),
+              (1 - yi2 * yi2) ** 2 / 4 * (1 / a + 1 / b + 1 / c + 1 / d),
               MIN_VAR
             );
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => x,
           validate(s) {
@@ -1567,12 +1584,12 @@ var App = (() => {
             const sqrtAD = Math.sqrt(a * d), sqrtBC = Math.sqrt(b * c);
             const denom = sqrtAD + sqrtBC;
             if (denom === 0) return { yi: NaN, vi: NaN };
-            const yi = (sqrtAD - sqrtBC) / denom;
+            const yi2 = (sqrtAD - sqrtBC) / denom;
             const vi = Math.max(
-              (1 - yi * yi) ** 2 / 16 * (1 / a + 1 / b + 1 / c + 1 / d),
+              (1 - yi2 * yi2) ** 2 / 16 * (1 / a + 1 / b + 1 / c + 1 / d),
               MIN_VAR
             );
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => x,
           validate(s) {
@@ -1653,9 +1670,9 @@ var App = (() => {
           inputs: ["r", "n"],
           compute(s) {
             const { r, n } = s;
-            const yi = r * hyperg2F1_ucor((n - 2) / 2, 1 - r * r);
-            const vi = clampVi((1 - yi * yi) ** 2 / (n - 1));
-            return { yi, vi };
+            const yi2 = r * hyperg2F1_ucor((n - 2) / 2, 1 - r * r);
+            const vi = clampVi((1 - yi2 * yi2) ** 2 / (n - 1));
+            return { yi: yi2, vi };
           },
           transform: (x) => x,
           validate(s) {
@@ -1689,9 +1706,9 @@ var App = (() => {
           inputs: ["r", "n"],
           compute(s) {
             const { r, n } = s;
-            const yi = Math.atanh(r);
+            const yi2 = Math.atanh(r);
             const vi = clampVi(1 / (n - 3));
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => Math.tanh(x),
           validate(s) {
@@ -1770,9 +1787,9 @@ var App = (() => {
           compute(s) {
             const { r, n } = s;
             const p = isFinite(s.p) ? s.p : 0;
-            const yi = Math.atanh(r);
+            const yi2 = Math.atanh(r);
             const vi = clampVi(1 / (n - p - 3));
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => Math.tanh(x),
           validate(s) {
@@ -1979,9 +1996,9 @@ var App = (() => {
           inputs: ["r2", "n"],
           compute(s) {
             const { r2, n } = s;
-            const yi = Math.atanh(Math.sqrt(r2));
+            const yi2 = Math.atanh(Math.sqrt(r2));
             const vi = clampVi(1 / n);
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => Math.tanh(x) ** 2,
           validate(s) {
@@ -2115,9 +2132,9 @@ var App = (() => {
               n += 1;
             }
             const p = x / n;
-            const yi = p;
+            const yi2 = p;
             const vi = clampVi(p * (1 - p) / n);
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => clamp01(x),
           validate: validateProportion,
@@ -2144,9 +2161,9 @@ var App = (() => {
               n += 1;
             }
             const p = x / n;
-            const yi = Math.log(p);
+            const yi2 = Math.log(p);
             const vi = clampVi((1 - p) / (n * p));
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => clamp01(Math.exp(x)),
           validate: validateProportion,
@@ -2173,9 +2190,9 @@ var App = (() => {
               n += 1;
             }
             const p = x / n;
-            const yi = Math.log(p / (1 - p));
+            const yi2 = Math.log(p / (1 - p));
             const vi = clampVi(1 / (n * p * (1 - p)));
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => clamp01(1 / (1 + Math.exp(-x))),
           validate: validateProportion,
@@ -2198,9 +2215,9 @@ var App = (() => {
           compute(s) {
             const { x, n } = s;
             const p = x / n;
-            const yi = Math.asin(Math.sqrt(p));
+            const yi2 = Math.asin(Math.sqrt(p));
             const vi = clampVi(1 / (4 * n));
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => clamp01(Math.sin(x) ** 2),
           validate: validateProportion,
@@ -2222,9 +2239,9 @@ var App = (() => {
           inputs: ["x", "n"],
           compute(s) {
             const { x, n } = s;
-            const yi = 0.5 * (Math.asin(Math.sqrt(x / (n + 1))) + Math.asin(Math.sqrt((x + 1) / (n + 1))));
+            const yi2 = 0.5 * (Math.asin(Math.sqrt(x / (n + 1))) + Math.asin(Math.sqrt((x + 1) / (n + 1))));
             const vi = clampVi(1 / (4 * (n + 0.5)));
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => clamp01(Math.sin(x) ** 2),
           validate: validateProportion,
@@ -2281,10 +2298,10 @@ var App = (() => {
           inputs: ["hr", "ci_lo", "ci_hi"],
           compute(s) {
             const { hr, ci_lo, ci_hi } = s;
-            const yi = Math.log(hr);
-            const se = (Math.log(ci_hi) - Math.log(ci_lo)) / (2 * Z_95);
-            const vi = clampVi(se * se);
-            return { yi, vi };
+            const yi2 = Math.log(hr);
+            const se2 = (Math.log(ci_hi) - Math.log(ci_lo)) / (2 * Z_95);
+            const vi = clampVi(se2 * se2);
+            return { yi: yi2, vi };
           },
           transform: (x) => Math.exp(x),
           validate(s) {
@@ -2324,9 +2341,9 @@ var App = (() => {
               x1 += 0.5;
               x2 += 0.5;
             }
-            const yi = Math.log(x1 / t1) - Math.log(x2 / t2);
+            const yi2 = Math.log(x1 / t1) - Math.log(x2 / t2);
             const vi = clampVi(1 / x1 + 1 / x2);
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => Math.exp(x),
           validate(s) {
@@ -2366,9 +2383,9 @@ var App = (() => {
               x1 += 0.5;
               x2 += 0.5;
             }
-            const yi = x1 / t1 - x2 / t2;
+            const yi2 = x1 / t1 - x2 / t2;
             const vi = clampVi(x1 / (t1 * t1) + x2 / (t2 * t2));
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => x,
           validate(s) {
@@ -2405,9 +2422,9 @@ var App = (() => {
           inputs: ["x1", "t1", "x2", "t2"],
           compute(s) {
             const { x1, t1, x2, t2 } = s;
-            const yi = Math.sqrt(x1 / t1) - Math.sqrt(x2 / t2);
+            const yi2 = Math.sqrt(x1 / t1) - Math.sqrt(x2 / t2);
             const vi = clampVi(1 / (4 * t1) + 1 / (4 * t2));
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => x,
           validate(s) {
@@ -2443,9 +2460,9 @@ var App = (() => {
           compute(s) {
             let { x, t } = s;
             if (x === 0) x = 0.5;
-            const yi = Math.log(x / t);
+            const yi2 = Math.log(x / t);
             const vi = clampVi(1 / x);
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => Math.exp(x),
           validate(s) {
@@ -2498,9 +2515,9 @@ var App = (() => {
             const d = (m - ref) / sd;
             const df = n - 1;
             const J = hedgesJ(df);
-            const yi = d * J;
-            const vi = clampVi(1 / n + yi * yi / (2 * df));
-            return { yi, vi };
+            const yi2 = d * J;
+            const vi = clampVi(1 / n + yi2 * yi2 / (2 * df));
+            return { yi: yi2, vi };
           },
           transform: (x) => x,
           validate(s) {
@@ -2535,10 +2552,10 @@ var App = (() => {
             const d = (m - ref) / sd;
             const df = n - 1;
             const J = hedgesJ(df);
-            const yi = d * J;
+            const yi2 = d * J;
             const vi_d = 1 / n + d * d / (2 * df);
             const vi = clampVi(J * J * vi_d);
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => x,
           validate(s) {
@@ -2722,9 +2739,9 @@ var App = (() => {
           inputs: ["alpha", "k", "n"],
           compute(s) {
             const { alpha, k, n } = s;
-            const yi = alpha;
+            const yi2 = alpha;
             const vi = clampVi(2 * k * (1 - alpha) ** 2 / ((k - 1) * (n - 2)));
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => x,
           validate(s) {
@@ -2767,9 +2784,9 @@ var App = (() => {
           inputs: ["alpha", "k", "n"],
           compute(s) {
             const { alpha, k, n } = s;
-            const yi = -Math.log(1 - alpha);
+            const yi2 = -Math.log(1 - alpha);
             const vi = clampVi(2 * k / ((k - 1) * (n - 2)));
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => 1 - Math.exp(-x),
           validate(s) {
@@ -2813,9 +2830,9 @@ var App = (() => {
           compute(s) {
             const { alpha, k, n } = s;
             const c = Math.cbrt(1 - alpha);
-            const yi = 1 - c;
+            const yi2 = 1 - c;
             const vi = clampVi(18 * k * (n - 1) * c * c / ((k - 1) * (9 * n - 11) ** 2));
-            return { yi, vi };
+            return { yi: yi2, vi };
           },
           transform: (x) => 1 - (1 - x) ** 3,
           validate(s) {
@@ -3408,123 +3425,132 @@ var App = (() => {
   });
 
   // js/stats/selection.js
+  function binomialCDF(x, n, q) {
+    let term = (1 - q) ** n, total = 0;
+    for (let i = 0; i <= x; i++) {
+      total += term;
+      term *= (n - i) / (i + 1) * q / (1 - q);
+    }
+    return Math.min(total, 1);
+  }
   function pCurve(studies) {
-    const sig = studies.filter((d) => isFinite(d.yi) && isFinite(d.se) && d.se > 0).map((d) => {
+    const all = studies.filter((d) => isFinite(d.yi) && isFinite(d.se) && d.se > 0).map((d) => {
       const z = Math.abs(d.yi / d.se);
-      const p = 2 * (1 - normalCDF(z));
-      return { z, p };
-    }).filter((d) => d.p < 0.05);
-    const k = sig.length;
+      return { z, p: Math.max(2 * normalSF(z), TINY) };
+    });
+    const full = all.filter((d) => d.p < 0.05), half = full.filter((d) => d.p < 0.025);
+    const k = full.length, kHalf = half.length;
     const BIN_EDGES = [0, 0.01, 0.02, 0.03, 0.04, 0.05];
     const bins = BIN_EDGES.slice(0, 5).map((lo, i) => {
       const hi = BIN_EDGES[i + 1];
-      const count = sig.filter((d) => d.p >= lo && d.p < hi).length;
+      const count = full.filter((d) => d.p >= lo && d.p < hi).length;
       return { lo, hi, count, prop: k > 0 ? count / k : 0 };
     });
-    const POWER_33 = 0.33;
-    function power(lambda) {
-      return 1 - normalCDF(Z_95 - lambda) + normalCDF(-Z_95 - lambda);
-    }
-    const lambda33 = bisect((mid) => POWER_33 - power(mid), 0, 10);
-    function pp33CDF(p) {
-      if (p <= 0) return 0;
-      if (p >= 0.05) return 1;
-      const zp = normalQuantile(1 - p / 2);
-      return (1 - normalCDF(zp - lambda33) + normalCDF(-zp - lambda33)) / POWER_33;
-    }
-    const expected33 = BIN_EDGES.slice(0, 5).map((lo, i) => {
-      const hi = BIN_EDGES[i + 1];
-      return pp33CDF(hi) - pp33CDF(lo);
-    });
-    let rightSkewZ = NaN, rightSkewP = NaN;
-    if (k >= 1) {
-      const pp0 = sig.map((d) => d.p / 0.05);
-      const mean0 = pp0.reduce((acc, b) => acc + b, 0) / k;
-      rightSkewZ = (mean0 - 0.5) * Math.sqrt(12 * k);
-      rightSkewP = normalCDF(rightSkewZ);
-    }
-    let flatnessZ = NaN, flatnessP = NaN;
-    if (k >= 1) {
-      const pp33 = sig.map((d) => pp33CDF(d.p));
-      const mean33 = pp33.reduce((acc, b) => acc + b, 0) / k;
-      flatnessZ = (mean33 - 0.5) * Math.sqrt(12 * k);
-      flatnessP = 1 - normalCDF(flatnessZ);
-    }
-    let verdict;
-    if (k < 3) {
-      verdict = "insufficient";
-    } else if (rightSkewP < 0.05) {
-      verdict = "evidential";
-    } else if (flatnessP < 0.05) {
-      verdict = "no-evidential";
-    } else {
-      verdict = "inconclusive";
-    }
+    const cum33 = BIN_EDGES.map((p) => p === 0 ? 0 : powerAtP(p, NCP_33) / POWER_33);
+    const expected33 = cum33.slice(1).map((c, i) => c - cum33[i]);
+    const stouffer = (scores) => scores.length ? scores.reduce((a, b) => a + b, 0) / Math.sqrt(scores.length) : NaN;
+    const up33 = (d) => normalSF(d.z - NCP_33) + normalSF(d.z + NCP_33);
+    const rightSkewZ = stouffer(full.map((d) => normalQuantile(clampP(d.p / 0.05))));
+    const rightSkewHalfZ = stouffer(half.map((d) => normalQuantile(clampP(d.p / 0.025))));
+    const flatnessZ = stouffer(full.map((d) => -normalQuantile(clampP(up33(d) / POWER_33))));
+    const flatnessHalfZ = stouffer(half.map((d) => -normalQuantile(clampP(up33(d) / (POWER_33 * HALF_33)))));
+    const pOf = (Z) => isFinite(Z) ? normalSF(-Z) : NaN;
+    const rightSkewP = pOf(rightSkewZ), rightSkewHalfP = pOf(rightSkewHalfZ);
+    const flatnessP = pOf(flatnessZ), flatnessHalfP = pOf(flatnessHalfZ);
+    const rightSkewBinomP = k ? binomialCDF(k - kHalf, k, 0.5) : NaN;
+    const flatnessBinomP = k ? binomialCDF(kHalf, k, HALF_33) : NaN;
+    let verdict = "inconclusive";
+    if (k < 3) verdict = "insufficient";
+    else if (rightSkewHalfP < 0.05 || rightSkewHalfP < 0.1 && rightSkewP < 0.1) verdict = "evidential";
+    else if (flatnessP < 0.05 || flatnessHalfP < 0.1 && flatnessBinomP < 0.1) verdict = "no-evidential";
     return {
       k,
+      kHalf,
       bins,
       expected0: 0.2,
       expected33,
       rightSkewZ,
       rightSkewP,
+      rightSkewHalfZ,
+      rightSkewHalfP,
+      rightSkewBinomP,
       flatnessZ,
       flatnessP,
+      flatnessHalfZ,
+      flatnessHalfP,
+      flatnessBinomP,
       verdict
     };
   }
-  function pUniform(studies, m) {
-    const MIN_DENOM = 1e-10;
-    const sig = studies.filter((d) => isFinite(d.yi) && isFinite(d.se) && d.se > 0).map((d) => ({
-      z: Math.abs(d.yi / d.se),
-      // fold to upper tail
-      se: d.se
-    })).filter((d) => 2 * (1 - normalCDF(d.z)) < 0.05);
-    const k = sig.length;
-    const maxAbsYi = k > 0 ? Math.max(...sig.map((d) => d.z * d.se)) : 0;
-    const SEARCH_HI = Math.max(10, maxAbsYi * 2);
-    const SEARCH_LO = -SEARCH_HI;
-    function qi(z, se, delta) {
-      const lambda = delta / se;
-      const numer = 1 - normalCDF(z - lambda);
-      const denom = Math.max(1 - normalCDF(Z_95 - lambda), MIN_DENOM);
-      return numer / denom;
-    }
-    function sumQ(delta) {
-      return sig.reduce((acc, d) => acc + qi(d.z, d.se, delta), 0);
-    }
-    const sdUnif = k > 0 ? Math.sqrt(k / 12) : NaN;
-    const sq0 = k > 0 ? sumQ(0) : NaN;
-    const sqRE = k > 0 ? sumQ(isFinite(m?.RE) ? m.RE : 0) : NaN;
-    const Z_sig = k > 0 ? (sq0 - k / 2) / sdUnif : NaN;
-    const Z_bias = k > 0 ? (sqRE - k / 2) / sdUnif : NaN;
-    const p_sig = isFinite(Z_sig) ? normalCDF(Z_sig) : NaN;
-    const p_bias = isFinite(Z_bias) ? 1 - normalCDF(Z_bias) : NaN;
-    function bisectDelta(target) {
-      const lo0 = sumQ(SEARCH_LO);
-      const hi0 = sumQ(SEARCH_HI);
-      if (target < lo0 || target > hi0) return NaN;
-      return bisect((mid) => target - sumQ(mid), SEARCH_LO, SEARCH_HI);
-    }
-    let estimate = NaN, ciLow = NaN, ciHigh = NaN;
-    if (k >= 1) {
-      const half = k / 2;
-      const margin = Z_95 * sdUnif;
-      estimate = bisectDelta(half);
-      ciLow = bisectDelta(half - margin);
-      ciHigh = bisectDelta(half + margin);
-    }
-    return {
-      k,
-      estimate,
-      ciLow,
-      ciHigh,
-      Z_sig,
-      p_sig,
-      Z_bias,
-      p_bias,
-      significantEffect: k >= 3 && isFinite(p_sig) && p_sig < 0.05,
-      biasDetected: k >= 3 && isFinite(p_bias) && p_bias < 0.05
+  function conditionalP(z, c, lambda) {
+    const a = z - lambda, b = c - lambda;
+    return b <= 0 ? normalSF(a) / normalSF(b) : Math.exp(-(z - c) * (a + b) / 2) * normalMills(a) / normalMills(b);
+  }
+  function uniformSumLower(k) {
+    if (k > 100) return k / 2 - Z_CRIT * Math.sqrt(k / 12);
+    const cdf = (x) => {
+      const F = Array.from({ length: k + 1 }, (_, i) => x - i >= 0 ? 1 : 0);
+      for (let n = 1; n <= k; n++)
+        for (let i = 0; i <= k - n; i++) {
+          const u = x - i;
+          F[i] = u <= 0 ? 0 : u >= n ? 1 : (u * F[i] + (n - u) * F[i + 1]) / n;
+        }
+      return F[0];
     };
+    return bisect((x) => 0.025 - cdf(x), 0, k / 2);
+  }
+  function pUniform(studies) {
+    const all = studies.filter((d) => isFinite(d.yi) && isFinite(d.se) && d.se > 0);
+    const W = all.reduce((acc, d) => acc + 1 / d.se ** 2, 0);
+    const fe = all.reduce((acc, d) => acc + d.yi / d.se ** 2, 0) / W;
+    const direction = fe < 0 ? -1 : 1;
+    const significant = all.filter((d) => 2 * normalSF(Math.abs(d.yi / d.se)) < 0.05);
+    const used = significant.filter((d) => d.yi * direction > 0).map((d) => ({ z: Math.abs(d.yi / d.se), se: d.se }));
+    const k = used.length, kOpposite = significant.length - k;
+    const result = {
+      k,
+      kOpposite,
+      direction,
+      fe,
+      feSE: Math.sqrt(1 / W),
+      estimate: NaN,
+      ciLow: NaN,
+      ciHigh: NaN,
+      Z_sig: NaN,
+      p_sig: NaN,
+      Z_bias: NaN,
+      p_bias: NaN,
+      significantEffect: false,
+      biasDetected: false
+    };
+    if (k === 0) return result;
+    const sumQ = (delta) => used.reduce((acc, d) => acc + conditionalP(d.z, Z_CRIT, delta / d.se), 0);
+    const zStat = (delta) => (sumQ(delta) - k / 2) / Math.sqrt(k / 12);
+    const maxY = Math.max(...used.map((d) => d.z * d.se)), maxSE = Math.max(...used.map((d) => d.se));
+    function solve(target) {
+      let hi = maxY + maxSE, lo = -hi;
+      for (let i = 0; sumQ(hi) < target; i++) {
+        if (i > 60) return NaN;
+        hi *= 2;
+      }
+      for (let i = 0; sumQ(lo) > target; i++) {
+        if (i > 60) return NaN;
+        lo *= 2;
+      }
+      return bisect((delta) => target - sumQ(delta), lo, hi);
+    }
+    const cv = uniformSumLower(k);
+    const low = solve(cv), high = solve(k - cv);
+    result.estimate = direction * solve(k / 2);
+    result.ciLow = direction > 0 ? low : -high;
+    result.ciHigh = direction > 0 ? high : -low;
+    result.Z_sig = zStat(0);
+    result.p_sig = normalSF(-result.Z_sig);
+    result.Z_bias = zStat(fe * direction);
+    result.p_bias = normalSF(result.Z_bias);
+    result.significantEffect = k >= 3 && result.p_sig < 0.05;
+    result.biasDetected = k >= 3 && result.p_bias < 0.05;
+    return result;
   }
   function bfgs(f, x0, opts = {}) {
     const maxIter = opts.maxIter ?? 400;
@@ -3643,14 +3669,14 @@ var App = (() => {
     }
     return p;
   }
-  function selIntervalIdx(yi, se_i, cuts, sides) {
-    const pval = sides === 2 ? 2 * (1 - normalCDF(Math.abs(yi / se_i))) : 1 - normalCDF(yi / se_i);
+  function selIntervalIdx(yi2, se_i, cuts, sides) {
+    const pval = sides === 2 ? 2 * (1 - normalCDF(Math.abs(yi2 / se_i))) : 1 - normalCDF(yi2 / se_i);
     for (let j = 0; j < cuts.length; j++) {
       if (pval <= cuts[j]) return j;
     }
     return cuts.length - 1;
   }
-  function selectionLogLik(params, yi, vi, cuts, sides = 1) {
+  function selectionLogLik(params, yi2, vi, cuts, sides = 1) {
     const K = cuts.length;
     const mu = params[0];
     const tau2 = Math.exp(params[1]);
@@ -3659,15 +3685,15 @@ var App = (() => {
     for (let j = 1; j < K; j++) omega[j] = Math.exp(params[j + 1]);
     const zcuts = sides === 2 ? cuts.map((c) => normalQuantile(1 - c / 2)) : cuts.map((c) => normalQuantile(1 - c));
     let negLL = 0;
-    for (let i = 0; i < yi.length; i++) {
+    for (let i = 0; i < yi2.length; i++) {
       const se_i = Math.sqrt(vi[i]);
       const totalVar = vi[i] + tau2;
-      negLL += 0.5 * (Math.log(totalVar) + (yi[i] - mu) ** 2 / totalVar);
+      negLL += 0.5 * (Math.log(totalVar) + (yi2[i] - mu) ** 2 / totalVar);
       const probs = selIntervalProbs(mu, totalVar, se_i, zcuts, sides);
       let c_i = 0;
       for (let j = 0; j < K; j++) c_i += omega[j] * probs[j];
       if (c_i <= 0) return Infinity;
-      const j_i = selIntervalIdx(yi[i], se_i, cuts, sides);
+      const j_i = selIntervalIdx(yi2[i], se_i, cuts, sides);
       negLL -= Math.log(omega[j_i]);
       negLL += Math.log(c_i);
     }
@@ -3733,11 +3759,11 @@ var App = (() => {
     const valid = validStudies(studies);
     const k = valid.length;
     if (k < 4) return { error: "insufficient_k", k, minK: 4, weightFn };
-    const yi = valid.map((s) => s.yi);
+    const yi2 = valid.map((s) => s.yi);
     const vi = valid.map((s) => s.vi);
     const mUnsel = meta(valid, "ML");
     const logLikUnsel = logLik(valid, mUnsel.RE, mUnsel.tau2);
-    const pvals = yi.map((y, i) => {
+    const pvals = yi2.map((y, i) => {
       const se_i = Math.sqrt(vi[i]);
       const p = sides === 2 ? 2 * (1 - normalCDF(Math.abs(y) / se_i)) : 1 - normalCDF(y / se_i);
       return Math.max(pvalMin, Math.min(1 - pvalMin, p));
@@ -3749,7 +3775,7 @@ var App = (() => {
       let ll = 0;
       for (let i = 0; i < k; i++) {
         const totalVar = vi[i] + tau22;
-        ll += 0.5 * (Math.log(totalVar) + (yi[i] - mu2) ** 2 / totalVar);
+        ll += 0.5 * (Math.log(totalVar) + (yi2[i] - mu2) ** 2 / totalVar);
         const wi = w(pvals[i]);
         if (!(wi > 0)) return Infinity;
         ll -= Math.log(wi);
@@ -3965,7 +3991,7 @@ var App = (() => {
         converged: false
       };
     }
-    const yi = valid.map((s) => s.yi);
+    const yi2 = valid.map((s) => s.yi);
     const vi = valid.map((s) => s.vi);
     const mUnsel = meta(valid, "ML");
     const logLikUnsel = logLik(valid, mUnsel.RE, mUnsel.tau2);
@@ -3979,12 +4005,12 @@ var App = (() => {
     }
     const nPerInterval = new Array(K).fill(0);
     for (let i = 0; i < k; i++)
-      nPerInterval[selIntervalIdx(yi[i], Math.sqrt(vi[i]), cuts, sides)]++;
+      nPerInterval[selIntervalIdx(yi2[i], Math.sqrt(vi[i]), cuts, sides)]++;
     if (isFixed) {
       const fixedAlpha = fixedOmega.map((w) => Math.log(Math.max(w, 1e-15)));
       const f2 = (x) => selectionLogLik(
         [x[0], x[1], ...fixedAlpha.slice(1)],
-        yi,
+        yi2,
         vi,
         cuts,
         sides
@@ -4093,7 +4119,7 @@ var App = (() => {
     const f = (x) => {
       const fullAlpha = new Array(K).fill(0);
       for (let fi = 0; fi < nFree; fi++) fullAlpha[freeIdx[fi]] = x[fi + 2];
-      return selectionLogLik([x[0], x[1], ...fullAlpha.slice(1)], yi, vi, cuts, sides);
+      return selectionLogLik([x[0], x[1], ...fullAlpha.slice(1)], yi2, vi, cuts, sides);
     };
     const mu0 = mUnsel.RE;
     const rho0 = Math.log(Math.max(mUnsel.tau2, 1e-9));
@@ -4179,7 +4205,7 @@ var App = (() => {
       fixed: false
     };
   }
-  var SEL_CUTS_ONE_SIDED, SELECTION_PRESETS, _SQRT_PI, SEL_MAX_LOG_SHAPE;
+  var TINY, clampP, powerAtP, POWER_33, NCP_33, HALF_33, Z_CRIT, SEL_CUTS_ONE_SIDED, SELECTION_PRESETS, _SQRT_PI, SEL_MAX_LOG_SHAPE;
   var init_selection = __esm({
     "js/stats/selection.js"() {
       init_analysis();
@@ -4187,6 +4213,16 @@ var App = (() => {
       init_utils();
       init_constants();
       init_quadrature();
+      TINY = 22e-17;
+      clampP = (p) => Math.min(Math.max(p, TINY), 1 - TINY);
+      powerAtP = (p, ncp) => {
+        const zp = -normalQuantile(p / 2);
+        return normalSF(zp - ncp) + normalSF(zp + ncp);
+      };
+      POWER_33 = 1 / 3;
+      NCP_33 = bisect((ncp) => POWER_33 - powerAtP(0.05, ncp), 0, 10);
+      HALF_33 = powerAtP(0.025, NCP_33) / POWER_33;
+      Z_CRIT = -normalQuantile(0.025);
       SEL_CUTS_ONE_SIDED = [0.025, 0.05, 0.1, 0.25, 0.5, 1];
       SELECTION_PRESETS = {
         // ---- One-sided ----
@@ -4450,14 +4486,14 @@ var App = (() => {
   function quadForm(A, x) {
     return dot(x, A.map((row) => dot(row, x)));
   }
-  function tau2_metaReg(yi, vi, X, method = "REML", tol = REML_TOL, maxIter = 100) {
+  function tau2_metaReg(yi2, vi, X, method = "REML", tol = REML_TOL, maxIter = 100) {
     const k = vi.length, p = X[0].length, df = k - p;
     if (df <= 0) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter };
     const fitW = (w) => {
-      const { beta, vcov, rankDeficient } = wlsCholesky(X, yi, w);
+      const { beta, vcov, rankDeficient } = wlsCholesky(X, yi2, w);
       if (rankDeficient) return null;
       return {
-        e: yi.map((y, i) => y - dot(X[i], beta)),
+        e: yi2.map((y, i) => y - dot(X[i], beta)),
         h: X.map((xi, i) => w[i] * quadForm(vcov, xi)),
         W: w.reduce((s, v) => s + v, 0),
         vcov
@@ -4487,7 +4523,7 @@ var App = (() => {
       case "HE":
         return oneShot(tau2Core_HE(vi, uwFitFn, df));
       case "SJ":
-        return tau2Core_SJ(vi, yi, reFitFn, df);
+        return tau2Core_SJ(vi, yi2, reFitFn, df);
       case "SQGENQ": {
         const a = vi.map((v) => Math.sqrt(1 / v));
         return oneShot(tau2Core_GENQ(vi, a, fitW(a)));
@@ -4515,7 +4551,7 @@ var App = (() => {
     const rows = valid.filter((_, i) => validMask[i]);
     const Xf = X.filter((_, i) => validMask[i]);
     const kf = rows.length;
-    const yi = rows.map((s) => s.yi);
+    const yi2 = rows.map((s) => s.yi);
     const vi = rows.map((s) => s.vi);
     const empty = {
       beta: Array(p).fill(NaN),
@@ -4544,17 +4580,17 @@ var App = (() => {
       error: "Collinear moderators"
     };
     if (kf < p + 1) return { ...empty, rankDeficientCause: "insufficient_k", error: "Insufficient studies for regression" };
-    const tau2Res = tau2_metaReg(yi, vi, Xf, method);
+    const tau2Res = tau2_metaReg(yi2, vi, Xf, method);
     const tau2 = tau2Res.tau2;
     const X0 = Xf.map(() => [1]);
-    const tau2_0 = p > 1 ? tau2_metaReg(yi, vi, X0, method).tau2 : tau2;
+    const tau2_0 = p > 1 ? tau2_metaReg(yi2, vi, X0, method).tau2 : tau2;
     const R2 = p > 1 && tau2_0 > 0 ? Math.max(0, (tau2_0 - tau2) / tau2_0) : NaN;
     const w = vi.map((v) => 1 / (v + tau2));
-    const { beta, vcov, rankDeficient } = wls(Xf, yi, w);
+    const { beta, vcov, rankDeficient } = wls(Xf, yi2, w);
     if (rankDeficient) return { ...empty, rankDeficient: true };
     const w0 = vi.map((v) => 1 / v);
-    const { beta: betaFE, vcov: vcov0, rankDeficient: rd0 } = wls(Xf, yi, w0);
-    const QE = !rd0 ? yi.reduce((acc, y, i) => {
+    const { beta: betaFE, vcov: vcov0, rankDeficient: rd0 } = wls(Xf, yi2, w0);
+    const QE = !rd0 ? yi2.reduce((acc, y, i) => {
       const e = y - dot(Xf[i], betaFE);
       return acc + w0[i] * e * e;
     }, 0) : NaN;
@@ -4568,27 +4604,27 @@ var App = (() => {
     const useKH = ciMethod === "KH" && kf > p && QEdf > 0;
     let s2 = 1;
     if (useKH) {
-      const rssRE = yi.reduce((acc, y, i) => {
+      const rssRE = yi2.reduce((acc, y, i) => {
         const e = y - dot(Xf[i], beta);
         return acc + w[i] * e * e;
       }, 0);
       s2 = Math.max(1, rssRE / QEdf);
     }
-    let se, crit, zval, pval, ci, dist;
+    let se2, crit, zval, pval, ci, dist;
     if (useKH) {
-      se = diagSE(vcov, s2);
+      se2 = diagSE(vcov, s2);
       crit = tCritical(QEdf, alpha);
       dist = "t";
-      zval = beta.map((b, j) => b / se[j]);
+      zval = beta.map((b, j) => b / se2[j]);
       pval = zval.map((t) => 2 * tCDF(-Math.abs(t), QEdf));
-      ci = beta.map((b, j) => [b - crit * se[j], b + crit * se[j]]);
+      ci = beta.map((b, j) => [b - crit * se2[j], b + crit * se2[j]]);
     } else {
-      se = diagSE(vcov);
+      se2 = diagSE(vcov);
       crit = normalQuantile(1 - alpha / 2);
       dist = "z";
-      zval = beta.map((b, j) => b / se[j]);
+      zval = beta.map((b, j) => b / se2[j]);
       pval = zval.map((z) => 2 * (1 - normalCDF(Math.abs(z))));
-      ci = beta.map((b, j) => [b - crit * se[j], b + crit * se[j]]);
+      ci = beta.map((b, j) => [b - crit * se2[j], b + crit * se2[j]]);
     }
     let QM = NaN, QMdf = p - 1, QMp = NaN;
     if (p > 1) {
@@ -4651,12 +4687,12 @@ var App = (() => {
     }
     const maxVIF = vif.slice(1).reduce((mx, v) => isFinite(v) && v > mx ? v : mx, 0);
     const fitted = Xf.map((xi) => dot(xi, beta));
-    const eRE = yi.map((y, i) => y - fitted[i]);
+    const eRE = yi2.map((y, i) => y - fitted[i]);
     const stdResiduals = eRE.map((ei, i) => ei / Math.sqrt(vi[i] + tau2));
     let robustSE, robustZ, robustP, robustCi, robustDf, robustC, robustError, allSingletons;
     if (rows.some((s) => s.cluster?.trim())) {
       const clusters = resolveClusterIds(rows);
-      const rob = robustWlsResult(Xf, w, yi, beta, clusters);
+      const rob = robustWlsResult(Xf, w, yi2, beta, clusters);
       if (!rob.error) {
         robustSE = rob.robustSE;
         robustZ = rob.robustZ;
@@ -4672,23 +4708,23 @@ var App = (() => {
     let LL_ML = 0;
     for (let i = 0; i < kf; i++) {
       const v = vi[i] + tau2;
-      LL_ML -= 0.5 * (Math.log(2 * Math.PI) + Math.log(v) + (yi[i] - fitted[i]) ** 2 / v);
+      LL_ML -= 0.5 * (Math.log(2 * Math.PI) + Math.log(v) + (yi2[i] - fitted[i]) ** 2 / v);
     }
     {
       const _llAt = (X_, t2) => {
         const w_ = vi.map((v) => 1 / (v + t2));
-        const { beta: b_, rankDeficient: rd_ } = wls(X_, yi, w_);
+        const { beta: b_, rankDeficient: rd_ } = wls(X_, yi2, w_);
         if (rd_ || !b_) return NaN;
         let ll = 0;
         for (let i = 0; i < kf; i++) {
           const v = vi[i] + t2;
           const fit = X_[i].reduce((acc, x, c) => acc + x * b_[c], 0);
-          ll -= 0.5 * (Math.log(2 * Math.PI) + Math.log(v) + (yi[i] - fit) ** 2 / v);
+          ll -= 0.5 * (Math.log(2 * Math.PI) + Math.log(v) + (yi2[i] - fit) ** 2 / v);
         }
         return ll;
       };
       const _mlFit = (X_) => {
-        const t2_opt = Math.max(0, tau2_metaReg(yi, vi, X_, "ML").tau2);
+        const t2_opt = Math.max(0, tau2_metaReg(yi2, vi, X_, "ML").tau2);
         const ll_opt = _llAt(X_, t2_opt);
         if (t2_opt === 0) return ll_opt;
         const ll_bnd = _llAt(X_, 0);
@@ -4726,7 +4762,7 @@ var App = (() => {
     const BIC = -2 * LL + npar * Math.log(kBIC);
     return {
       beta,
-      se,
+      se: se2,
       zval,
       pval,
       ci,
@@ -4763,7 +4799,7 @@ var App = (() => {
       // exact set used in the fit (for bubble plot)
       Xf,
       // filtered design matrix (k×p) — used by permutation worker
-      yi,
+      yi: yi2,
       vi,
       // pass through for display
       // Model-fit indices
@@ -4797,11 +4833,11 @@ var App = (() => {
     const { beta, vcov, crit, dist, QEdf } = reg;
     const est = dot(L, beta);
     const varEst = quadForm(vcov, L);
-    const se = Math.sqrt(Math.max(0, varEst));
-    const stat = se > 0 ? est / se : NaN;
+    const se2 = Math.sqrt(Math.max(0, varEst));
+    const stat = se2 > 0 ? est / se2 : NaN;
     const p = !isFinite(stat) ? NaN : dist === "t" ? 2 * tCDF(-Math.abs(stat), QEdf) : 2 * (1 - normalCDF(Math.abs(stat)));
-    const ci = [est - crit * se, est + crit * se];
-    return { est, se, stat, p, ci };
+    const ci = [est - crit * se2, est + crit * se2];
+    return { est, se: se2, stat, p, ci };
   }
   function adjustPvals(pvals, method) {
     const m = pvals.length;
@@ -4842,7 +4878,7 @@ var App = (() => {
     const Xloc = locDM.X.filter((_, i) => validMask[i]);
     const Zscale = scaleDM.X.filter((_, i) => validMask[i]);
     const kf = rows.length;
-    const yi = rows.map((s) => s.yi);
+    const yi2 = rows.map((s) => s.yi);
     const vi = rows.map((s) => s.vi);
     const p = locDM.p;
     const q = scaleDM.p;
@@ -4885,16 +4921,16 @@ var App = (() => {
       rankDeficient: true,
       converged: false,
       studiesUsed: rows,
-      yi,
+      yi: yi2,
       vi
     };
     if (kf < p + q) return { ...emptyResult, rankDeficientCause: "insufficient_k" };
     function profileAt(gamma) {
       const tau2_i2 = Zscale.map((z) => Math.max(MIN_VAR, Math.exp(dot(z, gamma))));
       const w2 = vi.map((v, i) => 1 / (v + tau2_i2[i]));
-      const { beta: beta2, rankDeficient } = wls(Xloc, yi, w2);
+      const { beta: beta2, rankDeficient } = wls(Xloc, yi2, w2);
       if (rankDeficient) return null;
-      const resid2 = yi.map((y, i) => y - dot(Xloc[i], beta2));
+      const resid2 = yi2.map((y, i) => y - dot(Xloc[i], beta2));
       const LL2 = -0.5 * resid2.reduce((acc, e, i) => {
         return acc + Math.log(vi[i] + tau2_i2[i]) + e * e * w2[i];
       }, 0);
@@ -4912,7 +4948,7 @@ var App = (() => {
     const pr = profileAt(gamma_hat);
     if (!pr) return emptyResult;
     const { beta, tau2_i, w, resid, LL } = pr;
-    const { vcov: vcov_beta, rankDeficient: rdBeta } = wls(Xloc, yi, w);
+    const { vcov: vcov_beta, rankDeficient: rdBeta } = wls(Xloc, yi2, w);
     if (rdBeta) return emptyResult;
     const H_gamma = numericalHessian(negLL, gamma_hat);
     const vcov_gamma_raw = matInverse(H_gamma);
@@ -4928,8 +4964,8 @@ var App = (() => {
     const pval_gamma = zval_gamma.map((z) => 2 * (1 - normalCDF(Math.abs(z))));
     const ci_gamma = gamma_hat.map((g, j) => [g - crit * se_gamma[j], g + crit * se_gamma[j]]);
     const w0 = vi.map((v) => 1 / v);
-    const { beta: betaFE, rankDeficient: rdFE } = wls(Xloc, yi, w0);
-    const QE = !rdFE ? yi.reduce((acc, y, i) => {
+    const { beta: betaFE, rankDeficient: rdFE } = wls(Xloc, yi2, w0);
+    const QE = !rdFE ? yi2.reduce((acc, y, i) => {
       const e = y - dot(Xloc[i], betaFE);
       return acc + w0[i] * e * e;
     }, 0) : NaN;
@@ -4962,9 +4998,9 @@ var App = (() => {
       let negLL0_fn = function(g1) {
         const tau2_0 = Math.exp(g1[0]);
         const w_0 = vi.map((v) => 1 / (v + tau2_0));
-        const { beta: b0, rankDeficient: rd0 } = wls(Xloc, yi, w_0);
+        const { beta: b0, rankDeficient: rd0 } = wls(Xloc, yi2, w_0);
         if (rd0) return 1e10;
-        const e0 = yi.map((y, i) => y - dot(Xloc[i], b0));
+        const e0 = yi2.map((y, i) => y - dot(Xloc[i], b0));
         return 0.5 * e0.reduce((acc, e, i) => acc + Math.log(vi[i] + tau2_0) + e * e * w_0[i], 0);
       };
       const opt0 = bfgs(negLL0_fn, [gamma_hat[0]], { maxIter: 600, gtol: 1e-7 });
@@ -4973,7 +5009,7 @@ var App = (() => {
       LRp = LRchi2 > 0 ? 1 - chiSquareCDF(LRchi2, LRdf) : 1;
     }
     const tau2_mean = tau2_i.reduce((s, t) => s + t, 0) / kf;
-    const { vcov: vcov_FE } = !rdFE ? wls(Xloc, yi, w0) : { vcov: null };
+    const { vcov: vcov_FE } = !rdFE ? wls(Xloc, yi2, w0) : { vcov: null };
     const I2 = !rdFE && QEdf > 0 && vcov_FE ? (() => {
       const c = w0.reduce((acc, wi, i) => acc + wi * (1 - wi * quadForm(vcov_FE, Xloc[i])), 0);
       if (c <= 0) return 0;
@@ -5006,7 +5042,7 @@ var App = (() => {
       return { name: key, colIdxs, QM: QMchi, QMdf: df, QMp: 1 - chiSquareCDF(QMchi, df) };
     });
     const fitted = rows.map((_, i) => dot(Xloc[i], beta));
-    const residuals = yi.map((y, i) => y - fitted[i]);
+    const residuals = yi2.map((y, i) => y - fitted[i]);
     return {
       beta,
       se_beta,
@@ -5059,7 +5095,7 @@ var App = (() => {
       studiesUsed: rows,
       fitted,
       residuals,
-      yi,
+      yi: yi2,
       vi,
       labels: rows.map((s) => s.label || ""),
       crit,
@@ -5199,8 +5235,8 @@ var App = (() => {
       const p_i = isFinite(t_i) ? 2 * tCDF(-Math.abs(t_i), df) : NaN;
       return { name, est: est_i, se: se_i, ci: [est_i - crit * se_i, est_i + crit * se_i], t: t_i, p: p_i };
     });
-    const { est, se, ci, t, p: pval } = coefs[0];
-    return { est, se, ci, t, p: pval, df, coefs, kCluster: m, k, omega2, tau2 };
+    const { est, se: se2, ci, t, p: pval } = coefs[0];
+    return { est, se: se2, ci, t, p: pval, df, coefs, kCluster: m, k, omega2, tau2 };
   }
   function rvePooled(studies, opts = {}) {
     const rho = opts.rho ?? 0.8;
@@ -5288,8 +5324,8 @@ var App = (() => {
       const p_i = isFinite(t_i) ? 2 * tCDF(-Math.abs(t_i), df) : NaN;
       return { name, est: est_i, se: se_i, ci: [est_i - crit * se_i, est_i + crit * se_i], t: t_i, p: p_i };
     });
-    const { est, se, ci, t, p: pval } = coefs[0];
-    return { est, se, ci, t, p: pval, df, coefs, rho, kCluster: m, k };
+    const { est, se: se2, ci, t, p: pval } = coefs[0];
+    return { est, se: se2, ci, t, p: pval, df, coefs, rho, kCluster: m, k };
   }
   function meta3level(studies, opts = {}) {
     const method = opts.method ?? "REML";
@@ -5387,10 +5423,10 @@ var App = (() => {
       Wmu += Wyi / denom;
     }
     const mu = Wmu / W;
-    const se = 1 / Math.sqrt(Math.max(MIN_VAR, W));
+    const se2 = 1 / Math.sqrt(Math.max(MIN_VAR, W));
     const zcrit = normalQuantile(1 - alpha / 2);
-    const ci = [mu - zcrit * se, mu + zcrit * se];
-    const zval = se > 0 ? mu / se : NaN;
+    const ci = [mu - zcrit * se2, mu + zcrit * se2];
+    const zval = se2 > 0 ? mu / se2 : NaN;
     const pval = isFinite(zval) ? 2 * (1 - normalCDF(Math.abs(zval))) : NaN;
     const Q = Q0;
     const vi_typ = 1 / W0;
@@ -5402,7 +5438,7 @@ var App = (() => {
     const logLikFull = logLik2 - kAdj / 2 * Math.log(2 * Math.PI);
     return {
       mu,
-      se,
+      se: se2,
       ci,
       z: zval,
       p: pval,
@@ -5488,9 +5524,9 @@ var App = (() => {
         W += w;
         W2 += w * w;
       }
-      for (const { yi, vi } of obs) Wmu += yi / Math.max(vi, MIN_VAR);
+      for (const { yi: yi2, vi } of obs) Wmu += yi2 / Math.max(vi, MIN_VAR);
       const muFE = Wmu / W;
-      const Q = obs.reduce((a, { yi, vi }) => a + (yi - muFE) ** 2 / Math.max(vi, MIN_VAR), 0);
+      const Q = obs.reduce((a, { yi: yi2, vi }) => a + (yi2 - muFE) ** 2 / Math.max(vi, MIN_VAR), 0);
       const c = W - W2 / W;
       const t = c > 0 ? Math.max(0, (Q - (obs.length - 1)) / c) : 0;
       return Math.max(MIN_VAR, t > 0 ? t : 0.01);
@@ -5741,18 +5777,18 @@ var App = (() => {
     const XOXinv = matInverse(XOX);
     if (XOXinv === null) return mvErr("Singular information matrix X'\u03A9\u207B\xB9X at converged parameters");
     const beta = XOXinv.map((row) => row.reduce((s, v, j) => s + v * XOy[j], 0));
-    const se = diagSE(XOXinv);
+    const se2 = diagSE(XOXinv);
     const df_residual = n - q_total;
-    const z = beta.map((b, j) => se[j] > 0 ? b / se[j] : NaN);
+    const z = beta.map((b, j) => se2[j] > 0 ? b / se2[j] : NaN);
     let crit, ci, pval, dist;
     if (ciMethod === "t" && df_residual > 0) {
       crit = tCritical(df_residual, alpha);
-      ci = beta.map((b, j) => [b - crit * se[j], b + crit * se[j]]);
+      ci = beta.map((b, j) => [b - crit * se2[j], b + crit * se2[j]]);
       pval = z.map((zi) => isFinite(zi) ? 2 * tCDF(-Math.abs(zi), df_residual) : NaN);
       dist = "t";
     } else {
       crit = normalQuantile(1 - alpha / 2);
-      ci = beta.map((b, j) => [b - crit * se[j], b + crit * se[j]]);
+      ci = beta.map((b, j) => [b - crit * se2[j], b + crit * se2[j]]);
       pval = z.map((zi) => isFinite(zi) ? 2 * (1 - normalCDF(Math.abs(zi))) : NaN);
       dist = "z";
     }
@@ -5841,7 +5877,7 @@ var App = (() => {
     return {
       // Fixed effects (one entry per outcome, same order as V.outcomeIds)
       beta,
-      se,
+      se: se2,
       ci,
       z,
       pval,
@@ -5995,20 +6031,20 @@ var App = (() => {
     }
     if (!isFinite(est) || !isFinite(varEst) || varEst <= 0)
       return mhErr("M-H estimate is not finite \u2014 check for degenerate cell counts.");
-    const se = Math.sqrt(varEst);
+    const se2 = Math.sqrt(varEst);
     const df = k - 1;
     let Q = 0;
     for (const s of studies) Q += (s.yi - est) ** 2 / Math.max(s.vi, MIN_VAR);
     const I2 = df > 0 && Q > 0 ? Math.max(0, Math.min(100, (Q - df) / Q * 100)) : 0;
     const hetCI = heterogeneityCIs(studies, 0);
-    const stat = est / se;
+    const stat = est / se2;
     const pval = 2 * (1 - normalCDF(Math.abs(stat)));
     const mhCrit = normalQuantile(1 - alpha / 2);
     return {
       FE: est,
-      seFE: se,
-      ciLow: est - mhCrit * se,
-      ciHigh: est + mhCrit * se,
+      seFE: se2,
+      ciLow: est - mhCrit * se2,
+      ciHigh: est + mhCrit * se2,
       RE: NaN,
       seRE: NaN,
       tau2: NaN,
@@ -6072,19 +6108,19 @@ var App = (() => {
     const varEst = 1 / sumV;
     if (!isFinite(est) || varEst <= 0)
       return petoErr("Peto OR estimate is not finite \u2014 check for degenerate cell counts.");
-    const se = Math.sqrt(varEst);
+    const se2 = Math.sqrt(varEst);
     const df = k - 1;
     let Q = sumOmE2V - sumOmE * sumOmE / sumV;
     const I2 = df > 0 && Q > 0 ? Math.max(0, Math.min(100, (Q - df) / Q * 100)) : 0;
     const hetCI = heterogeneityCIs(studies, 0);
-    const stat = est / se;
+    const stat = est / se2;
     const pval = 2 * (1 - normalCDF(Math.abs(stat)));
     const petoCrit = normalQuantile(1 - alpha / 2);
     return {
       FE: est,
-      seFE: se,
-      ciLow: est - petoCrit * se,
-      ciHigh: est + petoCrit * se,
+      seFE: se2,
+      ciLow: est - petoCrit * se2,
+      ciHigh: est + petoCrit * se2,
       RE: NaN,
       seRE: NaN,
       tau2: NaN,
@@ -6131,10 +6167,10 @@ var App = (() => {
       rss += (Z[i] - (intercept + slope * X[i])) ** 2;
     }
     const df = k - 2;
-    const se = Math.sqrt(rss / df) * Math.sqrt(1 / k + meanX * meanX / den);
-    const t = intercept / se;
+    const se2 = Math.sqrt(rss / df) * Math.sqrt(1 / k + meanX * meanX / den);
+    const t = intercept / se2;
     const p = 2 * tCDF(-Math.abs(t), df);
-    const result = { intercept, slope, se, t, df, p, interceptSE: se, interceptT: t, interceptP: p };
+    const result = { intercept, slope, se: se2, t, df, p, interceptSE: se2, interceptT: t, interceptP: p };
     if (studies.some((s) => s.cluster?.trim())) {
       const clusters = resolveClusterIds(studies);
       const X2d = studies.map((_, i) => [1, X[i]]);
@@ -6380,10 +6416,10 @@ var App = (() => {
       const n2 = c + d;
       const p1 = a / n1;
       const p2 = c / n2;
-      const se = Math.sqrt(1 / (4 * n1) + 1 / (4 * n2));
+      const se2 = Math.sqrt(1 / (4 * n1) + 1 / (4 * n2));
       const y = Math.asin(Math.sqrt(p1)) - Math.asin(Math.sqrt(p2));
-      ys.push(y / se);
-      xs.push(1 / se);
+      ys.push(y / se2);
+      xs.push(1 / se2);
     }
     const X = xs.map((x) => [1, x]);
     const ws = xs.map(() => 1);
@@ -6409,18 +6445,18 @@ var App = (() => {
     const valid = validStudies(studies);
     const k = valid.length;
     if (k < 3) return { error: "k < 3" };
-    const yi = valid.map((s) => s.yi);
+    const yi2 = valid.map((s) => s.yi);
     const vi = valid.map((s) => s.vi);
     const wi = vi.map((v) => 1 / v);
     const W1 = wi.reduce((s, w) => s + w, 0);
     const W2 = wi.reduce((s, w) => s + w * w, 0) / W1;
     const W3 = wi.reduce((s, w) => s + w * w * w, 0) / W1;
     const W4 = wi.reduce((s, w) => s + w * w * w * w, 0) / W1;
-    const beta = yi.reduce((s, y, i) => s + wi[i] * y, 0) / W1;
-    const Q = yi.reduce((s, y, i) => s + wi[i] * (y - beta) ** 2, 0);
+    const beta = yi2.reduce((s, y, i) => s + wi[i] * y, 0) / W1;
+    const Q = yi2.reduce((s, y, i) => s + wi[i] * (y - beta) ** 2, 0);
     const tau2 = Math.max(0, (Q - (k - 1)) / (W1 - W2));
     const vb = (tau2 * W2 + 1) / W1;
-    const se = Math.sqrt(vb);
+    const se2 = Math.sqrt(vb);
     const VR = 1 + tau2 * W2;
     const SDR = Math.sqrt(VR);
     const EQ = (r) => k - 1 + tau2 * (W1 - W2) + tau2 ** 2 * (1 / VR ** 2 * r * r - 1 / VR) * (W3 - W2 ** 2);
@@ -6483,8 +6519,8 @@ var App = (() => {
     const u0 = SDR * t0;
     return {
       beta,
-      se,
-      ci: [beta - u0 * se, beta + u0 * se],
+      se: se2,
+      ci: [beta - u0 * se2, beta + u0 * se2],
       tau2,
       t0,
       u0,
@@ -6499,8 +6535,8 @@ var App = (() => {
     const theta = m.RE;
     const z025 = normalQuantile(0.975);
     const powers = valid.map((s) => {
-      const se = Math.sqrt(s.vi);
-      const ncp = Math.abs(theta) / se;
+      const se2 = Math.sqrt(s.vi);
+      const ncp = Math.abs(theta) / se2;
       return normalCDF(ncp - z025) + normalCDF(-z025 - ncp);
     });
     const sig = valid.map((s) => Math.abs(s.yi / Math.sqrt(s.vi)) > z025);
@@ -6541,11 +6577,11 @@ var App = (() => {
     const subset = fallback ? valid : adequate;
     const Wa = subset.reduce((s, d) => s + 1 / d.vi, 0);
     const waap = subset.reduce((s, d) => s + d.yi / d.vi, 0) / Wa;
-    const se = Math.sqrt(1 / Wa);
-    const z = waap / se;
+    const se2 = Math.sqrt(1 / Wa);
+    const z = waap / se2;
     const p = 2 * (1 - normalCDF(Math.abs(z)));
-    const ci = [waap - z025 * se, waap + z025 * se];
-    return { estimate: waap, se, ci, z, p, k, kAdequate, wlsEstimate: wlsEst, fallback };
+    const ci = [waap - z025 * se2, waap + z025 * se2];
+    return { estimate: waap, se: se2, ci, z, p, k, kAdequate, wlsEstimate: wlsEst, fallback };
   }
   var init_pubbias = __esm({
     "js/stats/pubbias.js"() {
@@ -7022,7 +7058,7 @@ var App = (() => {
   }
   function robustWlsResult(X, w, y, beta, clusterIds) {
     const k = y.length;
-    const residuals = y.map((yi, i) => yi - X[i].reduce((acc, xij, j) => acc + xij * beta[j], 0));
+    const residuals = y.map((yi2, i) => yi2 - X[i].reduce((acc, xij, j) => acc + xij * beta[j], 0));
     const rob = sandwichVar(X, w, residuals, clusterIds);
     if (rob.error) return { error: rob.error };
     const useT = rob.df < 30;
@@ -7347,7 +7383,7 @@ var App = (() => {
       const k0Prev = k0;
       const yiTrim = yiSorted.slice(0, k - k0);
       const viTrim = viSorted.slice(0, k - k0);
-      const trimStudies = yiTrim.map((yi, i) => ({ yi, vi: viTrim[i] }));
+      const trimStudies = yiTrim.map((yi2, i) => ({ yi: yi2, vi: viTrim[i] }));
       const m = meta(trimStudies, method, "normal", 0.05, tau2Warm);
       if (!isFinite(m.RE)) break;
       tau2Warm = m.tau2;
@@ -7398,8 +7434,8 @@ var App = (() => {
       filled: toFill.map((orig) => {
         const origFlipped = flip * orig.yi;
         const filledFlipped = 2 * center - origFlipped;
-        const yi = flip * filledFlipped;
-        return { ...orig, yi, md: yi, label: orig.label + " (filled)", filled: true };
+        const yi2 = flip * filledFlipped;
+        return { ...orig, yi: yi2, md: yi2, label: orig.label + " (filled)", filled: true };
       }),
       convergence
     };
@@ -8254,9 +8290,9 @@ var App = (() => {
     const seMin = d3.min(studies, (d) => d.se);
     const seMax = d3.max(studies, (d) => d.se);
     if (seMin === seMax) return;
-    const lineData = d3.range(seMin, seMax, (seMax - seMin) / 50).map((se) => ({
-      yi_hat: egger.intercept * se + egger.slope,
-      se
+    const lineData = d3.range(seMin, seMax, (seMax - seMin) / 50).map((se2) => ({
+      yi_hat: egger.intercept * se2 + egger.slope,
+      se: se2
     }));
     const eggerDash = T.useBwShapes ? BW_DASHES[2] : "4,2";
     svg.append("path").datum(lineData).attr("fill", "none").attr("stroke", T.colorError).attr("stroke-width", 2).attr("stroke-dasharray", eggerDash).attr("clip-path", `url(#${clipId})`).attr("d", d3.line().x((d) => x(d.yi_hat)).y((d) => y(d.se)));
@@ -8270,12 +8306,12 @@ var App = (() => {
     const petColor = T.colorWarning;
     const peeseColor = T.colorSuccess;
     if (isFinite(fat.intercept) && isFinite(fat.slope)) {
-      const lineData = pts.map((se) => ({ yi_hat: fat.intercept + fat.slope * se, se }));
+      const lineData = pts.map((se2) => ({ yi_hat: fat.intercept + fat.slope * se2, se: se2 }));
       const fatDash = T.useBwShapes && usePeese ? BW_DASHES[1] : usePeese ? "3,3" : "none";
       svg.append("path").datum(lineData).attr("fill", "none").attr("stroke", petColor).attr("stroke-width", usePeese ? 1.5 : 2).attr("stroke-dasharray", fatDash).attr("opacity", usePeese ? 0.55 : 1).attr("clip-path", `url(#${clipId})`).attr("d", d3.line().x((d) => x(d.yi_hat)).y((d) => y(d.se)));
     }
     if (isFinite(peese.intercept) && isFinite(peese.slope)) {
-      const curveData = pts.map((se) => ({ yi_hat: peese.intercept + peese.slope * se * se, se }));
+      const curveData = pts.map((se2) => ({ yi_hat: peese.intercept + peese.slope * se2 * se2, se: se2 }));
       const peeseDash = T.useBwShapes && !usePeese ? BW_DASHES[3] : usePeese ? "none" : "3,3";
       svg.append("path").datum(curveData).attr("fill", "none").attr("stroke", peeseColor).attr("stroke-width", usePeese ? 2 : 1.5).attr("stroke-dasharray", peeseDash).attr("opacity", usePeese ? 1 : 0.55).attr("clip-path", `url(#${clipId})`).attr("d", d3.line().x((d) => x(d.yi_hat)).y((d) => y(d.se)));
     }
@@ -9906,10 +9942,10 @@ var App = (() => {
     }
     svg.style("font-family", T.fontFamily);
     const pts = valid.map((s) => {
-      const se = Math.sqrt(s.vi);
-      const xi = 1 / se;
-      const yi = s.yi / se;
-      return { xi, yi, label: s.label || "", se, raw: s.yi };
+      const se2 = Math.sqrt(s.vi);
+      const xi = 1 / se2;
+      const yi2 = s.yi / se2;
+      return { xi, yi: yi2, label: s.label || "", se: se2, raw: s.yi };
     });
     const theta = m.FE;
     const isTransformed = profile && profile.isTransformedScale;
@@ -10040,8 +10076,8 @@ var App = (() => {
       return ((t ^ t >>> 14) >>> 0) / 4294967296;
     };
   }
-  function goshCompute(yi, vi, opts = {}) {
-    const k = yi.length;
+  function goshCompute(yi2, vi, opts = {}) {
+    const k = yi2.length;
     if (k !== vi.length)
       return { error: "yi and vi must have the same length" };
     if (k < 2)
@@ -10056,8 +10092,8 @@ var App = (() => {
     for (let i = 0; i < k; i++) {
       const w = vi[i] > 0 ? 1 / vi[i] : 0;
       wi[i] = w;
-      yiwi[i] = yi[i] * w;
-      yi2wi[i] = yi[i] * yi[i] * w;
+      yiwi[i] = yi2[i] * w;
+      yi2wi[i] = yi2[i] * yi2[i] * w;
     }
     const N = 2 ** k - 1;
     const sampled = k > GOSH_MAX_ENUM_K;
@@ -10146,33 +10182,33 @@ var App = (() => {
     }
     return result;
   }
-  function buildFeFit0(X, yi, vi) {
+  function buildFeFit0(X, yi2, vi) {
     return function() {
       const w0 = vi.map((v) => 1 / v);
-      const { beta, vcov: V, rankDeficient: rd } = wlsCholesky(X, yi, w0);
+      const { beta, vcov: V, rankDeficient: rd } = wlsCholesky(X, yi2, w0);
       if (rd) return null;
-      const e = yi.map((y, i) => y - X[i].reduce((a, xi, j) => a + xi * beta[j], 0));
+      const e = yi2.map((y, i) => y - X[i].reduce((a, xi, j) => a + xi * beta[j], 0));
       const h = vi.map((v, i) => 1 / v * quadForm2(V, X[i]));
       const W = w0.reduce((s, wi) => s + wi, 0);
       return { e, h, W };
     };
   }
-  function buildReFitFn(X, yi, vi) {
+  function buildReFitFn(X, yi2, vi) {
     return function(tau2) {
       const w = vi.map((v) => 1 / (v + tau2));
-      const { beta, vcov: V, rankDeficient: rd } = wlsCholesky(X, yi, w);
+      const { beta, vcov: V, rankDeficient: rd } = wlsCholesky(X, yi2, w);
       if (rd) return null;
-      const e = yi.map((y, i) => y - X[i].reduce((a, xi, j) => a + xi * beta[j], 0));
+      const e = yi2.map((y, i) => y - X[i].reduce((a, xi, j) => a + xi * beta[j], 0));
       const h = w.map((wi, i) => wi * quadForm2(V, X[i]));
       const W = w.reduce((s, wi) => s + wi, 0);
       return { e, h, W };
     };
   }
-  function estimateTau2(X, yi, vi, method) {
-    const k = yi.length, p = X[0].length, df = k - p;
+  function estimateTau2(X, yi2, vi, method) {
+    const k = yi2.length, p = X[0].length, df = k - p;
     if (df <= 0) return 0;
-    const feFit0 = buildFeFit0(X, yi, vi);
-    const reFitFn = buildReFitFn(X, yi, vi);
+    const feFit0 = buildFeFit0(X, yi2, vi);
+    const reFitFn = buildReFitFn(X, yi2, vi);
     if (method === "REML" || method === "EBLUP") return tau2Core_REML(vi, reFitFn, tau2Core_DL(vi, feFit0, df)).tau2;
     if (method === "ML") return tau2Core_ML(vi, reFitFn, tau2Core_DL(vi, feFit0, df)).tau2;
     if (method === "PM" || method === "EB" || method === "DLIT")
@@ -10181,19 +10217,19 @@ var App = (() => {
       return tau2Core_PM(vi, reFitFn, chiSquareQuantile(0.5, df), 0).tau2;
     if (method === "HS") return tau2Core_HS(vi, feFit0, df);
     if (method === "HSk") return tau2Core_HS(vi, feFit0, df, true);
-    if (method === "SJ") return tau2Core_SJ(vi, yi, reFitFn, df).tau2;
+    if (method === "SJ") return tau2Core_SJ(vi, yi2, reFitFn, df).tau2;
     if (method === "SQGENQ") {
       const a = vi.map((v) => Math.sqrt(1 / v));
-      return tau2Core_GENQ(vi, a, buildReFitFn(X, yi, vi.map(Math.sqrt))(0));
+      return tau2Core_GENQ(vi, a, buildReFitFn(X, yi2, vi.map(Math.sqrt))(0));
     }
     if (method === "HE") {
-      return tau2Core_HE(vi, () => buildReFitFn(X, yi, vi.map(() => 1))(0), df);
+      return tau2Core_HE(vi, () => buildReFitFn(X, yi2, vi.map(() => 1))(0), df);
     }
     return tau2Core_DL(vi, feFit0, df);
   }
   function permTestSync(params) {
     const {
-      yi,
+      yi: yi2,
       vi,
       Xf: X,
       QM_obs,
@@ -10203,7 +10239,7 @@ var App = (() => {
       method = "REML",
       modTests = []
     } = params;
-    const k = yi.length;
+    const k = yi2.length;
     const p = X[0].length;
     const pm1 = p - 1;
     if (k < 2 || p < 2)
@@ -10216,9 +10252,9 @@ var App = (() => {
     const modQM_dist = nMods > 0 ? new Float64Array(nPerm * nMods) : new Float64Array(0);
     QM_dist[0] = QM_obs;
     if (nMods > 0) {
-      const tau2_obs = estimateTau2(X, yi, vi, method);
+      const tau2_obs = estimateTau2(X, yi2, vi, method);
       const w_obs = vi.map((v) => 1 / (v + tau2_obs));
-      const { beta: b0, vcov: V0, rankDeficient: rd0 } = wlsCholesky(X, yi, w_obs);
+      const { beta: b0, vcov: V0, rankDeficient: rd0 } = wlsCholesky(X, yi2, w_obs);
       if (!rd0) {
         for (let m = 0; m < nMods; m++) {
           const { colIdxs } = modTests[m];
@@ -10246,9 +10282,9 @@ var App = (() => {
         const srcRow = X[permIdx[i]];
         return [1, ...srcRow.slice(1)];
       });
-      const tau2_p = estimateTau2(X_perm, yi, vi, method);
+      const tau2_p = estimateTau2(X_perm, yi2, vi, method);
       const w_p = vi.map((v) => 1 / (v + tau2_p));
-      const { beta, vcov: V, rankDeficient: rd } = wlsCholesky(X_perm, yi, w_p);
+      const { beta, vcov: V, rankDeficient: rd } = wlsCholesky(X_perm, yi2, w_p);
       if (rd) {
         QM_dist[perm] = NaN;
         for (let m = 0; m < nMods; m++) modQM_dist[perm * nMods + m] = NaN;
@@ -10474,17 +10510,32 @@ var App = (() => {
       "insufficient": "Insufficient data"
     };
     const fmtZ = (z) => isFinite(z) ? z.toFixed(3) : "\u2014";
+    const fmtPv = (p) => isFinite(p) ? fmtP_APA(p) : "\u2014";
     const rows = [
-      ["Right-skew test", fmtZ(pcurve.rightSkewZ), fmtP_APA(pcurve.rightSkewP)],
-      ["Flatness test", fmtZ(pcurve.flatnessZ), fmtP_APA(pcurve.flatnessP)]
+      [
+        "Right-skew test",
+        fmtZ(pcurve.rightSkewZ),
+        fmtPv(pcurve.rightSkewP),
+        fmtZ(pcurve.rightSkewHalfZ),
+        fmtPv(pcurve.rightSkewHalfP),
+        fmtPv(pcurve.rightSkewBinomP)
+      ],
+      [
+        "Flatness test",
+        fmtZ(pcurve.flatnessZ),
+        fmtPv(pcurve.flatnessP),
+        fmtZ(pcurve.flatnessHalfZ),
+        fmtPv(pcurve.flatnessHalfP),
+        fmtPv(pcurve.flatnessBinomP)
+      ]
     ];
     const verdict = verdictLabels[pcurve.verdict] ?? pcurve.verdict ?? "\u2014";
     return {
-      kLine: `${pcurve.k} significant result${pcurve.k !== 1 ? "s" : ""} (p < .05)`,
-      headers: ["Test", "<em>Z</em>", "<em>p</em>"],
+      kLine: `${pcurve.k} significant result${pcurve.k !== 1 ? "s" : ""} (p < .05), ${pcurve.kHalf} with p < .025`,
+      headers: ["Test", "Full <em>Z</em>", "Full <em>p</em>", "Half <em>Z</em>", "Half <em>p</em>", "Binomial <em>p</em>"],
       rows,
       verdict,
-      note: `Right-skew test H\u2080: p-curve is uniform or left-skewed (no evidential value). Flatness test H\u2080: p-curve has evidential value. Verdict: ${verdict}. Simonsohn et al. (2014).`
+      note: `Right-skew test H\u2080: no effect. Flatness test H\u2080: 33% power; a negative Z means flatter than that. Full curve: p < .05; half curve: p < .025. Stouffer's method. Verdict: ${verdict}, by the rule of Simonsohn et al. (2015).`
     };
   }
   function puniformData(args) {
@@ -10501,6 +10552,13 @@ var App = (() => {
         "RE (uncorrected)",
         isFinite(m.RE) ? fmt(tr(m.RE)) : "\u2014",
         fmtCI_APA(tr(m.ciLow), tr(m.ciHigh)),
+        "\u2014",
+        "\u2014"
+      ],
+      [
+        "Fixed effect (uncorrected)",
+        fmt(tr(puniform.fe)),
+        fmtCI_APA(tr(puniform.fe - Z_95 * puniform.feSE), tr(puniform.fe + Z_95 * puniform.feSE)),
         fmt(puniform.Z_bias),
         fmtP_APA(puniform.p_bias)
       ],
@@ -10512,9 +10570,9 @@ var App = (() => {
         fmtP_APA(puniform.p_sig)
       ]
     ];
-    const note = "RE row: bias test (H\u2080: RE = true effect). P-uniform row: significance test (H\u2080: \u03B4\u202F=\u202F0). CI = confidence interval." + (noteExtra ? " " + noteExtra : "");
+    const note = "Fixed-effect row: bias test (H\u2080: fixed-effect estimate = true effect). P-uniform row: significance test (H\u2080: \u03B4\u202F=\u202F0). CI = confidence interval." + (ciLevel !== "95" ? " The fixed-effect and p-uniform intervals are 95% intervals." : "") + (noteExtra ? " " + noteExtra : "");
     return {
-      kLine: `${puniform.k} significant result${puniform.k !== 1 ? "s" : ""} (p < .05) used  \xB7  effect scale: ${profile.label}`,
+      kLine: `${puniform.k} significant result${puniform.k !== 1 ? "s" : ""} (p < .05) used${puniform.kOpposite ? `, ${puniform.kOpposite} in the opposite direction left out` : ""}  \xB7  effect scale: ${profile.label}`,
       headers: ["Method", "Estimate", widthCiLabel, "<em>Z</em>", "<em>p</em>"],
       rows,
       note
@@ -10536,8 +10594,8 @@ var App = (() => {
       "Selection weight \u03C9",
       ...sel.omega.map((w, j) => {
         if (!isMLE || j === 0) return `${fmtV(w)} (fixed)`;
-        const se = isFinite(sel.se_omega[j]) ? ` \xB1 ${fmtV(sel.se_omega[j])}` : "";
-        return `${fmtV(w)}${se}`;
+        const se2 = isFinite(sel.se_omega[j]) ? ` \xB1 ${fmtV(sel.se_omega[j])}` : "";
+        return `${fmtV(w)}${se2}`;
       })
     ];
     const rows = [
@@ -11000,7 +11058,7 @@ var App = (() => {
     };
   }
   function mvPooledData(res, alpha = 0.05) {
-    const { beta, se, ci, z, pval, outcomeIds, method, struct, dist = "z", df } = res;
+    const { beta, se: se2, ci, z, pval, outcomeIds, method, struct, dist = "z", df } = res;
     const ciPct = Math.round((1 - alpha) * 100);
     const statHdr = dist === "t" ? `<em>t</em>` : `<em>z</em>`;
     const headers = ["Outcome", "Estimate", "SE", `${ciPct}% CI`, statHdr, "<em>p</em>"];
@@ -11009,7 +11067,7 @@ var App = (() => {
       return [
         String(id),
         fmt(beta[o], 4),
-        fmt(se[o], 4),
+        fmt(se2[o], 4),
         `[${fmt(lo, 4)}, ${fmt(hi, 4)}]`,
         fmt(z[o], 3),
         fmtP_APA(pval[o])
@@ -11046,7 +11104,7 @@ var App = (() => {
     return { title: "Hypothesis tests", headers, rows };
   }
   function mvModeratorData(res, alpha = 0.05) {
-    const { beta, se, ci, z, pval, betaNames = [], P, dist = "z" } = res;
+    const { beta, se: se2, ci, z, pval, betaNames = [], P, dist = "z" } = res;
     if (beta.length <= P) return null;
     const ciPct = Math.round((1 - alpha) * 100);
     const statHdr = dist === "t" ? `<em>t</em>` : `<em>z</em>`;
@@ -11057,7 +11115,7 @@ var App = (() => {
       return [
         betaNames[j] ?? `\u03B2${j}`,
         fmt(b, 4),
-        fmt(se[j], 4),
+        fmt(se2[j], 4),
         `[${fmt(lo, 4)}, ${fmt(hi, 4)}]`,
         fmt(z[j], 3),
         fmtP_APA(pval[j])
@@ -11676,7 +11734,7 @@ var App = (() => {
     const tes = tesTest(studies, m);
     const waap = waapWls(studies);
     const pcurve = pCurve(studies);
-    const puniform = pUniform(studies, m);
+    const puniform = pUniform(studies);
     const harbord = harbordTest(studies);
     const peters = petersTest(studies);
     const deeks = deeksTest(studies);
@@ -12063,7 +12121,10 @@ ${noteBlock}`;
     if (args.tes && isFinite(args.tes.chi2)) add("TES");
     if (args.hc && !args.hc.error) add("HC");
     if (useTF && tf && tf.length) add("TF");
-    if (pcurve && pcurve.k >= 3) add("PCURVE");
+    if (pcurve && pcurve.k >= 3) {
+      add("PCURVE");
+      add("PCURVE2");
+    }
     if (puniform && puniform.k >= 3) add("PUNIF");
     if (sel && !sel.error) add("VH");
     if (waap && isFinite(waap.estimate)) add("WAAP");
@@ -12838,6 +12899,7 @@ ${noteBlock}`;
         TF: `Duval, S., &amp; Tweedie, R. (2000a). Trim and fill: A simple funnel-plot\u2013based method of testing and adjusting for publication bias in meta-analysis. <em>Biometrics</em>, <em>56</em>(2), 455\u2013463. <a href="https://doi.org/10.1111/j.0006-341X.2000.00455.x">https://doi.org/10.1111/j.0006-341X.2000.00455.x</a><br>Duval, S., &amp; Tweedie, R. (2000b). A nonparametric "trim and fill" method of accounting for publication bias in meta-analysis. <em>Journal of the American Statistical Association</em>, <em>95</em>(449), 89\u201398.`,
         TES: `Ioannidis, J. P. A., &amp; Trikalinos, T. A. (2007). An exploratory test for an excess of significant findings. <em>Clinical Trials</em>, <em>4</em>(3), 245\u2013253. <a href="https://doi.org/10.1177/1740774507079441">https://doi.org/10.1177/1740774507079441</a>`,
         PCURVE: `Simonsohn, U., Nelson, L. D., &amp; Simmons, J. P. (2014). P-curve: A key to the file-drawer. <em>Journal of Experimental Psychology: General</em>, <em>143</em>(2), 534\u2013547. <a href="https://doi.org/10.1037/a0033242">https://doi.org/10.1037/a0033242</a>`,
+        PCURVE2: `Simonsohn, U., Simmons, J. P., &amp; Nelson, L. D. (2015). Better p-curves: Making p-curve analysis more robust to errors, fraud, and ambitious p-hacking, a reply to Ulrich and Miller (2015). <em>Journal of Experimental Psychology: General</em>, <em>144</em>(6), 1146\u20131152. <a href="https://doi.org/10.1037/xge0000104">https://doi.org/10.1037/xge0000104</a>`,
         PUNIF: `van Assen, M. A. L. M., van Aert, R. C. M., &amp; Wicherts, J. M. (2015). Meta-analysis using effect size distributions of only statistically significant studies. <em>Psychological Methods</em>, <em>20</em>(3), 293\u2013309. <a href="https://doi.org/10.1037/met0000025">https://doi.org/10.1037/met0000025</a>`,
         VH: `Vevea, J. L., &amp; Hedges, L. V. (1995). A general linear model for estimating effect size in the presence of publication bias. <em>Psychometrika</em>, <em>60</em>(3), 419\u2013435. <a href="https://doi.org/10.1007/BF02294384">https://doi.org/10.1007/BF02294384</a>`,
         HARBORD: `Harbord, R. M., Egger, M., &amp; Sterne, J. A. C. (2006). A modified test for small-study effects in meta-analyses of controlled trials with binary endpoints. <em>Statistics in Medicine</em>, <em>25</em>(20), 3443\u20133457. <a href="https://doi.org/10.1002/sim.2380">https://doi.org/10.1002/sim.2380</a>`,
@@ -14072,6 +14134,12 @@ ${linkRels}
       case "selModel":
         chunks = docSelectionModel(args, ctx);
         break;
+      case "pCurve":
+        chunks = docPCurve(args, ctx);
+        break;
+      case "pUniform":
+        chunks = docPUniform(args, ctx);
+        break;
       case "rve":
         chunks = docRve(args, ctx);
         break;
@@ -14605,11 +14673,11 @@ ${linkRels}
         // ------------------------------------------------------------------ //
         "bias.pcurve": {
           title: "P-curve",
-          body: "Examines the distribution of significant p-values (p < .05) across studies. A right-skewed distribution \u2014 most p-values near zero \u2014 indicates evidential value. A flat or left-skewed distribution suggests p-hacking or absence of a true effect. Two formal tests: right-skew test (H\u2080: no effect) and flatness test (H\u2083\u2083: \u226433% power). Only studies with p < .05 are included. Simonsohn, Nelson & Simmons (2014)."
+          body: "Examines the distribution of significant p-values (p < .05) across studies. A right-skewed distribution \u2014 most p-values near zero \u2014 indicates evidential value. A flat or left-skewed distribution suggests p-hacking or absence of a true effect. Two formal tests: right-skew test (H\u2080: no effect) and flatness test (H\u2080: 33% power), each on the full curve (p < .05) and the half curve (p < .025). The verdict follows the authors' 2015 rule. Simonsohn, Nelson & Simmons (2014); Simonsohn, Simmons & Nelson (2015)."
         },
         "bias.puniform": {
-          title: "P-uniform*",
-          body: "Estimates a publication-bias-corrected effect size by exploiting the uniformity of conditional p-value quantiles under the true effect. Reports a bias-corrected estimate with 95% CI, a significance test (H\u2080: \u03B4 = 0), and a publication-bias test comparing the conditional quantiles at the RE estimate to a uniform distribution. Requires at least 2 significant studies. van Assen, van Aert & Wicherts (2015); improved variant van Aert & van Assen (2021)."
+          title: "P-uniform",
+          body: "Estimates an effect size corrected for publication bias from the p-values of the significant studies. Uses only significant results in the direction of the fixed-effect estimate. Reports an estimate with 95% CI, a test of no effect, and a publication-bias test of whether the fixed-effect estimate is inflated. Flags need at least 3 significant studies. van Assen, van Aert & Wicherts (2015)."
         },
         // ------------------------------------------------------------------ //
         // Selection model                                                      //
@@ -16653,18 +16721,30 @@ in each 0.01-wide bin (0\u2013.01, .01\u2013.02, \u2026, .04\u2013.05), with two
   <li><strong>33%-power line</strong> \u2014 expected distribution if studies have 33%
   power, used as the "low evidential value" benchmark.</li>
 </ul>
-<p><strong>Two formal tests:</strong></p>
+<p><strong>Two formal tests</strong>, each on the full p-curve (p &lt; .05) and on the
+half p-curve (p &lt; .025), combining studies with Stouffer's method:</p>
 <ul>
-  <li><strong>Right-skew test</strong> (H\u2080: no effect) \u2014 tests whether p-values
-  cluster below their expected midpoint under the null. A significant result
-  (p &lt; .05) indicates right-skew and suggests evidential value.</li>
-  <li><strong>Flatness test</strong> (H\u2083\u2083: \u226433% power) \u2014 tests whether the
-  distribution is no flatter than expected at 33% power. A significant result
-  indicates the evidence base lacks evidential value.</li>
+  <li><strong>Right-skew test</strong> (H\u2080: no effect) \u2014 a negative Z means more
+  right-skewed than expected with no effect, which suggests evidential value.</li>
+  <li><strong>Flatness test</strong> (H\u2080: 33% power) \u2014 a negative Z means flatter than
+  expected at 33% power, which suggests that evidential value is lacking.</li>
 </ul>
-<p><strong>Verdict logic:</strong> Evidential (right-skew p &lt; .05); No
-evidential value (flatness p &lt; .05); Inconclusive (neither); Insufficient
-(fewer than 3 significant studies).</p>
+<p>The half p-curve ignores results just below .05, so it is less easily fooled by
+p-hacking. The binomial tests compare the share of p-values below .025 with the share
+expected with no effect (50%) and at 33% power.</p>
+<p><strong>Verdict</strong> (rule of Simonsohn, Simmons &amp; Nelson, 2015):</p>
+<ul>
+  <li><strong>Evidential value</strong> \u2014 right-skew test p &lt; .05 for the half curve, or
+  p &lt; .10 for both the half and the full curve. With no true effect this happens in about
+  6% of cases.</li>
+  <li><strong>No evidential value</strong> \u2014 flatness test p &lt; .05 for the full curve, or
+  p &lt; .10 for both the half curve and the binomial test.</li>
+  <li><strong>Inconclusive</strong> \u2014 neither. <strong>Insufficient data</strong> \u2014 fewer than
+  3 significant studies.</li>
+</ul>
+<p><strong>P-values used:</strong> they come from each study's effect and standard error, using
+the normal distribution and ignoring the sign of the effect. The authors' own app uses the
+reported t, F or \u03C7\xB2 statistics, so results can differ slightly for small studies.</p>
 <p><strong>Important limitation:</strong> P-curve uses only significant studies;
 studies with p \u2265 .05 are excluded. If the literature is severely publication-biased,
 the curve may still appear right-skewed even when the effect is inflated. Use
@@ -16676,38 +16756,37 @@ alongside other bias tests rather than in isolation.</p>`,
             },
             {
               id: "guide-puniform",
-              title: "P-uniform*",
-              body: `<p>P-uniform* (van Assen, van Aert &amp; Wicherts, 2015; van Aert &amp; van
-Assen, 2021) estimates a publication-bias-corrected effect size by exploiting
-the fact that, conditional on statistical significance, the distribution of
-p-value quantiles should be uniform if the assumed effect equals the true
-effect.</p>
+              title: "P-uniform",
+              body: `<p>P-uniform (van Assen, van Aert &amp; Wicherts, 2015) estimates an effect size
+corrected for publication bias. It uses the fact that the p-values of significant studies,
+given that they are significant, are uniformly distributed at the true effect.</p>
+<p>Results match the method "P" of the authors' R package <em>puniform</em>.</p>
+<p><strong>Which studies are used:</strong> significant studies (p &lt; .05) with an effect in the
+direction of the fixed-effect estimate. Significant results in the opposite direction are left
+out, as the authors recommend, and their number is shown. If there are many, p-uniform is not
+a good choice.</p>
 <p><strong>Key quantities:</strong></p>
 <ul>
-  <li><strong>Estimate (\u03B4*)</strong> \u2014 the effect size at which the mean conditional
-  quantile equals 0.5 (solved by bisection). This is the bias-corrected point
-  estimate.</li>
-  <li><strong>95% CI</strong> \u2014 the range of \u03B4 for which the sum of conditional
-  quantiles falls within the 95% normal interval around k/2.</li>
-  <li><strong>Significance test</strong> (H\u2080: \u03B4 = 0) \u2014 tests whether the
-  quantile distribution is consistent with a true effect of zero. Evidence
-  against H\u2080: left-skewed quantiles at \u03B4 = 0.</li>
-  <li><strong>Publication-bias test</strong> (H\u2080: no bias) \u2014 tests whether the
-  conditional quantiles computed at the RE estimate are uniformly distributed.
-  A significant result suggests the RE estimate is inflated by publication
-  bias.</li>
+  <li><strong>Estimate</strong> \u2014 the effect size at which the conditional p-values average
+  0.5. It can be far from zero in the opposite direction when most p-values are just below .05;
+  the authors suggest setting it to zero when the average significant p-value is above .025.</li>
+  <li><strong>95% CI</strong> \u2014 the effect sizes for which the sum of the conditional p-values is
+  within the central 95% of its exact distribution. Always 95%, whatever level is chosen in the
+  settings.</li>
+  <li><strong>Significance test</strong> (H\u2080: no effect) \u2014 a small p means the corrected effect
+  differs from zero.</li>
+  <li><strong>Publication-bias test</strong> (H\u2080: the fixed-effect estimate of all studies is the
+  true effect) \u2014 a small p means that estimate is inflated.</li>
 </ul>
-<p><strong>Comparison with p-curve:</strong> Both methods use only significant
-studies and exploit the conditional distribution of p-values. P-uniform* also
-produces a corrected point estimate and CI; p-curve only tests for evidential
-value. P-uniform* is more sensitive to violations when study precision varies
-across studies.</p>
-<p><strong>Limitation:</strong> Like p-curve, it assumes publication bias
-operates entirely through p-value selection. Requires at least 2 significant
-studies.</p>`,
+<p><strong>Comparison with p-curve:</strong> Both use only significant studies. P-uniform also
+gives a corrected estimate and CI; p-curve only tests for evidential value.</p>
+<p><strong>Limitations:</strong> It assumes one common true effect: with substantial heterogeneity
+it overestimates the average effect. It also assumes that all significant results are equally
+likely to be published. Tests are flagged only with at least 3 significant studies. P-uniform* is
+a different, later method that also uses non-significant studies; it is not available here.</p>`,
               citations: [
                 "van Assen, M. A. L. M., van Aert, R. C. M., & Wicherts, J. M. (2015). Meta-analysis using effect size distributions of only statistically significant studies. <em>Psychological Methods, 20</em>(3), 293\u2013309.",
-                "van Aert, R. C. M., & van Assen, M. A. L. M. (2021). Correcting for publication bias in a meta-analysis with the p-uniform* method. <em>Research Synthesis Methods, 14</em>(6), 1\u201319."
+                "van Aert, R. C. M., Wicherts, J. M., & van Assen, M. A. L. M. (2016). Conducting meta-analyses based on p values: Reservations and recommendations for applying p-uniform and p-curve. <em>Perspectives on Psychological Science, 11</em>(5), 713\u2013729."
               ]
             },
             {
@@ -18643,7 +18722,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   });
 
   // js/tests/benchmarks.js
-  var BENCHMARKS, PUB_BIAS_BENCHMARKS, INFLUENCE_BENCHMARKS, META_REGRESSION_BENCHMARKS, VH_BENCHMARKS, HALFNORM_BENCHMARKS, POWER_BENCHMARKS, NEGEXP_BENCHMARKS, BETA_BENCHMARKS, MH_BENCHMARKS, CLUSTER_BENCHMARKS, RVE_BENCHMARKS, RVE_MOM_BENCHMARKS, THREE_LEVEL_BENCHMARKS, LS_BENCHMARKS, CONTRAST_BENCHMARKS, INTERACTION_BENCHMARKS, _BERKEY98, MULTIVARIATE_BENCHMARKS, _BCG_2x2, _NORMAND_MD, _SYNTH_FUNNEL, TRIMFILL_BENCHMARKS, CUMULATIVE_BENCHMARKS, HC_BENCHMARKS, WAAP_BENCHMARKS, PCURVE_BENCHMARKS, PUNIFORM_BENCHMARKS;
+  var BENCHMARKS, PUB_BIAS_BENCHMARKS, INFLUENCE_BENCHMARKS, META_REGRESSION_BENCHMARKS, VH_BENCHMARKS, HALFNORM_BENCHMARKS, POWER_BENCHMARKS, NEGEXP_BENCHMARKS, BETA_BENCHMARKS, MH_BENCHMARKS, CLUSTER_BENCHMARKS, RVE_BENCHMARKS, RVE_MOM_BENCHMARKS, THREE_LEVEL_BENCHMARKS, LS_BENCHMARKS, CONTRAST_BENCHMARKS, INTERACTION_BENCHMARKS, _BERKEY98, MULTIVARIATE_BENCHMARKS, _BCG_2x2, _NORMAND_MD, _SYNTH_FUNNEL, TRIMFILL_BENCHMARKS, CUMULATIVE_BENCHMARKS, HC_BENCHMARKS, WAAP_BENCHMARKS, _genericRows, _NEAR05, _MIXED, PCURVE_BENCHMARKS, PUNIFORM_BENCHMARKS;
   var init_benchmarks = __esm({
     "js/tests/benchmarks.js"() {
       BENCHMARKS = [
@@ -23058,7 +23137,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           method: "REML",
           rho: 0.5,
           data: (() => {
-            const yi = [
+            const yi2 = [
               0.28,
               0.51,
               0.22,
@@ -23154,7 +23233,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             ];
             const outcomes = ["A", "B", "C"];
             return Array.from({ length: 45 }, (_, i) => ({
-              yi: yi[i],
+              yi: yi2[i],
               vi: vi[i],
               study_id: Math.floor(i / 3) + 1,
               outcome_id: outcomes[i % 3]
@@ -23381,74 +23460,171 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           citation: "Normand (1999) Stat Med 18:321. One study (Montreal-Transfer) has adequate power vs |wlsEst|. Verified via generate.R block WAAP-NORMAND."
         }
       ];
+      _genericRows = (yi2, se2) => yi2.map((y, i) => ({ yi: y, vi: se2[i] ** 2, se: se2[i] }));
+      _NEAR05 = _genericRows([0.2, 0.303, 0.42, 0.43, 0.575, 0.72, 0.05], [0.1, 0.15, 0.2, 0.2, 0.25, 0.3, 0.2]);
+      _MIXED = _genericRows([0.45, 0.52, 0.3, 0.61, 0.38, 0.7, -0.55, -0.48, 0.12, 0.05], [0.15, 0.2, 0.14, 0.22, 0.12, 0.25, 0.2, 0.19, 0.1, 0.2]);
       PCURVE_BENCHMARKS = [
         {
           rBlock: "PCURVE-BCG-OR",
-          name: "BCG log-OR p-curve (DL, k=13, k_sig=8)",
+          name: "BCG log-OR (k=13), all effects negative p-curve",
           type: "OR",
-          tauMethod: "DL",
           data: _BCG_2x2,
           expected: {
             k: 8,
-            rightSkewZ: -2.77934871,
-            rightSkewP: 27234e-7,
-            flatnessZ: -2.25930807,
-            flatnessP: 0.98806789
+            kHalf: 6,
+            verdict: "evidential",
+            rightSkewZ: -8.50072796,
+            rightSkewP: 0,
+            rightSkewHalfZ: -10.2636569,
+            rightSkewHalfP: 0,
+            rightSkewBinomP: 0.14453125,
+            flatnessZ: 7.11107029,
+            flatnessP: 1,
+            flatnessHalfZ: 9.17674209,
+            flatnessHalfP: 1,
+            flatnessBinomP: 0.71565737
           },
-          citation: "Colditz et al. (1994) dat.bcg log-OR. JS formula verified via generate.R block PCURVE-BCG-OR."
+          citation: "Colditz et al. (1994) dat.bcg."
         },
         {
           rBlock: "PCURVE-NORMAND-MD",
-          name: "Normand 1999 MD p-curve (DL, k=9, k_sig=4)",
+          name: "Normand 1999 MD (k=9) p-curve",
           type: "MD",
-          tauMethod: "DL",
           data: _NORMAND_MD,
           expected: {
             k: 4,
-            rightSkewZ: -3.40367025,
-            rightSkewP: 33243e-8,
-            flatnessZ: -3.15325365,
-            flatnessP: 0.99919269
+            kHalf: 4,
+            verdict: "evidential",
+            rightSkewZ: -8.86001689,
+            rightSkewP: 0,
+            rightSkewHalfZ: -8.47417649,
+            rightSkewHalfP: 0,
+            rightSkewBinomP: 0.0625,
+            flatnessZ: 7.58087152,
+            flatnessP: 1,
+            flatnessHalfZ: 7.35079185,
+            flatnessHalfP: 1,
+            flatnessBinomP: 1
           },
-          citation: "Normand (1999) Stat Med 18:321 dat.normand1999. JS formula verified via generate.R block PCURVE-NORMAND-MD."
+          citation: "Normand (1999) Stat Med 18:321, dat.normand1999."
+        },
+        {
+          rBlock: "PCURVE-NEAR05",
+          name: "p-values just below .05 (k=7) p-curve",
+          type: "GENERIC",
+          data: _NEAR05,
+          expected: {
+            k: 6,
+            kHalf: 2,
+            verdict: "no-evidential",
+            rightSkewZ: 1.11577516,
+            rightSkewP: 0.86774081,
+            rightSkewHalfZ: 1.04092854,
+            rightSkewHalfP: 0.85104564,
+            rightSkewBinomP: 0.890625,
+            flatnessZ: -2.3380958,
+            flatnessP: 969114e-8,
+            flatnessHalfZ: -1.62940517,
+            flatnessHalfP: 0.05161364,
+            flatnessBinomP: 0.05978738
+          },
+          citation: "Made-up data. The estimate is far into the tail, where a floor in the old code gave a wrong lower limit."
+        },
+        {
+          rBlock: "PCURVE-MIXED",
+          name: "significant results in both directions (k=10) p-curve",
+          type: "GENERIC",
+          data: _MIXED,
+          expected: {
+            k: 8,
+            kHalf: 7,
+            verdict: "evidential",
+            rightSkewZ: -2.97244247,
+            rightSkewP: 14772e-7,
+            rightSkewHalfZ: -2.07949133,
+            rightSkewHalfP: 0.01878611,
+            rightSkewBinomP: 0.03515625,
+            flatnessZ: 0.92080379,
+            flatnessP: 0.82142356,
+            flatnessHalfZ: 0.39560207,
+            flatnessHalfP: 0.6538007,
+            flatnessBinomP: 0.93232922
+          },
+          citation: "Made-up data. p-uniform uses the 6 positive results and leaves out 2 negative ones."
         }
       ];
       PUNIFORM_BENCHMARKS = [
         {
           rBlock: "PUNIFORM-BCG-OR",
-          name: "BCG log-OR p-uniform (DL, k=13, k_sig=8)",
+          name: "BCG log-OR (k=13), all effects negative p-uniform",
           type: "OR",
-          tauMethod: "DL",
           data: _BCG_2x2,
           expected: {
             k: 8,
-            estimate: 1.02651826,
-            ciLow: 0.35293979,
-            ciHigh: 1.42891878,
+            kOpposite: 0,
+            estimate: -1.02651826,
+            ciLow: -1.42739266,
+            ciHigh: -0.35570834,
             Z_sig: -2.77934871,
             p_sig: 27234e-7,
-            Z_bias: -3.03168535,
-            p_bias: 0.99878638
+            Z_bias: -1.66667927,
+            p_bias: 0.9522109
           },
-          citation: "Colditz et al. (1994) dat.bcg log-OR. JS formula verified via generate.R block PUNIFORM-BCG-OR."
+          citation: "Colditz et al. (1994) dat.bcg."
         },
         {
           rBlock: "PUNIFORM-NORMAND-MD",
-          name: "Normand 1999 MD p-uniform (DL, k=9, k_sig=4)",
+          name: "Normand 1999 MD (k=9) p-uniform",
           type: "MD",
-          tauMethod: "DL",
           data: _NORMAND_MD,
           expected: {
             k: 4,
-            estimate: 37.1992933,
-            ciLow: 11.09426612,
-            ciHigh: 60.80492792,
+            kOpposite: 0,
+            estimate: -37.1992933,
+            ciLow: -60.60512163,
+            ciHigh: -11.16410183,
             Z_sig: -3.40367025,
             p_sig: 33243e-8,
-            Z_bias: -3.4590917,
-            p_bias: 0.99972966
+            Z_bias: -3.33199002,
+            p_bias: 0.99956886
           },
-          citation: "Normand (1999) Stat Med 18:321 dat.normand1999. JS formula verified via generate.R block PUNIFORM-NORMAND-MD."
+          citation: "Normand (1999) Stat Med 18:321, dat.normand1999."
+        },
+        {
+          rBlock: "PUNIFORM-NEAR05",
+          name: "p-values just below .05 (k=7) p-uniform",
+          type: "GENERIC",
+          data: _NEAR05,
+          expected: {
+            k: 6,
+            kOpposite: 0,
+            estimate: -0.38687399,
+            ciLow: -1.37310466,
+            ciHigh: 0.18723377,
+            Z_sig: 1.24481904,
+            p_sig: 0.89340086,
+            Z_bias: 2.35928518,
+            p_bias: 915509e-8
+          },
+          citation: "Made-up data. The estimate is far into the tail, where a floor in the old code gave a wrong lower limit."
+        },
+        {
+          rBlock: "PUNIFORM-MIXED",
+          name: "significant results in both directions (k=10) p-uniform",
+          type: "GENERIC",
+          data: _MIXED,
+          expected: {
+            k: 6,
+            kOpposite: 2,
+            estimate: 0.36643179,
+            ciLow: 0.14745005,
+            ciHigh: 0.54253234,
+            Z_sig: -2.64860019,
+            p_sig: 404129e-8,
+            Z_bias: -1.51999738,
+            p_bias: 0.93574418
+          },
+          citation: "Made-up data. p-uniform uses the 6 positive results and leaves out 2 negative ones."
         }
       ];
     }
@@ -23741,6 +23917,59 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         expected: [
           { section: "selModel", path: "selResult.tau2", label: "VH adjusted tau\xB2" },
           { section: "selModel", path: "selResult.LRT", label: "VH LRT" }
+        ]
+      };
+    }
+  });
+
+  // js/tests/fixtures/fixture_pcurve_puniform.mjs
+  var yi, se, fixture_pcurve_puniform_default;
+  var init_fixture_pcurve_puniform = __esm({
+    "js/tests/fixtures/fixture_pcurve_puniform.mjs"() {
+      yi = [0.45, 0.52, 0.3, 0.61, 0.38, 0.7, -0.55, -0.48, 0.12, 0.05];
+      se = [0.15, 0.2, 0.14, 0.22, 0.12, 0.25, 0.2, 0.19, 0.1, 0.2];
+      fixture_pcurve_puniform_default = {
+        name: "P-curve and p-uniform \u2014 mixed directions (GENERIC)",
+        rawData: yi.map((y, i) => ({ label: `Study ${i + 1}`, yi: y, vi: se[i] ** 2 })),
+        type: "GENERIC",
+        opts: {
+          method: "REML",
+          ciMethod: "normal",
+          alpha: 0.05,
+          useTF: false,
+          tfEstimator: "L0",
+          useTFAdjusted: false,
+          isMHorPeto: false,
+          hasClusters: false,
+          rveRho: 0.8,
+          rveMode: "corr",
+          threeLevelMethod: "REML",
+          modSpec: [],
+          scaleModSpec: [],
+          interactionSpec: [],
+          cumulativeOrder: "input",
+          selModeVal: "mle",
+          selPreset: "b5",
+          selWeightFn: "vevea-hedges",
+          selSides: 2,
+          selCuts: [0.025, 0.1, 0.25, 0.5, 1],
+          bayesMu0: 0,
+          bayesSigmaMu: 1,
+          bayesSigmaTau: 0.5,
+          fsnTrivial: 0.1,
+          fsnDirection: "auto"
+        },
+        reportSettings: { ciLevel: "95" },
+        expected: [
+          { section: "pCurve", path: "pcurve.rightSkewZ", label: "right-skew Z, full" },
+          { section: "pCurve", path: "pcurve.rightSkewHalfZ", label: "right-skew Z, half" },
+          { section: "pCurve", path: "pcurve.flatnessZ", label: "flatness Z, full" },
+          { section: "pCurve", path: "pcurve.flatnessHalfZ", label: "flatness Z, half" },
+          { section: "pUniform", path: "puniform.estimate", label: "p-uniform estimate" },
+          { section: "pUniform", path: "puniform.ciLow", label: "p-uniform CI lower" },
+          { section: "pUniform", path: "puniform.fe", label: "fixed-effect estimate" },
+          { section: "pUniform", path: "puniform.Z_sig", label: "p-uniform test of no effect" },
+          { section: "pUniform", path: "puniform.Z_bias", label: "p-uniform bias test" }
         ]
       };
     }
@@ -24469,11 +24698,11 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       const a = 30, b = 10, c = 10, d = 30;
       const n1 = a + b, n2 = c + d;
       const p1 = a / n1, p2 = c / n2;
-      const se = Math.sqrt(1 / (4 * n1) + 1 / (4 * n2));
+      const se2 = Math.sqrt(1 / (4 * n1) + 1 / (4 * n2));
       const y = Math.asin(Math.sqrt(p1)) - Math.asin(Math.sqrt(p2));
-      const z = y / se;
+      const z = y / se2;
       bchk("y = \u03C0/6", y, Math.PI / 6, 1e-12);
-      bchk("se = 1/\u221A80", se, 1 / Math.sqrt(80), 1e-12);
+      bchk("se = 1/\u221A80", se2, 1 / Math.sqrt(80), 1e-12);
       bchk("z = (\u03C0/6)\xB7\u221A80", z, Math.PI / 6 * Math.sqrt(80), 1e-12);
     }
     console.log("--- R\xFCcker: k < 3 \u2192 NaN ---");
@@ -24533,7 +24762,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         bchkTrue("R\xFCcker BCG OR: df=11", r.df === 11);
         bchkTrue("R\xFCcker BCG OR: intercept finite", isFinite(r.intercept));
         bchkTrue("R\xFCcker BCG OR: p \u2208 (0,1)", isFinite(r.interceptP) && r.interceptP > 0 && r.interceptP < 1);
-        const yiOnly = studies.map(({ yi, vi, se }) => ({ yi, vi, se }));
+        const yiOnly = studies.map(({ yi: yi2, vi, se: se2 }) => ({ yi: yi2, vi, se: se2 }));
         bchkNaN("Harbord: yi-only \u2192 NaN", harbordTest(yiOnly).intercept);
         bchkNaN("Deeks:   yi-only \u2192 NaN", deeksTest(yiOnly).intercept);
         bchkNaN("R\xFCcker:  yi-only \u2192 NaN", rueckerTest(yiOnly).intercept);
@@ -24967,8 +25196,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     {
       const ratios = [0.5, 1, 2, 3.5];
       ratios.forEach((r) => {
-        const yi = Math.log(r);
-        romchk(`exp(ln(${r})) = ${r}`, transformEffect(yi, "ROM"), r, 1e-10);
+        const yi2 = Math.log(r);
+        romchk(`exp(ln(${r})) = ${r}`, transformEffect(yi2, "ROM"), r, 1e-10);
       });
     }
     console.log("--- 4. CI back-transform ---");
@@ -26488,14 +26717,19 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       const validVerdicts = ["evidential", "no-evidential", "inconclusive", "insufficient"];
       uchk("verdict is valid string", validVerdicts.includes(pc.verdict), true);
       uchk("strongly right-skewed \u2192 evidential", pc.verdict, "evidential");
+      uchkApprox("expected33 sums to 1", pc.expected33.reduce((a, b) => a + b, 0), 1);
+      const far = pCurve([12, 40, 200].map((z) => ({ yi: z, se: 1 })));
+      uchk("huge z: finite and evidential", isFinite(far.rightSkewZ) && isFinite(far.flatnessZ) && far.verdict === "evidential", true);
+      const flat = pCurve([2, 2.05, 2.1].map((z) => ({ yi: z, se: 1 })));
+      uchk("no half curve \u2192 NaN", flat.kHalf === 0 && isNaN(flat.rightSkewHalfZ), true);
+      uchk("all p near .05 \u2192 no-evidential", flat.verdict, "no-evidential");
     }
     console.log("--- pUniform ---");
     {
-      const puNone = pUniform(noSigS, null);
+      const puNone = pUniform(noSigS);
       uchk("no-sig k=0", puNone.k, 0);
       uchk("no-sig estimate=NaN", isNaN(puNone.estimate), true);
-      const m = meta(smokeS, "DL");
-      const pu = pUniform(smokeS, m);
+      const pu = pUniform(smokeS);
       uchk("k=5 significant", pu.k, smokeS.length);
       uchk("estimate finite", isFinite(pu.estimate), true);
       uchk("ciLow finite", isFinite(pu.ciLow), true);
@@ -26507,6 +26741,19 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       uchk("significantEffect is boolean", typeof pu.significantEffect === "boolean", true);
       uchk("biasDetected is boolean", typeof pu.biasDetected === "boolean", true);
       uchk("all-sig data \u2192 significantEffect=true", pu.significantEffect, true);
+      const flip = (s) => s.map((d) => ({ ...d, yi: -d.yi }));
+      const mirror = pUniform(flip(smokeS));
+      uchk("negative effects \u2192 negative estimate", pu.estimate < 0 && pu.ciHigh < 0, true);
+      uchk("flip: estimate mirrored", Math.abs(mirror.estimate + pu.estimate) < 1e-9, true);
+      uchk("flip: CI mirrored", Math.abs(mirror.ciLow + pu.ciHigh) < 1e-9 && Math.abs(mirror.ciHigh + pu.ciLow) < 1e-9, true);
+      uchk("flip: tests unchanged", Math.abs(mirror.Z_bias - pu.Z_bias) + Math.abs(mirror.Z_sig - pu.Z_sig) < 1e-9, true);
+      const barely = [2, 2.05, 2.1, 2.02, 2.2].map((z, i) => ({ yi: z * (0.1 + i / 20), se: 0.1 + i / 20 }));
+      uchk("bias detected, positive effects", pUniform(barely).biasDetected, true);
+      uchk("bias detected, negative effects", pUniform(flip(barely)).biasDetected, true);
+      const single = pUniform([{ yi: 0.5, se: 0.2 }]);
+      uchk("k=1: CI finite", single.k === 1 && isFinite(single.ciLow) && isFinite(single.ciHigh), true);
+      const against = pUniform([{ yi: 0.05, se: 0.03 }, { yi: 0.04, se: 0.03 }, { yi: -1, se: 0.3 }]);
+      uchk("opposite direction left out", against.k === 0 && against.kOpposite === 1 && isNaN(against.estimate), true);
     }
     console.log("--- estimatorComparison ---");
     {
@@ -27461,8 +27708,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         { mu: 0.5, totalVar: 0.5, se: 0.2, label: "mu=0.5, v=0.5, se=0.2" },
         { mu: -1, totalVar: 2, se: 0.5, label: "mu=-1, v=2, se=0.5" }
       ];
-      for (const { mu, totalVar, se, label } of cases) {
-        const probs = selIntervalProbs(mu, totalVar, se, zcuts, 1);
+      for (const { mu, totalVar, se: se2, label } of cases) {
+        const probs = selIntervalProbs(mu, totalVar, se2, zcuts, 1);
         const total = probs.reduce((a, b) => a + b, 0);
         schk(`sum (${label})`, total, 1, 1e-10);
       }
@@ -27476,7 +27723,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         { yi: 0.8, vi: 0.25 },
         { yi: 0.2, vi: 0.01 }
       ];
-      const yi = studies.map((s) => s.yi);
+      const yi2 = studies.map((s) => s.yi);
       const vi = studies.map((s) => s.vi);
       const testPoints = [
         { mu: 0.5, tau2: 0.1 },
@@ -27485,7 +27732,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       for (const { mu, tau2 } of testPoints) {
         const ll = logLik(studies, mu, tau2);
         const params = [mu, Math.log(tau2), ...new Array(K - 1).fill(0)];
-        const negLL_sel = selectionLogLik(params, yi, vi, DEFAULT_CUTS, 1);
+        const negLL_sel = selectionLogLik(params, yi2, vi, DEFAULT_CUTS, 1);
         schk(`negLL_sel vs \u2212logLik (mu=${mu}, \u03C4\xB2=${tau2})`, negLL_sel, -ll, 1e-8);
       }
     }
@@ -27498,11 +27745,11 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         { yi: 0.8, vi: 0.25 },
         { yi: 0.2, vi: 0.01 }
       ];
-      const yi = studies.map((s) => s.yi);
+      const yi2 = studies.map((s) => s.yi);
       const vi = studies.map((s) => s.vi);
       const m = meta(studies, "ML");
       const params = [m.RE, Math.log(Math.max(m.tau2, 1e-9)), ...new Array(K - 1).fill(0)];
-      const negLL = selectionLogLik(params, yi, vi, DEFAULT_CUTS, 1);
+      const negLL = selectionLogLik(params, yi2, vi, DEFAULT_CUTS, 1);
       schkTrue("negLL is finite", isFinite(negLL));
       schkTrue("negLL is a number", typeof negLL === "number");
     }
@@ -27515,9 +27762,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         { yi: 0.8, vi: 0.25 },
         { yi: 0.2, vi: 0.01 }
       ];
-      const yi = studies.map((s) => s.yi);
+      const yi2 = studies.map((s) => s.yi);
       const vi = studies.map((s) => s.vi);
-      const f2 = (x) => selectionLogLik([x[0], x[1], ...new Array(K - 1).fill(0)], yi, vi, DEFAULT_CUTS, 1);
+      const f2 = (x) => selectionLogLik([x[0], x[1], ...new Array(K - 1).fill(0)], yi2, vi, DEFAULT_CUTS, 1);
       const m = meta(studies, "ML");
       const x0 = [m.RE, Math.log(Math.max(m.tau2, 1e-9))];
       const r = bfgs(f2, x0);
@@ -29285,6 +29532,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       init_fixture_bcg_regression();
       init_fixture_cluster_rve();
       init_fixture_vh_selection();
+      init_fixture_pcurve_puniform();
       init_fixture_bayes();
       init_fixture_normand_influence();
       init_fixture_mv_berkey();
@@ -30164,67 +30412,26 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         });
         console.log(waapBmPass ? "\n\u2705 ALL WAAP BENCHMARK TESTS PASSED" : "\n\u274C SOME WAAP BENCHMARK TESTS FAILED");
       }
-      {
-        console.log("\n===== P-CURVE BENCHMARK TESTS =====\n");
-        let pcBmPass = true;
-        const pcBmChk = (label, got, exp, tol = 1e-3) => {
-          if (!isFinite(got) || !isFinite(exp) || Math.abs(got - exp) > tol) {
-            console.error(`  FAIL ${label}: got ${got}, exp ${exp}`);
-            pcBmPass = false;
-          } else console.log(`  ok  ${label}`);
-        };
-        PCURVE_BENCHMARKS.forEach((bm) => {
+      for (const [name, benchmarks, run2] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], ["P-UNIFORM", PUNIFORM_BENCHMARKS, pUniform]]) {
+        console.log(`
+===== ${name} BENCHMARK TESTS =====
+`);
+        let pass = true;
+        benchmarks.forEach((bm) => {
           console.log(`--- ${bm.name} ---`);
-          const studies = bm.data.map((d) => {
-            if (d.yi !== void 0 && d.vi !== void 0) return { ...d };
-            const s = compute(d, bm.type);
-            return { ...d, yi: s.yi, vi: s.vi, se: s.se };
-          });
-          const pc = pCurve(studies);
-          const ex = bm.expected;
-          if (pc.k !== ex.k) {
-            console.error(`  FAIL k: got ${pc.k}, exp ${ex.k}`);
-            pcBmPass = false;
-          } else console.log(`  ok  k = ${ex.k}`);
-          pcBmChk("rightSkewZ", pc.rightSkewZ, ex.rightSkewZ);
-          pcBmChk("rightSkewP", pc.rightSkewP, ex.rightSkewP);
-          pcBmChk("flatnessZ", pc.flatnessZ, ex.flatnessZ);
-          pcBmChk("flatnessP", pc.flatnessP, ex.flatnessP);
+          const got = run2(bm.data.map((d) => d.yi !== void 0 ? d : { ...d, ...compute(d, bm.type) }));
+          for (const [field, ex] of Object.entries(bm.expected)) {
+            const ok = typeof ex === "string" ? got[field] === ex : Math.abs(got[field] - ex) <= 1e-5 * Math.max(1, Math.abs(ex));
+            if (ok) console.log(`  ok  ${field}`);
+            else {
+              console.error(`  FAIL ${field}: got ${got[field]}, exp ${ex}`);
+              pass = false;
+            }
+          }
         });
-        console.log(pcBmPass ? "\n\u2705 ALL P-CURVE BENCHMARK TESTS PASSED" : "\n\u274C SOME P-CURVE BENCHMARK TESTS FAILED");
-      }
-      {
-        console.log("\n===== P-UNIFORM BENCHMARK TESTS =====\n");
-        let puBmPass = true;
-        const puBmChk = (label, got, exp, tol = 1e-3) => {
-          if (!isFinite(got) || !isFinite(exp) || Math.abs(got - exp) > tol) {
-            console.error(`  FAIL ${label}: got ${got}, exp ${exp}`);
-            puBmPass = false;
-          } else console.log(`  ok  ${label}`);
-        };
-        PUNIFORM_BENCHMARKS.forEach((bm) => {
-          console.log(`--- ${bm.name} ---`);
-          const studies = bm.data.map((d) => {
-            if (d.yi !== void 0 && d.vi !== void 0) return { ...d };
-            const s = compute(d, bm.type);
-            return { ...d, yi: s.yi, vi: s.vi, se: s.se };
-          });
-          const m = meta(studies, bm.tauMethod);
-          const pu = pUniform(studies, m);
-          const ex = bm.expected;
-          if (pu.k !== ex.k) {
-            console.error(`  FAIL k: got ${pu.k}, exp ${ex.k}`);
-            puBmPass = false;
-          } else console.log(`  ok  k = ${ex.k}`);
-          puBmChk("estimate", pu.estimate, ex.estimate, 5e-3);
-          puBmChk("ciLow", pu.ciLow, ex.ciLow, 5e-3);
-          puBmChk("ciHigh", pu.ciHigh, ex.ciHigh, 5e-3);
-          puBmChk("Z_sig", pu.Z_sig, ex.Z_sig, 1e-3);
-          puBmChk("p_sig", pu.p_sig, ex.p_sig, 1e-3);
-          puBmChk("Z_bias", pu.Z_bias, ex.Z_bias, 1e-3);
-          puBmChk("p_bias", pu.p_bias, ex.p_bias, 1e-3);
-        });
-        console.log(puBmPass ? "\n\u2705 ALL P-UNIFORM BENCHMARK TESTS PASSED" : "\n\u274C SOME P-UNIFORM BENCHMARK TESTS FAILED");
+        console.log(pass ? `
+\u2705 ALL ${name} BENCHMARK TESTS PASSED` : `
+\u274C SOME ${name} BENCHMARK TESTS FAILED`);
       }
       {
         console.log("\n===== CONVERGENCE-PLUMBING TESTS =====\n");
@@ -30397,6 +30604,14 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             if (!d) return "";
             return buildTableAPA(1, "Selection Model", d.headers, d.rows, d.note ?? "");
           }
+          if (name === "pCurve") {
+            const d = pCurveData(reportArgs.pcurve);
+            return d ? buildTableAPA(1, "P-curve", d.headers, d.rows, d.note) : "";
+          }
+          if (name === "pUniform") {
+            const d = puniformData(reportArgs);
+            return d ? buildTableAPA(1, "P-uniform", d.headers, d.rows, d.note) : "";
+          }
           if (name === "rve") {
             const d = rveData(reportArgs);
             if (!d) return "";
@@ -30518,6 +30733,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         runParityFixture(fixture_bcg_regression_default);
         runParityFixture(fixture_cluster_rve_default);
         runParityFixture(fixture_vh_selection_default);
+        runParityFixture(fixture_pcurve_puniform_default);
         runParityFixture(fixture_bayes_default);
         runParityFixture(fixture_normand_influence_default);
         runParityFixture(fixture_mv_berkey_default);
@@ -30528,7 +30744,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           singPass = false;
         });
         {
-          const studies = [0.1, 0.25, 0.4, 0.15].map((yi) => ({ yi, vi: 0.04 }));
+          const studies = [0.1, 0.25, 0.4, 0.15].map((yi2) => ({ yi: yi2, vi: 0.04 }));
           const r = fatPetTest(studies);
           singChkTrue("fatPetTest identical SE \u2192 singularMatrix:true", r.singularMatrix === true);
           singChkTrue("fatPetTest identical SE \u2192 NaN slope", !isFinite(r.slope));
@@ -30541,14 +30757,14 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           singChkTrue("harbordTest identical cells \u2192 NaN intercept", !isFinite(r.intercept));
         }
         {
-          const studies = [0.1, 0.25, 0.4, 0.15].map((yi) => ({ yi, vi: 0.04, n: 100 }));
+          const studies = [0.1, 0.25, 0.4, 0.15].map((yi2) => ({ yi: yi2, vi: 0.04, n: 100 }));
           const r = petersTest(studies);
           singChkTrue("petersTest identical N \u2192 singularMatrix:true", r.singularMatrix === true);
           singChkTrue("petersTest identical N \u2192 NaN intercept", !isFinite(r.intercept));
         }
         {
-          const studies = [0.1, 0.2, 0.3, 0.4, 0.5].map((yi, i) => ({
-            yi,
+          const studies = [0.1, 0.2, 0.3, 0.4, 0.5].map((yi2, i) => ({
+            yi: yi2,
             vi: 0.01,
             m1: i + 1,
             m2: i + 1
@@ -30917,7 +31133,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   }
   var _ciLabel = (alpha) => Math.round((1 - alpha) * 100) + "% CI";
   function formatContrastResult(result, reg, alpha = 0.05) {
-    const { est, se, stat, p, ci } = result;
+    const { est, se: se2, stat, p, ci } = result;
     const statLabel = reg.dist === "t" ? `<em>t</em>(${reg.QEdf})` : "<em>z</em>";
     const ciLabel = _ciLabel(alpha);
     if (!isFinite(est)) {
@@ -30932,7 +31148,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       </tr></thead>
       <tbody><tr>
         <td>${fmt(est)}</td>
-        <td>${fmt(se)}</td>
+        <td>${fmt(se2)}</td>
         <td>${fmt(stat)}</td>
         <td>${regFmtP(p)}</td>
         <td>[${fmt(ci[0])}, ${fmt(ci[1])}]</td>
@@ -31561,6 +31777,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     function fmtP2(p) {
       return fmtP_APA(p);
     }
+    const curve = (name, z, p) => isFinite(z) ? `${name} <em>Z</em> = <strong>${fmtZ(z)}</strong>, <em>p</em> <strong>${fmtP2(p)}</strong>` : `${name} not available`;
     const verdictLabels = {
       "evidential": "Evidential value",
       "no-evidential": "No evidential value",
@@ -31569,9 +31786,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     };
     panel.innerHTML = `
     <div class="pcurve-summary">
-      <span>P-curve &nbsp;\xB7&nbsp; <strong>${pcurve.k}</strong> significant result${pcurve.k !== 1 ? "s" : ""} (p &lt; .05)</span>
-      <span>Right-skew test: <em>Z</em> = <strong>${fmtZ(pcurve.rightSkewZ)}</strong>, <em>p</em> <strong>${fmtP2(pcurve.rightSkewP)}</strong></span>
-      <span>Flatness test: <em>Z</em> = <strong>${fmtZ(pcurve.flatnessZ)}</strong>, <em>p</em> <strong>${fmtP2(pcurve.flatnessP)}</strong></span>
+      <span>P-curve &nbsp;\xB7&nbsp; <strong>${pcurve.k}</strong> significant result${pcurve.k !== 1 ? "s" : ""} (p &lt; .05), ${pcurve.kHalf} with p &lt; .025 (half curve)</span>
+      <span>Right-skew test: ${curve("full", pcurve.rightSkewZ, pcurve.rightSkewP)}; ${curve("half", pcurve.rightSkewHalfZ, pcurve.rightSkewHalfP)}; binomial <em>p</em> <strong>${fmtP2(pcurve.rightSkewBinomP)}</strong></span>
+      <span>Flatness test: ${curve("full", pcurve.flatnessZ, pcurve.flatnessP)}; ${curve("half", pcurve.flatnessHalfZ, pcurve.flatnessHalfP)}; binomial <em>p</em> <strong>${fmtP2(pcurve.flatnessBinomP)}</strong></span>
       <span class="status-pill ${pcurve.verdict}">${verdictLabels[pcurve.verdict] ?? pcurve.verdict}</span>
     </div>`;
     drawPCurve(pcurve, options);
@@ -31583,7 +31800,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const hasData = puniform && puniform.k > 0 && isFinite(puniform.estimate);
     plotBlock.style.display = hasData ? "" : "none";
     if (!hasData) {
-      panel.innerHTML = "";
+      panel.innerHTML = puniform?.k === 0 && puniform.kOpposite > 0 ? `<div class="puniform-summary"><span>P-uniform is not available: every significant result has the opposite sign to the fixed-effect estimate.</span></div>` : "";
       return;
     }
     function fmtZ(z) {
@@ -31607,10 +31824,10 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     }
     panel.innerHTML = `
     <div class="puniform-summary">
-      <span>P-uniform &nbsp;\xB7&nbsp; <strong>${puniform.k}</strong> significant result${puniform.k !== 1 ? "s" : ""} (p &lt; .05)</span>
+      <span>P-uniform &nbsp;\xB7&nbsp; <strong>${puniform.k}</strong> significant result${puniform.k !== 1 ? "s" : ""} (p &lt; .05)${puniform.kOpposite ? `; ${puniform.kOpposite} in the opposite direction left out` : ""}</span>
       <span>Estimate: <strong>${est}</strong> [${lo}, ${hi}]</span>
       <span>Significance test: <em>Z</em> = <strong>${fmtZ(puniform.Z_sig)}</strong>, <em>p</em> <strong>${fmtP2(puniform.p_sig)}</strong></span>
-      <span>Bias test: <em>Z</em> = <strong>${fmtZ(puniform.Z_bias)}</strong>, <em>p</em> <strong>${fmtP2(puniform.p_bias)}</strong></span>
+      <span>Bias test (fixed-effect estimate ${fmtEst(puniform.fe)}): <em>Z</em> = <strong>${fmtZ(puniform.Z_bias)}</strong>, <em>p</em> <strong>${fmtP2(puniform.p_bias)}</strong></span>
       ${flags.join(" ")}
     </div>`;
     drawPUniform(puniform, m, profile, options);
@@ -31764,9 +31981,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       return `(${lo},&nbsp;${c}]`;
     });
     const omegaCells = r.omega.map((w, j) => {
-      const se = isMLE && j > 0 && isFinite(r.se_omega[j]) ? ` \xB1 ${fmtV(r.se_omega[j])}` : "";
+      const se2 = isMLE && j > 0 && isFinite(r.se_omega[j]) ? ` \xB1 ${fmtV(r.se_omega[j])}` : "";
       const fix = !isMLE || j === 0 ? " (fixed)" : "";
-      return `<td>${fmtV(w)}${se}${fix}</td>`;
+      return `<td>${fmtV(w)}${se2}${fix}</td>`;
     }).join("");
     const kCells = r.nPerInterval.map((n, j) => {
       const warn = n === 0 ? ` class="sel-zero"` : "";
@@ -32921,10 +33138,10 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       const outcome_id = tr.querySelector(".mv-outcome-id")?.value.trim();
       const yiRaw = tr.querySelector(".mv-yi")?.value.trim() ?? "";
       const viRaw = tr.querySelector(".mv-vi")?.value.trim() ?? "";
-      const yi = yiRaw === "" ? NaN : +yiRaw;
+      const yi2 = yiRaw === "" ? NaN : +yiRaw;
       const vi = viRaw === "" ? NaN : +viRaw;
-      if (!study_id || !outcome_id || !isFinite(yi) || !isFinite(vi) || vi <= 0) return;
-      const row = { study_id, outcome_id, yi, vi };
+      if (!study_id || !outcome_id || !isFinite(yi2) || !isFinite(vi) || vi <= 0) return;
+      const row = { study_id, outcome_id, yi: yi2, vi };
       const modInputs = tr.querySelectorAll(".mv-mod-cell");
       mvModerators.forEach((name, i) => {
         const raw = modInputs[i]?.value.trim() ?? "";
@@ -33064,9 +33281,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       const label = outcomeId ? `${studyId} / ${outcomeId}` : studyId;
       const yiRaw = tr.querySelector(".mv-yi")?.value.trim() ?? "";
       const viRaw = tr.querySelector(".mv-vi")?.value.trim() ?? "";
-      const yi = yiRaw === "" ? NaN : +yiRaw;
+      const yi2 = yiRaw === "" ? NaN : +yiRaw;
       const vi = viRaw === "" ? NaN : +viRaw;
-      if (!tr.querySelector(".mv-study-id")?.value.trim() || !tr.querySelector(".mv-outcome-id")?.value.trim() || !isFinite(yi) || !isFinite(vi) || vi <= 0)
+      if (!tr.querySelector(".mv-study-id")?.value.trim() || !tr.querySelector(".mv-outcome-id")?.value.trim() || !isFinite(yi2) || !isFinite(vi) || vi <= 0)
         warnings.push(msgExcluded(label, "Invalid input"));
       tr.querySelectorAll(".mv-mod-cell").forEach((inp, modIdx) => {
         if (inp.classList.contains("input-error")) {
@@ -33173,14 +33390,14 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       return isFinite(v) ? v.toFixed(4) : "\u2014";
     }
     const bodyRows = rows.map((r) => {
-      const se = Math.sqrt(r.vi);
+      const se2 = Math.sqrt(r.vi);
       return `<tr>
       <td>${escapeHTML(String(r.study_id))}</td>
       <td>${escapeHTML(String(r.outcome_id))}</td>
       <td>${fv(r.yi)}</td>
       <td>${fv(r.vi)}</td>
-      <td>${fv(se)}</td>
-      <td>[${fv(r.yi - z * se)},&nbsp;${fv(r.yi + z * se)}]</td>
+      <td>${fv(se2)}</td>
+      <td>[${fv(r.yi - z * se2)},&nbsp;${fv(r.yi + z * se2)}]</td>
     </tr>`;
     }).join("");
     return `<table class="reg-table" style="width:100%">
@@ -33195,7 +33412,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   function _renderMVResults(res, { alpha, rows = [] } = {}) {
     const {
       beta,
-      se,
+      se: se2,
       ci,
       z,
       pval,
@@ -33240,7 +33457,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       const [lo, hi] = ci[o];
       return `<tr>
       <td><strong>${escapeHTML(String(outcomeIds[o]))}</strong></td>
-      <td>${fmt(b, 4)}</td><td>${fmt(se[o], 4)}</td>
+      <td>${fmt(b, 4)}</td><td>${fmt(se2[o], 4)}</td>
       <td>[${fmt(lo, 4)}, ${fmt(hi, 4)}]</td>
       <td>${fmt(z[o], 3)}</td>
       <td>${fmtP2(pval[o])}${stars(pval[o])}</td>
@@ -33262,7 +33479,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         const [lo, hi] = ci[j];
         return `<tr>
         <td>${escapeHTML(betaNames[j])}</td>
-        <td>${fmt(b, 4)}</td><td>${fmt(se[j], 4)}</td>
+        <td>${fmt(b, 4)}</td><td>${fmt(se2[j], 4)}</td>
         <td>[${fmt(lo, 4)}, ${fmt(hi, 4)}]</td>
         <td>${fmt(z[j], 3)}</td>
         <td>${fmtP2(pval[j])}${stars(pval[j])}</td>
@@ -33390,7 +33607,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   function redrawAllMVForestPlots() {
     const { lastRes: res, lastRows: rows, alpha, pages, pageSize, showPI, viewMode, combinedPage } = mvForestState;
     if (!res) return;
-    const { beta, ci, se, tau2, outcomeIds, k, P } = res;
+    const { beta, ci, se: se2, tau2, outcomeIds, k, P } = res;
     const isCombined = viewMode === "combined";
     const combinedBlockEl = document.getElementById("mvForestCombinedBlock");
     if (combinedBlockEl) combinedBlockEl.style.display = isCombined ? "" : "none";
@@ -33421,8 +33638,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       if (!outcomeRows.length) return;
       const pooled = { est: beta[o], lo: ci[o][0], hi: ci[o][1] };
       const piOpts = showPI ? {
-        lo: beta[o] - tCritical(dfPred, alpha) * Math.sqrt(tau2[o] + se[o] ** 2),
-        hi: beta[o] + tCritical(dfPred, alpha) * Math.sqrt(tau2[o] + se[o] ** 2)
+        lo: beta[o] - tCritical(dfPred, alpha) * Math.sqrt(tau2[o] + se2[o] ** 2),
+        hi: beta[o] + tCritical(dfPred, alpha) * Math.sqrt(tau2[o] + se2[o] ** 2)
       } : null;
       const { totalPages } = _drawMVForestPlot(svgEl, outcomeRows, pooled, String(id), alpha, {
         page: pages[o] ?? 0,
@@ -33501,9 +33718,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const sePageArr = pageRows.map((r) => Math.sqrt(r.vi));
     pageRows.forEach((row, i) => {
       const y = i * rowH + rowH / 2;
-      const se = sePageArr[i];
-      const lo = row.yi - z * se;
-      const hi = row.yi + z * se;
+      const se2 = sePageArr[i];
+      const lo = row.yi - z * se2;
+      const hi = row.yi + z * se2;
       const wi = 1 / row.vi;
       const bh = Math.max(2, Math.min(6, 5.5 * Math.sqrt(wi / wMax)));
       plotG.append("line").attr("x1", xScale(Math.max(xScale.domain()[0], lo))).attr("x2", xScale(Math.min(xScale.domain()[1], hi))).attr("y1", y).attr("y2", y).attr("stroke", T.fg).attr("stroke-width", 1);
@@ -33560,7 +33777,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   function _drawMVForestCombined(svgEl, rows, res, alpha, { page = 0, pageSize = Infinity, showPI = false, theme = "default" } = {}) {
     if (typeof d3 === "undefined" || !rows.length || !res) return { totalPages: 1 };
     const T = PLOT_THEMES[theme] ?? PLOT_THEMES["default"];
-    const { beta, ci, se, tau2, outcomeIds, k, P } = res;
+    const { beta, ci, se: se2, tau2, outcomeIds, k, P } = res;
     const z = normalQuantile(1 - alpha / 2);
     const dfPred = Math.max(k - P - 1, 1);
     const allStudyIds = [...new Set(rows.map((r) => String(r.study_id)))];
@@ -33576,8 +33793,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       if (showPI) {
         const tc = tCritical(dfPred, alpha);
         xVals.push(
-          beta[o] - tc * Math.sqrt(tau2[o] + se[o] ** 2),
-          beta[o] + tc * Math.sqrt(tau2[o] + se[o] ** 2)
+          beta[o] - tc * Math.sqrt(tau2[o] + se2[o] ** 2),
+          beta[o] + tc * Math.sqrt(tau2[o] + se2[o] ** 2)
         );
       }
     });
@@ -33650,8 +33867,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       gy += rowH;
       if (showPI) {
         const tc = tCritical(dfPred, alpha);
-        const piLo = beta[o] - tc * Math.sqrt(tau2[o] + se[o] ** 2);
-        const piHi = beta[o] + tc * Math.sqrt(tau2[o] + se[o] ** 2);
+        const piLo = beta[o] - tc * Math.sqrt(tau2[o] + se2[o] ** 2);
+        const piHi = beta[o] + tc * Math.sqrt(tau2[o] + se2[o] ** 2);
         const piY = gy + rowH / 2;
         if (isFinite(piLo) && isFinite(piHi)) {
           const piLoX = xScale(Math.max(xScale.domain()[0], piLo));
@@ -35516,10 +35733,10 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       document.querySelectorAll("#mvTableBody tr").forEach((r) => {
         const studyId = r.querySelector(".mv-study-id")?.value ?? "";
         const outcomeId = r.querySelector(".mv-outcome-id")?.value ?? "";
-        const yi = r.querySelector(".mv-yi")?.value ?? "";
+        const yi2 = r.querySelector(".mv-yi")?.value ?? "";
         const vi = r.querySelector(".mv-vi")?.value ?? "";
         const mods = [...r.querySelectorAll(".mv-mod")].map((x) => x.value);
-        const vals = [studyId, outcomeId, yi, vi, ...mods];
+        const vals = [studyId, outcomeId, yi2, vi, ...mods];
         if (vals.some((v) => v !== "")) rows2.push(vals);
       });
       downloadBlob(serializeCSV(headers2, rows2), "mv_meta_data.csv", "text/csv;charset=utf-8;");
@@ -36102,7 +36319,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       goshState.worker.terminate();
       goshState.worker = null;
     }
-    const yi = studies.map((s) => s.yi);
+    const yi2 = studies.map((s) => s.yi);
     const vi = studies.map((s) => s.vi);
     const maxSubsets = parseInt(document.getElementById("goshMaxSubsets").value, 10);
     function resetControls() {
@@ -36206,19 +36423,19 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           onError(`GOSH worker crashed (${detail}). Try reducing the number of studies or max subsets.`);
           return;
         }
-        const result = goshCompute(yi, vi, { maxSubsets });
+        const result = goshCompute(yi2, vi, { maxSubsets });
         if (result.error) {
           onError(result.error);
           return;
         }
         onDone(result);
       };
-      w.postMessage({ yi, vi, maxSubsets });
+      w.postMessage({ yi: yi2, vi, maxSubsets });
     } catch (_) {
       workerOk = false;
     }
     if (!workerOk) {
-      const result = goshCompute(yi, vi, { maxSubsets });
+      const result = goshCompute(yi2, vi, { maxSubsets });
       if (result.error) {
         onError(result.error);
         return;

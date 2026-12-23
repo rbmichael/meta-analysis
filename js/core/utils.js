@@ -7,7 +7,7 @@
 // Sections
 // --------
 //   Formatting       round()
-//   Distributions    normalCDF(), normalQuantile(), tCDF(), tCritical(),
+//   Distributions    normalCDF(), normalMills(), normalSF(), normalQuantile(), tCDF(), tCritical(),
 //                    chiSquareCDF(), chiSquareQuantile(), fCDF(),
 //                    regularizedBeta(), regularizedGammaP(), logGamma()
 //   Bivariate        bivariateNormalCDF()
@@ -111,6 +111,29 @@ export function normalCDF(x){
 
  if(x > 0) prob = 1 - prob;
  return prob;
+}
+
+// ================= NORMAL UPPER TAIL (full relative precision) =================
+// normalCDF() has an absolute error of about 1e-7, so 1 − normalCDF(x) is useless far in the
+// tail and exactly 0 beyond x ≈ 8.3. Use these when tail probabilities are divided, logged or
+// passed to normalQuantile().
+//
+// normalMills(x): Mills ratio P(Z > x) / φ(x), for x ≥ 0. Power series below 3, continued
+//   fraction (Abramowitz & Stegun 26.2.14) above.
+// normalSF(x): P(Z > x) for any x. Underflows to 0 only beyond x ≈ 38.
+const _phi = x => Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI);
+export function normalMills(x) {
+  if (x < 3) {
+    let term = x, total = x;                                    // Φ(x) − 1/2 = φ(x)·(x + x³/3 + x⁵/15 + …)
+    for (let i = 1; i < 60; i++) { term *= x * x / (2 * i + 1); total += term; }
+    return 0.5 / _phi(x) - total;
+  }
+  let f = 0;
+  for (let i = 80; i > 0; i--) f = i / (x + f);
+  return 1 / (x + f);
+}
+export function normalSF(x) {
+  return x < 0 ? 1 - normalSF(-x) : _phi(x) * normalMills(x);
 }
 
 // ================= REGULARIZED INCOMPLETE BETA =================

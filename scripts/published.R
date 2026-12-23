@@ -3,7 +3,8 @@
 #
 #   Rscript scripts/published.R      writes js/tests/published_data.json
 #
-# The study data come from the packages metadat and robumeta. The results printed in each
+# The study data come from the packages metadat, robumeta and puniform, or are typed from the
+# paper where noted. The results printed in each
 # paper are typed by hand in js/tests/published.js, and js/tests/harness/run-published.mjs
 # compares the app with them. Sources and known differences: docs/published-results.md
 #
@@ -26,6 +27,17 @@ hierdat$followup_c <- group.center(hierdat$followup, hierdat$studyid)
 # Normand used one pooled SD per study; the app (like metafor) uses the two SDs separately
 nm <- dat.normand1999
 nm$sdp <- with(nm, sqrt(((n1i - 1) * sd1i^2 + (n2i - 1) * sd2i^2) / (n1i + n2i - 2)))
+
+source("scripts/pcurve.R"); source("scripts/puniform_tight.R")
+data(data.mccall93, package = "puniform")
+# Each power-posing result as the z with the same two-tailed p, because the app takes an effect and its SE
+pp_p <- with(power_posing, ifelse(is.na(df2), pchisq(value, 1, lower.tail = FALSE), pf(value, 1, df2, lower.tail = FALSE)))
+# Table B1 of van Aert et al. 2016: n1, n2, t. Hedges' g and its variance as the authors' package computes them
+rab <- as.data.frame(matrix(c(26,28,2.016, 21,22,1.867, 30,30,2.554, 50,50,2.113, 50,50,2.390, 30,30,2.042, 20,20,2.245,
+  22,28,2.081, 25,24,2.191, 20,20,2.294, 45,45,3.049, 15,15,2.020, 27,27,2.184, 26,25,2.307, 35,36,2.308, 20,20,3.268,
+  25.5,25.5,2.306, 31,31,2.278, 48.5,48.5,2.053, 30,30,2.452, 31,31,2.139, 18,18,2.284, 35,35,2.382, 39,39,1.994, 40,40,2.530),
+  ncol = 3, byrow = TRUE))
+rab <- puniform:::escompute(tobs = rab$V3, n1i = rab$V1, n2i = rab$V2, alpha = .025, side = "right", measure = "MDT")
 
 red <- dat.lehmann2018; nw7 <- dat.nielweise2007; nw8 <- dat.nielweise2008
 brain <- dat.michael2013
@@ -51,7 +63,10 @@ out <- list(
   robumeta_hier  = pick(hierdat, yi = "effectsize", vi = "var", cluster = "studyid",
                         followup_c = "followup_c", followup_m = "followup_m", binge = "binge"),
   demir          = pick(dat.demir2022, alpha = "alpha", k = "items", n = "n"),
-  michael        = pick(brain, m1 = "Brain_m", sd1 = "Brain_s", n1 = "Brain_n", m2 = "No_brain_m", sd2 = "No_brain_s", n2 = "No_brain_n")
+  michael        = pick(brain, m1 = "Brain_m", sd1 = "Brain_s", n1 = "Brain_n", m2 = "No_brain_m", sd2 = "No_brain_s", n2 = "No_brain_n"),
+  mccall         = pick(data.mccall93, r = "ri", n = "ni"),
+  power_posing   = data.frame(yi = qnorm(pp_p / 2, lower.tail = FALSE), vi = 1),
+  rabelo         = pick(rab, yv)
 )
 
 # ---- Independent values for the known differences ----
@@ -62,14 +77,18 @@ bcg <- escalc("OR", ai = tpos, bi = tneg, ci = cpos, di = cneg, data = dat.coldi
 dev <- function(mu) optimize(function(t2) -2 * sum(dnorm(bcg$yi, mu, sqrt(bcg$vi + t2), log = TRUE)), c(0, 10), tol = 1e-12)$objective
 best <- optimize(dev, c(-3, 2), tol = 1e-10)
 edge <- function(a, b) uniroot(function(mu) dev(mu) - best$objective - qchisq(.95, 1), c(a, b), tol = 1e-10)$root
+mccall <- rma(measure = "ZCOR", ri = ri, ni = ni, data = data.mccall93, method = "FE")
 independent <- list(
+  mccall  = list(tes = tes(mccall, test = "chi2")$X2),
+  power_posing = pcurve_z(out$power_posing$yi, out$power_posing$vi)[c("flatnessZ", "flatnessP")],
+  rabelo  = puniform_ref(rab$yi, rab$vi),
   demir   = bounds(demir, transf.iabt),
   michael = list(z = rma(yi, vi, data = dat.michael2013, method = "DL")$zval),
   assink  = list(Q = rma.mv(yi, vi, random = ~ 1 | study/esid, data = dat.assink2016)$QE),
   bcg     = list(plLo = exp(edge(-3, best$minimum)), plHi = exp(edge(best$minimum, 2)))
 )
 
-write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), metadat = as.character(packageVersion("metadat")), robumeta = as.character(packageVersion("robumeta"))),
+write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), metadat = as.character(packageVersion("metadat")), robumeta = as.character(packageVersion("robumeta")), puniform = as.character(packageVersion("puniform"))),
                 data = out, independent = independent),
            file.path("js", "tests", "published_data.json"), digits = I(13), auto_unbox = TRUE, dataframe = "columns")
 cat(paste0(names(out), "=", sapply(out, nrow), collapse = "  "), "\n")

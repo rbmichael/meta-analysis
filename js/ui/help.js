@@ -1028,20 +1028,20 @@ export const HELP = {
     body:  "Examines the distribution of significant p-values (p < .05) across studies. " +
            "A right-skewed distribution — most p-values near zero — indicates evidential value. " +
            "A flat or left-skewed distribution suggests p-hacking or absence of a true effect. " +
-           "Two formal tests: right-skew test (H₀: no effect) and flatness test (H₃₃: ≤33% power). " +
-           "Only studies with p < .05 are included. " +
-           "Simonsohn, Nelson & Simmons (2014).",
+           "Two formal tests: right-skew test (H₀: no effect) and flatness test (H₀: 33% power), " +
+           "each on the full curve (p < .05) and the half curve (p < .025). " +
+           "The verdict follows the authors' 2015 rule. " +
+           "Simonsohn, Nelson & Simmons (2014); Simonsohn, Simmons & Nelson (2015).",
   },
 
   "bias.puniform": {
-    title: "P-uniform*",
-    body:  "Estimates a publication-bias-corrected effect size by exploiting the uniformity " +
-           "of conditional p-value quantiles under the true effect. " +
-           "Reports a bias-corrected estimate with 95% CI, a significance test (H₀: δ = 0), " +
-           "and a publication-bias test comparing the conditional quantiles at the RE estimate " +
-           "to a uniform distribution. " +
-           "Requires at least 2 significant studies. " +
-           "van Assen, van Aert & Wicherts (2015); improved variant van Aert & van Assen (2021).",
+    title: "P-uniform",
+    body:  "Estimates an effect size corrected for publication bias from the p-values of the significant studies. " +
+           "Uses only significant results in the direction of the fixed-effect estimate. " +
+           "Reports an estimate with 95% CI, a test of no effect, and a publication-bias test of " +
+           "whether the fixed-effect estimate is inflated. " +
+           "Flags need at least 3 significant studies. " +
+           "van Assen, van Aert & Wicherts (2015).",
   },
 
   // ------------------------------------------------------------------ //

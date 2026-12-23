@@ -113,7 +113,7 @@ export function runPlotTests() {
     { mu0: 0, sigma_mu: 1, sigma_tau: 0.5, alpha: 0.05 });
   const blupRes    = blupMeta(normStudies, m);
   const pcurveRes  = pcurve   ?? pCurve(normStudies);
-  const puniformRes = puniform ?? pUniform(normStudies, m);
+  const puniformRes = puniform ?? pUniform(normStudies);
   const cumRes     = cumResults     ?? cumulativeMeta(normStudies, 'REML', 'normal', 0.05);
   const cumSt      = cumulativeStudies ?? normStudies.slice();
   const inf        = normInfluence ?? influenceDiagnostics(normStudies);

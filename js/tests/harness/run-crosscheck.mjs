@@ -4,7 +4,8 @@
 //   node js/tests/harness/run-crosscheck.mjs            (also part of run_tests.mjs)
 //
 // Reads js/tests/crosscheck_reference.json, written by scripts/crosscheck.R. Every
-// reference value comes from metafor, never from a copy of an app formula.
+// reference value comes from metafor (p-uniform: the authors' package; p-curve: scripts/pcurve.R),
+// never from a copy of an app formula.
 //
 // Known differences:
 //   UCOR   looser tolerance: metafor's ₂F₁ (package gsl) is off by up to about 5e-4 of yi
@@ -18,7 +19,7 @@ import { pathToFileURL } from "node:url";
 import vm from "node:vm";
 import { effectProfiles } from "../../core/profiles.js";
 import { chiSquareQuantile } from "../../core/utils.js";
-import { meta, metaMH, metaPeto, rvePooled, meta3level, eggerTest, beggTest, tesTest, influenceDiagnostics } from "../../stats/analysis.js";
+import { meta, metaMH, metaPeto, rvePooled, meta3level, eggerTest, beggTest, tesTest, influenceDiagnostics, pUniform, pCurve } from "../../stats/analysis.js";
 import { metaRegression } from "../../stats/regression.js";
 import { trimFill } from "../../stats/trimfill.js";
 import { permTestSync } from "../../stats/perm.js";
@@ -104,6 +105,11 @@ export function runCrosscheck(log = console.log) {
     if (kind === "Egger") return eggerTest(s);
     if (kind === "Begg")  return beggTest(s);
     if (kind === "TES")   return tesTest(s, meta(s, "REML"));
+    if (kind === "p-uniform") return pUniform(s);
+    if (kind === "p-curve") {
+      const r = pCurve(s);
+      return { ...r, verdict: ["insufficient", "evidential", "no-evidential", "inconclusive"].indexOf(r.verdict) + 1 };
+    }
     if (name === "Trim-and-fill") {
       const { filled } = trimFill(s, "DL", opt), m = meta([...s, ...filled], "DL");
       return { k0: filled.length, est: m.RE, se: m.seRE };
@@ -117,7 +123,7 @@ export function runCrosscheck(log = console.log) {
       const s = Array.from({ length: n }, (_, j) => { const r = at(o.data, j); if ("vi" in r) { r.se = Math.sqrt(r.vi); r.w = 1 / r.vi; } if ("cluster" in r) r.cluster = String(r.cluster); return r; });
       const got = run(kind, s);
       for (const [key, r] of Object.entries(o.expected))
-        [].concat(r).forEach((x, j) => chk(`#${i} ${key} ${j}`, [].concat(got[key])[j], x, kind === "Three-level" ? 1e-3 : 1e-5, key === "p" ? 1 : undefined));
+        [].concat(r).forEach((x, j) => chk(`#${i} ${key} ${j}`, [].concat(got[key])[j], x, kind === "Three-level" ? 1e-3 : 1e-5, /^p$|^p_|P$/.test(key) ? 1 : undefined));
     }));
 
   log("--- Permutation test: worker and main thread agree for every estimator ---");

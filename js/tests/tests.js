@@ -13,7 +13,7 @@ import { goshCompute, GOSH_MAX_ENUM_K, GOSH_MAX_K, GOSH_DEFAULT_MAX_SUBSETS } fr
 import { fmt } from "../core/format.js";
 import { runAnalysisHeadless, computeStudies, buildReportArgs } from "./analysis-headless.js";
 import { summaryData, pubBiasData, regressionData, influenceData,
-         selModelData, rveData, threeLevelData, bayesData,
+         selModelData, pCurveData, puniformData, rveData, threeLevelData, bayesData,
          mvPooledData, mvHeterogeneityData, mvTestsData } from "../io/sections.js";
 import { buildTableAPA } from "../io/report.js";
 import { docSectionXML, docMVSectionXML } from "../io/docx.js";
@@ -22,6 +22,7 @@ import fixtureSmKh       from "./fixtures/fixture_smd_reml_kh.mjs";
 import fixtureBcgReg     from "./fixtures/fixture_bcg_regression.mjs";
 import fixtureClusterRve from "./fixtures/fixture_cluster_rve.mjs";
 import fixtureVhSel      from "./fixtures/fixture_vh_selection.mjs";
+import fixturePcurve     from "./fixtures/fixture_pcurve_puniform.mjs";
 import fixtureBayes      from "./fixtures/fixture_bayes.mjs";
 import fixtureInfluence  from "./fixtures/fixture_normand_influence.mjs";
 import fixtureMvBerkey   from "./fixtures/fixture_mv_berkey.mjs";
@@ -3595,18 +3596,27 @@ export function runTests() {
 
     // All p-values are very small (most in [0,0.01)) → strongly right-skewed → evidential
     uchk("strongly right-skewed → evidential", pc.verdict, "evidential");
+    uchkApprox("expected33 sums to 1", pc.expected33.reduce((a, b) => a + b, 0), 1);
+
+    // Extreme z-values must not give infinite or undefined statistics.
+    const far = pCurve([12, 40, 200].map(z => ({ yi: z, se: 1 })));
+    uchk("huge z: finite and evidential", isFinite(far.rightSkewZ) && isFinite(far.flatnessZ) && far.verdict === "evidential", true);
+
+    // No p-value below .025 → no half p-curve.
+    const flat = pCurve([2.0, 2.05, 2.1].map(z => ({ yi: z, se: 1 })));
+    uchk("no half curve → NaN", flat.kHalf === 0 && isNaN(flat.rightSkewHalfZ), true);
+    uchk("all p near .05 → no-evidential", flat.verdict, "no-evidential");
   }
 
   // ---- pUniform ----
   console.log("--- pUniform ---");
   {
     // No significant studies → k=0, estimate=NaN
-    const puNone = pUniform(noSigS, null);
+    const puNone = pUniform(noSigS);
     uchk("no-sig k=0", puNone.k, 0);
     uchk("no-sig estimate=NaN", isNaN(puNone.estimate), true);
 
-    const m = meta(smokeS, "DL");
-    const pu = pUniform(smokeS, m);
+    const pu = pUniform(smokeS);
     uchk("k=5 significant", pu.k, smokeS.length);
     uchk("estimate finite", isFinite(pu.estimate), true);
     uchk("ciLow finite", isFinite(pu.ciLow), true);
@@ -3620,6 +3630,27 @@ export function runTests() {
 
     // All studies are clearly significant → significantEffect=true
     uchk("all-sig data → significantEffect=true", pu.significantEffect, true);
+
+    // Flipping the sign of every effect must mirror the estimate and leave both tests unchanged.
+    const flip = s => s.map(d => ({ ...d, yi: -d.yi }));
+    const mirror = pUniform(flip(smokeS));
+    uchk("negative effects → negative estimate", pu.estimate < 0 && pu.ciHigh < 0, true);
+    uchk("flip: estimate mirrored", Math.abs(mirror.estimate + pu.estimate) < 1e-9, true);
+    uchk("flip: CI mirrored", Math.abs(mirror.ciLow + pu.ciHigh) < 1e-9 && Math.abs(mirror.ciHigh + pu.ciLow) < 1e-9, true);
+    uchk("flip: tests unchanged", Math.abs(mirror.Z_bias - pu.Z_bias) + Math.abs(mirror.Z_sig - pu.Z_sig) < 1e-9, true);
+
+    // Results that barely reach p < .05 are the mark of publication bias, whatever their sign.
+    const barely = [2.0, 2.05, 2.1, 2.02, 2.2].map((z, i) => ({ yi: z * (0.1 + i / 20), se: 0.1 + i / 20 }));
+    uchk("bias detected, positive effects", pUniform(barely).biasDetected, true);
+    uchk("bias detected, negative effects", pUniform(flip(barely)).biasDetected, true);
+
+    // One study: the exact CI exists (the normal approximation has none).
+    const single = pUniform([{ yi: 0.5, se: 0.2 }]);
+    uchk("k=1: CI finite", single.k === 1 && isFinite(single.ciLow) && isFinite(single.ciHigh), true);
+
+    // All significant results against the direction of the fixed-effect estimate.
+    const against = pUniform([{ yi: 0.05, se: 0.03 }, { yi: 0.04, se: 0.03 }, { yi: -1, se: 0.3 }]);
+    uchk("opposite direction left out", against.k === 0 && against.kOpposite === 1 && isNaN(against.estimate), true);
   }
 
   // ---- estimatorComparison ----
@@ -8016,78 +8047,22 @@ export function runTests() {
   console.log(waapBmPass ? "\n✅ ALL WAAP BENCHMARK TESTS PASSED" : "\n❌ SOME WAAP BENCHMARK TESTS FAILED");
 }
 
-// ===== P-CURVE BENCHMARK TESTS =====
-// Verifies pCurve() right-skew and flatness statistics against R formula
-// cross-checks (generate.R blocks PCURVE-*). Tolerance: 0.001 (deterministic).
-{
-  console.log("\n===== P-CURVE BENCHMARK TESTS =====\n");
-  let pcBmPass = true;
-  const pcBmChk = (label, got, exp, tol = 0.001) => {
-    if (!isFinite(got) || !isFinite(exp) || Math.abs(got - exp) > tol) {
-      console.error(`  FAIL ${label}: got ${got}, exp ${exp}`);
-      pcBmPass = false;
-    } else console.log(`  ok  ${label}`);
-  };
-
-  PCURVE_BENCHMARKS.forEach(bm => {
+// ===== P-CURVE AND P-UNIFORM BENCHMARK TESTS =====
+// Expected values from R (generate.R blocks PCURVE-* and PUNIFORM-*): scripts/pcurve.R and the
+// authors' package puniform. Tolerance 1e-5, relative for values above 1.
+for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], ["P-UNIFORM", PUNIFORM_BENCHMARKS, pUniform]]) {
+  console.log(`\n===== ${name} BENCHMARK TESTS =====\n`);
+  let pass = true;
+  benchmarks.forEach(bm => {
     console.log(`--- ${bm.name} ---`);
-    const studies = bm.data.map(d => {
-      if (d.yi !== undefined && d.vi !== undefined) return { ...d };
-      const s = compute(d, bm.type);
-      return { ...d, yi: s.yi, vi: s.vi, se: s.se };
-    });
-    const pc = pCurve(studies);
-    const ex = bm.expected;
-    if (pc.k !== ex.k) {
-      console.error(`  FAIL k: got ${pc.k}, exp ${ex.k}`);
-      pcBmPass = false;
-    } else console.log(`  ok  k = ${ex.k}`);
-    pcBmChk("rightSkewZ", pc.rightSkewZ, ex.rightSkewZ);
-    pcBmChk("rightSkewP", pc.rightSkewP, ex.rightSkewP);
-    pcBmChk("flatnessZ",  pc.flatnessZ,  ex.flatnessZ);
-    pcBmChk("flatnessP",  pc.flatnessP,  ex.flatnessP);
+    const got = run(bm.data.map(d => d.yi !== undefined ? d : { ...d, ...compute(d, bm.type) }));
+    for (const [field, ex] of Object.entries(bm.expected)) {
+      const ok = typeof ex === "string" ? got[field] === ex : Math.abs(got[field] - ex) <= 1e-5 * Math.max(1, Math.abs(ex));
+      if (ok) console.log(`  ok  ${field}`);
+      else { console.error(`  FAIL ${field}: got ${got[field]}, exp ${ex}`); pass = false; }
+    }
   });
-
-  console.log(pcBmPass ? "\n✅ ALL P-CURVE BENCHMARK TESTS PASSED" : "\n❌ SOME P-CURVE BENCHMARK TESTS FAILED");
-}
-
-// ===== P-UNIFORM BENCHMARK TESTS =====
-// Verifies pUniform() estimate, CI, and test statistics against R formula
-// cross-checks (generate.R blocks PUNIFORM-*). Tolerance: 0.001.
-{
-  console.log("\n===== P-UNIFORM BENCHMARK TESTS =====\n");
-  let puBmPass = true;
-  const puBmChk = (label, got, exp, tol = 0.001) => {
-    if (!isFinite(got) || !isFinite(exp) || Math.abs(got - exp) > tol) {
-      console.error(`  FAIL ${label}: got ${got}, exp ${exp}`);
-      puBmPass = false;
-    } else console.log(`  ok  ${label}`);
-  };
-
-  PUNIFORM_BENCHMARKS.forEach(bm => {
-    console.log(`--- ${bm.name} ---`);
-    const studies = bm.data.map(d => {
-      if (d.yi !== undefined && d.vi !== undefined) return { ...d };
-      const s = compute(d, bm.type);
-      return { ...d, yi: s.yi, vi: s.vi, se: s.se };
-    });
-    const m = meta(studies, bm.tauMethod);
-    const pu = pUniform(studies, m);
-    const ex = bm.expected;
-    if (pu.k !== ex.k) {
-      console.error(`  FAIL k: got ${pu.k}, exp ${ex.k}`);
-      puBmPass = false;
-    } else console.log(`  ok  k = ${ex.k}`);
-    puBmChk("estimate", pu.estimate, ex.estimate, 0.005);
-    puBmChk("ciLow",    pu.ciLow,    ex.ciLow,    0.005);
-    puBmChk("ciHigh",   pu.ciHigh,   ex.ciHigh,   0.005);
-    puBmChk("Z_sig",    pu.Z_sig,    ex.Z_sig,    0.001);
-    puBmChk("p_sig",    pu.p_sig,    ex.p_sig,    0.001);
-    puBmChk("Z_bias",   pu.Z_bias,   ex.Z_bias,   0.001);
-    puBmChk("p_bias",   pu.p_bias,   ex.p_bias,   0.001);
-  });
-
-  console.log(puBmPass ? "\n✅ ALL P-UNIFORM BENCHMARK TESTS PASSED" : "\n❌ SOME P-UNIFORM BENCHMARK TESTS FAILED");
+  console.log(pass ? `\n✅ ALL ${name} BENCHMARK TESTS PASSED` : `\n❌ SOME ${name} BENCHMARK TESTS FAILED`);
 }
 
 // ===== CONVERGENCE-PLUMBING TESTS =====
@@ -8366,6 +8341,14 @@ export function runTests() {
       if (!d) return "";
       return buildTableAPA(1, "Selection Model", d.headers, d.rows, d.note ?? "");
     }
+    if (name === "pCurve") {
+      const d = pCurveData(reportArgs.pcurve);
+      return d ? buildTableAPA(1, "P-curve", d.headers, d.rows, d.note) : "";
+    }
+    if (name === "pUniform") {
+      const d = puniformData(reportArgs);
+      return d ? buildTableAPA(1, "P-uniform", d.headers, d.rows, d.note) : "";
+    }
     if (name === "rve") {
       const d = rveData(reportArgs);
       if (!d) return "";
@@ -8511,6 +8494,7 @@ export function runTests() {
   runParityFixture(fixtureBcgReg);
   runParityFixture(fixtureClusterRve);
   runParityFixture(fixtureVhSel);
+  runParityFixture(fixturePcurve);
   runParityFixture(fixtureBayes);
   runParityFixture(fixtureInfluence);
   runParityFixture(fixtureMvBerkey);

@@ -171,6 +171,8 @@ export const CITATIONS = {
 
   PCURVE: `Simonsohn, U., Nelson, L. D., &amp; Simmons, J. P. (2014). P-curve: A key to the file-drawer. <em>Journal of Experimental Psychology: General</em>, <em>143</em>(2), 534–547. <a href="https://doi.org/10.1037/a0033242">https://doi.org/10.1037/a0033242</a>`,
 
+  PCURVE2: `Simonsohn, U., Simmons, J. P., &amp; Nelson, L. D. (2015). Better p-curves: Making p-curve analysis more robust to errors, fraud, and ambitious p-hacking, a reply to Ulrich and Miller (2015). <em>Journal of Experimental Psychology: General</em>, <em>144</em>(6), 1146–1152. <a href="https://doi.org/10.1037/xge0000104">https://doi.org/10.1037/xge0000104</a>`,
+
   PUNIF: `van Assen, M. A. L. M., van Aert, R. C. M., &amp; Wicherts, J. M. (2015). Meta-analysis using effect size distributions of only statistically significant studies. <em>Psychological Methods</em>, <em>20</em>(3), 293–309. <a href="https://doi.org/10.1037/met0000025">https://doi.org/10.1037/met0000025</a>`,
 
   VH: `Vevea, J. L., &amp; Hedges, L. V. (1995). A general linear model for estimating effect size in the presence of publication bias. <em>Psychometrika</em>, <em>60</em>(3), 419–435. <a href="https://doi.org/10.1007/BF02294384">https://doi.org/10.1007/BF02294384</a>`,
@@ -281,7 +283,7 @@ export function collectCitations(args) {
   if (args.tes && isFinite(args.tes.chi2)) add("TES");
   if (args.hc  && !args.hc.error)  add("HC");
   if (useTF  && tf && tf.length)    add("TF");
-  if (pcurve && pcurve.k >= 3)      add("PCURVE");
+  if (pcurve && pcurve.k >= 3)      { add("PCURVE"); add("PCURVE2"); }
   if (puniform && puniform.k >= 3)  add("PUNIF");
   if (sel    && !sel.error)         add("VH");
   if (waap   && isFinite(waap.estimate)) add("WAAP");

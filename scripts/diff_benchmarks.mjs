@@ -66,7 +66,7 @@ const ref = JSON.parse(readFileSync(fileURLToPath(new URL('../benchmark_referenc
 //   betaDelta 20% rel  — BETA model se_mu: Hessian curvature differs between JS and R at same MLE (F-10/F-33)
 //   hcCI      ±0.0015  — Henmi-Copas CI bounds: JS/R numerical integration differ by ~0.001065
 //   tesField  ±0.001   — TES E/chi2: generate.R uses hand-rolled js_tes() that drifted ~0.0005 from JS (F-01)
-//   puField   ±0.001   — p-curve/p-uniform: JS/R integration differ by ≤0.0004; use ±0.001 for margin
+//   puField   ±0.001   — QM of the multivariate model (p-curve and p-uniform now use the default)
 function approxEqual(a, b, field) {
   if (!isFinite(a) || !isFinite(b)) return false;
   if (field === 'tau2')      return Math.abs(a - b) / Math.max(Math.abs(b), 0.001) < 0.01;
@@ -678,84 +678,27 @@ for (const bm of PERM_BENCHMARKS) {
   }
 }
 
-// ---- PCURVE_BENCHMARKS ----
-// Runs pCurve() on each dataset and compares against R formula cross-check.
-// Tolerance: ±0.005 for all fields (Z and p values are deterministic).
+// ---- PCURVE_BENCHMARKS and PUNIFORM_BENCHMARKS ----
+// Compares R with the expected values and the app with the expected values, at the default ±0.0001.
+// References: scripts/pcurve.R and the authors' package puniform.
 {
-  const { compute: _computePC, meta: _metaPC, pCurve: _pCurve } = await import('../js/stats/analysis.js');
-
-  for (const bm of PCURVE_BENCHMARKS) {
-    if (!bm.rBlock) continue;
-    const r = chkBlock(bm.rBlock);
-    if (!r) continue;
-    const label = `[${bm.rBlock}] ${bm.name}`;
-    const ex = bm.expected;
-
-    const studies = bm.data.map(d => {
-      if (d.yi !== undefined && d.vi !== undefined) return { ...d };
-      const s = _computePC(d, bm.type);
-      return { ...d, yi: s.yi, vi: s.vi, se: s.se };
-    });
-
-    const pc = _pCurve(studies);
-
-    if (r.k !== undefined && pc.k !== ex.k) {
-      console.log(`MISMATCH  ${label}  k: R=${r.k}  js=${pc.k}`);
-      failures++;
+  const { compute, pCurve, pUniform } = await import('../js/stats/analysis.js');
+  for (const [benchmarks, run] of [[PCURVE_BENCHMARKS, pCurve], [PUNIFORM_BENCHMARKS, pUniform]])
+    for (const bm of benchmarks) {
+      const r = chkBlock(bm.rBlock);
+      if (!r) continue;
+      const got = run(bm.data.map(d => d.yi !== undefined ? d : { ...d, ...compute(d, bm.type) }));
+      for (const [field, ex] of Object.entries(bm.expected)) {
+        const label = `[${bm.rBlock}] ${bm.name} ${field}`;
+        if (typeof ex === 'string') {
+          for (const x of [r[field], got[field]])
+            if (x !== ex) { console.log(`MISMATCH  ${label}: ${x}, expected ${ex}`); failures++; }
+        } else {
+          chk(label, r[field], ex);                       // kOpposite is not reported by puniform: skipped
+          chk(label, got[field], ex);
+        }
+      }
     }
-    chk(label, r.rightSkewZ, ex.rightSkewZ, 'puField'); // p-curve: JS/R integration differ ≤0.0002
-    chk(label, r.rightSkewP, ex.rightSkewP, 'puField');
-    chk(label, r.flatnessZ,  ex.flatnessZ,  'puField');
-    chk(label, r.flatnessP,  ex.flatnessP,  'puField');
-    // Cross-check JS result vs expected (puField: ≤0.0002 integration difference)
-    chk(label, pc.rightSkewZ, ex.rightSkewZ, 'puField');
-    chk(label, pc.rightSkewP, ex.rightSkewP, 'puField');
-    chk(label, pc.flatnessZ,  ex.flatnessZ,  'puField');
-    chk(label, pc.flatnessP,  ex.flatnessP,  'puField');
-  }
-}
-
-// ---- PUNIFORM_BENCHMARKS ----
-// Runs pUniform() on each dataset and compares against R formula cross-check.
-{
-  const { compute: _computePU, meta: _metaPU, pUniform: _pUniform } = await import('../js/stats/analysis.js');
-
-  for (const bm of PUNIFORM_BENCHMARKS) {
-    if (!bm.rBlock) continue;
-    const r = chkBlock(bm.rBlock);
-    if (!r) continue;
-    const label = `[${bm.rBlock}] ${bm.name}`;
-    const ex = bm.expected;
-
-    const studies = bm.data.map(d => {
-      if (d.yi !== undefined && d.vi !== undefined) return { ...d };
-      const s = _computePU(d, bm.type);
-      return { ...d, yi: s.yi, vi: s.vi, se: s.se };
-    });
-
-    const m = _metaPU(studies, bm.tauMethod);
-    const pu = _pUniform(studies, m);
-
-    if (r.k !== undefined && pu.k !== ex.k) {
-      console.log(`MISMATCH  ${label}  k: R=${r.k}  js=${pu.k}`);
-      failures++;
-    }
-    chk(label, r.estimate, ex.estimate, 'puField'); // p-uniform: JS/R integration differ ≤0.0004
-    chk(label, r.ciLow,    ex.ciLow,    'puField');
-    chk(label, r.ciHigh,   ex.ciHigh,   'puField');
-    chk(label, r.Z_sig,    ex.Z_sig,    'puField');
-    chk(label, r.p_sig,    ex.p_sig,    'puField');
-    chk(label, r.Z_bias,   ex.Z_bias,   'puField');
-    chk(label, r.p_bias,   ex.p_bias,   'puField');
-    // Cross-check JS result vs expected (puField: ≤0.0004 integration difference)
-    chk(label, pu.estimate, ex.estimate, 'puField');
-    chk(label, pu.ciLow,    ex.ciLow,    'puField');
-    chk(label, pu.ciHigh,   ex.ciHigh,   'puField');
-    chk(label, pu.Z_sig,    ex.Z_sig,    'puField');
-    chk(label, pu.p_sig,    ex.p_sig,    'puField');
-    chk(label, pu.Z_bias,   ex.Z_bias,   'puField');
-    chk(label, pu.p_bias,   ex.p_bias,   'puField');
-  }
 }
 
 // ---- GOSH_BENCHMARKS ----
