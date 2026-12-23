@@ -12,7 +12,7 @@ A browser-based meta-analysis tool. No installation, no server, no dependencies 
 
 All numerical results are cross-validated against [metafor](https://github.com/wviechtb/metafor) (R). The pipeline:
 
-1. `Rscript scripts/generate.R` — runs 147 named R/metafor blocks and writes `benchmark_reference.json`. `Rscript scripts/crosscheck.R` adds metafor results for random data and 23 published datasets, which the test suite also checks. The suite also checks the app against the results reported by 14 published meta-analyses ([`docs/published-results.md`](docs/published-results.md)).
+1. `Rscript scripts/generate.R` — runs 151 named R/metafor blocks and writes `benchmark_reference.json`. `Rscript scripts/crosscheck.R` adds metafor results for random data and 23 published datasets, which the test suite also checks. The suite also checks the app against the results reported by 17 published meta-analyses ([`docs/published-results.md`](docs/published-results.md)).
 2. `node scripts/diff_benchmarks.mjs` — compares every block against `js/tests/benchmarks.js` within documented tolerances. Exit 0 = all match.
 3. `node scripts/run_tests.mjs` — full test suite (benchmarks, unit tests, export-parity, plot smoke tests). Exit 0 required before every release.
 
@@ -71,8 +71,8 @@ Known formula divergences from metafor are listed with bounded tolerances in [`d
 
 ### P-value analyses
 
-- **P-curve** — distribution of significant p-values; tests for evidential value and right-skew
-- **P-uniform*** — effect size estimate corrected for publication bias using the p-value distribution
+- **P-curve** — distribution of significant p-values; right-skew and flatness tests on the full and half curve, with the authors' verdict rule
+- **P-uniform** — effect size estimate corrected for publication bias and bias test, using the significant p-values in one direction
 
 ### Sensitivity and influence
 
@@ -170,7 +170,7 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 | Orchard plot | Effect estimates as dots sized by precision, with RE diamond and 95% prediction interval. |
 | Caterpillar plot | Studies sorted by effect size with 95% CIs; group colour-coding. Paginated. |
 | P-curve | Distribution of significant p-values with right-skew and flat tests. |
-| P-uniform* | Publication-bias-corrected effect size estimate. |
+| P-uniform | Publication-bias-corrected effect size estimate. |
 | RoB traffic light | Per-study, per-domain risk-of-bias ratings as a colour-coded grid. |
 | RoB summary | Stacked bar chart showing domain-level rating distributions. |
 | GOSH plot | Fixed-effects μ̂ and I² for every non-empty subset of studies. Exact for k ≤ 15; sampled for k ≤ 30. |
@@ -310,9 +310,11 @@ git checkout offline
 - Schwarz G (1978). Estimating the dimension of a model. *Ann Stat*, 6(2), 461–464.
 - Senior AM, Viechtbauer W, Nakagawa S (2020). Revisiting and expanding the meta-analysis of variation: The log coefficient of variation ratio. *Res Synth Methods*, 11(4), 553–567.
 - Simonsohn U, Nelson LD, Simmons JP (2014). P-curve: A key to the file-drawer. *J Exp Psychol Gen*, 143(2), 534–547.
+- Simonsohn U, Simmons JP, Nelson LD (2015). Better p-curves: Making p-curve analysis more robust to errors, fraud, and ambitious p-hacking, a reply to Ulrich and Miller (2015). *J Exp Psychol Gen*, 144(6), 1146–1152.
 - Stanley TD, Doucouliagos H (2014). Meta-regression approximations to reduce publication selection bias. *Res Synth Methods*, 5(1), 60–78.
 - Stanley TD, Doucouliagos H (2015). Neither fixed nor random: Weighted least squares meta-regression. *Res Synth Methods*, 6(1), 67–87.
 - Stone CJ, Koo C-Y (1985). Additive splines in statistics. *ASA Proceedings of the Statistical Computing Section*, 45–48.
+- van Aert RCM, Wicherts JM, van Assen MALM (2016). Conducting meta-analyses based on p values: Reservations and recommendations for applying p-uniform and p-curve. *Perspect Psychol Sci*, 11(5), 713–729.
 - van Assen MALM, van Aert RCM, Wicherts JM (2015). Meta-analysis using effect size distributions of only statistically significant studies. *Psychol Methods*, 20(3), 293–309.
 - Van den Noortgate W, López-López JA, Marín-Martínez F, Sánchez-Meca J (2013). Three-level meta-analysis of dependent effect sizes. *Behav Res Methods*, 45(2), 576–594.
 - Vevea JL, Hedges LV (1995). A general linear model for estimating effect size in the presence of publication bias. *Psychometrika*, 60(3), 419–435.

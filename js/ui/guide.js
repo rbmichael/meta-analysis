@@ -1827,18 +1827,30 @@ in each 0.01-wide bin (0–.01, .01–.02, …, .04–.05), with two reference l
   <li><strong>33%-power line</strong> — expected distribution if studies have 33%
   power, used as the "low evidential value" benchmark.</li>
 </ul>
-<p><strong>Two formal tests:</strong></p>
+<p><strong>Two formal tests</strong>, each on the full p-curve (p &lt; .05) and on the
+half p-curve (p &lt; .025), combining studies with Stouffer's method:</p>
 <ul>
-  <li><strong>Right-skew test</strong> (H₀: no effect) — tests whether p-values
-  cluster below their expected midpoint under the null. A significant result
-  (p &lt; .05) indicates right-skew and suggests evidential value.</li>
-  <li><strong>Flatness test</strong> (H₃₃: ≤33% power) — tests whether the
-  distribution is no flatter than expected at 33% power. A significant result
-  indicates the evidence base lacks evidential value.</li>
+  <li><strong>Right-skew test</strong> (H₀: no effect) — a negative Z means more
+  right-skewed than expected with no effect, which suggests evidential value.</li>
+  <li><strong>Flatness test</strong> (H₀: 33% power) — a negative Z means flatter than
+  expected at 33% power, which suggests that evidential value is lacking.</li>
 </ul>
-<p><strong>Verdict logic:</strong> Evidential (right-skew p &lt; .05); No
-evidential value (flatness p &lt; .05); Inconclusive (neither); Insufficient
-(fewer than 3 significant studies).</p>
+<p>The half p-curve ignores results just below .05, so it is less easily fooled by
+p-hacking. The binomial tests compare the share of p-values below .025 with the share
+expected with no effect (50%) and at 33% power.</p>
+<p><strong>Verdict</strong> (rule of Simonsohn, Simmons &amp; Nelson, 2015):</p>
+<ul>
+  <li><strong>Evidential value</strong> — right-skew test p &lt; .05 for the half curve, or
+  p &lt; .10 for both the half and the full curve. With no true effect this happens in about
+  6% of cases.</li>
+  <li><strong>No evidential value</strong> — flatness test p &lt; .05 for the full curve, or
+  p &lt; .10 for both the half curve and the binomial test.</li>
+  <li><strong>Inconclusive</strong> — neither. <strong>Insufficient data</strong> — fewer than
+  3 significant studies.</li>
+</ul>
+<p><strong>P-values used:</strong> they come from each study's effect and standard error, using
+the normal distribution and ignoring the sign of the effect. The authors' own app uses the
+reported t, F or χ² statistics, so results can differ slightly for small studies.</p>
 <p><strong>Important limitation:</strong> P-curve uses only significant studies;
 studies with p ≥ .05 are excluded. If the literature is severely publication-biased,
 the curve may still appear right-skewed even when the effect is inflated. Use
@@ -1851,38 +1863,37 @@ alongside other bias tests rather than in isolation.</p>`,
 
       {
         id: "guide-puniform",
-        title: "P-uniform*",
-        body: `<p>P-uniform* (van Assen, van Aert &amp; Wicherts, 2015; van Aert &amp; van
-Assen, 2021) estimates a publication-bias-corrected effect size by exploiting
-the fact that, conditional on statistical significance, the distribution of
-p-value quantiles should be uniform if the assumed effect equals the true
-effect.</p>
+        title: "P-uniform",
+        body: `<p>P-uniform (van Assen, van Aert &amp; Wicherts, 2015) estimates an effect size
+corrected for publication bias. It uses the fact that the p-values of significant studies,
+given that they are significant, are uniformly distributed at the true effect.</p>
+<p>Results match the method "P" of the authors' R package <em>puniform</em>.</p>
+<p><strong>Which studies are used:</strong> significant studies (p &lt; .05) with an effect in the
+direction of the fixed-effect estimate. Significant results in the opposite direction are left
+out, as the authors recommend, and their number is shown. If there are many, p-uniform is not
+a good choice.</p>
 <p><strong>Key quantities:</strong></p>
 <ul>
-  <li><strong>Estimate (δ*)</strong> — the effect size at which the mean conditional
-  quantile equals 0.5 (solved by bisection). This is the bias-corrected point
-  estimate.</li>
-  <li><strong>95% CI</strong> — the range of δ for which the sum of conditional
-  quantiles falls within the 95% normal interval around k/2.</li>
-  <li><strong>Significance test</strong> (H₀: δ = 0) — tests whether the
-  quantile distribution is consistent with a true effect of zero. Evidence
-  against H₀: left-skewed quantiles at δ = 0.</li>
-  <li><strong>Publication-bias test</strong> (H₀: no bias) — tests whether the
-  conditional quantiles computed at the RE estimate are uniformly distributed.
-  A significant result suggests the RE estimate is inflated by publication
-  bias.</li>
+  <li><strong>Estimate</strong> — the effect size at which the conditional p-values average
+  0.5. It can be far from zero in the opposite direction when most p-values are just below .05;
+  the authors suggest setting it to zero when the average significant p-value is above .025.</li>
+  <li><strong>95% CI</strong> — the effect sizes for which the sum of the conditional p-values is
+  within the central 95% of its exact distribution. Always 95%, whatever level is chosen in the
+  settings.</li>
+  <li><strong>Significance test</strong> (H₀: no effect) — a small p means the corrected effect
+  differs from zero.</li>
+  <li><strong>Publication-bias test</strong> (H₀: the fixed-effect estimate of all studies is the
+  true effect) — a small p means that estimate is inflated.</li>
 </ul>
-<p><strong>Comparison with p-curve:</strong> Both methods use only significant
-studies and exploit the conditional distribution of p-values. P-uniform* also
-produces a corrected point estimate and CI; p-curve only tests for evidential
-value. P-uniform* is more sensitive to violations when study precision varies
-across studies.</p>
-<p><strong>Limitation:</strong> Like p-curve, it assumes publication bias
-operates entirely through p-value selection. Requires at least 2 significant
-studies.</p>`,
+<p><strong>Comparison with p-curve:</strong> Both use only significant studies. P-uniform also
+gives a corrected estimate and CI; p-curve only tests for evidential value.</p>
+<p><strong>Limitations:</strong> It assumes one common true effect: with substantial heterogeneity
+it overestimates the average effect. It also assumes that all significant results are equally
+likely to be published. Tests are flagged only with at least 3 significant studies. P-uniform* is
+a different, later method that also uses non-significant studies; it is not available here.</p>`,
         citations: [
           "van Assen, M. A. L. M., van Aert, R. C. M., & Wicherts, J. M. (2015). Meta-analysis using effect size distributions of only statistically significant studies. <em>Psychological Methods, 20</em>(3), 293–309.",
-          "van Aert, R. C. M., & van Assen, M. A. L. M. (2021). Correcting for publication bias in a meta-analysis with the p-uniform* method. <em>Research Synthesis Methods, 14</em>(6), 1–19.",
+          "van Aert, R. C. M., Wicherts, J. M., & van Assen, M. A. L. M. (2016). Conducting meta-analyses based on p values: Reservations and recommendations for applying p-uniform and p-curve. <em>Perspectives on Psychological Science, 11</em>(5), 713–729.",
         ],
       },
 

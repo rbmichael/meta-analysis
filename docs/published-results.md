@@ -1,16 +1,16 @@
 # Published meta-analyses reproduced by the app
 
-The app is run on the data of 14 published meta-analyses and compared with the results they report. It passes
+The app is run on the data of 17 published meta-analyses and compared with the results they report. It passes
 if its result rounds to the reported number. This runs in the test suite, or alone with
 `node js/tests/harness/run-published.mjs`.
 
 | File | Contents |
 |---|---|
 | `js/tests/published.js` | reported numbers, typed by hand, with source and table or page |
-| `js/tests/published_data.json` | study data from the R packages metadat and robumeta, written by `Rscript scripts/published.R` |
+| `js/tests/published_data.json` | study data from the R packages metadat, robumeta and puniform, or typed from the paper; written by `Rscript scripts/published.R` |
 | `js/tests/harness/run-published.mjs` | runs the app and compares |
 
-Every reported number is reproduced except the seven under [Known differences](#known-differences). There the
+Every reported number is reproduced except the 16 under [Known differences](#known-differences). There the
 app must match an independent R value instead, so a known difference cannot hide a bug.
 
 ## Sources
@@ -36,6 +36,9 @@ they have not been checked against the papers themselves.
 | Fisher & Tipton 2015 | section 6.7 | paper | robust variance, hierarchical weights, moderators |
 | Demir et al. 2024 | abstract | paper | Cronbach's α, Bonett transformation |
 | Michael et al. 2013 | Results | paper | MD, DL |
+| van Assen et al. 2015 (McCall & Carriger data) | pp. 304–305 | paper | ZCOR (fixed), Begg, trim-and-fill (L0, R0), TES |
+| Simmons & Simonsohn 2017 | Results, Fig. 1 | paper | p-curve |
+| van Aert et al. 2016 (Rabelo et al. data) | Table 2 | paper | p-uniform |
 
 ## Known differences
 
@@ -45,6 +48,9 @@ they have not been checked against the papers themselves.
 | Assink 2016 | Q | 808.848 | 809.461 | metafor gives 809.461 from the metadat copy of the data. Probably rounded data. |
 | Demir 2024 | α (95% CI) | 0.73 (0.68–0.77) | 0.74 (0.69–0.78) | Unknown. metafor gives the app's result; no τ² estimator gives the reported one. |
 | Michael 2013 | z | 1.84 | 1.94 | Unknown. metafor gives 1.94. The paper used ESCI. The estimate and CI match. |
+| van Assen 2015 | χ² of the excess significance test | 6.22 | 6.21 | Unknown. metafor gives 6.21. |
+| Simmons 2017 | flatness Z (p) | −2.95 (.0016) | −3.07 (.0011) | The paper uses each study's t, F or χ² distribution; the app a normal one. `scripts/pcurve.R` gives −2.95 with the former and −3.07 with the latter. |
+| van Aert 2016 | p-uniform estimate (95% CI); test of no effect Z, p; bias test Z | −0.179 (−0.676, 0.160); 0.959, .831; 5.058 | −0.149 (−0.628, 0.186); 0.803, .789; 4.803 | The paper decides significance by each study's t-test (23 studies), the app by effect/SE (21). `puniform` gives the app's values from the same effects and SEs. |
 
 ## Choices made
 
@@ -58,12 +64,17 @@ they have not been checked against the papers themselves.
   and variance components are compared.
 - **Berkey:** each study has its own within-study covariance, which the app's screen cannot take (it asks for one
   correlation). Only the underlying function is tested.
+- **Simmons & Simonsohn:** each test result is entered as the z-value with the same p-value. The test statistics are
+  in the authors' disclosure table (osf.io/ujpyn), read from a copy in the GitHub repository nicebread/p-checker.
+- **van Assen (McCall data):** the p-uniform results in the paper use another estimator (Fisher's method), so they
+  are not compared. Egger's test is not compared either: the paper gives z = 2.24 from a
+  meta-regression with known variances, the app the classic regression test (t = 5.41).
 - **Lehmann, Assink, Berkey, Fisher & Tipton:** entered as effects and variances, so these test the pooling, not
   the effect-size formulas.
 
 ## Not covered
 
-- **Selection models, trim-and-fill, Egger, Begg:** no published result was found that could be both read and
-  reproduced. Baskerville et al. 2012 reports p = .003 for both Egger and Begg; metafor gives .002 and .005.
+- **Selection models, Egger:** no published result was found that could be both read and reproduced.
+  Baskerville et al. 2012 reports p = .003 for both Egger and Begg; metafor gives .002 and .005.
 - **Location-scale models:** Viechtbauer & López-López 2022 use REML; the app offers ML only.
 - **SMD from means and SDs:** covered against metafor in `scripts/crosscheck.R`, but not here.

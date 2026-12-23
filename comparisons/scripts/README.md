@@ -11,10 +11,10 @@ R scripts that re-run app analyses through metafor and write annotated `results/
 ### R side
 
 - **R ≥ 4.0**, **metafor ≥ 4.0** (version printed to stdout when `scripts/generate.R` runs via `packageVersion("metafor")`).
-- Additional packages: `metadat`, `clubSandwich`.
+- Additional packages: `metadat`, `clubSandwich`, `puniform` (p-uniform only).
 
 ```r
-install.packages(c("metafor", "metadat", "clubSandwich"))
+install.packages(c("metafor", "metadat", "clubSandwich", "puniform"))
 ```
 
 ### Node side

@@ -156,4 +156,39 @@ export const PUBLISHED = [
     differs: { "z": { printed: "1.84", key: "z" } },
     note: "metafor gives z = 1.94 from the same data; the paper used ESCI, cause unknown",
   },
+  {
+    id: "mccall", covers: "ZCOR (fixed), Begg, trim-and-fill, TES",
+    source: "van Assen et al. 2015, Psychol Methods 20:293 (data of McCall & Carriger 1993)", where: "pp. 304-305",
+    readFrom: "paper", url: "https://doi.org/10.1037/met0000025",
+    printed: {
+      "fixed z": "0.41", "fixed r": "0.39", "fixed lower": "0.31", "fixed upper": "0.47", "Q": "6.74", "significant": "11",
+      "Begg tau": "0.636", "Begg p": "0.003",
+      "L0 added": "6", "L0 z": "0.35", "L0 r": "0.34", "L0 lower": "0.26", "L0 upper": "0.41",
+      "R0 added": "9", "R0 z": "0.31", "R0 r": "0.30", "R0 lower": "0.23", "R0 upper": "0.37",
+    },
+    differs: { "TES chi2": { printed: "6.22", key: "tes" } },
+    note: "metafor gives 6.21 too; cause unknown",
+  },
+  {
+    id: "power_posing", covers: "p-curve",
+    source: "Simmons & Simonsohn 2017, Psychol Sci 28:687", where: "Results and Fig. 1",
+    readFrom: "paper", url: "https://doi.org/10.1177/0956797616658563",
+    printed: {
+      "significant": "24", "p < .025": "10", "right-skew full z": "0.32", "right-skew full p": "0.63",
+      "right-skew half z": "-1.24", "right-skew half p": "0.11",
+    },
+    differs: { "flatness z": { printed: "-2.95", key: "flatnessZ" }, "flatness p": { printed: "0.0016", key: "flatnessP" } },
+    note: "the paper uses each study's t, F or chi-square distribution, the app a normal one",
+  },
+  {
+    id: "rabelo", covers: "p-uniform",
+    source: "van Aert et al. 2016, Perspect Psychol Sci 11:713 (data of Rabelo et al. 2015)", where: "Table 2",
+    readFrom: "paper", url: "https://doi.org/10.1177/1745691616650874",
+    printed: { "fixed d": "0.571", "fixed lower": "0.468", "fixed upper": "0.673", "fixed z": "10.904", "random d": "0.571", "Q": "4.55" },
+    differs: {
+      "estimate": { printed: "-0.179", key: "estimate" }, "lower": { printed: "-0.676", key: "ciLow" }, "upper": { printed: "0.160", key: "ciHigh" },
+      "effect z": { printed: "0.959", key: "Z_sig" }, "effect p": { printed: "0.831", key: "p_sig" }, "bias z": { printed: "5.058", key: "Z_bias" },
+    },
+    note: "the paper uses each study's t-test (23 significant), the app effect/SE (21); puniform gives the app's values from the same effects and SEs",
+  },
 ];

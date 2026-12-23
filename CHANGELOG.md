@@ -8,9 +8,25 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+**P-curve and p-uniform results change. Re-run any analysis that used them.**
+
+### Fixed
+- **P-uniform** ignored the sign of the effects. With negative effects, such as a log OR below 0, it reported the
+  estimate on the wrong side of the null and almost never detected publication bias.
+- **P-uniform** now uses only significant results in the direction of the fixed-effect estimate and shows how many
+  were left out. Before, it mixed both directions.
+- **P-uniform's bias test** now tests the fixed-effect estimate, as in the published method, not the random-effects one.
+- **P-uniform** gave a wrong estimate or lower limit when p-values were just below .05. Its confidence interval is
+  now exact for up to 100 significant studies.
+- **P-curve** now combines studies with Stouffer's method, as its authors do. The flatness Z has the opposite sign
+  from before: negative means flatter than expected at 33% power.
+- The app called p-uniform "p-uniform*" in places, which is a different method.
+
 ### Added
-- The test suite now checks the app against the results reported by 14 published meta-analyses. All are
-  reproduced except seven numbers, explained in `docs/published-results.md`.
+- **P-curve:** half p-curve, binomial tests and the authors' 2015 verdict rule, so some verdicts can change.
+- P-uniform and p-curve are now checked against the authors' R package `puniform` and a published p-curve.
+- The test suite now checks the app against the results reported by 17 published meta-analyses. All are
+  reproduced except 16 numbers, explained in `docs/published-results.md`.
 
 ## [1.1.2] — 2026-12-23
 

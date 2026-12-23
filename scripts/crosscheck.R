@@ -7,10 +7,12 @@
 # generate.R checks chosen examples; this checks many random ones, plus edge cases
 # (zero cells, tiny n, extreme r), so an error that a chosen example hides shows up.
 #
-# RULE: every value here must come from metafor. Never copy a formula from the app:
-# a copy agrees with the app even when both are wrong.
+# RULE: every value here must come from metafor, or for p-uniform and p-curve from the package
+# puniform and scripts/pcurve.R. Never copy a formula from the app: a copy agrees with the app
+# even when both are wrong.
 # =============================================================================
 suppressWarnings(suppressPackageStartupMessages({ library(metafor); library(metadat); library(jsonlite) }))
+source("scripts/pcurve.R"); source("scripts/puniform_tight.R")
 set.seed(20261223)
 num  <- function(x) if (length(x) == 0 || !is.finite(x[1])) NA else as.numeric(x[1])
 quiet <- function(expr) suppressWarnings(suppressMessages(expr))
@@ -180,6 +182,19 @@ for (d in pool[sapply(pool, function(d) length(d$yi) >= 5)]) {  # bias tests, tr
   for (s in c("L0", "R0")) { f <- quiet(trimfill(r, estimator = s)); rec(paste0("Trim-and-fill ", s), dd, k0 = num(f$k0), est = num(f$beta), se = num(f$se)) }
   for (m in c("REML", "SJ", "HSk", "GENQM")) rec(paste0("Leave-one-out ", m), dd,
     tau2 = sapply(seq_along(d$yi), function(j) num(fit(d$yi[-j], d$vi[-j], m)$tau2)))
+}
+
+for (i in 1:40) {                                            # p-uniform and p-curve, with and without publication bias
+  k <- sample(c(3:12, 20, 40, 120), 1); mu <- sample(c(-.6, -.2, 0, .2, .6), 1); keep <- sample(c(0, .2, 1), 1)
+  d <- list(yi = numeric(), vi = numeric())
+  while (length(d$yi) < k) {
+    v <- signif(runif(1, .1, .5)^2, 6); y <- signif(rnorm(1, mu, sqrt(v)), 8)
+    if (abs(y / sqrt(v)) > qnorm(.975) || runif(1) < keep) { d$yi <- c(d$yi, y); d$vi <- c(d$vi, v) }
+  }
+  r <- tryCatch(puniform_ref(d$yi, d$vi), error = function(e) NULL)      # error: nothing significant on that side
+  if (!is.null(r)) do.call(rec, c(list(kind = "p-uniform", data = d), r))
+  r <- pcurve_z(d$yi, d$vi); r$verdict <- match(r$verdict, c("insufficient", "evidential", "no-evidential", "inconclusive"))
+  do.call(rec, c(list(kind = "p-curve", data = d), lapply(r, num)))
 }
 
 out <- file.path("js", "tests", "crosscheck_reference.json")

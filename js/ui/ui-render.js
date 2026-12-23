@@ -828,6 +828,10 @@ export function renderPCurvePanel(pcurve, options = {}) {
   function fmtZ(z) { return isFinite(z) ? z.toFixed(3) : "—"; }
   function fmtP(p) { return fmtPval(p); }
 
+  const curve = (name, z, p) => isFinite(z)
+    ? `${name} <em>Z</em> = <strong>${fmtZ(z)}</strong>, <em>p</em> <strong>${fmtP(p)}</strong>`
+    : `${name} not available`;
+
   const verdictLabels = {
     "evidential":     "Evidential value",
     "no-evidential":  "No evidential value",
@@ -837,9 +841,9 @@ export function renderPCurvePanel(pcurve, options = {}) {
 
   panel.innerHTML = `
     <div class="pcurve-summary">
-      <span>P-curve &nbsp;·&nbsp; <strong>${pcurve.k}</strong> significant result${pcurve.k !== 1 ? "s" : ""} (p &lt; .05)</span>
-      <span>Right-skew test: <em>Z</em> = <strong>${fmtZ(pcurve.rightSkewZ)}</strong>, <em>p</em> <strong>${fmtP(pcurve.rightSkewP)}</strong></span>
-      <span>Flatness test: <em>Z</em> = <strong>${fmtZ(pcurve.flatnessZ)}</strong>, <em>p</em> <strong>${fmtP(pcurve.flatnessP)}</strong></span>
+      <span>P-curve &nbsp;·&nbsp; <strong>${pcurve.k}</strong> significant result${pcurve.k !== 1 ? "s" : ""} (p &lt; .05), ${pcurve.kHalf} with p &lt; .025 (half curve)</span>
+      <span>Right-skew test: ${curve("full", pcurve.rightSkewZ, pcurve.rightSkewP)}; ${curve("half", pcurve.rightSkewHalfZ, pcurve.rightSkewHalfP)}; binomial <em>p</em> <strong>${fmtP(pcurve.rightSkewBinomP)}</strong></span>
+      <span>Flatness test: ${curve("full", pcurve.flatnessZ, pcurve.flatnessP)}; ${curve("half", pcurve.flatnessHalfZ, pcurve.flatnessHalfP)}; binomial <em>p</em> <strong>${fmtP(pcurve.flatnessBinomP)}</strong></span>
       <span class="status-pill ${pcurve.verdict}">${verdictLabels[pcurve.verdict] ?? pcurve.verdict}</span>
     </div>`;
 
@@ -856,7 +860,9 @@ export function renderPUniformPanel(puniform, m, profile, options = {}) {
   plotBlock.style.display = hasData ? "" : "none";
 
   if (!hasData) {
-    panel.innerHTML = "";
+    panel.innerHTML = puniform?.k === 0 && puniform.kOpposite > 0
+      ? `<div class="puniform-summary"><span>P-uniform is not available: every significant result has the opposite sign to the fixed-effect estimate.</span></div>`
+      : "";
     return;
   }
 
@@ -878,10 +884,10 @@ export function renderPUniformPanel(puniform, m, profile, options = {}) {
 
   panel.innerHTML = `
     <div class="puniform-summary">
-      <span>P-uniform &nbsp;·&nbsp; <strong>${puniform.k}</strong> significant result${puniform.k !== 1 ? "s" : ""} (p &lt; .05)</span>
+      <span>P-uniform &nbsp;·&nbsp; <strong>${puniform.k}</strong> significant result${puniform.k !== 1 ? "s" : ""} (p &lt; .05)${puniform.kOpposite ? `; ${puniform.kOpposite} in the opposite direction left out` : ""}</span>
       <span>Estimate: <strong>${est}</strong> [${lo}, ${hi}]</span>
       <span>Significance test: <em>Z</em> = <strong>${fmtZ(puniform.Z_sig)}</strong>, <em>p</em> <strong>${fmtP(puniform.p_sig)}</strong></span>
-      <span>Bias test: <em>Z</em> = <strong>${fmtZ(puniform.Z_bias)}</strong>, <em>p</em> <strong>${fmtP(puniform.p_bias)}</strong></span>
+      <span>Bias test (fixed-effect estimate ${fmtEst(puniform.fe)}): <em>Z</em> = <strong>${fmtZ(puniform.Z_bias)}</strong>, <em>p</em> <strong>${fmtP(puniform.p_bias)}</strong></span>
       ${flags.join(" ")}
     </div>`;
 

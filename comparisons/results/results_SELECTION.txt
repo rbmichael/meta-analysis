@@ -2,7 +2,7 @@
 Script:    compare_selection.R
 Input:     selection_data.csv
 Type:      all
-Generated: 2026-05-17 09:27:26
+Generated: 2026-12-23 15:22:24
 
 Dataset: BCG vaccine (Colditz et al. 1994), log risk ratio scale, k=13 studies.
 Cross-validates js/selection.js and js/trimfill.js.
@@ -175,72 +175,49 @@ Adjusted tau2:        0.3081
   filled[1]  yi=0.3095  vi=0.2230
 
 === SECTION 7: P-CURVE ===
-(Cross-validates js/selection.js pCurve)
-Simonsohn, Nelson & Simmons (2014, JPSP). Manual R implementation.
-Selects studies with two-tailed p < 0.05; z = |yi / sqrt(vi)|.
+(Cross-validates js/stats/selection.js pCurve)
+Reference: scripts/pcurve.R, which reproduces the p-curve printed by Simmons & Simonsohn (2017).
 
-Studies with two-tailed p < 0.05: k_sig = 8
-Significant study p-values:
-  Study 2 (Ferguson & Simes 1949): z=3.594  p=0.0003
-  Study 3 (Rosenthal 1960): z=2.092  p=0.0365
-  Study 4 (Hart & Sutherland 1977): z=10.191  p=0.0000
-  Study 6 (Stein & Aronson 1953): z=9.460  p=0.0000
-  Study 7 (Vandiviere 1973): z=3.432  p=0.0006
-  Study 9 (Coetzee & Berjak 1968): z=1.976  p=0.0482
-  Study 10 (Rosenthal 1961): z=5.075  p=0.0000
-  Study 11 (Comstock 1974): z=3.046  p=0.0023
-
---- Five-bin histogram ---
-Bin           Count  Prop   Expected (H0)   Expected (33%)
-  [0.00, 0.01)       6  0.750          0.200           0.441
-  [0.01, 0.02)       0  0.000          0.200           0.195
-  [0.02, 0.03)       0  0.000          0.200           0.145
-  [0.03, 0.04)       1  0.125          0.200           0.118
-  [0.04, 0.05)       1  0.125          0.200           0.101
-
---- Test statistics ---
-Right-skew (H0: no effect):
-  pp0 mean: 0.2197
-  Z:        -2.7468
-  p (one-tailed left): 0.0030
-Flatness test (H33: 33% power):
-  pp33 mean: 0.2721
-  Z:         -2.2325
-  p (one-tailed right): 0.9872
-
-Verdict: evidential (right-skew p < .05)
+  k               8
+  kHalf           6
+  rightSkewZ      -8.43438
+  rightSkewP      1.66488e-17
+  rightSkewHalfZ  -10.2175
+  rightSkewHalfP  8.27524e-25
+  rightSkewBinomP 0.144531
+  flatnessZ       6.99244
+  flatnessP       1
+  flatnessHalfZ   9.06573
+  flatnessHalfP   1
+  flatnessBinomP  0.715657
+  verdict         evidential
 
 === SECTION 8: P-UNIFORM ===
-(Cross-validates js/selection.js pUniform)
-van Assen, van Aert & Wicherts (2015). Manual R implementation.
-Conditional quantile q_i(δ) = [1 − Φ(z_i − λ_i)] / [1 − Φ(1.96 − λ_i)]
-where λ_i = δ / se_i, z_i = |yi / se_i|.
+(Cross-validates js/stats/selection.js pUniform)
+Reference: the authors' R package puniform, method "P", side = direction of the fixed-effect estimate (fe).
 
-Studies with two-tailed p < 0.05: k_sig = 8
-RE estimate used for bias test (DL): -0.7141
-
---- Test statistics ---
-Significance test (H0: δ = 0):
-  sum_q(0): 1.7574
-  Z_sig:    -2.7466
-  p (one-tailed left): 0.0030
-Publication-bias test (H0: no bias, δ = RE_DL):
-  sum_q(RE_DL): 1.5611
-  Z_bias:       -2.9870
-  p (one-tailed right): 0.9986
-
---- Bias-corrected estimate ---
-Estimate: 0.8835
-95% CI:   [0.3430, 1.4004]
+  k               8
+  estimate        -0.883488
+  ciLow           -1.39893
+  ciHigh          -0.345754
+  Z_sig           -2.74676
+  p_sig           0.00300931
+  Z_bias          -1.64564
+  p_bias          0.950081
+  fe              -0.430285
 
 === KNOWN DIVERGENCES ===
 All differences below are expected. None indicate computation errors.
 
-1. VH-C ONE-SIDED CONSTRAINT
-   R selmodel() constrains log(delta) <= 100, capping omega[3] at exp(100) ≈ 2.7e43.
-   JS BFGS is unconstrained; finds true optimum at omega[3] ≈ 149.8.
-   VH-A and VH-B are unaffected (omega values well below the R constraint).
-   See js/benchmarks.js VH_BENCHMARKS[2] citation for details.
+1. VH-C ONE-SIDED OPTIMIZER DIVERGENCE  (Bucket D, audit 2026-05-29)
+   JS BFGS (unconstrained) finds the global optimum: mu=0.9366, omega[3]=149.84,
+   ll_sel=-3.124, LRT=16.96.
+   R L-BFGS-B (log-space) converges to a local optimum: mu=0.9194, omega[3]=87.41,
+   ll_sel=-4.668, LRT=13.87.
+   Δll = +1.54 in favour of JS; unselected ll matches (-11.604 in both).
+   The log(delta) <= 100 constraint is NOT binding (log(149.84) ≈ 5.0 << 100).
+   The divergence is purely an optimizer landscape sensitivity issue.
+   VH-A and VH-B are unaffected (both converge to the same solution).
 
 2. BETA MODEL se_mu
    JS uses numerical Hessian of the negative log-likelihood at the MLE.
@@ -259,9 +236,7 @@ All differences below are expected. None indicate computation errors.
    This script prints 4 decimal places; app displays 3.
 
 5. P-CURVE AND P-UNIFORM: NO METAFOR EQUIVALENT
-   Sections 7–8 implement the formulas manually in R (no metafor selmodel type).
-   The puniform R package provides an independent implementation but is not required.
-   Results should match the app exactly (same formulas, same rounding).
+   metafor's selmodel types pcurve and puni are different models. No difference from the app is expected.
 
 6. TRIMFILL SIDE DETECTION
    App uses WLS regression yi ~ [1, sqrt(vi)] with w=1/vi to detect side.

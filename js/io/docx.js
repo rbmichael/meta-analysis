@@ -1141,7 +1141,7 @@ export async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 
 // No JSZip, no DOM, no PNG conversion — safe to call from Node.js tests.
 //
 // Sections supported: summary | pubBias | regression | influence |
-//                     selModel | rve | threeLevel | bayes
+//                     selModel | pCurve | pUniform | rve | threeLevel | bayes
 // (Bayes is image-gated inside docBayes: it returns "" unless reportArgs.getImgs
 // supplies figures.)
 //
@@ -1165,6 +1165,8 @@ export function docSectionXML(sectionName, reportArgs) {
     case "regression": chunks = docRegression(args, ctx);      break;
     case "influence":  chunks = docInfluence(args, ctx);       break;
     case "selModel":   chunks = docSelectionModel(args, ctx);  break;
+    case "pCurve":     chunks = docPCurve(args, ctx);          break;
+    case "pUniform":   chunks = docPUniform(args, ctx);        break;
     case "rve":        chunks = docRve(args, ctx);             break;
     case "threeLevel": chunks = docThreeLevel(args, ctx);      break;
     case "bayes":      chunks = docBayes(args, ctx);           break;

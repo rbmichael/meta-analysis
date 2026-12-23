@@ -98,7 +98,7 @@ function _runPubBiasBatch(studies, m, opts) {
   const tes      = tesTest(studies, m);
   const waap     = waapWls(studies);
   const pcurve   = pCurve(studies);
-  const puniform = pUniform(studies, m);
+  const puniform = pUniform(studies);
   const harbord  = harbordTest(studies);
   const peters   = petersTest(studies);
   const deeks    = deeksTest(studies);

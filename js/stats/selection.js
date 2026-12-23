@@ -7,7 +7,7 @@
 // Exports
 // -------
 //   pCurve(studies)
-//   pUniform(studies, m)
+//   pUniform(studies)
 //   bfgs(f, x0, opts)
 //   selIntervalProbs(mu, totalVar, se_i, zcuts, sides)
 //   selIntervalIdx(yi, se_i, cuts, sides)
@@ -24,7 +24,7 @@
 // Dependencies
 // ------------
 //   analysis.js  meta(), logLik(), validStudies()
-//   utils.js     normalCDF, normalQuantile
+//   utils.js     normalCDF, normalQuantile, normalSF, normalMills
 //   constants.js Z_95, BISECTION_ITERS
 //
 // Naming convention
@@ -39,266 +39,207 @@
 
 import { meta, logLik, validStudies } from "./analysis.js";
 import { inverseWithRidge, numericalHessian } from "../core/linalg.js";
-import { normalCDF, normalQuantile, chiSquareCDF, bisect } from "../core/utils.js";
+import { normalCDF, normalQuantile, normalSF, normalMills, chiSquareCDF, bisect } from "../core/utils.js";
 import { Z_95, BISECTION_ITERS } from "../core/constants.js";
 import { GL20_X, GL20_W, GH20_X, GH20_W } from "../core/quadrature.js";
 
 // ================ P-CURVE ANALYSIS ================
 // pCurve(studies)
 //
-// Assesses the evidential value of a set of studies by examining the
-// distribution of their significant p-values (Simonsohn, Nelson & Simmons,
-// 2014, JPSP).
+// Tests whether a set of significant p-values has evidential value. Follows the authors'
+// current method (p-curve app 4): Simonsohn, Nelson & Simmons (2014) for the two tests,
+// Simonsohn, Simmons & Nelson (2015) for Stouffer's method, the half p-curve and the verdict.
 //
-// Only studies with a two-tailed p-value < .05 are used; the p-values are
-// derived from each study's z-statistic (z = |yi / se|).
+// Each study gives z = |yi / se| and a two-tailed p. Studies with p < .05 form the full
+// p-curve, those with p < .025 the half p-curve. The sign of the effect is ignored, as in the
+// authors' code. Each p becomes a pp-value, uniform on (0,1) under the null being tested:
 //
-// Two continuous tests are performed using pp-values — quantile
-// transformations that should be Uniform(0,1) under each respective null:
+//   Right-skew test (null: no effect)      pp = p/.05   (full)      p/.025   (half)
+//   Flatness test   (null: 33% power)      pp = P(less extreme result | significant)
+//     The noncentrality giving a power of 1/3 for a two-tailed z-test is 1.5286.
 //
-//   Right-skew test (H₀: no effect, p-values uniform on [0,.05])
-//     pp0ᵢ  = pᵢ / 0.05
-//     Z     = (mean(pp0) − 0.5) × √(12k)
-//     p     = Φ(Z)   [one-tailed left; evidence → small pp0s → negative Z]
+// Stouffer: Z = Σ Φ⁻¹(pp) / √k, one-tailed p = Φ(Z). So a negative Z means "more right-skewed
+// than no effect" in the first test and "flatter than 33% power" in the second.
+// The binomial tests compare the share of p < .025 with 1/2 and with its value at 33% power.
 //
-//   Flatness test (H₃₃: studies powered at only 33% — insufficient evidence)
-//     For a two-tailed z-test at power 33%, the noncentrality λ₃₃ satisfies
-//       1 − Φ(1.96 − λ) + Φ(−1.96 − λ) = 0.33  →  λ₃₃ ≈ 0.8406
-//     pp33ᵢ = P(p ≤ pᵢ | power = 33%) / 0.33
-//           = ([1 − Φ(zᵢ − λ₃₃)] + Φ(−zᵢ − λ₃₃)) / 0.33
-//     Z     = (mean(pp33) − 0.5) × √(12k)
-//     p     = 1 − Φ(Z)  [one-tailed right; flatness → large pp33s → positive Z]
+// Verdict (2015 rule):
+//   evidential     half p < .05, or half and full both p < .10       (right-skew tests)
+//   no-evidential  full p < .05, or half and binomial both p < .10   (flatness tests)
+//   With no true effect "evidential" comes up in about 6% of cases, not 5%.
 //
 // Returns
 // -------
-//   k             — number of significant studies used
-//   bins          — array of 5 objects { lo, hi, count, prop }
-//                   boundaries: .00, .01, .02, .03, .04, .05
-//   expected0     — expected proportion under H₀ (uniform): always 0.20
-//   expected33    — array of 5 expected proportions under 33% power
-//   rightSkewZ    — Z statistic for right-skew test
-//   rightSkewP    — one-tailed p for right-skew test
-//   flatnessZ     — Z statistic for flatness test
-//   flatnessP     — one-tailed p for flatness test
-//   verdict       — "evidential" | "no-evidential" | "inconclusive" | "insufficient"
+//   k, kHalf      — number of studies with p < .05 and with p < .025
+//   bins          — 5 objects { lo, hi, count, prop }, boundaries .00, .01, .02, .03, .04, .05
+//   expected0     — expected proportion per bin with no effect: 0.20
+//   expected33    — expected proportion per bin at 33% power
+//   rightSkewZ, rightSkewP, rightSkewHalfZ, rightSkewHalfP, rightSkewBinomP
+//   flatnessZ,  flatnessP,  flatnessHalfZ,  flatnessHalfP,  flatnessBinomP
+//                 — half-curve values are NaN when no p is below .025
+//   verdict       — "evidential" | "no-evidential" | "inconclusive" | "insufficient" (k < 3)
+const TINY = 2.2e-16;                                      // bound used by the authors
+const clampP = p => Math.min(Math.max(p, TINY), 1 - TINY);
+
+// P(two-tailed p-value < p) for a z-test with noncentrality ncp
+const powerAtP = (p, ncp) => {
+  const zp = -normalQuantile(p / 2);
+  return normalSF(zp - ncp) + normalSF(zp + ncp);
+};
+const POWER_33 = 1 / 3;
+const NCP_33   = bisect(ncp => POWER_33 - powerAtP(0.05, ncp), 0, 10);   // 1.5286
+const HALF_33  = powerAtP(0.025, NCP_33) / POWER_33;                     // P(p < .025 | p < .05), 33% power
+
+// P(X ≤ x), X ~ Binomial(n, q)
+function binomialCDF(x, n, q) {
+  let term = (1 - q) ** n, total = 0;
+  for (let i = 0; i <= x; i++) { total += term; term *= (n - i) / (i + 1) * q / (1 - q); }
+  return Math.min(total, 1);
+}
+
 export function pCurve(studies) {
-  // ---- Step 1: derive p-values and keep only significant ones ----
-  const sig = studies
+  const all = studies
     .filter(d => isFinite(d.yi) && isFinite(d.se) && d.se > 0)
     .map(d => {
       const z = Math.abs(d.yi / d.se);
-      const p = 2 * (1 - normalCDF(z));
-      return { z, p };
-    })
-    .filter(d => d.p < 0.05);
+      return { z, p: Math.max(2 * normalSF(z), TINY) };
+    });
+  const full = all.filter(d => d.p < 0.05), half = full.filter(d => d.p < 0.025);
+  const k = full.length, kHalf = half.length;
 
-  const k = sig.length;
-
-  // ---- Step 2: five-bin histogram ----
   const BIN_EDGES = [0, 0.01, 0.02, 0.03, 0.04, 0.05];
   const bins = BIN_EDGES.slice(0, 5).map((lo, i) => {
     const hi    = BIN_EDGES[i + 1];
-    const count = sig.filter(d => d.p >= lo && d.p < hi).length;
+    const count = full.filter(d => d.p >= lo && d.p < hi).length;
     return { lo, hi, count, prop: k > 0 ? count / k : 0 };
   });
+  const cum33 = BIN_EDGES.map(p => p === 0 ? 0 : powerAtP(p, NCP_33) / POWER_33);
+  const expected33 = cum33.slice(1).map((c, i) => c - cum33[i]);
 
-  // ---- Step 3: find λ₃₃ (noncentrality for 33% power, two-tailed z-test) ----
-  // Solve: 1 − Φ(Z_95 − λ) + Φ(−Z_95 − λ) = 0.33 via bisection.
-  const POWER_33  = 0.33;
-  function power(lambda) {
-    return (1 - normalCDF(Z_95 - lambda)) + normalCDF(-Z_95 - lambda);
-  }
-  const lambda33 = bisect(mid => POWER_33 - power(mid), 0, 10);  // ≈ 0.8406
+  const stouffer = scores => scores.length ? scores.reduce((a, b) => a + b, 0) / Math.sqrt(scores.length) : NaN;
+  // Under 33% power pp = 1 − up/share, where up = P(more extreme result). Φ⁻¹(1 − x) = −Φ⁻¹(x)
+  // keeps full precision for very small p-values.
+  const up33 = d => normalSF(d.z - NCP_33) + normalSF(d.z + NCP_33);
+  const rightSkewZ     = stouffer(full.map(d => normalQuantile(clampP(d.p / 0.05))));
+  const rightSkewHalfZ = stouffer(half.map(d => normalQuantile(clampP(d.p / 0.025))));
+  const flatnessZ      = stouffer(full.map(d => -normalQuantile(clampP(up33(d) / POWER_33))));
+  const flatnessHalfZ  = stouffer(half.map(d => -normalQuantile(clampP(up33(d) / (POWER_33 * HALF_33)))));
 
-  // pp33 CDF: probability that p-value ≤ p, conditional on p < .05, under 33% power.
-  // pp33(p) = ([1 − Φ(z_p − λ₃₃)] + Φ(−z_p − λ₃₃)) / POWER_33
-  // where z_p = Φ⁻¹(1 − p/2)  (the z corresponding to a two-tailed p-value)
-  function pp33CDF(p) {
-    if (p <= 0) return 0;
-    if (p >= 0.05) return 1;
-    const zp = normalQuantile(1 - p / 2);
-    return ((1 - normalCDF(zp - lambda33)) + normalCDF(-zp - lambda33)) / POWER_33;
-  }
+  const pOf = Z => isFinite(Z) ? normalSF(-Z) : NaN;
+  const rightSkewP = pOf(rightSkewZ), rightSkewHalfP = pOf(rightSkewHalfZ);
+  const flatnessP  = pOf(flatnessZ),  flatnessHalfP  = pOf(flatnessHalfZ);
+  const rightSkewBinomP = k ? binomialCDF(k - kHalf, k, 0.5) : NaN;       // P(X ≥ kHalf), by symmetry
+  const flatnessBinomP  = k ? binomialCDF(kHalf, k, HALF_33) : NaN;
 
-  // ---- Step 4: expected proportions under 33% power (for plot overlay) ----
-  const expected33 = BIN_EDGES.slice(0, 5).map((lo, i) => {
-    const hi = BIN_EDGES[i + 1];
-    return pp33CDF(hi) - pp33CDF(lo);
-  });
-
-  // ---- Step 5: right-skew test (H₀: no effect) ----
-  // pp0ᵢ = pᵢ / 0.05; under H₀ these are Uniform(0,1).
-  let rightSkewZ = NaN, rightSkewP = NaN;
-  if (k >= 1) {
-    const pp0    = sig.map(d => d.p / 0.05);
-    const mean0  = pp0.reduce((acc, b) => acc + b, 0) / k;
-    rightSkewZ   = (mean0 - 0.5) * Math.sqrt(12 * k);
-    rightSkewP   = normalCDF(rightSkewZ);  // one-tailed left
-  }
-
-  // ---- Step 6: flatness test (H₃₃: 33% power) ----
-  // pp33ᵢ = pp33CDF(pᵢ); under H₃₃ these are Uniform(0,1).
-  let flatnessZ = NaN, flatnessP = NaN;
-  if (k >= 1) {
-    const pp33   = sig.map(d => pp33CDF(d.p));
-    const mean33 = pp33.reduce((acc, b) => acc + b, 0) / k;
-    flatnessZ    = (mean33 - 0.5) * Math.sqrt(12 * k);
-    flatnessP    = 1 - normalCDF(flatnessZ);  // one-tailed right
-  }
-
-  // ---- Step 7: verdict ----
-  let verdict;
-  if (k < 3) {
-    verdict = "insufficient";
-  } else if (rightSkewP < 0.05) {
-    verdict = "evidential";
-  } else if (flatnessP < 0.05) {
-    verdict = "no-evidential";
-  } else {
-    verdict = "inconclusive";
-  }
+  let verdict = "inconclusive";
+  if (k < 3) verdict = "insufficient";
+  else if (rightSkewHalfP < 0.05 || (rightSkewHalfP < 0.10 && rightSkewP < 0.10)) verdict = "evidential";
+  else if (flatnessP < 0.05 || (flatnessHalfP < 0.10 && flatnessBinomP < 0.10)) verdict = "no-evidential";
 
   return {
-    k,
-    bins,
-    expected0:  0.20,
-    expected33,
-    rightSkewZ,
-    rightSkewP,
-    flatnessZ,
-    flatnessP,
+    k, kHalf, bins, expected0: 0.20, expected33,
+    rightSkewZ, rightSkewP, rightSkewHalfZ, rightSkewHalfP, rightSkewBinomP,
+    flatnessZ, flatnessP, flatnessHalfZ, flatnessHalfP, flatnessBinomP,
     verdict,
   };
 }
 
 // ================ P-UNIFORM (van Assen, van Aert & Wicherts, 2015) ================
-// pUniform(studies, m)
+// pUniform(studies)
 //
-// Bias-corrected effect estimate and two hypothesis tests using the conditional
-// uniformity of p-values under the true effect size.
+// Bias-corrected effect estimate and two tests, based on the p-values of the significant
+// studies being uniform, given that they are significant, at the true effect δ. Same as
+// puniform(yi, vi, side, method = "P") in the authors' R package.
 //
-// Method overview
-// ---------------
-// For each significant study (two-tailed p < .05), the absolute z-statistic
-// z_i = |yi / se_i| is computed, and the conditional quantile under a
-// hypothesised effect δ is:
+// Only significant studies in one direction are used. Effects of the opposite sign are left out
+// (van Aert, Wicherts & van Assen 2016, footnote 5) and counted in kOpposite. The direction is
+// that of the fixed-effect estimate; the user of the R package chooses it with `side`.
 //
-//   q_i(δ) = [1 − Φ(z_i − δ/se_i)] / [1 − Φ(1.96 − δ/se_i)]
+// With effects mirrored so that this direction is positive, for each study used:
 //
-// Interpretation: q_i is the probability that a study with the same SE would
-// yield a p-value as small or smaller than p_i, given that it was significant
-// and the true effect is δ.  Under the true δ, q_i ~ Uniform(0, 1).
+//   q_i(δ) = P(Z ≥ z_i − δ/se_i) / P(Z ≥ 1.96 − δ/se_i)          (conditional p-value)
 //
-// The denominator is the power of study i at effect δ; it is clamped at
-// MIN_DENOM = 1e-10 to avoid division by zero at extreme negative δ.
-//
-// Because Σq_i(δ) is strictly increasing in δ, bisection solves for:
-//   · effect estimate δ* : Σq_i(δ*) = k/2
-//   · 95% CI lower bound  : Σq_i(δ_lo) = k/2 − 1.96 × √(k/12)
-//   · 95% CI upper bound  : Σq_i(δ_hi) = k/2 + 1.96 × √(k/12)
-//
-// Two tests
-// ---------
-//   Significance test  (H₀: δ = 0)
-//     Z_sig  = [Σq_i(0) − k/2] / √(k/12)
-//     p_sig  = Φ(Z_sig)           [one-tailed left; evidence → Z < 0]
-//
-//   Publication-bias test  (H₀: no bias — RE estimate equals true effect)
-//     Z_bias = [Σq_i(δ_RE) − k/2] / √(k/12)
-//     p_bias = 1 − Φ(Z_bias)      [one-tailed right; bias → Z > 0]
-//
-// Parameters
-// ----------
-//   studies — full studies array (filtering to significant is done internally)
-//   m       — meta() result object, used for m.RE (the RE estimate)
+// Σq_i(δ) increases with δ and is a sum of k uniforms (Irwin-Hall) at the true δ:
+//   estimate      : Σq_i(δ) = k/2
+//   95% CI        : Σq_i(δ) = the 2.5% and 97.5% points of that distribution (exact for k ≤ 100)
+//   test of δ = 0 : Z = [Σq_i(0) − k/2] / √(k/12),     p = Φ(Z)
+//   bias test     : same with the fixed-effect estimate of ALL studies in place of 0, p = 1 − Φ(Z)
 //
 // Returns
 // -------
-//   k                — number of significant studies used
-//   estimate         — bias-corrected point estimate δ* (NaN if not solvable)
-//   ciLow, ciHigh    — 95% CI bounds (NaN if not solvable)
-//   Z_sig, p_sig     — significance test
+//   k, kOpposite     — significant studies used, and left out because of their direction
+//   direction        — 1 or −1, the direction used
+//   estimate, ciLow, ciHigh — on the scale and with the sign of yi (NaN if not solvable)
+//   fe, feSE         — fixed-effect estimate of all studies, tested by the bias test
+//   Z_sig, p_sig     — test of no effect
 //   Z_bias, p_bias   — publication-bias test
-//   significantEffect — p_sig  < .05
-//   biasDetected      — p_bias < .05
-export function pUniform(studies, m) {
-  const MIN_DENOM  = 1e-10;  // clamp denominator to avoid division by near-zero power
+//   significantEffect, biasDetected — p < .05 and k ≥ 3
 
-  // ---- Step 1: significant studies ----
-  const sig = studies
-    .filter(d => isFinite(d.yi) && isFinite(d.se) && d.se > 0)
-    .map(d => ({
-      z:  Math.abs(d.yi / d.se),   // fold to upper tail
-      se: d.se,
-    }))
-    .filter(d => 2 * (1 - normalCDF(d.z)) < 0.05);
+const Z_CRIT = -normalQuantile(0.025);     // not the rounded Z_95: must match the p < .05 filter exactly
 
-  const k = sig.length;
+// q for one study: P(Z ≥ z − λ) / P(Z ≥ c − λ), with z ≥ c. Mills ratios avoid 0/0 far in the tail.
+function conditionalP(z, c, lambda) {
+  const a = z - lambda, b = c - lambda;
+  return b <= 0 ? normalSF(a) / normalSF(b)
+                : Math.exp(-(z - c) * (a + b) / 2) * normalMills(a) / normalMills(b);
+}
 
-  // Search range: SEARCH_HI must exceed max(|yi|) over significant studies so that
-  // sumQ(SEARCH_HI) ≈ k (each qi → 1). The fixed value of 10 fails for unstandardised
-  // effect types (e.g. MD_paired) where |yi| can be much larger than 10.
-  const maxAbsYi = k > 0 ? Math.max(...sig.map(d => d.z * d.se)) : 0; // z*se = |yi|
-  const SEARCH_HI =  Math.max(10, maxAbsYi * 2);
-  const SEARCH_LO = -SEARCH_HI;
-
-  // ---- Step 2: conditional quantile q_i(δ) for one study ----
-  function qi(z, se, delta) {
-    const lambda   = delta / se;
-    const numer    = 1 - normalCDF(z    - lambda);
-    const denom    = Math.max(1 - normalCDF(Z_95 - lambda), MIN_DENOM);
-    return numer / denom;
-  }
-
-  // Σq_i(δ) — the aggregate target function, strictly increasing in δ.
-  function sumQ(delta) {
-    return sig.reduce((acc, d) => acc + qi(d.z, d.se, delta), 0);
-  }
-
-  // ---- Step 3: test statistics (computed regardless of k for completeness) ----
-  const sdUnif = k > 0 ? Math.sqrt(k / 12) : NaN;
-
-  const sq0   = k > 0 ? sumQ(0)    : NaN;
-  const sqRE  = k > 0 ? sumQ(isFinite(m?.RE) ? m.RE : 0) : NaN;
-
-  const Z_sig  = k > 0 ? (sq0  - k / 2) / sdUnif : NaN;
-  const Z_bias = k > 0 ? (sqRE - k / 2) / sdUnif : NaN;
-
-  const p_sig  = isFinite(Z_sig)  ? normalCDF(Z_sig)       : NaN;  // one-tailed left
-  const p_bias = isFinite(Z_bias) ? 1 - normalCDF(Z_bias)  : NaN;  // one-tailed right
-
-  // ---- Step 4: bisection helper ----
-  // Finds δ such that sumQ(δ) = target.
-  // Returns NaN if the target lies outside [sumQ(SEARCH_LO), sumQ(SEARCH_HI)].
-  function bisectDelta(target) {
-    const lo0 = sumQ(SEARCH_LO);
-    const hi0 = sumQ(SEARCH_HI);
-    if (target < lo0 || target > hi0) return NaN;
-    return bisect(mid => target - sumQ(mid), SEARCH_LO, SEARCH_HI);
-  }
-
-  // ---- Step 5: effect estimate and 95% CI ----
-  let estimate = NaN, ciLow = NaN, ciHigh = NaN;
-  if (k >= 1) {
-    const half    = k / 2;
-    const margin  = Z_95 * sdUnif;
-    estimate = bisectDelta(half);
-    ciLow    = bisectDelta(half - margin);
-    ciHigh   = bisectDelta(half + margin);
-  }
-
-  return {
-    k,
-    estimate,
-    ciLow,
-    ciHigh,
-    Z_sig,
-    p_sig,
-    Z_bias,
-    p_bias,
-    significantEffect: k >= 3 && isFinite(p_sig)  && p_sig  < 0.05,
-    biasDetected:      k >= 3 && isFinite(p_bias) && p_bias < 0.05,
+// 2.5% point of the sum of k independent uniforms. The recurrence
+// F_n(x) = [x F_{n−1}(x) + (n − x) F_{n−1}(x − 1)] / n has only positive terms, so it is stable.
+function uniformSumLower(k) {
+  if (k > 100) return k / 2 - Z_CRIT * Math.sqrt(k / 12);
+  const cdf = x => {
+    const F = Array.from({ length: k + 1 }, (_, i) => x - i >= 0 ? 1 : 0);          // F_0(x − i)
+    for (let n = 1; n <= k; n++)
+      for (let i = 0; i <= k - n; i++) {
+        const u = x - i;
+        F[i] = u <= 0 ? 0 : u >= n ? 1 : (u * F[i] + (n - u) * F[i + 1]) / n;
+      }
+    return F[0];
   };
+  return bisect(x => 0.025 - cdf(x), 0, k / 2);
+}
+
+export function pUniform(studies) {
+  const all = studies.filter(d => isFinite(d.yi) && isFinite(d.se) && d.se > 0);
+  const W   = all.reduce((acc, d) => acc + 1 / d.se ** 2, 0);
+  const fe  = all.reduce((acc, d) => acc + d.yi / d.se ** 2, 0) / W;                // NaN with no studies
+  const direction = fe < 0 ? -1 : 1;
+
+  const significant = all.filter(d => 2 * normalSF(Math.abs(d.yi / d.se)) < 0.05);
+  const used = significant.filter(d => d.yi * direction > 0).map(d => ({ z: Math.abs(d.yi / d.se), se: d.se }));
+  const k = used.length, kOpposite = significant.length - k;
+  const result = {
+    k, kOpposite, direction, fe, feSE: Math.sqrt(1 / W),
+    estimate: NaN, ciLow: NaN, ciHigh: NaN,
+    Z_sig: NaN, p_sig: NaN, Z_bias: NaN, p_bias: NaN,
+    significantEffect: false, biasDetected: false,
+  };
+  if (k === 0) return result;
+
+  // From here on effects are mirrored, so that the direction used is positive.
+  const sumQ  = delta => used.reduce((acc, d) => acc + conditionalP(d.z, Z_CRIT, delta / d.se), 0);
+  const zStat = delta => (sumQ(delta) - k / 2) / Math.sqrt(k / 12);
+
+  const maxY = Math.max(...used.map(d => d.z * d.se)), maxSE = Math.max(...used.map(d => d.se));
+  function solve(target) {
+    let hi = maxY + maxSE, lo = -hi;
+    for (let i = 0; sumQ(hi) < target; i++) { if (i > 60) return NaN; hi *= 2; }
+    for (let i = 0; sumQ(lo) > target; i++) { if (i > 60) return NaN; lo *= 2; }
+    return bisect(delta => target - sumQ(delta), lo, hi);
+  }
+  const cv = uniformSumLower(k);
+  const low = solve(cv), high = solve(k - cv);
+
+  result.estimate = direction * solve(k / 2);
+  result.ciLow    = direction > 0 ? low  : -high;
+  result.ciHigh   = direction > 0 ? high : -low;
+  result.Z_sig    = zStat(0);
+  result.p_sig    = normalSF(-result.Z_sig);
+  result.Z_bias   = zStat(fe * direction);
+  result.p_bias   = normalSF(result.Z_bias);
+  result.significantEffect = k >= 3 && result.p_sig  < 0.05;
+  result.biasDetected      = k >= 3 && result.p_bias < 0.05;
+  return result;
 }
 
 // =============================================================================

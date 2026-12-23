@@ -190,7 +190,8 @@ for (const bm of [...PCURVE_BENCHMARKS, ...PUNIFORM_BENCHMARKS]) {
   if (!r) continue;
   const label = `[${bm.rBlock}] ${bm.name ?? ''}`;
   for (const f of ['estimate', 'ciLow', 'ciHigh', 'Z_sig', 'p_sig', 'Z_bias', 'p_bias',
-                    'rightSkewZ', 'rightSkewP', 'flatnessZ', 'flatnessP'])
+                    'rightSkewZ', 'rightSkewP', 'rightSkewHalfZ', 'rightSkewHalfP', 'rightSkewBinomP',
+                    'flatnessZ', 'flatnessP', 'flatnessHalfZ', 'flatnessHalfP', 'flatnessBinomP'])
     cmp(label, r[f], bm.expected?.[f], f);
 }
 

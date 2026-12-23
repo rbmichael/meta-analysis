@@ -38,6 +38,8 @@ file_flag    <- grep("^--file=", initial_args, value = TRUE)
 script_dir   <- if (length(file_flag) > 0) {
   dirname(normalizePath(sub("^--file=", "", file_flag)))
 } else "."
+data_dir    <- file.path(script_dir, "..", "data")
+results_dir <- file.path(script_dir, "..", "results")
 
 # ---------------------------------------------------------------------------
 # Argument parsing
@@ -352,183 +354,29 @@ if (run("trimfill")) {
 # ===========================================================================
 # SECTION 7: P-CURVE
 # ===========================================================================
+print_all <- function(r) for (n in names(r)) lp("  ", formatC(n, width = -16), if (is.numeric(r[[n]])) format(r[[n]], digits = 6) else r[[n]])
+
 if (run("pcurve")) {
+  source(file.path(script_dir, "..", "..", "scripts", "pcurve.R"))
   lp("=== SECTION 7: P-CURVE ===")
-  lp("(Cross-validates js/selection.js pCurve)")
-  lp("Simonsohn, Nelson & Simmons (2014, JPSP). Manual R implementation.")
-  lp("Selects studies with two-tailed p < 0.05; z = |yi / sqrt(vi)|.")
+  lp("(Cross-validates js/stats/selection.js pCurve)")
+  lp("Reference: scripts/pcurve.R, which reproduces the p-curve printed by Simmons & Simonsohn (2017).")
   lp("")
-
-  # Identify significant studies
-  z_all  <- abs(dat$yi / se)
-  p_two  <- 2 * (1 - pnorm(z_all))
-  sig    <- which(p_two < 0.05)
-  k_sig  <- length(sig)
-  z_sig  <- z_all[sig]
-  p_sig  <- p_two[sig]
-
-  lp("Studies with two-tailed p < 0.05: k_sig = ", si(k_sig))
-  if (k_sig > 0) {
-    lp("Significant study p-values:")
-    for (i in seq_along(sig)) {
-      lp("  Study ", si(sig[i]), " (", dat$study[sig[i]], "): z=",
-         fmt(z_sig[i], 3), "  p=", fmt(p_sig[i], 4))
-    }
-    lp("")
-  }
-
-  # Five bins [0,0.01), [0.01,0.02), ..., [0.04,0.05)
-  bin_lo <- c(0, 0.01, 0.02, 0.03, 0.04)
-  bin_hi <- c(0.01, 0.02, 0.03, 0.04, 0.05)
-  counts <- sapply(seq_along(bin_lo), function(i)
-    sum(p_sig >= bin_lo[i] & p_sig < bin_hi[i]))
-  props  <- if (k_sig > 0) counts / k_sig else rep(NA, 5)
-
-  lp("--- Five-bin histogram ---")
-  lp("Bin           Count  Prop   Expected (H0)   Expected (33%)")
-  # lambda33: two-tailed power=33% → solve (1-pnorm(1.96-lambda)) + pnorm(-1.96-lambda) = 0.33
-  pow_fn <- function(lam) (1 - pnorm(1.96 - lam)) + pnorm(-1.96 - lam)
-  lam33  <- tryCatch(uniroot(function(l) pow_fn(l) - 0.33, c(0, 10))$root,
-                     error = function(e) 0.8406)  # fallback: known approx
-
-  pp33_cdf <- function(p) {
-    if (p <= 0) return(0); if (p >= 0.05) return(1)
-    zp <- qnorm(1 - p / 2)
-    ((1 - pnorm(zp - lam33)) + pnorm(-zp - lam33)) / 0.33
-  }
-  exp33 <- sapply(seq_along(bin_lo), function(i) pp33_cdf(bin_hi[i]) - pp33_cdf(bin_lo[i]))
-  exp33[is.na(exp33)] <- NA
-
-  for (i in 1:5) {
-    lp(sprintf("  [%.2f, %.2f)   %5d  %5.3f  %13.3f   %13.3f",
-               bin_lo[i], bin_hi[i], counts[i], props[i], 0.20, exp33[i]))
-  }
+  print_all(pcurve_z(dat$yi, dat$vi))
   lp("")
-
-  # Right-skew test (H0: no effect, pp0 ~ Uniform(0,1))
-  if (k_sig >= 1) {
-    pp0   <- p_sig / 0.05
-    mean0 <- mean(pp0)
-    Z_rs  <- (mean0 - 0.5) * sqrt(12 * k_sig)
-    p_rs  <- pnorm(Z_rs)   # one-tailed left
-
-    # Flatness test (H33: 33% power)
-    pp33   <- sapply(p_sig, pp33_cdf)
-    mean33 <- mean(pp33)
-    Z_fl   <- (mean33 - 0.5) * sqrt(12 * k_sig)
-    p_fl   <- 1 - pnorm(Z_fl)  # one-tailed right
-
-    lp("--- Test statistics ---")
-    lp("Right-skew (H0: no effect):")
-    lp("  pp0 mean: ", fmt(mean0))
-    lp("  Z:        ", fmt(Z_rs))
-    lp("  p (one-tailed left): ", fmt_p(p_rs))
-    lp("Flatness test (H33: 33% power):")
-    lp("  pp33 mean: ", fmt(mean33))
-    lp("  Z:         ", fmt(Z_fl))
-    lp("  p (one-tailed right): ", fmt_p(p_fl))
-    lp("")
-
-    if (k_sig < 3) {
-      verdict <- "insufficient (k_sig < 3)"
-    } else if (p_rs < 0.05) {
-      verdict <- "evidential (right-skew p < .05)"
-    } else if (p_fl < 0.05) {
-      verdict <- "no-evidential (flatness p < .05)"
-    } else {
-      verdict <- "inconclusive"
-    }
-    lp("Verdict: ", verdict)
-    lp("")
-  } else {
-    lp("(No significant studies — p-curve tests skipped)")
-    lp("")
-  }
 }
 
 # ===========================================================================
 # SECTION 8: P-UNIFORM
 # ===========================================================================
 if (run("puniform")) {
+  source(file.path(script_dir, "..", "..", "scripts", "puniform_tight.R"))
   lp("=== SECTION 8: P-UNIFORM ===")
-  lp("(Cross-validates js/selection.js pUniform)")
-  lp("van Assen, van Aert & Wicherts (2015). Manual R implementation.")
-  lp("Conditional quantile q_i(δ) = [1 − Φ(z_i − λ_i)] / [1 − Φ(1.96 − λ_i)]")
-  lp("where λ_i = δ / se_i, z_i = |yi / se_i|.")
+  lp("(Cross-validates js/stats/selection.js pUniform)")
+  lp("Reference: the authors' R package puniform, method \"P\", side = direction of the fixed-effect estimate (fe).")
   lp("")
-
-  # Significant studies
-  z_all  <- abs(dat$yi / se)
-  p_two  <- 2 * (1 - pnorm(z_all))
-  sig    <- which(p_two < 0.05)
-  k_sig  <- length(sig)
-  z_sig  <- z_all[sig]
-  se_sig <- se[sig]
-
-  lp("Studies with two-tailed p < 0.05: k_sig = ", si(k_sig))
-  lp("RE estimate used for bias test (DL): ", fmt(as.numeric(res_dl$b)))
+  print_all(puniform_ref(dat$yi, dat$vi))
   lp("")
-
-  if (k_sig >= 1) {
-    MIN_DENOM <- 1e-10
-
-    qi_fn <- function(z, se_i, delta) {
-      lambda <- delta / se_i
-      numer  <- 1 - pnorm(z - lambda)
-      denom  <- max(1 - pnorm(1.96 - lambda), MIN_DENOM)
-      numer / denom
-    }
-
-    sumQ_fn <- function(delta) {
-      sum(mapply(qi_fn, z_sig, se_sig, delta))
-    }
-
-    RE_dl <- as.numeric(res_dl$b)
-    sd_unif <- sqrt(k_sig / 12)
-
-    sq0  <- sumQ_fn(0)
-    sqRE <- sumQ_fn(RE_dl)
-
-    Z_sig  <- (sq0  - k_sig / 2) / sd_unif
-    Z_bias <- (sqRE - k_sig / 2) / sd_unif
-
-    p_sig_test  <- pnorm(Z_sig)        # one-tailed left
-    p_bias_test <- 1 - pnorm(Z_bias)  # one-tailed right
-
-    lp("--- Test statistics ---")
-    lp("Significance test (H0: δ = 0):")
-    lp("  sum_q(0): ", fmt(sq0))
-    lp("  Z_sig:    ", fmt(Z_sig))
-    lp("  p (one-tailed left): ", fmt_p(p_sig_test))
-    lp("Publication-bias test (H0: no bias, δ = RE_DL):")
-    lp("  sum_q(RE_DL): ", fmt(sqRE))
-    lp("  Z_bias:       ", fmt(Z_bias))
-    lp("  p (one-tailed right): ", fmt_p(p_bias_test))
-    lp("")
-
-    # Bisection for estimate and CI
-    bisect_fn <- function(target, lo = -10, hi = 10, iters = 60) {
-      if (sumQ_fn(lo) > target || sumQ_fn(hi) < target) return(NA_real_)
-      for (i in seq_len(iters)) {
-        mid <- (lo + hi) / 2
-        if (sumQ_fn(mid) < target) lo <- mid else hi <- mid
-      }
-      (lo + hi) / 2
-    }
-
-    margin <- 1.96 * sd_unif
-    est    <- bisect_fn(k_sig / 2)
-    ci_lo  <- bisect_fn(k_sig / 2 - margin)
-    ci_hi  <- bisect_fn(k_sig / 2 + margin)
-
-    lp("--- Bias-corrected estimate ---")
-    lp("Estimate: ", fmt(est))
-    lp("95% CI:   [", fmt(ci_lo), ", ", fmt(ci_hi), "]")
-    lp("")
-  } else {
-    lp("(No significant studies — p-uniform skipped)")
-    lp("")
-  }
 }
 
 # ===========================================================================
@@ -570,9 +418,7 @@ lp("   This script prints 4 decimal places; app displays 3.")
 lp("")
 
 lp("5. P-CURVE AND P-UNIFORM: NO METAFOR EQUIVALENT")
-lp("   Sections 7–8 implement the formulas manually in R (no metafor selmodel type).")
-lp("   The puniform R package provides an independent implementation but is not required.")
-lp("   Results should match the app exactly (same formulas, same rounding).")
+lp("   metafor's selmodel types pcurve and puni are different models. No difference from the app is expected.")
 lp("")
 
 lp("6. TRIMFILL SIDE DETECTION")

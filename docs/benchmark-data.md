@@ -2784,49 +2784,43 @@ WAAP = WLS on all studies = **0.1436**, se = **0.1047**, z = 1.371, p = 0.170, C
 
 ## P-curve and p-uniform benchmarks
 
-### PCURVE-BCG-OR — BCG log-OR (dat.bcg, DL, k=13, k_sig=8)
+Until 2026-12-23 both references were R copies of the app's formulas, which hid several errors (listed below).
+They are now independent:
 
-**Method:** Simonsohn, Nelson & Simmons (2014) continuous p-curve test. Significant studies (two-tailed p < .05) have their p-values transformed to pp0ᵢ = pᵢ/0.05 (uniform under H₀: no effect) and pp33ᵢ (uniform under H₃₃: 33% power, using noncentrality λ₃₃ ≈ 0.8406 found by bisection). Right-skew Z = (mean(pp0) − 0.5)√(12k), flatness Z = (mean(pp33) − 0.5)√(12k).
+- **p-uniform:** the authors' R package `puniform`, method `"P"`. `scripts/puniform_tight.R` only lowers its
+  convergence tolerance (from 1e-4), so results can be compared closely. `side` is the direction of the
+  fixed-effect estimate.
+- **p-curve:** `scripts/pcurve.R`. The authors have no package, and their app takes test statistics. The script
+  uses noncentral F and χ² distributions as they do, and stops unless it reproduces every statistic printed by
+  Simmons & Simonsohn (2017): full Z = 0.32, half Z = −1.24, flatness Z = −2.95.
 
-**R verification note:** `metafor::selmodel(type="pcurve")` implements Kim & Viechtbauer (2022), a parametric selection model — not equivalent to this distributional test. The generate.R block `PCURVE-BCG-OR` implements the JS formula directly in R for a clean round-trip.
+| Blocks | Data | Why |
+|---|---|---|
+| `PCURVE-BCG-OR`, `PUNIFORM-BCG-OR` | dat.bcg log OR, k = 13 | all effects negative |
+| `PCURVE-NORMAND-MD`, `PUNIFORM-NORMAND-MD` | dat.normand1999 MD, k = 9 | large scale, few significant studies |
+| `PCURVE-NEAR05`, `PUNIFORM-NEAR05` | made-up, k = 7 | p-values just below .05, far tail |
+| `PCURVE-MIXED`, `PUNIFORM-MIXED` | made-up, k = 10 | significant results in both directions |
 
-**R (generate.R block PCURVE-BCG-OR):**
-- k_sig = 8, rightSkewZ = −2.77934871, rightSkewP = 0.00272340
-- flatnessZ = −2.25930807, flatnessP = 0.98806789
+Expected values are in `PCURVE_BENCHMARKS` and `PUNIFORM_BENCHMARKS`. The app agrees within 1e-5, and also on 40
+random datasets in `scripts/crosscheck.R`. `metafor::selmodel()` types `"pcurve"` and `"puni"` are different
+models (Kim & Viechtbauer 2022; van Aert & van Assen 2023).
 
-**Stored in `benchmarks.js`:** `PCURVE_BENCHMARKS[0]`
+**Errors fixed 2026-12-23**
 
-### PCURVE-NORMAND-MD — Normand 1999 MD (dat.normand1999, DL, k=9, k_sig=4)
-
-**R (generate.R block PCURVE-NORMAND-MD):**
-- k_sig = 4, rightSkewZ = −3.40367025, rightSkewP = 0.00033243
-- flatnessZ = −3.15325365, flatnessP = 0.99919269
-
-**Stored in `benchmarks.js`:** `PCURVE_BENCHMARKS[1]`
-
-### PUNIFORM-BCG-OR — BCG log-OR (dat.bcg, DL, k=13, k_sig=8)
-
-**Method:** van Assen, van Aert & Wicherts (2015) p-uniform conditional-uniformity estimator. Significant studies have folded z-statistics zᵢ = |yᵢ/SEᵢ|. The conditional quantile qᵢ(δ) = (1 − Φ(zᵢ − δ/SEᵢ)) / max(1 − Φ(1.96 − δ/SEᵢ), 1e-10). The estimate δ* satisfies Σqᵢ(δ*) = k/2 (bisection on [−SEARCH_HI, +SEARCH_HI] where SEARCH_HI = max(10, 2·max|yᵢ|)). Returns |δ| (folded absolute-value scale).
-
-Note: Z_sig = (Σqᵢ(0) − k/2) / √(k/12) is mathematically identical to the p-curve right-skew Z (since qᵢ(0) = pp0ᵢ).
-
-**R verification note:** `metafor::selmodel(type="puni")` implements van Aert & van Assen (2023), a different model. The generate.R block `PUNIFORM-BCG-OR` implements the JS formula directly in R.
-
-**R (generate.R block PUNIFORM-BCG-OR):**
-- k_sig = 8, estimate = 1.02651826, CI = [0.35293979, 1.42891878]
-- Z_sig = −2.77934871, p_sig = 0.00272340
-- Z_bias = −3.03168535, p_bias = 0.99878638
-
-**Stored in `benchmarks.js`:** `PUNIFORM_BENCHMARKS[0]`
-
-### PUNIFORM-NORMAND-MD — Normand 1999 MD (dat.normand1999, DL, k=9, k_sig=4)
-
-**R (generate.R block PUNIFORM-NORMAND-MD):**
-- k_sig = 4, estimate = 37.19929330, CI = [11.09426612, 60.80492792]
-- Z_sig = −3.40367025, p_sig = 0.00033243
-- Z_bias = −3.45909170, p_bias = 0.99972966
-
-**Stored in `benchmarks.js`:** `PUNIFORM_BENCHMARKS[1]`
+- **p-uniform ignored signs.** The estimate was always positive: OR 2.79 instead of 0.36 for BCG. The bias test
+  compared unsigned results with a signed estimate, so with negative effects it practically never detected bias
+  (0% of simulated biased datasets, against 55% with the correct test).
+- **p-uniform pooled both directions.** Van Aert et al. (2016, footnote 5) leave out effects of opposite sign.
+  With no true effect, CI coverage was 92.7% instead of 96.4% in simulation.
+- **The bias test used the random-effects estimate.** The method uses the fixed-effect estimate of all studies.
+- **A floor of 1e-10 on the denominator** gave wrong results when p-values were just below .05. For z = 2.0, 2.05
+  and 2.1 (SE 0.1, 0.2, 0.3) the estimate was −0.46 instead of −1.15.
+- **The p-uniform CI** used a normal approximation. It is now exact up to 100 studies, as in `puniform`.
+- **p-curve combined studies by the mean of the pp-values.** The authors use Stouffer's method (Fisher's in 2014).
+  The old test was valid but weaker: 39% against 44% power with 5 studies at 33% power. The half curve and the
+  binomial test were missing, so the verdict could differ. The flatness Z had the opposite sign.
+- **33% power:** the noncentrality is 1.5286 for a power of exactly 1/3. The value 0.8406 given here before has 13%
+  power. The code used 1.519 (power 0.33), so only the text was wrong.
 
 ---
 
@@ -3120,7 +3114,8 @@ writes `js/tests/crosscheck_reference.json`. `js/tests/harness/run-crosscheck.mj
   equal-effects estimate. Given the same value the results agree.
 - **Prediction interval:** not given by the app for k = 2.
 - Not covered, because metafor has no equivalent: GOR, SMD1, SMD1H (checked by simulation: variances within
-  about 2% of the truth, and 3–11% low for SMD1 and SMD1H at n = 15–40), p-curve and p-uniform.
+  about 2% of the truth, and 3–11% low for SMD1 and SMD1H at n = 15–40).
+- **p-uniform and p-curve** are compared with `puniform` and `scripts/pcurve.R` instead of metafor.
 
 **Zero events, fixed 2026-12-23.** PR with 0 or n events, and RD and IRD with no events in either arm, had
 vi = 0, floored at 1e-8, so one such study took nearly all the weight. The app now adds 0.5 as metafor does.
