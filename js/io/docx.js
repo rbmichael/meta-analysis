@@ -298,12 +298,12 @@ function apaTableDocx(tableNum, subtitle, headers, rows, note) {
 <w:tblPr>
   <w:tblW w:w="${TABLE_W}" w:type="dxa"/>
   <w:tblBorders>
-    <w:top    w:val="single" w:sz="12" w:space="0" w:color="000000"/>
-    <w:bottom w:val="single" w:sz="12" w:space="0" w:color="000000"/>
-    <w:insideH w:val="none"  w:sz="0"  w:space="0" w:color="auto"/>
-    <w:insideV w:val="none"  w:sz="0"  w:space="0" w:color="auto"/>
-    <w:left   w:val="none"  w:sz="0"  w:space="0" w:color="auto"/>
-    <w:right  w:val="none"  w:sz="0"  w:space="0" w:color="auto"/>
+    <w:top     w:val="single" w:sz="12" w:space="0" w:color="000000"/>
+    <w:left    w:val="none"   w:sz="0"  w:space="0" w:color="auto"/>
+    <w:bottom  w:val="single" w:sz="12" w:space="0" w:color="000000"/>
+    <w:right   w:val="none"   w:sz="0"  w:space="0" w:color="auto"/>
+    <w:insideH w:val="none"   w:sz="0"  w:space="0" w:color="auto"/>
+    <w:insideV w:val="none"   w:sz="0"  w:space="0" w:color="auto"/>
   </w:tblBorders>${size < 24 ? `
   <w:tblCellMar><w:left w:w="${cellMargin(size)}" w:type="dxa"/><w:right w:w="${cellMargin(size)}" w:type="dxa"/></w:tblCellMar>` : ""}
 </w:tblPr>

@@ -6,7 +6,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.5.0] — 2026-12-23
+
+**Results change for the analyses below. Re-run them if you used them:**
+- Meta-regression with a quadratic, cubic or spline term of a moderator on a large scale, such as a sample size.
+- Meta-regression with a quadratic or cubic term of a moderator whose mean is more than 50 SDs from 0, such as a year: the intercept and the
+  coefficients of the lower powers. The fitted curve is the same.
+- Selection models at another level than 95%: the confidence interval.
+- SMD1H: use SMD1.
 
 ### Removed
 - **SMD1H**, the second one-sample SMD. It was the same effect as SMD1 with a less accurate variance: 8% too small for n = 20, against 1% for SMD1, at an
@@ -18,7 +25,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Cumulative forest plot:** log axis for ratios, as in the other plots.
 - **L'Abbé plot:** the curve of the pooled estimate is solid, so that it differs from the diagonal in black and white.
 - **Word tables:** columns are as wide as their content needs, so names, numbers and intervals are no longer broken where they fit. Tables with many
-  columns have a smaller font.
+  columns have a smaller font. The borders are written in the order that the file format prescribes.
 
 ### Fixed
 - **Labels over other things:** the legend, the estimate and the names of the lines are now above the plot in the Baujat, L'Abbé and posterior plots.
