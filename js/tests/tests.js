@@ -195,10 +195,8 @@ export function runTests() {
   let intPass = true;
   const { chkField: ichk } = makeChk(() => { intPass = false; });
 
-  // Methods supported by tau2_metaReg (analysis.js). Moment-only estimators
-  // (DLIT, HSk, SQGENQ, EBLUP) and pooling-only methods (MH, Peto) have no
-  // regression variant — skip them here to avoid false failures from fallback.
-  const META_REG_METHODS = new Set(["DL","REML","PM","ML","HS","HE","SJ"]);
+  // Every τ² estimator has a regression form; pooling-only methods (MH, Peto) do not.
+  const META_REG_METHODS = new Set(["DL","REML","PM","ML","HS","HE","SJ","EB","PMM","DLIT","HSk","GENQ","SQGENQ","GENQM","EBLUP"]);
 
   BENCHMARKS.forEach(test => {
     const tauMethod = test.tauMethod || "REML";
@@ -410,10 +408,10 @@ export function runTests() {
   //
   // With equal vi, the analytical fixed points are:
   //   Q = 42/9 ≈ 4.667,  ΣW = 3,  c = 2 (DL denominator)
-  //   HS:  (Q−df)/ΣW          = 8/9         ≈ 0.8889
+  //   HS:  (Q−k)/ΣW           = 5/9         ≈ 0.5556
   //   HE:  SS_uw/(k−1)−mean(v) = 4/3        ≈ 1.3333
   //   ML:  score=0 → (42/9)/(1+τ²)=3       → τ²=5/9   ≈ 0.5556
-  //   SJ:  τ²(1+τ²)=14/9                   → τ²=(−1+√65)/6 ≈ 0.8437
+  //   SJ:  τ²₀=14/9, then τ²₀·Q(τ²₀)/(k−1) = 98/69 ≈ 1.4203
   //
   // Also checks ordering relationships that always hold (Viechtbauer 2005):
   //   ML ≤ DL ≤ HE  (for this dataset)
@@ -426,10 +424,10 @@ export function runTests() {
 
   // 1. Known analytical values (5% relative tolerance, matching benchmark suite)
   console.log("--- Analytical values (yi=[0,1,3], vi=[1,1,1]) ---");
-  tchk("HS  τ² = 8/9",        tau2_HS(s3),  8 / 9,  0.05);
+  tchk("HS  τ² = 5/9",        tau2_HS(s3),  5 / 9,  1e-9);
   tchk("HE  τ² = 4/3",        tau2_HE(s3),  4 / 3,  0.05);
   tchk("ML  τ² = 5/9",        tau2_ML(s3).tau2,  5 / 9,  0.05);
-  tchk("SJ  τ² = (√65−3)/6",  tau2_SJ(s3).tau2,  (Math.sqrt(65) - 3) / 6, 0.05);
+  tchk("SJ  τ² = 98/69",      tau2_SJ(s3).tau2,  98 / 69, 1e-9);
 
   // 2. Ordering relationships for this dataset (all inequalities are exact)
   console.log("--- Ordering: ML ≤ HS ≤ DL = HE = REML ---");
@@ -459,10 +457,10 @@ export function runTests() {
   const mHE = meta(s3, "HE");
   const mML = meta(s3, "ML");
   const mSJ = meta(s3, "SJ");
-  tchk("meta(HS).tau2",  mHS.tau2, 8 / 9, 0.05);
+  tchk("meta(HS).tau2",  mHS.tau2, 5 / 9, 1e-9);
   tchk("meta(HE).tau2",  mHE.tau2, 4 / 3, 0.05);
   tchk("meta(ML).tau2",  mML.tau2, 5 / 9, 0.05);
-  tchk("meta(SJ).tau2",  mSJ.tau2, (Math.sqrt(65) - 3) / 6, 0.05);
+  tchk("meta(SJ).tau2",  mSJ.tau2, 98 / 69, 1e-9);
 
   console.log(tauPass ? "\n✅ ALL TAU² UNIT TESTS PASSED" : "\n❌ SOME TAU² UNIT TESTS FAILED");
 
@@ -8291,9 +8289,7 @@ export function runTests() {
     tbTrue(`meta/GENQM het: !tau2Boundary`,     rH.tau2Boundary === false);
   }
 
-  // --- meta() SJ: SJ update formula (Σ vi·r²/(vi+τ²)/k) is always ≥ 0, so the estimator
-  // never clamps strictly to 0 — floating-point residuals leave a value ~1e-34.
-  // tau2Boundary is correctly false; verify tau2 is near-zero and the flag is absent.
+  // --- meta() SJ: never clamped at 0, so tau2Boundary is always false.
   {
     const r = meta(homog, "SJ");
     tbTrue(`meta/SJ homog: tau2 near-zero`,     r.tau2 < 1e-10);
@@ -8619,7 +8615,7 @@ export function runTests() {
 // is applied, and that msgMinVarClamp() produces a named warning string.
 //
 // Test strategy:
-//   PR type with x=0, n=100: p*(1-p)/n = 0 → clampVi(0) = MIN_VAR
+//   PR type with x=0, n=100: corrected to 0.5/101, so no clamp
 //   GENERIC type with vi=1e-20: direct tiny positive vi → clampVi(1e-20) = MIN_VAR
 //   PR type with x=10, n=100: p=0.1, vi = 0.0009 > MIN_VAR → no clamp
 //   msgMinVarClamp: output contains the study label and escapes HTML characters
@@ -8628,20 +8624,19 @@ export function runTests() {
   let mvPass = true;
   const { chkTrue: mvChkTrue } = makeChk(() => { mvPass = false; });
 
-  // --- PR: extreme proportion (p=0) → vi=0 → clamped to MIN_VAR ---
+  // --- PR: p=0 or p=1 → continuity correction, so vi is not clamped ---
   {
     const pr = effectProfiles["PR"];
     const r  = pr.compute({ x: 0, n: 100 });
-    mvChkTrue("PR x=0 n=100: vi === MIN_VAR",   r.vi === MIN_VAR);
-    mvChkTrue("PR x=0 n=100: yi === 0",          r.yi === 0);
-    mvChkTrue("PR x=0 n=100: w = 1/MIN_VAR",    r.w === 1 / MIN_VAR);
+    const p  = 0.5 / 101;
+    mvChkTrue("PR x=0 n=100: yi = 0.5/101",      Math.abs(r.yi - p) < 1e-12);
+    mvChkTrue("PR x=0 n=100: vi = p(1−p)/101",   Math.abs(r.vi - p * (1 - p) / 101) < 1e-15);
   }
 
-  // --- PR: opposite extreme (p=1) → vi=0 → clamped to MIN_VAR ---
   {
     const pr = effectProfiles["PR"];
     const r  = pr.compute({ x: 100, n: 100 });
-    mvChkTrue("PR x=n: vi === MIN_VAR",          r.vi === MIN_VAR);
+    mvChkTrue("PR x=n: vi > MIN_VAR",            r.vi > MIN_VAR);
   }
 
   // --- GENERIC: tiny positive vi → clamped to MIN_VAR ---

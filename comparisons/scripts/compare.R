@@ -592,44 +592,9 @@ if (is_fe_only) {
   }
   k <- nrow(esc)
 
-  # SJ and DLIT: use manual tau2 implementations matching js/tau2.js.
-  # metafor's rma(method="SJ"/"DLIT") uses different algorithms (see generate.R).
   # GENQ/GENQM: tau2 from metafor (requires weights=1/vi); RE estimate then
   # recomputed with RE weights 1/(vi+tau2) to match the app convention.
-  if (method_arg == "SJ") {
-    # Sidik-Jonkman (2005) fixed-point: seed=(1/k)*sum((yi-ybar)^2),
-    # iterate tau2 = (1/k)*sum(vi*(yi-mu)^2/(vi+tau2))
-    k_sj <- nrow(esc); yb0 <- mean(esc$yi)
-    t2   <- sum((esc$yi - yb0)^2) / k_sj
-    if (t2 > 0) {
-      for (iter_sj in seq_len(500)) {
-        W_sj  <- sum(1 / (esc$vi + t2))
-        mu_sj <- sum(esc$yi / (esc$vi + t2)) / W_sj
-        s_sj  <- sum(esc$vi * (esc$yi - mu_sj)^2 / (esc$vi + t2))
-        nt2   <- s_sj / k_sj
-        if (abs(nt2 - t2) < 1e-10) { t2 <- max(0, nt2); break }
-        t2 <- max(0, nt2)
-      }
-    }
-    res_re <- rma(yi, vi, data = esc, tau2 = t2, test = ci_cfg$test)
-  } else if (method_arg == "DLIT") {
-    # Iterated DL: seed=DL estimate, iterate tau2=max(0,(Q_RE-(k-1))/c_RE)
-    w_fe  <- 1 / esc$vi; W_fe <- sum(w_fe)
-    mu_fe <- sum(w_fe * esc$yi) / W_fe
-    Q_fe  <- sum(w_fe * (esc$yi - mu_fe)^2)
-    C_dl  <- W_fe - sum(w_fe^2) / W_fe
-    t2    <- if (C_dl > 0) max(0, (Q_fe - (k - 1)) / C_dl) else 0
-    for (iter_dl in seq_len(200)) {
-      w_re  <- 1 / (esc$vi + t2); W_re <- sum(w_re)
-      mu_re <- sum(w_re * esc$yi) / W_re
-      Q_re  <- sum(w_re * (esc$yi - mu_re)^2)
-      C_re  <- W_re - sum(w_re^2) / W_re
-      nt2   <- if (C_re > 0) max(0, (Q_re - (k - 1)) / C_re) else 0
-      if (abs(nt2 - t2) < 1e-10) { t2 <- max(0, nt2); break }
-      t2 <- max(0, nt2)
-    }
-    res_re <- rma(yi, vi, data = esc, tau2 = t2, test = ci_cfg$test)
-  } else if (method_arg %in% c("GENQ", "GENQM")) {
+  if (method_arg %in% c("GENQ", "GENQM")) {
     # metafor requires weights=1/vi for GENQ/GENQM; extract tau2, then refit
     # with that fixed tau2 so the RE estimate uses RE weights 1/(vi+tau2).
     res_mf <- rma(yi, vi, data = esc, method = method_arg, test = ci_cfg$test,
@@ -705,8 +670,8 @@ if (is_fe_only) {
 
   # Q-profile CIs for tau2, I2, H2 -- same method as app's heterogeneityCIs().
   # Q-profile bounds are data-dependent, not estimator-dependent, so for methods
-  # using fixed tau2 (SJ, DLIT, GENQ, GENQM) we run confint on a REML model.
-  res_re_for_ci <- if (method_arg %in% c("SJ", "DLIT", "GENQ", "GENQM")) {
+  # using fixed tau2 (GENQ, GENQM) we run confint on a REML model.
+  res_re_for_ci <- if (method_arg %in% c("GENQ", "GENQM")) {
     tryCatch(rma(yi, vi, data = esc), error = function(e) NULL)
   } else {
     res_re
@@ -1297,40 +1262,13 @@ if (effect_arg == "IR") {
   div_n <- div_n + 1L
 }
 
-if (method_arg == "SJ") {
-  lp(div_n, ". SJ ALGORITHM (manual implementation matching js/tau2.js)")
-  lp("   tau2 from the Sidik-Jonkman (2005) fixed-point iteration:")
-  lp("     seed = (1/k)*sum((yi-ybar)^2)")
-  lp("     iterate: tau2 = (1/k)*sum(vi*(yi-mu)^2/(vi+tau2))")
-  lp("   metafor's rma(method='SJ') uses a different algorithm (noted in generate.R).")
-  lp("   This script uses the same formula as js/tau2.js for direct comparison.")
-  lp("   Results should agree with the app to rounding precision.")
-  lp("")
-  div_n <- div_n + 1L
-}
 if (method_arg %in% c("GENQ", "GENQM")) {
   lp(div_n, ". GENQ / GENQM TAU2 AND RE WEIGHTS")
   lp("   tau2 obtained from metafor rma(method='", method_arg, "', weights=1/vi),")
   lp("   which metafor requires. metafor uses those 1/vi weights for the pooled")
   lp("   estimate too, giving RE=FE. The app uses RE weights 1/(vi+tau2) (standard")
   lp("   approach); this script refits with the extracted tau2 fixed to match.")
-  if (method_arg == "GENQM") {
-    lp("   GENQM tau2 approximation: app uses Patnaik/Satterthwaite (2-moment scaled")
-    lp("   chi-square); metafor uses the exact Farebrother CDF. Typical tau2 residual")
-    lp("   ~3-4%, within the 5% benchmark tolerance. RE/CI will agree closely.")
-  }
   lp("   RE estimate and tau2 should agree with the app to rounding precision.")
-  lp("")
-  div_n <- div_n + 1L
-}
-if (method_arg == "DLIT") {
-  lp(div_n, ". DLIT ALGORITHM (manual implementation matching js/tau2.js)")
-  lp("   tau2 from iterated DL: seed=DL estimate, iterate:")
-  lp("     tau2 = max(0, (Q_RE(tau2) - (k-1)) / c_RE(tau2))")
-  lp("   where Q_RE and c_RE use RE weights 1/(vi+tau2).")
-  lp("   metafor's rma(method='DLIT') may use a different algorithm;")
-  lp("   this script uses the same formula as js/tau2.js for direct comparison.")
-  lp("   Results should agree with the app to rounding precision.")
   lp("")
   div_n <- div_n + 1L
 }

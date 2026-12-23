@@ -34,7 +34,8 @@
 // =============================================================================
 
 import { matInverse, wls, wlsCholesky } from "../core/linalg.js";
-import { tau2Core_DL, tau2Core_HS, tau2Core_HE, tau2Core_REML, tau2Core_ML, tau2Core_PM } from "./tau2.js";
+import { chiSquareQuantile } from "../core/utils.js";
+import { tau2Core_DL, tau2Core_HS, tau2Core_HE, tau2Core_REML, tau2Core_ML, tau2Core_PM, tau2Core_SJ, tau2Core_GENQ } from "./tau2.js";
 
 // ---------------------------------------------------------------------------
 // Mulberry32 PRNG (same as gosh.js / perm.worker.js)
@@ -113,24 +114,31 @@ function buildReFitFn(X, yi, vi) {
 // ---------------------------------------------------------------------------
 // Dispatch tau2 estimation by method name.
 // Delegates to tau2Core_* (tau2.js); fitFns built from the X matrix.
+// Same estimators as tau2_metaReg, except that GENQM uses PMM: solving GENQM for
+// every permutation is too slow, and both are median-unbiased.
 // ---------------------------------------------------------------------------
 function estimateTau2(X, yi, vi, method) {
   const k = yi.length, p = X[0].length, df = k - p;
   if (df <= 0) return 0;
   const feFit0  = buildFeFit0(X, yi, vi);
   const reFitFn = buildReFitFn(X, yi, vi);
-  if (method === 'REML') return tau2Core_REML(vi, reFitFn, tau2Core_DL(vi, feFit0, df)).tau2;
+  if (method === 'REML' || method === 'EBLUP') return tau2Core_REML(vi, reFitFn, tau2Core_DL(vi, feFit0, df)).tau2;
   if (method === 'ML')   return tau2Core_ML  (vi, reFitFn, tau2Core_DL(vi, feFit0, df)).tau2;
-  if (method === 'PM')   return tau2Core_PM  (vi, reFitFn, df, 0).tau2;
+  if (method === 'PM' || method === 'EB' || method === 'DLIT')
+    return tau2Core_PM(vi, reFitFn, df, 0).tau2;
+  if (method === 'PMM' || method === 'GENQM')
+    return tau2Core_PM(vi, reFitFn, chiSquareQuantile(0.5, df), 0).tau2;
   if (method === 'HS')   return tau2Core_HS  (vi, feFit0, df);
-  if (method === 'HE') {
-    const w1 = vi.map(() => 1);
-    const { beta, rankDeficient: rd } = wls(X, yi, w1);
-    if (rd) return 0;
-    const e = yi.map((y, i) => y - X[i].reduce((a, xi, j) => a + xi * beta[j], 0));
-    return tau2Core_HE(vi, () => ({ e }), df);
+  if (method === 'HSk')  return tau2Core_HS  (vi, feFit0, df, true);
+  if (method === 'SJ')   return tau2Core_SJ  (vi, yi, reFitFn, df).tau2;
+  if (method === 'SQGENQ') {
+    const a = vi.map(v => Math.sqrt(1 / v));
+    return tau2Core_GENQ(vi, a, buildReFitFn(X, yi, vi.map(Math.sqrt))(0));
   }
-  return tau2Core_DL(vi, feFit0, df);  // DL and all others
+  if (method === 'HE') {
+    return tau2Core_HE(vi, () => buildReFitFn(X, yi, vi.map(() => 1))(0), df);
+  }
+  return tau2Core_DL(vi, feFit0, df);  // DL, and GENQ with weights 1/v
 }
 
 // ---------------------------------------------------------------------------

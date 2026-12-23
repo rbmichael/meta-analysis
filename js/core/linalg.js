@@ -16,6 +16,7 @@
 //   cholFactor(m)             — lower-triangular L s.t. m = LL'; null if not PD
 //   cholLogDet(L)             — log|det(LL')| = 2·Σ log(Lⱼⱼ)
 //   cholSolveVec(L, b)        — solve LL'x = b via forward+back substitution
+//   symEigenvalues(A)         — eigenvalues of a symmetric matrix (cyclic Jacobi)
 //   cholInverse(L)            — full inverse of LL' via column-by-column solves
 // =============================================================================
 
@@ -284,4 +285,23 @@ export function logDet(A) {
 // Returns p-vector: √max(0, vcov[j][j] · s2) for each j.
 export function diagSE(vcov, s2 = 1) {
   return vcov.map((row, j) => Math.sqrt(Math.max(0, row[j] * s2)));
+}
+
+// symEigenvalues(A) → eigenvalues of a symmetric matrix, largest first (cyclic Jacobi).
+export function symEigenvalues(A) {
+  const n = A.length, M = A.map(r => r.slice());
+  for (let sweep = 0; sweep < 50; sweep++) {
+    let off = 0, diag = 0;
+    for (let i = 0; i < n; i++) { diag += M[i][i] ** 2; for (let j = 0; j < i; j++) off += M[i][j] ** 2; }
+    if (off <= 1e-28 * diag) break;
+    for (let p = 0; p < n - 1; p++) for (let q = p + 1; q < n; q++) {
+      if (M[p][q] === 0) continue;
+      const th = (M[q][q] - M[p][p]) / (2 * M[p][q]);
+      const t  = (th >= 0 ? 1 : -1) / (Math.abs(th) + Math.sqrt(th * th + 1));
+      const c  = 1 / Math.sqrt(t * t + 1), s = t * c;
+      for (let i = 0; i < n; i++) { const a = M[i][p], b = M[i][q]; M[i][p] = c * a - s * b; M[i][q] = s * a + c * b; }
+      for (let i = 0; i < n; i++) { const a = M[p][i], b = M[q][i]; M[p][i] = c * a - s * b; M[q][i] = s * a + c * b; }
+    }
+  }
+  return M.map((r, i) => r[i]).sort((a, b) => b - a);
 }

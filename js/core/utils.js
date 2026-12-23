@@ -500,9 +500,12 @@ export function continuityCorrect({ a, b, c, d }) {
 
 // Estimates the latent Pearson correlation from a 2×2 table (a,b,c,d).
 // Finds ρ by bisecting bivariateNormalCDF(h, k; ρ) = a/N.
-// Variance (Pearson 1913 / Brown & Benedetti 1977 / metafor convention):
-//   v = √(p₁₁·p₁₂·p₂₁·p₂₂) / (N · φ₂(h,k;ρ)²)
-// where p₁₁..p₂₂ are the four cell proportions (after continuity correction).
+// Variance: delta method for the maximum-likelihood estimate with estimated thresholds
+// (Brown & Benedetti 1977; same as metafor escalc("RTET")):
+//   v = [Σ pᵢⱼgᵢⱼ² − (Σ pᵢⱼgᵢⱼ)²] / (N · φ₂(h,k;ρ)²)
+//   A = Φ((k − ρh)/√(1−ρ²)),  B = Φ((h − ρk)/√(1−ρ²))
+//   g₁₁ = 1 − A − B,  g₁₂ = −A,  g₂₁ = −B,  g₂₂ = 0
+// where pᵢⱼ are the four cell proportions (after continuity correction).
 // Returns { rho, var } or { rho: NaN, var: NaN } when the model cannot fit.
 export function tetrachoricFromCounts(a, b, c, d) {
   const nan = { rho: NaN, var: NaN };
@@ -534,11 +537,14 @@ export function tetrachoricFromCounts(a, b, c, d) {
   }
   const rho = (lo + hi) / 2;
 
-  // Delta-method variance (cell-product formula matching metafor escalc("RTET"))
   const r2  = 1 - rho * rho;
   const bvd = Math.exp(-(h*h + k*k - 2*rho*h*k) / (2*r2)) / (2 * Math.PI * Math.sqrt(r2));
   if (!isFinite(bvd) || bvd === 0) return nan;
-  const v = Math.sqrt(p11 * p12 * p21 * p22) / (N * bvd * bvd);
+  const A  = normalCDF((k - rho * h) / Math.sqrt(r2));
+  const B  = normalCDF((h - rho * k) / Math.sqrt(r2));
+  const g  = [1 - A - B, -A, -B], p = [p11, p12, p21];
+  const m1 = g.reduce((s, x, i) => s + p[i] * x, 0);
+  const v  = (g.reduce((s, x, i) => s + p[i] * x * x, 0) - m1 * m1) / (N * bvd * bvd);
 
   return { rho, var: Math.max(v, MIN_VAR) };
 }
@@ -560,7 +566,7 @@ export function tetrachoricFromCounts(a, b, c, d) {
 export function hyperg2F1_ucor(c, z) {
   if (z === 0) return 1;
   let sum = 1, term = 1;
-  for (let k = 1; k <= 500; k++) {
+  for (let k = 1; k <= 100000; k++) {   // slow only for tiny n with r near 0
     term *= (k - 0.5) * (k - 0.5) / ((c + k - 1) * k) * z;
     sum += term;
     if (Math.abs(term) < 1e-15 * Math.abs(sum)) break;

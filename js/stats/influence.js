@@ -23,8 +23,8 @@ import { MIN_VAR, REML_TOL } from "../core/constants.js";
 //   seRE_loo  — RE standard error (KH-adjusted when ciMethod="KH").
 //   hat       — leverage h_i = w_i/W (fraction of full-model RE weight).
 //
-// Fast paths (moment estimators, PM, SJ, REML/ML/EBLUP) avoid a full meta()
-// call per study.  Falls back to meta(loo) only for ciMethod="PL".
+// Fast paths (moment estimators, PM, REML/ML/EBLUP) avoid a full meta() call per
+// study. Other estimators, and ciMethod="PL", fall back to meta(loo).
 // See influenceDiagnostics inline comments for derivation details.
 function looEngine(studies, full, method, ciMethod, alpha = 0.05) {
   const n = studies.length;
@@ -34,7 +34,7 @@ function looEngine(studies, full, method, ciMethod, alpha = 0.05) {
 
   // ---- Sufficient-statistics precomputation for moment-estimator fast paths ----
   // (See influenceDiagnostics header for derivation of each estimator.)
-  const DL_SS_METHODS = new Set(["DL", "GENQ", "HS", "HSk", "DLIT"]);
+  const DL_SS_METHODS = new Set(["DL", "GENQ", "HS", "HSk"]);
 
   let W_fe = 0, WY = 0, WY2 = 0, W2 = 0;
   for (const d of studies) {
@@ -96,14 +96,7 @@ function looEngine(studies, full, method, ciMethod, alpha = 0.05) {
     pmSS = { WY_re, WY2_re };
   }
 
-  let sjSS = null;
-  if (method === "SJ" && ciMethod !== "PL") {
-    const tau2 = full.tau2, mu = full.RE;
-    const perStudy = studies.map(d => d.vi * (d.yi - mu) ** 2 / (d.vi + tau2));
-    sjSS = { totalSJ: n * tau2, perStudy };
-  }
-
-  const FAST_PATH_METHODS = new Set([...DL_SS_METHODS, "HE", "SQGENQ", ...LIKEL_METHODS, "PM", "SJ"]);
+  const FAST_PATH_METHODS = new Set([...DL_SS_METHODS, "HE", "SQGENQ", ...LIKEL_METHODS, "PM"]);
   const useFastPath = FAST_PATH_METHODS.has(method) && ciMethod !== "PL";
   const df_loo = n - 2;
 
@@ -122,46 +115,14 @@ function looEngine(studies, full, method, ciMethod, alpha = 0.05) {
         const c_l   = W_l   - W2_l / W_l;
         tau2_loo = c_l > 0 ? Math.max(0, (Q_l - (n - 2)) / c_l) : 0;
 
-      } else if (method === "HS") {
+      } else if (method === "HS" || method === "HSk") {
+        const k_l   = n - 1;
         const W_l   = dlSS.W_fe - wi_fe;
         const WY_l  = dlSS.WY   - wi_fe * study.yi;
         const WY2_l = dlSS.WY2  - wi_fe * study.yi * study.yi;
         const Q_l   = WY2_l - WY_l * WY_l / W_l;
-        tau2_loo = W_l > 0 ? Math.max(0, (Q_l - (n - 2)) / W_l) : 0;
-
-      } else if (method === "HSk") {
-        const W_l   = dlSS.W_fe - wi_fe;
-        const WY_l  = dlSS.WY   - wi_fe * study.yi;
-        const WY2_l = dlSS.WY2  - wi_fe * study.yi * study.yi;
-        const Q_l   = WY2_l - WY_l * WY_l / W_l;
-        const tau2_hs_l = W_l > 0 ? Math.max(0, (Q_l - (n - 2)) / W_l) : 0;
-        tau2_loo = n > 2 ? tau2_hs_l * (n - 1) / (n - 2) : 0;
-
-      } else if (method === "DLIT") {
-        // DL_loo seed (FE weights) is an upper bound; DLIT fixed-point descends
-        // monotonically toward the positive fixed point from there.
-        const W_l   = dlSS.W_fe - wi_fe;
-        const WY_l  = dlSS.WY   - wi_fe * study.yi;
-        const WY2_l = dlSS.WY2  - wi_fe * study.yi * study.yi;
-        const W2_l  = dlSS.W2   - wi_fe * wi_fe;
-        const Q_l   = WY2_l - WY_l * WY_l / W_l;
-        const c_l   = W_l   - W2_l / W_l;
-        let t2 = c_l > 0 ? Math.max(0, (Q_l - (n - 2)) / c_l) : 0;
-        for (let iter = 0; iter < 200; iter++) {
-          let Wit = 0, W2it = 0, Wmuit = 0, WY2it = 0;
-          for (let j = 0; j < n; j++) {
-            if (j === idx) continue;
-            const wj = 1 / (studies[j].vi + t2);
-            Wit += wj; W2it += wj * wj; Wmuit += wj * studies[j].yi;
-            WY2it += wj * studies[j].yi * studies[j].yi;
-          }
-          const Qit = WY2it - Wmuit * Wmuit / Wit;
-          const cit = Wit - W2it / Wit;
-          const newT2 = Math.max(0, (Qit - (n - 2)) / cit);
-          if (Math.abs(newT2 - t2) < REML_TOL) { t2 = newT2; break; }
-          t2 = newT2;
-        }
-        tau2_loo = t2;
+        const adj   = method === "HSk" ? k_l / (k_l - 1) : 1;
+        tau2_loo = k_l > 1 && W_l > 0 ? Math.max(0, (adj * Q_l - k_l) / W_l) : 0;
 
       } else if (method === "HE") {
         const k_l   = n - 1;
@@ -206,30 +167,6 @@ function looEngine(studies, full, method, ciMethod, alpha = 0.05) {
           if (Wit <= 0) break;
           const Qit = WY2it - WYit * WYit / Wit;
           const newT2 = Math.max(0, t2 + (Qit - (n - 2)) / Wit);
-          if (Math.abs(newT2 - t2) < REML_TOL) { t2 = newT2; break; }
-          t2 = newT2;
-        }
-        tau2_loo = t2;
-
-      } else if (method === "SJ") {
-        // Seed: (k·τ²_full − sjContrib_i) / (k−1).
-        let t2 = Math.max(0, (sjSS.totalSJ - sjSS.perStudy[idx]) / (n - 1));
-        for (let iter = 0; iter < 200; iter++) {
-          let Wit = 0, WYit = 0;
-          for (let j = 0; j < n; j++) {
-            if (j === idx) continue;
-            const wj = 1 / (studies[j].vi + t2);
-            Wit += wj; WYit += wj * studies[j].yi;
-          }
-          if (Wit <= 0) break;
-          const mu_it = WYit / Wit;
-          let s = 0;
-          for (let j = 0; j < n; j++) {
-            if (j === idx) continue;
-            const rj = studies[j].yi - mu_it;
-            s += studies[j].vi * rj * rj / (studies[j].vi + t2);
-          }
-          const newT2 = Math.max(0, s / (n - 1));
           if (Math.abs(newT2 - t2) < REML_TOL) { t2 = newT2; break; }
           t2 = newT2;
         }
@@ -292,7 +229,7 @@ function looEngine(studies, full, method, ciMethod, alpha = 0.05) {
       }
 
     } else {
-      // Full meta(loo) — only reached for ciMethod="PL" (requires the full likelihood surface).
+      // Full meta(loo): estimators without a fast path, and ciMethod="PL".
       const loo = studies.filter((_, i) => i !== idx);
       const looMeta = meta(loo, method, ciMethod, alpha);
       tau2_loo = looMeta.tau2;

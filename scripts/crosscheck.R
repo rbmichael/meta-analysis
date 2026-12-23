@@ -1,0 +1,191 @@
+# =============================================================================
+# crosscheck.R — independent metafor results on random and published data
+#
+#   Rscript scripts/crosscheck.R      writes js/tests/crosscheck_reference.json
+#
+# js/tests/harness/run-crosscheck.mjs runs the app on the same data and compares.
+# generate.R checks chosen examples; this checks many random ones, plus edge cases
+# (zero cells, tiny n, extreme r), so an error that a chosen example hides shows up.
+#
+# RULE: every value here must come from metafor. Never copy a formula from the app:
+# a copy agrees with the app even when both are wrong.
+# =============================================================================
+suppressWarnings(suppressPackageStartupMessages({ library(metafor); library(metadat); library(jsonlite) }))
+set.seed(20261223)
+num  <- function(x) if (length(x) == 0 || !is.finite(x[1])) NA else as.numeric(x[1])
+quiet <- function(expr) suppressWarnings(suppressMessages(expr))
+
+# ---- 1. Effect sizes: yi and vi for every type with a metafor measure ----
+N <- 60
+U <- function(a, b, n = N) round(runif(n, a, b), 4)
+I <- function(a, b, n = N) sample(a:b, n, TRUE)
+effects <- list()
+add <- function(type, rows, measure, ...) {
+  e <- quiet(do.call(escalc, list(measure = measure, ...)))
+  effects[[length(effects) + 1]] <<- list(type = type, measure = measure, rows = rows,
+                                          yi = as.numeric(e$yi), vi = as.numeric(e$vi))
+}
+
+two <- rbind(data.frame(m1 = U(-20, 40), sd1 = U(.5, 12), n1 = I(4, 150), m2 = U(-20, 40), sd2 = U(.5, 12), n2 = I(4, 150)),
+             data.frame(m1 = c(5, 5, 5, 0), sd1 = c(1, 2, 3, 1), n1 = c(2, 3, 2, 500), m2 = c(5, 4, 1, .1), sd2 = c(1, 1, 2, 1), n2 = c(2, 2, 40, 3)))
+pos <- transform(two, m1 = abs(m1) + 1, m2 = abs(m2) + 1)
+for (m in c("MD", "SMD", "SMDH")) add(m, two, m, m1i = two$m1, sd1i = two$sd1, n1i = two$n1, m2i = two$m2, sd2i = two$sd2, n2i = two$n2)
+for (m in c("ROM", "CVR"))        add(m, pos, m, m1i = pos$m1, sd1i = pos$sd1, n1i = pos$n1, m2i = pos$m2, sd2i = pos$sd2, n2i = pos$n2)
+add("VR", two, "VR", sd1i = two$sd1, n1i = two$n1, sd2i = two$sd2, n2i = two$n2)
+
+pre <- data.frame(m_pre = U(-5, 30), sd_pre = U(1, 9), m_post = U(-5, 30), sd_post = U(1, 9), n = I(4, 120), r = U(-.6, .95))
+add("MD_paired",  pre, "MC",   m1i = pre$m_post, m2i = pre$m_pre, sd1i = pre$sd_post, sd2i = pre$sd_pre, ni = pre$n, ri = pre$r)
+add("SMD_paired", pre, "SMCR", m1i = pre$m_post, m2i = pre$m_pre, sd1i = pre$sd_pre, ni = pre$n, ri = pre$r)
+add("SMCC",       pre, "SMCC", m1i = pre$m_post, m2i = pre$m_pre, sd1i = pre$sd_post, sd2i = pre$sd_pre, ni = pre$n, ri = pre$r)
+
+tab  <- data.frame(a = I(1, 60), b = I(1, 60), c = I(1, 60), d = I(1, 60))
+zero <- data.frame(a = c(0, 5, 0, 10, 12, 3), b = c(10, 0, 12, 0, 9, 7), c = c(5, 5, 0, 6, 0, 0), d = c(10, 8, 9, 0, 14, 9))
+tz   <- rbind(tab, zero)
+for (m in c("OR", "RR", "RD", "AS", "YUQ", "YUY", "PHI")) add(m, tz, m, ai = tz$a, bi = tz$b, ci = tz$c, di = tz$d)
+t20 <- tab[1:20, ]                                    # slow; the app corrects zero cells, metafor does not
+add("RTET", t20, "RTET", ai = t20$a, bi = t20$b, ci = t20$c, di = t20$d)
+
+co <- data.frame(r = c(U(-.97, .97), 0, .999, -.999, .5), n = c(I(7, 250), 20, 30, 30, 5))
+for (m in c("COR", "UCOR", "ZCOR")) add(m, co, m, ri = co$r, ni = co$n)
+pc <- data.frame(r = U(-.97, .97), n = I(12, 250), p = I(1, 5))   # p = variables controlled for; metafor's mi = p + 1
+for (m in c("PCOR", "ZPCOR")) add(m, pc, m, ri = pc$r, ni = pc$n, mi = pc$p + 1)
+rs <- data.frame(r2 = c(U(.001, .97), .0001, .999), n = I(5, 250, N + 2))
+for (m in c("R2", "ZR2")) add(m, rs, m, r2i = rs$r2, ni = rs$n, mi = rep(1, nrow(rs)))
+# (Point-)biserial: build two-group data that has exactly the wanted r.
+for (m in c("RPB", "RBIS")) {
+  n1 <- I(5, 100); n2 <- I(5, 100); r <- U(-.9, .9)
+  M <- n1 + n2 - 2; d <- r * sqrt(M / n1 + M / n2) / sqrt(1 - r^2); one <- rep(1, N)
+  add(m, data.frame(r = r, n = n1 + n2, p = n1 / (n1 + n2)), m, m1i = d, m2i = 0 * d, sd1i = one, sd2i = one, n1i = n1, n2i = n2)
+}
+
+px <- data.frame(x = 0, n = I(3, 200)); px$x <- sapply(px$n, function(n) sample(0:n, 1))
+px <- rbind(px, data.frame(x = c(0, 10, 1, 50), n = c(10, 10, 1, 50)))
+for (m in c("PR", "PLN", "PLO", "PAS", "PFT")) add(m, px, m, xi = px$x, ni = px$n)
+
+ir <- data.frame(x1 = c(I(1, 60), 0, 0, 5), t1 = U(20, 2000, N + 3), x2 = c(I(1, 60), 5, 0, 0), t2 = U(20, 2000, N + 3))
+for (m in c("IRR", "IRD", "IRSD")) add(m, ir, m, x1i = ir$x1, t1i = ir$t1, x2i = ir$x2, t2i = ir$t2)
+i1 <- data.frame(x = c(I(1, 60), 0), t = U(20, 2000, N + 1)); add("IR", i1, "IRLN", xi = i1$x, ti = i1$t)
+
+mn <- data.frame(m = U(1, 40), sd = U(.5, 12), n = I(3, 150))
+for (m in c("MN", "MNLN")) add(m, mn, m, mi = mn$m, sdi = mn$sd, ni = mn$n)
+al <- data.frame(alpha = U(.05, .97), k = I(2, 40), n = I(5, 400))
+for (m in c("ARAW", "ABT", "AHW")) add(m, al, m, ai = al$alpha, mi = al$k, ni = al$n)
+
+# ---- 2. Pooling and meta-regression: every tau^2 estimator ----
+METHODS <- c("DL", "HE", "HS", "HSk", "SJ", "ML", "REML", "EB", "PM", "PMM", "DLIT", "GENQ", "SQGENQ", "GENQM")
+fit <- function(yi, vi, method, test = "z", mods = NULL) {
+  tight <- if (method %in% c("PM", "PMM", "GENQM")) list(tau2.max = 1000, tol = 1e-12)
+           else list(threshold = 1e-11, maxiter = 20000, stepadj = if (method %in% c("REML", "ML", "EB")) 0.5 else 1)
+  a <- list(yi = yi, vi = vi, method = if (method == "SQGENQ") "GENQ" else method, test = test, control = tight)
+  if (!is.null(mods)) a$mods <- mods
+  if (method %in% c("GENQ", "GENQM")) a$weights <- 1 / vi
+  if (method == "SQGENQ") a$weights <- sqrt(1 / vi)
+  quiet(do.call(rma, a))
+}
+summ <- function(r) {
+  o <- list(tau2 = num(r$tau2), I2 = num(r$I2), Q = num(r$QE))
+  # With GENQ/GENQM metafor also pools with the custom weights; the app always pools with 1/(vi + tau2).
+  if (r$method %in% c("GENQ", "GENQM")) return(o)
+  p <- quiet(predict(r))
+  c(o, list(est = num(r$beta), se = num(r$se), lo = num(r$ci.lb), hi = num(r$ci.ub), p = num(r$pval),
+            predLo = num(p$pi.lb), predHi = num(p$pi.ub)))
+}
+rnd <- function(k, slope = 0) {
+  vi <- signif(exp(runif(k, -5, 0)), 6); x <- round(rnorm(k), 4); z <- round(runif(k), 4)
+  tau <- sample(c(0, .05, .3, 1), 1)
+  list(yi = signif(rnorm(k, .3 + slope * x, sqrt(vi + tau^2)), 8), vi = vi, x = x, z = z)
+}
+pool <- lapply(c(2, 3, 3, 4, 4, 5, 6, 6, 8, 10, 10, 15, 20, 20, 40), function(k) {
+  d <- rnd(k); if (k == 8) d$vi <- rep(c(.05, .2), 4)          # tied variances
+  fits <- list()
+  for (m in METHODS) for (t in if (m %in% c("DL", "REML")) c("z", "t", "knha") else "z")
+    fits[[length(fits) + 1]] <- c(list(method = m, test = t), summ(fit(d$yi, d$vi, m, t)))
+  ci <- quiet(confint(fit(d$yi, d$vi, "REML"), control = list(tau2.max = 1e5, tol = 1e-10)))$random
+  c(d, list(fits = fits, tau2CI = c(num(ci[1, 2]), num(ci[1, 3]))))
+})
+reg <- lapply(c(6, 6, 8, 10, 10, 15, 20, 40), function(k) {
+  d <- rnd(k, .3)
+  c(d, list(fits = lapply(METHODS, function(m) {
+    r <- fit(d$yi, d$vi, m, mods = cbind(d$x, d$z))
+    o <- list(method = m, tau2 = num(r$tau2), QE = num(r$QE))
+    if (!grepl("GENQ", m)) o <- c(o, list(beta = as.numeric(r$beta), se = as.numeric(r$se), QM = num(r$QM)))
+    o
+  })))
+})
+
+# ---- 3. Published datasets (package metadat) ----
+pub <- list()
+real <- function(name, type, cols, ...) {
+  d <- get(name); rows <- as.data.frame(lapply(cols, function(x) as.numeric(d[[x]])))
+  keep <- stats::complete.cases(rows); rows <- rows[keep, , drop = FALSE]
+  g <- function(x) rows[[x]]
+  e <- quiet(switch(type,
+    OR = , RR = , RD = escalc(type, ai = g("a"), bi = g("b"), ci = g("c"), di = g("d")),
+    MD = , SMD = , ROM = escalc(type, m1i = g("m1"), sd1i = g("sd1"), n1i = g("n1"), m2i = g("m2"), sd2i = g("sd2"), n2i = g("n2")),
+    ZCOR = , UCOR = , COR = escalc(type, ri = g("r"), ni = g("n")),
+    IRR = escalc(type, x1i = g("x1"), t1i = g("t1"), x2i = g("x2"), t2i = g("t2")),
+    PR = , PLO = , PAS = , PFT = escalc(type, xi = g("x"), ni = g("n")),
+    ARAW = , ABT = , AHW = escalc(type, ai = g("alpha"), mi = g("k"), ni = g("n")),
+    GENERIC = data.frame(yi = g("yi"), vi = g("vi"))))
+  yi <- as.numeric(e$yi); vi <- as.numeric(e$vi)
+  fits <- lapply(c("REML", "DL", "PM", "ML", "SJ", "HS"), function(m) c(list(method = m, test = "z"), summ(fit(yi, vi, m))))
+  fits[[7]] <- c(list(method = "REML", test = "knha"), summ(fit(yi, vi, "REML", "knha")))
+  pub[[length(pub) + 1]] <<- list(name = name, type = type, rows = rows, yi = yi, vi = vi, fits = fits)
+}
+tbl <- function(name, a, n1, c, n2) { d <- get(name); d$.b <- d[[n1]] - d[[a]]; d$.d <- d[[n2]] - d[[c]]; assign(name, d, envir = globalenv()); c(a = a, b = ".b", c = c, d = ".d") }
+abcd <- c(a = "tpos", b = "tneg", c = "cpos", d = "cneg")
+for (t in c("RR", "OR", "RD")) real("dat.bcg", t, abcd)
+for (s in list(c("dat.collins1985a", "b.xti", "nti", "b.xci", "nci"), c("dat.nielweise2007", "ai", "n1i", "ci", "n2i"),
+               c("dat.li2007", "ai", "n1i", "ci", "n2i"), c("dat.egger2001", "ai", "n1i", "ci", "n2i"),
+               c("dat.yusuf1985", "ai", "n1i", "ci", "n2i"), c("dat.hine1989", "ai", "n1i", "ci", "n2i"))) {
+  cols <- tbl(s[1], s[2], s[3], s[4], s[5]); for (t in c("OR", "RD")) real(s[1], t, cols)
+}
+g2 <- c(m1 = "m1i", sd1 = "sd1i", n1 = "n1i", m2 = "m2i", sd2 = "sd2i", n2 = "n2i")
+real("dat.normand1999", "MD", g2); real("dat.normand1999", "SMD", g2); real("dat.curtis1998", "ROM", g2)
+real("dat.gibson2002", "SMD", g2)
+rn <- c(r = "ri", n = "ni")
+for (n in c("dat.mcdaniel1994", "dat.molloy2014", "dat.cohen1981")) for (t in c("ZCOR", "UCOR", "COR")) real(n, t, rn)
+xt <- c(x1 = "x1i", t1 = "t1i", x2 = "x2i", t2 = "t2i"); real("dat.hart1999", "IRR", xt); real("dat.nielweise2008", "IRR", xt)
+xn <- c(x = "xi", n = "ni")
+for (n in c("dat.pritz1997", "dat.debruin2009")) for (t in c("PR", "PLO", "PAS", "PFT")) if (all(c("xi", "ni") %in% names(get(n)))) real(n, t, xn)
+for (t in c("ARAW", "ABT", "AHW")) real("dat.bonett2010", t, c(alpha = "ai", k = "mi", n = "ni"))
+yv <- c(yi = "yi", vi = "vi")
+for (n in c("dat.hackshaw1998", "dat.raudenbush1985", "dat.bangertdrowns2004", "dat.konstantopoulos2011", "dat.begg1989"))
+  if (all(yv %in% names(get(n)))) real(n, "GENERIC", yv)
+
+# ---- 4. Other analyses on random data ----
+other <- list()
+rec <- function(kind, data, ...) other[[length(other) + 1]] <<- list(kind = kind, data = data, expected = list(...))
+for (i in 1:8) {                                             # 2x2 pooling; odd i has zero cells, even i none
+  k <- sample(3:15, 1); lo <- i %% 2
+  t2 <- data.frame(a = sample((1 - lo):12, k, TRUE), c = sample((1 - lo):12, k, TRUE)); t2$b <- sample(15:80, k, TRUE); t2$d <- sample(15:80, k, TRUE)
+  for (m in c("OR", "RR", "RD")) { r <- quiet(rma.mh(measure = m, ai = t2$a, bi = t2$b, ci = t2$c, di = t2$d, correct = FALSE)); rec(paste0("MH-", m), t2, est = num(r$beta), se = num(r$se), p = num(r$pval)) }
+  r <- quiet(rma.peto(ai = t2$a, bi = t2$b, ci = t2$c, di = t2$d)); rec("Peto", t2, est = num(r$beta), se = num(r$se), Q = num(r$QE), p = num(r$pval))
+}
+for (i in 1:8) {                                             # clustered effects
+  m <- sample(4:15, 1); cl <- rep(1:m, sample(1:5, m, TRUE)); k <- length(cl)
+  d <- data.frame(cluster = cl, id = 1:k, vi = signif(exp(runif(k, -4, -1)), 6))
+  d$yi <- signif(.3 + rnorm(m, 0, .3)[cl] + rnorm(k, 0, .15) + rnorm(k, 0, sqrt(d$vi)), 8)
+  V <- vcalc(vi, cluster = cluster, obs = id, rho = .8, data = d)
+  r <- robust(quiet(rma.mv(yi, V, data = d)), cluster = d$cluster, adjust = TRUE)
+  rec("RVE", d, est = num(r$beta), se = num(r$se), lo = num(r$ci.lb), hi = num(r$ci.ub), p = num(r$pval))
+  r <- quiet(rma.mv(yi, vi, random = ~ 1 | cluster/id, data = d, control = list(rel.tol = 1e-10, iter.max = 2000, eval.max = 4000)))
+  rec("Three-level", d, est = num(r$beta), se = num(r$se), between = num(r$sigma2[1]), within = num(r$sigma2[2]))
+}
+for (d in pool[sapply(pool, function(d) length(d$yi) >= 5)]) {  # bias tests, trim-and-fill, leave-one-out
+  dd <- list(yi = d$yi, vi = d$vi); r <- fit(d$yi, d$vi, "DL")
+  e <- regtest(d$yi, d$vi, model = "lm"); b <- quiet(ranktest(d$yi, d$vi))
+  rec("Egger", dd, t = num(e$zval), p = num(e$pval)); rec("TES", dd, O = num(tes(d$yi, d$vi, theta = num(fit(d$yi, d$vi, "REML")$beta), test = "chi2")$O), chi2 = num(tes(d$yi, d$vi, theta = num(fit(d$yi, d$vi, "REML")$beta), test = "chi2")$X2))  # the app uses the RE estimate as theta
+  rec("Begg", dd, tau = num(b$tau), p = num(b$pval))
+  for (s in c("L0", "R0")) { f <- quiet(trimfill(r, estimator = s)); rec(paste0("Trim-and-fill ", s), dd, k0 = num(f$k0), est = num(f$beta), se = num(f$se)) }
+  for (m in c("REML", "SJ", "HSk", "GENQM")) rec(paste0("Leave-one-out ", m), dd,
+    tau2 = sapply(seq_along(d$yi), function(j) num(fit(d$yi[-j], d$vi[-j], m)$tau2)))
+}
+
+out <- file.path("js", "tests", "crosscheck_reference.json")
+write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), metadat = as.character(packageVersion("metadat")),
+                            R = paste(R.version$major, R.version$minor, sep = ".")),
+                effects = effects, pool = pool, reg = reg, published = pub, other = other),
+           out, digits = base::I(13), na = "null", auto_unbox = TRUE, dataframe = "columns")
+cat(length(effects), "effect types,", length(pool), "pooling,", length(other), "other and", length(reg), "regression datasets,",
+    length(pub), "analyses of", length(unique(sapply(pub, `[[`, "name"))), "published datasets\n")

@@ -495,10 +495,10 @@ Derived quantities (shared by all methods):
 | Method | Formula                                        | τ²     |
 |--------|------------------------------------------------|--------|
 | DL     | (Q−df)/c = (4.667−2)/2                         | 1.333  |
-| HS     | (Q−df)/ΣW = (4.667−2)/3                        | 0.8889 |
+| HS     | (Q−k)/ΣW = (4.667−3)/3                         | 0.5556 |
 | HE     | SS_uw/(k−1) − mean(vi) = (42/9)/2 − 1         | 1.3333 |
 | ML     | fixed pt: Q/(1+τ²)² = k/(1+τ²) → τ²=5/9      | 0.5556 |
-| SJ     | fixed pt: τ²(1+τ²) = 14/9 → τ²=(√65−3)/6    | 0.8437 |
+| SJ     | τ²₀ = 14/9, then τ²₀·Q(τ²₀)/(k−1) = 98/69     | 1.4203 |
 | REML   | Fisher scoring (analysis.js)                   | 1.333  |
 
 Note: DL and REML give the same τ² for this equal-vi dataset.
@@ -920,34 +920,17 @@ Gauss-Legendre quadrature (64 bisection iterations; converges to ~1e-19).
 
 **Step 3 — Delta-method variance**
 
-Let φ₂(h,k;ρ) = exp(−(h²−2ρhk+k²)/(2(1−ρ²))) / (2π√(1−ρ²)) be the
-bivariate normal density at the threshold point. Then (cell-product formula,
-Pearson 1913 / Brown & Benedetti 1977, matching metafor escalc("RTET")):
+Let φ₂ be the bivariate normal density at (h, k; ρ), A = Φ((k − ρh)/√(1−ρ²)), B = Φ((h − ρk)/√(1−ρ²)),
+and g₁₁ = 1 − A − B, g₁₂ = −A, g₂₁ = −B, g₂₂ = 0. Then
 
-    vi = √(p₁₁ · p₁₂ · p₂₁ · p₂₂) / (N · φ₂(h,k;ρ)²)
+    vi = [Σ pᵢⱼgᵢⱼ² − (Σ pᵢⱼgᵢⱼ)²] / (N · φ₂²)
 
-where p₁₁=a/N, p₁₂=b/N, p₂₁=c/N, p₂₂=d/N are the four cell proportions
-(after any continuity correction).
+This is the variance of the maximum-likelihood estimate with estimated thresholds, as in metafor.
 
-**Previous formula (pre-2026-05-25):** the marginal-product numerator
-`p_row·(1−p_row)·p_col·(1−p_col)` was used instead. That formula overestimates
-vi by a factor of 1.5×–2× on off-diagonal-skewed tables (e.g. ×1.56 for
-80/20/20/80). The cell-product formula matches metafor and was adopted as part
-of the Stripe 1 divergence-remediation audit.
+**Bug fixed 2026-12-23.** The app used √(p₁₁p₁₂p₂₁p₂₂) / (N·φ₂²), which is not the delta-method variance
+and was up to 2.1 times too large. The formula used before 2026-05-25 was also wrong.
 
-**Analytic spot-check**
-
-For the symmetric table (a=b=c=d): p_row=p_col=0.5, h=k=0.
-The bisection yields ρ = sin(π·φ/2) where φ is the phi coefficient.
-For Study 1: φ = (40·40−10·10)/(50·50) = 0.6, so ρ = sin(0.3π) ≈ 0.8090.
-Verified to 6 decimal places against the Python port.
-
-### Per-study tetrachoric values
-
-(R-verified via generate.R block 34 / metafor 4.8-0 escalc("RTET"))
-
-| Label   | p_row  | p_col  |      h |      k |      rho |       vi |
-|---------|-------:|-------:|-------:|-------:|---------:|---------:|
+---------|-------:|-------:|-------:|-------:|---------:|---------:|
 | Study 1 | 0.5000 | 0.5000 |  0.000 |  0.000 | 0.809018 | 0.005455 |
 | Study 2 | 0.4500 | 0.4200 | -0.126 | -0.202 | 0.654514 | 0.011386 |
 | Study 3 | 0.4125 | 0.4250 | -0.221 | -0.189 | 0.776535 | 0.008517 |
@@ -1138,27 +1121,17 @@ Pooled (DL): FE = −0.436, RE = −0.436, τ² = 0.269, I² = 92.3%.
 ### Benchmark PB-1: Begg's rank correlation test
 
 **Algorithm** (Begg & Mazumdar 1994):
-1. Adjust each effect for FE pooled estimate (centering on FE; rank on raw yi
-   is equivalent since the linear offset cancels in pairwise sign comparisons).
-2. Compute Kendall's S: for each pair (i,j), i<j:
-   S += sign(vi_i − vi_j) × sign(yi_i − yi_j)
-3. τ_b = S / (k(k−1)/2)
-4. Var(S) = k(k−1)(2k+5)/18 (no ties in this dataset)
-5. z = (S − sign(S)) / √Var(S)  (continuity-corrected)
-6. p = 2·Φ(−|z|)
+1. Standardise each effect: tᵢ = (yᵢ − μ̂_FE) / √(vᵢ − 1/Σwⱼ)
+2. S = Σ_{i<j} sign(tᵢ − tⱼ) · sign(vᵢ − vⱼ);  τ_b = S / (k(k−1)/2) without ties
+3. p is exact (Kendall's distribution) without ties and k < 50, otherwise from z = S / √Var(S)
 
-**Derivation** (k=13, max possible |S|=78):
+Reference: metafor `ranktest()`. For the 13 BCG studies: S = 2, τ_b = 0.0256, z = 0.122, p = 0.952.
 
-S = −10  →  τ_b = −10/78 = −0.1282
+**Bug fixed 2026-12-23.** The app ranked raw yᵢ, on the argument that the adjustment cancels in every
+pairwise comparison. Only the centring cancels; dividing by each study's own SE changes the ranking. It
+gave τ_b = −0.128, p = 0.583 here.
 
-Var(S) = 13·12·31/18 = 269.33  →  √Var = 16.41
-
-z = (−10 − (−1)) / 16.41 = −9/16.41 = −0.549
-
-p = 2·Φ(−0.549) = 0.583
-
-| Statistic | Value   |
-|-----------|--------:|
+-----------|--------:|
 | S         | −10     |
 | τ_b       | −0.128  |
 | z         | −0.549  |
@@ -2102,8 +2075,7 @@ purely an optimizer sensitivity issue, not a constraint boundary artefact.
 
 **Observed agreement:** computing I² with `meta()` for every benchmark that has a
 stored R value (DL, REML, ML, HE, PM, HS, SJ) gives a largest difference of
-0.004 pp. The HS and SJ reference values come from a manual calculation of the
-formula above in `generate.R`, not from `res$I2`.
+0.004 pp.
 
 **diff_benchmarks.mjs tolerance:** `I2` uses `approxEqual(..., 'I2')` with an
 absolute tolerance of ±0.1 (pp). A mismatch is a real difference, not a formula
@@ -2394,34 +2366,23 @@ of older software output.
 No formula changes are needed — the implementations are complete and tested via
 `estimatorComparison()` smoke tests in `js/tests.js`.
 
-### HS and SJ estimators — formula-verified with automated BENCH coverage (F-14, F-15)
+### HS, SJ, HSk, DLIT, GENQM and HE — bugs fixed 2026-12-23 (F-14, F-15)
 
-**Resolved 2026-05-30.** Two τ² estimators implemented in `tau2.js` now have automated
-round-trip cross-validation via `generate.R` blocks HS-1 and SJ-1.
+All τ² estimators now match metafor in pooling and in meta-regression. Before, the `HS-1` and `SJ-1` blocks
+in `generate.R` were copies of the app's formulas, and the mismatch with metafor was recorded as "different
+algorithms". It was not a convention difference:
 
-**Key discovery (2026-05-30):** metafor 4.8.0 `rma(method="HS")` gives τ² = 5/9 ≈ 0.5556
-(identical to ML), **not** 8/9 ≈ 0.8889 (the JS HS formula). This confirms the existing
-generate.R note (block 15): "metafor 4.x 'HS' and 'SJ' use different algorithms than the JS app."
-Therefore the HS-1 and SJ-1 generate.R blocks use **manual computation** (not `rma(method=)`)
-that replicates the JS formula exactly. The BENCH values validate the JS algorithm against
-its own published formulas — not against metafor's differing implementation.
+| Estimator | Was | Now (as metafor) |
+|---|---|---|
+| SJ | fixed point of Σ vᵢrᵢ²/(vᵢ+τ²)/k. Averaged 0.13 when the true τ² was 1 (vᵢ = 0.02, k = 30) | τ²₀ = Σ(yᵢ−ȳ)²/k, then τ² = τ²₀·Q(τ²₀)/(k−1) |
+| HS | (Q − (k−1)) / Σw | (Q − k) / Σw |
+| HSk | HS·k/(k−1), after truncation at 0 | (Q·k/(k−1) − k) / Σw |
+| DLIT | subtracted k−1 at every step, giving too small a τ² | subtracts tr(PV); converges to PM |
+| GENQM | integral cut into too few pieces when k is small (e.g. 1.96 instead of 0.21), and tied variances dropped eigenvalues | Laplace inversion, all eigenvalues |
+| HE, meta-regression only | subtracted the mean vᵢ | subtracts Σvᵢ(1 − hᵢ)/(k − p) |
 
-| Method | `tau2.js` function | generate.R block | Verification status |
-|--------|--------------------|-----------------|---------------------|
-| HS (Hunter-Schmidt) | `tau2_HS()` | HS-1 (block 15 with BENCH) | BENCH added 2026-05-30; rBlock in benchmarks.js; diff passes |
-| SJ (Sidik-Jonkman) | `tau2_SJ()` | SJ-1 (block 18 with BENCH) | BENCH added 2026-05-30; rBlock in benchmarks.js; diff passes |
-
-**HS formula (implemented):** τ²_HS = max(0, (Q − (k−1)) / Σwᵢ), where wᵢ = 1/vᵢ.
-Distinct from DL which uses `c = Σwᵢ − Σwᵢ²/Σwᵢ` as denominator.
-
-**SJ formula (implemented):** Fixed-point iteration starting from τ²⁽⁰⁾ = τ²_DL, then
-τ²⁽ᵗ⁺¹⁾ = [(k−1)·Σwᵢ*(yᵢ−ȳ*)² / (Σwᵢ*)²] + 1/k·Σ(1/wᵢ*²) − 1/(Σwᵢ*²)
-where wᵢ* = 1/(vᵢ + τ²⁽ᵗ⁾). Matches Sidik & Jonkman (2005) equation (6).
-
-**I² note:** BENCH stores τ²-based I² (τ²/(τ²+σ²) where σ²=(k−1)/c), as computed by
-`meta()`. metafor uses the same formula for HS and SJ, but its I² still differs
-because its τ² differs (see above). For the k=3 test dataset, the app gives
-47.1% for HS and 45.8% for SJ; metafor gives 35.7% and 58.7%.
+Meta-regression used DL, without saying so, for EB, PMM, GENQM, HSk, DLIT, SQGENQ and EBLUP. It now uses
+the chosen estimator. Permutation tests do too, except that GENQM uses PMM, for speed.
 
 ---
 
@@ -2919,11 +2880,7 @@ For p=1 (intercept-only), S·P·S = diag(dᵢ) − bᵢbᵢᵀ/W where dᵢ = (v
 
 The k−1 roots are located by bisection in the intervals (d_(i+1), d_(i)) (sorted decreasing d).
 
-**CDF method:** The app evaluates the CDF of Σλᵢ χ²(1) via the exact Imhof (1961) numerical integral:
-
-P(Q ≤ q) = ½ − (1/π) ∫₀^∞ sin(θ(u) − u·q/2) / (u·ρ(u)) du
-
-where θ(u) = ½·Σ arctan(λⱼ·u) and log ρ(u) = ¼·Σ log(1 + λⱼ²u²). Computed via composite 20-point Gauss-Legendre quadrature (16 subintervals; adaptive upper limit T until amplitude < 1e-10). This is mathematically equivalent to the Farebrother/Davies algorithm used by metafor's `CompQuadForm`. Residual error vs metafor ground truth: ~0.05% (reduced from ~1.8% with the prior Lugannani-Rice saddlepoint and ~3–4% with the original Patnaik/Satterthwaite 2-moment approximation).
+**CDF method:** numerical inversion of the Laplace transform (1/s)·Π(1 + 2λⱼs)^(−1/2) on Talbot's contour (Weideman 2006), 24 nodes, accurate to about 1e-12. It replaces an Imhof integral that failed for small k.
 
 **Pooled estimate convention:** metafor GENQM uses FE weights for the pooled estimate; the app uses RE weights 1/(vᵢ+τ²), consistent with all other estimators. Expected RE in the benchmark is the app's RE value.
 
@@ -3148,24 +3105,28 @@ pass `node diff_benchmarks.mjs`, and are included in `benchmark_reference.json`.
 
 ---
 
-## No-R-Equivalent τ² Estimators — Intentionally Unverified
+## Random-data cross-check (scripts/crosscheck.R)
 
-The following four τ² estimators appear in `js/benchmarks.js` with expected values but **have no `rBlock` field** and are therefore silently skipped by `diff_benchmarks.mjs`. This is intentional.
+`scripts/crosscheck.R` runs metafor on random data, edge cases and published datasets from metadat, and
+writes `js/tests/crosscheck_reference.json`. `js/tests/harness/run-crosscheck.mjs` (part of
+`run_tests.mjs`) runs the app on the same data. It never copies an app formula. Differences it allows for:
 
-### Estimators
+- **UCOR:** metafor's ₂F₁ (package gsl) is off by up to about 5e-4 of yi when r is near 0. For r = −0.04,
+  n = 12, direct integration gives −0.0425673, as the app does; metafor gives −0.0425900.
+- **RTET:** metafor fits it numerically, so agreement is to about 2e-4. With a zero cell the app adds 0.5;
+  metafor does not.
+- **GENQ, SQGENQ, GENQM:** metafor also pools with the custom weights; the app pools with 1/(vᵢ+τ²).
+- **TES:** the app takes the random-effects estimate as the true effect; metafor's default is the
+  equal-effects estimate. Given the same value the results agree.
+- **Prediction interval:** not given by the app for k = 2.
+- Not covered, because metafor has no equivalent: GOR, SMD1, SMD1H (checked by simulation: variances within
+  about 2% of the truth, and 3–11% low for SMD1 and SMD1H at n = 15–40), p-curve and p-uniform.
 
-| Method | Key | Reason not R-verified |
-|--------|-----|----------------------|
-| Iterated DerSimonian-Laird | `DLIT` | Not available in metafor; only `DL` (one-step) is. Iterative version converges to a fixed point of the DL estimating equation. |
-| Hunter-Schmidt corrected | `HSk` | metafor's `HS` estimator is uncorrected. `HSk` applies a correction factor `(k−1)/k`; no exact metafor equivalent. |
-| Square-root GENQ | `SQGENQ` | metafor implements `GENQ` (standard) but not the square-root variant. |
-| Empirical BLUP / REML alias | `EBLUP` | Exact alias for REML in this implementation; no separate metafor call needed. |
+**Zero events, fixed 2026-12-23.** PR with 0 or n events, and RD and IRD with no events in either arm, had
+vi = 0, floored at 1e-8, so one such study took nearly all the weight. The app now adds 0.5 as metafor does.
+YUQ and YUY also add 0.5 instead of excluding the study.
 
-### Benchmark values
-
-The expected values in `js/benchmarks.js` for these methods are internally consistent (computed from the same formulas as the live code) and are tested by `run_tests.mjs` to catch regressions, but they are **not cross-validated against metafor**. This is documented here so future maintainers know the gap is deliberate rather than an oversight.
-
-If R equivalents are ever identified, add a `## DLIT-1`, `## HSk-1`, etc. block to `generate.R`, regenerate `benchmark_reference.json`, and add the `rBlock` field to the relevant `js/benchmarks.js` entries.
+**Prediction interval, fixed 2026-12-23.** With Knapp-Hartung it now uses the Knapp-Hartung SE, as metafor does.
 
 ## No-R-Equivalent Analysis Methods — Intentionally Unverified
 

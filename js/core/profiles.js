@@ -145,7 +145,7 @@ function softWarnProportion(s, label, zeroOne = false) {
   if (isFinite(s.x) && isFinite(s.n) && s.n > 0) {
     const p = s.x / s.n;
     if (zeroOne && (p === 0 || p === 1))
-      w.push(`⚠️ ${label}: extreme proportion (0 or 1) — variance is zero, study has no weight`);
+      w.push(`⚠️ ${label}: proportion is 0 or 1 (continuity correction applied)`);
     else if (p < 0.05 || p > 0.95)
       w.push(`⚠️ ${label}: extreme proportion (< 5% or > 95%) — consider log or logit transform`);
   }
@@ -647,7 +647,7 @@ const _profileSpecs = {
     group:  "Binary outcomes",
     inputs: ["a", "b", "c", "d"],
     compute(s) {
-      const { a, b, c, d } = s;
+      const { a, b, c, d } = continuityCorrect(s);   // as metafor; otherwise vi can be 0
       const risk1 = a / (a + b);
       const risk2 = c / (c + d);
       const yi = risk1 - risk2;
@@ -736,7 +736,7 @@ const _profileSpecs = {
     group:  "Binary outcomes",
     inputs: ["a", "b", "c", "d"],
     compute(s) {
-      const { a, b, c, d } = s;
+      const { a, b, c, d } = continuityCorrect(s);
       const ad = a * d, bc = b * c;
       const denom = ad + bc;
       if (denom === 0) return { yi: NaN, vi: NaN };
@@ -753,10 +753,8 @@ const _profileSpecs = {
       const errors = validateCells(s);
       if (!Object.keys(errors).length) {
         const { a, b, c, d } = s;
-        if (a * d + b * c === 0)
-          errors.a = "a·d + b·c = 0 — Yule's Q is undefined";
-        if (a + b + c + d === 0)
-          errors.a = "All cells are zero — no data";
+        if (a + b === 0) errors.a = errors.b = "row-1 total (a+b) must be > 0";
+        if (c + d === 0) errors.c = errors.d = "row-2 total (c+d) must be > 0";
       }
       return { valid: Object.keys(errors).length === 0, errors };
     },
@@ -765,7 +763,7 @@ const _profileSpecs = {
       const w = [];
       const { a, b, c, d } = s;
       if ([a, b, c, d].some(v => v === 0))
-        w.push(`⚠️ ${label}: zero cell — Yule's Q may be undefined or unstable`);
+        w.push(`⚠️ ${label}: zero cell detected (continuity correction applied)`);
       return w;
     },
 
@@ -792,7 +790,7 @@ const _profileSpecs = {
     group:  "Binary outcomes",
     inputs: ["a", "b", "c", "d"],
     compute(s) {
-      const { a, b, c, d } = s;
+      const { a, b, c, d } = continuityCorrect(s);
       const sqrtAD = Math.sqrt(a * d), sqrtBC = Math.sqrt(b * c);
       const denom = sqrtAD + sqrtBC;
       if (denom === 0) return { yi: NaN, vi: NaN };
@@ -809,10 +807,8 @@ const _profileSpecs = {
       const errors = validateCells(s);
       if (!Object.keys(errors).length) {
         const { a, b, c, d } = s;
-        if (Math.sqrt(a * d) + Math.sqrt(b * c) === 0)
-          errors.a = "√(a·d) + √(b·c) = 0 — Yule's Y is undefined";
-        if (a + b + c + d === 0)
-          errors.a = "All cells are zero — no data";
+        if (a + b === 0) errors.a = errors.b = "row-1 total (a+b) must be > 0";
+        if (c + d === 0) errors.c = errors.d = "row-2 total (c+d) must be > 0";
       }
       return { valid: Object.keys(errors).length === 0, errors };
     },
@@ -821,7 +817,7 @@ const _profileSpecs = {
       const w = [];
       const { a, b, c, d } = s;
       if ([a, b, c, d].some(v => v === 0))
-        w.push(`⚠️ ${label}: zero cell — Yule's Y may be undefined or unstable`);
+        w.push(`⚠️ ${label}: zero cell detected (continuity correction applied)`);
       return w;
     },
 
@@ -1398,7 +1394,8 @@ const _profileSpecs = {
     group:  "Proportions",
     inputs: ["x", "n"],
     compute(s) {
-      const { x, n } = s;
+      let { x, n } = s;
+      if (x === 0 || x === n) { x += 0.5; n += 1; }   // as metafor; otherwise vi is 0
       const p = x / n;
       const yi = p;
       const vi = clampVi(p * (1 - p) / n);
@@ -1657,14 +1654,15 @@ const _profileSpecs = {
   // ------------------------------------------------------------------ //
   // Threshold rationale for IRD (incidence rate difference):
   //   vi = x1/t1² + x2/t2²  (delta method; Poisson sampling).
-  //   When both counts are 0, vi = 0 → excluded via MIN_VAR floor.
-  //   No ratio is taken, so no log-continuity correction is applied.
+  //   If either count is 0, 0.5 is added to both, as in metafor. Without it a
+  //   study with no events would have vi = 0 and dominate the pooled estimate.
   "IRD": {
     label:  "Incidence Rate Difference (IRD)",
     group:  "Time-to-event / Rates",
     inputs: ["x1", "t1", "x2", "t2"],
     compute(s) {
-      const { x1, t1, x2, t2 } = s;
+      let { x1, t1, x2, t2 } = s;
+      if (x1 === 0 || x2 === 0) { x1 += 0.5; x2 += 0.5; }   // as metafor; otherwise vi can be 0
       const yi = x1 / t1 - x2 / t2;
       const vi = clampVi(x1 / (t1 * t1) + x2 / (t2 * t2));
       return { yi, vi };
@@ -1682,8 +1680,8 @@ const _profileSpecs = {
 
     softWarnings(s, label) {
       const w = [];
-      if (isFinite(s.x1) && isFinite(s.x2) && s.x1 === 0 && s.x2 === 0)
-        w.push(`⚠️ ${label}: both event counts are zero — study contributes no information`);
+      if (s.x1 === 0 || s.x2 === 0)
+        w.push(`⚠️ ${label}: zero events detected (continuity correction applied)`);
       return w;
     },
 

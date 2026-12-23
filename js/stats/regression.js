@@ -7,8 +7,8 @@
 
 // Circular imports — safe: these are only called inside function bodies.
 import { meta, robustWlsResult, logLik, validStudies, resolveClusterIds, groupByCluster } from "./analysis.js";
-import { tau2Core_REML, tau2Core_ML, tau2Core_PM, tau2Core_DL, tau2Core_HS, tau2Core_HE, tau2Core_SJ } from "./tau2.js";
-import { wls, wlsCholesky, matInverse, logDet, numericalHessian, diagSE } from "../core/linalg.js";
+import { tau2Core_REML, tau2Core_ML, tau2Core_PM, tau2Core_DL, tau2Core_HS, tau2Core_HE, tau2Core_SJ, tau2Core_GENQ, solveGENQM } from "./tau2.js";
+import { wls, wlsCholesky, matInverse, logDet, numericalHessian, diagSE, symEigenvalues } from "../core/linalg.js";
 import { normalCDF, normalQuantile, tCDF, tCritical, fCDF, fTailP, chiSquareCDF, chiSquareQuantile, median, sum, bisect } from "../core/utils.js";
 import { MIN_VAR, REML_TOL, BISECTION_ITERS } from "../core/constants.js";
 import { bfgs } from "./selection.js";
@@ -371,48 +371,53 @@ export function tau2_metaReg(yi, vi, X, method = "REML", tol = REML_TOL, maxIter
   const k = vi.length, p = X[0].length, df = k - p;
   if (df <= 0) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter };
 
-  const reFitFn = (tau2) => {
-    const w = vi.map(v => 1 / (v + tau2));
+  const fitW = w => {
     const { beta, vcov, rankDeficient } = wlsCholesky(X, yi, w);
     if (rankDeficient) return null;
-    const W = w.reduce((s, v) => s + v, 0);
     return {
       e: yi.map((y, i) => y - dot(X[i], beta)),
       h: X.map((xi, i) => w[i] * quadForm(vcov, xi)),
-      W
+      W: w.reduce((s, v) => s + v, 0),
+      vcov
     };
   };
+  const reFitFn = tau2 => fitW(vi.map(v => 1 / (v + tau2)));
+  const feFitFn = ()   => fitW(vi.map(v => 1 / v));
+  const uwFitFn = ()   => fitW(vi.map(() => 1));
 
-  const feFitFn = () => {
-    const w0 = vi.map(v => 1 / v);
-    const { beta, vcov, rankDeficient } = wlsCholesky(X, yi, w0);
-    if (rankDeficient) return null;
-    const W = w0.reduce((s, v) => s + v, 0);
-    return {
-      e: yi.map((y, i) => y - dot(X[i], beta)),
-      h: X.map((xi, i) => w0[i] * quadForm(vcov, xi)),
-      W
-    };
-  };
+  const oneShot = tau2 => ({ tau2, converged: true, iters: 0, maxIters: 0 });
 
-  const uwFitFn = () => {
-    const { beta, rankDeficient } = wls(X, yi, vi.map(() => 1));
-    if (rankDeficient) return null;
-    return { e: yi.map((y, i) => y - dot(X[i], beta)) };
-  };
-
-  if (method === "REML") return tau2Core_REML(vi, reFitFn, tau2Core_DL(vi, feFitFn, df), tol, maxIter);
-  if (method === "ML")   return tau2Core_ML  (vi, reFitFn, tau2Core_DL(vi, feFitFn, df), tol, maxIter);
-  if (method === "PM")   return tau2Core_PM  (vi, reFitFn, df, 0, tol, maxIter);
-  if (method === "HS")   return { tau2: tau2Core_HS(vi, feFitFn, df), converged: true, iters: 0, maxIters: 0 };
-  if (method === "HE")   return { tau2: tau2Core_HE(vi, uwFitFn, df), converged: true, iters: 0, maxIters: 0 };
-  if (method === "SJ") {
-    const fit0 = uwFitFn();
-    if (!fit0) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter };
-    const seed = fit0.e.reduce((s, ei) => s + ei * ei, 0) / k;
-    return tau2Core_SJ(vi, reFitFn, seed, tol, maxIter);
+  // Every estimator offered by meta() has its regression form here, as in metafor.
+  switch (method) {
+    case "REML":
+    case "EBLUP": return tau2Core_REML(vi, reFitFn, tau2Core_DL(vi, feFitFn, df), tol, maxIter);
+    case "ML":    return tau2Core_ML  (vi, reFitFn, tau2Core_DL(vi, feFitFn, df), tol, maxIter);
+    case "PM":
+    case "EB":
+    case "DLIT":  return tau2Core_PM  (vi, reFitFn, df, 0, tol, maxIter);   // same solution
+    case "PMM":   return tau2Core_PM  (vi, reFitFn, chiSquareQuantile(0.5, df), 0, tol, maxIter);
+    case "HS":    return oneShot(tau2Core_HS(vi, feFitFn, df));
+    case "HSk":   return oneShot(tau2Core_HS(vi, feFitFn, df, true));
+    case "HE":    return oneShot(tau2Core_HE(vi, uwFitFn, df));
+    case "SJ":    return tau2Core_SJ(vi, yi, reFitFn, df);
+    case "SQGENQ": {
+      const a = vi.map(v => Math.sqrt(1 / v));
+      return oneShot(tau2Core_GENQ(vi, a, fitW(a)));
+    }
+    case "GENQM": {
+      const fit = feFitFn();
+      if (!fit) return oneShot(0);
+      const Q = fit.e.reduce((s, e, i) => s + e * e / vi[i], 0);
+      const P = X.map((xi, i) => X.map((xj, j) =>
+        (i === j ? 1 / vi[i] : 0) - dot(xi, fit.vcov.map(r => dot(r, xj))) / (vi[i] * vi[j])));
+      const eig = tau2 => {
+        const s = vi.map(v => Math.sqrt(v + tau2));
+        return symEigenvalues(P.map((r, i) => r.map((pij, j) => s[i] * pij * s[j]))).slice(0, df);
+      };
+      return solveGENQM(eig, Q, tol, 200);
+    }
+    default:      return oneShot(tau2Core_DL(vi, feFitFn, df));   // DL, and GENQ with weights 1/v
   }
-  return { tau2: tau2Core_DL(vi, feFitFn, df), converged: true, iters: 0, maxIters: 0 };
 }
 
 // ================= META-REGRESSION =================

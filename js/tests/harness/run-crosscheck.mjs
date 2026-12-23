@@ -1,0 +1,152 @@
+// =============================================================================
+// run-crosscheck.mjs — app vs metafor on random and published data
+//
+//   node js/tests/harness/run-crosscheck.mjs            (also part of run_tests.mjs)
+//
+// Reads js/tests/crosscheck_reference.json, written by scripts/crosscheck.R. Every
+// reference value comes from metafor, never from a copy of an app formula.
+//
+// Known differences:
+//   UCOR   looser tolerance: metafor's ₂F₁ (package gsl) is off by up to about 5e-4 of yi
+//          when r is near 0. Direct integration agrees with the app.
+//   RTET   looser tolerance: metafor fits this numerically
+//   GENQ*  only τ² is compared; metafor also pools with the custom weights
+//   k = 2  the app gives no prediction interval
+// =============================================================================
+import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import vm from "node:vm";
+import { effectProfiles } from "../../core/profiles.js";
+import { chiSquareQuantile } from "../../core/utils.js";
+import { meta, metaMH, metaPeto, rvePooled, meta3level, eggerTest, beggTest, tesTest, influenceDiagnostics } from "../../stats/analysis.js";
+import { metaRegression } from "../../stats/regression.js";
+import { trimFill } from "../../stats/trimfill.js";
+import { permTestSync } from "../../stats/perm.js";
+
+const TOL = { UCOR: 2e-4, RTET: 1e-3 };
+const CI = { z: "normal", t: "t", knha: "KH" };
+const at = (cols, i) => Object.fromEntries(Object.entries(cols).map(([k, v]) => [k, [].concat(v)[i]]));
+
+export function runCrosscheck(log = console.log) {
+  const ref = JSON.parse(readFileSync(new URL("../crosscheck_reference.json", import.meta.url), "utf8"));
+  let pass = 0, fail = 0;
+
+  // One line per group: how many values were compared, the worst difference, and any failures.
+  function group(label, body) {
+    let n = 0, worst = 0;
+    const bad = [];
+    // scale: size of difference that counts as 1 (default: relative, with a floor of 0.01)
+    body((what, app, r, tol = 1e-6, scale = Math.max(Math.abs(r ?? 0), 0.01)) => {
+      n++;
+      const none = x => x === null || x === undefined || !Number.isFinite(x);
+      const d = none(app) && none(r) ? 0 : none(app) || none(r) ? Infinity : Math.abs(app - r) / scale;
+      worst = Math.max(worst, d);
+      if (d > tol) bad.push(`${what}: app ${app}, metafor ${r}`);
+    });
+    const ok = n > 0 && bad.length === 0;
+    if (ok) pass++; else fail++;
+    log(`  ${ok ? "✅" : "❌"} ${label}: ${n} values, largest difference ${worst.toExponential(1)}`);
+    bad.slice(0, 5).forEach(b => log(`       ${b}`));
+    if (bad.length > 5) log(`       … and ${bad.length - 5} more`);
+  }
+
+  const fields = (m, noPI) => ({
+    tau2: m.tau2, I2: m.I2, Q: m.Q, est: m.RE, se: m.seRE, lo: m.ciLow, hi: m.ciHigh, p: m.pval,
+    ...(noPI ? {} : { predLo: m.predLow, predHi: m.predHigh }),
+  });
+  function compareFit(chk, where, yi, vi, f, tol = 1e-5) {
+    const m = meta(yi.map((y, i) => ({ yi: y, vi: vi[i], se: Math.sqrt(vi[i]), w: 1 / vi[i] })), f.method, CI[f.test]);
+    for (const [key, app] of Object.entries(fields(m, yi.length < 3)))
+      if (key in f) chk(`${where} ${f.method}/${f.test} ${key}`, app, f[key], tol,
+                        key === "I2" ? 100 : key === "p" ? 1 : Math.max(Math.abs(f[key] ?? 0), f.se ?? 0, 0.01));
+  }
+
+  log(`--- Effect sizes and variances (metafor ${ref.meta.metafor}) ---`);
+  for (const e of ref.effects) group(e.type, chk => {
+    e.yi.forEach((yi, i) => {
+      const row = at(e.rows, i), o = effectProfiles[e.type].compute(row), se = Math.sqrt(e.vi[i]);
+      chk(`yi ${JSON.stringify(row)}`, o.yi, yi, TOL[e.type] ?? 1e-6, Math.max(Math.abs(yi), se));
+      chk(`vi ${JSON.stringify(row)}`, o.vi, e.vi[i], TOL[e.type] ?? 1e-6, e.vi[i]);
+    });
+  });
+
+  log("--- Pooling: every τ² estimator, random datasets ---");
+  for (const method of new Set(ref.pool[0].fits.map(f => f.method))) group(method, chk =>
+    ref.pool.forEach((d, i) => d.fits.filter(f => f.method === method).forEach(f => compareFit(chk, `#${i} k=${d.yi.length}`, d.yi, d.vi, f))));
+  group("Q-profile CI for τ² (REML)", chk => ref.pool.forEach((d, i) => {
+    const ci = meta(d.yi.map((yi, j) => ({ yi, vi: d.vi[j] })), "REML").tauCI;
+    [0, 1].forEach(j => chk(`#${i} bound ${j}`, ci[j], d.tau2CI[j], 1e-5));
+  }));
+
+  log("--- Meta-regression: every τ² estimator, two moderators ---");
+  const mods = [{ key: "x", type: "continuous" }, { key: "z", type: "continuous" }];
+  const regress = (d, method) => metaRegression(
+    d.yi.map((yi, i) => ({ yi, vi: d.vi[i], se: Math.sqrt(d.vi[i]), x: d.x[i], z: d.z[i] })), mods, method, "normal");
+  for (const method of new Set(ref.reg[0].fits.map(f => f.method))) group(method, chk =>
+    ref.reg.forEach((d, i) => {
+      const f = d.fits.find(x => x.method === method), o = regress(d, method), at = `#${i} k=${d.yi.length}`;
+      chk(`${at} tau2`, o.tau2, f.tau2, 1e-5); chk(`${at} QE`, o.QE, f.QE, 1e-5);
+      if (f.beta) {
+        chk(`${at} QM`, o.QM, f.QM, 1e-5);
+        f.beta.forEach((b, j) => { chk(`${at} b${j}`, o.beta[j], b, 1e-5, Math.max(Math.abs(b), f.se[j])); chk(`${at} se${j}`, o.se[j], f.se[j], 1e-5); });
+      }
+    }));
+
+  log("--- Other analyses, random datasets ---");
+  const run = (kind, s) => {
+    const [name, opt] = kind.split(/[- ](?=[A-Za-z0-9]+$)/);
+    if (name === "MH" || kind === "Peto") {
+      const m = name === "MH" ? metaMH(s, opt) : metaPeto(s);
+      return { est: m.FE, se: m.seFE, Q: m.Q, p: m.pval };
+    }
+    if (kind === "RVE") { const r = rvePooled(s, { rho: 0.8 }); return { ...r, lo: r.ci[0], hi: r.ci[1] }; }
+    if (kind === "Three-level") { const r = meta3level(s); return { est: r.mu, se: r.se, between: r.tau2_between, within: r.tau2_within }; }
+    if (kind === "Egger") return eggerTest(s);
+    if (kind === "Begg")  return beggTest(s);
+    if (kind === "TES")   return tesTest(s, meta(s, "REML"));
+    if (name === "Trim-and-fill") {
+      const { filled } = trimFill(s, "DL", opt), m = meta([...s, ...filled], "DL");
+      return { k0: filled.length, est: m.RE, se: m.seRE };
+    }
+    if (name === "Leave-one-out") return { tau2: influenceDiagnostics(s, opt).map(d => d.tau2_loo) };
+    throw new Error("unknown analysis " + kind);
+  };
+  for (const kind of new Set(ref.other.map(o => o.kind))) group(kind, chk =>
+    ref.other.filter(o => o.kind === kind).forEach((o, i) => {
+      const n = Object.values(o.data)[0].length;
+      const s = Array.from({ length: n }, (_, j) => { const r = at(o.data, j); if ("vi" in r) { r.se = Math.sqrt(r.vi); r.w = 1 / r.vi; } if ("cluster" in r) r.cluster = String(r.cluster); return r; });
+      const got = run(kind, s);
+      for (const [key, r] of Object.entries(o.expected))
+        [].concat(r).forEach((x, j) => chk(`#${i} ${key} ${j}`, [].concat(got[key])[j], x, kind === "Three-level" ? 1e-3 : 1e-5, key === "p" ? 1 : undefined));
+    }));
+
+  log("--- Permutation test: worker and main thread agree for every estimator ---");
+  const src = readFileSync(new URL("../../workers/perm.worker.js", import.meta.url), "utf8");
+  group("perm.worker.js vs perm.js", chk => {
+    for (const { method } of ref.reg[4].fits) {
+      const o = regress(ref.reg[4], method), X = o.Xf, k = X.length, p = X[0].length;
+      const common = { QM_obs: o.QM, nPerm: 40, seed: 5, method };
+      const main = permTestSync({ yi: o.yi, vi: o.vi, Xf: X, modTests: [], ...common });
+      let out;
+      const self = { postMessage: m => { if (m.type !== "progress") out = m; } };
+      vm.runInNewContext(src, { self, Math, Float64Array, Int32Array, Array, Number, isFinite, isNaN });
+      self.onmessage({ data: { yi: new Float64Array(o.yi), vi: new Float64Array(o.vi), X: new Float64Array(X.flat()), p, k, nMods: 0,
+        modColIdxs: new Int32Array(0), modColLens: new Int32Array(0), chi2Median: chiSquareQuantile(0.5, k - p), ...common } });
+      main.QM_dist.forEach((q, i) => chk(`${method} permutation ${i}`, out.QM_dist?.[i], q));
+    }
+  });
+
+  log(`--- Published datasets (metadat ${ref.meta.metadat}) ---`);
+  for (const d of ref.published) group(`${d.name} ${d.type}, k=${d.yi.length}`, chk => {
+    const tol = TOL[d.type];
+    const got = d.yi.map((_, i) => effectProfiles[d.type].compute(at(d.rows, i)));
+    got.forEach((o, i) => { chk(`yi ${i}`, o.yi, d.yi[i], tol ?? 1e-6, Math.max(Math.abs(d.yi[i]), Math.sqrt(d.vi[i]))); chk(`vi ${i}`, o.vi, d.vi[i], tol ?? 1e-6, d.vi[i]); });
+    d.fits.forEach(f => compareFit(chk, d.name, got.map(o => o.yi), got.map(o => o.vi), f, tol));
+  });
+
+  log(`\nPASSED ${pass}/${pass + fail} metafor cross-checks`);
+  return { pass, fail };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+  process.exit(runCrosscheck().fail ? 1 : 0);

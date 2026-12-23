@@ -353,9 +353,9 @@ function tau2ML(X_flat, yi, vi, k, p, tol, maxIter) {
 // ---------------------------------------------------------------------------
 // PM (Paule-Mandel) tau2 for meta-regression.
 // ---------------------------------------------------------------------------
-function tau2PM(X_flat, yi, vi, k, p, tol, maxIter) {
-  let df = k - p;
-  if (df <= 0) return 0.0;
+// target: value of Q to solve for; k - p for PM, the chi-square median for PMM.
+function tau2PM(X_flat, yi, vi, k, p, tol, maxIter, target) {
+  if (k - p <= 0) return 0.0;
   let tau2 = 0.0;
   for (let iter = 0; iter < maxIter; iter++) {
     let w = new Float64Array(k);
@@ -370,7 +370,7 @@ function tau2PM(X_flat, yi, vi, k, p, tol, maxIter) {
     }
     let sumW = 0.0;
     for (let i = 0; i < k; i++) sumW += w[i];
-    let newTau2 = Math.max(0, tau2 + (QE - df) / sumW);
+    let newTau2 = Math.max(0, tau2 + (QE - target) / sumW);
     if (Math.abs(newTau2 - tau2) < tol) return newTau2;
     tau2 = newTau2;
   }
@@ -380,7 +380,7 @@ function tau2PM(X_flat, yi, vi, k, p, tol, maxIter) {
 // ---------------------------------------------------------------------------
 // HS tau2 (method-of-moments with FE denominator sum(w_FE)).
 // ---------------------------------------------------------------------------
-function tau2HS(X_flat, yi, vi, k, p) {
+function tau2HS(X_flat, yi, vi, k, p, corrected) {
   let df = k - p;
   if (df <= 0) return 0.0;
   let w0 = new Float64Array(k);
@@ -394,7 +394,47 @@ function tau2HS(X_flat, yi, vi, k, p) {
     QE += w0[i] * e * e;
     sumW += w0[i];
   }
-  return sumW > 0 ? Math.max(0, (QE - df) / sumW) : 0.0;
+  return sumW > 0 ? Math.max(0, ((corrected ? k / df : 1) * QE - k) / sumW) : 0.0;
+}
+
+// ---------------------------------------------------------------------------
+// SJ tau2 (two-step Sidik-Jonkman).
+// ---------------------------------------------------------------------------
+function tau2SJ(X_flat, yi, vi, k, p) {
+  let df = k - p;
+  if (df <= 0) return 0.0;
+  let ybar = 0.0, tau0 = 0.0;
+  for (let i = 0; i < k; i++) ybar += yi[i] / k;
+  for (let i = 0; i < k; i++) tau0 += (yi[i] - ybar) * (yi[i] - ybar) / k;
+  if (!(tau0 > 0)) return 0.0;
+  let w = new Float64Array(k);
+  for (let i = 0; i < k; i++) w[i] = 1.0 / (vi[i] + tau0);
+  let res = wlsSolve(X_flat, yi, w, k, p);
+  if (res === null) return 0.0;
+  let RSS = 0.0;
+  for (let i = 0; i < k; i++) {
+    let e = yi[i] - rowDot(X_flat, i, res.beta, p);
+    RSS += w[i] * e * e;
+  }
+  return tau0 * RSS / df;
+}
+
+// ---------------------------------------------------------------------------
+// SQGENQ tau2 (generalised Q with weights sqrt(1/v)).
+// ---------------------------------------------------------------------------
+function tau2SQGENQ(X_flat, yi, vi, k, p) {
+  if (k - p <= 0) return 0.0;
+  let a = new Float64Array(k);
+  for (let i = 0; i < k; i++) a[i] = Math.sqrt(1.0 / vi[i]);
+  let res = wlsSolve(X_flat, yi, a, k, p);
+  if (res === null) return 0.0;
+  let Q = 0.0, trP = 0.0, trPV = 0.0;
+  for (let i = 0; i < k; i++) {
+    let e   = yi[i] - rowDot(X_flat, i, res.beta, p);
+    let pii = a[i] * (1.0 - a[i] * quadFormRow(res.V, p, X_flat, i));
+    Q += a[i] * e * e; trP += pii; trPV += pii * vi[i];
+  }
+  return trP > 0 ? Math.max(0, (Q - trPV) / trP) : 0.0;
 }
 
 // ---------------------------------------------------------------------------
@@ -408,26 +448,33 @@ function tau2HE(X_flat, yi, vi, k, p) {
   let res1 = wlsSolve(X_flat, yi, w1, k, p);
   if (res1 === null) return 0.0;
   let beta1 = res1.beta;
-  let SS = 0.0, sumV = 0.0;
+  let SS = 0.0, trPV = 0.0;
   for (let i = 0; i < k; i++) {
     let e = yi[i] - rowDot(X_flat, i, beta1, p);
     SS += e * e;
-    sumV += vi[i];
+    trPV += vi[i] * (1.0 - quadFormRow(res1.V, p, X_flat, i));
   }
-  return Math.max(0, SS / df - sumV / k);
+  return Math.max(0, (SS - trPV) / df);
 }
 
 // ---------------------------------------------------------------------------
-// Dispatch tau2 estimation by method name.
+// Dispatch tau2 estimation by method name. Keep in step with estimateTau2 in perm.js.
+// chi2Median: median of chi-square(k - p), sent by the main thread (PMM, GENQM).
 // ---------------------------------------------------------------------------
-function estimateTau2(X_flat, yi, vi, k, p, method) {
+function estimateTau2(X_flat, yi, vi, k, p, method, chi2Median) {
   let TOL = 1e-10, MAX_ITER = 100;
-  if (method === 'REML') return tau2REML(X_flat, yi, vi, k, p, TOL, MAX_ITER);
+  if (method === 'REML' || method === 'EBLUP') return tau2REML(X_flat, yi, vi, k, p, TOL, MAX_ITER);
   if (method === 'ML')   return tau2ML  (X_flat, yi, vi, k, p, TOL, MAX_ITER);
-  if (method === 'PM')   return tau2PM  (X_flat, yi, vi, k, p, TOL, MAX_ITER);
-  if (method === 'HS')   return tau2HS  (X_flat, yi, vi, k, p);
+  if (method === 'PM' || method === 'EB' || method === 'DLIT')
+    return tau2PM(X_flat, yi, vi, k, p, TOL, MAX_ITER, k - p);
+  if (method === 'PMM' || method === 'GENQM')
+    return tau2PM(X_flat, yi, vi, k, p, TOL, MAX_ITER, chi2Median);
+  if (method === 'HS')   return tau2HS  (X_flat, yi, vi, k, p, false);
+  if (method === 'HSk')  return tau2HS  (X_flat, yi, vi, k, p, true);
+  if (method === 'SJ')   return tau2SJ  (X_flat, yi, vi, k, p);
+  if (method === 'SQGENQ') return tau2SQGENQ(X_flat, yi, vi, k, p);
   if (method === 'HE')   return tau2HE  (X_flat, yi, vi, k, p);
-  return tau2DL(X_flat, yi, vi, k, p);  // DL and all others
+  return tau2DL(X_flat, yi, vi, k, p);  // DL, and GENQ with weights 1/v
 }
 
 // ---------------------------------------------------------------------------
@@ -508,7 +555,7 @@ self.onmessage = function (e) {
   // For per-moderator: compute observed per-mod QM
   // We need to re-derive V from the original X to get modVinvs
   {
-    let tau2_obs = estimateTau2(X, yi, vi, k, p, method);
+    let tau2_obs = estimateTau2(X, yi, vi, k, p, method, data.chi2Median);
     let w_obs = new Float64Array(k);
     for (let i = 0; i < k; i++) w_obs[i] = 1.0 / (vi[i] + tau2_obs);
     let res_obs = wlsSolve(X, yi, w_obs, k, p);
@@ -562,7 +609,7 @@ self.onmessage = function (e) {
     }
 
     // Re-estimate tau2 for permuted X (yi and vi fixed)
-    let tau2_perm = estimateTau2(X_perm, yi, vi, k, p, method);
+    let tau2_perm = estimateTau2(X_perm, yi, vi, k, p, method, data.chi2Median);
 
     // WLS with permuted X and re-estimated tau2
     let w_perm = new Float64Array(k);

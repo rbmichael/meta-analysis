@@ -73,59 +73,66 @@ export function eggerTest(studies){
 }
 
 // ================= BEGG'S RANK CORRELATION TEST =================
-// Kendall's τ between standardised effect (yᵢ − FE) and variance vᵢ.
-// Begg & Mazumdar (1994). Tests funnel asymmetry non-parametrically.
+// Kendall's τ between standardised effects and variances (Begg & Mazumdar 1994),
+// same as metafor ranktest():
+//   tᵢ = (yᵢ − μ̂_FE) / √(vᵢ − 1/Σwⱼ)
+// Dividing by each study's own SE changes the ranking, so raw yᵢ cannot be used.
 //
 // Returns: { tau, S, z, p }
 //   tau — Kendall's τ_b (normalised S)
 //   S   — raw concordance statistic
-//   z   — continuity-corrected normal z
-//   p   — two-tailed p-value
+//   z   — S / √Var(S)
+//   p   — two-tailed: exact without ties and k < 50, otherwise from z
 export function beggTest(studies) {
   const valid = validStudies(studies);
   const k = valid.length;
   if (k < 3) return { tau: NaN, S: NaN, z: NaN, p: NaN };
 
-  // Rank on raw yi. Begg & Mazumdar (1994, eq. 2) suggest FE-centering, but
-  // any common offset cancels in every pairwise sign(adjᵢ − adjⱼ), so
-  // adj[i] = yi[i] is equivalent and requires no weight computation.
-  const adj = valid.map(s => s.yi);
+  const vi = valid.map(s => s.vi);
+  const W  = vi.reduce((s, v) => s + 1 / v, 0);
+  const mu = valid.reduce((s, d) => s + d.yi / d.vi, 0) / W;
+  const t  = valid.map(d => (d.yi - mu) / Math.sqrt(d.vi - 1 / W));
 
-  // Kendall S = Σ_{i<j} sign(adj_i − adj_j) · sign(vi_i − vi_j)
+  // Kendall S = Σ_{i<j} sign(tᵢ − tⱼ) · sign(vᵢ − vⱼ)
   let S = 0;
-  for (let i = 0; i < k - 1; i++) {
-    for (let j = i + 1; j < k; j++) {
-      S += Math.sign(adj[i] - adj[j]) * Math.sign(valid[i].vi - valid[j].vi);
-    }
-  }
+  for (let i = 0; i < k - 1; i++)
+    for (let j = i + 1; j < k; j++)
+      S += Math.sign(t[i] - t[j]) * Math.sign(vi[i] - vi[j]);
 
-  // Variance of S under H₀ with Kendall-Gibbons tie correction
-  // (Kendall & Gibbons 1990 §3.3).
-  // Var(S) = [k(k−1)(2k+5) − tieTermX − tieTermY] / 18
-  // where tieTermZ = Σ t(t−1)(2t+5) over tie groups of size t in Z.
+  // Var(S) under H₀ with tie corrections (Kendall & Gibbons 1990 §3.3), as in R's cor.test().
   const tieStats = vals => {
     const counts = new Map();
     for (const v of vals) counts.set(v, (counts.get(v) || 0) + 1);
-    let varTerm = 0, pairs = 0;
-    for (const t of counts.values()) {
-      if (t > 1) { varTerm += t * (t - 1) * (2 * t + 5); pairs += t * (t - 1) / 2; }
-    }
-    return { varTerm, pairs };
+    let a = 0, b = 0, c = 0;
+    for (const n of counts.values()) { a += n * (n - 1) * (2 * n + 5); b += n * (n - 1); c += n * (n - 1) * (n - 2); }
+    return { a, b, c };
   };
-  const tsX  = tieStats(adj);
-  const tsY  = tieStats(valid.map(s => s.vi));
-  const varS = (k * (k - 1) * (2 * k + 5) - tsX.varTerm - tsY.varTerm) / 18;
+  const x = tieStats(t), y = tieStats(vi);
+  const varS = (k * (k - 1) * (2 * k + 5) - x.a - y.a) / 18
+             + x.b * y.b / (2 * k * (k - 1))
+             + x.c * y.c / (9 * k * (k - 1) * (k - 2));
 
-  // Continuity-corrected z; guard degenerate varS (all values tied)
-  const z = (S === 0 || varS <= 0) ? 0 : (Math.abs(S) - 1) / Math.sqrt(varS) * Math.sign(S);
-  const p = 2 * (1 - normalCDF(Math.abs(z)));
+  const z = varS > 0 ? S / Math.sqrt(varS) : 0;
+  const p = x.b === 0 && y.b === 0 && k < 50 ? kendallExactP(S, k) : 2 * (1 - normalCDF(Math.abs(z)));
 
-  // Kendall τ_b with tie-corrected denominator
-  const p0    = k * (k - 1) / 2;
-  const denom = Math.sqrt((p0 - tsX.pairs) * (p0 - tsY.pairs));
-  const tau   = denom > 0 ? S / denom : 0;
+  const pairs = k * (k - 1);
+  const denom = Math.sqrt((pairs - x.b) * (pairs - y.b)) / 2;
+  return { tau: denom > 0 ? S / denom : 0, S, z, p };
+}
 
-  return { tau, S, z, p };
+// Exact two-tailed p-value of Kendall's S for k untied pairs.
+function kendallExactP(S, k) {
+  // prob[d] = P(d discordant pairs); adding item n puts it in one of n equally likely places.
+  let prob = [1];
+  for (let n = 2; n <= k; n++) {
+    const next = new Array(prob.length + n - 1).fill(0);
+    prob.forEach((q, d) => { for (let m = 0; m < n; m++) next[d + m] += q / n; });
+    prob = next;
+  }
+  const extreme = (k * (k - 1) / 2 - Math.abs(S)) / 2;
+  let tail = 0;
+  for (let d = 0; d <= extreme; d++) tail += prob[d];
+  return Math.min(1, 2 * tail);
 }
 
 // ================= SHARED WLS HELPERS (pub-bias tests) =================

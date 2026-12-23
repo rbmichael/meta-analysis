@@ -5,9 +5,8 @@
 // Extracted from analysis.js (item 4.1.6 of TECHNICAL IMPROVEMENT ROADMAP).
 // =============================================================================
 
-import { chiSquareQuantile, chiSquareCDF, clamp01 } from "../core/utils.js";
+import { chiSquareQuantile, clamp01 } from "../core/utils.js";
 import { REML_TOL } from "../core/constants.js";
-import { GL20_X, GL20_W } from "../core/quadrature.js";
 
 function iterate(seed, updateFn, maxIter = 200, tol = REML_TOL) {
   let tau2 = seed;
@@ -36,10 +35,21 @@ export function tau2_DL(studies) {
 }
 
 // ================= HUNTER-SCHMIDT TAU² =================
-// Method-of-moments. Identical to DL except the denominator is Σwᵢ
-// rather than the bias-corrected c = Σwᵢ − Σwᵢ²/Σwᵢ.
-// Generally produces larger τ² estimates than DL.
+// τ² = max(0, (Q − k) / Σwᵢ), wᵢ = 1/vᵢ. Same as metafor method="HS".
+// The observed variance of the effects (Q/Σwᵢ) minus the mean sampling
+// variance (k/Σwᵢ). Biased downward in small samples; see HSk.
 export function tau2_HS(studies) {
+  return hsCore(studies, false);
+}
+
+// ================= HUNTER-SCHMIDT (small-sample corrected) TAU² =================
+// τ² = max(0, (Q·k/(k−1) − k) / Σwᵢ). Same as metafor method="HSk"
+// (Brannick et al. 2019).
+export function tau2_HSk(studies) {
+  return hsCore(studies, true);
+}
+
+function hsCore(studies, corrected) {
   const k = studies.length;
   if (k <= 1) return 0;
   const vi = studies.map(d => d.vi);
@@ -47,42 +57,16 @@ export function tau2_HS(studies) {
   let W = 0, Wmu = 0;
   for (let i = 0; i < k; i++) { const wi = 1/vi[i]; W += wi; Wmu += wi * yi[i]; }
   const mu = Wmu / W;
-  return tau2Core_HS(vi, () => ({ e: yi.map(y => y - mu), W }), k - 1);
+  return tau2Core_HS(vi, () => ({ e: yi.map(y => y - mu), W }), k - 1, corrected);
 }
 
 // ================= DL WITH ITERATION (DLIT) TAU² =================
-// Fixed-point iteration of the DL formula using RE-updated weights.
-// τ²_{new} = max(0, (Q(τ²) − (k−1)) / c(τ²))
-// Converges to a self-consistent solution; usually 2-3 iterations suffice.
-// DerSimonian & Kacker (2007) Contemp Clin Trials 28:105–114.
+// Re-applies the generalised DL moment formula with weights wᵢ = 1/(vᵢ + τ²):
+//   τ²_new = max(0, (Q(τ²) − tr(PV)) / tr(P))
+// Since tr(PV) + τ²·tr(P) = k − 1, the fixed point is Q(τ²) = k − 1, which is the
+// Paule-Mandel equation. DLIT therefore equals PM, and PM's solver is used.
 export function tau2_DLIT(studies, tol = REML_TOL, maxIter = 200, tau2Init = null) {
-  const k = studies.length;
-  if (k <= 1) return 0;
-  const seed = tau2Init !== null ? Math.max(0, tau2Init) : tau2_GENQ(studies);
-  return iterate(seed, tau2 => {
-    let W = 0, W2 = 0, Wmu = 0;
-    for (const d of studies) {
-      const wi = 1 / (d.vi + tau2);
-      W += wi; W2 += wi * wi; Wmu += wi * d.yi;
-    }
-    const mu = Wmu / W;
-    let Q = 0;
-    for (const d of studies) {
-      const r = d.yi - mu;
-      Q += r * r / (d.vi + tau2);
-    }
-    const c = W - W2 / W;
-    return Math.max(0, (Q - (k - 1)) / c);
-  }, maxIter, tol);
-}
-
-// ================= HUNTER-SCHMIDT (small-sample corrected) TAU² =================
-// HSk applies a k/(k−1) correction factor to the HS estimate to reduce
-// downward bias in small samples.
-export function tau2_HSk(studies) {
-  const k = studies.length;
-  if (k <= 1) return 0;
-  return tau2_HS(studies) * k / (k - 1);
+  return tau2_PM(studies, tol, maxIter, tau2Init);
 }
 
 // ================= HEDGES TAU² =================
@@ -97,45 +81,25 @@ export function tau2_HE(studies) {
   const vi = studies.map(d => d.vi);
   const yi = studies.map(d => d.yi);
   const mu = yi.reduce((s, y) => s + y, 0) / k;
-  return tau2Core_HE(vi, () => ({ e: yi.map(y => y - mu) }), k - 1);
+  return tau2Core_HE(vi, () => ({ e: yi.map(y => y - mu), h: vi.map(() => 1 / k) }), k - 1);
 }
 
 // ================= SIDIK-JONKMAN TAU² =================
-// Iterative estimator (Sidik & Jonkman 2005) that seeds from the raw
-// unweighted between-study variance instead of the Q statistic.
-// More robust than DL when k is small or within-study variances are
-// poorly estimated.
-export function tau2_SJ(studies, tol = REML_TOL, maxIter = 200, tau2Init = null) {
+// Two-step estimator (Sidik & Jonkman 2005), same as metafor method="SJ":
+//   τ²₀ = Σ(yᵢ − ȳ)² / k
+//   τ²  = τ²₀ · Σ wᵢ(yᵢ − μ̂)² / (k − 1),  wᵢ = 1/(vᵢ + τ²₀)
+// Always positive unless all yᵢ are identical.
+export function tau2_SJ(studies) {
   const k = studies.length;
-  if (k <= 1) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter, tau2Boundary: false };
-  let tau2;
-  if (tau2Init !== null) {
-    tau2 = Math.max(0, tau2Init);
-  } else {
-    const ybar0 = studies.reduce((acc, d) => acc + d.yi, 0) / k;
-    // Seed: raw between-study variance (always > 0 unless all yi identical)
-    tau2 = studies.reduce((acc, d) => acc + (d.yi - ybar0) ** 2, 0) / k;
-    if (tau2 === 0) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter, tau2Boundary: false };
-  }
-  let iters = 0;
-  let converged = false;
-  for (; iters < maxIter; iters++) {
+  if (k <= 1) return { tau2: 0, converged: true, iters: 0, maxIters: 0, tau2Boundary: false };
+  const vi = studies.map(d => d.vi);
+  const yi = studies.map(d => d.yi);
+  return tau2Core_SJ(vi, yi, tau2 => {
     let W = 0, Wmu = 0;
-    for (const d of studies) {
-      const wi = 1 / (d.vi + tau2);
-      W += wi; Wmu += wi * d.yi;
-    }
+    for (let i = 0; i < k; i++) { const wi = 1 / (vi[i] + tau2); W += wi; Wmu += wi * yi[i]; }
     const mu = Wmu / W;
-    let s = 0;
-    for (const d of studies) {
-      const r = d.yi - mu;
-      s += d.vi * r * r / (d.vi + tau2);
-    }
-    const newTau2 = s / k;
-    if (Math.abs(newTau2 - tau2) < tol) { tau2 = Math.max(0, newTau2); converged = true; iters++; break; }
-    tau2 = Math.max(0, newTau2);
-  }
-  return { tau2, converged, iters, maxIters: maxIter, tau2Boundary: converged && tau2 === 0 };
+    return { e: yi.map(y => y - mu) };
+  }, k - 1);
 }
 
 // ================= FISHER SCORING CORE =================
@@ -317,10 +281,7 @@ export function tau2_PMM(studies, tol = REML_TOL, maxIter = 200, tau2Init = null
 // For intercept-only models (p=1) S·P·S is a rank-1 perturbed diagonal matrix;
 // its k−1 positive eigenvalues are found via the secular equation
 //   Σ bᵢ²/(dᵢ − λ) = W,   dᵢ = (vᵢ+τ²)/vᵢ,   bᵢ² = (vᵢ+τ²)/vᵢ²
-// The CDF of Σλᵢ χ²(1) is evaluated via the exact Imhof (1961) formula:
-// P(Q≤q) = ½−(1/π)∫₀^∞ sin(θ(u)−uq/2)/(u·ρ(u)) du, computed by composite
-// 20-point Gauss-Legendre quadrature (16 subintervals; truncation at amplitude < 1e-10).
-// Replaces the previous Patnaik/Satterthwaite 2-moment approximation (3–4 % error).
+// The CDF of Σλᵢ χ²(1) is computed by weightedChiSqCDF().
 export function tau2_GENQM(studies, tol = REML_TOL, maxIter = 200) {
   const k = studies.length;
   if (k <= 1) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter };
@@ -349,14 +310,11 @@ export function tau2_GENQM(studies, tol = REML_TOL, maxIter = 200) {
     const secular = lam =>
       b2s.reduce((s, b, i) => s + b / (ds[i] - lam), 0) - W;
 
+    // Eigenvalue i lies between ds[i+1] and ds[i] (both ends when they are equal).
     const lams = [];
     for (let i = 0; i < k - 1; i++) {
-      const pad = Math.max(1e-14, Math.abs(ds[i]) * 1e-14);
-      const lo = ds[i + 1] + pad;
-      const hi = ds[i]     - pad;
-      if (secular(lo) >= 0 || secular(hi) <= 0) continue; // degenerate interval
-      let a = lo, b = hi;
-      for (let j = 0; j < 64; j++) {
+      let a = ds[i + 1], b = ds[i];
+      for (let j = 0; j < 64 && b - a > 1e-15 * b; j++) {
         const m = (a + b) / 2;
         if (secular(m) < 0) a = m; else b = m;
       }
@@ -365,66 +323,54 @@ export function tau2_GENQM(studies, tol = REML_TOL, maxIter = 200) {
     return lams;
   }
 
-  // Exact Imhof (1961) CDF for Q = Σ lams[i]·χ²(1) evaluated at q.
-  // P(Q ≤ q) = ½ − (1/π)·∫₀^∞ sin(θ(u)−u·q/2) / (u·ρ(u)) du
-  // θ(u) = ½·Σ arctan(λⱼ·u),  log ρ(u) = ¼·Σ log(1+λⱼ²u²).
-  // Upper limit T is found by doubling until the integrand amplitude 1/(T·ρ(T)) < 1e-10;
-  // the integral is evaluated via composite 20-point Gauss-Legendre with 16 subintervals.
-  function imhofCDF(lams, q) {
-    if (lams.length === 0) return chiSquareCDF(q, k - 1);
-    if (lams.length === 1) return chiSquareCDF(q / lams[0], 1);
-    if (q <= 0) return 0;
-    const n = lams.length;
+  return solveGENQM(eigenvalues, Q_obs, tol, maxIter);
+}
 
-    function integrand(u) {
-      let theta = 0, logRho = 0;
-      for (let j = 0; j < n; j++) {
-        const lu = lams[j] * u;
-        theta  += Math.atan(lu);
-        logRho += Math.log1p(lu * lu);
-      }
-      return Math.sin(theta * 0.5 - u * q * 0.5) / (u * Math.exp(logRho * 0.25));
+// P(Σ λⱼ·χ²(1) ≤ q) for λⱼ > 0, by numerical inversion of its Laplace transform
+//   (1/s)·Πⱼ (1 + 2λⱼs)^(−1/2)
+// on Talbot's contour with the parameters of Weideman (2006, SIAM J Numer Anal
+// 44:2342-2362). Every singularity is on the negative real axis, so 24 nodes give
+// about 1e-12 accuracy for any number and spread of λ.
+export function weightedChiSqCDF(lams, q) {
+  if (!(q > 0)) return 0;
+  const N = 24;
+  let sum = 0;
+  for (let n = 0; n < N / 2; n++) {           // conjugate nodes: use half, double the real part
+    const th  = (2 * n + 1) * Math.PI / N;
+    const cot = 1 / Math.tan(0.6407 * th);
+    const zr  = N * (0.5017 * th * cot - 0.6122), zi = N * 0.2645 * th;
+    const dr  = N * (0.5017 * cot - 0.5017 * 0.6407 * th * (1 + cot * cot)), di = N * 0.2645;
+    const sr  = zr / q, si = zi / q;
+    let logR = zr, arg = zi;                  // log of e^z · Π(1 + 2λs)^(−1/2) / s
+    for (const lam of lams) {
+      const re = 1 + 2 * lam * sr, im = 2 * lam * si;
+      logR -= 0.5 * Math.log(Math.hypot(re, im));
+      arg  -= 0.5 * Math.atan2(im, re);
     }
-
-    // Find T s.t. amplitude 1/(T·ρ(T)) < 1e-10
-    let T = Math.max(4 / Math.max(...lams), 1e-3);
-    for (let it = 0; it < 50; it++) {
-      let logRho = 0;
-      for (let j = 0; j < n; j++) { const lu = lams[j] * T; logRho += Math.log1p(lu * lu); }
-      if (Math.exp(-logRho * 0.25) / T < 1e-10) break;
-      T *= 2;
-    }
-
-    // Composite GL20 on [0, T] with 16 equal subintervals
-    const halfH = T / 32; // h/2 where h = T/16
-    let s = 0;
-    for (let m = 0; m < 16; m++) {
-      const mid = (m + 0.5) * halfH * 2;
-      for (let i = 0; i < 20; i++) s += GL20_W[i] * integrand(mid + halfH * GL20_X[i]);
-    }
-
-    return clamp01(0.5 - s * halfH / Math.PI);
+    logR -= Math.log(Math.hypot(sr, si));
+    arg  -= Math.atan2(si, sr);
+    // Im( e^{logR + i·arg} · (dr + i·di) ); the 1/i in the inversion turns it into the real part
+    sum += Math.exp(logR) * (Math.sin(arg) * dr + Math.cos(arg) * di);
   }
+  return clamp01(2 * sum / (N * q));
+}
 
-  // Return 0 if Q_obs is at or below the median of Q_FE at τ²=0
-  if (imhofCDF(eigenvalues(0), Q_obs) <= 0.5) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter, tau2Boundary: true };
+// Find τ² where P(Q ≤ Q_obs) = 0.5. eigFn(τ²) → weights λ of Q's chi-square mixture.
+export function solveGENQM(eigFn, Q_obs, tol = REML_TOL, maxIter = 200) {
+  const cdf = tau2 => weightedChiSqCDF(eigFn(tau2), Q_obs);
+  if (cdf(0) <= 0.5) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter, tau2Boundary: true };
 
-  // Bisect on τ²: find where P(Q_FE(τ²) ≤ Q_obs) crosses 0.5 from above.
-  // imhofCDF is decreasing in τ² (larger τ² → heavier distribution → lower CDF at fixed Q_obs).
   let lo = 0, hi = 1;
-  while (imhofCDF(eigenvalues(hi), Q_obs) > 0.5 && hi < 1e6) hi *= 2;
-  if (hi >= 1e6) return { tau2: hi / 2, converged: false, iters: 0, maxIters: maxIter, tau2Boundary: false }; // bracket failed to close
+  while (cdf(hi) > 0.5 && hi < 1e12) hi *= 2;
+  if (hi >= 1e12) return { tau2: hi / 2, converged: false, iters: 0, maxIters: maxIter, tau2Boundary: false };
 
-  let bisIters = 0;
-  let bisConverged = false;
-  for (; bisIters < maxIter; bisIters++) {
+  let iters = 0, converged = false;
+  for (; iters < maxIter; iters++) {
     const mid = (lo + hi) / 2;
-    if (imhofCDF(eigenvalues(mid), Q_obs) > 0.5) lo = mid; else hi = mid;
-    if (hi - lo < tol) { bisConverged = true; bisIters++; break; }
+    if (cdf(mid) > 0.5) lo = mid; else hi = mid;
+    if (hi - lo < tol * Math.max(1, hi)) { converged = true; iters++; break; }
   }
-
-  const bisResult = Math.max(0, (lo + hi) / 2);
-  return { tau2: bisResult, converged: bisConverged, iters: bisIters, maxIters: maxIter, tau2Boundary: bisResult === 0 };
+  return { tau2: (lo + hi) / 2, converged, iters, maxIters: maxIter, tau2Boundary: false };
 }
 
 // genqCore(studies, weights) → τ² estimate (≥ 0)
@@ -533,45 +479,49 @@ export function tau2Core_DL(vi, fitFn0, df) {
   return c > 0 ? Math.max(0, (QE - df) / c) : 0;
 }
 
-// HS core: one-shot, W denominator (no leverage). fitFn0 uses FE weights. df = k − p.
+// HS / HSk core: one-shot, W denominator (no leverage). fitFn0 uses FE weights. df = k − p.
 // fitFn0() → { e: residual[], W: sumW } | null
-export function tau2Core_HS(vi, fitFn0, df) {
+export function tau2Core_HS(vi, fitFn0, df, corrected = false) {
   if (df <= 0) return 0;
   const fit = fitFn0();
   if (!fit) return 0;
   const { e, W } = fit;
+  const k  = vi.length;
   const QE = vi.reduce((s, v, i) => s + e[i] * e[i] / v, 0);
-  return W > 0 ? Math.max(0, (QE - df) / W) : 0;
+  return W > 0 ? Math.max(0, ((corrected ? k / df : 1) * QE - k) / W) : 0;
 }
 
-// HE core: one-shot, unweighted OLS. df = k − p.
-// fitFn0() → { e: residual[] } | null
+// Generalised-Q core for fixed weights a. fit is the WLS fit with those weights:
+// { e: residual[], h: hat-diagonal[] }. With P = A − AX(X'AX)⁻¹X'A, Pᵢᵢ = aᵢ(1 − hᵢ).
+export function tau2Core_GENQ(vi, a, fit) {
+  if (!fit) return 0;
+  let Q = 0, trP = 0, trPV = 0;
+  for (let i = 0; i < vi.length; i++) {
+    const pii = a[i] * (1 - fit.h[i]);
+    Q += a[i] * fit.e[i] ** 2; trP += pii; trPV += pii * vi[i];
+  }
+  return trP > 0 ? Math.max(0, (Q - trPV) / trP) : 0;
+}
+
+// HE core: one-shot, unweighted OLS. df = k − p. τ² = (SS − Σvᵢ(1 − hᵢ)) / df.
+// fitFn0() → { e: residual[], h: hat-diagonal[] } | null
 export function tau2Core_HE(vi, fitFn0, df) {
   if (df <= 0) return 0;
   const fit = fitFn0();
   if (!fit) return 0;
   const SS   = fit.e.reduce((s, ei) => s + ei * ei, 0);
-  const meanV = vi.reduce((s, v) => s + v, 0) / vi.length;
-  return Math.max(0, SS / df - meanV);
+  const trPV = vi.reduce((s, v, i) => s + v * (1 - fit.h[i]), 0);
+  return Math.max(0, (SS - trPV) / df);
 }
 
-// SJ core: iterative Sidik-Jonkman. fitFn uses RE weights.
+// SJ core: two-step Sidik-Jonkman. fitFn uses RE weights. df = k − p.
 // fitFn(tau2) → { e: residual[] } | null
-export function tau2Core_SJ(vi, fitFn, seed, tol = REML_TOL, maxIter = 200) {
+export function tau2Core_SJ(vi, yi, fitFn, df) {
   const k = vi.length;
-  let tau2 = seed;
-  if (tau2 === 0) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter, tau2Boundary: false };
-  let iters = 0;
-  let converged = false;
-  for (; iters < maxIter; iters++) {
-    const fit = fitFn(tau2);
-    if (!fit) break;
-    const { e } = fit;
-    const newTau2 = vi.reduce((s, v, i) => s + v * e[i] * e[i] / (v + tau2), 0) / k;
-    if (Math.abs(newTau2 - tau2) < tol) { tau2 = Math.max(0, newTau2); converged = true; iters++; break; }
-    tau2 = Math.max(0, newTau2);
-  }
-  return { tau2, converged, iters, maxIters: maxIter, tau2Boundary: converged && tau2 === 0 };
+  const ybar = yi.reduce((s, y) => s + y, 0) / k;
+  const tau0 = yi.reduce((s, y) => s + (y - ybar) ** 2, 0) / k;
+  const done = tau2 => ({ tau2, converged: true, iters: 1, maxIters: 1, tau2Boundary: false });
+  const fit = tau0 > 0 && df > 0 ? fitFn(tau0) : null;
+  if (!fit) return done(0);
+  return done(tau0 * vi.reduce((s, v, i) => s + fit.e[i] ** 2 / (v + tau0), 0) / df);
 }
-
-

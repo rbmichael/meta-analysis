@@ -5,7 +5,7 @@ Effect Type:   RTET (Tetrachoric Correlation)
 Estimator:     REML (Restricted Maximum Likelihood)
 CI Method:     normal (Normal (z-distribution))
 Studies (k):   12
-Generated:     2026-05-14 20:01:10
+Generated:     2026-12-23 13:52:20
 
 --- RANDOM-EFFECTS MODEL ---
 Estimate:      0.1475
@@ -38,6 +38,43 @@ H2 (clamped):  1.1669  95% CI: [1.0000, 3.1849]
   tau2 = 0.004468,  seRE = 0.042151
   sqrt(tau2 + seRE^2) = 0.079025
 
+--- PUBLICATION BIAS ---
+  Tests use yi/vi on the analysis scale (same scale as the RE model).
+
+Egger (1997):
+  intercept = 0.8913  SE = 1.2525  t = 0.7116  p = 0.4930  [df = 10]
+  OLS of yi/sei on 1/sei; H0: intercept = 0 (asymmetry indicator)
+
+Begg (1994):
+  tau = 0.1818  z = 0.7543  p = 0.4507
+  Kendall rank correlation (continuity-corrected z)
+
+FAT bias test (Stanley-Doucouliagos 2008):
+  slope_sei = 0.8913  SE = 1.2525  t = 0.7116  p = 0.4930  [df = 10]
+  WLS of yi ~ sei, weights=1/vi; H0: slope_sei = 0
+
+PET-PEESE:
+  [FAT intercept p = 0.8243 >= 0.10  =>  using PET]
+  PET estimate = 0.0360  SE = 0.1579  t = 0.2280  p = 0.8243  [df = 10]
+  95% CI: [-0.3157, 0.3877]
+
+Fail-safe N (Rosenthal 1979):
+  N = 94
+  (sum_z = 16.9456  z_crit = 1.6449  [one-tailed, alpha=0.05])
+
+TES (Ioannidis-Trikalinos 2007):
+  O = 1  E = 2.5793  chi2 = 1.2317  p = 0.8665  [one-sided: excess significance]
+  theta = RE estimate = 0.1475
+
+WAAP-WLS (Stanley-Doucouliagos 2015):
+  estimate = 0.1446  SE = 0.0364  z = 3.9747  p = < 0.0001
+  95% CI: [0.0733, 0.2159]
+  WLS est (all studies) = 0.1446  k adequate (power >= 0.80) = 0 / 12  [FALLBACK: no adequate studies]
+
+Henmi-Copas (2010):
+  FE estimate = 0.1446  95% CI: [0.0656, 0.2236]
+  (DL tau2 = 0.002723)
+
 --- PER-STUDY ESTIMATES ---
 Label            yi        SE   CI Lower   CI Upper     RE Wt %     FE Wt %
 ---------------------------------------------------------------------------
@@ -68,11 +105,27 @@ All differences below are expected. None indicate computation errors.
    Both use: RE +/- crit * sqrt(tau2 + seRE^2).
    For CI method = normal, crit = z(0.975) = 1.96 in both.
    For CI method = t or KH, crit = t(k-1, 0.975) in both.
+   For CI method = PL, crit = t(k-1, 0.975) in both (app convention).
    Any residual difference reflects independent REML tau2 estimates
    converging to slightly different values; this is negligible when tau2 > 0.
    metafor tau2 = 0.004468
 
-3. DISPLAY PRECISION
+3. PUBLICATION BIAS METHODS
+   Egger: R uses OLS (lm without weights), matching js/pubbias.js. Both use
+   df = k-2 t-test on the intercept of yi/sei ~ 1/sei. Should match exactly.
+   Begg: R uses a manual implementation matching js/pubbias.js exactly.
+   Both correlate raw yi vs vi with continuity-corrected normal z and tau_b.
+   metafor::ranktest() diverges because it adjusts yi by y*_j = y_j - v_j*FE
+   (a study-specific offset that changes the ranking) — do not use ranktest().
+   FAT-PET/PEESE: R uses lm() with weights=1/vi, same as JS. Should match.
+   Fail-safe N (Rosenthal): manual calculation in both; should match exactly.
+   TES: manual calculation in both using identical formulas; should match.
+   WAAP-WLS: manual calculation in both; should match exactly.
+   Henmi-Copas: R uses metafor::hc(), JS uses an independent port of Henmi &
+   Copas (2010). Both use DL tau2 and FE weights. CI bounds may differ by
+   ~0.001 due to numerical integration (JS: Simpson N=400; R: adaptive quadrature).
+
+4. DISPLAY PRECISION
    The app displays 3 decimal places; this script prints 4.
    Differences of 0.001 in displayed values may be rounding only.
 
