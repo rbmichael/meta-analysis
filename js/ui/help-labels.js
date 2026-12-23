@@ -58,6 +58,8 @@ export const HELP_LABELS = {
   "threelevel.I2":         "Three-level I²",
   "pool.cles":             "Common language effect size",
   // Publication bias
+  "bias.ruecker":          "Rücker's test (AS-Egger)",
+  "bias.rueckertau2":      "Rücker's test with τ² (AS-Thompson)",
   "bias.pcurve":           "P-curve",
   "bias.puniform":         "P-uniform",
   "bayes.sensitivity":     "Bayesian prior sensitivity",

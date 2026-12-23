@@ -110,7 +110,7 @@ export function summaryData(args) {
 // ---------------------------------------------------------------------------
 
 export function pubBiasData(args) {
-  const { egger, begg, fatpet, petpeese, fsn, tes, waap, harbord, peters, deeks, ruecker, hc,
+  const { egger, begg, fatpet, petpeese, fsn, tes, waap, harbord, peters, deeks, ruecker, rueckerTau2, hc,
           useTF, tf, profile, fsnTrivial = 0.1, fsnDirection = "auto", ciLevel = "95" } = args;
 
   const na  = v => isFinite(v) ? fmt(v) : "—";
@@ -132,7 +132,8 @@ export function pubBiasData(args) {
       ["Harbord", "intercept", harbord],
       ["Peters",  "slope",     peters],
       ["Deeks",   "slope",     deeks],
-      ["Rücker", "intercept", ruecker],
+      ["Rücker, AS-Egger", "intercept", ruecker],
+      ["Rücker with τ², AS-Thompson", "slope", rueckerTau2],
     ].map(([name, coef, r]) => [`${name} (${coef})`, na(r?.[coef]), naP(r?.[coef + "P"])])),
     tes && isFinite(tes.p)
       ? ["TES (exact test)", `O = ${tes.O}, E = ${fmt(tes.E)}`, naP(tes.p)]
@@ -160,6 +161,7 @@ export function pubBiasData(args) {
 
   const note = "FAT = funnel asymmetry test; PET = precision-effect test; PEESE = precision-effect estimate with standard error (Stanley & Doucouliagos, 2014); ✓ = PEESE preferred (PET one-sided p < .10). "
     + "Harbord, Peters, Deeks, and Rücker are variants of the Egger test for 2×2 tables; Peters and Deeks regress on a function of sample size, so there the slope measures bias; "
+    + "Rücker with τ² allows for effects that vary between studies, and its slope corresponds to the intercept of AS-Egger; "
     + "TES = test of excess significance; O and E = observed and expected number of significant studies, E from the fixed-effect estimate and τ², one-sided <em>p</em>; "
     + `WAAP-WLS = weighted average of adequately powered studies; statistic is bias-corrected effect estimate [${ciLevel}% CI], unrestricted WLS; `
     + "Henmi-Copas = bias-robust CI centred on FE estimate (DL τ²). "
@@ -878,6 +880,14 @@ export function mvPooledData(res, alpha = 0.05) {
   return { title: `Pooled effect estimates per outcome (${method}, Ψ = ${struct}${ciNote})`, headers, rows, convergence: convergenceBadge(res.convergence) };
 }
 
+// Outcomes whose τ² is estimated as 0. Shown on screen and as the note of the heterogeneity table.
+export function mvBoundaryNote(res) {
+  const ids = res.outcomeIds.filter((_, o) => res.tau2[o] < 1e-6).map(String);
+  return ids.length
+    ? `τ² ≈ 0 for ${ids.join(", ")} — estimate is at the boundary; no detectable between-study heterogeneity for these outcomes.`
+    : "";
+}
+
 export function mvHeterogeneityData(res) {
   const { tau2, I2, rho_between, outcomeIds, struct } = res;
   const headers = struct === "CS"
@@ -889,7 +899,23 @@ export function mvHeterogeneityData(res) {
     if (struct === "CS") cells.push(fmt(rho_between ?? 0, 4));
     return cells;
   });
-  return { title: "Between-study heterogeneity", headers, rows };
+  return { title: "Between-study heterogeneity", headers, rows, note: mvBoundaryNote(res) };
+}
+
+// The two matrices below exist only for the unstructured Ψ; CS and Diag are fully described by the
+// heterogeneity table. The headers contain outcome names, so HTML callers must escape them.
+function mvMatrixData(res, matrix, title, d) {
+  if (res.struct !== "UN" || !matrix) return null;
+  const ids = res.outcomeIds.map(String);
+  return { title, headers: ["Outcome", ...ids], rows: matrix.map((row, i) => [ids[i], ...row.map(v => fmt(v, d))]) };
+}
+
+export function mvCovarianceData(res) {
+  return mvMatrixData(res, res.Psi, "Between-study covariance matrix Ψ (unstructured)", 5);
+}
+
+export function mvCorrelationData(res) {
+  return mvMatrixData(res, res.corPsi, "Between-study correlations ρ", 4);
 }
 
 export function mvTestsData(res) {
@@ -902,12 +928,12 @@ export function mvTestsData(res) {
   const rows = [
     ...(hasMods && isFinite(QM) ? [
       useFtest
-        ? [`Omnibus test of moderators (Q<sub>M</sub>)`, `F = ${fmt(Fstat, 3)}`, `${df_QM}, ${df}`, fmtP_APA(pF)]
-        : [`Omnibus test of moderators (Q<sub>M</sub>)`, fmt(QM, 3), String(df_QM), fmtP_APA(pQM)],
+        ? [`Omnibus test of moderators (<em>Q</em>M)`, `F = ${fmt(Fstat, 3)}`, `${df_QM}, ${df}`, fmtP_APA(pF)]
+        : [`Omnibus test of moderators (<em>Q</em>M)`, fmt(QM, 3), String(df_QM), fmtP_APA(pQM)],
     ] : []),
     useFtest
-      ? [`Residual heterogeneity (Q<sub>E</sub>)`, `χ² = ${fmt(QE, 3)}`, String(df_QE), fmtP_APA(pQE)]
-      : [`Residual heterogeneity (Q<sub>E</sub>)`, fmt(QE, 3), String(df_QE), fmtP_APA(pQE)],
+      ? [`Residual heterogeneity (<em>Q</em>E)`, `χ² = ${fmt(QE, 3)}`, String(df_QE), fmtP_APA(pQE)]
+      : [`Residual heterogeneity (<em>Q</em>E)`, fmt(QE, 3), String(df_QE), fmtP_APA(pQE)],
   ];
   return { title: "Hypothesis tests", headers, rows };
 }
@@ -927,14 +953,29 @@ export function mvModeratorData(res, alpha = 0.05) {
   return { title: "Meta-regression coefficients", headers, rows };
 }
 
-export function mvFitLine(res) {
+// Every result table of Multivariate mode, in report order. The HTML and Word exports both loop over
+// this list, so a table added here appears in both.
+export function mvTables(res, alpha = 0.05) {
+  return [
+    mvPooledData(res, alpha),
+    mvModeratorData(res, alpha),
+    mvHeterogeneityData(res),
+    mvCovarianceData(res),
+    mvCorrelationData(res),
+    mvTestsData(res),
+  ].filter(Boolean);
+}
+
+// rho is the within-study correlation the user assumed.
+export function mvFitLine(res, rho) {
   const { k, n, P, logLik, AIC, BIC, AICc, method, struct, ciMethod = "normal", slopes = "separate", beta } = res;
   const hasMods = beta.length > P;
   return `k = ${k} · n = ${n} obs · P = ${P} outcomes`
     + ` | log-lik = ${fmt(logLik, 4)} · AIC = ${fmt(AIC, 2)} · BIC = ${fmt(BIC, 2)}`
     + (isFinite(AICc) ? ` · AICc = ${fmt(AICc, 2)}` : "")
     + ` | ${method}, Ψ = ${struct}, CI = ${ciMethod === "t" ? "t-dist" : "normal"}`
-    + (hasMods ? ` · slopes = ${slopes}` : "");
+    + (hasMods ? ` · slopes = ${slopes}` : "")
+    + (isFinite(rho) ? ` | assumed within-study correlation ρ = ${rho}` : "");
 }
 
 export function mvStudyData(rows, alpha = 0.05) {

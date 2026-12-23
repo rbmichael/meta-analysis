@@ -12,7 +12,7 @@ A browser-based meta-analysis tool. No installation, no server, no dependencies 
 
 All numerical results are cross-validated against [metafor](https://github.com/wviechtb/metafor) (R). The pipeline:
 
-1. `Rscript scripts/generate.R` — runs 151 named R/metafor blocks and writes `benchmark_reference.json`. `Rscript scripts/crosscheck.R` adds metafor results for random data and 23 published datasets, which the test suite also checks. The suite also checks the app against the results reported by 17 published meta-analyses ([`docs/published-results.md`](docs/published-results.md)).
+1. `Rscript scripts/generate.R` — runs 152 named R/metafor blocks and writes `benchmark_reference.json`. `Rscript scripts/crosscheck.R` adds metafor results for random data and 23 published datasets, which the test suite also checks. The suite also checks the app against the results reported by 25 published meta-analyses ([`docs/published-results.md`](docs/published-results.md)).
 2. `node scripts/diff_benchmarks.mjs` — compares every block against `js/tests/benchmarks.js` within documented tolerances. Exit 0 = all match.
 3. `node scripts/run_tests.mjs` — full test suite (benchmarks, unit tests, export-parity, plot smoke tests). Exit 0 required before every release.
 
@@ -59,7 +59,7 @@ Known formula divergences from metafor are listed with bounded tolerances in [`d
 - **Harbord's test** — score-based Egger variant for binary OR studies; avoids inflated Type I error when effect size and SE share cell-count information (Harbord et al. 2006)
 - **Peters' test** — WLS regression on 1/*N*, testing the slope; weights are events × non-events / *N* for 2×2 tables; works with any effect type where total *N* is available; preferred over Egger for OR/RR (Peters et al. 2006)
 - **Deeks' test** — funnel-asymmetry test for diagnostic accuracy (DOR) studies using effective sample size as the precision surrogate and testing the slope; 0.5 is added to all cells if any study has a zero cell (Deeks et al. 2005)
-- **Rücker's test** — arcsine-transformation Egger variant for binary outcomes with better-controlled Type I error (Rücker et al. 2008)
+- **Rücker's test** — arcsine-transformation Egger variant for binary outcomes with better-controlled Type I error; also with a τ² term for effects that vary between studies, which its authors then prefer (Rücker et al. 2008; Thompson & Sharp 1999)
 - **Test of Excess Significance (TES)** — compares the observed number of significant studies (O) with the number expected (E) from their power, averaged over the estimated distribution of true effects N(μ̂_FE, τ²); exact one-sided p; p < .10 flags excess significance (Ioannidis & Trikalinos 2007; Stanley et al. 2021)
 - **WAAP-WLS** — Weighted Average of Adequately Powered studies; restricts pooling to studies with ≥ 80% power to detect the FE estimate; all studies are used if fewer than two qualify; unrestricted WLS, so the CI allows for heterogeneity; a WAAP near zero with a large RE estimate is a sign of publication bias (Stanley et al. 2017)
 - **Henmi-Copas bias-robust CI** — confidence interval robust to publication bias; always uses DL τ² and FE weights; centred on the FE estimate with CI width determined by numerical integration over the conditional distribution of Q; wider than the standard RE CI when small-study effects are present (Henmi & Copas 2010)
@@ -320,6 +320,7 @@ git checkout offline
 - Stanley TD, Doucouliagos H, Ioannidis JPA (2017). Finding the power to reduce publication bias. *Stat Med*, 36(10), 1580–1598.
 - Stanley TD, Doucouliagos H, Ioannidis JPA, Carter EC (2021). Detecting publication selection bias through excess statistical significance. *Res Synth Methods*, 12(6), 776–795.
 - Stone CJ, Koo C-Y (1985). Additive splines in statistics. *ASA Proceedings of the Statistical Computing Section*, 45–48.
+- Thompson SG, Sharp SJ (1999). Explaining heterogeneity in meta-analysis: a comparison of methods. *Stat Med*, 18(20), 2693–2708.
 - van Aert RCM, Wicherts JM, van Assen MALM (2016). Conducting meta-analyses based on p values: Reservations and recommendations for applying p-uniform and p-curve. *Perspect Psychol Sci*, 11(5), 713–729.
 - van Assen MALM, van Aert RCM, Wicherts JM (2015). Meta-analysis using effect size distributions of only statistically significant studies. *Psychol Methods*, 20(3), 293–309.
 - Van den Noortgate W, López-López JA, Marín-Martínez F, Sánchez-Meca J (2013). Three-level meta-analysis of dependent effect sizes. *Behav Res Methods*, 45(2), 576–594.
@@ -340,7 +341,7 @@ git checkout offline
 
 If you use FOSMA in published work, please cite:
 
-> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.2.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
+> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.3.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
 
 This DOI covers all versions and resolves to the latest. To cite one exact version, use its own DOI from the Zenodo page (v1.0.0: `10.5281/zenodo.20470390`).
 
@@ -351,7 +352,7 @@ BibTeX:
   author    = {Michael, R. B.},
   title     = {Free and Open-Source Meta-Analysis ({FOSMA}): a browser-based meta-analysis tool},
   year      = {2026},
-  version   = {1.2.0},
+  version   = {1.3.0},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.20470389},
   url       = {https://doi.org/10.5281/zenodo.20470389}

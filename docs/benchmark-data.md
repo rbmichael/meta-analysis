@@ -1435,6 +1435,33 @@ df = k − 2.
 p = 0.020 — significant at 5%; Rücker detects asymmetry while Harbord and Egger do not.
 This is plausible: the arcsine transformation extracts a different signal than log-OR.
 
+### Rücker's test with τ² ("AS-Thompson"), added 2026-12-23
+
+`rueckerTau2Test()`: y_i on se_i with weights 1/(se_i² + τ²), test of the slope, t with k − 2 df. τ² is the moment
+estimator of Thompson & Sharp (1999), as the paper says (section 2). Reference: `regtest(yi, vi, model = "rma",
+method = "DL", test = "t")` on `escalc("AS")` effects, in generate.R block RUECKER-2 and on 20 random sets of tables in
+`scripts/crosscheck_models.R`. BCG: slope −3.0774, p = .0016, τ² = 0.00071.
+
+**Scaling of the standard error.** The paper says only that the t distribution is used. The weights can be treated as known,
+or the SE can be multiplied by the residual SD, as in AS-Egger. For BCG that gives p = .0016 or .023. The app treats them as
+known, for two reasons:
+
+- The authors' R package `meta` does. Version 0.9-15 (2008) divides the SE of `lm` by the residual SD (`metabias.R`,
+  method "mm"); version 9.0-0 calls `regtest()` with `test = "t"`.
+- The paper reports that the test is too conservative without heterogeneity, mostly with few studies. Only this
+  version is. Share of 4000 simulated meta-analyses with p < .10 in the paper's design, without bias (OR = 0.5):
+
+| τ² | k | AS-Egger | known weights, z | known weights, t (app) | rescaled, t |
+|---|---|---|---|---|---|
+| 0 | 5 | .092 | .084 | .017 | .092 |
+| 0 | 10 | .112 | .098 | .065 | .110 |
+| 0 | 50 | .106 | .100 | .094 | .103 |
+| 0.2 | 5 | .102 | .145 | .049 | .102 |
+| 0.2 | 10 | .133 | .146 | .105 | .115 |
+| 0.2 | 50 | .181 | .112 | .107 | .107 |
+
+Table II of the paper has p-values for both tests, but the study data (Cochrane review CD004125) are not public.
+
 ---
 
 ### Benchmark PB-7: Trim-and-fill (L0, R0, Q0 estimators)
@@ -2320,6 +2347,10 @@ Compared with `rma.mv()` on 180 fits in the session of 2026-12-23, 44 of which a
   only requires ρ > −1, so it can report a slightly higher likelihood at an impossible ρ. This is the only known difference.
 - **Outcomes never reported by the same study:** the data say nothing about their between-study correlation. As in metafor, it is
   not counted in AIC, BIC and AICc. The app shows it as not available, metafor as 0.
+- **Omnibus test (changed 2026-12-23):** with moderators, QM tests only their coefficients, `rma.mv(..., btt = <slopes>)`. Before, it
+  tested all coefficients, including the pooled effects, which is metafor's default for a model without an intercept
+  (`mods = ~ outcome + x - 1`), although the app calls it a test of moderators. In MV-4 QM was 30.25 (df = 3, p < .001) and is
+  now 3.49 (df = 1, p = .062). Without moderators QM still tests all pooled effects.
 
 ---
 

@@ -2526,6 +2526,32 @@ export const PUB_BIAS_BENCHMARKS = [
     citation: "Synthetic 2×2 tables, R-verified (base R lm(), generate.R block RUECKER-1). Rücker: OLS of arcsine z on 1/se (uniform weights)."
   },
 
+  // Rücker's test with τ² (AS-Thompson): metafor escalc("AS") + regtest(model = "rma", method = "DL", test = "t")
+  {
+    rBlock: "RUECKER-2",
+    name: "BCG Vaccine – Rücker with τ² (k=13)",
+    type: "OR",
+    data: [
+      { label: "Aronson 1948",            a:   4, b:   119, c:  11, d:   128 },
+      { label: "Ferguson & Simes 1949",   a:   6, b:   300, c:  29, d:   274 },
+      { label: "Rosenthal 1960",          a:   3, b:   228, c:  11, d:   209 },
+      { label: "Hart & Sutherland 1977",  a:  62, b: 13536, c: 248, d: 12619 },
+      { label: "Frimodt-Moller 1973",     a:  33, b:  5036, c:  47, d:  5761 },
+      { label: "Stein & Aronson 1953",    a: 180, b:  1361, c: 372, d:  1079 },
+      { label: "Vandiviere 1973",         a:   8, b:  2537, c:  10, d:   619 },
+      { label: "TPT Madras 1980",         a: 505, b: 87886, c: 499, d: 87892 },
+      { label: "Coetzee & Berjak 1968",   a:  29, b:  7470, c:  45, d:  7232 },
+      { label: "Rosenthal 1961",          a:  17, b:  1699, c:  65, d:  1600 },
+      { label: "Comstock 1974",           a: 186, b: 50448, c: 141, d: 27197 },
+      { label: "Comstock & Webster 1969", a:   5, b:  2493, c:   3, d:  2338 },
+      { label: "Comstock 1976",           a:  27, b: 16886, c:  29, d: 17825 }
+    ],
+    tests: {
+      rueckerTau2: { slope: -3.07741, slopeP: 0.001598, tau2: 0.00070802, df: 11 },
+    },
+    citation: "Colditz et al. (1994), R-verified (metafor regtest(), generate.R block RUECKER-2)."
+  },
+
   // ----------------------------------------------------------------
   // BCG Vaccine — Orwin fail-safe N with non-default trivial threshold
   // Same 13-study dataset as PUB_BIAS_BENCHMARKS[0].
@@ -4498,11 +4524,11 @@ export const MULTIVARIATE_BENCHMARKS = [
       beta:   [0.26345732, -0.11107843, 0.04548845],  // PD intercept, AL intercept, x slope
       se:     [0.07056262,  0.06694841, 0.02436396],
       tau2:   0.01666401,
-      QM:     30.24515956, df_QM: 3, pQM: 1.264e-6,
+      QM:     3.48583161, df_QM: 1, pQM: 0.06189625,  // moderator only (btt = 3)
       QE:     38.99416093, df_QE: 7, pQE: 1.85e-6,
       logLik:  4.48699427,
     },
-    citation: 'Berkey98 + centred study-index moderator, common slopes. Verified against metafor rma.mv(mods=~outcome+x-1) (generate.R block MV-4).',
+    citation: 'Berkey98 + centred study-index moderator, common slopes. Verified against metafor rma.mv(mods=~outcome+x-1, btt=3) (generate.R block MV-4).',
   },
   {
     rBlock: 'MV-1-t',

@@ -13,6 +13,7 @@ File names are first author and year. To add one, save it in this folder and add
 | `berkey1998.pdf` | Berkey et al. 1998, Meta-analysis of multiple outcomes by regression with random effects | 10.1002/(SICI)1097-0258(19981130)17:22<2537::AID-SIM953>3.0.CO;2-C | published results (Table II): multivariate model, meta-regression |
 | `carter2015.pdf` | Carter et al. 2015, A series of meta-analytic tests of the depletion effect | 10.1037/xge0000083 | study data (Table 1) and published results (Tables 3, 6, 7) |
 | `deeks2005.pdf` | Deeks, Macaskill & Irwig 2005, tests of publication bias in reviews of diagnostic test accuracy | 10.1016/j.jclinepi.2005.01.016 | Deeks' test |
+| `egger1997.pdf` | Egger, Davey Smith, Schneider & Minder 1997, Bias in meta-analysis detected by a simple, graphical test | 10.1136/bmj.315.7109.629 | Egger's test: formula; why its results are not in the published-results check |
 | `fisher2015.pdf` | Fisher & Tipton 2015, robumeta | arXiv:1503.02220 | published result: robust variance |
 | `francis2013.pdf` | Francis 2013, Replication, statistical consistency, and publication bias | 10.1016/j.jmp.2013.02.003 | excess significance (TES) |
 | `harbord2005.pdf` | Harbord, Egger & Sterne 2006 (online 2005), A modified test for small-study effects | 10.1002/sim.2380 | Harbord's test: formula (section 4), when not to use it |
@@ -23,7 +24,7 @@ File names are first author and year. To add one, save it in this folder and add
 | `macaskill2001.pdf` | Macaskill, Walter & Irwig 2001, A comparison of methods to detect publication bias in meta-analysis | 10.1002/sim.698 | weights of Peters' test (section 2) |
 | `normand1999.pdf` | Normand 1999, Meta-analysis: formulating, evaluating, combining, and reporting | 10.1002/(SICI)1097-0258(19990215)18:3<321::AID-SIM28>3.0.CO;2-P | published results (Tables VII, VIII, X) |
 | `peters2006.pdf` | Peters et al. 2006, Comparison of two methods to detect publication bias | 10.1001/jama.295.6.676 | Peters' test |
-| `rucker2008.pdf` | Rücker, Schwarzer & Carpenter 2008, Arcsine test for publication bias in meta-analyses with binary outcomes | 10.1002/sim.2971 | Rücker's test: formula (section 2, "AS-Egger") |
+| `rucker2008.pdf` | Rücker, Schwarzer & Carpenter 2008, Arcsine test for publication bias in meta-analyses with binary outcomes | 10.1002/sim.2971 | Rücker's tests without and with τ² (section 2, "AS-Egger" and "AS-Thompson") |
 | `simmons2017.pdf`, `simmons2017_disclosure.xlsx` | Simmons & Simonsohn 2017, Power posing: P-curving the evidence, and its disclosure table | 10.1177/0956797616658563 | published result: p-curve |
 | `simonsohn2014.pdf` | Simonsohn, Nelson & Simmons 2014, P-curve: A key to the file-drawer | 10.1037/a0033242 | p-curve |
 | `simonsohn2015.pdf` | Simonsohn, Simmons & Nelson 2015, Better P-curves | 10.1037/xge0000104 | p-curve: Stouffer's method, half curve, rule for "evidential value" |

@@ -1400,6 +1400,20 @@ BENCH[["DEEKS-1"]] <- list(
   df         = as.integer(df.residual(fit_d))
 )
 
+cat("\n## RUECKER-2. BCG (Rücker test with tau2, AS-Thompson)\n")
+# escalc() and regtest() from metafor: moment estimate of tau2, t distribution with k - 2 df.
+local({
+  as_bcg <- escalc("AS", ai = tpos, bi = tneg, ci = cpos, di = cneg, data = dat.bcg)
+  rt <- regtest(as_bcg$yi, as_bcg$vi, model = "rma", method = "DL", test = "t")
+  print(rt); print(rt$fit)
+  BENCH[["RUECKER-2"]] <<- list(
+    slope  = round(as.numeric(rt$fit$beta[2]), 6),
+    slopeP = round(as.numeric(rt$pval), 6),
+    tau2   = round(rt$fit$tau2, 8),
+    df     = as.integer(rt$dfs)
+  )
+})
+
 cat("\n## RUECKER-1. Synthetic k=4 (Rücker arcsine test)\n")
 a_r <- c(2, 15, 40, 80)
 b_r <- c(3, 10, 20, 20)
@@ -2894,7 +2908,8 @@ BENCH[["PB-synth"]]$waap <- waap_lm(c(-0.1, 0.3, 0.1, 0.9, 1.4, 0.5), c(0.04, 0.
   ## Adds a centred continuous moderator (study index 1-5, mean-centred to -2:2).
   ## mods = ~outcome + x - 1  gives 2 outcome intercepts + 1 shared slope.
   berkey98$x <- c(1, 1, 2, 2, 3, 3, 4, 4, 5, 5) - 3   # centred at study 3
-  res4 <- rma.mv(yi, V1, mods = ~outcome + x - 1,
+  ## btt = 3: test the moderator only, not the two outcome intercepts.
+  res4 <- rma.mv(yi, V1, mods = ~outcome + x - 1, btt = 3,
                  random = ~outcome | trial, struct = "CS",
                  data = berkey98, method = "REML")
   cat("=== MV-4 ===\n"); print(summary(res4))

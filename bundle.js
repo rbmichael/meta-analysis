@@ -5739,12 +5739,15 @@ var App = (() => {
       for (let kk = 0; kk < q_total; kk++) s += XOXinv[j][kk] * XOy[kk];
       crossTerm += XOy[j] * s;
     }
-    const QM = Math.max(0, crossTerm);
-    const df_QM = q_total;
-    const pQM = 1 - chiSquareCDF(QM, q_total);
+    const first = q_total > P ? P : 0;
+    const bTest = beta.slice(first);
+    const covInv = matInverse(XOXinv.slice(first).map((row) => row.slice(first)));
+    const QM = covInv ? Math.max(0, bTest.reduce((s, bi, i) => s + bi * bTest.reduce((t, bj, j) => t + covInv[i][j] * bj, 0), 0)) : NaN;
+    const df_QM = bTest.length;
+    const pQM = isFinite(QM) ? 1 - chiSquareCDF(QM, df_QM) : NaN;
     const Fstat = df_QM > 0 ? QM / df_QM : NaN;
     const pF = ciMethod === "t" && df_residual > 0 && isFinite(Fstat) ? fTailP(Fstat, df_QM, df_residual) : NaN;
-    const residOmega = Math.max(0, yOy - QM);
+    const residOmega = Math.max(0, yOy - crossTerm);
     let yVy = 0;
     const XVX = Array.from({ length: q_total }, () => new Array(q_total).fill(0));
     const XVy = new Array(q_total).fill(0);
@@ -5834,7 +5837,7 @@ var App = (() => {
       corPsi,
       tau2,
       rho_between,
-      // Omnibus Wald/F test (β = 0)
+      // Omnibus Wald/F test (moderators, or all pooled effects if there are none)
       QM,
       df_QM,
       pQM,
@@ -6206,7 +6209,9 @@ var App = (() => {
       const e = ys[i] - beta[0] - beta[1] * xs[i];
       rss += ws[i] * e * e;
     }
-    const s2 = df > 0 ? rss / df : NaN;
+    return _coefTests(beta, vcov, df > 0 ? rss / df : NaN, df);
+  }
+  function _coefTests(beta, vcov, s2, df) {
     const [interceptSE, slopeSE] = diagSE(vcov, s2);
     const interceptT = beta[0] / interceptSE;
     const slopeT = beta[1] / slopeSE;
@@ -6340,32 +6345,37 @@ var App = (() => {
     if (rankDeficient) return _pubBiasNaN(k - 2, true);
     return _wlsFinish(beta, vcov, ys, xs, ws, k - 2);
   }
+  function _arcsineEffects(studies) {
+    return studies.filter(({ a, b, c, d }) => [a, b, c, d].every((x) => isFinite(x) && x >= 0) && a + b > 0 && c + d > 0).map(({ a, b, c, d }) => ({
+      y: Math.asin(Math.sqrt(a / (a + b))) - Math.asin(Math.sqrt(c / (c + d))),
+      se: Math.sqrt(1 / (4 * (a + b)) + 1 / (4 * (c + d)))
+    }));
+  }
   function rueckerTest(studies) {
-    const valid = studies.filter((s) => {
-      const { a, b, c, d } = s;
-      if (!isFinite(a) || !isFinite(b) || !isFinite(c) || !isFinite(d)) return false;
-      if (a < 0 || b < 0 || c < 0 || d < 0) return false;
-      return a + b > 0 && c + d > 0;
-    });
-    const k = valid.length;
+    const eff = _arcsineEffects(studies);
+    const k = eff.length;
     if (k < 3) return _pubBiasNaN(k - 2);
-    const ys = [], xs = [];
-    for (const s of valid) {
-      const { a, b, c, d } = s;
-      const n1 = a + b;
-      const n2 = c + d;
-      const p1 = a / n1;
-      const p2 = c / n2;
-      const se2 = Math.sqrt(1 / (4 * n1) + 1 / (4 * n2));
-      const y = Math.asin(Math.sqrt(p1)) - Math.asin(Math.sqrt(p2));
-      ys.push(y / se2);
-      xs.push(1 / se2);
-    }
+    const ys = eff.map(({ y, se: se2 }) => y / se2);
+    const xs = eff.map(({ se: se2 }) => 1 / se2);
     const X2 = xs.map((x) => [1, x]);
     const ws = xs.map(() => 1);
     const { beta, vcov, rankDeficient } = wls(X2, ys, ws);
     if (rankDeficient) return _pubBiasNaN(k - 2, true);
     return _wlsFinish(beta, vcov, ys, xs, ws, k - 2);
+  }
+  function rueckerTau2Test(studies) {
+    const eff = _arcsineEffects(studies);
+    const k = eff.length;
+    const none = (singular) => ({ ..._pubBiasNaN(k - 2, singular), tau2: NaN });
+    if (k < 3) return none(false);
+    const ys = eff.map((e) => e.y);
+    const vs = eff.map((e) => e.se ** 2);
+    const X2 = eff.map((e) => [1, e.se]);
+    if (wls(X2, ys, vs.map((v) => 1 / v)).rankDeficient) return none(true);
+    const { tau2 } = tau2_metaReg(ys, vs, X2, "DL");
+    const { beta, vcov, rankDeficient } = wls(X2, ys, vs.map((v) => 1 / (v + tau2)));
+    if (rankDeficient) return none(true);
+    return { ..._coefTests(beta, vcov, 1, k - 2), tau2 };
   }
   function failSafeN(studies, alpha = 0.05, trivial = 0.1, direction = "positive") {
     const valid = validStudies(studies);
@@ -6533,6 +6543,7 @@ var App = (() => {
   var init_pubbias = __esm({
     "js/stats/pubbias.js"() {
       init_analysis();
+      init_regression();
       init_linalg();
       init_utils();
       init_constants();
@@ -10412,6 +10423,7 @@ var App = (() => {
       peters,
       deeks,
       ruecker,
+      rueckerTau2,
       hc,
       useTF,
       tf,
@@ -10437,7 +10449,8 @@ var App = (() => {
         ["Harbord", "intercept", harbord],
         ["Peters", "slope", peters],
         ["Deeks", "slope", deeks],
-        ["R\xFCcker", "intercept", ruecker]
+        ["R\xFCcker, AS-Egger", "intercept", ruecker],
+        ["R\xFCcker with \u03C4\xB2, AS-Thompson", "slope", rueckerTau2]
       ].map(([name, coef, r]) => [`${name} (${coef})`, na(r?.[coef]), naP(r?.[coef + "P"])]),
       tes && isFinite(tes.p) ? ["TES (exact test)", `O = ${tes.O}, E = ${fmt(tes.E)}`, naP(tes.p)] : ["TES (test of excess significance)", "\u2014", "NA"],
       waap && isFinite(waap.estimate) ? [
@@ -10457,7 +10470,7 @@ var App = (() => {
       `Fail-safe N (Orwin, trivial=${fsnTrivial2}, dir=${fsnDirection2}): ${isFinite(fsn?.orwin) ? Math.round(fsn.orwin) : "\u2014"}`,
       `Trim\u202F&\u202FFill: ${useTF ? "ON" : "OFF"}${tf?.length > 0 ? ` (${tf.length} filled)` : ""}`
     ].join("  \xB7  ");
-    const note = `FAT = funnel asymmetry test; PET = precision-effect test; PEESE = precision-effect estimate with standard error (Stanley & Doucouliagos, 2014); \u2713 = PEESE preferred (PET one-sided p < .10). Harbord, Peters, Deeks, and R\xFCcker are variants of the Egger test for 2\xD72 tables; Peters and Deeks regress on a function of sample size, so there the slope measures bias; TES = test of excess significance; O and E = observed and expected number of significant studies, E from the fixed-effect estimate and \u03C4\xB2, one-sided <em>p</em>; WAAP-WLS = weighted average of adequately powered studies; statistic is bias-corrected effect estimate [${ciLevel}% CI], unrestricted WLS; Henmi-Copas = bias-robust CI centred on FE estimate (DL \u03C4\xB2). NA = fewer than 3 eligible studies or missing cell counts.`;
+    const note = `FAT = funnel asymmetry test; PET = precision-effect test; PEESE = precision-effect estimate with standard error (Stanley & Doucouliagos, 2014); \u2713 = PEESE preferred (PET one-sided p < .10). Harbord, Peters, Deeks, and R\xFCcker are variants of the Egger test for 2\xD72 tables; Peters and Deeks regress on a function of sample size, so there the slope measures bias; R\xFCcker with \u03C4\xB2 allows for effects that vary between studies, and its slope corresponds to the intercept of AS-Egger; TES = test of excess significance; O and E = observed and expected number of significant studies, E from the fixed-effect estimate and \u03C4\xB2, one-sided <em>p</em>; WAAP-WLS = weighted average of adequately powered studies; statistic is bias-corrected effect estimate [${ciLevel}% CI], unrestricted WLS; Henmi-Copas = bias-robust CI centred on FE estimate (DL \u03C4\xB2). NA = fewer than 3 eligible studies or missing cell counts.`;
     return { headers: ["Test", "Statistic", "<em>p</em>"], rows, note, fsnLine };
   }
   function pCurveData(pcurve) {
@@ -11028,6 +11041,10 @@ var App = (() => {
     const ciNote = dist === "t" ? `, t-dist (df = ${df})` : "";
     return { title: `Pooled effect estimates per outcome (${method}, \u03A8 = ${struct}${ciNote})`, headers, rows, convergence: convergenceBadge(res.convergence) };
   }
+  function mvBoundaryNote(res) {
+    const ids = res.outcomeIds.filter((_, o) => res.tau2[o] < 1e-6).map(String);
+    return ids.length ? `\u03C4\xB2 \u2248 0 for ${ids.join(", ")} \u2014 estimate is at the boundary; no detectable between-study heterogeneity for these outcomes.` : "";
+  }
   function mvHeterogeneityData(res) {
     const { tau2, I2, rho_between, outcomeIds, struct } = res;
     const headers = struct === "CS" ? ["Outcome", "\u03C4\xB2", "<em>I</em>\xB2", "\u03C1 (between)"] : ["Outcome", "\u03C4\xB2", "<em>I</em>\xB2"];
@@ -11040,7 +11057,18 @@ var App = (() => {
       if (struct === "CS") cells.push(fmt(rho_between ?? 0, 4));
       return cells;
     });
-    return { title: "Between-study heterogeneity", headers, rows };
+    return { title: "Between-study heterogeneity", headers, rows, note: mvBoundaryNote(res) };
+  }
+  function mvMatrixData(res, matrix, title, d) {
+    if (res.struct !== "UN" || !matrix) return null;
+    const ids = res.outcomeIds.map(String);
+    return { title, headers: ["Outcome", ...ids], rows: matrix.map((row, i) => [ids[i], ...row.map((v) => fmt(v, d))]) };
+  }
+  function mvCovarianceData(res) {
+    return mvMatrixData(res, res.Psi, "Between-study covariance matrix \u03A8 (unstructured)", 5);
+  }
+  function mvCorrelationData(res) {
+    return mvMatrixData(res, res.corPsi, "Between-study correlations \u03C1", 4);
   }
   function mvTestsData(res) {
     const { QM, df_QM, pQM, QE, df_QE, pQE, Fstat, pF, beta, P, dist = "z", df } = res;
@@ -11049,9 +11077,9 @@ var App = (() => {
     const headers = useFtest ? ["Test", "Statistic", "<em>df</em>", "<em>p</em>"] : ["Test", "\u03C7\xB2", "<em>df</em>", "<em>p</em>"];
     const rows = [
       ...hasMods && isFinite(QM) ? [
-        useFtest ? [`Omnibus test of moderators (Q<sub>M</sub>)`, `F = ${fmt(Fstat, 3)}`, `${df_QM}, ${df}`, fmtP_APA(pF)] : [`Omnibus test of moderators (Q<sub>M</sub>)`, fmt(QM, 3), String(df_QM), fmtP_APA(pQM)]
+        useFtest ? [`Omnibus test of moderators (<em>Q</em>M)`, `F = ${fmt(Fstat, 3)}`, `${df_QM}, ${df}`, fmtP_APA(pF)] : [`Omnibus test of moderators (<em>Q</em>M)`, fmt(QM, 3), String(df_QM), fmtP_APA(pQM)]
       ] : [],
-      useFtest ? [`Residual heterogeneity (Q<sub>E</sub>)`, `\u03C7\xB2 = ${fmt(QE, 3)}`, String(df_QE), fmtP_APA(pQE)] : [`Residual heterogeneity (Q<sub>E</sub>)`, fmt(QE, 3), String(df_QE), fmtP_APA(pQE)]
+      useFtest ? [`Residual heterogeneity (<em>Q</em>E)`, `\u03C7\xB2 = ${fmt(QE, 3)}`, String(df_QE), fmtP_APA(pQE)] : [`Residual heterogeneity (<em>Q</em>E)`, fmt(QE, 3), String(df_QE), fmtP_APA(pQE)]
     ];
     return { title: "Hypothesis tests", headers, rows };
   }
@@ -11075,10 +11103,20 @@ var App = (() => {
     });
     return { title: "Meta-regression coefficients", headers, rows };
   }
-  function mvFitLine(res) {
+  function mvTables(res, alpha = 0.05) {
+    return [
+      mvPooledData(res, alpha),
+      mvModeratorData(res, alpha),
+      mvHeterogeneityData(res),
+      mvCovarianceData(res),
+      mvCorrelationData(res),
+      mvTestsData(res)
+    ].filter(Boolean);
+  }
+  function mvFitLine(res, rho) {
     const { k, n, P, logLik: logLik2, AIC, BIC, AICc, method, struct, ciMethod = "normal", slopes = "separate", beta } = res;
     const hasMods = beta.length > P;
-    return `k = ${k} \xB7 n = ${n} obs \xB7 P = ${P} outcomes | log-lik = ${fmt(logLik2, 4)} \xB7 AIC = ${fmt(AIC, 2)} \xB7 BIC = ${fmt(BIC, 2)}` + (isFinite(AICc) ? ` \xB7 AICc = ${fmt(AICc, 2)}` : "") + ` | ${method}, \u03A8 = ${struct}, CI = ${ciMethod === "t" ? "t-dist" : "normal"}` + (hasMods ? ` \xB7 slopes = ${slopes}` : "");
+    return `k = ${k} \xB7 n = ${n} obs \xB7 P = ${P} outcomes | log-lik = ${fmt(logLik2, 4)} \xB7 AIC = ${fmt(AIC, 2)} \xB7 BIC = ${fmt(BIC, 2)}` + (isFinite(AICc) ? ` \xB7 AICc = ${fmt(AICc, 2)}` : "") + ` | ${method}, \u03A8 = ${struct}, CI = ${ciMethod === "t" ? "t-dist" : "normal"}` + (hasMods ? ` \xB7 slopes = ${slopes}` : "") + (isFinite(rho) ? ` | assumed within-study correlation \u03C1 = ${rho}` : "");
   }
   function mvStudyData(rows, alpha = 0.05) {
     if (!rows || !rows.length) return null;
@@ -11700,6 +11738,7 @@ var App = (() => {
     const peters = petersTest(studies);
     const deeks = deeksTest(studies);
     const ruecker = rueckerTest(studies);
+    const rueckerTau2 = rueckerTau2Test(studies);
     const hc = henmiCopas(studies, alpha);
     let selResult = null;
     if (modSpec.length === 0 && scaleModSpec.length === 0) {
@@ -11733,6 +11772,7 @@ var App = (() => {
       peters,
       deeks,
       ruecker,
+      rueckerTau2,
       hc,
       selResult
     };
@@ -11791,6 +11831,7 @@ var App = (() => {
         peters: null,
         deeks: null,
         ruecker: null,
+        rueckerTau2: null,
         hc: null,
         selResult: null,
         influence: [],
@@ -11867,6 +11908,7 @@ var App = (() => {
       peters,
       deeks,
       ruecker,
+      rueckerTau2,
       hc,
       selResult,
       influence,
@@ -11929,6 +11971,7 @@ var App = (() => {
       peters,
       deeks,
       ruecker,
+      rueckerTau2,
       hc,
       baujatResult,
       influence,
@@ -12022,6 +12065,7 @@ ${noteBlock}`;
       peters,
       deeks,
       ruecker,
+      rueckerTau2,
       useTF,
       tf,
       puniform,
@@ -12063,11 +12107,12 @@ ${noteBlock}`;
     add("I2");
     if (egger && isFinite(egger.p)) add("EGGER");
     if (begg && isFinite(begg.p)) add("BEGG");
-    if (fatpet && isFinite(fatpet.p)) add("FATPET");
+    if (fatpet && isFinite(fatpet.slopeP)) add("FATPET");
     if (harbord && isFinite(harbord.interceptP)) add("HARBORD");
     if (peters && isFinite(peters.interceptP)) add("PETERS");
     if (deeks && isFinite(deeks.interceptP)) add("DEEKS");
     if (ruecker && isFinite(ruecker.interceptP)) add("RUECKER");
+    if (rueckerTau2 && isFinite(rueckerTau2.slopeP)) add("THOMPSON_SHARP");
     if (fsn && isFinite(fsn.rosenthal)) add("FSN_R");
     if (fsn && isFinite(fsn.orwin)) add("FSN_O");
     if (args.tes && isFinite(args.tes.p)) {
@@ -12847,6 +12892,7 @@ ${noteBlock}`;
         PETERS: `Peters, J. L., Sutton, A. J., Jones, D. R., Abrams, K. R., &amp; Rushton, L. (2006). Comparison of two methods to detect publication bias in meta-analysis. <em>JAMA</em>, <em>295</em>(6), 676\u2013680. <a href="https://doi.org/10.1001/jama.295.6.676">https://doi.org/10.1001/jama.295.6.676</a>`,
         DEEKS: `Deeks, J. J., Macaskill, P., &amp; Irwig, L. (2005). The performance of tests of publication bias and other sample size effects in systematic reviews of diagnostic test accuracy was assessed. <em>Journal of Clinical Epidemiology</em>, <em>58</em>(9), 882\u2013893. <a href="https://doi.org/10.1016/j.jclinepi.2005.01.016">https://doi.org/10.1016/j.jclinepi.2005.01.016</a>`,
         RUECKER: `R\xFCcker, G., Schwarzer, G., &amp; Carpenter, J. (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. <em>Statistics in Medicine</em>, <em>27</em>(5), 746\u2013763. <a href="https://doi.org/10.1002/sim.2971">https://doi.org/10.1002/sim.2971</a>`,
+        THOMPSON_SHARP: `Thompson, S. G., &amp; Sharp, S. J. (1999). Explaining heterogeneity in meta-analysis: A comparison of methods. <em>Statistics in Medicine</em>, <em>18</em>(20), 2693\u20132708. <a href="https://doi.org/10.1002/(SICI)1097-0258(19991030)18:20&lt;2693::AID-SIM235&gt;3.0.CO;2-V">https://doi.org/10.1002/(SICI)1097-0258(19991030)18:20&lt;2693::AID-SIM235&gt;3.0.CO;2-V</a>`,
         HC: `Henmi, M., &amp; Copas, J. B. (2010). Confidence intervals for random effects meta-analysis and robustness to publication bias. <em>Statistics in Medicine</em>, <em>29</em>(29), 2969\u20132983. <a href="https://doi.org/10.1002/sim.4029">https://doi.org/10.1002/sim.4029</a>`,
         // ── Meta-regression ───────────────────────────────────────────────────────
         MREG: `Thompson, S. G., &amp; Sharp, S. J. (1999). Explaining heterogeneity in meta-analysis: A comparison of methods. <em>Statistics in Medicine</em>, <em>18</em>(20), 2693\u20132708.`,
@@ -13944,27 +13990,10 @@ ${linkRels}
     }
     return zip.generateAsync({ type: "blob" });
   }
-  async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 3 }) {
-    const { outcomeIds, k, P, method, struct, convergence } = res;
+  async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 3, forestSVGs = [], rho, messages = [] }) {
+    const { k, P, method, struct, warnings: engineWarnings = [] } = res;
     const toDocxRows = (dataRows) => dataRows.map((r) => r.map((c) => richRuns(c)));
-    const forestSVGStrings = (() => {
-      const combined = document.getElementById("mvForestPlotCombined");
-      const combinedBlock = document.getElementById("mvForestCombinedBlock");
-      if (combinedBlock && combinedBlock.style.display !== "none" && combined) {
-        const s = serializeSVG(combined);
-        return s ? [s] : [];
-      }
-      const result = [];
-      for (let o = 0; o < outcomeIds.length; o++) {
-        const el = document.getElementById(`mvForestPlot-${o}`);
-        if (el) {
-          const s = serializeSVG(el);
-          if (s) result.push(s);
-        }
-      }
-      return result;
-    })();
-    const pngResults = await Promise.all(forestSVGStrings.map((s) => svgStringToPng(s, exportScale)));
+    const pngResults = await Promise.all(forestSVGs.map((s) => svgStringToPng(s, exportScale)));
     let imgCounter = 0;
     const forestImgs = pngResults.map((png) => {
       if (!png || !png.blob) return null;
@@ -13974,14 +14003,11 @@ ${linkRels}
     let _tblN = 0, _figN = 0;
     const nextTable = () => ++_tblN;
     const nextFigure = () => ++_figN;
-    const pooledD = mvPooledData(res, alpha);
-    const hetD = mvHeterogeneityData(res);
-    const testD = mvTestsData(res);
-    const modD = mvModeratorData(res, alpha);
+    const tableChunks = (d) => [...apaTableDocx(nextTable(), d.title, d.headers, toDocxRows(d.rows), d.note), para("")];
+    const resultChunks = mvTables(res, alpha).flatMap(tableChunks);
     const studyD = mvStudyData(rows, alpha);
-    const fitText = mvFitLine(res);
-    const modChunks = modD ? [...apaTableDocx(nextTable(), modD.title, modD.headers, toDocxRows(modD.rows)), para("")] : [];
-    const studyChunks = studyD ? [...apaTableDocx(nextTable(), studyD.title, studyD.headers, toDocxRows(studyD.rows)), para("")] : [];
+    const studyChunks = studyD ? tableChunks(studyD) : [];
+    const forestChunks = forestImgs.length ? [...apaFigureDocx(nextFigure(), "Forest plot of multivariate meta-analysis results", forestImgs, ""), para("")] : [];
     const robSVGStrings = (() => {
       const result = [];
       ["robTrafficLight", "robSummary"].forEach((id) => {
@@ -14020,19 +14046,13 @@ ${linkRels}
     const bodyChunks = [
       para(bold("Multivariate Meta-Analysis Report"), "Heading1"),
       paraText(`Generated ${(/* @__PURE__ */ new Date()).toLocaleDateString()} \xB7 k = ${k} studies, P = ${P} outcomes \xB7 ${method}, \u03A8 = ${struct}`, "APANote"),
-      ...convWarnPara(pooledD.convergence),
+      ...convWarnPara(convergenceBadge(res.convergence)),
+      ...[...messages, ...engineWarnings].map((w) => paraText(`\u26A0 ${w}`)),
       para(""),
-      ...apaTableDocx(nextTable(), pooledD.title, pooledD.headers, toDocxRows(pooledD.rows)),
+      ...resultChunks,
+      paraText(mvFitLine(res, rho), "APANote"),
       para(""),
-      ...apaTableDocx(nextTable(), hetD.title, hetD.headers, toDocxRows(hetD.rows)),
-      para(""),
-      ...apaTableDocx(nextTable(), testD.title, testD.headers, toDocxRows(testD.rows)),
-      para(""),
-      ...modChunks,
-      paraText(fitText, "APANote"),
-      para(""),
-      ...forestImgs.flatMap((img) => apaFigureDocx(nextFigure(), "Forest plot of multivariate meta-analysis results", [img], "")),
-      para(""),
+      ...forestChunks,
       ...studyChunks,
       ...robChunks,
       ...refChunks
@@ -14135,7 +14155,12 @@ ${linkRels}
       }
       case "mvHeterogeneity": {
         const d = mvHeterogeneityData(mvRes);
-        return apaTableDocx(++_n, d.title, d.headers, toDocxRows(d.rows)).join("");
+        return apaTableDocx(++_n, d.title, d.headers, toDocxRows(d.rows), d.note).join("");
+      }
+      case "mvCovariance":
+      case "mvCorrelation": {
+        const d = sectionName === "mvCovariance" ? mvCovarianceData(mvRes) : mvCorrelationData(mvRes);
+        return d ? apaTableDocx(++_n, d.title, d.headers, toDocxRows(d.rows)).join("") : "";
       }
       case "mvTests": {
         const d = mvTestsData(mvRes);
@@ -14570,8 +14595,12 @@ Power is averaged over the estimated distribution of true effects, N(\u03BC\u030
           title: "Deeks' Test",
           body: "Funnel-plot asymmetry test for meta-analyses of diagnostic accuracy studies, proposed by Deeks et al. (2005, J Clin Epidemiol 58:882-893). Uses the effective sample size ESS_i = 4(a+c)(b+d)/N (twice the harmonic mean of diseased and non-diseased group sizes) as the precision surrogate. Regresses log(DOR_i) on 1/\u221AESS_i using weighted regression with weights ESS_i; a significant slope indicates asymmetry. Requires raw 2\xD72 counts. If any study has a zero cell, 0.5 is added to all cells of all studies to calculate the DOR, as in the paper. Designed specifically for diagnostic ORs \u2014 not appropriate for therapeutic OR/RR studies."
         },
+        "bias.rueckertau2": {
+          title: "R\xFCcker's Test with \u03C4\xB2 (AS-Thompson)",
+          body: "R\xFCcker's arcsine test with an extra term, \u03C4\xB2, for effects that vary between studies (R\xFCcker et al. 2008, Stat Med 27:746\u2013763). Regresses the arcsine risk difference y_i on se_i with weights 1/(se_i\xB2 + \u03C4\xB2) and tests the slope, using a t distribution with k \u2212 2 df. \u03C4\xB2 is the moment estimator of Thompson & Sharp (1999). The authors prefer it to AS-Egger when effects vary, because AS-Egger then finds asymmetry too often. With few studies and no heterogeneity it is too cautious and can miss bias. Requires raw 2\xD72 cell counts."
+        },
         "bias.ruecker": {
-          title: "R\xFCcker's Test",
+          title: "R\xFCcker's Test (AS-Egger)",
           body: "Arcsine-based Egger test for binary outcomes proposed by R\xFCcker et al. (2008, Stat Med 27:746\u2013763). Applies the variance-stabilising arcsine transformation: y_i = asin(\u221Ap1) \u2212 asin(\u221Ap2) with se_i = \u221A(1/(4n1) + 1/(4n2)), then regresses the standardised statistic z_i = y_i/se_i on precision 1/se_i using OLS. Because the arcsine risk difference and its SE depend on different aspects of the data than the log-OR, this test has better-controlled Type I error than Egger for binary outcomes. Studies with zero group sizes (n1 = 0 or n2 = 0) are skipped; zero cells within a group (p = 0 or p = 1) are allowed. Requires raw 2\xD72 cell counts."
         },
         // ------------------------------------------------------------------ //
@@ -16397,25 +16426,34 @@ transformation to risk proportions, then runs OLS regression:</p>
 <p>H\u2080: \u03B1 = 0. Has better-controlled Type I error than Egger for binary outcomes
 because the arcsine risk difference and its SE depend on different aspects
 of the data than the log-OR. Requires raw 2\xD72 counts. Trials without events are included. This is the paper's
-\u201CAS-Egger\u201D test; its authors prefer a variant with a \u03C4\xB2 term when effects vary between studies, which this app does not have.</p>
+\u201CAS-Egger\u201D test.</p>
+<p><strong>With \u03C4\xB2 (\u201CAS-Thompson\u201D):</strong> the same effects, with a term for effects that vary between studies:</p>
+<p style="margin-left:1em"><code>y<sub>i</sub> = \u03B1 + \u03B2\xB7se<sub>i</sub> + \u03B5<sub>i</sub>, &nbsp;weights 1/(se<sub>i</sub>\xB2 + \u03C4\xB2)</code></p>
+<p>H\u2080: \u03B2 = 0, with a t distribution (k \u2212 2 df). \u03C4\xB2 is the moment estimator of Thompson &amp; Sharp (1999). The slope \u03B2
+corresponds to the intercept \u03B1 of AS-Egger. The authors prefer this version when effects vary, because AS-Egger then
+finds asymmetry too often. Without heterogeneity it is too cautious, mostly with few studies. The two can differ a lot,
+so choose one before looking at the results. Matches <code>regtest(model = "rma", method = "DL", test = "t")</code> in
+metafor with arcsine effects, and <code>metabias(method.bias = "Thompson")</code> in the R package meta.</p>
 
 <h4>Choosing a test</h4>
 <ul>
   <li><strong>Therapeutic OR/RR studies:</strong> Harbord or Peters (both outperform Egger)</li>
   <li><strong>Diagnostic accuracy (DOR) studies:</strong> Deeks</li>
-  <li><strong>General binary outcome, any scale:</strong> R\xFCcker</li>
+  <li><strong>General binary outcome, any scale:</strong> R\xFCcker; with \u03C4\xB2 if effects vary between studies</li>
   <li><strong>Cohort studies with very unequal groups:</strong> Egger, if effects are modest and events many; not Harbord</li>
   <li><strong>Non-binary effect types:</strong> Egger or FAT-PET</li>
 </ul>
-<p>With considerable heterogeneity none of these tests works well: they find asymmetry too often. Look for the reasons
+<p>With considerable heterogeneity most of these tests find asymmetry too often; R\xFCcker's test with \u03C4\xB2 holds up best in its
+authors' simulations. Still look for the reasons
 the results differ instead (Harbord et al., 2006).</p>
 <p>All tests require k \u2265 3 valid studies with the necessary cell or sample-size
-data. Harbord's and R\xFCcker's tests are on the intercept, Peters' and Deeks' on the slope.</p>`,
+data. Harbord's test and R\xFCcker's AS-Egger are on the intercept; Peters', Deeks' and AS-Thompson on the slope.</p>`,
               citations: [
                 "Harbord, R. M., Egger, M., & Sterne, J. A. C. (2006). A modified test for small-study effects in meta-analyses of controlled trials with binary endpoints. <em>Statistics in Medicine, 25</em>(20), 3443\u20133457.",
                 "Peters, J. L., Sutton, A. J., Jones, D. R., Abrams, K. R., & Rushton, L. (2006). Comparison of two methods to detect publication bias in meta-analysis. <em>JAMA, 295</em>(6), 676\u2013680.",
                 "Deeks, J. J., Macaskill, P., & Irwig, L. (2005). The performance of tests of publication bias and other sample size effects in systematic reviews of diagnostic test accuracy was assessed. <em>Journal of Clinical Epidemiology, 58</em>(9), 882\u2013893.",
-                "R\xFCcker, G., Schwarzer, G., & Carpenter, J. (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. <em>Statistics in Medicine, 27</em>(5), 746\u2013763."
+                "R\xFCcker, G., Schwarzer, G., & Carpenter, J. (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. <em>Statistics in Medicine, 27</em>(5), 746\u2013763.",
+                "Thompson, S. G., & Sharp, S. J. (1999). Explaining heterogeneity in meta-analysis: A comparison of methods. <em>Statistics in Medicine, 18</em>(20), 2693\u20132708."
               ]
             },
             {
@@ -18189,8 +18227,10 @@ common slopes (one \u03B2 per moderator, shared across all outcomes) or separate
     for fixed effects. df = n \u2212 q (n = observations, q = fixed-effect parameters).</li>
   <li><strong>I\xB2</strong> \u2014 per-outcome I\xB2: \u03C4\xB2_j / (\u03C4\xB2_j + median v_ij), generalising
     Higgins' I\xB2 to the multivariate setting (Cheung, 2014).</li>
-  <li><strong>Q<sub>M</sub></strong> \u2014 omnibus Wald test of \u03B2 = 0; \u03C7\xB2(q) where q is the
-    number of fixed-effect parameters. Shown only when moderators are present.</li>
+  <li><strong>Q<sub>M</sub></strong> \u2014 omnibus Wald test that all moderator coefficients are 0;
+    \u03C7\xB2(m), where m is their number. The pooled effects are not part of the test. Shown only when moderators are present.
+    Matches <code>anova(res, btt = ...)</code> in metafor with the moderator coefficients; the Q<sub>M</sub> that
+    <code>rma.mv()</code> prints for a model without an intercept also tests the pooled effects.</li>
   <li><strong>AIC, BIC, AICc</strong> \u2014 count the fixed effects and the parameters of \u03A8, as in metafor. With
     REML they can only be compared between models with the same fixed effects. A correlation between two outcomes
     that no study reports together cannot be estimated; it is shown as \u2014 and not counted.</li>
@@ -18206,7 +18246,7 @@ confidence intervals and p-values are computed for the pooled effects.</p>
   <li><strong>t-distribution:</strong> Uses a t-critical value with df = n \u2212 q (n = total
     observations, q = number of fixed-effect parameters) for both CIs and individual
     coefficient p-values. The omnibus Q<sub>M</sub> Wald statistic is divided by its
-    degrees of freedom and referred to an F(q, df) distribution. More conservative
+    degrees of freedom m and referred to an F(m, df) distribution. More conservative
     than the z-test; recommended when the number of studies is small. Matches
     <code>rma.mv(test = "t")</code> in metafor.</li>
 </ul>
@@ -18316,6 +18356,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         "bias.peters": "guide-binary-bias",
         "bias.deeks": "guide-binary-bias",
         "bias.ruecker": "guide-binary-bias",
+        "bias.rueckertau2": "guide-binary-bias",
         "cumorder.input": "guide-cumulative",
         "cumorder.precision_desc": "guide-cumulative",
         "cumorder.precision_asc": "guide-cumulative",
@@ -21226,6 +21267,31 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           },
           citation: "Synthetic 2\xD72 tables, R-verified (base R lm(), generate.R block RUECKER-1). R\xFCcker: OLS of arcsine z on 1/se (uniform weights)."
         },
+        // Rücker's test with τ² (AS-Thompson): metafor escalc("AS") + regtest(model = "rma", method = "DL", test = "t")
+        {
+          rBlock: "RUECKER-2",
+          name: "BCG Vaccine \u2013 R\xFCcker with \u03C4\xB2 (k=13)",
+          type: "OR",
+          data: [
+            { label: "Aronson 1948", a: 4, b: 119, c: 11, d: 128 },
+            { label: "Ferguson & Simes 1949", a: 6, b: 300, c: 29, d: 274 },
+            { label: "Rosenthal 1960", a: 3, b: 228, c: 11, d: 209 },
+            { label: "Hart & Sutherland 1977", a: 62, b: 13536, c: 248, d: 12619 },
+            { label: "Frimodt-Moller 1973", a: 33, b: 5036, c: 47, d: 5761 },
+            { label: "Stein & Aronson 1953", a: 180, b: 1361, c: 372, d: 1079 },
+            { label: "Vandiviere 1973", a: 8, b: 2537, c: 10, d: 619 },
+            { label: "TPT Madras 1980", a: 505, b: 87886, c: 499, d: 87892 },
+            { label: "Coetzee & Berjak 1968", a: 29, b: 7470, c: 45, d: 7232 },
+            { label: "Rosenthal 1961", a: 17, b: 1699, c: 65, d: 1600 },
+            { label: "Comstock 1974", a: 186, b: 50448, c: 141, d: 27197 },
+            { label: "Comstock & Webster 1969", a: 5, b: 2493, c: 3, d: 2338 },
+            { label: "Comstock 1976", a: 27, b: 16886, c: 29, d: 17825 }
+          ],
+          tests: {
+            rueckerTau2: { slope: -3.07741, slopeP: 1598e-6, tau2: 70802e-8, df: 11 }
+          },
+          citation: "Colditz et al. (1994), R-verified (metafor regtest(), generate.R block RUECKER-2)."
+        },
         // ----------------------------------------------------------------
         // BCG Vaccine — Orwin fail-safe N with non-default trivial threshold
         // Same 13-study dataset as PUB_BIAS_BENCHMARKS[0].
@@ -23089,15 +23155,16 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             // PD intercept, AL intercept, x slope
             se: [0.07056262, 0.06694841, 0.02436396],
             tau2: 0.01666401,
-            QM: 30.24515956,
-            df_QM: 3,
-            pQM: 1264e-9,
+            QM: 3.48583161,
+            df_QM: 1,
+            pQM: 0.06189625,
+            // moderator only (btt = 3)
             QE: 38.99416093,
             df_QE: 7,
             pQE: 185e-8,
             logLik: 4.48699427
           },
-          citation: "Berkey98 + centred study-index moderator, common slopes. Verified against metafor rma.mv(mods=~outcome+x-1) (generate.R block MV-4)."
+          citation: "Berkey98 + centred study-index moderator, common slopes. Verified against metafor rma.mv(mods=~outcome+x-1, btt=3) (generate.R block MV-4)."
         },
         {
           rBlock: "MV-1-t",
@@ -24174,6 +24241,100 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     }
   });
 
+  // js/tests/fixtures/fixture_mv_unstructured.mjs
+  var fixture_mv_unstructured_default;
+  var init_fixture_mv_unstructured = __esm({
+    "js/tests/fixtures/fixture_mv_unstructured.mjs"() {
+      fixture_mv_unstructured_default = {
+        name: "Multivariate MA \u2014 Berkey98 (UN, REML, rho=0.5)",
+        mode: "mv",
+        rawData: [
+          { yi: -0.3, vi: 75e-4, study_id: "Pihlstrom", outcome_id: "AL" },
+          { yi: -0.6, vi: 57e-4, study_id: "Pihlstrom", outcome_id: "PD" },
+          { yi: 0.1, vi: 58e-4, study_id: "Zinney", outcome_id: "AL" },
+          { yi: -0.15, vi: 48e-4, study_id: "Zinney", outcome_id: "PD" },
+          { yi: 0.4, vi: 0.0147, study_id: "Morrison", outcome_id: "AL" },
+          { yi: -0.32, vi: 91e-4, study_id: "Morrison", outcome_id: "PD" },
+          { yi: 0.32, vi: 0.0141, study_id: "Knowles", outcome_id: "AL" },
+          { yi: -0.39, vi: 69e-4, study_id: "Knowles", outcome_id: "PD" },
+          { yi: -0.29, vi: 91e-4, study_id: "Ramfjord", outcome_id: "AL" },
+          { yi: -0.88, vi: 62e-4, study_id: "Ramfjord", outcome_id: "PD" }
+        ],
+        mvOpts: { struct: "UN", method: "REML", rho: 0.5 },
+        expected: [
+          { section: "mvPooled", path: "beta.0", label: "AL pooled beta", d: 4 },
+          { section: "mvHeterogeneity", path: "tau2.1", label: "PD tau2", d: 5 },
+          { section: "mvCovariance", path: "Psi.0.0", label: "covariance matrix, AL", d: 5 },
+          { section: "mvCovariance", path: "Psi.0.1", label: "covariance matrix, AL\u2013PD", d: 5 },
+          { section: "mvCovariance", path: "Psi.1.1", label: "covariance matrix, PD", d: 5 },
+          { section: "mvCorrelation", path: "corPsi.0.1", label: "correlation matrix, AL\u2013PD", d: 4 },
+          { section: "mvTests", path: "QE", label: "QE residual", d: 3 }
+        ]
+      };
+    }
+  });
+
+  // js/tests/fixtures/fixture_binary_bias.mjs
+  var fixture_binary_bias_default;
+  var init_fixture_binary_bias = __esm({
+    "js/tests/fixtures/fixture_binary_bias.mjs"() {
+      fixture_binary_bias_default = {
+        name: "Bias tests for 2\xD72 tables \u2014 BCG (OR)",
+        rawData: [
+          { label: "Aronson 1948", a: 4, b: 119, c: 11, d: 128 },
+          { label: "Ferguson & Simes 1949", a: 6, b: 300, c: 29, d: 274 },
+          { label: "Rosenthal 1960", a: 3, b: 228, c: 11, d: 209 },
+          { label: "Hart & Sutherland 1977", a: 62, b: 13536, c: 248, d: 12619 },
+          { label: "Frimodt-Moller 1973", a: 33, b: 5036, c: 47, d: 5761 },
+          { label: "Stein & Aronson 1953", a: 180, b: 1361, c: 372, d: 1079 },
+          { label: "Vandiviere 1973", a: 8, b: 2537, c: 10, d: 619 },
+          { label: "TPT Madras 1980", a: 505, b: 87886, c: 499, d: 87892 },
+          { label: "Coetzee & Berjak 1968", a: 29, b: 7470, c: 45, d: 7232 },
+          { label: "Rosenthal 1961", a: 17, b: 1699, c: 65, d: 1600 },
+          { label: "Comstock 1974", a: 186, b: 50448, c: 141, d: 27197 },
+          { label: "Comstock & Webster 1969", a: 5, b: 2493, c: 3, d: 2338 },
+          { label: "Comstock 1976", a: 27, b: 16886, c: 29, d: 17825 }
+        ],
+        type: "OR",
+        opts: {
+          method: "REML",
+          ciMethod: "normal",
+          alpha: 0.05,
+          useTF: false,
+          tfEstimator: "L0",
+          useTFAdjusted: false,
+          isMHorPeto: false,
+          hasClusters: false,
+          rveRho: 0.8,
+          rveMode: "corr",
+          threeLevelMethod: "REML",
+          modSpec: [],
+          scaleModSpec: [],
+          interactionSpec: [],
+          cumulativeOrder: "input",
+          selModeVal: "mle",
+          selPreset: "b5",
+          selWeightFn: "vevea-hedges",
+          selSides: 2,
+          selCuts: [0.025, 0.1, 0.25, 0.5, 1],
+          bayesMu0: 0,
+          bayesSigmaMu: 1,
+          bayesSigmaTau: 0.5,
+          fsnTrivial: 0.1,
+          fsnDirection: "auto"
+        },
+        reportSettings: { ciLevel: "95" },
+        expected: [
+          { section: "pubBias", path: "harbord.intercept", label: "Harbord" },
+          { section: "pubBias", path: "peters.slope", label: "Peters" },
+          { section: "pubBias", path: "deeks.slope", label: "Deeks" },
+          { section: "pubBias", path: "ruecker.intercept", label: "R\xFCcker, AS-Egger" },
+          { section: "pubBias", path: "rueckerTau2.slope", label: "R\xFCcker with \u03C4\xB2, AS-Thompson" }
+        ]
+      };
+    }
+  });
+
   // js/tests/tests.js
   var tests_exports = {};
   __export(tests_exports, {
@@ -24803,6 +24964,17 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       bchk("interceptP = 0.1156", r.interceptP, 0.1156, 1e-4);
       bchk("slope = 0.6562", r.slope, 0.6562, 1e-4);
       bchk("slopeP = 0.0203", r.slopeP, 0.0203, 1e-4);
+    }
+    console.log("--- R\xFCcker with \u03C4\xB2: edge cases ---");
+    {
+      const s = [{ a: 2, b: 3, c: 4, d: 6 }, { a: 15, b: 10, c: 10, d: 20 }, { a: 40, b: 20, c: 30, d: 60 }, { a: 80, b: 20, c: 60, d: 140 }];
+      bchkNaN("k=2 \u2192 NaN slope", rueckerTau2Test(s.slice(0, 2)).slope);
+      bchkNaN("no 2\xD72 counts \u2192 NaN slope", rueckerTau2Test(s.map(() => ({ yi: 0.1, vi: 0.02 }))).slope);
+      const same = rueckerTau2Test(s.map(() => s[1]));
+      bchkTrue("equal sizes \u2192 singularMatrix", same.singularMatrix === true && !isFinite(same.slope));
+      const flat = rueckerTau2Test([1, 2, 4, 8].map((m) => ({ a: 10 * m, b: 30 * m, c: 5 * m, d: 35 * m })));
+      bchk("identical effects \u2192 \u03C4\xB2 = 0", flat.tau2, 0, 1e-12);
+      bchk("identical effects \u2192 slope 0", flat.slope, 0, 1e-9);
     }
     console.log("--- BCG OR k=13: Harbord / Peters / Deeks / R\xFCcker ---");
     {
@@ -26557,6 +26729,13 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         if (exp.ruecker.slope !== void 0) pbchk("ruecker.slope", rr.slope, exp.ruecker.slope, 1e-3);
         if (exp.ruecker.slopeP !== void 0) pbchk("ruecker.slopeP", rr.slopeP, exp.ruecker.slopeP, 1e-3);
         if (exp.ruecker.df !== void 0) pbchkTrue(`ruecker.df = ${exp.ruecker.df}`, rr.df === exp.ruecker.df);
+      }
+      if (exp.rueckerTau2) {
+        const rt = rueckerTau2Test(studies);
+        pbchk("rueckerTau2.slope", rt.slope, exp.rueckerTau2.slope, 1e-4);
+        pbchk("rueckerTau2.slopeP", rt.slopeP, exp.rueckerTau2.slopeP, 1e-5);
+        pbchk("rueckerTau2.tau2", rt.tau2, exp.rueckerTau2.tau2, 1e-6);
+        pbchkTrue(`rueckerTau2.df = ${exp.rueckerTau2.df}`, rt.df === exp.rueckerTau2.df);
       }
       if (exp.tes) {
         const tauM = bm.tauMethod || "DL";
@@ -29632,6 +29811,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       init_fixture_bayes();
       init_fixture_normand_influence();
       init_fixture_mv_berkey();
+      init_fixture_mv_unstructured();
+      init_fixture_binary_bias();
       {
         console.log("\n===== PERMUTATION TEST BENCHMARKS =====\n");
         let permPass = true;
@@ -30026,7 +30207,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           mvchkExact("mod: beta.length = 3", r.beta.length, 3);
           mvchkExact("mod: betaNames.length", r.betaNames.length, 3);
           mvchkExact("mod: betaNames[2]", r.betaNames[2], "x");
-          mvchkExact("mod: df_QM = 3", r.df_QM, 3);
+          mvchkExact("mod: df_QM = 1 (slope only)", r.df_QM, 1);
+          mvchkTrue("mod: QM = z\xB2 of the one slope", Math.abs(r.QM - r.z[2] ** 2) < 1e-6 * Math.max(1, r.QM));
           mvchkExact("mod: df_QE = n-3", r.df_QE, r.n - 3);
           mvchkTrue("mod: logLik finite", isFinite(r.logLik));
           mvchkTrue("mod: convergence", r.convergence);
@@ -30045,7 +30227,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           mvchkExact("sep: beta.length = 4", r.beta.length, 4);
           mvchkExact("sep: betaNames[2]", r.betaNames[2], "A:x");
           mvchkExact("sep: betaNames[3]", r.betaNames[3], "B:x");
-          mvchkExact("sep: df_QM = 4", r.df_QM, 4);
+          mvchkExact("sep: df_QM = 2 (slopes only)", r.df_QM, 2);
           mvchkTrue("sep: logLik finite", isFinite(r.logLik));
         }
         console.log("--- ciMethod='t': t-distribution CIs ---");
@@ -30752,6 +30934,10 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             const d = mvHeterogeneityData(mvRes);
             return buildTableAPA(1, d.title, d.headers, d.rows, "");
           }
+          if (name === "mvCovariance" || name === "mvCorrelation") {
+            const d = name === "mvCovariance" ? mvCovarianceData(mvRes) : mvCorrelationData(mvRes);
+            return d ? buildTableAPA(1, d.title, d.headers, d.rows, "") : "";
+          }
           if (name === "mvTests") {
             const d = mvTestsData(mvRes);
             return buildTableAPA(1, d.title, d.headers, d.rows, "");
@@ -30853,6 +31039,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         runParityFixture(fixture_bayes_default);
         runParityFixture(fixture_normand_influence_default);
         runParityFixture(fixture_mv_berkey_default);
+        runParityFixture(fixture_mv_unstructured_default);
+        runParityFixture(fixture_binary_bias_default);
         console.log(parityPass ? "\n\u2705 ALL EXPORT PARITY TESTS PASSED" : "\n\u274C SOME EXPORT PARITY TESTS FAILED");
         console.log("\n===== SINGULAR-MATRIX GUARDING UNIT TESTS =====\n");
         let singPass = true;
@@ -31211,6 +31399,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     "threelevel.I2": "Three-level I\xB2",
     "pool.cles": "Common language effect size",
     // Publication bias
+    "bias.ruecker": "R\xFCcker's test (AS-Egger)",
+    "bias.rueckertau2": "R\xFCcker's test with \u03C4\xB2 (AS-Thompson)",
     "bias.pcurve": "P-curve",
     "bias.puniform": "P-uniform",
     "bayes.sensitivity": "Bayesian prior sensitivity",
@@ -33216,9 +33406,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       warnings.push(`Between-study covariance has ${nPsiPar} parameters but only ${studyIds.length} studies \u2014 model may be overparameterized.`);
     return { errors, warnings };
   }
-  function _updateMVValidationWarnings() {
-    const warningsEl = document.getElementById("mvValidationWarnings");
-    const errors = [], warnings = [];
+  function _mvRowWarnings() {
+    const warnings = [];
     document.querySelectorAll("#mvTableBody tr").forEach((tr, i) => {
       if (tr.classList.contains("row-pending-delete")) return;
       const allInputs = [...tr.querySelectorAll("input")];
@@ -33239,6 +33428,11 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         }
       });
     });
+    return warnings;
+  }
+  function _updateMVValidationWarnings() {
+    const warningsEl = document.getElementById("mvValidationWarnings");
+    const errors = [], warnings = _mvRowWarnings();
     const rows = _collectMVRows();
     if (!rows.length) {
       errors.push("No valid rows \u2014 fill in Study ID, Outcome ID, y<sub>i</sub>, and v<sub>i</sub>.");
@@ -33258,7 +33452,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     let rows = _collectMVRows();
     const warningsEl = document.getElementById("mvValidationWarnings");
     if (!rows.length) return false;
-    const runErrors = [], runWarnings = [];
+    const runErrors = [], runWarnings = _mvRowWarnings();
     const flush = () => renderWarningBlocks(warningsEl, { errors: runErrors, warnings: runWarnings });
     let activeModerators = [...mvModerators];
     if (activeModerators.length) {
@@ -33275,7 +33469,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     }
     const mvChecks = _mvAnalysisChecks(rows);
     runErrors.push(...mvChecks.errors);
-    runWarnings.push(...mvChecks.warnings);
+    runWarnings.push(...analysisChecks({ studies: rows, biasTests: false }).warnings, ...mvChecks.warnings);
     if (runErrors.length) {
       flush();
       return false;
@@ -33319,7 +33513,20 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     if (_stdForestSection) _stdForestSection.style.display = "none";
     if (_mvForestSection) _mvForestSection.style.display = "";
     _renderMVResults(res, { alpha, rows });
-    _appState.reportArgs = { mv: true, mvRes: res, mvRows: rows, mvAlpha: alpha, mvCiMethod: ciMethod };
+    const toText = (m) => {
+      const el = document.createElement("div");
+      el.innerHTML = m;
+      return el.textContent;
+    };
+    _appState.reportArgs = {
+      mv: true,
+      mvRes: res,
+      mvRows: rows,
+      mvAlpha: alpha,
+      mvCiMethod: ciMethod,
+      mvRho: rho,
+      mvMessages: runWarnings.map(toText)
+    };
     const _studyTableSection = document.getElementById("studyTableSection");
     const _studyTableEl = document.getElementById("studyTable");
     if (_studyTableSection && _studyTableEl) {
@@ -33509,8 +33716,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     &nbsp;|&nbsp; ${method}, \u03A8 = ${struct}, CI = ${ciMethod === "t" ? "t-dist" : "normal"}
     ${convergence && convergence.converged === false ? `&nbsp;\xB7&nbsp; <span style="color:var(--color-warning)">convergence uncertain</span>` : ""}
   </div>`;
-    const boundaryOutcomes = outcomeIds.filter((_, o) => tau2[o] < 1e-6).map((id) => escapeHTML(String(id)));
-    const boundaryNote = boundaryOutcomes.length ? `<p style="color:var(--fg-muted);font-size:0.8em;margin:0 0 6px">\u2139 \u03C4\xB2 \u2248 0 for ${boundaryOutcomes.join(", ")} \u2014 estimate is at the boundary; no detectable between-study heterogeneity for these outcomes.</p>` : "";
+    const boundaryText = mvBoundaryNote(res);
+    const boundaryNote = boundaryText ? `<p style="color:var(--fg-muted);font-size:0.8em;margin:0 0 6px">\u2139 ${escapeHTML(boundaryText)}</p>` : "";
     document.getElementById("results").innerHTML = warnHTML + interceptTable + modTable + psiBlock + boundaryNote + testsBlock + fitBlock;
     mvForestState.lastRes = res;
     mvForestState.lastRows = rows;
@@ -33551,10 +33758,48 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     mvForestContainer.innerHTML = combinedBlock + separateBlocks;
     redrawAllMVForestPlots();
   }
-  function redrawAllMVForestPlots() {
-    const { lastRes: res, lastRows: rows, alpha, pages, pageSize, showPI, viewMode, combinedPage } = mvForestState;
-    if (!res) return;
+  function _drawCombinedPage(svgEl, page) {
+    const { lastRes: res, lastRows: rows, alpha, pageSize, showPI } = mvForestState;
+    return _drawMVForestCombined(svgEl, rows, res, alpha, {
+      page,
+      pageSize,
+      showPI,
+      theme: _appState?.plotTheme ?? "default"
+    });
+  }
+  function _mvOutcomeRows(o) {
+    const id = String(mvForestState.lastRes.outcomeIds[o]);
+    return mvForestState.lastRows.filter((r) => String(r.outcome_id) === id);
+  }
+  function _drawOutcomePage(svgEl, o, page) {
+    const { lastRes: res, alpha, pageSize, showPI } = mvForestState;
     const { beta, ci, se: se2, tau2, outcomeIds, k, P } = res;
+    const half = tCritical(Math.max(k - P - 1, 1), alpha) * Math.sqrt(tau2[o] + se2[o] ** 2);
+    return _drawMVForestPlot(svgEl, _mvOutcomeRows(o), { est: beta[o], lo: ci[o][0], hi: ci[o][1] }, String(outcomeIds[o]), alpha, {
+      page,
+      pageSize,
+      pi: showPI ? { lo: beta[o] - half, hi: beta[o] + half } : null,
+      theme: _appState?.plotTheme ?? "default"
+    });
+  }
+  function mvForestSVGs() {
+    const { lastRes: res, viewMode } = mvForestState;
+    if (!res) return [];
+    const plots = viewMode === "combined" ? [_drawCombinedPage] : res.outcomeIds.map((_, o) => (svgEl, page) => _drawOutcomePage(svgEl, o, page));
+    const out = [];
+    for (const draw of plots) {
+      for (let page = 0, totalPages = 1; page < totalPages; page++) {
+        const svgEl = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        ({ totalPages } = draw(svgEl, page));
+        if (svgEl.childNodes.length) out.push(_mvSerializeSVG(svgEl));
+      }
+    }
+    return out;
+  }
+  function redrawAllMVForestPlots() {
+    const { lastRes: res, lastRows: rows, pages, viewMode, combinedPage } = mvForestState;
+    if (!res) return;
+    const { outcomeIds } = res;
     const isCombined = viewMode === "combined";
     const combinedBlockEl = document.getElementById("mvForestCombinedBlock");
     if (combinedBlockEl) combinedBlockEl.style.display = isCombined ? "" : "none";
@@ -33567,33 +33812,17 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       const navEl = document.getElementById("mvForestNavCombined");
       if (!svgEl) return;
       const allStudyIds = [...new Set(rows.map((r) => String(r.study_id)))];
-      const { totalPages } = _drawMVForestCombined(svgEl, rows, res, alpha, {
-        page: combinedPage,
-        pageSize,
-        showPI,
-        theme: _appState.plotTheme ?? "default"
-      });
+      const { totalPages } = _drawCombinedPage(svgEl, combinedPage);
       _renderMVForestNavCombined(navEl, totalPages, allStudyIds.length);
       return;
     }
-    const dfPred = Math.max(k - P - 1, 1);
-    outcomeIds.forEach((id, o) => {
+    outcomeIds.forEach((_, o) => {
       const svgEl = document.getElementById(`mvForestPlot-${o}`);
       const navEl = document.getElementById(`mvForestNav-${o}`);
       if (!svgEl) return;
-      const outcomeRows = rows.filter((r) => String(r.outcome_id) === String(id));
+      const outcomeRows = _mvOutcomeRows(o);
       if (!outcomeRows.length) return;
-      const pooled = { est: beta[o], lo: ci[o][0], hi: ci[o][1] };
-      const piOpts = showPI ? {
-        lo: beta[o] - tCritical(dfPred, alpha) * Math.sqrt(tau2[o] + se2[o] ** 2),
-        hi: beta[o] + tCritical(dfPred, alpha) * Math.sqrt(tau2[o] + se2[o] ** 2)
-      } : null;
-      const { totalPages } = _drawMVForestPlot(svgEl, outcomeRows, pooled, String(id), alpha, {
-        page: pages[o] ?? 0,
-        pageSize,
-        pi: piOpts,
-        theme: _appState.plotTheme ?? "default"
-      });
+      const { totalPages } = _drawOutcomePage(svgEl, o, pages[o] ?? 0);
       _renderMVForestNav(navEl, o, totalPages, outcomeRows.length);
     });
   }
@@ -33854,49 +34083,33 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   function _renderRich(s) {
     return cellRich(s).map((r) => r.italic ? `<em>${escapeHTML(r.text)}</em>` : escapeHTML(r.text)).join("");
   }
-  function buildMVReportHTML(res, rows = [], alpha = 0.05, { reportCSS: reportCSS2, buildTableAPA: buildTableAPA2, buildFigureAPA: buildFigureAPA2 } = {}) {
-    const { outcomeIds, k, P, method, struct, convergence, warnings: engineWarnings = [] } = res;
+  function buildMVReportHTML(res, rows = [], alpha = 0.05, { reportCSS: reportCSS2, buildTableAPA: buildTableAPA2, buildFigureAPA: buildFigureAPA2, rho, messages = [] } = {}) {
+    const { k, P, method, struct, convergence, warnings: engineWarnings = [] } = res;
     const date = (/* @__PURE__ */ new Date()).toLocaleDateString(void 0, { year: "numeric", month: "long", day: "numeric" });
     let _tblN = 0, _figN = 0;
     const nextTable = () => ++_tblN;
     const nextFigure = () => ++_figN;
     const toHtmlRows = (dataRows) => dataRows.map((r) => `<tr>${r.map((c) => `<td>${_renderRich(c)}</td>`).join("")}</tr>`);
-    const pooledD = mvPooledData(res, alpha);
-    const pooledSection = buildTableAPA2(nextTable(), pooledD.title, pooledD.headers, toHtmlRows(pooledD.rows));
-    const modD = mvModeratorData(res, alpha);
-    const modSection = modD ? buildTableAPA2(nextTable(), modD.title, modD.headers, toHtmlRows(modD.rows)) : "";
-    const hetD = mvHeterogeneityData(res);
-    const hetSection = buildTableAPA2(nextTable(), hetD.title, hetD.headers, toHtmlRows(hetD.rows));
-    const testD = mvTestsData(res);
-    const testSection = buildTableAPA2(nextTable(), testD.title, testD.headers, toHtmlRows(testD.rows));
-    const fitLine = escapeHTML(mvFitLine(res));
-    const forestSVGs = (() => {
-      const combined = document.getElementById("mvForestPlotCombined");
-      const combinedBlk = document.getElementById("mvForestCombinedBlock");
-      if (combinedBlk && combinedBlk.style.display !== "none" && combined) {
-        const s = _mvSerializeSVG(combined);
-        return s ? [s] : [];
-      }
-      const out = [];
-      for (let o = 0; o < outcomeIds.length; o++) {
-        const el = document.getElementById(`mvForestPlot-${o}`);
-        if (el) {
-          const s = _mvSerializeSVG(el);
-          if (s) out.push(s);
-        }
-      }
-      return out;
-    })();
-    const _convBadge = convergenceBadge(pooledD.convergence);
+    const toSection = (d) => `<section>${buildTableAPA2(
+      nextTable(),
+      d.title,
+      d.headers.map(_renderRich),
+      toHtmlRows(d.rows),
+      _renderRich(d.note ?? "")
+    )}</section>`;
+    const resultSections = mvTables(res, alpha).map(toSection);
+    const fitLine = escapeHTML(mvFitLine(res, rho));
+    const forestSVGs = mvForestSVGs();
+    const _convBadge = convergenceBadge(convergence);
     const warnHTML = [
       _convBadge ? `<p class="convergence-warning">\u26A0 ${escapeHTML(_convBadge.text)}</p>` : "",
-      ...engineWarnings.map((w) => `<p style="color:#c0392b">${escapeHTML(w)}</p>`)
+      ...[...messages, ...engineWarnings].map((w) => `<p style="color:#c0392b">\u26A0 ${escapeHTML(w)}</p>`)
     ].filter(Boolean).join("");
     const forestSection = forestSVGs.length ? buildFigureAPA2(nextFigure(), "Forest plot of multivariate meta-analysis results", forestSVGs) : "";
     const studyD = mvStudyData(rows, alpha);
-    const studySection = studyD ? buildTableAPA2(nextTable(), studyD.title, studyD.headers, toHtmlRows(studyD.rows)) : "";
+    const studySection = studyD ? toSection(studyD) : "";
     let robSection = "";
-    if (_robPlotState.domains.length > 0) {
+    if (_robPlotState?.domains.length > 0) {
       const robSVGs = [
         _mvSerializeSVG(document.getElementById("robTrafficLight")),
         _mvSerializeSVG(document.getElementById("robSummary"))
@@ -33916,13 +34129,10 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const wrapSec = (html) => html ? `<section>${html}</section>` : "";
     const body = [
       warnHTML,
-      wrapSec(pooledSection),
-      wrapSec(modSection),
-      wrapSec(hetSection),
-      wrapSec(testSection),
+      ...resultSections,
       `<p class="report-meta" style="margin-top:8px">${fitLine}</p>`,
       wrapSec(forestSection),
-      wrapSec(studySection),
+      studySection,
       wrapSec(robSection),
       refSection
     ].filter(Boolean).join("\n");
@@ -35005,7 +35215,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         appState.reportArgs.mvRes,
         appState.reportArgs.mvRows ?? [],
         appState.reportArgs.mvAlpha ?? 0.05,
-        { reportCSS: reportCSS2, buildTableAPA: buildTableAPA2, buildFigureAPA: buildFigureAPA2 }
+        { reportCSS: reportCSS2, buildTableAPA: buildTableAPA2, buildFigureAPA: buildFigureAPA2, rho: appState.reportArgs.mvRho, messages: appState.reportArgs.mvMessages }
       );
       return { html: html2, downloadHTML: mvDownloadHTML, openPrintPreview: mvOpenPrintPreview };
     }
@@ -35080,7 +35290,10 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           res: appState.reportArgs.mvRes,
           rows: appState.reportArgs.mvRows ?? [],
           alpha: appState.reportArgs.mvAlpha ?? 0.05,
-          exportScale: appState.exportScale
+          exportScale: appState.exportScale,
+          forestSVGs: mvForestSVGs(),
+          rho: appState.reportArgs.mvRho,
+          messages: appState.reportArgs.mvMessages
         });
       } else {
         const args = {
@@ -36795,6 +37008,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       peters,
       deeks,
       ruecker,
+      rueckerTau2,
       mAdjusted,
       tf
     } = ctx;
@@ -36854,7 +37068,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       ["bias.harbord", "Harbord", harbord, "intercept", "k&lt;3 or no 2\xD72 counts"],
       ["bias.peters", "Peters", peters, "slope", "k&lt;3 or no sample sizes"],
       ["bias.deeks", "Deeks", deeks, "slope", "k&lt;3 or no 2\xD72 counts"],
-      ["bias.ruecker", "R\xFCcker", ruecker, "intercept", "k&lt;3 or no 2\xD72 counts"]
+      ["bias.ruecker", "R\xFCcker (AS-Egger)", ruecker, "intercept", "k&lt;3 or no 2\xD72 counts"],
+      ["bias.rueckertau2", "R\xFCcker with \u03C4\xB2 (AS-Thompson)", rueckerTau2, "slope", "k&lt;3 or no 2\xD72 counts"]
     ].map(
       ([key, name, r, coef, naMsg]) => `&nbsp;&nbsp;${hBtn2(key)}${name}: ${coef} = ${isFinite(r[coef]) ? fmt(r[coef]) : "NA"} | <em>p</em> ${isFinite(r[coef + "P"]) ? fmtP_APA(r[coef + "P"]) : `NA (${r.singularMatrix ? "singular design matrix" : naMsg})`}`
     ).join("<br>\n        ")}
@@ -36894,6 +37109,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       peters,
       deeks,
       ruecker,
+      rueckerTau2,
       selResult,
       rveResult,
       threeLevelResult,
@@ -36995,6 +37211,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       peters,
       deeks,
       ruecker,
+      rueckerTau2,
       hc,
       baujatResult,
       influence,

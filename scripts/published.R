@@ -4,7 +4,7 @@
 #   Rscript scripts/published.R      writes js/tests/published_data.json
 #
 # The study data come from the packages metadat, robumeta and puniform, or are copied from the
-# paper where noted (Carter et al. 2015: scripts/carter2015.csv). The results printed in each
+# paper where noted (Carter et al. 2015: scripts/carter2015.csv), or are the authors' own file (scripts/holgado2020.csv). The results printed in each
 # paper are typed by hand in js/tests/published.js, and js/tests/harness/run-published.mjs
 # compares the app with them. Sources and known differences: docs/published-results.md
 #
@@ -60,11 +60,21 @@ outcomes <- c("food", "grip", "puzzles", "anagrams", "stroop", "memory")
 # Two experiments are in the table twice; Stanley et al. 2021 use 116 effects, so theirs are averaged
 depletion <- do.call(rbind, lapply(split(carter, factor(carter$experiment, unique(carter$experiment))), function(d) {
   twice <- d$experiment[1] %in% c("BarberR 1 2011", "MuravenS 4 2005"); if (twice) data.frame(yi = mean(d$g), vi = mean(d$v)) else data.frame(yi = d$g, vi = d$v) }))
+# Holgado et al. 2020, endurance performance: t and n from the authors' file (https://osf.io/s5tz6/), negative = worse
+# with mental fatigue. The sign of Filipas et al. 2018 is inverted, as their correction (10.5334/joc.178) says.
+# Cohen's dz and its variance as in the authors' script.
+holgado <- with(read.csv("scripts/holgado2020.csv"), data.frame(yi = t / sqrt(n), vi = 1 / n + (t / sqrt(n))^2 / (2 * n)))
+# Stata's example data for `meta bias` (https://www.stata-press.com/data/r19/pupiliqset.dta). metadat has the same studies,
+# but with rounded variances instead of these SEs.
+pupiliq <- data.frame(yi = c(.03, .12, -.14, 1.18, .26, -.06, -.02, -.32, .27, .80, .54, .18, -.02, .23, -.18, -.06, .30, .07, -.07),
+  vi = c(.125, .147, .167, .373, .369, .103, .103, .220, .164, .251, .302, .223, .289, .290, .159, .167, .139, .094, .174)^2)
 stopifnot(nrow(carter) == 118, nrow(depletion) == 116)
 
 out <- list(
   carter         = data.frame(outcome = carter$outcome, yi = carter$g, vi = carter$v)[carter$outcome %in% outcomes, ],
   depletion      = depletion,
+  holgado        = holgado,
+  pupiliq        = pupiliq,
   nissen_mi      = tab(dat.nissen2007, "treat.infarction", "treat.total", "cont.infarction", "cont.total"),
   nissen_death   = tab(dat.nissen2007, "treat.death", "treat.total", "cont.death", "cont.total"),
   hackshaw       = pick(dat.hackshaw1998, hr = "or", ci_lo = "or.lb", ci_hi = "or.ub"),
@@ -115,7 +125,9 @@ teach   <- rma(yi, vi, mods = ~ I(weeks > 2), data = dat.raudenbush1985, method 
 sel     <- function(r, w) selmodel(r, type = "stepfun", steps = vw$steps, delta = vw[[w]])
 sel_vw  <- lapply(c(moderate1 = "moderate1", severe1 = "severe1", moderate2 = "moderate2", severe2 = "severe2"), function(w) sel(ratings, w))
 nrt_fat <- lm(yi ~ se, nrt, weights = 1 / se^2)
+hol_ml  <- selmodel(rma(yi, vi, data = holgado, method = "ML"), type = "stepfun", steps = .025, alternative = "less")
 independent <- list(
+  holgado = list(lower = rma(yi, vi, data = holgado)$ci.lb, intercept = rma(yi, vi, mods = ~ sqrt(vi), data = holgado)$b[1], sel = hol_ml$b[1], lrtp = hol_ml$LRTp),
   normand = with(out$normand_md, { e <- escalc("MD", m1i = m1, sd1i = sd1, n1i = n1, m2i = m2, sd2i = sd2, n2i = n2)
     list(feUp = rma(yi, vi, data = e, method = "FE")$ci.ub, reLo = rma(yi, vi, data = e, method = "REML")$ci.lb) }),
   stijnen = with(rma(measure = "IRR", x1i = x1, t1i = t1, x2i = x2, t2i = t2, data = out$stijnen_irr, control = list(threshold = 1e-10)), list(se = se, upper = exp(ci.ub))),

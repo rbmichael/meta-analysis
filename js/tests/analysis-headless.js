@@ -31,7 +31,7 @@ import {
   influenceDiagnostics, subgroupAnalysis, metaRegression, cumulativeMeta,
   veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel,
   negexpSelModel, betaSelModel, profileLikTau2, bayesMeta, rvePooled,
-  meta3level, harbordTest, petersTest, deeksTest, rueckerTest, lsModel,
+  meta3level, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, lsModel,
   henmiCopas, isValidStudy, compute, clES,
 } from "../stats/analysis.js";
 import { effectProfiles } from "../core/profiles.js";
@@ -104,6 +104,7 @@ function _runPubBiasBatch(studies, m, opts) {
   const peters   = petersTest(studies);
   const deeks    = deeksTest(studies);
   const ruecker  = rueckerTest(studies);
+  const rueckerTau2 = rueckerTau2Test(studies);
   const hc       = henmiCopas(studies, alpha);
 
   // Selection model — skip when meta-regression moderators are active
@@ -129,7 +130,7 @@ function _runPubBiasBatch(studies, m, opts) {
   }
 
   return { egger, begg, petpeese, fatpet, fsn, tes, waap, pcurve, puniform,
-           harbord, peters, deeks, ruecker, hc, selResult };
+           harbord, peters, deeks, ruecker, rueckerTau2, hc, selResult };
 }
 
 function _runSensitivityBatch(studies, m, opts) {
@@ -197,7 +198,7 @@ export function runAnalysisHeadless(studies, type, opts) {
              bayesResult: null, reMeanRef: NaN,
              egger: null, begg: null, petpeese: null, fatpet: null, fsn: null,
              tes: null, waap: null, pcurve: null, puniform: null,
-             harbord: null, peters: null, deeks: null, ruecker: null, hc: null,
+             harbord: null, peters: null, deeks: null, ruecker: null, rueckerTau2: null, hc: null,
              selResult: null,
              influence: [], baujatResult: null, blupResult: null,
              qqResiduals: [], qqLabels: [], cumResults: [], cumulativeStudies: [],
@@ -261,7 +262,7 @@ export function buildReportArgs(r, settings = {}) {
 
   const { m, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
           bayesResult, egger, begg, fatpet, petpeese, fsn, tes, waap, pcurve,
-          puniform, harbord, peters, deeks, ruecker, hc, selResult,
+          puniform, harbord, peters, deeks, ruecker, rueckerTau2, hc, selResult,
           influence, baujatResult, qqResiduals, qqLabels, cumResults,
           subgroup, reg, ls, profile, type, studies, opts } = r;
 
@@ -283,7 +284,7 @@ export function buildReportArgs(r, settings = {}) {
   return {
     studies: all, m, profile, reg, ls,
     tf, egger, begg, fatpet, petpeese, fsn, tes, waap, cles, pcurve, puniform,
-    harbord, peters, deeks, ruecker, hc, baujatResult,
+    harbord, peters, deeks, ruecker, rueckerTau2, hc, baujatResult,
     influence, subgroup, method, ciMethod,
     rveResult, threeLevelResult,
     rveRho, rveMode, threeLevelMethod,
