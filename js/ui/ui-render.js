@@ -13,8 +13,9 @@ import { effectProfiles } from "../core/profiles.js";
 import { Z_95 } from "../core/constants.js";
 import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
 import { adjustPvals } from "../stats/regression.js";
+import { studyWeights } from "../stats/binary.js";
 import { normalQuantile } from "../core/utils.js";
-import { permPval, selModelData, REG_CI_LABEL, convergenceBadge } from "../io/sections.js";
+import { permPval, selModelData, REG_CI_LABEL, convergenceBadge, influenceFlags, influenceThresholds } from "../io/sections.js";
 import { drawPCurve, drawPUniform } from "../plots/plots.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { HELP_LABELS } from "./help-labels.js";
@@ -728,13 +729,9 @@ export function renderStudyTable(studies, m, profile, alpha = 0.05) {
   const container = document.getElementById("studyTable");
   if (!container) return;
 
-  // For MH/Peto use FE (τ²=0) weights; for RE use τ²-inflated weights.
-  const tau2      = (m.isMH || m.isPeto || !isFinite(m.tau2)) ? 0 : m.tau2;
-  const real      = studies.filter(d => !d.filled);
-  const totalW    = real.reduce((s, d) => s + 1 / (d.vi + tau2), 0);
-  // Show a separate FE weight column only for RE models (MH/Peto already uses FE weights).
-  const showFEcol = !m.isMH && !m.isPeto;
-  const totalWfe  = showFEcol ? real.reduce((s, d) => s + 1 / d.vi, 0) : 0;
+  const showFEcol = !m.isMH && !m.isPeto;     // Mantel-Haenszel and Peto have one set of weights
+  const weights   = studyWeights(studies, m);
+  const weightsFE = studyWeights(studies, m, "FE");
 
   const zCrit   = normalQuantile(1 - alpha / 2);
 
@@ -742,10 +739,9 @@ export function renderStudyTable(studies, m, profile, alpha = 0.05) {
   const seLabel = profile.isTransformedScale ? "SE (transformed)" : "SE";
 
   // Build one row object per study
-  const rows = studies.map(d => {
-    const wi    = 1 / (d.vi + tau2);
-    const pct   = d.filled ? null : wi / totalW * 100;
-    const pctFE = (showFEcol && !d.filled) ? (1 / d.vi) / totalWfe * 100 : null;
+  const rows = studies.map((d, i) => {
+    const pct   = d.filled ? null : weights[i];
+    const pctFE = d.filled ? null : weightsFE[i];
     const ef    = profile.transform(d.yi);
     const lo    = profile.transform(d.yi - zCrit * d.se);
     const hi    = profile.transform(d.yi + zCrit * d.se);
@@ -765,7 +761,7 @@ export function renderStudyTable(studies, m, profile, alpha = 0.05) {
   const effectTypeKey = Object.keys(effectProfiles).find(k => effectProfiles[k] === profile) ?? "";
   const effectHelpBtn = effectTypeKey ? hBtn("effect." + effectTypeKey) : "";
 
-  const weightLabel = (m.isMH || m.isPeto) ? "FE Weight" : `RE Weight ${hBtn("het.tau2")}`;
+  const weightLabel = m.isMH ? "MH Weight" : m.isPeto ? "Peto Weight" : `RE Weight ${hBtn("het.tau2")}`;
   const headerRow = `
     <tr>
       <th>Study</th>
@@ -941,11 +937,9 @@ export function renderSelectionModelPanel(r, label, profile) {
 
 export function buildInfluenceHTML(influence, isOpen = true) {
   const k    = influence.length;
-  const dffitsThresh   = 3 * Math.sqrt(1 / Math.max(k - 1, 1));
-  const covRatioThresh = 1 + 1 / k;
   const rows = influence.map(d => {
-    const anyFlag  = d.outlier || d.influential || d.highLeverage || d.highCookD || d.highDffits || d.highCovRatio;
-    const rowStyle = anyFlag ? "class='results-row-flagged'" : "";
+    const flags    = influenceFlags(d);
+    const rowStyle = flags ? "class='results-row-flagged'" : "";
     const W = " style='color:var(--color-warning);font-weight:bold;'";
     const stdResStyle   = d.outlier       ? W : "";
     const dfbetaStyle   = d.influential   ? W : "";
@@ -953,14 +947,6 @@ export function buildInfluenceHTML(influence, isOpen = true) {
     const cookStyle     = d.highCookD     ? W : "";
     const dffitsStyle   = d.highDffits    ? W : "";
     const covRatioStyle = d.highCovRatio  ? W : "";
-    const flags = [
-      d.outlier      ? "Outlier"      : "",
-      d.influential  ? "Influential"  : "",
-      d.highLeverage ? "Hi-Lev"       : "",
-      d.highCookD    ? "Hi-Cook"      : "",
-      d.highDffits   ? "Hi-DFFITS"    : "",
-      d.highCovRatio ? (d.covRatio < 1 ? "Lo-CovRatio" : "Hi-CovRatio") : "",
-    ].filter(Boolean).join(", ");
     return `<tr ${rowStyle}>
       <td>${escapeHTML(d.label)}</td>
       <td>${isFinite(d.RE_loo)      ? fmt(d.RE_loo)      : "NA"}</td>
@@ -981,7 +967,7 @@ export function buildInfluenceHTML(influence, isOpen = true) {
       <tr><th>Study</th><th>RE (LOO)</th><th>Δτ²</th><th>Std Residual</th><th>DFBETA</th><th>DFFITS${hBtn("diag.dffits")}</th><th>CovRatio${hBtn("diag.covratio")}</th><th>Hat</th><th>Cook's D</th><th>Flag</th></tr>
       ${rows}
     </table>
-    <small style="color:var(--fg-muted);">Thresholds: Hat &gt; ${fmt(2/k)} (= 2/k); Cook's D &gt; ${fmt(4/k)} (= 4/k); DFFITS &gt; ${fmt(dffitsThresh)} (= 3·√(1/(k−1))); CovRatio outside [${fmt(1 - 1/k)}, ${fmt(covRatioThresh)}] (= 1±1/k)</small>
+    <small style="color:var(--fg-muted);">${escapeHTML(influenceThresholds(k))}</small>
   </details>`;
 }
 
@@ -1171,7 +1157,7 @@ export function renderPermResults(permResult, reg) {
     <div class="perm-results-block">
       <strong>Permutation <em>Q</em>M ${omniLabel} = ${fmt(reg.QM)}</strong>
       &nbsp;&mdash;&nbsp;
-      permutation <em>p</em> = <strong>${fmtP(omniP)}</strong>
+      permutation <em>p</em> <strong>${fmtPval(omniP)}</strong>
       <span class="reg-note" style="display:inline;margin-left:8px">(${nPerm} permutations, τ² re-estimated per permutation)</span>
     </div>
     ${modTable}`;

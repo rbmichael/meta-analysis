@@ -331,9 +331,8 @@ const _profileSpecs = {
 
   // ------------------------------------------------------------------ //
   // Threshold rationale for SMCC (standardized mean change, change-score SD):
-  //   r missing — vi = J²·[2(1−r)/n + d²/2df] is highly sensitive to the
-  //               pre-post correlation; the default r = 0.5 can over- or under-
-  //               estimate variance by ≥ 50% when the true r is near 0 or 1.
+  //   r missing — the change-score SD, and so d and vi = 1/n + g²/(2n), depends
+  //               strongly on r; the default r = 0.5 is far off when r is near 0 or 1.
   "SMCC": {
     label:  "Standardized Mean Change (change-score SD; SMCC)",
     group:  "Continuous (paired)",
@@ -1788,13 +1787,13 @@ const _profileSpecs = {
   //   yi = d · J                   (bias-corrected one-sample SMD)
   //
   // Variance differs:
-  //   SMD1:  vi = 1/n + yi²/(2·df)            (J applied only to the d² term)
-  //   SMD1H: vi = J² · (1/n + d²/(2·df))      (J² applied to both terms)
+  //   SMD1:  vi = 1/n + yi²/(2·df)            Hedges (1981), p. 117: 1/ñ + δ²/(2m), with ñ = n and m = df
+  //   SMD1H: vi = J² · (1/n + d²/(2·df))      the same, also scaled by J² (as metafor's vtype "LS2")
   //
-  // For large n (J→1) the two are equivalent. SMD1H is more consistent with
-  // the delta-method derivation (matches the SMDH analogy for two groups).
-  //
-  // References: Hedges & Olkin (1985); metafor escalc("SMD1") / escalc("SMD1H").
+  // Both are below the exact variance (noncentral t), and SMD1H always more so: at n = 20 and δ = 0.5,
+  // 1.4% and 8.1% on average. SMD1H has nothing to do with unequal variances: there is one group.
+  // metafor's nearest measure is escalc("SMN"), with 2n in place of 2·df. Its "SMD1" and "SMD1H" are for
+  // two groups. See docs/benchmark-data.md, "One-sample SMD".
   "SMD1": {
     label:  "Standardized Mean Difference — one sample (SMD1)",
     group:  "Continuous (single group)",
@@ -1823,7 +1822,7 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (isFinite(s.n) && s.n < 10)
-        w.push(`⚠️ ${label}: small sample size (n < 10) — Hedges' J correction is approximate`);
+        w.push(`⚠️ ${label}: small sample size (n < 10) — the variance is approximate and usually too small`);
       return w;
     },
 
@@ -1838,7 +1837,7 @@ const _profileSpecs = {
 
   // ------------------------------------------------------------------ //
   "SMD1H": {
-    label:  "Standardized Mean Difference — one sample, heteroscedastic (SMD1H)",
+    label:  "Standardized Mean Difference — one sample, variance × J² (SMD1H)",
     group:  "Continuous (single group)",
     inputs: ["m", "sd", "n", "ref"],
     compute(s) {
@@ -1865,7 +1864,7 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (isFinite(s.n) && s.n < 10)
-        w.push(`⚠️ ${label}: small sample size (n < 10) — Hedges' J correction is approximate`);
+        w.push(`⚠️ ${label}: small sample size (n < 10) — the variance is approximate and usually too small`);
       if (isFinite(s.n) && s.n >= 100)
         w.push(`⚠️ ${label}: large n — SMD1 and SMD1H variance differ negligibly; SMD1 is conventional`);
       return w;

@@ -6,6 +6,104 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+**Results change for the analyses below. Re-run them if you used them:**
+- Meta-regression after a moderator was removed with the × of its tag, or with a scale moderator added before a moderator.
+- Paired designs (MD_paired, SMD_paired, SMCC) with a blank *r*.
+- RVE with ρ = 0.
+- Any analysis with a moderator named `yi` or `vi`.
+- An analysis run after loading a session, if RVE weighting HIER or three-level ML was chosen before.
+- An analysis of an imported CSV file with moderator columns that had the same name apart from upper and lower case, the name of another column
+  (such as `yi`), or that came after a column without a name (as R's `write.csv()` writes).
+
+**Plots change for these. Export them again if you used them:**
+- Forest plots: the weights, and the size of the squares.
+- Study tables and forest plots with Mantel-Haenszel or Peto: the weights.
+- Funnel plots: the place of the funnel.
+- GOSH with trim-and-fill on.
+
+The pooled results of these analyses are the same.
+
+### Added
+- The **generalised odds ratio** is now checked against the R package `genodds`: the results were right. The guide says how ties are treated.
+- The **one-sample SMD** (SMD1, SMD1H) is now checked against metafor and against the exact variance. The results are the same as before.
+
+### Changed
+- **Funnel plots** are centred on the pooled estimate, as the help says and as metafor does. The funnel was drawn around no effect. The
+  contour-enhanced plot still has it there, because its bands are about no effect.
+- The squares in the forest plot are squares, with an area in proportion to the weight. They were rectangles of equal height.
+- Funnel, orchard and caterpillar plots count the studies imputed by trim-and-fill apart ("k = 13 + 1 imputed").
+- **Old results are removed** after loading a session, importing a CSV file, discarding the draft, or a run that fails. They used to stay on screen
+  and could be exported as if they belonged to the new data. The reason why a run failed is now shown next to Run. Ordinary edits still keep
+  the results, marked as out of date.
+- Importing a file that is not multivariate while in Multivariate mode switches to Standard mode, where the data are. They were put in the hidden table.
+- "Discard draft" also removes scale moderators, and sets the effect type to SMD, as on the first visit (was MD).
+
+### Fixed
+- **Forest plot:** the weights, and the sizes of the squares, were always those of the fixed-effect model, also in a random-effects plot. They now
+  follow the model shown ("Both": random effects). The study table was right.
+- **Mantel-Haenszel and Peto:** the weights in the forest plot and the study table were inverse-variance weights, not those of the method. The forest
+  plot called the result "random effects" with τ² = 0, and the funnel, orchard, caterpillar and L'Abbé plots lacked the pooled estimate.
+- **GOSH** included the studies imputed by trim-and-fill.
+- **GOSH and permutation test:** after Cancel, or while computing again, the previous result was no longer on screen but still in the reports.
+- The forest plot wrote "p = = .034" or "p = < .001", and the permutation test "p = < .001".
+- **Reports:** the note under the influence plot described another plot, and the one under the L'Abbé plot said that the points are sized by weight
+  (it is by number of participants).
+- **Word:** headings and captions could be on another page than their table or figure, and table rows were split over two pages.
+- **Plot layout:** the title of the caterpillar plot was printed over the heterogeneity; I² and τ² over the last group of the orchard plot; long study
+  names were cut off on the left of the cumulative plot; years on bubble plots had a comma (1,950); and most plots were cut off in a narrow window.
+- **Black & white plots:** groups could get the same line in the caterpillar plot, the groups in the legend of the L'Abbé plot all had the same symbol, and
+  the note under the risk-of-bias plot did not fit. The caterpillar plot now uses the same group colours as the other plots.
+- **SVG export of the funnel plot:** the PEESE line had a colour that programs other than browsers may not understand.
+- **One-sample SMD:** the help, the guide and the name of SMD1H called it a version for unequal variances, but there is only one group. The two types differ only
+  in the variance, and that of SMD1H is further below the exact one (8% for n = 20, against 1% for SMD1, at an effect of 0.5). The guide now advises SMD1, and names the source
+  of the formula, Hedges (1981).
+- **Help:** the texts on the caterpillar and Q-Q plots described things that they don't do.
+- **Sessions:** loading one kept the Multivariate table, and RVE weighting HIER and three-level ML, of the previous data. Settings that a session
+  lacks now get their default value.
+- **Moderators used only for scale** (location-scale model): their values were not saved in sessions, their column had no header in CSV files and was
+  gone after loading, and new rows had no cell for them.
+- **CSV import** kept the scale moderators of the old data, so that the model failed, and was not saved as a draft.
+- **CSV files:** exports included a study that was just being deleted, and Multivariate exports left out the values of the moderators. Study names
+  with several semicolons, or with a tab, could make an exported file unreadable for the import.
+- **Permutation test:** its results stayed on screen after a scale moderator was added.
+- **Multivariate moderators** named `yi`, `vi`, `study_id` or `outcome_id` overwrote that column in saved sessions.
+- **Risk of bias:** the ratings of a study were lost if a session with that study was loaded within 5 seconds after deleting it from the table.
+- Multivariate edits were only saved as a draft on Run or when the page was closed.
+- **Meta-regression used the wrong column.** Removing a moderator with the × of its tag left its column in the table, and the next moderator was
+  then read from that column. A scale moderator added before a moderator had the same effect, also in saved sessions. Columns are now read by
+  name, and removing a moderator or scale moderator removes its column.
+- **Paired designs:** a blank *r* was calculated as 0, without a warning. It is now 0.5 with a warning, as the help text says.
+- **RVE:** ρ = 0 was calculated, and saved in sessions, as 0.8, while the reports said 0.
+- **Sensitivity tables in the reports:** the intervals were always 95%, also under a 90% or 99% heading. The screen was right.
+- **Caterpillar plot, and observed intervals in the BLUP plot:** always 95%. They now follow the chosen level. The tooltip of the
+  cumulative forest plot now names the level that is shown.
+- **Contrasts:** after a change of the CI level without a new run, the interval kept the old level but got the new label.
+- **CSV export** wrote negative numbers as `'-0.2`, so importing the file dropped those studies. Files exported by earlier versions can now be
+  imported too.
+- **Mantel-Haenszel and Peto reports:** the pooled estimate was missing from the study table and the forest plot, which were labelled as random
+  effects, and leave-one-out had no differences. The estimates on screen were right.
+- **Moderators named like an internal field:** one named `yi` or `vi` replaced the effect sizes or variances, and one named `cluster` or `group`
+  could stop the run. Any name now works.
+- **Multivariate:** the warning "Optimizer did not fully converge" also appeared when the result was right, for example for the Berkey data. It was
+  shown whenever any step of the search was rejected. The results are the same.
+- **Missing or wrong in the HTML and Word reports,** while the screen was right:
+  - the prior sensitivity table was never included;
+  - the cumulative forest plot was always said to be in dataset order;
+  - the FE / RE / Both choice of the forest plot was ignored if made after the run;
+  - only one page of the BLUP plot was included, with more than 30 studies;
+  - the estimator of trim-and-fill (L0, R0, Q0) was not named;
+  - a blank *r* in paired designs was not said to be taken as 0.5;
+  - a low CovRatio was called "Hi-CovRatio", and only the upper limit was given;
+  - the SE was called "transformed" for IRD and IRSD, and not for AHW.
+- **GOSH:** a change of the horizontal axis reached the reports at once, but the plot on screen only after computing again.
+- **Bubble plots:** the line or its band was missing if another moderator was a polynomial or a spline.
+- **Help on CovRatio:** the explanation of values below 1 was the wrong way round.
+- Study names with HTML in them were run as HTML in the tooltips of the cumulative forest and Q-Q plots.
+
+---
+
 ## [1.3.1] — 2026-12-23
 
 ### Added

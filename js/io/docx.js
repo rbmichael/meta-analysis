@@ -16,7 +16,7 @@
 //   report.js    CITATIONS, collectCitations
 
 import { fmt, fmtP_APA, fmtCI_APA } from "../core/format.js";
-import { drawForest, drawCumulativeForest, drawCaterpillarPlot } from "../plots/plots.js";
+import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot } from "../plots/plots.js";
 import { serializeSVG, liveSVG, collectPagedSVGs } from "./export.js";
 import { Z_95 } from "../core/constants.js";
 import { normalQuantile } from "../core/utils.js";
@@ -25,7 +25,7 @@ import { CITATIONS, collectCitations } from "./report.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
          regressionFittedData, locationScaleData, permutationData,
-         rveData, threeLevelData, sensitivityData,
+         rveData, threeLevelData, sensitivityData, forestNote, cumulativeNote,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge,
          mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData,
          mvTables, mvFitLine, mvStudyData } from "./sections.js";
@@ -240,7 +240,7 @@ function apaTableDocx(tableNum, subtitle, headers, rows, note) {
   const gridCols = headers.map(() => `<w:gridCol w:w="${colW}"/>`).join("");
 
   const headerRow = `<w:tr>
-  <w:trPr><w:tblHeader/></w:trPr>
+  <w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>
   ${headers.map(h => `<w:tc>
     <w:tcPr><w:tcBorders>
       <w:bottom w:val="single" w:sz="6" w:space="0" w:color="000000"/>
@@ -250,6 +250,7 @@ function apaTableDocx(tableNum, subtitle, headers, rows, note) {
 </w:tr>`;
 
   const bodyRowsXML = rows.map(cells => `<w:tr>
+  <w:trPr><w:cantSplit/></w:trPr>
   ${cells.map(cellXML => `<w:tc><w:p>${cellXML || ""}</w:p></w:tc>`).join("")}
 </w:tr>`).join("\n");
 
@@ -318,6 +319,7 @@ function docSummary(args, ctx) {
   return [
     paraText("Summary", "Heading1"),
     paraText(d.settings),
+    ...convWarnPara(d.missingR),
     ...convWarnPara(d.convergence),
     ...apaTableDocx(ctx.nextTable(), d.subtitle, d.headers,
       d.rows.map(r => r.map(richRuns)), d.note),
@@ -611,32 +613,32 @@ function stylesXML() {
   <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
   <w:style w:type="paragraph" w:styleId="Heading1">
     <w:name w:val="heading 1"/><w:basedOn w:val="Normal"/>
-    <w:pPr><w:spacing w:before="240" w:after="60"/></w:pPr>
+    <w:pPr><w:keepNext/><w:spacing w:before="240" w:after="60"/></w:pPr>
     <w:rPr><w:b/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Heading2">
     <w:name w:val="heading 2"/><w:basedOn w:val="Normal"/>
-    <w:pPr><w:spacing w:before="160" w:after="40"/></w:pPr>
+    <w:pPr><w:keepNext/><w:spacing w:before="160" w:after="40"/></w:pPr>
     <w:rPr><w:b/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="APATableTitle">
     <w:name w:val="APA Table Title"/><w:basedOn w:val="Normal"/>
-    <w:pPr><w:spacing w:before="240" w:after="0"/></w:pPr>
+    <w:pPr><w:keepNext/><w:spacing w:before="240" w:after="0"/></w:pPr>
     <w:rPr><w:b/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="APATableSubtitle">
     <w:name w:val="APA Table Subtitle"/><w:basedOn w:val="Normal"/>
-    <w:pPr><w:spacing w:before="0" w:after="60"/></w:pPr>
+    <w:pPr><w:keepNext/><w:spacing w:before="0" w:after="60"/></w:pPr>
     <w:rPr><w:i/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="APAFigureNum">
     <w:name w:val="APA Figure Num"/><w:basedOn w:val="Normal"/>
-    <w:pPr><w:spacing w:before="240" w:after="0"/></w:pPr>
+    <w:pPr><w:keepNext/><w:spacing w:before="240" w:after="0"/></w:pPr>
     <w:rPr><w:b/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="APAFigureTitle">
     <w:name w:val="APA Figure Title"/><w:basedOn w:val="Normal"/>
-    <w:pPr><w:spacing w:before="0" w:after="60"/></w:pPr>
+    <w:pPr><w:keepNext/><w:spacing w:before="0" w:after="60"/></w:pPr>
     <w:rPr><w:i/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="APANote">
@@ -701,7 +703,7 @@ export async function buildDocx(args) {
   const {
     studies, m, profile, reg, tf, influence, subgroup,
     method, ciMethod, ciLevel, useTF, mAdjusted,
-    forestOptions, cumForestOptions, caterpillarOptions,
+    forestOptions, cumForestOptions, caterpillarOptions, blupOptions,
     pcurve, puniform, sel, selLabel,
     gosh, goshXAxis,
     bayesResult, bayesReMean,
@@ -730,12 +732,15 @@ export async function buildDocx(args) {
 
   svgArrays.set("forest",
     forestOptions
-      ? collectPagedSVGs("forestPlot", drawForest, [studies, m], { ...forestOptions, theme })
+      ? collectPagedSVGs("forestPlot", drawForest, [studies, forestOptions.m ?? m], { ...forestOptions, theme })
       : [liveSVG("forestPlot")].filter(Boolean));
 
   svgArrays.set("funnel",       [liveSVG("funnelPlot")].filter(Boolean));
   svgArrays.set("influence",    [liveSVG("influencePlot")].filter(Boolean));
-  svgArrays.set("blup",         [liveSVG("blupPlot")].filter(Boolean));
+  svgArrays.set("blup",
+    blupOptions
+      ? collectPagedSVGs("blupPlot", drawBlupPlot, [blupOptions.result, profile], { ...blupOptions, theme })
+      : []);
   svgArrays.set("baujat",       [liveSVG("baujatPlot")].filter(Boolean));
   svgArrays.set("qqplot",       [liveSVG("qqPlot")].filter(Boolean));
   svgArrays.set("radial",       [liveSVG("radialPlot")].filter(Boolean));
@@ -855,7 +860,7 @@ export async function buildDocx(args) {
     // Forest plot
     ...figSection("Forest Plot", "forest",
       `Forest plot of ${profile.label}, k = ${k} studies`,
-      `RE = random effects. Error bars = ${widthCiLabel} (${ciLabel}). τ² estimated by ${method}. Diamond = pooled estimate and ${widthCiLabel}.`),
+      forestNote(args, ciLabel, widthCiLabel)),
 
     // Individual studies table
     ...docStudyTable(docArgs, ctx),
@@ -895,7 +900,7 @@ export async function buildDocx(args) {
 
     ...figSection("Influence Plot", "influence",
       `Influence diagnostics for k = ${k} studies`,
-      `Left panel: standardised residuals. Right panel: leave-one-out (LOO) random-effects estimates with ${widthCiLabel}.`),
+      "Each point = one study. Dashed lines = thresholds: hat value 2/k and Cook's distance 4/k."),
 
     ...figSection("BLUPs", "blup",
       `Best linear unbiased predictions (BLUPs) for k = ${k} studies`,
@@ -914,12 +919,12 @@ export async function buildDocx(args) {
 
     ...figSection("L'Abbé Plot", "labbe",
       `L'Abbé plot of event rates for ${profile.label}`,
-      "Each point = one study. Point area proportional to study weight. Applicable to OR, RR, and RD only."),
+      "Each point = one study. Point area proportional to the number of participants. Applicable to OR, RR, and RD only."),
 
     // Cumulative analysis
     ...figSection("Cumulative Forest Plot", "cumForest",
       `Cumulative forest plot of ${profile.label}`,
-      `Studies added in dataset order. Effect and ${widthCiLabel} shown at each cumulative step.`),
+      cumulativeNote(cumForestOptions?.order, widthCiLabel)),
 
     ...figSection("Cumulative Funnel Plot", "cumFunnel", "Cumulative funnel plot", ""),
 

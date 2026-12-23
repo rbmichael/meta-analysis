@@ -1,0 +1,170 @@
+// =============================================================================
+// run-ui-settings.mjs — every setting must change what it should, on screen and in both reports
+//
+//   node js/tests/harness/run-ui-settings.mjs [part]        (1, 2 or 3; run_tests.mjs runs each part as its own process)
+//
+// One row per setting value: [setting, value, panel, shown, says]
+//   panel   where the result is shown (an id, or "summary")
+//   shown   the number that must change: a pattern with one group. The number on screen must differ from the one with the
+//           starting value, and both reports must contain it.
+//   says    what both reports must say about the setting
+// That the numbers are right is tested elsewhere (run-crosscheck.mjs, run-ui-datasets.mjs).
+// =============================================================================
+import { readFileSync } from "node:fs";
+import { $, window, until, choose, fill, fillMV, addModerator, run, report, screenText, htmlText, wordText, reportPlots, chk, finish } from "./ui-test-env.mjs";
+
+const REF = JSON.parse(readFileSync(new URL("../ui_reference.json", import.meta.url)));
+const PART = process.argv[2];
+const bcg = REF.bcg.counts.map((c, i) => [`T${i + 1}`, ...c, "", `c${i % 6}`]);
+const set = (id, value) => {
+  if ($(id).type !== "checkbox") return choose(id, String(value));
+  $(id).checked = value;
+  $(id).dispatchEvent(new window.Event("change", { bubbles: true }));
+};
+const get = id => $(id).type === "checkbox" ? $(id).checked : $(id).value;
+const reports = async () => [["HTML", htmlText(await report())], ["Word", await wordText()]];
+
+const table = async (title, rows) => {
+  console.log(`--- ${title} ---`);
+  await run();
+  const start = Object.fromEntries(rows.filter(r => r[3]).map(([,, panel, shown]) => [panel + shown, screenText(panel).match(shown)?.[1]]));
+  for (const [id, value, panel, shown, ...says] of rows) {
+    const old = get(id), problems = [];
+    set(id, value);
+    await run();
+    const texts = await reports();
+    if (shown) {
+      const now = screenText(panel).match(shown)?.[1], before = start[panel + shown];
+      if (!now || !before || now === before) problems.push(`screen: "${before}" before, "${now}" after`);
+      for (const [name, text] of texts) if (!text.includes(now)) problems.push(`${name} lacks "${now}"`);
+    }
+    for (const [name, text] of texts) for (const s of says) if (!text.includes(s)) problems.push(`${name} does not say "${s}"`);
+    chk(`${id} = ${value}`, !problems.length, problems.join("; "));
+    set(id, old);
+  }
+};
+
+// For settings that work without a new run: the plot on screen must change, and the report must have the same plot
+const live = async (name, plotId, heading, change, says) => {
+  const before = $(plotId).innerHTML;
+  await change();
+  const html = await report(), inReport = reportPlots(html, heading).some(svg => svg.textContent === $(plotId).textContent);
+  const texts = says ? await reports() : [];
+  chk(name, $(plotId).innerHTML !== before && inReport && texts.every(([, t]) => t.includes(says)), `changed ${$(plotId).innerHTML !== before}, same plot in the report ${inReport}, says ${texts.map(([, t]) => t.includes(says))}`);
+};
+
+const TAU = /τ²=(\d\.\d+)/, CI = /SE = \d\.\d+ 95% CI (\[[^\]]*\])/;
+
+if (!PART || PART === "1") {
+  fill("OR", bcg);
+  // EBLUP is REML under another name. The variances of MH and Peto do not involve τ².
+  await table("Between-study variance", [
+    ...["DL", "PM", "ML", "EB", "HE", "HS", "SJ", "GENQ", "DLIT", "PMM", "GENQM", "SQGENQ", "HSk"].map(m => ["tauMethod", m, "results", TAU, `· ${m} ·`, `Pooling: ${m} `]),
+    ["tauMethod", "EBLUP", "results", null, "· EBLUP ·", "Pooling: EBLUP "],
+    ["tauMethod", "MH", "results", CI, "· MH ·"], ["tauMethod", "Peto", "results", CI, "· Peto ·"],
+  ]);
+  await table("Confidence interval", [
+    ["ciMethod", "KH", "results", CI, "Knapp-Hartung"], ["ciMethod", "t", "results", CI, "CI method: t-dist"], ["ciMethod", "PL", "results", CI, "Profile Likelihood"],
+  ]);
+  for (const level of ["90", "99"]) {                                      // only the selection model still says 95%: its interval always is
+    choose("ciLevel", level);
+    await run();
+    const texts = [["screen", screenText("results")], ...await reports()].map(([n, t]) => [n, t.replace("Adjusted μ̂ [95% CI]", "")]);
+    chk(`ciLevel = ${level}`, texts.every(([, t]) => t.includes(`${level}% CI`) && !/95% (CI|CrI|Pred)/.test(t)), texts.map(([n, t]) => `${n}: ${t.match(/.{30}95% (CI|CrI|Pred).{20}/)?.[0]}`).join("; "));
+  }
+  choose("ciLevel", "95");
+}
+
+if (!PART || PART === "2") {
+  // One-sided asymmetry, so that trim-and-fill has something to fill
+  fill("GENERIC", [[.05, .01], [.12, .012], [.1, .015], [.2, .02], [.35, .04], [.3, .05], [.62, .08], [.7, .1], [.95, .14], [1.1, .2], [1.3, .25], [.15, .013]]
+    .map(([y, v], i) => [`S${i + 1}`, y, v, "", `c${i % 5}`]));
+  set("useTrimFill", true);
+  await table("Bias, Bayesian, clusters", [
+    ["useTrimFill", false, "pubBiasStats", null, "Fill: OFF"],
+    ["tfEstimator", "R0", "pubBiasStats", /k₀ = (\d+)/, "ON (R0 estimator"], ["tfEstimator", "Q0", "pubBiasStats", /\((..) estimator/, "ON (Q0 estimator"],
+    ["useTFAdjusted", true, "results", null, "(trim-and-fill adjusted)"],
+    ["fsnTrivial", 0.2, "pubBiasStats", /dir=auto\): (\d+)/, "0.2, dir"], ["fsnDirection", "negative", "pubBiasStats", /dir=(\w+)/, "negative"],
+    ["cumulativeOrder", "precision_desc", "results", null, "Studies added from most to least precise"], ["cumulativeOrder", "precision_asc", "results", null, "Studies added from least to most precise"],
+    ["cumulativeOrder", "effect_asc", "results", null, "Studies added from smallest to largest effect"], ["cumulativeOrder", "effect_desc", "results", null, "Studies added from largest to smallest effect"],
+    ["bayesPreset", "weakly", "bayesSummary", /95% CrI (\[[^\]]*\])/, "N(0, 2²)", "HalfNormal(1)"], ["bayesPreset", "sceptical", "bayesSummary", /95% CrI (\[[^\]]*\])/],
+    ["bayesMu0", 0.7, "bayesSummary", /95% CrI (\[[^\]]*\])/, "N(0.7, 1²)"], ["bayesSigmaMu", 0.2, "bayesSummary", /95% CrI (\[[^\]]*\])/, "N(0, 0.2²)"],
+    ["bayesSigmaTau", 0.1, "bayesSummary", /95% CrI (\[[^\]]*\])/, "HalfNormal(0.1)"],
+    ["rveRho", 0.2, "rveSummary", /SE = (\d\.\d+)/, "correlation) | 0.200"], ["rveWeighting", "hier", "rveSummary", /SE = (\d\.\d+)/, "HIER"],
+    ["threeLevelMethod", "ML", "threeLevelSummary", /within=(\d\.\d+)/, "Estimation | ML"],
+  ]);
+  await table("Selection model, fixed weights", [
+    ["selPreset", "severe1", "selectionModelPanel", null, "Severe (one-sided)"], ["selPreset", "moderate2", "selectionModelPanel", null, "Moderate (two-sided)", "p-values: two-sided"],
+    ["selPreset", "severe2", "selectionModelPanel", null, "Severe (two-sided)"], ["selMode", "mle", "selectionModelPanel", null, "Estimated weights (MLE)"],
+  ]);
+  choose("selMode", "mle"); choose("selCuts", "0.025, 0.5, 1");
+  await table("Selection model, estimated weights", [
+    ["selSides", "2", "selectionModelPanel", null, "p-values: two-sided"], ["selDirection", "negative", "selectionModelPanel", null, "negative effects favoured"],
+    ["selCuts", "0.05, 1", "selectionModelPanel", null, "(0, 0.05]"],
+    ...[["halfnorm", "Half-Normal"], ["power", "Power"], ["negexp", "Negative Exponential"], ["beta", "Beta"]].map(([v, name]) => ["selWeightFn", v, "selectionModelPanel", null, `${name} Selection Model`]),
+  ]);
+  choose("selMode", "sensitivity"); choose("selPreset", "custom");
+  choose("selCuts", "0.05, 1"); choose("selWeights", "1, 0.4");
+  await run();
+  chk("selPreset = custom, with its own cut points and weights", (await reports()).every(([, t]) => t.includes("(0, 0.05]") && t.includes("0.400")), screenText("selectionModelPanel").slice(0, 300));
+
+  console.log("--- Plots, changed after the run ---");
+  await live("forest plot: FE", "forestPlot", "Forest Plot", () => document.querySelector('.forest-pool-btn[data-display="FE"]').click(), "FE = fixed effects");
+  await live("forest plot: both", "forestPlot", "Forest Plot", () => document.querySelector('.forest-pool-btn[data-display="Both"]').click(), "FE = fixed effects");
+  await live("cumulative order", "cumulativePlot", "Cumulative Forest Plot", () => choose("cumulativeOrder", "effect_desc"), "Studies added from largest to smallest effect");
+  await live("funnel plot: contours", "funnelPlot", "Publication Bias", () => document.querySelector('.funnel-mode-btn[data-mode="contour"]').click());
+  await live("profile likelihood on the scale of τ", "profileLikTau2Plot", "Profile Likelihood for τ²", () => choose("profileLikScale", "tau"));
+  for (const theme of ["cochrane", "jama", "bw"]) await live(`plot theme: ${theme}`, "forestPlot", "Forest Plot", () => choose("plotTheme", theme));
+  $("goshRun").click();
+  await until("GOSH", () => $("goshPlotBlock").style.display !== "none");
+  for (const x of ["Q", "n"]) {
+    const before = $("goshPlot").innerHTML;
+    choose("goshXAxis", x);
+    const texts = await reports(), label = { Q: "x-axis: Q (Cochran's Q)", n: "x-axis: n (subset size)" }[x];
+    chk(`GOSH plot: horizontal axis ${x}`, $("goshPlot").innerHTML !== before && texts.every(([, t]) => t.includes(label)));
+  }
+}
+
+if (!PART || PART === "3") {
+  fill("OR", bcg.map(r => [...r.slice(0, -1), ""]));
+  addModerator("ablat", REF.bcg.ablat);
+  addModerator("size", REF.bcg.counts.map(([a, b]) => Math.round(Math.log(a + b) * 100) / 100));
+  await table("Regression", [
+    ["mccMethod", "bonferroni", "regressionPanel", null, "p (Bonferroni)", "Bonferroni correction applied across 2 moderator tests"], ["mccMethod", "holm", "regressionPanel", null, "p (Holm)", "Holm correction applied across 2 moderator tests"],
+    ["ciMethod", "KH", "regressionPanel", null, "Knapp-Hartung", "F(2, 10)"],
+  ]);
+  for (const n of ["99", "999"]) {
+    choose("permIter", n);
+    $("permRunBtn").click();
+    await until("permutation test", () => $("permResults").textContent.includes(`${n} permutations`));
+    chk(`permIter = ${n}`, (await reports()).every(([, t]) => t.includes(`${n} permutations`)));
+  }
+  $("modTags").querySelectorAll("button").forEach(() => $("modTags").querySelector("button").click());
+  const shapes = [["linear", ["m |"]], ["poly2", ["m²"]], ["poly3", ["m³"]], ["rcs3", ["m"]], ["rcs4", ["m"]], ["rcs5", ["m"]], ["categorical", ["m:"]]], seen = new Set();
+  for (const [type] of shapes) {
+    $("modType").value = type;
+    addModerator("m", type === "categorical" ? REF.bcg.alloc : REF.bcg.ablat);
+    await run();
+    const fit = screenText("regressionPanel").match(/BIC = (-?\d+\.\d+)/)?.[1], texts = await reports();
+    chk(`moderator as ${type}`, fit && !seen.has(fit) && texts.every(([, t]) => t.includes(`BIC = ${fit}`)), `BIC ${fit}`);
+    seen.add(fit);
+    $("modTags").querySelector("button").click();
+  }
+  $("modType").value = "linear";
+
+  fillMV(REF.berkey.rows, ["x"]);
+  const PD = /PD (\d\.\d{4})/, CI95 = /9\d% CI ?[zt]p PD [\d.]+ (\[[^\]]*\])/;
+  await table("Multivariate", [
+    ["mvStruct", "Diag", "results", PD, "Ψ = Diag"], ["mvStruct", "UN", "results", PD, "Ψ = UN"], ["mvMethod", "ML", "results", PD, "(ML, Ψ = CS)"], ["mvCiMethod", "t", "results", CI95, "t-dist (df = 6)"],
+    ["mvSlopes", "common", "results", PD, "| x |"], ["mvRho", 0.8, "results", PD, "0.8"], ["mvCiLevel", "90", "results", CI95, "90% CI"], ["mvCiLevel", "99", "results", CI95, "99% CI"],
+  ]);
+  for (const [name, change] of [["prediction interval in the forest plot", () => set("mvShowPI", true)], ["one combined forest plot", () => choose("mvForestView", "combined")]]) {
+    const svg = () => [...$("mvForestContainer").querySelectorAll("svg")].map(s => s.outerHTML).join(""), before = svg();
+    change();
+    const now = [...$("mvForestContainer").querySelectorAll("svg")].find(s => s.childNodes.length && s.closest("[style*=none]") === null).textContent, html = await report(), div = document.createElement("div");
+    div.innerHTML = html;
+    chk(`Multivariate: ${name}`, svg() !== before && [...div.querySelectorAll("svg")].some(s => s.textContent === now));
+  }
+}
+
+finish(`tests of settings${PART ? `, part ${PART}` : ""}`);

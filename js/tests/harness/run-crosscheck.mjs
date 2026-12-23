@@ -11,12 +11,14 @@
 //   UCOR   looser tolerance: metafor's ₂F₁ (package gsl) is off by up to about 5e-4 of yi
 //          when r is near 0. Direct integration agrees with the app.
 //   RTET   looser tolerance: metafor fits this numerically
+//   SMD1, SMD1H  metafor (SMN; SMCC with vtype "LS2") has 2n in the variance where the app has 2(n - 1), as in Hedges (1981)
 //   GENQ*  only τ² is compared; metafor also pools with the custom weights
 //   Fixed weights (selection model)  est and se are compared in units of the SE, tolerance 0.002:
 //          when the best τ² is 0, metafor stops slightly above it (up to 8e-5 here)
 //   Continuous selection models  the likelihood can have several maxima. So: the app's likelihood at
 //          metafor's solution must equal metafor's, the app must find one at least as high, and the
 //          estimates are compared (in units of the SE, tolerance 0.01) if both found the same one.
+//   GOR    not in metafor: compared with the package genodds, and with two categories with metafor's OR
 //   k = 2  the app gives no prediction interval
 // =============================================================================
 import { readFileSync } from "node:fs";
@@ -70,13 +72,25 @@ export function runCrosscheck(log = console.log) {
   }
 
   log(`--- Effect sizes and variances (metafor ${ref.meta.metafor}) ---`);
-  for (const e of ref.effects) group(e.type, chk => {
+  for (const e of ref.effects) group(e.type === "GOR" ? `GOR (R: ${e.measure})` : e.type, chk => {
     e.yi.forEach((yi, i) => {
       const row = at(e.rows, i), o = effectProfiles[e.type].compute(row), se = Math.sqrt(e.vi[i]);
       chk(`yi ${JSON.stringify(row)}`, o.yi, yi, TOL[e.type] ?? 1e-6, Math.max(Math.abs(yi), se));
-      chk(`vi ${JSON.stringify(row)}`, o.vi, e.vi[i], TOL[e.type] ?? 1e-6, e.vi[i]);
+      const vi = e.vi0 ? e.vi0[i] + (e.vi[i] - e.vi0[i]) * row.n / (row.n - 1) : e.vi[i];
+      chk(`vi ${JSON.stringify(row)}`, o.vi, vi, TOL[e.type] ?? 1e-6, vi);
     });
   });
+  // Mean of the app's variance over all samples, relative to the exact variance. The limits are those in the guide and in
+  // docs/benchmark-data.md: both types are too small, SMD1H always more.
+  group("SMD1 and SMD1H against the exact variance", chk => ref.smdExact.n.forEach((n, i) => {
+    const { delta, Ed2, var: exact } = at(ref.smdExact, i);
+    const error = type => effectProfiles[type].compute({ m: Math.sqrt(Ed2), sd: 1, n, ref: 0 }).vi / exact - 1;
+    const e1 = error("SMD1"), eH = error("SMD1H"), where = `n = ${n}, δ = ${delta}: SMD1 ${(100 * e1).toFixed(1)}%, SMD1H ${(100 * eH).toFixed(1)}%`;
+    chk(`${where}: order`, Number(eH < e1 && e1 < 0), 1);
+    if (n >= 20 && delta <= 1) { chk(`${where}: SMD1`, e1, 0, 0.04, 1); chk(`${where}: SMD1H`, eH, 0, 0.09, 1); }
+    if (delta === 0.5 && n === 10) { chk(where, e1, -0.04, 0.005, 1); chk(where, eH, -0.17, 0.005, 1); }
+    if (delta === 0.5 && n === 20) { chk(where, e1, -0.014, 0.001, 1); chk(where, eH, -0.081, 0.001, 1); }
+  }));
 
   log("--- Pooling: every τ² estimator, random datasets ---");
   for (const method of new Set(ref.pool[0].fits.map(f => f.method))) group(method, chk =>

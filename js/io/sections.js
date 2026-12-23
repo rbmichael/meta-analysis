@@ -10,6 +10,7 @@ import { fmt, fmtCI_APA, fmtP_APA } from "../core/format.js";
 import { normalQuantile } from "../core/utils.js";
 import { Z_95 } from "../core/constants.js";
 import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
+import { studyWeights } from "../stats/binary.js";
 
 // ---------------------------------------------------------------------------
 // cellRich — renderer-agnostic run parser
@@ -42,6 +43,26 @@ export function convergenceBadge(convergence) {
     : '';
   return { severity: 'warn', text: `Optimizer did not converge${itersNote} [${src}]` };
 }
+
+// ---------------------------------------------------------------------------
+// Notes shared by the screen and both reports
+// ---------------------------------------------------------------------------
+
+export const MISSING_R_NOTE = "Some paired studies are missing correlation (r). Assumed r = 0.5 for computation.";
+
+// Trim-and-fill setting and number of imputed studies
+const trimFillText = ({ useTF, tf, tfEstimator }) =>
+  useTF ? `ON (${tfEstimator ? `${tfEstimator} estimator, ` : ""}${tf?.length ?? 0} filled)` : "OFF";
+
+const CUMULATIVE_ORDER = {
+  input:          "in dataset order",
+  precision_desc: "from most to least precise",
+  precision_asc:  "from least to most precise",
+  effect_asc:     "from smallest to largest effect",
+  effect_desc:    "from largest to smallest effect",
+};
+export const cumulativeNote = (order, widthCiLabel) =>
+  `Studies added ${CUMULATIVE_ORDER[order] ?? CUMULATIVE_ORDER.input}. Effect and ${widthCiLabel} shown at each cumulative step.`;
 
 // ---------------------------------------------------------------------------
 // Summary
@@ -102,6 +123,7 @@ export function summaryData(args) {
     note,
     reRowIdx:    !isMHorPeto ? 1 : -1,
     convergence: convergenceBadge(m.convergence),
+    missingR:    args.missingCorrelation ? { severity: "warn", text: MISSING_R_NOTE } : null,
   };
 }
 
@@ -111,7 +133,7 @@ export function summaryData(args) {
 
 export function pubBiasData(args) {
   const { egger, begg, fatpet, petpeese, fsn, tes, waap, harbord, peters, deeks, ruecker, rueckerTau2, hc,
-          useTF, tf, profile, fsnTrivial = 0.1, fsnDirection = "auto", ciLevel = "95" } = args;
+          profile, fsnTrivial = 0.1, fsnDirection = "auto", ciLevel = "95" } = args;
 
   const na  = v => isFinite(v) ? fmt(v) : "—";
   const naP = v => isFinite(v) ? fmtP_APA(v) : "NA";
@@ -156,7 +178,7 @@ export function pubBiasData(args) {
   const fsnLine = [
     `Fail-safe N (Rosenthal): ${isFinite(fsn?.rosenthal) ? Math.round(fsn.rosenthal) : "—"}`,
     `Fail-safe N (Orwin, trivial=${fsnTrivial}, dir=${fsnDirection}): ${isFinite(fsn?.orwin) ? Math.round(fsn.orwin) : "—"}`,
-    `Trim & Fill: ${useTF ? "ON" : "OFF"}${tf?.length > 0 ? ` (${tf.length} filled)` : ""}`,
+    `Trim & Fill: ${trimFillText(args)}`,
   ].join("  ·  ");
 
   const note = "FAT = funnel asymmetry test; PET = precision-effect test; PEESE = precision-effect estimate with standard error (Stanley & Doucouliagos, 2014); ✓ = PEESE preferred (PET one-sided p < .10). "
@@ -167,7 +189,7 @@ export function pubBiasData(args) {
     + "Henmi-Copas = bias-robust CI centred on FE estimate (DL τ²). "
     + "NA = fewer than 3 eligible studies or missing cell counts.";
 
-  return { headers: ["Test", "Statistic", "<em>p</em>"], rows, note, fsnLine };
+  return { headers: ["Test", "Statistic", "<em>p</em>"], rows, note, fsnLine, trimFill: trimFillText(args) };
 }
 
 // ---------------------------------------------------------------------------
@@ -328,12 +350,25 @@ export function selModelData(args) {
 // Influence diagnostics
 // ---------------------------------------------------------------------------
 
+// Flags of a study, and the limits they follow from, for the results panel too
+export const influenceFlags = d => [
+  d.outlier      ? "Outlier"     : "",
+  d.influential  ? "Influential" : "",
+  d.highLeverage ? "Hi-Lev"      : "",
+  d.highCookD    ? "Hi-Cook"     : "",
+  d.highDffits   ? "Hi-DFFITS"   : "",
+  d.highCovRatio ? (d.covRatio < 1 ? "Lo-CovRatio" : "Hi-CovRatio") : "",
+].filter(Boolean).join(", ");
+
+export const influenceThresholds = k =>
+  `Thresholds: Hat > ${fmt(2 / k)} (= 2/k); Cook’s D > ${fmt(4 / k)} (= 4/k); `
+  + `|DFFITS| > ${fmt(3 * Math.sqrt(1 / Math.max(k - 1, 1)))} (= 3·√(1/(k−1))); `
+  + `CovRatio outside [${fmt(1 - 1 / k)}, ${fmt(1 + 1 / k)}] (= 1 ± 1/k).`;
+
 export function influenceData(args) {
   const { influence, studies } = args;
   if (!influence || !influence.length) return null;
   const k = studies.filter(d => !d.filled).length;
-  const dffitsThresh   = 3 * Math.sqrt(1 / Math.max(k - 1, 1));
-  const covRatioThresh = 1 + 1 / k;
 
   const em = "—";
   const rows = influence.map(d => [
@@ -346,22 +381,16 @@ export function influenceData(args) {
     isFinite(d.covRatio)    ? d.covRatio.toFixed(3) : em,
     isFinite(d.hat)         ? d.hat.toFixed(3)      : em,
     isFinite(d.cookD)       ? d.cookD.toFixed(3)    : em,
-    [d.outlier      ? "Outlier"     : "",
-     d.influential  ? "Influential" : "",
-     d.highLeverage ? "Hi-Lev"     : "",
-     d.highCookD    ? "Hi-Cook"    : "",
-     d.highDffits   ? "Hi-DFFITS"  : "",
-     d.highCovRatio ? "Hi-CovRatio": ""].filter(Boolean).join(", "),
+    influenceFlags(d),
   ]);
 
-  const flagged = influence.map(d =>
-    d.outlier || d.influential || d.highLeverage || d.highCookD || d.highDffits || d.highCovRatio);
+  const flagged = influence.map(d => influenceFlags(d) !== "");
 
   return {
     headers: ["Study", "RE (LOO)", "Δτ²", "Std. Residual", "DFBETA", "DFFITS", "CovRatio", "Hat", "Cook’s D", "Flag"],
     rows,
     flagged,
-    note: `LOO = leave-one-out. Thresholds: Hat > ${fmt(2 / k)} (= 2/k); Cook’s D > ${fmt(4 / k)} (= 4/k); DFFITS > ${fmt(dffitsThresh)} (= 3·√(1/(k−1))); CovRatio > ${fmt(covRatioThresh)} (= 1+1/k).`,
+    note: `LOO = leave-one-out. ${influenceThresholds(k)}`,
   };
 }
 
@@ -404,35 +433,38 @@ export function subgroupData(args) {
 // Study-level table
 // ---------------------------------------------------------------------------
 
+export function forestNote({ m, method, forestOptions }, ciLabel, widthCiLabel) {
+  const shown = forestOptions?.pooledDisplay ?? "RE";
+  const model = m.isMH || m.isPeto
+    ? `Pooled by the ${m.isMH ? "Mantel-Haenszel" : "Peto"} method (fixed effect).`
+    : [shown !== "RE" ? "FE = fixed effects." : "", shown !== "FE" ? `RE = random effects. τ² estimated by ${method}.` : ""].filter(Boolean).join(" ");
+  return `${model} Error bars = ${widthCiLabel} (${ciLabel}). Diamond = pooled estimate and ${widthCiLabel}.`;
+}
+
 export function studyTableData(args) {
   const { studies, m, profile, ciLevel = "95" } = args;
   const widthCiLabel = ciLevel + "% CI";
-  const tau2      = isFinite(m.tau2) ? m.tau2 : 0;
-  const real      = studies.filter(d => !d.filled);
-  const totalW    = real.reduce((s, d) => s + 1 / (d.vi + tau2), 0);
-  const showFEcol = !m.isMH && !m.isPeto;
-  const totalWfe  = showFEcol ? real.reduce((s, d) => s + 1 / d.vi, 0) : 0;
+  const showFEcol = !m.isMH && !m.isPeto;     // Mantel-Haenszel and Peto have one set of weights
+  const weights   = studyWeights(studies, m);
+  const weightsFE = studyWeights(studies, m, "FE");
 
   const zCrit = normalQuantile(0.5 + ciLevel / 200);
 
-  const transformedScale = ["Ratio", "Hazard", "Rate", "log", "logit", "arcsine", "Freeman", "Fisher"]
-    .some(t => profile.label.includes(t));
-  const seLabel = transformedScale ? "SE (transformed)" : "SE";
+  const seLabel = profile.isTransformedScale ? "SE (transformed)" : "SE";
 
   const fmtV   = v => isFinite(v) ? (+v).toFixed(3) : "—";
   const fmtPct = v => (v !== null && isFinite(v)) ? v.toFixed(1) + "%" : "—";
 
-  const pooledEf = profile.transform(m.RE);
+  const pooledEf = profile.transform(showFEcol ? m.RE : m.FE);
   const pooledLo = profile.transform(m.ciLow);
   const pooledHi = profile.transform(m.ciHigh);
 
-  const headers = [`Study`, `Effect size (${profile.label})`, seLabel, widthCiLabel, "RE Weight (%)"];
+  const headers = [`Study`, `Effect size (${profile.label})`, seLabel, widthCiLabel, `${showFEcol ? "RE" : m.isMH ? "MH" : "Peto"} Weight (%)`];
   if (showFEcol) headers.push("FE Weight (%)");
 
-  const rows = studies.map(d => {
-    const wi    = 1 / (d.vi + tau2);
-    const pct   = d.filled ? null : wi / totalW * 100;
-    const pctFE = (showFEcol && !d.filled) ? (1 / d.vi) / totalWfe * 100 : null;
+  const rows = studies.map((d, i) => {
+    const pct   = d.filled ? null : weights[i];
+    const pctFE = d.filled ? null : weightsFE[i];
     const ef    = profile.transform(d.yi);
     const lo    = profile.transform(d.yi - zCrit * d.se);
     const hi    = profile.transform(d.yi + zCrit * d.se);
@@ -442,10 +474,10 @@ export function studyTableData(args) {
     return cells;
   });
 
-  const pooledRow = ["Pooled (RE)", fmtV(pooledEf), fmtV(m.seRE), fmtCI_APA(pooledLo, pooledHi), "100%"];
+  const pooledRow = [`Pooled (${m.isMH ? "MH" : m.isPeto ? "Peto" : "RE"})`, fmtV(pooledEf), fmtV(showFEcol ? m.seRE : m.seFE), fmtCI_APA(pooledLo, pooledHi), "100%"];
   if (showFEcol) pooledRow.push("100%");
 
-  const weightNote = showFEcol ? "RE and FE weights shown." : "FE weights shown.";
+  const weightNote = showFEcol ? "RE and FE weights shown." : `${m.isMH ? "Mantel-Haenszel" : "Peto"} weights shown.`;
   const note = `Effect size = ${profile.label}. SE = standard error. CI = confidence interval. ${weightNote}`
     + (studies.some(d => d.filled) ? " Trim-and-fill imputed rows are included." : "");
 
@@ -751,14 +783,20 @@ function sensFv(v)  { return isFinite(v) ? v.toFixed(3) : "—"; }
 function sensFvp(v) { return isFinite(v) ? (v < 0.001 ? "< .001" : v.toFixed(3).replace(/^0\./, ".")) : "—"; }
 
 export function sensitivityData(args) {
-  const { studies, m, method, ciMethod, profile, ciLevel = "95", alpha = 0.05 } = args;
+  const { studies, m, method, ciMethod, profile, ciLevel = "95" } = args;
   if (!studies || studies.length < 2) return null;
+
+  const alpha = 1 - ciLevel / 100;
+  // Mantel-Haenszel and Peto have no version of these tables: they use inverse-variance (DL) pooling, as on screen.
+  const isMHorPeto = !!(m.isMH || m.isPeto);
+  const ivMethod   = isMHorPeto ? "DL" : method;
+  const ivNote     = isMHorPeto ? `Inverse-variance (DL) pooling, not ${m.isMH ? "Mantel-Haenszel" : "Peto"}. ` : "";
 
   const widthCiLabel = ciLevel + "% CI";
   const realStudies = studies.filter(d => !d.filled);
 
   // ── Leave-one-out ──────────────────────────────────────────────────────────
-  const loo     = leaveOneOut(realStudies, method, ciMethod, m, { alpha });
+  const loo     = leaveOneOut(realStudies, ivMethod, ciMethod, isMHorPeto ? null : m, { alpha });
   const fullSig = loo.full.pval < 0.05;
   const fullEst = profile.transform(loo.full.RE);
 
@@ -780,13 +818,13 @@ export function sensitivityData(args) {
     ];
   });
   const sigChanges = loo.rows.map(row => row.significant !== fullSig);
-  const looNote = "Rows marked * change statistical significance (<em>p</em> = .05 threshold) when that study is omitted. Δ estimate = LOO estimate minus full-set estimate.";
+  const looNote = ivNote + "Rows marked * change statistical significance (<em>p</em> = .05 threshold) when that study is omitted. Δ estimate = LOO estimate minus full-set estimate.";
 
   // ── Estimator comparison ───────────────────────────────────────────────────
   const estData = estimatorComparison(realStudies, ciMethod, alpha);
   const estHeaders = ["τ² Estimator", "Estimate", `${widthCiLabel} (low)`, `${widthCiLabel} (high)`, "τ²", "<em>I</em>² (%)"];
   const estRows = estData.map(row => {
-    const isCurrent = row.method === method;
+    const isCurrent = !isMHorPeto && row.method === method;
     return [
       (TAU_LABELS[row.method] ?? row.method) + (isCurrent ? " ★" : ""),
       sensFv(profile.transform(row.estimate)),
@@ -796,7 +834,7 @@ export function sensitivityData(args) {
       sensFv(row.i2),
     ];
   });
-  const estNote = "★ = currently selected estimator. Estimates on the same scale as the primary analysis.";
+  const estNote = (isMHorPeto ? ivNote : "★ = currently selected estimator. ") + "Estimates on the same scale as the primary analysis.";
 
   return { loo: { headers: looHeaders, rows: looRows, sigChanges, note: looNote }, est: { headers: estHeaders, rows: estRows, note: estNote } };
 }

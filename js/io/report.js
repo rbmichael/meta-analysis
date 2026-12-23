@@ -32,7 +32,7 @@
 //   export.js    serializeSVG(), liveSVG(), collectPagedSVGs()
 
 import { fmt, fmtCI_APA, escHTML, fmtP as _fmtP, fmtP_APA as _fmtP_APA } from "../core/format.js";
-import { drawForest, drawCumulativeForest, drawCaterpillarPlot } from "../plots/plots.js";
+import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot } from "../plots/plots.js";
 import { downloadBlob } from "./io.js";
 import { Z_95 } from "../core/constants.js";
 import { normalQuantile } from "../core/utils.js";
@@ -41,7 +41,7 @@ import { serializeSVG, liveSVG, collectPagedSVGs } from "./export.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
          regressionFittedData, locationScaleData, permutationData,
-         rveData, threeLevelData, sensitivityData,
+         rveData, threeLevelData, sensitivityData, forestNote, cumulativeNote,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge } from "./sections.js";
 
 // serializeSVG, liveSVG and collectPagedSVGs are imported from export.js.
@@ -363,7 +363,7 @@ function sectionSummary(args) {
 <section>
   <h2>Summary</h2>
   ${settingsProse}
-  ${convWarn(d.convergence)}${statsTable}
+  ${convWarn(d.missingR)}${convWarn(d.convergence)}${statsTable}
 </section>`;
 }
 
@@ -376,18 +376,18 @@ function sectionSummary(args) {
 // status. PET estimate is back-transformed through profile.transform().
 // "NA (k < 3)" is shown for any test that requires at least 3 studies.
 function sectionPubBias(args) {
-  const { useTF, tf, nextTable, nextFigure, profile,
+  const { nextTable, nextFigure, profile,
           fsnTrivial = 0.1, fsnDirection = "auto" } = args;
 
+  const d = pubBiasData(args);
   const fsnProse = `
   <p style="margin-top:10px">
     Fail-safe N (Rosenthal): <strong>${isFinite(args.fsn.rosenthal) ? Math.round(args.fsn.rosenthal) : "—"}</strong>
     &nbsp;·&nbsp;
     Fail-safe N (Orwin, trivial = ${fsnTrivial}, dir = ${fsnDirection}): <strong>${isFinite(args.fsn.orwin) ? Math.round(args.fsn.orwin) : "—"}</strong>
   </p>
-  <p>Trim &amp; Fill: <strong>${useTF ? "ON" : "OFF"}</strong>${tf.length > 0 ? ` (${tf.length} filled)` : ""}</p>`;
+  <p>Trim &amp; Fill: <strong>${esc(d.trimFill)}</strong></p>`;
 
-  const d = pubBiasData(args);
   const rows = d.rows.map(([t, s, p]) =>
     `<tr><td>${renderRich(t)}</td><td>${renderRich(s)}</td><td>${renderRich(p)}</td></tr>`);
   const table = buildTableAPA(nextTable(), "Tests of Publication Bias",
@@ -585,6 +585,7 @@ function sectionBayes(args) {
   if (!d) return "";
   if (!svgBayesMu && !svgBayesTau) return "";
   const bodyRows = d.rows.map(r => `<tr>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
+  const table    = buildTableAPA(nextTable(), d.tableName, d.headers, bodyRows, renderRich(d.note));   // numbered first
   const sensD    = bayesSensitivityData(sensitivityRows, args.profile, args.ciLevel);
   const sensitivitySection = sensD ? (() => {
     const sensRows = sensD.rows.map(r => `<tr>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
@@ -601,7 +602,7 @@ function sectionBayes(args) {
 <section>
   <h2>Bayesian Meta-Analysis</h2>
   <p class="meta-line">${esc(d.priorLine)}</p>
-  ${buildTableAPA(nextTable(), d.tableName, d.headers, bodyRows, renderRich(d.note))}
+  ${table}
   ${sensitivitySection}
   ${plotMu}
   ${plotTau}
@@ -1061,7 +1062,7 @@ export function buildReport(args) {
     studies, m, profile, reg, ls, tf, influence, subgroup,
     rveResult, threeLevelResult, rveRho,
     method, ciMethod, useTF, forestOptions,
-    cumForestOptions, caterpillarOptions,
+    cumForestOptions, caterpillarOptions, blupOptions,
     pcurve, puniform,
     sel, selLabel,
     gosh, goshXAxis,
@@ -1098,7 +1099,7 @@ export function buildReport(args) {
 
   // Collect forest SVGs for every page; other plots read directly from DOM.
   const forestSVGs        = forestOptions
-    ? collectPagedSVGs("forestPlot", drawForest, [studies, m], { ...forestOptions, theme })
+    ? collectPagedSVGs("forestPlot", drawForest, [studies, forestOptions.m ?? m], { ...forestOptions, theme })
     : [];
   const cumForestSVGs     = cumForestOptions
     ? collectPagedSVGs("cumulativePlot", drawCumulativeForest,
@@ -1108,6 +1109,10 @@ export function buildReport(args) {
     ? collectPagedSVGs("caterpillarPlot", drawCaterpillarPlot,
         [caterpillarOptions.studies ?? studies, caterpillarOptions.m ?? m, caterpillarOptions.profile ?? profile],
         { ...caterpillarOptions, theme })
+    : [];
+
+  const blupSVGs          = blupOptions
+    ? collectPagedSVGs("blupPlot", drawBlupPlot, [blupOptions.result, profile], { ...blupOptions, theme })
     : [];
 
   // Collect bubble plot SVGs with their moderator names (set via data-moderator
@@ -1138,7 +1143,7 @@ export function buildReport(args) {
     sectionSummary(rArgs),
     sectionPlot("Forest Plot", forestSVGs, nextFigure,
       `Forest plot of ${esc(profile.label)}, k = ${k} studies`,
-      `RE = random effects. Error bars = ${widthCiLabel} (${esc(ciLabel)}). τ² estimated by ${esc(method)}. Diamond = pooled estimate and ${widthCiLabel}.`),
+      esc(forestNote(args, ciLabel, widthCiLabel))),
     sectionStudyTable(rArgs),
     (() => {
       const svg = liveSVG("profileLikTau2Plot");
@@ -1159,8 +1164,8 @@ export function buildReport(args) {
     sectionInfluence(influence, k, nextTable),
     sectionPlot("Influence Plot", [liveSVG("influencePlot")], nextFigure,
       `Influence diagnostics for k = ${k} studies`,
-      `Left panel: standardised residuals. Right panel: leave-one-out (LOO) random-effects estimates with ${widthCiLabel}.`),
-    sectionPlot("BLUPs", [liveSVG("blupPlot")], nextFigure,
+      "Each point = one study. Dashed lines = thresholds: hat value 2/k and Cook's distance 4/k."),
+    sectionPlot("BLUPs", blupSVGs, nextFigure,
       `Best linear unbiased predictions (BLUPs) for k = ${k} studies`,
       `Shrunken study-level estimates sorted by effect size.`),
     sectionPlot("Baujat Plot", [liveSVG("baujatPlot")], nextFigure,
@@ -1174,10 +1179,10 @@ export function buildReport(args) {
       `Points near the reference line support homogeneity. Outliers may indicate heterogeneity.`),
     sectionPlot("L’Abbé Plot", [liveSVG("labbePlot")], nextFigure,
       `L’Abbé plot of event rates for ${esc(profile.label)}`,
-      `Each point = one study. Point area proportional to study weight. Applicable to OR, RR, and RD only.`),
+      `Each point = one study. Point area proportional to the number of participants. Applicable to OR, RR, and RD only.`),
     sectionPlot("Cumulative Forest Plot", cumForestSVGs.length ? cumForestSVGs : [liveSVG("cumulativePlot")], nextFigure,
       `Cumulative forest plot of ${esc(profile.label)}`,
-      `Studies added in dataset order. Effect and ${widthCiLabel} shown at each cumulative step.`),
+      cumulativeNote(cumForestOptions?.order, widthCiLabel)),
     sectionPlot("Cumulative Funnel Plot", [liveSVG("cumulativeFunnelPlot")], nextFigure,
       `Cumulative funnel plot of ${esc(profile.label)}`,
       ``),

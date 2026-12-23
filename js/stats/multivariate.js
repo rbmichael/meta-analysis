@@ -7,7 +7,7 @@
 // =============================================================================
 
 import { MIN_VAR } from "../core/constants.js";
-import { normalCDF, normalQuantile, chiSquareCDF, tCDF, tCritical, fCDF, fTailP } from "../core/utils.js";
+import { normalCDF, normalQuantile, chiSquareCDF, tCDF, tCritical, fCDF, fTailP, modValue } from "../core/utils.js";
 import { cholFactor, cholLogDet, cholSolveVec, cholInverse, matInverse, logDet, diagSE } from "../core/linalg.js";
 // bfgs is imported from selection.js to avoid a circular dep through analysis.js.
 // Safe: bfgs is only called inside mvMeta (a function body), never at module init.
@@ -327,7 +327,7 @@ export function mvMeta(rows, V, opts = {}) {
     const xr = new Float64Array(q_total);
     xr[j] = 1;
     for (let m = 0; m < q; m++) {
-      const val = Number(row[moderators[m].key]);
+      const val = Number(modValue(row, moderators[m].key));
       if (slopes === "common") {
         xr[P + m] = val;
       } else {
@@ -362,7 +362,6 @@ export function mvMeta(rows, V, opts = {}) {
   // ---- Concentrated (RE)ML log-likelihood ----
   // Returns negative log-likelihood (positive) for minimisation by BFGS.
   // Fixed effects β are concentrated out analytically at each θ.
-  let singularEncountered = false;
   function negLogLik(theta) {
     const Psi = _psiFromTheta(theta, struct, P);
 
@@ -378,7 +377,7 @@ export function mvMeta(rows, V, opts = {}) {
       );
 
       const L = cholFactor(Sigma);
-      if (L === null) { singularEncountered = true; return 1e10; }
+      if (L === null) return 1e10;           // step rejected; the search goes on
 
       logDetSum += cholLogDet(L);
 
@@ -408,7 +407,7 @@ export function mvMeta(rows, V, opts = {}) {
     }
 
     const XOXinv = matInverse(XOX);
-    if (XOXinv === null) { singularEncountered = true; return 1e10; }
+    if (XOXinv === null) return 1e10;
 
     // Q = y'Ω⁻¹y − (X'Ω⁻¹y)'β̂  =  yOy − XOy'·XOXinv·XOy
     let crossTerm = 0;
@@ -653,8 +652,8 @@ export function mvMeta(rows, V, opts = {}) {
     k, n, P,
     struct, method, ciMethod, slopes,
     dist, df: df_residual,
-    convergence: { converged: res.converged && !singularEncountered, iters: res.iters, maxIters: 500,
-                   reason: !res.converged ? 'max_iters' : singularEncountered ? 'singular_matrix' : null,
+    convergence: { converged: res.converged, iters: res.iters, maxIters: 500,
+                   reason: res.converged ? null : 'max_iters',
                    source: 'bfgs_mvMeta_' + method },
     optimizer: { iters: res.iters, gnorm: res.gnorm },
     warnings,

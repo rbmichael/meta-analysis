@@ -35,14 +35,16 @@ export function readTextFile(file) {
 // ================= CSV SERIALIZATION =================
 
 // Escape a single field per RFC 4180: wrap in double-quotes if the value
-// contains a comma, double-quote, or newline; escape internal quotes by doubling.
+// contains a separator, double-quote, or newline; escape internal quotes by doubling.
 // Also prefix formula-injection triggers (=, +, -, @, tab, CR) with a single
 // quote so Excel/LibreOffice treat the cell as literal text, not a formula.
+// Numbers such as -0.2 are safe and stay as they are. parseCSV() removes the quote again.
 const CSV_FORMULA_RE = /^[=+\-@\t\r]/;
 export function csvField(value) {
   const s = String(value ?? "");
-  const safe = CSV_FORMULA_RE.test(s) ? "'" + s : s;
-  if (safe.includes(",") || safe.includes('"') || safe.includes("\n") || safe.includes("\r")) {
+  const isNumber = s.trim() !== "" && isFinite(Number(s));
+  const safe = CSV_FORMULA_RE.test(s) && !isNumber ? "'" + s : s;
+  if (/[,;|\t"\n\r]/.test(safe)) {   // ; | and tab too: the import guesses the separator from what is outside quotes
     return '"' + safe.replace(/"/g, '""') + '"';
   }
   return safe;

@@ -749,6 +749,17 @@ Variance (delta method):
   where P1gt[k] = P(Y₁ > k) = Σ_{i>k} p1[i]
 - vi = (V1θ+V2θ)/θ² + (V1φ+V2φ)/φ² − 2(Cov1+Cov2)/(θ·φ)
 
+**Independent check (2026-12-23).** metafor has no such measure, so yi and vi are compared with the R package `genodds`
+(`scripts/gor_genodds.R`; block 31 and `crosscheck.R`). They agree within rounding error on random tables with 2 to 7 categories.
+
+- `genodds` treats the whole table as one multinomial sample, the app each group as its own. The variance of log(θ/φ) is the same
+  either way, because the mean of L2/θ − H2/φ is 0 within each group.
+- `ties = "drop"` is this ratio (Agresti 1980). The default of `genodds`, `"split"`, counts ties half for each group, which gives
+  a ratio closer to 1. Such published values are not comparable.
+- `genodds` compares its second group with its first; the app group 1 with group 2.
+- With two categories the ratio is the odds ratio, and yi and vi are those of metafor's `escalc("OR")`.
+- If θ or φ is 0, the app excludes the study; no correction is applied.
+
 ### Per-study GOR values
 
 | Label   |    θ    |    φ    |      yi |      vi |
@@ -3034,16 +3045,42 @@ and the old app formula gave 0.0356.
 
 Blocks SMD1-1, SMD1-2 (SMD1) and SMD1H-1, SMD1H-2 (SMD1H), DL and REML, 5 synthetic studies.
 
-metafor's `SMD1` and `SMD1H` are two-group measures, so the nearest equivalent is `escalc("SMN")`, the
-single-group standardized mean. yi matches it exactly. The variances differ by convention:
+metafor's `SMD1` and `SMD1H` are two-group measures. Its nearest measures are `escalc("SMN")`, the single-group
+standardized mean, and `escalc("SMCC", vtype="LS2")` with the SD as the SD of the changes. yi matches exactly. The
+variances differ in one place, 2(n−1) or 2n:
 
-- metafor SMN: 1/n + yi² / (2n)
-- app SMD1: 1/n + yi² / (2(n−1))
-- app SMD1H: J² · (1/n + d² / (2(n−1)))
+| | app | metafor |
+|---|---|---|
+| SMD1 | 1/n + yi² / (2(n−1)) | SMN: 1/n + yi² / (2n) |
+| SMD1H | J² · (1/n + d² / (2(n−1))) | SMCC, LS2: J² · (1/n + d² / (2n)) |
 
-In these data SMD1 differs from SMN by up to 4.6% (n = 20, yi = 3.84), and less for larger n or smaller
-effects. The blocks take yi from SMN but use the app's vi, so they check yi and the pooling, not the choice
-of variance formula.
+**Source (checked 2026-12-23).** Hedges (1981), p. 117, treats the corrected effect as normal with variance 1/ñ + δ²/(2m),
+where m is the degrees of freedom of the SD. The paper is about two groups, but the derivation only needs a noncentral t; with one
+group ñ = n and m = n−1, which is SMD1. The app used to cite Hedges & Olkin (1985) and metafor's SMD1 instead.
+SMD1H multiplies this by J². Its name suggests unequal variances, but there is only one group.
+
+**Accuracy.** Mean of the variance over all samples, compared with the exact variance (noncentral t):
+
+| n | δ | SMD1 | metafor SMN | SMD1H |
+|---|---|---|---|---|
+| 10 | 0.2 | −1.8% | −2.6% | −16.7% |
+| 10 | 0.5 | −3.9% | −5.6% | −17.0% |
+| 10 | 1 | −8.6% | −12.2% | −17.7% |
+| 20 | 0.2 | −0.5% | −0.7% | −7.9% |
+| 20 | 0.5 | −1.4% | −2.1% | −8.1% |
+| 20 | 1 | −3.5% | −5.3% | −8.4% |
+| 40 | 0.5 | −0.6% | −0.9% | −3.9% |
+| 100 | 0.5 | −0.2% | −0.3% | −1.5% |
+
+SMD1 is the closest in every case tried (n 5–200, δ 0–3), so its formula is kept although metafor has 2n. SMD1H is always too small; the
+guide advises SMD1. In pooled results the choice matters little: in a simulation (12 studies, DL) the coverage of the 95% interval
+differed by at most 0.5 points between SMD1 and SMN, and was up to 1.8 points lower with SMD1H (n = 8–20; at most 0.5 points for n = 15–40).
+
+SMCC is the same effect on change scores, but has 2n, as in metafor. So SMD1 on change scores gives a slightly larger
+variance than SMCC.
+
+**Tests.** The blocks and `scripts/crosscheck.R` take yi and vi from metafor and multiply only the part of vi that depends on the effect by
+n/(n−1). `run-crosscheck.mjs` also compares both variances with the exact one.
 
 ---
 
@@ -3086,8 +3123,9 @@ writes `js/tests/crosscheck_reference.json`. `js/tests/harness/run-crosscheck.mj
 - **TES:** χ² agrees to 1e-4 only, because metafor cuts its integral over the true effects at ±5τ. The exact p is
   compared up to 15 studies, beyond that metafor is too slow.
 - **Prediction interval:** not given by the app for k = 2.
-- Not covered, because metafor has no equivalent: GOR, SMD1, SMD1H (checked by simulation: variances within
-  about 2% of the truth, and 3–11% low for SMD1 and SMD1H at n = 15–40).
+- **GOR** is compared with the package `genodds`, and for two categories with metafor's OR.
+- **SMD1 and SMD1H:** metafor has 2n in the variance where the app has 2(n−1); see "One-sample SMD". They are also compared with
+  the exact variance.
 - **p-uniform and p-curve** are compared with `puniform` and `scripts/pcurve.R` instead of metafor.
 
 ### Models, diagnostics, intervals and bias tests (added 2026-12-23)

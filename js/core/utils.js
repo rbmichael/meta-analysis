@@ -25,6 +25,12 @@
 import { MIN_VAR, BISECTION_ITERS, Z_95 } from "./constants.js";
 import { GL20_X, GL20_W } from "./quadrature.js";
 
+// ================= MODERATORS =================
+
+// Value of a moderator of a study. Studies from the input table keep them in `mods`, so that a column named "vi" or
+// "cluster" can't overwrite a field of the study. Test data have them on the study itself.
+export const modValue = (study, name) => (study.mods ?? study)[name];
+
 // ================= ROUNDING =================
 
 // Safe rounding to n decimal places

@@ -15,9 +15,12 @@ export const HELP = {
     body:  "Import CSV: load study data from a comma- or tab-separated file. " +
            "Column headers are matched automatically to the fields required by the selected effect type " +
            "(e.g. m1, sd1, n1, m2, sd2, n2 for MD; a, b, c, d for OR). " +
-           "A label column is optional but recommended; a group column assigns studies to subgroups. " +
-           "A preview panel lets you review and remap columns before committing. " +
-           "Export CSV: download the current data table as a CSV file.",
+           "A Study column with the study names is optional but recommended; a Group column assigns studies to subgroups, " +
+           "a Cluster column to clusters. Every other named column becomes a moderator. " +
+           "A preview panel shows how the columns were matched before you import. " +
+           "Importing replaces the studies and moderators and removes the old results; the settings stay as they are. " +
+           "Export CSV: download the current data table as a CSV file. It holds only the data: to keep the settings and " +
+           "the type of each moderator, save a session.",
   },
 
   "input.session": {
@@ -25,8 +28,9 @@ export const HELP = {
     body:  "Save Session: serialises the full application state — data, effect type, " +
            "τ² estimator, CI method, moderators, scale moderators, interaction terms, " +
            "cumulative order, trim-and-fill toggles, Bayesian priors, selection-model settings, " +
-           "and RoB ratings — to a JSON file. " +
-           "Load Session: restores a previously saved session from that JSON file. " +
+           "the Multivariate table and settings, and RoB ratings — to a JSON file. " +
+           "Load Session: restores a previously saved session from that JSON file. It replaces all data and settings and " +
+           "removes the old results, so click Run afterwards. " +
            "Sessions are also auto-saved to browser localStorage; a recovery banner " +
            "appears on next load if unsaved changes are detected.",
   },
@@ -180,19 +184,18 @@ export const HELP = {
            "d = (m − ref) / sd; yi = d · J; vi = 1/n + yi² / (2(n−1)). " +
            "Use when studies report a single group measured against an external norm " +
            "or established threshold with no control group. " +
-           "Formula follows Hedges & Olkin (1985) for a one-sample design where the reference is a fixed constant. " +
-           "Note: metafor's escalc(\"SMD1\") expects a two-group design (group 2 provides the standardizer SD) " +
-           "and applies a different vi formula; FE and Q will differ when mapping single-group data.",
+           "The variance is the approximation of Hedges (1981), with the reference as a fixed constant. " +
+           "The nearest measure in metafor is escalc(\"SMN\"), which has 2n in place of 2(n−1). " +
+           "metafor's own \"SMD1\" is a measure for two groups and not comparable.",
   },
 
   "effect.SMD1H": {
-    title: "Standardized Mean Difference — one sample, heteroscedastic (SMD1H)",
-    body:  "Same as SMD1 but with the full J² correction applied to both variance terms: " +
-           "vi = J² · (1/n + d² / (2(n−1))). " +
-           "SMD1 and SMD1H are identical for large n (J → 1) but differ for n < 20. " +
-           "Prefer SMD1H when consistency with the heteroscedastic two-group SMDH is desired. " +
-           "Note: metafor's escalc(\"SMD1H\") uses a different vi formula suited to two-group designs; " +
-           "direct numerical comparison requires awareness of this distinction.",
+    title: "Standardized Mean Difference — one sample, variance × J² (SMD1H)",
+    body:  "The same effect as SMD1, with a smaller variance: vi = J² · (1/n + d² / (2(n−1))). " +
+           "SMD1 is the better choice: its variance is closer to the exact one. That of SMD1H is about 8% too small " +
+           "for n = 20 and 17% for n = 10. For large n the two are the same. " +
+           "The H does not stand for unequal variances here, as there is only one group. " +
+           "metafor's own \"SMD1H\" is a measure for two groups and not comparable.",
   },
 
   "effect.MD_paired": {
@@ -336,7 +339,7 @@ export const HELP = {
     body:  "Effect size for ordinal outcomes (Agresti 1980). " +
            "GOR = P(Y₁ > Y₂) / P(Y₁ < Y₂): the odds that a randomly selected " +
            "participant from group 1 scores higher than one from group 2, relative " +
-           "to the reverse. GOR > 1 means group 1 tends to score higher. " +
+           "to the reverse. GOR > 1 means group 1 tends to score higher. Pairs with the same score are left out. " +
            "Stored on the log scale; displayed as the ratio (back-transformed). " +
            "Input: enter category counts from lowest to highest category, separated " +
            "by commas or spaces (e.g. \"15,28,22,10\"). Both groups must have the " +
@@ -1161,7 +1164,7 @@ export const HELP = {
            "R's qqline convention). Points highlighted in orange have |z| > 2 and " +
            "are potential outliers. Substantial departure from the line — especially " +
            "heavy tails — suggests the normal random-effects assumption may be violated. " +
-           "Matches qqnorm.rma() in metafor.",
+           "metafor's qqnorm() divides by the standard error of each residual instead, so its points lie slightly further from zero.",
   },
 
   "diag.labbe": {
@@ -1306,10 +1309,10 @@ export const HELP = {
     body:  "Ratio of the determinant of the variance-covariance matrix of the pooled estimate " +
            "with study i removed vs. the full dataset. For an intercept-only model: " +
            "covRatio_i = W_full / W_loo,i, where W = Σ 1/(v_j + τ²). " +
-           "Values < 1 indicate the study inflates precision (removing it widens the CI); " +
-           "values > 1 indicate below-average precision contribution. " +
-           "Flag threshold: covRatio > 1 + 1/k (metafor convention). " +
-           "Equal to metafor's influence().",
+           "Values < 1 mean that the pooled estimate is more precise without the study, " +
+           "usually because the study adds heterogeneity; values > 1 mean that it is less precise without it. " +
+           "Flagged if outside 1 ± 1/k: Lo-CovRatio below, Hi-CovRatio above. " +
+           "Equal to metafor's influence(), which does not flag it.",
   },
 
   "diag.dffits": {
@@ -1456,7 +1459,7 @@ export const HELP = {
 
   "plot.forest": {
     title: "Forest plot",
-    body:  "Each row shows one study's effect estimate (square, area ∝ weight) " +
+    body:  "Each row shows one study's effect estimate (square, area ∝ weight in the model shown) " +
            "with its confidence interval. The pooled estimate is a diamond spanning its CI. " +
            "A dashed prediction interval is shown when k ≥ 3, indicating where a new " +
            "study's true effect is expected to fall with 95% probability.",
@@ -1501,7 +1504,8 @@ export const HELP = {
     body:  "Studies sorted by effect size with 95% CIs as horizontal lines. " +
            "Useful for spotting extreme studies and checking approximate normality " +
            "of effects — a key assumption of the random-effects model. " +
-           "Studies whose CI excludes the null are colour-coded distinctly.",
+           "The vertical line is the pooled estimate, and the dashed line no effect. " +
+           "Colours show the groups, if there are any.",
   },
 
   "plot.rob": {

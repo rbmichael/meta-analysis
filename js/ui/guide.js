@@ -70,18 +70,25 @@ SMDH and SMD agree closely and SMD is more widely understood.</p>`,
         body: `<p>A one-sample standardised effect: a single group's mean compared to a
 known reference value (e.g. a population norm or test threshold), divided
 by the group's standard deviation, with Hedges' small-sample correction
-applied. SMD1H is the heteroscedastic variant that applies the J²
-correction to both variance terms.</p>
+applied. SMD1 and SMD1H give the same effect, but SMD1H has a smaller
+variance.</p>
 <p><strong>Formula (both types):</strong><br>
 <code>d = (m − ref) / sd</code>&ensp;(raw one-sample Cohen's d)<br>
 <code>df = n − 1</code><br>
-<code>J = 1 − 3 / (4·df − 1)</code>&ensp;(Hedges' small-sample correction)<br>
+<code>J = Γ(df/2) / (√(df/2) · Γ((df − 1)/2))</code>&ensp;(Hedges' exact small-sample correction, about 1 − 3 / (4·df − 1))<br>
 <code>yi = d · J</code>&ensp;(bias-corrected effect)</p>
 <p><strong>Variance:</strong><br>
-SMD1:&ensp;<code>vi = 1/n + yi² / (2·df)</code>&ensp;(1/n unscaled)<br>
-SMD1H:&ensp;<code>vi = J² · (1/n + d² / (2·df))</code>&ensp;(full J² scaling)</p>
-<p>For large <em>n</em>, J → 1 and SMD1 ≈ SMD1H. The two differ
-meaningfully when <em>n</em> &lt; 20. The default reference value is 0.</p>
+SMD1:&ensp;<code>vi = 1/n + yi² / (2·df)</code>&ensp;(Hedges, 1981)<br>
+SMD1H:&ensp;<code>vi = J² · (1/n + d² / (2·df))</code>&ensp;(the same, scaled by J²)</p>
+<p><strong>Which one:</strong> SMD1. Both variances are approximations that are
+too small in small studies, but SMD1 is closer to the exact variance at every
+<em>n</em>. For a true effect of 0.5 it is on average 4% too small at
+<em>n</em> = 10 and 1% at <em>n</em> = 20; SMD1H is 17% and 8% too small. For
+large <em>n</em> they are the same. The H does not stand for unequal variances
+here, as there is only one group. The default reference value is 0.</p>
+<p><strong>In metafor:</strong> the nearest measure is <code>SMN</code>, with
+2<em>n</em> in place of 2·df in the variance. metafor's <code>SMD1</code> and
+<code>SMD1H</code> are measures for two groups.</p>
 <p><strong>When to use:</strong> A single-group study is compared to an
 external norm or known standard (e.g. checking whether a clinical sample
 deviates from a healthy-population mean). No control group is available.</p>
@@ -89,7 +96,7 @@ deviates from a healthy-population mean). No control group is available.</p>
 or SMDH instead, which account for between-group variance. Avoid when the
 reference value is itself estimated with uncertainty.</p>`,
         citations: [
-          "Hedges, L. V., & Olkin, I. (1985). <em>Statistical methods for meta-analysis</em>. Academic Press.",
+          "Hedges, L. V. (1981). Distribution theory for Glass's estimator of effect size and related estimators. <em>Journal of Educational Statistics, 6</em>(2), 107–128.",
           "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1–48.",
         ],
       },
@@ -367,7 +374,12 @@ interpreted cautiously.</p>`,
 <p>Extends the odds ratio to outcomes with more than two ordered categories
 (Agresti 1980). GOR = P(Y₁ &gt; Y₂) / P(Y₁ &lt; Y₂): the odds that a randomly
 drawn participant from group 1 scores higher than one from group 2, relative
-to the reverse. GOR &gt; 1 means group 1 tends to score higher.</p>
+to the reverse. GOR &gt; 1 means group 1 tends to score higher. With two categories it
+is the odds ratio.</p>
+<p><strong>Ties:</strong> pairs with the same score are left out. Some papers and programs
+count them half for each group instead (the default of the R package <em>genodds</em>),
+which gives values closer to 1. Do not mix the two. Results match <em>genodds</em> with
+<code>ties = "drop"</code>.</p>
 <p><strong>Inputs:</strong> category counts from lowest to highest, entered as
 comma- or space-separated integers for each group (e.g. <code>15,28,22,10</code>).
 Both groups must have the same number of categories. Stored on the log scale;
@@ -2689,15 +2701,14 @@ the covariance matrix is the scalar Var(μ̂_RE) = 1/W, so this reduces to:</p>
 The LOO τ² is re-estimated without study <em>i</em>.</p>
 <p><strong>Interpretation:</strong></p>
 <ul>
-  <li><strong>covRatio &lt; 1</strong> — study <em>i</em> contributes above-average
-  precision; removing it reduces the total weight (widens the pooled CI). These
-  studies are precision anchors.</li>
-  <li><strong>covRatio = 1</strong> — the study contributes exactly average precision.</li>
-  <li><strong>covRatio &gt; 1</strong> — the study contributes below-average precision;
-  removing it increases the average per-study weight. High values are flagged.</li>
+  <li><strong>covRatio &lt; 1</strong> — the pooled estimate is more precise without
+  study <em>i</em>. This happens when the study adds heterogeneity: τ² is smaller without it.</li>
+  <li><strong>covRatio = 1</strong> — removing the study does not change the precision.</li>
+  <li><strong>covRatio &gt; 1</strong> — the pooled estimate is less precise without
+  study <em>i</em>, as expected when a study is removed.</li>
 </ul>
-<p><strong>Flag threshold</strong> (metafor convention):
-covRatio<sub>i</sub> &gt; (1 + p/k)<sup>p</sup> = 1 + 1/k for p = 1</p>
+<p><strong>Flags:</strong> Hi-CovRatio above 1 + 1/k and Lo-CovRatio below 1 − 1/k.
+metafor reports the ratio but does not flag it.</p>
 <p>Note that covRatio differs from Cook's D and DFFITS: it measures changes in the
 <em>precision</em> of the estimate rather than its location.</p>
 <p>Checked against metafor's <code>influence()</code>.</p>`,
@@ -2759,8 +2770,8 @@ error and the estimation error in μ̂_RE:</p>
 <p>The CIs in the plot are based on this full variance.</p>
 <p><strong>Reading the plot</strong></p>
 <ul>
-  <li>Gray segments: observed yi ± 1.96 · SE (unadjusted)</li>
-  <li>Accent segments: BLUP ± 1.96 · SE<sub>BLUP</sub> (shrunken)</li>
+  <li>Gray segments: observed yi ± z · SE (unadjusted), z for the chosen level (1.96 at 95%)</li>
+  <li>Accent segments: BLUP ± z · SE<sub>BLUP</sub> (shrunken)</li>
   <li>Dashed lines connecting gray and accent points show the direction and
   magnitude of shrinkage</li>
   <li>All BLUP estimates are pulled toward the vertical accent line (μ̂_RE)</li>

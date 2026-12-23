@@ -34,7 +34,7 @@ import { resolveThemeVars, hasEmbeddedBackground, currentBgColour } from "../io/
 import { downloadBlob } from "../io/io.js";
 import {
   commitPendingDelete, registerDeleteCompanion,
-  showUndoToast, hideUndoToast,
+  showUndoToast, hideUndoToast, mapColumns,
 } from "./ui-table.js";
 
 // ── Injected deps (set by initMV) ─────────────────────────────────────────────
@@ -83,7 +83,7 @@ export function initMV(deps) {
     }
     _markStale();
   });
-  document.getElementById("mvStruct").addEventListener("change", _updateMVValidationWarnings);
+  document.getElementById("mvStruct").addEventListener("change", updateMVValidationWarnings);
   document.getElementById("mvAddMod").addEventListener("click", _mvAddMod);
   document.getElementById("mvModName").addEventListener("keydown", e => { if (e.key === "Enter") _mvAddMod(); });
   document.getElementById("mvForestPageSize").addEventListener("change", e => {
@@ -202,7 +202,7 @@ export function rebuildMVTableHeaders() {
 function _wireMVInput(tr, inp) {
   inp.addEventListener("input", () => {
     clearTimeout(tr._valTimer);
-    tr._valTimer = setTimeout(() => { _validateMVRow(tr); _updateMVValidationWarnings(); _markStale(); }, 150);
+    tr._valTimer = setTimeout(() => { _validateMVRow(tr); updateMVValidationWarnings(); _markStale(); }, 150);
   });
 }
 
@@ -305,11 +305,11 @@ function _collectMVRows() {
     const yi = yiRaw === "" ? NaN : +yiRaw;
     const vi = viRaw === "" ? NaN : +viRaw;
     if (!study_id || !outcome_id || !isFinite(yi) || !isFinite(vi) || vi <= 0) return;
-    const row = { study_id, outcome_id, yi, vi };
+    const row = { study_id, outcome_id, yi, vi, mods: {} };
     const modInputs = tr.querySelectorAll(".mv-mod-cell");
     mvModerators.forEach((name, i) => {
       const raw = modInputs[i]?.value.trim() ?? "";
-      row[name] = raw === "" ? NaN : +raw;
+      row.mods[name] = raw === "" ? NaN : +raw;
     });
     rows.push(row);
   });
@@ -325,11 +325,10 @@ export function gatherMVState() {
       outcome_id: tr.querySelector(".mv-outcome-id")?.value ?? "",
       yi: tr.querySelector(".mv-yi")?.value ?? "",
       vi: tr.querySelector(".mv-vi")?.value ?? "",
+      mods: {},   // apart, so that a moderator may be named "yi"
     };
-    mvModerators.forEach((name, i) => {
-      const inputs = tr.querySelectorAll(".mv-mod-cell");
-      entry[name] = inputs[i]?.value ?? "";
-    });
+    const inputs = tr.querySelectorAll(".mv-mod-cell");
+    mvModerators.forEach((name, i) => { entry.mods[name] = inputs[i]?.value ?? ""; });
     rows.push(entry);
   });
   return {
@@ -367,6 +366,7 @@ export function populateMVExample() {
 }
 
 export function clearMV() {
+  _mvCommitPendingDelete();
   mvModerators.length = 0;
   renderMVModTags();
   rebuildMVTableHeaders();
@@ -381,21 +381,21 @@ export function clearMV() {
   mvForestState.alpha        = 0.05;
   mvForestState.ciMethod     = "normal";
   mvForestState.viewMode     = "separate";
-  _updateMVValidationWarnings();
+  document.getElementById("mvForestPageSize").value = "20";
+  document.getElementById("mvForestView").value     = "separate";
+  document.getElementById("mvShowPI").checked       = false;
+  document.getElementById("mvValidationWarnings").innerHTML = "";
   _markStale();
 }
 
 export function commitImportMV(parsed, mvHeaders) {
   const { headers, rows } = parsed;
-  const headerMap = {};
-  headers.forEach((h, idx) => { headerMap[h.toLowerCase()] = idx; });
-
   const { studyCol, outcomeCol, yiCol, viCol } = mvHeaders;
-  const knownCols = new Set([studyCol, outcomeCol, yiCol, viCol].map(c => c.toLowerCase()));
-  const modCols = headers.filter(h => !knownCols.has(h.toLowerCase()));
+  const { headerMap, modCols } = mapColumns(headers, [studyCol, outcomeCol, yiCol, viCol]);
 
+  _mvCommitPendingDelete();
   mvModerators.length = 0;
-  modCols.forEach(col => mvModerators.push(col));
+  modCols.forEach(({ name }) => mvModerators.push(name));
   renderMVModTags();
   rebuildMVTableHeaders();
 
@@ -406,11 +406,10 @@ export function commitImportMV(parsed, mvHeaders) {
     tr.querySelector(".mv-outcome-id").value = row[headerMap[outcomeCol.toLowerCase()]] ?? "";
     tr.querySelector(".mv-yi").value         = row[headerMap[yiCol.toLowerCase()]]      ?? "";
     tr.querySelector(".mv-vi").value         = row[headerMap[viCol.toLowerCase()]]      ?? "";
-    modCols.forEach((col, i) => {
-      const inputs = tr.querySelectorAll(".mv-mod-cell");
-      if (inputs[i]) inputs[i].value = row[headerMap[col.toLowerCase()]] ?? "";
-    });
+    const inputs = tr.querySelectorAll(".mv-mod-cell");
+    modCols.forEach(({ idx }, i) => { inputs[i].value = row[idx] ?? ""; });
   });
+  updateMVValidationWarnings();
   _markStale();
 }
 
@@ -480,7 +479,7 @@ function _mvRowWarnings() {
   return warnings;
 }
 
-function _updateMVValidationWarnings() {
+export function updateMVValidationWarnings() {
   const warningsEl = document.getElementById("mvValidationWarnings");
   const errors = [], warnings = _mvRowWarnings();
   const rows = _collectMVRows();
@@ -499,7 +498,7 @@ export function runMVAnalysis() {
   document.querySelectorAll("#mvTableBody tr").forEach(tr => {
     if (!tr.classList.contains("row-pending-delete")) _validateMVRow(tr);
   });
-  _updateMVValidationWarnings();
+  updateMVValidationWarnings();
 
   let rows = _collectMVRows();
   const warningsEl = document.getElementById("mvValidationWarnings");
@@ -512,7 +511,7 @@ export function runMVAnalysis() {
   let activeModerators = [...mvModerators];
   if (activeModerators.length) {
     const before = rows.length;
-    const filtered = rows.filter(r => activeModerators.every(name => isFinite(r[name])));
+    const filtered = rows.filter(r => activeModerators.every(name => isFinite(r.mods[name])));
     const dropped = before - filtered.length;
     if (dropped === before) {
       runWarnings.push(`No rows have complete moderator values — running without moderators.`);

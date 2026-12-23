@@ -57,7 +57,7 @@ Known formula divergences between the app and metafor are documented in each scr
 | Biserial / point-biserial | `RBIS`, `RPB` |
 | Pre-computed | `GENERIC` |
 
-Not covered: `HR` (no metafor `measure`; supply pre-computed `yi`/`vi` as `GENERIC`), `GOR` (app-only implementation, no metafor equivalent — see `benchmark-data.md`).
+Not covered: `HR` (no metafor `measure`; supply pre-computed `yi`/`vi` as `GENERIC`), `GOR` (no metafor `measure`; checked against the package `genodds` by `scripts/crosscheck.R`).
 
 ---
 
@@ -122,4 +122,4 @@ Each snapshot's `=== KNOWN DIVERGENCES ===` section lists expected differences b
 - **Permutation p-values** — PRNG-dependent (JS: mulberry32; R: Mersenne-Twister). Observed test statistics must match; p-values will differ.
 - **GOR, HR** — no metafor equivalent; not covered.
 
-`GOR` has no metafor equivalent; see `docs/benchmark-data.md`. Every τ² estimator has one, and is checked by `scripts/crosscheck.R`.
+`GOR` is checked against the package `genodds` instead; see `docs/benchmark-data.md`. Every τ² estimator has one, and is checked by `scripts/crosscheck.R`.

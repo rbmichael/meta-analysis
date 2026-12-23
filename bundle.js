@@ -450,11 +450,12 @@ var App = (() => {
     console.warn("Unknown effect type in transformEffect:", type);
     return x;
   }
-  var _tCriticalCache, _phi, _clamp01, _TRANSFORMS;
+  var modValue, _tCriticalCache, _phi, _clamp01, _TRANSFORMS;
   var init_utils = __esm({
     "js/core/utils.js"() {
       init_constants();
       init_quadrature();
+      modValue = (study, name) => (study.mods ?? study)[name];
       _tCriticalCache = /* @__PURE__ */ new Map();
       _phi = (x) => Math.exp(-x * x / 2) / Math.sqrt(2 * Math.PI);
       _clamp01 = (v) => Math.min(1, Math.max(0, v));
@@ -1367,9 +1368,8 @@ var App = (() => {
         },
         // ------------------------------------------------------------------ //
         // Threshold rationale for SMCC (standardized mean change, change-score SD):
-        //   r missing — vi = J²·[2(1−r)/n + d²/2df] is highly sensitive to the
-        //               pre-post correlation; the default r = 0.5 can over- or under-
-        //               estimate variance by ≥ 50% when the true r is near 0 or 1.
+        //   r missing — the change-score SD, and so d and vi = 1/n + g²/(2n), depends
+        //               strongly on r; the default r = 0.5 is far off when r is near 0 or 1.
         "SMCC": {
           label: "Standardized Mean Change (change-score SD; SMCC)",
           group: "Continuous (paired)",
@@ -2697,13 +2697,13 @@ var App = (() => {
         //   yi = d · J                   (bias-corrected one-sample SMD)
         //
         // Variance differs:
-        //   SMD1:  vi = 1/n + yi²/(2·df)            (J applied only to the d² term)
-        //   SMD1H: vi = J² · (1/n + d²/(2·df))      (J² applied to both terms)
+        //   SMD1:  vi = 1/n + yi²/(2·df)            Hedges (1981), p. 117: 1/ñ + δ²/(2m), with ñ = n and m = df
+        //   SMD1H: vi = J² · (1/n + d²/(2·df))      the same, also scaled by J² (as metafor's vtype "LS2")
         //
-        // For large n (J→1) the two are equivalent. SMD1H is more consistent with
-        // the delta-method derivation (matches the SMDH analogy for two groups).
-        //
-        // References: Hedges & Olkin (1985); metafor escalc("SMD1") / escalc("SMD1H").
+        // Both are below the exact variance (noncentral t), and SMD1H always more so: at n = 20 and δ = 0.5,
+        // 1.4% and 8.1% on average. SMD1H has nothing to do with unequal variances: there is one group.
+        // metafor's nearest measure is escalc("SMN"), with 2n in place of 2·df. Its "SMD1" and "SMD1H" are for
+        // two groups. See docs/benchmark-data.md, "One-sample SMD".
         "SMD1": {
           label: "Standardized Mean Difference \u2014 one sample (SMD1)",
           group: "Continuous (single group)",
@@ -2729,7 +2729,7 @@ var App = (() => {
           softWarnings(s, label) {
             const w = [];
             if (isFinite(s.n) && s.n < 10)
-              w.push(`\u26A0\uFE0F ${label}: small sample size (n < 10) \u2014 Hedges' J correction is approximate`);
+              w.push(`\u26A0\uFE0F ${label}: small sample size (n < 10) \u2014 the variance is approximate and usually too small`);
             return w;
           },
           exampleData: [
@@ -2742,7 +2742,7 @@ var App = (() => {
         },
         // ------------------------------------------------------------------ //
         "SMD1H": {
-          label: "Standardized Mean Difference \u2014 one sample, heteroscedastic (SMD1H)",
+          label: "Standardized Mean Difference \u2014 one sample, variance \xD7 J\xB2 (SMD1H)",
           group: "Continuous (single group)",
           inputs: ["m", "sd", "n", "ref"],
           compute(s) {
@@ -2767,7 +2767,7 @@ var App = (() => {
           softWarnings(s, label) {
             const w = [];
             if (isFinite(s.n) && s.n < 10)
-              w.push(`\u26A0\uFE0F ${label}: small sample size (n < 10) \u2014 Hedges' J correction is approximate`);
+              w.push(`\u26A0\uFE0F ${label}: small sample size (n < 10) \u2014 the variance is approximate and usually too small`);
             if (isFinite(s.n) && s.n >= 100)
               w.push(`\u26A0\uFE0F ${label}: large n \u2014 SMD1 and SMD1H variance differ negligibly; SMD1 is conventional`);
             return w;
@@ -4303,7 +4303,7 @@ var App = (() => {
     const modKnots = {};
     let nextColIdx = 1;
     for (const { key, type, transform = "linear" } of moderators2) {
-      const raw = studies.map((s) => s[key]);
+      const raw = studies.map((s) => modValue(s, key));
       if (type === "categorical") {
         const levels = [...new Set(raw.filter((v) => v != null && v !== ""))].sort();
         if (levels.length < 2) {
@@ -4988,6 +4988,7 @@ var App = (() => {
       LL,
       LL0,
       I2,
+      Xf: Xloc,
       locColNames: locDM.colNames,
       scaleColNames: scaleDM.colNames,
       locColMap: locDM.modColMap,
@@ -5169,7 +5170,7 @@ var App = (() => {
     const rho1 = 1 - rho;
     const valid = studies.filter((s) => {
       if (!s || !isFinite(s.yi) || !isFinite(s.vi) || s.vi <= 0) return false;
-      for (const mod of moderators2) if (!isFinite(s[mod])) return false;
+      for (const mod of moderators2) if (!isFinite(modValue(s, mod))) return false;
       return true;
     });
     const k = valid.length;
@@ -5179,7 +5180,7 @@ var App = (() => {
     if (m < 2) return { error: "Need at least 2 clusters for RVE." };
     const df = m - p;
     if (df < 1) return { error: `Too few clusters (m=${m}) for ${p} predictors; need m > p.` };
-    const xVec = (s) => [1, ...moderators2.map((mod) => s[mod])];
+    const xVec = (s) => [1, ...moderators2.map((mod) => modValue(s, mod))];
     if (omega2opt === "MoM") return _rveHIERMoM(clusterMap, m, k, p, moderators2, xVec, alpha);
     const B = Array.from({ length: p }, () => new Array(p).fill(0));
     const bVec = new Array(p).fill(0);
@@ -5601,7 +5602,7 @@ var App = (() => {
       const xr = new Float64Array(q_total);
       xr[j] = 1;
       for (let m = 0; m < q; m++) {
-        const val = Number(row[moderators2[m].key]);
+        const val = Number(modValue(row, moderators2[m].key));
         if (slopes === "common") {
           xr[P + m] = val;
         } else {
@@ -5626,7 +5627,6 @@ var App = (() => {
     const logDetXtX = logDet(XtX);
     const tau2_0 = _initTau2(studyData, P);
     const meanV = studyData.reduce((s, { Vmat }) => s + Vmat.reduce((a, row, j) => a + row[j], 0), 0) / n;
-    let singularEncountered = false;
     function negLogLik(theta) {
       const Psi2 = _psiFromTheta(theta, struct, P);
       let logDetSum2 = 0;
@@ -5639,10 +5639,7 @@ var App = (() => {
           (_, j) => Array.from({ length: p }, (_2, k2) => Vmat[j][k2] + Psi2[idx[j]][idx[k2]])
         );
         const L = cholFactor(Sigma);
-        if (L === null) {
-          singularEncountered = true;
-          return 1e10;
-        }
+        if (L === null) return 1e10;
         logDetSum2 += cholLogDet(L);
         const Oiy = cholSolveVec(L, y);
         for (let j = 0; j < p; j++) yOy2 += y[j] * Oiy[j];
@@ -5665,10 +5662,7 @@ var App = (() => {
         }
       }
       const XOXinv2 = matInverse(XOX2);
-      if (XOXinv2 === null) {
-        singularEncountered = true;
-        return 1e10;
-      }
+      if (XOXinv2 === null) return 1e10;
       let crossTerm2 = 0;
       for (let j = 0; j < q_total; j++) {
         let s = 0;
@@ -5870,10 +5864,10 @@ var App = (() => {
       dist,
       df: df_residual,
       convergence: {
-        converged: res.converged && !singularEncountered,
+        converged: res.converged,
         iters: res.iters,
         maxIters: 500,
-        reason: !res.converged ? "max_iters" : singularEncountered ? "singular_matrix" : null,
+        reason: res.converged ? null : "max_iters",
         source: "bfgs_mvMeta_" + method
       },
       optimizer: { iters: res.iters, gnorm: res.gnorm },
@@ -6015,8 +6009,20 @@ var App = (() => {
       crit: mhCrit,
       dist: "z",
       isMH: true,
+      type,
       k
     };
+  }
+  function studyWeights(studies, m, model = "RE") {
+    const tau2 = model === "RE" && isFinite(m.tau2) ? m.tau2 : 0;
+    const raw = studies.map((s) => {
+      if (!m.isMH && !m.isPeto) return 1 / (s.vi + tau2);
+      const { a, b, c, d } = s, n1 = a + b, n2 = c + d, N = n1 + n2;
+      if (m.isPeto) return N > 1 ? n1 * n2 * (a + c) * (b + d) / (N * N * (N - 1)) : 0;
+      return N === 0 ? 0 : (m.type === "OR" ? b * c : m.type === "RR" ? c * n1 : n1 * n2) / N;
+    });
+    const total = raw.reduce((sum2, w, i) => studies[i].filled ? sum2 : sum2 + w, 0);
+    return raw.map((w) => w / total * 100);
   }
   function metaPeto(studies, alpha = 0.05) {
     const k = studies.length;
@@ -6954,7 +6960,7 @@ var App = (() => {
         group: s.group ?? null
       };
     });
-    return { studies: out, mu, tau2, k };
+    return { studies: out, mu, tau2, k, alpha };
   }
   var init_influence = __esm({
     "js/stats/influence.js"() {
@@ -7406,11 +7412,6 @@ var App = (() => {
   });
 
   // js/plots/plotThemes.js
-  function hashGroupLabel(label) {
-    let h = 5381;
-    for (let i = 0; i < label.length; i++) h = (h << 5) + h ^ label.charCodeAt(i);
-    return h >>> 0;
-  }
   var ROB_COLORS, PLOT_THEMES, BW_DASHES;
   var init_plotThemes = __esm({
     "js/plots/plotThemes.js"() {
@@ -7451,7 +7452,7 @@ var App = (() => {
           colorError: "var(--color-error)",
           colorWarning: "var(--color-warning)",
           colorInfo: "var(--color-info)",
-          colorSuccess: "var(--color-success, #22aa66)",
+          colorSuccess: "var(--color-success)",
           fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif",
           ciStrokeWidth: 1.5,
           headerRuleWidth: 1,
@@ -7633,7 +7634,7 @@ var App = (() => {
           piDash: "6,3",
           useBwShapes: true,
           preserveSignalColors: true,
-          signalColorNote: "Note: Risk of bias traffic-light colors (green/amber/red) are preserved in monochrome output to maintain compatibility with the Cochrane RoB 2 and ROBINS-I published conventions (Sterne et al., 2019; Sterne et al., 2016)."
+          signalColorNote: "Traffic-light colours are kept, as in RoB 2 and ROBINS-I."
         }
       };
       BW_DASHES = [
@@ -7665,6 +7666,10 @@ var App = (() => {
   }
   function setSvgSize(sel, w, h) {
     return sel.attr("width", w).attr("height", h).attr("viewBox", `0 0 ${w} ${h}`);
+  }
+  function kText(studies) {
+    const imputed = studies.filter((s) => s.filled).length;
+    return `k = ${studies.length - imputed}${imputed ? ` + ${imputed} imputed` : ""}`;
   }
   function styleAxis(axisG, strokeColor, fillColor, fontSize, fontFamily, lineWidth) {
     const domainSel = axisG.select(".domain").style("stroke", strokeColor);
@@ -7794,7 +7799,7 @@ var App = (() => {
   function drawBubbleCurve(g, { xScale, yScale, fitFn, seAt, vcov, crit, isLinear, T }) {
     const [xl, xr] = xScale.domain();
     const pts = Array.from({ length: 120 }, (_, i) => xl + i * (xr - xl) / 119);
-    if (vcov && isFinite(crit)) {
+    if (vcov && isFinite(crit) && isFinite(seAt(xl))) {
       const area = d3.area().x((x) => xScale(x)).y0((x) => {
         const f = fitFn(x);
         return yScale(f - crit * seAt(x));
@@ -7811,7 +7816,7 @@ var App = (() => {
     }
   }
   function drawBubbleDecoration(svg, g, { xScale, yScale, modName, yLabel, titleText, T }) {
-    styleAxis(g.append("g").attr("transform", `translate(0,${BUBBLE_IH})`).call(d3.axisBottom(xScale).ticks(5)), T.border, T.fgMuted, FONT_SIZE.tickLabel);
+    styleAxis(g.append("g").attr("transform", `translate(0,${BUBBLE_IH})`).call(d3.axisBottom(xScale).ticks(5).tickFormat((v) => xScale.tickFormat(5)(v).replace(/,/g, ""))), T.border, T.fgMuted, FONT_SIZE.tickLabel);
     styleAxis(g.append("g").call(d3.axisLeft(yScale).ticks(5)), T.border, T.fgMuted, FONT_SIZE.tickLabel);
     g.append("text").attr("x", BUBBLE_IW / 2).attr("y", BUBBLE_IH + 42).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.axisLabel).text(modName);
     g.append("text").attr("transform", "rotate(-90)").attr("x", -BUBBLE_IH / 2).attr("y", -44).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.axisLabel).text(yLabel);
@@ -7820,7 +7825,7 @@ var App = (() => {
   function drawBubble(studies, reg, mod, container, options = {}) {
     const modName = mod.name;
     const transform = mod.transform || "linear";
-    const valid = studies.filter((s) => isFinite(s[modName]) && isFinite(s.yi) && isFinite(s.vi));
+    const valid = studies.filter((s) => isFinite(modValue(s, modName)) && isFinite(s.yi) && isFinite(s.vi));
     if (valid.length < 2) return;
     const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
     const tau2 = isFinite(reg.tau2) ? reg.tau2 : 0;
@@ -7831,23 +7836,14 @@ var App = (() => {
     const knots = reg.modKnots && reg.modKnots[modName];
     const isLinear = transform === "linear" || colIdxs.length <= 1;
     const { beta, colNames, vcov, crit, s2 } = reg;
-    function colValues(col) {
-      if (col.includes(":")) {
-        const [key, level] = col.split(":");
-        return valid.map((s) => s[key] === level ? 1 : 0);
-      }
-      return valid.map((s) => +s[col]);
-    }
     const colIdxSet = new Set(colIdxs);
     const wmeans = new Array(colNames.length).fill(0);
     wmeans[0] = 1;
     let intercept0 = beta[0];
     for (let i = 1; i < colNames.length; i++) {
       if (colIdxSet.has(i)) continue;
-      const vals = colValues(colNames[i]);
-      const wm = vals.reduce((s, v, k) => s + wArr[k] * v, 0) / wSum;
-      wmeans[i] = wm;
-      intercept0 += beta[i] * wm;
+      wmeans[i] = columnMean(reg, i, studies, valid, wArr, wSum);
+      intercept0 += beta[i] * wmeans[i];
     }
     function fitAt(x) {
       if (!isFinite(intercept0)) return NaN;
@@ -7855,17 +7851,17 @@ var App = (() => {
       return colIdxs.reduce((acc, ci, j) => acc + beta[ci] * basis[j], intercept0);
     }
     const seAt = makeBubbleSeAt(vcov, wmeans, colIdxs, transform, knots, s2);
-    const xScale = bubbleXScale(valid.map((s) => s[modName]));
+    const xScale = bubbleXScale(valid.map((s) => modValue(s, modName)));
     const yScale = bubbleYScale(valid.map((s) => s.yi));
     const { svg, g } = buildBubbleSVG(container, `Bubble plot for ${modName}`, T);
     addBubbleZeroLine(g, yScale, T);
     if (colIdxs.length > 0 && isFinite(intercept0))
       drawBubbleCurve(g, { xScale, yScale, fitFn: fitAt, seAt, vcov, crit, isLinear, T });
     attachTooltip(
-      g.selectAll("circle").data(valid).enter().append("circle").attr("cx", (s) => xScale(s[modName])).attr("cy", (s) => yScale(s.yi)).attr("r", (s, i) => Math.max(3, BUBBLE_RMAX * Math.sqrt(wArr[i] / wMax))).attr("fill", T.bgSurfaceHover).attr("stroke", T.fgSubtle).attr("stroke-width", 1.2),
+      g.selectAll("circle").data(valid).enter().append("circle").attr("cx", (s) => xScale(modValue(s, modName))).attr("cy", (s) => yScale(s.yi)).attr("r", (s, i) => Math.max(3, BUBBLE_RMAX * Math.sqrt(wArr[i] / wMax))).attr("fill", T.bgSurfaceHover).attr("stroke", T.fgSubtle).attr("stroke-width", 1.2),
       (s) => {
-        const fitted = fitAt(s[modName]);
-        return `<b>${escapeHTML(s.label)}</b><br>${escapeHTML(modName)}: ${escapeHTML(String(s[modName]))}<br>yi: ${s.yi.toFixed(3)}<br>\u0177: ${fitted.toFixed(3)}`;
+        const fitted = fitAt(modValue(s, modName));
+        return `<b>${escapeHTML(s.label)}</b><br>${escapeHTML(modName)}: ${escapeHTML(String(modValue(s, modName)))}<br>yi: ${s.yi.toFixed(3)}<br>\u0177: ${fitted.toFixed(3)}`;
       }
     );
     const titleSuffix = isLinear ? `\u03B2 = ${colIdxs.length ? fmt(beta[colIdxs[0]]) : "NA"}` : transform.startsWith("rcs") ? `RCS (${transform.slice(3)} knots)` : transform;
@@ -7881,7 +7877,7 @@ var App = (() => {
   function drawPartialResidualBubble(studies, reg, mod, container, options = {}) {
     const modName = mod.name;
     const transform = mod.transform || "linear";
-    const valid = studies.filter((s) => isFinite(s[modName]) && isFinite(s.yi) && isFinite(s.vi));
+    const valid = studies.filter((s) => isFinite(modValue(s, modName)) && isFinite(s.yi) && isFinite(s.vi));
     if (valid.length < 2) return;
     const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
     const tau2 = isFinite(reg.tau2) ? reg.tau2 : 0;
@@ -7897,15 +7893,7 @@ var App = (() => {
     wmeans[0] = 1;
     for (let i = 1; i < colNames.length; i++) {
       if (colIdxSet.has(i)) continue;
-      const col = colNames[i];
-      let vals;
-      if (col.includes(":")) {
-        const [key, level] = col.split(":");
-        vals = valid.map((s) => s[key] === level ? 1 : 0);
-      } else {
-        vals = valid.map((s) => +s[col]);
-      }
-      wmeans[i] = vals.reduce((s, v, k) => s + wArr[k] * v, 0) / wSum;
+      wmeans[i] = columnMean(reg, i, studies, valid, wArr, wSum);
     }
     const seAt = makeBubbleSeAt(vcov, wmeans, colIdxs, transform, knots, s2);
     const residualsMap = new Map((reg.studiesUsed || []).map((s, i) => [s, reg.residuals[i]]));
@@ -7915,9 +7903,9 @@ var App = (() => {
     }
     const partialY = valid.map((s) => {
       const resid = residualsMap.get(s);
-      return (resid !== void 0 ? resid : s.yi - beta[0]) + focalContrib(s[modName]);
+      return (resid !== void 0 ? resid : s.yi - beta[0]) + focalContrib(modValue(s, modName));
     });
-    const xVals = valid.map((s) => s[modName]);
+    const xVals = valid.map((s) => modValue(s, modName));
     const xWMean = xVals.reduce((s, v, i) => s + wArr[i] * v, 0) / wSum;
     const yWMean = partialY.reduce((s, v, i) => s + wArr[i] * v, 0) / wSum;
     const yIntercept = isFinite(yWMean) && isFinite(xWMean) ? yWMean - focalContrib(xWMean) : NaN;
@@ -7931,11 +7919,11 @@ var App = (() => {
     if (isFinite(yIntercept) && colIdxs.length > 0)
       drawBubbleCurve(g, { xScale, yScale, fitFn: partialFitAt, seAt, vcov, crit, isLinear, T });
     attachTooltip(
-      g.selectAll("circle").data(valid).enter().append("circle").attr("cx", (s) => xScale(s[modName])).attr("cy", (_, i) => yScale(partialY[i])).attr("r", (_, i) => Math.max(3, BUBBLE_RMAX * Math.sqrt(wArr[i] / wMax))).attr("fill", T.bgSurfaceHover).attr("stroke", T.fgSubtle).attr("stroke-width", 1.2),
+      g.selectAll("circle").data(valid).enter().append("circle").attr("cx", (s) => xScale(modValue(s, modName))).attr("cy", (_, i) => yScale(partialY[i])).attr("r", (_, i) => Math.max(3, BUBBLE_RMAX * Math.sqrt(wArr[i] / wMax))).attr("fill", T.bgSurfaceHover).attr("stroke", T.fgSubtle).attr("stroke-width", 1.2),
       (s) => {
         const i = valid.indexOf(s);
-        const fitted = partialFitAt(s[modName]);
-        return `<b>${escapeHTML(s.label)}</b><br>${escapeHTML(modName)}: ${escapeHTML(String(s[modName]))}<br>y*: ${partialY[i].toFixed(3)}<br>\u0177: ${fitted.toFixed(3)}`;
+        const fitted = partialFitAt(modValue(s, modName));
+        return `<b>${escapeHTML(s.label)}</b><br>${escapeHTML(modName)}: ${escapeHTML(String(modValue(s, modName)))}<br>y*: ${partialY[i].toFixed(3)}<br>\u0177: ${fitted.toFixed(3)}`;
       }
     );
     const titleSuffix = isLinear ? `\u03B2 = ${fmt(beta[colIdxs[0]])}, partial residual` : (transform.startsWith("rcs") ? `RCS (${transform.slice(3)} knots)` : transform) + ", partial residual";
@@ -7948,13 +7936,13 @@ var App = (() => {
       T
     });
   }
-  function forestDrawStudyRows(ctx, pageStudies, studies, studyCrit, widthCiLabel, ciMethodLabel, yPos) {
+  function forestDrawStudyRows(ctx, pageStudies, studies, studyCrit, widthCiLabel, ciMethodLabel, yPos, weights) {
     const { svg, x, L, T, profile } = ctx;
-    const tooltip = selTooltip();
-    const wMax = d3.max(studies, (d) => d.w);
+    const wMax = d3.max(studies, (d) => weights.get(d));
+    const half = (d) => Math.max(1.5, 1.3 * L.boxHalf * Math.sqrt(weights.get(d) / wMax));
     svg.selectAll("line.ci").data(pageStudies).enter().append("line").attr("x1", (d) => x(d.yi - studyCrit * d.se)).attr("x2", (d) => x(d.yi + studyCrit * d.se)).attr("y1", (d) => yPos.get(d)).attr("y2", (d) => yPos.get(d)).attr("stroke", (d) => d.filled ? T.fgMuted : T.fgSubtle).attr("stroke-width", T.ciStrokeWidth);
     attachTooltip(
-      svg.selectAll("rect").data(pageStudies).enter().append("rect").attr("x", (d) => x(d.yi) - Math.sqrt(d.w / wMax) * L.boxHalf * 2).attr("y", (d) => yPos.get(d) - L.boxHalf).attr("width", (d) => Math.sqrt(d.w / wMax) * L.boxHalf * 4).attr("height", L.boxHalf * 2).attr("fill", (d) => d.filled ? "none" : T.accent).attr("stroke", (d) => d.filled ? T.fgMuted : T.accent),
+      svg.selectAll("rect").data(pageStudies).enter().append("rect").attr("x", (d) => x(d.yi) - half(d)).attr("y", (d) => yPos.get(d) - half(d)).attr("width", (d) => 2 * half(d)).attr("height", (d) => 2 * half(d)).attr("fill", (d) => d.filled ? "none" : T.accent).attr("stroke", (d) => d.filled ? T.fgMuted : T.accent),
       (d) => {
         const ef_disp = profile.transform(d.yi);
         const lo_disp = profile.transform(d.yi - studyCrit * d.se);
@@ -7995,14 +7983,12 @@ var App = (() => {
       svg.append("line").attr("x1", 0).attr("x2", L.totalW).attr("y1", ruleY).attr("y2", ruleY).attr("stroke", T.groupSepStroke);
     });
   }
-  function forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m, showFE, showRE, showBoth, feCiLow, feCiHigh, hY, widthCiLabel) {
+  function forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m, showFE, showRE, showBoth, feCiLow, feCiHigh, hY, widthCiLabel, weights) {
     const { svg, L, T, profile } = ctx;
     const efAnnotX = L.annotX0 + 8;
     const wtAnnotX = L.totalW - 6;
-    const realStudies = studies.filter((d) => !d.filled);
-    const totalW_annot = d3.sum(realStudies, (d) => d.w);
     svg.append("text").attr("x", efAnnotX).attr("y", hY).style("font-size", L.labelFontSize).style("font-family", T.fontFamily).attr("fill", T.fgMuted).text(`Effect [${widthCiLabel ?? "95% CI"}]`);
-    svg.append("text").attr("x", wtAnnotX).attr("y", hY).attr("text-anchor", "end").style("font-size", L.labelFontSize).style("font-family", T.fontFamily).attr("fill", T.fgMuted).text("Weight");
+    svg.append("text").attr("x", wtAnnotX).attr("y", hY).attr("text-anchor", "end").style("font-size", L.labelFontSize).style("font-family", T.fontFamily).attr("fill", T.fgMuted).text(showBoth ? "RE weight" : "Weight");
     pageStudies.forEach((d) => {
       const rowMid = yPos.get(d) + 4;
       const ef = profile.transform(d.yi);
@@ -8010,20 +7996,20 @@ var App = (() => {
       const hi = profile.transform(d.yi + studyCrit * d.se);
       const efStr = fmt(ef);
       const ciStr = `[${fmt(lo)}, ${fmt(hi)}]`;
-      const wPct = d.filled ? "\u2014" : isFinite(d.w) && totalW_annot > 0 ? fmt(d.w / totalW_annot * 100, 1) + "%" : "\u2014";
+      const wPct = !d.filled && isFinite(weights.get(d)) ? fmt(weights.get(d), 1) + "%" : "\u2014";
       svg.append("text").attr("x", efAnnotX).attr("y", rowMid).style("font-size", L.annotFontSize).style("font-family", T.fontFamily).attr("fill", d.filled ? T.fgMuted : T.fgSubtle).text(`${efStr} ${ciStr}`);
       svg.append("text").attr("x", wtAnnotX).attr("y", rowMid).attr("text-anchor", "end").style("font-size", L.annotFontSize).style("font-family", T.fontFamily).attr("fill", d.filled ? T.fgMuted : T.fgSubtle).text(wPct);
     });
-    function annotatePooled(ef, lo, hi, yMid, color) {
+    function annotatePooled(ef, lo, hi, yMid, color, weight = "100%") {
       const efT = profile.transform(ef);
       const loT = profile.transform(lo);
       const hiT = profile.transform(hi);
       const efStr = fmt(efT);
       const ciStr = `[${fmt(loT)}, ${fmt(hiT)}]`;
       svg.append("text").attr("x", efAnnotX).attr("y", yMid + 4).style("font-size", L.annotFontSize).style("font-family", T.fontFamily).attr("fill", color).text(`${efStr} ${ciStr}`);
-      svg.append("text").attr("x", wtAnnotX).attr("y", yMid + 4).attr("text-anchor", "end").style("font-size", L.annotFontSize).style("font-family", T.fontFamily).attr("fill", color).text("100%");
+      svg.append("text").attr("x", wtAnnotX).attr("y", yMid + 4).attr("text-anchor", "end").style("font-size", L.annotFontSize).style("font-family", T.fontFamily).attr("fill", color).text(weight);
     }
-    if (showFE) annotatePooled(m.FE, feCiLow, feCiHigh, showBoth ? L.feDiamondY : L.diamondY, T.accentFE);
+    if (showFE) annotatePooled(m.FE, feCiLow, feCiHigh, showBoth ? L.feDiamondY : L.diamondY, T.accentFE, showBoth ? "" : "100%");
     if (showRE) annotatePooled(m.RE, m.ciLow, m.ciHigh, L.diamondY, T.accentREAnnot);
   }
   function forestDrawPredictionInterval(ctx, m, showRE) {
@@ -8040,13 +8026,13 @@ var App = (() => {
     const Qp = isFinite(m.Q) && isFinite(m.df) && m.df > 0 ? 1 - chiSquareCDF(m.Q, m.df) : NaN;
     {
       const t = svg.append("text").attr("x", L.labelW + L.plotW / 2).attr("y", L.hetY).attr("text-anchor", "middle").style("font-size", L.annotFontSize).style("font-family", T.fontFamily).attr("fill", T.fgMuted);
-      t.append("tspan").text(`Heterogeneity:  \u03C4\xB2 = ${fmt(m.tau2)},  `);
+      t.append("tspan").text(`Heterogeneity:  ${m.isMH || m.isPeto ? "" : `\u03C4\xB2 = ${fmt(m.tau2)},  `}`);
       t.append("tspan").style("font-style", "italic").text("I");
       t.append("tspan").text(`\xB2 = ${isFinite(m.I2) ? fmt(m.I2, 1) + "%" : "\u2014"},  `);
       t.append("tspan").style("font-style", "italic").text("Q");
       t.append("tspan").text(`(df=${isFinite(m.df) ? m.df : "\u2014"}) = ${fmt(m.Q, 2)},  `);
       t.append("tspan").style("font-style", "italic").text("p");
-      t.append("tspan").text(` = ${fmtP_APA(Qp)}`);
+      t.append("tspan").text(` ${fmtP_APA(Qp)}`);
     }
   }
   function drawForest(studies, m, options = {}) {
@@ -8055,8 +8041,9 @@ var App = (() => {
     const ciMethod = options.ciMethod || "normal";
     const profile = options.profile || { transform: (x2) => x2 };
     const pooledDisplay = options.pooledDisplay || "RE";
-    const showFE = pooledDisplay === "FE" || pooledDisplay === "Both";
-    const showRE = pooledDisplay === "RE" || pooledDisplay === "Both";
+    const fixedName = m.isMH ? "Mantel-Haenszel" : m.isPeto ? "Peto" : "";
+    const showFE = !fixedName && (pooledDisplay === "FE" || pooledDisplay === "Both");
+    const showRE = !!fixedName || pooledDisplay === "RE" || pooledDisplay === "Both";
     const showBoth = showFE && showRE;
     const alpha = options.alpha ?? 0.05;
     const widthCiLabel = options.ciLabel ?? "95% CI";
@@ -8066,9 +8053,9 @@ var App = (() => {
     {
       const re_t = isFinite(m.RE) ? profile.transform(m.RE) : NaN;
       const desc = [
-        `k = ${studies.length} studies`,
-        isFinite(re_t) ? `RE = ${+re_t.toFixed(3)} [${+profile.transform(m.ciLow).toFixed(3)}, ${+profile.transform(m.ciHigh).toFixed(3)}]` : null,
-        isFinite(m.tau2) ? `\u03C4\xB2 = ${m.tau2.toFixed(4)}` : null,
+        `${kText(studies)} studies`,
+        isFinite(re_t) ? `${fixedName || "RE"} = ${+re_t.toFixed(3)} [${+profile.transform(m.ciLow).toFixed(3)}, ${+profile.transform(m.ciHigh).toFixed(3)}]` : null,
+        isFinite(m.tau2) && !fixedName ? `\u03C4\xB2 = ${m.tau2.toFixed(4)}` : null,
         isFinite(m.I2) ? `I\xB2 = ${m.I2.toFixed(1)}%` : null
       ].filter(Boolean).join("; ");
       svg.append("desc").text(desc);
@@ -8109,7 +8096,7 @@ var App = (() => {
     L.headerH = 28;
     const _charW = parseFloat(L.labelFontSize) >= 11 ? 6.5 : parseFloat(L.labelFontSize) >= 10 ? 5.9 : 5.3;
     const _charW_bold = parseFloat(L.labelFontSize) >= 11 ? 7.2 : parseFloat(L.labelFontSize) >= 10 ? 6.5 : 5.8;
-    const _diamondLabelLen = showBoth ? 6 : 14;
+    const _diamondLabelLen = showBoth ? 6 : 15;
     const _maxStudyPx = studies.reduce((a, d) => Math.max(a, (d.label || "").length * _charW), 0);
     const _maxGroupPx = studies.reduce((a, d) => Math.max(a, (d.group || "").length * _charW_bold), 0);
     const _maxPx = Math.min(Math.max(_maxStudyPx, _maxGroupPx, _diamondLabelLen * _charW), 28 * _charW);
@@ -8157,12 +8144,14 @@ var App = (() => {
     }
     const x = d3.scaleLinear().domain(d3.extent(domainVals)).nice().range([L.labelW, L.labelW + L.plotW]);
     const ctx = { svg, x, L, T, profile };
-    svg.append("text").attr("x", L.labelW + L.plotW / 2).attr("y", L.headerH / 2 + 5).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", L.titleFontSize).style("font-family", T.fontFamily).text(showBoth ? `Fixed-effect and Random-effects models (RE: ${ciMethodLabel})` : showFE ? "Fixed-effect model" : `Random-effects model (${ciMethodLabel})`);
+    svg.append("text").attr("x", L.labelW + L.plotW / 2).attr("y", L.headerH / 2 + 5).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", L.titleFontSize).style("font-family", T.fontFamily).text(fixedName ? `${fixedName} method (fixed effect)` : showBoth ? `Fixed-effect and Random-effects models (RE: ${ciMethodLabel})` : showFE ? "Fixed-effect model" : `Random-effects model (${ciMethodLabel})`);
     const nullX = x(0);
     if (nullX >= L.labelW && nullX <= L.labelW + L.plotW) {
       svg.append("line").attr("x1", nullX).attr("x2", nullX).attr("y1", L.studyY0).attr("y2", isLastPage ? L.diamondY + L.diamondHH : L.studyY1).attr("stroke", T.border).attr("stroke-dasharray", T.nullLineDash);
     }
-    forestDrawStudyRows(ctx, pageStudies, studies, studyCrit, widthCiLabel, ciMethodLabel, yPos);
+    const shares = studyWeights(studies, m, showRE ? "RE" : "FE");
+    const weights = new Map(studies.map((d, i) => [d, shares[i]]));
+    forestDrawStudyRows(ctx, pageStudies, studies, studyCrit, widthCiLabel, ciMethodLabel, yPos, weights);
     const maxTicks = Math.max(4, Math.floor(L.plotW / 60));
     const axisG = svg.append("g").attr("transform", `translate(0,${L.axisY})`).call(d3.axisBottom(x).ticks(maxTicks).tickFormat((v) => {
       const d = profile.transform(v);
@@ -8176,7 +8165,7 @@ var App = (() => {
     if (!isLastPage) {
       svg.append("rect").attr("x", L.labelW + 4).attr("y", L.studyY1 + 4).attr("width", L.plotW - 8).attr("height", 26).attr("fill", T.bgSurface).attr("rx", 3);
       svg.append("text").attr("x", L.labelW + L.plotW / 2).attr("y", L.studyY1 + 21).attr("text-anchor", "middle").style("font-size", L.annotFontSize).style("font-family", T.fontFamily).attr("fill", T.fgMuted).text(`\u25BC  page ${page + 1} of ${totalPages}, continued  \u25BC`);
-      svg.attr("height", L.totalH);
+      setSvgSize(svg, L.totalW, L.totalH);
       return { totalPages };
     }
     if (showFE) {
@@ -8204,14 +8193,14 @@ var App = (() => {
         L.diamondY,
         T.accent,
         reDash,
-        showBoth ? "Random" : "Random-effects",
+        fixedName || (showBoth ? "Random" : "Random-effects"),
         reTooltip,
         L.diamondHH
       );
     }
     const hY = L.headerH / 2 + 5;
     forestDrawColumnHeaders(ctx, separators, hY);
-    forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m, showFE, showRE, showBoth, feCiLow, feCiHigh, hY, widthCiLabel);
+    forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m, showFE, showRE, showBoth, feCiLow, feCiHigh, hY, widthCiLabel, weights);
     forestDrawPredictionInterval(ctx, m, showRE);
     forestDrawHetSummary(ctx, m);
     return { totalPages };
@@ -8233,12 +8222,11 @@ var App = (() => {
       svg.append("path").attr("d", bandPath(z)).attr("fill", fill).attr("stroke", "none");
     });
   }
-  function funnelDrawFunnelArms(svg, x, y, seMax, xHalf, borderClr, m, T) {
-    const armRight = Math.min(Z_95 * seMax, xHalf);
-    const armLeft = Math.max(-Z_95 * seMax, -xHalf);
-    svg.append("line").attr("x1", x(0)).attr("y1", y(0)).attr("x2", x(armRight)).attr("y2", y(seMax)).attr("stroke", borderClr).attr("stroke-width", 1).attr("stroke-dasharray", "4,2");
-    svg.append("line").attr("x1", x(0)).attr("y1", y(0)).attr("x2", x(armLeft)).attr("y2", y(seMax)).attr("stroke", borderClr).attr("stroke-width", 1).attr("stroke-dasharray", "4,2");
-    svg.append("line").attr("x1", x(m.RE)).attr("x2", x(m.RE)).attr("y1", y(0)).attr("y2", y(seMax)).attr("stroke", T.accent).attr("stroke-dasharray", "4");
+  function funnelDrawArms(svg, x, y, seMax, apex, borderClr) {
+    [-1, 1].forEach((side) => svg.append("line").attr("class", "funnel-arm").attr("x1", x(apex)).attr("y1", y(0)).attr("x2", x(apex + side * Z_95 * seMax)).attr("y2", y(seMax)).attr("stroke", borderClr).attr("stroke-width", 1).attr("stroke-dasharray", "4,2"));
+  }
+  function funnelDrawPooledLine(svg, x, y, seMax, pooled, T) {
+    svg.append("line").attr("class", "funnel-pooled").attr("x1", x(pooled)).attr("x2", x(pooled)).attr("y1", y(0)).attr("y2", y(seMax)).attr("stroke", T.accent).attr("stroke-dasharray", "4");
   }
   function funnelDrawStudies(svg, studies, x, y, dotFill, dotStroke, dotFillImp, dotStrImp) {
     svg.selectAll("circle").data(studies).enter().append("circle").attr("cx", (d) => x(d.yi)).attr("cy", (d) => y(d.se)).attr("r", 4).attr("fill", (d) => d.filled ? dotFillImp : dotFill).attr("stroke", (d) => d.filled ? dotStrImp : dotStroke);
@@ -8370,9 +8358,11 @@ var App = (() => {
       drawNoDataPlaceholder(svg, W2, H);
       return;
     }
+    const pooled = pooledOf(m);
     const xHalf = Math.max(
       d3.max(studies, (d) => Math.abs(d.yi)) * 1.15,
-      seMax * 2.8
+      seMax * 2.8,
+      Math.abs(pooled) + 2 * seMax
     );
     const x = d3.scaleLinear().domain([-xHalf, xHalf]).range([margin.left, W2 - margin.right]);
     const y = d3.scaleLinear().domain([seMax, 0]).range([H - margin.bottom, margin.top]);
@@ -8429,14 +8419,15 @@ var App = (() => {
       }
     }
     if (contours) funnelDrawContours(svg, bgColor, BANDS, bandPath, W2, H, T);
-    funnelDrawFunnelArms(svg, x, y, seMax, xHalf, borderClr, m, T);
+    funnelDrawArms(svg, x, y, seMax, contours ? 0 : pooled, borderClr);
+    funnelDrawPooledLine(svg, x, y, seMax, pooled, T);
     funnelDrawStudies(svg, studies, x, y, dotFill, dotStroke, dotFillImp, dotStrImp);
     if (!options.petpeese) funnelDrawEggerLine(svg, egger, studies, x, y, T, _funnelClipId);
     if (options.petpeese) funnelDrawPeeseLines(svg, options.petpeese, studies, x, y, T, _funnelClipId);
     funnelDrawAxesAndLabels(svg, x, y, margin, W2, H, iW, iH, profile, borderClr, fgColor);
     if (contours) funnelDrawLegend(svg, W2, margin, BANDS, T, bgColor);
     funnelDrawBiasLegend(svg, W2, margin, options.petpeese ? null : egger, options.petpeese ?? null, contours, T, bgColor);
-    svg.append("text").attr("x", margin.left + iW / 2).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(`Funnel plot \u2014 k\u202F=\u202F${studies.length}`);
+    svg.append("text").attr("x", margin.left + iW / 2).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(`Funnel plot \u2014 ${kText(studies)}`);
   }
   function drawInfluencePlot(influence, options = {}) {
     const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
@@ -8451,6 +8442,7 @@ var App = (() => {
     const margin = { top: 30, right: 20, bottom: 50, left: 60 };
     const W2 = +svg.attr("width") || 500;
     const H = +svg.attr("height") || 400;
+    setSvgSize(svg, W2, H);
     const iW = W2 - margin.left - margin.right;
     const iH = H - margin.top - margin.bottom;
     const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
@@ -8549,7 +8541,7 @@ var App = (() => {
       const globalIdx = page * pageSize + i;
       const isLast = globalIdx === k - 1;
       const colour = isLast ? T.colorWarning : T.fgSubtle;
-      svg.append("text").attr("x", margin.left - 8).attr("y", margin.top + cy + 4).attr("text-anchor", "end").style("font-size", FONT_SIZE.axisLabel).attr("fill", colour).text(r.addedLabel);
+      svg.append("text").attr("x", margin.left - 8).attr("y", margin.top + cy + 4).attr("text-anchor", "end").style("font-size", FONT_SIZE.axisLabel).attr("fill", colour).text(truncateLabel(r.addedLabel ?? "", margin.left - 10, 11));
       const x1 = isFinite(r.lo_disp) ? xScale(r.lo_disp) : null;
       const x2 = isFinite(r.hi_disp) ? xScale(r.hi_disp) : null;
       const cx = isFinite(r.re_disp) ? xScale(r.re_disp) : null;
@@ -8572,7 +8564,7 @@ var App = (() => {
       const hitX2 = Math.max(x2 ?? cx ?? plotW, cx ?? plotW);
       attachTooltip(
         g.append("rect").attr("x", hitX1 - 4).attr("y", cy - rowH / 2).attr("width", Math.max(hitX2 - hitX1 + 8, 20)).attr("height", rowH).attr("fill", "transparent"),
-        () => `<b>After: ${r.addedLabel}</b> (k = ${r.k})<br>RE = ${fmt(r.re_disp)}&nbsp; ${options.ciLabel ?? "95% CI"} [${fmt(r.lo_disp)}, ${fmt(r.hi_disp)}]<br>\u03C4\xB2 = ${fmt(r.tau2)}&nbsp; I\xB2 = ${fmt(r.I2, 1)}%`
+        () => `<b>After: ${escapeHTML(r.addedLabel)}</b> (k = ${r.k})<br>RE = ${fmt(r.re_disp)}&nbsp; ${options.ciLabel ?? "95% CI"} [${fmt(r.lo_disp)}, ${fmt(r.hi_disp)}]<br>\u03C4\xB2 = ${fmt(r.tau2)}&nbsp; I\xB2 = ${fmt(r.I2, 1)}%`
       );
     });
     const axisG = g.append("g").attr("transform", `translate(0,${pk * rowH + 6})`).call(d3.axisBottom(xScale).ticks(5));
@@ -8604,18 +8596,16 @@ var App = (() => {
     const seMax = d3.max(cumulativeStudies, (d) => d.se);
     const xHalf = Math.max(
       d3.max(cumulativeStudies, (d) => Math.abs(d.yi)) * 1.15,
-      seMax * 2.8
+      seMax * 2.8,
+      (d3.max(cumResults, (r) => Math.abs(r.RE)) || 0) + 2 * seMax
     );
     const x = d3.scaleLinear().domain([-xHalf, xHalf]).range([margin.left, W2 - margin.right]);
     const y = d3.scaleLinear().domain([seMax, 0]).range([H - margin.bottom, margin.top]);
     const fgColor = T.fgMuted;
     const borderClr = T.border;
-    const armRight = Math.min(Z_95 * seMax, xHalf);
-    const armLeft = Math.max(-Z_95 * seMax, -xHalf);
-    svg.append("line").attr("x1", x(0)).attr("y1", y(0)).attr("x2", x(armRight)).attr("y2", y(seMax)).attr("stroke", borderClr).attr("stroke-width", 1).attr("stroke-dasharray", "4,2");
-    svg.append("line").attr("x1", x(0)).attr("y1", y(0)).attr("x2", x(armLeft)).attr("y2", y(seMax)).attr("stroke", borderClr).attr("stroke-width", 1).attr("stroke-dasharray", "4,2");
     if (isFinite(cur.RE)) {
-      svg.append("line").attr("x1", x(cur.RE)).attr("x2", x(cur.RE)).attr("y1", y(0)).attr("y2", y(seMax)).attr("stroke", T.accent).attr("stroke-dasharray", "4");
+      funnelDrawArms(svg, x, y, seMax, cur.RE, borderClr);
+      funnelDrawPooledLine(svg, x, y, seMax, cur.RE, T);
     }
     const prevStudies = cumulativeStudies.slice(0, step);
     const newStudy = cumulativeStudies[step];
@@ -8663,6 +8653,7 @@ var App = (() => {
     const margin = { top: 34, right: 24, bottom: 52, left: 56 };
     const W2 = +svg.attr("width") || 500;
     const H = +svg.attr("height") || 380;
+    setSvgSize(svg, W2, H);
     const iW = W2 - margin.left - margin.right;
     const iH = H - margin.top - margin.bottom;
     if (T.bg && T.bg !== "transparent") {
@@ -8721,6 +8712,7 @@ var App = (() => {
     const margin = { top: 34, right: 24, bottom: 44, left: 100 };
     const W2 = +svg.attr("width") || 500;
     const H = +svg.attr("height") || 170;
+    setSvgSize(svg, W2, H);
     const iW = W2 - margin.left - margin.right;
     const iH = H - margin.top - margin.bottom;
     if (T.bg && T.bg !== "transparent") {
@@ -8792,6 +8784,7 @@ var App = (() => {
     profile = profile || { transform: (x2) => x2, label: "Effect" };
     const W2 = +svg.attr("width") || 520;
     const H = +svg.attr("height") || 340;
+    setSvgSize(svg, W2, H);
     if (T.bg && T.bg !== "transparent") {
       svg.insert("rect", ":first-child").attr("width", W2).attr("height", H).attr("fill", T.bg);
     }
@@ -8800,7 +8793,8 @@ var App = (() => {
     const hasGroups = allGroups.length > 1;
     const bands = hasGroups ? allGroups : ["All studies"];
     const leftMargin = hasGroups ? Math.max(60, Math.min(150, Math.ceil(allGroups.reduce((m2, g2) => Math.max(m2, g2.length), 0) * LABEL_CHAR_PX.regular11) + 14)) : 30;
-    const margin = { top: 34, right: 20, bottom: 48, left: leftMargin };
+    const margin = { top: 44, right: 20, bottom: 48, left: leftMargin };
+    const pooled = pooledOf(m);
     const iW = W2 - margin.left - margin.right;
     const iH = H - margin.top - margin.bottom;
     const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
@@ -8813,7 +8807,7 @@ var App = (() => {
     const allYi = studies.map((s) => s.yi).filter(isFinite);
     const piLow = isFinite(m.predLow) ? m.predLow : null;
     const piHigh = isFinite(m.predHigh) ? m.predHigh : null;
-    const refs = [m.RE, m.ciLow, m.ciHigh, ...allYi, 0];
+    const refs = [pooled, m.ciLow, m.ciHigh, ...allYi, 0];
     if (piLow != null) refs.push(piLow);
     if (piHigh != null) refs.push(piHigh);
     const xExtent = Math.max(...refs.filter(isFinite).map(Math.abs)) * 1.12 || 1;
@@ -8823,7 +8817,7 @@ var App = (() => {
     bands.forEach((band, bi) => {
       const cy = laneH * bi + laneH / 2;
       const color = T.useBwShapes ? T.accent : GROUP_COLORS[bi % GROUP_COLORS.length];
-      const dashArr = T.useBwShapes ? BW_DASHES[hashGroupLabel(band) % BW_DASHES.length] : "none";
+      const dashArr = T.useBwShapes ? BW_DASHES[bi % BW_DASHES.length] : "none";
       const bStudies = bandStudies[bi];
       const jitterRange = drawH * 0.4;
       const invSE = bStudies.map((s) => 1 / Math.max(s.se || Math.sqrt(Math.max(s.vi, 0)), 1e-6));
@@ -8847,9 +8841,9 @@ var App = (() => {
           }
         }
       }
-      if (isFinite(m.RE)) {
+      if (isFinite(pooled)) {
         const S = drawH * 0.18;
-        const cx = x(m.RE);
+        const cx = x(pooled);
         const pts = [[cx, cy - S], [cx + S, cy], [cx, cy + S], [cx - S, cy]].map((p) => p.join(",")).join(" ");
         const diamond = g.append("polygon").attr("points", pts).attr("fill", color);
         if (T.useBwShapes && dashArr !== "none") {
@@ -8886,7 +8880,7 @@ var App = (() => {
     if (isFinite(m.I2)) hetParts.push(`I\xB2 = ${m.I2.toFixed(1)}%`);
     if (isFinite(m.tau2) && m.tau2 > 0) hetParts.push(`\u03C4\xB2 = ${m.tau2.toFixed(3)}`);
     if (hetParts.length) {
-      const ht = g.append("text").attr("x", 4).attr("y", iH - 4).attr("fill", T.fgMuted).style("font-size", FONT_SIZE.tickLabel);
+      const ht = svg.append("text").attr("x", margin.left + iW / 2).attr("y", 33).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.tickLabel);
       hetParts.forEach((part, pi) => {
         if (pi > 0) ht.append("tspan").text("  ");
         if (part.startsWith("I\xB2")) {
@@ -8897,10 +8891,11 @@ var App = (() => {
         }
       });
     }
-    svg.append("text").attr("x", margin.left + iW / 2).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(`Orchard plot \u2014 k = ${studies.length}`);
+    svg.append("text").attr("x", margin.left + iW / 2).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(`Orchard plot \u2014 ${kText(studies)}`);
   }
   function drawCaterpillarPlot(studies, m, profile, options = {}) {
     const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+    const crit = normalQuantile(1 - (options.alpha ?? 0.05) / 2);
     const svg = initSvg("#caterpillarPlot", "Caterpillar plot", T);
     if (!studies || studies.length === 0) {
       drawNoDataPlaceholder(svg, +svg.attr("width") || 520, +svg.attr("height") || 300);
@@ -8919,7 +8914,7 @@ var App = (() => {
     const W2 = +svg.attr("width") || 520;
     const maxStudyLen = sorted.reduce((m2, s) => Math.max(m2, (s.label || "").length), 0);
     const leftMargin = Math.max(50, Math.min(160, Math.ceil(maxStudyLen * LABEL_CHAR_PX.regular10) + 14));
-    const allGroups = [...new Set(sorted.map((s) => s.group || "").filter(Boolean))];
+    const allGroups = [...new Set(studies.map((s) => s.group || "").filter(Boolean))];
     const hasGroups = allGroups.length > 1;
     const groupColor = (grp) => {
       if (T.useBwShapes) return T.fg;
@@ -8927,14 +8922,15 @@ var App = (() => {
       return idx >= 0 ? GROUP_COLORS[idx % GROUP_COLORS.length] : T.fgSubtle;
     };
     const groupDash = (grp) => {
-      if (!T.useBwShapes || !hasGroups) return "none";
-      return BW_DASHES[hashGroupLabel(grp) % BW_DASHES.length];
+      const idx = allGroups.indexOf(grp);
+      return T.useBwShapes && hasGroups && idx >= 0 ? BW_DASHES[idx % BW_DASHES.length] : "none";
     };
     const maxGroupLen = hasGroups ? Math.max(...allGroups.map((g2) => g2.length)) : 0;
     const LEGEND_W = hasGroups ? Math.max(80, Math.min(140, Math.ceil(maxGroupLen * LABEL_CHAR_PX.regular10) + 26)) : 20;
-    const margin = { top: 28, right: LEGEND_W, bottom: 38, left: leftMargin };
+    const margin = { top: 40, right: LEGEND_W, bottom: 38, left: leftMargin };
+    const pooled = pooledOf(m);
     const H = margin.top + pk * ROW_H + margin.bottom;
-    svg.attr("height", H);
+    setSvgSize(svg, W2, H);
     if (T.bg && T.bg !== "transparent") {
       svg.insert("rect", ":first-child").attr("width", W2).attr("height", H).attr("fill", T.bg);
     }
@@ -8942,20 +8938,20 @@ var App = (() => {
     const iW = W2 - margin.left - margin.right;
     const iH = H - margin.top - margin.bottom;
     const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
-    const allCiLows = sorted.map((s) => s.yi - Z_95 * (s.se || Math.sqrt(s.vi)));
-    const allCiHighs = sorted.map((s) => s.yi + Z_95 * (s.se || Math.sqrt(s.vi)));
-    const refs = [...allCiLows, ...allCiHighs, m.RE, 0].filter(isFinite);
+    const allCiLows = sorted.map((s) => s.yi - crit * (s.se || Math.sqrt(s.vi)));
+    const allCiHighs = sorted.map((s) => s.yi + crit * (s.se || Math.sqrt(s.vi)));
+    const refs = [...allCiLows, ...allCiHighs, pooled, 0].filter(isFinite);
     const xExtent = Math.max(...refs.map(Math.abs)) * 1.08 || 1;
     const x = d3.scaleLinear().domain([-xExtent, xExtent]).range([0, iW]);
     const tooltip = selTooltip();
     g.append("line").attr("x1", x(0)).attr("x2", x(0)).attr("y1", 0).attr("y2", iH).attr("stroke", T.border).attr("stroke-width", 1).attr("stroke-dasharray", "4,3");
-    if (isFinite(m.RE)) {
-      g.append("line").attr("x1", x(m.RE)).attr("x2", x(m.RE)).attr("y1", 0).attr("y2", iH).attr("stroke", T.accent).attr("stroke-width", 1.2).attr("stroke-opacity", 0.55);
+    if (isFinite(pooled)) {
+      g.append("line").attr("x1", x(pooled)).attr("x2", x(pooled)).attr("y1", 0).attr("y2", iH).attr("stroke", T.accent).attr("stroke-width", 1.2).attr("stroke-opacity", 0.55);
     }
     pageStudies.forEach((s, i) => {
       const cy = i * ROW_H + ROW_H / 2;
-      const lo = s.yi - Z_95 * (s.se || Math.sqrt(s.vi));
-      const hi = s.yi + Z_95 * (s.se || Math.sqrt(s.vi));
+      const lo = s.yi - crit * (s.se || Math.sqrt(s.vi));
+      const hi = s.yi + crit * (s.se || Math.sqrt(s.vi));
       const color = hasGroups ? groupColor(s.group || "") : T.fgSubtle;
       const ciDash = groupDash(s.group || "");
       g.append("line").attr("x1", x(lo)).attr("x2", x(hi)).attr("y1", cy).attr("y2", cy).attr("stroke", color).attr("stroke-width", s.filled ? 1 : 1.4).attr("stroke-opacity", s.filled ? 0.45 : 0.8).attr("stroke-dasharray", ciDash === "none" ? null : ciDash);
@@ -8983,11 +8979,11 @@ var App = (() => {
     styleAxis(axisX, T.border, T.fgMuted, FONT_SIZE.tickLabel);
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", H - 4).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.axisLabel).text(profile.label + (profile.isLog ? " (log scale)" : ""));
     const pageNote = totalPages > 1 ? `  \xB7  page ${page + 1} of ${totalPages}` : "";
-    const hetParts = [`k = ${k}${pageNote}`];
+    const hetParts = [`${kText(sorted)}${pageNote}`];
     if (isFinite(m.I2)) hetParts.push(`I\xB2 = ${m.I2.toFixed(1)}%`);
     if (isFinite(m.tau2) && m.tau2 > 0) hetParts.push(`\u03C4\xB2 = ${m.tau2.toFixed(3)}`);
     {
-      const ht = svg.append("text").attr("x", margin.left + 4).attr("y", 16).attr("fill", T.fgMuted).style("font-size", FONT_SIZE.tickLabel);
+      const ht = svg.append("text").attr("x", margin.left + iW / 2).attr("y", 31).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.tickLabel);
       hetParts.forEach((part, pi) => {
         if (pi > 0) ht.append("tspan").text("  ");
         if (part.startsWith("I\xB2")) {
@@ -9014,6 +9010,7 @@ var App = (() => {
   }
   function drawBlupPlot(result, profile, options = {}) {
     const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+    const crit = normalQuantile(1 - (result?.alpha ?? 0.05) / 2);
     const svg = initSvg("#blupPlot", "BLUP forest plot", T);
     if (!result || !result.studies || result.studies.length === 0) {
       drawNoDataPlaceholder(svg, +svg.attr("width") || 560, +svg.attr("height") || 300);
@@ -9033,7 +9030,7 @@ var App = (() => {
     const leftMargin = Math.max(60, Math.min(180, Math.ceil(maxLabelLen * LABEL_CHAR_PX.regular10) + 14));
     const margin = { top: 30, right: 24, bottom: 46, left: leftMargin };
     const H = margin.top + pk * ROW_H + margin.bottom;
-    svg.attr("height", H);
+    setSvgSize(svg, W2, H);
     if (T.bg && T.bg !== "transparent") {
       svg.insert("rect", ":first-child").attr("width", W2).attr("height", H).attr("fill", T.bg);
     }
@@ -9042,8 +9039,8 @@ var App = (() => {
     const iH = H - margin.top - margin.bottom;
     const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
     const allVals = sorted.flatMap((s) => [
-      s.yi - Z_95 * s.se_obs,
-      s.yi + Z_95 * s.se_obs,
+      s.yi - crit * s.se_obs,
+      s.yi + crit * s.se_obs,
       s.ci_lb,
       s.ci_ub,
       result.mu,
@@ -9058,8 +9055,8 @@ var App = (() => {
     }
     pageStudies.forEach((s, i) => {
       const cy = i * ROW_H + ROW_H / 2;
-      const obsLow = s.yi - Z_95 * s.se_obs;
-      const obsHigh = s.yi + Z_95 * s.se_obs;
+      const obsLow = s.yi - crit * s.se_obs;
+      const obsHigh = s.yi + crit * s.se_obs;
       if (isFinite(obsLow) && isFinite(obsHigh)) {
         g.append("line").attr("x1", x(obsLow)).attr("x2", x(obsHigh)).attr("y1", cy).attr("y2", cy).attr("stroke", T.fgSubtle).attr("stroke-width", 1.5).attr("opacity", 0.55);
         g.append("circle").attr("cx", x(s.yi)).attr("cy", cy).attr("r", 3).attr("fill", T.fgSubtle).attr("opacity", 0.7);
@@ -9119,6 +9116,7 @@ var App = (() => {
     profile = profile || { transform: (x2) => x2, label: "Effect" };
     const W2 = +svg.attr("width") || 500;
     const H = +svg.attr("height") || 420;
+    setSvgSize(svg, W2, H);
     const margin = { top: 30, right: 24, bottom: 58, left: 62 };
     const iW = W2 - margin.left - margin.right;
     const iH = H - margin.top - margin.bottom;
@@ -9219,6 +9217,7 @@ var App = (() => {
     }
     const W2 = +svg.attr("width") || 500;
     const H = +svg.attr("height") || 420;
+    setSvgSize(svg, W2, H);
     const margin = { top: 30, right: 24, bottom: 60, left: 64 };
     const iW = W2 - margin.left - margin.right;
     const iH = H - margin.top - margin.bottom;
@@ -9232,7 +9231,7 @@ var App = (() => {
     const maxN = Math.max(...pts.map((p) => p.N));
     const rScale = d3.scaleSqrt().domain([0, maxN]).range([0, 14]);
     g.append("line").attr("x1", x(0)).attr("y1", y(0)).attr("x2", x(1)).attr("y2", y(1)).attr("stroke", T.fgMuted).attr("stroke-width", 1).attr("stroke-dasharray", "4,3");
-    const reMu = m && isFinite(m.RE) ? m.RE : null;
+    const reMu = m && isFinite(pooledOf(m)) ? pooledOf(m) : null;
     if (reMu !== null && profile) {
       const reDisplay = profile.transform(reMu);
       const nCurve = 120;
@@ -9305,7 +9304,7 @@ var App = (() => {
       const reDisplay = profile.transform(reMu);
       if (isFinite(reDisplay)) {
         const typeLabel = type === "OR" ? "OR" : type === "RR" ? "RR" : "RD";
-        g.append("text").attr("x", iW - 2).attr("y", legendY).attr("text-anchor", "end").attr("fill", T.accent).style("font-size", FONT_SIZE.tickLabel).text(`RE ${typeLabel} = ${+reDisplay.toFixed(3)}`);
+        g.append("text").attr("x", iW - 2).attr("y", legendY).attr("text-anchor", "end").attr("fill", T.accent).style("font-size", FONT_SIZE.tickLabel).text(`${m.isMH ? "MH" : m.isPeto ? "Peto" : "RE"} ${typeLabel} = ${+reDisplay.toFixed(3)}`);
         legendY += 18;
       }
     }
@@ -9314,7 +9313,7 @@ var App = (() => {
         const color = T.useBwShapes ? T.fg : GROUP_COLORS[gi % GROUP_COLORS.length];
         const lx = iW - 4;
         const ly = gi * 16 + legendY;
-        g.append("circle").attr("cx", lx - 80).attr("cy", ly + 5).attr("r", 5).attr("fill", color).attr("fill-opacity", 0.65);
+        g.append("path").attr("transform", `translate(${lx - 80},${ly + 5})`).attr("d", bwSymbolPath(T.useBwShapes ? gi : 0, 78)).attr("fill", color).attr("fill-opacity", 0.65);
         g.append("text").attr("x", lx - 72).attr("y", ly + 9).attr("fill", T.fgMuted).style("font-size", FONT_SIZE.tickLabel).text(grp.length > 10 ? grp.slice(0, 9) + "\u2026" : grp);
       });
     }
@@ -9458,6 +9457,7 @@ var App = (() => {
     const forReport = options.forReport || false;
     const W2 = +svg.attr("width") || 520;
     const H = +svg.attr("height") || 420;
+    setSvgSize(svg, W2, H);
     const margin = { top: 34, right: 88, bottom: 56, left: 62 };
     const iW = W2 - margin.left - margin.right;
     const iH = H - margin.top - margin.bottom;
@@ -9625,6 +9625,7 @@ var App = (() => {
     const margin = { ...MARGIN_DENSITY };
     const W2 = +svg.attr("width") || 500;
     const H = +svg.attr("height") || 380;
+    setSvgSize(svg, W2, H);
     const iW = W2 - margin.left - margin.right;
     const iH = H - margin.top - margin.bottom;
     if (T.bg && T.bg !== "transparent") {
@@ -9685,6 +9686,7 @@ var App = (() => {
     const margin = { ...MARGIN_DENSITY };
     const W2 = +svg.attr("width") || 500;
     const H = +svg.attr("height") || 340;
+    setSvgSize(svg, W2, H);
     const iW = W2 - margin.left - margin.right;
     const iH = H - margin.top - margin.bottom;
     if (T.bg && T.bg !== "transparent") {
@@ -9746,6 +9748,7 @@ var App = (() => {
     const margin = { ...MARGIN_DENSITY };
     const W2 = +svg.attr("width") || 500;
     const H = +svg.attr("height") || 340;
+    setSvgSize(svg, W2, H);
     const iW = W2 - margin.left - margin.right;
     const iH = H - margin.top - margin.bottom;
     if (T.bg && T.bg !== "transparent") {
@@ -9812,6 +9815,7 @@ var App = (() => {
     }
     const W2 = +svg.attr("width") || 420;
     const H = +svg.attr("height") || 380;
+    setSvgSize(svg, W2, H);
     const margin = { top: 30, right: 24, bottom: 56, left: 62 };
     const iW = W2 - margin.left - margin.right;
     const iH = H - margin.top - margin.bottom;
@@ -9867,7 +9871,7 @@ var App = (() => {
       g.selectAll("circle.qq-pt").data(points).enter().append("circle").attr("class", "qq-pt").attr("cx", (pt) => x(pt.theory)).attr("cy", (pt) => y(pt.observed)).attr("r", 5).attr("fill", (pt) => Math.abs(pt.observed) > 2 ? T.colorWarning : T.accent).attr("fill-opacity", 0.8).attr("stroke", T.bgSurface).attr("stroke-width", 1),
       (pt) => {
         const isOutlier = Math.abs(pt.observed) > 2;
-        return `<b>${pt.label}</b><br>Theoretical quantile: ${pt.theory.toFixed(3)}<br>Std. residual: ${pt.observed.toFixed(3)}` + (isOutlier ? `<br><i>Potential outlier (|z| > 2)</i>` : "");
+        return `<b>${escapeHTML(pt.label)}</b><br>Theoretical quantile: ${pt.theory.toFixed(3)}<br>Std. residual: ${pt.observed.toFixed(3)}` + (isOutlier ? `<br><i>Potential outlier (|z| > 2)</i>` : "");
       }
     );
     const xAxis = d3.axisBottom(x).ticks(5).tickSize(4);
@@ -9892,6 +9896,7 @@ var App = (() => {
     }
     const W2 = +svg.attr("width") || 500;
     const H = +svg.attr("height") || 400;
+    setSvgSize(svg, W2, H);
     const margin = { top: 30, right: 80, bottom: 54, left: 60 };
     const iW = W2 - margin.left - margin.right;
     const iH = H - margin.top - margin.bottom;
@@ -9981,7 +9986,7 @@ var App = (() => {
     const outNote = nOut > 0 ? ` \u2014 ${nOut} outlier${nOut > 1 ? "s" : ""}` : "";
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(`Radial (Galbraith) plot \u2014 k\u202F=\u202F${k}${outNote}`);
   }
-  var FONT_SIZE, MARGIN_DENSITY, TOOLTIP_OFFSET, LABEL_CHAR_PX, _tooltipEl, GROUP_COLORS, BUBBLE_W, BUBBLE_H, BUBBLE_MARGIN, BUBBLE_IW, BUBBLE_IH, BUBBLE_RMAX, GOSH_SVG_REPORT_MAX;
+  var FONT_SIZE, MARGIN_DENSITY, TOOLTIP_OFFSET, LABEL_CHAR_PX, _tooltipEl, GROUP_COLORS, pooledOf, BUBBLE_W, BUBBLE_H, BUBBLE_MARGIN, BUBBLE_IW, BUBBLE_IH, BUBBLE_RMAX, columnMean, GOSH_SVG_REPORT_MAX;
   var init_plots = __esm({
     "js/plots/plots.js"() {
       init_utils();
@@ -10014,12 +10019,14 @@ var App = (() => {
         "#9966cc",
         "#669966"
       ];
+      pooledOf = (m) => isFinite(m.RE) ? m.RE : m.FE;
       BUBBLE_W = 460;
       BUBBLE_H = 340;
       BUBBLE_MARGIN = { top: 34, right: 18, bottom: 52, left: 56 };
       BUBBLE_IW = BUBBLE_W - BUBBLE_MARGIN.left - BUBBLE_MARGIN.right;
       BUBBLE_IH = BUBBLE_H - BUBBLE_MARGIN.top - BUBBLE_MARGIN.bottom;
       BUBBLE_RMAX = 15;
+      columnMean = (reg, i, studies, valid, w, wSum) => reg.colNames[i].includes("\xD7") ? NaN : valid.reduce((sum2, s, k) => sum2 + w[k] * reg.Xf[studies.indexOf(s)][i], 0) / wSum;
       GOSH_SVG_REPORT_MAX = 3e3;
     }
   });
@@ -10410,7 +10417,8 @@ var App = (() => {
       rows,
       note,
       reRowIdx: !isMHorPeto ? 1 : -1,
-      convergence: convergenceBadge(m.convergence)
+      convergence: convergenceBadge(m.convergence),
+      missingR: args.missingCorrelation ? { severity: "warn", text: MISSING_R_NOTE } : null
     };
   }
   function pubBiasData(args) {
@@ -10428,8 +10436,6 @@ var App = (() => {
       ruecker,
       rueckerTau2,
       hc,
-      useTF,
-      tf,
       profile,
       fsnTrivial = 0.1,
       fsnDirection = "auto",
@@ -10471,10 +10477,10 @@ var App = (() => {
     const fsnLine = [
       `Fail-safe N (Rosenthal): ${isFinite(fsn?.rosenthal) ? Math.round(fsn.rosenthal) : "\u2014"}`,
       `Fail-safe N (Orwin, trivial=${fsnTrivial}, dir=${fsnDirection}): ${isFinite(fsn?.orwin) ? Math.round(fsn.orwin) : "\u2014"}`,
-      `Trim\u202F&\u202FFill: ${useTF ? "ON" : "OFF"}${tf?.length > 0 ? ` (${tf.length} filled)` : ""}`
+      `Trim\u202F&\u202FFill: ${trimFillText(args)}`
     ].join("  \xB7  ");
     const note = `FAT = funnel asymmetry test; PET = precision-effect test; PEESE = precision-effect estimate with standard error (Stanley & Doucouliagos, 2014); \u2713 = PEESE preferred (PET one-sided p < .10). Harbord, Peters, Deeks, and R\xFCcker are variants of the Egger test for 2\xD72 tables; Peters and Deeks regress on a function of sample size, so there the slope measures bias; R\xFCcker with \u03C4\xB2 allows for effects that vary between studies, and its slope corresponds to the intercept of AS-Egger; TES = test of excess significance; O and E = observed and expected number of significant studies, E from the fixed-effect estimate and \u03C4\xB2, one-sided <em>p</em>; WAAP-WLS = weighted average of adequately powered studies; statistic is bias-corrected effect estimate [${ciLevel}% CI], unrestricted WLS; Henmi-Copas = bias-robust CI centred on FE estimate (DL \u03C4\xB2). NA = fewer than 3 eligible studies or missing cell counts.`;
-    return { headers: ["Test", "Statistic", "<em>p</em>"], rows, note, fsnLine };
+    return { headers: ["Test", "Statistic", "<em>p</em>"], rows, note, fsnLine, trimFill: trimFillText(args) };
   }
   function pCurveData(pcurve) {
     if (!pcurve || pcurve.k < 3) return null;
@@ -10604,8 +10610,6 @@ var App = (() => {
     const { influence, studies } = args;
     if (!influence || !influence.length) return null;
     const k = studies.filter((d) => !d.filled).length;
-    const dffitsThresh = 3 * Math.sqrt(1 / Math.max(k - 1, 1));
-    const covRatioThresh = 1 + 1 / k;
     const em = "\u2014";
     const rows = influence.map((d) => [
       d.label,
@@ -10617,21 +10621,14 @@ var App = (() => {
       isFinite(d.covRatio) ? d.covRatio.toFixed(3) : em,
       isFinite(d.hat) ? d.hat.toFixed(3) : em,
       isFinite(d.cookD) ? d.cookD.toFixed(3) : em,
-      [
-        d.outlier ? "Outlier" : "",
-        d.influential ? "Influential" : "",
-        d.highLeverage ? "Hi-Lev" : "",
-        d.highCookD ? "Hi-Cook" : "",
-        d.highDffits ? "Hi-DFFITS" : "",
-        d.highCovRatio ? "Hi-CovRatio" : ""
-      ].filter(Boolean).join(", ")
+      influenceFlags(d)
     ]);
-    const flagged = influence.map((d) => d.outlier || d.influential || d.highLeverage || d.highCookD || d.highDffits || d.highCovRatio);
+    const flagged = influence.map((d) => influenceFlags(d) !== "");
     return {
       headers: ["Study", "RE (LOO)", "\u0394\u03C4\xB2", "Std. Residual", "DFBETA", "DFFITS", "CovRatio", "Hat", "Cook\u2019s D", "Flag"],
       rows,
       flagged,
-      note: `LOO = leave-one-out. Thresholds: Hat > ${fmt(2 / k)} (= 2/k); Cook\u2019s D > ${fmt(4 / k)} (= 4/k); DFFITS > ${fmt(dffitsThresh)} (= 3\xB7\u221A(1/(k\u22121))); CovRatio > ${fmt(covRatioThresh)} (= 1+1/k).`
+      note: `LOO = leave-one-out. ${influenceThresholds(k)}`
     };
   }
   function subgroupData(args) {
@@ -10663,28 +10660,29 @@ var App = (() => {
       p: subgroup.p
     };
   }
+  function forestNote({ m, method, forestOptions }, ciLabel, widthCiLabel) {
+    const shown = forestOptions?.pooledDisplay ?? "RE";
+    const model = m.isMH || m.isPeto ? `Pooled by the ${m.isMH ? "Mantel-Haenszel" : "Peto"} method (fixed effect).` : [shown !== "RE" ? "FE = fixed effects." : "", shown !== "FE" ? `RE = random effects. \u03C4\xB2 estimated by ${method}.` : ""].filter(Boolean).join(" ");
+    return `${model} Error bars = ${widthCiLabel} (${ciLabel}). Diamond = pooled estimate and ${widthCiLabel}.`;
+  }
   function studyTableData(args) {
     const { studies, m, profile, ciLevel = "95" } = args;
     const widthCiLabel = ciLevel + "% CI";
-    const tau2 = isFinite(m.tau2) ? m.tau2 : 0;
-    const real = studies.filter((d) => !d.filled);
-    const totalW = real.reduce((s, d) => s + 1 / (d.vi + tau2), 0);
     const showFEcol = !m.isMH && !m.isPeto;
-    const totalWfe = showFEcol ? real.reduce((s, d) => s + 1 / d.vi, 0) : 0;
+    const weights = studyWeights(studies, m);
+    const weightsFE = studyWeights(studies, m, "FE");
     const zCrit = normalQuantile(0.5 + ciLevel / 200);
-    const transformedScale = ["Ratio", "Hazard", "Rate", "log", "logit", "arcsine", "Freeman", "Fisher"].some((t) => profile.label.includes(t));
-    const seLabel = transformedScale ? "SE (transformed)" : "SE";
+    const seLabel = profile.isTransformedScale ? "SE (transformed)" : "SE";
     const fmtV = (v) => isFinite(v) ? (+v).toFixed(3) : "\u2014";
     const fmtPct = (v) => v !== null && isFinite(v) ? v.toFixed(1) + "%" : "\u2014";
-    const pooledEf = profile.transform(m.RE);
+    const pooledEf = profile.transform(showFEcol ? m.RE : m.FE);
     const pooledLo = profile.transform(m.ciLow);
     const pooledHi = profile.transform(m.ciHigh);
-    const headers = [`Study`, `Effect size (${profile.label})`, seLabel, widthCiLabel, "RE Weight (%)"];
+    const headers = [`Study`, `Effect size (${profile.label})`, seLabel, widthCiLabel, `${showFEcol ? "RE" : m.isMH ? "MH" : "Peto"} Weight (%)`];
     if (showFEcol) headers.push("FE Weight (%)");
-    const rows = studies.map((d) => {
-      const wi = 1 / (d.vi + tau2);
-      const pct = d.filled ? null : wi / totalW * 100;
-      const pctFE = showFEcol && !d.filled ? 1 / d.vi / totalWfe * 100 : null;
+    const rows = studies.map((d, i) => {
+      const pct = d.filled ? null : weights[i];
+      const pctFE = d.filled ? null : weightsFE[i];
       const ef = profile.transform(d.yi);
       const lo = profile.transform(d.yi - zCrit * d.se);
       const hi = profile.transform(d.yi + zCrit * d.se);
@@ -10693,9 +10691,9 @@ var App = (() => {
       if (showFEcol) cells.push(fmtPct(pctFE));
       return cells;
     });
-    const pooledRow = ["Pooled (RE)", fmtV(pooledEf), fmtV(m.seRE), fmtCI_APA(pooledLo, pooledHi), "100%"];
+    const pooledRow = [`Pooled (${m.isMH ? "MH" : m.isPeto ? "Peto" : "RE"})`, fmtV(pooledEf), fmtV(showFEcol ? m.seRE : m.seFE), fmtCI_APA(pooledLo, pooledHi), "100%"];
     if (showFEcol) pooledRow.push("100%");
-    const weightNote = showFEcol ? "RE and FE weights shown." : "FE weights shown.";
+    const weightNote = showFEcol ? "RE and FE weights shown." : `${m.isMH ? "Mantel-Haenszel" : "Peto"} weights shown.`;
     const note = `Effect size = ${profile.label}. SE = standard error. CI = confidence interval. ${weightNote}` + (studies.some((d) => d.filled) ? " Trim-and-fill imputed rows are included." : "");
     const filled = studies.map((d) => !!d.filled);
     return { headers, rows, pooledRow, note, showFEcol, filled, seLabel };
@@ -10929,11 +10927,15 @@ var App = (() => {
     return isFinite(v) ? v < 1e-3 ? "< .001" : v.toFixed(3).replace(/^0\./, ".") : "\u2014";
   }
   function sensitivityData(args) {
-    const { studies, m, method, ciMethod, profile, ciLevel = "95", alpha = 0.05 } = args;
+    const { studies, m, method, ciMethod, profile, ciLevel = "95" } = args;
     if (!studies || studies.length < 2) return null;
+    const alpha = 1 - ciLevel / 100;
+    const isMHorPeto = !!(m.isMH || m.isPeto);
+    const ivMethod = isMHorPeto ? "DL" : method;
+    const ivNote = isMHorPeto ? `Inverse-variance (DL) pooling, not ${m.isMH ? "Mantel-Haenszel" : "Peto"}. ` : "";
     const widthCiLabel = ciLevel + "% CI";
     const realStudies = studies.filter((d) => !d.filled);
-    const loo = leaveOneOut(realStudies, method, ciMethod, m, { alpha });
+    const loo = leaveOneOut(realStudies, ivMethod, ciMethod, isMHorPeto ? null : m, { alpha });
     const fullSig = loo.full.pval < 0.05;
     const fullEst = profile.transform(loo.full.RE);
     const looHeaders = ["Study omitted", "Estimate", `${widthCiLabel} (low)`, `${widthCiLabel} (high)`, "<em>I</em>\xB2 (%)", "\u03C4\xB2", "<em>p</em>", "\u0394 estimate"];
@@ -10954,11 +10956,11 @@ var App = (() => {
       ];
     });
     const sigChanges = loo.rows.map((row) => row.significant !== fullSig);
-    const looNote = "Rows marked * change statistical significance (<em>p</em> = .05 threshold) when that study is omitted. \u0394 estimate = LOO estimate minus full-set estimate.";
+    const looNote = ivNote + "Rows marked * change statistical significance (<em>p</em> = .05 threshold) when that study is omitted. \u0394 estimate = LOO estimate minus full-set estimate.";
     const estData = estimatorComparison(realStudies, ciMethod, alpha);
     const estHeaders = ["\u03C4\xB2 Estimator", "Estimate", `${widthCiLabel} (low)`, `${widthCiLabel} (high)`, "\u03C4\xB2", "<em>I</em>\xB2 (%)"];
     const estRows = estData.map((row) => {
-      const isCurrent = row.method === method;
+      const isCurrent = !isMHorPeto && row.method === method;
       return [
         (TAU_LABELS[row.method] ?? row.method) + (isCurrent ? " \u2605" : ""),
         sensFv(profile.transform(row.estimate)),
@@ -10968,7 +10970,7 @@ var App = (() => {
         sensFv(row.i2)
       ];
     });
-    const estNote = "\u2605 = currently selected estimator. Estimates on the same scale as the primary analysis.";
+    const estNote = (isMHorPeto ? ivNote : "\u2605 = currently selected estimator. ") + "Estimates on the same scale as the primary analysis.";
     return { loo: { headers: looHeaders, rows: looRows, sigChanges, note: looNote }, est: { headers: estHeaders, rows: estRows, note: estNote } };
   }
   function _fmtBF(bf) {
@@ -11139,19 +11141,39 @@ var App = (() => {
     });
     return { title: "Individual study effect sizes", headers, rows: dataRows };
   }
-  var SEL_WEIGHT_FN, REG_CI_LABEL, TAU_LABELS;
+  var MISSING_R_NOTE, trimFillText, CUMULATIVE_ORDER, cumulativeNote, SEL_WEIGHT_FN, influenceFlags, influenceThresholds, REG_CI_LABEL, TAU_LABELS;
   var init_sections = __esm({
     "js/io/sections.js"() {
       init_format();
       init_utils();
       init_constants();
       init_influence();
+      init_binary();
+      MISSING_R_NOTE = "Some paired studies are missing correlation (r). Assumed r = 0.5 for computation.";
+      trimFillText = ({ useTF, tf, tfEstimator }) => useTF ? `ON (${tfEstimator ? `${tfEstimator} estimator, ` : ""}${tf?.length ?? 0} filled)` : "OFF";
+      CUMULATIVE_ORDER = {
+        input: "in dataset order",
+        precision_desc: "from most to least precise",
+        precision_asc: "from least to most precise",
+        effect_asc: "from smallest to largest effect",
+        effect_desc: "from largest to smallest effect"
+      };
+      cumulativeNote = (order, widthCiLabel) => `Studies added ${CUMULATIVE_ORDER[order] ?? CUMULATIVE_ORDER.input}. Effect and ${widthCiLabel} shown at each cumulative step.`;
       SEL_WEIGHT_FN = {
         halfnorm: { title: "Half-Normal Selection Model", name: "half-normal", h0: "\u03B4 = 0" },
         power: { title: "Power Selection Model", name: "power", h0: "\u03B4 = 0" },
         negexp: { title: "Negative Exponential Selection Model", name: "negative exponential", h0: "\u03B4 = 0" },
         beta: { title: "Beta Selection Model", name: "beta", h0: "<em>a</em> = <em>b</em> = 1" }
       };
+      influenceFlags = (d) => [
+        d.outlier ? "Outlier" : "",
+        d.influential ? "Influential" : "",
+        d.highLeverage ? "Hi-Lev" : "",
+        d.highCookD ? "Hi-Cook" : "",
+        d.highDffits ? "Hi-DFFITS" : "",
+        d.highCovRatio ? d.covRatio < 1 ? "Lo-CovRatio" : "Hi-CovRatio" : ""
+      ].filter(Boolean).join(", ");
+      influenceThresholds = (k) => `Thresholds: Hat > ${fmt(2 / k)} (= 2/k); Cook\u2019s D > ${fmt(4 / k)} (= 4/k); |DFFITS| > ${fmt(3 * Math.sqrt(1 / Math.max(k - 1, 1)))} (= 3\xB7\u221A(1/(k\u22121))); CovRatio outside [${fmt(1 - 1 / k)}, ${fmt(1 + 1 / k)}] (= 1 \xB1 1/k).`;
       REG_CI_LABEL = { KH: "Knapp-Hartung", t: "t-distribution", z: "Normal CI" };
       TAU_LABELS = {
         DL: "DerSimonian-Laird (DL)",
@@ -11198,8 +11220,9 @@ var App = (() => {
   }
   function csvField(value) {
     const s = String(value ?? "");
-    const safe = CSV_FORMULA_RE.test(s) ? "'" + s : s;
-    if (safe.includes(",") || safe.includes('"') || safe.includes("\n") || safe.includes("\r")) {
+    const isNumber = s.trim() !== "" && isFinite(Number(s));
+    const safe = CSV_FORMULA_RE.test(s) && !isNumber ? "'" + s : s;
+    if (/[,;|\t"\n\r]/.test(safe)) {
       return '"' + safe.replace(/"/g, '""') + '"';
     }
     return safe;
@@ -11627,7 +11650,7 @@ var App = (() => {
     text = text.replace(/^\uFEFF/, "");
     const firstLine = text.split(/\r?\n/).find((l) => l.trim() !== "") ?? "";
     const delimiter = opts.delimiter ?? detectDelimiter(firstLine);
-    const allRows = parseFields(text, delimiter).filter((r) => r.some((f) => f !== ""));
+    const allRows = parseFields(text, delimiter).map((r) => r.map((f) => f.replace(/^'(?=[=+\-@\t\r])/, ""))).filter((r) => r.some((f) => f !== ""));
     if (allRows.length === 0) {
       return { delimiter, headers: [], rows: [] };
     }
@@ -11714,10 +11737,11 @@ var App = (() => {
   }
   function _runBayesBatch(studies, m, opts) {
     const { bayesMu0, bayesSigmaMu, bayesSigmaTau, alpha, isMHorPeto } = opts;
-    if (studies.length < 2 || isMHorPeto) return { bayesResult: null, reMeanRef: NaN };
+    if (studies.length < 2 || isMHorPeto) return { bayesResult: null, reMeanRef: NaN, sensitivityRows: null };
     const reMeanRef = isFinite(m.RE) ? m.RE : m.FE;
     const bayesResult = bayesMeta(studies, { mu0: bayesMu0, sigma_mu: bayesSigmaMu, sigma_tau: bayesSigmaTau, alpha });
-    return { bayesResult, reMeanRef };
+    const sensitivityRows = bayesResult.error ? null : priorSensitivity(studies, { mu0: bayesMu0, alpha });
+    return { bayesResult, reMeanRef, sensitivityRows };
   }
   function _runPubBiasBatch(studies, m, opts) {
     const {
@@ -11827,6 +11851,7 @@ var App = (() => {
         threeLevelResult,
         bayesResult: null,
         reMeanRef: NaN,
+        sensitivityRows: null,
         egger: null,
         begg: null,
         petpeese: null,
@@ -11859,7 +11884,7 @@ var App = (() => {
         opts
       };
     }
-    const { bayesResult, reMeanRef } = _runBayesBatch(studies, m, opts);
+    const { bayesResult, reMeanRef, sensitivityRows } = _runBayesBatch(studies, m, opts);
     const pubBias = _runPubBiasBatch(studies, m, opts);
     const sensitivity = _runSensitivityBatch(studies, m, opts);
     const regression = _runRegressionBatch(studies, m, opts);
@@ -11873,6 +11898,7 @@ var App = (() => {
       threeLevelResult,
       bayesResult,
       reMeanRef,
+      sensitivityRows,
       ...pubBias,
       ...sensitivity,
       ...regression,
@@ -11922,9 +11948,11 @@ var App = (() => {
       selResult,
       influence,
       baujatResult,
+      blupResult,
       qqResiduals,
       qqLabels,
       cumResults,
+      sensitivityRows,
       subgroup,
       reg,
       ls,
@@ -11944,7 +11972,9 @@ var App = (() => {
       threeLevelMethod,
       fsnTrivial,
       fsnDirection,
-      useTF
+      useTF,
+      tfEstimator,
+      cumulativeOrder
     } = opts;
     const SMD_TYPES = /* @__PURE__ */ new Set(["SMD", "SMDH", "SMD_paired", "SMD1", "SMD1H", "SMCC"]);
     const cles = SMD_TYPES.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
@@ -11954,10 +11984,11 @@ var App = (() => {
       ciMethod,
       profile,
       pageSize: 30,
-      pooledDisplay: "both",
+      pooledDisplay: "RE",
       theme: "default",
       alpha,
-      ciLabel
+      ciLabel,
+      m: opts.isMHorPeto ? { ...m, RE: m.FE, seRE: m.seFE, tau2: 0, predLow: NaN, predHigh: NaN } : m
     };
     return {
       studies: all,
@@ -11998,6 +12029,7 @@ var App = (() => {
       ciLevel,
       mccMethod,
       useTF,
+      tfEstimator,
       mAdjusted,
       sel: selResult,
       selLabel: selectionLabel(selModeVal, selPreset),
@@ -12007,10 +12039,11 @@ var App = (() => {
       profileLikXScale,
       bayesResult,
       bayesReMean: m.RE,
-      sensitivityRows: null,
+      sensitivityRows,
       forestOptions,
-      cumForestOptions: { results: cumResults, profile, pageSize: 30, currentPage: 0, alpha, ciLabel },
-      caterpillarOptions: { studies: all, m, profile, pageSize: 30, currentPage: 0 },
+      blupOptions: blupResult ? { result: blupResult, pageSize: 30, currentPage: 0 } : null,
+      cumForestOptions: { results: cumResults, order: cumulativeOrder, profile, pageSize: 30, currentPage: 0, alpha, ciLabel },
+      caterpillarOptions: { studies: all, m, profile, pageSize: 30, currentPage: 0, alpha },
       qqResiduals,
       qqLabels
     };
@@ -12173,27 +12206,25 @@ ${noteBlock}`;
 <section>
   <h2>Summary</h2>
   ${settingsProse}
-  ${convWarn(d.convergence)}${statsTable}
+  ${convWarn(d.missingR)}${convWarn(d.convergence)}${statsTable}
 </section>`;
   }
   function sectionPubBias(args) {
     const {
-      useTF,
-      tf,
       nextTable,
       nextFigure,
       profile,
       fsnTrivial = 0.1,
       fsnDirection = "auto"
     } = args;
+    const d = pubBiasData(args);
     const fsnProse = `
   <p style="margin-top:10px">
     Fail-safe N (Rosenthal): <strong>${isFinite(args.fsn.rosenthal) ? Math.round(args.fsn.rosenthal) : "\u2014"}</strong>
     &nbsp;\xB7&nbsp;
     Fail-safe N (Orwin, trivial = ${fsnTrivial}, dir = ${fsnDirection}): <strong>${isFinite(args.fsn.orwin) ? Math.round(args.fsn.orwin) : "\u2014"}</strong>
   </p>
-  <p>Trim &amp; Fill: <strong>${useTF ? "ON" : "OFF"}</strong>${tf.length > 0 ? ` (${tf.length} filled)` : ""}</p>`;
-    const d = pubBiasData(args);
+  <p>Trim &amp; Fill: <strong>${esc(d.trimFill)}</strong></p>`;
     const rows = d.rows.map(([t, s, p]) => `<tr><td>${renderRich(t)}</td><td>${renderRich(s)}</td><td>${renderRich(p)}</td></tr>`);
     const table = buildTableAPA(
       nextTable(),
@@ -12365,6 +12396,7 @@ ${noteBlock}`;
     if (!d) return "";
     if (!svgBayesMu && !svgBayesTau) return "";
     const bodyRows = d.rows.map((r) => `<tr>${r.map((c) => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
+    const table = buildTableAPA(nextTable(), d.tableName, d.headers, bodyRows, renderRich(d.note));
     const sensD = bayesSensitivityData(sensitivityRows, args.profile, args.ciLevel);
     const sensitivitySection = sensD ? (() => {
       const sensRows = sensD.rows.map((r) => `<tr>${r.map((c) => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
@@ -12377,7 +12409,7 @@ ${noteBlock}`;
 <section>
   <h2>Bayesian Meta-Analysis</h2>
   <p class="meta-line">${esc(d.priorLine)}</p>
-  ${buildTableAPA(nextTable(), d.tableName, d.headers, bodyRows, renderRich(d.note))}
+  ${table}
   ${sensitivitySection}
   ${plotMu}
   ${plotTau}
@@ -12624,6 +12656,7 @@ ${noteBlock}`;
       forestOptions,
       cumForestOptions,
       caterpillarOptions,
+      blupOptions,
       pcurve,
       puniform,
       sel,
@@ -12656,7 +12689,7 @@ ${noteBlock}`;
     });
     const k = studies.filter((d) => !d.filled).length;
     const ciLabel = ciMethod === "KH" ? "Knapp-Hartung" : ciMethod === "t" ? "t-dist CI" : ciMethod === "PL" ? "Profile Likelihood" : "Normal CI";
-    const forestSVGs = forestOptions ? collectPagedSVGs("forestPlot", drawForest, [studies, m], { ...forestOptions, theme }) : [];
+    const forestSVGs = forestOptions ? collectPagedSVGs("forestPlot", drawForest, [studies, forestOptions.m ?? m], { ...forestOptions, theme }) : [];
     const cumForestSVGs = cumForestOptions ? collectPagedSVGs(
       "cumulativePlot",
       drawCumulativeForest,
@@ -12669,6 +12702,7 @@ ${noteBlock}`;
       [caterpillarOptions.studies ?? studies, caterpillarOptions.m ?? m, caterpillarOptions.profile ?? profile],
       { ...caterpillarOptions, theme }
     ) : [];
+    const blupSVGs = blupOptions ? collectPagedSVGs("blupPlot", drawBlupPlot, [blupOptions.result, profile], { ...blupOptions, theme }) : [];
     const bubbleSVGs = (() => {
       const c = document.getElementById("bubblePlots");
       if (!c) return [];
@@ -12694,7 +12728,7 @@ ${noteBlock}`;
         forestSVGs,
         nextFigure,
         `Forest plot of ${esc(profile.label)}, k\u202F=\u202F${k} studies`,
-        `RE\u202F=\u202Frandom effects. Error bars = ${widthCiLabel} (${esc(ciLabel)}). \u03C4\xB2 estimated by ${esc(method)}. Diamond\u202F=\u202Fpooled estimate and ${widthCiLabel}.`
+        esc(forestNote(args, ciLabel, widthCiLabel))
       ),
       sectionStudyTable(rArgs),
       (() => {
@@ -12719,11 +12753,11 @@ ${noteBlock}`;
         [liveSVG("influencePlot")],
         nextFigure,
         `Influence diagnostics for k\u202F=\u202F${k} studies`,
-        `Left panel: standardised residuals. Right panel: leave-one-out (LOO) random-effects estimates with ${widthCiLabel}.`
+        "Each point = one study. Dashed lines = thresholds: hat value 2/k and Cook's distance 4/k."
       ),
       sectionPlot(
         "BLUPs",
-        [liveSVG("blupPlot")],
+        blupSVGs,
         nextFigure,
         `Best linear unbiased predictions (BLUPs) for k = ${k} studies`,
         `Shrunken study-level estimates sorted by effect size.`
@@ -12754,14 +12788,14 @@ ${noteBlock}`;
         [liveSVG("labbePlot")],
         nextFigure,
         `L\u2019Abb\xE9 plot of event rates for ${esc(profile.label)}`,
-        `Each point = one study. Point area proportional to study weight. Applicable to OR, RR, and RD only.`
+        `Each point = one study. Point area proportional to the number of participants. Applicable to OR, RR, and RD only.`
       ),
       sectionPlot(
         "Cumulative Forest Plot",
         cumForestSVGs.length ? cumForestSVGs : [liveSVG("cumulativePlot")],
         nextFigure,
         `Cumulative forest plot of ${esc(profile.label)}`,
-        `Studies added in dataset order. Effect and ${widthCiLabel} shown at each cumulative step.`
+        cumulativeNote(cumForestOptions?.order, widthCiLabel)
       ),
       sectionPlot(
         "Cumulative Funnel Plot",
@@ -13204,7 +13238,7 @@ ${noteBlock}`;
     const colW = Math.floor(9360 / N);
     const gridCols = headers.map(() => `<w:gridCol w:w="${colW}"/>`).join("");
     const headerRow = `<w:tr>
-  <w:trPr><w:tblHeader/></w:trPr>
+  <w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>
   ${headers.map((h) => `<w:tc>
     <w:tcPr><w:tcBorders>
       <w:bottom w:val="single" w:sz="6" w:space="0" w:color="000000"/>
@@ -13213,6 +13247,7 @@ ${noteBlock}`;
   </w:tc>`).join("")}
 </w:tr>`;
     const bodyRowsXML = rows.map((cells) => `<w:tr>
+  <w:trPr><w:cantSplit/></w:trPr>
   ${cells.map((cellXML) => `<w:tc><w:p>${cellXML || ""}</w:p></w:tc>`).join("")}
 </w:tr>`).join("\n");
     const tableXML = `<w:tbl>
@@ -13262,6 +13297,7 @@ ${bodyRowsXML}
     return [
       paraText("Summary", "Heading1"),
       paraText(d.settings),
+      ...convWarnPara(d.missingR),
       ...convWarnPara(d.convergence),
       ...apaTableDocx(
         ctx.nextTable(),
@@ -13620,32 +13656,32 @@ ${imgEntries}
   <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
   <w:style w:type="paragraph" w:styleId="Heading1">
     <w:name w:val="heading 1"/><w:basedOn w:val="Normal"/>
-    <w:pPr><w:spacing w:before="240" w:after="60"/></w:pPr>
+    <w:pPr><w:keepNext/><w:spacing w:before="240" w:after="60"/></w:pPr>
     <w:rPr><w:b/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Heading2">
     <w:name w:val="heading 2"/><w:basedOn w:val="Normal"/>
-    <w:pPr><w:spacing w:before="160" w:after="40"/></w:pPr>
+    <w:pPr><w:keepNext/><w:spacing w:before="160" w:after="40"/></w:pPr>
     <w:rPr><w:b/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="APATableTitle">
     <w:name w:val="APA Table Title"/><w:basedOn w:val="Normal"/>
-    <w:pPr><w:spacing w:before="240" w:after="0"/></w:pPr>
+    <w:pPr><w:keepNext/><w:spacing w:before="240" w:after="0"/></w:pPr>
     <w:rPr><w:b/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="APATableSubtitle">
     <w:name w:val="APA Table Subtitle"/><w:basedOn w:val="Normal"/>
-    <w:pPr><w:spacing w:before="0" w:after="60"/></w:pPr>
+    <w:pPr><w:keepNext/><w:spacing w:before="0" w:after="60"/></w:pPr>
     <w:rPr><w:i/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="APAFigureNum">
     <w:name w:val="APA Figure Num"/><w:basedOn w:val="Normal"/>
-    <w:pPr><w:spacing w:before="240" w:after="0"/></w:pPr>
+    <w:pPr><w:keepNext/><w:spacing w:before="240" w:after="0"/></w:pPr>
     <w:rPr><w:b/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="APAFigureTitle">
     <w:name w:val="APA Figure Title"/><w:basedOn w:val="Normal"/>
-    <w:pPr><w:spacing w:before="0" w:after="60"/></w:pPr>
+    <w:pPr><w:keepNext/><w:spacing w:before="0" w:after="60"/></w:pPr>
     <w:rPr><w:i/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="APANote">
@@ -13715,6 +13751,7 @@ ${linkRels}
       forestOptions,
       cumForestOptions,
       caterpillarOptions,
+      blupOptions,
       pcurve,
       puniform,
       sel,
@@ -13738,11 +13775,14 @@ ${linkRels}
     const svgArrays = /* @__PURE__ */ new Map();
     svgArrays.set(
       "forest",
-      forestOptions ? collectPagedSVGs("forestPlot", drawForest, [studies, m], { ...forestOptions, theme }) : [liveSVG("forestPlot")].filter(Boolean)
+      forestOptions ? collectPagedSVGs("forestPlot", drawForest, [studies, forestOptions.m ?? m], { ...forestOptions, theme }) : [liveSVG("forestPlot")].filter(Boolean)
     );
     svgArrays.set("funnel", [liveSVG("funnelPlot")].filter(Boolean));
     svgArrays.set("influence", [liveSVG("influencePlot")].filter(Boolean));
-    svgArrays.set("blup", [liveSVG("blupPlot")].filter(Boolean));
+    svgArrays.set(
+      "blup",
+      blupOptions ? collectPagedSVGs("blupPlot", drawBlupPlot, [blupOptions.result, profile], { ...blupOptions, theme }) : []
+    );
     svgArrays.set("baujat", [liveSVG("baujatPlot")].filter(Boolean));
     svgArrays.set("qqplot", [liveSVG("qqPlot")].filter(Boolean));
     svgArrays.set("radial", [liveSVG("radialPlot")].filter(Boolean));
@@ -13834,7 +13874,7 @@ ${linkRels}
         "Forest Plot",
         "forest",
         `Forest plot of ${profile.label}, k = ${k} studies`,
-        `RE = random effects. Error bars = ${widthCiLabel} (${ciLabel}). \u03C4\xB2 estimated by ${method}. Diamond = pooled estimate and ${widthCiLabel}.`
+        forestNote(args, ciLabel, widthCiLabel)
       ),
       // Individual studies table
       ...docStudyTable(docArgs, ctx),
@@ -13874,7 +13914,7 @@ ${linkRels}
         "Influence Plot",
         "influence",
         `Influence diagnostics for k = ${k} studies`,
-        `Left panel: standardised residuals. Right panel: leave-one-out (LOO) random-effects estimates with ${widthCiLabel}.`
+        "Each point = one study. Dashed lines = thresholds: hat value 2/k and Cook's distance 4/k."
       ),
       ...figSection(
         "BLUPs",
@@ -13904,14 +13944,14 @@ ${linkRels}
         "L'Abb\xE9 Plot",
         "labbe",
         `L'Abb\xE9 plot of event rates for ${profile.label}`,
-        "Each point = one study. Point area proportional to study weight. Applicable to OR, RR, and RD only."
+        "Each point = one study. Point area proportional to the number of participants. Applicable to OR, RR, and RD only."
       ),
       // Cumulative analysis
       ...figSection(
         "Cumulative Forest Plot",
         "cumForest",
         `Cumulative forest plot of ${profile.label}`,
-        `Studies added in dataset order. Effect and ${widthCiLabel} shown at each cumulative step.`
+        cumulativeNote(cumForestOptions?.order, widthCiLabel)
       ),
       ...figSection("Cumulative Funnel Plot", "cumFunnel", "Cumulative funnel plot", ""),
       // Alternative visualisations
@@ -14194,11 +14234,11 @@ ${linkRels}
         // ------------------------------------------------------------------ //
         "input.csv": {
           title: "Import / Export CSV",
-          body: "Import CSV: load study data from a comma- or tab-separated file. Column headers are matched automatically to the fields required by the selected effect type (e.g. m1, sd1, n1, m2, sd2, n2 for MD; a, b, c, d for OR). A label column is optional but recommended; a group column assigns studies to subgroups. A preview panel lets you review and remap columns before committing. Export CSV: download the current data table as a CSV file."
+          body: "Import CSV: load study data from a comma- or tab-separated file. Column headers are matched automatically to the fields required by the selected effect type (e.g. m1, sd1, n1, m2, sd2, n2 for MD; a, b, c, d for OR). A Study column with the study names is optional but recommended; a Group column assigns studies to subgroups, a Cluster column to clusters. Every other named column becomes a moderator. A preview panel shows how the columns were matched before you import. Importing replaces the studies and moderators and removes the old results; the settings stay as they are. Export CSV: download the current data table as a CSV file. It holds only the data: to keep the settings and the type of each moderator, save a session."
         },
         "input.session": {
           title: "Save / Load Session",
-          body: "Save Session: serialises the full application state \u2014 data, effect type, \u03C4\xB2 estimator, CI method, moderators, scale moderators, interaction terms, cumulative order, trim-and-fill toggles, Bayesian priors, selection-model settings, and RoB ratings \u2014 to a JSON file. Load Session: restores a previously saved session from that JSON file. Sessions are also auto-saved to browser localStorage; a recovery banner appears on next load if unsaved changes are detected."
+          body: "Save Session: serialises the full application state \u2014 data, effect type, \u03C4\xB2 estimator, CI method, moderators, scale moderators, interaction terms, cumulative order, trim-and-fill toggles, Bayesian priors, selection-model settings, the Multivariate table and settings, and RoB ratings \u2014 to a JSON file. Load Session: restores a previously saved session from that JSON file. It replaces all data and settings and removes the old results, so click Run afterwards. Sessions are also auto-saved to browser localStorage; a recovery banner appears on next load if unsaved changes are detected."
         },
         "input.group": {
           title: "Group",
@@ -14249,11 +14289,11 @@ ${linkRels}
         },
         "effect.SMD1": {
           title: "Standardized Mean Difference \u2014 one sample (SMD1)",
-          body: `Compares a single group's mean against a known reference value (default 0), standardized by the group SD with Hedges' J correction. d = (m \u2212 ref) / sd; yi = d \xB7 J; vi = 1/n + yi\xB2 / (2(n\u22121)). Use when studies report a single group measured against an external norm or established threshold with no control group. Formula follows Hedges & Olkin (1985) for a one-sample design where the reference is a fixed constant. Note: metafor's escalc("SMD1") expects a two-group design (group 2 provides the standardizer SD) and applies a different vi formula; FE and Q will differ when mapping single-group data.`
+          body: `Compares a single group's mean against a known reference value (default 0), standardized by the group SD with Hedges' J correction. d = (m \u2212 ref) / sd; yi = d \xB7 J; vi = 1/n + yi\xB2 / (2(n\u22121)). Use when studies report a single group measured against an external norm or established threshold with no control group. The variance is the approximation of Hedges (1981), with the reference as a fixed constant. The nearest measure in metafor is escalc("SMN"), which has 2n in place of 2(n\u22121). metafor's own "SMD1" is a measure for two groups and not comparable.`
         },
         "effect.SMD1H": {
-          title: "Standardized Mean Difference \u2014 one sample, heteroscedastic (SMD1H)",
-          body: `Same as SMD1 but with the full J\xB2 correction applied to both variance terms: vi = J\xB2 \xB7 (1/n + d\xB2 / (2(n\u22121))). SMD1 and SMD1H are identical for large n (J \u2192 1) but differ for n < 20. Prefer SMD1H when consistency with the heteroscedastic two-group SMDH is desired. Note: metafor's escalc("SMD1H") uses a different vi formula suited to two-group designs; direct numerical comparison requires awareness of this distinction.`
+          title: "Standardized Mean Difference \u2014 one sample, variance \xD7 J\xB2 (SMD1H)",
+          body: `The same effect as SMD1, with a smaller variance: vi = J\xB2 \xB7 (1/n + d\xB2 / (2(n\u22121))). SMD1 is the better choice: its variance is closer to the exact one. That of SMD1H is about 8% too small for n = 20 and 17% for n = 10. For large n the two are the same. The H does not stand for unequal variances here, as there is only one group. metafor's own "SMD1H" is a measure for two groups and not comparable.`
         },
         "effect.MD_paired": {
           title: "Mean Difference \u2014 Paired (MD paired)",
@@ -14321,7 +14361,7 @@ ${linkRels}
         },
         "effect.GOR": {
           title: "Generalised Odds Ratio \u2014 ordinal (GOR)",
-          body: 'Effect size for ordinal outcomes (Agresti 1980). GOR = P(Y\u2081 > Y\u2082) / P(Y\u2081 < Y\u2082): the odds that a randomly selected participant from group 1 scores higher than one from group 2, relative to the reverse. GOR > 1 means group 1 tends to score higher. Stored on the log scale; displayed as the ratio (back-transformed). Input: enter category counts from lowest to highest category, separated by commas or spaces (e.g. "15,28,22,10"). Both groups must have the same number of categories. Returns undefined (NaN) when one group has zero probability of scoring strictly above or below the other (complete separation).'
+          body: 'Effect size for ordinal outcomes (Agresti 1980). GOR = P(Y\u2081 > Y\u2082) / P(Y\u2081 < Y\u2082): the odds that a randomly selected participant from group 1 scores higher than one from group 2, relative to the reverse. GOR > 1 means group 1 tends to score higher. Pairs with the same score are left out. Stored on the log scale; displayed as the ratio (back-transformed). Input: enter category counts from lowest to highest category, separated by commas or spaces (e.g. "15,28,22,10"). Both groups must have the same number of categories. Returns undefined (NaN) when one group has zero probability of scoring strictly above or below the other (complete separation).'
         },
         "effect.COR": {
           title: "Correlation \u2014 raw r (COR)",
@@ -14669,7 +14709,7 @@ Power is averaged over the estimated distribution of true effects, N(\u03BC\u030
         },
         "diag.qqplot": {
           title: "Normal Q-Q plot",
-          body: "Normal probability plot of internally standardised residuals z\u1D62 = (y\u1D62 \u2212 \u03BC\u0302_RE) / \u221A(v\u1D62 + \u03C4\xB2) from the random-effects model. If the normality assumption holds, points should fall close to the reference line (fitted through the first and third quartiles, matching R's qqline convention). Points highlighted in orange have |z| > 2 and are potential outliers. Substantial departure from the line \u2014 especially heavy tails \u2014 suggests the normal random-effects assumption may be violated. Matches qqnorm.rma() in metafor."
+          body: "Normal probability plot of internally standardised residuals z\u1D62 = (y\u1D62 \u2212 \u03BC\u0302_RE) / \u221A(v\u1D62 + \u03C4\xB2) from the random-effects model. If the normality assumption holds, points should fall close to the reference line (fitted through the first and third quartiles, matching R's qqline convention). Points highlighted in orange have |z| > 2 and are potential outliers. Substantial departure from the line \u2014 especially heavy tails \u2014 suggests the normal random-effects assumption may be violated. metafor's qqnorm() divides by the standard error of each residual instead, so its points lie slightly further from zero."
         },
         "diag.labbe": {
           title: "L'Abb\xE9 plot",
@@ -14721,7 +14761,7 @@ Power is averaged over the estimated distribution of true effects, N(\u03BC\u030
         },
         "diag.covratio": {
           title: "Covariance ratio",
-          body: "Ratio of the determinant of the variance-covariance matrix of the pooled estimate with study i removed vs. the full dataset. For an intercept-only model: covRatio_i = W_full / W_loo,i, where W = \u03A3 1/(v_j + \u03C4\xB2). Values < 1 indicate the study inflates precision (removing it widens the CI); values > 1 indicate below-average precision contribution. Flag threshold: covRatio > 1 + 1/k (metafor convention). Equal to metafor's influence()."
+          body: "Ratio of the determinant of the variance-covariance matrix of the pooled estimate with study i removed vs. the full dataset. For an intercept-only model: covRatio_i = W_full / W_loo,i, where W = \u03A3 1/(v_j + \u03C4\xB2). Values < 1 mean that the pooled estimate is more precise without the study, usually because the study adds heterogeneity; values > 1 mean that it is less precise without it. Flagged if outside 1 \xB1 1/k: Lo-CovRatio below, Hi-CovRatio above. Equal to metafor's influence(), which does not flag it."
         },
         "diag.dffits": {
           title: "DFFITS",
@@ -14770,7 +14810,7 @@ Power is averaged over the estimated distribution of true effects, N(\u03BC\u030
         },
         "plot.forest": {
           title: "Forest plot",
-          body: "Each row shows one study's effect estimate (square, area \u221D weight) with its confidence interval. The pooled estimate is a diamond spanning its CI. A dashed prediction interval is shown when k \u2265 3, indicating where a new study's true effect is expected to fall with 95% probability."
+          body: "Each row shows one study's effect estimate (square, area \u221D weight in the model shown) with its confidence interval. The pooled estimate is a diamond spanning its CI. A dashed prediction interval is shown when k \u2265 3, indicating where a new study's true effect is expected to fall with 95% probability."
         },
         "plot.funnel": {
           title: "Funnel plot",
@@ -14790,7 +14830,7 @@ Power is averaged over the estimated distribution of true effects, N(\u03BC\u030
         },
         "plot.caterpillar": {
           title: "Caterpillar plot",
-          body: "Studies sorted by effect size with 95% CIs as horizontal lines. Useful for spotting extreme studies and checking approximate normality of effects \u2014 a key assumption of the random-effects model. Studies whose CI excludes the null are colour-coded distinctly."
+          body: "Studies sorted by effect size with 95% CIs as horizontal lines. Useful for spotting extreme studies and checking approximate normality of effects \u2014 a key assumption of the random-effects model. The vertical line is the pooled estimate, and the dashed line no effect. Colours show the groups, if there are any."
         },
         "plot.rob": {
           title: "Risk-of-bias plots",
@@ -14977,18 +15017,25 @@ SMDH and SMD agree closely and SMD is more widely understood.</p>`,
               body: `<p>A one-sample standardised effect: a single group's mean compared to a
 known reference value (e.g. a population norm or test threshold), divided
 by the group's standard deviation, with Hedges' small-sample correction
-applied. SMD1H is the heteroscedastic variant that applies the J\xB2
-correction to both variance terms.</p>
+applied. SMD1 and SMD1H give the same effect, but SMD1H has a smaller
+variance.</p>
 <p><strong>Formula (both types):</strong><br>
 <code>d = (m \u2212 ref) / sd</code>&ensp;(raw one-sample Cohen's d)<br>
 <code>df = n \u2212 1</code><br>
-<code>J = 1 \u2212 3 / (4\xB7df \u2212 1)</code>&ensp;(Hedges' small-sample correction)<br>
+<code>J = \u0393(df/2) / (\u221A(df/2) \xB7 \u0393((df \u2212 1)/2))</code>&ensp;(Hedges' exact small-sample correction, about 1 \u2212 3 / (4\xB7df \u2212 1))<br>
 <code>yi = d \xB7 J</code>&ensp;(bias-corrected effect)</p>
 <p><strong>Variance:</strong><br>
-SMD1:&ensp;<code>vi = 1/n + yi\xB2 / (2\xB7df)</code>&ensp;(1/n unscaled)<br>
-SMD1H:&ensp;<code>vi = J\xB2 \xB7 (1/n + d\xB2 / (2\xB7df))</code>&ensp;(full J\xB2 scaling)</p>
-<p>For large <em>n</em>, J \u2192 1 and SMD1 \u2248 SMD1H. The two differ
-meaningfully when <em>n</em> &lt; 20. The default reference value is 0.</p>
+SMD1:&ensp;<code>vi = 1/n + yi\xB2 / (2\xB7df)</code>&ensp;(Hedges, 1981)<br>
+SMD1H:&ensp;<code>vi = J\xB2 \xB7 (1/n + d\xB2 / (2\xB7df))</code>&ensp;(the same, scaled by J\xB2)</p>
+<p><strong>Which one:</strong> SMD1. Both variances are approximations that are
+too small in small studies, but SMD1 is closer to the exact variance at every
+<em>n</em>. For a true effect of 0.5 it is on average 4% too small at
+<em>n</em> = 10 and 1% at <em>n</em> = 20; SMD1H is 17% and 8% too small. For
+large <em>n</em> they are the same. The H does not stand for unequal variances
+here, as there is only one group. The default reference value is 0.</p>
+<p><strong>In metafor:</strong> the nearest measure is <code>SMN</code>, with
+2<em>n</em> in place of 2\xB7df in the variance. metafor's <code>SMD1</code> and
+<code>SMD1H</code> are measures for two groups.</p>
 <p><strong>When to use:</strong> A single-group study is compared to an
 external norm or known standard (e.g. checking whether a clinical sample
 deviates from a healthy-population mean). No control group is available.</p>
@@ -14996,7 +15043,7 @@ deviates from a healthy-population mean). No control group is available.</p>
 or SMDH instead, which account for between-group variance. Avoid when the
 reference value is itself estimated with uncertainty.</p>`,
               citations: [
-                "Hedges, L. V., & Olkin, I. (1985). <em>Statistical methods for meta-analysis</em>. Academic Press.",
+                "Hedges, L. V. (1981). Distribution theory for Glass's estimator of effect size and related estimators. <em>Journal of Educational Statistics, 6</em>(2), 107\u2013128.",
                 "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1\u201348."
               ]
             },
@@ -15262,7 +15309,12 @@ interpreted cautiously.</p>`,
 <p>Extends the odds ratio to outcomes with more than two ordered categories
 (Agresti 1980). GOR = P(Y\u2081 &gt; Y\u2082) / P(Y\u2081 &lt; Y\u2082): the odds that a randomly
 drawn participant from group 1 scores higher than one from group 2, relative
-to the reverse. GOR &gt; 1 means group 1 tends to score higher.</p>
+to the reverse. GOR &gt; 1 means group 1 tends to score higher. With two categories it
+is the odds ratio.</p>
+<p><strong>Ties:</strong> pairs with the same score are left out. Some papers and programs
+count them half for each group instead (the default of the R package <em>genodds</em>),
+which gives values closer to 1. Do not mix the two. Results match <em>genodds</em> with
+<code>ties = "drop"</code>.</p>
 <p><strong>Inputs:</strong> category counts from lowest to highest, entered as
 comma- or space-separated integers for each group (e.g. <code>15,28,22,10</code>).
 Both groups must have the same number of categories. Stored on the log scale;
@@ -17513,15 +17565,14 @@ the covariance matrix is the scalar Var(\u03BC\u0302_RE) = 1/W, so this reduces 
 The LOO \u03C4\xB2 is re-estimated without study <em>i</em>.</p>
 <p><strong>Interpretation:</strong></p>
 <ul>
-  <li><strong>covRatio &lt; 1</strong> \u2014 study <em>i</em> contributes above-average
-  precision; removing it reduces the total weight (widens the pooled CI). These
-  studies are precision anchors.</li>
-  <li><strong>covRatio = 1</strong> \u2014 the study contributes exactly average precision.</li>
-  <li><strong>covRatio &gt; 1</strong> \u2014 the study contributes below-average precision;
-  removing it increases the average per-study weight. High values are flagged.</li>
+  <li><strong>covRatio &lt; 1</strong> \u2014 the pooled estimate is more precise without
+  study <em>i</em>. This happens when the study adds heterogeneity: \u03C4\xB2 is smaller without it.</li>
+  <li><strong>covRatio = 1</strong> \u2014 removing the study does not change the precision.</li>
+  <li><strong>covRatio &gt; 1</strong> \u2014 the pooled estimate is less precise without
+  study <em>i</em>, as expected when a study is removed.</li>
 </ul>
-<p><strong>Flag threshold</strong> (metafor convention):
-covRatio<sub>i</sub> &gt; (1 + p/k)<sup>p</sup> = 1 + 1/k for p = 1</p>
+<p><strong>Flags:</strong> Hi-CovRatio above 1 + 1/k and Lo-CovRatio below 1 \u2212 1/k.
+metafor reports the ratio but does not flag it.</p>
 <p>Note that covRatio differs from Cook's D and DFFITS: it measures changes in the
 <em>precision</em> of the estimate rather than its location.</p>
 <p>Checked against metafor's <code>influence()</code>.</p>`,
@@ -17581,8 +17632,8 @@ error and the estimation error in \u03BC\u0302_RE:</p>
 <p>The CIs in the plot are based on this full variance.</p>
 <p><strong>Reading the plot</strong></p>
 <ul>
-  <li>Gray segments: observed yi \xB1 1.96 \xB7 SE (unadjusted)</li>
-  <li>Accent segments: BLUP \xB1 1.96 \xB7 SE<sub>BLUP</sub> (shrunken)</li>
+  <li>Gray segments: observed yi \xB1 z \xB7 SE (unadjusted), z for the chosen level (1.96 at 95%)</li>
+  <li>Accent segments: BLUP \xB1 z \xB7 SE<sub>BLUP</sub> (shrunken)</li>
   <li>Dashed lines connecting gray and accent points show the direction and
   magnitude of shrinkage</li>
   <li>All BLUP estimates are pulled toward the vertical accent line (\u03BC\u0302_RE)</li>
@@ -19876,7 +19927,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         },
         // ----------------------------------------------------------------
         // SMD1 — Synthetic 5-study one-sample SMD dataset, DL
-        // escalc("SMD1", mi=m, sdi=sd, ni=n, mu0i=0)
+        // yi: escalc("SMN", mi=m, sdi=sd, ni=n); metafor's own "SMD1" is for two groups
         // rma(yi, vi, method="DL")
         // m=[2.0,1.0,3.5,1.5,4.0], sd=[1.0,1.5,1.2,2.0,1.0], n=[30,25,40,35,20]
         //   d: [2.0, 0.6667, 2.9167, 0.75, 4.0]
@@ -19885,7 +19936,6 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         //   vi_SMD1 = 1/n + yi²/(2*(n-1)):
         //     [0.09875, 0.04868, 0.12988, 0.03648, 0.43804]
         //   FE = 1.232,  tau2_DL = 1.055,  I2 = 92.73%,  RE_DL = 1.887
-        // Cross-validated with metafor escalc("SMD1") + rma(method="DL")
         // ----------------------------------------------------------------
         {
           name: "Synthetic \u2013 SMD1 (one-sample SMD, DL)",
@@ -19907,7 +19957,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             yi: [1.94775, 0.645577, 2.860154, 0.733313, 3.839641],
             vi: [0.09874247, 0.0486827, 0.12987796, 0.03647948, 0.43796964]
           },
-          citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi follows the app's n\u22121 convention (generate.R block SMD1-1)."
+          citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi has 2(n\u22121) as in Hedges (1981), metafor 2n (generate.R block SMD1-1)."
         },
         // ----------------------------------------------------------------
         // SMD1 — REML (same data as SMD1-1)
@@ -19932,17 +19982,16 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             yi: [1.94775, 0.645577, 2.860154, 0.733313, 3.839641],
             vi: [0.09874247, 0.0486827, 0.12987796, 0.03647948, 0.43796964]
           },
-          citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi follows the app's n\u22121 convention (generate.R block SMD1-2)."
+          citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi has 2(n\u22121) as in Hedges (1981), metafor 2n (generate.R block SMD1-2)."
         },
         // ----------------------------------------------------------------
         // SMD1H — same dataset, DL
-        // escalc("SMD1H", mi=m, sdi=sd, ni=n, mu0i=0)
         //   vi_SMD1H = J² * (1/n + d²/(2*(n-1))):
         //     [0.09703, 0.04621, 0.12889, 0.03522, 0.43412]
         //   FE = 1.220,  tau2_DL = 1.044,  I2 = 92.86%,  RE_DL = 1.886
         // ----------------------------------------------------------------
         {
-          name: "Synthetic \u2013 SMD1H (one-sample SMD heteroscedastic, DL)",
+          name: "Synthetic \u2013 SMD1H (one-sample SMD, variance \xD7 J\xB2, DL)",
           rBlock: "SMD1H-1",
           type: "SMD1H",
           tauMethod: "DL",
@@ -19961,13 +20010,13 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             yi: [1.94775, 0.645577, 2.860154, 0.733313, 3.839641],
             vi: [0.09702355, 0.04619195, 0.12891856, 0.0352222, 0.43404103]
           },
-          citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi follows the app's n\u22121 convention (generate.R block SMD1H-1)."
+          citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi has 2(n\u22121) as in Hedges (1981), metafor 2n (generate.R block SMD1H-1)."
         },
         // ----------------------------------------------------------------
         // SMD1H — REML (same data as SMD1H-1)
         // ----------------------------------------------------------------
         {
-          name: "Synthetic \u2013 SMD1H (one-sample SMD heteroscedastic, REML)",
+          name: "Synthetic \u2013 SMD1H (one-sample SMD, variance \xD7 J\xB2, REML)",
           rBlock: "SMD1H-2",
           type: "SMD1H",
           tauMethod: "REML",
@@ -19986,7 +20035,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             yi: [1.94775, 0.645577, 2.860154, 0.733313, 3.839641],
             vi: [0.09702355, 0.04619195, 0.12891856, 0.0352222, 0.43404103]
           },
-          citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi follows the app's n\u22121 convention (generate.R block SMD1H-2)."
+          citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi has 2(n\u22121) as in Hedges (1981), metafor 2n (generate.R block SMD1H-2)."
         },
         // ----------------------------------------------------------------
         // IR — Synthetic incidence rate dataset (hand-computed, DL)
@@ -20613,7 +20662,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // Group 1 (treatment) skews toward higher categories;
         // Group 2 (control) skews toward lower categories.
         // yi = ln(θ/φ),  θ=P(Y1>Y2),  φ=P(Y1<Y2)  (concordance probability
-        // ratio); variance via delta method (gorFromCounts in utils.js).
+        // ratio); variance via delta method. Expected values: R package genodds.
         // τ²=0 reflects consistent ordering effect across studies.
         // ----------------------------------------------------------------
         {
@@ -20628,14 +20677,15 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Study 4", counts1: "12,18,40", counts2: "28,32,20" }
           ],
           expected: {
-            // yi = ln(theta/phi) per study, verified by gorFromCounts (Python)
+            // yi, vi: genodds(ties = "drop"), scripts/gor_genodds.R
             yi: [1.0316, 1.0385, 0.7985, 1.0822],
+            vi: [0.08381, 0.08152, 0.07159, 0.08248],
             FE: 0.98074,
             RE: 0.98074,
             tau2: 0,
             I2: 0
           },
-          citation: "Synthetic dataset. GOR via concordance/discordance probability sums (gorFromCounts in utils.js). \u03C4\xB2=0 reflects homogeneous effect."
+          citation: "Synthetic dataset. Verified with the R package genodds, R block 31 in generate.R. \u03C4\xB2=0 reflects homogeneous effect."
         },
         // ----------------------------------------------------------------
         // PCOR — Synthetic partial correlation dataset (DL)
@@ -31270,6 +31320,13 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   function getSoftWarnings(studyInput, type, label) {
     return getProfile(type)?.softWarnings(studyInput, label) ?? [];
   }
+  function readModValue(row, name) {
+    return [...row.cells].find((c) => c.dataset.mod === name)?.querySelector("input")?.value ?? "";
+  }
+  function readRveRho() {
+    const rho = parseFloat(document.getElementById("rveRho")?.value);
+    return isFinite(rho) ? rho : 0.8;
+  }
   function gatherSessionState(mods, scaleMods, ixs, robState) {
     const type = document.getElementById("effectType").value;
     const profile = effectProfiles[type];
@@ -31296,7 +31353,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       selDirection: document.getElementById("selDirection")?.value ?? "auto",
       // Display / reporting settings
       mccMethod: document.getElementById("mccMethod")?.value ?? "none",
-      rveRho: parseFloat(document.getElementById("rveRho")?.value) || 0.8,
+      rveRho: readRveRho(),
       rveMode: document.getElementById("rveWeighting")?.value ?? "corr",
       threeLevelMethod: document.getElementById("threeLevelMethod")?.value ?? "REML",
       fsnTrivial: parseFloat(document.getElementById("fsnTrivial")?.value) || 0.1,
@@ -31318,8 +31375,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       const group = inputs[profile.inputs.length + 1]?.value ?? "";
       const cluster = inputs[profile.inputs.length + 2]?.value ?? "";
       const modValues = {};
-      mods.forEach((m, modIdx) => {
-        modValues[m.name] = inputs[profile.inputs.length + 3 + modIdx]?.value ?? "";
+      [...mods, ...scaleMods].forEach((m) => {
+        modValues[m.name] = readModValue(r, m.name);
       });
       const allVals = [study, ...Object.values(effectInputs), group, cluster, ...Object.values(modValues)];
       if (allVals.every((v) => v === "")) return;
@@ -31339,6 +31396,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   init_constants();
   init_influence();
   init_regression();
+  init_binary();
   init_utils();
   init_sections();
   init_plots();
@@ -32000,17 +32058,14 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   function renderStudyTable(studies, m, profile, alpha = 0.05) {
     const container = document.getElementById("studyTable");
     if (!container) return;
-    const tau2 = m.isMH || m.isPeto || !isFinite(m.tau2) ? 0 : m.tau2;
-    const real = studies.filter((d) => !d.filled);
-    const totalW = real.reduce((s, d) => s + 1 / (d.vi + tau2), 0);
     const showFEcol = !m.isMH && !m.isPeto;
-    const totalWfe = showFEcol ? real.reduce((s, d) => s + 1 / d.vi, 0) : 0;
+    const weights = studyWeights(studies, m);
+    const weightsFE = studyWeights(studies, m, "FE");
     const zCrit = normalQuantile(1 - alpha / 2);
     const seLabel = profile.isTransformedScale ? "SE (transformed)" : "SE";
-    const rows = studies.map((d) => {
-      const wi = 1 / (d.vi + tau2);
-      const pct = d.filled ? null : wi / totalW * 100;
-      const pctFE = showFEcol && !d.filled ? 1 / d.vi / totalWfe * 100 : null;
+    const rows = studies.map((d, i) => {
+      const pct = d.filled ? null : weights[i];
+      const pctFE = d.filled ? null : weightsFE[i];
       const ef = profile.transform(d.yi);
       const lo = profile.transform(d.yi - zCrit * d.se);
       const hi = profile.transform(d.yi + zCrit * d.se);
@@ -32030,7 +32085,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     }
     const effectTypeKey = Object.keys(effectProfiles).find((k) => effectProfiles[k] === profile) ?? "";
     const effectHelpBtn = effectTypeKey ? hBtn("effect." + effectTypeKey) : "";
-    const weightLabel = m.isMH || m.isPeto ? "FE Weight" : `RE Weight ${hBtn("het.tau2")}`;
+    const weightLabel = m.isMH ? "MH Weight" : m.isPeto ? "Peto Weight" : `RE Weight ${hBtn("het.tau2")}`;
     const headerRow = `
     <tr>
       <th>Study</th>
@@ -32171,11 +32226,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   }
   function buildInfluenceHTML(influence, isOpen = true) {
     const k = influence.length;
-    const dffitsThresh = 3 * Math.sqrt(1 / Math.max(k - 1, 1));
-    const covRatioThresh = 1 + 1 / k;
     const rows = influence.map((d) => {
-      const anyFlag = d.outlier || d.influential || d.highLeverage || d.highCookD || d.highDffits || d.highCovRatio;
-      const rowStyle = anyFlag ? "class='results-row-flagged'" : "";
+      const flags = influenceFlags(d);
+      const rowStyle = flags ? "class='results-row-flagged'" : "";
       const W2 = " style='color:var(--color-warning);font-weight:bold;'";
       const stdResStyle = d.outlier ? W2 : "";
       const dfbetaStyle = d.influential ? W2 : "";
@@ -32183,14 +32236,6 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       const cookStyle = d.highCookD ? W2 : "";
       const dffitsStyle = d.highDffits ? W2 : "";
       const covRatioStyle = d.highCovRatio ? W2 : "";
-      const flags = [
-        d.outlier ? "Outlier" : "",
-        d.influential ? "Influential" : "",
-        d.highLeverage ? "Hi-Lev" : "",
-        d.highCookD ? "Hi-Cook" : "",
-        d.highDffits ? "Hi-DFFITS" : "",
-        d.highCovRatio ? d.covRatio < 1 ? "Lo-CovRatio" : "Hi-CovRatio" : ""
-      ].filter(Boolean).join(", ");
       return `<tr ${rowStyle}>
       <td>${escapeHTML(d.label)}</td>
       <td>${isFinite(d.RE_loo) ? fmt(d.RE_loo) : "NA"}</td>
@@ -32211,7 +32256,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       <tr><th>Study</th><th>RE (LOO)</th><th>\u0394\u03C4\xB2</th><th>Std Residual</th><th>DFBETA</th><th>DFFITS${hBtn("diag.dffits")}</th><th>CovRatio${hBtn("diag.covratio")}</th><th>Hat</th><th>Cook's D</th><th>Flag</th></tr>
       ${rows}
     </table>
-    <small style="color:var(--fg-muted);">Thresholds: Hat &gt; ${fmt(2 / k)} (= 2/k); Cook's D &gt; ${fmt(4 / k)} (= 4/k); DFFITS &gt; ${fmt(dffitsThresh)} (= 3\xB7\u221A(1/(k\u22121))); CovRatio outside [${fmt(1 - 1 / k)}, ${fmt(covRatioThresh)}] (= 1\xB11/k)</small>
+    <small style="color:var(--fg-muted);">${escapeHTML(influenceThresholds(k))}</small>
   </details>`;
   }
   function bayesInterpretation(BF10) {
@@ -32370,7 +32415,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     <div class="perm-results-block">
       <strong>Permutation <em>Q</em>M ${omniLabel} = ${fmt(reg.QM)}</strong>
       &nbsp;&mdash;&nbsp;
-      permutation <em>p</em> = <strong>${fmtP2(omniP)}</strong>
+      permutation <em>p</em> <strong>${fmtP_APA(omniP)}</strong>
       <span class="reg-note" style="display:inline;margin-left:8px">(${nPerm} permutations, \u03C4\xB2 re-estimated per permutation)</span>
     </div>
     ${modTable}`;
@@ -32386,6 +32431,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   // js/ui/ui-table.js
   init_csv();
   init_io();
+  var PAIRED_TYPES = /* @__PURE__ */ new Set(["MD_paired", "SMD_paired", "SMCC"]);
   var INPUT_TITLES = {
     m1: "Mean \u2014 group 1",
     sd1: "SD \u2014 group 1",
@@ -32434,8 +32480,13 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     deleteRobEntry: (_key) => {
     },
     onModeratorChanged: () => {
-    }
+    },
     // called after any moderator add/remove
+    getScaleModerators: () => [],
+    removeScaleModerator: (_name) => {
+    },
+    clearScaleModerators: () => {
+    }
   };
   function initTable(callbacks) {
     _cb = { ..._cb, ...callbacks };
@@ -32461,7 +32512,10 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     th.dataset.mod = name;
     th.title = `Moderator \u2014 ${name}`;
     th.innerHTML = `${escapeHTML(name)} <button class="remove-mod-btn" data-mod="${escapeHTML(name)}" title="Remove moderator">\xD7</button>`;
-    th.querySelector(".remove-mod-btn").addEventListener("click", () => removeModerator(name));
+    th.querySelector(".remove-mod-btn").addEventListener("click", () => {
+      _cb.removeScaleModerator(name);
+      removeModerator(name);
+    });
     return th;
   }
   function makeModTd(name, type) {
@@ -32489,27 +32543,13 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     if (!container) return;
     container.innerHTML = "";
     moderators.forEach(({ name }) => {
-      const span = buildTag(name, () => {
-        moderators.splice(0, moderators.length, ...moderators.filter((m) => m.name !== name));
-        interactions.splice(0, interactions.length, ...interactions.filter((ix) => ix.termA !== name && ix.termB !== name));
-        renderModTags();
-        _cb.onModeratorChanged();
-        _cb.markStale();
-      }, "Remove moderator");
-      container.appendChild(span);
+      container.appendChild(buildTag(name, () => removeModerator(name), "Remove moderator"));
     });
   }
   function doAddModerator(name, type, transform = "linear") {
     if (!name || moderators.some((m) => m.name === name)) return;
     moderators.push({ name, type, transform });
-    const table = document.getElementById("inputTable");
-    const headerRow = table.rows[0];
-    if (![...headerRow.cells].some((c) => c.dataset.mod === name)) {
-      headerRow.insertBefore(makeModTh(name), headerRow.lastElementChild);
-      for (let i = 1; i < table.rows.length; i++) {
-        table.rows[i].insertBefore(makeModTd(name, type), table.rows[i].lastElementChild);
-      }
-    }
+    ensureModColumn(name, type);
     renderModTags();
   }
   function ensureModColumn(name, type) {
@@ -32521,19 +32561,26 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       table.rows[i].insertBefore(makeModTd(name, type), table.rows[i].lastElementChild);
     }
   }
+  function modColumns() {
+    const all = [...moderators, ..._cb.getScaleModerators()];
+    return [...document.getElementById("inputTable").rows[0].cells].filter((c) => "mod" in c.dataset).map((c) => all.find((m) => m.name === c.dataset.mod));
+  }
+  function removeModColumn(name) {
+    if (moderators.some((m) => m.name === name) || _cb.getScaleModerators().some((m) => m.name === name)) return;
+    for (const row of document.getElementById("inputTable").rows) {
+      [...row.cells].find((c) => c.dataset.mod === name)?.remove();
+    }
+  }
   function removeModerator(name) {
     moderators.splice(0, moderators.length, ...moderators.filter((m) => m.name !== name));
     interactions.splice(0, interactions.length, ...interactions.filter((ix) => ix.termA !== name && ix.termB !== name));
-    const table = document.getElementById("inputTable");
-    for (let i = 0; i < table.rows.length; i++) {
-      const cell = [...table.rows[i].cells].find((c) => c.dataset.mod === name);
-      if (cell) cell.remove();
-    }
+    removeModColumn(name);
     renderModTags();
     _cb.onModeratorChanged();
     _cb.markStale();
   }
   function clearModerators() {
+    _cb.clearScaleModerators();
     moderators.splice(0);
     interactions.splice(0);
     document.querySelectorAll("[data-mod]").forEach((el) => el.remove());
@@ -32577,7 +32624,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     thCluster.title = "Optional cluster ID \u2014 used for cluster-robust or three-level analysis";
     thCluster.innerHTML = 'Cluster <button class="help-btn" data-help="cluster.id" aria-label="Help: Cluster ID" title="Help">?</button>';
     headerRow.appendChild(thCluster);
-    moderators.forEach(({ name }) => headerRow.appendChild(makeModTh(name)));
+    new Set([...moderators, ..._cb.getScaleModerators()].map((m) => m.name)).forEach((name) => headerRow.appendChild(makeModTh(name)));
     const thActions = document.createElement("th");
     thActions.textContent = "Actions";
     thActions.title = "Row controls: clear or delete the study";
@@ -32665,7 +32712,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     clusterInput.value = v[profile.inputs.length + 2] || "";
     clusterCell.appendChild(clusterInput);
     const modOffset = profile.inputs.length + 3;
-    moderators.forEach(({ name, type: mtype }, modIdx) => {
+    modColumns().forEach(({ name, type: mtype }, modIdx) => {
       const td = makeModTd(name, mtype);
       const val = v[modOffset + modIdx];
       if (val !== void 0) td.querySelector("input").value = val;
@@ -32801,7 +32848,6 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const profile = effectProfiles[type];
     if (!profile) return { studies: [], excluded: [], softWarnings: [], missingCorrelation: false };
     const rows = document.querySelectorAll("#inputTable tr");
-    const modOffset = profile.inputs.length + 3;
     const studies = [];
     const excluded = [];
     const softWarnings = [];
@@ -32818,9 +32864,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       profile.inputs.forEach((key, idx) => {
         studyInput[key] = profile.rawInputs?.has(key) ? inputs[idx + 1] : +inputs[idx + 1];
       });
-      if ((type === "MD_paired" || type === "SMD_paired") && !isFinite(studyInput.r)) {
-        missingCorrelation = true;
-        studyInput.r = 0.5;
+      if (PAIRED_TYPES.has(type)) {
+        if (inputs[profile.inputs.indexOf("r") + 1].trim() === "") studyInput.r = NaN;
+        if (isValid && !isFinite(studyInput.r)) missingCorrelation = true;
       }
       softWarnings.push(...getSoftWarnings(studyInput, type, label));
       if (!isValid) {
@@ -32835,15 +32881,14 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       if (study.vi === MIN_VAR) softWarnings.push(msgMinVarClamp(label));
       study.group = group;
       study.cluster = cluster;
-      moderators.forEach(({ name, type: mtype }, modIdx) => {
-        const raw = (inputs[modOffset + modIdx] ?? "").trim();
-        study[name] = mtype === "continuous" ? raw === "" ? NaN : +raw : raw;
-      });
-      extraMods.forEach(({ name, type: mtype }) => {
-        if (study[name] !== void 0) return;
-        const cell = [...row.cells].find((c) => c.dataset.mod === name);
-        const raw = cell ? (cell.querySelector("input")?.value ?? "").trim() : "";
-        study[name] = mtype === "continuous" ? raw === "" ? NaN : +raw : raw;
+      study.mods = {};
+      const readMod = ({ name, type: mtype }) => {
+        const raw = readModValue(row, name).trim();
+        study.mods[name] = mtype === "continuous" ? raw === "" ? NaN : +raw : raw;
+      };
+      moderators.forEach(readMod);
+      extraMods.forEach((mod) => {
+        if (!Object.hasOwn(study.mods, mod.name)) readMod(mod);
       });
       studies.push(study);
     }
@@ -32851,16 +32896,36 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   }
   function classifyColumns(headers, type) {
     const profile = effectProfiles[type];
-    const required = new Set(profile.inputs.map((i) => i.toLowerCase()));
     const structural = /* @__PURE__ */ new Set(["study", "group", "cluster"]);
     const lowerHdr = new Set(headers.map((h) => h.toLowerCase()));
     const matched = profile.inputs.filter((i) => lowerHdr.has(i.toLowerCase()));
     const missing = profile.inputs.filter((i) => !lowerHdr.has(i.toLowerCase()));
-    const modCols = headers.filter((h) => !required.has(h.toLowerCase()) && !structural.has(h.toLowerCase()));
+    const modCols = mapColumns(headers, [...structural, ...profile.inputs]).modCols.map((c) => c.name);
     const structCols = headers.filter((h) => structural.has(h.toLowerCase()));
     const score = profile.inputs.length > 0 ? matched.length / profile.inputs.length : 0;
     const confidence = score === 1 ? "full" : score > 0 ? "partial" : "none";
     return { matched, missing, modCols, structural: structCols, confidence };
+  }
+  function mapColumns(headers, known) {
+    const knownSet = new Set(known.map((c) => c.toLowerCase()));
+    const headerMap = {}, modCols = [];
+    headers.forEach((h, idx) => {
+      const key = h.toLowerCase();
+      if (knownSet.has(key) && !(key in headerMap)) {
+        headerMap[key] = idx;
+        return;
+      }
+      if (!h) return;
+      let name = h;
+      for (let n = 2; modCols.some((c) => c.name === name); n++) name = `${h} (${n})`;
+      modCols.push({ name, idx });
+    });
+    return { headerMap, modCols };
+  }
+  function findMVHeaders(headers) {
+    const find = (...names) => names.map((n) => headers.find((h) => h.toLowerCase() === n)).find((h) => h !== void 0);
+    const mv = { studyCol: find("study_id", "study"), outcomeCol: find("outcome_id", "outcome"), yiCol: find("yi"), viCol: find("vi") };
+    return Object.values(mv).every((h) => h !== void 0) ? mv : null;
   }
   var _pendingImport = null;
   function getPendingImport() {
@@ -32912,7 +32977,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     tbl += "</tbody></table>";
     document.getElementById("previewTable").innerHTML = tbl;
     const mvHint = document.getElementById("previewMvHint");
-    if (mvHint) mvHint.style.display = _pendingImport.mvCandidate ? "" : "none";
+    if (mvHint) mvHint.style.display = _pendingImport.mvHeaders ? "" : "none";
   }
   async function previewCSV(file) {
     const warningDiv = document.getElementById("csvWarning");
@@ -32934,16 +32999,6 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     }
     const currentType = document.getElementById("effectType").value;
     const detection = detectEffectType(parsed.headers, currentType, effectProfiles);
-    const lowerHdrs = new Set(parsed.headers.map((h) => h.toLowerCase()));
-    const hasStudyCol = lowerHdrs.has("study_id") || lowerHdrs.has("study");
-    const hasOutcomeCol = lowerHdrs.has("outcome_id") || lowerHdrs.has("outcome");
-    const mvCandidate = hasStudyCol && hasOutcomeCol && lowerHdrs.has("yi") && lowerHdrs.has("vi");
-    const mvHeaders = mvCandidate ? {
-      studyCol: parsed.headers.find((h) => h.toLowerCase() === "study_id") ?? parsed.headers.find((h) => h.toLowerCase() === "study"),
-      outcomeCol: parsed.headers.find((h) => h.toLowerCase() === "outcome_id") ?? parsed.headers.find((h) => h.toLowerCase() === "outcome"),
-      yiCol: parsed.headers.find((h) => h.toLowerCase() === "yi"),
-      viCol: parsed.headers.find((h) => h.toLowerCase() === "vi")
-    } : null;
     _pendingImport = {
       rawText: text,
       parsed,
@@ -32951,8 +33006,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       detectedType: detection.type,
       tied: detection.tied,
       tiedTypes: detection.tiedTypes ?? [],
-      mvCandidate,
-      mvHeaders
+      mvHeaders: findMVHeaders(parsed.headers)
     };
     document.getElementById("previewDelimSep").value = fmt2.delimiter;
     document.getElementById("previewDecimalSep").value = fmt2.decimal;
@@ -32983,6 +33037,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     _pendingImport.detectedType = detection.type;
     _pendingImport.tied = detection.tied;
     _pendingImport.tiedTypes = detection.tiedTypes ?? [];
+    _pendingImport.mvHeaders = findMVHeaders(parsed.headers);
     document.getElementById("previewEffectType").value = detection.type;
     refreshPreviewUI(detection.type);
   }
@@ -33000,20 +33055,15 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const { headers, rows } = _pendingImport.parsed;
     const type = document.getElementById("previewEffectType").value;
     const profile = effectProfiles[type];
-    const headerMap = {};
-    headers.forEach((h, idx) => {
-      headerMap[h.toLowerCase()] = idx;
-    });
-    const knownCols = /* @__PURE__ */ new Set(["study", "group", "cluster", ...profile.inputs.map((c) => c.toLowerCase())]);
-    const modCols = headers.filter((h) => !knownCols.has(h.toLowerCase()));
+    commitPendingDelete();
+    const { headerMap, modCols } = mapColumns(headers, ["study", "group", "cluster", ...profile.inputs]);
     clearModerators();
-    modCols.forEach((col) => {
-      const ci = headerMap[col.toLowerCase()];
-      const vals = rows.map((r) => r[ci] ?? "").filter((v) => v.trim() !== "");
+    modCols.forEach(({ name, idx }) => {
+      const vals = rows.map((r) => r[idx] ?? "").filter((v) => v.trim() !== "");
       const mtype = vals.length > 0 && vals.every((v) => !isNaN(v.trim())) ? "continuous" : "categorical";
-      doAddModerator(col, mtype);
+      doAddModerator(name, mtype);
     });
-    if (modCols.length > 0) _cb.onModeratorChanged();
+    _cb.onModeratorChanged();
     document.getElementById("effectType").value = type;
     updateTableHeaders();
     const table = document.getElementById("inputTable");
@@ -33024,7 +33074,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       profile.inputs.forEach((col) => v.push(values[headerMap[col.toLowerCase()]] ?? ""));
       v.push(values[headerMap["group"]] ?? "");
       v.push(values[headerMap["cluster"]] ?? "");
-      modCols.forEach((col) => v.push(values[headerMap[col.toLowerCase()]] ?? ""));
+      modCols.forEach(({ idx }) => v.push(values[idx] ?? ""));
       addRow(v);
     });
     cancelImport();
@@ -33085,7 +33135,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       }
       _markStale();
     });
-    document.getElementById("mvStruct").addEventListener("change", _updateMVValidationWarnings);
+    document.getElementById("mvStruct").addEventListener("change", updateMVValidationWarnings);
     document.getElementById("mvAddMod").addEventListener("click", _mvAddMod);
     document.getElementById("mvModName").addEventListener("keydown", (e) => {
       if (e.key === "Enter") _mvAddMod();
@@ -33189,7 +33239,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       clearTimeout(tr._valTimer);
       tr._valTimer = setTimeout(() => {
         _validateMVRow(tr);
-        _updateMVValidationWarnings();
+        updateMVValidationWarnings();
         _markStale();
       }, 150);
     });
@@ -33278,11 +33328,11 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       const yi2 = yiRaw === "" ? NaN : +yiRaw;
       const vi = viRaw === "" ? NaN : +viRaw;
       if (!study_id || !outcome_id || !isFinite(yi2) || !isFinite(vi) || vi <= 0) return;
-      const row = { study_id, outcome_id, yi: yi2, vi };
+      const row = { study_id, outcome_id, yi: yi2, vi, mods: {} };
       const modInputs = tr.querySelectorAll(".mv-mod-cell");
       mvModerators.forEach((name, i) => {
         const raw = modInputs[i]?.value.trim() ?? "";
-        row[name] = raw === "" ? NaN : +raw;
+        row.mods[name] = raw === "" ? NaN : +raw;
       });
       rows.push(row);
     });
@@ -33296,11 +33346,13 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         study_id: tr.querySelector(".mv-study-id")?.value ?? "",
         outcome_id: tr.querySelector(".mv-outcome-id")?.value ?? "",
         yi: tr.querySelector(".mv-yi")?.value ?? "",
-        vi: tr.querySelector(".mv-vi")?.value ?? ""
+        vi: tr.querySelector(".mv-vi")?.value ?? "",
+        mods: {}
+        // apart, so that a moderator may be named "yi"
       };
+      const inputs = tr.querySelectorAll(".mv-mod-cell");
       mvModerators.forEach((name, i) => {
-        const inputs = tr.querySelectorAll(".mv-mod-cell");
-        entry[name] = inputs[i]?.value ?? "";
+        entry.mods[name] = inputs[i]?.value ?? "";
       });
       rows.push(entry);
     });
@@ -33336,6 +33388,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     });
   }
   function clearMV() {
+    _mvCommitPendingDelete();
     mvModerators.length = 0;
     renderMVModTags();
     rebuildMVTableHeaders();
@@ -33350,20 +33403,19 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     mvForestState.alpha = 0.05;
     mvForestState.ciMethod = "normal";
     mvForestState.viewMode = "separate";
-    _updateMVValidationWarnings();
+    document.getElementById("mvForestPageSize").value = "20";
+    document.getElementById("mvForestView").value = "separate";
+    document.getElementById("mvShowPI").checked = false;
+    document.getElementById("mvValidationWarnings").innerHTML = "";
     _markStale();
   }
   function commitImportMV(parsed, mvHeaders) {
     const { headers, rows } = parsed;
-    const headerMap = {};
-    headers.forEach((h, idx) => {
-      headerMap[h.toLowerCase()] = idx;
-    });
     const { studyCol, outcomeCol, yiCol, viCol } = mvHeaders;
-    const knownCols = new Set([studyCol, outcomeCol, yiCol, viCol].map((c) => c.toLowerCase()));
-    const modCols = headers.filter((h) => !knownCols.has(h.toLowerCase()));
+    const { headerMap, modCols } = mapColumns(headers, [studyCol, outcomeCol, yiCol, viCol]);
+    _mvCommitPendingDelete();
     mvModerators.length = 0;
-    modCols.forEach((col) => mvModerators.push(col));
+    modCols.forEach(({ name }) => mvModerators.push(name));
     renderMVModTags();
     rebuildMVTableHeaders();
     document.getElementById("mvTableBody").innerHTML = "";
@@ -33373,11 +33425,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       tr.querySelector(".mv-outcome-id").value = row[headerMap[outcomeCol.toLowerCase()]] ?? "";
       tr.querySelector(".mv-yi").value = row[headerMap[yiCol.toLowerCase()]] ?? "";
       tr.querySelector(".mv-vi").value = row[headerMap[viCol.toLowerCase()]] ?? "";
-      modCols.forEach((col, i) => {
-        const inputs = tr.querySelectorAll(".mv-mod-cell");
-        if (inputs[i]) inputs[i].value = row[headerMap[col.toLowerCase()]] ?? "";
+      const inputs = tr.querySelectorAll(".mv-mod-cell");
+      modCols.forEach(({ idx }, i) => {
+        inputs[i].value = row[idx] ?? "";
       });
     });
+    updateMVValidationWarnings();
     _markStale();
   }
   function _mvAnalysisChecks(rows) {
@@ -33430,7 +33483,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     });
     return warnings;
   }
-  function _updateMVValidationWarnings() {
+  function updateMVValidationWarnings() {
     const warningsEl = document.getElementById("mvValidationWarnings");
     const errors = [], warnings = _mvRowWarnings();
     const rows = _collectMVRows();
@@ -33448,7 +33501,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     document.querySelectorAll("#mvTableBody tr").forEach((tr) => {
       if (!tr.classList.contains("row-pending-delete")) _validateMVRow(tr);
     });
-    _updateMVValidationWarnings();
+    updateMVValidationWarnings();
     let rows = _collectMVRows();
     const warningsEl = document.getElementById("mvValidationWarnings");
     if (!rows.length) return false;
@@ -33457,7 +33510,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     let activeModerators = [...mvModerators];
     if (activeModerators.length) {
       const before = rows.length;
-      const filtered = rows.filter((r) => activeModerators.every((name) => isFinite(r[name])));
+      const filtered = rows.filter((r) => activeModerators.every((name) => isFinite(r.mods[name])));
       const dropped = before - filtered.length;
       if (dropped === before) {
         runWarnings.push(`No rows have complete moderator values \u2014 running without moderators.`);
@@ -34203,6 +34256,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   }
 
   // js/ui/ui.js
+  init_sections();
   init_io();
   init_constants();
   init_analysis_headless();
@@ -34272,11 +34326,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   }
   var USE_EXAMPLES = new URLSearchParams(window.location.search).has("tests");
   var _saveTimer = null;
-  function _buildAutosaveSession() {
+  function _buildSession() {
     const session = gatherSessionState(moderators, scaleModerators, interactions, { domains: robPlotState.domains, data: robPlotState.data });
-    const mvData = gatherMVState();
-    const mvHasData = mvData.rows.some((r) => r.study_id || r.outcome_id || r.yi || r.vi);
-    if (mvState.active || mvHasData) session.mv = { ...mvData, active: mvState.active };
+    session.mv = { ...gatherMVState(), active: mvState.active };
     return session;
   }
   function _autosaveHasData(session) {
@@ -34287,7 +34339,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   function scheduleSave() {
     clearTimeout(_saveTimer);
     _saveTimer = setTimeout(() => {
-      const session = _buildAutosaveSession();
+      const session = _buildSession();
       if (_autosaveHasData(session)) saveDraft(session);
     }, 1200);
   }
@@ -34295,7 +34347,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   function flushSave() {
     clearTimeout(_saveTimer);
     _saveTimer = null;
-    const session = _buildAutosaveSession();
+    const session = _buildSession();
     if (_autosaveHasData(session)) saveDraft(session);
   }
   window.addEventListener("beforeunload", flushSave);
@@ -34543,7 +34595,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     renderScaleModTags();
   }
   function removeScaleModerator(name) {
+    if (!scaleModerators.some((m) => m.name === name)) return;
     scaleModerators = scaleModerators.filter((m) => m.name !== name);
+    removeModColumn(name);
     renderScaleModTags();
     markStale();
   }
@@ -34799,18 +34853,27 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     }
     if (mvState.active) {
       const pending = getPendingImport();
-      document.getElementById("previewImport").textContent = pending?.mvCandidate ? "Import to MV Table" : "Import";
+      document.getElementById("previewImport").textContent = pending?.mvHeaders ? "Import to MV Table" : "Import";
     }
   });
   document.getElementById("previewImport").addEventListener("click", () => {
     document.getElementById("previewImport").textContent = "Import";
     const pending = getPendingImport();
-    if (pending?.mvCandidate && mvState.active) {
+    if (pending?.mvHeaders && mvState.active) {
       commitImportMV(pending.parsed, pending.mvHeaders);
       cancelImport();
+      clearResults();
+      scheduleSave();
       return;
     }
     const missingCols = commitImport();
+    if (mvState.active) {
+      mvState.active = false;
+      _applyModeToggle();
+    }
+    renderRoBDataGrid();
+    clearResults();
+    scheduleSave();
     const importedType = document.getElementById("effectType").value;
     syncMHOptions(importedType);
     const { studies, excluded, softWarnings } = collectStudies(importedType);
@@ -34879,17 +34942,13 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       slider.value = cumResults.length - 1;
     }
     _updateCumFunnelLabel(cumResults.length - 1);
-    const { totalPages } = drawCumulativeForest(
-      cumResults,
-      cumForestPlot.args.profile,
-      { pageSize: cumForestPlot.args.pageSize, page: 0, theme: appState.plotTheme }
-    );
+    const { totalPages } = redrawCumForest();
     renderCumulativeForestNav(totalPages);
     drawCumulativeFunnel(sorted, cumResults, cumFunnelPlot.profile, cumResults.length - 1, { theme: appState.plotTheme });
     if (appState.reportArgs?.cumForestOptions) {
       appState.reportArgs = {
         ...appState.reportArgs,
-        cumForestOptions: { ...appState.reportArgs.cumForestOptions, results: cumResults, currentPage: 0 }
+        cumForestOptions: { ...appState.reportArgs.cumForestOptions, results: cumResults, order, currentPage: 0 }
       };
     }
   });
@@ -34904,12 +34963,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     caterpillarPlot.page = 0;
     const raw = document.getElementById("caterpillarPageSize").value;
     caterpillarPlot.args.pageSize = raw === "all" ? Infinity : +raw;
-    const { totalPages } = drawCaterpillarPlot(
-      caterpillarPlot.args.studies,
-      caterpillarPlot.args.m,
-      caterpillarPlot.args.profile,
-      { pageSize: caterpillarPlot.args.pageSize, page: caterpillarPlot.page }
-    );
+    const { totalPages } = redrawCaterpillar();
     renderCaterpillarNav(totalPages);
     if (appState.reportArgs?.caterpillarOptions) {
       appState.reportArgs = { ...appState.reportArgs, caterpillarOptions: { ...appState.reportArgs.caterpillarOptions, pageSize: caterpillarPlot.args.pageSize, currentPage: 0 } };
@@ -34928,11 +34982,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     cumForestPlot.page = 0;
     const raw = document.getElementById("cumulativeForestPageSize").value;
     cumForestPlot.args.pageSize = raw === "all" ? Infinity : +raw;
-    const { totalPages } = drawCumulativeForest(
-      cumForestPlot.args.results,
-      cumForestPlot.args.profile,
-      { pageSize: cumForestPlot.args.pageSize, page: cumForestPlot.page }
-    );
+    const { totalPages } = redrawCumForest();
     renderCumulativeForestNav(totalPages);
     if (appState.reportArgs?.cumForestOptions) {
       appState.reportArgs = { ...appState.reportArgs, cumForestOptions: { ...appState.reportArgs.cumForestOptions, pageSize: cumForestPlot.args.pageSize, currentPage: 0 } };
@@ -35100,60 +35150,18 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       return;
     }
     _discardPending = false;
-    const resetSel = (id) => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      const i = [...el.options].findIndex((o) => o.defaultSelected);
-      el.selectedIndex = i >= 0 ? i : 0;
-    };
-    const resetNum = (id) => {
-      const el = document.getElementById(id);
-      if (el) el.value = el.defaultValue;
-    };
-    const resetChk = (id) => {
-      const el = document.getElementById(id);
-      if (el) el.checked = el.defaultChecked;
-    };
-    resetSel("effectType");
-    resetSel("tauMethod");
-    resetSel("ciMethod");
-    resetSel("ciLevel");
-    resetSel("mccMethod");
-    resetSel("cumulativeOrder");
-    resetSel("tfEstimator");
-    resetSel("plotTheme");
-    resetSel("selMode");
-    resetSel("selPreset");
-    resetSel("selSides");
-    resetSel("selWeightFn");
-    resetSel("selDirection");
-    resetChk("useTrimFill");
-    resetChk("useTFAdjusted");
-    resetNum("bayesMu0");
-    resetNum("bayesSigmaMu");
-    resetNum("bayesSigmaTau");
-    resetSel("bayesPreset");
-    resetNum("selCuts");
-    resetNum("selWeights");
-    resetNum("fsnTrivial");
-    resetSel("fsnDirection");
-    const rveWeightingReset = document.getElementById("rveWeighting");
-    if (rveWeightingReset) {
-      rveWeightingReset.selectedIndex = 0;
-      rveWeightingReset.dispatchEvent(new Event("change"));
-    }
-    const rveRhoEl = document.getElementById("rveRho");
-    if (rveRhoEl) {
-      rveRhoEl.value = rveRhoEl.defaultValue;
-      rveRhoEl.dispatchEvent(new Event("input"));
-    }
-    resetSel("threeLevelMethod");
+    resetControls([...MAIN_SETTINGS, ...ADVANCED_SETTINGS, ...MV_SETTINGS, "plotTheme"]);
+    appState.plotTheme = "default";
+    localStorage.removeItem("fosma-plot-theme");
+    document.getElementById("effectType").value = "SMD";
     syncTrimFillState();
     syncMHOptions(document.getElementById("effectType").value);
     syncPLAvailability();
     syncSelControls();
+    commitPendingDelete();
     clearDraft();
     clearModerators();
+    refreshInteractionUI();
     robPlotState.domains = [];
     robPlotState.data = {};
     renderRoBDomainTags();
@@ -35163,8 +35171,11 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     while (table.rows.length > 1) table.deleteRow(1);
     addRow();
     hideDraftBanner();
-    resetMvSettings();
     clearMV();
+    _checkMvBadge();
+    _checkAdvancedBadge();
+    clearResults();
+    updateValidationWarnings([], [], []);
   });
   function showConvergenceToast(sources) {
     const el = document.getElementById("convergenceToast");
@@ -35196,6 +35207,22 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     });
     return resolve;
   }
+  function standardReportArgs() {
+    const args = appState.reportArgs;
+    const paged = (options, page) => options ? { ...options, currentPage: page } : void 0;
+    return {
+      ...args,
+      forestOptions: paged(args.forestOptions, forestPlot.page),
+      cumForestOptions: paged(args.cumForestOptions, cumForestPlot.page),
+      caterpillarOptions: paged(args.caterpillarOptions, caterpillarPlot.page),
+      blupOptions: blupPlot.result ? { result: blupPlot.result, pageSize: blupPlot.pageSize, currentPage: blupPlot.page } : void 0,
+      gosh: goshState.result ?? args.gosh,
+      // may have been computed after the run
+      goshXAxis: document.getElementById("goshXAxis")?.value ?? args.goshXAxis ?? "I2",
+      plotTheme: appState.plotTheme,
+      apaFormat: true
+    };
+  }
   async function buildReportAndResync() {
     if (!appState.reportArgs) return null;
     flushDeferredDraws();
@@ -35210,18 +35237,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       return { html: html2, downloadHTML: mvDownloadHTML, openPrintPreview: mvOpenPrintPreview };
     }
     const { buildReport: buildReport2, downloadHTML: downloadHTML2, openPrintPreview: openPrintPreview2 } = await getReport();
-    const args = {
-      ...appState.reportArgs,
-      forestOptions: { ...appState.reportArgs.forestOptions, currentPage: forestPlot.page },
-      cumForestOptions: appState.reportArgs.cumForestOptions ? { ...appState.reportArgs.cumForestOptions, currentPage: cumForestPlot.page } : void 0,
-      caterpillarOptions: appState.reportArgs.caterpillarOptions ? { ...appState.reportArgs.caterpillarOptions, currentPage: caterpillarPlot.page } : void 0,
-      // Use the live goshState so a re-run after the last analysis is captured.
-      gosh: goshState.result ?? appState.reportArgs.gosh,
-      goshXAxis: document.getElementById("goshXAxis")?.value ?? appState.reportArgs.goshXAxis ?? "I2",
-      plotTheme: appState.plotTheme,
-      apaFormat: true
-    };
-    const html = buildReport2(args);
+    const html = buildReport2(standardReportArgs());
     if (forestPlot.args) {
       const { totalPages } = drawForest(
         forestPlot.args.studies,
@@ -35286,18 +35302,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           messages: appState.reportArgs.mvMessages
         });
       } else {
-        const args = {
-          ...appState.reportArgs,
-          forestOptions: { ...appState.reportArgs.forestOptions, currentPage: forestPlot.page },
-          cumForestOptions: appState.reportArgs.cumForestOptions ? { ...appState.reportArgs.cumForestOptions, currentPage: cumForestPlot.page } : void 0,
-          caterpillarOptions: appState.reportArgs.caterpillarOptions ? { ...appState.reportArgs.caterpillarOptions, currentPage: caterpillarPlot.page } : void 0,
-          gosh: goshState.result ?? appState.reportArgs.gosh,
-          goshXAxis: document.getElementById("goshXAxis")?.value ?? appState.reportArgs.goshXAxis ?? "I2",
-          plotTheme: appState.plotTheme,
-          apaFormat: true,
-          exportScale: appState.exportScale
-        };
-        blob = await buildDocx2(args);
+        blob = await buildDocx2({ ...standardReportArgs(), exportScale: appState.exportScale });
       }
       downloadBlob(
         blob,
@@ -35325,10 +35330,10 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     if (isLs) {
       if (!appState.results.ls) return;
       const regLike = { beta: appState.results.ls.beta, vcov: appState.results.ls.vcov_beta, crit: appState.results.ls.crit, dist: appState.results.ls.dist, QEdf: appState.results.ls.QEdf };
-      section.querySelector(".contrast-result").innerHTML = formatContrastResult(testContrast(regLike, L), regLike, getCiAlpha());
+      section.querySelector(".contrast-result").innerHTML = formatContrastResult(testContrast(regLike, L), regLike, appState.results.alpha);
     } else {
       if (!appState.results.reg) return;
-      section.querySelector(".contrast-result").innerHTML = formatContrastResult(testContrast(appState.results.reg, L), appState.results.reg, getCiAlpha());
+      section.querySelector(".contrast-result").innerHTML = formatContrastResult(testContrast(appState.results.reg, L), appState.results.reg, appState.results.alpha);
     }
   });
   document.addEventListener("click", (e) => {
@@ -35491,51 +35496,44 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   document.getElementById("advancedSettings").addEventListener("change", _checkAdvancedBadge);
   document.getElementById("advancedSettings").addEventListener("input", _checkAdvancedBadge);
   _checkAdvancedBadge();
+  var MAIN_SETTINGS = ["tauMethod", "ciMethod"];
+  var ADVANCED_SETTINGS = [
+    "ciLevel",
+    "mccMethod",
+    "cumulativeOrder",
+    "tfEstimator",
+    "useTrimFill",
+    "useTFAdjusted",
+    "selMode",
+    "selPreset",
+    "selSides",
+    "selWeightFn",
+    "selDirection",
+    "selCuts",
+    "selWeights",
+    "bayesPreset",
+    "bayesMu0",
+    "bayesSigmaMu",
+    "bayesSigmaTau",
+    "rveWeighting",
+    "rveRho",
+    "threeLevelMethod",
+    "fsnTrivial",
+    "fsnDirection"
+  ];
+  var MV_SETTINGS = ["mvStruct", "mvMethod", "mvCiMethod", "mvSlopes", "mvCiLevel", "mvRho"];
+  function resetControls(ids) {
+    for (const id of ids) {
+      const el = document.getElementById(id);
+      if (el.type === "checkbox") el.checked = el.defaultChecked;
+      else if (el.tagName === "SELECT") el.selectedIndex = Math.max(0, [...el.options].findIndex((o) => o.defaultSelected));
+      else el.value = el.defaultValue;
+    }
+    document.getElementById("rveWeighting").dispatchEvent(new Event("change"));
+    document.getElementById("rveRho").dispatchEvent(new Event("input"));
+  }
   function resetAdvancedSettings() {
-    const resetSel = (id) => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      const i = [...el.options].findIndex((o) => o.defaultSelected);
-      el.selectedIndex = i >= 0 ? i : 0;
-    };
-    const resetNum = (id) => {
-      const el = document.getElementById(id);
-      if (el) el.value = el.defaultValue;
-    };
-    const resetChk = (id) => {
-      const el = document.getElementById(id);
-      if (el) el.checked = el.defaultChecked;
-    };
-    resetSel("ciLevel");
-    resetSel("mccMethod");
-    resetSel("cumulativeOrder");
-    resetSel("tfEstimator");
-    resetChk("useTrimFill");
-    resetChk("useTFAdjusted");
-    resetSel("selMode");
-    resetSel("selPreset");
-    resetSel("selSides");
-    resetSel("selWeightFn");
-    resetSel("selDirection");
-    resetNum("bayesMu0");
-    resetNum("bayesSigmaMu");
-    resetNum("bayesSigmaTau");
-    resetSel("bayesPreset");
-    resetNum("selCuts");
-    resetNum("selWeights");
-    resetNum("fsnTrivial");
-    resetSel("fsnDirection");
-    const rveWeightingReset2 = document.getElementById("rveWeighting");
-    if (rveWeightingReset2) {
-      rveWeightingReset2.selectedIndex = 0;
-      rveWeightingReset2.dispatchEvent(new Event("change"));
-    }
-    const rveRhoEl = document.getElementById("rveRho");
-    if (rveRhoEl) {
-      rveRhoEl.value = rveRhoEl.defaultValue;
-      rveRhoEl.dispatchEvent(new Event("input"));
-    }
-    resetSel("threeLevelMethod");
+    resetControls(ADVANCED_SETTINGS);
     syncTrimFillState();
     syncSelControls();
     markStale();
@@ -35595,20 +35593,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     }
   });
   function resetMvSettings() {
-    const resetSel = (id) => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      const i = [...el.options].findIndex((o) => o.defaultSelected);
-      el.selectedIndex = i >= 0 ? i : 0;
-    };
-    resetSel("mvStruct");
-    resetSel("mvMethod");
-    resetSel("mvCiMethod");
-    resetSel("mvSlopes");
-    resetSel("mvCiLevel");
-    document.getElementById("ciLevel").value = "95";
-    const rho = document.getElementById("mvRho");
-    if (rho) rho.value = rho.defaultValue;
+    resetControls([...MV_SETTINGS, "ciLevel"]);
     markStale();
     _checkMvBadge();
     _checkAdvancedBadge();
@@ -35676,6 +35661,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     if (elRun) elRun.style.display = "";
     if (elCancel) elCancel.style.display = "none";
   });
+  document.getElementById("goshXAxis").addEventListener("change", (e) => {
+    if (goshState.result) drawGoshPlot(goshState.result, goshState.profile, { xAxis: e.target.value, theme: appState.plotTheme });
+  });
   document.getElementById("profileLikScale").addEventListener("change", () => {
     if (appState.reportArgs?.profileLik) {
       const xScale = document.getElementById("profileLikScale").value;
@@ -35684,14 +35672,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     }
   });
   function saveSession() {
-    const session = gatherSessionState(moderators, scaleModerators, interactions, { domains: robPlotState.domains, data: robPlotState.data });
-    const mvData = gatherMVState();
-    const mvHasData = mvData.rows.some((r) => r.study_id || r.outcome_id || r.yi || r.vi);
-    if (mvState.active || mvHasData) session.mv = { ...mvData, active: mvState.active };
-    downloadBlob(serializeSession(session), "session.json", "application/json;charset=utf-8;");
+    downloadBlob(serializeSession(_buildSession()), "session.json", "application/json;charset=utf-8;");
   }
   function applySession(session) {
     const { settings = {}, moderators: savedMods = [], scaleModerators: savedScaleMods = [], interactions: savedInteractions = [], studies: savedStudies = [], rob = {} } = session;
+    commitPendingDelete();
+    resetControls([...MAIN_SETTINGS, ...ADVANCED_SETTINGS, ...MV_SETTINGS]);
     const s = settings;
     if (s.effectType && document.getElementById("effectType").querySelector(`option[value="${s.effectType}"]`))
       document.getElementById("effectType").value = s.effectType;
@@ -35786,7 +35772,6 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       if (m.name && (m.type === "continuous" || m.type === "categorical"))
         doAddModerator(m.name, m.type, m.transform || "linear");
     });
-    scaleModerators = [];
     savedScaleMods.forEach((m) => {
       if (m.name && (m.type === "continuous" || m.type === "categorical"))
         doAddScaleModerator(m.name, m.type, m.transform || "linear");
@@ -35807,7 +35792,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       profile.inputs.forEach((col) => v.push(row.inputs?.[col] ?? ""));
       v.push(row.group ?? "");
       v.push(row.cluster ?? "");
-      moderators.forEach((m) => v.push(row.moderators?.[m.name] ?? ""));
+      modColumns().forEach((m) => v.push(row.moderators?.[m.name] ?? ""));
       addRow(v);
     });
     robPlotState.domains = Array.isArray(rob.domains) ? [...rob.domains] : [];
@@ -35815,6 +35800,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     renderRoBDomainTags();
     renderRoBDataGrid();
     const mv = session.mv;
+    clearMV();
     if (mv && typeof mv === "object") {
       mvState.active = mv.active !== false;
       _applyModeToggle();
@@ -35827,7 +35813,6 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       if (mv.slopes && document.getElementById("mvSlopes").querySelector(`option[value="${mv.slopes}"]`))
         document.getElementById("mvSlopes").value = mv.slopes;
       if (isFinite(mv.rho)) document.getElementById("mvRho").value = mv.rho;
-      mvModerators.length = 0;
       if (Array.isArray(mv.moderators)) mv.moderators.forEach((n) => {
         if (n) mvModerators.push(n);
       });
@@ -35843,9 +35828,11 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           if (r.vi !== void 0) tr.querySelector(".mv-vi").value = r.vi;
           mvModerators.forEach((name, i) => {
             const inputs = tr.querySelectorAll(".mv-mod-cell");
-            if (inputs[i] && r[name] !== void 0) inputs[i].value = r[name];
+            const value = (typeof r.mods === "object" ? r.mods : r)[name];
+            if (inputs[i] && value !== void 0) inputs[i].value = value;
           });
         });
+        updateMVValidationWarnings();
       }
     } else {
       mvState.active = false;
@@ -35855,6 +35842,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     syncBayesPreset();
     syncRveVisibility();
     _checkAdvancedBadge();
+    _checkMvBadge();
     return { profile, savedStudies };
   }
   async function loadSession(file) {
@@ -35876,6 +35864,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       return;
     }
     const { profile, savedStudies } = applySession(result.session);
+    clearResults();
+    scheduleSave();
     const _sessionType = document.getElementById("effectType").value;
     syncMHOptions(_sessionType);
     {
@@ -35891,14 +35881,14 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   }
   function exportCSV() {
     if (mvState.active) {
-      const headers2 = ["study_id", "outcome_id", "yi", "vi", ...mvModerators.map((n) => n)];
+      const headers2 = ["study_id", "outcome_id", "yi", "vi", ...mvModerators];
       const rows2 = [];
-      document.querySelectorAll("#mvTableBody tr").forEach((r) => {
+      document.querySelectorAll("#mvTableBody tr:not(.row-pending-delete)").forEach((r) => {
         const studyId = r.querySelector(".mv-study-id")?.value ?? "";
         const outcomeId = r.querySelector(".mv-outcome-id")?.value ?? "";
         const yi2 = r.querySelector(".mv-yi")?.value ?? "";
         const vi = r.querySelector(".mv-vi")?.value ?? "";
-        const mods = [...r.querySelectorAll(".mv-mod")].map((x) => x.value);
+        const mods = [...r.querySelectorAll(".mv-mod-cell")].map((x) => x.value);
         const vals = [studyId, outcomeId, yi2, vi, ...mods];
         if (vals.some((v) => v !== "")) rows2.push(vals);
       });
@@ -35907,10 +35897,10 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     }
     const type = document.getElementById("effectType").value;
     const profile = effectProfiles[type];
-    const headers = ["Study", ...profile.inputs, "Group", "Cluster", ...moderators.map((m) => m.name)];
+    const headers = ["Study", ...profile.inputs, "Group", "Cluster", ...modColumns().map((m) => m.name)];
     const rows = [];
     document.querySelectorAll("#inputTable tr").forEach((r, i) => {
-      if (i === 0) return;
+      if (i === 0 || r.classList.contains("row-pending-delete")) return;
       const vals = [...r.querySelectorAll("input")].map((x) => x.value);
       if (vals.some((v) => v !== "")) rows.push(vals);
     });
@@ -35994,24 +35984,25 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       onModeratorChanged: () => {
         refreshInteractionUI();
         renderInteractionTags();
+      },
+      getScaleModerators: () => scaleModerators,
+      removeScaleModerator,
+      clearScaleModerators: () => {
+        scaleModerators = [];
+        renderScaleModTags();
       }
     });
     initMV({
       appState,
-      markStale,
+      markStale: () => {
+        markStale();
+        scheduleSave();
+      },
       getCiAlpha,
       showConvergenceToast,
       onRunSuccess: () => {
-        if (outputPlaceholder) outputPlaceholder.style.display = "none";
-        staleBanner.style.display = "none";
-        _toggleResults.classList.remove("stale");
-        if (inputStaleBadge) inputStaleBadge.hidden = true;
-        if (!appState.hasRunOnce) {
-          appState.hasRunOnce = true;
-          _toggleResults.disabled = false;
-          _toggleResults.removeAttribute("aria-disabled");
-          _toggleResults.removeAttribute("title");
-        }
+        showFreshResults();
+        _buildJumpPill();
       }
     });
     setTooltipElement(document.getElementById("tooltip"));
@@ -36082,6 +36073,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   var staleBanner = document.getElementById("staleBanner");
   var inputStaleBadge = document.getElementById("inputStaleBadge");
   var outputPlaceholder = document.getElementById("outputPlaceholder");
+  var _reportButtons = ["exportReportHTML", "exportReportPDF", "exportReportDOCX"].map((id) => document.getElementById(id));
   var appState = {
     hasRunOnce: false,
     // prevents stale banner before the first run
@@ -36090,7 +36082,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     reportArgs: null,
     // cached after each run; consumed by export buttons
     plotTheme: "default",
-    results: { reg: null, ls: null }
+    results: { reg: null, ls: null, alpha: 0.05 }
     // last successful metaRegression / lsModel result
   };
   {
@@ -36201,6 +36193,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       });
       forestPlot.page = 0;
       forestPlot.args.options = { ...forestPlot.args.options, pooledDisplay: forestPlot.poolDisplay };
+      if (appState.reportArgs?.forestOptions) {
+        appState.reportArgs = { ...appState.reportArgs, forestOptions: { ...appState.reportArgs.forestOptions, pooledDisplay: forestPlot.poolDisplay } };
+      }
       const { totalPages } = drawForest(forestPlot.args.studies, forestPlot.args.m, { ...forestPlot.args.options, page: forestPlot.page });
       renderForestNav(totalPages);
     });
@@ -36225,11 +36220,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       drawFunnel(...funnelPlot.args, { egger: funnelPlot.egger, contours: funnelPlot.contours, petpeese: funnelPlot.petpeese, theme });
     }
     if (cumForestPlot.args) {
-      const { totalPages } = drawCumulativeForest(
-        cumForestPlot.args.results,
-        cumForestPlot.args.profile,
-        { pageSize: cumForestPlot.args.pageSize, page: cumForestPlot.page, theme }
-      );
+      const { totalPages } = redrawCumForest();
       renderCumulativeForestNav(totalPages);
     }
     if (cumFunnelPlot.studies) {
@@ -36238,12 +36229,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       drawCumulativeFunnel(cumFunnelPlot.studies, cumFunnelPlot.results, cumFunnelPlot.profile, step, { theme });
     }
     if (caterpillarPlot.args) {
-      const { totalPages } = drawCaterpillarPlot(
-        caterpillarPlot.args.studies,
-        caterpillarPlot.args.m,
-        caterpillarPlot.args.profile,
-        { pageSize: caterpillarPlot.args.pageSize, page: caterpillarPlot.page, theme }
-      );
+      const { totalPages } = redrawCaterpillar();
       renderCaterpillarNav(totalPages);
     }
     if (blupPlot.result) {
@@ -36356,13 +36342,16 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     setPage: (p) => {
       caterpillarPlot.page = p;
     },
-    redraw: (p) => drawCaterpillarPlot(
-      caterpillarPlot.args.studies,
-      caterpillarPlot.args.m,
-      caterpillarPlot.args.profile,
-      { pageSize: caterpillarPlot.args.pageSize, page: p, theme: appState.plotTheme }
-    )
+    redraw: redrawCaterpillar
   });
+  function redrawCaterpillar(page = caterpillarPlot.page) {
+    const { studies, m, profile, ...opts } = caterpillarPlot.args;
+    return drawCaterpillarPlot(studies, m, profile, { ...opts, page, theme: appState.plotTheme });
+  }
+  function redrawCumForest(page = cumForestPlot.page) {
+    const { results, profile, ...opts } = cumForestPlot.args;
+    return drawCumulativeForest(results, profile, { ...opts, page, theme: appState.plotTheme });
+  }
   var renderBlupNav = makeNavRenderer({
     navId: "blupNav",
     prevId: "blupPrev",
@@ -36385,11 +36374,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     setPage: (p) => {
       cumForestPlot.page = p;
     },
-    redraw: (p) => drawCumulativeForest(
-      cumForestPlot.args.results,
-      cumForestPlot.args.profile,
-      { pageSize: cumForestPlot.args.pageSize, page: p, theme: appState.plotTheme }
-    )
+    redraw: redrawCumForest
   });
   var _deferredDraws = /* @__PURE__ */ new Map();
   function drawIfVisible(sectionId, drawFn) {
@@ -36441,7 +36426,57 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     if (!appState.hasRunOnce) return;
     staleBanner.style.display = "block";
     _toggleResults.classList.add("stale");
-    if (inputStaleBadge) inputStaleBadge.hidden = false;
+    inputStaleBadge.hidden = false;
+    inputStaleBadge.textContent = "Results out of date \u2014 click Run";
+  }
+  function _stopGosh() {
+    if (!goshState.worker) return;
+    goshState.worker.terminate();
+    goshState.worker = null;
+    document.getElementById("goshEmptyState").hidden = false;
+    document.getElementById("goshRun").disabled = false;
+    document.getElementById("goshCancel").disabled = true;
+    document.getElementById("goshProgress").hidden = true;
+  }
+  function showFreshResults() {
+    appState.hasRunOnce = true;
+    outputPlaceholder.style.display = "none";
+    staleBanner.style.display = "none";
+    _toggleResults.classList.remove("stale");
+    inputStaleBadge.hidden = true;
+    _toggleResults.disabled = false;
+    _toggleResults.removeAttribute("aria-disabled");
+    _toggleResults.removeAttribute("title");
+    _reportButtons.forEach((btn) => {
+      btn.disabled = false;
+    });
+  }
+  function clearResults(problem = "") {
+    _stopGosh();
+    _dropOldGosh([], null);
+    _clearPermResults();
+    Object.assign(appState, { hasRunOnce: false, reportArgs: null, results: { reg: null, ls: null, alpha: 0.05 } });
+    forestPlot.args = funnelPlot.args = caterpillarPlot.args = cumForestPlot.args = cumForestPlot.sourceStudies = null;
+    cumFunnelPlot.studies = blupPlot.result = bayesState.result = pCurvePlot.result = pUniformPlot.result = null;
+    diagnosticsState.influence = bubblePlotState.bubbleResult = robPlotState.studies = mvForestState.lastRes = null;
+    _deferredDraws.clear();
+    document.getElementById("results").innerHTML = "";
+    document.querySelectorAll("#forestSection, #mvForestSection, .results-section").forEach((el) => {
+      el.style.display = "none";
+    });
+    _buildJumpPill();
+    staleBanner.style.display = "none";
+    _toggleResults.classList.remove("stale");
+    _toggleResults.disabled = true;
+    _toggleResults.setAttribute("aria-disabled", "true");
+    _toggleResults.title = "Run the analysis first to see results";
+    _reportButtons.forEach((btn) => {
+      btn.disabled = true;
+    });
+    outputPlaceholder.style.display = "";
+    outputPlaceholder.textContent = problem || "Run the analysis to see results.";
+    inputStaleBadge.hidden = !problem;
+    inputStaleBadge.textContent = problem;
   }
   function _dropOldGosh(studies, profile) {
     const old = goshState.studies;
@@ -36452,7 +36487,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     document.getElementById("goshEmptyState").hidden = false;
   }
   function runGosh() {
-    const { studies = [], profile } = appState.reportArgs ?? {};
+    const { studies: shown = [], profile } = appState.reportArgs ?? {};
+    const studies = shown.filter((s) => !s.filled);
     const k = studies.length;
     const elInfo = document.getElementById("goshInfo");
     const elPlot = document.getElementById("goshPlotBlock");
@@ -36475,10 +36511,11 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       goshState.worker.terminate();
       goshState.worker = null;
     }
+    goshState.result = goshState.profile = goshState.studies = appState.reportArgs.gosh = null;
     const yi2 = studies.map((s) => s.yi);
     const vi = studies.map((s) => s.vi);
     const maxSubsets = parseInt(document.getElementById("goshMaxSubsets").value, 10);
-    function resetControls() {
+    function resetControls2() {
       if (elRun) {
         elRun.disabled = false;
       }
@@ -36517,7 +36554,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       if (elPlot) {
         elPlot.style.display = "";
       }
-      resetControls();
+      resetControls2();
       const xAxis = document.getElementById("goshXAxis").value;
       drawGoshPlot(result, profile, { xAxis, theme: appState.plotTheme });
       renderGoshInfo(result, profile);
@@ -36538,21 +36575,14 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       if (elInfo) {
         elInfo.innerHTML = `<p class="gosh-info" style="color:var(--danger,red)">Error: ${msg}</p>`;
       }
-      resetControls();
+      resetControls2();
     }
     if (elCancel) {
       elCancel.onclick = () => {
-        if (goshState.worker) {
-          goshState.worker.terminate();
-          goshState.worker = null;
-        }
-        if (elProg) {
-          elProg.hidden = true;
-        }
+        _stopGosh();
         if (elInfo) {
           elInfo.innerHTML = '<p class="gosh-info">Cancelled.</p>';
         }
-        resetControls();
       };
     }
     let workerOk = false;
@@ -36628,6 +36658,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const elRun = document.getElementById("permRunBtn");
     const elCancel = document.getElementById("permCancelBtn");
     const elResults = document.getElementById("permResults");
+    permState.lastResult = permState.lastReg = null;
+    if (appState.reportArgs) appState.reportArgs.permResult = null;
     if (elResults) elResults.innerHTML = "";
     if (elProgress) elProgress.style.display = "";
     if (elBar) {
@@ -36757,18 +36789,6 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       onDone(result);
     }
   }
-  function renderSensitivity(mu0, sigmaMu, sigmaTau, ciLevel) {
-    if (!bayesState.studies || bayesState.studies.length < 2) return;
-    const alpha = { "90": 0.1, "95": 0.05, "99": 0.01 }[ciLevel] ?? 0.05;
-    const rows = priorSensitivity(bayesState.studies, { mu0, alpha });
-    const el = document.getElementById("bayesSensitivity");
-    if (el) el.innerHTML = buildSensitivityHTML(rows, bayesState.profile, ciLevel, sigmaMu, sigmaTau);
-    const section = document.getElementById("bayesSensitivitySection");
-    if (section) section.style.display = "";
-    if (appState.reportArgs) {
-      appState.reportArgs = { ...appState.reportArgs, sensitivityRows: rows };
-    }
-  }
   function _animateFresh(el) {
     if (!el) return;
     el.classList.remove("results-fresh");
@@ -36855,6 +36875,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       m,
       studies,
       bayesResult,
+      sensitivityRows,
       profileLikResult,
       reMeanRef,
       missingCorrelation,
@@ -36866,7 +36887,6 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       alpha,
       isMHorPeto,
       hasClusters,
-      bayesMu0,
       bayesSigmaMu,
       bayesSigmaTau,
       tfEstimator,
@@ -36892,7 +36912,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       drawBayesMuPosterior(bayesResult, { reMean: reMeanRef, theme: appState.plotTheme });
       drawBayesTauPosterior(bayesResult, { theme: appState.plotTheme });
       const ciLevel = document.getElementById("ciLevel")?.value ?? "95";
-      renderSensitivity(bayesMu0, bayesSigmaMu, bayesSigmaTau, ciLevel);
+      document.getElementById("bayesSensitivity").innerHTML = buildSensitivityHTML(sensitivityRows, profile, ciLevel, bayesSigmaMu, bayesSigmaTau);
+      document.getElementById("bayesSensitivitySection").style.display = "";
     } else {
       bayesState.studies = null;
       bayesState.result = null;
@@ -36909,7 +36930,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const pred_disp = { lb: profile.transform(m.predLow), ub: profile.transform(m.predHigh) };
     const RE_adj_disp = useTF && mAdjusted ? profile.transform(mAdjusted.RE) : null;
     const warningHTML = missingCorrelation ? `<div style="color:var(--color-warning);font-weight:bold;">
-         \u26A0\uFE0F Some paired studies are missing correlation (r). Assumed r = 0.5 for computation.
+         \u26A0\uFE0F ${MISSING_R_NOTE}
        </div>` : "";
     const methodLabel = m.isMH ? "MH" : m.isPeto ? "Peto" : "";
     const clusterBanner = hasClusters ? isMHorPeto ? `<div class="reg-note" style="color:var(--muted);margin:2px 0 6px">\u2139 Cluster-robust SE is not available for M-H/Peto methods.</div>` : m.isClustered ? `<div class="reg-note" style="margin:2px 0 6px">Cluster-robust SEs active (C&nbsp;=&nbsp;${m.clustersUsed} cluster${m.clustersUsed === 1 ? "" : "s"}${m.allSingletons ? " \u2014 all singletons (HC-robust)" : ""}).</div>` : m.robustError ? `<div class="reg-note" style="color:var(--color-warning);margin:2px 0 6px">\u26A0 Cluster-robust SE: ${escapeHTML(m.robustError)}</div>` : "" : "";
@@ -37098,10 +37119,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       rveResult,
       threeLevelResult,
       bayesResult,
+      sensitivityRows,
       profileLikResult,
       pcurve,
       puniform,
-      subgroup
+      subgroup,
+      missingCorrelation
     } = ctx;
     const { mAdjusted } = ctx;
     const {
@@ -37114,7 +37137,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       selModeVal,
       selPreset,
       fsnTrivial,
-      fsnDirection
+      fsnDirection,
+      tfEstimator,
+      cumulativeOrder
     } = ctx.opts;
     const bubbleContainer = document.getElementById("bubblePlots");
     bubbleContainer.innerHTML = "";
@@ -37124,6 +37149,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       colNames: ls.locColNames,
       modColMap: ls.locColMap,
       modKnots: ls.locKnots,
+      Xf: ls.Xf,
       vcov: ls.vcov_beta,
       crit: ls.crit,
       s2: 1,
@@ -37206,16 +37232,18 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       ciMethod,
       rveResult,
       threeLevelResult,
-      rveRho: parseFloat(document.getElementById("rveRho")?.value ?? 0.8),
-      rveMode: document.getElementById("rveWeighting")?.value ?? "corr",
-      threeLevelMethod: document.getElementById("threeLevelMethod")?.value ?? "REML",
+      rveRho: ctx.opts.rveRho,
+      rveMode: ctx.opts.rveMode,
+      threeLevelMethod: ctx.opts.threeLevelMethod,
       fsnTrivial,
       fsnDirection,
       permResult: permState.lastResult ?? null,
       ciLevel: document.getElementById("ciLevel")?.value ?? "95",
       mccMethod: document.getElementById("mccMethod")?.value ?? "none",
       useTF,
+      tfEstimator,
       mAdjusted,
+      missingCorrelation,
       sel: selResult,
       selLabel: selectionLabel(selModeVal, selPreset),
       gosh: goshState.result,
@@ -37224,8 +37252,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       profileLikXScale: elProfileLikScale?.value || "tau2",
       bayesResult,
       bayesReMean: m.RE,
-      sensitivityRows: null,
-      forestOptions: { ...forestOpts, currentPage: forestPlot.page },
+      sensitivityRows,
+      forestOptions: { ...forestOpts, m: mForest, currentPage: forestPlot.page },
       qqResiduals,
       qqLabels
     };
@@ -37284,7 +37312,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     cumForestPlot.method = method;
     cumForestPlot.ciMethod = ciMethod;
     cumForestPlot.alpha = alpha;
-    appState.reportArgs.cumForestOptions = { results: cumResults, profile, pageSize: cumForestPageSize, currentPage: 0, alpha, ciLabel };
+    appState.reportArgs.cumForestOptions = { results: cumResults, order: cumulativeOrder, profile, pageSize: cumForestPageSize, currentPage: 0, alpha, ciLabel };
     cumFunnelPlot.studies = cumulativeStudies;
     cumFunnelPlot.results = cumResults;
     cumFunnelPlot.profile = profile;
@@ -37293,7 +37321,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     _updateCumFunnelLabel(cumResults.length - 1);
     elCumFunnelBlock.style.display = "";
     drawIfVisible("cumulativeSection", () => {
-      const { totalPages: cumForestPages } = drawCumulativeForest(cumResults, profile, { pageSize: cumForestPageSize, page: 0, theme: appState.plotTheme });
+      const { totalPages: cumForestPages } = redrawCumForest(0);
       renderCumulativeForestNav(cumForestPages);
       drawCumulativeFunnel(cumulativeStudies, cumResults, profile, cumResults.length - 1, { theme: appState.plotTheme });
     });
@@ -37303,12 +37331,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     caterpillarPlot.page = 0;
     const rawCatPageSize = elCatPageSize?.value ?? "30";
     const catPageSize = rawCatPageSize === "all" ? Infinity : +rawCatPageSize;
-    caterpillarPlot.args = { studies: all, m, profile, pageSize: catPageSize };
+    caterpillarPlot.args = { studies: all, m, profile, pageSize: catPageSize, alpha };
     elCaterpillarBlock.style.display = "";
-    appState.reportArgs.caterpillarOptions = { studies: all, m, profile, pageSize: catPageSize, currentPage: 0 };
+    appState.reportArgs.caterpillarOptions = { ...caterpillarPlot.args, currentPage: 0 };
     drawIfVisible("altVizSection", () => {
       drawOrchardPlot(all, m, profile, { theme: appState.plotTheme });
-      const { totalPages: catPages } = drawCaterpillarPlot(all, m, profile, { pageSize: catPageSize, page: 0, theme: appState.plotTheme });
+      const { totalPages: catPages } = redrawCaterpillar();
       renderCaterpillarNav(catPages);
     });
     const elRobSection = document.getElementById("robSection");
@@ -37395,13 +37423,119 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       appState.results.reg = reg && !reg.rankDeficient ? reg : null;
       const _allTermMods = [...moderators, ...interactions.map((ix) => ({ name: ix.name }))];
       renderRegressionPanel(reg ?? {}, method, ciMethod, kExcluded, _allTermMods, alpha);
-      const elPermSection = document.getElementById("permSection");
-      if (elPermSection) {
-        elPermSection.style.display = appState.results.reg ? "" : "none";
-        _clearPermResults();
+    }
+    document.getElementById("permSection").style.display = appState.results.reg ? "" : "none";
+    _clearPermResults();
+    appState.results.alpha = alpha;
+    _renderForestAndBubbles(ctx);
+  }
+  function _runStandardAnalysis() {
+    _stopGosh();
+    document.querySelectorAll(".results-section").forEach((d) => {
+      d.removeAttribute("open");
+      d.style.display = "";
+    });
+    const _sf = document.getElementById("forestSection");
+    const _mf = document.getElementById("mvForestSection");
+    if (_sf) _sf.style.display = "";
+    if (_mf) _mf.style.display = "none";
+    forestPlot.page = 0;
+    caterpillarPlot.page = 0;
+    cumForestPlot.page = 0;
+    const type = document.getElementById("effectType").value;
+    const profile = effectProfiles[type];
+    const { studies, excluded, softWarnings, missingCorrelation } = collectStudies(type, scaleModerators);
+    if (!studies.length) {
+      updateValidationWarnings(studies, excluded, softWarnings);
+      return "No valid studies to analyse. Check the input table for errors.";
+    }
+    const method = document.getElementById("tauMethod")?.value || "DL";
+    const ciMethod = document.getElementById("ciMethod")?.value || "normal";
+    const alpha = getCiAlpha();
+    const useTF = document.getElementById("useTrimFill")?.checked;
+    const tfEstimator = document.getElementById("tfEstimator")?.value || "L0";
+    const useTFAdjusted = document.getElementById("useTFAdjusted")?.checked;
+    const isMHorPeto = method === "MH" || method === "Peto";
+    const hasClusters = studies.some((s) => s.cluster);
+    const rveRho = readRveRho();
+    const rveMode = document.getElementById("rveWeighting")?.value ?? "corr";
+    const threeLevelMethod = document.getElementById("threeLevelMethod")?.value ?? "REML";
+    const modSpec = moderators.map((mod) => ({ key: mod.name, type: mod.type, transform: mod.transform || "linear" }));
+    const scaleModSpec = scaleModerators.map((mod) => ({ key: mod.name, type: mod.type, transform: mod.transform || "linear" }));
+    const interactionSpec = interactions.map((ix) => ({ name: ix.name, termA: ix.termA, termB: ix.termB }));
+    const cumulativeOrder = document.getElementById("cumulativeOrder")?.value || "input";
+    const selModeVal = document.getElementById("selMode").value;
+    const selPreset = document.getElementById("selPreset").value;
+    const selWeightFn = document.getElementById("selWeightFn").value;
+    const selSides = parseInt(document.getElementById("selSides").value, 10);
+    const rawSelCuts = document.getElementById("selCuts").value.split(",").map((s) => parseFloat(s.trim())).filter(isFinite);
+    const selCuts = rawSelCuts.length >= 2 && Math.abs(rawSelCuts[rawSelCuts.length - 1] - 1) < 1e-9 ? rawSelCuts : [...rawSelCuts.filter((c) => c < 1), 1];
+    const selWeights = document.getElementById("selWeights").value.split(",").map((s) => s.trim() === "" ? NaN : Number(s));
+    const selDirection = document.getElementById("selDirection").value;
+    const bayesMu0 = parseFloat(document.getElementById("bayesMu0")?.value) || 0;
+    const bayesSigmaMu = Math.max(0.01, parseFloat(document.getElementById("bayesSigmaMu")?.value) || 1);
+    const bayesSigmaTau = Math.max(0.01, parseFloat(document.getElementById("bayesSigmaTau")?.value) || 0.5);
+    const fsnTrivial = Math.max(1e-3, parseFloat(document.getElementById("fsnTrivial")?.value) || 0.1);
+    const fsnDirection = document.getElementById("fsnDirection")?.value ?? "auto";
+    const opts = {
+      method,
+      ciMethod,
+      alpha,
+      type,
+      useTF,
+      tfEstimator,
+      useTFAdjusted,
+      isMHorPeto,
+      hasClusters,
+      rveRho,
+      rveMode,
+      threeLevelMethod,
+      modSpec,
+      scaleModSpec,
+      interactionSpec,
+      cumulativeOrder,
+      selModeVal,
+      selPreset,
+      selWeightFn,
+      selSides,
+      selCuts,
+      selWeights,
+      selDirection,
+      bayesMu0,
+      bayesSigmaMu,
+      bayesSigmaTau,
+      fsnTrivial,
+      fsnDirection
+    };
+    const r = runAnalysisHeadless(studies, type, opts);
+    const { m, threeLevelResult } = r;
+    if (m.error) return `Error: ${m.error}`;
+    {
+      const nonConverged = [
+        m.convergence,
+        threeLevelResult?.convergence,
+        r.reg?.convergence,
+        r.ls?.convergence,
+        r.selResult?.convergence
+      ].filter((c) => c && c.converged === false);
+      if (nonConverged.length) {
+        const sources = nonConverged.map((c) => c.source);
+        console.warn(
+          "[FOSMA] Optimizer did not converge:",
+          nonConverged.map((c) => `${c.source} (${c.iters}/${c.maxIters} iters)`).join("; ")
+        );
+        showConvergenceToast(sources);
       }
     }
-    _renderForestAndBubbles(ctx);
+    showFreshResults();
+    _dropOldGosh(studies, profile);
+    _renderAllResults({
+      ...r,
+      excluded,
+      softWarnings,
+      missingCorrelation
+    });
+    return "";
   }
   async function runAnalysis() {
     if (_analysisRunning) return false;
@@ -37414,143 +37548,14 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     }
     if (_runProgress) _runProgress.hidden = false;
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    let problem = "The analysis stopped with an unexpected error.";
     try {
       scheduleSave();
-      if (mvState.active) {
-        return runMVAnalysis();
-      }
-      if (goshState.worker) {
-        goshState.worker.terminate();
-        goshState.worker = null;
-        const elRun = document.getElementById("goshRun");
-        const elCancel = document.getElementById("goshCancel");
-        const elProg = document.getElementById("goshProgress");
-        if (elRun) elRun.disabled = false;
-        if (elCancel) elCancel.disabled = true;
-        if (elProg) elProg.hidden = true;
-      }
-      document.querySelectorAll(".results-section").forEach((d) => {
-        d.removeAttribute("open");
-        d.style.display = "";
-      });
-      const _sf = document.getElementById("forestSection");
-      const _mf = document.getElementById("mvForestSection");
-      if (_sf) _sf.style.display = "";
-      if (_mf) _mf.style.display = "none";
-      forestPlot.page = 0;
-      caterpillarPlot.page = 0;
-      cumForestPlot.page = 0;
-      const type = document.getElementById("effectType").value;
-      const profile = effectProfiles[type];
-      if (!profile) return;
-      const { studies, excluded, softWarnings, missingCorrelation } = collectStudies(type, scaleModerators);
-      if (!studies.length) {
-        if (outputPlaceholder) {
-          outputPlaceholder.style.display = "";
-          outputPlaceholder.textContent = "No valid studies to analyse. Check the input table for errors.";
-        }
-        return false;
-      }
-      if (outputPlaceholder) outputPlaceholder.style.display = "none";
-      staleBanner.style.display = "none";
-      _toggleResults.classList.remove("stale");
-      if (inputStaleBadge) inputStaleBadge.hidden = true;
-      if (!appState.hasRunOnce) {
-        appState.hasRunOnce = true;
-        _toggleResults.disabled = false;
-        _toggleResults.removeAttribute("aria-disabled");
-        _toggleResults.removeAttribute("title");
-      }
-      const method = document.getElementById("tauMethod")?.value || "DL";
-      const ciMethod = document.getElementById("ciMethod")?.value || "normal";
-      const alpha = getCiAlpha();
-      const useTF = document.getElementById("useTrimFill")?.checked;
-      const tfEstimator = document.getElementById("tfEstimator")?.value || "L0";
-      const useTFAdjusted = document.getElementById("useTFAdjusted")?.checked;
-      const isMHorPeto = method === "MH" || method === "Peto";
-      const hasClusters = studies.some((s) => s.cluster);
-      const rveRho = parseFloat(document.getElementById("rveRho")?.value) || 0.8;
-      const rveMode = document.getElementById("rveWeighting")?.value ?? "corr";
-      const threeLevelMethod = document.getElementById("threeLevelMethod")?.value ?? "REML";
-      const modSpec = moderators.map((mod) => ({ key: mod.name, type: mod.type, transform: mod.transform || "linear" }));
-      const scaleModSpec = scaleModerators.map((mod) => ({ key: mod.name, type: mod.type, transform: mod.transform || "linear" }));
-      const interactionSpec = interactions.map((ix) => ({ name: ix.name, termA: ix.termA, termB: ix.termB }));
-      const cumulativeOrder = document.getElementById("cumulativeOrder")?.value || "input";
-      const selModeVal = document.getElementById("selMode").value;
-      const selPreset = document.getElementById("selPreset").value;
-      const selWeightFn = document.getElementById("selWeightFn").value;
-      const selSides = parseInt(document.getElementById("selSides").value, 10);
-      const rawSelCuts = document.getElementById("selCuts").value.split(",").map((s) => parseFloat(s.trim())).filter(isFinite);
-      const selCuts = rawSelCuts.length >= 2 && Math.abs(rawSelCuts[rawSelCuts.length - 1] - 1) < 1e-9 ? rawSelCuts : [...rawSelCuts.filter((c) => c < 1), 1];
-      const selWeights = document.getElementById("selWeights").value.split(",").map((s) => s.trim() === "" ? NaN : Number(s));
-      const selDirection = document.getElementById("selDirection").value;
-      const bayesMu0 = parseFloat(document.getElementById("bayesMu0")?.value) || 0;
-      const bayesSigmaMu = Math.max(0.01, parseFloat(document.getElementById("bayesSigmaMu")?.value) || 1);
-      const bayesSigmaTau = Math.max(0.01, parseFloat(document.getElementById("bayesSigmaTau")?.value) || 0.5);
-      const fsnTrivial = Math.max(1e-3, parseFloat(document.getElementById("fsnTrivial")?.value) || 0.1);
-      const fsnDirection = document.getElementById("fsnDirection")?.value ?? "auto";
-      const opts = {
-        method,
-        ciMethod,
-        alpha,
-        type,
-        useTF,
-        tfEstimator,
-        useTFAdjusted,
-        isMHorPeto,
-        hasClusters,
-        rveRho,
-        rveMode,
-        threeLevelMethod,
-        modSpec,
-        scaleModSpec,
-        interactionSpec,
-        cumulativeOrder,
-        selModeVal,
-        selPreset,
-        selWeightFn,
-        selSides,
-        selCuts,
-        selWeights,
-        selDirection,
-        bayesMu0,
-        bayesSigmaMu,
-        bayesSigmaTau,
-        fsnTrivial,
-        fsnDirection
-      };
-      const r = runAnalysisHeadless(studies, type, opts);
-      const { m, threeLevelResult } = r;
-      if (m.error) {
-        document.getElementById("results").innerHTML = `<b style="color:var(--color-warning)">Error: ${escapeHTML(m.error)}</b>`;
-        return false;
-      }
-      {
-        const nonConverged = [
-          m.convergence,
-          threeLevelResult?.convergence,
-          r.reg?.convergence,
-          r.ls?.convergence,
-          r.selResult?.convergence
-        ].filter((c) => c && c.converged === false);
-        if (nonConverged.length) {
-          const sources = nonConverged.map((c) => c.source);
-          console.warn(
-            "[FOSMA] Optimizer did not converge:",
-            nonConverged.map((c) => `${c.source} (${c.iters}/${c.maxIters} iters)`).join("; ")
-          );
-          showConvergenceToast(sources);
-        }
-      }
-      _dropOldGosh(studies, profile);
-      _renderAllResults({
-        ...r,
-        excluded,
-        softWarnings,
-        missingCorrelation
-      });
-      return true;
+      if (mvState.active) problem = runMVAnalysis() ? "" : "No results: see the messages below the table.";
+      else problem = _runStandardAnalysis();
+      return !problem;
     } finally {
+      if (problem) clearResults(problem);
       _analysisRunning = false;
       if (_runBtn) {
         _runBtn.disabled = false;

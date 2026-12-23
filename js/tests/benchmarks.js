@@ -1120,7 +1120,7 @@ export const BENCHMARKS = [
 
   // ----------------------------------------------------------------
   // SMD1 — Synthetic 5-study one-sample SMD dataset, DL
-  // escalc("SMD1", mi=m, sdi=sd, ni=n, mu0i=0)
+  // yi: escalc("SMN", mi=m, sdi=sd, ni=n); metafor's own "SMD1" is for two groups
   // rma(yi, vi, method="DL")
   // m=[2.0,1.0,3.5,1.5,4.0], sd=[1.0,1.5,1.2,2.0,1.0], n=[30,25,40,35,20]
   //   d: [2.0, 0.6667, 2.9167, 0.75, 4.0]
@@ -1129,7 +1129,6 @@ export const BENCHMARKS = [
   //   vi_SMD1 = 1/n + yi²/(2*(n-1)):
   //     [0.09875, 0.04868, 0.12988, 0.03648, 0.43804]
   //   FE = 1.232,  tau2_DL = 1.055,  I2 = 92.73%,  RE_DL = 1.887
-  // Cross-validated with metafor escalc("SMD1") + rma(method="DL")
   // ----------------------------------------------------------------
   {
     name: "Synthetic – SMD1 (one-sample SMD, DL)",
@@ -1151,7 +1150,7 @@ export const BENCHMARKS = [
       yi:   [1.94775, 0.645577, 2.860154, 0.733313, 3.839641],
       vi:   [0.09874247, 0.0486827, 0.12987796, 0.03647948, 0.43796964],
     },
-    citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi follows the app's n−1 convention (generate.R block SMD1-1).",
+    citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi has 2(n−1) as in Hedges (1981), metafor 2n (generate.R block SMD1-1).",
   },
 
   // ----------------------------------------------------------------
@@ -1177,18 +1176,17 @@ export const BENCHMARKS = [
       yi:   [1.94775, 0.645577, 2.860154, 0.733313, 3.839641],
       vi:   [0.09874247, 0.0486827, 0.12987796, 0.03647948, 0.43796964],
     },
-    citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi follows the app's n−1 convention (generate.R block SMD1-2).",
+    citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi has 2(n−1) as in Hedges (1981), metafor 2n (generate.R block SMD1-2).",
   },
 
   // ----------------------------------------------------------------
   // SMD1H — same dataset, DL
-  // escalc("SMD1H", mi=m, sdi=sd, ni=n, mu0i=0)
   //   vi_SMD1H = J² * (1/n + d²/(2*(n-1))):
   //     [0.09703, 0.04621, 0.12889, 0.03522, 0.43412]
   //   FE = 1.220,  tau2_DL = 1.044,  I2 = 92.86%,  RE_DL = 1.886
   // ----------------------------------------------------------------
   {
-    name: "Synthetic – SMD1H (one-sample SMD heteroscedastic, DL)",
+    name: "Synthetic – SMD1H (one-sample SMD, variance × J², DL)",
     rBlock: "SMD1H-1",
     type: "SMD1H",
     tauMethod: "DL",
@@ -1207,14 +1205,14 @@ export const BENCHMARKS = [
       yi:   [1.94775, 0.645577, 2.860154, 0.733313, 3.839641],
       vi:   [0.09702355, 0.04619195, 0.12891856, 0.0352222, 0.43404103],
     },
-    citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi follows the app's n−1 convention (generate.R block SMD1H-1).",
+    citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi has 2(n−1) as in Hedges (1981), metafor 2n (generate.R block SMD1H-1).",
   },
 
   // ----------------------------------------------------------------
   // SMD1H — REML (same data as SMD1H-1)
   // ----------------------------------------------------------------
   {
-    name: "Synthetic – SMD1H (one-sample SMD heteroscedastic, REML)",
+    name: "Synthetic – SMD1H (one-sample SMD, variance × J², REML)",
     rBlock: "SMD1H-2",
     type: "SMD1H",
     tauMethod: "REML",
@@ -1233,7 +1231,7 @@ export const BENCHMARKS = [
       yi:   [1.94775, 0.645577, 2.860154, 0.733313, 3.839641],
       vi:   [0.09702355, 0.04619195, 0.12891856, 0.0352222, 0.43404103],
     },
-    citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi follows the app's n−1 convention (generate.R block SMD1H-2).",
+    citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi has 2(n−1) as in Hedges (1981), metafor 2n (generate.R block SMD1H-2).",
   },
 
   // ----------------------------------------------------------------
@@ -1868,7 +1866,7 @@ export const BENCHMARKS = [
   // Group 1 (treatment) skews toward higher categories;
   // Group 2 (control) skews toward lower categories.
   // yi = ln(θ/φ),  θ=P(Y1>Y2),  φ=P(Y1<Y2)  (concordance probability
-  // ratio); variance via delta method (gorFromCounts in utils.js).
+  // ratio); variance via delta method. Expected values: R package genodds.
   // τ²=0 reflects consistent ordering effect across studies.
   // ----------------------------------------------------------------
   {
@@ -1883,14 +1881,15 @@ export const BENCHMARKS = [
       { label: "Study 4", counts1: "12,18,40", counts2: "28,32,20" }
     ],
     expected: {
-      // yi = ln(theta/phi) per study, verified by gorFromCounts (Python)
+      // yi, vi: genodds(ties = "drop"), scripts/gor_genodds.R
       yi:   [1.0316, 1.0385, 0.7985, 1.0822],
+      vi:   [0.08381, 0.08152, 0.07159, 0.08248],
       FE:    0.98074,
       RE:    0.98074,
       tau2:  0.000,
       I2:    0.0
     },
-    citation: "Synthetic dataset. GOR via concordance/discordance probability sums (gorFromCounts in utils.js). τ²=0 reflects homogeneous effect."
+    citation: "Synthetic dataset. Verified with the R package genodds, R block 31 in generate.R. τ²=0 reflects homogeneous effect."
   },
 
   // ----------------------------------------------------------------

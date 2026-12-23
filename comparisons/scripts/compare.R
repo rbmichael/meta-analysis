@@ -24,8 +24,8 @@
 # Unsupported effect types (no metafor escalc equivalent):
 #   HR  -- Hazard ratio: inputs are (hr, ci_lo, ci_hi); vi is CI-derived, not escalc.
 #           Use --effect GENERIC with precomputed yi=log(hr), vi from the CI width.
-#   GOR -- Generalised odds ratio: app-only delta-method implementation; no metafor measure.
-#           See benchmark-data.md for analogous no-R-equivalent documentation.
+#   GOR -- Generalised odds ratio: no metafor measure. Checked against the package genodds
+#           in scripts/crosscheck.R; see docs/benchmark-data.md.
 
 suppressPackageStartupMessages(library(metafor))
 
@@ -268,21 +268,21 @@ effect_configs <- list(
     esc_args = function(d) list(ai = d$a, bi = d$b, ci = d$c, di = d$d)
   ),
   SMD1 = list(
-    measure  = "SMD1",
+    measure  = "SMN",    # metafor's own "SMD1" is a two-group measure
     label    = "Standardized Mean Difference — one sample (Hedges' g)",
     cols     = c("m", "sd", "n"),
     esc_args = function(d) {
       ref <- if ("ref" %in% names(d)) d$ref else rep(0, nrow(d))
-      list(m1i = d$m, m2i = ref, sd2i = d$sd, n1i = d$n, n2i = d$n)
+      list(mi = d$m - ref, sdi = d$sd, ni = d$n)
     }
   ),
   SMD1H = list(
-    measure  = "SMD1H",
-    label    = "Standardized Mean Difference — one sample, heteroscedastic (SMD1H)",
+    measure  = "SMCC",   # with SD of the changes = sd; metafor's own "SMD1H" is a two-group measure
+    label    = "Standardized Mean Difference — one sample, variance × J² (SMD1H)",
     cols     = c("m", "sd", "n"),
     esc_args = function(d) {
       ref <- if ("ref" %in% names(d)) d$ref else rep(0, nrow(d))
-      list(m1i = d$m, m2i = ref, sd1i = d$sd, sd2i = d$sd, n1i = d$n, n2i = d$n)
+      list(m1i = d$m, m2i = ref, sd1i = d$sd, sd2i = 0 * d$sd, ri = 0 * d$sd, ni = d$n, vtype = "LS2")
     }
   ),
   MN = list(
@@ -1115,29 +1115,17 @@ if (effect_arg %in% c("SMD_paired", "SMCC")) {
   lp("")
   div_n <- div_n + 1L
 }
-if (effect_arg == "SMD1") {
-  lp(div_n, ". vi FORMULA DIFFERENCE (two-sample mapping vs one-sample formula)")
-  lp("   metafor SMD1 is designed for a two-group design where group 2 supplies the")
-  lp("   reference mean/SD. Mapping one-group data as n1i=n2i=n means metafor uses:")
-  lp("     vi = 1/n1i + 1/n2i + g²/(2*n2i)  =  2/n + g²/(2*n)")
-  lp("   The app treats 'ref' as a fixed constant (no sampling variance), so:")
-  lp("     vi = 1/n + g²/(2*(n-1))")
-  lp("   The first term is 2/n (metafor) vs 1/n (app); second term n vs n-1 in denom.")
-  lp("   For n=30 this yields a vi difference of ~0.034 per study, leading to")
-  lp("   noticeable differences in FE, Q, and tau2. This is a conceptual difference,")
-  lp("   not a computation error. The app formula follows Hedges & Olkin (1985) for")
-  lp("   a true one-sample test; metafor's SMD1 assumes both groups are samples.")
-  lp("")
-  div_n <- div_n + 1L
-}
-if (effect_arg == "SMD1H") {
-  lp(div_n, ". vi FORMULA DIFFERENCE (conceptual: two-sample mapping vs one-sample)")
-  lp("   metafor SMD1H vi = (sd1²/sd2²)/(n1-1) + 1/(n2-1) + g²/(2*(n2-1))")
-  lp("   With sd1=sd2=sd, n1=n2=n this gives: vi = 2/(n-1) + g²/(2*(n-1))")
-  lp("   App SMD1H vi = J²·(1/n + d²/(2*(n-1)))  =  J²/n + g²/(2*(n-1))")
-  lp("   The g² second term matches; the first term differs: 2/(n-1) vs J²/n.")
-  lp("   For n=30: 2/29 ≈ 0.069 (metafor) vs J²/30 ≈ 0.032 (app).")
-  lp("   Same conceptual distinction as SMD1: metafor treats reference as a sample.")
+if (effect_arg %in% c("SMD1", "SMD1H")) {
+  lp(div_n, ". vi FORMULA DIFFERENCE (2n in metafor, 2(n-1) in the app)")
+  if (effect_arg == "SMD1") {
+    lp("   metafor SMN:  vi = 1/n + g²/(2n)")
+    lp("   App SMD1:     vi = 1/n + g²/(2(n-1))")
+  } else {
+    lp("   metafor SMCC, vtype LS2:  vi = J²·(1/n + d²/(2n))")
+    lp("   App SMD1H:                vi = J²·(1/n + d²/(2(n-1)))")
+  }
+  lp("   The app has the degrees of freedom there, as in Hedges (1981), p. 117.")
+  lp("   vi differs by less than 1/(n-1) in relative size. yi is the same.")
   lp("")
   div_n <- div_n + 1L
 }
