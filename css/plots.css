@@ -184,6 +184,8 @@
   margin: 16px 0;
 }
 #bubblePlots svg {
+  max-width: 100%;
+  height: auto;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);

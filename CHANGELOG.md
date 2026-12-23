@@ -17,7 +17,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - An analysis of an imported CSV file with moderator columns that had the same name apart from upper and lower case, the name of another column
   (such as `yi`), or that came after a column without a name (as R's `write.csv()` writes).
 
+**Plots change for these. Export them again if you used them:**
+- Forest plots: the weights, and the size of the squares.
+- Study tables and forest plots with Mantel-Haenszel or Peto: the weights.
+- Funnel plots: the place of the funnel.
+- GOSH with trim-and-fill on.
+
+The pooled results of these analyses are the same.
+
 ### Changed
+- **Funnel plots** are centred on the pooled estimate, as the help says and as metafor does. The funnel was drawn around no effect. The
+  contour-enhanced plot still has it there, because its bands are about no effect.
+- The squares in the forest plot are squares, with an area in proportion to the weight. They were rectangles of equal height.
+- Funnel, orchard and caterpillar plots count the studies imputed by trim-and-fill apart ("k = 13 + 1 imputed").
 - **Old results are removed** after loading a session, importing a CSV file, discarding the draft, or a run that fails. They used to stay on screen
   and could be exported as if they belonged to the new data. The reason why a run failed is now shown next to Run. Ordinary edits still keep
   the results, marked as out of date.
@@ -25,6 +37,22 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - "Discard draft" also removes scale moderators, and sets the effect type to SMD, as on the first visit (was MD).
 
 ### Fixed
+- **Forest plot:** the weights, and the sizes of the squares, were always those of the fixed-effect model, also in a random-effects plot. They now
+  follow the model shown ("Both": random effects). The study table was right.
+- **Mantel-Haenszel and Peto:** the weights in the forest plot and the study table were inverse-variance weights, not those of the method. The forest
+  plot called the result "random effects" with τ² = 0, and the funnel, orchard, caterpillar and L'Abbé plots lacked the pooled estimate.
+- **GOSH** included the studies imputed by trim-and-fill.
+- **GOSH and permutation test:** after Cancel, or while computing again, the previous result was no longer on screen but still in the reports.
+- The forest plot wrote "p = = .034" or "p = < .001", and the permutation test "p = < .001".
+- **Reports:** the note under the influence plot described another plot, and the one under the L'Abbé plot said that the points are sized by weight
+  (it is by number of participants).
+- **Word:** headings and captions could be on another page than their table or figure, and table rows were split over two pages.
+- **Plot layout:** the title of the caterpillar plot was printed over the heterogeneity; I² and τ² over the last group of the orchard plot; long study
+  names were cut off on the left of the cumulative plot; years on bubble plots had a comma (1,950); and most plots were cut off in a narrow window.
+- **Black & white plots:** groups could get the same line in the caterpillar plot, the groups in the legend of the L'Abbé plot all had the same symbol, and
+  the note under the risk-of-bias plot did not fit. The caterpillar plot now uses the same group colours as the other plots.
+- **SVG export of the funnel plot:** the PEESE line had a colour that programs other than browsers may not understand.
+- **Help:** the texts on the caterpillar and Q-Q plots described things that they don't do.
 - **Sessions:** loading one kept the Multivariate table, and RVE weighting HIER and three-level ML, of the previous data. Settings that a session
   lacks now get their default value.
 - **Moderators used only for scale** (location-scale model): their values were not saved in sessions, their column had no header in CSV files and was
@@ -48,7 +76,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **CSV export** wrote negative numbers as `'-0.2`, so importing the file dropped those studies. Files exported by earlier versions can now be
   imported too.
 - **Mantel-Haenszel and Peto reports:** the pooled estimate was missing from the study table and the forest plot, which were labelled as random
-  effects, and leave-one-out had no differences. The screen was right.
+  effects, and leave-one-out had no differences. The estimates on screen were right.
 - **Moderators named like an internal field:** one named `yi` or `vi` replaced the effect sizes or variances, and one named `cluster` or `group`
   could stop the run. Any name now works.
 - **Multivariate:** the warning "Optimizer did not fully converge" also appeared when the result was right, for example for the Berkey data. It was

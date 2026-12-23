@@ -2515,11 +2515,12 @@ function markStale() {
   inputStaleBadge.textContent = "Results out of date — click Run";
 }
 
-// Cancels a GOSH computation in progress.
+// Cancels a GOSH computation in progress. runGosh() has already removed the previous result.
 function _stopGosh() {
   if (!goshState.worker) return;
   goshState.worker.terminate();
   goshState.worker = null;
+  document.getElementById("goshEmptyState").hidden = false;
   document.getElementById("goshRun").disabled    = false;
   document.getElementById("goshCancel").disabled = true;
   document.getElementById("goshProgress").hidden = true;
@@ -2586,7 +2587,8 @@ function _dropOldGosh(studies, profile) {
 // -----------------------------------------------------------------------------
 function runGosh() {
   // The analysed studies, not the input table: the table may have been edited since the last run.
-  const { studies = [], profile } = appState.reportArgs ?? {};
+  const { studies: shown = [], profile } = appState.reportArgs ?? {};
+  const studies = shown.filter(s => !s.filled);          // not the studies imputed by trim-and-fill
 
   const k = studies.length;
   const elInfo    = document.getElementById("goshInfo");
@@ -2608,11 +2610,12 @@ function runGosh() {
   }
   if (elEmpty) elEmpty.hidden = true;
 
-  // Cancel any running Worker
+  // Cancel any running Worker, and remove the previous result: it is no longer on screen, so it must not be in the reports
   if (goshState.worker) {
     goshState.worker.terminate();
     goshState.worker = null;
   }
+  goshState.result = goshState.profile = goshState.studies = appState.reportArgs.gosh = null;
 
   const yi = studies.map(s => s.yi);
   const vi = studies.map(s => s.vi);
@@ -2659,13 +2662,8 @@ function runGosh() {
   // Cancel button — terminates the Worker and resets the UI
   if (elCancel) {
     elCancel.onclick = () => {
-      if (goshState.worker) {
-        goshState.worker.terminate();
-        goshState.worker = null;
-      }
-      if (elProg)  { elProg.hidden = true; }
-      if (elInfo)  { elInfo.innerHTML = '<p class="gosh-info">Cancelled.</p>'; }
-      resetControls();
+      _stopGosh();
+      if (elInfo) { elInfo.innerHTML = '<p class="gosh-info">Cancelled.</p>'; }
     };
   }
 
@@ -2770,6 +2768,9 @@ function _startPermTest() {
   const elCancel   = document.getElementById("permCancelBtn");
   const elResults  = document.getElementById("permResults");
 
+  // The previous result is no longer on screen, so it must not be in the reports either
+  permState.lastResult = permState.lastReg = null;
+  if (appState.reportArgs) appState.reportArgs.permResult = null;
   if (elResults) elResults.innerHTML = "";
   if (elProgress) elProgress.style.display = "";
   if (elBar) { elBar.value = 0; elBar.max = 100; }

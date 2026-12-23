@@ -127,7 +127,7 @@ export const PLOT_THEMES = {
     colorError:      "var(--color-error)",
     colorWarning:    "var(--color-warning)",
     colorInfo:       "var(--color-info)",
-    colorSuccess:    "var(--color-success, #22aa66)",
+    colorSuccess:    "var(--color-success)",
 
     fontFamily:         "system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif",
     ciStrokeWidth:      1.5,
@@ -308,7 +308,7 @@ export const PLOT_THEMES = {
 
     useBwShapes:          true,
     preserveSignalColors: true,
-    signalColorNote:      "Note: Risk of bias traffic-light colors (green/amber/red) are preserved in monochrome output to maintain compatibility with the Cochrane RoB 2 and ROBINS-I published conventions (Sterne et al., 2019; Sterne et al., 2016).",
+    signalColorNote:      "Traffic-light colours are kept, as in RoB 2 and ROBINS-I.",
   },
 
 };
@@ -320,10 +320,8 @@ export const PLOT_THEME_ORDER = ["default", "cochrane", "jama", "bw"];
 // ---------------------------------------------------------------------------
 // BW shape / dash cycling helpers (used when T.useBwShapes === true)
 // ---------------------------------------------------------------------------
-// Marker shape tokens interpreted by each renderer.  Cycling is by index so
-// group assignment is deterministic: index = hashGroupLabel(label) % length.
-// Using a hash (not iteration order) means adding/removing a group does not
-// reshuffle every other group's marker.
+// Marker shape tokens interpreted by each renderer.  Groups cycle through
+// them in dataset order (a hash of the label gave several groups the same one).
 export const BW_MARKERS = [
   "circle",    // ○  open circle   — most neutral
   "square",    // □  open square
@@ -342,9 +340,3 @@ export const BW_DASHES = [
   "4,4",        // medium dash — additional line if needed
 ];
 
-// Simple djb2-style hash for deterministic marker assignment by group label.
-export function hashGroupLabel(label) {
-  let h = 5381;
-  for (let i = 0; i < label.length; i++) h = ((h << 5) + h) ^ label.charCodeAt(i);
-  return h >>> 0;
-}

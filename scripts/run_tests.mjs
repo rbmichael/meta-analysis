@@ -12,7 +12,7 @@ import { availableParallelism } from "node:os";
 
 // The page tests each need their own process. They run while the tests below do, a few at a time, the slowest first.
 const uiQueue = ["run-ui-settings.mjs 2", "run-ui-settings.mjs 1", "run-ui-sweep.mjs 1 3", "run-ui-sweep.mjs 2 3", "run-ui-sweep.mjs 3 3", "run-ui-settings.mjs 3", "run-ui-sequences.mjs 2",
-  "run-ui-reports.mjs", "run-ui-datasets.mjs", "run-ui-sequences.mjs 1", "run-ui-roundtrips.mjs", "run-ui-numbers.mjs", "run-ui-tests.mjs"].map(line => {
+  "run-ui-reports.mjs", "run-ui-datasets.mjs", "run-ui-sequences.mjs 1", "run-ui-roundtrips.mjs", "run-ui-numbers.mjs", "run-ui-tests.mjs", "run-ui-plots.mjs"].map(line => {
   const [name, ...args] = line.split(" ");
   let done;
   const result = new Promise(r => { done = r; });

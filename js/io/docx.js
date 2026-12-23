@@ -240,7 +240,7 @@ function apaTableDocx(tableNum, subtitle, headers, rows, note) {
   const gridCols = headers.map(() => `<w:gridCol w:w="${colW}"/>`).join("");
 
   const headerRow = `<w:tr>
-  <w:trPr><w:tblHeader/></w:trPr>
+  <w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>
   ${headers.map(h => `<w:tc>
     <w:tcPr><w:tcBorders>
       <w:bottom w:val="single" w:sz="6" w:space="0" w:color="000000"/>
@@ -250,6 +250,7 @@ function apaTableDocx(tableNum, subtitle, headers, rows, note) {
 </w:tr>`;
 
   const bodyRowsXML = rows.map(cells => `<w:tr>
+  <w:trPr><w:cantSplit/></w:trPr>
   ${cells.map(cellXML => `<w:tc><w:p>${cellXML || ""}</w:p></w:tc>`).join("")}
 </w:tr>`).join("\n");
 
@@ -612,32 +613,32 @@ function stylesXML() {
   <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
   <w:style w:type="paragraph" w:styleId="Heading1">
     <w:name w:val="heading 1"/><w:basedOn w:val="Normal"/>
-    <w:pPr><w:spacing w:before="240" w:after="60"/></w:pPr>
+    <w:pPr><w:keepNext/><w:spacing w:before="240" w:after="60"/></w:pPr>
     <w:rPr><w:b/><w:sz w:val="28"/><w:szCs w:val="28"/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="Heading2">
     <w:name w:val="heading 2"/><w:basedOn w:val="Normal"/>
-    <w:pPr><w:spacing w:before="160" w:after="40"/></w:pPr>
+    <w:pPr><w:keepNext/><w:spacing w:before="160" w:after="40"/></w:pPr>
     <w:rPr><w:b/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="APATableTitle">
     <w:name w:val="APA Table Title"/><w:basedOn w:val="Normal"/>
-    <w:pPr><w:spacing w:before="240" w:after="0"/></w:pPr>
+    <w:pPr><w:keepNext/><w:spacing w:before="240" w:after="0"/></w:pPr>
     <w:rPr><w:b/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="APATableSubtitle">
     <w:name w:val="APA Table Subtitle"/><w:basedOn w:val="Normal"/>
-    <w:pPr><w:spacing w:before="0" w:after="60"/></w:pPr>
+    <w:pPr><w:keepNext/><w:spacing w:before="0" w:after="60"/></w:pPr>
     <w:rPr><w:i/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="APAFigureNum">
     <w:name w:val="APA Figure Num"/><w:basedOn w:val="Normal"/>
-    <w:pPr><w:spacing w:before="240" w:after="0"/></w:pPr>
+    <w:pPr><w:keepNext/><w:spacing w:before="240" w:after="0"/></w:pPr>
     <w:rPr><w:b/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="APAFigureTitle">
     <w:name w:val="APA Figure Title"/><w:basedOn w:val="Normal"/>
-    <w:pPr><w:spacing w:before="0" w:after="60"/></w:pPr>
+    <w:pPr><w:keepNext/><w:spacing w:before="0" w:after="60"/></w:pPr>
     <w:rPr><w:i/></w:rPr>
   </w:style>
   <w:style w:type="paragraph" w:styleId="APANote">
@@ -899,7 +900,7 @@ export async function buildDocx(args) {
 
     ...figSection("Influence Plot", "influence",
       `Influence diagnostics for k = ${k} studies`,
-      `Left panel: standardised residuals. Right panel: leave-one-out (LOO) random-effects estimates with ${widthCiLabel}.`),
+      "Each point = one study. Dashed lines = thresholds: hat value 2/k and Cook's distance 4/k."),
 
     ...figSection("BLUPs", "blup",
       `Best linear unbiased predictions (BLUPs) for k = ${k} studies`,
@@ -918,7 +919,7 @@ export async function buildDocx(args) {
 
     ...figSection("L'Abbé Plot", "labbe",
       `L'Abbé plot of event rates for ${profile.label}`,
-      "Each point = one study. Point area proportional to study weight. Applicable to OR, RR, and RD only."),
+      "Each point = one study. Point area proportional to the number of participants. Applicable to OR, RR, and RD only."),
 
     // Cumulative analysis
     ...figSection("Cumulative Forest Plot", "cumForest",

@@ -1165,7 +1165,7 @@ export const HELP = {
            "R's qqline convention). Points highlighted in orange have |z| > 2 and " +
            "are potential outliers. Substantial departure from the line — especially " +
            "heavy tails — suggests the normal random-effects assumption may be violated. " +
-           "Matches qqnorm.rma() in metafor.",
+           "metafor's qqnorm() divides by the standard error of each residual instead, so its points lie slightly further from zero.",
   },
 
   "diag.labbe": {
@@ -1460,7 +1460,7 @@ export const HELP = {
 
   "plot.forest": {
     title: "Forest plot",
-    body:  "Each row shows one study's effect estimate (square, area ∝ weight) " +
+    body:  "Each row shows one study's effect estimate (square, area ∝ weight in the model shown) " +
            "with its confidence interval. The pooled estimate is a diamond spanning its CI. " +
            "A dashed prediction interval is shown when k ≥ 3, indicating where a new " +
            "study's true effect is expected to fall with 95% probability.",
@@ -1505,7 +1505,8 @@ export const HELP = {
     body:  "Studies sorted by effect size with 95% CIs as horizontal lines. " +
            "Useful for spotting extreme studies and checking approximate normality " +
            "of effects — a key assumption of the random-effects model. " +
-           "Studies whose CI excludes the null are colour-coded distinctly.",
+           "The vertical line is the pooled estimate, and the dashed line no effect. " +
+           "Colours show the groups, if there are any.",
   },
 
   "plot.rob": {

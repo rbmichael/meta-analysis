@@ -1,0 +1,152 @@
+// =============================================================================
+// run-ui-plots.mjs — what the plots say, and the GOSH and permutation workers
+//
+//   node js/tests/harness/run-ui-plots.mjs          (also part of run_tests.mjs, as its own process)
+//
+// Weights are compared with metafor's weights() in ui_reference.json. There are no workers in Node, so `Worker` is a
+// stand-in here that runs the real worker files. While `hold` is true it does not answer, as a worker that is still busy.
+// =============================================================================
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+import { $, window, until, choose, fill, addModerator, cell, upload, run, report, download, screenText, htmlText, reportPlots, chk, finish } from "./ui-test-env.mjs";
+
+const { bcg } = JSON.parse(readFileSync(new URL("../ui_reference.json", import.meta.url)));
+const rows = bcg.counts.map((c, i) => [`T${i + 1}`, ...c, "", ""]);
+const texts = id => [...$(id).querySelectorAll("text")].map(t => t.textContent);
+const tick = async id => { $(id).checked = !$(id).checked; $(id).dispatchEvent(new window.Event("change", { bubbles: true })); };
+const near = (a, b, tol = 0.01) => Math.abs(a - b) < tol;
+
+console.log("--- Forest plot: weights ---");
+const weights = svg => [...svg.querySelectorAll("text")].map(t => t.textContent).filter(t => /^[\d.]+%$/.test(t));
+const pct = list => [...list.map(w => `${w.toFixed(1)}%`), "100%"].join(" ");
+const squares = () => [...$("forestPlot").querySelectorAll("rect")].filter(r => r.__data__?.label).map(r => [+r.getAttribute("width"), +r.getAttribute("height")]);
+const show = name => [...$("forestSection").querySelectorAll("button")].find(b => b.textContent.trim() === name).click();
+const checkWeights = async (name, wanted, header) => {
+  chk(`${name}: weights on screen`, weights($("forestPlot")).join(" ") === pct(wanted), weights($("forestPlot")).join(" "));
+  const inReport = weights(reportPlots(await report(), "Forest Plot")[0]).join(" ");
+  chk(`${name}: weights in the report`, inReport === pct(wanted), inReport);
+  chk(`${name}: column header`, texts("forestPlot").includes(header), texts("forestPlot").slice(0, 5).join(" / "));
+  const max = Math.max(...wanted), side = Math.max(...squares().map(s => s[0]));
+  chk(`${name}: squares with an area in proportion to the weight`, squares().every(([w, h], i) => w === h && near(w, Math.max(3, side * Math.sqrt(wanted[i] / max)))), JSON.stringify(squares()));
+};
+fill("OR", rows);
+await run();
+const w = bcg.OR["95"].studies;
+await checkWeights("RE", w.map(s => s[4]), "Weight");
+show("FE");
+await checkWeights("FE", w.map(s => s[5]), "Weight");
+show("Both");
+await checkWeights("Both", w.map(s => s[4]), "RE weight");
+show("RE");
+chk("p has one sign", texts("forestPlot").some(t => /p < \.001$/.test(t)), texts("forestPlot").find(t => t.startsWith("Het")));
+
+for (const [type, method, name] of [["OR", "MH", "Mantel-Haenszel"], ["RR", "MH", "Mantel-Haenszel"], ["RD", "MH", "Mantel-Haenszel"], ["OR", "Peto", "Peto"]]) {
+  fill(type, rows);
+  choose("tauMethod", method);
+  await run();
+  const wanted = bcg.weights[method === "MH" ? type : "Peto"];
+  await checkWeights(`${method} ${type}`, wanted, "Weight");
+  const table = screenText("studyTable");
+  chk(`${method} ${type}: weights in the study table`, table.includes(`${method} Weight`) && wanted.every((v, i) => new RegExp(`T${i + 1} [^%]* ${v.toFixed(1)}%`).test(table)), table);
+  const inReport = htmlText(await report());
+  chk(`${method} ${type}: and in that of the report`, wanted.every((v, i) => new RegExp(`T${i + 1} \\| [^%]*\\] \\| ${v.toFixed(1)}% \\|`).test(inReport)));
+  chk(`${method} ${type}: not called random effects`, texts("forestPlot").includes(`${name} method (fixed effect)`) && !/Random|τ²/.test($("forestPlot").textContent), texts("forestPlot").join(" / "));
+  const line = $("funnelPlot").querySelector(".funnel-pooled");
+  chk(`${method} ${type}: pooled estimate in the funnel plot`, +line.getAttribute("x1") > 60, line.outerHTML);
+}
+choose("tauMethod", "REML");
+
+console.log("--- Other plots ---");                               // trim-and-fill imputes a study for risk ratios
+fill("RR", rows.map((r, i) => i ? r : ["A name that is much too long for the margin of any plot", ...r.slice(1)]).map((r, i) => [...r.slice(0, 5), ["random", "alternate", "systematic"][i % 3], ""]));
+addModerator("year", [1948, 1949, 1960, 1977, 1973, 1953, 1973, 1980, 1968, 1961, 1974, 1969, 1976]);
+await tick("useTrimFill");
+await run();
+document.querySelectorAll(".results-section").forEach(s => { s.open = true; s.dispatchEvent(new window.Event("toggle")); });
+await report();                                                           // also draws the plots of closed panels
+const arms = id => [...$(id).querySelectorAll(".funnel-arm")].map(l => ["x1", "x2"].map(a => +l.getAttribute(a)));
+for (const id of ["funnelPlot", "cumulativeFunnelPlot"]) {
+  const [[a1, left], [a2, right]] = arms(id), pooled = +$(id).querySelector(".funnel-pooled").getAttribute("x1");
+  chk(`${id}: the funnel is about the pooled estimate`, a1 === pooled && a2 === pooled && near((left + right) / 2, pooled) && left >= 60 && right <= 480, `${arms(id)} / ${pooled}`);
+}
+const contour = $("funnelContourToggle") ?? [...document.querySelectorAll("#pubBiasSection button, #pubBiasSection input")].find(b => /contour/i.test(b.id + b.textContent));
+contour.click();
+chk("contour-enhanced: the funnel is about the null, as the bands", near(arms("funnelPlot")[0][0], 270), arms("funnelPlot"));
+contour.click();
+const imputed = +texts("funnelPlot").at(-1).match(/k\D*13 \+ (\d+) imputed/)?.[1];
+chk("imputed studies are counted apart", imputed > 0 && [["orchardPlot", "k = 13"], ["caterpillarPlot", "k = 13"]].every(([id, t]) => $(id).textContent.includes(`${t} + ${imputed} imputed`)), texts("funnelPlot").at(-1));
+const top = [...$("caterpillarPlot").children].filter(e => e.tagName === "text" && +e.getAttribute("y") < 40).map(e => e.getAttribute("y"));
+chk("caterpillar plot: title and heterogeneity on their own lines", top.length === 2 && top[0] !== top[1], top);
+const years = [...$("bubblePlots").querySelectorAll(".tick text")].map(t => t.textContent);
+chk("years without a thousands separator", years.includes("1960") && !years.some(t => t.includes(",")), years.join(" "));
+chk("cumulative plot: long names are cut off", texts("cumulativePlot").some(t => /^A name that.*…$/.test(t)) && !texts("cumulativePlot").some(t => t.endsWith("any plot")));
+const drawn = [...document.querySelectorAll("#outputSection svg")].filter(s => s.childElementCount);
+const unscaled = drawn.filter(s => s.getAttribute("viewBox") !== `0 0 ${s.getAttribute("width")} ${s.getAttribute("height")}`).map(s => s.id);
+chk(`all ${drawn.length} plots can shrink with the window`, drawn.length > 15 && !unscaled.length, unscaled.join(" "));
+const { PLOT_THEMES } = await import("../../plots/plotThemes.js");
+const odd = Object.values(PLOT_THEMES.default).filter(v => /var\(/.test(v) && !/^var\(--[\w-]+\)$/.test(v));
+chk("exported plots can resolve every theme colour", !odd.length, odd.join(" "));
+choose("plotTheme", "bw");
+const dashes = [...$("caterpillarPlot").children].filter(e => e.tagName === "line").map(e => e.getAttribute("stroke-dasharray"));
+chk("black and white: each group has its own line", dashes.length === 3 && new Set(dashes).size === 3, dashes.join(" / "));
+choose("plotTheme", "default");
+
+const word = await download("exportReportDOCX");
+chk("Word: no table row is split over two pages", word.split("<w:tr>").length > 50 && word.split("<w:tr>").slice(1).every(r => r.trimStart().startsWith("<w:trPr><w:cantSplit/>")));
+chk("the notes describe the influence and L'Abbé plots that are shown", [htmlText(await report()), word].every(t => /Cook.s distance 4\/k/.test(t) && t.includes("proportional to the number of participants") && !t.includes("Left panel")));
+
+console.log("--- Workers ---");
+const workers = [];
+let hold = false;
+globalThis.Worker = class {
+  constructor(url) {
+    this.self = { postMessage: data => { if (!this.dead) this.onmessage({ data }); } };
+    vm.runInNewContext(readFileSync(fileURLToPath(url), "utf8").replace(/^\uFEFF/, ""), { self: this.self, Float64Array, Float32Array, Int32Array, Uint8Array, Uint32Array, Set, Map, Math });
+    workers.push(this);
+  }
+  postMessage(data) { this.busy = true; if (!hold) setTimeout(() => { if (!this.dead) this.self.onmessage({ data }); this.busy = false; }, 0); }
+  terminate() { this.dead = true; }
+};
+const shown = id => $(id).style.display !== "none";
+const gosh = async () => { $("goshRun").click(); await until("GOSH", () => shown("goshPlotBlock")); };
+const perm = async () => { $("permRunBtn").click(); await until("permutation test", () => $("permResults").textContent); };
+const goshInReport = async () => (await report()).includes("(GOSH) plot, k = "), permInReport = async () => /\d+ permutations/.test(htmlText(await report()));
+await gosh();
+await perm();
+const byWorker = [$("goshPlot").innerHTML, $("goshInfo").textContent, $("permResults").textContent], used = workers.length, Stand = globalThis.Worker;
+delete globalThis.Worker;
+await gosh();
+await perm();
+const onPage = [$("goshPlot").innerHTML, $("goshInfo").textContent, $("permResults").textContent];
+globalThis.Worker = Stand;
+chk("the workers give the same as the page itself", used === 2 && byWorker.every((v, i) => v === onPage[i]), byWorker.slice(1).join(" / "));
+chk("GOSH leaves out imputed studies", $("goshInfo").textContent.includes("13 studies"), $("goshInfo").textContent);
+chk("permutation p has one sign", /permutation p (<|=) \.\d+/.test(screenText("permResults")), screenText("permResults"));
+chk("both are in the report", await goshInReport() && await permInReport());
+
+const start = () => { hold = true; const n = workers.length; $("goshRun").click(); $("permRunBtn").click(); return workers.slice(n); };
+const idle = () => !shown("goshPlotBlock") && !$("goshRun").disabled && $("goshProgress").hidden && !$("goshEmptyState").hidden && !$("permResults").textContent && shown("permRunBtn") && !shown("permCancelBtn") && !shown("permProgress");
+let busy = start();
+chk("a result that is no longer on screen is not in the report", busy.length === 2 && !(await goshInReport()) && !(await permInReport()));
+$("goshCancel").click(); $("permCancelBtn").click();
+chk("Cancel stops both", busy.every(b => b.dead) && idle() && $("goshInfo").textContent === "Cancelled." && !(await goshInReport()) && !(await permInReport()));
+hold = false;
+await gosh();
+await perm();
+chk("and they can be started again", await goshInReport() && await permInReport());
+
+const session = await download("saveSession");
+busy = start();
+await upload("sessionFile", "session.json", session);
+chk("loading a session stops both", busy.length === 2 && busy.every(b => b.dead) && idle());
+await run();
+busy = start();
+cell(1, 1).value = "7";
+await run();
+chk("so does a run with other data", busy.length === 2 && busy.every(b => b.dead) && idle() && !(await goshInReport()) && !(await permInReport()));
+busy = start();
+for (let i = 1; i <= rows.length; i++) cell(i, 1).value = "";
+await run();
+chk("and a run that fails", busy.length === 2 && busy.every(b => b.dead) && idle() && $("exportReportHTML").disabled);
+
+finish("tests of plots and workers");

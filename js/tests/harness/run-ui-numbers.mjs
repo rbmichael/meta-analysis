@@ -125,7 +125,7 @@ for (const [method, l, name, pooled] of [["MH", "90", "Mantel-Haenszel", "Pooled
   await run();
   const [, est, se, ci] = pooled.split(" | "), onScreen = row("studyTable", `Pooled (${method})`);
   chk(`${method} on screen`, onScreen === `Pooled (${method}) ${est} ${ci.replace(/[[\],]/g, "")} ${se} 100%`, onScreen);
-  await inReports(method, pooled, `Pooled by the ${name} method (fixed effect).`, `Inverse-variance (DL) pooling, not ${name}.`, "FE Weight (%)");
+  await inReports(method, pooled, `Pooled by the ${name} method (fixed effect).`, `Inverse-variance (DL) pooling, not ${name}.`, `${method} Weight (%)`);
   const html = await report(), text = htmlText(html);
   chk(`${method}: no random-effects label or estimator in the report`, !/Pooled \(RE\)|RE Weight|estimated by/.test(text));
   chk(`${method}: leave-one-out difference in the report`, /Trial 1( \*)? \| 0\.478 \|[^+]*\| \+0\.005 \|/.test(text), text.match(/Trial 1( \*)? \| 0\.478.{70}/)?.[0]);

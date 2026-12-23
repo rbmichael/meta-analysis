@@ -125,8 +125,8 @@
 
 import { chiSquareCDF, normalQuantile, modValue } from "../core/utils.js";
 import { Z_95 } from "../core/constants.js";
-import { PLOT_THEMES, ROB_COLORS, BW_DASHES, hashGroupLabel } from "./plotThemes.js";
-import { rcsBasis, validStudies } from "../stats/analysis.js";
+import { PLOT_THEMES, ROB_COLORS, BW_DASHES } from "./plotThemes.js";
+import { rcsBasis, studyWeights, validStudies } from "../stats/analysis.js";
 import { fmt, fmtP_APA } from "../core/format.js";
 import { escapeHTML } from "../core/utils-html.js";
 
@@ -197,6 +197,15 @@ function clearAndSelectSVG(selector) {
 // scales proportionally when CSS sets max-width: 100%.
 function setSvgSize(sel, w, h) {
   return sel.attr("width", w).attr("height", h).attr("viewBox", `0 0 ${w} ${h}`);
+}
+
+// The pooled estimate: random effects, or that of Mantel-Haenszel or Peto, which have no random-effects estimate.
+const pooledOf = m => isFinite(m.RE) ? m.RE : m.FE;
+
+// "k = 13", or "k = 13 + 1 imputed" with trim-and-fill
+function kText(studies) {
+  const imputed = studies.filter(s => s.filled).length;
+  return `k = ${studies.length - imputed}${imputed ? ` + ${imputed} imputed` : ""}`;
 }
 
 // styleAxis(axisG, strokeColor, fillColor [, fontSize [, fontFamily [, lineWidth]]])
@@ -453,7 +462,7 @@ function drawBubbleCurve(g, { xScale, yScale, fitFn, seAt, vcov, crit, isLinear,
 
 // Axes, axis labels, and plot title.
 function drawBubbleDecoration(svg, g, { xScale, yScale, modName, yLabel, titleText, T }) {
-  styleAxis(g.append("g").attr("transform", `translate(0,${BUBBLE_IH})`).call(d3.axisBottom(xScale).ticks(5)), T.border, T.fgMuted, FONT_SIZE.tickLabel);
+  styleAxis(g.append("g").attr("transform", `translate(0,${BUBBLE_IH})`).call(d3.axisBottom(xScale).ticks(5).tickFormat(v => xScale.tickFormat(5)(v).replace(/,/g, ""))), T.border, T.fgMuted, FONT_SIZE.tickLabel);   // 1950, not 1,950
   styleAxis(g.append("g").call(d3.axisLeft(yScale).ticks(5)), T.border, T.fgMuted, FONT_SIZE.tickLabel);
   g.append("text")
     .attr("x", BUBBLE_IW / 2).attr("y", BUBBLE_IH + 42)
@@ -736,10 +745,10 @@ export function drawPartialResidualBubble(studies, reg, mod, container, options 
 // ── Forest plot sub-renderers ────────────────────────────────────────────────
 // All accept a render context: ctx = { svg, x, L, T, profile }
 
-function forestDrawStudyRows(ctx, pageStudies, studies, studyCrit, widthCiLabel, ciMethodLabel, yPos) {
+function forestDrawStudyRows(ctx, pageStudies, studies, studyCrit, widthCiLabel, ciMethodLabel, yPos, weights) {
   const { svg, x, L, T, profile } = ctx;
-  const tooltip = selTooltip();
-  const wMax    = d3.max(studies, d => d.w);
+  const wMax = d3.max(studies, d => weights.get(d));
+  const half = d => Math.max(1.5, 1.3 * L.boxHalf * Math.sqrt(weights.get(d) / wMax));   // half the side: area ∝ weight
 
   svg.selectAll("line.ci")
     .data(pageStudies).enter().append("line")
@@ -753,10 +762,10 @@ function forestDrawStudyRows(ctx, pageStudies, studies, studyCrit, widthCiLabel,
   attachTooltip(
     svg.selectAll("rect")
       .data(pageStudies).enter().append("rect")
-      .attr("x", d => x(d.yi) - Math.sqrt(d.w / wMax) * L.boxHalf * 2)
-      .attr("y", d => yPos.get(d) - L.boxHalf)
-      .attr("width",  d => Math.sqrt(d.w / wMax) * L.boxHalf * 4)
-      .attr("height", L.boxHalf * 2)
+      .attr("x", d => x(d.yi) - half(d))
+      .attr("y", d => yPos.get(d) - half(d))
+      .attr("width",  d => 2 * half(d))
+      .attr("height", d => 2 * half(d))
       .attr("fill",   d => d.filled ? "none"    : T.accent)
       .attr("stroke", d => d.filled ? T.fgMuted : T.accent),
     d => {
@@ -858,12 +867,10 @@ function forestDrawColumnHeaders(ctx, separators, hY) {
 }
 
 function forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m,
-                               showFE, showRE, showBoth, feCiLow, feCiHigh, hY, widthCiLabel) {
+                               showFE, showRE, showBoth, feCiLow, feCiHigh, hY, widthCiLabel, weights) {
   const { svg, L, T, profile } = ctx;
   const efAnnotX     = L.annotX0 + 8;
   const wtAnnotX     = L.totalW - 6;
-  const realStudies  = studies.filter(d => !d.filled);
-  const totalW_annot = d3.sum(realStudies, d => d.w);
 
   // Column headers
   svg.append("text")
@@ -873,7 +880,7 @@ function forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m,
   svg.append("text")
     .attr("x", wtAnnotX).attr("y", hY).attr("text-anchor", "end")
     .style("font-size", L.labelFontSize).style("font-family", T.fontFamily)
-    .attr("fill", T.fgMuted).text("Weight");
+    .attr("fill", T.fgMuted).text(showBoth ? "RE weight" : "Weight");
 
   // Per-study annotation rows (page slice only)
   pageStudies.forEach(d => {
@@ -883,9 +890,7 @@ function forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m,
     const hi  = profile.transform(d.yi + studyCrit * d.se);
     const efStr = fmt(ef);
     const ciStr = `[${fmt(lo)}, ${fmt(hi)}]`;
-    const wPct  = d.filled
-      ? "\u2014"
-      : (isFinite(d.w) && totalW_annot > 0) ? fmt(d.w / totalW_annot * 100, 1) + "%" : "—";
+    const wPct  = !d.filled && isFinite(weights.get(d)) ? fmt(weights.get(d), 1) + "%" : "—";
 
     svg.append("text")
       .attr("x", efAnnotX).attr("y", rowMid)
@@ -899,8 +904,8 @@ function forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m,
       .text(wPct);
   });
 
-  // Pooled annotation rows — effect + CI and "100%" for each visible estimate
-  function annotatePooled(ef, lo, hi, yMid, color) {
+  // Pooled annotation rows — effect + CI, and "100%" for the estimate that the weights belong to
+  function annotatePooled(ef, lo, hi, yMid, color, weight = "100%") {
     const efT   = profile.transform(ef);
     const loT   = profile.transform(lo);
     const hiT   = profile.transform(hi);
@@ -913,10 +918,10 @@ function forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m,
     svg.append("text")
       .attr("x", wtAnnotX).attr("y", yMid + 4).attr("text-anchor", "end")
       .style("font-size", L.annotFontSize).style("font-family", T.fontFamily)
-      .attr("fill", color).text("100%");
+      .attr("fill", color).text(weight);
   }
 
-  if (showFE) annotatePooled(m.FE, feCiLow, feCiHigh, showBoth ? L.feDiamondY : L.diamondY, T.accentFE);
+  if (showFE) annotatePooled(m.FE, feCiLow, feCiHigh, showBoth ? L.feDiamondY : L.diamondY, T.accentFE, showBoth ? "" : "100%");
   if (showRE) annotatePooled(m.RE, m.ciLow, m.ciHigh, L.diamondY, T.accentREAnnot);
 }
 
@@ -954,13 +959,13 @@ function forestDrawHetSummary(ctx, m) {
     .attr("x", L.labelW + L.plotW / 2).attr("y", L.hetY).attr("text-anchor", "middle")
     .style("font-size", L.annotFontSize).style("font-family", T.fontFamily)
     .attr("fill", T.fgMuted);
-  t.append("tspan").text(`Heterogeneity:  τ² = ${fmt(m.tau2)},  `);
+  t.append("tspan").text(`Heterogeneity:  ${m.isMH || m.isPeto ? "" : `τ² = ${fmt(m.tau2)},  `}`);
   t.append("tspan").style("font-style", "italic").text("I");
   t.append("tspan").text(`² = ${isFinite(m.I2) ? fmt(m.I2, 1) + "%" : "—"},  `);
   t.append("tspan").style("font-style", "italic").text("Q");
   t.append("tspan").text(`(df=${isFinite(m.df) ? m.df : "—"}) = ${fmt(m.Q, 2)},  `);
   t.append("tspan").style("font-style", "italic").text("p");
-  t.append("tspan").text(` = ${fmtP_APA(Qp)}`); }
+  t.append("tspan").text(` ${fmtP_APA(Qp)}`); }
 }
 
 export function drawForest(studies, m, options = {}) {
@@ -970,8 +975,9 @@ export function drawForest(studies, m, options = {}) {
   const profile   = options.profile  || { transform: x => x };
 
   const pooledDisplay = options.pooledDisplay || "RE";
-  const showFE   = pooledDisplay === "FE"   || pooledDisplay === "Both";
-  const showRE   = pooledDisplay === "RE"   || pooledDisplay === "Both";
+  const fixedName = m.isMH ? "Mantel-Haenszel" : m.isPeto ? "Peto" : "";     // these have one estimate, given as m.RE
+  const showFE   = !fixedName && (pooledDisplay === "FE" || pooledDisplay === "Both");
+  const showRE   = !!fixedName || pooledDisplay === "RE" || pooledDisplay === "Both";
   const showBoth = showFE && showRE;
 
   const alpha        = options.alpha    ?? 0.05;
@@ -983,9 +989,9 @@ export function drawForest(studies, m, options = {}) {
   // Accessible description with key stats for screen readers
   { const re_t = isFinite(m.RE) ? profile.transform(m.RE) : NaN;
     const desc = [
-      `k = ${studies.length} studies`,
-      isFinite(re_t) ? `RE = ${(+re_t.toFixed(3))} [${(+profile.transform(m.ciLow).toFixed(3))}, ${(+profile.transform(m.ciHigh).toFixed(3))}]` : null,
-      isFinite(m.tau2) ? `τ² = ${m.tau2.toFixed(4)}` : null,
+      `${kText(studies)} studies`,
+      isFinite(re_t) ? `${fixedName || "RE"} = ${(+re_t.toFixed(3))} [${(+profile.transform(m.ciLow).toFixed(3))}, ${(+profile.transform(m.ciHigh).toFixed(3))}]` : null,
+      isFinite(m.tau2) && !fixedName ? `τ² = ${m.tau2.toFixed(4)}` : null,
       isFinite(m.I2)   ? `I² = ${m.I2.toFixed(1)}%`  : null,
     ].filter(Boolean).join("; ");
     svg.append("desc").text(desc); }
@@ -1026,7 +1032,7 @@ export function drawForest(studies, m, options = {}) {
 
   const _charW          = parseFloat(L.labelFontSize) >= 11 ? 6.5 : parseFloat(L.labelFontSize) >= 10 ? 5.9 : 5.3;
   const _charW_bold     = parseFloat(L.labelFontSize) >= 11 ? 7.2 : parseFloat(L.labelFontSize) >= 10 ? 6.5 : 5.8;
-  const _diamondLabelLen = showBoth ? 6 : 14;
+  const _diamondLabelLen = showBoth ? 6 : 15;
   const _maxStudyPx     = studies.reduce((a, d) => Math.max(a, (d.label || "").length * _charW), 0);
   const _maxGroupPx     = studies.reduce((a, d) => Math.max(a, (d.group || "").length * _charW_bold), 0);
   const _maxPx          = Math.min(Math.max(_maxStudyPx, _maxGroupPx, _diamondLabelLen * _charW), 28 * _charW);
@@ -1092,7 +1098,7 @@ export function drawForest(studies, m, options = {}) {
     .attr("x", L.labelW + L.plotW / 2).attr("y", L.headerH / 2 + 5)
     .attr("text-anchor", "middle").attr("fill", T.fgMuted)
     .style("font-size", L.titleFontSize).style("font-family", T.fontFamily)
-    .text(showBoth
+    .text(fixedName ? `${fixedName} method (fixed effect)` : showBoth
       ? `Fixed-effect and Random-effects models (RE: ${ciMethodLabel})`
       : showFE ? "Fixed-effect model" : `Random-effects model (${ciMethodLabel})`);
 
@@ -1105,7 +1111,10 @@ export function drawForest(studies, m, options = {}) {
       .attr("stroke", T.border).attr("stroke-dasharray", T.nullLineDash);
   }
 
-  forestDrawStudyRows(ctx, pageStudies, studies, studyCrit, widthCiLabel, ciMethodLabel, yPos);
+  // Weights in the model shown. All studies, not only this page, so that sizes and percentages agree across pages.
+  const shares  = studyWeights(studies, m, showRE ? "RE" : "FE");
+  const weights = new Map(studies.map((d, i) => [d, shares[i]]));
+  forestDrawStudyRows(ctx, pageStudies, studies, studyCrit, widthCiLabel, ciMethodLabel, yPos, weights);
 
   // ----------- AXIS -----------
   const maxTicks = Math.max(4, Math.floor(L.plotW / 60));
@@ -1138,7 +1147,7 @@ export function drawForest(studies, m, options = {}) {
       .style("font-size", L.annotFontSize).style("font-family", T.fontFamily)
       .attr("fill", T.fgMuted)
       .text(`▼  page ${page + 1} of ${totalPages}, continued  ▼`);
-    svg.attr("height", L.totalH);
+    setSvgSize(svg, L.totalW, L.totalH);
     return { totalPages };
   }
 
@@ -1156,13 +1165,13 @@ export function drawForest(studies, m, options = {}) {
       : ciMethod === "t" ? "t-distribution CI" : "Normal (Wald) CI";
     forestDrawDiamond(ctx, m.RE, m.ciLow, m.ciHigh,
       L.diamondY, T.accent, reDash,
-      showBoth ? "Random" : "Random-effects",
+      fixedName || (showBoth ? "Random" : "Random-effects"),
       reTooltip, L.diamondHH);
   }
 
   const hY = L.headerH / 2 + 5;
   forestDrawColumnHeaders(ctx, separators, hY);
-  forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m, showFE, showRE, showBoth, feCiLow, feCiHigh, hY, widthCiLabel);
+  forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m, showFE, showRE, showBoth, feCiLow, feCiHigh, hY, widthCiLabel, weights);
   forestDrawPredictionInterval(ctx, m, showRE);
   forestDrawHetSummary(ctx, m);
 
@@ -1201,19 +1210,19 @@ function funnelDrawContours(svg, bgColor, BANDS, bandPath, W, H, T) {
   });
 }
 
-function funnelDrawFunnelArms(svg, x, y, seMax, xHalf, borderClr, m, T) {
-  const armRight = Math.min( Z_95 * seMax,  xHalf);
-  const armLeft  = Math.max(-Z_95 * seMax, -xHalf);
+// Dashed lines from (apex, SE = 0) to apex ± 1.96 × SE.
+function funnelDrawArms(svg, x, y, seMax, apex, borderClr) {
+  [-1, 1].forEach(side => svg.append("line")
+    .attr("class", "funnel-arm")
+    .attr("x1", x(apex)).attr("y1", y(0))
+    .attr("x2", x(apex + side * Z_95 * seMax)).attr("y2", y(seMax))
+    .attr("stroke", borderClr).attr("stroke-width", 1).attr("stroke-dasharray", "4,2"));
+}
+
+function funnelDrawPooledLine(svg, x, y, seMax, pooled, T) {
   svg.append("line")
-    .attr("x1", x(0)).attr("y1", y(0))
-    .attr("x2", x(armRight)).attr("y2", y(seMax))
-    .attr("stroke", borderClr).attr("stroke-width", 1).attr("stroke-dasharray", "4,2");
-  svg.append("line")
-    .attr("x1", x(0)).attr("y1", y(0))
-    .attr("x2", x(armLeft)).attr("y2", y(seMax))
-    .attr("stroke", borderClr).attr("stroke-width", 1).attr("stroke-dasharray", "4,2");
-  svg.append("line")
-    .attr("x1", x(m.RE)).attr("x2", x(m.RE))
+    .attr("class", "funnel-pooled")
+    .attr("x1", x(pooled)).attr("x2", x(pooled))
     .attr("y1", y(0)).attr("y2", y(seMax))
     .attr("stroke", T.accent)
     .attr("stroke-dasharray", "4");
@@ -1410,7 +1419,7 @@ function funnelDrawBiasLegend(svg, W, margin, egger, petpeese, contours, T, bgCo
 // drawFunnel(studies, m, egger, profile, options)
 //
 // studies  — study objects with .yi (effect), .se (standard error), .filled flag
-// m        — pooled result object; uses m.RE for the vertical reference line
+// m        — pooled result object; uses its pooled estimate for the funnel and the vertical line
 // egger    — eggerTest() result { intercept, slope, p }; null to suppress line
 // profile  — effect-type profile with .label, .transform, .isLog
 // options  — { contours: false }
@@ -1421,16 +1430,17 @@ function funnelDrawBiasLegend(svg, W, margin, egger, petpeese, contours, T, bgCo
 // ------
 //   500 × 400 px SVG with margin { top:20, right:20, bottom:52, left:60 }.
 //   x-axis: symmetric around null (yi = 0), domain [-xHalf, +xHalf].
-//     xHalf = max(maxStudyEffect × 1.15, seMax × 2.8) — the 2.8 factor keeps
+//     xHalf = max(maxStudyEffect × 1.15, seMax × 2.8, |pooled| + 2 × seMax), which keeps
 //     the ±1.96 funnel arms inside the plot at the widest SE value.
 //   y-axis: SE from seMax (bottom) to 0 (top, inverted).
 //
 // Elements rendered (bottom to top)
 // ----------------------------------
 //   0. [contour mode] White background + four significance bands (outermost first)
-//   1. Funnel triangle  — two dashed lines from null apex (yi=0, SE=0) to
-//                         (±1.96×seMax, seMax), clipped to the x domain.
-//   2. Pooled RE line   — vertical dashed accent line at m.RE.
+//   1. Funnel triangle  — two dashed lines from (pooled estimate, SE=0) to
+//                         (pooled ± 1.96×seMax, seMax), as in metafor's funnel().
+//                         [contour mode] from the null, as the bands.
+//   2. Pooled line      — vertical dashed accent line at the pooled estimate.
 //   3. Study circles    — filled for real studies, hollow for trim-and-fill imputed.
 //   4. Egger line       — red dashed regression line when egger.slope is finite.
 //   5. Axes + labels    — bottom x (effect measure) and left y ("Standard Error").
@@ -1464,9 +1474,11 @@ export function drawFunnel(studies, m, profile, options = {}) {
   if (!isFinite(seMax) || seMax === 0) { drawNoDataPlaceholder(svg, W, H); return; }
 
   // Symmetric x domain centred on the null (yi = 0).
+  const pooled = pooledOf(m);
   const xHalf = Math.max(
     d3.max(studies, d => Math.abs(d.yi)) * 1.15,
-    seMax * 2.8
+    seMax * 2.8,
+    Math.abs(pooled) + 2 * seMax
   );
 
   const x = d3.scaleLinear()
@@ -1552,7 +1564,8 @@ export function drawFunnel(studies, m, profile, options = {}) {
   }
 
   if (contours) funnelDrawContours(svg, bgColor, BANDS, bandPath, W, H, T);
-  funnelDrawFunnelArms(svg, x, y, seMax, xHalf, borderClr, m, T);
+  funnelDrawArms(svg, x, y, seMax, contours ? 0 : pooled, borderClr);   // the contours are about the null
+  funnelDrawPooledLine(svg, x, y, seMax, pooled, T);
   funnelDrawStudies(svg, studies, x, y, dotFill, dotStroke, dotFillImp, dotStrImp);
   // FAT-PET is algebraically identical to Egger (same WLS regression, swapped labels),
   // so draw the Egger line only when FAT-PET is not present.
@@ -1567,7 +1580,7 @@ export function drawFunnel(studies, m, profile, options = {}) {
     .attr("x", margin.left + iW / 2).attr("y", 18)
     .attr("text-anchor", "middle").attr("fill", T.fg)
     .style("font-size", FONT_SIZE.title).style("font-weight", "600")
-    .text(`Funnel plot — k = ${studies.length}`);
+    .text(`Funnel plot — ${kText(studies)}`);
 }
 
 // ================= INFLUENCE PLOT (hat vs Cook's D) =================
@@ -1593,6 +1606,7 @@ export function drawInfluencePlot(influence, options = {}) {
   const margin = { top: 30, right: 20, bottom: 50, left: 60 };
   const W = +svg.attr("width")  || 500;
   const H = +svg.attr("height") || 400;
+  setSvgSize(svg, W, H);
   const iW = W - margin.left - margin.right;
   const iH = H - margin.top  - margin.bottom;
 
@@ -1809,7 +1823,7 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
       .attr("text-anchor", "end")
       .style("font-size", FONT_SIZE.axisLabel)
       .attr("fill", colour)
-      .text(r.addedLabel);
+      .text(truncateLabel(r.addedLabel ?? "", margin.left - 10, 11));
 
     const x1 = isFinite(r.lo_disp)  ? xScale(r.lo_disp)  : null;
     const x2 = isFinite(r.hi_disp)  ? xScale(r.hi_disp)  : null;
@@ -1894,13 +1908,13 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
 // Design
 // ------
 //   Axes are fixed globally (computed from all k studies) so the view is
-//   stable as the slider advances — the funnel triangle never rescales.
+//   stable as the slider advances — the funnel triangle moves but never rescales.
 //
 //   x: symmetric around null (yi = 0), domain [-xHalf, +xHalf]
-//      xHalf = max(maxAbsYi × 1.15, seMax × 2.8) over ALL studies.
+//      xHalf = max(maxAbsYi × 1.15, seMax × 2.8, max|RE| + 2 × seMax) over ALL studies and steps.
 //   y: SE from seMax_global (bottom) to 0 (top, inverted).
 //
-//   Funnel arms: ±1.96 × seMax_global, anchored at null, same as drawFunnel.
+//   Funnel arms: RE of this step ± 1.96 × seMax_global, same as drawFunnel.
 //   RE line:     vertical dashed line at cumResults[stepIdx].RE.
 //   Dots:        studies 0..stepIdx-1 in standard grey; study stepIdx in accent.
 //   Annotation:  "k = n / total · added: label" in top-right corner.
@@ -1937,7 +1951,8 @@ export function drawCumulativeFunnel(cumulativeStudies, cumResults, profile, ste
   const seMax  = d3.max(cumulativeStudies, d => d.se);
   const xHalf  = Math.max(
     d3.max(cumulativeStudies, d => Math.abs(d.yi)) * 1.15,
-    seMax * 2.8
+    seMax * 2.8,
+    (d3.max(cumResults, r => Math.abs(r.RE)) || 0) + 2 * seMax
   );
 
   const x = d3.scaleLinear()
@@ -1951,31 +1966,10 @@ export function drawCumulativeFunnel(cumulativeStudies, cumResults, profile, ste
   const fgColor   = T.fgMuted;
   const borderClr = T.border;
 
-  // ---- Funnel triangle (anchored at null = 0, global seMax) ----
-  const armRight = Math.min( Z_95 * seMax,  xHalf);
-  const armLeft  = Math.max(-Z_95 * seMax, -xHalf);
-
-  svg.append("line")
-    .attr("x1", x(0)).attr("y1", y(0))
-    .attr("x2", x(armRight)).attr("y2", y(seMax))
-    .attr("stroke", borderClr)
-    .attr("stroke-width", 1)
-    .attr("stroke-dasharray", "4,2");
-
-  svg.append("line")
-    .attr("x1", x(0)).attr("y1", y(0))
-    .attr("x2", x(armLeft)).attr("y2", y(seMax))
-    .attr("stroke", borderClr)
-    .attr("stroke-width", 1)
-    .attr("stroke-dasharray", "4,2");
-
-  // ---- Pooled RE line for this step ----
+  // ---- Funnel triangle and pooled line of this step (global seMax) ----
   if (isFinite(cur.RE)) {
-    svg.append("line")
-      .attr("x1", x(cur.RE)).attr("x2", x(cur.RE))
-      .attr("y1", y(0)).attr("y2", y(seMax))
-      .attr("stroke", T.accent)
-      .attr("stroke-dasharray", "4");
+    funnelDrawArms(svg, x, y, seMax, cur.RE, borderClr);
+    funnelDrawPooledLine(svg, x, y, seMax, cur.RE, T);
   }
 
   // ---- Study dots ----
@@ -2093,6 +2087,7 @@ export function drawPCurve(result, options = {}) {
   const margin = { top: 34, right: 24, bottom: 52, left: 56 };
   const W = +svg.attr("width")  || 500;
   const H = +svg.attr("height") || 380;
+  setSvgSize(svg, W, H);
   const iW = W - margin.left - margin.right;
   const iH = H - margin.top  - margin.bottom;
 
@@ -2293,6 +2288,7 @@ export function drawPUniform(result, m, profile, options = {}) {
   const margin = { top: 34, right: 24, bottom: 44, left: 100 };
   const W = +svg.attr("width")  || 500;
   const H = +svg.attr("height") || 170;
+  setSvgSize(svg, W, H);
   const iW = W - margin.left - margin.right;
   const iH = H - margin.top  - margin.bottom;
 
@@ -2438,6 +2434,7 @@ export function drawOrchardPlot(studies, m, profile, options = {}) {
 
   const W = +svg.attr("width")  || 520;
   const H = +svg.attr("height") || 340;
+  setSvgSize(svg, W, H);
 
   if (T.bg && T.bg !== "transparent") {
     svg.insert("rect", ":first-child")
@@ -2454,7 +2451,8 @@ export function drawOrchardPlot(studies, m, profile, options = {}) {
   const leftMargin = hasGroups
     ? Math.max(60, Math.min(150, Math.ceil(allGroups.reduce((m, g) => Math.max(m, g.length), 0) * LABEL_CHAR_PX.regular11) + 14))
     : 30;
-  const margin = { top: 34, right: 20, bottom: 48, left: leftMargin };
+  const margin = { top: 44, right: 20, bottom: 48, left: leftMargin };
+  const pooled = pooledOf(m);
   const iW = W - margin.left - margin.right;
   const iH = H - margin.top  - margin.bottom;
 
@@ -2475,7 +2473,7 @@ export function drawOrchardPlot(studies, m, profile, options = {}) {
   const allYi = studies.map(s => s.yi).filter(isFinite);
   const piLow  = isFinite(m.predLow)  ? m.predLow  : null;
   const piHigh = isFinite(m.predHigh) ? m.predHigh : null;
-  const refs   = [m.RE, m.ciLow, m.ciHigh, ...allYi, 0];
+  const refs   = [pooled, m.ciLow, m.ciHigh, ...allYi, 0];
   if (piLow  != null) refs.push(piLow);
   if (piHigh != null) refs.push(piHigh);
   const xExtent = Math.max(...refs.filter(isFinite).map(Math.abs)) * 1.12 || 1;
@@ -2496,7 +2494,7 @@ export function drawOrchardPlot(studies, m, profile, options = {}) {
     const cy      = laneH * bi + laneH / 2;   // lane centre
     const color   = T.useBwShapes ? T.accent : GROUP_COLORS[bi % GROUP_COLORS.length];
     const dashArr = T.useBwShapes
-      ? BW_DASHES[hashGroupLabel(band) % BW_DASHES.length]
+      ? BW_DASHES[bi % BW_DASHES.length]
       : "none";
     const bStudies = bandStudies[bi];
 
@@ -2545,10 +2543,10 @@ export function drawOrchardPlot(studies, m, profile, options = {}) {
       }
     }
 
-    // RE diamond
-    if (isFinite(m.RE)) {
+    // Diamond at the pooled estimate
+    if (isFinite(pooled)) {
       const S   = drawH * 0.18;
-      const cx  = x(m.RE);
+      const cx  = x(pooled);
       const pts = [[cx, cy - S],[cx + S, cy],[cx, cy + S],[cx - S, cy]]
         .map(p => p.join(",")).join(" ");
       const diamond = g.append("polygon")
@@ -2627,8 +2625,9 @@ export function drawOrchardPlot(studies, m, profile, options = {}) {
   if (isFinite(m.I2))            hetParts.push(`I² = ${m.I2.toFixed(1)}%`);
   if (isFinite(m.tau2) && m.tau2 > 0) hetParts.push(`τ² = ${m.tau2.toFixed(3)}`);
   if (hetParts.length) {
-    const ht = g.append("text")
-      .attr("x", 4).attr("y", iH - 4)
+    const ht = svg.append("text")          // under the title, clear of the bands
+      .attr("x", margin.left + iW / 2).attr("y", 33)
+      .attr("text-anchor", "middle")
       .attr("fill", T.fgMuted)
       .style("font-size", FONT_SIZE.tickLabel);
     hetParts.forEach((part, pi) => {
@@ -2644,7 +2643,7 @@ export function drawOrchardPlot(studies, m, profile, options = {}) {
     .attr("x", margin.left + iW / 2).attr("y", 18)
     .attr("text-anchor", "middle").attr("fill", T.fg)
     .style("font-size", FONT_SIZE.title).style("font-weight", "600")
-    .text(`Orchard plot — k = ${studies.length}`);
+    .text(`Orchard plot — ${kText(studies)}`);
 }
 
 // ================= CATERPILLAR PLOT =================
@@ -2684,7 +2683,7 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
   const leftMargin  = Math.max(50, Math.min(160, Math.ceil(maxStudyLen * LABEL_CHAR_PX.regular10) + 14));
 
   // ---- Group colour palette (computed before margin so legend width is known) ----
-  const allGroups = [...new Set(sorted.map(s => s.group || "").filter(Boolean))];
+  const allGroups = [...new Set(studies.map(s => s.group || "").filter(Boolean))];   // in dataset order, for the same colours as in the other plots
   const hasGroups = allGroups.length > 1;
   const groupColor = grp => {
     if (T.useBwShapes) return T.fg;
@@ -2692,19 +2691,20 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
     return idx >= 0 ? GROUP_COLORS[idx % GROUP_COLORS.length] : T.fgSubtle;
   };
   const groupDash = grp => {
-    if (!T.useBwShapes || !hasGroups) return "none";
-    return BW_DASHES[hashGroupLabel(grp) % BW_DASHES.length];
+    const idx = allGroups.indexOf(grp);
+    return T.useBwShapes && hasGroups && idx >= 0 ? BW_DASHES[idx % BW_DASHES.length] : "none";
   };
   // Right margin: expand to a gutter wide enough for the group legend when needed
   const maxGroupLen = hasGroups ? Math.max(...allGroups.map(g => g.length)) : 0;
   const LEGEND_W    = hasGroups
     ? Math.max(80, Math.min(140, Math.ceil(maxGroupLen * LABEL_CHAR_PX.regular10) + 26))
     : 20;
-  const margin  = { top: 28, right: LEGEND_W, bottom: 38, left: leftMargin };
+  const margin  = { top: 40, right: LEGEND_W, bottom: 38, left: leftMargin };
+  const pooled  = pooledOf(m);
 
   // Height fitted to the studies on this page (no cap needed with pagination)
   const H = margin.top + pk * ROW_H + margin.bottom;
-  svg.attr("height", H);
+  setSvgSize(svg, W, H);
   if (T.bg && T.bg !== "transparent") {
     svg.insert("rect", ":first-child")
       .attr("width", W).attr("height", H).attr("fill", T.bg);
@@ -2720,7 +2720,7 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
   // Individual study CI: yi ± crit * se  (always normal, per forest plot convention)
   const allCiLows  = sorted.map(s => s.yi - crit * (s.se || Math.sqrt(s.vi)));
   const allCiHighs = sorted.map(s => s.yi + crit * (s.se || Math.sqrt(s.vi)));
-  const refs    = [...allCiLows, ...allCiHighs, m.RE, 0].filter(isFinite);
+  const refs    = [...allCiLows, ...allCiHighs, pooled, 0].filter(isFinite);
   const xExtent = Math.max(...refs.map(Math.abs)) * 1.08 || 1;
   const x = d3.scaleLinear().domain([-xExtent, xExtent]).range([0, iW]);
 
@@ -2734,10 +2734,10 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
     .attr("stroke-width", 1)
     .attr("stroke-dasharray", "4,3");
 
-  // ---- RE line (solid, muted) ----
-  if (isFinite(m.RE)) {
+  // ---- Pooled line (solid, muted) ----
+  if (isFinite(pooled)) {
     g.append("line")
-      .attr("x1", x(m.RE)).attr("x2", x(m.RE))
+      .attr("x1", x(pooled)).attr("x2", x(pooled))
       .attr("y1", 0).attr("y2", iH)
       .attr("stroke", T.accent)
       .attr("stroke-width", 1.2)
@@ -2825,12 +2825,13 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
 
   // ---- Heterogeneity + k annotation (top margin, clear of study rows) ----
   const pageNote = totalPages > 1 ? `  ·  page ${page + 1} of ${totalPages}` : "";
-  const hetParts = [`k = ${k}${pageNote}`];
+  const hetParts = [`${kText(sorted)}${pageNote}`];
   if (isFinite(m.I2))                 hetParts.push(`I² = ${m.I2.toFixed(1)}%`);
   if (isFinite(m.tau2) && m.tau2 > 0) hetParts.push(`τ² = ${m.tau2.toFixed(3)}`);
   { const ht = svg.append("text")
-    .attr("x", margin.left + 4)
-    .attr("y", 16)
+    .attr("x", margin.left + iW / 2)
+    .attr("y", 31)                         // under the title
+    .attr("text-anchor", "middle")
     .attr("fill", T.fgMuted)
     .style("font-size", FONT_SIZE.tickLabel);
   hetParts.forEach((part, pi) => {
@@ -2910,7 +2911,7 @@ export function drawBlupPlot(result, profile, options = {}) {
   const margin = { top: 30, right: 24, bottom: 46, left: leftMargin };
 
   const H = margin.top + pk * ROW_H + margin.bottom;
-  svg.attr("height", H);
+  setSvgSize(svg, W, H);
   if (T.bg && T.bg !== "transparent") {
     svg.insert("rect", ":first-child")
       .attr("width", W).attr("height", H).attr("fill", T.bg);
@@ -3095,6 +3096,7 @@ export function drawBaujatPlot(result, profile, options = {}) {
 
   const W = +svg.attr("width")  || 500;
   const H = +svg.attr("height") || 420;
+  setSvgSize(svg, W, H);
   const margin = { top: 30, right: 24, bottom: 58, left: 62 };
   const iW = W - margin.left - margin.right;
   const iH = H - margin.top  - margin.bottom;
@@ -3290,6 +3292,7 @@ export function drawLabbe(studies, m, profile, options = {}) {
 
   const W = +svg.attr("width")  || 500;
   const H = +svg.attr("height") || 420;
+  setSvgSize(svg, W, H);
   const margin = { top: 30, right: 24, bottom: 60, left: 64 };
   const iW = W - margin.left - margin.right;
   const iH = H - margin.top  - margin.bottom;
@@ -3318,7 +3321,7 @@ export function drawLabbe(studies, m, profile, options = {}) {
     .attr("stroke-dasharray", "4,3");
 
   // ---- Pooled-estimate curve ----
-  const reMu = m && isFinite(m.RE) ? m.RE : null;
+  const reMu = m && isFinite(pooledOf(m)) ? pooledOf(m) : null;
   if (reMu !== null && profile) {
     const reDisplay = profile.transform(reMu);
     const nCurve = 120;
@@ -3455,7 +3458,7 @@ export function drawLabbe(studies, m, profile, options = {}) {
         .attr("text-anchor", "end")
         .attr("fill", T.accent)
         .style("font-size", FONT_SIZE.tickLabel)
-        .text(`RE ${typeLabel} = ${(+reDisplay.toFixed(3))}`);
+        .text(`${m.isMH ? "MH" : m.isPeto ? "Peto" : "RE"} ${typeLabel} = ${(+reDisplay.toFixed(3))}`);
       legendY += 18;
     }
   }
@@ -3465,9 +3468,10 @@ export function drawLabbe(studies, m, profile, options = {}) {
       const color = T.useBwShapes ? T.fg : GROUP_COLORS[gi % GROUP_COLORS.length];
       const lx = iW - 4;
       const ly = gi * 16 + legendY;
-      g.append("circle")
-        .attr("cx", lx - 80).attr("cy", ly + 5)
-        .attr("r", 5).attr("fill", color).attr("fill-opacity", 0.65);
+      g.append("path")
+        .attr("transform", `translate(${lx - 80},${ly + 5})`)
+        .attr("d", bwSymbolPath(T.useBwShapes ? gi : 0, 78))      // 78 px²: a circle of radius 5
+        .attr("fill", color).attr("fill-opacity", 0.65);
       g.append("text")
         .attr("x", lx - 72).attr("y", ly + 9)
         .attr("fill", T.fgMuted)
@@ -3760,6 +3764,7 @@ export function drawGoshPlot(result, profile, options = {}) {
 
   const W = +svg.attr("width")  || 520;
   const H = +svg.attr("height") || 420;
+  setSvgSize(svg, W, H);
   const margin = { top: 34, right: 88, bottom: 56, left: 62 };
   const iW = W - margin.left - margin.right;
   const iH = H - margin.top  - margin.bottom;
@@ -4050,6 +4055,7 @@ export function drawProfileLikTau2(result, options = {}) {
   const margin = { ...MARGIN_DENSITY };
   const W  = +svg.attr("width")  || 500;
   const H  = +svg.attr("height") || 380;
+  setSvgSize(svg, W, H);
   const iW = W - margin.left - margin.right;
   const iH = H - margin.top  - margin.bottom;
 
@@ -4239,6 +4245,7 @@ export function drawBayesTauPosterior(result, options = {}) {
   const margin = { ...MARGIN_DENSITY };
   const W  = +svg.attr("width")  || 500;
   const H  = +svg.attr("height") || 340;
+  setSvgSize(svg, W, H);
   const iW = W - margin.left - margin.right;
   const iH = H - margin.top  - margin.bottom;
 
@@ -4383,6 +4390,7 @@ export function drawBayesMuPosterior(result, options = {}) {
   const margin = { ...MARGIN_DENSITY };
   const W  = +svg.attr("width")  || 500;
   const H  = +svg.attr("height") || 340;
+  setSvgSize(svg, W, H);
   const iW = W - margin.left - margin.right;
   const iH = H - margin.top  - margin.bottom;
 
@@ -4543,6 +4551,7 @@ export function drawQQPlot(stdResiduals, labels, options = {}) {
 
   const W = +svg.attr("width")  || 420;
   const H = +svg.attr("height") || 380;
+  setSvgSize(svg, W, H);
   const margin = { top: 30, right: 24, bottom: 56, left: 62 };
   const iW = W - margin.left - margin.right;
   const iH = H - margin.top  - margin.bottom;
@@ -4702,6 +4711,7 @@ export function drawRadialPlot(studies, m, profile, options = {}) {
 
   const W = +svg.attr("width")  || 500;
   const H = +svg.attr("height") || 400;
+  setSvgSize(svg, W, H);
   const margin = { top: 30, right: 80, bottom: 54, left: 60 };
   const iW = W - margin.left - margin.right;
   const iH = H - margin.top  - margin.bottom;

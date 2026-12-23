@@ -76,7 +76,9 @@ multivariate <- function(level) {
 out <- list(
   source  = paste0("metafor ", packageVersion("metafor"), ", metadat ", packageVersion("metadat"), ", bayesmeta ", packageVersion("bayesmeta"), ", R ", getRversion()),
   bcg     = list(counts = counts, ablat = bcg$ablat, alloc = bcg$alloc, OR = by_level(function(l) pooled(or$yi, or$vi, l)), RR = by_level(function(l) pooled(rr$yi, rr$vi, l)),
-                 bayes = bayes(or$yi, or$vi), regression = by_level(regression)),
+                 bayes = bayes(or$yi, or$vi), regression = by_level(regression),
+                 weights = c(lapply(c(OR = "OR", RR = "RR", RD = "RD"), function(m) unname(weights(rma.mh(measure = m, ai = tpos, bi = tneg, ci = cpos, di = cneg, data = bcg)))),
+                             list(Peto = unname(weights(rma.peto(ai = tpos, bi = tneg, ci = cpos, di = cneg, data = bcg)))))),
   normand = list(rows = with(dat.normand1999, rows(m1i, sd1i, n1i, m2i, sd2i, n2i)), MD = by_level(function(l) pooled(no$yi, no$vi, l, "knha"))),
   konstantopoulos = list(rows = rows(ko$yi, ko$vi, ko$district), clustered = by_level(clustered)),
   berkey  = list(rows = rows(be$trial, as.character(be$outcome), be$yi, be$vi, be$x), multivariate = by_level(multivariate)))

@@ -8,6 +8,7 @@
 // -------
 //   metaMH(studies, type, alpha)   — Mantel-Haenszel fixed-effects pooling
 //   metaPeto(studies, alpha)       — Peto one-step log-OR estimator
+//   studyWeights(studies, m, model) — share of each study in a pooled estimate, for any method
 //
 // Dependencies: utils.js, constants.js, regression.js (heterogeneityCIs).
 // The regression.js import is circular (regression → analysis → binary → regression)
@@ -150,10 +151,25 @@ export function metaMH(studies, type, alpha = 0.05) {
     Q, df, I2,
     predLow: NaN, predHigh: NaN,
     stat, pval, crit: mhCrit, dist: "z",
-    isMH: true, k,
+    isMH: true, type, k,
   };
 }
 
+
+// The weight of each study in the pooled estimate of m, in %, as metafor's weights(). m is a result of meta(), metaMH() or
+// metaPeto(). model: "RE" or "FE"; Mantel-Haenszel and Peto have weights of their own. The weights of the real studies add
+// up to 100; imputed (trim-and-fill) studies are not in the estimate, so theirs only says how large to draw them.
+export function studyWeights(studies, m, model = "RE") {
+  const tau2 = model === "RE" && isFinite(m.tau2) ? m.tau2 : 0;
+  const raw = studies.map(s => {
+    if (!m.isMH && !m.isPeto) return 1 / (s.vi + tau2);
+    const { a, b, c, d } = s, n1 = a + b, n2 = c + d, N = n1 + n2;
+    if (m.isPeto) return N > 1 ? n1 * n2 * (a + c) * (b + d) / (N * N * (N - 1)) : 0;
+    return N === 0 ? 0 : (m.type === "OR" ? b * c : m.type === "RR" ? c * n1 : n1 * n2) / N;
+  });
+  const total = raw.reduce((sum, w, i) => studies[i].filled ? sum : sum + w, 0);
+  return raw.map(w => w / total * 100);
+}
 
 // ================= PETO OR =================
 // One-step Peto log-OR estimator for 2×2 OR data only.

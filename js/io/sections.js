@@ -10,6 +10,7 @@ import { fmt, fmtCI_APA, fmtP_APA } from "../core/format.js";
 import { normalQuantile } from "../core/utils.js";
 import { Z_95 } from "../core/constants.js";
 import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
+import { studyWeights } from "../stats/binary.js";
 
 // ---------------------------------------------------------------------------
 // cellRich — renderer-agnostic run parser
@@ -443,11 +444,9 @@ export function forestNote({ m, method, forestOptions }, ciLabel, widthCiLabel) 
 export function studyTableData(args) {
   const { studies, m, profile, ciLevel = "95" } = args;
   const widthCiLabel = ciLevel + "% CI";
-  const tau2      = isFinite(m.tau2) ? m.tau2 : 0;
-  const real      = studies.filter(d => !d.filled);
-  const totalW    = real.reduce((s, d) => s + 1 / (d.vi + tau2), 0);
-  const showFEcol = !m.isMH && !m.isPeto;     // Mantel-Haenszel and Peto: fixed-effect weights only
-  const totalWfe  = showFEcol ? real.reduce((s, d) => s + 1 / d.vi, 0) : 0;
+  const showFEcol = !m.isMH && !m.isPeto;     // Mantel-Haenszel and Peto have one set of weights
+  const weights   = studyWeights(studies, m);
+  const weightsFE = studyWeights(studies, m, "FE");
 
   const zCrit = normalQuantile(0.5 + ciLevel / 200);
 
@@ -460,13 +459,12 @@ export function studyTableData(args) {
   const pooledLo = profile.transform(m.ciLow);
   const pooledHi = profile.transform(m.ciHigh);
 
-  const headers = [`Study`, `Effect size (${profile.label})`, seLabel, widthCiLabel, showFEcol ? "RE Weight (%)" : "FE Weight (%)"];
+  const headers = [`Study`, `Effect size (${profile.label})`, seLabel, widthCiLabel, `${showFEcol ? "RE" : m.isMH ? "MH" : "Peto"} Weight (%)`];
   if (showFEcol) headers.push("FE Weight (%)");
 
-  const rows = studies.map(d => {
-    const wi    = 1 / (d.vi + tau2);
-    const pct   = d.filled ? null : wi / totalW * 100;
-    const pctFE = (showFEcol && !d.filled) ? (1 / d.vi) / totalWfe * 100 : null;
+  const rows = studies.map((d, i) => {
+    const pct   = d.filled ? null : weights[i];
+    const pctFE = d.filled ? null : weightsFE[i];
     const ef    = profile.transform(d.yi);
     const lo    = profile.transform(d.yi - zCrit * d.se);
     const hi    = profile.transform(d.yi + zCrit * d.se);
@@ -479,7 +477,7 @@ export function studyTableData(args) {
   const pooledRow = [`Pooled (${m.isMH ? "MH" : m.isPeto ? "Peto" : "RE"})`, fmtV(pooledEf), fmtV(showFEcol ? m.seRE : m.seFE), fmtCI_APA(pooledLo, pooledHi), "100%"];
   if (showFEcol) pooledRow.push("100%");
 
-  const weightNote = showFEcol ? "RE and FE weights shown." : "FE weights shown.";
+  const weightNote = showFEcol ? "RE and FE weights shown." : `${m.isMH ? "Mantel-Haenszel" : "Peto"} weights shown.`;
   const note = `Effect size = ${profile.label}. SE = standard error. CI = confidence interval. ${weightNote}`
     + (studies.some(d => d.filled) ? " Trim-and-fill imputed rows are included." : "");
 
