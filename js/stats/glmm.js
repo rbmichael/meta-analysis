@@ -15,18 +15,19 @@
 //
 // Exports
 // -------
-//   glmm(studies, type, ciMethod, alpha)   the fields of meta(), and isGLMM, k, kLeftOut
-//   glmmLogLik(studies, type, mu, tau2)    log-likelihood relative to the saturated model (each study at its own estimate)
+//   glmm(studies, type, ciMethod, alpha)        the fields of meta(), and isGLMM, type, k, kLeftOut
+//   glmmSubset(studies, type, ciMethod, alpha)  the same for a part of the studies: a subgroup, leave-one-out, a cumulative step
+//   glmmLogLik(studies, type, mu, tau2)         log-likelihood relative to the saturated model (each study at its own estimate)
 //
 // Numerical choices and the comparison with metafor: docs/benchmark-data.md, section "GLMM".
 //
-// Dependencies: utils.js, constants.js, quadrature.js, analysis.js (validStudies; circular, but only called inside functions).
+// Dependencies: utils.js, constants.js, quadrature.js, analysis.js (validStudies, meta; circular, but only called inside functions).
 // =============================================================================
 
 import { tCritical, normalCDF, normalQuantile, tCDF, chiSquareQuantile, sum } from "../core/utils.js";
 import { MIN_VAR } from "../core/constants.js";
 import { GH30_X, GH30_W, GL20_X, GL20_W } from "../core/quadrature.js";
-import { validStudies } from "./analysis.js";
+import { meta, validStudies } from "./analysis.js";
 
 const TAU_MAX = 100;                                  // end of the search for τ
 const MAX_ITER = 100;
@@ -141,6 +142,21 @@ const MODELS = {
   PLO: { counts: ["x", "n"], study: s => binomial(s.x, s.n, 0), infinite: "no events in any study, or only events" },
   IR:  { counts: ["x"], study: s => poisson(s.x, s.t), infinite: "no events in any study" },
 };
+
+// ================= MEMO =================
+// Results are kept as long as their studies exist (so study objects must not be changed after compute()): the result of glmm() per studies array, as in
+// meta(), and under that per set of studies, whatever their order. Leave-one-out, cumulative analysis and subgroups have subsets in common, and
+// the screen and each report ask for them again; each is fitted once. The likelihood of a study, which can hold a long table, is shared by all of them.
+const _cache = new WeakMap();
+function memo(owner, key, make) {
+  let m = _cache.get(owner);
+  if (!m) _cache.set(owner, m = new Map());
+  if (!m.has(key)) m.set(key, make());
+  return m.get(key);
+}
+let _ids = 0;
+const studyId = s => memo(s, "id", () => ++_ids);
+const likelihood = (s, type) => memo(s, type, () => MODELS[type].study(s));      // null: no information
 
 // ================= INTEGRAL OVER THE TRUE EFFECT =================
 // Adds log ∫ P(counts | μ + τz) φ(z) dz of one study and its derivatives to `total`. With l the study's log-likelihood and the
@@ -313,16 +329,28 @@ function area(study, se) {
   return total / Math.sqrt(2 * Math.PI);
 }
 
-function fit(studies, type) {
-  const model = MODELS[type];
-  if (!model) return { error: `A GLMM is only available for OR, IRR, PLO and IR (got "${type}").`, k: 0, kLeftOut: 0 };
+// The studies with information about the effect (`used`), always in the same order, and the number of other valid ones; or { error }.
+// `key` identifies this set of studies.
+function select(studies, type) {
+  const model = MODELS[type], none = { used: [], kLeftOut: 0 };
+  if (!model) return { error: `A GLMM is only available for OR, IRR, PLO and IR (got "${type}").`, ...none };
   const valid = validStudies(studies);
-  if (valid.some(s => model.counts.some(c => !Number.isFinite(s[c])))) return { error: `A GLMM requires the raw counts (${model.counts.join(", ")}).`, k: 0, kLeftOut: 0 };
-  if (valid.some(s => model.counts.some(c => !Number.isInteger(s[c])))) return { error: `A GLMM requires whole numbers of events and people (${model.counts.join(", ")}).`, k: 0, kLeftOut: 0 };
-  const all = valid.map(model.study), fits = all.filter(f => f), used = valid.filter((_, i) => all[i]);
-  const n = { k: fits.length, kLeftOut: valid.length - fits.length };
-  if (n.k < 2) return { error: "A GLMM requires at least 2 studies with information about the effect.", ...n };
-  if (fits[0].end && fits.every(f => f.end === fits[0].end)) return { error: `The estimate is infinite (${model.infinite}).`, ...n };
+  if (valid.some(s => model.counts.some(c => !Number.isFinite(s[c])))) return { error: `A GLMM requires the raw counts (${model.counts.join(", ")}).`, ...none };
+  if (valid.some(s => model.counts.some(c => !Number.isInteger(s[c])))) return { error: `A GLMM requires whole numbers of events and people (${model.counts.join(", ")}).`, ...none };
+  const ids = new Map(valid.map(s => [s, studyId(s)]));
+  const used = valid.filter(s => likelihood(s, type)).sort((a, b) => ids.get(a) - ids.get(b));
+  return { used, kLeftOut: valid.length - used.length, key: `${type}::${used.map(s => ids.get(s))}` };
+}
+
+function fit({ error, used, key }, type) {
+  if (error) return { error };
+  if (used.length < 2) return { error: "A GLMM requires at least 2 studies with information about the effect." };
+  return memo(used[0], key, () => maximise(used, type));
+}
+
+function maximise(used, type) {
+  const fits = used.map(s => likelihood(s, type)), k = fits.length;
+  if (fits[0].end && fits.every(f => f.end === fits[0].end)) return { error: `The estimate is infinite (${MODELS[type].infinite}).` };
 
   // The grid starts well below the smallest standard error of a study, because maxima can be as close together as that
   const own = [0, 0, 0], ses = fits.map(f => { f.at(f.home, own); return 1 / Math.sqrt(-own[2]); });
@@ -335,13 +363,13 @@ function fit(studies, type) {
   const search = overTau((tau, near, exact) =>
     bestMu(fits, tau, near ? near.mu - near.mt / near.mm * (tau - near.tau) : start, exact ? 1e-9 : 1e-4), grid,
     tau => sum(areas.map(a => Math.log(Math.min(1, a / tau)))));
-  if (!search.best || ![search.best.mu, search.best.ll, search.best.mm].every(Number.isFinite)) return { error: "The likelihood could not be maximised: the numbers are too extreme.", ...n };
+  if (!search.best || ![search.best.mu, search.best.ll, search.best.mm].every(Number.isFinite)) return { error: "The likelihood could not be maximised: the numbers are too extreme." };
   // If every count is at an end of its range, the likelihood tends to a constant when μ = cτ and τ → ∞: Φ(c) for each study at the upper end and
   // Φ(−c) at the lower end. Its highest value over c > 0 (side 1) or c < 0 (side −1); −∞ if a study is not at an end
-  const high = fits.filter(f => f.end > 0).length, low = n.k - high;
-  const farthest = side => fits.some(f => !f.end) ? -Infinity : side * (high - low) > 0 ? xlogx(high, n.k) + xlogx(low, n.k) : n.k * Math.log(0.5);
+  const high = fits.filter(f => f.end > 0).length, low = k - high;
+  const farthest = side => fits.some(f => !f.end) ? -Infinity : side * (high - low) > 0 ? xlogx(high, k) + xlogx(low, k) : k * Math.log(0.5);
   if (Math.max(farthest(-1), farthest(1)) > search.best.ll + NOISE) Object.assign(search, { best: search.points[search.points.length - 1], edge: true });
-  return { fits, used, farthest, ...n, ...search, zero: search.points[0] };
+  return { fits, farthest, ...search, zero: search.points[0] };
 }
 
 // ================= PROFILE LIKELIHOOD INTERVALS =================
@@ -378,15 +406,6 @@ function profileMu(f, se, cut, side) {
 }
 
 // ================= POOLING =================
-// Memo per studies array, as in meta(): the fit once per type, the result once per type, CI method and level.
-const _cache = new WeakMap();
-function memo(studies, key, make) {
-  let m = _cache.get(studies);
-  if (!m) _cache.set(studies, m = new Map());
-  if (!m.has(key)) m.set(key, make());
-  return m.get(key);
-}
-
 /**
  * Pool studies with a GLMM, by maximum likelihood.
  * @param {object[]} studies  - from compute(): the raw counts, yi and vi
@@ -394,54 +413,71 @@ function memo(studies, key, make) {
  * @param {string} [ciMethod] - "normal", "t" (k − 1 df) or "PL" (profile likelihood; the test stays Wald, as in meta())
  * @param {number} [alpha]
  * @returns {object} The fields of meta(). FE and seFE: the same likelihood with τ² = 0. Q: likelihood ratio test against the saturated model.
- *   tauCI: profile likelihood, whatever the CI method; I2CI and H2CI follow from it. Also isGLMM; k: number of studies used;
+ *   tauCI: profile likelihood, whatever the CI method; I2CI and H2CI follow from it. Also isGLMM; type; k: number of studies used;
  *   kLeftOut: valid studies without information, such as no events in either group. There are no study weights.
  *   convergence.converged is false if τ ran to the end of the search range (reason "tau_range": the numbers then have no meaning) or if
  *   there is no SE ("no_se"). On error: { error, …NaN fields }.
  */
 export function glmm(studies, type, ciMethod = "normal", alpha = 0.05) {
-  return memo(studies, `${type}::${ciMethod}::${alpha}`, () => {
-    const f = memo(studies, type, () => fit(studies, type));
+  const level = `${ciMethod}::${+alpha.toFixed(12)}`;      // the reports have 1 − 95/100, which is not exactly 0.05
+  return memo(studies, `${type}::${level}`, () => {
+    const chosen = select(studies, type), f = fit(chosen, type), n = { k: chosen.used.length, kLeftOut: chosen.kLeftOut };
     const error = f.error ?? (["normal", "t", "PL"].includes(ciMethod) ? null : `This confidence interval method is not available with a GLMM (got "${ciMethod}").`);
-    if (error) return {
-      error, FE: NaN, seFE: NaN, RE: NaN, seRE: NaN, tau2: NaN, tau2Boundary: false, convergence: null, Q: NaN, df: NaN, I2: NaN,
-      tauCI: [NaN, NaN], I2CI: [NaN, NaN], H2CI: [NaN, NaN], predLow: NaN, predHigh: NaN, ciLow: NaN, ciHigh: NaN,
-      crit: NaN, stat: NaN, pval: NaN, dist: null, isGLMM: true, k: f.k, kLeftOut: f.kLeftOut,
-    };
-
-    const { best, zero, k, kLeftOut } = f, df = k - 1, RE = best.mu, tau2 = best.tau ** 2;
-    // From the Hessian over μ and τ; if τ² = 0, from the information about μ alone
-    const variance = best.tau === 0 ? -1 / best.mm : -best.tt / (best.mm * best.tt - best.mt * best.mt);
-    const seRE = best.curve < 0 || best.tau === 0 ? Math.sqrt(variance) : NaN;
-
-    const stat = RE / seRE, isT = ciMethod === "t";
-    const crit = isT ? tCritical(df, alpha) : normalQuantile(1 - alpha / 2);
-    const pval = isT ? 2 * tCDF(-Math.abs(stat), df) : 2 * (1 - normalCDF(Math.abs(stat)));
-    const cut = best.ll - chiSquareQuantile(1 - alpha, 1) / 2;
-    const [ciLow, ciHigh] = ciMethod === "PL" ? (seRE > 0 ? [-1, 1].map(side => profileMu(f, seRE, cut, side)) : [NaN, NaN]) : [RE - crit * seRE, RE + crit * seRE];
-    const predCrit = k < 3 ? NaN : ciMethod === "normal" ? crit : tCritical(df, alpha);       // as in meta()
-    const predHalf = predCrit * Math.sqrt(seRE * seRE + tau2);
-
-    // Typical variance of the studies used, as in meta()
-    const w = f.used.map(s => 1 / Math.max(s.vi, MIN_VAR)), W = sum(w), c = W - sum(w.map(x => x * x)) / W;
-    const typical = c > 0 ? df / c : df / W;
-    const toI2 = t => t === Infinity ? 100 : 100 * t / (t + typical), toH2 = t => t / typical + 1;
-    const tauCI = profileTau2(f, cut);
-
-    return {
-      FE: zero.mu, seFE: 1 / Math.sqrt(-zero.mm),
-      RE, seRE, tau2, tau2Boundary: tau2 === 0,
-      convergence: { converged: !f.edge && seRE > 0, iters: NaN, maxIters: NaN, reason: f.edge ? "tau_range" : seRE > 0 ? null : "no_se", source: "GLMM" },
-      Q: Math.max(0, -2 * zero.ll), df, I2: toI2(tau2),
-      tauCI, I2CI: tauCI.map(toI2), H2CI: tauCI.map(toH2),
-      predLow: RE - predHalf, predHigh: RE + predHalf, ciLow, ciHigh,
-      crit, stat, pval, dist: isT ? "t" : "z",
-      isGLMM: true, k, kLeftOut,
-    };
+    if (error) return noEstimate(error, type, n);
+    return { ...memo(chosen.used[0], `${chosen.key}::${level}`, () => pool(f, chosen.used, type, ciMethod, alpha)), ...n };
   });
 }
 
+const noEstimate = (error, type, n) => ({
+  error, FE: NaN, seFE: NaN, RE: NaN, seRE: NaN, tau2: NaN, tau2Boundary: false, convergence: null, Q: NaN, df: NaN, I2: NaN,
+  tauCI: [NaN, NaN], I2CI: [NaN, NaN], H2CI: [NaN, NaN], predLow: NaN, predHigh: NaN, ciLow: NaN, ciHigh: NaN,
+  crit: NaN, stat: NaN, pval: NaN, dist: null, isGLMM: true, type, ...n,
+});
+
+function pool(f, used, type, ciMethod, alpha) {
+  const { best, zero } = f, df = used.length - 1, RE = best.mu, tau2 = best.tau ** 2;
+  // From the Hessian over μ and τ; if τ² = 0, from the information about μ alone
+  const variance = best.tau === 0 ? -1 / best.mm : -best.tt / (best.mm * best.tt - best.mt * best.mt);
+  const seRE = best.curve < 0 || best.tau === 0 ? Math.sqrt(variance) : NaN;
+
+  const stat = RE / seRE, isT = ciMethod === "t";
+  const crit = isT ? tCritical(df, alpha) : normalQuantile(1 - alpha / 2);
+  const pval = isT ? 2 * tCDF(-Math.abs(stat), df) : 2 * (1 - normalCDF(Math.abs(stat)));
+  const cut = best.ll - chiSquareQuantile(1 - alpha, 1) / 2;
+  const [ciLow, ciHigh] = ciMethod === "PL" ? (seRE > 0 ? [-1, 1].map(side => profileMu(f, seRE, cut, side)) : [NaN, NaN]) : [RE - crit * seRE, RE + crit * seRE];
+  const predCrit = used.length < 3 ? NaN : ciMethod === "normal" ? crit : tCritical(df, alpha);       // as in meta()
+  const predHalf = predCrit * Math.sqrt(seRE * seRE + tau2);
+
+  // Typical variance of the studies used, as in meta()
+  const w = used.map(s => 1 / Math.max(s.vi, MIN_VAR)), W = sum(w), c = W - sum(w.map(x => x * x)) / W;
+  const typical = c > 0 ? df / c : df / W;
+  const toI2 = t => t === Infinity ? 100 : 100 * t / (t + typical), toH2 = t => t / typical + 1;
+  const tauCI = profileTau2(f, cut);
+
+  return {
+    FE: zero.mu, seFE: 1 / Math.sqrt(-zero.mm),
+    RE, seRE, tau2, tau2Boundary: tau2 === 0,
+    convergence: { converged: !f.edge && seRE > 0, iters: NaN, maxIters: NaN, reason: f.edge ? "tau_range" : seRE > 0 ? null : "no_se", source: "GLMM" },
+    Q: Math.max(0, -2 * zero.ll), df, I2: toI2(tau2),
+    tauCI, I2CI: tauCI.map(toI2), H2CI: tauCI.map(toH2),
+    predLow: RE - predHalf, predHigh: RE + predHalf, ciLow, ciHigh,
+    crit, stat, pval, dist: isT ? "t" : "z",
+    isGLMM: true, type,
+  };
+}
+
+/**
+ * glmm() for a part of the studies: a subgroup, all but one, or a cumulative step. Differences:
+ *   one study with information: its own estimate, as meta() gives for one study (with the continuity correction, if it has one)
+ *   the search did not converge: { error, …NaN fields }, because numbers in a table have no room for that warning
+ */
+export function glmmSubset(studies, type, ciMethod = "normal", alpha = 0.05) {
+  const m = glmm(studies, type, ciMethod, alpha), n = { k: m.k, kLeftOut: m.kLeftOut };
+  if (m.k === 1) return { ...meta(select(studies, type).used, "ML", ciMethod, alpha), isGLMM: true, type, ...n };
+  return m.error || m.convergence.converged ? m : noEstimate("The model did not converge.", type, n);
+}
+
 export function glmmLogLik(studies, type, mu, tau2) {
-  const f = memo(studies, type, () => fit(studies, type));
+  const f = fit(select(studies, type), type);
   return f.error ? NaN : evaluate(f.fits, mu, Math.sqrt(tau2)).ll;
 }

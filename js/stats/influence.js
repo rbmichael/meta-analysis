@@ -6,7 +6,7 @@
 // =============================================================================
 
 // Circular imports — safe: these are only called inside function bodies.
-import { meta, tau2_REML, validStudies } from "./analysis.js";
+import { meta, glmmSubset, tau2_REML, validStudies } from "./analysis.js";
 import { normalCDF, normalQuantile, tCDF, tCritical } from "../core/utils.js";
 import { MIN_VAR, REML_TOL } from "../core/constants.js";
 
@@ -328,8 +328,9 @@ export function influenceDiagnostics(studies, method="DL", ciMethod="normal", al
 // Parameters:
 //   studies   — array already sorted into the desired accumulation order;
 //               each entry must have { yi, vi, label } set (post-compute).
-//   method    — τ² estimator passed through to meta()
-//   ciMethod  — CI method passed through to meta()
+//   method    — τ² estimator passed through to meta(), or "GLMM"
+//   ciMethod  — CI method passed through to meta() or the GLMM
+//   type      — effect type, needed for "GLMM" only
 //
 // Sort responsibility: this function does NOT sort. The caller (ui.js,
 //   runAnalysis) sorts a copy of the studies array before calling here,
@@ -342,12 +343,16 @@ export function influenceDiagnostics(studies, method="DL", ciMethod="normal", al
 //
 // Note: for k = 1, meta() returns τ² = 0 and uses a normal CI with
 // crit = 1.96, matching the behaviour of a single-study analysis.
-export function cumulativeMeta(studies, method = "DL", ciMethod = "normal", alpha = 0.05) {
+//
+// With a GLMM, k counts the studies used: adding a study without information repeats the
+// previous result. All numbers are NaN as long as no study has information, and for a step without an estimate.
+export function cumulativeMeta(studies, method = "DL", ciMethod = "normal", alpha = 0.05, type = null) {
   return studies.map((s, idx) => {
     const prefix = studies.slice(0, idx + 1);
-    const m = meta(prefix, method, ciMethod, alpha);
+    const isGLMM = method === "GLMM";
+    const m = isGLMM ? glmmSubset(prefix, type, ciMethod, alpha) : meta(prefix, method, ciMethod, alpha);
     return {
-      k:          idx + 1,
+      k:          isGLMM ? m.k : idx + 1,
       addedLabel: s.label ?? `Study ${idx + 1}`,
       RE:         m.RE,
       seRE:       m.seRE,
@@ -370,8 +375,12 @@ export function cumulativeMeta(studies, method = "DL", ciMethod = "normal", alph
 //   where `significant` reflects whether the leave-one-out result is
 //   statistically significant at p < 0.05.  The rendering layer can compare
 //   this against `full.pval < 0.05` to flag significance changes.
+//
+// With method "GLMM" each row is a GLMM too. The effect type is opts.type, or that of precomputedFull. A row without an estimate has NaN for all
+// numbers, and `significant` as in the full set, so that it is not flagged as a change.
 export function leaveOneOut(studies, method = "DL", ciMethod = "normal", precomputedFull = null, opts = {}) {
   const alpha = opts.alpha ?? 0.05;
+  if (method === "GLMM") return leaveOneOutGLMM(studies, opts.type ?? precomputedFull?.type, ciMethod, alpha);
   const full = precomputedFull ?? meta(studies, method, ciMethod, alpha);
   if (studies.length < 3) return { full, rows: [] };
   const n = studies.length;
@@ -445,6 +454,24 @@ export function leaveOneOut(studies, method = "DL", ciMethod = "normal", precomp
   });
 
   return { full, rows };
+}
+
+function leaveOneOutGLMM(studies, type, ciMethod, alpha) {
+  const full = glmmSubset(studies, type, ciMethod, alpha);
+  if (full.k < 3) return { full, rows: [] };           // as in leaveOneOut(), counting the studies used
+  return { full, rows: studies.map((omitted, i) => {
+    const m = glmmSubset(studies.filter((_, j) => j !== i), type, ciMethod, alpha);
+    return {
+      label:       omitted.label ?? `Study ${i + 1}`,
+      estimate:    m.RE,
+      lb:          m.ciLow,
+      ub:          m.ciHigh,
+      tau2:        m.tau2,
+      i2:          m.I2,
+      pval:        m.pval,
+      significant: (isNaN(m.pval) ? full.pval : m.pval) < 0.05,
+    };
+  }) };
 }
 
 // ================= ESTIMATOR COMPARISON =================

@@ -189,7 +189,8 @@ const _ITER_STD  = 200;
 // Dispatch table for τ² estimators.
 // Uniform signature: (s, t0) => result, where t0 is the warm-start τ² (or null).
 // Closed-form estimators accept t0 for signature uniformity but do not forward it.
-// DL is the default fallback (TAU2_FN[method] ?? TAU2_FN.DL).
+// DL is the default fallback (TAU2_FN[method] ?? TAU2_FN.DL), which the inverse-variance analyses
+// that go with Mantel-Haenszel and Peto ("MH", "Peto") rely on. "GLMM" is an error in meta().
 // EBLUP is an alias for REML — see legacy estimator notes in benchmark-data.md.
 const TAU2_FN = {
   // ---- closed-form (t0 accepted, not forwarded) ----
@@ -228,6 +229,13 @@ export function meta(studies, method="DL", ciMethod="normal", alpha=0.05, tau2In
   const _cacheKey = `${method}::${ciMethod}::${alpha}`;
   let _byMethod = _metaCache.get(studies);
   if (_byMethod?.has(_cacheKey)) return _byMethod.get(_cacheKey);
+
+  // Not an estimator of τ²: without this it would fall back to DL
+  if (method === "GLMM") return {
+    error: "meta() pools by inverse variance: use glmm() for a GLMM.",
+    FE: NaN, seFE: NaN, RE: NaN, seRE: NaN, tau2: NaN, tau2Boundary: false, convergence: null, Q: NaN, df: NaN, I2: NaN,
+    tauCI: [NaN, NaN], I2CI: [NaN, NaN], H2CI: [NaN, NaN], predLow: NaN, predHigh: NaN, ciLow: NaN, ciHigh: NaN, crit: NaN, stat: NaN, pval: NaN, dist: null,
+  };
 
   const valid = validStudies(studies);
   const studies0 = studies;                              // original reference — preserved for cache keying

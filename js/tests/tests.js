@@ -6471,6 +6471,70 @@ export function runTests() {
     // So large that rounding errors matter: l″ and the variance of l′ nearly cancel. From R: binomial likelihood, integrated with integrate(), optim()
     const huge = fit("PLO", plo([14211, 326, 361110763, 1144940, 94, 28909224], [37501, 398, 473196023, 1147834, 15053704, 40452220]));
     gchk("hundreds of millions of events: μ", huge.RE, -0.4826737, 1e-5); gchk("  SE", huge.seRE, 2.2535055, 1e-5); gchk("  τ²", huge.tau2, 30.4650503, 1e-5);
+
+    // --- Subsets: groups, leave-one-out, cumulative. Ordinary ones are compared with R in crosscheck-glmm.mjs ---
+    const rowsOf = (type, ...groups) => groups.flatMap(([group, list]) => list.map((r, i) => ({ label: `${group}${i + 1}`, group, ...compute(r, type) })));
+    const GROUPS = [["A", few.slice(0, 2)], ["B", few.slice(2)], ["none", or([0, 30, 0, 40], [0, 55, 0, 50])], ["one", or([9, 61, 4, 66], [0, 20, 0, 25])]];
+    const some = rowsOf("OR", ...GROUPS), sub = subgroupAnalysis(some, "GLMM", "normal", 0.05, "OR"), { A: gA, B: gB, none: gNone, one: gOne } = sub.groups;
+    // From rma.glmm(measure = "OR", model = "CM.EL", method = "EE"): QE.LRT of all studies, of A and of B; the sum of the last two is also
+    // QE.LRT with the group as moderator. p from pchisq().
+    gchk("subgroups: Q total", sub.Qtotal, 21.8574517346, 1e-6); gchk("  Q within", sub.Qwithin, 8.25611063558 + 11.1642464576, 1e-6);
+    gchk("  Q between", sub.Qbetween, 2.43709464145, 1e-6); gchk("  p, 2 df: the group without information does not count", sub.p, 0.295659353329, 1e-7);
+    gTrue("  k, df and G count what is used", sub.k === 6 && sub.kLeftOut === 3 && sub.df === 2 && sub.G === 3 && [gA, gB, gNone, gOne].map(x => `${x.k}+${x.kLeftOut}`).join() === "2+0,3+0,0+2,1+1");
+    gTrue("  group without information: no numbers", [gNone.y, gNone.se, gNone.ci.lb, gNone.ci.ub, gNone.tau2, gNone.I2].every(Number.isNaN));
+    gchk("  group with one study used: its own estimate (escalc)", gOne.y, 0.889711094069, 1e-9); gchk("  SE", gOne.se, 0.626622748458, 1e-9); gTrue("  τ² = 0", gOne.tau2 === 0 && gOne.I2 === 0);
+    const same = (x, y) => Object.keys({ ...x, ...y }).every(f => typeof x[f] === "object" && x[f] ? same(x[f], y[f]) : Object.is(x[f], y[f]));
+    const without = subgroupAnalysis(some.filter(s => s.group !== "none"), "GLMM", "normal", 0.05, "OR");
+    gTrue("  the rest is as without that group", ["Qtotal", "Qwithin", "Qbetween", "p", "df", "G", "k"].every(f => without[f] === sub[f]) && same(without.groups.B, gB));
+    const only = subgroupAnalysis(some.filter(s => s.group === "A" || s.group === "none"), "GLMM", "normal", 0.05, "OR");
+    gTrue("  one group with information: no Q between", only.G === 1 && only.df === 0 && Number.isNaN(only.Qbetween) && Number.isNaN(only.p) && only.groups.A.y === gA.y);
+    for (const [what, type, rows] of [["an infinite estimate", "OR", rowsOf("OR", GROUPS[0], GROUPS[1], ["bad", or([0, 40, 3, 40], [0, 30, 2, 30])])],
+      ["no convergence", "PLO", rowsOf("PLO", ["A", plo([3, 9, 2], [40, 60, 50])], ["bad", plo([0, 10, 0, 12], [12, 10, 9, 12])])]]) {
+      const o = subgroupAnalysis(rows, "GLMM", "normal", 0.05, type), { bad } = o.groups;
+      gTrue(`subgroups: a group with ${what} has no numbers, and there is no Q between`, [bad.y, bad.se, bad.ci.lb, bad.ci.ub, bad.tau2, bad.I2, o.Qbetween, o.p].every(Number.isNaN) && bad.k > 1 && isFinite(o.groups.A.y) && isFinite(o.Qtotal));
+    }
+
+    const labelled = GROUPS[0][1].concat(GROUPS[1][1]).map((r, i) => ({ label: `S${i + 1}`, ...compute(r, "OR") })), zero = i => ({ label: `zero ${i}`, ...compute({ a: 0, b: 25, c: 0, d: 30 }, "OR") });
+    const mixed = [zero(1), ...labelled.slice(0, 2), zero(2), ...labelled.slice(2)];
+    for (const ci of ["normal", "PL"]) {
+      const all = glmm(labelled, "OR", ci), l = leaveOneOut(mixed, "GLMM", ci, glmm(mixed, "OR", ci)), plain = leaveOneOut(labelled, "GLMM", ci, null, { type: "OR" });
+      gTrue(`leave-one-out, ${ci}: row order and labels`, l.rows.map(r => r.label).join() === "zero 1,S1,S2,zero 2,S3,S4,S5");
+      gTrue("  leaving out a study without information changes nothing", [0, 3].every(i => l.rows[i].estimate === all.RE && l.rows[i].lb === all.ciLow && l.rows[i].ub === all.ciHigh && l.rows[i].tau2 === all.tau2 && l.rows[i].i2 === all.I2 && l.rows[i].pval === all.pval));
+      gTrue("  the other rows are as without those studies", l.full.k === 5 && l.full.kLeftOut === 2 && [1, 2, 4, 5, 6].every((i, j) => same(l.rows[i], plain.rows[j])));
+      const c = cumulativeMeta(mixed, "GLMM", ci, 0.05, "OR"), own = meta([labelled[0]], "ML", ci);
+      gTrue(`cumulative, ${ci}: k counts the studies used`, c.map(r => r.k).join() === "0,1,2,2,3,4,5" && c.map(r => r.addedLabel).join() === mixed.map(s => s.label).join());
+      gTrue("  no numbers before the first study with information, then its own estimate", ["RE", "seRE", "ciLow", "ciHigh", "tau2", "I2"].every(f => Number.isNaN(c[0][f])) && c[1].RE === own.RE && c[1].seRE === own.seRE && c[1].ciLow === own.ciLow && c[1].tau2 === 0);
+      gTrue("  a study without information repeats the last result", same({ ...c[2], addedLabel: "" }, { ...c[3], addedLabel: "" }));
+      gTrue("  the last step is the full result", c[6].RE === all.RE && c[6].seRE === all.seRE && c[6].ciLow === all.ciLow && c[6].tau2 === all.tau2 && c[6].I2 === all.I2);
+    }
+    const lone = leaveOneOut(or([5, 40, 9, 41], [0, 30, 8, 25], [0, 50, 6, 45]).map(r => compute(r, "OR")), "GLMM", "normal", null, { type: "OR" });
+    gTrue("leave-one-out: a row without an estimate has no numbers, and is not a change in significance", lone.full.RE < 0 && ["estimate", "lb", "ub", "tau2", "i2", "pval"].every(f => Number.isNaN(lone.rows[0][f])) && lone.rows[0].significant === (lone.full.pval < 0.05));
+    gTrue("leave-one-out: fewer than 3 studies used: no rows", leaveOneOut([zero(1), ...labelled.slice(0, 2)], "GLMM", "normal", null, { type: "OR" }).rows.length === 0);
+
+    // --- "GLMM" where a τ² estimator is expected: an error, not DL ---
+    const x = { ...labelled[0] }, reg = [...labelled, x].map((s, i) => ({ ...s, year: (i * 5) % 7 })), mods = [{ key: "year", type: "continuous" }];
+    gTrue("meta(), robustMeta(), meta-regression and permutation test", [meta(labelled, "GLMM"), robustMeta(labelled.map((s, i) => ({ ...s, cluster: `c${i >> 1}` })), "GLMM", "normal"), metaRegression(reg, mods, "GLMM"),
+      permTestSync({ yi: [1, 2, 3, 4], vi: [1, 1, 1, 1], Xf: [[1, 1], [1, 2], [1, 4], [1, 3]], QM_obs: 1, nPerm: 5, method: "GLMM" })].every(r => typeof r.error === "string" && !isFinite(r.RE) && !isFinite(r.tau2)));
+    gTrue("subsets without the effect type: no numbers", [cumulativeMeta(labelled, "GLMM")[4].RE, leaveOneOut(labelled, "GLMM").full.RE, subgroupAnalysis(some, "GLMM").groups.A.y].every(Number.isNaN));
+
+    // --- The whole analysis: GLMM or inverse variance with ML, nothing in between ---
+    const opts = { alpha: 0.05, useTF: true, useTFAdjusted: true, tfEstimator: "L0", isMHorPeto: false, hasClusters: true, rveRho: 0.8, rveMode: "corr", modSpec: [{ key: "year", type: "continuous", transform: "linear" }], scaleModSpec: [],
+      interactionSpec: [], cumulativeOrder: "precision_desc", selModeVal: "mle", selWeightFn: "step", selSides: 1, selCuts: [0.025, 1], bayesMu0: 0, bayesSigmaMu: 1, bayesSigmaTau: 0.5 };
+    const data = some.map((s, i) => ({ ...s, year: (i * 5) % 7, cluster: `c${i >> 1}` }));
+    for (const ciMethod of ["normal", "t", "PL"]) {
+      const r = runAnalysisHeadless(data, "OR", { ...opts, method: "GLMM", ciMethod }), ml = runAnalysisHeadless(data, "OR", { ...opts, method: "ML", ciMethod, hasClusters: false }), args = buildReportArgs(r);
+      gTrue(`run, ${ciMethod}: GLMM for the pooled result, subgroups and cumulative analysis`, r.m.isGLMM && r.m.type === "OR" && r.m.RE === glmm(data, "OR", ciMethod).RE && r.subgroup.isGLMM && r.subgroup.groups.A.y === glmm(data.slice(0, 2), "OR", ciMethod).RE && r.cumResults[8].RE === r.m.RE && r.cumResults[8].k === 6);
+      gTrue("  inverse variance with ML for the rest", r.ivMethod === "ML" && same(r.mIV, meta(data, "ML", ciMethod)) && args.mIV === r.mIV && args.ivMethod === "ML"
+        && same(r.influence, influenceDiagnostics(data, "ML", ciMethod)) && same(r.tes, tesTest(data, meta(data, "ML"))) && same(r.reg, metaRegression(data, opts.modSpec, "ML", ciMethod))
+        && ["baujatResult", "qqResiduals"].every(f => same(r[f], ml[f])));
+      gTrue("  bias tests, selection model, p-curve: as with ML", ["egger", "begg", "petpeese", "fsn", "waap", "pcurve", "puniform", "harbord", "peters", "deeks", "ruecker", "rueckerTau2", "hc", "selResult"].every(f => same(r[f], ml[f])));
+      gTrue("  off: trim-and-fill, cluster-robust, RVE, three-level, Bayesian, BLUPs, τ² profile", r.tf.length === 0 && r.all.length === 9 && r.m.isClustered === undefined && [r.mAdjusted, r.rveResult, r.threeLevelResult, r.bayesResult, r.sensitivityRows, r.blupResult, r.profileLikResult].every(v => v === null));
+      gTrue("  options: isGLMM only with this method", r.opts.isGLMM === true && ml.opts.isGLMM === false && ml.ivMethod === null && ml.mIV === null);
+    }
+    const plain = { ...opts, modSpec: [], ciMethod: "normal", alpha: 0.1 }, r90 = runAnalysisHeadless(data, "OR", { ...plain, method: "GLMM" }), ml90 = runAnalysisHeadless(data, "OR", { ...plain, method: "ML", hasClusters: false });
+    gTrue("run without moderators, 90%: selection model as with ML", !!r90.selResult && isFinite(r90.selResult.mu) && same(r90.selResult, ml90.selResult));
+    gTrue("  the level reaches every part", same(r90.mIV, meta(data, "ML", "normal", 0.1)) && same(r90.influence, ml90.influence) && r90.m.crit < 1.65 && r90.subgroup.groups.A.ci.lb === glmm(data.slice(0, 2), "OR", "normal", 0.1).ciLow && r90.cumResults[8].ciLow === r90.m.ciLow);
+    gTrue("run without an estimate: error", typeof runAnalysisHeadless(rowsOf("OR", ["bad", or([0, 40, 3, 40], [0, 30, 2, 30])]), "OR", { ...opts, method: "GLMM", ciMethod: "normal" }).m.error === "string");
   }
   console.log(glmmPass ? "\n✅ ALL GLMM TESTS PASSED" : "\n❌ SOME GLMM TESTS FAILED");
 

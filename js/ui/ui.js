@@ -898,7 +898,7 @@ document.getElementById("cumulativeOrder").addEventListener("change", () => {
   else if (order === "precision_asc")  sorted.sort((a, b) => b.vi - a.vi);
   else if (order === "effect_asc")     sorted.sort((a, b) => a.yi - b.yi);
   else if (order === "effect_desc")    sorted.sort((a, b) => b.yi - a.yi);
-  const cumResults = cumulativeMeta(sorted, cumForestPlot.method, cumForestPlot.ciMethod, cumForestPlot.alpha);
+  const cumResults = cumulativeMeta(sorted, cumForestPlot.method, cumForestPlot.ciMethod, cumForestPlot.alpha, cumForestPlot.type);
   cumForestPlot.args.results = cumResults;
   cumForestPlot.page = 0;
   cumFunnelPlot.studies = sorted;
@@ -2192,6 +2192,7 @@ const cumForestPlot = {
   method:   null,
   ciMethod: null,
   alpha:    null,
+  type:     null,
 };
 
 const funnelPlot = {
@@ -3381,6 +3382,7 @@ function _renderForestAndBubbles(ctx) {
   cumForestPlot.method        = method;
   cumForestPlot.ciMethod      = ciMethod;
   cumForestPlot.alpha         = alpha;
+  cumForestPlot.type          = type;
   appState.reportArgs.cumForestOptions = { results: cumResults, order: cumulativeOrder, profile, pageSize: cumForestPageSize, currentPage: 0, alpha, ciLabel };
 
   cumFunnelPlot.studies = cumulativeStudies;

@@ -3235,10 +3235,25 @@ the log-likelihood is concave in μ, so each piece of the region in (μ, τ) con
 For OR the sum over all possible tables is taken in steps of half its SD if that SD is above 60, which is exact to 13 digits for a smooth bell shape. The time then does not
 depend on the counts. Measured in Node, the fit and the extra time for the profile interval of μ: about 25 + 45 ms for BCG (OR, k = 13), 40 + 40 ms for the infarctions in `dat.nissen2007` (OR, k = 42), 5 + 10 ms for the IRR of `dat.nielweise2008`, and 70 + 150 ms for 5 studies with 1e8 people per arm (OR).
 
+### Subgroups, leave-one-out and cumulative analysis
+
+Each subset is fitted with its own GLMM (`glmmSubset()`), so with its own τ². k and the df count only the studies used.
+
+- **Q between** = Q total − ΣQ within, all likelihood ratio tests, with df = number of groups with information − 1. It is the likelihood ratio test for the group as a
+  moderator in a model with τ² = 0: `rma.glmm(..., mods = ~ group, method = "EE")` gives ΣQ within as `QE.LRT`.
+- **One study with information** in a group or cumulative step: its own estimate and SE, from yᵢ and vᵢ (so with the continuity correction, if it has one), τ² = 0 and Q = 0, as with the other methods.
+- **No study with information:** no numbers. Such a group has k = 0 and does not count in the df, because its studies are not in Q total either.
+- **No estimate** (infinite, or not converged) for a group with 2 or more studies used: no numbers for that group, and no Q between.
+- **Leave-one-out** needs 3 studies used. Leaving out a study without information gives the full result, and a cumulative step that adds one repeats the previous result.
+
+Everything else in a run that needs an estimator of τ² uses inverse variance with ML, on all studies, also those that the GLMM leaves out: influence diagnostics, Baujat,
+meta-regression, TES. `meta()`, `metaRegression()` and the permutation test give an error for method "GLMM"; for other unknown names `meta()` falls back to DL, which the
+analyses that go with Mantel-Haenszel and Peto rely on.
+
 ### Comparison with R
 
 `scripts/crosscheck_glmm.R` writes `js/tests/crosscheck_glmm.json`: 62 datasets and 27 subsets of them (subgroups, or one study left out), each fitted by metafor and by an independent maximisation of the same
-likelihood in R (`ml`). `js/tests/harness/crosscheck-glmm.mjs` (part of `run-crosscheck.mjs`) compares the app with both. Largest differences:
+likelihood in R (`ml`). `js/tests/harness/crosscheck-glmm.mjs` (part of `run-crosscheck.mjs`) compares the app with both, and the 27 subsets also with the rows of `subgroupAnalysis()`, `leaveOneOut()` and `cumulativeMeta()`. Largest differences:
 
 | | OR | IRR | PLO | IR | tolerance |
 |---|---|---|---|---|---|

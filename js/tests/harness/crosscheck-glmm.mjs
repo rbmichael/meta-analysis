@@ -14,7 +14,7 @@
 //             integration over a grid in R with its own densities, independent of metafor, lme4 and the app.
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { compute, glmm, glmmLogLik } from "../../stats/analysis.js";
+import { compute, glmm, glmmLogLik, subgroupAnalysis, leaveOneOut, cumulativeMeta } from "../../stats/analysis.js";
 
 const EXACT = {                                       // [lower limit of μ, upper limit of τ²]
   "PLO zeros and all": [-3.457894, 35.60325], "OR zero cells in one arm": [null, 41.95072],
@@ -53,6 +53,58 @@ function compareFit(chk, name, type, s, f) {
   if (f.ee.use === "metafor") { chk(`${name} μ with τ² = 0, metafor`, z.FE, f.ee.metafor.est, 1e-4, 1); chk(`${name} SE with τ² = 0, metafor`, z.seFE, f.ee.metafor.se, 1e-3, f.ee.metafor.se); }
 }
 
+// The rows of subgroupAnalysis(), leaveOneOut() and cumulativeMeta() against the same fits. `row`: { k, est, se, lo, hi, tau2, I2 }, undefined if it has no such field
+const CI = { z: "normal", t: "t" };
+function compareRow(chk, name, test, row, f) {
+  for (const source of f.use === "ml" ? ["ml"] : ["ml", "metafor"]) {
+    const r = f[source], tol = TOL[source], at = `${name}, ${test}, ${source}:`;
+    chk(`${at} μ`, row.est, r.est, tol.est, 1); chk(`${at} τ²`, row.tau2, r.tau2, tol.tau2, Math.max(r.tau2, tol.tau2abs / tol.tau2)); chk(`${at} I²`, row.I2, r.I2, tol.I2, 1);
+    chk(`${at} lower`, row.lo, r[test].lo, tol.limit, 1); chk(`${at} upper`, row.hi, r[test].hi, tol.limit, 1);
+    if (row.se !== undefined) chk(`${at} SE`, row.se, r.se, tol.se, r.se);
+  }
+  if (row.k !== undefined) chk(`${name} k`, row.k, f.k, 0);
+}
+const cumulativeRow = c => ({ k: c.k, est: c.RE, se: c.seRE, lo: c.ciLow, hi: c.ciHigh, tau2: c.tau2, I2: c.I2 });
+// p of Q between: pchisq(Q, 1, lower.tail = FALSE) in R, with Q from `Qml`
+const P_BETWEEN = { OR: 0.79413403354, PLO: 0.165497949142 };
+
+// The same fit with a 90% interval for μ: est ± qnorm(.95)·SE, both from R
+const at90 = f => Object.fromEntries(Object.entries(f).map(([key, r]) => [key, (key === "ml" || key === "metafor") && !r.error ? { ...r, z: { lo: r.est - 1.64485362695147 * r.se, hi: r.est + 1.64485362695147 * r.se } } : r]));
+
+function compareSubsets(chk, S) {
+  const all = studies(S.data, S.type).map((s, i) => ({ ...s, label: `study ${i + 1}`, group: S.group?.[i] }));
+  const S90 = { ...S, all: at90(S.all), parts: S.parts.map(at90) };
+  for (const [test, alpha, ref] of [["z", 0.05, S], ["t", 0.05, S], ["z", 0.1, S90]]) compareSubsetsAt(chk, ref, all, test, alpha);
+}
+function compareSubsetsAt(chk, S, all, test, alpha) {
+  const cumulative = order => cumulativeMeta(order, "GLMM", CI[test], alpha, S.type).map(cumulativeRow);
+  if (S.analysis === "subgroup") {
+    const o = subgroupAnalysis(all, "GLMM", CI[test], alpha, S.type), within = S.parts.reduce((q, p) => q + p.Qml, 0);
+    for (const p of S.parts) { const g = o.groups[p.group]; compareRow(chk, p.group, test, { k: g.k, est: g.y, se: g.se, lo: g.ci.lb, hi: g.ci.ub, tau2: g.tau2, I2: g.I2 }, p); chk(`${p.group} left out`, g.kLeftOut, p.kGiven - p.k, 0); }
+    chk("Q total", o.Qtotal, S.all.Qml, 1e-8, S.all.Qml); chk("Q within", o.Qwithin, within, 1e-8, within); chk("Q between", o.Qbetween, S.all.Qml - within, 1e-7, 1);
+    chk("Q between, metafor", o.Qbetween, S.all.Q - S.parts.reduce((q, p) => q + p.Q, 0), 1e-5, 1);
+    chk("k", o.k, S.all.k, 0); chk("G", o.G, S.parts.length, 0); chk("df", o.df, S.parts.length - 1, 0); chk("p", o.p, P_BETWEEN[S.type], 1e-7, 1);
+    // Cumulative, one group first: the step that completes it is that group, and the last step all studies
+    for (const p of S.parts) {
+      const first = all.filter(s => s.group === p.group), c = cumulative([...first, ...all.filter(s => s.group !== p.group)]);
+      compareRow(chk, `cumulative, ${p.group} complete`, test, c[first.length - 1], p); compareRow(chk, "cumulative, last step", test, c[all.length - 1], S.all);
+    }
+  } else {
+    const o = leaveOneOut(all, "GLMM", CI[test], null, { type: S.type, alpha });
+    chk("full set", o.full.RE, S.all.ml.est, TOL.ml.est, 1); chk("rows", o.rows.length, S.parts.length, 0);
+    S.parts.forEach((p, i) => {
+      const r = o.rows[i];
+      compareRow(chk, r.label === `study ${p.omit}` ? r.label : "wrong label", test, { est: r.estimate, lo: r.lb, hi: r.ub, tau2: r.tau2, I2: r.i2 }, p);
+      if (alpha === 0.05) chk(`${r.label}, ${test}: significant`, Number(r.significant), Number(p.ml[test].lo * p.ml[test].hi > 0), 0);
+    });
+    // Cumulative with one study last: the step before it is leave-one-out
+    for (const p of [S.parts[0], S.parts[S.parts.length - 1]]) {
+      const c = cumulative([...all.filter((_, i) => i !== p.omit - 1), all[p.omit - 1]]);
+      compareRow(chk, `cumulative, all but ${p.omit}`, test, c[all.length - 2], p); compareRow(chk, "cumulative, last step", test, c[all.length - 1], S.all);
+    }
+  }
+}
+
 export function crosscheckGLMM(group, log) {
   const ref = JSON.parse(readFileSync(new URL("../crosscheck_glmm.json", import.meta.url), "utf8"));
   log(`--- Generalized linear mixed models (metafor ${ref.meta.metafor}, lme4 ${ref.meta.lme4}) ---`);
@@ -75,4 +127,5 @@ export function crosscheckGLMM(group, log) {
     compareFit(chk, "all", S.type, studies(S.data, S.type), S.all);
     for (const p of S.parts) compareFit(chk, `${p.group ?? `without ${p.omit}`}`, S.type, studies(S.data, S.type, i => p.group ? S.group[i] === p.group : i !== p.omit - 1), p);
   });
+  for (const S of ref.subsets) group(`${S.type}, ${S.name}: ${S.analysis === "subgroup" ? "subgroupAnalysis()" : "leaveOneOut()"} and cumulativeMeta()`, chk => compareSubsets(chk, S));
 }
