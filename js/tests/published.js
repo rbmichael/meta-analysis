@@ -167,7 +167,7 @@ export const PUBLISHED = [
       "R0 added": "9", "R0 z": "0.31", "R0 r": "0.30", "R0 lower": "0.23", "R0 upper": "0.37",
     },
     differs: { "TES chi2": { printed: "6.22", key: "tes" } },
-    note: "metafor gives 6.21 too; cause unknown",
+    note: "metafor gives 6.21 too; rounding the expected count to 6.71 gives 6.22",
   },
   {
     id: "power_posing", covers: "p-curve",

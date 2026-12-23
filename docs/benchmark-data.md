@@ -2537,109 +2537,70 @@ print(as.numeric(inf$inf[["cov.r"]]))
 
 ## Test of Excess Significance (TES)
 
-**Source:** `metafor::tes()`, metafor 4.8-0.
+**Changed 2026-12-23.** The app gives the same result as metafor's
+`tes(yi, vi, theta = FE estimate, tau2 = model's tau2, test = "exact")`. `tes(model)` differs: it uses the model's
+random-effects estimate, and χ² instead of the exact test above about 20 studies.
 
-**Formula:**
+| | Before | Now |
+|---|---|---|
+| Power of study i | at the single value μ̂_RE | averaged over N(μ̂_FE, τ²) |
+| p-value | one-sided, χ² approximation | one-sided, exact |
 
-Per-study power to detect |θ| = |μ̂_RE| at α = 0.05 (two-tailed):
-
-```
-power_i = Φ(|θ|/SE_i − 1.96) + Φ(−1.96 − |θ|/SE_i)
-```
-
-where Φ is the standard normal CDF and 1.96 = Φ⁻¹(0.975) (exact: `normalQuantile(0.975)`).
-
-Expected number of significant results:
+**Formula.** Averaged over the true effects, yi ~ N(μ̂_FE, SE_i² + τ²), so the average has a closed form:
 
 ```
+power_i = Φ((μ̂_FE − z·SE_i)/√(SE_i² + τ²)) + Φ((−μ̂_FE − z·SE_i)/√(SE_i² + τ²)),   z = 1.959964
 E = Σ power_i
+O = number of studies with |yi| ≥ z·SE_i
+p = P(at least O significant studies), from the exact distribution given the power_i
 ```
 
-Observed: O = count of studies with two-tailed p < 0.05.
+`tesTest()` also returns χ² = (O − E)²/[E(1 − E/k)] with 1 df. The app does not show it. It is only compared with
+metafor and with published results.
 
-Variance (binomial approximation, matching metafor):
+**What the sources say** (all four read in full or in the relevant parts).
 
-```
-Var = E * (1 − E/k)
-```
+- **Ioannidis & Trikalinos (2007)** allow the fixed or the random-effects summary when there is no notable heterogeneity,
+  and use the DL random-effects one. Ignoring genuine heterogeneity is "ill-advised"; averaging power over a
+  distribution of effects is one of their variants. χ² with 1 df or a binomial test ("preferable with small numbers"),
+  "two-tailed P ≤ 0.10", but one-tailed is "equally straightforward".
+- **Ioannidis (2013)**: the fixed-effect estimate is "a natural choice", a random-effects one "might seem reasonable" with
+  substantial heterogeneity but is "a poor choice" when small studies are reported selectively. Then the result of the
+  largest study is best.
+- **Stanley et al. (2021)**: the formula above with the fixed-effect mean, but only significant results in the expected
+  direction and a normal test at one-tailed .05 (PSST).
+- **Francis (2013)**, eq. 4: the exact test, threshold .10. With a random-effects model it is "extremely conservative".
 
-Test statistic and p-value:
+**Why this version.** Own simulation with the effect sizes, sample sizes and selection of Stanley et al. (true mean ~
+Beta(1, 3), n = 15–200 per group; "uneven": lognormal, 8–20,000). % flagged, k = 20, τ = 0.2, 4,000 runs:
 
-```
-χ² = (O − E)² / Var
-p  = 1 − Φ(z)   [always one-sided; p > 0.5 when O < E]
-```
+| Method | no bias, similar sizes | no bias, uneven | half selected, similar | half selected, uneven |
+|---|---|---|---|---|
+| Before | 33 | 28 | 54 | 69 |
+| RE mean + τ² | 2 | 2 | 56 | 75 |
+| **FE mean + τ² (now)** | 3 | 5 | 69 | 86 |
+| Largest study + τ² | 32 | 12 | 94 | 80 |
 
-Note: metafor uses the binomial approximation `E*(1−E/k)` rather than the exact Bernoulli sum `Σ p_i*(1−p_i)`. The binomial approximation was confirmed by cross-referencing `metafor::tes()` source.
+Over all settings (k = 10, 20, 80; τ = 0 to 0.5) the most false positives were 11% for the FE mean (k = 80, uneven
+sizes), 6% for the RE mean, 73% for the largest study and 74% for the old version. The FE mean detected bias up to 17
+points more often than the RE mean. Counting only one direction made no clear difference. The simulation was checked
+against Stanley et al., Tables 1 and 2: same pattern, similar numbers (their test, k = 20, half selected: 52% average
+power, 56% in the paper).
 
----
+**Limits.** Power is low with few studies. With a true mean near 0, selection looks like heterogeneity and can be missed.
 
-### TES Benchmark A — BCG Vaccine (log OR, DL)
+**Checks.** `scripts/crosscheck.R` compares O, E, each study's power, χ² and, up to 15 studies, the exact p with
+metafor for the τ² of DL, REML and PM, and for τ² = 0. χ² has a tolerance of 1e-4 there because metafor integrates
+only to ±5τ.
 
-**Dataset:** Same 13 2×2 tables as the BCG OR benchmark (`PUB_BIAS_BENCHMARKS[0]`), type="OR", tauMethod="DL".
+### Benchmarks (generate.R blocks TES-A and TES-B)
 
-**Note:** The previous R code incorrectly used `measure="RR"` (matching `dat.bcg` column names but the wrong effect measure). The benchmark uses `type="OR"`. The values below are self-verified from our JavaScript implementation; R verification pending (see generate.R block TES-A which now uses the correct OR data).
+Both call `metafor::tes()` with the DL τ². Before 2026-12-23 they used `js_tes()`, a copy of the app's formula.
 
-**Expected values (JS implementation, formula-verified):**
-
-| Quantity | Value    | Derivation |
-|----------|----------|-----------|
-| O        | 8        | |yi/√vi| > 1.96 for studies 2,3,4,6,7,9,10,11 |
-| E        | 8.703    | Σ power_i with θ = RE_DL ≈ −0.747 |
-| χ²       | 0.172    | (8−8.703)²/[8.703·(1−8.703/13)] |
-| p        | 0.661    | 1 − Φ(−0.414) |
-
-p > 0.5 because O < E (observed ≈ expected, no excess significance).
-
-**R verification code (TES-A in generate.R):**
-```r
-library(metafor)
-# yi/vi computed from OR formula (log(ad/bc), 1/a+1/b+1/c+1/d)
-# matching the JS compute("OR") profile for the BCG pub bias benchmark data
-yi_a <- c(-0.9387, -1.6659, -1.3863, -1.4564, -0.2191, -0.9581,
-          -1.6338,  0.0122, -0.4714, -1.4013, -0.3408,  0.4470, -0.0174)
-vi_a <- c(1/4+1/119+1/11+1/128, 1/6+1/300+1/29+1/274,
-          1/3+1/228+1/11+1/209, 1/62+1/13536+1/248+1/12619,
-          1/33+1/5036+1/47+1/5761, 1/180+1/1361+1/372+1/1079,
-          1/8+1/2537+1/10+1/619, 1/505+1/87886+1/499+1/87892,
-          1/29+1/7470+1/45+1/7232, 1/17+1/1699+1/65+1/1600,
-          1/186+1/50448+1/141+1/27197, 1/5+1/2493+1/3+1/2338,
-          1/27+1/16886+1/29+1/17825)
-res <- rma(yi_a, vi_a, method="DL")
-t1  <- tes(res)
-cat("O =", t1$O, "E =", round(t1$E,3), "chi2 =", round(t1$X2,3), "p =", round(t1$pval,3), "\n")
-```
-
----
-
-### TES Benchmark B — Synthetic asymmetric funnel (GENERIC, DL)
-
-**Dataset:** Same 6-study dataset as the Egger benchmark (`PUB_BIAS_BENCHMARKS[1]`): yi = [−0.1, 0.3, 0.1, 0.9, 1.4, 0.5], vi = [0.04, 0.09, 0.0225, 0.36, 0.64, 0.16].
-
-**Note:** The previous R code used a different dataset (`yi = [0.8, 1.2, 0.5, 1.5, 0.3, 1.8]`, `vi = [0.04, 0.09, 0.01, 0.16, 0.01, 0.25]`), producing wrong expected values. The correct dataset has lower z-scores; all six studies have |yi/√vi| < 1.96, so O = 0.
-
-**Expected values (JS implementation, formula-verified):**
-
-| Quantity | Value    | Derivation |
-|----------|----------|-----------|
-| O        | 0        | max|yi/√vi| = 1.75 < 1.96 |
-| E        | 0.707    | Σ power_i with θ = RE_DL ≈ 0.193 |
-| χ²       | 0.802    | (0−0.707)²/[0.707·(1−0.707/6)] |
-| p        | 0.815    | 1 − Φ(−0.895) |
-
-p > 0.5 because O < E (both close to 0; low power studies).
-
-**R verification code (TES-B in generate.R):**
-```r
-library(metafor)
-yi_b <- c(-0.1, 0.3, 0.1, 0.9, 1.4, 0.5)
-vi_b <- c(0.04, 0.09, 0.0225, 0.36, 0.64, 0.16)
-res  <- rma(yi_b, vi_b, method="DL")
-t1   <- tes(res)
-cat("O =", t1$O, "E =", round(t1$E,3), "chi2 =", round(t1$X2,3), "p =", round(t1$pval,3), "\n")
-```
-
-**Tolerance:** All values matched to ≤ 0.001 in `js/tests.js`.
+| | O | E | χ² | p |
+|---|---|---|---|---|
+| A: BCG, log OR, 13 studies | 8 | 6.557838 | 0.639999 | 0.275201 |
+| B: synthetic asymmetric funnel, 6 studies | 0 | 0.791524 | 0.911811 | 1 |
 
 ---
 
@@ -3110,8 +3071,8 @@ writes `js/tests/crosscheck_reference.json`. `js/tests/harness/run-crosscheck.mj
 - **RTET:** metafor fits it numerically, so agreement is to about 2e-4. With a zero cell the app adds 0.5;
   metafor does not.
 - **GENQ, SQGENQ, GENQM:** metafor also pools with the custom weights; the app pools with 1/(vᵢ+τ²).
-- **TES:** the app takes the random-effects estimate as the true effect; metafor's default is the
-  equal-effects estimate. Given the same value the results agree.
+- **TES:** χ² agrees to 1e-4 only, because metafor cuts its integral over the true effects at ±5τ. The exact p is
+  compared up to 15 studies, beyond that metafor is too slow.
 - **Prediction interval:** not given by the app for k = 2.
 - Not covered, because metafor has no equivalent: GOR, SMD1, SMD1H (checked by simulation: variances within
   about 2% of the truth, and 3–11% low for SMD1 and SMD1H at n = 15–40).

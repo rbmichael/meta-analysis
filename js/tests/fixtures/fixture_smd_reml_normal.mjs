@@ -50,5 +50,6 @@ export default {
     { section: 'pubBias', path: 'egger.intercept', label: 'Egger intercept' },
     { section: 'pubBias', path: 'hc.beta',         label: 'HC estimate'    },
     { section: 'pubBias', path: 'waap.estimate',   label: 'WAAP estimate'  },
+    { section: 'pubBias', path: 'tes.E',           label: 'TES expected'   },
   ],
 };

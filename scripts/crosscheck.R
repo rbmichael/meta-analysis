@@ -177,7 +177,14 @@ for (i in 1:8) {                                             # clustered effects
 for (d in pool[sapply(pool, function(d) length(d$yi) >= 5)]) {  # bias tests, trim-and-fill, leave-one-out
   dd <- list(yi = d$yi, vi = d$vi); r <- fit(d$yi, d$vi, "DL")
   e <- regtest(d$yi, d$vi, model = "lm"); b <- quiet(ranktest(d$yi, d$vi))
-  rec("Egger", dd, t = num(e$zval), p = num(e$pval)); rec("TES", dd, O = num(tes(d$yi, d$vi, theta = num(fit(d$yi, d$vi, "REML")$beta), test = "chi2")$O), chi2 = num(tes(d$yi, d$vi, theta = num(fit(d$yi, d$vi, "REML")$beta), test = "chi2")$X2))  # the app uses the RE estimate as theta
+  rec("Egger", dd, t = num(e$zval), p = num(e$pval))
+  for (m in c("FE", "DL", "REML", "PM")) {                   # excess significance: fixed-effect mean, tau2 from the model
+    a <- list(d$yi, d$vi, theta = num(fit(d$yi, d$vi, "FE")$beta), tau2 = fit(d$yi, d$vi, m)$tau2, rel.tol = 1e-10)
+    x <- quiet(do.call(tes, c(a, test = "chi2")))
+    out <- list(O = num(x$O), E = num(x$E), chi2 = num(x$X2), powers = x$power)
+    if (length(d$yi) <= 15) out$p <- num(quiet(do.call(tes, c(a, test = "exact", progbar = FALSE)))$pval)   # too slow for more studies
+    do.call(rec, c(list(paste0("TES ", m), dd), out))
+  }
   rec("Begg", dd, tau = num(b$tau), p = num(b$pval))
   for (s in c("L0", "R0")) { f <- quiet(trimfill(r, estimator = s)); rec(paste0("Trim-and-fill ", s), dd, k0 = num(f$k0), est = num(f$beta), se = num(f$se)) }
   for (m in c("REML", "SJ", "HSk", "GENQM")) rec(paste0("Leave-one-out ", m), dd,

@@ -5,7 +5,7 @@ Effect Type:   RBIS (Biserial Correlation (r_bis; converted from point-biserial 
 Estimator:     REML (Restricted Maximum Likelihood)
 CI Method:     normal (Normal (z-distribution))
 Studies (k):   12
-Generated:     2026-05-16 16:27:25
+Generated:     2026-12-23 15:55:55
 
   Scale note: yi = r_bis (biserial correlation, may exceed ±1 for extreme splits).
   App displays r_bis directly. RE pooled estimate is on the r_bis scale.
@@ -66,8 +66,8 @@ Fail-safe N (Rosenthal 1979):
   (sum_z = 33.7908  z_crit = 1.6449  [one-tailed, alpha=0.05])
 
 TES (Ioannidis-Trikalinos 2007):
-  O = 10  E = 9.4878  chi2 = 0.1321  p = 0.3581  [one-sided: excess significance]
-  theta = RE estimate = 0.3916
+  O = 10  E = 9.4854  p = 0.5232  [one-sided, exact test]
+  True effects ~ N(FE estimate, tau2) = N(0.3916, 0.0000)
 
 WAAP-WLS (Stanley-Doucouliagos 2015):
   estimate = 0.3780  SE = 0.0496  z = 7.6204  p = < 0.0001
@@ -123,7 +123,7 @@ All differences below are expected. None indicate computation errors.
    (a study-specific offset that changes the ranking) — do not use ranktest().
    FAT-PET/PEESE: R uses lm() with weights=1/vi, same as JS. Should match.
    Fail-safe N (Rosenthal): manual calculation in both; should match exactly.
-   TES: manual calculation in both using identical formulas; should match.
+   TES: R uses metafor::tes() with the FE estimate and the model's tau2; should match.
    WAAP-WLS: manual calculation in both; should match exactly.
    Henmi-Copas: R uses metafor::hc(), JS uses an independent port of Henmi &
    Copas (2010). Both use DL tau2 and FE weights. CI bounds may differ by

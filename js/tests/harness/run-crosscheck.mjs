@@ -104,7 +104,7 @@ export function runCrosscheck(log = console.log) {
     if (kind === "Three-level") { const r = meta3level(s); return { est: r.mu, se: r.se, between: r.tau2_between, within: r.tau2_within }; }
     if (kind === "Egger") return eggerTest(s);
     if (kind === "Begg")  return beggTest(s);
-    if (kind === "TES")   return tesTest(s, meta(s, "REML"));
+    if (name === "TES")   return tesTest(s, opt === "FE" ? { FE: meta(s).FE, tau2: 0 } : meta(s, opt));   // the app has no FE method; this checks tau2 = 0
     if (kind === "p-uniform") return pUniform(s);
     if (kind === "p-curve") {
       const r = pCurve(s);
@@ -123,7 +123,8 @@ export function runCrosscheck(log = console.log) {
       const s = Array.from({ length: n }, (_, j) => { const r = at(o.data, j); if ("vi" in r) { r.se = Math.sqrt(r.vi); r.w = 1 / r.vi; } if ("cluster" in r) r.cluster = String(r.cluster); return r; });
       const got = run(kind, s);
       for (const [key, r] of Object.entries(o.expected))
-        [].concat(r).forEach((x, j) => chk(`#${i} ${key} ${j}`, [].concat(got[key])[j], x, kind === "Three-level" ? 1e-3 : 1e-5, /^p$|^p_|P$/.test(key) ? 1 : undefined));
+        [].concat(r).forEach((x, j) => chk(`#${i} ${key} ${j}`, [].concat(got[key])[j], x, kind === "Three-level" ? 1e-3 : key === "chi2" ? 1e-4 : 1e-5,   // chi2: metafor cuts its integral over the true effects at ±5τ
+          /^p$|^p_|P$/.test(key) ? 1 : undefined));
     }));
 
   log("--- Permutation test: worker and main thread agree for every estimator ---");

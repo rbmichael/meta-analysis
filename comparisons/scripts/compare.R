@@ -789,21 +789,11 @@ if (!is_fe_only && k >= 3) {
   z_crit_fsn <- qnorm(0.95)   # one-tailed alpha=0.05 => 1.6449
   fsn_n      <- max(0, floor((sum_z_fsn / z_crit_fsn)^2 - k))
 
-  # TES (Ioannidis & Trikalinos 2007)
-  theta_tes <- as.numeric(coef(res_re))
-  power_tes <- pnorm(abs(theta_tes)/sei_pb - z025) + pnorm(-z025 - abs(theta_tes)/sei_pb)
-  sig_tes   <- abs(yi_pb / sei_pb) > z025
-  O_tes     <- sum(sig_tes)
-  E_tes     <- sum(power_tes)
-  Var_tes   <- E_tes * (1 - E_tes / k)
-  tes_z     <- if (Var_tes > 0) (O_tes - E_tes) / sqrt(Var_tes) else NA_real_
-  tes <- list(
-    O     = O_tes,
-    E     = E_tes,
-    chi2  = if (!is.na(tes_z)) tes_z^2 else NA_real_,
-    p     = if (!is.na(tes_z)) 1 - pnorm(tes_z) else NA_real_,
-    theta = theta_tes
-  )
+  # TES (Ioannidis & Trikalinos 2007): power averaged over N(FE estimate, tau2), exact test
+  tes_fit <- tes(yi_pb, vi_pb, theta = as.numeric(coef(rma(yi_pb, vi_pb, method = "FE"))), tau2 = res_re$tau2,
+                 test = if (k <= 18) "exact" else "chi2", progbar = FALSE)
+  tes <- list(O = tes_fit$O, E = tes_fit$E, p = tes_fit$pval, test = tes_fit$test,
+              theta = tes_fit$theta, tau2 = res_re$tau2)
 
   # WAAP-WLS (Stanley & Doucouliagos 2015)
   wls_wts  <- 1 / vi_pb
@@ -1048,10 +1038,9 @@ if (!is.null(pub_bias)) {
   lp("TES (Ioannidis-Trikalinos 2007):")
   lp("  O = ", pb$tes$O,
      "  E = ", fmt(pb$tes$E),
-     "  chi2 = ", fmt(pb$tes$chi2),
      "  p = ", fmt_p(pb$tes$p),
-     "  [one-sided: excess significance]")
-  lp("  theta = RE estimate = ", fmt(pb$tes$theta))
+     "  [one-sided, ", pb$tes$test, " test", if (pb$tes$test == "chi2") "; the app is always exact", "]")
+  lp("  True effects ~ N(FE estimate, tau2) = N(", fmt(pb$tes$theta), ", ", fmt(pb$tes$tau2), ")")
   lp("")
 
   lp("WAAP-WLS (Stanley-Doucouliagos 2015):")
@@ -1326,7 +1315,7 @@ if (!is.null(pub_bias)) {
   lp("   (a study-specific offset that changes the ranking) — do not use ranktest().")
   lp("   FAT-PET/PEESE: R uses lm() with weights=1/vi, same as JS. Should match.")
   lp("   Fail-safe N (Rosenthal): manual calculation in both; should match exactly.")
-  lp("   TES: manual calculation in both using identical formulas; should match.")
+  lp("   TES: R uses metafor::tes() with the FE estimate and the model's tau2; should match.")
   lp("   WAAP-WLS: manual calculation in both; should match exactly.")
   lp("   Henmi-Copas: R uses metafor::hc(), JS uses an independent port of Henmi &")
   lp("   Copas (2010). Both use DL tau2 and FE weights. CI bounds may differ by")

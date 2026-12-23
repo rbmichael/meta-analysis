@@ -65,7 +65,6 @@ const ref = JSON.parse(readFileSync(fileURLToPath(new URL('../benchmark_referenc
 //   vhLRT     5% rel   — all VH LRT values match R within 5%
 //   betaDelta 20% rel  — BETA model se_mu: Hessian curvature differs between JS and R at same MLE (F-10/F-33)
 //   hcCI      ±0.0015  — Henmi-Copas CI bounds: JS/R numerical integration differ by ~0.001065
-//   tesField  ±0.001   — TES E/chi2: generate.R uses hand-rolled js_tes() that drifted ~0.0005 from JS (F-01)
 //   puField   ±0.001   — QM of the multivariate model (p-curve and p-uniform now use the default)
 function approxEqual(a, b, field) {
   if (!isFinite(a) || !isFinite(b)) return false;
@@ -77,7 +76,6 @@ function approxEqual(a, b, field) {
   if (field === 'vhLRT')     return Math.abs(a - b) / Math.max(Math.abs(b), 1) < 0.05;
   if (field === 'betaDelta') return Math.abs(a - b) / Math.max(Math.abs(b), 1) < 0.20;
   if (field === 'hcCI')      return Math.abs(a - b) < 0.0015;
-  if (field === 'tesField')  return Math.abs(a - b) < 0.001;
   if (field === 'puField')   return Math.abs(a - b) < 0.001;
   if (field === 'goshMu')   return Math.abs(a - b) < 1e-4;   // JS Float32Array; ~6e-8 × value ULP
   return Math.abs(a - b) < 0.0001;
@@ -165,9 +163,9 @@ for (const bm of PUB_BIAS_BENCHMARKS) {
   }
   if (T.tes && r.tes) {
     chk(`${label} tes.O`,    r.tes.O,    T.tes.O,    'default');
-    chk(`${label} tes.E`,    r.tes.E,    T.tes.E,    'tesField'); // generate.R uses hand-rolled js_tes(); ~0.0005 drift (F-01)
-    chk(`${label} tes.chi2`, r.tes.chi2, T.tes.chi2, 'tesField');
-    chk(`${label} tes.p`,    r.tes.p,    T.tes.p,    'tesField');
+    chk(`${label} tes.E`,    r.tes.E,    T.tes.E,    'default');
+    chk(`${label} tes.chi2`, r.tes.chi2, T.tes.chi2, 'default');
+    chk(`${label} tes.p`,    r.tes.p,    T.tes.p,    'default');
   }
   if (T.hc && r.hc) {
     chk(`${label} hc.beta`, r.hc.beta, T.hc.beta, 'default');

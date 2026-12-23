@@ -1931,59 +1931,24 @@ cat("\n=== Done ===\n")
 # Matches PUB_BIAS_BENCHMARKS[0]: type="OR", tauMethod="DL"
 # Data: same 2x2 tables as the OR benchmark, using a/b/c/d notation.
 # ----------------------------------------------------------------
-# JS tesTest formula: power_i = Phi(|theta|/se_i - z) + Phi(-z - |theta|/se_i)
-#                     E = sum(power_i), Var = E*(1-E/k), chi2 = ((O-E)/sqrt(Var))^2
-# metafor tes() uses a different power / chi2 formula; compute directly to match JS.
-# AUDITED: confirmed JS formula matches js_tes() helper (2026-05-30); R is canonical; see benchmark-data.md §"TES test".
-js_tes <- function(yi, vi) {
-  res  <- rma(yi, vi, method="DL")
-  theta <- as.numeric(coef(res))
-  z025  <- qnorm(0.975)
-  k     <- length(yi)
-  se_i  <- sqrt(vi)
-  ncp   <- abs(theta) / se_i
-  pow   <- pnorm(ncp - z025) + pnorm(-z025 - ncp)
-  E     <- sum(pow)
-  O     <- sum(abs(yi / se_i) > z025)
-  Var   <- E * (1 - E / k)
-  z_s   <- (O - E) / sqrt(Var)
-  cat("O    =", O,                    "\n")
-  cat("E    =", round(E,    6),       "\n")
-  cat("chi2 =", round(z_s^2, 6),     "\n")
-  cat("p    =", round(1 - pnorm(z_s), 6), "\n")
-  invisible(list(O=as.integer(O), E=round(E,4), chi2=round(z_s^2,4), p=round(1-pnorm(z_s),4)))
+tes_ref <- function(yi, vi) {   # O, E and exact p from metafor; chi2 (1 df) is not shown in the app
+  fe <- as.numeric(coef(rma(yi, vi, method="FE"))); t2 <- rma(yi, vi, method="DL")$tau2
+  e <- tes(yi, vi, theta=fe, tau2=t2, test="exact", progbar=FALSE, rel.tol=1e-10)
+  x <- tes(yi, vi, theta=fe, tau2=t2, test="chi2", rel.tol=1e-10)
+  print(e)
+  list(O=as.integer(e$O), E=round(e$E, 6), chi2=round(x$X2, 6), p=round(e$pval, 6))
 }
 
-cat("\n## TES-A. BCG Vaccine – tes() verification (OR, DL)\n")
-yi_tes_a <- c(-0.9387, -1.6659, -1.3863, -1.4564, -0.2191, -0.9581,
-              -1.6338,  0.0122, -0.4714, -1.4013, -0.3408,  0.4470, -0.0174)
-vi_tes_a <- c(1/4+1/119+1/11+1/128,
-              1/6+1/300+1/29+1/274,
-              1/3+1/228+1/11+1/209,
-              1/62+1/13536+1/248+1/12619,
-              1/33+1/5036+1/47+1/5761,
-              1/180+1/1361+1/372+1/1079,
-              1/8+1/2537+1/10+1/619,
-              1/505+1/87886+1/499+1/87892,
-              1/29+1/7470+1/45+1/7232,
-              1/17+1/1699+1/65+1/1600,
-              1/186+1/50448+1/141+1/27197,
-              1/5+1/2493+1/3+1/2338,
-              1/27+1/16886+1/29+1/17825)
-tes_a <- js_tes(yi_tes_a, vi_tes_a)
-BENCH[["PB"]]$tes <- tes_a
-# Expected (JS implementation): O=8, E≈8.703, chi2≈0.172, p≈0.661
+cat("\n## TES-A. BCG Vaccine – tes() (OR, fixed-effect mean, DL tau2)\n")
+d_tes_a <- escalc(measure="OR", ai=tpos, bi=tneg, ci=cpos, di=cneg, data=dat.bcg)
+BENCH[["PB"]]$tes <- tes_ref(as.numeric(d_tes_a$yi), as.numeric(d_tes_a$vi))
 
 # ----------------------------------------------------------------
-# TES-B. Synthetic asymmetric funnel — tes() verification (DL)
+# TES-B. Synthetic asymmetric funnel — Test of Excess Significance (DL)
 # Matches PUB_BIAS_BENCHMARKS[1]: yi/vi as in benchmarks.js
 # ----------------------------------------------------------------
-cat("\n## TES-B. Synthetic asymmetric funnel – tes() verification (DL)\n")
-yi_tes_b <- c(-0.1,  0.3,  0.1,  0.9,  1.4,  0.5)
-vi_tes_b <- c(0.04, 0.09, 0.0225, 0.36, 0.64, 0.16)
-tes_b <- js_tes(yi_tes_b, vi_tes_b)
-BENCH[["PB-synth"]]$tes <- tes_b
-# Expected (JS implementation): O=0, E≈0.707, chi2≈0.802, p≈0.815
+cat("\n## TES-B. Synthetic asymmetric funnel – tes() (fixed-effect mean, DL tau2)\n")
+BENCH[["PB-synth"]]$tes <- tes_ref(c(-0.1,  0.3,  0.1,  0.9,  1.4,  0.5), c(0.04, 0.09, 0.0225, 0.36, 0.64, 0.16))
 
 # ----------------------------------------------------------------
 # Block 48. MR-D: polynomial (quadratic) moderator — ablat + ablat²
