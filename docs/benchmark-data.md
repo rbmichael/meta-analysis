@@ -2056,7 +2056,7 @@ credited to that paper and to JASP. Neither has them, and no other source was fo
 also much stronger: "Mild" moved the estimate more than the paper's "Moderate" on all datasets tried, and "Severe"
 reversed its sign on all eight.
 
-**metafor's help page has an error.** `?selmodel` (metafor 5.2.1) reproduces Table 1, but its `delta.mod.1` lacks the
+**metafor's help page has an error.** `?selmodel` (metafor 5.2.1, and still in the development version 5.3-7 of 2026-12-21) reproduces Table 1, but its `delta.mod.1` lacks the
 .90 for p = .05–.10, so the later weights are one row too high. The paper's Table 3 (teacher expectancy, moderate
 one-tailed: 0.17, −0.26, −0.09) follows from the printed weights (0.174, −0.260, −0.086) and not from those on the help
 page (0.171, −0.252, −0.081). Never copy the weights from the help page.
@@ -2782,6 +2782,9 @@ models (Kim & Viechtbauer 2022; van Aert & van Assen 2023).
 - **A floor of 1e-10 on the denominator** gave wrong results when p-values were just below .05. For z = 2.0, 2.05
   and 2.1 (SE 0.1, 0.2, 0.3) the estimate was −0.46 instead of −1.15.
 - **The p-uniform CI** used a normal approximation. It is now exact up to 100 studies, as in `puniform`.
+- **The p-uniform CI was always 95%**, also with 90% or 99% chosen (fixed after 1.3.0). `puniform` has only 95% intervals, because it reads the 2.5% points of the
+  sum of k uniforms from a table (`get_cv_P()`). For 90% and 99%, `scripts/puniform_tight.R` replaces only those points. It calculates them from
+  the characteristic function of the sum, not with the app's recurrence, and stops unless the same calculation reproduces the package's table.
 - **p-curve combined studies by the mean of the pp-values.** The authors use Stouffer's method (Fisher's in 2014).
   The old test was valid but weaker: 39% against 44% power with 5 studies at 33% power. The half curve and the
   binomial test were missing, so the verdict could differ. The flatness Z had the opposite sign.

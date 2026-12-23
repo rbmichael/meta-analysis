@@ -6,6 +6,28 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Added
+- The test suite now also checks the beta, half-normal and negative exponential selection models and the exact p of the excess significance test
+  against published results: 28 publications.
+
+### Changed
+- **P-uniform:** its confidence interval follows the chosen level (90%, 95% or 99%) on screen, in the plot and in both reports, and so does the
+  fixed-effect interval in the same table of the reports. Both were always 95%. The results at 95% are the same.
+
+### Fixed
+- **Reports showed plots that no longer applied.** The HTML and Word reports took over plots left from an earlier run that were hidden on screen:
+  - risk-of-bias figures of Standard mode in a Multivariate report, and in a Standard report after all domains were removed;
+  - the L'Abbé plot after a change to an effect type that has none;
+  - the profile likelihood plot after a change to a τ² estimator that has none.
+- **GOSH:** an old result stayed on screen and in both reports after a run with other data or another effect type. It is now removed. It is kept
+  if only settings changed, because GOSH does not depend on them. Compute uses the studies of the last run, not later edits of the table.
+- **Fail-safe N:** the reports printed "trivial = [object HTMLInputElement], dir = [object HTMLSelectElement]" instead of the two settings. The
+  number itself was right.
+
+---
+
 ## [1.3.0] — 2026-12-23
 
 **Results change for the analysis below. Re-run it if you used it:**

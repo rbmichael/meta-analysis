@@ -201,6 +201,10 @@ for (i in 1:40) {                                            # p-uniform and p-c
   }
   r <- tryCatch(puniform_ref(d$yi, d$vi), error = function(e) NULL)      # error: nothing significant on that side
   if (!is.null(r)) do.call(rec, c(list(kind = "p-uniform", data = d), r))
+  if (!is.null(r)) for (level in c(90, 99)) {                            # the fixed-effect interval is in the same report table
+    q <- puniform_ref(d$yi, d$vi, level / 100); f <- rma(d$yi, d$vi, method = "FE", level = level)
+    rec(paste0("p-uniform ", level), d, ciLow = q$ciLow, ciHigh = q$ciHigh, feLow = f$ci.lb, feHigh = f$ci.ub)
+  }
   r <- pcurve_z(d$yi, d$vi); r$verdict <- match(r$verdict, c("insufficient", "evidential", "no-evidential", "inconclusive"))
   do.call(rec, c(list(kind = "p-curve", data = d), lapply(r, num)))
 }

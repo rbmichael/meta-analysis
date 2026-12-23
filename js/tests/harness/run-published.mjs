@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { PUBLISHED } from "../published.js";
 import { effectProfiles } from "../../core/profiles.js";
-import { meta, metaPeto, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, eggerTest, petPeeseTest, tesTest, pCurve, pUniform, veveaHedges, selectionLogLik, bfgs, SELECTION_PRESETS } from "../../stats/analysis.js";
+import { meta, metaMH, metaPeto, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, eggerTest, petPeeseTest, tesTest, pCurve, pUniform, veveaHedges, selectionLogLik, continuousNLL, betaSelModel, halfNormalSelModel, negexpSelModel, bfgs, SELECTION_PRESETS } from "../../stats/analysis.js";
 import { metaRegression } from "../../stats/regression.js";
 import { tCritical } from "../../core/utils.js";
 import { trimFill } from "../../stats/trimfill.js";
@@ -193,6 +193,32 @@ const ANALYSES = {
       Object.assign(out, { [`${name}, intercept`]: none, [`${name}, no prior contact`]: none, [`${name}, difference`]: prior - none, [`${name}, prior contact`]: prior });
     }
     return out;
+  },
+  citkowicz: s => {
+    const d = s("teachers"), m = meta(d, "ML"), best = betaSelModel(d, { sides: 1, direction: "positive" });
+    // The likelihood has several maxima. The dissertation reports a lower one, reached here from a start near it.
+    const nll = continuousNLL(d.map(r => r.yi), d.map(r => r.vi), 1, "beta");
+    const o = bfgs(x => nll(x[0], exp(x[1]), [exp(x[2]), exp(x[3])]), [1, Math.log(0.3), Math.log(1.5), Math.log(1.5)]);
+    return {
+      "mean": m.RE, "tau2": m.tau2, "Q": m.Q, "df": m.df,
+      "adjusted mean": o.x[0], "adjusted tau2": exp(o.x[1]), "a": exp(o.x[2]), "b": exp(o.x[3]), "LRT": 2 * (nll(m.RE, m.tau2, [1, 1]) - o.fval),
+      "a, best fit": best.a, "b, best fit": best.b, "adjusted mean, best fit": best.mu, "LRT, best fit": best.LRT,
+    };
+  },
+  francis: s => {
+    const d = s("francis"), fixed = x => ({ FE: meta(x, "DL").FE, tau2: 0 }), t = tesTest(d, fixed(d));
+    return { "pooled effect": t.theta, "exact p": t.p, "expected significant": t.E, "pooled effect, positive only": fixed(d.filter(r => r.yi >= 0)).FE };
+  },
+  preston: s => {
+    const d = s("preston", "OR"), mh = metaMH(d, "OR");
+    const fit = (name, f) => {
+      const r = f(d, { sides: 1, direction: "negative" });
+      return { [`${name} OR`]: exp(r.mu), [`${name} lower`]: exp(r.ci_mu[0]), [`${name} upper`]: exp(r.ci_mu[1]), [`${name} b`]: r.delta, [`${name} SE b`]: r.se_delta };
+    };
+    return {
+      "MH OR": exp(mh.FE), "MH lower": exp(mh.ciLow), "MH upper": exp(mh.ciHigh), "Q": mh.Q, "df": mh.df,
+      ...fit("half-normal", halfNormalSelModel), ...fit("neg. exponential", negexpSelModel),
+    };
   },
   metafor: s => { const e = eggerTest(s("bcg", "RR")); return { "Egger t": e.t, "Egger df": e.df, "Egger p": e.p }; },
   stata: s => {

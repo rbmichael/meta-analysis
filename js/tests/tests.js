@@ -25,7 +25,7 @@ import fixtureBcgReg     from "./fixtures/fixture_bcg_regression.mjs";
 import fixtureClusterRve from "./fixtures/fixture_cluster_rve.mjs";
 import fixtureVhSel      from "./fixtures/fixture_vh_selection.mjs";
 import fixtureSelFixed   from "./fixtures/fixture_selection_fixed.mjs";
-import fixturePcurve     from "./fixtures/fixture_pcurve_puniform.mjs";
+import fixturePcurve, { puniform90 as fixturePuniform90 } from "./fixtures/fixture_pcurve_puniform.mjs";
 import fixtureBayes      from "./fixtures/fixture_bayes.mjs";
 import fixtureInfluence  from "./fixtures/fixture_normand_influence.mjs";
 import fixtureMvBerkey   from "./fixtures/fixture_mv_berkey.mjs";
@@ -3703,6 +3703,14 @@ export function runTests() {
     const barely = [2.0, 2.05, 2.1, 2.02, 2.2].map((z, i) => ({ yi: z * (0.1 + i / 20), se: 0.1 + i / 20 }));
     uchk("bias detected, positive effects", pUniform(barely).biasDetected, true);
     uchk("bias detected, negative effects", pUniform(flip(barely)).biasDetected, true);
+
+    // The level changes only the intervals. Values from scripts/puniform_tight.R (made-up data of PUNIFORM-MIXED).
+    const mixed = [.45, .52, .30, .61, .38, .70, -.55, -.48, .12, .05].map((yi, i) => ({ yi, se: [.15, .20, .14, .22, .12, .25, .20, .19, .10, .20][i] }));
+    for (const [alpha, lo, hi] of [[0.10, 0.19205412, 0.51231477], [0.01, 0.04005708, 0.60693739]]) {
+      const r = pUniform(mixed, alpha), r95 = pUniform(mixed);
+      uchk(`${100 - 100 * alpha}% CI as in puniform`, Math.abs(r.ciLow - lo) < 1e-6 && Math.abs(r.ciHigh - hi) < 1e-6, true);
+      uchk(`${100 - 100 * alpha}% level: estimate and tests unchanged`, r.estimate === r95.estimate && r.p_sig === r95.p_sig && r.p_bias === r95.p_bias, true);
+    }
 
     // One study: the exact CI exists (the normal approximation has none).
     const single = pUniform([{ yi: 0.5, se: 0.2 }]);
@@ -8579,6 +8587,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
   runParityFixture(fixtureVhSel);
   runParityFixture(fixtureSelFixed);
   runParityFixture(fixturePcurve);
+  runParityFixture(fixturePuniform90);
   runParityFixture(fixtureBayes);
   runParityFixture(fixtureInfluence);
   runParityFixture(fixtureMvBerkey);

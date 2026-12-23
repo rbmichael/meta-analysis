@@ -12,9 +12,11 @@ File names are first author and year. To add one, save it in this folder and add
 | `assink2016.pdf` | Assink & Wibbelink 2016, Fitting three-level meta-analytic models in R | 10.20982/tqmp.12.3.p154 | published result: three-level model |
 | `berkey1998.pdf` | Berkey et al. 1998, Meta-analysis of multiple outcomes by regression with random effects | 10.1002/(SICI)1097-0258(19981130)17:22<2537::AID-SIM953>3.0.CO;2-C | published results (Table II): multivariate model, meta-regression |
 | `carter2015.pdf` | Carter et al. 2015, A series of meta-analytic tests of the depletion effect | 10.1037/xge0000083 | study data (Table 1) and published results (Tables 3, 6, 7) |
+| `citkowicz2012.pdf` | Citkowicz 2012, A parsimonious weight function for modeling publication bias (dissertation, UC Merced) | escholarship.org/uc/item/9hw610q5 | beta selection model; published result (chapter 6) |
 | `deeks2005.pdf` | Deeks, Macaskill & Irwig 2005, tests of publication bias in reviews of diagnostic test accuracy | 10.1016/j.jclinepi.2005.01.016 | Deeks' test |
 | `egger1997.pdf` | Egger, Davey Smith, Schneider & Minder 1997, Bias in meta-analysis detected by a simple, graphical test | 10.1136/bmj.315.7109.629 | Egger's test: formula; why its results are not in the published-results check |
 | `fisher2015.pdf` | Fisher & Tipton 2015, robumeta | arXiv:1503.02220 | published result: robust variance |
+| `francis2012.pdf` | Francis 2012, Too good to be true: Publication bias in two prominent studies from experimental psychology | 10.3758/s13423-012-0227-9 | excess significance (TES): exact p; published result (Table 2) |
 | `francis2013.pdf` | Francis 2013, Replication, statistical consistency, and publication bias | 10.1016/j.jmp.2013.02.003 | excess significance (TES) |
 | `harbord2005.pdf` | Harbord, Egger & Sterne 2006 (online 2005), A modified test for small-study effects | 10.1002/sim.2380 | Harbord's test: formula (section 4), when not to use it |
 | `henmi2010.pdf` | Henmi & Copas 2010, Confidence intervals for random effects meta-analysis and robustness to publication bias | 10.1002/sim.4029 | Henmi-Copas interval; published result (p. 2978) |
@@ -24,6 +26,7 @@ File names are first author and year. To add one, save it in this folder and add
 | `macaskill2001.pdf` | Macaskill, Walter & Irwig 2001, A comparison of methods to detect publication bias in meta-analysis | 10.1002/sim.698 | weights of Peters' test (section 2) |
 | `normand1999.pdf` | Normand 1999, Meta-analysis: formulating, evaluating, combining, and reporting | 10.1002/(SICI)1097-0258(19990215)18:3<321::AID-SIM28>3.0.CO;2-P | published results (Tables VII, VIII, X) |
 | `peters2006.pdf` | Peters et al. 2006, Comparison of two methods to detect publication bias | 10.1001/jama.295.6.676 | Peters' test |
+| `preston2004.pdf` | Preston, Ashby & Smyth 2004, Adjusting for publication bias: modelling the selection process | 10.1111/j.1365-2753.2003.00457.x | half-normal and negative exponential selection models; published result (Figs. 2 and 7, Table 1) |
 | `rucker2008.pdf` | Rücker, Schwarzer & Carpenter 2008, Arcsine test for publication bias in meta-analyses with binary outcomes | 10.1002/sim.2971 | Rücker's tests without and with τ² (section 2, "AS-Egger" and "AS-Thompson") |
 | `simmons2017.pdf`, `simmons2017_disclosure.xlsx` | Simmons & Simonsohn 2017, Power posing: P-curving the evidence, and its disclosure table | 10.1177/0956797616658563 | published result: p-curve |
 | `simonsohn2014.pdf` | Simonsohn, Nelson & Simmons 2014, P-curve: A key to the file-drawer | 10.1037/a0033242 | p-curve |
@@ -42,4 +45,5 @@ File names are first author and year. To add one, save it in this folder and add
 
 ## Wanted
 
-Nothing at the moment.
+- Citkowicz & Vevea 2017, A parsimonious weight function for modeling publication bias, 10.1037/met0000119: another published result for the
+  beta selection model (data: probably `dat.baskerville2012`). Not accessible so far; the 2012 dissertation covers the model.

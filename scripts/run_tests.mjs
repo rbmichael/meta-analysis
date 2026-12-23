@@ -7,6 +7,7 @@ import { runPublished } from "../js/tests/harness/run-published.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
 
 let failed = false;
 const origLog = console.log.bind(console);
@@ -213,6 +214,15 @@ runTests();
   origLog("\n===== PUBLISHED META-ANALYSES =====\n");
   const { fail: publishedFail } = runPublished();
   if (publishedFail > 0) failed = true;
+}
+
+// ===== USER INTERFACE TESTS =====
+// A separate process: it needs its own page, with the real index.html.
+{
+  origLog("\n===== USER INTERFACE TESTS =====\n");
+  const { status } = spawnSync(process.execPath, [fileURLToPath(new URL("../js/tests/harness/run-ui-tests.mjs", import.meta.url))],
+    { stdio: "inherit", timeout: 120000 });
+  if (status !== 0) failed = true;
 }
 
 process.exit(failed ? 1 : 0);

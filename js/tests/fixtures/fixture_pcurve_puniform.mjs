@@ -6,7 +6,7 @@
 const yi = [.45, .52, .30, .61, .38, .70, -.55, -.48, .12, .05];
 const se = [.15, .20, .14, .22, .12, .25, .20, .19, .10, .20];
 
-export default {
+const fixture = {
   name: 'P-curve and p-uniform — mixed directions (GENERIC)',
 
   rawData: yi.map((y, i) => ({ label: `Study ${i + 1}`, yi: y, vi: se[i] ** 2 })),
@@ -38,5 +38,22 @@ export default {
     { section: 'pUniform', path: 'puniform.fe',           label: 'fixed-effect estimate' },
     { section: 'pUniform', path: 'puniform.Z_sig',        label: 'p-uniform test of no effect' },
     { section: 'pUniform', path: 'puniform.Z_bias',       label: 'p-uniform bias test' },
+  ],
+};
+
+export default fixture;
+
+// The same studies at 90%: every interval in the p-uniform table must follow the chosen level.
+export const puniform90 = {
+  ...fixture,
+  name: 'P-uniform — 90% intervals',
+  opts: { ...fixture.opts, alpha: 0.10 },
+  reportSettings: { ciLevel: '90' },
+  expected: [
+    { section: 'pUniform', path: 'puniform.ciLow',  label: 'p-uniform CI lower' },
+    { section: 'pUniform', path: 'puniform.ciHigh', label: 'p-uniform CI upper' },
+    { section: 'pUniform', path: 'puniform.feLow',  label: 'fixed-effect CI lower' },
+    { section: 'pUniform', path: 'puniform.feHigh', label: 'fixed-effect CI upper' },
+    { section: 'pUniform', path: 'm.ciLow',         label: 'random-effects CI lower' },
   ],
 };

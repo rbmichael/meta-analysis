@@ -2072,7 +2072,6 @@ function init() {
   // Inject callbacks into ui-mv.js (required before MV table or session operations)
   initMV({
     appState,
-    robPlotState,
     markStale,
     getCiAlpha,
     showConvergenceToast,
@@ -2257,6 +2256,7 @@ const goshState = {
   worker:  null,   // active Worker instance (null when idle)
   result:  null,   // last GoshResult from worker 'done' message
   profile: null,   // profile used for last result (for axis transform)
+  studies: null,   // studies used for last result
 };
 
 const bayesState = {
@@ -2560,6 +2560,17 @@ function markStale() {
   if (inputStaleBadge) inputStaleBadge.hidden = false;
 }
 
+// Removes a GOSH result of other data. It is kept if only settings changed, because GOSH depends on nothing else.
+function _dropOldGosh(studies, profile) {
+  const old = goshState.studies;
+  if (!old || (profile === goshState.profile && old.length === studies.length
+    && old.every((s, i) => s.yi === studies[i].yi && s.vi === studies[i].vi))) return;
+  goshState.result = goshState.profile = goshState.studies = null;
+  document.getElementById("goshPlotBlock").style.display = "none";
+  document.getElementById("goshInfo").innerHTML = "";
+  document.getElementById("goshEmptyState").hidden = false;
+}
+
 // -----------------------------------------------------------------------------
 // runGosh()
 // -----------------------------------------------------------------------------
@@ -2568,27 +2579,8 @@ function markStale() {
 // Cancels any previously running Worker before starting a new one.
 // -----------------------------------------------------------------------------
 function runGosh() {
-  // ---- Read study data from current analysis state ----
-  const effectType = document.getElementById("effectType").value;
-  const profile    = getProfile(effectType);
-
-  // Collect valid studies from the input table, mirroring runAnalysis().
-  // Rows start at index 1 (index 0 is the header row).
-  const rows = document.querySelectorAll("#inputTable tr");
-  const studies = [];
-  for (let i = 1; i < rows.length; i++) {
-    const row    = rows[i];
-    if (!validateRow(row)) continue;
-    const inputs = [...row.querySelectorAll("input")].map(x => x.value);
-    const studyInput = { label: inputs[0] || `Row ${i}` };
-    profile.inputs.forEach((key, idx) => {
-      studyInput[key] = profile.rawInputs?.has(key) ? inputs[idx + 1] : +inputs[idx + 1];
-    });
-    const s = profile.compute(studyInput);
-    if (isValidStudy(s)) {
-      studies.push(s);
-    }
-  }
+  // The analysed studies, not the input table: the table may have been edited since the last run.
+  const { studies = [], profile } = appState.reportArgs ?? {};
 
   const k = studies.length;
   const elInfo    = document.getElementById("goshInfo");
@@ -2637,6 +2629,7 @@ function runGosh() {
   function onDone(result) {
     goshState.result  = result;
     goshState.profile = profile;
+    goshState.studies = studies;
     if (elProg) { elProg.hidden = true; }
     if (elPlot) { elPlot.style.display = ""; }
     resetControls();
@@ -3244,7 +3237,7 @@ function _renderForestAndBubbles(ctx) {
           pcurve, puniform, subgroup } = ctx;
   const { mAdjusted } = ctx;
   const { method, ciMethod, alpha, isMHorPeto, hasClusters, useTF,
-          selModeVal, selPreset } = ctx.opts;
+          selModeVal, selPreset, fsnTrivial, fsnDirection } = ctx.opts;
 
   // ── Bubble plots ─────────────────────────────────────────────────────────────
   const bubbleContainer = document.getElementById("bubblePlots");
@@ -3498,7 +3491,7 @@ function _renderAllResults(ctx) {
   pCurvePlot.result = pcurve;
   pUniformPlot.result = puniform; pUniformPlot.m = m; pUniformPlot.profile = profile;
   renderPCurvePanel(pcurve, { theme: appState.plotTheme });
-  renderPUniformPanel(puniform, m, profile, { theme: appState.plotTheme });
+  renderPUniformPanel(puniform, m, profile, { theme: appState.plotTheme, ciLabel: `${Math.round((1 - alpha) * 100)}% CI` });
   renderSelectionModelPanel(selResult, selectionLabel(selModeVal, selPreset), profile);
 
   // ── Regression panel ─────────────────────────────────────────────────────────
@@ -3663,6 +3656,8 @@ async function runAnalysis() {
         showConvergenceToast(sources);
       }
     }
+
+    _dropOldGosh(studies, profile);
 
     // ── Phase 7: Render all output panels ─────────────────────────────────
     _renderAllResults({

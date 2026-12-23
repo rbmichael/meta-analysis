@@ -1912,9 +1912,9 @@ a good choice.</p>
   <li><strong>Estimate</strong> — the effect size at which the conditional p-values average
   0.5. It can be far from zero in the opposite direction when most p-values are just below .05;
   the authors suggest setting it to zero when the average significant p-value is above .025.</li>
-  <li><strong>95% CI</strong> — the effect sizes for which the sum of the conditional p-values is
-  within the central 95% of its exact distribution. Always 95%, whatever level is chosen in the
-  settings.</li>
+  <li><strong>Confidence interval</strong> — the effect sizes for which the sum of the conditional
+  p-values is within the central part (for example 95%) of its exact distribution. It follows the
+  level chosen in the settings.</li>
   <li><strong>Significance test</strong> (H₀: no effect) — a small p means the corrected effect
   differs from zero.</li>
   <li><strong>Publication-bias test</strong> (H₀: the fixed-effect estimate of all studies is the

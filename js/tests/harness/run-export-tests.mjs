@@ -15,11 +15,11 @@
 // Usage (orchestrated): import { runExportTests } from '...'
 // =============================================================================
 
-import { setup, makeSvg } from "./plot-test-env.mjs";
+import { setup, makeSvg, makeContainer } from "./plot-test-env.mjs";
 import { computeStudies, runAnalysisHeadless, buildReportArgs } from "../analysis-headless.js";
 import { buildReport, reportCSS, buildTableAPA, buildFigureAPA } from "../../io/report.js";
-import { buildDocxBodyXML, docSectionXML, buildMVDocx } from "../../io/docx.js";
-import { buildMVReportHTML, mvForestSVGs, mvForestState } from "../../ui/ui-mv.js";
+import { buildDocx, buildDocxBodyXML, docSectionXML, buildMVDocx } from "../../io/docx.js";
+import { buildMVReportHTML, mvForestSVGs, mvForestState, initMV } from "../../ui/ui-mv.js";
 import { vcalc, mvMeta } from "../../stats/multivariate.js";
 import { drawBayesMuPosterior } from "../../plots/plots.js";
 import { fmt } from "../../core/format.js";
@@ -244,10 +244,9 @@ export async function runExportTests() {
   chk('HTML — posterior mean and SD of τ', buildReport(farArgs).includes('0.574') && buildReport(farArgs).includes('0.360'));
   chk('DOCX — section heading', extractWt(docSectionXML('bayes', { ...farArgs, getImgs: fakeImgs })).includes('Bayesian Meta-Analysis'));
 
-  // ── Multivariate mode ─────────────────────────────────────────────────────
-  // Runs the real builders. The titles are typed here, not taken from sections.js, so a table that
-  // disappears from the shared list fails too.
-  console.log('--- Multivariate reports ---');
+  // ── Plots that no longer apply ────────────────────────────────────────────
+  // The app hides them (or their section) but does not erase them. A collapsed section is not hidden.
+  console.log('--- Plots in the reports ---');
   class FakeZip {
     files = {};
     file(name, content) { this.files[name] = content; }
@@ -255,6 +254,31 @@ export async function runExportTests() {
   }
   const realZip = window.JSZip;
   window.JSZip = FakeZip;
+  globalThis.Image = class { set src(_) { this.onload(); } };   // jsdom does not load images
+  for (const [id, box, title] of [
+    ['labbePlot',          'plot-block',      'Abbé plot of event rates'],
+    ['profileLikTau2Plot', 'results-section', 'Profile likelihood curve'],
+    ['robTrafficLight',    'results-section', 'traffic-light plot'],
+    ['robSummary',         'results-section', 'Risk-of-bias summary plot'],
+  ]) {
+    const div = makeContainer(`box-${id}`), svg = makeSvg(id);
+    div.className = box;
+    div.append(svg);
+    svg.append(document.createElementNS('http://www.w3.org/2000/svg', 'rect'));
+    const inReports = async () => [buildReport(args1), extractWt((await buildDocx(args1))['word/document.xml'])].map(t => t.includes(title));
+    chk(`${id} shown — in both reports`, (await inReports()).every(Boolean));
+    div.style.display = 'none';
+    chk(`${id} hidden — in neither report`, !(await inReports()).some(Boolean));
+  }
+
+  // ── Multivariate mode ─────────────────────────────────────────────────────
+  // Runs the real builders. The titles are typed here, not taken from sections.js, so a table that
+  // disappears from the shared list fails too.
+  console.log('--- Multivariate reports ---');
+  // Risk of bias belongs to Standard mode: its domains and plots, left on the page, must stay out.
+  ['mvAddRow', 'mvTableBody', 'mvStruct', 'mvAddMod', 'mvModName', 'mvForestPageSize', 'mvForestView', 'mvShowPI'].forEach(makeContainer);
+  initMV({ robPlotState: { domains: ['Randomisation'] } });
+  document.getElementById('box-robTrafficLight').style.display = '';
   const TITLES = {
     pooled: 'Pooled effect estimates per outcome', mod: 'Meta-regression coefficients',
     het: 'Between-study heterogeneity', cov: 'Between-study covariance matrix',
@@ -293,6 +317,7 @@ export async function runExportTests() {
     const docxText = paras.join('\n');
     chk(`MV ${name} — no markup shown as text`, !body.includes('&lt;sub') && !docxText.includes('&lt;sub'));
     chk(`MV ${name} — outcome names escaped`, body.includes('B&lt;i&gt;') && !body.includes('B<i>') && !xml.includes('B<i>'));
+    chk(`MV ${name} — no risk-of-bias figure from Standard mode`, ![body, docxText].some(t => /risk.of.bias/i.test(t)) && !xml.includes('<w:drawing'));
     chk(`MV ${name} — messages and assumed ρ`, [body, docxText].map(t => t.replaceAll('&lt;', '<').replaceAll('&gt;', '>')).every(t =>
       t.includes('⚠ Excluded: S<13> (Invalid input)') && t.includes('assumed within-study correlation ρ = 0.35')) && !body.includes('S<13>') && !xml.includes('S<13>'));
     if (struct === 'Diag')

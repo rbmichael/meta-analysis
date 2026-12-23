@@ -11,13 +11,13 @@
 // ------------
 //   format.js    fmt, fmtP_APA, fmtCI_APA
 //   plots.js     drawForest, drawCumulativeForest, drawCaterpillarPlot
-//   export.js    serializeSVG, collectPagedSVGs
+//   export.js    serializeSVG, liveSVG, collectPagedSVGs
 //   constants.js Z_95
 //   report.js    CITATIONS, collectCitations
 
 import { fmt, fmtP_APA, fmtCI_APA } from "../core/format.js";
 import { drawForest, drawCumulativeForest, drawCaterpillarPlot } from "../plots/plots.js";
-import { serializeSVG, collectPagedSVGs } from "./export.js";
+import { serializeSVG, liveSVG, collectPagedSVGs } from "./export.js";
 import { Z_95 } from "../core/constants.js";
 import { normalQuantile } from "../core/utils.js";
 import { adjustPvals } from "../stats/regression.js";
@@ -30,12 +30,7 @@ import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData,
          mvTables, mvFitLine, mvStudyData } from "./sections.js";
 
-// serializeSVG and collectPagedSVGs are imported from export.js.
-
-function liveSVGString(id) {
-  const el = document.getElementById(id);
-  return (el && el.childElementCount > 0) ? serializeSVG(el) : "";
-}
+// serializeSVG, liveSVG and collectPagedSVGs are imported from export.js.
 
 // ---------------------------------------------------------------------------
 // SVG → PNG rasterisation (canvas pipeline from export.js)
@@ -736,36 +731,36 @@ export async function buildDocx(args) {
   svgArrays.set("forest",
     forestOptions
       ? collectPagedSVGs("forestPlot", drawForest, [studies, m], { ...forestOptions, theme })
-      : [liveSVGString("forestPlot")].filter(Boolean));
+      : [liveSVG("forestPlot")].filter(Boolean));
 
-  svgArrays.set("funnel",       [liveSVGString("funnelPlot")].filter(Boolean));
-  svgArrays.set("influence",    [liveSVGString("influencePlot")].filter(Boolean));
-  svgArrays.set("blup",         [liveSVGString("blupPlot")].filter(Boolean));
-  svgArrays.set("baujat",       [liveSVGString("baujatPlot")].filter(Boolean));
-  svgArrays.set("qqplot",       [liveSVGString("qqPlot")].filter(Boolean));
-  svgArrays.set("radial",       [liveSVGString("radialPlot")].filter(Boolean));
-  svgArrays.set("labbe",        [liveSVGString("labbePlot")].filter(Boolean));
+  svgArrays.set("funnel",       [liveSVG("funnelPlot")].filter(Boolean));
+  svgArrays.set("influence",    [liveSVG("influencePlot")].filter(Boolean));
+  svgArrays.set("blup",         [liveSVG("blupPlot")].filter(Boolean));
+  svgArrays.set("baujat",       [liveSVG("baujatPlot")].filter(Boolean));
+  svgArrays.set("qqplot",       [liveSVG("qqPlot")].filter(Boolean));
+  svgArrays.set("radial",       [liveSVG("radialPlot")].filter(Boolean));
+  svgArrays.set("labbe",        [liveSVG("labbePlot")].filter(Boolean));
 
   svgArrays.set("cumForest",
     cumForestOptions
       ? collectPagedSVGs("cumulativePlot", drawCumulativeForest,
           [cumForestOptions.results, cumForestOptions.profile ?? profile], { ...cumForestOptions, theme })
-      : [liveSVGString("cumulativePlot")].filter(Boolean));
+      : [liveSVG("cumulativePlot")].filter(Boolean));
 
-  svgArrays.set("cumFunnel",    [liveSVGString("cumulativeFunnelPlot")].filter(Boolean));
-  svgArrays.set("pcurve",       [liveSVGString("pCurvePlot")].filter(Boolean));
-  svgArrays.set("puniformPlot", [liveSVGString("pUniformPlot")].filter(Boolean));
-  svgArrays.set("orchard",      [liveSVGString("orchardPlot")].filter(Boolean));
+  svgArrays.set("cumFunnel",    [liveSVG("cumulativeFunnelPlot")].filter(Boolean));
+  svgArrays.set("pcurve",       [liveSVG("pCurvePlot")].filter(Boolean));
+  svgArrays.set("puniformPlot", [liveSVG("pUniformPlot")].filter(Boolean));
+  svgArrays.set("orchard",      [liveSVG("orchardPlot")].filter(Boolean));
 
   svgArrays.set("caterpillar",
     caterpillarOptions
       ? collectPagedSVGs("caterpillarPlot", drawCaterpillarPlot,
           [caterpillarOptions.studies ?? studies, caterpillarOptions.m ?? m, caterpillarOptions.profile ?? profile],
           { ...caterpillarOptions, theme })
-      : [liveSVGString("caterpillarPlot")].filter(Boolean));
+      : [liveSVG("caterpillarPlot")].filter(Boolean));
 
-  svgArrays.set("robTL",        [liveSVGString("robTrafficLight")].filter(Boolean));
-  svgArrays.set("robSummary",   [liveSVGString("robSummary")].filter(Boolean));
+  svgArrays.set("robTL",        [liveSVG("robTrafficLight")].filter(Boolean));
+  svgArrays.set("robSummary",   [liveSVG("robSummary")].filter(Boolean));
 
   // Bubble plots (one key per moderator)
   const bubbleMods = [];  // [{key, mod}] in order
@@ -787,14 +782,14 @@ export async function buildDocx(args) {
   }
 
   if (gosh && !gosh.error) {
-    svgArrays.set("gosh", [liveSVGString("goshPlot")].filter(Boolean));
+    svgArrays.set("gosh", [liveSVG("goshPlot")].filter(Boolean));
   }
 
   // Profile likelihood + Bayesian
-  svgArrays.set("profileLik", [liveSVGString("profileLikTau2Plot")].filter(Boolean));
+  svgArrays.set("profileLik", [liveSVG("profileLikTau2Plot")].filter(Boolean));
   if (bayesResult && !bayesResult.error) {
-    svgArrays.set("bayesMu",  [liveSVGString("bayesMuPlot")].filter(Boolean));
-    svgArrays.set("bayesTau", [liveSVGString("bayesTauPlot")].filter(Boolean));
+    svgArrays.set("bayesMu",  [liveSVG("bayesMuPlot")].filter(Boolean));
+    svgArrays.set("bayesTau", [liveSVG("bayesTauPlot")].filter(Boolean));
   }
 
   // ── 2. Convert all SVGs to PNGs in parallel ─────────────────────────────
@@ -1043,25 +1038,6 @@ export async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 
     ? [...apaFigureDocx(nextFigure(), "Forest plot of multivariate meta-analysis results", forestImgs, ""), para("")]
     : [];
 
-  // RoB images
-  const robSVGStrings = (() => {
-    const result = [];
-    ["robTrafficLight", "robSummary"].forEach(id => {
-      const el = document.getElementById(id);
-      if (el && el.children.length > 0) { const s = serializeSVG(el); if (s) result.push(s); }
-    });
-    return result;
-  })();
-  const robPngResults = await Promise.all(robSVGStrings.map(s => svgStringToPng(s, exportScale)));
-  const robImgs = robPngResults.map(png => {
-    if (!png || !png.blob) return null;
-    imgCounter++;
-    return { ...png, rId: `rId${imgCounter}`, idx: imgCounter };
-  }).filter(Boolean);
-  const robChunks = robImgs.length
-    ? [...robImgs.flatMap(img => apaFigureDocx(nextFigure(), "Risk of bias assessment", [img], "")), para("")]
-    : [];
-
   // References
   const linkMgr = new HyperlinkManager();
   const mvCitationHTMLs = [
@@ -1080,8 +1056,6 @@ export async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 
     ),
   ];
 
-  const allImgs = [...forestImgs, ...robImgs];
-
   const bodyChunks = [
     para(bold("Multivariate Meta-Analysis Report"), "Heading1"),
     paraText(`Generated ${new Date().toLocaleDateString()} · k = ${k} studies, P = ${P} outcomes · ${method}, Ψ = ${struct}`, "APANote"),
@@ -1093,7 +1067,6 @@ export async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 
     para(""),
     ...forestChunks,
     ...studyChunks,
-    ...robChunks,
     ...refChunks,
   ].filter(Boolean);
 
@@ -1104,7 +1077,7 @@ export async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 
   zip.file("word/styles.xml",      stylesXML());
   zip.file("word/settings.xml",    settingsXML());
   zip.file("word/_rels/document.xml.rels", docRelsXML(imgCounter, linkMgr));
-  allImgs.forEach((img, i) => zip.file(`word/media/image${i + 1}.png`, img.blob));
+  forestImgs.forEach((img, i) => zip.file(`word/media/image${i + 1}.png`, img.blob));
 
   return zip.generateAsync({ type: "blob" });
 }

@@ -38,7 +38,7 @@ import {
 } from "./ui-table.js";
 
 // ── Injected deps (set by initMV) ─────────────────────────────────────────────
-let _appState, _robPlotState, _markStale, _getCiAlpha, _onRunSuccess, _showConvergenceToast;
+let _appState, _markStale, _getCiAlpha, _onRunSuccess, _showConvergenceToast;
 
 // ── Shared state (exported — mutated in place by ui.js / applySession) ────────
 export const mvState = { active: false };
@@ -57,10 +57,9 @@ export const mvForestState = {
 
 // ── initMV(deps) ──────────────────────────────────────────────────────────────
 // Must be called once from init() before any table or session operations.
-// deps: { appState, robPlotState, markStale, getCiAlpha, onRunSuccess }
+// deps: { appState, markStale, getCiAlpha, onRunSuccess }
 export function initMV(deps) {
   _appState              = deps.appState;
-  _robPlotState          = deps.robPlotState;
   _markStale             = deps.markStale;
   _getCiAlpha            = deps.getCiAlpha;
   _onRunSuccess          = deps.onRunSuccess;
@@ -586,8 +585,6 @@ export function runMVAnalysis() {
     _studyTableSection.style.display = "";
     _studyTableEl.innerHTML = _buildMVStudyTable(rows, alpha);
   }
-
-  document.getElementById("robSection")?.style.setProperty("display", "none");
 
   _onRunSuccess();
   return true;
@@ -1330,15 +1327,6 @@ export function buildMVReportHTML(res, rows = [], alpha = 0.05, { reportCSS, bui
   const studyD = mvStudyData(rows, alpha);
   const studySection = studyD ? toSection(studyD) : "";
 
-  let robSection = "";
-  if (_robPlotState?.domains.length > 0) {
-    const robSVGs = [
-      _mvSerializeSVG(document.getElementById("robTrafficLight")),
-      _mvSerializeSVG(document.getElementById("robSummary")),
-    ].filter(Boolean);
-    if (robSVGs.length) robSection = buildFigureAPA(nextFigure(), "Risk of bias assessment", robSVGs);
-  }
-
   const mvRefList = [
     "Berkey, C. S., Hoaglin, D. C., Antczak-Bouckoms, A., Mosteller, F., &amp; Colditz, G. A. (1998). Meta-analysis of multiple outcomes by regression with random effects. <em>Statistics in Medicine</em>, <em>17</em>(22), 2537–2550.",
     "Cheung, M. W.-L. (2014). Modeling dependent effect sizes with three-level meta-analyses: a structural equation modeling approach. <em>Psychological Methods</em>, <em>19</em>(2), 211–229.",
@@ -1360,7 +1348,6 @@ export function buildMVReportHTML(res, rows = [], alpha = 0.05, { reportCSS, bui
     `<p class="report-meta" style="margin-top:8px">${fitLine}</p>`,
     wrapSec(forestSection),
     studySection,
-    wrapSec(robSection),
     refSection,
   ].filter(Boolean).join("\n");
 

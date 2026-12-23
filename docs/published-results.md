@@ -1,6 +1,6 @@
 # Published meta-analyses reproduced by the app
 
-The app is run on the data of 25 published meta-analyses and compared with the results they report. It passes
+The app is run on the data of 28 published meta-analyses and compared with the results they report. It passes
 if its result rounds to the reported number. This runs in the test suite, or alone with
 `node js/tests/harness/run-published.mjs`.
 
@@ -10,7 +10,7 @@ if its result rounds to the reported number. This runs in the test suite, or alo
 | `js/tests/published_data.json` | study data from the R packages metadat, robumeta and puniform, typed from the paper, or from the authors' data file; written by `Rscript scripts/published.R` |
 | `js/tests/harness/run-published.mjs` | runs the app and compares |
 
-Every reported number is reproduced except the 38 under [Known differences](#known-differences). There the
+Every reported number is reproduced except the 53 under [Known differences](#known-differences). There the
 app must match an independent R value instead, so a known difference cannot hide a bug.
 
 For two publications the study data are printed with only two decimals, so the results cannot be reproduced to the digit.
@@ -47,6 +47,9 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Vevea & Woods 2005 (teacher expectancy) | Table 3 | selection model with fixed weights, no heterogeneity |
 | Carter et al. 2015 (ego depletion, 6 of 9 datasets) | Tables 3, 6, 7 | REML with Knapp-Hartung, Q-profile CI, trim-and-fill, FAT-PET, PEESE; rounded data |
 | Stanley et al. 2021 (ego depletion) | section 5 | excess significance (TES) with heterogeneity, DL; rounded data |
+| Citkowicz 2012, dissertation (teacher expectancy) | pp. 115–116 | beta selection model, ML |
+| Francis 2012 (verbal overshadowing) | Table 2, pp. 153–154 | excess significance (TES), exact p |
+| Preston et al. 2004 (oral rehydration solution) | Figs. 2 and 7, Table 1 | half-normal and negative exponential selection models, MH |
 | Viechtbauer 2010 (BCG data) | p. 30 | RR, Egger's test |
 | Stata 19 manual, `meta bias` (teacher expectancy) | Examples 1 and 2 | Egger's test, classic and as a mixed-effects model |
 | Holgado et al. 2020, correction (mental fatigue) | correction (10.5334/joc.178), results | REML, Egger's test as a mixed-effects model, selection model with estimated weights |
@@ -73,6 +76,11 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Vevea & Woods 2005, Table 3 | severe two-tailed, no prior contact | 0.18 | 0.16 | Misprint: this is the intercept, printed as 0.16 in the same row. |
 | Stanley & Doucouliagos 2014 | FAT slope (t) | 1.09 (2.38) | 1.10 (3.01) | The slope is 1.097, cut off instead of rounded. The printed t uses robust (HC3) standard errors, which give 2.376; the t of PET in the same table is the ordinary one. `lm()` gives the app's values. |
 | Holgado et al. 2020, correction | lower limit; Egger intercept; selection model estimate and p of the likelihood ratio test | −0.76; 0.83; −0.14; .012 | −0.77; 0.84; −0.15; .013 | The values are −0.769, 0.838, −0.149 and .0126, cut off instead of rounded. |
+| Citkowicz 2012 | a, b, adjusted mean and χ² of the beta selection model | 1.61, 1.53, 1.33; 5.82 | 0.00, 2.45, −0.41; 9.91 | The likelihood has several maxima. The reported one is real, and the app's likelihood gives all its numbers from a start nearby, but it is not the highest. metafor finds the app's solution, and so does the author's own code (appendix, p. 149) from a start near it. The author doubts the reported mean too: it is larger than every observed effect. |
+| Francis 2012 | expected number of significant studies | 4.65 | 4.67 | The paper calculates power from the t distribution, the app and metafor from the normal one. |
+| Preston 2004 | half-normal and negative exponential models: CI for the OR; SE of b | 0.45–1.13, 0.41–1.4; 3.23, 2.65 | 0.49–1.04, 0.48–1.20; 2.99, 2.35 | τ² is estimated as 0. The paper still counts it as estimated, the app and metafor as known. A likelihood written in R from equations 3.1–3.6, with the expected information matrix and τ² counted, gives 0.449–1.133 and 0.411–1.395; 3.238 and 2.653. |
+| Preston 2004 | negative exponential model: OR | 0.75 | 0.76 | The value is 0.7573, probably cut off: b matches. metafor gives the app's value. |
+| Preston 2004 | MH: CI; Q | 0.47–0.81; 6.52 | 0.46–0.80; 6.53 | CI unknown; metafor gives the app's. Q is 6.528, probably cut off. |
 
 ## Choices made
 
@@ -101,6 +109,15 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 - **Ioannidis & Trikalinos 2007 (not included):** the χ² p-values in Table 2 follow from the printed O, E and number of
   studies, but the study data are not printed, so the app's E cannot be checked. The same goes for the ESP example in
   Stanley et al. 2021 and those in Francis 2013.
+- **Citkowicz 2012:** the paper based on this dissertation (Citkowicz & Vevea 2017, 10.1037/met0000119) could not be read. The I² (49.76%) is
+  not compared: it is (Q − df)/Q, the app's is based on τ². The second analysis has a moderator, which the app's selection models do not take.
+  The other datasets in the dissertation are not printed.
+- **Preston et al. 2004:** as in the paper, the three trials without events are left out. The models that also use the precision, and the
+  logistic one, are not in the app. metafor gives the paper's b and OR for the logistic model (3.34, 0.74).
+- **Francis 2012:** the effects are entered as Cohen's h with variance 1/n₁ + 1/n₂. The paper counts nine significant studies in the expected
+  direction. The app also counts nine, but one is in the other direction (h = −0.675), and one that the paper must count is just
+  short of significance (probably h = 0.307, z = 1.94). For that reason the exact p without the two negative studies (.090) is not compared. The other example,
+  Bem 2011, uses one-tailed tests, which the app does not.
 - **Lehmann, Assink, Berkey, Fisher & Tipton:** entered as effects and variances, so these test the pooling, not
   the effect-size formulas.
 
@@ -133,6 +150,7 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 
 ## Not covered
 
+- **Power selection model:** no published result found (searched 2026-12-23). It is checked against metafor.
 - **Egger, other results:** Baskerville et al. 2012 reports p = .003 for both Egger and Begg; metafor gives .002 and .005.
 - **Location-scale models:** Viechtbauer & López-López 2022 use REML; the app offers ML only.
 - **SMD from means and SDs:** covered against metafor in `scripts/crosscheck.R`, but not here.
