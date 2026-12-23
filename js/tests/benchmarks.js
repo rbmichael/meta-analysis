@@ -2501,7 +2501,7 @@ export const PUB_BIAS_BENCHMARKS = [
   // Synthetic 2×2 tables — Rücker test (k=4)
   // Source: synthetic data with spread 1/se precision values.
   //
-  // Rücker (2008, Stat Med 27:4450-4465):
+  // Rücker (2008, Stat Med 27:746-763):
   //   OLS of arcsine z_i on 1/se_i (uniform weights); H₀: intercept = 0.
   //   1/se:   [3.6515, 7.3855, 12.0,  16.3299]
   //   z_stat: [0.0,    1.9985,  4.0780,  8.6142]

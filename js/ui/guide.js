@@ -1553,15 +1553,19 @@ transformation to risk proportions, then runs OLS regression:</p>
 </p>
 <p>H₀: α = 0. Has better-controlled Type I error than Egger for binary outcomes
 because the arcsine risk difference and its SE depend on different aspects
-of the data than the log-OR. Requires raw 2×2 counts.</p>
+of the data than the log-OR. Requires raw 2×2 counts. Trials without events are included. This is the paper's
+“AS-Egger” test; its authors prefer a variant with a τ² term when effects vary between studies, which this app does not have.</p>
 
 <h4>Choosing a test</h4>
 <ul>
   <li><strong>Therapeutic OR/RR studies:</strong> Harbord or Peters (both outperform Egger)</li>
   <li><strong>Diagnostic accuracy (DOR) studies:</strong> Deeks</li>
   <li><strong>General binary outcome, any scale:</strong> Rücker</li>
+  <li><strong>Cohort studies with very unequal groups:</strong> Egger, if effects are modest and events many; not Harbord</li>
   <li><strong>Non-binary effect types:</strong> Egger or FAT-PET</li>
 </ul>
+<p>With considerable heterogeneity none of these tests works well: they find asymmetry too often. Look for the reasons
+the results differ instead (Harbord et al., 2006).</p>
 <p>All tests require k ≥ 3 valid studies with the necessary cell or sample-size
 data. Harbord's and Rücker's tests are on the intercept, Peters' and Deeks' on the slope.</p>`,
         citations: [

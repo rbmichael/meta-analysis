@@ -86,7 +86,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   cluster-robust SEs, confidence intervals for τ², the bias tests, the permutation test and the Bayesian analysis.
 - P-uniform and p-curve are now checked against the authors' R package `puniform` and a published p-curve.
 - The test suite now checks the app against the results reported by 20 published meta-analyses. All are
-  reproduced except 32 numbers, explained in `docs/published-results.md`.
+  reproduced except 34 numbers, explained in `docs/published-results.md`.
 
 ## [1.1.2] — 2026-12-23
 

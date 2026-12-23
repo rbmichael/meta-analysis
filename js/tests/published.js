@@ -5,21 +5,18 @@
 // result rounds to the same number. Compared by js/tests/harness/run-published.mjs.
 // Details and explanations: docs/published-results.md
 //
-//   readFrom  "paper": read in the paper or its abstract
-//             "site":  read on metafor-project.org, which cites the page or table of the
-//                      paper and states that it matches; the decimals are the site's
+//   url       the paper; every number was read in the paper or its abstract
 //   differs   printed numbers the app does not reproduce, with the reason. The app must match
 //             the independent R value (scripts/published.R) instead.
 //
 // RULE: never add a number computed by the app or by R here.
 // =============================================================================
-const SITE = "https://www.metafor-project.org/doku.php/analyses:";
 
 export const PUBLISHED = [
   {
     id: "nissen", covers: "OR, Peto, rare events",
     source: "Nissen & Wolski 2007, N Engl J Med 356:2457", where: "abstract",
-    readFrom: "paper", url: "https://doi.org/10.1056/NEJMoa072761",
+    url: "https://doi.org/10.1056/NEJMoa072761",
     printed: {
       "MI OR": "1.43", "MI lower": "1.03", "MI upper": "1.98", "MI p": "0.03",
       "death OR": "1.64", "death lower": "0.98", "death upper": "2.74", "death p": "0.06",
@@ -28,23 +25,26 @@ export const PUBLISHED = [
   {
     id: "hackshaw", covers: "ratio with CI (HR type), DL",
     source: "Hackshaw, Law & Wald 1997, BMJ 315:980", where: "abstract",
-    readFrom: "paper", url: "https://doi.org/10.1136/bmj.315.7114.980",
+    url: "https://doi.org/10.1136/bmj.315.7114.980",
     printed: { "RR": "1.24", "lower": "1.13", "upper": "1.36" },
   },
   {
-    id: "normand", covers: "RD (fixed), MD (DL and REML)",
-    source: "Normand 1999, Stat Med 18:321", where: "Tables VII and X",
-    readFrom: "site", url: SITE + "normand1999",
+    id: "normand", covers: "RD (fixed), MD (fixed, DL and REML)",
+    source: "Normand 1999, Stat Med 18:321", where: "Tables VII, VIII and X, pp. 355-356",
+    url: "https://doi.org/10.1002/(SICI)1097-0258(19990215)18:3%3C321::AID-SIM28%3E3.0.CO;2-P",
     printed: {
       "RD (points)": "2.94", "RD lower": "0.4", "RD upper": "5.5",
+      "MD fixed": "-3.494", "SE MD fixed": "0.78", "MD fixed lower": "-5", "MD Q": "241.059",
       "MD DL": "-14", "MD DL lower": "-24", "MD DL upper": "-4", "MD DL tau2": "219",
-      "MD REML": "-15", "MD REML lower": "-33", "MD REML upper": "2", "MD REML tau2": "685",
+      "MD REML": "-15.12", "SE MD REML": "8.954", "MD REML upper": "2", "MD REML tau2": "685",
     },
+    differs: { "MD fixed upper": { printed: "-1", key: "feUp" }, "MD REML lower": { printed: "-32", key: "reLo" } },
+    note: "the limits are -1.96 and -32.67, cut off instead of rounded",
   },
   {
     id: "molloy", covers: "COR and ZCOR, DL",
     source: "Molloy, O'Carroll & Ferguson 2014, Ann Behav Med 47:92", where: "abstract",
-    readFrom: "paper", url: "https://doi.org/10.1007/s12160-013-9524-4",
+    url: "https://doi.org/10.1007/s12160-013-9524-4",
     printed: {
       "r (COR)": "0.15", "lower (COR)": "0.09", "upper (COR)": "0.21",
       "r (ZCOR)": "0.15", "lower (ZCOR)": "0.09", "upper (ZCOR)": "0.21",
@@ -53,7 +53,7 @@ export const PUBLISHED = [
   {
     id: "stijnen", covers: "PLO, IR, IRR, REML, zero events",
     source: "Stijnen, Hamza & Ozdemir 2010, Stat Med 29:3046", where: "Tables II, VII and VIII",
-    readFrom: "paper", url: "https://doi.org/10.1002/sim.4040",
+    url: "https://doi.org/10.1002/sim.4040",
     printed: {
       "logit, standard": "-3.30", "SE logit, standard": "0.24", "tau2 logit, standard": "0.663",
       "logit, treated": "-4.26", "SE logit, treated": "0.26", "tau2 logit, treated": "0.393",
@@ -67,7 +67,7 @@ export const PUBLISHED = [
   {
     id: "bcg", covers: "OR, ML, profile likelihood CI, meta-regression",
     source: "van Houwelingen, Arends & Stijnen 2002, Stat Med 21:589", where: "pp. 595–598 and 608",
-    readFrom: "paper", url: "https://doi.org/10.1002/sim.1040",
+    url: "https://doi.org/10.1002/sim.1040",
     printed: {
       "fixed OR": "0.647", "fixed lower": "0.595", 
       "ML OR": "0.476", "ML lower": "0.336", "ML upper": "0.675", "ML tau2": "0.302",
@@ -86,7 +86,7 @@ export const PUBLISHED = [
   {
     id: "diuretics", covers: "τ² estimators, Q-profile and profile likelihood CIs",
     source: "Viechtbauer 2007, Stat Med 26:37", where: "Table II and pp. 48-49",
-    readFrom: "paper", url: "https://doi.org/10.1002/sim.2514",
+    url: "https://doi.org/10.1002/sim.2514",
     printed: {
       "tau2 DL": "0.23", "tau2 ML": "0.24", "tau2 REML": "0.30", "tau2 SJ": "0.46",
       "Q-profile lower": "0.07", "Q-profile upper": "2.20",
@@ -97,7 +97,7 @@ export const PUBLISHED = [
   {
     id: "lehmann", covers: "REML with Knapp-Hartung, CI for I²",
     source: "Lehmann, Elliot & Calin-Jageman 2018, Evol Psychol 16(4)", where: "abstract",
-    readFrom: "paper", url: "https://doi.org/10.1177/1474704918802412",
+    url: "https://doi.org/10.1177/1474704918802412",
     printed: {
       "men d": "0.26", "men lower": "0.12", "men upper": "0.40", "men p": "0.0004",
       "men Q": "172.5", "men I2": "89", "men I2 lower": "82", "men I2 upper": "94",
@@ -108,7 +108,7 @@ export const PUBLISHED = [
   {
     id: "henmi", covers: "OR, DL, Henmi-Copas CI",
     source: "Henmi & Copas 2010, Stat Med 29:2969", where: "p. 2978",
-    readFrom: "paper", url: "https://doi.org/10.1002/sim.4029",
+    url: "https://doi.org/10.1002/sim.4029",
     printed: {
       "DL log OR": "-0.68", "DL upper": "-0.29", "DL tau2": "0.33",
       "HC lower": "-1.00", "HC upper": "-0.03",
@@ -119,25 +119,27 @@ export const PUBLISHED = [
   {
     id: "assink", covers: "three-level model, REML",
     source: "Assink & Wibbelink 2016, Quant Methods Psychol 12:154", where: "overall model output, p. 160",
-    readFrom: "paper", url: "https://doi.org/10.20982/tqmp.12.3.p154",
+    url: "https://doi.org/10.20982/tqmp.12.3.p154",
     printed: { "d": "0.427", "SE": "0.118", "t": "3.604", "variance between": "0.188", "variance within": "0.112" },
     differs: { "Q": { printed: "808.848", key: "Q" } },
     note: "the metadat copy of the data gives a slightly different Q in metafor too, probably from rounding",
   },
   {
-    id: "berkey", covers: "multivariate, ML, unstructured, moderator",
+    id: "berkey", covers: "multivariate, ML, unstructured, moderator; meta-regression, EB",
     source: "Berkey et al. 1998, Stat Med 17:2537", where: "Table II",
-    readFrom: "site", url: SITE + "berkey1998",
+    url: "https://doi.org/10.1002/(SICI)1097-0258(19981130)17:22%3C2537::AID-SIM953%3E3.0.CO;2-C",
     printed: {
       "PD": "0.348", "SE PD": "0.052", "AL": "-0.335", "SE AL": "0.079",
       "PD year": "0.001", "SE PD year": "0.015", "AL year": "-0.011", "SE AL year": "0.024",
       "tau2 PD": "0.008", "tau2 AL": "0.025", "covariance": "0.009",
+      "EB PD": "0.363", "SE EB PD": "0.073", "EB PD year": "0.005", "SE EB PD year": "0.022", "EB tau2 PD": "0.020",
+      "EB AL": "-0.340", "SE EB AL": "0.092", "EB AL year": "-0.014", "SE EB AL year": "0.028", "EB tau2 AL": "0.036",
     },
   },
   {
     id: "robumeta_hier", covers: "robust variance, hierarchical weights, moderators",
     source: "Fisher & Tipton 2015, arXiv:1503.02220", where: "section 6.7",
-    readFrom: "paper", url: "https://arxiv.org/abs/1503.02220",
+    url: "https://arxiv.org/abs/1503.02220",
     printed: {
       "omega2": "0.1650524", "tau2": "0.02479249", "intercept": "-0.154226",
       "followup_c": "-0.000162", "followup_m": "0.003467", "binge": "0.666645",
@@ -146,7 +148,7 @@ export const PUBLISHED = [
   {
     id: "demir", covers: "Cronbach's α (ABT)",
     source: "Demir et al. 2024, Psychol Rep 127:447", where: "abstract",
-    readFrom: "paper", url: "https://doi.org/10.1177/00332941221114413",
+    url: "https://doi.org/10.1177/00332941221114413",
     printed: {},
     differs: {
       "alpha": { printed: "0.73", key: "est" }, "lower": { printed: "0.68", key: "lo" }, "upper": { printed: "0.77", key: "hi" },
@@ -156,7 +158,7 @@ export const PUBLISHED = [
   {
     id: "michael", covers: "MD, DL",
     source: "Michael et al. 2013, Psychon Bull Rev 20:720", where: "Results",
-    readFrom: "paper", url: "https://doi.org/10.3758/s13423-013-0391-6",
+    url: "https://doi.org/10.3758/s13423-013-0391-6",
     printed: { "MD": "0.07", "lower": "0.00", "upper": "0.14" },
     differs: { "z": { printed: "1.84", key: "z" } },
     note: "metafor gives z = 1.94 from the same data; the paper used ESCI, cause unknown",
@@ -164,7 +166,7 @@ export const PUBLISHED = [
   {
     id: "mccall", covers: "ZCOR (fixed), Begg, trim-and-fill, TES",
     source: "van Assen et al. 2015, Psychol Methods 20:293 (data of McCall & Carriger 1993)", where: "pp. 304-305",
-    readFrom: "paper", url: "https://doi.org/10.1037/met0000025",
+    url: "https://doi.org/10.1037/met0000025",
     printed: {
       "fixed z": "0.41", "fixed r": "0.39", "fixed lower": "0.31", "fixed upper": "0.47", "Q": "6.74", "significant": "11",
       "Begg tau": "0.636", "Begg p": "0.003",
@@ -177,7 +179,7 @@ export const PUBLISHED = [
   {
     id: "power_posing", covers: "p-curve",
     source: "Simmons & Simonsohn 2017, Psychol Sci 28:687", where: "Results and Fig. 1",
-    readFrom: "paper", url: "https://doi.org/10.1177/0956797616658563",
+    url: "https://doi.org/10.1177/0956797616658563",
     printed: {
       "significant": "24", "p < .025": "10", "right-skew full z": "0.32", "right-skew full p": "0.63",
       "right-skew half z": "-1.24", "right-skew half p": "0.11",
@@ -188,7 +190,7 @@ export const PUBLISHED = [
   {
     id: "rabelo", covers: "p-uniform",
     source: "van Aert et al. 2016, Perspect Psychol Sci 11:713 (data of Rabelo et al. 2015)", where: "Table 2",
-    readFrom: "paper", url: "https://doi.org/10.1177/1745691616650874",
+    url: "https://doi.org/10.1177/1745691616650874",
     printed: { "fixed d": "0.571", "fixed lower": "0.468", "fixed upper": "0.673", "fixed z": "10.904", "random d": "0.571", "Q": "4.55" },
     differs: {
       "estimate": { printed: "-0.179", key: "estimate" }, "lower": { printed: "-0.676", key: "ciLow" }, "upper": { printed: "0.160", key: "ciHigh" },
@@ -199,7 +201,7 @@ export const PUBLISHED = [
   {
     id: "ratings", covers: "selection model with fixed weights, ML",
     source: "Vevea & Woods 2005, Psychol Methods 10:428 (student ratings, data of Cohen 1981)", where: "Table 2",
-    readFrom: "paper", url: "https://doi.org/10.1037/1082-989X.10.4.428",
+    url: "https://doi.org/10.1037/1082-989X.10.4.428",
     printed: { "no selection": "0.38", "tau2 no selection": "0.001", "severe one-tailed": "0.32" },
     differs: {
       "SE no selection": { printed: "0.044", key: "se" },
@@ -213,7 +215,7 @@ export const PUBLISHED = [
   {
     id: "teachers", covers: "selection model with fixed weights, no heterogeneity (function level)",
     source: "Vevea & Woods 2005, Psychol Methods 10:428 (teacher expectancy, data of Raudenbush 1984)", where: "Table 3",
-    readFrom: "paper", url: "https://doi.org/10.1037/1082-989X.10.4.428",
+    url: "https://doi.org/10.1037/1082-989X.10.4.428",
     printed: {
       "none, intercept": "0.20", "none, difference": "-0.26", "none, prior contact": "-0.06",
       "moderate one-tailed, intercept": "0.17", "moderate one-tailed, difference": "-0.26", "moderate one-tailed, prior contact": "-0.09",
@@ -230,7 +232,7 @@ export const PUBLISHED = [
   {
     id: "nrt", covers: "FAT-PET and PEESE",
     source: "Stanley & Doucouliagos 2014, Res Synth Methods 5:60 (nicotine patches, data of Stead et al. 2008)", where: "Table 9, column 3",
-    readFrom: "paper", url: "https://doi.org/10.1002/jrsm.1095",
+    url: "https://doi.org/10.1002/jrsm.1095",
     printed: {
       "PET": "0.197", "PET t": "2.00", "PEESE": "0.314", "simple mean": "0.657", "studies": "42",
     },

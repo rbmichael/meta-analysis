@@ -918,6 +918,7 @@ export const HELP = {
            "V_i = (a+b)(c+d)(a+c)(b+d) / (N²(N−1)) (hypergeometric variance), then " +
            "regresses z_i = (a − E_i)/√V_i on √V_i using OLS. " +
            "A significant non-zero intercept indicates small-study effects. " +
+           "Made for trials with little heterogeneity; not advised for cohort studies with very unequal groups. " +
            "Requires raw 2×2 cell counts; not applicable to continuous or pre-computed effect sizes.",
   },
 

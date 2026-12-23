@@ -861,7 +861,7 @@ cat(sprintf("   slope=%.4f  slopeP=%.4f\n",
 
 # -----------------------------------------------------------------
 # PB-9. Rücker test (BCG OR, k=13)
-# Rücker et al. (2008, Stat Med 27:4450-4465)
+# Rücker et al. (2008, Stat Med 27:746-763)
 # OLS regression (uniform weights) of z_i = y_i/se_i on 1/se_i.
 # y_i = asin(sqrt(p1)) - asin(sqrt(p2)); se_i = sqrt(1/(4n1) + 1/(4n2))
 # -----------------------------------------------------------------
@@ -1366,7 +1366,7 @@ BENCH[["CL-3"]] <- list(RE=round(as.numeric(res_cl3$beta),7), tau2=round(res_cl3
 #   WLS: log(DOR) ~ 1/sqrt(ESS),  weights = ESS
 #   ESS_i = 4*(a+c)*(b+d)/(a+b+c+d); test on the slope
 #
-# Rücker (2008, Stat Med 27:4450-4465):
+# Rücker (2008, Stat Med 27:746-763):
 #   OLS: z_i ~ 1/se_i,  weights = 1  (arcsine transformation)
 #   z_i = (asin(sqrt(p1)) - asin(sqrt(p2))) / se_i
 #   se_i = sqrt(1/(4*n1) + 1/(4*n2))

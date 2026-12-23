@@ -105,6 +105,8 @@ sel     <- function(r, w) selmodel(r, type = "stepfun", steps = vw$steps, delta 
 sel_vw  <- lapply(c(moderate1 = "moderate1", severe1 = "severe1", moderate2 = "moderate2", severe2 = "severe2"), function(w) sel(ratings, w))
 nrt_fat <- lm(yi ~ se, nrt, weights = 1 / se^2)
 independent <- list(
+  normand = with(out$normand_md, { e <- escalc("MD", m1i = m1, sd1i = sd1, n1i = n1, m2i = m2, sd2i = sd2, n2i = n2)
+    list(feUp = rma(yi, vi, data = e, method = "FE")$ci.ub, reLo = rma(yi, vi, data = e, method = "REML")$ci.lb) }),
   stijnen = with(rma(measure = "IRR", x1i = x1, t1i = t1, x2i = x2, t2i = t2, data = out$stijnen_irr, control = list(threshold = 1e-10)), list(se = se, upper = exp(ci.ub))),
   henmi   = list(lower = rma(measure = "OR", ai = a, bi = b, ci = c, di = d, data = out$henmi, method = "DL")$ci.lb),
   nrt     = list(slope = unname(coef(nrt_fat)[2]), t = summary(nrt_fat)$coef[2, 3]),

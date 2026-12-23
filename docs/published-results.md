@@ -10,45 +10,43 @@ if its result rounds to the reported number. This runs in the test suite, or alo
 | `js/tests/published_data.json` | study data from the R packages metadat, robumeta and puniform, or typed from the paper; written by `Rscript scripts/published.R` |
 | `js/tests/harness/run-published.mjs` | runs the app and compares |
 
-Every reported number is reproduced except the 32 under [Known differences](#known-differences). There the
+Every reported number is reproduced except the 34 under [Known differences](#known-differences). There the
 app must match an independent R value instead, so a known difference cannot hide a bug.
 
 ## Sources
 
-"Paper" means the number was read in the paper or its abstract. "Site" means it was read on
-[metafor-project.org](https://www.metafor-project.org/doku.php/analyses), which cites the paper's table or page
-and says the results match. The site's numbers are metafor output and can have more decimals than the paper, so
-they have not been checked against the papers themselves.
+Every number was read in the paper or its abstract.
 
 The papers read so far are in `docs/references/` (maintainer's computer only; the list is in its `README.md`).
 
-| Publication | Where | Read from | Methods covered |
-|---|---|---|---|
-| Nissen & Wolski 2007 | abstract | paper | OR, Peto, rare events |
-| Hackshaw et al. 1997 | abstract | paper | ratio with CI, DL |
-| Normand 1999 | Tables VII, X | site | RD (fixed), MD (DL, REML) |
-| Molloy et al. 2014 | abstract | paper | COR and ZCOR, DL |
-| Stijnen et al. 2010 | Tables II, VII, VIII | paper | PLO, IR, IRR, REML, zero events |
-| van Houwelingen et al. 2002 | pp. 595–598, 608 | paper | OR, ML, profile likelihood CI, meta-regression |
-| Viechtbauer 2007 (Stat Med) | Table II, pp. 48–49 | paper | DL, ML, REML, SJ; Q-profile and profile likelihood CIs for τ² |
-| Lehmann et al. 2018 | abstract | paper | REML with Knapp-Hartung, CI for I² |
-| Henmi & Copas 2010 | p. 2978 | paper | OR, DL, Henmi-Copas CI |
-| Assink & Wibbelink 2016 | p. 160 | paper | three-level model |
-| Berkey et al. 1998 | Table II | site | multivariate, ML, unstructured, moderator |
-| Fisher & Tipton 2015 | section 6.7 | paper | robust variance, hierarchical weights, moderators |
-| Demir et al. 2024 | abstract | paper | Cronbach's α, Bonett transformation |
-| Michael et al. 2013 | Results | paper | MD, DL |
-| van Assen et al. 2015 (McCall & Carriger data) | pp. 304–305 | paper | ZCOR (fixed), Begg, trim-and-fill (L0, R0), TES |
-| Simmons & Simonsohn 2017 | Results, Fig. 1 | paper | p-curve |
-| van Aert et al. 2016 (Rabelo et al. data) | Table 2 | paper | p-uniform |
-| Stanley & Doucouliagos 2014 (nicotine patches) | Table 9, column 3 | paper | FAT-PET, PEESE |
-| Vevea & Woods 2005 (student ratings) | Table 2 | paper | ZCOR, ML, selection model with fixed weights |
-| Vevea & Woods 2005 (teacher expectancy) | Table 3 | paper | selection model with fixed weights, no heterogeneity |
+| Publication | Where | Methods covered |
+|---|---|---|
+| Nissen & Wolski 2007 | abstract | OR, Peto, rare events |
+| Hackshaw et al. 1997 | abstract | ratio with CI, DL |
+| Normand 1999 | Tables VII, VIII, X, pp. 355–356 | RD (fixed), MD (fixed, DL, REML) |
+| Molloy et al. 2014 | abstract | COR and ZCOR, DL |
+| Stijnen et al. 2010 | Tables II, VII, VIII | PLO, IR, IRR, REML, zero events |
+| van Houwelingen et al. 2002 | pp. 595–598, 608 | OR, ML, profile likelihood CI, meta-regression |
+| Viechtbauer 2007 (Stat Med) | Table II, pp. 48–49 | DL, ML, REML, SJ; Q-profile and profile likelihood CIs for τ² |
+| Lehmann et al. 2018 | abstract | REML with Knapp-Hartung, CI for I² |
+| Henmi & Copas 2010 | p. 2978 | OR, DL, Henmi-Copas CI |
+| Assink & Wibbelink 2016 | p. 160 | three-level model |
+| Berkey et al. 1998 | Table II | multivariate, ML, unstructured, moderator; meta-regression, EB |
+| Fisher & Tipton 2015 | section 6.7 | robust variance, hierarchical weights, moderators |
+| Demir et al. 2024 | abstract | Cronbach's α, Bonett transformation |
+| Michael et al. 2013 | Results | MD, DL |
+| van Assen et al. 2015 (McCall & Carriger data) | pp. 304–305 | ZCOR (fixed), Begg, trim-and-fill (L0, R0), TES |
+| Simmons & Simonsohn 2017 | Results, Fig. 1 | p-curve |
+| van Aert et al. 2016 (Rabelo et al. data) | Table 2 | p-uniform |
+| Stanley & Doucouliagos 2014 (nicotine patches) | Table 9, column 3 | FAT-PET, PEESE |
+| Vevea & Woods 2005 (student ratings) | Table 2 | ZCOR, ML, selection model with fixed weights |
+| Vevea & Woods 2005 (teacher expectancy) | Table 3 | selection model with fixed weights, no heterogeneity |
 
 ## Known differences
 
 | Publication | Result | Reported | App | Cause |
 |---|---|---|---|---|
+| Normand 1999, Table X | MD: fixed-effect upper limit; REML lower limit | −1; −32 | −1.96; −32.67 | Cut off instead of rounded. |
 | van Houwelingen 2002 | fixed-effect OR, upper limit | 0.703 | 0.702 | Calculated from the rounded log limit, −0.353. |
 | Stijnen 2010, Table VIII | SE of the log IRR; upper limit of the IRR | 0.223; 1.04 | 0.227; 1.05 | Unknown. metafor gives the app's values. The estimate, the lower limit and τ match. |
 | Henmi & Copas 2010 | DL interval, lower limit | −1.06 | −1.07 | The limit is −1.066, cut off instead of rounded. |
@@ -77,7 +75,12 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 - **Fisher & Tipton:** the paper's SEs use a small-sample correction the app does not have, so only coefficients
   and variance components are compared.
 - **Berkey:** each study has its own within-study covariance, which the app's screen cannot take (it asks for one
-  correlation). Only the underlying function is tested.
+  correlation). Only the underlying function is tested. The fixed-effect results for attachment level are not compared:
+  the paper has −0.394 and −0.012, metafor −0.398 and −0.013. The study variances are printed with 4 decimals (one is 0.0008),
+  and that rounding is enough to explain it.
+- **Harbord et al. 2006 and Rücker et al. 2008 (not included):** the formulas match the app's, but neither paper prints the data of its
+  example. `dat.hartmannboyce2018` in metadat is a later version of Harbord's review and gives other results (Q = 68.6 for 50 trials,
+  the paper has 62.0 for 51).
 - **Simmons & Simonsohn:** each test result is entered as the z-value with the same p-value. The test statistics are
   in the authors' disclosure table (osf.io/ujpyn), read from a copy in the GitHub repository nicebread/p-checker.
 - **van Assen (McCall data):** the p-uniform results in the paper use another estimator (Fisher's method), so they

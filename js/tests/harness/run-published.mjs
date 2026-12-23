@@ -36,8 +36,9 @@ const ANALYSES = {
     const f = meta(rd, "REML"), dl = meta(md, "DL"), re = meta(md, "REML");     // f: fixed-effect fields only
     return {
       "RD (points)": 100 * f.FE, "RD lower": 100 * (f.FE - 1.959964 * f.seFE), "RD upper": 100 * (f.FE + 1.959964 * f.seFE),
+      "MD fixed": dl.FE, "SE MD fixed": dl.seFE, "MD fixed lower": dl.FE - 1.959964 * dl.seFE, "MD fixed upper": dl.FE + 1.959964 * dl.seFE, "MD Q": dl.Q,
       "MD DL": dl.RE, "MD DL lower": dl.ciLow, "MD DL upper": dl.ciHigh, "MD DL tau2": dl.tau2,
-      "MD REML": re.RE, "MD REML lower": re.ciLow, "MD REML upper": re.ciHigh, "MD REML tau2": re.tau2,
+      "MD REML": re.RE, "SE MD REML": re.seRE, "MD REML lower": re.ciLow, "MD REML upper": re.ciHigh, "MD REML tau2": re.tau2,
     };
   },
   molloy: s => Object.fromEntries(["COR", "ZCOR"].flatMap(t => {               // the abstract does not say which was pooled
@@ -102,7 +103,12 @@ const ANALYSES = {
     const m = mvMeta(d, V, { struct: "UN", method: "ML", moderators: [{ key: "y", type: "continuous" }] });
     const at = name => m.betaNames.indexOf(name), PD = V.outcomeIds.indexOf("PD"), AL = V.outcomeIds.indexOf("AL");
     const coef = (label, name) => ({ [label]: m.beta[at(name)], [`SE ${label}`]: m.se[at(name)] });
+    const eb = name => {                                                       // one outcome at a time, empirical Bayes
+      const g = metaRegression(d.filter(r => r.outcome_id === name).map(r => ({ yi: r.yi, vi: r.vi, y: r.y })), [{ key: "y", type: "continuous" }], "EB");
+      return { [`EB ${name}`]: g.beta[0], [`SE EB ${name}`]: g.se[0], [`EB ${name} year`]: g.beta[1], [`SE EB ${name} year`]: g.se[1], [`EB tau2 ${name}`]: g.tau2 };
+    };
     return {
+      ...eb("PD"), ...eb("AL"),
       ...coef("PD", "PD"), ...coef("AL", "AL"), ...coef("PD year", "PD:y"), ...coef("AL year", "AL:y"),
       "tau2 PD": m.Psi[PD][PD], "tau2 AL": m.Psi[AL][AL], "covariance": m.Psi[PD][AL],
     };
