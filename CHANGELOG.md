@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.3.1] — 2026-12-23
 
 ### Added
 - The test suite now also checks the beta, half-normal and negative exponential selection models and the exact p of the excess significance test
