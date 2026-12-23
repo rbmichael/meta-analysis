@@ -564,6 +564,7 @@ export function baujat(studies) {
 //     mu:   μ̂_RE,   // pooled RE estimate
 //     tau2: τ²,
 //     k:    number,
+//     alpha,         // as given, for the observed intervals in the plot
 //   }
 // Returns null when k < 2 or τ² is not finite.
 // -----------------------------------------------------------------------------
@@ -602,5 +603,5 @@ export function blupMeta(studies, m, alpha = 0.05) {
     };
   });
 
-  return { studies: out, mu, tau2, k };
+  return { studies: out, mu, tau2, k, alpha };
 }

@@ -279,6 +279,7 @@ export function buildReportArgs(r, settings = {}) {
   const forestOptions = {
     ciMethod, profile, pageSize: 30, pooledDisplay: "both",
     theme: "default", alpha, ciLabel,
+    m: opts.isMHorPeto ? { ...m, RE: m.FE, seRE: m.seFE, tau2: 0, predLow: NaN, predHigh: NaN } : m,
   };
 
   return {
@@ -298,7 +299,7 @@ export function buildReportArgs(r, settings = {}) {
     sensitivityRows: null,
     forestOptions,
     cumForestOptions: { results: cumResults, profile, pageSize: 30, currentPage: 0, alpha, ciLabel },
-    caterpillarOptions: { studies: all, m, profile, pageSize: 30, currentPage: 0 },
+    caterpillarOptions: { studies: all, m, profile, pageSize: 30, currentPage: 0, alpha },
     qqResiduals, qqLabels,
   };
 }

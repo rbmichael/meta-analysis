@@ -1869,7 +1869,7 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
         .attr("x", hitX1 - 4).attr("y", cy - rowH / 2)
         .attr("width", Math.max(hitX2 - hitX1 + 8, 20)).attr("height", rowH)
         .attr("fill", "transparent"),
-      () => `<b>After: ${r.addedLabel}</b> (k = ${r.k})<br>` +
+      () => `<b>After: ${escapeHTML(r.addedLabel)}</b> (k = ${r.k})<br>` +
             `RE = ${fmt(r.re_disp)}&nbsp; ` +
             `${options.ciLabel ?? "95% CI"} [${fmt(r.lo_disp)}, ` +
                 `${fmt(r.hi_disp)}]<br>` +
@@ -2670,6 +2670,7 @@ export function drawOrchardPlot(studies, m, profile, options = {}) {
 // remains visible.
 export function drawCaterpillarPlot(studies, m, profile, options = {}) {
   const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+  const crit = normalQuantile(1 - (options.alpha ?? 0.05) / 2);
   const svg = initSvg("#caterpillarPlot", "Caterpillar plot", T);
 
   if (!studies || studies.length === 0) { drawNoDataPlaceholder(svg, +svg.attr("width") || 520, +svg.attr("height") || 300); return; }
@@ -2729,9 +2730,9 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
   const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
 
   // ---- X scale — domain from ALL sorted studies for stability across pages ----
-  // Individual study CI: yi ± Z_95 * se  (always normal, per forest plot convention)
-  const allCiLows  = sorted.map(s => s.yi - Z_95 * (s.se || Math.sqrt(s.vi)));
-  const allCiHighs = sorted.map(s => s.yi + Z_95 * (s.se || Math.sqrt(s.vi)));
+  // Individual study CI: yi ± crit * se  (always normal, per forest plot convention)
+  const allCiLows  = sorted.map(s => s.yi - crit * (s.se || Math.sqrt(s.vi)));
+  const allCiHighs = sorted.map(s => s.yi + crit * (s.se || Math.sqrt(s.vi)));
   const refs    = [...allCiLows, ...allCiHighs, m.RE, 0].filter(isFinite);
   const xExtent = Math.max(...refs.map(Math.abs)) * 1.08 || 1;
   const x = d3.scaleLinear().domain([-xExtent, xExtent]).range([0, iW]);
@@ -2759,8 +2760,8 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
   // ---- Study rows (current page only) ----
   pageStudies.forEach((s, i) => {
     const cy    = i * ROW_H + ROW_H / 2;
-    const lo    = s.yi - Z_95 * (s.se || Math.sqrt(s.vi));
-    const hi    = s.yi + Z_95 * (s.se || Math.sqrt(s.vi));
+    const lo    = s.yi - crit * (s.se || Math.sqrt(s.vi));
+    const hi    = s.yi + crit * (s.se || Math.sqrt(s.vi));
     const color = hasGroups ? groupColor(s.group || "") : T.fgSubtle;
 
     // CI line
@@ -2895,6 +2896,7 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
 // Returns { totalPages }.
 export function drawBlupPlot(result, profile, options = {}) {
   const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+  const crit = normalQuantile(1 - (result?.alpha ?? 0.05) / 2);
   const svg = initSvg("#blupPlot", "BLUP forest plot", T);
   if (!result || !result.studies || result.studies.length === 0) {
     drawNoDataPlaceholder(svg, +svg.attr("width") || 560, +svg.attr("height") || 300);
@@ -2935,8 +2937,8 @@ export function drawBlupPlot(result, profile, options = {}) {
 
   // X scale — covers observed CIs and BLUP CIs for all studies
   const allVals = sorted.flatMap(s => [
-    s.yi - Z_95 * s.se_obs,
-    s.yi + Z_95 * s.se_obs,
+    s.yi - crit * s.se_obs,
+    s.yi + crit * s.se_obs,
     s.ci_lb,
     s.ci_ub,
     result.mu,
@@ -2970,8 +2972,8 @@ export function drawBlupPlot(result, profile, options = {}) {
     const cy = i * ROW_H + ROW_H / 2;
 
     // Observed CI (gray)
-    const obsLow  = s.yi - Z_95 * s.se_obs;
-    const obsHigh = s.yi + Z_95 * s.se_obs;
+    const obsLow  = s.yi - crit * s.se_obs;
+    const obsHigh = s.yi + crit * s.se_obs;
     if (isFinite(obsLow) && isFinite(obsHigh)) {
       g.append("line")
         .attr("x1", x(obsLow)).attr("x2", x(obsHigh))
@@ -4653,7 +4655,7 @@ export function drawQQPlot(stdResiduals, labels, options = {}) {
       .attr("stroke-width", 1),
     pt => {
       const isOutlier = Math.abs(pt.observed) > 2;
-      return `<b>${pt.label}</b>` +
+      return `<b>${escapeHTML(pt.label)}</b>` +
         `<br>Theoretical quantile: ${pt.theory.toFixed(3)}` +
         `<br>Std. residual: ${pt.observed.toFixed(3)}` +
         (isOutlier ? `<br><i>Potential outlier (|z| > 2)</i>` : "");

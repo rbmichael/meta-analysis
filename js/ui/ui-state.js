@@ -61,6 +61,17 @@ export function getSoftWarnings(studyInput, type, label) {
   return getProfile(type)?.softWarnings(studyInput, label) ?? [];
 }
 
+// Value of a moderator in a table row. Read by name: the order of the columns can differ from that of the moderators.
+export function readModValue(row, name) {
+  return [...row.cells].find(c => c.dataset.mod === name)?.querySelector("input")?.value ?? "";
+}
+
+// Within-cluster correlation for RVE. 0 is a valid choice, so no `|| 0.8`.
+export function readRveRho() {
+  const rho = parseFloat(document.getElementById("rveRho")?.value);
+  return isFinite(rho) ? rho : 0.8;
+}
+
 // ---------------- SESSION SCHEMA ----------------
 
 // Gather the current UI state into a versioned session object.
@@ -92,7 +103,7 @@ export function gatherSessionState(mods, scaleMods, ixs, robState) {
     selDirection:    document.getElementById("selDirection")?.value ?? "auto",
     // Display / reporting settings
     mccMethod:       document.getElementById("mccMethod")?.value    ?? "none",
-    rveRho:           parseFloat(document.getElementById("rveRho")?.value) || 0.8,
+    rveRho:           readRveRho(),
     rveMode:          document.getElementById("rveWeighting")?.value ?? "corr",
     threeLevelMethod: document.getElementById("threeLevelMethod")?.value ?? "REML",
     fsnTrivial:       parseFloat(document.getElementById("fsnTrivial")?.value) || 0.1,
@@ -117,9 +128,7 @@ export function gatherSessionState(mods, scaleMods, ixs, robState) {
     const group   = inputs[profile.inputs.length + 1]?.value ?? "";
     const cluster = inputs[profile.inputs.length + 2]?.value ?? "";
     const modValues = {};
-    mods.forEach((m, modIdx) => {
-      modValues[m.name] = inputs[profile.inputs.length + 3 + modIdx]?.value ?? "";
-    });
+    mods.forEach(m => { modValues[m.name] = readModValue(r, m.name); });
 
     // Skip completely empty rows
     const allVals = [study, ...Object.values(effectInputs), group, cluster, ...Object.values(modValues)];

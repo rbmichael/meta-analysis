@@ -404,13 +404,20 @@ export function subgroupData(args) {
 // Study-level table
 // ---------------------------------------------------------------------------
 
+export function forestNote({ m, method }, ciLabel, widthCiLabel) {
+  const model = m.isMH || m.isPeto
+    ? `Pooled by the ${m.isMH ? "Mantel-Haenszel" : "Peto"} method (fixed effect).`
+    : `RE = random effects. τ² estimated by ${method}.`;
+  return `${model} Error bars = ${widthCiLabel} (${ciLabel}). Diamond = pooled estimate and ${widthCiLabel}.`;
+}
+
 export function studyTableData(args) {
   const { studies, m, profile, ciLevel = "95" } = args;
   const widthCiLabel = ciLevel + "% CI";
   const tau2      = isFinite(m.tau2) ? m.tau2 : 0;
   const real      = studies.filter(d => !d.filled);
   const totalW    = real.reduce((s, d) => s + 1 / (d.vi + tau2), 0);
-  const showFEcol = !m.isMH && !m.isPeto;
+  const showFEcol = !m.isMH && !m.isPeto;     // Mantel-Haenszel and Peto: fixed-effect weights only
   const totalWfe  = showFEcol ? real.reduce((s, d) => s + 1 / d.vi, 0) : 0;
 
   const zCrit = normalQuantile(0.5 + ciLevel / 200);
@@ -422,11 +429,11 @@ export function studyTableData(args) {
   const fmtV   = v => isFinite(v) ? (+v).toFixed(3) : "—";
   const fmtPct = v => (v !== null && isFinite(v)) ? v.toFixed(1) + "%" : "—";
 
-  const pooledEf = profile.transform(m.RE);
+  const pooledEf = profile.transform(showFEcol ? m.RE : m.FE);
   const pooledLo = profile.transform(m.ciLow);
   const pooledHi = profile.transform(m.ciHigh);
 
-  const headers = [`Study`, `Effect size (${profile.label})`, seLabel, widthCiLabel, "RE Weight (%)"];
+  const headers = [`Study`, `Effect size (${profile.label})`, seLabel, widthCiLabel, showFEcol ? "RE Weight (%)" : "FE Weight (%)"];
   if (showFEcol) headers.push("FE Weight (%)");
 
   const rows = studies.map(d => {
@@ -442,7 +449,7 @@ export function studyTableData(args) {
     return cells;
   });
 
-  const pooledRow = ["Pooled (RE)", fmtV(pooledEf), fmtV(m.seRE), fmtCI_APA(pooledLo, pooledHi), "100%"];
+  const pooledRow = [`Pooled (${m.isMH ? "MH" : m.isPeto ? "Peto" : "RE"})`, fmtV(pooledEf), fmtV(showFEcol ? m.seRE : m.seFE), fmtCI_APA(pooledLo, pooledHi), "100%"];
   if (showFEcol) pooledRow.push("100%");
 
   const weightNote = showFEcol ? "RE and FE weights shown." : "FE weights shown.";
@@ -751,14 +758,20 @@ function sensFv(v)  { return isFinite(v) ? v.toFixed(3) : "—"; }
 function sensFvp(v) { return isFinite(v) ? (v < 0.001 ? "< .001" : v.toFixed(3).replace(/^0\./, ".")) : "—"; }
 
 export function sensitivityData(args) {
-  const { studies, m, method, ciMethod, profile, ciLevel = "95", alpha = 0.05 } = args;
+  const { studies, m, method, ciMethod, profile, ciLevel = "95" } = args;
   if (!studies || studies.length < 2) return null;
+
+  const alpha = 1 - ciLevel / 100;
+  // Mantel-Haenszel and Peto have no version of these tables: they use inverse-variance (DL) pooling, as on screen.
+  const isMHorPeto = !!(m.isMH || m.isPeto);
+  const ivMethod   = isMHorPeto ? "DL" : method;
+  const ivNote     = isMHorPeto ? `Inverse-variance (DL) pooling, not ${m.isMH ? "Mantel-Haenszel" : "Peto"}. ` : "";
 
   const widthCiLabel = ciLevel + "% CI";
   const realStudies = studies.filter(d => !d.filled);
 
   // ── Leave-one-out ──────────────────────────────────────────────────────────
-  const loo     = leaveOneOut(realStudies, method, ciMethod, m, { alpha });
+  const loo     = leaveOneOut(realStudies, ivMethod, ciMethod, isMHorPeto ? null : m, { alpha });
   const fullSig = loo.full.pval < 0.05;
   const fullEst = profile.transform(loo.full.RE);
 
@@ -780,13 +793,13 @@ export function sensitivityData(args) {
     ];
   });
   const sigChanges = loo.rows.map(row => row.significant !== fullSig);
-  const looNote = "Rows marked * change statistical significance (<em>p</em> = .05 threshold) when that study is omitted. Δ estimate = LOO estimate minus full-set estimate.";
+  const looNote = ivNote + "Rows marked * change statistical significance (<em>p</em> = .05 threshold) when that study is omitted. Δ estimate = LOO estimate minus full-set estimate.";
 
   // ── Estimator comparison ───────────────────────────────────────────────────
   const estData = estimatorComparison(realStudies, ciMethod, alpha);
   const estHeaders = ["τ² Estimator", "Estimate", `${widthCiLabel} (low)`, `${widthCiLabel} (high)`, "τ²", "<em>I</em>² (%)"];
   const estRows = estData.map(row => {
-    const isCurrent = row.method === method;
+    const isCurrent = !isMHorPeto && row.method === method;
     return [
       (TAU_LABELS[row.method] ?? row.method) + (isCurrent ? " ★" : ""),
       sensFv(profile.transform(row.estimate)),
@@ -796,7 +809,7 @@ export function sensitivityData(args) {
       sensFv(row.i2),
     ];
   });
-  const estNote = "★ = currently selected estimator. Estimates on the same scale as the primary analysis.";
+  const estNote = (isMHorPeto ? ivNote : "★ = currently selected estimator. ") + "Estimates on the same scale as the primary analysis.";
 
   return { loo: { headers: looHeaders, rows: looRows, sigChanges, note: looNote }, est: { headers: estHeaders, rows: estRows, note: estNote } };
 }

@@ -25,7 +25,7 @@ import { CITATIONS, collectCitations } from "./report.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
          regressionFittedData, locationScaleData, permutationData,
-         rveData, threeLevelData, sensitivityData,
+         rveData, threeLevelData, sensitivityData, forestNote,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge,
          mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData,
          mvTables, mvFitLine, mvStudyData } from "./sections.js";
@@ -730,7 +730,7 @@ export async function buildDocx(args) {
 
   svgArrays.set("forest",
     forestOptions
-      ? collectPagedSVGs("forestPlot", drawForest, [studies, m], { ...forestOptions, theme })
+      ? collectPagedSVGs("forestPlot", drawForest, [studies, forestOptions.m ?? m], { ...forestOptions, theme })
       : [liveSVG("forestPlot")].filter(Boolean));
 
   svgArrays.set("funnel",       [liveSVG("funnelPlot")].filter(Boolean));
@@ -855,7 +855,7 @@ export async function buildDocx(args) {
     // Forest plot
     ...figSection("Forest Plot", "forest",
       `Forest plot of ${profile.label}, k = ${k} studies`,
-      `RE = random effects. Error bars = ${widthCiLabel} (${ciLabel}). τ² estimated by ${method}. Diamond = pooled estimate and ${widthCiLabel}.`),
+      forestNote(args, ciLabel, widthCiLabel)),
 
     // Individual studies table
     ...docStudyTable(docArgs, ctx),

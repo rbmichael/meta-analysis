@@ -38,10 +38,12 @@ export function readTextFile(file) {
 // contains a comma, double-quote, or newline; escape internal quotes by doubling.
 // Also prefix formula-injection triggers (=, +, -, @, tab, CR) with a single
 // quote so Excel/LibreOffice treat the cell as literal text, not a formula.
+// Numbers such as -0.2 are safe and stay as they are. parseCSV() removes the quote again.
 const CSV_FORMULA_RE = /^[=+\-@\t\r]/;
 export function csvField(value) {
   const s = String(value ?? "");
-  const safe = CSV_FORMULA_RE.test(s) ? "'" + s : s;
+  const isNumber = s.trim() !== "" && isFinite(Number(s));
+  const safe = CSV_FORMULA_RE.test(s) && !isNumber ? "'" + s : s;
   if (safe.includes(",") || safe.includes('"') || safe.includes("\n") || safe.includes("\r")) {
     return '"' + safe.replace(/"/g, '""') + '"';
   }

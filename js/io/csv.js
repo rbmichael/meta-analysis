@@ -229,7 +229,10 @@ export function parseCSV(text, opts = {}) {
   const firstLine = text.split(/\r?\n/).find(l => l.trim() !== "") ?? "";
   const delimiter = opts.delimiter ?? detectDelimiter(firstLine);
 
+  // csvField() in io.js puts a quote before text that a spreadsheet would run as a formula (and, up to version 1.3.1,
+  // before negative numbers).
   const allRows = parseFields(text, delimiter)
+    .map(r => r.map(f => f.replace(/^'(?=[=+\-@\t\r])/, "")))
     .filter(r => r.some(f => f !== ""));  // drop blank rows
 
   if (allRows.length === 0) {

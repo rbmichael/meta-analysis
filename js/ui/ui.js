@@ -159,11 +159,11 @@ import { regStars, regFmtP, buildRegCoeffRows, buildRegFittedRows,
          buildSensitivityHTML, buildSubgroupHTML, renderGoshInfo,
          formatContrastResult, renderPermResults, buildTag, renderConvergenceBadge }
   from "./ui-render.js";
-import { validateRow, gatherSessionState } from "./ui-state.js";
+import { validateRow, gatherSessionState, readRveRho } from "./ui-state.js";
 import { initTable, moderators, doAddModerator, removeModerator, clearModerators,
          interactions, doAddInteraction, removeInteraction, clearInteractions,
          updateTableHeaders, addRow, commitPendingDelete, removeRow, clearRow,
-         updateValidationWarnings, collectStudies, ensureModColumn,
+         updateValidationWarnings, collectStudies, ensureModColumn, removeModColumn,
          refreshPreviewUI, previewCSV, commitImport, cancelImport, getPendingImport,
          reparseWithDelimiter, updatePendingDecimal }
   from "./ui-table.js";
@@ -541,7 +541,9 @@ function doAddScaleModerator(name, type, transform = "linear") {
 }
 
 function removeScaleModerator(name) {
+  if (!scaleModerators.some(m => m.name === name)) return;
   scaleModerators = scaleModerators.filter(m => m.name !== name);
+  removeModColumn(name);
   renderScaleModTags();
   markStale();
 }
@@ -900,8 +902,7 @@ document.getElementById("cumulativeOrder").addEventListener("change", () => {
   const slider = document.getElementById("cumulativeFunnelStep");
   if (slider) { slider.max = cumResults.length - 1; slider.value = cumResults.length - 1; }
   _updateCumFunnelLabel(cumResults.length - 1);
-  const { totalPages } = drawCumulativeForest(cumResults, cumForestPlot.args.profile,
-    { pageSize: cumForestPlot.args.pageSize, page: 0, theme: appState.plotTheme });
+  const { totalPages } = redrawCumForest();
   renderCumulativeForestNav(totalPages);
   drawCumulativeFunnel(sorted, cumResults, cumFunnelPlot.profile, cumResults.length - 1, { theme: appState.plotTheme });
   if (appState.reportArgs?.cumForestOptions) {
@@ -920,10 +921,7 @@ document.getElementById("caterpillarPageSize").addEventListener("change", () => 
   caterpillarPlot.page = 0;
   const raw = document.getElementById("caterpillarPageSize").value;
   caterpillarPlot.args.pageSize = raw === "all" ? Infinity : +raw;
-  const { totalPages } = drawCaterpillarPlot(
-    caterpillarPlot.args.studies, caterpillarPlot.args.m, caterpillarPlot.args.profile,
-    { pageSize: caterpillarPlot.args.pageSize, page: caterpillarPlot.page }
-  );
+  const { totalPages } = redrawCaterpillar();
   renderCaterpillarNav(totalPages);
   if (appState.reportArgs?.caterpillarOptions) {
     appState.reportArgs = { ...appState.reportArgs, caterpillarOptions: { ...appState.reportArgs.caterpillarOptions, pageSize: caterpillarPlot.args.pageSize, currentPage: 0 } };
@@ -944,10 +942,7 @@ document.getElementById("cumulativeForestPageSize").addEventListener("change", (
   cumForestPlot.page = 0;
   const raw = document.getElementById("cumulativeForestPageSize").value;
   cumForestPlot.args.pageSize = raw === "all" ? Infinity : +raw;
-  const { totalPages } = drawCumulativeForest(
-    cumForestPlot.args.results, cumForestPlot.args.profile,
-    { pageSize: cumForestPlot.args.pageSize, page: cumForestPlot.page }
-  );
+  const { totalPages } = redrawCumForest();
   renderCumulativeForestNav(totalPages);
   if (appState.reportArgs?.cumForestOptions) {
     appState.reportArgs = { ...appState.reportArgs, cumForestOptions: { ...appState.reportArgs.cumForestOptions, pageSize: cumForestPlot.args.pageSize, currentPage: 0 } };
@@ -1368,10 +1363,10 @@ document.addEventListener("click", e => {
   if (isLs) {
     if (!appState.results.ls) return;
     const regLike = { beta: appState.results.ls.beta, vcov: appState.results.ls.vcov_beta, crit: appState.results.ls.crit, dist: appState.results.ls.dist, QEdf: appState.results.ls.QEdf };   // vcov_beta includes s²
-    section.querySelector(".contrast-result").innerHTML = formatContrastResult(testContrast(regLike, L), regLike, getCiAlpha());
+    section.querySelector(".contrast-result").innerHTML = formatContrastResult(testContrast(regLike, L), regLike, appState.results.alpha);
   } else {
     if (!appState.results.reg) return;
-    section.querySelector(".contrast-result").innerHTML = formatContrastResult(testContrast(appState.results.reg, L), appState.results.reg, getCiAlpha());
+    section.querySelector(".contrast-result").innerHTML = formatContrastResult(testContrast(appState.results.reg, L), appState.results.reg, appState.results.alpha);
   }
 });
 
@@ -2067,6 +2062,8 @@ function init() {
     renderRoBDataGrid,
     deleteRobEntry: key => { delete robPlotState.data[key]; },
     onModeratorChanged: () => { refreshInteractionUI(); renderInteractionTags(); },
+    isScaleModerator: name => scaleModerators.some(m => m.name === name),
+    removeScaleModerator,
   });
 
   // Inject callbacks into ui-mv.js (required before MV table or session operations)
@@ -2200,7 +2197,7 @@ const appState = {
   exportScale: 3,      // matches <option selected> in #exportScale (3× ≈ 288 dpi)
   reportArgs:  null,   // cached after each run; consumed by export buttons
   plotTheme:   "default",
-  results: { reg: null, ls: null }, // last successful metaRegression / lsModel result
+  results: { reg: null, ls: null, alpha: 0.05 }, // last successful metaRegression / lsModel result
 };
 
 // Restore plot theme from localStorage so the user's visual preference survives reload.
@@ -2322,10 +2319,7 @@ function redrawCachedPlots() {
     drawFunnel(...funnelPlot.args, { egger: funnelPlot.egger, contours: funnelPlot.contours, petpeese: funnelPlot.petpeese, theme });
   }
   if (cumForestPlot.args) {
-    const { totalPages } = drawCumulativeForest(
-      cumForestPlot.args.results, cumForestPlot.args.profile,
-      { pageSize: cumForestPlot.args.pageSize, page: cumForestPlot.page, theme }
-    );
+    const { totalPages } = redrawCumForest();
     renderCumulativeForestNav(totalPages);
   }
   if (cumFunnelPlot.studies) {
@@ -2334,10 +2328,7 @@ function redrawCachedPlots() {
     drawCumulativeFunnel(cumFunnelPlot.studies, cumFunnelPlot.results, cumFunnelPlot.profile, step, { theme });
   }
   if (caterpillarPlot.args) {
-    const { totalPages } = drawCaterpillarPlot(
-      caterpillarPlot.args.studies, caterpillarPlot.args.m, caterpillarPlot.args.profile,
-      { pageSize: caterpillarPlot.args.pageSize, page: caterpillarPlot.page, theme }
-    );
+    const { totalPages } = redrawCaterpillar();
     renderCaterpillarNav(totalPages);
   }
   if (blupPlot.result) {
@@ -2454,11 +2445,18 @@ const renderCaterpillarNav = makeNavRenderer({
   getKAll: () => caterpillarPlot.args?.studies?.length ?? "?",
   getPage: () => caterpillarPlot.page,
   setPage: p  => { caterpillarPlot.page = p; },
-  redraw:  p  => drawCaterpillarPlot(
-    caterpillarPlot.args.studies, caterpillarPlot.args.m, caterpillarPlot.args.profile,
-    { pageSize: caterpillarPlot.args.pageSize, page: p, theme: appState.plotTheme }
-  ),
+  redraw:  redrawCaterpillar,
 });
+
+function redrawCaterpillar(page = caterpillarPlot.page) {
+  const { studies, m, profile, ...opts } = caterpillarPlot.args;
+  return drawCaterpillarPlot(studies, m, profile, { ...opts, page, theme: appState.plotTheme });
+}
+
+function redrawCumForest(page = cumForestPlot.page) {
+  const { results, profile, ...opts } = cumForestPlot.args;
+  return drawCumulativeForest(results, profile, { ...opts, page, theme: appState.plotTheme });
+}
 
 const renderBlupNav = makeNavRenderer({
   navId:   "blupNav",
@@ -2479,10 +2477,7 @@ const renderCumulativeForestNav = makeNavRenderer({
   getKAll: () => cumForestPlot.args?.results?.length ?? "?",
   getPage: () => cumForestPlot.page,
   setPage: p  => { cumForestPlot.page = p; },
-  redraw:  p  => drawCumulativeForest(
-    cumForestPlot.args.results, cumForestPlot.args.profile,
-    { pageSize: cumForestPlot.args.pageSize, page: p, theme: appState.plotTheme }
-  ),
+  redraw:  redrawCumForest,
 });
 
 // ---------------- LAZY / DEFERRED PLOT RENDERING ----------------
@@ -3319,9 +3314,7 @@ function _renderForestAndBubbles(ctx) {
     harbord, peters, deeks, ruecker, rueckerTau2, hc, baujatResult,
     influence, subgroup, method, ciMethod,
     rveResult, threeLevelResult,
-    rveRho:           parseFloat(document.getElementById("rveRho")?.value ?? 0.8),
-    rveMode:          document.getElementById("rveWeighting")?.value ?? "corr",
-    threeLevelMethod: document.getElementById("threeLevelMethod")?.value ?? "REML",
+    rveRho: ctx.opts.rveRho, rveMode: ctx.opts.rveMode, threeLevelMethod: ctx.opts.threeLevelMethod,
     fsnTrivial, fsnDirection,
     permResult: permState.lastResult ?? null,
     ciLevel:   document.getElementById("ciLevel")?.value   ?? "95",
@@ -3334,7 +3327,7 @@ function _renderForestAndBubbles(ctx) {
     profileLikXScale: elProfileLikScale?.value || "tau2",
     bayesResult, bayesReMean: m.RE,
     sensitivityRows: null,
-    forestOptions: { ...forestOpts, currentPage: forestPlot.page },
+    forestOptions: { ...forestOpts, m: mForest, currentPage: forestPlot.page },
     qqResiduals, qqLabels,
   };
 
@@ -3405,7 +3398,7 @@ function _renderForestAndBubbles(ctx) {
   elCumFunnelBlock.style.display = "";
 
   drawIfVisible("cumulativeSection", () => {
-    const { totalPages: cumForestPages } = drawCumulativeForest(cumResults, profile, { pageSize: cumForestPageSize, page: 0, theme: appState.plotTheme });
+    const { totalPages: cumForestPages } = redrawCumForest(0);
     renderCumulativeForestNav(cumForestPages);
     drawCumulativeFunnel(cumulativeStudies, cumResults, profile, cumResults.length - 1, { theme: appState.plotTheme });
   });
@@ -3417,13 +3410,13 @@ function _renderForestAndBubbles(ctx) {
   caterpillarPlot.page = 0;
   const rawCatPageSize = elCatPageSize?.value ?? "30";
   const catPageSize    = rawCatPageSize === "all" ? Infinity : +rawCatPageSize;
-  caterpillarPlot.args = { studies: all, m, profile, pageSize: catPageSize };
+  caterpillarPlot.args = { studies: all, m, profile, pageSize: catPageSize, alpha };
   elCaterpillarBlock.style.display = "";
-  appState.reportArgs.caterpillarOptions = { studies: all, m, profile, pageSize: catPageSize, currentPage: 0 };
+  appState.reportArgs.caterpillarOptions = { ...caterpillarPlot.args, currentPage: 0 };
 
   drawIfVisible("altVizSection", () => {
     drawOrchardPlot(all, m, profile, { theme: appState.plotTheme });
-    const { totalPages: catPages } = drawCaterpillarPlot(all, m, profile, { pageSize: catPageSize, page: 0, theme: appState.plotTheme });
+    const { totalPages: catPages } = redrawCaterpillar();
     renderCaterpillarNav(catPages);
   });
 
@@ -3512,6 +3505,8 @@ function _renderAllResults(ctx) {
     }
   }
 
+  appState.results.alpha = alpha;   // of this run, for contrasts tested later
+
   _renderForestAndBubbles(ctx);
 }
 
@@ -3591,7 +3586,7 @@ async function runAnalysis() {
     const useTFAdjusted = document.getElementById("useTFAdjusted")?.checked;
     const isMHorPeto    = method === "MH" || method === "Peto";
     const hasClusters   = studies.some(s => s.cluster);
-    const rveRho             = parseFloat(document.getElementById("rveRho")?.value) || 0.8;
+    const rveRho             = readRveRho();
     const rveMode            = document.getElementById("rveWeighting")?.value ?? "corr";
     const threeLevelMethod   = document.getElementById("threeLevelMethod")?.value ?? "REML";
     const modSpec       = moderators.map(mod => ({ key: mod.name, type: mod.type, transform: mod.transform || "linear" }));

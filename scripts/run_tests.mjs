@@ -7,7 +7,13 @@ import { runPublished } from "../js/tests/harness/run-published.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
+
+// The page tests each need their own process. They run while the tests below do.
+const uiTests = ["run-ui-tests.mjs", "run-ui-numbers.mjs"].map(name => new Promise(done => {
+  execFile(process.execPath, [fileURLToPath(new URL(`../js/tests/harness/${name}`, import.meta.url))],
+    { timeout: 120000, maxBuffer: 1e8 }, (error, stdout, stderr) => done({ status: error ? 1 : 0, output: stdout + stderr }));
+}));
 
 let failed = false;
 const origLog = console.log.bind(console);
@@ -220,9 +226,10 @@ runTests();
 // A separate process: it needs its own page, with the real index.html.
 {
   origLog("\n===== USER INTERFACE TESTS =====\n");
-  const { status } = spawnSync(process.execPath, [fileURLToPath(new URL("../js/tests/harness/run-ui-tests.mjs", import.meta.url))],
-    { stdio: "inherit", timeout: 120000 });
-  if (status !== 0) failed = true;
+  for (const { status, output } of await Promise.all(uiTests)) {
+    origLog(output);
+    if (status !== 0) failed = true;
+  }
 }
 
 process.exit(failed ? 1 : 0);

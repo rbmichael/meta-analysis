@@ -6,6 +6,31 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+**Results change for the analyses below. Re-run them if you used them:**
+- Meta-regression after a moderator was removed with the × of its tag, or with a scale moderator added before a moderator.
+- Paired designs (MD_paired, SMD_paired, SMCC) with a blank *r*.
+- RVE with ρ = 0.
+
+### Fixed
+- **Meta-regression used the wrong column.** Removing a moderator with the × of its tag left its column in the table, and the next moderator was
+  then read from that column. A scale moderator added before a moderator had the same effect, also in saved sessions. Columns are now read by
+  name, and removing a moderator or scale moderator removes its column.
+- **Paired designs:** a blank *r* was calculated as 0, without a warning. It is now 0.5 with a warning, as the help text says.
+- **RVE:** ρ = 0 was calculated, and saved in sessions, as 0.8, while the reports said 0.
+- **Sensitivity tables in the reports:** the intervals were always 95%, also under a 90% or 99% heading. The screen was right.
+- **Caterpillar plot, and observed intervals in the BLUP plot:** always 95%. They now follow the chosen level. The tooltip of the
+  cumulative forest plot now names the level that is shown.
+- **Contrasts:** after a change of the CI level without a new run, the interval kept the old level but got the new label.
+- **CSV export** wrote negative numbers as `'-0.2`, so importing the file dropped those studies. Files exported by earlier versions can now be
+  imported too.
+- **Mantel-Haenszel and Peto reports:** the pooled estimate was missing from the study table and the forest plot, which were labelled as random
+  effects, and leave-one-out had no differences. The screen was right.
+- Study names with HTML in them were run as HTML in the tooltips of the cumulative forest and Q-Q plots.
+
+---
+
 ## [1.3.1] — 2026-12-23
 
 ### Added

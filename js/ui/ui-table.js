@@ -11,13 +11,16 @@
 // =============================================================================
 
 import { effectProfiles } from "../core/profiles.js";
-import { validateRow, getSoftWarnings } from "./ui-state.js";
+import { validateRow, getSoftWarnings, readModValue } from "./ui-state.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { renderWarningBlocks, msgExcluded, msgNonNumericMod, msgMinVarClamp, analysisChecks } from "./ui-warnings.js";
 import { MIN_VAR } from "../core/constants.js";
 import { buildTag } from "./ui-render.js";
 import { parseCSV, detectCsvFormat, detectEffectType } from "../io/csv.js";
 import { readTextFile } from "../io/io.js";
+
+// Pre-post designs, where a blank r is allowed and means 0.5
+const PAIRED_TYPES = new Set(["MD_paired", "SMD_paired", "SMCC"]);
 
 // Descriptive titles for each input column name, used as <th title="..."> tooltips.
 const INPUT_TITLES = {
@@ -46,6 +49,8 @@ let _cb = {
   renderRoBDataGrid:    () => {},
   deleteRobEntry:       (_key) => {},
   onModeratorChanged:   () => {},  // called after any moderator add/remove
+  isScaleModerator:     (_name) => false,
+  removeScaleModerator: (_name) => {},
 };
 
 /**
@@ -92,7 +97,10 @@ export function makeModTh(name) {
   th.dataset.mod = name;
   th.title = `Moderator — ${name}`;
   th.innerHTML = `${escapeHTML(name)} <button class="remove-mod-btn" data-mod="${escapeHTML(name)}" title="Remove moderator">×</button>`;
-  th.querySelector(".remove-mod-btn").addEventListener("click", () => removeModerator(name));
+  th.querySelector(".remove-mod-btn").addEventListener("click", () => {
+    _cb.removeScaleModerator(name);   // the column may serve both models
+    removeModerator(name);
+  });
   return th;
 }
 
@@ -124,14 +132,7 @@ function renderModTags() {
   if (!container) return;
   container.innerHTML = "";
   moderators.forEach(({ name }) => {
-    const span = buildTag(name, () => {
-      moderators.splice(0, moderators.length, ...moderators.filter(m => m.name !== name));
-      interactions.splice(0, interactions.length, ...interactions.filter(ix => ix.termA !== name && ix.termB !== name));
-      renderModTags();
-      _cb.onModeratorChanged();
-      _cb.markStale();
-    }, "Remove moderator");
-    container.appendChild(span);
+    container.appendChild(buildTag(name, () => removeModerator(name), "Remove moderator"));
   });
 }
 
@@ -161,16 +162,20 @@ export function ensureModColumn(name, type) {
   }
 }
 
-/** Remove a moderator from state and from every table row. */
+/** Remove a moderator's table column, unless the model or the scale model still uses it. */
+export function removeModColumn(name) {
+  if (moderators.some(m => m.name === name) || _cb.isScaleModerator(name)) return;
+  for (const row of document.getElementById("inputTable").rows) {
+    [...row.cells].find(c => c.dataset.mod === name)?.remove();
+  }
+}
+
+/** Remove a moderator, its interactions and its table column. */
 export function removeModerator(name) {
   moderators.splice(0, moderators.length, ...moderators.filter(m => m.name !== name));
   // Remove any interaction terms that reference this moderator.
   interactions.splice(0, interactions.length, ...interactions.filter(ix => ix.termA !== name && ix.termB !== name));
-  const table = document.getElementById("inputTable");
-  for (let i = 0; i < table.rows.length; i++) {
-    const cell = [...table.rows[i].cells].find(c => c.dataset.mod === name);
-    if (cell) cell.remove();
-  }
+  removeModColumn(name);
   renderModTags();
   _cb.onModeratorChanged();
   _cb.markStale();
@@ -566,7 +571,6 @@ export function collectStudies(type, extraMods = []) {
   if (!profile) return { studies: [], excluded: [], softWarnings: [], missingCorrelation: false };
 
   const rows      = document.querySelectorAll("#inputTable tr");
-  const modOffset = profile.inputs.length + 3; // label(1) + effects(p) + group(1) + cluster(1)
 
   const studies  = [];
   const excluded = [];
@@ -589,10 +593,10 @@ export function collectStudies(type, extraMods = []) {
       studyInput[key] = profile.rawInputs?.has(key) ? inputs[idx + 1] : +inputs[idx + 1];
     });
 
-    // Check for missing correlation in paired designs
-    if ((type === "MD_paired" || type === "SMD_paired") && !isFinite(studyInput.r)) {
-      missingCorrelation = true;
-      studyInput.r = 0.5; // fallback assumption
+    // Paired designs: compute() assumes r = 0.5 when r is missing. +"" is 0, not missing.
+    if (PAIRED_TYPES.has(type)) {
+      if (inputs[profile.inputs.indexOf("r") + 1].trim() === "") studyInput.r = NaN;
+      if (isValid && !isFinite(studyInput.r)) missingCorrelation = true;
     }
 
     softWarnings.push(...getSoftWarnings(studyInput, type, label));
@@ -614,19 +618,12 @@ export function collectStudies(type, extraMods = []) {
     study.group   = group;
     study.cluster = cluster;
 
-    moderators.forEach(({ name, type: mtype }, modIdx) => {
-      const raw = (inputs[modOffset + modIdx] ?? "").trim();
+    const readMod = ({ name, type: mtype }) => {
+      const raw = readModValue(row, name).trim();
       study[name] = mtype === "continuous" ? (raw === "" ? NaN : +raw) : raw;
-    });
-
-    // Read scale-moderator (and other extra-mod) values from named columns when
-    // they are not already present as a regular moderator column.
-    extraMods.forEach(({ name, type: mtype }) => {
-      if (study[name] !== undefined) return;
-      const cell = [...row.cells].find(c => c.dataset.mod === name);
-      const raw  = cell ? (cell.querySelector("input")?.value ?? "").trim() : "";
-      study[name] = mtype === "continuous" ? (raw === "" ? NaN : +raw) : raw;
-    });
+    };
+    moderators.forEach(readMod);
+    extraMods.forEach(mod => { if (study[mod.name] === undefined) readMod(mod); });   // scale moderators
 
     studies.push(study);
   }

@@ -41,7 +41,7 @@ import { serializeSVG, liveSVG, collectPagedSVGs } from "./export.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
          regressionFittedData, locationScaleData, permutationData,
-         rveData, threeLevelData, sensitivityData,
+         rveData, threeLevelData, sensitivityData, forestNote,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge } from "./sections.js";
 
 // serializeSVG, liveSVG and collectPagedSVGs are imported from export.js.
@@ -1098,7 +1098,7 @@ export function buildReport(args) {
 
   // Collect forest SVGs for every page; other plots read directly from DOM.
   const forestSVGs        = forestOptions
-    ? collectPagedSVGs("forestPlot", drawForest, [studies, m], { ...forestOptions, theme })
+    ? collectPagedSVGs("forestPlot", drawForest, [studies, forestOptions.m ?? m], { ...forestOptions, theme })
     : [];
   const cumForestSVGs     = cumForestOptions
     ? collectPagedSVGs("cumulativePlot", drawCumulativeForest,
@@ -1138,7 +1138,7 @@ export function buildReport(args) {
     sectionSummary(rArgs),
     sectionPlot("Forest Plot", forestSVGs, nextFigure,
       `Forest plot of ${esc(profile.label)}, k = ${k} studies`,
-      `RE = random effects. Error bars = ${widthCiLabel} (${esc(ciLabel)}). τ² estimated by ${esc(method)}. Diamond = pooled estimate and ${widthCiLabel}.`),
+      esc(forestNote(args, ciLabel, widthCiLabel))),
     sectionStudyTable(rArgs),
     (() => {
       const svg = liveSVG("profileLikTau2Plot");
