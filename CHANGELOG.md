@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.3.0] — 2026-12-23
 
 **Results change for the analysis below. Re-run it if you used it:**
 - Multivariate mode: the omnibus test of moderators.
