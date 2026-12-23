@@ -817,49 +817,31 @@ BENCH[["PB"]]$harbord <- list(
 
 # -----------------------------------------------------------------
 # PB-6. Peters test
-# regtest() with predictor="ni" (1/N): WLS regression of yi on 1/Ni.
-# Uses total sample size Ni = ai+bi+ci+di.
+# WLS regression of yi on 1/N, weights S*F/N (S events, F non-events), base R lm().
+# The test is on the slope. As in meta::metabias(method = "Peters").
+# metafor's regtest(predictor = "ninv") has the same predictor but weights 1/vi.
 # -----------------------------------------------------------------
 cat("\n## PB-6. Peters test\n")
-bcg_esc$ni <- bcg$tpos + bcg$tneg + bcg$cpos + bcg$cneg
-peters_res  <- regtest(res_bcg, model="rma", predictor="ni")
-cat(sprintf("   intercept=%.4f  interceptP=%.4f  df=%d\n",
-            peters_res$zval,
-            peters_res$pval,
-            peters_res$ddf))
-
-# Manual Peters for full output (WLS of yi on 1/Ni, w=1/vi):
-Ni_vec <- bcg_esc$ni
-x_pet  <- 1 / Ni_vec
-w_pet  <- 1 / bcg_esc$vi
-X_pet  <- cbind(1, x_pet)
-XtWX_p <- t(X_pet) %*% diag(w_pet) %*% X_pet
-XtWy_p <- t(X_pet) %*% (w_pet * bcg_esc$yi)
-beta_p  <- solve(XtWX_p, XtWy_p)
-rss_p   <- sum(w_pet * (bcg_esc$yi - X_pet %*% beta_p)^2)
-s2_p    <- rss_p / df_fp
-vcov_p  <- s2_p * solve(XtWX_p)
-se_p    <- sqrt(diag(vcov_p))
-t_p     <- beta_p / se_p
-p_p     <- 2 * pt(-abs(t_p), df=df_fp)
-cat(sprintf("   [manual] intercept=%.4f  interceptP=%.4f  slope=%.4f  slopeP=%.4f\n",
-            beta_p[1], p_p[1], beta_p[2], p_p[2]))
+.S <- bcg$tpos + bcg$cpos; .F <- bcg$tneg + bcg$cneg
+sm_pet <- coef(summary(lm(yi ~ I(1 / (.S + .F)), data = data.frame(yi = as.vector(bcg_esc$yi)), weights = .S * .F / (.S + .F))))
+print(sm_pet)
 BENCH[["PB"]]$peters <- list(
-  intercept  = round(beta_p[1], 4),
-  interceptP = round(p_p[1], 4)
+  intercept = round(sm_pet[1, 1], 4),
+  slope     = round(sm_pet[2, 1], 4),
+  slopeP    = round(sm_pet[2, 4], 4)
 )
 
 # -----------------------------------------------------------------
 # PB-8. Deeks test (BCG OR, k=13)
 # Deeks et al. (2005, J Clin Epidemiol 58:882-893)
 # WLS regression of log(DOR_i) on 1/sqrt(ESS_i) with weights ESS_i.
-# ESS_i = 2*(a+c)*(b+d)/N;  DOR_i = (a*d)/(b*c)
+# ESS_i = 4*(a+c)*(b+d)/N;  DOR_i = (a*d)/(b*c). The test is on the slope.
 # Studies with any zero cell are excluded (log DOR undefined).
 # -----------------------------------------------------------------
 cat("\n## PB-8. Deeks test (BCG OR, k=13)\n")
 a_d <- bcg$tpos; b_d <- bcg$tneg; c_d <- bcg$cpos; d_d <- bcg$cneg
 N_d   <- a_d + b_d + c_d + d_d
-ESS_d <- 2 * (a_d + c_d) * (b_d + d_d) / N_d
+ESS_d <- 4 * (a_d + c_d) * (b_d + d_d) / N_d
 logDOR <- log((a_d * d_d) / (b_d * c_d))
 x_d    <- 1 / sqrt(ESS_d)
 w_d    <- ESS_d
@@ -879,7 +861,7 @@ cat(sprintf("   slope=%.4f  slopeP=%.4f\n",
 
 # -----------------------------------------------------------------
 # PB-9. Rücker test (BCG OR, k=13)
-# Rücker et al. (2008, Stat Med 27:4450-4465)
+# Rücker et al. (2008, Stat Med 27:746-763)
 # OLS regression (uniform weights) of z_i = y_i/se_i on 1/se_i.
 # y_i = asin(sqrt(p1)) - asin(sqrt(p2)); se_i = sqrt(1/(4n1) + 1/(4n2))
 # -----------------------------------------------------------------
@@ -960,167 +942,28 @@ for (i in seq_len(length(loo_res$estimate))) {
 }
 
 # -----------------------------------------------------------------
-# INF-2. Influence diagnostics
-# influence() computes hat values, standardised residuals, DFFITS,
-# Cook's distance, covariance ratio, and tau2-deleted per study.
-#
-# Mapping to JS influenceDiagnostics() fields:
-#   metafor inf$hat      → hat
-#   metafor inf$rstudent → stdResidual  (internally studentized; JS uses
-#                          (yi - RE) / sqrt(vi + tau2), which is the
-#                          non-studentized version — values will differ)
-#   metafor inf$dffits   → related to DFBETA (metafor uses seRE_full
-#                          in denominator; JS uses seRE_loo)
-#   metafor inf$cook.d   → cookD  (metafor uses p+1 denominator for
-#                          regression; JS uses W directly — values differ)
-#   metafor inf$tau2.del → tau2_loo  (same concept; compare with leave1out)
-#
-# Because JS uses simpler definitions (no studentization, no p+1 scaling),
-# leave1out() values are the primary cross-check. The influence() output
-# below is shown for orientation only.
+# INF-2, INF-4. Influence diagnostics (INFLUENCE_BENCHMARKS)
+# All values from metafor: influence(), rstandard(), leave1out().
 # -----------------------------------------------------------------
-cat("\n## INF-2. Influence diagnostics (metafor)\n")
-inf_diag <- influence(res_inf)$inf
-cat(sprintf("   %-10s  %6s  %8s  %8s  %8s\n",
-            "Study", "hat", "rstudent", "cook.d", "tau2.del"))
-for (i in seq_len(length(inf_diag$hat))) {
-  cat(sprintf("   %-10s  %6.4f  %8.4f  %8.4f  %8.4f\n",
-              inf_esc$label[i],
-              inf_diag$hat[i],
-              inf_diag$rstudent[i],
-              inf_diag$cook.d[i],
-              inf_diag$tau2.del[i]))
+inf_block <- function(res, label) {
+  cat("\n## Influence diagnostics,", label[1], "...\n")
+  l1o <- leave1out(res); inf <- influence(res); std <- rstandard(res)$z
+  lapply(seq_along(label), function(i) list(
+    label       = label[i],
+    RE_loo      = round(l1o$estimate[i],           6),
+    tau2_loo    = round(l1o$tau2[i],               6),
+    hat         = round(inf$inf$hat[i],            6),
+    cookD       = round(inf$inf$cook.d[i],         6),
+    stdResidual = round(std[i],                    6),
+    DFBETA      = round(inf$dfbs[[1]][i],          6),
+    DFFITS      = round(inf$inf$dffits[i],         6),
+    covRatio    = round(inf$inf$cov.r[i],          6),
+    deltaTau2   = round(res$tau2 - l1o$tau2[i],    6)
+  ))
 }
-
-# -----------------------------------------------------------------
-# INF-3. Manual JS-equivalent statistics
-# Reproduce the exact formulas from analysis.js for direct comparison
-# with the benchmark expected values.
-#   hat       = wi_re / W_re  (wi_re = 1/(vi + tau2_full))
-#   stdResid  = (yi - RE) / sqrt(vi + tau2_full)
-#   cookD     = (RE - RE_loo)^2 * W_re
-#   DFBETA    = (RE - RE_loo) / seRE_loo
-#   deltaTau2 = tau2_full - tau2_loo
-# -----------------------------------------------------------------
-cat("\n## INF-3. JS-equivalent manual statistics\n")
-tau2_full <- res_inf$tau2
-RE_full   <- as.numeric(coef(res_inf))
-wi_re     <- 1 / (inf_esc$vi + tau2_full)
-W_re      <- sum(wi_re)
-
-hat       <- wi_re / W_re
-stdResid  <- (inf_esc$yi - RE_full) / sqrt(inf_esc$vi + tau2_full)
-RE_loo    <- loo_res$estimate
-seRE_loo  <- loo_res$se
-tau2_loo  <- loo_res$tau2
-cookD     <- (RE_full - RE_loo)^2 * W_re
-DFBETA    <- (RE_full - RE_loo) / seRE_loo
-deltaTau2 <- tau2_full - tau2_loo
-W_loo_inf      <- sapply(seq_len(nrow(inf_esc)), function(i) sum(1 / (inf_esc$vi[-i] + tau2_loo[i])))
-dffits_var_inf <- hat * (tau2_loo + inf_esc$vi)
-DFFITS_inf     <- ifelse(dffits_var_inf > 0, (RE_full - RE_loo) / sqrt(dffits_var_inf), NA)
-covRatio_inf   <- W_re / W_loo_inf
-
-cat(sprintf("   %-10s  %6s  %8s  %8s  %8s  %8s  %8s\n",
-            "Study", "hat", "stdResid", "cookD", "DFBETA", "deltaTau2", "RE_loo"))
-for (i in 1:5) {
-  cat(sprintf("   %-10s  %6.4f  %8.4f  %8.4f  %8.4f  %8.4f  %8.4f\n",
-              inf_esc$label[i],
-              hat[i], stdResid[i], cookD[i], DFBETA[i], deltaTau2[i], RE_loo[i]))
-}
-BENCH[["INF-Normand"]] <- list(loo = lapply(seq_along(inf_esc$label), function(i) list(
-  label       = inf_esc$label[i],
-  RE_loo      = round(RE_loo[i],        6),
-  tau2_loo    = round(tau2_loo[i],      6),
-  hat         = round(hat[i],           6),
-  cookD       = round(cookD[i],         6),
-  stdResidual = round(stdResid[i],      6),
-  DFBETA      = round(DFBETA[i],        6),
-  DFFITS      = round(DFFITS_inf[i],    6),
-  covRatio    = round(covRatio_inf[i],  6),
-  deltaTau2   = round(deltaTau2[i],     6)
-)))
-
-# -----------------------------------------------------------------
-# INF-4. BCG DFFITS benchmark (INFLUENCE_BENCHMARKS[1])
-# dat.bcg log-RR, DL method, k=13.
-# Reproduces influenceDiagnostics() DFFITS and covRatio fields.
-# JS formula:
-#   DFFITS_i  = (RE_full - RE_loo_i) / sqrt(hat_i * (tau2_loo_i + vi))
-#   covRatio_i = W_full / W_loo_i  (W computed with LOO tau2)
-# Threshold: 3 * sqrt(1/(k-1)) = 3*sqrt(1/12) ≈ 0.866; no study flagged.
-# -----------------------------------------------------------------
-cat("\n## INF-4. BCG DFFITS (dat.bcg log-RR, DL, k=13)\n")
-bcg_rr   <- escalc("RR", ai=tpos, bi=tneg, ci=cpos, di=cneg, data=dat.bcg)
-res_rr   <- rma(yi, vi, data=bcg_rr, method="DL")
-k_rr     <- nrow(bcg_rr)
-tau2_rr  <- res_rr$tau2
-RE_rr    <- as.numeric(coef(res_rr))
-wi_rr    <- 1 / (bcg_rr$vi + tau2_rr)
-W_rr     <- sum(wi_rr)
-dffits_thresh <- 3 * sqrt(1 / (k_rr - 1))
-covr_thresh   <- 1 + 1 / k_rr
-
-loo_rr <- lapply(seq_len(k_rr), function(i) {
-  sub  <- bcg_rr[-i, ]
-  fit  <- rma(yi, vi, data=sub, method="DL")
-  list(RE=as.numeric(coef(fit)), tau2=fit$tau2)
-})
-
-cat(sprintf("   %-28s  %10s  %8s  %8s  %8s\n",
-            "Study", "DFFITS", "highDF", "covRatio", "highCR"))
-for (i in seq_len(k_rr)) {
-  RE_loo_i   <- loo_rr[[i]]$RE
-  tau2_loo_i <- loo_rr[[i]]$tau2
-  hat_i      <- wi_rr[i] / W_rr
-  dffits_var <- hat_i * (tau2_loo_i + bcg_rr$vi[i])
-  dffits_i   <- if (dffits_var > 0) (RE_rr - RE_loo_i) / sqrt(dffits_var) else NA
-  W_loo_i    <- sum(1 / (bcg_rr$vi[-i] + tau2_loo_i))
-  covr_i     <- W_rr / W_loo_i
-  cat(sprintf("   %-28s  %10.7f  %6s  %8.7f  %6s\n",
-              dat.bcg$author[i],
-              dffits_i, ifelse(abs(dffits_i) > dffits_thresh, "TRUE", "FALSE"),
-              covr_i,   ifelse(covr_i > covr_thresh, "TRUE", "FALSE")))
-}
-{
-  dffits_v <- covr_v <- numeric(k_rr)
-  for (i in seq_len(k_rr)) {
-    RE_loo_i   <- loo_rr[[i]]$RE; tau2_loo_i <- loo_rr[[i]]$tau2
-    hat_i      <- wi_rr[i] / W_rr
-    dffits_var <- hat_i * (tau2_loo_i + bcg_rr$vi[i])
-    dffits_v[i] <- if (dffits_var > 0) (RE_rr - RE_loo_i) / sqrt(dffits_var) else NA
-    W_loo_i    <- sum(1 / (bcg_rr$vi[-i] + tau2_loo_i))
-    covr_v[i]  <- W_rr / W_loo_i
-  }
-  loo_rr_RE   <- sapply(loo_rr, `[[`, "RE")
-  loo_rr_tau2 <- sapply(loo_rr, `[[`, "tau2")
-  wi_rr_full  <- wi_rr
-  tau2_rr_full <- rma(yi, vi, data=bcg_rr, method="DL")$tau2
-  W_rr_re      <- 1 / (bcg_rr$vi + tau2_rr_full)
-  W_rr_sum     <- sum(W_rr_re)
-  RE_rr_mu     <- sum(W_rr_re * bcg_rr$yi) / W_rr_sum
-  # JS-equivalent formulas (match influenceDiagnostics() in analysis.js):
-  #   stdResidual = (yi - RE_full) / sqrt(vi + tau2_full)       — no (1-hi) correction
-  #   DFBETA      = (RE_full - RE_loo_i) / seRE_loo_i           — LOO SE denominator
-  #   cookD       = (RE_full - RE_loo_i)^2 * W_re               — W_re = sum(wi_re)
-  loo_rr_se    <- sapply(seq_len(k_rr), function(i) sqrt(1 / sum(1 / (bcg_rr$vi[-i] + loo_rr_tau2[i]))))
-  stdresid_js  <- (bcg_rr$yi - RE_rr_mu) / sqrt(bcg_rr$vi + tau2_rr_full)
-  dfbeta_js    <- (RE_rr_mu - loo_rr_RE) / loo_rr_se
-  cookd_js     <- (RE_rr_mu - loo_rr_RE)^2 * W_rr_sum
-  deltatau2_js <- tau2_rr_full - loo_rr_tau2
-  BENCH[["INF-BCG"]] <- list(loo = lapply(seq_len(k_rr), function(i) list(
-    label       = dat.bcg$author[i],
-    DFFITS      = round(dffits_v[i],            6),
-    covRatio    = round(covr_v[i],              6),
-    RE_loo      = round(loo_rr_RE[i],           6),
-    tau2_loo    = round(loo_rr_tau2[i],         6),
-    hat         = round(wi_rr_full[i] / W_rr,  6),
-    cookD       = round(cookd_js[i],            6),
-    DFBETA      = round(dfbeta_js[i],           6),
-    stdResidual = round(stdresid_js[i],         6),
-    deltaTau2   = round(deltatau2_js[i],        6)
-  )))
-}
+BENCH[["INF-Normand"]] <- list(loo = inf_block(res_inf, as.character(inf_esc$label)))
+bcg_rr <- escalc("RR", ai=tpos, bi=tneg, ci=cpos, di=cneg, data=dat.bcg)
+BENCH[["INF-BCG"]] <- list(loo = inf_block(rma(yi, vi, data=bcg_rr, method="DL"), dat.bcg$author))
 
 # -----------------------------------------------------------------
 # Block 39 — Synthetic asymmetric funnel, Egger's test
@@ -1243,6 +1086,7 @@ BENCH[["MR-B"]] <- list(beta=round(as.vector(coef(res43)),6), se=round(sqrt(diag
 
 # ---- Block 44: MR-C ablat + region (REML, KH CI) ----
 hdr(44, "BCG meta-regression: ablat + region (REML, KH CI)")
+# Knapp-Hartung without truncation, as in meta()
 res44 <- rma(yi=bcg_yi, vi=bcg_vi, mods=~ablat+factor(region),
              data=data.frame(ablat=bcg_ablat, region=bcg_region),
              method="REML", test="knha")
@@ -1452,73 +1296,65 @@ BENCH[["MH-PETO"]] <- list(est=round(res_peto$beta[[1]],7), se=round(res_peto$se
 # Cluster-robust SE benchmarks (CLUSTER_BENCHMARKS in benchmarks.js)
 # Requires: library(clubSandwich)
 #
-# CI formula matches analysis.js sandwichVar + robustMeta:
-#   df = C - p  (C = number of clusters, p = 1 for intercept-only)
-#   crit = qt(0.975, df) when df < 30, qnorm(0.975) otherwise
-#   CI = [RE - crit * robustSE, RE + crit * robustSE]
+# SE, CI and df from metafor::robust(): correction C/(C-p), t distribution with C-p df.
 # =============================================================================
 userLib <- Sys.getenv("R_LIBS_USER")
 .libPaths(c(userLib, .libPaths()))
 library(clubSandwich)
-
-robust_ci_js <- function(beta, rob_se, df) {
-  crit <- if (df < 30) qt(0.975, df) else qnorm(0.975)
-  list(lo = beta - crit * rob_se, hi = beta + crit * rob_se)
-}
 
 cat("\n## CL-1. Synthetic 3-cluster 6-study (REML)\n")
 yi_cl1      <- c(0.10, 0.30, 0.50, 0.70, 0.20, 0.80)
 vi_cl1      <- c(0.04, 0.05, 0.03, 0.06, 0.04, 0.05)
 cluster_cl1 <- c(1,    1,    2,    2,    3,    3)
 res_cl1 <- rma(yi_cl1, vi_cl1, method="REML")
-ct_cl1  <- coef_test(res_cl1, vcov="CR1", cluster=cluster_cl1)
-df_cl1  <- 3 - 1  # C - p
-ci_cl1  <- robust_ci_js(as.numeric(res_cl1$beta), ct_cl1[1,"SE"], df_cl1)
+ct_cl1  <- robust(res_cl1, cluster=cluster_cl1)
+df_cl1  <- ct_cl1$ddf
+ci_cl1  <- list(lo=ct_cl1$ci.lb, hi=ct_cl1$ci.ub)
 cat("RE=",           sprintf("%.7f", as.numeric(res_cl1$beta)), "\n")
 cat("modelSE=",      sprintf("%.7f", res_cl1$se),               "\n")
 cat("tau2=",         sprintf("%.7f", res_cl1$tau2),             "\n")
-cat("robustSE=",     sprintf("%.7f", ct_cl1[1,"SE"]),           "\n")
+cat("robustSE=",     sprintf("%.7f", ct_cl1$se),           "\n")
 cat("robustCiLow=",  sprintf("%.7f", ci_cl1$lo),                "\n")
 cat("robustCiHigh=", sprintf("%.7f", ci_cl1$hi),                "\n")
 cat("clustersUsed=", 3,                                         "\n")
 cat("df=",           df_cl1,                                    "\n")
-BENCH[["CL-1"]] <- list(RE=round(as.numeric(res_cl1$beta),7), tau2=round(res_cl1$tau2,7), robustSE=round(ct_cl1[1,"SE"],7), robustCiLow=round(ci_cl1$lo,7), robustCiHigh=round(ci_cl1$hi,7), df=as.integer(df_cl1))
+BENCH[["CL-1"]] <- list(RE=round(as.numeric(res_cl1$beta),7), tau2=round(res_cl1$tau2,7), robustSE=round(ct_cl1$se,7), robustCiLow=round(ci_cl1$lo,7), robustCiHigh=round(ci_cl1$hi,7), df=as.integer(df_cl1))
 
 cat("\n## CL-2. 4-cluster 8-study heterogeneous sizes (DL)\n")
 yi_cl2      <- c(0.20, 0.40, 0.60, -0.10, 0.30, 0.80, 0.50, 0.15)
 vi_cl2      <- c(0.02, 0.03, 0.025, 0.04, 0.035, 0.02, 0.03, 0.05)
 cluster_cl2 <- c(1,    1,    1,     2,    2,      3,    3,    4)
 res_cl2 <- rma(yi_cl2, vi_cl2, method="DL")
-ct_cl2  <- coef_test(res_cl2, vcov="CR1", cluster=cluster_cl2)
-df_cl2  <- 4 - 1  # C - p
-ci_cl2  <- robust_ci_js(as.numeric(res_cl2$beta), ct_cl2[1,"SE"], df_cl2)
+ct_cl2  <- robust(res_cl2, cluster=cluster_cl2)
+df_cl2  <- ct_cl2$ddf
+ci_cl2  <- list(lo=ct_cl2$ci.lb, hi=ct_cl2$ci.ub)
 cat("RE=",           sprintf("%.7f", as.numeric(res_cl2$beta)), "\n")
 cat("modelSE=",      sprintf("%.7f", res_cl2$se),               "\n")
 cat("tau2=",         sprintf("%.7f", res_cl2$tau2),             "\n")
-cat("robustSE=",     sprintf("%.7f", ct_cl2[1,"SE"]),           "\n")
+cat("robustSE=",     sprintf("%.7f", ct_cl2$se),           "\n")
 cat("robustCiLow=",  sprintf("%.7f", ci_cl2$lo),                "\n")
 cat("robustCiHigh=", sprintf("%.7f", ci_cl2$hi),                "\n")
 cat("clustersUsed=", 4,                                         "\n")
 cat("df=",           df_cl2,                                    "\n")
-BENCH[["CL-2"]] <- list(RE=round(as.numeric(res_cl2$beta),7), tau2=round(res_cl2$tau2,7), robustSE=round(ct_cl2[1,"SE"],7), robustCiLow=round(ci_cl2$lo,7), robustCiHigh=round(ci_cl2$hi,7), df=as.integer(df_cl2))
+BENCH[["CL-2"]] <- list(RE=round(as.numeric(res_cl2$beta),7), tau2=round(res_cl2$tau2,7), robustSE=round(ct_cl2$se,7), robustCiLow=round(ci_cl2$lo,7), robustCiHigh=round(ci_cl2$hi,7), df=as.integer(df_cl2))
 
 cat("\n## CL-3. All-singletons HC-robust (REML)\n")
 yi_cl3      <- c(0.10, 0.30, 0.50, 0.70, 0.20)
 vi_cl3      <- c(0.04, 0.05, 0.03, 0.06, 0.04)
 cluster_cl3 <- c(1,    2,    3,    4,    5)
 res_cl3 <- rma(yi_cl3, vi_cl3, method="REML")
-ct_cl3  <- coef_test(res_cl3, vcov="CR1", cluster=cluster_cl3)
-df_cl3  <- 5 - 1  # C - p
-ci_cl3  <- robust_ci_js(as.numeric(res_cl3$beta), ct_cl3[1,"SE"], df_cl3)
+ct_cl3  <- robust(res_cl3, cluster=cluster_cl3)
+df_cl3  <- ct_cl3$ddf
+ci_cl3  <- list(lo=ct_cl3$ci.lb, hi=ct_cl3$ci.ub)
 cat("RE=",           sprintf("%.7f", as.numeric(res_cl3$beta)), "\n")
 cat("modelSE=",      sprintf("%.7f", res_cl3$se),               "\n")
 cat("tau2=",         sprintf("%.7f", res_cl3$tau2),             "\n")
-cat("robustSE=",     sprintf("%.7f", ct_cl3[1,"SE"]),           "\n")
+cat("robustSE=",     sprintf("%.7f", ct_cl3$se),           "\n")
 cat("robustCiLow=",  sprintf("%.7f", ci_cl3$lo),                "\n")
 cat("robustCiHigh=", sprintf("%.7f", ci_cl3$hi),                "\n")
 cat("clustersUsed=", 5,                                         "\n")
 cat("df=",           df_cl3,                                    "\n")
-BENCH[["CL-3"]] <- list(RE=round(as.numeric(res_cl3$beta),7), tau2=round(res_cl3$tau2,7), robustSE=round(ct_cl3[1,"SE"],7), robustCiLow=round(ci_cl3$lo,7), robustCiHigh=round(ci_cl3$hi,7), df=as.integer(df_cl3))
+BENCH[["CL-3"]] <- list(RE=round(as.numeric(res_cl3$beta),7), tau2=round(res_cl3$tau2,7), robustSE=round(ct_cl3$se,7), robustCiLow=round(ci_cl3$lo,7), robustCiHigh=round(ci_cl3$hi,7), df=as.integer(df_cl3))
 
 # =============================================================================
 # Deeks & Rücker pub-bias test benchmarks (PUB_BIAS_BENCHMARKS in benchmarks.js)
@@ -1528,9 +1364,9 @@ BENCH[["CL-3"]] <- list(RE=round(as.numeric(res_cl3$beta),7), tau2=round(res_cl3
 #
 # Deeks (2005, J Clin Epidemiol 58:882-893):
 #   WLS: log(DOR) ~ 1/sqrt(ESS),  weights = ESS
-#   ESS_i = 2*(a+c)*(b+d)/(a+b+c+d)
+#   ESS_i = 4*(a+c)*(b+d)/(a+b+c+d); test on the slope
 #
-# Rücker (2008, Stat Med 27:4450-4465):
+# Rücker (2008, Stat Med 27:746-763):
 #   OLS: z_i ~ 1/se_i,  weights = 1  (arcsine transformation)
 #   z_i = (asin(sqrt(p1)) - asin(sqrt(p2))) / se_i
 #   se_i = sqrt(1/(4*n1) + 1/(4*n2))
@@ -1542,7 +1378,7 @@ b_d <- c(15, 10, 30, 20)
 c_d <- c(3, 15, 40, 60)
 d_d <- c(7, 30, 80, 140)
 N_d   <- a_d + b_d + c_d + d_d
-ESS_d <- 2 * (a_d + c_d) * (b_d + d_d) / N_d
+ESS_d <- 4 * (a_d + c_d) * (b_d + d_d) / N_d
 logDOR <- log(a_d * d_d / (b_d * c_d))
 x_d    <- 1 / sqrt(ESS_d)
 fit_d  <- lm(logDOR ~ x_d, weights = ESS_d)
@@ -1612,7 +1448,7 @@ cat("FAT-PET interceptSE =",sprintf("%.7f", coef(sm_fat)[1,"Std. Error"]), "\n")
 cat("FAT-PET interceptP =", sprintf("%.7f", coef(sm_fat)[1,"Pr(>|t|)"]),  "\n")
 cat("FAT-PET slope =",      sprintf("%.7f", coef(fit_fat)[2]),              "\n")
 cat("FAT-PET slopeP =",     sprintf("%.7f", coef(sm_fat)[2,"Pr(>|t|)"]),  "\n")
-cat("usePeese (FAT interceptP < 0.10):", coef(sm_fat)[1,"Pr(>|t|)"] < 0.10, "\n")
+cat("usePeese (PET one-sided p < 0.10, in the direction of the fixed effect):", pt(sign(coef(lm(yi_pp ~ 1, weights = wi_pp))) * coef(sm_fat)[1,"t value"], length(yi_pp) - 2, lower.tail = FALSE) < 0.10, "\n")
 
 fit_peese <- lm(yi_pp ~ vi_pp, weights = wi_pp)
 sm_peese  <- summary(fit_peese)
@@ -2435,102 +2271,27 @@ mr_fields <- function(res) list(
   )
 }
 
-## WAAP-1 — WAAP-WLS: BCG Vaccine log-OR (dat.bcg, 13 studies)
-## Verifies PUB_BIAS_BENCHMARKS BCG entry: waap.wlsEstimate, waap.kAdequate, waap.estimate, waap.se, waap.z, waap.ci
-## Stanley & Doucouliagos (2015): WLS on studies with power >= 80% vs |theta_wls|; fallback to full WLS if none qualify.
-{
-  library(metafor)
-  dat <- dat.bcg
-  # Compute log OR + variance for each study
-  res_or <- rma(ai=tpos, bi=tneg, ci=cpos, di=cneg, measure="OR", data=dat, method="DL")
-  yi <- res_or$yi
-  vi <- res_or$vi
-  k  <- length(yi)
-
-  # WLS (= FE) estimate
-  W       <- sum(1 / vi)
-  wls_est <- sum(yi / vi) / W
-  cat("=== WAAP-1 (BCG OR, DL) ===\n")
-  cat("wlsEstimate:", round(wls_est, 4), "\n")
-
-  # Power for each study at wls_est
-  z975  <- qnorm(0.975)
-  ncp   <- abs(wls_est) / sqrt(vi)
-  power <- pnorm(ncp - z975) + pnorm(-z975 - ncp)
-  adequate <- which(power >= 0.80)
-  cat("kAdequate:", length(adequate), "\n")
-  cat("Adequate studies:", paste(dat$author[adequate], collapse=", "), "\n")
-
-  # WAAP on adequate subset (or full set if none qualify)
-  subset <- if (length(adequate) > 0) adequate else seq_along(yi)
-  fallback <- length(adequate) == 0
-  Wa   <- sum(1 / vi[subset])
-  waap <- sum(yi[subset] / vi[subset]) / Wa
-  se   <- sqrt(1 / Wa)
-  z    <- waap / se
-  p    <- 2 * (1 - pnorm(abs(z)))
-  ci_lb <- waap - z975 * se
-  ci_ub <- waap + z975 * se
-  cat("fallback:", fallback, "\n")
-  cat("estimate:", round(waap, 4), "\n")
-  cat("se:      ", round(se, 4), "\n")
-  cat("z:       ", round(z, 4), "\n")
-  cat("p:       ", round(p, 6), "\n")
-  cat("ci.lb:   ", round(ci_lb, 4), "\n")
-  cat("ci.ub:   ", round(ci_ub, 4), "\n")
-  BENCH[["PB"]]$waap <- list(
-    wlsEstimate = round(wls_est, 4),
-    kAdequate   = as.integer(length(adequate)),
-    estimate    = round(waap, 4),
-    se          = round(se, 4),
-    z           = round(z, 4),
-    fallback    = fallback
-  )
+## WAAP-1, WAAP-2, WAAP-NORMAND — WAAP-WLS (Stanley, Doucouliagos & Ioannidis 2017)
+## Unrestricted WLS (base R lm) on studies with power >= 80% to detect the estimate from all studies;
+## all studies if fewer than 2 qualify.
+waap_lm <- function(yi, vi) {
+  est  <- function(i) summary(lm(y ~ 1, data = data.frame(y = yi[i]), weights = 1 / vi[i]))$coefficients
+  all  <- est(seq_along(yi))[1, 1]
+  pow  <- sapply(sqrt(vi), function(s) power.z(all / s))
+  ok   <- which(pow >= 0.80)
+  used <- if (length(ok) >= 2) ok else seq_along(yi)
+  s    <- est(used)
+  ci   <- s[1, 1] + c(-1, 1) * qt(0.975, length(used) - 1) * s[1, 2]
+  out  <- list(wlsEstimate = all, kAdequate = length(ok), estimate = s[1, 1], se = s[1, 2], t = s[1, 3],
+               p = s[1, 4], df = length(used) - 1L, ciLow = ci[1], ciHigh = ci[2], fallback = length(ok) < 2)
+  cat(paste(names(out), sapply(out, format), sep = " = ", collapse = ", "), "\n")
+  lapply(out, function(x) if (is.double(x)) round(x, 8) else x)
 }
-
-## WAAP-2 — WAAP-WLS: Synthetic asymmetric funnel (k=6)
-## Verifies second PUB_BIAS_BENCHMARKS entry: waap fields. All studies underpowered → fallback.
-{
-  yi <- c(-0.1, 0.3, 0.1, 0.9, 1.4, 0.5)
-  vi <- c(0.04, 0.09, 0.0225, 0.36, 0.64, 0.16)
-  k  <- length(yi)
-
-  z975    <- qnorm(0.975)
-  W       <- sum(1 / vi)
-  wls_est <- sum(yi / vi) / W
-  ncp     <- abs(wls_est) / sqrt(vi)
-  power   <- pnorm(ncp - z975) + pnorm(-z975 - ncp)
-  adequate <- which(power >= 0.80)
-
-  subset   <- if (length(adequate) > 0) adequate else seq_along(yi)
-  fallback <- length(adequate) == 0
-  Wa   <- sum(1 / vi[subset])
-  waap <- sum(yi[subset] / vi[subset]) / Wa
-  se   <- sqrt(1 / Wa)
-  z    <- waap / se
-  p    <- 2 * (1 - pnorm(abs(z)))
-  ci_lb <- waap - z975 * se
-  ci_ub <- waap + z975 * se
-
-  cat("=== WAAP-2 (Synthetic asymmetric funnel) ===\n")
-  cat("wlsEstimate:", round(wls_est, 4), "\n")
-  cat("kAdequate:", length(adequate), "\n")
-  cat("fallback:", fallback, "\n")
-  cat("estimate:", round(waap, 4), "\n")
-  cat("se:      ", round(se, 4), "\n")
-  cat("z:       ", round(z, 4), "\n")
-  cat("p:       ", round(p, 4), "\n")
-  cat("ci.lb:   ", round(ci_lb, 4), "\n")
-  cat("ci.ub:   ", round(ci_ub, 4), "\n")
-  BENCH[["PB-synth"]]$waap <- list(
-    wlsEstimate = round(wls_est, 4),
-    kAdequate   = as.integer(length(adequate)),
-    estimate    = round(waap, 4),
-    se          = round(se, 4),
-    z           = round(z, 4),
-    fallback    = fallback
-  )
-}
+power.z <- function(ncp) pnorm(abs(ncp) - qnorm(0.975)) + pnorm(-qnorm(0.975) - abs(ncp))
+cat("\n## WAAP\n")
+.or <- escalc("OR", ai=tpos, bi=tneg, ci=cpos, di=cneg, data=dat.bcg)
+BENCH[["PB"]]$waap       <- waap_lm(as.vector(.or$yi), as.vector(.or$vi))
+BENCH[["PB-synth"]]$waap <- waap_lm(c(-0.1, 0.3, 0.1, 0.9, 1.4, 0.5), c(0.04, 0.09, 0.0225, 0.36, 0.64, 0.16))
 
 ## EB-1 — Empirical Bayes: BCG Vaccine log-RR (GENERIC benchmark data)
 ## Verifies tau2, RE for the EB tauMethod benchmark entry.
@@ -3357,40 +3118,10 @@ mr_fields <- function(res) list(
 }
 
 # -----------------------------------------------------------------
-# WAAP-NORMAND: WAAP-WLS for Normand 1999 MD (DL)
-# Same algorithm as WAAP-1 / WAAP-2. Power versus the FE (WLS) estimate.
+# WAAP-NORMAND: WAAP-WLS for Normand 1999 MD. One adequately powered study, so all are used.
 # -----------------------------------------------------------------
-{
-  cat("\n## WAAP-NORMAND: Normand 1999 MD WAAP-WLS\n")
-  .normand_waap <- escalc("MD",
-                          m1i=m1i, sd1i=sd1i, n1i=n1i,
-                          m2i=m2i, sd2i=sd2i, n2i=n2i,
-                          data=dat.normand1999)
-  .yi_w <- as.vector(.normand_waap$yi)
-  .vi_w <- as.vector(.normand_waap$vi)
-  .z975     <- qnorm(0.975)
-  .W_w      <- sum(1 / .vi_w)
-  .wls_est  <- sum(.yi_w / .vi_w) / .W_w
-  .ncp      <- abs(.wls_est) / sqrt(.vi_w)
-  .power_w  <- pnorm(.ncp - .z975) + pnorm(-.z975 - .ncp)
-  .adequate <- which(.power_w >= 0.80)
-  .subset_w <- if (length(.adequate) > 0) .adequate else seq_along(.yi_w)
-  .fallback <- length(.adequate) == 0
-  .Wa       <- sum(1 / .vi_w[.subset_w])
-  .waap     <- sum(.yi_w[.subset_w] / .vi_w[.subset_w]) / .Wa
-  .se_w     <- sqrt(1 / .Wa)
-  .z_w      <- .waap / .se_w
-  cat(sprintf("   wlsEst=%.4f  kAdequate=%d  fallback=%s  estimate=%.4f  se=%.4f  z=%.4f\n",
-              .wls_est, length(.adequate), .fallback, .waap, .se_w, .z_w))
-  BENCH[["WAAP-NORMAND"]] <- list(
-    wlsEstimate = round(.wls_est,          8),
-    kAdequate   = as.integer(length(.adequate)),
-    estimate    = round(.waap,             8),
-    se          = round(.se_w,             8),
-    z           = round(.z_w,             8),
-    fallback    = .fallback
-  )
-}
+.nw <- escalc("MD", m1i=m1i, sd1i=sd1i, n1i=n1i, m2i=m2i, sd2i=sd2i, n2i=n2i, data=dat.normand1999)
+BENCH[["WAAP-NORMAND"]] <- waap_lm(as.vector(.nw$yi), as.vector(.nw$vi))
 
 # -----------------------------------------------------------------
 # MV-UN-2: Multivariate UN structure, 3 outcomes, 15 studies.

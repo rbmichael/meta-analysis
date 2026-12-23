@@ -185,7 +185,7 @@ export const CITATIONS = {
 
   DEEKS: `Deeks, J. J., Macaskill, P., &amp; Irwig, L. (2005). The performance of tests of publication bias and other sample size effects in systematic reviews of diagnostic test accuracy was assessed. <em>Journal of Clinical Epidemiology</em>, <em>58</em>(9), 882–893. <a href="https://doi.org/10.1016/j.jclinepi.2005.01.016">https://doi.org/10.1016/j.jclinepi.2005.01.016</a>`,
 
-  RUECKER: `Rücker, G., Schwarzer, G., &amp; Carpenter, J. (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. <em>Statistics in Medicine</em>, <em>27</em>(19), 4450–4465. <a href="https://doi.org/10.1002/sim.3007">https://doi.org/10.1002/sim.3007</a>`,
+  RUECKER: `Rücker, G., Schwarzer, G., &amp; Carpenter, J. (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. <em>Statistics in Medicine</em>, <em>27</em>(5), 746–763. <a href="https://doi.org/10.1002/sim.2971">https://doi.org/10.1002/sim.2971</a>`,
 
   HC: `Henmi, M., &amp; Copas, J. B. (2010). Confidence intervals for random effects meta-analysis and robustness to publication bias. <em>Statistics in Medicine</em>, <em>29</em>(29), 2969–2983. <a href="https://doi.org/10.1002/sim.4029">https://doi.org/10.1002/sim.4029</a>`,
 
@@ -598,7 +598,7 @@ function sectionBayes(args) {
 <section>
   <h2>Bayesian Meta-Analysis</h2>
   <p class="meta-line">${esc(d.priorLine)}</p>
-  ${convWarn(d.gridStatus)}${buildTableAPA(nextTable(), d.tableName, d.headers, bodyRows, renderRich(d.note))}
+  ${buildTableAPA(nextTable(), d.tableName, d.headers, bodyRows, renderRich(d.note))}
   ${sensitivitySection}
   ${plotMu}
   ${plotTau}
@@ -1139,7 +1139,7 @@ export function buildReport(args) {
     sectionSummary(rArgs),
     sectionPlot("Forest Plot", forestSVGs, nextFigure,
       `Forest plot of ${esc(profile.label)}, k = ${k} studies`,
-      `RE = random effects. Error bars represent 95% ${esc(ciLabel)} CI. τ² estimated by ${esc(method)}. Diamond = pooled estimate and ${widthCiLabel}.`),
+      `RE = random effects. Error bars = ${widthCiLabel} (${esc(ciLabel)}). τ² estimated by ${esc(method)}. Diamond = pooled estimate and ${widthCiLabel}.`),
     sectionStudyTable(rArgs),
     (() => {
       const svg = liveSVG("profileLikTau2Plot");
@@ -1184,7 +1184,7 @@ export function buildReport(args) {
       ``),
     sectionPlot("Orchard Plot", [liveSVG("orchardPlot")], nextFigure,
       `Orchard plot of ${esc(profile.label)}`,
-      `Points scaled by random-effects weight. Thick bar = ${widthCiLabel}; thin bar = 95% prediction interval.`),
+      `Points scaled by random-effects weight. Thick bar = ${widthCiLabel}; thin bar = ${args.ciLevel ?? "95"}% prediction interval.`),
     sectionPlot("Caterpillar Plot", caterpillarSVGs.length ? caterpillarSVGs : [liveSVG("caterpillarPlot")], nextFigure,
       `Caterpillar plot of study-level ${esc(profile.label)}, sorted by effect size`,
       `Error bars = ${widthCiLabel}.`),

@@ -1,6 +1,5 @@
 // run_tests.mjs — Node.js entry point for js/tests.js
 // Usage:  node run_tests.mjs
-import { runTests } from "../js/tests/tests.js";
 import { runPlotTests } from "../js/tests/harness/run-plot-tests.mjs";
 import { runExportTests } from "../js/tests/harness/run-export-tests.mjs";
 import { runCrosscheck } from "../js/tests/harness/run-crosscheck.mjs";
@@ -20,6 +19,9 @@ console.log = (...args) => {
   }
 };
 
+// Load tests.js only now: about half of its sections are module-level code that runs on import,
+// and their failures are only noticed after console.log is replaced above.
+const { runTests } = await import("../js/tests/tests.js");
 runTests();
 
 // ===== WORKER SYNC CHECKS =====

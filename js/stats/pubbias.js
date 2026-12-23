@@ -22,12 +22,12 @@
 // Dependencies
 // ------------
 //   analysis.js  wls(), robustWlsResult()  [circular — safe]
-//   utils.js     normalCDF, normalQuantile, tCDF, regularizedGammaP
+//   utils.js     normalCDF, normalQuantile, tCDF, tCritical, regularizedGammaP
 //   constants.js BISECTION_ITERS
 
 import { robustWlsResult, validStudies, resolveClusterIds } from "./analysis.js";
 import { wls, diagSE } from "../core/linalg.js";
-import { normalCDF, normalQuantile, tCDF, regularizedGammaP, sum, mean, bisect } from "../core/utils.js";
+import { normalCDF, normalQuantile, tCDF, tCritical, regularizedGammaP, sum, mean, bisect } from "../core/utils.js";
 import { BISECTION_ITERS } from "../core/constants.js";
 
 // ================= EGGER TEST =================
@@ -218,20 +218,22 @@ export function fatPetTest(studies) {
 }
 
 // ================= PET-PEESE =================
-// Two-stage pub-bias correction (Stanley & Doucouliagos 2014, J Econ Surveys 28:103-121;
+// Two-stage pub-bias correction (Stanley & Doucouliagos 2014, Res Synth Methods 5:60-78;
 // Stanley 2008, Oxford Bull Econ Stat 70:103-127).
 //
 // Stage 1 — FAT-PET (same WLS as fatPetTest):
 //   yᵢ = β₀ + β₁·SEᵢ + εᵢ,  wᵢ = 1/vᵢ
-//   If β₁ is significant (interceptP < 0.10) → evidence of bias → use PEESE.
+//   If β₀ is significant (PET) → evidence of an effect → use PEESE. PET is tested one-sided at 10%, as
+//   recommended by Stanley, Doucouliagos & Ioannidis (2017, section 3) and Stanley (2017, SPPS 8:581).
+//   They assume a positive effect; here the direction is that of the fixed-effect estimate.
 //
 // Stage 2 — PEESE (Precision-Effect Estimate with Standard Error):
 //   yᵢ = γ₀ + γ₁·vᵢ  + εᵢ,  wᵢ = 1/vᵢ
 //   γ₀ is the bias-corrected effect estimate (effect as vᵢ → 0).
 //
-// usePeese = (fat.interceptP < 0.10)
+// usePeese = (petP1 < 0.10); petP1 is the one-sided p-value of PET
 //
-// Returns: { fat, peese, usePeese }
+// Returns: { fat, peese, petP1, usePeese }
 //   fat/peese each have the same shape as _wlsFinish output.
 export function petPeeseTest(studies) {
   const fat = fatPetTest(studies);
@@ -246,8 +248,9 @@ export function petPeeseTest(studies) {
     const { beta, vcov, rankDeficient } = wls(X, ys, ws);
     if (!rankDeficient) peese = _wlsFinish(beta, vcov, ys, xs, ws, k - 2);
   }
-  const usePeese = isFinite(fat.interceptP) && fat.interceptP < 0.10;
-  return { fat, peese, usePeese };
+  const dir   = Math.sign(valid.reduce((a, s) => a + s.yi / s.vi, 0));
+  const petP1 = dir * fat.interceptT > 0 ? fat.interceptP / 2 : 1 - fat.interceptP / 2;
+  return { fat, peese, petP1, usePeese: petP1 < 0.10 };
 }
 
 // ================= HARBORD TEST =================
@@ -295,16 +298,22 @@ export function harbordTest(studies) {
 }
 
 // ================= PETERS TEST =================
-// Peters et al. (2006, JAMA 295:676-680): WLS regression of yi on 1/N.
-// Uses inverse-variance weights (same as the meta-analysis model), which
-// avoids the Egger test's artefactual SE/yi correlation for binary outcomes.
+// Peters et al. (2006, JAMA 295:676-680): WLS regression of yi on 1/N; test H₀: slope = 0.
+// The intercept estimates the effect in very large studies, so it says nothing about bias.
+//
+// Weights for 2×2 tables: S·F/N, with S = a+c events and F = b+d non-events in both groups
+// together (1/(1/S + 1/F), as in the R package meta). They do not depend on the effect.
+// Other data have no event counts and get inverse-variance weights, as in metafor's
+// regtest(predictor = "ninv").
 //
 // N is extracted in priority order: a+b+c+d → n1+n2 → n.
-// Studies where N cannot be determined or N < 2 are skipped.
+// Studies where N cannot be determined or N < 2, or with S = 0 or F = 0, are skipped.
 export function petersTest(studies) {
+  const hasTable = s => [s.a, s.b, s.c, s.d].every(isFinite);
+  const weight   = s => hasTable(s) ? (s.a + s.c) * (s.b + s.d) / getN(s) : 1 / s.vi;
   // Resolve total N from whatever count fields are present
   function getN(s) {
-    if (isFinite(s.a) && isFinite(s.b) && isFinite(s.c) && isFinite(s.d))
+    if (hasTable(s))
       return s.a + s.b + s.c + s.d;
     if (isFinite(s.n1) && isFinite(s.n2))
       return s.n1 + s.n2;
@@ -316,7 +325,7 @@ export function petersTest(studies) {
   const valid = studies.filter(s => {
     if (!isFinite(s.yi) || !isFinite(s.vi) || s.vi <= 0) return false;
     const N = getN(s);
-    return isFinite(N) && N >= 2;
+    return isFinite(N) && N >= 2 && weight(s) > 0;
   });
 
   const k = valid.length;
@@ -324,7 +333,7 @@ export function petersTest(studies) {
 
   const ys = valid.map(s => s.yi);
   const xs = valid.map(s => 1 / getN(s));
-  const ws = valid.map(s => 1 / s.vi);
+  const ws = valid.map(weight);
 
   const X = xs.map(x => [1, x]);
   const { beta, vcov, rankDeficient } = wls(X, ys, ws);
@@ -338,34 +347,24 @@ export function petersTest(studies) {
 // test for meta-analyses of diagnostic test accuracy (DOR studies).
 //
 // For each 2×2 table (a,b,c,d), N = a+b+c+d:
-//   ESS_i = 2(a+c)(b+d)/N   (effective sample size: harmonic mean of row totals × 2)
+//   ESS_i = 4(a+c)(b+d)/N   (effective sample size; a+c with and b+d without the disease)
 //   DOR_i = (a·d)/(b·c)     (diagnostic odds ratio)
 //
 // WLS regression of log(DOR_i) on 1/√ESS_i with weights ESS_i;
-// test H₀: intercept = 0.
-// Studies with any zero cell (log DOR undefined) or ESS ≤ 0 are skipped.
+// test H₀: slope = 0. The intercept estimates the log DOR in very large studies.
+// If any study has a zero cell, 0.5 is added to all cells of all studies to calculate the DOR, as in
+// the paper (section 4). ESS uses the observed counts. Studies with ESS = 0 are skipped.
 export function deeksTest(studies) {
-  const valid = studies.filter(s => {
-    const { a, b, c, d } = s;
-    if (!isFinite(a) || !isFinite(b) || !isFinite(c) || !isFinite(d)) return false;
-    if (a <= 0 || b <= 0 || c <= 0 || d <= 0) return false;   // log DOR requires all > 0
-    const N = a + b + c + d;
-    const ESS = 2 * (a + c) * (b + d) / N;
-    return ESS > 0;
-  });
+  const ess = ({ a, b, c, d }) => 4 * (a + c) * (b + d) / (a + b + c + d);
+  const valid = studies.filter(s => [s.a, s.b, s.c, s.d].every(x => isFinite(x) && x >= 0) && ess(s) > 0);
 
   const k = valid.length;
   if (k < 3) return _pubBiasNaN(k - 2);
 
-  const ys = [], xs = [], ws = [];
-  for (const s of valid) {
-    const { a, b, c, d } = s;
-    const N   = a + b + c + d;
-    const ESS = 2 * (a + c) * (b + d) / N;
-    ys.push(Math.log((a * d) / (b * c)));
-    xs.push(1 / Math.sqrt(ESS));
-    ws.push(ESS);
-  }
+  const add = valid.some(s => [s.a, s.b, s.c, s.d].includes(0)) ? 0.5 : 0;
+  const ys = valid.map(({ a, b, c, d }) => Math.log((a + add) * (d + add) / ((b + add) * (c + add))));
+  const ws = valid.map(ess);
+  const xs = ws.map(e => 1 / Math.sqrt(e));
 
   const X = xs.map(x => [1, x]);
   const { beta, vcov, rankDeficient } = wls(X, ys, ws);
@@ -375,7 +374,7 @@ export function deeksTest(studies) {
 }
 
 // ================= RÜCKER TEST =================
-// Rücker et al. (2008, Stat Med 27:4450-4465): arcsine-based Egger test for
+// Rücker et al. (2008, Stat Med 27:746–763): arcsine-based Egger test for
 // binary outcomes. Applies the variance-stabilising arcsine transformation so
 // that the effect size and its precision are less correlated than for log-OR,
 // reducing the artefactual bias inflated type-I error of the standard Egger test.
@@ -466,9 +465,11 @@ export function failSafeN(studies, alpha = 0.05, trivial = 0.1, direction = "pos
 
   // Squaring means sign of sumZ does not affect rosenthal — both directions give same N
   // Math.ceil matches metafor::fsn() rounding convention (need whole studies).
-  const rosenthal = Math.max(0, Math.ceil((sumZ / z_crit) ** 2 - k));
+  // 1e-9: rounding error must not add a study when the value is a whole number.
+  const roundUp   = n => Math.max(0, Math.ceil(n - 1e-9 * Math.max(1, Math.abs(n))));
+  const rosenthal = roundUp((sumZ / z_crit) ** 2 - k);
 
-  const orwin = Math.max(0, Math.ceil(k * (Math.abs(FE) - Math.abs(trivial)) / Math.abs(trivial)));
+  const orwin     = roundUp(k * (Math.abs(FE) - Math.abs(trivial)) / Math.abs(trivial));
 
   return { rosenthal, orwin, sumZ, z_crit, k };
 }
@@ -670,53 +671,51 @@ export function tesTest(studies, m) {
 
 // ================= WAAP-WLS =================
 /**
- * Weighted Average of Adequately Powered studies (Stanley & Doucouliagos 2015).
+ * Weighted Average of Adequately Powered studies, WAAP-WLS (Stanley, Doucouliagos & Ioannidis 2017).
  *
- * Algorithm:
- *  1. Full WLS (FE precision weights wi = 1/vi) over all valid studies → μ̂_WLS.
- *  2. For each study compute two-tailed power to detect |μ̂_WLS| at α = 0.05.
- *  3. Keep studies with power ≥ 0.80 ("adequately powered").
- *  4. WAAP = WLS restricted to that subset.
- *     If no study qualifies (kAdequate = 0) fallback to the full WLS estimate.
+ *  1. Unrestricted WLS over all valid studies (weights 1/vi) → μ̂_WLS.
+ *  2. Keep studies with a two-tailed power ≥ 0.80 to detect |μ̂_WLS| at α = 0.05
+ *     (SE ≤ |μ̂_WLS| / 2.80).
+ *  3. WAAP = unrestricted WLS on those studies. With fewer than 2 of them, fall back to
+ *     the estimate from all studies.
+ *
+ * "Unrestricted": the estimate equals the fixed-effect one, but its SE is multiplied by
+ * √(Q/(k−1)) of the studies used, and inference uses t with k−1 df. This is the regression
+ * of yi/SEi on 1/SEi without intercept.
  *
  * All estimates remain on the analysis scale (log scale for OR/RR/etc.);
  * call profile.transform() in the UI layer for display.
  *
  * @param {{ yi: number, vi: number }[]} studies
- * @returns {{ estimate, se, ci, z, p, k, kAdequate, wlsEstimate, fallback }}
+ * @param {number} [alpha=0.05]  for the confidence interval; the power rule always uses 0.05
+ * @returns {{ estimate, se, ci, t, df, p, k, kAdequate, wlsEstimate, fallback }}
  */
-export function waapWls(studies) {
+export function waapWls(studies, alpha = 0.05) {
   const valid = validStudies(studies);
   const k     = valid.length;
-  const nan   = { estimate: NaN, se: NaN, ci: [NaN, NaN], z: NaN, p: NaN,
-                  k, kAdequate: 0, wlsEstimate: NaN, fallback: false };
-  if (k < 1) return nan;
+  if (k < 1) return { estimate: NaN, se: NaN, ci: [NaN, NaN], t: NaN, df: NaN, p: NaN,
+                      k, kAdequate: 0, wlsEstimate: NaN, fallback: false };
 
-  const z025 = normalQuantile(0.975);   // ≈ 1.95996
+  const wls0 = d => d.reduce((s, x) => s + x.yi / x.vi, 0) / d.reduce((s, x) => s + 1 / x.vi, 0);
+  const wlsEst = wls0(valid);
 
-  // Step 1 — full WLS (intercept-only, weights wi = 1/vi)
-  const W      = valid.reduce((s, d) => s + 1 / d.vi, 0);
-  const wlsEst = valid.reduce((s, d) => s + d.yi / d.vi, 0) / W;
-
-  // Step 2 — per-study power to detect |wlsEst| at two-tailed α = 0.05
+  const z025 = normalQuantile(0.975);
   const adequate = valid.filter(d => {
-    const ncp   = Math.abs(wlsEst) / Math.sqrt(d.vi);
-    const power = normalCDF(ncp - z025) + normalCDF(-z025 - ncp);
-    return power >= 0.80;
+    const ncp = Math.abs(wlsEst) / Math.sqrt(d.vi);
+    return normalCDF(ncp - z025) + normalCDF(-z025 - ncp) >= 0.80;
   });
 
   const kAdequate = adequate.length;
-  const fallback  = kAdequate === 0;
-  const subset    = fallback ? valid : adequate;
+  const fallback  = kAdequate < 2;
+  const used      = fallback ? valid : adequate;
 
-  // Step 3 — WLS on the adequate subset (or all studies if none qualify)
-  const Wa   = subset.reduce((s, d) => s + 1 / d.vi, 0);
-  const waap = subset.reduce((s, d) => s + d.yi / d.vi, 0) / Wa;
-  const se   = Math.sqrt(1 / Wa);
+  const estimate = wls0(used);
+  const df = used.length - 1;
+  const Q  = used.reduce((s, d) => s + (d.yi - estimate) ** 2 / d.vi, 0);
+  const se = df > 0 ? Math.sqrt(Q / df / used.reduce((s, d) => s + 1 / d.vi, 0)) : NaN;
+  const t  = estimate / se;
+  const p  = df > 0 ? 2 * tCDF(-Math.abs(t), df) : NaN;
+  const h  = df > 0 ? tCritical(df, alpha) * se : NaN;
 
-  const z = waap / se;
-  const p = 2 * (1 - normalCDF(Math.abs(z)));
-  const ci = [waap - z025 * se, waap + z025 * se];
-
-  return { estimate: waap, se, ci, z, p, k, kAdequate, wlsEstimate: wlsEst, fallback };
+  return { estimate, se, ci: [estimate - h, estimate + h], t, df, p, k, kAdequate, wlsEstimate: wlsEst, fallback };
 }

@@ -498,6 +498,233 @@ var App = (() => {
     }
   });
 
+  // js/core/linalg.js
+  function wls(X2, y, w) {
+    const k = X2.length;
+    const p = X2[0].length;
+    const XtWX = Array.from({ length: p }, () => Array(p).fill(0));
+    const XtWy = Array(p).fill(0);
+    for (let i = 0; i < k; i++) {
+      const wi = w[i];
+      for (let j = 0; j < p; j++) {
+        XtWy[j] += wi * X2[i][j] * y[i];
+        for (let l = j; l < p; l++) {
+          const v = wi * X2[i][j] * X2[i][l];
+          XtWX[j][l] += v;
+          if (l !== j) XtWX[l][j] += v;
+        }
+      }
+    }
+    const inv = matInverse(XtWX);
+    if (inv === null) {
+      return {
+        beta: Array(p).fill(NaN),
+        vcov: Array.from({ length: p }, () => Array(p).fill(NaN)),
+        rankDeficient: true
+      };
+    }
+    const beta = inv.map((row) => row.reduce((acc, v, j) => acc + v * XtWy[j], 0));
+    return { beta, vcov: inv, rankDeficient: false };
+  }
+  function matInverse(A) {
+    const p = A.length;
+    const M = A.map((row, i) => {
+      const aug = row.slice();
+      for (let j = 0; j < p; j++) aug.push(i === j ? 1 : 0);
+      return aug;
+    });
+    const matScale = A.reduce((m, row) => Math.max(m, ...row.map(Math.abs)), 0);
+    const singTol = 1e-14 * Math.max(1, matScale);
+    for (let col = 0; col < p; col++) {
+      let pivotRow = col;
+      for (let row = col + 1; row < p; row++) {
+        if (Math.abs(M[row][col]) > Math.abs(M[pivotRow][col])) pivotRow = row;
+      }
+      [M[col], M[pivotRow]] = [M[pivotRow], M[col]];
+      const pivot = M[col][col];
+      if (Math.abs(pivot) < singTol) return null;
+      for (let j = col; j < 2 * p; j++) M[col][j] /= pivot;
+      for (let row = 0; row < p; row++) {
+        if (row === col) continue;
+        const f = M[row][col];
+        if (f === 0) continue;
+        for (let j = col; j < 2 * p; j++) M[row][j] -= f * M[col][j];
+      }
+    }
+    return M.map((row) => row.slice(p));
+  }
+  function numericalHessian(f, x, fval, h) {
+    const n = x.length;
+    const fv = fval !== void 0 ? fval : f(x);
+    const hs = h === void 0 ? x.map((v) => Math.max(1e-4, 1e-4 * Math.abs(v))) : typeof h === "number" ? x.map(() => h) : h;
+    const H = Array.from({ length: n }, () => new Array(n).fill(0));
+    for (let i = 0; i < n; i++) {
+      const xp = x.slice();
+      xp[i] += hs[i];
+      const xm = x.slice();
+      xm[i] -= hs[i];
+      H[i][i] = (f(xp) - 2 * fv + f(xm)) / (hs[i] * hs[i]);
+      for (let j = i + 1; j < n; j++) {
+        const xpp = x.slice();
+        xpp[i] += hs[i];
+        xpp[j] += hs[j];
+        const xpm = x.slice();
+        xpm[i] += hs[i];
+        xpm[j] -= hs[j];
+        const xmp = x.slice();
+        xmp[i] -= hs[i];
+        xmp[j] += hs[j];
+        const xmm = x.slice();
+        xmm[i] -= hs[i];
+        xmm[j] -= hs[j];
+        const hij = (f(xpp) - f(xpm) - f(xmp) + f(xmm)) / (4 * hs[i] * hs[j]);
+        H[i][j] = hij;
+        H[j][i] = hij;
+      }
+    }
+    return H;
+  }
+  function cholFactor(m) {
+    const p = m.length;
+    const L = Array.from({ length: p }, () => new Float64Array(p));
+    for (let i = 0; i < p; i++) {
+      for (let j = 0; j <= i; j++) {
+        let s = 0;
+        for (let k = 0; k < j; k++) s += L[i][k] * L[j][k];
+        if (i === j) {
+          const d = m[i][i] - s;
+          if (d <= 0) return null;
+          L[i][j] = Math.sqrt(d);
+        } else {
+          L[i][j] = (m[i][j] - s) / L[j][j];
+        }
+      }
+    }
+    return L;
+  }
+  function cholLogDet(L) {
+    let s = 0;
+    for (let j = 0; j < L.length; j++) s += Math.log(L[j][j]);
+    return 2 * s;
+  }
+  function forwardSolve(L, b) {
+    const p = L.length;
+    const x = new Float64Array(p);
+    for (let i = 0; i < p; i++) {
+      let s = b[i];
+      for (let j = 0; j < i; j++) s -= L[i][j] * x[j];
+      x[i] = s / L[i][i];
+    }
+    return x;
+  }
+  function backSolve(L, b) {
+    const p = L.length;
+    const x = new Float64Array(p);
+    for (let i = p - 1; i >= 0; i--) {
+      let s = b[i];
+      for (let j = i + 1; j < p; j++) s -= L[j][i] * x[j];
+      x[i] = s / L[i][i];
+    }
+    return x;
+  }
+  function cholSolveVec(L, b) {
+    return backSolve(L, forwardSolve(L, b));
+  }
+  function cholInverse(L) {
+    const p = L.length;
+    const inv = Array.from({ length: p }, () => new Array(p).fill(0));
+    for (let j = 0; j < p; j++) {
+      const ej = new Array(p).fill(0);
+      ej[j] = 1;
+      const col = cholSolveVec(L, ej);
+      for (let i = 0; i < p; i++) inv[i][j] = col[i];
+    }
+    return inv;
+  }
+  function wlsCholesky(X2, y, w) {
+    const k = X2.length, p = X2[0].length;
+    const XtWX = Array.from({ length: p }, () => Array(p).fill(0));
+    const XtWy = Array(p).fill(0);
+    for (let i = 0; i < k; i++) {
+      const wi = w[i];
+      for (let j = 0; j < p; j++) {
+        XtWy[j] += wi * X2[i][j] * y[i];
+        for (let l = j; l < p; l++) {
+          const v = wi * X2[i][j] * X2[i][l];
+          XtWX[j][l] += v;
+          if (l !== j) XtWX[l][j] += v;
+        }
+      }
+    }
+    const L = cholFactor(XtWX);
+    const inv = L !== null ? cholInverse(L) : matInverse(XtWX);
+    if (inv === null) {
+      return {
+        beta: Array(p).fill(NaN),
+        vcov: Array.from({ length: p }, () => Array(p).fill(NaN)),
+        rankDeficient: true
+      };
+    }
+    return { beta: inv.map((row) => row.reduce((a, v, j) => a + v * XtWy[j], 0)), vcov: inv, rankDeficient: false };
+  }
+  function logDet(A) {
+    const n = A.length;
+    const M = A.map((row) => row.slice());
+    let logd = 0;
+    for (let i = 0; i < n; i++) {
+      let maxVal = Math.abs(M[i][i]), maxRow = i;
+      for (let k = i + 1; k < n; k++) {
+        if (Math.abs(M[k][i]) > maxVal) {
+          maxVal = Math.abs(M[k][i]);
+          maxRow = k;
+        }
+      }
+      if (maxRow !== i) [M[i], M[maxRow]] = [M[maxRow], M[i]];
+      if (Math.abs(M[i][i]) < 1e-15) return -Infinity;
+      logd += Math.log(Math.abs(M[i][i]));
+      for (let k = i + 1; k < n; k++) {
+        const f = M[k][i] / M[i][i];
+        for (let j = i; j < n; j++) M[k][j] -= f * M[i][j];
+      }
+    }
+    return logd;
+  }
+  function diagSE(vcov, s2 = 1) {
+    return vcov.map((row, j) => Math.sqrt(Math.max(0, row[j] * s2)));
+  }
+  function symEigenvalues(A) {
+    const n = A.length, M = A.map((r) => r.slice());
+    for (let sweep = 0; sweep < 50; sweep++) {
+      let off = 0, diag = 0;
+      for (let i = 0; i < n; i++) {
+        diag += M[i][i] ** 2;
+        for (let j = 0; j < i; j++) off += M[i][j] ** 2;
+      }
+      if (off <= 1e-28 * diag) break;
+      for (let p = 0; p < n - 1; p++) for (let q = p + 1; q < n; q++) {
+        if (M[p][q] === 0) continue;
+        const th = (M[q][q] - M[p][p]) / (2 * M[p][q]);
+        const t = (th >= 0 ? 1 : -1) / (Math.abs(th) + Math.sqrt(th * th + 1));
+        const c = 1 / Math.sqrt(t * t + 1), s = t * c;
+        for (let i = 0; i < n; i++) {
+          const a = M[i][p], b = M[i][q];
+          M[i][p] = c * a - s * b;
+          M[i][q] = s * a + c * b;
+        }
+        for (let i = 0; i < n; i++) {
+          const a = M[p][i], b = M[q][i];
+          M[p][i] = c * a - s * b;
+          M[q][i] = s * a + c * b;
+        }
+      }
+    }
+    return M.map((r, i) => r[i]).sort((a, b) => b - a);
+  }
+  var init_linalg = __esm({
+    "js/core/linalg.js"() {
+    }
+  });
+
   // js/stats/tau2.js
   function iterate(seed, updateFn, maxIter = 200, tol = REML_TOL) {
     let tau2 = seed;
@@ -802,11 +1029,26 @@ var App = (() => {
   function tau2_GENQ(studies) {
     return genqCore(studies, studies.map((d) => 1 / d.vi));
   }
+  function zeroIfHigher(r, vi, fitFn, isREML) {
+    if (!(r.tau2 > 0)) return r;
+    const logL = (tau2) => {
+      const fit = fitFn(tau2);
+      if (!fit) return NaN;
+      const ll = -0.5 * vi.reduce((s, v, i) => s + Math.log(v + tau2) + fit.e[i] ** 2 / (v + tau2), 0);
+      return isREML ? ll + 0.5 * logDetVcov(fit) : ll;
+    };
+    return logL(0) > logL(r.tau2) + 1e-10 ? { ...r, tau2: 0, tau2Boundary: r.converged } : r;
+  }
+  function logDetVcov({ vcov, W: W2 }) {
+    if (!vcov) return -Math.log(W2);
+    const sd = vcov.map((row, i) => Math.sqrt(row[i]));
+    return logDet(vcov.map((row, i) => row.map((c, j) => c / (sd[i] * sd[j])))) + 2 * sd.reduce((s, x) => s + Math.log(x), 0);
+  }
   function tau2Core_REML(vi, fitFn, seed = 0, tol = REML_TOL, maxIter = 100) {
-    return fisherScoringCore(vi, fitFn, seed, tol, maxIter, true);
+    return zeroIfHigher(fisherScoringCore(vi, fitFn, seed, tol, maxIter, true), vi, fitFn, true);
   }
   function tau2Core_ML(vi, fitFn, seed = 0, tol = REML_TOL, maxIter = 100) {
-    return fisherScoringCore(vi, fitFn, seed, tol, maxIter, false);
+    return zeroIfHigher(fisherScoringCore(vi, fitFn, seed, tol, maxIter, false), vi, fitFn, false);
   }
   function tau2Core_PM(vi, fitFn, df, seed = 0, tol = REML_TOL, maxIter = 100) {
     let tau2 = seed;
@@ -878,6 +1120,7 @@ var App = (() => {
     "js/stats/tau2.js"() {
       init_utils();
       init_constants();
+      init_linalg();
     }
   });
 
@@ -2922,6 +3165,7 @@ var App = (() => {
       // ≈ −1.921 for 95%
       ciLow,
       ciHigh,
+      alpha,
       method,
       k,
       alpha
@@ -2933,159 +3177,109 @@ var App = (() => {
     const sigma_mu = opts.sigma_mu ?? 1;
     const sigma_tau = opts.sigma_tau ?? 0.5;
     const alpha = opts.alpha ?? 0.05;
-    const nGrid = opts.nGrid ?? Math.round(Math.max(100, Math.min(300, 4500 / k)));
-    const nMu = opts.nMu ?? Math.round(Math.max(200, Math.min(500, 1e5 / k)));
+    const nGrid = opts.nGrid ?? 300;
+    const nMu = opts.nMu ?? 300;
     if (k < 2) return { error: "Bayesian meta-analysis requires at least 2 studies." };
     if (sigma_mu <= 0) return { error: "sigma_mu must be positive." };
     if (sigma_tau <= 0) return { error: "sigma_tau must be positive." };
-    const wFE = studies.map((d) => 1 / Math.max(d.vi, MIN_VAR));
-    const W2 = wFE.reduce((s, w) => s + w, 0);
-    const FE = studies.reduce((s, d, i) => s + d.yi * wFE[i], 0) / W2;
-    const Q = studies.reduce((s, d, i) => s + wFE[i] * (d.yi - FE) ** 2, 0);
-    const sumW2 = wFE.reduce((s, w) => s + w * w, 0);
-    const C = W2 - sumW2 / W2;
-    const tauDL = Math.sqrt(C > 0 ? Math.max(0, (Q - (k - 1)) / C) : 0);
-    const tauREML = Math.sqrt(Math.max(0, tau2_REML(studies).tau2));
-    const computeGrid = (tauMax2) => {
-      const dtau2 = tauMax2 / (nGrid - 1);
-      const tauGrid2 = new Float64Array(nGrid);
-      const condMeans2 = new Float64Array(nGrid);
-      const condVars2 = new Float64Array(nGrid);
-      const logW2 = new Float64Array(nGrid);
-      const precMu = 1 / (sigma_mu * sigma_mu);
-      const mu0PrecMu = mu0 * precMu;
-      const logSigMu2 = Math.log(sigma_mu * sigma_mu);
-      const inv2SigTau2 = 1 / (2 * sigma_tau * sigma_tau);
-      for (let g = 0; g < nGrid; g++) {
-        const tau = g * dtau2;
-        const tau2 = tau * tau;
-        tauGrid2[g] = tau;
-        let sumW = 0, sumWy = 0, sumWy2 = 0, sumLogV = 0;
-        for (const d of studies) {
-          const v = d.vi + tau2;
-          const w = 1 / v;
-          sumW += w;
-          sumWy += w * d.yi;
-          sumWy2 += w * d.yi * d.yi;
-          sumLogV += Math.log(v);
-        }
-        const Pg = precMu + sumW;
-        const Vg = 1 / Pg;
-        const precYmu = mu0PrecMu + sumWy;
-        const mg = precYmu * Vg;
-        condMeans2[g] = mg;
-        condVars2[g] = Vg;
-        const logML = 0.5 * (Math.log(Vg) - logSigMu2 - sumLogV) - 0.5 * (sumWy2 + mu0 * mu0 * precMu - precYmu * precYmu * Vg);
-        logW2[g] = logML - tau2 * inv2SigTau2;
+    const ys = studies.map((d) => d.yi);
+    const vs = studies.map((d) => Math.max(d.vi, MIN_VAR));
+    const precMu = 1 / (sigma_mu * sigma_mu);
+    function atTau(tau) {
+      const tau2 = tau * tau;
+      let P = precMu, S = 0, SS = 0, SS0 = 0, logDetV = 0;
+      for (let i = 0; i < k; i++) {
+        const w = 1 / (vs[i] + tau2), d = ys[i] - mu0;
+        P += w;
+        S += w * d;
+        SS += w * d * d;
+        SS0 += w * ys[i] * ys[i];
+        logDetV -= Math.log(w);
       }
-      return { tauGrid: tauGrid2, condMeans: condMeans2, condVars: condVars2, logW: logW2, dtau: dtau2 };
-    };
-    const TAU_MAX_FLOOR = 3;
-    let tauMax = TAU_MAX_FLOOR;
-    let gridExtended = false;
-    if (tauREML > 0.5 * TAU_MAX_FLOOR) {
-      tauMax = Math.max(tauREML * 8, TAU_MAX_FLOOR);
-      gridExtended = true;
+      const prior = -tau2 / (2 * sigma_tau * sigma_tau);
+      return {
+        m: mu0 + S / P,
+        V: 1 / P,
+        logp: -0.5 * (Math.log(P / precMu) + logDetV + SS - S * S / P) + prior,
+        logp0: -0.5 * (logDetV + SS0) + prior
+      };
     }
-    tauMax = Math.max(tauMax, tauDL * 8);
-    let { tauGrid, condMeans, condVars, logW, dtau } = computeGrid(tauMax);
-    const normalise = (lw) => {
-      const lmax = lw.reduce((m, v) => Math.max(m, v), -Infinity);
-      const raw = lw.map((v) => Math.exp(v - lmax));
-      const total = raw.reduce((s, v) => s + v, 0);
-      return new Float64Array(raw.map((v) => v / total));
-    };
-    let tauWeights = normalise(logW);
-    let grid_truncated = false;
-    for (let _expand = 0; _expand < 3; _expand++) {
-      const maxW = tauWeights.reduce((m, v) => Math.max(m, v), 0);
-      if (tauWeights[nGrid - 1] <= 1e-4 * maxW) break;
-      tauMax *= 2;
-      ({ tauGrid, condMeans, condVars, logW, dtau } = computeGrid(tauMax));
-      tauWeights = normalise(logW);
-      grid_truncated = true;
+    const c = 1 / Math.sqrt(vs.reduce((s, v) => s + 1 / v, 0) / k);
+    const yMean = sum(ys) / k;
+    const spread2 = [yMean, mu0, 0].reduce((a, m) => Math.max(a, ys.reduce((s, y) => s + (y - m) ** 2, 0)), 0);
+    const uTop = Math.asinh(Math.sqrt(spread2 + 2 * BAYES_DROP * sigma_tau * sigma_tau) / c);
+    function integrate(key) {
+      const uAt = (i) => uTop * i / (BAYES_SCAN - 1);
+      const at = (u) => {
+        const a = atTau(c * Math.sinh(u));
+        a.logd = a[key] + Math.log(Math.cosh(u));
+        return a;
+      };
+      const scan = Array.from({ length: BAYES_SCAN }, (_, i) => at(uAt(i)).logd);
+      const top = scan.reduce((a, b) => Math.max(a, b), -Infinity);
+      const inside = scan.map((l) => l > top - BAYES_DROP);
+      const uLo2 = uAt(Math.max(0, inside.indexOf(true) - 1));
+      const uHi = uAt(Math.min(BAYES_SCAN - 1, inside.lastIndexOf(true) + 1));
+      const h2 = (uHi - uLo2) / (BAYES_NODES - 1);
+      const nodes2 = Array.from({ length: BAYES_NODES }, (_, i) => {
+        const u = uLo2 + i * h2;
+        return { ...at(u), tau: c * Math.sinh(u) };
+      });
+      const peak = nodes2.reduce((a, n) => Math.max(a, n.logd), -Infinity);
+      let total = 0;
+      nodes2.forEach((n, i) => {
+        n.d = Math.exp(n.logd - peak);
+        n.w = n.d * (i === 0 || i === BAYES_NODES - 1 ? 1 : i % 2 ? 4 : 2) * h2 / 3;
+        total += n.w;
+      });
+      nodes2.forEach((n) => {
+        n.w /= total;
+        n.d /= total;
+      });
+      return { nodes: nodes2, h: h2, uLo: uLo2, logTotal: peak + Math.log(total) };
     }
-    {
-      const maxW = tauWeights.reduce((m, v) => Math.max(m, v), 0);
-      grid_truncated = tauWeights[nGrid - 1] > 1e-4 * maxW;
-    }
-    let tauMean = 0, tauMeanSq = 0;
-    for (let g = 0; g < nGrid; g++) {
-      tauMean += tauWeights[g] * tauGrid[g];
-      tauMeanSq += tauWeights[g] * tauGrid[g] * tauGrid[g];
-    }
-    const tauVar = Math.max(0, tauMeanSq - tauMean * tauMean);
-    const tauSD = Math.sqrt(tauVar);
-    const tauCDF = new Float64Array(nGrid);
-    tauCDF[0] = 0;
-    for (let g = 1; g < nGrid; g++) tauCDF[g] = tauCDF[g - 1] + tauWeights[g];
+    const { nodes, h, uLo, logTotal } = integrate("logp");
+    const mean2 = (f) => nodes.reduce((s, n) => s + n.w * f(n), 0);
+    const tauMean = mean2((n) => n.tau);
+    const tauSD = Math.sqrt(mean2((n) => (n.tau - tauMean) ** 2));
     const quantileTau = (p) => {
-      for (let g = 1; g < nGrid; g++) {
-        if (tauCDF[g] >= p) {
-          const frac = (p - tauCDF[g - 1]) / Math.max(tauCDF[g] - tauCDF[g - 1], 1e-300);
-          return tauGrid[g - 1] + frac * dtau;
+      let F = 0;
+      for (let i = 0; i + 2 < BAYES_NODES; i += 2) {
+        const [a, b, e] = [nodes[i].d, nodes[i + 1].d, nodes[i + 2].d];
+        const step = (a + 4 * b + e) * h / 3;
+        if (F + step >= p || i + 3 === BAYES_NODES) {
+          const part = (x2) => h * (a * x2 + (4 * b - 3 * a - e) * x2 * x2 / 4 + (a - 2 * b + e) * x2 ** 3 / 6);
+          const x = bisect((x2) => p - F - part(x2), 0, 2);
+          return c * Math.sinh(uLo + (i + x) * h);
         }
+        F += step;
       }
-      return tauGrid[nGrid - 1];
     };
-    const _blo = alpha / 2, _bhi = 1 - alpha / 2;
-    const tauCI = [quantileTau(_blo), quantileTau(_bhi)];
-    let muMean = 0, muMeanSq = 0, muMeanVar = 0;
-    for (let g = 0; g < nGrid; g++) {
-      muMean += tauWeights[g] * condMeans[g];
-      muMeanSq += tauWeights[g] * condMeans[g] * condMeans[g];
-      muMeanVar += tauWeights[g] * condVars[g];
-    }
-    const muVar = Math.max(0, muMeanVar + muMeanSq - muMean * muMean);
-    const muSD = Math.sqrt(muVar);
-    const muLo = muMean - 6 * Math.max(muSD, 1e-6);
-    const muHi = muMean + 6 * Math.max(muSD, 1e-6);
-    const dMu = (muHi - muLo) / (nMu - 1);
-    const muGrid = new Float64Array(nMu);
-    for (let j = 0; j < nMu; j++) muGrid[j] = muLo + j * dMu;
-    const LOG_2PI = Math.log(2 * Math.PI);
-    const muDensity = new Float64Array(nMu);
-    for (let j = 0; j < nMu; j++) {
-      const mu = muGrid[j];
-      let d = 0;
-      for (let g = 0; g < nGrid; g++) {
-        const Vg = condVars[g];
-        const mg = condMeans[g];
-        const logN = -0.5 * (LOG_2PI + Math.log(Vg) + (mu - mg) * (mu - mg) / Vg);
-        d += tauWeights[g] * Math.exp(logN);
-      }
-      muDensity[j] = d;
-    }
-    let integral = 0;
-    for (let j = 0; j < nMu; j++) {
-      integral += muDensity[j] * (j === 0 || j === nMu - 1 ? 0.5 : 1);
-    }
-    integral *= dMu;
-    if (integral > 0) for (let j = 0; j < nMu; j++) muDensity[j] /= integral;
-    const muCDF = new Float64Array(nMu);
-    muCDF[0] = 0;
-    for (let j = 1; j < nMu; j++) {
-      muCDF[j] = muCDF[j - 1] + 0.5 * (muDensity[j - 1] + muDensity[j]) * dMu;
-    }
+    const tauCI = [quantileTau(alpha / 2), quantileTau(1 - alpha / 2)];
+    const muMean = mean2((n) => n.m);
+    const muSD = Math.sqrt(mean2((n) => n.V + (n.m - muMean) ** 2));
+    const muCDF = (x) => mean2((n) => normalCDF((x - n.m) / Math.sqrt(n.V)));
     const quantileMu = (p) => {
-      for (let j = 1; j < nMu; j++) {
-        if (muCDF[j] >= p) {
-          const frac = (p - muCDF[j - 1]) / Math.max(muCDF[j] - muCDF[j - 1], 1e-300);
-          return muGrid[j - 1] + frac * dMu;
-        }
-      }
-      return muGrid[nMu - 1];
+      let lo = muMean - 2 * muSD, hi = muMean + 2 * muSD;
+      while (muCDF(lo) > p) lo -= 2 * muSD;
+      while (muCDF(hi) < p) hi += 2 * muSD;
+      return bisect((x) => p - muCDF(x), lo, hi);
     };
-    const muCI = [quantileMu(_blo), quantileMu(_bhi)];
-    const priorAt0 = Math.exp(-0.5 * mu0 * mu0 / (sigma_mu * sigma_mu)) / Math.sqrt(2 * Math.PI * sigma_mu * sigma_mu);
-    let postAt0 = 0;
-    for (let g = 0; g < nGrid; g++) {
-      const mg = condMeans[g], Vg = condVars[g];
-      postAt0 += tauWeights[g] * Math.exp(-0.5 * mg * mg / Vg) / Math.sqrt(2 * Math.PI * Vg);
-    }
-    const BF10 = priorAt0 > 0 && postAt0 > 0 ? priorAt0 / postAt0 : NaN;
-    const BF01 = isFinite(BF10) && BF10 > 0 ? 1 / BF10 : NaN;
-    const logBF10 = isFinite(BF10) && BF10 > 0 ? Math.log(BF10) : NaN;
+    const muCI = [quantileMu(alpha / 2), quantileMu(1 - alpha / 2)];
+    const logBF10 = logTotal - integrate("logp0").logTotal;
+    const BF10 = Math.exp(logBF10);
+    const BF01 = Math.exp(-logBF10);
+    const logDens = nodes.map((n) => n.logd - Math.log(Math.hypot(1, n.tau / c)));
+    const dMax = logDens.reduce((a, b) => Math.max(a, b), -Infinity);
+    let last = BAYES_NODES - 1;
+    while (last > 1 && logDens[last - 1] < dMax - Math.log(1e3)) last--;
+    const tauMax = Math.max(nodes[last].tau, 1.05 * tauCI[1]);
+    const tauGrid = Float64Array.from({ length: nGrid }, (_, g) => tauMax * g / (nGrid - 1));
+    const raw = tauGrid.map((tau) => Math.exp(atTau(tau).logp - dMax));
+    const rawSum = raw.reduce((a, b) => a + b, 0);
+    const tauWeights = raw.map((r) => r / rawSum);
+    const muGrid = Float64Array.from({ length: nMu }, (_, j) => muMean + muSD * 12 * (j / (nMu - 1) - 0.5));
+    const muDensity = muGrid.map((x) => mean2((n) => Math.exp(-0.5 * (x - n.m) ** 2 / n.V) / Math.sqrt(2 * Math.PI * n.V)));
     return {
       mu0,
       sigma_mu,
@@ -3101,14 +3295,11 @@ var App = (() => {
       tauWeights,
       muGrid,
       muDensity,
-      grid_truncated,
-      gridExtended,
-      tauREML,
       k,
       BF10,
       BF01,
       logBF10,
-      convergence: { converged: true, iters: 0, maxIters: 0, reason: null, source: "bayesMeta_grid" }
+      convergence: { converged: true, iters: 0, maxIters: 0, reason: null, source: "bayesMeta" }
     };
   }
   function priorSensitivity(studies, opts = {}) {
@@ -3135,248 +3326,15 @@ var App = (() => {
     }
     return rows;
   }
+  var BAYES_SCAN, BAYES_NODES, BAYES_DROP;
   var init_bayes = __esm({
     "js/stats/bayes.js"() {
       init_tau2();
       init_utils();
       init_constants();
-    }
-  });
-
-  // js/core/linalg.js
-  function wls(X2, y, w) {
-    const k = X2.length;
-    const p = X2[0].length;
-    const XtWX = Array.from({ length: p }, () => Array(p).fill(0));
-    const XtWy = Array(p).fill(0);
-    for (let i = 0; i < k; i++) {
-      const wi = w[i];
-      for (let j = 0; j < p; j++) {
-        XtWy[j] += wi * X2[i][j] * y[i];
-        for (let l = j; l < p; l++) {
-          const v = wi * X2[i][j] * X2[i][l];
-          XtWX[j][l] += v;
-          if (l !== j) XtWX[l][j] += v;
-        }
-      }
-    }
-    const inv = matInverse(XtWX);
-    if (inv === null) {
-      return {
-        beta: Array(p).fill(NaN),
-        vcov: Array.from({ length: p }, () => Array(p).fill(NaN)),
-        rankDeficient: true
-      };
-    }
-    const beta = inv.map((row) => row.reduce((acc, v, j) => acc + v * XtWy[j], 0));
-    return { beta, vcov: inv, rankDeficient: false };
-  }
-  function matInverse(A) {
-    const p = A.length;
-    const M = A.map((row, i) => {
-      const aug = row.slice();
-      for (let j = 0; j < p; j++) aug.push(i === j ? 1 : 0);
-      return aug;
-    });
-    const matScale = A.reduce((m, row) => Math.max(m, ...row.map(Math.abs)), 0);
-    const singTol = 1e-14 * Math.max(1, matScale);
-    for (let col = 0; col < p; col++) {
-      let pivotRow = col;
-      for (let row = col + 1; row < p; row++) {
-        if (Math.abs(M[row][col]) > Math.abs(M[pivotRow][col])) pivotRow = row;
-      }
-      [M[col], M[pivotRow]] = [M[pivotRow], M[col]];
-      const pivot = M[col][col];
-      if (Math.abs(pivot) < singTol) return null;
-      for (let j = col; j < 2 * p; j++) M[col][j] /= pivot;
-      for (let row = 0; row < p; row++) {
-        if (row === col) continue;
-        const f = M[row][col];
-        if (f === 0) continue;
-        for (let j = col; j < 2 * p; j++) M[row][j] -= f * M[col][j];
-      }
-    }
-    return M.map((row) => row.slice(p));
-  }
-  function numericalHessian(f, x, fval, h) {
-    const n = x.length;
-    const fv = fval !== void 0 ? fval : f(x);
-    const hs = h === void 0 ? x.map((v) => Math.max(1e-4, 1e-4 * Math.abs(v))) : typeof h === "number" ? x.map(() => h) : h;
-    const H = Array.from({ length: n }, () => new Array(n).fill(0));
-    for (let i = 0; i < n; i++) {
-      const xp = x.slice();
-      xp[i] += hs[i];
-      const xm = x.slice();
-      xm[i] -= hs[i];
-      H[i][i] = (f(xp) - 2 * fv + f(xm)) / (hs[i] * hs[i]);
-      for (let j = i + 1; j < n; j++) {
-        const xpp = x.slice();
-        xpp[i] += hs[i];
-        xpp[j] += hs[j];
-        const xpm = x.slice();
-        xpm[i] += hs[i];
-        xpm[j] -= hs[j];
-        const xmp = x.slice();
-        xmp[i] -= hs[i];
-        xmp[j] += hs[j];
-        const xmm = x.slice();
-        xmm[i] -= hs[i];
-        xmm[j] -= hs[j];
-        const hij = (f(xpp) - f(xpm) - f(xmp) + f(xmm)) / (4 * hs[i] * hs[j]);
-        H[i][j] = hij;
-        H[j][i] = hij;
-      }
-    }
-    return H;
-  }
-  function inverseWithRidge(H, schedule = [1e-8, 1e-6, 1e-4, 0.01, 1, 10]) {
-    let inv = matInverse(H);
-    if (inv !== null) return inv;
-    for (const lam of schedule) {
-      const ridge = H.map((row, i) => row.map((v, j) => i === j ? v + lam : v));
-      inv = matInverse(ridge);
-      if (inv !== null) return inv;
-    }
-    return null;
-  }
-  function cholFactor(m) {
-    const p = m.length;
-    const L = Array.from({ length: p }, () => new Float64Array(p));
-    for (let i = 0; i < p; i++) {
-      for (let j = 0; j <= i; j++) {
-        let s = 0;
-        for (let k = 0; k < j; k++) s += L[i][k] * L[j][k];
-        if (i === j) {
-          const d = m[i][i] - s;
-          if (d <= 0) return null;
-          L[i][j] = Math.sqrt(d);
-        } else {
-          L[i][j] = (m[i][j] - s) / L[j][j];
-        }
-      }
-    }
-    return L;
-  }
-  function cholLogDet(L) {
-    let s = 0;
-    for (let j = 0; j < L.length; j++) s += Math.log(L[j][j]);
-    return 2 * s;
-  }
-  function forwardSolve(L, b) {
-    const p = L.length;
-    const x = new Float64Array(p);
-    for (let i = 0; i < p; i++) {
-      let s = b[i];
-      for (let j = 0; j < i; j++) s -= L[i][j] * x[j];
-      x[i] = s / L[i][i];
-    }
-    return x;
-  }
-  function backSolve(L, b) {
-    const p = L.length;
-    const x = new Float64Array(p);
-    for (let i = p - 1; i >= 0; i--) {
-      let s = b[i];
-      for (let j = i + 1; j < p; j++) s -= L[j][i] * x[j];
-      x[i] = s / L[i][i];
-    }
-    return x;
-  }
-  function cholSolveVec(L, b) {
-    return backSolve(L, forwardSolve(L, b));
-  }
-  function cholInverse(L) {
-    const p = L.length;
-    const inv = Array.from({ length: p }, () => new Array(p).fill(0));
-    for (let j = 0; j < p; j++) {
-      const ej = new Array(p).fill(0);
-      ej[j] = 1;
-      const col = cholSolveVec(L, ej);
-      for (let i = 0; i < p; i++) inv[i][j] = col[i];
-    }
-    return inv;
-  }
-  function wlsCholesky(X2, y, w) {
-    const k = X2.length, p = X2[0].length;
-    const XtWX = Array.from({ length: p }, () => Array(p).fill(0));
-    const XtWy = Array(p).fill(0);
-    for (let i = 0; i < k; i++) {
-      const wi = w[i];
-      for (let j = 0; j < p; j++) {
-        XtWy[j] += wi * X2[i][j] * y[i];
-        for (let l = j; l < p; l++) {
-          const v = wi * X2[i][j] * X2[i][l];
-          XtWX[j][l] += v;
-          if (l !== j) XtWX[l][j] += v;
-        }
-      }
-    }
-    const L = cholFactor(XtWX);
-    const inv = L !== null ? cholInverse(L) : matInverse(XtWX);
-    if (inv === null) {
-      return {
-        beta: Array(p).fill(NaN),
-        vcov: Array.from({ length: p }, () => Array(p).fill(NaN)),
-        rankDeficient: true
-      };
-    }
-    return { beta: inv.map((row) => row.reduce((a, v, j) => a + v * XtWy[j], 0)), vcov: inv, rankDeficient: false };
-  }
-  function logDet(A) {
-    const n = A.length;
-    const M = A.map((row) => row.slice());
-    let logd = 0;
-    for (let i = 0; i < n; i++) {
-      let maxVal = Math.abs(M[i][i]), maxRow = i;
-      for (let k = i + 1; k < n; k++) {
-        if (Math.abs(M[k][i]) > maxVal) {
-          maxVal = Math.abs(M[k][i]);
-          maxRow = k;
-        }
-      }
-      if (maxRow !== i) [M[i], M[maxRow]] = [M[maxRow], M[i]];
-      if (Math.abs(M[i][i]) < 1e-15) return -Infinity;
-      logd += Math.log(Math.abs(M[i][i]));
-      for (let k = i + 1; k < n; k++) {
-        const f = M[k][i] / M[i][i];
-        for (let j = i; j < n; j++) M[k][j] -= f * M[i][j];
-      }
-    }
-    return logd;
-  }
-  function diagSE(vcov, s2 = 1) {
-    return vcov.map((row, j) => Math.sqrt(Math.max(0, row[j] * s2)));
-  }
-  function symEigenvalues(A) {
-    const n = A.length, M = A.map((r) => r.slice());
-    for (let sweep = 0; sweep < 50; sweep++) {
-      let off = 0, diag = 0;
-      for (let i = 0; i < n; i++) {
-        diag += M[i][i] ** 2;
-        for (let j = 0; j < i; j++) off += M[i][j] ** 2;
-      }
-      if (off <= 1e-28 * diag) break;
-      for (let p = 0; p < n - 1; p++) for (let q = p + 1; q < n; q++) {
-        if (M[p][q] === 0) continue;
-        const th = (M[q][q] - M[p][p]) / (2 * M[p][q]);
-        const t = (th >= 0 ? 1 : -1) / (Math.abs(th) + Math.sqrt(th * th + 1));
-        const c = 1 / Math.sqrt(t * t + 1), s = t * c;
-        for (let i = 0; i < n; i++) {
-          const a = M[i][p], b = M[i][q];
-          M[i][p] = c * a - s * b;
-          M[i][q] = s * a + c * b;
-        }
-        for (let i = 0; i < n; i++) {
-          const a = M[p][i], b = M[q][i];
-          M[p][i] = c * a - s * b;
-          M[q][i] = s * a + c * b;
-        }
-      }
-    }
-    return M.map((r, i) => r[i]).sort((a, b) => b - a);
-  }
-  var init_linalg = __esm({
-    "js/core/linalg.js"() {
+      BAYES_SCAN = 400;
+      BAYES_NODES = 401;
+      BAYES_DROP = 40;
     }
   });
 
@@ -3857,7 +3815,23 @@ var App = (() => {
         converged: false
       };
     }
-    return fitInDirection(studies, sides, direction, (d) => _veveaHedgesPositive(d, cuts, sides, fixedOmega));
+    return fitInDirection(studies, sides, direction, (d) => _veveaHedgesScaled(d, cuts, sides, fixedOmega));
+  }
+  function _veveaHedgesScaled(studies, cuts, sides, fixedOmega) {
+    const valid = validStudies(studies);
+    const u = Math.sqrt(median(valid.map((s) => s.vi)));
+    if (!(u > 0)) return _veveaHedgesPositive(valid, cuts, sides, fixedOmega);
+    const r = _veveaHedgesPositive(
+      valid.map((s) => ({ yi: s.yi / u, vi: s.vi / (u * u), se: Math.sqrt(s.vi) / u, w: u * u / s.vi })),
+      cuts,
+      sides,
+      fixedOmega
+    );
+    for (const key of ["mu", "se_mu", "RE_unsel", "ciLow_unsel", "ciHigh_unsel"]) if (key in r) r[key] *= u;
+    for (const key of ["tau2", "se_tau2", "tau2_unsel"]) if (key in r) r[key] *= u * u;
+    for (const key of ["logLikSel", "logLikUnsel"]) if (key in r) r[key] -= valid.length * Math.log(u);
+    if (r.ci_mu) r.ci_mu = r.ci_mu.map((x) => x * u);
+    return r;
   }
   function selectionInputError(cuts, omega) {
     if (cuts.length < 2 || cuts[cuts.length - 1] !== 1 || !cuts.every((c, j) => c > (j ? cuts[j - 1] : 0)))
@@ -3895,13 +3869,22 @@ var App = (() => {
     const vi = valid.map((s) => s.vi);
     const mUnsel = meta(valid, "ML");
     const logLikUnsel = logLik(valid, mUnsel.RE, mUnsel.tau2);
-    function invertHess(params2, fval, f2) {
-      const hess = numericalHessian(f2, params2, fval);
-      return { hess, inv: inverseWithRidge(hess) };
-    }
-    function getSE(hess, inv, j) {
-      if (inv !== null && inv[j][j] > 0) return Math.sqrt(inv[j][j]);
-      return hess[j][j] > 0 ? 1 / Math.sqrt(hess[j][j]) : NaN;
+    function standardErrors(x, nll) {
+      const minV = Math.min(...vi), tau22 = Math.exp(x[1]);
+      const free = x.map((_, j) => j).filter((j) => j !== 1 || tau22 >= Math.max(Math.min(minV / 10, 1e-4), minV / 1e3));
+      const at = (y) => {
+        const z = x.slice();
+        free.forEach((j, i) => {
+          z[j] = y[i];
+        });
+        return nll(z);
+      };
+      const L = cholFactor(numericalHessian(at, free.map((j) => x[j]), void 0, 1e-3));
+      const se2 = x.map(() => NaN);
+      if (L) cholInverse(L).forEach((row, i) => {
+        se2[free[i]] = Math.sqrt(row[i]);
+      });
+      return se2;
     }
     const tau2Starts = [Math.min(...vi) / 10, vi.reduce((a, v) => a + v, 0) / k].map((extra) => mUnsel.tau2 + extra);
     const nPerInterval = new Array(K).fill(0);
@@ -3923,10 +3906,8 @@ var App = (() => {
       const alpha2 = fixedAlpha;
       const omega2 = fixedOmega.slice();
       const logLikSel2 = -result2.fval;
-      const { hess, inv } = invertHess(result2.x, result2.fval, f2);
-      const se_mu2 = getSE(hess, inv, 0);
-      const se_rho2 = getSE(hess, inv, 1);
-      const se_tau22 = isFinite(se_rho2) ? tau22 * se_rho2 : NaN;
+      const [se_mu2, se_rho2] = standardErrors(result2.x, f2);
+      const se_tau22 = tau22 * se_rho2;
       const se_omega2 = new Array(K).fill(NaN);
       const se_alpha2 = new Array(K).fill(NaN);
       const zval_mu2 = mu2 / se_mu2;
@@ -4042,12 +4023,10 @@ var App = (() => {
     for (let fi = 0; fi < nFree; fi++) alpha[freeIdx[fi]] = params[fi + 2];
     const omega = alpha.map((a) => Math.exp(a));
     const logLikSel = -result.fval;
-    const { hess: hessMat, inv: hessInv } = invertHess(params, result.fval, f);
-    const se_mu = getSE(hessMat, hessInv, 0);
-    const se_rho = getSE(hessMat, hessInv, 1);
+    const [se_mu, se_rho, ...seFree] = standardErrors(params, f);
     const se_alpha = new Array(K).fill(NaN);
-    for (let fi = 0; fi < nFree; fi++) se_alpha[freeIdx[fi]] = getSE(hessMat, hessInv, fi + 2);
-    const se_tau2 = isFinite(se_rho) ? tau2 * se_rho : NaN;
+    for (let fi = 0; fi < nFree; fi++) se_alpha[freeIdx[fi]] = seFree[fi];
+    const se_tau2 = tau2 * se_rho;
     const se_omega = omega.map((w, j) => j === 0 ? NaN : isFinite(se_alpha[j]) ? w * se_alpha[j] : NaN);
     const zval_mu = mu / se_mu;
     const pval_mu = 2 * (1 - normalCDF(Math.abs(zval_mu)));
@@ -4510,17 +4489,18 @@ var App = (() => {
       const c = w0.reduce((acc, wi, i) => acc + wi * (1 - wi * quadForm(vcov0, Xf[i])), 0);
       if (c > 0) I2 = Math.max(0, tau2 / (tau2 + QEdf / c) * 100);
     }
-    const useKH = ciMethod === "KH" && kf > p && QEdf > 0;
+    const useKH = ciMethod === "KH";
+    const useT = useKH || ciMethod === "t";
     let s2 = 1;
     if (useKH) {
       const rssRE = yi2.reduce((acc, y, i) => {
         const e = y - dot(Xf[i], beta);
         return acc + w[i] * e * e;
       }, 0);
-      s2 = Math.max(1, rssRE / QEdf);
+      s2 = rssRE / QEdf;
     }
     let se2, crit, zval, pval, ci, dist;
-    if (useKH) {
+    if (useT) {
       se2 = diagSE(vcov, s2);
       crit = tCritical(QEdf, alpha);
       dist = "t";
@@ -4543,7 +4523,7 @@ var App = (() => {
       const invMod = matInverse(vcovMod);
       if (invMod !== null) {
         const QMchi = betaMod.reduce((acc, bi, r) => acc + bi * invMod[r].reduce((iacc, v, c) => iacc + v * betaMod[c], 0), 0);
-        if (useKH) {
+        if (useT) {
           QM = QMchi / (s2 * QMdf);
           QMp = fTailP(QM, QMdf, QEdf);
         } else {
@@ -4566,7 +4546,7 @@ var App = (() => {
       if (invMod === null) return { name: key, colIdxs, QM: NaN, QMdf: df, QMp: NaN };
       const QMchi = betaMod.reduce((acc, bi, r) => acc + bi * invMod[r].reduce((iacc, v, c) => iacc + v * betaMod[c], 0), 0);
       let modQM, modQMp;
-      if (useKH) {
+      if (useT) {
         modQM = QMchi / (s2 * df);
         modQMp = fTailP(modQM, df, QEdf);
       } else {
@@ -4597,11 +4577,14 @@ var App = (() => {
     const maxVIF = vif.slice(1).reduce((mx, v) => isFinite(v) && v > mx ? v : mx, 0);
     const fitted = Xf.map((xi) => dot(xi, beta));
     const eRE = yi2.map((y, i) => y - fitted[i]);
-    const stdResiduals = eRE.map((ei, i) => ei / Math.sqrt(vi[i] + tau2));
+    const stdResiduals = eRE.map((ei, i) => {
+      const oneMinusH = 1 - w[i] * quadForm(vcov, Xf[i]);
+      return oneMinusH > 1e-10 ? ei / Math.sqrt((vi[i] + tau2) * oneMinusH) : NaN;
+    });
     let robustSE, robustZ, robustP, robustCi, robustDf, robustC, robustError, allSingletons;
     if (rows.some((s) => s.cluster?.trim())) {
       const clusters = resolveClusterIds(rows);
-      const rob = robustWlsResult(Xf, w, yi2, beta, clusters);
+      const rob = robustWlsResult(Xf, w, yi2, beta, clusters, alpha);
       if (!rob.error) {
         robustSE = rob.robustSE;
         robustZ = rob.robustZ;
@@ -4687,7 +4670,8 @@ var App = (() => {
       QM,
       QMdf,
       QMp,
-      QMdist: useKH ? "F" : "chi2",
+      QMdist: useT ? "F" : "chi2",
+      test: useKH ? "KH" : useT ? "t" : "z",
       modTests,
       vif,
       maxVIF,
@@ -4739,9 +4723,9 @@ var App = (() => {
     };
   }
   function testContrast(reg, L) {
-    const { beta, vcov, crit, dist, QEdf } = reg;
+    const { beta, vcov, crit, dist, QEdf, s2 = 1 } = reg;
     const est = dot(L, beta);
-    const varEst = quadForm(vcov, L);
+    const varEst = s2 * quadForm(vcov, L);
     const se2 = Math.sqrt(Math.max(0, varEst));
     const stat = se2 > 0 ? est / se2 : NaN;
     const p = !isFinite(stat) ? NaN : dist === "t" ? 2 * tCDF(-Math.abs(stat), QEdf) : 2 * (1 - normalCDF(Math.abs(stat)));
@@ -4834,8 +4818,22 @@ var App = (() => {
       vi
     };
     if (kf < p + q) return { ...emptyResult, rankDeficientCause: "insufficient_k" };
+    const zMean = Array(q).fill(0), zSD = Array(q).fill(1);
+    for (let j = 1; j < q; j++) {
+      const col = Zscale.map((z) => z[j]);
+      zMean[j] = col.reduce((s, v) => s + v, 0) / kf;
+      zSD[j] = Math.sqrt(col.reduce((s, v) => s + (v - zMean[j]) ** 2, 0) / (kf - 1));
+      if (!(zSD[j] > 0)) return {
+        ...emptyResult,
+        rankDeficientCause: "collinear",
+        // constant moderator
+        convergence: { converged: false, iters: 0, maxIters: 600, reason: "singular_hessian", source: "bfgs_locScale" }
+      };
+    }
+    const Zstd = Zscale.map((z) => z.map((v, j) => (v - zMean[j]) / zSD[j]));
+    const M = Array.from({ length: q }, (_, i) => Array.from({ length: q }, (_2, j) => i === j ? 1 / zSD[j] : i === 0 ? -zMean[j] / zSD[j] : 0));
     function profileAt(gamma) {
-      const tau2_i2 = Zscale.map((z) => Math.max(MIN_VAR, Math.exp(dot(z, gamma))));
+      const tau2_i2 = Zstd.map((z) => Math.max(MIN_VAR, Math.exp(dot(z, gamma))));
       const w2 = vi.map((v, i) => 1 / (v + tau2_i2[i]));
       const { beta: beta2, rankDeficient } = wls(Xloc, yi2, w2);
       if (rankDeficient) return null;
@@ -4849,29 +4847,45 @@ var App = (() => {
       const res = profileAt(gamma);
       return res ? -res.LL : 1e10;
     }
+    const best = (fits) => fits.reduce((a, b) => b.fval < a.fval ? b : a);
+    const search = (fn, start) => bfgs(fn, start, { maxIter: 600, gtol: 1e-7 });
     const medVi = median(vi);
-    const gamma0 = Array(q).fill(0);
-    gamma0[0] = Math.log(Math.max(medVi * 0.1, 1e-6));
-    const opt = bfgs(negLL, gamma0, { maxIter: 600, gtol: 1e-7 });
-    const gamma_hat = opt.x;
-    const pr = profileAt(gamma_hat);
+    const tau2ML = tau2_metaReg(yi2, vi, Xloc, "ML").tau2;
+    const logTau2 = [tau2ML, medVi * 0.1, medVi].filter((t) => t > 0).map(Math.log);
+    const null1 = (g) => negLL([g[0], ...Array(q - 1).fill(0)]);
+    const opt0 = best(logTau2.map((g) => search(null1, [g])));
+    const starts = [opt0.x[0], ...logTau2].map((g) => [g, ...Array(q - 1).fill(0)]);
+    for (let j = 1; j < q; j++) for (const s of [-1, 1])
+      starts.push(starts[0].map((g, i) => i === j ? s : g));
+    const opt = best(starts.map((s) => search(negLL, s)));
+    const gamma_std = opt.x;
+    const gamma_hat = M.map((row) => dot(row, gamma_std));
+    const pr = profileAt(gamma_std);
     if (!pr) return emptyResult;
     const { beta, tau2_i, w, resid, LL } = pr;
-    const { vcov: vcov_beta, rankDeficient: rdBeta } = wls(Xloc, yi2, w);
+    const { vcov: vcov_beta0, rankDeficient: rdBeta } = wls(Xloc, yi2, w);
     if (rdBeta) return emptyResult;
-    const H_gamma = numericalHessian(negLL, gamma_hat);
-    const vcov_gamma_raw = matInverse(H_gamma);
-    const vcov_gamma = vcov_gamma_raw ?? Array.from({ length: q }, () => Array(q).fill(NaN));
+    const useT = ciMethod === "t" || ciMethod === "KH";
+    const s2 = ciMethod === "KH" ? resid.reduce((acc, e, i) => acc + w[i] * e * e, 0) / (kf - p) : 1;
+    const vcov_beta = vcov_beta0.map((row) => row.map((v) => v * s2));
+    const H_gamma = numericalHessian(negLL, gamma_std);
+    const H_inv = cholFactor(H_gamma) === null ? null : matInverse(H_gamma);
+    const vcov_gamma_raw = H_inv?.every((row, j) => row[j] < 100 ** 2) ? H_inv : null;
+    const vcov_gamma = vcov_gamma_raw ? M.map((r) => M.map((c) => r.reduce((acc, a, i) => acc + a * dot(vcov_gamma_raw[i], c), 0))) : Array.from({ length: q }, () => Array(q).fill(NaN));
     const rdGamma = vcov_gamma_raw === null;
-    const crit = normalQuantile(1 - alpha / 2);
+    const df_beta = kf - p, df_gamma = kf - q;
+    const critFor = (df) => useT ? tCritical(df, alpha) : normalQuantile(1 - alpha / 2);
+    const pFor = (stat, df) => useT ? 2 * tCDF(-Math.abs(stat), df) : 2 * (1 - normalCDF(Math.abs(stat)));
+    const waldFor = (Q, df, df2) => useT ? { stat: Q / df, p: fTailP(Q / df, df, df2) } : { stat: Q, p: 1 - chiSquareCDF(Q, df) };
+    const crit = critFor(df_beta), crit_gamma = critFor(df_gamma);
     const se_beta = diagSE(vcov_beta);
     const zval_beta = beta.map((b, j) => b / se_beta[j]);
-    const pval_beta = zval_beta.map((z) => 2 * (1 - normalCDF(Math.abs(z))));
+    const pval_beta = zval_beta.map((z) => pFor(z, df_beta));
     const ci_beta = beta.map((b, j) => [b - crit * se_beta[j], b + crit * se_beta[j]]);
     const se_gamma = diagSE(vcov_gamma);
     const zval_gamma = gamma_hat.map((g, j) => g / se_gamma[j]);
-    const pval_gamma = zval_gamma.map((z) => 2 * (1 - normalCDF(Math.abs(z))));
-    const ci_gamma = gamma_hat.map((g, j) => [g - crit * se_gamma[j], g + crit * se_gamma[j]]);
+    const pval_gamma = zval_gamma.map((z) => pFor(z, df_gamma));
+    const ci_gamma = gamma_hat.map((g, j) => [g - crit_gamma * se_gamma[j], g + crit_gamma * se_gamma[j]]);
     const w0 = vi.map((v) => 1 / v);
     const { beta: betaFE, rankDeficient: rdFE } = wls(Xloc, yi2, w0);
     const QE = !rdFE ? yi2.reduce((acc, y, i) => {
@@ -4887,8 +4901,7 @@ var App = (() => {
       const Vm = idx.map((r) => idx.map((c) => vcov_beta[r][c]));
       const iVm = matInverse(Vm);
       if (iVm) {
-        QM_loc = bm.reduce((acc, b, r) => acc + b * iVm[r].reduce((s, v, c) => s + v * bm[c], 0), 0);
-        QM_locP = 1 - chiSquareCDF(QM_loc, QM_locDf);
+        ({ stat: QM_loc, p: QM_locP } = waldFor(quadForm(iVm, bm), QM_locDf, df_beta));
       }
     }
     let QM_scale = NaN, QM_scaleDf = q - 1, QM_scaleP = NaN;
@@ -4898,22 +4911,12 @@ var App = (() => {
       const Vgm = idx.map((r) => idx.map((c) => vcov_gamma[r][c]));
       const iVgm = matInverse(Vgm);
       if (iVgm) {
-        QM_scale = gm.reduce((acc, g, r) => acc + g * iVgm[r].reduce((s, v, c) => s + v * gm[c], 0), 0);
-        QM_scaleP = 1 - chiSquareCDF(QM_scale, QM_scaleDf);
+        ({ stat: QM_scale, p: QM_scaleP } = waldFor(quadForm(iVgm, gm), QM_scaleDf, df_gamma));
       }
     }
     let LRchi2 = NaN, LRdf = q - 1, LRp = NaN, LL0 = NaN;
     if (q > 1) {
-      let negLL0_fn = function(g1) {
-        const tau2_0 = Math.exp(g1[0]);
-        const w_0 = vi.map((v) => 1 / (v + tau2_0));
-        const { beta: b0, rankDeficient: rd0 } = wls(Xloc, yi2, w_0);
-        if (rd0) return 1e10;
-        const e0 = yi2.map((y, i) => y - dot(Xloc[i], b0));
-        return 0.5 * e0.reduce((acc, e, i) => acc + Math.log(vi[i] + tau2_0) + e * e * w_0[i], 0);
-      };
-      const opt0 = bfgs(negLL0_fn, [gamma_hat[0]], { maxIter: 600, gtol: 1e-7 });
-      LL0 = -negLL0_fn(opt0.x);
+      LL0 = -opt0.fval;
       LRchi2 = 2 * (LL - LL0);
       LRp = LRchi2 > 0 ? 1 - chiSquareCDF(LRchi2, LRdf) : 1;
     }
@@ -4936,8 +4939,8 @@ var App = (() => {
       const Vm = colIdxs.map((r) => colIdxs.map((c) => vcov_beta[r][c]));
       const iVm = matInverse(Vm);
       if (!iVm) return { name: key, QM: NaN, QMdf: df, QMp: NaN };
-      const QMchi = bm.reduce((acc, b, r) => acc + b * iVm[r].reduce((s, v, c) => s + v * bm[c], 0), 0);
-      return { name: key, colIdxs, QM: QMchi, QMdf: df, QMp: 1 - chiSquareCDF(QMchi, df) };
+      const { stat, p: pv } = waldFor(quadForm(iVm, bm), df, df_beta);
+      return { name: key, colIdxs, QM: stat, QMdf: df, QMp: pv };
     });
     const scaleModTests = scaleMods.map(({ key }) => {
       const colIdxs = scaleDM.modColMap[key] ?? [];
@@ -4947,8 +4950,8 @@ var App = (() => {
       const Vgm = colIdxs.map((r) => colIdxs.map((c) => vcov_gamma[r][c]));
       const iVgm = matInverse(Vgm);
       if (!iVgm) return { name: key, colIdxs, QM: NaN, QMdf: df, QMp: NaN };
-      const QMchi = gm.reduce((acc, g, r) => acc + g * iVgm[r].reduce((s, v, c) => s + v * gm[c], 0), 0);
-      return { name: key, colIdxs, QM: QMchi, QMdf: df, QMp: 1 - chiSquareCDF(QMchi, df) };
+      const { stat, p: pv } = waldFor(quadForm(iVgm, gm), df, df_gamma);
+      return { name: key, colIdxs, QM: stat, QMdf: df, QMp: pv };
     });
     const fitted = rows.map((_, i) => dot(Xloc[i], beta));
     const residuals = yi2.map((y, i) => y - fitted[i]);
@@ -5008,7 +5011,13 @@ var App = (() => {
       vi,
       labels: rows.map((s) => s.label || ""),
       crit,
-      alpha
+      alpha,
+      s2,
+      test: useT ? ciMethod : "z",
+      dist: useT ? "t" : "z",
+      QMdist: useT ? "F" : "chi2",
+      df_beta,
+      df_gamma
     };
   }
   function _rveHIERMoM(clusterMap, m, k, p, moderators2, xVec, alpha) {
@@ -5391,7 +5400,8 @@ var App = (() => {
   function _psiFromTheta(theta, struct, P) {
     if (struct === "CS") {
       const tau2 = Math.exp(theta[0]);
-      const rho = Math.tanh(theta[1]);
+      const lo = csRhoMin(P);
+      const rho = lo + (1 - lo) / (1 + Math.exp(-theta[1]));
       return Array.from(
         { length: P },
         (_, j) => Array.from({ length: P }, (_2, k) => j === k ? tau2 : rho * tau2)
@@ -5441,18 +5451,31 @@ var App = (() => {
       return Math.max(MIN_VAR, t > 0 ? t : 0.01);
     });
   }
-  function _initialTheta(struct, P, tau2_0) {
-    if (struct === "CS") {
-      const tau2_mean = tau2_0.reduce((a, v) => a + v, 0) / P;
-      return [Math.log(Math.max(MIN_VAR, tau2_mean)), 0];
+  function _startingThetas(struct, P, tau2_0, meanV) {
+    const lo = csRhoMin(P);
+    const base = tau2_0.map((t) => Math.max(MIN_VAR, t));
+    const wide = tau2_0.map((t) => Math.max(MIN_VAR, t, 0.1 * meanV));
+    const starts = [];
+    for (const [t, rhos] of [[base, [0]], ...[1, 0.1, 5].map((c) => [wide.map((t2) => t2 * c), [0, 0.6, 0.95, -0.4]])]) {
+      if (struct === "Diag") {
+        starts.push(t.map(Math.log));
+        continue;
+      }
+      for (const r of rhos) {
+        const rho = Math.max(r, 0.8 * lo);
+        if (struct === "CS") {
+          const share = (rho - lo) / (1 - lo);
+          starts.push([Math.log(t.reduce((a, b) => a + b, 0) / P), Math.log(share / (1 - share))]);
+          continue;
+        }
+        const L = cholFactor(t.map((a, i) => t.map((b, j) => i === j ? a : rho * Math.sqrt(a * b))));
+        if (L === null) continue;
+        const theta = t.map((_, i) => Math.log(L[i][i]));
+        for (let i = 1; i < P; i++) for (let j = 0; j < i; j++) theta.push(L[i][j]);
+        starts.push(theta);
+      }
     }
-    if (struct === "Diag")
-      return tau2_0.map((t) => Math.log(Math.max(MIN_VAR, t)));
-    const theta = tau2_0.map((t) => 0.5 * Math.log(Math.max(MIN_VAR, t)));
-    for (let i = 1; i < P; i++)
-      for (let j = 0; j < i; j++)
-        theta.push(0);
-    return theta;
+    return starts;
   }
   function vcalc(rows, { rho = 0.5, type = "constant" } = {}) {
     const warnings = [];
@@ -5542,6 +5565,15 @@ var App = (() => {
       return mvErr("mvMeta requires at least 3 studies");
     const nPsiPar = _nPsiParams(struct, P);
     const warnings = [...V.warnings];
+    const pairs = /* @__PURE__ */ new Set();
+    for (const { rows: rows2 } of V.blocks) {
+      const ids = rows2.map((r) => V.outcomeIds.indexOf(r._oid));
+      for (const i of ids) for (const j of ids) if (i < j) pairs.add(i * P + j);
+    }
+    if (struct !== "Diag" && pairs.size === 0)
+      warnings.push("No study reports two outcomes, so the between-study correlation cannot be estimated");
+    else if (struct === "UN" && pairs.size < P * (P - 1) / 2)
+      warnings.push("Some outcomes are never reported in the same study; their between-study correlation cannot be estimated (NA)");
     if (k < P + nPsiPar)
       warnings.push(`Only ${k} studies for ${P} outcomes + ${nPsiPar} \u03A8 parameters \u2014 results may be unreliable`);
     for (const block of V.blocks) {
@@ -5590,7 +5622,7 @@ var App = (() => {
             XtX[c1][c2] += xr[c1] * xr[c2];
     const logDetXtX = logDet(XtX);
     const tau2_0 = _initTau2(studyData, P);
-    const theta0 = _initialTheta(struct, P, tau2_0);
+    const meanV = studyData.reduce((s, { Vmat }) => s + Vmat.reduce((a, row, j) => a + row[j], 0), 0) / n;
     let singularEncountered = false;
     function negLogLik(theta) {
       const Psi2 = _psiFromTheta(theta, struct, P);
@@ -5649,7 +5681,7 @@ var App = (() => {
       }
       return isFinite(logL2) ? -logL2 : 1e10;
     }
-    const res = bfgs(negLogLik, theta0, { maxIter: 500, gtol: 1e-6 });
+    const res = _startingThetas(struct, P, tau2_0, meanV).map((start) => bfgs(negLogLik, start, { maxIter: 500, gtol: 1e-6 })).reduce((a, b) => b.fval < a.fval ? b : a);
     const thetaStar = res.x;
     const Psi = _psiFromTheta(thetaStar, struct, P);
     let logDetSum = 0, yOy = 0;
@@ -5755,6 +5787,7 @@ var App = (() => {
       { length: P },
       (_, i) => Array.from({ length: P }, (_2, j) => {
         if (i === j) return 1;
+        if (struct === "UN" && !pairs.has(Math.min(i, j) * P + Math.max(i, j))) return NaN;
         const denom = Math.sqrt(Math.max(0, Psi[i][i]) * Math.max(0, Psi[j][j]));
         if (denom < 1e-15) return 0;
         return Psi[i][j] / denom;
@@ -5777,12 +5810,16 @@ var App = (() => {
       logL -= 0.5 * logDet(XOX);
       logL += q_total / 2 * Math.log(2 * Math.PI) + 0.5 * logDetXtX;
     }
-    const nParamsFit = method === "ML" ? q_total + nPsiPar : nPsiPar;
+    const nPairs = P * (P - 1) / 2;
+    const nKnown = struct === "UN" ? pairs.size : Math.min(1, pairs.size);
+    const nParamsFit = q_total + nPsiPar - (struct === "Diag" ? 0 : (struct === "UN" ? nPairs : 1) - nKnown);
+    const nObs = method === "ML" ? n : n - q_total;
+    const nObsC = Math.max(nObs, nParamsFit + 2);
     const AIC = -2 * logL + 2 * nParamsFit;
-    const BIC = -2 * logL + Math.log(n) * nParamsFit;
-    const AICc = n - nParamsFit - 1 > 0 ? AIC + 2 * nParamsFit * (nParamsFit + 1) / (n - nParamsFit - 1) : Infinity;
+    const BIC = -2 * logL + Math.log(nObs) * nParamsFit;
+    const AICc = -2 * logL + 2 * nParamsFit * nObsC / (nObsC - nParamsFit - 1);
     const tau2 = V.outcomeIds.map((_, o) => Math.max(0, Psi[o][o]));
-    const rho_between = struct === "CS" ? Math.tanh(thetaStar[1]) : void 0;
+    const rho_between = struct !== "CS" ? void 0 : pairs.size === 0 ? NaN : Psi[0][1] / Psi[0][0];
     return {
       // Fixed effects (one entry per outcome, same order as V.outcomeIds)
       beta,
@@ -5837,12 +5874,14 @@ var App = (() => {
       warnings
     };
   }
+  var csRhoMin;
   var init_multivariate = __esm({
     "js/stats/multivariate.js"() {
       init_constants();
       init_utils();
       init_linalg();
       init_selection();
+      csRhoMin = (P) => -1 / (P - 1);
     }
   });
 
@@ -6228,8 +6267,9 @@ var App = (() => {
       const { beta, vcov, rankDeficient } = wls(X2, ys, ws);
       if (!rankDeficient) peese = _wlsFinish(beta, vcov, ys, xs, ws, k - 2);
     }
-    const usePeese = isFinite(fat.interceptP) && fat.interceptP < 0.1;
-    return { fat, peese, usePeese };
+    const dir = Math.sign(valid.reduce((a, s) => a + s.yi / s.vi, 0));
+    const petP1 = dir * fat.interceptT > 0 ? fat.interceptP / 2 : 1 - fat.interceptP / 2;
+    return { fat, peese, petP1, usePeese: petP1 < 0.1 };
   }
   function harbordTest(studies) {
     const valid = studies.filter((s) => {
@@ -6260,8 +6300,10 @@ var App = (() => {
     return _wlsFinish(beta, vcov, ys, xs, ws, k - 2);
   }
   function petersTest(studies) {
+    const hasTable = (s) => [s.a, s.b, s.c, s.d].every(isFinite);
+    const weight = (s) => hasTable(s) ? (s.a + s.c) * (s.b + s.d) / getN(s) : 1 / s.vi;
     function getN(s) {
-      if (isFinite(s.a) && isFinite(s.b) && isFinite(s.c) && isFinite(s.d))
+      if (hasTable(s))
         return s.a + s.b + s.c + s.d;
       if (isFinite(s.n1) && isFinite(s.n2))
         return s.n1 + s.n2;
@@ -6272,38 +6314,27 @@ var App = (() => {
     const valid = studies.filter((s) => {
       if (!isFinite(s.yi) || !isFinite(s.vi) || s.vi <= 0) return false;
       const N = getN(s);
-      return isFinite(N) && N >= 2;
+      return isFinite(N) && N >= 2 && weight(s) > 0;
     });
     const k = valid.length;
     if (k < 3) return _pubBiasNaN(k - 2);
     const ys = valid.map((s) => s.yi);
     const xs = valid.map((s) => 1 / getN(s));
-    const ws = valid.map((s) => 1 / s.vi);
+    const ws = valid.map(weight);
     const X2 = xs.map((x) => [1, x]);
     const { beta, vcov, rankDeficient } = wls(X2, ys, ws);
     if (rankDeficient) return _pubBiasNaN(k - 2, true);
     return _wlsFinish(beta, vcov, ys, xs, ws, k - 2);
   }
   function deeksTest(studies) {
-    const valid = studies.filter((s) => {
-      const { a, b, c, d } = s;
-      if (!isFinite(a) || !isFinite(b) || !isFinite(c) || !isFinite(d)) return false;
-      if (a <= 0 || b <= 0 || c <= 0 || d <= 0) return false;
-      const N = a + b + c + d;
-      const ESS = 2 * (a + c) * (b + d) / N;
-      return ESS > 0;
-    });
+    const ess = ({ a, b, c, d }) => 4 * (a + c) * (b + d) / (a + b + c + d);
+    const valid = studies.filter((s) => [s.a, s.b, s.c, s.d].every((x) => isFinite(x) && x >= 0) && ess(s) > 0);
     const k = valid.length;
     if (k < 3) return _pubBiasNaN(k - 2);
-    const ys = [], xs = [], ws = [];
-    for (const s of valid) {
-      const { a, b, c, d } = s;
-      const N = a + b + c + d;
-      const ESS = 2 * (a + c) * (b + d) / N;
-      ys.push(Math.log(a * d / (b * c)));
-      xs.push(1 / Math.sqrt(ESS));
-      ws.push(ESS);
-    }
+    const add = valid.some((s) => [s.a, s.b, s.c, s.d].includes(0)) ? 0.5 : 0;
+    const ys = valid.map(({ a, b, c, d }) => Math.log((a + add) * (d + add) / ((b + add) * (c + add))));
+    const ws = valid.map(ess);
+    const xs = ws.map((e) => 1 / Math.sqrt(e));
     const X2 = xs.map((x) => [1, x]);
     const { beta, vcov, rankDeficient } = wls(X2, ys, ws);
     if (rankDeficient) return _pubBiasNaN(k - 2, true);
@@ -6346,8 +6377,9 @@ var App = (() => {
     const signMul = direction === "negative" ? -1 : direction === "auto" ? FE >= 0 ? 1 : -1 : 1;
     const sumZ = valid.reduce((acc, d) => acc + signMul * d.yi / Math.sqrt(d.vi), 0);
     const z_crit = bisect((mid) => 1 - alpha - normalCDF(mid), 0, 10);
-    const rosenthal = Math.max(0, Math.ceil((sumZ / z_crit) ** 2 - k));
-    const orwin = Math.max(0, Math.ceil(k * (Math.abs(FE) - Math.abs(trivial)) / Math.abs(trivial)));
+    const roundUp = (n) => Math.max(0, Math.ceil(n - 1e-9 * Math.max(1, Math.abs(n))));
+    const rosenthal = roundUp((sumZ / z_crit) ** 2 - k);
+    const orwin = roundUp(k * (Math.abs(FE) - Math.abs(trivial)) / Math.abs(trivial));
     return { rosenthal, orwin, sumZ, z_crit, k };
   }
   function henmiCopas(studies, alpha = 0.05) {
@@ -6464,39 +6496,39 @@ var App = (() => {
     const chi2 = Var > 0 ? (O - E) ** 2 / Var : NaN;
     return { O, E, chi2, p, k, theta, tau2, powers, sig };
   }
-  function waapWls(studies) {
+  function waapWls(studies, alpha = 0.05) {
     const valid = validStudies(studies);
     const k = valid.length;
-    const nan = {
+    if (k < 1) return {
       estimate: NaN,
       se: NaN,
       ci: [NaN, NaN],
-      z: NaN,
+      t: NaN,
+      df: NaN,
       p: NaN,
       k,
       kAdequate: 0,
       wlsEstimate: NaN,
       fallback: false
     };
-    if (k < 1) return nan;
+    const wls0 = (d) => d.reduce((s, x) => s + x.yi / x.vi, 0) / d.reduce((s, x) => s + 1 / x.vi, 0);
+    const wlsEst = wls0(valid);
     const z025 = normalQuantile(0.975);
-    const W2 = valid.reduce((s, d) => s + 1 / d.vi, 0);
-    const wlsEst = valid.reduce((s, d) => s + d.yi / d.vi, 0) / W2;
     const adequate = valid.filter((d) => {
       const ncp = Math.abs(wlsEst) / Math.sqrt(d.vi);
-      const power = normalCDF(ncp - z025) + normalCDF(-z025 - ncp);
-      return power >= 0.8;
+      return normalCDF(ncp - z025) + normalCDF(-z025 - ncp) >= 0.8;
     });
     const kAdequate = adequate.length;
-    const fallback = kAdequate === 0;
-    const subset = fallback ? valid : adequate;
-    const Wa = subset.reduce((s, d) => s + 1 / d.vi, 0);
-    const waap = subset.reduce((s, d) => s + d.yi / d.vi, 0) / Wa;
-    const se2 = Math.sqrt(1 / Wa);
-    const z = waap / se2;
-    const p = 2 * (1 - normalCDF(Math.abs(z)));
-    const ci = [waap - z025 * se2, waap + z025 * se2];
-    return { estimate: waap, se: se2, ci, z, p, k, kAdequate, wlsEstimate: wlsEst, fallback };
+    const fallback = kAdequate < 2;
+    const used = fallback ? valid : adequate;
+    const estimate = wls0(used);
+    const df = used.length - 1;
+    const Q = used.reduce((s, d) => s + (d.yi - estimate) ** 2 / d.vi, 0);
+    const se2 = df > 0 ? Math.sqrt(Q / df / used.reduce((s, d) => s + 1 / d.vi, 0)) : NaN;
+    const t = estimate / se2;
+    const p = df > 0 ? 2 * tCDF(-Math.abs(t), df) : NaN;
+    const h = df > 0 ? tCritical(df, alpha) * se2 : NaN;
+    return { estimate, se: se2, ci: [estimate - h, estimate + h], t, df, p, k, kAdequate, wlsEstimate: wlsEst, fallback };
   }
   var init_pubbias = __esm({
     "js/stats/pubbias.js"() {
@@ -6730,15 +6762,17 @@ var App = (() => {
     const rows = looEngine(studies, full, method, ciMethod, alpha);
     return studies.map((study, idx) => {
       const { tau2_loo, RE_loo, seRE_loo, hat } = rows[idx];
-      const r = (study.yi - full.RE) / Math.sqrt(study.vi + full.tau2);
-      const dfbeta = (full.RE - RE_loo) / seRE_loo;
+      const W_loo = studies.reduce((acc, s, j) => j === idx ? acc : acc + 1 / (s.vi + tau2_loo), 0);
+      const s2_loo = seRE_loo ** 2 * W_loo;
+      const r = (study.yi - full.RE) / Math.sqrt(study.vi + full.tau2 - 1 / W2);
+      const W_all = W_loo + 1 / (study.vi + tau2_loo);
+      const dfbeta = (full.RE - RE_loo) / Math.sqrt(s2_loo / W_all);
       const deltaTau2 = full.tau2 - tau2_loo;
       const outlier = Math.abs(r) > 2;
       const influential = Math.abs(dfbeta) > 1;
-      const W_loo = studies.reduce((acc, s, j) => j === idx ? acc : acc + 1 / (s.vi + tau2_loo), 0);
-      const covRatio = W_loo > 0 ? W2 / W_loo : NaN;
-      const cookD = (full.RE - RE_loo) ** 2 * W2;
-      const dffitsVar = hat * (tau2_loo + study.vi);
+      const covRatio = (seRE_loo / full.seRE) ** 2;
+      const cookD = ((full.RE - RE_loo) / full.seRE) ** 2;
+      const dffitsVar = s2_loo * hat * (tau2_loo + study.vi);
       const DFFITS = dffitsVar > 0 ? (full.RE - RE_loo) / Math.sqrt(dffitsVar) : NaN;
       const highLeverage = hat > 2 / n;
       const highCookD = cookD > 4 / n;
@@ -6841,10 +6875,10 @@ var App = (() => {
     });
     return { full, rows };
   }
-  function estimatorComparison(studies, ciMethod = "normal") {
+  function estimatorComparison(studies, ciMethod = "normal", alpha = 0.05) {
     const methods = ["REML", "DL", "PM", "ML", "EB", "HE", "HS", "SJ", "GENQ", "DLIT", "PMM", "GENQM", "SQGENQ", "HSk", "EBLUP"];
     return methods.map((method) => {
-      const m = meta(studies, method, ciMethod);
+      const m = meta(studies, method, ciMethod, alpha);
       return {
         method,
         estimate: m.RE,
@@ -6882,9 +6916,8 @@ var App = (() => {
     const k = valid.length;
     if (k < 2 || !m || !isFinite(m.RE) || !isFinite(m.tau2) || m.tau2 <= 0) return null;
     const { RE: mu, tau2 } = m;
-    const crit = normalQuantile(1 - alpha / 2);
-    const WRE = valid.reduce((acc, s) => acc + 1 / (s.vi + tau2), 0);
-    const varMu = WRE > 0 ? 1 / WRE : NaN;
+    const crit = m.dist === "t" ? tCritical(m.df, alpha) : normalQuantile(1 - alpha / 2);
+    const varMu = m.seRE ** 2;
     const out = valid.map((s) => {
       const lambda = tau2 / (tau2 + s.vi);
       const blup = mu + lambda * (s.yi - mu);
@@ -6945,7 +6978,7 @@ var App = (() => {
     }
     const A = matInverse(XtWX);
     if (A === null) return { error: "Design matrix is singular; robust SE not available." };
-    const cr1 = C / (C - 1);
+    const cr1 = C / (C - p);
     const B = Array.from({ length: p }, () => Array(p).fill(0));
     for (const clRows of clusterMap.values()) {
       const g = Array(p).fill(0);
@@ -6971,18 +7004,15 @@ var App = (() => {
     const SE_rob = Array.from({ length: p }, (_, j) => Math.sqrt(Math.max(0, V_rob[j][j])));
     return { V_rob, SE_rob, df: C - p, C, B, allSingletons };
   }
-  function robustWlsResult(X2, w, y, beta, clusterIds) {
+  function robustWlsResult(X2, w, y, beta, clusterIds, alpha = 0.05) {
     const k = y.length;
     const residuals = y.map((yi2, i) => yi2 - X2[i].reduce((acc, xij, j) => acc + xij * beta[j], 0));
     const rob = sandwichVar(X2, w, residuals, clusterIds);
     if (rob.error) return { error: rob.error };
-    const useT = rob.df < 30;
-    const crit = useT ? tCritical(rob.df) : Z_95;
+    const crit = tCritical(rob.df, alpha);
     const robustSE = rob.SE_rob;
     const robustZ = beta.map((b, j) => b / robustSE[j]);
-    const robustP = robustZ.map(
-      (z) => useT ? 2 * tCDF(-Math.abs(z), rob.df) : 2 * (1 - normalCDF(Math.abs(z)))
-    );
+    const robustP = robustZ.map((t) => 2 * tCDF(-Math.abs(t), rob.df));
     const robustCi = beta.map((b, j) => [b - crit * robustSE[j], b + crit * robustSE[j]]);
     return {
       robustSE,
@@ -7005,10 +7035,9 @@ var App = (() => {
     const rob = sandwichVar(X2, w, residuals, clusterIds);
     if (rob.error) return { ...m, robustError: rob.error };
     const robSE = rob.SE_rob[0];
-    const useT = rob.df < 30;
-    const crit = useT ? tCritical(rob.df, alpha) : normalQuantile(1 - alpha / 2);
+    const crit = tCritical(rob.df, alpha);
     const robStat = m.RE / robSE;
-    const robPval = useT ? 2 * tCDF(-Math.abs(robStat), rob.df) : 2 * (1 - normalCDF(Math.abs(robStat)));
+    const robPval = 2 * tCDF(-Math.abs(robStat), rob.df);
     return {
       ...m,
       robustSE: robSE,
@@ -9578,7 +9607,7 @@ var App = (() => {
       return;
     }
     const xScale = options.xScale || "tau2";
-    const { grid, ll, tau2hat, lCritRel, ciLow, ciHigh, method, k } = result;
+    const { grid, ll, tau2hat, lCritRel, ciLow, ciHigh, alpha = 0.05, method, k } = result;
     const margin = { ...MARGIN_DENSITY };
     const W2 = +svg.attr("width") || 500;
     const H = +svg.attr("height") || 380;
@@ -9605,7 +9634,7 @@ var App = (() => {
     const yCrit = y(lCritRel);
     g.append("line").attr("x1", 0).attr("x2", iW).attr("y1", yCrit).attr("y2", yCrit).attr("stroke", T.fgSubtle).attr("stroke-width", 1.2).attr("stroke-dasharray", "5,3");
     const cutoffBelow = yCrit < 20;
-    g.append("text").attr("x", iW - 2).attr("y", cutoffBelow ? yCrit + 12 : yCrit - 4).attr("text-anchor", "end").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.annot).text("95% CI cutoff");
+    g.append("text").attr("x", iW - 2).attr("y", cutoffBelow ? yCrit + 12 : yCrit - 4).attr("text-anchor", "end").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.annot).text(`${+(100 * (1 - alpha)).toFixed(1)}% CI cutoff`);
     const xHat = x(toX(tau2hat));
     g.append("line").attr("x1", xHat).attr("x2", xHat).attr("y1", 0).attr("y2", iH).attr("stroke", T.accent).attr("stroke-width", 1.2);
     g.append("text").attr("x", xHat).attr("y", -6).attr("text-anchor", "middle").attr("fill", T.accent).style("font-size", FONT_SIZE.annot).text(xScale === "tau" ? `\u03C4\u0302 = ${Math.sqrt(tau2hat).toPrecision(3)}` : `\u03C4\u0302\xB2 = ${tau2hat.toPrecision(3)}`);
@@ -10116,7 +10145,7 @@ var App = (() => {
       const e = yi2.map((y, i) => y - X2[i].reduce((a, xi, j) => a + xi * beta[j], 0));
       const h = w.map((wi, i) => wi * quadForm2(V, X2[i]));
       const W2 = w.reduce((s, wi) => s + wi, 0);
-      return { e, h, W: W2 };
+      return { e, h, W: W2, vcov: V };
     };
   }
   function estimateTau2(X2, yi2, vi, method) {
@@ -10152,7 +10181,8 @@ var App = (() => {
       seed = 12345,
       // fixed seed — reproducible results; not exposed in UI
       method = "REML",
-      modTests = []
+      modTests = [],
+      test = "z"
     } = params;
     const k = yi2.length;
     const p = X2[0].length;
@@ -10165,6 +10195,17 @@ var App = (() => {
     const nMods = modTests.length;
     const QM_dist = new Float64Array(nPerm);
     const modQM_dist = nMods > 0 ? new Float64Array(nPerm * nMods) : new Float64Array(0);
+    const divisor = (X_, w, beta, df) => {
+      if (test === "z") return 1;
+      if (test !== "KH") return df;
+      let rss = 0;
+      for (let i = 0; i < k; i++) {
+        let e = yi2[i];
+        for (let j = 0; j < p; j++) e -= X_[i][j] * beta[j];
+        rss += w[i] * e * e;
+      }
+      return df * rss / (k - p);
+    };
     QM_dist[0] = QM_obs;
     if (nMods > 0) {
       const tau2_obs = estimateTau2(X2, yi2, vi, method);
@@ -10184,7 +10225,7 @@ var App = (() => {
             continue;
           }
           const bm = colIdxs.map((j) => b0[j]);
-          modQM_dist[m] = quadForm2(Vinv, bm);
+          modQM_dist[m] = quadForm2(Vinv, bm) / divisor(X2, w_obs, b0, colIdxs.length);
         }
       }
     }
@@ -10210,7 +10251,7 @@ var App = (() => {
         const V22inv = matInverse(V22);
         if (V22inv !== null) {
           const bMod = omniIdxs.map((j) => beta[j]);
-          QM_dist[perm] = quadForm2(V22inv, bMod);
+          QM_dist[perm] = quadForm2(V22inv, bMod) / divisor(X_perm, w_p, beta, pm1);
         } else {
           QM_dist[perm] = NaN;
         }
@@ -10228,7 +10269,7 @@ var App = (() => {
           continue;
         }
         const bm = colIdxs.map((j) => beta[j]);
-        modQM_dist[perm * nMods + m] = quadForm2(Vinv, bm);
+        modQM_dist[perm * nMods + m] = quadForm2(Vinv, bm) / divisor(X_perm, w_p, beta, colIdxs.length);
       }
     }
     return { QM_dist, modQM_dist, nPerm, nMods };
@@ -10294,6 +10335,8 @@ var App = (() => {
   }
   function convergenceBadge(convergence) {
     if (!convergence || convergence.converged !== false) return null;
+    if (convergence.reason === "singular_hessian")
+      return { severity: "warn", text: "The scale coefficients cannot be estimated reliably, usually because \u03C4\xB2 is estimated as 0 for some or all studies. Their SEs are not available, and other values of \u03B3 fit equally well." };
     const src = convergence.source ?? "optimizer";
     const itersNote = isFinite(convergence.iters) && isFinite(convergence.maxIters) ? ` (${convergence.iters}/${convergence.maxIters} iters)` : "";
     return { severity: "warn", text: `Optimizer did not converge${itersNote} [${src}]` };
@@ -10334,7 +10377,7 @@ var App = (() => {
       ...isMHorPeto ? [[widthCiLabel, `${fmtCI_APA(ci.lb, ci.ub)}  \xB7  SE = ${fmt(m.seFE)}`]] : [],
       ...cles ? [["CLES (RE)", `${fmt(cles.estimate)} [${fmt(cles.ci[0])}, ${fmt(cles.ci[1])}]`]] : [],
       ...RE_adj !== null ? [["RE (trim-and-fill adjusted)", fmt(RE_adj)]] : [],
-      ...!isMHorPeto ? [["95% Prediction interval (PI)", fmtCI_APA(pred.lb, pred.ub)]] : [],
+      ...!isMHorPeto ? [[`${ciLevel}% Prediction interval (PI)`, fmtCI_APA(pred.lb, pred.ub)]] : [],
       ...!isMHorPeto ? [["\u03C4\xB2", `${m.tau2Boundary ? "0 (boundary)" : fmt(m.tau2)}, ${widthCiLabel} [${tauCI1}, ${tauCI2}]`]] : [],
       ["<em>I</em>\xB2", `${fmt(m.I2)}%, ${widthCiLabel} [${fmt(m.I2CI?.[0])}%, ${fmt(m.I2CI?.[1])}%]`],
       ...!isMHorPeto ? [["H\xB2-CI", `[${fmt(m.H2CI?.[0])}, ${H2hi}]`]] : [],
@@ -10342,7 +10385,7 @@ var App = (() => {
       ...m.dist ? [[`${m.dist}-statistic`, `${fmt(m.stat)}, <em>p</em> ${fmtP_APA(m.pval)}`]] : [],
       ...m.isClustered ? [[
         `Robust CI (C\u202F=\u202F${m.clustersUsed} clusters)`,
-        `${fmtCI_APA(profile.transform(m.robustCiLow), profile.transform(m.robustCiHigh))}  \xB7  SE\u202F=\u202F${fmt(m.robustSE)}  \xB7  <em>z</em>\u202F=\u202F${fmt(m.robustStat)}, <em>p</em> ${fmtP_APA(m.robustPval)}`
+        `${fmtCI_APA(profile.transform(m.robustCiLow), profile.transform(m.robustCiHigh))}  \xB7  SE\u202F=\u202F${fmt(m.robustSE)}  \xB7  <em>t</em>(${m.robustDf})\u202F=\u202F${fmt(m.robustStat)}, <em>p</em> ${fmtP_APA(m.robustPval)}`
       ]] : []
     ];
     const note = isMHorPeto ? `Fixed-effect pooling (${methodLabel}) \u2014 RE estimate, \u03C4\xB2, and prediction interval not applicable. FE = fixed effects; CI = confidence interval.` : `FE = fixed effects; RE = random effects; CI = confidence interval; PI = prediction interval.${cles ? " CLES = common language effect size = \u03A6(g/\u221A2); probability that a randomly drawn score from group 1 exceeds group 2 (McGraw & Wong, 1992)." : ""}${m.isClustered ? " Robust CI uses cluster-robust (sandwich) standard errors." : ""}`;
@@ -10374,7 +10417,8 @@ var App = (() => {
       tf,
       profile,
       fsnTrivial: fsnTrivial2 = 0.1,
-      fsnDirection: fsnDirection2 = "auto"
+      fsnDirection: fsnDirection2 = "auto",
+      ciLevel = "95"
     } = args;
     const na = (v) => isFinite(v) ? fmt(v) : "\u2014";
     const naP = (v) => isFinite(v) ? fmtP_APA(v) : "NA";
@@ -10390,14 +10434,14 @@ var App = (() => {
         naP(petpeese.peese.interceptP)
       ] : ["PEESE", "\u2014", "NA"],
       ...[
-        ["Harbord (intercept)", harbord],
-        ["Peters (intercept)", peters],
-        ["Deeks (intercept)", deeks],
-        ["R\xFCcker (intercept)", ruecker]
-      ].map(([label, r]) => [label, na(r?.intercept), naP(r?.interceptP)]),
+        ["Harbord", "intercept", harbord],
+        ["Peters", "slope", peters],
+        ["Deeks", "slope", deeks],
+        ["R\xFCcker", "intercept", ruecker]
+      ].map(([name, coef, r]) => [`${name} (${coef})`, na(r?.[coef]), naP(r?.[coef + "P"])]),
       tes && isFinite(tes.p) ? ["TES (exact test)", `O = ${tes.O}, E = ${fmt(tes.E)}`, naP(tes.p)] : ["TES (test of excess significance)", "\u2014", "NA"],
       waap && isFinite(waap.estimate) ? [
-        `WAAP-WLS (k_adequate\u202F=\u202F${waap.kAdequate} of ${waap.k}${waap.fallback ? "; WLS fallback" : ""})`,
+        `WAAP-WLS (k_adequate\u202F=\u202F${waap.kAdequate} of ${waap.k}${waap.fallback ? "; fewer than 2, so all studies used" : ""})`,
         `${fmt(profile.transform(waap.estimate))} [${fmt(profile.transform(waap.ci[0]))}, ${fmt(profile.transform(waap.ci[1]))}]`,
         naP(waap.p)
       ] : ["WAAP-WLS", "\u2014", "NA"],
@@ -10413,7 +10457,7 @@ var App = (() => {
       `Fail-safe N (Orwin, trivial=${fsnTrivial2}, dir=${fsnDirection2}): ${isFinite(fsn?.orwin) ? Math.round(fsn.orwin) : "\u2014"}`,
       `Trim\u202F&\u202FFill: ${useTF ? "ON" : "OFF"}${tf?.length > 0 ? ` (${tf.length} filled)` : ""}`
     ].join("  \xB7  ");
-    const note = "FAT = funnel asymmetry test; PET = precision-effect test; PEESE = precision-effect estimate with standard error (Stanley & Doucouliagos, 2014); \u2713 = PEESE preferred (FAT p < .10). Harbord, Peters, Deeks, and R\xFCcker are binary-outcome variants of the Egger test; TES = test of excess significance; O and E = observed and expected number of significant studies, E from the fixed-effect estimate and \u03C4\xB2, one-sided <em>p</em>; WAAP-WLS = weighted average of adequately powered studies; statistic is bias-corrected effect estimate [95% CI]; Henmi-Copas = bias-robust CI centred on FE estimate (DL \u03C4\xB2). NA = fewer than 3 eligible studies or missing cell counts.";
+    const note = `FAT = funnel asymmetry test; PET = precision-effect test; PEESE = precision-effect estimate with standard error (Stanley & Doucouliagos, 2014); \u2713 = PEESE preferred (PET one-sided p < .10). Harbord, Peters, Deeks, and R\xFCcker are variants of the Egger test for 2\xD72 tables; Peters and Deeks regress on a function of sample size, so there the slope measures bias; TES = test of excess significance; O and E = observed and expected number of significant studies, E from the fixed-effect estimate and \u03C4\xB2, one-sided <em>p</em>; WAAP-WLS = weighted average of adequately powered studies; statistic is bias-corrected effect estimate [${ciLevel}% CI], unrestricted WLS; Henmi-Copas = bias-robust CI centred on FE estimate (DL \u03C4\xB2). NA = fewer than 3 eligible studies or missing cell counts.`;
     return { headers: ["Test", "Statistic", "<em>p</em>"], rows, note, fsnLine };
   }
   function pCurveData(pcurve) {
@@ -10450,7 +10494,7 @@ var App = (() => {
       headers: ["Test", "Full <em>Z</em>", "Full <em>p</em>", "Half <em>Z</em>", "Half <em>p</em>", "Binomial <em>p</em>"],
       rows,
       verdict,
-      note: `Right-skew test H\u2080: no effect. Flatness test H\u2080: 33% power; a negative Z means flatter than that. Full curve: p < .05; half curve: p < .025. Stouffer's method. Verdict: ${verdict}, by the rule of Simonsohn et al. (2015).`
+      note: `Right-skew test H\u2080: no effect. Flatness test H\u2080: 33% power; a negative Z means flatter than that. Full curve: p < .05; half curve: p < .025. Stouffer's method. Verdict: ${verdict}, by the rules of Simonsohn et al. (2015) and their p-curve app 4.`
     };
   }
   function puniformData(args) {
@@ -10611,6 +10655,7 @@ var App = (() => {
     const totalW = real.reduce((s, d) => s + 1 / (d.vi + tau2), 0);
     const showFEcol = !m.isMH && !m.isPeto;
     const totalWfe = showFEcol ? real.reduce((s, d) => s + 1 / d.vi, 0) : 0;
+    const zCrit = normalQuantile(0.5 + ciLevel / 200);
     const transformedScale = ["Ratio", "Hazard", "Rate", "log", "logit", "arcsine", "Freeman", "Fisher"].some((t) => profile.label.includes(t));
     const seLabel = transformedScale ? "SE (transformed)" : "SE";
     const fmtV = (v) => isFinite(v) ? (+v).toFixed(3) : "\u2014";
@@ -10625,8 +10670,8 @@ var App = (() => {
       const pct = d.filled ? null : wi / totalW * 100;
       const pctFE = showFEcol && !d.filled ? 1 / d.vi / totalWfe * 100 : null;
       const ef = profile.transform(d.yi);
-      const lo = profile.transform(d.yi - Z_95 * d.se);
-      const hi = profile.transform(d.yi + Z_95 * d.se);
+      const lo = profile.transform(d.yi - zCrit * d.se);
+      const hi = profile.transform(d.yi + zCrit * d.se);
       const lbl = d.label.length > 40 ? d.label.slice(0, 39) + "\u2026" : d.label;
       const cells = [lbl, fmtV(ef), fmtV(d.se), fmtCI_APA(lo, hi), fmtPct(pct)];
       if (showFEcol) cells.push(fmtPct(pctFE));
@@ -10643,7 +10688,7 @@ var App = (() => {
     const { reg, method, ciMethod, ciLevel = "95", adjPs = null, mccLabel = "" } = args;
     if (!reg || reg.rankDeficient || !reg.colNames) return null;
     const widthCiLabel = ciLevel + "% CI";
-    const ciLabel = ciMethod === "KH" ? "Knapp-Hartung" : "Normal CI";
+    const ciLabel = REG_CI_LABEL[reg.test];
     const statLabel = reg.dist === "t" ? `<em>t</em>(${reg.QEdf})` : "<em>z</em>";
     const QMlabel = reg.QMdist === "F" ? `<em>F</em>(${reg.QMdf},\u202F${reg.QEdf})` : `\u03C7\xB2(${reg.QMdf})`;
     const hasVif = Array.isArray(reg.vif) && reg.vif.some((v) => isFinite(v));
@@ -10723,15 +10768,17 @@ var App = (() => {
     const tau2min = ls.tau2_i ? Math.min(...ls.tau2_i) : NaN;
     const tau2max = ls.tau2_i ? Math.max(...ls.tau2_i) : NaN;
     const tau2rng = ls.q > 1 ? `\u03C4\xB2 range: [${fmt(tau2min)}, ${fmt(tau2max)}]` : `\u03C4\xB2 = ${fmt(ls.tau2_mean)}`;
-    const metaLine = `k = ${ls.k}  \xB7  ML  \xB7  Normal CI  \xB7  ${tau2rng}  \xB7  I\xB2 = ${fmt(ls.I2)}%  \xB7  LL = ${fmt(ls.LL)}`;
-    const locHeaders = ["Term", "\u03B2", "SE", "<em>z</em>", "<em>p</em>", widthCiLabel];
+    const metaLine = `k = ${ls.k}  \xB7  ML  \xB7  ${REG_CI_LABEL[ls.test]}  \xB7  ${tau2rng}  \xB7  I\xB2 = ${fmt(ls.I2)}%  \xB7  LL = ${fmt(ls.LL)}`;
+    const statLabel = (df) => ls.dist === "t" ? `<em>t</em>(${df})` : "<em>z</em>";
+    const QMlabel = (df, df2) => ls.QMdist === "F" ? `<em>F</em>(${df}, ${df2})` : `\u03C7\xB2(${df})`;
+    const locHeaders = ["Term", "\u03B2", "SE", statLabel(ls.df_beta), "<em>p</em>", widthCiLabel];
     const locRows = ls.locColNames.map((name, j) => {
       const [lo, hi] = ls.ci_beta[j];
       return [name, fmt(ls.beta[j]), fmt(ls.se_beta[j]), fmt(ls.zval_beta[j]), fmtP_APA(ls.pval_beta[j]), fmtCI_APA(lo, hi)];
     });
-    const QMlocStr = ls.p > 1 && isFinite(ls.QM_loc) ? ` <em>Q</em>M_loc \u03C7\xB2(${ls.QM_locDf}) = ${fmt(ls.QM_loc)}, <em>p</em> ${fmtP_APA(ls.QM_locP)}.` : "";
+    const QMlocStr = ls.p > 1 && isFinite(ls.QM_loc) ? ` <em>Q</em>M_loc ${QMlabel(ls.QM_locDf, ls.df_beta)} = ${fmt(ls.QM_loc)}, <em>p</em> ${fmtP_APA(ls.QM_locP)}.` : "";
     const locNote = `\u03B2 = location coefficient. <em>Q</em>E(${ls.QEdf}) = ${fmt(ls.QE)}, <em>p</em> ${fmtP_APA(ls.QEp)}.${QMlocStr}`;
-    const scaleHeaders = ["Term", "\u03B3", "SE", "<em>z</em>", "<em>p</em>", widthCiLabel, "exp(\u03B3)"];
+    const scaleHeaders = ["Term", "\u03B3", "SE", statLabel(ls.df_gamma), "<em>p</em>", widthCiLabel, "exp(\u03B3)"];
     const scaleRows = ls.scaleColNames.map((name, j) => {
       const [lo, hi] = ls.ci_gamma[j];
       return [
@@ -10744,7 +10791,7 @@ var App = (() => {
         j === 0 ? fmt(Math.exp(ls.gamma[j])) : ""
       ];
     });
-    const QMscaleStr = ls.q > 1 && isFinite(ls.QM_scale) ? ` <em>Q</em>M_scale \u03C7\xB2(${ls.QM_scaleDf}) = ${fmt(ls.QM_scale)}, <em>p</em> ${fmtP_APA(ls.QM_scaleP)}.` : "";
+    const QMscaleStr = ls.q > 1 && isFinite(ls.QM_scale) ? ` <em>Q</em>M_scale ${QMlabel(ls.QM_scaleDf, ls.df_gamma)} = ${fmt(ls.QM_scale)}, <em>p</em> ${fmtP_APA(ls.QM_scaleP)}.` : "";
     const LRstr = ls.q > 1 && isFinite(ls.LRchi2) ? ` LR test (scale mods): \u03C7\xB2(${ls.LRdf}) = ${fmt(ls.LRchi2)}, <em>p</em> ${fmtP_APA(ls.LRp)}.` : "";
     const scaleNote = `\u03B3 = scale coefficient (log \u03C4\xB2\u1D62 = Z\u1D62\u03B3). exp(\u03B3\u2080) = \u03C4\xB2 when all scale predictors = 0.${QMscaleStr}${LRstr}`;
     let fitted = null;
@@ -10892,7 +10939,7 @@ var App = (() => {
     });
     const sigChanges = loo.rows.map((row) => row.significant !== fullSig);
     const looNote = "Rows marked * change statistical significance (<em>p</em> = .05 threshold) when that study is omitted. \u0394 estimate = LOO estimate minus full-set estimate.";
-    const estData = estimatorComparison(realStudies, ciMethod);
+    const estData = estimatorComparison(realStudies, ciMethod, alpha);
     const estHeaders = ["\u03C4\xB2 Estimator", "Estimate", `${widthCiLabel} (low)`, `${widthCiLabel} (high)`, "\u03C4\xB2", "<em>I</em>\xB2 (%)"];
     const estRows = estData.map((row) => {
       const isCurrent = row.method === method;
@@ -10911,13 +10958,6 @@ var App = (() => {
   function _fmtBF(bf) {
     if (!isFinite(bf)) return "NA";
     return bf >= 1e3 || bf < 1e-3 ? bf.toExponential(2) : bf.toFixed(3);
-  }
-  function bayesGridBadge(bayesResult) {
-    if (bayesResult.grid_truncated)
-      return { severity: "warn", text: "Posterior did not fully decay at the grid boundary \u2014 the \u03C4 credible interval upper bound may be underestimated. Consider increasing \u03C3_\u03C4." };
-    if (bayesResult.gridExtended)
-      return { severity: "info", text: "\u03C4 grid was automatically extended: REML \u03C4\u0302 exceeded half the initial grid range. Results should be reliable." };
-    return null;
   }
   function bayesData(args) {
     const { bayesResult, bayesReMean, profile, ciLevel = "95" } = args;
@@ -10950,8 +10990,7 @@ var App = (() => {
       note: `CrI = credible interval. Posterior mean \u03BC on ${profile.label} scale. Frequentist RE shown for comparison only.`,
       muPriorNote: `Prior: \u03BC ~ N(${bayesResult.mu0}, ${bayesResult.sigma_mu}\xB2); \u03C4 ~ HalfNormal(${bayesResult.sigma_tau}). Vertical line = posterior mean; shaded region = ${widthCrLabel}.`,
       tauPriorNote: `Prior: \u03C4 ~ HalfNormal(${bayesResult.sigma_tau}).`,
-      profileLabel: profile.label,
-      gridStatus: bayesGridBadge(bayesResult)
+      profileLabel: profile.label
     };
   }
   function bayesSensitivityData(sensitivityRows, profile, ciLevel = "95") {
@@ -11059,7 +11098,7 @@ var App = (() => {
     });
     return { title: "Individual study effect sizes", headers, rows: dataRows };
   }
-  var SEL_WEIGHT_FN, TAU_LABELS;
+  var SEL_WEIGHT_FN, REG_CI_LABEL, TAU_LABELS;
   var init_sections = __esm({
     "js/io/sections.js"() {
       init_format();
@@ -11072,6 +11111,7 @@ var App = (() => {
         negexp: { title: "Negative Exponential Selection Model", name: "negative exponential", h0: "\u03B4 = 0" },
         beta: { title: "Beta Selection Model", name: "beta", h0: "<em>a</em> = <em>b</em> = 1" }
       };
+      REG_CI_LABEL = { KH: "Knapp-Hartung", t: "t-distribution", z: "Normal CI" };
       TAU_LABELS = {
         DL: "DerSimonian-Laird (DL)",
         REML: "REML",
@@ -11619,7 +11659,7 @@ var App = (() => {
     else if (hasClusters) m = robustMeta(studies, method, ciMethod, alpha);
     else m = meta(studies, method, ciMethod, alpha);
     if (m.error) return { m, tf, all, profileLikResult: null, mAdjusted: null, rveResult: null, threeLevelResult: null };
-    const profileLikResult = (method === "ML" || method === "REML") && studies.length >= 2 ? profileLikTau2(studies, { method }) : null;
+    const profileLikResult = (method === "ML" || method === "REML") && studies.length >= 2 ? profileLikTau2(studies, { method, alpha }) : null;
     const mAdjusted = useTF && useTFAdjusted ? tf.length > 0 ? meta([...studies, ...tf], method, ciMethod, alpha) : m : null;
     const rveResult = hasClusters && !isMHorPeto ? rvePooled(studies, { rho: rveRho, alpha, omega2: rveMode === "hier" ? "MoM" : 0 }) : null;
     const threeLevelResult = hasClusters && !isMHorPeto ? meta3level(studies, { method: threeLevelMethod ?? "REML", alpha }) : null;
@@ -11653,7 +11693,7 @@ var App = (() => {
     const fatpet = petpeese.fat;
     const fsn = failSafeN(studies, alpha, fsnTrivial2, fsnDirection2);
     const tes = tesTest(studies, m);
-    const waap = waapWls(studies);
+    const waap = waapWls(studies, alpha);
     const pcurve = pCurve(studies);
     const puniform = pUniform(studies);
     const harbord = harbordTest(studies);
@@ -11701,7 +11741,7 @@ var App = (() => {
     const { method, ciMethod, alpha, cumulativeOrder } = opts;
     const influence = influenceDiagnostics(studies, method, ciMethod, alpha);
     const baujatResult = baujat(studies);
-    const blupResult = m && isFinite(m.tau2) && m.tau2 > 0 && studies.length >= 2 ? blupMeta(studies, m) : null;
+    const blupResult = m && isFinite(m.tau2) && m.tau2 > 0 && studies.length >= 2 ? blupMeta(studies, m, alpha) : null;
     const qqResiduals = influence.map((d) => d.stdResidual).filter(isFinite);
     const qqLabels = influence.filter((d) => isFinite(d.stdResidual)).map((d) => d.label);
     const cumulativeStudies = studies.slice();
@@ -12283,7 +12323,7 @@ ${noteBlock}`;
 <section>
   <h2>Bayesian Meta-Analysis</h2>
   <p class="meta-line">${esc(d.priorLine)}</p>
-  ${convWarn(d.gridStatus)}${buildTableAPA(nextTable(), d.tableName, d.headers, bodyRows, renderRich(d.note))}
+  ${buildTableAPA(nextTable(), d.tableName, d.headers, bodyRows, renderRich(d.note))}
   ${sensitivitySection}
   ${plotMu}
   ${plotTau}
@@ -12604,7 +12644,7 @@ ${noteBlock}`;
         forestSVGs,
         nextFigure,
         `Forest plot of ${esc(profile.label)}, k\u202F=\u202F${k} studies`,
-        `RE\u202F=\u202Frandom effects. Error bars represent 95% ${esc(ciLabel)} CI. \u03C4\xB2 estimated by ${esc(method)}. Diamond\u202F=\u202Fpooled estimate and ${widthCiLabel}.`
+        `RE\u202F=\u202Frandom effects. Error bars = ${widthCiLabel} (${esc(ciLabel)}). \u03C4\xB2 estimated by ${esc(method)}. Diamond\u202F=\u202Fpooled estimate and ${widthCiLabel}.`
       ),
       sectionStudyTable(rArgs),
       (() => {
@@ -12685,7 +12725,7 @@ ${noteBlock}`;
         [liveSVG("orchardPlot")],
         nextFigure,
         `Orchard plot of ${esc(profile.label)}`,
-        `Points scaled by random-effects weight. Thick bar\u202F=\u202F${widthCiLabel}; thin bar\u202F=\u202F95% prediction interval.`
+        `Points scaled by random-effects weight. Thick bar\u202F=\u202F${widthCiLabel}; thin bar\u202F=\u202F${args.ciLevel ?? "95"}% prediction interval.`
       ),
       sectionPlot(
         "Caterpillar Plot",
@@ -12806,7 +12846,7 @@ ${noteBlock}`;
         HARBORD: `Harbord, R. M., Egger, M., &amp; Sterne, J. A. C. (2006). A modified test for small-study effects in meta-analyses of controlled trials with binary endpoints. <em>Statistics in Medicine</em>, <em>25</em>(20), 3443\u20133457. <a href="https://doi.org/10.1002/sim.2380">https://doi.org/10.1002/sim.2380</a>`,
         PETERS: `Peters, J. L., Sutton, A. J., Jones, D. R., Abrams, K. R., &amp; Rushton, L. (2006). Comparison of two methods to detect publication bias in meta-analysis. <em>JAMA</em>, <em>295</em>(6), 676\u2013680. <a href="https://doi.org/10.1001/jama.295.6.676">https://doi.org/10.1001/jama.295.6.676</a>`,
         DEEKS: `Deeks, J. J., Macaskill, P., &amp; Irwig, L. (2005). The performance of tests of publication bias and other sample size effects in systematic reviews of diagnostic test accuracy was assessed. <em>Journal of Clinical Epidemiology</em>, <em>58</em>(9), 882\u2013893. <a href="https://doi.org/10.1016/j.jclinepi.2005.01.016">https://doi.org/10.1016/j.jclinepi.2005.01.016</a>`,
-        RUECKER: `R\xFCcker, G., Schwarzer, G., &amp; Carpenter, J. (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. <em>Statistics in Medicine</em>, <em>27</em>(19), 4450\u20134465. <a href="https://doi.org/10.1002/sim.3007">https://doi.org/10.1002/sim.3007</a>`,
+        RUECKER: `R\xFCcker, G., Schwarzer, G., &amp; Carpenter, J. (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. <em>Statistics in Medicine</em>, <em>27</em>(5), 746\u2013763. <a href="https://doi.org/10.1002/sim.2971">https://doi.org/10.1002/sim.2971</a>`,
         HC: `Henmi, M., &amp; Copas, J. B. (2010). Confidence intervals for random effects meta-analysis and robustness to publication bias. <em>Statistics in Medicine</em>, <em>29</em>(29), 2969\u20132983. <a href="https://doi.org/10.1002/sim.4029">https://doi.org/10.1002/sim.4029</a>`,
         // ── Meta-regression ───────────────────────────────────────────────────────
         MREG: `Thompson, S. G., &amp; Sharp, S. J. (1999). Explaining heterogeneity in meta-analysis: A comparison of methods. <em>Statistics in Medicine</em>, <em>18</em>(20), 2693\u20132708.`,
@@ -13370,7 +13410,6 @@ ${bodyRowsXML}
     const chunks = [
       paraText("Bayesian Meta-Analysis", "Heading1"),
       paraText(d.priorLine),
-      ...convWarnPara(d.gridStatus),
       ...apaTableDocx(
         ctx.nextTable(),
         d.tableName,
@@ -14169,7 +14208,7 @@ ${linkRels}
         },
         "input.scaleModerators": {
           title: "Scale moderators (log \u03C4\xB2)",
-          body: "Variables that predict between-study heterogeneity \u03C4\xB2 in a location-scale model. The scale model is log(\u03C4\u1D62\xB2) = Z\u1D62\u03B3, so \u03C4\u1D62\xB2 = exp(Z\u1D62\u03B3) varies by study. Scale moderators must reference column names already present in the data table. Adding any scale moderator switches the analysis from standard meta-regression to the location-scale model (ML estimation). Implements metafor's rma.ls() (Viechtbauer, 2021)."
+          body: "Variables that predict between-study heterogeneity \u03C4\xB2 in a location-scale model. The scale model is log(\u03C4\u1D62\xB2) = Z\u1D62\u03B3, so \u03C4\u1D62\xB2 = exp(Z\u1D62\u03B3) varies by study. Scale moderators must reference column names already present in the data table. Adding any scale moderator switches the analysis from standard meta-regression to the location-scale model (ML estimation). Implements metafor's rma.ls() (Viechtbauer & L\xF3pez-L\xF3pez, 2022)."
         },
         "input.rob": {
           title: "Risk-of-bias domains",
@@ -14387,7 +14426,7 @@ ${linkRels}
         },
         "tau.ML": {
           title: "Maximum Likelihood (ML)",
-          body: "Similar to REML but does not apply a degrees-of-freedom correction for estimating the pooled mean, producing a downward-biased \u03C4\xB2 estimate. Rarely preferred over REML in practice."
+          body: "Similar to REML but does not apply a degrees-of-freedom correction for estimating the pooled mean, producing a downward-biased \u03C4\xB2 estimate. Rarely preferred over REML in practice. If \u03C4\xB2 = 0 has a higher likelihood than the estimate the search stops at, \u03C4\xB2 is set to 0, as in metafor (also for REML)."
         },
         "tau.HS": {
           title: "Hunter-Schmidt (HS)",
@@ -14505,7 +14544,7 @@ Power is averaged over the estimated distribution of true effects, N(\u03BC\u030
         },
         "bias.waap": {
           title: "WAAP-WLS",
-          body: "Stanley & Doucouliagos (2015). Weighted Average of Adequately Powered studies.\nStep 1: compute the fixed-effect (WLS) estimate \u03B8\u0302_WLS using all studies.\nStep 2: keep only studies with power \u2265 80% to detect |\u03B8\u0302_WLS|: power\u1D62 = \u03A6(|\u03B8\u0302_WLS|/SE\u1D62 \u2212 1.96) + \u03A6(\u22121.96 \u2212 |\u03B8\u0302_WLS|/SE\u1D62).\nStep 3: re-run WLS on the adequate subset (fallback: all studies if none qualify).\nInterpretation: if WAAP \u2248 0 while RE is large, high-power studies support a weaker effect \u2014 a sign of publication bias inflating the pooled estimate. Verified against independent R implementation (generate.R WAAP-1/WAAP-2)."
+          body: "Stanley, Doucouliagos & Ioannidis (2017). Weighted Average of Adequately Powered studies.\nStep 1: compute the fixed-effect (WLS) estimate \u03B8\u0302_WLS using all studies.\nStep 2: keep only studies with power \u2265 80% to detect |\u03B8\u0302_WLS|: power\u1D62 = \u03A6(|\u03B8\u0302_WLS|/SE\u1D62 \u2212 1.96) + \u03A6(\u22121.96 \u2212 |\u03B8\u0302_WLS|/SE\u1D62).\nStep 3: re-run WLS on the adequate subset (all studies if fewer than two qualify). WLS is unrestricted: its SE grows with the spread of the effects, and the CI uses a t-distribution.\nInterpretation: if WAAP \u2248 0 while RE is large, high-power studies support a weaker effect \u2014 a sign of publication bias inflating the pooled estimate."
         },
         "bias.fsn": {
           title: "Fail-Safe N",
@@ -14517,23 +14556,23 @@ Power is averaged over the estimated distribution of true effects, N(\u03BC\u030
         },
         "bias.petpeese": {
           title: "PET-PEESE",
-          body: "Two-stage pub-bias correction (Stanley & Doucouliagos 2014). Stage 1 runs FAT-PET (WLS of effect on SE). If the FAT is significant (p < .10), Stage 2 \u2014 PEESE \u2014 replaces the predictor with variance (v\u1D62) instead of SE: y\u1D62 = \u03B3\u2080 + \u03B3\u2081\xB7v\u1D62. The intercept \u03B3\u2080 estimates the true effect at infinite precision (v\u1D62 \u2192 0). PEESE is preferred when bias is present because regressing on variance reduces over-correction for moderately-biased literatures. The selected estimate is shown in bold; orange = FAT-PET line, green = PEESE curve on the funnel plot."
+          body: "Two-stage pub-bias correction (Stanley & Doucouliagos 2014). Stage 1 runs FAT-PET (WLS of effect on SE). If PET is significant (its intercept, one-sided p < .10; Stanley 2017), Stage 2 \u2014 PEESE \u2014 replaces the predictor with variance (v\u1D62) instead of SE: y\u1D62 = \u03B3\u2080 + \u03B3\u2081\xB7v\u1D62. The intercept \u03B3\u2080 estimates the true effect at infinite precision (v\u1D62 \u2192 0). PEESE is preferred when there is a real effect, because PET then corrects too much. The selected estimate is shown in bold; orange = FAT-PET line, green = PEESE curve on the funnel plot."
         },
         "bias.harbord": {
           title: "Harbord's Test",
-          body: "Modified Egger test for meta-analyses of binary outcomes (OR studies) proposed by Harbord et al. (2006, Stat Med 25:3443-3457). The standard Egger test has inflated Type I error for log-ORs because the effect size and its standard error share information (both depend on the same cell counts). Harbord's test sidesteps this by working with the score statistic: for each 2\xD72 table it computes E_i = (a+b)(a+c)/N (expected events) and V_i = (a+b)(c+d)(a+c)(b+d) / (N\xB2(N\u22121)) (hypergeometric variance), then regresses z_i = (a \u2212 E_i)/\u221AV_i on \u221AV_i using OLS. A significant non-zero intercept indicates small-study effects. Requires raw 2\xD72 cell counts; not applicable to continuous or pre-computed effect sizes."
+          body: "Modified Egger test for meta-analyses of binary outcomes (OR studies) proposed by Harbord et al. (2006, Stat Med 25:3443-3457). The standard Egger test has inflated Type I error for log-ORs because the effect size and its standard error share information (both depend on the same cell counts). Harbord's test sidesteps this by working with the score statistic: for each 2\xD72 table it computes E_i = (a+b)(a+c)/N (expected events) and V_i = (a+b)(c+d)(a+c)(b+d) / (N\xB2(N\u22121)) (hypergeometric variance), then regresses z_i = (a \u2212 E_i)/\u221AV_i on \u221AV_i using OLS. A significant non-zero intercept indicates small-study effects. Made for trials with little heterogeneity; not advised for cohort studies with very unequal groups. Requires raw 2\xD72 cell counts; not applicable to continuous or pre-computed effect sizes."
         },
         "bias.peters": {
           title: "Peters' Test",
-          body: "Modified Egger test proposed by Peters et al. (2006, JAMA 295:676-680). Rather than regressing on the standard error (which shares variance components with log-OR), Peters regresses the effect size yi on 1/N (inverse total sample size) using inverse-variance weighted regression (weights = 1/vi). A significant non-zero intercept indicates small-study effects. Works with any effect type where total N can be determined (from a+b+c+d, n1+n2, or n). Preferred over Egger's test when the effect measure is an OR or RR."
+          body: "Modified Egger test proposed by Peters et al. (2006, JAMA 295:676-680). Rather than regressing on the standard error (which shares variance components with log-OR), Peters regresses the effect size yi on 1/N (inverse total sample size) using weighted regression (weights: events \xD7 non-events / N for 2\xD72 tables, otherwise 1/vi). A significant slope indicates small-study effects. Works with any effect type where total N can be determined (from a+b+c+d, n1+n2, or n). Preferred over Egger's test when the effect measure is an OR or RR."
         },
         "bias.deeks": {
           title: "Deeks' Test",
-          body: "Funnel-plot asymmetry test for meta-analyses of diagnostic accuracy studies, proposed by Deeks et al. (2005, J Clin Epidemiol 58:882-893). Uses the effective sample size ESS_i = 2(a+c)(b+d)/N (harmonic mean of diseased and non-diseased group sizes, scaled by 2) as the precision surrogate. Regresses log(DOR_i) on 1/\u221AESS_i using weighted regression with weights ESS_i; a significant non-zero intercept indicates asymmetry. Requires raw 2\xD72 counts with all cells > 0 (zero cells make log DOR undefined; no continuity correction is applied). Designed specifically for diagnostic ORs \u2014 not appropriate for therapeutic OR/RR studies."
+          body: "Funnel-plot asymmetry test for meta-analyses of diagnostic accuracy studies, proposed by Deeks et al. (2005, J Clin Epidemiol 58:882-893). Uses the effective sample size ESS_i = 4(a+c)(b+d)/N (twice the harmonic mean of diseased and non-diseased group sizes) as the precision surrogate. Regresses log(DOR_i) on 1/\u221AESS_i using weighted regression with weights ESS_i; a significant slope indicates asymmetry. Requires raw 2\xD72 counts. If any study has a zero cell, 0.5 is added to all cells of all studies to calculate the DOR, as in the paper. Designed specifically for diagnostic ORs \u2014 not appropriate for therapeutic OR/RR studies."
         },
         "bias.ruecker": {
           title: "R\xFCcker's Test",
-          body: "Arcsine-based Egger test for binary outcomes proposed by R\xFCcker et al. (2008, Stat Med 27:4450-4465). Applies the variance-stabilising arcsine transformation: y_i = asin(\u221Ap1) \u2212 asin(\u221Ap2) with se_i = \u221A(1/(4n1) + 1/(4n2)), then regresses the standardised statistic z_i = y_i/se_i on precision 1/se_i using OLS. Because the arcsine risk difference and its SE depend on different aspects of the data than the log-OR, this test has better-controlled Type I error than Egger for binary outcomes. Studies with zero group sizes (n1 = 0 or n2 = 0) are skipped; zero cells within a group (p = 0 or p = 1) are allowed. Requires raw 2\xD72 cell counts."
+          body: "Arcsine-based Egger test for binary outcomes proposed by R\xFCcker et al. (2008, Stat Med 27:746\u2013763). Applies the variance-stabilising arcsine transformation: y_i = asin(\u221Ap1) \u2212 asin(\u221Ap2) with se_i = \u221A(1/(4n1) + 1/(4n2)), then regresses the standardised statistic z_i = y_i/se_i on precision 1/se_i using OLS. Because the arcsine risk difference and its SE depend on different aspects of the data than the log-OR, this test has better-controlled Type I error than Egger for binary outcomes. Studies with zero group sizes (n1 = 0 or n2 = 0) are skipped; zero cells within a group (p = 0 or p = 1) are allowed. Requires raw 2\xD72 cell counts."
         },
         // ------------------------------------------------------------------ //
         // Cumulative order                                                     //
@@ -14574,7 +14613,7 @@ Power is averaged over the estimated distribution of true effects, N(\u03BC\u030
         // ------------------------------------------------------------------ //
         "bias.pcurve": {
           title: "P-curve",
-          body: "Examines the distribution of significant p-values (p < .05) across studies. A right-skewed distribution \u2014 most p-values near zero \u2014 indicates evidential value. A flat or left-skewed distribution suggests p-hacking or absence of a true effect. Two formal tests: right-skew test (H\u2080: no effect) and flatness test (H\u2080: 33% power), each on the full curve (p < .05) and the half curve (p < .025). The verdict follows the authors' 2015 rule. Simonsohn, Nelson & Simmons (2014); Simonsohn, Simmons & Nelson (2015)."
+          body: "Examines the distribution of significant p-values (p < .05) across studies. A right-skewed distribution \u2014 most p-values near zero \u2014 indicates evidential value. A flat or left-skewed distribution suggests p-hacking or absence of a true effect. Two formal tests: right-skew test (H\u2080: no effect) and flatness test (H\u2080: 33% power), each on the full curve (p < .05) and the half curve (p < .025). The verdict follows the authors' 2015 paper and their p-curve app. Simonsohn, Nelson & Simmons (2014); Simonsohn, Simmons & Nelson (2015)."
         },
         "bias.puniform": {
           title: "P-uniform",
@@ -14640,7 +14679,7 @@ Power is averaged over the estimated distribution of true effects, N(\u03BC\u030
         },
         "diag.locationscale": {
           title: "Location-scale model",
-          body: "Fits separate moderator models for the mean effect (location: E[y\u1D62] = X\u1D62\u03B2) and between-study heterogeneity (scale: log \u03C4\u1D62\xB2 = Z\u1D62\u03B3). Each study gets its own \u03C4\u0302\xB2\u1D62 = exp(Z\u1D62\u03B3\u0302) > 0. Estimated by ML via profile likelihood (BFGS); SEs for \u03B3 from the numerical Hessian. QM_loc: Wald test for location moderators. QM_scale: Wald test for scale moderators. LR test: likelihood ratio test comparing the full scale model vs intercept-only scale. Equivalent to metafor rma(..., scale = ~ ..., method = 'ML') (Viechtbauer, 2021)."
+          body: "Fits separate moderator models for the mean effect (location: E[y\u1D62] = X\u1D62\u03B2) and between-study heterogeneity (scale: log \u03C4\u1D62\xB2 = Z\u1D62\u03B3). Each study gets its own \u03C4\u0302\xB2\u1D62 = exp(Z\u1D62\u03B3\u0302) > 0. Estimated by ML via profile likelihood (BFGS); SEs for \u03B3 from the numerical Hessian. QM_loc: Wald test for location moderators. QM_scale: Wald test for scale moderators. LR test: likelihood ratio test comparing the full scale model vs intercept-only scale. With the t and Knapp-Hartung CI methods, t and F tests replace z and \u03C7\xB2. Equivalent to metafor rma(..., scale = ~ ..., method = 'ML') (Viechtbauer & L\xF3pez-L\xF3pez, 2022)."
         },
         "mreg.lrt": {
           title: "Likelihood Ratio Test (LRT) \u2014 meta-regression",
@@ -14648,7 +14687,7 @@ Power is averaged over the estimated distribution of true effects, N(\u03BC\u030
         },
         "perm.run": {
           title: "Permutation test",
-          body: "Non-parametric test of the omnibus moderator effect (QM). Shuffles the observed effect sizes yi across studies while keeping sampling variances vi fixed, refits the WLS regression, and records the resulting QM statistic. Repeating this nPerm times builds a null distribution; the permutation p-value is (1 + #{QM_perm \u2265 QM_obs}) / (nPerm + 1). \u03C4\xB2 is fixed at the observed value (no re-estimation per permutation), matching metafor's permutest() default. Useful when k is small (< 20) and parametric \u03C7\xB2 or F approximations are unreliable. A fixed random seed (12345) is used so results are fully reproducible across runs for the same data and nPerm setting."
+          body: "Non-parametric test of the omnibus moderator effect (QM). Shuffles the moderator values across studies, estimates \u03C4\xB2 again, refits the regression, and records the resulting QM statistic. Repeating this nPerm times builds a null distribution; the permutation p-value is share of the nPerm statistics, including the observed one, that are at least QM_obs. As in metafor's permutest(), the statistic follows the CI method: F for t and Knapp-Hartung, otherwise \u03C7\xB2. Useful when k is small (< 20) and parametric \u03C7\xB2 or F approximations are unreliable. A fixed random seed (12345) is used so results are fully reproducible across runs for the same data and nPerm setting."
         },
         "perm.iter": {
           title: "Number of permutations",
@@ -14672,11 +14711,11 @@ Power is averaged over the estimated distribution of true effects, N(\u03BC\u030
         },
         "diag.covratio": {
           title: "Covariance ratio",
-          body: "Ratio of the determinant of the variance-covariance matrix of the pooled estimate with study i removed vs. the full dataset. For an intercept-only model: covRatio_i = W_full / W_loo,i, where W = \u03A3 1/(v_j + \u03C4\xB2). Values < 1 indicate the study inflates precision (removing it widens the CI); values > 1 indicate below-average precision contribution. Flag threshold: covRatio > 1 + 1/k (metafor convention). Cross-validated against metafor 4.8-0 to floating-point precision."
+          body: "Ratio of the determinant of the variance-covariance matrix of the pooled estimate with study i removed vs. the full dataset. For an intercept-only model: covRatio_i = W_full / W_loo,i, where W = \u03A3 1/(v_j + \u03C4\xB2). Values < 1 indicate the study inflates precision (removing it widens the CI); values > 1 indicate below-average precision contribution. Flag threshold: covRatio > 1 + 1/k (metafor convention). Equal to metafor's influence()."
         },
         "diag.dffits": {
           title: "DFFITS",
-          body: "Standardised change in the pooled RE estimate when study i is removed: DFFITS_i = (\u03BC\u0302_full \u2212 \u03BC\u0302_loo) / \u221A(h_i \xB7 (\u03C4\xB2_loo + v_i)). The denominator is the leave-one-out SE of the fitted value, incorporating leverage. Flag threshold: |DFFITS| > 3\xB7\u221A(1/(k\u22121)). Complements DFBETA (divides by SE_loo) and Cook's D (uses full-model variance). Cross-validated against metafor 4.8-0 to floating-point precision."
+          body: "Standardised change in the pooled RE estimate when study i is removed: DFFITS_i = (\u03BC\u0302_full \u2212 \u03BC\u0302_loo) / \u221A(h_i \xB7 (\u03C4\xB2_loo + v_i)). The denominator is the leave-one-out SE of the fitted value, incorporating leverage. Flag threshold: |DFFITS| > 3\xB7\u221A(1/(k\u22121)). Complements DFBETA (divides by the SE of the pooled estimate at the leave-one-out \u03C4\xB2) and Cook's D (uses full-model variance). Equal to metafor's influence()."
         },
         "diag.influence": {
           title: "Influence diagnostics",
@@ -14689,7 +14728,7 @@ Power is averaged over the estimated distribution of true effects, N(\u03BC\u030
         },
         "cluster.robust": {
           title: "Cluster-robust SE",
-          body: "The cluster-robust (sandwich) standard error accounts for dependence among effect sizes that share a Cluster ID. It replaces the model-based SE without changing the point estimate. The CR1 small-sample correction (C / (C \u2212 p)) is applied, and a t-distribution with df = C \u2212 p degrees of freedom is used for the confidence interval when C < 30. When every row has a distinct cluster ID the result is the HC1 heteroscedasticity-robust SE. Not available for M-H/Peto methods. Based on Hedges, Tipton & Johnson (2010)."
+          body: "The cluster-robust (sandwich) standard error accounts for dependence among effect sizes that share a Cluster ID. It replaces the model-based SE without changing the point estimate. The small-sample correction C / (C \u2212 p) is applied, and a t-distribution with C \u2212 p degrees of freedom is used for the confidence interval and p-value, as in metafor's robust(). When every row has a distinct cluster ID the result is the HC1 heteroscedasticity-robust SE. Not available for M-H/Peto methods. Based on Hedges, Tipton & Johnson (2010)."
         },
         // RVE                                                                  //
         "rve.model": {
@@ -14729,7 +14768,7 @@ Power is averaged over the estimated distribution of true effects, N(\u03BC\u030
         },
         "bayes.tau": {
           title: "Posterior of \u03C4",
-          body: "Marginal posterior density of the between-study SD \u03C4. Computed from the same 1-D grid approximation used for \u03BC: each grid point weight is proportional to the marginal likelihood \xD7 HalfNormal(\u03C3_\u03C4) prior. The 95% credible interval is shaded. A spike near zero indicates the data are consistent with little heterogeneity."
+          body: "Marginal posterior density of the between-study SD \u03C4. Computed by numerical integration over \u03C4: each value has a weight proportional to the marginal likelihood \xD7 HalfNormal(\u03C3_\u03C4) prior. The 95% credible interval is shaded. A spike near zero indicates the data are consistent with little heterogeneity."
         },
         "plot.cumulative": {
           title: "Cumulative meta-analysis",
@@ -14754,7 +14793,7 @@ Power is averaged over the estimated distribution of true effects, N(\u03BC\u030
         },
         "bayes.model": {
           title: "Bayesian meta-analysis",
-          body: "Fits a conjugate normal-normal random-effects model using an adaptive grid approximation over \u03C4 (100\u2013300 points, scaled to k). Prior on \u03BC: N(\u03BC\u2080, \u03C3_\u03BC\xB2); prior on \u03C4: HalfNormal(\u03C3_\u03C4). Because the prior on \u03BC is conjugate given \u03C4, the marginal posterior of \u03BC is an analytic mixture of normals \u2014 no MCMC required. Outputs: posterior mean and 95% credible interval for \u03BC and \u03C4; Bayes Factor BF\u2081\u2080 (Savage-Dickey ratio, H\u2081: \u03BC\u22600 vs H\u2080: \u03BC=0) with Jeffreys-scale interpretation; posterior density plots. Defaults: \u03BC\u2080 = 0, \u03C3_\u03BC = 1, \u03C3_\u03C4 = 0.5. All three are adjustable in the Bayesian Meta-Analysis section of the Results tab. With diffuse priors (\u03C3_\u03BC, \u03C3_\u03C4 large) the posterior mean of \u03BC approaches the REML random-effects estimate."
+          body: "Fits a conjugate normal-normal random-effects model using an numerical integration over \u03C4, in a range adapted to the data. Prior on \u03BC: N(\u03BC\u2080, \u03C3_\u03BC\xB2); prior on \u03C4: HalfNormal(\u03C3_\u03C4). Because the prior on \u03BC is conjugate given \u03C4, the marginal posterior of \u03BC is an analytic mixture of normals \u2014 no MCMC required. Outputs: posterior mean and 95% credible interval for \u03BC and \u03C4; Bayes Factor BF\u2081\u2080 (ratio of marginal likelihoods, H\u2081: \u03BC\u22600 vs H\u2080: \u03BC=0) with Jeffreys-scale interpretation; posterior density plots. Defaults: \u03BC\u2080 = 0, \u03C3_\u03BC = 1, \u03C3_\u03C4 = 0.5. All three are adjustable in the Bayesian Meta-Analysis section of the Results tab. With diffuse priors (\u03C3_\u03BC, \u03C3_\u03C4 large) the posterior mean of \u03BC approaches the REML random-effects estimate."
         },
         // ------------------------------------------------------------------ //
         // Multivariate meta-analysis                                           //
@@ -15968,18 +16007,18 @@ model (intercept only, design matrix <strong>X</strong> = <strong>1</strong><sub
       g<sub>c</sub> = \u03A3<sub>i\u2208c</sub> w<sub>i</sub> \xEA<sub>i</sub>.</li>
   <li>Meat: B = \u03A3<sub>c</sub> g<sub>c</sub>\xB2.</li>
   <li>Robust variance: V<sub>rob</sub> = B / W\xB2, where W = \u03A3w<sub>i</sub>.</li>
-  <li>Apply the CR1 small-sample correction: multiply by C / (C \u2212 1).</li>
+  <li>Apply the small-sample correction: multiply by C / (C \u2212 1).</li>
 </ol>
 <p>For meta-regression with a <em>p</em>-column design matrix, the formula
 generalises to V<sub>rob</sub> = (X\u2032WX)<sup>\u22121</sup> B (X\u2032WX)<sup>\u22121</sup>
 with g<sub>c</sub> a <em>p</em>-vector and B = \u03A3<sub>c</sub> g<sub>c</sub> g<sub>c</sub>\u2032,
-multiplied by the CR1 factor C / (C \u2212 p).</p>
+multiplied by C / (C \u2212 p), as in metafor's <code>robust()</code>. The CR1 estimator of
+<code>clubSandwich</code> uses C / (C \u2212 1) instead, so it is slightly smaller when p &gt; 1.</p>
 
 <h4>Confidence intervals and degrees of freedom</h4>
-<p>When the number of clusters C is small the t-distribution is used for the
-robust CI with df = C \u2212 p degrees of freedom (p = 1 for the pooled estimate,
-p = number of regression coefficients for meta-regression). For C \u2265 30 the
-standard normal critical value is used instead.</p>
+<p>The robust CI and p-value use a t-distribution with C \u2212 p degrees of freedom
+(p = 1 for the pooled estimate, p = number of regression coefficients for
+meta-regression).</p>
 <p><strong>Recommendation:</strong> prefer at least C \u2265 10 clusters. With
 fewer clusters the t-correction may still under-cover; consider a sensitivity
 analysis using Satterthwaite-corrected df from the
@@ -16224,10 +16263,12 @@ Simulations consistently show better nominal coverage than the Normal CI
 for small k.</p>
 <p><strong>Diagnostic:</strong> When KH is active, the model-fit line in the
 meta-regression panel displays <em>s\xB2</em>, the KH variance-inflation factor
-(s\xB2 = max(1, RSS<sub>RE</sub> / df<sub>E</sub>)). Values substantially above 1
+(s\xB2 = RSS<sub>RE</sub> / df<sub>E</sub>). Values substantially above 1
 indicate that observed residual variability exceeds what is expected under the
-fitted model, justifying the wider KH intervals. Values at or near 1 mean the
-KH and Normal CIs will be similar.</p>`,
+fitted model. Values below 1, which are common when \u03C4\xB2 is estimated as 0, make the
+standard errors smaller than those of the Normal CI. As in metafor's
+<code>test = "knha"</code>, s\xB2 is not raised to 1; compare with the Normal CI
+if s\xB2 is well below 1.</p>`,
               citations: [
                 "Knapp, G., & Hartung, J. (2003). Improved tests for a random effects meta-regression with a single covariate. <em>Statistics in Medicine, 22</em>(17), 2693\u20132710.",
                 "IntHout, J., Ioannidis, J. P. A., & Borm, G. F. (2014). The Hartung-Knapp-Sidik-Jonkman method for random effects meta-analysis is straightforward and considerably outperforms the standard DerSimonian-Laird method. <em>BMC Medical Research Methodology, 14</em>, 25."
@@ -16327,19 +16368,23 @@ then runs OLS regression:</p>
 Requires raw 2\xD72 cell counts.</p>
 
 <h4>Peters' test (Peters et al., 2006)</h4>
-<p>WLS regression of y\u1D62 on 1/N (inverse total sample size) with weights 1/v\u1D62:</p>
+<p>WLS regression of y\u1D62 on 1/N (inverse total sample size). For 2\xD72 tables the weights are
+S\xB7F/N, with S events and F non-events in both groups together; for other effect types they are 1/v\u1D62:</p>
 <p style="margin-left:1em"><code>y\u1D62 = \u03B1 + \u03B2\xB7(1/N<sub>i</sub>) + \u03B5<sub>i</sub></code></p>
-<p>H\u2080: \u03B1 = 0. Works with any effect type where N is available
+<p>H\u2080: \u03B2 = 0: the slope is tested, because small-study effects make the effect depend on
+sample size. The intercept \u03B1 estimates the effect in a very large study, so it differs from 0 whenever
+there is a real effect. Works with any effect type where N is available
 (from a+b+c+d, n1+n2, or n). Preferred over Egger for OR and RR because
 1/N is less correlated with y\u1D62 than 1/SE.</p>
 
 <h4>Deeks' test (Deeks et al., 2005)</h4>
 <p>Funnel-asymmetry test specifically for diagnostic accuracy (DOR) studies.
-Uses the effective sample size ESS<sub>i</sub> = 2(a+c)(b+d)/N as the precision
+Uses the effective sample size ESS<sub>i</sub> = 4(a+c)(b+d)/N as the precision
 surrogate, then runs weighted regression:</p>
 <p style="margin-left:1em"><code>log(DOR<sub>i</sub>) = \u03B1 + \u03B2\xB7(1/\u221AESS<sub>i</sub>) + \u03B5<sub>i</sub></code></p>
-<p>with weights ESS<sub>i</sub>. H\u2080: \u03B1 = 0. Requires all 2\xD72 cells > 0
-(zero cells make log DOR undefined). Not appropriate for therapeutic OR/RR.</p>
+<p>with weights ESS<sub>i</sub>. H\u2080: \u03B2 = 0: the slope is tested, and \u03B1 estimates the
+log DOR of a very large study. If any study has a zero cell, 0.5 is added to all cells
+of all studies to calculate the DOR, as in the paper. Not appropriate for therapeutic OR/RR.</p>
 
 <h4>R\xFCcker's test (R\xFCcker et al., 2008)</h4>
 <p>Arcsine-based Egger variant. Applies the variance-stabilising arcsine
@@ -16351,23 +16396,26 @@ transformation to risk proportions, then runs OLS regression:</p>
 </p>
 <p>H\u2080: \u03B1 = 0. Has better-controlled Type I error than Egger for binary outcomes
 because the arcsine risk difference and its SE depend on different aspects
-of the data than the log-OR. Requires raw 2\xD72 counts.</p>
+of the data than the log-OR. Requires raw 2\xD72 counts. Trials without events are included. This is the paper's
+\u201CAS-Egger\u201D test; its authors prefer a variant with a \u03C4\xB2 term when effects vary between studies, which this app does not have.</p>
 
 <h4>Choosing a test</h4>
 <ul>
   <li><strong>Therapeutic OR/RR studies:</strong> Harbord or Peters (both outperform Egger)</li>
   <li><strong>Diagnostic accuracy (DOR) studies:</strong> Deeks</li>
   <li><strong>General binary outcome, any scale:</strong> R\xFCcker</li>
+  <li><strong>Cohort studies with very unequal groups:</strong> Egger, if effects are modest and events many; not Harbord</li>
   <li><strong>Non-binary effect types:</strong> Egger or FAT-PET</li>
 </ul>
+<p>With considerable heterogeneity none of these tests works well: they find asymmetry too often. Look for the reasons
+the results differ instead (Harbord et al., 2006).</p>
 <p>All tests require k \u2265 3 valid studies with the necessary cell or sample-size
-data. The intercept p-value is the primary result; the slope estimates the
-underlying effect size under the null of no bias.</p>`,
+data. Harbord's and R\xFCcker's tests are on the intercept, Peters' and Deeks' on the slope.</p>`,
               citations: [
                 "Harbord, R. M., Egger, M., & Sterne, J. A. C. (2006). A modified test for small-study effects in meta-analyses of controlled trials with binary endpoints. <em>Statistics in Medicine, 25</em>(20), 3443\u20133457.",
                 "Peters, J. L., Sutton, A. J., Jones, D. R., Abrams, K. R., & Rushton, L. (2006). Comparison of two methods to detect publication bias in meta-analysis. <em>JAMA, 295</em>(6), 676\u2013680.",
                 "Deeks, J. J., Macaskill, P., & Irwig, L. (2005). The performance of tests of publication bias and other sample size effects in systematic reviews of diagnostic test accuracy was assessed. <em>Journal of Clinical Epidemiology, 58</em>(9), 882\u2013893.",
-                "R\xFCcker, G., Schwarzer, G., & Carpenter, J. (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. <em>Statistics in Medicine, 27</em>(19), 4450\u20134465."
+                "R\xFCcker, G., Schwarzer, G., & Carpenter, J. (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. <em>Statistics in Medicine, 27</em>(5), 746\u2013763."
               ]
             },
             {
@@ -16435,17 +16483,21 @@ Closely related to Egger's test but uses unstandardised effect sizes.</p>`,
               id: "guide-petpeese",
               title: "PET-PEESE",
               body: `<p>PET-PEESE is a two-stage bias-correction procedure. Stage 1 runs FAT-PET
-(WLS of effect on SE). If FAT is significant (p &lt; .10), Stage 2 \u2014 PEESE \u2014
-replaces the predictor with variance (v\u1D62):</p>
+(WLS of effect on SE). If PET is significant (its intercept, one-sided p &lt; .10), there is evidence of
+a real effect, and Stage 2 \u2014 PEESE \u2014 replaces the predictor with variance (v\u1D62):</p>
 <p><strong>PEESE formula:</strong><br>
 <code>y\u1D62 = \u03B3\u2080 + \u03B3\u2081\xB7v\u1D62 + \u03B5\u1D62</code> (WLS, weights = 1/v\u1D62)<br>
 The intercept \u03B3\u2080 is the bias-corrected effect at infinite precision (v\u1D62 \u2192 0).</p>
-<p>Regressing on variance rather than SE reduces over-correction in moderately
-biased literatures. When FAT is non-significant (usePeese = false), the PET
-intercept is reported instead. The funnel plot shows the FAT-PET line (orange)
-and PEESE curve (green); the active estimate is highlighted.</p>`,
+<p>When there is a real effect, PET corrects too much and PEESE is less biased. When PET is
+not significant, the PET intercept is reported instead. FAT, the test for bias, plays no part in this choice.
+The level is the one Stanley (2017) recommends. The one-sided p is half the PET p shown if PET points the same way as
+the fixed-effect estimate. The funnel plot shows the FAT-PET line (orange)
+and PEESE curve (green); the active estimate is highlighted.</p>
+<p><strong>Limits</strong> (Stanley, 2017): not reliable when I\xB2 is above 80%, when all studies are small, or with
+about 20 or fewer studies, where PET often misses a small real effect.</p>`,
               citations: [
                 "Stanley, T. D., & Doucouliagos, H. (2014). Meta-regression approximations to reduce publication selection bias. <em>Research Synthesis Methods, 5</em>(1), 60\u201378.",
+                "Stanley, T. D. (2017). Limitations of PET-PEESE and other meta-analysis methods. <em>Social Psychological and Personality Science, 8</em>(5), 581\u2013591.",
                 "Stanley, T. D. (2008). Meta-regression methods for detecting and estimating empirical effects in the presence of publication selection. <em>Oxford Bulletin of Economics and Statistics, 70</em>(1), 103\u2013127."
               ]
             },
@@ -16514,8 +16566,8 @@ model's estimate instead, so its result differs.</p>`,
             {
               id: "guide-waap-wls",
               title: "WAAP-WLS",
-              body: `<p>WAAP-WLS (Weighted Average of Adequately Powered studies; Stanley &amp;
-Doucouliagos 2015) is a publication-bias\u2013corrected point estimate that
+              body: `<p>WAAP-WLS (Weighted Average of Adequately Powered studies; Stanley,
+Doucouliagos &amp; Ioannidis 2017) is a publication-bias\u2013corrected point estimate that
 restricts pooling to studies with sufficient statistical power.</p>
 
 <h4>Algorithm</h4>
@@ -16528,31 +16580,37 @@ restricts pooling to studies with sufficient statistical power.</p>
     <code>power\u1D62 = \u03A6(|\u03B8\u0302<sub>WLS</sub>|/SE\u1D62 \u2212 1.96) + \u03A6(\u22121.96 \u2212 |\u03B8\u0302<sub>WLS</sub>|/SE\u1D62)</code>
   </p>
   Studies with power \u2265 80% are <em>adequately powered</em>.</li>
-  <li><strong>WAAP:</strong> run WLS on the adequately powered subset. If no
-  study clears 80%, fall back to the full WLS estimate (all studies).</li>
+  <li><strong>WAAP:</strong> run WLS on the adequately powered subset. If fewer than
+  two studies clear 80%, use all studies.</li>
 </ol>
+<p>Both steps use <em>unrestricted</em> weighted least squares: the estimate is the
+inverse-variance mean, and its standard error is multiplied by \u221A(Q / (k \u2212 1)), so it
+grows (or shrinks) with the observed spread of the effects. A fixed-effect standard error
+would ignore heterogeneity and give intervals that are much too narrow.</p>
 
 <h4>Displayed values</h4>
 <ul>
-  <li><strong>Estimate [95% CI]:</strong> the WAAP point estimate and
-  Wald interval. When fallback applies, this equals the FE estimate.</li>
+  <li><strong>Estimate and CI:</strong> the WAAP point estimate and its interval from a
+  t-distribution with one degree of freedom fewer than the number of studies used. When fallback
+  applies, the estimate equals the FE estimate, but the interval is different.</li>
   <li><strong>k<sub>adequate</sub>:</strong> number of studies retained after
   the power filter. Shown as a fraction of k (e.g. "4/13").</li>
-  <li><strong>(fallback)</strong> label appears when kAdequate = 0.</li>
+  <li><strong>(fallback)</strong> label appears when k<sub>adequate</sub> is 0 or 1.</li>
 </ul>
 
 <h4>Interpretation</h4>
 <p>A WAAP estimate close to zero while the RE estimate is large suggests
 publication bias is inflating the pooled effect: the high-power studies
 (which are harder to suppress) support a weaker effect. When kAdequate is
-small (1\u20132 studies), the WAAP interval will be wide.</p>
+2, the interval has only one degree of freedom and will be very wide.</p>
 <p>Limitation: the power screen uses the WLS estimate itself as the
 hypothesised effect \u2014 a circular dependency that may over-select studies
 in the presence of heterogeneity. WAAP-WLS works best for a fixed true
 effect with publication bias driven by significance thresholds.</p>
-<p>Verified against independent R implementation (generate.R block WAAP-1/2).</p>`,
+<p>Checked against R's <code>lm()</code> on the studies selected.</p>`,
               citations: [
-                "Stanley, T. D., & Doucouliagos, H. (2015). Neither fixed nor random: Weighted least squares meta-regression. <em>Research Synthesis Methods, 6</em>(1), 67\u201387."
+                "Stanley, T. D., Doucouliagos, H., & Ioannidis, J. P. A. (2017). Finding the power to reduce publication bias. <em>Statistics in Medicine, 36</em>(10), 1580\u20131598.",
+                "Stanley, T. D., & Doucouliagos, H. (2017). Neither fixed nor random: Weighted least squares meta-regression. <em>Research Synthesis Methods, 8</em>(1), 19\u201342."
               ]
             },
             {
@@ -16639,7 +16697,8 @@ half p-curve (p &lt; .025), combining studies with Stouffer's method:</p>
 <p>The half p-curve ignores results just below .05, so it is less easily fooled by
 p-hacking. The binomial tests compare the share of p-values below .025 with the share
 expected with no effect (50%) and at 33% power.</p>
-<p><strong>Verdict</strong> (rule of Simonsohn, Simmons &amp; Nelson, 2015):</p>
+<p><strong>Verdict</strong> (the first rule is from Simonsohn, Simmons &amp; Nelson, 2015, the second from the authors'
+p-curve app, version 4):</p>
 <ul>
   <li><strong>Evidential value</strong> \u2014 right-skew test p &lt; .05 for the half curve, or
   p &lt; .10 for both the half and the full curve. With no true effect this happens in about
@@ -16688,7 +16747,7 @@ a good choice.</p>
 <p><strong>Comparison with p-curve:</strong> Both use only significant studies. P-uniform also
 gives a corrected estimate and CI; p-curve only tests for evidential value.</p>
 <p><strong>Limitations:</strong> It assumes one common true effect: with substantial heterogeneity
-it overestimates the average effect. It also assumes that all significant results are equally
+(I\xB2 of 50% or more; van Aert et al., 2016) it overestimates the average effect. It also assumes that all significant results are equally
 likely to be published. Tests are flagged only with at least 3 significant studies. P-uniform* is
 a different, later method that also uses non-significant studies; it is not available here.</p>`,
               citations: [
@@ -16968,6 +17027,9 @@ Carlo error) for the null hypothesis that there is no relationship between the
 moderator and the true effects \u2014 regardless of sample size. A significant result
 (p < 0.05) means the observed Q<sub>M</sub> is unusually large relative to what
 would arise by chance under the null.</p>
+<p>The permuted statistics are computed with the CI method of the analysis: F-statistics with the
+Knapp-Hartung factor of each permuted fit for Knapp-Hartung, F-statistics for t, and
+\u03C7\xB2-statistics otherwise.</p>
 <p><strong>Limitations:</strong></p>
 <ul>
   <li>Permuting moderator assignments assumes studies are exchangeable under the
@@ -17158,7 +17220,11 @@ the effect size but also its variability?"</p>
 \u03B2\u0302(\u03B3) = (X\u2032W(\u03B3)X)\u207B\xB9 X\u2032W(\u03B3)y, where W(\u03B3) = diag(1/\u03C3\u1D62\xB2). The profile
 log-likelihood over \u03B3 alone is then maximized by BFGS. Standard errors for
 \u03B3 come from the numerical Hessian of the profile log-likelihood; SEs for \u03B2
-come from (X\u2032\u0174\u03B2\u0302X)\u207B\xB9.</p>
+come from (X\u2032\u0174X)\u207B\xB9. Scale moderators are standardised during the search, so their units do not matter,
+and the search starts from several points because the likelihood can have more than one maximum.</p>
+<p><strong>Tests:</strong> z and \u03C7\xB2 with the Normal CI method. With t and Knapp-Hartung, t and F with
+k \u2212 p degrees of freedom for location and k \u2212 q for scale coefficients; Knapp-Hartung also rescales the
+SEs of \u03B2. As in metafor.</p>
 
 <p><strong>Special cases:</strong></p>
 <ul>
@@ -17202,11 +17268,12 @@ variance, even if it explains mean effects (a significant \u03B2).</p>
 <ul>
   <li>The LS model uses ML (not REML) \u2014 comparable to metafor's <code>rma.ls()</code>.</li>
   <li>Scale coefficients can be poorly identified with small k; inspect SEs and
-  check convergence before interpreting \u03B3.</li>
+  check convergence before interpreting \u03B3. If \u03C4\xB2 is estimated as 0 for some or all studies, \u03B3 has no
+  finite estimate; the app then shows a warning and no SEs for \u03B3.</li>
   <li>Removing all scale moderators restores the standard meta-regression fit.</li>
 </ul>`,
               citations: [
-                "Viechtbauer, W. (2021). Location-scale models for meta-analytic data. <em>Research Synthesis Methods, 12</em>(5), 567\u2013583.",
+                "Viechtbauer, W., & L\xF3pez-L\xF3pez, J. A. (2022). Location-scale models for meta-analysis. <em>Research Synthesis Methods, 13</em>(6), 697\u2013715.",
                 "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1\u201348."
               ]
             },
@@ -17383,10 +17450,10 @@ then comparing the leave-one-out result to the full-dataset result.</p>
 <ul>
   <li><strong>RE (loo)</strong> \u2014 pooled estimate when the study is omitted.
   Large deviations flag studies that anchor the conclusion.</li>
-  <li><strong>Standardised residual</strong> \u2014 (y\u1D62 \u2212 \u03BC\u0302) / \u221A(v\u1D62 + \u03C4\xB2).
+  <li><strong>Standardised residual</strong> \u2014 (y\u1D62 \u2212 \u03BC\u0302) / \u221A((v\u1D62 + \u03C4\xB2)(1 \u2212 h\u1D62)).
   Values with |r| &gt; 2 are flagged as potential outliers.</li>
   <li><strong>DFBETA</strong> \u2014 standardised change in the RE estimate on
-  study removal: (\u03BC\u0302_full \u2212 \u03BC\u0302_loo) / SE_loo. |DFBETA| &gt; 1 flags
+  study removal: (\u03BC\u0302_full \u2212 \u03BC\u0302_loo) / \u221A(1 / \u03A3\u2C7C 1/(v\u2C7C + \u03C4\xB2_loo)), with the sum over all k studies. |DFBETA| &gt; 1 flags
   disproportionate influence on the point estimate.</li>
   <li><strong>Hat value</strong> \u2014 h<sub>i</sub> = w<sub>i</sub> / \u03A3w<sub>j</sub>,
   the fraction of total RE weight held by the study. h<sub>i</sub> &gt; 2/k
@@ -17404,7 +17471,10 @@ Studies in the upper-right region are simultaneously high-leverage and
 high-influence \u2014 the clearest candidates for sensitivity analysis.</p>
 <p><strong>Baujat plot:</strong> See the separate Baujat entry for a
 complementary visualisation of heterogeneity contribution vs. overall
-influence.</p>`,
+influence.</p>
+<p>All values equal those of metafor's <code>influence()</code> and <code>rstandard()</code>. With the
+Knapp-Hartung method, the variances in DFBETA, DFFITS, Cook's distance and the covariance ratio include
+the Knapp-Hartung factor of the model concerned.</p>`,
               citations: [
                 "Viechtbauer, W., & Cheung, M. W.-L. (2010). Outlier and influence diagnostics for meta-analysis. <em>Research Synthesis Methods, 1</em>(2), 112\u2013125.",
                 "Cook, R. D. (1977). Detection of influential observation in linear regression. <em>Technometrics, 19</em>(1), 15\u201318."
@@ -17435,8 +17505,7 @@ The LOO \u03C4\xB2 is re-estimated without study <em>i</em>.</p>
 covRatio<sub>i</sub> &gt; (1 + p/k)<sup>p</sup> = 1 + 1/k for p = 1</p>
 <p>Note that covRatio differs from Cook's D and DFFITS: it measures changes in the
 <em>precision</em> of the estimate rather than its location.</p>
-<p>Formula cross-validated against <code>metafor::influence.rma.uni()</code>
-version 4.8-0 (BCG dataset, DL method; all 13 studies match to \u2264 1.78 \xD7 10\u207B\xB9\u2075).</p>`,
+<p>Checked against metafor's <code>influence()</code>.</p>`,
               citations: [
                 "Viechtbauer, W., & Cheung, M. W.-L. (2010). Outlier and influence diagnostics for meta-analysis. <em>Research Synthesis Methods, 1</em>(2), 112\u2013125.",
                 "Belsley, D. A., Kuh, E., & Welsch, R. E. (1980). <em>Regression Diagnostics: Identifying Influential Data and Sources of Collinearity</em>. Wiley."
@@ -17456,8 +17525,8 @@ The denominator is the leave-one-out standard error of the fitted value,
 so DFFITS is on the same scale as a standard normal deviate.</p>
 <p><strong>Relationship to other diagnostics:</strong></p>
 <ul>
-  <li><strong>DFBETA</strong> divides by SE<sub>loo</sub> (precision of the LOO
-  estimate) \u2014 sensitive to changes in the pooled estimate.</li>
+  <li><strong>DFBETA</strong> divides by the standard error of the pooled estimate at the
+  LOO \u03C4\xB2 \u2014 sensitive to changes in the pooled estimate.</li>
   <li><strong>DFFITS</strong> divides by the LOO SE of the <em>fitted value</em>,
   incorporating leverage \u2014 more sensitive to high-leverage studies.</li>
   <li><strong>Cook's D</strong> uses the full-model variance and is not
@@ -17467,8 +17536,7 @@ so DFFITS is on the same scale as a standard normal deviate.</p>
 |DFFITS<sub>i</sub>| &gt; 3 \xB7 \u221A(1 / (k \u2212 1))</p>
 <p>This equals the regression threshold 3\u221A(p / (k \u2212 p)) with p = 1
 (intercept-only model). For k = 13 this is \u2248 0.87; for k = 5 it is \u2248 1.50.</p>
-<p>Formula cross-validated against <code>metafor::influence.rma.uni()</code>
-version 4.8-0 (BCG dataset, DL method; all 13 studies match to \u2264 3 \xD7 10\u207B\xB9\u2077).</p>`,
+<p>Checked against metafor's <code>influence()</code>.</p>`,
               citations: [
                 "Viechtbauer, W., & Cheung, M. W.-L. (2010). Outlier and influence diagnostics for meta-analysis. <em>Research Synthesis Methods, 1</em>(2), 112\u2013125.",
                 "Belsley, D. A., Kuh, E., & Welsch, R. E. (1980). <em>Regression Diagnostics: Identifying Influential Data and Sources of Collinearity</em>. Wiley."
@@ -17517,8 +17585,8 @@ distribution \u2014 the key distributional assumption of the RE model.</p>
 
 <h4>Standardised residuals</h4>
 <p>For each study <em>i</em>:</p>
-<pre>  z\u1D62 = (y\u1D62 \u2212 \u03BC\u0302_RE) / \u221A(v\u1D62 + \u03C4\xB2)</pre>
-<p>Under the RE model, these should be approximately i.i.d. N(0, 1) if the
+<pre>  z\u1D62 = (y\u1D62 \u2212 \u03BC\u0302_RE) / \u221A((v\u1D62 + \u03C4\xB2)(1 \u2212 h\u1D62))</pre>
+<p>where h\u1D62 is the study's share of the total weight; 1 \u2212 h\u1D62 allows for the study's own effect on \u03BC\u0302. Under the RE model, these should be approximately i.i.d. N(0, 1) if the
 model is correctly specified. The same residuals are reported in the Influence
 diagnostics table.</p>
 
@@ -17555,8 +17623,7 @@ can look non-linear; interpret with caution and focus on gross departures.</p>
 <h4>Verification</h4>
 <p>Equivalent to <code>qqnorm(rstandard(res))</code> in metafor, where
 <code>res = rma(yi, vi, method = "REML")</code>. The standardised residuals
-match <code>rstandard.rma.uni()</code> to floating-point precision (verified
-in INFLUENCE_BENCHMARKS).</p>`,
+equal those of <code>rstandard()</code>.</p>`,
               citations: [
                 "Viechtbauer, W., & Cheung, M. W.-L. (2010). Outlier and influence diagnostics for meta-analysis. <em>Research Synthesis Methods, 1</em>(2), 112\u2013125.",
                 "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1\u201348.",
@@ -17838,11 +17905,13 @@ normal-normal random-effects model</strong>:</p>
   <li>Prior on \u03BC: N(\u03BC\u2080, \u03C3<sub>\u03BC</sub>\xB2) \u2014 conjugate, centred on <em>\u03BC\u2080</em></li>
   <li>Prior on \u03C4: HalfNormal(\u03C3<sub>\u03C4</sub>) \u2014 weakly informative, keeps \u03C4 \u2265 0</li>
 </ul>
-<p><strong>Grid approximation:</strong> Because the prior on \u03BC is conjugate
+<p><strong>Computation:</strong> Because the prior on \u03BC is conjugate
 given \u03C4, the posterior of \u03BC|\u03C4 is analytic \u2014 a normal distribution with
-mean m(\u03C4) and variance V(\u03C4) obtainable in closed form. Only a 1-D grid over
-\u03C4 (300 points) is required. Each grid weight is proportional to the marginal
-likelihood p(y|\u03C4) multiplied by the half-normal prior on \u03C4.</p>
+mean m(\u03C4) and variance V(\u03C4) obtainable in closed form. Only \u03C4 has to be integrated
+numerically. Each value of \u03C4 has a weight proportional to the marginal
+likelihood p(y|\u03C4) multiplied by the half-normal prior on \u03C4. The app first finds the range of \u03C4 that
+matters for these data, however small or large, and then uses Simpson's rule on 401 points in it.
+Results agree with the R package <code>bayesmeta</code>.</p>
 <p>The marginal posterior of \u03BC is then a mixture of normals,
 \u03A3<sub>g</sub> w<sub>g</sub> N(\u03BC; m<sub>g</sub>, V<sub>g</sub>), giving
 smooth posterior summaries without MCMC.</p>
@@ -17857,10 +17926,11 @@ smooth posterior summaries without MCMC.</p>
 </ul>
 <p><strong>Bayes Factor BF<sub>10</sub>:</strong> The Bayes Factor quantifies
 evidence for H<sub>1</sub> (\u03BC \u2260 0) relative to H<sub>0</sub> (\u03BC = 0)
-without requiring a significance threshold. Computed via the
-<strong>Savage-Dickey density ratio</strong>:</p>
-<p style="text-align:center">BF<sub>10</sub> = p(\u03BC=0 | H<sub>1</sub>) / p(\u03BC=0 | y, H<sub>1</sub>)
-= prior density at 0 / posterior density at 0</p>
+without requiring a significance threshold. It is the ratio of the
+marginal likelihoods, the probability of the data averaged over each model's prior:</p>
+<p style="text-align:center">BF<sub>10</sub> = p(y | H<sub>1</sub>) / p(y | H<sub>0</sub>)</p>
+<p>The prior on \u03C4 is the same in both models. This equals the Savage-Dickey density ratio, the prior
+density of \u03BC at 0 divided by its posterior density at 0, but stays accurate for very strong evidence.</p>
 <p>Jeffreys (1961) interpretation scale:</p>
 <table border="1" style="border-collapse:collapse;font-size:0.9em;margin:4px 0">
   <tr><th style="padding:2px 6px">BF<sub>10</sub></th><th style="padding:2px 6px">Evidence for H<sub>1</sub></th></tr>
@@ -18080,7 +18150,9 @@ required when comparing models with different fixed-effect structures (e.g. via 
 <p><strong>\u03A8 structures:</strong></p>
 <ul>
   <li><strong>CS (Compound Symmetric):</strong> \u03A8 = \u03C4\xB2[(1\u2212\u03C1)I + \u03C111\u02B9]. All outcomes share
-    a common variance \u03C4\xB2 and a common between-study correlation \u03C1. Two parameters. The
+    a common variance \u03C4\xB2 and a common between-study correlation \u03C1. Two parameters. \u03C1 is at least
+    \u22121/(P \u2212 1), because \u03A8 is not a covariance matrix below that; metafor allows lower values, so results
+    can differ when the estimate is at this limit. The
     most parsimonious and numerically stable choice; recommended when the number of studies
     is small relative to the number of outcomes.</li>
   <li><strong>Diagonal (Diag):</strong> \u03A8 = diag(\u03C4\xB2\u2081, \u2026, \u03C4\xB2\u209A). Separate variances per
@@ -18098,7 +18170,7 @@ estimated as</p>
 <p>where \u03C1 is an assumed within-study correlation (typically obtained from the
 literature or a sensitivity range) and v_j, v_k are the sampling variances. This is
 the constant-\u03C1 approximation implemented by metafor's <code>vcalc()</code> function
-(Viechtbauer et al., 2021).</p>
+(Viechtbauer, 2010).</p>
 
 <p><strong>Fixed effects (\u03B2):</strong> The pooled effect for each outcome is estimated by
 generalised least squares: \u03B2\u0302 = (X\u02B9\u03A9\u207B\xB9X)\u207B\xB9 X\u02B9\u03A9\u207B\xB9y, with standard errors from the
@@ -18119,7 +18191,11 @@ common slopes (one \u03B2 per moderator, shared across all outcomes) or separate
     Higgins' I\xB2 to the multivariate setting (Cheung, 2014).</li>
   <li><strong>Q<sub>M</sub></strong> \u2014 omnibus Wald test of \u03B2 = 0; \u03C7\xB2(q) where q is the
     number of fixed-effect parameters. Shown only when moderators are present.</li>
+  <li><strong>AIC, BIC, AICc</strong> \u2014 count the fixed effects and the parameters of \u03A8, as in metafor. With
+    REML they can only be compared between models with the same fixed effects. A correlation between two outcomes
+    that no study reports together cannot be estimated; it is shown as \u2014 and not counted.</li>
 </ul>
+<p>The likelihood can have several maxima, so the search starts from several values of \u03A8 and keeps the best.</p>
 
 <p><strong>CI method:</strong> The CI dropdown in the settings strip controls how
 confidence intervals and p-values are computed for the pooled effects.</p>
@@ -21036,7 +21112,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             },
             failSafe: { rosenthal: 607, orwin: 44 },
             harbord: { intercept: -2.093, interceptP: 0.235 },
-            peters: { intercept: -0.35727, interceptP: 0.045 },
+            peters: { intercept: -0.4293, slope: -563.6882, slopeP: 0.2003 },
             trimFill: {
               L0: { k0: 0, adjustedRE: -0.747 },
               R0: { k0: 0, adjustedRE: -0.747 },
@@ -21047,7 +21123,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             hc: { beta: -0.4361, tau2: 0.3663, t0: 0.3252, ciLb: -1.191, ciUb: 0.3187 },
             // waapWls(): verified via generate.R block WAAP-1
             // kAdequate=4 (Hart, Stein, TPT Madras, Comstock 1974); power≥80% vs wlsEst=−0.4361
-            waap: { wlsEstimate: -0.4361, kAdequate: 4, estimate: -0.40167, se: 0.0457, z: -8.7964, p: 0, ci: [-0.491, -0.3119], fallback: false }
+            waap: { wlsEstimate: -0.43613908, kAdequate: 4, estimate: -0.40167209, se: 0.299471, t: -1.34127206, p: 0.2723343, ci: [-1.35472247, 0.5513783], fallback: false }
           },
           citation: "Colditz et al. (1994) JAMA 271:698\u2013702. dat.bcg in metafor. Expected values derived analytically (_derive_pubias.py)."
         },
@@ -21080,7 +21156,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             egger: { intercept: 1.91667, slope: -0.28571, se: 0.504, t: 3.804, df: 4, p: 0.019 },
             fatPet: { intercept: -0.286, interceptP: 0.092, slope: 1.917, slopeP: 0.019 },
             petPeese: {
-              usePeese: true,
+              usePeese: false,
+              // PET is negative, the fixed-effect estimate positive: no evidence of an effect
               fat: { intercept: -0.286, interceptP: 0.092, slope: 1.917, slopeP: 0.019 },
               peese: { intercept: -0.017, interceptP: 0.819, slope: 2.439, slopeP: 0.014 }
             },
@@ -21089,7 +21166,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             hc: { beta: 0.1436, tau2: 0.0278, t0: 1.6528, ciLb: -0.176, ciUb: 0.4633 },
             // waapWls(): verified via generate.R block WAAP-2
             // kAdequate=0 (all studies underpowered vs wlsEst=0.1436) → fallback to full WLS
-            waap: { wlsEstimate: 0.1436, kAdequate: 0, estimate: 0.1436, se: 0.1047, z: 1.371, p: 0.17, ci: [-0.0617, 0.3489], fallback: true }
+            waap: { wlsEstimate: 0.14361905, kAdequate: 0, estimate: 0.14361905, se: 0.12115496, t: 1.1854162, p: 0.28911531, ci: [-0.16781968, 0.45505778], fallback: true }
           },
           citation: "Synthetic. Designed to produce a clearly significant Egger test (p=0.019). Verified against eggerTest() and petPeeseTest() to floating-point precision."
         },
@@ -21117,7 +21194,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { a: 80, b: 20, c: 60, d: 140 }
           ],
           tests: {
-            deeks: { intercept: 2.8191, interceptP: 0.0565, slope: -10.6242, slopeP: 0.2206, df: 2 }
+            deeks: { intercept: 2.8191, interceptP: 0.0565, slope: -15.0249, slopeP: 0.2206, df: 2 }
           },
           citation: "Synthetic 2\xD72 tables, R-verified (base R lm(), generate.R block DEEKS-1). Deeks: WLS of log(DOR) on 1/sqrt(ESS) with weights ESS."
         },
@@ -21125,7 +21202,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         // Synthetic 2×2 tables — Rücker test (k=4)
         // Source: synthetic data with spread 1/se precision values.
         //
-        // Rücker (2008, Stat Med 27:4450-4465):
+        // Rücker (2008, Stat Med 27:746-763):
         //   OLS of arcsine z_i on 1/se_i (uniform weights); H₀: intercept = 0.
         //   1/se:   [3.6515, 7.3855, 12.0,  16.3299]
         //   z_stat: [0.0,    1.9985,  4.0780,  8.6142]
@@ -21209,15 +21286,15 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           expected: [
             {
               label: "Study 1",
-              RE_loo: -0.5027,
-              tau2_loo: 0.3298,
-              hat: 0.203,
-              cookD: 0.0176,
-              stdResidual: -0.2778,
-              DFBETA: -0.1045,
-              DFFITS: -0.1168,
-              covRatio: 1.6084,
-              deltaTau2: -0.0913,
+              RE_loo: -0.502682,
+              tau2_loo: 0.329838,
+              hat: 0.203001,
+              cookD: 0.017567,
+              stdResidual: -0.31112,
+              DFBETA: -0.117019,
+              DFFITS: -0.116849,
+              covRatio: 1.608449,
+              deltaTau2: -0.091299,
               outlier: false,
               influential: false,
               highLeverage: false,
@@ -21227,15 +21304,15 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             },
             {
               label: "Study 2",
-              RE_loo: -0.6244,
-              tau2_loo: 0.3283,
-              hat: 0.2096,
-              cookD: 0.1199,
-              stdResidual: 0.5639,
-              DFBETA: 0.2727,
-              DFFITS: 0.3048,
-              covRatio: 1.6128,
-              deltaTau2: -0.0898,
+              RE_loo: -0.62444,
+              tau2_loo: 0.328308,
+              hat: 0.20958,
+              cookD: 0.119906,
+              stdResidual: 0.634303,
+              DFBETA: 0.306288,
+              DFFITS: 0.304765,
+              covRatio: 1.612799,
+              deltaTau2: -0.089769,
               outlier: false,
               influential: false,
               highLeverage: false,
@@ -21245,15 +21322,15 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             },
             {
               label: "Study 3",
-              RE_loo: -0.3679,
-              tau2_loo: 0.1542,
-              hat: 0.1863,
-              cookD: 0.439,
-              stdResidual: -1.2159,
-              DFBETA: -0.6975,
-              DFFITS: -0.7615,
-              covRatio: 0.9023,
-              deltaTau2: 0.0843,
+              RE_loo: -0.367893,
+              tau2_loo: 0.154204,
+              hat: 0.186291,
+              cookD: 0.439041,
+              stdResidual: -1.347949,
+              DFBETA: -0.771111,
+              DFFITS: -0.761543,
+              covRatio: 0.902311,
+              deltaTau2: 0.084335,
               outlier: false,
               influential: false,
               highLeverage: false,
@@ -21263,15 +21340,15 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             },
             {
               label: "Study 4",
-              RE_loo: -0.7251,
-              tau2_loo: 0.0958,
-              hat: 0.2096,
-              cookD: 0.5507,
-              stdResidual: 1.3674,
-              DFBETA: 0.8799,
-              DFFITS: 1.0122,
-              covRatio: 0.7114,
-              deltaTau2: 0.1427,
+              RE_loo: -0.725098,
+              tau2_loo: 0.095846,
+              hat: 0.20958,
+              cookD: 0.550728,
+              stdResidual: 1.538015,
+              DFBETA: 0.994443,
+              DFFITS: 1.01221,
+              covRatio: 0.711364,
+              deltaTau2: 0.142693,
               outlier: false,
               influential: false,
               highLeverage: false,
@@ -21281,15 +21358,15 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             },
             {
               label: "Study 5",
-              RE_loo: -0.4658,
-              tau2_loo: 0.2881,
-              hat: 0.1915,
-              cookD: 0.077,
-              stdResidual: -0.5351,
-              DFBETA: -0.2322,
-              DFFITS: -0.2592,
-              covRatio: 1.4289,
-              deltaTau2: -0.0496,
+              RE_loo: -0.465803,
+              tau2_loo: 0.288095,
+              hat: 0.191547,
+              cookD: 0.077045,
+              stdResidual: -0.595138,
+              DFBETA: -0.258433,
+              DFFITS: -0.259196,
+              covRatio: 1.428891,
+              deltaTau2: -0.049556,
               outlier: false,
               influential: false,
               highLeverage: false,
@@ -21328,19 +21405,19 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             { label: "Comstock et al 1976", yi: -0.0173139482168798, vi: 0.0714046596839863 }
           ],
           expected: [
-            { label: "Aronson 1948", DFFITS: -0.0501725, highDffits: false, covRatio: 1.06258, highCovRatio: false, RE_loo: -0.7051252, tau2_loo: 0.3121715, hat: 0.0503649, cookD: 25308e-7, stdResidual: -0.2199666, DFBETA: -0.0488034, deltaTau2: -34112e-7, outlier: false, influential: false, highLeverage: false, highCookD: false },
-            { label: "Ferguson & Simes 1949", DFFITS: -0.3363976, highDffits: false, covRatio: 1.0429284, highCovRatio: false, RE_loo: -0.6545159, tau2_loo: 0.2999746, hat: 0.0634733, cookD: 0.1111881, stdResidual: -1.2280673, DFBETA: -0.3265141, deltaTau2: 87857e-7, outlier: false, influential: false, highLeverage: false, highCookD: false },
-            { label: "Rosenthal et al 1960", DFFITS: -0.1638125, highDffits: false, covRatio: 1.0455078, highCovRatio: false, RE_loo: -0.6848417, tau2_loo: 0.3085271, hat: 0.0441203, cookD: 0.0268259, stdResidual: -0.7449915, DFBETA: -0.1601819, deltaTau2: 2332e-7, outlier: false, influential: false, highLeverage: false, highCookD: false },
-            { label: "Hart & Sutherland 1977", DFFITS: -0.6291024, highDffits: false, covRatio: 0.842599, highCovRatio: true, RE_loo: -0.6186969, tau2_loo: 0.2167336, hat: 0.0971765, cookD: 0.2849892, stdResidual: -1.268666, DFBETA: -0.5815723, deltaTau2: 0.0920267, outlier: false, influential: false, highLeverage: false, highCookD: false },
-            { label: "Frimodt-Moller et al 1973", DFFITS: 0.2727445, highDffits: false, covRatio: 1.1467962, highCovRatio: true, RE_loo: -0.7640357, tau2_loo: 0.3262089, hat: 0.0887538, cookD: 0.0779954, stdResidual: 0.8276505, DFBETA: 0.2607903, deltaTau2: -0.0174486, outlier: false, influential: false, highLeverage: false, highCookD: false },
-            { label: "Stein & Aronson 1953", DFFITS: -69973e-7, highDffits: false, covRatio: 1.3202119, highCovRatio: true, RE_loo: -0.7127273, tau2_loo: 0.382919, hat: 0.1012106, cookD: 605e-7, stdResidual: -0.1281471, DFBETA: -67675e-7, deltaTau2: -0.0741588, outlier: false, influential: false, highLeverage: false, highCookD: false },
-            { label: "Vandiviere et al 1973", DFFITS: -0.3294041, highDffits: false, covRatio: 1.0408079, highCovRatio: false, RE_loo: -0.6556939, tau2_loo: 0.3005713, hat: 0.0600791, cookD: 0.1068361, stdResidual: -1.2434761, DFBETA: -0.3203862, deltaTau2: 8189e-6, outlier: false, influential: false, highLeverage: false, highCookD: false },
-            { label: "TPT Madras 1980", DFFITS: 0.5127745, highDffits: false, covRatio: 0.8324774, highCovRatio: true, RE_loo: -0.7900866, tau2_loo: 0.2108852, hat: 0.1021634, cookD: 0.180644, stdResidual: 1.2983719, DFBETA: 0.4658279, deltaTau2: 0.097875, outlier: false, influential: false, highLeverage: false, highCookD: false },
-            { label: "Coetzee & Berjak 1968", DFFITS: 0.137367, highDffits: false, covRatio: 1.1464091, highCovRatio: true, RE_loo: -0.7392634, tau2_loo: 0.3266093, hat: 0.0874842, cookD: 0.019792, stdResidual: 0.4049218, DFBETA: 0.1313937, deltaTau2: -0.017849, outlier: false, influential: false, highLeverage: false, highCookD: false },
-            { label: "Rosenthal et al 1961", DFFITS: -0.3507962, highDffits: false, covRatio: 1.0511511, highCovRatio: false, RE_loo: -0.6525852, tau2_loo: 0.2946449, hat: 0.0836825, cookD: 0.1185083, stdResidual: -1.0636685, DFBETA: -0.3357699, deltaTau2: 0.0141154, outlier: false, influential: false, highLeverage: false, highCookD: false },
-            { label: "Comstock et al 1974", DFFITS: 0.2334335, highDffits: false, covRatio: 1.3318039, highCovRatio: true, RE_loo: -0.7606942, tau2_loo: 0.3878092, hat: 0.0994753, cookD: 0.0679029, stdResidual: 0.6612752, DFBETA: 0.2258001, deltaTau2: -0.0790489, outlier: false, influential: false, highLeverage: false, highCookD: false },
-            { label: "Comstock & Webster 1969", DFFITS: 0.2566754, highDffits: false, covRatio: 1.0411904, highCovRatio: false, RE_loo: -0.7600128, tau2_loo: 0.3093804, hat: 0.037977, cookD: 0.0659308, stdResidual: 1.2647444, DFBETA: 0.2516397, deltaTau2: -6202e-7, outlier: false, influential: false, highLeverage: false, highCookD: false },
-            { label: "Comstock et al 1976", DFFITS: 0.3583792, highDffits: false, covRatio: 1.1171108, highCovRatio: true, RE_loo: -0.7789237, tau2_loo: 0.3177033, hat: 0.0840391, cookD: 0.131457, stdResidual: 1.130119, DFBETA: 0.3430392, deltaTau2: -8943e-6, outlier: false, influential: false, highLeverage: false, highCookD: false }
+            { label: "Aronson 1948", DFFITS: -0.050173, highDffits: false, covRatio: 1.06258, highCovRatio: false, RE_loo: -0.705125, tau2_loo: 0.312171, hat: 0.050365, cookD: 2531e-6, stdResidual: -0.225724, DFBETA: -0.050085, deltaTau2: -3411e-6, outlier: false, influential: false, highLeverage: false, highCookD: false },
+            { label: "Ferguson & Simes 1949", DFFITS: -0.336398, highDffits: false, covRatio: 1.042928, highCovRatio: false, RE_loo: -0.654516, tau2_loo: 0.299975, hat: 0.063473, cookD: 0.111188, stdResidual: -1.269001, DFBETA: -0.337334, deltaTau2: 8786e-6, outlier: false, influential: false, highLeverage: false, highCookD: false },
+            { label: "Rosenthal et al 1960", DFFITS: -0.163812, highDffits: false, covRatio: 1.045508, highCovRatio: false, RE_loo: -0.684842, tau2_loo: 0.308527, hat: 0.04412, cookD: 0.026826, stdResidual: -0.761991, DFBETA: -0.163836, deltaTau2: 233e-6, outlier: false, influential: false, highLeverage: false, highCookD: false },
+            { label: "Hart & Sutherland 1977", DFFITS: -0.629102, highDffits: false, covRatio: 0.842599, highCovRatio: true, RE_loo: -0.618697, tau2_loo: 0.216734, hat: 0.097176, cookD: 0.284989, stdResidual: -1.335199, DFBETA: -0.613747, deltaTau2: 0.092027, outlier: false, influential: false, highLeverage: false, highCookD: false },
+            { label: "Frimodt-Moller et al 1973", DFFITS: 0.272745, highDffits: false, covRatio: 1.146796, highCovRatio: true, RE_loo: -0.764036, tau2_loo: 0.326209, hat: 0.088754, cookD: 0.077995, stdResidual: 0.86702, DFBETA: 0.273155, deltaTau2: -0.017449, outlier: false, influential: false, highLeverage: false, highCookD: false },
+            { label: "Stein & Aronson 1953", DFFITS: -6997e-6, highDffits: false, covRatio: 1.320212, highCovRatio: true, RE_loo: -0.712727, tau2_loo: 0.382919, hat: 0.101211, cookD: 6e-5, stdResidual: -0.13517, DFBETA: -7124e-6, deltaTau2: -0.074159, outlier: false, influential: false, highLeverage: false, highCookD: false },
+            { label: "Vandiviere et al 1973", DFFITS: -0.329404, highDffits: false, covRatio: 1.040808, highCovRatio: false, RE_loo: -0.655694, tau2_loo: 0.300571, hat: 0.060079, cookD: 0.106836, stdResidual: -1.282602, DFBETA: -0.330403, deltaTau2: 8189e-6, outlier: false, influential: false, highLeverage: false, highCookD: false },
+            { label: "TPT Madras 1980", DFFITS: 0.512774, highDffits: false, covRatio: 0.832477, highCovRatio: true, RE_loo: -0.790087, tau2_loo: 0.210885, hat: 0.102163, cookD: 0.180644, stdResidual: 1.370252, DFBETA: 0.49382, deltaTau2: 0.097875, outlier: false, influential: false, highLeverage: false, highCookD: false },
+            { label: "Coetzee & Berjak 1968", DFFITS: 0.137367, highDffits: false, covRatio: 1.146409, highCovRatio: true, RE_loo: -0.739263, tau2_loo: 0.326609, hat: 0.087484, cookD: 0.019792, stdResidual: 0.423888, DFBETA: 0.137532, deltaTau2: -0.017849, outlier: false, influential: false, highLeverage: false, highCookD: false },
+            { label: "Rosenthal et al 1961", DFFITS: -0.350796, highDffits: false, covRatio: 1.051151, highCovRatio: false, RE_loo: -0.652585, tau2_loo: 0.294645, hat: 0.083683, cookD: 0.118508, stdResidual: -1.111177, DFBETA: -0.350769, deltaTau2: 0.014115, outlier: false, influential: false, highLeverage: false, highCookD: false },
+            { label: "Comstock et al 1974", DFFITS: 0.233434, highDffits: false, covRatio: 1.331804, highCovRatio: true, RE_loo: -0.760694, tau2_loo: 0.387809, hat: 0.099475, cookD: 0.067903, stdResidual: 0.696842, DFBETA: 0.2375, deltaTau2: -0.079049, outlier: false, influential: false, highLeverage: false, highCookD: false },
+            { label: "Comstock & Webster 1969", DFFITS: 0.256675, highDffits: false, covRatio: 1.04119, highCovRatio: false, RE_loo: -0.760013, tau2_loo: 0.30938, hat: 0.037977, cookD: 0.065931, stdResidual: 1.289466, DFBETA: 0.256563, deltaTau2: -62e-5, outlier: false, influential: false, highLeverage: false, highCookD: false },
+            { label: "Comstock et al 1976", DFFITS: 0.358379, highDffits: false, covRatio: 1.117111, highCovRatio: true, RE_loo: -0.778924, tau2_loo: 0.317703, hat: 0.084039, cookD: 0.131457, stdResidual: 1.180825, DFBETA: 0.358426, deltaTau2: -8943e-6, outlier: false, influential: false, highLeverage: false, highCookD: false }
           ],
           citation: "metafor 4.8-0 influence.rma.uni(), dat.bcg, DL method. DFFITS cross-validated to \u2264 3e-17; covRatio to \u2264 1.78e-15."
         }
@@ -23374,8 +23451,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           name: "Normand 1999 MD WAAP-WLS (k=9, kAdequate=1)",
           type: "MD",
           data: _NORMAND_MD,
-          expected: { wlsEstimate: -3.46361263, kAdequate: 1, estimate: 1, se: 1.08043576, z: 0.92555248, fallback: false },
-          citation: "Normand (1999) Stat Med 18:321. One study (Montreal-Transfer) has adequate power vs |wlsEst|. Verified via generate.R block WAAP-NORMAND."
+          expected: { wlsEstimate: -3.46361263, kAdequate: 1, estimate: -3.46361263, se: 4.17966004, t: -0.82868286, p: 0.43131139, ci: [-13.10192596, 6.17470071], fallback: true },
+          citation: "Normand (1999) Stat Med 18:321. One study (Montreal-Transfer) has adequate power, so all nine are used. Verified via generate.R block WAAP-NORMAND."
         }
       ];
       _genericRows = (yi2, se2) => yi2.map((y, i) => ({ yi: y, vi: se2[i] ** 2, se: se2[i] }));
@@ -24637,28 +24714,41 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       ];
       const p = petersTest(s);
       bchkTrue("df = 2", p.df === 2);
-      bchkTrue("intercept finite", isFinite(p.intercept));
-      bchkTrue("p \u2208 (0,1)", isFinite(p.interceptP) && p.interceptP > 0 && p.interceptP < 1);
+      bchkTrue("slope finite", isFinite(p.slope));
+      bchkTrue("p \u2208 (0,1)", isFinite(p.slopeP) && p.slopeP > 0 && p.slopeP < 1);
     }
     console.log("--- Deeks: intermediates ESS and log(DOR) ---");
     {
       const a = 40, b = 10, c = 10, d = 40, N = 100;
-      const ESS = 2 * (a + c) * (b + d) / N;
+      const ESS = 4 * (a + c) * (b + d) / N;
       const logDOR = Math.log(a * d / (b * c));
-      bchk("ESS = 50", ESS, 50, 1e-12);
+      bchk("ESS = 100", ESS, 100, 1e-12);
       bchk("log(DOR) = log(16)", logDOR, Math.log(16), 1e-12);
     }
     console.log("--- Deeks: k < 3 \u2192 NaN ---");
     bchkNaN("k=2 \u2192 NaN intercept", deeksTest([{ a: 40, b: 10, c: 10, d: 40 }, { a: 30, b: 15, c: 15, d: 30 }]).intercept);
-    console.log("--- Deeks: zero-cell study skipped ---");
+    console.log("--- Deeks: zero cell ---");
     {
       const s = [
         { a: 0, b: 10, c: 10, d: 30 },
-        // a=0 → log DOR undefined → skipped
         { a: 40, b: 10, c: 10, d: 40 },
         { a: 30, b: 15, c: 15, d: 30 }
       ];
-      bchkNaN("zero-cell study skipped \u2192 k=2 \u2192 NaN", deeksTest(s).intercept);
+      const d = deeksTest(s);
+      bchkTrue("zero cell: all 3 studies used", d.df === 1);
+      bchk("zero cell: slope", d.slope, -56.21235, 1e-4);
+      bchk("zero cell: slopeP", d.slopeP, 0.202054, 1e-4);
+      bchkNaN("no diseased subjects \u2192 left out", deeksTest([{ a: 0, b: 10, c: 0, d: 30 }, ...s.slice(1)]).intercept);
+    }
+    console.log("--- PET-PEESE: choice of estimate ---");
+    {
+      const vi = [0.01, 0.02, 0.05, 0.1, 0.2, 0.3];
+      const run2 = (yi2, sign = 1) => petPeeseTest(yi2.map((y, i) => ({ yi: sign * y, vi: vi[i] })));
+      const weak = run2([0.35, 0.2, 0.85, 0.4, 0.2, 0.35]), mirrored = run2([0.35, 0.2, 0.85, 0.4, 0.2, 0.35], -1);
+      bchkTrue("two-sided p between .10 and .20 \u2192 PEESE", weak.fat.interceptP > 0.1 && weak.fat.interceptP < 0.2 && weak.usePeese);
+      bchkTrue("same choice for negative effects", mirrored.usePeese && Math.abs(mirrored.petP1 - weak.petP1) < 1e-12);
+      const opposite = run2([0.02, 0.1, 0.5, 0.8, 1.3, 1.6]);
+      bchkTrue("PET against the overall direction \u2192 PET", opposite.fat.interceptT < 0 && opposite.petP1 > 0.5 && !opposite.usePeese);
     }
     console.log("--- Deeks: structural (k=4) ---");
     {
@@ -24672,7 +24762,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       bchkTrue("df = 2", d.df === 2);
       bchk("intercept = 2.8191", d.intercept, 2.8191, 1e-4);
       bchk("interceptP = 0.0565", d.interceptP, 0.0565, 1e-4);
-      bchk("slope = -10.6242", d.slope, -10.6242, 1e-4);
+      bchk("slope = -15.0249", d.slope, -15.0249, 1e-4);
       bchk("slopeP = 0.2206", d.slopeP, 0.2206, 1e-4);
     }
     console.log("--- R\xFCcker: intermediates y, se, z ---");
@@ -24734,12 +24824,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         bchkTrue("Harbord BCG OR: p \u2208 (0,1)", isFinite(h.interceptP) && h.interceptP > 0 && h.interceptP < 1);
         const p = petersTest(studies);
         bchkTrue("Peters BCG OR: df=11", p.df === 11);
-        bchkTrue("Peters BCG OR: intercept finite", isFinite(p.intercept));
-        bchkTrue("Peters BCG OR: p \u2208 (0,1)", isFinite(p.interceptP) && p.interceptP > 0 && p.interceptP < 1);
+        bchkTrue("Peters BCG OR: slope finite", isFinite(p.slope));
+        bchkTrue("Peters BCG OR: p \u2208 (0,1)", isFinite(p.slopeP) && p.slopeP > 0 && p.slopeP < 1);
         const d = deeksTest(studies);
         bchkTrue("Deeks BCG OR: df=11", d.df === 11);
-        bchkTrue("Deeks BCG OR: intercept finite", isFinite(d.intercept));
-        bchkTrue("Deeks BCG OR: p \u2208 (0,1)", isFinite(d.interceptP) && d.interceptP > 0 && d.interceptP < 1);
+        bchkTrue("Deeks BCG OR: slope finite", isFinite(d.slope));
+        bchkTrue("Deeks BCG OR: p \u2208 (0,1)", isFinite(d.slopeP) && d.slopeP > 0 && d.slopeP < 1);
         const r = rueckerTest(studies);
         bchkTrue("R\xFCcker BCG OR: df=11", r.df === 11);
         bchkTrue("R\xFCcker BCG OR: intercept finite", isFinite(r.intercept));
@@ -25074,7 +25164,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           const ref = meta(loo, methodName, ciM);
           chkFn(`[${i}] tau2_loo`, d.tau2_loo, ref.tau2);
           chkFn(`[${i}] RE_loo`, d.RE_loo, ref.RE);
-          const dfbetaRef = (full.RE - ref.RE) / ref.seRE;
+          const sumW = (arr) => arr.reduce((t, s) => t + 1 / (s.vi + ref.tau2), 0);
+          const dfbetaRef = (full.RE - ref.RE) / (ref.seRE * Math.sqrt(sumW(loo) / sumW(ss)));
           if (!isFinite(d.DFBETA) && !isFinite(dfbetaRef) && isNaN(d.DFBETA) === isNaN(dfbetaRef)) {
             console.log(`  [${i}] DFBETA: ${d.DFBETA}=${dfbetaRef} \u2192 PASS (non-finite match)`);
           } else {
@@ -26436,8 +26527,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       }
       if (exp.peters) {
         const p = petersTest(studies);
-        if (exp.peters.intercept !== void 0) pbchk("peters.intercept", p.intercept, exp.peters.intercept);
-        if (exp.peters.interceptP !== void 0) pbchk("peters.interceptP", p.interceptP, exp.peters.interceptP, 0.01);
+        for (const f of ["intercept", "slope", "slopeP"])
+          if (exp.peters[f] !== void 0) pbchk(`peters.${f}`, p[f], exp.peters[f]);
       }
       if (exp.trimFill) {
         const tauM = bm.tauMethod || "DL";
@@ -26494,14 +26585,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         if (exp.waap.fallback !== void 0) pbchkTrue(`waap.fallback = ${exp.waap.fallback}`, w.fallback === exp.waap.fallback);
         if (exp.waap.estimate !== void 0) pbchk("waap.estimate", w.estimate, exp.waap.estimate, 1e-3);
         if (exp.waap.se !== void 0) pbchk("waap.se", w.se, exp.waap.se, 1e-3);
-        if (exp.waap.z !== void 0) pbchk("waap.z", w.z, exp.waap.z, 0.01);
-        if (exp.waap.p !== void 0) {
-          if (exp.waap.p === 0) {
-            pbchkTrue("waap.p < 0.0001", w.p < 1e-4);
-          } else {
-            pbchk("waap.p", w.p, exp.waap.p, 0.01);
-          }
-        }
+        if (exp.waap.t !== void 0) pbchk("waap.t", w.t, exp.waap.t, 1e-3);
+        if (exp.waap.p !== void 0) pbchk("waap.p", w.p, exp.waap.p, 1e-3);
         if (exp.waap.ci !== void 0) {
           pbchk("waap.ci[0]", w.ci[0], exp.waap.ci[0], 1e-3);
           pbchk("waap.ci[1]", w.ci[1], exp.waap.ci[1], 1e-3);
@@ -28416,6 +28501,14 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       plChkTrue("k=0 \u2192 error", !!e0.error);
     }
     {
+      const yi2 = [0.589, -0.349, 0.899, 1.862, -0.043, 0.899, 2e-3], vi = [1e-5, 0.151, 0.228, 0.281, 0.106, 0.297, 0.051];
+      const r = tau2_ML(yi2.map((y, i) => ({ yi: y, vi: vi[i] })));
+      plChkTrue("two maxima: ML takes tau2 = 0", r.tau2 === 0 && r.converged && r.tau2Boundary);
+      const y2 = [-0.22849, -0.96109, -0.02926, -0.01899, -4.46326], v2 = [22618e-10, 0.13922, 0.083864, 0.06661, 1.76];
+      const q = tau2_REML(y2.map((y, i) => ({ yi: y, vi: v2[i] })), void 0, 1e3);
+      plChkTrue("two maxima: REML takes tau2 = 0", q.tau2 === 0 && q.converged && q.tau2Boundary);
+    }
+    {
       console.log("--- 10. cross-check vs tau2_ML / profileLikCI ---");
       const rML = profileLikTau2(studiesPL, { method: "ML" });
       plChk("tau2hat = tau2_ML", rML.tau2hat, tau2_ML(studiesPL).tau2, 1e-10);
@@ -28537,11 +28630,6 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       bayChk("sum of tauWeights", sum2, 1, 1e-10);
     }
     {
-      console.log("--- 12. grid_truncated false for BCG default priors ---");
-      const r = bayesMeta(studiesBCG);
-      bayChkTrue("grid_truncated === false", r.grid_truncated === false);
-    }
-    {
       console.log("--- 13. k=2 edge case ---");
       const r = bayesMeta([{ yi: 0.2, vi: 0.05 }, { yi: 0.8, vi: 0.1 }]);
       bayChkTrue("no error", !r.error);
@@ -28551,31 +28639,15 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       bayChkTrue("tauCI[0] < tauCI[1]", r.tauCI[0] < r.tauCI[1]);
     }
     {
-      console.log("--- 14. adaptive grid accuracy vs fine grid (BCG) ---");
+      console.log("--- 14. results independent of the plot grids ---");
       const rFine = bayesMeta(studiesBCG, { nGrid: 300, nMu: 500 });
-      const rCoarse = bayesMeta(studiesBCG, { nGrid: 100, nMu: 200 });
-      bayChk("muCI[0]  coarse vs fine", rCoarse.muCI[0], rFine.muCI[0], 5e-3);
-      bayChk("muCI[1]  coarse vs fine", rCoarse.muCI[1], rFine.muCI[1], 5e-3);
-      bayChk("tauCI[0] coarse vs fine", rCoarse.tauCI[0], rFine.tauCI[0], 0.02);
-      bayChk("tauCI[1] coarse vs fine", rCoarse.tauCI[1], rFine.tauCI[1], 0.02);
-    }
-    {
-      console.log("--- 15. adaptive grid sizes by k ---");
-      const rBCG = bayesMeta(studiesBCG);
-      bayChkExact("BCG (k=13) tauGrid.length = 300", rBCG.tauGrid.length, 300);
-      bayChkExact("BCG (k=13) muGrid.length  = 500", rBCG.muGrid.length, 500);
-      const studies50 = Array.from({ length: 50 }, (_, i) => ({
-        yi: i % 2 === 0 ? 0.3 : -0.1,
-        vi: 0.04 + i % 5 * 0.01
-      }));
-      const r50 = bayesMeta(studies50);
-      bayChkExact("k=50 tauGrid.length = 100", r50.tauGrid.length, 100);
-      bayChkExact("k=50 muGrid.length  = 500", r50.muGrid.length, 500);
-      const r50fine = bayesMeta(studies50, { nGrid: 300, nMu: 500 });
-      bayChk("k=50 adaptive muCI[0]  vs fine", r50.muCI[0], r50fine.muCI[0], 5e-3);
-      bayChk("k=50 adaptive muCI[1]  vs fine", r50.muCI[1], r50fine.muCI[1], 5e-3);
-      bayChk("k=50 adaptive tauCI[0] vs fine", r50.tauCI[0], r50fine.tauCI[0], 5e-3);
-      bayChk("k=50 adaptive tauCI[1] vs fine", r50.tauCI[1], r50fine.tauCI[1], 5e-3);
+      const rCoarse = bayesMeta(studiesBCG, { nGrid: 50, nMu: 60 });
+      for (const key of ["muMean", "muSD", "tauMean", "tauSD", "BF10"])
+        bayChk(key, rCoarse[key], rFine[key], 1e-12);
+      for (const key of ["muCI", "tauCI"])
+        for (const i of [0, 1]) bayChk(`${key}[${i}]`, rCoarse[key][i], rFine[key][i], 1e-12);
+      bayChkExact("tauGrid.length = nGrid", rCoarse.tauGrid.length, 50);
+      bayChkExact("muGrid.length = nMu", rCoarse.muGrid.length, 60);
     }
     {
       console.log("--- 16. BF fields present and finite ---");
@@ -28622,23 +28694,16 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       bayChkTrue("wider prior \u2192 smaller BF10", rWide.BF10 < rNarrow.BF10);
     }
     {
-      console.log("--- 22. gridExtended false for BCG default priors ---");
-      const r = bayesMeta(studiesBCG);
-      bayChkTrue("gridExtended is boolean", typeof r.gridExtended === "boolean");
-      bayChkTrue("tauREML is finite", isFinite(r.tauREML));
-      bayChkTrue("tauREML >= 0", r.tauREML >= 0);
-      bayChkTrue("gridExtended === false", r.gridExtended === false);
-    }
-    {
-      console.log("--- 23. gridExtended true: REML \u03C4\u0302 > 1.5 ---");
-      const studiesHighTau = [
-        { yi: -2, vi: 1 },
-        { yi: 2, vi: 1 }
-      ];
-      const r = bayesMeta(studiesHighTau);
+      console.log("--- 22. two distant studies ---");
+      const r = bayesMeta([{ yi: -2, vi: 1 }, { yi: 2, vi: 1 }]);
       bayChkTrue("no error", !r.error);
-      bayChkTrue("tauREML > 1.5", r.tauREML > 1.5);
-      bayChkTrue("gridExtended === true", r.gridExtended === true);
+      bayChk("muMean", r.muMean, 0, 1e-6);
+      bayChk("muSD", r.muSD, 0.641573, 1e-4);
+      bayChk("tauMean", r.tauMean, 0.574394, 1e-6);
+      bayChk("tauSD", r.tauSD, 0.36027772, 1e-6);
+      const s = bayesMeta([{ yi: -1.9, vi: 1 }, { yi: 2.3, vi: 1 }]);
+      bayChk("tauMean, asymmetric", s.tauMean, 0.60385442, 1e-6);
+      bayChk("BF10, asymmetric", s.BF10, 0.65088689, 1e-6);
     }
     console.log(bayPass ? "\n\u2705 ALL BAYESIAN META-ANALYSIS TESTS PASSED" : "\n\u274C SOME BAYESIAN META-ANALYSIS TESTS FAILED");
     console.log("\n===== PRIOR SENSITIVITY ANALYSIS TESTS =====\n");
@@ -29846,6 +29911,24 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           mvchkTrue("tau2[A] >= 0", r.tau2[0] >= 0);
           mvchkTrue("tau2[B] >= 0", r.tau2[1] >= 0);
         }
+        {
+          const rows = [
+            ["1", "A", 0.2],
+            ["1", "B", 0.5],
+            ["2", "A", 0.6],
+            ["2", "B", 0.1],
+            ["3", "A", 0.1],
+            ["3", "C", 0.7],
+            ["4", "A", 0.9],
+            ["4", "C", 0.3],
+            ["5", "B", 0.4],
+            ["6", "C", 0.8]
+          ].map(([study_id, outcome_id, yi2]) => ({ study_id, outcome_id, yi: yi2, vi: 0.04 }));
+          const r = mvMeta(rows, vcalc(rows, { rho: 0.5 }), { struct: "UN", method: "ML" });
+          mvchkTrue("no shared study: correlation B-C is NaN", Number.isNaN(r.corPsi[1][2]) && Number.isNaN(r.corPsi[2][1]));
+          mvchkTrue("shared study: correlation A-B is finite", isFinite(r.corPsi[0][1]));
+          mvchkTrue("no shared study: AIC counts 8 parameters", Math.abs(r.AIC + 2 * r.logLik - 16) < 1e-9);
+        }
         console.log("--- UN structure ---");
         {
           const r = mvMeta(mvRows, mvV, { struct: "UN", method: "REML" });
@@ -30439,7 +30522,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           } else console.log(`  ok  fallback = ${ex.fallback}`);
           waapBmChk(`estimate`, w.estimate, ex.estimate);
           waapBmChk(`se`, w.se, ex.se);
-          waapBmChk(`z`, w.z, ex.z, 0.01);
+          waapBmChk(`t`, w.t, ex.t);
+          waapBmChk(`p`, w.p, ex.p);
         });
         console.log(waapBmPass ? "\n\u2705 ALL WAAP BENCHMARK TESTS PASSED" : "\n\u274C SOME WAAP BENCHMARK TESTS FAILED");
       }
@@ -31065,6 +31149,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   init_constants();
   init_influence();
   init_regression();
+  init_utils();
   init_sections();
   init_plots();
   init_utils_html();
@@ -31143,10 +31228,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
 
   // js/ui/ui-render.js
   function renderConvergenceBadge(convergence) {
-    if (!convergence || convergence.converged !== false) return "";
-    const src = convergence.source ?? "optimizer";
-    const note = isFinite(convergence.iters) && isFinite(convergence.maxIters) ? ` (${convergence.iters}/${convergence.maxIters} iters)` : "";
-    return `<div class="convergence-warning">\u26A0 Optimizer did not converge${note} [${src}]</div>`;
+    const badge = convergenceBadge(convergence);
+    return badge ? `<div class="convergence-warning">\u26A0 ${badge.text}</div>` : "";
   }
   function buildTag(label, onRemove, title = "Remove") {
     const span = document.createElement("span");
@@ -31267,7 +31350,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     </tr>`;
     }).join("");
   }
-  function _lsCoefRows(colNames, coefs, ses, zvals, pvals, cis, modTests, extraCell) {
+  function _lsCoefRows(colNames, coefs, ses, zvals, pvals, cis, modTests, extraCell, QMlabel) {
     function dataRow(j) {
       const [lo, hi] = cis[j];
       return `<tr class="${j === 0 ? "reg-intercept" : ""}">
@@ -31285,7 +31368,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     let html = dataRow(0);
     for (const mt of modTests) {
       if (!mt.colIdxs || mt.colIdxs.length === 0) continue;
-      const qmStr = isFinite(mt.QM) ? ` &nbsp;\xB7&nbsp; <em>Q</em>M \u03C7\xB2(${mt.QMdf}) = ${fmt(mt.QM)}, <em>p</em> = ${regFmtP(mt.QMp)}` : "";
+      const qmStr = isFinite(mt.QM) ? ` &nbsp;\xB7&nbsp; <em>Q</em>M ${QMlabel(mt.QMdf)} = ${fmt(mt.QM)}, <em>p</em> = ${regFmtP(mt.QMp)}` : "";
       html += `<tr class="reg-mod-group"><td colspan="7"><span class="reg-mod-name">${escapeHTML(mt.name)}</span>${qmStr}</td></tr>`;
       for (const j of mt.colIdxs) html += dataRow(j);
     }
@@ -31327,7 +31410,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       <div class="reg-body"><i>${msg}</i></div>`;
       return;
     }
-    const crit = ls.crit;
+    const statLabel = (df) => ls.dist === "t" ? `<em>t</em>(${df})` : "<em>z</em>";
+    const QMlabelFor = (df2) => (df) => ls.QMdist === "F" ? `<em>F</em>(${df}, ${df2})` : `\u03C7\xB2(${df})`;
+    const QMlabelLoc = QMlabelFor(ls.df_beta), QMlabelScale = QMlabelFor(ls.df_gamma);
     const ciLbl = _ciLabel(alpha);
     const tau2min = Math.min(...ls.tau2_i);
     const tau2max = Math.max(...ls.tau2_i);
@@ -31340,7 +31425,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       ls.pval_beta,
       ls.ci_beta,
       ls.p > 1 ? ls.locModTests : null,
-      (j) => regStars(ls.pval_beta[j])
+      (j) => regStars(ls.pval_beta[j]),
+      QMlabelLoc
     );
     const scaleRows = () => _lsCoefRows(
       ls.scaleColNames,
@@ -31350,7 +31436,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       ls.pval_gamma,
       ls.ci_gamma,
       ls.q > 1 ? ls.scaleModTests : null,
-      (j) => j === 0 ? `<span title="exp(\u03B3\u2080) = \u03C4\xB2">e\u02E3=${fmt(Math.exp(ls.gamma[j]))}</span>` : regStars(ls.pval_gamma[j])
+      (j) => j === 0 ? `<span title="exp(\u03B3\u2080) = \u03C4\xB2">e\u02E3=${fmt(Math.exp(ls.gamma[j]))}</span>` : regStars(ls.pval_gamma[j]),
+      QMlabelScale
     );
     function fittedRows() {
       if (!ls.labels || !ls.fitted) return "";
@@ -31363,14 +31450,14 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     </tr>`).join("");
     }
     const excWarn = kExcluded > 0 ? `<div class="reg-note reg-warn">\u26A0 ${kExcluded} ${kExcluded === 1 ? "study" : "studies"} excluded (missing moderator value${kExcluded === 1 ? "" : "s"}).</div>` : "";
-    const QM_locRow = ls.p > 1 && isFinite(ls.QM_loc) ? ` &nbsp;\xB7&nbsp; <em>Q</em>M<sub>loc</sub> \u03C7\xB2(${ls.QM_locDf}) = ${fmt(ls.QM_loc)}, <em>p</em> = ${regFmtP(ls.QM_locP)}` : "";
-    const QM_scaleRow = ls.q > 1 && isFinite(ls.QM_scale) ? ` &nbsp;\xB7&nbsp; <em>Q</em>M<sub>scale</sub> \u03C7\xB2(${ls.QM_scaleDf}) = ${fmt(ls.QM_scale)}, <em>p</em> = ${regFmtP(ls.QM_scaleP)}` : "";
+    const QM_locRow = ls.p > 1 && isFinite(ls.QM_loc) ? ` &nbsp;\xB7&nbsp; <em>Q</em>M<sub>loc</sub> ${QMlabelLoc(ls.QM_locDf)} = ${fmt(ls.QM_loc)}, <em>p</em> = ${regFmtP(ls.QM_locP)}` : "";
+    const QM_scaleRow = ls.q > 1 && isFinite(ls.QM_scale) ? ` &nbsp;\xB7&nbsp; <em>Q</em>M<sub>scale</sub> ${QMlabelScale(ls.QM_scaleDf)} = ${fmt(ls.QM_scale)}, <em>p</em> = ${regFmtP(ls.QM_scaleP)}` : "";
     const lrRow = ls.q > 1 && isFinite(ls.LRchi2) ? `<br><span style="color:var(--fg-muted);font-size:0.93em">LR test (scale mods): \u03C7\xB2(${ls.LRdf}) = ${fmt(ls.LRchi2)}, <em>p</em> = ${regFmtP(ls.LRp)}</span>` : "";
     const fRows = fittedRows();
     panel.innerHTML = `
     <div class="reg-header">
       <span class="reg-title">Location-Scale Model${hBtn("diag.locationscale")}</span>
-      <span class="reg-meta">k = ${ls.k} &nbsp;\xB7&nbsp; ML &nbsp;\xB7&nbsp; Normal CI</span>
+      <span class="reg-meta">k = ${ls.k} &nbsp;\xB7&nbsp; ML &nbsp;\xB7&nbsp; ${REG_CI_LABEL[ls.test]}</span>
     </div>
     <div class="reg-het">
       ${tau2rng} &nbsp;\xB7&nbsp; I\xB2 = ${fmt(ls.I2)}%
@@ -31384,7 +31471,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       <p style="margin:4px 0 2px;font-weight:600;font-size:0.95em">Location model \u2014 E[y\u1D62] = X\u1D62\u03B2</p>
       <table class="reg-table">
         <thead><tr>
-          <th>Term</th><th>\u03B2</th><th>SE</th><th><em>z</em></th>
+          <th>Term</th><th>\u03B2</th><th>SE</th><th>${statLabel(ls.df_beta)}</th>
           <th><em>p</em></th><th>${ciLbl}</th><th></th>
         </tr></thead>
         <tbody>${locRows()}</tbody>
@@ -31392,7 +31479,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       <p style="margin:10px 0 2px;font-weight:600;font-size:0.95em">Scale model \u2014 log \u03C4\xB2\u1D62 = Z\u1D62\u03B3</p>
       <table class="reg-table">
         <thead><tr>
-          <th>Term</th><th>\u03B3</th><th>SE</th><th><em>z</em></th>
+          <th>Term</th><th>\u03B3</th><th>SE</th><th>${statLabel(ls.df_gamma)}</th>
           <th><em>p</em></th><th>${ciLbl}</th><th></th>
         </tr></thead>
         <tbody>${scaleRows()}</tbody>
@@ -31409,13 +31496,13 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         </table>
       </details>` : ""}
       ${ls.locModTests.length + ls.scaleModTests.length > 0 ? (() => {
-      function modTestRows(tests) {
+      function modTestRows(tests, QMlabel) {
         return tests.map((mt) => {
           if (mt.QMdf === 0) return `<tr><td>${escapeHTML(mt.name)}</td><td colspan="3"><i>degenerate (\u2264 1 level)</i></td></tr>`;
           return `<tr>
               <td>${escapeHTML(mt.name)}</td>
               <td>${isFinite(mt.QM) ? fmt(mt.QM) : "\u2014"}</td>
-              <td>\u03C7\xB2(${mt.QMdf})</td>
+              <td>${QMlabel(mt.QMdf)}</td>
               <td>${regFmtP(mt.QMp)}</td>
             </tr>`;
         }).join("");
@@ -31423,11 +31510,11 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       const locBlock = ls.locModTests.length > 0 ? `<p style="margin:6px 0 2px;font-weight:600;font-size:0.93em">Location model</p>
              <table class="reg-table"><thead><tr>
                <th>Moderator</th><th><em>Q</em>M (Wald)</th><th>df</th><th><em>p</em></th>
-             </tr></thead><tbody>${modTestRows(ls.locModTests)}</tbody></table>` : "";
+             </tr></thead><tbody>${modTestRows(ls.locModTests, QMlabelLoc)}</tbody></table>` : "";
       const scaleBlock = ls.scaleModTests.length > 0 ? `<p style="margin:8px 0 2px;font-weight:600;font-size:0.93em">Scale model</p>
              <table class="reg-table"><thead><tr>
                <th>Moderator</th><th><em>Q</em>M (Wald)</th><th>df</th><th><em>p</em></th>
-             </tr></thead><tbody>${modTestRows(ls.scaleModTests)}</tbody></table>` : "";
+             </tr></thead><tbody>${modTestRows(ls.scaleModTests, QMlabelScale)}</tbody></table>` : "";
       return `<details><summary>Per-moderator tests</summary>${locBlock}${scaleBlock}</details>`;
     })() : ""}
       ${_contrastBlock(
@@ -31475,7 +31562,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     }
     const statLabel = reg.dist === "t" ? `<em>t</em>(${reg.QEdf})` : "<em>z</em>";
     const QMlabel = reg.QMdist === "F" ? `<em>F</em>(${reg.QMdf}, ${reg.QEdf})` : `\u03C7\xB2(${reg.QMdf})`;
-    const ciLabel = ciMethod === "KH" ? "Knapp-Hartung" : "Normal CI";
+    const ciLabel = REG_CI_LABEL[reg.test];
     const QMrow = reg.p > 1 ? ` &nbsp;\xB7&nbsp; <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> = ${regFmtP(reg.QMp)}` : "";
     const mccMethod = document.getElementById("mccMethod")?.value ?? "none";
     const rawModPs = Array.isArray(reg.modTests) ? reg.modTests.map((mt) => mt.QMp) : [];
@@ -31696,7 +31783,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const fullSig = loo.full.pval < 0.05;
     const fullEst = profile.transform(loo.full.RE);
     const looBody = buildLooBody(loo, fullSig, fullEst, profile, alpha);
-    const estBody = buildEstimatorBody(estimatorComparison(studies, ciMethod), method, profile, alpha);
+    const estBody = buildEstimatorBody(estimatorComparison(studies, ciMethod, alpha), method, profile, alpha);
     const ivNote = isMHFallback ? `<p class="reg-note" style="margin:4px 0 8px">\u26A0 Leave-one-out and estimator comparison use inverse-variance (DL) weights \u2014 M-H/Peto per-fold pooling is not yet supported.</p>` : "";
     container.innerHTML = `
     ${ivNote}
@@ -31726,14 +31813,15 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const totalW = real.reduce((s, d) => s + 1 / (d.vi + tau2), 0);
     const showFEcol = !m.isMH && !m.isPeto;
     const totalWfe = showFEcol ? real.reduce((s, d) => s + 1 / d.vi, 0) : 0;
+    const zCrit = normalQuantile(1 - alpha / 2);
     const seLabel = profile.isTransformedScale ? "SE (transformed)" : "SE";
     const rows = studies.map((d) => {
       const wi = 1 / (d.vi + tau2);
       const pct = d.filled ? null : wi / totalW * 100;
       const pctFE = showFEcol && !d.filled ? 1 / d.vi / totalWfe * 100 : null;
       const ef = profile.transform(d.yi);
-      const lo = profile.transform(d.yi - Z_95 * d.se);
-      const hi = profile.transform(d.yi + Z_95 * d.se);
+      const lo = profile.transform(d.yi - zCrit * d.se);
+      const hi = profile.transform(d.yi + zCrit * d.se);
       return { label: escapeHTML(d.label), ef, lo, hi, se: d.se, pct, pctFE, filled: !!d.filled };
     });
     const pooledEf = profile.transform(isFinite(m.RE) ? m.RE : m.FE);
@@ -31775,8 +31863,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     <tr class="pooled-row">
       <td>Pooled (FE)</td>
       <td>${fmtVal(profile.transform(m.FE))}</td>
-      <td>${fmtVal(profile.transform(m.FE - Z_95 * m.seFE))}</td>
-      <td>${fmtVal(profile.transform(m.FE + Z_95 * m.seFE))}</td>
+      <td>${fmtVal(profile.transform(m.FE - zCrit * m.seFE))}</td>
+      <td>${fmtVal(profile.transform(m.FE + zCrit * m.seFE))}</td>
       <td>${fmtVal(m.seFE)}</td>
       <td>\u2014</td>
       <td>100%</td>
@@ -31989,7 +32077,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     <p style="font-size:0.82em;color:var(--fg-muted);margin:0 0 8px">
       Prior: \u03BC\u202F~\u202FN(${result.mu0},\u202F${result.sigma_mu}\xB2)\u2003
       \u03C4\u202F~\u202FHalfNormal(${result.sigma_tau}).
-      Posterior via 1-D grid over \u03C4 (${result.k} studies).
+      Posterior by numerical integration over \u03C4 (${result.k} studies).
     </p>`;
   }
   function buildSensitivityHTML(rows, profile, ciLevel, currentSigmaMu, currentSigmaTau) {
@@ -32369,7 +32457,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     profile.inputs.forEach((key, idx) => {
       const cell = row.insertCell();
       const input = document.createElement("input");
-      input.value = v[idx + 1] || "";
+      input.value = v[idx + 1] ?? "";
       cell.appendChild(input);
     });
     const groupCell = row.insertCell();
@@ -35033,7 +35121,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const L = Array.from(inputs).map((inp) => parseFloat(inp.value) || 0);
     if (isLs) {
       if (!appState.results.ls) return;
-      const regLike = { beta: appState.results.ls.beta, vcov: appState.results.ls.vcov_beta, crit: appState.results.ls.crit, dist: "z", QEdf: appState.results.ls.QEdf };
+      const regLike = { beta: appState.results.ls.beta, vcov: appState.results.ls.vcov_beta, crit: appState.results.ls.crit, dist: appState.results.ls.dist, QEdf: appState.results.ls.QEdf };
       section.querySelector(".contrast-result").innerHTML = formatContrastResult(testContrast(regLike, L), regLike, getCiAlpha());
     } else {
       if (!appState.results.reg) return;
@@ -35057,7 +35145,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       filename = "vcov_gamma.csv";
     } else {
       if (!appState.results.reg?.vcov || !appState.results.reg?.colNames) return;
-      vcov = appState.results.reg.vcov;
+      const { s2 = 1 } = appState.results.reg;
+      vcov = appState.results.reg.vcov.map((row) => row.map((v) => v * s2));
       colNames = appState.results.reg.colNames;
       filename = "vcov.csv";
     }
@@ -36421,7 +36510,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           nPerm,
           seed,
           method: reg.method || "REML",
-          modTests
+          modTests,
+          test: reg.test
         });
         if (result.error) {
           onError(result.error);
@@ -36440,6 +36530,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           p,
           k,
           method: reg.method || "REML",
+          test: reg.test,
           chi2Median: chiSquareQuantile(0.5, k - p),
           nMods: modTests.length,
           modColIdxs: modColIdxsTA,
@@ -36459,7 +36550,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         nPerm,
         seed,
         method: reg.method || "REML",
-        modTests
+        modTests,
+        test: reg.test
       });
       if (result.error) {
         onError(result.error);
@@ -36602,10 +36694,6 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       document.getElementById("bayesSummary").innerHTML = bayesClusterNote + buildBayesSummaryHTML(bayesResult, profile, reMeanRef, alpha);
       drawBayesMuPosterior(bayesResult, { reMean: reMeanRef, theme: appState.plotTheme });
       drawBayesTauPosterior(bayesResult, { theme: appState.plotTheme });
-      document.getElementById("bayesGridWarning").style.display = bayesResult.grid_truncated ? "" : "none";
-      const elGridExt = document.getElementById("bayesGridExtendedWarning");
-      if (elGridExt)
-        elGridExt.style.display = bayesResult.gridExtended && !bayesResult.grid_truncated ? "" : "none";
       const ciLevel = document.getElementById("ciLevel")?.value ?? "95";
       renderSensitivity(bayesMu0, bayesSigmaMu, bayesSigmaTau, ciLevel);
     } else {
@@ -36629,7 +36717,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const methodLabel = m.isMH ? "MH" : m.isPeto ? "Peto" : "";
     const clusterBanner = hasClusters ? isMHorPeto ? `<div class="reg-note" style="color:var(--muted);margin:2px 0 6px">\u2139 Cluster-robust SE is not available for M-H/Peto methods.</div>` : m.isClustered ? `<div class="reg-note" style="margin:2px 0 6px">Cluster-robust SEs active (C&nbsp;=&nbsp;${m.clustersUsed} cluster${m.clustersUsed === 1 ? "" : "s"}${m.allSingletons ? " \u2014 all singletons (HC-robust)" : ""}).</div>` : m.robustError ? `<div class="reg-note" style="color:var(--color-warning);margin:2px 0 6px">\u26A0 Cluster-robust SE: ${escapeHTML(m.robustError)}</div>` : "" : "";
     const robust_ci_disp = m.isClustered ? { lb: profile.transform(m.robustCiLow), ub: profile.transform(m.robustCiHigh) } : null;
-    const robustCILine = m.isClustered ? `Robust CI [${fmt(robust_ci_disp.lb)}, ${fmt(robust_ci_disp.ub)}] | SE = ${fmt(m.robustSE)} | <em>z</em> = ${fmt(m.robustStat)} | <em>p</em> ${fmtP_APA(m.robustPval)} (df = ${m.robustDf})${hBtn2("cluster.robust")}<br>` : "";
+    const robustCILine = m.isClustered ? `Robust CI [${fmt(robust_ci_disp.lb)}, ${fmt(robust_ci_disp.ub)}] | SE = ${fmt(m.robustSE)} | <em>t</em>(${m.robustDf}) = ${fmt(m.robustStat)} | <em>p</em> ${fmtP_APA(m.robustPval)}${hBtn2("cluster.robust")}<br>` : "";
     const SMD_TYPES = /* @__PURE__ */ new Set(["SMD", "SMDH", "SMD_paired", "SMD1", "SMD1H", "SMCC"]);
     const cles = SMD_TYPES.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
     const clesLine = cles ? `CLES: ${fmt(cles.estimate)} [${fmt(cles.ci[0])}, ${fmt(cles.ci[1])}]${hBtn2("pool.cles")}<br>` : "";
@@ -36738,15 +36826,13 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       const hi = fmt(profile.transform(ppSrc.intercept + ppTC * ppSrc.interceptSE));
       return `${fmt(profile.transform(ppSrc.intercept))}, SE = ${fmt(ppSrc.interceptSE)}, ${ciPct} [${lo}, ${hi}], <em>t</em>(${ppSrc.df}) = ${fmt(ppSrc.interceptT)}, <em>p</em> ${fmtP_APA(ppSrc.interceptP)} [${ppLabel}]`;
     })();
-    const waapZ = normalQuantile(1 - alpha / 2);
     const waapStats = (() => {
       if (!isFinite(waap.estimate)) return `NA (k&lt;1)`;
-      const lo = fmt(profile.transform(waap.estimate - waapZ * waap.se));
-      const hi = fmt(profile.transform(waap.estimate + waapZ * waap.se));
-      const fb = waap.fallback ? ` <span style='color:var(--fg-muted)'>(fallback to WLS)</span>` : "";
-      return `${fmt(profile.transform(waap.estimate))}, SE = ${fmt(waap.se)}, ${ciPct} [${lo}, ${hi}], <em>z</em> = ${fmt(waap.z)}, <em>p</em> ${fmtP_APA(waap.p)} | k<sub>adequate</sub> = ${waap.kAdequate}/${waap.k}${fb}`;
+      const [lo, hi] = waap.ci.map((v) => fmt(profile.transform(v)));
+      const fb = waap.fallback ? ` <span style='color:var(--fg-muted)'>(fewer than 2: all studies used)</span>` : "";
+      return `${fmt(profile.transform(waap.estimate))}, SE = ${fmt(waap.se)}, ${ciPct} [${lo}, ${hi}], <em>t</em>(${waap.df}) = ${fmt(waap.t)}, <em>p</em> ${isFinite(waap.p) ? fmtP_APA(waap.p) : "= NA"} | k<sub>adequate</sub> = ${waap.kAdequate}/${waap.k}${fb}`;
     })();
-    const hcStats = hc.error ? `NA (${escapeHTML(hc.error)})` : `${fmt(profile.transform(hc.beta))}, SE = ${fmt(hc.se)}, 95% CI [${fmt(profile.transform(hc.ci[0]))}, ${fmt(profile.transform(hc.ci[1]))}] (DL \u03C4\xB2 = ${fmt(hc.tau2)})`;
+    const hcStats = hc.error ? `NA (${escapeHTML(hc.error)})` : `${fmt(profile.transform(hc.beta))}, SE = ${fmt(hc.se)}, ${ciPct} [${fmt(profile.transform(hc.ci[0]))}, ${fmt(profile.transform(hc.ci[1]))}] (DL \u03C4\xB2 = ${fmt(hc.tau2)})`;
     document.getElementById("pubBiasStats").innerHTML = `
     &nbsp;&nbsp;${hBtn2("bias.egger")}Egger: ${eggerStats}${eggerRobustNote}<br>
     &nbsp;&nbsp;${hBtn2("bias.begg")}Begg: ${beggStats}<br>
@@ -36758,19 +36844,19 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     &nbsp;&nbsp;${hBtn2("bias.hc")}Henmi-Copas: ${hcStats}<br>
     <b>Trim &amp; Fill:</b>${hBtn2("bias.trimfill")} ${useTF ? (() => {
       const k0Line = `k\u2080 = ${tf.length} (${tfEstimator} estimator)`;
-      const adjLine = mAdjusted ? `, adjusted RE = ${fmt(profile.transform(mAdjusted.RE))}, SE = ${fmt(mAdjusted.seRE)}, \u03C4\xB2 = ${fmt(mAdjusted.tau2)}, 95% CI [${fmt(profile.transform(mAdjusted.ciLow))}, ${fmt(profile.transform(mAdjusted.ciHigh))}]` : "";
+      const adjLine = mAdjusted ? `, adjusted RE = ${fmt(profile.transform(mAdjusted.RE))}, SE = ${fmt(mAdjusted.seRE)}, \u03C4\xB2 = ${fmt(mAdjusted.tau2)}, ${ciPct} [${fmt(profile.transform(mAdjusted.ciLow))}, ${fmt(profile.transform(mAdjusted.ciHigh))}]` : "";
       return k0Line + adjLine;
     })() : "OFF"}
     <details style="margin-top:4px">
       <summary style="cursor:pointer;color:var(--fg-muted);font-size:0.9em">Additional regression tests (binary outcomes)</summary>
       <div style="margin-top:4px">
         ${[
-      ["bias.harbord", "Harbord", harbord, "k&lt;3 or no 2\xD72 counts"],
-      ["bias.peters", "Peters", peters, "k&lt;3 or no sample sizes"],
-      ["bias.deeks", "Deeks", deeks, "k&lt;3 or no 2\xD72 counts"],
-      ["bias.ruecker", "R\xFCcker", ruecker, "k&lt;3 or no 2\xD72 counts"]
+      ["bias.harbord", "Harbord", harbord, "intercept", "k&lt;3 or no 2\xD72 counts"],
+      ["bias.peters", "Peters", peters, "slope", "k&lt;3 or no sample sizes"],
+      ["bias.deeks", "Deeks", deeks, "slope", "k&lt;3 or no 2\xD72 counts"],
+      ["bias.ruecker", "R\xFCcker", ruecker, "intercept", "k&lt;3 or no 2\xD72 counts"]
     ].map(
-      ([key, name, r, naMsg]) => `&nbsp;&nbsp;${hBtn2(key)}${name}: intercept = ${isFinite(r.intercept) ? fmt(r.intercept) : "NA"} | <em>p</em> ${isFinite(r.interceptP) ? fmtP_APA(r.interceptP) : `NA (${r.singularMatrix ? "singular design matrix" : naMsg})`}`
+      ([key, name, r, coef, naMsg]) => `&nbsp;&nbsp;${hBtn2(key)}${name}: ${coef} = ${isFinite(r[coef]) ? fmt(r[coef]) : "NA"} | <em>p</em> ${isFinite(r[coef + "P"]) ? fmtP_APA(r[coef + "P"]) : `NA (${r.singularMatrix ? "singular design matrix" : naMsg})`}`
     ).join("<br>\n        ")}
       </div>
     </details>

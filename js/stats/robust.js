@@ -7,7 +7,7 @@
 //     CR1 sandwich variance matrix for a WLS estimator.
 //     Returns { V_rob, SE_rob, df, C, B, allSingletons } or { error }.
 //
-//   robustWlsResult(X, w, y, beta, clusterIds)
+//   robustWlsResult(X, w, y, beta, clusterIds, alpha)
 //     Post-processes a WLS fit with cluster-robust SEs via sandwichVar.
 //     Returns { robustSE, robustZ, robustP, robustCi, df, C, allSingletons } or { error }.
 //
@@ -20,16 +20,16 @@
 // Dependencies
 // ------------
 //   linalg.js  — matInverse
-//   utils.js   — tCritical, tCDF, normalCDF, normalQuantile
-//   constants.js — MIN_VAR, Z_95
+//   utils.js   — tCritical, tCDF
+//   constants.js — MIN_VAR
 //   analysis.js  — meta  (circular import: robust → analysis → robust via re-export;
 //                  safe because meta is only called inside robustMeta's function body,
 //                  never at module initialisation time)
 // =============================================================================
 
 import { matInverse } from "../core/linalg.js";
-import { tCritical, tCDF, normalCDF, normalQuantile } from "../core/utils.js";
-import { MIN_VAR, Z_95 } from "../core/constants.js";
+import { tCritical, tCDF } from "../core/utils.js";
+import { MIN_VAR } from "../core/constants.js";
 // Circular import — safe: meta() only called inside robustMeta function body.
 import { meta, resolveClusterIds } from "./analysis.js";
 
@@ -57,8 +57,7 @@ import { meta, resolveClusterIds } from "./analysis.js";
 //   B           — p×p meat matrix
 //   allSingletons — true if every cluster contains exactly one study
 //
-// Small-sample correction: V_rob is multiplied by C/(C−p), consistent with
-// the CR1 correction in R's clubSandwich package.
+// Small-sample correction: V_rob is multiplied by C/(C−p), as in metafor::robust().
 export function sandwichVar(X, w, residuals, clusterIds) {
   const k = residuals.length;
   const p = X[0].length;
@@ -95,10 +94,9 @@ export function sandwichVar(X, w, residuals, clusterIds) {
   const A = matInverse(XtWX);
   if (A === null) return { error: "Design matrix is singular; robust SE not available." };
 
-  // Small-sample CR1 correction: C / (C − 1), matching clubSandwich::coef_test(vcov="CR1").
-  // Analogous to HC1 (n/(n-1)) but at the cluster level; invariant to p.
-  // Note: df for t-tests remains C − p (see return value), which is separate from this scale factor.
-  const cr1 = C / (C - 1);
+  // Small-sample correction C / (C − p), as in metafor::robust(). clubSandwich's CR1 uses
+  // C / (C − 1), which is the same for a pooled mean (p = 1).
+  const cr1 = C / (C - p);
 
   // Meat B = Σ_c g_c g_c'   where g_c = Σ_{i∈c} w_i X[i] ê_i   (p-vector)
   const B = Array.from({ length: p }, () => Array(p).fill(0));
@@ -144,28 +142,24 @@ export function sandwichVar(X, w, residuals, clusterIds) {
 //   y          — k-vector of response values
 //   beta       — p-vector of fitted coefficients from wls()
 //   clusterIds — k-vector of cluster IDs; rows with null/empty are singletons
+//   alpha      — for the intervals (default 0.05). Tests and intervals use t with C−p df.
 //
 // Returns
 // -------
 //   { robustSE, robustZ, robustP, robustCi, df, C, allSingletons }  on success
 //   { error }  if sandwichVar returns an error
-export function robustWlsResult(X, w, y, beta, clusterIds) {
+export function robustWlsResult(X, w, y, beta, clusterIds, alpha = 0.05) {
   const k = y.length;
   const residuals = y.map((yi, i) => yi - X[i].reduce((acc, xij, j) => acc + xij * beta[j], 0));
 
   const rob = sandwichVar(X, w, residuals, clusterIds);
   if (rob.error) return { error: rob.error };
 
-  const useT = rob.df < 30;
-  const crit = useT ? tCritical(rob.df) : Z_95;
+  const crit = tCritical(rob.df, alpha);
 
   const robustSE = rob.SE_rob;
   const robustZ  = beta.map((b, j) => b / robustSE[j]);
-  const robustP  = robustZ.map(z =>
-    useT
-      ? 2 * tCDF(-Math.abs(z), rob.df)
-      : 2 * (1 - normalCDF(Math.abs(z)))
-  );
+  const robustP  = robustZ.map(t => 2 * tCDF(-Math.abs(t), rob.df));
   const robustCi = beta.map((b, j) => [b - crit * robustSE[j], b + crit * robustSE[j]]);
 
   return {
@@ -206,12 +200,9 @@ export function robustMeta(studies, method, ciMethod, alpha = 0.05) {
   if (rob.error) return { ...m, robustError: rob.error };
 
   const robSE = rob.SE_rob[0];
-  const useT  = rob.df < 30;
-  const crit  = useT ? tCritical(rob.df, alpha) : normalQuantile(1 - alpha / 2);
+  const crit  = tCritical(rob.df, alpha);
   const robStat = m.RE / robSE;
-  const robPval = useT
-    ? 2 * tCDF(-Math.abs(robStat), rob.df)
-    : 2 * (1 - normalCDF(Math.abs(robStat)));
+  const robPval = 2 * tCDF(-Math.abs(robStat), rob.df);
 
   return {
     ...m,

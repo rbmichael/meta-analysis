@@ -34,6 +34,8 @@ export function cellRich(s) {
 // structured warning object consumed by ui-render.js, report.js, docx.js.
 export function convergenceBadge(convergence) {
   if (!convergence || convergence.converged !== false) return null;
+  if (convergence.reason === 'singular_hessian')
+    return { severity: 'warn', text: "The scale coefficients cannot be estimated reliably, usually because τ² is estimated as 0 for some or all studies. Their SEs are not available, and other values of γ fit equally well." };
   const src  = convergence.source ?? 'optimizer';
   const itersNote = (isFinite(convergence.iters) && isFinite(convergence.maxIters))
     ? ` (${convergence.iters}/${convergence.maxIters} iters)`
@@ -76,7 +78,7 @@ export function summaryData(args) {
     ...(isMHorPeto  ? [[widthCiLabel, `${fmtCI_APA(ci.lb, ci.ub)}  ·  SE = ${fmt(m.seFE)}`]] : []),
     ...(cles        ? [["CLES (RE)", `${fmt(cles.estimate)} [${fmt(cles.ci[0])}, ${fmt(cles.ci[1])}]`]] : []),
     ...(RE_adj !== null ? [["RE (trim-and-fill adjusted)", fmt(RE_adj)]] : []),
-    ...(!isMHorPeto ? [["95% Prediction interval (PI)", fmtCI_APA(pred.lb, pred.ub)]] : []),
+    ...(!isMHorPeto ? [[`${ciLevel}% Prediction interval (PI)`, fmtCI_APA(pred.lb, pred.ub)]] : []),
     ...(!isMHorPeto ? [["τ²", `${m.tau2Boundary ? "0 (boundary)" : fmt(m.tau2)}, ${widthCiLabel} [${tauCI1}, ${tauCI2}]`]] : []),
     ["<em>I</em>²", `${fmt(m.I2)}%, ${widthCiLabel} [${fmt(m.I2CI?.[0])}%, ${fmt(m.I2CI?.[1])}%]`],
     ...(!isMHorPeto ? [["H²-CI", `[${fmt(m.H2CI?.[0])}, ${H2hi}]`]] : []),
@@ -84,7 +86,7 @@ export function summaryData(args) {
     ...(m.dist ? [[`${m.dist}-statistic`, `${fmt(m.stat)}, <em>p</em> ${fmtP_APA(m.pval)}`]] : []),
     ...(m.isClustered ? [[
       `Robust CI (C = ${m.clustersUsed} clusters)`,
-      `${fmtCI_APA(profile.transform(m.robustCiLow), profile.transform(m.robustCiHigh))}  ·  SE = ${fmt(m.robustSE)}  ·  <em>z</em> = ${fmt(m.robustStat)}, <em>p</em> ${fmtP_APA(m.robustPval)}`,
+      `${fmtCI_APA(profile.transform(m.robustCiLow), profile.transform(m.robustCiHigh))}  ·  SE = ${fmt(m.robustSE)}  ·  <em>t</em>(${m.robustDf}) = ${fmt(m.robustStat)}, <em>p</em> ${fmtP_APA(m.robustPval)}`,
     ]] : []),
   ];
 
@@ -109,7 +111,7 @@ export function summaryData(args) {
 
 export function pubBiasData(args) {
   const { egger, begg, fatpet, petpeese, fsn, tes, waap, harbord, peters, deeks, ruecker, hc,
-          useTF, tf, profile, fsnTrivial = 0.1, fsnDirection = "auto" } = args;
+          useTF, tf, profile, fsnTrivial = 0.1, fsnDirection = "auto", ciLevel = "95" } = args;
 
   const na  = v => isFinite(v) ? fmt(v) : "—";
   const naP = v => isFinite(v) ? fmtP_APA(v) : "NA";
@@ -127,16 +129,16 @@ export function pubBiasData(args) {
          naP(petpeese.peese.interceptP)]
       : ["PEESE", "—", "NA"],
     ...([
-      ["Harbord (intercept)", harbord],
-      ["Peters (intercept)",  peters],
-      ["Deeks (intercept)",   deeks],
-      ["Rücker (intercept)", ruecker],
-    ].map(([label, r]) => [label, na(r?.intercept), naP(r?.interceptP)])),
+      ["Harbord", "intercept", harbord],
+      ["Peters",  "slope",     peters],
+      ["Deeks",   "slope",     deeks],
+      ["Rücker", "intercept", ruecker],
+    ].map(([name, coef, r]) => [`${name} (${coef})`, na(r?.[coef]), naP(r?.[coef + "P"])])),
     tes && isFinite(tes.p)
       ? ["TES (exact test)", `O = ${tes.O}, E = ${fmt(tes.E)}`, naP(tes.p)]
       : ["TES (test of excess significance)", "—", "NA"],
     waap && isFinite(waap.estimate)
-      ? [`WAAP-WLS (k_adequate = ${waap.kAdequate} of ${waap.k}${waap.fallback ? "; WLS fallback" : ""})`,
+      ? [`WAAP-WLS (k_adequate = ${waap.kAdequate} of ${waap.k}${waap.fallback ? "; fewer than 2, so all studies used" : ""})`,
          `${fmt(profile.transform(waap.estimate))} [${fmt(profile.transform(waap.ci[0]))}, ${fmt(profile.transform(waap.ci[1]))}]`,
          naP(waap.p)]
       : ["WAAP-WLS", "—", "NA"],
@@ -156,10 +158,10 @@ export function pubBiasData(args) {
     `Trim & Fill: ${useTF ? "ON" : "OFF"}${tf?.length > 0 ? ` (${tf.length} filled)` : ""}`,
   ].join("  ·  ");
 
-  const note = "FAT = funnel asymmetry test; PET = precision-effect test; PEESE = precision-effect estimate with standard error (Stanley & Doucouliagos, 2014); ✓ = PEESE preferred (FAT p < .10). "
-    + "Harbord, Peters, Deeks, and Rücker are binary-outcome variants of the Egger test; "
+  const note = "FAT = funnel asymmetry test; PET = precision-effect test; PEESE = precision-effect estimate with standard error (Stanley & Doucouliagos, 2014); ✓ = PEESE preferred (PET one-sided p < .10). "
+    + "Harbord, Peters, Deeks, and Rücker are variants of the Egger test for 2×2 tables; Peters and Deeks regress on a function of sample size, so there the slope measures bias; "
     + "TES = test of excess significance; O and E = observed and expected number of significant studies, E from the fixed-effect estimate and τ², one-sided <em>p</em>; "
-    + "WAAP-WLS = weighted average of adequately powered studies; statistic is bias-corrected effect estimate [95% CI]; "
+    + `WAAP-WLS = weighted average of adequately powered studies; statistic is bias-corrected effect estimate [${ciLevel}% CI], unrestricted WLS; `
     + "Henmi-Copas = bias-robust CI centred on FE estimate (DL τ²). "
     + "NA = fewer than 3 eligible studies or missing cell counts.";
 
@@ -198,7 +200,7 @@ export function pCurveData(pcurve) {
     headers: ["Test", "Full <em>Z</em>", "Full <em>p</em>", "Half <em>Z</em>", "Half <em>p</em>", "Binomial <em>p</em>"],
     rows,
     verdict,
-    note: `Right-skew test H₀: no effect. Flatness test H₀: 33% power; a negative Z means flatter than that. Full curve: p < .05; half curve: p < .025. Stouffer's method. Verdict: ${verdict}, by the rule of Simonsohn et al. (2015).`,
+    note: `Right-skew test H₀: no effect. Flatness test H₀: 33% power; a negative Z means flatter than that. Full curve: p < .05; half curve: p < .025. Stouffer's method. Verdict: ${verdict}, by the rules of Simonsohn et al. (2015) and their p-curve app 4.`,
   };
 }
 
@@ -410,6 +412,8 @@ export function studyTableData(args) {
   const showFEcol = !m.isMH && !m.isPeto;
   const totalWfe  = showFEcol ? real.reduce((s, d) => s + 1 / d.vi, 0) : 0;
 
+  const zCrit = normalQuantile(0.5 + ciLevel / 200);
+
   const transformedScale = ["Ratio", "Hazard", "Rate", "log", "logit", "arcsine", "Freeman", "Fisher"]
     .some(t => profile.label.includes(t));
   const seLabel = transformedScale ? "SE (transformed)" : "SE";
@@ -429,8 +433,8 @@ export function studyTableData(args) {
     const pct   = d.filled ? null : wi / totalW * 100;
     const pctFE = (showFEcol && !d.filled) ? (1 / d.vi) / totalWfe * 100 : null;
     const ef    = profile.transform(d.yi);
-    const lo    = profile.transform(d.yi - Z_95 * d.se);
-    const hi    = profile.transform(d.yi + Z_95 * d.se);
+    const lo    = profile.transform(d.yi - zCrit * d.se);
+    const hi    = profile.transform(d.yi + zCrit * d.se);
     const lbl   = d.label.length > 40 ? d.label.slice(0, 39) + "…" : d.label;
     const cells = [lbl, fmtV(ef), fmtV(d.se), fmtCI_APA(lo, hi), fmtPct(pct)];
     if (showFEcol) cells.push(fmtPct(pctFE));
@@ -453,12 +457,15 @@ export function studyTableData(args) {
 // Meta-regression
 // ---------------------------------------------------------------------------
 
+// CI method of a regression, by its `test` field
+export const REG_CI_LABEL = { KH: "Knapp-Hartung", t: "t-distribution", z: "Normal CI" };
+
 export function regressionData(args) {
   const { reg, method, ciMethod, ciLevel = "95", adjPs = null, mccLabel = "" } = args;
   if (!reg || reg.rankDeficient || !reg.colNames) return null;
   const widthCiLabel = ciLevel + "% CI";
 
-  const ciLabel   = ciMethod === "KH" ? "Knapp-Hartung" : "Normal CI";
+  const ciLabel   = REG_CI_LABEL[reg.test];
   const statLabel = reg.dist === "t" ? `<em>t</em>(${reg.QEdf})` : "<em>z</em>";
   const QMlabel   = reg.QMdist === "F"
     ? `<em>F</em>(${reg.QMdf}, ${reg.QEdf})`
@@ -555,28 +562,31 @@ export function locationScaleData(ls, ciLevel = "95") {
   const tau2rng = ls.q > 1
     ? `τ² range: [${fmt(tau2min)}, ${fmt(tau2max)}]`
     : `τ² = ${fmt(ls.tau2_mean)}`;
-  const metaLine = `k = ${ls.k}  ·  ML  ·  Normal CI  ·  ${tau2rng}  ·  I² = ${fmt(ls.I2)}%  ·  LL = ${fmt(ls.LL)}`;
+  const metaLine = `k = ${ls.k}  ·  ML  ·  ${REG_CI_LABEL[ls.test]}  ·  ${tau2rng}  ·  I² = ${fmt(ls.I2)}%  ·  LL = ${fmt(ls.LL)}`;
+
+  const statLabel = df => ls.dist === "t" ? `<em>t</em>(${df})` : "<em>z</em>";
+  const QMlabel   = (df, df2) => ls.QMdist === "F" ? `<em>F</em>(${df}, ${df2})` : `χ²(${df})`;
 
   // Location coefficients (E[yᵢ] = Xᵢβ)
-  const locHeaders = ["Term", "β", "SE", "<em>z</em>", "<em>p</em>", widthCiLabel];
+  const locHeaders = ["Term", "β", "SE", statLabel(ls.df_beta), "<em>p</em>", widthCiLabel];
   const locRows = ls.locColNames.map((name, j) => {
     const [lo, hi] = ls.ci_beta[j];
     return [name, fmt(ls.beta[j]), fmt(ls.se_beta[j]), fmt(ls.zval_beta[j]), fmtP_APA(ls.pval_beta[j]), fmtCI_APA(lo, hi)];
   });
   const QMlocStr = ls.p > 1 && isFinite(ls.QM_loc)
-    ? ` <em>Q</em>M_loc χ²(${ls.QM_locDf}) = ${fmt(ls.QM_loc)}, <em>p</em> ${fmtP_APA(ls.QM_locP)}.`
+    ? ` <em>Q</em>M_loc ${QMlabel(ls.QM_locDf, ls.df_beta)} = ${fmt(ls.QM_loc)}, <em>p</em> ${fmtP_APA(ls.QM_locP)}.`
     : "";
   const locNote = `β = location coefficient. <em>Q</em>E(${ls.QEdf}) = ${fmt(ls.QE)}, <em>p</em> ${fmtP_APA(ls.QEp)}.${QMlocStr}`;
 
   // Scale coefficients (log τ²ᵢ = Zᵢγ)
-  const scaleHeaders = ["Term", "γ", "SE", "<em>z</em>", "<em>p</em>", widthCiLabel, "exp(γ)"];
+  const scaleHeaders = ["Term", "γ", "SE", statLabel(ls.df_gamma), "<em>p</em>", widthCiLabel, "exp(γ)"];
   const scaleRows = ls.scaleColNames.map((name, j) => {
     const [lo, hi] = ls.ci_gamma[j];
     return [name, fmt(ls.gamma[j]), fmt(ls.se_gamma[j]), fmt(ls.zval_gamma[j]), fmtP_APA(ls.pval_gamma[j]), fmtCI_APA(lo, hi),
       j === 0 ? fmt(Math.exp(ls.gamma[j])) : ""];
   });
   const QMscaleStr = ls.q > 1 && isFinite(ls.QM_scale)
-    ? ` <em>Q</em>M_scale χ²(${ls.QM_scaleDf}) = ${fmt(ls.QM_scale)}, <em>p</em> ${fmtP_APA(ls.QM_scaleP)}.`
+    ? ` <em>Q</em>M_scale ${QMlabel(ls.QM_scaleDf, ls.df_gamma)} = ${fmt(ls.QM_scale)}, <em>p</em> ${fmtP_APA(ls.QM_scaleP)}.`
     : "";
   const LRstr = ls.q > 1 && isFinite(ls.LRchi2)
     ? ` LR test (scale mods): χ²(${ls.LRdf}) = ${fmt(ls.LRchi2)}, <em>p</em> ${fmtP_APA(ls.LRp)}.`
@@ -772,7 +782,7 @@ export function sensitivityData(args) {
   const looNote = "Rows marked * change statistical significance (<em>p</em> = .05 threshold) when that study is omitted. Δ estimate = LOO estimate minus full-set estimate.";
 
   // ── Estimator comparison ───────────────────────────────────────────────────
-  const estData = estimatorComparison(realStudies, ciMethod);
+  const estData = estimatorComparison(realStudies, ciMethod, alpha);
   const estHeaders = ["τ² Estimator", "Estimate", `${widthCiLabel} (low)`, `${widthCiLabel} (high)`, "τ²", "<em>I</em>² (%)"];
   const estRows = estData.map(row => {
     const isCurrent = row.method === method;
@@ -797,16 +807,6 @@ export function sensitivityData(args) {
 function _fmtBF(bf) {
   if (!isFinite(bf)) return "NA";
   return (bf >= 1000 || bf < 0.001) ? bf.toExponential(2) : bf.toFixed(3);
-}
-
-// τ-grid status as a convergenceBadge()-shaped object, or null when there is nothing to report.
-// Same wording as #bayesGridWarning / #bayesGridExtendedWarning in index.html.
-export function bayesGridBadge(bayesResult) {
-  if (bayesResult.grid_truncated)
-    return { severity: 'warn', text: "Posterior did not fully decay at the grid boundary — the τ credible interval upper bound may be underestimated. Consider increasing σ_τ." };
-  if (bayesResult.gridExtended)
-    return { severity: 'info', text: "τ grid was automatically extended: REML τ̂ exceeded half the initial grid range. Results should be reliable." };
-  return null;
 }
 
 export function bayesData(args) {
@@ -840,7 +840,6 @@ export function bayesData(args) {
     muPriorNote: `Prior: μ ~ N(${bayesResult.mu0}, ${bayesResult.sigma_mu}²); τ ~ HalfNormal(${bayesResult.sigma_tau}). Vertical line = posterior mean; shaded region = ${widthCrLabel}.`,
     tauPriorNote: `Prior: τ ~ HalfNormal(${bayesResult.sigma_tau}).`,
     profileLabel: profile.label,
-    gridStatus: bayesGridBadge(bayesResult),
   };
 }
 

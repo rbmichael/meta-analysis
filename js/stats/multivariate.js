@@ -27,16 +27,20 @@ function _nPsiParams(struct, P) {
 
 // Recover P×P Ψ matrix from unconstrained parameter vector θ.
 //
-//   CS:   θ = [log τ², atanh ρ]
+//   CS:   θ = [log τ², logit of ρ's position between −1/(P−1) and 1]; below −1/(P−1), Ψ is not
+//             a covariance matrix. metafor does not have this limit.
 //             Ψⱼₖ = τ² for j=k, ρτ² for j≠k
 //   Diag: θ = [log τ²₁, ..., log τ²_P]
 //             Ψ = diag(exp(θ))
 //   UN:   θ = [log L₁₁, ..., log L_PP, L₂₁, L₃₁, L₃₂, ...]  (P log-diags + off-diags)
 //             Ψ = LL'  (L lower-triangular, positive diagonal)
+const csRhoMin = P => -1 / (P - 1);
+
 function _psiFromTheta(theta, struct, P) {
   if (struct === "CS") {
     const tau2 = Math.exp(theta[0]);
-    const rho  = Math.tanh(theta[1]);
+    const lo   = csRhoMin(P);
+    const rho  = lo + (1 - lo) / (1 + Math.exp(-theta[1]));
     return Array.from({ length: P }, (_, j) =>
       Array.from({ length: P }, (_, k) => j === k ? tau2 : rho * tau2)
     );
@@ -89,20 +93,30 @@ function _initTau2(studyData, P) {
   });
 }
 
-// Build initial unconstrained θ from per-outcome τ² estimates.
-function _initialTheta(struct, P, tau2_0) {
-  if (struct === "CS") {
-    const tau2_mean = tau2_0.reduce((a, v) => a + v, 0) / P;
-    return [Math.log(Math.max(MIN_VAR, tau2_mean)), 0.0];   // atanh(0) = 0
+// Starting points θ. The likelihood can have several maxima, so the search starts from several
+// τ² (relative to the moment estimates and the sampling variances) and correlations.
+function _startingThetas(struct, P, tau2_0, meanV) {
+  const lo = csRhoMin(P);
+  const base = tau2_0.map(t => Math.max(MIN_VAR, t));
+  const wide = tau2_0.map(t => Math.max(MIN_VAR, t, 0.1 * meanV));
+  const starts = [];
+  for (const [t, rhos] of [[base, [0]], ...[1, 0.1, 5].map(c => [wide.map(t => t * c), [0, 0.6, 0.95, -0.4]])]) {
+    if (struct === "Diag") { starts.push(t.map(Math.log)); continue; }
+    for (const r of rhos) {
+      const rho = Math.max(r, 0.8 * lo);
+      if (struct === "CS") {
+        const share = (rho - lo) / (1 - lo);
+        starts.push([Math.log(t.reduce((a, b) => a + b, 0) / P), Math.log(share / (1 - share))]);
+        continue;
+      }
+      const L = cholFactor(t.map((a, i) => t.map((b, j) => i === j ? a : rho * Math.sqrt(a * b))));
+      if (L === null) continue;
+      const theta = t.map((_, i) => Math.log(L[i][i]));
+      for (let i = 1; i < P; i++) for (let j = 0; j < i; j++) theta.push(L[i][j]);
+      starts.push(theta);
+    }
   }
-  if (struct === "Diag")
-    return tau2_0.map(t => Math.log(Math.max(MIN_VAR, t)));
-  // UN: diagonal L, off-diagonals = 0  →  L[j][j] = sqrt(τ²_j)
-  const theta = tau2_0.map(t => 0.5 * Math.log(Math.max(MIN_VAR, t)));
-  for (let i = 1; i < P; i++)
-    for (let j = 0; j < i; j++)
-      theta.push(0.0);
-  return theta;
+  return starts;
 }
 
 // =============================================================================
@@ -261,6 +275,18 @@ export function mvMeta(rows, V, opts = {}) {
   // Warn if model may be overparameterised
   const nPsiPar = _nPsiParams(struct, P);
   const warnings = [...V.warnings];
+
+  // Pairs of outcomes that at least one study reports together. Without such a study, the data
+  // say nothing about the between-study correlation of the two outcomes.
+  const pairs = new Set();
+  for (const { rows } of V.blocks) {
+    const ids = rows.map(r => V.outcomeIds.indexOf(r._oid));
+    for (const i of ids) for (const j of ids) if (i < j) pairs.add(i * P + j);
+  }
+  if (struct !== "Diag" && pairs.size === 0)
+    warnings.push("No study reports two outcomes, so the between-study correlation cannot be estimated");
+  else if (struct === "UN" && pairs.size < P * (P - 1) / 2)
+    warnings.push("Some outcomes are never reported in the same study; their between-study correlation cannot be estimated (NA)");
   if (k < P + nPsiPar)
     warnings.push(`Only ${k} studies for ${P} outcomes + ${nPsiPar} Ψ parameters — results may be unreliable`);
 
@@ -331,7 +357,7 @@ export function mvMeta(rows, V, opts = {}) {
 
   // ---- Starting values ----
   const tau2_0 = _initTau2(studyData, P);
-  const theta0 = _initialTheta(struct, P, tau2_0);
+  const meanV  = studyData.reduce((s, { Vmat }) => s + Vmat.reduce((a, row, j) => a + row[j], 0), 0) / n;
 
   // ---- Concentrated (RE)ML log-likelihood ----
   // Returns negative log-likelihood (positive) for minimisation by BFGS.
@@ -407,7 +433,9 @@ export function mvMeta(rows, V, opts = {}) {
   }
 
   // ---- Optimise ----
-  const res = bfgs(negLogLik, theta0, { maxIter: 500, gtol: 1e-6 });
+  const res = _startingThetas(struct, P, tau2_0, meanV)
+    .map(start => bfgs(negLogLik, start, { maxIter: 500, gtol: 1e-6 }))
+    .reduce((a, b) => b.fval < a.fval ? b : a);
   const thetaStar = res.x;
   const Psi = _psiFromTheta(thetaStar, struct, P);
 
@@ -535,6 +563,7 @@ export function mvMeta(rows, V, opts = {}) {
   const corPsi = Array.from({ length: P }, (_, i) =>
     Array.from({ length: P }, (_, j) => {
       if (i === j) return 1;
+      if (struct === "UN" && !pairs.has(Math.min(i, j) * P + Math.max(i, j))) return NaN;
       const denom = Math.sqrt(Math.max(0, Psi[i][i]) * Math.max(0, Psi[j][j]));
       if (denom < 1e-15) return 0;
       return Psi[i][j] / denom;
@@ -567,17 +596,21 @@ export function mvMeta(rows, V, opts = {}) {
   }
 
   // AIC / BIC
-  // ML counts fixed effects + variance params; REML counts variance params only.
-  const nParamsFit = method === "ML" ? q_total + nPsiPar : nPsiPar;
+  // Parameters: fixed effects + variance parameters. Observations: n for ML, n − q_total for REML.
+  // A correlation that no study informs is not counted. Same definitions as metafor's rma.mv(). REML values are only comparable between models with
+  // the same fixed effects.
+  const nPairs  = P * (P - 1) / 2;
+  const nKnown  = struct === "UN" ? pairs.size : Math.min(1, pairs.size);
+  const nParamsFit = q_total + nPsiPar - (struct === "Diag" ? 0 : (struct === "UN" ? nPairs : 1) - nKnown);
+  const nObs = method === "ML" ? n : n - q_total;
+  const nObsC = Math.max(nObs, nParamsFit + 2);
   const AIC  = -2 * logL + 2 * nParamsFit;
-  const BIC  = -2 * logL + Math.log(n) * nParamsFit;
-  const AICc = n - nParamsFit - 1 > 0
-    ? AIC + 2 * nParamsFit * (nParamsFit + 1) / (n - nParamsFit - 1)
-    : Infinity;
+  const BIC  = -2 * logL + Math.log(nObs) * nParamsFit;
+  const AICc = -2 * logL + 2 * nParamsFit * nObsC / (nObsC - nParamsFit - 1);
 
   // tau2 = diagonal of Ψ; rho_between = off-diagonal / τ² for CS
   const tau2 = V.outcomeIds.map((_, o) => Math.max(0, Psi[o][o]));
-  const rho_between = struct === "CS" ? Math.tanh(thetaStar[1]) : undefined;
+  const rho_between = struct !== "CS" ? undefined : pairs.size === 0 ? NaN : Psi[0][1] / Psi[0][0];
 
   return {
     // Fixed effects (one entry per outcome, same order as V.outcomeIds)

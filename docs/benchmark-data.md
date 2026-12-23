@@ -252,11 +252,11 @@ Treatment arm only. r = pre-post correlation within each study.
 
 | Label   | m_pre | m_post | sd_pre | sd_post |  n |    r |
 |---------|-------|--------|--------|---------|---:|------|
-| Study 1 |  30.6 |   38.5 |   15.0 |    11.6 | 20 | 0.47 |
-| Study 2 |  23.5 |   26.8 |    3.1 |     4.1 | 50 | 0.64 |
-| Study 3 |   0.5 |    0.7 |    0.1 |     0.1 |  9 | 0.77 |
-| Study 4 |  53.4 |   75.9 |   14.5 |     4.4 | 10 | 0.89 |
-| Study 5 |  35.6 |   36.0 |    4.7 |     4.6 | 14 | 0.44 |
+| Study 1 | −0.5027 | 0.3298 | 0.2030 | 0.0176 | −0.3111 | −0.1170 | −0.0913 |
+| Study 2 | −0.6244 | 0.3283 | 0.2096 | 0.1199 | 0.6343 | 0.3063 | −0.0898 |
+| Study 3 | −0.3679 | 0.1542 | 0.1863 | 0.4390 | −1.3479 | −0.7711 | 0.0843 |
+| Study 4 | −0.7251 | 0.0958 | 0.2096 | 0.5507 | 1.5380 | 0.9944 | 0.1427 |
+| Study 5 | −0.4658 | 0.2881 | 0.1915 | 0.0770 | −0.5951 | −0.2584 | −0.0496 |
 
 App formula for MD_paired: sd_change = sqrt(sd_pre²+sd_post²-2*r*sd_pre*sd_post), vi = sd_change²/n
 App formula for SMD_paired (SMCR): d = (m_post−m_pre)/sd_pre,  g = d·J(df),  df = n−1,  J = 1−3/(4·df−1)
@@ -1272,7 +1272,10 @@ slope     = −2.3453  (FAT; p = 0.160 → asymmetry not significant)
 **Algorithm** (Stanley & Doucouliagos 2014; Stanley 2008):
 
 Stage 1 — FAT-PET (identical to `fatPetTest`): WLS of yᵢ on SEᵢ, weights 1/vᵢ.
-If `fat.interceptP < 0.10` → `usePeese = true`.
+If the intercept (PET) is significant at 10% one-sided → `usePeese = true`. This is the rule recommended by Stanley, Doucouliagos & Ioannidis
+(2017, section 3) and Stanley (2017, Soc Psychol Personal Sci 8:581: H₀: β₀ ≤ 0 at 10%). They assume positive effects; the app tests in the
+direction of the fixed-effect estimate. **Changed 2026-12-23**, before it was 10% two-sided. The example of Stanley & Doucouliagos (2014) uses 5%
+two-sided.
 
 Stage 2 — PEESE: WLS of yᵢ on vᵢ (not SEᵢ), weights 1/vᵢ:
   `yᵢ = γ₀ + γ₁·vᵢ + εᵢ`
@@ -1280,7 +1283,7 @@ Stage 2 — PEESE: WLS of yᵢ on vᵢ (not SEᵢ), weights 1/vᵢ:
 
 **BCG dataset (k=13, df=11):**
 
-`usePeese = false` (FAT interceptP = 0.521 ≥ 0.10)
+`usePeese = false` (PET interceptP = 0.521 ≥ 0.10)
 
 | Stage | Statistic  | Value  |
 |-------|------------|-------:|
@@ -1291,7 +1294,7 @@ Stage 2 — PEESE: WLS of yᵢ on vᵢ (not SEᵢ), weights 1/vᵢ:
 
 **Synthetic funnel (k=6, df=4):**
 
-`usePeese = true` (FAT interceptP = 0.092 < 0.10)
+`usePeese = false`: PET (−0.286) points against the fixed-effect estimate (0.144), one-sided p = 0.954
 
 | Stage | Statistic  | Value  |
 |-------|------------|-------:|
@@ -1367,66 +1370,38 @@ p = 0.235 — not significant; no strong evidence of asymmetry by this test.
 
 ### Benchmark PB-6: Peters test
 
-**Algorithm** (Peters et al. 2006, JAMA):
-WLS regression of yᵢ on 1/Nᵢ with weights wᵢ = 1/vᵢ.
+**Algorithm** (Peters et al. 2006, JAMA): WLS regression of yᵢ on 1/Nᵢ. For 2×2 tables the weights are SᵢFᵢ/Nᵢ, with
+Sᵢ = aᵢ+cᵢ events and Fᵢ = bᵢ+dᵢ non-events; for other effect types, where the paper gives none, 1/vᵢ.
+The test is on the **slope**, with df = k − 2. The intercept estimates the effect in a very large study.
 
-  Nᵢ = aᵢ + bᵢ + cᵢ + dᵢ  (total sample size)
+`meta::metabias(method.bias = "Peters")` does the same. metafor's `regtest(predictor = "ninv")` has the same predictor and
+also tests the slope, but weights by 1/vᵢ.
 
-Intercept β₀ ≈ true effect at infinite N; tests H₀: β₁ = 0 (no N-dependent bias).
+**Changed 2026-12-23.** The app showed the p-value of the intercept, which is small whenever there is a real effect, and
+weighted by 1/vᵢ. Simulated without publication bias (k = 15), the intercept was significant in 87% of meta-analyses
+at OR = 0.5 and 40% at OR = 0.7; the slope in 4.8% of both.
 
-**Derivation** (k=13, df=11): Verified with base R `lm()` (pb56_check.R).
-
-| Statistic    | Value       |
-|--------------|------------:|
-| intercept    | −0.3573     |
-| interceptSE  |  0.1580     |
-| interceptT   | −2.2614     |
-| interceptP   |  0.0450     |
-| slope        | −623.7334   |
-| slopeP       |  0.1676     |
-
-p = 0.045 — significant at 5%; larger studies show less protection.
-Note: Peters detects asymmetry while Egger/Harbord do not. Disagreement is a known
-property of the BCG dataset (directional but partly explained by latitude).
+BCG OR, k = 13 (base R `lm()`, generate.R block PB-6): intercept −0.4293, slope −563.6882, p of the slope 0.2003.
 
 ---
 
 ### Benchmark PB-8: Deeks test (BCG OR, k=13)
 
-**Algorithm** (Deeks et al. 2005, J Clin Epidemiol 58:882–893):
-Funnel-asymmetry test for diagnostic accuracy (DOR) studies.
+**Algorithm** (Deeks et al. 2005, J Clin Epidemiol 58:882–893): WLS regression of log(DORᵢ) on 1/√ESSᵢ with weights
+ESSᵢ = 4(aᵢ+cᵢ)(bᵢ+dᵢ)/Nᵢ and DORᵢ = aᵢdᵢ/(bᵢcᵢ). The test is on the **slope**, df = k − 2. If any
+study has a zero cell, 0.5 is added to all cells of all studies to calculate DORᵢ, as in the paper (section 4) and as in `escalc(add = 1/2,
+to = "if0all")`; ESSᵢ uses the observed counts. Until 2026-12-23 studies with a zero cell were left out, often the most accurate ones.
 
-For each 2×2 table (a=tpos, b=tneg, c=cpos, d=cneg), N = a+b+c+d:
+**Changed 2026-12-23.** The app showed the p-value of the intercept (significant in 41% of simulated meta-analyses without
+bias at OR = 0.5; the slope 5.3%), and used 2 instead of 4 in ESS. The factor changes the slope by √2, not its p-value.
 
-  ESS_i = 2(a+c)(b+d) / N       (effective sample size — harmonic mean of row totals × 2)
-  DOR_i = (a·d) / (b·c)         (diagnostic odds ratio)
-
-WLS regression of log(DOR_i) on 1/√ESS_i with weights ESS_i; test H₀: intercept = 0.
-Studies with any zero cell (log DOR undefined) are excluded.
-df = k − 2.
-
-**Dataset:** BCG OR k=13 (all cells > 0 in every row; full k=13 eligible).
-
-**Derivation:** R code in generate.R block PB-8. Verified with base R `lm()`.
-
-| Statistic    | Value     |
-|--------------|----------:|
-| k            | 13        |
-| df           | 11        |
-| intercept    | −0.2492   |
-| interceptSE  |  0.2709   |
-| interceptT   | −0.9202   |
-| interceptP   |  0.3772   |
-| slope        | −6.3739   |
-| slopeP       |  0.2514   |
-
-p = 0.377 — no evidence of asymmetry by this test (consistent with Harbord).
+BCG OR, k = 13 (generate.R block PB-8, printed only): intercept −0.2492, slope −9.0141, p of the slope 0.2514.
 
 ---
 
 ### Benchmark PB-9: Rücker test (BCG OR, k=13)
 
-**Algorithm** (Rücker et al. 2008, Stat Med 27:4450–4465):
+**Algorithm** (Rücker et al. 2008, Stat Med 27:746–763):
 Arcsine-based Egger variant for binary outcomes. Applies the variance-stabilising
 arcsine transformation so that effect size and precision are decorrelated, reducing
 artefactual type-I error inflation.
@@ -1639,13 +1614,16 @@ each study i the leave-one-out (LOO) model is run on the remaining k−1 studies
 
 **Standardised residual**
 
-  rᵢ = (yᵢ − RE_full) / √(vᵢ + τ²_full)
+  rᵢ = (yᵢ − RE_full) / √((vᵢ + τ²_full)(1 − hᵢ))
 
 **LOO RE and seRE** — run `meta(studies \ {i}, tauMethod)`; yields RE_loo, τ²_loo, seRE_loo.
 
 **DFBETA** (standardised shift in pooled estimate on study removal)
 
-  DFBETAᵢ = (RE_full − RE_loo) / seRE_loo
+  DFBETAᵢ = (RE_full − RE_loo) / √(1 / Σⱼ 1/(vⱼ + τ²_loo))      sum over all k studies
+
+With Knapp-Hartung, the variances in DFBETA, DFFITS, Cook's distance and the covariance ratio are multiplied by the
+Knapp-Hartung factor s² of the model concerned.
 
 **ΔTau²**
 
@@ -1706,8 +1684,8 @@ continuous statistics.
   from −0.536 to −0.368 and drops τ² by 0.084 — it pulls the pooled estimate
   negative and inflates heterogeneity.
 - **Study 4** (sole positive effect, yi=+0.223): removing it drops RE to −0.725
-  and reduces τ² by 0.143 (largest Δτ²). Cook's D=0.551 and DFBETA=0.880 are
-  the highest in the set, approaching but not reaching the influential threshold.
+  and reduces τ² by 0.143 (largest Δτ²). Cook's D=0.551 and DFBETA=0.994 are
+  the highest in the set, just below the influential threshold.
 - **Studies 2 & 4** share identical vi (0.070) and therefore identical hat values
   (0.2096) and identical RE weights.
 
@@ -1732,7 +1710,7 @@ The Normal Q-Q plot (`drawQQPlot` in `plots.js`) is built directly from the
 `stdResidual` values already produced by `influenceDiagnostics()`:
 
 ```
-zᵢ = (yᵢ − RE_full) / √(vᵢ + τ²_full)
+zᵢ = (yᵢ − RE_full) / √((vᵢ + τ²_full)(1 − hᵢ))
 ```
 
 This matches metafor's `rstandard.rma.uni()` (internally standardised residuals,
@@ -1750,42 +1728,20 @@ and third quartile of both the theoretical and sample distributions.
 
 ---
 
-### Metafor `influence()` convention comparison (audit 2026-05-29)
+### Metafor `influence()` and `rstandard()` (changed 2026-12-23)
 
-`compare_influence.R` Section 7 calls `influence.rma.uni()` directly and compares
-each diagnostic field against the JS app formulas. Results on the SMD dataset (k=12,
-REML method):
+All fields now equal metafor's: `influence()` for hat, DFFITS, covariance ratio, Cook's distance and DFBETA, `rstandard()` for the
+standardised residual. Before:
 
-| Field | JS app | metafor `influence()` | Match? |
-|-------|--------|----------------------|--------|
-| `hat` | `wᵢ/W` (RE weights) | same | **exact** |
-| `DFFITS` | `(RE−RE_loo)/√(hᵢ·(τ²_loo+vᵢ))` | same | **exact** |
-| `covRatio` | `W_full/W_loo` (LOO τ²) | same | **exact** |
-| `cookD` | `(RE−RE_loo)²·W` | same | **exact** |
-| `DFBETA` | `(RE−RE_loo)/seRE_loo` | `(RE−RE_loo)/seRE_full` | **B — SE denominator** |
-| `stdResidual` | `(yᵢ−RE_full)/√(vᵢ+τ²_full)` (internal) | `rstudent=(yᵢ−RE_loo)/√(vᵢ+τ²_loo)` (external) | **B — different quantity** |
+- The standardised residual lacked the factor (1 − hᵢ), so it was too small, most of all for heavily weighted studies,
+  although the documentation called it equal to `rstandard()`.
+- DFBETA was divided by the standard error of the leave-one-out estimate. An earlier version of this section said metafor
+  divides by the full-model standard error; its source uses the weights of all k studies at the leave-one-out τ².
+- The Knapp-Hartung factor was ignored.
 
-**Convention notes:**
-
-- **DFBETA SE denominator**: the JS app divides by `seRE_loo` (the LOO-model SE).
-  metafor's `dfbs` divides by `seRE_full` (full-model SE, Cook & Weisberg 1982).
-  On the k=12 SMD dataset, these differ by ~1–5% per study. Both are valid
-  standardizations; `seRE_loo` measures the shift in units of the precision under
-  the reduced model, while `seRE_full` uses a fixed reference.
-  The `|DFBETA|>1` influential threshold is convention-dependent.
-
-- **stdResidual vs rstudent**: internally standardized residuals `(yᵢ−RE_full)/√(vᵢ+τ²_full)`
-  are used by the app and by Borenstein et al. (2009). metafor returns externally
-  studentized residuals (`rstudent`) using the leave-one-out variance. External
-  studentization is more sensitive to outliers but requires LOO refits.
-
-- **cookD**: an earlier draft of compare_influence.R incorrectly claimed cookD
-  differed from metafor by a factor of (p+1)=2. Section 7 verification shows
-  the formulas are identical — the claim was wrong.
+metafor's `influence()` also reports the externally studentised residual (`rstudent`), which the app does not have.
 
 **References:**
-- Cook, R.D. & Weisberg, S. (1982). *Residuals and Influence in Regression.* Chapman & Hall.
-- Borenstein, M. et al. (2009). *Introduction to Meta-Analysis.* Wiley.
 - Viechtbauer, W. & Cheung, M.W. (2010). Outlier and influence diagnostics for meta-analysis.
   *Research Synthesis Methods*, 1(2), 112–125.
 
@@ -1895,7 +1851,8 @@ Per-moderator Wald tests:
 R code: `rma(yi, vi, mods=~ablat+factor(region), method="REML", test="knha")`
 
 Same beta as MR-B (KH does not alter point estimates), but SE inflated by
-√s² where s² = max(1, QE/QEdf) = 1.0658. QM becomes an F-statistic.
+√s² where s² = QE/QEdf at the estimated τ² = 1.0658. QM becomes an F-statistic. Until 2026-12-23 the app raised s² to at
+least 1 in meta-regression, unlike metafor and unlike its own pooled analysis; here it is above 1, so this block did not show it.
 
 | Field   | Value                                      |
 |---------|-------------------------------------------|
@@ -2028,9 +1985,18 @@ Blocks MH-1 through MH-4 (`rma.mh` / `rma.peto`). All values match
 
 ### CLUSTER_BENCHMARKS — fully R-verified ✓
 
-Blocks CL-1 through CL-3 (REML/DL + `coef_test(vcov="CR1")`). All values match
+Blocks CL-1 through CL-3 (REML/DL + metafor `robust()`). All values match
 to 7 decimal places: RE, tau2, robustSE, robustCiLow, robustCiHigh. df and
 clustersUsed are exact integers.
+
+**Changed 2026-12-23.** As in metafor's `robust()`, the correction is C/(C − p) and tests use a t-distribution with C − p df.
+Before, the app used C/(C − 1), the CR1 of clubSandwich, which is smaller with moderators, and a normal distribution from
+30 df. Without moderators and below 30 df nothing changes.
+
+**Known difference with Knapp-Hartung:** given a Knapp-Hartung fit, `robust()` starts from a coefficient matrix that already contains
+s², so its robust standard errors are s² times larger. The app does not do this. For BCG OR with ablat and year (s² = 1.284) the SE of
+ablat is 0.00838 in the app and in clubSandwich (`CR1p`, for either fit), and 0.01077 from `robust()` on the Knapp-Hartung fit.
+The cross-check therefore uses fits with normal tests.
 
 ### VH_BENCHMARKS — R-verified
 
@@ -2342,37 +2308,18 @@ Agreement with R (metafor 4.8.0):
 
 ---
 
-## Multivariate AIC convention difference (F-09)
+## Multivariate meta-analysis (mvMeta)
 
-The app displays AIC and BIC for multivariate MA results (`mvMeta()` in
-`js/multivariate.js`). These values differ from `AIC(rma.mv_object)` in metafor
-because the two implementations use different log-likelihood normalizations for
-REML.
+Compared with `rma.mv()` on 180 fits in the session of 2026-12-23, 44 of which are in `scripts/crosscheck_models.R`.
 
-**JS convention (this app):** The REML log-likelihood omits constants that are
-fixed with respect to σ²_g (the variance components being optimized). Specifically,
-the log-determinant of the marginal covariance `Σ_i` is retained but the
-`−k/2·log(2π)` term is omitted. AIC and BIC are then computed as:
-
-    AIC = −2 · ll_REML_JS + 2 · p
-    BIC = −2 · ll_REML_JS + p · log(k)
-
-where p = number of variance components.
-
-**metafor convention:** `logLik.rma.mv()` returns the full REML log-likelihood
-including `−k/2·log(2π)`. Its `AIC()` and `BIC()` calls use this full value,
-producing numbers that are offset from the JS values by a constant
-`k · log(2π) ≈ k · 1.8379`.
-
-**Impact:** The REML log-likelihoods and derived AIC/BIC are not directly
-comparable to metafor output for the same dataset. The LRT between nested models
-is unaffected because the constant cancels. The `generate.R` MV blocks do not
-store `ll`, `AIC`, or `BIC` in `BENCH` for this reason; only `mu`, `se`, `tau2`,
-and `QM` are cross-validated.
-
-**Resolution:** This is a display convention difference, not a correctness issue.
-Future work could align with metafor by adding `−k/2·log(2π)` to `ll_REML_JS`
-before computing AIC/BIC, or could add an explicit footnote in the UI.
+- **AIC, BIC, AICc (F-09, resolved 2026-12-23):** now equal to metafor's, for REML and ML. They count the fixed effects and the
+  parameters of Ψ; BIC uses n − q observations for REML. Before, REML left out the fixed effects.
+- **Several maxima:** the app searched from one starting point and could stop at a lower maximum. It now starts from several
+  τ² and correlations and keeps the best.
+- **CS with three or more outcomes:** ρ is limited to at least −1/(P − 1). Below it Ψ has a negative eigenvalue. metafor
+  only requires ρ > −1, so it can report a slightly higher likelihood at an impossible ρ. This is the only known difference.
+- **Outcomes never reported by the same study:** the data say nothing about their between-study correlation. As in metafor, it is
+  not counted in AIC, BIC and AICc. The app shows it as not available, metafor as 0.
 
 ---
 
@@ -2429,7 +2376,8 @@ b   <- blup(fit)
 # b$pi.ub = BLUP CI upper (pred + 1.96*se)
 ```
 
-**Formula (matches metafor exactly):**
+**Formula (matches metafor exactly).** With Knapp-Hartung, 1/WRE is multiplied by s², and with Knapp-Hartung and t the
+critical value is that of a t-distribution with k − 1 df (both since 2026-12-23):
 ```
 lambda_i  = tau2 / (tau2 + vi)
 blup_i    = mu_RE + lambda_i * (yi - mu_RE)
@@ -2712,9 +2660,15 @@ therefore set `control=list(threshold=1e-10)`.
 
 ## WAAP-WLS benchmarks
 
-### WAAP-1 — BCG Vaccine log-OR (dat.bcg, k=13)
+**Method** (Stanley, Doucouliagos & Ioannidis 2017, Stat Med 36:1580–1598). The WLS estimate of all studies is Σ(yᵢ/vᵢ)/Σ(1/vᵢ).
+A study is adequately powered if Φ(|θ_wls|/SEᵢ − z₀.₀₂₅) + Φ(−z₀.₀₂₅ − |θ_wls|/SEᵢ) ≥ 0.80. WAAP is WLS on those studies, or on
+all studies if "one or fewer" are adequately powered (their wording). WLS is *unrestricted*: SE² = Q/(k−1) / Σ(1/vᵢ) over
+the studies used, with a t-distribution on k − 1 df, which is what `lm(y ~ 1, weights = 1/vi)` gives.
 
-**Method:** Stanley & Doucouliagos (2015) Weighted Average of Adequately Powered studies. WLS estimate first; power for each study computed as Φ(|θ_wls|/SE_i − z₀.₀₂₅) + Φ(−z₀.₀₂₅ − |θ_wls|/SE_i); adequate ≡ power ≥ 0.80; WAAP = WLS on adequate subset; fallback to all studies if kAdequate = 0.
+**Changed 2026-12-23.** The app used the fixed-effect standard error, and one powered study was enough. In simulations without
+bias (k = 15), its 95% interval covered the true effect in 95%, 73% and 47% of meta-analyses for τ = 0, 0.1 and 0.2.
+
+### WAAP-1 — BCG Vaccine log-OR (dat.bcg, k=13)
 
 **Data:** same 13 2×2 tables as the BCG pub-bias benchmark (OR measure, no continuity corrections needed).
 
@@ -2745,11 +2699,7 @@ kAdequate = 4. WAAP = WLS on {Hart, Stein, TPT Madras, Comstock 1974}:
 Σ(1/vᵢ) = 49.23 + 100.95 + 249.56 + 79.84 = 479.58  
 Σ(yᵢ/vᵢ) = −71.66 − 96.74 + 3.05 − 27.19 = −192.54  
 waap = −192.54 / 479.58 = **−0.4017**  
-se = √(1/479.58) = **0.0457**  
-z = −0.4017/0.0457 = **−8.79**, p ≈ 0  
-CI = [−0.4910, −0.3119]
-
-**R verification (generate.R block WAAP-1):** matches to 4 decimal places.
+se = **0.2995**, t = −1.341 on 3 df, p = 0.2723, CI = [−1.3547, 0.5514] (R `lm()`, generate.R block WAAP−1).
 
 **Stored in `benchmarks.js`:** `PUB_BIAS_BENCHMARKS[0].tests.waap`
 
@@ -2761,9 +2711,7 @@ CI = [−0.4910, −0.3119]
 
 WLS estimate = **0.1436**. All 6 studies have power < 80% at |θ_wls| = 0.1436 (small effect, large SEs). kAdequate = 0 → fallback = true.
 
-WAAP = WLS on all studies = **0.1436**, se = **0.1047**, z = 1.371, p = 0.170, CI = [−0.0617, 0.3489].
-
-**R verification (generate.R block WAAP-2):** matches to 4 decimal places.
+WAAP = WLS on all studies = **0.1436**, se = **0.1212**, t = 1.185 on 5 df, p = 0.2891, CI = [−0.1678, 0.4551] (generate.R block WAAP−2).
 
 **Stored in `benchmarks.js`:** `PUB_BIAS_BENCHMARKS[1].tests.waap`
 
@@ -2806,6 +2754,10 @@ models (Kim & Viechtbauer 2022; van Aert & van Assen 2023).
 - **p-curve combined studies by the mean of the pp-values.** The authors use Stouffer's method (Fisher's in 2014).
   The old test was valid but weaker: 39% against 44% power with 5 studies at 33% power. The half curve and the
   binomial test were missing, so the verdict could differ. The flatness Z had the opposite sign.
+- **Verdict, sources.** "Evidential value" is the rule of Simonsohn et al. (2015). That paper has no rule for "no evidential value". The one
+  used here (full curve p < .05, or half curve and binomial both p < .10) is from the authors' p-curve app 4, as also stated in the R package
+  dmetar (`pcurve2.R`) and in a published analysis made with the app (PeerJ 6318). Simmons & Simonsohn (2017, note 6) word the second part
+  differently: *full* curve and binomial both p < .10.
 - **33% power:** the noncentrality is 1.5286 for a power of exactly 1/3. The value 0.8406 given here before has 13%
   power. The code used 1.519 (power 0.33), so only the text was wrong.
 
@@ -3104,24 +3056,59 @@ writes `js/tests/crosscheck_reference.json`. `js/tests/harness/run-crosscheck.mj
   about 2% of the truth, and 3–11% low for SMD1 and SMD1H at n = 15–40).
 - **p-uniform and p-curve** are compared with `puniform` and `scripts/pcurve.R` instead of metafor.
 
+### Models, diagnostics, intervals and bias tests (added 2026-12-23)
+
+`scripts/crosscheck_models.R` and `js/tests/harness/crosscheck-models.mjs` add multivariate, location-scale and step-function
+selection models, influence diagnostics, BLUPs, cumulative, subgroups, contrasts, cluster-robust SEs, Henmi-Copas, τ² confidence
+intervals, bias tests, permutation tests and the Bayesian analysis. References: metafor; `bayesmeta` (Röver 2020) for the Bayesian
+analysis; R's `lm()` for PET-PEESE, Peters, Deeks and WAAP, because metafor has no equivalent or uses other weights.
+`meta::metabias()` would be a second check of Peters and Deeks; the package `meta` is not installed here.
+
+Fitted models can have several maxima. Each metafor fit is repeated with several optimizers and tight settings. The app must reach a
+likelihood at least as high; estimates are compared if both found the same maximum. Differences allowed for:
+
+- **Location-scale, τ² = 0 for some or all studies:** the scale coefficients go to minus infinity or are not identified. metafor
+  prints whatever values its search stopped at. The app reports no standard errors and says why.
+- **Step function:** metafor stops weights at 100, the app does not.
+- **Identical effects in all studies:** the app gives a robust SE of 0, metafor none. Not in the data.
+- **Orwin's N** equals metafor's with `weighted = TRUE`.
+
+**Two maxima of the likelihood (ML and REML).** With one study far more precise than the others, the likelihood of τ² can have a maximum at 0
+and another above it, and Fisher scoring stops at the nearest one. Since 2026-12-23 the app, like metafor, uses τ² = 0 if its likelihood is higher.
+Example (ML): yᵢ = (0.589, −0.349, 0.899, 1.862, −0.043, 0.899, 0.002), vᵢ = (0.00001, 0.151, 0.228, 0.281, 0.106, 0.297, 0.051): τ² was 0.209, now 0.
+Checked with 900 random datasets made to cause this (k = 3 to 14, one very precise study in two thirds, with and without a moderator) against a grid
+search of the likelihood. τ² = 0 was better than the app's estimate in 130 with ML and 1 with REML before, and in none after. With ML, metafor is
+still below the best likelihood in 79.
+
+**Changes made after this comparison (2026-12-23):** Peters and Deeks (PB-6, PB-8), WAAP, multivariate, cluster-robust SEs,
+influence diagnostics and BLUPs: see their sections. Also:
+
+- **Location-scale model:** scale moderators far from 0, such as a publication year, made the search fail, and the likelihood
+  ratio test used a wrong null model. Moderators are now standardised during the search, which starts from several points.
+  The t and Knapp-Hartung methods, which were ignored, now work as in metafor.
+- **Meta-regression:** Knapp-Hartung without raising s² to 1, and t and F tests with the t method, as in metafor. Residuals include the
+  leverage, as in `rstandard()`.
+- **Permutation test:** with Knapp-Hartung, the observed F was compared with permuted χ² values. Both now use the same statistic.
+- **Step-function selection model:** standard errors when τ² = 0, and data in very small or large units.
+- **Confidence level:** profile likelihood, BLUPs, WAAP and the estimator comparison were always 95%.
+
 **Zero events, fixed 2026-12-23.** PR with 0 or n events, and RD and IRD with no events in either arm, had
 vi = 0, floored at 1e-8, so one such study took nearly all the weight. The app now adds 0.5 as metafor does.
 YUQ and YUY also add 0.5 instead of excluding the study.
 
 **Prediction interval, fixed 2026-12-23.** With Knapp-Hartung it now uses the Knapp-Hartung SE, as metafor does.
 
-## No-R-Equivalent Analysis Methods — Intentionally Unverified
+## Analyses without entries in benchmarks.js
 
-The following complete analysis methods are implemented in JS but have **no `js/benchmarks.js` entries and no R cross-validation**. This is intentional and documented here so the gap is explicit rather than an oversight.
+The GOSH plot has no complete R comparison. The Bayesian analysis has no entry in `js/tests/benchmarks.js`, but is compared with `bayesmeta` in the cross-check.
 
 ---
 
 ### Bayesian Meta-Analysis (`bayesMeta` / `priorSensitivity`)
 
-**Source file:** `js/bayes.js`
+**Source file:** `js/stats/bayes.js`
 
-**Method summary:** Conjugate normal-normal random-effects model approximated by 1-D grid
-quadrature over τ. At each grid point τ_g the conditional posterior of μ is analytically
+**Method summary:** Conjugate normal-normal random-effects model with numerical integration over τ. At each point τ_g the conditional posterior of μ is analytically
 tractable (conjugate normal); the marginal posterior of μ is a Gaussian mixture:
 
 ```
@@ -3135,26 +3122,20 @@ Posterior: p(μ|y) = Σ_g w_g · N(μ; m_g, V_g)
          w_g ∝ exp(logML_g − τ_g²/(2σ_τ²))
 ```
 
-Posterior summaries (mean, SD, 95% CrI) are extracted from this mixture by trapezoidal
-quadrature. The Savage-Dickey Bayes factor BF₁₀ is the ratio of prior to posterior density
-at μ=0. `priorSensitivity()` wraps `bayesMeta()` over a 3×3 grid of (σ_μ, σ_τ) pairs.
+The points are 401 Simpson nodes in u, with τ = c·sinh(u), over the range where the posterior is not negligible, which a scan finds
+first. The density grids (300 points each) are only for the plots. The Bayes factor BF₁₀ is the ratio of the marginal likelihoods
+under H₁ and H₀, which equals the Savage-Dickey density ratio but does not need a density far in the tail.
+`priorSensitivity()` wraps `bayesMeta()` over a 3×3 grid of (σ_μ, σ_τ) pairs.
 
-**Why no R cross-validation (prior-dependent output):** metafor does not implement full
-Bayesian MA. Any R comparison requires specifying the same prior and numerical grid, and
-results are necessarily prior-dependent — different prior parameterisations produce different
-posteriors by design. The closest R equivalents (`brms`, `RBesT`, `bayesmeta`) each use
-different sampling or quadrature backends, making exact numeric agreement unrealistic without
-fixing the PRNG seed and grid resolution at both ends. The profile-likelihood component
-(`profileLikCI`, `profileLikTau2`) *is* R-verified indirectly: the VH_BENCHMARKS entries use
-those same functions and are benchmarked against metafor's profile-likelihood CI. The Bayesian
-credible intervals derive from the same τ grid; the numerical difference from R comes entirely
-from prior specification, not from the grid arithmetic.
+**Changed 2026-12-23.** The fixed grid (100–300 points up to at least τ = 3) was too coarse for data in small or large units and for precise
+studies, and the credible interval for τ was wrong when the posterior was concentrated near 0 (upper limit up to 3.0).
 
-**Self-tests in `js/tests.js` (Bayesian section, 23 tests):**
+**R check:** `bayesmeta` 3.5 with the same priors, on 19 datasets in `scripts/crosscheck_models.R`. Means, SDs and log BF₁₀ agree to 3 or
+more digits. Its quantiles of μ have an error of about 0.001 posterior SDs of their own.
 
-The self-test suite validates internal consistency and known mathematical properties in place
-of a metafor round-trip. Together they constitute a correctness argument that does not depend
-on any R comparison.
+**Self-tests in `js/tests.js` (Bayesian section):**
+
+These check internal consistency and known mathematical properties.
 
 | Test | Description | Tolerance |
 |------|-------------|-----------|
@@ -3167,36 +3148,25 @@ on any R comparison.
 | 9 | **Homogeneous data → tauMean < 0.3, tauCI[0] < 0.1** (all-equal yi) | exact |
 | 10 | **muDensity integrates to ≈ 1** (trapezoidal rule over muGrid) | ±0.01 |
 | 11 | **tauWeights sum to 1** | ±1e-10 |
-| 12 | grid_truncated = false for BCG with default priors | exact |
 | 13 | k=2 edge case: finite outputs, CI ordering preserved | exact |
-| 14 | **Coarse vs fine grid agreement on BCG** (nGrid 100 vs 300, nMu 200 vs 500): muCI ±0.005, tauCI ±0.02 | ±0.005/0.02 |
-| 15 | Adaptive grid sizing by k: k=13 → nGrid=300, nMu=500; k=50 → nGrid=100, nMu=500 | exact |
+| 14 | Results do not depend on the plot grids | ±1e-12 |
 | 16 | BF10, BF01, logBF10 all finite and positive | exact |
 | 17 | **BF10 × BF01 ≈ 1** (reciprocal identity) | ±1e-10 |
 | 18 | **logBF10 = log(BF10)** | ±1e-10 |
 | 19 | **BCG data (strong negative effect) → BF10 > 3** (moderate evidence for H₁) | exact |
 | 20 | **Null data (yi ≈ 0) → BF10 < 1** (evidence for H₀) | exact |
 | 21 | **Wider σ_μ → smaller BF10** (prior density at 0 ∝ 1/σ_μ; data dominates postAt0) | exact |
-| 22 | gridExtended = false for BCG default priors; tauREML finite and ≥ 0 | exact |
-| 23 | **gridExtended = true when REML τ̂ > 1.5** (high-heterogeneity k=2 dataset) | exact |
+| 22 | Two distant studies, τ̂ far beyond the prior scale: equal to `bayesmeta` | ±1e-6 (SD of μ 1e-4) |
 
 Tests 7–9 together constitute the key behavioural validation: Bayesian inference converges to
 frequentist RE under diffuse priors, regularises toward the prior under tight priors, and
 correctly identifies near-zero heterogeneity in homogeneous data. Tests 10–11 verify that the
-quadrature grid is properly normalised. Tests 17–21 verify the Savage-Dickey BF implementation
-against known-direction predictions. Tests 22–23 verify the REML-based grid-extension logic
-(Milestone A.6).
+quadrature grid is properly normalised. Tests 17–21 verify the Bayes factor
+against known-direction predictions.
 
 **`priorSensitivity` tests (separate suite):** Runs a 3×3 prior grid on a 5-study BCG subset
 and checks: correct number of output rows (9), all fields present and finite, monotone
 shrinkage of muMean toward μ₀ as σ_μ decreases, custom grid respects user-supplied arrays.
-
-**How to add R cross-validation in future:** Pin to the `bayesmeta` R package
-(Röver 2020, *J Stat Softw* 93(6)). For the BCG dataset with priors μ₀=0, σ_μ=1, σ_τ=0.5,
-`bayesmeta(yi, sigma=sqrt(vi), mu.prior.mean=0, mu.prior.sd=1, tau.prior=function(t) dhalfnormal(t, scale=0.5))`
-returns posterior mean and 95% CrI for μ and τ. Add a `BAYES_BENCHMARKS` array in
-`js/benchmarks.js` and a `BAYES-*` diff section in `diff_benchmarks.mjs`. Expected tolerance:
-±0.01 for means, ±0.02 for CI bounds (grid vs. MCMC discretisation).
 
 ---
 

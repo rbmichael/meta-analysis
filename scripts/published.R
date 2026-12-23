@@ -3,8 +3,8 @@
 #
 #   Rscript scripts/published.R      writes js/tests/published_data.json
 #
-# The study data come from the packages metadat, robumeta and puniform, or are typed from the
-# paper where noted. The results printed in each
+# The study data come from the packages metadat, robumeta and puniform, or are copied from the
+# paper where noted (Carter et al. 2015: scripts/carter2015.csv). The results printed in each
 # paper are typed by hand in js/tests/published.js, and js/tests/harness/run-published.mjs
 # compares the app with them. Sources and known differences: docs/published-results.md
 #
@@ -41,7 +41,30 @@ rab <- puniform:::escompute(tobs = rab$V3, n1i = rab$V1, n2i = rab$V2, alpha = .
 
 red <- dat.lehmann2018; nw7 <- dat.nielweise2007; nw8 <- dat.nielweise2008
 brain <- dat.michael2013
+# Stanley & Doucouliagos 2014, Table A1: log risk ratio, SE of 42 trials of nicotine patches (Stead et al. 2008)
+nrt <- as.data.frame(matrix(c(
+  0.517974,0.173580, 1.321756,0.532291, 0.379032,0.288775, 1.252763,0.779194, 1.212758,0.530483,
+  0.467009,0.100209, 0.530899,0.534102, 0.355630,0.121645, 0.721681,0.304625, 0.591664,0.188984,
+  0.123060,0.245511, 0.418471,0.337193, 1.163151,0.616329, 2.104759,0.732925, 1.551034,0.769624,
+  0.362814,0.172201, 0.287682,0.476603, 0.070068,0.303622, 1.666596,0.746123, 0.880573,0.560602,
+  1.233715,0.507001, 0.807430,0.287888, 0.558835,0.377398, 0.975060,0.342810, 0.377294,0.245931,
+  1.379374,0.441013, 0.425268,0.360044, -0.051293,0.364186, 0.090972,0.285768, 0.376273,0.344040,
+  0.723919,0.296337, 0.367725,0.390282, 0.663294,0.269184, 0.668636,0.432090, -0.239248,0.224243,
+  0.538997,0.404587, 0.451707,0.302754, -0.201751,0.237075, 0.510826,0.363763, 0.363618,0.408670,
+  0.882389,0.304657, 0.706219,0.248734), ncol = 2, byrow = TRUE, dimnames = list(NULL, c("yi", "se"))))
+
+# Carter et al. 2015, Table 1: g and its variance, printed with 2 decimals. Not used: "tests" and "imp_anagrams",
+# whose printed data do not give the paper's results (docs/published-results.md).
+carter  <- read.csv("scripts/carter2015.csv")
+outcomes <- c("food", "grip", "puzzles", "anagrams", "stroop", "memory")
+# Two experiments are in the table twice; Stanley et al. 2021 use 116 effects, so theirs are averaged
+depletion <- do.call(rbind, lapply(split(carter, factor(carter$experiment, unique(carter$experiment))), function(d) {
+  twice <- d$experiment[1] %in% c("BarberR 1 2011", "MuravenS 4 2005"); if (twice) data.frame(yi = mean(d$g), vi = mean(d$v)) else data.frame(yi = d$g, vi = d$v) }))
+stopifnot(nrow(carter) == 118, nrow(depletion) == 116)
+
 out <- list(
+  carter         = data.frame(outcome = carter$outcome, yi = carter$g, vi = carter$v)[carter$outcome %in% outcomes, ],
+  depletion      = depletion,
   nissen_mi      = tab(dat.nissen2007, "treat.infarction", "treat.total", "cont.infarction", "cont.total"),
   nissen_death   = tab(dat.nissen2007, "treat.death", "treat.total", "cont.death", "cont.total"),
   hackshaw       = pick(dat.hackshaw1998, hr = "or", ci_lo = "or.lb", ci_hi = "or.ub"),
@@ -65,6 +88,7 @@ out <- list(
   demir          = pick(dat.demir2022, alpha = "alpha", k = "items", n = "n"),
   michael        = pick(brain, m1 = "Brain_m", sd1 = "Brain_s", n1 = "Brain_n", m2 = "No_brain_m", sd2 = "No_brain_s", n2 = "No_brain_n"),
   mccall         = pick(data.mccall93, r = "ri", n = "ni"),
+  nrt            = data.frame(yi = nrt$yi, vi = nrt$se^2),
   power_posing   = data.frame(yi = qnorm(pp_p / 2, lower.tail = FALSE), vi = 1),
   rabelo         = pick(rab, yv),
   student_ratings = pick(dat.cohen1981, r = "ri", n = "ni"),
@@ -90,7 +114,13 @@ ratings <- rma(measure = "ZCOR", ri = ri, ni = ni, data = dat.cohen1981, method 
 teach   <- rma(yi, vi, mods = ~ I(weeks > 2), data = dat.raudenbush1985, method = "FE")
 sel     <- function(r, w) selmodel(r, type = "stepfun", steps = vw$steps, delta = vw[[w]])
 sel_vw  <- lapply(c(moderate1 = "moderate1", severe1 = "severe1", moderate2 = "moderate2", severe2 = "severe2"), function(w) sel(ratings, w))
+nrt_fat <- lm(yi ~ se, nrt, weights = 1 / se^2)
 independent <- list(
+  normand = with(out$normand_md, { e <- escalc("MD", m1i = m1, sd1i = sd1, n1i = n1, m2i = m2, sd2i = sd2, n2i = n2)
+    list(feUp = rma(yi, vi, data = e, method = "FE")$ci.ub, reLo = rma(yi, vi, data = e, method = "REML")$ci.lb) }),
+  stijnen = with(rma(measure = "IRR", x1i = x1, t1i = t1, x2i = x2, t2i = t2, data = out$stijnen_irr, control = list(threshold = 1e-10)), list(se = se, upper = exp(ci.ub))),
+  henmi   = list(lower = rma(measure = "OR", ai = a, bi = b, ci = c, di = d, data = out$henmi, method = "DL")$ci.lb),
+  nrt     = list(slope = unname(coef(nrt_fat)[2]), t = summary(nrt_fat)$coef[2, 3]),
   ratings = c(list(se = ratings$se), sapply(sel_vw, function(s) s$beta[1]), sapply(sel_vw, function(s) s$tau2) |> (\(x) setNames(x, paste("tau2", names(x))))()) |> as.list(),
   teachers = list(prior_moderate2 = sum(sel(teach, "moderate2")$beta), none_severe2 = sel(teach, "severe2")$beta[1]),
   mccall  = list(tes = tes(mccall, test = "chi2")$X2),
@@ -99,10 +129,29 @@ independent <- list(
   demir   = bounds(demir, transf.iabt),
   michael = list(z = rma(yi, vi, data = dat.michael2013, method = "DL")$zval),
   assink  = list(Q = rma.mv(yi, vi, random = ~ 1 | study/esid, data = dat.assink2016)$QE),
-  bcg     = list(plLo = exp(edge(-3, best$minimum)), plHi = exp(edge(best$minimum, 2)))
+  bcg     = list(feUp = exp(rma(measure = "OR", ai = a, bi = b, ci = c, di = d, data = out$bcg, method = "FE")$ci.ub), plLo = exp(edge(-3, best$minimum)), plHi = exp(edge(best$minimum, 2)))
 )
 
+# Study data printed with few decimals: the result is given with the range it can have because of the rounding.
+# The app must equal the result, and the printed number must be possible, i.e. within the range.
+rounding_range <- function(f, yi, vi, unit = .01, n = 50) {
+  r <- suppressWarnings(replicate(n, f(yi + runif(length(yi), -unit / 2, unit / 2), pmax(vi + runif(length(vi), -unit / 2, unit / 2), unit / 10))))
+  x <- f(yi, vi); as.list(as.data.frame(rbind(x, apply(r, 1, min), apply(r, 1, max)), optional = TRUE)) }
+carter_stats <- function(yi, vi) {
+  r <- rma(yi, vi, test = "knha"); cc <- confint(r)$random; t <- trimfill(r, estimator = "L0"); se <- sqrt(vi)
+  pet <- unname(coef(lm(yi ~ se, weights = 1 / vi)))
+  c(g = r$b[1], lower = r$ci.lb, upper = r$ci.ub, Q = r$QE, tau2 = r$tau2, "tau2 lower" = cc[1, 2], "tau2 upper" = cc[1, 3], I2 = r$I2,
+    filled = t$k0, "filled g" = t$b[1], "filled lower" = t$ci.lb, "filled upper" = t$ci.ub,
+    PET = pet[1], FAT = pet[2], PEESE = unname(coef(lm(yi ~ vi, weights = 1 / vi))[1])) }
+depletion_stats <- function(yi, vi) {
+  fe <- rma(yi, vi, method = "FE")$b[1]; t2 <- rma(yi, vi, method = "DL")$tau2; t <- tes(yi, vi, theta = fe, tau2 = t2, test = "chi2")
+  c("fixed effect" = fe, "tau2 (DL)" = t2, "excess (points)" = 100 * (t$O - t$E) / length(yi), "Z (PSST)" = sqrt(t$X2)) }
+set.seed(2015)
+ranges <- list(
+  carter = do.call(c, lapply(outcomes, function(o) { d <- carter[carter$outcome == o, ]; r <- rounding_range(carter_stats, d$g, d$v); setNames(r, paste(o, names(r))) })),
+  depletion = rounding_range(depletion_stats, depletion$yi, depletion$vi))
+
 write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), metadat = as.character(packageVersion("metadat")), robumeta = as.character(packageVersion("robumeta")), puniform = as.character(packageVersion("puniform"))),
-                data = out, independent = independent),
+                data = out, independent = independent, ranges = ranges),
            file.path("js", "tests", "published_data.json"), digits = I(13), auto_unbox = TRUE, dataframe = "columns")
 cat(paste0(names(out), "=", sapply(out, nrow), collapse = "  "), "\n")

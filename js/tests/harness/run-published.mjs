@@ -5,13 +5,14 @@
 //
 // Printed numbers: js/tests/published.js. Study data: js/tests/published_data.json, written by
 // scripts/published.R. A result passes if it rounds to the printed number. Known differences
-// must match an independent R value instead.
+// must match an independent R value instead. If the study data are printed with few decimals
+// (`rounded`), the app must match R and the printed number must be within the range the rounding allows.
 // =============================================================================
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { PUBLISHED } from "../published.js";
 import { effectProfiles } from "../../core/profiles.js";
-import { meta, metaPeto, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, tesTest, pCurve, pUniform, veveaHedges, selectionLogLik, bfgs, SELECTION_PRESETS } from "../../stats/analysis.js";
+import { meta, metaPeto, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, petPeeseTest, tesTest, pCurve, pUniform, veveaHedges, selectionLogLik, bfgs, SELECTION_PRESETS } from "../../stats/analysis.js";
 import { metaRegression } from "../../stats/regression.js";
 import { trimFill } from "../../stats/trimfill.js";
 
@@ -36,8 +37,9 @@ const ANALYSES = {
     const f = meta(rd, "REML"), dl = meta(md, "DL"), re = meta(md, "REML");     // f: fixed-effect fields only
     return {
       "RD (points)": 100 * f.FE, "RD lower": 100 * (f.FE - 1.959964 * f.seFE), "RD upper": 100 * (f.FE + 1.959964 * f.seFE),
+      "MD fixed": dl.FE, "SE MD fixed": dl.seFE, "MD fixed lower": dl.FE - 1.959964 * dl.seFE, "MD fixed upper": dl.FE + 1.959964 * dl.seFE, "MD Q": dl.Q,
       "MD DL": dl.RE, "MD DL lower": dl.ciLow, "MD DL upper": dl.ciHigh, "MD DL tau2": dl.tau2,
-      "MD REML": re.RE, "MD REML lower": re.ciLow, "MD REML upper": re.ciHigh, "MD REML tau2": re.tau2,
+      "MD REML": re.RE, "SE MD REML": re.seRE, "MD REML lower": re.ciLow, "MD REML upper": re.ciHigh, "MD REML tau2": re.tau2,
     };
   },
   molloy: s => Object.fromEntries(["COR", "ZCOR"].flatMap(t => {               // the abstract does not say which was pooled
@@ -53,7 +55,7 @@ const ANALYSES = {
     return {
       ...arm("logit, standard", "stijnen_ctl", "PLO"), ...arm("logit, treated", "stijnen_trt", "PLO"),
       ...arm("log rate, standard", "stijnen_rate_ctl", "IR"), ...arm("log rate, treated", "stijnen_rate_trt", "IR"),
-      "IRR": exp(r.RE), "IRR lower": exp(r.ciLow), "IRR upper": exp(r.ciHigh),
+      "log IRR": r.RE, "SE log IRR": r.seRE, "IRR tau": Math.sqrt(r.tau2), "IRR": exp(r.RE), "IRR lower": exp(r.ciLow), "IRR upper": exp(r.ciHigh),
     };
   },
   bcg: s => {
@@ -62,6 +64,7 @@ const ANALYSES = {
     return {
       "fixed OR": exp(m.FE), "fixed lower": exp(m.FE - 1.959964 * m.seFE), "fixed upper": exp(m.FE + 1.959964 * m.seFE),
       "ML OR": exp(m.RE), "ML lower": exp(m.ciLow), "ML upper": exp(m.ciHigh), "ML tau2": m.tau2,
+      "ML log OR": m.RE, "ML log lower": m.ciLow, "ML log upper": m.ciHigh,
       "profile lower": exp(pl.ciLow), "profile upper": exp(pl.ciHigh),
       "latitude intercept": g.beta[0], "SE intercept": g.se[0],
       "latitude slope": g.beta[1], "SE slope": g.se[1], "residual tau2": g.tau2,
@@ -101,7 +104,12 @@ const ANALYSES = {
     const m = mvMeta(d, V, { struct: "UN", method: "ML", moderators: [{ key: "y", type: "continuous" }] });
     const at = name => m.betaNames.indexOf(name), PD = V.outcomeIds.indexOf("PD"), AL = V.outcomeIds.indexOf("AL");
     const coef = (label, name) => ({ [label]: m.beta[at(name)], [`SE ${label}`]: m.se[at(name)] });
+    const eb = name => {                                                       // one outcome at a time, empirical Bayes
+      const g = metaRegression(d.filter(r => r.outcome_id === name).map(r => ({ yi: r.yi, vi: r.vi, y: r.y })), [{ key: "y", type: "continuous" }], "EB");
+      return { [`EB ${name}`]: g.beta[0], [`SE EB ${name}`]: g.se[0], [`EB ${name} year`]: g.beta[1], [`SE EB ${name} year`]: g.se[1], [`EB tau2 ${name}`]: g.tau2 };
+    };
     return {
+      ...eb("PD"), ...eb("AL"),
       ...coef("PD", "PD"), ...coef("AL", "AL"), ...coef("PD year", "PD:y"), ...coef("AL year", "AL:y"),
       "tau2 PD": m.Psi[PD][PD], "tau2 AL": m.Psi[AL][AL], "covariance": m.Psi[PD][AL],
     };
@@ -118,6 +126,11 @@ const ANALYSES = {
     const m = meta(s("michael", "MD"), "DL");
     return { "MD": m.RE, "lower": m.ciLow, "upper": m.ciHigh, "z": m.RE / m.seRE };
   },
+  nrt: s => {
+    const d = s("nrt"), { fat, peese } = petPeeseTest(d);
+    return { "FAT slope": fat.slope, "FAT t": fat.slopeT, "PET": fat.intercept, "PET t": fat.interceptT, "PEESE": peese.intercept,
+      "simple mean": d.reduce((a, x) => a + x.yi, 0) / d.length, "studies": d.length };
+  },
   mccall: s => {
     const d = s("mccall", "ZCOR"), m = meta(d, "DL"), b = beggTest(d), { tanh } = Math;
     const r = (label, x) => ({ [`${label} z`]: x.FE, [`${label} r`]: tanh(x.FE), [`${label} lower`]: tanh(x.FE - 1.959964 * x.seFE), [`${label} upper`]: tanh(x.FE + 1.959964 * x.seFE) });
@@ -126,6 +139,23 @@ const ANALYSES = {
       return { [`${e} added`]: filled.length, ...r(e, meta([...d, ...filled], "DL")) };
     };
     return { ...r("fixed", m), "Q": m.Q, "Begg tau": b.tau, "Begg p": b.p, "TES chi2": tesTest(d, m).chi2, "significant": pUniform(d).k, ...fill("L0"), ...fill("R0") };
+  },
+  carter: s => {
+    const all = s("carter"), out = {};
+    for (const o of new Set(all.map(x => x.outcome))) {
+      const d = all.filter(x => x.outcome === o), m = meta(d, "REML", "KH"), pp = petPeeseTest(d);
+      const { filled } = trimFill(d, "REML", "L0"), t = filled.length ? meta([...d, ...filled], "REML") : m;   // as in the paper, a normal CI after filling
+      Object.assign(out, Object.fromEntries(Object.entries({
+        g: m.RE, lower: m.ciLow, upper: m.ciHigh, Q: m.Q, tau2: m.tau2, "tau2 lower": m.tauCI[0], "tau2 upper": m.tauCI[1], I2: m.I2,
+        filled: filled.length, "filled g": t.RE, "filled lower": t.ciLow, "filled upper": t.ciHigh,
+        PET: pp.fat.intercept, FAT: pp.fat.slope, PEESE: pp.peese.intercept,
+      }).map(([k, v]) => [`${o} ${k}`, v])));
+    }
+    return out;
+  },
+  depletion: s => {
+    const d = s("depletion"), m = meta(d, "DL"), t = tesTest(d, m);
+    return { "fixed effect": m.FE, "tau2 (DL)": m.tau2, "excess (points)": 100 * (t.O - t.E) / t.k, "Z (PSST)": Math.sqrt(t.chi2) };
   },
   power_posing: s => {
     const r = pCurve(s("power_posing"));
@@ -170,7 +200,7 @@ const decimals = s => (s.split(".")[1] ?? "").length;
 export const rounds = (x, s) => Number.isFinite(x) && Math.abs(x - Number(s)) <= 0.5 * 10 ** -decimals(s) + 1e-9;
 
 export function runPublished(log = console.log) {
-  const { data, independent } = JSON.parse(readFileSync(new URL("../published_data.json", import.meta.url), "utf8"));
+  const { data, independent, ranges } = JSON.parse(readFileSync(new URL("../published_data.json", import.meta.url), "utf8"));
   const rows = name => {
     const cols = Object.entries(data[name]);
     return cols[0][1].map((_, i) => Object.fromEntries(cols.map(([k, v]) => [k, v[i]])));
@@ -185,7 +215,11 @@ export function runPublished(log = console.log) {
   for (const p of PUBLISHED) {
     const got = ANALYSES[p.id](studies, rows), bad = [], differ = [];
     for (const [what, s] of Object.entries(p.printed))
-      if (!rounds(got[what], s)) bad.push(`${what}: app ${got[what]}, printed ${s}`);
+      if (p.rounded) {
+        const [r, lo, hi] = ranges[p.id][what], half = 0.5 * 10 ** -decimals(s) + 1e-9;
+        if (!(Math.abs(got[what] - r) <= 1e-4 * Math.max(1, Math.abs(r)))) bad.push(`${what}: app ${got[what]}, independent R value ${r}`);
+        if (!(Number(s) >= lo - half && Number(s) <= hi + half)) bad.push(`${what}: printed ${s}, possible ${lo} to ${hi}`);
+      } else if (!rounds(got[what], s)) bad.push(`${what}: app ${got[what]}, printed ${s}`);
     for (const [what, { printed, key }] of Object.entries(p.differs ?? {})) {
       const x = got[what], r = independent[p.id][key];
       if (!(Math.abs(x - r) <= 1e-4 * Math.abs(r))) bad.push(`${what}: app ${x}, independent R value ${r}`);
@@ -194,7 +228,7 @@ export function runPublished(log = console.log) {
     }
     if (bad.length) fail++; else pass++;
     const n = Object.keys(p.printed).length;
-    log(`  ${bad.length ? "❌" : "✅"} ${p.source}: ${n} printed numbers checked [${p.covers}]`);
+    log(`  ${bad.length ? "❌" : "✅"} ${p.source}: ${n} printed numbers checked${p.rounded ? " (rounded study data)" : ""} [${p.covers}]`);
     if (differ.length) log(`       known difference: ${differ.join(", ")}; ${p.note}`);
     bad.forEach(b => log(`       ${b}`));
   }

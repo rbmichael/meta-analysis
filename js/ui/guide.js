@@ -1152,18 +1152,18 @@ model (intercept only, design matrix <strong>X</strong> = <strong>1</strong><sub
       g<sub>c</sub> = Σ<sub>i∈c</sub> w<sub>i</sub> ê<sub>i</sub>.</li>
   <li>Meat: B = Σ<sub>c</sub> g<sub>c</sub>².</li>
   <li>Robust variance: V<sub>rob</sub> = B / W², where W = Σw<sub>i</sub>.</li>
-  <li>Apply the CR1 small-sample correction: multiply by C / (C − 1).</li>
+  <li>Apply the small-sample correction: multiply by C / (C − 1).</li>
 </ol>
 <p>For meta-regression with a <em>p</em>-column design matrix, the formula
 generalises to V<sub>rob</sub> = (X′WX)<sup>−1</sup> B (X′WX)<sup>−1</sup>
 with g<sub>c</sub> a <em>p</em>-vector and B = Σ<sub>c</sub> g<sub>c</sub> g<sub>c</sub>′,
-multiplied by the CR1 factor C / (C − p).</p>
+multiplied by C / (C − p), as in metafor's <code>robust()</code>. The CR1 estimator of
+<code>clubSandwich</code> uses C / (C − 1) instead, so it is slightly smaller when p &gt; 1.</p>
 
 <h4>Confidence intervals and degrees of freedom</h4>
-<p>When the number of clusters C is small the t-distribution is used for the
-robust CI with df = C − p degrees of freedom (p = 1 for the pooled estimate,
-p = number of regression coefficients for meta-regression). For C ≥ 30 the
-standard normal critical value is used instead.</p>
+<p>The robust CI and p-value use a t-distribution with C − p degrees of freedom
+(p = 1 for the pooled estimate, p = number of regression coefficients for
+meta-regression).</p>
 <p><strong>Recommendation:</strong> prefer at least C ≥ 10 clusters. With
 fewer clusters the t-correction may still under-cover; consider a sensitivity
 analysis using Satterthwaite-corrected df from the
@@ -1414,10 +1414,12 @@ Simulations consistently show better nominal coverage than the Normal CI
 for small k.</p>
 <p><strong>Diagnostic:</strong> When KH is active, the model-fit line in the
 meta-regression panel displays <em>s²</em>, the KH variance-inflation factor
-(s² = max(1, RSS<sub>RE</sub> / df<sub>E</sub>)). Values substantially above 1
+(s² = RSS<sub>RE</sub> / df<sub>E</sub>). Values substantially above 1
 indicate that observed residual variability exceeds what is expected under the
-fitted model, justifying the wider KH intervals. Values at or near 1 mean the
-KH and Normal CIs will be similar.</p>`,
+fitted model. Values below 1, which are common when τ² is estimated as 0, make the
+standard errors smaller than those of the Normal CI. As in metafor's
+<code>test = "knha"</code>, s² is not raised to 1; compare with the Normal CI
+if s² is well below 1.</p>`,
         citations: [
           "Knapp, G., & Hartung, J. (2003). Improved tests for a random effects meta-regression with a single covariate. <em>Statistics in Medicine, 22</em>(17), 2693–2710.",
           "IntHout, J., Ioannidis, J. P. A., & Borm, G. F. (2014). The Hartung-Knapp-Sidik-Jonkman method for random effects meta-analysis is straightforward and considerably outperforms the standard DerSimonian-Laird method. <em>BMC Medical Research Methodology, 14</em>, 25.",
@@ -1523,19 +1525,23 @@ then runs OLS regression:</p>
 Requires raw 2×2 cell counts.</p>
 
 <h4>Peters' test (Peters et al., 2006)</h4>
-<p>WLS regression of yᵢ on 1/N (inverse total sample size) with weights 1/vᵢ:</p>
+<p>WLS regression of yᵢ on 1/N (inverse total sample size). For 2×2 tables the weights are
+S·F/N, with S events and F non-events in both groups together; for other effect types they are 1/vᵢ:</p>
 <p style="margin-left:1em"><code>yᵢ = α + β·(1/N<sub>i</sub>) + ε<sub>i</sub></code></p>
-<p>H₀: α = 0. Works with any effect type where N is available
+<p>H₀: β = 0: the slope is tested, because small-study effects make the effect depend on
+sample size. The intercept α estimates the effect in a very large study, so it differs from 0 whenever
+there is a real effect. Works with any effect type where N is available
 (from a+b+c+d, n1+n2, or n). Preferred over Egger for OR and RR because
 1/N is less correlated with yᵢ than 1/SE.</p>
 
 <h4>Deeks' test (Deeks et al., 2005)</h4>
 <p>Funnel-asymmetry test specifically for diagnostic accuracy (DOR) studies.
-Uses the effective sample size ESS<sub>i</sub> = 2(a+c)(b+d)/N as the precision
+Uses the effective sample size ESS<sub>i</sub> = 4(a+c)(b+d)/N as the precision
 surrogate, then runs weighted regression:</p>
 <p style="margin-left:1em"><code>log(DOR<sub>i</sub>) = α + β·(1/√ESS<sub>i</sub>) + ε<sub>i</sub></code></p>
-<p>with weights ESS<sub>i</sub>. H₀: α = 0. Requires all 2×2 cells > 0
-(zero cells make log DOR undefined). Not appropriate for therapeutic OR/RR.</p>
+<p>with weights ESS<sub>i</sub>. H₀: β = 0: the slope is tested, and α estimates the
+log DOR of a very large study. If any study has a zero cell, 0.5 is added to all cells
+of all studies to calculate the DOR, as in the paper. Not appropriate for therapeutic OR/RR.</p>
 
 <h4>Rücker's test (Rücker et al., 2008)</h4>
 <p>Arcsine-based Egger variant. Applies the variance-stabilising arcsine
@@ -1547,23 +1553,26 @@ transformation to risk proportions, then runs OLS regression:</p>
 </p>
 <p>H₀: α = 0. Has better-controlled Type I error than Egger for binary outcomes
 because the arcsine risk difference and its SE depend on different aspects
-of the data than the log-OR. Requires raw 2×2 counts.</p>
+of the data than the log-OR. Requires raw 2×2 counts. Trials without events are included. This is the paper's
+“AS-Egger” test; its authors prefer a variant with a τ² term when effects vary between studies, which this app does not have.</p>
 
 <h4>Choosing a test</h4>
 <ul>
   <li><strong>Therapeutic OR/RR studies:</strong> Harbord or Peters (both outperform Egger)</li>
   <li><strong>Diagnostic accuracy (DOR) studies:</strong> Deeks</li>
   <li><strong>General binary outcome, any scale:</strong> Rücker</li>
+  <li><strong>Cohort studies with very unequal groups:</strong> Egger, if effects are modest and events many; not Harbord</li>
   <li><strong>Non-binary effect types:</strong> Egger or FAT-PET</li>
 </ul>
+<p>With considerable heterogeneity none of these tests works well: they find asymmetry too often. Look for the reasons
+the results differ instead (Harbord et al., 2006).</p>
 <p>All tests require k ≥ 3 valid studies with the necessary cell or sample-size
-data. The intercept p-value is the primary result; the slope estimates the
-underlying effect size under the null of no bias.</p>`,
+data. Harbord's and Rücker's tests are on the intercept, Peters' and Deeks' on the slope.</p>`,
         citations: [
           "Harbord, R. M., Egger, M., & Sterne, J. A. C. (2006). A modified test for small-study effects in meta-analyses of controlled trials with binary endpoints. <em>Statistics in Medicine, 25</em>(20), 3443–3457.",
           "Peters, J. L., Sutton, A. J., Jones, D. R., Abrams, K. R., & Rushton, L. (2006). Comparison of two methods to detect publication bias in meta-analysis. <em>JAMA, 295</em>(6), 676–680.",
           "Deeks, J. J., Macaskill, P., & Irwig, L. (2005). The performance of tests of publication bias and other sample size effects in systematic reviews of diagnostic test accuracy was assessed. <em>Journal of Clinical Epidemiology, 58</em>(9), 882–893.",
-          "Rücker, G., Schwarzer, G., & Carpenter, J. (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. <em>Statistics in Medicine, 27</em>(19), 4450–4465.",
+          "Rücker, G., Schwarzer, G., & Carpenter, J. (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. <em>Statistics in Medicine, 27</em>(5), 746–763.",
         ],
       },
 
@@ -1635,17 +1644,21 @@ Closely related to Egger's test but uses unstandardised effect sizes.</p>`,
         id: "guide-petpeese",
         title: "PET-PEESE",
         body: `<p>PET-PEESE is a two-stage bias-correction procedure. Stage 1 runs FAT-PET
-(WLS of effect on SE). If FAT is significant (p &lt; .10), Stage 2 — PEESE —
-replaces the predictor with variance (vᵢ):</p>
+(WLS of effect on SE). If PET is significant (its intercept, one-sided p &lt; .10), there is evidence of
+a real effect, and Stage 2 — PEESE — replaces the predictor with variance (vᵢ):</p>
 <p><strong>PEESE formula:</strong><br>
 <code>yᵢ = γ₀ + γ₁·vᵢ + εᵢ</code> (WLS, weights = 1/vᵢ)<br>
 The intercept γ₀ is the bias-corrected effect at infinite precision (vᵢ → 0).</p>
-<p>Regressing on variance rather than SE reduces over-correction in moderately
-biased literatures. When FAT is non-significant (usePeese = false), the PET
-intercept is reported instead. The funnel plot shows the FAT-PET line (orange)
-and PEESE curve (green); the active estimate is highlighted.</p>`,
+<p>When there is a real effect, PET corrects too much and PEESE is less biased. When PET is
+not significant, the PET intercept is reported instead. FAT, the test for bias, plays no part in this choice.
+The level is the one Stanley (2017) recommends. The one-sided p is half the PET p shown if PET points the same way as
+the fixed-effect estimate. The funnel plot shows the FAT-PET line (orange)
+and PEESE curve (green); the active estimate is highlighted.</p>
+<p><strong>Limits</strong> (Stanley, 2017): not reliable when I² is above 80%, when all studies are small, or with
+about 20 or fewer studies, where PET often misses a small real effect.</p>`,
         citations: [
           "Stanley, T. D., & Doucouliagos, H. (2014). Meta-regression approximations to reduce publication selection bias. <em>Research Synthesis Methods, 5</em>(1), 60–78.",
+          "Stanley, T. D. (2017). Limitations of PET-PEESE and other meta-analysis methods. <em>Social Psychological and Personality Science, 8</em>(5), 581–591.",
           "Stanley, T. D. (2008). Meta-regression methods for detecting and estimating empirical effects in the presence of publication selection. <em>Oxford Bulletin of Economics and Statistics, 70</em>(1), 103–127.",
         ],
       },
@@ -1717,8 +1730,8 @@ model's estimate instead, so its result differs.</p>`,
       {
         id: "guide-waap-wls",
         title: "WAAP-WLS",
-        body: `<p>WAAP-WLS (Weighted Average of Adequately Powered studies; Stanley &amp;
-Doucouliagos 2015) is a publication-bias–corrected point estimate that
+        body: `<p>WAAP-WLS (Weighted Average of Adequately Powered studies; Stanley,
+Doucouliagos &amp; Ioannidis 2017) is a publication-bias–corrected point estimate that
 restricts pooling to studies with sufficient statistical power.</p>
 
 <h4>Algorithm</h4>
@@ -1731,31 +1744,37 @@ restricts pooling to studies with sufficient statistical power.</p>
     <code>powerᵢ = Φ(|θ̂<sub>WLS</sub>|/SEᵢ − 1.96) + Φ(−1.96 − |θ̂<sub>WLS</sub>|/SEᵢ)</code>
   </p>
   Studies with power ≥ 80% are <em>adequately powered</em>.</li>
-  <li><strong>WAAP:</strong> run WLS on the adequately powered subset. If no
-  study clears 80%, fall back to the full WLS estimate (all studies).</li>
+  <li><strong>WAAP:</strong> run WLS on the adequately powered subset. If fewer than
+  two studies clear 80%, use all studies.</li>
 </ol>
+<p>Both steps use <em>unrestricted</em> weighted least squares: the estimate is the
+inverse-variance mean, and its standard error is multiplied by √(Q / (k − 1)), so it
+grows (or shrinks) with the observed spread of the effects. A fixed-effect standard error
+would ignore heterogeneity and give intervals that are much too narrow.</p>
 
 <h4>Displayed values</h4>
 <ul>
-  <li><strong>Estimate [95% CI]:</strong> the WAAP point estimate and
-  Wald interval. When fallback applies, this equals the FE estimate.</li>
+  <li><strong>Estimate and CI:</strong> the WAAP point estimate and its interval from a
+  t-distribution with one degree of freedom fewer than the number of studies used. When fallback
+  applies, the estimate equals the FE estimate, but the interval is different.</li>
   <li><strong>k<sub>adequate</sub>:</strong> number of studies retained after
   the power filter. Shown as a fraction of k (e.g. "4/13").</li>
-  <li><strong>(fallback)</strong> label appears when kAdequate = 0.</li>
+  <li><strong>(fallback)</strong> label appears when k<sub>adequate</sub> is 0 or 1.</li>
 </ul>
 
 <h4>Interpretation</h4>
 <p>A WAAP estimate close to zero while the RE estimate is large suggests
 publication bias is inflating the pooled effect: the high-power studies
 (which are harder to suppress) support a weaker effect. When kAdequate is
-small (1–2 studies), the WAAP interval will be wide.</p>
+2, the interval has only one degree of freedom and will be very wide.</p>
 <p>Limitation: the power screen uses the WLS estimate itself as the
 hypothesised effect — a circular dependency that may over-select studies
 in the presence of heterogeneity. WAAP-WLS works best for a fixed true
 effect with publication bias driven by significance thresholds.</p>
-<p>Verified against independent R implementation (generate.R block WAAP-1/2).</p>`,
+<p>Checked against R's <code>lm()</code> on the studies selected.</p>`,
         citations: [
-          "Stanley, T. D., & Doucouliagos, H. (2015). Neither fixed nor random: Weighted least squares meta-regression. <em>Research Synthesis Methods, 6</em>(1), 67–87.",
+          "Stanley, T. D., Doucouliagos, H., & Ioannidis, J. P. A. (2017). Finding the power to reduce publication bias. <em>Statistics in Medicine, 36</em>(10), 1580–1598.",
+          "Stanley, T. D., & Doucouliagos, H. (2017). Neither fixed nor random: Weighted least squares meta-regression. <em>Research Synthesis Methods, 8</em>(1), 19–42.",
         ],
       },
 
@@ -1844,7 +1863,8 @@ half p-curve (p &lt; .025), combining studies with Stouffer's method:</p>
 <p>The half p-curve ignores results just below .05, so it is less easily fooled by
 p-hacking. The binomial tests compare the share of p-values below .025 with the share
 expected with no effect (50%) and at 33% power.</p>
-<p><strong>Verdict</strong> (rule of Simonsohn, Simmons &amp; Nelson, 2015):</p>
+<p><strong>Verdict</strong> (the first rule is from Simonsohn, Simmons &amp; Nelson, 2015, the second from the authors'
+p-curve app, version 4):</p>
 <ul>
   <li><strong>Evidential value</strong> — right-skew test p &lt; .05 for the half curve, or
   p &lt; .10 for both the half and the full curve. With no true effect this happens in about
@@ -1894,7 +1914,7 @@ a good choice.</p>
 <p><strong>Comparison with p-curve:</strong> Both use only significant studies. P-uniform also
 gives a corrected estimate and CI; p-curve only tests for evidential value.</p>
 <p><strong>Limitations:</strong> It assumes one common true effect: with substantial heterogeneity
-it overestimates the average effect. It also assumes that all significant results are equally
+(I² of 50% or more; van Aert et al., 2016) it overestimates the average effect. It also assumes that all significant results are equally
 likely to be published. Tests are flagged only with at least 3 significant studies. P-uniform* is
 a different, later method that also uses non-significant studies; it is not available here.</p>`,
         citations: [
@@ -2184,6 +2204,9 @@ Carlo error) for the null hypothesis that there is no relationship between the
 moderator and the true effects — regardless of sample size. A significant result
 (p < 0.05) means the observed Q<sub>M</sub> is unusually large relative to what
 would arise by chance under the null.</p>
+<p>The permuted statistics are computed with the CI method of the analysis: F-statistics with the
+Knapp-Hartung factor of each permuted fit for Knapp-Hartung, F-statistics for t, and
+χ²-statistics otherwise.</p>
 <p><strong>Limitations:</strong></p>
 <ul>
   <li>Permuting moderator assignments assumes studies are exchangeable under the
@@ -2378,7 +2401,11 @@ the effect size but also its variability?"</p>
 β̂(γ) = (X′W(γ)X)⁻¹ X′W(γ)y, where W(γ) = diag(1/σᵢ²). The profile
 log-likelihood over γ alone is then maximized by BFGS. Standard errors for
 γ come from the numerical Hessian of the profile log-likelihood; SEs for β
-come from (X′Ŵβ̂X)⁻¹.</p>
+come from (X′ŴX)⁻¹. Scale moderators are standardised during the search, so their units do not matter,
+and the search starts from several points because the likelihood can have more than one maximum.</p>
+<p><strong>Tests:</strong> z and χ² with the Normal CI method. With t and Knapp-Hartung, t and F with
+k − p degrees of freedom for location and k − q for scale coefficients; Knapp-Hartung also rescales the
+SEs of β. As in metafor.</p>
 
 <p><strong>Special cases:</strong></p>
 <ul>
@@ -2422,11 +2449,12 @@ variance, even if it explains mean effects (a significant β).</p>
 <ul>
   <li>The LS model uses ML (not REML) — comparable to metafor's <code>rma.ls()</code>.</li>
   <li>Scale coefficients can be poorly identified with small k; inspect SEs and
-  check convergence before interpreting γ.</li>
+  check convergence before interpreting γ. If τ² is estimated as 0 for some or all studies, γ has no
+  finite estimate; the app then shows a warning and no SEs for γ.</li>
   <li>Removing all scale moderators restores the standard meta-regression fit.</li>
 </ul>`,
         citations: [
-          "Viechtbauer, W. (2021). Location-scale models for meta-analytic data. <em>Research Synthesis Methods, 12</em>(5), 567–583.",
+          "Viechtbauer, W., & López-López, J. A. (2022). Location-scale models for meta-analysis. <em>Research Synthesis Methods, 13</em>(6), 697–715.",
           "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1–48.",
         ],
       },
@@ -2607,10 +2635,10 @@ then comparing the leave-one-out result to the full-dataset result.</p>
 <ul>
   <li><strong>RE (loo)</strong> — pooled estimate when the study is omitted.
   Large deviations flag studies that anchor the conclusion.</li>
-  <li><strong>Standardised residual</strong> — (yᵢ − μ̂) / √(vᵢ + τ²).
+  <li><strong>Standardised residual</strong> — (yᵢ − μ̂) / √((vᵢ + τ²)(1 − hᵢ)).
   Values with |r| &gt; 2 are flagged as potential outliers.</li>
   <li><strong>DFBETA</strong> — standardised change in the RE estimate on
-  study removal: (μ̂_full − μ̂_loo) / SE_loo. |DFBETA| &gt; 1 flags
+  study removal: (μ̂_full − μ̂_loo) / √(1 / Σⱼ 1/(vⱼ + τ²_loo)), with the sum over all k studies. |DFBETA| &gt; 1 flags
   disproportionate influence on the point estimate.</li>
   <li><strong>Hat value</strong> — h<sub>i</sub> = w<sub>i</sub> / Σw<sub>j</sub>,
   the fraction of total RE weight held by the study. h<sub>i</sub> &gt; 2/k
@@ -2628,7 +2656,10 @@ Studies in the upper-right region are simultaneously high-leverage and
 high-influence — the clearest candidates for sensitivity analysis.</p>
 <p><strong>Baujat plot:</strong> See the separate Baujat entry for a
 complementary visualisation of heterogeneity contribution vs. overall
-influence.</p>`,
+influence.</p>
+<p>All values equal those of metafor's <code>influence()</code> and <code>rstandard()</code>. With the
+Knapp-Hartung method, the variances in DFBETA, DFFITS, Cook's distance and the covariance ratio include
+the Knapp-Hartung factor of the model concerned.</p>`,
         citations: [
           "Viechtbauer, W., & Cheung, M. W.-L. (2010). Outlier and influence diagnostics for meta-analysis. <em>Research Synthesis Methods, 1</em>(2), 112–125.",
           "Cook, R. D. (1977). Detection of influential observation in linear regression. <em>Technometrics, 19</em>(1), 15–18.",
@@ -2660,8 +2691,7 @@ The LOO τ² is re-estimated without study <em>i</em>.</p>
 covRatio<sub>i</sub> &gt; (1 + p/k)<sup>p</sup> = 1 + 1/k for p = 1</p>
 <p>Note that covRatio differs from Cook's D and DFFITS: it measures changes in the
 <em>precision</em> of the estimate rather than its location.</p>
-<p>Formula cross-validated against <code>metafor::influence.rma.uni()</code>
-version 4.8-0 (BCG dataset, DL method; all 13 studies match to ≤ 1.78 × 10⁻¹⁵).</p>`,
+<p>Checked against metafor's <code>influence()</code>.</p>`,
         citations: [
           "Viechtbauer, W., & Cheung, M. W.-L. (2010). Outlier and influence diagnostics for meta-analysis. <em>Research Synthesis Methods, 1</em>(2), 112–125.",
           "Belsley, D. A., Kuh, E., & Welsch, R. E. (1980). <em>Regression Diagnostics: Identifying Influential Data and Sources of Collinearity</em>. Wiley.",
@@ -2682,8 +2712,8 @@ The denominator is the leave-one-out standard error of the fitted value,
 so DFFITS is on the same scale as a standard normal deviate.</p>
 <p><strong>Relationship to other diagnostics:</strong></p>
 <ul>
-  <li><strong>DFBETA</strong> divides by SE<sub>loo</sub> (precision of the LOO
-  estimate) — sensitive to changes in the pooled estimate.</li>
+  <li><strong>DFBETA</strong> divides by the standard error of the pooled estimate at the
+  LOO τ² — sensitive to changes in the pooled estimate.</li>
   <li><strong>DFFITS</strong> divides by the LOO SE of the <em>fitted value</em>,
   incorporating leverage — more sensitive to high-leverage studies.</li>
   <li><strong>Cook's D</strong> uses the full-model variance and is not
@@ -2693,8 +2723,7 @@ so DFFITS is on the same scale as a standard normal deviate.</p>
 |DFFITS<sub>i</sub>| &gt; 3 · √(1 / (k − 1))</p>
 <p>This equals the regression threshold 3√(p / (k − p)) with p = 1
 (intercept-only model). For k = 13 this is ≈ 0.87; for k = 5 it is ≈ 1.50.</p>
-<p>Formula cross-validated against <code>metafor::influence.rma.uni()</code>
-version 4.8-0 (BCG dataset, DL method; all 13 studies match to ≤ 3 × 10⁻¹⁷).</p>`,
+<p>Checked against metafor's <code>influence()</code>.</p>`,
         citations: [
           "Viechtbauer, W., & Cheung, M. W.-L. (2010). Outlier and influence diagnostics for meta-analysis. <em>Research Synthesis Methods, 1</em>(2), 112–125.",
           "Belsley, D. A., Kuh, E., & Welsch, R. E. (1980). <em>Regression Diagnostics: Identifying Influential Data and Sources of Collinearity</em>. Wiley.",
@@ -2745,8 +2774,8 @@ distribution — the key distributional assumption of the RE model.</p>
 
 <h4>Standardised residuals</h4>
 <p>For each study <em>i</em>:</p>
-<pre>  zᵢ = (yᵢ − μ̂_RE) / √(vᵢ + τ²)</pre>
-<p>Under the RE model, these should be approximately i.i.d. N(0, 1) if the
+<pre>  zᵢ = (yᵢ − μ̂_RE) / √((vᵢ + τ²)(1 − hᵢ))</pre>
+<p>where hᵢ is the study's share of the total weight; 1 − hᵢ allows for the study's own effect on μ̂. Under the RE model, these should be approximately i.i.d. N(0, 1) if the
 model is correctly specified. The same residuals are reported in the Influence
 diagnostics table.</p>
 
@@ -2783,8 +2812,7 @@ can look non-linear; interpret with caution and focus on gross departures.</p>
 <h4>Verification</h4>
 <p>Equivalent to <code>qqnorm(rstandard(res))</code> in metafor, where
 <code>res = rma(yi, vi, method = "REML")</code>. The standardised residuals
-match <code>rstandard.rma.uni()</code> to floating-point precision (verified
-in INFLUENCE_BENCHMARKS).</p>`,
+equal those of <code>rstandard()</code>.</p>`,
         citations: [
           "Viechtbauer, W., & Cheung, M. W.-L. (2010). Outlier and influence diagnostics for meta-analysis. <em>Research Synthesis Methods, 1</em>(2), 112–125.",
           "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1–48.",
@@ -3078,11 +3106,13 @@ normal-normal random-effects model</strong>:</p>
   <li>Prior on μ: N(μ₀, σ<sub>μ</sub>²) — conjugate, centred on <em>μ₀</em></li>
   <li>Prior on τ: HalfNormal(σ<sub>τ</sub>) — weakly informative, keeps τ ≥ 0</li>
 </ul>
-<p><strong>Grid approximation:</strong> Because the prior on μ is conjugate
+<p><strong>Computation:</strong> Because the prior on μ is conjugate
 given τ, the posterior of μ|τ is analytic — a normal distribution with
-mean m(τ) and variance V(τ) obtainable in closed form. Only a 1-D grid over
-τ (300 points) is required. Each grid weight is proportional to the marginal
-likelihood p(y|τ) multiplied by the half-normal prior on τ.</p>
+mean m(τ) and variance V(τ) obtainable in closed form. Only τ has to be integrated
+numerically. Each value of τ has a weight proportional to the marginal
+likelihood p(y|τ) multiplied by the half-normal prior on τ. The app first finds the range of τ that
+matters for these data, however small or large, and then uses Simpson's rule on 401 points in it.
+Results agree with the R package <code>bayesmeta</code>.</p>
 <p>The marginal posterior of μ is then a mixture of normals,
 Σ<sub>g</sub> w<sub>g</sub> N(μ; m<sub>g</sub>, V<sub>g</sub>), giving
 smooth posterior summaries without MCMC.</p>
@@ -3097,10 +3127,11 @@ smooth posterior summaries without MCMC.</p>
 </ul>
 <p><strong>Bayes Factor BF<sub>10</sub>:</strong> The Bayes Factor quantifies
 evidence for H<sub>1</sub> (μ ≠ 0) relative to H<sub>0</sub> (μ = 0)
-without requiring a significance threshold. Computed via the
-<strong>Savage-Dickey density ratio</strong>:</p>
-<p style="text-align:center">BF<sub>10</sub> = p(μ=0 | H<sub>1</sub>) / p(μ=0 | y, H<sub>1</sub>)
-= prior density at 0 / posterior density at 0</p>
+without requiring a significance threshold. It is the ratio of the
+marginal likelihoods, the probability of the data averaged over each model's prior:</p>
+<p style="text-align:center">BF<sub>10</sub> = p(y | H<sub>1</sub>) / p(y | H<sub>0</sub>)</p>
+<p>The prior on τ is the same in both models. This equals the Savage-Dickey density ratio, the prior
+density of μ at 0 divided by its posterior density at 0, but stays accurate for very strong evidence.</p>
 <p>Jeffreys (1961) interpretation scale:</p>
 <table border="1" style="border-collapse:collapse;font-size:0.9em;margin:4px 0">
   <tr><th style="padding:2px 6px">BF<sub>10</sub></th><th style="padding:2px 6px">Evidence for H<sub>1</sub></th></tr>
@@ -3328,7 +3359,9 @@ required when comparing models with different fixed-effect structures (e.g. via 
 <p><strong>Ψ structures:</strong></p>
 <ul>
   <li><strong>CS (Compound Symmetric):</strong> Ψ = τ²[(1−ρ)I + ρ11ʹ]. All outcomes share
-    a common variance τ² and a common between-study correlation ρ. Two parameters. The
+    a common variance τ² and a common between-study correlation ρ. Two parameters. ρ is at least
+    −1/(P − 1), because Ψ is not a covariance matrix below that; metafor allows lower values, so results
+    can differ when the estimate is at this limit. The
     most parsimonious and numerically stable choice; recommended when the number of studies
     is small relative to the number of outcomes.</li>
   <li><strong>Diagonal (Diag):</strong> Ψ = diag(τ²₁, …, τ²ₚ). Separate variances per
@@ -3346,7 +3379,7 @@ estimated as</p>
 <p>where ρ is an assumed within-study correlation (typically obtained from the
 literature or a sensitivity range) and v_j, v_k are the sampling variances. This is
 the constant-ρ approximation implemented by metafor's <code>vcalc()</code> function
-(Viechtbauer et al., 2021).</p>
+(Viechtbauer, 2010).</p>
 
 <p><strong>Fixed effects (β):</strong> The pooled effect for each outcome is estimated by
 generalised least squares: β̂ = (XʹΩ⁻¹X)⁻¹ XʹΩ⁻¹y, with standard errors from the
@@ -3367,7 +3400,11 @@ common slopes (one β per moderator, shared across all outcomes) or separate slo
     Higgins' I² to the multivariate setting (Cheung, 2014).</li>
   <li><strong>Q<sub>M</sub></strong> — omnibus Wald test of β = 0; χ²(q) where q is the
     number of fixed-effect parameters. Shown only when moderators are present.</li>
+  <li><strong>AIC, BIC, AICc</strong> — count the fixed effects and the parameters of Ψ, as in metafor. With
+    REML they can only be compared between models with the same fixed effects. A correlation between two outcomes
+    that no study reports together cannot be estimated; it is shown as — and not counted.</li>
 </ul>
+<p>The likelihood can have several maxima, so the search starts from several values of Ψ and keeps the best.</p>
 
 <p><strong>CI method:</strong> The CI dropdown in the settings strip controls how
 confidence intervals and p-values are computed for the pooled effects.</p>

@@ -269,28 +269,28 @@ export function influenceDiagnostics(studies, method="DL", ciMethod="normal", al
   return studies.map((study, idx) => {
     const { tau2_loo, RE_loo, seRE_loo, hat } = rows[idx];
 
-    const r         = (study.yi - full.RE) / Math.sqrt(study.vi + full.tau2);
-    const dfbeta    = (full.RE - RE_loo) / seRE_loo;
+    const W_loo  = studies.reduce((acc, s, j) => j === idx ? acc : acc + 1 / (s.vi + tau2_loo), 0);
+    // Knapp-Hartung factors: seRE² = s²/W, so s² = seRE²·W (1 for the other CI methods)
+    const s2_loo = seRE_loo ** 2 * W_loo;
+
+    // Internally standardised residual, as metafor's rstandard(): Var(yi − μ̂) = vi + τ² − 1/W
+    const r         = (study.yi - full.RE) / Math.sqrt(study.vi + full.tau2 - 1 / W);
+    // DFBETA as in metafor's influence(): scaled by the SE that all k studies would have
+    // with the leave-one-out τ² and s²
+    const W_all     = W_loo + 1 / (study.vi + tau2_loo);
+    const dfbeta    = (full.RE - RE_loo) / Math.sqrt(s2_loo / W_all);
     const deltaTau2 = full.tau2 - tau2_loo;
     const outlier     = Math.abs(r) > 2;
     const influential = Math.abs(dfbeta) > 1;
 
-    // Covariance ratio: ratio of the determinant of the variance-covariance
-    // matrix of μ̂ with study i removed vs. full dataset. For p=1 (intercept-only):
-    //   covRatio_i = Var(μ̂_loo,i) / Var(μ̂_full) = W_full / W_loo,i
-    // where W_loo,i = Σ_{j≠i} 1/(v_j + τ²_loo,i) uses the LOO τ².
-    // Verified against metafor 4.8-0 influence.rma.uni() to ≤ 1.78e-15.
-    const W_loo    = studies.reduce((acc, s, j) => j === idx ? acc : acc + 1 / (s.vi + tau2_loo), 0);
-    const covRatio = W_loo > 0 ? W / W_loo : NaN;
+    // Covariance ratio: Var(μ̂_{−i}) / Var(μ̂)
+    const covRatio = (seRE_loo / full.seRE) ** 2;
 
-    // Cook's distance: D_i = (RE_full − RE_loo)² × W
-    const cookD = (full.RE - RE_loo) ** 2 * W;
+    // Cook's distance: (μ̂ − μ̂_{−i})² / Var(μ̂)
+    const cookD = ((full.RE - RE_loo) / full.seRE) ** 2;
 
-    // DFFITS: standardised change in fitted value on study removal.
-    // Formula from metafor influence.rma.uni() (s2w = 1 for RE models):
-    //   DFFITS_i = (μ̂ − μ̂_{−i}) / sqrt(h_i · (τ²_{−i} + v_i))
-    // Verified against metafor 4.8-0 to floating-point precision.
-    const dffitsVar = hat * (tau2_loo + study.vi);
+    // DFFITS: (μ̂ − μ̂_{−i}) / sqrt(s²_{−i} · h_i · (τ²_{−i} + v_i))
+    const dffitsVar = s2_loo * hat * (tau2_loo + study.vi);
     const DFFITS    = dffitsVar > 0 ? (full.RE - RE_loo) / Math.sqrt(dffitsVar) : NaN;
 
     // Flagging thresholds (regression-analogy)
@@ -454,10 +454,10 @@ export function leaveOneOut(studies, method = "DL", ciMethod = "normal", precomp
 // Returns an array of 15 entries (one per method):
 //   { method, estimate, lb, ub, tau2, i2 }
 // Order mirrors the τ² dropdown in the UI (REML … EBLUP).
-export function estimatorComparison(studies, ciMethod = "normal") {
+export function estimatorComparison(studies, ciMethod = "normal", alpha = 0.05) {
   const methods = ["REML", "DL", "PM", "ML", "EB", "HE", "HS", "SJ", "GENQ", "DLIT", "PMM", "GENQM", "SQGENQ", "HSk", "EBLUP"];
   return methods.map(method => {
-    const m = meta(studies, method, ciMethod);
+    const m = meta(studies, method, ciMethod, alpha);
     return {
       method,
       estimate: m.RE,
@@ -539,8 +539,7 @@ export function baujat(studies) {
 //   ranef_i = blup_i − μ̂_RE = λᵢ · (yᵢ − μ̂_RE)       (random effect ûᵢ)
 //
 // Full uncertainty (accounts for estimation error in μ̂_RE):
-//   WRE          = Σ 1/(vᵢ + τ²)
-//   Var(blup_i)  = λᵢ·vᵢ + (vᵢ/(τ²+vᵢ))² · (1/WRE)
+//   Var(blup_i)  = λᵢ·vᵢ + (vᵢ/(τ²+vᵢ))² · Var(μ̂_RE)
 //   se_blup_i    = √Var(blup_i)
 //
 // Conditional SE of the random effect (treating μ̂ as fixed):
@@ -549,7 +548,7 @@ export function baujat(studies) {
 // Parameters
 // ----------
 //   studies  — array of study objects with finite yi, vi (already computed)
-//   m        — meta() result for the same studies/method (provides RE, tau2)
+//   m        — meta() result for the same studies/method (provides RE, seRE, tau2, dist, df)
 //   alpha    — CI level (default 0.05 → 95% CI)
 //
 // Returns
@@ -573,12 +572,11 @@ export function blupMeta(studies, m, alpha = 0.05) {
   const k = valid.length;
   if (k < 2 || !m || !isFinite(m.RE) || !isFinite(m.tau2) || m.tau2 <= 0) return null;
 
+  // Var(μ̂) and the critical value follow the CI method of the main analysis (Knapp-Hartung
+  // or t: t with k−1 df), as in metafor's blup().
   const { RE: mu, tau2 } = m;
-  const crit = normalQuantile(1 - alpha / 2);
-
-  // Total RE weight (needed for uncertainty in μ̂_RE)
-  const WRE = valid.reduce((acc, s) => acc + 1 / (s.vi + tau2), 0);
-  const varMu = WRE > 0 ? 1 / WRE : NaN; // Var(μ̂_RE)
+  const crit  = m.dist === "t" ? tCritical(m.df, alpha) : normalQuantile(1 - alpha / 2);
+  const varMu = m.seRE ** 2;
 
   const out = valid.map(s => {
     const lambda     = tau2 / (tau2 + s.vi);           // shrinkage weight

@@ -6,9 +6,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.2.0] — 2026-12-23
 
-**P-curve, p-uniform, excess significance (TES) and selection model results change. Re-run any analysis that used them.**
+**Results change for the analyses below. Re-run any analysis that used them:**
+- Publication bias: p-curve, p-uniform, excess significance (TES), Peters, Deeks, WAAP-WLS, PET-PEESE and all selection models.
+- Models: ML and REML estimates of τ² (rarely), multivariate, location-scale, Bayesian, and meta-regression with the Knapp-Hartung or t method.
+- Diagnostics and dependent effects: standardised residuals, DFBETA, and cluster-robust SEs in meta-regression or with 30 or more clusters.
+
 
 ### Fixed
 - **P-uniform** ignored the sign of the effects. With negative effects, such as a log OR below 0, it reported the
@@ -42,14 +46,49 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - HTML and Word exports failed when a half-normal, power, negative exponential or beta selection model was chosen.
 - Exports labelled the selection model's confidence interval with the chosen level, but it is always 95%.
 - The excess significance test gave a wrong reason ("k<2") for being unavailable with Mantel-Haenszel and Peto.
+- **Peters' and Deeks' tests** showed the p-value of the intercept, which is small whenever there is a real effect, so they
+  reported bias far too often (Peters in 87% of simulated meta-analyses without bias at OR = 0.5). They now test the slope, as published.
+  Peters' test also uses the weights of the paper for 2×2 tables.
+- **WAAP-WLS** had confidence intervals that were much too narrow when effects vary between studies. It now uses unrestricted
+  weighted least squares and needs two adequately powered studies, as published.
+- **Bayesian analysis:** the upper limit for τ could be far too high (up to 3.0) when τ is close to 0, and results were imprecise for effects in
+  very small or large units. Results now agree with the R package `bayesmeta`.
+- **Location-scale model:** scale moderators far from 0, such as a publication year, gave wrong estimates, and the likelihood ratio
+  test was wrong. The t and Knapp-Hartung methods were ignored. When the scale coefficients cannot be estimated, the app now says so.
+- **Multivariate model:** the search could stop at a solution that was not the best one, and with three or more outcomes the
+  compound-symmetric structure allowed an impossible between-study correlation. AIC, BIC and AICc now equal metafor's. A correlation
+  between outcomes that no study reports together is no longer shown, because it cannot be estimated.
+- **ML and REML** could stop at a τ² above 0 although τ² = 0 has a higher likelihood, mainly when one study is far more precise than the
+  rest. With REML this is very rare.
+- **Deeks' test** left out studies with a zero cell. As in the paper, 0.5 is now added to all cells of all studies if any cell is zero.
+- **PET-PEESE** now uses PEESE if PET is significant at 10% one-sided, as its authors recommend, instead of 10% two-sided. PET must point the
+  same way as the fixed-effect estimate. The choice between the two estimates can change, the estimates do not.
+- **PET-PEESE:** the help texts said that the bias test (FAT) decides whether PEESE is used. It is the test of the effect (PET). The
+  calculation was right.
+- **Session files** made by other programs, with counts stored as numbers, lost every 0. Files saved by the app were not affected.
+- **P-curve:** the guide and exports named the 2015 paper as the source of the whole verdict. Its "no evidential value" part is from the
+  authors' p-curve app. The verdict itself is unchanged.
+- **References:** wrong volume, pages or DOI for Rücker et al. 2008 (also in exported reports), Jackson et al. 2011, the location-scale
+  paper (Viechtbauer & López-López 2022), and Stanley & Doucouliagos 2017.
+- **Step-function selection model:** wrong standard errors when τ² = 0, and wrong results for effects in very small units.
+- **Meta-regression:** Knapp-Hartung no longer raises its variance factor to at least 1, and the t method now uses t and F tests, both as in
+  metafor. Standard errors can therefore be smaller than before.
+- **Permutation test** compared different statistics with the Knapp-Hartung method, so its p-value was wrong.
+- **Standardised residuals** (influence table, Q-Q plot, meta-regression) and **DFBETA** now equal metafor's; residuals were
+  slightly too small. DFBETA, DFFITS, Cook's distance, the covariance ratio and BLUP intervals now follow the Knapp-Hartung and t methods.
+- **Cluster-robust standard errors** are now the same as metafor's `robust()`: larger in meta-regression, and always with a t-distribution.
+- The chosen confidence level was ignored by the profile likelihood interval for τ², BLUPs, WAAP, the estimator comparison, the Henmi-Copas and
+  trim-and-fill lines, and some labels.
 
 ### Added
 - **Selection models:** a setting for which effects one-sided selection favours (automatic, positive or negative), and a
   field for your own fixed weights.
-- **P-curve:** half p-curve, binomial tests and the authors' 2015 verdict rule, so some verdicts can change.
+- **P-curve:** half p-curve, binomial tests and the authors' current verdict rules, so some verdicts can change.
+- The metafor cross-check now also covers multivariate, location-scale and step-function models, influence diagnostics, BLUPs, contrasts,
+  cluster-robust SEs, confidence intervals for τ², the bias tests, the permutation test and the Bayesian analysis.
 - P-uniform and p-curve are now checked against the authors' R package `puniform` and a published p-curve.
-- The test suite now checks the app against the results reported by 19 published meta-analyses. All are
-  reproduced except 26 numbers, explained in `docs/published-results.md`.
+- The test suite now checks the app against the results reported by 22 published meta-analyses. All are
+  reproduced except 34 numbers, explained in `docs/published-results.md`.
 
 ## [1.1.2] — 2026-12-23
 

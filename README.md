@@ -55,13 +55,13 @@ Known formula divergences from metafor are listed with bounded tolerances in [`d
 
 - **Egger's regression** — intercept test for funnel plot asymmetry
 - **Begg's rank correlation** — Kendall's τ_b with tie correction
-- **FAT-PET / PET-PEESE** — funnel asymmetry test, precision-effect test, and the two-stage PET-PEESE correction (Stanley & Doucouliagos 2014); when FAT detects bias (p < .10) the PEESE intercept is highlighted as the corrected effect estimate; the PEESE regression line is overlaid on the contour-enhanced funnel plot
+- **FAT-PET / PET-PEESE** — funnel asymmetry test, precision-effect test, and the two-stage PET-PEESE correction (Stanley & Doucouliagos 2014); when PET finds an effect (intercept, one-sided p < .10) the PEESE intercept is highlighted as the corrected effect estimate, otherwise the PET intercept; the PEESE regression line is overlaid on the contour-enhanced funnel plot
 - **Harbord's test** — score-based Egger variant for binary OR studies; avoids inflated Type I error when effect size and SE share cell-count information (Harbord et al. 2006)
-- **Peters' test** — WLS regression on 1/*N*; works with any effect type where total *N* is available; preferred over Egger for OR/RR (Peters et al. 2006)
-- **Deeks' test** — funnel-asymmetry test for diagnostic accuracy (DOR) studies using effective sample size as the precision surrogate (Deeks et al. 2005)
+- **Peters' test** — WLS regression on 1/*N*, testing the slope; weights are events × non-events / *N* for 2×2 tables; works with any effect type where total *N* is available; preferred over Egger for OR/RR (Peters et al. 2006)
+- **Deeks' test** — funnel-asymmetry test for diagnostic accuracy (DOR) studies using effective sample size as the precision surrogate and testing the slope; 0.5 is added to all cells if any study has a zero cell (Deeks et al. 2005)
 - **Rücker's test** — arcsine-transformation Egger variant for binary outcomes with better-controlled Type I error (Rücker et al. 2008)
 - **Test of Excess Significance (TES)** — compares the observed number of significant studies (O) with the number expected (E) from their power, averaged over the estimated distribution of true effects N(μ̂_FE, τ²); exact one-sided p; p < .10 flags excess significance (Ioannidis & Trikalinos 2007; Stanley et al. 2021)
-- **WAAP-WLS** — Weighted Average of Adequately Powered studies; restricts pooling to studies with ≥ 80% power to detect the FE estimate; fallback to full WLS if none qualify; a WAAP near zero with a large RE estimate is a sign of publication bias (Stanley & Doucouliagos 2015)
+- **WAAP-WLS** — Weighted Average of Adequately Powered studies; restricts pooling to studies with ≥ 80% power to detect the FE estimate; all studies are used if fewer than two qualify; unrestricted WLS, so the CI allows for heterogeneity; a WAAP near zero with a large RE estimate is a sign of publication bias (Stanley et al. 2017)
 - **Henmi-Copas bias-robust CI** — confidence interval robust to publication bias; always uses DL τ² and FE weights; centred on the FE estimate with CI width determined by numerical integration over the conditional distribution of Q; wider than the standard RE CI when small-study effects are present (Henmi & Copas 2010)
 - **Fail-safe N** — Rosenthal and Orwin estimators
 - **Trim-and-fill** (L0, R0, Q0 estimators) — imputes missing studies and reports the adjusted pooled estimate; estimator selectable in the UI
@@ -94,7 +94,7 @@ When a primary study contributes multiple effect sizes (different outcomes, subg
 
 | Method | What changes | User parameter |
 |---|---|---|
-| **Cluster-robust SE** | SE only (point estimate unchanged); sandwich CR1 correction on the RE estimate | — |
+| **Cluster-robust SE** | SE only (point estimate unchanged); sandwich estimator with correction C/(C − p) and a t-distribution, as in metafor's `robust()` | — |
 | **RVE (Robust Variance Estimation)** | Separate WLS estimator using a working covariance model; CR1 sandwich SE | ρ — assumed within-cluster correlation (default 0.80) |
 | **Three-Level Meta-Analysis** | Explicit variance decomposition: σ²_within (level-2) and σ²_between (level-3); REML via BFGS | — |
 
@@ -130,9 +130,9 @@ Continuous and categorical moderators. Multiple moderators may be added simultan
 
 **Custom contrasts** — test any linear combination of coefficients H₀: L·β = 0, where L is a weight vector you supply (one weight per model term). SE = √(L′VL) using the full variance–covariance matrix. Typical use: set +1 and −1 on two categorical levels to directly compare them.
 
-**Permutation tests** — after running meta-regression, click *Run permutation test* to compute non-parametric p-values for the omnibus Q_M and per-moderator Q_M statistics. Shuffles y_i labels across studies (v_i and τ² held fixed) to build an exact null distribution. Recommended when k < 20 where parametric χ²/F approximations may be anti-conservative (Higgins & Thompson, 2004). Runs in a Web Worker with progress bar; equivalent to `metafor::permutest(res, iter=999)`.
+**Permutation tests** — after running meta-regression, click *Run permutation test* to compute non-parametric p-values for the omnibus Q_M and per-moderator Q_M statistics. Shuffles moderator values across studies, estimating τ² again each time, to build the null distribution. Recommended when k < 20 where parametric χ²/F approximations may be anti-conservative (Higgins & Thompson, 2004). Runs in a Web Worker with progress bar; equivalent to `metafor::permutest(res, iter=999)`.
 
-**Location-scale model** — add scale moderators (log τ² = Zγ) to model heterogeneity simultaneously with the mean effect. Each study gets its own τ̂²ᵢ = exp(Zᵢγ̂). Estimated by ML via profile likelihood. Equivalent to `rma(..., scale = ~ ..., method = "ML")` in metafor (Viechtbauer, 2021).
+**Location-scale model** — add scale moderators (log τ² = Zγ) to model heterogeneity simultaneously with the mean effect. Each study gets its own τ̂²ᵢ = exp(Zᵢγ̂). Estimated by ML via profile likelihood. Equivalent to `rma(..., scale = ~ ..., method = "ML")` in metafor, also with the t and Knapp-Hartung methods (Viechtbauer & López-López, 2022).
 
 ### Subgroup analysis
 
@@ -144,9 +144,9 @@ A built-in RoB assessment panel accepts user-defined domains and Low / Some conc
 
 ### Bayesian meta-analysis
 
-Conjugate normal-normal random-effects model fit via grid approximation (300 points over τ) — no MCMC, no external libraries. Prior on μ: N(μ₀, σ_μ²); prior on τ: HalfNormal(σ_τ). Because the prior on μ is conjugate given τ, the marginal posterior of μ is an analytic mixture of normals. Reports posterior mean and 95% credible interval for μ (overall effect) and τ (heterogeneity SD), plus posterior density plots for both parameters. Diffuse priors recover the REML random-effects estimate.
+Conjugate normal-normal random-effects model fit by numerical integration over τ — no MCMC, no external libraries. Prior on μ: N(μ₀, σ_μ²); prior on τ: HalfNormal(σ_τ). Because the prior on μ is conjugate given τ, the marginal posterior of μ is an analytic mixture of normals. Reports posterior mean and 95% credible interval for μ (overall effect) and τ (heterogeneity SD), plus posterior density plots for both parameters. Diffuse priors recover the REML random-effects estimate.
 
-- **Bayes Factor BF₁₀** — Savage-Dickey density ratio testing H₁: μ ≠ 0 vs H₀: μ = 0. BF₁₀ = prior density(0) / posterior density(0). Reported alongside log(BF₁₀) and a Jeffreys (1961) verbal interpretation (Anecdotal / Moderate / Strong / Very strong / Decisive for H₁ or H₀).
+- **Bayes Factor BF₁₀** — tests H₁: μ ≠ 0 vs H₀: μ = 0 as the ratio of the marginal likelihoods, which equals the Savage-Dickey density ratio. Reported alongside log(BF₁₀) and a Jeffreys (1961) verbal interpretation (Anecdotal / Moderate / Strong / Very strong / Decisive for H₁ or H₀).
 - **Prior sensitivity analysis** — loops the Bayesian model over a 3 × 3 grid of (σ_μ, σ_τ) pairs ({0.5, 1, 2} × {0.25, 0.5, 1}, nine combinations) and tabulates the posterior mean μ, credible interval, and BF₁₀ for each. Triggered by the *Prior Sensitivity* button. Robust conclusions are stable across the grid.
 
 ---
@@ -292,7 +292,7 @@ git checkout offline
 - Holm S (1979). A simple sequentially rejective multiple test procedure. *Scand J Stat*, 6(2), 65–70.
 - Ioannidis JPA (2013). Clarifications on the application and interpretation of the test for excess significance and its extensions. *J Math Psychol*, 57(5), 184–187.
 - Ioannidis JPA, Trikalinos TA (2007). An exploratory test for an excess of significant findings. *Clin Trials*, 4(3), 245–253.
-- Jackson D, Riley R, White IR (2011). Multivariate meta-analysis: Potential and promise. *Stat Med*, 30(20), 2333–2351.
+- Jackson D, Riley R, White IR (2011). Multivariate meta-analysis: Potential and promise. *Stat Med*, 30(20), 2481–2498.
 - Jeffreys H (1961). *Theory of Probability* (3rd ed.). Oxford University Press.
 - Knapp G, Hartung J (2003). Improved tests for a random effects meta-regression with a single covariate. *Stat Med*, 22, 2693–2710.
 - Kraemer HC (1975). On estimation and hypothesis testing problems for correlation coefficients. *Psychometrika*, 40(4), 473–485.
@@ -309,13 +309,15 @@ git checkout offline
 - Peto R, Pike MC, Armitage P, et al. (1976). Design and analysis of randomized clinical trials requiring prolonged observation of each patient. *Br J Cancer*, 34, 585–612.
 - Preston C, Ashby D, Smyth R (2004). Adjusting for publication bias: modelling the selection process. *J Eval Clin Pract*, 10(2), 313–322.
 - Riley RD, Abrams KR, Lambert PC, Sutton AJ, Thompson JR (2007). An evaluation of bivariate random-effects meta-analysis for the joint synthesis of two correlated outcomes. *Stat Med*, 26(1), 78–97.
-- Rücker G, Schwarzer G, Carpenter J (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. *Stat Med*, 27(19), 4450–4465.
+- Rücker G, Schwarzer G, Carpenter J (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. *Stat Med*, 27(5), 746–763.
 - Schwarz G (1978). Estimating the dimension of a model. *Ann Stat*, 6(2), 461–464.
 - Senior AM, Viechtbauer W, Nakagawa S (2020). Revisiting and expanding the meta-analysis of variation: The log coefficient of variation ratio. *Res Synth Methods*, 11(4), 553–567.
 - Simonsohn U, Nelson LD, Simmons JP (2014). P-curve: A key to the file-drawer. *J Exp Psychol Gen*, 143(2), 534–547.
 - Simonsohn U, Simmons JP, Nelson LD (2015). Better p-curves: Making p-curve analysis more robust to errors, fraud, and ambitious p-hacking, a reply to Ulrich and Miller (2015). *J Exp Psychol Gen*, 144(6), 1146–1152.
+- Stanley TD (2017). Limitations of PET-PEESE and other meta-analysis methods. *Soc Psychol Personal Sci*, 8(5), 581–591.
 - Stanley TD, Doucouliagos H (2014). Meta-regression approximations to reduce publication selection bias. *Res Synth Methods*, 5(1), 60–78.
-- Stanley TD, Doucouliagos H (2015). Neither fixed nor random: Weighted least squares meta-regression. *Res Synth Methods*, 6(1), 67–87.
+- Stanley TD, Doucouliagos H (2017). Neither fixed nor random: Weighted least squares meta-regression. *Res Synth Methods*, 8(1), 19–42.
+- Stanley TD, Doucouliagos H, Ioannidis JPA (2017). Finding the power to reduce publication bias. *Stat Med*, 36(10), 1580–1598.
 - Stanley TD, Doucouliagos H, Ioannidis JPA, Carter EC (2021). Detecting publication selection bias through excess statistical significance. *Res Synth Methods*, 12(6), 776–795.
 - Stone CJ, Koo C-Y (1985). Additive splines in statistics. *ASA Proceedings of the Statistical Computing Section*, 45–48.
 - van Aert RCM, Wicherts JM, van Assen MALM (2016). Conducting meta-analyses based on p values: Reservations and recommendations for applying p-uniform and p-curve. *Perspect Psychol Sci*, 11(5), 713–729.
@@ -326,8 +328,8 @@ git checkout offline
 - Viechtbauer W (2005). Bias and efficiency of meta-analytic variance estimators in the random-effects model. *J Educ Behav Stat*, 30, 261–293.
 - Viechtbauer W (2007). Confidence intervals for the amount of heterogeneity in meta-analysis. *Stat Med*, 26(1), 37–52.
 - Viechtbauer W (2010). Conducting meta-analyses in R with the metafor package. *J Stat Softw*, 36(3), 1–48.
-- Viechtbauer W (2021). Location-scale models for meta-analytic data. *Res Synth Methods*, 12(5), 567–583.
 - Viechtbauer W, Cheung MWL (2010). Outlier and influence diagnostics for meta-analysis. *Res Synth Methods*, 1(2), 112–125.
+- Viechtbauer W, López-López JA (2022). Location-scale models for meta-analysis. *Res Synth Methods*, 13(6), 697–715.
 - Wagenmakers EJ, Lodewyckx T, Kuriyal H, Grasman R (2010). Bayesian hypothesis testing for psychologists: A tutorial on the Savage-Dickey method. *Cogn Psychol*, 60(3), 158–189.
 - Yule GU (1900). On the association of attributes in statistics. *Phil Trans R Soc Lond A*, 194, 257–319.
 - Yule GU (1912). On the methods of measuring association between two attributes. *J R Stat Soc*, 75(6), 579–642.
@@ -338,7 +340,7 @@ git checkout offline
 
 If you use FOSMA in published work, please cite:
 
-> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.1.2). Zenodo. https://doi.org/10.5281/zenodo.20470389
+> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.2.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
 
 This DOI covers all versions and resolves to the latest. To cite one exact version, use its own DOI from the Zenodo page (v1.0.0: `10.5281/zenodo.20470390`).
 
@@ -349,7 +351,7 @@ BibTeX:
   author    = {Michael, R. B.},
   title     = {Free and Open-Source Meta-Analysis ({FOSMA}): a browser-based meta-analysis tool},
   year      = {2026},
-  version   = {1.1.2},
+  version   = {1.2.0},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.20470389},
   url       = {https://doi.org/10.5281/zenodo.20470389}

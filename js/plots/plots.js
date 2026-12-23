@@ -4056,7 +4056,7 @@ export function drawProfileLikTau2(result, options = {}) {
   if (!result || result.error) { drawNoDataPlaceholder(svg, +svg.attr("width") || 500, +svg.attr("height") || 340, result?.error || "No data"); return; }
 
   const xScale = options.xScale || "tau2";
-  const { grid, ll, tau2hat, lCritRel, ciLow, ciHigh, method, k } = result;
+  const { grid, ll, tau2hat, lCritRel, ciLow, ciHigh, alpha = 0.05, method, k } = result;
 
   const margin = { ...MARGIN_DENSITY };
   const W  = +svg.attr("width")  || 500;
@@ -4124,7 +4124,7 @@ export function drawProfileLikTau2(result, options = {}) {
     .attr("text-anchor", "end")
     .attr("fill", T.fgMuted)
     .style("font-size", FONT_SIZE.annot)
-    .text("95% CI cutoff");
+    .text(`${+(100 * (1 - alpha)).toFixed(1)}% CI cutoff`);
 
   // ---- 3. Vertical τ²_hat line ----
   const xHat = x(toX(tau2hat));

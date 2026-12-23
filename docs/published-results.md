@@ -1,6 +1,6 @@
 # Published meta-analyses reproduced by the app
 
-The app is run on the data of 19 published meta-analyses and compared with the results they report. It passes
+The app is run on the data of 22 published meta-analyses and compared with the results they report. It passes
 if its result rounds to the reported number. This runs in the test suite, or alone with
 `node js/tests/harness/run-published.mjs`.
 
@@ -10,42 +10,52 @@ if its result rounds to the reported number. This runs in the test suite, or alo
 | `js/tests/published_data.json` | study data from the R packages metadat, robumeta and puniform, or typed from the paper; written by `Rscript scripts/published.R` |
 | `js/tests/harness/run-published.mjs` | runs the app and compares |
 
-Every reported number is reproduced except the 26 under [Known differences](#known-differences). There the
+Every reported number is reproduced except the 34 under [Known differences](#known-differences). There the
 app must match an independent R value instead, so a known difference cannot hide a bug.
+
+For two publications the study data are printed with only two decimals, so the results cannot be reproduced to the digit.
+There the app must equal R on the same data, and every printed number must be possible: within the range the results take
+when the data are changed at random within their rounding (50 times, `rounding_range()` in `scripts/published.R`).
 
 ## Sources
 
-"Paper" means the number was read in the paper or its abstract. "Site" means it was read on
-[metafor-project.org](https://www.metafor-project.org/doku.php/analyses), which cites the paper's table or page
-and says the results match. The site's numbers are metafor output and can have more decimals than the paper, so
-they have not been checked against the papers themselves.
+Every number was read in the paper or its abstract.
 
-| Publication | Where | Read from | Methods covered |
-|---|---|---|---|
-| Nissen & Wolski 2007 | abstract | paper | OR, Peto, rare events |
-| Hackshaw et al. 1997 | abstract | paper | ratio with CI, DL |
-| Normand 1999 | Tables VII, X | site | RD (fixed), MD (DL, REML) |
-| Molloy et al. 2014 | abstract | paper | COR and ZCOR, DL |
-| Stijnen et al. 2010 | Tables II, VII, VIII | site | PLO, IR, IRR, REML, zero events |
-| van Houwelingen et al. 2002 | pp. 595–598, 608 | site | OR, ML, profile likelihood CI, meta-regression |
-| Viechtbauer 2007 (Stat Med) | Table II | site | DL, ML, REML, SJ; Q-profile and profile likelihood CIs for τ² |
-| Lehmann et al. 2018 | abstract | paper | REML with Knapp-Hartung, CI for I² |
-| Henmi & Copas 2010 | p. 2978 | site | OR, DL, Henmi-Copas CI |
-| Assink & Wibbelink 2016 | p. 160 | paper | three-level model |
-| Berkey et al. 1998 | Table II | site | multivariate, ML, unstructured, moderator |
-| Fisher & Tipton 2015 | section 6.7 | paper | robust variance, hierarchical weights, moderators |
-| Demir et al. 2024 | abstract | paper | Cronbach's α, Bonett transformation |
-| Michael et al. 2013 | Results | paper | MD, DL |
-| van Assen et al. 2015 (McCall & Carriger data) | pp. 304–305 | paper | ZCOR (fixed), Begg, trim-and-fill (L0, R0), TES |
-| Simmons & Simonsohn 2017 | Results, Fig. 1 | paper | p-curve |
-| van Aert et al. 2016 (Rabelo et al. data) | Table 2 | paper | p-uniform |
-| Vevea & Woods 2005 (student ratings) | Table 2 | paper | ZCOR, ML, selection model with fixed weights |
-| Vevea & Woods 2005 (teacher expectancy) | Table 3 | paper | selection model with fixed weights, no heterogeneity |
+The papers read so far are in `docs/references/` (maintainer's computer only; the list is in its `README.md`).
+
+| Publication | Where | Methods covered |
+|---|---|---|
+| Nissen & Wolski 2007 | abstract | OR, Peto, rare events |
+| Hackshaw et al. 1997 | abstract | ratio with CI, DL |
+| Normand 1999 | Tables VII, VIII, X, pp. 355–356 | RD (fixed), MD (fixed, DL, REML) |
+| Molloy et al. 2014 | abstract | COR and ZCOR, DL |
+| Stijnen et al. 2010 | Tables II, VII, VIII | PLO, IR, IRR, REML, zero events |
+| van Houwelingen et al. 2002 | pp. 595–598, 608 | OR, ML, profile likelihood CI, meta-regression |
+| Viechtbauer 2007 (Stat Med) | Table II, pp. 48–49 | DL, ML, REML, SJ; Q-profile and profile likelihood CIs for τ² |
+| Lehmann et al. 2018 | abstract | REML with Knapp-Hartung, CI for I² |
+| Henmi & Copas 2010 | p. 2978 | OR, DL, Henmi-Copas CI |
+| Assink & Wibbelink 2016 | p. 160 | three-level model |
+| Berkey et al. 1998 | Table II | multivariate, ML, unstructured, moderator; meta-regression, EB |
+| Fisher & Tipton 2015 | section 6.7 | robust variance, hierarchical weights, moderators |
+| Demir et al. 2024 | abstract | Cronbach's α, Bonett transformation |
+| Michael et al. 2013 | Results | MD, DL |
+| van Assen et al. 2015 (McCall & Carriger data) | pp. 304–305 | ZCOR (fixed), Begg, trim-and-fill (L0, R0), TES |
+| Simmons & Simonsohn 2017 | Results, Fig. 1 | p-curve |
+| van Aert et al. 2016 (Rabelo et al. data) | Table 2 | p-uniform |
+| Stanley & Doucouliagos 2014 (nicotine patches) | Table 9, column 3 | FAT-PET, PEESE |
+| Vevea & Woods 2005 (student ratings) | Table 2 | ZCOR, ML, selection model with fixed weights |
+| Vevea & Woods 2005 (teacher expectancy) | Table 3 | selection model with fixed weights, no heterogeneity |
+| Carter et al. 2015 (ego depletion, 6 of 9 datasets) | Tables 3, 6, 7 | REML with Knapp-Hartung, Q-profile CI, trim-and-fill, FAT-PET, PEESE; rounded data |
+| Stanley et al. 2021 (ego depletion) | section 5 | excess significance (TES) with heterogeneity, DL; rounded data |
 
 ## Known differences
 
 | Publication | Result | Reported | App | Cause |
 |---|---|---|---|---|
+| Normand 1999, Table X | MD: fixed-effect upper limit; REML lower limit | −1; −32 | −1.96; −32.67 | Cut off instead of rounded. |
+| van Houwelingen 2002 | fixed-effect OR, upper limit | 0.703 | 0.702 | Calculated from the rounded log limit, −0.353. |
+| Stijnen 2010, Table VIII | SE of the log IRR; upper limit of the IRR | 0.223; 1.04 | 0.227; 1.05 | Unknown. metafor gives the app's values. The estimate, the lower limit and τ match. |
+| Henmi & Copas 2010 | DL interval, lower limit | −1.06 | −1.07 | The limit is −1.066, cut off instead of rounded. |
 | van Houwelingen 2002 | profile likelihood CI for the OR | 0.323–0.691 | 0.322–0.689 | The reported limits are slightly off: the deviance there is 3.81 and 3.90, not 3.84. Direct optimisation in R gives the app's limits. |
 | Assink 2016 | Q | 808.848 | 809.461 | metafor gives 809.461 from the metadat copy of the data. Probably rounded data. |
 | Demir 2024 | α (95% CI) | 0.73 (0.68–0.77) | 0.74 (0.69–0.78) | Unknown. metafor gives the app's result; no τ² estimator gives the reported one. |
@@ -58,19 +68,25 @@ they have not been checked against the papers themselves.
 | Vevea & Woods 2005, Table 2 | adjusted τ², same order as in the paper | 0.002, 0.005, 0.002, 0.004 | 0.004, 0.010, 0.003, 0.006 | As above. |
 | Vevea & Woods 2005, Table 3 | moderate two-tailed, prior contact | −0.06 | −0.05 | Probably the sum of the rounded coefficients, 0.18 − 0.24. |
 | Vevea & Woods 2005, Table 3 | severe two-tailed, no prior contact | 0.18 | 0.16 | Misprint: this is the intercept, printed as 0.16 in the same row. |
+| Stanley & Doucouliagos 2014 | FAT slope (t) | 1.09 (2.38) | 1.10 (3.01) | The slope is 1.097, cut off instead of rounded. The printed t uses robust (HC3) standard errors, which give 2.376; the t of PET in the same table is the ordinary one. `lm()` gives the app's values. |
 
 ## Choices made
 
 - **Normand (MD):** the paper uses one pooled SD per study. The app, like metafor by default, uses the two SDs
   separately, so the pooled SD is entered for both groups.
-- **van Houwelingen (latitude model):** the intercept and its SE are compared to 3 decimals. The site shows 0.3710
-  and 0.1061, but metafor with strict convergence gives 0.37107 and 0.10597, as the app does.
+- **van Houwelingen (latitude model):** the SAS output in the paper has 0.37109 and 0.10597 for the intercept and its SE.
+  metafor with strict convergence and the app give 0.37107 and 0.10597; 4 decimals are compared.
 - **Molloy:** the abstract does not say whether r or Fisher's z was pooled. Both give the reported numbers.
 - **Assink:** the paper uses t-based intervals and the app normal ones, so the CI is not compared.
 - **Fisher & Tipton:** the paper's SEs use a small-sample correction the app does not have, so only coefficients
   and variance components are compared.
 - **Berkey:** each study has its own within-study covariance, which the app's screen cannot take (it asks for one
-  correlation). Only the underlying function is tested.
+  correlation). Only the underlying function is tested. The fixed-effect results for attachment level are not compared:
+  the paper has −0.394 and −0.012, metafor −0.398 and −0.013. The study variances are printed with 4 decimals (one is 0.0008),
+  and that rounding is enough to explain it.
+- **Harbord et al. 2006 and Rücker et al. 2008 (not included):** the formulas match the app's, but neither paper prints the data of its
+  example. `dat.hartmannboyce2018` in metadat is a later version of Harbord's review and gives other results (Q = 68.6 for 50 trials,
+  the paper has 62.0 for 51).
 - **Simmons & Simonsohn:** each test result is entered as the z-value with the same p-value. The test statistics are
   in the authors' disclosure table (osf.io/ujpyn), read from a copy in the GitHub repository nicebread/p-checker.
 - **van Assen (McCall data):** the p-uniform results in the paper use another estimator (Fisher's method), so they
@@ -79,11 +95,19 @@ they have not been checked against the papers themselves.
 - **van Assen (excess significance):** the paper's p (.013) is two-tailed and from χ², the app's is exact and one-tailed,
   so only χ² is compared. The app calculates χ² but does not show it.
 - **Ioannidis & Trikalinos 2007 (not included):** the χ² p-values in Table 2 follow from the printed O, E and number of
-  studies, but the study data are not printed, so the app's E cannot be checked. The same goes for the two examples in
+  studies, but the study data are not printed, so the app's E cannot be checked. The same goes for the ESP example in
   Stanley et al. 2021 and those in Francis 2013.
 - **Lehmann, Assink, Berkey, Fisher & Tipton:** entered as effects and variances, so these test the pooling, not
   the effect-size formulas.
 
+- **Carter et al. 2015:** the study data are Table 1 (`scripts/carter2015.csv`). Three datasets are left out. *Standardized
+  tests*: some printed variances cannot be right (0.03 with 15 people per group, 0.07 with 64), and Q is 30.1 instead of 22.04.
+  *Impossible anagrams*: g (0.47, paper 0.46), its lower limit and τ² are just outside the range the rounding allows, so there is probably another misprint.
+  *Combined*: the paper does not say how it treats two experiments that are in the table twice. Their excess significance
+  test is not compared: it uses the random-effects estimate and no τ², the app the fixed-effect estimate and τ².
+- **Stanley et al. 2021 (ego depletion):** uses 116 effects, so the two experiments that are in Carter's table twice are
+  averaged. The paper counts only positive significant results, the app those in both directions, so O and E are not compared,
+  only the excess and Z (the app's √χ²).
 - **Vevea & Woods (weights):** typed from Table 1 of the paper. metafor's help page has an error there, see
   `docs/benchmark-data.md`.
 - **Vevea & Woods, Table 3:** the paper uses a moderator and no τ². The app has no selection model for that, so only

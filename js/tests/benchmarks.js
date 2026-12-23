@@ -2411,7 +2411,7 @@ export const PUB_BIAS_BENCHMARKS = [
                   peese: { intercept: -0.379, interceptP: 0.048, slope: -2.477, slopeP: 0.396 } },
       failSafe: { rosenthal: 607, orwin: 44 },
       harbord:  { intercept: -2.093, interceptP: 0.235 },
-      peters:   { intercept: -0.35727, interceptP: 0.045 },
+      peters:   { intercept: -0.4293, slope: -563.6882, slopeP: 0.2003 },
       trimFill: {
         L0: { k0: 0, adjustedRE: -0.747 },
         R0: { k0: 0, adjustedRE: -0.747 },
@@ -2422,7 +2422,7 @@ export const PUB_BIAS_BENCHMARKS = [
       hc:       { beta: -0.4361, tau2: 0.3663, t0: 0.3252, ciLb: -1.1910, ciUb: 0.3187 },
       // waapWls(): verified via generate.R block WAAP-1
       // kAdequate=4 (Hart, Stein, TPT Madras, Comstock 1974); power≥80% vs wlsEst=−0.4361
-      waap:     { wlsEstimate: -0.4361, kAdequate: 4, estimate: -0.40167, se: 0.0457, z: -8.7964, p: 0, ci: [-0.4910, -0.3119], fallback: false }
+      waap:     { wlsEstimate: -0.43613908, kAdequate: 4, estimate: -0.40167209, se: 0.299471, t: -1.34127206, p: 0.2723343, ci: [-1.35472247, 0.5513783], fallback: false }
     },
     citation: "Colditz et al. (1994) JAMA 271:698–702. dat.bcg in metafor. Expected values derived analytically (_derive_pubias.py)."
   },
@@ -2455,7 +2455,7 @@ export const PUB_BIAS_BENCHMARKS = [
     tests: {
       egger:    { intercept: 1.91667, slope: -0.28571, se: 0.504, t: 3.804, df: 4, p: 0.019 },
       fatPet:   { intercept: -0.286, interceptP: 0.092, slope: 1.917, slopeP: 0.019 },
-      petPeese: { usePeese: true,
+      petPeese: { usePeese: false,   // PET is negative, the fixed-effect estimate positive: no evidence of an effect
                   fat:   { intercept: -0.286, interceptP: 0.092, slope: 1.917, slopeP: 0.019 },
                   peese: { intercept: -0.017, interceptP: 0.819, slope: 2.439, slopeP: 0.014 } },
       tes:      { O: 0, E: 0.791524, chi2: 0.911811, p: 1 },
@@ -2463,7 +2463,7 @@ export const PUB_BIAS_BENCHMARKS = [
       hc:       { beta: 0.1436, tau2: 0.0278, t0: 1.6528, ciLb: -0.1760, ciUb: 0.4633 },
       // waapWls(): verified via generate.R block WAAP-2
       // kAdequate=0 (all studies underpowered vs wlsEst=0.1436) → fallback to full WLS
-      waap:     { wlsEstimate: 0.1436, kAdequate: 0, estimate: 0.1436, se: 0.1047, z: 1.371, p: 0.170, ci: [-0.0617, 0.3489], fallback: true }
+      waap:     { wlsEstimate: 0.14361905, kAdequate: 0, estimate: 0.14361905, se: 0.12115496, t: 1.1854162, p: 0.28911531, ci: [-0.16781968, 0.45505778], fallback: true }
     },
     citation: "Synthetic. Designed to produce a clearly significant Egger test (p=0.019). Verified against eggerTest() and petPeeseTest() to floating-point precision."
   },
@@ -2492,7 +2492,7 @@ export const PUB_BIAS_BENCHMARKS = [
       { a: 80, b: 20, c: 60, d: 140 },
     ],
     tests: {
-      deeks: { intercept: 2.8191, interceptP: 0.0565, slope: -10.6242, slopeP: 0.2206, df: 2 },
+      deeks: { intercept: 2.8191, interceptP: 0.0565, slope: -15.0249, slopeP: 0.2206, df: 2 },
     },
     citation: "Synthetic 2×2 tables, R-verified (base R lm(), generate.R block DEEKS-1). Deeks: WLS of log(DOR) on 1/sqrt(ESS) with weights ESS."
   },
@@ -2501,7 +2501,7 @@ export const PUB_BIAS_BENCHMARKS = [
   // Synthetic 2×2 tables — Rücker test (k=4)
   // Source: synthetic data with spread 1/se precision values.
   //
-  // Rücker (2008, Stat Med 27:4450-4465):
+  // Rücker (2008, Stat Med 27:746-763):
   //   OLS of arcsine z_i on 1/se_i (uniform weights); H₀: intercept = 0.
   //   1/se:   [3.6515, 7.3855, 12.0,  16.3299]
   //   z_stat: [0.0,    1.9985,  4.0780,  8.6142]
@@ -2568,7 +2568,7 @@ export const PUB_BIAS_BENCHMARKS = [
 // Influence / LOO benchmarks (Phase 7)
 // Each entry's `expected` is a k-length array of per-study objects
 // matching the fields returned by influenceDiagnostics().
-// Expected values derived in _derive_influence.py and cross-verified against metafor (generate.R INF-1, INF-2).
+// Expected values from metafor: influence(), rstandard() and leave1out().
 // ----------------------------------------------------------------
 export const INFLUENCE_BENCHMARKS = [
 
@@ -2595,15 +2595,15 @@ export const INFLUENCE_BENCHMARKS = [
     expected: [
       {
         label:        "Study 1",
-        RE_loo:       -0.5027,
-        tau2_loo:      0.3298,
-        hat:           0.2030,
-        cookD:         0.0176,
-        stdResidual:  -0.2778,
-        DFBETA:       -0.1045,
-        DFFITS:       -0.1168,
-        covRatio:      1.6084,
-        deltaTau2:    -0.0913,
+        RE_loo:       -0.502682,
+        tau2_loo:       0.329838,
+        hat:            0.203001,
+        cookD:          0.017567,
+        stdResidual:  -0.311120,
+        DFBETA:       -0.117019,
+        DFFITS:       -0.116849,
+        covRatio:       1.608449,
+        deltaTau2:    -0.091299,
         outlier:       false,
         influential:   false,
         highLeverage:  false,
@@ -2613,15 +2613,15 @@ export const INFLUENCE_BENCHMARKS = [
       },
       {
         label:        "Study 2",
-        RE_loo:       -0.6244,
-        tau2_loo:      0.3283,
-        hat:           0.2096,
-        cookD:         0.1199,
-        stdResidual:   0.5639,
-        DFBETA:        0.2727,
-        DFFITS:        0.3048,
-        covRatio:      1.6128,
-        deltaTau2:    -0.0898,
+        RE_loo:       -0.624440,
+        tau2_loo:       0.328308,
+        hat:            0.209580,
+        cookD:          0.119906,
+        stdResidual:    0.634303,
+        DFBETA:         0.306288,
+        DFFITS:         0.304765,
+        covRatio:       1.612799,
+        deltaTau2:    -0.089769,
         outlier:       false,
         influential:   false,
         highLeverage:  false,
@@ -2631,15 +2631,15 @@ export const INFLUENCE_BENCHMARKS = [
       },
       {
         label:        "Study 3",
-        RE_loo:       -0.3679,
-        tau2_loo:      0.1542,
-        hat:           0.1863,
-        cookD:         0.4390,
-        stdResidual:  -1.2159,
-        DFBETA:       -0.6975,
-        DFFITS:       -0.7615,
-        covRatio:      0.9023,
-        deltaTau2:     0.0843,
+        RE_loo:       -0.367893,
+        tau2_loo:       0.154204,
+        hat:            0.186291,
+        cookD:          0.439041,
+        stdResidual:  -1.347949,
+        DFBETA:       -0.771111,
+        DFFITS:       -0.761543,
+        covRatio:       0.902311,
+        deltaTau2:      0.084335,
         outlier:       false,
         influential:   false,
         highLeverage:  false,
@@ -2649,15 +2649,15 @@ export const INFLUENCE_BENCHMARKS = [
       },
       {
         label:        "Study 4",
-        RE_loo:       -0.7251,
-        tau2_loo:      0.0958,
-        hat:           0.2096,
-        cookD:         0.5507,
-        stdResidual:   1.3674,
-        DFBETA:        0.8799,
-        DFFITS:        1.0122,
-        covRatio:      0.7114,
-        deltaTau2:     0.1427,
+        RE_loo:       -0.725098,
+        tau2_loo:       0.095846,
+        hat:            0.209580,
+        cookD:          0.550728,
+        stdResidual:    1.538015,
+        DFBETA:         0.994443,
+        DFFITS:         1.012210,
+        covRatio:       0.711364,
+        deltaTau2:      0.142693,
         outlier:       false,
         influential:   false,
         highLeverage:  false,
@@ -2667,15 +2667,15 @@ export const INFLUENCE_BENCHMARKS = [
       },
       {
         label:        "Study 5",
-        RE_loo:       -0.4658,
-        tau2_loo:      0.2881,
-        hat:           0.1915,
-        cookD:         0.0770,
-        stdResidual:  -0.5351,
-        DFBETA:       -0.2322,
-        DFFITS:       -0.2592,
-        covRatio:      1.4289,
-        deltaTau2:    -0.0496,
+        RE_loo:       -0.465803,
+        tau2_loo:       0.288095,
+        hat:            0.191547,
+        cookD:          0.077045,
+        stdResidual:  -0.595138,
+        DFBETA:       -0.258433,
+        DFFITS:       -0.259196,
+        covRatio:       1.428891,
+        deltaTau2:    -0.049556,
         outlier:       false,
         influential:   false,
         highLeverage:  false,
@@ -2715,19 +2715,19 @@ export const INFLUENCE_BENCHMARKS = [
       { label: "Comstock et al 1976",     yi: -0.0173139482168798, vi: 0.0714046596839863 }
     ],
     expected: [
-      { label: "Aronson 1948",            DFFITS: -0.0501725, highDffits: false, covRatio: 1.0625800, highCovRatio: false, RE_loo: -0.7051252, tau2_loo: 0.3121715, hat: 0.0503649, cookD: 0.0025308, stdResidual: -0.2199666, DFBETA: -0.0488034, deltaTau2: -0.0034112, outlier: false, influential: false, highLeverage: false, highCookD: false },
-      { label: "Ferguson & Simes 1949",   DFFITS: -0.3363976, highDffits: false, covRatio: 1.0429284, highCovRatio: false, RE_loo: -0.6545159, tau2_loo: 0.2999746, hat: 0.0634733, cookD: 0.1111881, stdResidual: -1.2280673, DFBETA: -0.3265141, deltaTau2:  0.0087857, outlier: false, influential: false, highLeverage: false, highCookD: false },
-      { label: "Rosenthal et al 1960",    DFFITS: -0.1638125, highDffits: false, covRatio: 1.0455078, highCovRatio: false, RE_loo: -0.6848417, tau2_loo: 0.3085271, hat: 0.0441203, cookD: 0.0268259, stdResidual: -0.7449915, DFBETA: -0.1601819, deltaTau2:  0.0002332, outlier: false, influential: false, highLeverage: false, highCookD: false },
-      { label: "Hart & Sutherland 1977",  DFFITS: -0.6291024, highDffits: false, covRatio: 0.8425990, highCovRatio: true,  RE_loo: -0.6186969, tau2_loo: 0.2167336, hat: 0.0971765, cookD: 0.2849892, stdResidual: -1.2686660, DFBETA: -0.5815723, deltaTau2:  0.0920267, outlier: false, influential: false, highLeverage: false, highCookD: false },
-      { label: "Frimodt-Moller et al 1973", DFFITS: 0.2727445, highDffits: false, covRatio: 1.1467962, highCovRatio: true,  RE_loo: -0.7640357, tau2_loo: 0.3262089, hat: 0.0887538, cookD: 0.0779954, stdResidual:  0.8276505, DFBETA:  0.2607903, deltaTau2: -0.0174486, outlier: false, influential: false, highLeverage: false, highCookD: false },
-      { label: "Stein & Aronson 1953",    DFFITS: -0.0069973, highDffits: false, covRatio: 1.3202119, highCovRatio: true,  RE_loo: -0.7127273, tau2_loo: 0.3829190, hat: 0.1012106, cookD: 0.0000605, stdResidual: -0.1281471, DFBETA: -0.0067675, deltaTau2: -0.0741588, outlier: false, influential: false, highLeverage: false, highCookD: false },
-      { label: "Vandiviere et al 1973",   DFFITS: -0.3294041, highDffits: false, covRatio: 1.0408079, highCovRatio: false, RE_loo: -0.6556939, tau2_loo: 0.3005713, hat: 0.0600791, cookD: 0.1068361, stdResidual: -1.2434761, DFBETA: -0.3203862, deltaTau2:  0.0081890, outlier: false, influential: false, highLeverage: false, highCookD: false },
-      { label: "TPT Madras 1980",         DFFITS:  0.5127745, highDffits: false, covRatio: 0.8324774, highCovRatio: true,  RE_loo: -0.7900866, tau2_loo: 0.2108852, hat: 0.1021634, cookD: 0.1806440, stdResidual:  1.2983719, DFBETA:  0.4658279, deltaTau2:  0.0978750, outlier: false, influential: false, highLeverage: false, highCookD: false },
-      { label: "Coetzee & Berjak 1968",   DFFITS:  0.1373670, highDffits: false, covRatio: 1.1464091, highCovRatio: true,  RE_loo: -0.7392634, tau2_loo: 0.3266093, hat: 0.0874842, cookD: 0.0197920, stdResidual:  0.4049218, DFBETA:  0.1313937, deltaTau2: -0.0178490, outlier: false, influential: false, highLeverage: false, highCookD: false },
-      { label: "Rosenthal et al 1961",    DFFITS: -0.3507962, highDffits: false, covRatio: 1.0511511, highCovRatio: false, RE_loo: -0.6525852, tau2_loo: 0.2946449, hat: 0.0836825, cookD: 0.1185083, stdResidual: -1.0636685, DFBETA: -0.3357699, deltaTau2:  0.0141154, outlier: false, influential: false, highLeverage: false, highCookD: false },
-      { label: "Comstock et al 1974",     DFFITS:  0.2334335, highDffits: false, covRatio: 1.3318039, highCovRatio: true,  RE_loo: -0.7606942, tau2_loo: 0.3878092, hat: 0.0994753, cookD: 0.0679029, stdResidual:  0.6612752, DFBETA:  0.2258001, deltaTau2: -0.0790489, outlier: false, influential: false, highLeverage: false, highCookD: false },
-      { label: "Comstock & Webster 1969", DFFITS:  0.2566754, highDffits: false, covRatio: 1.0411904, highCovRatio: false, RE_loo: -0.7600128, tau2_loo: 0.3093804, hat: 0.0379770, cookD: 0.0659308, stdResidual:  1.2647444, DFBETA:  0.2516397, deltaTau2: -0.0006202, outlier: false, influential: false, highLeverage: false, highCookD: false },
-      { label: "Comstock et al 1976",     DFFITS:  0.3583792, highDffits: false, covRatio: 1.1171108, highCovRatio: true,  RE_loo: -0.7789237, tau2_loo: 0.3177033, hat: 0.0840391, cookD: 0.1314570, stdResidual:  1.1301190, DFBETA:  0.3430392, deltaTau2: -0.0089430, outlier: false, influential: false, highLeverage: false, highCookD: false }
+      { label: "Aronson 1948",            DFFITS: -0.050173, highDffits: false, covRatio:  1.062580, highCovRatio: false, RE_loo: -0.705125, tau2_loo:  0.312171, hat:  0.050365, cookD:  0.002531, stdResidual: -0.225724, DFBETA: -0.050085, deltaTau2: -0.003411, outlier: false, influential: false, highLeverage: false, highCookD: false },
+      { label: "Ferguson & Simes 1949",   DFFITS: -0.336398, highDffits: false, covRatio:  1.042928, highCovRatio: false, RE_loo: -0.654516, tau2_loo:  0.299975, hat:  0.063473, cookD:  0.111188, stdResidual: -1.269001, DFBETA: -0.337334, deltaTau2:   0.008786, outlier: false, influential: false, highLeverage: false, highCookD: false },
+      { label: "Rosenthal et al 1960",    DFFITS: -0.163812, highDffits: false, covRatio:  1.045508, highCovRatio: false, RE_loo: -0.684842, tau2_loo:  0.308527, hat:  0.044120, cookD:  0.026826, stdResidual: -0.761991, DFBETA: -0.163836, deltaTau2:   0.000233, outlier: false, influential: false, highLeverage: false, highCookD: false },
+      { label: "Hart & Sutherland 1977",  DFFITS: -0.629102, highDffits: false, covRatio:  0.842599, highCovRatio: true,  RE_loo: -0.618697, tau2_loo:  0.216734, hat:  0.097176, cookD:  0.284989, stdResidual: -1.335199, DFBETA: -0.613747, deltaTau2:   0.092027, outlier: false, influential: false, highLeverage: false, highCookD: false },
+      { label: "Frimodt-Moller et al 1973", DFFITS:  0.272745, highDffits: false, covRatio:  1.146796, highCovRatio: true,  RE_loo: -0.764036, tau2_loo:  0.326209, hat:  0.088754, cookD:  0.077995, stdResidual:   0.867020, DFBETA:   0.273155, deltaTau2: -0.017449, outlier: false, influential: false, highLeverage: false, highCookD: false },
+      { label: "Stein & Aronson 1953",    DFFITS: -0.006997, highDffits: false, covRatio:  1.320212, highCovRatio: true,  RE_loo: -0.712727, tau2_loo:  0.382919, hat:  0.101211, cookD:  0.000060, stdResidual: -0.135170, DFBETA: -0.007124, deltaTau2: -0.074159, outlier: false, influential: false, highLeverage: false, highCookD: false },
+      { label: "Vandiviere et al 1973",   DFFITS: -0.329404, highDffits: false, covRatio:  1.040808, highCovRatio: false, RE_loo: -0.655694, tau2_loo:  0.300571, hat:  0.060079, cookD:  0.106836, stdResidual: -1.282602, DFBETA: -0.330403, deltaTau2:   0.008189, outlier: false, influential: false, highLeverage: false, highCookD: false },
+      { label: "TPT Madras 1980",         DFFITS:   0.512774, highDffits: false, covRatio:  0.832477, highCovRatio: true,  RE_loo: -0.790087, tau2_loo:  0.210885, hat:  0.102163, cookD:  0.180644, stdResidual:   1.370252, DFBETA:   0.493820, deltaTau2:   0.097875, outlier: false, influential: false, highLeverage: false, highCookD: false },
+      { label: "Coetzee & Berjak 1968",   DFFITS:   0.137367, highDffits: false, covRatio:  1.146409, highCovRatio: true,  RE_loo: -0.739263, tau2_loo:  0.326609, hat:  0.087484, cookD:  0.019792, stdResidual:   0.423888, DFBETA:   0.137532, deltaTau2: -0.017849, outlier: false, influential: false, highLeverage: false, highCookD: false },
+      { label: "Rosenthal et al 1961",    DFFITS: -0.350796, highDffits: false, covRatio:  1.051151, highCovRatio: false, RE_loo: -0.652585, tau2_loo:  0.294645, hat:  0.083683, cookD:  0.118508, stdResidual: -1.111177, DFBETA: -0.350769, deltaTau2:   0.014115, outlier: false, influential: false, highLeverage: false, highCookD: false },
+      { label: "Comstock et al 1974",     DFFITS:   0.233434, highDffits: false, covRatio:  1.331804, highCovRatio: true,  RE_loo: -0.760694, tau2_loo:  0.387809, hat:  0.099475, cookD:  0.067903, stdResidual:   0.696842, DFBETA:   0.237500, deltaTau2: -0.079049, outlier: false, influential: false, highLeverage: false, highCookD: false },
+      { label: "Comstock & Webster 1969", DFFITS:   0.256675, highDffits: false, covRatio:  1.041190, highCovRatio: false, RE_loo: -0.760013, tau2_loo:  0.309380, hat:  0.037977, cookD:  0.065931, stdResidual:   1.289466, DFBETA:   0.256563, deltaTau2: -0.000620, outlier: false, influential: false, highLeverage: false, highCookD: false },
+      { label: "Comstock et al 1976",     DFFITS:   0.358379, highDffits: false, covRatio:  1.117111, highCovRatio: true,  RE_loo: -0.778924, tau2_loo:  0.317703, hat:  0.084039, cookD:  0.131457, stdResidual:   1.180825, DFBETA:   0.358426, deltaTau2: -0.008943, outlier: false, influential: false, highLeverage: false, highCookD: false }
     ],
     citation: "metafor 4.8-0 influence.rma.uni(), dat.bcg, DL method. DFFITS cross-validated to ≤ 3e-17; covRatio to ≤ 1.78e-15."
   }
@@ -4778,8 +4778,8 @@ export const WAAP_BENCHMARKS = [
     name: "Normand 1999 MD WAAP-WLS (k=9, kAdequate=1)",
     type: "MD",
     data: _NORMAND_MD,
-    expected: { wlsEstimate: -3.46361263, kAdequate: 1, estimate: 1, se: 1.08043576, z: 0.92555248, fallback: false },
-    citation: "Normand (1999) Stat Med 18:321. One study (Montreal-Transfer) has adequate power vs |wlsEst|. Verified via generate.R block WAAP-NORMAND.",
+    expected: { wlsEstimate: -3.46361263, kAdequate: 1, estimate: -3.46361263, se: 4.17966004, t: -0.82868286, p: 0.43131139, ci: [-13.10192596, 6.17470071], fallback: true },
+    citation: "Normand (1999) Stat Med 18:321. One study (Montreal-Transfer) has adequate power, so all nine are used. Verified via generate.R block WAAP-NORMAND.",
   },
 ];
 

@@ -59,7 +59,7 @@ function _runCoreMeta(studies, opts) {
 
   const profileLikResult =
     (method === "ML" || method === "REML") && studies.length >= 2
-      ? profileLikTau2(studies, { method })
+      ? profileLikTau2(studies, { method, alpha })
       : null;
 
   const mAdjusted = (useTF && useTFAdjusted)
@@ -97,7 +97,7 @@ function _runPubBiasBatch(studies, m, opts) {
   const fatpet   = petpeese.fat;
   const fsn      = failSafeN(studies, alpha, fsnTrivial, fsnDirection);
   const tes      = tesTest(studies, m);
-  const waap     = waapWls(studies);
+  const waap     = waapWls(studies, alpha);
   const pcurve   = pCurve(studies);
   const puniform = pUniform(studies);
   const harbord  = harbordTest(studies);
@@ -138,7 +138,7 @@ function _runSensitivityBatch(studies, m, opts) {
   const influence    = influenceDiagnostics(studies, method, ciMethod, alpha);
   const baujatResult = baujat(studies);
   const blupResult   = (m && isFinite(m.tau2) && m.tau2 > 0 && studies.length >= 2)
-    ? blupMeta(studies, m) : null;
+    ? blupMeta(studies, m, alpha) : null;
   const qqResiduals  = influence.map(d => d.stdResidual).filter(isFinite);
   const qqLabels     = influence.filter(d => isFinite(d.stdResidual)).map(d => d.label);
 

@@ -467,7 +467,6 @@ function docBayes(args, ctx) {
   const chunks = [
     paraText("Bayesian Meta-Analysis", "Heading1"),
     paraText(d.priorLine),
-    ...convWarnPara(d.gridStatus),
     ...apaTableDocx(ctx.nextTable(), d.tableName,
       d.headers, d.rows.map(r => r.map(richRuns)), d.note),
   ];

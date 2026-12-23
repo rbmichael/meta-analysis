@@ -7,9 +7,10 @@
 # generate.R checks chosen examples; this checks many random ones, plus edge cases
 # (zero cells, tiny n, extreme r), so an error that a chosen example hides shows up.
 #
-# RULE: every value here must come from metafor, or for p-uniform and p-curve from the package
-# puniform and scripts/pcurve.R. Never copy a formula from the app: a copy agrees with the app
-# even when both are wrong.
+# RULE: every value here must come from metafor, or from another independent source: bayesmeta for the
+# Bayesian analysis, puniform for p-uniform, scripts/pcurve.R for p-curve, and R's own lm() with the
+# regression described in the paper for Peters, Deeks, PET-PEESE and WAAP. Never copy a formula from
+# the app: a copy agrees with the app even when both are wrong.
 # =============================================================================
 suppressWarnings(suppressPackageStartupMessages({ library(metafor); library(metadat); library(jsonlite) }))
 source("scripts/pcurve.R"); source("scripts/puniform_tight.R")
@@ -255,13 +256,18 @@ cont_fit <- function(j) {
   c(j, list(ll = as.numeric(logLik(s)), mu = s$beta[1], se = if (ok) s$se else NA, tau2 = s$tau2, shape = I(as.numeric(s$delta))))
 }
 cont <- Filter(Negate(is.null), parallel::parLapplyLB(cl, cont_jobs, cont_fit, chunk.size = 1))
-parallel::stopCluster(cl)
 for (i in seq_along(fits)) for (f in fits[[i]]) rec(f$kind, sel_data[[i]], est = f$est, se = f$se, tau2 = f$tau2)
+
+# ---- 5. Analyses that depend on an optimizer, and everything computed from a fit ----
+# Fits are repeated with several optimizers and tight settings, and the one with the highest likelihood is kept.
+source("scripts/crosscheck_models.R")
+more <- crosscheck_models(cl)
+parallel::stopCluster(cl)
 
 out <- file.path("js", "tests", "crosscheck_reference.json")
 write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), metadat = as.character(packageVersion("metadat")),
                             R = paste(R.version$major, R.version$minor, sep = ".")),
-                effects = effects, pool = pool, reg = reg, published = pub, other = other, selmodel = cont),
+                effects = effects, pool = pool, reg = reg, published = pub, other = other, selmodel = cont, more = more),
            out, digits = base::I(13), na = "null", auto_unbox = TRUE, dataframe = "columns")
-cat(length(effects), "effect types,", length(pool), "pooling,", length(other), "other and", length(reg), "regression datasets,", length(cont), "continuous selection models,",
+cat(length(effects), "effect types,", length(pool), "pooling,", length(other), "other and", length(reg), "regression datasets,", length(cont), "continuous selection models,", length(more), "other models,",
     length(pub), "analyses of", length(unique(sapply(pub, `[[`, "name"))), "published datasets\n")

@@ -9,3 +9,7 @@ bundle.js
 lib/
 dist/
 fosma-offline.zip
+
+# Papers (copyrighted): only the list is tracked
+docs/references/*
+!docs/references/README.md

@@ -351,7 +351,7 @@ export function addRow(values) {
   profile.inputs.forEach((key, idx) => {
     const cell = row.insertCell();
     const input = document.createElement("input");
-    input.value = v[idx + 1] || "";
+    input.value = v[idx + 1] ?? "";   // not ||: a count can be the number 0
     cell.appendChild(input);
   });
 

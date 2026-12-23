@@ -744,39 +744,55 @@ export function runTests() {
     ];
     const p = petersTest(s);
     bchkTrue("df = 2",           p.df === 2);
-    bchkTrue("intercept finite", isFinite(p.intercept));
-    bchkTrue("p ∈ (0,1)",        isFinite(p.interceptP) && p.interceptP > 0 && p.interceptP < 1);
+    bchkTrue("slope finite",     isFinite(p.slope));
+    bchkTrue("p ∈ (0,1)",        isFinite(p.slopeP) && p.slopeP > 0 && p.slopeP < 1);
   }
 
   // ---- Deeks test ----
   // Intermediate check: a=40,b=10,c=10,d=40, N=100
-  //   ESS = 2×(50)×(50)/100 = 50
+  //   ESS = 4×(50)×(50)/100 = 100
   //   log(DOR) = log((40×40)/(10×10)) = log(16)
   console.log("--- Deeks: intermediates ESS and log(DOR) ---");
   {
     const a = 40, b = 10, c = 10, d = 40, N = 100;
-    const ESS    = 2*(a+c)*(b+d)/N;
+    const ESS    = 4*(a+c)*(b+d)/N;
     const logDOR = Math.log((a*d)/(b*c));
-    bchk("ESS = 50",          ESS,    50,           1e-12);
+    bchk("ESS = 100",         ESS,    100,          1e-12);
     bchk("log(DOR) = log(16)", logDOR, Math.log(16), 1e-12);
   }
 
   console.log("--- Deeks: k < 3 → NaN ---");
   bchkNaN("k=2 → NaN intercept", deeksTest([{ a:40,b:10,c:10,d:40 }, { a:30,b:15,c:15,d:30 }]).intercept);
 
-  // Zero cell (a=0) → log DOR undefined → study skipped; remaining k=2 → NaN
-  console.log("--- Deeks: zero-cell study skipped ---");
+  // Zero cell: 0.5 is added to all cells of all studies (R: escalc(add = 1/2, to = "if0all") and lm())
+  console.log("--- Deeks: zero cell ---");
   {
     const s = [
-      { a:0, b:10,c:10,d:30 },   // a=0 → log DOR undefined → skipped
+      { a:0, b:10,c:10,d:30 },
       { a:40,b:10,c:10,d:40 },
       { a:30,b:15,c:15,d:30 },
     ];
-    bchkNaN("zero-cell study skipped → k=2 → NaN", deeksTest(s).intercept);
+    const d = deeksTest(s);
+    bchkTrue("zero cell: all 3 studies used", d.df === 1);
+    bchk("zero cell: slope", d.slope, -56.21235, 1e-4);
+    bchk("zero cell: slopeP", d.slopeP, 0.202054, 1e-4);
+    bchkNaN("no diseased subjects → left out", deeksTest([{ a:0, b:10, c:0, d:30 }, ...s.slice(1)]).intercept);
+  }
+
+  // PET is tested one-sided at 10% in the direction of the fixed-effect estimate (Stanley 2017)
+  console.log("--- PET-PEESE: choice of estimate ---");
+  {
+    const vi = [0.01, 0.02, 0.05, 0.1, 0.2, 0.3];
+    const run = (yi, sign = 1) => petPeeseTest(yi.map((y, i) => ({ yi: sign * y, vi: vi[i] })));
+    const weak = run([0.35, 0.20, 0.85, 0.40, 0.20, 0.35]), mirrored = run([0.35, 0.20, 0.85, 0.40, 0.20, 0.35], -1);
+    bchkTrue("two-sided p between .10 and .20 → PEESE", weak.fat.interceptP > 0.10 && weak.fat.interceptP < 0.20 && weak.usePeese);
+    bchkTrue("same choice for negative effects", mirrored.usePeese && Math.abs(mirrored.petP1 - weak.petP1) < 1e-12);
+    const opposite = run([0.02, 0.10, 0.50, 0.80, 1.30, 1.60]);
+    bchkTrue("PET against the overall direction → PET", opposite.fat.interceptT < 0 && opposite.petP1 > 0.5 && !opposite.usePeese);
   }
 
   // Structural: k=4 studies with spread ESS values → df=2.
-  // ESS: 11.7 (N=30), 37.3 (N=75), 99.0 (N=200), 149.3 (N=300).
+  // ESS: 23.5 (N=30), 74.7 (N=75), 198 (N=200), 298.7 (N=300).
   // R-verified via generate.R block DEEKS-1 (see PUB_BIAS_BENCHMARKS entry).
   console.log("--- Deeks: structural (k=4) ---");
   {
@@ -790,7 +806,7 @@ export function runTests() {
     bchkTrue("df = 2",               d.df === 2);
     bchk("intercept = 2.8191",       d.intercept,  2.8191,  0.0001);
     bchk("interceptP = 0.0565",      d.interceptP, 0.0565,  0.0001);
-    bchk("slope = -10.6242",         d.slope,      -10.6242, 0.0001);
+    bchk("slope = -15.0249",         d.slope,      -15.0249, 0.0001);
     bchk("slopeP = 0.2206",          d.slopeP,     0.2206,  0.0001);
   }
 
@@ -871,14 +887,14 @@ export function runTests() {
       // Peters needs yi/vi/se on each study — already added above
       const p = petersTest(studies);
       bchkTrue("Peters BCG OR: df=11",             p.df === 11);
-      bchkTrue("Peters BCG OR: intercept finite",   isFinite(p.intercept));
-      bchkTrue("Peters BCG OR: p ∈ (0,1)",          isFinite(p.interceptP) && p.interceptP > 0 && p.interceptP < 1);
+      bchkTrue("Peters BCG OR: slope finite",   isFinite(p.slope));
+      bchkTrue("Peters BCG OR: p ∈ (0,1)",          isFinite(p.slopeP) && p.slopeP > 0 && p.slopeP < 1);
 
       // Deeks: BCG OR has all cells > 0 → valid for all 13 studies
       const d = deeksTest(studies);
       bchkTrue("Deeks BCG OR: df=11",              d.df === 11);
-      bchkTrue("Deeks BCG OR: intercept finite",    isFinite(d.intercept));
-      bchkTrue("Deeks BCG OR: p ∈ (0,1)",           isFinite(d.interceptP) && d.interceptP > 0 && d.interceptP < 1);
+      bchkTrue("Deeks BCG OR: slope finite",    isFinite(d.slope));
+      bchkTrue("Deeks BCG OR: p ∈ (0,1)",           isFinite(d.slopeP) && d.slopeP > 0 && d.slopeP < 1);
 
       const r = rueckerTest(studies);
       bchkTrue("Rücker BCG OR: df=11",             r.df === 11);
@@ -1395,7 +1411,9 @@ export function runTests() {
         const ref = meta(loo, methodName, ciM);
         chkFn(`[${i}] tau2_loo`, d.tau2_loo, ref.tau2);
         chkFn(`[${i}] RE_loo`,   d.RE_loo,   ref.RE);
-        const dfbetaRef = (full.RE - ref.RE) / ref.seRE;
+        // metafor's DFBETA: weights of all k studies at the leave-one-out τ²
+        const sumW = arr => arr.reduce((t, s) => t + 1 / (s.vi + ref.tau2), 0);
+        const dfbetaRef = (full.RE - ref.RE) / (ref.seRE * Math.sqrt(sumW(loo) / sumW(ss)));
         if (!isFinite(d.DFBETA) && !isFinite(dfbetaRef) && (isNaN(d.DFBETA) === isNaN(dfbetaRef))) {
           console.log(`  [${i}] DFBETA: ${d.DFBETA}=${dfbetaRef} → PASS (non-finite match)`);
         } else {
@@ -3262,8 +3280,8 @@ export function runTests() {
 
     if (exp.peters) {
       const p = petersTest(studies);
-      if (exp.peters.intercept  !== undefined) pbchk("peters.intercept",  p.intercept,  exp.peters.intercept);
-      if (exp.peters.interceptP !== undefined) pbchk("peters.interceptP", p.interceptP, exp.peters.interceptP, 0.01);
+      for (const f of ["intercept", "slope", "slopeP"])
+        if (exp.peters[f] !== undefined) pbchk(`peters.${f}`, p[f], exp.peters[f]);
     }
 
     if (exp.trimFill) {
@@ -3328,11 +3346,8 @@ export function runTests() {
       if (exp.waap.fallback   !== undefined) pbchkTrue(`waap.fallback = ${exp.waap.fallback}`,   w.fallback  === exp.waap.fallback);
       if (exp.waap.estimate   !== undefined) pbchk("waap.estimate",   w.estimate,   exp.waap.estimate,   0.001);
       if (exp.waap.se         !== undefined) pbchk("waap.se",         w.se,         exp.waap.se,         0.001);
-      if (exp.waap.z          !== undefined) pbchk("waap.z",          w.z,          exp.waap.z,          0.01);
-      if (exp.waap.p !== undefined) {
-        if (exp.waap.p === 0) { pbchkTrue("waap.p < 0.0001", w.p < 0.0001); }
-        else                  { pbchk("waap.p", w.p, exp.waap.p, 0.01); }
-      }
+      if (exp.waap.t          !== undefined) pbchk("waap.t",          w.t,          exp.waap.t,          0.001);
+      if (exp.waap.p          !== undefined) pbchk("waap.p",          w.p,          exp.waap.p,          0.001);
       if (exp.waap.ci !== undefined) {
         pbchk("waap.ci[0]", w.ci[0], exp.waap.ci[0], 0.001);
         pbchk("waap.ci[1]", w.ci[1], exp.waap.ci[1], 0.001);
@@ -5704,6 +5719,16 @@ export function runTests() {
     plChkTrue("k=0 → error", !!e0.error);
   }
 
+  // ---- One very precise study: the likelihood has a second, lower maximum at tau2 = 0.209. metafor gives 0. ----
+  {
+    const yi = [0.589, -0.349, 0.899, 1.862, -0.043, 0.899, 0.002], vi = [0.00001, 0.151, 0.228, 0.281, 0.106, 0.297, 0.051];
+    const r = tau2_ML(yi.map((y, i) => ({ yi: y, vi: vi[i] })));
+    plChkTrue("two maxima: ML takes tau2 = 0", r.tau2 === 0 && r.converged && r.tau2Boundary);
+    const y2 = [-0.22849, -0.96109, -0.02926, -0.01899, -4.46326], v2 = [2.2618e-06, 0.13922, 0.083864, 0.06661, 1.76];   // metafor REML: 0
+    const q = tau2_REML(y2.map((y, i) => ({ yi: y, vi: v2[i] })), undefined, 1000);
+    plChkTrue("two maxima: REML takes tau2 = 0", q.tau2 === 0 && q.converged && q.tau2Boundary);
+  }
+
   // ---- 10. Cross-check: tau2hat matches tau2_ML directly ----
   {
     console.log("--- 10. cross-check vs tau2_ML / profileLikCI ---");
@@ -5862,13 +5887,6 @@ export function runTests() {
     bayChk("sum of tauWeights", sum, 1, 1e-10);
   }
 
-  // ---- 12. grid_truncated is false for BCG with default priors ----
-  {
-    console.log("--- 12. grid_truncated false for BCG default priors ---");
-    const r = bayesMeta(studiesBCG);
-    bayChkTrue("grid_truncated === false", r.grid_truncated === false);
-  }
-
   // ---- 13. k=2 edge case runs without error ----
   {
     console.log("--- 13. k=2 edge case ---");
@@ -5880,43 +5898,17 @@ export function runTests() {
     bayChkTrue("tauCI[0] < tauCI[1]", r.tauCI[0] < r.tauCI[1]);
   }
 
-  // ---- 14. Adaptive grid: minimum coarse grid (nGrid=100, nMu=200) vs fine
-  //          grid (nGrid=300, nMu=500) on BCG data.
-  //          muCI accurate to 0.005; tauCI accurate to 0.02
-  //          (coarser τ step → larger interpolation error on spread posteriors). ----
+  // ---- 14. Results do not depend on the grids, which are only for the plots ----
   {
-    console.log("--- 14. adaptive grid accuracy vs fine grid (BCG) ---");
+    console.log("--- 14. results independent of the plot grids ---");
     const rFine   = bayesMeta(studiesBCG, { nGrid: 300, nMu: 500 });
-    const rCoarse = bayesMeta(studiesBCG, { nGrid: 100, nMu: 200 });
-    bayChk("muCI[0]  coarse vs fine", rCoarse.muCI[0],  rFine.muCI[0],  0.005);
-    bayChk("muCI[1]  coarse vs fine", rCoarse.muCI[1],  rFine.muCI[1],  0.005);
-    bayChk("tauCI[0] coarse vs fine", rCoarse.tauCI[0], rFine.tauCI[0], 0.02);
-    bayChk("tauCI[1] coarse vs fine", rCoarse.tauCI[1], rFine.tauCI[1], 0.02);
-  }
-
-  // ---- 15. Adaptive grid sizes are correct for different k ----
-  {
-    console.log("--- 15. adaptive grid sizes by k ---");
-    // k=13 (BCG): 4500/13≈346 → clamped to 300; 100000/13≈7692 → clamped to 500
-    const rBCG = bayesMeta(studiesBCG);
-    bayChkExact("BCG (k=13) tauGrid.length = 300", rBCG.tauGrid.length, 300);
-    bayChkExact("BCG (k=13) muGrid.length  = 500", rBCG.muGrid.length,  500);
-
-    // k=50: 4500/50=90 → max(100,90)=100; 100000/50=2000 → min(500,2000)=500
-    const studies50 = Array.from({ length: 50 }, (_, i) => ({
-      yi: i % 2 === 0 ? 0.3 : -0.1,
-      vi: 0.04 + (i % 5) * 0.01,
-    }));
-    const r50 = bayesMeta(studies50);
-    bayChkExact("k=50 tauGrid.length = 100", r50.tauGrid.length, 100);
-    bayChkExact("k=50 muGrid.length  = 500", r50.muGrid.length,  500);
-
-    // Adaptive k=50 vs explicit fine grid: muCI and tauCI match within 0.005
-    const r50fine = bayesMeta(studies50, { nGrid: 300, nMu: 500 });
-    bayChk("k=50 adaptive muCI[0]  vs fine", r50.muCI[0],  r50fine.muCI[0],  0.005);
-    bayChk("k=50 adaptive muCI[1]  vs fine", r50.muCI[1],  r50fine.muCI[1],  0.005);
-    bayChk("k=50 adaptive tauCI[0] vs fine", r50.tauCI[0], r50fine.tauCI[0], 0.005);
-    bayChk("k=50 adaptive tauCI[1] vs fine", r50.tauCI[1], r50fine.tauCI[1], 0.005);
+    const rCoarse = bayesMeta(studiesBCG, { nGrid: 50,  nMu: 60 });
+    for (const key of ["muMean", "muSD", "tauMean", "tauSD", "BF10"])
+      bayChk(key, rCoarse[key], rFine[key], 1e-12);
+    for (const key of ["muCI", "tauCI"])
+      for (const i of [0, 1]) bayChk(`${key}[${i}]`, rCoarse[key][i], rFine[key][i], 1e-12);
+    bayChkExact("tauGrid.length = nGrid", rCoarse.tauGrid.length, 50);
+    bayChkExact("muGrid.length = nMu",    rCoarse.muGrid.length,  60);
   }
 
   // ---- 16. BF fields present and finite ----
@@ -5982,31 +5974,19 @@ export function runTests() {
     bayChkTrue("wider prior → smaller BF10", rWide.BF10 < rNarrow.BF10);
   }
 
-  // ---- 22. gridExtended field: false for BCG default priors ----
+  // ---- 22. Two distant studies: τ̂ (2.65) is far beyond the prior scale ----
+  // Reference: bayesmeta 3.5, tau.prior = dhalfnormal(0.5), mu.prior = c(0, 1).
   {
-    console.log("--- 22. gridExtended false for BCG default priors ---");
-    const r = bayesMeta(studiesBCG);
-    bayChkTrue("gridExtended is boolean", typeof r.gridExtended === 'boolean');
-    bayChkTrue("tauREML is finite",       isFinite(r.tauREML));
-    bayChkTrue("tauREML >= 0",            r.tauREML >= 0);
-    bayChkTrue("gridExtended === false",  r.gridExtended === false);
-  }
-
-  // ---- 23. gridExtended === true for high-heterogeneity dataset ----
-  {
-    console.log("--- 23. gridExtended true: REML τ̂ > 1.5 ---");
-    // k=2, yi=[-2, 2], vi=[1, 1].
-    // DL: Q=8, k-1=1, C=1, τ²_DL=7, tauDL≈2.65 → tauMax_DL=21.2
-    // REML: seeds from DL≈2.65, score=0 at τ²=7 → tauREML≈2.65 > 1.5
-    // → proactive extension fires (tauREML > 0.5 * TAU_MAX_FLOOR=3)
-    const studiesHighTau = [
-      { yi: -2, vi: 1 },
-      { yi:  2, vi: 1 },
-    ];
-    const r = bayesMeta(studiesHighTau);
-    bayChkTrue("no error",             !r.error);
-    bayChkTrue("tauREML > 1.5",        r.tauREML > 1.5);
-    bayChkTrue("gridExtended === true", r.gridExtended === true);
+    console.log("--- 22. two distant studies ---");
+    const r = bayesMeta([{ yi: -2, vi: 1 }, { yi: 2, vi: 1 }]);
+    bayChkTrue("no error", !r.error);
+    bayChk("muMean",  r.muMean,  0,          1e-6);
+    bayChk("muSD",    r.muSD,    0.641573,   1e-4);
+    bayChk("tauMean", r.tauMean, 0.574394,   1e-6);
+    bayChk("tauSD",   r.tauSD,   0.36027772, 1e-6);
+    const s = bayesMeta([{ yi: -1.9, vi: 1 }, { yi: 2.3, vi: 1 }]);
+    bayChk("tauMean, asymmetric", s.tauMean, 0.60385442, 1e-6);
+    bayChk("BF10, asymmetric",    s.BF10,    0.65088689, 1e-6);
   }
 
   console.log(bayPass ? "\n✅ ALL BAYESIAN META-ANALYSIS TESTS PASSED" : "\n❌ SOME BAYESIAN META-ANALYSIS TESTS FAILED");
@@ -7419,6 +7399,16 @@ export function runTests() {
     mvchkTrue("tau2[B] >= 0",      r.tau2[1] >= 0);
   }
 
+  // Outcomes B and C are never reported by the same study: no between-study correlation, not counted in AIC
+  {
+    const rows = [["1","A",.2],["1","B",.5],["2","A",.6],["2","B",.1],["3","A",.1],["3","C",.7],["4","A",.9],["4","C",.3],
+                  ["5","B",.4],["6","C",.8]].map(([study_id, outcome_id, yi]) => ({ study_id, outcome_id, yi, vi: 0.04 }));
+    const r = mvMeta(rows, vcalc(rows, { rho: 0.5 }), { struct: "UN", method: "ML" });
+    mvchkTrue("no shared study: correlation B-C is NaN", Number.isNaN(r.corPsi[1][2]) && Number.isNaN(r.corPsi[2][1]));
+    mvchkTrue("shared study: correlation A-B is finite", isFinite(r.corPsi[0][1]));
+    mvchkTrue("no shared study: AIC counts 8 parameters", Math.abs(r.AIC + 2 * r.logLik - 16) < 1e-9);
+  }
+
   // 5. UN structure
   console.log("--- UN structure ---");
   {
@@ -8106,7 +8096,8 @@ export function runTests() {
     } else console.log(`  ok  fallback = ${ex.fallback}`);
     waapBmChk(`estimate`, w.estimate, ex.estimate);
     waapBmChk(`se`,       w.se,      ex.se);
-    waapBmChk(`z`,        w.z,       ex.z, 0.01);
+    waapBmChk(`t`,        w.t,       ex.t);
+    waapBmChk(`p`,        w.p,       ex.p);
   });
 
   console.log(waapBmPass ? "\n✅ ALL WAAP BENCHMARK TESTS PASSED" : "\n❌ SOME WAAP BENCHMARK TESTS FAILED");

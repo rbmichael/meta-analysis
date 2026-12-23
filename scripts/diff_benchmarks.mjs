@@ -155,7 +155,8 @@ for (const bm of PUB_BIAS_BENCHMARKS) {
   }
   if (T.peters && r.peters) {
     chk(`${label} peters.intercept`,  r.peters.intercept,  T.peters.intercept,  'default');
-    chk(`${label} peters.interceptP`, r.peters.interceptP, T.peters.interceptP, 'default');
+    chk(`${label} peters.slope`,      r.peters.slope,      T.peters.slope,      'default');
+    chk(`${label} peters.slopeP`,     r.peters.slopeP,     T.peters.slopeP,     'default');
   }
   if (T.trimFill && r.trimFill) {
     chk(`${label} trimFill.k0`,         r.trimFill.k0,         T.trimFill.k0,         'default');
@@ -177,7 +178,9 @@ for (const bm of PUB_BIAS_BENCHMARKS) {
     chk(`${label} waap.wlsEstimate`, r.waap.wlsEstimate, T.waap.wlsEstimate, 'default');
     chk(`${label} waap.estimate`,    r.waap.estimate,    T.waap.estimate,    'default');
     chk(`${label} waap.se`,          r.waap.se,          T.waap.se,          'default');
-    chk(`${label} waap.z`,           r.waap.z,           T.waap.z,           'default');
+    for (const f of ['t', 'p', 'kAdequate']) chk(`${label} waap.${f}`, r.waap[f], T.waap[f], 'default');
+    chk(`${label} waap.ciLow`,  r.waap.ciLow,  T.waap.ci[0], 'default');
+    chk(`${label} waap.ciHigh`, r.waap.ciHigh, T.waap.ci[1], 'default');
   }
   if (T.deeks) {
     chk(`${label} deeks.intercept`,  r.intercept,  T.deeks.intercept,  'default');
@@ -643,7 +646,7 @@ for (const bm of PERM_BENCHMARKS) {
 }
 
 // ---- WAAP_BENCHMARKS ----
-// Compares WAAP-WLS wlsEstimate, kAdequate (exact), estimate, se, z.
+// Compares WAAP-WLS wlsEstimate, kAdequate (exact), estimate, se, t, p.
 {
   const { compute: _compute4, waapWls: _waap } = await import('../js/stats/analysis.js');
 
@@ -664,7 +667,8 @@ for (const bm of PERM_BENCHMARKS) {
     chk(label, r.wlsEstimate, ex.wlsEstimate, 'default');
     chk(label, r.estimate,    ex.estimate,    'default');
     chk(label, r.se,          ex.se,          'default');
-    chk(label, r.z,           ex.z,           'default');
+    chk(label, r.t,           ex.t,           'default');
+    chk(label, r.p,           ex.p,           'default');
     if (r.kAdequate !== undefined && ex.kAdequate !== undefined && r.kAdequate !== ex.kAdequate) {
       console.log(`MISMATCH  ${label}  kAdequate: R=${r.kAdequate}  js=${ex.kAdequate}`);
       failures++;

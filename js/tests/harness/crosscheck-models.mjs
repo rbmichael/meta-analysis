@@ -1,0 +1,155 @@
+// =============================================================================
+// crosscheck-models.mjs — the part of run-crosscheck.mjs for scripts/crosscheck_models.R
+//
+// Known differences:
+//   Fitted models (multivariate, location-scale, step function)  the likelihood can have several maxima,
+//          and metafor stops selection weights at 100. So the app must find a likelihood at least as high
+//          as the best of several metafor fits; the estimates are compared if both found the same maximum.
+//   Location-scale  if τ² is 0 for some or all studies, the scale coefficients have no finite estimate. The
+//          app then says so and gives no SE for them; only the likelihood is compared.
+//   Multivariate, CS  metafor allows ρ below −1/(outcomes − 1), where the between-study matrix is not a
+//          covariance matrix. crosscheck_models.R leaves such fits out.
+//   Cluster-robust  fits use normal tests: with Knapp-Hartung, metafor's robust() counts the factor s² in its
+//          coefficient matrix (clubSandwich does not, and agrees with the app)
+//   Orwin  metafor's weighted version
+//   Studies with identical effects  metafor gives no values, the app gives 0; not in the data
+//   Bayesian  bayesmeta's own error in the quantiles of μ is about 0.001 posterior SDs
+//   Permutation test  metafor runs all 720 orders, the app 5000 random ones
+// =============================================================================
+import { meta, compute, influenceDiagnostics, blupMeta, cumulativeMeta, subgroupAnalysis, metaRegression, testContrast, lsModel, veveaHedges,
+  henmiCopas, robustMeta, petPeeseTest, failSafeN, waapWls, harbordTest, petersTest, deeksTest, rueckerTest, bayesMeta, profileLikTau2,
+  vcalc, mvMeta } from "../../stats/analysis.js";
+import { permTestSync } from "../../stats/perm.js";
+
+const CI = { z: "normal", t: "t", knha: "KH" };
+const arr = x => [].concat(x);
+const mean = a => a.reduce((t, x) => t + x, 0) / a.length;
+const LL_TOL = 2e-4;
+
+const studies = d => d.yi.map((yi, i) => ({
+  yi, vi: d.vi[i], se: Math.sqrt(d.vi[i]), w: 1 / d.vi[i], label: `s${i}`,
+  ...(d.cluster ? { cluster: String(d.cluster[i]) } : {}), ...(d.group ? { group: d.group[i] } : {}),
+  ...(d.x ? { x: d.x[i] } : {}), ...(d.z ? { z: d.z[i] } : {}),
+}));
+const cont = key => ({ key, type: "continuous" });
+
+// Each analysis returns [name, app value(s), reference, scale, tolerance] rows. Default tolerance 1e-4.
+const ANALYSES = {
+  "Multivariate"(d, e) {
+    const c = d.rows, rows = c.yi.map((yi, i) => ({ study_id: c.study[i], outcome_id: c.outcome[i], yi, vi: c.vi[i], x: c.x[i] }));
+    const o = mvMeta(rows, vcalc(rows, { rho: d.rho }), { struct: d.struct, method: d.method, ciMethod: CI[d.test],
+      slopes: d.mod === "common" ? "common" : "separate", moderators: d.mod === "none" ? [] : [cont("x")] });
+    const ix = arr(e.names).map(s => o.betaNames.indexOf(s === "x" ? "x" : s.replace("outcome", ""))), pick = a => ix.map(i => a[i]);
+    return fitted(o.logLik, e.ll, [
+      ["beta", pick(o.beta), e.beta, e.se, 1e-3], ["se", pick(o.se), e.se, e.se, 1e-3], ["lower", pick(o.ci).map(x => x[0]), e.lo, e.se, 2e-3],
+      ["p", pick(o.pval), e.p, 1, 1e-3], ["QM", d.test === "t" ? o.Fstat : o.QM, e.QM, Math.max(1, e.QM), 1e-3], ["QE", o.QE, e.QE, Math.max(1, e.QE), 1e-6],
+      ["AIC", o.AIC, e.AIC, 1, 1e-3], ["BIC", o.BIC, e.BIC, 1, 1e-3], ["AICc", o.AICc, e.AICc, 1, 1e-3]]);
+  },
+  "Location-scale"(d, e) {
+    const o = lsModel(studies(d), d.loc ? [cont("x")] : [], [cont("z")], { ciMethod: CI[d.test] }), c = d.yi.length / 2 * Math.log(2 * Math.PI);
+    const same = [["log-likelihood without moderator", o.LL0 - c, e.ll0, 1], ["QE", o.QE, e.QE, Math.max(1, e.QE), 1e-6]];
+    if (!o.convergence.converged) return { rows: [...same, ["best log-likelihood", Math.max(o.LL - c, e.ll), o.LL - c, 1, LL_TOL]], note: "scale coefficients not estimable" };
+    return fitted(o.LL - c, e.ll, [
+      ["beta", o.beta, e.beta, e.se, 1e-2], ["se", o.se_beta, e.se, e.se, 1e-2], ["p", o.pval_beta, e.p, 1, 1e-2],
+      ["gamma", o.gamma, e.alpha, e.sealpha, 1e-2], ["se gamma", o.se_gamma, e.sealpha, e.sealpha, 1e-2], ["p gamma", o.pval_gamma, e.palpha, 1, 1e-2],
+      ["scale test p", o.QM_scaleP, e.QSp, 1, 1e-2], ...(d.loc ? [["location test p", o.QM_locP, e.QMp, 1, 1e-2]] : [])], same);
+  },
+  "Step function"(d, e) {
+    const o = veveaHedges(studies(d), [...arr(d.steps), 1], d.alt === "two.sided" ? 2 : 1, null, d.alt === "less" ? "negative" : "positive");
+    const tau0 = mean(d.vi) / 100;
+    return fitted(o.logLikSel, e.ll, [
+      ["mu", o.mu, e.mu, o.se_mu, 1e-2], ["se", o.se_mu, e.se, e.se, 1e-2], ["tau2", o.tau2, e.tau2, Math.max(e.tau2, tau0), 1e-2],
+      ["weights", o.omega, e.delta, arr(e.delta).map(x => Math.max(x, .1)), 1e-2], ["LRT", o.LRT, e.LRT, 1, 1e-3], ["LRT df", o.LRTdf, e.LRTdf, 1], ["LRT p", o.LRTp, e.LRTp, 1, 1e-3]]);
+  },
+  "Influence diagnostics"(d, e) {
+    const o = influenceDiagnostics(studies(d), d.method, CI[d.test]);
+    return Object.keys(e).map(k => [k, o.map(s => s[k]), e[k], 1, 1e-3]);
+  },
+  "BLUP"(d, e) {
+    const s = studies(d), o = blupMeta(s, meta(s, d.method, CI[d.test]))?.studies ?? [];
+    return Object.keys(e).map(k => [k, o.map(x => x[k]), e[k], e.se_blup]);
+  },
+  "Cumulative"(d, e) {
+    const o = cumulativeMeta(studies(d), d.method, CI[d.test]).slice(1);
+    return Object.keys(e).map(k => [k, o.map(x => x[k]), e[k], arr(e.seRE).map(s => s || 1), 1e-3]);
+  },
+  "Subgroups"(d, e) {
+    const o = subgroupAnalysis(studies(d), "REML", CI[d.test]), g = ["a", "b", "c"].map(x => o.groups[x]);
+    return [["Q between", o.Qbetween, e.QB, Math.max(1, e.QB)], ["p", o.p, e.p, 1], ["Q within", o.Qwithin, e.QW, Math.max(1, e.QW)],
+      ["estimate", g.map(x => x.y), e.est, e.se, 1e-3], ["se", g.map(x => x.se), e.se, e.se, 1e-3], ["lower", g.map(x => x.ci.lb), e.lo, e.se, 1e-2]];
+  },
+  "Meta-regression, contrasts"(d, e) {
+    const r = metaRegression(studies(d), [{ key: "group", type: "categorical" }, cont("x")], d.method, CI[d.test]), o = testContrast(r, d.L);
+    return [["contrast", o.est, e.est, e.se], ["contrast se", o.se, e.se], ["contrast p", o.p, e.p, 1], ["se", r.se, e.seb], ["QM", r.QM, e.QM, Math.max(1, e.QM)], ["QMp", r.QMp, e.QMp, 1],
+      ["group p", r.modTests[0].QMp, e.groupP, 1], ["residuals", r.stdResiduals, e.resid, 1], ["I2", r.I2, e.I2, 100], ["AIC", r.AIC, e.AIC, 1], ["BIC", r.BIC, e.BIC, 1]];
+  },
+  "Henmi-Copas"(d, e) {
+    const o = henmiCopas(studies(d));
+    return [["est", o.beta, e.beta, e.se], ["se", o.se, e.se], ["CI", o.ci, [e.lo, e.hi], e.se, 2e-3]];
+  },
+  "Q-profile CIs"(d, e) {
+    const m = meta(studies(d), "REML", "normal", d.alpha), floor = mean(d.vi) / 1000;
+    return [["tau2", m.tauCI, e.tau2, arr(e.tau2).map(x => Math.max(x, floor))], ["I2", m.I2CI, e.I2, 100], ["H2", m.H2CI, e.H2]];
+  },
+  "Profile likelihood CI"(d, e) {
+    const s = studies(d), o = profileLikTau2(s, { method: d.method, alpha: d.alpha });
+    return [["tau2", [o.ciLow, o.ciHigh], e.tau2, e.tau2[1]]];
+  },
+  "Cluster-robust"(d, e) {
+    const m = robustMeta(studies(d), "REML", "normal");
+    return [["est", m.RE, e.est, e.se], ["se", m.robustSE, e.se], ["CI", [m.robustCiLow, m.robustCiHigh], [e.lo, e.hi], e.se], ["p", m.robustPval, e.p, 1]];
+  },
+  "Cluster-robust regression"(d, e) {
+    const m = metaRegression(studies(d), [cont("x")], "REML", "normal");
+    return [["est", m.beta, e.est, e.se], ["se", m.robustSE, e.se], ["lower", m.robustCi.map(c => c[0]), e.lo, e.se], ["p", m.robustP, e.p, 1]];
+  },
+  "PET-PEESE"(d, e) {
+    const { fat, peese, petP1 } = petPeeseTest(studies(d)), get = (o, w) => ["", "SE", "T", "P"].map(x => o[w + x]);
+    return [["PET", get(fat, "intercept"), e.pet], ["FAT", get(fat, "slope"), e.fat], ["PEESE", get(peese, "intercept"), e.peese]].map(([n, a, r]) => [n, a, r, [r[1], r[1], 1, 1]]).concat([["PET one-sided p", petP1, e.petP1, 1]]);
+  },
+  "Fail-safe N"(d, e) {
+    const o = failSafeN(studies(d), 0.05, 0.1, "auto");
+    return [["Rosenthal", o.rosenthal, e.rosenthal, 1], ["Orwin", o.orwin, e.orwin, 1]];
+  },
+  "WAAP-WLS"(d, e) {
+    const o = waapWls(studies(d)), [est, se, t, p, lo, hi] = e.all;
+    return [["adequate", o.kAdequate, e.kAdequate, 1], ["estimate", o.estimate, est, se], ["se", o.se, se], ["t", o.t, t, 1], ["p", o.p, p, 1], ["CI", o.ci, [lo, hi], se]];
+  },
+  "Harbord, Peters, Deeks, Ruecker"(d, e) {
+    const s = d.a.map((a, i) => { const x = { a, b: d.b[i], c: d.c[i], d: d.d[i] }; return { ...x, ...compute(x, "OR") }; });
+    return [["Harbord", harbordTest(s), e.harbord, "intercept"], ["Rücker", rueckerTest(s), e.ruecker, "intercept"], ["Peters", petersTest(s), e.peters, "slope"], ["Deeks", deeksTest(s), e.deeks, "slope"]]
+      .map(([n, o, r, w]) => [n, [o[w + "T"], o[w + "P"]], r, 1]);
+  },
+  "Bayesian"(d, e) {
+    const [mu0, sigma_mu, sigma_tau] = d.prior, o = bayesMeta(studies(d), { mu0, sigma_mu, sigma_tau });
+    return [["mu mean, SD", [o.muMean, o.muSD], e.mu, e.mu[1], 5e-3], ["tau mean, SD", [o.tauMean, o.tauSD], e.tau, e.tau[1], 1e-3],
+      ["mu CrI", o.muCI, e.muCI, e.mu[1], 1e-2], ["tau CrI", o.tauCI, e.tauCI, e.tau[1], 5e-3], ["log BF", o.logBF10, e.logBF, 1, 1e-3]];
+  },
+  "Permutation test"(d, e) {
+    const o = metaRegression(studies(d), [cont("x"), cont("z")], "DL", CI[d.test]);
+    const { QM_dist } = permTestSync({ yi: o.yi, vi: o.vi, Xf: o.Xf, modTests: [], QM_obs: o.QM, nPerm: 5000, seed: 1, method: "DL", test: o.test });
+    return [["p", mean(QM_dist.map ? Array.from(QM_dist, q => +(q >= o.QM * (1 - 1e-9))) : []), e.QMp, 1, 0.03]];
+  },
+};
+
+// Likelihood at least as high as metafor's; estimates only if it is the same maximum.
+function fitted(appLL, refLL, estimates, always = []) {
+  const same = appLL - refLL < LL_TOL;
+  return { rows: [...always, ["best log-likelihood", Math.max(appLL, refLL), appLL, 1, LL_TOL], ...(same ? estimates : [])], note: same ? null : "higher likelihood in the app" };
+}
+
+export function crosscheckModels(records, group, log) {
+  log("--- Fitted models, diagnostics, intervals, bias tests and Bayesian analysis ---");
+  for (const kind of new Set(records.map(r => r.kind))) {
+    const notes = {};
+    const all = records.filter(r => r.kind === kind);
+    group(`${kind}, ${all.length} datasets`, chk => all.forEach((r, i) => {
+      const d = r.data, where = `#${i} ${d.name ?? ""} ${[d.struct, d.method, d.mod, d.alt, d.test].filter(Boolean).join("/")}`;
+      const res = ANALYSES[kind](d, r.expected), rows = res.rows ?? res;
+      if (res.note) notes[res.note] = (notes[res.note] ?? 0) + 1;
+      for (const [name, app, ref, scale, tol = 1e-4] of rows)
+        arr(ref).forEach((x, j) => chk(`${where} ${name} ${j}`, arr(app)[j], x, tol, (Array.isArray(scale) ? scale[j] : scale) ?? Math.max(Math.abs(x ?? 0), 1e-12)));
+    }));
+    for (const [note, n] of Object.entries(notes)) log(`       ${note}: ${n} of ${all.length}`);
+  }
+}
