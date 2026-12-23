@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.2.0] — 2026-12-23
 
 **Results change for the analyses below. Re-run any analysis that used them:**
 - Publication bias: p-curve, p-uniform, excess significance (TES), Peters, Deeks, WAAP-WLS, PET-PEESE and all selection models.
@@ -83,7 +83,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ### Added
 - **Selection models:** a setting for which effects one-sided selection favours (automatic, positive or negative), and a
   field for your own fixed weights.
-- **P-curve:** half p-curve, binomial tests and the authors' 2015 verdict rule, so some verdicts can change.
+- **P-curve:** half p-curve, binomial tests and the authors' current verdict rules, so some verdicts can change.
 - The metafor cross-check now also covers multivariate, location-scale and step-function models, influence diagnostics, BLUPs, contrasts,
   cluster-robust SEs, confidence intervals for τ², the bias tests, the permutation test and the Bayesian analysis.
 - P-uniform and p-curve are now checked against the authors' R package `puniform` and a published p-curve.
