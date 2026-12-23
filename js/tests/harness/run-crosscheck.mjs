@@ -11,7 +11,7 @@
 //   UCOR   looser tolerance: metafor's ₂F₁ (package gsl) is off by up to about 5e-4 of yi
 //          when r is near 0. Direct integration agrees with the app.
 //   RTET   looser tolerance: metafor fits this numerically
-//   SMD1, SMD1H  metafor (SMN; SMCC with vtype "LS2") has 2n in the variance where the app has 2(n - 1), as in Hedges (1981)
+//   SMD1   metafor (SMN) has 2n in the variance where the app has 2(n - 1), as in Hedges (1981)
 //   GENQ*  only τ² is compared; metafor also pools with the custom weights
 //   Fixed weights (selection model)  est and se are compared in units of the SE, tolerance 0.002:
 //          when the best τ² is 0, metafor stops slightly above it (up to 8e-5 here)
@@ -81,15 +81,15 @@ export function runCrosscheck(log = console.log) {
     });
   });
   // Mean of the app's variance over all samples, relative to the exact variance. The limits are those in the guide and in
-  // docs/benchmark-data.md: both types are too small, SMD1H always more.
-  group("SMD1 and SMD1H against the exact variance", chk => ref.smdExact.n.forEach((n, i) => {
+  // docs/benchmark-data.md: it is always slightly too small.
+  group("SMD1 against the exact variance", chk => ref.smdExact.n.forEach((n, i) => {
     const { delta, Ed2, var: exact } = at(ref.smdExact, i);
-    const error = type => effectProfiles[type].compute({ m: Math.sqrt(Ed2), sd: 1, n, ref: 0 }).vi / exact - 1;
-    const e1 = error("SMD1"), eH = error("SMD1H"), where = `n = ${n}, δ = ${delta}: SMD1 ${(100 * e1).toFixed(1)}%, SMD1H ${(100 * eH).toFixed(1)}%`;
-    chk(`${where}: order`, Number(eH < e1 && e1 < 0), 1);
-    if (n >= 20 && delta <= 1) { chk(`${where}: SMD1`, e1, 0, 0.04, 1); chk(`${where}: SMD1H`, eH, 0, 0.09, 1); }
-    if (delta === 0.5 && n === 10) { chk(where, e1, -0.04, 0.005, 1); chk(where, eH, -0.17, 0.005, 1); }
-    if (delta === 0.5 && n === 20) { chk(where, e1, -0.014, 0.001, 1); chk(where, eH, -0.081, 0.001, 1); }
+    const error = effectProfiles.SMD1.compute({ m: Math.sqrt(Ed2), sd: 1, n, ref: 0 }).vi / exact - 1;
+    const where = `n = ${n}, δ = ${delta}: ${(100 * error).toFixed(1)}%`;
+    chk(`${where}: too small`, Number(error < 0), 1);
+    if (n >= 20 && delta <= 1) chk(where, error, 0, 0.04, 1);
+    if (delta === 0.5 && n === 10) chk(where, error, -0.04, 0.005, 1);
+    if (delta === 0.5 && n === 20) chk(where, error, -0.014, 0.001, 1);
   }));
 
   log("--- Pooling: every τ² estimator, random datasets ---");
@@ -137,6 +137,18 @@ export function runCrosscheck(log = console.log) {
     if (kind === "Egger") return eggerTest(s);
     if (kind === "Begg")  return beggTest(s);
     if (name === "TES")   return tesTest(s, opt === "FE" ? { FE: meta(s).FE, tau2: 0 } : meta(s, opt));   // the app has no FE method; this checks tau2 = 0
+    if (kind.startsWith("Curve")) {
+      const [, transform, , test] = kind.split(" ");
+      const r = metaRegression(s, [{ key: "x", type: "continuous", transform }], "REML", test === "knha" ? "KH" : "normal");
+      return { ...r, top: r.beta.at(-1) };
+    }
+    if (kind.startsWith("Selection interval")) {
+      const [, , type, level] = kind.split(" "), alpha = 1 - level / 100;
+      const r = type === "halfnorm" ? halfNormalSelModel(s, { direction: "negative", alpha })
+        : type === "step" ? veveaHedges(s, [0.025, 1], 1, null, "negative", alpha)
+        : veveaHedges(s, [0.025, 0.5, 1], 1, [1, 0.6, 1.3], "negative", alpha);
+      return { lo: r.ci_mu[0], hi: r.ci_mu[1], se: r.se_mu };
+    }
     if (kind === "p-uniform") return pUniform(s);
     if (name === "p-uniform") return pUniform(s, 1 - opt / 100);
     if (kind === "p-curve") {
@@ -156,8 +168,8 @@ export function runCrosscheck(log = console.log) {
       const s = Array.from({ length: n }, (_, j) => { const r = at(o.data, j); if ("vi" in r) { r.se = Math.sqrt(r.vi); r.w = 1 / r.vi; } if ("cluster" in r) r.cluster = String(r.cluster); return r; });
       const got = run(kind, s);
       for (const [key, r] of Object.entries(o.expected))
-        [].concat(r).forEach((x, j) => chk(`#${i} ${key} ${j}`, [].concat(got[key])[j], x, kind.startsWith("Fixed weights") ? 2e-3 : kind === "Three-level" ? 1e-3 : key === "chi2" ? 1e-4 : 1e-5,   // chi2: metafor cuts its integral over the true effects at ±5τ
-          /^p$|^p_|P$/.test(key) ? 1 : !kind.startsWith("Fixed weights") ? undefined : key === "tau2" ? Math.max(x, 0.1) : o.expected.se));
+        [].concat(r).forEach((x, j) => chk(`#${i} ${key} ${j}`, [].concat(got[key])[j], x, /^Fixed weights|^Selection interval/.test(kind) ? 2e-3 : kind === "Three-level" ? 1e-3 : key === "chi2" ? 1e-4 : 1e-5,   // chi2: metafor cuts its integral over the true effects at ±5τ
+          /^p$|^p_|P$|^QMp$/.test(key) ? 1 : !/^Fixed weights|^Selection interval/.test(kind) ? undefined : key === "tau2" ? Math.max(x, 0.1) : o.expected.se));
     }));
 
   log("--- Continuous selection models ---");
@@ -196,6 +208,21 @@ export function runCrosscheck(log = console.log) {
         modColIdxs: new Int32Array(0), modColLens: new Int32Array(0), chi2Median: chiSquareQuantile(0.5, k - p), ...common } });
       main.QM_dist.forEach((q, i) => chk(`${method} ${ci} permutation ${i}`, out.QM_dist?.[i], q));
     }
+  });
+
+  // x² of a sample size of 100,000 has a variance of about 1e-20, which was taken for a singular matrix
+  group("perm.worker.js vs perm.js, quadratic sample size", chk => {
+    const d = ref.other.find(o => o.kind === "Curve poly2 size z").data;
+    const o = metaRegression(d.yi.map((yi, i) => ({ yi, vi: d.vi[i], se: Math.sqrt(d.vi[i]), x: d.x[i] })), [{ key: "x", type: "continuous", transform: "poly2" }]);
+    const X = o.Xf, k = X.length, p = X[0].length, common = { QM_obs: o.QM, nPerm: 40, seed: 5, method: "REML", test: o.test };
+    const main = permTestSync({ yi: o.yi, vi: o.vi, Xf: X, modTests: o.modTests, ...common });
+    let out;
+    const self = { postMessage: m => { if (m.type !== "progress") out = m; } };
+    vm.runInNewContext(src, { self, Math, Float64Array, Int32Array, Array, Number, isFinite, isNaN });
+    self.onmessage({ data: { yi: new Float64Array(o.yi), vi: new Float64Array(o.vi), X: new Float64Array(X.flat()), p, k, nMods: 1,
+      modColIdxs: new Int32Array(o.modTests[0].colIdxs), modColLens: new Int32Array([p - 1]), chi2Median: chiSquareQuantile(0.5, k - p), ...common } });
+    main.QM_dist.forEach((q, i) => { chk(`permutation ${i}`, out.QM_dist?.[i], q); chk(`moderator, permutation ${i}`, out.modQM_dist?.[i], main.modQM_dist[i]); });
+    chk("observed", main.modQM_dist[0], o.QM);
   });
 
   crosscheckModels(ref.more, group, log);

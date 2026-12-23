@@ -66,10 +66,10 @@ if (!PART || PART === "1") {
   await table("Confidence interval", [
     ["ciMethod", "KH", "results", CI, "Knapp-Hartung"], ["ciMethod", "t", "results", CI, "CI method: t-dist"], ["ciMethod", "PL", "results", CI, "Profile Likelihood"],
   ]);
-  for (const level of ["90", "99"]) {                                      // only the selection model still says 95%: its interval always is
+  for (const level of ["90", "99"]) {
     choose("ciLevel", level);
     await run();
-    const texts = [["screen", screenText("results")], ...await reports()].map(([n, t]) => [n, t.replace("Adjusted μ̂ [95% CI]", "")]);
+    const texts = [["screen", screenText("results")], ["selection model", screenText("selectionModelPanel")], ...await reports()];
     chk(`ciLevel = ${level}`, texts.every(([, t]) => t.includes(`${level}% CI`) && !/95% (CI|CrI|Pred)/.test(t)), texts.map(([n, t]) => `${n}: ${t.match(/.{30}95% (CI|CrI|Pred).{20}/)?.[0]}`).join("; "));
   }
   choose("ciLevel", "95");

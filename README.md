@@ -26,13 +26,13 @@ Known formula divergences from metafor are listed with bounded tolerances in [`d
 
 ### Effect types
 
-45 effect measures across 10 categories:
+44 effect measures across 10 categories:
 
 | Category | Measures |
 |---|---|
 | Continuous (two groups) | Mean Difference (MD), Standardized Mean Difference — Hedges' *g* (SMD), SMD heteroscedastic (SMDH), Ratio of Means, bias-corrected (ROM) |
 | Continuous (paired) | Mean Difference Paired (MD_paired), Standardized Mean Change — pre-SD (SMD_paired), Standardized Mean Change — change-score SD (SMCC) |
-| Continuous (single group) | One-sample SMD (SMD1), One-sample SMD with variance × J² (SMD1H), Mean raw (MN), Mean log (MNLN) |
+| Continuous (single group) | One-sample SMD (SMD1), Mean raw (MN), Mean log (MNLN) |
 | Variability | Coefficient of Variation Ratio (CVR), Variability Ratio (VR) — both bias-corrected |
 | Binary outcomes | Odds Ratio (OR), Risk Ratio (RR), Risk Difference (RD), Arcsine-transformed Risk Difference (AS), Yule's Q (YUQ), Yule's Y (YUY), Generalised Odds Ratio — ordinal (GOR) |
 | Correlations | Pearson *r* (COR), Bias-corrected *r* (UCOR), Fisher's *z* (ZCOR), Partial *r* (PCOR), Partial Fisher's *z* (ZPCOR), Point-biserial (RPB), Biserial (RBIS), R² (R2), Fisher-z R² (ZR2), Phi (PHI), Tetrachoric (RTET) |
@@ -46,7 +46,7 @@ Known formula divergences from metafor are listed with bounded tolerances in [`d
 - **τ² estimators:** REML (default), DerSimonian-Laird (DL), Paule-Mandel (PM), Empirical Bayes (EB), Paule-Mandel Median (PMM), Generalised Q Median (GENQM), Maximum Likelihood, Hunter-Schmidt, Hedges, Sidik-Jonkman, Generalized Q (GENQ), Iterated DL (DLIT), Hunter-Schmidt corrected (HSk), Square-root GENQ (SQGENQ), EBLUP (= REML) — 15 options
 - **Pooling methods:** Inverse-variance (default; RE and FE); **Mantel-Haenszel** (OR, RR, RD) and **Peto one-step** (OR only) — fixed-effects pooling that operates directly on cell counts and handles single-zero cells without a continuity correction
 - **CI methods:** Normal/Wald, Knapp-Hartung, *t*-distribution, Profile Likelihood (requires REML or ML)
-- **Common Language Effect Size (CLES)** — shown for SMD-family types (SMD, SMDH, SMD_paired, SMD1, SMD1H, SMCC); CLES = Φ(d / √2) = probability that a randomly drawn score from group 1 exceeds group 2; 95% CI from the RE CI endpoints (McGraw & Wong 1992)
+- **Common Language Effect Size (CLES)** — shown for SMD-family types (SMD, SMDH, SMD_paired, SMD1, SMCC); CLES = Φ(d / √2) = probability that a randomly drawn score from group 1 exceeds group 2; 95% CI from the RE CI endpoints (McGraw & Wong 1992)
 - **Heterogeneity statistics:** Cochran's *Q*, *I*², *H*², τ², 95% prediction interval (Higgins 2009, *t*\_{*k*−2})
 - **Confidence intervals on heterogeneity:** Profile-likelihood CIs for τ², *I*², *H*²
 - **Profile likelihood plot for τ²** — full likelihood surface with LRT-based 95% CI; x-axis toggles between τ² and τ; available for ML and REML only
@@ -118,7 +118,7 @@ Estimation by REML or ML via BFGS. Optional meta-regression adds common moderato
 
 Continuous and categorical moderators. Multiple moderators may be added simultaneously. Results include coefficients, standard errors, *z*/*t* statistics, *p*-values, *R*² (proportion of heterogeneity explained), and model-fit indices (AIC, BIC, log-likelihood) for comparing competing models. Bubble plots are generated per continuous moderator.
 
-**Non-linear transforms** (Poly², Poly³, RCS 3–5 knots) are available via the moderator transform dropdown.
+**Non-linear transforms** (Poly², Poly³, RCS 3–5 knots) are available via the moderator transform dropdown. For values far from 0, such as a year, polynomial terms are centred automatically.
 
 **Interaction terms** — when 2+ moderators are present, an *Interaction terms* row lets you add an A×B term from two existing moderators. Product columns are computed automatically (continuous×continuous → 1 column x₁·x₂; continuous×categorical → k−1 columns; categorical×categorical → (j−1)×(k−1) columns). Main effects are retained automatically, and each interaction gets its own Wald QM and LRT in the per-term table.
 
@@ -164,10 +164,10 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 | Baujat plot | Scatter of heterogeneity contribution vs. overall influence; quadrant guides at the mean. |
 | Normal Q-Q plot | Normal probability plot of standardised residuals from the RE model. Reference line through Q1/Q3. Orange = potential outliers (|z| > 2). |
 | Radial (Galbraith) plot | Precision (1/seᵢ) vs. standardised effect (yᵢ/seᵢ). Solid line through origin: slope = FE pooled estimate. Dashed ±2 band. Orange = outliers. Right axis: effect-size scale. |
-| L'Abbé plot | Treatment vs. control event rate per study (binary outcomes). Reference diagonal = no effect; dashed curve = pooled RE estimate. |
-| Cumulative forest plot | Cumulative pooled estimate as studies are added in sequence. Paginated. |
+| L'Abbé plot | Treatment vs. control event rate per study (binary outcomes). Reference diagonal = no effect; solid curve = pooled estimate. |
+| Cumulative forest plot | Cumulative pooled estimate as studies are added in sequence. Log axis for ratios. Paginated. |
 | Cumulative funnel plot | Funnel view at each cumulative step; slider-controlled. |
-| Orchard plot | Effect estimates as dots sized by precision, with RE diamond and 95% prediction interval. |
+| Orchard plot | Effect estimates as dots sized by precision, with RE diamond, CI and prediction interval; with subgroups, the estimate and CI of each group. |
 | Caterpillar plot | Studies sorted by effect size with 95% CIs; group colour-coding. Paginated. |
 | P-curve | Distribution of significant p-values with right-skew and flat tests. |
 | P-uniform | Publication-bias-corrected effect size estimate. |

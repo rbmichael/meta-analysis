@@ -64,7 +64,7 @@ const pooled = (name, L, r, T) => {
   }
   compare(`${name}: tests of bias`, {
     screen: ["pubBiasStats", `Egger: intercept = ${f(r.egger[0])},`, `p ${p(r.egger[1])}`, `Begg: τ = ${f(r.begg[0])},`, `p ${p(r.begg[1])}`, `${CI} ${tci(r.henmiCopas[1], r.henmiCopas[2])}`],
-    reports: [`Egger’s test (intercept) | ${f(r.egger[0])} | ${p(r.egger[1])}`, `τ) | ${f(r.begg[0])} | ${p(r.begg[1])}`, `Henmi-Copas CI | ${f(T(r.henmiCopas[0]))} ${tci(r.henmiCopas[1], r.henmiCopas[2])}`],
+    reports: [`Egger’s test (intercept) | ${f(r.egger[0])}, SE = `, `] | ${p(r.egger[1])} | Begg’s test`, `τ) | ${f(r.begg[0])} | ${p(r.begg[1])}`, `Henmi-Copas CI | ${f(T(r.henmiCopas[0]))}, SE = `, `${CI} ${tci(r.henmiCopas[1], r.henmiCopas[2])}`],
   });
 };
 

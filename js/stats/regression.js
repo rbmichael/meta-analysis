@@ -247,8 +247,22 @@ export function rcsBasis(x, knots) {
 //               degenerate moderators (< 2 levels) map to []
 //               interaction "age×region"        → [5, 6]  (one per level pair)
 //   modKnots  — maps moderator key to knot array (only set for rcs* transforms)
+//   modCentres — maps moderator key to the value subtracted before taking powers (see polyCentre())
 //   validMask — k booleans; true when all entries in that row are finite
 //   k, p      — matrix dimensions
+// A quadratic or cubic term of a value far from 0 compared with its spread, such as a year, is almost collinear
+// with the linear term. metafor refuses such a model, and its coefficients would describe the year 0. So the
+// moderator is centred if its mean is more than 50 SDs from 0. This changes the coefficients of the lower powers
+// only, not the fit. The centre is rounded to about SD/100, so that a reader can use exactly the same.
+const POLY_CENTRE_SDS = 50;
+function polyCentre(xVals) {
+  const x    = xVals.filter(isFinite);
+  const mean = x.reduce((s, v) => s + v, 0) / x.length;
+  const sd   = Math.sqrt(x.reduce((s, v) => s + (v - mean) ** 2, 0) / (x.length - 1));
+  if (!(sd > 0) || Math.abs(mean) <= POLY_CENTRE_SDS * sd) return 0;
+  return +mean.toFixed(Math.min(100, Math.max(0, Math.ceil(2 - Math.log10(sd)))));
+}
+
 export function buildDesignMatrix(studies, moderators = [], interactions = []) {
   const k = studies.length;
 
@@ -258,6 +272,7 @@ export function buildDesignMatrix(studies, moderators = [], interactions = []) {
   const refLevels = {};
   const modColMap = {};
   const modKnots  = {};
+  const modCentres = {};
   let nextColIdx = 1;  // intercept occupies index 0
 
   for (const { key, type, transform = "linear" } of moderators) {
@@ -283,7 +298,15 @@ export function buildDesignMatrix(studies, moderators = [], interactions = []) {
 
     } else {
       // Continuous: coerce to number; non-numeric (including undefined) → NaN.
-      const xVals = raw.map(v => +v);
+      let xVals = raw.map(v => +v);
+
+      if (transform.startsWith("poly")) {
+        const centre = polyCentre(xVals);
+        if (centre !== 0) {
+          modCentres[key] = centre;
+          xVals = xVals.map(v => v - centre);
+        }
+      }
 
       if (transform === "poly2") {
         // x and x²
@@ -354,7 +377,7 @@ export function buildDesignMatrix(studies, moderators = [], interactions = []) {
   // A row is valid only when every entry is finite (no NaN / ±Infinity).
   const validMask = X.map(row => row.every(isFinite));
 
-  return { X, colNames, refLevels, modColMap, modKnots, validMask, k, p };
+  return { X, colNames, refLevels, modColMap, modKnots, modCentres, validMask, k, p };
 }
 
 // ================= TAU² FOR META-REGRESSION =================
@@ -477,7 +500,7 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
   const valid = validStudies(studies);
   const k = valid.length;
 
-  const { X, colNames, modColMap, modKnots, validMask, p } = buildDesignMatrix(valid, moderators, interactions);
+  const { X, colNames, modColMap, modKnots, modCentres, validMask, p } = buildDesignMatrix(valid, moderators, interactions);
 
   // Further filter rows where all moderator values are finite
   const rows   = valid.filter((_, i) => validMask[i]);
@@ -493,7 +516,7 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
     tau2: NaN, QE: NaN, QEdf: kf - p, QEp: NaN,
     QM: NaN, QMdf: p - 1, QMp: NaN, modTests: [],
     vif: Array(p).fill(NaN), maxVIF: NaN, I2: NaN,
-    colNames, modColMap, modKnots, k: kf, p, rankDeficient: true, rankDeficientCause: "collinear",
+    colNames, modColMap, modKnots, modCentres, k: kf, p, rankDeficient: true, rankDeficientCause: "collinear",
     error: "Collinear moderators"
   };
 
@@ -795,7 +818,7 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
     QM, QMdf, QMp, QMdist: useT ? "F" : "chi2",
     test: useKH ? "KH" : useT ? "t" : "z",
     modTests, vif, maxVIF,
-    I2, colNames, modColMap, modKnots, k: kf, p, rankDeficient: false, dist,
+    I2, colNames, modColMap, modKnots, modCentres, k: kf, p, rankDeficient: false, dist,
     method,
     fitted, residuals: eRE, stdResiduals,
     labels: rows.map(s => s.label || ""),
@@ -935,6 +958,7 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     locColNames: locDM.colNames, scaleColNames: scaleDM.colNames,
     locColMap: locDM.modColMap, scaleColMap: scaleDM.modColMap,
     locKnots: locDM.modKnots, scaleKnots: scaleDM.modKnots,
+    locCentres: locDM.modCentres, scaleCentres: scaleDM.modCentres,
     k: kf, p, q, rankDeficient: true, converged: false,
     studiesUsed: rows, yi, vi,
   };
@@ -1143,6 +1167,8 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     scaleColMap: scaleDM.modColMap,
     locKnots: locDM.modKnots,
     scaleKnots: scaleDM.modKnots,
+    locCentres: locDM.modCentres,
+    scaleCentres: scaleDM.modCentres,
     locModTests, scaleModTests,
     k: kf, p, q,
     rankDeficient: false,

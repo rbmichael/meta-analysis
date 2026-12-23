@@ -1084,7 +1084,7 @@
             </tr>
             <tr>
               <td>Continuous — single group</td>
-              <td>One-sample SMD (SMD1), One-sample SMD with variance × J² (SMD1H), Mean raw (MN), Mean log (MNLN)</td>
+              <td>One-sample SMD (SMD1), Mean raw (MN), Mean log (MNLN)</td>
             </tr>
             <tr>
               <td>Variability</td>
@@ -1123,7 +1123,7 @@
       <ul>
         <li><strong>τ² estimators:</strong> REML (default), DerSimonian–Laird (DL), Paule–Mandel (PM), Empirical Bayes (EB), Paule–Mandel Median (PMM), Generalised Q Median (GENQM), Maximum Likelihood, Hunter–Schmidt, Hedges, Sidik–Jonkman, Generalised Q (GENQ), Iterated DL (DLIT), Hunter–Schmidt corrected (HSk), Square-root GENQ (SQGENQ), EBLUP (= REML) — 15 options</li>
         <li><strong>Pooling methods:</strong> Inverse-variance (default; RE and FE); Mantel–Haenszel (OR, RR, RD) and Peto one-step (OR only) — fixed-effects pooling that operates directly on cell counts and handles single-zero cells without a continuity correction</li>
-        <li><strong>Common language effect size (CLES)</strong> — displayed alongside the RE pooled estimate for standardised mean difference types (SMD, SMDH, SMD_paired, SMD1, SMD1H, SMCC); CLES = Φ(d / √2), the probability that a randomly drawn score from group 1 exceeds group 2; 95% CI transformed from the RE CI (McGraw &amp; Wong, 1992)</li>
+        <li><strong>Common language effect size (CLES)</strong> — displayed alongside the RE pooled estimate for standardised mean difference types (SMD, SMDH, SMD_paired, SMD1, SMCC); CLES = Φ(d / √2), the probability that a randomly drawn score from group 1 exceeds group 2; 95% CI transformed from the RE CI (McGraw &amp; Wong, 1992)</li>
         <li><strong>CI methods:</strong> Normal/Wald, Knapp–Hartung, <em>t</em>-distribution, Profile Likelihood (REML or ML)</li>
         <li><strong>Statistics:</strong> Cochran's <em>Q</em>, <em>I</em>², <em>H</em>², τ², 95% prediction interval (Higgins 2009)</li>
         <li><strong>Confidence intervals on heterogeneity:</strong> Profile-likelihood CIs for τ², <em>I</em>², <em>H</em>²</li>
@@ -1201,7 +1201,8 @@
       <ul>
         <li><strong>Linear</strong> (default) — standard single-column predictor</li>
         <li><strong>Quadratic (x²)</strong> — adds x² to the design matrix (quadratic curve)</li>
-        <li><strong>Cubic (x², x³)</strong> — adds x² and x³ (cubic curve)</li>
+        <li><strong>Cubic (x², x³)</strong> — adds x² and x³ (cubic curve). For quadratic and cubic terms, a
+        moderator far from 0 compared with its spread, such as a year, is centred first</li>
         <li><strong>RCS (3–5 knots)</strong> — restricted cubic spline; knots placed at
         Harrell's recommended percentiles (10/50/90 for 3 knots, etc.). Produces a smooth
         curve that is linear outside the outermost knots. The per-moderator Wald test covers
@@ -1340,10 +1341,10 @@
             <tr><td>Baujat plot</td><td>Heterogeneity contribution vs. overall influence; quadrant guides at the mean.</td></tr>
             <tr><td>Normal Q-Q plot</td><td>Normal probability plot of standardised residuals <em>z</em><sub>i</sub> = (<em>y</em><sub>i</sub> − μ̂) / √(<em>v</em><sub>i</sub> + τ²). Reference line through Q1/Q3. Orange points: |<em>z</em>| > 2.</td></tr>
             <tr><td>Radial (Galbraith) plot</td><td>Precision (1/seᵢ) vs. standardised effect (yᵢ/seᵢ). Solid line through origin with slope = FE pooled estimate; dashed ±2 band. Orange points: outliers (|yᵢ/seᵢ − θ·xᵢ| > 2). Right axis shows effect-size scale.</td></tr>
-            <tr><td>L'Abbé plot</td><td>Treatment vs. control event rate per study (binary outcomes: OR, RR, RD). Reference diagonal = no effect; dashed curve = pooled RE estimate.</td></tr>
-            <tr><td>Cumulative forest plot</td><td>Cumulative pooled estimate as studies are added in sequence. Paginated.</td></tr>
+            <tr><td>L'Abbé plot</td><td>Treatment vs. control event rate per study (binary outcomes: OR, RR, RD). Reference diagonal = no effect; solid curve = pooled estimate.</td></tr>
+            <tr><td>Cumulative forest plot</td><td>Cumulative pooled estimate as studies are added in sequence. Log axis for ratios. Paginated.</td></tr>
             <tr><td>Cumulative funnel plot</td><td>Funnel at each cumulative step; slider-controlled.</td></tr>
-            <tr><td>Orchard plot</td><td>Effect estimates as precision-sized dots with RE diamond and prediction interval.</td></tr>
+            <tr><td>Orchard plot</td><td>Effect estimates as precision-sized dots with RE diamond, CI and prediction interval; with subgroups, the estimate and CI of each group.</td></tr>
             <tr><td>Caterpillar plot</td><td>Studies sorted by effect size with 95% CIs; group colour-coding. Paginated.</td></tr>
             <tr><td>P-curve</td><td>Distribution of significant <em>p</em>-values with right-skew and flatness tests.</td></tr>
             <tr><td>P-uniform</td><td>Publication-bias-corrected effect size estimate.</td></tr>

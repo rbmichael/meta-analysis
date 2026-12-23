@@ -7,7 +7,7 @@
 // Rows are string[][] — renderers wrap cells in <td> or OOXML <w:r>.
 
 import { fmt, fmtCI_APA, fmtP_APA } from "../core/format.js";
-import { normalQuantile } from "../core/utils.js";
+import { normalQuantile, tCritical } from "../core/utils.js";
 import { Z_95 } from "../core/constants.js";
 import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
 import { studyWeights } from "../stats/binary.js";
@@ -49,6 +49,36 @@ export function convergenceBadge(convergence) {
 // ---------------------------------------------------------------------------
 
 export const MISSING_R_NOTE = "Some paired studies are missing correlation (r). Assumed r = 0.5 for computation.";
+
+export const BAYES_CLUSTER_NOTE = "Bayesian analysis does not incorporate cluster-robust adjustment.";
+
+const anyCluster = studies => studies.some(s => !s.filled && s.cluster?.trim());
+
+// Why there is no cluster-robust interval although clusters were entered; null if there is one, or no clusters
+export function clusterProblem(m, studies) {
+  if (!anyCluster(studies)) return null;
+  if (m.isMH || m.isPeto) return { severity: "info", text: "Cluster-robust SE is not available for M-H/Peto methods." };
+  return m.robustError ? { severity: "warn", text: `Cluster-robust SE: ${m.robustError}` } : null;
+}
+
+// How the groups were pooled, where it differs from the main analysis. Below the subgroup table and the orchard plot
+export const subgroupNotes = ({ subgroup, m, studies = [] }) => [
+  subgroup.kNoGroup > 0 && `${subgroup.kNoGroup} ${subgroup.kNoGroup === 1 ? "study" : "studies"} without a group not included.`,
+  anyCluster(studies) && "SEs within groups are not cluster-robust.",
+  (m?.isMH || m?.isPeto) && "Groups are pooled with inverse-variance (DL) weights.",
+].filter(Boolean).join(" ");
+export const orchardNote = ({ subgroup, m, studies, ciLevel = "95" }) => "Point size increases with precision (1/SE). " + (subgroup?.G > 1
+  ? `Diamond and band = estimate and ${ciLevel}% CI of each group, from the subgroup analysis; a group of one study has none.${sentence(subgroupNotes({ subgroup, m, studies }))}`
+  : `Diamond = pooled estimate; dark band = ${ciLevel}% CI${isFinite(m.predLow) && isFinite(m.predHigh) ? `; pale band = ${ciLevel}% prediction interval` : ""}.`);
+
+// Scale of an SD that is not back-transformed: " (log)", " (Fisher z scale)", …; "" if the effect is not transformed
+export const sdScaleNote = profile =>
+  profile.isLog ? " (log)" : profile.analysisScaleLabel ? ` (${profile.analysisScaleLabel})` : "";
+
+// Quadratic and cubic moderators that were centred, see polyCentre() in regression.js; "" if none
+const sentence = s => s ? " " + s : "";
+export const centredNote = centres => Object.entries(centres ?? {})
+  .map(([name, c]) => `${name} is centred at ${c}: its powers are of (${name} − ${c}), and the other coefficients describe a study at that value.`).join(" ");
 
 // Trim-and-fill setting and number of imputed studies
 const trimFillText = ({ useTF, tf, tfEstimator }) =>
@@ -98,7 +128,9 @@ export function summaryData(args) {
     ...(!isMHorPeto ? [[profile.label + " — Random Effects (RE)", `${fmt(RE_disp)}, SE = ${fmt(m.seRE)}, ${widthCiLabel} ${fmtCI_APA(ci.lb, ci.ub)}`]] : []),
     ...(isMHorPeto  ? [[widthCiLabel, `${fmtCI_APA(ci.lb, ci.ub)}  ·  SE = ${fmt(m.seFE)}`]] : []),
     ...(cles        ? [["CLES (RE)", `${fmt(cles.estimate)} [${fmt(cles.ci[0])}, ${fmt(cles.ci[1])}]`]] : []),
-    ...(RE_adj !== null ? [["RE (trim-and-fill adjusted)", fmt(RE_adj)]] : []),
+    ...(RE_adj !== null ? [["RE (trim-and-fill adjusted)",
+      `${fmt(RE_adj)}, SE = ${fmt(mAdjusted.seRE)}, ${widthCiLabel} ${fmtCI_APA(profile.transform(mAdjusted.ciLow), profile.transform(mAdjusted.ciHigh))}  ·  τ² = ${fmt(mAdjusted.tau2)}`
+      + (anyCluster(studies) ? "  ·  not cluster-robust" : "")]] : []),
     ...(!isMHorPeto ? [[`${ciLevel}% Prediction interval (PI)`, fmtCI_APA(pred.lb, pred.ub)]] : []),
     ...(!isMHorPeto ? [["τ²", `${m.tau2Boundary ? "0 (boundary)" : fmt(m.tau2)}, ${widthCiLabel} [${tauCI1}, ${tauCI2}]`]] : []),
     ["<em>I</em>²", `${fmt(m.I2)}%, ${widthCiLabel} [${fmt(m.I2CI?.[0])}%, ${fmt(m.I2CI?.[1])}%]`],
@@ -123,6 +155,7 @@ export function summaryData(args) {
     note,
     reRowIdx:    !isMHorPeto ? 1 : -1,
     convergence: convergenceBadge(m.convergence),
+    cluster:     clusterProblem(m, studies),
     missingR:    args.missingCorrelation ? { severity: "warn", text: MISSING_R_NOTE } : null,
   };
 }
@@ -138,16 +171,29 @@ export function pubBiasData(args) {
   const na  = v => isFinite(v) ? fmt(v) : "—";
   const naP = v => isFinite(v) ? fmtP_APA(v) : "NA";
 
-  const petEff = isFinite(fatpet?.intercept) ? fmt(profile.transform(fatpet.intercept)) : "—";
+  // "estimate, SE = …, 95% CI [lo, hi]" of a regression coefficient, with t critical values as on screen
+  const alpha = 1 - ciLevel / 100;
+  const withCI = (est, se, df, back = x => x) => {
+    if (!isFinite(est)) return "—";
+    if (!isFinite(se) || !(df > 0)) return fmt(back(est));
+    const half = tCritical(df, alpha) * se;
+    return `${fmt(back(est))}, SE = ${fmt(se)}, ${ciLevel}% CI ${fmtCI_APA(back(est - half), back(est + half))}`;
+  };
+  const effect = r => withCI(r?.intercept, r?.interceptSE, r?.df, profile.transform);
+  const robust = (name, r, se, p) => r?.clustersUsed
+    ? [[`${name}, cluster-robust (C = ${r.clustersUsed})`, `SE = ${fmt(r[se])}`, naP(r[p])]] : [];
 
   const rows = [
-    ["Egger’s test (intercept)",              na(egger?.intercept),   naP(egger?.p)],
+    ["Egger’s test (intercept)", withCI(egger?.intercept, egger?.se, egger?.df), naP(egger?.p)],
+    ...robust("Egger’s test", egger, "robustInterceptSE", "robustInterceptP"),
     ["Begg’s test (rank correlation τ)", na(begg?.tau),          naP(begg?.p)],
-    ["FAT — β₁ (bias)",             na(fatpet?.slope),      naP(fatpet?.slopeP)],
-    ["PET — effect at SE → 0",           petEff,                 naP(fatpet?.interceptP)],
+    ["FAT — β₁ (bias)", isFinite(fatpet?.slope) ? `${fmt(fatpet.slope)}, SE = ${fmt(fatpet.slopeSE)}` : "—", naP(fatpet?.slopeP)],
+    ...robust("FAT", fatpet, "robustSlopeSE", "robustSlopeP"),
+    ["PET — effect at SE → 0", effect(fatpet), naP(fatpet?.interceptP)],
+    ...robust("PET", fatpet, "robustInterceptSE", "robustInterceptP"),
     isFinite(petpeese?.peese?.intercept)
       ? [`PEESE — effect at vᵢ → 0${petpeese.usePeese ? " ✓" : ""}`,
-         fmt(profile.transform(petpeese.peese.intercept)),
+         effect(petpeese.peese),
          naP(petpeese.peese.interceptP)]
       : ["PEESE", "—", "NA"],
     ...([
@@ -162,12 +208,12 @@ export function pubBiasData(args) {
       : ["TES (test of excess significance)", "—", "NA"],
     waap && isFinite(waap.estimate)
       ? [`WAAP-WLS (k_adequate = ${waap.kAdequate} of ${waap.k}${waap.fallback ? "; fewer than 2, so all studies used" : ""})`,
-         `${fmt(profile.transform(waap.estimate))} [${fmt(profile.transform(waap.ci[0]))}, ${fmt(profile.transform(waap.ci[1]))}]`,
+         `${fmt(profile.transform(waap.estimate))}, SE = ${fmt(waap.se)}, ${ciLevel}% CI [${fmt(profile.transform(waap.ci[0]))}, ${fmt(profile.transform(waap.ci[1]))}]`,
          naP(waap.p)]
       : ["WAAP-WLS", "—", "NA"],
     hc && !hc.error
       ? ["Henmi-Copas CI",
-         `${fmt(profile.transform(hc.beta))} [${fmt(profile.transform(hc.ci[0]))}, ${fmt(profile.transform(hc.ci[1]))}]`,
+         `${fmt(profile.transform(hc.beta))}, SE = ${fmt(hc.se)}, ${ciLevel}% CI [${fmt(profile.transform(hc.ci[0]))}, ${fmt(profile.transform(hc.ci[1]))}]`,
          "—"]
       : ["Henmi-Copas CI", "—", "NA (k < 3)"],
     hc && !hc.error && isFinite(hc.tau2)
@@ -287,7 +333,7 @@ const SEL_WEIGHT_FN = {
 // rows holds full rows (one cell per header) followed by summary rows [label, value], where the
 // value spans the remaining columns.
 export function selModelData(args) {
-  const { sel, profile, selLabel } = args;
+  const { sel, profile, selLabel, ciLevel = "95" } = args;
   if (!sel || sel.error) return null;
   const fn    = SEL_WEIGHT_FN[sel.weightFn];        // undefined for the step function
   const isMLE = !sel.fixed;
@@ -298,7 +344,7 @@ export function selModelData(args) {
 
   const muAdj   = fmtDisp(sel.mu);
   const muUnadj = fmtDisp(sel.RE_unsel);
-  const [ciLo, ciHi] = sel.ci_mu.map(fmtDisp);      // always 95%, whatever level is chosen
+  const [ciLo, ciHi] = sel.ci_mu.map(fmtDisp);
 
   const headers = fn ? ["Quantity", "Value"] : ["<em>p</em>-value interval", "Selection weight ω", "Studies"];
   const rows = !fn
@@ -311,7 +357,7 @@ export function selModelData(args) {
       ? [["Shape <em>a</em>", est(sel.a, sel.se_a)], ["Shape <em>b</em>", est(sel.b, sel.se_b)]]
       : [["Selection parameter δ", est(sel.delta, sel.se_delta)]];
   rows.push(
-    ["Adjusted μ̂ [95% CI]", `${muAdj} [${ciLo}, ${ciHi}]  ·  unadjusted: ${muUnadj}`],
+    [`Adjusted μ̂ [${ciLevel}% CI]`, `${muAdj} [${ciLo}, ${ciHi}]  ·  unadjusted: ${muUnadj}`],
     ["Adjusted τ²", `${fmtV(sel.tau2)}  ·  unadjusted: ${fmtV(sel.tau2_unsel)}`],
   );
   if (isMLE && isFinite(sel.LRT)) rows.push(
@@ -422,7 +468,7 @@ export function subgroupData(args) {
     subtitle: `Subgroup Analysis Results (${profile.label})`,
     headers:  ["Group", "<em>k</em>", "Effect size", "SE", widthCiLabel, "τ²", "<em>I</em>² (%)"],
     rows,
-    note:     `CI = confidence interval. <em>Q</em>_total(${subgroup.k - 1}) = ${subgroup.Qtotal.toFixed(3)}  ·  <em>Q</em>_within(${subgroup.k - subgroup.G}) = ${subgroup.Qwithin.toFixed(3)}  ·  <em>Q</em>_between(${subgroup.df}) = ${subgroup.Qbetween.toFixed(3)}, <em>p</em> ${fmtP_APA(subgroup.p)}.`,
+    note:     `CI = confidence interval. <em>Q</em>_total(${subgroup.k - 1}) = ${subgroup.Qtotal.toFixed(3)}  ·  <em>Q</em>_within(${subgroup.k - subgroup.G}) = ${subgroup.Qwithin.toFixed(3)}  ·  <em>Q</em>_between(${subgroup.df}) = ${subgroup.Qbetween.toFixed(3)}, <em>p</em> ${fmtP_APA(subgroup.p)}.${sentence(subgroupNotes(args))}`,
     Qbetween: subgroup.Qbetween,
     df:       subgroup.df,
     p:        subgroup.p,
@@ -536,7 +582,7 @@ export function regressionData(args) {
   const coefNote = `β = unstandardised regression coefficient. SE = standard error. CI = confidence interval. `
     + `<em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${fmtP_APA(reg.QEp)}.`
     + (reg.p > 1 ? ` <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> ${fmtP_APA(reg.QMp)}.` : "")
-    + R2str + clusterNote;
+    + R2str + clusterNote + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres));
 
   const metaLine  = `k = ${reg.k}  ·  ${method}  ·  ${ciLabel}  ·  τ² = ${fmt(reg.tau2)}  ·  I² = ${fmt(reg.I2)}%`;
   const metaExtra = (reg.p > 1 && isFinite(reg.R2) ? ` · R² = ${fmt(reg.R2 * 100)}%` : "")
@@ -609,7 +655,7 @@ export function locationScaleData(ls, ciLevel = "95") {
   const QMlocStr = ls.p > 1 && isFinite(ls.QM_loc)
     ? ` <em>Q</em>M_loc ${QMlabel(ls.QM_locDf, ls.df_beta)} = ${fmt(ls.QM_loc)}, <em>p</em> ${fmtP_APA(ls.QM_locP)}.`
     : "";
-  const locNote = `β = location coefficient. <em>Q</em>E(${ls.QEdf}) = ${fmt(ls.QE)}, <em>p</em> ${fmtP_APA(ls.QEp)}.${QMlocStr}`;
+  const locNote = `β = location coefficient. <em>Q</em>E(${ls.QEdf}) = ${fmt(ls.QE)}, <em>p</em> ${fmtP_APA(ls.QEp)}.${QMlocStr}${sentence(centredNote(ls.locCentres))}`;
 
   // Scale coefficients (log τ²ᵢ = Zᵢγ)
   const scaleHeaders = ["Term", "γ", "SE", statLabel(ls.df_gamma), "<em>p</em>", widthCiLabel, "exp(γ)"];
@@ -624,7 +670,7 @@ export function locationScaleData(ls, ciLevel = "95") {
   const LRstr = ls.q > 1 && isFinite(ls.LRchi2)
     ? ` LR test (scale mods): χ²(${ls.LRdf}) = ${fmt(ls.LRchi2)}, <em>p</em> ${fmtP_APA(ls.LRp)}.`
     : "";
-  const scaleNote = `γ = scale coefficient (log τ²ᵢ = Zᵢγ). exp(γ₀) = τ² when all scale predictors = 0.${QMscaleStr}${LRstr}`;
+  const scaleNote = `γ = scale coefficient (log τ²ᵢ = Zᵢγ). exp(γ₀) = τ² when all scale predictors = 0.${QMscaleStr}${LRstr}${sentence(centredNote(ls.scaleCentres))}`;
 
   // Fitted values + study-specific τ²ᵢ
   let fitted = null;
@@ -855,7 +901,7 @@ export function bayesData(args) {
   const muDisp   = profile.transform(bayesResult.muMean);
   const muCIDisp = bayesResult.muCI.map(v => profile.transform(v));
   const reDisp   = isFinite(bayesReMean) ? profile.transform(bayesReMean) : NaN;
-  const muSDNote = profile.isTransformedScale ? " (log)" : "";
+  const muSDNote = sdScaleNote(profile);
   const priorLine = `Prior: μ ~ N(${bayesResult.mu0}, ${bayesResult.sigma_mu}²)  ·  τ ~ HalfNormal(${bayesResult.sigma_tau})  ·  k = ${bayesResult.k} studies`;
   const rows = [
     [`Posterior mean μ`,
@@ -868,6 +914,7 @@ export function bayesData(args) {
       ? [[`Bayes Factor BF₁₀ (H₁: μ≠0)`, _fmtBF(bayesResult.BF10)]] : []),
     ...(bayesResult.BF10 < 1 && isFinite(bayesResult.BF01)
       ? [[`BF₀₁ = 1/BF₁₀ (H₀: μ = 0)`, _fmtBF(bayesResult.BF01)]] : []),
+    ...(isFinite(bayesResult.logBF10) ? [["log(BF₁₀)", bayesResult.logBF10.toFixed(3)]] : []),
   ];
   return {
     priorLine,
@@ -875,7 +922,7 @@ export function bayesData(args) {
     tableName: `Bayesian Meta-Analysis Results (${profile.label})`,
     headers: ["Statistic", "Value"],
     rows,
-    note: `CrI = credible interval. Posterior mean μ on ${profile.label} scale. Frequentist RE shown for comparison only.`,
+    note: `CrI = credible interval. Posterior mean μ on ${profile.label} scale. Frequentist RE shown for comparison only.${anyCluster(args.studies ?? []) ? " " + BAYES_CLUSTER_NOTE : ""}`,
     muPriorNote: `Prior: μ ~ N(${bayesResult.mu0}, ${bayesResult.sigma_mu}²); τ ~ HalfNormal(${bayesResult.sigma_tau}). Vertical line = posterior mean; shaded region = ${widthCrLabel}.`,
     tauPriorNote: `Prior: τ ~ HalfNormal(${bayesResult.sigma_tau}).`,
     profileLabel: profile.label,

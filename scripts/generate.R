@@ -2125,10 +2125,10 @@ BENCH[["LS-C"]] <- list(beta=round(as.vector(res2$b),7), gamma=round(as.vector(r
   )
 }
 
-## SMD1-1, SMD1-2, SMD1H-1, SMD1H-2 — One-sample SMD (DL and REML)
+## SMD1-1, SMD1-2 — One-sample SMD (DL and REML)
 ## yi comes from metafor escalc("SMN"), the single-group standardized mean. metafor's own
-## "SMD1"/"SMD1H" are two-group measures, so they are not used here.
-## vi also comes from metafor: SMN for SMD1 and SMCC with vtype "LS2" for SMD1H. Only the part that depends on
+## "SMD1" is a two-group measure, so it is not used here.
+## vi also comes from SMN. Only the part that depends on
 ## the effect is multiplied by n/(n-1), because metafor has 2n where the app has 2(n-1), as in Hedges (1981), p. 117.
 ## AUDITED: 2(n-1) instead of metafor's 2n (2026-12-23); app is canonical (Hedges 1981); see docs/benchmark-data.md §"One-sample SMD"
 {
@@ -2138,11 +2138,8 @@ BENCH[["LS-C"]] <- list(beta=round(as.vector(res2$b),7), gamma=round(as.vector(r
   esc <- escalc("SMN", mi=m, sdi=sd, ni=n)
   yi  <- as.numeric(esc$yi)
   smn  <- function(m) as.numeric(escalc("SMN", mi=m, sdi=sd, ni=n)$vi)
-  ls2  <- function(m) as.numeric(escalc("SMCC", m1i=m, m2i=0*m, sd1i=sd, sd2i=0*m, ri=0*m, ni=n, vtype="LS2")$vi)
   vi1  <- smn(0*m) + (smn(m) - smn(0*m)) * n/(n - 1)
-  vi1h <- ls2(0*m) + (ls2(m) - ls2(0*m)) * n/(n - 1)
-  for (spec in list(list("SMD1-1", vi1, "DL"),   list("SMD1-2", vi1, "REML"),
-                    list("SMD1H-1", vi1h, "DL"), list("SMD1H-2", vi1h, "REML"))) {
+  for (spec in list(list("SMD1-1", vi1, "DL"), list("SMD1-2", vi1, "REML"))) {
     res <- rma(yi, spec[[2]], method=spec[[3]])
     cat("===", spec[[1]], "(", spec[[3]], ") ===\n")
     cat("yi:", round(yi, 6), "\n")

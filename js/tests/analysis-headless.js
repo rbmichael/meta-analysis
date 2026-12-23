@@ -111,12 +111,12 @@ function _runPubBiasBatch(studies, m, opts) {
   // Selection model — skip when meta-regression moderators are active
   let selResult = null;
   if (modSpec.length === 0 && scaleModSpec.length === 0) {
-    const selOpts = { sides: selSides, direction: selDirection };
+    const selOpts = { sides: selSides, direction: selDirection, alpha };
     if (selModeVal === "sensitivity") {
       const p = selPreset === "custom"
         ? { cuts: selCuts, sides: selSides, omega: selWeights }
         : SELECTION_PRESETS[selPreset];
-      selResult = veveaHedges(studies, p.cuts, p.sides, p.omega, selDirection);
+      selResult = veveaHedges(studies, p.cuts, p.sides, p.omega, selDirection, alpha);
     } else if (selWeightFn === "halfnorm") {
       selResult = halfNormalSelModel(studies, selOpts);
     } else if (selWeightFn === "power") {
@@ -126,7 +126,7 @@ function _runPubBiasBatch(studies, m, opts) {
     } else if (selWeightFn === "beta") {
       selResult = betaSelModel(studies, selOpts);
     } else {
-      selResult = veveaHedges(studies, selCuts, selSides, null, selDirection);
+      selResult = veveaHedges(studies, selCuts, selSides, null, selDirection, alpha);
     }
   }
 
@@ -271,7 +271,7 @@ export function buildReportArgs(r, settings = {}) {
           rveRho, rveMode, threeLevelMethod,
           fsnTrivial, fsnDirection, useTF, tfEstimator, cumulativeOrder } = opts;
 
-  const SMD_TYPES = new Set(["SMD", "SMDH", "SMD_paired", "SMD1", "SMD1H", "SMCC"]);
+  const SMD_TYPES = new Set(["SMD", "SMDH", "SMD_paired", "SMD1", "SMCC"]);
   const cles = SMD_TYPES.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
 
 

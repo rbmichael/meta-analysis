@@ -6,6 +6,36 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Removed
+- **SMD1H**, the second one-sample SMD. It was the same effect as SMD1 with a less accurate variance: 8% too small for n = 20, against 1% for SMD1, at an
+  effect of 0.5. Use SMD1.
+
+### Changed
+- **Orchard plot with groups:** each group now shows its own estimate and confidence interval, from the subgroup analysis. Before, every group showed the
+  overall estimate and prediction interval in its own colour. Imputed studies, and studies without a group, have their own row.
+- **Cumulative forest plot:** log axis for ratios, as in the other plots.
+- **L'Abbé plot:** the curve of the pooled estimate is solid, so that it differs from the diagonal in black and white.
+- **Word tables:** columns are as wide as their content needs, so names, numbers and intervals are no longer broken where they fit. Tables with many
+  columns have a smaller font.
+
+### Fixed
+- **Labels over other things:** the legend, the estimate and the names of the lines are now above the plot in the Baujat, L'Abbé and posterior plots.
+- **Orchard plot in reports:** the note said that points are scaled by random-effects weight; it is by precision (1/SE). It also described the bands wrongly.
+- **Subgroup table in reports:** the notes on screen were missing (studies without a group, SEs that are not cluster-robust, weights with
+  Mantel-Haenszel or Peto).
+- **Meta-regression with a moderator on a large scale**, such as a sample size: with a quadratic term the test of moderators (QM) was missing, and a
+  cubic term or a spline was refused as "perfectly collinear". The permutation test had the same problem. Other results are the same.
+- **Quadratic and cubic terms of a year** were refused as "perfectly collinear". A moderator whose mean is more than 50 SDs from 0 is now centred before
+  its powers are taken. The value is given below the table. This also applies to the location-scale model.
+- **Selection models:** the confidence interval was always 95%. It now follows the chosen level.
+- **Bayesian section:** the SD of μ was labelled "(log)" for all transformed effect types. It now names the scale, such as "Fisher z scale".
+- **Reports left out some of what the screen shows.** Added: the SE, interval and τ² of the trim-and-fill adjusted estimate; SEs and intervals of the
+  Egger, PET, PEESE, WAAP-WLS and Henmi-Copas results; their cluster-robust *p*-values; log(BF₁₀); and the message why there is no cluster-robust interval.
+
+---
+
 ## [1.4.0] — 2026-12-23
 
 **Results change for the analyses below. Re-run them if you used them:**

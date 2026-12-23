@@ -66,29 +66,24 @@ SMDH and SMD agree closely and SMD is more widely understood.</p>`,
 
       {
         id: "guide-smd1",
-        title: "Standardised Mean Difference — one sample (SMD1 / SMD1H)",
+        title: "Standardised Mean Difference — one sample (SMD1)",
         body: `<p>A one-sample standardised effect: a single group's mean compared to a
 known reference value (e.g. a population norm or test threshold), divided
 by the group's standard deviation, with Hedges' small-sample correction
-applied. SMD1 and SMD1H give the same effect, but SMD1H has a smaller
-variance.</p>
-<p><strong>Formula (both types):</strong><br>
+applied.</p>
+<p><strong>Formula:</strong><br>
 <code>d = (m − ref) / sd</code>&ensp;(raw one-sample Cohen's d)<br>
 <code>df = n − 1</code><br>
 <code>J = Γ(df/2) / (√(df/2) · Γ((df − 1)/2))</code>&ensp;(Hedges' exact small-sample correction, about 1 − 3 / (4·df − 1))<br>
 <code>yi = d · J</code>&ensp;(bias-corrected effect)</p>
 <p><strong>Variance:</strong><br>
-SMD1:&ensp;<code>vi = 1/n + yi² / (2·df)</code>&ensp;(Hedges, 1981)<br>
-SMD1H:&ensp;<code>vi = J² · (1/n + d² / (2·df))</code>&ensp;(the same, scaled by J²)</p>
-<p><strong>Which one:</strong> SMD1. Both variances are approximations that are
-too small in small studies, but SMD1 is closer to the exact variance at every
-<em>n</em>. For a true effect of 0.5 it is on average 4% too small at
-<em>n</em> = 10 and 1% at <em>n</em> = 20; SMD1H is 17% and 8% too small. For
-large <em>n</em> they are the same. The H does not stand for unequal variances
-here, as there is only one group. The default reference value is 0.</p>
+<code>vi = 1/n + yi² / (2·df)</code>&ensp;(Hedges, 1981)</p>
+<p>This is an approximation that is slightly too small in small studies. For a
+true effect of 0.5 it is on average 4% too small at <em>n</em> = 10 and 1% at
+<em>n</em> = 20. The default reference value is 0.</p>
 <p><strong>In metafor:</strong> the nearest measure is <code>SMN</code>, with
-2<em>n</em> in place of 2·df in the variance. metafor's <code>SMD1</code> and
-<code>SMD1H</code> are measures for two groups.</p>
+2<em>n</em> in place of 2·df in the variance. metafor's own <code>SMD1</code> is
+a measure for two groups.</p>
 <p><strong>When to use:</strong> A single-group study is compared to an
 external norm or known standard (e.g. checking whether a clinical sample
 deviates from a healthy-population mean). No control group is available.</p>
@@ -886,7 +881,7 @@ and upper limits of the RE confidence interval for d:</p>
 
 <h4>Applicability</h4>
 <p>Shown for standardised mean difference types: SMD, SMDH, SMD_paired,
-SMD1, SMD1H, and SMCC. Not shown for mean differences (MD), correlations,
+SMD1, and SMCC. Not shown for mean differences (MD), correlations,
 or ratio-scale effects. The formula assumes normality and equal within-group
 variances; these assumptions are inherited from the parent SMD effect size.</p>
 <p>Verified against R (<code>pnorm(RE / sqrt(2))</code>) to ≤ 0.001.</p>`,
@@ -2006,7 +2001,8 @@ metafor's <code>type="halfnorm"</code>.</p>
   significant p-values matter little.</li>
 </ul>
 <p><strong>Inference:</strong> a likelihood ratio test (LRT) against the
-unweighted RE model (H₀: δ = 0) with χ²(1). The 95% CI for μ̂ is ±1.96 × SE.</p>
+unweighted RE model (H₀: δ = 0) with χ²(1). The CI for μ̂ is ±z × SE, with z for
+the chosen level (1.96 at 95%).</p>
 <p><strong>If δ̂ = 0</strong>, the data show no selection of this kind and μ̂ equals
 the unadjusted estimate. Its CI is wider, because δ is still uncertain.</p>
 <p><strong>With few studies</strong> the likelihood can have several maxima. The app
@@ -2349,6 +2345,15 @@ Select <em>Poly ²</em> or <em>Poly ³</em> from the transform menu when adding
 the moderator. These are equivalent to metafor's <code>I(x^2)</code> syntax.
 Because raw polynomial columns are correlated, VIF typically exceeds 5; this is
 expected and does not affect estimates.</p>
+<p><strong>Centring.</strong> A moderator whose values are far from 0 compared
+with their spread, such as a publication year, is centred before its powers are
+taken: x becomes x − c, with c close to the mean. This is done when the mean is
+more than 50 SDs from 0, and the value of c is given below the table. The fitted
+curve, Q<sub>M</sub>, τ² and the highest power do not change. The intercept and
+the lower powers then describe a study at c instead of at 0 (the year 0).
+Without centring the columns are almost collinear, and metafor refuses such a
+model. To get the same coefficients there, use <code>I(x − c)</code> and
+<code>I((x − c)^2)</code>.</p>
 
 <p><strong>Restricted cubic splines (RCS)</strong><br>
 RCS, also called natural splines, are piecewise cubic polynomials that are:
@@ -2940,9 +2945,9 @@ bubble with:</p>
 </ul>
 <p>Two reference lines are drawn:</p>
 <ul>
-  <li>The <strong>solid diagonal</strong> y = x marks the line of no treatment effect
+  <li>The <strong>dashed diagonal</strong> y = x marks the line of no treatment effect
   (equal event rates in both groups).</li>
-  <li>The <strong>dashed curve</strong> shows the pooled random-effects estimate:
+  <li>The <strong>solid curve</strong> shows the pooled random-effects estimate:
   for OR the isoOR curve y = (OR·x)/(1 − x + OR·x); for RR the line y = RR·x;
   for RD the shift y = x + RD.</li>
 </ul>
@@ -3047,9 +3052,14 @@ contour-enhanced modes; contour-enhanced shades regions by significance level
 beeswarm distribution, scaled by precision. Provides a richer visual sense
 of the distribution of effect sizes than the standard forest plot,
 especially for large k.</p>
-<p>The central point and horizontal bar show the pooled estimate and its
-confidence interval. Study points are jittered vertically to avoid overlap,
-sized by weight.</p>`,
+<p>The diamond and the dark band show the pooled estimate and its confidence
+interval, the pale band the prediction interval. Study points are spread
+vertically to avoid overlap, and are larger for a smaller SE.</p>
+<p>With groups, each group has its own row, with its own estimate and
+confidence interval from the subgroup analysis, and there is no prediction
+interval. A group of one study has no estimate. Studies without a group and
+studies imputed by trim-and-fill are in rows of their own, as they are not in
+the estimate of any group.</p>`,
         citations: [
           "Nakagawa, S., Lagisz, M., O'Dea, R. E., Rutkowska, J., Yang, Y., Noble, D. W. A., & Senior, A. M. (2021). The orchard plot: Cultivating a forest plot for use in ecology, evolution, and beyond. <em>Research Synthesis Methods, 12</em>(1), 4–12.",
         ],
@@ -3078,6 +3088,7 @@ precision evolved over time, and for detecting whether the evidence base
 had already converged before the most recent studies were conducted.</p>
 <p>Available ordering options: input order, most/least precise first,
 effect ascending/descending.</p>
+<p>For ratios (OR, RR, HR) the forest plot has a log axis, as the other plots.</p>
 <p>A <strong>cumulative funnel plot</strong> is also generated, showing the
 funnel at each cumulative step. A slider controls which step is displayed,
 making it possible to observe how the funnel shape and any apparent asymmetry
@@ -3475,7 +3486,6 @@ export const HELP_TO_GUIDE = {
   "effect.SMD":       "guide-smd",
   "effect.SMDH":      "guide-smdh",
   "effect.SMD1":      "guide-smd1",
-  "effect.SMD1H":     "guide-smd1",
   "effect.MD":        "guide-md",
   "effect.MD_paired": "guide-md-paired",
   "effect.SMD_paired":"guide-smd-paired",

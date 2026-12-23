@@ -82,7 +82,6 @@ effect_default_inputs <- c(
   SMD_paired= "paired_data.csv",
   SMCC      = "paired_data.csv",
   SMD1      = "singlegroup_data.csv",
-  SMD1H     = "singlegroup_data.csv",
   MN        = "singlegroup_data.csv",
   MNLN      = "singlegroup_data.csv",
   PR        = "proportion_data.csv",
@@ -274,15 +273,6 @@ effect_configs <- list(
     esc_args = function(d) {
       ref <- if ("ref" %in% names(d)) d$ref else rep(0, nrow(d))
       list(mi = d$m - ref, sdi = d$sd, ni = d$n)
-    }
-  ),
-  SMD1H = list(
-    measure  = "SMCC",   # with SD of the changes = sd; metafor's own "SMD1H" is a two-group measure
-    label    = "Standardized Mean Difference — one sample, variance × J² (SMD1H)",
-    cols     = c("m", "sd", "n"),
-    esc_args = function(d) {
-      ref <- if ("ref" %in% names(d)) d$ref else rep(0, nrow(d))
-      list(m1i = d$m, m2i = ref, sd1i = d$sd, sd2i = 0 * d$sd, ri = 0 * d$sd, ni = d$n, vtype = "LS2")
     }
   ),
   MN = list(
@@ -1115,15 +1105,10 @@ if (effect_arg %in% c("SMD_paired", "SMCC")) {
   lp("")
   div_n <- div_n + 1L
 }
-if (effect_arg %in% c("SMD1", "SMD1H")) {
+if (effect_arg == "SMD1") {
   lp(div_n, ". vi FORMULA DIFFERENCE (2n in metafor, 2(n-1) in the app)")
-  if (effect_arg == "SMD1") {
-    lp("   metafor SMN:  vi = 1/n + g²/(2n)")
-    lp("   App SMD1:     vi = 1/n + g²/(2(n-1))")
-  } else {
-    lp("   metafor SMCC, vtype LS2:  vi = J²·(1/n + d²/(2n))")
-    lp("   App SMD1H:                vi = J²·(1/n + d²/(2(n-1)))")
-  }
+  lp("   metafor SMN:  vi = 1/n + g²/(2n)")
+  lp("   App SMD1:     vi = 1/n + g²/(2(n-1))")
   lp("   The app has the degrees of freedom there, as in Hedges (1981), p. 117.")
   lp("   vi differs by less than 1/(n-1) in relative size. yi is the same.")
   lp("")

@@ -35,7 +35,7 @@ Known formula divergences between the app and metafor are documented in each scr
 
 | Script | Features validated | Default dataset |
 |--------|-------------------|-----------------|
-| `scripts/compare.R` | 39 effect types; τ² estimators (REML/DL/ML/HE/PM/SJ/HS/EB/GENQ/PMM/GENQM); CI methods (normal/KH/t/PL); MH and Peto fixed-effects | effect-dependent (see table below) |
+| `scripts/compare.R` | 42 effect types; τ² estimators (REML/DL/ML/HE/PM/SJ/HS/EB/GENQ/PMM/GENQM); CI methods (normal/KH/t/PL); MH and Peto fixed-effects | effect-dependent (see table below) |
 | `scripts/compare_mv.R` | Multivariate MA (CS/Diag/UN); REML/ML; ρ ∈ {0.1, 0.5, 0.9} | `data/mv_berkey98.csv` |
 | `scripts/compare_regression.R` | Meta-regression; subgroup with Q_between; location-scale; permutation test | `data/regression_data.csv` |
 | `scripts/compare_robust.R` | RVE / cluster-robust SE (CR1); three-level rma.mv | `data/cluster_data.csv` |
@@ -50,7 +50,7 @@ Known formula divergences between the app and metafor are documented in each scr
 | Ratio / variability | `ROM`, `CVR`, `VR` |
 | Binary (2×2) | `OR`, `RR`, `RD`, `AS`, `YUQ`, `YUY`, `PHI`, `RTET` |
 | Correlation | `COR`, `UCOR`, `ZCOR`, `PCOR`, `ZPCOR`, `R2`, `ZR2` |
-| Paired / single-group | `MD_paired`, `SMD_paired`, `SMCC`, `SMD1`, `SMD1H`, `MN`, `MNLN` |
+| Paired / single-group | `MD_paired`, `SMD_paired`, `SMCC`, `SMD1`, `MN`, `MNLN` |
 | Proportion | `PR`, `PLN`, `PLO`, `PAS`, `PFT` |
 | Reliability (Cronbach's α) | `ARAW`, `ABT`, `AHW` |
 | Rates | `IR`, `IRR`, `IRD`, `IRSD` |

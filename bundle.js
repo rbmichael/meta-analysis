@@ -529,13 +529,13 @@ var App = (() => {
   }
   function matInverse(A) {
     const p = A.length;
+    const d = unitDiagonal(A);
     const M = A.map((row, i) => {
-      const aug = row.slice();
+      const aug = row.map((v, j) => v * d[i] * d[j]);
       for (let j = 0; j < p; j++) aug.push(i === j ? 1 : 0);
       return aug;
     });
-    const matScale = A.reduce((m, row) => Math.max(m, ...row.map(Math.abs)), 0);
-    const singTol = 1e-14 * Math.max(1, matScale);
+    const singTol = 1e-14 * M.reduce((m, row) => Math.max(m, ...row.slice(0, p).map(Math.abs)), 0);
     for (let col = 0; col < p; col++) {
       let pivotRow = col;
       for (let row = col + 1; row < p; row++) {
@@ -543,7 +543,7 @@ var App = (() => {
       }
       [M[col], M[pivotRow]] = [M[pivotRow], M[col]];
       const pivot = M[col][col];
-      if (Math.abs(pivot) < singTol) return null;
+      if (Math.abs(pivot) <= singTol) return null;
       for (let j = col; j < 2 * p; j++) M[col][j] /= pivot;
       for (let row = 0; row < p; row++) {
         if (row === col) continue;
@@ -552,7 +552,7 @@ var App = (() => {
         for (let j = col; j < 2 * p; j++) M[row][j] -= f * M[col][j];
       }
     }
-    return M.map((row) => row.slice(p));
+    return M.map((row, i) => row.slice(p).map((v, j) => v * d[i] * d[j]));
   }
   function numericalHessian(f, x, fval, h) {
     const n = x.length;
@@ -670,8 +670,9 @@ var App = (() => {
   }
   function logDet(A) {
     const n = A.length;
-    const M = A.map((row) => row.slice());
-    let logd = 0;
+    const d = unitDiagonal(A);
+    const M = A.map((row, i) => row.map((v, j) => v * d[i] * d[j]));
+    let logd = -2 * d.reduce((s, v) => s + Math.log(v), 0);
     for (let i = 0; i < n; i++) {
       let maxVal = Math.abs(M[i][i]), maxRow = i;
       for (let k = i + 1; k < n; k++) {
@@ -721,8 +722,10 @@ var App = (() => {
     }
     return M.map((r, i) => r[i]).sort((a, b) => b - a);
   }
+  var unitDiagonal;
   var init_linalg = __esm({
     "js/core/linalg.js"() {
+      unitDiagonal = (A) => A.every((row, i) => row[i] > 0 && isFinite(row[i])) ? A.map((row, i) => 1 / Math.sqrt(row[i])) : A.map(() => 1);
     }
   });
 
@@ -2685,24 +2688,20 @@ var App = (() => {
           ]
         },
         // ------------------------------------------------------------------ //
-        // SMD1 / SMD1H — One-sample standardized mean difference
+        // SMD1 — One-sample standardized mean difference
         //
         // Inputs: m (sample mean), sd (standard deviation), n (sample size),
         //         ref (reference value; default 0 when omitted or non-finite).
         //
-        // Both types share the same point estimate:
         //   d  = (m − ref) / sd          (raw Cohen's d, one-sample)
         //   df = n − 1
         //   J  = Γ(df/2) / (√(df/2)·Γ((df−1)/2))  exact Hedges' bias correction (hedgesJ)
         //   yi = d · J                   (bias-corrected one-sample SMD)
         //
-        // Variance differs:
-        //   SMD1:  vi = 1/n + yi²/(2·df)            Hedges (1981), p. 117: 1/ñ + δ²/(2m), with ñ = n and m = df
-        //   SMD1H: vi = J² · (1/n + d²/(2·df))      the same, also scaled by J² (as metafor's vtype "LS2")
+        //   vi = 1/n + yi²/(2·df)        Hedges (1981), p. 117: 1/ñ + δ²/(2m), with ñ = n and m = df
         //
-        // Both are below the exact variance (noncentral t), and SMD1H always more so: at n = 20 and δ = 0.5,
-        // 1.4% and 8.1% on average. SMD1H has nothing to do with unequal variances: there is one group.
-        // metafor's nearest measure is escalc("SMN"), with 2n in place of 2·df. Its "SMD1" and "SMD1H" are for
+        // This is slightly below the exact variance (noncentral t): 1.4% on average at n = 20 and δ = 0.5.
+        // metafor's nearest measure is escalc("SMN"), with 2n in place of 2·df. Its "SMD1" is for
         // two groups. See docs/benchmark-data.md, "One-sample SMD".
         "SMD1": {
           label: "Standardized Mean Difference \u2014 one sample (SMD1)",
@@ -2730,46 +2729,6 @@ var App = (() => {
             const w = [];
             if (isFinite(s.n) && s.n < 10)
               w.push(`\u26A0\uFE0F ${label}: small sample size (n < 10) \u2014 the variance is approximate and usually too small`);
-            return w;
-          },
-          exampleData: [
-            ["Study 1", 2, 1, 30, 0, "A"],
-            ["Study 2", 1, 1.5, 25, 0, "A"],
-            ["Study 3", 3.5, 1.2, 40, 0, "B"],
-            ["Study 4", 1.5, 2, 35, 0, "B"],
-            ["Study 5", 4, 1, 20, 0, ""]
-          ]
-        },
-        // ------------------------------------------------------------------ //
-        "SMD1H": {
-          label: "Standardized Mean Difference \u2014 one sample, variance \xD7 J\xB2 (SMD1H)",
-          group: "Continuous (single group)",
-          inputs: ["m", "sd", "n", "ref"],
-          compute(s) {
-            const { m, sd, n } = s;
-            const ref = isFinite(s.ref) ? s.ref : 0;
-            const d = (m - ref) / sd;
-            const df = n - 1;
-            const J = hedgesJ(df);
-            const yi2 = d * J;
-            const vi_d = 1 / n + d * d / (2 * df);
-            const vi = clampVi(J * J * vi_d);
-            return { yi: yi2, vi };
-          },
-          transform: (x) => x,
-          validate(s) {
-            const errors = {};
-            if (!isFinite(s.m)) errors.m = "m must be numeric";
-            if (!isFinite(s.sd) || s.sd <= 0) errors.sd = "sd must be > 0";
-            if (!isFinite(s.n) || s.n < 2) errors.n = "n must be \u2265 2";
-            return { valid: Object.keys(errors).length === 0, errors };
-          },
-          softWarnings(s, label) {
-            const w = [];
-            if (isFinite(s.n) && s.n < 10)
-              w.push(`\u26A0\uFE0F ${label}: small sample size (n < 10) \u2014 the variance is approximate and usually too small`);
-            if (isFinite(s.n) && s.n >= 100)
-              w.push(`\u26A0\uFE0F ${label}: large n \u2014 SMD1 and SMD1H variance differ negligibly; SMD1 is conventional`);
             return w;
           },
           exampleData: [
@@ -3705,15 +3664,15 @@ var App = (() => {
       return Number.isFinite(nll) ? nll : Infinity;
     };
   }
-  function continuousSelModel(studies, weightFn, { sides = 1, direction = "positive" } = {}) {
-    return fitInDirection(studies, sides, direction, (d) => fitContinuousPositive(d, sides, weightFn));
+  function continuousSelModel(studies, weightFn, { sides = 1, direction = "positive", alpha = 0.05 } = {}) {
+    return fitInDirection(studies, sides, direction, (d) => fitContinuousPositive(d, sides, weightFn, alpha));
   }
-  function fitContinuousPositive(studies, sides, weightFn) {
+  function fitContinuousPositive(studies, sides, weightFn, alpha) {
     const valid = validStudies(studies);
     const k = valid.length;
     if (k < 4) return { error: "insufficient_k", k, minK: 4, weightFn };
     const yi2 = valid.map((s) => s.yi), vi = valid.map((s) => s.vi);
-    const mUnsel = meta(valid, "ML");
+    const mUnsel = meta(valid, "ML", "normal", alpha);
     const logLikUnsel = logLik(valid, mUnsel.RE, mUnsel.tau2);
     const nll = continuousNLL(yi2, vi, sides, weightFn);
     const model = CONTINUOUS_MODELS[weightFn];
@@ -3773,7 +3732,7 @@ var App = (() => {
       se_mu,
       zval_mu,
       pval_mu: 2 * normalSF(Math.abs(zval_mu)),
-      ci_mu: [mu - Z_95 * se_mu, mu + Z_95 * se_mu],
+      ci_mu: waldCI(mu, se_mu, alpha),
       tau2,
       se_tau2: tau2 * se2[1],
       ...isBeta ? { a: shapes[0], se_a: se2[2], b: shapes[1], se_b: se2[3] } : { delta: shapes[0], se_delta: se2[2] },
@@ -3800,7 +3759,7 @@ var App = (() => {
       weightFn
     };
   }
-  function veveaHedges(studies, cuts = SEL_CUTS_ONE_SIDED, sides = 1, fixedOmega = null, direction = "positive") {
+  function veveaHedges(studies, cuts = SEL_CUTS_ONE_SIDED, sides = 1, fixedOmega = null, direction = "positive", ciAlpha = 0.05) {
     const message = selectionInputError(cuts, fixedOmega);
     if (message) {
       const K = cuts.length, nan = () => new Array(K).fill(NaN);
@@ -3818,17 +3777,18 @@ var App = (() => {
         converged: false
       };
     }
-    return fitInDirection(studies, sides, direction, (d) => _veveaHedgesScaled(d, cuts, sides, fixedOmega));
+    return fitInDirection(studies, sides, direction, (d) => _veveaHedgesScaled(d, cuts, sides, fixedOmega, ciAlpha));
   }
-  function _veveaHedgesScaled(studies, cuts, sides, fixedOmega) {
+  function _veveaHedgesScaled(studies, cuts, sides, fixedOmega, ciAlpha) {
     const valid = validStudies(studies);
     const u = Math.sqrt(median(valid.map((s) => s.vi)));
-    if (!(u > 0)) return _veveaHedgesPositive(valid, cuts, sides, fixedOmega);
+    if (!(u > 0)) return _veveaHedgesPositive(valid, cuts, sides, fixedOmega, ciAlpha);
     const r = _veveaHedgesPositive(
       valid.map((s) => ({ yi: s.yi / u, vi: s.vi / (u * u), se: Math.sqrt(s.vi) / u, w: u * u / s.vi })),
       cuts,
       sides,
-      fixedOmega
+      fixedOmega,
+      ciAlpha
     );
     for (const key of ["mu", "se_mu", "RE_unsel", "ciLow_unsel", "ciHigh_unsel"]) if (key in r) r[key] *= u;
     for (const key of ["tau2", "se_tau2", "tau2_unsel"]) if (key in r) r[key] *= u * u;
@@ -3846,7 +3806,7 @@ var App = (() => {
     if (!omega.every((w) => w > 0 && isFinite(w))) return "Weights must be numbers greater than 0.";
     return null;
   }
-  function _veveaHedgesPositive(studies, cuts, sides, fixedOmega) {
+  function _veveaHedgesPositive(studies, cuts, sides, fixedOmega, ciAlpha) {
     const valid = validStudies(studies);
     const k = valid.length;
     const K = cuts.length;
@@ -3870,7 +3830,7 @@ var App = (() => {
     }
     const yi2 = valid.map((s) => s.yi);
     const vi = valid.map((s) => s.vi);
-    const mUnsel = meta(valid, "ML");
+    const mUnsel = meta(valid, "ML", "normal", ciAlpha);
     const logLikUnsel = logLik(valid, mUnsel.RE, mUnsel.tau2);
     function standardErrors(x, nll) {
       const minV = Math.min(...vi), tau22 = Math.exp(x[1]);
@@ -3915,7 +3875,7 @@ var App = (() => {
       const se_alpha2 = new Array(K).fill(NaN);
       const zval_mu2 = mu2 / se_mu2;
       const pval_mu2 = 2 * (1 - normalCDF(Math.abs(zval_mu2)));
-      const ci_mu2 = [mu2 - Z_95 * se_mu2, mu2 + Z_95 * se_mu2];
+      const ci_mu2 = waldCI(mu2, se_mu2, ciAlpha);
       const _log2pi_f = Math.log(2 * Math.PI);
       return {
         mu: mu2,
@@ -4033,7 +3993,7 @@ var App = (() => {
     const se_omega = omega.map((w, j) => j === 0 ? NaN : isFinite(se_alpha[j]) ? w * se_alpha[j] : NaN);
     const zval_mu = mu / se_mu;
     const pval_mu = 2 * (1 - normalCDF(Math.abs(zval_mu)));
-    const ci_mu = [mu - Z_95 * se_mu, mu + Z_95 * se_mu];
+    const ci_mu = waldCI(mu, se_mu, ciAlpha);
     const lrt_stat = 2 * (logLikSel - logLikUnsel);
     const lrt_df = nFree;
     const lrt_p = lrt_df > 0 && lrt_stat > 0 ? 1 - chiSquareCDF(lrt_stat, lrt_df) : lrt_stat <= 0 ? 1 : NaN;
@@ -4086,7 +4046,7 @@ var App = (() => {
       fixed: false
     };
   }
-  var TINY, clampP, powerAtP, POWER_33, NCP_33, HALF_33, Z_CRIT, tail, normalArea, SEL_CUTS_ONE_SIDED, VW_CUTS_ONE, VW_CUTS_TWO, SELECTION_PRESETS, SEL_SHAPE_MAX, DELTA_STARTS, CONTINUOUS_MODELS, halfNormalSelModel, negexpSelModel, powerSelModel, betaSelModel;
+  var TINY, clampP, powerAtP, POWER_33, NCP_33, HALF_33, Z_CRIT, tail, normalArea, SEL_CUTS_ONE_SIDED, VW_CUTS_ONE, VW_CUTS_TWO, SELECTION_PRESETS, SEL_SHAPE_MAX, DELTA_STARTS, CONTINUOUS_MODELS, waldCI, halfNormalSelModel, negexpSelModel, powerSelModel, betaSelModel;
   var init_selection = __esm({
     "js/stats/selection.js"() {
       init_analysis();
@@ -4146,6 +4106,10 @@ var App = (() => {
           logW: ([a, b], q, j) => (a - 1) * q.lp[j] + (b - 1) * q.lq[j],
           starts: [0.05, 0.4, 1, 2, 6].flatMap((a) => [0.05, 0.4, 1, 2, 6].map((b) => [a, b])).map((s) => s.map(Math.log))
         }
+      };
+      waldCI = (est, se2, alpha) => {
+        const half = normalQuantile(1 - alpha / 2) * se2;
+        return [est - half, est + half];
       };
       halfNormalSelModel = (studies, opts) => continuousSelModel(studies, "halfnorm", opts);
       negexpSelModel = (studies, opts) => continuousSelModel(studies, "negexp", opts);
@@ -4294,6 +4258,13 @@ var App = (() => {
     }
     return result;
   }
+  function polyCentre(xVals) {
+    const x = xVals.filter(isFinite);
+    const mean2 = x.reduce((s, v) => s + v, 0) / x.length;
+    const sd = Math.sqrt(x.reduce((s, v) => s + (v - mean2) ** 2, 0) / (x.length - 1));
+    if (!(sd > 0) || Math.abs(mean2) <= POLY_CENTRE_SDS * sd) return 0;
+    return +mean2.toFixed(Math.min(100, Math.max(0, Math.ceil(2 - Math.log10(sd)))));
+  }
   function buildDesignMatrix(studies, moderators2 = [], interactions2 = []) {
     const k = studies.length;
     const columns = [Array(k).fill(1)];
@@ -4301,6 +4272,7 @@ var App = (() => {
     const refLevels = {};
     const modColMap = {};
     const modKnots = {};
+    const modCentres = {};
     let nextColIdx = 1;
     for (const { key, type, transform = "linear" } of moderators2) {
       const raw = studies.map((s) => modValue(s, key));
@@ -4318,7 +4290,14 @@ var App = (() => {
           modColMap[key].push(nextColIdx++);
         }
       } else {
-        const xVals = raw.map((v) => +v);
+        let xVals = raw.map((v) => +v);
+        if (transform.startsWith("poly")) {
+          const centre = polyCentre(xVals);
+          if (centre !== 0) {
+            modCentres[key] = centre;
+            xVals = xVals.map((v) => v - centre);
+          }
+        }
         if (transform === "poly2") {
           columns.push(xVals);
           columns.push(xVals.map((v) => v * v));
@@ -4369,7 +4348,7 @@ var App = (() => {
     const p = columns.length;
     const X2 = Array.from({ length: k }, (_, i) => columns.map((col) => col[i]));
     const validMask = X2.map((row) => row.every(isFinite));
-    return { X: X2, colNames, refLevels, modColMap, modKnots, validMask, k, p };
+    return { X: X2, colNames, refLevels, modColMap, modKnots, modCentres, validMask, k, p };
   }
   function dot(a, b) {
     return a.reduce((acc, v, i) => acc + v * b[i], 0);
@@ -4438,7 +4417,7 @@ var App = (() => {
     const { alpha = 0.05, interactions: interactions2 = [] } = opts;
     const valid = validStudies(studies);
     const k = valid.length;
-    const { X: X2, colNames, modColMap, modKnots, validMask, p } = buildDesignMatrix(valid, moderators2, interactions2);
+    const { X: X2, colNames, modColMap, modKnots, modCentres, validMask, p } = buildDesignMatrix(valid, moderators2, interactions2);
     const rows = valid.filter((_, i) => validMask[i]);
     const Xf = X2.filter((_, i) => validMask[i]);
     const kf = rows.length;
@@ -4464,6 +4443,7 @@ var App = (() => {
       colNames,
       modColMap,
       modKnots,
+      modCentres,
       k: kf,
       p,
       rankDeficient: true,
@@ -4682,6 +4662,7 @@ var App = (() => {
       colNames,
       modColMap,
       modKnots,
+      modCentres,
       k: kf,
       p,
       rankDeficient: false,
@@ -4811,6 +4792,8 @@ var App = (() => {
       scaleColMap: scaleDM.modColMap,
       locKnots: locDM.modKnots,
       scaleKnots: scaleDM.modKnots,
+      locCentres: locDM.modCentres,
+      scaleCentres: scaleDM.modCentres,
       k: kf,
       p,
       q,
@@ -4995,6 +4978,8 @@ var App = (() => {
       scaleColMap: scaleDM.modColMap,
       locKnots: locDM.modKnots,
       scaleKnots: scaleDM.modKnots,
+      locCentres: locDM.modCentres,
+      scaleCentres: scaleDM.modCentres,
       locModTests,
       scaleModTests,
       k: kf,
@@ -5383,6 +5368,7 @@ var App = (() => {
       }
     };
   }
+  var POLY_CENTRE_SDS;
   var init_regression = __esm({
     "js/stats/regression.js"() {
       init_analysis();
@@ -5391,6 +5377,7 @@ var App = (() => {
       init_utils();
       init_constants();
       init_selection();
+      POLY_CENTRE_SDS = 50;
     }
   });
 
@@ -7730,6 +7717,34 @@ var App = (() => {
     if (corner === "br") return { x: iW - lW - pad, y: iH - lH - pad };
     return { x: pad, y: iH - lH - pad };
   }
+  function legendRows(items, width) {
+    const rows = [];
+    let used = Infinity;
+    for (const item of items) {
+      const w = legendItemW(item) + LEGEND_GAP;
+      if (used + w > width + LEGEND_GAP) {
+        rows.push([]);
+        used = 0;
+      }
+      rows.at(-1).push(item);
+      used += w;
+    }
+    return rows;
+  }
+  function drawLegendRows(svg, rows, cx, T) {
+    rows.forEach((row, ri) => {
+      const y = 33 + ri * LEGEND_ROW_H;
+      let x = cx - (row.reduce((s, d) => s + legendItemW(d), 0) + LEGEND_GAP * (row.length - 1)) / 2;
+      for (const d of row) {
+        if (d.line)
+          svg.append("line").attr("class", "legend-key").attr("x1", x).attr("x2", x + LEGEND_KEY_W - 5).attr("y1", y - 3.5).attr("y2", y - 3.5).attr("stroke", d.line.stroke).attr("stroke-width", d.line.width).attr("stroke-dasharray", d.line.dash);
+        if (d.symbol)
+          svg.append("path").attr("class", "legend-key").attr("transform", `translate(${x + 5},${y - 3.5})`).attr("d", bwSymbolPath(d.symbol.index, 64)).attr("fill", d.symbol.fill).attr("fill-opacity", 0.75);
+        svg.append("text").attr("class", "legend-text").attr("x", x + (d.line ? LEGEND_KEY_W : d.symbol ? 13 : 0)).attr("y", y).attr("fill", T.fgMuted).style("font-size", FONT_SIZE.legendLabel).text(d.text);
+        x += legendItemW(d) + LEGEND_GAP;
+      }
+    });
+  }
   function initSvg(selector, ariaLabel, T) {
     const svg = clearAndSelectSVG(selector);
     svg.attr("aria-label", ariaLabel);
@@ -7781,11 +7796,11 @@ var App = (() => {
       g.append("line").attr("x1", 0).attr("x2", BUBBLE_IW).attr("y1", yScale(0)).attr("y2", yScale(0)).attr("stroke", T.borderGrid).attr("stroke-dasharray", "4,2");
     }
   }
-  function makeBubbleSeAt(vcov, wmeans, colIdxs, transform, knots, s2) {
+  function makeBubbleSeAt(vcov, wmeans, colIdxs, basisAt, s2) {
     return function seAt(x) {
       if (!vcov) return NaN;
       const l = wmeans.slice();
-      const basis = evalModBasis(x, transform, knots);
+      const basis = basisAt(x);
       colIdxs.forEach((ci, j) => {
         l[ci] = basis[j];
       });
@@ -7833,7 +7848,8 @@ var App = (() => {
     const wSum = wArr.reduce((a, b) => a + b, 0);
     const wMax = Math.max(...wArr);
     const colIdxs = reg.modColMap && reg.modColMap[modName] || [];
-    const knots = reg.modKnots && reg.modKnots[modName];
+    const centre = reg.modCentres?.[modName] ?? 0;
+    const basisAt = (x) => evalModBasis(x - centre, transform, reg.modKnots?.[modName]);
     const isLinear = transform === "linear" || colIdxs.length <= 1;
     const { beta, colNames, vcov, crit, s2 } = reg;
     const colIdxSet = new Set(colIdxs);
@@ -7847,10 +7863,10 @@ var App = (() => {
     }
     function fitAt(x) {
       if (!isFinite(intercept0)) return NaN;
-      const basis = evalModBasis(x, transform, knots);
+      const basis = basisAt(x);
       return colIdxs.reduce((acc, ci, j) => acc + beta[ci] * basis[j], intercept0);
     }
-    const seAt = makeBubbleSeAt(vcov, wmeans, colIdxs, transform, knots, s2);
+    const seAt = makeBubbleSeAt(vcov, wmeans, colIdxs, basisAt, s2);
     const xScale = bubbleXScale(valid.map((s) => modValue(s, modName)));
     const yScale = bubbleYScale(valid.map((s) => s.yi));
     const { svg, g } = buildBubbleSVG(container, `Bubble plot for ${modName}`, T);
@@ -7885,7 +7901,8 @@ var App = (() => {
     const wSum = wArr.reduce((a, b) => a + b, 0);
     const wMax = Math.max(...wArr);
     const colIdxs = reg.modColMap && reg.modColMap[modName] || [];
-    const knots = reg.modKnots && reg.modKnots[modName];
+    const centre = reg.modCentres?.[modName] ?? 0;
+    const basisAt = (x) => evalModBasis(x - centre, transform, reg.modKnots?.[modName]);
     const isLinear = transform === "linear" || colIdxs.length <= 1;
     const { beta, colNames, vcov, crit, s2 } = reg;
     const colIdxSet = new Set(colIdxs);
@@ -7895,10 +7912,10 @@ var App = (() => {
       if (colIdxSet.has(i)) continue;
       wmeans[i] = columnMean(reg, i, studies, valid, wArr, wSum);
     }
-    const seAt = makeBubbleSeAt(vcov, wmeans, colIdxs, transform, knots, s2);
+    const seAt = makeBubbleSeAt(vcov, wmeans, colIdxs, basisAt, s2);
     const residualsMap = new Map((reg.studiesUsed || []).map((s, i) => [s, reg.residuals[i]]));
     function focalContrib(x) {
-      const basis = evalModBasis(x, transform, knots);
+      const basis = basisAt(x);
       return colIdxs.reduce((acc, ci, j) => acc + beta[ci] * basis[j], 0);
     }
     const partialY = valid.map((s) => {
@@ -8525,16 +8542,16 @@ var App = (() => {
       svg.insert("rect", ":first-child").attr("width", totalW).attr("height", totalH).attr("fill", T.bg);
     }
     svg.style("font-family", T.fontFamily);
-    const allX = rows.flatMap((r) => [r.lo_disp, r.re_disp, r.hi_disp]).filter(isFinite);
+    const allX = rows.flatMap((r) => [r.ciLow, r.RE, r.ciHigh]).filter(isFinite);
     const [xMin, xMax] = d3.extent(allX);
     const xPad = Math.max((xMax - xMin) * 0.05, 1e-6);
     const xScale = d3.scaleLinear().domain([xMin - xPad, xMax + xPad]).nice().range([0, plotW]);
     const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
     const pageNote = totalPages > 1 ? ` (page ${page + 1} of ${totalPages})` : "";
     svg.append("text").attr("x", margin.left + plotW / 2).attr("y", 20).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.axisLabel).text(`Cumulative meta-analysis${pageNote}`);
-    const nullDisp = profile.transform(0);
-    if (isFinite(nullDisp)) {
-      g.append("line").attr("x1", xScale(nullDisp)).attr("x2", xScale(nullDisp)).attr("y1", 0).attr("y2", pk * rowH).attr("stroke", T.border).attr("stroke-dasharray", "4,3").attr("opacity", 0.6);
+    const nullX = xScale(0);
+    if (nullX >= 0 && nullX <= plotW) {
+      g.append("line").attr("x1", nullX).attr("x2", nullX).attr("y1", 0).attr("y2", pk * rowH).attr("stroke", T.border).attr("stroke-dasharray", "4,3").attr("opacity", 0.6);
     }
     pageRows.forEach((r, i) => {
       const cy = (i + 0.5) * rowH;
@@ -8542,9 +8559,9 @@ var App = (() => {
       const isLast = globalIdx === k - 1;
       const colour = isLast ? T.colorWarning : T.fgSubtle;
       svg.append("text").attr("x", margin.left - 8).attr("y", margin.top + cy + 4).attr("text-anchor", "end").style("font-size", FONT_SIZE.axisLabel).attr("fill", colour).text(truncateLabel(r.addedLabel ?? "", margin.left - 10, 11));
-      const x1 = isFinite(r.lo_disp) ? xScale(r.lo_disp) : null;
-      const x2 = isFinite(r.hi_disp) ? xScale(r.hi_disp) : null;
-      const cx = isFinite(r.re_disp) ? xScale(r.re_disp) : null;
+      const x1 = isFinite(r.ciLow) ? xScale(r.ciLow) : null;
+      const x2 = isFinite(r.ciHigh) ? xScale(r.ciHigh) : null;
+      const cx = isFinite(r.RE) ? xScale(r.RE) : null;
       if (x1 !== null && x2 !== null) {
         g.append("line").attr("x1", x1).attr("x2", x2).attr("y1", cy).attr("y2", cy).attr("stroke", colour).attr("stroke-width", 1.5);
       }
@@ -8567,9 +8584,9 @@ var App = (() => {
         () => `<b>After: ${escapeHTML(r.addedLabel)}</b> (k = ${r.k})<br>RE = ${fmt(r.re_disp)}&nbsp; ${options.ciLabel ?? "95% CI"} [${fmt(r.lo_disp)}, ${fmt(r.hi_disp)}]<br>\u03C4\xB2 = ${fmt(r.tau2)}&nbsp; I\xB2 = ${fmt(r.I2, 1)}%`
       );
     });
-    const axisG = g.append("g").attr("transform", `translate(0,${pk * rowH + 6})`).call(d3.axisBottom(xScale).ticks(5));
-    styleAxis(axisG, T.border, T.fgMuted);
-    svg.append("text").attr("x", margin.left + plotW / 2).attr("y", totalH - 6).attr("text-anchor", "middle").style("font-size", FONT_SIZE.axisLabel).attr("fill", T.fgMuted).text(profile.label);
+    const axisG = g.append("g").attr("transform", `translate(0,${pk * rowH + 6})`).call(d3.axisBottom(xScale).ticks(6).tickFormat((v) => formatTick(v, profile.transform)));
+    styleAxis(axisG, T.border, T.fgMuted, FONT_SIZE.tickLabel);
+    svg.append("text").attr("x", margin.left + plotW / 2).attr("y", totalH - 6).attr("text-anchor", "middle").style("font-size", FONT_SIZE.axisLabel).attr("fill", T.fgMuted).text(profile.label + (profile.isLog ? " (log scale)" : ""));
     return { totalPages };
   }
   function drawCumulativeFunnel(cumulativeStudies, cumResults, profile, stepIdx, options = {}) {
@@ -8789,41 +8806,42 @@ var App = (() => {
       svg.insert("rect", ":first-child").attr("width", W2).attr("height", H).attr("fill", T.bg);
     }
     svg.style("font-family", T.fontFamily);
-    const allGroups = [...new Set(studies.map((s) => s.group || "").filter(Boolean))];
-    const hasGroups = allGroups.length > 1;
-    const bands = hasGroups ? allGroups : ["All studies"];
-    const leftMargin = hasGroups ? Math.max(60, Math.min(150, Math.ceil(allGroups.reduce((m2, g2) => Math.max(m2, g2.length), 0) * LABEL_CHAR_PX.regular11) + 14)) : 30;
+    const groupOf = (s) => String(s.group ?? "").trim();
+    const subgroup = options.subgroup;
+    const hasGroups = subgroup?.G > 1;
+    const allGroups = hasGroups ? [...new Set(studies.map(groupOf).filter((g2) => subgroup.groups[g2]))] : [];
+    const inGroup = (s, name) => !s.filled && groupOf(s) === name;
+    const bands = hasGroups ? [...allGroups.map((name) => {
+      const r = subgroup.groups[name];
+      return { name, studies: studies.filter((s) => inGroup(s, name)), ...r.k > 1 ? { est: r.y, ciLow: r.ci.lb, ciHigh: r.ci.ub } : {} };
+    }), ...[
+      { name: "no group", studies: studies.filter((s) => inGroup(s, "")), muted: true },
+      { name: "imputed", studies: studies.filter((s) => s.filled), muted: true }
+    ].filter((b) => b.studies.length)] : [{ name: "All studies", studies, est: pooledOf(m), ciLow: m.ciLow, ciHigh: m.ciHigh, piLow: m.predLow, piHigh: m.predHigh }];
+    const leftMargin = hasGroups ? Math.max(60, Math.min(150, Math.ceil(bands.reduce((n, b) => Math.max(n, b.name.length), 0) * LABEL_CHAR_PX.regular11) + 14)) : 30;
     const margin = { top: 44, right: 20, bottom: 48, left: leftMargin };
-    const pooled = pooledOf(m);
     const iW = W2 - margin.left - margin.right;
     const iH = H - margin.top - margin.bottom;
     const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
-    const bandStudies = bands.map(
-      (band) => hasGroups ? studies.filter((s) => s.group === band) : studies.slice()
-    );
     const laneH = iH / bands.length;
     const DRAW_CAP = Math.min(laneH, Math.max(80, Math.round(laneH * 0.6)));
     const drawH = Math.min(laneH, DRAW_CAP);
     const allYi = studies.map((s) => s.yi).filter(isFinite);
-    const piLow = isFinite(m.predLow) ? m.predLow : null;
-    const piHigh = isFinite(m.predHigh) ? m.predHigh : null;
-    const refs = [pooled, m.ciLow, m.ciHigh, ...allYi, 0];
-    if (piLow != null) refs.push(piLow);
-    if (piHigh != null) refs.push(piHigh);
+    const refs = [...bands.flatMap((b) => [b.est, b.ciLow, b.ciHigh, b.piLow, b.piHigh]), ...allYi, 0];
     const xExtent = Math.max(...refs.filter(isFinite).map(Math.abs)) * 1.12 || 1;
     const x = d3.scaleLinear().domain([-xExtent, xExtent]).range([0, iW]);
     const tooltip = selTooltip();
     g.append("line").attr("x1", x(0)).attr("x2", x(0)).attr("y1", 0).attr("y2", iH).attr("stroke", T.border).attr("stroke-width", 1).attr("stroke-dasharray", "4,3");
     bands.forEach((band, bi) => {
       const cy = laneH * bi + laneH / 2;
-      const color = T.useBwShapes ? T.accent : GROUP_COLORS[bi % GROUP_COLORS.length];
+      const color = band.muted ? T.fgSubtle : T.useBwShapes ? T.accent : GROUP_COLORS[bi % GROUP_COLORS.length];
       const dashArr = T.useBwShapes ? BW_DASHES[bi % BW_DASHES.length] : "none";
-      const bStudies = bandStudies[bi];
+      const { studies: bStudies, est, ciLow, ciHigh, piLow, piHigh } = band;
       const jitterRange = drawH * 0.4;
       const invSE = bStudies.map((s) => 1 / Math.max(s.se || Math.sqrt(Math.max(s.vi, 0)), 1e-6));
       const maxInvSE = Math.max(...invSE) || 1;
       const R_MIN = 2, R_MAX = 7;
-      if (piLow != null && piHigh != null) {
+      if (isFinite(piLow) && isFinite(piHigh)) {
         const piW = Math.max(0, x(piHigh) - x(piLow));
         if (piW > 0) {
           const piRect = g.append("rect").attr("x", x(piLow)).attr("y", cy - drawH * 0.44).attr("width", piW).attr("height", drawH * 0.88).attr("fill", color).attr("opacity", 0.1).attr("rx", 3);
@@ -8832,18 +8850,18 @@ var App = (() => {
           }
         }
       }
-      if (isFinite(m.ciLow) && isFinite(m.ciHigh)) {
-        const ciW = Math.max(0, x(m.ciHigh) - x(m.ciLow));
+      if (isFinite(ciLow) && isFinite(ciHigh)) {
+        const ciW = Math.max(0, x(ciHigh) - x(ciLow));
         if (ciW > 0) {
-          const ciRect = g.append("rect").attr("x", x(m.ciLow)).attr("y", cy - drawH * 0.2).attr("width", ciW).attr("height", drawH * 0.4).attr("fill", color).attr("opacity", 0.35).attr("rx", 2);
+          const ciRect = g.append("rect").attr("x", x(ciLow)).attr("y", cy - drawH * 0.2).attr("width", ciW).attr("height", drawH * 0.4).attr("fill", color).attr("opacity", 0.35).attr("rx", 2);
           if (T.useBwShapes && dashArr !== "none") {
             ciRect.attr("stroke", color).attr("stroke-width", 1.5).attr("stroke-dasharray", dashArr);
           }
         }
       }
-      if (isFinite(pooled)) {
+      if (isFinite(est)) {
         const S = drawH * 0.18;
-        const cx = x(pooled);
+        const cx = x(est);
         const pts = [[cx, cy - S], [cx + S, cy], [cx, cy + S], [cx - S, cy]].map((p) => p.join(",")).join(" ");
         const diamond = g.append("polygon").attr("points", pts).attr("fill", color);
         if (T.useBwShapes && dashArr !== "none") {
@@ -8866,8 +8884,8 @@ var App = (() => {
       });
       if (hasGroups) {
         const maxCharsGroup = Math.floor((margin.left - 8) / LABEL_CHAR_PX.regular11);
-        const label = band.length > maxCharsGroup ? band.slice(0, maxCharsGroup - 1) + "\u2026" : band;
-        g.append("text").attr("x", -8).attr("y", cy + 4).attr("text-anchor", "end").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.axisLabel).text(label);
+        const label = band.name.length > maxCharsGroup ? band.name.slice(0, maxCharsGroup - 1) + "\u2026" : band.name;
+        g.append("text").attr("x", -8).attr("y", cy + 4).attr("text-anchor", "end").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.axisLabel).style("font-style", band.muted ? "italic" : null).text(label);
       }
       if (bi < bands.length - 1) {
         g.append("line").attr("x1", 0).attr("x2", iW).attr("y1", laneH * (bi + 1)).attr("y2", laneH * (bi + 1)).attr("stroke", T.borderGrid).attr("stroke-width", 0.5).attr("stroke-dasharray", "3,4");
@@ -8881,6 +8899,7 @@ var App = (() => {
     if (isFinite(m.tau2) && m.tau2 > 0) hetParts.push(`\u03C4\xB2 = ${m.tau2.toFixed(3)}`);
     if (hetParts.length) {
       const ht = svg.append("text").attr("x", margin.left + iW / 2).attr("y", 33).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.tickLabel);
+      if (hasGroups) ht.append("tspan").text("All studies: ");
       hetParts.forEach((part, pi) => {
         if (pi > 0) ht.append("tspan").text("  ");
         if (part.startsWith("I\xB2")) {
@@ -9117,7 +9136,14 @@ var App = (() => {
     const W2 = +svg.attr("width") || 500;
     const H = +svg.attr("height") || 420;
     setSvgSize(svg, W2, H);
-    const margin = { top: 30, right: 24, bottom: 58, left: 62 };
+    const allGroups = [...new Set(result.points.map((p) => p.group || "").filter(Boolean))];
+    const hasGroups = allGroups.length > 1;
+    const muFE_t = profile.transform(result.muFE);
+    const legend = [
+      [{ text: `Q = ${result.Q.toFixed(2)}` }, ...isFinite(muFE_t) ? [{ text: `FE = ${+muFE_t.toFixed(3)}` }] : []],
+      ...legendRows(hasGroups ? groupLegend(allGroups, T) : [], W2 - 40)
+    ];
+    const margin = { top: legendTop(legend), right: 24, bottom: 58, left: 62 };
     const iW = W2 - margin.left - margin.right;
     const iH = H - margin.top - margin.bottom;
     if (T.bg && T.bg !== "transparent") {
@@ -9130,8 +9156,6 @@ var App = (() => {
     const yMax = Math.max(...points.map((p) => p.influence)) * 1.15 || 1;
     const x = d3.scaleLinear().domain([0, xMax]).range([0, iW]);
     const y = d3.scaleLinear().domain([0, yMax]).range([iH, 0]);
-    const allGroups = [...new Set(points.map((p) => p.group || "").filter(Boolean))];
-    const hasGroups = allGroups.length > 1;
     const pointColor = (p) => {
       if (T.useBwShapes || !hasGroups) return T.accent;
       const idx = allGroups.indexOf(p.group || "");
@@ -9173,23 +9197,7 @@ var App = (() => {
     styleAxis(axisY, T.border, T.fgMuted, FONT_SIZE.tickLabel);
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", H - 8).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.axisLabel).text("Contribution to Cochran's Q");
     svg.append("text").attr("transform", "rotate(-90)").attr("x", -(margin.top + iH / 2)).attr("y", 14).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.axisLabel).text("Influence on pooled estimate");
-    const muFE_t = profile.transform(result.muFE);
-    const annotParts = [`Q = ${result.Q.toFixed(2)}`];
-    if (isFinite(muFE_t)) annotParts.push(`FE = ${+muFE_t.toFixed(3)}`);
-    g.append("text").attr("x", iW - 2).attr("y", iH - 4).attr("text-anchor", "end").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.tickLabel).text(annotParts.join("   "));
-    if (hasGroups) {
-      allGroups.forEach((grp, gi) => {
-        const color = T.useBwShapes ? T.fg : GROUP_COLORS[gi % GROUP_COLORS.length];
-        const lx = iW - 4;
-        const ly = gi * 16;
-        if (T.useBwShapes) {
-          g.append("path").attr("transform", `translate(${lx - 80},${ly + 5})`).attr("d", bwSymbolPath(gi, 64)).attr("fill", color).attr("fill-opacity", 0.75);
-        } else {
-          g.append("circle").attr("cx", lx - 80).attr("cy", ly + 5).attr("r", 5).attr("fill", color).attr("fill-opacity", 0.75);
-        }
-        g.append("text").attr("x", lx - 72).attr("y", ly + 9).attr("fill", T.fgMuted).style("font-size", FONT_SIZE.tickLabel).text(grp.length > 10 ? grp.slice(0, 9) + "\u2026" : grp);
-      });
-    }
+    drawLegendRows(svg, legend, margin.left + iW / 2, T);
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(`Baujat plot \u2014 k = ${result.k}`);
   }
   function drawLabbe(studies, m, profile, options = {}) {
@@ -9218,7 +9226,19 @@ var App = (() => {
     const W2 = +svg.attr("width") || 500;
     const H = +svg.attr("height") || 420;
     setSvgSize(svg, W2, H);
-    const margin = { top: 30, right: 24, bottom: 60, left: 64 };
+    const allGroups = [...new Set(pts.map((p) => p.group).filter(Boolean))];
+    const hasGroups = allGroups.length > 1;
+    const noEffectLine = { stroke: T.fgMuted, width: 1, dash: "4,3" }, pooledLine = { stroke: T.accent, width: 1.5, dash: null };
+    const reMu = m && isFinite(pooledOf(m)) ? pooledOf(m) : null;
+    const reShown = reMu !== null && profile ? profile.transform(reMu) : NaN;
+    const legend = [
+      [
+        ...isFinite(reShown) ? [{ text: `${m.isMH ? "MH" : m.isPeto ? "Peto" : "RE"} ${type} = ${+reShown.toFixed(3)}`, line: pooledLine }] : [],
+        { text: "no effect", line: noEffectLine }
+      ],
+      ...legendRows(hasGroups ? groupLegend(allGroups, T) : [], W2 - 40)
+    ];
+    const margin = { top: legendTop(legend), right: 24, bottom: 60, left: 64 };
     const iW = W2 - margin.left - margin.right;
     const iH = H - margin.top - margin.bottom;
     if (T.bg && T.bg !== "transparent") {
@@ -9230,8 +9250,7 @@ var App = (() => {
     const y = d3.scaleLinear().domain([0, 1]).range([iH, 0]);
     const maxN = Math.max(...pts.map((p) => p.N));
     const rScale = d3.scaleSqrt().domain([0, maxN]).range([0, 14]);
-    g.append("line").attr("x1", x(0)).attr("y1", y(0)).attr("x2", x(1)).attr("y2", y(1)).attr("stroke", T.fgMuted).attr("stroke-width", 1).attr("stroke-dasharray", "4,3");
-    const reMu = m && isFinite(pooledOf(m)) ? pooledOf(m) : null;
+    g.append("line").attr("x1", x(0)).attr("y1", y(0)).attr("x2", x(1)).attr("y2", y(1)).attr("stroke", noEffectLine.stroke).attr("stroke-width", noEffectLine.width).attr("stroke-dasharray", noEffectLine.dash);
     if (reMu !== null && profile) {
       const reDisplay = profile.transform(reMu);
       const nCurve = 120;
@@ -9260,11 +9279,9 @@ var App = (() => {
       }
       if (curveData.length > 1) {
         const line = d3.line().x((d) => x(d[0])).y((d) => y(d[1]));
-        g.append("path").datum(curveData).attr("d", line).attr("fill", "none").attr("stroke", T.accent).attr("stroke-width", 1.5).attr("stroke-dasharray", "6,3").attr("opacity", 0.7);
+        g.append("path").datum(curveData).attr("d", line).attr("fill", "none").attr("stroke", pooledLine.stroke).attr("stroke-width", pooledLine.width).attr("stroke-dasharray", pooledLine.dash).attr("opacity", 0.7);
       }
     }
-    const allGroups = [...new Set(pts.map((p) => p.group).filter(Boolean))];
-    const hasGroups = allGroups.length > 1;
     const pointColor = (p) => {
       if (T.useBwShapes || !hasGroups) return T.accent;
       const idx = allGroups.indexOf(p.group);
@@ -9299,25 +9316,7 @@ var App = (() => {
     styleAxis(axisY, T.border, T.fgMuted, FONT_SIZE.tickLabel);
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", H - 10).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.axisLabel).text("Control event rate");
     svg.append("text").attr("transform", "rotate(-90)").attr("x", -(margin.top + iH / 2)).attr("y", 15).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.axisLabel).text("Treatment event rate");
-    let legendY = 12;
-    if (reMu !== null && profile) {
-      const reDisplay = profile.transform(reMu);
-      if (isFinite(reDisplay)) {
-        const typeLabel = type === "OR" ? "OR" : type === "RR" ? "RR" : "RD";
-        g.append("text").attr("x", iW - 2).attr("y", legendY).attr("text-anchor", "end").attr("fill", T.accent).style("font-size", FONT_SIZE.tickLabel).text(`${m.isMH ? "MH" : m.isPeto ? "Peto" : "RE"} ${typeLabel} = ${+reDisplay.toFixed(3)}`);
-        legendY += 18;
-      }
-    }
-    if (hasGroups) {
-      allGroups.forEach((grp, gi) => {
-        const color = T.useBwShapes ? T.fg : GROUP_COLORS[gi % GROUP_COLORS.length];
-        const lx = iW - 4;
-        const ly = gi * 16 + legendY;
-        g.append("path").attr("transform", `translate(${lx - 80},${ly + 5})`).attr("d", bwSymbolPath(T.useBwShapes ? gi : 0, 78)).attr("fill", color).attr("fill-opacity", 0.65);
-        g.append("text").attr("x", lx - 72).attr("y", ly + 9).attr("fill", T.fgMuted).style("font-size", FONT_SIZE.tickLabel).text(grp.length > 10 ? grp.slice(0, 9) + "\u2026" : grp);
-      });
-    }
-    g.append("text").attr("x", x(0.55)).attr("y", y(0.55) - 7).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.annot).text("no effect");
+    drawLegendRows(svg, legend, margin.left + iW / 2, T);
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(`L'Abb\xE9 plot \u2014 k = ${pts.length}`);
   }
   function drawRoBTrafficLight(studies, domains, robData, options = {}) {
@@ -9683,7 +9682,9 @@ var App = (() => {
     const { tauGrid, tauWeights, tauMean, tauCI, sigma_tau, k } = result;
     const nGrid = tauGrid.length;
     const dtau = nGrid > 1 ? tauGrid[1] - tauGrid[0] : 1;
-    const margin = { ...MARGIN_DENSITY };
+    const meanLine = { stroke: T.accent, width: 2, dash: "6,3" };
+    const legend = [[{ text: `posterior mean = ${tauMean.toFixed(3)}`, line: meanLine }]];
+    const margin = { ...MARGIN_DENSITY, top: legendTop(legend) };
     const W2 = +svg.attr("width") || 500;
     const H = +svg.attr("height") || 340;
     setSvgSize(svg, W2, H);
@@ -9720,10 +9721,8 @@ var App = (() => {
     [tauCI[0], tauCI[1]].forEach((t) => {
       g.append("line").attr("x1", x(t)).attr("x2", x(t)).attr("y1", 0).attr("y2", iH).attr("stroke", T.accent).attr("stroke-width", 1).attr("stroke-dasharray", "3,3").attr("opacity", 0.7);
     });
-    const meanX = x(tauMean);
-    const meanRight = meanX > iW * 0.6;
-    g.append("line").attr("x1", meanX).attr("x2", meanX).attr("y1", 0).attr("y2", iH).attr("stroke", T.accent).attr("stroke-width", 2).attr("stroke-dasharray", "6,3");
-    g.append("text").attr("x", meanX + (meanRight ? -4 : 4)).attr("y", 22).attr("text-anchor", meanRight ? "end" : "start").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.annot).text(`mean\u202F=\u202F${tauMean.toFixed(3)}`);
+    g.append("line").attr("x1", x(tauMean)).attr("x2", x(tauMean)).attr("y1", 0).attr("y2", iH).attr("stroke", meanLine.stroke).attr("stroke-width", meanLine.width).attr("stroke-dasharray", meanLine.dash);
+    drawLegendRows(svg, legend, margin.left + iW / 2, T);
     const axisX = g.append("g").attr("transform", `translate(0,${iH})`).call(d3.axisBottom(x).ticks(5).tickFormat(d3.format(".2~g")));
     styleAxis(axisX, T.border, T.fgMuted, FONT_SIZE.tickLabel);
     const axisY = g.append("g").call(d3.axisLeft(y).ticks(4).tickFormat(d3.format(".2~g")));
@@ -9745,7 +9744,13 @@ var App = (() => {
     const muMin = muGrid[0];
     const muMax = muGrid[nMu - 1];
     const reMean = options.reMean;
-    const margin = { ...MARGIN_DENSITY };
+    const hasRE = reMean !== void 0 && isFinite(reMean) && reMean >= muMin && reMean <= muMax;
+    const meanLine = { stroke: T.accent, width: 2, dash: "6,3" }, reLine = { stroke: T.fgMuted, width: 1.5, dash: "3,2" };
+    const legend = [[
+      { text: `posterior mean = ${muMean.toFixed(3)}`, line: meanLine },
+      ...hasRE ? [{ text: `RE = ${reMean.toFixed(3)}`, line: reLine }] : []
+    ]];
+    const margin = { ...MARGIN_DENSITY, top: legendTop(legend) };
     const W2 = +svg.attr("width") || 500;
     const H = +svg.attr("height") || 340;
     setSvgSize(svg, W2, H);
@@ -9779,23 +9784,10 @@ var App = (() => {
     [muCI[0], muCI[1]].forEach((m) => {
       g.append("line").attr("x1", x(m)).attr("x2", x(m)).attr("y1", 0).attr("y2", iH).attr("stroke", T.accent).attr("stroke-width", 1).attr("stroke-dasharray", "3,3").attr("opacity", 0.7);
     });
-    const meanX = x(muMean);
-    const meanRight = meanX > iW * 0.6;
-    g.append("line").attr("x1", meanX).attr("x2", meanX).attr("y1", 0).attr("y2", iH).attr("stroke", T.accent).attr("stroke-width", 2).attr("stroke-dasharray", "6,3");
-    const hasRE = reMean !== void 0 && isFinite(reMean) && reMean >= muMin && reMean <= muMax;
-    const reX = hasRE ? x(reMean) : null;
-    const labelsClose = hasRE && Math.abs(meanX - reX) < 40;
-    const sharedX = labelsClose ? (meanX + reX) / 2 : null;
-    const sharedRight = labelsClose ? sharedX > iW * 0.6 : null;
-    const mLabelX = sharedX !== null ? sharedX : meanX;
-    const mRight = sharedRight !== null ? sharedRight : meanRight;
-    g.append("text").attr("x", mLabelX + (mRight ? -4 : 4)).attr("y", 22).attr("text-anchor", mRight ? "end" : "start").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.annot).text(`posterior mean\u202F=\u202F${muMean.toFixed(3)}`);
-    if (hasRE) {
-      const reRight = sharedRight !== null ? sharedRight : reX > iW * 0.6;
-      const rLabelX = sharedX !== null ? sharedX : reX;
-      g.append("line").attr("x1", reX).attr("x2", reX).attr("y1", 0).attr("y2", iH).attr("stroke", T.fgMuted).attr("stroke-width", 1.5).attr("stroke-dasharray", "3,2");
-      g.append("text").attr("x", rLabelX + (reRight ? -4 : 4)).attr("y", 34).attr("text-anchor", reRight ? "end" : "start").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.annot).text(`RE\u202F=\u202F${reMean.toFixed(3)}`);
-    }
+    [[muMean, meanLine], ...hasRE ? [[reMean, reLine]] : []].forEach(([mu, style]) => {
+      g.append("line").attr("x1", x(mu)).attr("x2", x(mu)).attr("y1", 0).attr("y2", iH).attr("stroke", style.stroke).attr("stroke-width", style.width).attr("stroke-dasharray", style.dash);
+    });
+    drawLegendRows(svg, legend, margin.left + iW / 2, T);
     const axisX = g.append("g").attr("transform", `translate(0,${iH})`).call(d3.axisBottom(x).ticks(5).tickFormat(d3.format(".3~g")));
     styleAxis(axisX, T.border, T.fgMuted, FONT_SIZE.tickLabel);
     const axisY = g.append("g").call(d3.axisLeft(y).ticks(4).tickFormat(d3.format(".2~g")));
@@ -9986,7 +9978,7 @@ var App = (() => {
     const outNote = nOut > 0 ? ` \u2014 ${nOut} outlier${nOut > 1 ? "s" : ""}` : "";
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(`Radial (Galbraith) plot \u2014 k\u202F=\u202F${k}${outNote}`);
   }
-  var FONT_SIZE, MARGIN_DENSITY, TOOLTIP_OFFSET, LABEL_CHAR_PX, _tooltipEl, GROUP_COLORS, pooledOf, BUBBLE_W, BUBBLE_H, BUBBLE_MARGIN, BUBBLE_IW, BUBBLE_IH, BUBBLE_RMAX, columnMean, GOSH_SVG_REPORT_MAX;
+  var FONT_SIZE, MARGIN_DENSITY, TOOLTIP_OFFSET, LABEL_CHAR_PX, _tooltipEl, GROUP_COLORS, pooledOf, LEGEND_ROW_H, LEGEND_KEY_W, LEGEND_GAP, legendItemW, legendTop, groupLegend, BUBBLE_W, BUBBLE_H, BUBBLE_MARGIN, BUBBLE_IW, BUBBLE_IH, BUBBLE_RMAX, columnMean, GOSH_SVG_REPORT_MAX;
   var init_plots = __esm({
     "js/plots/plots.js"() {
       init_utils();
@@ -10020,6 +10012,15 @@ var App = (() => {
         "#669966"
       ];
       pooledOf = (m) => isFinite(m.RE) ? m.RE : m.FE;
+      LEGEND_ROW_H = 15;
+      LEGEND_KEY_W = 24;
+      LEGEND_GAP = 14;
+      legendItemW = (d) => (d.line ? LEGEND_KEY_W : d.symbol ? 13 : 0) + d.text.length * LABEL_CHAR_PX.regular10 * 0.85;
+      legendTop = (rows) => 29 + rows.length * LEGEND_ROW_H;
+      groupLegend = (groups, T) => groups.map((name, i) => ({
+        text: name.length > 24 ? name.slice(0, 23) + "\u2026" : name,
+        symbol: { index: T.useBwShapes ? i : 0, fill: T.useBwShapes ? T.fg : GROUP_COLORS[i % GROUP_COLORS.length] }
+      }));
       BUBBLE_W = 460;
       BUBBLE_H = 340;
       BUBBLE_MARGIN = { top: 34, right: 18, bottom: 52, left: 56 };
@@ -10362,6 +10363,11 @@ var App = (() => {
     const itersNote = isFinite(convergence.iters) && isFinite(convergence.maxIters) ? ` (${convergence.iters}/${convergence.maxIters} iters)` : "";
     return { severity: "warn", text: `Optimizer did not converge${itersNote} [${src}]` };
   }
+  function clusterProblem(m, studies) {
+    if (!anyCluster(studies)) return null;
+    if (m.isMH || m.isPeto) return { severity: "info", text: "Cluster-robust SE is not available for M-H/Peto methods." };
+    return m.robustError ? { severity: "warn", text: `Cluster-robust SE: ${m.robustError}` } : null;
+  }
   function summaryData(args) {
     const {
       m,
@@ -10397,7 +10403,10 @@ var App = (() => {
       ...!isMHorPeto ? [[profile.label + " \u2014 Random Effects (RE)", `${fmt(RE_disp)}, SE = ${fmt(m.seRE)}, ${widthCiLabel} ${fmtCI_APA(ci.lb, ci.ub)}`]] : [],
       ...isMHorPeto ? [[widthCiLabel, `${fmtCI_APA(ci.lb, ci.ub)}  \xB7  SE = ${fmt(m.seFE)}`]] : [],
       ...cles ? [["CLES (RE)", `${fmt(cles.estimate)} [${fmt(cles.ci[0])}, ${fmt(cles.ci[1])}]`]] : [],
-      ...RE_adj !== null ? [["RE (trim-and-fill adjusted)", fmt(RE_adj)]] : [],
+      ...RE_adj !== null ? [[
+        "RE (trim-and-fill adjusted)",
+        `${fmt(RE_adj)}, SE = ${fmt(mAdjusted.seRE)}, ${widthCiLabel} ${fmtCI_APA(profile.transform(mAdjusted.ciLow), profile.transform(mAdjusted.ciHigh))}  \xB7  \u03C4\xB2 = ${fmt(mAdjusted.tau2)}` + (anyCluster(studies) ? "  \xB7  not cluster-robust" : "")
+      ]] : [],
       ...!isMHorPeto ? [[`${ciLevel}% Prediction interval (PI)`, fmtCI_APA(pred.lb, pred.ub)]] : [],
       ...!isMHorPeto ? [["\u03C4\xB2", `${m.tau2Boundary ? "0 (boundary)" : fmt(m.tau2)}, ${widthCiLabel} [${tauCI1}, ${tauCI2}]`]] : [],
       ["<em>I</em>\xB2", `${fmt(m.I2)}%, ${widthCiLabel} [${fmt(m.I2CI?.[0])}%, ${fmt(m.I2CI?.[1])}%]`],
@@ -10418,6 +10427,7 @@ var App = (() => {
       note,
       reRowIdx: !isMHorPeto ? 1 : -1,
       convergence: convergenceBadge(m.convergence),
+      cluster: clusterProblem(m, studies),
       missingR: args.missingCorrelation ? { severity: "warn", text: MISSING_R_NOTE } : null
     };
   }
@@ -10443,15 +10453,26 @@ var App = (() => {
     } = args;
     const na = (v) => isFinite(v) ? fmt(v) : "\u2014";
     const naP = (v) => isFinite(v) ? fmtP_APA(v) : "NA";
-    const petEff = isFinite(fatpet?.intercept) ? fmt(profile.transform(fatpet.intercept)) : "\u2014";
+    const alpha = 1 - ciLevel / 100;
+    const withCI = (est, se2, df, back = (x) => x) => {
+      if (!isFinite(est)) return "\u2014";
+      if (!isFinite(se2) || !(df > 0)) return fmt(back(est));
+      const half = tCritical(df, alpha) * se2;
+      return `${fmt(back(est))}, SE = ${fmt(se2)}, ${ciLevel}% CI ${fmtCI_APA(back(est - half), back(est + half))}`;
+    };
+    const effect = (r) => withCI(r?.intercept, r?.interceptSE, r?.df, profile.transform);
+    const robust = (name, r, se2, p) => r?.clustersUsed ? [[`${name}, cluster-robust (C = ${r.clustersUsed})`, `SE = ${fmt(r[se2])}`, naP(r[p])]] : [];
     const rows = [
-      ["Egger\u2019s test (intercept)", na(egger?.intercept), naP(egger?.p)],
+      ["Egger\u2019s test (intercept)", withCI(egger?.intercept, egger?.se, egger?.df), naP(egger?.p)],
+      ...robust("Egger\u2019s test", egger, "robustInterceptSE", "robustInterceptP"),
       ["Begg\u2019s test (rank correlation \u03C4)", na(begg?.tau), naP(begg?.p)],
-      ["FAT \u2014 \u03B2\u2081 (bias)", na(fatpet?.slope), naP(fatpet?.slopeP)],
-      ["PET \u2014 effect at SE \u2192 0", petEff, naP(fatpet?.interceptP)],
+      ["FAT \u2014 \u03B2\u2081 (bias)", isFinite(fatpet?.slope) ? `${fmt(fatpet.slope)}, SE = ${fmt(fatpet.slopeSE)}` : "\u2014", naP(fatpet?.slopeP)],
+      ...robust("FAT", fatpet, "robustSlopeSE", "robustSlopeP"),
+      ["PET \u2014 effect at SE \u2192 0", effect(fatpet), naP(fatpet?.interceptP)],
+      ...robust("PET", fatpet, "robustInterceptSE", "robustInterceptP"),
       isFinite(petpeese?.peese?.intercept) ? [
         `PEESE \u2014 effect at v\u1D62 \u2192 0${petpeese.usePeese ? " \u2713" : ""}`,
-        fmt(profile.transform(petpeese.peese.intercept)),
+        effect(petpeese.peese),
         naP(petpeese.peese.interceptP)
       ] : ["PEESE", "\u2014", "NA"],
       ...[
@@ -10464,12 +10485,12 @@ var App = (() => {
       tes && isFinite(tes.p) ? ["TES (exact test)", `O = ${tes.O}, E = ${fmt(tes.E)}`, naP(tes.p)] : ["TES (test of excess significance)", "\u2014", "NA"],
       waap && isFinite(waap.estimate) ? [
         `WAAP-WLS (k_adequate\u202F=\u202F${waap.kAdequate} of ${waap.k}${waap.fallback ? "; fewer than 2, so all studies used" : ""})`,
-        `${fmt(profile.transform(waap.estimate))} [${fmt(profile.transform(waap.ci[0]))}, ${fmt(profile.transform(waap.ci[1]))}]`,
+        `${fmt(profile.transform(waap.estimate))}, SE = ${fmt(waap.se)}, ${ciLevel}% CI [${fmt(profile.transform(waap.ci[0]))}, ${fmt(profile.transform(waap.ci[1]))}]`,
         naP(waap.p)
       ] : ["WAAP-WLS", "\u2014", "NA"],
       hc && !hc.error ? [
         "Henmi-Copas CI",
-        `${fmt(profile.transform(hc.beta))} [${fmt(profile.transform(hc.ci[0]))}, ${fmt(profile.transform(hc.ci[1]))}]`,
+        `${fmt(profile.transform(hc.beta))}, SE = ${fmt(hc.se)}, ${ciLevel}% CI [${fmt(profile.transform(hc.ci[0]))}, ${fmt(profile.transform(hc.ci[1]))}]`,
         "\u2014"
       ] : ["Henmi-Copas CI", "\u2014", "NA (k < 3)"],
       hc && !hc.error && isFinite(hc.tau2) ? ["Henmi-Copas \u03C4\xB2 (DL, bias-robust)", fmt(hc.tau2), "\u2014"] : null
@@ -10560,7 +10581,7 @@ var App = (() => {
     };
   }
   function selModelData(args) {
-    const { sel, profile, selLabel } = args;
+    const { sel, profile, selLabel, ciLevel = "95" } = args;
     if (!sel || sel.error) return null;
     const fn = SEL_WEIGHT_FN[sel.weightFn];
     const isMLE = !sel.fixed;
@@ -10577,7 +10598,7 @@ var App = (() => {
       String(sel.nPerInterval[j])
     ]) : sel.weightFn === "beta" ? [["Shape <em>a</em>", est(sel.a, sel.se_a)], ["Shape <em>b</em>", est(sel.b, sel.se_b)]] : [["Selection parameter \u03B4", est(sel.delta, sel.se_delta)]];
     rows.push(
-      ["Adjusted \u03BC\u0302 [95% CI]", `${muAdj} [${ciLo}, ${ciHi}]  \xB7  unadjusted: ${muUnadj}`],
+      [`Adjusted \u03BC\u0302 [${ciLevel}% CI]`, `${muAdj} [${ciLo}, ${ciHi}]  \xB7  unadjusted: ${muUnadj}`],
       ["Adjusted \u03C4\xB2", `${fmtV(sel.tau2)}  \xB7  unadjusted: ${fmtV(sel.tau2_unsel)}`]
     );
     if (isMLE && isFinite(sel.LRT)) rows.push(
@@ -10654,7 +10675,7 @@ var App = (() => {
       subtitle: `Subgroup Analysis Results (${profile.label})`,
       headers: ["Group", "<em>k</em>", "Effect size", "SE", widthCiLabel, "\u03C4\xB2", "<em>I</em>\xB2 (%)"],
       rows,
-      note: `CI = confidence interval. <em>Q</em>_total(${subgroup.k - 1}) = ${subgroup.Qtotal.toFixed(3)}  \xB7  <em>Q</em>_within(${subgroup.k - subgroup.G}) = ${subgroup.Qwithin.toFixed(3)}  \xB7  <em>Q</em>_between(${subgroup.df}) = ${subgroup.Qbetween.toFixed(3)}, <em>p</em> ${fmtP_APA(subgroup.p)}.`,
+      note: `CI = confidence interval. <em>Q</em>_total(${subgroup.k - 1}) = ${subgroup.Qtotal.toFixed(3)}  \xB7  <em>Q</em>_within(${subgroup.k - subgroup.G}) = ${subgroup.Qwithin.toFixed(3)}  \xB7  <em>Q</em>_between(${subgroup.df}) = ${subgroup.Qbetween.toFixed(3)}, <em>p</em> ${fmtP_APA(subgroup.p)}.${sentence(subgroupNotes(args))}`,
       Qbetween: subgroup.Qbetween,
       df: subgroup.df,
       p: subgroup.p
@@ -10734,7 +10755,7 @@ var App = (() => {
     });
     const R2str = reg.p > 1 && isFinite(reg.R2) ? ` <em>R</em>\xB2 = ${fmt(reg.R2 * 100)}%.` : "";
     const clusterNote = hasRobust ? ` Cluster-robust SE (CR1): C = ${reg.clustersUsed} cluster${reg.clustersUsed === 1 ? "" : "s"}${reg.allSingletons ? "; all singletons (HC-robust)" : ""}.` : "";
-    const coefNote = `\u03B2 = unstandardised regression coefficient. SE = standard error. CI = confidence interval. <em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${fmtP_APA(reg.QEp)}.` + (reg.p > 1 ? ` <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> ${fmtP_APA(reg.QMp)}.` : "") + R2str + clusterNote;
+    const coefNote = `\u03B2 = unstandardised regression coefficient. SE = standard error. CI = confidence interval. <em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${fmtP_APA(reg.QEp)}.` + (reg.p > 1 ? ` <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> ${fmtP_APA(reg.QMp)}.` : "") + R2str + clusterNote + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres));
     const metaLine = `k\u202F=\u202F${reg.k}  \xB7  ${method}  \xB7  ${ciLabel}  \xB7  \u03C4\xB2\u202F=\u202F${fmt(reg.tau2)}  \xB7  I\xB2\u202F=\u202F${fmt(reg.I2)}%`;
     const metaExtra = (reg.p > 1 && isFinite(reg.R2) ? ` \xB7 R\xB2 = ${fmt(reg.R2 * 100)}%` : "") + (isFinite(reg.AIC) ? ` \xB7 AIC = ${fmt(reg.AIC)} \xB7 BIC = ${fmt(reg.BIC)} \xB7 LL = ${fmt(reg.LL)}` + (ciMethod === "KH" && isFinite(reg.s2) ? ` \xB7 KH s\xB2 = ${fmt(reg.s2)}` : "") : "");
     let modTests = null;
@@ -10791,7 +10812,7 @@ var App = (() => {
       return [name, fmt(ls.beta[j]), fmt(ls.se_beta[j]), fmt(ls.zval_beta[j]), fmtP_APA(ls.pval_beta[j]), fmtCI_APA(lo, hi)];
     });
     const QMlocStr = ls.p > 1 && isFinite(ls.QM_loc) ? ` <em>Q</em>M_loc ${QMlabel(ls.QM_locDf, ls.df_beta)} = ${fmt(ls.QM_loc)}, <em>p</em> ${fmtP_APA(ls.QM_locP)}.` : "";
-    const locNote = `\u03B2 = location coefficient. <em>Q</em>E(${ls.QEdf}) = ${fmt(ls.QE)}, <em>p</em> ${fmtP_APA(ls.QEp)}.${QMlocStr}`;
+    const locNote = `\u03B2 = location coefficient. <em>Q</em>E(${ls.QEdf}) = ${fmt(ls.QE)}, <em>p</em> ${fmtP_APA(ls.QEp)}.${QMlocStr}${sentence(centredNote(ls.locCentres))}`;
     const scaleHeaders = ["Term", "\u03B3", "SE", statLabel(ls.df_gamma), "<em>p</em>", widthCiLabel, "exp(\u03B3)"];
     const scaleRows = ls.scaleColNames.map((name, j) => {
       const [lo, hi] = ls.ci_gamma[j];
@@ -10807,7 +10828,7 @@ var App = (() => {
     });
     const QMscaleStr = ls.q > 1 && isFinite(ls.QM_scale) ? ` <em>Q</em>M_scale ${QMlabel(ls.QM_scaleDf, ls.df_gamma)} = ${fmt(ls.QM_scale)}, <em>p</em> ${fmtP_APA(ls.QM_scaleP)}.` : "";
     const LRstr = ls.q > 1 && isFinite(ls.LRchi2) ? ` LR test (scale mods): \u03C7\xB2(${ls.LRdf}) = ${fmt(ls.LRchi2)}, <em>p</em> ${fmtP_APA(ls.LRp)}.` : "";
-    const scaleNote = `\u03B3 = scale coefficient (log \u03C4\xB2\u1D62 = Z\u1D62\u03B3). exp(\u03B3\u2080) = \u03C4\xB2 when all scale predictors = 0.${QMscaleStr}${LRstr}`;
+    const scaleNote = `\u03B3 = scale coefficient (log \u03C4\xB2\u1D62 = Z\u1D62\u03B3). exp(\u03B3\u2080) = \u03C4\xB2 when all scale predictors = 0.${QMscaleStr}${LRstr}${sentence(centredNote(ls.scaleCentres))}`;
     let fitted = null;
     if (ls.labels && ls.fitted) {
       fitted = {
@@ -10984,7 +11005,7 @@ var App = (() => {
     const muDisp = profile.transform(bayesResult.muMean);
     const muCIDisp = bayesResult.muCI.map((v) => profile.transform(v));
     const reDisp = isFinite(bayesReMean) ? profile.transform(bayesReMean) : NaN;
-    const muSDNote = profile.isTransformedScale ? " (log)" : "";
+    const muSDNote = sdScaleNote(profile);
     const priorLine = `Prior: \u03BC ~ N(${bayesResult.mu0}, ${bayesResult.sigma_mu}\xB2)  \xB7  \u03C4 ~ HalfNormal(${bayesResult.sigma_tau})  \xB7  k = ${bayesResult.k} studies`;
     const rows = [
       [
@@ -10997,7 +11018,8 @@ var App = (() => {
       ],
       ...isFinite(reDisp) ? [["Frequentist RE (comparison)", fmt(reDisp)]] : [],
       ...isFinite(bayesResult.BF10) ? [[`Bayes Factor BF\u2081\u2080 (H\u2081: \u03BC\u22600)`, _fmtBF(bayesResult.BF10)]] : [],
-      ...bayesResult.BF10 < 1 && isFinite(bayesResult.BF01) ? [[`BF\u2080\u2081 = 1/BF\u2081\u2080 (H\u2080: \u03BC = 0)`, _fmtBF(bayesResult.BF01)]] : []
+      ...bayesResult.BF10 < 1 && isFinite(bayesResult.BF01) ? [[`BF\u2080\u2081 = 1/BF\u2081\u2080 (H\u2080: \u03BC = 0)`, _fmtBF(bayesResult.BF01)]] : [],
+      ...isFinite(bayesResult.logBF10) ? [["log(BF\u2081\u2080)", bayesResult.logBF10.toFixed(3)]] : []
     ];
     return {
       priorLine,
@@ -11005,7 +11027,7 @@ var App = (() => {
       tableName: `Bayesian Meta-Analysis Results (${profile.label})`,
       headers: ["Statistic", "Value"],
       rows,
-      note: `CrI = credible interval. Posterior mean \u03BC on ${profile.label} scale. Frequentist RE shown for comparison only.`,
+      note: `CrI = credible interval. Posterior mean \u03BC on ${profile.label} scale. Frequentist RE shown for comparison only.${anyCluster(args.studies ?? []) ? " " + BAYES_CLUSTER_NOTE : ""}`,
       muPriorNote: `Prior: \u03BC ~ N(${bayesResult.mu0}, ${bayesResult.sigma_mu}\xB2); \u03C4 ~ HalfNormal(${bayesResult.sigma_tau}). Vertical line = posterior mean; shaded region = ${widthCrLabel}.`,
       tauPriorNote: `Prior: \u03C4 ~ HalfNormal(${bayesResult.sigma_tau}).`,
       profileLabel: profile.label
@@ -11141,7 +11163,7 @@ var App = (() => {
     });
     return { title: "Individual study effect sizes", headers, rows: dataRows };
   }
-  var MISSING_R_NOTE, trimFillText, CUMULATIVE_ORDER, cumulativeNote, SEL_WEIGHT_FN, influenceFlags, influenceThresholds, REG_CI_LABEL, TAU_LABELS;
+  var MISSING_R_NOTE, BAYES_CLUSTER_NOTE, anyCluster, subgroupNotes, orchardNote, sdScaleNote, sentence, centredNote, trimFillText, CUMULATIVE_ORDER, cumulativeNote, SEL_WEIGHT_FN, influenceFlags, influenceThresholds, REG_CI_LABEL, TAU_LABELS;
   var init_sections = __esm({
     "js/io/sections.js"() {
       init_format();
@@ -11150,6 +11172,17 @@ var App = (() => {
       init_influence();
       init_binary();
       MISSING_R_NOTE = "Some paired studies are missing correlation (r). Assumed r = 0.5 for computation.";
+      BAYES_CLUSTER_NOTE = "Bayesian analysis does not incorporate cluster-robust adjustment.";
+      anyCluster = (studies) => studies.some((s) => !s.filled && s.cluster?.trim());
+      subgroupNotes = ({ subgroup, m, studies = [] }) => [
+        subgroup.kNoGroup > 0 && `${subgroup.kNoGroup} ${subgroup.kNoGroup === 1 ? "study" : "studies"} without a group not included.`,
+        anyCluster(studies) && "SEs within groups are not cluster-robust.",
+        (m?.isMH || m?.isPeto) && "Groups are pooled with inverse-variance (DL) weights."
+      ].filter(Boolean).join(" ");
+      orchardNote = ({ subgroup, m, studies, ciLevel = "95" }) => "Point size increases with precision (1/SE). " + (subgroup?.G > 1 ? `Diamond and band = estimate and ${ciLevel}% CI of each group, from the subgroup analysis; a group of one study has none.${sentence(subgroupNotes({ subgroup, m, studies }))}` : `Diamond = pooled estimate; dark band = ${ciLevel}% CI${isFinite(m.predLow) && isFinite(m.predHigh) ? `; pale band = ${ciLevel}% prediction interval` : ""}.`);
+      sdScaleNote = (profile) => profile.isLog ? " (log)" : profile.analysisScaleLabel ? ` (${profile.analysisScaleLabel})` : "";
+      sentence = (s) => s ? " " + s : "";
+      centredNote = (centres) => Object.entries(centres ?? {}).map(([name, c]) => `${name} is centred at ${c}: its powers are of (${name} \u2212 ${c}), and the other coefficients describe a study at that value.`).join(" ");
       trimFillText = ({ useTF, tf, tfEstimator }) => useTF ? `ON (${tfEstimator ? `${tfEstimator} estimator, ` : ""}${tf?.length ?? 0} filled)` : "OFF";
       CUMULATIVE_ORDER = {
         input: "in dataset order",
@@ -11775,10 +11808,10 @@ var App = (() => {
     const hc = henmiCopas(studies, alpha);
     let selResult = null;
     if (modSpec.length === 0 && scaleModSpec.length === 0) {
-      const selOpts = { sides: selSides, direction: selDirection };
+      const selOpts = { sides: selSides, direction: selDirection, alpha };
       if (selModeVal === "sensitivity") {
         const p = selPreset === "custom" ? { cuts: selCuts, sides: selSides, omega: selWeights } : SELECTION_PRESETS[selPreset];
-        selResult = veveaHedges(studies, p.cuts, p.sides, p.omega, selDirection);
+        selResult = veveaHedges(studies, p.cuts, p.sides, p.omega, selDirection, alpha);
       } else if (selWeightFn === "halfnorm") {
         selResult = halfNormalSelModel(studies, selOpts);
       } else if (selWeightFn === "power") {
@@ -11788,7 +11821,7 @@ var App = (() => {
       } else if (selWeightFn === "beta") {
         selResult = betaSelModel(studies, selOpts);
       } else {
-        selResult = veveaHedges(studies, selCuts, selSides, null, selDirection);
+        selResult = veveaHedges(studies, selCuts, selSides, null, selDirection, alpha);
       }
     }
     return {
@@ -11976,7 +12009,7 @@ var App = (() => {
       tfEstimator,
       cumulativeOrder
     } = opts;
-    const SMD_TYPES = /* @__PURE__ */ new Set(["SMD", "SMDH", "SMD_paired", "SMD1", "SMD1H", "SMCC"]);
+    const SMD_TYPES = /* @__PURE__ */ new Set(["SMD", "SMDH", "SMD_paired", "SMD1", "SMCC"]);
     const cles = SMD_TYPES.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
     const ciPct = Math.round((1 - alpha) * 100);
     const ciLabel = `${ciPct}% CI`;
@@ -12206,7 +12239,7 @@ ${noteBlock}`;
 <section>
   <h2>Summary</h2>
   ${settingsProse}
-  ${convWarn(d.missingR)}${convWarn(d.convergence)}${statsTable}
+  ${convWarn(d.missingR)}${convWarn(d.cluster)}${convWarn(d.convergence)}${statsTable}
 </section>`;
   }
   function sectionPubBias(args) {
@@ -12270,8 +12303,8 @@ ${noteBlock}`;
   ${buildTableAPA(nextTable(), "P-uniform Bias-Corrected Estimates", d.headers, rows, renderRich(d.note))}
 </section>`;
   }
-  function sectionSelectionModel(sel, profile, selLabel, nextTable) {
-    const d = selModelData({ sel, profile, selLabel });
+  function sectionSelectionModel(sel, profile, selLabel, nextTable, ciLevel) {
+    const d = selModelData({ sel, profile, selLabel, ciLevel });
     if (!d) return "";
     const htmlRows = d.rows.map((r) => r.length < d.nCols ? `<tr><td>${renderRich(r[0])}</td><td colspan="${d.nCols - 1}">${renderRich(r[1])}</td></tr>` : `<tr>${r.map((c) => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
     const direction = sel.mu > sel.RE_unsel ? "higher" : "lower";
@@ -12316,9 +12349,9 @@ ${noteBlock}`;
   ${estSection}
 </section>`;
   }
-  function sectionSubgroup(subgroup, profile, nextTable, widthCiLabel = "95% CI") {
-    if (!subgroup || subgroup.G < 2) return "";
-    const d = subgroupData({ subgroup, profile, ciLevel: widthCiLabel.replace("% CI", "") });
+  function sectionSubgroup(args, nextTable) {
+    const d = subgroupData(args);
+    if (!d) return "";
     const apaRows = d.rows.map((r) => `<tr>${r.map((c) => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
     const note = renderRich(d.note).replace("<em>Q</em>_total", "<em>Q</em><sub>total</sub>").replace("<em>Q</em>_within", "<em>Q</em><sub>within</sub>").replace("<em>Q</em>_between", "<em>Q</em><sub>between</sub>");
     return `
@@ -12746,7 +12779,7 @@ ${noteBlock}`;
       sectionThreeLevel({ ...rArgs, threeLevelResult }, nextTable),
       sectionPubBias(rArgs),
       sectionSensitivity(rArgs, nextTable),
-      sectionSubgroup(subgroup, profile, nextTable, widthCiLabel),
+      sectionSubgroup(args, nextTable),
       sectionInfluence(influence, k, nextTable),
       sectionPlot(
         "Influence Plot",
@@ -12809,7 +12842,7 @@ ${noteBlock}`;
         [liveSVG("orchardPlot")],
         nextFigure,
         `Orchard plot of ${esc(profile.label)}`,
-        `Points scaled by random-effects weight. Thick bar\u202F=\u202F${widthCiLabel}; thin bar\u202F=\u202F${args.ciLevel ?? "95"}% prediction interval.`
+        esc(orchardNote(args))
       ),
       sectionPlot(
         "Caterpillar Plot",
@@ -12834,7 +12867,7 @@ ${noteBlock}`;
         `P-uniform plot (van Assen et al., 2015)`,
         ``
       ),
-      sectionSelectionModel(sel ?? null, profile, selLabel ?? "", nextTable),
+      sectionSelectionModel(sel ?? null, profile, selLabel ?? "", nextTable, args.ciLevel ?? "95"),
       sectionGosh(gosh ?? null, profile, goshXAxis ?? "I2", nextFigure, theme),
       sectionPlot(
         "Risk-of-bias Traffic Light",
@@ -13110,6 +13143,7 @@ ${noteBlock}`;
     buildDocx: () => buildDocx,
     buildDocxBodyXML: () => buildDocxBodyXML,
     buildMVDocx: () => buildMVDocx,
+    columnLayout: () => columnLayout,
     docMVSectionXML: () => docMVSectionXML,
     docSectionXML: () => docSectionXML
   });
@@ -13233,26 +13267,57 @@ ${noteBlock}`;
     if (after) parts.push(run(after));
     return parts.join("");
   }
+  function columnLayout(headers, rows) {
+    const measure = (xml) => {
+      const s = [...(xml || "").matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map((r) => r[1]).join("").replace(/&\w+;/g, "&");
+      const b = /<w:b\/>/.test(xml);
+      return { full: textW(s, b), word: Math.max(0, ...(s.match(/\[[^\]]*\]\S*|\S+/g) ?? []).map((w) => textW(w, b))) };
+    };
+    const cells = headers.map((h, i) => {
+      const head = measure(h), body = rows.map((r) => measure(r[i]));
+      const min = Math.max(head.word, ...body.map((c) => c.word));
+      return { min, body: Math.max(min, ...body.map((c) => c.full)), full: Math.max(min, head.full, ...body.map((c) => c.full)) };
+    });
+    const sum2 = (a) => a.reduce((s, v) => s + v, 0);
+    let size, cols;
+    for (size of [24, 22, 20, 18, 16]) {
+      const width = (w) => w * size / 24 + 2 * cellMargin(size) + 40;
+      cols = cells.map((c) => ({ min: width(c.min), body: width(c.body), full: width(c.full) }));
+      if (sum2(cols.map((c) => c.min)) <= TABLE_W) break;
+    }
+    const key = sum2(cols.map((c) => c.body)) > TABLE_W ? "body" : "full";
+    const capped = (cap) => cols.map((c) => Math.max(c.min, Math.min(c[key], cap)));
+    let lo = 0, hi = TABLE_W;
+    for (let i = 0; i < 30; i++) {
+      const cap = (lo + hi) / 2;
+      if (sum2(capped(cap)) > TABLE_W) hi = cap;
+      else lo = cap;
+    }
+    const scale = TABLE_W / sum2(capped(lo));
+    return { size, widths: capped(lo).map((v) => Math.floor(v * scale)) };
+  }
   function apaTableDocx(tableNum, subtitle, headers, rows, note) {
-    const N = headers.length;
-    const colW = Math.floor(9360 / N);
-    const gridCols = headers.map(() => `<w:gridCol w:w="${colW}"/>`).join("");
+    const headerXML = headers.map((h) => richRuns(h, { bold: true }));
+    const { size, widths } = columnLayout(headerXML, rows);
+    const pPr = size < 24 ? `<w:pPr><w:pStyle w:val="APATableText${size}"/></w:pPr>` : "";
+    const tcW = (i) => `<w:tcW w:w="${widths[i]}" w:type="dxa"/>`;
+    const gridCols = widths.map((w) => `<w:gridCol w:w="${w}"/>`).join("");
     const headerRow = `<w:tr>
   <w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>
-  ${headers.map((h) => `<w:tc>
-    <w:tcPr><w:tcBorders>
+  ${headerXML.map((h, i) => `<w:tc>
+    <w:tcPr>${tcW(i)}<w:tcBorders>
       <w:bottom w:val="single" w:sz="6" w:space="0" w:color="000000"/>
     </w:tcBorders></w:tcPr>
-    <w:p>${richRuns(h, { bold: true })}</w:p>
+    <w:p>${pPr}${h}</w:p>
   </w:tc>`).join("")}
 </w:tr>`;
     const bodyRowsXML = rows.map((cells) => `<w:tr>
   <w:trPr><w:cantSplit/></w:trPr>
-  ${cells.map((cellXML) => `<w:tc><w:p>${cellXML || ""}</w:p></w:tc>`).join("")}
+  ${cells.map((cellXML, i) => `<w:tc><w:tcPr>${tcW(i)}</w:tcPr><w:p>${pPr}${cellXML || ""}</w:p></w:tc>`).join("")}
 </w:tr>`).join("\n");
     const tableXML = `<w:tbl>
 <w:tblPr>
-  <w:tblW w:w="0" w:type="auto"/>
+  <w:tblW w:w="${TABLE_W}" w:type="dxa"/>
   <w:tblBorders>
     <w:top    w:val="single" w:sz="12" w:space="0" w:color="000000"/>
     <w:bottom w:val="single" w:sz="12" w:space="0" w:color="000000"/>
@@ -13260,7 +13325,8 @@ ${noteBlock}`;
     <w:insideV w:val="none"  w:sz="0"  w:space="0" w:color="auto"/>
     <w:left   w:val="none"  w:sz="0"  w:space="0" w:color="auto"/>
     <w:right  w:val="none"  w:sz="0"  w:space="0" w:color="auto"/>
-  </w:tblBorders>
+  </w:tblBorders>${size < 24 ? `
+  <w:tblCellMar><w:left w:w="${cellMargin(size)}" w:type="dxa"/><w:right w:w="${cellMargin(size)}" w:type="dxa"/></w:tblCellMar>` : ""}
 </w:tblPr>
 <w:tblGrid>${gridCols}</w:tblGrid>
 ${headerRow}
@@ -13298,6 +13364,7 @@ ${bodyRowsXML}
       paraText("Summary", "Heading1"),
       paraText(d.settings),
       ...convWarnPara(d.missingR),
+      ...convWarnPara(d.cluster),
       ...convWarnPara(d.convergence),
       ...apaTableDocx(
         ctx.nextTable(),
@@ -13674,6 +13741,10 @@ ${imgEntries}
     <w:pPr><w:keepNext/><w:spacing w:before="0" w:after="60"/></w:pPr>
     <w:rPr><w:i/></w:rPr>
   </w:style>
+${[22, 20, 18, 16].map((s) => `  <w:style w:type="paragraph" w:styleId="APATableText${s}">
+    <w:name w:val="APA Table Text ${s / 2} pt"/><w:basedOn w:val="Normal"/>
+    <w:rPr><w:sz w:val="${s}"/><w:szCs w:val="${s}"/></w:rPr>
+  </w:style>`).join("\n")}
   <w:style w:type="paragraph" w:styleId="APAFigureNum">
     <w:name w:val="APA Figure Num"/><w:basedOn w:val="Normal"/>
     <w:pPr><w:keepNext/><w:spacing w:before="240" w:after="0"/></w:pPr>
@@ -13959,7 +14030,7 @@ ${linkRels}
         "Orchard Plot",
         "orchard",
         `Orchard plot of ${profile.label}`,
-        `Points scaled by random-effects weight. Thick bar = ${widthCiLabel}; thin bar = ${ciLevel ?? "95"}% prediction interval.`
+        orchardNote(args)
       ),
       ...figSection(
         "Caterpillar Plot",
@@ -14191,7 +14262,7 @@ ${linkRels}
         return "";
     }
   }
-  var HyperlinkManager;
+  var HyperlinkManager, TABLE_W, cellMargin, textW;
   var init_docx = __esm({
     "js/io/docx.js"() {
       init_format();
@@ -14217,6 +14288,9 @@ ${linkRels}
           return Array.from(this._map.entries()).map(([url, id]) => ({ id, url }));
         }
       };
+      TABLE_W = 9360;
+      cellMargin = (size) => size < 24 ? 60 : 108;
+      textW = (s, isBold) => [...s].reduce((w, c) => w + (/[ .,;:'|!ijltfI\-()[\]·]/.test(c) ? 75 : /[A-Zmw%—+=<>≥≤]/.test(c) ? 165 : 120), 0) * (isBold ? 1.07 : 1);
     }
   });
 
@@ -14290,10 +14364,6 @@ ${linkRels}
         "effect.SMD1": {
           title: "Standardized Mean Difference \u2014 one sample (SMD1)",
           body: `Compares a single group's mean against a known reference value (default 0), standardized by the group SD with Hedges' J correction. d = (m \u2212 ref) / sd; yi = d \xB7 J; vi = 1/n + yi\xB2 / (2(n\u22121)). Use when studies report a single group measured against an external norm or established threshold with no control group. The variance is the approximation of Hedges (1981), with the reference as a fixed constant. The nearest measure in metafor is escalc("SMN"), which has 2n in place of 2(n\u22121). metafor's own "SMD1" is a measure for two groups and not comparable.`
-        },
-        "effect.SMD1H": {
-          title: "Standardized Mean Difference \u2014 one sample, variance \xD7 J\xB2 (SMD1H)",
-          body: `The same effect as SMD1, with a smaller variance: vi = J\xB2 \xB7 (1/n + d\xB2 / (2(n\u22121))). SMD1 is the better choice: its variance is closer to the exact one. That of SMD1H is about 8% too small for n = 20 and 17% for n = 10. For large n the two are the same. The H does not stand for unequal variances here, as there is only one group. metafor's own "SMD1H" is a measure for two groups and not comparable.`
         },
         "effect.MD_paired": {
           title: "Mean Difference \u2014 Paired (MD paired)",
@@ -14558,7 +14628,7 @@ ${linkRels}
         },
         "pool.cles": {
           title: "Common Language Effect Size (CLES)",
-          body: "CLES = \u03A6(d / \u221A2) \u2014 the probability that a randomly drawn score from group 1 exceeds a randomly drawn score from group 2, assuming independent normal distributions with equal variance (McGraw & Wong, 1992).\nd = 0 \u2192 CLES = 0.50 (no difference); d = 1 \u2192 CLES \u2248 0.76; d = \u22121 \u2192 CLES \u2248 0.24.\nThe 95% CI is obtained by applying the same transformation to the CI endpoints of the RE pooled d.\nShown for standardised-mean-difference types only (SMD, SMDH, SMD_paired, SMD1, SMD1H, SMCC). Verified against R pnorm(RE/sqrt(2)) to \u2264 0.001."
+          body: "CLES = \u03A6(d / \u221A2) \u2014 the probability that a randomly drawn score from group 1 exceeds a randomly drawn score from group 2, assuming independent normal distributions with equal variance (McGraw & Wong, 1992).\nd = 0 \u2192 CLES = 0.50 (no difference); d = 1 \u2192 CLES \u2248 0.76; d = \u22121 \u2192 CLES \u2248 0.24.\nThe 95% CI is obtained by applying the same transformation to the CI endpoints of the RE pooled d.\nShown for standardised-mean-difference types only (SMD, SMDH, SMD_paired, SMD1, SMCC). Verified against R pnorm(RE/sqrt(2)) to \u2264 0.001."
         },
         "het.pred": {
           title: "Prediction interval",
@@ -14826,7 +14896,7 @@ Power is averaged over the estimated distribution of true effects, N(\u03BC\u030
         },
         "plot.orchard": {
           title: "Orchard plot",
-          body: "Beeswarm-style display of study estimates, sized by precision (1/SE). The central point and horizontal bar show the pooled estimate and CI. Studies are jittered vertically to avoid overlap. Gives a richer visual sense of the effect-size distribution than a standard forest plot."
+          body: "Beeswarm-style display of study estimates, sized by precision (1/SE). The diamond and dark band show the pooled estimate and CI, the pale band the prediction interval. With groups, each group has its own estimate and CI, from the subgroup analysis. Studies are jittered vertically to avoid overlap. Gives a richer visual sense of the effect-size distribution than a standard forest plot."
         },
         "plot.caterpillar": {
           title: "Caterpillar plot",
@@ -15013,29 +15083,24 @@ SMDH and SMD agree closely and SMD is more widely understood.</p>`,
             },
             {
               id: "guide-smd1",
-              title: "Standardised Mean Difference \u2014 one sample (SMD1 / SMD1H)",
+              title: "Standardised Mean Difference \u2014 one sample (SMD1)",
               body: `<p>A one-sample standardised effect: a single group's mean compared to a
 known reference value (e.g. a population norm or test threshold), divided
 by the group's standard deviation, with Hedges' small-sample correction
-applied. SMD1 and SMD1H give the same effect, but SMD1H has a smaller
-variance.</p>
-<p><strong>Formula (both types):</strong><br>
+applied.</p>
+<p><strong>Formula:</strong><br>
 <code>d = (m \u2212 ref) / sd</code>&ensp;(raw one-sample Cohen's d)<br>
 <code>df = n \u2212 1</code><br>
 <code>J = \u0393(df/2) / (\u221A(df/2) \xB7 \u0393((df \u2212 1)/2))</code>&ensp;(Hedges' exact small-sample correction, about 1 \u2212 3 / (4\xB7df \u2212 1))<br>
 <code>yi = d \xB7 J</code>&ensp;(bias-corrected effect)</p>
 <p><strong>Variance:</strong><br>
-SMD1:&ensp;<code>vi = 1/n + yi\xB2 / (2\xB7df)</code>&ensp;(Hedges, 1981)<br>
-SMD1H:&ensp;<code>vi = J\xB2 \xB7 (1/n + d\xB2 / (2\xB7df))</code>&ensp;(the same, scaled by J\xB2)</p>
-<p><strong>Which one:</strong> SMD1. Both variances are approximations that are
-too small in small studies, but SMD1 is closer to the exact variance at every
-<em>n</em>. For a true effect of 0.5 it is on average 4% too small at
-<em>n</em> = 10 and 1% at <em>n</em> = 20; SMD1H is 17% and 8% too small. For
-large <em>n</em> they are the same. The H does not stand for unequal variances
-here, as there is only one group. The default reference value is 0.</p>
+<code>vi = 1/n + yi\xB2 / (2\xB7df)</code>&ensp;(Hedges, 1981)</p>
+<p>This is an approximation that is slightly too small in small studies. For a
+true effect of 0.5 it is on average 4% too small at <em>n</em> = 10 and 1% at
+<em>n</em> = 20. The default reference value is 0.</p>
 <p><strong>In metafor:</strong> the nearest measure is <code>SMN</code>, with
-2<em>n</em> in place of 2\xB7df in the variance. metafor's <code>SMD1</code> and
-<code>SMD1H</code> are measures for two groups.</p>
+2<em>n</em> in place of 2\xB7df in the variance. metafor's own <code>SMD1</code> is
+a measure for two groups.</p>
 <p><strong>When to use:</strong> A single-group study is compared to an
 external norm or known standard (e.g. checking whether a clinical sample
 deviates from a healthy-population mean). No control group is available.</p>
@@ -15802,7 +15867,7 @@ and upper limits of the RE confidence interval for d:</p>
 
 <h4>Applicability</h4>
 <p>Shown for standardised mean difference types: SMD, SMDH, SMD_paired,
-SMD1, SMD1H, and SMCC. Not shown for mean differences (MD), correlations,
+SMD1, and SMCC. Not shown for mean differences (MD), correlations,
 or ratio-scale effects. The formula assumes normality and equal within-group
 variances; these assumptions are inherited from the parent SMD effect size.</p>
 <p>Verified against R (<code>pnorm(RE / sqrt(2))</code>) to \u2264 0.001.</p>`,
@@ -16887,7 +16952,8 @@ metafor's <code>type="halfnorm"</code>.</p>
   significant p-values matter little.</li>
 </ul>
 <p><strong>Inference:</strong> a likelihood ratio test (LRT) against the
-unweighted RE model (H\u2080: \u03B4 = 0) with \u03C7\xB2(1). The 95% CI for \u03BC\u0302 is \xB11.96 \xD7 SE.</p>
+unweighted RE model (H\u2080: \u03B4 = 0) with \u03C7\xB2(1). The CI for \u03BC\u0302 is \xB1z \xD7 SE, with z for
+the chosen level (1.96 at 95%).</p>
 <p><strong>If \u03B4\u0302 = 0</strong>, the data show no selection of this kind and \u03BC\u0302 equals
 the unadjusted estimate. Its CI is wider, because \u03B4 is still uncertain.</p>
 <p><strong>With few studies</strong> the likelihood can have several maxima. The app
@@ -17219,6 +17285,15 @@ Select <em>Poly \xB2</em> or <em>Poly \xB3</em> from the transform menu when add
 the moderator. These are equivalent to metafor's <code>I(x^2)</code> syntax.
 Because raw polynomial columns are correlated, VIF typically exceeds 5; this is
 expected and does not affect estimates.</p>
+<p><strong>Centring.</strong> A moderator whose values are far from 0 compared
+with their spread, such as a publication year, is centred before its powers are
+taken: x becomes x \u2212 c, with c close to the mean. This is done when the mean is
+more than 50 SDs from 0, and the value of c is given below the table. The fitted
+curve, Q<sub>M</sub>, \u03C4\xB2 and the highest power do not change. The intercept and
+the lower powers then describe a study at c instead of at 0 (the year 0).
+Without centring the columns are almost collinear, and metafor refuses such a
+model. To get the same coefficients there, use <code>I(x \u2212 c)</code> and
+<code>I((x \u2212 c)^2)</code>.</p>
 
 <p><strong>Restricted cubic splines (RCS)</strong><br>
 RCS, also called natural splines, are piecewise cubic polynomials that are:
@@ -17798,9 +17873,9 @@ bubble with:</p>
 </ul>
 <p>Two reference lines are drawn:</p>
 <ul>
-  <li>The <strong>solid diagonal</strong> y = x marks the line of no treatment effect
+  <li>The <strong>dashed diagonal</strong> y = x marks the line of no treatment effect
   (equal event rates in both groups).</li>
-  <li>The <strong>dashed curve</strong> shows the pooled random-effects estimate:
+  <li>The <strong>solid curve</strong> shows the pooled random-effects estimate:
   for OR the isoOR curve y = (OR\xB7x)/(1 \u2212 x + OR\xB7x); for RR the line y = RR\xB7x;
   for RD the shift y = x + RD.</li>
 </ul>
@@ -17901,9 +17976,14 @@ contour-enhanced modes; contour-enhanced shades regions by significance level
 beeswarm distribution, scaled by precision. Provides a richer visual sense
 of the distribution of effect sizes than the standard forest plot,
 especially for large k.</p>
-<p>The central point and horizontal bar show the pooled estimate and its
-confidence interval. Study points are jittered vertically to avoid overlap,
-sized by weight.</p>`,
+<p>The diamond and the dark band show the pooled estimate and its confidence
+interval, the pale band the prediction interval. Study points are spread
+vertically to avoid overlap, and are larger for a smaller SE.</p>
+<p>With groups, each group has its own row, with its own estimate and
+confidence interval from the subgroup analysis, and there is no prediction
+interval. A group of one study has no estimate. Studies without a group and
+studies imputed by trim-and-fill are in rows of their own, as they are not in
+the estimate of any group.</p>`,
               citations: [
                 "Nakagawa, S., Lagisz, M., O'Dea, R. E., Rutkowska, J., Yang, Y., Noble, D. W. A., & Senior, A. M. (2021). The orchard plot: Cultivating a forest plot for use in ecology, evolution, and beyond. <em>Research Synthesis Methods, 12</em>(1), 4\u201312."
               ]
@@ -17930,6 +18010,7 @@ precision evolved over time, and for detecting whether the evidence base
 had already converged before the most recent studies were conducted.</p>
 <p>Available ordering options: input order, most/least precise first,
 effect ascending/descending.</p>
+<p>For ratios (OR, RR, HR) the forest plot has a log axis, as the other plots.</p>
 <p>A <strong>cumulative funnel plot</strong> is also generated, showing the
 funnel at each cumulative step. A slider controls which step is displayed,
 making it possible to observe how the funnel shape and any apparent asymmetry
@@ -18310,7 +18391,6 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         "effect.SMD": "guide-smd",
         "effect.SMDH": "guide-smdh",
         "effect.SMD1": "guide-smd1",
-        "effect.SMD1H": "guide-smd1",
         "effect.MD": "guide-md",
         "effect.MD_paired": "guide-md-paired",
         "effect.SMD_paired": "guide-smd-paired",
@@ -19983,59 +20063,6 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             vi: [0.09874247, 0.0486827, 0.12987796, 0.03647948, 0.43796964]
           },
           citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi has 2(n\u22121) as in Hedges (1981), metafor 2n (generate.R block SMD1-2)."
-        },
-        // ----------------------------------------------------------------
-        // SMD1H — same dataset, DL
-        //   vi_SMD1H = J² * (1/n + d²/(2*(n-1))):
-        //     [0.09703, 0.04621, 0.12889, 0.03522, 0.43412]
-        //   FE = 1.220,  tau2_DL = 1.044,  I2 = 92.86%,  RE_DL = 1.886
-        // ----------------------------------------------------------------
-        {
-          name: "Synthetic \u2013 SMD1H (one-sample SMD, variance \xD7 J\xB2, DL)",
-          rBlock: "SMD1H-1",
-          type: "SMD1H",
-          tauMethod: "DL",
-          data: [
-            { label: "Study 1", m: 2, sd: 1, n: 30, ref: 0 },
-            { label: "Study 2", m: 1, sd: 1.5, n: 25, ref: 0 },
-            { label: "Study 3", m: 3.5, sd: 1.2, n: 40, ref: 0 },
-            { label: "Study 4", m: 1.5, sd: 2, n: 35, ref: 0 },
-            { label: "Study 5", m: 4, sd: 1, n: 20, ref: 0 }
-          ],
-          expected: {
-            FE: 1.220077,
-            RE: 1.886035,
-            tau2: 1.04292776,
-            I2: 92.8577,
-            yi: [1.94775, 0.645577, 2.860154, 0.733313, 3.839641],
-            vi: [0.09702355, 0.04619195, 0.12891856, 0.0352222, 0.43404103]
-          },
-          citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi has 2(n\u22121) as in Hedges (1981), metafor 2n (generate.R block SMD1H-1)."
-        },
-        // ----------------------------------------------------------------
-        // SMD1H — REML (same data as SMD1H-1)
-        // ----------------------------------------------------------------
-        {
-          name: "Synthetic \u2013 SMD1H (one-sample SMD, variance \xD7 J\xB2, REML)",
-          rBlock: "SMD1H-2",
-          type: "SMD1H",
-          tauMethod: "REML",
-          data: [
-            { label: "Study 1", m: 2, sd: 1, n: 30, ref: 0 },
-            { label: "Study 2", m: 1, sd: 1.5, n: 25, ref: 0 },
-            { label: "Study 3", m: 3.5, sd: 1.2, n: 40, ref: 0 },
-            { label: "Study 4", m: 1.5, sd: 2, n: 35, ref: 0 },
-            { label: "Study 5", m: 4, sd: 1, n: 20, ref: 0 }
-          ],
-          expected: {
-            FE: 1.220077,
-            RE: 1.921887,
-            tau2: 1.61104461,
-            I2: 95.2569,
-            yi: [1.94775, 0.645577, 2.860154, 0.733313, 3.839641],
-            vi: [0.09702355, 0.04619195, 0.12891856, 0.0352222, 0.43404103]
-          },
-          citation: "Synthetic dataset. yi from metafor escalc('SMN'), pooled with rma(); vi has 2(n\u22121) as in Hedges (1981), metafor 2n (generate.R block SMD1H-2)."
         },
         // ----------------------------------------------------------------
         // IR — Synthetic incidence rate dataset (hand-computed, DL)
@@ -30528,10 +30555,10 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         ecInvalid(`${type}: sd_pre=0`, type, { m_pre: 1, sd_pre: 0, m_post: 0, sd_post: 1, n: 10, r: 0.5 });
         ecInvalid(`${type}: r=2`, type, { m_pre: 1, sd_pre: 1, m_post: 0, sd_post: 1, n: 10, r: 2 });
       }
-      console.log("--- Single-group (SMD1, SMD1H, MN, MNLN) ---");
+      console.log("--- Single-group (SMD1, MN, MNLN) ---");
       ecInvalid("SMD1: n=0", "SMD1", { m: 1, sd: 1, n: 0, ref: 0 });
       ecInvalid("SMD1: sd=0", "SMD1", { m: 1, sd: 0, n: 10, ref: 0 });
-      ecInvalid("SMD1H: n=1", "SMD1H", { m: 1, sd: 1, n: 1, ref: 0 });
+      ecInvalid("SMD1: n=1", "SMD1", { m: 1, sd: 1, n: 1, ref: 0 });
       ecInvalid("MN: n=0", "MN", { m: 1, sd: 1, n: 0 });
       ecInvalid("MN: sd=0", "MN", { m: 1, sd: 0, n: 10 });
       ecInvalid("MNLN: m=0", "MNLN", { m: 0, sd: 1, n: 10 });
@@ -31498,6 +31525,10 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const aria = label === key ? "Help" : `Help: ${label}`;
     return `<button class="help-btn" data-help="${key}" aria-label="${aria}" title="Help">?</button>`;
   }
+  var _centredHTML = (centres) => {
+    const note = centredNote(centres);
+    return note ? `<div class="reg-note">\u2139 ${escapeHTML(note)}</div>` : "";
+  };
   var _ciLabel = (alpha) => Math.round((1 - alpha) * 100) + "% CI";
   function formatContrastResult(result, reg, alpha = 0.05) {
     const { est, se: se2, stat, p, ci } = result;
@@ -31726,6 +31757,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         </tr></thead>
         <tbody>${locRows()}</tbody>
       </table>
+      ${_centredHTML(ls.locCentres)}
       <p style="margin:10px 0 2px;font-weight:600;font-size:0.95em">Scale model \u2014 log \u03C4\xB2\u1D62 = Z\u1D62\u03B3</p>
       <table class="reg-table">
         <thead><tr>
@@ -31734,6 +31766,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         </tr></thead>
         <tbody>${scaleRows()}</tbody>
       </table>
+      ${_centredHTML(ls.scaleCentres)}
       <div class="reg-note">*** <em>p</em> &lt; .001 &nbsp;\xB7&nbsp; ** <em>p</em> &lt; .01 &nbsp;\xB7&nbsp; * <em>p</em> &lt; .05 &nbsp;\xB7&nbsp; \xB7 <em>p</em> &lt; .10 &nbsp;\xB7&nbsp; e\u02E3: exponentiated intercept = \u03C4\xB2 when all scale predictors = 0</div>
       ${fRows ? `
       <details>
@@ -31885,6 +31918,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>
+      ${_centredHTML(reg.modCentres)}
       <div class="reg-note">*** <em>p</em> &lt; .001 &nbsp;\xB7&nbsp; ** <em>p</em> &lt; .01 &nbsp;\xB7&nbsp; * <em>p</em> &lt; .05 &nbsp;\xB7&nbsp; \xB7 <em>p</em> &lt; .10</div>
       ${modTestsBlock}
       ${_contrastBlock(
@@ -32207,7 +32241,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     negexp: "w(p; \u03B4) = e<sup>\u2212\u03B4p</sup>",
     beta: "w(p; a, b) = p<sup>a\u22121</sup>(1\u2212p)<sup>b\u22121</sup>"
   };
-  function renderSelectionModelPanel(r, label, profile) {
+  function renderSelectionModelPanel(r, label, profile, ciLevel = "95") {
     const panel = document.getElementById("selectionModelPanel");
     if (!panel) return;
     const note = (text, cls = "sel-note") => `<p class="${cls}">${text}</p>`;
@@ -32220,7 +32254,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       panel.innerHTML = help + (r.error === "insufficient_k" ? note(`Insufficient studies: need at least ${r.minK ?? r.K + 2} (have ${r.k}).`) : note(escapeHTML(r.message), "sel-warn"));
       return;
     }
-    const d = selModelData({ sel: r, profile, selLabel: label });
+    const d = selModelData({ sel: r, profile, selLabel: label, ciLevel });
     const rows = d.rows.map((cells) => cells.length < d.nCols ? `<tr><td>${cells[0]}</td><td colspan="${d.nCols - 1}">${cells[1]}</td></tr>` : `<tr>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("");
     panel.innerHTML = help + note(escapeHTML(d.metaLine)) + (r.weightFn ? note(SEL_FORMULA[r.weightFn]) : "") + (d.isMLE && r.tau2_unsel < 0.01 ? note("Note: Heterogeneity is near zero (\u03C4\xB2 \u2248 0). The selection model may be underidentified and results unreliable.") : "") + `<table class="sel-table"><thead><tr>${d.headers.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>` + note(escapeHTML(d.note)) + (d.isMLE ? renderConvergenceBadge(r.convergence) : "");
   }
@@ -32275,7 +32309,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   function buildBayesSummaryHTML(result, profile, reMean, alpha = 0.05) {
     const muDisp = profile.transform(result.muMean);
     const muCIDisp = result.muCI.map((v) => profile.transform(v));
-    const muSDNote = profile.isTransformedScale ? " (log)" : "";
+    const muSDNote = sdScaleNote(profile);
     const crLabel = _ciLabel(alpha).replace("CI", "CrI");
     const fmtBF = (bf) => !isFinite(bf) ? "NA" : bf >= 1e3 || bf < 1e-3 ? bf.toExponential(2) : bf.toFixed(3);
     return `
@@ -36265,7 +36299,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         drawLabbe(diagnosticsState.studies, diagnosticsState.m, diagnosticsState.profile, { type: diagnosticsState.type, theme });
     }
     if (caterpillarPlot.args) {
-      drawOrchardPlot(caterpillarPlot.args.studies, caterpillarPlot.args.m, caterpillarPlot.args.profile, { theme });
+      drawOrchardPlot(caterpillarPlot.args.studies, caterpillarPlot.args.m, caterpillarPlot.args.profile, { theme, subgroup: appState.reportArgs?.subgroup });
     }
     if (bubblePlotState.bubbleResult) {
       const bc = document.getElementById("bubblePlots");
@@ -36907,7 +36941,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       bayesState.reMean = reMeanRef;
       bayesState.profile = profile;
       elBayes.style.display = "";
-      const bayesClusterNote = hasClusters ? `<p class="reg-note" style="color:var(--muted);margin:0 0 6px">\u2139 Bayesian analysis does not incorporate cluster-robust adjustment.</p>` : "";
+      const bayesClusterNote = hasClusters ? `<p class="reg-note" style="color:var(--muted);margin:0 0 6px">\u2139 ${BAYES_CLUSTER_NOTE}</p>` : "";
       document.getElementById("bayesSummary").innerHTML = bayesClusterNote + buildBayesSummaryHTML(bayesResult, profile, reMeanRef, alpha);
       drawBayesMuPosterior(bayesResult, { reMean: reMeanRef, theme: appState.plotTheme });
       drawBayesTauPosterior(bayesResult, { theme: appState.plotTheme });
@@ -36933,10 +36967,11 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
          \u26A0\uFE0F ${MISSING_R_NOTE}
        </div>` : "";
     const methodLabel = m.isMH ? "MH" : m.isPeto ? "Peto" : "";
-    const clusterBanner = hasClusters ? isMHorPeto ? `<div class="reg-note" style="color:var(--muted);margin:2px 0 6px">\u2139 Cluster-robust SE is not available for M-H/Peto methods.</div>` : m.isClustered ? `<div class="reg-note" style="margin:2px 0 6px">Cluster-robust SEs active (C&nbsp;=&nbsp;${m.clustersUsed} cluster${m.clustersUsed === 1 ? "" : "s"}${m.allSingletons ? " \u2014 all singletons (HC-robust)" : ""}).</div>` : m.robustError ? `<div class="reg-note" style="color:var(--color-warning);margin:2px 0 6px">\u26A0 Cluster-robust SE: ${escapeHTML(m.robustError)}</div>` : "" : "";
+    const clusterWarning = clusterProblem(m, studies);
+    const clusterBanner = hasClusters ? clusterWarning ? `<div class="reg-note" style="color:var(${clusterWarning.severity === "info" ? "--muted" : "--color-warning"});margin:2px 0 6px">${clusterWarning.severity === "info" ? "\u2139" : "\u26A0"} ${escapeHTML(clusterWarning.text)}</div>` : m.isClustered ? `<div class="reg-note" style="margin:2px 0 6px">Cluster-robust SEs active (C&nbsp;=&nbsp;${m.clustersUsed} cluster${m.clustersUsed === 1 ? "" : "s"}${m.allSingletons ? " \u2014 all singletons (HC-robust)" : ""}).</div>` : "" : "";
     const robust_ci_disp = m.isClustered ? { lb: profile.transform(m.robustCiLow), ub: profile.transform(m.robustCiHigh) } : null;
     const robustCILine = m.isClustered ? `Robust CI [${fmt(robust_ci_disp.lb)}, ${fmt(robust_ci_disp.ub)}] | SE = ${fmt(m.robustSE)} | <em>t</em>(${m.robustDf}) = ${fmt(m.robustStat)} | <em>p</em> ${fmtP_APA(m.robustPval)}${hBtn2("cluster.robust")}<br>` : "";
-    const SMD_TYPES = /* @__PURE__ */ new Set(["SMD", "SMDH", "SMD_paired", "SMD1", "SMD1H", "SMCC"]);
+    const SMD_TYPES = /* @__PURE__ */ new Set(["SMD", "SMDH", "SMD_paired", "SMD1", "SMCC"]);
     const cles = SMD_TYPES.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
     const clesLine = cles ? `CLES: ${fmt(cles.estimate)} [${fmt(cles.ci[0])}, ${fmt(cles.ci[1])}]${hBtn2("pool.cles")}<br>` : "";
     const ciLbl = Math.round((1 - alpha) * 100) + "% CI";
@@ -37149,6 +37184,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       colNames: ls.locColNames,
       modColMap: ls.locColMap,
       modKnots: ls.locKnots,
+      modCentres: ls.locCentres,
       Xf: ls.Xf,
       vcov: ls.vcov_beta,
       crit: ls.crit,
@@ -37200,7 +37236,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const { totalPages } = drawForest(all, mForest, { ...forestOpts, page: forestPlot.page });
     renderForestNav(totalPages);
     const elProfileLikScale = document.getElementById("profileLikScale");
-    const SMD_TYPES_REP = /* @__PURE__ */ new Set(["SMD", "SMDH", "SMD_paired", "SMD1", "SMD1H", "SMCC"]);
+    const SMD_TYPES_REP = /* @__PURE__ */ new Set(["SMD", "SMDH", "SMD_paired", "SMD1", "SMCC"]);
     const cles = SMD_TYPES_REP.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
     appState.reportArgs = {
       studies: all,
@@ -37335,7 +37371,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     elCaterpillarBlock.style.display = "";
     appState.reportArgs.caterpillarOptions = { ...caterpillarPlot.args, currentPage: 0 };
     drawIfVisible("altVizSection", () => {
-      drawOrchardPlot(all, m, profile, { theme: appState.plotTheme });
+      drawOrchardPlot(all, m, profile, { theme: appState.plotTheme, subgroup });
       const { totalPages: catPages } = redrawCaterpillar();
       renderCaterpillarNav(catPages);
     });
@@ -37412,7 +37448,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     pUniformPlot.profile = profile;
     renderPCurvePanel(pcurve, { theme: appState.plotTheme });
     renderPUniformPanel(puniform, m, profile, { theme: appState.plotTheme, ciLabel: `${Math.round((1 - alpha) * 100)}% CI` });
-    renderSelectionModelPanel(selResult, selectionLabel(selModeVal, selPreset), profile);
+    renderSelectionModelPanel(selResult, selectionLabel(selModeVal, selPreset), profile, String(Math.round((1 - alpha) * 100)));
     const kExcluded = reg ?? ls ? studies.length - (reg ?? ls).k : 0;
     if (ls) {
       appState.results.reg = null;

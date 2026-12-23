@@ -189,15 +189,6 @@ export const HELP = {
            "metafor's own \"SMD1\" is a measure for two groups and not comparable.",
   },
 
-  "effect.SMD1H": {
-    title: "Standardized Mean Difference — one sample, variance × J² (SMD1H)",
-    body:  "The same effect as SMD1, with a smaller variance: vi = J² · (1/n + d² / (2(n−1))). " +
-           "SMD1 is the better choice: its variance is closer to the exact one. That of SMD1H is about 8% too small " +
-           "for n = 20 and 17% for n = 10. For large n the two are the same. " +
-           "The H does not stand for unequal variances here, as there is only one group. " +
-           "metafor's own \"SMD1H\" is a measure for two groups and not comparable.",
-  },
-
   "effect.MD_paired": {
     title: "Mean Difference — Paired (MD paired)",
     body:  "Raw mean difference for pre/post or matched-pairs designs. " +
@@ -785,7 +776,7 @@ export const HELP = {
            "The 95% CI is obtained by applying the same transformation to the CI " +
            "endpoints of the RE pooled d.\n" +
            "Shown for standardised-mean-difference types only (SMD, SMDH, SMD_paired, " +
-           "SMD1, SMD1H, SMCC). Verified against R pnorm(RE/sqrt(2)) to ≤ 0.001.",
+           "SMD1, SMCC). Verified against R pnorm(RE/sqrt(2)) to ≤ 0.001.",
   },
 
   "het.pred": {
@@ -1494,7 +1485,8 @@ export const HELP = {
   "plot.orchard": {
     title: "Orchard plot",
     body:  "Beeswarm-style display of study estimates, sized by precision (1/SE). " +
-           "The central point and horizontal bar show the pooled estimate and CI. " +
+           "The diamond and dark band show the pooled estimate and CI, the pale band the prediction interval. " +
+           "With groups, each group has its own estimate and CI, from the subgroup analysis. " +
            "Studies are jittered vertically to avoid overlap. Gives a richer " +
            "visual sense of the effect-size distribution than a standard forest plot.",
   },

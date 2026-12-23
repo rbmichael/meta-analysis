@@ -92,8 +92,17 @@ function matInv(A, p) {
   let i, j, col, row, pivot, f, tmp;
   let w = 2 * p;
   let M = new Float64Array(p * w);
+  // Scaled to a diagonal of ones, as in linalg.js: otherwise the singularity check depends on units
+  let d = new Float64Array(p).fill(1);
+  let spd = true;
+  for (i = 0; i < p; i++) if (!(A[i * p + i] > 0 && isFinite(A[i * p + i]))) spd = false;
+  if (spd) for (i = 0; i < p; i++) d[i] = 1 / Math.sqrt(A[i * p + i]);
+  let maxAbs = 0;
   for (i = 0; i < p; i++) {
-    for (j = 0; j < p; j++) M[i * w + j] = A[i * p + j];
+    for (j = 0; j < p; j++) {
+      M[i * w + j] = A[i * p + j] * d[i] * d[j];
+      maxAbs = Math.max(maxAbs, Math.abs(M[i * w + j]));
+    }
     M[i * w + p + i] = 1.0;
   }
   for (col = 0; col < p; col++) {
@@ -109,7 +118,7 @@ function matInv(A, p) {
       }
     }
     pivot = M[col * w + col];
-    if (Math.abs(pivot) < 1e-14) return null;
+    if (Math.abs(pivot) <= 1e-14 * maxAbs) return null;
     let invP = 1.0 / pivot;
     for (j = 0; j < w; j++) M[col * w + j] *= invP;
     for (row = 0; row < p; row++) {
@@ -120,7 +129,7 @@ function matInv(A, p) {
     }
   }
   let inv = new Float64Array(p * p);
-  for (i = 0; i < p; i++) for (j = 0; j < p; j++) inv[i * p + j] = M[i * w + p + j];
+  for (i = 0; i < p; i++) for (j = 0; j < p; j++) inv[i * p + j] = M[i * w + p + j] * d[i] * d[j];
   return inv;
 }
 

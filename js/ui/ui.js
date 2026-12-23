@@ -149,7 +149,7 @@ function getGuide()      { return (_guideMod      ??= import(`./guide.js${_cb}` 
 function getOnboarding() { return (_onboardingMod ??= import(`./onboarding.js${_cb}`).catch(e => { _onboardingMod = null; throw e; })); }
 import { serializeSession, parseSession, missingInputCols } from "../io/session.js";
 import { saveDraft, loadDraft, clearDraft } from "../io/autosave.js";
-import { MISSING_R_NOTE } from "../io/sections.js";
+import { MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem } from "../io/sections.js";
 import { downloadBlob, readTextFile, serializeCSV } from "../io/io.js";
 import { Z_95 } from "../core/constants.js";
 import { regStars, regFmtP, buildRegCoeffRows, buildRegFittedRows,
@@ -2323,7 +2323,7 @@ function redrawCachedPlots() {
       drawLabbe(diagnosticsState.studies, diagnosticsState.m, diagnosticsState.profile, { type: diagnosticsState.type, theme });
   }
   if (caterpillarPlot.args) {
-    drawOrchardPlot(caterpillarPlot.args.studies, caterpillarPlot.args.m, caterpillarPlot.args.profile, { theme });
+    drawOrchardPlot(caterpillarPlot.args.studies, caterpillarPlot.args.m, caterpillarPlot.args.profile, { theme, subgroup: appState.reportArgs?.subgroup });
   }
   if (bubblePlotState.bubbleResult) {
     const bc = document.getElementById("bubblePlots");
@@ -2998,7 +2998,7 @@ function _renderPooledPanel(ctx) {
     bayesState.profile = profile;
     elBayes.style.display = "";
     const bayesClusterNote = hasClusters
-      ? `<p class="reg-note" style="color:var(--muted);margin:0 0 6px">ℹ Bayesian analysis does not incorporate cluster-robust adjustment.</p>`
+      ? `<p class="reg-note" style="color:var(--muted);margin:0 0 6px">ℹ ${BAYES_CLUSTER_NOTE}</p>`
       : "";
     document.getElementById("bayesSummary").innerHTML =
       bayesClusterNote + buildBayesSummaryHTML(bayesResult, profile, reMeanRef, alpha);
@@ -3034,14 +3034,13 @@ function _renderPooledPanel(ctx) {
     : "";
 
   const methodLabel = m.isMH ? "MH" : m.isPeto ? "Peto" : "";
+  const clusterWarning = clusterProblem(m, studies);
   const clusterBanner = hasClusters
-    ? (isMHorPeto
-      ? `<div class="reg-note" style="color:var(--muted);margin:2px 0 6px">ℹ Cluster-robust SE is not available for M-H/Peto methods.</div>`
+    ? (clusterWarning
+      ? `<div class="reg-note" style="color:var(${clusterWarning.severity === "info" ? "--muted" : "--color-warning"});margin:2px 0 6px">${clusterWarning.severity === "info" ? "ℹ" : "⚠"} ${escapeHTML(clusterWarning.text)}</div>`
       : (m.isClustered
         ? `<div class="reg-note" style="margin:2px 0 6px">Cluster-robust SEs active (C&nbsp;=&nbsp;${m.clustersUsed} cluster${m.clustersUsed === 1 ? "" : "s"}${m.allSingletons ? " — all singletons (HC-robust)" : ""}).</div>`
-        : (m.robustError
-          ? `<div class="reg-note" style="color:var(--color-warning);margin:2px 0 6px">⚠ Cluster-robust SE: ${escapeHTML(m.robustError)}</div>`
-          : "")))
+        : ""))
     : "";
 
   const robust_ci_disp = m.isClustered
@@ -3051,7 +3050,7 @@ function _renderPooledPanel(ctx) {
     ? `Robust CI [${fmt(robust_ci_disp.lb)}, ${fmt(robust_ci_disp.ub)}] | SE = ${fmt(m.robustSE)} | <em>t</em>(${m.robustDf}) = ${fmt(m.robustStat)} | <em>p</em> ${fmtPval(m.robustPval)}${hBtn("cluster.robust")}<br>`
     : "";
 
-  const SMD_TYPES = new Set(["SMD","SMDH","SMD_paired","SMD1","SMD1H","SMCC"]);
+  const SMD_TYPES = new Set(["SMD","SMDH","SMD_paired","SMD1","SMCC"]);
   const cles = SMD_TYPES.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
   const clesLine = cles
     ? `CLES: ${fmt(cles.estimate)} [${fmt(cles.ci[0])}, ${fmt(cles.ci[1])}]${hBtn("pool.cles")}<br>`
@@ -3236,6 +3235,7 @@ function _renderForestAndBubbles(ctx) {
     colNames:    ls.locColNames,
     modColMap:   ls.locColMap,
     modKnots:    ls.locKnots,
+    modCentres:  ls.locCentres,
     Xf:          ls.Xf,
     vcov:        ls.vcov_beta,
     crit:        ls.crit,
@@ -3299,7 +3299,7 @@ function _renderForestAndBubbles(ctx) {
 
   // ── Report args cache ─────────────────────────────────────────────────────────
   const elProfileLikScale = document.getElementById("profileLikScale");
-  const SMD_TYPES_REP = new Set(["SMD","SMDH","SMD_paired","SMD1","SMD1H","SMCC"]);
+  const SMD_TYPES_REP = new Set(["SMD","SMDH","SMD_paired","SMD1","SMCC"]);
   const cles = SMD_TYPES_REP.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
 
   appState.reportArgs = {
@@ -3409,7 +3409,7 @@ function _renderForestAndBubbles(ctx) {
   appState.reportArgs.caterpillarOptions = { ...caterpillarPlot.args, currentPage: 0 };
 
   drawIfVisible("altVizSection", () => {
-    drawOrchardPlot(all, m, profile, { theme: appState.plotTheme });
+    drawOrchardPlot(all, m, profile, { theme: appState.plotTheme, subgroup });
     const { totalPages: catPages } = redrawCaterpillar();
     renderCaterpillarNav(catPages);
   });
@@ -3479,7 +3479,7 @@ function _renderAllResults(ctx) {
   pUniformPlot.result = puniform; pUniformPlot.m = m; pUniformPlot.profile = profile;
   renderPCurvePanel(pcurve, { theme: appState.plotTheme });
   renderPUniformPanel(puniform, m, profile, { theme: appState.plotTheme, ciLabel: `${Math.round((1 - alpha) * 100)}% CI` });
-  renderSelectionModelPanel(selResult, selectionLabel(selModeVal, selPreset), profile);
+  renderSelectionModelPanel(selResult, selectionLabel(selModeVal, selPreset), profile, String(Math.round((1 - alpha) * 100)));
 
   // ── Regression panel ─────────────────────────────────────────────────────────
   const kExcluded = (reg ?? ls) ? studies.length - (reg ?? ls).k : 0;

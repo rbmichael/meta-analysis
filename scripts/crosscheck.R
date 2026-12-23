@@ -71,15 +71,11 @@ i1 <- data.frame(x = c(I(1, 60), 0), t = U(20, 2000, N + 1)); add("IR", i1, "IRL
 
 mn <- data.frame(m = U(1, 40), sd = U(.5, 12), n = I(3, 150))
 for (m in c("MN", "MNLN")) add(m, mn, m, mi = mn$m, sdi = mn$sd, ni = mn$n)
-# One-sample SMD against a reference value: SMN, and with the variance scaled by J^2 SMCC with vtype "LS2" (SD of the changes =
-# sd). metafor has 2n in the variance where the app has 2(n - 1), as in Hedges (1981), p. 117. vi0 is metafor's vi
+# One-sample SMD against a reference value: SMN. metafor has 2n in the variance where the app has 2(n - 1), as in Hedges (1981), p. 117. vi0 is metafor's vi
 # without an effect, so that run-crosscheck.mjs can multiply only the rest by n/(n - 1).
 one <- cbind(mn, ref = rep(c(0, 5, 20), length.out = N)); z <- 0 * one$m
 add("SMD1", one, "SMN", mi = one$m - one$ref, sdi = one$sd, ni = one$n)
 effects[[length(effects)]]$vi0 <- as.numeric(escalc("SMN", mi = z, sdi = one$sd, ni = one$n)$vi)
-ls2 <- function(m2) list(m1i = one$m, m2i = m2, sd1i = one$sd, sd2i = z, ri = z, ni = one$n, vtype = "LS2")
-do.call(add, c(list("SMD1H", one, "SMCC"), ls2(one$ref)))
-effects[[length(effects)]]$vi0 <- as.numeric(do.call(escalc, c(list(measure = "SMCC"), ls2(one$m)))$vi)
 # The exact variance of the corrected effect g, by integration over the noncentral t distribution of sqrt(n) d.
 # The app's vi is linear in d^2, so its mean over all samples is its value at d = sqrt(E d^2).
 exact <- expand.grid(n = c(5, 10, 15, 20, 30, 60, 120), delta = c(.2, .5, 1, 2))
@@ -305,6 +301,28 @@ lees <- table(genodds::alteplase$mRS, genodds::alteplase$treat, genodds::altepla
 g <- gor(list(c1 = lapply(1:4, function(i) lees[, "Alteplase", i]), c2 = lapply(1:4, function(i) lees[, "Placebo", i])))
 pub[[length(pub) + 1]] <- c(list(name = "alteplase (genodds)", type = "GOR"), g, list(fits =
   lapply(c("REML", "DL", "PM", "ML", "SJ", "HS"), function(m) c(list(method = m, test = "z"), summ(fit(g$yi, g$vi, m))))))
+
+# ---- 7. Curved moderators on a large scale, and selection models at other levels (no random data) ----
+# Fitted here on (x - mean)/SD, where rma() has no numerical trouble; the omnibus test, tau2, QE and the coefficient of the
+# highest power (times SD^power) do not depend on that. A restricted cubic spline and ns() span the same curves.
+bcg <- escalc("RR", ai = tpos, bi = tneg, ci = cpos, di = cneg, data = dat.bcg)
+bcg$size <- with(bcg, tpos + tneg + cpos + cneg)
+for (x in c("year", "size")) for (curve in c("poly2", "poly3", "rcs3")) for (test in c("z", "knha")) {
+  v <- bcg[[x]]; z <- (v - mean(v)) / sd(v); q <- quantile(v, c(.1, .5, .9)); power <- if (curve == "poly3") 3 else 2
+  M <- if (curve == "rcs3") unclass(splines::ns(v, knots = q[2], Boundary.knots = q[c(1, 3)])) else outer(z, 1:power, `^`)
+  r <- rma(bcg$yi, bcg$vi, mods = M, test = test, control = list(threshold = 1e-11, maxiter = 20000))
+  e <- list(QM = num(r$QM), QMp = num(r$QMp), tau2 = num(r$tau2), QE = num(r$QE))
+  if (curve != "rcs3") e$top <- num(tail(r$beta, 1)) / sd(v)^power
+  do.call(rec, c(list(paste("Curve", curve, x, test), list(yi = as.numeric(bcg$yi), vi = as.numeric(bcg$vi), x = v)), e))
+}
+for (level in c(90, 99)) {
+  r <- rma(yi, vi, data = bcg, method = "ML", level = level, control = list(threshold = 1e-11, maxiter = 20000))
+  s <- list(step = selmodel(r, type = "stepfun", steps = .025, alternative = "less"),
+            fixed = selmodel(r, type = "stepfun", steps = c(.025, .5, 1), delta = c(1, .6, 1.3), alternative = "less"),
+            halfnorm = selmodel(r, type = "halfnorm", alternative = "less"))
+  for (type in names(s)) rec(paste("Selection interval", type, level), list(yi = as.numeric(bcg$yi), vi = as.numeric(bcg$vi)),
+    lo = num(s[[type]]$ci.lb), hi = num(s[[type]]$ci.ub), se = num(s[[type]]$se))
+}
 
 out <- file.path("js", "tests", "crosscheck_reference.json")
 write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), metadat = as.character(packageVersion("metadat")),

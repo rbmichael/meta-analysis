@@ -41,7 +41,7 @@ import { serializeSVG, liveSVG, collectPagedSVGs } from "./export.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
          regressionFittedData, locationScaleData, permutationData,
-         rveData, threeLevelData, sensitivityData, forestNote, cumulativeNote,
+         rveData, threeLevelData, sensitivityData, forestNote, cumulativeNote, orchardNote,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge } from "./sections.js";
 
 // serializeSVG, liveSVG and collectPagedSVGs are imported from export.js.
@@ -363,7 +363,7 @@ function sectionSummary(args) {
 <section>
   <h2>Summary</h2>
   ${settingsProse}
-  ${convWarn(d.missingR)}${convWarn(d.convergence)}${statsTable}
+  ${convWarn(d.missingR)}${convWarn(d.cluster)}${convWarn(d.convergence)}${statsTable}
 </section>`;
 }
 
@@ -434,9 +434,9 @@ function sectionPUniform(puniform, m, profile, nextTable, widthCiLabel = "95% CI
 </section>`;
 }
 
-// sectionSelectionModel(sel, profile, selLabel, nextTable) → HTML string
-function sectionSelectionModel(sel, profile, selLabel, nextTable) {
-  const d = selModelData({ sel, profile, selLabel });
+// sectionSelectionModel(sel, profile, selLabel, nextTable, ciLevel) → HTML string
+function sectionSelectionModel(sel, profile, selLabel, nextTable, ciLevel) {
+  const d = selModelData({ sel, profile, selLabel, ciLevel });
   if (!d) return "";
   const htmlRows = d.rows.map(r => r.length < d.nCols
     ? `<tr><td>${renderRich(r[0])}</td><td colspan="${d.nCols - 1}">${renderRich(r[1])}</td></tr>`
@@ -495,9 +495,9 @@ function sectionSensitivity(args, nextTable) {
 </section>`;
 }
 
-function sectionSubgroup(subgroup, profile, nextTable, widthCiLabel = "95% CI") {
-  if (!subgroup || subgroup.G < 2) return "";
-  const d = subgroupData({ subgroup, profile, ciLevel: widthCiLabel.replace("% CI", "") });
+function sectionSubgroup(args, nextTable) {
+  const d = subgroupData(args);
+  if (!d) return "";
   const apaRows = d.rows.map(r => `<tr>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
   const note = renderRich(d.note)
     .replace("<em>Q</em>_total",   "<em>Q</em><sub>total</sub>")
@@ -1160,7 +1160,7 @@ export function buildReport(args) {
     sectionThreeLevel({ ...rArgs, threeLevelResult }, nextTable),
     sectionPubBias(rArgs),
     sectionSensitivity(rArgs, nextTable),
-    sectionSubgroup(subgroup, profile, nextTable, widthCiLabel),
+    sectionSubgroup(args, nextTable),
     sectionInfluence(influence, k, nextTable),
     sectionPlot("Influence Plot", [liveSVG("influencePlot")], nextFigure,
       `Influence diagnostics for k = ${k} studies`,
@@ -1188,7 +1188,7 @@ export function buildReport(args) {
       ``),
     sectionPlot("Orchard Plot", [liveSVG("orchardPlot")], nextFigure,
       `Orchard plot of ${esc(profile.label)}`,
-      `Points scaled by random-effects weight. Thick bar = ${widthCiLabel}; thin bar = ${args.ciLevel ?? "95"}% prediction interval.`),
+      esc(orchardNote(args))),
     sectionPlot("Caterpillar Plot", caterpillarSVGs.length ? caterpillarSVGs : [liveSVG("caterpillarPlot")], nextFigure,
       `Caterpillar plot of study-level ${esc(profile.label)}, sorted by effect size`,
       `Error bars = ${widthCiLabel}.`),
@@ -1200,7 +1200,7 @@ export function buildReport(args) {
     sectionPlot("P-uniform", [liveSVG("pUniformPlot")], nextFigure,
       `P-uniform plot (van Assen et al., 2015)`,
       ``),
-    sectionSelectionModel(sel ?? null, profile, selLabel ?? "", nextTable),
+    sectionSelectionModel(sel ?? null, profile, selLabel ?? "", nextTable, args.ciLevel ?? "95"),
     sectionGosh(gosh ?? null, profile, goshXAxis ?? "I2", nextFigure, theme),
     sectionPlot("Risk-of-bias Traffic Light", [liveSVG("robTrafficLight")], nextFigure,
       `Risk-of-bias traffic-light plot`,
