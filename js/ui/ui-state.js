@@ -128,7 +128,7 @@ export function gatherSessionState(mods, scaleMods, ixs, robState) {
     const group   = inputs[profile.inputs.length + 1]?.value ?? "";
     const cluster = inputs[profile.inputs.length + 2]?.value ?? "";
     const modValues = {};
-    mods.forEach(m => { modValues[m.name] = readModValue(r, m.name); });
+    [...mods, ...scaleMods].forEach(m => { modValues[m.name] = readModValue(r, m.name); });
 
     // Skip completely empty rows
     const allVals = [study, ...Object.values(effectInputs), group, cluster, ...Object.values(modValues)];

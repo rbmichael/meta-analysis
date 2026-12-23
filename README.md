@@ -189,7 +189,7 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 - **Auto-save** — drafts written to `localStorage`; a recovery banner appears on next load if unsaved changes exist
 - **Cluster ID column** — optional study identifier for dependent effect sizes (e.g. multiple outcomes or subgroups from the same trial); activates cluster-robust SE, RVE, and three-level meta-analysis sections in the results panel
 
-CSV column names match the input fields for each effect type (e.g. `m1,sd1,n1,m2,sd2,n2` for MD; `a,b,c,d` for OR). A `label` column is optional but recommended. A `group` column assigns studies to subgroups.
+CSV column names match the input fields for each effect type (e.g. `m1,sd1,n1,m2,sd2,n2` for MD; `a,b,c,d` for OR). A `Study` column with the study names is optional but recommended. A `Group` column assigns studies to subgroups, a `Cluster` column to clusters. Every other named column becomes a moderator.
 
 ---
 

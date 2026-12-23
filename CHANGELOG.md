@@ -13,8 +13,29 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - Paired designs (MD_paired, SMD_paired, SMCC) with a blank *r*.
 - RVE with ρ = 0.
 - Any analysis with a moderator named `yi` or `vi`.
+- An analysis run after loading a session, if RVE weighting HIER or three-level ML was chosen before.
+- An analysis of an imported CSV file with moderator columns that had the same name apart from upper and lower case, the name of another column
+  (such as `yi`), or that came after a column without a name (as R's `write.csv()` writes).
+
+### Changed
+- **Old results are removed** after loading a session, importing a CSV file, discarding the draft, or a run that fails. They used to stay on screen
+  and could be exported as if they belonged to the new data. The reason why a run failed is now shown next to Run. Ordinary edits still keep
+  the results, marked as out of date.
+- Importing a file that is not multivariate while in Multivariate mode switches to Standard mode, where the data are. They were put in the hidden table.
+- "Discard draft" also removes scale moderators, and sets the effect type to SMD, as on the first visit (was MD).
 
 ### Fixed
+- **Sessions:** loading one kept the Multivariate table, and RVE weighting HIER and three-level ML, of the previous data. Settings that a session
+  lacks now get their default value.
+- **Moderators used only for scale** (location-scale model): their values were not saved in sessions, their column had no header in CSV files and was
+  gone after loading, and new rows had no cell for them.
+- **CSV import** kept the scale moderators of the old data, so that the model failed, and was not saved as a draft.
+- **CSV files:** exports included a study that was just being deleted, and Multivariate exports left out the values of the moderators. Study names
+  with several semicolons, or with a tab, could make an exported file unreadable for the import.
+- **Permutation test:** its results stayed on screen after a scale moderator was added.
+- **Multivariate moderators** named `yi`, `vi`, `study_id` or `outcome_id` overwrote that column in saved sessions.
+- **Risk of bias:** the ratings of a study were lost if a session with that study was loaded within 5 seconds after deleting it from the table.
+- Multivariate edits were only saved as a draft on Run or when the page was closed.
 - **Meta-regression used the wrong column.** Removing a moderator with the × of its tag left its column in the table, and the next moderator was
   then read from that column. A scale moderator added before a moderator had the same effect, also in saved sessions. Columns are now read by
   name, and removing a moderator or scale moderator removes its column.

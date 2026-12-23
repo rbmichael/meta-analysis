@@ -49,8 +49,9 @@ let _cb = {
   renderRoBDataGrid:    () => {},
   deleteRobEntry:       (_key) => {},
   onModeratorChanged:   () => {},  // called after any moderator add/remove
-  isScaleModerator:     (_name) => false,
+  getScaleModerators:   () => [],
   removeScaleModerator: (_name) => {},
+  clearScaleModerators: () => {},
 };
 
 /**
@@ -139,15 +140,7 @@ function renderModTags() {
 export function doAddModerator(name, type, transform = "linear") {
   if (!name || moderators.some(m => m.name === name)) return;
   moderators.push({ name, type, transform });
-
-  const table = document.getElementById("inputTable");
-  const headerRow = table.rows[0];
-  if (![...headerRow.cells].some(c => c.dataset.mod === name)) {
-    headerRow.insertBefore(makeModTh(name), headerRow.lastElementChild);
-    for (let i = 1; i < table.rows.length; i++) {
-      table.rows[i].insertBefore(makeModTd(name, type), table.rows[i].lastElementChild);
-    }
-  }
+  ensureModColumn(name, type);
   renderModTags();
 }
 
@@ -162,9 +155,16 @@ export function ensureModColumn(name, type) {
   }
 }
 
+/** Moderator columns in the order of the table: those of the model and those used only for scale. */
+export function modColumns() {
+  const all = [...moderators, ..._cb.getScaleModerators()];
+  return [...document.getElementById("inputTable").rows[0].cells].filter(c => "mod" in c.dataset)
+    .map(c => all.find(m => m.name === c.dataset.mod));
+}
+
 /** Remove a moderator's table column, unless the model or the scale model still uses it. */
 export function removeModColumn(name) {
-  if (moderators.some(m => m.name === name) || _cb.isScaleModerator(name)) return;
+  if (moderators.some(m => m.name === name) || _cb.getScaleModerators().some(m => m.name === name)) return;
   for (const row of document.getElementById("inputTable").rows) {
     [...row.cells].find(c => c.dataset.mod === name)?.remove();
   }
@@ -181,8 +181,9 @@ export function removeModerator(name) {
   _cb.markStale();
 }
 
-/** Reset all moderators: clears state and removes all [data-mod] DOM elements. */
+/** Reset all moderators, also those used only for scale: clears state and removes all [data-mod] DOM elements. */
 export function clearModerators() {
+  _cb.clearScaleModerators();
   moderators.splice(0);
   interactions.splice(0);
   document.querySelectorAll("[data-mod]").forEach(el => el.remove());
@@ -255,8 +256,8 @@ export function updateTableHeaders() {
   thCluster.innerHTML = 'Cluster <button class="help-btn" data-help="cluster.id" aria-label="Help: Cluster ID" title="Help">?</button>';
   headerRow.appendChild(thCluster);
 
-  // Moderator columns
-  moderators.forEach(({ name }) => headerRow.appendChild(makeModTh(name)));
+  // Moderator columns, also those used only for scale
+  new Set([...moderators, ..._cb.getScaleModerators()].map(m => m.name)).forEach(name => headerRow.appendChild(makeModTh(name)));
 
   // Actions column
   const thActions = document.createElement("th");
@@ -324,7 +325,7 @@ function _rowDragEnd() {
 /**
  * Append a new study row to #inputTable.
  * @param {string[]} [values]  Optional pre-filled values:
- *   [label, ...effectInputs, group, cluster, ...moderatorValues]
+ *   [label, ...effectInputs, group, cluster, ...moderatorValues], the last in the order of modColumns()
  */
 export function addRow(values) {
   const type = document.getElementById("effectType").value;
@@ -378,7 +379,7 @@ export function addRow(values) {
 
   // Moderator columns
   const modOffset = profile.inputs.length + 3;
-  moderators.forEach(({ name, type: mtype }, modIdx) => {
+  modColumns().forEach(({ name, type: mtype }, modIdx) => {
     const td = makeModTd(name, mtype);
     const val = v[modOffset + modIdx];
     if (val !== undefined) td.querySelector("input").value = val;
@@ -646,19 +647,45 @@ export function collectStudies(type, extraMods = []) {
  */
 export function classifyColumns(headers, type) {
   const profile    = effectProfiles[type];
-  const required   = new Set(profile.inputs.map(i => i.toLowerCase()));
   const structural = new Set(["study", "group", "cluster"]);
   const lowerHdr   = new Set(headers.map(h => h.toLowerCase()));
 
   const matched    = profile.inputs.filter(i =>  lowerHdr.has(i.toLowerCase()));
   const missing    = profile.inputs.filter(i => !lowerHdr.has(i.toLowerCase()));
-  const modCols    = headers.filter(h => !required.has(h.toLowerCase()) && !structural.has(h.toLowerCase()));
+  const modCols    = mapColumns(headers, [...structural, ...profile.inputs]).modCols.map(c => c.name);
   const structCols = headers.filter(h =>  structural.has(h.toLowerCase()));
 
   const score      = profile.inputs.length > 0 ? matched.length / profile.inputs.length : 0;
   const confidence = score === 1 ? "full" : score > 0 ? "partial" : "none";
 
   return { matched, missing, modCols, structural: structCols, confidence };
+}
+
+/**
+ * Which CSV column holds what. The first column with the name of a known one (any case) is that one; the others are
+ * moderators, so that an exported moderator named "yi" or "Group" does not replace it. Repeated names get a number.
+ * Columns without a name (the row names of R's write.csv()) are left out.
+ * @returns {{ headerMap: Object<string, number>, modCols: { name: string, idx: number }[] }}
+ */
+export function mapColumns(headers, known) {
+  const knownSet = new Set(known.map(c => c.toLowerCase()));
+  const headerMap = {}, modCols = [];
+  headers.forEach((h, idx) => {
+    const key = h.toLowerCase();
+    if (knownSet.has(key) && !(key in headerMap)) { headerMap[key] = idx; return; }
+    if (!h) return;
+    let name = h;
+    for (let n = 2; modCols.some(c => c.name === name); n++) name = `${h} (${n})`;
+    modCols.push({ name, idx });
+  });
+  return { headerMap, modCols };
+}
+
+/** Columns of a multivariate file (study_id/study, outcome_id/outcome, yi, vi), or null if it is not one. */
+function findMVHeaders(headers) {
+  const find = (...names) => names.map(n => headers.find(h => h.toLowerCase() === n)).find(h => h !== undefined);
+  const mv = { studyCol: find("study_id", "study"), outcomeCol: find("outcome_id", "outcome"), yiCol: find("yi"), viCol: find("vi") };
+  return Object.values(mv).every(h => h !== undefined) ? mv : null;
 }
 
 // Cached parsed CSV waiting for user confirmation.
@@ -718,7 +745,7 @@ export function refreshPreviewUI(type) {
   document.getElementById("previewTable").innerHTML = tbl;
 
   const mvHint = document.getElementById("previewMvHint");
-  if (mvHint) mvHint.style.display = _pendingImport.mvCandidate ? "" : "none";
+  if (mvHint) mvHint.style.display = _pendingImport.mvHeaders ? "" : "none";
 }
 
 /** Phase 1 — parse the file and show the preview panel without touching the table. */
@@ -746,20 +773,6 @@ export async function previewCSV(file) {
   const currentType = document.getElementById("effectType").value;
   const detection   = detectEffectType(parsed.headers, currentType, effectProfiles);
 
-  // Detect multivariate data: study_id/study + outcome_id/outcome + yi + vi
-  const lowerHdrs     = new Set(parsed.headers.map(h => h.toLowerCase()));
-  const hasStudyCol   = lowerHdrs.has("study_id") || lowerHdrs.has("study");
-  const hasOutcomeCol = lowerHdrs.has("outcome_id") || lowerHdrs.has("outcome");
-  const mvCandidate   = hasStudyCol && hasOutcomeCol && lowerHdrs.has("yi") && lowerHdrs.has("vi");
-  const mvHeaders     = mvCandidate ? {
-    studyCol:   parsed.headers.find(h => h.toLowerCase() === "study_id") ??
-                parsed.headers.find(h => h.toLowerCase() === "study"),
-    outcomeCol: parsed.headers.find(h => h.toLowerCase() === "outcome_id") ??
-                parsed.headers.find(h => h.toLowerCase() === "outcome"),
-    yiCol:      parsed.headers.find(h => h.toLowerCase() === "yi"),
-    viCol:      parsed.headers.find(h => h.toLowerCase() === "vi"),
-  } : null;
-
   _pendingImport = {
     rawText:      text,
     parsed,
@@ -767,8 +780,7 @@ export async function previewCSV(file) {
     detectedType: detection.type,
     tied:         detection.tied,
     tiedTypes:    detection.tiedTypes ?? [],
-    mvCandidate,
-    mvHeaders,
+    mvHeaders:    findMVHeaders(parsed.headers),
   };
 
   // Populate format dropdowns with detected values.
@@ -815,6 +827,7 @@ export function reparseWithDelimiter(delimiter) {
   _pendingImport.detectedType = detection.type;
   _pendingImport.tied         = detection.tied;
   _pendingImport.tiedTypes    = detection.tiedTypes ?? [];
+  _pendingImport.mvHeaders    = findMVHeaders(parsed.headers);
 
   document.getElementById("previewEffectType").value = detection.type;
   refreshPreviewUI(detection.type);
@@ -846,21 +859,18 @@ export function commitImport() {
   const type    = document.getElementById("previewEffectType").value;
   const profile = effectProfiles[type];
 
-  const headerMap = {};
-  headers.forEach((h, idx) => { headerMap[h.toLowerCase()] = idx; });
+  commitPendingDelete();   // else its timer could remove the risk-of-bias ratings of an imported study
 
-  const knownCols = new Set(["study", "group", "cluster", ...profile.inputs.map(c => c.toLowerCase())]);
-  const modCols   = headers.filter(h => !knownCols.has(h.toLowerCase()));
+  const { headerMap, modCols } = mapColumns(headers, ["study", "group", "cluster", ...profile.inputs]);
 
   // Infer moderator types and register them
   clearModerators();
-  modCols.forEach(col => {
-    const ci    = headerMap[col.toLowerCase()];
-    const vals  = rows.map(r => r[ci] ?? "").filter(v => v.trim() !== "");
+  modCols.forEach(({ name, idx }) => {
+    const vals  = rows.map(r => r[idx] ?? "").filter(v => v.trim() !== "");
     const mtype = vals.length > 0 && vals.every(v => !isNaN(v.trim())) ? "continuous" : "categorical";
-    doAddModerator(col, mtype);
+    doAddModerator(name, mtype);
   });
-  if (modCols.length > 0) _cb.onModeratorChanged();
+  _cb.onModeratorChanged();
 
   document.getElementById("effectType").value = type;
   updateTableHeaders();
@@ -873,7 +883,7 @@ export function commitImport() {
     profile.inputs.forEach(col => v.push(values[headerMap[col.toLowerCase()]] ?? ""));
     v.push(values[headerMap["group"]]   ?? "");
     v.push(values[headerMap["cluster"]] ?? "");
-    modCols.forEach(col => v.push(values[headerMap[col.toLowerCase()]] ?? ""));
+    modCols.forEach(({ idx }) => v.push(values[idx] ?? ""));
     addRow(v);
   });
 

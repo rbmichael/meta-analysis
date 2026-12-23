@@ -1,0 +1,185 @@
+// =============================================================================
+// run-ui-roundtrips.mjs — what is saved in a session or CSV file comes back, and nothing of the previous data stays
+//
+//   node js/tests/harness/run-ui-roundtrips.mjs        (also part of run_tests.mjs, as its own process)
+//
+// That a run after loading gives the same results as typing the data is tested in run-ui-sequences.mjs.
+// =============================================================================
+import { $, window, until, choose, cell, modCell, modColumns, fill, fillMV, addModerator, removeTag, upload, run, download, report, screenText, chk, finish } from "./ui-test-env.mjs";
+
+const parse = text => JSON.parse(text.replace(/^\uFEFF/, ""));
+const session = async () => parse(await download("saveSession"));
+const load = data => upload("sessionFile", "session.json", JSON.stringify(data));
+const importCSV = async text => { await upload("csvFile", "data.csv", text); $("previewImport").click(); };
+const rowsOf = rows => [...rows].map(r => [...r.querySelectorAll("input")].map(i => i.value).join("|"));
+const table = () => rowsOf([...$("inputTable").rows].slice(1)), mvTable = () => rowsOf($("mvTableBody").rows);
+const headers = () => [...$("inputTable").rows[0].cells].map(c => c.dataset.mod ?? c.firstChild.textContent.trim());
+// The same with each value next to the name of its column: columns used only for scale move to the end when loading
+const byColumn = () => [...$("inputTable").rows].slice(1).map(r => [...r.querySelectorAll("input")].map((el, i) => `${headers()[i]}${el.dataset.mod ? "*" : ""}=${el.value}`).sort().join("|")).join("\n");
+const DRAFT = "meta-analysis-draft";
+const Y = [["a", -0.1, 0.04], ["b", 0.62, 0.05], ["c", 0.35, 0.02], ["d", -0.2, 0.06], ["e", 0.9, 0.05], ["f", 0.41, 0.03], ["g", 0.15, 0.03]];
+const generic = Y.map(r => [...r, "", ""]);
+const BLANK = { version: 1, settings: { effectType: "GENERIC" }, moderators: [], studies: Y.map(([study, yi, vi]) => ({ study, inputs: { yi: String(yi), vi: String(vi) } })) };
+
+// Nothing of the last run may be visible or exportable
+const cleared = () => {
+  const shown = [...document.querySelectorAll("#forestSection, #mvForestSection, .results-section")].filter(el => el.style.display !== "none").map(el => el.id);
+  const problems = [shown.length && `visible: ${shown}`, $("results").textContent && "pooled result", $("outputPlaceholder").style.display === "none" && "no placeholder",
+    !$("toggleResults").disabled && "Results tab", ...["exportReportHTML", "exportReportPDF", "exportReportDOCX"].filter(id => !$(id).disabled)].filter(Boolean);
+  return problems.join("; ");
+};
+const chkCleared = label => { const left = cleared(); chk(label, !left, left); };
+
+console.log("--- Every setting is saved in a session ---");
+// Text boxes and sliders need a value here; a new one without it fails the test.
+const VALUES = { fsnTrivial: "0.25", selCuts: "0.01, 0.2, 1", selWeights: "1, 0.7, 0.3", bayesMu0: "-0.3", bayesSigmaMu: "1.5", bayesSigmaTau: "0.7", rveRho: "0.35", mvRho: "-0.25" };
+const NOT_SETTINGS = /^(preview|effectType$|modName|modType|interactTerm|scaleMod|robDomainInput|mvModName)/;   // for adding things, or tested below
+const controls = [...$("inputControls").querySelectorAll("select, input"), $("cumulativeOrder")].filter(el => !NOT_SETTINGS.test(el.id));
+const value = el => el.type === "checkbox" ? String(el.checked) : el.value;
+const values = () => Object.fromEntries(controls.map(el => [el.id, value(el)]));
+const differ = (a, b) => Object.keys(a).filter(id => a[id] !== b[id]).map(id => `${id}: ${a[id]} / ${b[id]}`).join(", ");
+const defaults = values();
+const change = () => {
+  for (const el of controls) {
+    if (el.type === "checkbox") { el.checked = true; el.dispatchEvent(new window.Event("change", { bubbles: true })); continue; }
+    const other = el.tagName === "SELECT" ? [...el.options].find(o => o.value !== defaults[el.id] && !o.disabled && o.value !== "custom")?.value : VALUES[el.id];
+    if (other === undefined) throw new Error(`give ${el.id} a value in VALUES`);
+    choose(el.id, other);
+  }
+};
+fill("GENERIC", generic);
+change();
+const set = values(), withSettings = await session();
+const unchanged = controls.filter(el => set[el.id] === defaults[el.id]).map(el => el.id);
+chk(`${controls.length} settings were changed`, !unchanged.length, unchanged.join());
+await load(BLANK);
+chk("a session without them (older version) gives the defaults", !differ(values(), defaults), differ(values(), defaults));
+await load(withSettings);
+chk("all come back", !differ(values(), set), differ(values(), set));
+chk("  and are saved again as before", JSON.stringify(await session()) === JSON.stringify(withSettings));
+await load(BLANK);
+for (const method of ["MH", "Peto"]) {
+  fill("OR"); choose("tauMethod", method);
+  const s = await session();
+  await load(BLANK);
+  await load(s);
+  chk(`tauMethod = ${method}`, $("tauMethod").value === method && $("ciMethod").value === "normal" && $("useTrimFill").disabled);
+}
+
+console.log("--- Data, moderators and risk of bias in a session ---");
+await load(BLANK);
+fill("GENERIC", generic.map((r, i) => [...r.slice(0, 3), i % 2 ? "x" : "y", `c${i % 3}`]));
+cell(2, 1).value = "-1.5e-3";
+addModerator("scale only", [3, 1, 2, 5, 4, 7, -6.5], "scaleMod");            // its column comes before those of the regression
+$("modType").value = "rcs3"; addModerator("dose", [1, 2, 3, 4, 5, 6, 8]);
+$("modType").value = "categorical"; addModerator("vi", ["A", "B", "A", "B", "A", "B", ""]); $("modType").value = "linear";
+addModerator("dose", [], "scaleMod");
+$("interactTermA").value = "dose"; $("interactTermB").value = "vi"; $("addInteraction").click();
+chk("a new row has a cell for every column", ($("addStudy").click(), $("inputTable").rows[8].cells.length === $("inputTable").rows[0].cells.length));
+$("inputTable").rows[8].remove();
+$("robDomainInput").value = "Blinding"; $("addRobDomain").click();
+const ratings = () => [...$("robDataGrid").querySelectorAll("select")].map(s => s.value).join();
+[...$("robDataGrid").querySelectorAll("select")].forEach((s, i) => { s.value = ["Low", "High", "NI"][i % 3]; s.dispatchEvent(new window.Event("change")); });
+const rated = ratings(), typed = byColumn(), full = await session();
+const tags = () => ["modTags", "scaleModTags", "interactionTags", "robDomainTags"].map(id => $(id).textContent).join(" / "), typedTags = tags();
+await load(BLANK);
+chk("loading other data removes them", headers().join() === "Study,yi,vi,Group,Cluster,Actions" && tags() === " /  /  / " && !ratings(), `${headers()} ${tags()}`);
+$("inputTable").rows[1].querySelector(".remove-btn").click();                 // study "a", which the session rates too
+await load(full);
+await new Promise(r => setTimeout(r, 5200));                                  // until the undo of the deletion has expired
+chk("the table comes back, with the columns used only for scale", byColumn() === typed, byColumn());
+chk("so do the tags", tags() === typedTags, tags());
+chk("so does the risk of bias, also of a study that had just been deleted", ratings() === rated, ratings());
+chk("saved again as before", JSON.stringify(await session()) === JSON.stringify(full));
+
+console.log("--- CSV files ---");
+await load(BLANK);
+fill("GENERIC", generic);
+cell(1, 0).value = 'O"Neil; Lee, Q; W; E; R; T; Z'; cell(2, 0).value = "-x\ty"; cell(3, 1).value = "-1.5e-3";
+for (const name of ["Dose", "dose", "yi", "Group"]) addModerator(name, Y.map((_, i) => name.length * 10 - i * 5.5));
+addModerator("scale", [1, 2, 3, 4, 5, 6, 7], "scaleMod");
+let before = table().join("\n"), file = await download("export");
+chk("columns used only for scale have a header", file.split("\r\n")[0].endsWith("Dose,dose,yi,Group,scale"), file.split("\r\n")[0]);
+await run();
+await importCSV(file);
+chk("the same table, whatever the names", table().join("\n") === before, table().join("\n"));
+chkCleared("the old results are gone");
+chk("the scale moderators of the old data too", $("scaleModTags").textContent === "" && !(await session()).scaleModerators.length);
+localStorage.removeItem(DRAFT);
+await new Promise(r => setTimeout(r, 1300));
+chk("saved as a draft", parse(localStorage.getItem(DRAFT) ?? "{}").studies?.length === 7);
+$("inputTable").rows[1].querySelector(".remove-btn").click();
+chk("a study being deleted is left out of the export", (await download("export")).split("\r\n").length === 7);
+await importCSV("Study;yi;vi;Group;Cluster;m\r\nMüller;-0,1;0,04;;;-1,5\r\nb;0,5;5e-2;;;2,5e-1\r\nc;-1,3e-1;0,03;;;3");
+chk("decimal commas", table().join(" ") === "Müller|-0.1|0.04|||-1.5 b|0.5|5e-2|||2.5e-1 c|-1.3e-1|0.03|||3", table().join(" "));
+await importCSV('"","study","dose","yi","vi"\n"1","a",7,0.1,0.04\n"2","b",8,0.5,0.05');
+chk("the row names of R's write.csv() do not shift the moderators", table().join(" ") === "a|0.1|0.04|||7 b|0.5|0.05|||8" && modColumns().join() === "dose", table().join(" "));
+
+console.log("--- Multivariate ---");
+const MV = [["s1", "o1", -0.3, 0.02, 5, 1], ["s1", "o2", 0.5, 0.03, 5, 2], ["s2", "o1", 0.1, 0.02, -6.5, 3], ["s2", "o2", 0.7, 0.04, 6, 4], ["s3", "o1", 0.2, 0.03, 7, 5], ["s3", "o2", 0.9, 0.02, 8, 6]];
+await load(BLANK);
+fillMV(MV, ["yi", "outcome_id"]);
+choose("mvForestView", "combined"); $("mvShowPI").checked = true;
+before = mvTable().join("\n"); file = await download("export");
+const mvSession = await session();
+await load(BLANK);
+chk("a session without Multivariate data empties the table and resets its plot", mvTable().join() === "|||" && $("mvModTags").textContent === "" && $("mvForestView").value === "separate" && !$("mvShowPI").checked && $("modeStandard").classList.contains("active"), mvTable().join("\n"));
+await load(mvSession);
+chk("session: the same table, whatever the names of the moderators", mvTable().join("\n") === before && $("modeMultivariate").classList.contains("active"), mvTable().join("\n"));
+const { mods, ...rest } = mvSession.mv.rows[2];
+await load({ ...mvSession, mv: { ...mvSession.mv, moderators: ["x"], rows: [{ ...rest, x: "4" }] } });
+chk("session of version 1.3.1", mvTable().join() === "s2|o1|0.1|0.02|4", mvTable().join());
+await importCSV(file);
+chk("CSV: the same table", mvTable().join("\n") === before, mvTable().join("\n"));
+localStorage.removeItem(DRAFT);
+await new Promise(r => setTimeout(r, 1300));
+chk("saved as a draft", parse(localStorage.getItem(DRAFT) ?? "{}").mv?.rows.length === 6);
+$("mvTableBody").rows[0].querySelector(".remove-btn").click();
+chk("a row being deleted is left out of the export", (await download("export")).split("\r\n").length === 6);
+await importCSV("study_id;outcome_id;yi;vi;x\ns1;o1;-0,3;0,02;1,5\ns1;o2;0,5;0,03;2");
+chk("decimal commas", mvTable().join(" ") === "s1|o1|-0.3|0.02|1.5 s1|o2|0.5|0.03|2", mvTable().join(" "));
+await importCSV("Study,yi,vi\na,0.1,0.04\nb,0.5,0.05");
+chk("another kind of file opens in Standard mode, where its data are", $("modeStandard").classList.contains("active") && table().length === 2);
+
+console.log("--- Results of other data are removed ---");
+fill("GENERIC", generic);
+await run();
+chk("there are results", !$("exportReportHTML").disabled && (await report()).length > 1000);
+await load(BLANK);
+chkCleared("after loading a session");
+chk("  without a message", $("inputStaleBadge").hidden);
+await run();
+Y.forEach((_, i) => { cell(i + 1, 2).value = ""; });
+await run();
+chkCleared("after a run without valid studies");
+chk("  with a message next to Run and on the results page", !$("inputStaleBadge").hidden && [screenText("inputStaleBadge"), screenText("outputPlaceholder")].every(t => t.startsWith("No valid studies")), screenText("inputStaleBadge"));
+fill("GENERIC", generic);
+await run();
+chk("the next run shows results again", $("inputStaleBadge").hidden && $("outputPlaceholder").style.display === "none" && !$("toggleResults").disabled && !$("exportReportDOCX").disabled);
+cell(1, 1).value = "0.3"; cell(1, 1).dispatchEvent(new window.Event("input", { bubbles: true }));
+await until("stale banner", () => $("staleBanner").style.display === "block");
+chk("an ordinary edit keeps them, marked as out of date", screenText("inputStaleBadge").startsWith("Results out of date") && !$("exportReportHTML").disabled);
+await load(BLANK);
+await run();
+fillMV(MV.slice(0, 2).map(r => r.slice(0, 4)));
+await run();
+chkCleared("after a Multivariate run that fails");
+chk("  with a message", screenText("inputStaleBadge").startsWith("No results") && screenText("mvValidationWarnings").includes("3 studies"));
+fillMV(MV.map(r => r.slice(0, 4)));
+await run();
+chk("a Multivariate run shows results again", $("inputStaleBadge").hidden && $("mvForestSection").style.display === "" && !$("exportReportHTML").disabled);
+await load(BLANK);
+chkCleared("a session loaded after a Multivariate run");
+addModerator("m", [1, 2, 3, 4, 5, 6, 8]);
+await run();
+choose("permIter", "99"); $("permRunBtn").click();
+await until("permutation test", () => $("permResults").textContent.includes("99 permutations"));
+addModerator("z", [2, 1, 3, 5, 4, 7, 6], "scaleMod");
+await run();
+chk("no permutation test with a location-scale model", $("permSection").style.display === "none" && !$("permResults").textContent && !(await report()).includes("99 permutations"));
+removeTag("scaleModTags", "z");
+$("draftStartFresh").click(); $("draftStartFresh").click();
+chkCleared("after discarding the draft");
+chk("  which also empties the tables and moderators", table().join() === "||||||||" && modColumns().length === 0 && mvTable().join() === "|||" && $("effectType").value === "SMD", `${table()} ${modColumns()} ${mvTable()}`);
+
+finish("round-trip tests");

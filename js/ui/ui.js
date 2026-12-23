@@ -126,7 +126,7 @@ import {
   initMV, gatherMVState, runMVAnalysis,
   populateMVExample, commitImportMV, redrawAllMVForestPlots,
   renderMVModTags, rebuildMVTableHeaders, addMVRow,
-  buildMVReportHTML, mvForestSVGs, mvDownloadHTML, mvOpenPrintPreview, clearMV,
+  buildMVReportHTML, mvForestSVGs, mvDownloadHTML, mvOpenPrintPreview, clearMV, updateMVValidationWarnings,
 } from "./ui-mv.js";
 import { exportSVG, exportPNG, exportTIFF } from "../io/export.js";
 import { PLOT_THEMES } from "../plots/plotThemes.js";
@@ -164,7 +164,7 @@ import { validateRow, gatherSessionState, readRveRho } from "./ui-state.js";
 import { initTable, moderators, doAddModerator, removeModerator, clearModerators,
          interactions, doAddInteraction, removeInteraction, clearInteractions,
          updateTableHeaders, addRow, commitPendingDelete, removeRow, clearRow,
-         updateValidationWarnings, collectStudies, ensureModColumn, removeModColumn,
+         updateValidationWarnings, collectStudies, ensureModColumn, removeModColumn, modColumns,
          refreshPreviewUI, previewCSV, commitImport, cancelImport, getPendingImport,
          reparseWithDelimiter, updatePendingDecimal }
   from "./ui-table.js";
@@ -181,14 +181,11 @@ let _saveTimer = null;
 // Debounced autosave trigger. Resets the 1.2 s idle timer on every call; the
 // actual save fires once the user pauses for 1.2 s. Does NOT call runAnalysis()
 // — analysis is triggered separately by the callers.
-// Build a complete session object for autosave, including MV state when active.
-// MV data is preserved even in Standard mode (active:false) so switching back
-// and forth between modes doesn't silently drop rows.
-function _buildAutosaveSession() {
+// Build a complete session object, for saving and autosave. Multivariate data and
+// settings are included also in Standard mode (active: false), so that they are not lost.
+function _buildSession() {
   const session = gatherSessionState(moderators, scaleModerators, interactions, { domains: robPlotState.domains, data: robPlotState.data });
-  const mvData = gatherMVState();
-  const mvHasData = mvData.rows.some(r => r.study_id || r.outcome_id || r.yi || r.vi);
-  if (mvState.active || mvHasData) session.mv = { ...mvData, active: mvState.active };
+  session.mv = { ...gatherMVState(), active: mvState.active };
   return session;
 }
 
@@ -204,7 +201,7 @@ function _autosaveHasData(session) {
 function scheduleSave() {
   clearTimeout(_saveTimer);
   _saveTimer = setTimeout(() => {
-    const session = _buildAutosaveSession();
+    const session = _buildSession();
     if (_autosaveHasData(session)) saveDraft(session);
   }, 1200);
 }
@@ -219,7 +216,7 @@ let _analysisRunning = false;
 function flushSave() {
   clearTimeout(_saveTimer);
   _saveTimer = null;
-  const session = _buildAutosaveSession();
+  const session = _buildSession();
   if (_autosaveHasData(session)) saveDraft(session);
 }
 
@@ -834,18 +831,24 @@ document.getElementById("csvFile").addEventListener("change", async e => {
   if (mvState.active) {
     const pending = getPendingImport();
     document.getElementById("previewImport").textContent =
-      pending?.mvCandidate ? "Import to MV Table" : "Import";
+      pending?.mvHeaders ? "Import to MV Table" : "Import";
   }
 });
 document.getElementById("previewImport").addEventListener("click", () => {
   document.getElementById("previewImport").textContent = "Import";
   const pending = getPendingImport();
-  if (pending?.mvCandidate && mvState.active) {
+  if (pending?.mvHeaders && mvState.active) {
     commitImportMV(pending.parsed, pending.mvHeaders);
     cancelImport();
+    clearResults();
+    scheduleSave();
     return;
   }
   const missingCols = commitImport();
+  if (mvState.active) { mvState.active = false; _applyModeToggle(); }   // show the table that was filled
+  renderRoBDataGrid();
+  clearResults();
+  scheduleSave();
   const importedType = document.getElementById("effectType").value;
   syncMHOptions(importedType);
   const { studies, excluded, softWarnings } = collectStudies(importedType);
@@ -1142,30 +1145,10 @@ document.getElementById("draftStartFresh").addEventListener("click", () => {
   }
   _discardPending = false;
 
-  // Reset all settings controls to their HTML-defined defaults.
-  const resetSel = id => {
-    const el = document.getElementById(id); if (!el) return;
-    const i = [...el.options].findIndex(o => o.defaultSelected);
-    el.selectedIndex = i >= 0 ? i : 0;
-  };
-  const resetNum = id => { const el = document.getElementById(id); if (el) el.value = el.defaultValue; };
-  const resetChk = id => { const el = document.getElementById(id); if (el) el.checked = el.defaultChecked; };
-
-  resetSel("effectType"); resetSel("tauMethod"); resetSel("ciMethod");
-  resetSel("ciLevel");    resetSel("mccMethod"); resetSel("cumulativeOrder");
-  resetSel("tfEstimator"); resetSel("plotTheme");
-  resetSel("selMode");    resetSel("selPreset"); resetSel("selSides"); resetSel("selWeightFn"); resetSel("selDirection");
-  resetChk("useTrimFill"); resetChk("useTFAdjusted");
-  resetNum("bayesMu0"); resetNum("bayesSigmaMu"); resetNum("bayesSigmaTau");
-  resetSel("bayesPreset");
-  resetNum("selCuts"); resetNum("selWeights");
-  resetNum("fsnTrivial"); resetSel("fsnDirection");
-  // RVE: reset weighting select (fires change to show/hide ρ row), then reset ρ slider.
-  const rveWeightingReset = document.getElementById("rveWeighting");
-  if (rveWeightingReset) { rveWeightingReset.selectedIndex = 0; rveWeightingReset.dispatchEvent(new Event("change")); }
-  const rveRhoEl = document.getElementById("rveRho");
-  if (rveRhoEl) { rveRhoEl.value = rveRhoEl.defaultValue; rveRhoEl.dispatchEvent(new Event("input")); }
-  resetSel("threeLevelMethod");
+  resetControls([...MAIN_SETTINGS, ...ADVANCED_SETTINGS, ...MV_SETTINGS, "plotTheme"]);
+  appState.plotTheme = "default";
+  localStorage.removeItem("fosma-plot-theme");
+  document.getElementById("effectType").value = "SMD";   // as on the first visit
 
   // Sync dependent UI state.
   syncTrimFillState();
@@ -1174,8 +1157,10 @@ document.getElementById("draftStartFresh").addEventListener("click", () => {
   syncSelControls();
 
   // Reset table and moderators.
+  commitPendingDelete();
   clearDraft();
   clearModerators();
+  refreshInteractionUI();
   robPlotState.domains = [];
   robPlotState.data    = {};
   renderRoBDomainTags();
@@ -1185,10 +1170,11 @@ document.getElementById("draftStartFresh").addEventListener("click", () => {
   while (table.rows.length > 1) table.deleteRow(1);
   addRow();
   hideDraftBanner();
-
-  // Reset Multivariate mode.
-  resetMvSettings();
   clearMV();
+  _checkMvBadge();
+  _checkAdvancedBadge();
+  clearResults();
+  updateValidationWarnings([], [], []);
 });
 
 // Draft restore is handled inside init() — see below.
@@ -1514,29 +1500,27 @@ document.getElementById("advancedSettings").addEventListener("change", _checkAdv
 document.getElementById("advancedSettings").addEventListener("input",  _checkAdvancedBadge);
 _checkAdvancedBadge();
 
+const MAIN_SETTINGS     = ["tauMethod", "ciMethod"];
+const ADVANCED_SETTINGS = ["ciLevel", "mccMethod", "cumulativeOrder", "tfEstimator", "useTrimFill", "useTFAdjusted",
+  "selMode", "selPreset", "selSides", "selWeightFn", "selDirection", "selCuts", "selWeights",
+  "bayesPreset", "bayesMu0", "bayesSigmaMu", "bayesSigmaTau", "rveWeighting", "rveRho", "threeLevelMethod", "fsnTrivial", "fsnDirection"];
+const MV_SETTINGS       = ["mvStruct", "mvMethod", "mvCiMethod", "mvSlopes", "mvCiLevel", "mvRho"];
+
+// Back to the defaults in index.html
+function resetControls(ids) {
+  for (const id of ids) {
+    const el = document.getElementById(id);
+    if (el.type === "checkbox")       el.checked = el.defaultChecked;
+    else if (el.tagName === "SELECT") el.selectedIndex = Math.max(0, [...el.options].findIndex(o => o.defaultSelected));
+    else                              el.value = el.defaultValue;
+  }
+  // These two update their hints and the shown value on their events
+  document.getElementById("rveWeighting").dispatchEvent(new Event("change"));
+  document.getElementById("rveRho").dispatchEvent(new Event("input"));
+}
+
 function resetAdvancedSettings() {
-  const resetSel = id => {
-    const el = document.getElementById(id); if (!el) return;
-    const i = [...el.options].findIndex(o => o.defaultSelected);
-    el.selectedIndex = i >= 0 ? i : 0;
-  };
-  const resetNum = id => { const el = document.getElementById(id); if (el) el.value = el.defaultValue; };
-  const resetChk = id => { const el = document.getElementById(id); if (el) el.checked = el.defaultChecked; };
-
-  resetSel("ciLevel"); resetSel("mccMethod"); resetSel("cumulativeOrder");
-  resetSel("tfEstimator");
-  resetChk("useTrimFill"); resetChk("useTFAdjusted");
-  resetSel("selMode"); resetSel("selPreset"); resetSel("selSides"); resetSel("selWeightFn"); resetSel("selDirection");
-  resetNum("bayesMu0"); resetNum("bayesSigmaMu"); resetNum("bayesSigmaTau");
-  resetSel("bayesPreset");
-  resetNum("selCuts"); resetNum("selWeights");
-  resetNum("fsnTrivial"); resetSel("fsnDirection");
-  const rveWeightingReset2 = document.getElementById("rveWeighting");
-  if (rveWeightingReset2) { rveWeightingReset2.selectedIndex = 0; rveWeightingReset2.dispatchEvent(new Event("change")); }
-  const rveRhoEl = document.getElementById("rveRho");
-  if (rveRhoEl) { rveRhoEl.value = rveRhoEl.defaultValue; rveRhoEl.dispatchEvent(new Event("input")); }
-  resetSel("threeLevelMethod");
-
+  resetControls(ADVANCED_SETTINGS);
   syncTrimFillState();
   syncSelControls();
   markStale();
@@ -1581,19 +1565,7 @@ document.getElementById("ciLevel").addEventListener("change", () => {
 });
 
 function resetMvSettings() {
-  const resetSel = id => {
-    const el = document.getElementById(id); if (!el) return;
-    const i = [...el.options].findIndex(o => o.defaultSelected);
-    el.selectedIndex = i >= 0 ? i : 0;
-  };
-  resetSel("mvStruct");
-  resetSel("mvMethod");
-  resetSel("mvCiMethod");
-  resetSel("mvSlopes");
-  resetSel("mvCiLevel");
-  document.getElementById("ciLevel").value = "95";
-  const rho = document.getElementById("mvRho");
-  if (rho) rho.value = rho.defaultValue;
+  resetControls([...MV_SETTINGS, "ciLevel"]);
   markStale();
   _checkMvBadge();
   _checkAdvancedBadge();
@@ -1690,11 +1662,7 @@ document.getElementById("profileLikScale").addEventListener("change", () => {
 // ---------------- SESSION SAVE ----------------
 
 function saveSession() {
-  const session = gatherSessionState(moderators, scaleModerators, interactions, { domains: robPlotState.domains, data: robPlotState.data });
-  const mvData = gatherMVState();
-  const mvHasData = mvData.rows.some(r => r.study_id || r.outcome_id || r.yi || r.vi);
-  if (mvState.active || mvHasData) session.mv = { ...mvData, active: mvState.active };
-  downloadBlob(serializeSession(session), "session.json", "application/json;charset=utf-8;");
+  downloadBlob(serializeSession(_buildSession()), "session.json", "application/json;charset=utf-8;");
 }
 
 // ---------------- SESSION APPLY ----------------
@@ -1705,7 +1673,11 @@ function saveSession() {
 function applySession(session) {
   const { settings = {}, moderators: savedMods = [], scaleModerators: savedScaleMods = [], interactions: savedInteractions = [], studies: savedStudies = [], rob = {} } = session;
 
-  // Apply settings
+  // Its timer could remove the risk-of-bias ratings of a study in this session
+  commitPendingDelete();
+
+  // Apply settings. Those that the session lacks (older versions) get their default, not the value of the previous data.
+  resetControls([...MAIN_SETTINGS, ...ADVANCED_SETTINGS, ...MV_SETTINGS]);
   const s = settings;
   if (s.effectType      && document.getElementById("effectType").querySelector(`option[value="${s.effectType}"]`))
     document.getElementById("effectType").value      = s.effectType;
@@ -1782,7 +1754,7 @@ function applySession(session) {
     if (el && el.querySelector(`option[value="${s.fsnDirection}"]`)) el.value = s.fsnDirection;
   }
 
-  // Rebuild moderators
+  // Rebuild moderators (this also removes the scale moderators)
   clearModerators();
   savedMods.forEach(m => {
     if (m.name && (m.type === "continuous" || m.type === "categorical"))
@@ -1790,7 +1762,6 @@ function applySession(session) {
   });
 
   // Rebuild scale moderators
-  scaleModerators = [];
   savedScaleMods.forEach(m => {
     if (m.name && (m.type === "continuous" || m.type === "categorical"))
       doAddScaleModerator(m.name, m.type, m.transform || "linear");
@@ -1816,7 +1787,7 @@ function applySession(session) {
     profile.inputs.forEach(col => v.push(row.inputs?.[col] ?? ""));
     v.push(row.group ?? "");
     v.push(row.cluster ?? "");
-    moderators.forEach(m => v.push(row.moderators?.[m.name] ?? ""));
+    modColumns().forEach(m => v.push(row.moderators?.[m.name] ?? ""));
     addRow(v);
   });
 
@@ -1828,6 +1799,7 @@ function applySession(session) {
 
   // Restore MV mode
   const mv = session.mv;
+  clearMV();
   if (mv && typeof mv === "object") {
     // mv.active is false when user was in Standard mode but had MV data.
     // Absent in old sessions — treat as true for backward compat.
@@ -1842,7 +1814,6 @@ function applySession(session) {
     if (mv.slopes && document.getElementById("mvSlopes").querySelector(`option[value="${mv.slopes}"]`))
       document.getElementById("mvSlopes").value = mv.slopes;
     if (isFinite(mv.rho)) document.getElementById("mvRho").value = mv.rho;
-    mvModerators.length = 0;
     if (Array.isArray(mv.moderators)) mv.moderators.forEach(n => { if (n) mvModerators.push(n); });
     renderMVModTags();
     rebuildMVTableHeaders();
@@ -1856,9 +1827,11 @@ function applySession(session) {
         if (r.vi         !== undefined) tr.querySelector(".mv-vi").value = r.vi;
         mvModerators.forEach((name, i) => {
           const inputs = tr.querySelectorAll(".mv-mod-cell");
-          if (inputs[i] && r[name] !== undefined) inputs[i].value = r[name];
+          const value = (typeof r.mods === "object" ? r.mods : r)[name];   // up to version 1.3.1 they were next to yi and vi
+          if (inputs[i] && value !== undefined) inputs[i].value = value;
         });
       });
+      updateMVValidationWarnings();
     }
   } else {
     mvState.active = false;
@@ -1869,6 +1842,7 @@ function applySession(session) {
   syncBayesPreset();
   syncRveVisibility();
   _checkAdvancedBadge();
+  _checkMvBadge();
   return { profile, savedStudies };
 }
 
@@ -1898,6 +1872,8 @@ async function loadSession(file) {
   }
 
   const { profile, savedStudies } = applySession(result.session);
+  clearResults();
+  scheduleSave();
   const _sessionType = document.getElementById("effectType").value;
   syncMHOptions(_sessionType);
   { const { studies, excluded, softWarnings } = collectStudies(_sessionType); updateValidationWarnings(studies, excluded, softWarnings); }
@@ -1915,14 +1891,14 @@ async function loadSession(file) {
 
 function exportCSV() {
   if (mvState.active) {
-    const headers = ["study_id", "outcome_id", "yi", "vi", ...mvModerators.map(n => n)];
+    const headers = ["study_id", "outcome_id", "yi", "vi", ...mvModerators];
     const rows    = [];
-    document.querySelectorAll("#mvTableBody tr").forEach(r => {
+    document.querySelectorAll("#mvTableBody tr:not(.row-pending-delete)").forEach(r => {
       const studyId   = r.querySelector(".mv-study-id")?.value  ?? "";
       const outcomeId = r.querySelector(".mv-outcome-id")?.value ?? "";
       const yi        = r.querySelector(".mv-yi")?.value         ?? "";
       const vi        = r.querySelector(".mv-vi")?.value         ?? "";
-      const mods      = [...r.querySelectorAll(".mv-mod")].map(x => x.value);
+      const mods      = [...r.querySelectorAll(".mv-mod-cell")].map(x => x.value);
       const vals      = [studyId, outcomeId, yi, vi, ...mods];
       if (vals.some(v => v !== "")) rows.push(vals);
     });
@@ -1933,11 +1909,11 @@ function exportCSV() {
   const type    = document.getElementById("effectType").value;
   const profile = effectProfiles[type];
 
-  const headers = ["Study", ...profile.inputs, "Group", "Cluster", ...moderators.map(m => m.name)];
+  const headers = ["Study", ...profile.inputs, "Group", "Cluster", ...modColumns().map(m => m.name)];
   const rows    = [];
 
   document.querySelectorAll("#inputTable tr").forEach((r, i) => {
-    if (i === 0) return; // skip header row
+    if (i === 0 || r.classList.contains("row-pending-delete")) return; // skip header row
     const vals = [...r.querySelectorAll("input")].map(x => x.value);
     if (vals.some(v => v !== "")) rows.push(vals);
   });
@@ -2051,28 +2027,18 @@ function init() {
     renderRoBDataGrid,
     deleteRobEntry: key => { delete robPlotState.data[key]; },
     onModeratorChanged: () => { refreshInteractionUI(); renderInteractionTags(); },
-    isScaleModerator: name => scaleModerators.some(m => m.name === name),
+    getScaleModerators: () => scaleModerators,
     removeScaleModerator,
+    clearScaleModerators: () => { scaleModerators = []; renderScaleModTags(); },
   });
 
   // Inject callbacks into ui-mv.js (required before MV table or session operations)
   initMV({
     appState,
-    markStale,
+    markStale: () => { markStale(); scheduleSave(); },
     getCiAlpha,
     showConvergenceToast,
-    onRunSuccess: () => {
-      if (outputPlaceholder) outputPlaceholder.style.display = "none";
-      staleBanner.style.display = "none";
-      _toggleResults.classList.remove("stale");
-      if (inputStaleBadge) inputStaleBadge.hidden = true;
-      if (!appState.hasRunOnce) {
-        appState.hasRunOnce = true;
-        _toggleResults.disabled = false;
-        _toggleResults.removeAttribute("aria-disabled");
-        _toggleResults.removeAttribute("title");
-      }
-    },
+    onRunSuccess: () => { showFreshResults(); _buildJumpPill(); },
   });
 
   // Wire the shared tooltip element into plots.js (removes "#tooltip" coupling)
@@ -2176,6 +2142,7 @@ function populateExampleData(type) {
 const staleBanner       = document.getElementById("staleBanner");
 const inputStaleBadge   = document.getElementById("inputStaleBadge");
 const outputPlaceholder = document.getElementById("outputPlaceholder");
+const _reportButtons    = ["exportReportHTML", "exportReportPDF", "exportReportDOCX"].map(id => document.getElementById(id));
 
 // ---- Structured plot/app state objects ----
 // Grouping related variables prevents scattered module-level names and makes
@@ -2544,7 +2511,59 @@ function markStale() {
   if (!appState.hasRunOnce) return;
   staleBanner.style.display = "block";
   _toggleResults.classList.add("stale");
-  if (inputStaleBadge) inputStaleBadge.hidden = false;
+  inputStaleBadge.hidden = false;
+  inputStaleBadge.textContent = "Results out of date — click Run";
+}
+
+// Cancels a GOSH computation in progress.
+function _stopGosh() {
+  if (!goshState.worker) return;
+  goshState.worker.terminate();
+  goshState.worker = null;
+  document.getElementById("goshRun").disabled    = false;
+  document.getElementById("goshCancel").disabled = true;
+  document.getElementById("goshProgress").hidden = true;
+}
+
+// Called when a run succeeds: clears the stale indicators and unlocks the results panel.
+function showFreshResults() {
+  appState.hasRunOnce = true;
+  outputPlaceholder.style.display = "none";
+  staleBanner.style.display = "none";
+  _toggleResults.classList.remove("stale");
+  inputStaleBadge.hidden = true;
+  _toggleResults.disabled = false;
+  _toggleResults.removeAttribute("aria-disabled");
+  _toggleResults.removeAttribute("title");
+  _reportButtons.forEach(btn => { btn.disabled = false; });
+}
+
+// Back to the state before the first run: after loading a session, importing a file, or a run that fails. The old results
+// would be of other data, so they can't stay on screen or be exported. `problem` says why a run failed.
+function clearResults(problem = "") {
+  _stopGosh();
+  _dropOldGosh([], null);
+  _clearPermResults();
+  Object.assign(appState, { hasRunOnce: false, reportArgs: null, results: { reg: null, ls: null, alpha: 0.05 } });
+  // What redrawCachedPlots() and the plot controls would draw again
+  forestPlot.args = funnelPlot.args = caterpillarPlot.args = cumForestPlot.args = cumForestPlot.sourceStudies = null;
+  cumFunnelPlot.studies = blupPlot.result = bayesState.result = pCurvePlot.result = pUniformPlot.result = null;
+  diagnosticsState.influence = bubblePlotState.bubbleResult = robPlotState.studies = mvForestState.lastRes = null;
+  _deferredDraws.clear();
+
+  document.getElementById("results").innerHTML = "";
+  document.querySelectorAll("#forestSection, #mvForestSection, .results-section").forEach(el => { el.style.display = "none"; });
+  _buildJumpPill();
+  staleBanner.style.display = "none";
+  _toggleResults.classList.remove("stale");
+  _toggleResults.disabled = true;
+  _toggleResults.setAttribute("aria-disabled", "true");
+  _toggleResults.title = "Run the analysis first to see results";
+  _reportButtons.forEach(btn => { btn.disabled = true; });
+  outputPlaceholder.style.display = "";
+  outputPlaceholder.textContent = problem || "Run the analysis to see results.";
+  inputStaleBadge.hidden = !problem;
+  inputStaleBadge.textContent = problem;
 }
 
 // Removes a GOSH result of other data. It is kept if only settings changed, because GOSH depends on nothing else.
@@ -3472,16 +3491,120 @@ function _renderAllResults(ctx) {
     appState.results.reg = (reg && !reg.rankDeficient) ? reg : null;
     const _allTermMods = [...moderators, ...interactions.map(ix => ({ name: ix.name }))];
     renderRegressionPanel(reg ?? {}, method, ciMethod, kExcluded, _allTermMods, alpha);
-    const elPermSection = document.getElementById("permSection");
-    if (elPermSection) {
-      elPermSection.style.display = appState.results.reg ? "" : "none";
-      _clearPermResults();
-    }
   }
+  document.getElementById("permSection").style.display = appState.results.reg ? "" : "none";   // not for location-scale models
+  _clearPermResults();
 
   appState.results.alpha = alpha;   // of this run, for contrasts tested later
 
   _renderForestAndBubbles(ctx);
+}
+
+// The run in Standard mode. Returns "" or, if there are no results, the reason.
+function _runStandardAnalysis() {
+  _stopGosh();
+  document.querySelectorAll(".results-section").forEach(d => { d.removeAttribute("open"); d.style.display = ""; });
+  // Restore standard forest area (may have been hidden by a prior MV run)
+  const _sf = document.getElementById("forestSection");
+  const _mf = document.getElementById("mvForestSection");
+  if (_sf) _sf.style.display = "";
+  if (_mf) _mf.style.display = "none";
+  forestPlot.page = 0;
+  caterpillarPlot.page = 0;
+  cumForestPlot.page = 0;
+
+  const type    = document.getElementById("effectType").value;
+  const profile = effectProfiles[type];
+
+  // ── Phase 1: Parse input table ────────────────────────────────────────
+  const { studies, excluded, softWarnings, missingCorrelation } = collectStudies(type, scaleModerators);
+
+  if (!studies.length) {
+    updateValidationWarnings(studies, excluded, softWarnings);
+    return "No valid studies to analyse. Check the input table for errors.";
+  }
+
+  // ── Shared settings ───────────────────────────────────────────────────
+  const method        = document.getElementById("tauMethod")?.value   || "DL";
+  const ciMethod      = document.getElementById("ciMethod")?.value    || "normal";
+  const alpha         = getCiAlpha();
+  const useTF         = document.getElementById("useTrimFill")?.checked;
+  const tfEstimator   = document.getElementById("tfEstimator")?.value || "L0";
+  const useTFAdjusted = document.getElementById("useTFAdjusted")?.checked;
+  const isMHorPeto    = method === "MH" || method === "Peto";
+  const hasClusters   = studies.some(s => s.cluster);
+  const rveRho             = readRveRho();
+  const rveMode            = document.getElementById("rveWeighting")?.value ?? "corr";
+  const threeLevelMethod   = document.getElementById("threeLevelMethod")?.value ?? "REML";
+  const modSpec       = moderators.map(mod => ({ key: mod.name, type: mod.type, transform: mod.transform || "linear" }));
+  const scaleModSpec  = scaleModerators.map(mod => ({ key: mod.name, type: mod.type, transform: mod.transform || "linear" }));
+  const interactionSpec = interactions.map(ix => ({ name: ix.name, termA: ix.termA, termB: ix.termB }));
+  const cumulativeOrder = document.getElementById("cumulativeOrder")?.value || "input";
+
+  // Selection model settings (part of opts passed to runAnalysisHeadless)
+  const selModeVal  = document.getElementById("selMode").value;
+  const selPreset   = document.getElementById("selPreset").value;
+  const selWeightFn = document.getElementById("selWeightFn").value;
+  const selSides    = parseInt(document.getElementById("selSides").value, 10);
+  const rawSelCuts  = document.getElementById("selCuts").value
+    .split(",").map(s => parseFloat(s.trim())).filter(isFinite);
+  const selCuts = rawSelCuts.length >= 2 && Math.abs(rawSelCuts[rawSelCuts.length - 1] - 1) < 1e-9
+    ? rawSelCuts
+    : [...rawSelCuts.filter(c => c < 1), 1.0];
+  // Number(), not a filter: a mistyped weight must be reported, not dropped
+  const selWeights   = document.getElementById("selWeights").value.split(",").map(s => s.trim() === "" ? NaN : Number(s));
+  const selDirection = document.getElementById("selDirection").value;
+
+  // Bayesian prior settings
+  const bayesMu0      = parseFloat(document.getElementById("bayesMu0")?.value)      || 0;
+  const bayesSigmaMu  = Math.max(0.01, parseFloat(document.getElementById("bayesSigmaMu")?.value)  || 1);
+  const bayesSigmaTau = Math.max(0.01, parseFloat(document.getElementById("bayesSigmaTau")?.value) || 0.5);
+
+  // Fail-safe N settings
+  const fsnTrivial   = Math.max(0.001, parseFloat(document.getElementById("fsnTrivial")?.value) || 0.1);
+  const fsnDirection = document.getElementById("fsnDirection")?.value ?? "auto";
+
+  const opts = {
+    method, ciMethod, alpha, type, useTF, tfEstimator, useTFAdjusted,
+    isMHorPeto, hasClusters, rveRho, rveMode, threeLevelMethod, modSpec, scaleModSpec, interactionSpec, cumulativeOrder,
+    selModeVal, selPreset, selWeightFn, selSides, selCuts, selWeights, selDirection,
+    bayesMu0, bayesSigmaMu, bayesSigmaTau,
+    fsnTrivial, fsnDirection,
+  };
+
+  // ── Phases 2–6: Pure computation (no DOM) ────────────────────────────
+  const r = runAnalysisHeadless(studies, type, opts);
+  const { m, threeLevelResult } = r;
+
+  if (m.error) return `Error: ${m.error}`;
+
+  // ── Convergence diagnostics ───────────────────────────────────────────
+  {
+    const nonConverged = [
+      m.convergence,
+      threeLevelResult?.convergence,
+      r.reg?.convergence,
+      r.ls?.convergence,
+      r.selResult?.convergence,
+    ].filter(c => c && c.converged === false);
+    if (nonConverged.length) {
+      const sources = nonConverged.map(c => c.source);
+      console.warn("[FOSMA] Optimizer did not converge:",
+        nonConverged.map(c => `${c.source} (${c.iters}/${c.maxIters} iters)`).join("; "));
+      showConvergenceToast(sources);
+    }
+  }
+
+  showFreshResults();
+  _dropOldGosh(studies, profile);
+
+  // ── Phase 7: Render all output panels ─────────────────────────────────
+  _renderAllResults({
+    ...r,
+    excluded, softWarnings, missingCorrelation,
+  });
+
+  return "";
 }
 
 // ── Thin coordinator ──────────────────────────────────────────────────────────
@@ -3495,147 +3618,14 @@ async function runAnalysis() {
   // Double-rAF: first fires before paint, second fires after — guarantees the
   // progress bar has been painted before the synchronous computation blocks.
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  let problem = "The analysis stopped with an unexpected error.";
   try {
     scheduleSave();
-
-    // Multivariate mode — separate pipeline
-    if (mvState.active) {
-      return runMVAnalysis();
-    }
-
-    // Cancel any in-progress GOSH computation.
-    if (goshState.worker) {
-      goshState.worker.terminate();
-      goshState.worker = null;
-      const elRun    = document.getElementById("goshRun");
-      const elCancel = document.getElementById("goshCancel");
-      const elProg   = document.getElementById("goshProgress");
-      if (elRun)    elRun.disabled    = false;
-      if (elCancel) elCancel.disabled = true;
-      if (elProg)   elProg.hidden     = true;
-    }
-    document.querySelectorAll(".results-section").forEach(d => { d.removeAttribute("open"); d.style.display = ""; });
-    // Restore standard forest area (may have been hidden by a prior MV run)
-    const _sf = document.getElementById("forestSection");
-    const _mf = document.getElementById("mvForestSection");
-    if (_sf) _sf.style.display = "";
-    if (_mf) _mf.style.display = "none";
-    forestPlot.page = 0;
-    caterpillarPlot.page = 0;
-    cumForestPlot.page = 0;
-
-    const type    = document.getElementById("effectType").value;
-    const profile = effectProfiles[type];
-    if (!profile) return;
-
-    // ── Phase 1: Parse input table ────────────────────────────────────────
-    const { studies, excluded, softWarnings, missingCorrelation } = collectStudies(type, scaleModerators);
-
-    if (!studies.length) {
-      if (outputPlaceholder) {
-        outputPlaceholder.style.display = "";
-        outputPlaceholder.textContent = "No valid studies to analyse. Check the input table for errors.";
-      }
-      return false;
-    }
-
-    // Clear stale indicators; unlock results panel on first successful run.
-    if (outputPlaceholder) outputPlaceholder.style.display = "none";
-    staleBanner.style.display = "none";
-    _toggleResults.classList.remove("stale");
-    if (inputStaleBadge) inputStaleBadge.hidden = true;
-    if (!appState.hasRunOnce) {
-      appState.hasRunOnce = true;
-      _toggleResults.disabled = false;
-      _toggleResults.removeAttribute("aria-disabled");
-      _toggleResults.removeAttribute("title");
-    }
-
-    // ── Shared settings ───────────────────────────────────────────────────
-    const method        = document.getElementById("tauMethod")?.value   || "DL";
-    const ciMethod      = document.getElementById("ciMethod")?.value    || "normal";
-    const alpha         = getCiAlpha();
-    const useTF         = document.getElementById("useTrimFill")?.checked;
-    const tfEstimator   = document.getElementById("tfEstimator")?.value || "L0";
-    const useTFAdjusted = document.getElementById("useTFAdjusted")?.checked;
-    const isMHorPeto    = method === "MH" || method === "Peto";
-    const hasClusters   = studies.some(s => s.cluster);
-    const rveRho             = readRveRho();
-    const rveMode            = document.getElementById("rveWeighting")?.value ?? "corr";
-    const threeLevelMethod   = document.getElementById("threeLevelMethod")?.value ?? "REML";
-    const modSpec       = moderators.map(mod => ({ key: mod.name, type: mod.type, transform: mod.transform || "linear" }));
-    const scaleModSpec  = scaleModerators.map(mod => ({ key: mod.name, type: mod.type, transform: mod.transform || "linear" }));
-    const interactionSpec = interactions.map(ix => ({ name: ix.name, termA: ix.termA, termB: ix.termB }));
-    const cumulativeOrder = document.getElementById("cumulativeOrder")?.value || "input";
-
-    // Selection model settings (part of opts passed to runAnalysisHeadless)
-    const selModeVal  = document.getElementById("selMode").value;
-    const selPreset   = document.getElementById("selPreset").value;
-    const selWeightFn = document.getElementById("selWeightFn").value;
-    const selSides    = parseInt(document.getElementById("selSides").value, 10);
-    const rawSelCuts  = document.getElementById("selCuts").value
-      .split(",").map(s => parseFloat(s.trim())).filter(isFinite);
-    const selCuts = rawSelCuts.length >= 2 && Math.abs(rawSelCuts[rawSelCuts.length - 1] - 1) < 1e-9
-      ? rawSelCuts
-      : [...rawSelCuts.filter(c => c < 1), 1.0];
-    // Number(), not a filter: a mistyped weight must be reported, not dropped
-    const selWeights   = document.getElementById("selWeights").value.split(",").map(s => s.trim() === "" ? NaN : Number(s));
-    const selDirection = document.getElementById("selDirection").value;
-
-    // Bayesian prior settings
-    const bayesMu0      = parseFloat(document.getElementById("bayesMu0")?.value)      || 0;
-    const bayesSigmaMu  = Math.max(0.01, parseFloat(document.getElementById("bayesSigmaMu")?.value)  || 1);
-    const bayesSigmaTau = Math.max(0.01, parseFloat(document.getElementById("bayesSigmaTau")?.value) || 0.5);
-
-    // Fail-safe N settings
-    const fsnTrivial   = Math.max(0.001, parseFloat(document.getElementById("fsnTrivial")?.value) || 0.1);
-    const fsnDirection = document.getElementById("fsnDirection")?.value ?? "auto";
-
-    const opts = {
-      method, ciMethod, alpha, type, useTF, tfEstimator, useTFAdjusted,
-      isMHorPeto, hasClusters, rveRho, rveMode, threeLevelMethod, modSpec, scaleModSpec, interactionSpec, cumulativeOrder,
-      selModeVal, selPreset, selWeightFn, selSides, selCuts, selWeights, selDirection,
-      bayesMu0, bayesSigmaMu, bayesSigmaTau,
-      fsnTrivial, fsnDirection,
-    };
-
-    // ── Phases 2–6: Pure computation (no DOM) ────────────────────────────
-    const r = runAnalysisHeadless(studies, type, opts);
-    const { m, threeLevelResult } = r;
-
-    if (m.error) {
-      document.getElementById("results").innerHTML =
-        `<b style="color:var(--color-warning)">Error: ${escapeHTML(m.error)}</b>`;
-      return false;
-    }
-
-    // ── Convergence diagnostics ───────────────────────────────────────────
-    {
-      const nonConverged = [
-        m.convergence,
-        threeLevelResult?.convergence,
-        r.reg?.convergence,
-        r.ls?.convergence,
-        r.selResult?.convergence,
-      ].filter(c => c && c.converged === false);
-      if (nonConverged.length) {
-        const sources = nonConverged.map(c => c.source);
-        console.warn("[FOSMA] Optimizer did not converge:",
-          nonConverged.map(c => `${c.source} (${c.iters}/${c.maxIters} iters)`).join("; "));
-        showConvergenceToast(sources);
-      }
-    }
-
-    _dropOldGosh(studies, profile);
-
-    // ── Phase 7: Render all output panels ─────────────────────────────────
-    _renderAllResults({
-      ...r,
-      excluded, softWarnings, missingCorrelation,
-    });
-
-    return true;
+    if (mvState.active) problem = runMVAnalysis() ? "" : "No results: see the messages below the table.";
+    else                problem = _runStandardAnalysis();
+    return !problem;
   } finally {
+    if (problem) clearResults(problem);
     _analysisRunning = false;
     if (_runBtn)     { _runBtn.disabled = false; _runBtn.textContent = 'Run'; }
     if (_runProgress) _runProgress.hidden = true;

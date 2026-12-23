@@ -19,9 +19,10 @@
 //   moderators    — array of { name, type } objects
 //   interactions  — array of { name, termA, termB } interaction term specs
 //   studies       — array of { study, inputs: {col: value}, group, cluster, moderators: {name: value} }
-//   mv            — multivariate mode state (present when MV data exists):
+//   mv            — multivariate mode state (up to 1.3.1 only present when MV data exists):
 //                     struct, method, ciMethod ("normal"|"t"), slopes, rho,
-//                     moderators: string[], rows: [...], active: boolean
+//                     moderators: string[], active: boolean,
+//                     rows: { study_id, outcome_id, yi, vi, mods: {name: value} }[] (up to 1.3.1 without mods: {…yi, vi, name: value})
 
 export const SESSION_VERSION = 1;
 

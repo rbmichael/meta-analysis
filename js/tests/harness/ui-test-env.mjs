@@ -29,6 +29,8 @@ globalThis.Image = class { set src(_) { setTimeout(() => this.onload(), 0); } };
 window.localStorage.setItem("fosma-onboarding-seen", "1");
 for (const name of ["document", "localStorage", "XMLSerializer", "Event", "HTMLElement", "Element", "Node", "FileReader"]) globalThis[name] = window[name];
 Object.assign(globalThis, { window, d3, requestAnimationFrame: f => setTimeout(f, 0), getComputedStyle: window.getComputedStyle.bind(window) });
+let fileRead = () => {};                                                 // called when the app has read an uploaded file
+globalThis.FileReader = class extends window.FileReader { constructor() { super(); this.addEventListener("loadend", () => setTimeout(fileRead, 0)); } };
 const downloads = [];
 URL.createObjectURL = blob => { downloads.push(blob); return "blob:test"; };
 URL.revokeObjectURL = () => {};
@@ -80,8 +82,9 @@ export const fillMV = (rows, moderators = []) => {
 export const removeTag = (containerId, name) => [...$(containerId).children].find(tag => tag.textContent.includes(name)).querySelector("button").click();
 export const upload = async (inputId, name, text) => {
   Object.defineProperty($(inputId), "files", { configurable: true, value: [new window.File([text], name)] });
+  const read = new Promise(r => { fileRead = r; });
   fire($(inputId), "change");
-  await new Promise(r => setTimeout(r, 30));
+  await read;
 };
 
 // ── Runs and output ──────────────────────────────────────────────────────────

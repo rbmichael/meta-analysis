@@ -15,9 +15,12 @@ export const HELP = {
     body:  "Import CSV: load study data from a comma- or tab-separated file. " +
            "Column headers are matched automatically to the fields required by the selected effect type " +
            "(e.g. m1, sd1, n1, m2, sd2, n2 for MD; a, b, c, d for OR). " +
-           "A label column is optional but recommended; a group column assigns studies to subgroups. " +
-           "A preview panel lets you review and remap columns before committing. " +
-           "Export CSV: download the current data table as a CSV file.",
+           "A Study column with the study names is optional but recommended; a Group column assigns studies to subgroups, " +
+           "a Cluster column to clusters. Every other named column becomes a moderator. " +
+           "A preview panel shows how the columns were matched before you import. " +
+           "Importing replaces the studies and moderators and removes the old results; the settings stay as they are. " +
+           "Export CSV: download the current data table as a CSV file. It holds only the data: to keep the settings and " +
+           "the type of each moderator, save a session.",
   },
 
   "input.session": {
@@ -25,8 +28,9 @@ export const HELP = {
     body:  "Save Session: serialises the full application state — data, effect type, " +
            "τ² estimator, CI method, moderators, scale moderators, interaction terms, " +
            "cumulative order, trim-and-fill toggles, Bayesian priors, selection-model settings, " +
-           "and RoB ratings — to a JSON file. " +
-           "Load Session: restores a previously saved session from that JSON file. " +
+           "the Multivariate table and settings, and RoB ratings — to a JSON file. " +
+           "Load Session: restores a previously saved session from that JSON file. It replaces all data and settings and " +
+           "removes the old results, so click Run afterwards. " +
            "Sessions are also auto-saved to browser localStorage; a recovery banner " +
            "appears on next load if unsaved changes are detected.",
   },
