@@ -2945,9 +2945,9 @@ bubble with:</p>
 </ul>
 <p>Two reference lines are drawn:</p>
 <ul>
-  <li>The <strong>solid diagonal</strong> y = x marks the line of no treatment effect
+  <li>The <strong>dashed diagonal</strong> y = x marks the line of no treatment effect
   (equal event rates in both groups).</li>
-  <li>The <strong>dashed curve</strong> shows the pooled random-effects estimate:
+  <li>The <strong>solid curve</strong> shows the pooled random-effects estimate:
   for OR the isoOR curve y = (OR·x)/(1 − x + OR·x); for RR the line y = RR·x;
   for RD the shift y = x + RD.</li>
 </ul>
@@ -3052,9 +3052,14 @@ contour-enhanced modes; contour-enhanced shades regions by significance level
 beeswarm distribution, scaled by precision. Provides a richer visual sense
 of the distribution of effect sizes than the standard forest plot,
 especially for large k.</p>
-<p>The central point and horizontal bar show the pooled estimate and its
-confidence interval. Study points are jittered vertically to avoid overlap,
-sized by weight.</p>`,
+<p>The diamond and the dark band show the pooled estimate and its confidence
+interval, the pale band the prediction interval. Study points are spread
+vertically to avoid overlap, and are larger for a smaller SE.</p>
+<p>With groups, each group has its own row, with its own estimate and
+confidence interval from the subgroup analysis, and there is no prediction
+interval. A group of one study has no estimate. Studies without a group and
+studies imputed by trim-and-fill are in rows of their own, as they are not in
+the estimate of any group.</p>`,
         citations: [
           "Nakagawa, S., Lagisz, M., O'Dea, R. E., Rutkowska, J., Yang, Y., Noble, D. W. A., & Senior, A. M. (2021). The orchard plot: Cultivating a forest plot for use in ecology, evolution, and beyond. <em>Research Synthesis Methods, 12</em>(1), 4–12.",
         ],
@@ -3083,6 +3088,7 @@ precision evolved over time, and for detecting whether the evidence base
 had already converged before the most recent studies were conducted.</p>
 <p>Available ordering options: input order, most/least precise first,
 effect ascending/descending.</p>
+<p>For ratios (OR, RR, HR) the forest plot has a log axis, as the other plots.</p>
 <p>A <strong>cumulative funnel plot</strong> is also generated, showing the
 funnel at each cumulative step. A slider controls which step is displayed,
 making it possible to observe how the funnel shape and any apparent asymmetry

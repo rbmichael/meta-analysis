@@ -54,7 +54,7 @@
 //     Bubble plot for a single continuous moderator in a meta-regression.
 //     Bubble radius ∝ √(RE weight); regression line is the marginal fit.
 //
-//   drawOrchardPlot(studies, m, profile)
+//   drawOrchardPlot(studies, m, profile, { subgroup })
 //     Orchard plot (Nakagawa et al., 2021): precision-weighted jittered study
 //     circles with pooled PI bar, CI bar, and RE diamond at the band centre.
 //     One band per group when groups are present.
@@ -321,6 +321,48 @@ function placeLegend(iW, iH, lW, lH, corner = "tr", pad = 6) {
   if (corner === "br") return { x: iW - lW - pad, y: iH - lH - pad };
   return { x: pad, y: iH - lH - pad };
 }
+
+// Legend in centred rows between the title and the plot, where it cannot cover a study or a curve.
+// items: { text, line?: {stroke, width, dash}, symbol?: {index, fill} }; those that do not fit go to a next row.
+const LEGEND_ROW_H = 15, LEGEND_KEY_W = 24, LEGEND_GAP = 14;
+const legendItemW = d => (d.line ? LEGEND_KEY_W : d.symbol ? 13 : 0) + d.text.length * LABEL_CHAR_PX.regular10 * 0.85;
+function legendRows(items, width) {
+  const rows = [];
+  let used = Infinity;
+  for (const item of items) {
+    const w = legendItemW(item) + LEGEND_GAP;
+    if (used + w > width + LEGEND_GAP) { rows.push([]); used = 0; }
+    rows.at(-1).push(item);
+    used += w;
+  }
+  return rows;
+}
+const legendTop = rows => 29 + rows.length * LEGEND_ROW_H;               // top margin of a plot with these rows
+function drawLegendRows(svg, rows, cx, T) {
+  rows.forEach((row, ri) => {
+    const y = 33 + ri * LEGEND_ROW_H;
+    let x = cx - (row.reduce((s, d) => s + legendItemW(d), 0) + LEGEND_GAP * (row.length - 1)) / 2;
+    for (const d of row) {
+      if (d.line)
+        svg.append("line").attr("class", "legend-key")
+          .attr("x1", x).attr("x2", x + LEGEND_KEY_W - 5).attr("y1", y - 3.5).attr("y2", y - 3.5)
+          .attr("stroke", d.line.stroke).attr("stroke-width", d.line.width).attr("stroke-dasharray", d.line.dash);
+      if (d.symbol)
+        svg.append("path").attr("class", "legend-key")
+          .attr("transform", `translate(${x + 5},${y - 3.5})`).attr("d", bwSymbolPath(d.symbol.index, 64))
+          .attr("fill", d.symbol.fill).attr("fill-opacity", 0.75);
+      svg.append("text").attr("class", "legend-text")
+        .attr("x", x + (d.line ? LEGEND_KEY_W : d.symbol ? 13 : 0)).attr("y", y)
+        .attr("fill", T.fgMuted).style("font-size", FONT_SIZE.legendLabel)
+        .text(d.text);
+      x += legendItemW(d) + LEGEND_GAP;
+    }
+  });
+}
+const groupLegend = (groups, T) => groups.map((name, i) => ({
+  text: name.length > 24 ? name.slice(0, 23) + "…" : name,
+  symbol: { index: T.useBwShapes ? i : 0, fill: T.useBwShapes ? T.fg : GROUP_COLORS[i % GROUP_COLORS.length] },
+}));
 
 // initSvg(selector, ariaLabel)
 // Combines clearAndSelectSVG, aria-label attribute, and SVG <title> in one call.
@@ -1760,8 +1802,7 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
   const plotW  = 580;
   const totalW = margin.left + plotW + margin.right;
 
-  // Back-transform all results to the display scale before paginating so the
-  // page slice works directly with display-scale values.
+  // Positions are on the analysis scale, as in the forest plot (so a log axis for ratios); numbers are back-transformed.
   const rows = cumulativeResults.map(r => {
     const re_disp = profile.transform(r.RE);
     const ci      = { lb: profile.transform(r.ciLow), ub: profile.transform(r.ciHigh) };
@@ -1783,8 +1824,8 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
   }
   svg.style("font-family", T.fontFamily);
 
-  // X scale across all display-scale CI bounds (all rows, not just this page)
-  const allX = rows.flatMap(r => [r.lo_disp, r.re_disp, r.hi_disp]).filter(isFinite);
+  // X scale across all CI bounds (all rows, not just this page)
+  const allX = rows.flatMap(r => [r.ciLow, r.RE, r.ciHigh]).filter(isFinite);
   const [xMin, xMax] = d3.extent(allX);
   const xPad  = Math.max((xMax - xMin) * 0.05, 1e-6);
   const xScale = d3.scaleLinear()
@@ -1803,11 +1844,11 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
     .style("font-size", FONT_SIZE.axisLabel)
     .text(`Cumulative meta-analysis${pageNote}`);
 
-  // Null reference line (at the back-transformed 0 — e.g. 0 for MD, 1 for OR/RR)
-  const nullDisp = profile.transform(0);
-  if (isFinite(nullDisp)) {
+  // Null reference line (0 on the analysis scale, so 1 for OR/RR), if it is within the axis
+  const nullX = xScale(0);
+  if (nullX >= 0 && nullX <= plotW) {
     g.append("line")
-      .attr("x1", xScale(nullDisp)).attr("x2", xScale(nullDisp))
+      .attr("x1", nullX).attr("x2", nullX)
       .attr("y1", 0).attr("y2", pk * rowH)
       .attr("stroke", T.border).attr("stroke-dasharray", "4,3").attr("opacity", 0.6);
   }
@@ -1827,9 +1868,9 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
       .attr("fill", colour)
       .text(truncateLabel(r.addedLabel ?? "", margin.left - 10, 11));
 
-    const x1 = isFinite(r.lo_disp)  ? xScale(r.lo_disp)  : null;
-    const x2 = isFinite(r.hi_disp)  ? xScale(r.hi_disp)  : null;
-    const cx = isFinite(r.re_disp)  ? xScale(r.re_disp)  : null;
+    const x1 = isFinite(r.ciLow)  ? xScale(r.ciLow)  : null;
+    const x2 = isFinite(r.ciHigh) ? xScale(r.ciHigh) : null;
+    const cx = isFinite(r.RE)     ? xScale(r.RE)     : null;
 
     // CI line
     if (x1 !== null && x2 !== null) {
@@ -1884,15 +1925,15 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
   // X axis
   const axisG = g.append("g")
     .attr("transform", `translate(0,${pk * rowH + 6})`)
-    .call(d3.axisBottom(xScale).ticks(5));
-  styleAxis(axisG, T.border, T.fgMuted);
+    .call(d3.axisBottom(xScale).ticks(6).tickFormat(v => formatTick(v, profile.transform)));
+  styleAxis(axisG, T.border, T.fgMuted, FONT_SIZE.tickLabel);
 
   // X axis label
   svg.append("text")
     .attr("x", margin.left + plotW / 2).attr("y", totalH - 6)
     .attr("text-anchor", "middle")
     .style("font-size", FONT_SIZE.axisLabel).attr("fill", T.fgMuted)
-    .text(profile.label);
+    .text(profile.label + (profile.isLog ? " (log scale)" : ""));
 
   return { totalPages };
 }
@@ -2420,6 +2461,8 @@ export function drawPUniform(result, m, profile, options = {}) {
 // Layout
 // ------
 //   One horizontal band per group (or a single band if no groups).
+//   options.subgroup is the result of subgroupAnalysis(): each group then has its own estimate and CI, and no PI.
+//   Studies that are in no estimate of a group (without a group, or imputed) have their own bands, without an estimate.
 //   Within each band:
 //     • Wide, low-opacity rect  → prediction interval (PI)
 //     • Narrower rect           → 95% CI
@@ -2445,24 +2488,29 @@ export function drawOrchardPlot(studies, m, profile, options = {}) {
   svg.style("font-family", T.fontFamily);
 
   // ---- Group layout (computed before margin so left can scale to label width) ----
-  const allGroups = [...new Set(studies.map(s => s.group || "").filter(Boolean))];
-  const hasGroups = allGroups.length > 1;
-  const bands = hasGroups ? allGroups : ["All studies"];
+  const groupOf   = s => String(s.group ?? "").trim();
+  const subgroup  = options.subgroup;
+  const hasGroups = subgroup?.G > 1;
+  const allGroups = hasGroups ? [...new Set(studies.map(groupOf).filter(g => subgroup.groups[g]))] : [];
+  const inGroup   = (s, name) => !s.filled && groupOf(s) === name;
+  // Estimate and interval in a band; one study is not pooled
+  const bands = hasGroups
+    ? [...allGroups.map(name => {
+        const r = subgroup.groups[name];
+        return { name, studies: studies.filter(s => inGroup(s, name)), ...(r.k > 1 ? { est: r.y, ciLow: r.ci.lb, ciHigh: r.ci.ub } : {}) };
+      }), ...[{ name: "no group", studies: studies.filter(s => inGroup(s, "")), muted: true },
+          { name: "imputed", studies: studies.filter(s => s.filled), muted: true }].filter(b => b.studies.length)]
+    : [{ name: "All studies", studies, est: pooledOf(m), ciLow: m.ciLow, ciHigh: m.ciHigh, piLow: m.predLow, piHigh: m.predHigh }];
 
   // Dynamic left margin: fits longest group label when groups exist; minimal otherwise
   const leftMargin = hasGroups
-    ? Math.max(60, Math.min(150, Math.ceil(allGroups.reduce((m, g) => Math.max(m, g.length), 0) * LABEL_CHAR_PX.regular11) + 14))
+    ? Math.max(60, Math.min(150, Math.ceil(bands.reduce((n, b) => Math.max(n, b.name.length), 0) * LABEL_CHAR_PX.regular11) + 14))
     : 30;
   const margin = { top: 44, right: 20, bottom: 48, left: leftMargin };
-  const pooled = pooledOf(m);
   const iW = W - margin.left - margin.right;
   const iH = H - margin.top  - margin.bottom;
 
   const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
-
-  const bandStudies = bands.map(band =>
-    hasGroups ? studies.filter(s => s.group === band) : studies.slice()
-  );
 
   const laneH = iH / bands.length;
 
@@ -2473,11 +2521,7 @@ export function drawOrchardPlot(studies, m, profile, options = {}) {
 
   // ---- X scale (internal / untransformed) ----
   const allYi = studies.map(s => s.yi).filter(isFinite);
-  const piLow  = isFinite(m.predLow)  ? m.predLow  : null;
-  const piHigh = isFinite(m.predHigh) ? m.predHigh : null;
-  const refs   = [pooled, m.ciLow, m.ciHigh, ...allYi, 0];
-  if (piLow  != null) refs.push(piLow);
-  if (piHigh != null) refs.push(piHigh);
+  const refs   = [...bands.flatMap(b => [b.est, b.ciLow, b.ciHigh, b.piLow, b.piHigh]), ...allYi, 0];
   const xExtent = Math.max(...refs.filter(isFinite).map(Math.abs)) * 1.12 || 1;
   const x = d3.scaleLinear().domain([-xExtent, xExtent]).range([0, iW]);
 
@@ -2494,11 +2538,11 @@ export function drawOrchardPlot(studies, m, profile, options = {}) {
   // ---- Bands ----
   bands.forEach((band, bi) => {
     const cy      = laneH * bi + laneH / 2;   // lane centre
-    const color   = T.useBwShapes ? T.accent : GROUP_COLORS[bi % GROUP_COLORS.length];
+    const color   = band.muted ? T.fgSubtle : T.useBwShapes ? T.accent : GROUP_COLORS[bi % GROUP_COLORS.length];
     const dashArr = T.useBwShapes
       ? BW_DASHES[bi % BW_DASHES.length]
       : "none";
-    const bStudies = bandStudies[bi];
+    const { studies: bStudies, est, ciLow, ciHigh, piLow, piHigh } = band;
 
     const jitterRange = drawH * 0.40;
 
@@ -2508,7 +2552,7 @@ export function drawOrchardPlot(studies, m, profile, options = {}) {
     const R_MIN = 2, R_MAX = 7;
 
     // PI rect (very low opacity)
-    if (piLow != null && piHigh != null) {
+    if (isFinite(piLow) && isFinite(piHigh)) {
       const piW = Math.max(0, x(piHigh) - x(piLow));
       if (piW > 0) {
         const piRect = g.append("rect")
@@ -2527,11 +2571,11 @@ export function drawOrchardPlot(studies, m, profile, options = {}) {
     }
 
     // CI rect (moderate opacity)
-    if (isFinite(m.ciLow) && isFinite(m.ciHigh)) {
-      const ciW = Math.max(0, x(m.ciHigh) - x(m.ciLow));
+    if (isFinite(ciLow) && isFinite(ciHigh)) {
+      const ciW = Math.max(0, x(ciHigh) - x(ciLow));
       if (ciW > 0) {
         const ciRect = g.append("rect")
-          .attr("x", x(m.ciLow))
+          .attr("x", x(ciLow))
           .attr("y", cy - drawH * 0.20)
           .attr("width",  ciW)
           .attr("height", drawH * 0.40)
@@ -2546,9 +2590,9 @@ export function drawOrchardPlot(studies, m, profile, options = {}) {
     }
 
     // Diamond at the pooled estimate
-    if (isFinite(pooled)) {
+    if (isFinite(est)) {
       const S   = drawH * 0.18;
-      const cx  = x(pooled);
+      const cx  = x(est);
       const pts = [[cx, cy - S],[cx + S, cy],[cx, cy + S],[cx - S, cy]]
         .map(p => p.join(",")).join(" ");
       const diamond = g.append("polygon")
@@ -2587,12 +2631,12 @@ export function drawOrchardPlot(studies, m, profile, options = {}) {
     // Group label at lane centre (left margin)
     if (hasGroups) {
       const maxCharsGroup = Math.floor((margin.left - 8) / LABEL_CHAR_PX.regular11);
-      const label = band.length > maxCharsGroup ? band.slice(0, maxCharsGroup - 1) + "…" : band;
+      const label = band.name.length > maxCharsGroup ? band.name.slice(0, maxCharsGroup - 1) + "…" : band.name;
       g.append("text")
         .attr("x", -8).attr("y", cy + 4)
         .attr("text-anchor", "end")
         .attr("fill", T.fgMuted)
-        .style("font-size", FONT_SIZE.axisLabel)
+        .style("font-size", FONT_SIZE.axisLabel).style("font-style", band.muted ? "italic" : null)
         .text(label);
     }
 
@@ -2632,6 +2676,7 @@ export function drawOrchardPlot(studies, m, profile, options = {}) {
       .attr("text-anchor", "middle")
       .attr("fill", T.fgMuted)
       .style("font-size", FONT_SIZE.tickLabel);
+    if (hasGroups) ht.append("tspan").text("All studies: ");
     hetParts.forEach((part, pi) => {
       if (pi > 0) ht.append("tspan").text("  ");
       if (part.startsWith("I²")) {
@@ -3099,7 +3144,14 @@ export function drawBaujatPlot(result, profile, options = {}) {
   const W = +svg.attr("width")  || 500;
   const H = +svg.attr("height") || 420;
   setSvgSize(svg, W, H);
-  const margin = { top: 30, right: 24, bottom: 58, left: 62 };
+  const allGroups = [...new Set(result.points.map(p => p.group || "").filter(Boolean))];
+  const hasGroups = allGroups.length > 1;
+  const muFE_t = profile.transform(result.muFE);
+  const legend = [
+    [{ text: `Q = ${result.Q.toFixed(2)}` }, ...(isFinite(muFE_t) ? [{ text: `FE = ${+muFE_t.toFixed(3)}` }] : [])],
+    ...legendRows(hasGroups ? groupLegend(allGroups, T) : [], W - 40),
+  ];
+  const margin = { top: legendTop(legend), right: 24, bottom: 58, left: 62 };
   const iW = W - margin.left - margin.right;
   const iH = H - margin.top  - margin.bottom;
 
@@ -3119,9 +3171,6 @@ export function drawBaujatPlot(result, profile, options = {}) {
   const x = d3.scaleLinear().domain([0, xMax]).range([0, iW]);
   const y = d3.scaleLinear().domain([0, yMax]).range([iH, 0]);
 
-  // ---- Group colour palette ----
-  const allGroups = [...new Set(points.map(p => p.group || "").filter(Boolean))];
-  const hasGroups = allGroups.length > 1;
   const pointColor = p => {
     if (T.useBwShapes || !hasGroups) return T.accent;
     const idx = allGroups.indexOf(p.group || "");
@@ -3215,40 +3264,7 @@ export function drawBaujatPlot(result, profile, options = {}) {
     .style("font-size", FONT_SIZE.axisLabel)
     .text("Influence on pooled estimate");
 
-  // ---- Summary annotation: Q and FE estimate ----
-  const muFE_t = profile.transform(result.muFE);
-  const annotParts = [`Q = ${result.Q.toFixed(2)}`];
-  if (isFinite(muFE_t)) annotParts.push(`FE = ${(+muFE_t.toFixed(3))}`);
-  g.append("text")
-    .attr("x", iW - 2).attr("y", iH - 4)
-    .attr("text-anchor", "end")
-    .attr("fill", T.fgMuted)
-    .style("font-size", FONT_SIZE.tickLabel)
-    .text(annotParts.join("   "));
-
-  // ---- Legend (groups only) ----
-  if (hasGroups) {
-    allGroups.forEach((grp, gi) => {
-      const color = T.useBwShapes ? T.fg : GROUP_COLORS[gi % GROUP_COLORS.length];
-      const lx = iW - 4;
-      const ly = gi * 16;
-      if (T.useBwShapes) {
-        g.append("path")
-          .attr("transform", `translate(${lx - 80},${ly + 5})`)
-          .attr("d", bwSymbolPath(gi, 64))
-          .attr("fill", color).attr("fill-opacity", 0.75);
-      } else {
-        g.append("circle")
-          .attr("cx", lx - 80).attr("cy", ly + 5)
-          .attr("r", 5).attr("fill", color).attr("fill-opacity", 0.75);
-      }
-      g.append("text")
-        .attr("x", lx - 72).attr("y", ly + 9)
-        .attr("fill", T.fgMuted)
-        .style("font-size", FONT_SIZE.tickLabel)
-        .text(grp.length > 10 ? grp.slice(0, 9) + "…" : grp);
-    });
-  }
+  drawLegendRows(svg, legend, margin.left + iW / 2, T);
 
   svg.append("text")
     .attr("x", margin.left + iW / 2).attr("y", 18)
@@ -3295,7 +3311,17 @@ export function drawLabbe(studies, m, profile, options = {}) {
   const W = +svg.attr("width")  || 500;
   const H = +svg.attr("height") || 420;
   setSvgSize(svg, W, H);
-  const margin = { top: 30, right: 24, bottom: 60, left: 64 };
+  const allGroups = [...new Set(pts.map(p => p.group).filter(Boolean))];
+  const hasGroups = allGroups.length > 1;
+  const noEffectLine = { stroke: T.fgMuted, width: 1, dash: "4,3" }, pooledLine = { stroke: T.accent, width: 1.5, dash: null };
+  const reMu = m && isFinite(pooledOf(m)) ? pooledOf(m) : null;
+  const reShown = reMu !== null && profile ? profile.transform(reMu) : NaN;
+  const legend = [
+    [...(isFinite(reShown) ? [{ text: `${m.isMH ? "MH" : m.isPeto ? "Peto" : "RE"} ${type} = ${+reShown.toFixed(3)}`, line: pooledLine }] : []),
+     { text: "no effect", line: noEffectLine }],
+    ...legendRows(hasGroups ? groupLegend(allGroups, T) : [], W - 40),
+  ];
+  const margin = { top: legendTop(legend), right: 24, bottom: 60, left: 64 };
   const iW = W - margin.left - margin.right;
   const iH = H - margin.top  - margin.bottom;
 
@@ -3318,12 +3344,11 @@ export function drawLabbe(studies, m, profile, options = {}) {
   g.append("line")
     .attr("x1", x(0)).attr("y1", y(0))
     .attr("x2", x(1)).attr("y2", y(1))
-    .attr("stroke", T.fgMuted)
-    .attr("stroke-width", 1)
-    .attr("stroke-dasharray", "4,3");
+    .attr("stroke", noEffectLine.stroke)
+    .attr("stroke-width", noEffectLine.width)
+    .attr("stroke-dasharray", noEffectLine.dash);
 
   // ---- Pooled-estimate curve ----
-  const reMu = m && isFinite(pooledOf(m)) ? pooledOf(m) : null;
   if (reMu !== null && profile) {
     const reDisplay = profile.transform(reMu);
     const nCurve = 120;
@@ -3360,16 +3385,14 @@ export function drawLabbe(studies, m, profile, options = {}) {
         .datum(curveData)
         .attr("d", line)
         .attr("fill", "none")
-        .attr("stroke", T.accent)
-        .attr("stroke-width", 1.5)
-        .attr("stroke-dasharray", "6,3")
+        .attr("stroke", pooledLine.stroke)
+        .attr("stroke-width", pooledLine.width)
+        .attr("stroke-dasharray", pooledLine.dash)
         .attr("opacity", 0.7);
     }
   }
 
   // ---- Group colours ----
-  const allGroups  = [...new Set(pts.map(p => p.group).filter(Boolean))];
-  const hasGroups  = allGroups.length > 1;
   const pointColor = p => {
     if (T.useBwShapes || !hasGroups) return T.accent;
     const idx = allGroups.indexOf(p.group);
@@ -3449,46 +3472,7 @@ export function drawLabbe(studies, m, profile, options = {}) {
     .style("font-size", FONT_SIZE.axisLabel)
     .text("Treatment event rate");
 
-  // ---- Top-right legend: RE label then group items (stacked to avoid overlap) ----
-  let legendY = 12;
-  if (reMu !== null && profile) {
-    const reDisplay = profile.transform(reMu);
-    if (isFinite(reDisplay)) {
-      const typeLabel = type === "OR" ? "OR" : type === "RR" ? "RR" : "RD";
-      g.append("text")
-        .attr("x", iW - 2).attr("y", legendY)
-        .attr("text-anchor", "end")
-        .attr("fill", T.accent)
-        .style("font-size", FONT_SIZE.tickLabel)
-        .text(`${m.isMH ? "MH" : m.isPeto ? "Peto" : "RE"} ${typeLabel} = ${(+reDisplay.toFixed(3))}`);
-      legendY += 18;
-    }
-  }
-
-  if (hasGroups) {
-    allGroups.forEach((grp, gi) => {
-      const color = T.useBwShapes ? T.fg : GROUP_COLORS[gi % GROUP_COLORS.length];
-      const lx = iW - 4;
-      const ly = gi * 16 + legendY;
-      g.append("path")
-        .attr("transform", `translate(${lx - 80},${ly + 5})`)
-        .attr("d", bwSymbolPath(T.useBwShapes ? gi : 0, 78))      // 78 px²: a circle of radius 5
-        .attr("fill", color).attr("fill-opacity", 0.65);
-      g.append("text")
-        .attr("x", lx - 72).attr("y", ly + 9)
-        .attr("fill", T.fgMuted)
-        .style("font-size", FONT_SIZE.tickLabel)
-        .text(grp.length > 10 ? grp.slice(0, 9) + "…" : grp);
-    });
-  }
-
-  // ---- Reference annotation (mid-diagonal, away from top-right RE label) ----
-  g.append("text")
-    .attr("x", x(0.55)).attr("y", y(0.55) - 7)
-    .attr("text-anchor", "middle")
-    .attr("fill", T.fgMuted)
-    .style("font-size", FONT_SIZE.annot)
-    .text("no effect");
+  drawLegendRows(svg, legend, margin.left + iW / 2, T);
 
   svg.append("text")
     .attr("x", margin.left + iW / 2).attr("y", 18)
@@ -4244,7 +4228,9 @@ export function drawBayesTauPosterior(result, options = {}) {
   const nGrid = tauGrid.length;
   const dtau  = nGrid > 1 ? tauGrid[1] - tauGrid[0] : 1;
 
-  const margin = { ...MARGIN_DENSITY };
+  const meanLine = { stroke: T.accent, width: 2, dash: "6,3" };
+  const legend = [[{ text: `posterior mean = ${tauMean.toFixed(3)}`, line: meanLine }]];
+  const margin = { ...MARGIN_DENSITY, top: legendTop(legend) };
   const W  = +svg.attr("width")  || 500;
   const H  = +svg.attr("height") || 340;
   setSvgSize(svg, W, H);
@@ -4319,20 +4305,12 @@ export function drawBayesTauPosterior(result, options = {}) {
   });
 
   // ---- 5. Posterior mean line ----
-  const meanX    = x(tauMean);
-  const meanRight = meanX > iW * 0.6;
   g.append("line")
-    .attr("x1", meanX).attr("x2", meanX)
+    .attr("x1", x(tauMean)).attr("x2", x(tauMean))
     .attr("y1", 0).attr("y2", iH)
-    .attr("stroke", T.accent).attr("stroke-width", 2)
-    .attr("stroke-dasharray", "6,3");
-
-  g.append("text")
-    .attr("x", meanX + (meanRight ? -4 : 4))
-    .attr("y", 22)
-    .attr("text-anchor", meanRight ? "end" : "start")
-    .attr("fill", T.fgMuted).style("font-size", FONT_SIZE.annot)
-    .text(`mean\u202F=\u202F${tauMean.toFixed(3)}`);
+    .attr("stroke", meanLine.stroke).attr("stroke-width", meanLine.width)
+    .attr("stroke-dasharray", meanLine.dash);
+  drawLegendRows(svg, legend, margin.left + iW / 2, T);
 
   // ---- 6. Axes ----
   const axisX = g.append("g").attr("transform", `translate(0,${iH})`)
@@ -4389,7 +4367,13 @@ export function drawBayesMuPosterior(result, options = {}) {
   const muMax = muGrid[nMu - 1];
   const reMean = options.reMean;
 
-  const margin = { ...MARGIN_DENSITY };
+  const hasRE    = reMean !== undefined && isFinite(reMean) && reMean >= muMin && reMean <= muMax;
+  const meanLine = { stroke: T.accent, width: 2, dash: "6,3" }, reLine = { stroke: T.fgMuted, width: 1.5, dash: "3,2" };
+  const legend = [[
+    { text: `posterior mean = ${muMean.toFixed(3)}`, line: meanLine },
+    ...(hasRE ? [{ text: `RE = ${reMean.toFixed(3)}`, line: reLine }] : []),
+  ]];
+  const margin = { ...MARGIN_DENSITY, top: legendTop(legend) };
   const W  = +svg.attr("width")  || 500;
   const H  = +svg.attr("height") || 340;
   setSvgSize(svg, W, H);
@@ -4459,47 +4443,15 @@ export function drawBayesMuPosterior(result, options = {}) {
   });
 
   // ---- 5. Posterior mean line ----
-  const meanX     = x(muMean);
-  const meanRight = meanX > iW * 0.6;
-  g.append("line")
-    .attr("x1", meanX).attr("x2", meanX)
-    .attr("y1", 0).attr("y2", iH)
-    .attr("stroke", T.accent).attr("stroke-width", 2)
-    .attr("stroke-dasharray", "6,3");
-
   // ---- 6. Frequentist RE comparison line (dotted) ----
-  const hasRE   = reMean !== undefined && isFinite(reMean) && reMean >= muMin && reMean <= muMax;
-  const reX     = hasRE ? x(reMean) : null;
-  // When lines are close, share a label anchor to prevent horizontal overlap
-  const labelsClose  = hasRE && Math.abs(meanX - reX) < 40;
-  const sharedX      = labelsClose ? (meanX + reX) / 2 : null;
-  const sharedRight  = labelsClose ? sharedX > iW * 0.6 : null;
-  const mLabelX      = sharedX !== null ? sharedX : meanX;
-  const mRight       = sharedRight !== null ? sharedRight : meanRight;
-
-  g.append("text")
-    .attr("x", mLabelX + (mRight ? -4 : 4))
-    .attr("y", 22)
-    .attr("text-anchor", mRight ? "end" : "start")
-    .attr("fill", T.fgMuted).style("font-size", FONT_SIZE.annot)
-    .text(`posterior mean\u202F=\u202F${muMean.toFixed(3)}`);
-
-  if (hasRE) {
-    const reRight = sharedRight !== null ? sharedRight : reX > iW * 0.6;
-    const rLabelX = sharedX !== null ? sharedX : reX;
+  [[muMean, meanLine], ...(hasRE ? [[reMean, reLine]] : [])].forEach(([mu, style]) => {
     g.append("line")
-      .attr("x1", reX).attr("x2", reX)
+      .attr("x1", x(mu)).attr("x2", x(mu))
       .attr("y1", 0).attr("y2", iH)
-      .attr("stroke", T.fgMuted).attr("stroke-width", 1.5)
-      .attr("stroke-dasharray", "3,2");
-
-    g.append("text")
-      .attr("x", rLabelX + (reRight ? -4 : 4))
-      .attr("y", 34)
-      .attr("text-anchor", reRight ? "end" : "start")
-      .attr("fill", T.fgMuted).style("font-size", FONT_SIZE.annot)
-      .text(`RE\u202F=\u202F${reMean.toFixed(3)}`);
-  }
+      .attr("stroke", style.stroke).attr("stroke-width", style.width)
+      .attr("stroke-dasharray", style.dash);
+  });
+  drawLegendRows(svg, legend, margin.left + iW / 2, T);
 
   // ---- 7. Axes ----
   const axisX = g.append("g").attr("transform", `translate(0,${iH})`)

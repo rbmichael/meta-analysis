@@ -2323,7 +2323,7 @@ function redrawCachedPlots() {
       drawLabbe(diagnosticsState.studies, diagnosticsState.m, diagnosticsState.profile, { type: diagnosticsState.type, theme });
   }
   if (caterpillarPlot.args) {
-    drawOrchardPlot(caterpillarPlot.args.studies, caterpillarPlot.args.m, caterpillarPlot.args.profile, { theme });
+    drawOrchardPlot(caterpillarPlot.args.studies, caterpillarPlot.args.m, caterpillarPlot.args.profile, { theme, subgroup: appState.reportArgs?.subgroup });
   }
   if (bubblePlotState.bubbleResult) {
     const bc = document.getElementById("bubblePlots");
@@ -3409,7 +3409,7 @@ function _renderForestAndBubbles(ctx) {
   appState.reportArgs.caterpillarOptions = { ...caterpillarPlot.args, currentPage: 0 };
 
   drawIfVisible("altVizSection", () => {
-    drawOrchardPlot(all, m, profile, { theme: appState.plotTheme });
+    drawOrchardPlot(all, m, profile, { theme: appState.plotTheme, subgroup });
     const { totalPages: catPages } = redrawCaterpillar();
     renderCaterpillarNav(catPages);
   });

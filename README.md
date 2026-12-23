@@ -164,10 +164,10 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 | Baujat plot | Scatter of heterogeneity contribution vs. overall influence; quadrant guides at the mean. |
 | Normal Q-Q plot | Normal probability plot of standardised residuals from the RE model. Reference line through Q1/Q3. Orange = potential outliers (|z| > 2). |
 | Radial (Galbraith) plot | Precision (1/seᵢ) vs. standardised effect (yᵢ/seᵢ). Solid line through origin: slope = FE pooled estimate. Dashed ±2 band. Orange = outliers. Right axis: effect-size scale. |
-| L'Abbé plot | Treatment vs. control event rate per study (binary outcomes). Reference diagonal = no effect; dashed curve = pooled RE estimate. |
-| Cumulative forest plot | Cumulative pooled estimate as studies are added in sequence. Paginated. |
+| L'Abbé plot | Treatment vs. control event rate per study (binary outcomes). Reference diagonal = no effect; solid curve = pooled estimate. |
+| Cumulative forest plot | Cumulative pooled estimate as studies are added in sequence. Log axis for ratios. Paginated. |
 | Cumulative funnel plot | Funnel view at each cumulative step; slider-controlled. |
-| Orchard plot | Effect estimates as dots sized by precision, with RE diamond and 95% prediction interval. |
+| Orchard plot | Effect estimates as dots sized by precision, with RE diamond, CI and prediction interval; with subgroups, the estimate and CI of each group. |
 | Caterpillar plot | Studies sorted by effect size with 95% CIs; group colour-coding. Paginated. |
 | P-curve | Distribution of significant p-values with right-skew and flat tests. |
 | P-uniform | Publication-bias-corrected effect size estimate. |

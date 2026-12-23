@@ -25,7 +25,7 @@ import { CITATIONS, collectCitations } from "./report.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
          regressionFittedData, locationScaleData, permutationData,
-         rveData, threeLevelData, sensitivityData, forestNote, cumulativeNote,
+         rveData, threeLevelData, sensitivityData, forestNote, cumulativeNote, orchardNote,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge,
          mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData,
          mvTables, mvFitLine, mvStudyData } from "./sections.js";
@@ -233,30 +233,70 @@ function citationToRunXML(htmlStr, linkMgr) {
 // rows    : Array<Array<string>>  — each inner string is pre-built OOXML run XML
 // Returns an array of XML string chunks (title para, subtitle para, tbl, note para).
 
-function apaTableDocx(tableNum, subtitle, headers, rows, note) {
-  const N = headers.length;
-  const colW = Math.floor(9360 / N); // twips; 9360 ≈ 6.5" usable width
+const TABLE_W = 9360; // twips; 6.5" usable width
+const cellMargin = size => size < 24 ? 60 : 108;                         // left and right; 108 is the default of Word
 
-  const gridCols = headers.map(() => `<w:gridCol w:w="${colW}"/>`).join("");
+// Estimated width in twips of text in 12 pt Times New Roman
+const textW = (s, isBold) => [...s].reduce((w, c) =>
+  w + (/[ .,;:'|!ijltfI\-()[\]·]/.test(c) ? 75 : /[A-Zmw%—+=<>≥≤]/.test(c) ? 165 : 120), 0) * (isBold ? 1.07 : 1);
+
+// Column widths by content, and the font size in half-points. No word or interval is broken and only the widest columns wrap.
+// The font is smaller if the table does not fit otherwise. headers, rows: run XML of each cell
+export function columnLayout(headers, rows) {
+  const measure = xml => {
+    const s = [...(xml || "").matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map(r => r[1]).join("").replace(/&\w+;/g, "&");
+    const b = /<w:b\/>/.test(xml);
+    return { full: textW(s, b), word: Math.max(0, ...(s.match(/\[[^\]]*\]\S*|\S+/g) ?? []).map(w => textW(w, b))) };
+  };
+  const cells = headers.map((h, i) => {
+    const head = measure(h), body = rows.map(r => measure(r[i]));
+    const min = Math.max(head.word, ...body.map(c => c.word));
+    return { min, body: Math.max(min, ...body.map(c => c.full)), full: Math.max(min, head.full, ...body.map(c => c.full)) };
+  });
+  const sum = a => a.reduce((s, v) => s + v, 0);
+  let size, cols;
+  for (size of [24, 22, 20, 18, 16]) {
+    const width = w => w * size / 24 + 2 * cellMargin(size) + 40;        // 40: room for error
+    cols = cells.map(c => ({ min: width(c.min), body: width(c.body), full: width(c.full) }));
+    if (sum(cols.map(c => c.min)) <= TABLE_W) break;
+  }
+  // Headers wrap before the cells below them do
+  const key = sum(cols.map(c => c.body)) > TABLE_W ? "body" : "full";
+  const capped = cap => cols.map(c => Math.max(c.min, Math.min(c[key], cap)));
+  let lo = 0, hi = TABLE_W;                                              // largest width that no column may exceed
+  for (let i = 0; i < 30; i++) {
+    const cap = (lo + hi) / 2;
+    if (sum(capped(cap)) > TABLE_W) hi = cap; else lo = cap;
+  }
+  const scale = TABLE_W / sum(capped(lo));                               // fill the page; below 1 only if even the words do not fit
+  return { size, widths: capped(lo).map(v => Math.floor(v * scale)) };
+}
+
+function apaTableDocx(tableNum, subtitle, headers, rows, note) {
+  const headerXML = headers.map(h => richRuns(h, { bold: true }));
+  const { size, widths } = columnLayout(headerXML, rows);
+  const pPr       = size < 24 ? `<w:pPr><w:pStyle w:val="APATableText${size}"/></w:pPr>` : "";
+  const tcW       = i => `<w:tcW w:w="${widths[i]}" w:type="dxa"/>`;
+  const gridCols  = widths.map(w => `<w:gridCol w:w="${w}"/>`).join("");
 
   const headerRow = `<w:tr>
   <w:trPr><w:cantSplit/><w:tblHeader/></w:trPr>
-  ${headers.map(h => `<w:tc>
-    <w:tcPr><w:tcBorders>
+  ${headerXML.map((h, i) => `<w:tc>
+    <w:tcPr>${tcW(i)}<w:tcBorders>
       <w:bottom w:val="single" w:sz="6" w:space="0" w:color="000000"/>
     </w:tcBorders></w:tcPr>
-    <w:p>${richRuns(h, { bold: true })}</w:p>
+    <w:p>${pPr}${h}</w:p>
   </w:tc>`).join("")}
 </w:tr>`;
 
   const bodyRowsXML = rows.map(cells => `<w:tr>
   <w:trPr><w:cantSplit/></w:trPr>
-  ${cells.map(cellXML => `<w:tc><w:p>${cellXML || ""}</w:p></w:tc>`).join("")}
+  ${cells.map((cellXML, i) => `<w:tc><w:tcPr>${tcW(i)}</w:tcPr><w:p>${pPr}${cellXML || ""}</w:p></w:tc>`).join("")}
 </w:tr>`).join("\n");
 
   const tableXML = `<w:tbl>
 <w:tblPr>
-  <w:tblW w:w="0" w:type="auto"/>
+  <w:tblW w:w="${TABLE_W}" w:type="dxa"/>
   <w:tblBorders>
     <w:top    w:val="single" w:sz="12" w:space="0" w:color="000000"/>
     <w:bottom w:val="single" w:sz="12" w:space="0" w:color="000000"/>
@@ -264,7 +304,8 @@ function apaTableDocx(tableNum, subtitle, headers, rows, note) {
     <w:insideV w:val="none"  w:sz="0"  w:space="0" w:color="auto"/>
     <w:left   w:val="none"  w:sz="0"  w:space="0" w:color="auto"/>
     <w:right  w:val="none"  w:sz="0"  w:space="0" w:color="auto"/>
-  </w:tblBorders>
+  </w:tblBorders>${size < 24 ? `
+  <w:tblCellMar><w:left w:w="${cellMargin(size)}" w:type="dxa"/><w:right w:w="${cellMargin(size)}" w:type="dxa"/></w:tblCellMar>` : ""}
 </w:tblPr>
 <w:tblGrid>${gridCols}</w:tblGrid>
 ${headerRow}
@@ -632,6 +673,10 @@ function stylesXML() {
     <w:pPr><w:keepNext/><w:spacing w:before="0" w:after="60"/></w:pPr>
     <w:rPr><w:i/></w:rPr>
   </w:style>
+${[22, 20, 18, 16].map(s => `  <w:style w:type="paragraph" w:styleId="APATableText${s}">
+    <w:name w:val="APA Table Text ${s / 2} pt"/><w:basedOn w:val="Normal"/>
+    <w:rPr><w:sz w:val="${s}"/><w:szCs w:val="${s}"/></w:rPr>
+  </w:style>`).join("\n")}
   <w:style w:type="paragraph" w:styleId="APAFigureNum">
     <w:name w:val="APA Figure Num"/><w:basedOn w:val="Normal"/>
     <w:pPr><w:keepNext/><w:spacing w:before="240" w:after="0"/></w:pPr>
@@ -932,7 +977,7 @@ export async function buildDocx(args) {
     // Alternative visualisations
     ...figSection("Orchard Plot", "orchard",
       `Orchard plot of ${profile.label}`,
-      `Points scaled by random-effects weight. Thick bar = ${widthCiLabel}; thin bar = ${(ciLevel ?? "95")}% prediction interval.`),
+      orchardNote(args)),
 
     ...figSection("Caterpillar Plot", "caterpillar",
       `Caterpillar plot of study-level ${profile.label}, sorted by effect size`,

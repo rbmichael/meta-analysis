@@ -102,6 +102,13 @@ await run();
 const noMH = "Cluster-robust SE is not available for M-H/Peto methods.";
 chk("Mantel-Haenszel: on screen", screenText("results").includes(noMH));
 await has("Mantel-Haenszel", noMH);
+fill("OR", bcg.map((r, i) => [...r.slice(0, -2), i ? "ab"[i % 2] : "", `c${i % 5}`]));
+await run();
+const NOTES = ["1 study without a group not included.", "SEs within groups are not cluster-robust.", "Groups are pooled with inverse-variance (DL) weights."];
+const between = (t, from, to) => t.slice(t.indexOf(from), t.indexOf(to, t.indexOf(from)));
+for (const [i, t] of (await reports()).entries())
+  for (const [what, from, to] of [["subgroup table", "Subgroup Analysis", "Influence"], ["orchard plot", "Orchard plot of", "Caterpillar"]])
+    chk(`${what}: notes on the groups in the ${["HTML", "Word"][i]} report`, NOTES.every(n => between(t, from, to).includes(n)), between(t, from, to).slice(-300));
 choose("tauMethod", "REML");
 fill("OR", bcg);
 await run();

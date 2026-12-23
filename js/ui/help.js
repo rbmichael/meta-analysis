@@ -1485,7 +1485,8 @@ export const HELP = {
   "plot.orchard": {
     title: "Orchard plot",
     body:  "Beeswarm-style display of study estimates, sized by precision (1/SE). " +
-           "The central point and horizontal bar show the pooled estimate and CI. " +
+           "The diamond and dark band show the pooled estimate and CI, the pale band the prediction interval. " +
+           "With groups, each group has its own estimate and CI, from the subgroup analysis. " +
            "Studies are jittered vertically to avoid overlap. Gives a richer " +
            "visual sense of the effect-size distribution than a standard forest plot.",
   },

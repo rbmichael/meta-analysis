@@ -61,6 +61,16 @@ export function clusterProblem(m, studies) {
   return m.robustError ? { severity: "warn", text: `Cluster-robust SE: ${m.robustError}` } : null;
 }
 
+// How the groups were pooled, where it differs from the main analysis. Below the subgroup table and the orchard plot
+export const subgroupNotes = ({ subgroup, m, studies = [] }) => [
+  subgroup.kNoGroup > 0 && `${subgroup.kNoGroup} ${subgroup.kNoGroup === 1 ? "study" : "studies"} without a group not included.`,
+  anyCluster(studies) && "SEs within groups are not cluster-robust.",
+  (m?.isMH || m?.isPeto) && "Groups are pooled with inverse-variance (DL) weights.",
+].filter(Boolean).join(" ");
+export const orchardNote = ({ subgroup, m, studies, ciLevel = "95" }) => "Point size increases with precision (1/SE). " + (subgroup?.G > 1
+  ? `Diamond and band = estimate and ${ciLevel}% CI of each group, from the subgroup analysis; a group of one study has none.${sentence(subgroupNotes({ subgroup, m, studies }))}`
+  : `Diamond = pooled estimate; dark band = ${ciLevel}% CI${isFinite(m.predLow) && isFinite(m.predHigh) ? `; pale band = ${ciLevel}% prediction interval` : ""}.`);
+
 // Scale of an SD that is not back-transformed: " (log)", " (Fisher z scale)", …; "" if the effect is not transformed
 export const sdScaleNote = profile =>
   profile.isLog ? " (log)" : profile.analysisScaleLabel ? ` (${profile.analysisScaleLabel})` : "";
@@ -458,7 +468,7 @@ export function subgroupData(args) {
     subtitle: `Subgroup Analysis Results (${profile.label})`,
     headers:  ["Group", "<em>k</em>", "Effect size", "SE", widthCiLabel, "τ²", "<em>I</em>² (%)"],
     rows,
-    note:     `CI = confidence interval. <em>Q</em>_total(${subgroup.k - 1}) = ${subgroup.Qtotal.toFixed(3)}  ·  <em>Q</em>_within(${subgroup.k - subgroup.G}) = ${subgroup.Qwithin.toFixed(3)}  ·  <em>Q</em>_between(${subgroup.df}) = ${subgroup.Qbetween.toFixed(3)}, <em>p</em> ${fmtP_APA(subgroup.p)}.`,
+    note:     `CI = confidence interval. <em>Q</em>_total(${subgroup.k - 1}) = ${subgroup.Qtotal.toFixed(3)}  ·  <em>Q</em>_within(${subgroup.k - subgroup.G}) = ${subgroup.Qwithin.toFixed(3)}  ·  <em>Q</em>_between(${subgroup.df}) = ${subgroup.Qbetween.toFixed(3)}, <em>p</em> ${fmtP_APA(subgroup.p)}.${sentence(subgroupNotes(args))}`,
     Qbetween: subgroup.Qbetween,
     df:       subgroup.df,
     p:        subgroup.p,

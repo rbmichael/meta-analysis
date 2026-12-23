@@ -86,13 +86,57 @@ chk(`all ${drawn.length} plots can shrink with the window`, drawn.length > 15 &&
 const { PLOT_THEMES } = await import("../../plots/plotThemes.js");
 const odd = Object.values(PLOT_THEMES.default).filter(v => /var\(/.test(v) && !/^var\(--[\w-]+\)$/.test(v));
 chk("exported plots can resolve every theme colour", !odd.length, odd.join(" "));
+// Value on the analysis scale at a horizontal position, from the axis itself
+const atX = id => {
+  const [a, b] = [...$(id).querySelectorAll(".tick")].filter(t => !/,[1-9]/.test(t.getAttribute("transform"))).map(t => [+t.getAttribute("transform").match(/\(([\d.-]+)/)[1], t.__data__]);
+  return px => a[1] + (px - a[0]) * (b[1] - a[1]) / (b[0] - a[0]);
+};
+const middle = points => { const x = points.split(/\s+/).map(p => +p.split(",")[0]); return [(Math.min(...x) + Math.max(...x)) / 2, Math.min(...x), Math.max(...x)]; };
+// rma(yi, vi) of RR in each group: estimate, ci.lb, ci.ub
+const GROUPS = { random: [-1.061865, -1.671877, -0.451854], alternate: [-0.421833, -0.978985, 0.135318], systematic: [-0.686425, -0.966759, -0.406091] };
+const orchard = () => {
+  const x = atX("orchardPlot"), all = tag => [...$("orchardPlot").querySelectorAll(tag)];
+  return { est: all("polygon").map(p => x(middle(p.getAttribute("points"))[0])), bands: all("rect").filter(r => r.hasAttribute("rx")).map(r => [+r.getAttribute("x"), +r.getAttribute("x") + +r.getAttribute("width")].map(x)).filter(b => b.every(isFinite)) };
+};
+const groupsShown = () => { const o = orchard(); return Object.values(GROUPS).every(([est, lo, hi], i) => near(o.est[i], est) && near(o.bands[i][0], lo) && near(o.bands[i][1], hi)) && o.est.length === 3 && o.bands.length === 3; };
+chk("orchard plot: each group has its own estimate and interval, and no other band", groupsShown(), JSON.stringify(orchard()));
+chk("orchard plot: imputed studies are in no group", texts("orchardPlot").includes("imputed") && !texts("orchardPlot").includes("no group"));
+const notes = [htmlText(await report()), await download("exportReportDOCX")];
+chk("orchard plot: the note says what the bands are", notes.every(t => t.includes("Diamond and band = estimate and 95% CI of each group") && !t.includes("random-effects weight. Thick bar")));
+{
+  const x = atX("cumulativePlot"), circles = [...$("cumulativePlot").querySelectorAll("circle")].map(c => x(+c.getAttribute("cx"))), last = middle($("cumulativePlot").querySelector("polygon").getAttribute("points"));
+  const top = [-0.889311, -1.325003], all = [-1.066898, -0.362167];    // rma() of the first one, two and of all studies
+  chk("cumulative forest plot: log axis", top.every((v, i) => near(circles[i], v)) && all.every((v, i) => near(x(last[i + 1]), v)) && texts("cumulativePlot").some(t => t.endsWith("(log scale)")), [...circles.slice(0, 2), x(last[1]), x(last[2])].join(" "));
+  const ticks = [...$("cumulativePlot").querySelectorAll(".tick")];
+  chk("cumulative forest plot: ticks are ratios", ticks.length > 3 && ticks.every(t => near(+t.textContent, Math.exp(t.__data__), 0.001)), ticks.map(t => t.textContent).join(" "));
+}
+for (const [id, wanted] of Object.entries({ baujatPlot: ["Q = 152.23", "FE = 0.65", "random", "alternate", "systematic"], labbePlot: ["RE RR = 0.489", "no effect", "random", "alternate", "systematic"], bayesMuPlot: ["posterior mean = ", "RE = -0.715"], bayesTauPlot: ["posterior mean = "] })) {
+  const legend = [...$(id).querySelectorAll(".legend-text")], plotTop = +$(id).querySelector("g").getAttribute("transform").match(/,([\d.]+)/)[1];
+  chk(`${id}: the legend is above the plot`, legend.length === wanted.length && legend.every((t, i) => t.textContent.startsWith(wanted[i]) && +t.getAttribute("y") < plotTop - 5), legend.map(t => `${t.textContent} (${t.getAttribute("y")} / ${plotTop})`).join(", "));
+}
 choose("plotTheme", "bw");
+chk("orchard plot: groups keep their estimates when the theme changes", groupsShown());
 const dashes = [...$("caterpillarPlot").children].filter(e => e.tagName === "line").map(e => e.getAttribute("stroke-dasharray"));
 chk("black and white: each group has its own line", dashes.length === 3 && new Set(dashes).size === 3, dashes.join(" / "));
 choose("plotTheme", "default");
 
 const word = await download("exportReportDOCX");
 chk("Word: no table row is split over two pages", word.split("<w:tr>").length > 50 && word.split("<w:tr>").slice(1).every(r => r.trimStart().startsWith("<w:trPr><w:cantSplit/>")));
+// Widths of digits and signs in Times New Roman, in em
+const EM = { "-": .333, "−": .564, "[": .333, "]": .333, ",": .25, ".": .25, " ": .25, "%": .833, "+": .564, "<": .564, "=": .564 };
+const tables = word.split("<w:tbl>").slice(1).map(t => t.split("</w:tbl>")[0]);
+const tooNarrow = tables.flatMap(t => {
+  const grid = [...t.matchAll(/<w:gridCol w:w="(\d+)"/g)].map(c => +c[1]), pt = +(t.match(/APATableText(\d+)/)?.[1] ?? 24) / 2, pad = 2 * +(t.match(/<w:left w:w="(\d+)" w:type="dxa"/)?.[1] ?? 108);
+  if (grid.reduce((a, b) => a + b, 0) > 9360) return ["wider than the page"];
+  return t.split("<w:tr>").slice(1).flatMap(r => r.split("<w:tc>").slice(1).flatMap((c, i) => {
+    const s = c.replace(/<[^>]*>/g, "").replace("&lt;", "<").trim();
+    if (+c.match(/<w:tcW w:w="(\d+)"/)?.[1] !== grid[i]) return [`no width: ${s}`];
+    return /^[-−[\],.\d %+<=]+$/.test(s) && [...s].reduce((w, ch) => w + (EM[ch] ?? .5), 0) * pt * 20 + pad > grid[i] ? [s] : [];
+  }));
+});
+chk(`Word: every number and interval in ${tables.length} tables fits in its column`, tables.length > 8 && !tooNarrow.length, tooNarrow.slice(0, 8).join(" / "));
+const grids = tables.map(t => [...t.matchAll(/<w:gridCol w:w="(\d+)"/g)].map(c => +c[1]));
+chk("Word: the column of long names is the widest", tables.some(t => t.includes("A name that is much too long")) && tables.every((t, i) => !t.includes("A name that is much too long") || grids[i][0] === Math.max(...grids[i])), grids.map(g => g.join(" ")).join(" / "));
 chk("the notes describe the influence and L'Abbé plots that are shown", [htmlText(await report()), word].every(t => /Cook.s distance 4\/k/.test(t) && t.includes("proportional to the number of participants") && !t.includes("Left panel")));
 
 console.log("--- Workers ---");
