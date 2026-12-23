@@ -200,7 +200,7 @@ export function pCurveData(pcurve) {
     headers: ["Test", "Full <em>Z</em>", "Full <em>p</em>", "Half <em>Z</em>", "Half <em>p</em>", "Binomial <em>p</em>"],
     rows,
     verdict,
-    note: `Right-skew test H₀: no effect. Flatness test H₀: 33% power; a negative Z means flatter than that. Full curve: p < .05; half curve: p < .025. Stouffer's method. Verdict: ${verdict}, by the rule of Simonsohn et al. (2015).`,
+    note: `Right-skew test H₀: no effect. Flatness test H₀: 33% power; a negative Z means flatter than that. Full curve: p < .05; half curve: p < .025. Stouffer's method. Verdict: ${verdict}, by the rules of Simonsohn et al. (2015) and their p-curve app 4.`,
   };
 }
 

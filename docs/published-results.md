@@ -1,6 +1,6 @@
 # Published meta-analyses reproduced by the app
 
-The app is run on the data of 20 published meta-analyses and compared with the results they report. It passes
+The app is run on the data of 22 published meta-analyses and compared with the results they report. It passes
 if its result rounds to the reported number. This runs in the test suite, or alone with
 `node js/tests/harness/run-published.mjs`.
 
@@ -12,6 +12,10 @@ if its result rounds to the reported number. This runs in the test suite, or alo
 
 Every reported number is reproduced except the 34 under [Known differences](#known-differences). There the
 app must match an independent R value instead, so a known difference cannot hide a bug.
+
+For two publications the study data are printed with only two decimals, so the results cannot be reproduced to the digit.
+There the app must equal R on the same data, and every printed number must be possible: within the range the results take
+when the data are changed at random within their rounding (50 times, `rounding_range()` in `scripts/published.R`).
 
 ## Sources
 
@@ -41,6 +45,8 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Stanley & Doucouliagos 2014 (nicotine patches) | Table 9, column 3 | FAT-PET, PEESE |
 | Vevea & Woods 2005 (student ratings) | Table 2 | ZCOR, ML, selection model with fixed weights |
 | Vevea & Woods 2005 (teacher expectancy) | Table 3 | selection model with fixed weights, no heterogeneity |
+| Carter et al. 2015 (ego depletion, 6 of 9 datasets) | Tables 3, 6, 7 | REML with Knapp-Hartung, Q-profile CI, trim-and-fill, FAT-PET, PEESE; rounded data |
+| Stanley et al. 2021 (ego depletion) | section 5 | excess significance (TES) with heterogeneity, DL; rounded data |
 
 ## Known differences
 
@@ -89,11 +95,19 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 - **van Assen (excess significance):** the paper's p (.013) is two-tailed and from χ², the app's is exact and one-tailed,
   so only χ² is compared. The app calculates χ² but does not show it.
 - **Ioannidis & Trikalinos 2007 (not included):** the χ² p-values in Table 2 follow from the printed O, E and number of
-  studies, but the study data are not printed, so the app's E cannot be checked. The same goes for the two examples in
+  studies, but the study data are not printed, so the app's E cannot be checked. The same goes for the ESP example in
   Stanley et al. 2021 and those in Francis 2013.
 - **Lehmann, Assink, Berkey, Fisher & Tipton:** entered as effects and variances, so these test the pooling, not
   the effect-size formulas.
 
+- **Carter et al. 2015:** the study data are Table 1 (`scripts/carter2015.csv`). Three datasets are left out. *Standardized
+  tests*: some printed variances cannot be right (0.03 with 15 people per group, 0.07 with 64), and Q is 30.1 instead of 22.04.
+  *Impossible anagrams*: g (0.47, paper 0.46), its lower limit and τ² are just outside the range the rounding allows, so there is probably another misprint.
+  *Combined*: the paper does not say how it treats two experiments that are in the table twice. Their excess significance
+  test is not compared: it uses the random-effects estimate and no τ², the app the fixed-effect estimate and τ².
+- **Stanley et al. 2021 (ego depletion):** uses 116 effects, so the two experiments that are in Carter's table twice are
+  averaged. The paper counts only positive significant results, the app those in both directions, so O and E are not compared,
+  only the excess and Z (the app's √χ²).
 - **Vevea & Woods (weights):** typed from Table 1 of the paper. metafor's help page has an error there, see
   `docs/benchmark-data.md`.
 - **Vevea & Woods, Table 3:** the paper uses a moderator and no τ². The app has no selection model for that, so only

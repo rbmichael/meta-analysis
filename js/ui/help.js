@@ -1032,7 +1032,7 @@ export const HELP = {
            "A flat or left-skewed distribution suggests p-hacking or absence of a true effect. " +
            "Two formal tests: right-skew test (H₀: no effect) and flatness test (H₀: 33% power), " +
            "each on the full curve (p < .05) and the half curve (p < .025). " +
-           "The verdict follows the authors' 2015 rule. " +
+           "The verdict follows the authors' 2015 paper and their p-curve app. " +
            "Simonsohn, Nelson & Simmons (2014); Simonsohn, Simmons & Nelson (2015).",
   },
 

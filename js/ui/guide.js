@@ -1863,7 +1863,8 @@ half p-curve (p &lt; .025), combining studies with Stouffer's method:</p>
 <p>The half p-curve ignores results just below .05, so it is less easily fooled by
 p-hacking. The binomial tests compare the share of p-values below .025 with the share
 expected with no effect (50%) and at 33% power.</p>
-<p><strong>Verdict</strong> (rule of Simonsohn, Simmons &amp; Nelson, 2015):</p>
+<p><strong>Verdict</strong> (the first rule is from Simonsohn, Simmons &amp; Nelson, 2015, the second from the authors'
+p-curve app, version 4):</p>
 <ul>
   <li><strong>Evidential value</strong> — right-skew test p &lt; .05 for the half curve, or
   p &lt; .10 for both the half and the full curve. With no true effect this happens in about
@@ -1913,7 +1914,7 @@ a good choice.</p>
 <p><strong>Comparison with p-curve:</strong> Both use only significant studies. P-uniform also
 gives a corrected estimate and CI; p-curve only tests for evidential value.</p>
 <p><strong>Limitations:</strong> It assumes one common true effect: with substantial heterogeneity
-it overestimates the average effect. It also assumes that all significant results are equally
+(I² of 50% or more; van Aert et al., 2016) it overestimates the average effect. It also assumes that all significant results are equally
 likely to be published. Tests are flagged only with at least 3 significant studies. P-uniform* is
 a different, later method that also uses non-significant studies; it is not available here.</p>`,
         citations: [

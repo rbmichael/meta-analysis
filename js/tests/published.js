@@ -6,6 +6,8 @@
 // Details and explanations: docs/published-results.md
 //
 //   url       the paper; every number was read in the paper or its abstract
+//   rounded   the study data are printed with few decimals, so the results cannot be reproduced to the digit.
+//             The app must equal R, and the printed number must be possible given the rounding
 //   differs   printed numbers the app does not reproduce, with the reason. The app must match
 //             the independent R value (scripts/published.R) instead.
 //
@@ -238,5 +240,30 @@ export const PUBLISHED = [
     },
     differs: { "FAT slope": { printed: "1.09", key: "slope" }, "FAT t": { printed: "2.38", key: "t" } },
     note: "the slope is cut off, not rounded; the printed t uses robust (HC3) standard errors, unlike the t of PET",
+  },
+  {
+    id: "carter", covers: "REML with Knapp-Hartung, Q-profile CI, trim-and-fill, FAT-PET, PEESE", rounded: true,
+    source: "Carter et al. 2015, J Exp Psychol Gen 144:796 (ego depletion, 6 outcomes)", where: "Tables 3, 6 and 7",
+    url: "https://doi.org/10.1037/xge0000083",
+    printed: {
+      "food g": "0.44", "food lower": "-0.01", "food upper": "0.89", "food Q": "96.75", "food tau2": "0.52", "food tau2 lower": "0.24", "food tau2 upper": "1.51", "food I2": "88.54",
+      "food filled": "0", "food filled g": "0.44", "food filled lower": "-0.01", "food filled upper": "0.89", "food PET": "-0.21", "food FAT": "2.38", "food PEESE": "-0.01",
+      "grip g": "0.56", "grip lower": "0.31", "grip upper": "0.81", "grip Q": "26.85", "grip tau2": "0.09", "grip tau2 lower": "0.01", "grip tau2 upper": "0.39", "grip I2": "55.73",
+      "grip filled": "4", "grip filled g": "0.36", "grip filled lower": "0.09", "grip filled upper": "0.63", "grip PET": "-0.76", "grip FAT": "4.76", "grip PEESE": "-0.11",
+      "puzzles g": "0.79", "puzzles lower": "0.56", "puzzles upper": "1.02", "puzzles Q": "40.71", "puzzles tau2": "0.12", "puzzles tau2 lower": "0.02", "puzzles tau2 upper": "0.31", "puzzles I2": "57.16",
+      "puzzles filled": "5", "puzzles filled g": "0.62", "puzzles filled lower": "0.39", "puzzles filled upper": "0.84", "puzzles PET": "-0.16", "puzzles FAT": "3.02", "puzzles PEESE": "0.22",
+      "anagrams g": "0.24", "anagrams lower": "-0.07", "anagrams upper": "0.56", "anagrams Q": "33.13", "anagrams tau2": "0.16", "anagrams tau2 lower": "0.04", "anagrams tau2 upper": "0.69", "anagrams I2": "69.26",
+      "anagrams filled": "1", "anagrams filled g": "0.20", "anagrams filled lower": "-0.07", "anagrams filled upper": "0.47", "anagrams PET": "-0.71", "anagrams FAT": "3.50", "anagrams PEESE": "-0.23",
+      "stroop g": "0.24", "stroop lower": "0.07", "stroop upper": "0.41", "stroop Q": "27.87", "stroop tau2": "0.04", "stroop tau2 lower": "0.00", "stroop tau2 upper": "0.21", "stroop I2": "46.81",
+      "stroop filled": "5", "stroop filled g": "0.11", "stroop filled lower": "-0.07", "stroop filled upper": "0.29", "stroop PET": "-0.27", "stroop FAT": "2.35", "stroop PEESE": "-0.07",
+      "memory g": "0.32", "memory lower": "0.08", "memory upper": "0.56", "memory Q": "25.58", "memory tau2": "0.07", "memory tau2 lower": "0.01", "memory tau2 upper": "0.39", "memory I2": "51.69",
+      "memory filled": "0", "memory filled g": "0.32", "memory filled lower": "0.08", "memory filled upper": "0.56", "memory PET": "-0.15", "memory FAT": "1.79", "memory PEESE": "0.09",
+    },
+  },
+  {
+    id: "depletion", covers: "excess significance (TES) with heterogeneity, DL", rounded: true,
+    source: "Stanley et al. 2021, Res Synth Methods 12:776 (ego depletion, data of Carter et al. 2015)", where: "section 5",
+    url: "https://doi.org/10.1002/jrsm.1512",
+    printed: { "fixed effect": "0.347", "tau2 (DL)": "0.1464", "excess (points)": "10.7", "Z (PSST)": "2.43" },
   },
 ];

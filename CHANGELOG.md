@@ -66,6 +66,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **PET-PEESE:** the help texts said that the bias test (FAT) decides whether PEESE is used. It is the test of the effect (PET). The
   calculation was right.
 - **Session files** made by other programs, with counts stored as numbers, lost every 0. Files saved by the app were not affected.
+- **P-curve:** the guide and exports named the 2015 paper as the source of the whole verdict. Its "no evidential value" part is from the
+  authors' p-curve app. The verdict itself is unchanged.
 - **References:** wrong volume, pages or DOI for Rücker et al. 2008 (also in exported reports), Jackson et al. 2011, the location-scale
   paper (Viechtbauer & López-López 2022), and Stanley & Doucouliagos 2017.
 - **Step-function selection model:** wrong standard errors when τ² = 0, and wrong results for effects in very small units.
@@ -85,7 +87,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - The metafor cross-check now also covers multivariate, location-scale and step-function models, influence diagnostics, BLUPs, contrasts,
   cluster-robust SEs, confidence intervals for τ², the bias tests, the permutation test and the Bayesian analysis.
 - P-uniform and p-curve are now checked against the authors' R package `puniform` and a published p-curve.
-- The test suite now checks the app against the results reported by 20 published meta-analyses. All are
+- The test suite now checks the app against the results reported by 22 published meta-analyses. All are
   reproduced except 34 numbers, explained in `docs/published-results.md`.
 
 ## [1.1.2] — 2026-12-23

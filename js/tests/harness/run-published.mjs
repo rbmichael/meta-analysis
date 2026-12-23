@@ -5,7 +5,8 @@
 //
 // Printed numbers: js/tests/published.js. Study data: js/tests/published_data.json, written by
 // scripts/published.R. A result passes if it rounds to the printed number. Known differences
-// must match an independent R value instead.
+// must match an independent R value instead. If the study data are printed with few decimals
+// (`rounded`), the app must match R and the printed number must be within the range the rounding allows.
 // =============================================================================
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -139,6 +140,23 @@ const ANALYSES = {
     };
     return { ...r("fixed", m), "Q": m.Q, "Begg tau": b.tau, "Begg p": b.p, "TES chi2": tesTest(d, m).chi2, "significant": pUniform(d).k, ...fill("L0"), ...fill("R0") };
   },
+  carter: s => {
+    const all = s("carter"), out = {};
+    for (const o of new Set(all.map(x => x.outcome))) {
+      const d = all.filter(x => x.outcome === o), m = meta(d, "REML", "KH"), pp = petPeeseTest(d);
+      const { filled } = trimFill(d, "REML", "L0"), t = filled.length ? meta([...d, ...filled], "REML") : m;   // as in the paper, a normal CI after filling
+      Object.assign(out, Object.fromEntries(Object.entries({
+        g: m.RE, lower: m.ciLow, upper: m.ciHigh, Q: m.Q, tau2: m.tau2, "tau2 lower": m.tauCI[0], "tau2 upper": m.tauCI[1], I2: m.I2,
+        filled: filled.length, "filled g": t.RE, "filled lower": t.ciLow, "filled upper": t.ciHigh,
+        PET: pp.fat.intercept, FAT: pp.fat.slope, PEESE: pp.peese.intercept,
+      }).map(([k, v]) => [`${o} ${k}`, v])));
+    }
+    return out;
+  },
+  depletion: s => {
+    const d = s("depletion"), m = meta(d, "DL"), t = tesTest(d, m);
+    return { "fixed effect": m.FE, "tau2 (DL)": m.tau2, "excess (points)": 100 * (t.O - t.E) / t.k, "Z (PSST)": Math.sqrt(t.chi2) };
+  },
   power_posing: s => {
     const r = pCurve(s("power_posing"));
     return {
@@ -182,7 +200,7 @@ const decimals = s => (s.split(".")[1] ?? "").length;
 export const rounds = (x, s) => Number.isFinite(x) && Math.abs(x - Number(s)) <= 0.5 * 10 ** -decimals(s) + 1e-9;
 
 export function runPublished(log = console.log) {
-  const { data, independent } = JSON.parse(readFileSync(new URL("../published_data.json", import.meta.url), "utf8"));
+  const { data, independent, ranges } = JSON.parse(readFileSync(new URL("../published_data.json", import.meta.url), "utf8"));
   const rows = name => {
     const cols = Object.entries(data[name]);
     return cols[0][1].map((_, i) => Object.fromEntries(cols.map(([k, v]) => [k, v[i]])));
@@ -197,7 +215,11 @@ export function runPublished(log = console.log) {
   for (const p of PUBLISHED) {
     const got = ANALYSES[p.id](studies, rows), bad = [], differ = [];
     for (const [what, s] of Object.entries(p.printed))
-      if (!rounds(got[what], s)) bad.push(`${what}: app ${got[what]}, printed ${s}`);
+      if (p.rounded) {
+        const [r, lo, hi] = ranges[p.id][what], half = 0.5 * 10 ** -decimals(s) + 1e-9;
+        if (!(Math.abs(got[what] - r) <= 1e-4 * Math.max(1, Math.abs(r)))) bad.push(`${what}: app ${got[what]}, independent R value ${r}`);
+        if (!(Number(s) >= lo - half && Number(s) <= hi + half)) bad.push(`${what}: printed ${s}, possible ${lo} to ${hi}`);
+      } else if (!rounds(got[what], s)) bad.push(`${what}: app ${got[what]}, printed ${s}`);
     for (const [what, { printed, key }] of Object.entries(p.differs ?? {})) {
       const x = got[what], r = independent[p.id][key];
       if (!(Math.abs(x - r) <= 1e-4 * Math.abs(r))) bad.push(`${what}: app ${x}, independent R value ${r}`);
@@ -206,7 +228,7 @@ export function runPublished(log = console.log) {
     }
     if (bad.length) fail++; else pass++;
     const n = Object.keys(p.printed).length;
-    log(`  ${bad.length ? "❌" : "✅"} ${p.source}: ${n} printed numbers checked [${p.covers}]`);
+    log(`  ${bad.length ? "❌" : "✅"} ${p.source}: ${n} printed numbers checked${p.rounded ? " (rounded study data)" : ""} [${p.covers}]`);
     if (differ.length) log(`       known difference: ${differ.join(", ")}; ${p.note}`);
     bad.forEach(b => log(`       ${b}`));
   }

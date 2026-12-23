@@ -3,8 +3,8 @@
 #
 #   Rscript scripts/published.R      writes js/tests/published_data.json
 #
-# The study data come from the packages metadat, robumeta and puniform, or are typed from the
-# paper where noted. The results printed in each
+# The study data come from the packages metadat, robumeta and puniform, or are copied from the
+# paper where noted (Carter et al. 2015: scripts/carter2015.csv). The results printed in each
 # paper are typed by hand in js/tests/published.js, and js/tests/harness/run-published.mjs
 # compares the app with them. Sources and known differences: docs/published-results.md
 #
@@ -53,7 +53,18 @@ nrt <- as.data.frame(matrix(c(
   0.538997,0.404587, 0.451707,0.302754, -0.201751,0.237075, 0.510826,0.363763, 0.363618,0.408670,
   0.882389,0.304657, 0.706219,0.248734), ncol = 2, byrow = TRUE, dimnames = list(NULL, c("yi", "se"))))
 
+# Carter et al. 2015, Table 1: g and its variance, printed with 2 decimals. Not used: "tests" and "imp_anagrams",
+# whose printed data do not give the paper's results (docs/published-results.md).
+carter  <- read.csv("scripts/carter2015.csv")
+outcomes <- c("food", "grip", "puzzles", "anagrams", "stroop", "memory")
+# Two experiments are in the table twice; Stanley et al. 2021 use 116 effects, so theirs are averaged
+depletion <- do.call(rbind, lapply(split(carter, factor(carter$experiment, unique(carter$experiment))), function(d) {
+  twice <- d$experiment[1] %in% c("BarberR 1 2011", "MuravenS 4 2005"); if (twice) data.frame(yi = mean(d$g), vi = mean(d$v)) else data.frame(yi = d$g, vi = d$v) }))
+stopifnot(nrow(carter) == 118, nrow(depletion) == 116)
+
 out <- list(
+  carter         = data.frame(outcome = carter$outcome, yi = carter$g, vi = carter$v)[carter$outcome %in% outcomes, ],
+  depletion      = depletion,
   nissen_mi      = tab(dat.nissen2007, "treat.infarction", "treat.total", "cont.infarction", "cont.total"),
   nissen_death   = tab(dat.nissen2007, "treat.death", "treat.total", "cont.death", "cont.total"),
   hackshaw       = pick(dat.hackshaw1998, hr = "or", ci_lo = "or.lb", ci_hi = "or.ub"),
@@ -121,7 +132,26 @@ independent <- list(
   bcg     = list(feUp = exp(rma(measure = "OR", ai = a, bi = b, ci = c, di = d, data = out$bcg, method = "FE")$ci.ub), plLo = exp(edge(-3, best$minimum)), plHi = exp(edge(best$minimum, 2)))
 )
 
+# Study data printed with few decimals: the result is given with the range it can have because of the rounding.
+# The app must equal the result, and the printed number must be possible, i.e. within the range.
+rounding_range <- function(f, yi, vi, unit = .01, n = 50) {
+  r <- suppressWarnings(replicate(n, f(yi + runif(length(yi), -unit / 2, unit / 2), pmax(vi + runif(length(vi), -unit / 2, unit / 2), unit / 10))))
+  x <- f(yi, vi); as.list(as.data.frame(rbind(x, apply(r, 1, min), apply(r, 1, max)), optional = TRUE)) }
+carter_stats <- function(yi, vi) {
+  r <- rma(yi, vi, test = "knha"); cc <- confint(r)$random; t <- trimfill(r, estimator = "L0"); se <- sqrt(vi)
+  pet <- unname(coef(lm(yi ~ se, weights = 1 / vi)))
+  c(g = r$b[1], lower = r$ci.lb, upper = r$ci.ub, Q = r$QE, tau2 = r$tau2, "tau2 lower" = cc[1, 2], "tau2 upper" = cc[1, 3], I2 = r$I2,
+    filled = t$k0, "filled g" = t$b[1], "filled lower" = t$ci.lb, "filled upper" = t$ci.ub,
+    PET = pet[1], FAT = pet[2], PEESE = unname(coef(lm(yi ~ vi, weights = 1 / vi))[1])) }
+depletion_stats <- function(yi, vi) {
+  fe <- rma(yi, vi, method = "FE")$b[1]; t2 <- rma(yi, vi, method = "DL")$tau2; t <- tes(yi, vi, theta = fe, tau2 = t2, test = "chi2")
+  c("fixed effect" = fe, "tau2 (DL)" = t2, "excess (points)" = 100 * (t$O - t$E) / length(yi), "Z (PSST)" = sqrt(t$X2)) }
+set.seed(2015)
+ranges <- list(
+  carter = do.call(c, lapply(outcomes, function(o) { d <- carter[carter$outcome == o, ]; r <- rounding_range(carter_stats, d$g, d$v); setNames(r, paste(o, names(r))) })),
+  depletion = rounding_range(depletion_stats, depletion$yi, depletion$vi))
+
 write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), metadat = as.character(packageVersion("metadat")), robumeta = as.character(packageVersion("robumeta")), puniform = as.character(packageVersion("puniform"))),
-                data = out, independent = independent),
+                data = out, independent = independent, ranges = ranges),
            file.path("js", "tests", "published_data.json"), digits = I(13), auto_unbox = TRUE, dataframe = "columns")
 cat(paste0(names(out), "=", sapply(out, nrow), collapse = "  "), "\n")

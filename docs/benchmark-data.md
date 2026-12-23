@@ -2754,6 +2754,10 @@ models (Kim & Viechtbauer 2022; van Aert & van Assen 2023).
 - **p-curve combined studies by the mean of the pp-values.** The authors use Stouffer's method (Fisher's in 2014).
   The old test was valid but weaker: 39% against 44% power with 5 studies at 33% power. The half curve and the
   binomial test were missing, so the verdict could differ. The flatness Z had the opposite sign.
+- **Verdict, sources.** "Evidential value" is the rule of Simonsohn et al. (2015). That paper has no rule for "no evidential value". The one
+  used here (full curve p < .05, or half curve and binomial both p < .10) is from the authors' p-curve app 4, as also stated in the R package
+  dmetar (`pcurve2.R`) and in a published analysis made with the app (PeerJ 6318). Simmons & Simonsohn (2017, note 6) word the second part
+  differently: *full* curve and binomial both p < .10.
 - **33% power:** the noncentrality is 1.5286 for a power of exactly 1/3. The value 0.8406 given here before has 13%
   power. The code used 1.519 (power 0.33), so only the text was wrong.
 

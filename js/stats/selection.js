@@ -63,10 +63,10 @@ import { GL20_X, GL20_W } from "../core/quadrature.js";
 // than no effect" in the first test and "flatter than 33% power" in the second.
 // The binomial tests compare the share of p < .025 with 1/2 and with its value at 33% power.
 //
-// Verdict (2015 rule):
+// Verdict (the first rule is in the 2015 paper, the second only in p-curve app 4):
 //   evidential     half p < .05, or half and full both p < .10       (right-skew tests)
 //   no-evidential  full p < .05, or half and binomial both p < .10   (flatness tests)
-//   With no true effect "evidential" comes up in about 6% of cases, not 5%.
+//   With no true effect "evidential" comes up in about 6% of cases, not 5% (6.2% in the paper, note 11).
 //
 // Returns
 // -------
