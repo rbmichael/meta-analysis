@@ -123,7 +123,7 @@
 // Dependencies: utils.js (chiSquareCDF), constants.js (Z_95), D3 (global)
 // =============================================================================
 
-import { chiSquareCDF, normalQuantile } from "../core/utils.js";
+import { chiSquareCDF, normalQuantile, modValue } from "../core/utils.js";
 import { Z_95 } from "../core/constants.js";
 import { PLOT_THEMES, ROB_COLORS, BW_DASHES, hashGroupLabel } from "./plotThemes.js";
 import { rcsBasis, validStudies } from "../stats/analysis.js";
@@ -406,6 +406,11 @@ function addBubbleZeroLine(g, yScale, T) {
   }
 }
 
+// Weighted mean of column i of the design matrix. NaN for an interaction (a×b): the slope then depends on the other
+// moderator, so no single line or band describes it.
+const columnMean = (reg, i, studies, valid, w, wSum) => reg.colNames[i].includes("×") ? NaN
+  : valid.reduce((sum, s, k) => sum + w[k] * reg.Xf[studies.indexOf(s)][i], 0) / wSum;
+
 // Delta-method SE factory — identical implementation in both bubble functions.
 function makeBubbleSeAt(vcov, wmeans, colIdxs, transform, knots, s2) {
   return function seAt(x) {
@@ -425,7 +430,7 @@ function makeBubbleSeAt(vcov, wmeans, colIdxs, transform, knots, s2) {
 function drawBubbleCurve(g, { xScale, yScale, fitFn, seAt, vcov, crit, isLinear, T }) {
   const [xl, xr] = xScale.domain();
   const pts = Array.from({ length: 120 }, (_, i) => xl + i * (xr - xl) / 119);
-  if (vcov && isFinite(crit)) {
+  if (vcov && isFinite(crit) && isFinite(seAt(xl))) {
     const area = d3.area()
       .x(x  => xScale(x))
       .y0(x => { const f = fitFn(x); return yScale(f - crit * seAt(x)); })
@@ -478,7 +483,7 @@ export function drawBubble(studies, reg, mod, container, options = {}) {
   const transform = mod.transform || "linear";
 
   // studies is already the regression's studiesUsed set (all moderators valid).
-  const valid = studies.filter(s => isFinite(s[modName]) && isFinite(s.yi) && isFinite(s.vi));
+  const valid = studies.filter(s => isFinite(modValue(s, modName)) && isFinite(s.yi) && isFinite(s.vi));
   if (valid.length < 2) return;
 
   const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
@@ -496,14 +501,6 @@ export function drawBubble(studies, reg, mod, container, options = {}) {
   // ---- Marginal line: hold every other predictor at its RE-weighted mean ----
   const { beta, colNames, vcov, crit, s2 } = reg;
 
-  function colValues(col) {
-    if (col.includes(':')) {
-      const [key, level] = col.split(':');
-      return valid.map(s => s[key] === level ? 1 : 0);
-    }
-    return valid.map(s => +s[col]);
-  }
-
   // wmeans[i] = weighted mean of column i.
   // Skip intercept (always 1) and ALL focal moderator columns (set per x).
   const colIdxSet = new Set(colIdxs);
@@ -513,10 +510,8 @@ export function drawBubble(studies, reg, mod, container, options = {}) {
   let intercept0 = beta[0];
   for (let i = 1; i < colNames.length; i++) {
     if (colIdxSet.has(i)) continue;
-    const vals = colValues(colNames[i]);
-    const wm   = vals.reduce((s, v, k) => s + wArr[k] * v, 0) / wSum;
-    wmeans[i]  = wm;
-    intercept0 += beta[i] * wm;
+    wmeans[i]   = columnMean(reg, i, studies, valid, wArr, wSum);
+    intercept0 += beta[i] * wmeans[i];
   }
 
   function fitAt(x) {
@@ -528,7 +523,7 @@ export function drawBubble(studies, reg, mod, container, options = {}) {
   const seAt = makeBubbleSeAt(vcov, wmeans, colIdxs, transform, knots, s2);
 
   // ---- Scales + SVG ----
-  const xScale = bubbleXScale(valid.map(s => s[modName]));
+  const xScale = bubbleXScale(valid.map(s => modValue(s, modName)));
   const yScale = bubbleYScale(valid.map(s => s.yi));
   const { svg, g } = buildBubbleSVG(container, `Bubble plot for ${modName}`, T);
   addBubbleZeroLine(g, yScale, T);
@@ -542,15 +537,15 @@ export function drawBubble(studies, reg, mod, container, options = {}) {
     g.selectAll("circle")
       .data(valid)
       .enter().append("circle")
-      .attr("cx", s => xScale(s[modName]))
+      .attr("cx", s => xScale(modValue(s, modName)))
       .attr("cy", s => yScale(s.yi))
       .attr("r",  (s, i) => Math.max(3, BUBBLE_RMAX * Math.sqrt(wArr[i] / wMax)))
       .attr("fill",   T.bgSurfaceHover)
       .attr("stroke", T.fgSubtle)
       .attr("stroke-width", 1.2),
     s => {
-      const fitted = fitAt(s[modName]);
-      return `<b>${escapeHTML(s.label)}</b><br>${escapeHTML(modName)}: ${escapeHTML(String(s[modName]))}<br>yi: ${s.yi.toFixed(3)}<br>ŷ: ${fitted.toFixed(3)}`;
+      const fitted = fitAt(modValue(s, modName));
+      return `<b>${escapeHTML(s.label)}</b><br>${escapeHTML(modName)}: ${escapeHTML(String(modValue(s, modName)))}<br>yi: ${s.yi.toFixed(3)}<br>ŷ: ${fitted.toFixed(3)}`;
     }
   );
 
@@ -587,7 +582,7 @@ export function drawPartialResidualBubble(studies, reg, mod, container, options 
   const modName = mod.name;
   const transform = mod.transform || "linear";
 
-  const valid = studies.filter(s => isFinite(s[modName]) && isFinite(s.yi) && isFinite(s.vi));
+  const valid = studies.filter(s => isFinite(modValue(s, modName)) && isFinite(s.yi) && isFinite(s.vi));
   if (valid.length < 2) return;
 
   const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
@@ -610,15 +605,7 @@ export function drawPartialResidualBubble(studies, reg, mod, container, options 
   wmeans[0] = 1;
   for (let i = 1; i < colNames.length; i++) {
     if (colIdxSet.has(i)) continue;
-    const col = colNames[i];
-    let vals;
-    if (col.includes(':')) {
-      const [key, level] = col.split(':');
-      vals = valid.map(s => s[key] === level ? 1 : 0);
-    } else {
-      vals = valid.map(s => +s[col]);
-    }
-    wmeans[i] = vals.reduce((s, v, k) => s + wArr[k] * v, 0) / wSum;
+    wmeans[i] = columnMean(reg, i, studies, valid, wArr, wSum);
   }
 
   const seAt = makeBubbleSeAt(vcov, wmeans, colIdxs, transform, knots, s2);
@@ -638,13 +625,13 @@ export function drawPartialResidualBubble(studies, reg, mod, container, options 
 
   const partialY = valid.map(s => {
     const resid = residualsMap.get(s);
-    return (resid !== undefined ? resid : s.yi - beta[0]) + focalContrib(s[modName]);
+    return (resid !== undefined ? resid : s.yi - beta[0]) + focalContrib(modValue(s, modName));
   });
 
   // Curve through partial residuals: at each x, the curve value is
   // focalContrib(x) + yIntercept, where yIntercept shifts the curve to
   // pass through the weighted centroid of (x, y*).
-  const xVals  = valid.map(s => s[modName]);
+  const xVals  = valid.map(s => modValue(s, modName));
   const xWMean = xVals.reduce((s, v, i) => s + wArr[i] * v, 0) / wSum;
   const yWMean = partialY.reduce((s, v, i) => s + wArr[i] * v, 0) / wSum;
   const yIntercept = isFinite(yWMean) && isFinite(xWMean)
@@ -670,7 +657,7 @@ export function drawPartialResidualBubble(studies, reg, mod, container, options 
     g.selectAll("circle")
       .data(valid)
       .enter().append("circle")
-      .attr("cx", s => xScale(s[modName]))
+      .attr("cx", s => xScale(modValue(s, modName)))
       .attr("cy", (_, i) => yScale(partialY[i]))
       .attr("r",  (_, i) => Math.max(3, BUBBLE_RMAX * Math.sqrt(wArr[i] / wMax)))
       .attr("fill",   T.bgSurfaceHover)
@@ -678,8 +665,8 @@ export function drawPartialResidualBubble(studies, reg, mod, container, options 
       .attr("stroke-width", 1.2),
     s => {
       const i      = valid.indexOf(s);
-      const fitted = partialFitAt(s[modName]);
-      return `<b>${escapeHTML(s.label)}</b><br>${escapeHTML(modName)}: ${escapeHTML(String(s[modName]))}<br>y*: ${partialY[i].toFixed(3)}<br>ŷ: ${fitted.toFixed(3)}`;
+      const fitted = partialFitAt(modValue(s, modName));
+      return `<b>${escapeHTML(s.label)}</b><br>${escapeHTML(modName)}: ${escapeHTML(String(modValue(s, modName)))}<br>y*: ${partialY[i].toFixed(3)}<br>ŷ: ${fitted.toFixed(3)}`;
     }
   );
 

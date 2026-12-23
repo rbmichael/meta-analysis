@@ -618,12 +618,13 @@ export function collectStudies(type, extraMods = []) {
     study.group   = group;
     study.cluster = cluster;
 
+    study.mods = {};                                                                   // read with modValue()
     const readMod = ({ name, type: mtype }) => {
       const raw = readModValue(row, name).trim();
-      study[name] = mtype === "continuous" ? (raw === "" ? NaN : +raw) : raw;
+      study.mods[name] = mtype === "continuous" ? (raw === "" ? NaN : +raw) : raw;
     };
     moderators.forEach(readMod);
-    extraMods.forEach(mod => { if (study[mod.name] === undefined) readMod(mod); });   // scale moderators
+    extraMods.forEach(mod => { if (!Object.hasOwn(study.mods, mod.name)) readMod(mod); });   // scale moderators
 
     studies.push(study);
   }

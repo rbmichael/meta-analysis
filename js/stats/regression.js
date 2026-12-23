@@ -9,7 +9,7 @@
 import { meta, robustWlsResult, logLik, validStudies, resolveClusterIds, groupByCluster } from "./analysis.js";
 import { tau2Core_REML, tau2Core_ML, tau2Core_PM, tau2Core_DL, tau2Core_HS, tau2Core_HE, tau2Core_SJ, tau2Core_GENQ, solveGENQM } from "./tau2.js";
 import { wls, wlsCholesky, cholFactor, matInverse, logDet, numericalHessian, diagSE, symEigenvalues } from "../core/linalg.js";
-import { normalCDF, normalQuantile, tCDF, tCritical, fCDF, fTailP, chiSquareCDF, chiSquareQuantile, median, sum, bisect } from "../core/utils.js";
+import { normalCDF, normalQuantile, tCDF, tCritical, fCDF, fTailP, chiSquareCDF, chiSquareQuantile, median, sum, bisect, modValue } from "../core/utils.js";
 import { MIN_VAR, REML_TOL, BISECTION_ITERS } from "../core/constants.js";
 import { bfgs } from "./selection.js";
 
@@ -226,7 +226,7 @@ export function rcsBasis(x, knots) {
 //
 // moderators: array of { key: string, type: "continuous"|"categorical",
 //                        transform?: "linear"|"poly2"|"poly3"|"rcs3"|"rcs4"|"rcs5" }
-//   key       — property name on each study object
+//   key       — moderator name, read with modValue()
 //   type      — "continuous" (read as number) or "categorical" (dummy-coded)
 //   transform — nonlinear transform for continuous moderators (default "linear")
 //
@@ -261,7 +261,7 @@ export function buildDesignMatrix(studies, moderators = [], interactions = []) {
   let nextColIdx = 1;  // intercept occupies index 0
 
   for (const { key, type, transform = "linear" } of moderators) {
-    const raw = studies.map(s => s[key]);
+    const raw = studies.map(s => modValue(s, key));
 
     if (type === "categorical") {
       // Unique non-null levels, sorted so the reference is deterministic.
@@ -1136,6 +1136,7 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     QM_scale, QM_scaleDf, QM_scaleP,
     LRchi2, LRdf, LRp,
     LL, LL0, I2,
+    Xf: Xloc,
     locColNames: locDM.colNames,
     scaleColNames: scaleDM.colNames,
     locColMap: locDM.modColMap,
@@ -1424,7 +1425,7 @@ export function rvePooled(studies, opts = {}) {
   // Filter to valid studies — finite yi/vi and all moderator values present.
   const valid = studies.filter(s => {
     if (!s || !isFinite(s.yi) || !isFinite(s.vi) || s.vi <= 0) return false;
-    for (const mod of moderators) if (!isFinite(s[mod])) return false;
+    for (const mod of moderators) if (!isFinite(modValue(s, mod))) return false;
     return true;
   });
   const k = valid.length;
@@ -1439,7 +1440,7 @@ export function rvePooled(studies, opts = {}) {
   if (df < 1) return { error: `Too few clusters (m=${m}) for ${p} predictors; need m > p.` };
 
   // Design vector for a study: [1, mod1, mod2, ...]
-  const xVec = s => [1, ...moderators.map(mod => s[mod])];
+  const xVec = s => [1, ...moderators.map(mod => modValue(s, mod))];
 
   if (omega2opt === "MoM") return _rveHIERMoM(clusterMap, m, k, p, moderators, xVec, alpha);
 

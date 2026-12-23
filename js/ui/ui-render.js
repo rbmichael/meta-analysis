@@ -14,7 +14,7 @@ import { Z_95 } from "../core/constants.js";
 import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
 import { adjustPvals } from "../stats/regression.js";
 import { normalQuantile } from "../core/utils.js";
-import { permPval, selModelData, REG_CI_LABEL, convergenceBadge } from "../io/sections.js";
+import { permPval, selModelData, REG_CI_LABEL, convergenceBadge, influenceFlags, influenceThresholds } from "../io/sections.js";
 import { drawPCurve, drawPUniform } from "../plots/plots.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { HELP_LABELS } from "./help-labels.js";
@@ -941,11 +941,9 @@ export function renderSelectionModelPanel(r, label, profile) {
 
 export function buildInfluenceHTML(influence, isOpen = true) {
   const k    = influence.length;
-  const dffitsThresh   = 3 * Math.sqrt(1 / Math.max(k - 1, 1));
-  const covRatioThresh = 1 + 1 / k;
   const rows = influence.map(d => {
-    const anyFlag  = d.outlier || d.influential || d.highLeverage || d.highCookD || d.highDffits || d.highCovRatio;
-    const rowStyle = anyFlag ? "class='results-row-flagged'" : "";
+    const flags    = influenceFlags(d);
+    const rowStyle = flags ? "class='results-row-flagged'" : "";
     const W = " style='color:var(--color-warning);font-weight:bold;'";
     const stdResStyle   = d.outlier       ? W : "";
     const dfbetaStyle   = d.influential   ? W : "";
@@ -953,14 +951,6 @@ export function buildInfluenceHTML(influence, isOpen = true) {
     const cookStyle     = d.highCookD     ? W : "";
     const dffitsStyle   = d.highDffits    ? W : "";
     const covRatioStyle = d.highCovRatio  ? W : "";
-    const flags = [
-      d.outlier      ? "Outlier"      : "",
-      d.influential  ? "Influential"  : "",
-      d.highLeverage ? "Hi-Lev"       : "",
-      d.highCookD    ? "Hi-Cook"      : "",
-      d.highDffits   ? "Hi-DFFITS"    : "",
-      d.highCovRatio ? (d.covRatio < 1 ? "Lo-CovRatio" : "Hi-CovRatio") : "",
-    ].filter(Boolean).join(", ");
     return `<tr ${rowStyle}>
       <td>${escapeHTML(d.label)}</td>
       <td>${isFinite(d.RE_loo)      ? fmt(d.RE_loo)      : "NA"}</td>
@@ -981,7 +971,7 @@ export function buildInfluenceHTML(influence, isOpen = true) {
       <tr><th>Study</th><th>RE (LOO)</th><th>Δτ²</th><th>Std Residual</th><th>DFBETA</th><th>DFFITS${hBtn("diag.dffits")}</th><th>CovRatio${hBtn("diag.covratio")}</th><th>Hat</th><th>Cook's D</th><th>Flag</th></tr>
       ${rows}
     </table>
-    <small style="color:var(--fg-muted);">Thresholds: Hat &gt; ${fmt(2/k)} (= 2/k); Cook's D &gt; ${fmt(4/k)} (= 4/k); DFFITS &gt; ${fmt(dffitsThresh)} (= 3·√(1/(k−1))); CovRatio outside [${fmt(1 - 1/k)}, ${fmt(covRatioThresh)}] (= 1±1/k)</small>
+    <small style="color:var(--fg-muted);">${escapeHTML(influenceThresholds(k))}</small>
   </details>`;
 }
 

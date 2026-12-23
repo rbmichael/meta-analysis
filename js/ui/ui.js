@@ -111,7 +111,7 @@
 //   ui.js calls init() on DOMContentLoaded, which populates dropdowns,
 //   restores any autosave draft, and attaches all event listeners.
 // =============================================================================
-import { eggerTest, beggTest, fatPetTest, petPeeseTest, failSafeN, tesTest, waapWls, clES, pCurve, pUniform, baujat, blupMeta, meta, metaMH, metaPeto, robustMeta, influenceDiagnostics, subgroupAnalysis, metaRegression, testContrast, cumulativeMeta, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, bayesMeta, priorSensitivity, rvePooled, meta3level, harbordTest, petersTest, deeksTest, rueckerTest, lsModel, henmiCopas, isValidStudy } from "../stats/analysis.js";
+import { eggerTest, beggTest, fatPetTest, petPeeseTest, failSafeN, tesTest, waapWls, clES, pCurve, pUniform, baujat, blupMeta, meta, metaMH, metaPeto, robustMeta, influenceDiagnostics, subgroupAnalysis, metaRegression, testContrast, cumulativeMeta, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, bayesMeta, rvePooled, meta3level, harbordTest, petersTest, deeksTest, rueckerTest, lsModel, henmiCopas, isValidStudy } from "../stats/analysis.js";
 import { normalQuantile, normalCDF, chiSquareCDF, chiSquareQuantile, tCritical } from "../core/utils.js";
 import { fmt, fmtP_APA as fmtPval } from "../core/format.js";
 import { escapeHTML } from "../core/utils-html.js";
@@ -149,6 +149,7 @@ function getGuide()      { return (_guideMod      ??= import(`./guide.js${_cb}` 
 function getOnboarding() { return (_onboardingMod ??= import(`./onboarding.js${_cb}`).catch(e => { _onboardingMod = null; throw e; })); }
 import { serializeSession, parseSession, missingInputCols } from "../io/session.js";
 import { saveDraft, loadDraft, clearDraft } from "../io/autosave.js";
+import { MISSING_R_NOTE } from "../io/sections.js";
 import { downloadBlob, readTextFile, serializeCSV } from "../io/io.js";
 import { Z_95 } from "../core/constants.js";
 import { regStars, regFmtP, buildRegCoeffRows, buildRegFittedRows,
@@ -907,7 +908,7 @@ document.getElementById("cumulativeOrder").addEventListener("change", () => {
   drawCumulativeFunnel(sorted, cumResults, cumFunnelPlot.profile, cumResults.length - 1, { theme: appState.plotTheme });
   if (appState.reportArgs?.cumForestOptions) {
     appState.reportArgs = { ...appState.reportArgs,
-      cumForestOptions: { ...appState.reportArgs.cumForestOptions, results: cumResults, currentPage: 0 } };
+      cumForestOptions: { ...appState.reportArgs.cumForestOptions, results: cumResults, order, currentPage: 0 } };
   }
 });
 document.getElementById("cumulativeFunnelStep").addEventListener("input", e => {
@@ -1230,6 +1231,23 @@ function flashBtn(btn, workingLabel, doneLabel, durationMs = 1500) {
 // then restores the live view.  After it returns we re-render the live forest
 // at the currently-viewed page and re-sync the nav, because buildReport has no
 // access to renderForestNav.
+// The cached arguments of the last run, with what the user changed in the plots since then.
+function standardReportArgs() {
+  const args  = appState.reportArgs;
+  const paged = (options, page) => options ? { ...options, currentPage: page } : undefined;
+  return {
+    ...args,
+    forestOptions:      paged(args.forestOptions, forestPlot.page),
+    cumForestOptions:   paged(args.cumForestOptions, cumForestPlot.page),
+    caterpillarOptions: paged(args.caterpillarOptions, caterpillarPlot.page),
+    blupOptions:        blupPlot.result ? { result: blupPlot.result, pageSize: blupPlot.pageSize, currentPage: blupPlot.page } : undefined,
+    gosh:      goshState.result ?? args.gosh,             // may have been computed after the run
+    goshXAxis: document.getElementById("goshXAxis")?.value ?? args.goshXAxis ?? "I2",
+    plotTheme: appState.plotTheme,
+    apaFormat: true,
+  };
+}
+
 async function buildReportAndResync() {
   if (!appState.reportArgs) return null;
   flushDeferredDraws();
@@ -1247,24 +1265,7 @@ async function buildReportAndResync() {
 
   const { buildReport, downloadHTML, openPrintPreview } = await getReport();
 
-  // Pass the live forestPlot.page so the restore inside collectPagedSVGs lands on
-  // the correct page rather than always page 0 (which was the value at cache time).
-  const args = {
-    ...appState.reportArgs,
-    forestOptions:     { ...appState.reportArgs.forestOptions, currentPage: forestPlot.page },
-    cumForestOptions:  appState.reportArgs.cumForestOptions
-      ? { ...appState.reportArgs.cumForestOptions, currentPage: cumForestPlot.page }
-      : undefined,
-    caterpillarOptions: appState.reportArgs.caterpillarOptions
-      ? { ...appState.reportArgs.caterpillarOptions, currentPage: caterpillarPlot.page }
-      : undefined,
-    // Use the live goshState so a re-run after the last analysis is captured.
-    gosh:     goshState.result ?? appState.reportArgs.gosh,
-    goshXAxis: document.getElementById("goshXAxis")?.value ?? appState.reportArgs.goshXAxis ?? "I2",
-    plotTheme: appState.plotTheme,
-    apaFormat: true,
-  };
-  const html = buildReport(args);
+  const html = buildReport(standardReportArgs());
   // Re-render the live forest at the current page and re-sync nav buttons.
   if (forestPlot.args) {
     const { totalPages } = drawForest(
@@ -1323,22 +1324,7 @@ document.getElementById("exportReportDOCX").addEventListener("click", async () =
         messages:    appState.reportArgs.mvMessages,
       });
     } else {
-      const args = {
-        ...appState.reportArgs,
-        forestOptions:      { ...appState.reportArgs.forestOptions, currentPage: forestPlot.page },
-        cumForestOptions:   appState.reportArgs.cumForestOptions
-          ? { ...appState.reportArgs.cumForestOptions,   currentPage: cumForestPlot.page }
-          : undefined,
-        caterpillarOptions: appState.reportArgs.caterpillarOptions
-          ? { ...appState.reportArgs.caterpillarOptions, currentPage: caterpillarPlot.page }
-          : undefined,
-        gosh:      goshState.result ?? appState.reportArgs.gosh,
-        goshXAxis: document.getElementById("goshXAxis")?.value ?? appState.reportArgs.goshXAxis ?? "I2",
-        plotTheme:   appState.plotTheme,
-        apaFormat:   true,
-        exportScale: appState.exportScale,
-      };
-      blob = await buildDocx(args);
+      blob = await buildDocx({ ...standardReportArgs(), exportScale: appState.exportScale });
     }
     downloadBlob(blob, "meta-analysis-report.docx",
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
@@ -1683,6 +1669,9 @@ document.getElementById("permCancelBtn").addEventListener("click", () => {
 });
 
 // ---------------- PROFILE LIKELIHOOD SCALE TOGGLE ----------------
+document.getElementById("goshXAxis").addEventListener("change", e => {
+  if (goshState.result) drawGoshPlot(goshState.result, goshState.profile, { xAxis: e.target.value, theme: appState.plotTheme });
+});
 document.getElementById("profileLikScale").addEventListener("change", () => {
   if (appState.reportArgs?.profileLik) {
     const xScale = document.getElementById("profileLikScale").value;
@@ -2293,6 +2282,9 @@ document.querySelectorAll(".forest-pool-btn").forEach(btn => {
     });
     forestPlot.page = 0;
     forestPlot.args.options = { ...forestPlot.args.options, pooledDisplay: forestPlot.poolDisplay };
+    if (appState.reportArgs?.forestOptions) {
+      appState.reportArgs = { ...appState.reportArgs, forestOptions: { ...appState.reportArgs.forestOptions, pooledDisplay: forestPlot.poolDisplay } };
+    }
     const { totalPages } = drawForest(forestPlot.args.studies, forestPlot.args.m, { ...forestPlot.args.options, page: forestPlot.page });
     renderForestNav(totalPages);
   });
@@ -2863,26 +2855,6 @@ function _startPermTest() {
   }
 }
 
-// -----------------------------------------------------------------------------
-// renderSensitivity(mu0, sigmaMu, sigmaTau, ciLevel)
-// -----------------------------------------------------------------------------
-// Runs priorSensitivity() using the cached bayesState studies and renders the
-// result into the #bayesSensitivity collapsible section. Called automatically
-// from runBayesUpdate() and the Bayes block in runAnalysis().
-// -----------------------------------------------------------------------------
-function renderSensitivity(mu0, sigmaMu, sigmaTau, ciLevel) {
-  if (!bayesState.studies || bayesState.studies.length < 2) return;
-  const alpha = { "90": 0.10, "95": 0.05, "99": 0.01 }[ciLevel] ?? 0.05;
-  const rows = priorSensitivity(bayesState.studies, { mu0, alpha });
-  const el = document.getElementById("bayesSensitivity");
-  if (el) el.innerHTML = buildSensitivityHTML(rows, bayesState.profile, ciLevel, sigmaMu, sigmaTau);
-  const section = document.getElementById("bayesSensitivitySection");
-  if (section) section.style.display = "";
-  if (appState.reportArgs) {
-    appState.reportArgs = { ...appState.reportArgs, sensitivityRows: rows };
-  }
-}
-
 // =============================================================================
 // runAnalysis() decomposed into focused named helpers
 // =============================================================================
@@ -2982,9 +2954,9 @@ function _renderRveThreeLevel(ctx) {
 }
 
 function _renderPooledPanel(ctx) {
-  const { profile, m, studies, bayesResult, profileLikResult, reMeanRef,
+  const { profile, m, studies, bayesResult, sensitivityRows, profileLikResult, reMeanRef,
           missingCorrelation, type, mAdjusted, tf } = ctx;
-  const { alpha, isMHorPeto, hasClusters, bayesMu0, bayesSigmaMu, bayesSigmaTau,
+  const { alpha, isMHorPeto, hasClusters, bayesSigmaMu, bayesSigmaTau,
           tfEstimator, useTF } = ctx.opts;
 
   // ── Profile likelihood ───────────────────────────────────────────────────────
@@ -3013,7 +2985,8 @@ function _renderPooledPanel(ctx) {
     drawBayesMuPosterior(bayesResult, { reMean: reMeanRef, theme: appState.plotTheme });
     drawBayesTauPosterior(bayesResult, { theme: appState.plotTheme });
     const ciLevel = document.getElementById("ciLevel")?.value ?? "95";
-    renderSensitivity(bayesMu0, bayesSigmaMu, bayesSigmaTau, ciLevel);
+    document.getElementById("bayesSensitivity").innerHTML = buildSensitivityHTML(sensitivityRows, profile, ciLevel, bayesSigmaMu, bayesSigmaTau);
+    document.getElementById("bayesSensitivitySection").style.display = "";
   } else {
     bayesState.studies = null;
     bayesState.result  = null;
@@ -3036,7 +3009,7 @@ function _renderPooledPanel(ctx) {
 
   const warningHTML = missingCorrelation
     ? `<div style="color:var(--color-warning);font-weight:bold;">
-         ⚠️ Some paired studies are missing correlation (r). Assumed r = 0.5 for computation.
+         ⚠️ ${MISSING_R_NOTE}
        </div>`
     : "";
 
@@ -3228,11 +3201,11 @@ function _renderForestAndBubbles(ctx) {
           cumResults, cumulativeStudies, excluded, softWarnings,
           tf, begg, fatpet, fsn, tes, waap, hc,
           harbord, peters, deeks, ruecker, rueckerTau2, selResult,
-          rveResult, threeLevelResult, bayesResult, profileLikResult,
-          pcurve, puniform, subgroup } = ctx;
+          rveResult, threeLevelResult, bayesResult, sensitivityRows, profileLikResult,
+          pcurve, puniform, subgroup, missingCorrelation } = ctx;
   const { mAdjusted } = ctx;
   const { method, ciMethod, alpha, isMHorPeto, hasClusters, useTF,
-          selModeVal, selPreset, fsnTrivial, fsnDirection } = ctx.opts;
+          selModeVal, selPreset, fsnTrivial, fsnDirection, tfEstimator, cumulativeOrder } = ctx.opts;
 
   // ── Bubble plots ─────────────────────────────────────────────────────────────
   const bubbleContainer = document.getElementById("bubblePlots");
@@ -3243,6 +3216,7 @@ function _renderForestAndBubbles(ctx) {
     colNames:    ls.locColNames,
     modColMap:   ls.locColMap,
     modKnots:    ls.locKnots,
+    Xf:          ls.Xf,
     vcov:        ls.vcov_beta,
     crit:        ls.crit,
     s2:          1,
@@ -3319,14 +3293,14 @@ function _renderForestAndBubbles(ctx) {
     permResult: permState.lastResult ?? null,
     ciLevel:   document.getElementById("ciLevel")?.value   ?? "95",
     mccMethod: document.getElementById("mccMethod")?.value ?? "none",
-    useTF, mAdjusted,
+    useTF, tfEstimator, mAdjusted, missingCorrelation,
     sel: selResult, selLabel: selectionLabel(selModeVal, selPreset),
     gosh: goshState.result,
     goshXAxis: document.getElementById("goshXAxis")?.value ?? "I2",
     profileLik: profileLikResult,
     profileLikXScale: elProfileLikScale?.value || "tau2",
     bayesResult, bayesReMean: m.RE,
-    sensitivityRows: null,
+    sensitivityRows,
     forestOptions: { ...forestOpts, m: mForest, currentPage: forestPlot.page },
     qqResiduals, qqLabels,
   };
@@ -3387,7 +3361,7 @@ function _renderForestAndBubbles(ctx) {
   cumForestPlot.method        = method;
   cumForestPlot.ciMethod      = ciMethod;
   cumForestPlot.alpha         = alpha;
-  appState.reportArgs.cumForestOptions = { results: cumResults, profile, pageSize: cumForestPageSize, currentPage: 0, alpha, ciLabel };
+  appState.reportArgs.cumForestOptions = { results: cumResults, order: cumulativeOrder, profile, pageSize: cumForestPageSize, currentPage: 0, alpha, ciLabel };
 
   cumFunnelPlot.studies = cumulativeStudies;
   cumFunnelPlot.results = cumResults;

@@ -44,6 +44,26 @@ export function convergenceBadge(convergence) {
 }
 
 // ---------------------------------------------------------------------------
+// Notes shared by the screen and both reports
+// ---------------------------------------------------------------------------
+
+export const MISSING_R_NOTE = "Some paired studies are missing correlation (r). Assumed r = 0.5 for computation.";
+
+// Trim-and-fill setting and number of imputed studies
+const trimFillText = ({ useTF, tf, tfEstimator }) =>
+  useTF ? `ON (${tfEstimator ? `${tfEstimator} estimator, ` : ""}${tf?.length ?? 0} filled)` : "OFF";
+
+const CUMULATIVE_ORDER = {
+  input:          "in dataset order",
+  precision_desc: "from most to least precise",
+  precision_asc:  "from least to most precise",
+  effect_asc:     "from smallest to largest effect",
+  effect_desc:    "from largest to smallest effect",
+};
+export const cumulativeNote = (order, widthCiLabel) =>
+  `Studies added ${CUMULATIVE_ORDER[order] ?? CUMULATIVE_ORDER.input}. Effect and ${widthCiLabel} shown at each cumulative step.`;
+
+// ---------------------------------------------------------------------------
 // Summary
 // ---------------------------------------------------------------------------
 
@@ -102,6 +122,7 @@ export function summaryData(args) {
     note,
     reRowIdx:    !isMHorPeto ? 1 : -1,
     convergence: convergenceBadge(m.convergence),
+    missingR:    args.missingCorrelation ? { severity: "warn", text: MISSING_R_NOTE } : null,
   };
 }
 
@@ -111,7 +132,7 @@ export function summaryData(args) {
 
 export function pubBiasData(args) {
   const { egger, begg, fatpet, petpeese, fsn, tes, waap, harbord, peters, deeks, ruecker, rueckerTau2, hc,
-          useTF, tf, profile, fsnTrivial = 0.1, fsnDirection = "auto", ciLevel = "95" } = args;
+          profile, fsnTrivial = 0.1, fsnDirection = "auto", ciLevel = "95" } = args;
 
   const na  = v => isFinite(v) ? fmt(v) : "—";
   const naP = v => isFinite(v) ? fmtP_APA(v) : "NA";
@@ -156,7 +177,7 @@ export function pubBiasData(args) {
   const fsnLine = [
     `Fail-safe N (Rosenthal): ${isFinite(fsn?.rosenthal) ? Math.round(fsn.rosenthal) : "—"}`,
     `Fail-safe N (Orwin, trivial=${fsnTrivial}, dir=${fsnDirection}): ${isFinite(fsn?.orwin) ? Math.round(fsn.orwin) : "—"}`,
-    `Trim & Fill: ${useTF ? "ON" : "OFF"}${tf?.length > 0 ? ` (${tf.length} filled)` : ""}`,
+    `Trim & Fill: ${trimFillText(args)}`,
   ].join("  ·  ");
 
   const note = "FAT = funnel asymmetry test; PET = precision-effect test; PEESE = precision-effect estimate with standard error (Stanley & Doucouliagos, 2014); ✓ = PEESE preferred (PET one-sided p < .10). "
@@ -167,7 +188,7 @@ export function pubBiasData(args) {
     + "Henmi-Copas = bias-robust CI centred on FE estimate (DL τ²). "
     + "NA = fewer than 3 eligible studies or missing cell counts.";
 
-  return { headers: ["Test", "Statistic", "<em>p</em>"], rows, note, fsnLine };
+  return { headers: ["Test", "Statistic", "<em>p</em>"], rows, note, fsnLine, trimFill: trimFillText(args) };
 }
 
 // ---------------------------------------------------------------------------
@@ -328,12 +349,25 @@ export function selModelData(args) {
 // Influence diagnostics
 // ---------------------------------------------------------------------------
 
+// Flags of a study, and the limits they follow from, for the results panel too
+export const influenceFlags = d => [
+  d.outlier      ? "Outlier"     : "",
+  d.influential  ? "Influential" : "",
+  d.highLeverage ? "Hi-Lev"      : "",
+  d.highCookD    ? "Hi-Cook"     : "",
+  d.highDffits   ? "Hi-DFFITS"   : "",
+  d.highCovRatio ? (d.covRatio < 1 ? "Lo-CovRatio" : "Hi-CovRatio") : "",
+].filter(Boolean).join(", ");
+
+export const influenceThresholds = k =>
+  `Thresholds: Hat > ${fmt(2 / k)} (= 2/k); Cook’s D > ${fmt(4 / k)} (= 4/k); `
+  + `|DFFITS| > ${fmt(3 * Math.sqrt(1 / Math.max(k - 1, 1)))} (= 3·√(1/(k−1))); `
+  + `CovRatio outside [${fmt(1 - 1 / k)}, ${fmt(1 + 1 / k)}] (= 1 ± 1/k).`;
+
 export function influenceData(args) {
   const { influence, studies } = args;
   if (!influence || !influence.length) return null;
   const k = studies.filter(d => !d.filled).length;
-  const dffitsThresh   = 3 * Math.sqrt(1 / Math.max(k - 1, 1));
-  const covRatioThresh = 1 + 1 / k;
 
   const em = "—";
   const rows = influence.map(d => [
@@ -346,22 +380,16 @@ export function influenceData(args) {
     isFinite(d.covRatio)    ? d.covRatio.toFixed(3) : em,
     isFinite(d.hat)         ? d.hat.toFixed(3)      : em,
     isFinite(d.cookD)       ? d.cookD.toFixed(3)    : em,
-    [d.outlier      ? "Outlier"     : "",
-     d.influential  ? "Influential" : "",
-     d.highLeverage ? "Hi-Lev"     : "",
-     d.highCookD    ? "Hi-Cook"    : "",
-     d.highDffits   ? "Hi-DFFITS"  : "",
-     d.highCovRatio ? "Hi-CovRatio": ""].filter(Boolean).join(", "),
+    influenceFlags(d),
   ]);
 
-  const flagged = influence.map(d =>
-    d.outlier || d.influential || d.highLeverage || d.highCookD || d.highDffits || d.highCovRatio);
+  const flagged = influence.map(d => influenceFlags(d) !== "");
 
   return {
     headers: ["Study", "RE (LOO)", "Δτ²", "Std. Residual", "DFBETA", "DFFITS", "CovRatio", "Hat", "Cook’s D", "Flag"],
     rows,
     flagged,
-    note: `LOO = leave-one-out. Thresholds: Hat > ${fmt(2 / k)} (= 2/k); Cook’s D > ${fmt(4 / k)} (= 4/k); DFFITS > ${fmt(dffitsThresh)} (= 3·√(1/(k−1))); CovRatio > ${fmt(covRatioThresh)} (= 1+1/k).`,
+    note: `LOO = leave-one-out. ${influenceThresholds(k)}`,
   };
 }
 
@@ -404,10 +432,11 @@ export function subgroupData(args) {
 // Study-level table
 // ---------------------------------------------------------------------------
 
-export function forestNote({ m, method }, ciLabel, widthCiLabel) {
+export function forestNote({ m, method, forestOptions }, ciLabel, widthCiLabel) {
+  const shown = forestOptions?.pooledDisplay ?? "RE";
   const model = m.isMH || m.isPeto
     ? `Pooled by the ${m.isMH ? "Mantel-Haenszel" : "Peto"} method (fixed effect).`
-    : `RE = random effects. τ² estimated by ${method}.`;
+    : [shown !== "RE" ? "FE = fixed effects." : "", shown !== "FE" ? `RE = random effects. τ² estimated by ${method}.` : ""].filter(Boolean).join(" ");
   return `${model} Error bars = ${widthCiLabel} (${ciLabel}). Diamond = pooled estimate and ${widthCiLabel}.`;
 }
 
@@ -422,9 +451,7 @@ export function studyTableData(args) {
 
   const zCrit = normalQuantile(0.5 + ciLevel / 200);
 
-  const transformedScale = ["Ratio", "Hazard", "Rate", "log", "logit", "arcsine", "Freeman", "Fisher"]
-    .some(t => profile.label.includes(t));
-  const seLabel = transformedScale ? "SE (transformed)" : "SE";
+  const seLabel = profile.isTransformedScale ? "SE (transformed)" : "SE";
 
   const fmtV   = v => isFinite(v) ? (+v).toFixed(3) : "—";
   const fmtPct = v => (v !== null && isFinite(v)) ? v.toFixed(1) + "%" : "—";

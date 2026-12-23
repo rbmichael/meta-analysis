@@ -16,7 +16,7 @@
 //   report.js    CITATIONS, collectCitations
 
 import { fmt, fmtP_APA, fmtCI_APA } from "../core/format.js";
-import { drawForest, drawCumulativeForest, drawCaterpillarPlot } from "../plots/plots.js";
+import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot } from "../plots/plots.js";
 import { serializeSVG, liveSVG, collectPagedSVGs } from "./export.js";
 import { Z_95 } from "../core/constants.js";
 import { normalQuantile } from "../core/utils.js";
@@ -25,7 +25,7 @@ import { CITATIONS, collectCitations } from "./report.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
          regressionFittedData, locationScaleData, permutationData,
-         rveData, threeLevelData, sensitivityData, forestNote,
+         rveData, threeLevelData, sensitivityData, forestNote, cumulativeNote,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge,
          mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData,
          mvTables, mvFitLine, mvStudyData } from "./sections.js";
@@ -318,6 +318,7 @@ function docSummary(args, ctx) {
   return [
     paraText("Summary", "Heading1"),
     paraText(d.settings),
+    ...convWarnPara(d.missingR),
     ...convWarnPara(d.convergence),
     ...apaTableDocx(ctx.nextTable(), d.subtitle, d.headers,
       d.rows.map(r => r.map(richRuns)), d.note),
@@ -701,7 +702,7 @@ export async function buildDocx(args) {
   const {
     studies, m, profile, reg, tf, influence, subgroup,
     method, ciMethod, ciLevel, useTF, mAdjusted,
-    forestOptions, cumForestOptions, caterpillarOptions,
+    forestOptions, cumForestOptions, caterpillarOptions, blupOptions,
     pcurve, puniform, sel, selLabel,
     gosh, goshXAxis,
     bayesResult, bayesReMean,
@@ -735,7 +736,10 @@ export async function buildDocx(args) {
 
   svgArrays.set("funnel",       [liveSVG("funnelPlot")].filter(Boolean));
   svgArrays.set("influence",    [liveSVG("influencePlot")].filter(Boolean));
-  svgArrays.set("blup",         [liveSVG("blupPlot")].filter(Boolean));
+  svgArrays.set("blup",
+    blupOptions
+      ? collectPagedSVGs("blupPlot", drawBlupPlot, [blupOptions.result, profile], { ...blupOptions, theme })
+      : []);
   svgArrays.set("baujat",       [liveSVG("baujatPlot")].filter(Boolean));
   svgArrays.set("qqplot",       [liveSVG("qqPlot")].filter(Boolean));
   svgArrays.set("radial",       [liveSVG("radialPlot")].filter(Boolean));
@@ -919,7 +923,7 @@ export async function buildDocx(args) {
     // Cumulative analysis
     ...figSection("Cumulative Forest Plot", "cumForest",
       `Cumulative forest plot of ${profile.label}`,
-      `Studies added in dataset order. Effect and ${widthCiLabel} shown at each cumulative step.`),
+      cumulativeNote(cumForestOptions?.order, widthCiLabel)),
 
     ...figSection("Cumulative Funnel Plot", "cumFunnel", "Cumulative funnel plot", ""),
 

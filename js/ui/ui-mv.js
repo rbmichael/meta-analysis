@@ -305,11 +305,11 @@ function _collectMVRows() {
     const yi = yiRaw === "" ? NaN : +yiRaw;
     const vi = viRaw === "" ? NaN : +viRaw;
     if (!study_id || !outcome_id || !isFinite(yi) || !isFinite(vi) || vi <= 0) return;
-    const row = { study_id, outcome_id, yi, vi };
+    const row = { study_id, outcome_id, yi, vi, mods: {} };
     const modInputs = tr.querySelectorAll(".mv-mod-cell");
     mvModerators.forEach((name, i) => {
       const raw = modInputs[i]?.value.trim() ?? "";
-      row[name] = raw === "" ? NaN : +raw;
+      row.mods[name] = raw === "" ? NaN : +raw;
     });
     rows.push(row);
   });
@@ -512,7 +512,7 @@ export function runMVAnalysis() {
   let activeModerators = [...mvModerators];
   if (activeModerators.length) {
     const before = rows.length;
-    const filtered = rows.filter(r => activeModerators.every(name => isFinite(r[name])));
+    const filtered = rows.filter(r => activeModerators.every(name => isFinite(r.mods[name])));
     const dropped = before - filtered.length;
     if (dropped === before) {
       runWarnings.push(`No rows have complete moderator values — running without moderators.`);

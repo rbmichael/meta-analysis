@@ -2689,15 +2689,14 @@ the covariance matrix is the scalar Var(μ̂_RE) = 1/W, so this reduces to:</p>
 The LOO τ² is re-estimated without study <em>i</em>.</p>
 <p><strong>Interpretation:</strong></p>
 <ul>
-  <li><strong>covRatio &lt; 1</strong> — study <em>i</em> contributes above-average
-  precision; removing it reduces the total weight (widens the pooled CI). These
-  studies are precision anchors.</li>
-  <li><strong>covRatio = 1</strong> — the study contributes exactly average precision.</li>
-  <li><strong>covRatio &gt; 1</strong> — the study contributes below-average precision;
-  removing it increases the average per-study weight. High values are flagged.</li>
+  <li><strong>covRatio &lt; 1</strong> — the pooled estimate is more precise without
+  study <em>i</em>. This happens when the study adds heterogeneity: τ² is smaller without it.</li>
+  <li><strong>covRatio = 1</strong> — removing the study does not change the precision.</li>
+  <li><strong>covRatio &gt; 1</strong> — the pooled estimate is less precise without
+  study <em>i</em>, as expected when a study is removed.</li>
 </ul>
-<p><strong>Flag threshold</strong> (metafor convention):
-covRatio<sub>i</sub> &gt; (1 + p/k)<sup>p</sup> = 1 + 1/k for p = 1</p>
+<p><strong>Flags:</strong> Hi-CovRatio above 1 + 1/k and Lo-CovRatio below 1 − 1/k.
+metafor reports the ratio but does not flag it.</p>
 <p>Note that covRatio differs from Cook's D and DFFITS: it measures changes in the
 <em>precision</em> of the estimate rather than its location.</p>
 <p>Checked against metafor's <code>influence()</code>.</p>`,
@@ -2759,8 +2758,8 @@ error and the estimation error in μ̂_RE:</p>
 <p>The CIs in the plot are based on this full variance.</p>
 <p><strong>Reading the plot</strong></p>
 <ul>
-  <li>Gray segments: observed yi ± 1.96 · SE (unadjusted)</li>
-  <li>Accent segments: BLUP ± 1.96 · SE<sub>BLUP</sub> (shrunken)</li>
+  <li>Gray segments: observed yi ± z · SE (unadjusted), z for the chosen level (1.96 at 95%)</li>
+  <li>Accent segments: BLUP ± z · SE<sub>BLUP</sub> (shrunken)</li>
   <li>Dashed lines connecting gray and accent points show the direction and
   magnitude of shrinkage</li>
   <li>All BLUP estimates are pulled toward the vertical accent line (μ̂_RE)</li>

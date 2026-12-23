@@ -32,7 +32,7 @@ import {
   veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel,
   negexpSelModel, betaSelModel, profileLikTau2, bayesMeta, rvePooled,
   meta3level, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, lsModel,
-  henmiCopas, isValidStudy, compute, clES,
+  henmiCopas, isValidStudy, compute, clES, priorSensitivity,
 } from "../stats/analysis.js";
 import { effectProfiles } from "../core/profiles.js";
 import { trimFill } from "../stats/trimfill.js";
@@ -79,10 +79,11 @@ function _runCoreMeta(studies, opts) {
 
 function _runBayesBatch(studies, m, opts) {
   const { bayesMu0, bayesSigmaMu, bayesSigmaTau, alpha, isMHorPeto } = opts;
-  if (studies.length < 2 || isMHorPeto) return { bayesResult: null, reMeanRef: NaN };
+  if (studies.length < 2 || isMHorPeto) return { bayesResult: null, reMeanRef: NaN, sensitivityRows: null };
   const reMeanRef   = isFinite(m.RE) ? m.RE : m.FE;
   const bayesResult = bayesMeta(studies, { mu0: bayesMu0, sigma_mu: bayesSigmaMu, sigma_tau: bayesSigmaTau, alpha });
-  return { bayesResult, reMeanRef };
+  const sensitivityRows = bayesResult.error ? null : priorSensitivity(studies, { mu0: bayesMu0, alpha });
+  return { bayesResult, reMeanRef, sensitivityRows };
 }
 
 function _runPubBiasBatch(studies, m, opts) {
@@ -195,7 +196,7 @@ export function runAnalysisHeadless(studies, type, opts) {
   // surface m.error without having to destructure before checking.
   if (m.error) {
     return { m, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
-             bayesResult: null, reMeanRef: NaN,
+             bayesResult: null, reMeanRef: NaN, sensitivityRows: null,
              egger: null, begg: null, petpeese: null, fatpet: null, fsn: null,
              tes: null, waap: null, pcurve: null, puniform: null,
              harbord: null, peters: null, deeks: null, ruecker: null, rueckerTau2: null, hc: null,
@@ -206,14 +207,14 @@ export function runAnalysisHeadless(studies, type, opts) {
              profile, type, studies, opts };
   }
 
-  const { bayesResult, reMeanRef } = _runBayesBatch(studies, m, opts);
+  const { bayesResult, reMeanRef, sensitivityRows } = _runBayesBatch(studies, m, opts);
   const pubBias    = _runPubBiasBatch(studies, m, opts);
   const sensitivity = _runSensitivityBatch(studies, m, opts);
   const regression  = _runRegressionBatch(studies, m, opts);
 
   return {
     m, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
-    bayesResult, reMeanRef,
+    bayesResult, reMeanRef, sensitivityRows,
     ...pubBias,
     ...sensitivity,
     ...regression,
@@ -263,12 +264,12 @@ export function buildReportArgs(r, settings = {}) {
   const { m, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
           bayesResult, egger, begg, fatpet, petpeese, fsn, tes, waap, pcurve,
           puniform, harbord, peters, deeks, ruecker, rueckerTau2, hc, selResult,
-          influence, baujatResult, qqResiduals, qqLabels, cumResults,
-          subgroup, reg, ls, profile, type, studies, opts } = r;
+          influence, baujatResult, blupResult, qqResiduals, qqLabels, cumResults,
+          sensitivityRows, subgroup, reg, ls, profile, type, studies, opts } = r;
 
   const { method, ciMethod, alpha, selModeVal, selPreset,
           rveRho, rveMode, threeLevelMethod,
-          fsnTrivial, fsnDirection, useTF } = opts;
+          fsnTrivial, fsnDirection, useTF, tfEstimator, cumulativeOrder } = opts;
 
   const SMD_TYPES = new Set(["SMD", "SMDH", "SMD_paired", "SMD1", "SMD1H", "SMCC"]);
   const cles = SMD_TYPES.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
@@ -277,7 +278,7 @@ export function buildReportArgs(r, settings = {}) {
   const ciPct = Math.round((1 - alpha) * 100);
   const ciLabel = `${ciPct}% CI`;
   const forestOptions = {
-    ciMethod, profile, pageSize: 30, pooledDisplay: "both",
+    ciMethod, profile, pageSize: 30, pooledDisplay: "RE",
     theme: "default", alpha, ciLabel,
     m: opts.isMHorPeto ? { ...m, RE: m.FE, seRE: m.seFE, tau2: 0, predLow: NaN, predHigh: NaN } : m,
   };
@@ -291,14 +292,15 @@ export function buildReportArgs(r, settings = {}) {
     rveRho, rveMode, threeLevelMethod,
     fsnTrivial, fsnDirection,
     permResult: null, ciLevel, mccMethod,
-    useTF, mAdjusted,
+    useTF, tfEstimator, mAdjusted,
     sel: selResult, selLabel: selectionLabel(selModeVal, selPreset),
     gosh: null, goshXAxis,
     profileLik: profileLikResult, profileLikXScale,
     bayesResult, bayesReMean: m.RE,
-    sensitivityRows: null,
+    sensitivityRows,
     forestOptions,
-    cumForestOptions: { results: cumResults, profile, pageSize: 30, currentPage: 0, alpha, ciLabel },
+    blupOptions: blupResult ? { result: blupResult, pageSize: 30, currentPage: 0 } : null,
+    cumForestOptions: { results: cumResults, order: cumulativeOrder, profile, pageSize: 30, currentPage: 0, alpha, ciLabel },
     caterpillarOptions: { studies: all, m, profile, pageSize: 30, currentPage: 0, alpha },
     qqResiduals, qqLabels,
   };

@@ -12,6 +12,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - Meta-regression after a moderator was removed with the × of its tag, or with a scale moderator added before a moderator.
 - Paired designs (MD_paired, SMD_paired, SMCC) with a blank *r*.
 - RVE with ρ = 0.
+- Any analysis with a moderator named `yi` or `vi`.
 
 ### Fixed
 - **Meta-regression used the wrong column.** Removing a moderator with the × of its tag left its column in the table, and the next moderator was
@@ -27,6 +28,22 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   imported too.
 - **Mantel-Haenszel and Peto reports:** the pooled estimate was missing from the study table and the forest plot, which were labelled as random
   effects, and leave-one-out had no differences. The screen was right.
+- **Moderators named like an internal field:** one named `yi` or `vi` replaced the effect sizes or variances, and one named `cluster` or `group`
+  could stop the run. Any name now works.
+- **Multivariate:** the warning "Optimizer did not fully converge" also appeared when the result was right, for example for the Berkey data. It was
+  shown whenever any step of the search was rejected. The results are the same.
+- **Missing or wrong in the HTML and Word reports,** while the screen was right:
+  - the prior sensitivity table was never included;
+  - the cumulative forest plot was always said to be in dataset order;
+  - the FE / RE / Both choice of the forest plot was ignored if made after the run;
+  - only one page of the BLUP plot was included, with more than 30 studies;
+  - the estimator of trim-and-fill (L0, R0, Q0) was not named;
+  - a blank *r* in paired designs was not said to be taken as 0.5;
+  - a low CovRatio was called "Hi-CovRatio", and only the upper limit was given;
+  - the SE was called "transformed" for IRD and IRSD, and not for AHW.
+- **GOSH:** a change of the horizontal axis reached the reports at once, but the plot on screen only after computing again.
+- **Bubble plots:** the line or its band was missing if another moderator was a polynomial or a spline.
+- **Help on CovRatio:** the explanation of values below 1 was the wrong way round.
 - Study names with HTML in them were run as HTML in the tooltips of the cumulative forest and Q-Q plots.
 
 ---

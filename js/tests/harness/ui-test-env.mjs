@@ -66,6 +66,17 @@ export const addModerator = (name, values, prefix = "mod") => {
   $(prefix === "mod" ? "addMod" : "addScaleMod").click();
   values.forEach((v, i) => { modCell(i + 1, name).value = String(v); });
 };
+// Multivariate mode. rows: [study, outcome, yi, vi, ...moderators]
+export const fillMV = (rows, moderators = []) => {
+  $("modeMultivariate").click();
+  $("mvTableBody").replaceChildren();
+  moderators.forEach(name => { $("mvModName").value = name; $("mvAddMod").click(); });
+  rows.forEach(values => {
+    $("mvAddRow").click();
+    const inputs = $("mvTableBody").lastElementChild.querySelectorAll("input");
+    values.forEach((v, i) => { inputs[i].value = String(v); });
+  });
+};
 export const removeTag = (containerId, name) => [...$(containerId).children].find(tag => tag.textContent.includes(name)).querySelector("button").click();
 export const upload = async (inputId, name, text) => {
   Object.defineProperty($(inputId), "files", { configurable: true, value: [new window.File([text], name)] });

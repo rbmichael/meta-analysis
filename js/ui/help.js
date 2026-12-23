@@ -1306,10 +1306,10 @@ export const HELP = {
     body:  "Ratio of the determinant of the variance-covariance matrix of the pooled estimate " +
            "with study i removed vs. the full dataset. For an intercept-only model: " +
            "covRatio_i = W_full / W_loo,i, where W = Σ 1/(v_j + τ²). " +
-           "Values < 1 indicate the study inflates precision (removing it widens the CI); " +
-           "values > 1 indicate below-average precision contribution. " +
-           "Flag threshold: covRatio > 1 + 1/k (metafor convention). " +
-           "Equal to metafor's influence().",
+           "Values < 1 mean that the pooled estimate is more precise without the study, " +
+           "usually because the study adds heterogeneity; values > 1 mean that it is less precise without it. " +
+           "Flagged if outside 1 ± 1/k: Lo-CovRatio below, Hi-CovRatio above. " +
+           "Equal to metafor's influence(), which does not flag it.",
   },
 
   "diag.dffits": {
