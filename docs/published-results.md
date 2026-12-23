@@ -1,0 +1,69 @@
+# Published meta-analyses reproduced by the app
+
+The app is run on the data of 14 published meta-analyses and compared with the results they report. It passes
+if its result rounds to the reported number. This runs in the test suite, or alone with
+`node js/tests/harness/run-published.mjs`.
+
+| File | Contents |
+|---|---|
+| `js/tests/published.js` | reported numbers, typed by hand, with source and table or page |
+| `js/tests/published_data.json` | study data from the R packages metadat and robumeta, written by `Rscript scripts/published.R` |
+| `js/tests/harness/run-published.mjs` | runs the app and compares |
+
+Every reported number is reproduced except the seven under [Known differences](#known-differences). There the
+app must match an independent R value instead, so a known difference cannot hide a bug.
+
+## Sources
+
+"Paper" means the number was read in the paper or its abstract. "Site" means it was read on
+[metafor-project.org](https://www.metafor-project.org/doku.php/analyses), which cites the paper's table or page
+and says the results match. The site's numbers are metafor output and can have more decimals than the paper, so
+they have not been checked against the papers themselves.
+
+| Publication | Where | Read from | Methods covered |
+|---|---|---|---|
+| Nissen & Wolski 2007 | abstract | paper | OR, Peto, rare events |
+| Hackshaw et al. 1997 | abstract | paper | ratio with CI, DL |
+| Normand 1999 | Tables VII, X | site | RD (fixed), MD (DL, REML) |
+| Molloy et al. 2014 | abstract | paper | COR and ZCOR, DL |
+| Stijnen et al. 2010 | Tables II, VII, VIII | site | PLO, IR, IRR, REML, zero events |
+| van Houwelingen et al. 2002 | pp. 595–598, 608 | site | OR, ML, profile likelihood CI, meta-regression |
+| Viechtbauer 2007 (Stat Med) | Table II | site | DL, ML, REML, SJ; Q-profile and profile likelihood CIs for τ² |
+| Lehmann et al. 2018 | abstract | paper | REML with Knapp-Hartung, CI for I² |
+| Henmi & Copas 2010 | p. 2978 | site | OR, DL, Henmi-Copas CI |
+| Assink & Wibbelink 2016 | p. 160 | paper | three-level model |
+| Berkey et al. 1998 | Table II | site | multivariate, ML, unstructured, moderator |
+| Fisher & Tipton 2015 | section 6.7 | paper | robust variance, hierarchical weights, moderators |
+| Demir et al. 2024 | abstract | paper | Cronbach's α, Bonett transformation |
+| Michael et al. 2013 | Results | paper | MD, DL |
+
+## Known differences
+
+| Publication | Result | Reported | App | Cause |
+|---|---|---|---|---|
+| van Houwelingen 2002 | profile likelihood CI for the OR | 0.323–0.691 | 0.322–0.689 | The reported limits are slightly off: the deviance there is 3.81 and 3.90, not 3.84. Direct optimisation in R gives the app's limits. |
+| Assink 2016 | Q | 808.848 | 809.461 | metafor gives 809.461 from the metadat copy of the data. Probably rounded data. |
+| Demir 2024 | α (95% CI) | 0.73 (0.68–0.77) | 0.74 (0.69–0.78) | Unknown. metafor gives the app's result; no τ² estimator gives the reported one. |
+| Michael 2013 | z | 1.84 | 1.94 | Unknown. metafor gives 1.94. The paper used ESCI. The estimate and CI match. |
+
+## Choices made
+
+- **Normand (MD):** the paper uses one pooled SD per study. The app, like metafor by default, uses the two SDs
+  separately, so the pooled SD is entered for both groups.
+- **van Houwelingen (latitude model):** the intercept and its SE are compared to 3 decimals. The site shows 0.3710
+  and 0.1061, but metafor with strict convergence gives 0.37107 and 0.10597, as the app does.
+- **Molloy:** the abstract does not say whether r or Fisher's z was pooled. Both give the reported numbers.
+- **Assink:** the paper uses t-based intervals and the app normal ones, so the CI is not compared.
+- **Fisher & Tipton:** the paper's SEs use a small-sample correction the app does not have, so only coefficients
+  and variance components are compared.
+- **Berkey:** each study has its own within-study covariance, which the app's screen cannot take (it asks for one
+  correlation). Only the underlying function is tested.
+- **Lehmann, Assink, Berkey, Fisher & Tipton:** entered as effects and variances, so these test the pooling, not
+  the effect-size formulas.
+
+## Not covered
+
+- **Selection models, trim-and-fill, Egger, Begg:** no published result was found that could be both read and
+  reproduced. Baskerville et al. 2012 reports p = .003 for both Egger and Begg; metafor gives .002 and .005.
+- **Location-scale models:** Viechtbauer & López-López 2022 use REML; the app offers ML only.
+- **SMD from means and SDs:** covered against metafor in `scripts/crosscheck.R`, but not here.

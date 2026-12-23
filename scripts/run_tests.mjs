@@ -4,6 +4,7 @@ import { runTests } from "../js/tests/tests.js";
 import { runPlotTests } from "../js/tests/harness/run-plot-tests.mjs";
 import { runExportTests } from "../js/tests/harness/run-export-tests.mjs";
 import { runCrosscheck } from "../js/tests/harness/run-crosscheck.mjs";
+import { runPublished } from "../js/tests/harness/run-published.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -202,6 +203,14 @@ runTests();
   origLog("\n===== METAFOR CROSS-CHECK =====\n");
   const { fail: crossFail } = runCrosscheck();
   if (crossFail > 0) failed = true;
+}
+
+// ===== PUBLISHED META-ANALYSES =====
+// The app must give the numbers printed in the papers (js/tests/published.js).
+{
+  origLog("\n===== PUBLISHED META-ANALYSES =====\n");
+  const { fail: publishedFail } = runPublished();
+  if (publishedFail > 0) failed = true;
 }
 
 process.exit(failed ? 1 : 0);
