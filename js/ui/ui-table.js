@@ -11,9 +11,10 @@
 // =============================================================================
 
 import { effectProfiles } from "../core/profiles.js";
-import { validateRow, getSoftWarnings, readModValue, isEmptyRow } from "./ui-state.js";
+import { validateRow, getSoftWarnings, readModValue, isEmptyRow, tableType } from "./ui-state.js";
+import { cellNumber, isMissingText, isNumberLike } from "./ui-settings.js";
 import { escapeHTML } from "../core/utils-html.js";
-import { renderWarningBlocks, EMPTY_HINT, describeProblems, msgExcluded, msgNonNumericMod, msgLoneGroup, msgMinVarClamp, analysisChecks } from "./ui-warnings.js";
+import { renderWarningBlocks, EMPTY_HINT, describeProblems, msgExcluded, msgNonNumericMod, msgLoneGroup, msgMinVarClamp, msgKept, analysisChecks } from "./ui-warnings.js";
 import { MIN_VAR } from "../core/constants.js";
 import { buildTag } from "./ui-render.js";
 import { parseCSV, detectCsvFormat, detectEffectType } from "../io/csv.js";
@@ -52,6 +53,7 @@ let _cb = {
   getScaleModerators:   () => [],
   removeScaleModerator: (_name) => {},
   clearScaleModerators: () => {},
+  undoable:             (_text, action) => action(),   // runs an action that removes typed data, and offers to undo it
 };
 
 /**
@@ -103,8 +105,10 @@ export function makeModTh(name) {
   th.title = `Moderator — ${name}`;
   th.innerHTML = `${escapeHTML(name)} <button class="remove-mod-btn" data-mod="${escapeHTML(name)}" title="Remove moderator">×</button>`;
   th.querySelector(".remove-mod-btn").addEventListener("click", () => {
-    _cb.removeScaleModerator(name);   // the column may serve both models
-    removeModerator(name);
+    _cb.undoable(msgModeratorRemoved(name), () => {
+      _cb.removeScaleModerator(name);   // the column may serve both models
+      removeModerator(name);
+    });
   });
   return th;
 }
@@ -129,6 +133,8 @@ export function makeModTd(name, type) {
 
 // ── Moderator CRUD ───────────────────────────────────────────────────────────
 
+export const msgModeratorRemoved = name => `Moderator “${name}” removed`;
+
 /**
  * Low-level: add one moderator to state + DOM.
  * Does not read form inputs; does not call runAnalysis.
@@ -138,7 +144,7 @@ function renderModTags() {
   if (!container) return;
   container.innerHTML = "";
   moderators.forEach(({ name }) => {
-    container.appendChild(buildTag(name, () => removeModerator(name), "Remove moderator"));
+    container.appendChild(buildTag(name, () => _cb.undoable(msgModeratorRemoved(name), () => removeModerator(name)), "Remove moderator"));
   });
 }
 
@@ -234,6 +240,7 @@ export function updateTableHeaders() {
   const table = document.getElementById("inputTable");
   const headerRow = table.rows[0];
   headerRow.innerHTML = "";
+  table.dataset.type = type;                  // the columns that the rows have, for changeTableType()
 
   // Study column
   const thStudy = document.createElement("th");
@@ -245,7 +252,8 @@ export function updateTableHeaders() {
   profile.inputs.forEach(col => {
     const th = document.createElement("th");
     th.textContent = col;
-    if (INPUT_TITLES[col]) th.title = INPUT_TITLES[col];
+    const title = type === "RBIS" && col === "p" ? "Proportion in group 1" : INPUT_TITLES[col];
+    if (title) th.title = title;
     headerRow.appendChild(th);
   });
 
@@ -334,7 +342,7 @@ function _rowDragEnd() {
  *   [label, ...effectInputs, group, cluster, ...moderatorValues], the last in the order of modColumns()
  */
 export function addRow(values) {
-  const type = document.getElementById("effectType").value;
+  const type = tableType();
   const profile = effectProfiles[type];
   if (!profile) return;
 
@@ -410,7 +418,53 @@ export function addRow(values) {
   });
 
   row.querySelector(".remove-btn").addEventListener("click", () => removeRow(row.querySelector(".remove-btn")));
-  row.querySelector(".clear-btn").addEventListener("click",  () => clearRow(row.querySelector(".clear-btn")));
+  row.querySelector(".clear-btn").addEventListener("click",  () => _cb.undoable("Row cleared", () => clearRow(row.querySelector(".clear-btn"))));
+  return row;
+}
+
+// =============================================================================
+// CHANGE OF EFFECT TYPE
+// Nothing typed is lost: what the new type has no column for stays with its row (row._kept, also saved in sessions),
+// and comes back with a type that has the column.
+// =============================================================================
+
+// The name under which a value is kept: that of its column. Where two columns of the same name hold different
+// quantities they have names of their own, so that one does not turn into the other: r of a pre-post design and r of a
+// correlation, p as the proportion in group 1 (biserial) and p as the number of predictors (partial correlations).
+const keyOf = (type, col) => col === "r" && PAIRED_TYPES.has(type) ? "r_pre_post" : col === "p" && type === "RBIS" ? "p_group1" : col;
+const KEPT_KEYS = new Set(Object.entries(effectProfiles).flatMap(([type, p]) => p.inputs.map(col => keyOf(type, col))));
+
+// Puts values kept with a row of a session back on it. Names that are no column of any type are dropped.
+export function setKept(row, values) {
+  const known = Object.entries(values ?? {}).filter(([key, v]) => KEPT_KEYS.has(key) && v !== null && v !== "");
+  row._kept = Object.fromEntries(known.map(([key, v]) => [key, String(v)]));
+}
+
+/** Gives the table the columns of another effect type, and each row its values in them. */
+export function changeTableType(type) {
+  const table = document.getElementById("inputTable");
+  const old = table.dataset.type, columns = modColumns().map(m => m.name);
+  const rows = [...table.rows].slice(1).map(row => {
+    const inputs = [...row.querySelectorAll("input")], values = { ...row._kept };
+    effectProfiles[old].inputs.forEach((col, i) => {
+      const value = inputs[i + 1].value;
+      if (value !== "") values[keyOf(old, col)] = value;
+    });
+    return { label: inputs[0].value, values, group: row.querySelector(".group").value, cluster: row.querySelector(".cluster").value,
+      mods: new Map(columns.map(name => [name, readModValue(row, name)])) };
+  });
+  updateTableHeaders();
+  const order = modColumns().map(m => m.name);          // the new headers can have them in another order
+  while (table.rows.length > 1) table.deleteRow(1);
+  for (const { label, values, group, cluster, mods } of rows) {
+    const inputs = effectProfiles[type].inputs.map(col => {
+      const key = keyOf(type, col), value = values[key] ?? "";
+      delete values[key];
+      return value;
+    });
+    addRow([label, ...inputs, group, cluster, ...order.map(name => mods.get(name))])._kept = values;
+  }
+  if (!rows.length) addRow();
 }
 
 // =============================================================================
@@ -454,16 +508,39 @@ function _cancelPendingDelete() {
   _cb.scheduleSave();
 }
 
-export function showUndoToast(label, undoFn) {
+function _openToast(text, undoFn, ms) {
   const toast = document.getElementById("undoToast");
   const lbl   = document.getElementById("undoToastLabel");
   const btn   = document.getElementById("undoToastBtn");
   const bar   = toast?.querySelector(".undo-toast-bar");
+  clearTimeout(_offerTimer);
+  _offerTimer = null;
   if (!toast) return;
-  if (lbl) lbl.textContent = label ? `"${label}" removed` : "Row removed";
-  if (bar) { const newBar = bar.cloneNode(true); bar.replaceWith(newBar); }
+  if (lbl) lbl.textContent = text;
+  if (bar) { const newBar = bar.cloneNode(true); newBar.style.animationDuration = `${ms}ms`; bar.replaceWith(newBar); }
   btn.onclick = undoFn;
   toast.hidden = false;
+}
+
+export function showUndoToast(label, undoFn) {
+  _openToast(label ? `"${label}" removed` : "Row removed", undoFn, _UNDO_MS);
+}
+
+// An offer to undo an action on more than one row: a file, a session, a cleared table. It stays longer than that for a
+// deleted row, and ends when anything is changed afterwards (dropUndoOffer), as Undo would take that back too.
+let _offerTimer = null;
+const _OFFER_MS = 20000;
+
+export function offerUndo(text, undoFn) {
+  _openToast(text, () => { dropUndoOffer(); undoFn(); }, _OFFER_MS);
+  _offerTimer = setTimeout(dropUndoOffer, _OFFER_MS);
+}
+
+export function dropUndoOffer() {
+  if (!_offerTimer) return;
+  clearTimeout(_offerTimer);
+  _offerTimer = null;
+  hideUndoToast();
 }
 
 export function hideUndoToast() {
@@ -499,6 +576,7 @@ export function removeRow(btn) {
 
 export function clearRow(btn) {
   btn.closest("tr").querySelectorAll("input").forEach(input => { input.value = ""; });
+  delete btn.closest("tr")._kept;
   revalidateTable();
   _cb.markStale();
   _cb.scheduleSave();
@@ -506,8 +584,7 @@ export function clearRow(btn) {
 
 // Writes the messages below the table again, for what the table holds now
 export function revalidateTable() {
-  const type = document.getElementById("effectType").value;
-  const { studies, excluded, softWarnings } = collectStudies(type);
+  const { studies, excluded, softWarnings } = collectStudies();
   updateValidationWarnings(studies, excluded, softWarnings);
 }
 
@@ -520,11 +597,15 @@ export function updateValidationWarnings(studies, excluded, softWarnings) {
   const warningDiv = document.getElementById("validationWarnings");
   const rows       = [...table.rows].slice(1).filter(row => !row.classList.contains("row-pending-delete"));
 
+  // Values of another effect type, which are not on screen
+  const kept = [...new Set(rows.flatMap(row => Object.keys(row._kept ?? {})))];
+  const keptLines = kept.length ? [msgKept(kept)] : [];
+
   // Nothing typed: only what to do
-  if (rows.every(isEmptyRow)) { renderWarningBlocks(warningDiv, { hint: EMPTY_HINT }); return; }
+  if (rows.every(isEmptyRow)) { renderWarningBlocks(warningDiv, { hint: EMPTY_HINT, warnings: keptLines }); return; }
 
   const errLines  = [];
-  const warnLines = [];
+  const warnLines = [...keptLines];
 
   // Rows that are left out, one line each
   excluded.forEach(e => warnLines.push(msgExcluded(e.label, e.reason)));
@@ -567,13 +648,13 @@ function rowLabel(row, idx) {
 // =============================================================================
 
 /**
- * Parse the input table for the given effect type and return structured data.
+ * Parse the input table and return structured data, for the effect type whose columns it has (tableType()).
  *
- * @param {string} type  Effect type key (e.g. "SMD", "OR").
  * @returns {{ studies: object[], excluded: object[], softWarnings: string[],
  *             missingCorrelation: boolean }}
  */
-export function collectStudies(type, extraMods = []) {
+export function collectStudies(extraMods = []) {
+  const type    = tableType();
   const profile = effectProfiles[type];
   if (!profile) return { studies: [], excluded: [], softWarnings: [], missingCorrelation: false };
 
@@ -600,7 +681,8 @@ export function collectStudies(type, extraMods = []) {
 
     const studyInput = { label };
     profile.inputs.forEach((key, idx) => {
-      studyInput[key] = profile.rawInputs?.has(key) ? inputs[idx + 1] : +inputs[idx + 1];
+      const text = inputs[idx + 1];                            // an empty cell is 0 here; validate() has said if it may be
+      studyInput[key] = profile.rawInputs?.has(key) ? text : text.trim() === "" ? 0 : cellNumber(text);
     });
 
     // Paired designs: compute() assumes r = 0.5 when r is missing. +"" is 0, not missing.
@@ -628,10 +710,10 @@ export function collectStudies(type, extraMods = []) {
     study.group   = group;
     study.cluster = cluster;
 
-    study.mods = {};                                                                   // read with modValue()
+    study.mods = Object.create(null);           // read with modValue(). A moderator may be named "__proto__"
     const readMod = ({ name, type: mtype }) => {
       const raw = readModValue(row, name).trim();
-      study.mods[name] = mtype === "continuous" ? (raw === "" ? NaN : +raw) : raw;
+      study.mods[name] = mtype === "continuous" ? cellNumber(raw) : raw;
     };
     moderators.forEach(readMod);
     extraMods.forEach(mod => { if (!Object.hasOwn(study.mods, mod.name)) readMod(mod); });   // scale moderators
@@ -670,6 +752,9 @@ export function classifyColumns(headers, type) {
   return { matched, missing, modCols, structural: structCols, confidence };
 }
 
+// An input of the table holds one line, and would join the lines of a cell without a space
+const oneLine = text => text.replace(/\s*(\r\n|\r|\n)\s*/g, " ");
+
 /**
  * Which CSV column holds what. The first column with the name of a known one (any case) is that one; the others are
  * moderators, so that an exported moderator named "yi" or "Group" does not replace it. Repeated names get a number.
@@ -683,8 +768,9 @@ export function mapColumns(headers, known) {
     const key = h.toLowerCase();
     if (knownSet.has(key) && !(key in headerMap)) { headerMap[key] = idx; return; }
     if (!h) return;
-    let name = h;
-    for (let n = 2; modCols.some(c => c.name === name); n++) name = `${h} (${n})`;
+    const base = oneLine(h);
+    let name = base;
+    for (let n = 2; modCols.some(c => c.name === name); n++) name = `${base} (${n})`;
     modCols.push({ name, idx });
   });
   return { headerMap, modCols };
@@ -697,11 +783,56 @@ function findMVHeaders(headers) {
   return Object.values(mv).every(h => h !== undefined) ? mv : null;
 }
 
+// Files that would give a table of nonsense in place of the data: Excel, pictures, PDF and other programs' files
+// (not text), and JSON.
+function whyNotCSV(text) {
+  if (text.includes("\u0000") || text.startsWith("PK\u0003") || text.startsWith("%PDF"))
+    return "This is not a CSV file. A spreadsheet must first be saved as CSV.";
+  const start = text.trimStart()[0];
+  if (start === "{" || start === "[") {
+    try {
+      return "version" in JSON.parse(text) ? "This is a session file: open it with Load Session, not Import CSV."
+        : "This is a JSON file, not a CSV file.";
+    } catch { /* a CSV file may start with a bracket */ }
+  }
+  return "";
+}
+
 // Cached parsed CSV waiting for user confirmation.
 let _pendingImport = null;
 
 export function getPendingImport() { return _pendingImport; }
 export function clearPendingImport() { _pendingImport = null; }
+
+// Why the pending file cannot be imported, and what else the user should know before importing it (plain text)
+function previewMessages(type) {
+  const { parsed, encoding, mvHeaders } = _pendingImport;
+  const { headers, rows, unclosedQuote, longRows, dotThousands } = parsed;
+  const problems = [], notes = [];
+  if (unclosedQuote !== null)
+    problems.push(`A quote (") in row ${unclosedQuote} is never closed, so the rest of the file is read as one cell. Close it in the file, then import the file again.`);
+  else if (!rows.length)
+    problems.push("The file has column names but no rows of data, so there is nothing to import.");
+
+  if (encoding === "windows-1252")
+    notes.push("The file is not UTF-8. It was read as Windows-1252: check accented letters before you import.");
+  if (longRows.count)
+    notes.push(`${longRows.count === 1 ? `Row ${longRows.first} has` : `${longRows.count} rows (the first is row ${longRows.first}) have`} more values than there are column names, and the extra values are not imported. The numbers may be in the wrong columns: check the field separator, and quote a value that holds it (such as 0,5 in a file with commas).`);
+  if (dotThousands.count) {
+    const { row, column, text } = dotThousands.first, more = dotThousands.count - 1;
+    notes.push(`Row ${row}, column ${column}: “${text}” is read as ${cellNumber(text)}, because the decimal separator of this file is the comma. If it means a thousand, write it without the point in the file.${more ? ` ${more === 1 ? "One more value is" : `${more} more values are`} written like this.` : ""}`);
+  }
+  const unnamed = headers.map((h, i) => !h && rows.some(r => r[i]) ? i + 1 : 0).filter(Boolean);
+  if (unnamed.length)
+    notes.push(`Not imported, because ${unnamed.length === 1 ? "it has" : "they have"} no column name: column ${unnamed.join(", ")}.`);
+  const known = new Set(["study", "group", "cluster", ...(mvHeaders ? ["study_id", "outcome_id"] : []), ...effectProfiles[type].inputs].map(c => c.toLowerCase()));
+  const lower = headers.map(h => h.toLowerCase());
+  for (const name of new Set(headers.filter((h, i) => known.has(lower[i]) && lower.indexOf(lower[i]) < i)))
+    notes.push(`There is more than one column “${name}”: the first is used, the others become moderators.`);
+  if (!mvHeaders && classifyColumns(headers, type).confidence === "none")
+    notes.push("No column has the name of an input. The first row of the file must hold the column names.");
+  return { problems, notes };
+}
 
 /** Rebuild the mapping chips and preview table for the currently selected type. */
 export function refreshPreviewUI(type) {
@@ -753,6 +884,11 @@ export function refreshPreviewUI(type) {
   tbl += "</tbody></table>";
   document.getElementById("previewTable").innerHTML = tbl;
 
+  const { problems, notes } = previewMessages(type);
+  document.getElementById("previewProblems").innerHTML = [...problems, ...notes].map(m => `<div>⚠ ${escapeHTML(m)}</div>`).join("");
+  document.getElementById("previewProblems").style.display = problems.length || notes.length ? "" : "none";
+  document.getElementById("previewImport").disabled = problems.length > 0;
+
   const mvHint = document.getElementById("previewMvHint");
   if (mvHint) mvHint.style.display = _pendingImport.mvHeaders ? "" : "none";
 }
@@ -762,28 +898,32 @@ export async function previewCSV(file) {
   const warningDiv = document.getElementById("csvWarning");
   warningDiv.style.display = "none";
 
-  let text;
-  try { text = await readTextFile(file); }
-  catch {
-    warningDiv.textContent = "Could not read the selected file.";
+  // A file that is refused leaves no preview of the file before it
+  const refuse = text => {
+    _pendingImport = null;
+    document.getElementById("importPreview").style.display = "none";
+    warningDiv.textContent = text;
     warningDiv.style.display = "block";
-    return;
-  }
+  };
+
+  let text, encoding;
+  try { ({ text, encoding } = await readTextFile(file)); }
+  catch { refuse("Could not read the selected file."); return; }
+
+  const notCSV = whyNotCSV(text);
+  if (notCSV) { refuse(notCSV); return; }
 
   const fmt    = detectCsvFormat(text);
   const parsed = parseCSV(text, { delimiter: fmt.delimiter, decimal: fmt.decimal });
 
-  if (!parsed.headers.length) {
-    warningDiv.textContent = "The selected file appears to be empty.";
-    warningDiv.style.display = "block";
-    return;
-  }
+  if (!parsed.headers.length) { refuse("The selected file is empty."); return; }
 
   const currentType = document.getElementById("effectType").value;
   const detection   = detectEffectType(parsed.headers, currentType, effectProfiles);
 
   _pendingImport = {
     rawText:      text,
+    encoding,
     parsed,
     format:       { delimiter: fmt.delimiter, decimal: fmt.decimal },
     detectedType: detection.type,
@@ -863,7 +1003,8 @@ export function updatePendingDecimal(decimal) {
  */
 export function commitImport() {
   if (!_pendingImport) return [];
-  const { headers, rows } = _pendingImport.parsed;
+  const { headers } = _pendingImport.parsed;
+  const rows = _pendingImport.parsed.rows.map(r => r.map(oneLine));
 
   const type    = document.getElementById("previewEffectType").value;
   const profile = effectProfiles[type];
@@ -875,8 +1016,9 @@ export function commitImport() {
   // Infer moderator types and register them
   clearModerators();
   modCols.forEach(({ name, idx }) => {
-    const vals  = rows.map(r => r[idx] ?? "").filter(v => v.trim() !== "");
-    const mtype = vals.length > 0 && vals.every(v => !isNaN(v.trim())) ? "continuous" : "categorical";
+    // Numbers, one perhaps written like 1,000 (the cell is then marked), and missing values as R writes them
+    const vals  = rows.map(r => r[idx] ?? "").filter(v => !isMissingText(v));
+    const mtype = vals.every(isNumberLike) && vals.some(v => Number.isFinite(cellNumber(v))) ? "continuous" : "categorical";
     doAddModerator(name, mtype);
   });
   _cb.onModeratorChanged();
@@ -892,10 +1034,9 @@ export function commitImport() {
     profile.inputs.forEach(col => v.push(values[headerMap[col.toLowerCase()]] ?? ""));
     v.push(values[headerMap["group"]]   ?? "");
     v.push(values[headerMap["cluster"]] ?? "");
-    modCols.forEach(({ idx }) => v.push(values[idx] ?? ""));
+    modColumns().forEach(m => v.push(values[modCols.find(c => c.name === m.name).idx] ?? ""));
     addRow(v);
   });
-  if (!rows.length) addRow();               // a table without a row has nowhere to type
 
   cancelImport();
 

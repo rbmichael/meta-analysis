@@ -9,15 +9,29 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- **Undo** for everything that replaces or removes typed data: clearing the table or a row, importing a CSV file, loading a session, and removing a moderator, a scale moderator or a risk-of-bias domain. It is offered for 20 seconds, until something is changed.
+- **A notice when the work is not saved automatically:** the browser blocks or has run out of storage, or another tab of the app has saved other work. That work is then not overwritten; "Save this tab instead" does it on request. Leaving a page whose work is not saved asks first.
+- **CSV import:** files in UTF-16 and Windows-1252 (CSV from Excel) are read correctly, with a note in the preview for Windows-1252. The preview also says when rows have more values than there are column names, when a column has no name or a name occurs twice, and when no column matches an input. A file with a quote that is never closed, with column names only, or that is not a CSV file (spreadsheet, picture, JSON, session) cannot be imported, and the page says why.
 - **Location-scale model:** a warning, on screen and in both reports, when another solution of the model fits the data clearly better than the one shown. The search ends below the highest likelihood in
   about 4% of random datasets, mostly at the same place as metafor. The estimates have not changed.
 
 ### Changed
+- **Choosing another effect type keeps the table.** Study names, groups, clusters, moderators and columns of the same name stay; the other values are set aside, named in a message, saved with the work, and come back with an effect type that has their columns. Before, the table was emptied without asking.
 - **Messages below the table:** one line for each row that is left out, naming the row and the columns as the table does, with what is missing or wrong. Errors (red) are only what stops a run. Advice such as a small
   sample size is given only for rows that are analysed, and the Multivariate mode names each row that it leaves out, also one without a moderator value or with the same study and outcome as another.
 - **Ctrl+Shift+C** clears the table that is shown, also in Multivariate mode, and removes the results instead of running on the empty table.
 
 ### Fixed
+- **Multivariate mode, removing a moderator** that was not the last one left its values under the name of the next moderator.
+- **CSV files read wrongly:** lines ending with CR only, a quote inside a value (`12" pipe`, which swallowed the rows after it) and a semicolon file whose names are `yi;vi` with decimal commas. `1,000` is no longer read as 1 where nothing in the file shows that the comma is a decimal comma. `NA` in a numeric moderator no longer makes it categorical. A minus sign as printed (−) is a minus sign in cells and files too. A value such as `1.000` in a file with decimal commas no longer makes the file be read with decimal points, and the preview says that it is read as 1. Ordinal counts written as `10,20` stay two counts.
+- **Cleared work came back:** after Ctrl+Shift+C a reload brought the old rows back.
+- **A browser that blocks storage** showed a page on which nothing worked. A damaged autosaved draft stopped the page at every load.
+- **A session file without settings or studies** emptied the table; it is now refused.
+- **Markup in a study name or risk-of-bias domain** was run in the tooltips of the radial, cumulative funnel and risk-of-bias plots.
+- **Control characters in a name** made the Word report and SVG files unreadable, or stopped the Word export.
+- **A moderator named `__proto__`** lost its values.
+- **Choosing the same file again** in the import, after correcting it, did nothing.
+- **Biserial correlation (RBIS):** the `p` column was described as the number of predictors; it is the proportion in group 1.
 - **Tetrachoric correlation (RTET) close to −1 or 1:** the correlation and its variance were wrong, or the study was left out. The variance could be ten times too small or worse, which gave the study nearly all the
   weight. For a = 100, b = 1, c = 1, d = 100 the correlation was 0.99995 with a variance of 4.6e-8; correct is 0.99952 and 4.6e-7. Results change if a correlation is above about 0.97 or below −0.97. For other correlations
   they change visibly only with an empty or nearly empty cell and more than about 100,000 people; there too the correlation or its variance could be wrong, or the study left out. Near −1 and 1 the variance now differs from metafor's, which is inaccurate there (`docs/benchmark-data.md`).

@@ -16,6 +16,7 @@
 //   report.js    CITATIONS, collectCitations
 
 import { fmt, fmtP_APA, fmtCI_APA } from "../core/format.js";
+import { xmlSafe } from "../core/utils-html.js";
 import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot } from "../plots/plots.js";
 import { serializeSVG, liveSVG, collectPagedSVGs } from "./export.js";
 import { Z_95 } from "../core/constants.js";
@@ -103,7 +104,7 @@ class HyperlinkManager {
 // ---------------------------------------------------------------------------
 
 function xmlEsc(s) {
-  return String(s)
+  return xmlSafe(s)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")

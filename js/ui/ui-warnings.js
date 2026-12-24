@@ -54,6 +54,14 @@ export const msgNonNumericMod = (label, value, modName) =>
 export const msgRepeatedOutcome = (label) =>
   `${escapeHTML(label)}: a second row with this Study ID and Outcome ID. Only the first one is used.`;
 
+// Values that a change of effect type took off the screen. keys: as from keyOf() in ui-table.js
+const KEPT_NAMES = { r: "r (correlation)", r_pre_post: "r (pre-post)", p: "p (number of predictors)", p_group1: "p (proportion in group 1)" };
+export const msgKept = keys => {
+  const names = keys.map(k => KEPT_NAMES[k] ?? k);
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return `Values typed under ${escapeHTML(list)} are not used by this effect type. They are kept, and come back with an effect type that has ${names.length === 1 ? "this column" : "these columns"}.`;
+};
+
 export const msgLoneGroup = (group, label) =>
   `Group “${escapeHTML(group)}” has only one study (${escapeHTML(label)}).`;
 

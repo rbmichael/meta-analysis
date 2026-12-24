@@ -102,7 +102,8 @@ same("  so does a CSV file", (await download("export")).trim().split(/\r?\n/).sl
 await load({ ...saved, studies: [] });
 chk("a session without studies gives one empty row", rows().length === 1 && !messages().length, rows().length);
 await importCSV("Study,yi,vi\n");
-chk("so does a CSV file without rows", rows().length === 1, rows().length);
+chk("a CSV file without rows is refused", $("previewImport").disabled && /no rows of data/.test($("previewProblems").textContent), $("previewProblems").textContent);
+$("previewCancel").click();
 await load(saved);
 chk("a loaded session has its messages", messages().includes("Row 2: vi is missing. This row is left out."), messages().join(" | "));
 
@@ -151,13 +152,17 @@ console.log("--- The messages belong to what the table holds ---");
 const BAD = ["bad", "", "1", "", ""];
 const gone = label => same(label, messages(), []);
 const lines = () => messages().filter(m => m.includes("left out"));
+// The rows stay when the effect type changes: the messages are those of the new type, and name what was set aside
+const ofNewType = (label, kept, rows) => same(label, messages(), ["No study can be analysed yet: complete or correct at least one row.",
+  `Values typed under ${kept} are not used by this effect type. They are kept, and come back with an effect type that has ${kept.includes(" and ") ? "these columns" : "this column"}.`,
+  ...rows.map(r => `${r}: m1, sd1, n1, m2, sd2 and n2 are missing. This row is left out.`)]);
 await typeRows("OR", [["s", "1", "", "", "", "", ""]]);
 chk("there is a message", lines().length === 1);
 choose("effectType", "MD");
-gone("none after another effect type");
+ofNewType("after another effect type, those of the new type", "a", ["s"]);
 await typeRows("GENERIC", [G[0], G[1], G[2], BAD]);
 choose("effectType", "SMD");
-gone("  also in a filled table");
+ofNewType("  also in a filled table", "yi and vi", ["a", "b", "c", "bad"]);
 await typeRows("GENERIC", [G[0], G[1], G[2], BAD]);
 rows()[3].querySelector(".remove-btn").click();
 same("deleting the row removes its message", lines(), []);

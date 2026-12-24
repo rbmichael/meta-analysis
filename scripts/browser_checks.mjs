@@ -195,20 +195,22 @@ const KEYS = { Enter: 13, Escape: 27, Tab: 9, Backspace: 8, Delete: 46, " ": 32,
 
 class Page {
   errors = [];                                                           // console errors and uncaught exceptions, from before the page loads
+  asked = 0;                                                             // how often the browser asked whether to leave the page
   requests = [];                                                         // every address that the page asked for
 
-  // A tab in a new browser context, so with empty storage
-  static async open(browser, url, { width = 1366, height = 900, scheme = "light", firstVisit = false, before = "" } = {}) {
+  // A tab in a new browser context, so with empty storage. With `context` of another page, a second tab beside it
+  static async open(browser, url, { width = 1366, height = 900, scheme = "light", firstVisit = false, before = "", context } = {}) {
     const p = new Page();
     p.browser = browser;
-    const { browserContextId } = await browser.send("Target.createBrowserContext", { disposeOnDetach: true });
+    const browserContextId = context ?? (await browser.send("Target.createBrowserContext", { disposeOnDetach: true })).browserContextId;
     p.context = browserContextId;
     await browser.send("Browser.setDownloadBehavior", { behavior: "deny", browserContextId });
     const { targetId } = await browser.send("Target.createTarget", { url: "about:blank", browserContextId });
+    p.target = targetId;
     p.session = (await browser.send("Target.attachToTarget", { targetId, flatten: true })).sessionId;
     let loaded;
     const load = new Promise(r => { loaded = r; });
-    browser.sessions.set(p.session, (method, params) => { if (method === "Page.loadEventFired") loaded(); else p.event(method, params); });
+    browser.sessions.set(p.session, (method, params) => { if (method === "Page.loadEventFired") { loaded(); p.onLoad?.(); } else p.event(method, params); });
     for (const domain of ["Page", "Runtime", "Log", "Network", "Inspector"]) await p.send(`${domain}.enable`);
     await p.setViewport(width, height);
     await p.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
@@ -220,6 +222,13 @@ class Page {
       throw new Error(`${lib} did not load (the page takes it from cdnjs.cloudflare.com: is there a network?)\n${p.errors.join("\n")}`);
     if (!state.types) throw new Error(`the app did not start\n${p.errors.join("\n")}`);
     return p;
+  }
+  // Loads the page again and waits until the app has started
+  async reload() {
+    const load = new Promise(r => { this.onLoad = r; });
+    await this.send("Page.reload");
+    await within(load, 30_000, "the page did not load again");
+    await this.waitFor("the app", () => document.querySelectorAll("#inputTable tr").length > 1 && typeof window.onload === "function");
   }
   close() { this.browser.sessions.delete(this.session); return this.browser.send("Target.disposeBrowserContext", { browserContextId: this.context }); }
   send(method, params) { return this.browser.send(method, params, this.session); }
@@ -235,6 +244,9 @@ class Page {
       if (!/^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(url)) this.errors.push(`${source}: ${text} ${url}`);   // a missing font is no fault of the app
     } else if (method === "Inspector.targetCrashed") {
       this.errors.push("the page crashed");
+    } else if (method === "Page.javascriptDialogOpening" && params.type === "beforeunload") {
+      this.asked++;                                                      // whether to leave the page: see leave()
+      this.send("Page.handleJavaScriptDialog", { accept: true }).catch(() => {});
     } else if (method === "Page.javascriptDialogOpening") {
       this.errors.push(`a dialog opened: ${params.message}`);
       this.send("Page.handleJavaScriptDialog", { accept: false }).catch(() => {});
@@ -688,6 +700,183 @@ async function checkFirstVisit(t) {
   await page.close();
 }
 
+// checks "files" and "saved-work": real files are read as they are written, the work survives a reload, the page says
+// when it cannot save, one tab does not overwrite another's work, and markup in a file stays text
+const readTable = () => [...document.querySelectorAll("#inputTable tr")].slice(1).map(r => [...r.querySelectorAll("input")].map(i => i.value).join("|"));
+const sameAs = (label, got, want) => { if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${label}: ${JSON.stringify(got).slice(0, 250)}`); };
+// Chooses a file on disk in a file input, as the file picker would
+async function giveFile(page, selector, path) {
+  const { root } = await page.send("DOM.getDocument");
+  const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector });
+  await page.send("DOM.setFileInputFiles", { files: [path], nodeId });
+}
+async function importFile(page, path) {
+  await giveFile(page, "#csvFile", path);
+  await page.waitFor("the import preview", () => document.getElementById("importPreview").style.display === "block");
+  await page.clickOn("#previewImport");
+}
+// Types into a cell as a user does, which lets the browser ask before the page is left
+async function typeCell(page, row, column, text) {
+  const selector = `#inputTable tr:nth-child(${row + 1}) td:nth-child(${column + 1}) input`;
+  await page.send("Page.bringToFront");                                   // input to a tab in the background is slow
+  await page.clickOn(selector);
+  await page.evaluate(selector => document.querySelector(selector).select(), selector);
+  await page.send("Input.insertText", { text });
+}
+const saveNotice = () => document.getElementById("saveNotice").hidden ? "" : document.getElementById("saveNoticeText").textContent;
+const draftLabels = page => page.evaluate(() => JSON.parse(localStorage.getItem("meta-analysis-draft") ?? "null")?.studies.map(s => s.study) ?? null);
+const settle = () => sleep(1600);                                         // the autosave waits 1.2 s
+
+async function checkFiles(t, dir) {
+  const file = (name, content) => { const path = join(dir, name); writeFileSync(path, content); return path; };
+  const page = await Page.open(t.browser, t.url);
+  try {
+    await page.chooseType("GENERIC");
+    const rows = ["Müller|0.1|0.04||", "René|0.5|0.05||"];
+    await importFile(page, file("ansi.csv", Buffer.from("Study;yi;vi\r\nMüller;0,1;0,04\r\nRené;0,5;0,05\r\n", "latin1")));
+    sameAs("Windows-1252", await page.evaluate(readTable), rows);
+    await importFile(page, file("utf16.csv", Buffer.from("\uFEFFStudy\tyi\tvi\r\nMüller\t0.1\t0.04\r\nRené\t0.5\t0.05\r\nÅsa\t0.2\t0.02\r\n", "utf16le")));
+    sameAs("UTF-16", await page.evaluate(readTable), [...rows, "Åsa|0.2|0.02||"]);
+    await page.clickOn("#undoToastBtn");                                   // the offer is on screen and can be clicked
+    sameAs("Undo after an import", await page.evaluate(readTable), rows);
+
+    // A file that was refused, corrected and chosen again under the same name
+    const again = file("again.csv", 'Study,yi,vi\n"a,0.1,0.04\n');
+    await giveFile(page, "#csvFile", again);
+    await page.waitFor("the refusal", () => document.getElementById("previewImport").disabled);
+    writeFileSync(again, "Study,yi,vi\na,0.1,0.04\n");
+    await giveFile(page, "#csvFile", again);
+    await page.waitFor("the corrected file to be read", () => !document.getElementById("previewImport").disabled, { ms: 3000 });
+    await page.clickOn("#previewImport");
+    sameAs("the corrected file", await page.evaluate(readTable), ["a|0.1|0.04||"]);
+
+    const many = Array.from({ length: 1000 }, (_, i) => `Study ${i + 1},${(i % 17) / 10},0.0${1 + (i % 8)}`);
+    const path = file("many.csv", `Study,yi,vi\n${many.join("\n")}\n`);
+    await giveFile(page, "#csvFile", path);
+    await page.waitFor("the import preview", () => document.getElementById("importPreview").style.display === "block");
+    const took = await page.evaluate(async () => {
+      const start = performance.now();
+      document.getElementById("previewImport").click();
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));    // until it is painted
+      return performance.now() - start;
+    });
+    const got = await page.evaluate(readTable);
+    sameAs("1,000 rows", [got.length, got[0], got[999]], [1000, "Study 1|0|0.01||", "Study 1000|1.3|0.08||"]);
+    if (took > 2000) throw new Error(`1,000 rows took ${(took / 1000).toFixed(1)} s to import`);
+    if (process.env.FOSMA_TIMES) console.log(`      1,000 rows imported in ${(took / 1000).toFixed(2)} s`);
+
+    const P = `<img src=x onerror=alert(1)>"><script>alert(2)</script>`;
+    await giveFile(page, "#sessionFile", file("hostile.json", JSON.stringify({ version: 1, settings: { effectType: "GENERIC" },
+      moderators: [{ name: `M${P}`, type: "categorical" }],
+      studies: [-0.1, 0.62, 0.35, -0.2, 0.9, 0.41].map((yi, i) => ({ study: `S${i} ${P}`, inputs: { yi: String(yi), vi: "0.04" }, group: `g${i % 2}${P}`,
+        cluster: `c${i % 3}${P}`, moderators: { [`M${P}`]: `${i % 3 ? "a" : "b"}${P}` } })),
+      rob: { domains: [`D${P}`], data: { [`S0 ${P}`]: { [`D${P}`]: "Low" } } } })));
+    await page.waitFor("the session", () => document.querySelector("#inputTable input")?.value.startsWith("S0"));
+    await page.run();
+    await page.openSections();
+    const made = await page.evaluate(async () => {
+      const found = new Set(), tooltip = document.getElementById("tooltip");
+      const bad = root => root.querySelectorAll("img, iframe, main script, [onerror]").length;
+      for (const el of document.querySelectorAll("svg circle, svg rect, svg path")) for (const type of ["mousemove", "focus"]) {
+        el.dispatchEvent(new MouseEvent(type));
+        if (bad(tooltip)) { found.add(`tooltip of ${el.closest("[id]")?.id}`); tooltip.replaceChildren(); }
+      }
+      await new Promise(r => setTimeout(r, 100));                          // an injected image would fail to load now
+      if (bad(document.body)) found.add("the page");
+      return [...found];
+    });
+    sameAs("markup in a file", made, []);
+  } catch (e) { await t.fail("files", e.message, page); }
+  await checkNoErrors(t, page, "console", "files");
+  await page.close();
+}
+
+async function checkSavedWork(t) {
+  // What was typed survives a reload; a cleared table stays cleared
+  let page = await Page.open(t.browser, t.url);
+  try {
+    await typeCell(page, 1, 0, "mine");
+    await settle();
+    await page.reload();
+    sameAs("after a reload", (await page.evaluate(readTable))[0].split("|")[0], "mine");
+    await page.press("C", { ctrl: true, shift: true });
+    await settle();
+    await page.reload();
+    sameAs("a cleared table after a reload", await page.evaluate(readTable), ["|||||||||".slice(0, 8)]);
+    // A draft that cannot be read: said, and the app works
+    await page.evaluate(() => localStorage.setItem("meta-analysis-draft", '{"version":1,"settings":{"effectType":"SMD"},"studies":[null]}'));
+    await page.evaluate(() => { window.addEventListener("beforeunload", () => localStorage.setItem("meta-analysis-draft", '{"version":1,"settings":{"effectType":"SMD"},"studies":[null]}')); });
+    await page.reload();
+    const said = await page.evaluate(() => document.getElementById("csvWarning").textContent);
+    if (!said.includes("could not be read")) throw new Error(`a damaged draft: ${said}`);
+    await page.loadExample("SMD");
+    await page.run();
+    sameAs("leaving a page whose work is saved asks nothing", page.asked, 0);
+  } catch (e) { await t.fail("saved-work", e.message, page); }
+  await checkNoErrors(t, page, "console", "saved-work");
+  await page.close();
+
+  // Storage that is blocked: in some privacy modes the property itself throws
+  page = await Page.open(t.browser, t.url, { before: `
+    Object.defineProperty(window, "localStorage", { configurable: true, get() { throw new DOMException("blocked", "SecurityError"); } });` });
+  try {
+    const text = await page.evaluate(saveNotice);
+    if (!/not saved automatically.*Save Session/.test(text)) throw new Error(`blocked storage, the notice: “${text}”`);
+    await page.clickOn("#saveNoticeDismiss");
+    await page.clickOn("#themeToggle");
+    await page.reload();
+    sameAs("leaving an untouched page asks nothing", page.asked, 0);
+    await page.clickOn("#saveNoticeDismiss");
+    await typeCell(page, 1, 0, "mine");
+    await typeCell(page, 1, 1, "0.5");
+    await settle();
+    sameAs("the notice is shown once", await page.evaluate(saveNotice), "");
+    await page.clickOn("#run");
+    await page.waitFor("the run to end", () => !document.getElementById("run").disabled);
+    await page.reload();
+    sameAs("leaving with unsaved work asks", page.asked, 1);
+  } catch (e) { await t.fail("saved-work", `blocked storage: ${e.message}`, page); }
+  await checkNoErrors(t, page, "blocked storage, console", "saved-work");
+  await page.close();
+
+  // Two tabs
+  const first = await Page.open(t.browser, t.url);
+  let second, idle;
+  try {
+    await typeCell(first, 1, 0, "first");
+    await settle();
+    second = await Page.open(t.browser, t.url, { context: first.context });
+    sameAs("the second tab restores the work", (await second.evaluate(readTable))[0].split("|")[0], "first");
+    await typeCell(second, 1, 0, "second");
+    await settle();
+    await first.waitFor("the notice in the first tab", () => !document.getElementById("saveNotice").hidden, { ms: 3000 });
+    await typeCell(first, 1, 0, "first again");
+    await settle();
+    sameAs("the first tab does not overwrite the second's work", await draftLabels(first), ["second"]);
+    await first.reload();
+    sameAs("  and asks before it is left", first.asked, 1);
+    sameAs("  and gets the saved work", (await first.evaluate(readTable))[0].split("|")[0], "second");
+    await typeCell(first, 1, 0, "third");
+    await settle();
+    await typeCell(second, 1, 0, "fourth");
+    await settle();
+    sameAs("nor the second the first's", await draftLabels(first), ["third"]);
+    await second.send("Page.bringToFront");
+    await second.clickOn("#saveTakeOver");
+    sameAs("Save this tab instead", await draftLabels(first), ["fourth"]);
+    idle = await Page.open(t.browser, t.url, { context: first.context });
+    await idle.clickOn("#themeToggle");                                     // the browser asks only after a click
+    await typeCell(second, 1, 0, "fifth");
+    await settle();
+    await idle.reload();
+    sameAs("a tab in which nothing was changed is left without a question", idle.asked, 0);
+    sameAs("  and does not write its old copy", await draftLabels(first), ["fifth"]);
+  } catch (e) { await t.fail("saved-work", `two tabs: ${e.message}`, first); }
+  for (const p of [first, second, idle].filter(Boolean)) await checkNoErrors(t, p, "two tabs, console", "saved-work");
+  for (const p of [second, idle].filter(Boolean)) await p.browser.send("Target.closeTarget", { targetId: p.target });
+  await first.close();
+}
+
 // ── Parts ────────────────────────────────────────────────────────────────────
 const TYPE_CHECKS = ["effect-types", "svg-text"];
 const TYPES = Object.keys(effectProfiles);
@@ -701,6 +890,13 @@ const PARTS = [
   { name: "settings", checks: ["typed-settings"], run: checkTypedSettings },
   { name: "layout", checks: ["page-scroll"], run: checkNoSidewaysScroll },
   { name: "visit", checks: ["first-visit", "tour"], run: checkFirstVisit },
+  { name: "files", checks: ["files"], run: async t => {
+    const dir = mkdtempSync(join(tmpdir(), "fosma-files-"));
+    const remove = () => { if (removeDir(dir)) cleanups.delete(remove); };
+    cleanups.add(remove);
+    try { await checkFiles(t, dir); } finally { remove(); }
+  } },
+  { name: "saving", checks: ["saved-work"], run: checkSavedWork },
 ];
 
 async function runPart(part, wanted, { exe, url, shots }) {

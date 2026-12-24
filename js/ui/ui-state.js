@@ -7,15 +7,22 @@
 
 import { buildSession } from "../io/session.js";
 import { effectProfiles, getProfile } from "../core/profiles.js";
+import { cellNumber, cellProblem, isMissingText } from "./ui-settings.js";
 
 // A row in which nothing is typed. It is ignored: no messages, not analysed, not saved
 export function isEmptyRow(row) {
   return [...row.querySelectorAll("input")].every(input => input.value.trim() === "");
 }
 
+// The effect type whose columns the rows of the table have. Rows are read by this, never by the selector: its value
+// changes before the table does.
+export function tableType() {
+  return document.getElementById("inputTable").dataset.type || document.getElementById("effectType").value;
+}
+
 // ---------------- VALIDATE ROW ----------------
 export function validateRow(row) {
-  const type    = document.getElementById("effectType").value;
+  const type    = tableType();
   const profile = getProfile(type);
   const inputs  = row.querySelectorAll("input");
 
@@ -35,7 +42,7 @@ export function validateRow(row) {
     const key = profile.inputs[idx - 1];
     const val = input.value.trim();
     typed[key] = val;
-    studyObj[key] = profile.rawInputs?.has(key) ? val : (val === "" || isNaN(val)) ? NaN : +val;
+    studyObj[key] = profile.rawInputs?.has(key) ? val : cellNumber(val);
   });
 
   // Delegate to the profile's validate function.
@@ -44,10 +51,10 @@ export function validateRow(row) {
   // Say what is wrong with what is in the cell. Also for an optional number, which must not be replaced by its default
   // because it cannot be read. NA, as R writes a missing value, is the same as an empty cell.
   for (const [key, val] of Object.entries(typed)) {
-    const missing = /^(|na|nan|n\/a)$/i.test(val);
+    const missing = isMissingText(val);
     if (missing && errors[key]) errors[key] = `${key} is missing`;
-    else if (!missing && !profile.rawInputs?.has(key) && !Number.isFinite(+val))
-      errors[key] = `${key}: “${val}” is not a number${/^[-−+]?\d*,\d+$/.test(val) ? " (use a decimal point)" : ""}`;
+    else if (!missing && !profile.rawInputs?.has(key) && !Number.isFinite(cellNumber(val)))
+      errors[key] = cellProblem(key, val);
   }
   const valid = Object.keys(errors).length === 0;
 
@@ -66,7 +73,7 @@ export function validateRow(row) {
   inputs.forEach(input => {
     if (!("mod" in input.dataset) || input.dataset.modType !== "continuous") return;
     const val = input.value.trim();
-    if (val !== "" && isNaN(+val)) input.classList.add("input-error");
+    if (!isMissingText(val) && !Number.isFinite(cellNumber(val))) input.classList.add("input-error");
   });
 
   return valid;
@@ -93,7 +100,7 @@ export function readRveRho() {
 // Gather the current UI state into a versioned session object.
 // Schema is defined in session.js.
 export function gatherSessionState(mods, scaleMods, ixs, robState) {
-  const type    = document.getElementById("effectType").value;
+  const type    = tableType();
   const profile = effectProfiles[type];
 
   const settings = {
@@ -143,14 +150,15 @@ export function gatherSessionState(mods, scaleMods, ixs, robState) {
     });
     const group   = inputs[profile.inputs.length + 1]?.value ?? "";
     const cluster = inputs[profile.inputs.length + 2]?.value ?? "";
-    const modValues = {};
+    const modValues = Object.create(null);                 // a moderator may be named "__proto__"
     [...mods, ...scaleMods].forEach(m => { modValues[m.name] = readModValue(r, m.name); });
+    const kept = r._kept && Object.keys(r._kept).length ? { ...r._kept } : null;   // of another effect type
 
     // Skip completely empty rows
     const allVals = [study, ...Object.values(effectInputs), group, cluster, ...Object.values(modValues)];
-    if (allVals.every(v => v === "")) return;
+    if (!kept && allVals.every(v => v === "")) return;
 
-    studies.push({ study, inputs: effectInputs, group, cluster, moderators: modValues });
+    studies.push({ study, inputs: effectInputs, group, cluster, moderators: modValues, ...(kept && { kept }) });
   });
 
   return buildSession(settings, savedModerators, studies, robState, savedScaleModerators, savedInteractions);

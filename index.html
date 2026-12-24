@@ -11,7 +11,8 @@
   /* Anti-FOUC: resolve theme before first paint so dark↔light never flashes.
      Priority: localStorage > OS preference > light (default). */
   (function () {
-    var saved = localStorage.getItem("theme");
+    var saved = null;
+    try { saved = localStorage.getItem("theme"); } catch (e) { /* storage can be blocked */ }
     var theme = saved
       ? saved
       : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
@@ -91,6 +92,8 @@
 
         <!-- Locale-detection warning (shown when confidence < high) -->
         <div id="previewLocaleWarn" class="preview-locale-warn" style="display:none"></div>
+        <!-- Why the file cannot be imported, and what to check before importing it -->
+        <div id="previewProblems" class="preview-locale-warn" role="status" style="display:none"></div>
 
         <!-- Column mapping summary -->
         <div id="previewMapping" class="preview-mapping"></div>
@@ -1403,13 +1406,14 @@
       <h2>Data input</h2>
       <ul>
         <li><strong>Manual entry</strong> — inline editable table with per-field validation, error highlighting and a message that says what is missing or wrong; rows in which nothing is typed are ignored; rows can be reordered by drag-and-drop or <kbd>Alt+↑</kbd> / <kbd>Alt+↓</kbd></li>
-        <li><strong>CSV import</strong> — auto-detects delimiter and effect type from column headers; preview panel with column-mapping controls before committing</li>
+        <li><strong>CSV import</strong> — auto-detects delimiter and effect type from column headers; reads UTF-8, UTF-16 and Windows-1252 files; preview panel with column-mapping controls, and what cannot be read, before committing</li>
         <li><strong>Session save / load</strong> — full application state (data, settings, moderators, RoB ratings) serialised to JSON</li>
-        <li><strong>Auto-save</strong> — drafts written to <code>localStorage</code>; a recovery banner appears on reload if unsaved changes exist</li>
+        <li><strong>Auto-save</strong> — the work is saved in the browser (<code>localStorage</code>) and restored on the next load; the page says when it cannot save, or when another tab has saved other work</li>
+        <li><strong>Undo</strong> — for clearing, importing, loading a session and removing rows, moderators and risk-of-bias domains; a change of effect type keeps what was typed</li>
         <li><strong>Cluster ID column</strong> — optional study identifier for dependent effect sizes (e.g. multiple outcomes or subgroups from the same trial); activates cluster-robust SE, RVE, and three-level meta-analysis sections in the results panel</li>
       </ul>
       <p>CSV column names match the input fields for each effect type (e.g. <code>m1, sd1, n1, m2, sd2, n2</code>
-      for MD; <code>a, b, c, d</code> for OR). A <code>label</code> column is optional but recommended.
+      for MD; <code>a, b, c, d</code> for OR). A <code>study</code> column with the study names is optional but recommended.
       A <code>group</code> column assigns studies to subgroups.</p>
 
       <!-- ---- Export ---- -->
@@ -1531,6 +1535,15 @@
   <div class="draft-banner-actions">
     <button id="draftStartFresh">Discard draft</button>
     <button id="draftDismiss" aria-label="Dismiss">×</button>
+  </div>
+</div>
+
+<!-- Shown when the work is not saved automatically -->
+<div id="saveNotice" role="alert" hidden>
+  <span id="saveNoticeText"></span>
+  <div class="draft-banner-actions">
+    <button id="saveTakeOver">Save this tab instead</button>
+    <button id="saveNoticeDismiss" aria-label="Dismiss">×</button>
   </div>
 </div>
 

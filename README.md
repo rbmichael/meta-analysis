@@ -189,9 +189,10 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 ## Data input
 
 - **Manual entry** — inline editable table; rows validate on input with per-field error highlighting and a message that says what is missing or wrong; rows in which nothing is typed are ignored; reorder rows by drag-and-drop or Alt+↑ / Alt+↓
-- **CSV import** — auto-detects delimiter and effect type from column headers; shows a preview panel with column-mapping controls before committing
+- **CSV import** — auto-detects delimiter and effect type from column headers; reads UTF-8, UTF-16 and Windows-1252 files; shows a preview panel with column-mapping controls, and what cannot be read, before committing
 - **Session save / load** — full application state (data, settings, moderators, RoB ratings) serialised to JSON
-- **Auto-save** — drafts written to `localStorage`; a recovery banner appears on next load if unsaved changes exist
+- **Auto-save** — the work is saved in the browser (`localStorage`) and restored on the next load; the page says when it cannot save, or when another tab has saved other work
+- **Undo** — for clearing, importing, loading a session and removing rows, moderators and risk-of-bias domains; a change of effect type keeps what was typed
 - **Cluster ID column** — optional study identifier for dependent effect sizes (e.g. multiple outcomes or subgroups from the same trial); activates cluster-robust SE, RVE, and three-level meta-analysis sections in the results panel
 
 CSV column names match the input fields for each effect type (e.g. `m1,sd1,n1,m2,sd2,n2` for MD; `a,b,c,d` for OR). A `Study` column with the study names is optional but recommended. A `Group` column assigns studies to subgroups, a `Cluster` column to clusters. Every other named column becomes a moderator.

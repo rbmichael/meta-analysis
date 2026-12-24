@@ -44,6 +44,7 @@
 
 import { downloadBlob, downloadBlobObject } from "./io.js";
 import { encodeTIFF } from "./tiff.js";
+import { xmlSafe } from "../core/utils-html.js";
 
 // Regex that matches a single var(--token) reference (one level, no fallback).
 const VAR_RE = /var\(\s*(--[\w-]+)\s*\)/g;
@@ -182,7 +183,7 @@ export function serializeSVG(svgEl) {
     bg.setAttribute("fill", currentBgColour());
     clone.insertBefore(bg, clone.firstChild);
   }
-  return new XMLSerializer().serializeToString(clone);
+  return xmlSafe(new XMLSerializer().serializeToString(clone));
 }
 
 // The plot with this id for a report, or "" if there is none. A plot that no longer applies (L'Abbé after
@@ -232,7 +233,7 @@ export function collectPagedSVGs(svgId, drawFn, drawArgs, options) {
 export function exportSVG(svgEl, filename = "plot.svg") {
   if (!svgEl) return;
 
-  const svgStr = new XMLSerializer().serializeToString(prepareSVGClone(svgEl));
+  const svgStr = xmlSafe(new XMLSerializer().serializeToString(prepareSVGClone(svgEl)));
   downloadBlob(svgStr, filename, "image/svg+xml;charset=utf-8");
 }
 
@@ -245,7 +246,7 @@ function rasteriseSVG(svgEl, scale) {
   const h = +svgEl.getAttribute("height") || svgEl.getBoundingClientRect().height;
 
   const clone  = prepareSVGClone(svgEl);
-  const svgStr = new XMLSerializer().serializeToString(clone);
+  const svgStr = xmlSafe(new XMLSerializer().serializeToString(clone));
 
   // UTF-8 encoding handles non-ASCII characters in study labels.
   const svgDataURL = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgStr);

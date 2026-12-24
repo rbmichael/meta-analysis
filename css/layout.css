@@ -711,6 +711,8 @@ input[aria-invalid="true"] {
   transform: translateX(-50%);
   z-index: 10000;
   min-width: 260px;
+  width: max-content;
+  max-width: calc(100vw - 40px);
   background: var(--bg-elevated);
   border: 1px solid var(--border-accent);
   border-radius: var(--radius-md);
@@ -728,7 +730,8 @@ input[aria-invalid="true"] {
 
 #undoToastLabel {
   flex: 1;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 #undoToastBtn {

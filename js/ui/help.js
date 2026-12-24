@@ -19,8 +19,11 @@ export const HELP = {
            "a Cluster column to clusters. Every other named column becomes a moderator. " +
            "A preview panel shows how the columns were matched before you import. " +
            "Importing replaces the studies and moderators and removes the old results; the settings stay as they are. " +
-           "Export CSV: download the current data table as a CSV file. It holds only the data: to keep the settings and " +
-           "the type of each moderator, save a session.",
+           "It can be undone. UTF-8, UTF-16 and Windows-1252 files can be read. The preview says what is not imported and " +
+           "why a file cannot be imported. " +
+           "Export CSV: download the current data table as a CSV file. It holds only the data, in the columns of the present " +
+           "effect type: to keep the settings, the type of each moderator and the values that a change of effect type has " +
+           "set aside, save a session.",
   },
 
   "input.session": {
@@ -30,11 +33,12 @@ export const HELP = {
            "cumulative order, trim-and-fill toggles, Bayesian priors, selection-model settings, " +
            "the Multivariate table and settings, and RoB ratings — to a JSON file. " +
            "Load Session: restores a previously saved session from that JSON file. It replaces all data and settings and " +
-           "removes the old results, so click Run afterwards. " +
+           "removes the old results, so click Run afterwards. It can be undone. " +
            "A typed setting is saved as shown, also if it cannot be used. A choice that the app does not have, or a value of the wrong kind, " +
            "is replaced by the default, with a message. A file with a part in the wrong form is refused, and nothing on the page changes. " +
-           "Sessions are also auto-saved to browser localStorage; a recovery banner " +
-           "appears on next load if unsaved changes are detected.",
+           "The work is also saved automatically in this browser and restored when the page is loaded again. If the browser " +
+           "does not allow that, or another tab of the app has saved other work, the page says so; save a session then. " +
+           "A saved session is the only copy that does not depend on the browser.",
   },
 
   "input.group": {
@@ -1449,7 +1453,7 @@ export const HELP = {
   "keyboard.shortcuts": {
     title: "Keyboard shortcuts",
     body:  "Ctrl+Enter (Cmd+Enter on Mac) — run analysis and switch to Results.\n" +
-           "Ctrl+Shift+C (Cmd+Shift+C) — clear all study rows.\n" +
+           "Ctrl+Shift+C (Cmd+Shift+C) — clear the table that is shown (can be undone).\n" +
            "Alt+↑ / Alt+↓ — move the focused row up or down.\n" +
            "Escape — close this help popover.\n" +
            "← / → arrow keys — navigate forest plot pages (when Results tab is active " +

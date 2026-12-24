@@ -2068,7 +2068,7 @@ export function drawCumulativeFunnel(cumulativeStudies, cumResults, profile, ste
       .attr("r", 4)
       .attr("fill",   T.bgSurfaceHover)
       .attr("stroke", T.fgSubtle),
-    d => `<b>${d.label ?? ""}</b><br>yi = ${d.yi.toFixed(3)}&nbsp; SE = ${d.se.toFixed(3)}`
+    d => `<b>${escapeHTML(d.label ?? "")}</b><br>yi = ${d.yi.toFixed(3)}&nbsp; SE = ${d.se.toFixed(3)}`
   );
 
   if (newStudy) {
@@ -2080,7 +2080,7 @@ export function drawCumulativeFunnel(cumulativeStudies, cumResults, profile, ste
         .attr("fill",         T.accentLight)
         .attr("stroke",       T.accent)
         .attr("stroke-width", 1.5),
-      d => `<b>${d.label ?? ""}</b> ← added at this step<br>yi = ${d.yi.toFixed(3)}&nbsp; SE = ${d.se.toFixed(3)}`
+      d => `<b>${escapeHTML(d.label ?? "")}</b> ← added at this step<br>yi = ${d.yi.toFixed(3)}&nbsp; SE = ${d.se.toFixed(3)}`
     );
   }
 
@@ -3703,7 +3703,7 @@ export function drawRoBSummary(studies, domains, robData, options = {}) {
           .attr("width", w).attr("height", BAR_H)
           .attr("fill", ROB_COLORS[rating])
           .attr("fill-opacity", 0.85),
-        d => `<strong>${d.dom}</strong><br>${d.rating}: ${d.n} / ${d.total} (${d.pct}%)`
+        d => `<strong>${escapeHTML(d.dom)}</strong><br>${d.rating}: ${d.n} / ${d.total} (${d.pct}%)`
       );
 
       // Percentage label inside bar (if wide enough)
@@ -4811,7 +4811,7 @@ export function drawRadialPlot(studies, m, profile, options = {}) {
       const disp = isTransformed
         ? `${fmt4(profile.transform(d.raw))} (raw: ${fmt4(d.raw)})`
         : fmt4(d.raw);
-      return `<strong>${d.label || "Study"}</strong><br>` +
+      return `<strong>${escapeHTML(d.label || "Study")}</strong><br>` +
         `y/SE = ${fmt4(d.yi)}<br>` +
         `1/SE = ${fmt4(d.xi)}<br>` +
         `Effect (yᵢ) = ${disp}<br>` +

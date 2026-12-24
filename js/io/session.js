@@ -20,7 +20,8 @@
 //                     are saved as the text in the field, also if it cannot be used. Numbers are accepted.
 //   moderators    — array of { name, type } objects
 //   interactions  — array of { name, termA, termB } interaction term specs
-//   studies       — array of { study, inputs: {col: value}, group, cluster, moderators: {name: value} }
+//   studies       — array of { study, inputs: {col: value}, group, cluster, moderators: {name: value},
+//                     kept?: {col: value} }   (typed for another effect type, in columns that this one lacks)
 //   mv            — multivariate mode state (up to 1.3.1 only present when MV data exists):
 //                     struct, method, ciMethod ("normal"|"t"), slopes, rho,
 //                     moderators: string[], active: boolean,
@@ -64,7 +65,7 @@ const isModerators = v => isList(v, m => isRecord(m) && isName(m.name));
 const PARTS = {
   settings: isRecord,
   studies: v => isList(v, row => isRecord(row) && [row.study, row.group, row.cluster].every(x => absentOr(x, isScalar))
-    && absentOr(row.inputs, isValues) && absentOr(row.moderators, isValues)),
+    && absentOr(row.inputs, isValues) && absentOr(row.moderators, isValues) && absentOr(row.kept, isValues)),
   moderators: isModerators,
   scaleModerators: isModerators,
   interactions: v => isList(v, ix => isRecord(ix) && isName(ix.termA) && isName(ix.termB)),
@@ -91,6 +92,9 @@ export function parseSession(text) {
 
   const unreadable = Object.keys(PARTS).filter(key => raw[key] !== undefined && !PARTS[key](raw[key]));
   if (unreadable.length) return { ok: false, error: `Session file cannot be read: ${unreadable.join(", ")} ${unreadable.length === 1 ? "has" : "have"} the wrong form.` };
+  // Loading a file without either would only empty the page
+  if (raw.settings === undefined && raw.studies === undefined && raw.mv === undefined)
+    return { ok: false, error: "Session file cannot be read: it has no studies and no settings. Is it a file that Save Session wrote?" };
   // Without its effect type the columns of the studies cannot be read, so no default takes its place
   const type = raw.settings?.effectType;
   if (type !== undefined && !(typeof type === "string" && Object.hasOwn(effectProfiles, type)))

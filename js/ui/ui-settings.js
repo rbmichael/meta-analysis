@@ -12,6 +12,27 @@ import { selectionInputError } from "../stats/analysis.js";
 const NUMBER = /^[+-]?(\d+([.,]\d*)?|[.,]\d+)([eE][+-]?\d+)?$/;    // with a decimal point or a decimal comma
 const THOUSANDS = /^[+-]?[1-9]\d{0,2},\d{3}$/;                       // such as 1,000: a thousand, or one with three decimals
 
+// Is a cell empty, or does it say that the value is missing? NA is how R writes that.
+export const isMissingText = text => /^(|na|nan|n\/a)$/i.test(String(text).trim());
+
+// A number typed in a table cell or read from a file into one: as in the settings above, but with a decimal point only
+// (a file with decimal commas is converted when it is imported). NaN if it is not a number.
+export function cellNumber(text) {
+  const s = String(text).trim().replace(/−/g, "-");
+  return NUMBER.test(s) && !s.includes(",") ? Number(s) : NaN;
+}
+
+// What is wrong with a cell that cellNumber() cannot read
+export function cellProblem(name, text) {
+  const s = String(text).trim();
+  if (THOUSANDS.test(s.replace(/−/g, "-")))
+    return `${name}: “${s}” is not clear: type ${s.replace(",", "")} or ${s.replace(",", ".")} with a point`;
+  return `${name}: “${s}” is not a number${/^[-−+]?\d*,\d+$/.test(s) ? " (use a decimal point)" : ""}`;
+}
+
+// Would this be a number with the right separator? For telling a column of numbers from a column of names
+export const isNumberLike = text => NUMBER.test(String(text).trim().replace(/−/g, "-"));
+
 // → { value, problem }. problem is "" if the value can be used; otherwise value is NaN.
 export function parseNumber(text, { min = -Infinity, max = Infinity } = {}) {
   const s = String(text).trim();

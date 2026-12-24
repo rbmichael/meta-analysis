@@ -150,7 +150,7 @@ function getHelp()       { return (_helpMod       ??= import(`./help.js${_cb}`  
 function getGuide()      { return (_guideMod      ??= import(`./guide.js${_cb}`     ).catch(e => { _guideMod      = null; throw e; })); }
 function getOnboarding() { return (_onboardingMod ??= import(`./onboarding.js${_cb}`).catch(e => { _onboardingMod = null; throw e; })); }
 import { serializeSession, parseSession, missingInputCols } from "../io/session.js";
-import { saveDraft, loadDraft, clearDraft } from "../io/autosave.js";
+import { saveDraft, loadDraft, clearDraft, isOtherDraft, draftStillStored, storedItem, storeItem, DRAFT_KEY } from "../io/autosave.js";
 import { MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, noSpreadNote, rveNote, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, orwinNotCalculated, pubBiasIvNote,
          regressionProblem, regressionBubbleNote, glmmForestNote, cumulativeNote, orchardNote, arrowNote } from "../io/sections.js";
 import { downloadBlob, readTextFile, serializeCSV } from "../io/io.js";
@@ -163,14 +163,14 @@ import { regStars, regFmtP, buildRegCoeffRows, buildRegFittedRows,
          buildSensitivityHTML, buildSubgroupHTML, renderGoshInfo,
          formatContrastResult, renderPermResults, buildTag, renderConvergenceBadge, buildGLMMPooledHTML }
   from "./ui-render.js";
-import { validateRow, gatherSessionState, readRveRho, isEmptyRow } from "./ui-state.js";
+import { validateRow, gatherSessionState, readRveRho, isEmptyRow, tableType } from "./ui-state.js";
 import { NOTHING_TO_RUN } from "./ui-warnings.js";
 import { initTable, moderators, doAddModerator, removeModerator, clearModerators,
          interactions, doAddInteraction, removeInteraction, clearInteractions,
          updateTableHeaders, addRow, commitPendingDelete, removeRow, clearRow,
          updateValidationWarnings, revalidateTable, collectStudies, ensureModColumn, removeModColumn, modColumns,
          refreshPreviewUI, previewCSV, commitImport, cancelImport, getPendingImport,
-         reparseWithDelimiter, updatePendingDecimal }
+         reparseWithDelimiter, updatePendingDecimal, changeTableType, setKept, offerUndo, dropUndoOffer, msgModeratorRemoved }
   from "./ui-table.js";
 import { runAnalysisHeadless, selectionLabel } from "../tests/analysis-headless.js";
 
@@ -194,36 +194,83 @@ function _buildSession() {
 }
 
 // Return true if the session has any data worth preserving.
-// Prevents an effect-type change (which clears the standard table) from
-// overwriting a valid draft with an empty one.
 function _autosaveHasData(session) {
   if (session.studies?.length > 0) return true;
   return !!session.mv?.rows?.some(r => [r.study_id, r.outcome_id, r.yi, r.vi, ...Object.values(r.mods ?? {})].some(Boolean));
 }
 
+// Only what a page has changed is saved: an idle tab never overwrites the work of another. So the work of a session,
+// written as JSON, is compared with:
+let _stored  = null;    // what storage last got from this page, or what the page started with
+let _filed   = null;    // what was last saved to a session file
+let _wrote   = false;   // whether this page has written the draft
+let _started = false;   // not before init() has put the saved work back: until then there is nothing to save
+
 function scheduleSave() {
   clearTimeout(_saveTimer);
-  _saveTimer = setTimeout(() => {
-    const session = _buildSession();
-    if (_autosaveHasData(session)) saveDraft(session);
-  }, 1200);
+  _saveTimer = setTimeout(flushSave, 1200);
 }
+
+// Why the work is not saved automatically, said once
+const UNSAVED_TEXT = {
+  failed: "This browser does not let the page save, so your work is not saved automatically. To keep it, use Save Session.",
+  other:  "Another tab of this app has saved other work. So as not to overwrite it, this tab is not saved automatically.",
+};
+let _toldUnsaved = "";
+function _tellUnsaved(why) {
+  if (_toldUnsaved === why) return;
+  _toldUnsaved = why;
+  document.getElementById("saveNoticeText").textContent = UNSAVED_TEXT[why];
+  document.getElementById("saveTakeOver").hidden = why !== "other";
+  document.getElementById("saveNotice").hidden = false;
+}
+
+// Saves now, if there is something new to save
+function flushSave({ takeOver = false } = {}) {
+  clearTimeout(_saveTimer);
+  _saveTimer = null;
+  if (!_started) return;
+  const session = _buildSession(), work = JSON.stringify(session);
+  // Nothing new, and either storage still holds this page's draft, or it is not this page's work, or there is nothing to lose
+  if (work === _stored && !takeOver && (!_wrote || draftStillStored(session) || !_autosaveHasData(session))) return;
+  const result = saveDraft(session, { takeOver });
+  if (result !== "saved") { _tellUnsaved(result); return; }
+  _stored = work;
+  _wrote = true;
+  _toldUnsaved = "";
+  document.getElementById("saveNotice").hidden = true;
+}
+
+// Would closing the page lose work?
+function _workAtRisk() {
+  const session = _buildSession(), work = JSON.stringify(session);
+  if (!_started || !_autosaveHasData(session) || work === _filed) return false;
+  return work !== _stored || (_wrote && !draftStillStored(session));
+}
+
+document.getElementById("saveTakeOver").addEventListener("click", () => flushSave({ takeOver: true }));
+document.getElementById("saveNoticeDismiss").addEventListener("click", () => { document.getElementById("saveNotice").hidden = true; });
+
+// Another tab has saved: say so at once if this tab has work of its own that is no longer the saved one
+window.addEventListener("storage", e => {
+  if (e.key !== DRAFT_KEY || !_started) return;
+  const session = _buildSession();
+  if ((_wrote || JSON.stringify(session) !== _stored) && _autosaveHasData(session) && isOtherDraft(e.newValue, session)) _tellUnsaved("other");
+});
 
 // ---------------- DEBOUNCED ANALYSIS ----------------
 
 let _analysisRunning = false;
 
-// Flush any pending debounced save immediately.
-// Called on beforeunload and visibilitychange so changes made in the last
-// 1.2 s before tab close/backgrounding are not lost.
-function flushSave() {
-  clearTimeout(_saveTimer);
-  _saveTimer = null;
-  const session = _buildSession();
-  if (_autosaveHasData(session)) saveDraft(session);
-}
-
-window.addEventListener("beforeunload", flushSave);
+// Changes made in the last 1.2 s before the page is closed or hidden are not lost. If the work cannot be saved, the
+// browser asks before the page is left.
+window.addEventListener("beforeunload", e => {
+  flushSave();
+  if (_workAtRisk()) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") flushSave();
 });
@@ -530,7 +577,7 @@ function renderScaleModTags() {
   if (!container) return;
   container.innerHTML = "";
   scaleModerators.forEach(({ name }) => {
-    const span = buildTag(name, () => removeScaleModerator(name), "Remove scale moderator");
+    const span = buildTag(name, () => undoable(msgModeratorRemoved(name), () => removeScaleModerator(name)), "Remove scale moderator");
     container.appendChild(span);
   });
 }
@@ -581,7 +628,7 @@ function renderRoBDomainTags() {
     const btn = document.createElement("button");
     btn.textContent = "×";
     btn.setAttribute("aria-label", `Remove ${name}`);
-    btn.addEventListener("click", () => removeRoBDomain(name));
+    btn.addEventListener("click", () => undoable(`Risk-of-bias domain “${name}” removed`, () => removeRoBDomain(name)));
     tag.appendChild(btn);
     container.appendChild(tag);
   });
@@ -648,7 +695,7 @@ function renderRoBDataGrid() {
       _applyRoBClass(sel, current);
 
       sel.addEventListener("change", () => {
-        if (!robPlotState.data[label]) robPlotState.data[label] = {};
+        if (!robPlotState.data[label]) robPlotState.data[label] = Object.create(null);
         robPlotState.data[label][domain] = sel.value;
         _applyRoBClass(sel, sel.value);
         markStale();
@@ -706,14 +753,14 @@ function _applyTheme(theme) {
 
 // On load: honour localStorage, fall back to OS preference.
 _applyTheme(
-  localStorage.getItem("theme") ??
+  storedItem("theme") ??
   (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
 );
 
 _themeToggle.addEventListener("click", () => {
   const current = document.documentElement.dataset.theme;
   const next = THEMES[(THEMES.indexOf(current) + 1) % THEMES.length];
-  localStorage.setItem("theme", next);
+  storeItem("theme", next);
   _applyTheme(next);
   // "App default" plots embed var(--xxx) colour references that are resolved at
   // paint time.  Re-rendering after the page theme changes ensures computed fills
@@ -845,9 +892,11 @@ document.getElementById("addStudy").addEventListener("click", () => { addRow(); 
 document.getElementById("run").addEventListener("click", async () => { if (await runAnalysis()) showView("results"); });
 document.getElementById("import").addEventListener("click", () => document.getElementById("csvFile").click());
 document.getElementById("csvFile").addEventListener("change", async e => {
-  if (!e.target.files[0]) return;
+  const file = e.target.files[0];
+  if (!file) return;
+  e.target.value = "";                          // so that the same file can be chosen again, once it is corrected
   try {
-    await previewCSV(e.target.files[0]);
+    await previewCSV(file);
   } catch (err) {
     const warn = document.getElementById("csvWarning");
     warn.textContent = `Could not read file: ${err?.message ?? err}`;
@@ -863,11 +912,14 @@ document.getElementById("csvFile").addEventListener("change", async e => {
 document.getElementById("previewImport").addEventListener("click", () => {
   document.getElementById("previewImport").textContent = "Import";
   const pending = getPendingImport();
+  commitPendingDelete();
+  const before = _snapshot();
   if (pending?.mvHeaders && mvState.active) {
     commitImportMV(pending.parsed, pending.mvHeaders);
     cancelImport();
     clearResults();
     scheduleSave();
+    _offerRestore("Table replaced by the file", before);
     return;
   }
   const missingCols = commitImport();
@@ -882,7 +934,35 @@ document.getElementById("previewImport").addEventListener("click", () => {
     warningDiv.textContent = `Warning: CSV is missing required columns: ${missingCols.join(", ")}`;
     warningDiv.style.display = "block";
   }
+  _offerRestore("Table replaced by the file", before);
 });
+
+// ---------------- UNDO ----------------
+// What replaces or removes typed data (a file, a session, clearing the table, removing a moderator) can be undone.
+// The work before it is kept as a session.
+const _snapshot = () => JSON.parse(JSON.stringify(_buildSession()));   // a copy: the ratings in a session are the live ones
+
+function _offerRestore(text, before) {
+  dropUndoOffer();                 // an older offer would take this change back too
+  const typed = _autosaveHasData(before) || Object.keys(before.rob.data).length > 0;
+  if (typed && JSON.stringify(before) !== JSON.stringify(_buildSession())) offerUndo(text, () => _restore(before));
+}
+
+// Runs an action that removes typed data, and offers to undo it
+function undoable(text, action) {
+  commitPendingDelete();
+  const before = _snapshot();
+  action();
+  _offerRestore(text, before);
+}
+
+function _restore(session) {
+  applySession(session);
+  syncMHOptions(document.getElementById("effectType").value);
+  revalidateTable();
+  _hideCsvWarning();
+  markStale();
+}
 document.getElementById("previewCancel").addEventListener("click", () => {
   document.getElementById("previewImport").textContent = "Import";
   cancelImport();
@@ -917,6 +997,8 @@ document.getElementById("scaleModName").addEventListener("keydown", e => { if (e
 // With a GLMM and many studies this takes seconds: say so, and let the page show it before the calculation blocks it, as in runAnalysis()
 let _cumulativeWaiting = false;
 document.getElementById("cumulativeOrder").addEventListener("change", async () => {
+  dropUndoOffer();                              // as for every setting: Undo would take this choice back too
+  scheduleSave();                               // and no results become old, so markStale() is not called
   if (cumForestPlot.sourceStudies && cumForestPlot.method === "GLMM") {
     if (_cumulativeWaiting) return;                   // the calculation that waits reads the order when it starts
     const busy = document.getElementById("cumulativeBusy");
@@ -1028,21 +1110,22 @@ document.addEventListener("keydown", e => {
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "C" || e.key === "c")) {
     e.preventDefault();
     if (_analysisRunning) return;
-    commitPendingDelete();                       // its timer must not touch the new table
-    if (mvState.active) {
-      document.getElementById("mvTableBody").innerHTML = "";
-      addMVRow();
-      updateMVValidationWarnings();
-    } else {
-      const table = document.getElementById("inputTable");
-      while (table.rows.length > 1) table.deleteRow(1);
-      addRow();
-      renderRoBDataGrid();
-      revalidateTable();
-    }
-    _hideCsvWarning();
-    clearResults();
-    scheduleSave();
+    undoable("Table cleared", () => {            // also ends a pending deletion, whose timer must not touch the new table
+      if (mvState.active) {
+        document.getElementById("mvTableBody").innerHTML = "";
+        addMVRow();
+        updateMVValidationWarnings();
+      } else {
+        const table = document.getElementById("inputTable");
+        while (table.rows.length > 1) table.deleteRow(1);
+        addRow();
+        renderRoBDataGrid();
+        revalidateTable();
+      }
+      _hideCsvWarning();
+      clearResults();
+      scheduleSave();
+    });
     return;
   }
 
@@ -1196,7 +1279,7 @@ document.getElementById("draftStartFresh").addEventListener("click", () => {
 
   resetControls([...MAIN_SETTINGS, ...ADVANCED_SETTINGS, ...MV_SETTINGS, "plotTheme"]);
   appState.plotTheme = "default";
-  localStorage.removeItem("fosma-plot-theme");
+  storeItem("fosma-plot-theme", null);
   document.getElementById("effectType").value = "SMD";   // as on the first visit
 
   // Sync dependent UI state.
@@ -1212,7 +1295,7 @@ document.getElementById("draftStartFresh").addEventListener("click", () => {
   clearModerators();
   refreshInteractionUI();
   robPlotState.domains = [];
-  robPlotState.data    = {};
+  robPlotState.data    = Object.create(null);
   renderRoBDomainTags();
   renderRoBDataGrid();
   updateTableHeaders();
@@ -1226,6 +1309,9 @@ document.getElementById("draftStartFresh").addEventListener("click", () => {
   _hideCsvWarning();
   revalidateTable();
   clearResults();
+  dropUndoOffer();
+  _stored = JSON.stringify(_buildSession());    // nothing to save until something is typed
+  _wrote = false;
 });
 
 // Draft restore is handled inside init() — see below.
@@ -1448,13 +1534,13 @@ document.addEventListener("click", e => {
 document.getElementById("effectType").addEventListener("change", () => {
   const type = document.getElementById("effectType").value;
   commitPendingDelete();   // else Undo would bring back a row of the old columns
-  updateTableHeaders();
+  // With ?tests in the address, the example data of the new type. Otherwise the rows stay, with what was typed
+  if (USE_EXAMPLES) { updateTableHeaders(); populateExampleData(type); }
+  else changeTableType(type);
   syncMHOptions(type);
 
-  // Populate example data for testing
-  populateExampleData(type);
-
   _hideCsvWarning();
+  renderRoBDataGrid();
   revalidateTable();
   markStale();
 });
@@ -1735,7 +1821,9 @@ document.getElementById("profileLikScale").addEventListener("change", () => {
 // ---------------- SESSION SAVE ----------------
 
 function saveSession() {
-  downloadBlob(serializeSession(_buildSession()), "session.json", "application/json;charset=utf-8;");
+  const session = _buildSession();
+  downloadBlob(serializeSession(session), "session.json", "application/json;charset=utf-8;");
+  _filed = JSON.stringify(session);
 }
 
 // ---------------- SESSION APPLY ----------------
@@ -1842,20 +1930,23 @@ function applySession(session) {
   const table = document.getElementById("inputTable");
   while (table.rows.length > 1) table.deleteRow(1);
 
+  // A moderator may be named "constructor" or "__proto__": only the row's own values count
+  const own = (values, name) => values && Object.hasOwn(values, name) ? values[name] : undefined;
   savedStudies.forEach(row => {
     const v = [];
     v.push(row.study ?? "");
     profile.inputs.forEach(col => v.push(row.inputs?.[col] ?? ""));
     v.push(row.group ?? "");
     v.push(row.cluster ?? "");
-    modColumns().forEach(m => v.push(row.moderators?.[m.name] ?? ""));
-    addRow(v);
+    modColumns().forEach(m => v.push(own(row.moderators, m.name) ?? ""));
+    setKept(addRow(v), row.kept);
   });
   if (!savedStudies.length) addRow();   // a table without a row has nowhere to type
 
   // Restore risk-of-bias state
   robPlotState.domains = Array.isArray(rob.domains) ? [...rob.domains] : [];
-  robPlotState.data    = rob.data ?? {};
+  robPlotState.data    = Object.create(null);     // by study label, then domain: either may be "__proto__"
+  for (const [label, ratings] of Object.entries(rob.data ?? {})) robPlotState.data[label] = Object.assign(Object.create(null), ratings);
   // A rating that the grid does not offer would show a blank menu, and still be plotted
   Object.values(robPlotState.data).forEach(ratings => Object.keys(ratings).forEach(domain => {
     if (ROB_RATINGS.includes(ratings[domain])) return;
@@ -1891,7 +1982,7 @@ function applySession(session) {
         if (r.vi         !== undefined) tr.querySelector(".mv-vi").value = r.vi;
         mvModerators.forEach((name, i) => {
           const inputs = tr.querySelectorAll(".mv-mod-cell");
-          const value = (typeof r.mods === "object" ? r.mods : r)[name];   // up to version 1.3.1 they were next to yi and vi
+          const value = own(typeof r.mods === "object" ? r.mods : r, name);   // up to version 1.3.1 they were next to yi and vi
           if (inputs[i] && value !== undefined) inputs[i].value = value;
         });
       });
@@ -1925,7 +2016,7 @@ async function loadSession(file) {
   cancelImport();
 
   let text;
-  try { text = await readTextFile(file); }
+  try { ({ text } = await readTextFile(file)); }
   catch {
     warningDiv.textContent = "Could not read the selected session file.";
     warningDiv.style.display = "block";
@@ -1939,16 +2030,19 @@ async function loadSession(file) {
     return;
   }
 
+  commitPendingDelete();
+  const before = _snapshot();
   const { profile, savedStudies, settingsProblem } = applySession(result.session);
   clearResults();
   scheduleSave();
   const _sessionType = document.getElementById("effectType").value;
   syncMHOptions(_sessionType);
-  { const { studies, excluded, softWarnings } = collectStudies(_sessionType); updateValidationWarnings(studies, excluded, softWarnings); }
+  { const { studies, excluded, softWarnings } = collectStudies(); updateValidationWarnings(studies, excluded, softWarnings); }
 
   // Warn about any effect-input columns absent from the saved data, and about settings that could not be taken over.
   const missingCols = missingInputCols(profile.inputs, savedStudies);
   showSessionWarnings([missingCols.length > 0 ? `Warning: session is missing data for: ${missingCols.join(", ")}` : "", settingsProblem]);
+  _offerRestore("Session loaded", before);
 }
 
 function showSessionWarnings(warnings) {
@@ -1978,8 +2072,7 @@ function exportCSV() {
     return;
   }
 
-  const type    = document.getElementById("effectType").value;
-  const profile = effectProfiles[type];
+  const profile = effectProfiles[tableType()];
 
   const headers = ["Study", ...profile.inputs, "Group", "Cluster", ...modColumns().map(m => m.name)];
   const rows    = [];
@@ -2125,6 +2218,7 @@ function init() {
     getScaleModerators: () => scaleModerators,
     removeScaleModerator,
     clearScaleModerators: () => { scaleModerators = []; renderScaleModTags(); },
+    undoable,
   });
 
   // Inject callbacks into ui-mv.js (required before MV table or session operations)
@@ -2134,6 +2228,7 @@ function init() {
     getCiAlpha,
     showConvergenceToast,
     onRunSuccess: () => { showFreshResults(); _buildJumpPill(); },
+    undoable,
   });
 
   // Wire the shared tooltip element into plots.js (removes "#tooltip" coupling)
@@ -2142,11 +2237,12 @@ function init() {
   // Populate effect type dropdowns from profiles
   populateEffectTypeDropdowns();
 
-  // Restore autosaved draft if one exists, otherwise populate example data.
-  const draft = loadDraft();
-  if (draft && _autosaveHasData(draft)) {
+  // Restore autosaved draft if one exists, otherwise populate example data. A draft without data is restored too:
+  // the table was cleared, and the settings and columns are still the user's.
+  const { draft, problem: draftProblem } = loadDraft();
+  if (draft) {
     showSessionWarnings([applySession(draft).settingsProblem]);
-    showDraftBanner(draft._savedAt);
+    if (_autosaveHasData(draft)) showDraftBanner(draft._savedAt);
   } else {
     // Default effect type: SMD (scale-free, broadly applicable)
     document.getElementById("effectType").value = "SMD";
@@ -2155,13 +2251,13 @@ function init() {
   }
   // Run validation after table is populated (draft restore or example data).
   {
-    const type = document.getElementById("effectType").value;
-    const { studies, excluded, softWarnings } = collectStudies(type);
+    const { studies, excluded, softWarnings } = collectStudies();
     updateValidationWarnings(studies, excluded, softWarnings);
   }
 
   // Initialise MH/Peto and PL availability based on default/restored settings.
-  syncMHOptions(document.getElementById("effectType").value);
+  syncMHOptions(document.getElementById("effectType").value, true);
+  if (draftProblem === "unreadable") showSessionWarnings(["The work that was saved automatically in this browser could not be read, so it was not restored."]);
 
   // Update RVE visibility whenever a cluster cell changes (no Run required).
   document.getElementById("inputTable").addEventListener("input", e => {
@@ -2196,6 +2292,11 @@ function init() {
     if (i === 0) return;
     validateRow(row);
   });
+
+  // From here on, what changes is saved
+  _stored = JSON.stringify(_buildSession());
+  _started = true;
+  if (draftProblem === "blocked") _tellUnsaved("failed");
 
   if (new URLSearchParams(window.location.search).has("tests")) {
     import("../tests/tests.js").then(({ runTests }) => runTests());
@@ -2248,7 +2349,7 @@ const appState = {
 
 // Restore plot theme from localStorage so the user's visual preference survives reload.
 {
-  const saved = localStorage.getItem("fosma-plot-theme");
+  const saved = storedItem("fosma-plot-theme");
   const sel   = document.getElementById("plotTheme");
   if (saved && sel && sel.querySelector(`option[value="${saved}"]`)) {
     sel.value          = saved;
@@ -2351,7 +2452,7 @@ document.querySelectorAll(".forest-pool-btn").forEach(btn => {
 
 document.getElementById("plotTheme").addEventListener("change", e => {
   appState.plotTheme = e.target.value;
-  localStorage.setItem("fosma-plot-theme", e.target.value);
+  storeItem("fosma-plot-theme", e.target.value);
   if (appState.reportArgs) {
     appState.reportArgs = { ...appState.reportArgs, plotTheme: appState.plotTheme };
   }
@@ -2600,7 +2701,10 @@ function flushDeferredDraws() {
 // toggle button so the user can see at a glance that a re-run is needed.
 // No-ops until the first successful runAnalysis() call (appState.hasRunOnce = true),
 // which prevents the banner from appearing before any results exist.
+// Called whenever data or settings change
 function markStale() {
+  dropUndoOffer();                 // undoing an earlier action would take this change back too
+  scheduleSave();
   // Only show stale indicators after the first run has produced results.
   // Without results, the reason why the last run gave none no longer applies to what has changed since.
   if (!appState.hasRunOnce) {
@@ -3611,7 +3715,7 @@ function _runStandardAnalysis() {
   const profile = effectProfiles[type];
 
   // ── Phase 1: Parse input table ────────────────────────────────────────
-  const { studies, excluded, softWarnings, missingCorrelation } = collectStudies(type, scaleModerators);
+  const { studies, excluded, softWarnings, missingCorrelation } = collectStudies(scaleModerators);
 
   if (!studies.length) {
     updateValidationWarnings(studies, excluded, softWarnings);

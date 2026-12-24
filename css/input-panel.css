@@ -229,6 +229,40 @@
   background: var(--bg-surface);
 }
 
+/* ---- Work is not saved automatically ---- */
+#saveNotice {
+  position: fixed;
+  top: 60px;
+  right: 20px;
+  z-index: 9500;
+  max-width: min(440px, calc(100vw - 40px));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--badge-warning-border);
+  border-radius: var(--radius-md);
+  padding: 8px 10px 8px 14px;
+  font-size: var(--font-size-base);
+  color: var(--color-warning);
+  box-shadow: var(--shadow-md);
+}
+
+#saveNotice[hidden] { display: none; }
+
+#saveNoticeText {
+  flex: 1 1 260px;
+}
+
+#saveTakeOver,
+#saveNoticeDismiss {
+  margin: 0;
+  padding: 3px 10px;
+  font-size: var(--font-size-sm);
+}
+
 /* ---- Stale banner ---- */
 #staleBanner {
   display: none;

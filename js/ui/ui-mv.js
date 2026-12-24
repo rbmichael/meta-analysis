@@ -26,21 +26,21 @@
 import { vcalc, mvMeta } from "../stats/multivariate.js";
 import { normalQuantile, tCritical } from "../core/utils.js";
 import { fmt } from "../core/format.js";
-import { escapeHTML } from "../core/utils-html.js";
+import { escapeHTML, xmlSafe } from "../core/utils-html.js";
 import { renderWarningBlocks, EMPTY_HINT_MV, describeProblems, msgExcluded, msgRepeatedOutcome, analysisChecks } from "./ui-warnings.js";
 import { isEmptyRow } from "./ui-state.js";
 import { cellRich, mvTables, mvBoundaryNote, mvFitLine, mvStudyData, convergenceBadge } from "../io/sections.js";
-import { readNumber, showFieldProblem } from "./ui-settings.js";
+import { readNumber, showFieldProblem, cellNumber, cellProblem, isMissingText } from "./ui-settings.js";
 import { PLOT_THEMES } from "../plots/plotThemes.js";
 import { resolveThemeVars, hasEmbeddedBackground, currentBgColour } from "../io/export.js";
 import { downloadBlob } from "../io/io.js";
 import {
   commitPendingDelete, registerDeleteCompanion,
-  showUndoToast, hideUndoToast, mapColumns, moveNeighbour,
+  showUndoToast, hideUndoToast, mapColumns, moveNeighbour, msgModeratorRemoved,
 } from "./ui-table.js";
 
 // ── Injected deps (set by initMV) ─────────────────────────────────────────────
-let _appState, _markStale, _getCiAlpha, _onRunSuccess, _showConvergenceToast;
+let _appState, _markStale, _getCiAlpha, _onRunSuccess, _showConvergenceToast, _undoable;
 
 // ── Shared state (exported — mutated in place by ui.js / applySession) ────────
 export const mvState = { active: false };
@@ -66,6 +66,7 @@ export function initMV(deps) {
   _getCiAlpha            = deps.getCiAlpha;
   _onRunSuccess          = deps.onRunSuccess;
   _showConvergenceToast  = deps.showConvergenceToast ?? (() => {});
+  _undoable              = deps.undoable;
 
   registerDeleteCompanion(_mvCommitPendingDelete);
 
@@ -112,12 +113,16 @@ export function renderMVModTags() {
     `</span>`
   ).join("");
   container.querySelectorAll("button[data-mod-idx]").forEach(btn => {
-    btn.addEventListener("click", () => _mvRemoveMod(Number(btn.dataset.modIdx)));
+    btn.addEventListener("click", () => _mvRemoveModUndoable(Number(btn.dataset.modIdx)));
   });
 }
 
+const _mvRemoveModUndoable = i => _undoable(msgModeratorRemoved(mvModerators[i]), () => _mvRemoveMod(i));
+
 function _mvRemoveMod(i) {
   mvModerators.splice(i, 1);
+  // Its column of cells goes with it: rebuildMVTableHeaders() only takes cells from the end
+  document.querySelectorAll("#mvTableBody tr").forEach(tr => tr.querySelectorAll(".mv-mod-cell")[i]?.closest("td").remove());
   renderMVModTags();
   rebuildMVTableHeaders();
   updateMVValidationWarnings();
@@ -193,7 +198,7 @@ export function rebuildMVTableHeaders() {
   tr.appendChild(thActions);
 
   tr.querySelectorAll("button[data-mod-idx]").forEach(btn => {
-    btn.addEventListener("click", () => _mvRemoveMod(Number(btn.dataset.modIdx)));
+    btn.addEventListener("click", () => _mvRemoveModUndoable(Number(btn.dataset.modIdx)));
   });
   document.querySelectorAll("#mvTableBody tr").forEach(row => {
     _syncMVRowMods(row);
@@ -237,21 +242,20 @@ function _validateMVRow(tr) {
   const problems = [];
   const check = (selector, name, problem) => {
     const input = tr.querySelector(selector), val = input.value.trim();
-    const why = /^(|na|nan|n\/a)$/i.test(val) && problem ? `${name} is missing` : problem ? problem(val) : val === "" && `${name} is missing`;
+    const why = isMissingText(val) && problem ? `${name} is missing` : problem ? problem(val) : val === "" && `${name} is missing`;
     if (why) { problems.push(why); input.classList.add("input-error"); }
   };
-  const number = name => val => Number.isFinite(+val) ? ""
-    : `${name}: “${val}” is not a number${/^[-−+]?\d*,\d+$/.test(val) ? " (use a decimal point)" : ""}`;
+  const number = name => val => Number.isFinite(cellNumber(val)) ? "" : cellProblem(name, val);
   check(".mv-study-id", "Study ID");
   check(".mv-outcome-id", "Outcome ID");
   check(".mv-yi", "Effect (yi)", number("Effect (yi)"));
-  check(".mv-vi", "Variance (vi)", val => number("Variance (vi)")(val) || (+val <= 0 && "Variance (vi) must be above 0"));
+  check(".mv-vi", "Variance (vi)", val => number("Variance (vi)")(val) || (cellNumber(val) <= 0 && "Variance (vi) must be above 0"));
   tr.classList.toggle("row-error", problems.length > 0);
 
   // MV moderator cells are always numeric
   tr.querySelectorAll(".mv-mod-cell").forEach(inp => {
     const val = inp.value.trim();
-    if (val !== "" && !Number.isFinite(+val)) inp.classList.add("input-error");
+    if (!isMissingText(val) && !Number.isFinite(cellNumber(val))) inp.classList.add("input-error");
   });
 
   return problems;
@@ -283,9 +287,11 @@ export function addMVRow() {
     _markStale();
   });
   tr.querySelector(".clear-btn").addEventListener("click", () => {
-    tr.querySelectorAll("input").forEach(inp => { inp.value = ""; });
-    updateMVValidationWarnings();
-    _markStale();
+    _undoable("Row cleared", () => {
+      tr.querySelectorAll("input").forEach(inp => { inp.value = ""; });
+      updateMVValidationWarnings();
+      _markStale();
+    });
   });
   tr.querySelectorAll("input").forEach(inp => _wireMVInput(tr, inp));
   tbody.appendChild(tr);
@@ -301,7 +307,7 @@ export function gatherMVState() {
       outcome_id: tr.querySelector(".mv-outcome-id")?.value ?? "",
       yi: tr.querySelector(".mv-yi")?.value ?? "",
       vi: tr.querySelector(".mv-vi")?.value ?? "",
-      mods: {},   // apart, so that a moderator may be named "yi"
+      mods: Object.create(null),   // apart, so that a moderator may be named "yi"; no prototype, so also "__proto__"
     };
     const inputs = tr.querySelectorAll(".mv-mod-cell");
     mvModerators.forEach((name, i) => { entry.mods[name] = inputs[i]?.value ?? ""; });
@@ -365,7 +371,8 @@ export function clearMV() {
 }
 
 export function commitImportMV(parsed, mvHeaders) {
-  const { headers, rows } = parsed;
+  const { headers } = parsed;
+  const rows = parsed.rows.map(r => r.map(c => c.replace(/\s*(\r\n|\r|\n)\s*/g, " ")));
   const { studyCol, outcomeCol, yiCol, viCol } = mvHeaders;
   const { headerMap, modCols } = mapColumns(headers, [studyCol, outcomeCol, yiCol, viCol]);
 
@@ -385,7 +392,6 @@ export function commitImportMV(parsed, mvHeaders) {
     const inputs = tr.querySelectorAll(".mv-mod-cell");
     modCols.forEach(({ idx }, i) => { inputs[i].value = row[idx] ?? ""; });
   });
-  if (!rows.length) addMVRow();             // a table without a row has nowhere to type
   updateMVValidationWarnings();
   _markStale();
 }
@@ -442,12 +448,13 @@ function _mvPrepare() {
     const label = !study_id ? `Row ${i + 1}` : outcome_id ? `${study_id} / ${outcome_id}` : study_id;
     if (problems.length) { warnings.push(msgExcluded(label, describeProblems(problems))); return; }
 
-    const row = { study_id, outcome_id, yi: +value(".mv-yi"), vi: +value(".mv-vi"), mods: {}, label, lacks: [] };
+    const row = { study_id, outcome_id, yi: cellNumber(value(".mv-yi")), vi: cellNumber(value(".mv-vi")),
+      mods: Object.create(null), label, lacks: [] };
     const modInputs = tr.querySelectorAll(".mv-mod-cell");
     mvModerators.forEach((name, j) => {
       const raw = modInputs[j]?.value.trim() ?? "";
-      row.mods[name] = raw === "" ? NaN : +raw;
-      if (!Number.isFinite(row.mods[name])) row.lacks.push(/^(|na|nan|n\/a)$/i.test(raw) ? `${name} is missing` : `${name}: “${raw}” is not a number`);
+      row.mods[name] = cellNumber(raw);
+      if (!Number.isFinite(row.mods[name])) row.lacks.push(isMissingText(raw) ? `${name} is missing` : cellProblem(name, raw));
     });
     const key = JSON.stringify([study_id, outcome_id]);
     if (seen.has(key)) warnings.push(msgRepeatedOutcome(label));      // vcalc() keeps the first
@@ -1280,7 +1287,7 @@ function _mvSerializeSVG(svgEl) {
     bg.setAttribute("fill", currentBgColour());
     clone.insertBefore(bg, clone.firstChild);
   }
-  return new XMLSerializer().serializeToString(clone);
+  return xmlSafe(new XMLSerializer().serializeToString(clone));
 }
 
 function _renderRich(s) {

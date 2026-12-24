@@ -13,7 +13,7 @@ import { availableParallelism } from "node:os";
 // below, and could not start the next one when a process ends.
 const queue = ["run-crosscheck.mjs", "run-ui-settings.mjs 4", "run-ui-sequences.mjs 2", "run-ui-sequences.mjs 1", "run-ui-settings.mjs 1", "run-ui-reports.mjs", "run-ui-invalid.mjs 1", "run-export-tests.mjs",
   "run-ui-tests.mjs", "run-ui-numbers.mjs", "run-ui-settings.mjs 5", "run-ui-settings.mjs 3", "run-ui-settings.mjs 2", "run-ui-invalid.mjs 2", "run-ui-datasets.mjs", "run-ui-glmm-regression.mjs",
-  "run-ui-roundtrips.mjs", "run-ui-messages.mjs", "run-ui-sweep.mjs 1 3", "run-ui-sweep.mjs 2 3", "run-ui-sweep.mjs 3 3", "run-ui-plots.mjs", "run-extremes.mjs analyses", "run-extremes.mjs reports", "run-relations.mjs", "../../../build-offline.mjs --check"];
+  "run-ui-roundtrips.mjs", "run-ui-files.mjs", "run-ui-messages.mjs", "run-ui-sweep.mjs 1 3", "run-ui-sweep.mjs 2 3", "run-ui-sweep.mjs 3 3", "run-ui-plots.mjs", "run-extremes.mjs analyses", "run-extremes.mjs reports", "run-relations.mjs", "../../../build-offline.mjs --check"];
 const processes = new Promise((resolve, reject) => {
   const thread = new Worker(new URL("./run_ui_queue.mjs", import.meta.url), { workerData: { queue, atOnce: Math.min(6, Math.max(2, availableParallelism() - 1)) } });
   thread.on("message", resolve); thread.on("error", reject);

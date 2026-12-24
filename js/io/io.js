@@ -20,15 +20,27 @@ export function downloadBlob(data, filename, mimeType) {
   downloadBlobObject(new Blob([data], { type: mimeType }), filename);
 }
 
-// Read a File object as a UTF-8 text string.
-// Returns a Promise that resolves with the file's text content, or rejects
+// The text of a file and the encoding it was read with. A byte order mark says it (Excel's "Unicode Text" is UTF-16).
+// Without one it is UTF-8, unless the bytes are not: then it is Windows-1252, as Excel writes "CSV" on Windows.
+export function decodeText(bytes) {
+  const [a, b] = new Uint8Array(bytes, 0, Math.min(2, bytes.byteLength));
+  const marked = a === 0xff && b === 0xfe ? "utf-16le" : a === 0xfe && b === 0xff ? "utf-16be" : null;
+  if (marked) return { text: new TextDecoder(marked).decode(bytes), encoding: marked };
+  try {
+    return { text: new TextDecoder("utf-8", { fatal: true }).decode(bytes), encoding: "utf-8" };
+  } catch {
+    return { text: new TextDecoder("windows-1252").decode(bytes), encoding: "windows-1252" };
+  }
+}
+
+// Read a File object. Returns a Promise that resolves with decodeText() of its content, or rejects
 // if the FileReader fires an error event.
 export function readTextFile(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload  = e => resolve(e.target.result);
+    reader.onload  = e => resolve(decodeText(e.target.result));
     reader.onerror = ()  => reject(new Error("Could not read the selected file."));
-    reader.readAsText(file);
+    reader.readAsArrayBuffer(file);
   });
 }
 
