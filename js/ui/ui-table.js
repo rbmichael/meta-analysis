@@ -19,6 +19,7 @@ import { MIN_VAR } from "../core/constants.js";
 import { buildTag } from "./ui-render.js";
 import { parseCSV, detectCsvFormat, detectEffectType } from "../io/csv.js";
 import { readTextFile } from "../io/io.js";
+import { announce, byKeyboard, focusFirst, focusSpot, renameRows, rescueFocus } from "./ui-a11y.js";
 
 // Pre-post designs, where a blank r is allowed and means 0.5
 const PAIRED_TYPES = new Set(["MD_paired", "SMD_paired", "SMCC"]);
@@ -65,6 +66,7 @@ let _cb = {
  */
 export function initTable(callbacks) {
   _cb = { ..._cb, ...callbacks };
+  _wireUndoToast();
 
   // Keyboard row reorder: Alt+Up / Alt+Down while any cell in a row is focused.
   document.getElementById("inputTable").addEventListener("keydown", e => {
@@ -103,7 +105,7 @@ export function makeModTh(name) {
   const th = document.createElement("th");
   th.dataset.mod = name;
   th.title = `Moderator — ${name}`;
-  th.innerHTML = `${escapeHTML(name)} <button class="remove-mod-btn" data-mod="${escapeHTML(name)}" title="Remove moderator">×</button>`;
+  th.innerHTML = `${escapeHTML(name)} <button class="remove-mod-btn" data-mod="${escapeHTML(name)}" title="Remove moderator" aria-label="Remove column ${escapeHTML(name)}">×</button>`;
   th.querySelector(".remove-mod-btn").addEventListener("click", () => {
     _cb.undoable(msgModeratorRemoved(name), () => {
       _cb.removeScaleModerator(name);   // the column may serve both models
@@ -474,7 +476,7 @@ export function changeTableType(type) {
 // 5-second window expires or the user clicks Undo.
 // =============================================================================
 
-const _undoState = { timer: null, row: null, robKey: null };
+const _undoState = { row: null, robKey: null };
 const _UNDO_MS   = 5000;
 
 let _companionCommit = null;
@@ -483,13 +485,11 @@ export function registerDeleteCompanion(fn) { _companionCommit = fn; }
 export function commitPendingDelete() {
   _companionCommit?.();                     // the Multivariate table has a pending deletion of its own
   if (!_undoState.row) return;
-  clearTimeout(_undoState.timer);
   if (_undoState.robKey) _cb.deleteRobEntry(_undoState.robKey);
   _undoState.row._dragHandlers?.forEach(([evt, fn]) => _undoState.row.removeEventListener(evt, fn));
   _undoState.row.remove();
   _undoState.row    = null;
   _undoState.robKey = null;
-  _undoState.timer  = null;
   _cb.renderRoBDataGrid();
   hideUndoToast();
   revalidateTable();
@@ -497,55 +497,88 @@ export function commitPendingDelete() {
 
 function _cancelPendingDelete() {
   if (!_undoState.row) return;
-  clearTimeout(_undoState.timer);
   _undoState.row.classList.remove("row-pending-delete");
+  _undoState.row.removeAttribute("inert");
   _undoState.row    = null;
   _undoState.robKey = null;
-  _undoState.timer  = null;
   hideUndoToast();
   revalidateTable();
   _cb.markStale();
   _cb.scheduleSave();
 }
 
-function _openToast(text, undoFn, ms) {
+// The toast that offers Undo. Who used the keyboard gets the focus on the button, as it is at the end of the page; there
+// the offer does not run out, and Tab or Escape lead back to where the action was (_toast.spot).
+const _toast = { timer: null, ms: 0, expire: null, spot: null };
+
+function _startToastTimer() {
+  clearTimeout(_toast.timer);
+  _toast.timer = setTimeout(_toast.expire, _toast.ms);
+  const bar = document.querySelector("#undoToast .undo-toast-bar");
+  if (bar) { const newBar = bar.cloneNode(true); newBar.style.animationDuration = `${_toast.ms}ms`; bar.replaceWith(newBar); }
+}
+
+function _wireUndoToast() {
+  const toast = document.getElementById("undoToast");
+  const btn   = document.getElementById("undoToastBtn");
+  btn.addEventListener("focus", () => clearTimeout(_toast.timer));
+  btn.addEventListener("blur", () => { if (!toast.hidden) _startToastTimer(); });
+  btn.addEventListener("keydown", e => {
+    if (e.key !== "Tab" && e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    focusFirst(_toast.spot());
+  });
+}
+
+function _openToast(text, undoFn, expire, ms, spot) {
   const toast = document.getElementById("undoToast");
   const lbl   = document.getElementById("undoToastLabel");
   const btn   = document.getElementById("undoToastBtn");
-  const bar   = toast?.querySelector(".undo-toast-bar");
-  clearTimeout(_offerTimer);
-  _offerTimer = null;
   if (!toast) return;
   if (lbl) lbl.textContent = text;
-  if (bar) { const newBar = bar.cloneNode(true); newBar.style.animationDuration = `${ms}ms`; bar.replaceWith(newBar); }
+  Object.assign(_toast, { ms, expire, spot });
+  _offered = false;                                   // an offer before this one is gone
   btn.onclick = undoFn;
   toast.hidden = false;
+  _startToastTimer();
+  if (byKeyboard()) btn.focus();                      // its description is the text of the toast
+  else announce(`${text}. Undo is available.`);
 }
 
-export function showUndoToast(label, undoFn) {
-  _openToast(label ? `"${label}" removed` : "Row removed", undoFn, _UNDO_MS);
+export function showUndoToast(label, undoFn, expire) {
+  _openToast(label ? `"${label}" removed` : "Row removed", undoFn, expire, _UNDO_MS, focusSpot());
 }
 
 // An offer to undo an action on more than one row: a file, a session, a cleared table. It stays longer than that for a
 // deleted row, and ends when anything is changed afterwards (dropUndoOffer), as Undo would take that back too.
-let _offerTimer = null;
+let _offered = false;
 const _OFFER_MS = 20000;
 
-export function offerUndo(text, undoFn) {
-  _openToast(text, () => { dropUndoOffer(); undoFn(); }, _OFFER_MS);
-  _offerTimer = setTimeout(dropUndoOffer, _OFFER_MS);
+// spot: focusSpot() from before the action
+export function offerUndo(text, undoFn, spot = focusSpot()) {
+  const undo = () => {
+    const had = document.activeElement?.id === "undoToastBtn";
+    dropUndoOffer();
+    undoFn();
+    if (had) focusFirst(spot());                        // the action has written the table or the tags again
+  };
+  _openToast(text, undo, dropUndoOffer, _OFFER_MS, spot);
+  _offered = true;
 }
 
 export function dropUndoOffer() {
-  if (!_offerTimer) return;
-  clearTimeout(_offerTimer);
-  _offerTimer = null;
-  hideUndoToast();
+  if (_offered) hideUndoToast();
 }
 
 export function hideUndoToast() {
   const toast = document.getElementById("undoToast");
-  if (toast) toast.hidden = true;
+  _offered = false;
+  clearTimeout(_toast.timer);
+  if (!toast) return;
+  const had = toast.contains(document.activeElement);
+  toast.hidden = true;
+  if (had) focusFirst(_toast.spot());
 }
 
 // =============================================================================
@@ -566,9 +599,11 @@ export function removeRow(btn) {
   row.classList.add("row-pending-delete");
   _undoState.row    = row;
   _undoState.robKey = label || null;
-  _undoState.timer  = setTimeout(commitPendingDelete, _UNDO_MS);
 
-  showUndoToast(label, _cancelPendingDelete);
+  const had = row.contains(document.activeElement), spot = focusSpot();
+  showUndoToast(label, _cancelPendingDelete, commitPendingDelete);
+  row.setAttribute("inert", "");                       // it is as good as gone, also for the keyboard
+  if (had) rescueFocus(document.activeElement, spot);
   revalidateTable();
   _cb.markStale();
   _cb.scheduleSave();
@@ -577,6 +612,7 @@ export function removeRow(btn) {
 export function clearRow(btn) {
   btn.closest("tr").querySelectorAll("input").forEach(input => { input.value = ""; });
   delete btn.closest("tr")._kept;
+  renameRows();                                     // the study may have lost its label
   revalidateTable();
   _cb.markStale();
   _cb.scheduleSave();

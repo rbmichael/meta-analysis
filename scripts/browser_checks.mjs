@@ -878,8 +878,660 @@ async function checkSavedWork(t) {
 }
 
 // ── Parts ────────────────────────────────────────────────────────────────────
+// ── Names, keyboard and contrast ─────────────────────────────────────────────
+// These go over whatever the page shows, not over a list of known controls.
+
+// Roles that must have a name of their own
+const NAMED_ROLES = new Set(["button", "link", "textbox", "combobox", "listbox", "checkbox", "radio", "slider", "spinbutton",
+  "DisclosureTriangle", "dialog", "image", "progressbar"]);
+
+// In the page: marks every element with a number and returns what is to be seen of it
+function describeElements() {
+  const clean = s => (s ?? "").replace(/\s+/g, " ").trim();
+  const textWithout = (el, skip) => { const c = el.cloneNode(true); c.querySelectorAll(skip).forEach(x => x.remove()); return clean(c.textContent); };
+  return [...document.querySelectorAll("body *")].map((el, i) => {
+    el.setAttribute("data-audit", i);
+    const info = { tag: el.localName, where: `${el.localName}${el.id ? "#" + el.id : ""} in #${el.parentElement.closest("[id]")?.id ?? "body"}`,
+      help: el.dataset?.help ?? el.dataset?.helpSelect ?? null, label: "", text: "", cell: null, focusable: false };
+    if (el.labels?.length) info.label = [...el.labels].map(l => textWithout(l, "select, input, button, [aria-hidden=true], .field-problem")).join(" ");
+    if (el.matches("button, summary, a[href]") && el.checkVisibility()) info.text = clean(el.matches("summary") ? "" : el.innerText);
+    info.focusable = el.tabIndex >= 0 && el.matches("a[href], button, input, select, textarea, summary, [tabindex]") && !el.disabled
+      && !el.closest("[inert]") && el.checkVisibility({ visibilityProperty: true });
+    const table = el.closest("#inputTable, #mvTable"), cell = el.closest("td");
+    if (table && cell && el.matches("input, button") && !el.closest("tr").classList.contains("row-pending-delete")) {
+      const row = el.closest("tr"), rows = [...table.querySelectorAll("tr")].slice(1).filter(r => !r.classList.contains("row-pending-delete"));
+      const ids = [...row.cells].slice(0, table.id === "mvTable" ? 2 : 1).map(c => c.querySelector("input").value.trim()).filter(Boolean);
+      const ownId = cell.cellIndex < (table.id === "mvTable" ? 2 : 1);
+      info.cell = { column: el.matches("input") ? textWithout(table.querySelector("tr").cells[cell.cellIndex], "button") : "",
+        row: !ownId && ids.length ? ids.join(" ") : `row ${rows.indexOf(row) + 1}` };
+    }
+    return info;
+  });
+}
+
+// check "names": what the browser itself computes for the screen reader, for every control and picture that is on screen
+async function auditNames(t, page, state) {
+  const elements = await page.evaluate(describeElements);
+  const { root } = await page.send("DOM.getDocument", { depth: -1 });
+  const index = new Map();                                               // backend node → number of the element
+  (function walk(node) {
+    const a = node.attributes ?? [];
+    for (let i = 0; i < a.length; i += 2) if (a[i] === "data-audit") index.set(node.backendNodeId, +a[i + 1]);
+    node.children?.forEach(walk);
+  })(root);
+  const { nodes } = await page.send("Accessibility.getFullAXTree");
+  await page.evaluate(() => document.querySelectorAll("[data-audit]").forEach(el => el.removeAttribute("data-audit")));
+  const words = s => (s ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const seen = new Map(), present = new Set(), problems = [];
+  for (const node of nodes) {
+    const i = index.get(node.backendDOMNodeId), el = elements[i];
+    if (node.ignored || !el) continue;
+    present.add(i);
+    const role = node.role?.value, name = node.name?.value ?? "", description = node.description?.value ?? "";
+    if (!NAMED_ROLES.has(role) && !el.focusable) continue;
+    const at = `${role} ${el.where}`;
+    if (!words(name)) { problems.push(`${at} has no name${name ? ` (only “${name}”)` : ""}`); continue; }
+    for (const [what, visible] of [["label", el.label], ["text", el.text]])
+      if (/\p{L}/u.test(visible) && !words(name).includes(words(visible))) problems.push(`${at}: the name “${name}” lacks its ${what} “${visible}”`);
+    if (words(description) && ` ${words(name)} `.includes(` ${words(description)} `)) problems.push(`${at}: “${name}” is read twice (“${description}”)`);
+    if (el.cell) for (const part of [el.cell.column, el.cell.row])
+      if (!words(name).includes(words(part))) problems.push(`${at}: the name “${name}” of a table cell lacks “${part}”`);
+    if (["circle", "rect", "polygon", "path"].includes(el.tag)) continue;       // points of different plots are alike
+    const key = `${role} “${name}”`;
+    if (!seen.has(key)) seen.set(key, []);
+    seen.get(key).push(el);
+  }
+  for (const [key, list] of seen) {
+    const sameHelp = list.every(el => el.help && el.help === list[0].help);
+    if (list.length > 1 && !sameHelp) problems.push(`${list.length} times ${key}: ${list.slice(0, 3).map(el => el.where).join(", ")}`);
+  }
+  elements.forEach((el, i) => { if (el.focusable && !present.has(i)) problems.push(`${el.where} takes the focus, but is not there for a screen reader`); });
+  problems.push(...await page.evaluate(structureProblems));
+  for (const problem of problems) await t.fail("names", `${state}: ${problem}`, page);
+}
+
+// Headings, states, live regions and header cells
+function structureProblems() {
+  const problems = [], seen = el => el.checkVisibility({ visibilityProperty: true });
+  if (document.querySelectorAll("h1").length !== 1) problems.push(`${document.querySelectorAll("h1").length} h1 headings`);
+  if (!document.documentElement.lang) problems.push("no lang");
+  let level = 1;
+  for (const h of [...document.querySelectorAll("h1, h2, h3, h4, h5, h6")].filter(seen)) {
+    const next = +h.tagName[1];
+    if (next > level + 1) problems.push(`heading “${h.textContent.trim().slice(0, 30)}” is ${h.tagName} after level ${level}`);
+    level = next;
+  }
+  // What appears is said by #announcer; other live regions are few and known
+  for (const el of document.querySelectorAll("[aria-live], [role=status], [role=alert], [role=log]"))
+    if (!["announcer", "settingsNote", "cumulativeBusy", "onbLive"].includes(el.id)) problems.push(`another live region: ${el.id || el.className}`);
+  for (const b of document.querySelectorAll("#viewToggleGroup button, #analysisModeTabs button"))
+    if (b.getAttribute("aria-pressed") !== String(b.classList.contains("active"))) problems.push(`#${b.id}: aria-pressed is ${b.getAttribute("aria-pressed")}`);
+  for (const b of document.querySelectorAll("[data-popover]"))
+    if (b.getAttribute("aria-expanded") !== String(!document.getElementById(b.dataset.popover).hidden)) problems.push(`#${b.id}: aria-expanded is wrong`);
+  for (const th of document.querySelectorAll("table th")) if (seen(th) && !th.scope && !th.closest("#guideSection, #aboutSection, .preview-table"))
+    problems.push(`a header cell without scope in #${th.closest("[id]").id}`);
+  return problems;
+}
+
+// check "names", too: a click on the text of a label goes to its field, and never to the help
+async function checkLabels(t, page, state) {
+  const labels = await page.evaluate(() => [...document.querySelectorAll("label")].map((label, i) => {
+    label.dataset.auditLabel = i;
+    const field = label.control;
+    const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT, { acceptNode: n =>
+      n.textContent.trim() && !n.parentElement.closest("button, select, option, [aria-hidden=true]") ? 1 : 3 });
+    return walker.nextNode() && label.checkVisibility() && !field?.disabled && !label.closest("[aria-disabled=true]")
+      ? { i, text: walker.currentNode.textContent.trim(), tag: field?.localName ?? "nothing" } : null;
+  }).filter(Boolean));
+  for (const { i, text, tag } of labels) {
+    if (!["input", "select", "textarea"].includes(tag)) { await t.fail("names", `${state}: the label “${text}” belongs to ${tag}, not to a field`, page); continue; }
+    const at = await page.evaluate(i => {
+      const label = document.querySelector(`[data-audit-label="${i}"]`);
+      label.scrollIntoView({ block: "center", behavior: "instant" });
+      document.activeElement?.blur();
+      const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT, { acceptNode: n =>
+        n.textContent.trim() && !n.parentElement.closest("button, select, option, [aria-hidden=true]") ? 1 : 3 });
+      const range = document.createRange();
+      range.selectNodeContents(walker.nextNode());
+      const r = range.getClientRects()[0];
+      if (!r) return null;
+      const x = r.left + Math.min(r.width / 2, 8), y = r.top + r.height / 2;
+      return label.contains(document.elementFromPoint(x, y)) ? { x, y, checked: label.control.checked } : null;
+    }, i);
+    if (!at) continue;                                                   // under something that is open
+    await page.click(at.x, at.y);
+    const result = await page.evaluate((i, checked) => {
+      const field = document.querySelector(`[data-audit-label="${i}"]`).control;
+      const toggled = field.type === "checkbox" && field.checked !== checked;
+      if (toggled) field.click();
+      return { focused: document.activeElement === field || toggled, help: document.getElementById("helpPopover").style.display === "block" };
+    }, i, at.checked);
+    if (!result.focused) await t.fail("names", `${state}: a click on the label “${text}” does not go to its field`, page);
+    if (result.help) { await t.fail("names", `${state}: a click on the label “${text}” opens the help`, page); await page.press("Escape"); }
+  }
+}
+
+// In the page: the colours of the browser, laid over each other with their transparency and that of the parents
+function colourTools() {
+  const parse = str => {
+    let m = str.match(/^rgba?\(([^)]+)\)$/);
+    if (m) { const p = m[1].split(/[\s,/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p[3] ?? 1]; }
+    m = str.match(/^color\(srgb ([^)]+)\)$/);
+    if (m) { const p = m[1].split(/[\s/]+/).filter(Boolean).map(Number); return [p[0] * 255, p[1] * 255, p[2] * 255, p[3] ?? 1]; }
+    return [0, 0, 0, 0];
+  };
+  const over = (f, b, a) => [0, 1, 2].map(i => f[i] * a + b[i] * (1 - a));
+  const lum = c => { const l = c.slice(0, 3).map(v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * l[0] + .7152 * l[1] + .0722 * l[2]; };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  const opacity = el => { let o = 1; for (let e = el; e; e = e.parentElement) o *= +getComputedStyle(e).opacity; return o; };
+  const behind = el => {                                                 // several colours where a gradient lies behind
+    const chain = []; for (let e = el; e; e = e.parentElement) chain.unshift(e);
+    let colours = [[255, 255, 255]];
+    for (const e of chain) {
+      const s = getComputedStyle(e), o = opacity(e), bg = parse(s.backgroundColor);
+      if (bg[3] > 0) colours = colours.map(c => over(bg, c, bg[3] * o));
+      if (s.backgroundImage.includes("gradient")) {
+        const stops = [...s.backgroundImage.matchAll(/rgba?\([^)]+\)|color\(srgb [^)]+\)/g)].map(m => parse(m[0]));
+        colours = stops.flatMap(stop => colours.map(c => over(stop, c, stop[3] * o)));
+      }
+    }
+    return colours;
+  };
+  window.auditColours = { parse, over, ratio, opacity, behind };
+}
+
+// In the page. check "contrast": text 4.5:1 (large 3:1); icons, and the border or ground that shows where a field is, 3:1
+function lowContrast() {
+  const { parse, over, ratio, opacity, behind } = window.auditColours;
+  const worst = (fg, alpha, grounds) => Math.min(...grounds.map(bg => ratio(over(fg, bg, alpha), bg)));
+  const problems = [];
+  const report = (el, what, value, need) => { if (value < need) problems.push(`${what} ${value.toFixed(2)}:1 (needs ${need}) ${el.localName}${el.id ? "#" + el.id : ""}.${el.classList[0] ?? ""} in #${el.parentElement.closest("[id]")?.id ?? "body"}`); };
+  for (const el of document.body.querySelectorAll("*")) {
+    if (el.closest("svg, option, optgroup, script, style, [inert], .visually-hidden, :disabled, [aria-disabled=true]")) continue;
+    if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || el.getBoundingClientRect().width <= 1) continue;
+    const style = getComputedStyle(el), o = opacity(el);
+    if (o === 0) continue;
+    const own = [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join("").trim();
+    if (own && !el.matches("select, textarea")) {
+      const fg = parse(style.color), size = parseFloat(style.fontSize), large = size >= 24 || (size >= 18.66 && +style.fontWeight >= 700);
+      const icon = !/[\p{L}\p{N}]/u.test(own) && own.length <= 2;
+      const emoji = icon && /\p{Extended_Pictographic}/u.test(own) && !/[✖✓✗ℹ⚠☾☀⌨]/u.test(own);     // coloured by the font
+      if (!emoji) report(el, `text “${own.slice(0, 30)}”`, worst(fg, fg[3] * o, behind(el)), icon || large ? 3 : 4.5);
+    }
+    if (el.matches("input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=hidden]), select, textarea")) {
+      const fg = parse(style.color), inside = behind(el), outside = behind(el.parentElement)[0];
+      if (el.matches("select") || el.value !== "") report(el, "value", worst(fg, fg[3] * o, inside), 4.5);
+      else if (el.placeholder) { const p = parse(getComputedStyle(el, "::placeholder").color); report(el, "placeholder", worst(p, p[3] * o, inside), 4.5); }
+      const edge = e => { const s = getComputedStyle(e); if (!parseFloat(s.borderTopWidth) || s.borderTopStyle === "none") return 1; const c = parse(s.borderTopColor); return ratio(over(c, outside, c[3] * o), outside); };
+      const cell = el.matches("#inputTable input, #mvTable input") ? edge(el.parentElement) : 1;      // fills its cell
+      report(el, "the boundary of a field", Math.max(edge(el), cell, ratio(inside[0], outside)), 3);
+    }
+  }
+  return [...new Set(problems)];
+}
+
+// A filled analysis: groups, clusters, moderators, an interaction, a scale moderator, risk-of-bias domains
+async function fillEverything(page) {
+  await page.loadExample("SMD");
+  await page.addModerator("year", [2001, 2005, 2010, 2012, 2020]);
+  await page.addModerator("dose", [1, 2, 3, 5, 4]);
+  await page.evaluate(() => {
+    const type = (el, value) => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); };
+    const click = id => document.getElementById(id).click();
+    [...document.querySelectorAll("#inputTable tr")].slice(1).forEach((row, i) => {
+      type(row.querySelector(".group"), i % 2 ? "A" : "B");
+      type(row.querySelector(".cluster"), String(i % 3));
+    });
+    document.getElementById("scaleModName").value = "size"; click("addScaleMod");
+    document.querySelectorAll('#inputTable input[data-mod="size"]').forEach((el, i) => type(el, i + 1));
+    for (const domain of ["Randomisation", "Blinding"]) { document.getElementById("robDomainInput").value = domain; click("addRobDomain"); }
+    document.getElementById("interactTermA").value = "year"; document.getElementById("interactTermB").value = "dose"; click("addInteraction");
+  });
+}
+async function addMVModerator(page) {
+  await page.evaluate(() => {
+    document.getElementById("mvModName").value = "year"; document.getElementById("mvAddMod").click();
+    document.querySelectorAll(".mv-mod-cell").forEach((el, i) => { el.value = i % 3; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  });
+}
+async function fillMultivariate(page) {
+  await page.evaluate(() => document.getElementById("modeMultivariate").click());
+  await page.evaluate(() => {
+    const rows = [["1", "PD", 0.47, 0.0075], ["1", "AL", -0.32, 0.0077], ["2", "PD", 0.2, 0.0057], ["2", "AL", -0.6, 0.0008],
+      ["3", "PD", 0.4, 0.0021], ["3", "AL", -0.12, 0.0007], ["4", "PD", 0.26, 0.0029], ["4", "AL", -0.31, 0.0015]];
+    document.getElementById("mvTableBody").innerHTML = "";
+    for (const values of rows) {
+      document.getElementById("mvAddRow").click();
+      const inputs = document.querySelector("#mvTableBody tr:last-child").querySelectorAll("input");
+      values.forEach((value, i) => { inputs[i].value = value; inputs[i].dispatchEvent(new Event("input", { bubbles: true })); });
+    }
+  });
+}
+
+// Goes through everything that the app shows, and calls look(name of the state)
+async function visitStates(page, csv, look) {
+  const settle = () => sleep(350);                                       // fades and transitions
+  const click = async selector => { await page.clickOn(selector); await settle(); };
+  const popovers = async prefix => {
+    for (const id of await page.evaluate(() => [...document.querySelectorAll("[data-popover]")].filter(b => b.checkVisibility()).map(b => b.id))) {
+      await click(`#${id}`);
+      await look(`${prefix}${id}`);
+      await click(`#${id}`);
+    }
+  };
+  await settle();
+  await look("as loaded");
+  await fillEverything(page);
+  await settle();
+  await look("input");
+  await popovers("");
+  await click("#advancedSettingsBtn");
+  await page.setValue("#selMode", "mle"); await page.setValue("#selWeightFn", "stepfun"); await page.setValue("#selCuts", "zz");
+  await settle();
+  await look("settings with a problem");
+  await page.setValue("#selCuts", "0.025");
+  await click("#advancedSettingsBtn");
+  await click('.help-btn[data-help="keyboard.shortcuts"]');
+  await look("help");
+  await page.press("Escape");
+  await page.run();
+  await page.openSections();
+  await page.clickOn("#goshRun");
+  await page.waitFor("the GOSH plot", () => document.getElementById("goshInfo").textContent.trim() !== "");
+  await sleep(1200);
+  await look("results");
+  await page.evaluate(() => { document.getElementById("appLayout").scrollBy(0, 400); });
+  await settle();
+  await look("results, scrolled");
+  await click("#toggleInput");
+  await page.setValue("#inputTable tr:nth-child(3) td:nth-child(2) input", "zz");
+  await settle();
+  await look("a value that is wrong, results out of date");
+  await click("#toggleResults");
+  await look("stale results");
+  await click("#toggleInput");
+  await click("#inputTable tr:nth-child(2) .remove-btn");
+  await look("a row removed");
+  await giveFile(page, "#csvFile", csv);
+  await page.waitFor("the preview", () => document.getElementById("importPreview").style.display !== "none");
+  await settle();
+  await look("import preview");
+  await page.press("Escape");
+  await click("#modeMultivariate");
+  await fillMultivariate(page);
+  await click("#mvVariablesPanelBtn"); await addMVModerator(page); await click("#mvVariablesPanelBtn");
+  await look("multivariate input");
+  await popovers("multivariate ");
+  await page.run();
+  await page.openSections();
+  await sleep(800);
+  await look("multivariate results");
+  await click("#toggleGuide"); await sleep(600);
+  await look("guide");
+  await click("#toggleAbout");
+  await look("about");
+  await click("#replayTourLink"); await sleep(700);
+  await look("tour");
+}
+
+const AUDIT_CSV = "study,m1,sd1,n1,m2,sd2,n2,year,note\nA,1,1,20,0,1,20,2001,x\nB,2,1,25,1,1,25,2002,y\n";
+
+// check "names" (light theme) and check "contrast" (both themes), over the same states
+async function checkNamesAndContrast(t, dir) {
+  const csv = join(dir, "audit.csv");
+  writeFileSync(csv, AUDIT_CSV);
+  await Promise.all(["light", "dark"].map(async scheme => {
+    const page = await Page.open(t.browser, t.url, { scheme });
+    const found = new Set();
+    await visitStates(page, csv, async state => {
+      if (t.wants("contrast")) await page.evaluate(colourTools);
+      if (t.wants("contrast")) for (const problem of await page.evaluate(lowContrast)) {
+        const key = problem.replace(/“.*”/, "").replace(/[\d.]+:1/, "");
+        if (!found.has(key)) { found.add(key); await t.fail("contrast", `${scheme}, ${state}: ${problem}`, page); }
+      }
+      if (t.wants("names") && scheme === "light" && state !== "guide") {
+        await auditNames(t, page, state);
+        if (/input|Btn|settings|preview/.test(state)) await checkLabels(t, page, state);
+        await page.takeErrors();
+      }
+    });
+  }));
+}
+
+// ── Keyboard ─────────────────────────────────────────────────────────────────
+// In the page: the element with the focus, and whether it is seen to have it. null: the page as a whole
+function focusState() {
+  const el = document.activeElement;
+  if (!el || el === document.body || el === document.documentElement) return null;
+  const { parse, over, ratio, behind } = window.auditColours;
+  el.auditStop ??= (window.auditStops = (window.auditStops ?? 0) + 1);
+  const s = getComputedStyle(el), r = el.getBoundingClientRect(), problems = [];
+  if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || !r.width || el.closest("[inert]")) problems.push("is not on screen");
+  else if (r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) problems.push("is outside the window");
+  else {
+    const top = document.elementFromPoint(Math.min(Math.max(r.left + r.width / 2, 0), innerWidth - 1), Math.min(Math.max(r.top + r.height / 2, 0), innerHeight - 1));
+    if (top && !(el.contains(top) || top.contains(el) || el.closest("label")?.contains(top)) && !(el instanceof SVGElement))
+      problems.push(`is covered by ${top.id || top.localName}`);
+  }
+  if (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0) {
+    if (s.outlineStyle !== "auto" && !(el instanceof SVGElement)) {
+      const c = parse(s.outlineColor), inside = parseFloat(s.outlineOffset) < 0;
+      const low = Math.min(...behind(inside ? el : el.parentElement).map(bg => ratio(over(c, bg, c[3]), bg)));
+      if (low < 3) problems.push(`has a focus ring of ${low.toFixed(2)}:1`);
+    }
+  } else if (s.boxShadow === "none" || el.classList.contains("active")) problems.push("shows no focus ring");
+  return { stop: el.auditStop, problems, what: `${el.localName}${el.id ? "#" + el.id : ""}.${el.classList[0] ?? ""} in #${el.parentElement.closest("[id]")?.id ?? "body"}` };
+}
+
+// Tab from the focused element until it comes round again, or until done()
+async function tabThrough(t, page, label, seen, done) {
+  await page.evaluate(colourTools);
+  for (let i = 0, visited = new Set(); i < 500; i++) {
+    await page.press("Tab");
+    let state = await page.evaluate(focusState);
+    if (state?.problems.length) { await sleep(400); state = await page.evaluate(focusState); }      // it may be fading in
+    if (!state || visited.has(state.stop) || (done && await page.evaluate(done))) return visited.size;
+    visited.add(state.stop);
+    for (const problem of state.problems) {
+      const key = `${state.what.replace(/-\d+/g, "")} ${problem.replace(/[\d.]+:1/, "")}`;
+      if (!seen.has(key)) { seen.add(key); await t.fail("keyboard", `${label}: Tab to ${state.what}: it ${problem}`, page); }
+    }
+  }
+  return 500;
+}
+
+// In the page: uses every control of the results as the keys do (focus, then click or change) and returns those
+// after which the focus was lost. Controls that are made anew by one of these are found by their text
+async function useEveryControl() {
+  const selector = "#outputSection button, #outputSection select, #outputSection input, #outputSection [role=button]:not(circle, rect)";
+  const controls = () => [...document.querySelectorAll(selector)].filter(el => el.checkVisibility() && !el.disabled && !el.matches(".help-btn, [id^=export], .export-btn"));
+  const signature = el => [el.localName, el.id, el.className, el.localName === "select" ? "" : el.textContent.trim(), el.dataset.target].join(" ");
+  const lost = [];
+  for (const sig of new Set(controls().map(signature))) {
+    const el = controls().find(el => signature(el) === sig);
+    if (!el) continue;
+    el.focus();
+    if (el.localName === "select") {
+      el.selectedIndex = (el.selectedIndex + 1) % el.options.length;
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    } else el.click();
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const now = document.activeElement;
+    if (!now || now === document.body || !now.checkVisibility({ visibilityProperty: true }) || now.disabled || now.closest("[inert]"))
+      lost.push(`${el.localName}${el.id ? "#" + el.id : ""} “${el.textContent.trim().slice(0, 30)}”`);
+  }
+  return lost;
+}
+
+// Steps of the keyboard check on one page
+function keyboard(t, page) {
+  const settle = () => sleep(120);
+  const focus = selector => page.evaluate(selector => {
+    const el = [...document.querySelectorAll(selector)].find(el => el.checkVisibility());
+    if (!el) throw new Error(`no element ${selector} on screen`);
+    el.focus();
+    if (document.activeElement !== el) throw new Error(`${selector} does not take the focus`);
+  }, selector);
+  return {
+    focus,
+    settle,
+    async key(selector, key = "Enter", modifiers) { await focus(selector); await page.press(key, modifiers); await settle(); },
+    async press(key, modifiers) { await page.press(key, modifiers); await settle(); },
+    async expect(what, selector) {
+      const wrong = await page.evaluate(selector => {
+        const el = document.activeElement;
+        if (!el || el === document.body) return "the page as a whole";
+        return el.checkVisibility({ visibilityProperty: true }) && !el.disabled && !el.closest("[inert]") && (!selector || el.matches(selector))
+          ? null : el.outerHTML.slice(0, 90);
+      }, selector ?? null);
+      if (wrong) await t.fail("keyboard", `${what}: the focus is on ${wrong}${selector ? `, not on ${selector}` : ""}`, page);
+    },
+    async check(what, fn) { if (!await page.evaluate(fn)) await t.fail("keyboard", what, page); },
+    async step(what, fn) { try { await fn(); } catch (e) { await t.fail("keyboard", `${what}: ${e.message}`, page); } },
+  };
+}
+
+// Twenty-five studies, so that the plots have more than one page
+async function manyStudies(page) {
+  await page.chooseType("GENERIC");
+  await page.evaluate(() => {
+    const table = document.getElementById("inputTable");
+    [...table.rows].slice(1).forEach(row => row.remove());
+    for (let i = 1; i <= 25; i++) {
+      document.getElementById("addStudy").click();
+      const inputs = table.rows[table.rows.length - 1].querySelectorAll("input");
+      [`Study ${i}`, ((i % 7) / 10).toFixed(2), "0.04"].forEach((value, j) => { inputs[j].value = value; inputs[j].dispatchEvent(new Event("input", { bubbles: true })); });
+    }
+  });
+}
+
+// check "keyboard": everything can be reached and used with the keys, the focus is seen and never lost
+async function checkKeyboard(t, dir) {
+  const csv = join(dir, "audit.csv");
+  writeFileSync(csv, AUDIT_CSV);
+  const page = await Page.open(t.browser, t.url);
+  const k = keyboard(t, page), seen = new Set();
+  await fillEverything(page);
+  await sleep(300);
+
+  // Pages of their own, side by side: each has its own storage and its own focus
+  const onInput = async () => {
+    await k.step("Tab through the input page", async () => {
+      await k.focus(".skip-link");
+      await tabThrough(t, page, "input", seen);
+    });
+    for (const id of ["robGridBtn", "variablesPanelBtn", "advancedSettingsBtn"]) await k.step(id, async () => {
+      const panel = await page.evaluate(id => document.getElementById(id).dataset.popover, id);
+      await k.key(`#${id}`);
+      await k.expect(`${id} opened with Enter`, `#${panel} *`);
+      await tabThrough(t, page, panel, seen, () => !document.activeElement.closest(".settings-popover"));
+      await k.check(`${panel} stays open after the focus has left it with Tab`, () => !document.querySelector(".settings-popover:not([hidden])"));
+      await k.key(`#${id}`);
+      await k.press("Escape");
+      await k.expect(`Escape in ${panel}`, `#${id}`);
+    });
+    await k.step("help", async () => {
+      await k.key('[data-help="keyboard.shortcuts"]');
+      await k.expect("the help opened", ".help-popover-close");
+      await k.press("Escape");
+      await k.expect("Escape in the help", '[data-help="keyboard.shortcuts"]');
+      await k.key("#variablesPanelBtn");
+      await k.key('#variablesPanel [data-help="input.moderators"]');
+      await k.press("Escape");
+      await k.check("Escape in the help closes the panel under it too", () => !document.getElementById("variablesPanel").hidden);
+      await k.expect("Escape in the help over a panel", '[data-help="input.moderators"]');
+      await k.press("Escape");
+      await k.expect("Escape in the panel", "#variablesPanelBtn");
+    });
+    await k.step("Alt+arrows", async () => {
+      await k.focus("#inputTable tr:nth-child(3) td:nth-child(2) input");
+      for (const [key, row] of [["ArrowDown", 4], ["ArrowDown", 5], ["ArrowUp", 4], ["ArrowUp", 3]]) {
+        await k.press(key, { alt: true });
+        await k.expect(`Alt+${key}`, `#inputTable tr:nth-child(${row}) td:nth-child(2) input`);
+      }
+    });
+    await k.step("effect type", async () => {
+      await k.key("#effectType", "ArrowDown");
+      await k.expect("another effect type", "#effectType");
+      await page.chooseType("SMD");
+    });
+    await k.step("deleting rows", async () => {
+      await k.key("#inputTable tr:nth-child(3) .remove-btn");
+      await k.expect("a row removed with Enter", "#undoToastBtn");
+    await k.check("the time bar of Undo runs on while the time waits", () => getComputedStyle(document.querySelector("#undoToast .undo-toast-bar")).animationPlayState === "paused");
+      await k.press("Tab");
+      await k.expect("Tab from Undo", "#inputTable .remove-btn");
+      await k.key("#inputTable tr:nth-child(4) .remove-btn");
+      await k.expect("another row removed", "#undoToastBtn");
+      await sleep(5200);
+      await k.check("Undo runs out while it has the focus", () => !document.getElementById("undoToast").hidden);
+      await k.press("Enter");
+      await k.expect("Undo", "#inputTable .remove-btn");
+      await page.clickOn("#inputTable tr:nth-child(3) .remove-btn");
+      await k.settle();
+      await k.expect("a row removed with the mouse", "#inputTable .remove-btn");
+      await k.key("#inputTable tr:nth-child(2) .clear-btn");
+      await k.expect("a row cleared", "#undoToastBtn");
+      await k.press("Escape");
+      await k.expect("Escape on Undo", "#inputTable *");
+      await k.key("#inputTable tr:nth-child(2) td:nth-child(2) input", "C", { ctrl: true, shift: true });
+      await k.expect("the table cleared", "#undoToastBtn");
+      await k.press("Enter");
+      await k.expect("the table brought back", "#inputTable input");
+    });
+    await k.step("removing moderators", async () => {
+      await k.key("#inputTable .remove-mod-btn");
+      await k.expect("a column removed", "#undoToastBtn");
+      await k.press("Enter");
+      await k.expect("the column brought back");
+      for (const tags of ["interactionTags", "scaleModTags", "modTags", "robDomainTags"]) {
+        if (await page.evaluate(() => document.getElementById("variablesPanel").hidden)) await k.key("#variablesPanelBtn");
+        await k.key(`#${tags} button`);
+        if (await page.evaluate(() => document.activeElement.id === "undoToastBtn")) await k.press("Tab");
+        await k.expect(`a tag removed from ${tags}`, "#variablesPanel *");
+      }
+      await k.press("Escape");
+    });
+    await k.step("run", async () => {
+      await page.loadExample("SMD");
+      await sleep(200);
+      await k.key("#run");
+      await page.waitFor("the run", () => !document.getElementById("run").disabled);
+      await sleep(250);
+      await k.expect("Enter on Run", "#outputSection .section-title");
+      await k.check("the end of the run is not announced", () => document.getElementById("announcer").textContent.includes("Analysis complete"));
+      await k.key("#toggleInput");
+      await k.key("#inputTable td input", "Enter", { ctrl: true });
+      await page.waitFor("the run", () => !document.getElementById("run").disabled);
+      await sleep(250);
+      await k.expect("Ctrl+Enter in a cell", "#outputSection .section-title");
+    });
+    await k.step("tour", async () => {
+      await k.key("#toggleAbout");
+      await k.key("#replayTourLink");
+      await sleep(600);
+      await k.expect("the tour started", ".onboarding-tip button");
+      await k.press("Escape");
+      await k.expect("the tour ended");
+    });
+    await k.step("import preview", async () => {
+      for (const [button, key] of [["#previewCancel", "Enter"], ["#previewImport", "Escape"], ["#previewImport", "Enter"]]) {
+        await giveFile(page, "#csvFile", csv);
+        await page.waitFor("the preview", () => document.getElementById("importPreview").style.display !== "none");
+        await k.key(button, key);
+        await k.expect(`${key} on ${button}`);
+      }
+    });
+    await k.step("draft banner", async () => {
+      await sleep(1400);                                                    // saved 1.2 s after the last change
+      await page.reload();
+      await k.key("#draftDismiss");
+      await k.expect("the draft banner closed");
+    });
+    await checkNoErrors(t, page, "keyboard", "keyboard");
+    await page.close();
+  };
+  const onResults = async () => {
+    const big = await Page.open(t.browser, t.url), kb = keyboard(t, big);
+    await kb.step("results", async () => {
+      await manyStudies(big);
+      await big.setValue("#forestPageSize", "20");
+      await big.run();
+      await big.openSections();
+      await sleep(600);
+      await kb.focus(".skip-link");
+      await tabThrough(t, big, "results", seen, () => !!document.activeElement.closest("circle, rect, .jump-pill-btn") && (window.auditPoints = (window.auditPoints ?? 0) + 1) > 40);
+      await kb.focus(".skip-link");
+      await kb.press("Tab");
+      await kb.key("#forestNext");
+      await kb.expect("the next page of the forest plot", "#forestNav button");
+      await kb.key("#forestPrev");
+      await kb.expect("the page before", "#forestNav button");
+      await big.evaluate(() => { document.activeElement.blur(); document.getElementById("appLayout").scrollTo(0, 0); });
+      await kb.press("ArrowDown");
+      await sleep(300);
+      await kb.check("the down arrow turns the page of the forest plot instead of scrolling", () => document.getElementById("forestNav").textContent.includes("Page 1"));
+      await kb.key("#exportReportHTML");
+      await big.waitFor("the report", () => !document.getElementById("exportReportHTML").disabled);
+      await kb.settle();
+      await kb.expect("Export HTML", "#exportReportHTML");
+      await kb.key('.jump-pill-btn');
+      await kb.expect("a button of the jump list", "summary");
+      for (const lost of await big.evaluate(useEveryControl)) await t.fail("keyboard", `results: the focus is lost after ${lost}`, big);
+    });
+    await kb.step("permutation test", async () => {
+      await big.addModerator("year", Array.from({ length: 25 }, (_, i) => 2000 + i));
+      await big.run();
+      await big.openSections();
+      await kb.key("#permRunBtn");
+      await kb.expect("the permutation test started", "#permCancelBtn, #permRunBtn");
+      await big.waitFor("the permutation test", () => document.getElementById("permResults").textContent.trim() !== "");
+      await sleep(250);
+      await kb.expect("the permutation test done", "#permRunBtn");
+      await kb.check("the end of the permutation test is not announced", () => document.getElementById("announcer").textContent.includes("permutation test is done"));
+    });
+    await kb.step("GOSH", async () => {
+      await kb.key("#goshRun");
+      await big.waitFor("GOSH", () => document.getElementById("goshProgress").hidden);
+      await kb.settle();
+      await kb.expect("GOSH", "#goshRun");
+    });
+    await checkNoErrors(t, big, "keyboard", "keyboard, results");
+    await big.close();
+  };
+  const onMultivariate = async () => {
+    const full = await Page.open(t.browser, t.url, { scheme: "dark", before: `Storage.prototype.setItem = () => { throw new Error("full"); };` });
+    const k2 = keyboard(t, full);
+    await k2.step("save notice", async () => {
+      await full.loadExample("SMD");
+      await full.waitFor("the notice", () => !document.getElementById("saveNotice").hidden);
+      await k2.key("#saveNoticeDismiss");
+      await k2.expect("the save notice closed", "#saveSession");
+    });
+    await k2.step("multivariate", async () => {
+      await k2.key("#modeMultivariate");
+      await fillMultivariate(full);
+      await k2.key("#mvVariablesPanelBtn");
+      await addMVModerator(full);
+      await k2.key("#mvModTags button");
+      await k2.press("Tab");
+      await k2.expect("a moderator removed", "#mvVariablesPanel *");
+      await k2.press("Escape");
+      await k2.expect("Escape in the panel", "#mvVariablesPanelBtn");
+      await k2.key("#mvSettingsBtn");
+      await k2.press("Escape");
+      await k2.expect("Escape in the settings", "#mvSettingsBtn");
+      await k2.focus(".skip-link");
+      await tabThrough(t, full, "multivariate input, dark", seen);
+      await k2.key("#mvTableBody tr:nth-child(2) .remove-btn");
+      await k2.expect("a multivariate row removed", "#undoToastBtn");
+      await k2.press("Enter");
+      await k2.expect("Undo", "#mvTableBody .remove-btn");
+      await k2.key("#run");
+      await full.waitFor("the run", () => !document.getElementById("run").disabled);
+      await sleep(250);
+      await k2.expect("Enter on Run", "#outputSection .section-title");
+      await full.openSections();
+      await k2.focus(".skip-link");
+      for (const lost of await full.evaluate(useEveryControl)) await t.fail("keyboard", `multivariate results: the focus is lost after ${lost}`, full);
+      await tabThrough(t, full, "multivariate results, dark", seen, () => !!document.activeElement.closest("circle, rect") && (window.auditPoints = (window.auditPoints ?? 0) + 1) > 20);
+    });
+    await checkNoErrors(t, full, "keyboard", "keyboard, multivariate");
+    await full.close();
+  };
+  await Promise.all([onInput(), onResults(), onMultivariate()]);
+}
+
 const TYPE_CHECKS = ["effect-types", "svg-text"];
 const TYPES = Object.keys(effectProfiles);
+// run(dir) with a folder of its own, which is removed afterwards
+async function withFolder(run) {
+  const dir = mkdtempSync(join(tmpdir(), "fosma-files-"));
+  const remove = () => { if (removeDir(dir)) cleanups.delete(remove); };
+  cleanups.add(remove);
+  try { await run(dir); } finally { remove(); }
+}
+
 const PARTS = [
   ...[0, 1, 2].map(n => ({ name: `types-${n + 1}`, checks: TYPE_CHECKS, run: t => checkEffectTypes(t, TYPES.filter((_, i) => i % 3 === n)) })),
   { name: "workers", checks: ["gosh-worker", "permutation-worker"], run: async t => {
@@ -890,13 +1542,10 @@ const PARTS = [
   { name: "settings", checks: ["typed-settings"], run: checkTypedSettings },
   { name: "layout", checks: ["page-scroll"], run: checkNoSidewaysScroll },
   { name: "visit", checks: ["first-visit", "tour"], run: checkFirstVisit },
-  { name: "files", checks: ["files"], run: async t => {
-    const dir = mkdtempSync(join(tmpdir(), "fosma-files-"));
-    const remove = () => { if (removeDir(dir)) cleanups.delete(remove); };
-    cleanups.add(remove);
-    try { await checkFiles(t, dir); } finally { remove(); }
-  } },
+  { name: "files", checks: ["files"], run: t => withFolder(dir => checkFiles(t, dir)) },
   { name: "saving", checks: ["saved-work"], run: checkSavedWork },
+  { name: "names", checks: ["names", "contrast"], run: t => withFolder(dir => checkNamesAndContrast(t, dir)) },
+  { name: "keyboard", checks: ["keyboard"], run: t => withFolder(dir => checkKeyboard(t, dir)) },
 ];
 
 async function runPart(part, wanted, { exe, url, shots }) {

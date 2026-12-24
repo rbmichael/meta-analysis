@@ -36,6 +36,7 @@
   /* ── Borders ─────────────────────────────────────────────── */
   --border:                rgba(0,0,0,0.09);
   --border-hover:          rgba(0,0,0,0.15);
+  --border-field:          rgba(0,0,0,0.44);        /* where one can type or choose: 3:1 */
   --border-accent:         rgba(94,106,210,0.35);
   --border-accent-strong:  rgba(94,106,210,0.45);
 
@@ -117,9 +118,9 @@
   --rob-high-bg: color-mix(in srgb, var(--color-error)   22%, transparent);
 
   /* ── Regression significance colours ────────────────────── */
-  --reg-sig-3-color: #d97706;
-  --reg-sig-2-color: #ca8a04;
-  --reg-sig-1-color: #16a34a;
+  --reg-sig-3-color: #b45309;
+  --reg-sig-2-color: #a16207;
+  --reg-sig-1-color: #15803d;
 
   /* ── Spacing scale ──────────────────────────────────────── */
   --space-1:  4px;
@@ -182,6 +183,7 @@
 
   --border:                rgba(255,255,255,0.06);
   --border-hover:          rgba(255,255,255,0.10);
+  --border-field:          rgba(255,255,255,0.38);
   --border-accent:         rgba(94,106,210,0.30);
   --border-accent-strong:  rgba(94,106,210,0.55);
 

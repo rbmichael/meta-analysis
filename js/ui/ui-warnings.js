@@ -7,6 +7,7 @@
 // =============================================================================
 
 import { escapeHTML } from "../core/utils-html.js";
+import { announceSettled } from "./ui-a11y.js";
 
 /**
  * Render error + warning blocks into a DOM element.
@@ -20,6 +21,11 @@ export function renderWarningBlocks(targetEl, { errors = [], warnings = [], hint
   if (warnings.length)
     html += `<div class="validation-block validation-block--warning">${warnings.map(m => `<div>⚠ ${m}</div>`).join("")}</div>`;
   targetEl.innerHTML = html;
+
+  // Said once the typing has stopped, and only when the messages have changed; of many, the first three
+  const messages = [...targetEl.querySelectorAll(".validation-block > div")].map(el => el.textContent.slice(2).trim());
+  const rest = messages.length - 3;
+  announceSettled(targetEl.id, messages.slice(0, 3).join(" ") + (rest > 0 ? ` And ${rest} more below the table.` : ""));
 }
 
 // ── Texts for a table without input (plain text) ─────────────────────────────

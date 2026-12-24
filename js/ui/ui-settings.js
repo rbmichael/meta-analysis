@@ -8,6 +8,7 @@
 // =============================================================================
 
 import { selectionInputError } from "../stats/analysis.js";
+import { announceSettled } from "./ui-a11y.js";
 
 const NUMBER = /^[+-]?(\d+([.,]\d*)?|[.,]\d+)([eE][+-]?\d+)?$/;    // with a decimal point or a decimal comma
 const THOUSANDS = /^[+-]?[1-9]\d{0,2},\d{3}$/;                       // such as 1,000: a thousand, or one with three decimals
@@ -62,11 +63,11 @@ export function showFieldProblem(input, problem) {
     note = document.createElement("span");
     note.id = id;
     note.className = "field-problem";
-    note.setAttribute("role", "alert");
     (input.closest("label") ?? input).after(note);             // outside the label, so that it is not part of the field's name
   }
   if (note.textContent !== problem) note.textContent = problem;
   note.hidden = !problem;
+  announceSettled(id, problem);
   if (problem) {
     input.setAttribute("aria-invalid", "true");
     input.setAttribute("aria-describedby", id);

@@ -6,7 +6,7 @@
   z-index: 9999;
   padding: 6px 14px;
   background: var(--bg-base);
-  color: var(--accent);
+  color: var(--accent-light);
   border: 2px solid var(--accent);
   border-radius: var(--radius-sm);
   font-size: var(--font-size-lg);
@@ -17,6 +17,12 @@
 
 .skip-link:focus {
   top: 8px;
+}
+
+/* Focus moves to these after a run or from the help: no ring unless the keyboard is used */
+.section-title:focus:not(:focus-visible),
+.guide-topic:focus:not(:focus-visible) {
+  outline: none;
 }
 
 /* ---- Input / Output sections ---- */
@@ -265,7 +271,7 @@
   margin-bottom: 14px;
 }
 
-.settings-row label {
+.settings-row .settings-field {
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -318,7 +324,8 @@
   gap: 12px;
 }
 
-.settings-section-controls label.inline {
+.settings-section-controls label.inline,
+.settings-section-controls span.inline {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -554,6 +561,8 @@ input[aria-invalid="true"] {
 }
 
 #appTitle {
+  margin: 0;
+  font: inherit;
   display: inline-flex;
   align-items: baseline;
   gap: 0.5em;
@@ -613,7 +622,8 @@ input[aria-invalid="true"] {
 }
 
 @media (max-width: 480px) {
-  #appTitle { display: none; }
+  /* out of sight, but still the page's heading for screen readers */
+  #appTitle { position: absolute; width: 1px; height: 1px; margin: -1px; clip-path: inset(50%); }
 }
 
 /* ---- View toggle (segmented control) ---- */
@@ -643,7 +653,7 @@ input[aria-invalid="true"] {
 .toggle-btn.active {
   background: var(--accent-glow);
   color: var(--accent-light);
-  box-shadow: 0 0 0 1px var(--border-accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
 /* ---- Theme toggle button ---- */
@@ -700,7 +710,7 @@ input[aria-invalid="true"] {
   font-size: var(--font-size-lg);
   padding: 48px 0 24px;
   text-align: center;
-  opacity: 0.5;
+  opacity: 0.85;
 }
 
 /* ---- Undo toast ---- */
@@ -760,6 +770,7 @@ input[aria-invalid="true"] {
   .undo-toast-bar {
     animation: undo-shrink 5s linear forwards;
   }
+  #undoToast:focus-within .undo-toast-bar { animation-play-state: paused; }  /* the time waits while Undo has the focus */
 
   @keyframes undo-shrink {
     from { transform: scaleX(1); }
@@ -788,7 +799,8 @@ input[aria-invalid="true"] {
   transition: opacity 0.18s ease;
 }
 
-#jumpPill.visible {
+#jumpPill.visible,
+#jumpPill:focus-within {
   opacity: 1;
   pointer-events: auto;
 }
@@ -824,6 +836,7 @@ input[aria-invalid="true"] {
 .jump-pill-btn.jump-active {
   color: var(--accent-light);
   background: var(--accent-subtle);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 /* ---- Analysis mode tab pill ---- */
@@ -975,7 +988,7 @@ input[aria-invalid="true"] {
 /* ---- Settings reset button: promote when custom settings are active (item 23) ---- */
 .advanced-settings.settings-modified .settings-reset-btn,
 #mvSettings.settings-modified .settings-reset-btn {
-  color: var(--accent);
+  color: var(--accent-light);
   border-color: var(--border-accent);
   background: var(--accent-subtle);
 }

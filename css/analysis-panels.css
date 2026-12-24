@@ -49,7 +49,7 @@
 .status-pill.evidential,
 .status-pill.significant {
   background: color-mix(in srgb, var(--color-success) 18%, transparent);
-  color: var(--color-success);
+  color: color-mix(in srgb, var(--color-success) 80%, var(--fg));
   border: 1px solid color-mix(in srgb, var(--color-success) 35%, transparent);
 }
 
@@ -57,14 +57,14 @@
 .status-pill.no-evidential,
 .status-pill.biased {
   background: color-mix(in srgb, var(--color-error) 18%, transparent);
-  color: var(--color-error);
+  color: color-mix(in srgb, var(--color-error) 80%, var(--fg));
   border: 1px solid color-mix(in srgb, var(--color-error) 35%, transparent);
 }
 
 /* warning: p-curve only */
 .status-pill.inconclusive {
   background: color-mix(in srgb, var(--color-warning) 18%, transparent);
-  color: var(--color-warning);
+  color: color-mix(in srgb, var(--color-warning) 80%, var(--fg));
   border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
 }
 
@@ -162,7 +162,7 @@
 .sens-note {
   font-size: var(--font-size-sm);
   color: var(--fg-muted);
-  opacity: 0.7;
+  opacity: 0.85;
   padding: 8px 14px 12px;
   line-height: 1.6;
 }
@@ -170,7 +170,7 @@
 .sens-placeholder {
   color: var(--fg-muted);
   font-size: var(--font-size-lg);
-  opacity: 0.6;
+  opacity: 0.85;
   padding: 16px 14px;
   margin: 0;
 }

@@ -37,6 +37,8 @@ export function buildTag(label, onRemove, title = "Remove") {
   btn.className = "remove-mod-btn";
   btn.title = title;
   btn.textContent = "×";
+  btn.setAttribute("aria-label", `${title} ${label}`);
+  btn.setAttribute("aria-description", "");           // else the tooltip is read after the name
   btn.addEventListener("click", onRemove);
   span.append(label, " ", btn);
   return span;
@@ -46,7 +48,7 @@ function hBtn(key) {
   const base  = key.replace(/\.$/, "").split(".")[0];
   const label = HELP_LABELS[key] ?? HELP_LABELS[base] ?? key;
   const aria  = label === key ? "Help" : `Help: ${label}`;
-  return `<button class="help-btn" data-help="${key}" aria-label="${aria}" title="Help">?</button>`;
+  return `<button class="help-btn" data-help="${key}" aria-label="${aria}" aria-description="" title="Help">?</button>`;
 }
 const _centredHTML = centres => {
   const note = centredNote(centres);

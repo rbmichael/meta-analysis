@@ -336,7 +336,7 @@
 .reg-note {
   font-size: var(--font-size-sm);
   color: var(--fg-muted);
-  opacity: 0.7;
+  opacity: 0.85;
   margin-top: 8px;
   line-height: 1.6;
 }
@@ -540,6 +540,11 @@
   border-radius: var(--radius-xs);
 }
 
+.results-section > summary > h3 {
+  margin: 0;
+  font: inherit;
+}
+
 .results-section > summary::-webkit-details-marker {
   display: none;
 }
@@ -581,7 +586,7 @@
   color: var(--fg-subtle, var(--fg-muted));
   letter-spacing: 0;
   text-transform: none;
-  opacity: 0.65;
+  opacity: 0.9;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

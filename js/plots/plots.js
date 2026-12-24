@@ -261,7 +261,8 @@ function attachTooltip(sel, htmlFn) {
   const tt = selTooltip();
   return sel
     .attr("tabindex", 0)
-    .attr("role", "button")
+    .attr("role", "img")
+    .attr("aria-label", d => pointName(htmlFn(d)))
     .on("mousemove", (event, d) => {
       tt.style("opacity", 1)
         .html(htmlFn(d))
@@ -278,6 +279,12 @@ function attachTooltip(sel, htmlFn) {
     })
     .on("blur",    () => tt.style("opacity", 0))
     .on("keydown", (event) => { if (event.key === "Escape") tt.style("opacity", 0); });
+}
+
+// The text of a tooltip on one line, as the name of its point for screen readers
+function pointName(html) {
+  const ENTITIES = { lt: "<", gt: ">", quot: '"', "#39": "'", "#x27": "'", nbsp: " ", amp: "&" };
+  return html.replace(/<br\s*\/?>/g, ", ").replace(/<[^>]*>/g, "").replace(/&(lt|gt|quot|#39|#x27|nbsp|amp);/g, (_, e) => ENTITIES[e]);
 }
 
 // truncateLabel(text, maxPx, fontPx, bold)
@@ -380,12 +387,12 @@ const groupLegend = (groups, T, ungrouped) => [
   ...(ungrouped ? [{ text: "No group", symbol: { index: T.useBwShapes ? -1 : 0, fill: T.useBwShapes ? T.fg : T.fgSubtle } }] : []),
 ];
 
-// initSvg(selector, ariaLabel)
-// Combines clearAndSelectSVG, aria-label attribute, and SVG <title> in one call.
-// Use instead of the clearAndSelectSVG + svg.attr("aria-label") pattern.
+// initSvg(selector, ariaLabel, T)
+// Clears the SVG and names it with a <title>.
+// Use instead of clearAndSelectSVG.
 function initSvg(selector, ariaLabel, T) {
   const svg = clearAndSelectSVG(selector);
-  svg.attr("aria-label", ariaLabel);
+  svg.attr("aria-label", null);             // the title names it; with both, the name is read twice
   svg.append("title").text(ariaLabel);
   // Always write (or clear) background so switching back to default removes
   // any inline bg left by a previous journal theme.  null = remove inline style.
@@ -438,7 +445,6 @@ const BUBBLE_RMAX   = 15;
 function buildBubbleSVG(container, ariaLabel, T) {
   const svg = setSvgSize(d3.select(container).append("svg")
     .attr("role", "img")
-    .attr("aria-label", ariaLabel)
     .style("background", T.bg !== "transparent" ? T.bg : ""), BUBBLE_W, BUBBLE_H);
   svg.append("title").text(ariaLabel);
   if (T.bg && T.bg !== "transparent") {
@@ -634,7 +640,7 @@ export function drawBubble(studies, reg, mod, container, options = {}) {
       .attr("stroke-width", 1.2),
     s => {
       const fitted = fitAt(modValue(s, modName));
-      return `<b>${escapeHTML(s.label)}</b><br>${escapeHTML(modName)}: ${escapeHTML(String(modValue(s, modName)))}<br>yi: ${s.yi.toFixed(3)}<br>ŷ: ${fitted.toFixed(3)}`;
+      return `<b>${escapeHTML(s.label)}</b><br>${escapeHTML(modName)}: ${escapeHTML(String(modValue(s, modName)))}<br>yi: ${s.yi.toFixed(3)}${Number.isFinite(fitted) ? `<br>ŷ: ${fitted.toFixed(3)}` : ""}`;   // with an interaction there is no line
     }
   );
 
@@ -750,7 +756,7 @@ export function drawPartialResidualBubble(studies, reg, mod, container, options 
     s => {
       const i      = valid.indexOf(s);
       const fitted = partialFitAt(modValue(s, modName));
-      return `<b>${escapeHTML(s.label)}</b><br>${escapeHTML(modName)}: ${escapeHTML(String(modValue(s, modName)))}<br>y*: ${partialY[i].toFixed(3)}<br>ŷ: ${fitted.toFixed(3)}`;
+      return `<b>${escapeHTML(s.label)}</b><br>${escapeHTML(modName)}: ${escapeHTML(String(modValue(s, modName)))}<br>y*: ${partialY[i].toFixed(3)}${Number.isFinite(fitted) ? `<br>ŷ: ${fitted.toFixed(3)}` : ""}`;   // with an interaction there is no line
     }
   );
 
@@ -2859,14 +2865,10 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
     });
 
     // Point estimate circle
+    const tip = `<b>${escapeHTML(s.label)}</b><br>Effect: ${fmt(profile.transform(s.yi))} [${fmt(profile.transform(lo))}, ${fmt(profile.transform(hi))}]`
+      + `<br>SE: ${(s.se || Math.sqrt(s.vi)).toFixed(3)}${s.filled ? "<br><i>(imputed)</i>" : ""}`;
     const showTip = (x0, y0) => {
-      const seVal = (s.se || Math.sqrt(s.vi)).toFixed(3);
-      const yi_t  = profile.transform(s.yi);
-      const lo_t  = profile.transform(lo);
-      const hi_t  = profile.transform(hi);
-      tooltip.style("opacity", 1)
-        .html(`<b>${escapeHTML(s.label)}</b><br>Effect: ${fmt(yi_t)} [${fmt(lo_t)}, ${fmt(hi_t)}]<br>SE: ${seVal}${s.filled ? "<br><i>(imputed)</i>" : ""}`)
-        .style("left", x0 + "px").style("top", y0 + "px");
+      tooltip.style("opacity", 1).html(tip).style("left", x0 + "px").style("top", y0 + "px");
     };
     g.append("circle")
       .attr("cx", x(s.yi)).attr("cy", cy)
@@ -2874,7 +2876,8 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
       .attr("fill", color)
       .attr("fill-opacity", s.filled ? 0.40 : 1)
       .attr("tabindex", 0)
-      .attr("role", "button")
+      .attr("role", "img")
+      .attr("aria-label", pointName(tip))
       .on("mousemove", (event) => showTip(event.pageX + TOOLTIP_OFFSET.x, event.pageY + TOOLTIP_OFFSET.y))
       .on("mouseout",  () => tooltip.style("opacity", 0))
       .on("focus", (event) => {
@@ -3904,8 +3907,7 @@ export function drawGoshPlot(result, profile, options = {}) {
       .attr("width", iW).attr("height", iH)
       .attr("href", canvas.toDataURL("image/png"))
       .attr("preserveAspectRatio", "none")
-      .attr("role", "img")
-      .attr("aria-label", `GOSH plot point cloud: ${count} subsets of ${k} studies`);
+      .attr("role", "img");
     goshImg.append("title").text(`GOSH plot point cloud: ${count} subsets of ${k} studies`);
 
     // Transparent overlay for coordinate-readout tooltip.

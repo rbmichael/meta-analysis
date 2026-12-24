@@ -393,7 +393,7 @@ input[type="file"]::file-selector-button:hover {
   font-size: var(--font-size-sm);
   padding: 1px 2px;
   min-width: 110px;
-  border: none;
+  border: 1px solid var(--border-field);
   cursor: pointer;
   border-radius: 3px;
   color: inherit;
@@ -578,5 +578,18 @@ tr.row-pending-delete input {
   border-radius: var(--radius-sm, 4px);
   padding: 1px 5px;
   text-align: center;
-  color: var(--accent);
+  color: var(--accent-light);
+}
+
+
+/* ---- The cells of the input tables are fields: their borders show where they are (3:1), and which one has the focus ---- */
+#inputTable td,
+#mvTable td {
+  border-color: var(--border-field);
+}
+
+#inputTable td input:focus-visible,
+#mvTable td input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }

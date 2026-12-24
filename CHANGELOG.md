@@ -22,6 +22,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Ctrl+Shift+C** clears the table that is shown, also in Multivariate mode, and removes the results instead of running on the empty table.
 
 ### Fixed
+- **Names for screen readers:** every field, button, table cell and plot point has a name. A cell is named by its column and its study, such as "yi, Smith 2001". Before, the effect type, τ², CI method and plot style lists and all table cells had none.
+- **Clicking a label** goes to its field. Before, it opened the help.
+- **Keyboard:** settings panels take the focus and give it back, Escape closes only what is on top, Undo can be reached and waits while it has the focus, and the focus stays in place after a run, after removing a row or a column, and when a page of a plot is turned. The focused table cell is marked. The ↑ and ↓ keys scroll the results again; only ← and → turn the pages of the forest plot.
+- **Announcements:** the end of a run, new messages below the table, the Undo offer and notices are read once.
+- **Contrast** of field borders, table lines, the focus and selection marks, notes and status badges in both themes now meets WCAG 2.1 AA. Plot colours have not changed.
 - **Multivariate mode, removing a moderator** that was not the last one left its values under the name of the next moderator.
 - **CSV files read wrongly:** lines ending with CR only, a quote inside a value (`12" pipe`, which swallowed the rows after it) and a semicolon file whose names are `yi;vi` with decimal commas. `1,000` is no longer read as 1 where nothing in the file shows that the comma is a decimal comma. `NA` in a numeric moderator no longer makes it categorical. A minus sign as printed (−) is a minus sign in cells and files too. A value such as `1.000` in a file with decimal commas no longer makes the file be read with decimal points, and the preview says that it is read as 1. Ordinal counts written as `10,20` stay two counts.
 - **Cleared work came back:** after Ctrl+Shift+C a reload brought the old rows back.

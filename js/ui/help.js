@@ -1455,7 +1455,7 @@ export const HELP = {
     body:  "Ctrl+Enter (Cmd+Enter on Mac) — run analysis and switch to Results.\n" +
            "Ctrl+Shift+C (Cmd+Shift+C) — clear the table that is shown (can be undone).\n" +
            "Alt+↑ / Alt+↓ — move the focused row up or down.\n" +
-           "Escape — close this help popover.\n" +
+           "Escape — close what is on top: this help, a settings panel or the import preview.\n" +
            "← / → arrow keys — navigate forest plot pages (when Results tab is active " +
            "and focus is not in a text field).",
   },

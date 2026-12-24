@@ -13,6 +13,7 @@
 // =============================================================================
 
 import { DRAFT_KEY } from "../io/autosave.js";
+import { focusFirst, scrollBehavior } from "./ui-a11y.js";
 
 const SEEN_KEY  = "fosma-onboarding-seen";
 const PAD       = 4;    // px padding around the target element
@@ -93,7 +94,7 @@ function _createDOM() {
   _liveEl.setAttribute("aria-live", "polite");
   _liveEl.className = "onb-live";
 
-  _titleEl = document.createElement("h3");
+  _titleEl = document.createElement("h2");
   _titleEl.id = "onbTitle";
   _titleEl.className = "onb-title";
 
@@ -107,14 +108,14 @@ function _createDOM() {
   _btnBack.type = "button";
   _btnBack.className = "onb-btn onb-btn-back";
   _btnBack.textContent = "Back";
-  _btnBack.setAttribute("aria-label", "Go to previous step");
+  _btnBack.setAttribute("aria-label", "Back one step");
   _btnBack.onclick = () => prev();
 
   _btnNext = document.createElement("button");
   _btnNext.type = "button";
   _btnNext.className = "onb-btn onb-btn-next";
   _btnNext.textContent = "Next";
-  _btnNext.setAttribute("aria-label", "Go to next step");
+  _btnNext.setAttribute("aria-label", "Next step");
   _btnNext.onclick = () => next();
 
   _btnSkip = document.createElement("button");
@@ -263,9 +264,8 @@ function _onClickElsewhere(e) {
 function _restoreFocus() {
   const el = _prevFocus;
   _prevFocus = null;
-  if (el && typeof el.focus === "function") {
-    try { el.focus(); } catch (_) {}
-  }
+  // The element that had it may be hidden by now (the tour was started on another tab), and on a first visit there is none
+  focusFirst([el !== document.body && el, document.getElementById("effectType"), document.getElementById("toggleInput")]);
 }
 
 // ---------------------------------------------------------------------------
@@ -300,7 +300,7 @@ function spotlight(targetEl) {
   const offscreen = r.bottom < 0 || r.top > window.innerHeight;
 
   if (offscreen) {
-    targetEl.scrollIntoView({ block: "center", behavior: "smooth" });
+    targetEl.scrollIntoView({ block: "center", behavior: scrollBehavior() });
     setTimeout(() => {
       if (_current !== targetEl) return;   // left, or gone to another step, while scrolling
       const sr = _spotlightRect(targetEl);
@@ -351,6 +351,7 @@ function _goTo(idx) {
   if (!el || el.offsetParent === null) { _goTo(idx + 1); return; }
 
   _stepIdx = idx;
+  const opening = !_titleEl.textContent;     // the dialog's name then says the title
   const total = STEPS.length;
   const human = idx + 1;
 
@@ -361,7 +362,7 @@ function _goTo(idx) {
 
   // Announce to screen readers: clear then re-set so the live region fires.
   _liveEl.textContent = "";
-  requestAnimationFrame(() => {
+  if (!opening) requestAnimationFrame(() => {
     if (_liveEl) _liveEl.textContent = `Step ${human} of ${total}: ${step.title}`;
   });
 
@@ -371,7 +372,7 @@ function _goTo(idx) {
   // Last step: "Done" label + updated aria-label.
   const isLast = (idx === total - 1);
   _btnNext.textContent = isLast ? "Done" : "Next";
-  _btnNext.setAttribute("aria-label", isLast ? "Finish tour" : "Go to next step");
+  _btnNext.setAttribute("aria-label", isLast ? "Done, finish the tour" : "Next step");
 
   spotlight(el);
 

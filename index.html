@@ -37,18 +37,18 @@
 
 <!-- ===================== APP HEADER ===================== -->
 <header id="appHeader">
-  <span id="appTitle"><span class="app-title-main">FOSMA</span><span class="app-title-sub">Free and Open-Source Meta-Analysis</span></span>
+  <h1 id="appTitle"><span class="app-title-main">FOSMA</span><span class="app-title-sub">Free and Open-Source Meta-Analysis</span></h1>
   <div id="appHeaderTabs">
-    <div id="viewToggleGroup">
-      <button class="toggle-btn active" id="toggleInput"   data-view="input">Input</button>
-      <button class="toggle-btn"        id="toggleResults" data-view="results" title="Run the analysis first to see results">Results</button>
-      <button class="toggle-btn"        id="toggleGuide"   data-view="guide">Guide</button>
-      <button class="toggle-btn"        id="toggleAbout"   data-view="about">About</button>
+    <div id="viewToggleGroup" role="group" aria-label="View">
+      <button class="toggle-btn active" id="toggleInput"   data-view="input" aria-pressed="true">Input</button>
+      <button class="toggle-btn"        id="toggleResults" data-view="results" title="Run the analysis first to see results" aria-pressed="false">Results</button>
+      <button class="toggle-btn"        id="toggleGuide"   data-view="guide" aria-pressed="false">Guide</button>
+      <button class="toggle-btn"        id="toggleAbout"   data-view="about" aria-pressed="false">About</button>
     </div>
   </div>
   <div id="appHeaderActions">
-    <button class="help-btn header-kbd-btn" data-help="keyboard.shortcuts" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">⌨</button>
-    <button id="themeToggle" class="theme-toggle-btn" title="Switch to light mode" aria-label="Toggle colour theme"></button>
+    <button class="help-btn header-kbd-btn" data-help="keyboard.shortcuts" title="Keyboard shortcuts" aria-label="Keyboard shortcuts" aria-description="">⌨</button>
+    <button id="themeToggle" class="theme-toggle-btn" title="Switch to light mode" aria-label="Toggle colour theme" aria-description=""></button>
   </div>
 </header>
 
@@ -93,7 +93,7 @@
         <!-- Locale-detection warning (shown when confidence < high) -->
         <div id="previewLocaleWarn" class="preview-locale-warn" style="display:none"></div>
         <!-- Why the file cannot be imported, and what to check before importing it -->
-        <div id="previewProblems" class="preview-locale-warn" role="status" style="display:none"></div>
+        <div id="previewProblems" class="preview-locale-warn" style="display:none"></div>
 
         <!-- Column mapping summary -->
         <div id="previewMapping" class="preview-mapping"></div>
@@ -115,16 +115,16 @@
 
       <!-- Settings strip: single-row primary controls -->
       <div id="settingsStrip">
-        <div id="analysisModeTabs">
-          <button id="modeStandard"      class="toggle-btn active">Standard</button>
-          <button id="modeMultivariate"  class="toggle-btn">Multivariate</button>
+        <div id="analysisModeTabs" role="group" aria-label="Analysis mode">
+          <button id="modeStandard"      class="toggle-btn active" aria-pressed="true">Standard</button>
+          <button id="modeMultivariate"  class="toggle-btn" aria-pressed="false">Multivariate</button>
         </div>
 
         <!-- Standard mode: effect/τ²/CI selects + Variables + Settings popover triggers -->
         <div id="standardSettings">
           <span class="io-sep" role="separator" aria-hidden="true"></span>
-          <label class="strip-label">Effect<button class="help-btn" data-help-select="effectType" data-help-prefix="effect." title="Help">?</button><select id="effectType"></select></label>
-          <label class="strip-label">τ²<button class="help-btn" data-help-select="tauMethod" data-help-prefix="tau." title="Help">?</button><select id="tauMethod">
+          <span class="strip-label"><label for="effectType">Effect</label><button class="help-btn" data-help-select="effectType" data-help-prefix="effect." title="Help">?</button><select id="effectType"></select></span>
+          <span class="strip-label"><label for="tauMethod">τ²</label><button class="help-btn" data-help-select="tauMethod" data-help-prefix="tau." title="Help">?</button><select id="tauMethod">
             <optgroup label="Recommended">
               <option value="REML" selected>REML – Restricted Maximum Likelihood</option>
               <option value="DL">DL – DerSimonian-Laird</option>
@@ -157,49 +157,49 @@
               <option value="MH">MH – Mantel-Haenszel</option>
               <option value="Peto">Peto – one-step</option>
             </optgroup>
-          </select></label>
-          <label class="strip-label">CI<button class="help-btn" data-help-select="ciMethod" data-help-prefix="ci." title="Help">?</button><select id="ciMethod">
+          </select></span>
+          <span class="strip-label"><label for="ciMethod">CI</label><button class="help-btn" data-help-select="ciMethod" data-help-prefix="ci." title="Help">?</button><select id="ciMethod">
             <option value="normal">Normal CI</option>
             <option value="KH">Knapp-Hartung</option>
             <option value="t">t-distribution</option>
             <option value="PL">Profile Likelihood</option>
-          </select></label>
-          <button id="robGridBtn" class="strip-popover-btn" style="display:none" aria-expanded="false" data-popover="robDataGrid">RoB ▾</button>
-          <button id="variablesPanelBtn" class="strip-popover-btn" aria-expanded="false" data-popover="variablesPanel">Variables ▾</button>
-          <button id="advancedSettingsBtn" class="strip-popover-btn" aria-expanded="false" data-popover="advancedSettings">Settings<span id="advancedBadge" class="advanced-badge" style="display:none" title="Some settings differ from defaults" aria-label="settings customized">●</span> ▾</button>
+          </select></span>
+          <button id="robGridBtn" class="strip-popover-btn" style="display:none" aria-expanded="false" data-popover="robDataGrid" aria-controls="robDataGrid">RoB ▾</button>
+          <button id="variablesPanelBtn" class="strip-popover-btn" aria-expanded="false" data-popover="variablesPanel" aria-controls="variablesPanel">Variables ▾</button>
+          <button id="advancedSettingsBtn" class="strip-popover-btn" aria-expanded="false" data-popover="advancedSettings" aria-controls="advancedSettings">Settings<span id="advancedBadge" class="advanced-badge" style="display:none" title="Some settings differ from defaults" aria-label="settings customized">●</span> ▾</button>
         </div>
 
         <!-- MV mode: Ψ/τ² strip selects + Variables + Settings popover triggers -->
         <div id="mvStripControls" style="display:none">
           <span class="io-sep" role="separator" aria-hidden="true"></span>
-          <label class="strip-label">Ψ<button class="help-btn" data-help="mv.struct" title="Help">?</button><select id="mvStruct">
+          <span class="strip-label"><label for="mvStruct">Ψ</label><button class="help-btn" data-help="mv.struct" title="Help">?</button><select id="mvStruct">
             <option value="CS">Compound symmetric (CS)</option>
             <option value="Diag">Diagonal (Diag)</option>
             <option value="UN">Unstructured (UN)</option>
-          </select></label>
-          <label class="strip-label">τ²<button class="help-btn" data-help="mv.method" title="Help">?</button><select id="mvMethod">
+          </select></span>
+          <span class="strip-label"><label for="mvMethod">τ²</label><button class="help-btn" data-help="mv.method" title="Help">?</button><select id="mvMethod">
             <option value="REML" selected>REML – Restricted Maximum Likelihood</option>
             <option value="ML">ML – Maximum Likelihood</option>
-          </select></label>
-          <label class="strip-label">CI<button class="help-btn" data-help="mv.ci" title="Help">?</button><select id="mvCiMethod">
+          </select></span>
+          <span class="strip-label"><label for="mvCiMethod">CI</label><button class="help-btn" data-help="mv.ci" title="Help">?</button><select id="mvCiMethod">
             <option value="normal" selected>Normal CI</option>
             <option value="t">t-distribution</option>
-          </select></label>
-          <button id="mvVariablesPanelBtn" class="strip-popover-btn" aria-expanded="false" data-popover="mvVariablesPanel">Variables ▾</button>
-          <button id="mvSettingsBtn" class="strip-popover-btn" aria-expanded="false" data-popover="mvSettings">Settings<span id="mvBadge" class="advanced-badge" style="display:none" title="Some MV settings differ from defaults" aria-label="MV settings customized">●</span> ▾</button>
+          </select></span>
+          <button id="mvVariablesPanelBtn" class="strip-popover-btn" aria-expanded="false" data-popover="mvVariablesPanel" aria-controls="mvVariablesPanel">Variables ▾</button>
+          <button id="mvSettingsBtn" class="strip-popover-btn" aria-expanded="false" data-popover="mvSettings" aria-controls="mvSettings">Settings<span id="mvBadge" class="advanced-badge" style="display:none" title="Some MV settings differ from defaults" aria-label="MV settings customized">●</span> ▾</button>
         </div>
       </div>
 
       <!-- Variables panel popover -->
-      <div id="variablesPanel" class="settings-popover" hidden>
+      <div id="variablesPanel" class="settings-popover" hidden role="group" aria-label="Variables">
         <div class="advanced-settings-body">
 
           <!-- Moderator manager -->
           <div class="settings-section" id="moderatorManager">
             <span class="settings-group-label">Moderators<button class="help-btn" data-help="input.moderators" title="Help">?</button></span>
             <div class="settings-section-controls">
-              <input type="text" id="modName" placeholder="Column name">
-              <select id="modType" title="Moderator type and transform">
+              <input type="text" id="modName" placeholder="Column name" aria-label="Column name, new moderator">
+              <select id="modType" title="Moderator type and transform" aria-label="Type of the new moderator">
                 <optgroup label="Continuous">
                   <option value="linear">Linear</option>
                   <option value="poly2">Quadratic (x²)</option>
@@ -212,7 +212,7 @@
                   <option value="categorical">Categorical</option>
                 </optgroup>
               </select>
-              <button id="addMod">+ Add</button>
+              <button id="addMod" aria-label="+ Add moderator">+ Add</button>
             </div>
             <div id="modTags"></div>
           </div>
@@ -221,10 +221,10 @@
           <div class="settings-section" id="interactionManager" style="display:none">
             <span class="settings-group-label">Interaction terms<button class="help-btn" data-help="input.interactions" title="Help">?</button></span>
             <div class="settings-section-controls">
-              <select id="interactTermA"></select>
+              <select id="interactTermA" aria-label="First term of the interaction"></select>
               <span>×</span>
-              <select id="interactTermB"></select>
-              <button id="addInteraction">+ Add</button>
+              <select id="interactTermB" aria-label="Second term of the interaction"></select>
+              <button id="addInteraction" aria-label="+ Add interaction">+ Add</button>
             </div>
             <div id="interactionTags"></div>
           </div>
@@ -233,8 +233,8 @@
           <div class="settings-section" id="scaleModManager">
             <span class="settings-group-label">Location-scale model moderators<button class="help-btn" data-help="input.scaleModerators" title="Help">?</button></span>
             <div class="settings-section-controls">
-              <input type="text" id="scaleModName" placeholder="Column name">
-              <select id="scaleModType" title="Moderator type and transform">
+              <input type="text" id="scaleModName" placeholder="Column name" aria-label="Column name, new scale moderator">
+              <select id="scaleModType" title="Moderator type and transform" aria-label="Type of the new scale moderator">
                 <optgroup label="Continuous">
                   <option value="linear">Linear</option>
                   <option value="poly2">Quadratic (x²)</option>
@@ -247,7 +247,7 @@
                   <option value="categorical">Categorical</option>
                 </optgroup>
               </select>
-              <button id="addScaleMod">+ Add</button>
+              <button id="addScaleMod" aria-label="+ Add scale moderator">+ Add</button>
             </div>
             <div id="scaleModTags"></div>
           </div>
@@ -256,8 +256,8 @@
           <div class="settings-section" id="robManager">
             <span class="settings-group-label">Risk-of-bias domains<button class="help-btn" data-help="input.rob" title="Help">?</button></span>
             <div class="settings-section-controls">
-              <input type="text" id="robDomainInput" placeholder="Domain name">
-              <button id="addRobDomain">+ Add</button>
+              <input type="text" id="robDomainInput" placeholder="Domain name" aria-label="Domain name, new risk-of-bias domain">
+              <button id="addRobDomain" aria-label="+ Add domain">+ Add</button>
             </div>
             <div id="robDomainTags"></div>
           </div>
@@ -266,7 +266,7 @@
       </div>
 
       <!-- Advanced settings popover -->
-      <div id="advancedSettings" class="settings-popover advanced-settings" hidden>
+      <div id="advancedSettings" class="settings-popover advanced-settings" hidden role="group" aria-label="Settings">
         <div class="advanced-settings-body">
 
           <!-- Analysis & display: CI width, MCC -->
@@ -280,13 +280,13 @@
                   <option value="99">99%</option>
                 </select>
               </label>
-              <label class="inline">Multiple-test correction<button class="help-btn" data-help="reg.mcc" title="Help">?</button>:
+              <span class="inline"><label for="mccMethod">Multiple-test correction</label><button class="help-btn" data-help="reg.mcc" title="Help">?</button>:
                 <select id="mccMethod" title="Multiple-test correction for meta-regression coefficients">
                   <option value="none" selected>None</option>
                   <option value="bonferroni">Bonferroni</option>
                   <option value="holm">Holm</option>
                 </select>
-              </label>
+              </span>
             </div>
             <p class="settings-hint">Applies to the per-moderator tests of a meta-regression with two or more moderators.</p>
           </div>
@@ -422,7 +422,7 @@
             <div id="rveRhoRow" class="settings-section-controls">
               <label class="inline">Assumed within-cluster correlation ρ:
                 <input type="range" id="rveRho" min="0" max="0.999" step="0.01" value="0.8" list="rveRhoTicks">
-                <span id="rveRhoDisplay" class="rve-rho-display" aria-live="polite">0.80</span>
+                <span id="rveRhoDisplay" class="rve-rho-display" aria-hidden="true">0.80</span>
               </label>
             </div>
             <datalist id="rveRhoTicks">
@@ -452,34 +452,34 @@
       </div>
 
       <!-- MV settings popover -->
-      <div id="mvSettings" class="settings-popover" hidden>
+      <div id="mvSettings" class="settings-popover" hidden role="group" aria-label="Settings">
         <div class="settings-section settings-section--no-top">
           <span class="settings-group-label">Analysis</span>
           <div class="settings-section-controls">
-            <label class="inline">CI width<button class="help-btn" data-help="ci.width" title="Help">?</button>:
+            <span class="inline"><label for="mvCiLevel">CI width</label><button class="help-btn" data-help="ci.width" title="Help">?</button>:
               <select id="mvCiLevel" title="Confidence interval width">
                 <option value="90">90%</option>
                 <option value="95" selected>95%</option>
                 <option value="99">99%</option>
               </select>
-            </label>
+            </span>
           </div>
         </div>
         <div class="settings-row" style="border-top:1px solid var(--border);padding-top:12px;margin-top:2px">
-          <label>
-            <span>Slopes<button class="help-btn" data-help="mv.slopes" title="Help">?</button></span>
+          <div class="settings-field">
+            <span><label for="mvSlopes">Slopes</label><button class="help-btn" data-help="mv.slopes" title="Help">?</button></span>
             <select id="mvSlopes">
               <option value="separate" selected>Separate</option>
               <option value="common">Common</option>
             </select>
-          </label>
+          </div>
           <p class="settings-hint settings-hint--row">Slopes are used only with moderators.</p>
         </div>
         <div class="settings-row">
-          <label>
-            <span>Within-study correlation ρ<button class="help-btn" data-help="mv.rho" title="Help">?</button></span>
+          <div class="settings-field">
+            <span><label for="mvRho">Within-study correlation ρ</label><button class="help-btn" data-help="mv.rho" title="Help">?</button></span>
             <input type="text" id="mvRho" value="0.5" data-min="-0.999" data-max="0.999" style="width:70px;min-width:0">
-          </label>
+          </div>
         </div>
         <div class="settings-footer">
           <button id="resetMv" class="settings-reset-btn">Reset to defaults</button>
@@ -487,12 +487,12 @@
       </div>
 
       <!-- MV variables popover -->
-      <div id="mvVariablesPanel" class="settings-popover" hidden>
+      <div id="mvVariablesPanel" class="settings-popover" hidden role="group" aria-label="Variables">
         <div class="advanced-settings-body">
           <div id="mvModeratorManager">
             <strong>Moderators:</strong>
-            <input type="text" id="mvModName" placeholder="Column name">
-            <button id="mvAddMod">+ Add</button><button class="help-btn" data-help="input.moderators" title="Help">?</button>
+            <input type="text" id="mvModName" placeholder="Column name" aria-label="Column name, new moderator">
+            <button id="mvAddMod" aria-label="+ Add moderator">+ Add</button><button class="help-btn" data-help="input.moderators" title="Help">?</button>
             <p class="settings-hint settings-hint--flush">Moderators are added as columns to the table.</p>
             <div id="mvModTags"></div>
           </div>
@@ -500,7 +500,7 @@
       </div>
 
       <!-- Risk-of-bias data entry grid popover -->
-      <div id="robDataGrid" class="settings-popover" hidden></div>
+      <div id="robDataGrid" class="settings-popover" hidden role="group" aria-label="Risk of bias"></div>
 
       </div><!-- /#inputControls -->
 
@@ -522,11 +522,11 @@
         </div>
       </div>
       <p id="settingsNote" class="settings-note" role="status"></p>
-      <div id="runProgress" role="progressbar" aria-label="Running analysis" aria-live="polite" hidden><div id="runProgressBar"></div></div>
+      <div id="runProgress" role="progressbar" aria-label="Running analysis" hidden><div id="runProgressBar"></div></div>
 
       <!-- Data table -->
       <div id="inputTableWrap">
-      <table id="inputTable">
+      <table id="inputTable" aria-label="Study data">
         <tr>
           <th>Study</th><th>Mean₁</th><th>SD₁</th><th>n₁</th>
           <th>Mean₂</th><th>SD₂</th><th>n₂</th>
@@ -536,13 +536,13 @@
         </tr>
       </table>
 
-      <div id="validationWarnings" aria-live="polite"></div>
+      <div id="validationWarnings"></div>
       </div><!-- /#inputTableWrap -->
 
       <!-- Multivariate input table (hidden in standard mode) -->
       <div id="mvTableWrap" style="display:none">
         <div id="mvTableScroll" style="overflow-x:auto">
-          <table id="mvTable">
+          <table id="mvTable" aria-label="Study data, one row per study and outcome">
             <thead>
               <tr id="mvTableHead">
                 <th>Study ID</th>
@@ -563,17 +563,17 @@
     <div id="outputSection">
       <div class="section">
         <div class="section-title-row">
-          <p class="section-title">Results</p>
+          <h2 class="section-title" tabindex="-1">Results</h2>
           <div class="report-export">
-            <label class="export-scale-label">
-              Plot style<button class="help-btn" data-help="plot.theme" title="Help">?</button>
+            <span class="export-scale-label">
+              <label for="plotTheme">Plot style</label><button class="help-btn" data-help="plot.theme" title="Help">?</button>
               <select id="plotTheme">
                 <option value="default">App default</option>
                 <option value="cochrane">Cochrane</option>
                 <option value="jama">JAMA</option>
                 <option value="bw">Black &amp; white</option>
               </select>
-            </label>
+            </span>
             <label class="export-scale-label" title="Output resolution for PNG and TIFF exports">
               Resolution
               <select id="exportScale">
@@ -604,7 +604,7 @@
         <!-- ── Section 2: Forest plot (always open) ── -->
         <div id="forestSection">
           <div class="plot-block">
-            <p class="plot-label">Forest plot<button class="help-btn" data-help="plot.forest" title="Help">?</button></p>
+            <h3 class="plot-label">Forest plot<button class="help-btn" data-help="plot.forest" title="Help">?</button></h3>
             <div class="plot-export">
               <button class="export-btn" data-target="forestPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="forestPlot" data-format="png">PNG</button>
@@ -616,7 +616,7 @@
               </div>
               <label class="forest-pagesize-label">
                 Studies per page
-                <select id="forestPageSize">
+                <select id="forestPageSize" aria-label="Studies per page, forest plot">
                   <option value="20">20</option>
                   <option value="30" selected>30</option>
                   <option value="50">50</option>
@@ -634,10 +634,10 @@
         <div id="mvForestSection" style="display:none">
           <div class="plot-block">
             <div class="mv-forest-toolbar">
-              <p class="plot-label settings-hint--flush">Forest plots<button class="help-btn" data-help="mv.forest" title="Help">?</button></p>
+              <h3 class="plot-label settings-hint--flush">Forest plots<button class="help-btn" data-help="mv.forest" title="Help">?</button></h3>
               <label class="inline mv-forest-label">
                 Studies per page
-                <select id="mvForestPageSize">
+                <select id="mvForestPageSize" aria-label="Studies per page, forest plots">
                   <option value="20" selected>20</option>
                   <option value="30">30</option>
                   <option value="50">50</option>
@@ -661,7 +661,7 @@
 
         <!-- ── Section: Individual Studies (collapsed) ── -->
         <details class="results-section" id="studyTableSection">
-          <summary class="results-section-header">Individual Studies</summary>
+          <summary class="results-section-header"><h3>Individual Studies</h3></summary>
           <div class="results-section-body">
             <div id="studyTable"></div>
           </div>
@@ -669,9 +669,9 @@
 
         <!-- ── Section 3: Heterogeneity Diagnostics (collapsed) ── -->
         <details class="results-section" id="hetDiagSection" style="display:none">
-          <summary class="results-section-header">Heterogeneity Diagnostics</summary>
+          <summary class="results-section-header"><h3>Heterogeneity Diagnostics</h3></summary>
           <div class="plot-block" id="profileLikTau2Block">
-            <p class="plot-label">Profile likelihood for τ²<button class="help-btn" data-help="diag.profileLik" title="Help">?</button></p>
+            <h4 class="plot-label">Profile likelihood for τ²<button class="help-btn" data-help="diag.profileLik" title="Help">?</button></h4>
             <div style="margin-bottom:6px">
               <label class="inline">x-axis:
                 <select id="profileLikScale">
@@ -692,7 +692,7 @@
 
         <!-- ── Bayesian Meta-Analysis (collapsed, shown when k ≥ 2) ── -->
         <details class="results-section" id="bayesSection" style="display:none">
-          <summary class="results-section-header">Bayesian Meta-Analysis</summary>
+          <summary class="results-section-header"><h3>Bayesian Meta-Analysis</h3></summary>
 
           <div id="bayesSummary"></div>
 
@@ -701,7 +701,7 @@
           </div>
 
           <div class="plot-block">
-            <p class="plot-label">Posterior of μ (pooled effect)<button class="help-btn" data-help="bayes.model" title="Help">?</button></p>
+            <h4 class="plot-label">Posterior of μ (pooled effect)<button class="help-btn" data-help="bayes.model" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="bayesMuPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="bayesMuPlot" data-format="png">PNG</button>
@@ -711,7 +711,7 @@
           </div>
 
           <div class="plot-block">
-            <p class="plot-label">Posterior of τ (between-study SD)<button class="help-btn" data-help="bayes.tau" title="Help">?</button></p>
+            <h4 class="plot-label">Posterior of τ (between-study SD)<button class="help-btn" data-help="bayes.tau" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="bayesTauPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="bayesTauPlot" data-format="png">PNG</button>
@@ -723,7 +723,7 @@
 
         <!-- ── RVE section (always visible; empty state shown when no cluster IDs) ── -->
         <details class="results-section" id="rveSection">
-          <summary class="results-section-header">RVE (Robust Variance Estimation)</summary>
+          <summary class="results-section-header"><h3>RVE (Robust Variance Estimation)</h3></summary>
           <div class="results-section-body">
             <p id="rveEmptyState" class="section-empty-state">Assign a Cluster ID to each study (in the input table) to enable RVE analysis.</p>
             <div id="rveSummary"></div>
@@ -732,7 +732,7 @@
 
         <!-- ── Three-level section (always visible; empty state shown when no cluster IDs) ── -->
         <details class="results-section" id="threeLevelSection">
-          <summary class="results-section-header">Three-Level Meta-Analysis</summary>
+          <summary class="results-section-header"><h3>Three-Level Meta-Analysis</h3></summary>
           <div class="results-section-body">
             <p id="threeLevelEmptyState" class="section-empty-state">Assign a Cluster ID to each study (in the input table) to enable three-level meta-analysis.</p>
             <div id="threeLevelSummary"></div>
@@ -741,12 +741,12 @@
 
         <!-- ── Section 4: Publication Bias (collapsed) ── -->
         <details class="results-section" id="pubBiasSection">
-          <summary class="results-section-header">Publication Bias</summary>
+          <summary class="results-section-header"><h3>Publication Bias</h3></summary>
           <div class="results-section-body">
             <div id="pubBiasStats"></div>
           </div>
           <div class="plot-block">
-            <p class="plot-label">Funnel plot<button class="help-btn" data-help="plot.funnel" title="Help">?</button></p>
+            <h4 class="plot-label">Funnel plot<button class="help-btn" data-help="plot.funnel" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="funnelPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="funnelPlot" data-format="png">PNG</button>
@@ -762,13 +762,13 @@
 
         <!-- ── Section 4: Sensitivity Analysis (collapsed) ── -->
         <details class="results-section" id="sensitivitySection">
-          <summary class="results-section-header">Sensitivity Analysis</summary>
+          <summary class="results-section-header"><h3>Sensitivity Analysis</h3></summary>
           <div id="sensitivityPanel"></div>
         </details>
 
         <!-- ── Section: Subgroup Analysis (collapsed, hidden until groups defined) ── -->
         <details class="results-section" id="subgroupSection" style="display:none">
-          <summary class="results-section-header">Subgroup Analysis</summary>
+          <summary class="results-section-header"><h3>Subgroup Analysis</h3></summary>
           <div class="results-section-body">
             <div id="subgroupTable"></div>
           </div>
@@ -776,12 +776,12 @@
 
         <!-- ── Section 5: Diagnostics (collapsed) ── -->
         <details class="results-section" id="diagnosticSection">
-          <summary class="results-section-header">Diagnostics</summary>
+          <summary class="results-section-header"><h3>Diagnostics</h3></summary>
           <div class="results-section-body">
             <div id="influenceDiagTable"></div>
           </div>
           <div class="plot-block">
-            <p class="plot-label">Influence plot<button class="help-btn" data-help="diag.influence" title="Help">?</button></p>
+            <h4 class="plot-label">Influence plot<button class="help-btn" data-help="diag.influence" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="influencePlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="influencePlot" data-format="png">PNG</button>
@@ -791,14 +791,14 @@
             <p class="plot-note" id="influencePlotNote" hidden></p>
           </div>
           <div class="plot-block" id="blupBlock" style="display:none">
-            <p class="plot-label">BLUPs (shrunken study estimates)<button class="help-btn" data-help="diag.blup" title="Help">?</button></p>
+            <h4 class="plot-label">BLUPs (shrunken study estimates)<button class="help-btn" data-help="diag.blup" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="blupPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="blupPlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="blupPlot" data-format="tiff">TIFF</button>
               <label class="forest-pagesize-label">
                 Studies per page
-                <select id="blupPageSize">
+                <select id="blupPageSize" aria-label="Studies per page, BLUPs">
                   <option value="20">20</option>
                   <option value="30" selected>30</option>
                   <option value="50">50</option>
@@ -810,7 +810,7 @@
             <div id="blupNav"></div>
           </div>
           <div class="plot-block" id="baujatPlotBlock" style="display:none">
-            <p class="plot-label">Baujat plot<button class="help-btn" data-help="diag.baujat" title="Help">?</button></p>
+            <h4 class="plot-label">Baujat plot<button class="help-btn" data-help="diag.baujat" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="baujatPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="baujatPlot" data-format="png">PNG</button>
@@ -820,7 +820,7 @@
             <p class="plot-note" id="baujatNote" hidden></p>
           </div>
           <div class="plot-block" id="qqPlotBlock" style="display:none">
-            <p class="plot-label">Normal Q-Q plot<button class="help-btn" data-help="diag.qqplot" title="Help">?</button></p>
+            <h4 class="plot-label">Normal Q-Q plot<button class="help-btn" data-help="diag.qqplot" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="qqPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="qqPlot" data-format="png">PNG</button>
@@ -830,7 +830,7 @@
             <p class="plot-note" id="qqNote" hidden></p>
           </div>
           <div class="plot-block" id="radialPlotBlock" style="display:none">
-            <p class="plot-label">Radial (Galbraith) plot<button class="help-btn" data-help="diag.radial" title="Help">?</button></p>
+            <h4 class="plot-label">Radial (Galbraith) plot<button class="help-btn" data-help="diag.radial" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="radialPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="radialPlot" data-format="png">PNG</button>
@@ -839,7 +839,7 @@
             <svg id="radialPlot" role="img" aria-label="Radial (Galbraith) plot" width="500" height="400"></svg>
           </div>
           <div class="plot-block" id="labbeBlock" style="display:none">
-            <p class="plot-label">L'Abbé plot<button class="help-btn" data-help="diag.labbe" title="Help">?</button></p>
+            <h4 class="plot-label">L'Abbé plot<button class="help-btn" data-help="diag.labbe" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="labbePlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="labbePlot" data-format="png">PNG</button>
@@ -851,9 +851,9 @@
 
         <!-- ── Section 6: Cumulative Analysis (collapsed) ── -->
         <details class="results-section" id="cumulativeSection">
-          <summary class="results-section-header">Cumulative Analysis</summary>
+          <summary class="results-section-header"><h3>Cumulative Analysis</h3></summary>
           <div class="cumulative-controls">
-            <label class="inline">Sort by:
+            <span class="inline"><label for="cumulativeOrder">Sort by:</label>
               <select id="cumulativeOrder">
                 <option value="input" selected>Input order</option>
                 <option value="precision_desc">Most precise first</option>
@@ -862,18 +862,18 @@
                 <option value="effect_desc">Effect descending</option>
               </select>
               <button class="help-btn" data-help-select="cumulativeOrder" data-help-prefix="cumorder." title="Help">?</button>
-            </label>
+            </span>
             <span id="cumulativeBusy" role="status"></span>
           </div>
           <div class="plot-block">
-            <p class="plot-label">Cumulative forest plot<button class="help-btn" data-help="plot.cumulative" title="Help">?</button></p>
+            <h4 class="plot-label">Cumulative forest plot<button class="help-btn" data-help="plot.cumulative" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="cumulativePlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="cumulativePlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="cumulativePlot" data-format="tiff">TIFF</button>
               <label class="forest-pagesize-label">
                 Studies per page
-                <select id="cumulativeForestPageSize">
+                <select id="cumulativeForestPageSize" aria-label="Studies per page, cumulative forest plot">
                   <option value="20">20</option>
                   <option value="30" selected>30</option>
                   <option value="50">50</option>
@@ -886,7 +886,7 @@
             <p class="plot-note" id="cumulativeNote" hidden></p>
           </div>
           <div class="plot-block" id="cumulativeFunnelBlock" style="display:none">
-            <p class="plot-label">Cumulative funnel plot<button class="help-btn" data-help="plot.cumulative" title="Help">?</button></p>
+            <h4 class="plot-label">Cumulative funnel plot<button class="help-btn" data-help="plot.cumulative" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="cumulativeFunnelPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="cumulativeFunnelPlot" data-format="png">PNG</button>
@@ -904,9 +904,9 @@
 
         <!-- ── Section 7: Alternative Visualisations (collapsed) ── -->
         <details class="results-section" id="altVizSection">
-          <summary class="results-section-header">Alternative Visualisations</summary>
+          <summary class="results-section-header"><h3>Alternative Visualisations</h3></summary>
           <div class="plot-block" id="orchardPlotBlock" style="display:none">
-            <p class="plot-label">Orchard plot<button class="help-btn" data-help="plot.orchard" title="Help">?</button></p>
+            <h4 class="plot-label">Orchard plot<button class="help-btn" data-help="plot.orchard" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="orchardPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="orchardPlot" data-format="png">PNG</button>
@@ -916,14 +916,14 @@
             <p class="plot-note" id="orchardNote" hidden></p>
           </div>
           <div class="plot-block" id="caterpillarPlotBlock" style="display:none">
-            <p class="plot-label">Caterpillar plot<button class="help-btn" data-help="plot.caterpillar" title="Help">?</button></p>
+            <h4 class="plot-label">Caterpillar plot<button class="help-btn" data-help="plot.caterpillar" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="caterpillarPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="caterpillarPlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="caterpillarPlot" data-format="tiff">TIFF</button>
               <label class="forest-pagesize-label">
                 Studies per page
-                <select id="caterpillarPageSize">
+                <select id="caterpillarPageSize" aria-label="Studies per page, caterpillar plot">
                   <option value="20">20</option>
                   <option value="30" selected>30</option>
                   <option value="50">50</option>
@@ -938,9 +938,9 @@
 
         <!-- ── Section 8: P-value Analyses (collapsed) ── -->
         <details class="results-section" id="pvalSection">
-          <summary class="results-section-header">P-value Analyses</summary>
+          <summary class="results-section-header"><h3>P-value Analyses</h3></summary>
           <div class="plot-block" id="pCurvePlotBlock" style="display:none">
-            <p class="plot-label">P-curve<button class="help-btn" data-help="bias.pcurve" title="Help">?</button></p>
+            <h4 class="plot-label">P-curve<button class="help-btn" data-help="bias.pcurve" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="pCurvePlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="pCurvePlot" data-format="png">PNG</button>
@@ -950,7 +950,7 @@
           </div>
           <div id="pCurvePanel"></div>
           <div class="plot-block" id="pUniformPlotBlock" style="display:none">
-            <p class="plot-label">P-uniform<button class="help-btn" data-help="bias.puniform" title="Help">?</button></p>
+            <h4 class="plot-label">P-uniform<button class="help-btn" data-help="bias.puniform" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="pUniformPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="pUniformPlot" data-format="png">PNG</button>
@@ -964,13 +964,13 @@
 
         <!-- ── Section 9: Selection Model ── -->
         <details class="results-section" id="selectionModelSection">
-          <summary class="results-section-header">Selection Model</summary>
+          <summary class="results-section-header"><h3>Selection Model</h3></summary>
           <div id="selectionModelPanel"></div>
         </details>
 
         <!-- ── Section 10: GOSH Plot ── -->
         <details class="results-section" id="goshSection">
-          <summary class="results-section-header">GOSH Plot</summary>
+          <summary class="results-section-header"><h3>GOSH Plot</h3></summary>
           <div style="margin-bottom:6px">
             <label class="inline">X-axis:
               <select id="goshXAxis">
@@ -989,13 +989,13 @@
             <button id="goshRun" class="run-btn">Compute</button><button class="help-btn" data-help="diag.gosh" title="Help">?</button>
           </div>
           <p id="goshEmptyState" class="section-empty-state">GOSH enumerates all k-subsets of studies — this can be slow for large datasets, so results are not computed automatically. Click <strong>Compute</strong> when ready.</p>
-          <div id="goshProgress" aria-live="polite" hidden>
+          <div id="goshProgress" hidden>
             <progress id="goshProgressBar" value="0" max="100" style="width:100%" aria-label="GOSH computation progress"></progress>
             <span id="goshProgressLabel"></span>
             <button id="goshCancel" style="margin-left:8px">Cancel</button>
           </div>
           <div class="plot-block" id="goshPlotBlock" style="display:none">
-            <p class="plot-label">GOSH plot</p>
+            <h4 class="plot-label">GOSH plot</h4>
             <div class="plot-export">
               <button class="export-btn" data-target="goshPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="goshPlot" data-format="png">PNG</button>
@@ -1008,9 +1008,9 @@
 
         <!-- ── Section 11: Risk of Bias (collapsed, hidden until RoB data present) ── -->
         <details class="results-section" id="robSection" style="display:none">
-          <summary class="results-section-header">Risk of Bias</summary>
+          <summary class="results-section-header"><h3>Risk of Bias</h3></summary>
           <div class="plot-block" id="robTrafficLightBlock">
-            <p class="plot-label">Risk-of-bias traffic light<button class="help-btn" data-help="plot.rob" title="Help">?</button></p>
+            <h4 class="plot-label">Risk-of-bias traffic light<button class="help-btn" data-help="plot.rob" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="robTrafficLight" data-format="svg">SVG</button>
               <button class="export-btn" data-target="robTrafficLight" data-format="png">PNG</button>
@@ -1019,7 +1019,7 @@
             <svg id="robTrafficLight" role="img" aria-label="Risk of bias traffic light" width="500" height="400"></svg>
           </div>
           <div class="plot-block" id="robSummaryBlock">
-            <p class="plot-label">Risk-of-bias summary</p>
+            <h4 class="plot-label">Risk-of-bias summary</h4>
             <div class="plot-export">
               <button class="export-btn" data-target="robSummary" data-format="svg">SVG</button>
               <button class="export-btn" data-target="robSummary" data-format="png">PNG</button>
@@ -1031,7 +1031,7 @@
 
         <!-- ── Section 12: Meta-regression (collapsed, hidden until moderators present) ── -->
         <details class="results-section" id="regressionSection" style="display:none">
-          <summary class="results-section-header">Meta-regression</summary>
+          <summary class="results-section-header"><h3>Meta-regression</h3></summary>
           <div id="regressionPanel"></div>
           <!-- Permutation test controls (shown when a valid regression result exists) -->
           <div id="permSection" style="display:none">
@@ -1045,7 +1045,7 @@
               <button id="permRunBtn" class="run-btn" data-help="perm.run">Run permutation test</button>
               <button id="permCancelBtn" class="run-btn" style="display:none">Cancel</button>
             </div>
-            <div id="permProgress" aria-live="polite" style="display:none">
+            <div id="permProgress" style="display:none">
               <progress id="permProgressBar" value="0" max="100" style="width:180px;vertical-align:middle" aria-label="Permutation test progress"></progress>
               <span id="permProgressText" style="margin-left:6px;font-size:0.9em"></span>
             </div>
@@ -1508,7 +1508,7 @@
 
 </main><!-- #appLayout -->
 
-<div class="tooltip" id="tooltip"></div>
+<div class="tooltip" id="tooltip" aria-hidden="true"></div>
 
 <div id="helpPopover" role="dialog" aria-modal="true" aria-labelledby="helpPopoverTitle" style="display:none">
   <div class="help-popover-header">
@@ -1525,7 +1525,7 @@
 
 <div id="undoToast" hidden>
   <span id="undoToastLabel">Study removed</span>
-  <button id="undoToastBtn">Undo</button>
+  <button id="undoToastBtn" aria-describedby="undoToastLabel">Undo</button>
   <div class="undo-toast-bar"></div>
 </div>
 
@@ -1539,7 +1539,7 @@
 </div>
 
 <!-- Shown when the work is not saved automatically -->
-<div id="saveNotice" role="alert" hidden>
+<div id="saveNotice" hidden>
   <span id="saveNoticeText"></span>
   <div class="draft-banner-actions">
     <button id="saveTakeOver">Save this tab instead</button>
@@ -1551,7 +1551,10 @@
 <div id="csvWarning"></div>
 
 <!-- Convergence-failure toast (fixed bottom-center, auto-dismissing) -->
-<div id="convergenceToast" hidden aria-live="polite"></div>
+<div id="convergenceToast" hidden></div>
+
+<!-- What appears on screen is said here (ui-a11y.js) -->
+<div id="announcer" class="visually-hidden" role="status"></div>
 
 </body>
 </html>

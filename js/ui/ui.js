@@ -165,6 +165,7 @@ import { regStars, regFmtP, buildRegCoeffRows, buildRegFittedRows,
   from "./ui-render.js";
 import { validateRow, gatherSessionState, readRveRho, isEmptyRow, tableType } from "./ui-state.js";
 import { NOTHING_TO_RUN } from "./ui-warnings.js";
+import { announce, byKeyboard, focusFirst, focusSpot, passFocus, rescueFocus, scrollBehavior, watchContent, watchInputTable, watchMessage } from "./ui-a11y.js";
 import { initTable, moderators, doAddModerator, removeModerator, clearModerators,
          interactions, doAddInteraction, removeInteraction, clearInteractions,
          updateTableHeaders, addRow, commitPendingDelete, removeRow, clearRow,
@@ -248,8 +249,14 @@ function _workAtRisk() {
   return work !== _stored || (_wrote && !draftStillStored(session));
 }
 
-document.getElementById("saveTakeOver").addEventListener("click", () => flushSave({ takeOver: true }));
-document.getElementById("saveNoticeDismiss").addEventListener("click", () => { document.getElementById("saveNotice").hidden = true; });
+// Closed with the focus in it: the focus goes to where the work can be saved to a file
+function _afterSaveNotice(action) {
+  const had = document.getElementById("saveNotice").contains(document.activeElement);
+  action();
+  if (had && document.getElementById("saveNotice").hidden) focusFirst([document.getElementById("saveSession"), document.querySelector("#viewToggleGroup .active")]);
+}
+document.getElementById("saveTakeOver").addEventListener("click", () => _afterSaveNotice(() => flushSave({ takeOver: true })));
+document.getElementById("saveNoticeDismiss").addEventListener("click", () => _afterSaveNotice(() => { document.getElementById("saveNotice").hidden = true; }));
 
 // Another tab has saved: say so at once if this tab has work of its own that is no longer the saved one
 window.addEventListener("storage", e => {
@@ -293,7 +300,6 @@ _helpClose.addEventListener("click", () => {
 
 // Focus trap: Tab/Shift+Tab cycles within the popover while it is open.
 _helpPopover.addEventListener("keydown", e => {
-  if (e.key === "Escape") { hideHelp(); return; }
   if (e.key !== "Tab") return;
   // Collect currently visible focusable elements in DOM order.
   const focusable = [_helpClose, _helpGuideLink].filter(
@@ -334,10 +340,13 @@ async function showHelp(anchorEl, key) {
       e.preventDefault();
       hideHelp();
       showView("guide");
-      // After guide renders, scroll to the target topic
+      // After guide renders, scroll to the target topic, and go on from there
       requestAnimationFrame(() => {
         const el = document.getElementById(guideId);
-        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+        if (!el) return;
+        el.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+        el.tabIndex = -1;
+        el.focus({ preventScroll: true });
       });
     };
   } else {
@@ -373,8 +382,12 @@ async function showHelp(anchorEl, key) {
 
 function hideHelp() {
   _helpPopover.style.display = "none";
-  _helpOpener?.focus();
+  const opener = _helpOpener;
   _helpOpener = null;
+  if (!opener) return;
+  // The button may have been written again since (results), or be in a panel that has closed
+  const again = opener.dataset.help && document.querySelector(`.help-btn[data-help="${opener.dataset.help}"]`);
+  focusFirst([opener, again, document.querySelector("#viewToggleGroup .active")], { preventScroll: true });
 }
 
 // Close on any click outside the popover, but not when clicking a help button
@@ -429,7 +442,7 @@ function _helpAriaLabel(key) {
 // Convenience: inline help button for injected HTML strings.
 function hBtn(key) {
   const label = _helpAriaLabel(key);
-  return `<button class="help-btn" data-help="${key}" aria-label="Help: ${label}" title="Help">?</button>`;
+  return `<button class="help-btn" data-help="${key}" aria-label="Help: ${label}" aria-description="" title="Help">?</button>`;
 }
 
 // One-time pass: assign aria-labels to all static .help-btn elements in the DOM.
@@ -438,6 +451,7 @@ document.querySelectorAll(".help-btn").forEach(btn => {
   const key  = btn.dataset.help ?? btn.dataset.helpPrefix?.replace(/\.$/, "") ?? "";
   const label = _helpAriaLabel(key);
   btn.setAttribute("aria-label", label === key ? "Help" : `Help: ${label}`);
+  if (btn.title === "Help") btn.setAttribute("aria-description", "");   // else "Help" is read after the name
 });
 
 // ---------------- FADE SHOW/HIDE UTILITY ----------------
@@ -666,10 +680,12 @@ function renderRoBDataGrid() {
   const hrow = table.createTHead().insertRow();
   const th0 = document.createElement("th");
   th0.textContent = "Study";
+  th0.scope = "col";
   hrow.appendChild(th0);
   robPlotState.domains.forEach(domain => {
     const th = document.createElement("th");
     th.textContent = domain;
+    th.scope = "col";
     hrow.appendChild(th);
   });
 
@@ -680,10 +696,12 @@ function renderRoBDataGrid() {
     const td0 = row.insertCell();
     td0.textContent = label;
     td0.className = "rob-study-label";
+    td0.setAttribute("role", "rowheader");
 
     robPlotState.domains.forEach(domain => {
       const td = row.insertCell();
       const sel = document.createElement("select");
+      sel.setAttribute("aria-label", `${domain}, ${label}`);
       ROB_RATINGS.forEach(opt => {
         const o = document.createElement("option");
         o.value = opt;
@@ -793,6 +811,7 @@ function showView(name) {
   _toggleResults.classList.toggle("active", name === "results");
   _toggleGuide.classList.toggle("active",   name === "guide");
   _toggleAbout.classList.toggle("active",   name === "about");
+  [_toggleInput, _toggleResults, _toggleGuide, _toggleAbout].forEach(b => b.setAttribute("aria-pressed", String(b.classList.contains("active"))));
   document.getElementById("appLayout").scrollTo(0, 0);
   if (name === "guide") getGuide().then(({ renderGuide }) => renderGuide(document.getElementById("guidePanel")));
   // Hide jump pill when leaving results view (safe: getElementById avoids TDZ on module init)
@@ -813,8 +832,11 @@ showView("input");
 // ── Settings-strip popovers ───────────────────────────────────────────────────
 
 function _closeAllPopovers() {
+  const open = [...document.querySelectorAll(".settings-popover")].find(p => !p.hidden);
+  const had = open?.contains(document.activeElement);
   document.querySelectorAll(".settings-popover").forEach(p => { p.hidden = true; });
   document.querySelectorAll("[data-popover]").forEach(b => b.setAttribute("aria-expanded", "false"));
+  if (had) focusFirst([document.querySelector(`[data-popover="${open.id}"]`)]);   // not left on the page as a whole
 }
 
 function _positionPopover(btn, panel) {
@@ -837,16 +859,18 @@ function initSettingsPopovers() {
         panel.hidden = false;
         btn.setAttribute("aria-expanded", "true");
         _positionPopover(btn, panel);
+        // The panel is not next to its button in the page: by keyboard, go straight to its first field
+        if (byKeyboard()) focusFirst([...panel.querySelectorAll("input, select"), ...panel.querySelectorAll("button")]);
       }
     });
   });
 
+  const INSIDE = "[data-popover], .settings-popover, #helpPopover, #undoToast";
   document.addEventListener("pointerdown", e => {
-    if (!e.target.closest("[data-popover], .settings-popover, #helpPopover")) _closeAllPopovers();
+    if (!e.target.closest(INSIDE)) _closeAllPopovers();
   }, { capture: true });
-
-  document.addEventListener("keydown", e => {
-    if (e.key === "Escape" && _helpPopover.style.display === "none") _closeAllPopovers();
+  document.addEventListener("focusin", e => {       // left with Tab: it must not stay open over what has the focus
+    if (!e.target.closest(INSIDE)) _closeAllPopovers();
   });
 }
 
@@ -856,6 +880,8 @@ function _applyModeToggle() {
   const isMV = mvState.active;
   document.getElementById("modeStandard").classList.toggle("active", !isMV);
   document.getElementById("modeMultivariate").classList.toggle("active", isMV);
+  document.getElementById("modeStandard").setAttribute("aria-pressed", String(!isMV));
+  document.getElementById("modeMultivariate").setAttribute("aria-pressed", String(isMV));
   document.getElementById("standardSettings").style.display  = isMV ? "none" : "";
   document.getElementById("settingsNote").style.display      = isMV ? "none" : "";
   document.getElementById("mvStripControls").style.display   = isMV ? ""     : "none";
@@ -889,7 +915,15 @@ function _tableIsEmpty() {
 document.getElementById("modeStandard").addEventListener("click",     () => _switchMode(false));
 document.getElementById("modeMultivariate").addEventListener("click", () => _switchMode(true));
 document.getElementById("addStudy").addEventListener("click", () => { addRow(); renderRoBDataGrid(); markStale(); });
-document.getElementById("run").addEventListener("click", async () => { if (await runAnalysis()) showView("results"); });
+// Runs and shows the results. What had the focus on the input page (Run, a cell) is off screen then
+async function runAndShow() {
+  const had = document.activeElement;
+  const ok = await runAnalysis();
+  if (ok) showView("results");
+  if (ok && document.getElementById("inputSection").contains(had)) focusFirst([document.querySelector("#outputSection .section-title")]);
+  else rescueFocus(had, () => [document.getElementById("run"), document.getElementById("toggleInput")]);
+}
+document.getElementById("run").addEventListener("click", runAndShow);
 document.getElementById("import").addEventListener("click", () => document.getElementById("csvFile").click());
 document.getElementById("csvFile").addEventListener("change", async e => {
   const file = e.target.files[0];
@@ -942,18 +976,18 @@ document.getElementById("previewImport").addEventListener("click", () => {
 // The work before it is kept as a session.
 const _snapshot = () => JSON.parse(JSON.stringify(_buildSession()));   // a copy: the ratings in a session are the live ones
 
-function _offerRestore(text, before) {
+function _offerRestore(text, before, spot) {
   dropUndoOffer();                 // an older offer would take this change back too
   const typed = _autosaveHasData(before) || Object.keys(before.rob.data).length > 0;
-  if (typed && JSON.stringify(before) !== JSON.stringify(_buildSession())) offerUndo(text, () => _restore(before));
+  if (typed && JSON.stringify(before) !== JSON.stringify(_buildSession())) offerUndo(text, () => _restore(before), spot);
 }
 
 // Runs an action that removes typed data, and offers to undo it
 function undoable(text, action) {
   commitPendingDelete();
-  const before = _snapshot();
+  const before = _snapshot(), spot = focusSpot();
   action();
-  _offerRestore(text, before);
+  _offerRestore(text, before, spot);
 }
 
 function _restore(session) {
@@ -968,11 +1002,17 @@ document.getElementById("previewCancel").addEventListener("click", () => {
   cancelImport();
 });
 
+// Escape closes what is on top, and only that: help, then a settings panel, then the import preview
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape" && document.getElementById("importPreview").style.display !== "none") {
+  if (e.key !== "Escape" || e.defaultPrevented) return;
+  if (document.querySelector(".onboarding-tip")?.style.display === "") return;     // the tour closes itself
+  if (_helpPopover.style.display === "block") hideHelp();
+  else if (document.querySelector(".settings-popover:not([hidden])")) _closeAllPopovers();
+  else if (document.getElementById("importPreview").style.display !== "none") {
     document.getElementById("previewImport").textContent = "Import";
     cancelImport();
-  }
+  } else return;
+  e.preventDefault();
 });
 document.getElementById("previewEffectType").addEventListener("change", e => refreshPreviewUI(e.target.value));
 document.getElementById("previewDelimSep").addEventListener("change", e => reparseWithDelimiter(e.target.value));
@@ -1102,7 +1142,7 @@ document.addEventListener("keydown", e => {
   // Ctrl/Cmd+Enter — run and show results
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === "Enter") {
     e.preventDefault();
-    runAnalysis().then(ok => { if (ok) showView("results"); });
+    runAndShow();
     return;
   }
 
@@ -1129,20 +1169,14 @@ document.addEventListener("keydown", e => {
     return;
   }
 
-  // Escape — close help popover
-  if (e.key === "Escape") {
-    hideHelp();
-    return;
-  }
-
-  // Arrow keys — paginate forest plot (results view only, not in text inputs)
-  if (inEditable) return;
+  // ← / → — paginate forest plot (results view only, not in text inputs). ↑ / ↓ are left to scroll the page.
+  if (inEditable || e.altKey || e.ctrlKey || e.metaKey) return;
   if (_outputSection.style.display === "none") return;
 
-  if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+  if (e.key === "ArrowRight") {
     const btn = document.getElementById("forestNext");
     if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
-  } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+  } else if (e.key === "ArrowLeft") {
     const btn = document.getElementById("forestPrev");
     if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
   }
@@ -1177,7 +1211,8 @@ function _buildJumpPill() {
     btn.textContent = label;
     btn.title = label;
     btn.addEventListener("click", () => {
-      panel.scrollIntoView({ behavior: "smooth", block: "start" });
+      panel.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+      summary.focus({ preventScroll: true });             // the pill goes away, and Tab goes on from the section
       _hidePillSoon(200);   // short delay so user sees the pill react
     });
     _jumpPill.appendChild(btn);
@@ -1222,7 +1257,10 @@ function _updateJumpActive() {
     if (dist < bestDist) { bestDist = dist; bestIdx = i; }
   });
   const btns = _jumpPill.querySelectorAll(".jump-pill-btn");
-  btns.forEach((b, i) => b.classList.toggle("jump-active", i === bestIdx));
+  btns.forEach((b, i) => {
+    b.classList.toggle("jump-active", i === bestIdx);
+    if (i === bestIdx) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+  });
 }
 
 if (_appLayout) {
@@ -1251,8 +1289,10 @@ function showDraftBanner(savedAt) {
 }
 
 function hideDraftBanner() {
-  document.getElementById("draftBanner").style.display = "none";
+  const banner = document.getElementById("draftBanner"), had = banner.contains(document.activeElement);
+  banner.style.display = "none";
   _resetDiscardBtn();
+  if (had) focusFirst([document.getElementById("effectType"), document.getElementById("toggleInput")]);
 }
 
 document.getElementById("draftDismiss").addEventListener("click", hideDraftBanner);
@@ -1271,6 +1311,7 @@ document.getElementById("draftStartFresh").addEventListener("click", () => {
     _discardPending = true;
     const btn = document.getElementById("draftStartFresh");
     btn.textContent = "Sure?";
+    announce("Sure? Press again to discard the draft.");
     // Auto-cancel after 4 s if user doesn't confirm.
     setTimeout(_resetDiscardBtn, 4000);
     return;
@@ -1338,13 +1379,17 @@ function flashBtn(btn, workingLabel, doneLabel, durationMs = 1500) {
   clearTimeout(btn._flashTimer);
   let resolve;
   const promise = new Promise(r => { resolve = r; });
+  const had = document.activeElement === btn;       // a disabled button loses the focus
   if (workingLabel) {
     btn.disabled = true;
     btn.textContent = workingLabel;
+    announce(workingLabel);
   }
   promise.then(() => {
     btn.disabled = false;
     btn.textContent = doneLabel;
+    announce(doneLabel.replace(" \u2713", ""));
+    if (had) rescueFocus(btn);
     btn._flashTimer = setTimeout(() => { btn.textContent = original; }, durationMs);
   });
   return resolve;
@@ -1797,6 +1842,8 @@ document.getElementById("permCancelBtn").addEventListener("click", () => {
   if (elProgress) elProgress.style.display = "none";
   if (elRun)    elRun.style.display = "";
   if (elCancel) elCancel.style.display = "none";
+  passFocus(elCancel, elRun);
+  announce("Permutation test cancelled.");
 });
 
 // ---------------- PROFILE LIKELIHOOD SCALE TOGGLE ----------------
@@ -2234,6 +2281,19 @@ function init() {
   // Wire the shared tooltip element into plots.js (removes "#tooltip" coupling)
   setTooltipElement(document.getElementById("tooltip"));
 
+  // Names that change with the content, and messages that appear (ui-a11y.js)
+  watchInputTable(document.getElementById("inputTable"), 1);
+  watchInputTable(document.getElementById("mvTable"), 2);
+  watchContent(document.getElementById("outputSection"));
+  watchContent(document.getElementById("importPreview"));
+  const byId = id => document.getElementById(id);
+  watchMessage(byId("csvWarning"));
+  watchMessage(byId("convergenceToast"));
+  watchMessage(byId("previewProblems"));
+  watchMessage(byId("inputStaleBadge"));
+  watchMessage(byId("saveNotice"), byId("saveNoticeText"));
+  watchMessage(byId("draftBanner"), byId("draftBannerText"));
+
   // Populate effect type dropdowns from profiles
   populateEffectTypeDropdowns();
 
@@ -2270,22 +2330,6 @@ function init() {
     if (USE_EXAMPLES) populateMVExample(); else addMVRow();
   }
 
-  // Label all export button groups for accessibility
-  document.querySelectorAll(".plot-export").forEach(div => {
-    const plotBlock = div.closest(".plot-block, .plot-block-inline");
-    const labelEl   = plotBlock?.querySelector(".plot-label");
-    if (labelEl) {
-      const text = Array.from(labelEl.childNodes)
-        .filter(n => n.nodeType === Node.TEXT_NODE)
-        .map(n => n.textContent.trim())
-        .join(" ")
-        .trim();
-      if (text) {
-        div.setAttribute("role", "group");
-        div.setAttribute("aria-label", `Export ${text}`);
-      }
-    }
-  });
 
   // Validate all rows
   document.querySelectorAll("#inputTable tr").forEach((row, i) => {
@@ -2579,6 +2623,7 @@ function _updateCumFunnelLabel(stepIdx) {
 
 const renderForestNav = makeNavRenderer({
   navId:   "forestNav",
+  plot:    "forest plot",
   prevId:  "forestPrev",
   nextId:  "forestNext",
   note:    k => {                              // a GLMM leaves out studies without information
@@ -2593,6 +2638,7 @@ const renderForestNav = makeNavRenderer({
 
 const renderCaterpillarNav = makeNavRenderer({
   navId:   "caterpillarNav",
+  plot:    "caterpillar plot",
   prevId:  "caterpillarPrev",
   nextId:  "caterpillarNext",
   note:    k => `Sorted by effect size across all ${k} studies`,
@@ -2614,6 +2660,7 @@ function redrawCumForest(page = cumForestPlot.page) {
 
 const renderBlupNav = makeNavRenderer({
   navId:   "blupNav",
+  plot:    "BLUP plot",
   prevId:  "blupPrev",
   nextId:  "blupNext",
   note:    k => `Sorted by observed effect across all ${k} studies`,
@@ -2625,6 +2672,7 @@ const renderBlupNav = makeNavRenderer({
 
 const renderCumulativeForestNav = makeNavRenderer({
   navId:   "cumulativeForestNav",
+  plot:    "cumulative forest plot",
   prevId:  "cumForestPrev",
   nextId:  "cumForestNext",
   note:    k => `Cumulative steps across all ${k} studies`,
@@ -2829,6 +2877,7 @@ function runGosh() {
   function resetControls() {
     if (elRun)    { elRun.disabled = false; }
     if (elCancel) { elCancel.disabled = true; }
+    passFocus(elCancel, elRun);
   }
 
   // Show progress bar, hide old plot
@@ -2839,6 +2888,8 @@ function runGosh() {
   if (elLabel)  { elLabel.textContent = "Starting…"; }
   if (elRun)    { elRun.disabled = true; }
   if (elCancel) { elCancel.disabled = false; }
+  passFocus(elRun, elCancel);
+  announce("Computing the GOSH plot.");
 
   function onDone(result) {
     goshState.result  = result;
@@ -2850,6 +2901,7 @@ function runGosh() {
     const xAxis = document.getElementById("goshXAxis").value;
     drawGoshPlot(result, profile, { xAxis, theme: appState.plotTheme });
     renderGoshInfo(result, profile, inverseVarianceNote(appState.reportArgs, ""));
+    announce("The GOSH plot is ready.");
   }
 
   function onProgress(done, total) {
@@ -2862,13 +2914,16 @@ function runGosh() {
     if (elProg) { elProg.hidden = true; }
     if (elInfo) { elInfo.innerHTML = `<p class="gosh-info" style="color:var(--danger,red)">Error: ${msg}</p>`; }
     resetControls();
+    announce(`GOSH error: ${msg}`);
   }
 
   // Cancel button — terminates the Worker and resets the UI
   if (elCancel) {
     elCancel.onclick = () => {
       _stopGosh();
+      passFocus(elCancel, elRun);
       if (elInfo) { elInfo.innerHTML = '<p class="gosh-info">Cancelled.</p>'; }
+      announce("GOSH computation cancelled.");
     };
   }
 
@@ -2982,6 +3037,8 @@ function _startPermTest() {
   if (elText) elText.textContent = "0%";
   if (elRun) elRun.style.display = "none";
   if (elCancel) elCancel.style.display = "";
+  passFocus(elRun, elCancel);
+  announce("Running the permutation test.");
 
   // Flatten design matrix to Float64Array for worker transfer
   const k = reg.yi.length;
@@ -3006,7 +3063,9 @@ function _startPermTest() {
     if (elProgress) elProgress.style.display = "none";
     if (elRun)    elRun.style.display = "";
     if (elCancel) elCancel.style.display = "none";
+    passFocus(elCancel, elRun);
     renderPermResults(result, reg);
+    announce("The permutation test is done.");
   };
 
   const onError = (msg) => {
@@ -3014,7 +3073,9 @@ function _startPermTest() {
     if (elProgress) elProgress.style.display = "none";
     if (elRun)    elRun.style.display = "";
     if (elCancel) elCancel.style.display = "none";
+    passFocus(elCancel, elRun);
     if (elResults) elResults.innerHTML = `<div class="reg-note reg-warn">⚠ Permutation error: ${escapeHTML(msg)}</div>`;
+    announce(`Permutation error: ${msg}`);
   };
 
   // Try Worker first
@@ -3828,5 +3889,6 @@ async function runAnalysis() {
     _analysisRunning = false;
     if (_runBtn)     { _runBtn.disabled = false; _runBtn.textContent = 'Run'; }
     if (_runProgress) _runProgress.hidden = true;
+    announce(problem || "Analysis complete.");
   }
 }

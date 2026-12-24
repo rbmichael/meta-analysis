@@ -38,6 +38,7 @@ import {
   commitPendingDelete, registerDeleteCompanion,
   showUndoToast, hideUndoToast, mapColumns, moveNeighbour, msgModeratorRemoved,
 } from "./ui-table.js";
+import { announcePage, focusSpot, renameRows, renderNavBar, rescueFocus } from "./ui-a11y.js";
 
 // ── Injected deps (set by initMV) ─────────────────────────────────────────────
 let _appState, _markStale, _getCiAlpha, _onRunSuccess, _showConvergenceToast, _undoable;
@@ -109,7 +110,7 @@ export function renderMVModTags() {
   container.innerHTML = mvModerators.map((name, i) =>
     `<span class="mod-tag">` +
     `<span>${escapeHTML(name)}</span>` +
-    `<button data-mod-idx="${i}" title="Remove">×</button>` +
+    `<button data-mod-idx="${i}" title="Remove" aria-label="Remove moderator ${escapeHTML(name)}" aria-description="">×</button>` +
     `</span>`
   ).join("");
   container.querySelectorAll("button[data-mod-idx]").forEach(btn => {
@@ -143,25 +144,21 @@ function _mvAddMod() {
 
 // ── MV table management ───────────────────────────────────────────────────────
 
-const _mvUndoState = { timer: null, row: null };
-const _MV_UNDO_MS  = 5000;
+const _mvUndoState = { row: null };
 
 function _mvCommitPendingDelete() {
   if (!_mvUndoState.row) return;
-  clearTimeout(_mvUndoState.timer);
   _mvUndoState.row.remove();
-  _mvUndoState.row   = null;
-  _mvUndoState.timer = null;
+  _mvUndoState.row = null;
   hideUndoToast();
   updateMVValidationWarnings();
 }
 
 function _mvCancelPendingDelete() {
   if (!_mvUndoState.row) return;
-  clearTimeout(_mvUndoState.timer);
   _mvUndoState.row.classList.remove("row-pending-delete");
-  _mvUndoState.row   = null;
-  _mvUndoState.timer = null;
+  _mvUndoState.row.removeAttribute("inert");
+  _mvUndoState.row = null;
   hideUndoToast();
   updateMVValidationWarnings();
   _markStale();
@@ -187,7 +184,7 @@ export function rebuildMVTableHeaders() {
   mvModerators.forEach((m, i) => {
     const th = document.createElement("th");
     th.title = `Moderator — ${m}`;
-    th.innerHTML = `${escapeHTML(m)} <button class="remove-mod-btn" data-mod-idx="${i}" title="Remove moderator">×</button>`;
+    th.innerHTML = `${escapeHTML(m)} <button class="remove-mod-btn" data-mod-idx="${i}" title="Remove moderator" aria-label="Remove column ${escapeHTML(m)}">×</button>`;
     tr.appendChild(th);
   });
 
@@ -280,15 +277,18 @@ export function addMVRow() {
     commitPendingDelete();                                     // of either table
     const label = [".mv-study-id", ".mv-outcome-id"].map(c => tr.querySelector(c).value.trim()).filter(Boolean).join(" / ");
     tr.classList.add("row-pending-delete");
-    _mvUndoState.row   = tr;
-    _mvUndoState.timer = setTimeout(_mvCommitPendingDelete, _MV_UNDO_MS);
-    showUndoToast(label, _mvCancelPendingDelete);
+    _mvUndoState.row = tr;
+    const had = tr.contains(document.activeElement), spot = focusSpot();
+    showUndoToast(label, _mvCancelPendingDelete, _mvCommitPendingDelete);
+    tr.setAttribute("inert", "");
+    if (had) rescueFocus(document.activeElement, spot);
     updateMVValidationWarnings();
     _markStale();
   });
   tr.querySelector(".clear-btn").addEventListener("click", () => {
     _undoable("Row cleared", () => {
       tr.querySelectorAll("input").forEach(inp => { inp.value = ""; });
+      renameRows();
       updateMVValidationWarnings();
       _markStale();
     });
@@ -647,9 +647,9 @@ function _renderMVResults(res, { alpha, rows = [] } = {}) {
   }).join("");
 
   const interceptTable = `
-    <h4 style="font-size:0.9em;margin:8px 0 4px">
-      Pooled effect per outcome<button class="help-btn" data-help="mv.model" title="Help">?</button>
-    </h4>
+    <h3 style="font-size:0.9em;margin:8px 0 4px">
+      Pooled effect per outcome<button class="help-btn" data-help="mv.model" title="Help" aria-label="Help: Multivariate meta-analysis" aria-description="">?</button>
+    </h3>
     <table class="reg-table" style="margin-bottom:12px">
       <thead><tr><th>Outcome</th><th>Estimate</th><th>SE</th>
         <th>${ciPct}% CI</th><th><em>${dist}</em></th><th><em>p</em></th></tr></thead>
@@ -670,7 +670,7 @@ function _renderMVResults(res, { alpha, rows = [] } = {}) {
       </tr>`;
     }).join("");
     modTable = `
-      <h4 style="font-size:0.9em;margin:8px 0 4px">Moderator effects</h4>
+      <h3 style="font-size:0.9em;margin:8px 0 4px">Moderator effects</h3>
       <table class="reg-table" style="margin-bottom:12px">
         <thead><tr><th>Coefficient</th><th>Estimate</th><th>SE</th>
           <th>${ciPct}% CI</th><th><em>${dist}</em></th><th><em>p</em></th></tr></thead>
@@ -683,7 +683,7 @@ function _renderMVResults(res, { alpha, rows = [] } = {}) {
     const i2rows = outcomeIds.map((id, o) =>
       `<tr><td>${escapeHTML(String(id))}</td><td>${fmt(tau2[o], 5)}</td><td>${fmt(I2[o], 1)}%</td></tr>`
     ).join("");
-    psiBlock = `<h4 style="font-size:0.9em;margin:8px 0 4px">Between-study heterogeneity (Ψ̂, CS)</h4>
+    psiBlock = `<h3 style="font-size:0.9em;margin:8px 0 4px">Between-study heterogeneity (Ψ̂, CS)</h3>
       <p style="font-size:0.875em;margin:2px 0">
         Shared τ² = ${fmt(tau2[0], 5)},
         ρ<sub>between</sub> = ${fmt(rho_between ?? 0, 4)}
@@ -696,7 +696,7 @@ function _renderMVResults(res, { alpha, rows = [] } = {}) {
     const i2rows = outcomeIds.map((id, o) =>
       `<tr><td>${escapeHTML(String(id))}</td><td>${fmt(tau2[o], 5)}</td><td>${fmt(I2[o], 1)}%</td></tr>`
     ).join("");
-    psiBlock = `<h4 style="font-size:0.9em;margin:8px 0 4px">Between-study heterogeneity (Ψ̂, Diagonal)</h4>
+    psiBlock = `<h3 style="font-size:0.9em;margin:8px 0 4px">Between-study heterogeneity (Ψ̂, Diagonal)</h3>
       <table class="reg-table" style="margin-bottom:8px">
         <thead><tr><th>Outcome</th><th>τ²</th><th><em>I</em>²</th></tr></thead>
         <tbody>${i2rows}</tbody>
@@ -714,11 +714,11 @@ function _renderMVResults(res, { alpha, rows = [] } = {}) {
     const i2rows = outcomeIds.map((id, o) =>
       `<tr><td>${escapeHTML(String(id))}</td><td>${fmt(tau2[o], 5)}</td><td>${fmt(I2[o], 1)}%</td></tr>`
     ).join("");
-    psiBlock = `<h4 style="font-size:0.9em;margin:8px 0 4px">Between-study covariance matrix Ψ̂ (Unstructured)</h4>
+    psiBlock = `<h3 style="font-size:0.9em;margin:8px 0 4px">Between-study covariance matrix Ψ̂ (Unstructured)</h3>
       <table class="reg-table" style="margin-bottom:6px">
         <thead><tr><th></th>${hdr}</tr></thead><tbody>${psiRows}</tbody>
       </table>
-      <h4 style="font-size:0.9em;margin:6px 0 4px">Between-study correlations ρ̂</h4>
+      <h3 style="font-size:0.9em;margin:6px 0 4px">Between-study correlations ρ̂</h3>
       <table class="reg-table" style="margin-bottom:6px">
         <thead><tr><th></th>${hdr}</tr></thead><tbody>${corRows}</tbody>
       </table>
@@ -730,7 +730,7 @@ function _renderMVResults(res, { alpha, rows = [] } = {}) {
 
   const useFtest = dist === "t" && hasMods && isFinite(Fstat);
   const testsBlock = `
-    <h4 style="font-size:0.9em;margin:8px 0 4px">Hypothesis tests</h4>
+    <h3 style="font-size:0.9em;margin:8px 0 4px">Hypothesis tests</h3>
     <table class="reg-table" style="margin-bottom:12px">
       <thead><tr><th>Test</th><th>${useFtest ? "Statistic" : "χ²"}</th><th>df</th><th><em>p</em></th></tr></thead>
       <tbody>
@@ -789,7 +789,7 @@ function _renderMVResults(res, { alpha, rows = [] } = {}) {
   const separateBlocks = outcomeIds.map((id, o) =>
     `<div style="margin-bottom:20px" id="mvForestBlock-${o}">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
-        <p class="plot-label" style="margin:0">${escapeHTML(String(id))}</p>
+        <h4 class="plot-label" style="margin:0">${escapeHTML(String(id))}</h4>
         <div class="plot-export">
           <button class="export-btn" data-target="mvForestPlot-${o}" data-format="svg">SVG</button>
           <button class="export-btn" data-target="mvForestPlot-${o}" data-format="png">PNG</button>
@@ -889,21 +889,24 @@ function _renderMVForestNav(navEl, outcomeIdx, totalPages, kAll) {
   const page = mvForestState.pages[outcomeIdx] ?? 0;
   const prevId = `mvFPrev-${outcomeIdx}`;
   const nextId = `mvFNext-${outcomeIdx}`;
-  navEl.innerHTML =
+  renderNavBar(navEl,
     `<button id="${prevId}" ${page === 0 ? "disabled" : ""}>‹ Prev</button>` +
     `<span>Page ${page + 1} of ${totalPages}</span>` +
     `<button id="${nextId}" ${page >= totalPages - 1 ? "disabled" : ""}>Next ›</button>` +
-    `<span class="forest-nav-note">Pooled estimate includes all ${kAll} studies</span>`;
+    `<span class="forest-nav-note">Pooled estimate includes all ${kAll} studies</span>`,
+    `forest plot ${mvForestState.lastRes.outcomeIds[outcomeIdx]}`);
   document.getElementById(prevId)?.addEventListener("click", () => {
     if (mvForestState.pages[outcomeIdx] > 0) {
       mvForestState.pages[outcomeIdx]--;
       redrawAllMVForestPlots();
+      announcePage(navEl);
     }
   });
   document.getElementById(nextId)?.addEventListener("click", () => {
     if (mvForestState.pages[outcomeIdx] < totalPages - 1) {
       mvForestState.pages[outcomeIdx]++;
       redrawAllMVForestPlots();
+      announcePage(navEl);
     }
   });
 }
@@ -1074,16 +1077,16 @@ function _renderMVForestNavCombined(navEl, totalPages, nStudies) {
   if (!navEl) return;
   if (totalPages <= 1) { navEl.innerHTML = ""; return; }
   const page = mvForestState.combinedPage;
-  navEl.innerHTML =
+  renderNavBar(navEl,
     `<button id="mvFCPrev" ${page === 0 ? "disabled" : ""}>‹ Prev</button>` +
     `<span>Page ${page + 1} of ${totalPages}</span>` +
     `<button id="mvFCNext" ${page >= totalPages - 1 ? "disabled" : ""}>Next ›</button>` +
-    `<span class="forest-nav-note">Pooled estimates include all ${nStudies} studies</span>`;
+    `<span class="forest-nav-note">Pooled estimates include all ${nStudies} studies</span>`, "combined forest plot");
   document.getElementById("mvFCPrev")?.addEventListener("click", () => {
-    if (mvForestState.combinedPage > 0) { mvForestState.combinedPage--; redrawAllMVForestPlots(); }
+    if (mvForestState.combinedPage > 0) { mvForestState.combinedPage--; redrawAllMVForestPlots(); announcePage(navEl); }
   });
   document.getElementById("mvFCNext")?.addEventListener("click", () => {
-    if (mvForestState.combinedPage < totalPages - 1) { mvForestState.combinedPage++; redrawAllMVForestPlots(); }
+    if (mvForestState.combinedPage < totalPages - 1) { mvForestState.combinedPage++; redrawAllMVForestPlots(); announcePage(navEl); }
   });
 }
 

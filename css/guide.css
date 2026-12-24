@@ -59,6 +59,7 @@
 .guide-nav-link.active {
   color: var(--accent-light);
   background: var(--bg-surface);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 /* ---- Content area ---- */
