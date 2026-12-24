@@ -1207,18 +1207,18 @@ the app's.</p>
 
 <h4>Other analyses</h4>
 <ul>
-  <li><strong>Also a GLMM:</strong> subgroups, leave-one-out and cumulative analysis. Each
-  subset has its own τ², and <em>Q</em><sub>between</sub> is a likelihood ratio test.</li>
+  <li><strong>Also a GLMM:</strong> subgroups, leave-one-out, cumulative analysis and
+  <a href="#guide-metaregression">meta-regression</a>. Each subgroup and each step has its own
+  τ², and <em>Q</em><sub>between</sub> is a likelihood ratio test.</li>
   <li><strong>Inverse variance</strong>, because there is no GLMM version: influence
-  diagnostics, meta-regression, the location-scale model and the τ² of the test of excess
-  significance use ML; Baujat and GOSH plots are fixed-effect, as always; the estimator
-  comparison shows every τ² estimator.</li>
+  diagnostics, the location-scale model (a meta-regression with scale moderators) and the τ² of
+  the test of excess significance use ML; Baujat and GOSH plots are fixed-effect, as always;
+  the estimator comparison shows every τ² estimator.</li>
   <li><strong>Unchanged</strong>, because they use each study's estimate and variance:
   the other bias tests, selection models, p-curve and p-uniform.</li>
   <li><strong>Not available:</strong> trim-and-fill, cluster-robust SE of the pooled result
-  (meta-regression still uses the clusters), RVE, three-level model, Bayesian analysis,
-  radial plot, BLUPs and the τ² profile likelihood plot. The GLMM here also takes no
-  moderators.</li>
+  and of the meta-regression, RVE, three-level model, Bayesian analysis, radial plot, BLUPs,
+  the τ² profile likelihood plot and the permutation test.</li>
 </ul>
 
 <h4>Advice for odds ratios</h4>
@@ -1326,8 +1326,8 @@ unknown.</p>
   <li>Not applicable to M-H/Peto methods, which do not use a WLS regression
       model. A note is shown in the results panel when these methods are
       selected alongside a cluster column.</li>
-  <li>Not available for the pooled result of a <a href="#guide-glmm">GLMM</a>. Meta-regression still uses the
-      clusters.</li>
+  <li>Not available for the pooled result or the meta-regression of a <a href="#guide-glmm">GLMM</a>.
+      Tests that fit a regression of their own, such as Egger&rsquo;s test, still use the clusters.</li>
   <li>Bayesian analysis uses the posterior distribution directly and does
       not incorporate the sandwich correction.</li>
 </ul>`,
@@ -2269,29 +2269,33 @@ characteristic?</p>
 <code>yᵢ = β₀ + β₁x₁ᵢ + … + βₚxₚᵢ + uᵢ + εᵢ</code><br>
 where uᵢ ~ N(0, τ²) is the residual between-study heterogeneity after
 accounting for moderators, and εᵢ ~ N(0, vᵢ) is within-study error.
-Coefficients are estimated by weighted least squares (WLS) using RE weights
-wᵢ = 1/(vᵢ + τ²), with τ² estimated by REML or the selected estimator.</p>
+With a τ² estimator, coefficients are estimated by weighted least squares (WLS) using RE
+weights wᵢ = 1/(vᵢ + τ²), with τ² estimated by REML or the selected estimator. With a GLMM the
+model is different: see <em>With a GLMM</em> below.</p>
 <p><strong>Moderator types:</strong></p>
 <ul>
   <li><strong>Continuous</strong> — entered as numeric values. The slope
   β estimates the change in mean effect per unit increase in the moderator.
   A bubble plot shows the regression line with study bubbles sized by
-  weight.</li>
+  weight (with a GLMM, by precision).</li>
   <li><strong>Categorical</strong> — dummy-coded automatically (first
   level = reference). Coefficients are mean differences from the reference
   group.</li>
 </ul>
+<p><strong>Missing values:</strong> a study without a value for one of the moderators is left out
+of the regression. Categories, the reference category, spline knots and centring then come from the
+studies that are used.</p>
 <p><strong>Key output:</strong></p>
 <ul>
   <li><strong>Q<sub>M</sub></strong> — omnibus test for all moderators
-  jointly (χ² with p − 1 df, where p is the number of predictors including
+  jointly (χ² with p − 1 df, or F with the t and Knapp-Hartung CI methods, where p is the number of predictors including
   the intercept).</li>
   <li><strong>Q<sub>E</sub></strong> — test of residual heterogeneity
   (χ² with k − p df). A significant Q<sub>E</sub> means the moderators do
   not fully explain the between-study variance.</li>
   <li><strong>R²</strong> — proportion of the original between-study
   variance explained by the moderators: (τ²₀ − τ²) / τ²₀. Negative values
-  are set to 0 (NaN when τ²₀ = 0).</li>
+  are set to 0 (N/A when τ²₀ = 0).</li>
   <li><strong>VIF</strong> — variance inflation factors; values &gt; 10
   indicate collinearity among predictors.</li>
   <li><strong>Per-moderator tests</strong> — when 2+ moderators are present,
@@ -2302,8 +2306,8 @@ wᵢ = 1/(vᵢ + τ²), with τ² estimated by REML or the selected estimator.</
     <li><strong>LRT χ²</strong> — Likelihood Ratio Test: the full model (ML) is
     compared with a reduced model that omits that moderator's columns:
     <code>LRT = 2·(LL<sub>ML,full</sub> − LL<sub>ML,reduced</sub>) ~ χ²(df)</code>.
-    LRT always uses ML internally regardless of the τ² method selected for
-    the main analysis (REML LL cannot be compared across different
+    With a τ² estimator, the LRT always uses ML internally, whichever estimator is
+    selected for the main analysis (REML LL cannot be compared across different
     fixed-effect structures). Wald and LRT are asymptotically equivalent
     but can differ in small samples; LRT is generally preferred when k is
     small because Wald tests can be anti-conservative.</li>
@@ -2315,6 +2319,57 @@ wᵢ = 1/(vᵢ + τ²), with τ² estimated by REML or the selected estimator.</
   Off-diagonal entries are needed for linear contrasts and for replicating
   the app's own contrast-test calculations.</li>
 </ul>
+<h4>With a GLMM</h4>
+<p>With a <a href="#guide-glmm">GLMM</a> selected (OR, IRR, PLO or IR), the meta-regression is
+a GLMM too, in place of the weighted least squares above. The true effects are normally
+distributed around β₀ + β₁x₁ᵢ + … + βₚxₚᵢ with residual variance τ², and the counts keep their
+exact distribution. β and τ² are estimated by maximum likelihood (Stijnen et al. 2010),
+without a continuity correction. In metafor this is <code>rma.glmm(mods = )</code>, with
+<code>model = "CM.EL"</code> for OR and IRR.</p>
+<p><strong>Studies used.</strong> Studies that say nothing about the effect (see the
+<a href="#guide-glmm">GLMM</a> topic) and studies without a value for a moderator are left out,
+and the two are counted separately. Category levels, the reference level, spline knots and
+centring come from the studies used.</p>
+<p><strong>What differs:</strong></p>
+<ul>
+  <li>Intervals and tests use z and χ² with the normal CI method, and t and F with k − p df with
+  the t method. Knapp-Hartung is not available. With profile likelihood, the coefficients have
+  normal intervals.</li>
+  <li><em>Q</em><sub>E</sub> is a likelihood ratio test, with k − p df, of the model with τ² = 0
+  against a model that gives each study its own effect (the saturated model).</li>
+  <li><em>I</em>² compares τ² with the typical variance of the studies, which has a continuity
+  correction where needed.</li>
+  <li><em>R</em>² compares τ² with that of a GLMM without moderators on the same studies. It is
+  N/A if that τ² is 0 or that model has no estimate. metafor gives no <em>R</em>² for
+  <code>rma.glmm()</code>.</li>
+  <li>The LRT of a moderator is against a GLMM on the same studies without its coefficients. It
+  is NA if that model has no estimate.</li>
+  <li>LL, AIC and BIC are those of the numbers of events: compare them only between GLMM
+  regressions on the same studies (see <a href="#guide-aic-bic">AIC / BIC</a>).</li>
+  <li>Residuals are eᵢ = yᵢ − ŷᵢ, on the scale of yᵢ (log, or logit for PLO), where yᵢ is the
+  estimate of each study by itself, with a continuity correction where needed. There are no
+  standardized residuals.</li>
+  <li>There is no cluster-robust SE and no permutation test.</li>
+  <li>In the bubble plots, the line and band come from the GLMM, and only the studies used are
+  shown. The area of a bubble is proportional to 1/vᵢ (with a minimum size): it shows precision,
+  and is not a weight. The other moderators are held at their plain mean. With interactions, the
+  partial residual plot has no band.</li>
+</ul>
+<p><strong>When there is no result,</strong> the panel and both reports say why and give no
+numbers:</p>
+<ul>
+  <li>A coefficient would be infinite (separation), for example when no study of a category has
+  an event. The message names the terms. Combine categories, or leave out the moderator or the
+  interaction.</li>
+  <li>Too few studies: the model needs at least one study more than it has coefficients. Use
+  fewer moderators.</li>
+  <li>Terms of the model are collinear: leave one out. For a spline with too few different
+  values, use fewer knots or a linear term.</li>
+  <li>The model does not converge, or cannot be computed because the numbers are too
+  extreme.</li>
+</ul>
+<p>Scale moderators turn the analysis into a <a href="#guide-location-scale">location-scale
+model</a>, which has no GLMM version: it uses inverse variance with ML.</p>
 <p><strong>Cautionary notes:</strong></p>
 <ul>
   <li>Meta-regression has low power unless k is large (≥ 10 studies per
@@ -2328,6 +2383,7 @@ wᵢ = 1/(vᵢ + τ²), with τ² estimated by REML or the selected estimator.</
           "Knapp, G., & Hartung, J. (2003). Improved tests for a random effects meta-regression with a single covariate. <em>Statistics in Medicine, 22</em>(17), 2693–2710.",
           "Higgins, J. P. T., & Thompson, S. G. (2004). Controlling the risk of spurious findings from meta-regression. <em>Statistics in Medicine, 23</em>(11), 1663–1682.",
           "Thompson, S. G., & Higgins, J. P. T. (2002). How should meta-regression analyses be undertaken and interpreted? <em>Statistics in Medicine, 21</em>(11), 1559–1573.",
+          "Stijnen, T., Hamza, T. H., & Özdemir, P. (2010). Random effects meta-analysis of event outcome in the framework of the generalized linear mixed model with applications in sparse data. <em>Statistics in Medicine, 29</em>(29), 3046–3067.",
         ],
       },
 
@@ -2372,7 +2428,8 @@ Knapp-Hartung factor of each permuted fit for Knapp-Hartung, F-statistics for t,
 </ul>
 <p>Per-moderator permutation p-values (shown when 2+ moderators) test each
 moderator's Q<sub>M</sub> contribution separately using the same permutation
-draws.</p>`,
+draws.</p>
+<p>Not available with a <a href="#guide-glmm">GLMM</a>.</p>`,
         citations: [
           "Higgins, J. P. T., & Thompson, S. G. (2004). Controlling the risk of spurious findings from meta-regression. <em>Statistics in Medicine, 23</em>(11), 1663–1682.",
           "Follmann, D. A., & Proschan, M. A. (1999). Valid inference in random effects meta-analysis. <em>Biometrics, 55</em>(3), 732–737.",
@@ -2604,6 +2661,7 @@ variance, even if it explains mean effects (a significant β).</p>
   <li>Click <em>Run Analysis</em>. The Location-Scale Model panel replaces the
   Meta-Regression panel.</li>
 </ol>
+<p>A study without a value for one of the location or scale moderators is left out.</p>
 
 <p><strong>Caution:</strong></p>
 <ul>
@@ -2635,6 +2693,12 @@ complexity (via the number of parameters), but with different penalties.</p>
 (p fixed-effect coefficients + 1 variance component τ²), and n is the
 effective sample size.</p>
 
+<p><strong>With a <a href="#guide-glmm">GLMM</a></strong>, LL is the log-likelihood of the
+numbers of events, with all constants (for OR and IRR, given the total number of events),
+npar = p + 1 and n = k. These values can only be compared between GLMM regressions on the same
+studies, not with those of an inverse-variance regression, because the data differ (counts, not
+estimates). A moderator with missing values changes which studies are used.</p>
+
 <p><strong>Effective sample size for BIC:</strong></p>
 <ul>
   <li><strong>ML:</strong> n = k (number of studies). The ML likelihood
@@ -2650,7 +2714,7 @@ effective sample size.</p>
 <p>This matches the convention in R's <code>metafor</code> package
 (metafor 4.8.0, <code>AIC.rma()</code> / <code>BIC.rma()</code>).</p>
 
-<p><strong>Log-likelihood (LL):</strong><br>
+<p><strong>Log-likelihood (LL)</strong> with a τ² estimator:<br>
 For ML: LL<sub>ML</sub> = −½ Σ[log(2π) + log(vᵢ+τ²) + (yᵢ−ŷᵢ)²/(vᵢ+τ²)]<br>
 For REML: LL<sub>REML</sub> = LL<sub>ML</sub> + p/2·log(2π) + ½·log|X′X| − ½·log|X′WX|<br>
 where W = diag(1/(vᵢ+τ²)) (Harville 1977).</p>

@@ -16,7 +16,8 @@ import { adjustPvals } from "../stats/regression.js";
 import { studyWeights } from "../stats/binary.js";
 import { chiSquareCDF, normalQuantile } from "../core/utils.js";
 import { permPval, selModelData, sdScaleNote, centredNote, REG_CI_LABEL, convergenceBadge, influenceFlags, influenceThresholds,
-  summaryData, subgroupData, poolingLabel, glmmTableNote, glmmLooNote, GLMM_ESTIMATOR_NOTE } from "../io/sections.js";
+  summaryData, subgroupData, poolingLabel, clusterProblem, regressionProblem, regressionModelNote, regressionStudyNote, hasRegressionLrt, regressionLrtNote,
+  REG_GLMM_FITTED_NOTE, glmmTableNote, glmmLooNote, GLMM_ESTIMATOR_NOTE } from "../io/sections.js";
 import { drawPCurve, drawPUniform } from "../plots/plots.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { HELP_LABELS } from "./help-labels.js";
@@ -219,14 +220,14 @@ export function buildRegCoeffRows(reg, adjPs = null, mods = []) {
 export function buildRegFittedRows(reg) {
   if (!reg.labels || !reg.fitted) return "";
   return reg.labels.map((lbl, i) => {
-    const sr   = reg.stdResiduals[i];
+    const sr   = reg.stdResiduals?.[i];
     const flag = Math.abs(sr) > Z_95 ? " style='color:var(--color-warning)'" : "";
     return `<tr>
       <td>${lbl ? escapeHTML(lbl) : i + 1}</td>
       <td>${fmt(reg.yi[i])}</td>
       <td>${fmt(reg.fitted[i])}</td>
       <td>${fmt(reg.residuals[i])}</td>
-      <td${flag}>${fmt(sr)}</td>
+      ${reg.stdResiduals ? `<td${flag}>${fmt(sr)}</td>` : ""}
     </tr>`;
   }).join("");
 }
@@ -299,6 +300,7 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
   if (ls.rankDeficient) {
     const need = ls.p + ls.q + 1;
     const have = ls.k ?? 0;
+    const problem = regressionProblem(ls);
     const msg  = ls.rankDeficientCause === "insufficient_k"
       ? `Location-scale model needs more complete data: ${have} row${have === 1 ? "" : "s"} ` +
         `ha${have === 1 ? "s" : "ve"} all values filled in, but at least ${need} are required.`
@@ -307,7 +309,7 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
       <div class="reg-header">
         <span class="reg-title">Location-Scale Model${hBtn("diag.locationscale")}</span>
       </div>
-      <div class="reg-body"><i>${msg}</i></div>`;
+      <div class="reg-body">${problem ? `<div class="reg-note reg-warn">⚠ ${escapeHTML(problem.text)}</div>` : `<i>${msg}</i>`}</div>`;
     return;
   }
 
@@ -454,12 +456,25 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
     </div>`;
 }
 
-export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods = [], alpha = 0.05, note = "") {
+// studies: all studies of the run. The texts of a GLMM regression are those of the reports, from sections.js
+export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods = [], alpha = 0.05, studies = []) {
   const panel = document.getElementById("regressionPanel");
   const section = document.getElementById("regressionSection");
 
   if (!mods.length) { section.style.display = "none"; return; }
   section.style.display = "";
+
+  const studyNote = regressionStudyNote(reg);              // the note is a warning if values are missing
+  const studyNoteHTML = !studyNote ? "" : reg.kMissing > 0 ? `<div class="reg-note reg-warn">⚠ ${studyNote}</div>` : _noteHTML(studyNote);
+  const problem = regressionProblem(reg);
+  if (problem) {
+    panel.innerHTML = `
+      <div class="reg-header">
+        <span class="reg-title">Meta-Regression${hBtn("diag.metaregression")}</span>
+      </div>
+      <div class="reg-body"><div class="reg-note reg-warn">⚠ ${escapeHTML(problem.text)}</div>${studyNoteHTML}</div>`;
+    return;
+  }
 
   if (reg.rankDeficient) {
     let msg;
@@ -514,14 +529,14 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
     ? `<div class="reg-note" style="margin:2px 0 6px">Cluster-robust SEs active (C&nbsp;=&nbsp;${reg.clustersUsed} cluster${reg.clustersUsed === 1 ? "" : "s"}${reg.allSingletons ? " — all singletons (HC-robust)" : ""}).</div>`
     : (reg.robustError
       ? `<div class="reg-note reg-warn">⚠ Cluster-robust SE: ${reg.robustError}</div>`
-      : "");
+      : _noteHTML(reg.isGLMM && clusterProblem(reg, studies, "regression")?.text));
 
   // Per-moderator test block — only rendered when there are 2+ moderators.
   const mccLabel = mccMethod === "bonferroni" ? "Bonferroni"
                  : mccMethod === "holm"       ? "Holm"
                  : "";
   const hasAdjPs = adjModPs !== null && adjModPs.length > 0;
-  const hasLRT = Array.isArray(reg.modTests) && reg.modTests.some(mt => isFinite(mt.lrt));
+  const hasLRT = hasRegressionLrt(reg);
   const modTestsBlock = mods.length >= 2
     && Array.isArray(reg.modTests) && reg.modTests.length > 0
     ? `<details>
@@ -564,7 +579,7 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
             }).join("")}
           </tbody>
         </table>
-        ${hasLRT ? `<div class="reg-note">LRT\u202F=\u202FLikelihood Ratio Test; uses ML estimation internally regardless of τ² method selected.</div>` : ""}
+        ${hasLRT ? `<div class="reg-note">${reg.isGLMM ? regressionLrtNote(reg) : "LRT\u202F=\u202FLikelihood Ratio Test; uses ML estimation internally regardless of τ² method selected."}</div>` : ""}
         ${hasAdjPs ? `<div class="reg-note">${mccLabel} correction applied across m\u2009=\u2009${rawModPs.length} moderator tests.</div>` : ""}
       </details>`
     : "";
@@ -576,17 +591,17 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
   panel.innerHTML = `
     <div class="reg-header">
       <span class="reg-title">Meta-Regression${hBtn("diag.metaregression")}</span>
-      <span class="reg-meta">k = ${reg.k} &nbsp;·&nbsp; ${method} &nbsp;·&nbsp; ${ciLabel}</span>
+      <span class="reg-meta">k = ${reg.k} &nbsp;·&nbsp; ${poolingLabel(reg, method)} &nbsp;·&nbsp; ${ciLabel}</span>
     </div>
     <div class="reg-het">
       τ² = ${fmt(reg.tau2)} (residual) &nbsp;·&nbsp; I² = ${fmt(reg.I2)}%
       ${reg.p > 1 ? `&nbsp;·&nbsp; R² = ${isFinite(reg.R2) ? fmt(reg.R2 * 100) + "%" : "N/A"}` : ""}
       &nbsp;·&nbsp; <em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> = ${regFmtP(reg.QEp)}
       ${QMrow}
-      <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmt(reg.AIC)} &nbsp;·&nbsp; BIC&nbsp;=&nbsp;${fmt(reg.BIC)} &nbsp;·&nbsp; LL&nbsp;=&nbsp;${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` &nbsp;·&nbsp; KH&nbsp;<em>s</em>²&nbsp;=&nbsp;${fmt(reg.s2)}` : ""}&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${method}; compare ${method === "REML" ? "models with same predictors only" : "any nested models"})</span></span>
+      <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmt(reg.AIC)} &nbsp;·&nbsp; BIC&nbsp;=&nbsp;${fmt(reg.BIC)} &nbsp;·&nbsp; LL&nbsp;=&nbsp;${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` &nbsp;·&nbsp; KH&nbsp;<em>s</em>²&nbsp;=&nbsp;${fmt(reg.s2)}` : ""}${reg.isGLMM ? "" : `&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${method}; compare ${method === "REML" ? "models with same predictors only" : "any nested models"})</span>`}</span>
     </div>
     <div class="reg-body">
-      ${_noteHTML(note)}${renderConvergenceBadge(reg.convergence)}${clusterRegNote}${excludedWarning}${lowDfWarning}${vifWarning}
+      ${renderConvergenceBadge(reg.convergence)}${clusterRegNote}${reg.isGLMM ? studyNoteHTML : excludedWarning}${lowDfWarning}${vifWarning}
       <table class="reg-table">
         <thead><tr>
           <th>Term</th><th>β</th><th>SE</th><th>${statLabel}</th>
@@ -597,6 +612,7 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
       </table>
       ${_centredHTML(reg.modCentres)}
       <div class="reg-note">*** <em>p</em> &lt; .001 &nbsp;·&nbsp; ** <em>p</em> &lt; .01 &nbsp;·&nbsp; * <em>p</em> &lt; .05 &nbsp;·&nbsp; · <em>p</em> &lt; .10</div>
+      ${reg.isGLMM ? `<div class="reg-note">ℹ ${regressionModelNote(reg)}</div>` : ""}
       ${modTestsBlock}
       ${_contrastBlock(
         reg.colNames,
@@ -611,11 +627,11 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
         <summary>Fitted values &amp; residuals (k = ${reg.k})</summary>
         <table class="reg-table">
           <thead><tr>
-            <th>Study</th><th>yᵢ</th><th>ŷᵢ</th><th>eᵢ</th><th>std. eᵢ</th>
+            <th>Study</th><th>yᵢ</th><th>ŷᵢ</th><th>eᵢ</th>${reg.isGLMM ? "" : "<th>std. eᵢ</th>"}
           </tr></thead>
           <tbody>${fittedRows}</tbody>
         </table>
-        <div class="reg-note">Standardized residuals |std. e| &gt; 1.96 highlighted.</div>
+        <div class="reg-note">${reg.isGLMM ? REG_GLMM_FITTED_NOTE : "Standardized residuals |std. e| &gt; 1.96 highlighted."}</div>
       </details>` : ""}
       ${reg.vcov && reg.p >= 2 ? `
       <details>

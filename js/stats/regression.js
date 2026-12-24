@@ -3,6 +3,9 @@
 //                 meta-regression, location-scale model, RVE, three-level MA
 //
 // Extracted from analysis.js (item 4.1.5 of TECHNICAL IMPROVEMENT ROADMAP).
+//
+// metaRegression() with method "GLMM" fits a generalized linear mixed model to the counts: the fit is in glmm-regression.js, and its tests, I²,
+// VIFs and fit indices are here, from the same functions as those of the other methods.
 // =============================================================================
 
 // Circular imports — safe: these are only called inside function bodies.
@@ -12,6 +15,8 @@ import { wls, wlsCholesky, cholFactor, matInverse, logDet, numericalHessian, dia
 import { normalCDF, normalQuantile, tCDF, tCritical, fCDF, fTailP, chiSquareCDF, chiSquareQuantile, median, sum, bisect, modValue } from "../core/utils.js";
 import { MIN_VAR, REML_TOL, BISECTION_ITERS } from "../core/constants.js";
 import { bfgs } from "./selection.js";
+import { select, likelihood } from "./glmm-core.js";
+import { glmmRegression, uncorrelated, independent, testable, testRows } from "./glmm-regression.js";
 
 // ================= SUBGROUP =================
 // Pools each group, and tests the difference between groups with Q between = Q total − Q within.
@@ -261,7 +266,6 @@ export function rcsBasis(x, knots) {
 //               interaction "age×region"        → [5, 6]  (one per level pair)
 //   modKnots  — maps moderator key to knot array (only set for rcs* transforms)
 //   modCentres — maps moderator key to the value subtracted before taking powers (see polyCentre())
-//   validMask — k booleans; true when all entries in that row are finite
 //   k, p      — matrix dimensions
 // A quadratic or cubic term of a value far from 0 compared with its spread, such as a year, is almost collinear
 // with the linear term. metafor refuses such a model, and its coefficients would describe the year 0. So the
@@ -275,6 +279,8 @@ function polyCentre(xVals) {
   if (!(sd > 0) || Math.abs(mean) <= POLY_CENTRE_SDS * sd) return 0;
   return +mean.toFixed(Math.min(100, Math.max(0, Math.ceil(2 - Math.log10(sd)))));
 }
+
+const isBlank = v => v == null || v === "";     // a missing value
 
 export function buildDesignMatrix(studies, moderators = [], interactions = []) {
   const k = studies.length;
@@ -293,7 +299,7 @@ export function buildDesignMatrix(studies, moderators = [], interactions = []) {
 
     if (type === "categorical") {
       // Unique non-null levels, sorted so the reference is deterministic.
-      const levels = [...new Set(raw.filter(v => v != null && v !== ""))].sort();
+      const levels = [...new Set(raw.filter(v => !isBlank(v)))].sort();
       if (levels.length < 2) {
         modColMap[key] = [];  // degenerate — no columns added
         continue;
@@ -303,8 +309,8 @@ export function buildDesignMatrix(studies, moderators = [], interactions = []) {
       modColMap[key] = [];
 
       for (const level of levels.slice(1)) {
-        // Missing values become NaN so validMask catches them.
-        columns.push(raw.map(v => (v == null || v === "") ? NaN : (v === level ? 1 : 0)));
+        // Missing values become NaN (completeDesign() leaves those studies out before).
+        columns.push(raw.map(v => isBlank(v) ? NaN : (v === level ? 1 : 0)));
         colNames.push(`${key}:${level}`);
         modColMap[key].push(nextColIdx++);
       }
@@ -387,13 +393,25 @@ export function buildDesignMatrix(studies, moderators = [], interactions = []) {
   // Transpose: X[i][j] = study i, column j.
   const X = Array.from({ length: k }, (_, i) => columns.map(col => col[i]));
 
-  // A row is valid only when every entry is finite (no NaN / ±Infinity).
-  const validMask = X.map(row => row.every(isFinite));
-
-  return { X, colNames, refLevels, modColMap, modKnots, modCentres, validMask, k, p };
+  return { X, colNames, refLevels, modColMap, modKnots, modCentres, k, p };
 }
 
 // ================= TAU² FOR META-REGRESSION =================
+
+// The design matrix of the studies that have a value for every moderator: { rows, design, noSpline, shortSplines }. The studies are chosen first, so that a
+// category, the reference category, a knot or the centre of a polynomial cannot come from a study that is not in the model.
+// If these studies have too few different values for a spline, noSpline says so, shortSplines has the names, and the design has linear terms instead.
+function completeDesign(studies, moderators, interactions = []) {
+  const rows = studies.filter(s => moderators.every(({ key, type }) => { const v = modValue(s, key); return !isBlank(v) && (type === "categorical" || isFinite(+v)); }));
+  try { return { rows, design: buildDesignMatrix(rows, moderators, interactions), noSpline: null, shortSplines: [] }; }
+  catch (e) {
+    const design = buildDesignMatrix(rows, moderators.map(m => ({ ...m, transform: "linear" })), interactions);
+    const shortSplines = moderators.filter(m => m.type !== "categorical" && m.transform?.startsWith("rcs"))
+      .map(m => ({ name: m.key, knots: +m.transform.slice(3) }))
+      .filter(({ name, knots }) => { try { rcsKnots(rows.map(s => +modValue(s, name)), knots); return false; } catch { return true; } });
+    return { rows, design, noSpline: e.message, shortSplines };
+  }
+}
 
 function dot(a, b) {
   return a.reduce((acc, v, i) => acc + v * b[i], 0);
@@ -457,13 +475,133 @@ export function tau2_metaReg(yi, vi, X, method = "REML", tol = REML_TOL, maxIter
 }
 
 // ================= META-REGRESSION =================
-// Fits a weighted mixed-effects meta-regression model.
+// ---- Shared by all methods of metaRegression(), the GLMM included ----
+
+// p of a chi-squared statistic
+const chiSquareP = (Q, df) => 1 - chiSquareCDF(Q, df);
+
+// Test statistic, p and CI of each coefficient. df: of the t-distribution; null for z
+function coefficientTests(beta, se, alpha, df) {
+  const crit = df === null ? normalQuantile(1 - alpha / 2) : tCritical(df, alpha);
+  const zval = beta.map((b, j) => b / se[j]);
+  const pval = zval.map(z => df === null ? 2 * (1 - normalCDF(Math.abs(z))) : 2 * tCDF(-Math.abs(z), df));
+  return { zval, pval, ci: beta.map((b, j) => [b - crit * se[j], b + crit * se[j]]), crit, dist: df === null ? "z" : "t" };
+}
+
+// β and its covariance from those of uncorrelated columns: β = back·γ
+const backToX = (back, gamma, vcov) => ({ beta: back.map(row => dot(row, gamma)), vcov: back.map(r => { const half = vcov.map(v => dot(v, r)); return back.map(c => dot(c, half)); }) });
+
+// The permutation test with uncorrelated columns: the design matrix X, and for each moderator the combinations of coefficients that are tested (testRows())
+export function permutationDesign(reg) {
+  const { Z, back } = independent(reg.Xf);
+  return { X: Z, modRows: reg.modTests.map(t => t.colIdxs.length ? testRows(back, t.colIdxs) ?? [] : []) };
+}
+
+// Wald test that all coefficients in b, with covariance V, are 0: [statistic, p].
+//   df null (normal):  χ² = b′V⁻¹b with b.length df
+//   otherwise (t, KH): F = χ² / (s2·b.length) with b.length and df degrees of freedom (s2 = 1 for t)
+function waldTest(b, V, df, s2 = 1) {
+  const inv = matInverse(V);
+  if (inv === null) return [NaN, NaN];
+  const chi = b.reduce((acc, bi, r) =>
+    acc + bi * inv[r].reduce((iacc, v, c) => iacc + v * b[c], 0), 0);
+  if (df === null) return [chi, chiSquareP(chi, b.length)];
+  const F = chi / (s2 * b.length);
+  return [F, fTailP(F, b.length, df)];
+}
+
+// One Wald test per input moderator and per interaction term, restricted to the columns that term contributed to the design matrix.
+// wald(colIdxs) gives [statistic, p]
+const termTests = (moderators, interactions, modColMap, wald) => [...moderators.map(m => m.key), ...interactions.map(ix => ix.name)].map(name => {
+  const colIdxs = modColMap[name] ?? [], [QM, QMp] = colIdxs.length ? wald(colIdxs) : [NaN, NaN];
+  return { name, colIdxs, QM, QMdf: colIdxs.length, QMp };
+});
+
+// Likelihood ratio test per term, added to each entry of modTests as {lrt, lrtDf, lrtP}: 2·(LL − LL without the columns of that term) ~ χ².
+// All other columns stay, also those of an interaction with that moderator. logLikOf(X) gives the highest log-likelihood with design matrix X
+function addLRTs(modTests, X, logLikOf) {
+  const full = logLikOf(X);
+  for (const mt of modTests) {
+    if (mt.QMdf === 0 || mt.colIdxs.length === 0 || !isFinite(full)) {
+      mt.lrt = NaN; mt.lrtDf = 0; mt.lrtP = NaN;
+      continue;
+    }
+    const dropSet = new Set(mt.colIdxs);
+    const lrtStat = 2 * (full - logLikOf(X.map(row => row.filter((_, c) => !dropSet.has(c)))));
+    mt.lrt   = isFinite(lrtStat) ? Math.max(0, lrtStat) : NaN;
+    mt.lrtDf = mt.QMdf;  // columns dropped = same df as Wald test
+    mt.lrtP  = isFinite(mt.lrt) ? chiSquareP(mt.lrt, mt.lrtDf) : NaN;
+  }
+}
+
+// Variance inflation factor of each column:
+// VIF_j = 1 / (1 − R²_j), where R²_j is the coefficient of determination
+// from an unweighted OLS regression of column j on all other columns of X.
+// Only meaningful for non-intercept columns (j ≥ 1).
+// With a single predictor (p = 2) the auxiliary regression has only an
+// intercept, R² = 0, so VIF = 1 — no collinearity possible.
+// The other columns are replaced by uncorrelated ones with the same span, against rounding errors
+function inflation(X) {
+  const k = X.length, p = X[0].length, wOnes = Array(k).fill(1);
+  const vif = Array(p).fill(NaN);   // vif[0] remains NaN (intercept)
+  for (let j = 1; j < p; j++) {
+    const yAux = X.map(row => row[j]);
+    // Every column of X except column j (keeps the intercept).
+    const XAux = uncorrelated(X.map(row => row.filter((_, c) => c !== j)))?.Z;
+    if (!XAux) continue;
+
+    const { beta: betaAux, rankDeficient: rdAux } = wls(XAux, yAux, wOnes);
+    if (rdAux) continue;  // vif[j] stays NaN
+
+    const meanY  = yAux.reduce((s, v) => s + v, 0) / k;
+    const ssTot  = yAux.reduce((s, v) => s + (v - meanY) ** 2, 0);
+    if (ssTot < 1e-14) continue;  // constant column — VIF undefined
+
+    const ssRes = yAux.reduce((s, v, i) => {
+      const fit = XAux[i].reduce((acc, x, c) => acc + x * betaAux[c], 0);
+      return s + (v - fit) ** 2;
+    }, 0);
+
+    const r2  = Math.max(0, 1 - ssRes / ssTot);
+    vif[j] = r2 < 1 ? 1 / (1 - r2) : Infinity;
+  }
+  return { vif, maxVIF: vif.slice(1).reduce((mx, v) => isFinite(v) && v > mx ? v : mx, 0) };
+}
+
+// Typical within-study variance for I² (metafor's vt): (k − p) / Σ wᵢ(1 − hᵢ), with weights w = 1/vᵢ, hᵢ = wᵢ·xᵢ′(X′WX)⁻¹xᵢ and vcov = (X′WX)⁻¹.
+// NaN if that sum is not above 0
+function typicalVariance(w, X, vcov) {
+  const c = w.reduce((acc, wi, i) => acc + wi * (1 - wi * quadForm(vcov, X[i])), 0);
+  return c > 0 ? (X.length - X[0].length) / c : NaN;
+}
+const residualI2 = (tau2, typical) => Math.max(0, tau2 / (tau2 + typical) * 100);
+
+// Pseudo-R²: the part of the heterogeneity (tau2_0, without moderators) that the moderators explain
+const pseudoR2 = (tau2_0, tau2, p) => p > 1 && tau2_0 > 0 ? Math.max(0, (tau2_0 - tau2) / tau2_0) : NaN;
+
+const informationCriteria = (LL, npar, k) => ({ AIC: -2 * LL + 2 * npar, BIC: -2 * LL + npar * Math.log(k) });
+
+// The result without numbers
+const noRegression = ({ colNames, modColMap, modKnots, modCentres, p }, k, cause, error) => ({
+  beta: Array(p).fill(NaN), se: Array(p).fill(NaN),
+  zval: Array(p).fill(NaN), pval: Array(p).fill(NaN),
+  ci: Array(p).fill([NaN, NaN]),
+  tau2: NaN, QE: NaN, QEdf: k - p, QEp: NaN,
+  QM: NaN, QMdf: p - 1, QMp: NaN, modTests: [],
+  vif: Array(p).fill(NaN), maxVIF: NaN, I2: NaN,
+  colNames, modColMap, modKnots, modCentres, k, p, rankDeficient: true, rankDeficientCause: cause,
+  error
+});
+
+// ---- metaRegression() ----
+// Fits a weighted mixed-effects meta-regression model, or with method "GLMM" a generalized linear mixed model (see glmmMetaRegression()).
 //
 // Parameters:
 //   studies    — array of study objects, each with { yi, vi, ... }
 //   moderators — array of { key, type } passed to buildDesignMatrix
-//   method     — τ² estimator: "REML" (default), "DL", "PM"
-//   ciMethod   — "normal" (default), "t" or "KH" (Knapp-Hartung); "PL" is treated as "normal"
+//   method     — τ² estimator: "REML" (default), "DL", "PM", …; or "GLMM" (needs opts.type)
+//   ciMethod   — "normal" (default), "t" or "KH" (Knapp-Hartung, not with "GLMM"); "PL" is treated as "normal"
+//   opts       — alpha; interactions, as for buildDesignMatrix(); type: effect type, only for "GLMM": "OR", "IRR", "PLO" or "IR"
 //
 // Returns:
 //   beta       — p-vector of coefficients
@@ -493,14 +631,37 @@ export function tau2_metaReg(yi, vi, X, method = "REML", tol = REML_TOL, maxIter
 //   colNames   — column names matching beta
 //   k          — number of studies used
 //   p          — number of parameters
-//   rankDeficient — true if design matrix was singular
+//   rankDeficient — true if there is no fit: the design matrix was singular, or see rankDeficientCause
+//   rankDeficientCause, error — then: "collinear" or "insufficient_k", and a text
+//
+// With "GLMM" the same fields, with these differences:
+//   isGLMM: true; type
+//   k            — studies used; kLeftOut: valid studies without information about the effect; kMissing: the other studies without a value for a
+//                  moderator. A study that lacks both counts in kLeftOut only
+//   QE           — likelihood ratio test of the model with τ² = 0 against the saturated model
+//   R2, tau2_0   — tau2_0 from a GLMM without moderators; NaN if that has no estimate
+//   lrt          — from GLMMs on the same studies; NaN if the model without the moderator has no estimate
+//   LL (= LL_ML) — with all constants; for OR and IRR conditional on the totals. Not comparable with that of another method. LL_REML: NaN
+//   stdResiduals — null; no fields of a cluster-robust SE, except isClustered: false
+//   The next three are there to say why there are no numbers (regressionProblem() in sections.js):
+//   colKinds     — for each column: "intercept", "category", "number" (a linear term), "curve" (of a poly or rcs moderator), "categories" (of an
+//                  interaction of two categorical moderators) or "interaction" (of another one)
+//   shortSplines — {name, knots} of each rcs moderator whose knots cannot be told apart, otherwise []. The design matrix then has a linear term in its
+//                  place, and p counts that one
+//   oneEnd       — −1 or 1 if each study used has an infinite estimate of its own, all on that side; otherwise 0
+//   rankDeficientCause — also "separated" (an infinite coefficient; `infinite` has the names of these columns, otherwise []), "numerical" (the
+//                  likelihood could not be maximised), "few_values" (too few different values for the knots of a spline; the other methods throw then)
+//                  or null (no `type`, no whole numbers, or a CI method that a GLMM does not have)
+//   convergence  — source "GLMM"; null if there is no fit. If converged is false, `reason` is "tau_range" or "no_se" and all numbers are NaN (not the
+//                  counts and df), without `error` and with rankDeficient false
 /**
  * Fit a random-effects meta-regression model via WLS/REML.
  * Full return-value documentation in the block comment above.
  * @param {{ yi: number, vi: number, [key: string]: * }[]} studies
  * @param {{ key: string, type: "continuous"|"categorical" }[]} [moderators=[]]
- * @param {string} [method="REML"]     - τ² estimator: "REML","DL","PM","ML".
+ * @param {string} [method="REML"]     - τ² estimator: "REML","DL","PM","ML", …, or "GLMM".
  * @param {string} [ciMethod="normal"] - "KH" (Knapp-Hartung) or "t": t and F tests with k−p df; anything else: z and χ².
+ * @param {{ alpha?: number, interactions?: object[], type?: string }} [opts] - type: only for "GLMM".
  * @returns {{ beta: number[], se: number[], zval: number[], pval: number[],
  *             ci: {lb: number, ub: number}[], tau2: number,
  *             QE: number, QEp: number, QM: number, QMp: number,
@@ -508,48 +669,41 @@ export function tau2_metaReg(yi, vi, X, method = "REML", tol = REML_TOL, maxIter
  *             colNames: string[], k: number, p: number, rankDeficient: boolean }}
  */
 export function metaRegression(studies, moderators = [], method = "REML", ciMethod = "normal", opts = {}) {
+  if (method === "GLMM") return glmmMetaRegression(studies, moderators, ciMethod, opts);
   const { alpha = 0.05, interactions = [] } = opts;
   // Filter to studies with finite yi and vi
   const valid = validStudies(studies);
-  const k = valid.length;
 
-  const { X, colNames, modColMap, modKnots, modCentres, validMask, p } = buildDesignMatrix(valid, moderators, interactions);
-
-  // Further filter rows where all moderator values are finite
-  const rows   = valid.filter((_, i) => validMask[i]);
-  const Xf     = X.filter((_, i) => validMask[i]);
+  const { rows, design, noSpline, shortSplines } = completeDesign(valid, moderators, interactions);
+  const { X: Xf, colNames, modColMap, modKnots, modCentres, p } = design;
   const kf     = rows.length;
   const yi     = rows.map(s => s.yi);
   const vi     = rows.map(s => s.vi);
 
-  const empty = {
-    beta: Array(p).fill(NaN), se: Array(p).fill(NaN),
-    zval: Array(p).fill(NaN), pval: Array(p).fill(NaN),
-    ci: Array(p).fill([NaN, NaN]),
-    tau2: NaN, QE: NaN, QEdf: kf - p, QEp: NaN,
-    QM: NaN, QMdf: p - 1, QMp: NaN, modTests: [],
-    vif: Array(p).fill(NaN), maxVIF: NaN, I2: NaN,
-    colNames, modColMap, modKnots, modCentres, k: kf, p, rankDeficient: true, rankDeficientCause: "collinear",
-    error: "Collinear moderators"
-  };
+  if (noSpline) return { ...noRegression(design, kf, "few_values", noSpline), shortSplines };
+  if (kf < p + 1) return noRegression(design, kf, "insufficient_k", "Insufficient studies for regression");
 
-  if (method === "GLMM") return { ...empty, rankDeficientCause: null, error: "Meta-regression is not available with a GLMM." };
-  if (kf < p + 1) return { ...empty, rankDeficientCause: "insufficient_k", error: "Insufficient studies for regression" };
+  // Everything is calculated with uncorrelated columns Z, as in the GLMM: β = back·γ. With X itself, rounding errors are large if columns are almost
+  // collinear, such as a moderator with values around 10⁶ and its interaction.
+  const basis = independent(Xf);
+  if (!basis) return noRegression(design, kf, "collinear", "Collinear moderators");
+  const { Z, back } = basis;
 
   // ---- τ² ----
-  const tau2Res = tau2_metaReg(yi, vi, Xf, method);
+  const tau2Res = tau2_metaReg(yi, vi, Z, method);
   const tau2 = tau2Res.tau2;
 
   // ---- pseudo-R² (proportion of heterogeneity explained by moderators) ----
   // Only meaningful when there are actual moderators (p > 1).
   const X0   = Xf.map(() => [1]);  // intercept-only design matrix
   const tau2_0 = p > 1 ? tau2_metaReg(yi, vi, X0, method).tau2 : tau2;
-  const R2 = p > 1 && tau2_0 > 0 ? Math.max(0, (tau2_0 - tau2) / tau2_0) : NaN;
+  const R2 = pseudoR2(tau2_0, tau2, p);
 
   // ---- WLS with RE weights ----
   const w = vi.map(v => 1 / (v + tau2));
-  const { beta, vcov, rankDeficient } = wls(Xf, yi, w);
-  if (rankDeficient) return { ...empty, rankDeficient: true };
+  const { beta: gamma, vcov: vcovZ, rankDeficient } = wls(Z, yi, w);
+  if (rankDeficient) return noRegression(design, kf, "collinear", "Collinear moderators");
+  const { beta, vcov } = backToX(back, gamma, vcovZ);
 
   // ---- residuals and QE ----
   // QE uses FE weights (1/vᵢ) with FE-estimated fitted values (β from FE-WLS).
@@ -558,13 +712,13 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
   // RE-fitted values is circular (τ² appears while testing τ²=0) and produces
   // wrong p-values.  See Thompson & Sharp (1999), Viechtbauer (2010).
   const w0  = vi.map(v => 1 / v);   // FE weights — also used below for I²
-  const { beta: betaFE, vcov: vcov0, rankDeficient: rd0 } = wls(Xf, yi, w0);
+  const { beta: gammaFE, vcov: vcov0, rankDeficient: rd0 } = wls(Z, yi, w0);
   const QE  = !rd0 ? yi.reduce((acc, y, i) => {
-    const e = y - dot(Xf[i], betaFE);
+    const e = y - dot(Z[i], gammaFE);
     return acc + w0[i] * e * e;
   }, 0) : NaN;
   const QEdf = kf - p;
-  const QEp  = QEdf > 0 && isFinite(QE) ? 1 - chiSquareCDF(QE, QEdf) : NaN;
+  const QEp  = QEdf > 0 && isFinite(QE) ? chiSquareP(QE, QEdf) : NaN;
 
   // ---- I² (residual) ----
   // τ²-based formula (Higgins & Thompson 2002, eq. 9 rearranged):
@@ -576,11 +730,8 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
   // below its expectation), which would produce I² = 0 from the Q formula
   // despite positive heterogeneity.
   // vcov0 (FE vcov) already computed above for QE; reuse here for I².
-  let I2 = 0;
-  if (!rd0 && QEdf > 0) {
-    const c = w0.reduce((acc, wi, i) => acc + wi * (1 - wi * quadForm(vcov0, Xf[i])), 0);
-    if (c > 0) I2 = Math.max(0, tau2 / (tau2 + QEdf / c) * 100);
-  }
+  const typical = rd0 ? NaN : typicalVariance(w0, Z, vcov0);
+  const I2 = Number.isNaN(typical) ? 0 : residualI2(tau2, typical);
 
   // ---- SE and CIs for beta ----
   // s2: KH variance inflation factor (Knapp & Hartung 2003, eq. 8).
@@ -593,124 +744,29 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
   let s2 = 1;
   if (useKH) {
     const rssRE = yi.reduce((acc, y, i) => {
-      const e = y - dot(Xf[i], beta);  // RE-WLS residuals
+      const e = y - dot(Z[i], gamma);  // RE-WLS residuals
       return acc + w[i] * e * e;       // RE weights
     }, 0);
     s2 = rssRE / QEdf;
   }
 
-  let se, crit, zval, pval, ci, dist;
+  const se = useT ? diagSE(vcov, s2) : diagSE(vcov), testDf = useT ? QEdf : null;
+  const { zval, pval, ci, crit, dist } = coefficientTests(beta, se, alpha, testDf);
 
-  if (useT) {
-    se    = diagSE(vcov, s2);
-    crit  = tCritical(QEdf, alpha);
-    dist  = "t";
-    zval  = beta.map((b, j) => b / se[j]);
-    pval  = zval.map(t => 2 * tCDF(-Math.abs(t), QEdf));
-    ci    = beta.map((b, j) => [b - crit * se[j], b + crit * se[j]]);
-  } else {
-    se    = diagSE(vcov);
-    crit  = normalQuantile(1 - alpha / 2);
-    dist  = "z";
-    zval  = beta.map((b, j) => b / se[j]);
-    pval  = zval.map(z => 2 * (1 - normalCDF(Math.abs(z))));
-    ci    = beta.map((b, j) => [b - crit * se[j], b + crit * se[j]]);
-  }
+  // ---- Wald tests: all moderators (QM), and each one ----
+  // With exactly one moderator (and no interactions), modTests[0] equals the global QM.
+  const wald = idx => { const t = testable({ inside: { back, gamma, vcov: vcovZ } }, idx); return t ? waldTest(t.beta, t.vcov, testDf, s2) : [NaN, NaN]; };
+  const QMdf = p - 1, [QM, QMp] = p > 1 ? wald(colNames.map((_, j) => j).slice(1)) : [NaN, NaN];
+  const modTests = termTests(moderators, interactions, modColMap, wald);
 
-  // ---- Omnibus test for moderators (QM) ----
-  // Normal:  Wald chi-sq on beta[1..p-1] with p-1 df.
-  // t or KH: F = QM_chi / (s2 * (p-1))  with F(p-1, k-p) distribution (s2 = 1 for t).
-  let QM = NaN, QMdf = p - 1, QMp = NaN;
-  if (p > 1) {
-    const idx = Array.from({ length: p - 1 }, (_, i) => i + 1);
-    const betaMod = idx.map(j => beta[j]);
-    const vcovMod = idx.map(r => idx.map(c => vcov[r][c]));
-    const invMod  = matInverse(vcovMod);
-    if (invMod !== null) {
-      const QMchi = betaMod.reduce((acc, bi, r) =>
-        acc + bi * invMod[r].reduce((iacc, v, c) => iacc + v * betaMod[c], 0), 0);
-      if (useT) {
-        QM  = QMchi / (s2 * QMdf);   // F-statistic
-        QMp = fTailP(QM, QMdf, QEdf);
-      } else {
-        QM  = QMchi;                   // chi-sq statistic
-        QMp = 1 - chiSquareCDF(QM, QMdf);
-      }
-    }
-  }
+  const { vif, maxVIF } = inflation(Xf);
 
-  // ---- Per-moderator omnibus tests ----
-  // One Wald test per input moderator (and per interaction term), restricted to
-  // the columns that term contributed to the design matrix.  Same chi-sq / F
-  // logic as the global QM above.  When there is exactly one moderator (and no
-  // interactions), modTests[0] equals the global QM.
-  const _allTermKeys = [
-    ...moderators.map(m => m.key),
-    ...interactions.map(ix => ix.name),
-  ];
-  const modTests = _allTermKeys.map(key => {
-    const colIdxs = modColMap[key] ?? [];
-    const df = colIdxs.length;
-    if (df === 0) return { name: key, colIdxs, QM: NaN, QMdf: 0, QMp: NaN };
-
-    const betaMod = colIdxs.map(j => beta[j]);
-    const vcovMod = colIdxs.map(r => colIdxs.map(c => vcov[r][c]));
-    const invMod  = matInverse(vcovMod);
-    if (invMod === null) return { name: key, colIdxs, QM: NaN, QMdf: df, QMp: NaN };
-
-    const QMchi = betaMod.reduce((acc, bi, r) =>
-      acc + bi * invMod[r].reduce((iacc, v, c) => iacc + v * betaMod[c], 0), 0);
-
-    let modQM, modQMp;
-    if (useT) {
-      modQM  = QMchi / (s2 * df);
-      modQMp = fTailP(modQM, df, QEdf);
-    } else {
-      modQM  = QMchi;
-      modQMp = 1 - chiSquareCDF(modQM, df);
-    }
-
-    return { name: key, colIdxs, QM: modQM, QMdf: df, QMp: modQMp };
-  });
-
-  // ---- Variance Inflation Factors ----
-  // VIF_j = 1 / (1 − R²_j), where R²_j is the coefficient of determination
-  // from an unweighted OLS regression of column j on all other columns of Xf.
-  // Only meaningful for non-intercept columns (j ≥ 1).
-  // With a single predictor (p = 2) the auxiliary regression has only an
-  // intercept, R² = 0, so VIF = 1 — no collinearity possible.
-  const vif = Array(p).fill(NaN);   // vif[0] remains NaN (intercept)
-  if (p > 1) {
-    const wOnes = Array(kf).fill(1);
-    for (let j = 1; j < p; j++) {
-      const yAux = Xf.map(row => row[j]);
-      // X_minus_j: every column of Xf except column j (keeps the intercept).
-      const XAux = Xf.map(row => row.filter((_, c) => c !== j));
-
-      const { beta: betaAux, rankDeficient: rdAux } = wls(XAux, yAux, wOnes);
-      if (rdAux) continue;  // vif[j] stays NaN
-
-      const meanY  = yAux.reduce((s, v) => s + v, 0) / kf;
-      const ssTot  = yAux.reduce((s, v) => s + (v - meanY) ** 2, 0);
-      if (ssTot < 1e-14) continue;  // constant column — VIF undefined
-
-      const ssRes = yAux.reduce((s, v, i) => {
-        const fit = XAux[i].reduce((acc, x, c) => acc + x * betaAux[c], 0);
-        return s + (v - fit) ** 2;
-      }, 0);
-
-      const r2  = Math.max(0, 1 - ssRes / ssTot);
-      vif[j] = r2 < 1 ? 1 / (1 - r2) : Infinity;
-    }
-  }
-  const maxVIF = vif.slice(1).reduce((mx, v) => isFinite(v) && v > mx ? v : mx, 0);
-
-  const fitted      = Xf.map(xi => dot(xi, beta));
+  const fitted      = Z.map(z => dot(z, gamma));
   const eRE         = yi.map((y, i) => y - fitted[i]);
   // Internally standardised, as metafor's rstandard(): Var(e) = (vᵢ + τ²)(1 − hᵢ). NaN for a study
   // that fits exactly because it alone determines a coefficient (hᵢ = 1).
   const stdResiduals = eRE.map((ei, i) => {
-    const oneMinusH = 1 - w[i] * quadForm(vcov, Xf[i]);
+    const oneMinusH = 1 - w[i] * quadForm(vcovZ, Z[i]);
     return oneMinusH > 1e-10 ? ei / Math.sqrt((vi[i] + tau2) * oneMinusH) : NaN;
   });
 
@@ -719,7 +775,7 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
   let robustSE, robustZ, robustP, robustCi, robustDf, robustC, robustError, allSingletons;
   if (rows.some(s => s.cluster?.trim())) {
     const clusters = resolveClusterIds(rows);
-    const rob = robustWlsResult(Xf, w, yi, beta, clusters, alpha);
+    const rob = robustWlsResult(Z, w, yi, gamma, clusters, alpha, back);
     if (!rob.error) {
       robustSE      = rob.robustSE;
       robustZ       = rob.robustZ;
@@ -766,9 +822,8 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
   //
   // LL_ML is always evaluated at the ML estimates (beta_ML, tau2_ML), not at
   // the current method's estimates, so LRT is valid even when method = "REML".
-  // Augments each modTest entry in-place with {lrt, lrtDf, lrtP}.
   {
-    // --- ML fit of the full model (used as LRT baseline for all moderators) ---
+    // --- ML fit of the full model or of one without a moderator ---
     // Always checks tau2=0 (boundary) as well as the Fisher-scoring optimum,
     // then returns the higher LL. This handles cases where the true ML estimate
     // is at the boundary (tau2=0) but the iterative solver converges elsewhere.
@@ -785,45 +840,30 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
       return ll;
     };
     const _mlFit = (X_) => {
-      const t2_opt = Math.max(0, tau2_metaReg(yi, vi, X_, "ML").tau2);
-      const ll_opt = _llAt(X_, t2_opt);
+      const Z_ = uncorrelated(X_)?.Z;
+      if (!Z_) return NaN;
+      const t2_opt = Math.max(0, tau2_metaReg(yi, vi, Z_, "ML").tau2);
+      const ll_opt = _llAt(Z_, t2_opt);
       if (t2_opt === 0) return ll_opt;
-      const ll_bnd = _llAt(X_, 0);
+      const ll_bnd = _llAt(Z_, 0);
       return isFinite(ll_bnd) && ll_bnd > ll_opt ? ll_bnd : ll_opt;
     };
-    const LL_ML_full = _mlFit(Xf);
-    for (const mt of modTests) {
-      if (mt.QMdf === 0 || mt.colIdxs.length === 0 || !isFinite(LL_ML_full)) {
-        mt.lrt = NaN; mt.lrtDf = 0; mt.lrtP = NaN;
-        continue;
-      }
-      // Reduced design matrix: drop the moderator's columns (keep intercept, col 0).
-      const dropSet = new Set(mt.colIdxs);
-      const Xr = Xf.map(row => row.filter((_, c) => !dropSet.has(c)));
-      const ll_red = _mlFit(Xr);
-      const lrtStat = 2 * (LL_ML_full - ll_red);
-      mt.lrt   = isFinite(lrtStat) ? Math.max(0, lrtStat) : NaN;
-      mt.lrtDf = mt.QMdf;  // columns dropped = same df as Wald test
-      mt.lrtP  = isFinite(mt.lrt) ? 1 - chiSquareCDF(mt.lrt, mt.lrtDf) : NaN;
-    }
+    addLRTs(modTests, Xf, _mlFit);
   }
 
   // X′WX (W = diag(1/(vᵢ+τ²)) already in w[]) and X′X (unweighted) for REML correction.
   // REML LL = ML LL + p/2·log(2π) + ½·log|X′X| − ½·log|X′WX|
   // (Harville 1977; metafor 4.8.0 convention with REMLf = TRUE)
-  const XtWX = Xf[0].map((_, r) =>
-    Xf[0].map((_, c) => Xf.reduce((s, row, i) => s + w[i] * row[r] * row[c], 0))
+  // The difference is the same with Z in place of X, and Z′Z = k·I.
+  const ZtWZ = Z[0].map((_, r) =>
+    Z[0].map((_, c) => Z.reduce((s, row, i) => s + w[i] * row[r] * row[c], 0))
   );
-  const XtX = Xf[0].map((_, r) =>
-    Xf[0].map((_, c) => Xf.reduce((s, row) => s + row[r] * row[c], 0))
-  );
-  const LL_REML = LL_ML + 0.5 * p * Math.log(2 * Math.PI) + 0.5 * logDet(XtX) - 0.5 * logDet(XtWX);
+  const LL_REML = LL_ML + 0.5 * p * Math.log(2 * Math.PI) + 0.5 * p * Math.log(kf) - 0.5 * logDet(ZtWZ);
   const isREML  = method === "REML";
   const LL      = isREML ? LL_REML : LL_ML;
   const npar    = p + 1;                              // same for ML and REML
   const kBIC    = isREML ? Math.max(kf - p, 1) : kf; // error contrasts for REML
-  const AIC     = -2 * LL + 2 * npar;
-  const BIC     = -2 * LL + npar * Math.log(kBIC);
+  const { AIC, BIC } = informationCriteria(LL, npar, kBIC);
 
   return {
     beta, se, zval, pval, ci, vcov, crit, s2,
@@ -848,6 +888,75 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
     isClustered: robustSE !== undefined,
     convergence: { converged: tau2Res.converged, iters: tau2Res.iters, maxIters: tau2Res.maxIters,
                    reason: tau2Res.converged ? null : 'max_iters', source: 'tau2_' + method },
+  };
+}
+
+// ---- metaRegression() with a GLMM ----
+// θᵢ ~ N(xᵢ′β, τ²) with the exact distribution of the counts, by maximum likelihood (glmmRegression()). First the studies without information about the
+// effect are left out, then those without a value for a moderator, and only then is the design matrix made. So levels, reference level, knots and
+// centre come from the studies used.
+//
+// The columns of the design matrix can be almost collinear: a moderator far from 0 and its interaction. The tests, VIFs and I² use uncorrelated columns
+// with the same span, which gives the same result. With X itself they lose digits: a QM off by 2e-8 (relative) for a year, but by a factor of 3 at 10⁷.
+function glmmMetaRegression(studies, moderators, ciMethod, { alpha = 0.05, interactions = [], type = null }) {
+  const chosen = select(studies, type), withInfo = new Set(chosen.used);
+  const informative = validStudies(studies).filter(s => chosen.error || withInfo.has(s));
+  const { rows, design, noSpline, shortSplines } = completeDesign(informative, moderators, interactions);
+  const { X, colNames, modColMap, modKnots, modCentres, p } = design, k = rows.length;
+  const categorical = key => moderators.some(m => m.key === key && m.type === "categorical");
+  const colKinds = colNames.map(() => "intercept");
+  for (const { key, transform = "linear" } of moderators)
+    for (const j of modColMap[key] ?? []) colKinds[j] = categorical(key) ? "category" : transform === "linear" ? "number" : "curve";
+  for (const { name, termA, termB } of interactions)
+    for (const j of modColMap[name] ?? []) colKinds[j] = categorical(termA) && categorical(termB) ? "categories" : "interaction";
+  const ends = chosen.error ? [] : rows.map(s => likelihood(s, type).end);
+  const oneEnd = ends.length && ends.every(end => end === ends[0]) ? ends[0] : 0;
+  const about = { isGLMM: true, type, kLeftOut: chosen.kLeftOut, kMissing: informative.length - k, colKinds, shortSplines, oneEnd };
+  const none = (cause, error, infinite = []) => ({ ...noRegression(design, k, cause, error), infinite, convergence: null, ...about });
+
+  if (chosen.error) return none(null, chosen.error);
+  if (!["normal", "t", "PL"].includes(ciMethod)) return none(null, `This confidence interval method is not available with a GLMM (got "${ciMethod}").`);
+  if (noSpline && k > p) return none("few_values", noSpline);           // with fewer studies, that is the reason to give
+  const found = glmmRegression(rows, type, X, colNames);
+  if (found.error) return none(found.cause, found.error, found.infinite);
+
+  // Without convergence the numbers are not a result, so they are all NaN. `convergence` gives the reason, and there is no `error`, as in glmmResult()
+  const ok = found.convergence.converged, noNumbers = Array(p).fill(NaN);
+  const beta = ok ? found.beta.slice() : noNumbers, se = ok ? found.se.slice() : noNumbers.slice(), vcov = found.vcov.map(row => ok ? row.slice() : noNumbers.slice());
+  const { tau2, ll: LL, QE } = ok ? found : { tau2: NaN, ll: NaN, QE: NaN };
+  // The same model without some of the columns; undefined without an estimate
+  const refit = Xr => { const r = glmmRegression(rows, type, Xr, Xr[0].map(String)); return r.convergence?.converged ? r : undefined; };
+
+  const tau2_0 = !ok ? NaN : p > 1 ? refit(X.map(() => [1]))?.tau2 ?? NaN : tau2;
+  const QEdf = k - p, useT = ciMethod === "t", testDf = useT ? QEdf : null;
+  const { zval, pval, ci, crit, dist } = coefficientTests(beta, se, alpha, testDf);
+  const wald = idx => { const t = ok && testable(found, idx); return t ? waldTest(t.beta, t.vcov, testDf) : [NaN, NaN]; };
+  const [QM, QMp] = p > 1 ? wald(colNames.map((_, j) => j).slice(1)) : [NaN, NaN];
+  const modTests = termTests(moderators, interactions, modColMap, wald);
+  addLRTs(modTests, X, Xr => ok ? refit(Xr)?.ll ?? NaN : NaN);
+
+  // Typical variance, from uncorrelated columns U of √W·X: then U′U = k·I, and with X·R⁻¹ = W^(−½)·U in place of X, (X′WX)⁻¹ is I/k
+  const yi = rows.map(s => s.yi), vi = rows.map(s => s.vi), w = vi.map(v => 1 / v);
+  const U = uncorrelated(uncorrelated(X).Z.map((row, i) => row.map(x => x * Math.sqrt(w[i]))))?.Z;
+  const typical = U ? typicalVariance(w, U.map((row, i) => row.map(x => x / Math.sqrt(w[i]))), X[0].map((_, r) => X[0].map((_, c) => r === c ? 1 / k : 0))) : NaN;
+
+  const fitted = X.map(xi => dot(xi, beta)), npar = p + 1;
+  return {
+    beta, se, zval, pval, ci, vcov, crit: ok ? crit : NaN, s2: 1,
+    tau2, tau2_0, R2: pseudoR2(tau2_0, tau2, p),
+    QE, QEdf, QEp: isFinite(QE) ? chiSquareP(QE, QEdf) : NaN,
+    QM, QMdf: p - 1, QMp, QMdist: useT ? "F" : "chi2",
+    test: useT ? "t" : "z",
+    modTests, ...(ok ? inflation(X) : { vif: noNumbers.slice(), maxVIF: NaN }),
+    I2: residualI2(tau2, typical), colNames, modColMap, modKnots, modCentres, k, p, rankDeficient: false, dist,
+    method: "GLMM",
+    fitted, residuals: yi.map((y, i) => y - fitted[i]), stdResiduals: null,
+    labels: rows.map(s => s.label || ""),
+    studiesUsed: rows, Xf: X, yi, vi,
+    LL, LL_ML: LL, LL_REML: NaN, ...informationCriteria(LL, npar, k), npar, kBIC: k,
+    isClustered: false,
+    infinite: [], convergence: { ...found.convergence },
+    ...about,
   };
 }
 
@@ -943,13 +1052,11 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
   const k = valid.length;
 
   // ---- Build design matrices ----
-  const locDM   = buildDesignMatrix(valid, locMods, locInteractions);
-  const scaleDM = buildDesignMatrix(valid, scaleMods);
-
-  const validMask = locDM.validMask.map((v, i) => v && scaleDM.validMask[i]);
-  const rows   = valid.filter((_, i) => validMask[i]);
-  const Xloc   = locDM.X.filter((_, i) => validMask[i]);
-  const Zscale = scaleDM.X.filter((_, i) => validMask[i]);
+  const complete = completeDesign(completeDesign(valid, scaleMods).rows, locMods, locInteractions), rows = complete.rows;
+  const { design: scaleDM, ...scaleSpline } = completeDesign(rows, scaleMods);
+  const locDM  = complete.design, noSpline = complete.noSpline ?? scaleSpline.noSpline;
+  const Xloc   = locDM.X;
+  const Zscale = scaleDM.X;
   const kf     = rows.length;
   const yi     = rows.map(s => s.yi);
   const vi     = rows.map(s => s.vi);
@@ -977,36 +1084,33 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     studiesUsed: rows, yi, vi,
   };
 
+  if (noSpline) return { ...emptyResult, rankDeficientCause: "few_values", error: noSpline, shortSplines: [...complete.shortSplines, ...scaleSpline.shortSplines] };
   if (kf < p + q) return { ...emptyResult, rankDeficientCause: "insufficient_k" };
 
-  // ---- Standardise the scale moderators ----
-  // The search over γ fails when a column of Z has a large mean or range, such as a year or a
-  // sample size. So it uses (z − mean)/SD, and the result is converted back below, as in metafor.
-  const zMean = Array(q).fill(0), zSD = Array(q).fill(1);
-  for (let j = 1; j < q; j++) {
-    const col = Zscale.map(z => z[j]);
-    zMean[j]  = col.reduce((s, v) => s + v, 0) / kf;
-    zSD[j]    = Math.sqrt(col.reduce((s, v) => s + (v - zMean[j]) ** 2, 0) / (kf - 1));
-    if (!(zSD[j] > 0)) return { ...emptyResult, rankDeficientCause: "collinear",    // constant moderator
-      convergence: { converged: false, iters: 0, maxIters: 600, reason: 'singular_hessian', source: 'bfgs_locScale' } };
-  }
-  const Zstd = Zscale.map(z => z.map((v, j) => (v - zMean[j]) / zSD[j]));
-  // γ = M·γ_std
-  const M = Array.from({ length: q }, (_, i) => Array.from({ length: q }, (_, j) =>
-    i === j ? 1 / zSD[j] : i === 0 ? -zMean[j] / zSD[j] : 0));
+  // Uncorrelated columns in place of Xloc, as in metaRegression(): β = back·(coefficients of Zloc)
+  const basis = independent(Xloc);
+  if (!basis) return { ...emptyResult, rankDeficientCause: "collinear" };
+  const { Z: Zloc, back } = basis;
 
-  // ---- Profile likelihood over γ (for the standardised Z) ----
-  // Returns { beta, tau2_i, LL } for a given gamma vector.
+  // The same for the scale moderators: γ = M·(coefficients of Zstd). The search over γ would also fail with a column of Z that has a large mean or range,
+  // such as a year or a sample size.
+  const scaleBasis = independent(Zscale);
+  if (!scaleBasis) return { ...emptyResult, rankDeficientCause: "collinear",       // also a constant moderator
+    convergence: { converged: false, iters: 0, maxIters: 600, reason: 'singular_hessian', source: 'bfgs_locScale' } };
+  const { Z: Zstd, back: M } = scaleBasis;
+
+  // ---- Profile likelihood over γ (for Zstd) ----
+  // Returns { coef (of Zloc), tau2_i, w, resid, LL } for a given gamma vector.
   function profileAt(gamma) {
     const tau2_i = Zstd.map(z => Math.max(MIN_VAR, Math.exp(dot(z, gamma))));
     const w      = vi.map((v, i) => 1 / (v + tau2_i[i]));
-    const { beta, rankDeficient } = wls(Xloc, yi, w);
+    const { beta: coef, rankDeficient } = wls(Zloc, yi, w);
     if (rankDeficient) return null;
-    const resid = yi.map((y, i) => y - dot(Xloc[i], beta));
+    const resid = yi.map((y, i) => y - dot(Zloc[i], coef));
     const LL    = -0.5 * resid.reduce((acc, e, i) => {
       return acc + Math.log(vi[i] + tau2_i[i]) + e * e * w[i];
     }, 0);
-    return { beta, tau2_i, w, resid, LL };
+    return { coef, tau2_i, w, resid, LL };
   }
 
   // Objective: negative profile LL (minimise).
@@ -1019,7 +1123,7 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
   const best    = fits => fits.reduce((a, b) => b.fval < a.fval ? b : a);
   const search  = (fn, start) => bfgs(fn, start, { maxIter: 600, gtol: 1e-7 });
   const medVi   = median(vi);
-  const tau2ML  = tau2_metaReg(yi, vi, Xloc, "ML").tau2;
+  const tau2ML  = tau2_metaReg(yi, vi, Zloc, "ML").tau2;
   const logTau2 = [tau2ML, medVi * 0.1, medVi].filter(t => t > 0).map(Math.log);
   const null1   = g => negLL([g[0], ...Array(q - 1).fill(0)]);
   const opt0    = best(logTau2.map(g => search(null1, [g])));
@@ -1036,15 +1140,15 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
   const pr        = profileAt(gamma_std);
   if (!pr) return emptyResult;
 
-  const { beta, tau2_i, w, resid, LL } = pr;
+  const { coef, tau2_i, w, resid, LL } = pr;
 
   // ---- SE for β: (X'W(γ̂)X)⁻¹ ----
   // Knapp-Hartung: multiplied by s² = Σ wᵢeᵢ² / (k−p). vcov_beta includes s².
-  const { vcov: vcov_beta0, rankDeficient: rdBeta } = wls(Xloc, yi, w);
+  const { vcov: vcov_coef0, rankDeficient: rdBeta } = wls(Zloc, yi, w);
   if (rdBeta) return emptyResult;
   const useT = ciMethod === "t" || ciMethod === "KH";
   const s2   = ciMethod === "KH" ? resid.reduce((acc, e, i) => acc + w[i] * e * e, 0) / (kf - p) : 1;
-  const vcov_beta = vcov_beta0.map(row => row.map(v => v * s2));
+  const vcov_coef = vcov_coef0.map(row => row.map(v => v * s2)), { beta, vcov: vcov_beta } = backToX(back, coef, vcov_coef);
 
   // ---- SE for γ: numerical Hessian of negLL at γ̂ ----
   const H_gamma = numericalHessian(negLL, gamma_std);
@@ -1080,37 +1184,25 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
 
   // ---- QE: residual heterogeneity (FE-based, same convention as metaRegression) ----
   const w0  = vi.map(v => 1 / v);
-  const { beta: betaFE, rankDeficient: rdFE } = wls(Xloc, yi, w0);
+  const { beta: coefFE, vcov: vcov_FE, rankDeficient: rdFE } = wls(Zloc, yi, w0);
   const QE  = !rdFE ? yi.reduce((acc, y, i) => {
-    const e = y - dot(Xloc[i], betaFE);
+    const e = y - dot(Zloc[i], coefFE);
     return acc + w0[i] * e * e;
   }, 0) : NaN;
   const QEdf = kf - p;
   const QEp  = QEdf > 0 && isFinite(QE) ? 1 - chiSquareCDF(QE, QEdf) : NaN;
 
   // ---- QM for location moderators (Wald test on β[1..p-1]) ----
-  let QM_loc = NaN, QM_locDf = p - 1, QM_locP = NaN;
-  if (p > 1) {
-    const idx = Array.from({ length: p - 1 }, (_, i) => i + 1);
-    const bm  = idx.map(j => beta[j]);
-    const Vm  = idx.map(r => idx.map(c => vcov_beta[r][c]));
-    const iVm = matInverse(Vm);
-    if (iVm) {
-      ({ stat: QM_loc, p: QM_locP } = waldFor(quadForm(iVm, bm), QM_locDf, df_beta));
-    }
-  }
+  const waldOf = (inside, cols, df2) => {
+    const t = testable({ inside }, cols), inv = t && matInverse(t.vcov);
+    return inv ? waldFor(quadForm(inv, t.beta), cols.length, df2) : { stat: NaN, p: NaN };
+  };
+  const waldLoc = cols => waldOf({ back, gamma: coef, vcov: vcov_coef }, cols, df_beta);
+  const QM_locDf = p - 1, { stat: QM_loc, p: QM_locP } = p > 1 ? waldLoc(Array.from({ length: p - 1 }, (_, i) => i + 1)) : { stat: NaN, p: NaN };
 
   // ---- QM for scale moderators (Wald test on γ[1..q-1]) ----
-  let QM_scale = NaN, QM_scaleDf = q - 1, QM_scaleP = NaN;
-  if (q > 1 && !rdGamma) {
-    const idx = Array.from({ length: q - 1 }, (_, i) => i + 1);
-    const gm  = idx.map(j => gamma_hat[j]);
-    const Vgm = idx.map(r => idx.map(c => vcov_gamma[r][c]));
-    const iVgm = matInverse(Vgm);
-    if (iVgm) {
-      ({ stat: QM_scale, p: QM_scaleP } = waldFor(quadForm(iVgm, gm), QM_scaleDf, df_gamma));
-    }
-  }
+  const waldScale = cols => waldOf({ back: M, gamma: gamma_std, vcov: vcov_gamma_raw }, cols, df_gamma);
+  const QM_scaleDf = q - 1, { stat: QM_scale, p: QM_scaleP } = q > 1 && !rdGamma ? waldScale(Array.from({ length: q - 1 }, (_, i) => i + 1)) : { stat: NaN, p: NaN };
 
   // ---- Likelihood ratio test for scale moderators ----
   // Compare full model (q scale params) vs intercept-only scale model (1 scale param).
@@ -1123,9 +1215,8 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
 
   // ---- I² (residual) using mean τ² ----
   const tau2_mean = tau2_i.reduce((s, t) => s + t, 0) / kf;
-  const { vcov: vcov_FE } = !rdFE ? wls(Xloc, yi, w0) : { vcov: null };
-  const I2 = !rdFE && QEdf > 0 && vcov_FE ? (() => {
-    const c = w0.reduce((acc, wi, i) => acc + wi * (1 - wi * quadForm(vcov_FE, Xloc[i])), 0);
+  const I2 = !rdFE && QEdf > 0 ? (() => {
+    const c = w0.reduce((acc, wi, i) => acc + wi * (1 - wi * quadForm(vcov_FE, Zloc[i])), 0);
     if (c <= 0) return 0;
     return Math.max(0, tau2_mean / (tau2_mean + QEdf / c) * 100);
   })() : 0;
@@ -1139,11 +1230,7 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     const colIdxs = locDM.modColMap[key] ?? [];
     const df = colIdxs.length;
     if (df === 0) return { name: key, colIdxs, QM: NaN, QMdf: 0, QMp: NaN };
-    const bm  = colIdxs.map(j => beta[j]);
-    const Vm  = colIdxs.map(r => colIdxs.map(c => vcov_beta[r][c]));
-    const iVm = matInverse(Vm);
-    if (!iVm) return { name: key, QM: NaN, QMdf: df, QMp: NaN };
-    const { stat, p: pv } = waldFor(quadForm(iVm, bm), df, df_beta);
+    const { stat, p: pv } = waldLoc(colIdxs);
     return { name: key, colIdxs, QM: stat, QMdf: df, QMp: pv };
   });
 
@@ -1152,16 +1239,12 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     const colIdxs = scaleDM.modColMap[key] ?? [];
     const df = colIdxs.length;
     if (df === 0 || rdGamma) return { name: key, colIdxs, QM: NaN, QMdf: 0, QMp: NaN };
-    const gm  = colIdxs.map(j => gamma_hat[j]);
-    const Vgm = colIdxs.map(r => colIdxs.map(c => vcov_gamma[r][c]));
-    const iVgm = matInverse(Vgm);
-    if (!iVgm) return { name: key, colIdxs, QM: NaN, QMdf: df, QMp: NaN };
-    const { stat, p: pv } = waldFor(quadForm(iVgm, gm), df, df_gamma);
+    const { stat, p: pv } = waldScale(colIdxs);
     return { name: key, colIdxs, QM: stat, QMdf: df, QMp: pv };
   });
 
   // ---- Fitted values and residuals ----
-  const fitted    = rows.map((_, i) => dot(Xloc[i], beta));
+  const fitted    = rows.map((_, i) => dot(Zloc[i], coef));
   const residuals = yi.map((y, i) => y - fitted[i]);
 
   return {

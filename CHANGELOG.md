@@ -6,6 +6,32 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.7.0] — 2026-12-24
+
+### Added
+- **Meta-regression with a GLMM** (OR, IRR, PLO, IR): with *Generalized linear mixed model (GLMM)* selected, a meta-regression is now a GLMM of the numbers of
+  events too, fitted by maximum likelihood without a continuity correction, on screen and in the HTML and Word reports. In version 1.6.0 it used inverse-variance
+  pooling with ML, so **its results with "GLMM" selected change**. It gives coefficients, tests (normal or t), per-moderator likelihood ratio tests, R², I², AIC and BIC,
+  custom contrasts, fitted values and bubble plots. It has no standardized residuals, cluster-robust SE or permutation test, and Knapp-Hartung is not available.
+  If a coefficient would be infinite (for example no events in any study of a category) or the model does not converge, it says so and gives no numbers.
+  The location-scale model still uses inverse variance with ML.
+  Checked against an independent maximisation of the same likelihood in R, and against metafor's `rma.glmm(mods = )` where that gives the maximum.
+
+### Changed
+- **An error in a meta-regression** by any method, for example a spline for a moderator with too few different values, no longer stops the whole analysis:
+  the regression panel and both reports say why. The same goes for the location-scale model.
+
+### Fixed
+- **Studies without a value for a moderator** still had an effect on a meta-regression or location-scale model, although they were left out: a category that only such a study
+  has, or its value for a spline or polynomial, was used to set up the model. **Results change** for data with missing moderator values if a spline is used, and the reference
+  category can be another one. Some models were called collinear without reason. Now only the studies used count, as in metafor.
+- **Moderators far from 0** (such as a year or a sample size) together with their product with another moderator: rounding errors made tests inaccurate. In a meta-regression this was visible
+  with values from about 100,000, but in the scale part of a location-scale model already with years, where QM could be completely wrong. Also corrected for multivariate models and the permutation test.
+- **Bubble plots in the HTML report:** moderator names with `&`, `<` or `>` were escaped twice in the headings and titles (`A &amp; B`).
+- **References in the reports:** Thompson & Sharp (1999) was listed twice for a meta-regression of odds ratios.
+
+---
+
 ## [1.6.0] — 2026-12-24
 
 ### Added

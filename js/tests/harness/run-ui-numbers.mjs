@@ -5,7 +5,8 @@
 //
 // Data are typed into the table. Unless noted, they are the BCG trials (metadat::dat.bcg, odds ratios) and the expected
 // values come from metafor 5.2-1; the R call is given with each test. Never copy an expected value from the app.
-// Those of the generalized linear mixed model are read from crosscheck_glmm.json, written by scripts/crosscheck_glmm.R.
+// Those of the generalized linear mixed model are read from crosscheck_glmm.json, written by scripts/crosscheck_glmm.R. Its meta-regression is in
+// run-ui-glmm-regression.mjs.
 // =============================================================================
 import { readFileSync } from "node:fs";
 import { $, window, until, cell, modCell, modColumns, choose, fill, addModerator, removeTag, upload, run, download, report,
@@ -249,15 +250,14 @@ for (const p of [loo.parts[0], loo.parts.at(-1)]) {
 chk("no estimator is marked", !screenText("sensitivityPanel").includes("★") && screenText("sensitivityPanel").includes("no estimator is marked"), screenText("sensitivityPanel").slice(-400));
 
 // Analyses without a GLMM version use inverse variance with ML:
-//   (control = list(threshold = 1e-12): with the default threshold tau2 stops short of the maximum and z is -9.696)
-//   rma(yi, vi, mods = ~ ablat, data = d, method = "ML"): b = -0.0327, se = 0.0034, z = -9.706; rma(yi, vi, data = d, method = "ML"): OR 0.476 [0.336, 0.675], tau2 = 0.302, I2 = 91.228
+//   (control = list(threshold = 1e-12): with the default threshold tau2 stops short of the maximum)
+//   rma(yi, vi, data = d, method = "ML"): OR 0.476 [0.336, 0.675], tau2 = 0.302, I2 = 91.228
 //   leave1out() of the latter: estimate 1 = -0.734. rma.glmm(measure = "OR", model = "CM.EL", data = dat.bcg): -0.753811, se 0.180064, tau2 0.311635
 fill("OR", bcg(i => `c${i % 5}`));
 addModerator("ablat", ablat);
 choose("tauMethod", "GLMM");                  // the RVE settings follow the method when it is chosen, and the table when it is edited
 await run();
 chk("BCG: the pooled result is the GLMM", shown().includes(`${or(-0.753811)} SE = 0.180`) && shown().includes("τ²=0.312"), shown().slice(0, 300));
-chk("meta-regression with ML", row("regressionPanel", "ablat")?.startsWith("ablat -0.033 0.003 -9.706 ") && screenText("regressionPanel").includes("· ML ·"), row("regressionPanel", "ablat"));
 chk("estimator comparison: ML row", row("sensitivityPanel", "Maximum Likelihood (ML)") === "Maximum Likelihood (ML) 0.476 0.336 0.675 0.302 91.228", row("sensitivityPanel", "Maximum Likelihood (ML)"));
 chk("influence diagnostics with ML", row("influenceDiagTable", "Trial 1")?.startsWith("Trial 1 -0.734 "), row("influenceDiagTable", "Trial 1"));
 chk("clusters: said on screen, no RVE settings", shown().includes("The pooled result does not use the clusters: a GLMM has no cluster-robust SE.") && $("rveSettings").style.display === "none", $("rveSettings").style.display);
@@ -265,13 +265,12 @@ chk("clusters: said on screen, no RVE settings", shown().includes("The pooled re
 // The screen's notes are those of the reports
 const notes = ["forestNote", "influencePlotNote", "baujatNote", "qqNote", "cumulativeNote", "orchardNote"];
 const texts = [htmlText(await report()), await wordText()];
-chk("meta-regression with ML in both reports", texts.every(t => t.includes("ablat | -0.033 | 0.003")));
 for (const id of notes) {
   const note = screenText(id);
   chk(`${id} is shown, and is in both reports`, !$(id).hidden && note.length > 20 && texts.every(t => t.includes(note)), note);
 }
 for (const [id, text] of [["studyTable", "A GLMM does not give weights to studies."], ["influenceDiagTable", "This analysis has no GLMM version."],
-  ["regressionPanel", "This analysis has no GLMM version."], ["pubBiasStats", "These tests do not use the GLMM; the τ² for TES is from inverse-variance pooling with ML."]])
+  ["pubBiasStats", "These tests do not use the GLMM; the τ² for TES is from inverse-variance pooling with ML."]])
   chk(`note below ${id}`, screenText(id).includes(text) && texts.every(t => t.includes(text)), screenText(id).slice(-300));
 removeTag("modTags", "ablat");
 await run();

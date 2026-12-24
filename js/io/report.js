@@ -40,7 +40,7 @@ import { adjustPvals } from "../stats/regression.js";
 import { serializeSVG, liveSVG, collectPagedSVGs } from "./export.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
-         regressionFittedData, locationScaleData, permutationData,
+         regressionFittedData, locationScaleData, permutationData, regressionProblem, regressionBubbleNote,
          rveData, threeLevelData, sensitivityData, forestNote, cumulativeNote, orchardNote,
          poolingLabel, pooledK, inverseVarianceNote, withNote, arrowNote,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge } from "./sections.js";
@@ -193,8 +193,6 @@ export const CITATIONS = {
   HC: `Henmi, M., &amp; Copas, J. B. (2010). Confidence intervals for random effects meta-analysis and robustness to publication bias. <em>Statistics in Medicine</em>, <em>29</em>(29), 2969–2983. <a href="https://doi.org/10.1002/sim.4029">https://doi.org/10.1002/sim.4029</a>`,
 
   // ── Meta-regression ───────────────────────────────────────────────────────
-  MREG: `Thompson, S. G., &amp; Sharp, S. J. (1999). Explaining heterogeneity in meta-analysis: A comparison of methods. <em>Statistics in Medicine</em>, <em>18</em>(20), 2693–2708.`,
-
   // ── Location-scale model ──────────────────────────────────────────────────
   LS: `Viechtbauer, W., López-López, J. A., Sánchez-Meca, J., &amp; Marín-Martínez, F. (2015). A comparison of procedures to test for moderators in mixed-effects meta-regression models. <em>Psychological Methods</em>, <em>20</em>(3), 360–374. <a href="https://doi.org/10.1037/met0000023">https://doi.org/10.1037/met0000023</a>`,
 
@@ -304,7 +302,7 @@ export function collectCitations(args) {
   if (threeLevelResult && !threeLevelResult.error) add("THREE");
 
   // Meta-regression
-  if (reg && !reg.rankDeficient) add("MREG");
+  if (reg && !reg.rankDeficient && !regressionProblem(reg)) add("THOMPSON_SHARP");
 
   // Location-scale / permutation
   if (args.ls && !args.ls.rankDeficient)         add("LS");
@@ -537,15 +535,19 @@ function sectionStudyTable(args) {
 
 function sectionRegression(reg, args, nextTable, widthCiLabel = "95% CI", adjPs = null, mccLabel = "") {
   const { ciMethod } = args;
-  if (!reg || reg.rankDeficient || !reg.colNames) return "";
+  const d = regressionData({ ...args, ciLevel: widthCiLabel.replace("% CI", ""), adjPs, mccLabel });
+  if (!d) return "";
+  if (d.problem) return `
+<section>
+  <h2>Meta-Regression</h2>
+  ${convWarn(d.problem)}${d.studyNote ? `<p class="meta-line">${esc(d.studyNote)}</p>` : ""}
+</section>`;
 
   const R2row  = reg.p > 1 && isFinite(reg.R2)
     ? ` · R² = ${fmt(reg.R2 * 100)}%` : "";
   const aicRow = isFinite(reg.AIC)
     ? ` · AIC = ${fmt(reg.AIC)} · BIC = ${fmt(reg.BIC)} · LL = ${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` · KH s² = ${fmt(reg.s2)}` : ""}` : "";
 
-  const d = regressionData({ ...args, ciLevel: widthCiLabel.replace("% CI", ""), adjPs, mccLabel });
-  if (!d) return "";
   const coefRows = d.coef.rows.map((r, j) => {
     const cls = j === 0 ? ' class="intercept"' : "";
     return `<tr${cls}>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`;
@@ -634,8 +636,13 @@ function sectionThreeLevel(args, nextTable) {
 }
 
 function sectionLocationScale(ls, nextTable, widthCiLabel = "95% CI", note = "") {
-  if (!ls || ls.rankDeficient) return "";
   const d = locationScaleData(ls, widthCiLabel.replace("% CI", ""), note);
+  if (!d) return "";
+  if (d.problem) return `
+<section>
+  <h2>Location-Scale Model</h2>
+  ${convWarn(d.problem)}
+</section>`;
   if (!d) return "";
 
   const locRows = d.locCoef.rows.map((r, j) => {
@@ -1216,14 +1223,14 @@ export function buildReport(args) {
     sectionLocationScale(ls, nextTable, widthCiLabel, ivNote),
     sectionRegression(reg, args, nextTable, widthCiLabel, adjRegPs, mccLabel),
     sectionPermutation(permResult, reg, nextTable),
-    ...bubbleSVGs.map(({ svg, moderator }) =>
+    ...(regressionProblem(reg) ? [] : bubbleSVGs).map(({ svg, moderator }) =>
       sectionPlot(
-        moderator ? `Bubble Plot — ${esc(moderator)}` : "Bubble Plot",
+        moderator ? `Bubble Plot — ${moderator}` : "Bubble Plot",       // sectionPlot() escapes the heading and the title
         [svg], nextFigure,
         moderator
-          ? `Bubble plot of ${esc(moderator)} against ${esc(profile.label)}`
-          : `Bubble plot of meta-regression moderator against ${esc(profile.label)}`,
-        `Line = meta-regression fit. Point area proportional to random-effects weight.`
+          ? `Bubble plot of ${moderator} against ${profile.label}`
+          : `Bubble plot of meta-regression moderator against ${profile.label}`,
+        reg?.isGLMM ? esc(regressionBubbleNote(reg)) : `Line = meta-regression fit. Point area proportional to random-effects weight.`
       )
     ),
     sectionReferences(collectCitations(rArgs)),

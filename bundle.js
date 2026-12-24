@@ -2907,9 +2907,9 @@ var App = (() => {
               const N2 = c2.reduce((a, b) => a + b, 0);
               if (N1 < 20 || N2 < 20)
                 w.push(`\u26A0\uFE0F ${label}: small sample \u2014 delta-method variance may be unreliable`);
-              const zeros = c1.filter((v, i) => v === 0 && c2[i] === 0).length;
-              if (zeros > 0)
-                w.push(`\u26A0\uFE0F ${label}: ${zeros} category/categories empty in both groups`);
+              const zeros2 = c1.filter((v, i) => v === 0 && c2[i] === 0).length;
+              if (zeros2 > 0)
+                w.push(`\u26A0\uFE0F ${label}: ${zeros2} category/categories empty in both groups`);
             }
             return w;
           },
@@ -3493,7 +3493,7 @@ var App = (() => {
           r[i] += H2[i][j] * v[j];
       return r;
     }
-    function dot2(a, b) {
+    function dot3(a, b) {
       let s = 0;
       for (let i = 0; i < n; i++) s += a[i] * b[i];
       return s;
@@ -3511,17 +3511,17 @@ var App = (() => {
     let iters = 0;
     let converged = false;
     for (; iters < maxIter; iters++) {
-      const gnorm = Math.sqrt(dot2(g, g));
+      const gnorm = Math.sqrt(dot3(g, g));
       if (gnorm < gtol) {
         converged = true;
         break;
       }
       let d = mv(H, g).map((v) => -v);
-      let dg = dot2(d, g);
+      let dg = dot3(d, g);
       if (dg >= 0) {
         H = eye();
         d = g.map((v) => -v);
-        dg = dot2(d, g);
+        dg = dot3(d, g);
       }
       let alpha = 1;
       let xnew, fnew;
@@ -3539,12 +3539,12 @@ var App = (() => {
       const s = d.map((v) => v * alpha);
       const gnew = numGrad(xnew);
       const y = gnew.map((gi, j) => gi - g[j]);
-      const sy = dot2(s, y);
-      const ss = dot2(s, s);
-      const yy = dot2(y, y);
+      const sy = dot3(s, y);
+      const ss = dot3(s, s);
+      const yy = dot3(y, y);
       if (sy > 1e-12 * Math.sqrt(ss * yy)) {
         const Hy = mv(H, y);
-        const yHy = dot2(y, Hy);
+        const yHy = dot3(y, Hy);
         const rho = 1 / sy;
         for (let i = 0; i < n; i++) {
           for (let j = 0; j < n; j++) {
@@ -3562,7 +3562,7 @@ var App = (() => {
         break;
       }
     }
-    return { x, fval, gnorm: Math.sqrt(dot2(g, g)), iters, converged };
+    return { x, fval, gnorm: Math.sqrt(dot3(g, g)), iters, converged };
   }
   function selIntervalProbs(mu, totalVar, se_i, zcuts, sides) {
     const K = zcuts.length;
@@ -4158,6 +4158,626 @@ var App = (() => {
     }
   });
 
+  // js/stats/glmm-core.js
+  function binomial(x, n, offset) {
+    if (n === 0) return null;
+    const end = x === 0 ? -1 : x === n ? 1 : 0, top = xlogx(x, n) + xlogx(n - x, n);
+    return {
+      saturated: excess(n) - excess(x) - excess(n - x),
+      end,
+      home: (end ? end * Math.log(n) : Math.log(x / (n - x))) - offset,
+      at(theta, out2) {
+        const e = theta + offset, p = 1 / (1 + Math.exp(-e)), q = 1 / (1 + Math.exp(e));
+        const small = Math.log1p(Math.exp(-Math.abs(e)));
+        out2[0] = -(x > 0 ? x * (Math.max(-e, 0) + small) : 0) - (x < n ? (n - x) * (Math.max(e, 0) + small) : 0) - top;
+        out2[1] = x * q - (n - x) * p;
+        out2[2] = -n * p * q;
+      }
+    };
+  }
+  function poisson(x, t) {
+    const home = Math.log(Math.max(x, 1) / t);
+    return {
+      saturated: -excess(x),
+      end: x === 0 ? -1 : 0,
+      home,
+      at(theta, out2) {
+        const m = t * Math.exp(theta);
+        out2[0] = x > 0 ? x * (theta - home - Math.expm1(theta - home)) : -m;
+        out2[1] = x - m;
+        out2[2] = -m;
+      }
+    };
+  }
+  function hypergeometric(a, n1, c, n2) {
+    const t = a + c, lo = Math.max(0, t - n2), hi = Math.min(t, n1);
+    if (lo === hi) return null;
+    const step = (j) => (n1 - j) * (t - j) / ((j + 1) * (n2 - t + j + 1));
+    const log0 = (x) => x > 0 ? Math.log(x) : 0;
+    const logRatio = (i, j, theta) => {
+      const s = j - i, x = n2 - t + i;
+      return s * (log0(n1 - i) + log0(t - i) - log0(i) - log0(x) + theta) - change(i, s) - change(n1 - i, -s) - change(t - i, -s) - change(x, s);
+    };
+    const known = hi - lo < 1e4 ? new Float64Array(hi - lo + 1).fill(NaN) : null;
+    const logW = (j) => {
+      if (!known) return logRatio(a, j, 0);
+      if (Number.isNaN(known[j - lo])) known[j - lo] = logRatio(a, j, 0);
+      return known[j - lo];
+    };
+    let top = 0;
+    const at = (theta, out3) => {
+      const u = Math.exp(Math.min(theta, 0)), v = Math.exp(-Math.max(theta, 0));
+      const A = u - v, B = (n1 + t + 2) * u + (n2 - t) * v, C = (n1 + 1) * (t + 1) * u, root = Math.sqrt(Math.max(0, B * B - 4 * A * C));
+      const m = Math.min(hi, Math.max(lo, Math.floor(B > 0 ? 2 * C / (B + root) : (B - root) / (2 * A))));
+      const odds = Math.exp(theta), inverse = Math.exp(-theta);
+      let S = 1, S1 = 0, S2 = 0;
+      const variance = 1 / (1 / (m + 1) + 1 / (n1 - m + 1) + 1 / (t - m + 1) + 1 / (n2 - t + m + 1)), h = Math.floor(Math.sqrt(variance) / 2);
+      if (h >= 30) {
+        for (const d of [h, -h]) for (let s = d; ; s += d) {
+          const r = Math.exp(logRatio(m, m + s, theta));
+          if (r < 1e-18) break;
+          S += r;
+          S1 += r * s;
+          S2 += r * s * s;
+        }
+        S *= h;
+        S1 *= h;
+        S2 *= h;
+      } else {
+        for (let j = m, r = 1; j < hi; ) {
+          r *= step(j) * odds;
+          j++;
+          if (r < 1e-18 * S) break;
+          S += r;
+          S1 += r * (j - m);
+          S2 += r * (j - m) ** 2;
+        }
+        for (let j = m, r = 1; j > lo; ) {
+          j--;
+          r *= inverse / step(j);
+          if (r < 1e-18 * S) break;
+          S += r;
+          S1 += r * (j - m);
+          S2 += r * (j - m) ** 2;
+        }
+      }
+      const mean2 = S1 / S;
+      out3[0] = -(logW(m) + (m - a) * theta + Math.log(S)) - top;
+      out3[1] = a - m - mean2;
+      out3[2] = -(S2 / S - mean2 * mean2);
+    };
+    if (a === lo) return { saturated: 0, end: -1, home: -Math.log(step(lo)), at };
+    if (a === hi) return { saturated: 0, end: 1, home: -Math.log(step(hi - 1)), at };
+    const out2 = [0, 0, 0];
+    let home = Math.log((a + 0.5) * (n2 - c + 0.5) / ((n1 - a + 0.5) * (c + 0.5))), below = -Infinity, above = Infinity;
+    for (let i = 0; i < MAX_ITER; i++) {
+      at(home, out2);
+      if (out2[1] > 0) below = home;
+      else above = home;
+      const step2 = Math.max(-2, Math.min(2, -out2[1] / out2[2])), next2 = home + step2;
+      if (Math.abs(step2) < 1e-9) break;
+      home = next2 > below && next2 < above ? next2 : (below + above) / 2;
+    }
+    at(home, out2);
+    top = out2[0];
+    return { saturated: top, end: 0, home, at };
+  }
+  function memo(owner, key, make) {
+    let m = _cache.get(owner);
+    if (!m) _cache.set(owner, m = /* @__PURE__ */ new Map());
+    if (!m.has(key)) m.set(key, make());
+    return m.get(key);
+  }
+  function addStudy(study, mu, tau, total) {
+    const { at, home } = study;
+    at(mu, out);
+    if (tau === 0) {
+      total.ll += out[0];
+      total.m += out[1];
+      total.mm += out[2];
+      total.tt += out[2] + out[1] * out[1];
+      return;
+    }
+    const zHome = (home - mu) / tau, slope = tau * out[1];
+    at(home, out);
+    const info = -out[2] * tau * tau, zEnd = tau * out[1];
+    let lo = slope < 0 ? Math.max(slope, Math.min(zHome, zEnd)) : 0, hi = slope < 0 ? 0 : Math.min(slope, Math.max(zHome, zEnd));
+    let z0 = Math.min(hi, Math.max(lo, (zHome * info + zEnd) / (1 + info))), width = 1;
+    for (let i = 0; i < MAX_ITER; i++) {
+      at(mu + tau * z0, out);
+      const g = tau * out[1] - z0, h = tau * tau * out[2] - 1;
+      width = 1 / Math.sqrt(-h);
+      if (g > 0) lo = z0;
+      else hi = z0;
+      if (Math.abs(g / h) < 1e-5 * width) break;
+      const next2 = z0 - g / h;
+      z0 = next2 > lo && next2 < hi ? next2 : (lo + hi) / 2;
+    }
+    at(mu + tau * z0, out);
+    const peak = out[0] - z0 * z0 / 2;
+    let S = 0, l1 = 0, z1 = 0, l2 = 0, z2 = 0, zz2 = 0, l11 = 0, z11 = 0, zz11 = 0, last = 1;
+    let u1 = 0, u2 = 0, u3 = 0, u4 = 0;
+    const node = (z, w) => {
+      at(mu + tau * z, out);
+      const f = Math.exp(out[0] - z * z / 2 - peak), p = w * f;
+      last = f;
+      if (!(p > 0)) return;
+      const d = out[1], dd = out[2];
+      S += p;
+      l1 += p * d;
+      z1 += p * z * d;
+      l2 += p * dd;
+      z2 += p * z * dd;
+      zz2 += p * z * z * dd;
+      l11 += p * d * d;
+      z11 += p * z * d * d;
+      zz11 += p * z * z * d * d;
+      const u = z - z0, uu = u * u;
+      u1 += p * u;
+      u2 += p * uu;
+      u3 += p * uu * u;
+      u4 += p * uu * uu;
+    };
+    if (tau <= 1 || tau * width <= 0.3) {
+      const scale = Math.SQRT2 * width;
+      for (let q = 0; q < GH30_X.length; q++) node(z0 + scale * GH30_X[q], scale * GH30_W[q] * Math.exp(GH30_X[q] ** 2));
+    } else {
+      const breaks = [];
+      for (const [centre, first] of [[z0, 4 * width], [zHome, 5 / tau]]) {
+        breaks.push(centre);
+        for (let d = first, w = first; d < 100; w *= 2, d += w) breaks.push(centre - d, centre + d);
+      }
+      breaks.sort((x, y) => x - y);
+      for (const side of [-1, 1]) {
+        const ends = breaks.filter((x) => side * (x - z0) > 0);
+        if (side < 0) ends.reverse();
+        last = 1;
+        for (let i = 0, from = z0; i < ends.length && last > 1e-18; i++) {
+          const parts = Math.ceil(Math.abs(ends[i] - from) / 5), half = Math.abs(ends[i] - from) / parts / 2;
+          for (let part = 0; part < parts && last > 1e-18; part++) {
+            const middle = from + side * half * (2 * part + 1);
+            for (let q = 0; q < GL20_X.length; q++) node(middle + side * half * GL20_X[q], half * GL20_W[q]);
+          }
+          from = ends[i];
+        }
+      }
+    }
+    total.ll += peak + Math.log(S) - LOG_SQRT_2PI;
+    if (width * width < 0.5) {
+      u1 /= S;
+      u2 /= S;
+      u3 /= S;
+      u4 /= S;
+      const mean2 = z0 + u1, v = u2 - u1 * u1, c = u3 - u1 * u2, square = mean2 * mean2 + v, tt = tau * tau;
+      total.m += mean2 / tau;
+      total.t += (square - 1) / tau;
+      total.mm += (v - 1) / tt;
+      total.mt += (2 * z0 * v + c - 2 * mean2) / tt;
+      total.tt += (4 * z0 * z0 * v + 4 * z0 * c + u4 - u2 * u2 - 3 * square + 1) / tt;
+      return;
+    }
+    l1 /= S;
+    z1 /= S;
+    total.m += l1;
+    total.t += z1;
+    total.mm += (l2 + l11) / S - l1 * l1;
+    total.mt += (z2 + z11) / S - l1 * z1;
+    total.tt += (zz2 + zz11) / S - z1 * z1;
+  }
+  function solve(f, a, b) {
+    let x = (a + b) / 2, r;
+    for (let i = 0; i < MAX_ITER; i++) {
+      const [value, derivative, result] = f(x);
+      r = result;
+      if (value > 0) a = x;
+      else b = x;
+      const next2 = x - value / derivative, small = 1e-9 * Math.max(Math.abs(x), 1e-6);
+      if (Math.abs(next2 - x) <= small || Math.abs(b - a) <= small) break;
+      x = next2 > Math.min(a, b) && next2 < Math.max(a, b) ? next2 : (a + b) / 2;
+    }
+    return r;
+  }
+  function finish(r) {
+    r.slope = r.tau > 0 ? r.t / (2 * r.tau) : r.tt / 2;
+    if (r.tau === 0 && Math.abs(r.slope) < NOISE * -r.mm) r.slope = 0;
+    return r;
+  }
+  function overTau(at, grid, bound = () => Infinity) {
+    const zero = at(0, null, true), points = [zero];
+    let best = zero.slope > 0 ? null : zero, before = zero;
+    for (const tau of grid) {
+      const p = at(tau, before, false);
+      if (before.slope > 0 && p.slope <= 0) {
+        const top = solve((t) => {
+          const r = at(t, before, true);
+          return [r.slope, (r.curve - r.t / t) / (2 * t), r];
+        }, before.tau, tau);
+        points.push(top);
+        if (!best || top.ll > best.ll + NOISE) best = top;
+      }
+      points.push(p);
+      before = p;
+      if (best && bound(tau) < best.ll - 20) break;
+    }
+    const rising = before.slope > 0 && !(best && before.ll <= best.ll + NOISE);
+    return { best: rising ? before : best, edge: rising && before.tau === TAU_MAX, points };
+  }
+  function area(study, se2) {
+    if (study.end) return Infinity;
+    let total = 0;
+    for (const side of [-1, 1])
+      for (let from = 0, width = se2, largest2 = 1; largest2 > 1e-18; from += width, width *= 1.5) {
+        largest2 = 0;
+        for (let q = 0; q < GL20_X.length; q++) {
+          study.at(study.home + side * (from + width * (1 + GL20_X[q]) / 2), out);
+          const f = Math.exp(out[0]);
+          total += f * GL20_W[q] * width / 2;
+          largest2 = Math.max(largest2, f);
+        }
+      }
+    return total / Math.sqrt(2 * Math.PI);
+  }
+  function searchRange(fits) {
+    const own = [0, 0, 0], ses = fits.map((f) => {
+      f.at(f.home, own);
+      return 1 / Math.sqrt(-own[2]);
+    });
+    const grid = [];
+    for (let tau = Math.max(1e-5, Math.min(0.05, 0.3 * Math.min(...ses))); tau < TAU_MAX; tau *= 1.5) grid.push(tau);
+    grid.push(TAU_MAX);
+    const areas = fits.map((f, i) => area(f, ses[i]));
+    return { ses, grid, bound: (tau) => sum(areas.map((a) => Math.log(Math.min(1, a / tau)))) };
+  }
+  function select(studies, type) {
+    const model = MODELS[type], none = { used: [], kLeftOut: 0 };
+    if (!model) return { error: `A GLMM is only available for OR, IRR, PLO and IR (got "${type}").`, ...none };
+    const valid = validStudies(studies);
+    if (valid.some((s) => model.counts.some((c) => !Number.isFinite(s[c])))) return { error: `A GLMM requires the raw counts (${model.counts.join(", ")}).`, ...none };
+    if (valid.some((s) => model.counts.some((c) => !Number.isInteger(s[c])))) return { error: `A GLMM requires whole numbers of events and people (${model.counts.join(", ")}).`, ...none };
+    const ids = new Map(valid.map((s) => [s, studyId(s)]));
+    const used = valid.filter((s) => likelihood(s, type)).sort((a, b) => ids.get(a) - ids.get(b));
+    return { used, kLeftOut: valid.length - used.length, key: `${type}::${used.map((s) => ids.get(s))}` };
+  }
+  var TAU_MAX, MAX_ITER, LOG_SQRT_2PI, NOISE, xlogx, stirling, FACTORIAL, logFactorial, excess, change, MODELS, _cache, _ids, studyId, likelihood, out;
+  var init_glmm_core = __esm({
+    "js/stats/glmm-core.js"() {
+      init_utils();
+      init_quadrature();
+      init_analysis();
+      TAU_MAX = 100;
+      MAX_ITER = 100;
+      LOG_SQRT_2PI = 0.5 * Math.log(2 * Math.PI);
+      NOISE = 1e-9;
+      xlogx = (x, n) => x > 0 ? x * Math.log(x / n) : 0;
+      stirling = (x) => (1 / 12 - (1 / 360 - (1 / 1260 - 1 / (1680 * x * x)) / (x * x)) / (x * x)) / x;
+      FACTORIAL = [0];
+      for (let x = 1; x < 16; x++) FACTORIAL.push(FACTORIAL[x - 1] + Math.log(x));
+      logFactorial = (x) => x < 16 ? FACTORIAL[x] : (x + 0.5) * Math.log(x) - x + LOG_SQRT_2PI + stirling(x);
+      excess = (x) => x < 16 ? logFactorial(x) - xlogx(x, 1) + x : 0.5 * Math.log(x) + LOG_SQRT_2PI + stirling(x);
+      change = (x, s) => x >= 16 && x + s >= 16 ? (x + s + 0.5) * Math.log1p(s / x) + stirling(x + s) - stirling(x) : logFactorial(x + s) - logFactorial(x) - (x > 0 ? s * Math.log(x) : 0) + s;
+      MODELS = {
+        OR: { counts: ["a", "b", "c", "d"], study: (s) => hypergeometric(s.a, s.a + s.b, s.c, s.c + s.d), infinite: "for example, no events in one of the groups in any study" },
+        IRR: { counts: ["x1", "x2"], study: (s) => binomial(s.x1, s.x1 + s.x2, Math.log(s.t1 / s.t2)), infinite: "no events in one of the groups in any study" },
+        PLO: { counts: ["x", "n"], study: (s) => binomial(s.x, s.n, 0), infinite: "no events in any study, or only events" },
+        IR: { counts: ["x"], study: (s) => poisson(s.x, s.t), infinite: "no events in any study" }
+      };
+      _cache = /* @__PURE__ */ new WeakMap();
+      _ids = 0;
+      studyId = (s) => memo(s, "id", () => ++_ids);
+      likelihood = (s, type) => memo(s, type, () => MODELS[type].study(s));
+      out = new Float64Array(3);
+    }
+  });
+
+  // js/stats/glmm-regression.js
+  function split(v, basis) {
+    const along = zeros(basis.length);
+    for (let twice = 0; twice < 2; twice++) basis.forEach((q, j) => {
+      const c = dot(q, v);
+      along[j] += c;
+      for (let i = 0; i < v.length; i++) v[i] -= c * q[i];
+    });
+    return along;
+  }
+  function spanOf(rows, tol) {
+    const basis = [];
+    let rests = rows.map((r) => r.slice());
+    while (rests.length) {
+      const sizes = rests.map((r) => Math.sqrt(dot(r, r))), most = Math.max(...sizes);
+      if (!(most > tol)) break;
+      const q = rests[sizes.indexOf(most)].map((x) => x / most);
+      basis.push(q);
+      rests.forEach((r) => split(r, basis));
+    }
+    return basis;
+  }
+  function uncorrelated(X2) {
+    const k = X2.length, p = X2[0].length, basis = [], R = [];
+    for (let j = 0; j < p; j++) {
+      const scale = Math.max(...X2.map((row) => Math.abs(row[j]))), v = X2.map((row) => row[j] / scale), whole = Math.sqrt(dot(v, v)), along = split(v, basis), size = Math.sqrt(dot(v, v));
+      if (!(size > 1e-7 * whole)) return null;
+      basis.push(v.map((x) => x / size));
+      R.push([...along, size].map((x) => x * scale / Math.sqrt(k)));
+    }
+    const back = Array.from({ length: p }, () => zeros(p));
+    for (let j = 0; j < p; j++) for (let i = j; i >= 0; i--) {
+      let s = i === j ? 1 : 0;
+      for (let l = i + 1; l <= j; l++) s -= R[l][i] * back[l][j];
+      back[i][j] = s / R[i][i];
+    }
+    return { Z: X2.map((_, i) => basis.map((q) => q[i] * Math.sqrt(k))), back };
+  }
+  function nearest(target, rows, tol) {
+    const y = zeros(rows.length);
+    let active = [];
+    const solveActive = () => {
+      const basis = [], R = active.map((i) => {
+        const v = rows[i].slice(), along2 = split(v, basis), size = Math.sqrt(dot(v, v));
+        basis.push(v.map((x) => x / size));
+        return [...along2, size];
+      });
+      const rest = target.slice(), along = split(rest, basis), s = zeros(active.length);
+      for (let i = s.length - 1; i >= 0; i--) {
+        s[i] = along[i];
+        for (let l = i + 1; l < s.length; l++) s[i] -= R[l][i] * s[l];
+        s[i] /= R[i][i];
+      }
+      return { s, rest, last: R[R.length - 1]?.[R.length - 1] };
+    };
+    for (let round2 = 0, rest = target.slice(), refused = /* @__PURE__ */ new Set(); round2 < 20 * (rows.length + 10); round2++) {
+      let enter = -1, most = tol;
+      rows.forEach((b, i) => {
+        const gain = dot(b, rest);
+        if (gain > most && !refused.has(i) && !active.includes(i)) {
+          enter = i;
+          most = gain;
+        }
+      });
+      if (enter < 0) return { y, rest };
+      active.push(enter);
+      let now = solveActive();
+      if (!(now.last > 1e-10 && now.s[active.length - 1] > 0)) {
+        active.pop();
+        refused.add(enter);
+        continue;
+      }
+      refused.clear();
+      while (now.s.some((v) => !(v > 0))) {
+        const part = Math.min(...now.s.map((v, i) => v > 0 ? 1 : y[active[i]] / (y[active[i]] - v)));
+        now.s.forEach((v, i) => {
+          const at = active[i];
+          y[at] = v > 0 || y[at] / (y[at] - v) > part ? y[at] + part * (v - y[at]) : 0;
+        });
+        active = active.filter((i) => y[i] > 0);
+        now = solveActive();
+      }
+      active.forEach((i, j) => {
+        y[i] = now.s[j];
+      });
+      rest = now.rest;
+    }
+    return null;
+  }
+  function separation({ Z, back }, X2, end) {
+    const p = back.length, unit = (v) => {
+      const size2 = Math.sqrt(dot(v, v));
+      return v.map((x) => x / size2);
+    };
+    const size = X2[0].map((_, j) => Math.sqrt(sum(X2.map((row) => row[j] ** 2)) / X2.length));
+    const tol = 1e-10 + 1e-14 * Math.max(...back.map((row, j) => size[j] * Math.sqrt(dot(row, row))));
+    const rows = Z.map((z, i) => unit(z).map((x) => end[i] < 0 ? -x : x)), inner = rows.filter((_, i) => !end[i]), outer = rows.filter((_, i) => end[i]);
+    const within = spanOf(inner, tol), B = outer.map((z) => {
+      const b = z.slice();
+      split(b, within);
+      return b;
+    });
+    const total = (weights) => zeros(p).map((_, j) => sum(B.map((b, i) => weights[i] * b[j])));
+    let fixed = B.map(() => true), direction = zeros(p);
+    while (fixed.includes(true)) {
+      const open = fixed.map(Number), found = nearest(total(open).map((x) => -x), B, 1e-15 * B.length);
+      if (!found) return { error: true };
+      const sums = total(found.y.map((y, i) => y + open[i]));
+      if (Math.sqrt(dot(sums, sums)) <= tol + 1e-14 * sum(found.y)) break;
+      const c = unit(found.rest.map((x) => -x)), gains = B.map((b) => dot(b, c)), next2 = fixed.map((f, i) => f && !(gains[i] > tol));
+      if (gains.some((g) => g < -tol) || next2.every((f, i) => f === fixed[i])) {
+        if (fixed.includes(false)) break;
+        else return { error: true };
+      }
+      fixed = next2;
+      direction = direction.map((x, j) => x + c[j]);
+    }
+    if (!fixed.includes(false)) return { infinite: [] };
+    const others = spanOf([...inner, ...outer.filter((_, i) => fixed[i])], tol), infinite = [];
+    back.forEach((row, j) => {
+      const free = unit(row);
+      split(free, others);
+      if (!(Math.sqrt(dot(free, free)) > tol)) return;
+      infinite.push(j);
+      if (Math.abs(dot(unit(row), direction)) > 1e-3 * Math.sqrt(dot(direction, direction))) return;
+      const room = Math.min(...B.map((b, i) => fixed[i] ? Infinity : dot(b, direction) / Math.abs(dot(b, free))));
+      direction = direction.map((x, i) => x + 0.37 * Math.min(room, 1e3) * free[i]);
+    });
+    if (!infinite.length) return { error: true };
+    return { infinite: infinite.length > 1 ? infinite.filter((j) => j > 0) : infinite, direction: back.map((row, j) => infinite.includes(j) ? dot(row, direction) : 0) };
+  }
+  function climb(at, start, Z, reach, tol) {
+    let r = at(start);
+    for (let i = 0, before = Infinity; i < MAX_ITER; i++) {
+      const L = cholFactor(r.info);
+      if (!L) return null;
+      let step = Array.from(cholSolveVec(L, r.grad));
+      const size = Math.sqrt(dot(step, r.grad));
+      if (size < tol || size < 1e-6 && size > before / 2) return { ...r, L };
+      if (!Number.isFinite(size)) return null;
+      before = size;
+      const most = largest(Z, step);
+      const limited = most > reach;
+      if (limited) step = step.map((x) => x * reach / most);
+      const rise = dot(step, r.grad);
+      let part = 1, next2;
+      for (let half = 0; ; half++) {
+        next2 = at(r.g.map((x, j) => x + part * step[j]));
+        const slope = dot(next2.grad, step);
+        if (next2.ll < NOISE && (size < 3e-5 || next2.ll >= r.ll - (slope >= 0 ? 1e-9 * Math.abs(r.ll) : 0))) break;
+        if (half === 60) return null;
+        const guess = rise / (rise - slope);
+        part *= guess > 0.1 && guess < 0.5 ? guess : guess <= 0.1 ? 0.1 : 0.5;
+      }
+      if (limited && part === 1) reach *= 2;
+      r = next2;
+    }
+    return null;
+  }
+  function addTo(r, z, first, second) {
+    for (let j = 0; j < z.length; j++) {
+      r.grad[j] += first * z[j];
+      for (let l = 0; l < z.length; l++) r.info[j][l] -= second * z[j] * z[l];
+    }
+  }
+  function evaluate(fits, Z, g, tau) {
+    const r = empty(g, { tau, t: 0, tt: 0, mm: 0, cross: zeros(g.length) });
+    fits.forEach((f, i) => {
+      const one = { ll: 0, m: 0, t: 0, mm: 0, mt: 0, tt: 0 };
+      addStudy(f, dot(Z[i], g), tau, one);
+      r.ll += one.ll;
+      r.t += one.t;
+      r.tt += one.tt;
+      r.mm += one.mm;
+      addTo(r, Z[i], one.m, one.mm);
+      for (let j = 0; j < g.length; j++) r.cross[j] += one.mt * Z[i][j];
+    });
+    return finish(r);
+  }
+  function farthest(Z, end) {
+    const at = (c) => {
+      const r = empty(c);
+      Z.forEach((z, i) => {
+        const u = end[i] * dot(z, c), upper = u >= 0 ? normalSF(u) : 0, log = u >= 0 ? Math.log1p(-upper) : Math.log(normalMills(-u) / Math.sqrt(2 * Math.PI)) - u * u / 2;
+        const d = u >= 0 ? Math.exp(-u * u / 2) / Math.sqrt(2 * Math.PI) / (1 - upper) : 1 / normalMills(-u);
+        r.ll += log;
+        addTo(r, z, end[i] * d, -d * (u + d));
+      });
+      return r;
+    };
+    return climb(at, zeros(Z[0].length), Z, 2, 1e-9)?.ll ?? NaN;
+  }
+  function maximise(fits, X2) {
+    const k = X2.length, p = X2[0].length, end = fits.map((f) => f.end);
+    if (k < p + 1) return { cause: "insufficient_k", error: "Insufficient studies for regression" };
+    const design = independent(X2);
+    if (!design) return { cause: "collinear", error: "Collinear moderators" };
+    const { Z, back } = design, separated = separation(design, X2, end);
+    if (separated.error) return { cause: "numerical", error: "The likelihood could not be maximised: whether a coefficient is infinite cannot be decided." };
+    if (separated.infinite.length) return { cause: "separated", ...separated };
+    const { ses, grid, bound } = searchRange(fits);
+    const start = wls(Z, fits.map((f) => f.home), ses.map((s) => 1 / s ** 2)).beta;
+    const failed = { cause: "numerical", error: "The likelihood could not be maximised: the numbers are too extreme." };
+    if (!start.every(Number.isFinite)) return failed;
+    let broken = false;
+    const search = overTau((tau, near, exact) => {
+      if (broken) return near;
+      const by = near && Math.min(tau - near.tau, (2 + 2 * tau) / largest(Z, near.turn)), from = near ? near.g.map((x, j) => x + near.turn[j] * by) : start;
+      const r = climb((g) => evaluate(fits, Z, g, tau), from, Z, 2 + 2 * tau, exact ? 1e-9 : 1e-4);
+      if (!r) {
+        broken = true;
+        return near ?? evaluate(fits, Z, from, tau);
+      }
+      r.turn = Array.from(cholSolveVec(r.L, r.cross));
+      r.curve = r.tt + dot(r.cross, r.turn);
+      return r;
+    }, grid, bound);
+    if (broken || !search.best || !Number.isFinite(search.best.ll)) return failed;
+    const limit = end.includes(0) ? -Infinity : farthest(Z, end);
+    if (Number.isNaN(limit)) return failed;
+    if (limit > search.best.ll + NOISE) Object.assign(search, { best: search.points[search.points.length - 1], edge: true });
+    const { best, points: [zero], edge } = search, isTop = best.tau === 0 || best.curve < 0;
+    const fixed = cholInverse(best.L), V = fixed.map((row, j) => row.map((v, l) => !isTop ? NaN : best.tau === 0 ? v : v - best.turn[j] * best.turn[l] / best.curve));
+    const half = back.map((row) => zeros(p).map((_, l) => sum(row.map((b, j) => b * V[j][l]))));
+    const vcov = back.map((_, i) => back.map((row, j) => dot(half[Math.min(i, j)], back[Math.max(i, j)])));
+    return {
+      beta: back.map((row) => dot(row, best.g)),
+      se: vcov.map((row, j) => Math.sqrt(row[j])),
+      vcov,
+      tau2: best.tau ** 2,
+      ll: best.ll + sum(fits.map((f) => f.saturated)),
+      QE: Math.max(0, -2 * zero.ll),
+      inside: { back, gamma: best.g, vcov: V },
+      convergence: { converged: !edge && isTop, iters: NaN, maxIters: NaN, reason: edge ? "tau_range" : isTop ? null : "no_se", source: "GLMM" }
+    };
+  }
+  function glmmRegression(used, type, X2, colNames) {
+    const k = used.length, p = colNames.length, none = zeros(p).fill(NaN);
+    const r = k ? remember(used, type, X2) : { cause: "insufficient_k", error: "Insufficient studies for regression" };
+    if (!r.cause) return { ...r, k, p, colNames };
+    const infinite = (r.infinite ?? []).map((j) => colNames[j]);
+    return {
+      error: r.error ?? `Infinite coefficients: ${infinite.join(", ")}`,
+      cause: r.cause,
+      infinite,
+      direction: r.direction ?? null,
+      beta: none,
+      se: none,
+      vcov: none.map(() => none),
+      tau2: NaN,
+      ll: NaN,
+      QE: NaN,
+      convergence: null,
+      k,
+      p,
+      colNames
+    };
+  }
+  function remember(used, type, X2) {
+    const fits = memo(used[0], "regression", () => /* @__PURE__ */ new Map()), key = `${type}::${used.map(studyId)}::${X2.map((row) => row.join()).join(";")}`;
+    const r = fits.get(key) ?? maximiseSorted(used, type, X2);
+    fits.delete(key);
+    fits.set(key, r);
+    if (fits.size > REMEMBERED) fits.delete(fits.keys().next().value);
+    return r;
+  }
+  function maximiseSorted(used, type, X2) {
+    const rows = used.map((s, i) => {
+      const f = likelihood(s, type);
+      return { f, x: X2[i], order: [...X2[i], ...MODELS[type].counts.map((c) => s[c]), f.home] };
+    });
+    rows.sort((a, b) => {
+      const j = a.order.findIndex((v, i) => v !== b.order[i]);
+      return j < 0 ? 0 : a.order[j] - b.order[j];
+    });
+    return maximise(rows.map((r) => r.f), rows.map((r) => r.x));
+  }
+  function testRows(back, cols) {
+    const basis = spanOf(cols.map((j) => {
+      const size = Math.sqrt(dot(back[j], back[j]));
+      return back[j].map((x) => x / size);
+    }), 1e-13);
+    return basis.length < cols.length ? null : basis;
+  }
+  function testable({ inside: { back, gamma, vcov } }, cols) {
+    const basis = testRows(back, cols);
+    if (!basis) return null;
+    const half = basis.map((b) => vcov.map((row) => dot(row, b)));
+    return { beta: basis.map((b) => dot(b, gamma)), vcov: half.map((h) => basis.map((b) => dot(h, b))) };
+  }
+  var dot, zeros, largest, empty, REMEMBERED, independent;
+  var init_glmm_regression = __esm({
+    "js/stats/glmm-regression.js"() {
+      init_utils();
+      init_linalg();
+      init_glmm_core();
+      dot = (a, b) => {
+        let s = 0;
+        for (let i = 0; i < a.length; i++) s += a[i] * b[i];
+        return s;
+      };
+      zeros = (n) => new Array(n).fill(0);
+      largest = (Z, step) => Math.max(...Z.map((z) => Math.abs(dot(z, step))));
+      empty = (g, more) => ({ g, ll: 0, grad: zeros(g.length), info: g.map(() => zeros(g.length)), ...more });
+      REMEMBERED = 40;
+      independent = (X2) => wls(X2, zeros(X2.length), X2.map(() => 1)).rankDeficient ? null : uncorrelated(X2);
+    }
+  });
+
   // js/stats/regression.js
   function subgroupAnalysis(studies, method = "REML", ciMethod = "normal", alpha = 0.05, type = null) {
     const valid = studies.filter((s) => s && isFinite(s.yi) && isFinite(s.vi) && s.group != null && s.group !== "");
@@ -4337,7 +4957,7 @@ var App = (() => {
     for (const { key, type, transform = "linear" } of moderators2) {
       const raw = studies.map((s) => modValue(s, key));
       if (type === "categorical") {
-        const levels = [...new Set(raw.filter((v) => v != null && v !== ""))].sort();
+        const levels = [...new Set(raw.filter((v) => !isBlank(v)))].sort();
         if (levels.length < 2) {
           modColMap[key] = [];
           continue;
@@ -4345,7 +4965,7 @@ var App = (() => {
         refLevels[key] = levels[0];
         modColMap[key] = [];
         for (const level of levels.slice(1)) {
-          columns.push(raw.map((v) => v == null || v === "" ? NaN : v === level ? 1 : 0));
+          columns.push(raw.map((v) => isBlank(v) ? NaN : v === level ? 1 : 0));
           colNames.push(`${key}:${level}`);
           modColMap[key].push(nextColIdx++);
         }
@@ -4407,14 +5027,33 @@ var App = (() => {
     }
     const p = columns.length;
     const X2 = Array.from({ length: k }, (_, i) => columns.map((col) => col[i]));
-    const validMask = X2.map((row) => row.every(isFinite));
-    return { X: X2, colNames, refLevels, modColMap, modKnots, modCentres, validMask, k, p };
+    return { X: X2, colNames, refLevels, modColMap, modKnots, modCentres, k, p };
   }
-  function dot(a, b) {
+  function completeDesign(studies, moderators2, interactions2 = []) {
+    const rows = studies.filter((s) => moderators2.every(({ key, type }) => {
+      const v = modValue(s, key);
+      return !isBlank(v) && (type === "categorical" || isFinite(+v));
+    }));
+    try {
+      return { rows, design: buildDesignMatrix(rows, moderators2, interactions2), noSpline: null, shortSplines: [] };
+    } catch (e) {
+      const design = buildDesignMatrix(rows, moderators2.map((m) => ({ ...m, transform: "linear" })), interactions2);
+      const shortSplines = moderators2.filter((m) => m.type !== "categorical" && m.transform?.startsWith("rcs")).map((m) => ({ name: m.key, knots: +m.transform.slice(3) })).filter(({ name, knots }) => {
+        try {
+          rcsKnots(rows.map((s) => +modValue(s, name)), knots);
+          return false;
+        } catch {
+          return true;
+        }
+      });
+      return { rows, design, noSpline: e.message, shortSplines };
+    }
+  }
+  function dot2(a, b) {
     return a.reduce((acc, v, i) => acc + v * b[i], 0);
   }
   function quadForm(A, x) {
-    return dot(x, A.map((row) => dot(row, x)));
+    return dot2(x, A.map((row) => dot2(row, x)));
   }
   function tau2_metaReg(yi2, vi, X2, method = "REML", tol = REML_TOL, maxIter = 100) {
     const k = vi.length, p = X2[0].length, df = k - p;
@@ -4423,7 +5062,7 @@ var App = (() => {
       const { beta, vcov, rankDeficient } = wlsCholesky(X2, yi2, w);
       if (rankDeficient) return null;
       return {
-        e: yi2.map((y, i) => y - dot(X2[i], beta)),
+        e: yi2.map((y, i) => y - dot2(X2[i], beta)),
         h: X2.map((xi, i) => w[i] * quadForm(vcov, xi)),
         W: w.reduce((s, v) => s + v, 0),
         vcov
@@ -4462,7 +5101,7 @@ var App = (() => {
         const fit2 = feFitFn();
         if (!fit2) return oneShot(0);
         const Q = fit2.e.reduce((s, e, i) => s + e * e / vi[i], 0);
-        const P = X2.map((xi, i) => X2.map((xj, j) => (i === j ? 1 / vi[i] : 0) - dot(xi, fit2.vcov.map((r) => dot(r, xj))) / (vi[i] * vi[j])));
+        const P = X2.map((xi, i) => X2.map((xj, j) => (i === j ? 1 / vi[i] : 0) - dot2(xi, fit2.vcov.map((r) => dot2(r, xj))) / (vi[i] * vi[j])));
         const eig = (tau2) => {
           const s = vi.map((v) => Math.sqrt(v + tau2));
           return symEigenvalues(P.map((r, i) => r.map((pij, j) => s[i] * pij * s[j]))).slice(0, df);
@@ -4473,162 +5112,127 @@ var App = (() => {
         return oneShot(tau2Core_DL(vi, feFitFn, df));
     }
   }
+  function coefficientTests(beta, se2, alpha, df) {
+    const crit = df === null ? normalQuantile(1 - alpha / 2) : tCritical(df, alpha);
+    const zval = beta.map((b, j) => b / se2[j]);
+    const pval = zval.map((z) => df === null ? 2 * (1 - normalCDF(Math.abs(z))) : 2 * tCDF(-Math.abs(z), df));
+    return { zval, pval, ci: beta.map((b, j) => [b - crit * se2[j], b + crit * se2[j]]), crit, dist: df === null ? "z" : "t" };
+  }
+  function permutationDesign(reg) {
+    const { Z, back } = independent(reg.Xf);
+    return { X: Z, modRows: reg.modTests.map((t) => t.colIdxs.length ? testRows(back, t.colIdxs) ?? [] : []) };
+  }
+  function waldTest(b, V, df, s2 = 1) {
+    const inv = matInverse(V);
+    if (inv === null) return [NaN, NaN];
+    const chi = b.reduce((acc, bi, r) => acc + bi * inv[r].reduce((iacc, v, c) => iacc + v * b[c], 0), 0);
+    if (df === null) return [chi, chiSquareP(chi, b.length)];
+    const F = chi / (s2 * b.length);
+    return [F, fTailP(F, b.length, df)];
+  }
+  function addLRTs(modTests, X2, logLikOf) {
+    const full = logLikOf(X2);
+    for (const mt of modTests) {
+      if (mt.QMdf === 0 || mt.colIdxs.length === 0 || !isFinite(full)) {
+        mt.lrt = NaN;
+        mt.lrtDf = 0;
+        mt.lrtP = NaN;
+        continue;
+      }
+      const dropSet = new Set(mt.colIdxs);
+      const lrtStat = 2 * (full - logLikOf(X2.map((row) => row.filter((_, c) => !dropSet.has(c)))));
+      mt.lrt = isFinite(lrtStat) ? Math.max(0, lrtStat) : NaN;
+      mt.lrtDf = mt.QMdf;
+      mt.lrtP = isFinite(mt.lrt) ? chiSquareP(mt.lrt, mt.lrtDf) : NaN;
+    }
+  }
+  function inflation(X2) {
+    const k = X2.length, p = X2[0].length, wOnes = Array(k).fill(1);
+    const vif = Array(p).fill(NaN);
+    for (let j = 1; j < p; j++) {
+      const yAux = X2.map((row) => row[j]);
+      const XAux = uncorrelated(X2.map((row) => row.filter((_, c) => c !== j)))?.Z;
+      if (!XAux) continue;
+      const { beta: betaAux, rankDeficient: rdAux } = wls(XAux, yAux, wOnes);
+      if (rdAux) continue;
+      const meanY = yAux.reduce((s, v) => s + v, 0) / k;
+      const ssTot = yAux.reduce((s, v) => s + (v - meanY) ** 2, 0);
+      if (ssTot < 1e-14) continue;
+      const ssRes = yAux.reduce((s, v, i) => {
+        const fit2 = XAux[i].reduce((acc, x, c) => acc + x * betaAux[c], 0);
+        return s + (v - fit2) ** 2;
+      }, 0);
+      const r2 = Math.max(0, 1 - ssRes / ssTot);
+      vif[j] = r2 < 1 ? 1 / (1 - r2) : Infinity;
+    }
+    return { vif, maxVIF: vif.slice(1).reduce((mx, v) => isFinite(v) && v > mx ? v : mx, 0) };
+  }
+  function typicalVariance(w, X2, vcov) {
+    const c = w.reduce((acc, wi, i) => acc + wi * (1 - wi * quadForm(vcov, X2[i])), 0);
+    return c > 0 ? (X2.length - X2[0].length) / c : NaN;
+  }
   function metaRegression(studies, moderators2 = [], method = "REML", ciMethod = "normal", opts = {}) {
+    if (method === "GLMM") return glmmMetaRegression(studies, moderators2, ciMethod, opts);
     const { alpha = 0.05, interactions: interactions2 = [] } = opts;
     const valid = validStudies(studies);
-    const k = valid.length;
-    const { X: X2, colNames, modColMap, modKnots, modCentres, validMask, p } = buildDesignMatrix(valid, moderators2, interactions2);
-    const rows = valid.filter((_, i) => validMask[i]);
-    const Xf = X2.filter((_, i) => validMask[i]);
+    const { rows, design, noSpline, shortSplines } = completeDesign(valid, moderators2, interactions2);
+    const { X: Xf, colNames, modColMap, modKnots, modCentres, p } = design;
     const kf = rows.length;
     const yi2 = rows.map((s) => s.yi);
     const vi = rows.map((s) => s.vi);
-    const empty = {
-      beta: Array(p).fill(NaN),
-      se: Array(p).fill(NaN),
-      zval: Array(p).fill(NaN),
-      pval: Array(p).fill(NaN),
-      ci: Array(p).fill([NaN, NaN]),
-      tau2: NaN,
-      QE: NaN,
-      QEdf: kf - p,
-      QEp: NaN,
-      QM: NaN,
-      QMdf: p - 1,
-      QMp: NaN,
-      modTests: [],
-      vif: Array(p).fill(NaN),
-      maxVIF: NaN,
-      I2: NaN,
-      colNames,
-      modColMap,
-      modKnots,
-      modCentres,
-      k: kf,
-      p,
-      rankDeficient: true,
-      rankDeficientCause: "collinear",
-      error: "Collinear moderators"
-    };
-    if (method === "GLMM") return { ...empty, rankDeficientCause: null, error: "Meta-regression is not available with a GLMM." };
-    if (kf < p + 1) return { ...empty, rankDeficientCause: "insufficient_k", error: "Insufficient studies for regression" };
-    const tau2Res = tau2_metaReg(yi2, vi, Xf, method);
+    if (noSpline) return { ...noRegression(design, kf, "few_values", noSpline), shortSplines };
+    if (kf < p + 1) return noRegression(design, kf, "insufficient_k", "Insufficient studies for regression");
+    const basis = independent(Xf);
+    if (!basis) return noRegression(design, kf, "collinear", "Collinear moderators");
+    const { Z, back } = basis;
+    const tau2Res = tau2_metaReg(yi2, vi, Z, method);
     const tau2 = tau2Res.tau2;
     const X0 = Xf.map(() => [1]);
     const tau2_0 = p > 1 ? tau2_metaReg(yi2, vi, X0, method).tau2 : tau2;
-    const R2 = p > 1 && tau2_0 > 0 ? Math.max(0, (tau2_0 - tau2) / tau2_0) : NaN;
+    const R2 = pseudoR2(tau2_0, tau2, p);
     const w = vi.map((v) => 1 / (v + tau2));
-    const { beta, vcov, rankDeficient } = wls(Xf, yi2, w);
-    if (rankDeficient) return { ...empty, rankDeficient: true };
+    const { beta: gamma, vcov: vcovZ, rankDeficient } = wls(Z, yi2, w);
+    if (rankDeficient) return noRegression(design, kf, "collinear", "Collinear moderators");
+    const { beta, vcov } = backToX(back, gamma, vcovZ);
     const w0 = vi.map((v) => 1 / v);
-    const { beta: betaFE, vcov: vcov0, rankDeficient: rd0 } = wls(Xf, yi2, w0);
+    const { beta: gammaFE, vcov: vcov0, rankDeficient: rd0 } = wls(Z, yi2, w0);
     const QE = !rd0 ? yi2.reduce((acc, y, i) => {
-      const e = y - dot(Xf[i], betaFE);
+      const e = y - dot2(Z[i], gammaFE);
       return acc + w0[i] * e * e;
     }, 0) : NaN;
     const QEdf = kf - p;
-    const QEp = QEdf > 0 && isFinite(QE) ? 1 - chiSquareCDF(QE, QEdf) : NaN;
-    let I2 = 0;
-    if (!rd0 && QEdf > 0) {
-      const c = w0.reduce((acc, wi, i) => acc + wi * (1 - wi * quadForm(vcov0, Xf[i])), 0);
-      if (c > 0) I2 = Math.max(0, tau2 / (tau2 + QEdf / c) * 100);
-    }
+    const QEp = QEdf > 0 && isFinite(QE) ? chiSquareP(QE, QEdf) : NaN;
+    const typical = rd0 ? NaN : typicalVariance(w0, Z, vcov0);
+    const I2 = Number.isNaN(typical) ? 0 : residualI2(tau2, typical);
     const useKH = ciMethod === "KH";
     const useT = useKH || ciMethod === "t";
     let s2 = 1;
     if (useKH) {
       const rssRE = yi2.reduce((acc, y, i) => {
-        const e = y - dot(Xf[i], beta);
+        const e = y - dot2(Z[i], gamma);
         return acc + w[i] * e * e;
       }, 0);
       s2 = rssRE / QEdf;
     }
-    let se2, crit, zval, pval, ci, dist;
-    if (useT) {
-      se2 = diagSE(vcov, s2);
-      crit = tCritical(QEdf, alpha);
-      dist = "t";
-      zval = beta.map((b, j) => b / se2[j]);
-      pval = zval.map((t) => 2 * tCDF(-Math.abs(t), QEdf));
-      ci = beta.map((b, j) => [b - crit * se2[j], b + crit * se2[j]]);
-    } else {
-      se2 = diagSE(vcov);
-      crit = normalQuantile(1 - alpha / 2);
-      dist = "z";
-      zval = beta.map((b, j) => b / se2[j]);
-      pval = zval.map((z) => 2 * (1 - normalCDF(Math.abs(z))));
-      ci = beta.map((b, j) => [b - crit * se2[j], b + crit * se2[j]]);
-    }
-    let QM = NaN, QMdf = p - 1, QMp = NaN;
-    if (p > 1) {
-      const idx = Array.from({ length: p - 1 }, (_, i) => i + 1);
-      const betaMod = idx.map((j) => beta[j]);
-      const vcovMod = idx.map((r) => idx.map((c) => vcov[r][c]));
-      const invMod = matInverse(vcovMod);
-      if (invMod !== null) {
-        const QMchi = betaMod.reduce((acc, bi, r) => acc + bi * invMod[r].reduce((iacc, v, c) => iacc + v * betaMod[c], 0), 0);
-        if (useT) {
-          QM = QMchi / (s2 * QMdf);
-          QMp = fTailP(QM, QMdf, QEdf);
-        } else {
-          QM = QMchi;
-          QMp = 1 - chiSquareCDF(QM, QMdf);
-        }
-      }
-    }
-    const _allTermKeys = [
-      ...moderators2.map((m) => m.key),
-      ...interactions2.map((ix) => ix.name)
-    ];
-    const modTests = _allTermKeys.map((key) => {
-      const colIdxs = modColMap[key] ?? [];
-      const df = colIdxs.length;
-      if (df === 0) return { name: key, colIdxs, QM: NaN, QMdf: 0, QMp: NaN };
-      const betaMod = colIdxs.map((j) => beta[j]);
-      const vcovMod = colIdxs.map((r) => colIdxs.map((c) => vcov[r][c]));
-      const invMod = matInverse(vcovMod);
-      if (invMod === null) return { name: key, colIdxs, QM: NaN, QMdf: df, QMp: NaN };
-      const QMchi = betaMod.reduce((acc, bi, r) => acc + bi * invMod[r].reduce((iacc, v, c) => iacc + v * betaMod[c], 0), 0);
-      let modQM, modQMp;
-      if (useT) {
-        modQM = QMchi / (s2 * df);
-        modQMp = fTailP(modQM, df, QEdf);
-      } else {
-        modQM = QMchi;
-        modQMp = 1 - chiSquareCDF(modQM, df);
-      }
-      return { name: key, colIdxs, QM: modQM, QMdf: df, QMp: modQMp };
-    });
-    const vif = Array(p).fill(NaN);
-    if (p > 1) {
-      const wOnes = Array(kf).fill(1);
-      for (let j = 1; j < p; j++) {
-        const yAux = Xf.map((row) => row[j]);
-        const XAux = Xf.map((row) => row.filter((_, c) => c !== j));
-        const { beta: betaAux, rankDeficient: rdAux } = wls(XAux, yAux, wOnes);
-        if (rdAux) continue;
-        const meanY = yAux.reduce((s, v) => s + v, 0) / kf;
-        const ssTot = yAux.reduce((s, v) => s + (v - meanY) ** 2, 0);
-        if (ssTot < 1e-14) continue;
-        const ssRes = yAux.reduce((s, v, i) => {
-          const fit2 = XAux[i].reduce((acc, x, c) => acc + x * betaAux[c], 0);
-          return s + (v - fit2) ** 2;
-        }, 0);
-        const r2 = Math.max(0, 1 - ssRes / ssTot);
-        vif[j] = r2 < 1 ? 1 / (1 - r2) : Infinity;
-      }
-    }
-    const maxVIF = vif.slice(1).reduce((mx, v) => isFinite(v) && v > mx ? v : mx, 0);
-    const fitted = Xf.map((xi) => dot(xi, beta));
+    const se2 = useT ? diagSE(vcov, s2) : diagSE(vcov), testDf = useT ? QEdf : null;
+    const { zval, pval, ci, crit, dist } = coefficientTests(beta, se2, alpha, testDf);
+    const wald = (idx) => {
+      const t = testable({ inside: { back, gamma, vcov: vcovZ } }, idx);
+      return t ? waldTest(t.beta, t.vcov, testDf, s2) : [NaN, NaN];
+    };
+    const QMdf = p - 1, [QM, QMp] = p > 1 ? wald(colNames.map((_, j) => j).slice(1)) : [NaN, NaN];
+    const modTests = termTests(moderators2, interactions2, modColMap, wald);
+    const { vif, maxVIF } = inflation(Xf);
+    const fitted = Z.map((z) => dot2(z, gamma));
     const eRE = yi2.map((y, i) => y - fitted[i]);
     const stdResiduals = eRE.map((ei, i) => {
-      const oneMinusH = 1 - w[i] * quadForm(vcov, Xf[i]);
+      const oneMinusH = 1 - w[i] * quadForm(vcovZ, Z[i]);
       return oneMinusH > 1e-10 ? ei / Math.sqrt((vi[i] + tau2) * oneMinusH) : NaN;
     });
     let robustSE, robustZ, robustP, robustCi, robustDf, robustC, robustError, allSingletons;
     if (rows.some((s) => s.cluster?.trim())) {
       const clusters = resolveClusterIds(rows);
-      const rob = robustWlsResult(Xf, w, yi2, beta, clusters, alpha);
+      const rob = robustWlsResult(Z, w, yi2, gamma, clusters, alpha, back);
       if (!rob.error) {
         robustSE = rob.robustSE;
         robustZ = rob.robustZ;
@@ -4660,42 +5264,25 @@ var App = (() => {
         return ll;
       };
       const _mlFit = (X_) => {
-        const t2_opt = Math.max(0, tau2_metaReg(yi2, vi, X_, "ML").tau2);
-        const ll_opt = _llAt(X_, t2_opt);
+        const Z_ = uncorrelated(X_)?.Z;
+        if (!Z_) return NaN;
+        const t2_opt = Math.max(0, tau2_metaReg(yi2, vi, Z_, "ML").tau2);
+        const ll_opt = _llAt(Z_, t2_opt);
         if (t2_opt === 0) return ll_opt;
-        const ll_bnd = _llAt(X_, 0);
+        const ll_bnd = _llAt(Z_, 0);
         return isFinite(ll_bnd) && ll_bnd > ll_opt ? ll_bnd : ll_opt;
       };
-      const LL_ML_full = _mlFit(Xf);
-      for (const mt of modTests) {
-        if (mt.QMdf === 0 || mt.colIdxs.length === 0 || !isFinite(LL_ML_full)) {
-          mt.lrt = NaN;
-          mt.lrtDf = 0;
-          mt.lrtP = NaN;
-          continue;
-        }
-        const dropSet = new Set(mt.colIdxs);
-        const Xr = Xf.map((row) => row.filter((_, c) => !dropSet.has(c)));
-        const ll_red = _mlFit(Xr);
-        const lrtStat = 2 * (LL_ML_full - ll_red);
-        mt.lrt = isFinite(lrtStat) ? Math.max(0, lrtStat) : NaN;
-        mt.lrtDf = mt.QMdf;
-        mt.lrtP = isFinite(mt.lrt) ? 1 - chiSquareCDF(mt.lrt, mt.lrtDf) : NaN;
-      }
+      addLRTs(modTests, Xf, _mlFit);
     }
-    const XtWX = Xf[0].map(
-      (_, r) => Xf[0].map((_2, c) => Xf.reduce((s, row, i) => s + w[i] * row[r] * row[c], 0))
+    const ZtWZ = Z[0].map(
+      (_, r) => Z[0].map((_2, c) => Z.reduce((s, row, i) => s + w[i] * row[r] * row[c], 0))
     );
-    const XtX = Xf[0].map(
-      (_, r) => Xf[0].map((_2, c) => Xf.reduce((s, row) => s + row[r] * row[c], 0))
-    );
-    const LL_REML = LL_ML + 0.5 * p * Math.log(2 * Math.PI) + 0.5 * logDet(XtX) - 0.5 * logDet(XtWX);
+    const LL_REML = LL_ML + 0.5 * p * Math.log(2 * Math.PI) + 0.5 * p * Math.log(kf) - 0.5 * logDet(ZtWZ);
     const isREML = method === "REML";
     const LL = isREML ? LL_REML : LL_ML;
     const npar = p + 1;
     const kBIC = isREML ? Math.max(kf - p, 1) : kf;
-    const AIC = -2 * LL + 2 * npar;
-    const BIC = -2 * LL + npar * Math.log(kBIC);
+    const { AIC, BIC } = informationCriteria(LL, npar, kBIC);
     return {
       beta,
       se: se2,
@@ -4767,9 +5354,102 @@ var App = (() => {
       }
     };
   }
+  function glmmMetaRegression(studies, moderators2, ciMethod, { alpha = 0.05, interactions: interactions2 = [], type = null }) {
+    const chosen = select(studies, type), withInfo = new Set(chosen.used);
+    const informative = validStudies(studies).filter((s) => chosen.error || withInfo.has(s));
+    const { rows, design, noSpline, shortSplines } = completeDesign(informative, moderators2, interactions2);
+    const { X: X2, colNames, modColMap, modKnots, modCentres, p } = design, k = rows.length;
+    const categorical = (key) => moderators2.some((m) => m.key === key && m.type === "categorical");
+    const colKinds = colNames.map(() => "intercept");
+    for (const { key, transform = "linear" } of moderators2)
+      for (const j of modColMap[key] ?? []) colKinds[j] = categorical(key) ? "category" : transform === "linear" ? "number" : "curve";
+    for (const { name, termA, termB } of interactions2)
+      for (const j of modColMap[name] ?? []) colKinds[j] = categorical(termA) && categorical(termB) ? "categories" : "interaction";
+    const ends = chosen.error ? [] : rows.map((s) => likelihood(s, type).end);
+    const oneEnd = ends.length && ends.every((end) => end === ends[0]) ? ends[0] : 0;
+    const about = { isGLMM: true, type, kLeftOut: chosen.kLeftOut, kMissing: informative.length - k, colKinds, shortSplines, oneEnd };
+    const none = (cause, error, infinite = []) => ({ ...noRegression(design, k, cause, error), infinite, convergence: null, ...about });
+    if (chosen.error) return none(null, chosen.error);
+    if (!["normal", "t", "PL"].includes(ciMethod)) return none(null, `This confidence interval method is not available with a GLMM (got "${ciMethod}").`);
+    if (noSpline && k > p) return none("few_values", noSpline);
+    const found = glmmRegression(rows, type, X2, colNames);
+    if (found.error) return none(found.cause, found.error, found.infinite);
+    const ok = found.convergence.converged, noNumbers = Array(p).fill(NaN);
+    const beta = ok ? found.beta.slice() : noNumbers, se2 = ok ? found.se.slice() : noNumbers.slice(), vcov = found.vcov.map((row) => ok ? row.slice() : noNumbers.slice());
+    const { tau2, ll: LL, QE } = ok ? found : { tau2: NaN, ll: NaN, QE: NaN };
+    const refit = (Xr) => {
+      const r = glmmRegression(rows, type, Xr, Xr[0].map(String));
+      return r.convergence?.converged ? r : void 0;
+    };
+    const tau2_0 = !ok ? NaN : p > 1 ? refit(X2.map(() => [1]))?.tau2 ?? NaN : tau2;
+    const QEdf = k - p, useT = ciMethod === "t", testDf = useT ? QEdf : null;
+    const { zval, pval, ci, crit, dist } = coefficientTests(beta, se2, alpha, testDf);
+    const wald = (idx) => {
+      const t = ok && testable(found, idx);
+      return t ? waldTest(t.beta, t.vcov, testDf) : [NaN, NaN];
+    };
+    const [QM, QMp] = p > 1 ? wald(colNames.map((_, j) => j).slice(1)) : [NaN, NaN];
+    const modTests = termTests(moderators2, interactions2, modColMap, wald);
+    addLRTs(modTests, X2, (Xr) => ok ? refit(Xr)?.ll ?? NaN : NaN);
+    const yi2 = rows.map((s) => s.yi), vi = rows.map((s) => s.vi), w = vi.map((v) => 1 / v);
+    const U = uncorrelated(uncorrelated(X2).Z.map((row, i) => row.map((x) => x * Math.sqrt(w[i]))))?.Z;
+    const typical = U ? typicalVariance(w, U.map((row, i) => row.map((x) => x / Math.sqrt(w[i]))), X2[0].map((_, r) => X2[0].map((_2, c) => r === c ? 1 / k : 0))) : NaN;
+    const fitted = X2.map((xi) => dot2(xi, beta)), npar = p + 1;
+    return {
+      beta,
+      se: se2,
+      zval,
+      pval,
+      ci,
+      vcov,
+      crit: ok ? crit : NaN,
+      s2: 1,
+      tau2,
+      tau2_0,
+      R2: pseudoR2(tau2_0, tau2, p),
+      QE,
+      QEdf,
+      QEp: isFinite(QE) ? chiSquareP(QE, QEdf) : NaN,
+      QM,
+      QMdf: p - 1,
+      QMp,
+      QMdist: useT ? "F" : "chi2",
+      test: useT ? "t" : "z",
+      modTests,
+      ...ok ? inflation(X2) : { vif: noNumbers.slice(), maxVIF: NaN },
+      I2: residualI2(tau2, typical),
+      colNames,
+      modColMap,
+      modKnots,
+      modCentres,
+      k,
+      p,
+      rankDeficient: false,
+      dist,
+      method: "GLMM",
+      fitted,
+      residuals: yi2.map((y, i) => y - fitted[i]),
+      stdResiduals: null,
+      labels: rows.map((s) => s.label || ""),
+      studiesUsed: rows,
+      Xf: X2,
+      yi: yi2,
+      vi,
+      LL,
+      LL_ML: LL,
+      LL_REML: NaN,
+      ...informationCriteria(LL, npar, k),
+      npar,
+      kBIC: k,
+      isClustered: false,
+      infinite: [],
+      convergence: { ...found.convergence },
+      ...about
+    };
+  }
   function testContrast(reg, L) {
     const { beta, vcov, crit, dist, QEdf, s2 = 1 } = reg;
-    const est = dot(L, beta);
+    const est = dot2(L, beta);
     const varEst = s2 * quadForm(vcov, L);
     const se2 = Math.sqrt(Math.max(0, varEst));
     const stat = se2 > 0 ? est / se2 : NaN;
@@ -4809,12 +5489,11 @@ var App = (() => {
     const locInteractions = opts.locInteractions ?? [];
     const valid = validStudies(studies);
     const k = valid.length;
-    const locDM = buildDesignMatrix(valid, locMods, locInteractions);
-    const scaleDM = buildDesignMatrix(valid, scaleMods);
-    const validMask = locDM.validMask.map((v, i) => v && scaleDM.validMask[i]);
-    const rows = valid.filter((_, i) => validMask[i]);
-    const Xloc = locDM.X.filter((_, i) => validMask[i]);
-    const Zscale = scaleDM.X.filter((_, i) => validMask[i]);
+    const complete = completeDesign(completeDesign(valid, scaleMods).rows, locMods, locInteractions), rows = complete.rows;
+    const { design: scaleDM, ...scaleSpline } = completeDesign(rows, scaleMods);
+    const locDM = complete.design, noSpline = complete.noSpline ?? scaleSpline.noSpline;
+    const Xloc = locDM.X;
+    const Zscale = scaleDM.X;
     const kf = rows.length;
     const yi2 = rows.map((s) => s.yi);
     const vi = rows.map((s) => s.vi);
@@ -4864,31 +5543,29 @@ var App = (() => {
       yi: yi2,
       vi
     };
+    if (noSpline) return { ...emptyResult, rankDeficientCause: "few_values", error: noSpline, shortSplines: [...complete.shortSplines, ...scaleSpline.shortSplines] };
     if (kf < p + q) return { ...emptyResult, rankDeficientCause: "insufficient_k" };
-    const zMean = Array(q).fill(0), zSD = Array(q).fill(1);
-    for (let j = 1; j < q; j++) {
-      const col = Zscale.map((z) => z[j]);
-      zMean[j] = col.reduce((s, v) => s + v, 0) / kf;
-      zSD[j] = Math.sqrt(col.reduce((s, v) => s + (v - zMean[j]) ** 2, 0) / (kf - 1));
-      if (!(zSD[j] > 0)) return {
-        ...emptyResult,
-        rankDeficientCause: "collinear",
-        // constant moderator
-        convergence: { converged: false, iters: 0, maxIters: 600, reason: "singular_hessian", source: "bfgs_locScale" }
-      };
-    }
-    const Zstd = Zscale.map((z) => z.map((v, j) => (v - zMean[j]) / zSD[j]));
-    const M = Array.from({ length: q }, (_, i) => Array.from({ length: q }, (_2, j) => i === j ? 1 / zSD[j] : i === 0 ? -zMean[j] / zSD[j] : 0));
+    const basis = independent(Xloc);
+    if (!basis) return { ...emptyResult, rankDeficientCause: "collinear" };
+    const { Z: Zloc, back } = basis;
+    const scaleBasis = independent(Zscale);
+    if (!scaleBasis) return {
+      ...emptyResult,
+      rankDeficientCause: "collinear",
+      // also a constant moderator
+      convergence: { converged: false, iters: 0, maxIters: 600, reason: "singular_hessian", source: "bfgs_locScale" }
+    };
+    const { Z: Zstd, back: M } = scaleBasis;
     function profileAt(gamma) {
-      const tau2_i2 = Zstd.map((z) => Math.max(MIN_VAR, Math.exp(dot(z, gamma))));
+      const tau2_i2 = Zstd.map((z) => Math.max(MIN_VAR, Math.exp(dot2(z, gamma))));
       const w2 = vi.map((v, i) => 1 / (v + tau2_i2[i]));
-      const { beta: beta2, rankDeficient } = wls(Xloc, yi2, w2);
+      const { beta: coef2, rankDeficient } = wls(Zloc, yi2, w2);
       if (rankDeficient) return null;
-      const resid2 = yi2.map((y, i) => y - dot(Xloc[i], beta2));
+      const resid2 = yi2.map((y, i) => y - dot2(Zloc[i], coef2));
       const LL2 = -0.5 * resid2.reduce((acc, e, i) => {
         return acc + Math.log(vi[i] + tau2_i2[i]) + e * e * w2[i];
       }, 0);
-      return { beta: beta2, tau2_i: tau2_i2, w: w2, resid: resid2, LL: LL2 };
+      return { coef: coef2, tau2_i: tau2_i2, w: w2, resid: resid2, LL: LL2 };
     }
     function negLL(gamma) {
       const res = profileAt(gamma);
@@ -4897,7 +5574,7 @@ var App = (() => {
     const best = (fits) => fits.reduce((a, b) => b.fval < a.fval ? b : a);
     const search = (fn, start) => bfgs(fn, start, { maxIter: 600, gtol: 1e-7 });
     const medVi = median(vi);
-    const tau2ML = tau2_metaReg(yi2, vi, Xloc, "ML").tau2;
+    const tau2ML = tau2_metaReg(yi2, vi, Zloc, "ML").tau2;
     const logTau2 = [tau2ML, medVi * 0.1, medVi].filter((t) => t > 0).map(Math.log);
     const null1 = (g) => negLL([g[0], ...Array(q - 1).fill(0)]);
     const opt0 = best(logTau2.map((g) => search(null1, [g])));
@@ -4906,19 +5583,19 @@ var App = (() => {
       starts.push(starts[0].map((g, i) => i === j ? s : g));
     const opt = best(starts.map((s) => search(negLL, s)));
     const gamma_std = opt.x;
-    const gamma_hat = M.map((row) => dot(row, gamma_std));
+    const gamma_hat = M.map((row) => dot2(row, gamma_std));
     const pr = profileAt(gamma_std);
     if (!pr) return emptyResult;
-    const { beta, tau2_i, w, resid, LL } = pr;
-    const { vcov: vcov_beta0, rankDeficient: rdBeta } = wls(Xloc, yi2, w);
+    const { coef, tau2_i, w, resid, LL } = pr;
+    const { vcov: vcov_coef0, rankDeficient: rdBeta } = wls(Zloc, yi2, w);
     if (rdBeta) return emptyResult;
     const useT = ciMethod === "t" || ciMethod === "KH";
     const s2 = ciMethod === "KH" ? resid.reduce((acc, e, i) => acc + w[i] * e * e, 0) / (kf - p) : 1;
-    const vcov_beta = vcov_beta0.map((row) => row.map((v) => v * s2));
+    const vcov_coef = vcov_coef0.map((row) => row.map((v) => v * s2)), { beta, vcov: vcov_beta } = backToX(back, coef, vcov_coef);
     const H_gamma = numericalHessian(negLL, gamma_std);
     const H_inv = cholFactor(H_gamma) === null ? null : matInverse(H_gamma);
     const vcov_gamma_raw = H_inv?.every((row, j) => row[j] < 100 ** 2) ? H_inv : null;
-    const vcov_gamma = vcov_gamma_raw ? M.map((r) => M.map((c) => r.reduce((acc, a, i) => acc + a * dot(vcov_gamma_raw[i], c), 0))) : Array.from({ length: q }, () => Array(q).fill(NaN));
+    const vcov_gamma = vcov_gamma_raw ? M.map((r) => M.map((c) => r.reduce((acc, a, i) => acc + a * dot2(vcov_gamma_raw[i], c), 0))) : Array.from({ length: q }, () => Array(q).fill(NaN));
     const rdGamma = vcov_gamma_raw === null;
     const df_beta = kf - p, df_gamma = kf - q;
     const critFor = (df) => useT ? tCritical(df, alpha) : normalQuantile(1 - alpha / 2);
@@ -4934,33 +5611,21 @@ var App = (() => {
     const pval_gamma = zval_gamma.map((z) => pFor(z, df_gamma));
     const ci_gamma = gamma_hat.map((g, j) => [g - crit_gamma * se_gamma[j], g + crit_gamma * se_gamma[j]]);
     const w0 = vi.map((v) => 1 / v);
-    const { beta: betaFE, rankDeficient: rdFE } = wls(Xloc, yi2, w0);
+    const { beta: coefFE, vcov: vcov_FE, rankDeficient: rdFE } = wls(Zloc, yi2, w0);
     const QE = !rdFE ? yi2.reduce((acc, y, i) => {
-      const e = y - dot(Xloc[i], betaFE);
+      const e = y - dot2(Zloc[i], coefFE);
       return acc + w0[i] * e * e;
     }, 0) : NaN;
     const QEdf = kf - p;
     const QEp = QEdf > 0 && isFinite(QE) ? 1 - chiSquareCDF(QE, QEdf) : NaN;
-    let QM_loc = NaN, QM_locDf = p - 1, QM_locP = NaN;
-    if (p > 1) {
-      const idx = Array.from({ length: p - 1 }, (_, i) => i + 1);
-      const bm = idx.map((j) => beta[j]);
-      const Vm = idx.map((r) => idx.map((c) => vcov_beta[r][c]));
-      const iVm = matInverse(Vm);
-      if (iVm) {
-        ({ stat: QM_loc, p: QM_locP } = waldFor(quadForm(iVm, bm), QM_locDf, df_beta));
-      }
-    }
-    let QM_scale = NaN, QM_scaleDf = q - 1, QM_scaleP = NaN;
-    if (q > 1 && !rdGamma) {
-      const idx = Array.from({ length: q - 1 }, (_, i) => i + 1);
-      const gm = idx.map((j) => gamma_hat[j]);
-      const Vgm = idx.map((r) => idx.map((c) => vcov_gamma[r][c]));
-      const iVgm = matInverse(Vgm);
-      if (iVgm) {
-        ({ stat: QM_scale, p: QM_scaleP } = waldFor(quadForm(iVgm, gm), QM_scaleDf, df_gamma));
-      }
-    }
+    const waldOf = (inside, cols, df2) => {
+      const t = testable({ inside }, cols), inv = t && matInverse(t.vcov);
+      return inv ? waldFor(quadForm(inv, t.beta), cols.length, df2) : { stat: NaN, p: NaN };
+    };
+    const waldLoc = (cols) => waldOf({ back, gamma: coef, vcov: vcov_coef }, cols, df_beta);
+    const QM_locDf = p - 1, { stat: QM_loc, p: QM_locP } = p > 1 ? waldLoc(Array.from({ length: p - 1 }, (_, i) => i + 1)) : { stat: NaN, p: NaN };
+    const waldScale = (cols) => waldOf({ back: M, gamma: gamma_std, vcov: vcov_gamma_raw }, cols, df_gamma);
+    const QM_scaleDf = q - 1, { stat: QM_scale, p: QM_scaleP } = q > 1 && !rdGamma ? waldScale(Array.from({ length: q - 1 }, (_, i) => i + 1)) : { stat: NaN, p: NaN };
     let LRchi2 = NaN, LRdf = q - 1, LRp = NaN, LL0 = NaN;
     if (q > 1) {
       LL0 = -opt0.fval;
@@ -4968,9 +5633,8 @@ var App = (() => {
       LRp = LRchi2 > 0 ? 1 - chiSquareCDF(LRchi2, LRdf) : 1;
     }
     const tau2_mean = tau2_i.reduce((s, t) => s + t, 0) / kf;
-    const { vcov: vcov_FE } = !rdFE ? wls(Xloc, yi2, w0) : { vcov: null };
-    const I2 = !rdFE && QEdf > 0 && vcov_FE ? (() => {
-      const c = w0.reduce((acc, wi, i) => acc + wi * (1 - wi * quadForm(vcov_FE, Xloc[i])), 0);
+    const I2 = !rdFE && QEdf > 0 ? (() => {
+      const c = w0.reduce((acc, wi, i) => acc + wi * (1 - wi * quadForm(vcov_FE, Zloc[i])), 0);
       if (c <= 0) return 0;
       return Math.max(0, tau2_mean / (tau2_mean + QEdf / c) * 100);
     })() : 0;
@@ -4982,25 +5646,17 @@ var App = (() => {
       const colIdxs = locDM.modColMap[key] ?? [];
       const df = colIdxs.length;
       if (df === 0) return { name: key, colIdxs, QM: NaN, QMdf: 0, QMp: NaN };
-      const bm = colIdxs.map((j) => beta[j]);
-      const Vm = colIdxs.map((r) => colIdxs.map((c) => vcov_beta[r][c]));
-      const iVm = matInverse(Vm);
-      if (!iVm) return { name: key, QM: NaN, QMdf: df, QMp: NaN };
-      const { stat, p: pv } = waldFor(quadForm(iVm, bm), df, df_beta);
+      const { stat, p: pv } = waldLoc(colIdxs);
       return { name: key, colIdxs, QM: stat, QMdf: df, QMp: pv };
     });
     const scaleModTests = scaleMods.map(({ key }) => {
       const colIdxs = scaleDM.modColMap[key] ?? [];
       const df = colIdxs.length;
       if (df === 0 || rdGamma) return { name: key, colIdxs, QM: NaN, QMdf: 0, QMp: NaN };
-      const gm = colIdxs.map((j) => gamma_hat[j]);
-      const Vgm = colIdxs.map((r) => colIdxs.map((c) => vcov_gamma[r][c]));
-      const iVgm = matInverse(Vgm);
-      if (!iVgm) return { name: key, colIdxs, QM: NaN, QMdf: df, QMp: NaN };
-      const { stat, p: pv } = waldFor(quadForm(iVgm, gm), df, df_gamma);
+      const { stat, p: pv } = waldScale(colIdxs);
       return { name: key, colIdxs, QM: stat, QMdf: df, QMp: pv };
     });
-    const fitted = rows.map((_, i) => dot(Xloc[i], beta));
+    const fitted = rows.map((_, i) => dot2(Zloc[i], coef));
     const residuals = yi2.map((y, i) => y - fitted[i]);
     return {
       beta,
@@ -5097,8 +5753,8 @@ var App = (() => {
     const Q0 = matInverse(B0);
     if (Q0 === null) return { error: "Design matrix is singular (collinear moderators?)." };
     const beta0 = Q0.map((row) => row.reduce((acc, v, j) => acc + v * bVec0[j], 0));
-    const dot2 = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
-    const mvMul = (M, v) => M.map((row) => dot2(row, v));
+    const dot3 = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
+    const mvMul = (M, v) => M.map((row) => dot3(row, v));
     for (const ci2 of clData) {
       ci2.qSX = mvMul(Q0, ci2.SX);
       ci2.qsumX = mvMul(Q0, ci2.sumX);
@@ -5114,7 +5770,7 @@ var App = (() => {
       let sumE = 0;
       for (const s of ci2.clStudies) {
         const xj = xVec(s);
-        const ej = s.yi - dot2(xj, beta0);
+        const ej = s.yi - dot3(xj, beta0);
         Qe += ej * ej / s.vi;
         sumE += ej;
       }
@@ -5127,10 +5783,10 @@ var App = (() => {
       sumKsq += ci2.ki * ci2.ki;
       sumV += ci2.SVi;
       sumW += ci2.SWi;
-      trQJX += dot2(ci2.sumX, ci2.qsumX);
-      trQWJWX += dot2(ci2.SX, ci2.qSX);
-      trQWJX += dot2(ci2.sumX, ci2.qSX);
-      trQWJJX += ci2.ki * dot2(ci2.sumX, ci2.qSX);
+      trQJX += dot3(ci2.sumX, ci2.qsumX);
+      trQWJWX += dot3(ci2.SX, ci2.qSX);
+      trQWJX += dot3(ci2.sumX, ci2.qSX);
+      trQWJJX += ci2.ki * dot3(ci2.sumX, ci2.qSX);
       let sxGsx = 0;
       for (let r = 0; r < p; r++) for (let c = 0; c < p; c++) sxGsx += ci2.SX[r] * G[r][c] * ci2.SX[c];
       trQJX_QWJWX += sxGsx;
@@ -5140,7 +5796,7 @@ var App = (() => {
         const wj2 = 1 / (s.vi * s.vi);
         const xj = xVec(s);
         const qxj = mvMul(Q0, xj);
-        const xqx = dot2(xj, qxj);
+        const xqx = dot3(xj, qxj);
         let xGx = 0;
         for (let r = 0; r < p; r++) for (let c = 0; c < p; c++) xGx += xj[r] * G[r][c] * xj[c];
         trQWWX += wj2 * xqx;
@@ -5181,7 +5837,7 @@ var App = (() => {
       for (const s of ci2.clStudies) {
         const wr = 1 / (s.vi + theta);
         const xj = xVec(s);
-        const erj = s.yi - dot2(xj, betaR);
+        const erj = s.yi - dot3(xj, betaR);
         for (let r = 0; r < p; r++) gi[r] += wr * xj[r] * erj;
       }
       for (let r = 0; r < p; r++) for (let c = 0; c < p; c++) Meat[r][c] += gi[r] * gi[c];
@@ -5429,7 +6085,7 @@ var App = (() => {
       }
     };
   }
-  var POLY_CENTRE_SDS;
+  var POLY_CENTRE_SDS, isBlank, chiSquareP, backToX, termTests, residualI2, pseudoR2, informationCriteria, noRegression;
   var init_regression = __esm({
     "js/stats/regression.js"() {
       init_analysis();
@@ -5438,7 +6094,49 @@ var App = (() => {
       init_utils();
       init_constants();
       init_selection();
+      init_glmm_core();
+      init_glmm_regression();
       POLY_CENTRE_SDS = 50;
+      isBlank = (v) => v == null || v === "";
+      chiSquareP = (Q, df) => 1 - chiSquareCDF(Q, df);
+      backToX = (back, gamma, vcov) => ({ beta: back.map((row) => dot2(row, gamma)), vcov: back.map((r) => {
+        const half = vcov.map((v) => dot2(v, r));
+        return back.map((c) => dot2(c, half));
+      }) });
+      termTests = (moderators2, interactions2, modColMap, wald) => [...moderators2.map((m) => m.key), ...interactions2.map((ix) => ix.name)].map((name) => {
+        const colIdxs = modColMap[name] ?? [], [QM, QMp] = colIdxs.length ? wald(colIdxs) : [NaN, NaN];
+        return { name, colIdxs, QM, QMdf: colIdxs.length, QMp };
+      });
+      residualI2 = (tau2, typical) => Math.max(0, tau2 / (tau2 + typical) * 100);
+      pseudoR2 = (tau2_0, tau2, p) => p > 1 && tau2_0 > 0 ? Math.max(0, (tau2_0 - tau2) / tau2_0) : NaN;
+      informationCriteria = (LL, npar, k) => ({ AIC: -2 * LL + 2 * npar, BIC: -2 * LL + npar * Math.log(k) });
+      noRegression = ({ colNames, modColMap, modKnots, modCentres, p }, k, cause, error) => ({
+        beta: Array(p).fill(NaN),
+        se: Array(p).fill(NaN),
+        zval: Array(p).fill(NaN),
+        pval: Array(p).fill(NaN),
+        ci: Array(p).fill([NaN, NaN]),
+        tau2: NaN,
+        QE: NaN,
+        QEdf: k - p,
+        QEp: NaN,
+        QM: NaN,
+        QMdf: p - 1,
+        QMp: NaN,
+        modTests: [],
+        vif: Array(p).fill(NaN),
+        maxVIF: NaN,
+        I2: NaN,
+        colNames,
+        modColMap,
+        modKnots,
+        modCentres,
+        k,
+        p,
+        rankDeficient: true,
+        rankDeficientCause: cause,
+        error
+      });
     }
   });
 
@@ -5666,13 +6364,11 @@ var App = (() => {
       Vmat: block.matrix,
       Xrows: block.rows.map((r) => _xrow(outcomeIdx.get(r._oid), r))
     }));
-    const XtX = Array.from({ length: q_total }, () => new Array(q_total).fill(0));
-    for (const { Xrows } of studyData)
-      for (const xr of Xrows)
-        for (let c1 = 0; c1 < q_total; c1++)
-          for (let c2 = 0; c2 < q_total; c2++)
-            XtX[c1][c2] += xr[c1] * xr[c2];
-    const logDetXtX = logDet(XtX);
+    const basis = uncorrelated(studyData.flatMap((s) => s.Xrows.map((xr) => Array.from(xr))));
+    if (!basis) return mvErr("The moderators are collinear: a column of the design matrix depends on the others");
+    const { Z: zRows, back } = basis;
+    let used = 0;
+    for (const s of studyData) s.Xrows = s.Xrows.map(() => zRows[used++]);
     const tau2_0 = _initTau2(studyData, P);
     const meanV = studyData.reduce((s, { Vmat }) => s + Vmat.reduce((a, row, j) => a + row[j], 0), 0) / n;
     function negLogLik(theta) {
@@ -5762,8 +6458,10 @@ var App = (() => {
     }
     const XOXinv = matInverse(XOX);
     if (XOXinv === null) return mvErr("Singular information matrix X'\u03A9\u207B\xB9X at converged parameters");
-    const beta = XOXinv.map((row) => row.reduce((s, v, j) => s + v * XOy[j], 0));
-    const se2 = diagSE(XOXinv);
+    const times = (row, v) => row.reduce((s, x, j) => s + x * v[j], 0);
+    const gamma = XOXinv.map((row) => times(row, XOy));
+    const beta = back.map((row) => times(row, gamma));
+    const se2 = back.map((row) => Math.sqrt(Math.max(0, times(row, XOXinv.map((v) => times(v, row))))));
     const df_residual = n - q_total;
     const z = beta.map((b, j) => se2[j] > 0 ? b / se2[j] : NaN);
     let crit, ci, pval, dist;
@@ -5785,10 +6483,11 @@ var App = (() => {
       crossTerm += XOy[j] * s;
     }
     const first = q_total > P ? P : 0;
-    const bTest = beta.slice(first);
-    const covInv = matInverse(XOXinv.slice(first).map((row) => row.slice(first)));
+    const tested = testable({ inside: { back, gamma, vcov: XOXinv } }, beta.map((_, j) => j).slice(first));
+    const bTest = tested ? tested.beta : [];
+    const covInv = tested && matInverse(tested.vcov);
     const QM = covInv ? Math.max(0, bTest.reduce((s, bi, i) => s + bi * bTest.reduce((t, bj, j) => t + covInv[i][j] * bj, 0), 0)) : NaN;
-    const df_QM = bTest.length;
+    const df_QM = q_total - first;
     const pQM = isFinite(QM) ? 1 - chiSquareCDF(QM, df_QM) : NaN;
     const Fstat = df_QM > 0 ? QM / df_QM : NaN;
     const pF = ciMethod === "t" && df_residual > 0 && isFinite(Fstat) ? fTailP(Fstat, df_QM, df_residual) : NaN;
@@ -5856,7 +6555,7 @@ var App = (() => {
     let logL = -0.5 * (n * Math.log(2 * Math.PI) + logDetSum + residOmega);
     if (method === "REML") {
       logL -= 0.5 * logDet(XOX);
-      logL += q_total / 2 * Math.log(2 * Math.PI) + 0.5 * logDetXtX;
+      logL += q_total / 2 * Math.log(2 * Math.PI) + q_total / 2 * Math.log(n);
     }
     const nPairs = P * (P - 1) / 2;
     const nKnown = struct === "UN" ? pairs.size : Math.min(1, pairs.size);
@@ -5929,6 +6628,7 @@ var App = (() => {
       init_utils();
       init_linalg();
       init_selection();
+      init_glmm_regression();
       csRhoMin = (P) => -1 / (P - 1);
     }
   });
@@ -6157,220 +6857,15 @@ var App = (() => {
   });
 
   // js/stats/glmm.js
-  function binomial(x, n, offset) {
-    if (n === 0) return null;
-    const end = x === 0 ? -1 : x === n ? 1 : 0, top = xlogx(x, n) + xlogx(n - x, n);
-    return {
-      end,
-      home: (end ? end * Math.log(n) : Math.log(x / (n - x))) - offset,
-      at(theta, out2) {
-        const e = theta + offset, p = 1 / (1 + Math.exp(-e)), q = 1 / (1 + Math.exp(e));
-        const small = Math.log1p(Math.exp(-Math.abs(e)));
-        out2[0] = -(x > 0 ? x * (Math.max(-e, 0) + small) : 0) - (x < n ? (n - x) * (Math.max(e, 0) + small) : 0) - top;
-        out2[1] = x * q - (n - x) * p;
-        out2[2] = -n * p * q;
-      }
-    };
-  }
-  function poisson(x, t) {
-    const home = Math.log(Math.max(x, 1) / t);
-    return {
-      end: x === 0 ? -1 : 0,
-      home,
-      at(theta, out2) {
-        const m = t * Math.exp(theta);
-        out2[0] = x > 0 ? x * (theta - home - Math.expm1(theta - home)) : -m;
-        out2[1] = x - m;
-        out2[2] = -m;
-      }
-    };
-  }
-  function hypergeometric(a, n1, c, n2) {
-    const t = a + c, lo = Math.max(0, t - n2), hi = Math.min(t, n1);
-    if (lo === hi) return null;
-    const step = (j) => (n1 - j) * (t - j) / ((j + 1) * (n2 - t + j + 1));
-    const log0 = (x) => x > 0 ? Math.log(x) : 0;
-    const logRatio = (i, j, theta) => {
-      const s = j - i, x = n2 - t + i;
-      return s * (log0(n1 - i) + log0(t - i) - log0(i) - log0(x) + theta) - change(i, s) - change(n1 - i, -s) - change(t - i, -s) - change(x, s);
-    };
-    const known = hi - lo < 1e4 ? new Float64Array(hi - lo + 1).fill(NaN) : null;
-    const logW = (j) => {
-      if (!known) return logRatio(a, j, 0);
-      if (Number.isNaN(known[j - lo])) known[j - lo] = logRatio(a, j, 0);
-      return known[j - lo];
-    };
-    let top = 0;
-    const at = (theta, out3) => {
-      const u = Math.exp(Math.min(theta, 0)), v = Math.exp(-Math.max(theta, 0));
-      const A = u - v, B = (n1 + t + 2) * u + (n2 - t) * v, C = (n1 + 1) * (t + 1) * u, root = Math.sqrt(Math.max(0, B * B - 4 * A * C));
-      const m = Math.min(hi, Math.max(lo, Math.floor(B > 0 ? 2 * C / (B + root) : (B - root) / (2 * A))));
-      const odds = Math.exp(theta), inverse = Math.exp(-theta);
-      let S = 1, S1 = 0, S2 = 0;
-      const variance = 1 / (1 / (m + 1) + 1 / (n1 - m + 1) + 1 / (t - m + 1) + 1 / (n2 - t + m + 1)), h = Math.floor(Math.sqrt(variance) / 2);
-      if (h >= 30) {
-        for (const d of [h, -h]) for (let s = d; ; s += d) {
-          const r = Math.exp(logRatio(m, m + s, theta));
-          if (r < 1e-18) break;
-          S += r;
-          S1 += r * s;
-          S2 += r * s * s;
-        }
-        S *= h;
-        S1 *= h;
-        S2 *= h;
-      } else {
-        for (let j = m, r = 1; j < hi; ) {
-          r *= step(j) * odds;
-          j++;
-          if (r < 1e-18 * S) break;
-          S += r;
-          S1 += r * (j - m);
-          S2 += r * (j - m) ** 2;
-        }
-        for (let j = m, r = 1; j > lo; ) {
-          j--;
-          r *= inverse / step(j);
-          if (r < 1e-18 * S) break;
-          S += r;
-          S1 += r * (j - m);
-          S2 += r * (j - m) ** 2;
-        }
-      }
-      const mean2 = S1 / S;
-      out3[0] = -(logW(m) + (m - a) * theta + Math.log(S)) - top;
-      out3[1] = a - m - mean2;
-      out3[2] = -(S2 / S - mean2 * mean2);
-    };
-    if (a === lo) return { end: -1, home: -Math.log(step(lo)), at };
-    if (a === hi) return { end: 1, home: -Math.log(step(hi - 1)), at };
-    const out2 = [0, 0, 0];
-    let home = Math.log((a + 0.5) * (n2 - c + 0.5) / ((n1 - a + 0.5) * (c + 0.5))), below = -Infinity, above = Infinity;
-    for (let i = 0; i < MAX_ITER; i++) {
-      at(home, out2);
-      if (out2[1] > 0) below = home;
-      else above = home;
-      const step2 = Math.max(-2, Math.min(2, -out2[1] / out2[2])), next2 = home + step2;
-      if (Math.abs(step2) < 1e-9) break;
-      home = next2 > below && next2 < above ? next2 : (below + above) / 2;
-    }
-    at(home, out2);
-    top = out2[0];
-    return { end: 0, home, at };
-  }
-  function memo(owner, key, make) {
-    let m = _cache.get(owner);
-    if (!m) _cache.set(owner, m = /* @__PURE__ */ new Map());
-    if (!m.has(key)) m.set(key, make());
-    return m.get(key);
-  }
-  function addStudy(study, mu, tau, total) {
-    const { at, home } = study;
-    at(mu, out);
-    if (tau === 0) {
-      total.ll += out[0];
-      total.m += out[1];
-      total.mm += out[2];
-      total.tt += out[2] + out[1] * out[1];
-      return;
-    }
-    const zHome = (home - mu) / tau, slope = tau * out[1];
-    at(home, out);
-    const info = -out[2] * tau * tau, zEnd = tau * out[1];
-    let lo = slope < 0 ? Math.max(slope, Math.min(zHome, zEnd)) : 0, hi = slope < 0 ? 0 : Math.min(slope, Math.max(zHome, zEnd));
-    let z0 = Math.min(hi, Math.max(lo, (zHome * info + zEnd) / (1 + info))), width = 1;
-    for (let i = 0; i < MAX_ITER; i++) {
-      at(mu + tau * z0, out);
-      const g = tau * out[1] - z0, h = tau * tau * out[2] - 1;
-      width = 1 / Math.sqrt(-h);
-      if (g > 0) lo = z0;
-      else hi = z0;
-      if (Math.abs(g / h) < 1e-5 * width) break;
-      const next2 = z0 - g / h;
-      z0 = next2 > lo && next2 < hi ? next2 : (lo + hi) / 2;
-    }
-    at(mu + tau * z0, out);
-    const peak = out[0] - z0 * z0 / 2;
-    let S = 0, l1 = 0, z1 = 0, l2 = 0, z2 = 0, zz2 = 0, l11 = 0, z11 = 0, zz11 = 0, last = 1;
-    let u1 = 0, u2 = 0, u3 = 0, u4 = 0;
-    const node = (z, w) => {
-      at(mu + tau * z, out);
-      const f = Math.exp(out[0] - z * z / 2 - peak), p = w * f;
-      last = f;
-      if (!(p > 0)) return;
-      const d = out[1], dd = out[2];
-      S += p;
-      l1 += p * d;
-      z1 += p * z * d;
-      l2 += p * dd;
-      z2 += p * z * dd;
-      zz2 += p * z * z * dd;
-      l11 += p * d * d;
-      z11 += p * z * d * d;
-      zz11 += p * z * z * d * d;
-      const u = z - z0, uu = u * u;
-      u1 += p * u;
-      u2 += p * uu;
-      u3 += p * uu * u;
-      u4 += p * uu * uu;
-    };
-    if (tau <= 1 || tau * width <= 0.3) {
-      const scale = Math.SQRT2 * width;
-      for (let q = 0; q < GH30_X.length; q++) node(z0 + scale * GH30_X[q], scale * GH30_W[q] * Math.exp(GH30_X[q] ** 2));
-    } else {
-      const breaks = [];
-      for (const [centre, first] of [[z0, 4 * width], [zHome, 5 / tau]]) {
-        breaks.push(centre);
-        for (let d = first, w = first; d < 100; w *= 2, d += w) breaks.push(centre - d, centre + d);
-      }
-      breaks.sort((x, y) => x - y);
-      for (const side of [-1, 1]) {
-        const ends = breaks.filter((x) => side * (x - z0) > 0);
-        if (side < 0) ends.reverse();
-        last = 1;
-        for (let i = 0, from = z0; i < ends.length && last > 1e-18; i++) {
-          const parts = Math.ceil(Math.abs(ends[i] - from) / 5), half = Math.abs(ends[i] - from) / parts / 2;
-          for (let part = 0; part < parts && last > 1e-18; part++) {
-            const middle = from + side * half * (2 * part + 1);
-            for (let q = 0; q < GL20_X.length; q++) node(middle + side * half * GL20_X[q], half * GL20_W[q]);
-          }
-          from = ends[i];
-        }
-      }
-    }
-    total.ll += peak + Math.log(S) - LOG_SQRT_2PI;
-    if (width * width < 0.5) {
-      u1 /= S;
-      u2 /= S;
-      u3 /= S;
-      u4 /= S;
-      const mean2 = z0 + u1, v = u2 - u1 * u1, c = u3 - u1 * u2, square = mean2 * mean2 + v, tt = tau * tau;
-      total.m += mean2 / tau;
-      total.t += (square - 1) / tau;
-      total.mm += (v - 1) / tt;
-      total.mt += (2 * z0 * v + c - 2 * mean2) / tt;
-      total.tt += (4 * z0 * z0 * v + 4 * z0 * c + u4 - u2 * u2 - 3 * square + 1) / tt;
-      return;
-    }
-    l1 /= S;
-    z1 /= S;
-    total.m += l1;
-    total.t += z1;
-    total.mm += (l2 + l11) / S - l1 * l1;
-    total.mt += (z2 + z11) / S - l1 * z1;
-    total.tt += (zz2 + zz11) / S - z1 * z1;
-  }
-  function evaluate(fits, mu, tau) {
+  function evaluate2(fits, mu, tau) {
     const r = { mu, tau, ll: 0, m: 0, t: 0, mm: 0, mt: 0, tt: 0 };
     for (const f of fits) addStudy(f, mu, tau, r);
-    r.slope = tau > 0 ? r.t / (2 * tau) : r.tt / 2;
-    if (tau === 0 && Math.abs(r.slope) < NOISE * -r.mm) r.slope = 0;
-    return r;
+    return finish(r);
   }
   function bestMu(fits, tau, start, tol = 1e-9) {
     let mu = start, lo = -Infinity, hi = Infinity, r;
     for (let i = 0; i < MAX_ITER; i++) {
-      r = evaluate(fits, mu, tau);
+      r = evaluate2(fits, mu, tau);
       if (r.m > 0) lo = mu;
       else hi = mu;
       const most = 2 + 2 * tau, step = Math.max(-most, Math.min(most, -r.m / r.mm));
@@ -6380,91 +6875,22 @@ var App = (() => {
     r.curve = r.tt - r.mt * r.mt / r.mm;
     return r;
   }
-  function solve(f, a, b) {
-    let x = (a + b) / 2, r;
-    for (let i = 0; i < MAX_ITER; i++) {
-      const [value, derivative, result] = f(x);
-      r = result;
-      if (value > 0) a = x;
-      else b = x;
-      const next2 = x - value / derivative, small = 1e-9 * Math.max(Math.abs(x), 1e-6);
-      if (Math.abs(next2 - x) <= small || Math.abs(b - a) <= small) break;
-      x = next2 > Math.min(a, b) && next2 < Math.max(a, b) ? next2 : (a + b) / 2;
-    }
-    return r;
-  }
-  function overTau(at, grid, bound = () => Infinity) {
-    const zero = at(0, null, true), points = [zero];
-    let best = zero.slope > 0 ? null : zero, before = zero;
-    for (const tau of grid) {
-      const p = at(tau, before, false);
-      if (before.slope > 0 && p.slope <= 0) {
-        const top = solve((t) => {
-          const r = at(t, before, true);
-          return [r.slope, (r.curve - r.t / t) / (2 * t), r];
-        }, before.tau, tau);
-        points.push(top);
-        if (!best || top.ll > best.ll + NOISE) best = top;
-      }
-      points.push(p);
-      before = p;
-      if (best && bound(tau) < best.ll - 20) break;
-    }
-    const rising = before.slope > 0 && !(best && before.ll <= best.ll + NOISE);
-    return { best: rising ? before : best, edge: rising && before.tau === TAU_MAX, points };
-  }
-  function area(study, se2) {
-    if (study.end) return Infinity;
-    let total = 0;
-    for (const side of [-1, 1])
-      for (let from = 0, width = se2, largest = 1; largest > 1e-18; from += width, width *= 1.5) {
-        largest = 0;
-        for (let q = 0; q < GL20_X.length; q++) {
-          study.at(study.home + side * (from + width * (1 + GL20_X[q]) / 2), out);
-          const f = Math.exp(out[0]);
-          total += f * GL20_W[q] * width / 2;
-          largest = Math.max(largest, f);
-        }
-      }
-    return total / Math.sqrt(2 * Math.PI);
-  }
-  function select(studies, type) {
-    const model = MODELS[type], none = { used: [], kLeftOut: 0 };
-    if (!model) return { error: `A GLMM is only available for OR, IRR, PLO and IR (got "${type}").`, ...none };
-    const valid = validStudies(studies);
-    if (valid.some((s) => model.counts.some((c) => !Number.isFinite(s[c])))) return { error: `A GLMM requires the raw counts (${model.counts.join(", ")}).`, ...none };
-    if (valid.some((s) => model.counts.some((c) => !Number.isInteger(s[c])))) return { error: `A GLMM requires whole numbers of events and people (${model.counts.join(", ")}).`, ...none };
-    const ids = new Map(valid.map((s) => [s, studyId(s)]));
-    const used = valid.filter((s) => likelihood(s, type)).sort((a, b) => ids.get(a) - ids.get(b));
-    return { used, kLeftOut: valid.length - used.length, key: `${type}::${used.map((s) => ids.get(s))}` };
-  }
   function fit({ error, used, key }, type) {
     if (error) return { error };
     if (used.length < 2) return { error: "A GLMM requires at least 2 studies with information about the effect." };
-    return memo(used[0], key, () => maximise(used, type));
+    return memo(used[0], key, () => maximise2(used, type));
   }
-  function maximise(used, type) {
+  function maximise2(used, type) {
     const fits = used.map((s) => likelihood(s, type)), k = fits.length;
     if (fits[0].end && fits.every((f) => f.end === fits[0].end)) return { error: `The estimate is infinite (${MODELS[type].infinite}).` };
-    const own = [0, 0, 0], ses = fits.map((f) => {
-      f.at(f.home, own);
-      return 1 / Math.sqrt(-own[2]);
-    });
-    const grid = [];
-    for (let tau = Math.max(1e-5, Math.min(0.05, 0.3 * Math.min(...ses))); tau < TAU_MAX; tau *= 1.5) grid.push(tau);
-    grid.push(TAU_MAX);
+    const { ses, grid, bound } = searchRange(fits);
     const start = sum(fits.map((f, i) => f.home / ses[i] ** 2)) / sum(ses.map((s) => 1 / s ** 2));
-    const areas = fits.map((f, i) => area(f, ses[i]));
-    const search = overTau(
-      (tau, near, exact) => bestMu(fits, tau, near ? near.mu - near.mt / near.mm * (tau - near.tau) : start, exact ? 1e-9 : 1e-4),
-      grid,
-      (tau) => sum(areas.map((a) => Math.log(Math.min(1, a / tau))))
-    );
+    const search = overTau((tau, near, exact) => bestMu(fits, tau, near ? near.mu - near.mt / near.mm * (tau - near.tau) : start, exact ? 1e-9 : 1e-4), grid, bound);
     if (!search.best || ![search.best.mu, search.best.ll, search.best.mm].every(Number.isFinite)) return { error: "The likelihood could not be maximised: the numbers are too extreme." };
     const high = fits.filter((f) => f.end > 0).length, low = k - high;
-    const farthest = (side) => fits.some((f) => !f.end) ? -Infinity : side * (high - low) > 0 ? xlogx(high, k) + xlogx(low, k) : k * Math.log(0.5);
-    if (Math.max(farthest(-1), farthest(1)) > search.best.ll + NOISE) Object.assign(search, { best: search.points[search.points.length - 1], edge: true });
-    return { fits, farthest, ...search, zero: search.points[0] };
+    const farthest2 = (side) => fits.some((f) => !f.end) ? -Infinity : side * (high - low) > 0 ? xlogx(high, k) + xlogx(low, k) : k * Math.log(0.5);
+    if (Math.max(farthest2(-1), farthest2(1)) > search.best.ll + NOISE) Object.assign(search, { best: search.points[search.points.length - 1], edge: true });
+    return { fits, farthest: farthest2, ...search, zero: search.points[0] };
   }
   function profileTau22(f, cut) {
     const points = f.points.slice().sort((a, b) => a.tau - b.tau);
@@ -6481,7 +6907,7 @@ var App = (() => {
     const from = points[Math.max(0, points.findIndex((p) => p.ll >= cut) - 1)].tau, to = (points[points.findLastIndex((p) => p.ll >= cut) + 1] ?? points[points.length - 1]).tau;
     const grid = points.map((p) => p.tau).filter((tau) => tau > 0 && tau >= from && tau <= to);
     const at = (mu) => overTau((tau) => {
-      const r = evaluate(f.fits, mu, tau);
+      const r = evaluate2(f.fits, mu, tau);
       r.curve = r.tt;
       return r;
     }, grid);
@@ -6561,36 +6987,15 @@ var App = (() => {
   }
   function glmmLogLik(studies, type, mu, tau2) {
     const f = fit(select(studies, type), type);
-    return f.error ? NaN : evaluate(f.fits, mu, Math.sqrt(tau2)).ll;
+    return f.error ? NaN : evaluate2(f.fits, mu, Math.sqrt(tau2)).ll;
   }
-  var TAU_MAX, MAX_ITER, LOG_SQRT_2PI, NOISE, xlogx, stirling, FACTORIAL, logFactorial, change, MODELS, _cache, _ids, studyId, likelihood, out, noEstimate;
+  var noEstimate;
   var init_glmm = __esm({
     "js/stats/glmm.js"() {
       init_utils();
       init_constants();
-      init_quadrature();
+      init_glmm_core();
       init_analysis();
-      TAU_MAX = 100;
-      MAX_ITER = 100;
-      LOG_SQRT_2PI = 0.5 * Math.log(2 * Math.PI);
-      NOISE = 1e-9;
-      xlogx = (x, n) => x > 0 ? x * Math.log(x / n) : 0;
-      stirling = (x) => (1 / 12 - (1 / 360 - (1 / 1260 - 1 / (1680 * x * x)) / (x * x)) / (x * x)) / x;
-      FACTORIAL = [0];
-      for (let x = 1; x < 16; x++) FACTORIAL.push(FACTORIAL[x - 1] + Math.log(x));
-      logFactorial = (x) => x < 16 ? FACTORIAL[x] : (x + 0.5) * Math.log(x) - x + LOG_SQRT_2PI + stirling(x);
-      change = (x, s) => x >= 16 && x + s >= 16 ? (x + s + 0.5) * Math.log1p(s / x) + stirling(x + s) - stirling(x) : logFactorial(x + s) - logFactorial(x) - (x > 0 ? s * Math.log(x) : 0) + s;
-      MODELS = {
-        OR: { counts: ["a", "b", "c", "d"], study: (s) => hypergeometric(s.a, s.a + s.b, s.c, s.c + s.d), infinite: "for example, no events in one of the groups in any study" },
-        IRR: { counts: ["x1", "x2"], study: (s) => binomial(s.x1, s.x1 + s.x2, Math.log(s.t1 / s.t2)), infinite: "no events in one of the groups in any study" },
-        PLO: { counts: ["x", "n"], study: (s) => binomial(s.x, s.n, 0), infinite: "no events in any study, or only events" },
-        IR: { counts: ["x"], study: (s) => poisson(s.x, s.t), infinite: "no events in any study" }
-      };
-      _cache = /* @__PURE__ */ new WeakMap();
-      _ids = 0;
-      studyId = (s) => memo(s, "id", () => ++_ids);
-      likelihood = (s, type) => memo(s, type, () => MODELS[type].study(s));
-      out = new Float64Array(3);
       noEstimate = (error, type, n) => ({
         error,
         FE: NaN,
@@ -7556,12 +7961,17 @@ var App = (() => {
     const SE_rob = Array.from({ length: p }, (_, j) => Math.sqrt(Math.max(0, V_rob[j][j])));
     return { V_rob, SE_rob, df: C - p, C, B, allSingletons };
   }
-  function robustWlsResult(X2, w, y, beta, clusterIds, alpha = 0.05) {
+  function robustWlsResult(X2, w, y, beta, clusterIds, alpha = 0.05, back = null) {
     const k = y.length;
     const residuals = y.map((yi2, i) => yi2 - X2[i].reduce((acc, xij, j) => acc + xij * beta[j], 0));
     const rob = sandwichVar(X2, w, residuals, clusterIds);
     if (rob.error) return { error: rob.error };
     const crit = tCritical(rob.df, alpha);
+    if (back) {
+      const times = (row, v) => row.reduce((s, x, j) => s + x * v[j], 0);
+      beta = back.map((row) => times(row, beta));
+      rob.SE_rob = back.map((row) => Math.sqrt(Math.max(0, times(row, rob.V_rob.map((v) => times(row, v))))));
+    }
     const robustSE = rob.SE_rob;
     const robustZ = beta.map((b, j) => b / robustSE[j]);
     const robustP = robustZ.map((t) => 2 * tCDF(-Math.abs(t), rob.df));
@@ -8236,10 +8646,10 @@ var App = (() => {
     const itersNote = isFinite(convergence.iters) && isFinite(convergence.maxIters) ? ` (${convergence.iters}/${convergence.maxIters} iters)` : "";
     return { severity: "warn", text: `Optimizer did not converge${itersNote} [${src}]` };
   }
-  function clusterProblem(m, studies) {
+  function clusterProblem(m, studies, what = "pooled result") {
     if (!anyCluster(studies)) return null;
     if (m.isMH || m.isPeto) return { severity: "info", text: "Cluster-robust SE is not available for M-H/Peto methods." };
-    if (m.isGLMM) return { severity: "info", text: "The pooled result does not use the clusters: a GLMM has no cluster-robust SE." };
+    if (m.isGLMM) return { severity: "info", text: `The ${what} does not use the clusters: a GLMM has no cluster-robust SE.` };
     return m.robustError ? { severity: "warn", text: `Cluster-robust SE: ${m.robustError}` } : null;
   }
   function summaryData(args) {
@@ -8481,8 +8891,8 @@ var App = (() => {
     );
     const sides = sel.sides === 2 ? "two-sided" : `one-sided, ${sel.direction === -1 ? "negative" : "positive"} effects favoured`;
     const mode = !isMLE ? `Sensitivity analysis with fixed weights: ${selLabel}` : fn ? `Estimated ${fn.name} weight function` : "Estimated weights (MLE)";
-    const empty = isMLE && !fn ? sel.nPerInterval.map((n, j) => n === 0 ? j + 1 : 0).filter(Boolean) : [];
-    const emptyNote = empty.length === 0 ? "" : ` Interval${empty.length > 1 ? "s" : ""} ${empty.join(", ")} contain${empty.length > 1 ? "" : "s"} no studies, so the weight is fixed at 1.`;
+    const empty2 = isMLE && !fn ? sel.nPerInterval.map((n, j) => n === 0 ? j + 1 : 0).filter(Boolean) : [];
+    const emptyNote = empty2.length === 0 ? "" : ` Interval${empty2.length > 1 ? "s" : ""} ${empty2.join(", ")} contain${empty2.length > 1 ? "" : "s"} no studies, so the weight is fixed at 1.`;
     return {
       title: fn ? fn.title : "Step-Function Selection Model",
       metaLine: `${mode}  \xB7  p-values: ${sides}  \xB7  k = ${sel.k}`,
@@ -8601,10 +9011,58 @@ var App = (() => {
     const subtitle = hasWeights ? "Study-Level Effect Sizes and Weights" : "Study-Level Effect Sizes";
     return { subtitle, headers, rows, pooledRow, note, showFEcol, filled, seLabel };
   }
+  function regressionBubbleNote(reg) {
+    if (!reg?.isGLMM) return "";
+    if (reg.modTests.length < 2) return `Line and band = the GLMM meta-regression and its confidence interval. ${GLMM_MARKER_NOTE}`;
+    const crossed = reg.colKinds.some((kind) => kind === "categories" || kind === "interaction");
+    return "The points are partial residuals: the residual of each study plus the effect of this moderator. Line = the effect of this moderator in the GLMM, placed at the mean of the residuals" + (crossed ? ". Interactions are not included in the points and the line, and there is no band." : "; band = its confidence interval with the other moderators at their plain mean.") + ` ${GLMM_MARKER_NOTE}`;
+  }
+  function separatedText(reg) {
+    const { type, infinite, colNames, colKinds, modColMap, oneEnd } = reg, at = infinite.map((name) => colNames.indexOf(name));
+    const several = Object.values(modColMap).filter((cols) => cols.some((j) => at.includes(j) && !["categories", "interaction"].includes(colKinds[j]))).length > 1;
+    const kinds = at.map((j) => colKinds[j]), who = kinds.includes("intercept") ? "the intercept" : listed(infinite);
+    if (oneEnd) return `No finite estimate for ${who}: ${ALL_AT_AN_END[type][oneEnd]}.`;
+    const lead = `No finite estimate for ${who}: the further ${infinite.length > 1 ? "these coefficients move from 0 together" : "this coefficient moves from 0"}, with the others adjusted, the fit to the numbers of events never gets worse. `;
+    const combinations = kinds.includes("categories"), interaction = combinations || kinds.includes("interaction");
+    if (kinds.every((kind) => kind === "categories"))
+      return lead + `This happens, for example, when ${EMPTY_COMBINATION[type]}. Leave out the interaction, or combine categories.`;
+    if (kinds.every((kind) => kind === "categories" || kind === "interaction"))
+      return lead + "The studies limit the moderators themselves, but not their interaction. Leave out the interaction.";
+    if (several)
+      return lead + (kinds.includes("category") ? "Combining categories, or leaving out " : "Leaving out ") + (interaction ? "the interaction or " : "") + `one of these moderators${kinds.includes("category") ? "," : ""} can be enough, but not always.`;
+    if (kinds.includes("category"))
+      return lead + `This happens, for example, when all studies of a category${combinations ? ", or of a combination of categories," : ""} ${ALL_LACK[type]}. ${interaction ? "Leaving out the interaction can be enough; otherwise combine categories" : "Combine categories"}, or leave the moderator out. If that category is the reference category, the coefficients of all the other categories are named.`;
+    if (interaction) return lead + "Leaving out the interaction can be enough; otherwise leave the moderator out.";
+    return lead + (kinds.includes("curve") ? "A linear term can be enough; otherwise leave the moderator out." : "Leave the moderator out.");
+  }
+  function regressionProblem(reg) {
+    const warn = (text) => ({ severity: "warn", text });
+    if (reg?.rankDeficientCause === "exception") return warn(reg.error);
+    if (reg?.rankDeficientCause === "few_values") return warn([...new Set(reg.shortSplines.map(splineText))].join(" "));
+    if (!reg?.isGLMM) return null;
+    if (!reg.rankDeficient) {
+      if (reg.convergence?.converged !== false) return null;
+      const why = { ...GLMM_PROBLEM, no_se: "the standard errors could not be calculated." }[reg.convergence.reason];
+      return warn(`The generalized linear mixed model did not converge: ${why} There is no regression result.`);
+    }
+    const { k, p } = reg;
+    switch (reg.rankDeficientCause) {
+      case "insufficient_k":
+        return warn(`Too few studies for the meta-regression: ${k} can be used, and ` + (reg.shortSplines.length ? "it needs more studies than it has coefficients." : `${p} ${p === 1 ? "coefficient needs" : "coefficients need"} at least ${p + 1}.`));
+      case "collinear":
+        return warn(collinearText(reg));
+      case "separated":
+        return warn(separatedText(reg));
+      default:
+        return warn(reg.error);
+    }
+  }
   function regressionData(args) {
     const { reg, ciMethod, ciLevel = "95", adjPs = null, mccLabel = "" } = args;
-    const method = args.ivMethod ?? args.method;
+    const problem = regressionProblem(reg);
+    if (problem) return { problem, studyNote: regressionStudyNote(reg) };
     if (!reg || reg.rankDeficient || !reg.colNames) return null;
+    const method = poolingLabel(reg, args.method);
     const widthCiLabel = ciLevel + "% CI";
     const ciLabel = REG_CI_LABEL[reg.test];
     const statLabel = reg.dist === "t" ? `<em>t</em>(${reg.QEdf})` : "<em>z</em>";
@@ -8638,13 +9096,13 @@ var App = (() => {
     });
     const R2str = reg.p > 1 && isFinite(reg.R2) ? ` <em>R</em>\xB2 = ${fmt(reg.R2 * 100)}%.` : "";
     const clusterNote = hasRobust ? ` Cluster-robust SE (CR1): C = ${reg.clustersUsed} cluster${reg.clustersUsed === 1 ? "" : "s"}${reg.allSingletons ? "; all singletons (HC-robust)" : ""}.` : "";
-    const coefNote = `\u03B2 = unstandardised regression coefficient. SE = standard error. CI = confidence interval. <em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${fmtP_APA(reg.QEp)}.` + (reg.p > 1 ? ` <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> ${fmtP_APA(reg.QMp)}.` : "") + R2str + clusterNote + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres)) + sentence(inverseVarianceNote(args));
+    const coefNote = `\u03B2 = unstandardised regression coefficient. SE = standard error. CI = confidence interval. <em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${fmtP_APA(reg.QEp)}.` + (reg.p > 1 ? ` <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> ${fmtP_APA(reg.QMp)}.` : "") + R2str + clusterNote + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres)) + (reg.isGLMM ? sentence(regressionModelNote(reg)) + sentence(regressionStudyNote(reg)) + sentence(clusterProblem(reg, args.studies, "regression")?.text) : "");
     const metaLine = `k\u202F=\u202F${reg.k}  \xB7  ${method}  \xB7  ${ciLabel}  \xB7  \u03C4\xB2\u202F=\u202F${fmt(reg.tau2)}  \xB7  I\xB2\u202F=\u202F${fmt(reg.I2)}%`;
     const metaExtra = (reg.p > 1 && isFinite(reg.R2) ? ` \xB7 R\xB2 = ${fmt(reg.R2 * 100)}%` : "") + (isFinite(reg.AIC) ? ` \xB7 AIC = ${fmt(reg.AIC)} \xB7 BIC = ${fmt(reg.BIC)} \xB7 LL = ${fmt(reg.LL)}` + (ciMethod === "KH" && isFinite(reg.s2) ? ` \xB7 KH s\xB2 = ${fmt(reg.s2)}` : "") : "");
     let modTests = null;
     if (reg.modTests && reg.modTests.length > 1) {
       const modQlabel = reg.QMdist === "F" ? "<em>F</em>" : "\u03C7\xB2";
-      const hasLRT = reg.modTests.some((mt) => isFinite(mt.lrt));
+      const hasLRT = hasRegressionLrt(reg);
       const hasAdj = Array.isArray(adjPs) && adjPs.length === reg.modTests.length;
       const modHeaders = [
         "Moderator",
@@ -8664,7 +9122,7 @@ var App = (() => {
         ...hasLRT ? [isFinite(mt.lrtP) ? fmtP_APA(mt.lrtP) : "NA"] : [],
         ...hasAdj ? [fmtP_APA(adjPs[mi])] : []
       ]);
-      const lrtNote = hasLRT ? "LRT = Likelihood Ratio Test; uses ML estimation internally regardless of \u03C4\xB2 method." : "";
+      const lrtNote = !hasLRT ? "" : reg.isGLMM ? regressionLrtNote(reg) : "LRT = Likelihood Ratio Test; uses ML estimation internally regardless of \u03C4\xB2 method.";
       const adjNote = hasAdj ? ` ${mccLabel} correction applied across ${reg.modTests.length} moderator tests.` : "";
       modTests = {
         headers: modHeaders,
@@ -8681,6 +9139,8 @@ var App = (() => {
     };
   }
   function locationScaleData(ls, ciLevel = "95", note = "") {
+    const problem = regressionProblem(ls);
+    if (problem) return { problem };
     if (!ls || ls.rankDeficient) return null;
     const widthCiLabel = ciLevel + "% CI";
     const tau2min = ls.tau2_i ? Math.min(...ls.tau2_i) : NaN;
@@ -8729,14 +9189,15 @@ var App = (() => {
     return { metaLine, locCoef: { headers: locHeaders, rows: locRows, note: locNote }, scaleCoef: { headers: scaleHeaders, rows: scaleRows, note: scaleNote }, fitted, convergence: convergenceBadge(ls.convergence) };
   }
   function regressionFittedData(reg) {
-    if (!reg || !reg.labels || !reg.fitted) return null;
-    const headers = ["Study", "<em>y</em>\u1D62", "<em>\u0177</em>\u1D62", "<em>e</em>\u1D62", "Std. <em>e</em>\u1D62"];
+    if (!reg || !reg.labels || !reg.fitted || regressionProblem(reg)) return null;
+    const std = !reg.isGLMM;
+    const headers = ["Study", "<em>y</em>\u1D62", "<em>\u0177</em>\u1D62", "<em>e</em>\u1D62", ...std ? ["Std. <em>e</em>\u1D62"] : []];
     const rows = reg.labels.map((lbl, i) => {
-      const sr = reg.stdResiduals[i];
+      const sr = std ? reg.stdResiduals[i] : NaN;
       const flag = isFinite(sr) && Math.abs(sr) > Z_95;
-      return { cells: [lbl || String(i + 1), fmt(reg.yi[i]), fmt(reg.fitted[i]), fmt(reg.residuals[i]), fmt(sr)], flag };
+      return { cells: [lbl || String(i + 1), fmt(reg.yi[i]), fmt(reg.fitted[i]), fmt(reg.residuals[i]), ...std ? [fmt(sr)] : []], flag };
     });
-    const note = "Std. <em>e</em>\u1D62 = standardized residual. |Std. <em>e</em>\u1D62| > 1.96 may indicate outliers.";
+    const note = std ? "Std. <em>e</em>\u1D62 = standardized residual. |Std. <em>e</em>\u1D62| > 1.96 may indicate outliers." : REG_GLMM_FITTED_NOTE;
     return { headers, rows, note };
   }
   function permPval(dist, observed) {
@@ -9042,7 +9503,7 @@ var App = (() => {
     });
     return { title: "Individual study effect sizes", headers, rows: dataRows };
   }
-  var MISSING_R_NOTE, BAYES_CLUSTER_NOTE, GLMM_MODEL, GLMM_PROBLEM, poolingLabel, noResult, pooledK, leftOutNote, GLMM_NOTE, GLMM_STUDY_NOTE, GLMM_WEIGHT_NOTE, GLMM_MARKER_NOTE, NO_ESTIMATE_NOTE, arrowNote, inverseVarianceNote, withNote, glmmTableNote, glmmForestNote, glmmLooNote, GLMM_ESTIMATOR_NOTE, pubBiasIvNote, anyCluster, subgroupNotes, orchardNote, sdScaleNote, sentence, centredNote, trimFillText, CUMULATIVE_ORDER, cumulativeNote, SEL_WEIGHT_FN, influenceFlags, influenceThresholds, REG_CI_LABEL, TAU_LABELS, sensFv;
+  var MISSING_R_NOTE, BAYES_CLUSTER_NOTE, GLMM_MODEL, GLMM_PROBLEM, poolingLabel, noResult, pooledK, leftOutNote, GLMM_COUNTS_NOTE, GLMM_NOTE, GLMM_STUDY_NOTE, GLMM_WEIGHT_NOTE, GLMM_MARKER_NOTE, NO_ESTIMATE_NOTE, arrowNote, inverseVarianceNote, withNote, glmmTableNote, glmmForestNote, glmmLooNote, GLMM_ESTIMATOR_NOTE, pubBiasIvNote, anyCluster, subgroupNotes, orchardNote, sdScaleNote, sentence, centredNote, trimFillText, CUMULATIVE_ORDER, cumulativeNote, SEL_WEIGHT_FN, influenceFlags, influenceThresholds, REG_CI_LABEL, regressionModelNote, regressionStudyNote, hasRegressionLrt, regressionLrtNote, REG_GLMM_FITTED_NOTE, listed, NONE_IN_A_GROUP, ALL_LACK, EMPTY_COMBINATION, ALL_AT_AN_END, collinearText, splineText, TAU_LABELS, sensFv;
   var init_sections = __esm({
     "js/io/sections.js"() {
       init_format();
@@ -9060,8 +9521,9 @@ var App = (() => {
       poolingLabel = (m, method) => m.isMH ? "Mantel-Haenszel" : m.isPeto ? "Peto" : m.isGLMM ? `Generalized linear mixed model (GLMM), ${GLMM_MODEL[m.type]}, ML` : method;
       noResult = (m) => !!m.isGLMM && m.convergence?.converged === false;
       pooledK = (m, studies) => m.isGLMM ? m.k : studies.filter((d) => !d.filled).length;
-      leftOutNote = (m) => !(m?.isGLMM && m.kLeftOut > 0) ? "" : `${m.kLeftOut} ${m.kLeftOut === 1 ? "study" : "studies"} left out of the pooled result, because ${m.type === "OR" ? "a study with no events, or only events, in both groups says nothing about the odds ratio" : "a study without events in either group says nothing about the rate ratio"}.`;
-      GLMM_NOTE = "The GLMM uses the numbers of events themselves, without a continuity correction. <em>Q</em> is a likelihood ratio test of heterogeneity, and the CI of \u03C4\xB2 is a profile likelihood interval. <em>I</em>\xB2 and the CIs of <em>I</em>\xB2 and <em>H</em>\xB2 also use the typical variance of the studies, which has a continuity correction where needed.";
+      leftOutNote = (m, from = "the pooled result") => !(m?.isGLMM && m.kLeftOut > 0) ? "" : `${m.kLeftOut} ${m.kLeftOut === 1 ? "study" : "studies"} left out of ${from}, because ${m.type === "OR" ? "a study with no events, or only events, in both groups says nothing about the odds ratio" : "a study without events in either group says nothing about the rate ratio"}.`;
+      GLMM_COUNTS_NOTE = "The GLMM uses the numbers of events themselves, without a continuity correction.";
+      GLMM_NOTE = GLMM_COUNTS_NOTE + " <em>Q</em> is a likelihood ratio test of heterogeneity, and the CI of \u03C4\xB2 is a profile likelihood interval. <em>I</em>\xB2 and the CIs of <em>I</em>\xB2 and <em>H</em>\xB2 also use the typical variance of the studies, which has a continuity correction where needed.";
       GLMM_STUDY_NOTE = "The estimate and CI of each study have a continuity correction where needed, such as for zero events; the pooled result does not use them.";
       GLMM_WEIGHT_NOTE = "A GLMM does not give weights to studies.";
       GLMM_MARKER_NOTE = "Larger markers = more precise studies (1/variance, with a minimum size). A GLMM does not give weights to studies.";
@@ -9121,6 +9583,44 @@ var App = (() => {
       ].filter(Boolean).join(", ");
       influenceThresholds = (k) => `Thresholds: Hat > ${fmt(2 / k)} (= 2/k); Cook\u2019s D > ${fmt(4 / k)} (= 4/k); |DFFITS| > ${fmt(3 * Math.sqrt(1 / Math.max(k - 1, 1)))} (= 3\xB7\u221A(1/(k\u22121))); CovRatio outside [${fmt(1 - 1 / k)}, ${fmt(1 + 1 / k)}] (= 1 \xB1 1/k).`;
       REG_CI_LABEL = { KH: "Knapp-Hartung", t: "t-distribution", z: "Normal CI" };
+      regressionModelNote = (reg) => !reg?.isGLMM ? "" : [
+        GLMM_COUNTS_NOTE,
+        "<em>Q</em>E is a likelihood ratio test of the model with \u03C4\xB2 = 0 against a model that gives each study its own effect (the saturated model).",
+        "<em>I</em>\xB2 compares \u03C4\xB2 with the typical variance of the studies, which has a continuity correction where needed.",
+        reg.p > 1 && isFinite(reg.R2) && "<em>R</em>\xB2 compares \u03C4\xB2 with that of a GLMM without moderators on the same studies.",
+        "LL, AIC and BIC are those of the numbers of events: compare them only between GLMM regressions on the same studies."
+      ].filter(Boolean).join(" ");
+      regressionStudyNote = (reg) => !reg?.isGLMM ? "" : [
+        leftOutNote(reg, "the regression"),
+        reg.kMissing > 0 && `${reg.kMissing} ${reg.kMissing === 1 ? "study" : "studies"} left out of the regression, because ${reg.kMissing === 1 ? "it has" : "they have"} no value for a moderator.`
+      ].filter(Boolean).join(" ");
+      hasRegressionLrt = (reg) => (reg.modTests ?? []).some((mt) => isFinite(mt.lrt) || reg.isGLMM && mt.QMdf > 0);
+      regressionLrtNote = (reg) => !reg?.isGLMM ? "" : "LRT = likelihood ratio test against a GLMM on the same studies without the coefficients of that row." + (reg.modTests.some((mt) => mt.QMdf > 0 && !isFinite(mt.lrt)) ? " NA = the model without those coefficients has no estimate." : "");
+      REG_GLMM_FITTED_NOTE = "<em>y</em>\u1D62 = estimate of each study by itself, with a continuity correction where needed, such as for zero events; the meta-regression does not use it. <em>\u0177</em>\u1D62 = value of the meta-regression for the study; <em>e</em>\u1D62 = <em>y</em>\u1D62 \u2212 <em>\u0177</em>\u1D62. Standardized residuals are not calculated with a GLMM.";
+      listed = (names) => names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+      NONE_IN_A_GROUP = "have no events in group 1, or all have none in group 2";
+      ALL_LACK = { OR: "have no events, or all have only events, in the same group (group 1 or group 2)", IRR: NONE_IN_A_GROUP, PLO: "have no events, or all have only events", IR: "have no events" };
+      EMPTY_COMBINATION = {
+        OR: "every category has both events and non-events in each group, but one combination of categories has only one of the two in one of the groups",
+        IRR: "every category has events in both groups, but one combination of categories has none in one of the groups",
+        PLO: "every category has both events and non-events, but one combination of categories has only one of the two",
+        IR: "every category has events, but one combination of categories has none"
+      };
+      ALL_AT_AN_END = {
+        OR: { "-1": "in every study used in the regression, group 1 has no events or group 2 has only events", 1: "in every study used in the regression, group 2 has no events or group 1 has only events" },
+        IRR: { "-1": "no study used in the regression has an event in group 1", 1: "no study used in the regression has an event in group 2" },
+        PLO: { "-1": "no study used in the regression has an event", 1: "every study used in the regression has only events" },
+        IR: { "-1": "no study used in the regression has an event" }
+      };
+      collinearText = ({ colKinds }) => {
+        const has = (kind) => colKinds.includes(kind);
+        return [
+          "The coefficients cannot be estimated, because terms of the model are collinear. This happens " + (["number", "curve", "interaction"].some(has) ? "with a number that is the same in every study used (leave it out), or " : "") + "with two moderators that carry the same information, or partly the same (leave one out).",
+          (has("categories") || has("interaction")) && "It also happens with a combination of categories (or a part of the interaction) that no study has" + (!has("interaction") ? "" : has("curve") ? ", or with a number that is the same, or for a curve has only a few different values, in the studies of a category" : ", or with a number that is the same in every study of a category") + " (leave out the interaction).",
+          has("curve") && "It also happens with a curve for a moderator with only a few different values (use a linear term)."
+        ].filter(Boolean).join(" ");
+      };
+      splineText = ({ name, knots }) => `The studies used have too few different values of ${name} for a spline with ${knots} knots, or too many of them share one value. ` + (knots > 3 ? "Use fewer knots, or a linear term." : "Use a linear term.");
       TAU_LABELS = {
         DL: "DerSimonian-Laird (DL)",
         REML: "REML",
@@ -9305,6 +9805,12 @@ var App = (() => {
       g.append("line").attr("x1", 0).attr("x2", BUBBLE_IW).attr("y1", yScale(0)).attr("y2", yScale(0)).attr("stroke", T.borderGrid).attr("stroke-dasharray", "4,2");
     }
   }
+  function bubbleWeights(reg, valid) {
+    const tau2 = isFinite(reg.tau2) ? reg.tau2 : 0;
+    const size = valid.map((s) => 1 / (s.vi + (reg.isGLMM ? 0 : tau2)));
+    const mean2 = reg.isGLMM ? valid.map(() => 1) : size;
+    return { size, sizeMax: Math.max(...size), mean: mean2, meanSum: mean2.reduce((a, b) => a + b, 0) };
+  }
   function makeBubbleSeAt(vcov, wmeans, colIdxs, basisAt, s2) {
     return function seAt(x) {
       if (!vcov) return NaN;
@@ -9349,13 +9855,11 @@ var App = (() => {
   function drawBubble(studies, reg, mod, container, options = {}) {
     const modName = mod.name;
     const transform = mod.transform || "linear";
+    if (noBubbleNumbers(reg)) return;
     const valid = studies.filter((s) => isFinite(modValue(s, modName)) && isFinite(s.yi) && isFinite(s.vi));
     if (valid.length < 2) return;
     const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
-    const tau2 = isFinite(reg.tau2) ? reg.tau2 : 0;
-    const wArr = valid.map((s) => 1 / (s.vi + tau2));
-    const wSum = wArr.reduce((a, b) => a + b, 0);
-    const wMax = Math.max(...wArr);
+    const weights = bubbleWeights(reg, valid);
     const colIdxs = reg.modColMap && reg.modColMap[modName] || [];
     const centre = reg.modCentres?.[modName] ?? 0;
     const basisAt = (x) => evalModBasis(x - centre, transform, reg.modKnots?.[modName]);
@@ -9367,7 +9871,7 @@ var App = (() => {
     let intercept0 = beta[0];
     for (let i = 1; i < colNames.length; i++) {
       if (colIdxSet.has(i)) continue;
-      wmeans[i] = columnMean(reg, i, studies, valid, wArr, wSum);
+      wmeans[i] = columnMean(reg, i, studies, valid, weights.mean, weights.meanSum);
       intercept0 += beta[i] * wmeans[i];
     }
     function fitAt(x) {
@@ -9383,7 +9887,7 @@ var App = (() => {
     if (colIdxs.length > 0 && isFinite(intercept0))
       drawBubbleCurve(g, { xScale, yScale, fitFn: fitAt, seAt, vcov, crit, isLinear, T });
     attachTooltip(
-      g.selectAll("circle").data(valid).enter().append("circle").attr("cx", (s) => xScale(modValue(s, modName))).attr("cy", (s) => yScale(s.yi)).attr("r", (s, i) => Math.max(3, BUBBLE_RMAX * Math.sqrt(wArr[i] / wMax))).attr("fill", T.bgSurfaceHover).attr("stroke", T.fgSubtle).attr("stroke-width", 1.2),
+      g.selectAll("circle").data(valid).enter().append("circle").attr("cx", (s) => xScale(modValue(s, modName))).attr("cy", (s) => yScale(s.yi)).attr("r", (s, i) => bubbleRadius(weights.size[i], weights.sizeMax)).attr("fill", T.bgSurfaceHover).attr("stroke", T.fgSubtle).attr("stroke-width", 1.2),
       (s) => {
         const fitted = fitAt(modValue(s, modName));
         return `<b>${escapeHTML(s.label)}</b><br>${escapeHTML(modName)}: ${escapeHTML(String(modValue(s, modName)))}<br>yi: ${s.yi.toFixed(3)}<br>\u0177: ${fitted.toFixed(3)}`;
@@ -9402,13 +9906,11 @@ var App = (() => {
   function drawPartialResidualBubble(studies, reg, mod, container, options = {}) {
     const modName = mod.name;
     const transform = mod.transform || "linear";
+    if (noBubbleNumbers(reg)) return;
     const valid = studies.filter((s) => isFinite(modValue(s, modName)) && isFinite(s.yi) && isFinite(s.vi));
     if (valid.length < 2) return;
     const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
-    const tau2 = isFinite(reg.tau2) ? reg.tau2 : 0;
-    const wArr = valid.map((s) => 1 / (s.vi + tau2));
-    const wSum = wArr.reduce((a, b) => a + b, 0);
-    const wMax = Math.max(...wArr);
+    const weights = bubbleWeights(reg, valid);
     const colIdxs = reg.modColMap && reg.modColMap[modName] || [];
     const centre = reg.modCentres?.[modName] ?? 0;
     const basisAt = (x) => evalModBasis(x - centre, transform, reg.modKnots?.[modName]);
@@ -9419,7 +9921,7 @@ var App = (() => {
     wmeans[0] = 1;
     for (let i = 1; i < colNames.length; i++) {
       if (colIdxSet.has(i)) continue;
-      wmeans[i] = columnMean(reg, i, studies, valid, wArr, wSum);
+      wmeans[i] = columnMean(reg, i, studies, valid, weights.mean, weights.meanSum);
     }
     const seAt = makeBubbleSeAt(vcov, wmeans, colIdxs, basisAt, s2);
     const residualsMap = new Map((reg.studiesUsed || []).map((s, i) => [s, reg.residuals[i]]));
@@ -9427,14 +9929,11 @@ var App = (() => {
       const basis = basisAt(x);
       return colIdxs.reduce((acc, ci, j) => acc + beta[ci] * basis[j], 0);
     }
-    const partialY = valid.map((s) => {
-      const resid = residualsMap.get(s);
-      return (resid !== void 0 ? resid : s.yi - beta[0]) + focalContrib(modValue(s, modName));
-    });
+    const resids = valid.map((s) => residualsMap.get(s) ?? s.yi - beta[0]);
+    const partialY = valid.map((s, i) => resids[i] + focalContrib(modValue(s, modName)));
     const xVals = valid.map((s) => modValue(s, modName));
-    const xWMean = xVals.reduce((s, v, i) => s + wArr[i] * v, 0) / wSum;
-    const yWMean = partialY.reduce((s, v, i) => s + wArr[i] * v, 0) / wSum;
-    const yIntercept = isFinite(yWMean) && isFinite(xWMean) ? yWMean - focalContrib(xWMean) : NaN;
+    const weightedMean = (values) => values.reduce((sum2, v, i) => sum2 + weights.mean[i] * v, 0) / weights.meanSum;
+    const yIntercept = reg.isGLMM ? weightedMean(resids) : weightedMean(partialY) - focalContrib(weightedMean(xVals));
     function partialFitAt(x) {
       return isFinite(yIntercept) ? yIntercept + focalContrib(x) : NaN;
     }
@@ -9445,7 +9944,7 @@ var App = (() => {
     if (isFinite(yIntercept) && colIdxs.length > 0)
       drawBubbleCurve(g, { xScale, yScale, fitFn: partialFitAt, seAt, vcov, crit, isLinear, T });
     attachTooltip(
-      g.selectAll("circle").data(valid).enter().append("circle").attr("cx", (s) => xScale(modValue(s, modName))).attr("cy", (_, i) => yScale(partialY[i])).attr("r", (_, i) => Math.max(3, BUBBLE_RMAX * Math.sqrt(wArr[i] / wMax))).attr("fill", T.bgSurfaceHover).attr("stroke", T.fgSubtle).attr("stroke-width", 1.2),
+      g.selectAll("circle").data(valid).enter().append("circle").attr("cx", (s) => xScale(modValue(s, modName))).attr("cy", (_, i) => yScale(partialY[i])).attr("r", (_, i) => bubbleRadius(weights.size[i], weights.sizeMax)).attr("fill", T.bgSurfaceHover).attr("stroke", T.fgSubtle).attr("stroke-width", 1.2),
       (s) => {
         const i = valid.indexOf(s);
         const fitted = partialFitAt(modValue(s, modName));
@@ -10691,9 +11190,9 @@ var App = (() => {
       const color = pointColor(p);
       const gi = hasGroups ? allGroups.indexOf(p.group || "") : 0;
       const useSym = T.useBwShapes && hasGroups;
-      const dot2 = useSym ? g.append("path").datum(p).attr("transform", `translate(${cx},${cy})`).attr("d", bwSymbolPath(gi, 64)) : g.append("circle").datum(p).attr("cx", cx).attr("cy", cy).attr("r", 5);
+      const dot3 = useSym ? g.append("path").datum(p).attr("transform", `translate(${cx},${cy})`).attr("d", bwSymbolPath(gi, 64)) : g.append("circle").datum(p).attr("cx", cx).attr("cy", cy).attr("r", 5);
       attachTooltip(
-        dot2.attr("fill", color).attr("fill-opacity", 0.75).attr("stroke", T.bgSurface).attr("stroke-width", 1),
+        dot3.attr("fill", color).attr("fill-opacity", 0.75).attr("stroke", T.bgSurface).attr("stroke-width", 1),
         (d) => {
           const yi_t = profile.transform(d.yi);
           return `<b>${escapeHTML(d.label)}</b><br>Q contribution: ${d.x.toFixed(3)}<br>Influence: ${d.influence.toFixed(4)}<br>Effect (${profile.label}): ${fmt(yi_t)}`;
@@ -10810,9 +11309,9 @@ var App = (() => {
       const gi = hasGroups ? allGroups.indexOf(p.group) : 0;
       const useSym = T.useBwShapes && hasGroups;
       const symSize = Math.PI * r * r;
-      const dot2 = useSym ? g.append("path").datum(p).attr("transform", `translate(${cx},${cy})`).attr("d", bwSymbolPath(gi, symSize)) : g.append("circle").datum(p).attr("cx", cx).attr("cy", cy).attr("r", r);
+      const dot3 = useSym ? g.append("path").datum(p).attr("transform", `translate(${cx},${cy})`).attr("d", bwSymbolPath(gi, symSize)) : g.append("circle").datum(p).attr("cx", cx).attr("cy", cy).attr("r", r);
       attachTooltip(
-        dot2.attr("fill", color).attr("fill-opacity", 0.65).attr("stroke", T.bgSurface).attr("stroke-width", 1),
+        dot3.attr("fill", color).attr("fill-opacity", 0.65).attr("stroke", T.bgSurface).attr("stroke-width", 1),
         (d) => {
           const effVal = profile ? profile.transform(d.yi) : d.yi;
           return `<b>${escapeHTML(d.label)}</b><br>Control rate: ${(d.px * 100).toFixed(1)}%<br>Treatment rate: ${(d.py * 100).toFixed(1)}%<br>N: ${d.N}` + (isFinite(effVal) ? `<br>Effect: ${+effVal.toFixed(3)}` : "");
@@ -11491,7 +11990,7 @@ var App = (() => {
     const outNote = nOut > 0 ? ` \u2014 ${nOut} outlier${nOut > 1 ? "s" : ""}` : "";
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(`Radial (Galbraith) plot \u2014 k\u202F=\u202F${k}${outNote}`);
   }
-  var FONT_SIZE, MARGIN_DENSITY, TOOLTIP_OFFSET, LABEL_CHAR_PX, _tooltipEl, GROUP_COLORS, pooledOf, isOpen, atLimit, LEGEND_ROW_H, LEGEND_KEY_W, LEGEND_GAP, legendItemW, legendTop, groupLegend, BUBBLE_W, BUBBLE_H, BUBBLE_MARGIN, BUBBLE_IW, BUBBLE_IH, BUBBLE_RMAX, columnMean, GOSH_SVG_REPORT_MAX;
+  var FONT_SIZE, MARGIN_DENSITY, TOOLTIP_OFFSET, LABEL_CHAR_PX, _tooltipEl, GROUP_COLORS, pooledOf, isOpen, atLimit, LEGEND_ROW_H, LEGEND_KEY_W, LEGEND_GAP, legendItemW, legendTop, groupLegend, BUBBLE_W, BUBBLE_H, BUBBLE_MARGIN, BUBBLE_IW, BUBBLE_IH, BUBBLE_RMAX, bubbleRadius, noBubbleNumbers, columnMean, GOSH_SVG_REPORT_MAX;
   var init_plots = __esm({
     "js/plots/plots.js"() {
       init_utils();
@@ -11546,6 +12045,8 @@ var App = (() => {
       BUBBLE_IW = BUBBLE_W - BUBBLE_MARGIN.left - BUBBLE_MARGIN.right;
       BUBBLE_IH = BUBBLE_H - BUBBLE_MARGIN.top - BUBBLE_MARGIN.bottom;
       BUBBLE_RMAX = 15;
+      bubbleRadius = (size, sizeMax) => Math.max(3, BUBBLE_RMAX * Math.sqrt(size / sizeMax));
+      noBubbleNumbers = (reg) => !!reg.isGLMM && (reg.rankDeficient || !reg.convergence.converged);
       columnMean = (reg, i, studies, valid, w, wSum) => reg.colNames[i].includes("\xD7") ? NaN : valid.reduce((sum2, s, k) => sum2 + w[k] * reg.Xf[studies.indexOf(s)][i], 0) / wSum;
       GOSH_SVG_REPORT_MAX = 3e3;
     }
@@ -11667,6 +12168,13 @@ var App = (() => {
     }
     return result;
   }
+  function modQM(rows, beta, V) {
+    if (!rows.length) return NaN;
+    const times = (row, v) => row.reduce((s, x, j) => s + x * v[j], 0);
+    const half = rows.map((row) => V.map((v) => times(row, v)));
+    const Vinv = matInverse(half.map((h) => rows.map((row) => times(row, h))));
+    return Vinv === null ? NaN : quadForm2(Vinv, rows.map((row) => times(row, beta)));
+  }
   function buildFeFit0(X2, yi2, vi) {
     return function() {
       const w0 = vi.map((v) => 1 / v);
@@ -11725,6 +12233,7 @@ var App = (() => {
       modTests = [],
       test = "z"
     } = params;
+    const modRows = params.modRows ?? modTests.map(({ colIdxs }) => (colIdxs ?? []).map((j) => X2[0].map((_, c) => +(c === j))));
     const k = yi2.length;
     const p = X2[0].length;
     const pm1 = p - 1;
@@ -11755,21 +12264,7 @@ var App = (() => {
       const w_obs = vi.map((v) => 1 / (v + tau2_obs));
       const { beta: b0, vcov: V0, rankDeficient: rd0 } = wlsCholesky(X2, yi2, w_obs);
       if (!rd0) {
-        for (let m = 0; m < nMods; m++) {
-          const { colIdxs } = modTests[m];
-          if (!colIdxs || colIdxs.length === 0) {
-            modQM_dist[m] = NaN;
-            continue;
-          }
-          const Vmm = subMatrix(V0, colIdxs);
-          const Vinv = matInverse(Vmm);
-          if (Vinv === null) {
-            modQM_dist[m] = NaN;
-            continue;
-          }
-          const bm = colIdxs.map((j) => b0[j]);
-          modQM_dist[m] = quadForm2(Vinv, bm) / divisor(X2, w_obs, b0, colIdxs.length);
-        }
+        for (let m = 0; m < nMods; m++) modQM_dist[m] = modQM(modRows[m], b0, V0) / divisor(X2, w_obs, b0, modRows[m].length);
       }
     }
     if (nPerm <= 1) return { QM_dist, modQM_dist, nPerm, nMods };
@@ -11799,21 +12294,7 @@ var App = (() => {
           QM_dist[perm] = NaN;
         }
       }
-      for (let m = 0; m < nMods; m++) {
-        const { colIdxs } = modTests[m];
-        if (!colIdxs || colIdxs.length === 0) {
-          modQM_dist[perm * nMods + m] = NaN;
-          continue;
-        }
-        const Vmm = subMatrix(V, colIdxs);
-        const Vinv = matInverse(Vmm);
-        if (Vinv === null) {
-          modQM_dist[perm * nMods + m] = NaN;
-          continue;
-        }
-        const bm = colIdxs.map((j) => beta[j]);
-        modQM_dist[perm * nMods + m] = quadForm2(Vinv, bm) / divisor(X_perm, w_p, beta, colIdxs.length);
-      }
+      for (let m = 0; m < nMods; m++) modQM_dist[perm * nMods + m] = modQM(modRows[m], beta, V) / divisor(X_perm, w_p, beta, modRows[m].length);
     }
     return { QM_dist, modQM_dist, nPerm, nMods };
   }
@@ -12499,14 +12980,22 @@ var App = (() => {
     const cumResults = cumulativeMeta(cumulativeStudies, method, ciMethod, alpha, type);
     return { influence, baujatResult, blupResult, qqResiduals, qqLabels, cumResults, cumulativeStudies };
   }
-  function _runRegressionBatch(studies, iv, opts) {
+  function _orReason(name, fit2, extra = {}) {
+    try {
+      return fit2();
+    } catch (e) {
+      console.error(`The ${name} failed:`, e);
+      return { error: `The ${name} stopped with an error: ${e.message}`, rankDeficient: true, rankDeficientCause: "exception", k: 0, modTests: [], convergence: null, ...extra };
+    }
+  }
+  function _runRegressionBatch(studies, opts) {
     const { type, method, ciMethod, alpha, modSpec, scaleModSpec, interactionSpec } = opts;
     const subgroup = subgroupAnalysis(studies, method, ciMethod, alpha, type);
     let reg = null, ls = null;
     if (scaleModSpec.length > 0) {
-      ls = lsModel(studies, modSpec, scaleModSpec, { ciMethod, alpha, locInteractions: interactionSpec });
+      ls = _orReason("location-scale model", () => lsModel(studies, modSpec, scaleModSpec, { ciMethod, alpha, locInteractions: interactionSpec }));
     } else if (modSpec.length > 0 || interactionSpec.length > 0) {
-      reg = metaRegression(studies, modSpec, iv.method, ciMethod, { alpha, interactions: interactionSpec });
+      reg = _orReason("meta-regression", () => metaRegression(studies, modSpec, method, ciMethod, { type, alpha, interactions: interactionSpec }), method === "GLMM" ? { isGLMM: true, type } : {});
     }
     return { subgroup, reg, ls };
   }
@@ -12565,7 +13054,7 @@ var App = (() => {
     const { bayesResult, reMeanRef, sensitivityRows } = _runBayesBatch(studies, m, opts);
     const pubBias = _runPubBiasBatch(studies, iv, opts);
     const sensitivity = _runSensitivityBatch(studies, iv, opts);
-    const regression = _runRegressionBatch(studies, iv, opts);
+    const regression = _runRegressionBatch(studies, opts);
     return {
       m,
       ivMethod: opts.isGLMM ? iv.method : null,
@@ -12858,7 +13347,7 @@ ${noteBlock}`;
     if (reg?.isClustered) add("CRSE");
     if (rveResult && !rveResult.error) add("RVE");
     if (threeLevelResult && !threeLevelResult.error) add("THREE");
-    if (reg && !reg.rankDeficient) add("MREG");
+    if (reg && !reg.rankDeficient && !regressionProblem(reg)) add("THOMPSON_SHARP");
     if (args.ls && !args.ls.rankDeficient) add("LS");
     if (permResult && permResult.nPerm > 0) add("PERM");
     if (influence && influence.length) add("INFL");
@@ -13036,11 +13525,15 @@ ${noteBlock}`;
   }
   function sectionRegression(reg, args, nextTable, widthCiLabel = "95% CI", adjPs = null, mccLabel = "") {
     const { ciMethod } = args;
-    if (!reg || reg.rankDeficient || !reg.colNames) return "";
-    const R2row = reg.p > 1 && isFinite(reg.R2) ? ` \xB7 R\xB2 = ${fmt(reg.R2 * 100)}%` : "";
-    const aicRow = isFinite(reg.AIC) ? ` \xB7 AIC = ${fmt(reg.AIC)} \xB7 BIC = ${fmt(reg.BIC)} \xB7 LL = ${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` \xB7 KH s\xB2 = ${fmt(reg.s2)}` : ""}` : "";
     const d = regressionData({ ...args, ciLevel: widthCiLabel.replace("% CI", ""), adjPs, mccLabel });
     if (!d) return "";
+    if (d.problem) return `
+<section>
+  <h2>Meta-Regression</h2>
+  ${convWarn(d.problem)}${d.studyNote ? `<p class="meta-line">${esc(d.studyNote)}</p>` : ""}
+</section>`;
+    const R2row = reg.p > 1 && isFinite(reg.R2) ? ` \xB7 R\xB2 = ${fmt(reg.R2 * 100)}%` : "";
+    const aicRow = isFinite(reg.AIC) ? ` \xB7 AIC = ${fmt(reg.AIC)} \xB7 BIC = ${fmt(reg.BIC)} \xB7 LL = ${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` \xB7 KH s\xB2 = ${fmt(reg.s2)}` : ""}` : "";
     const coefRows = d.coef.rows.map((r, j) => {
       const cls = j === 0 ? ' class="intercept"' : "";
       return `<tr${cls}>${r.map((c) => `<td>${renderRich(c)}</td>`).join("")}</tr>`;
@@ -13121,8 +13614,13 @@ ${noteBlock}`;
 </section>`;
   }
   function sectionLocationScale(ls, nextTable, widthCiLabel = "95% CI", note = "") {
-    if (!ls || ls.rankDeficient) return "";
     const d = locationScaleData(ls, widthCiLabel.replace("% CI", ""), note);
+    if (!d) return "";
+    if (d.problem) return `
+<section>
+  <h2>Location-Scale Model</h2>
+  ${convWarn(d.problem)}
+</section>`;
     if (!d) return "";
     const locRows = d.locCoef.rows.map((r, j) => {
       const cls = j === 0 ? ' class="intercept"' : "";
@@ -13540,13 +14038,14 @@ ${noteBlock}`;
       sectionLocationScale(ls, nextTable, widthCiLabel, ivNote),
       sectionRegression(reg, args, nextTable, widthCiLabel, adjRegPs, mccLabel),
       sectionPermutation(permResult, reg, nextTable),
-      ...bubbleSVGs.map(
+      ...(regressionProblem(reg) ? [] : bubbleSVGs).map(
         ({ svg, moderator }) => sectionPlot(
-          moderator ? `Bubble Plot \u2014 ${esc(moderator)}` : "Bubble Plot",
+          moderator ? `Bubble Plot \u2014 ${moderator}` : "Bubble Plot",
+          // sectionPlot() escapes the heading and the title
           [svg],
           nextFigure,
-          moderator ? `Bubble plot of ${esc(moderator)} against ${esc(profile.label)}` : `Bubble plot of meta-regression moderator against ${esc(profile.label)}`,
-          `Line = meta-regression fit. Point area proportional to random-effects weight.`
+          moderator ? `Bubble plot of ${moderator} against ${profile.label}` : `Bubble plot of meta-regression moderator against ${profile.label}`,
+          reg?.isGLMM ? esc(regressionBubbleNote(reg)) : `Line = meta-regression fit. Point area proportional to random-effects weight.`
         )
       ),
       sectionReferences(collectCitations(rArgs))
@@ -13621,7 +14120,6 @@ ${noteBlock}`;
         THOMPSON_SHARP: `Thompson, S. G., &amp; Sharp, S. J. (1999). Explaining heterogeneity in meta-analysis: A comparison of methods. <em>Statistics in Medicine</em>, <em>18</em>(20), 2693\u20132708. <a href="https://doi.org/10.1002/(SICI)1097-0258(19991030)18:20&lt;2693::AID-SIM235&gt;3.0.CO;2-V">https://doi.org/10.1002/(SICI)1097-0258(19991030)18:20&lt;2693::AID-SIM235&gt;3.0.CO;2-V</a>`,
         HC: `Henmi, M., &amp; Copas, J. B. (2010). Confidence intervals for random effects meta-analysis and robustness to publication bias. <em>Statistics in Medicine</em>, <em>29</em>(29), 2969\u20132983. <a href="https://doi.org/10.1002/sim.4029">https://doi.org/10.1002/sim.4029</a>`,
         // ── Meta-regression ───────────────────────────────────────────────────────
-        MREG: `Thompson, S. G., &amp; Sharp, S. J. (1999). Explaining heterogeneity in meta-analysis: A comparison of methods. <em>Statistics in Medicine</em>, <em>18</em>(20), 2693\u20132708.`,
         // ── Location-scale model ──────────────────────────────────────────────────
         LS: `Viechtbauer, W., L\xF3pez-L\xF3pez, J. A., S\xE1nchez-Meca, J., &amp; Mar\xEDn-Mart\xEDnez, F. (2015). A comparison of procedures to test for moderators in mixed-effects meta-regression models. <em>Psychological Methods</em>, <em>20</em>(3), 360\u2013374. <a href="https://doi.org/10.1037/met0000023">https://doi.org/10.1037/met0000023</a>`,
         // ── Permutation test ──────────────────────────────────────────────────────
@@ -14168,6 +14666,7 @@ ${bodyRowsXML}
   function docRegression(args, ctx) {
     const d = regressionData(args);
     if (!d) return [];
+    if (d.problem) return [paraText("Meta-Regression", "Heading1"), ...convWarnPara(d.problem), ...d.studyNote ? [paraText(d.studyNote)] : []];
     const chunks = [
       paraText("Meta-Regression", "Heading1"),
       paraText(d.metaLine + (d.metaExtra || "")),
@@ -14271,6 +14770,7 @@ ${bodyRowsXML}
   function docLocationScale(args, ctx) {
     const d = locationScaleData(args.ls, args.ciLevel ?? "95", inverseVarianceNote(args));
     if (!d) return [];
+    if (d.problem) return [paraText("Location-Scale Model", "Heading1"), ...convWarnPara(d.problem)];
     const chunks = [
       paraText("Location-Scale Model", "Heading1"),
       paraText(d.metaLine),
@@ -14725,7 +15225,7 @@ ${linkRels}
       // Permutation test
       ...docPermutation(docArgs, ctx),
       // Bubble plots (one figure per moderator)
-      ...bubbleMods.flatMap(({ key, mod }) => {
+      ...(regressionProblem(reg) ? [] : bubbleMods).flatMap(({ key, mod }) => {
         const imgs = getImgs(key);
         if (!imgs.length) return [];
         const title = mod ? `Bubble plot of ${mod} against ${profile.label}` : `Bubble plot of meta-regression moderator against ${profile.label}`;
@@ -14735,7 +15235,7 @@ ${linkRels}
             ctx.nextFigure(),
             title,
             imgs,
-            "Line = meta-regression fit. Point area proportional to random-effects weight."
+            reg?.isGLMM ? regressionBubbleNote(reg) : "Line = meta-regression fit. Point area proportional to random-effects weight."
           )
         ];
       }),
@@ -14836,6 +15336,9 @@ ${linkRels}
         break;
       case "regression":
         chunks = docRegression(args, ctx);
+        break;
+      case "locationScale":
+        chunks = docLocationScale(args, ctx);
         break;
       case "influence":
         chunks = docInfluence(args, ctx);
@@ -15250,7 +15753,7 @@ ${linkRels}
         },
         "tau.GLMM": {
           title: "Generalized linear mixed model (GLMM)",
-          body: "Pools OR, IRR, PLO or IR from the numbers of events themselves, with their exact distribution (hypergeometric for OR, binomial for IRR and PLO, Poisson for IR) and normally distributed true effects, fitted by maximum likelihood. No continuity correction is needed, which matters with rare events and zero cells. The CI can be normal, t or profile likelihood. Studies get no weights. Influence diagnostics, meta-regression and some other analyses have no GLMM version and use inverse-variance pooling with ML. Reference: Stijnen et al. (2010)."
+          body: "Pools OR, IRR, PLO or IR from the numbers of events themselves, with their exact distribution (hypergeometric for OR, binomial for IRR and PLO, Poisson for IR) and normally distributed true effects, fitted by maximum likelihood. No continuity correction is needed, which matters with rare events and zero cells. The CI can be normal, t or profile likelihood. Studies get no weights. Subgroups, leave-one-out, cumulative analysis and meta-regression are GLMMs too. Influence diagnostics, the location-scale model and some other analyses have no GLMM version and use inverse-variance pooling with ML. Reference: Stijnen et al. (2010)."
         },
         // ------------------------------------------------------------------ //
         // CI methods                                                           //
@@ -15463,7 +15966,7 @@ Power is averaged over the estimated distribution of true effects, N(\u03BC\u030
         },
         "diag.metaregression": {
           title: "Meta-regression",
-          body: "Regresses study effect sizes on one or more study-level moderators (continuous or categorical) using weighted least squares with RE weights. Reports \u03B2 coefficients with SEs, z/t statistics, p-values, and 95% CIs; Q_M (omnibus moderator test); Q_E (residual heterogeneity); R\xB2 (proportion of variance explained). Bubble plots are generated per continuous moderator. Rule of thumb: \u2265 10 studies per predictor for adequate power."
+          body: "Regresses study effect sizes on one or more study-level moderators (continuous or categorical) using weighted least squares with RE weights. Reports \u03B2 coefficients with SEs, z/t statistics, p-values, and 95% CIs; Q_M (omnibus moderator test); Q_E (residual heterogeneity); R\xB2 (proportion of variance explained). Bubble plots are generated per continuous moderator. With a GLMM selected, the regression is instead a GLMM of the numbers of events, fitted by maximum likelihood, without standardized residuals, cluster-robust SE or permutation test. Rule of thumb: \u2265 10 studies per predictor for adequate power."
         },
         "diag.locationscale": {
           title: "Location-scale model",
@@ -15471,7 +15974,7 @@ Power is averaged over the estimated distribution of true effects, N(\u03BC\u030
         },
         "mreg.lrt": {
           title: "Likelihood Ratio Test (LRT) \u2014 meta-regression",
-          body: "LRT = 2\xB7(LL_ML_full \u2212 LL_ML_reduced) ~ \u03C7\xB2(df), where the reduced model omits that moderator's columns. Always uses ML estimation internally regardless of the \u03C4\xB2 method selected for the main analysis \u2014 REML log-likelihoods cannot be compared across models with different fixed-effect structures. LRT and Wald QM test the same hypothesis and are asymptotically equivalent; LRT is generally preferred in small samples because Wald tests can be anti-conservative when the number of studies k is small. df = number of columns contributed by the moderator (1 for a continuous predictor; levels \u2212 1 for a categorical predictor)."
+          body: "LRT = 2\xB7(LL_ML_full \u2212 LL_ML_reduced) ~ \u03C7\xB2(df), where the reduced model omits that moderator's columns. With a \u03C4\xB2 estimator, it always uses ML estimation internally, whichever estimator is selected \u2014 REML log-likelihoods cannot be compared across models with different fixed-effect structures. With a GLMM, both models are GLMMs on the same studies, and NA means that the reduced model has no estimate. LRT and Wald QM test the same hypothesis and are asymptotically equivalent; LRT is generally preferred in small samples because Wald tests can be anti-conservative when the number of studies k is small. df = number of columns contributed by the moderator (1 for a continuous predictor; levels \u2212 1 for a categorical predictor)."
         },
         "perm.run": {
           title: "Permutation test",
@@ -15487,7 +15990,7 @@ Power is averaged over the estimated distribution of true effects, N(\u03BC\u030
         },
         "reg.aic": {
           title: "AIC / BIC (meta-regression)",
-          body: "AIC (Akaike Information Criterion) and BIC (Bayesian Information Criterion) measure model fit penalised for complexity: AIC = \u22122\xB7LL + 2\xB7npar; BIC = \u22122\xB7LL + npar\xB7log(n). For meta-regression, npar = p + 1 (p fixed-effect coefficients + \u03C4\xB2). For ML, n = k (number of studies); for REML, n = k \u2212 p (error contrasts \u2014 the REML likelihood is defined over the k \u2212 p residual degrees of freedom after projecting out X). Lower AIC/BIC = better fit. Differences > 2 are considered meaningful; differences > 10 are decisive. REML AIC/BIC can only be compared across models with identical predictors; ML AIC/BIC can compare models with different numbers of predictors. LL is the method-appropriate log-likelihood at the fitted parameters."
+          body: "AIC (Akaike Information Criterion) and BIC (Bayesian Information Criterion) measure model fit penalised for complexity: AIC = \u22122\xB7LL + 2\xB7npar; BIC = \u22122\xB7LL + npar\xB7log(n). For meta-regression, npar = p + 1 (p fixed-effect coefficients + \u03C4\xB2). For ML, n = k (number of studies); for REML, n = k \u2212 p (error contrasts \u2014 the REML likelihood is defined over the k \u2212 p residual degrees of freedom after projecting out X). Lower AIC/BIC = better fit. Differences > 2 are considered meaningful; differences > 10 are decisive. REML AIC/BIC can only be compared across models with identical predictors; ML AIC/BIC can compare models with different numbers of predictors. LL is the method-appropriate log-likelihood at the fitted parameters. With a GLMM, LL is that of the numbers of events and n = k: compare AIC and BIC only between GLMM regressions on the same studies."
         },
         "reg.mcc": {
           title: "Multiple comparison correction (regression)",
@@ -16850,18 +17353,18 @@ the app's.</p>
 
 <h4>Other analyses</h4>
 <ul>
-  <li><strong>Also a GLMM:</strong> subgroups, leave-one-out and cumulative analysis. Each
-  subset has its own \u03C4\xB2, and <em>Q</em><sub>between</sub> is a likelihood ratio test.</li>
+  <li><strong>Also a GLMM:</strong> subgroups, leave-one-out, cumulative analysis and
+  <a href="#guide-metaregression">meta-regression</a>. Each subgroup and each step has its own
+  \u03C4\xB2, and <em>Q</em><sub>between</sub> is a likelihood ratio test.</li>
   <li><strong>Inverse variance</strong>, because there is no GLMM version: influence
-  diagnostics, meta-regression, the location-scale model and the \u03C4\xB2 of the test of excess
-  significance use ML; Baujat and GOSH plots are fixed-effect, as always; the estimator
-  comparison shows every \u03C4\xB2 estimator.</li>
+  diagnostics, the location-scale model (a meta-regression with scale moderators) and the \u03C4\xB2 of
+  the test of excess significance use ML; Baujat and GOSH plots are fixed-effect, as always;
+  the estimator comparison shows every \u03C4\xB2 estimator.</li>
   <li><strong>Unchanged</strong>, because they use each study's estimate and variance:
   the other bias tests, selection models, p-curve and p-uniform.</li>
   <li><strong>Not available:</strong> trim-and-fill, cluster-robust SE of the pooled result
-  (meta-regression still uses the clusters), RVE, three-level model, Bayesian analysis,
-  radial plot, BLUPs and the \u03C4\xB2 profile likelihood plot. The GLMM here also takes no
-  moderators.</li>
+  and of the meta-regression, RVE, three-level model, Bayesian analysis, radial plot, BLUPs,
+  the \u03C4\xB2 profile likelihood plot and the permutation test.</li>
 </ul>
 
 <h4>Advice for odds ratios</h4>
@@ -16968,8 +17471,8 @@ unknown.</p>
   <li>Not applicable to M-H/Peto methods, which do not use a WLS regression
       model. A note is shown in the results panel when these methods are
       selected alongside a cluster column.</li>
-  <li>Not available for the pooled result of a <a href="#guide-glmm">GLMM</a>. Meta-regression still uses the
-      clusters.</li>
+  <li>Not available for the pooled result or the meta-regression of a <a href="#guide-glmm">GLMM</a>.
+      Tests that fit a regression of their own, such as Egger&rsquo;s test, still use the clusters.</li>
   <li>Bayesian analysis uses the posterior distribution directly and does
       not incorporate the sandwich correction.</li>
 </ul>`,
@@ -17880,29 +18383,33 @@ characteristic?</p>
 <code>y\u1D62 = \u03B2\u2080 + \u03B2\u2081x\u2081\u1D62 + \u2026 + \u03B2\u209Ax\u209A\u1D62 + u\u1D62 + \u03B5\u1D62</code><br>
 where u\u1D62 ~ N(0, \u03C4\xB2) is the residual between-study heterogeneity after
 accounting for moderators, and \u03B5\u1D62 ~ N(0, v\u1D62) is within-study error.
-Coefficients are estimated by weighted least squares (WLS) using RE weights
-w\u1D62 = 1/(v\u1D62 + \u03C4\xB2), with \u03C4\xB2 estimated by REML or the selected estimator.</p>
+With a \u03C4\xB2 estimator, coefficients are estimated by weighted least squares (WLS) using RE
+weights w\u1D62 = 1/(v\u1D62 + \u03C4\xB2), with \u03C4\xB2 estimated by REML or the selected estimator. With a GLMM the
+model is different: see <em>With a GLMM</em> below.</p>
 <p><strong>Moderator types:</strong></p>
 <ul>
   <li><strong>Continuous</strong> \u2014 entered as numeric values. The slope
   \u03B2 estimates the change in mean effect per unit increase in the moderator.
   A bubble plot shows the regression line with study bubbles sized by
-  weight.</li>
+  weight (with a GLMM, by precision).</li>
   <li><strong>Categorical</strong> \u2014 dummy-coded automatically (first
   level = reference). Coefficients are mean differences from the reference
   group.</li>
 </ul>
+<p><strong>Missing values:</strong> a study without a value for one of the moderators is left out
+of the regression. Categories, the reference category, spline knots and centring then come from the
+studies that are used.</p>
 <p><strong>Key output:</strong></p>
 <ul>
   <li><strong>Q<sub>M</sub></strong> \u2014 omnibus test for all moderators
-  jointly (\u03C7\xB2 with p \u2212 1 df, where p is the number of predictors including
+  jointly (\u03C7\xB2 with p \u2212 1 df, or F with the t and Knapp-Hartung CI methods, where p is the number of predictors including
   the intercept).</li>
   <li><strong>Q<sub>E</sub></strong> \u2014 test of residual heterogeneity
   (\u03C7\xB2 with k \u2212 p df). A significant Q<sub>E</sub> means the moderators do
   not fully explain the between-study variance.</li>
   <li><strong>R\xB2</strong> \u2014 proportion of the original between-study
   variance explained by the moderators: (\u03C4\xB2\u2080 \u2212 \u03C4\xB2) / \u03C4\xB2\u2080. Negative values
-  are set to 0 (NaN when \u03C4\xB2\u2080 = 0).</li>
+  are set to 0 (N/A when \u03C4\xB2\u2080 = 0).</li>
   <li><strong>VIF</strong> \u2014 variance inflation factors; values &gt; 10
   indicate collinearity among predictors.</li>
   <li><strong>Per-moderator tests</strong> \u2014 when 2+ moderators are present,
@@ -17913,8 +18420,8 @@ w\u1D62 = 1/(v\u1D62 + \u03C4\xB2), with \u03C4\xB2 estimated by REML or the sel
     <li><strong>LRT \u03C7\xB2</strong> \u2014 Likelihood Ratio Test: the full model (ML) is
     compared with a reduced model that omits that moderator's columns:
     <code>LRT = 2\xB7(LL<sub>ML,full</sub> \u2212 LL<sub>ML,reduced</sub>) ~ \u03C7\xB2(df)</code>.
-    LRT always uses ML internally regardless of the \u03C4\xB2 method selected for
-    the main analysis (REML LL cannot be compared across different
+    With a \u03C4\xB2 estimator, the LRT always uses ML internally, whichever estimator is
+    selected for the main analysis (REML LL cannot be compared across different
     fixed-effect structures). Wald and LRT are asymptotically equivalent
     but can differ in small samples; LRT is generally preferred when k is
     small because Wald tests can be anti-conservative.</li>
@@ -17926,6 +18433,57 @@ w\u1D62 = 1/(v\u1D62 + \u03C4\xB2), with \u03C4\xB2 estimated by REML or the sel
   Off-diagonal entries are needed for linear contrasts and for replicating
   the app's own contrast-test calculations.</li>
 </ul>
+<h4>With a GLMM</h4>
+<p>With a <a href="#guide-glmm">GLMM</a> selected (OR, IRR, PLO or IR), the meta-regression is
+a GLMM too, in place of the weighted least squares above. The true effects are normally
+distributed around \u03B2\u2080 + \u03B2\u2081x\u2081\u1D62 + \u2026 + \u03B2\u209Ax\u209A\u1D62 with residual variance \u03C4\xB2, and the counts keep their
+exact distribution. \u03B2 and \u03C4\xB2 are estimated by maximum likelihood (Stijnen et al. 2010),
+without a continuity correction. In metafor this is <code>rma.glmm(mods = )</code>, with
+<code>model = "CM.EL"</code> for OR and IRR.</p>
+<p><strong>Studies used.</strong> Studies that say nothing about the effect (see the
+<a href="#guide-glmm">GLMM</a> topic) and studies without a value for a moderator are left out,
+and the two are counted separately. Category levels, the reference level, spline knots and
+centring come from the studies used.</p>
+<p><strong>What differs:</strong></p>
+<ul>
+  <li>Intervals and tests use z and \u03C7\xB2 with the normal CI method, and t and F with k \u2212 p df with
+  the t method. Knapp-Hartung is not available. With profile likelihood, the coefficients have
+  normal intervals.</li>
+  <li><em>Q</em><sub>E</sub> is a likelihood ratio test, with k \u2212 p df, of the model with \u03C4\xB2 = 0
+  against a model that gives each study its own effect (the saturated model).</li>
+  <li><em>I</em>\xB2 compares \u03C4\xB2 with the typical variance of the studies, which has a continuity
+  correction where needed.</li>
+  <li><em>R</em>\xB2 compares \u03C4\xB2 with that of a GLMM without moderators on the same studies. It is
+  N/A if that \u03C4\xB2 is 0 or that model has no estimate. metafor gives no <em>R</em>\xB2 for
+  <code>rma.glmm()</code>.</li>
+  <li>The LRT of a moderator is against a GLMM on the same studies without its coefficients. It
+  is NA if that model has no estimate.</li>
+  <li>LL, AIC and BIC are those of the numbers of events: compare them only between GLMM
+  regressions on the same studies (see <a href="#guide-aic-bic">AIC / BIC</a>).</li>
+  <li>Residuals are e\u1D62 = y\u1D62 \u2212 \u0177\u1D62, on the scale of y\u1D62 (log, or logit for PLO), where y\u1D62 is the
+  estimate of each study by itself, with a continuity correction where needed. There are no
+  standardized residuals.</li>
+  <li>There is no cluster-robust SE and no permutation test.</li>
+  <li>In the bubble plots, the line and band come from the GLMM, and only the studies used are
+  shown. The area of a bubble is proportional to 1/v\u1D62 (with a minimum size): it shows precision,
+  and is not a weight. The other moderators are held at their plain mean. With interactions, the
+  partial residual plot has no band.</li>
+</ul>
+<p><strong>When there is no result,</strong> the panel and both reports say why and give no
+numbers:</p>
+<ul>
+  <li>A coefficient would be infinite (separation), for example when no study of a category has
+  an event. The message names the terms. Combine categories, or leave out the moderator or the
+  interaction.</li>
+  <li>Too few studies: the model needs at least one study more than it has coefficients. Use
+  fewer moderators.</li>
+  <li>Terms of the model are collinear: leave one out. For a spline with too few different
+  values, use fewer knots or a linear term.</li>
+  <li>The model does not converge, or cannot be computed because the numbers are too
+  extreme.</li>
+</ul>
+<p>Scale moderators turn the analysis into a <a href="#guide-location-scale">location-scale
+model</a>, which has no GLMM version: it uses inverse variance with ML.</p>
 <p><strong>Cautionary notes:</strong></p>
 <ul>
   <li>Meta-regression has low power unless k is large (\u2265 10 studies per
@@ -17938,7 +18496,8 @@ w\u1D62 = 1/(v\u1D62 + \u03C4\xB2), with \u03C4\xB2 estimated by REML or the sel
               citations: [
                 "Knapp, G., & Hartung, J. (2003). Improved tests for a random effects meta-regression with a single covariate. <em>Statistics in Medicine, 22</em>(17), 2693\u20132710.",
                 "Higgins, J. P. T., & Thompson, S. G. (2004). Controlling the risk of spurious findings from meta-regression. <em>Statistics in Medicine, 23</em>(11), 1663\u20131682.",
-                "Thompson, S. G., & Higgins, J. P. T. (2002). How should meta-regression analyses be undertaken and interpreted? <em>Statistics in Medicine, 21</em>(11), 1559\u20131573."
+                "Thompson, S. G., & Higgins, J. P. T. (2002). How should meta-regression analyses be undertaken and interpreted? <em>Statistics in Medicine, 21</em>(11), 1559\u20131573.",
+                "Stijnen, T., Hamza, T. H., & \xD6zdemir, P. (2010). Random effects meta-analysis of event outcome in the framework of the generalized linear mixed model with applications in sparse data. <em>Statistics in Medicine, 29</em>(29), 3046\u20133067."
               ]
             },
             {
@@ -17982,7 +18541,8 @@ Knapp-Hartung factor of each permuted fit for Knapp-Hartung, F-statistics for t,
 </ul>
 <p>Per-moderator permutation p-values (shown when 2+ moderators) test each
 moderator's Q<sub>M</sub> contribution separately using the same permutation
-draws.</p>`,
+draws.</p>
+<p>Not available with a <a href="#guide-glmm">GLMM</a>.</p>`,
               citations: [
                 "Higgins, J. P. T., & Thompson, S. G. (2004). Controlling the risk of spurious findings from meta-regression. <em>Statistics in Medicine, 23</em>(11), 1663\u20131682.",
                 "Follmann, D. A., & Proschan, M. A. (1999). Valid inference in random effects meta-analysis. <em>Biometrics, 55</em>(3), 732\u2013737."
@@ -18210,6 +18770,7 @@ variance, even if it explains mean effects (a significant \u03B2).</p>
   <li>Click <em>Run Analysis</em>. The Location-Scale Model panel replaces the
   Meta-Regression panel.</li>
 </ol>
+<p>A study without a value for one of the location or scale moderators is left out.</p>
 
 <p><strong>Caution:</strong></p>
 <ul>
@@ -18240,6 +18801,12 @@ complexity (via the number of parameters), but with different penalties.</p>
 (p fixed-effect coefficients + 1 variance component \u03C4\xB2), and n is the
 effective sample size.</p>
 
+<p><strong>With a <a href="#guide-glmm">GLMM</a></strong>, LL is the log-likelihood of the
+numbers of events, with all constants (for OR and IRR, given the total number of events),
+npar = p + 1 and n = k. These values can only be compared between GLMM regressions on the same
+studies, not with those of an inverse-variance regression, because the data differ (counts, not
+estimates). A moderator with missing values changes which studies are used.</p>
+
 <p><strong>Effective sample size for BIC:</strong></p>
 <ul>
   <li><strong>ML:</strong> n = k (number of studies). The ML likelihood
@@ -18255,7 +18822,7 @@ effective sample size.</p>
 <p>This matches the convention in R's <code>metafor</code> package
 (metafor 4.8.0, <code>AIC.rma()</code> / <code>BIC.rma()</code>).</p>
 
-<p><strong>Log-likelihood (LL):</strong><br>
+<p><strong>Log-likelihood (LL)</strong> with a \u03C4\xB2 estimator:<br>
 For ML: LL<sub>ML</sub> = \u2212\xBD \u03A3[log(2\u03C0) + log(v\u1D62+\u03C4\xB2) + (y\u1D62\u2212\u0177\u1D62)\xB2/(v\u1D62+\u03C4\xB2)]<br>
 For REML: LL<sub>REML</sub> = LL<sub>ML</sub> + p/2\xB7log(2\u03C0) + \xBD\xB7log|X\u2032X| \u2212 \xBD\xB7log|X\u2032WX|<br>
 where W = diag(1/(v\u1D62+\u03C4\xB2)) (Harville 1977).</p>
@@ -19345,7 +19912,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   // js/ui/onboarding.js
   var onboarding_exports = {};
   __export(onboarding_exports, {
-    finish: () => finish,
+    finish: () => finish2,
     maybeStartTour: () => maybeStartTour,
     next: () => next,
     prev: () => prev,
@@ -19552,7 +20119,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   }
   function _goTo(idx) {
     if (idx >= STEPS.length) {
-      finish();
+      finish2();
       return;
     }
     if (idx < 0) idx = 0;
@@ -19593,7 +20160,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     _restoreFocus();
     teardown();
   }
-  function finish() {
+  function finish2() {
     _markSeen();
     _detachListeners();
     _restoreFocus();
@@ -25291,6 +25858,87 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     }
   });
 
+  // js/tests/fixtures/fixture_glmmRegression.mjs
+  var fixture_glmmRegression_default;
+  var init_fixture_glmmRegression = __esm({
+    "js/tests/fixtures/fixture_glmmRegression.mjs"() {
+      fixture_glmmRegression_default = {
+        name: "GLMM meta-regression \u2014 two categorical moderators (PLO)",
+        rawData: [
+          { label: "Study 1", x: 32, n: 293, mods: { group: "a", region: "east" } },
+          { label: "Study 2", x: 124, n: 349, mods: { group: "a", region: "east" } },
+          { label: "Study 3", x: 26, n: 49, mods: { group: "", region: "east" } },
+          { label: "Study 4", x: 41, n: 94, mods: { group: "b", region: "West" } },
+          { label: "Study 5", x: 22, n: 88, mods: { group: "c", region: "" } },
+          { label: "Study 6", x: 14, n: 57, mods: { group: "c", region: "north" } },
+          { label: "Study 7", x: 102, n: 333, mods: { group: "a", region: "north" } },
+          { label: "Study 8", x: 113, n: 304, mods: { group: "", region: "" } },
+          { label: "Study 9", x: 31, n: 49, mods: { group: "b", region: "north" } },
+          { label: "Study 10", x: 25, n: 134, mods: { group: "a", region: "West" } },
+          { label: "Study 11", x: 166, n: 373, mods: { group: "b", region: "east" } },
+          { label: "Study 12", x: 11, n: 55, mods: { group: "c", region: "West" } }
+        ],
+        type: "PLO",
+        opts: {
+          method: "GLMM",
+          ciMethod: "normal",
+          alpha: 0.05,
+          useTF: false,
+          tfEstimator: "L0",
+          useTFAdjusted: false,
+          isMHorPeto: false,
+          hasClusters: false,
+          rveRho: 0.8,
+          rveMode: "corr",
+          threeLevelMethod: "REML",
+          modSpec: [
+            { key: "group", type: "categorical" },
+            { key: "region", type: "categorical" }
+          ],
+          scaleModSpec: [],
+          interactionSpec: [],
+          cumulativeOrder: "input",
+          selModeVal: "mle",
+          selPreset: "b5",
+          selWeightFn: "vevea-hedges",
+          selSides: 2,
+          selCuts: [0.025, 0.05, 1],
+          bayesMu0: 0,
+          bayesSigmaMu: 1,
+          bayesSigmaTau: 0.5,
+          fsnTrivial: 0.1,
+          fsnDirection: "auto"
+        },
+        reportSettings: { ciLevel: "95" },
+        expected: [
+          { section: "regression", path: "reg.beta.0", ref: -1.4056226720853, label: "\u03B2, intercept" },
+          { section: "regression", path: "reg.se.0", ref: 0.31548307979472, label: "SE, intercept" },
+          { section: "regression", path: "reg.beta.1", ref: 1.1917015724748, label: "\u03B2, group:b" },
+          { section: "regression", path: "reg.se.1", ref: 0.31245661985909, label: "SE, group:b" },
+          { section: "regression", path: "reg.beta.2", ref: -0.17116723652984, label: "\u03B2, group:c" },
+          { section: "regression", path: "reg.se.2", ref: 0.42564287702514, label: "SE, group:c" },
+          { section: "regression", path: "reg.beta.3", ref: 0.064471469267554, label: "\u03B2, region:east" },
+          { section: "regression", path: "reg.se.3", ref: 0.35658083760106, label: "SE, region:east" },
+          { section: "regression", path: "reg.beta.4", ref: 0.59656183881514, label: "\u03B2, region:north" },
+          { section: "regression", path: "reg.se.4", ref: 0.35761346033048, label: "SE, region:north" },
+          { section: "regression", path: "reg.tau2", ref: 0.12930998838032, label: "\u03C4\xB2" },
+          { section: "regression", path: "reg.I2", ref: 78.691518399483, label: "I\xB2" },
+          { section: "regression", path: "reg.R2", ref: 74.524049928403, label: "R\xB2, %" },
+          { section: "regression", path: "reg.QE", ref: 58.330177683435, label: "QE (likelihood ratio)" },
+          { section: "regression", path: "reg.QM", ref: 19.860312834487, label: "QM" },
+          { section: "regression", path: "reg.LL", ref: -34.106031104832, label: "log-likelihood" },
+          { section: "regression", path: "reg.AIC", ref: 80.212062209665, label: "AIC" },
+          { section: "regression", path: "reg.BIC", ref: 81.395409673682, label: "BIC" },
+          { section: "regression", path: "reg.modTests.0.QM", ref: 17.644793175608, label: "Wald, group" },
+          { section: "regression", path: "reg.modTests.0.lrt", ref: 10.491373133708, label: "LRT, group" },
+          { section: "regression", path: "reg.modTests.1.QM", ref: 3.3975681280846, label: "Wald, region" },
+          { section: "regression", path: "reg.modTests.1.lrt", ref: 2.9912611486018, label: "LRT, region" },
+          { section: "regression", path: "reg.fitted.0", ref: -1.341151202817746, label: "fitted value of study 1" }
+        ]
+      };
+    }
+  });
+
   // js/tests/tests.js
   var tests_exports = {};
   __export(tests_exports, {
@@ -30151,8 +30799,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       gTrue("OR: no events, only events, or an empty group: left out, nothing else changes", more.k === 5 && more.kLeftOut === 3 && more.df === 4 && close(more.RE, g.RE) && close(more.seRE, g.seRE) && close(more.I2, g.I2) && close(more.tauCI[1], g.tauCI[1]));
       const noEvents = fit2("IRR", [...rates, { x1: 0, t1: 9, x2: 0, t2: 8 }]);
       gTrue("IRR: no events in either group: left out", noEvents.k === 4 && noEvents.kLeftOut === 1 && close(noEvents.RE, rate.RE) && close(noEvents.I2, rate.I2));
-      const zeros = plo([0, 1, 0, 3], [40, 50, 60, 70]);
-      gTrue("PLO and IR: studies without events are used", fit2("PLO", zeros).k === 4 && fit2("PLO", zeros).kLeftOut === 0 && fit2("IR", zeros.map(({ x: x2, n }) => ({ x: x2, t: n }))).k === 4);
+      const zeros2 = plo([0, 1, 0, 3], [40, 50, 60, 70]);
+      gTrue("PLO and IR: studies without events are used", fit2("PLO", zeros2).k === 4 && fit2("PLO", zeros2).kLeftOut === 0 && fit2("IR", zeros2.map(({ x: x2, n }) => ({ x: x2, t: n }))).k === 4);
       const invalid = fit2("PLO", [...plo([3, 9, 2], [40, 60, 50]), { x: 5, n: 3 }]);
       gTrue("a study that failed validation is neither used nor counted as left out", invalid.k === 3 && invalid.kLeftOut === 0);
       gTrue("yi and vi, which contain the continuity correction, do not enter the fit", ((r) => r.RE === g.RE && r.seRE === g.seRE && r.tau2 === g.tau2)(glmm(studies.map((s) => ({ ...s, yi: 1, vi: 1 })), "OR")));
@@ -30288,11 +30936,19 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       const data = some.map((s, i) => ({ ...s, year: i * 5 % 7, cluster: `c${i >> 1}` }));
       for (const ciMethod of ["normal", "t", "PL"]) {
         const r = runAnalysisHeadless(data, "OR", { ...opts, method: "GLMM", ciMethod }), ml2 = runAnalysisHeadless(data, "OR", { ...opts, method: "ML", ciMethod, hasClusters: false }), args = buildReportArgs(r);
-        gTrue(`run, ${ciMethod}: GLMM for the pooled result, subgroups and cumulative analysis`, r.m.isGLMM && r.m.type === "OR" && r.m.RE === glmm(data, "OR", ciMethod).RE && r.subgroup.isGLMM && r.subgroup.groups.A.y === glmm(data.slice(0, 2), "OR", ciMethod).RE && r.cumResults[8].RE === r.m.RE && r.cumResults[8].k === 6);
-        gTrue("  inverse variance with ML for the rest", r.ivMethod === "ML" && same(r.mIV, meta(data, "ML", ciMethod)) && args.mIV === r.mIV && args.ivMethod === "ML" && same(r.influence, influenceDiagnostics(data, "ML", ciMethod)) && same(r.tes, tesTest(data, meta(data, "ML"))) && same(r.reg, metaRegression(data, opts.modSpec, "ML", ciMethod)) && ["baujatResult", "qqResiduals"].every((f) => same(r[f], ml2[f])));
+        gTrue(`run, ${ciMethod}: GLMM for the pooled result, subgroups, cumulative analysis and meta-regression`, r.m.isGLMM && r.m.type === "OR" && r.m.RE === glmm(data, "OR", ciMethod).RE && r.subgroup.isGLMM && r.subgroup.groups.A.y === glmm(data.slice(0, 2), "OR", ciMethod).RE && r.cumResults[8].RE === r.m.RE && r.cumResults[8].k === 6 && r.reg.isGLMM && same(r.reg, metaRegression(data, opts.modSpec, "GLMM", ciMethod, { type: "OR" })) && args.reg === r.reg);
+        gTrue("  inverse variance with ML for the rest", r.ivMethod === "ML" && same(r.mIV, meta(data, "ML", ciMethod)) && args.mIV === r.mIV && args.ivMethod === "ML" && same(r.influence, influenceDiagnostics(data, "ML", ciMethod)) && same(r.tes, tesTest(data, meta(data, "ML"))) && same(runAnalysisHeadless(data, "OR", { ...opts, scaleModSpec: opts.modSpec, method: "GLMM", ciMethod }).ls, lsModel(data, opts.modSpec, opts.modSpec, { ciMethod, alpha: 0.05, locInteractions: [] })) && ["baujatResult", "qqResiduals"].every((f) => same(r[f], ml2[f])));
         gTrue("  bias tests, selection model, p-curve: as with ML", ["egger", "begg", "petpeese", "fsn", "waap", "pcurve", "puniform", "harbord", "peters", "deeks", "ruecker", "rueckerTau2", "hc", "selResult"].every((f) => same(r[f], ml2[f])));
         gTrue("  off: trim-and-fill, cluster-robust, RVE, three-level, Bayesian, BLUPs, \u03C4\xB2 profile", r.tf.length === 0 && r.all.length === 9 && r.m.isClustered === void 0 && [r.mAdjusted, r.rveResult, r.threeLevelResult, r.bayesResult, r.sensitivityRows, r.blupResult, r.profileLikResult].every((v) => v === null));
         gTrue("  options: isGLMM only with this method", r.opts.isGLMM === true && ml2.opts.isGLMM === false && ml2.ivMethod === null && ml2.mIV === null);
+      }
+      {
+        const say = console.error, broken = {};
+        console.error = () => {
+        };
+        for (const method of ["GLMM", "REML"]) broken[method] = runAnalysisHeadless(data, "OR", { ...opts, method, ciMethod: "normal", modSpec: [null] });
+        console.error = say;
+        gTrue("run, an exception in the meta-regression: the rest stays, and the reason is given", Object.values(broken).every((r) => isFinite(r.m.RE) && r.influence.length === 9 && r.reg.rankDeficient && r.reg.error.startsWith("The meta-regression stopped with an error: ") && buildReportArgs(r).reg === r.reg && regressionProblem(r.reg).text === r.reg.error));
       }
       const plain = { ...opts, modSpec: [], ciMethod: "normal", alpha: 0.1 }, r90 = runAnalysisHeadless(data, "OR", { ...plain, method: "GLMM" }), ml90 = runAnalysisHeadless(data, "OR", { ...plain, method: "ML", hasClusters: false });
       gTrue("run without moderators, 90%: selection model as with ML", !!r90.selResult && isFinite(r90.selResult.mu) && same(r90.selResult, ml90.selResult));
@@ -30981,6 +31637,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       init_fixture_mv_unstructured();
       init_fixture_binary_bias();
       init_fixture_glmm();
+      init_fixture_glmmRegression();
       {
         console.log("\n===== PERMUTATION TEST BENCHMARKS =====\n");
         let permPass = true;
@@ -32057,7 +32714,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           if (name === "regression") {
             const d = regressionData(reportArgs);
             if (!d) return "";
-            return buildTableAPA(1, "Meta-Regression", d.coef.headers, d.coef.rows, d.coef.note ?? "");
+            const fd = regressionFittedData(reportArgs.reg);
+            return d.metaLine + d.metaExtra + buildTableAPA(1, "Meta-Regression", d.coef.headers, d.coef.rows, d.coef.note ?? "") + (d.modTests ? buildTableAPA(2, "Per-Moderator Omnibus Tests", d.modTests.headers, d.modTests.rows, d.modTests.note) : "") + buildTableAPA(3, "Fitted Values", fd.headers, fd.rows.map((row) => row.cells), fd.note);
           }
           if (name === "influence") {
             const d = influenceData(reportArgs);
@@ -32173,14 +32831,14 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           const htmlCache = {};
           const docxCache = {};
           let fixtureOk = true;
-          for (const { section, path, label = path, d = 3 } of expected) {
+          for (const { section, path, label = path, d = 3, ref } of expected) {
             const value = getNestedValue(r, path);
             if (value === void 0 || !isFinite(value)) {
               console.log(`  FAIL [${label}]: path '${path}' \u2192 ${value}`);
               fixtureOk = false;
               continue;
             }
-            const formatted = fmt(value, d);
+            const formatted = fmt(ref ?? value, d);
             if (!htmlCache[section]) htmlCache[section] = sectionHtml(section, reportArgs);
             const inHtml = htmlCache[section].includes(formatted);
             const skipDocx = DOCX_IMAGE_GATED.has(section);
@@ -32219,6 +32877,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         runParityFixture(fixture_mv_unstructured_default);
         runParityFixture(fixture_binary_bias_default);
         runParityFixture(fixture_glmm_default);
+        runParityFixture(fixture_glmmRegression_default);
         console.log(parityPass ? "\n\u2705 ALL EXPORT PARITY TESTS PASSED" : "\n\u274C SOME EXPORT PARITY TESTS FAILED");
         console.log("\n===== SINGULAR-MATRIX GUARDING UNIT TESTS =====\n");
         let singPass = true;
@@ -32340,6 +32999,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   init_plots();
   init_gosh();
   init_perm();
+  init_regression();
 
   // js/ui/ui-nav.js
   function makeNavRenderer(cfg) {
@@ -32765,14 +33425,14 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   function buildRegFittedRows(reg) {
     if (!reg.labels || !reg.fitted) return "";
     return reg.labels.map((lbl, i) => {
-      const sr = reg.stdResiduals[i];
+      const sr = reg.stdResiduals?.[i];
       const flag = Math.abs(sr) > Z_95 ? " style='color:var(--color-warning)'" : "";
       return `<tr>
       <td>${lbl ? escapeHTML(lbl) : i + 1}</td>
       <td>${fmt(reg.yi[i])}</td>
       <td>${fmt(reg.fitted[i])}</td>
       <td>${fmt(reg.residuals[i])}</td>
-      <td${flag}>${fmt(sr)}</td>
+      ${reg.stdResiduals ? `<td${flag}>${fmt(sr)}</td>` : ""}
     </tr>`;
     }).join("");
   }
@@ -32828,12 +33488,13 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     if (ls.rankDeficient) {
       const need = ls.p + ls.q + 1;
       const have = ls.k ?? 0;
+      const problem = regressionProblem(ls);
       const msg = ls.rankDeficientCause === "insufficient_k" ? `Location-scale model needs more complete data: ${have} row${have === 1 ? "" : "s"} ha${have === 1 ? "s" : "ve"} all values filled in, but at least ${need} are required.` : `Design matrix is rank-deficient \u2014 moderators appear perfectly collinear.`;
       panel.innerHTML = `
       <div class="reg-header">
         <span class="reg-title">Location-Scale Model${hBtn("diag.locationscale")}</span>
       </div>
-      <div class="reg-body"><i>${msg}</i></div>`;
+      <div class="reg-body">${problem ? `<div class="reg-note reg-warn">\u26A0 ${escapeHTML(problem.text)}</div>` : `<i>${msg}</i>`}</div>`;
       return;
     }
     const statLabel = (df) => ls.dist === "t" ? `<em>t</em>(${df})` : "<em>z</em>";
@@ -32964,7 +33625,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       </details>` : ""}
     </div>`;
   }
-  function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods = [], alpha = 0.05, note = "") {
+  function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods = [], alpha = 0.05, studies = []) {
     const panel = document.getElementById("regressionPanel");
     const section = document.getElementById("regressionSection");
     if (!mods.length) {
@@ -32972,6 +33633,17 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       return;
     }
     section.style.display = "";
+    const studyNote = regressionStudyNote(reg);
+    const studyNoteHTML = !studyNote ? "" : reg.kMissing > 0 ? `<div class="reg-note reg-warn">\u26A0 ${studyNote}</div>` : _noteHTML(studyNote);
+    const problem = regressionProblem(reg);
+    if (problem) {
+      panel.innerHTML = `
+      <div class="reg-header">
+        <span class="reg-title">Meta-Regression${hBtn("diag.metaregression")}</span>
+      </div>
+      <div class="reg-body"><div class="reg-note reg-warn">\u26A0 ${escapeHTML(problem.text)}</div>${studyNoteHTML}</div>`;
+      return;
+    }
     if (reg.rankDeficient) {
       let msg;
       if (reg.rankDeficientCause === "insufficient_k") {
@@ -33000,10 +33672,10 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const lowDfWarning = reg.QEdf < 3 ? `<div class="reg-note reg-warn">\u26A0 Very few residual df (k \u2212 p = ${reg.QEdf}) \u2014 estimates may be unreliable.</div>` : "";
     const excludedWarning = kExcluded > 0 ? `<div class="reg-note reg-warn">\u26A0 ${kExcluded} ${kExcluded === 1 ? "study" : "studies"} excluded from regression (missing moderator value${kExcluded === 1 ? "" : "s"}).</div>` : "";
     const vifWarning = isFinite(reg.maxVIF) && reg.maxVIF > 10 ? `<div class="reg-note reg-warn">\u26A0 High collinearity detected (max VIF = ${reg.maxVIF.toFixed(1)}) \u2014 coefficient estimates may be unstable.</div>` : "";
-    const clusterRegNote = reg.isClustered ? `<div class="reg-note" style="margin:2px 0 6px">Cluster-robust SEs active (C&nbsp;=&nbsp;${reg.clustersUsed} cluster${reg.clustersUsed === 1 ? "" : "s"}${reg.allSingletons ? " \u2014 all singletons (HC-robust)" : ""}).</div>` : reg.robustError ? `<div class="reg-note reg-warn">\u26A0 Cluster-robust SE: ${reg.robustError}</div>` : "";
+    const clusterRegNote = reg.isClustered ? `<div class="reg-note" style="margin:2px 0 6px">Cluster-robust SEs active (C&nbsp;=&nbsp;${reg.clustersUsed} cluster${reg.clustersUsed === 1 ? "" : "s"}${reg.allSingletons ? " \u2014 all singletons (HC-robust)" : ""}).</div>` : reg.robustError ? `<div class="reg-note reg-warn">\u26A0 Cluster-robust SE: ${reg.robustError}</div>` : _noteHTML(reg.isGLMM && clusterProblem(reg, studies, "regression")?.text);
     const mccLabel = mccMethod === "bonferroni" ? "Bonferroni" : mccMethod === "holm" ? "Holm" : "";
     const hasAdjPs = adjModPs !== null && adjModPs.length > 0;
-    const hasLRT = Array.isArray(reg.modTests) && reg.modTests.some((mt) => isFinite(mt.lrt));
+    const hasLRT = hasRegressionLrt(reg);
     const modTestsBlock = mods.length >= 2 && Array.isArray(reg.modTests) && reg.modTests.length > 0 ? `<details>
         <summary>Per-moderator tests (${reg.modTests.length}${hasAdjPs ? `, ${mccLabel} adj.` : ""})</summary>
         <table class="reg-table">
@@ -33037,24 +33709,24 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     }).join("")}
           </tbody>
         </table>
-        ${hasLRT ? `<div class="reg-note">LRT\u202F=\u202FLikelihood Ratio Test; uses ML estimation internally regardless of \u03C4\xB2 method selected.</div>` : ""}
+        ${hasLRT ? `<div class="reg-note">${reg.isGLMM ? regressionLrtNote(reg) : "LRT\u202F=\u202FLikelihood Ratio Test; uses ML estimation internally regardless of \u03C4\xB2 method selected."}</div>` : ""}
         ${hasAdjPs ? `<div class="reg-note">${mccLabel} correction applied across m\u2009=\u2009${rawModPs.length} moderator tests.</div>` : ""}
       </details>` : "";
     const robustHeaders = reg.isClustered ? `<th>Rob.SE</th><th>Rob.<em>t</em></th><th>Rob.<em>p</em></th><th>Rob.CI</th>` : "";
     panel.innerHTML = `
     <div class="reg-header">
       <span class="reg-title">Meta-Regression${hBtn("diag.metaregression")}</span>
-      <span class="reg-meta">k = ${reg.k} &nbsp;\xB7&nbsp; ${method} &nbsp;\xB7&nbsp; ${ciLabel}</span>
+      <span class="reg-meta">k = ${reg.k} &nbsp;\xB7&nbsp; ${poolingLabel(reg, method)} &nbsp;\xB7&nbsp; ${ciLabel}</span>
     </div>
     <div class="reg-het">
       \u03C4\xB2 = ${fmt(reg.tau2)} (residual) &nbsp;\xB7&nbsp; I\xB2 = ${fmt(reg.I2)}%
       ${reg.p > 1 ? `&nbsp;\xB7&nbsp; R\xB2 = ${isFinite(reg.R2) ? fmt(reg.R2 * 100) + "%" : "N/A"}` : ""}
       &nbsp;\xB7&nbsp; <em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> = ${regFmtP(reg.QEp)}
       ${QMrow}
-      <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmt(reg.AIC)} &nbsp;\xB7&nbsp; BIC&nbsp;=&nbsp;${fmt(reg.BIC)} &nbsp;\xB7&nbsp; LL&nbsp;=&nbsp;${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` &nbsp;\xB7&nbsp; KH&nbsp;<em>s</em>\xB2&nbsp;=&nbsp;${fmt(reg.s2)}` : ""}&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${method}; compare ${method === "REML" ? "models with same predictors only" : "any nested models"})</span></span>
+      <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmt(reg.AIC)} &nbsp;\xB7&nbsp; BIC&nbsp;=&nbsp;${fmt(reg.BIC)} &nbsp;\xB7&nbsp; LL&nbsp;=&nbsp;${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` &nbsp;\xB7&nbsp; KH&nbsp;<em>s</em>\xB2&nbsp;=&nbsp;${fmt(reg.s2)}` : ""}${reg.isGLMM ? "" : `&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${method}; compare ${method === "REML" ? "models with same predictors only" : "any nested models"})</span>`}</span>
     </div>
     <div class="reg-body">
-      ${_noteHTML(note)}${renderConvergenceBadge(reg.convergence)}${clusterRegNote}${excludedWarning}${lowDfWarning}${vifWarning}
+      ${renderConvergenceBadge(reg.convergence)}${clusterRegNote}${reg.isGLMM ? studyNoteHTML : excludedWarning}${lowDfWarning}${vifWarning}
       <table class="reg-table">
         <thead><tr>
           <th>Term</th><th>\u03B2</th><th>SE</th><th>${statLabel}</th>
@@ -33065,6 +33737,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       </table>
       ${_centredHTML(reg.modCentres)}
       <div class="reg-note">*** <em>p</em> &lt; .001 &nbsp;\xB7&nbsp; ** <em>p</em> &lt; .01 &nbsp;\xB7&nbsp; * <em>p</em> &lt; .05 &nbsp;\xB7&nbsp; \xB7 <em>p</em> &lt; .10</div>
+      ${reg.isGLMM ? `<div class="reg-note">\u2139 ${regressionModelNote(reg)}</div>` : ""}
       ${modTestsBlock}
       ${_contrastBlock(
       reg.colNames,
@@ -33079,11 +33752,11 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         <summary>Fitted values &amp; residuals (k = ${reg.k})</summary>
         <table class="reg-table">
           <thead><tr>
-            <th>Study</th><th>y\u1D62</th><th>\u0177\u1D62</th><th>e\u1D62</th><th>std. e\u1D62</th>
+            <th>Study</th><th>y\u1D62</th><th>\u0177\u1D62</th><th>e\u1D62</th>${reg.isGLMM ? "" : "<th>std. e\u1D62</th>"}
           </tr></thead>
           <tbody>${fittedRows}</tbody>
         </table>
-        <div class="reg-note">Standardized residuals |std. e| &gt; 1.96 highlighted.</div>
+        <div class="reg-note">${reg.isGLMM ? REG_GLMM_FITTED_NOTE : "Standardized residuals |std. e| &gt; 1.96 highlighted."}</div>
       </details>` : ""}
       ${reg.vcov && reg.p >= 2 ? `
       <details>
@@ -37413,6 +38086,35 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     }
     redrawCachedPlots();
   });
+  function _drawBubblePlots() {
+    const container = document.getElementById("bubblePlots");
+    const { bubbleResult, moderators: mods, usePartialBubble } = bubblePlotState;
+    container.innerHTML = "";
+    if (!bubbleResult) return;
+    mods.forEach((mod, i) => {
+      if (!bubbleResult.modColMap?.[mod.name]?.length) return;
+      const wrap = document.createElement("div");
+      wrap.dataset.moderator = mod.name;
+      container.appendChild(wrap);
+      (usePartialBubble ? drawPartialResidualBubble : drawBubble)(bubbleResult.studiesUsed, bubbleResult, mod, wrap, { theme: appState.plotTheme });
+      const bubbleSvg = wrap.querySelector("svg");
+      if (bubbleSvg) {
+        const svgId = `bubblePlot_${i}`;
+        bubbleSvg.id = svgId;
+        const exportDiv = document.createElement("div");
+        exportDiv.className = "plot-export";
+        exportDiv.innerHTML = `<button class="export-btn" data-target="${svgId}" data-format="svg">SVG</button><button class="export-btn" data-target="${svgId}" data-format="png">PNG</button><button class="export-btn" data-target="${svgId}" data-format="tiff">TIFF</button>`;
+        wrap.insertBefore(exportDiv, bubbleSvg);
+      }
+      const text = regressionBubbleNote(bubbleResult) || (usePartialBubble ? "Partial residual plot \u2014 other predictors held at zero (residuals)." : "");
+      if (text) {
+        const note = document.createElement("p");
+        note.className = "reg-note";
+        note.textContent = text;
+        wrap.appendChild(note);
+      }
+    });
+  }
   function redrawCachedPlots() {
     const theme = appState.plotTheme;
     if (mvForestState?.lastRes) redrawAllMVForestPlots();
@@ -37472,39 +38174,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     if (caterpillarPlot.args) {
       drawOrchardPlot(caterpillarPlot.args.studies, caterpillarPlot.args.m, caterpillarPlot.args.profile, { theme, subgroup: appState.reportArgs?.subgroup });
     }
-    if (bubblePlotState.bubbleResult) {
-      const bc = document.getElementById("bubblePlots");
-      if (bc) {
-        bc.innerHTML = "";
-        bubblePlotState.moderators.forEach((mod, i) => {
-          const colIdxs = bubblePlotState.bubbleResult.modColMap && bubblePlotState.bubbleResult.modColMap[mod.name];
-          if (!colIdxs || colIdxs.length === 0) return;
-          const wrap = document.createElement("div");
-          wrap.dataset.moderator = mod.name;
-          bc.appendChild(wrap);
-          if (bubblePlotState.usePartialBubble) {
-            drawPartialResidualBubble(bubblePlotState.bubbleResult.studiesUsed, bubblePlotState.bubbleResult, mod, wrap, { theme });
-          } else {
-            drawBubble(bubblePlotState.bubbleResult.studiesUsed, bubblePlotState.bubbleResult, mod, wrap, { theme });
-          }
-          const bubbleSvg = wrap.querySelector("svg");
-          if (bubbleSvg) {
-            const svgId = `bubblePlot_${i}`;
-            bubbleSvg.id = svgId;
-            const exportDiv = document.createElement("div");
-            exportDiv.className = "plot-export";
-            exportDiv.innerHTML = `<button class="export-btn" data-target="${svgId}" data-format="svg">SVG</button><button class="export-btn" data-target="${svgId}" data-format="png">PNG</button><button class="export-btn" data-target="${svgId}" data-format="tiff">TIFF</button>`;
-            wrap.insertBefore(exportDiv, bubbleSvg);
-          }
-          if (bubblePlotState.usePartialBubble) {
-            const note = document.createElement("p");
-            note.className = "reg-note";
-            note.textContent = "Partial residual plot \u2014 other predictors held at zero (residuals).";
-            wrap.appendChild(note);
-          }
-        });
-      }
-    }
+    _drawBubblePlots();
     if (robPlotState.studies && robPlotState.domains.length > 0) {
       drawRoBTrafficLight(robPlotState.studies, robPlotState.domains, robPlotState.data, { theme });
       drawRoBSummary(robPlotState.studies, robPlotState.domains, robPlotState.data, { theme });
@@ -37856,7 +38526,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     permState.lastReg = null;
   }
   function _startPermTest() {
-    if (!appState.results.reg || appState.results.reg.rankDeficient) return;
+    if (!appState.results.reg || appState.results.reg.isGLMM) return;
     const reg = appState.results.reg;
     const nPerm = parseInt(document.getElementById("permIter")?.value ?? "999", 10);
     const seed = 12345;
@@ -37879,16 +38549,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     if (elCancel) elCancel.style.display = "";
     const k = reg.yi.length;
     const p = reg.p;
-    const XTA = new Float64Array(k * p);
-    for (let i = 0; i < k; i++) for (let j = 0; j < p; j++) XTA[i * p + j] = reg.Xf[i][j];
-    const modTests = Array.isArray(reg.modTests) ? reg.modTests : [];
-    const modColLens = new Int32Array(modTests.map((mt) => (mt.colIdxs ?? []).length));
-    const totalIdxs = modColLens.reduce((s, v) => s + v, 0);
-    const modColIdxsTA = new Int32Array(totalIdxs);
-    let off = 0;
-    for (const mt of modTests) {
-      for (const idx of mt.colIdxs ?? []) modColIdxsTA[off++] = idx;
-    }
+    const { X: X2, modRows } = permutationDesign(reg), { modTests } = reg;
+    const XTA = new Float64Array(X2.flat());
+    const modColLens = new Int32Array(modRows.map((rows) => rows.length));
     const onProgress = (done, total) => {
       const pct = Math.round(done / total * 100);
       if (elBar) elBar.value = pct;
@@ -37942,7 +38605,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         const result = permTestSync({
           yi: reg.yi,
           vi: reg.vi,
-          Xf: reg.Xf,
+          Xf: X2,
+          modRows,
           QM_obs: reg.QM,
           nPerm,
           seed,
@@ -37970,7 +38634,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           test: reg.test,
           chi2Median: chiSquareQuantile(0.5, k - p),
           nMods: modTests.length,
-          modColIdxs: modColIdxsTA,
+          modRows: new Float64Array(modRows.flat(2)),
           modColLens
         },
         [yiTA.buffer, viTA.buffer, XTA.buffer]
@@ -37982,7 +38646,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       const result = permTestSync({
         yi: reg.yi,
         vi: reg.vi,
-        Xf: reg.Xf,
+        Xf: X2,
+        modRows,
         QM_obs: reg.QM,
         nPerm,
         seed,
@@ -38297,6 +38962,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   `;
     _animateFresh(document.getElementById("results"));
   }
+  var _withNumbers = (reg) => reg && !reg.rankDeficient && !regressionProblem(reg) ? reg : null;
   function _renderForestAndBubbles(ctx) {
     const {
       profile,
@@ -38356,8 +39022,6 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       tfEstimator,
       cumulativeOrder
     } = ctx.opts;
-    const bubbleContainer = document.getElementById("bubblePlots");
-    bubbleContainer.innerHTML = "";
     const bubbleResult = ls ? {
       tau2: ls.tau2_mean,
       beta: ls.beta,
@@ -38374,39 +39038,10 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       studiesUsed: ls.studiesUsed,
       rankDeficient: ls.rankDeficient
     } : reg;
-    const usePartialBubble = moderators.length > 1;
-    bubblePlotState.bubbleResult = bubbleResult && !bubbleResult.rankDeficient ? bubbleResult : null;
+    bubblePlotState.bubbleResult = _withNumbers(bubbleResult);
     bubblePlotState.moderators = moderators.filter((mod) => mod.type === "continuous");
-    bubblePlotState.usePartialBubble = usePartialBubble;
-    if (bubbleResult && !bubbleResult.rankDeficient) {
-      moderators.filter((mod) => mod.type === "continuous").forEach((mod, i) => {
-        const colIdxs = bubbleResult.modColMap && bubbleResult.modColMap[mod.name];
-        if (!colIdxs || colIdxs.length === 0) return;
-        const wrap = document.createElement("div");
-        wrap.dataset.moderator = mod.name;
-        bubbleContainer.appendChild(wrap);
-        if (usePartialBubble) {
-          drawPartialResidualBubble(bubbleResult.studiesUsed, bubbleResult, mod, wrap, { theme: appState.plotTheme });
-        } else {
-          drawBubble(bubbleResult.studiesUsed, bubbleResult, mod, wrap, { theme: appState.plotTheme });
-        }
-        const bubbleSvg = wrap.querySelector("svg");
-        if (bubbleSvg) {
-          const svgId = `bubblePlot_${i}`;
-          bubbleSvg.id = svgId;
-          const exportDiv = document.createElement("div");
-          exportDiv.className = "plot-export";
-          exportDiv.innerHTML = `<button class="export-btn" data-target="${svgId}" data-format="svg">SVG</button><button class="export-btn" data-target="${svgId}" data-format="png">PNG</button><button class="export-btn" data-target="${svgId}" data-format="tiff">TIFF</button>`;
-          wrap.insertBefore(exportDiv, bubbleSvg);
-        }
-        if (usePartialBubble) {
-          const note = document.createElement("p");
-          note.className = "reg-note";
-          note.textContent = "Partial residual plot \u2014 other predictors held at zero (residuals).";
-          wrap.appendChild(note);
-        }
-      });
-    }
+    bubblePlotState.usePartialBubble = moderators.length > 1;
+    _drawBubblePlots();
     const elForestPageSize = document.getElementById("forestPageSize");
     const rawPageSize = elForestPageSize?.value ?? "30";
     const pageSize = rawPageSize === "all" ? Infinity : +rawPageSize;
@@ -38661,11 +39296,11 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       renderLocationScalePanel(ls, ciMethod, kExcluded, alpha, ivNote);
     } else {
       appState.results.ls = null;
-      appState.results.reg = reg && !reg.rankDeficient ? reg : null;
+      appState.results.reg = _withNumbers(reg);
       const _allTermMods = [...moderators, ...interactions.map((ix) => ({ name: ix.name }))];
-      renderRegressionPanel(reg ?? {}, ivMethod ?? method, ciMethod, kExcluded, _allTermMods, alpha, ivNote);
+      renderRegressionPanel(reg ?? {}, method, ciMethod, kExcluded, _allTermMods, alpha, studies);
     }
-    document.getElementById("permSection").style.display = appState.results.reg ? "" : "none";
+    document.getElementById("permSection").style.display = appState.results.reg && !appState.results.reg.isGLMM ? "" : "none";
     _clearPermResults();
     appState.results.alpha = alpha;
     _renderForestAndBubbles(ctx);
@@ -38761,10 +39396,11 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         r.selResult?.convergence
       ].filter((c) => c && c.converged === false);
       if (nonConverged.length) {
-        const sources = nonConverged.map((c) => c.source);
+        const isRegression = (c) => c.source === "GLMM" && c === r.reg?.convergence;
+        const sources = nonConverged.map((c) => isRegression(c) ? "GLMM meta-regression" : c.source);
         console.warn(
           "[FOSMA] Optimizer did not converge:",
-          nonConverged.map((c) => c.source === "GLMM" ? convergenceBadge(c).text : `${c.source} (${c.iters}/${c.maxIters} iters)`).join("; ")
+          nonConverged.map((c) => isRegression(c) ? regressionProblem(r.reg).text : c.source === "GLMM" ? convergenceBadge(c).text : `${c.source} (${c.iters}/${c.maxIters} iters)`).join("; ")
         );
         showConvergenceToast(sources);
       }

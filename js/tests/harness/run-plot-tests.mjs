@@ -11,10 +11,11 @@
 // Usage (from run_tests.mjs): import { runPlotTests } from '...'
 // =============================================================================
 
+import { readFileSync } from "node:fs";
 import { setup, makeSvg, makeContainer } from "./plot-test-env.mjs";
 import { computeStudies, runAnalysisHeadless } from "../analysis-headless.js";
 import { meta, influenceDiagnostics, baujat, blupMeta, pCurve, pUniform,
-         metaRegression, profileLikTau2, bayesMeta, cumulativeMeta } from "../../stats/analysis.js";
+         metaRegression, profileLikTau2, bayesMeta, cumulativeMeta, compute } from "../../stats/analysis.js";
 import { goshCompute } from "../../stats/gosh.js";
 import {
   drawForest, drawFunnel,
@@ -28,6 +29,7 @@ import {
   drawQQPlot, drawRadialPlot,
   drawPCurve, drawPUniform,
 } from "../../plots/plots.js";
+import { PLOT_THEMES } from "../../plots/plotThemes.js";
 
 // ── Fixture data (module-level constants, no DOM needed) ──────────────────────
 
@@ -85,6 +87,72 @@ const BASE_OPTS = {
   bayesMu0: 0, bayesSigmaMu: 1, bayesSigmaTau: 0.5,
   fsnTrivial: 0.1, fsnDirection: 'auto',
 };
+
+// Bubble plots of a meta-regression with a GLMM. Data: rows of crosscheck_glmm_reg.json. Expected values: from the coefficients (ml$beta) and their
+// covariance (ml$vcov) in that file, combined in R, with r the row, d its counts for the studies used and X its design matrix:
+//   es <- escalc(<measure>, …d)               # OR: ai, bi, ci, di; IRR: x1i, t1i, x2i, t2i; PLO: xi, ni
+//   e  <- es$yi - drop(X %*% b)
+//   at <- min(x) - pad + c(10, 60, 110) * (max(x) - min(x) + 2 * pad) / 119, pad <- 0.12 * diff(range(x))     # 3 of the 120 points of the plot
+//   l  <- colMeans(X); l[1] <- 1; l[foc] <- basis(at)          # plain means; foc: the columns of the moderator on the x axis
+//   se <- sqrt(drop(l %*% V %*% l));  line <- sum(b * l);  line -+ qnorm(.975) * se                           # bubble plot
+//   line <- sum(b[foc] * l[foc]) + mean(e);  line -+ qnorm(.975) * se;  y <- e + drop(X[, foc] %*% b[foc])     # partial residual plot
+// basis(a) is a; for poly2 c(a - c0, (a - c0)^2) with c0 the centre of X; for rcs3 c(a, the nonlinear column of scripts/crosscheck_glmm_reg.R)
+const GLMM_REG = JSON.parse(readFileSync(new URL('../crosscheck_glmm_reg.json', import.meta.url), 'utf8')).rows;
+function glmmRegression(name) {
+  const r = GLMM_REG.find(row => row.name === name), column = (cols, i) => Object.fromEntries(Object.entries(cols).map(([key, v]) => [key, v[i]]));
+  const studies = Object.values(r.data)[0].map((_, i) => ({ ...compute(column(r.data, i), r.type), label: `S${i}`,
+    mods: Object.fromEntries(r.moderators.map(m => [m.key, r.mods[m.key][i] ?? (m.type === 'categorical' ? '' : NaN)])) }));
+  return { r, reg: metaRegression(studies, r.moderators, 'GLMM', 'normal', { type: r.type, interactions: r.interactions }), mod: { name: r.moderators[0].key, transform: r.moderators[0].transform } };
+}
+
+const nums = text => text.trim().split(/[\s,]+/).map(Number);
+const GLMM_PLOTS = [
+  { row: 'bcg, year', fn: drawBubble, x: [1947.494453781513, 1964.166722689076, 1980.838991596639],
+    line:  [-1.378666481593, -0.855535799709, -0.332405117824], lower: [-2.056553283885, -1.179290390758, -0.822040184454], upper: [-0.700779679302, -0.531781208659, 0.157229948805],
+    y:  nums('-0.938694141 -1.666190729 -1.386294361 -1.456443549 -0.219141086 -0.958122041 -1.633775838 0.012020601 -0.471746036 -1.401210139 -0.340849646 0.446634682 -0.017341874'),
+    vi: nums('0.357124952 0.208132394 0.433413078 0.020314413 0.0519517773 0.00990526552 0.227009675 0.00400696201 0.056977124 0.0754217263 0.0125251338 0.534162172 0.0716351173') },
+  { row: 'random, quadratic year, no information, missing', fn: drawBubble, x: [1989.6524369747899, 2001.1146218487395, 2012.5768067226891],
+    line:  [0.4217479391933, -0.3261019405267, 0.0469239123753], lower: [-1.3413386125548, -1.2150613516777, -1.5559659685040], upper: [2.1848344909414, 0.5628574706242, 1.6498137932547],
+    y:  nums('1.203972804 -1.704748092 0.287682072 -0.405465108 0.374693449 -2.833213344 0.060624622 0.715620036 -0.405465108 -0.492476485'),
+    vi: nums('0.433333333 0.590909091 0.291666667 0.833333333 0.153409091 2.11764706 0.121323529 0.0676767677 0.833333333 0.146464646') },
+  { row: 'random, quadratic year, no information, missing', fn: drawPartialResidualBubble, x: [1989.652436974790, 2001.114621848739, 2012.576806722689],
+    line:  [0.579968052696, -0.167881827024, 0.205144025878], lower: [-1.183118499052, -1.056841238175, -1.397745855001], upper: [2.343054604444, 0.721077584127, 1.808033906758],
+    y:  nums('1.534393406 -1.374327491 0.618102674 -0.075044507 0.705114051 -2.502792742 0.391045223 1.046040638 -0.075044507 -0.162055883'),
+    vi: nums('0.433333333 0.590909091 0.291666667 0.833333333 0.153409091 2.11764706 0.121323529 0.0676767677 0.833333333 0.146464646') },
+  { row: 'random, restricted cubic spline', fn: drawBubble, x: [0.9625546218487, 5.4953277310924, 10.0281008403361],
+    line:  [1.0996063262742, 0.4457942655774, -1.2517068301088], lower: [0.3670338702393, 0.0951641011145, -2.0129048928668], upper: [1.8321787823092, 0.7964244300402, -0.4905087673508],
+    y:  nums('0.567579727 -0.693107221 0.153334020 1.190419838 1.167619252 1.278197866 -0.349441639 1.514127733 0.847849432 -1.243970217 -0.169494543 0.513083632 0.894499462 1.230755783'),
+    vi: nums('0.0553077421 0.0427561761 0.153664799 0.18194257 0.0459003315 0.126157147 0.141689849 0.266883117 0.0432619068 0.158320785 0.0565856651 0.0297868459 0.100985944 0.0239068724') },
+  { row: 'random, restricted cubic spline', fn: drawPartialResidualBubble, x: [0.9625546218487, 5.4953277310924, 10.0281008403361],
+    line:  [-0.0371415108331, -0.6909535715300, -2.3884546672162], lower: [-0.7697139668681, -1.0415837359928, -3.1496527299741], upper: [0.6954309452019, -0.3403234070671, -1.6272566044582],
+    y:  nums('-0.623464724 -1.884151672 -1.037710431 -0.000624613 -0.023425199 0.087153415 -1.540486090 0.323083282 -0.343195019 -2.435014668 -1.360538994 -0.677960819 -0.296544989 0.039711332'),
+    vi: nums('0.0553077421 0.0427561761 0.153664799 0.18194257 0.0459003315 0.126157147 0.141689849 0.266883117 0.0432619068 0.158320785 0.0565856651 0.0297868459 0.100985944 0.0239068724') },
+  { row: 'random, continuous and categorical', fn: drawPartialResidualBubble, x: [1.07203361344538, 5.29220168067227, 9.51236974789916],
+    line:  [0.00308077581299, 0.04822316245511, 0.09336554909724], lower: [-0.41941217378035, -0.12739546732806, -0.26434018238794], upper: [0.42557372540632, 0.22384179223828, 0.45107128058243],
+    y:  nums('0.135505052 -0.109511315 -0.234980337 0.014420962 0.219588170 -0.059691462 -0.123356582 0.695831320 0.471196344 0.247557252 -0.475935803 0.505112131 -0.423279008 -0.564247472 0.800993480 0.224141493 -0.038222772 -0.710316543 0.444800571 0.031031010'),
+    vi: nums('0.0572916667 0.0928030303 0.015736246 0.0904365904 0.0454159593 0.0284833091 0.0234449761 0.0376526459 0.0476434426 0.0192376521 0.0256056001 0.0389986825 0.0506091846 0.0363247863 0.0469176214 0.0935897436 0.0555555556 0.271276596 0.0189576312 0.015425852') },
+  // With an interaction there is no band. line <- b[dose] * at + mean(e)
+  { row: 'random, interaction', fn: drawPartialResidualBubble, x: [0.770453781513, 5.042722689076, 9.314991596639], line: [0.159789772374, 0.373665583008, 0.587541393642] },
+];
+
+// The drawing read back. The scale of an axis, from its first and last tick (d3 sets a tick 0.5 px further): value → pixel
+function axisScale(svg, axis) {
+  const ticks = [...svg.querySelectorAll('g.tick')].map(tick => [...tick.getAttribute('transform').match(/translate\(([^,]+),([^)]+)\)/).slice(1).map(Number), Number(tick.textContent.replace('−', '-'))])
+    .filter(([x, y]) => axis === 'x' ? y === 0 : x === 0);
+  const [a, b] = [ticks[0], ticks.at(-1)].map(([x, y, value]) => ({ value, px: (axis === 'x' ? x : y) - 0.5 }));
+  return v => a.px + (v - a.value) * (b.px - a.px) / (b.value - a.value);
+}
+const points = path => [...(path?.getAttribute('d') ?? '').matchAll(/[ML](-?[\d.]+),(-?[\d.]+)/g)].map(match => [+match[1], +match[2]]);
+function readPlot(svg) {
+  const line = svg.querySelector('g > line[stroke-width="2"]'), curve = svg.querySelector('g > path[stroke-width="2"]'), band = points(svg.querySelector('g > path[stroke="none"]'));
+  const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map(a => +line?.getAttribute(a)), onCurve = points(curve);
+  return {
+    band: band.length,
+    lineAt: px => line ? y1 + (px - x1) * (y2 - y1) / (x2 - x1) : onCurve.find(([x]) => Math.abs(x - px) < 0.01)?.[1],
+    bandAt: px => band.filter(([x]) => Math.abs(x - px) < 0.01).map(([, y]) => y).sort((a, b) => b - a),      // lower limit first: it has the larger pixel
+    circles: [...svg.querySelectorAll('circle')].map(c => ({ x: +c.getAttribute('cx'), y: +c.getAttribute('cy'), r: +c.getAttribute('r') })),
+  };
+}
 
 // ── Exported test entry point ─────────────────────────────────────────────────
 
@@ -372,6 +440,55 @@ export function runPlotTests() {
   const orchard = document.getElementById('orchardPlot'), band = orchard.querySelector('rect[opacity="0.35"]');
   expect('GLMM, no limits: the band of the orchard plot is as wide as the axis, with two arrows', !!band && +band.getAttribute('x') === 0
     && +band.getAttribute('width') === +orchard.getAttribute('width') - 50 && orchard.querySelectorAll('.open-end').length === 2);
+
+  console.log('--- GLMM: bubble plots ---');
+  let bubbles = 0;
+  const bubble = (fn, reg, mod, theme) => {
+    const el = makeContainer(`glmm-bubble-${bubbles++}`);
+    fn(reg.studiesUsed, reg, mod, `#${el.id}`, { theme });
+    return el;
+  };
+  for (const row of ['bcg, year', 'random, quadratic year, no information, missing', 'random, restricted cubic spline', 'random, interaction']) {
+    const { reg, mod } = glmmRegression(row);
+    for (const theme of Object.keys(PLOT_THEMES))
+      for (const fn of [drawBubble, drawPartialResidualBubble]) {
+        const name = `${fn.name}, GLMM, ${row}, theme=${theme}`;
+        let el;
+        const svg = smoke(name, null, () => { el = bubble(fn, reg, mod, theme); }, { querySelector: () => el?.querySelector('svg') });
+        chk(name, svg, el => /NaN|Infinity|undefined/.test(el.outerHTML) ? 0 : 1, 1, 'no NaN');
+      }
+  }
+
+  for (const { row, fn, x, line, lower, upper, y, vi } of GLMM_PLOTS) {
+    const { reg, mod } = glmmRegression(row), name = `${fn.name}, GLMM, ${row}`;
+    const svg = bubble(fn, reg, mod, 'default').querySelector('svg'), plot = readPlot(svg), xPx = axisScale(svg, 'x'), yPx = axisScale(svg, 'y');
+    const near = (got, value) => Math.abs(got - yPx(value)) < 0.01;
+    expect(`${name}: the line at 3 values, as in R`, x.every((v, i) => near(plot.lineAt(xPx(v)), line[i])));
+    if (!lower) { expect(`${name}: no band with an interaction`, plot.band === 0); continue; }
+    expect(`${name}: the band at 3 values, as in R`, x.every((v, i) => { const [lo, hi] = plot.bandAt(xPx(v)); return near(lo, lower[i]) && near(hi, upper[i]); }));
+    expect(`${name}: the points, as in R`, plot.circles.length === y.length && plot.circles.every((c, i) => near(c.y, y[i])));
+    // Area ∝ 1/vᵢ, with a minimum radius of 3 and a maximum of 15
+    const vMin = Math.min(...vi);
+    expect(`${name}: sizes by 1/vᵢ`, plot.circles.every((c, i) => Math.abs(c.r - Math.max(3, 15 * Math.sqrt(vMin / vi[i]))) < 1e-5));
+    const [a, b] = plot.circles.map((c, i) => ({ ...c, v: vi[i] })).filter(c => c.r > 3).sort((p, q) => q.r - p.r);
+    expect(`${name}: two areas are as their 1/vᵢ`, !!b && Math.abs((a.r / b.r) ** 2 - b.v / a.v) < 1e-6);
+  }
+
+  // Without numbers there is no plot, not even an empty frame: too few studies, an infinite coefficient, and no convergence
+  const fitOf = (raw, x) => metaRegression(computeStudies(raw, 'PLO').map((s, i) => ({ ...s, mods: { dose: x[i] } })), [{ key: 'dose', type: 'continuous' }], 'GLMM', 'normal', { type: 'PLO' });
+  const counts = pairs => pairs.map(([x, n], i) => ({ label: `S${i}`, x, n }));
+  for (const [name, reg, ok] of [
+    ['too few studies', fitOf(counts([[3, 10], [4, 10]]), [1, 2]), r => r.rankDeficientCause === 'insufficient_k'],
+    ['an infinite coefficient', fitOf(counts([[0, 10], [0, 12], [9, 9], [8, 8]]), [1, 2, 3, 4]), r => r.rankDeficientCause === 'separated'],
+    ['no convergence', fitOf(counts([[1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [0, 1]]), [4, 1, 1, 6, 38, 1, 7]), r => r.convergence?.converged === false],
+  ]) {
+    let empty = ok(reg);
+    for (const fn of [drawBubble, drawPartialResidualBubble]) {
+      try { empty &&= bubble(fn, reg, { name: 'dose', transform: 'linear' }, 'default').innerHTML === ''; }
+      catch (err) { console.log(`    ${err.message}`); empty = false; }
+    }
+    expect(`GLMM bubble plots, ${name}: nothing drawn`, empty);
+  }
   drawForest(ends.studies, ends.m, { profile: ends.profile });
   expect('GLMM, no convergence: no diamond', !document.querySelector('#forestPlot polygon'));
 

@@ -685,7 +685,8 @@ export const HELP = {
            "(hypergeometric for OR, binomial for IRR and PLO, Poisson for IR) and normally distributed " +
            "true effects, fitted by maximum likelihood. No continuity correction is needed, which matters " +
            "with rare events and zero cells. The CI can be normal, t or profile likelihood. Studies get " +
-           "no weights. Influence diagnostics, meta-regression and some other analyses have no GLMM " +
+           "no weights. Subgroups, leave-one-out, cumulative analysis and meta-regression are GLMMs too. " +
+           "Influence diagnostics, the location-scale model and some other analyses have no GLMM " +
            "version and use inverse-variance pooling with ML. Reference: Stijnen et al. (2010).",
   },
 
@@ -1211,6 +1212,8 @@ export const HELP = {
            "Q_M (omnibus moderator test); Q_E (residual heterogeneity); " +
            "R² (proportion of variance explained). " +
            "Bubble plots are generated per continuous moderator. " +
+           "With a GLMM selected, the regression is instead a GLMM of the numbers of events, fitted by " +
+           "maximum likelihood, without standardized residuals, cluster-robust SE or permutation test. " +
            "Rule of thumb: ≥ 10 studies per predictor for adequate power.",
   },
 
@@ -1230,9 +1233,11 @@ export const HELP = {
   "mreg.lrt": {
     title: "Likelihood Ratio Test (LRT) — meta-regression",
     body:  "LRT = 2·(LL_ML_full − LL_ML_reduced) ~ χ²(df), where the reduced model " +
-           "omits that moderator's columns. Always uses ML estimation internally " +
-           "regardless of the τ² method selected for the main analysis — REML log-likelihoods " +
+           "omits that moderator's columns. With a τ² estimator, it always uses ML estimation " +
+           "internally, whichever estimator is selected — REML log-likelihoods " +
            "cannot be compared across models with different fixed-effect structures. " +
+           "With a GLMM, both models are GLMMs on the same studies, and NA means that the " +
+           "reduced model has no estimate. " +
            "LRT and Wald QM test the same hypothesis and are asymptotically equivalent; " +
            "LRT is generally preferred in small samples because Wald tests can be " +
            "anti-conservative when the number of studies k is small. " +
@@ -1283,7 +1288,9 @@ export const HELP = {
            "differences > 10 are decisive. " +
            "REML AIC/BIC can only be compared across models with identical predictors; " +
            "ML AIC/BIC can compare models with different numbers of predictors. " +
-           "LL is the method-appropriate log-likelihood at the fitted parameters.",
+           "LL is the method-appropriate log-likelihood at the fitted parameters. " +
+           "With a GLMM, LL is that of the numbers of events and n = k: compare AIC and BIC only " +
+           "between GLMM regressions on the same studies.",
   },
 
   "reg.mcc": {

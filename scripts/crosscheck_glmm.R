@@ -22,6 +22,7 @@
 # =============================================================================
 started <- Sys.time()
 suppressWarnings(suppressPackageStartupMessages({ library(metafor); library(metadat); library(jsonlite); library(parallel) }))
+source("scripts/glmm_reference.R")
 set.seed(20261224)
 
 about <- list(
@@ -38,18 +39,7 @@ about <- list(
   profile = "95% profile likelihood intervals of mu (profiled over tau2) and of tau2 (profiled over mu). A lower limit of tau2 = 0 means that 0 is inside. A limit is null when lme4 is not exact enough there (`why`). Exact to 1e-3; the upper limit of tau2 to 1e-3 relative, because the integrals are less exact when tau2 is very large.")
 
 # ---- Functions that run in the worker processes ----
-num   <- function(x) if (length(x) == 0 || !is.finite(x[1])) NA else as.numeric(x[1])
-quiet <- function(expr) suppressWarnings(suppressMessages(expr))
 LIMITS <- list(est = 1e-4, se = 1e-3, tau2 = 1e-3, tau2abs = 1e-4, I2 = .1, limit = 1e-3)     # se and tau2 relative, the rest absolute
-
-glmCtl   <- list(epsilon = 1e-14, maxit = 200)
-glmerCtl <- list(optimizer = "bobyqa", tolPwrss = 1e-10, optCtrl = list(rhobeg = .2, rhoend = 1e-8, maxfun = 1e5))
-
-rmaGLMM <- function(type, d, ...) quiet(switch(type,
-  OR  = rma.glmm(measure = "OR", model = "CM.EL", ai = d$a, bi = d$b, ci = d$c, di = d$d, ...),
-  IRR = rma.glmm(measure = "IRR", model = "CM.EL", x1i = d$x1, t1i = d$t1, x2i = d$x2, t2i = d$t2, nAGQ = 25, control = list(glmCtrl = glmCtl, glmerCtrl = glmerCtl), ...),
-  PLO = rma.glmm(measure = "PLO", xi = d$x, ni = d$n, nAGQ = 25, control = list(glmCtrl = glmCtl, glmerCtrl = glmerCtl), ...),
-  IR  = rma.glmm(measure = "IRLN", xi = d$x, ti = d$t, nAGQ = 25, control = list(glmCtrl = glmCtl, glmerCtrl = glmerCtl), ...)))
 
 # Model for glm() and glmer(): response, offset and family, as metafor sets them up
 setup <- function(type, d) switch(type,
@@ -190,15 +180,6 @@ add("IRR", "nielweise2008", list(x1 = r$x1i, t1 = r$t1i / 1000, x2 = r$x2i, t2 =
 # Random data: k studies, events per person (or per unit of time) in the control group, mu, tau, and the size of arm 1 relative to arm 2
 design <- data.frame(k = c(3, 4, 5, 6, 8, 10, 15, 20), rate = c(.2, .5, .05, .02, .3, .01, .04, .1), mu = c(.5, -.8, -.4, .7, 0, -.6, .3, -.2),
                      tau = c(.3, .6, .4, .8, .2, .5, .7, .35), ratio = c(1, 2, 1, 3, .5, 2, 1, .4))
-arms <- function(k, ratio) { n2 <- round(exp(runif(k, log(40), log(400)))); list(n1 = pmax(10, round(n2 * ratio)), n2 = n2) }
-draw <- function(type, k, rate, mu, tau, ratio = 1) {
-  s <- arms(k, ratio); theta <- rnorm(k, mu, tau); base <- rnorm(k, 0, .4)
-  if (type == "OR")  { x1 <- rbinom(k, s$n1, plogis(qlogis(rate) + base + theta)); x2 <- rbinom(k, s$n2, plogis(qlogis(rate) + base))
-                       return(list(a = x1, b = s$n1 - x1, c = x2, d = s$n2 - x2)) }
-  if (type == "PLO") return(list(x = rbinom(k, s$n2, plogis(qlogis(rate) + theta)), n = s$n2))
-  if (type == "IR")  return(list(x = rpois(k, s$n2 * rate * exp(theta)), t = s$n2))
-  list(x1 = rpois(k, s$n1 * rate * exp(base + theta)), t1 = s$n1, x2 = rpois(k, s$n2 * rate * exp(base)), t2 = s$n2)
-}
 for (type in c("OR", "IRR", "PLO", "IR")) for (i in seq_len(nrow(design))) {
   p <- design[i, ]
   add(type, sprintf("random, k = %d, rate %g", p$k, p$rate), do.call(draw, c(list(type), as.list(p))), type != "OR" || p$k %in% c(4, 6))

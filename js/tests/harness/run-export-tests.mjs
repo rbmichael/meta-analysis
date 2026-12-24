@@ -24,7 +24,7 @@ import { buildMVReportHTML, mvForestSVGs, mvForestState, initMV } from "../../ui
 import { vcalc, mvMeta } from "../../stats/multivariate.js";
 import { goshCompute } from "../../stats/gosh.js";
 import { drawBayesMuPosterior, drawFunnel, drawInfluencePlot, drawBaujatPlot, drawQQPlot, drawOrchardPlot, drawGoshPlot, drawLabbe } from "../../plots/plots.js";
-import { fmt } from "../../core/format.js";
+import { fmt, fmtP_APA } from "../../core/format.js";
 import { readFileSync } from "fs";
 
 // Concatenate all <w:t> text runs in an OOXML string.
@@ -206,6 +206,38 @@ export async function runExportTests() {
   chk('docThreeLevel — Three-Level',          wt.includes('Three-Level'));
   chk('docSelectionModel — Selection Model',  wt.includes('Selection Model'));
 
+  // ── Meta-regression: standardized residuals and bubble plot names ─────────
+  console.log('--- Meta-regression columns and names ---');
+  // R: rstandard(rma(yi, vi, mods = ~ year, data = BCG_WITH_YEAR, method = "REML"))$z
+  const RSTANDARD = [0.504567, -0.650215, -0.545442, -2.027713, 0.656059, 0.720358, -1.566993, 0.871292, 0.423080, -0.887271, 0.407862, 1.274289, 0.868510];
+  const entities = t => t.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+  const fittedTable = (out, row, cell, end) => {
+    const from = out.indexOf('Meta-Regression Fitted Values and Residuals'), table = out.slice(from, out.indexOf(end, from));
+    return (table.match(row) ?? []).map(r => (r.match(cell) ?? []).map(c => entities(c.replace(/<[^>]*>/g, '')).trim()));
+  };
+  for (const [report, rows] of [
+    ['HTML', fittedTable(buildReport(args2), /<tr[\s>][\s\S]*?<\/tr>/g, /<t[dh][\s>][\s\S]*?<\/t[dh]>|<t[dh]>[\s\S]*?<\/t[dh]>/g, '</table>')],
+    ['DOCX', fittedTable(docSectionXML('regression', args2), /<w:tr>[\s\S]*?<\/w:tr>/g, /<w:tc>[\s\S]*?<\/w:tc>/g, '</w:tbl>')],
+  ]) {
+    const [head = [], ...body] = rows.filter(r => r.length > 1);      // without the note below the table
+    chk(`${report} — standardized residuals of R in the fitted table`, head.at(-1) === 'Std. eᵢ' && body.length === RSTANDARD.length
+      && body.every((r, i) => r.length === 5 && r[0] === BCG_WITH_YEAR[i].label && r[4] === fmt(RSTANDARD[i])));
+  }
+  {
+    // A moderator name and an effect label (Hedges' g) with characters that HTML must escape, exactly once
+    const raw = [[10, 8], [11, 9], [13, 9], [12, 11]].map(([m1, m2], i) => ({ label: `S${i}`, m1, sd1: 2, n1: 20 + i, m2, sd2: 2, n2: 22, 'A & B <1': i }));
+    const args = buildReportArgs(runAnalysisHeadless(computeStudies(raw, 'SMD'), 'SMD', { ...BASE_OPTS, modSpec: [{ key: 'A & B <1', type: 'continuous' }] }));
+    const box = makeContainer('bubblePlots'), div = document.createElement('div'), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    div.dataset.moderator = 'A & B <1';
+    svg.append(document.createElementNS('http://www.w3.org/2000/svg', 'circle'));
+    div.append(svg);
+    box.append(div);
+    const html = buildReport(args), at = html.indexOf('<h2>Bubble Plot'), section = html.slice(at, html.indexOf('</section>', at));
+    chk('HTML — bubble plot heading and title escaped exactly once', section.startsWith('<h2>Bubble Plot — A &amp; B &lt;1</h2>')
+      && /<p class="apa-figure-title">Bubble plot of A &amp; B &lt;1 against [^<]*Hedges' g[^<]*<\/p>/.test(section) && !/&amp;(amp|lt);/.test(section));
+    box.remove();
+  }
+
   // ── Selection models ──────────────────────────────────────────────────────
   // Every kind of model must reach both exports. BCG effects are mostly negative.
   console.log('--- Selection models ---');
@@ -287,6 +319,7 @@ export async function runExportTests() {
   const plain = s => s.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&').replaceAll('&nbsp;', ' ').replaceAll('’', "'").replace(/\s+/g, ' ');
   const glmmReports = async (type, raw, opts = {}, change = m => m) => {
     const studies = computeStudies(raw, type), run = runAnalysisHeadless(studies, type, { ...BASE_OPTS, method: 'GLMM', ...opts }), args = buildReportArgs(run);
+    args.mccMethod = opts.mccMethod ?? args.mccMethod;
     args.m = change(args.m);
     args.forestOptions.m = args.m;
     args.gosh = goshCompute(studies.map(s => s.yi), studies.map(s => s.vi), { maxSubsets: 40 });
@@ -303,7 +336,7 @@ export async function runExportTests() {
       ['HTML', html.slice(html.indexOf('<body>')).split('<h2>').map((part, i) => (i ? part : 'Top</h2>' + part).split('</h2>'))
         .map(([h, ...text]) => [h, text.join('').replace(/<\/(td|th|p|h\d|text)>/g, '|').replace(/<[^>]*>/g, '').replace(/\|\s+/g, '|')])],
       ['DOCX', xml.split(/(?=<w:p>(?:(?!<\/w:p>).)*w:val="Heading1")/s).map(part => part.split('</w:p>').map(extractWt)).map(([h, ...text]) => [h, text.join('|')])],
-    ].map(([name, sections]) => ({ name, sections: sections.map(([h, text]) => [plain(h), plain(text)]) }));
+    ].map(([name, sections]) => ({ name, raw: name === 'HTML' ? html : xml, sections: sections.map(([h, text]) => [plain(h), plain(text)]) }));
   };
   // wanted: { heading, or its start: [texts] }. absent: texts that must not be anywhere
   const inBoth = (name, reports, wanted, absent = []) => reports.forEach(({ name: report, sections }) => {
@@ -336,7 +369,7 @@ export async function runExportTests() {
     const estimate = fmt(back(r.est)), ci = range(back, r.z.lo, r.z.hi), year = [{ key: 'year', type: 'continuous' }];
     const reports = await glmmReports(type, rawOf(row.data, i => ({ group: isOR ? subR.group[i] : i % 2 ? 'x' : 'y', year: 1990 + i })),
       isOR ? {} : { modSpec: year, scaleModSpec: type === 'PLO' ? year : [] });
-    const left = isOR ? ' Studies that the GLMM leaves out are included.' : '';
+    const left = isOR ? ' Studies that the GLMM leaves out are included.' : '', METHOD = `Generalized linear mixed model (GLMM), ${model}, ML`;
     inBoth(`${type}: summary, with the numbers of R`, reports, { Summary: [
       `Generalized linear mixed model (GLMM), ${model}, ML`, `k = ${row.k}`, `${estimate}, SE = ${fmt(r.se)}, 95% CI ${ci}`, `|${range(back, r.z.predLo, r.z.predHi)}|`,
       `${fmt(r.tau2)}, 95% CI ${range(x => x, ...row.profile.tau2)}`, `Q (df = ${row.df})|${fmt(row.Qml)}`, 'FE = fixed effects (the same model with τ² = 0)',
@@ -353,7 +386,7 @@ export async function runExportTests() {
     inBoth(`${type}: notes of the inverse-variance parts`, reports, {
       'Publication Bias': ['These tests do not use the GLMM; the τ² for TES is from inverse-variance pooling with ML.'],
       'Influence Diagnostics': [IV + left], 'Influence Plot': [IV + left], 'Normal Q-Q Plot': [IV + left], 'Baujat Plot': [IV_FIXED + left], 'GOSH Plot': [IV_FIXED + left],
-      ...(isOR ? { 'Step-Function Selection Model': ['Unadjusted = inverse-variance pooling with ML, not the GLMM.'] } : type !== 'PLO' ? { 'Meta-Regression': [`k = ${row.kGiven} · ML · `, IV] } : { 'Location-Scale Model': [IV], 'P-uniform (': [`RE (GLMM, uncorrected)|${estimate}|${ci}|`, 'Fixed effect (inverse variance, uncorrected)|'] }),
+      ...(isOR ? { 'Step-Function Selection Model': ['Unadjusted = inverse-variance pooling with ML, not the GLMM.'] } : type !== 'PLO' ? { 'Meta-Regression': [`k = ${row.kGiven} · ${METHOD} · Normal CI`, 'compare them only between GLMM regressions on the same studies.'] } : { 'Location-Scale Model': [IV], 'P-uniform (': [`RE (GLMM, uncorrected)|${estimate}|${ci}|`, 'Fixed effect (inverse variance, uncorrected)|'] }),
     });
     if (isOR) {
       const leftOut = '1 study left out of the pooled result, because a study with no events, or only events, in both groups says nothing about the odds ratio.', pooled = 'The pooled results leave out 1 study that says nothing about the effect.';
@@ -388,6 +421,190 @@ export async function runExportTests() {
   inBoth('no limits, without groups', await glmmReports('IRR', irr.map(s => ({ ...s, group: '' })), { ciMethod: 'PL' }), { 'Orchard Plot': ['Diamond = pooled estimate', ARROW] }, bad);
   inBoth('clusters', await glmmReports('IRR', irr.map((s, i) => ({ ...s, cluster: String(i >> 1) })), { hasClusters: true }),
     { Summary: ['ℹ The pooled result does not use the clusters: a GLMM has no cluster-robust SE.'] }, [...bad, 'Robust Variance', 'Three-Level Model']);
+
+  // ── GLMM meta-regression ──────────────────────────────────────────────────
+  // Numbers are those of R (crosscheck_glmm_reg.json), texts are typed here. A moderator and a category are named with characters that
+  // HTML and Word must escape. The bubble plots are stand-ins: the reports take whatever plot is on the page.
+  console.log('--- GLMM meta-regression ---');
+  const G = JSON.parse(readFileSync(new URL('../crosscheck_glmm_reg.json', import.meta.url)));
+  const ODD = 'A & B <1', ODD_LEVEL = 'b <&>';      // ODD_LEVEL sorts where "b" does, so R's reference level stays
+  const bubbles = makeContainer('bubblePlots');
+  const glmmRegression = async (row, { names = {}, levels = {}, clusters = false, ciMethod = 'normal', mccMethod = 'none' } = {}) => {
+    const key = name => names[name] ?? name;
+    const raw = rawOf(row.data, i => ({
+      cluster: clusters ? String(i >> 1) : '',
+      mods: Object.fromEntries(row.moderators.map(m => [key(m.key), m.type === 'categorical' ? levels[row.mods[m.key][i]] ?? row.mods[m.key][i] ?? '' : row.mods[m.key][i] ?? NaN])),
+    }));
+    const modSpec = row.moderators.map(m => ({ ...m, key: key(m.key) }));
+    bubbles.replaceChildren(...modSpec.map(m => {
+      const div = document.createElement('div'), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      div.dataset.moderator = m.key;
+      svg.append(document.createElementNS('http://www.w3.org/2000/svg', 'circle'));
+      div.append(svg);
+      return div;
+    }));
+    const interactionSpec = (row.interactions ?? []).map(ix => ({ name: ix.name, termA: key(ix.termA), termB: key(ix.termB) }));
+    return glmmReports(row.type, raw, { modSpec, interactionSpec, hasClusters: clusters, ciMethod, mccMethod });
+  };
+  const sectionOf = (sections, heading) => sections.filter(([h]) => h.startsWith(heading)).map(([, text]) => text).join('|');
+  // Texts that must not be at the regression, and names that must be escaped
+  const regressionClean = (name, reports, absent = []) => reports.forEach(({ name: report, raw, sections }) => {
+    const text = sectionOf(sections, 'Meta-Regression'), found = [...bad, 'This analysis has no GLMM version', 'regardless of', 'Std.', ...absent].filter(t => text.includes(t));
+    chk(`${report} — ${name}: nothing of another method at the regression${found.length ? `; found ${found.join(', ')}` : ''}`, text && !found.length);
+    chk(`${report} — ${name}: names escaped exactly once`, !raw.includes(ODD) && !raw.includes(ODD_LEVEL) && raw.includes('A &amp; B &lt;1') && !/&amp;(amp|lt);/.test(raw));
+  });
+
+  const MODEL = 'The GLMM uses the numbers of events themselves, without a continuity correction. QE is a likelihood ratio test of the model with τ² = 0 against a model that gives each study its own effect (the saturated model). '
+    + 'I² compares τ² with the typical variance of the studies, which has a continuity correction where needed. R² compares τ² with that of a GLMM without moderators on the same studies. '
+    + 'LL, AIC and BIC are those of the numbers of events: compare them only between GLMM regressions on the same studies.';
+  const FITTED = 'yᵢ = estimate of each study by itself, with a continuity correction where needed, such as for zero events; the meta-regression does not use it. ŷᵢ = value of the meta-regression for the study; eᵢ = yᵢ − ŷᵢ. Standardized residuals are not calculated with a GLMM.';
+  const MARKERS = 'Larger markers = more precise studies (1/variance, with a minimum size). A GLMM does not give weights to studies.';
+  const BUBBLE = `Line and band = the GLMM meta-regression and its confidence interval. ${MARKERS}`;
+  const PARTIAL = 'The points are partial residuals: the residual of each study plus the effect of this moderator. Line = the effect of this moderator in the GLMM, placed at the mean of the residuals';
+  const LRT = 'LRT = likelihood ratio test against a GLMM on the same studies without the coefficients of that row.';
+  const metaLine = (row, model) => `k = ${row.k} · Generalized linear mixed model (GLMM), ${model}, ML · Normal CI · τ² = ${fmt(row.ml.tau2)} · I² = ${fmt(row.ml.I2)}% · R² = ${fmt(row.R2 * 100)}% · AIC = ${fmt(row.AIC)} · BIC = ${fmt(row.BIC)} · LL = ${fmt(row.ml.ll)}`;
+  const coefficients = (row, names) => names.map((n, j) => `|${n}|${fmt(row.ml.beta[j])}|${fmt(row.ml.se[j])}|${fmt(row.ml.z.stat[j])}|`);
+  const fittedValues = row => row.X.map(x => `|${fmt(x.reduce((sum, v, j) => sum + v * row.ml.beta[j], 0))}|`);
+  const rowNamed = (type, name) => G.rows.find(r => r.type === type && r.name === name);
+
+  {
+    const row = rowNamed('OR', 'random, categorical, no information, missing');
+    const reports = await glmmRegression(row, { names: { group: ODD }, levels: { b: ODD_LEVEL }, clusters: true });
+    const LEFT = '2 studies left out of the regression, because a study with no events, or only events, in both groups says nothing about the odds ratio. 1 study left out of the regression, because it has no value for a moderator.';
+    const names = ['intercept', `${ODD}:${ODD_LEVEL}`, `${ODD}:c`];
+    inBoth('regression with a GLMM, with the numbers of R', reports, { 'Meta-Regression': [
+      metaLine(row, 'hypergeometric-normal'), ...coefficients(row, names), `QE(${row.QEdf}) = ${fmt(row.QE)}`, `QM χ²(2) = ${fmt(row.ml.z.QM)}`, ...fittedValues(row),
+      MODEL, LEFT, 'The regression does not use the clusters: a GLMM has no cluster-robust SE.', 'Study|yᵢ|ŷᵢ|eᵢ|', FITTED,
+    ], 'Bubble Plot —': [BUBBLE], References: ['Stijnen, T.', 'Thompson, S. G.'] }, ['random-effects weight', 'partial residuals', 'Per-Moderator']);
+    regressionClean('regression with a GLMM', reports, ['CR1']);
+    reports.forEach(({ name: report, sections }) => chk(`${report} — the bubble plot heading has the name once`, sections.filter(([h]) => h === `Bubble Plot — ${ODD}`).length === 1));
+  }
+  {
+    const row = rowNamed('IRR', 'random, continuous and categorical, rare');
+    const reports = await glmmRegression(row, { names: { group: ODD }, levels: { b: ODD_LEVEL } });
+    inBoth('two moderators: tests of each', reports, { 'Meta-Regression': [
+      metaLine(row, 'binomial-normal'), ...coefficients(row, ['intercept', 'dose', `${ODD}:${ODD_LEVEL}`, `${ODD}:c`]),
+      ...row.terms.map((t, i) => `|${t.name === 'group' ? ODD : t.name}|${fmt(row.ml.z.mods[i].QM)}|${fmt(t.lrt)}|${t.df}|`), `${LRT}|`,
+      '2 studies left out of the regression, because a study without events in either group says nothing about the rate ratio.',
+    ], 'Bubble Plot — dose': [`${PARTIAL}; band = its confidence interval with the other moderators at their plain mean. ${MARKERS}`] }, ['no value for a moderator', 'does not use the clusters']);
+    regressionClean('two moderators', reports, ['NA =']);
+  }
+
+  {
+    const row = rowNamed('IRR', 'random, continuous and categorical, rare');
+    const studies = computeStudies(rawOf(row.data, i => ({ mods: { dose: row.mods.dose[i], group: row.mods.group[i] } })), row.type);
+    const args = buildReportArgs(runAnalysisHeadless(studies, row.type, { ...BASE_OPTS, method: 'GLMM', modSpec: row.moderators }));
+    args.reg = { ...args.reg, modTests: args.reg.modTests.map(t => ({ ...t, lrt: NaN, lrtP: NaN })) };       // stands for two refits without an estimate
+    for (const [report, out] of [['HTML', buildReport(args)], ['DOCX', extractWt(docSectionXML('regression', args))]])
+      chk(`${report} — no LRT has an estimate: NA, and what it means`, ['LRT χ²', `${LRT} NA = the model without those coefficients has no estimate.`].every(t => out.includes(t)));
+  }
+
+  {
+    const row = rowNamed('IRR', 'random, interaction'), { t } = row.ml;
+    const HOLM = [0.461120, 0.014680, 0.026292];          // R: p.adjust(p, "holm") of the p of ml.t.mods in the reference file
+    const reports = await glmmRegression(row, { ciMethod: 't', mccMethod: 'holm' });
+    inBoth('t tests, Holm and an interaction', reports, { 'Meta-Regression': [
+      `|Predictor|β|SE|t(${row.QEdf})|p|95% CI|VIF|`,
+      ...row.colNames.map((n, j) => `|${n}|${fmt(row.ml.beta[j])}|${fmt(row.ml.se[j])}|${fmt(t.stat[j])}|${fmtP_APA(t.p[j])}|[${fmt(t.lo[j])}, ${fmt(t.hi[j])}]|`),
+      '|Moderator|F (Wald)|LRT χ²|df|p (Wald)|p (LRT)|p (Holm)|',
+      ...row.terms.map((term, i) => `|${term.name}|${fmt(t.mods[i].QM)}|${fmt(term.lrt)}|${term.df}|${fmtP_APA(t.mods[i].QMp)}|${fmtP_APA(term.lrtP)}|${fmtP_APA(HOLM[i])}|`),
+      'Holm correction applied across 3 moderator tests.',
+    ], 'Bubble Plot — dose': [`${PARTIAL}. Interactions are not included in the points and the line, and there is no band. ${MARKERS}`] });
+  }
+
+  // An exception in the regression, by any method, or in the location-scale model: the reason is in both reports
+  {
+    const studies = computeStudies([[10, 40, 20, 30], [5, 45, 9, 41], [12, 88, 15, 85], [7, 60, 11, 58], [9, 70, 16, 66]].map(([a, b, c, d], i) => ({ label: `S${i}`, a, b, c, d, mods: { x: i ? 2 : 1 } })), 'OR');
+    const say = console.error;
+    console.error = () => {};                           // a name that cannot be read makes the model throw
+    const x = { key: 'x', name: 'x', type: 'continuous', transform: 'linear' }, broken = { toString() { throw new Error('unreadable name'); } };
+    const args = buildReportArgs(runAnalysisHeadless(studies, 'OR', { ...BASE_OPTS, method: 'REML', modSpec: [{ ...x, key: broken }] }));
+    const ls = buildReportArgs(runAnalysisHeadless(studies, 'OR', { ...BASE_OPTS, method: 'REML', modSpec: [], scaleModSpec: [{ ...x, key: broken }] }));
+    console.error = say;
+    for (const [report, out] of [['HTML', buildReport(args)], ['DOCX', extractWt(docSectionXML('regression', args))]])
+      chk(`${report} — REML, an exception in the regression: the reason`, args.reg.rankDeficientCause === 'exception' && out.includes('Meta-Regression') && out.includes('The meta-regression stopped with an error: unreadable name'));
+    for (const [report, out] of [['HTML', buildReport(ls)], ['DOCX', extractWt(docSectionXML('locationScale', ls))]])
+      chk(`${report} — an exception in the location-scale model: the reason`, ls.ls.rankDeficientCause === 'exception' && out.includes('Location-Scale Model') && out.includes('The location-scale model stopped with an error: unreadable name'));
+  }
+
+  // A regression without numbers: the reason, and nothing else
+  const onlyReason = (name, reports, text) => {
+    reports.forEach(({ name: report, sections }) => {
+      const got = sectionOf(sections, 'Meta-Regression').replace(/^[|\s]+|[|\s]+$/g, '');
+      chk(`${report} — ${name}: only the reason${got === text ? '' : `; got "${got}"`}`, got === text);
+    });
+    inBoth(`${name}: no bubble plot`, reports, {}, ['the GLMM meta-regression and its', 'Line = meta-regression fit', 'Bubble Plot']);
+  };
+  {
+    const bcg = [[4, 119, 11, 128], [6, 300, 29, 274], [3, 228, 11, 209], [62, 13536, 248, 12619], [33, 5036, 47, 5761], [180, 1361, 372, 1079]].map(([a, b, c, d], i) => ({ label: `S${i}`, a, b, c, d, mods: { x: i } }));
+    const args = buildReportArgs(runAnalysisHeadless(computeStudies(bcg, 'OR'), 'OR', { ...BASE_OPTS, method: 'REML', modSpec: [{ key: 'x', name: 'x', type: 'continuous', transform: 'linear' }] }));
+    chk('a paper that both the regression and a bias test use is in the references once', buildReport(args).split('Explaining heterogeneity in meta-analysis').length === 2);
+  }
+  const unbounded = await glmmRegression(G.unbounded[0], { names: { dose: ODD } });
+  inBoth('no convergence: no reference for the regression', unbounded, {}, ['Explaining heterogeneity in meta-analysis']);
+  onlyReason('no convergence', unbounded,
+    '⚠ The generalized linear mixed model did not converge: the estimate of τ² kept growing, so the data do not determine it. There is no regression result.');
+  const separated = (type, name) => G.separated.find(r => r.type === type && r.name === name);
+  const lead = (names, these) => `⚠ No finite estimate for ${names}: the further ${these ? 'these coefficients move from 0 together' : 'this coefficient moves from 0'}, with the others adjusted, the fit to the numbers of events never gets worse.`;
+  const REFERENCE = 'If that category is the reference category, the coefficients of all the other categories are named.';
+  const ARMS = 'have no events, or all have only events, in the same group (group 1 or group 2)';
+  const oneInfinite = await glmmRegression(separated('OR', 'no events in one group of a category'), { names: { group: ODD } });
+  onlyReason('separated, a category', oneInfinite,
+    `${lead(`${ODD}:b`)} This happens, for example, when all studies of a category ${ARMS}. Combine categories, or leave the moderator out. ${REFERENCE}`);
+  regressionClean('separated', oneInfinite);
+  onlyReason('separated, the reference category', await glmmRegression(separated('PLO', 'no events in the reference category'), { names: { group: ODD } }),
+    `${lead(`${ODD}:b and ${ODD}:c`, true)} This happens, for example, when all studies of a category have no events, or all have only events. Combine categories, or leave the moderator out. ${REFERENCE}`);
+  onlyReason('separated, an interaction only', await glmmRegression(separated('IR', 'no events in one cell of two groups')),
+    `${lead('group:b×method:old')} This happens, for example, when every category has events, but one combination of categories has none. Leave out the interaction, or combine categories.`);
+  onlyReason('separated, one number', await glmmRegression(separated('IRR', 'continuous, events in one group only'), { names: { dose: 'dose: mg' } }),
+    `${lead('dose: mg')} Leave the moderator out.`);
+  onlyReason('separated, two numbers', await glmmRegression(separated('IR', 'two moderators together')),
+    `${lead('dose and size', true)} Leaving out one of these moderators can be enough, but not always.`);
+  const one = (type, data, mods, moderators, interactions) => ({ type, data, mods, moderators, interactions });
+  const number = (key, transform = 'linear') => ({ key, type: 'continuous', transform }), category = key => ({ key, type: 'categorical' });
+  const INTERACTION = [{ name: 'g×r', termA: 'g', termB: 'r' }];
+  onlyReason('separated, a curve', await glmmRegression(one('PLO', { x: [0, 0, 0, 10, 10], n: [10, 10, 10, 10, 10] }, { dose: [1, 2, 3, 4, 5] }, [number('dose', 'poly2')])),
+    `${lead('dose and dose²', true)} A linear term can be enough; otherwise leave the moderator out.`);
+  const eight = { x: [3, 5, 8, 6, 9, 4, 7, 2], n: [20, 30, 40, 35, 50, 25, 45, 22] }, g = 'a,a,a,b,b,b,a,b'.split(',');
+  onlyReason('separated, a category and a combination', await glmmRegression(one('PLO', { x: [3, 5, 8, 0, 9, 4, 7, 2], n: eight.n },
+    { g, r: 'n,s,n,n,s,s,s,s'.split(',') }, [category('g'), category('r')], INTERACTION)),
+    `${lead('g:b and g:b×r:s', true)} This happens, for example, when all studies of a category, or of a combination of categories, have no events, or all have only events. Leaving out the interaction can be enough; otherwise combine categories, or leave the moderator out. ${REFERENCE}`);
+  onlyReason('separated, a category and a number together', await glmmRegression(one('PLO', { x: [0, 0, 10, 10, 0, 0, 10, 10], n: [10, 10, 10, 10, 10, 10, 10, 10] },
+    { g: 'a,a,a,a,b,b,b,b'.split(','), dose: [1, 2, 3, 4, 3, 4, 5, 6] }, [category('g'), number('dose')])),
+    `${lead('g:b and dose', true)} Combining categories, or leaving out one of these moderators, can be enough, but not always.`);
+  onlyReason('separated, the reference combination', await glmmRegression(one('PLO', { x: [0, 5, 0, 6, 9, 4, 7, 2], n: eight.n },
+    { g, r: 'n,s,n,n,s,s,s,s'.split(',') }, [category('g'), category('r')], INTERACTION)),
+    `${lead('g:b, r:s and g:b×r:s', true)} Combining categories, or leaving out the interaction or one of these moderators, can be enough, but not always.`);
+  const MISSING = '|2 studies left out of the regression, because they have no value for a moderator.';
+  const lacking = { x: [0, 0, 0, 5, 6], n: [10, 12, 14, 16, 18] };
+  onlyReason('separated, the intercept', await glmmRegression(one('PLO', lacking, { g: ['a', 'a', 'a', null, null] }, [category('g')])),
+    `⚠ No finite estimate for the intercept: no study used in the regression has an event.${MISSING}`);
+  onlyReason('separated, no study with an event', await glmmRegression(one('PLO', lacking, { g: ['a', 'a', 'b', null, null] }, [category('g')])),
+    `⚠ No finite estimate for g:b: no study used in the regression has an event.${MISSING}`);
+
+  const few = one('PLO', { x: [3, 5, 8], n: [20, 30, 40] }, { dose: [1, null, null] }, [number('dose')]);
+  onlyReason('too few studies', await glmmRegression(few), `⚠ Too few studies for the meta-regression: 1 can be used, and 2 coefficients need at least 3.${MISSING}`);
+  onlyReason('too few studies for a spline', await glmmRegression(one('PLO', { x: [3, 5, 8, 6], n: [20, 30, 40, 35] },
+    { g: ['a', 'b', 'c', 'a'], dose: [1, 2, 2, 2] }, [category('g'), number('dose', 'rcs5')])),
+    '⚠ Too few studies for the meta-regression: 4 can be used, and it needs more studies than it has coefficients.');
+  for (const [knots, dose, advice] of [[3, [1, 2, 2, 2, 2, 2, 2, 2], 'Use a linear term.'], [4, [1, 1, 1, 1, 2, 2, 2, 2], 'Use fewer knots, or a linear term.']])
+    onlyReason(`too few values for ${knots} knots`, await glmmRegression(one('PLO', eight, { dose }, [number('dose', `rcs${knots}`)]), { names: { dose: ODD } }),
+      `⚠ The studies used have too few different values of ${ODD} for a spline with ${knots} knots, or too many of them share one value. ${advice}`);
+
+  const collinear = constant => `⚠ The coefficients cannot be estimated, because terms of the model are collinear. This happens ${constant ? 'with a number that is the same in every study used (leave it out), or ' : ''}with two moderators that carry the same information, or partly the same (leave one out).`;
+  const COLLINEAR = collinear(true);
+  onlyReason('collinear, a constant', await glmmRegression({ ...few, mods: { dose: [2, 2, 2] } }), COLLINEAR);
+  onlyReason('collinear, a combination without studies', await glmmRegression(one('PLO', eight, { g, r: 'n,n,n,n,s,s,n,s'.split(',') }, [category('g'), category('r')], INTERACTION)),
+    `${collinear(false)} It also happens with a combination of categories (or a part of the interaction) that no study has (leave out the interaction).`);
+  onlyReason('collinear, a number that does not vary in a category', await glmmRegression(one('PLO', eight, { g, dose: [1, 2, 3, 2, 2, 2, 4, 2] },
+    [category('g'), number('dose')], [{ name: 'dose×g', termA: 'dose', termB: 'g' }])),
+    `${COLLINEAR} It also happens with a combination of categories (or a part of the interaction) that no study has, or with a number that is the same in every study of a category (leave out the interaction).`);
+  onlyReason('collinear, a curve with two values in a category', await glmmRegression(one('PLO', { x: [3, 5, 8, 6, 9, 4, 7, 2, 5], n: [...eight.n, 31] }, { g: 'a,a,a,a,a,b,b,b,b'.split(','), dose: [1, 2, 3, 4, 5, 1, 1, 3, 3] },
+    [category('g'), number('dose', 'poly2')], [{ name: 'dose×g', termA: 'dose', termB: 'g' }])),
+    `${COLLINEAR} It also happens with a combination of categories (or a part of the interaction) that no study has, or with a number that is the same, or for a curve has only a few different values, in the studies of a category (leave out the interaction). It also happens with a curve for a moderator with only a few different values (use a linear term).`);
+  onlyReason('collinear, a curve with two values', await glmmRegression(one('PLO', eight, { dose: [1, 1, 1, 1, 2, 2, 2, 2] }, [number('dose', 'poly2')])),
+    `${COLLINEAR} It also happens with a curve for a moderator with only a few different values (use a linear term).`);
+  bubbles.remove();
   plots.forEach(svg => svg.remove());
 
   // ── Multivariate mode ─────────────────────────────────────────────────────

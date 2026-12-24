@@ -8,10 +8,11 @@
 
 import { MIN_VAR } from "../core/constants.js";
 import { normalCDF, normalQuantile, chiSquareCDF, tCDF, tCritical, fCDF, fTailP, modValue } from "../core/utils.js";
-import { cholFactor, cholLogDet, cholSolveVec, cholInverse, matInverse, logDet, diagSE } from "../core/linalg.js";
+import { cholFactor, cholLogDet, cholSolveVec, cholInverse, matInverse, logDet } from "../core/linalg.js";
 // bfgs is imported from selection.js to avoid a circular dep through analysis.js.
 // Safe: bfgs is only called inside mvMeta (a function body), never at module init.
 import { bfgs } from "./selection.js";
+import { uncorrelated, testable } from "./glmm-regression.js";
 
 // =============================================================================
 // Ψ (between-study covariance) parameterization
@@ -345,15 +346,13 @@ export function mvMeta(rows, V, opts = {}) {
     Xrows: block.rows.map(r => _xrow(outcomeIdx.get(r._oid), r)),
   }));
 
-  // X'X — unweighted design matrix cross-product; constant w.r.t. θ.
-  // Used in REML logLik normalizing constant: +q_total/2·log(2π) + ½·log|X'X|.
-  const XtX = Array.from({ length: q_total }, () => new Array(q_total).fill(0));
-  for (const { Xrows } of studyData)
-    for (const xr of Xrows)
-      for (let c1 = 0; c1 < q_total; c1++)
-        for (let c2 = 0; c2 < q_total; c2++)
-          XtX[c1][c2] += xr[c1] * xr[c2];
-  const logDetXtX = logDet(XtX);
+  // Everything is calculated with uncorrelated columns Z in place of X, as in metaRegression(): β = back·γ. With X itself, rounding errors are large
+  // if columns are almost collinear, such as a year and its interaction. The likelihood is the same, also with REML: |X'Ω⁻¹X| / |X'X| does not change.
+  const basis = uncorrelated(studyData.flatMap(s => s.Xrows.map(xr => Array.from(xr))));
+  if (!basis) return mvErr("The moderators are collinear: a column of the design matrix depends on the others");
+  const { Z: zRows, back } = basis;
+  let used = 0;
+  for (const s of studyData) s.Xrows = s.Xrows.map(() => zRows[used++]);
 
   // ---- Starting values ----
   const tau2_0 = _initTau2(studyData, P);
@@ -475,9 +474,11 @@ export function mvMeta(rows, V, opts = {}) {
   const XOXinv = matInverse(XOX);
   if (XOXinv === null) return mvErr('Singular information matrix X\'Ω⁻¹X at converged parameters');
 
-  // Fixed effects β̂ = (X'Ω⁻¹X)⁻¹ X'Ω⁻¹y
-  const beta = XOXinv.map(row => row.reduce((s, v, j) => s + v * XOy[j], 0));
-  const se   = diagSE(XOXinv);
+  // Fixed effects γ̂ = (Z'Ω⁻¹Z)⁻¹ Z'Ω⁻¹y (from here on, X in a name is Z), and β̂ = back·γ̂
+  const times = (row, v) => row.reduce((s, x, j) => s + x * v[j], 0);
+  const gamma = XOXinv.map(row => times(row, XOy));
+  const beta  = back.map(row => times(row, gamma));
+  const se    = back.map(row => Math.sqrt(Math.max(0, times(row, XOXinv.map(v => times(v, row))))));
 
   // Residual df: total observations minus fixed-effect parameters.
   // Matches metafor rma.mv(test="t") default df.
@@ -509,12 +510,13 @@ export function mvMeta(rows, V, opts = {}) {
   // rma.mv() with btt = the moderator coefficients. By default rma.mv() also tests the pooled effects here,
   // because the model has no intercept.
   const first = q_total > P ? P : 0;
-  const bTest = beta.slice(first);
-  const covInv = matInverse(XOXinv.slice(first).map(row => row.slice(first)));
+  const tested = testable({ inside: { back, gamma, vcov: XOXinv } }, beta.map((_, j) => j).slice(first));
+  const bTest = tested ? tested.beta : [];
+  const covInv = tested && matInverse(tested.vcov);
   const QM    = covInv
     ? Math.max(0, bTest.reduce((s, bi, i) => s + bi * bTest.reduce((t, bj, j) => t + covInv[i][j] * bj, 0), 0))
     : NaN;
-  const df_QM = bTest.length;
+  const df_QM = q_total - first;
   const pQM   = isFinite(QM) ? 1 - chiSquareCDF(QM, df_QM) : NaN;
   // F-test equivalent (used when ciMethod === "t"): F = QM/df_QM ~ F(df_QM, df_residual)
   const Fstat = df_QM > 0 ? QM / df_QM : NaN;
@@ -597,8 +599,8 @@ export function mvMeta(rows, V, opts = {}) {
   if (method === "REML") {
     logL -= 0.5 * logDet(XOX);
     // REML normalizing constant: +q_total/2·log(2π) + ½·log|X'X|
-    // (X'X is the unweighted design cross-product, constant w.r.t. θ)
-    logL += q_total / 2 * Math.log(2 * Math.PI) + 0.5 * logDetXtX;
+    // (here Z'Z = n·I)
+    logL += q_total / 2 * Math.log(2 * Math.PI) + q_total / 2 * Math.log(n);
   }
 
   // AIC / BIC

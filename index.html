@@ -1053,7 +1053,7 @@
       dependencies beyond a modern browser. All computation runs locally in JavaScript — data
       never leaves the machine.</p>
 
-	  <p>Version 1.6.0 · <a href="https://github.com/rbmichael/meta-analysis" target="_blank" rel="noopener">GitHub</a> · DOI: <a href="https://doi.org/10.5281/zenodo.20470389">10.5281/zenodo.20470389</a></p>
+	  <p>Version 1.7.0 · <a href="https://github.com/rbmichael/meta-analysis" target="_blank" rel="noopener">GitHub</a> · DOI: <a href="https://doi.org/10.5281/zenodo.20470389">10.5281/zenodo.20470389</a></p>
 
       <section class="about-author">
         <h2>Author</h2>
@@ -1065,7 +1065,7 @@
         <p>If you use FOSMA in published work, please cite:</p>
         <blockquote class="about-citation">
           Michael, R. B. (2026). <em>Free and Open-Source Meta-Analysis (FOSMA): a browser-based
-          meta-analysis tool</em> (Version 1.6.0). Zenodo.
+          meta-analysis tool</em> (Version 1.7.0). Zenodo.
           <a href="https://doi.org/10.5281/zenodo.20470389">https://doi.org/10.5281/zenodo.20470389</a>
         </blockquote>
         <p><em>The author declares no conflicts of interest. This work received no external funding.</em></p>
@@ -1133,7 +1133,7 @@
       <ul>
         <li><strong>τ² estimators:</strong> REML (default), DerSimonian–Laird (DL), Paule–Mandel (PM), Empirical Bayes (EB), Paule–Mandel Median (PMM), Generalised Q Median (GENQM), Maximum Likelihood, Hunter–Schmidt, Hedges, Sidik–Jonkman, Generalised Q (GENQ), Iterated DL (DLIT), Hunter–Schmidt corrected (HSk), Square-root GENQ (SQGENQ), EBLUP (= REML) — 15 options</li>
         <li><strong>Pooling methods:</strong> Inverse-variance (default; RE and FE); Mantel–Haenszel (OR, RR, RD) and Peto one-step (OR only) — fixed-effects pooling that operates directly on cell counts and handles single-zero cells without a continuity correction</li>
-        <li><strong>Generalized linear mixed model (GLMM)</strong> — pools OR, IRR, PLO or IR from the numbers of events with their exact distribution (hypergeometric, binomial or Poisson) and normally distributed true effects, by maximum likelihood, without a continuity correction; CI normal, <em>t</em> or profile likelihood; also in subgroups, leave-one-out and cumulative analysis (Stijnen et al., 2010)</li>
+        <li><strong>Generalized linear mixed model (GLMM)</strong> — pools OR, IRR, PLO or IR from the numbers of events with their exact distribution (hypergeometric, binomial or Poisson) and normally distributed true effects, by maximum likelihood, without a continuity correction; CI normal, <em>t</em> or profile likelihood; also in subgroups, leave-one-out, cumulative analysis and meta-regression (Stijnen et al., 2010)</li>
         <li><strong>Common language effect size (CLES)</strong> — displayed alongside the RE pooled estimate for standardised mean difference types (SMD, SMDH, SMD_paired, SMD1, SMCC); CLES = Φ(d / √2), the probability that a randomly drawn score from group 1 exceeds group 2; 95% CI transformed from the RE CI (McGraw &amp; Wong, 1992)</li>
         <li><strong>CI methods:</strong> Normal/Wald, Knapp–Hartung, <em>t</em>-distribution, Profile Likelihood (REML, ML or GLMM)</li>
         <li><strong>Statistics:</strong> Cochran's <em>Q</em>, <em>I</em>², <em>H</em>², τ², 95% prediction interval (Higgins 2009)</li>
@@ -1204,9 +1204,19 @@
       both a <strong>Wald QM</strong> statistic and a <strong>Likelihood Ratio Test
       (LRT)</strong> for each moderator. LRT = 2·(LL<sub>ML,full</sub> −
       LL<sub>ML,reduced</sub>) ~ χ²(df); the reduced model omits that moderator's
-      columns. LRT always uses ML estimation internally regardless of the τ² method
-      selected, since REML log-likelihoods cannot be compared across different
+      columns. With a τ² estimator, the LRT always uses ML estimation internally, whichever
+      estimator is selected, since REML log-likelihoods cannot be compared across different
       fixed-effect structures (Verbeke &amp; Molenberghs 2000).</p>
+      <p><strong>With a GLMM</strong> (OR, IRR, PLO, IR), the meta-regression is a generalized linear
+      mixed model of the numbers of events, fitted by maximum likelihood without a continuity
+      correction, as <code>rma.glmm(mods = )</code> in metafor (<code>model = "CM.EL"</code> for OR
+      and IRR; Stijnen et al., 2010). <em>Q</em><sub>E</sub> and the per-moderator LRTs are likelihood
+      ratio tests, <em>R</em>² compares τ² with that of a GLMM without moderators on the same studies,
+      and AIC and BIC can only be compared between GLMM regressions on the same studies. There are no
+      standardized residuals, no cluster-robust SE and no permutation test, and bubble sizes show
+      precision, not weights. If a coefficient would be infinite or the model does not converge, the
+      app says so and gives no numbers. Scale moderators (location-scale model) use inverse variance
+      with ML.</p>
       <p><strong>Non-linear transforms</strong> for continuous moderators are available via
       the transform dropdown when adding a moderator:</p>
       <ul>
@@ -1242,7 +1252,7 @@
       Permutation p = share of the statistics, including the observed one, that are at least Q<sub>M,obs</sub>.
       Recommended when k &lt; 20 and parametric approximations may be unreliable
       (Higgins &amp; Thompson, 2004). Runs in a Web Worker with a live progress bar;
-      equivalent to <code>metafor::permutest(res, iter=999)</code>.</p>
+      equivalent to <code>metafor::permutest(res, iter=999)</code>. Not available with a GLMM.</p>
 
       <p><strong>Custom contrasts</strong> — after running a meta-regression, expand the
       <em>Custom contrasts</em> panel to test any linear combination of coefficients:
@@ -1312,7 +1322,8 @@
           </tr>
         </tbody>
       </table>
-      <p>Not available with M-H or Peto pooling methods, or for the pooled result of a GLMM.
+      <p>Not available with M-H or Peto pooling methods. With a GLMM, RVE and the three-level model are
+      not available, and neither the pooled result nor the meta-regression has a cluster-robust SE.
       Based on Hedges, Tipton &amp; Johnson (2010) and Van den Noortgate et al. (2013).</p>
 
       <!-- ---- Multivariate meta-analysis ---- -->
@@ -1361,7 +1372,7 @@
             <tr><td>P-uniform</td><td>Publication-bias-corrected effect size estimate.</td></tr>
             <tr><td>RoB traffic light</td><td>Per-study, per-domain ratings as a colour-coded grid.</td></tr>
             <tr><td>RoB summary</td><td>Stacked bar chart of domain-level rating distributions.</td></tr>
-            <tr><td>Bubble plots</td><td>Meta-regression fit per continuous moderator, bubbles sized by weight.</td></tr>
+            <tr><td>Bubble plots</td><td>Meta-regression fit per continuous moderator, bubbles sized by weight (with a GLMM, by precision, 1/v<sub>i</sub>).</td></tr>
             <tr><td>GOSH plot</td><td>Graphical display of study heterogeneity: I² and μ̂ for every non-empty subset of studies. Reveals influential studies and heterogeneity patterns invisible to leave-one-out. Enumerated exactly for k ≤ 15; random-sampled for k ≤ 30.</td></tr>
             <tr><td>Profile likelihood (τ²)</td><td>Profile log-likelihood curve for τ² with a CI from likelihood-ratio inversion (LRT). Available for ML and REML only. x-axis toggles between τ² and τ.</td></tr>
             <tr><td>Bayesian posterior (μ)</td><td>Marginal posterior density of the overall effect μ with 95% credible interval shaded.</td></tr>

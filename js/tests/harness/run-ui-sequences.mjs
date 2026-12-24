@@ -28,6 +28,9 @@ const ANALYSES = {
   regression: { type: "GENERIC", rows: generic(10), mods: { x: X }, after: "tests" },
   "odds ratios": { type: "OR", rows: OR, set: { ciMethod: "KH" } },
   GLMM: { type: "OR", rows: OR.map((r, i) => [...r.slice(0, 5), "ab"[i % 2], `c${i % 3}`]), mods: { x: X }, set: { tauMethod: "GLMM", ciMethod: "t" } },
+  "regression, odds ratios": { type: "OR", rows: OR, mods: { x: X, w: W }, after: "permutation" },
+  "GLMM regression": { type: "OR", rows: OR, mods: { x: ["", ...X.slice(1)], w: W }, set: { tauMethod: "GLMM", ciLevel: "90", mccMethod: "holm" } },
+  "regression, odds ratios, again": { type: "OR", rows: OR, mods: { x: X, w: W } },
   "Mantel-Haenszel": { type: "OR", rows: OR, set: { tauMethod: "MH" } },
   "multivariate UN": { mv: MV, mods: ["x"], values: [5, 5, 6, 6, 7, 7, 9, 9], set: { mvStruct: "UN", mvCiMethod: "t", mvSlopes: "common" }, after: "combined" },
   "multivariate CS": { mv: MV.slice(0, 6), set: { mvRho: "0" } },
@@ -99,7 +102,7 @@ if (process.argv[2] === "fresh") {
 }
 
 const PART = process.argv[2];
-const FROM_SESSION = ["everything", "multivariate CS", "location-scale", "Mantel-Haenszel", "multivariate UN", "GLMM", "means", "selection model"];
+const FROM_SESSION = ["everything", "multivariate CS", "location-scale", "Mantel-Haenszel", "multivariate UN", "GLMM", "means", "GLMM regression", "selection model"];
 const FROM_CSV     = ["odds ratios", "regression", "multivariate UN", "fewer studies", "multivariate CS", "GLMM", "two studies"];
 const queue = PART === "2" ? [...new Set([...FROM_SESSION, ...FROM_CSV])] : Object.keys(ANALYSES), fresh = {}, waiting = {};
 for (const name of queue) fresh[name] = new Promise(r => { waiting[name] = r; });
@@ -129,9 +132,12 @@ for (const [name, a] of Object.entries(ANALYSES)) {
   csv[name] = await download("export");
   if (PART === "2") { await run(); previous = name; continue; }
   await compare(`${name}, after ${previous}`, name);
-  if (a.after === "tests") {
-    for (const mode of ["GOSH", "permutation"]) $(mode === "GOSH" ? "goshRun" : "permRunBtn").click();
+  if (a.after === "tests") {                                    // not for data that the next analysis uses too: their GOSH plot is kept
+    $("goshRun").click();
     await until("GOSH", () => $("goshPlotBlock").style.display !== "none");
+  }
+  if (a.after === "tests" || a.after === "permutation") {
+    $("permRunBtn").click();
     await until("permutation test", () => $("permResults").textContent);
   }
   if (a.after === "combined") { choose("mvForestView", "combined"); $("mvShowPI").click(); }

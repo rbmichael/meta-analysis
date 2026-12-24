@@ -2704,6 +2704,27 @@ The fit is the same as `rma(yi, vi, mods = ~ I(x - c) + I((x - c)^2))`. Only the
 
 Checked by the "Curve …" groups of `run-crosscheck.mjs`, where metafor is fitted on (x − mean)/SD.
 
+### Moderators with missing values, or far from 0
+
+**Studies used (corrected 2026-12-24).** Studies without a value for a moderator are left out before the design matrix is made, as in metafor. Before, it was made first, from all
+studies. So a category, the reference category, a knot of a spline or the centre of a polynomial could come from a study that was not in the model: the BCG trials with
+`alloc` and a year, where only a study without a year has some category, gave "collinear". The location-scale model had the same error, for both sets of moderators.
+
+**Uncorrelated columns (corrected 2026-12-24).** Regression, location-scale model, multivariate model and permutation test replace the columns of X by uncorrelated ones, Z = X·R⁻¹,
+as the GLMM regression did already, and convert the coefficients back (β = R⁻¹γ). τ², QE, I² and the likelihood are the same for X and Z. A Wald test of some coefficients uses combinations
+of γ that span the same hypothesis. Before, sums over X′WX lost digits when a moderator is far from 0 and its product with another one is in the model:
+
+| Model (x + m in place of x, which changes nothing) | m | QM before | QM |
+|---|---|---|---|
+| Regression, BCG, year × latitude | 1e7 | 12.6914 | 12.7068 |
+| Location-scale, x, z and xz for the scale (made-up data) | 2000 | 408.46 | 5.5022 |
+| Multivariate, common slopes (made-up data) | 1e7 | 2.5295 | 8.2078 |
+
+If a column differs from a combination of the others by less than 1e-7 of its size, the moderators are called collinear. This refuses designs that were accepted before with an SE in the millions.
+
+metafor stops with "Model matrix not of full rank" for such an x, so the reference is its fit with m = 0: only the intercept and the coefficient of z depend on m, by −m times other coefficients.
+Checked by the groups "… missing values" and "… moderator far from 0" (`moderator_checks()` in `scripts/crosscheck_models.R`), with m up to 1e7.
+
 ### MR-D convergence
 
 MR-D is the ML model with year + ablat, including likelihood-ratio tests. metafor's default τ² convergence
@@ -3247,8 +3268,55 @@ Each subset is fitted with its own GLMM (`glmmSubset()`), so with its own τ². 
 - **Leave-one-out** needs 3 studies used. Leaving out a study without information gives the full result, and a cumulative step that adds one repeats the previous result.
 
 Everything else in a run that needs an estimator of τ² uses inverse variance with ML, on all studies, also those that the GLMM leaves out: influence diagnostics,
-meta-regression, TES. (Baujat and GOSH plots are fixed-effect and need none.) `meta()`, `metaRegression()` and the permutation test give an error for method "GLMM"; for other unknown names `meta()` falls back to DL, which the
-analyses that go with Mantel-Haenszel and Peto rely on.
+the location-scale model, TES. (Baujat and GOSH plots are fixed-effect and need none.) `metaRegression()` with method "GLMM" is a GLMM (below). `meta()` and the permutation test
+give an error for method "GLMM"; for other unknown names `meta()` falls back to DL, which the analyses that go with Mantel-Haenszel and Peto rely on.
+
+### Meta-regression
+
+`metaRegression(…, "GLMM", ciMethod, { type })` in `js/stats/regression.js` fits the models above with a mean for each study, θᵢ ~ N(xᵢ′β, τ²) (Stijnen et al. 2010
+extends them to covariates); the fit is `glmmRegression()` in `js/stats/glmm-regression.js`. It is `rma.glmm(mods = )` in metafor, with `model="CM.EL"` for OR and IRR.
+
+- **Studies.** First those without information and then those without a value for a moderator are left out (`kLeftOut`, `kMissing`), and only then is the design matrix made,
+  so levels, reference level, knots and centre come from the studies used. At least p + 1 studies.
+- **Maximisation.** The columns of X are replaced by uncorrelated ones (β = back·γ), so the units of a moderator do not matter. For a given τ the log-likelihood is concave in γ
+  (damped Newton); over τ there can be several maxima, searched as for pooling. If every count is at an end of its range, the highest value found is compared with the limit for
+  τ → ∞, the maximum over c of Σ log Φ(±xᵢ′c): if the limit is higher, there is no maximum ("no convergence").
+- **SE** from the second derivatives over β and τ; if τ² = 0, over β alone.
+- **Separation** (an infinite coefficient) is decided from the data before the fit: a direction d ≠ 0 with xᵢ′d = 0 for each study with a finite estimate of its own, ≥ 0 if its count
+  is the highest possible and ≤ 0 if it is the lowest. It is found by non-negative least squares, which proves the answer either way (Farkas). The infinite columns are named.
+- **Tests:** Wald for each coefficient, overall and per term (z and χ², or t and F with k − p df; profile likelihood gives normal intervals for the coefficients; no Knapp-Hartung).
+  LRT per term against a GLMM on the same studies without those columns. No overall LRT.
+- **QE:** likelihood ratio test of the model with τ² = 0 against the saturated model, k − p df (metafor `QE.LRT`).
+- **I²** = τ²/(τ² + ṽ), ṽ the typical variance for the same X from vᵢ (as metafor's `vt`). **R²** = max(0, (τ²₀ − τ²)/τ²₀), τ²₀ from a GLMM without moderators on the same
+  studies; none if τ²₀ = 0 or that model has no estimate. metafor gives no R².
+- **LL** with all constants (for OR and IRR conditional on the totals), AIC and BIC with p + 1 parameters and k. Not comparable with those of an inverse-variance regression: the data differ.
+
+#### Comparison with R
+
+`scripts/crosscheck_glmm_reg.R` (about 85 s; shares `scripts/glmm_reference.R` with the pooling script) writes `js/tests/crosscheck_glmm_reg.json`: 33 regressions with an estimate,
+7 datasets with an infinite coefficient (found there by linear programming) and 2 without a maximum. Each regression is fitted by metafor and by an independent maximisation of the
+same likelihood in R (`ml`: several starts, a trapezoidal rule for the integrals, a numerical Hessian as check). `js/tests/harness/crosscheck-glmm-reg.mjs` (part of
+`run-crosscheck.mjs`) compares `glmmRegression()` and `metaRegression()` with them. Where the file says `use: "metafor"` (27 regressions), the app is compared with both.
+
+Tolerances against `ml`: β 1e-5 SE; SE 2e-5 relative; τ² 1e-5 relative (absolute 1e-6 below 0.1); I² 1e-4 (percentage points); QE 1e-8 relative; QM 1e-4 relative; LRT and LL 1e-5 absolute.
+Against metafor: β 1e-3 SE; SE and τ² 1e-3 relative (τ² absolute 1e-4 below 0.1). Largest differences:
+
+| | β, in SE | SE, relative | τ², relative (absolute if below 0.1) | QM, relative |
+|---|---|---|---|---|
+| against `ml` | 2e-10 | 1e-10 | 6e-10 | 4e-10 |
+| against metafor | 1e-6 | 1e-4 | 8e-6 | 3e-4 |
+
+Where metafor stops short (5.2.1, with lme4 2.1.0):
+
+- **OR, the fit stops or does not finish** in 4 of the 10 OR regressions: "did not achieve convergence" (3), no result after 60 s (1).
+- **A lower maximum or other SE** in 2 regressions: "nearly separated, category" (OR; β, SE and τ² differ, log-likelihood 0.017 lower) and "large tau2, zeros and all" (PLO; SE and τ²).
+- **QE** is compared with `ml` only where metafor stopped, or gives 0 or nothing because its saturated `glm()` diverges with the tight tolerance used in the script.
+- Its log-likelihood is wrong for IRR, PLO and IR (as above), so LL, AIC and BIC are compared with `ml` only.
+- For separated data it stops with an error or returns where its search ended.
+
+`node scripts/glmm_robustness.mjs 500 <seed> regression` (not part of the test suite) fits random datasets with moderators: it looks for a higher likelihood on a grid of τ and from
+other starts, and checks each infinite coefficient against linear programming in whole numbers. With seeds 1 to 8 (4000 datasets) no check failed: 2574 fits were compared with the grid
+(its highest log-likelihood was at most 4e-9 above the app's), and 831 datasets had an infinite coefficient.
 
 ### Comparison with R
 

@@ -1,5 +1,5 @@
 // =============================================================================
-// run_ui_queue.mjs — runs the page tests for run_tests.mjs, each in its own process, a few at a time
+// run_ui_queue.mjs — runs the slow tests for run_tests.mjs, each in its own process, a few at a time
 //
 // A worker thread: workerData = { queue: ["file.mjs arguments", ...], atOnce }. Sends one message when all have ended: [{ status, output }, ...] in
 // the order of the queue. Status 1: a test failed, or the process crashed or took more than 3 minutes.

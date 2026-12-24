@@ -68,12 +68,14 @@ const noResult = m => !!m.isGLMM && m.convergence?.converged === false;
 
 // Number of studies in the pooled result: a GLMM leaves out studies without information about the effect
 export const pooledK = (m, studies) => m.isGLMM ? m.k : studies.filter(d => !d.filled).length;
-export const leftOutNote = m => !(m?.isGLMM && m.kLeftOut > 0) ? ""
-  : `${m.kLeftOut} ${m.kLeftOut === 1 ? "study" : "studies"} left out of the pooled result, because ${
+// from: what they are left out of
+export const leftOutNote = (m, from = "the pooled result") => !(m?.isGLMM && m.kLeftOut > 0) ? ""
+  : `${m.kLeftOut} ${m.kLeftOut === 1 ? "study" : "studies"} left out of ${from}, because ${
     m.type === "OR" ? "a study with no events, or only events, in both groups says nothing about the odds ratio"
                     : "a study without events in either group says nothing about the rate ratio"}.`;
 
-export const GLMM_NOTE = "The GLMM uses the numbers of events themselves, without a continuity correction. "
+const GLMM_COUNTS_NOTE = "The GLMM uses the numbers of events themselves, without a continuity correction.";
+export const GLMM_NOTE = GLMM_COUNTS_NOTE + " "
   + "<em>Q</em> is a likelihood ratio test of heterogeneity, and the CI of τ² is a profile likelihood interval. "
   + "<em>I</em>² and the CIs of <em>I</em>² and <em>H</em>² also use the typical variance of the studies, which has a continuity correction where needed.";
 export const GLMM_STUDY_NOTE = "The estimate and CI of each study have a continuity correction where needed, such as for zero events; the pooled result does not use them.";
@@ -100,11 +102,12 @@ export const pubBiasIvNote = ivMethod => !ivMethod ? "" : `These tests do not us
 
 const anyCluster = studies => studies.some(s => !s.filled && s.cluster?.trim());
 
-// Why there is no cluster-robust interval although clusters were entered; null if there is one, or no clusters
-export function clusterProblem(m, studies) {
+// Why there is no cluster-robust interval although clusters were entered; null if there is one, or no clusters.
+// what: what `m` is the result of, for a GLMM: clusterProblem(reg, studies, "regression")
+export function clusterProblem(m, studies, what = "pooled result") {
   if (!anyCluster(studies)) return null;
   if (m.isMH || m.isPeto) return { severity: "info", text: "Cluster-robust SE is not available for M-H/Peto methods." };
-  if (m.isGLMM) return { severity: "info", text: "The pooled result does not use the clusters: a GLMM has no cluster-robust SE." };
+  if (m.isGLMM) return { severity: "info", text: `The ${what} does not use the clusters: a GLMM has no cluster-robust SE.` };
   return m.robustError ? { severity: "warn", text: `Cluster-robust SE: ${m.robustError}` } : null;
 }
 
@@ -605,10 +608,134 @@ export function studyTableData(args) {
 // CI method of a regression, by its `test` field
 export const REG_CI_LABEL = { KH: "Knapp-Hartung", t: "t-distribution", z: "Normal CI" };
 
+// Texts for a meta-regression with a GLMM, for the screen and both reports. `reg` is the result of metaRegression(); for a regression by
+// another method the functions give "" or null
+
+// Below the coefficients
+export const regressionModelNote = reg => !reg?.isGLMM ? "" : [
+  GLMM_COUNTS_NOTE,
+  "<em>Q</em>E is a likelihood ratio test of the model with τ² = 0 against a model that gives each study its own effect (the saturated model).",
+  "<em>I</em>² compares τ² with the typical variance of the studies, which has a continuity correction where needed.",
+  reg.p > 1 && isFinite(reg.R2) && "<em>R</em>² compares τ² with that of a GLMM without moderators on the same studies.",
+  "LL, AIC and BIC are those of the numbers of events: compare them only between GLMM regressions on the same studies.",
+].filter(Boolean).join(" ");
+
+// Studies that are not used, by reason
+export const regressionStudyNote = reg => !reg?.isGLMM ? "" : [
+  leftOutNote(reg, "the regression"),
+  reg.kMissing > 0 && `${reg.kMissing} ${reg.kMissing === 1 ? "study" : "studies"} left out of the regression, because ${reg.kMissing === 1 ? "it has" : "they have"} no value for a moderator.`,
+].filter(Boolean).join(" ");
+
+// Whether the per-moderator tests have a column for the LRT. With a GLMM also without any: NA then says that a model has no estimate
+export const hasRegressionLrt = reg => (reg.modTests ?? []).some(mt => isFinite(mt.lrt) || (reg.isGLMM && mt.QMdf > 0));
+
+// Below the per-moderator tests
+export const regressionLrtNote = reg => !reg?.isGLMM ? ""
+  : "LRT = likelihood ratio test against a GLMM on the same studies without the coefficients of that row."
+    + (reg.modTests.some(mt => mt.QMdf > 0 && !isFinite(mt.lrt)) ? " NA = the model without those coefficients has no estimate." : "");
+
+export const REG_GLMM_FITTED_NOTE = "<em>y</em>ᵢ = estimate of each study by itself, with a continuity correction where needed, such as for zero events; the meta-regression does not use it. "
+  + "<em>ŷ</em>ᵢ = value of the meta-regression for the study; <em>e</em>ᵢ = <em>y</em>ᵢ − <em>ŷ</em>ᵢ. Standardized residuals are not calculated with a GLMM.";
+
+// Below a bubble plot. With several moderators it is a partial residual plot (drawPartialResidualBubble() in plots.js)
+export function regressionBubbleNote(reg) {
+  if (!reg?.isGLMM) return "";
+  if (reg.modTests.length < 2) return `Line and band = the GLMM meta-regression and its confidence interval. ${GLMM_MARKER_NOTE}`;
+  const crossed = reg.colKinds.some(kind => kind === "categories" || kind === "interaction");
+  return "The points are partial residuals: the residual of each study plus the effect of this moderator. Line = the effect of this moderator in the GLMM, placed at the mean of the residuals"
+    + (crossed ? ". Interactions are not included in the points and the line, and there is no band." : "; band = its confidence interval with the other moderators at their plain mean.")
+    + ` ${GLMM_MARKER_NOTE}`;
+}
+
+const listed = names => names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
+
+// Why coefficients are infinite, by type. "group 1" and "group 2": as the input columns are named
+const NONE_IN_A_GROUP = "have no events in group 1, or all have none in group 2";
+const ALL_LACK = { OR: "have no events, or all have only events, in the same group (group 1 or group 2)", IRR: NONE_IN_A_GROUP, PLO: "have no events, or all have only events", IR: "have no events" };    // after "all studies of …"
+const EMPTY_COMBINATION = {
+  OR: "every category has both events and non-events in each group, but one combination of categories has only one of the two in one of the groups",
+  IRR: "every category has events in both groups, but one combination of categories has none in one of the groups",
+  PLO: "every category has both events and non-events, but one combination of categories has only one of the two",
+  IR: "every category has events, but one combination of categories has none",
+};
+// Every study used has an infinite estimate on the same side (oneEnd)
+const ALL_AT_AN_END = {
+  OR: { "-1": "in every study used in the regression, group 1 has no events or group 2 has only events", 1: "in every study used in the regression, group 2 has no events or group 1 has only events" },
+  IRR: { "-1": "no study used in the regression has an event in group 1", 1: "no study used in the regression has an event in group 2" },
+  PLO: { "-1": "no study used in the regression has an event", 1: "every study used in the regression has only events" },
+  IR: { "-1": "no study used in the regression has an event" },
+};
+
+// Infinite coefficients: which, why and what to do
+function separatedText(reg) {
+  const { type, infinite, colNames, colKinds, modColMap, oneEnd } = reg, at = infinite.map(name => colNames.indexOf(name));
+  const several = Object.values(modColMap).filter(cols => cols.some(j => at.includes(j) && !["categories", "interaction"].includes(colKinds[j]))).length > 1;
+  const kinds = at.map(j => colKinds[j]), who = kinds.includes("intercept") ? "the intercept" : listed(infinite);
+  if (oneEnd) return `No finite estimate for ${who}: ${ALL_AT_AN_END[type][oneEnd]}.`;
+  const lead = `No finite estimate for ${who}: the further ${infinite.length > 1 ? "these coefficients move from 0 together" : "this coefficient moves from 0"}, `
+    + "with the others adjusted, the fit to the numbers of events never gets worse. ";
+  const combinations = kinds.includes("categories"), interaction = combinations || kinds.includes("interaction");
+  if (kinds.every(kind => kind === "categories"))
+    return lead + `This happens, for example, when ${EMPTY_COMBINATION[type]}. Leave out the interaction, or combine categories.`;
+  if (kinds.every(kind => kind === "categories" || kind === "interaction"))
+    return lead + "The studies limit the moderators themselves, but not their interaction. Leave out the interaction.";
+  if (several)
+    return lead + (kinds.includes("category") ? "Combining categories, or leaving out " : "Leaving out ") + (interaction ? "the interaction or " : "")
+      + `one of these moderators${kinds.includes("category") ? "," : ""} can be enough, but not always.`;
+  if (kinds.includes("category"))
+    return lead + `This happens, for example, when all studies of a category${combinations ? ", or of a combination of categories," : ""} ${ALL_LACK[type]}. `
+      + `${interaction ? "Leaving out the interaction can be enough; otherwise combine categories" : "Combine categories"}, or leave the moderator out. `
+      + "If that category is the reference category, the coefficients of all the other categories are named.";
+  if (interaction) return lead + "Leaving out the interaction can be enough; otherwise leave the moderator out.";
+  return lead + (kinds.includes("curve") ? "A linear term can be enough; otherwise leave the moderator out." : "Leave the moderator out.");
+}
+
+// Collinear terms: the causes that this model can have
+const collinearText = ({ colKinds }) => {
+  const has = kind => colKinds.includes(kind);
+  return [
+    "The coefficients cannot be estimated, because terms of the model are collinear. This happens "
+      + (["number", "curve", "interaction"].some(has) ? "with a number that is the same in every study used (leave it out), or " : "")
+      + "with two moderators that carry the same information, or partly the same (leave one out).",
+    (has("categories") || has("interaction")) && "It also happens with a combination of categories (or a part of the interaction) that no study has"
+      + (!has("interaction") ? "" : has("curve") ? ", or with a number that is the same, or for a curve has only a few different values, in the studies of a category"
+        : ", or with a number that is the same in every study of a category") + " (leave out the interaction).",
+    has("curve") && "It also happens with a curve for a moderator with only a few different values (use a linear term).",
+  ].filter(Boolean).join(" ");
+};
+
+const splineText = ({ name, knots }) => `The studies used have too few different values of ${name} for a spline with ${knots} knots, or too many of them share one value. `
+  + (knots > 3 ? "Use fewer knots, or a linear term." : "Use a linear term.");
+
+// Why a GLMM regression has no numbers, as {severity, text}; null if it has them, or is by another method. An exception in the calculation, or too few
+// different values for a spline: for every method, and for a location-scale model. The text holds names that the user typed
+export function regressionProblem(reg) {
+  const warn = text => ({ severity: "warn", text });
+  if (reg?.rankDeficientCause === "exception") return warn(reg.error);
+  if (reg?.rankDeficientCause === "few_values") return warn([...new Set(reg.shortSplines.map(splineText))].join(" "));
+  if (!reg?.isGLMM) return null;
+  if (!reg.rankDeficient) {
+    if (reg.convergence?.converged !== false) return null;
+    const why = { ...GLMM_PROBLEM, no_se: "the standard errors could not be calculated." }[reg.convergence.reason];
+    return warn(`The generalized linear mixed model did not converge: ${why} There is no regression result.`);
+  }
+  const { k, p } = reg;
+  switch (reg.rankDeficientCause) {
+    case "insufficient_k":                          // with a spline that cannot be made, p is not the number of coefficients of the model asked for
+      return warn(`Too few studies for the meta-regression: ${k} can be used, and ` + (reg.shortSplines.length ? "it needs more studies than it has coefficients."
+        : `${p} ${p === 1 ? "coefficient needs" : "coefficients need"} at least ${p + 1}.`));
+    case "collinear":  return warn(collinearText(reg));
+    case "separated":  return warn(separatedText(reg));
+    default:           return warn(reg.error);      // numerical, and errors in the input: the text of metaRegression()
+  }
+}
+
 export function regressionData(args) {
   const { reg, ciMethod, ciLevel = "95", adjPs = null, mccLabel = "" } = args;
-  const method = args.ivMethod ?? args.method;       // with a GLMM: the inverse-variance method used here
+  const problem = regressionProblem(reg);            // no numbers: only the reason
+  if (problem) return { problem, studyNote: regressionStudyNote(reg) };
   if (!reg || reg.rankDeficient || !reg.colNames) return null;
+  const method = poolingLabel(reg, args.method);
   const widthCiLabel = ciLevel + "% CI";
 
   const ciLabel   = REG_CI_LABEL[reg.test];
@@ -650,7 +777,7 @@ export function regressionData(args) {
     + `<em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${fmtP_APA(reg.QEp)}.`
     + (reg.p > 1 ? ` <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> ${fmtP_APA(reg.QMp)}.` : "")
     + R2str + clusterNote + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres))
-    + sentence(inverseVarianceNote(args));
+    + (reg.isGLMM ? sentence(regressionModelNote(reg)) + sentence(regressionStudyNote(reg)) + sentence(clusterProblem(reg, args.studies, "regression")?.text) : "");
 
   const metaLine  = `k = ${reg.k}  ·  ${method}  ·  ${ciLabel}  ·  τ² = ${fmt(reg.tau2)}  ·  I² = ${fmt(reg.I2)}%`;
   const metaExtra = (reg.p > 1 && isFinite(reg.R2) ? ` · R² = ${fmt(reg.R2 * 100)}%` : "")
@@ -662,7 +789,7 @@ export function regressionData(args) {
   let modTests = null;
   if (reg.modTests && reg.modTests.length > 1) {
     const modQlabel = reg.QMdist === "F" ? "<em>F</em>" : "χ²";
-    const hasLRT    = reg.modTests.some(mt => isFinite(mt.lrt));
+    const hasLRT    = hasRegressionLrt(reg);
     const hasAdj    = Array.isArray(adjPs) && adjPs.length === reg.modTests.length;
     const modHeaders = [
       "Moderator", `${modQlabel} (Wald)`,
@@ -678,7 +805,7 @@ export function regressionData(args) {
       ...(hasLRT ? [isFinite(mt.lrtP) ? fmtP_APA(mt.lrtP) : "NA"] : []),
       ...(hasAdj ? [fmtP_APA(adjPs[mi])] : []),
     ]);
-    const lrtNote = hasLRT ? "LRT = Likelihood Ratio Test; uses ML estimation internally regardless of τ² method." : "";
+    const lrtNote = !hasLRT ? "" : reg.isGLMM ? regressionLrtNote(reg) : "LRT = Likelihood Ratio Test; uses ML estimation internally regardless of τ² method.";
     const adjNote = hasAdj ? ` ${mccLabel} correction applied across ${reg.modTests.length} moderator tests.` : "";
     modTests = {
       headers: modHeaders,
@@ -702,6 +829,8 @@ export function regressionData(args) {
 
 // note: inverseVarianceNote(), with a GLMM
 export function locationScaleData(ls, ciLevel = "95", note = "") {
+  const problem = regressionProblem(ls);
+  if (problem) return { problem };
   if (!ls || ls.rankDeficient) return null;
   const widthCiLabel = ciLevel + "% CI";
 
@@ -761,14 +890,15 @@ export function locationScaleData(ls, ciLevel = "95", note = "") {
 // ---------------------------------------------------------------------------
 
 export function regressionFittedData(reg) {
-  if (!reg || !reg.labels || !reg.fitted) return null;
-  const headers = ["Study", "<em>y</em>ᵢ", "<em>ŷ</em>ᵢ", "<em>e</em>ᵢ", "Std. <em>e</em>ᵢ"];
+  if (!reg || !reg.labels || !reg.fitted || regressionProblem(reg)) return null;
+  const std = !reg.isGLMM;                            // a GLMM has no standardized residuals
+  const headers = ["Study", "<em>y</em>ᵢ", "<em>ŷ</em>ᵢ", "<em>e</em>ᵢ", ...(std ? ["Std. <em>e</em>ᵢ"] : [])];
   const rows = reg.labels.map((lbl, i) => {
-    const sr    = reg.stdResiduals[i];
+    const sr    = std ? reg.stdResiduals[i] : NaN;
     const flag  = isFinite(sr) && Math.abs(sr) > Z_95;
-    return { cells: [lbl || String(i + 1), fmt(reg.yi[i]), fmt(reg.fitted[i]), fmt(reg.residuals[i]), fmt(sr)], flag };
+    return { cells: [lbl || String(i + 1), fmt(reg.yi[i]), fmt(reg.fitted[i]), fmt(reg.residuals[i]), ...(std ? [fmt(sr)] : [])], flag };
   });
-  const note = "Std. <em>e</em>ᵢ = standardized residual. |Std. <em>e</em>ᵢ| > 1.96 may indicate outliers.";
+  const note = std ? "Std. <em>e</em>ᵢ = standardized residual. |Std. <em>e</em>ᵢ| > 1.96 may indicate outliers." : REG_GLMM_FITTED_NOTE;
   return { headers, rows, note };
 }
 

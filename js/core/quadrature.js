@@ -3,10 +3,10 @@
 // =============================================================================
 // 20-point nodes and weights on [-1, 1]; Σ w = 2. The nodes are the roots of P₂₀(x).
 // Exact for polynomials up to degree 39; tests.js checks that, so a mistyped digit is found.
-// Used by utils.js (bivariate normal CDF), selection.js and glmm.js.
+// Used by utils.js (bivariate normal CDF), selection.js and glmm-core.js.
 //
 // 30-point Gauss-Hermite rule for ∫ f(x) exp(−x²) dx over the whole line; Σ w = √π. The nodes are the roots of H₃₀(x).
-// Exact for polynomials up to degree 59, also checked in tests.js. Used by glmm.js.
+// Exact for polynomials up to degree 59, also checked in tests.js. Used by glmm-core.js.
 const X = [
   0.076526521133497338, 0.22778585114164507, 0.37370608871541955, 0.51086700195082713, 0.63605368072651502,
   0.7463319064601508,   0.83911697182221878, 0.91223442825132595, 0.96397192727791381, 0.993128599185095,

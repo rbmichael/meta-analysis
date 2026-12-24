@@ -35,7 +35,7 @@ Run the full test suite:
 node scripts/run_tests.mjs
 ```
 
-This runs in order: benchmark tests, unit tests, export-parity fixtures, and plot smoke tests. Must exit 0 before any commit that touches computation files.
+This runs the benchmark and unit tests, export and plot tests, comparisons with metafor and published results, the tests of the page, and a check that the offline version can be built. Must exit 0 before any commit that touches computation files.
 
 Run the benchmark diff against R ground truth:
 

@@ -1,7 +1,7 @@
 // =============================================================================
 // run-ui-settings.mjs — every setting must change what it should, on screen and in both reports
 //
-//   node js/tests/harness/run-ui-settings.mjs [part]        (1, 2, 3 or 4; run_tests.mjs runs each part as its own process)
+//   node js/tests/harness/run-ui-settings.mjs [part]        (1 to 5; run_tests.mjs runs each part as its own process)
 //
 // One row per setting value: [setting, value, panel, shown, says]
 //   panel   where the result is shown (an id, or "summary")
@@ -84,6 +84,22 @@ if (!PART || PART === "4") {
   await table("Confidence interval with a GLMM", [
     ["ciMethod", "t", "results", CI, "CI method: t-dist"], ["ciMethod", "PL", "results", CI, "Profile Likelihood"],
   ]);
+  addModerator("ablat", REF.bcg.ablat); addModerator("year", REF.bcg.counts.map((_, i) => 1948 + (i * 7) % 33));
+  const FIT = /BIC = (-?\d+\.\d+)/, SLOPE = /ablat -?\d\.\d+ .*?(\[[^\]]*\])/;
+  choose("tauMethod", "REML");
+  await table("Regression with a GLMM", [["tauMethod", "GLMM", "regressionPanel", FIT, "· Generalized linear mixed model (GLMM), hypergeometric-normal, ML · Normal CI · τ² ="]]);
+  choose("tauMethod", "GLMM");
+  await table("Regression with a GLMM, its settings", [
+    ["ciMethod", "t", "regressionPanel", SLOPE, "ML · t-distribution · τ² =", "F(2, 10)"], ["ciMethod", "PL", "regressionPanel", null, "ML · Normal CI · τ² ="],
+    ["ciLevel", "90", "regressionPanel", SLOPE, "| 90% CI | VIF |"], ["ciLevel", "99", "regressionPanel", SLOPE, "| 99% CI | VIF |"],
+    ["mccMethod", "bonferroni", "regressionPanel", null, "p (Bonferroni)", "Bonferroni correction applied across 2 moderator tests"], ["mccMethod", "holm", "regressionPanel", null, "p (Holm)", "Holm correction applied across 2 moderator tests"],
+  ]);
+  choose("mccMethod", "holm");
+  await run();
+  chk("the correction for several tests is on screen", screenText("regressionPanel").includes("p (Holm)") && screenText("regressionPanel").includes("Holm correction applied across"), screenText("regressionPanel").slice(-900));
+  choose("mccMethod", "none");
+  for (let b; (b = $("modTags").querySelector("button"));) b.click();
+  await run();
   choose("cumulativeOrder", "effect_desc");
   chk("the note below the cumulative plot follows the order", screenText("cumulativeNote").startsWith("Studies added from largest to smallest effect") && screenText("cumulativeNote").includes("Each step is a GLMM"), screenText("cumulativeNote"));
   choose("cumulativeOrder", "input");
@@ -116,11 +132,14 @@ if (!PART || PART === "4") {
   chk("no RVE settings for a GLMM", shownThen.join() === ",none,", shownThen.join());
 }
 
-if (!PART || PART === "2") {
+if (!PART || PART === "2" || PART === "5") {
   // One-sided asymmetry, so that trim-and-fill has something to fill
   fill("GENERIC", [[.05, .01], [.12, .012], [.1, .015], [.2, .02], [.35, .04], [.3, .05], [.62, .08], [.7, .1], [.95, .14], [1.1, .2], [1.3, .25], [.15, .013]]
     .map(([y, v], i) => [`S${i + 1}`, y, v, "", `c${i % 5}`]));
   set("useTrimFill", true);
+}
+
+if (!PART || PART === "2") {
   await table("Bias, Bayesian, clusters", [
     ["useTrimFill", false, "pubBiasStats", null, "Fill: OFF"],
     ["tfEstimator", "R0", "pubBiasStats", /k₀ = (\d+)/, "ON (R0 estimator"], ["tfEstimator", "Q0", "pubBiasStats", /\((..) estimator/, "ON (Q0 estimator"],
@@ -134,6 +153,9 @@ if (!PART || PART === "2") {
     ["rveRho", 0.2, "rveSummary", /SE = (\d\.\d+)/, "correlation) | 0.200"], ["rveWeighting", "hier", "rveSummary", /SE = (\d\.\d+)/, "HIER"],
     ["threeLevelMethod", "ML", "threeLevelSummary", /within=(\d\.\d+)/, "Estimation | ML"],
   ]);
+}
+
+if (!PART || PART === "5") {
   await table("Selection model, fixed weights", [
     ["selPreset", "severe1", "selectionModelPanel", null, "Severe (one-sided)"], ["selPreset", "moderate2", "selectionModelPanel", null, "Moderate (two-sided)", "p-values: two-sided"],
     ["selPreset", "severe2", "selectionModelPanel", null, "Severe (two-sided)"], ["selMode", "mle", "selectionModelPanel", null, "Estimated weights (MLE)"],

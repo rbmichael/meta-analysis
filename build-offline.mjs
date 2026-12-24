@@ -14,6 +14,11 @@
 //   node build-offline.mjs            build (overwrites the three artifacts)
 //   node build-offline.mjs --check    verify only; writes nothing, exits 1 if
 //                                     index.html no longer matches the patterns
+//                                     or bundle.js cannot be built, for example
+//                                     because a module (js/tests/tests.js and its
+//                                     fixtures are in the bundle too) imports
+//                                     something that a browser does not have.
+//                                     The test suite runs this.
 //
 // Run this on the offline branch, or in CI on an offline checkout.
 // `.github/workflows/offline-sync.yml` does exactly that on every push to main.
@@ -130,7 +135,31 @@ if (alreadyPatched) {
     `localised ${counts.cdn} CDN scripts; swapped module entry for bundle.js)`);
 }
 
+// bundle.js, made in step 3 below
+const makeBundle = write => build({
+  entryPoints: [join(ROOT, 'js/ui/ui.js')],
+  bundle: true,
+  write,
+  outfile: join(ROOT, 'bundle.js'),
+  format: 'iife',
+  globalName: 'App',
+  plugins: [{
+    name: 'strip-cache-buster',
+    setup(b) {
+      b.onLoad({ filter: /[/\\]ui\.js$/ }, args => {
+        const contents = readFileSync(args.path, 'utf8').replace(
+          /const _cb\s*=\s*`[^`]*`\s*;/,
+          'const _cb = "";'
+        );
+        return { contents, loader: 'js' };
+      });
+    }
+  }]
+});
+
 if (CHECK_ONLY) {
+  await makeBundle(false);      // throws, exit code 1, if it cannot be built
+  console.log('--check: bundle.js can be built');
   console.log('--check: no files written');
   process.exit(0);
 }
@@ -156,24 +185,6 @@ if (libs.length) {
 
 // ── 3. bundle.js ─────────────────────────────────────────────────────────────
 
-await build({
-  entryPoints: [join(ROOT, 'js/ui/ui.js')],
-  bundle: true,
-  outfile: join(ROOT, 'bundle.js'),
-  format: 'iife',
-  globalName: 'App',
-  plugins: [{
-    name: 'strip-cache-buster',
-    setup(b) {
-      b.onLoad({ filter: /[/\\]ui\.js$/ }, args => {
-        const contents = readFileSync(args.path, 'utf8').replace(
-          /const _cb\s*=\s*`[^`]*`\s*;/,
-          'const _cb = "";'
-        );
-        return { contents, loader: 'js' };
-      });
-    }
-  }]
-});
+await makeBundle(true);
 
 console.log('bundle.js built successfully');

@@ -12,7 +12,7 @@ A browser-based meta-analysis tool. No installation, no server, no dependencies 
 
 All numerical results are cross-validated against [metafor](https://github.com/wviechtb/metafor) (R). The pipeline:
 
-1. `Rscript scripts/generate.R` — runs 152 named R/metafor blocks and writes `benchmark_reference.json`. `Rscript scripts/crosscheck.R` adds metafor results for random data and 24 published datasets, which the test suite also checks; `Rscript scripts/crosscheck_glmm.R` does the same for the GLMM. The suite also checks the app against the results reported by 29 published meta-analyses ([`docs/published-results.md`](docs/published-results.md)).
+1. `Rscript scripts/generate.R` — runs 150 named R/metafor blocks and writes `benchmark_reference.json`. `Rscript scripts/crosscheck.R` adds metafor results for random data and 24 published datasets, which the test suite also checks; `Rscript scripts/crosscheck_glmm.R` does the same for the GLMM, and `Rscript scripts/crosscheck_glmm_reg.R` for meta-regression with a GLMM. The suite also checks the app against the results reported by 29 published meta-analyses ([`docs/published-results.md`](docs/published-results.md)).
 2. `node scripts/diff_benchmarks.mjs` — compares every block against `js/tests/benchmarks.js` within documented tolerances. Exit 0 = all match.
 3. `node scripts/run_tests.mjs` — full test suite (benchmarks, unit tests, export-parity, plot smoke tests). Exit 0 required before every release.
 
@@ -45,7 +45,7 @@ Known formula divergences from metafor are listed with bounded tolerances in [`d
 
 - **τ² estimators:** REML (default), DerSimonian-Laird (DL), Paule-Mandel (PM), Empirical Bayes (EB), Paule-Mandel Median (PMM), Generalised Q Median (GENQM), Maximum Likelihood, Hunter-Schmidt, Hedges, Sidik-Jonkman, Generalized Q (GENQ), Iterated DL (DLIT), Hunter-Schmidt corrected (HSk), Square-root GENQ (SQGENQ), EBLUP (= REML) — 15 options
 - **Pooling methods:** Inverse-variance (default; RE and FE); **Mantel-Haenszel** (OR, RR, RD) and **Peto one-step** (OR only) — fixed-effects pooling that operates directly on cell counts and handles single-zero cells without a continuity correction
-- **Generalized linear mixed model (GLMM)** (OR, IRR, PLO, IR) — pools the numbers of events with their exact distribution (hypergeometric, binomial or Poisson) and normally distributed true effects, by maximum likelihood, without a continuity correction; CI normal, *t* or profile likelihood; also in subgroups, leave-one-out and cumulative analysis (Stijnen et al. 2010)
+- **Generalized linear mixed model (GLMM)** (OR, IRR, PLO, IR) — pools the numbers of events with their exact distribution (hypergeometric, binomial or Poisson) and normally distributed true effects, by maximum likelihood, without a continuity correction; CI normal, *t* or profile likelihood; also in subgroups, leave-one-out, cumulative analysis and meta-regression (Stijnen et al. 2010)
 - **CI methods:** Normal/Wald, Knapp-Hartung, *t*-distribution, Profile Likelihood (requires REML, ML or the GLMM)
 - **Common Language Effect Size (CLES)** — shown for SMD-family types (SMD, SMDH, SMD_paired, SMD1, SMCC); CLES = Φ(d / √2) = probability that a randomly drawn score from group 1 exceeds group 2; 95% CI from the RE CI endpoints (McGraw & Wong 1992)
 - **Heterogeneity statistics:** Cochran's *Q*, *I*², *H*², τ², 95% prediction interval (Higgins 2009, *t*\_{*k*−2})
@@ -99,6 +99,8 @@ When a primary study contributes multiple effect sizes (different outcomes, subg
 | **RVE (Robust Variance Estimation)** | Separate WLS estimator using a working covariance model; CR1 sandwich SE | ρ — assumed within-cluster correlation (default 0.80) |
 | **Three-Level Meta-Analysis** | Explicit variance decomposition: σ²_within (level-2) and σ²_between (level-3); REML via BFGS | — |
 
+With a GLMM, RVE and the three-level model are not available, and neither the pooled result nor the meta-regression has a cluster-robust SE.
+
 The three-level model fits the marginal covariance Σ<sub>i</sub> = diag(v<sub>ij</sub> + σ²<sub>within</sub>) + σ²<sub>between</sub>·**1**·**1**ᵀ per cluster and reports decomposed I²<sub>within</sub> and I²<sub>between</sub>.
 
 ### Multivariate meta-analysis
@@ -119,11 +121,13 @@ Estimation by REML or ML via BFGS. Optional meta-regression adds common moderato
 
 Continuous and categorical moderators. Multiple moderators may be added simultaneously. Results include coefficients, standard errors, *z*/*t* statistics, *p*-values, *R*² (proportion of heterogeneity explained), and model-fit indices (AIC, BIC, log-likelihood) for comparing competing models. Bubble plots are generated per continuous moderator.
 
+**With a GLMM** (OR, IRR, PLO, IR) the meta-regression is a generalized linear mixed model of the numbers of events, fitted by maximum likelihood without a continuity correction, as `rma.glmm(mods = )` in metafor (`model = "CM.EL"` for OR and IRR). *Q*_E and the per-moderator LRTs are likelihood ratio tests, *R*² compares τ² with that of a GLMM without moderators on the same studies, and AIC/BIC can only be compared between GLMM regressions on the same studies. There are no standardized residuals, no cluster-robust SE and no permutation test, and bubble sizes show precision, not weights. If a coefficient would be infinite or the model does not converge, the app says so and gives no numbers. Scale moderators (location-scale model) use inverse variance with ML.
+
 **Non-linear transforms** (Poly², Poly³, RCS 3–5 knots) are available via the moderator transform dropdown. For values far from 0, such as a year, polynomial terms are centred automatically.
 
 **Interaction terms** — when 2+ moderators are present, an *Interaction terms* row lets you add an A×B term from two existing moderators. Product columns are computed automatically (continuous×continuous → 1 column x₁·x₂; continuous×categorical → k−1 columns; categorical×categorical → (j−1)×(k−1) columns). Main effects are retained automatically, and each interaction gets its own Wald QM and LRT in the per-term table.
 
-**Per-moderator tests** — when 2+ moderators are present, each moderator is tested individually via both a **Wald QM** statistic and a **Likelihood Ratio Test (LRT)**. LRT = 2·(LL_ML,full − LL_ML,reduced) ~ χ²(df); always uses ML internally regardless of the selected τ² method, since REML log-likelihoods cannot be compared across different fixed-effect structures. LRT is generally preferred over Wald in small samples.
+**Per-moderator tests** — when 2+ moderators are present, each moderator is tested individually via both a **Wald QM** statistic and a **Likelihood Ratio Test (LRT)**. LRT = 2·(LL_ML,full − LL_ML,reduced) ~ χ²(df); with a τ² estimator it always uses ML internally, whichever is selected, since REML log-likelihoods cannot be compared across different fixed-effect structures. LRT is generally preferred over Wald in small samples.
 
 **Multiple comparison correction** — Bonferroni or Holm adjustment of per-moderator omnibus QM p-values when m ≥ 2 moderators are tested simultaneously. Adjusted p-values displayed alongside raw values in the per-moderator tests table. Matches `p.adjust(method="bonferroni"/"holm")` in R (Holm, 1979).
 
@@ -131,7 +135,7 @@ Continuous and categorical moderators. Multiple moderators may be added simultan
 
 **Custom contrasts** — test any linear combination of coefficients H₀: L·β = 0, where L is a weight vector you supply (one weight per model term). SE = √(L′VL) using the full variance–covariance matrix. Typical use: set +1 and −1 on two categorical levels to directly compare them.
 
-**Permutation tests** — after running meta-regression, click *Run permutation test* to compute non-parametric p-values for the omnibus Q_M and per-moderator Q_M statistics. Shuffles moderator values across studies, estimating τ² again each time, to build the null distribution. Recommended when k < 20 where parametric χ²/F approximations may be anti-conservative (Higgins & Thompson, 2004). Runs in a Web Worker with progress bar; equivalent to `metafor::permutest(res, iter=999)`.
+**Permutation tests** — after running meta-regression, click *Run permutation test* to compute non-parametric p-values for the omnibus Q_M and per-moderator Q_M statistics. Shuffles moderator values across studies, estimating τ² again each time, to build the null distribution. Recommended when k < 20 where parametric χ²/F approximations may be anti-conservative (Higgins & Thompson, 2004). Runs in a Web Worker with progress bar; equivalent to `metafor::permutest(res, iter=999)`. Not available with a GLMM.
 
 **Location-scale model** — add scale moderators (log τ² = Zγ) to model heterogeneity simultaneously with the mean effect. Each study gets its own τ̂²ᵢ = exp(Zᵢγ̂). Estimated by ML via profile likelihood. Equivalent to `rma(..., scale = ~ ..., method = "ML")` in metafor, also with the t and Knapp-Hartung methods (Viechtbauer & López-López, 2022).
 
@@ -178,7 +182,7 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 | Profile likelihood (τ²) | Profile log-likelihood curve for τ² with LRT-based 95% CI. x-axis toggles between τ² and τ. ML/REML only. |
 | Bayesian posterior (μ) | Marginal posterior density of the overall effect μ with 95% credible interval shaded. |
 | Bayesian posterior (τ) | Marginal posterior density of the heterogeneity SD τ with 95% credible interval shaded. |
-| Bubble plots | Meta-regression fit per continuous moderator, bubbles sized by weight. |
+| Bubble plots | Meta-regression fit per continuous moderator, bubbles sized by weight (with a GLMM, by precision, 1/vᵢ). |
 
 ---
 
@@ -345,7 +349,7 @@ git checkout offline
 
 If you use FOSMA in published work, please cite:
 
-> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.6.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
+> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.7.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
 
 This DOI covers all versions and resolves to the latest. To cite one exact version, use its own DOI from the Zenodo page (v1.0.0: `10.5281/zenodo.20470390`).
 
@@ -356,7 +360,7 @@ BibTeX:
   author    = {Michael, R. B.},
   title     = {Free and Open-Source Meta-Analysis ({FOSMA}): a browser-based meta-analysis tool},
   year      = {2026},
-  version   = {1.6.0},
+  version   = {1.7.0},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.20470389},
   url       = {https://doi.org/10.5281/zenodo.20470389}

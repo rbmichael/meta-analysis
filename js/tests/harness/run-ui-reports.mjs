@@ -141,4 +141,21 @@ await has("location-scale model", "year is centred at 1966.2", "year | 0.037 | 0
 removeTag("scaleModTags", "ablat");
 removeTag("modTags", "year");
 
+console.log("--- Meta-regression with a GLMM ---");
+// Every note of the panel and below the bubble plot must be in both reports. The first study has no events, and one has no value for a moderator
+fill("OR", bcg.map((r, i) => [r[0], ...(i ? r.slice(1, 5) : [0, 100, 0, 100]), "", `c${i % 5}`]));
+choose("tauMethod", "GLMM");
+addModerator("dose <mg>", REF.bcg.ablat);
+$("modType").value = "categorical"; addModerator("A & B <i>x</i>", REF.bcg.alloc.map((v, i) => i === 3 ? "" : v)); $("modType").value = "linear";
+await run();
+const regNotes = [...$("regressionPanel").querySelectorAll(".reg-note"), ...$("bubblePlots").querySelectorAll(".reg-note")].map(n => n.textContent.replace(/\s+/g, " ").replace(/^[ℹ⚠\s]+/, "").trim())
+  .filter(t => !/^(\*\*\* p|Enter a weight|The \d+×\d+ variance|Very few|High collinearity)/.test(t));
+chk("the panel has its notes: model, studies, clusters, tests, fitted values, plot", ["saturated model", "left out of the regression, because it has no value", "does not use the clusters", "LRT = ", "Standardized residuals are not", "partial residuals"].every(t => regNotes.some(n => n.includes(t))) && regNotes.length === 6, regNotes.join(" // "));
+{
+  const texts = await reports();
+  for (const n of regNotes) chk(`in both reports: ${n.slice(0, 60)}…`, texts.every(t => t.includes(n)), n);
+  chk("names that look like HTML stay text", texts.every(t => t.includes("A & B <i>x</i>:random")) && screenText("regressionPanel").includes("A & B <i>x</i>:random") && !$("regressionPanel").querySelector("i, mg"));
+}
+for (const name of ["dose <mg>", "A & B <i>x</i>"]) removeTag("modTags", name);
+
 finish("tests of what the reports say");

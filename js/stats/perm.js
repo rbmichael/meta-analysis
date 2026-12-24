@@ -85,6 +85,17 @@ function quadForm(A, v) {
 }
 
 // ---------------------------------------------------------------------------
+// χ² of the combinations `rows` of the coefficients; NaN if there are none.
+// ---------------------------------------------------------------------------
+function modQM(rows, beta, V) {
+  if (!rows.length) return NaN;
+  const times = (row, v) => row.reduce((s, x, j) => s + x * v[j], 0);
+  const half = rows.map(row => V.map(v => times(row, v)));
+  const Vinv = matInverse(half.map(h => rows.map(row => times(row, h))));
+  return Vinv === null ? NaN : quadForm(Vinv, rows.map(row => times(row, beta)));
+}
+
+// ---------------------------------------------------------------------------
 // Build FE fitFn0 for tau2Core_DL / tau2Core_HS: FE-weighted WLS residuals.
 // ---------------------------------------------------------------------------
 function buildFeFit0(X, yi, vi) {
@@ -157,6 +168,9 @@ export function permTestSync(params) {
     modTests = [],
     test = 'z',
   } = params;
+  // For each moderator the combinations of coefficients that are tested, as rows of factors. By default its own coefficients; permutationDesign() in
+  // regression.js gives others, with an X of uncorrelated columns
+  const modRows = params.modRows ?? modTests.map(({ colIdxs }) => (colIdxs ?? []).map(j => X[0].map((_, c) => +(c === j))));
 
   const k = yi.length;
   const p = X[0].length;
@@ -196,15 +210,7 @@ export function permTestSync(params) {
     const w_obs = vi.map(v => 1 / (v + tau2_obs));
     const { beta: b0, vcov: V0, rankDeficient: rd0 } = wlsCholesky(X, yi, w_obs);
     if (!rd0) {
-      for (let m = 0; m < nMods; m++) {
-        const { colIdxs } = modTests[m];
-        if (!colIdxs || colIdxs.length === 0) { modQM_dist[m] = NaN; continue; }
-        const Vmm = subMatrix(V0, colIdxs);
-        const Vinv = matInverse(Vmm);
-        if (Vinv === null) { modQM_dist[m] = NaN; continue; }
-        const bm = colIdxs.map(j => b0[j]);
-        modQM_dist[m] = quadForm(Vinv, bm) / divisor(X, w_obs, b0, colIdxs.length);
-      }
+      for (let m = 0; m < nMods; m++) modQM_dist[m] = modQM(modRows[m], b0, V0) / divisor(X, w_obs, b0, modRows[m].length);
     }
   }
 
@@ -247,15 +253,7 @@ export function permTestSync(params) {
     }
 
     // Per-moderator QM
-    for (let m = 0; m < nMods; m++) {
-      const { colIdxs } = modTests[m];
-      if (!colIdxs || colIdxs.length === 0) { modQM_dist[perm * nMods + m] = NaN; continue; }
-      const Vmm = subMatrix(V, colIdxs);
-      const Vinv = matInverse(Vmm);
-      if (Vinv === null) { modQM_dist[perm * nMods + m] = NaN; continue; }
-      const bm = colIdxs.map(j => beta[j]);
-      modQM_dist[perm * nMods + m] = quadForm(Vinv, bm) / divisor(X_perm, w_p, beta, colIdxs.length);
-    }
+    for (let m = 0; m < nMods; m++) modQM_dist[perm * nMods + m] = modQM(modRows[m], beta, V) / divisor(X_perm, w_p, beta, modRows[m].length);
   }
 
   return { QM_dist, modQM_dist, nPerm, nMods };

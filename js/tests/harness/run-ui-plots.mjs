@@ -195,4 +195,14 @@ for (let i = 1; i <= rows.length; i++) cell(i, 1).value = "";
 await run();
 chk("and a run that fails", busy.length === 2 && busy.every(b => b.dead) && idle() && $("exportReportHTML").disabled);
 
+while ($("modTags").querySelector("button")) $("modTags").querySelector("button").click();
+fill("OR", Array.from({ length: 9 }, (_, i) => [`S${i + 1}`, 3 + i % 4, 40, 6 + (i * 5) % 7, 38 + i, "", ""]));
+addModerator("dose", [1, 4, 2, 6, 3, 9, 5, 7, 8]);
+await run();
+busy = start();
+choose("tauMethod", "GLMM");
+await run();
+chk("and a run with a GLMM, which has no permutation test", busy.length === 2 && busy.every(b => b.dead) && !shown("permSection") && !$("permResults").textContent && !shown("permProgress")
+  && screenText("regressionPanel").includes("(GLMM)") && !(await permInReport()), screenText("regressionPanel").slice(0, 200));
+
 finish("tests of plots and workers");
