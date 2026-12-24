@@ -13,14 +13,16 @@
 //   studyId(s)                         a number for each study object
 //   addStudy(study, mu, tau, total)    adds the log of the integral of one study, and its derivatives, to `total`
 //   solve(f, a, b)                     Newton's method for the root of f between a and b; returns what f gives as its third element there
+//   finish(total)                      adds `slope`, the derivative with respect to τ², to the sum that addStudy() made
 //   overTau(at, grid, bound)           highest point of a curve over τ
-//   area(study, se)                    area under the likelihood of one study
+//   searchRange(fits)                  the grid and the bound for overTau(), and the SE of each study's own estimate
 //   select(studies, type)              the studies with information about θ, or { error }
 //   xlogx(x, n), TAU_MAX, MAX_ITER, NOISE
 //
-// Dependencies: quadrature.js, analysis.js (validStudies; circular, but only called inside functions).
+// Dependencies: utils.js, quadrature.js, analysis.js (validStudies; circular, but only called inside functions).
 // =============================================================================
 
+import { sum } from "../core/utils.js";
 import { GH30_X, GH30_W, GL20_X, GL20_W } from "../core/quadrature.js";
 import { validStudies } from "./analysis.js";
 
@@ -34,6 +36,8 @@ export const NOISE = 1e-9;                                   // differences this
 //   at(θ, out)  sets out to the log-likelihood (0 at its highest point) and its first two derivatives
 //   end         −1 or 1 if the count is the lowest or highest possible, so that the study's own estimate is −∞ or ∞; otherwise 0
 //   home        the study's own estimate; if that is infinite, about where the likelihood levels off
+//   saturated   the log-probability of the counts at the study's own estimate, with all constants (0 at an infinite one, where the counts are
+//               certain): add it to get the full log-likelihood
 
 export const xlogx = (x, n) => x > 0 ? x * Math.log(x / n) : 0;
 
@@ -41,6 +45,7 @@ function binomial(x, n, offset) {
   if (n === 0) return null;
   const end = x === 0 ? -1 : x === n ? 1 : 0, top = xlogx(x, n) + xlogx(n - x, n);
   return {
+    saturated: excess(n) - excess(x) - excess(n - x),
     end, home: (end ? end * Math.log(n) : Math.log(x / (n - x))) - offset,
     at(theta, out) {
       const e = theta + offset, p = 1 / (1 + Math.exp(-e)), q = 1 / (1 + Math.exp(e));
@@ -56,7 +61,7 @@ function binomial(x, n, offset) {
 function poisson(x, t) {
   const home = Math.log(Math.max(x, 1) / t);
   return {
-    end: x === 0 ? -1 : 0, home,
+    saturated: -excess(x), end: x === 0 ? -1 : 0, home,
     at(theta, out) {
       const m = t * Math.exp(theta);
       out[0] = x > 0 ? x * (theta - home - Math.expm1(theta - home)) : -m;
@@ -70,6 +75,8 @@ function poisson(x, t) {
 const stirling = x => (1 / 12 - (1 / 360 - (1 / 1260 - 1 / (1680 * x * x)) / (x * x)) / (x * x)) / x;
 const FACTORIAL = [0]; for (let x = 1; x < 16; x++) FACTORIAL.push(FACTORIAL[x - 1] + Math.log(x));           // log x!
 const logFactorial = x => x < 16 ? FACTORIAL[x] : (x + 0.5) * Math.log(x) - x + LOG_SQRT_2PI + stirling(x);
+// log x! − x·log x + x: with these, the constants of large counts, which nearly cancel, need not be subtracted
+const excess = x => x < 16 ? logFactorial(x) - xlogx(x, 1) + x : 0.5 * Math.log(x) + LOG_SQRT_2PI + stirling(x);
 // log((x + s)! / x!) − s·log(x) + s, without loss of digits when x is large (log(x) is taken as 0 for x = 0)
 const change = (x, s) => x >= 16 && x + s >= 16 ? (x + s + 0.5) * Math.log1p(s / x) + stirling(x + s) - stirling(x)
   : logFactorial(x + s) - logFactorial(x) - (x > 0 ? s * Math.log(x) : 0) + s;
@@ -114,8 +121,8 @@ function hypergeometric(a, n1, c, n2) {
     out[1] = a - m - mean;
     out[2] = -(S2 / S - mean * mean);
   };
-  if (a === lo) return { end: -1, home: -Math.log(step(lo)), at };
-  if (a === hi) return { end: 1, home: -Math.log(step(hi - 1)), at };
+  if (a === lo) return { saturated: 0, end: -1, home: -Math.log(step(lo)), at };
+  if (a === hi) return { saturated: 0, end: 1, home: -Math.log(step(hi - 1)), at };
   // Own estimate: the θ at which a is the expected count
   const out = [0, 0, 0];
   let home = Math.log((a + 0.5) * (n2 - c + 0.5) / ((n1 - a + 0.5) * (c + 0.5))), below = -Infinity, above = Infinity;
@@ -127,7 +134,7 @@ function hypergeometric(a, n1, c, n2) {
     home = next > below && next < above ? next : (below + above) / 2;
   }
   at(home, out); top = out[0];
-  return { end: 0, home, at };
+  return { saturated: top, end: 0, home, at };
 }
 
 // The counts of a study, by type. All must be whole numbers.
@@ -260,6 +267,14 @@ export function solve(f, a, b) {
   return r;
 }
 
+// `slope` is the derivative of the log-likelihood with respect to τ², which is not 0 at τ = 0 (that to τ is)
+export function finish(r) {
+  r.slope = r.tau > 0 ? r.t / (2 * r.tau) : r.tt / 2;
+  // Exactly 0 is possible with whole numbers: then τ² = 0 must not depend on rounding errors
+  if (r.tau === 0 && Math.abs(r.slope) < NOISE * -r.mm) r.slope = 0;
+  return r;
+}
+
 // Highest point of a curve over τ on `grid` and at 0. at(τ, previous, exact) gives the log-likelihood there, with `slope` and `curve`.
 // There can be several maxima, so it goes through the grid and refines each one it passes. It must not stop where the likelihood has become low:
 // with several precise studies that agree it falls by hundreds before it rises to a higher maximum at a larger τ. It stops only when `bound`,
@@ -284,7 +299,7 @@ export function overTau(at, grid, bound = () => Infinity) {
 }
 
 // Area under the likelihood of a study (1 at its highest point) over θ, in the units of √(2π); infinite if its count is at an end of its range
-export function area(study, se) {
+function area(study, se) {
   if (study.end) return Infinity;
   let total = 0;
   for (const side of [-1, 1])
@@ -297,6 +312,18 @@ export function area(study, se) {
       }
     }
   return total / Math.sqrt(2 * Math.PI);
+}
+
+// For overTau()
+export function searchRange(fits) {
+  // The grid starts well below the smallest standard error of a study, because maxima can be as close together as that
+  const own = [0, 0, 0], ses = fits.map(f => { f.at(f.home, own); return 1 / Math.sqrt(-own[2]); });
+  const grid = [];
+  for (let tau = Math.max(1e-5, Math.min(0.05, 0.3 * Math.min(...ses))); tau < TAU_MAX; tau *= 1.5) grid.push(tau);
+  grid.push(TAU_MAX);
+  // φ((θ − μ)/τ)/τ ≤ 1/(τ√(2π)), so for no μ can the likelihood of a study be above area/τ, nor above 1
+  const areas = fits.map((f, i) => area(f, ses[i]));
+  return { ses, grid, bound: tau => sum(areas.map(a => Math.log(Math.min(1, a / tau)))) };
 }
 
 // The studies with information about the effect (`used`), always in the same order, and the number of other valid ones; or { error }.

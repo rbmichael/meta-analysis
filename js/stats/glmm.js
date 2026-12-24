@@ -27,17 +27,14 @@
 
 import { tCritical, normalCDF, normalQuantile, tCDF, chiSquareQuantile, sum } from "../core/utils.js";
 import { MIN_VAR } from "../core/constants.js";
-import { MODELS, memo, likelihood, addStudy, solve, overTau, area, select, xlogx, TAU_MAX, MAX_ITER, NOISE } from "./glmm-core.js";
+import { MODELS, memo, likelihood, addStudy, solve, finish, overTau, searchRange, select, xlogx, MAX_ITER, NOISE } from "./glmm-core.js";
 import { meta } from "./analysis.js";
 
-// Log-likelihood of all studies and its derivatives. `slope` is its derivative with respect to τ², which is not 0 at τ = 0 (that to τ is).
+// Log-likelihood of all studies and its derivatives
 function evaluate(fits, mu, tau) {
   const r = { mu, tau, ll: 0, m: 0, t: 0, mm: 0, mt: 0, tt: 0 };
   for (const f of fits) addStudy(f, mu, tau, r);
-  r.slope = tau > 0 ? r.t / (2 * tau) : r.tt / 2;
-  // Exactly 0 is possible with whole numbers: then τ² = 0 must not depend on rounding errors
-  if (tau === 0 && Math.abs(r.slope) < NOISE * -r.mm) r.slope = 0;
-  return r;
+  return finish(r);
 }
 
 // ================= MAXIMISATION =================
@@ -66,17 +63,10 @@ function maximise(used, type) {
   const fits = used.map(s => likelihood(s, type)), k = fits.length;
   if (fits[0].end && fits.every(f => f.end === fits[0].end)) return { error: `The estimate is infinite (${MODELS[type].infinite}).` };
 
-  // The grid starts well below the smallest standard error of a study, because maxima can be as close together as that
-  const own = [0, 0, 0], ses = fits.map(f => { f.at(f.home, own); return 1 / Math.sqrt(-own[2]); });
-  const grid = [];
-  for (let tau = Math.max(1e-5, Math.min(0.05, 0.3 * Math.min(...ses))); tau < TAU_MAX; tau *= 1.5) grid.push(tau);
-  grid.push(TAU_MAX);
+  const { ses, grid, bound } = searchRange(fits);
   const start = sum(fits.map((f, i) => f.home / ses[i] ** 2)) / sum(ses.map(s => 1 / s ** 2));
-  // φ((θ − μ)/τ)/τ ≤ 1/(τ√(2π)), so for no μ can the likelihood of a study be above area/τ, nor above 1
-  const areas = fits.map((f, i) => area(f, ses[i]));
   const search = overTau((tau, near, exact) =>
-    bestMu(fits, tau, near ? near.mu - near.mt / near.mm * (tau - near.tau) : start, exact ? 1e-9 : 1e-4), grid,
-    tau => sum(areas.map(a => Math.log(Math.min(1, a / tau)))));
+    bestMu(fits, tau, near ? near.mu - near.mt / near.mm * (tau - near.tau) : start, exact ? 1e-9 : 1e-4), grid, bound);
   if (!search.best || ![search.best.mu, search.best.ll, search.best.mm].every(Number.isFinite)) return { error: "The likelihood could not be maximised: the numbers are too extreme." };
   // If every count is at an end of its range, the likelihood tends to a constant when μ = cτ and τ → ∞: Φ(c) for each study at the upper end and
   // Φ(−c) at the lower end. Its highest value over c > 0 (side 1) or c < 0 (side −1); −∞ if a study is not at an end

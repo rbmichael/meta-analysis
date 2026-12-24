@@ -54,6 +54,7 @@
 // Not re-exported
 // ---------------
 //   glmm-core.js    — shared by the GLMM modules: likelihood and integral of one study, search over τ
+//   glmm-regression.js — the fit of a meta-regression with a GLMM, for a design matrix
 //
 // Circular imports (bayes.js, regression.js, robust.js, glmm.js, glmm-core.js) are safe: cross-module
 // calls only happen inside function bodies, never at module initialisation time.

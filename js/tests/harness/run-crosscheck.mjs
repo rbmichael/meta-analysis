@@ -6,7 +6,7 @@
 // Reads js/tests/crosscheck_reference.json, written by scripts/crosscheck.R. Every
 // reference value comes from metafor or another independent source (see crosscheck.R), never from a
 // copy of an app formula. The analyses of scripts/crosscheck_models.R are in crosscheck-models.mjs, those of
-// scripts/crosscheck_glmm.R (with a reference file of its own) in crosscheck-glmm.mjs.
+// scripts/crosscheck_glmm.R and crosscheck_glmm_reg.R (with reference files of their own) in crosscheck-glmm.mjs and crosscheck-glmm-reg.mjs.
 //
 // Known differences:
 //   UCOR   looser tolerance: metafor's ₂F₁ (package gsl) is off by up to about 5e-4 of yi
@@ -34,6 +34,7 @@ import { trimFill } from "../../stats/trimfill.js";
 import { permTestSync } from "../../stats/perm.js";
 import { crosscheckModels } from "./crosscheck-models.mjs";
 import { crosscheckGLMM } from "./crosscheck-glmm.mjs";
+import { crosscheckGLMMRegression } from "./crosscheck-glmm-reg.mjs";
 
 const TOL = { UCOR: 2e-4, RTET: 1e-3 };
 const CI = { z: "normal", t: "t", knha: "KH" };
@@ -229,6 +230,7 @@ export function runCrosscheck(log = console.log) {
 
   crosscheckModels(ref.more, group, log);
   crosscheckGLMM(group, log);
+  crosscheckGLMMRegression(group, log);
 
   log(`--- Published datasets (metadat ${ref.meta.metadat}) ---`);
   for (const d of ref.published) group(`${d.name} ${d.type}, k=${d.yi.length}`, chk => {
