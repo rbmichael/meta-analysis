@@ -6,6 +6,24 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **Bubble plots with several moderators:** the curve and band of a polynomial or spline were drawn too high or too low (BCG trials, log OR, quadratic latitude and year: 0.20 too low). Straight lines,
+  the points, the tables and the plots of a GLMM are not affected.
+- **Bubble plots:** a wide band or a steep curve is cut off at the edge of the plot, instead of running over the axes and their labels.
+- **Subgroups** are listed in the order of the input table, on screen and in both reports, also if a group is named with a whole number, such as `2` or `1948`:
+  those came first. A group named `__proto__` no longer stops the analysis.
+- **Meta-regression with a GLMM:** for a spline, an infinite coefficient could in rare cases be reported as "the numbers are too extreme". It is now named, with the reason.
+- **GLMM with OR:** the reason given for studies left out now also names those with an empty group.
+
+### Changed
+- **Covariance matrices as CSV** have 10 significant digits instead of 6 decimals, which were too few for small variances.
+- **τ² list:** the abbreviation comes first (*GLMM – Generalized linear mixed model*), so that it is not cut off.
+- **Cumulative analysis with a GLMM:** while a new order is calculated, which can take seconds with many studies, the page says so.
+
+---
+
 ## [1.7.0] — 2026-12-24
 
 ### Added

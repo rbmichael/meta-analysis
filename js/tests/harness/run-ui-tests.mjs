@@ -195,7 +195,7 @@ const [fewer, two] = ["random, categorical, no information, missing", "bcg, lati
 typeData("OR", fewer.data, i => `c${i % 5}`); choose("tauMethod", "GLMM");
 typeMod("group", fewer.mods.group, "categorical");
 await run();
-const LEFT = "2 studies left out of the regression, because a study with no events, or only events, in both groups says nothing about the odds ratio. 1 study left out of the regression, because it has no value for a moderator.";
+const LEFT = "2 studies left out of the regression, because a study with no events, or only events, in both groups, or with an empty group, says nothing about the odds ratio. 1 study left out of the regression, because it has no value for a moderator.";
 const CLUSTERS = "The regression does not use the clusters: a GLMM has no cluster-robust SE.";
 chk("studies left out and studies without a value: two sentences", panel().includes(`⚠ ${LEFT}`) && !panel().includes("excluded from regression"), panel().slice(0, 700));
 chk("clusters not used: said, without cluster-robust columns", panel().includes(`ℹ ${CLUSTERS}`) && !panel().includes("Rob."), panel().slice(0, 700));

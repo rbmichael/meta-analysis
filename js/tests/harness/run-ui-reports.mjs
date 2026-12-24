@@ -158,4 +158,15 @@ chk("the panel has its notes: model, studies, clusters, tests, fitted values, pl
 }
 for (const name of ["dose <mg>", "A & B <i>x</i>"]) removeTag("modTags", name);
 
+console.log("--- Subgroups in the order of the input table, whatever their names ---");
+const GROUPS = [["late", 2], ["2", 3], ["__proto__", 2], ["1948", 4], ["1", 2]], named = GROUPS.flatMap(([name, k]) => Array(k).fill(name));
+for (const method of ["REML", "GLMM"]) {
+  fill("OR", bcg.map((row, i) => [...row.slice(0, 5), named[i], ""])); choose("tauMethod", method);
+  await run();
+  const order = GROUPS.map(([name, k]) => `${name} ${k}`).join(), rows = [...$("subgroupTable").querySelectorAll("tr")].slice(1, 6).map(r => `${r.cells[0].textContent} ${r.cells[1].textContent}`).join();
+  chk(`${method}: on screen`, rows === order, rows);
+  const texts = await reports(), at = texts.map(t => { const from = t.lastIndexOf("Subgroup Analysis Results"); return GROUPS.map(([name, k]) => t.indexOf(` | ${name} | ${k} | `, from)); });
+  chk(`${method}: in both reports`, at.every(list => list.every((v, i) => v > (list[i - 1] ?? 0))), JSON.stringify(at));
+}
+
 finish("tests of what the reports say");

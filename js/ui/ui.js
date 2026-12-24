@@ -892,7 +892,20 @@ document.getElementById("modName").addEventListener("keydown", e => { if (e.key 
 document.getElementById("addInteraction").addEventListener("click", addInteractionTerm);
 document.getElementById("addScaleMod").addEventListener("click", addScaleModerator);
 document.getElementById("scaleModName").addEventListener("keydown", e => { if (e.key === "Enter") addScaleModerator(); });
-document.getElementById("cumulativeOrder").addEventListener("change", () => {
+// With a GLMM and many studies this takes seconds: say so, and let the page show it before the calculation blocks it, as in runAnalysis()
+let _cumulativeWaiting = false;
+document.getElementById("cumulativeOrder").addEventListener("change", async () => {
+  if (cumForestPlot.sourceStudies && cumForestPlot.method === "GLMM") {
+    if (_cumulativeWaiting) return;                   // the calculation that waits reads the order when it starts
+    const busy = document.getElementById("cumulativeBusy");
+    _cumulativeWaiting = true;
+    busy.textContent = "Calculating\u2026";
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    try { reorderCumulative(); }
+    finally { _cumulativeWaiting = false; busy.textContent = ""; }
+  } else reorderCumulative();
+});
+function reorderCumulative() {
   if (!cumForestPlot.sourceStudies) return;
   const order = document.getElementById("cumulativeOrder").value;
   const sorted = cumForestPlot.sourceStudies.slice();
@@ -916,7 +929,7 @@ document.getElementById("cumulativeOrder").addEventListener("change", () => {
       cumForestOptions: { ...appState.reportArgs.cumForestOptions, results: cumResults, order, currentPage: 0 } };
   }
   _renderGLMMNotes();
-});
+}
 document.getElementById("cumulativeFunnelStep").addEventListener("input", e => {
   if (!cumFunnelPlot.studies) return;
   const step = +e.target.value;
@@ -1363,7 +1376,7 @@ document.addEventListener("click", e => {
     vcov = appState.results.reg.vcov.map(row => row.map(v => v * s2)); colNames = appState.results.reg.colNames; filename = "vcov.csv";
   }
   const headers = ["", ...colNames];
-  const rows = vcov.map((row, i) => [colNames[i], ...row.map(v => isFinite(v) ? v.toFixed(6) : "NA")]);
+  const rows = vcov.map((row, i) => [colNames[i], ...row.map(v => isFinite(v) ? String(+v.toPrecision(10)) : "NA")]);
   downloadBlob(serializeCSV(headers, rows), filename, "text/csv;charset=utf-8;");
 });
 

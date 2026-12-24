@@ -508,8 +508,14 @@ function makeBubbleSeAt(vcov, wmeans, colIdxs, basisAt, s2) {
   };
 }
 
-// Shaded CI band + fitted line or smooth curve.
+// Shaded CI band + fitted line or smooth curve. The y-axis fits the points, so both can leave the plot area: they are cut off there, not drawn over
+// the axes. A report has the plots of all moderators in one page, so each clip path needs its own id
 function drawBubbleCurve(g, { xScale, yScale, fitFn, seAt, vcov, crit, isLinear, T }) {
+  let n = 0;
+  while (document.getElementById(`bubble-clip-${n}`)) n++;
+  g.append("defs").append("clipPath").attr("id", `bubble-clip-${n}`)
+    .append("rect").attr("width", BUBBLE_IW).attr("height", BUBBLE_IH);
+  const clip = `url(#bubble-clip-${n})`;
   const [xl, xr] = xScale.domain();
   const pts = Array.from({ length: 120 }, (_, i) => xl + i * (xr - xl) / 119);
   if (vcov && isFinite(crit) && isFinite(seAt(xl))) {
@@ -517,15 +523,15 @@ function drawBubbleCurve(g, { xScale, yScale, fitFn, seAt, vcov, crit, isLinear,
       .x(x  => xScale(x))
       .y0(x => { const f = fitFn(x); return yScale(f - crit * seAt(x)); })
       .y1(x => { const f = fitFn(x); return yScale(f + crit * seAt(x)); });
-    g.append("path").datum(pts).attr("fill", T.accentGlow).attr("stroke", "none").attr("d", area);
+    g.append("path").datum(pts).attr("fill", T.accentGlow).attr("stroke", "none").attr("clip-path", clip).attr("d", area);
   }
   if (isLinear) {
-    g.append("line")
+    g.append("line").attr("clip-path", clip)
       .attr("x1", xScale(xl)).attr("y1", yScale(fitFn(xl)))
       .attr("x2", xScale(xr)).attr("y2", yScale(fitFn(xr)))
       .attr("stroke", T.accent).attr("stroke-width", 2);
   } else {
-    g.append("path")
+    g.append("path").attr("clip-path", clip)
       .datum(pts)
       .attr("fill", "none")
       .attr("stroke", T.accent).attr("stroke-width", 2)
@@ -654,18 +660,14 @@ export function drawBubble(studies, reg, mod, container, options = {}) {
 // This removes every predictor's contribution except the focal moderator, so
 // the slope of y* on x is exactly β_j — matching the coefficient in the table.
 //
-// Regression line: passes through the weighted centroid (x̄_w, ȳ*_w) with
-// slope β_j.  Confidence band uses the same delta-method seAt(x) as drawBubble
-// (SE of the marginal prediction at x with all other predictors at their
-// weighted means) — the band width is identical regardless of the y-shift.
-// For nonlinear moderators the straight line is replaced by a smooth curve,
-// shifted so that its value at x̄_w is ȳ*_w.
+// Line: the focal terms at x plus the weighted mean of the e_i, which is 0 for a
+// weighted regression, but need not be for a GLMM. For a linear moderator that is
+// the line with slope β_j through the weighted centroid (x̄_w, ȳ*_w). A curve does
+// not go through that point, because the curve at the mean of x is not the mean of
+// the curve. Confidence band: the same delta-method seAt(x) as drawBubble (SE of the
+// marginal prediction at x with all other predictors at their weighted means).
 //
-// With a GLMM (see bubbleWeights()): marker sizes by 1/vᵢ, plain means, and the
-// line is the focal terms at x plus the plain mean of the e_i. For a linear
-// moderator that is the line with slope β_j through the plain means of x and y*;
-// a curve does not go through that point, because the curve at the mean of x is
-// not the mean of the curve. The residuals of a GLMM need not have mean 0.
+// With a GLMM (see bubbleWeights()): marker sizes by 1/vᵢ, and plain means.
 //
 // mod: { name, type, transform }  (from ui.js moderators state)
 export function drawPartialResidualBubble(studies, reg, mod, container, options = {}) {
@@ -716,12 +718,9 @@ export function drawPartialResidualBubble(studies, reg, mod, container, options 
   const resids = valid.map(s => residualsMap.get(s) ?? s.yi - beta[0]);
   const partialY = valid.map((s, i) => resids[i] + focalContrib(modValue(s, modName)));
 
-  // Curve through partial residuals: at each x, the curve value is
-  // focalContrib(x) + yIntercept. yIntercept shifts the curve to pass through
-  // the weighted centroid of (x, y*); with a GLMM it is the mean residual.
+  // Line or curve through the partial residuals: focalContrib(x) plus the mean residual
   const xVals  = valid.map(s => modValue(s, modName));
-  const weightedMean = values => values.reduce((sum, v, i) => sum + weights.mean[i] * v, 0) / weights.meanSum;
-  const yIntercept = reg.isGLMM ? weightedMean(resids) : weightedMean(partialY) - focalContrib(weightedMean(xVals));
+  const yIntercept = resids.reduce((sum, e, i) => sum + weights.mean[i] * e, 0) / weights.meanSum;
 
   function partialFitAt(x) {
     return isFinite(yIntercept) ? yIntercept + focalContrib(x) : NaN;

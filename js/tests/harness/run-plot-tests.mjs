@@ -135,6 +135,26 @@ const GLMM_PLOTS = [
   { row: 'random, interaction', fn: drawPartialResidualBubble, x: [0.770453781513, 5.042722689076, 9.314991596639], line: [0.159789772374, 0.373665583008, 0.587541393642] },
 ];
 
+// Partial residual plots of a weighted regression: BCG, log OR, REML, latitude (as `transform`) and year. From R:
+//   r <- rma(yi, vi, mods = cbind(B, year)), with B = basis(ablat); b <- coef(r); w <- 1 / (vi + r$tau2); e <- yi - fitted(r)
+//   line <- basis(at) %*% b[focal] + weighted.mean(e, w)      # this mean is 0
+//   band: line -+ qnorm(.975) * se, se of the prediction at `at` and the weighted mean of year;  y <- e + B %*% b[focal]
+// `at` as above. rcs3: the linear column and the nonlinear one of Harrell, with knots at the 10th, 50th and 90th percentile
+const BCG_CURVES = {
+  yi: nums('-0.93869414 -1.66619073 -1.38629436 -1.45644355 -0.21914109 -0.95812204 -1.63377584 0.0120206 -0.47174604 -1.40121014 -0.34084965 0.44663468 -0.01734187'),
+  vi: nums('0.35712495 0.20813239 0.43341308 0.02031441 0.05195178 0.00990527 0.22700968 0.00400696 0.05697712 0.07542173 0.01252513 0.53416217 0.07163512'),
+  ablat: nums('44 55 42 52 13 44 19 13 27 42 18 33 33'), year: nums('1948 1949 1960 1977 1973 1953 1973 1980 1968 1961 1974 1969 1976'),
+  x: [12.3364705882, 34.2188235294, 56.1011764706],
+  fits: [
+    { transform: 'linear', line: [-0.355510813639, -0.98611363013, -1.61671644662], lower: [-0.77367179843, -1.21593331507, -2.12984936743], upper: [0.0626501711521, -0.756293945188, -1.10358352582],
+      y: nums('-1.0322075929 -1.76515998511 -1.54527743942 -1.70817526698 -0.449049598144 -1.07891450395 -1.86368434814 -0.256078523611 -0.674375537095 -1.56564902163 -0.576213960353 0.238549380695 -0.263617784773') },
+    { transform: 'poly2', line: [0.25045471393, 0.00710451182023, -1.11566921463], lower: [-0.267224516932, -0.395356877485, -1.81573561667], upper: [0.768133944792, 0.409565901125, -0.415602812582],
+      y: nums('-0.148093825504 -0.885481713836 -0.71438962549 -0.952690887138 0.324176766191 -0.216978217165 -1.09045798381 0.486099367866 0.121028307852 -0.739196703822 0.192576907859 1.02951772952 0.496302091195') },
+    { transform: 'rcs3', line: [0.0333305985441, -0.155701395514, -1.3213315182], lower: [-0.455504053904, -0.579458532526, -1.95770605592], upper: [0.522165250992, 0.268055741498, -0.684956980473],
+      y: nums('-0.361741532988 -1.09916426971 -0.928455513606 -1.16734919782 0.109657849057 -0.430800166579 -1.30497690094 0.27133651203 -0.0933163673518 -0.953297440324 -0.021976857661 0.81513820593 0.281678628903') },
+  ],
+};
+
 // The drawing read back. The scale of an axis, from its first and last tick (d3 sets a tick 0.5 px further): value → pixel
 function axisScale(svg, axis) {
   const ticks = [...svg.querySelectorAll('g.tick')].map(tick => [...tick.getAttribute('transform').match(/translate\(([^,]+),([^)]+)\)/).slice(1).map(Number), Number(tick.textContent.replace('−', '-'))])
@@ -472,6 +492,36 @@ export function runPlotTests() {
     expect(`${name}: sizes by 1/vᵢ`, plot.circles.every((c, i) => Math.abs(c.r - Math.max(3, 15 * Math.sqrt(vMin / vi[i]))) < 1e-5));
     const [a, b] = plot.circles.map((c, i) => ({ ...c, v: vi[i] })).filter(c => c.r > 3).sort((p, q) => q.r - p.r);
     expect(`${name}: two areas are as their 1/vᵢ`, !!b && Math.abs((a.r / b.r) ** 2 - b.v / a.v) < 1e-6);
+  }
+
+  console.log('--- Partial residual plots of a weighted regression ---');
+  const bcgCurve = BCG_CURVES.yi.map((yi, i) => ({ label: `S${i}`, yi, vi: BCG_CURVES.vi[i], se: Math.sqrt(BCG_CURVES.vi[i]), w: 1 / BCG_CURVES.vi[i], mods: { ablat: BCG_CURVES.ablat[i], year: BCG_CURVES.year[i] } }));
+  for (const { transform, line, lower, upper, y } of BCG_CURVES.fits) {
+    const reg = metaRegression(bcgCurve, [{ key: 'ablat', type: 'continuous', transform }, { key: 'year', type: 'continuous' }], 'REML', 'normal', { alpha: 0.05 });
+    const svg = bubble(drawPartialResidualBubble, reg, { name: 'ablat', transform }, 'default').querySelector('svg'), plot = readPlot(svg), xPx = axisScale(svg, 'x'), yPx = axisScale(svg, 'y');
+    const near = (got, value) => Math.abs(got - yPx(value)) < 0.01;
+    expect(`REML, ${transform}: the line at 3 values, as in R`, BCG_CURVES.x.every((v, i) => near(plot.lineAt(xPx(v)), line[i])));
+    expect(`REML, ${transform}: the band at 3 values, as in R`, BCG_CURVES.x.every((v, i) => { const [lo, hi] = plot.bandAt(xPx(v)); return near(lo, lower[i]) && near(hi, upper[i]); }));
+    expect(`REML, ${transform}: the points, as in R`, plot.circles.length === y.length && plot.circles.every((c, i) => near(c.y, y[i])));
+  }
+
+  console.log('--- Bubble plots: the band and the curve stay in the plot area ---');
+  {
+    const reg = metaRegression(bcgCurve, [{ key: 'ablat', type: 'continuous', transform: 'poly2' }, { key: 'year', type: 'continuous' }], 'REML', 'normal', { alpha: 0.05 });
+    const wraps = [['ablat', 'poly2'], ['year', 'linear']].map(([name, transform]) => {
+      const wrap = document.body.appendChild(document.createElement('div'));
+      drawPartialResidualBubble(bcgCurve, reg, { name, transform }, wrap);
+      return wrap;
+    });
+    const rects = wraps.map(wrap => wrap.querySelector('clipPath rect')), ids = wraps.map(wrap => wrap.querySelector('clipPath')?.id);
+    expect('BCG, poly2: the band is higher than the plot area, so this matters', Math.max(...points(wraps[0].querySelector('path[stroke="none"]')).map(([, y]) => y)) > +rects[0]?.getAttribute('height'));
+    wraps.forEach((wrap, i) => {
+      const axis = kind => wrap.querySelectorAll('path.domain')[kind].getAttribute('d').match(/-?[\d.]+/g).map(Number), [w, h] = ['width', 'height'].map(a => +rects[i]?.getAttribute(a));
+      expect(`plot ${i + 1}: cut off at the axes`, Math.abs(Math.max(...axis(0)) - w) <= 0.5 && Math.abs(Math.max(...axis(1)) - h) <= 0.5
+        && [...wrap.querySelectorAll('g > [stroke-width="2"], g > path[stroke="none"]')].filter(el => el.getAttribute('clip-path') === `url(#${ids[i]})`).length === 2);
+    });
+    expect('two plots in one page have different clip paths', !!ids[0] && ids[0] !== ids[1]);
+    wraps.forEach(wrap => wrap.remove());
   }
 
   // Without numbers there is no plot, not even an empty frame: too few studies, an infinite coefficient, and no convergence

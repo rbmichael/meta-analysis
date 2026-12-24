@@ -4559,7 +4559,7 @@ var App = (() => {
     return null;
   }
   function separation({ Z, back }, X2, end) {
-    const p = back.length, unit = (v) => {
+    const p = Z[0].length, unit = (v) => {
       const size2 = Math.sqrt(dot(v, v));
       return v.map((x) => x / size2);
     };
@@ -4589,6 +4589,7 @@ var App = (() => {
     if (!fixed.includes(false)) return { infinite: [] };
     const others = spanOf([...inner, ...outer.filter((_, i) => fixed[i])], tol), infinite = [];
     back.forEach((row, j) => {
+      if (row.every((x) => x === 0)) return;
       const free = unit(row);
       split(free, others);
       if (!(Math.sqrt(dot(free, free)) > tol)) return;
@@ -4599,6 +4600,47 @@ var App = (() => {
     });
     if (!infinite.length) return { error: true };
     return { infinite: infinite.length > 1 ? infinite.filter((j) => j > 0) : infinite, direction: back.map((row, j) => infinite.includes(j) ? dot(row, direction) : 0) };
+  }
+  function provenSeparation(X2, end) {
+    const p = X2[0].length, inner = X2.filter((_, i) => !end[i]), basis = [], R = [], cols = [], nulls = [];
+    let least = 1;
+    for (let j = 0; j < p; j++) {
+      const v = inner.map((row) => row[j]), scale = Math.max(0, ...v.map(Math.abs)), unscaled = scale || 1, w = v.map((x) => x / unscaled), whole = Math.sqrt(dot(w, w));
+      const along = split(w, basis), size = Math.sqrt(dot(w, w));
+      if (scale > 0 && size > 1e-9 * whole) {
+        least = Math.min(least, size / whole);
+        basis.push(w.map((x) => x / size));
+        R.push([...along, size].map((x) => x * unscaled));
+        cols.push(j);
+        continue;
+      }
+      const d = zeros(p);
+      d[j] = 1;
+      for (let again = 0; again < 3; again++) {
+        const part = split(inner.map((row) => dot(row, d)), basis), s = zeros(cols.length);
+        for (let i = cols.length - 1; i >= 0; i--) {
+          s[i] = part[i];
+          for (let l = i + 1; l < cols.length; l++) s[i] -= R[l][i] * s[l];
+          s[i] /= R[i][i];
+        }
+        s.forEach((v2, i) => {
+          d[cols[i]] -= v2;
+        });
+      }
+      nulls.push(d);
+    }
+    if (!nulls.length) return null;
+    const times = (row, d) => {
+      const terms = row.map((x, l) => x * d[l]), t = sum(terms);
+      return Math.abs(t) > 1e-13 / least * sum(terms.map(Math.abs)) ? t : 0;
+    };
+    const said = X2.map((row) => nulls.map((d) => times(row, d))), most = nulls.map((_, m) => Math.max(...said.map((row) => Math.abs(row[m]))));
+    if (!most.every((m) => m > 0)) return null;
+    const rows = said.map((row, i) => ({ z: row.map((x, m) => x / most[m]), x: X2[i], end: end[i] })).filter((r) => r.end && r.z.some((x) => x !== 0));
+    const found = separation({ Z: rows.map((r) => r.z), back: zeros(p).map((_, l) => nulls.map((d, m) => d[l] / most[m])) }, rows.map((r) => r.x), rows.map((r) => r.end));
+    if (found.error || !found.infinite.length) return null;
+    const rise = X2.map((row, i) => times(row, found.direction) * (end[i] || -1));
+    return X2.every((_, i) => end[i] ? rise[i] >= 0 : rise[i] === 0) && rise.some((r) => r > 0) ? found : null;
   }
   function climb(at, start, Z, reach, tol) {
     let r = at(start);
@@ -4662,6 +4704,10 @@ var App = (() => {
     return climb(at, zeros(Z[0].length), Z, 2, 1e-9)?.ll ?? NaN;
   }
   function maximise(fits, X2) {
+    const r = highest(fits, X2), proven = r.cause === "numerical" ? provenSeparation(X2, fits.map((f) => f.end)) : null;
+    return proven ? { cause: "separated", ...proven } : r;
+  }
+  function highest(fits, X2) {
     const k = X2.length, p = X2[0].length, end = fits.map((f) => f.end);
     if (k < p + 1) return { cause: "insufficient_k", error: "Insufficient studies for regression" };
     const design = independent(X2);
@@ -4783,23 +4829,23 @@ var App = (() => {
     const valid = studies.filter((s) => s && isFinite(s.yi) && isFinite(s.vi) && s.group != null && s.group !== "");
     const kNoGroup = studies.filter((s) => s && isFinite(s.yi) && isFinite(s.vi) && (s.group == null || s.group === "")).length;
     if (valid.length < 2) return null;
-    const groups = {};
+    const groups = /* @__PURE__ */ new Map();
     valid.forEach((s) => {
       const g = String(s.group).trim();
       if (!g) return;
-      if (!groups[g]) groups[g] = [];
-      groups[g].push(s);
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(s);
     });
-    const groupNames = Object.keys(groups);
+    const groupNames = [...groups.keys()];
     if (groupNames.length < 2) return null;
     const isGLMM = method === "GLMM";
     const pool2 = (s) => isGLMM ? glmmSubset(s, type, ciMethod, alpha) : meta(s, method, ciMethod, alpha);
     const overall = pool2(valid);
     const sgCrit = normalQuantile(1 - alpha / 2);
-    const results = {};
+    const results = /* @__PURE__ */ Object.create(null);
     let Qwithin_sum = 0;
     groupNames.forEach((g) => {
-      const groupStudies = groups[g];
+      const groupStudies = groups.get(g);
       let res;
       if (groupStudies.length === 1 && !isGLMM) {
         const s = groupStudies[0];
@@ -4831,6 +4877,7 @@ var App = (() => {
       const Qbetween2 = df2 > 0 ? Math.max(0, overall.Q - Qwithin_sum) : NaN;
       return {
         groups: results,
+        groupNames,
         Qtotal: overall.Q,
         Qwithin: Qwithin_sum,
         Qbetween: Qbetween2,
@@ -4848,7 +4895,7 @@ var App = (() => {
     if (!isFinite(Qbetween) || Qbetween < 0) Qbetween = 0;
     const df = groupNames.length - 1;
     const p = 1 - chiSquareCDF(Qbetween, df);
-    return { groups: results, Qtotal, Qwithin: Qwithin_sum, Qbetween, df, p, k: valid.length, G: groupNames.length, kNoGroup };
+    return { groups: results, groupNames, Qtotal, Qwithin: Qwithin_sum, Qbetween, df, p, k: valid.length, G: groupNames.length, kNoGroup };
   }
   function qProfile(tau2, studies) {
     const w = studies.map((d) => 1 / (d.vi + tau2));
@@ -8940,7 +8987,8 @@ var App = (() => {
     const { subgroup, profile, ciLevel = "95" } = args;
     if (!subgroup || subgroup.G < 2) return null;
     const widthCiLabel = ciLevel + "% CI";
-    const rows = Object.entries(subgroup.groups).map(([g, r]) => {
+    const rows = subgroup.groupNames.map((g) => {
+      const r = subgroup.groups[g];
       const single = r.k === 1, none = isNaN(r.y);
       const y_disp = profile.transform(r.y);
       const ci_lb = profile.transform(r.ci.lb);
@@ -9521,7 +9569,7 @@ var App = (() => {
       poolingLabel = (m, method) => m.isMH ? "Mantel-Haenszel" : m.isPeto ? "Peto" : m.isGLMM ? `Generalized linear mixed model (GLMM), ${GLMM_MODEL[m.type]}, ML` : method;
       noResult = (m) => !!m.isGLMM && m.convergence?.converged === false;
       pooledK = (m, studies) => m.isGLMM ? m.k : studies.filter((d) => !d.filled).length;
-      leftOutNote = (m, from = "the pooled result") => !(m?.isGLMM && m.kLeftOut > 0) ? "" : `${m.kLeftOut} ${m.kLeftOut === 1 ? "study" : "studies"} left out of ${from}, because ${m.type === "OR" ? "a study with no events, or only events, in both groups says nothing about the odds ratio" : "a study without events in either group says nothing about the rate ratio"}.`;
+      leftOutNote = (m, from = "the pooled result") => !(m?.isGLMM && m.kLeftOut > 0) ? "" : `${m.kLeftOut} ${m.kLeftOut === 1 ? "study" : "studies"} left out of ${from}, because ${m.type === "OR" ? "a study with no events, or only events, in both groups, or with an empty group, says nothing about the odds ratio" : "a study without events in either group says nothing about the rate ratio"}.`;
       GLMM_COUNTS_NOTE = "The GLMM uses the numbers of events themselves, without a continuity correction.";
       GLMM_NOTE = GLMM_COUNTS_NOTE + " <em>Q</em> is a likelihood ratio test of heterogeneity, and the CI of \u03C4\xB2 is a profile likelihood interval. <em>I</em>\xB2 and the CIs of <em>I</em>\xB2 and <em>H</em>\xB2 also use the typical variance of the studies, which has a continuity correction where needed.";
       GLMM_STUDY_NOTE = "The estimate and CI of each study have a continuity correction where needed, such as for zero events; the pooled result does not use them.";
@@ -9827,6 +9875,10 @@ var App = (() => {
     };
   }
   function drawBubbleCurve(g, { xScale, yScale, fitFn, seAt, vcov, crit, isLinear, T }) {
+    let n = 0;
+    while (document.getElementById(`bubble-clip-${n}`)) n++;
+    g.append("defs").append("clipPath").attr("id", `bubble-clip-${n}`).append("rect").attr("width", BUBBLE_IW).attr("height", BUBBLE_IH);
+    const clip = `url(#bubble-clip-${n})`;
     const [xl, xr] = xScale.domain();
     const pts = Array.from({ length: 120 }, (_, i) => xl + i * (xr - xl) / 119);
     if (vcov && isFinite(crit) && isFinite(seAt(xl))) {
@@ -9837,12 +9889,12 @@ var App = (() => {
         const f = fitFn(x);
         return yScale(f + crit * seAt(x));
       });
-      g.append("path").datum(pts).attr("fill", T.accentGlow).attr("stroke", "none").attr("d", area2);
+      g.append("path").datum(pts).attr("fill", T.accentGlow).attr("stroke", "none").attr("clip-path", clip).attr("d", area2);
     }
     if (isLinear) {
-      g.append("line").attr("x1", xScale(xl)).attr("y1", yScale(fitFn(xl))).attr("x2", xScale(xr)).attr("y2", yScale(fitFn(xr))).attr("stroke", T.accent).attr("stroke-width", 2);
+      g.append("line").attr("clip-path", clip).attr("x1", xScale(xl)).attr("y1", yScale(fitFn(xl))).attr("x2", xScale(xr)).attr("y2", yScale(fitFn(xr))).attr("stroke", T.accent).attr("stroke-width", 2);
     } else {
-      g.append("path").datum(pts).attr("fill", "none").attr("stroke", T.accent).attr("stroke-width", 2).attr("d", d3.line().x((x) => xScale(x)).y((x) => yScale(fitFn(x))));
+      g.append("path").attr("clip-path", clip).datum(pts).attr("fill", "none").attr("stroke", T.accent).attr("stroke-width", 2).attr("d", d3.line().x((x) => xScale(x)).y((x) => yScale(fitFn(x))));
     }
   }
   function drawBubbleDecoration(svg, g, { xScale, yScale, modName, yLabel, titleText, T }) {
@@ -9932,8 +9984,7 @@ var App = (() => {
     const resids = valid.map((s) => residualsMap.get(s) ?? s.yi - beta[0]);
     const partialY = valid.map((s, i) => resids[i] + focalContrib(modValue(s, modName)));
     const xVals = valid.map((s) => modValue(s, modName));
-    const weightedMean = (values) => values.reduce((sum2, v, i) => sum2 + weights.mean[i] * v, 0) / weights.meanSum;
-    const yIntercept = reg.isGLMM ? weightedMean(resids) : weightedMean(partialY) - focalContrib(weightedMean(xVals));
+    const yIntercept = resids.reduce((sum2, e, i) => sum2 + weights.mean[i] * e, 0) / weights.meanSum;
     function partialFitAt(x) {
       return isFinite(yIntercept) ? yIntercept + focalContrib(x) : NaN;
     }
@@ -17291,7 +17342,7 @@ settings with balanced arms. Inverse-variance RE models are preferred when
 pooling first calculates an estimate and a variance for each study, and then treats them
 as normally distributed with a known variance. That is a poor approximation when events
 are few. A GLMM uses the exact distribution of the counts instead, and needs no continuity
-correction. To use it, choose <em>Generalized linear mixed model (GLMM)</em>, under
+correction. To use it, choose <em>GLMM</em>, under
 <em>Exact likelihood</em>, in the \u03C4\xB2 list.</p>
 
 <h4>When to use</h4>
@@ -17334,7 +17385,8 @@ the app's.</p>
 <h4>Studies and counts</h4>
 <ul>
   <li>Studies that say nothing about the effect are left out of the pooled result: for OR,
-  no events, or only events, in both groups; for IRR, no events in either group. For PLO
+  no events, or only events, in both groups, or an empty group; for IRR, no events in either
+  group. For PLO
   and IR, studies without events are used. The results say how many were left out.</li>
   <li>The counts must be whole numbers.</li>
   <li>The estimate and CI of each study, in the table and forest plot, still have a
@@ -34200,7 +34252,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   }
   function buildGLMMSubgroupHTML(args) {
     const d = subgroupData(args);
-    const rows = Object.values(args.subgroup.groups).map((r, i) => {
+    const rows = args.subgroup.groupNames.map((g, i) => {
+      const r = args.subgroup.groups[g];
       const [group, k, ...cells] = d.rows[i];
       const left = r.kLeftOut > 0 ? ` (${r.kLeftOut} left out)` : "";
       return `<tr><td>${escapeHTML(group)}</td><td>${k}${left}</td>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`;
@@ -34216,7 +34269,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     if (subgroup.isGLMM) return buildGLMMSubgroupHTML({ ...args, subgroup, profile });
     const noGroupWarn = subgroup.kNoGroup > 0 ? `<div class="reg-note reg-warn">\u26A0 ${subgroup.kNoGroup} ${subgroup.kNoGroup === 1 ? "study" : "studies"} excluded from subgroup analysis (no group label assigned).</div>` : "";
     const clusterNote = hasClusters ? `<div class="reg-note" style="color:var(--muted);margin:2px 0 6px">\u2139 Cluster-robust SE is not applied within subgroups.</div>` : "";
-    const rows = Object.entries(subgroup.groups).map(([g, r]) => {
+    const rows = subgroup.groupNames.map((g) => {
+      const r = subgroup.groups[g];
       const isSingle = r.k === 1;
       const y_disp = profile.transform(r.y);
       const ci_disp = { lb: profile.transform(r.ci.lb), ub: profile.transform(r.ci.ub) };
@@ -34685,7 +34739,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const rows = [...table.rows].slice(1);
     const errLines = [];
     const warnLines = [];
-    const subgroupMap = {};
+    const subgroupMap = /* @__PURE__ */ new Map();
     rows.forEach((row, idx) => {
       if (row.classList.contains("row-pending-delete")) return;
       const labelRaw = row.querySelector("input")?.value || `Row ${idx + 1}`;
@@ -34698,11 +34752,11 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       });
       const groupName = row.querySelector(".group")?.value.trim();
       if (groupName) {
-        if (!subgroupMap[groupName]) subgroupMap[groupName] = [];
-        subgroupMap[groupName].push(label);
+        if (!subgroupMap.has(groupName)) subgroupMap.set(groupName, []);
+        subgroupMap.get(groupName).push(label);
       }
     });
-    Object.entries(subgroupMap).forEach(([group, studiesInGroup]) => {
+    subgroupMap.forEach((studiesInGroup, group) => {
       if (studiesInGroup.length < 2)
         warnLines.push(`Subgroup "${escapeHTML(group)}" has &lt;2 studies (${studiesInGroup.join(", ")})`);
     });
@@ -36792,7 +36846,23 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   document.getElementById("scaleModName").addEventListener("keydown", (e) => {
     if (e.key === "Enter") addScaleModerator();
   });
-  document.getElementById("cumulativeOrder").addEventListener("change", () => {
+  var _cumulativeWaiting = false;
+  document.getElementById("cumulativeOrder").addEventListener("change", async () => {
+    if (cumForestPlot.sourceStudies && cumForestPlot.method === "GLMM") {
+      if (_cumulativeWaiting) return;
+      const busy = document.getElementById("cumulativeBusy");
+      _cumulativeWaiting = true;
+      busy.textContent = "Calculating\u2026";
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      try {
+        reorderCumulative();
+      } finally {
+        _cumulativeWaiting = false;
+        busy.textContent = "";
+      }
+    } else reorderCumulative();
+  });
+  function reorderCumulative() {
     if (!cumForestPlot.sourceStudies) return;
     const order = document.getElementById("cumulativeOrder").value;
     const sorted = cumForestPlot.sourceStudies.slice();
@@ -36821,7 +36891,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       };
     }
     _renderGLMMNotes();
-  });
+  }
   document.getElementById("cumulativeFunnelStep").addEventListener("input", (e) => {
     if (!cumFunnelPlot.studies) return;
     const step = +e.target.value;
@@ -37229,7 +37299,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       filename = "vcov.csv";
     }
     const headers = ["", ...colNames];
-    const rows = vcov.map((row, i) => [colNames[i], ...row.map((v) => isFinite(v) ? v.toFixed(6) : "NA")]);
+    const rows = vcov.map((row, i) => [colNames[i], ...row.map((v) => isFinite(v) ? String(+v.toPrecision(10)) : "NA")]);
     downloadBlob(serializeCSV(headers, rows), filename, "text/csv;charset=utf-8;");
   });
   document.addEventListener("click", (e) => {

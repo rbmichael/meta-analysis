@@ -27,18 +27,18 @@ export function subgroupAnalysis(studies, method="REML", ciMethod="normal", alph
   const valid = studies.filter(s => s && isFinite(s.yi) && isFinite(s.vi) && s.group != null && s.group !== "");
   const kNoGroup = studies.filter(s => s && isFinite(s.yi) && isFinite(s.vi) && (s.group == null || s.group === "")).length;
   if(valid.length < 2) return null;
-  const groups = {};
-  valid.forEach(s => { const g = String(s.group).trim(); if(!g) return; if(!groups[g]) groups[g]=[]; groups[g].push(s); });
-  const groupNames = Object.keys(groups);
+  const groups = new Map();                           // in the order of the studies; an object would put names such as "2" first
+  valid.forEach(s => { const g = String(s.group).trim(); if(!g) return; if(!groups.has(g)) groups.set(g, []); groups.get(g).push(s); });
+  const groupNames = [...groups.keys()];
   if(groupNames.length < 2) return null;
   const isGLMM = method === "GLMM";
   const pool = s => isGLMM ? glmmSubset(s, type, ciMethod, alpha) : meta(s, method, ciMethod, alpha);
   const overall = pool(valid);
   const sgCrit = normalQuantile(1 - alpha / 2);
-  const results = {};
+  const results = Object.create(null);                // no inherited names: a group can have any name
   let Qwithin_sum = 0;
   groupNames.forEach(g => {
-    const groupStudies = groups[g];
+    const groupStudies = groups.get(g);
     let res;
     if(groupStudies.length === 1 && !isGLMM){
       const s = groupStudies[0];
@@ -68,7 +68,7 @@ export function subgroupAnalysis(studies, method="REML", ciMethod="normal", alph
   if(isGLMM){
     const G = Object.values(results).filter(r => r.k > 0).length, df = G - 1;
     const Qbetween = df > 0 ? Math.max(0, overall.Q - Qwithin_sum) : NaN;        // NaN if one of them is
-    return { groups: results, Qtotal: overall.Q, Qwithin: Qwithin_sum, Qbetween, df, p: isNaN(Qbetween) ? NaN : 1 - chiSquareCDF(Qbetween, df),
+    return { groups: results, groupNames, Qtotal: overall.Q, Qwithin: Qwithin_sum, Qbetween, df, p: isNaN(Qbetween) ? NaN : 1 - chiSquareCDF(Qbetween, df),
              k: overall.k, kLeftOut: overall.kLeftOut, G, kNoGroup, isGLMM };
   }
   const Qtotal = isFinite(overall.Q) ? overall.Q : 0;
@@ -76,7 +76,7 @@ export function subgroupAnalysis(studies, method="REML", ciMethod="normal", alph
   if(!isFinite(Qbetween) || Qbetween < 0) Qbetween = 0;
   const df = groupNames.length - 1;
   const p = 1 - chiSquareCDF(Qbetween, df);
-  return { groups: results, Qtotal, Qwithin: Qwithin_sum, Qbetween, df, p, k: valid.length, G: groupNames.length, kNoGroup };
+  return { groups: results, groupNames, Qtotal, Qwithin: Qwithin_sum, Qbetween, df, p, k: valid.length, G: groupNames.length, kNoGroup };
 }
 
 // ================= Q-PROFILE HETEROGENEITY CIs =================

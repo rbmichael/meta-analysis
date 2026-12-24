@@ -1145,7 +1145,7 @@ settings with balanced arms. Inverse-variance RE models are preferred when
 pooling first calculates an estimate and a variance for each study, and then treats them
 as normally distributed with a known variance. That is a poor approximation when events
 are few. A GLMM uses the exact distribution of the counts instead, and needs no continuity
-correction. To use it, choose <em>Generalized linear mixed model (GLMM)</em>, under
+correction. To use it, choose <em>GLMM</em>, under
 <em>Exact likelihood</em>, in the τ² list.</p>
 
 <h4>When to use</h4>
@@ -1188,7 +1188,8 @@ the app's.</p>
 <h4>Studies and counts</h4>
 <ul>
   <li>Studies that say nothing about the effect are left out of the pooled result: for OR,
-  no events, or only events, in both groups; for IRR, no events in either group. For PLO
+  no events, or only events, in both groups, or an empty group; for IRR, no events in either
+  group. For PLO
   and IR, studies without events are used. The results say how many were left out.</li>
   <li>The counts must be whole numbers.</li>
   <li>The estimate and CI of each study, in the table and forest plot, still have a

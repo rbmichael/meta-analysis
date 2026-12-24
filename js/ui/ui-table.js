@@ -511,7 +511,7 @@ export function updateValidationWarnings(studies, excluded, softWarnings) {
 
   const errLines  = [];
   const warnLines = [];
-  const subgroupMap = {};
+  const subgroupMap = new Map();                      // a group can have any name, also one that objects have already
 
   // Input errors
   rows.forEach((row, idx) => {
@@ -529,13 +529,13 @@ export function updateValidationWarnings(studies, excluded, softWarnings) {
 
     const groupName = row.querySelector(".group")?.value.trim();
     if (groupName) {
-      if (!subgroupMap[groupName]) subgroupMap[groupName] = [];
-      subgroupMap[groupName].push(label);
+      if (!subgroupMap.has(groupName)) subgroupMap.set(groupName, []);
+      subgroupMap.get(groupName).push(label);
     }
   });
 
   // Subgroup warnings
-  Object.entries(subgroupMap).forEach(([group, studiesInGroup]) => {
+  subgroupMap.forEach((studiesInGroup, group) => {
     if (studiesInGroup.length < 2)
       warnLines.push(`Subgroup "${escapeHTML(group)}" has &lt;2 studies (${studiesInGroup.join(", ")})`);
   });
