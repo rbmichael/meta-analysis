@@ -6,6 +6,26 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Added
+- **Meta-regression with a GLMM** (OR, IRR, PLO, IR): with *Generalized linear mixed model (GLMM)* selected, a meta-regression is now a GLMM of the numbers of
+  events too, fitted by maximum likelihood without a continuity correction, on screen and in the HTML and Word reports. In version 1.6.0 it used inverse-variance
+  pooling with ML, so **its results with "GLMM" selected change**. It gives coefficients, tests (normal or t), per-moderator likelihood ratio tests, R², I², AIC and BIC,
+  custom contrasts, fitted values and bubble plots. It has no standardized residuals, cluster-robust SE or permutation test, and Knapp-Hartung is not available.
+  If a coefficient would be infinite (for example no events in any study of a category) or the model does not converge, it says so and gives no numbers.
+  The location-scale model still uses inverse variance with ML.
+  Checked against an independent maximisation of the same likelihood in R, and against metafor's `rma.glmm(mods = )` where that gives the maximum.
+
+### Changed
+- **An error in a meta-regression** by any method, for example a spline for a moderator with too few different values, no longer stops the whole analysis:
+  the regression panel and both reports say why. (A location-scale model is not covered.)
+
+### Fixed
+- **Bubble plots in the HTML report:** moderator names with `&`, `<` or `>` were escaped twice in the headings and titles (`A &amp; B`).
+
+---
+
 ## [1.6.0] — 2026-12-24
 
 ### Added
