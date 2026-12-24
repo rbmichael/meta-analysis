@@ -2704,6 +2704,27 @@ The fit is the same as `rma(yi, vi, mods = ~ I(x - c) + I((x - c)^2))`. Only the
 
 Checked by the "Curve …" groups of `run-crosscheck.mjs`, where metafor is fitted on (x − mean)/SD.
 
+### Moderators with missing values, or far from 0
+
+**Studies used (corrected 2026-12-24).** Studies without a value for a moderator are left out before the design matrix is made, as in metafor. Before, it was made first, from all
+studies. So a category, the reference category, a knot of a spline or the centre of a polynomial could come from a study that was not in the model: the BCG trials with
+`alloc` and a year, where only a study without a year has some category, gave "collinear". The location-scale model had the same error, for both sets of moderators.
+
+**Uncorrelated columns (corrected 2026-12-24).** Regression, location-scale model, multivariate model and permutation test replace the columns of X by uncorrelated ones, Z = X·R⁻¹,
+as the GLMM regression did already, and convert the coefficients back (β = R⁻¹γ). τ², QE, I² and the likelihood are the same for X and Z. A Wald test of some coefficients uses combinations
+of γ that span the same hypothesis. Before, sums over X′WX lost digits when a moderator is far from 0 and its product with another one is in the model:
+
+| Model (x + m in place of x, which changes nothing) | m | QM before | QM |
+|---|---|---|---|
+| Regression, BCG, year × latitude | 1e7 | 12.6914 | 12.7068 |
+| Location-scale, x, z and xz for the scale (made-up data) | 2000 | 408.46 | 5.5022 |
+| Multivariate, common slopes (made-up data) | 1e7 | 2.5295 | 8.2078 |
+
+If a column differs from a combination of the others by less than 1e-7 of its size, the moderators are called collinear. This refuses designs that were accepted before with an SE in the millions.
+
+metafor stops with "Model matrix not of full rank" for such an x, so the reference is its fit with m = 0: only the intercept and the coefficient of z depend on m, by −m times other coefficients.
+Checked by the groups "… missing values" and "… moderator far from 0" (`moderator_checks()` in `scripts/crosscheck_models.R`), with m up to 1e7.
+
 ### MR-D convergence
 
 MR-D is the ML model with year + ablat, including likelihood-ratio tests. metafor's default τ² convergence

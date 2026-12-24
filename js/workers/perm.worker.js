@@ -26,8 +26,8 @@
 //     k:        number,
 //     method:   string,              // "REML" | "DL" | "PM" | "ML" | "HS" | "HE"
 //     nMods:    number,
-//     modColIdxs: Int32Array,
-//     modColLens:  Int32Array
+//     modRows:    Float64Array,      // per moderator: the combinations of coefficients that are tested, p factors each
+//     modColLens: Int32Array         // how many combinations each moderator has
 //   })
 //
 // Worker â†’ Main thread:
@@ -516,11 +516,12 @@ function estimateTau2(X_flat, yi, vi, k, p, method, chi2Median) {
 }
 
 // ---------------------------------------------------------------------------
-// Compute QM from V (flat p*p) and beta for given column-index subsets.
+// Compute QM from V (flat p*p) and beta: of all coefficients but the intercept, and of the
+// combinations of coefficients of each moderator.
 // Returns { QM_omni, QM_mods_arr }.
 // ---------------------------------------------------------------------------
 // scale: 0 = χ² statistics; otherwise F = χ² / (scale · df)
-function computeQMs(V, beta, p, pm1, omniIdxs, modIdxArrays, modVinvs, nMods, scale) {
+function computeQMs(V, beta, p, pm1, omniIdxs, modRowArrays, nMods, scale) {
   let betaMod = new Float64Array(pm1);
   let QM_omni = NaN;
   if (pm1 > 0) {
@@ -533,12 +534,18 @@ function computeQMs(V, beta, p, pm1, omniIdxs, modIdxArrays, modVinvs, nMods, sc
   }
   let QM_mods = new Float64Array(nMods);
   for (let m = 0; m < nMods; m++) {
-    let mIdxs = modIdxArrays[m];
-    let mLen  = mIdxs.length;
-    let mVinv = modVinvs[m];
-    if (mVinv === null || mLen === 0) { QM_mods[m] = NaN; continue; }
-    let bm = new Float64Array(mLen);
-    for (let jj = 0; jj < mLen; jj++) bm[jj] = beta[mIdxs[jj]];
+    let rows = modRowArrays[m];
+    let mLen = rows.length / p;
+    if (mLen === 0) { QM_mods[m] = NaN; continue; }
+    let bm = new Float64Array(mLen), half = new Float64Array(mLen * p), Vmm = new Float64Array(mLen * mLen);
+    for (let r = 0; r < mLen; r++) for (let j = 0; j < p; j++) {
+      bm[r] += rows[r * p + j] * beta[j];
+      for (let c = 0; c < p; c++) half[r * p + j] += rows[r * p + c] * V[c * p + j];
+    }
+    for (let r = 0; r < mLen; r++) for (let c = 0; c < mLen; c++)
+      for (let j = 0; j < p; j++) Vmm[r * mLen + c] += half[r * p + j] * rows[c * p + j];
+    let mVinv = matInv(Vmm, mLen);
+    if (mVinv === null) { QM_mods[m] = NaN; continue; }
     QM_mods[m] = quadForm(mVinv, mLen, bm) / (scale ? scale * mLen : 1);
   }
   return { QM_omni: QM_omni, QM_mods: QM_mods };
@@ -575,7 +582,7 @@ self.onmessage = function (e) {
   let method     = data.method  || 'REML';
   let test       = data.test    || 'z';      // 'z' | 't' | 'KH'
   let nMods      = data.nMods   || 0;
-  let modColIdxs = data.modColIdxs || new Int32Array(0);
+  let modRows    = data.modRows || new Float64Array(0);
   let modColLens = data.modColLens  || new Int32Array(0);
 
   if (!yi || !vi || !X || k < 2 || p < 2) {
@@ -589,16 +596,13 @@ self.onmessage = function (e) {
 
   let pm1 = p - 1;
 
-  // ---- Precompute per-moderator V_mm_inv from observed V ----
-  // (for computing QM_mods in each permutation â€” they use the permuted V)
-  let modIdxArrays = new Array(nMods);
+  // ---- Combinations of coefficients per moderator (part of modRows) ----
+  let modRowArrays = new Array(nMods);
   let offset = 0;
   for (let m = 0; m < nMods; m++) {
-    let len  = modColLens[m];
-    let idxs = new Int32Array(len);
-    for (let jj = 0; jj < len; jj++) idxs[jj] = modColIdxs[offset + jj];
+    let len = modColLens[m] * p;
+    modRowArrays[m] = modRows.subarray(offset, offset + len);
     offset += len;
-    modIdxArrays[m] = idxs;
   }
 
   // ---- omniIdxs: columns 1..p-1 (all non-intercept) ----
@@ -612,21 +616,13 @@ self.onmessage = function (e) {
   // ---- Position 0: observed data ----
   QM_dist[0] = QM_obs;
   // For per-moderator: compute observed per-mod QM
-  // We need to re-derive V from the original X to get modVinvs
   {
     let tau2_obs = estimateTau2(X, yi, vi, k, p, method, data.chi2Median);
     let w_obs = new Float64Array(k);
     for (let i = 0; i < k; i++) w_obs[i] = 1.0 / (vi[i] + tau2_obs);
     let res_obs = wlsSolve(X, yi, w_obs, k, p);
     if (res_obs !== null && nMods > 0) {
-      let modVinvs_obs = new Array(nMods);
-      for (let m = 0; m < nMods; m++) {
-        let idxs = modIdxArrays[m];
-        if (idxs.length === 0) { modVinvs_obs[m] = null; continue; }
-        let Vmm = subMatrix(res_obs.V, p, idxs, idxs.length);
-        modVinvs_obs[m] = matInv(Vmm, idxs.length);
-      }
-      let q0 = computeQMs(res_obs.V, res_obs.beta, p, pm1, omniIdxs, modIdxArrays, modVinvs_obs, nMods, testScale(test, X, yi, w_obs, res_obs.beta, k, p));
+      let q0 = computeQMs(res_obs.V, res_obs.beta, p, pm1, omniIdxs, modRowArrays, nMods, testScale(test, X, yi, w_obs, res_obs.beta, k, p));
       // QM_obs might differ slightly from q0.QM_omni due to rounding; keep data.QM_obs
       for (let m = 0; m < nMods; m++) modQM_dist[0 * nMods + m] = q0.QM_mods[m];
     }
@@ -679,15 +675,7 @@ self.onmessage = function (e) {
       QM_dist[perm] = NaN;
       for (let m = 0; m < nMods; m++) modQM_dist[perm * nMods + m] = NaN;
     } else {
-      // Per-moderator V_mm_inv for this permutation
-      let modVinvs = new Array(nMods);
-      for (let m = 0; m < nMods; m++) {
-        let idxs = modIdxArrays[m];
-        if (idxs.length === 0) { modVinvs[m] = null; continue; }
-        let Vmm = subMatrix(res.V, p, idxs, idxs.length);
-        modVinvs[m] = matInv(Vmm, idxs.length);
-      }
-      let q = computeQMs(res.V, res.beta, p, pm1, omniIdxs, modIdxArrays, modVinvs, nMods, testScale(test, X_perm, yi, w_perm, res.beta, k, p));
+      let q = computeQMs(res.V, res.beta, p, pm1, omniIdxs, modRowArrays, nMods, testScale(test, X_perm, yi, w_perm, res.beta, k, p));
       QM_dist[perm] = q.QM_omni;
       for (let m = 0; m < nMods; m++) modQM_dist[perm * nMods + m] = q.QM_mods[m];
     }

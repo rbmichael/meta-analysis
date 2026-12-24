@@ -120,6 +120,7 @@ import { trimFill } from "../stats/trimfill.js";
 import { drawForest, drawFunnel, drawBubble, drawPartialResidualBubble, drawInfluencePlot, drawCumulativeForest, drawCumulativeFunnel, drawOrchardPlot, drawCaterpillarPlot, drawBlupPlot, drawBaujatPlot, drawLabbe, drawRoBTrafficLight, drawRoBSummary, drawGoshPlot, drawProfileLikTau2, drawBayesTauPosterior, drawBayesMuPosterior, drawQQPlot, drawRadialPlot, drawPCurve, drawPUniform, setTooltipElement } from "../plots/plots.js";
 import { goshCompute, GOSH_MAX_K } from "../stats/gosh.js";
 import { permTestSync, permPval } from "../stats/perm.js";
+import { permutationDesign } from "../stats/regression.js";
 import { makeNavRenderer } from "./ui-nav.js";
 import {
   mvState, mvModerators, mvForestState,
@@ -2794,18 +2795,9 @@ function _startPermTest() {
   // Flatten design matrix to Float64Array for worker transfer
   const k = reg.yi.length;
   const p = reg.p;
-  const XTA = new Float64Array(k * p);
-  for (let i = 0; i < k; i++) for (let j = 0; j < p; j++) XTA[i * p + j] = reg.Xf[i][j];
-
-  // Per-moderator colIdxs
-  const modTests = Array.isArray(reg.modTests) ? reg.modTests : [];
-  const modColLens  = new Int32Array(modTests.map(mt => (mt.colIdxs ?? []).length));
-  const totalIdxs   = modColLens.reduce((s, v) => s + v, 0);
-  const modColIdxsTA = new Int32Array(totalIdxs);
-  let off = 0;
-  for (const mt of modTests) {
-    for (const idx of (mt.colIdxs ?? [])) modColIdxsTA[off++] = idx;
-  }
+  const { X, modRows } = permutationDesign(reg), { modTests } = reg;
+  const XTA = new Float64Array(X.flat());
+  const modColLens = new Int32Array(modRows.map(rows => rows.length));
 
   const onProgress = (done, total) => {
     const pct = Math.round(done / total * 100);
@@ -2864,7 +2856,7 @@ function _startPermTest() {
         return;
       }
       // file:// load failure — synchronous fallback
-      const result = permTestSync({ yi: reg.yi, vi: reg.vi, Xf: reg.Xf,
+      const result = permTestSync({ yi: reg.yi, vi: reg.vi, Xf: X, modRows,
         QM_obs: reg.QM, nPerm, seed, method: reg.method || 'REML', modTests, test: reg.test });
       if (result.error) { onError(result.error); return; }
       onDone(result);
@@ -2873,7 +2865,7 @@ function _startPermTest() {
       { yi: yiTA, vi: viTA, X: XTA, QM_obs: reg.QM, nPerm, seed, p, k,
         method: reg.method || 'REML', test: reg.test,
         chi2Median: chiSquareQuantile(0.5, k - p),
-        nMods: modTests.length, modColIdxs: modColIdxsTA, modColLens },
+        nMods: modTests.length, modRows: new Float64Array(modRows.flat(2)), modColLens },
       [yiTA.buffer, viTA.buffer, XTA.buffer]
     );
   } catch (_) {
@@ -2881,7 +2873,7 @@ function _startPermTest() {
   }
 
   if (!workerOk) {
-    const result = permTestSync({ yi: reg.yi, vi: reg.vi, Xf: reg.Xf,
+    const result = permTestSync({ yi: reg.yi, vi: reg.vi, Xf: X, modRows,
       QM_obs: reg.QM, nPerm, seed, method: reg.method || 'REML', modTests, test: reg.test });
     if (result.error) { onError(result.error); return; }
     onDone(result);

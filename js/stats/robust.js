@@ -143,12 +143,14 @@ export function sandwichVar(X, w, residuals, clusterIds) {
 //   beta       — p-vector of fitted coefficients from wls()
 //   clusterIds — k-vector of cluster IDs; rows with null/empty are singletons
 //   alpha      — for the intervals (default 0.05). Tests and intervals use t with C−p df.
+//   back       — matrix; the results are then for the coefficients back·beta (metaRegression() fits
+//                with uncorrelated columns)
 //
 // Returns
 // -------
 //   { robustSE, robustZ, robustP, robustCi, df, C, allSingletons }  on success
 //   { error }  if sandwichVar returns an error
-export function robustWlsResult(X, w, y, beta, clusterIds, alpha = 0.05) {
+export function robustWlsResult(X, w, y, beta, clusterIds, alpha = 0.05, back = null) {
   const k = y.length;
   const residuals = y.map((yi, i) => yi - X[i].reduce((acc, xij, j) => acc + xij * beta[j], 0));
 
@@ -157,6 +159,11 @@ export function robustWlsResult(X, w, y, beta, clusterIds, alpha = 0.05) {
 
   const crit = tCritical(rob.df, alpha);
 
+  if (back) {
+    const times = (row, v) => row.reduce((s, x, j) => s + x * v[j], 0);
+    beta = back.map(row => times(row, beta));
+    rob.SE_rob = back.map(row => Math.sqrt(Math.max(0, times(row, rob.V_rob.map(v => times(row, v))))));
+  }
   const robustSE = rob.SE_rob;
   const robustZ  = beta.map((b, j) => b / robustSE[j]);
   const robustP  = robustZ.map(t => 2 * tCDF(-Math.abs(t), rob.df));

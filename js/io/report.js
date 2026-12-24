@@ -636,8 +636,13 @@ function sectionThreeLevel(args, nextTable) {
 }
 
 function sectionLocationScale(ls, nextTable, widthCiLabel = "95% CI", note = "") {
-  if (!ls || ls.rankDeficient) return "";
   const d = locationScaleData(ls, widthCiLabel.replace("% CI", ""), note);
+  if (!d) return "";
+  if (d.problem) return `
+<section>
+  <h2>Location-Scale Model</h2>
+  ${convWarn(d.problem)}
+</section>`;
   if (!d) return "";
 
   const locRows = d.locCoef.rows.map((r, j) => {

@@ -191,10 +191,59 @@ quick_checks <- function() {
   out
 }
 
+# Moderators with missing values, and moderators far from 0 (no random data)
+moderator_checks <- function() {
+  out <- list(); rec <- function(kind, data, ...) out[[length(out) + 1]] <<- list(kind = kind, data = data, expected = list(...))
+  n1 <- function(x) as.numeric(x); tests <- function(r, btt) lapply(btt, function(b) num1(anova(r, btt = b)$QM))
+  rcs3 <- function(x) { q <- quantile(x, c(.1, .5, .9)); unclass(splines::ns(x, knots = q[2], Boundary.knots = q[c(1, 3)])) }
+  # 1. metafor leaves out studies without a value for a moderator, and then makes the categories and curves. In BCG, study 7 is given the only "a_new", which
+  #    would come first, and no year. dat.bangertdrowns2004 has missing values of its own
+  b <- escalc("OR", ai = tpos, bi = tneg, ci = cpos, di = cneg, data = dat.bcg)
+  b <- data.frame(yi = signif(n1(b$yi), 10), vi = signif(n1(b$vi), 10), lat = b$ablat, year = b$year, alloc = replace(b$alloc, 7, "a_new")); b$year[c(1, 7)] <- NA
+  s <- dat.bangertdrowns2004; s <- data.frame(yi = n1(s$yi), vi = n1(s$vi), length = s$length, wic = s$wic, meta = s$meta, grade = paste0("g", s$grade))
+  s$grade[is.na(s$meta)] <- "a_new"; s$length[which(is.na(s$meta))[1]] <- 200
+  used <- function(d, v) d[complete.cases(d[v]), ]
+  for (m in list(list(b, c("alloc", "year"), c("group", "linear"), ~ alloc + year, list(2:3, 4)), list(b, c("lat", "year"), c("rcs3", "linear"), ~ rcs3(lat) + year, list(2:3, 4)),
+                 list(b, c("lat", "year"), c("poly2", "linear"), ~ base::I(lat - 30) + base::I((lat - 30)^2) + year, list(2:3, 4)),
+                 list(s, c("grade", "length", "meta"), c("group", "rcs3", "linear"), ~ grade + rcs3(length) + meta, list(2:4, 5:6, 7)))) for (test in c("z", "knha")) {
+    u <- used(m[[1]], m[[2]]); X <- model.matrix(m[[4]], u)[, -1]; r <- rma(u$yi, u$vi, mods = X, test = test, control = TIGHT)
+    rec("Regression, missing values", c(as.list(m[[1]][c("yi", "vi")]), list(mods = as.list(m[[1]][m[[2]]]), transform = m[[3]], test = test)), studies = r$k, QM = num1(r$QM), QMp = num1(r$QMp),
+        tau2 = num1(r$tau2), QE = num1(r$QE), I2 = num1(r$I2), ll = num1(logLik(r)), terms = n1(tests(r, m[[5]])))
+  }
+  u <- used(s, c("grade", "length", "meta", "wic")); X <- model.matrix(~ grade + rcs3(length), u)[, -1]
+  ls <- function(X, Z, d, ...) { f <- lapply(list(list(optimizer = "nlminb"), list(optimizer = "optim", optmethod = "BFGS", maxit = 5000, reltol = 1e-14), list(optimizer = "optim", optmethod = "Nelder-Mead", maxit = 20000, reltol = 1e-15)),
+      function(o) try0(rma(yi, vi, mods = X, scale = Z, data = d, method = "ML", control = o))); f <- Filter(Negate(is.null), f); f[[which.max(sapply(f, function(r) as.numeric(logLik(r))))]] }
+  r <- ls(X, ~ meta + wic, u)
+  rec("Location-scale, missing values", c(as.list(s[c("yi", "vi")]), list(mods = as.list(s[c("grade", "length", "meta", "wic")]))), studies = r$k, ll = num1(logLik(r)), QE = num1(r$QE), QM = num1(r$QM), QS = num1(r$QS),
+      alpha = n1(r$alpha), terms = n1(tests(r, list(2:4, 5:6))))
+
+  # 2. x + m in place of x, with the product of x and z in the model. metafor stops, or loses digits, if m is large. But it is the same model:
+  #    only the intercept and the coefficient of z differ, by -m times the coefficients of x and x*z. So the values are those of the model with x
+  b <- escalc("OR", ai = tpos, bi = tneg, ci = cpos, di = cneg, data = dat.bcg); b <- data.frame(yi = signif(n1(b$yi), 10), vi = signif(n1(b$vi), 10), x = b$year - 1960, z = b$ablat)
+  s <- used(dat.bangertdrowns2004, "wic"); s <- data.frame(yi = n1(s$yi), vi = n1(s$vi), x = s$year - 1985, z = s$wic)
+  o <- data.frame(yi = c(.47, -.32, .20, -.60, .40, -.12, .26, -.31, .56, -.39, .31, -.25, .12, -.44), vi = c(.0075, .0077, .0057, .0008, .0021, .0014, .0029, .0015, .0148, .0304, .0061, .0050, .0040, .0030),
+    study = rep(1:7, each = 2), outcome = rep(c("a", "b"), 7), x = rep(c(-4, -1, -10, 2, 5, -3, 4), each = 2), z = rep(c(3, 9, 1, 4, 8, 2, 5), each = 2))
+  at <- function(r, m, p, ix) { L <- diag(p); L[ix$first, ix$x] <- -m; L[ix$z, ix$xz] <- -m; list(beta = n1(L %*% r$beta), se = sqrt(diag(L %*% r$vb %*% t(L)))) }
+  ix <- list(first = 1, x = 2, z = 3, xz = 4)
+  for (m in c(0, 1960, 1e5, 1e7)) {
+    for (test in c("z", "knha")) { r <- rma(yi, vi, mods = ~ x * z, data = b, test = test, control = TIGHT); a <- at(r, m, 4, ix)
+      rec("Regression, moderator far from 0", c(as.list(b), list(m = m, test = test)), beta = a$beta, se = a$se, QM = num1(r$QM), QMp = num1(r$QMp), tau2 = num1(r$tau2), QE = num1(r$QE), I2 = num1(r$I2),
+          ll = num1(logLik(r)), terms = c(num1(anova(r, btt = 2)$QM), num1(anova(r, X = rbind(c(0, 0, 1, -m)))$QM), num1(anova(r, btt = 4)$QM))) }
+    X <- cbind(s$x, s$z, s$x * s$z); r <- ls(X, ~ x * z, s); a <- at(r, m, 4, ix); L <- diag(4); L[1, 2] <- -m; L[3, 4] <- -m
+    rec("Location-scale, moderator far from 0", c(as.list(s), list(m = m)), ll = num1(logLik(r)), beta = a$beta, se = a$se, QM = num1(r$QM), QE = num1(r$QE), QS = num1(r$QS),
+        alpha = n1(L %*% r$alpha), sealpha = sqrt(diag(L %*% r$va %*% t(L))))
+    V <- vcalc(vi, cluster = study, obs = outcome, rho = .5, data = o); r <- rma.mv(yi, V, mods = ~ outcome + x * z - 1, btt = 3:5, random = ~ outcome | study, struct = "CS", data = o, control = list(optimizer = "optim", optmethod = "BFGS", reltol = 1e-14, maxit = 5000))
+    a <- at(r, m, 5, list(first = 1:2, x = 3, z = 4, xz = 5))
+    rec("Multivariate, moderator far from 0", c(as.list(o), list(m = m)), ll = num1(logLik(r)), beta = a$beta, se = a$se, QM = num1(r$QM), QE = num1(r$QE))
+  }
+  out
+}
+
 crosscheck_models <- function(cl) {
   parallel::clusterExport(cl, c("num1", "try0", "TIGHT", "job_mv", "job_ls", "job_step", "job_bayes", "job_perm", "job_quick", "quick_checks", "edge_sets"))
   # The quick analyses are one job; each job returns a list of records or one record.
   jobs <- c(list(list(job = "quick", seed = sample.int(1e6, 1))), model_jobs())
   res <- unlist(lapply(parallel::parLapplyLB(cl, jobs, run_job, chunk.size = 1), function(r) if (is.null(r) || is.null(r$kind)) r else list(r)), recursive = FALSE)
+  res <- c(res, moderator_checks())
   rapply(res, function(x) { x[] <- signif(x, 10); x }, classes = "numeric", how = "replace")   # keeps the file small
 }

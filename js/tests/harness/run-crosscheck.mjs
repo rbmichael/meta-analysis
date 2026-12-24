@@ -29,7 +29,7 @@ import { effectProfiles } from "../../core/profiles.js";
 import { chiSquareQuantile } from "../../core/utils.js";
 import { meta, metaMH, metaPeto, rvePooled, meta3level, eggerTest, beggTest, tesTest, influenceDiagnostics, pUniform, pCurve, veveaHedges, SELECTION_PRESETS,
   continuousNLL, halfNormalSelModel, negexpSelModel, powerSelModel, betaSelModel } from "../../stats/analysis.js";
-import { metaRegression } from "../../stats/regression.js";
+import { metaRegression, permutationDesign } from "../../stats/regression.js";
 import { trimFill } from "../../stats/trimfill.js";
 import { permTestSync } from "../../stats/perm.js";
 import { crosscheckModels } from "./crosscheck-models.mjs";
@@ -208,7 +208,7 @@ export function runCrosscheck(log = console.log) {
       const self = { postMessage: m => { if (m.type !== "progress") out = m; } };
       vm.runInNewContext(src, { self, Math, Float64Array, Int32Array, Array, Number, isFinite, isNaN });
       self.onmessage({ data: { yi: new Float64Array(o.yi), vi: new Float64Array(o.vi), X: new Float64Array(X.flat()), p, k, nMods: 0,
-        modColIdxs: new Int32Array(0), modColLens: new Int32Array(0), chi2Median: chiSquareQuantile(0.5, k - p), ...common } });
+        modRows: new Float64Array(0), modColLens: new Int32Array(0), chi2Median: chiSquareQuantile(0.5, k - p), ...common } });
       main.QM_dist.forEach((q, i) => chk(`${method} ${ci} permutation ${i}`, out.QM_dist?.[i], q));
     }
   });
@@ -223,9 +223,31 @@ export function runCrosscheck(log = console.log) {
     const self = { postMessage: m => { if (m.type !== "progress") out = m; } };
     vm.runInNewContext(src, { self, Math, Float64Array, Int32Array, Array, Number, isFinite, isNaN });
     self.onmessage({ data: { yi: new Float64Array(o.yi), vi: new Float64Array(o.vi), X: new Float64Array(X.flat()), p, k, nMods: 1,
-      modColIdxs: new Int32Array(o.modTests[0].colIdxs), modColLens: new Int32Array([p - 1]), chi2Median: chiSquareQuantile(0.5, k - p), ...common } });
+      modRows: new Float64Array(o.modTests[0].colIdxs.flatMap(j => X[0].map((_, c) => +(c === j)))), modColLens: new Int32Array([p - 1]), chi2Median: chiSquareQuantile(0.5, k - p), ...common } });
     main.QM_dist.forEach((q, i) => { chk(`permutation ${i}`, out.QM_dist?.[i], q); chk(`moderator, permutation ${i}`, out.modQM_dist?.[i], main.modQM_dist[i]); });
     chk("observed", main.modQM_dist[0], o.QM);
+  });
+
+  // x + 10,000,000 in place of x is the same model, with an interaction too, so every permutation gives the same test statistics
+  group("permutation test, moderator far from 0: page and worker", chk => {
+    const d = ref.more.find(r => r.kind === "Regression, moderator far from 0").data;
+    const test = m => {
+      const o = metaRegression(d.yi.map((yi, i) => ({ yi, vi: d.vi[i], x: d.x[i] + m, z: d.z[i] })), ["x", "z"].map(key => ({ key, type: "continuous" })), "REML", "normal", { interactions: [{ name: "xz", termA: "x", termB: "z" }] });
+      const { X, modRows } = permutationDesign(o), k = X.length, p = X[0].length, common = { QM_obs: o.QM, nPerm: 40, seed: 5, method: "REML", test: o.test };
+      let out;
+      const self = { postMessage: r => { if (r.type !== "progress") out = r; } };
+      vm.runInNewContext(src, { self, Math, Float64Array, Int32Array, Array, Number, isFinite, isNaN });
+      self.onmessage({ data: { yi: new Float64Array(o.yi), vi: new Float64Array(o.vi), X: new Float64Array(X.flat()), p, k, nMods: 3, modRows: new Float64Array(modRows.flat(2)),
+        modColLens: new Int32Array(modRows.map(r => r.length)), chi2Median: chiSquareQuantile(0.5, k - p), ...common } });
+      return { o, main: permTestSync({ yi: o.yi, vi: o.vi, Xf: X, modTests: o.modTests, modRows, ...common }), out };
+    };
+    const at0 = test(0), far = test(1e7);
+    at0.o.modTests.forEach((t, m) => chk(`observed, ${t.name}`, at0.main.modQM_dist[m], t.QM));
+    far.o.modTests.forEach((t, m) => chk(`observed far from 0, ${t.name}`, far.main.modQM_dist[m], t.QM));
+    for (const [name, r] of [["page", far.main], ["worker at 0", at0.out], ["worker", far.out]]) {
+      at0.main.QM_dist.forEach((q, i) => chk(`${name}, permutation ${i}`, r.QM_dist?.[i], q));
+      at0.main.modQM_dist.forEach((q, i) => { if (i % 3 !== 1) chk(`${name}, moderators, ${i}`, r.modQM_dist?.[i], q); });      // the test of z itself does depend on where x is 0
+    }
   });
 
   crosscheckModels(ref.more, group, log);

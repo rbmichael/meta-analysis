@@ -180,11 +180,14 @@ typeMod("dose", [1, 2, 2, 2, 2, 2, 2], "rcs3");
 await run();
 await onlyReason("a spline without enough values", "The studies used have too few different values of dose for a spline with 3 knots, or too many of them share one value. Use a linear term.");
 choose("tauMethod", "REML");
-const logged = console.error;
-console.error = () => {};
-await run();
-console.error = logged;
-chk("another method: an exception in the regression leaves the other results", shownBlock("regressionSection") && panel().includes("The meta-regression stopped with an error: RCS requires 3 distinct knot positions") && /SE = \d/.test(screenText("results")) && !$("exportReportHTML").disabled, panel());
+const SPLINE = "⚠ The studies used have too few different values of dose for a spline with 3 knots, or too many of them share one value. Use a linear term.";
+for (const [name, heading] of [["another method", "Meta-Regression"], ["location-scale model", "Location-Scale Model"]]) {
+  if (heading !== "Meta-Regression") addModerator("size", [3, 1, 2, 5, 4, 7, 6], "scaleMod");
+  await run();
+  chk(`${name}: a spline without enough values leaves the other results`, shownBlock("regressionSection") && panel().startsWith(heading) && panel().endsWith(SPLINE) && /SE = \d/.test(screenText("results")) && !$("exportReportHTML").disabled, panel());
+  const texts = [htmlText(await report()), await wordText()];
+  chk("  and both reports say why", texts.every(t => sectionOf(t, heading).startsWith(`${heading} | ${SPLINE}`)), texts.map(t => sectionOf(t, heading).slice(0, 200)).join(" // "));
+}
 clearMods();
 
 console.log("--- GLMM meta-regression: what is shown with it ---");

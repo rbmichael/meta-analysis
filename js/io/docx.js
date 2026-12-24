@@ -547,6 +547,7 @@ function docThreeLevel(args, ctx) {
 function docLocationScale(args, ctx) {
   const d = locationScaleData(args.ls, args.ciLevel ?? "95", inverseVarianceNote(args));
   if (!d) return [];
+  if (d.problem) return [paraText("Location-Scale Model", "Heading1"), ...convWarnPara(d.problem)];
   const chunks = [
     paraText("Location-Scale Model", "Heading1"),
     paraText(d.metaLine),
@@ -1145,7 +1146,7 @@ export async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 
 // function, calling the same sections.js data functions that buildDocx() uses.
 // No JSZip, no DOM, no PNG conversion — safe to call from Node.js tests.
 //
-// Sections supported: summary | pubBias | regression | influence |
+// Sections supported: summary | pubBias | regression | locationScale | influence |
 //                     selModel | pCurve | pUniform | rve | threeLevel | bayes |
 //                     subgroup | studyTable
 // (Bayes is image-gated inside docBayes: it returns "" unless reportArgs.getImgs
@@ -1169,6 +1170,7 @@ export function docSectionXML(sectionName, reportArgs) {
     case "summary":    chunks = docSummary(args, ctx);         break;
     case "pubBias":    chunks = docPubBias(args, ctx);         break;
     case "regression": chunks = docRegression(args, ctx);      break;
+    case "locationScale": chunks = docLocationScale(args, ctx); break;
     case "influence":  chunks = docInfluence(args, ctx);       break;
     case "subgroup":   chunks = docSubgroup(args, ctx);        break;
     case "studyTable": chunks = docStudyTable(args, ctx);      break;

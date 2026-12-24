@@ -162,14 +162,12 @@ function _runSensitivityBatch(studies, iv, opts) {
   return { influence, baujatResult, blupResult, qqResiduals, qqLabels, cumResults, cumulativeStudies };
 }
 
-// The rest of the analysis does not depend on the meta-regression, so an exception there becomes a result without numbers, with the reason in `error`
-function _runRegression(studies, { type, method, ciMethod, alpha, modSpec, interactionSpec }) {
-  try {
-    return metaRegression(studies, modSpec, method, ciMethod, { type, alpha, interactions: interactionSpec });
-  } catch (e) {
-    console.error("Meta-regression failed:", e);
-    return { error: `The meta-regression stopped with an error: ${e.message}`, rankDeficient: true, rankDeficientCause: "exception", k: 0, modTests: [], convergence: null,
-      ...(method === "GLMM" ? { isGLMM: true, type } : {}) };
+// The rest of the analysis does not depend on the meta-regression or location-scale model, so an exception there becomes a result without numbers, with the reason in `error`
+function _orReason(name, fit, extra = {}) {
+  try { return fit(); }
+  catch (e) {
+    console.error(`The ${name} failed:`, e);
+    return { error: `The ${name} stopped with an error: ${e.message}`, rankDeficient: true, rankDeficientCause: "exception", k: 0, modTests: [], convergence: null, ...extra };
   }
 }
 
@@ -179,9 +177,9 @@ function _runRegressionBatch(studies, opts) {
   const subgroup = subgroupAnalysis(studies, method, ciMethod, alpha, type);
   let reg = null, ls = null;
   if (scaleModSpec.length > 0) {
-    ls = lsModel(studies, modSpec, scaleModSpec, { ciMethod, alpha, locInteractions: interactionSpec });
+    ls = _orReason("location-scale model", () => lsModel(studies, modSpec, scaleModSpec, { ciMethod, alpha, locInteractions: interactionSpec }));
   } else if (modSpec.length > 0 || interactionSpec.length > 0) {
-    reg = _runRegression(studies, opts);
+    reg = _orReason("meta-regression", () => metaRegression(studies, modSpec, method, ciMethod, { type, alpha, interactions: interactionSpec }), method === "GLMM" ? { isGLMM: true, type } : {});
   }
   return { subgroup, reg, ls };
 }

@@ -2282,6 +2282,9 @@ model is different: see <em>With a GLMM</em> below.</p>
   level = reference). Coefficients are mean differences from the reference
   group.</li>
 </ul>
+<p><strong>Missing values:</strong> a study without a value for one of the moderators is left out
+of the regression. Categories, the reference category, spline knots and centring then come from the
+studies that are used.</p>
 <p><strong>Key output:</strong></p>
 <ul>
   <li><strong>Q<sub>M</sub></strong> — omnibus test for all moderators
@@ -2658,6 +2661,7 @@ variance, even if it explains mean effects (a significant β).</p>
   <li>Click <em>Run Analysis</em>. The Location-Scale Model panel replaces the
   Meta-Regression panel.</li>
 </ol>
+<p>A study without a value for one of the location or scale moderators is left out.</p>
 
 <p><strong>Caution:</strong></p>
 <ul>

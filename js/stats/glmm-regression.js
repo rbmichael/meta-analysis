@@ -8,7 +8,8 @@
 // -------
 //   glmmRegression(used, type, X, colNames)   the fit for one design matrix
 //   testable(fit, cols)                        what a Wald test of some of its coefficients needs, without loss of digits
-//   uncorrelated(X)                            uncorrelated columns with the same span as those of X
+//   uncorrelated(X), independent(X)            uncorrelated columns with the same span as those of X
+//   testRows(back, cols)                       the part of testable() that depends on the design matrix only
 // Internal: analysis.js does not re-export them. metaRegression() in regression.js makes the full result.
 //
 // The design matrix is replaced by one with uncorrelated columns, Z = X·R⁻¹, and γ = Rβ is fitted. So the units of a moderator, or how far it is from 0
@@ -217,7 +218,7 @@ function farthest(Z, end) {
 function maximise(fits, X) {
   const k = X.length, p = X[0].length, end = fits.map(f => f.end);
   if (k < p + 1) return { cause: "insufficient_k", error: "Insufficient studies for regression" };
-  const design = wls(X, zeros(k), X.map(() => 1)).rankDeficient ? null : uncorrelated(X);
+  const design = independent(X);
   if (!design) return { cause: "collinear", error: "Collinear moderators" };
   const { Z, back } = design, separated = separation(design, X, end);
   if (separated.error) return { cause: "numerical", error: "The likelihood could not be maximised: whether a coefficient is infinite cannot be decided." };
@@ -303,6 +304,15 @@ function maximiseSorted(used, type, X) {
   return maximise(rows.map(r => r.f), rows.map(r => r.x));
 }
 
+// uncorrelated(X), or null if wls() or uncorrelated() finds that a column depends on the others
+export const independent = X => wls(X, zeros(X.length), X.map(() => 1)).rankDeficient ? null : uncorrelated(X);
+
+// The combinations of testable(), each as a row of factors for γ. null if rounding errors hide how many of them there are
+export function testRows(back, cols) {
+  const basis = spanOf(cols.map(j => { const size = Math.sqrt(dot(back[j], back[j])); return back[j].map(x => x / size); }), 1e-13);
+  return basis.length < cols.length ? null : basis;
+}
+
 /**
  * For a Wald test that the coefficients `cols` of a fit are all 0: as many combinations of them, with their covariance. The test statistic b′V⁻¹b is the
  * same for all combinations with the same span. From β and vcov themselves it can be wrong by a factor of 3 if columns of X are almost collinear, such as
@@ -310,8 +320,8 @@ function maximiseSorted(used, type, X) {
  * @returns {{beta: number[], vcov: number[][]}|null}  null if rounding errors hide how many of them there are
  */
 export function testable({ inside: { back, gamma, vcov } }, cols) {
-  const basis = spanOf(cols.map(j => { const size = Math.sqrt(dot(back[j], back[j])); return back[j].map(x => x / size); }), 1e-13);
-  if (basis.length < cols.length) return null;
+  const basis = testRows(back, cols);
+  if (!basis) return null;
   const half = basis.map(b => vcov.map(row => dot(row, b)));
   return { beta: basis.map(b => dot(b, gamma)), vcov: half.map(h => basis.map(b => dot(h, b))) };
 }

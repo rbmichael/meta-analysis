@@ -300,6 +300,7 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
   if (ls.rankDeficient) {
     const need = ls.p + ls.q + 1;
     const have = ls.k ?? 0;
+    const problem = regressionProblem(ls);
     const msg  = ls.rankDeficientCause === "insufficient_k"
       ? `Location-scale model needs more complete data: ${have} row${have === 1 ? "" : "s"} ` +
         `ha${have === 1 ? "s" : "ve"} all values filled in, but at least ${need} are required.`
@@ -308,7 +309,7 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
       <div class="reg-header">
         <span class="reg-title">Location-Scale Model${hBtn("diag.locationscale")}</span>
       </div>
-      <div class="reg-body"><i>${msg}</i></div>`;
+      <div class="reg-body">${problem ? `<div class="reg-note reg-warn">⚠ ${escapeHTML(problem.text)}</div>` : `<i>${msg}</i>`}</div>`;
     return;
   }
 

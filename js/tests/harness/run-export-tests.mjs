@@ -512,15 +512,19 @@ export async function runExportTests() {
     ], 'Bubble Plot — dose': [`${PARTIAL}. Interactions are not included in the points and the line, and there is no band. ${MARKERS}`] });
   }
 
-  // An exception in the regression, by any method: the reason is in both reports
+  // An exception in the regression, by any method, or in the location-scale model: the reason is in both reports
   {
     const studies = computeStudies([[10, 40, 20, 30], [5, 45, 9, 41], [12, 88, 15, 85], [7, 60, 11, 58], [9, 70, 16, 66]].map(([a, b, c, d], i) => ({ label: `S${i}`, a, b, c, d, mods: { x: i ? 2 : 1 } })), 'OR');
     const say = console.error;
-    console.error = () => {};                           // a spline through two different values makes metaRegression() throw
-    const args = buildReportArgs(runAnalysisHeadless(studies, 'OR', { ...BASE_OPTS, method: 'REML', modSpec: [{ key: 'x', name: 'x', type: 'continuous', transform: 'rcs3' }] }));
+    console.error = () => {};                           // a name that cannot be read makes the model throw
+    const x = { key: 'x', name: 'x', type: 'continuous', transform: 'linear' }, broken = { toString() { throw new Error('unreadable name'); } };
+    const args = buildReportArgs(runAnalysisHeadless(studies, 'OR', { ...BASE_OPTS, method: 'REML', modSpec: [{ ...x, key: broken }] }));
+    const ls = buildReportArgs(runAnalysisHeadless(studies, 'OR', { ...BASE_OPTS, method: 'REML', modSpec: [], scaleModSpec: [{ ...x, key: broken }] }));
     console.error = say;
     for (const [report, out] of [['HTML', buildReport(args)], ['DOCX', extractWt(docSectionXML('regression', args))]])
-      chk(`${report} — REML, an exception in the regression: the reason`, args.reg.rankDeficientCause === 'exception' && out.includes('Meta-Regression') && out.includes('The meta-regression stopped with an error: '));
+      chk(`${report} — REML, an exception in the regression: the reason`, args.reg.rankDeficientCause === 'exception' && out.includes('Meta-Regression') && out.includes('The meta-regression stopped with an error: unreadable name'));
+    for (const [report, out] of [['HTML', buildReport(ls)], ['DOCX', extractWt(docSectionXML('locationScale', ls))]])
+      chk(`${report} — an exception in the location-scale model: the reason`, ls.ls.rankDeficientCause === 'exception' && out.includes('Location-Scale Model') && out.includes('The location-scale model stopped with an error: unreadable name'));
   }
 
   // A regression without numbers: the reason, and nothing else

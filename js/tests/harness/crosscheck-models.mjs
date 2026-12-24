@@ -32,6 +32,10 @@ const studies = d => d.yi.map((yi, i) => ({
   ...(d.x ? { x: d.x[i] } : {}), ...(d.z ? { z: d.z[i] } : {}),
 }));
 const cont = key => ({ key, type: "continuous" });
+const modOf = (key, transform) => transform === "group" ? { key, type: "categorical" } : { ...cont(key), transform };
+// Moderators as typed in the table: "" where R has NA
+const withMods = d => studies({ yi: d.yi, vi: d.vi }).map((s, i) => ({ ...s, mods: Object.fromEntries(Object.entries(d.mods).map(([key, v]) => [key, v[i] ?? ""])) }));
+const farFrom0 = d => studies({ yi: d.yi, vi: d.vi }).map((s, i) => ({ ...s, mods: { x: d.x[i] + d.m, z: d.z[i], xz: (d.x[i] + d.m) * d.z[i] } }));
 
 // Each analysis returns [name, app value(s), reference, scale, tolerance] rows. Default tolerance 1e-4.
 const ANALYSES = {
@@ -125,6 +129,31 @@ const ANALYSES = {
     const [mu0, sigma_mu, sigma_tau] = d.prior, o = bayesMeta(studies(d), { mu0, sigma_mu, sigma_tau });
     return [["mu mean, SD", [o.muMean, o.muSD], e.mu, e.mu[1], 5e-3], ["tau mean, SD", [o.tauMean, o.tauSD], e.tau, e.tau[1], 1e-3],
       ["mu CrI", o.muCI, e.muCI, e.mu[1], 1e-2], ["tau CrI", o.tauCI, e.tauCI, e.tau[1], 5e-3], ["log BF", o.logBF10, e.logBF, 1, 1e-3]];
+  },
+  "Regression, missing values"(d, e) {
+    const r = metaRegression(withMods(d), Object.keys(d.mods).map((key, i) => modOf(key, d.transform[i])), "REML", CI[d.test]);
+    return [["k", r.k, e.studies, 1], ["tau2", r.tau2, e.tau2, e.tau2], ["QE", r.QE, e.QE, e.QE, 1e-6], ["I2", r.I2, e.I2, 100], ["QM", r.QM, e.QM, Math.max(1, e.QM)], ["QMp", r.QMp, e.QMp, 1],
+      ["log-likelihood", r.LL, e.ll, 1], ["QM per moderator", r.modTests.map(t => t.QM), e.terms, arr(e.terms).map(q => Math.max(1, q))]];
+  },
+  "Location-scale, missing values"(d, e) {
+    const o = lsModel(withMods(d), [modOf("grade", "group"), modOf("length", "rcs3")], [cont("meta"), cont("wic")], {}), c = o.k / 2 * Math.log(2 * Math.PI);
+    return [["k", o.k, e.studies, 1], ["log-likelihood", o.LL - c, e.ll, 1], ["QE", o.QE, e.QE, e.QE, 1e-6], ["QM", o.QM_loc, e.QM, e.QM, 1e-3], ["QM scale", o.QM_scale, e.QS, Math.max(1, e.QS), 1e-3],
+      ["gamma", o.gamma, e.alpha, 1, 1e-3], ["QM per moderator", o.locModTests.map(t => t.QM), e.terms, arr(e.terms).map(q => Math.max(1, q)), 1e-3]];
+  },
+  "Regression, moderator far from 0"(d, e) {
+    const r = metaRegression(farFrom0(d), [cont("x"), cont("z")], "REML", CI[d.test], { interactions: [{ name: "xz", termA: "x", termB: "z" }] });
+    return [["beta", r.beta, e.beta, e.se], ["se", r.se, e.se, e.se], ["tau2", r.tau2, e.tau2, e.tau2], ["QE", r.QE, e.QE, e.QE, 1e-6], ["I2", r.I2, e.I2, 100], ["QM", r.QM, e.QM, e.QM],
+      ["QMp", r.QMp, e.QMp, 1], ["log-likelihood", r.LL, e.ll, 1], ["QM per moderator", r.modTests.map(t => t.QM), e.terms, arr(e.terms).map(q => Math.max(1, q))]];
+  },
+  "Location-scale, moderator far from 0"(d, e) {
+    const all = ["x", "z", "xz"].map(cont), o = lsModel(farFrom0(d), all, all, {}), c = o.k / 2 * Math.log(2 * Math.PI);
+    return [["log-likelihood", o.LL - c, e.ll, 1], ["beta", o.beta, e.beta, e.se, 1e-3], ["se", o.se_beta, e.se, e.se, 1e-3], ["QM", o.QM_loc, e.QM, e.QM, 1e-3], ["QE", o.QE, e.QE, e.QE, 1e-6],
+      ["QM scale", o.QM_scale, e.QS, Math.max(1, e.QS), 1e-3], ["gamma", o.gamma, e.alpha, e.sealpha, 1e-3], ["se gamma", o.se_gamma, e.sealpha, e.sealpha, 1e-3]];
+  },
+  "Multivariate, moderator far from 0"(d, e) {
+    const rows = farFrom0(d).map((s, i) => ({ ...s, study_id: d.study[i], outcome_id: d.outcome[i] }));
+    const o = mvMeta(rows, vcalc(rows, { rho: 0.5 }), { struct: "CS", method: "REML", slopes: "common", moderators: ["x", "z", "xz"].map(cont) });
+    return [["log-likelihood", o.logLik, e.ll, 1], ["beta", o.beta, e.beta, e.se, 1e-3], ["se", o.se, e.se, e.se, 1e-3], ["QM", o.QM, e.QM, e.QM, 1e-3], ["QE", o.QE, e.QE, e.QE, 1e-6]];
   },
   "Permutation test"(d, e) {
     const o = metaRegression(studies(d), [cont("x"), cont("z")], "DL", CI[d.test]);

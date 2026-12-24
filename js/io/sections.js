@@ -707,11 +707,12 @@ const collinearText = ({ colKinds }) => {
 const splineText = ({ name, knots }) => `The studies used have too few different values of ${name} for a spline with ${knots} knots, or too many of them share one value. `
   + (knots > 3 ? "Use fewer knots, or a linear term." : "Use a linear term.");
 
-// Why a GLMM regression has no numbers, as {severity, text}; null if it has them, or is by another method. An exception in the calculation: with every
-// method. The text holds names that the user typed
+// Why a GLMM regression has no numbers, as {severity, text}; null if it has them, or is by another method. An exception in the calculation, or too few
+// different values for a spline: for every method, and for a location-scale model. The text holds names that the user typed
 export function regressionProblem(reg) {
   const warn = text => ({ severity: "warn", text });
   if (reg?.rankDeficientCause === "exception") return warn(reg.error);
+  if (reg?.rankDeficientCause === "few_values") return warn([...new Set(reg.shortSplines.map(splineText))].join(" "));
   if (!reg?.isGLMM) return null;
   if (!reg.rankDeficient) {
     if (reg.convergence?.converged !== false) return null;
@@ -725,7 +726,6 @@ export function regressionProblem(reg) {
         : `${p} ${p === 1 ? "coefficient needs" : "coefficients need"} at least ${p + 1}.`));
     case "collinear":  return warn(collinearText(reg));
     case "separated":  return warn(separatedText(reg));
-    case "few_values": return warn(reg.shortSplines.map(splineText).join(" "));
     default:           return warn(reg.error);      // numerical, and errors in the input: the text of metaRegression()
   }
 }
@@ -829,6 +829,8 @@ export function regressionData(args) {
 
 // note: inverseVarianceNote(), with a GLMM
 export function locationScaleData(ls, ciLevel = "95", note = "") {
+  const problem = regressionProblem(ls);
+  if (problem) return { problem };
   if (!ls || ls.rankDeficient) return null;
   const widthCiLabel = ciLevel + "% CI";
 
