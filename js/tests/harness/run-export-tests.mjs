@@ -462,8 +462,9 @@ export async function runExportTests() {
     + 'I² compares τ² with the typical variance of the studies, which has a continuity correction where needed. R² compares τ² with that of a GLMM without moderators on the same studies. '
     + 'LL, AIC and BIC are those of the numbers of events: compare them only between GLMM regressions on the same studies.';
   const FITTED = 'yᵢ = estimate of each study by itself, with a continuity correction where needed, such as for zero events; the meta-regression does not use it. ŷᵢ = value of the meta-regression for the study; eᵢ = yᵢ − ŷᵢ. Standardized residuals are not calculated with a GLMM.';
-  const BUBBLE = 'Line and band = the GLMM meta-regression and its confidence interval. Larger markers = more precise studies (1/variance, with a minimum size). A GLMM does not give weights to studies.';
-  const PARTIAL = 'The points are partial residuals, and the other moderators are at their plain mean.';
+  const MARKERS = 'Larger markers = more precise studies (1/variance, with a minimum size). A GLMM does not give weights to studies.';
+  const BUBBLE = `Line and band = the GLMM meta-regression and its confidence interval. ${MARKERS}`;
+  const PARTIAL = 'The points are partial residuals: the residual of each study plus the effect of this moderator. Line = the effect of this moderator in the GLMM, placed at the mean of the residuals';
   const LRT = 'LRT = likelihood ratio test against a GLMM on the same studies without the coefficients of that row.';
   const metaLine = (row, model) => `k = ${row.k} · Generalized linear mixed model (GLMM), ${model}, ML · Normal CI · τ² = ${fmt(row.ml.tau2)} · I² = ${fmt(row.ml.I2)}% · R² = ${fmt(row.R2 * 100)}% · AIC = ${fmt(row.AIC)} · BIC = ${fmt(row.BIC)} · LL = ${fmt(row.ml.ll)}`;
   const coefficients = (row, names) => names.map((n, j) => `|${n}|${fmt(row.ml.beta[j])}|${fmt(row.ml.se[j])}|${fmt(row.ml.z.stat[j])}|`);
@@ -478,7 +479,7 @@ export async function runExportTests() {
     inBoth('regression with a GLMM, with the numbers of R', reports, { 'Meta-Regression': [
       metaLine(row, 'hypergeometric-normal'), ...coefficients(row, names), `QE(${row.QEdf}) = ${fmt(row.QE)}`, `QM χ²(2) = ${fmt(row.ml.z.QM)}`, ...fittedValues(row),
       MODEL, LEFT, 'The regression does not use the clusters: a GLMM has no cluster-robust SE.', 'Study|yᵢ|ŷᵢ|eᵢ|', FITTED,
-    ], 'Bubble Plot —': [BUBBLE], References: ['Stijnen, T.', 'Thompson, S. G.'] }, ['random-effects weight', PARTIAL, 'Per-Moderator']);
+    ], 'Bubble Plot —': [BUBBLE], References: ['Stijnen, T.', 'Thompson, S. G.'] }, ['random-effects weight', 'partial residuals', 'Per-Moderator']);
     regressionClean('regression with a GLMM', reports, ['CR1']);
     reports.forEach(({ name: report, sections }) => chk(`${report} — the bubble plot heading has the name once`, sections.filter(([h]) => h === `Bubble Plot — ${ODD}`).length === 1));
   }
@@ -489,7 +490,7 @@ export async function runExportTests() {
       metaLine(row, 'binomial-normal'), ...coefficients(row, ['intercept', 'dose', `${ODD}:${ODD_LEVEL}`, `${ODD}:c`]),
       ...row.terms.map((t, i) => `|${t.name === 'group' ? ODD : t.name}|${fmt(row.ml.z.mods[i].QM)}|${fmt(t.lrt)}|${t.df}|`), `${LRT}|`,
       '2 studies left out of the regression, because a study without events in either group says nothing about the rate ratio.',
-    ], 'Bubble Plot — dose': [`${BUBBLE} ${PARTIAL}`] }, ['no value for a moderator', 'does not use the clusters']);
+    ], 'Bubble Plot — dose': [`${PARTIAL}; band = its confidence interval with the other moderators at their plain mean. ${MARKERS}`] }, ['no value for a moderator', 'does not use the clusters']);
     regressionClean('two moderators', reports, ['NA =']);
   }
 
@@ -513,7 +514,7 @@ export async function runExportTests() {
       '|Moderator|F (Wald)|LRT χ²|df|p (Wald)|p (LRT)|p (Holm)|',
       ...row.terms.map((term, i) => `|${term.name}|${fmt(t.mods[i].QM)}|${fmt(term.lrt)}|${term.df}|${fmtP_APA(t.mods[i].QMp)}|${fmtP_APA(term.lrtP)}|${fmtP_APA(HOLM[i])}|`),
       'Holm correction applied across 3 moderator tests.',
-    ] });
+    ], 'Bubble Plot — dose': [`${PARTIAL}. Interactions are not included in the points and the line, and there is no band. ${MARKERS}`] });
   }
 
   // A regression without numbers: the reason, and nothing else

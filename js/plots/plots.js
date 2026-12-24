@@ -52,7 +52,8 @@
 //
 //   drawBubble(studies, reg, mod, container)
 //     Bubble plot for a single continuous moderator in a meta-regression.
-//     Bubble radius ∝ √(RE weight); regression line is the marginal fit.
+//     Bubble area ∝ RE weight (with a GLMM: 1/vᵢ); regression line is the
+//     marginal fit.
 //
 //   drawOrchardPlot(studies, m, profile, { subgroup })
 //     Orchard plot (Nakagawa et al., 2021): precision-weighted jittered study
@@ -472,6 +473,21 @@ function addBubbleZeroLine(g, yScale, T) {
   }
 }
 
+// Weights of a bubble plot, one per study in `valid`. size: for the area of the markers, 1/(vᵢ + τ²), the random-effects weight. mean: for the means
+// of the other moderators, the same. A GLMM does not give weights to studies: its markers show the precision 1/vᵢ, and its means are plain means.
+function bubbleWeights(reg, valid) {
+  const tau2 = isFinite(reg.tau2) ? reg.tau2 : 0;
+  const size = valid.map(s => 1 / (s.vi + (reg.isGLMM ? 0 : tau2)));
+  const mean = reg.isGLMM ? valid.map(() => 1) : size;
+  return { size, sizeMax: Math.max(...size), mean, meanSum: mean.reduce((a, b) => a + b, 0) };
+}
+
+// Area ∝ size weight, with a minimum radius
+const bubbleRadius = (size, sizeMax) => Math.max(3, BUBBLE_RMAX * Math.sqrt(size / sizeMax));
+
+// A GLMM regression without a fit or without convergence has no numbers: there is nothing to draw
+const noBubbleNumbers = reg => !!reg.isGLMM && (reg.rankDeficient || !reg.convergence.converged);
+
 // Weighted mean of column i of the design matrix. NaN for an interaction (a×b): the slope then depends on the other
 // moderator, so no single line or band describes it.
 const columnMean = (reg, i, studies, valid, w, wSum) => reg.colNames[i].includes("×") ? NaN
@@ -540,13 +556,16 @@ function drawBubbleDecoration(svg, g, { xScale, yScale, modName, yLabel, titleTe
 
 // ================= BUBBLE PLOT =================
 // One bubble chart per continuous moderator.
-// Bubble radius ∝ √(RE weight).  Regression line is the marginal fit:
+// Bubble radius ∝ √(RE weight); with a GLMM √(1/vᵢ), see bubbleWeights().
+// Regression line is the marginal fit:
 // ŷ(x) = β₀ + Σ_j β_{colIdxs[j]}·basis_j(x) + Σ_{other} β_i·wmean(X_i)
+// wmean is the RE-weighted mean; with a GLMM the plain mean.
 //
 // mod: { name, type, transform }  (from ui.js moderators state)
 export function drawBubble(studies, reg, mod, container, options = {}) {
   const modName = mod.name;
   const transform = mod.transform || "linear";
+  if (noBubbleNumbers(reg)) return;
 
   // studies is already the regression's studiesUsed set (all moderators valid).
   const valid = studies.filter(s => isFinite(modValue(s, modName)) && isFinite(s.yi) && isFinite(s.vi));
@@ -554,10 +573,7 @@ export function drawBubble(studies, reg, mod, container, options = {}) {
 
   const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
 
-  const tau2  = isFinite(reg.tau2) ? reg.tau2 : 0;
-  const wArr  = valid.map(s => 1 / (s.vi + tau2));
-  const wSum  = wArr.reduce((a, b) => a + b, 0);
-  const wMax  = Math.max(...wArr);
+  const weights = bubbleWeights(reg, valid);
 
   // ---- Nonlinear setup ----
   const colIdxs  = (reg.modColMap && reg.modColMap[modName]) || [];
@@ -565,10 +581,10 @@ export function drawBubble(studies, reg, mod, container, options = {}) {
   const basisAt  = x => evalModBasis(x - centre, transform, reg.modKnots?.[modName]);
   const isLinear = transform === "linear" || colIdxs.length <= 1;
 
-  // ---- Marginal line: hold every other predictor at its RE-weighted mean ----
+  // ---- Marginal line: hold every other predictor at its mean (see bubbleWeights()) ----
   const { beta, colNames, vcov, crit, s2 } = reg;
 
-  // wmeans[i] = weighted mean of column i.
+  // wmeans[i] = mean of column i.
   // Skip intercept (always 1) and ALL focal moderator columns (set per x).
   const colIdxSet = new Set(colIdxs);
   const wmeans = new Array(colNames.length).fill(0);
@@ -577,7 +593,7 @@ export function drawBubble(studies, reg, mod, container, options = {}) {
   let intercept0 = beta[0];
   for (let i = 1; i < colNames.length; i++) {
     if (colIdxSet.has(i)) continue;
-    wmeans[i]   = columnMean(reg, i, studies, valid, wArr, wSum);
+    wmeans[i]   = columnMean(reg, i, studies, valid, weights.mean, weights.meanSum);
     intercept0 += beta[i] * wmeans[i];
   }
 
@@ -606,7 +622,7 @@ export function drawBubble(studies, reg, mod, container, options = {}) {
       .enter().append("circle")
       .attr("cx", s => xScale(modValue(s, modName)))
       .attr("cy", s => yScale(s.yi))
-      .attr("r",  (s, i) => Math.max(3, BUBBLE_RMAX * Math.sqrt(wArr[i] / wMax)))
+      .attr("r",  (s, i) => bubbleRadius(weights.size[i], weights.sizeMax))
       .attr("fill",   T.bgSurfaceHover)
       .attr("stroke", T.fgSubtle)
       .attr("stroke-width", 1.2),
@@ -642,22 +658,27 @@ export function drawBubble(studies, reg, mod, container, options = {}) {
 // slope β_j.  Confidence band uses the same delta-method seAt(x) as drawBubble
 // (SE of the marginal prediction at x with all other predictors at their
 // weighted means) — the band width is identical regardless of the y-shift.
-// For nonlinear moderators the straight line is replaced by a smooth curve.
+// For nonlinear moderators the straight line is replaced by a smooth curve,
+// shifted so that its value at x̄_w is ȳ*_w.
+//
+// With a GLMM (see bubbleWeights()): marker sizes by 1/vᵢ, plain means, and the
+// line is the focal terms at x plus the plain mean of the e_i. For a linear
+// moderator that is the line with slope β_j through the plain means of x and y*;
+// a curve does not go through that point, because the curve at the mean of x is
+// not the mean of the curve. The residuals of a GLMM need not have mean 0.
 //
 // mod: { name, type, transform }  (from ui.js moderators state)
 export function drawPartialResidualBubble(studies, reg, mod, container, options = {}) {
   const modName = mod.name;
   const transform = mod.transform || "linear";
+  if (noBubbleNumbers(reg)) return;
 
   const valid = studies.filter(s => isFinite(modValue(s, modName)) && isFinite(s.yi) && isFinite(s.vi));
   if (valid.length < 2) return;
 
   const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
 
-  const tau2 = isFinite(reg.tau2) ? reg.tau2 : 0;
-  const wArr = valid.map(s => 1 / (s.vi + tau2));
-  const wSum = wArr.reduce((a, b) => a + b, 0);
-  const wMax = Math.max(...wArr);
+  const weights = bubbleWeights(reg, valid);
 
   // ---- Nonlinear setup ----
   const colIdxs  = (reg.modColMap && reg.modColMap[modName]) || [];
@@ -673,7 +694,7 @@ export function drawPartialResidualBubble(studies, reg, mod, container, options 
   wmeans[0] = 1;
   for (let i = 1; i < colNames.length; i++) {
     if (colIdxSet.has(i)) continue;
-    wmeans[i] = columnMean(reg, i, studies, valid, wArr, wSum);
+    wmeans[i] = columnMean(reg, i, studies, valid, weights.mean, weights.meanSum);
   }
 
   const seAt = makeBubbleSeAt(vcov, wmeans, colIdxs, basisAt, s2);
@@ -683,7 +704,8 @@ export function drawPartialResidualBubble(studies, reg, mod, container, options 
   //      = (y_i - fitted_i) + Σ_j beta[colIdxs[j]] · basis_j(x_i)
   // This removes all other predictors' contributions, leaving only the
   // focal moderator's contribution plus the residual.
-  // reg.residuals are the RE residuals (yi - Xf @ beta) for studiesUsed.
+  // reg.residuals are yi - Xf @ beta of the random-effects model or the GLMM,
+  // for studiesUsed.
   const residualsMap = new Map((reg.studiesUsed || []).map((s, i) => [s, reg.residuals[i]]));
 
   function focalContrib(x) {
@@ -691,20 +713,15 @@ export function drawPartialResidualBubble(studies, reg, mod, container, options 
     return colIdxs.reduce((acc, ci, j) => acc + beta[ci] * basis[j], 0);
   }
 
-  const partialY = valid.map(s => {
-    const resid = residualsMap.get(s);
-    return (resid !== undefined ? resid : s.yi - beta[0]) + focalContrib(modValue(s, modName));
-  });
+  const resids = valid.map(s => residualsMap.get(s) ?? s.yi - beta[0]);
+  const partialY = valid.map((s, i) => resids[i] + focalContrib(modValue(s, modName)));
 
   // Curve through partial residuals: at each x, the curve value is
-  // focalContrib(x) + yIntercept, where yIntercept shifts the curve to
-  // pass through the weighted centroid of (x, y*).
+  // focalContrib(x) + yIntercept. yIntercept shifts the curve to pass through
+  // the weighted centroid of (x, y*); with a GLMM it is the mean residual.
   const xVals  = valid.map(s => modValue(s, modName));
-  const xWMean = xVals.reduce((s, v, i) => s + wArr[i] * v, 0) / wSum;
-  const yWMean = partialY.reduce((s, v, i) => s + wArr[i] * v, 0) / wSum;
-  const yIntercept = isFinite(yWMean) && isFinite(xWMean)
-    ? yWMean - focalContrib(xWMean)
-    : NaN;
+  const weightedMean = values => values.reduce((sum, v, i) => sum + weights.mean[i] * v, 0) / weights.meanSum;
+  const yIntercept = reg.isGLMM ? weightedMean(resids) : weightedMean(partialY) - focalContrib(weightedMean(xVals));
 
   function partialFitAt(x) {
     return isFinite(yIntercept) ? yIntercept + focalContrib(x) : NaN;
@@ -727,7 +744,7 @@ export function drawPartialResidualBubble(studies, reg, mod, container, options 
       .enter().append("circle")
       .attr("cx", s => xScale(modValue(s, modName)))
       .attr("cy", (_, i) => yScale(partialY[i]))
-      .attr("r",  (_, i) => Math.max(3, BUBBLE_RMAX * Math.sqrt(wArr[i] / wMax)))
+      .attr("r",  (_, i) => bubbleRadius(weights.size[i], weights.sizeMax))
       .attr("fill",   T.bgSurfaceHover)
       .attr("stroke", T.fgSubtle)
       .attr("stroke-width", 1.2),

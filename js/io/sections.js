@@ -634,10 +634,15 @@ export const regressionLrtNote = reg => !reg?.isGLMM ? ""
 export const REG_GLMM_FITTED_NOTE = "<em>y</em>ᵢ = estimate of each study by itself, with a continuity correction where needed, such as for zero events; the meta-regression does not use it. "
   + "<em>ŷ</em>ᵢ = value of the meta-regression for the study; <em>e</em>ᵢ = <em>y</em>ᵢ − <em>ŷ</em>ᵢ. Standardized residuals are not calculated with a GLMM.";
 
-// Below a bubble plot. With several moderators it is a partial residual plot
-export const regressionBubbleNote = reg => !reg?.isGLMM ? ""
-  : `Line and band = the GLMM meta-regression and its confidence interval. ${GLMM_MARKER_NOTE}`
-    + (reg.modTests.length > 1 ? " The points are partial residuals, and the other moderators are at their plain mean." : "");
+// Below a bubble plot. With several moderators it is a partial residual plot (drawPartialResidualBubble() in plots.js)
+export function regressionBubbleNote(reg) {
+  if (!reg?.isGLMM) return "";
+  if (reg.modTests.length < 2) return `Line and band = the GLMM meta-regression and its confidence interval. ${GLMM_MARKER_NOTE}`;
+  const crossed = reg.colKinds.some(kind => kind === "categories" || kind === "interaction");
+  return "The points are partial residuals: the residual of each study plus the effect of this moderator. Line = the effect of this moderator in the GLMM, placed at the mean of the residuals"
+    + (crossed ? ". Interactions are not included in the points and the line, and there is no band." : "; band = its confidence interval with the other moderators at their plain mean.")
+    + ` ${GLMM_MARKER_NOTE}`;
+}
 
 const listed = names => names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0];
 
