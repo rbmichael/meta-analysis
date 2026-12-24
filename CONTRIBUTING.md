@@ -46,7 +46,7 @@ for s in 1 2 3 4 5 6; do node js/tests/harness/run-relations.mjs 12 $s & done; w
 Check the app in a real browser, after a change to the page, the styles, the plots or the workers:
 
 ```bash
-npm run test:browser                               # all checks, about 15 s
+npm run test:browser                               # all checks, about 40 s
 node scripts/browser_checks.mjs layout --shots=DIR # one part, with screenshots of what fails
 ```
 

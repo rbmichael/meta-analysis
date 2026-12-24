@@ -199,7 +199,7 @@ class Page {
   requests = [];                                                         // every address that the page asked for
 
   // A tab in a new browser context, so with empty storage. With `context` of another page, a second tab beside it
-  static async open(browser, url, { width = 1366, height = 900, scheme = "light", firstVisit = false, before = "", context } = {}) {
+  static async open(browser, url, { width = 1366, height = 900, scale = 1, scheme = "light", firstVisit = false, before = "", context } = {}) {
     const p = new Page();
     p.browser = browser;
     const browserContextId = context ?? (await browser.send("Target.createBrowserContext", { disposeOnDetach: true })).browserContextId;
@@ -212,7 +212,7 @@ class Page {
     const load = new Promise(r => { loaded = r; });
     browser.sessions.set(p.session, (method, params) => { if (method === "Page.loadEventFired") { loaded(); p.onLoad?.(); } else p.event(method, params); });
     for (const domain of ["Page", "Runtime", "Log", "Network", "Inspector"]) await p.send(`${domain}.enable`);
-    await p.setViewport(width, height);
+    await p.setViewport(width, height, scale);
     await p.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
     await p.send("Page.addScriptToEvaluateOnNewDocument", { source: (firstVisit ? "" : NO_TOUR) + BEFORE_LOAD + before });
     await p.send("Page.navigate", { url });
@@ -272,8 +272,9 @@ class Page {
       if (Date.now() > end) throw new Error(`waited ${ms / 1000} s for ${what}`);
   }
 
-  setViewport(width, height) {
-    return this.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 1000 });
+  // A scale above 1: a window that is zoomed in, so fewer CSS pixels on the same screen
+  setViewport(width, height, scale = 1) {
+    return this.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: scale === 1 && width < 1000 });
   }
   setValue(selector, value) {
     return this.evaluate((selector, value) => {
@@ -636,7 +637,8 @@ async function replayTour(page) {
 }
 
 async function checkFirstVisit(t) {
-  for (const [width, height, scheme] of [[1366, 900, "light"], [1366, 900, "dark"], [390, 844, "light"], [390, 844, "dark"]]) {
+  // The four windows side by side, each with its own storage
+  await Promise.all([[1366, 900, "light"], [1366, 900, "dark"], [390, 844, "light"], [390, 844, "dark"]].map(async ([width, height, scheme]) => {
     const label = `${width} px, ${scheme}`, check = "tour";
     const page = await Page.open(t.browser, t.url, { width, height, scheme, firstVisit: true });
     try {
@@ -679,7 +681,7 @@ async function checkFirstVisit(t) {
     } catch (e) { await t.fail(t.wants("tour") ? check : "first-visit", `${label}: ${e.message}`, page); }
     await checkNoErrors(t, page, `${label}, console`, t.wants("tour") ? check : "first-visit");
     await page.close();
-  }
+  }));
   if (!t.wants("tour")) return;
   // The tour must cope with a browser that refuses to remember it
   const page = await Page.open(t.browser, t.url, { firstVisit: true, before: `
@@ -1108,8 +1110,8 @@ async function fillMultivariate(page) {
   });
 }
 
-// Goes through everything that the app shows, and calls look(name of the state)
-async function visitStates(page, csv, look) {
+// Goes through everything that the app shows, and calls look(name of the state). In two halves, so that they can run side by side
+async function visitStates(page, csv, mode, look) {
   const settle = () => sleep(350);                                       // fades and transitions
   const click = async selector => { await page.clickOn(selector); await settle(); };
   const popovers = async prefix => {
@@ -1120,6 +1122,7 @@ async function visitStates(page, csv, look) {
     }
   };
   await settle();
+  if (mode === "multivariate") return visitMultivariate(page, popovers, click, look);
   await look("as loaded");
   await fillEverything(page);
   await settle();
@@ -1156,7 +1159,10 @@ async function visitStates(page, csv, look) {
   await page.waitFor("the preview", () => document.getElementById("importPreview").style.display !== "none");
   await settle();
   await look("import preview");
-  await page.press("Escape");
+}
+// The second half: Multivariate mode, and the pages that both modes share
+async function visitMultivariate(page, popovers, click, look) {
+  const settle = () => sleep(350);
   await click("#modeMultivariate");
   await fillMultivariate(page);
   await click("#mvVariablesPanelBtn"); await addMVModerator(page); await click("#mvVariablesPanelBtn");
@@ -1180,21 +1186,24 @@ const AUDIT_CSV = "study,m1,sd1,n1,m2,sd2,n2,year,note\nA,1,1,20,0,1,20,2001,x\n
 async function checkNamesAndContrast(t, dir) {
   const csv = join(dir, "audit.csv");
   writeFileSync(csv, AUDIT_CSV);
+  // Each theme in two pages side by side, one for each half of the states
   await Promise.all(["light", "dark"].map(async scheme => {
-    const page = await Page.open(t.browser, t.url, { scheme });
     const found = new Set();
-    await visitStates(page, csv, async state => {
-      if (t.wants("contrast")) await page.evaluate(colourTools);
-      if (t.wants("contrast")) for (const problem of await page.evaluate(lowContrast)) {
-        const key = problem.replace(/“.*”/, "").replace(/[\d.]+:1/, "");
-        if (!found.has(key)) { found.add(key); await t.fail("contrast", `${scheme}, ${state}: ${problem}`, page); }
-      }
-      if (t.wants("names") && scheme === "light" && state !== "guide") {
-        await auditNames(t, page, state);
-        if (/input|Btn|settings|preview/.test(state)) await checkLabels(t, page, state);
-        await page.takeErrors();
-      }
-    });
+    await Promise.all(["standard", "multivariate"].map(async mode => {
+      const page = await Page.open(t.browser, t.url, { scheme });
+      await visitStates(page, csv, mode, async state => {
+        if (t.wants("contrast")) await page.evaluate(colourTools);
+        if (t.wants("contrast")) for (const problem of await page.evaluate(lowContrast)) {
+          const key = problem.replace(/“.*”/, "").replace(/[\d.]+:1/, "");
+          if (!found.has(key)) { found.add(key); await t.fail("contrast", `${scheme}, ${state}: ${problem}`, page); }
+        }
+        if (t.wants("names") && scheme === "light" && state !== "guide") {
+          await auditNames(t, page, state);
+          if (/input|Btn|settings|preview/.test(state)) await checkLabels(t, page, state);
+          await page.takeErrors();
+        }
+      });
+    }));
   }));
 }
 
@@ -1522,6 +1531,369 @@ async function checkKeyboard(t, dir) {
   await Promise.all([onInput(), onResults(), onMultivariate()]);
 }
 
+// ── Fit ──────────────────────────────────────────────────────────────────────
+// check "fit": at every window size nothing is cut off, lies on top of something else or is outside the window, over all
+// elements of every page and panel. What is wider than its place may scroll in a box of its own, which then says so (it
+// fades out on that side), takes the focus and has a name. check "target-size": below a wide window, what can be tapped
+// is at least 24 by 24 px, or has that much room (WCAG 2.2, 2.5.8).
+
+// In the page
+function layoutProblems() {
+  const problems = [], W = document.documentElement.clientWidth, H = window.innerHeight;
+  const name = el => `${el.localName}${el.id ? "#" + el.id : ""}${el.classList[0] ? "." + el.classList[0] : ""} in #${el.parentElement?.closest("[id]")?.id ?? "body"}`;
+  const said = el => (el.textContent || el.value || "").replace(/\s+/g, " ").trim().slice(0, 30);
+  const shown = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  // Not checked: what is only there for a screen reader, the skip link while it waits off screen, and what is inside a drawing
+  const unseen = new Map(), hidden = el => !!el && (unseen.get(el) ?? unseen.set(el, css(el).clipPath === "inset(50%)" || hidden(el.parentElement)).get(el));
+  const skip = el => el.closest(".visually-hidden, .onb-live, .skip-link:not(:focus), [inert]") || el.parentElement?.closest("svg") || hidden(el);
+  const style = new Map(), css = el => style.get(el) ?? style.set(el, getComputedStyle(el)).get(el);
+  const clips = o => o === "hidden" || o === "clip", scrolls = o => o === "auto" || o === "scroll";
+  // The part of a rectangle of el that can be seen or scrolled to, what cuts it, and the layer it is painted in
+  const place = (el, rect) => {
+    let { left, right, top, bottom } = rect, cut = null, layer = null;
+    for (let a = el; a && a !== document.documentElement; a = a.parentElement) {
+      const s = css(a);
+      if (a !== el) {
+        const b = a.getBoundingClientRect();
+        if (clips(s.overflowX) && !cut && (left < b.left - 1.5 || right > b.right + 1.5)) cut = a;
+        if (clips(s.overflowY) && !cut && (top < b.top - 1.5 || bottom > b.bottom + 1.5)) cut = a;
+        if (s.overflowX !== "visible") { left = Math.max(left, b.left); right = Math.min(right, b.right); }
+        if (s.overflowY !== "visible") { top = Math.max(top, b.top); bottom = Math.min(bottom, b.bottom); }
+      }
+      if (s.position === "fixed" || s.position === "sticky") { layer ??= a; if (s.position === "fixed") break; }
+    }
+    return { left, right, top, bottom, cut, layer, seen: right - left > 1 && bottom - top > 1 };
+  };
+  const ownText = el => [...el.childNodes].filter(n => n.nodeType === 3 && n.textContent.trim());
+  const items = [];                                                    // text and controls, to find what overlaps
+  for (const el of document.body.querySelectorAll("*")) {
+    if (skip(el) || el.closest("option, optgroup, script, style") || !shown(el)) continue;
+    const s = css(el), r = el.getBoundingClientRect();
+    if (r.width <= 1 || r.height <= 1) continue;
+    const text = ownText(el), control = el.matches("button, input:not([type=hidden], [type=file]), select, textarea, summary");
+    const at = () => `${name(el)} “${said(el)}”`;
+    // Text that its own box cuts off, with an ellipsis or without. A field is cut off if even a short value does not fit
+    if (el.matches("input[type=text], input:not([type])")) {
+      if (el.value.length <= 8 && el.scrollWidth > el.clientWidth + 1) problems.push(`${at()} cuts off the value “${el.value}”`);
+    } else if (!el.matches("select, textarea, svg, input") && el.textContent.trim()) {
+      // A button of the jump list may be shortened: the heading of the section is on screen
+      const elsewhere = el.matches(".jump-pill-btn") && [...document.querySelectorAll(".results-section > summary")].some(h => h.textContent.includes(el.textContent));
+      if (!elsewhere && ((clips(s.overflowX) && el.scrollWidth > el.clientWidth + 1) || (clips(s.overflowY) && el.scrollHeight > el.clientHeight + 2)))
+        problems.push(`${at()} cuts off its text`);
+    }
+    // Sideways scrolling: said, reachable and named
+    if (scrolls(s.overflowX) && el.scrollWidth > el.clientWidth + 1 && !el.matches("input, textarea, select, #appLayout, #jumpPill")) {
+      if (el.tabIndex < 0 || !el.hasAttribute("tabindex")) problems.push(`${name(el)} scrolls sideways, but does not take the focus`);
+      else if (!el.getAttribute("aria-label") || !["region", "group"].includes(el.getAttribute("role"))) problems.push(`${name(el)} scrolls sideways, but has no role and name`);
+      if ((s.maskImage || s.webkitMaskImage) === "none") problems.push(`${name(el)} scrolls sideways, but nothing shows that there is more`);
+    }
+    // A panel that lies over the page is inside the window, and scrolls if it is higher than it
+    if (s.position === "fixed" && el.textContent.trim()) {
+      if (r.left < -1 || r.top < -1 || r.right > W + 1 || r.bottom > H + 1) problems.push(`${name(el)} reaches outside the window (${Math.round(r.left)}, ${Math.round(r.top)} to ${Math.round(r.right)}, ${Math.round(r.bottom)})`);
+      if (el.scrollHeight > el.clientHeight + 2 && !scrolls(s.overflowY) && s.overflowY !== "visible") problems.push(`${name(el)} is higher than its box and does not scroll`);
+    }
+    if (!text.length && !control && !el.matches("table, svg, img")) continue;
+    const p = place(el, r);
+    if (p.cut) problems.push(`${at()} is cut off by ${name(p.cut)}`);
+    else if (p.seen && (p.left < -1 || p.right > W + 1)) problems.push(`${at()} is outside the window`);
+    if (control && p.seen && !el.matches("summary")) items.push({ el, ...p });
+    for (const node of text) {
+      if (el.matches("select, textarea")) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const rect of range.getClientRects()) {
+        const q = place(el, rect);
+        if (q.cut && !p.cut) problems.push(`${at()}: text is cut off by ${name(q.cut)}`);
+        if (q.seen) items.push({ el, ...q });
+      }
+    }
+  }
+  items.sort((a, b) => a.top - b.top);
+  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length && items[j].top < items[i].bottom - 4; j++) {
+    const a = items[i], b = items[j];
+    if (a.layer !== b.layer || a.el.contains(b.el) || b.el.contains(a.el)) continue;
+    if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2.5 && Math.min(a.bottom, b.bottom) - b.top > 4)
+      problems.push(`${name(a.el)} “${said(a.el)}” and ${name(b.el)} “${said(b.el)}” overlap`);
+  }
+  const layout = document.getElementById("appLayout");
+  if (layout.scrollWidth > layout.clientWidth + 1 || document.documentElement.scrollWidth > W) problems.push("the page scrolls sideways");
+  // What stays on screen must not cover Run or what has the focus
+  const run = document.getElementById("run"), focus = document.activeElement;
+  for (const id of ["undoToast", "saveNotice", "draftBanner", "csvWarning", "convergenceToast", "jumpPill"]) {
+    const box = document.getElementById(id);
+    if (!box || !shown(box)) continue;
+    const b = box.getBoundingClientRect();
+    for (const el of new Set([run, focus])) {
+      if (!el || el === document.body || box.contains(el) || !shown(el)) continue;
+      const q = place(el, el.getBoundingClientRect()), x = (q.left + q.right) / 2, y = (q.top + q.bottom) / 2;
+      if (q.seen && x > b.left && x < b.right && y > b.top && y < b.bottom) problems.push(`#${id} covers ${name(el)}`);
+    }
+  }
+  return [...new Set(problems)];
+}
+
+// In the page
+function smallTargets() {
+  const shown = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !el.closest("[inert]");
+  const targets = [];
+  for (const el of document.querySelectorAll("button, a[href], input:not([type=hidden], [type=file]), select, textarea, summary")) {
+    if (!shown(el) || el.closest("svg") || (el.matches("a") && getComputedStyle(el).display === "inline" && el.closest("p, li, td"))) continue;   // a link in a sentence
+    const box = (el.matches("[type=checkbox]") && el.closest("label") ? el.closest("label") : el).getBoundingClientRect();
+    if (box.width <= 1 || box.height <= 1) continue;
+    const by = el.matches(".help-btn") ? -(parseFloat(getComputedStyle(el, "::before").top) || 0) : 0;      // its area for a tap is larger
+    const r = { left: box.left - by, right: box.right + by, top: box.top - by, bottom: box.bottom + by };
+    // Only what can be tapped where it is: not under a panel, and not scrolled out of a box
+    const x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2, top = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight && document.elementFromPoint(x, y);
+    if (top && (el.contains(top) || top.contains(el) || el.closest("label")?.contains(top))) targets.push({ el, r, x, y });
+  }
+  const small = r => r.right - r.left < 23.5 || r.bottom - r.top < 23.5;
+  return targets.filter(t => small(t.r) && targets.some(o => o !== t && !o.el.contains(t.el) && !t.el.contains(o.el) && (
+    Math.hypot(t.x - Math.max(o.r.left, Math.min(t.x, o.r.right)), t.y - Math.max(o.r.top, Math.min(t.y, o.r.bottom))) < 11.5
+    || (small(o.r) && Math.hypot(t.x - o.x, t.y - o.y) < 23.5))))
+    .map(({ el, r }) => `${el.localName}${el.id ? "#" + el.id : ""}.${el.classList[0] ?? ""} “${(el.textContent || el.ariaLabel || "").trim().slice(0, 25)}” in #${el.parentElement.closest("[id]")?.id} is ${Math.round(r.right - r.left)} by ${Math.round(r.bottom - r.top)} px with too little room`);
+}
+
+const LONG = {
+  study: "Abdel-Rahman, Fernández-Castellanos & Vandenberghe-Oosterhuis (2019), multicentre trial, arm B",
+  word: "Supercalifragilisticexpialidocious_trial_without_any_spaces_2021",
+  groups: ["Specialist-delivered cognitive behavioural therapy in outpatient clinics", "Community-based psychosocial interventions delivered by lay health workers"],
+  mods: ["baseline_symptom_severity_score_standardised", "publication_year_of_the_primary_report"],
+};
+const LONG_CSV = `study,a,b,c,d,group,a_very_long_moderator_column_name_from_the_file,note\n"${LONG.study}",1,19,2,18,${LONG.groups[1]},1234567.8901,a rather long note in free text\n${LONG.word},2,23,1,24,x,2,y\n`;
+
+// The OR example (results on the log scale) with long names, groups, clusters, two moderators and risk-of-bias domains
+async function longData(page) {
+  await page.loadExample("OR");
+  await page.addModerator(LONG.mods[0], [1, 8, 4, 11, 7]);
+  await page.addModerator(LONG.mods[1], [2000, 2001, 2004, 2005, 2009]);
+  await page.evaluate(L => {
+    const type = (el, value) => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); };
+    [...document.querySelectorAll("#inputTable tr")].slice(1).forEach((row, i) => {
+      if (i < 2) type(row.querySelector("input"), [L.study, L.word][i]);
+      type(row.querySelector(".group"), L.groups[i % 2]);
+      type(row.querySelector(".cluster"), `Consortium ${i % 3}`);
+    });
+    for (const domain of ["Randomisation process", "Blinding of outcome assessment", "Selective reporting"]) {
+      document.getElementById("robDomainInput").value = domain;
+      document.getElementById("addRobDomain").click();
+    }
+  }, LONG);
+}
+
+// Every page and panel; calls look(name of the state)
+async function visitPanels(page, csv, look) {
+  const settle = () => sleep(200);
+  const click = async selector => { await page.clickOn(selector); await settle(); };
+  const toTop = () => page.evaluate(() => { for (const id of ["appLayout", "inputSection"]) document.getElementById(id).scrollTop = 0; });
+  const popovers = async () => {
+    for (const id of await page.evaluate(() => [...document.querySelectorAll("[data-popover]")].filter(b => b.checkVisibility()).map(b => b.id))) {
+      await toTop();
+      await click(`#${id}`);
+      await look(id);
+      await page.press("Escape");
+    }
+  };
+  await settle();
+  await look("as loaded");
+  await longData(page);
+  await settle();
+  await look("input");
+  await popovers();
+  for (const help of ["input.session", "keyboard.shortcuts"]) {
+    await toTop();
+    await click(`.help-btn[data-help="${help}"]`);
+    await look(`help ${help}`);
+    await page.press("Escape");
+  }
+  await click("#inputTable tr:nth-child(3) .remove-btn");
+  await look("a row removed");
+  await click("#undoToastBtn");
+  await page.setValue("#inputTable tr:nth-child(2) td:nth-child(2) input", "not a number");
+  await sleep(300);
+  await page.evaluate(() => document.getElementById("validationWarnings").scrollIntoView({ block: "end" }));
+  await look("a value that is wrong");
+  await page.setValue("#inputTable tr:nth-child(2) td:nth-child(2) input", "15");
+  await toTop();
+  await giveFile(page, "#csvFile", csv);
+  await page.waitFor("the preview", () => document.getElementById("importPreview").style.display !== "none");
+  await settle();
+  await look("import preview");
+  await page.press("Escape");
+  await page.run();
+  await page.openSections();
+  await page.clickOn("#goshRun");
+  await page.waitFor("the GOSH plot", () => document.getElementById("goshInfo").textContent.trim() !== "");
+  await toTop();
+  await look("results");
+  // Further down, with the jump list and the section headings that stay at the top
+  await page.evaluate(() => { document.getElementById("appLayout").scrollBy(0, 1500); });
+  await sleep(350);
+  await look("results, scrolled");
+  await click("#toggleGuide");
+  await page.waitFor("the guide", () => document.querySelector("#guidePanel .guide-content").textContent.trim().length > 100);
+  await look("guide");
+  await click("#toggleAbout");
+  await look("about");
+  await click("#replayTourLink");
+  await openCard(page);
+  for (const step of [1, 2, 3]) {
+    await sleep(500);
+    await look(`tour, step ${step}`);
+    await click(".onb-btn-next");
+  }
+  await click("#toggleInput");
+  await click("#modeMultivariate");
+  await fillMultivariate(page);
+  await click("#mvVariablesPanelBtn");
+  await addMVModerator(page);
+  await page.press("Escape");
+  await page.evaluate(L => {
+    for (const row of document.querySelectorAll("#mvTableBody tr")) {
+      const [study, outcome] = row.querySelectorAll("input");
+      for (const [el, value] of [[study, study.value === "1" ? L.study : study.value], [outcome, `${outcome.value === "PD" ? "Probing depth" : "Attachment level"} at twelve months`]]) {
+        el.value = value;
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }
+  }, LONG);
+  await sleep(300);
+  await look("multivariate input");
+  await popovers();
+  await page.run();
+  await page.openSections();
+  await toTop();
+  await look("multivariate results");
+  // A GLMM, with its notes
+  await click("#toggleInput");
+  await click("#modeStandard");
+  await page.loadExample("OR");
+  await page.setValue("#inputTable tr:nth-child(2) td:nth-child(1) input", LONG.study);
+  await page.setValue("#tauMethod", "GLMM");
+  await page.run();
+  await page.openSections();
+  await toTop();
+  await look("results of a GLMM");
+}
+
+const SIZES = [
+  [{ width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 390, height: 600 }],
+  // 683 by 384 at a scale of 2: a window of 1366 by 768 at 200% zoom
+  [{ width: 1024, height: 768 }, { width: 1366, height: 768 }, { width: 844, height: 390 }, { width: 683, height: 384, scale: 2 }],
+];
+
+async function checkFit(t, dir, sizes) {
+  const csv = join(dir, "long.csv");
+  writeFileSync(csv, LONG_CSV);
+  await Promise.all(sizes.map(async size => {
+    const label = `${size.width}x${size.height}${size.scale ? " zoomed" : ""}`, found = new Set();
+    const page = await Page.open(t.browser, t.url, size);
+    const report = async (check, state, problems) => {
+      for (const problem of problems) {
+        const key = `${check} ${problem.replace(/“[^”]*”|\(.*\)|\d+/g, "")}`;
+        if (!found.has(key)) { found.add(key); await t.fail(check, `${label}, ${state}: ${problem}`, page); }
+      }
+    };
+    let state = "";
+    try {
+      await visitPanels(page, csv, async name => {
+        state = name;
+        if (t.wants("fit")) await report("fit", name, await page.evaluate(layoutProblems));
+        if (t.wants("target-size") && size.width < 1366) await report("target-size", name, await page.evaluate(smallTargets));
+      });
+    } catch (e) { for (const check of ["fit", "target-size"].filter(t.wants)) await t.fail(check, `${label}, after ${state}: ${e.message}`, page); }
+    await checkNoErrors(t, page, `${label}, console`, t.wants("fit") ? "fit" : "target-size");
+    await page.close();
+  }));
+}
+
+// check "large-text": the same, with every font twice as large, as "zoom text only" does: input and results
+async function checkLargeText(t) {
+  await Promise.all([{ width: 390, height: 844 }, { width: 1366, height: 768 }].map(async size => {
+    const page = await Page.open(t.browser, t.url, size);
+    const enlarge = () => page.evaluate(() => {
+      const elements = [...document.querySelectorAll("body *")].filter(e => !e.dataset.enlarged);
+      const sizes = elements.map(e => parseFloat(getComputedStyle(e).fontSize));   // all read before the first is changed
+      elements.forEach((e, i) => { e.dataset.enlarged = 1; e.style.setProperty("font-size", `${2 * sizes[i]}px`, "important"); });
+    });
+    const look = async state => {
+      await sleep(300);
+      const problems = await page.evaluate(layoutProblems);
+      if (problems.length) await t.fail("large-text", `${size.width} px, ${state}: ${problems.slice(0, 6).join("; ")}`, page);
+    };
+    await longData(page);
+    await enlarge();
+    await look("input");
+    await page.run();
+    await page.openSections();
+    await enlarge();                                                      // what the run has made
+    await look("results");
+    await checkNoErrors(t, page, `${size.width} px, console`, "large-text");
+    await page.close();
+  }));
+}
+
+// check "tap": a finger on a point of a plot shows its tooltip inside the window, and it goes with the next swipe
+async function checkTap(t) {
+  const page = await Page.open(t.browser, t.url, { width: 390, height: 844 });
+  await page.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  await page.loadExample("SMD");
+  await page.run();
+  await page.openSections();
+  const touch = (type, x, y) => page.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+  const tooltip = () => page.evaluate(() => {
+    const el = document.getElementById("tooltip"), r = el.getBoundingClientRect();
+    return { shown: getComputedStyle(el).opacity === "1", text: el.textContent, left: r.left, right: r.right, width: innerWidth };
+  });
+  for (const selector of ["#baujatPlot circle", "#influencePlot circle", "#qqPlot circle"]) {
+    const at = await page.evaluate(selector => {
+      const el = document.querySelector(selector);
+      el.scrollIntoView({ block: "center", behavior: "instant" });
+      const r = el.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }, selector);
+    await sleep(200);
+    await touch("touchStart", at.x, at.y);
+    await touch("touchEnd");
+    await sleep(350);
+    const tapped = await tooltip();
+    if (!tapped.shown || !tapped.text) await t.fail("tap", `${selector}: a tap shows no tooltip`, page);
+    else if (tapped.left < 0 || tapped.right > tapped.width + 1) await t.fail("tap", `${selector}: the tooltip reaches out of the window (${Math.round(tapped.left)} to ${Math.round(tapped.right)} of ${tapped.width} px)`, page);
+    await touch("touchStart", 200, 700);
+    await touch("touchMove", 200, 500);
+    await sleep(150);                                                    // at rest before the finger goes, or the page flings
+    await touch("touchMove", 200, 500);
+    await touch("touchEnd");
+    await sleep(350);
+    if ((await tooltip()).shown) await t.fail("tap", `${selector}: the tooltip stays after a swipe elsewhere`, page);
+  }
+  await checkNoErrors(t, page, "console", "tap");
+  await page.close();
+}
+
+// check "forced-colours": with the colours of the system, what is chosen can still be told from what is not
+async function checkForcedColours(t) {
+  const page = await Page.open(t.browser, t.url, { width: 1024, height: 768 });
+  await page.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+  await page.loadExample("SMD");
+  await page.run();
+  await sleep(500);                                                      // the colours of a button change over a moment
+  const same = await page.evaluate(() => ["#toggleResults", "#modeStandard", ".forest-pool-btn.active"].filter(selector => {
+    const chosen = document.querySelector(selector);
+    const other = [...chosen.parentElement.children].find(e => e !== chosen && e.matches("button:not(.active)"));
+    const probe = document.body.appendChild(document.createElement("div"));
+    probe.style.background = "Canvas";
+    const rgb = colour => colour.match(/[\d.]+/g).map(Number);
+    const canvas = rgb(getComputedStyle(probe).backgroundColor);
+    probe.remove();
+    // What is seen: a background that lets the canvas through almost entirely is no difference
+    const seen = e => { const [r, g, b, a = 1] = rgb(getComputedStyle(e).backgroundColor); return [r, g, b].map((v, i) => a * v + (1 - a) * canvas[i]); };
+    return seen(chosen).reduce((sum, v, i) => sum + Math.abs(v - seen(other)[i]), 0) < 100;
+  }));
+  for (const selector of same) await t.fail("forced-colours", `${selector} is chosen but looks like its neighbour`, page);
+  await checkNoErrors(t, page, "console", "forced-colours");
+  await page.close();
+}
+
 const TYPE_CHECKS = ["effect-types", "svg-text"];
 const TYPES = Object.keys(effectProfiles);
 // run(dir) with a folder of its own, which is removed afterwards
@@ -1540,7 +1912,11 @@ const PARTS = [
   } },
   { name: "offline", checks: ["offline-build"], run: checkOfflineBuild },
   { name: "settings", checks: ["typed-settings"], run: checkTypedSettings },
-  { name: "layout", checks: ["page-scroll"], run: checkNoSidewaysScroll },
+  { name: "layout", checks: ["page-scroll", "large-text", "tap", "forced-colours"], run: async t => {   // pages side by side
+    const all = [["page-scroll", checkNoSidewaysScroll], ["large-text", checkLargeText], ["tap", checkTap], ["forced-colours", checkForcedColours]];
+    await Promise.all(all.filter(([check]) => t.wants(check)).map(([check, run]) => run(t).catch(e => t.fail(check, e.message))));
+  } },
+  ...SIZES.map((sizes, n) => ({ name: `fit-${n + 1}`, checks: ["fit", "target-size"], run: t => withFolder(dir => checkFit(t, dir, sizes)) })),
   { name: "visit", checks: ["first-visit", "tour"], run: checkFirstVisit },
   { name: "files", checks: ["files"], run: t => withFolder(dir => checkFiles(t, dir)) },
   { name: "saving", checks: ["saved-work"], run: checkSavedWork },

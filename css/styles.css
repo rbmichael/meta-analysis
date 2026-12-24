@@ -13,3 +13,4 @@
 @import "guide.css";
 @import "about.css";
 @import "onboarding.css";
+@import "responsive.css";   /* last: it overrides the files above */

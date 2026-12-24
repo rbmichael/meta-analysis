@@ -166,6 +166,7 @@ import { regStars, regFmtP, buildRegCoeffRows, buildRegFittedRows,
 import { validateRow, gatherSessionState, readRveRho, isEmptyRow, tableType } from "./ui-state.js";
 import { NOTHING_TO_RUN } from "./ui-warnings.js";
 import { announce, byKeyboard, focusFirst, focusSpot, passFocus, rescueFocus, scrollBehavior, watchContent, watchInputTable, watchMessage } from "./ui-a11y.js";
+import { watchScrollBoxes } from "./ui-scroll.js";
 import { initTable, moderators, doAddModerator, removeModerator, clearModerators,
          interactions, doAddInteraction, removeInteraction, clearInteractions,
          updateTableHeaders, addRow, commitPendingDelete, removeRow, clearRow,
@@ -371,9 +372,10 @@ async function showHelp(anchorEl, key) {
     left = window.innerWidth - popW - margin;
   if (left < margin) left = margin;
 
-  // If it would overflow the bottom, flip above the anchor.
+  // If it would overflow the bottom, flip above the anchor; if it fits neither way, keep its top and close button in sight.
   if (top + popH > window.innerHeight - margin)
     top = rect.top - popH - margin;
+  if (top < margin) top = Math.max(margin, window.innerHeight - popH - margin);
 
   // position: fixed — coordinates are already viewport-relative, no scroll offset needed.
   _helpPopover.style.top  = `${top}px`;
@@ -694,7 +696,10 @@ function renderRoBDataGrid() {
   labels.forEach(label => {
     const row = tbody.insertRow();
     const td0 = row.insertCell();
-    td0.textContent = label;
+    const name = document.createElement("span");
+    name.className = "study-name";
+    name.textContent = label;
+    td0.appendChild(name);
     td0.className = "rob-study-label";
     td0.setAttribute("role", "rowheader");
 
@@ -839,12 +844,26 @@ function _closeAllPopovers() {
   if (had) focusFirst([document.querySelector(`[data-popover="${open.id}"]`)]);   // not left on the page as a whole
 }
 
+// Below its button and inside the window, never reaching out of it, so that all of it can be scrolled to. With too
+// little room below (a low window), the button is first scrolled to the top; if that does not help, the panel moves up
 function _positionPopover(btn, panel) {
+  const edge = 8;
+  panel.style.maxHeight = "";
+  panel.style.left = edge + "px";                    // it wraps to the room at its right: measured with all of it
+  const panelW = panel.offsetWidth || 340, panelH = panel.offsetHeight;
+  const room = () => window.innerHeight - edge - btn.getBoundingClientRect().bottom - 4;
+  if (room() < Math.min(panelH, 160)) btn.scrollIntoView?.({ block: "start" });
   const r = btn.getBoundingClientRect();
-  const panelW = panel.offsetWidth || 340;
   let left = r.left;
-  if (left + panelW > window.innerWidth - 8) left = Math.max(8, window.innerWidth - panelW - 8);
-  panel.style.top  = (r.bottom + 4) + "px";
+  if (left + panelW > window.innerWidth - edge) left = Math.max(edge, window.innerWidth - panelW - edge);
+  let top = r.bottom + 4;
+  if (room() < Math.min(panelH, 160)) top = Math.max(edge, window.innerHeight - edge - panelH);
+  if (top + panelH > window.innerHeight - edge) {
+    const s = window.getComputedStyle(panel);       // max-height does not count the padding and the border
+    const frame = s.boxSizing === "border-box" ? 0 : ["paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"].reduce((sum, p) => sum + (parseFloat(s[p]) || 0), 0);
+    panel.style.maxHeight = (window.innerHeight - edge - top - frame) + "px";
+  }
+  panel.style.top  = top + "px";
   panel.style.left = left + "px";
 }
 
@@ -863,6 +882,11 @@ function initSettingsPopovers() {
         if (byKeyboard()) focusFirst([...panel.querySelectorAll("input, select"), ...panel.querySelectorAll("button")]);
       }
     });
+  });
+
+  window.addEventListener("resize", () => {
+    const panel = document.querySelector(".settings-popover:not([hidden])");
+    if (panel) _positionPopover(document.querySelector(`[data-popover="${panel.id}"]`), panel);
   });
 
   const INSIDE = "[data-popover], .settings-popover, #helpPopover, #undoToast";
@@ -2286,6 +2310,7 @@ function init() {
   watchInputTable(document.getElementById("mvTable"), 2);
   watchContent(document.getElementById("outputSection"));
   watchContent(document.getElementById("importPreview"));
+  watchScrollBoxes();
   const byId = id => document.getElementById(id);
   watchMessage(byId("csvWarning"));
   watchMessage(byId("convergenceToast"));

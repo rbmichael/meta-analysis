@@ -22,6 +22,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Ctrl+Shift+C** clears the table that is shown, also in Multivariate mode, and removes the results instead of running on the empty table.
 
 ### Fixed
+- **Phones and narrow windows:** the effect type, τ² and CI menus, the settings menus, the Multivariate settings, the import preview, messages below the table, risk-of-bias names and result lines are no longer cut off. Tables that are wider than the window scroll in their own box, with a fade at the edge where there is more, and can be scrolled with the keyboard. Below 1200 px the jump list is a bar at the bottom; on a phone the guide's list of topics is above the text.
+- **Low windows and zoom:** settings panels and the help stay inside the window and scroll, so their buttons can be reached. Text enlarged to 200% wraps.
+- **Touch:** small buttons, menus and checkboxes are larger on narrow and touch screens, fields do not zoom the page on an iPhone, and a tap on a plot point shows its tooltip, which stays inside the window.
+- **Long study names** were cut to 40 characters in the study and leave-one-out tables, and a name with `&` or `<` could end in part of a code such as `&am…`. They are shown whole.
+- **Forced colours** (Windows contrast themes): the chosen tab, mode and pooling button can be told apart from the others.
 - **Names for screen readers:** every field, button, table cell and plot point has a name. A cell is named by its column and its study, such as "yi, Smith 2001". Before, the effect type, τ², CI method and plot style lists and all table cells had none.
 - **Clicking a label** goes to its field. Before, it opened the help.
 - **Keyboard:** settings panels take the focus and give it back, Escape closes only what is on top, Undo can be reached and waits while it has the focus, and the focus stays in place after a run, after removing a row or a column, and when a page of a plot is turned. The focused table cell is marked. The ↑ and ↓ keys scroll the results again; only ← and → turn the pages of the forest plot.

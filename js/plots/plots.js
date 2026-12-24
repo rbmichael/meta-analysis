@@ -253,29 +253,53 @@ function paginate(arr, options = {}) {
   return { page, pageSize, totalPages, items, isLastPage: page >= totalPages - 1 };
 }
 
+// showTooltip(tt, html, x, y)
+// Shows the tooltip at the page position x, y, moved back inside the window where it would reach out of it.
+function showTooltip(tt, html, x, y) {
+  tt.style("opacity", 1).html(html).style("left", x + "px").style("top", y + "px");
+  const el = tt.node();
+  if (!el) return;
+  const r = el.getBoundingClientRect();
+  const over = r.right - (document.documentElement.clientWidth - 4);
+  if (over > 0) el.style.left = Math.max(4, x - over) + "px";
+  if (r.height && r.top < 4) el.style.top = (y + 4 - r.top) + "px";
+}
+
+// hideOnMouseOut(sel, tt)
+// The tooltip goes when the mouse leaves the point. A finger has no hover, and a browser may report that it left right
+// after the tap: then the tooltip stays while the point has the focus, which the tap gives it (blur hides it), until
+// the next touch elsewhere, also one that only scrolls.
+function hideOnMouseOut(sel, tt) {
+  let touch = false;
+  return sel
+    .on("pointerdown.tip pointerenter.tip", event => { touch = event.pointerType === "touch"; })
+    .on("focus.tip", event => {
+      if (!touch) return;
+      const el = event.currentTarget;
+      const away = e => {
+        if (e.target === el) return;
+        document.removeEventListener("pointerdown", away, true);
+        el.blur();
+      };
+      document.addEventListener("pointerdown", away, true);
+    })
+    .on("mouseout", event => { if (!(touch && document.activeElement === event.currentTarget)) tt.style("opacity", 0); });
+}
+
 // attachTooltip(sel, htmlFn)
 // Wires mousemove/mouseout D3 tooltip handlers onto a selection `sel`.
 // htmlFn(d) — called with the datum; returns the tooltip HTML string.
 // Returns `sel` for chaining.
 function attachTooltip(sel, htmlFn) {
   const tt = selTooltip();
-  return sel
+  return hideOnMouseOut(sel, tt)
     .attr("tabindex", 0)
     .attr("role", "img")
     .attr("aria-label", d => pointName(htmlFn(d)))
-    .on("mousemove", (event, d) => {
-      tt.style("opacity", 1)
-        .html(htmlFn(d))
-        .style("left", (event.pageX + TOOLTIP_OFFSET.x) + "px")
-        .style("top",  (event.pageY + TOOLTIP_OFFSET.y) + "px");
-    })
-    .on("mouseout", () => tt.style("opacity", 0))
+    .on("mousemove", (event, d) => showTooltip(tt, htmlFn(d), event.pageX + TOOLTIP_OFFSET.x, event.pageY + TOOLTIP_OFFSET.y))
     .on("focus", (event, d) => {
       const rect = event.target.getBoundingClientRect();
-      tt.style("opacity", 1)
-        .html(htmlFn(d))
-        .style("left", (rect.right  + window.scrollX + TOOLTIP_OFFSET.x) + "px")
-        .style("top",  (rect.top   + window.scrollY + TOOLTIP_OFFSET.y) + "px");
+      showTooltip(tt, htmlFn(d), rect.right + window.scrollX + TOOLTIP_OFFSET.x, rect.top + window.scrollY + TOOLTIP_OFFSET.y);
     })
     .on("blur",    () => tt.style("opacity", 0))
     .on("keydown", (event) => { if (event.key === "Escape") tt.style("opacity", 0); });
@@ -2867,10 +2891,8 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
     // Point estimate circle
     const tip = `<b>${escapeHTML(s.label)}</b><br>Effect: ${fmt(profile.transform(s.yi))} [${fmt(profile.transform(lo))}, ${fmt(profile.transform(hi))}]`
       + `<br>SE: ${(s.se || Math.sqrt(s.vi)).toFixed(3)}${s.filled ? "<br><i>(imputed)</i>" : ""}`;
-    const showTip = (x0, y0) => {
-      tooltip.style("opacity", 1).html(tip).style("left", x0 + "px").style("top", y0 + "px");
-    };
-    g.append("circle")
+    const showTip = (x0, y0) => showTooltip(tooltip, tip, x0, y0);
+    hideOnMouseOut(g.append("circle"), tooltip)
       .attr("cx", x(s.yi)).attr("cy", cy)
       .attr("r", s.filled ? 2.5 : 3.2)
       .attr("fill", color)
@@ -2879,7 +2901,6 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
       .attr("role", "img")
       .attr("aria-label", pointName(tip))
       .on("mousemove", (event) => showTip(event.pageX + TOOLTIP_OFFSET.x, event.pageY + TOOLTIP_OFFSET.y))
-      .on("mouseout",  () => tooltip.style("opacity", 0))
       .on("focus", (event) => {
         const rect = event.target.getBoundingClientRect();
         showTip(rect.right + window.scrollX + TOOLTIP_OFFSET.x, rect.top + window.scrollY + TOOLTIP_OFFSET.y);
@@ -3926,10 +3947,7 @@ export function drawGoshPlot(result, profile, options = {}) {
           : xAxis === "n"
             ? `n = ${Math.round(xval)}`
             : `Q = ${xval.toFixed(2)}`;
-        tt.style("opacity", 1)
-          .html(`${xStr}<br>${profile.label}: ${(+muval.toFixed(3))}`)
-          .style("left", (event.pageX + TOOLTIP_OFFSET.x) + "px")
-          .style("top",  (event.pageY + TOOLTIP_OFFSET.y) + "px");
+        showTooltip(tt, `${xStr}<br>${profile.label}: ${(+muval.toFixed(3))}`, event.pageX + TOOLTIP_OFFSET.x, event.pageY + TOOLTIP_OFFSET.y);
       })
       .on("mouseout", () => tt.style("opacity", 0));
 

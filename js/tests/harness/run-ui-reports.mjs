@@ -191,4 +191,14 @@ for (const method of ["REML", "GLMM"]) {
   chk(`${method}: in both reports`, at.every(list => list.every((v, i) => v > (list[i - 1] ?? 0))), JSON.stringify(at));
 }
 
+console.log("--- Long study names, and names with characters that HTML gives a meaning ---");
+// Shown whole in the tables on screen: nowhere else on the page is the whole name to be read, and a cut inside "&amp;" showed "&am..."
+const names = ["Abdel-Rahman, Fernandez & Vandenberghe (2019), arm A & B <pilot>", "Supercalifragilisticexpialidocious_trial_without_any_spaces & more"];
+fill("OR", bcg.map((r, i) => [names[i] ?? r[0], ...r.slice(1)]));
+await run();
+for (const [id, table] of [["studyTable", "study table"], ["sensitivityPanel", "leave-one-out table"], ["influenceDiagTable", "influence table"]]) {
+  const shown = screenText(id);
+  chk(`${table}: both names whole`, names.every(n => shown.includes(n)), shown.slice(0, 300));
+}
+
 finish("tests of what the reports say");

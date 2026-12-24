@@ -643,7 +643,6 @@ export const TAU_METHOD_LABELS = {
 
 const sensFv = v => fmtLimit(v);                                  // as in sections.js: a GLMM interval can be without a limit
 function sensFvp(v) { return isFinite(v) ? (v < 0.001 ? "< .001" : v.toFixed(3).replace(/^0\./, ".")) : "—"; }
-function sensTrunc(s, n) { const e = escapeHTML(s); return e.length > n ? e.slice(0, n - 1) + "\u2026" : e; }
 
 function buildLooBody(loo, fullEst, profile, alpha, glmm) {
   if (loo.rows.length === 0) {
@@ -669,7 +668,7 @@ function buildLooBody(loo, fullEst, profile, alpha, glmm) {
     const deltaStr  = (delta >= 0 ? "+" : "") + sensFv(delta);
     return `
       <tr${cls}>
-        <td>${sensTrunc(row.label, 40)}</td>
+        <td><span class="study-name">${escapeHTML(row.label)}</span></td>
         <td>${sensFv(est)}</td>
         <td>${sensFv(ci.lb)}</td>
         <td>${sensFv(ci.ub)}</td>
@@ -805,7 +804,6 @@ export function renderStudyTable(studies, m, profile, alpha = 0.05) {
 
   function fmtVal(v) { return isFinite(v) ? v.toFixed(3) : "NA"; }
   function fmtPct(v) { return v !== null && isFinite(v) ? v.toFixed(1) + "%" : "\u2014"; }
-  function truncate(s, n) { return s.length > n ? s.slice(0, n - 1) + "\u2026" : s; }
 
   // Resolve the effect type key by object identity for the help button.
   const effectTypeKey = Object.keys(effectProfiles).find(k => effectProfiles[k] === profile) ?? "";
@@ -825,7 +823,7 @@ export function renderStudyTable(studies, m, profile, alpha = 0.05) {
 
   const studyRows = rows.map(r => `
     <tr class="${r.filled ? "imputed-row" : ""}">
-      <td>${truncate(r.label, 40)}</td>
+      <td><span class="study-name">${r.label}</span></td>
       <td>${fmtVal(r.ef)}</td>
       <td>${fmtVal(r.lo)}</td>
       <td>${fmtVal(r.hi)}</td>
@@ -1001,7 +999,7 @@ export function buildInfluenceHTML(influence, isOpen = true, note = "") {
     const dffitsStyle   = d.highDffits    ? W : "";
     const covRatioStyle = d.highCovRatio  ? W : "";
     return `<tr ${rowStyle}>
-      <td>${escapeHTML(d.label)}</td>
+      <td><span class="study-name">${escapeHTML(d.label)}</span></td>
       <td>${isFinite(d.RE_loo)      ? fmt(d.RE_loo)      : "—"}</td>
       <td>${isFinite(d.deltaTau2)   ? fmt(d.deltaTau2)   : "—"}</td>
       <td${stdResStyle}>${isFinite(d.stdResidual) ? fmt(d.stdResidual) : "—"}</td>

@@ -49,7 +49,7 @@
 
 #inputControls {
   flex: 0 0 auto;
-  overflow-x: hidden;
+  min-width: 0;
 }
 
 #inputTableToolbar {
@@ -1011,10 +1011,5 @@ input[aria-invalid="true"] {
   #selWeights {
     max-width: 100%;
     width: auto;
-  }
-
-  /* Scroll-edge shadow hints the table can be panned horizontally (item 21) */
-  #inputTableWrap {
-    box-shadow: inset -6px 0 8px -4px rgba(0, 0, 0, 0.15);
   }
 }
