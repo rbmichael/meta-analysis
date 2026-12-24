@@ -1637,7 +1637,7 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (s.x1 === 0 || s.x2 === 0)
-        w.push(`⚠️ ${label}: zero events (continuity correction of 0.5 applied to both arms)`);
+        w.push(`⚠️ ${label}: zero events (continuity correction of 0.5 in both arms, for the estimate of this study)`);
       return w;
     },
 
@@ -1761,7 +1761,7 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (s.x === 0)
-        w.push(`⚠️ ${label}: zero events (continuity correction: x set to 0.5)`);
+        w.push(`⚠️ ${label}: zero events (x set to 0.5 for the estimate of this study)`);
       return w;
     },
 

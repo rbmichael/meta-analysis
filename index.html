@@ -1144,8 +1144,9 @@
       <ul>
         <li><strong>τ² estimators:</strong> REML (default), DerSimonian–Laird (DL), Paule–Mandel (PM), Empirical Bayes (EB), Paule–Mandel Median (PMM), Generalised Q Median (GENQM), Maximum Likelihood, Hunter–Schmidt, Hedges, Sidik–Jonkman, Generalised Q (GENQ), Iterated DL (DLIT), Hunter–Schmidt corrected (HSk), Square-root GENQ (SQGENQ), EBLUP (= REML) — 15 options</li>
         <li><strong>Pooling methods:</strong> Inverse-variance (default; RE and FE); Mantel–Haenszel (OR, RR, RD) and Peto one-step (OR only) — fixed-effects pooling that operates directly on cell counts and handles single-zero cells without a continuity correction</li>
+        <li><strong>Generalized linear mixed model (GLMM)</strong> — pools OR, IRR, PLO or IR from the numbers of events with their exact distribution (hypergeometric, binomial or Poisson) and normally distributed true effects, by maximum likelihood, without a continuity correction; CI normal, <em>t</em> or profile likelihood; also in subgroups, leave-one-out and cumulative analysis (Stijnen et al., 2010)</li>
         <li><strong>Common language effect size (CLES)</strong> — displayed alongside the RE pooled estimate for standardised mean difference types (SMD, SMDH, SMD_paired, SMD1, SMCC); CLES = Φ(d / √2), the probability that a randomly drawn score from group 1 exceeds group 2; 95% CI transformed from the RE CI (McGraw &amp; Wong, 1992)</li>
-        <li><strong>CI methods:</strong> Normal/Wald, Knapp–Hartung, <em>t</em>-distribution, Profile Likelihood (REML or ML)</li>
+        <li><strong>CI methods:</strong> Normal/Wald, Knapp–Hartung, <em>t</em>-distribution, Profile Likelihood (REML, ML or GLMM)</li>
         <li><strong>Statistics:</strong> Cochran's <em>Q</em>, <em>I</em>², <em>H</em>², τ², 95% prediction interval (Higgins 2009)</li>
         <li><strong>Confidence intervals on heterogeneity:</strong> Profile-likelihood CIs for τ², <em>I</em>², <em>H</em>²</li>
         <li><strong>Profile likelihood plot for τ²:</strong> full likelihood surface with LRT-based 95% CI; available when τ² estimator is ML or REML</li>
@@ -1434,6 +1435,7 @@
         <li>Holm S (1979). A simple sequentially rejective multiple test procedure. <em>Scand J Stat,</em> 6(2), 65–70.</li>
         <li>Ioannidis JPA (2013). Clarifications on the application and interpretation of the test for excess significance and its extensions. <em>J Math Psychol,</em> 57(5), 184–187.</li>
         <li>Ioannidis JPA, Trikalinos TA (2007). An exploratory test for an excess of significant findings. <em>Clin Trials,</em> 4(3), 245–253.</li>
+        <li>Jackson D, Law M, Stijnen T, Viechtbauer W, White IR (2018). A comparison of seven random-effects models for meta-analyses that estimate the summary odds ratio. <em>Stat Med,</em> 37(7), 1059–1085.</li>
         <li>Jackson D, Riley R, White IR (2011). Multivariate meta-analysis: Potential and promise. <em>Stat Med,</em> 30(20), 2481–2498.</li>
         <li>Jeffreys H (1961). <em>Theory of Probability</em> (3rd ed.). Oxford University Press.</li>
         <li>Kraemer HC (1975). On estimation and hypothesis testing problems for correlation coefficients. <em>Psychometrika,</em> 40(4), 473–485.</li>
@@ -1461,6 +1463,7 @@
         <li>Stanley TD, Doucouliagos H (2017). Neither fixed nor random: Weighted least squares meta-regression. <em>Res Synth Methods,</em> 8(1), 19–42.</li>
         <li>Stanley TD, Doucouliagos H, Ioannidis JPA (2017). Finding the power to reduce publication bias. <em>Stat Med,</em> 36(10), 1580–1598.</li>
         <li>Stanley TD, Doucouliagos H, Ioannidis JPA, Carter EC (2021). Detecting publication selection bias through excess statistical significance. <em>Res Synth Methods,</em> 12(6), 776–795.</li>
+        <li>Stijnen T, Hamza TH, Özdemir P (2010). Random effects meta-analysis of event outcome in the framework of the generalized linear mixed model with applications in sparse data. <em>Stat Med,</em> 29(29), 3046–3067.</li>
         <li>Stone CJ, Koo C-Y (1985). Additive splines in statistics. <em>ASA Proceedings of the Statistical Computing Section,</em> 45–48.</li>
         <li>Thompson SG, Sharp SJ (1999). Explaining heterogeneity in meta-analysis: a comparison of methods. <em>Stat Med,</em> 18(20), 2693–2708.</li>
         <li>van Aert RCM, Wicherts JM, van Assen MALM (2016). Conducting meta-analyses based on p values: Reservations and recommendations for applying p-uniform and p-curve. <em>Perspect Psychol Sci,</em> 11(5), 713–729.</li>
