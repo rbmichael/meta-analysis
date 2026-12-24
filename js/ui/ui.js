@@ -3304,7 +3304,7 @@ function _renderForestAndBubbles(ctx) {
   const cles = SMD_TYPES_REP.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
 
   appState.reportArgs = {
-    studies: all, m, profile, reg, ls,
+    studies: all, m, ivMethod: ctx.ivMethod, mIV: ctx.mIV, profile, reg, ls,
     tf, egger, begg, fatpet, petpeese, fsn, tes, waap, cles, pcurve, puniform,
     harbord, peters, deeks, ruecker, rueckerTau2, hc, baujatResult,
     influence, subgroup, method, ciMethod,

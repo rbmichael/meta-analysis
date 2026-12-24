@@ -26,12 +26,12 @@
 //
 // method "GLMM" (OR, IRR, PLO, IR): the pooled result, subgroups, leave-one-out and cumulative analysis are GLMMs. Every other analysis that needs a
 // τ² estimator gets `iv`, the inverse-variance fit with ML, so "GLMM" reaches none of them. The result then has ivMethod "ML" and mIV, that fit
-// (both null for the other methods), and opts.isGLMM is true (false for the other methods).
+// (both null for the other methods), and opts.isGLMM is true (false for the other methods). If the GLMM did not converge, its numbers in m are NaN.
 // =============================================================================
 
 import {
   eggerTest, beggTest, petPeeseTest, failSafeN, tesTest, waapWls,
-  pCurve, pUniform, baujat, blupMeta, meta, metaMH, metaPeto, glmm, robustMeta,
+  pCurve, pUniform, baujat, blupMeta, meta, metaMH, metaPeto, glmmResult, robustMeta,
   influenceDiagnostics, subgroupAnalysis, metaRegression, cumulativeMeta,
   veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel,
   negexpSelModel, betaSelModel, profileLikTau2, bayesMeta, rvePooled,
@@ -57,7 +57,7 @@ function _runCoreMeta(studies, opts) {
   let m;
   if      (method === "MH"  ) m = metaMH(studies, type, alpha);
   else if (method === "Peto") m = metaPeto(studies, alpha);
-  else if (isGLMM)            m = glmm(studies, type, ciMethod, alpha);
+  else if (isGLMM)            m = glmmResult(studies, type, ciMethod, alpha);
   else if (hasClusters)       m = robustMeta(studies, method, ciMethod, alpha);
   else                        m = meta(studies, method, ciMethod, alpha);
 

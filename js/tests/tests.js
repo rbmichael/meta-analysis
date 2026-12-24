@@ -14,7 +14,7 @@ import { goshCompute, GOSH_MAX_ENUM_K, GOSH_MAX_K, GOSH_DEFAULT_MAX_SUBSETS } fr
 // ── Export-parity harness imports ────────────────────────────────────────────
 import { fmt } from "../core/format.js";
 import { runAnalysisHeadless, computeStudies, buildReportArgs } from "./analysis-headless.js";
-import { summaryData, pubBiasData, regressionData, influenceData,
+import { summaryData, pubBiasData, regressionData, influenceData, subgroupData, studyTableData,
          selModelData, pCurveData, puniformData, rveData, threeLevelData, bayesData,
          mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData } from "../io/sections.js";
 import { buildTableAPA } from "../io/report.js";
@@ -31,6 +31,7 @@ import fixtureInfluence  from "./fixtures/fixture_normand_influence.mjs";
 import fixtureMvBerkey   from "./fixtures/fixture_mv_berkey.mjs";
 import fixtureMvUn  from "./fixtures/fixture_mv_unstructured.mjs";
 import fixtureBinaryBias from "./fixtures/fixture_binary_bias.mjs";
+import fixtureGlmm       from "./fixtures/fixture_glmm.mjs";
 
 // Tolerances vary by field:
 //   FE, RE  — absolute 0.01   (pooled estimates are on a stable scale)
@@ -8599,6 +8600,14 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
       if (!d) return "";
       return buildTableAPA(1, "Influence Diagnostics", d.headers, d.rows, d.note ?? "");
     }
+    if (name === "subgroup") {
+      const d = subgroupData(reportArgs);
+      return d ? buildTableAPA(1, d.subtitle, d.headers, d.rows, d.note) : "";
+    }
+    if (name === "studyTable") {
+      const d = studyTableData(reportArgs);
+      return buildTableAPA(1, d.subtitle, d.headers, [...d.rows, d.pooledRow], d.note);
+    }
     if (name === "selModel") {
       const d = selModelData(reportArgs);
       if (!d) return "";
@@ -8769,6 +8778,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
   runParityFixture(fixtureMvBerkey);
   runParityFixture(fixtureMvUn);
   runParityFixture(fixtureBinaryBias);
+  runParityFixture(fixtureGlmm);
 
   console.log(parityPass
     ? "\n✅ ALL EXPORT PARITY TESTS PASSED"

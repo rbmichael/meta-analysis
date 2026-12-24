@@ -477,6 +477,16 @@ export function glmmSubset(studies, type, ciMethod = "normal", alpha = 0.05) {
   return m.error || m.convergence.converged ? m : noEstimate("The model did not converge.", type, n);
 }
 
+/**
+ * glmm() for the screen and the reports: if the search did not converge, the numbers are not a result, so they are all NaN, except k, kLeftOut and df.
+ * `convergence` still gives the reason, and there is no `error`: the other analyses go on.
+ */
+export function glmmResult(studies, type, ciMethod = "normal", alpha = 0.05) {
+  const m = glmm(studies, type, ciMethod, alpha);
+  if (m.error || m.convergence.converged) return m;
+  return { ...noEstimate(null, type, { k: m.k, kLeftOut: m.kLeftOut }), df: m.df, convergence: m.convergence };
+}
+
 export function glmmLogLik(studies, type, mu, tau2) {
   const f = fit(select(studies, type), type);
   return f.error ? NaN : evaluate(f.fits, mu, Math.sqrt(tau2)).ll;

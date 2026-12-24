@@ -6,7 +6,7 @@
 // Notes use plain text or <em>…</em> only (no <sub>, no HTML entities).
 // Rows are string[][] — renderers wrap cells in <td> or OOXML <w:r>.
 
-import { fmt, fmtCI_APA, fmtP_APA } from "../core/format.js";
+import { fmt, fmtCI_APA, fmtInterval, fmtLimit, fmtP_APA } from "../core/format.js";
 import { normalQuantile, tCritical } from "../core/utils.js";
 import { Z_95 } from "../core/constants.js";
 import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
@@ -37,6 +37,8 @@ export function convergenceBadge(convergence) {
   if (!convergence || convergence.converged !== false) return null;
   if (convergence.reason === 'singular_hessian')
     return { severity: 'warn', text: "The scale coefficients cannot be estimated reliably, usually because τ² is estimated as 0 for some or all studies. Their SEs are not available, and other values of γ fit equally well." };
+  if (GLMM_PROBLEM[convergence.reason])
+    return { severity: 'warn', text: `The generalized linear mixed model did not converge: ${GLMM_PROBLEM[convergence.reason]} There is no pooled result.` };
   const src  = convergence.source ?? 'optimizer';
   const itersNote = (isFinite(convergence.iters) && isFinite(convergence.maxIters))
     ? ` (${convergence.iters}/${convergence.maxIters} iters)`
@@ -52,12 +54,49 @@ export const MISSING_R_NOTE = "Some paired studies are missing correlation (r). 
 
 export const BAYES_CLUSTER_NOTE = "Bayesian analysis does not incorporate cluster-robust adjustment.";
 
+// Generalized linear mixed model. `m` is the result of glmm(); the functions give "" where they do not apply, also for other methods
+const GLMM_MODEL = { OR: "hypergeometric-normal", IRR: "binomial-normal", PLO: "binomial-normal", IR: "Poisson-normal" };
+const GLMM_PROBLEM = {
+  tau_range: "the estimate of τ² kept growing, so the data do not determine it.",
+  no_se:     "the standard error could not be calculated.",
+};
+export const poolingLabel = (m, method) =>
+  m.isMH ? "Mantel-Haenszel" : m.isPeto ? "Peto" : m.isGLMM ? `Generalized linear mixed model (GLMM), ${GLMM_MODEL[m.type]}, ML` : method;
+
+const noResult = m => !!m.isGLMM && m.convergence?.converged === false;
+
+// Number of studies in the pooled result: a GLMM leaves out studies without information about the effect
+export const pooledK = (m, studies) => m.isGLMM ? m.k : studies.filter(d => !d.filled).length;
+export const leftOutNote = m => !(m?.isGLMM && m.kLeftOut > 0) ? ""
+  : `${m.kLeftOut} ${m.kLeftOut === 1 ? "study" : "studies"} left out of the pooled result, because ${
+    m.type === "OR" ? "a study with no events, or only events, in both groups says nothing about the odds ratio"
+                    : "a study without events in either group says nothing about the rate ratio"}.`;
+
+export const GLMM_NOTE = "The GLMM uses the numbers of events themselves, without a continuity correction. "
+  + "<em>Q</em> is a likelihood ratio test of heterogeneity, and the CI of τ² is a profile likelihood interval. "
+  + "<em>I</em>² and the CIs of <em>I</em>² and <em>H</em>² also use the typical variance of the studies, which has a continuity correction where needed.";
+export const GLMM_STUDY_NOTE = "The estimate and CI of each study have a continuity correction where needed, such as for zero events; the pooled result does not use them.";
+export const GLMM_WEIGHT_NOTE = "A GLMM does not give weights to studies.";
+export const GLMM_MARKER_NOTE = "Larger markers = more precise studies (1/variance, with a minimum size). A GLMM does not give weights to studies.";
+export const NO_ESTIMATE_NOTE = "— = no estimate: too little information, or the model did not converge.";
+
+// limits: of the intervals in a plot. "" if they all end
+const arrowNote = limits => limits.some(v => Math.abs(v) === Infinity) ? "Arrow = no limit on that side." : "";
+
+// Below analyses that have no GLMM version. args: as for the reports
+// model: "" for analyses that have no τ² (Baujat and GOSH plots)
+export const inverseVarianceNote = ({ ivMethod, m }, model = ` with ${ivMethod}`) => !ivMethod ? ""
+  : `This analysis has no GLMM version. It uses inverse-variance pooling${model}, with a continuity correction where needed.`
+    + (m?.kLeftOut > 0 ? " Studies that the GLMM leaves out are included." : "");
+export const withNote = (text, note) => [text, note].filter(Boolean).join(" ");
+
 const anyCluster = studies => studies.some(s => !s.filled && s.cluster?.trim());
 
 // Why there is no cluster-robust interval although clusters were entered; null if there is one, or no clusters
 export function clusterProblem(m, studies) {
   if (!anyCluster(studies)) return null;
   if (m.isMH || m.isPeto) return { severity: "info", text: "Cluster-robust SE is not available for M-H/Peto methods." };
+  if (m.isGLMM) return { severity: "info", text: "Cluster-robust SE is not available with a GLMM: the pooled result does not use the clusters." };
   return m.robustError ? { severity: "warn", text: `Cluster-robust SE: ${m.robustError}` } : null;
 }
 
@@ -66,10 +105,13 @@ export const subgroupNotes = ({ subgroup, m, studies = [] }) => [
   subgroup.kNoGroup > 0 && `${subgroup.kNoGroup} ${subgroup.kNoGroup === 1 ? "study" : "studies"} without a group not included.`,
   anyCluster(studies) && "SEs within groups are not cluster-robust.",
   (m?.isMH || m?.isPeto) && "Groups are pooled with inverse-variance (DL) weights.",
+  subgroup.isGLMM && "Each group is pooled with its own GLMM.",
+  subgroup.kLeftOut > 0 && `The pooled results leave out ${subgroup.kLeftOut} ${subgroup.kLeftOut === 1 ? "study that says" : "studies that say"} nothing about the effect.`,
 ].filter(Boolean).join(" ");
-export const orchardNote = ({ subgroup, m, studies, ciLevel = "95" }) => "Point size increases with precision (1/SE). " + (subgroup?.G > 1
+export const orchardNote = ({ subgroup, m, studies, ciLevel = "95" }) => withNote("Point size increases with precision (1/SE). " + (subgroup?.G > 1
   ? `Diamond and band = estimate and ${ciLevel}% CI of each group, from the subgroup analysis; a group of one study has none.${sentence(subgroupNotes({ subgroup, m, studies }))}`
-  : `Diamond = pooled estimate; dark band = ${ciLevel}% CI${isFinite(m.predLow) && isFinite(m.predHigh) ? `; pale band = ${ciLevel}% prediction interval` : ""}.`);
+  : `Diamond = pooled estimate; dark band = ${ciLevel}% CI${isFinite(m.predLow) && isFinite(m.predHigh) ? `; pale band = ${ciLevel}% prediction interval` : ""}.`),
+  arrowNote(subgroup?.G > 1 ? Object.values(subgroup.groups).flatMap(r => r.k > 1 ? [r.ci.lb, r.ci.ub] : []) : [m.ciLow, m.ciHigh]));
 
 // Scale of an SD that is not back-transformed: " (log)", " (Fisher z scale)", …; "" if the effect is not transformed
 export const sdScaleNote = profile =>
@@ -91,8 +133,11 @@ const CUMULATIVE_ORDER = {
   effect_asc:     "from smallest to largest effect",
   effect_desc:    "from largest to smallest effect",
 };
-export const cumulativeNote = (order, widthCiLabel) =>
-  `Studies added ${CUMULATIVE_ORDER[order] ?? CUMULATIVE_ORDER.input}. Effect and ${widthCiLabel} shown at each cumulative step.`;
+export const cumulativeNote = (order, widthCiLabel, { m, results } = {}) => withNote(
+  `Studies added ${CUMULATIVE_ORDER[order] ?? CUMULATIVE_ORDER.input}. Effect and ${widthCiLabel} shown at each cumulative step.`,
+  m?.isGLMM && ["Each step is a GLMM; a single study is shown with its own estimate and CI.",
+    results?.some(r => !isFinite(r.RE)) && NO_ESTIMATE_NOTE,
+    arrowNote((results ?? []).flatMap(r => [r.ciLow, r.ciHigh]))].filter(Boolean).join(" "));
 
 // ---------------------------------------------------------------------------
 // Summary
@@ -102,7 +147,6 @@ export function summaryData(args) {
   const { m, profile, method, ciMethod, useTF, tf, mAdjusted, studies,
           cles = null, ciLevel = "95" } = args;
   const widthCiLabel = ciLevel + "% CI";
-  const k            = studies.filter(d => !d.filled).length;
   const isMHorPeto   = m.isMH || m.isPeto;
   const FE_disp      = profile.transform(m.FE);
   const RE_disp      = isMHorPeto ? null : profile.transform(m.RE);
@@ -112,20 +156,21 @@ export function summaryData(args) {
   const feAlpha      = { "90": 0.10, "95": 0.05, "99": 0.01 }[ciLevel] ?? 0.05;
   const feZ          = normalQuantile(1 - feAlpha / 2);
   const feCi         = { lb: profile.transform(m.FE - feZ * m.seFE), ub: profile.transform(m.FE + feZ * m.seFE) };
+  const upper        = v => isFinite(v) || m.isGLMM ? fmtLimit(v) : "∞";       // a GLMM without a result has no limits
   const tauCI1       = fmt(m.tauCI?.[0]);
-  const tauCI2       = isFinite(m.tauCI?.[1]) ? fmt(m.tauCI[1]) : "∞";
-  const H2hi         = isFinite(m.H2CI?.[1])  ? fmt(m.H2CI[1])  : "∞";
-  const methodLabel  = m.isMH ? "Mantel-Haenszel" : m.isPeto ? "Peto" : method;
+  const tauCI2       = upper(m.tauCI?.[1]);
+  const H2hi         = upper(m.H2CI?.[1]);
+  const methodLabel  = poolingLabel(m, method);
   const ciLabel      = ciMethod === "KH" ? "Knapp-Hartung"
                      : ciMethod === "t"  ? "t-distribution"
                      : ciMethod === "PL" ? "Profile Likelihood"
                      : "Normal (z)";
 
-  const settings = `Effect type: ${profile.label}  ·  Pooling: ${methodLabel}  ·  CI method: ${ciLabel}  ·  k = ${k}${tf.length > 0 ? ` + ${tf.length} imputed (trim & fill)` : ""}`;
+  const settings = `Effect type: ${profile.label}  ·  Pooling: ${methodLabel}  ·  CI method: ${ciLabel}  ·  k = ${pooledK(m, studies)}${m.kLeftOut > 0 ? ` (${m.kLeftOut} left out)` : ""}${tf.length > 0 ? ` + ${tf.length} imputed (trim & fill)` : ""}`;
 
   const rows = [
     [profile.label + " — Fixed Effects (FE)", `${fmt(FE_disp)}, SE = ${fmt(m.seFE)}, ${widthCiLabel} ${fmtCI_APA(feCi.lb, feCi.ub)}`],
-    ...(!isMHorPeto ? [[profile.label + " — Random Effects (RE)", `${fmt(RE_disp)}, SE = ${fmt(m.seRE)}, ${widthCiLabel} ${fmtCI_APA(ci.lb, ci.ub)}`]] : []),
+    ...(!isMHorPeto ? [[profile.label + " — Random Effects (RE)", `${fmt(RE_disp)}, SE = ${fmt(m.seRE)}, ${widthCiLabel} ${fmtInterval(ci.lb, ci.ub)}`]] : []),
     ...(isMHorPeto  ? [[widthCiLabel, `${fmtCI_APA(ci.lb, ci.ub)}  ·  SE = ${fmt(m.seFE)}`]] : []),
     ...(cles        ? [["CLES (RE)", `${fmt(cles.estimate)} [${fmt(cles.ci[0])}, ${fmt(cles.ci[1])}]`]] : []),
     ...(RE_adj !== null ? [["RE (trim-and-fill adjusted)",
@@ -145,13 +190,13 @@ export function summaryData(args) {
 
   const note = isMHorPeto
     ? `Fixed-effect pooling (${methodLabel}) — RE estimate, τ², and prediction interval not applicable. FE = fixed effects; CI = confidence interval.`
-    : `FE = fixed effects; RE = random effects; CI = confidence interval; PI = prediction interval.${cles ? " CLES = common language effect size = Φ(g/√2); probability that a randomly drawn score from group 1 exceeds group 2 (McGraw & Wong, 1992)." : ""}${m.isClustered ? " Robust CI uses cluster-robust (sandwich) standard errors." : ""}`;
+    : `FE = fixed effects${m.isGLMM ? " (the same model with τ² = 0)" : ""}; RE = random effects; CI = confidence interval; PI = prediction interval.${cles ? " CLES = common language effect size = Φ(g/√2); probability that a randomly drawn score from group 1 exceeds group 2 (McGraw & Wong, 1992)." : ""}${m.isClustered ? " Robust CI uses cluster-robust (sandwich) standard errors." : ""}${m.isGLMM ? sentence(GLMM_NOTE) + (rows.some(([, v]) => v.includes("∞")) ? " ∞ = no upper limit." : "") + sentence(leftOutNote(m)) : ""}`;
 
   return {
     settings,
+    rows:     noResult(m) ? rows.map(([label]) => [label, "—"]) : rows,
     subtitle: `Summary of Meta-Analysis Results (${profile.label})`,
     headers:  ["Statistic", "Value"],
-    rows,
     note,
     reRowIdx:    !isMHorPeto ? 1 : -1,
     convergence: convergenceBadge(m.convergence),
@@ -233,7 +278,8 @@ export function pubBiasData(args) {
     + "TES = test of excess significance; O and E = observed and expected number of significant studies, E from the fixed-effect estimate and τ², one-sided <em>p</em>; "
     + `WAAP-WLS = weighted average of adequately powered studies; statistic is bias-corrected effect estimate [${ciLevel}% CI], unrestricted WLS; `
     + "Henmi-Copas = bias-robust CI centred on FE estimate (DL τ²). "
-    + "NA = fewer than 3 eligible studies or missing cell counts.";
+    + "NA = fewer than 3 eligible studies or missing cell counts."
+    + (args.ivMethod ? ` These tests do not use the GLMM; the τ² for TES is from inverse-variance pooling with ${args.ivMethod}.` : "");
 
   return { headers: ["Test", "Statistic", "<em>p</em>"], rows, note, fsnLine, trimFill: trimFillText(args) };
 }
@@ -291,12 +337,12 @@ export function puniformData(args) {
   ].filter(Boolean).join(" ");
 
   const rows = [
-    ["RE (uncorrected)",
+    [m.isGLMM ? "RE (GLMM, uncorrected)" : "RE (uncorrected)",
      isFinite(m.RE)              ? fmt(tr(m.RE))              : "—",
-     fmtCI_APA(tr(m.ciLow),     tr(m.ciHigh)),
+     noResult(m) ? "—" : m.isGLMM ? fmtInterval(profile.transform(m.ciLow), profile.transform(m.ciHigh)) : fmtCI_APA(tr(m.ciLow), tr(m.ciHigh)),
      "—",
      "—"],
-    ["Fixed effect (uncorrected)",
+    [m.isGLMM ? "Fixed effect (inverse variance, uncorrected)" : "Fixed effect (uncorrected)",
      fmt(tr(puniform.fe)),
      fmtCI_APA(tr(puniform.feLow), tr(puniform.feHigh)),
      fmt(puniform.Z_bias),
@@ -381,7 +427,8 @@ export function selModelData(args) {
     note: (fn ? "" : "ω = selection weight relative to the first interval; ") + "μ̂ = pooled estimate; CI = confidence interval"
       + (isMLE ? "; LRT = likelihood ratio test." + emptyNote
                : ". The weights are assumed, not estimated from the data, so compare how much the estimate moves under different weights."
-                 + " The CI holds only if the weights are correct; Vevea & Woods (2005) advise against reporting it."),
+                 + " The CI holds only if the weights are correct; Vevea & Woods (2005) advise against reporting it.")
+      + (args.ivMethod ? ` Unadjusted = inverse-variance pooling with ${args.ivMethod}, not the GLMM.` : ""),
     emptyNote:   emptyNote.trim(),
     nCols:       headers.length,
     isMLE,
@@ -436,7 +483,7 @@ export function influenceData(args) {
     headers: ["Study", "RE (LOO)", "Δτ²", "Std. Residual", "DFBETA", "DFFITS", "CovRatio", "Hat", "Cook’s D", "Flag"],
     rows,
     flagged,
-    note: `LOO = leave-one-out. ${influenceThresholds(k)}`,
+    note: `LOO = leave-one-out. ${influenceThresholds(k)}${sentence(inverseVarianceNote(args))}`,
   };
 }
 
@@ -450,7 +497,7 @@ export function subgroupData(args) {
   const widthCiLabel = ciLevel + "% CI";
 
   const rows = Object.entries(subgroup.groups).map(([g, r]) => {
-    const single = r.k === 1;
+    const single = r.k === 1, none = isNaN(r.y);       // none: no estimate, possible with a GLMM
     const y_disp = profile.transform(r.y);
     const ci_lb  = profile.transform(r.ci.lb);
     const ci_ub  = profile.transform(r.ci.ub);
@@ -458,9 +505,9 @@ export function subgroupData(args) {
       g, String(r.k),
       isFinite(y_disp) ? fmt(y_disp)        : "—",
       single ? "—" : (isFinite(r.se)   ? fmt(r.se)        : "—"),
-      single ? "—" : fmtCI_APA(ci_lb, ci_ub),
-      single ? "—" : (isFinite(r.tau2) ? r.tau2.toFixed(3) : "0"),
-      single ? "—" : (isFinite(r.I2)   ? r.I2.toFixed(1)   : "0"),
+      single || none ? "—" : fmtInterval(ci_lb, ci_ub),
+      single ? "—" : none ? "—" : (isFinite(r.tau2) ? r.tau2.toFixed(3) : "0"),
+      single ? "—" : none ? "—" : (isFinite(r.I2)   ? r.I2.toFixed(1)   : "0"),
     ];
   });
 
@@ -468,7 +515,9 @@ export function subgroupData(args) {
     subtitle: `Subgroup Analysis Results (${profile.label})`,
     headers:  ["Group", "<em>k</em>", "Effect size", "SE", widthCiLabel, "τ²", "<em>I</em>² (%)"],
     rows,
-    note:     `CI = confidence interval. <em>Q</em>_total(${subgroup.k - 1}) = ${subgroup.Qtotal.toFixed(3)}  ·  <em>Q</em>_within(${subgroup.k - subgroup.G}) = ${subgroup.Qwithin.toFixed(3)}  ·  <em>Q</em>_between(${subgroup.df}) = ${subgroup.Qbetween.toFixed(3)}, <em>p</em> ${fmtP_APA(subgroup.p)}.${sentence(subgroupNotes(args))}`,
+    note:     `CI = confidence interval. <em>Q</em>_total(${subgroup.k - 1}) = ${fmt(subgroup.Qtotal)}  ·  <em>Q</em>_within(${subgroup.k - subgroup.G}) = ${fmt(subgroup.Qwithin)}  ·  <em>Q</em>_between(${subgroup.df}) = ${fmt(subgroup.Qbetween)}, <em>p</em> ${fmtP_APA(subgroup.p)}.${sentence(subgroupNotes(args))}`
+      + (!subgroup.isGLMM ? "" : " Each <em>Q</em> is a likelihood ratio test."
+        + (isNaN(subgroup.Qbetween) ? " The groups cannot be compared, because not every model has an estimate." : "")),
     Qbetween: subgroup.Qbetween,
     df:       subgroup.df,
     p:        subgroup.p,
@@ -481,16 +530,20 @@ export function subgroupData(args) {
 
 export function forestNote({ m, method, forestOptions }, ciLabel, widthCiLabel) {
   const shown = forestOptions?.pooledDisplay ?? "RE";
+  if (noResult(m))
+    return `The GLMM did not converge, so there is no pooled result. Error bars = ${widthCiLabel}. ${GLMM_STUDY_NOTE}${sentence(leftOutNote(m))}`;
   const model = m.isMH || m.isPeto
     ? `Pooled by the ${m.isMH ? "Mantel-Haenszel" : "Peto"} method (fixed effect).`
-    : [shown !== "RE" ? "FE = fixed effects." : "", shown !== "FE" ? `RE = random effects. τ² estimated by ${method}.` : ""].filter(Boolean).join(" ");
-  return `${model} Error bars = ${widthCiLabel} (${ciLabel}). Diamond = pooled estimate and ${widthCiLabel}.`;
+    : [shown !== "RE" ? "FE = fixed effects." : "", shown !== "FE" ? `RE = random effects. τ² estimated by ${m.isGLMM ? `ML in a GLMM (${GLMM_MODEL[m.type]} model)` : method}.` : ""].filter(Boolean).join(" ");
+  return `${model} Error bars = ${widthCiLabel} (${ciLabel}). Diamond = pooled estimate and ${widthCiLabel}.${shown !== "FE" ? sentence(arrowNote([m.ciLow, m.ciHigh])) : ""}${m.isGLMM ? sentence(GLMM_STUDY_NOTE) + sentence(leftOutNote(m)) : ""}`;
 }
 
 export function studyTableData(args) {
   const { studies, m, profile, ciLevel = "95" } = args;
   const widthCiLabel = ciLevel + "% CI";
-  const showFEcol = !m.isMH && !m.isPeto;     // Mantel-Haenszel and Peto have one set of weights
+  const hasWeights = !m.isGLMM;
+  const isRE       = !m.isMH && !m.isPeto;
+  const showFEcol  = isRE && hasWeights;       // Mantel-Haenszel and Peto have one set of weights
   const weights   = studyWeights(studies, m);
   const weightsFE = studyWeights(studies, m, "FE");
 
@@ -501,11 +554,12 @@ export function studyTableData(args) {
   const fmtV   = v => isFinite(v) ? (+v).toFixed(3) : "—";
   const fmtPct = v => (v !== null && isFinite(v)) ? v.toFixed(1) + "%" : "—";
 
-  const pooledEf = profile.transform(showFEcol ? m.RE : m.FE);
+  const pooledEf = profile.transform(isRE ? m.RE : m.FE);
   const pooledLo = profile.transform(m.ciLow);
   const pooledHi = profile.transform(m.ciHigh);
 
-  const headers = [`Study`, `Effect size (${profile.label})`, seLabel, widthCiLabel, `${showFEcol ? "RE" : m.isMH ? "MH" : "Peto"} Weight (%)`];
+  const headers = [`Study`, `Effect size (${profile.label})`, seLabel, widthCiLabel];
+  if (hasWeights) headers.push(`${showFEcol ? "RE" : m.isMH ? "MH" : "Peto"} Weight (%)`);
   if (showFEcol) headers.push("FE Weight (%)");
 
   const rows = studies.map((d, i) => {
@@ -515,21 +569,25 @@ export function studyTableData(args) {
     const lo    = profile.transform(d.yi - zCrit * d.se);
     const hi    = profile.transform(d.yi + zCrit * d.se);
     const lbl   = d.label.length > 40 ? d.label.slice(0, 39) + "…" : d.label;
-    const cells = [lbl, fmtV(ef), fmtV(d.se), fmtCI_APA(lo, hi), fmtPct(pct)];
+    const cells = [lbl, fmtV(ef), fmtV(d.se), fmtCI_APA(lo, hi)];
+    if (hasWeights) cells.push(fmtPct(pct));
     if (showFEcol) cells.push(fmtPct(pctFE));
     return cells;
   });
 
-  const pooledRow = [`Pooled (${m.isMH ? "MH" : m.isPeto ? "Peto" : "RE"})`, fmtV(pooledEf), fmtV(showFEcol ? m.seRE : m.seFE), fmtCI_APA(pooledLo, pooledHi), "100%"];
+  const pooledRow = [`Pooled (${m.isMH ? "MH" : m.isPeto ? "Peto" : m.isGLMM ? "GLMM" : "RE"})`, fmtV(pooledEf), fmtV(isRE ? m.seRE : m.seFE), noResult(m) ? "—" : fmtInterval(pooledLo, pooledHi)];
+  if (hasWeights) pooledRow.push("100%");
   if (showFEcol) pooledRow.push("100%");
 
-  const weightNote = showFEcol ? "RE and FE weights shown." : `${m.isMH ? "Mantel-Haenszel" : "Peto"} weights shown.`;
+  const weightNote = m.isGLMM ? `${GLMM_WEIGHT_NOTE} ${GLMM_STUDY_NOTE}${sentence(leftOutNote(m))}` : showFEcol ? "RE and FE weights shown." : `${m.isMH ? "Mantel-Haenszel" : "Peto"} weights shown.`;
   const note = `Effect size = ${profile.label}. SE = standard error. CI = confidence interval. ${weightNote}`
     + (studies.some(d => d.filled) ? " Trim-and-fill imputed rows are included." : "");
 
   const filled = studies.map(d => !!(d.filled));
 
-  return { headers, rows, pooledRow, note, showFEcol, filled, seLabel };
+  const subtitle = hasWeights ? "Study-Level Effect Sizes and Weights" : "Study-Level Effect Sizes";
+
+  return { subtitle, headers, rows, pooledRow, note, showFEcol, filled, seLabel };
 }
 
 // ---------------------------------------------------------------------------
@@ -540,7 +598,8 @@ export function studyTableData(args) {
 export const REG_CI_LABEL = { KH: "Knapp-Hartung", t: "t-distribution", z: "Normal CI" };
 
 export function regressionData(args) {
-  const { reg, method, ciMethod, ciLevel = "95", adjPs = null, mccLabel = "" } = args;
+  const { reg, ciMethod, ciLevel = "95", adjPs = null, mccLabel = "" } = args;
+  const method = args.ivMethod ?? args.method;       // with a GLMM: the inverse-variance method used here
   if (!reg || reg.rankDeficient || !reg.colNames) return null;
   const widthCiLabel = ciLevel + "% CI";
 
@@ -582,7 +641,8 @@ export function regressionData(args) {
   const coefNote = `β = unstandardised regression coefficient. SE = standard error. CI = confidence interval. `
     + `<em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${fmtP_APA(reg.QEp)}.`
     + (reg.p > 1 ? ` <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> ${fmtP_APA(reg.QMp)}.` : "")
-    + R2str + clusterNote + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres));
+    + R2str + clusterNote + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres))
+    + sentence(inverseVarianceNote(args));
 
   const metaLine  = `k = ${reg.k}  ·  ${method}  ·  ${ciLabel}  ·  τ² = ${fmt(reg.tau2)}  ·  I² = ${fmt(reg.I2)}%`;
   const metaExtra = (reg.p > 1 && isFinite(reg.R2) ? ` · R² = ${fmt(reg.R2 * 100)}%` : "")
@@ -632,7 +692,8 @@ export function regressionData(args) {
 // Location-scale model
 // ---------------------------------------------------------------------------
 
-export function locationScaleData(ls, ciLevel = "95") {
+// note: inverseVarianceNote(), with a GLMM
+export function locationScaleData(ls, ciLevel = "95", note = "") {
   if (!ls || ls.rankDeficient) return null;
   const widthCiLabel = ciLevel + "% CI";
 
@@ -655,7 +716,7 @@ export function locationScaleData(ls, ciLevel = "95") {
   const QMlocStr = ls.p > 1 && isFinite(ls.QM_loc)
     ? ` <em>Q</em>M_loc ${QMlabel(ls.QM_locDf, ls.df_beta)} = ${fmt(ls.QM_loc)}, <em>p</em> ${fmtP_APA(ls.QM_locP)}.`
     : "";
-  const locNote = `β = location coefficient. <em>Q</em>E(${ls.QEdf}) = ${fmt(ls.QE)}, <em>p</em> ${fmtP_APA(ls.QEp)}.${QMlocStr}${sentence(centredNote(ls.locCentres))}`;
+  const locNote = `β = location coefficient. <em>Q</em>E(${ls.QEdf}) = ${fmt(ls.QE)}, <em>p</em> ${fmtP_APA(ls.QEp)}.${QMlocStr}${sentence(centredNote(ls.locCentres))}${sentence(note)}`;
 
   // Scale coefficients (log τ²ᵢ = Zᵢγ)
   const scaleHeaders = ["Term", "γ", "SE", statLabel(ls.df_gamma), "<em>p</em>", widthCiLabel, "exp(γ)"];
@@ -825,7 +886,7 @@ const TAU_LABELS = {
   DLIT: "DLIT", EBLUP: "EBLUP", HSk: "HSk",
 };
 
-function sensFv(v)  { return isFinite(v) ? v.toFixed(3) : "—"; }
+const sensFv = v => fmtLimit(v);
 function sensFvp(v) { return isFinite(v) ? (v < 0.001 ? "< .001" : v.toFixed(3).replace(/^0\./, ".")) : "—"; }
 
 export function sensitivityData(args) {
@@ -835,14 +896,13 @@ export function sensitivityData(args) {
   const alpha = 1 - ciLevel / 100;
   // Mantel-Haenszel and Peto have no version of these tables: they use inverse-variance (DL) pooling, as on screen.
   const isMHorPeto = !!(m.isMH || m.isPeto);
-  const ivMethod   = isMHorPeto ? "DL" : method;
   const ivNote     = isMHorPeto ? `Inverse-variance (DL) pooling, not ${m.isMH ? "Mantel-Haenszel" : "Peto"}. ` : "";
 
   const widthCiLabel = ciLevel + "% CI";
   const realStudies = studies.filter(d => !d.filled);
 
   // ── Leave-one-out ──────────────────────────────────────────────────────────
-  const loo     = leaveOneOut(realStudies, ivMethod, ciMethod, isMHorPeto ? null : m, { alpha });
+  const loo     = leaveOneOut(realStudies, isMHorPeto ? "DL" : method, ciMethod, isMHorPeto ? null : m, { alpha });
   const fullSig = loo.full.pval < 0.05;
   const fullEst = profile.transform(loo.full.RE);
 
@@ -864,7 +924,8 @@ export function sensitivityData(args) {
     ];
   });
   const sigChanges = loo.rows.map(row => row.significant !== fullSig);
-  const looNote = ivNote + "Rows marked * change statistical significance (<em>p</em> = .05 threshold) when that study is omitted. Δ estimate = LOO estimate minus full-set estimate.";
+  const looNote = ivNote + "Rows marked * change statistical significance (<em>p</em> = .05 threshold) when that study is omitted. Δ estimate = LOO estimate minus full-set estimate."
+    + (m.isGLMM ? " Each row is a GLMM." + (loo.rows.some(r => isNaN(r.estimate)) ? sentence(NO_ESTIMATE_NOTE) : "") : "");
 
   // ── Estimator comparison ───────────────────────────────────────────────────
   const estData = estimatorComparison(realStudies, ciMethod, alpha);
@@ -880,7 +941,7 @@ export function sensitivityData(args) {
       sensFv(row.i2),
     ];
   });
-  const estNote = (isMHorPeto ? ivNote : "★ = currently selected estimator. ") + "Estimates on the same scale as the primary analysis.";
+  const estNote = (m.isGLMM ? "Inverse-variance pooling, not a GLMM, so no estimator is marked as the selected one. " : isMHorPeto ? ivNote : "★ = currently selected estimator. ") + "Estimates on the same scale as the primary analysis.";
 
   return { loo: { headers: looHeaders, rows: looRows, sigChanges, note: looNote }, est: { headers: estHeaders, rows: estRows, note: estNote } };
 }

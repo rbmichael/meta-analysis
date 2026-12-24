@@ -11,6 +11,8 @@
 //   fmtP(p)             — 4-decimal p-value; "<0.0001" for very small p
 //   fmtP_APA(p)         — APA 7th-ed p: "= .043" / "< .001" / em-dash
 //   fmtCI_APA(lo,hi,d)  — "[x.xxx, x.xxx]"
+//   fmtLimit(v, d)      — as fmt(), but "∞" or "−∞" for an interval without a limit on that side
+//   fmtInterval(lo,hi,d) — "[lo, hi]" with fmtLimit()
 //   escHTML(s)          — HTML-escape a string for safe innerHTML insertion
 // =============================================================================
 
@@ -34,6 +36,15 @@ export function fmtP_APA(p) {
 // APA CI string: "[x.xxx, x.xxx]"
 export function fmtCI_APA(lo, hi, d = 3) {
   return `[${fmt(lo, d)}, ${fmt(hi, d)}]`;
+}
+
+// Limit of an interval. Back-transform it first: exp(−∞) is 0, so a ratio has a lower limit of 0.
+export function fmtLimit(v, d = 3) {
+  return v === Infinity ? "∞" : v === -Infinity ? "−∞" : fmt(v, d);
+}
+
+export function fmtInterval(lo, hi, d = 3) {
+  return `[${fmtLimit(lo, d)}, ${fmtLimit(hi, d)}]`;
 }
 
 export { escapeHTML as escHTML } from "./utils-html.js";
