@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.7.0] — 2026-12-24
 
 ### Added
 - **Meta-regression with a GLMM** (OR, IRR, PLO, IR): with *Generalized linear mixed model (GLMM)* selected, a meta-regression is now a GLMM of the numbers of
