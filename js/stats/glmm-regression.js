@@ -6,7 +6,10 @@
 //
 // Exports
 // -------
-//   glmmRegression(used, type, X, colNames)   the fit for one design matrix. Internal: analysis.js does not re-export it.
+//   glmmRegression(used, type, X, colNames)   the fit for one design matrix
+//   testable(fit, cols)                        what a Wald test of some of its coefficients needs, without loss of digits
+//   uncorrelated(X)                            uncorrelated columns with the same span as those of X
+// Internal: analysis.js does not re-export them. metaRegression() in regression.js makes the full result.
 //
 // The design matrix is replaced by one with uncorrelated columns, Z = X·R⁻¹, and γ = Rβ is fitted. So the units of a moderator, or how far it is from 0
 // (a year), do not matter. For a given τ the log-likelihood is concave in γ: Newton's method finds the only maximum. Over τ there can be several; the
@@ -45,7 +48,7 @@ function spanOf(rows, tol) {
 
 // X = Z·R, with Z′Z = k·I. `back` is R⁻¹: β = back·γ. All arrays of rows. null if a column depends on those before it, by the limit of wls(): what is
 // left of it is below 1e-7 (there 1e-14, for the square). wls() misses some: with a year and its interactions, its rounding errors can be above that limit
-function uncorrelated(X) {
+export function uncorrelated(X) {
   const k = X.length, p = X[0].length, basis = [], R = [];
   for (let j = 0; j < p; j++) {
     const scale = Math.max(...X.map(row => Math.abs(row[j]))), v = X.map(row => row[j] / scale), whole = Math.sqrt(dot(v, v)), along = split(v, basis), size = Math.sqrt(dot(v, v));
@@ -247,7 +250,7 @@ function maximise(fits, X) {
   const vcov = back.map((_, i) => back.map((row, j) => dot(half[Math.min(i, j)], back[Math.max(i, j)])));
   return {
     beta: back.map(row => dot(row, best.g)), se: vcov.map((row, j) => Math.sqrt(row[j])), vcov, tau2: best.tau ** 2,
-    ll: best.ll + sum(fits.map(f => f.saturated)), QE: Math.max(0, -2 * zero.ll),
+    ll: best.ll + sum(fits.map(f => f.saturated)), QE: Math.max(0, -2 * zero.ll), inside: { back, gamma: best.g, vcov: V },
     convergence: { converged: !edge && isTop, iters: NaN, maxIters: NaN, reason: edge ? "tau_range" : isTop ? null : "no_se", source: "GLMM" },
   };
 }
@@ -268,6 +271,7 @@ const REMEMBERED = 40;                                       // fits per first s
  *   QE              likelihood ratio test of the model with τ² = 0 against the saturated model
  *   convergence     as in glmm(): converged is false if τ ran to the end of the search range (reason "tau_range": the numbers then have no meaning) or if
  *                   there is no SE ("no_se")
+ *   inside          the fit in γ, with β = back·γ: for testable()
  *   or { error, cause, …NaN fields }. cause: "insufficient_k" (fewer than p + 1 studies), "collinear", "separated" or "numerical". If "separated":
  *   infinite        names of the columns with an infinite coefficient, without the intercept unless it is the only one
  *   direction       a change of β, with none of these 0, in which the likelihood does not fall
@@ -297,4 +301,17 @@ function maximiseSorted(used, type, X) {
   const rows = used.map((s, i) => { const f = likelihood(s, type); return { f, x: X[i], order: [...X[i], ...MODELS[type].counts.map(c => s[c]), f.home] }; });
   rows.sort((a, b) => { const j = a.order.findIndex((v, i) => v !== b.order[i]); return j < 0 ? 0 : a.order[j] - b.order[j]; });
   return maximise(rows.map(r => r.f), rows.map(r => r.x));
+}
+
+/**
+ * For a Wald test that the coefficients `cols` of a fit are all 0: as many combinations of them, with their covariance. The test statistic b′V⁻¹b is the
+ * same for all combinations with the same span. From β and vcov themselves it can be wrong by a factor of 3 if columns of X are almost collinear, such as
+ * a moderator of 10⁷ ± 10 and its interaction. The combinations here are orthogonal in γ, so that V is not close to singular.
+ * @returns {{beta: number[], vcov: number[][]}|null}  null if rounding errors hide how many of them there are
+ */
+export function testable({ inside: { back, gamma, vcov } }, cols) {
+  const basis = spanOf(cols.map(j => { const size = Math.sqrt(dot(back[j], back[j])); return back[j].map(x => x / size); }), 1e-13);
+  if (basis.length < cols.length) return null;
+  const half = basis.map(b => vcov.map(row => dot(row, b)));
+  return { beta: basis.map(b => dot(b, gamma)), vcov: half.map(h => basis.map(b => dot(h, b))) };
 }
