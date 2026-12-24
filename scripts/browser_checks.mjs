@@ -542,6 +542,51 @@ async function checkNoSidewaysScroll(t) {
   }
 }
 
+// check "typed-settings": number settings typed with real input. A number field of the browser gives "" for text that it does not take, such
+// as a decimal comma in some languages, and keeps showing it, which jsdom does not do; so these fields must be text fields that give what
+// is shown. A value that cannot be used stays, with a message on screen.
+async function checkTypedSettings(t) {
+  const page = await Page.open(t.browser, t.url);
+  // Replaces the text of a field as typing would, and leaves the field
+  const type = async (id, text) => {
+    await page.clickOn(`#${id}`);
+    await page.evaluate(id => document.getElementById(id).select(), id);
+    await page.send("Input.insertText", { text });
+    await page.press("Tab");
+    return page.evaluate(id => {
+      const el = document.getElementById(id), note = document.getElementById(el.getAttribute("aria-describedby") ?? "");
+      return { value: el.value, type: el.type, invalid: el.getAttribute("aria-invalid"), message: note?.checkVisibility() ? note.textContent : "" };
+    }, id);
+  };
+  const expect = (label, got, value, message) => {
+    if (got.type !== "text" || got.value !== value || got.message !== message || got.invalid !== (message ? "true" : null))
+      throw new Error(`${label}: ${JSON.stringify(got)}`);
+  };
+  const results = id => page.evaluate(id => document.getElementById(id).textContent.replace(/\s+/g, " "), id);
+  try {
+    await page.loadExample("SMD");
+    await page.clickOn('[data-popover="advancedSettings"]');
+    expect("a decimal comma", await type("fsnTrivial", "0,5"), "0,5", "");
+    expect("a decimal comma", await type("bayesSigmaMu", "0,5"), "0,5", "");
+    await page.clickOn("#toggleInput");
+    await page.run();
+    await page.openSections();
+    if (!/Orwin \(trivial=0\.5,/.test(await results("pubBiasStats")) || !/N\(0, 0\.5²\)/.test(await results("bayesSummary")))
+      throw new Error("0,5 was not used as 0.5");
+    await page.clickOn("#toggleInput");
+    await page.clickOn('[data-popover="advancedSettings"]');
+    expect("text", await type("fsnTrivial", "abc"), "abc", "“abc” is not a number.");
+    expect("nothing", await type("bayesSigmaMu", ""), "", "Enter a number.");
+    await page.clickOn("#toggleInput");
+    await page.run();
+    await page.openSections();
+    if (!(await results("pubBiasStats")).includes("Orwin): not calculated. Threshold: “abc” is not a number.")
+      || !(await results("bayesSummary")).includes("Prior SD of μ (σ_μ): Enter a number.")) throw new Error("the panels do not say why there are no numbers");
+  } catch (e) { await t.fail("typed-settings", e.message, page); }
+  await checkNoErrors(t, page, "console", "typed-settings");
+  await page.close();
+}
+
 // ── Parts ────────────────────────────────────────────────────────────────────
 const TYPE_CHECKS = ["effect-types", "svg-text"];
 const TYPES = Object.keys(effectProfiles);
@@ -552,6 +597,7 @@ const PARTS = [
     if (t.wants("permutation-worker")) await checkPermutationWorker(t);
   } },
   { name: "offline", checks: ["offline-build"], run: checkOfflineBuild },
+  { name: "settings", checks: ["typed-settings"], run: checkTypedSettings },
   { name: "layout", checks: ["page-scroll"], run: checkNoSidewaysScroll },
 ];
 

@@ -42,7 +42,7 @@ import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
          regressionFittedData, locationScaleData, permutationData, regressionProblem, regressionBubbleNote,
          rveData, threeLevelData, sensitivityData, forestNote, cumulativeNote, orchardNote,
-         poolingLabel, pooledK, inverseVarianceNote, withNote, arrowNote,
+         poolingLabel, pooledK, inverseVarianceNote, orwinNotCalculated, goshSampleLine, withNote, arrowNote,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge } from "./sections.js";
 
 // serializeSVG, liveSVG and collectPagedSVGs are imported from export.js.
@@ -382,11 +382,13 @@ function sectionPubBias(args) {
           fsnTrivial = 0.1, fsnDirection = "auto" } = args;
 
   const d = pubBiasData(args);
+  const orwin = args.orwinProblem ? esc(orwinNotCalculated(args.orwinProblem))
+    : `Fail-safe N (Orwin, trivial = ${fsnTrivial}, dir = ${fsnDirection}): <strong>${isFinite(args.fsn.orwin) ? Math.round(args.fsn.orwin) : "—"}</strong>`;
   const fsnProse = `
   <p style="margin-top:10px">
     Fail-safe N (Rosenthal): <strong>${isFinite(args.fsn.rosenthal) ? Math.round(args.fsn.rosenthal) : "—"}</strong>
     &nbsp;·&nbsp;
-    Fail-safe N (Orwin, trivial = ${fsnTrivial}, dir = ${fsnDirection}): <strong>${isFinite(args.fsn.orwin) ? Math.round(args.fsn.orwin) : "—"}</strong>
+    ${orwin}
   </p>
   <p>Trim &amp; Fill: <strong>${esc(d.trimFill)}</strong></p>`;
 
@@ -440,6 +442,11 @@ function sectionPUniform(puniform, m, profile, nextTable, widthCiLabel = "95% CI
 function sectionSelectionModel(sel, profile, selLabel, nextTable, ciLevel, ivMethod) {
   const d = selModelData({ sel, profile, selLabel, ciLevel, ivMethod });
   if (!d) return "";
+  if (d.problem) return `
+<section>
+  <h2>${esc(d.title)}</h2>
+  ${convWarn({ severity: "warn", text: d.problem })}
+</section>`;
   const htmlRows = d.rows.map(r => r.length < d.nCols
     ? `<tr><td>${renderRich(r[0])}</td><td colspan="${d.nCols - 1}">${renderRich(r[1])}</td></tr>`
     : `<tr>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
@@ -587,6 +594,11 @@ function sectionBayes(args) {
   const { nextTable, nextFigure, sensitivityRows, svgBayesMu, svgBayesTau } = args;
   const d = bayesData(args);
   if (!d) return "";
+  if (d.problem) return `
+<section>
+  <h2>Bayesian Meta-Analysis</h2>
+  ${convWarn({ severity: "warn", text: d.problem })}
+</section>`;
   if (!svgBayesMu && !svgBayesTau) return "";
   const bodyRows = d.rows.map(r => `<tr>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
   const table    = buildTableAPA(nextTable(), d.tableName, d.headers, bodyRows, renderRich(d.note));   // numbered first
@@ -1006,13 +1018,10 @@ function sectionGosh(goshResult, profile, xAxis, nextFigure, note) {
 </section>`;
   }
 
-  const { count, k, sampled } = goshResult;
-  const totalPossible = Math.pow(2, k) - 1;
+  const { k } = goshResult;
   const xAxisLabel = xAxis === "Q" ? "Q (Cochran's Q)" : xAxis === "n" ? "n (subset size)" : "I² (%)";
 
-  const sampleLine = sampled
-    ? `Random sample of ${count.toLocaleString()} subsets (of ${totalPossible.toLocaleString()} possible).`
-    : `All ${count.toLocaleString()} non-empty subsets enumerated exactly.`;
+  const sampleLine = goshSampleLine(goshResult);
 
   const svgEl  = document.getElementById("goshPlot");
   const svgStr = svgEl ? serializeSVG(svgEl) : "";
@@ -1149,7 +1158,7 @@ export function buildReport(args) {
   const rArgs = { ...args, nextTable, nextFigure, funnelSVG: liveSVG("funnelPlot"),
                   svgBayesMu: liveSVG("bayesMuPlot"), svgBayesTau: liveSVG("bayesTauPlot") };
 
-  const ivNote = inverseVarianceNote(args);       // "" unless the pooled result is a GLMM
+  const ivNote = inverseVarianceNote(args);       // "" if the pooled result is by inverse variance
 
   const body = [
     sectionSummary(rArgs),
@@ -1220,7 +1229,7 @@ export function buildReport(args) {
     sectionPlot("Risk-of-bias Summary", [liveSVG("robSummary")], nextFigure,
       `Risk-of-bias summary plot`,
       ``),
-    sectionLocationScale(ls, nextTable, widthCiLabel, ivNote),
+    sectionLocationScale(ls, nextTable, widthCiLabel, inverseVarianceNote(args, args.ivMethod ? undefined : "")),
     sectionRegression(reg, args, nextTable, widthCiLabel, adjRegPs, mccLabel),
     sectionPermutation(permResult, reg, nextTable),
     ...(regressionProblem(reg) ? [] : bubbleSVGs).map(({ svg, moderator }) =>

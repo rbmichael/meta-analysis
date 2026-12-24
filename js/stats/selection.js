@@ -878,7 +878,8 @@ function _veveaHedgesScaled(studies, cuts, sides, fixedOmega, ciAlpha) {
   return r;
 }
 
-function selectionInputError(cuts, omega) {
+// Why veveaHedges() cannot use these cutpoints and weights; null if it can. omega: null if the weights are estimated
+export function selectionInputError(cuts, omega) {
   if (cuts.length < 2 || cuts[cuts.length - 1] !== 1 || !cuts.every((c, j) => c > (j ? cuts[j - 1] : 0)))
     return "Cutpoints must be increasing numbers between 0 and 1, ending with 1.";
   if (omega === null) return null;

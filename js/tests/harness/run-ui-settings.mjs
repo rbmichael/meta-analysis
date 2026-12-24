@@ -191,6 +191,26 @@ if (!PART || PART === "5") {
     const texts = await reports(), label = { Q: "x-axis: Q (Cochran's Q)", n: "x-axis: n (subset size)" }[x];
     chk(`GOSH plot: horizontal axis ${x}`, $("goshPlot").innerHTML !== before && texts.every(([, t]) => t.includes(label)));
   }
+  await live("cumulative funnel: an earlier step", "cumulativeFunnelPlot", "Cumulative Funnel Plot", () => choose("cumulativeFunnelStep", "3"));
+
+  // Pages of the long plots: the screen shows one, the reports have them all. 17 studies are too many to fit all GOSH subsets in any of the limits.
+  fill("GENERIC", Array.from({ length: 24 }, (_, i) => [`S${i + 1}`, (i % 7) / 10, 0.02 + (i % 5) / 100, "", ""]));
+  await run();
+  for (const [id, plot, heading] of [["forestPageSize", "forestPlot", "Forest Plot"], ["cumulativeForestPageSize", "cumulativePlot", "Cumulative Forest Plot"],
+    ["caterpillarPageSize", "caterpillarPlot", "Caterpillar Plot"], ["blupPageSize", "blupPlot", "BLUPs"]]) {
+    const pages = async () => reportPlots(await report(), heading).length, before = [$(plot).innerHTML, await pages()];
+    choose(id, "20");
+    const after = [$(plot).innerHTML, await pages()];
+    chk(`${id} = 20: two pages in the report`, before[0] !== after[0] && before[1] === 1 && after[1] === 2, `pages ${before[1]} -> ${after[1]}`);
+  }
+  fill("GENERIC", Array.from({ length: 17 }, (_, i) => [`S${i + 1}`, (i % 7) / 10, 0.02 + (i % 5) / 100, "", ""]));
+  await run();
+  for (const [n, shown] of [["10000", "10,000"], ["100000", "100,000"]]) {
+    choose("goshMaxSubsets", n);
+    $("goshRun").click();
+    await until("GOSH", () => $("goshInfo").textContent.includes(shown));
+    chk(`goshMaxSubsets = ${n}`, (await reports()).every(([, t]) => t.includes(`Random sample of ${shown} subsets`)));
+  }
 }
 
 if (!PART || PART === "3") {
@@ -219,6 +239,19 @@ if (!PART || PART === "3") {
     $("modTags").querySelector("button").click();
   }
   $("modType").value = "linear";
+
+  // The form of a scale moderator (location-scale model)
+  const scaleFits = new Set();
+  for (const type of ["linear", "poly2"]) {
+    $("scaleModType").value = type;
+    addModerator("w", REF.bcg.ablat, "scaleMod");
+    await run();
+    const fit = screenText("regressionPanel").match(/LL = (-?\d+\.\d+)/)?.[1], texts = await reports();
+    chk(`scale moderator as ${type}`, fit && !scaleFits.has(fit) && texts.every(([, t]) => t.includes(`LL = ${fit}`)), `LL ${fit}: ${screenText("regressionPanel").slice(0, 200)}`);
+    scaleFits.add(fit);
+    $("scaleModTags").querySelector("button").click();
+  }
+  $("scaleModType").value = "linear";
 
   fillMV(REF.berkey.rows, ["x"]);
   const PD = /PD (\d\.\d{4})/, CI95 = /9\d% CI ?[zt]p PD [\d.]+ (\[[^\]]*\])/;

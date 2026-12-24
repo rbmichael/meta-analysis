@@ -31,6 +31,8 @@ export const HELP = {
            "the Multivariate table and settings, and RoB ratings — to a JSON file. " +
            "Load Session: restores a previously saved session from that JSON file. It replaces all data and settings and " +
            "removes the old results, so click Run afterwards. " +
+           "A typed setting is saved as shown, also if it cannot be used. A choice that the app does not have, or a value of the wrong kind, " +
+           "is replaced by the default, with a message. A file with a part in the wrong form is refused, and nothing on the page changes. " +
            "Sessions are also auto-saved to browser localStorage; a recovery banner " +
            "appears on next load if unsaved changes are detected.",
   },
@@ -889,8 +891,8 @@ export const HELP = {
            "Orwin's FSN: number of studies needed to bring the pooled effect below a trivial threshold " +
            "(Orwin, 1983). Set 'Orwin trivial threshold' to the smallest effect considered meaningful " +
            "(default 0.1 on the analysis scale). " +
-           "'Direction' controls the sign convention for Rosenthal's z sum: 'auto' aligns with the " +
-           "fixed-effects estimate (recommended); 'positive' or 'negative' fix the sign regardless of data. " +
+           "The threshold must be 0.001 or more; it can be typed with a decimal point or a decimal comma (1,000 is not accepted, as it could mean a thousand). " +
+           "'Direction' sets the sign of Rosenthal's sum of z-values; it does not change either number, because the sum is squared and Orwin uses the size of the effect. " +
            "Both statistics are widely criticised as too lenient; selection models and trim-and-fill are preferred.",
   },
 
@@ -1554,7 +1556,8 @@ export const HELP = {
            "Bayes Factor BF₁₀ (ratio of marginal likelihoods, H₁: μ≠0 vs H₀: μ=0) " +
            "with Jeffreys-scale interpretation; posterior density plots. " +
            "Defaults: μ₀ = 0, σ_μ = 1, σ_τ = 0.5. All three are adjustable in the " +
-           "Bayesian Meta-Analysis section of the Results tab. " +
+           "Advanced settings; σ_μ and σ_τ must be 0.01 or more. A prior that cannot be used gives no Bayesian results, " +
+           "and the panel and the reports say why. " +
            "With diffuse priors (σ_μ, σ_τ large) the posterior mean of μ " +
            "approaches the REML random-effects estimate.",
   },
@@ -1638,7 +1641,9 @@ export const HELP = {
            "This value is rarely reported in primary studies and must be assumed. " +
            "ρ = 0 treats outcomes as independent within studies (conservative); " +
            "ρ = 0.5 is the app default and is commonly used in practice. " +
-           "Sensitivity to this assumption can be checked by re-running with ρ = 0 and ρ = 0.8.",
+           "Sensitivity to this assumption can be checked by re-running with ρ = 0 and ρ = 0.8. " +
+           "ρ must be between −0.999 and 0.999, and above −1/(m − 1) if a study has m different outcomes; otherwise there are no results. " +
+           "It is not used if no study has two outcomes.",
   },
 
 };

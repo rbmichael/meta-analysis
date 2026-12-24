@@ -13,6 +13,16 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   about 4% of random datasets, mostly at the same place as metafor. The estimates have not changed.
 
 ### Fixed
+- **Settings that cannot be used were replaced without saying so:** an Orwin threshold of 0 was shown while 0.1 was used (-1: 0.001), an empty or mistyped prior mean counted as 0, an empty prior SD was set to 0.01 or 1, cutpoints that
+  are not numbers or above 1 were dropped, and an empty contrast weight counted as 0. Now the field keeps what was typed and says what is wrong, the analysis that needs it gives no numbers and says why, on screen and in both reports,
+  and the other analyses run as usual. Number settings accept a decimal comma and a real minus sign; a number such as `1,000`, which could mean a thousand or one, is refused. Sessions keep the value as typed.
+- **Priors too extreme to calculate with** (such as a prior mean of 1e200) gave a Bayesian section without numbers or with wrong ones. It now says why there are none.
+- **Multivariate model:** a within-study correlation that three or more outcomes cannot have (such as -0.6 with three), or one of 1 or more typed into the field, gave numbers. There are now none, with the reason. If no study has two
+  outcomes, the reports no longer name an assumed ρ.
+- **Mantel-Haenszel and Peto:** the meta-regression was labelled `MH` or `Peto` although it estimates τ² with DerSimonian-Laird. It is now labelled DL, and it, the influence, Baujat, Q-Q and cumulative plots and the location-scale model
+  say that they use inverse-variance pooling.
+- **A choice that the app changes** (the τ² method, the CI method or trim and fill, because another choice excludes it) is now announced below the toolbar.
+- **Session files** with a choice that the app does not have, or a value of the wrong kind, could give a blank menu, lose data without a message, or stop the loading halfway. They now get the default, with a message, or are refused before anything changes.
 - **"Optimizer did not converge" without a reason:** with REML, ML, Paule-Mandel, empirical Bayes and related τ² estimators, the warning appeared for 15 to 40% of random datasets if the effects are on a large
   scale (standard errors of about 1,000 or more, such as costs), although the results were right. The iterations now stop at a step that depends on the variances of the studies. Results change only if the typical
   variance is more than 1, and then far less than can be seen.

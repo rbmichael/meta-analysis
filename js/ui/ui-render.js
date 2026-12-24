@@ -16,7 +16,7 @@ import { adjustPvals } from "../stats/regression.js";
 import { studyWeights } from "../stats/binary.js";
 import { chiSquareCDF, normalQuantile } from "../core/utils.js";
 import { permPval, selModelData, sdScaleNote, centredNote, REG_CI_LABEL, convergenceBadge, betterSolutionNote, influenceFlags, influenceThresholds,
-  summaryData, subgroupData, poolingLabel, clusterProblem, regressionProblem, exactFitNote, looNote, noResidualNote, changesSignificance, influenceNote, regressionModelNote, regressionStudyNote, hasRegressionLrt, regressionLrtNote,
+  summaryData, subgroupData, poolingLabel, regressionMethod, clusterProblem, regressionProblem, exactFitNote, looNote, noResidualNote, changesSignificance, influenceNote, regressionModelNote, regressionStudyNote, hasRegressionLrt, regressionLrtNote,
   REG_GLMM_FITTED_NOTE, glmmTableNote, glmmLooNote, GLMM_ESTIMATOR_NOTE } from "../io/sections.js";
 import { drawPCurve, drawPUniform } from "../plots/plots.js";
 import { escapeHTML } from "../core/utils-html.js";
@@ -278,8 +278,8 @@ function _contrastBlock(colNames, detailsClass, summaryHTML, noteHTML) {
           ${colNames.map((name, i) => `
             <tr>
               <td>${escapeHTML(name)}</td>
-              <td><input type="number" class="contrast-weight" data-idx="${i}"
-                   value="0" step="any" style="width:5em"></td>
+              <td><input type="text" class="contrast-weight" data-idx="${i}" id="${detailsClass}-weight-${i}"
+                   value="0" aria-label="Weight of ${escapeHTML(name)}" style="width:5em"></td>
             </tr>`).join("")}
         </tbody>
       </table>
@@ -450,7 +450,8 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
 }
 
 // studies: all studies of the run. The texts of a GLMM regression are those of the reports, from sections.js
-export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods = [], alpha = 0.05, studies = []) {
+// note: that an MH or Peto analysis has no meta-regression of its own
+export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods = [], alpha = 0.05, studies = [], note = "") {
   const panel = document.getElementById("regressionPanel");
   const section = document.getElementById("regressionSection");
 
@@ -474,6 +475,7 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
     ? `<em>F</em>(${reg.QMdf}, ${reg.QEdf})`
     : `χ²(${reg.QMdf})`;
   const ciLabel   = REG_CI_LABEL[reg.test];
+  const shownMethod = regressionMethod(method);
 
   const QMrow = reg.p > 1
     ? ` &nbsp;·&nbsp; <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> = ${regFmtP(reg.QMp)}`
@@ -562,17 +564,17 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
   panel.innerHTML = `
     <div class="reg-header">
       <span class="reg-title">Meta-Regression${hBtn("diag.metaregression")}</span>
-      <span class="reg-meta">k = ${reg.k} &nbsp;·&nbsp; ${poolingLabel(reg, method)} &nbsp;·&nbsp; ${ciLabel}</span>
+      <span class="reg-meta">k = ${reg.k} &nbsp;·&nbsp; ${poolingLabel(reg, shownMethod)} &nbsp;·&nbsp; ${ciLabel}</span>
     </div>
     <div class="reg-het">
       τ² = ${fmt(reg.tau2)} (residual) &nbsp;·&nbsp; I² = ${fmt(reg.I2)}%
       ${reg.p > 1 ? `&nbsp;·&nbsp; R² = ${isFinite(reg.R2) ? fmt(reg.R2 * 100) + "%" : "N/A"}` : ""}
       &nbsp;·&nbsp; <em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> = ${regFmtP(reg.QEp)}
       ${QMrow}
-      <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmt(reg.AIC)} &nbsp;·&nbsp; BIC&nbsp;=&nbsp;${fmt(reg.BIC)} &nbsp;·&nbsp; LL&nbsp;=&nbsp;${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` &nbsp;·&nbsp; KH&nbsp;<em>s</em>²&nbsp;=&nbsp;${fmt(reg.s2)}` : ""}${reg.isGLMM ? "" : `&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${method}; compare ${method === "REML" ? "models with same predictors only" : "any nested models"})</span>`}</span>
+      <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmt(reg.AIC)} &nbsp;·&nbsp; BIC&nbsp;=&nbsp;${fmt(reg.BIC)} &nbsp;·&nbsp; LL&nbsp;=&nbsp;${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` &nbsp;·&nbsp; KH&nbsp;<em>s</em>²&nbsp;=&nbsp;${fmt(reg.s2)}` : ""}${reg.isGLMM ? "" : `&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${shownMethod}; compare ${method === "REML" ? "models with same predictors only" : "any nested models"})</span>`}</span>
     </div>
     <div class="reg-body">
-      ${renderConvergenceBadge(reg.convergence)}${_noteHTML(exactFitNote(reg))}${clusterRegNote}${reg.isGLMM ? studyNoteHTML : excludedWarning}${lowDfWarning}${vifWarning}
+      ${renderConvergenceBadge(reg.convergence)}${_noteHTML(note)}${_noteHTML(exactFitNote(reg))}${clusterRegNote}${reg.isGLMM ? studyNoteHTML : excludedWarning}${lowDfWarning}${vifWarning}
       <table class="reg-table">
         <thead><tr>
           <th>Term</th><th>β</th><th>SE</th><th>${statLabel}</th>

@@ -26,7 +26,7 @@ import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
          regressionFittedData, locationScaleData, permutationData, regressionProblem, regressionBubbleNote,
          rveData, threeLevelData, sensitivityData, forestNote, cumulativeNote, orchardNote,
-         pooledK, inverseVarianceNote, withNote, arrowNote,
+         pooledK, inverseVarianceNote, goshSampleLine, withNote, arrowNote,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge,
          mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData,
          mvTables, mvFitLine, mvStudyData } from "./sections.js";
@@ -405,6 +405,7 @@ function docPUniform(args, ctx) {
 function docSelectionModel(args, ctx) {
   const d = selModelData(args);
   if (!d) return [];
+  if (d.problem) return [paraText(d.title, "Heading1"), ...convWarnPara({ severity: "warn", text: d.problem })];
   const N = d.nCols;
   const normalizedRows = d.rows.map(r => {
     const padded = [...r];
@@ -504,6 +505,7 @@ function docBayes(args, ctx) {
   const { getImgs } = args;
   const d = bayesData(args);
   if (!d) return [];
+  if (d.problem) return [paraText("Bayesian Meta-Analysis", "Heading1"), ...convWarnPara({ severity: "warn", text: d.problem })];
   const muImgs  = getImgs("bayesMu");
   const tauImgs = getImgs("bayesTau");
   if (!muImgs.length && !tauImgs.length) return [];
@@ -545,7 +547,7 @@ function docThreeLevel(args, ctx) {
 }
 
 function docLocationScale(args, ctx) {
-  const d = locationScaleData(args.ls, args.ciLevel ?? "95", inverseVarianceNote(args));
+  const d = locationScaleData(args.ls, args.ciLevel ?? "95", inverseVarianceNote(args, args.ivMethod ? undefined : ""));
   if (!d) return [];
   if (d.problem) return [paraText("Location-Scale Model", "Heading1"), ...convWarnPara(d.problem)];
   const chunks = [
@@ -900,7 +902,7 @@ export async function buildDocx(args) {
                 : "Normal (z)";
   const date = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
 
-  const ivNote = inverseVarianceNote(args);       // "" unless the pooled result is a GLMM
+  const ivNote = inverseVarianceNote(args);       // "" if the pooled result is by inverse variance
 
   const bodyChunks = [
     // Title + metadata
@@ -1006,7 +1008,8 @@ export async function buildDocx(args) {
     // GOSH plot
     ...figSection("GOSH Plot", "gosh",
       `Graphical Display of Study Heterogeneity (GOSH) plot, k = ${k} studies`,
-      withNote(`Each point = one non-empty subset. x-axis: ${goshXAxis === "Q" ? "Q (Cochran's Q)" : goshXAxis === "n" ? "n (subset size)" : "I² (%)"}.`, inverseVarianceNote(args, ""))),
+      withNote(`Each point = one non-empty subset. x-axis: ${goshXAxis === "Q" ? "Q (Cochran's Q)" : goshXAxis === "n" ? "n (subset size)" : "I² (%)"}.`
+        + (gosh && !gosh.error ? ` ${goshSampleLine(gosh)}` : ""), inverseVarianceNote(args, ""))),
 
     // Risk of bias
     ...figSection("Risk-of-bias Traffic Light", "robTL", "Risk-of-bias traffic-light plot", ""),

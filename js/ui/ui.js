@@ -120,6 +120,7 @@ import { trimFill } from "../stats/trimfill.js";
 import { drawForest, drawFunnel, drawBubble, drawPartialResidualBubble, drawInfluencePlot, drawCumulativeForest, drawCumulativeFunnel, drawOrchardPlot, drawCaterpillarPlot, drawBlupPlot, drawBaujatPlot, drawLabbe, drawRoBTrafficLight, drawRoBSummary, drawGoshPlot, drawProfileLikTau2, drawBayesTauPosterior, drawBayesMuPosterior, drawQQPlot, drawRadialPlot, drawPCurve, drawPUniform, setTooltipElement } from "../plots/plots.js";
 import { goshCompute, GOSH_MAX_K } from "../stats/gosh.js";
 import { permTestSync, permPval } from "../stats/perm.js";
+import { parseNumber, readNumber, showFieldProblem, parseSelectionLists } from "./ui-settings.js";
 import { permutationDesign } from "../stats/regression.js";
 import { makeNavRenderer } from "./ui-nav.js";
 import {
@@ -150,7 +151,7 @@ function getGuide()      { return (_guideMod      ??= import(`./guide.js${_cb}` 
 function getOnboarding() { return (_onboardingMod ??= import(`./onboarding.js${_cb}`).catch(e => { _onboardingMod = null; throw e; })); }
 import { serializeSession, parseSession, missingInputCols } from "../io/session.js";
 import { saveDraft, loadDraft, clearDraft } from "../io/autosave.js";
-import { MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, noSpreadNote, rveNote, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, pubBiasIvNote,
+import { MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, noSpreadNote, rveNote, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, orwinNotCalculated, pubBiasIvNote,
          regressionProblem, regressionBubbleNote, glmmForestNote, cumulativeNote, orchardNote, arrowNote } from "../io/sections.js";
 import { downloadBlob, readTextFile, serializeCSV } from "../io/io.js";
 import { Z_95 } from "../core/constants.js";
@@ -585,6 +586,8 @@ function renderRoBDomainTags() {
   });
 }
 
+const ROB_RATINGS = ["", "Low", "Some concerns", "High", "NI"];   // "": not rated
+
 function renderRoBDataGrid() {
   const container = document.getElementById("robDataGrid");
   const btn       = document.getElementById("robGridBtn");
@@ -633,7 +636,7 @@ function renderRoBDataGrid() {
     robPlotState.domains.forEach(domain => {
       const td = row.insertCell();
       const sel = document.createElement("select");
-      ["", "Low", "Some concerns", "High", "NI"].forEach(opt => {
+      ROB_RATINGS.forEach(opt => {
         const o = document.createElement("option");
         o.value = opt;
         o.textContent = opt || "—";
@@ -806,6 +809,7 @@ function _applyModeToggle() {
   document.getElementById("modeStandard").classList.toggle("active", !isMV);
   document.getElementById("modeMultivariate").classList.toggle("active", isMV);
   document.getElementById("standardSettings").style.display  = isMV ? "none" : "";
+  document.getElementById("settingsNote").style.display      = isMV ? "none" : "";
   document.getElementById("mvStripControls").style.display   = isMV ? ""     : "none";
   document.getElementById("inputTableWrap").style.display    = isMV ? "none" : "";
   document.getElementById("addStudy").style.display          = isMV ? "none" : "";
@@ -1171,6 +1175,7 @@ document.getElementById("draftStartFresh").addEventListener("click", () => {
   syncMHOptions(document.getElementById("effectType").value);
   syncPLAvailability();
   syncSelControls();
+  readTypedSettings();
 
   // Reset table and moderators.
   commitPendingDelete();
@@ -1346,8 +1351,16 @@ document.addEventListener("click", e => {
   const section = btn.closest(".ls-contrast-section") ?? btn.closest(".contrast-section");
   if (!section) return;
   const isLs = section.classList.contains("ls-contrast-section");
-  const inputs = section.querySelectorAll(".contrast-weight");
-  const L = Array.from(inputs).map(inp => parseFloat(inp.value) || 0);
+  const inputs = [...section.querySelectorAll(".contrast-weight")];
+  const weights = inputs.map(readNumber);
+  weights.forEach((w, i) => showFieldProblem(inputs[i], w.problem));
+  const L = weights.map(w => w.value);
+  const unusable = weights.some(w => w.problem) ? "No result: see the weights marked above."
+    : L.every(v => v === 0) ? "Give at least one term a weight other than 0." : "";
+  if (unusable) {
+    section.querySelector(".contrast-result").innerHTML = `<div class="reg-note reg-warn" style="margin-top:6px">⚠ ${unusable}</div>`;
+    return;
+  }
   if (isLs) {
     if (!appState.results.ls) return;
     const regLike = { beta: appState.results.ls.beta, vcov: appState.results.ls.vcov_beta, crit: appState.results.ls.crit, dist: appState.results.ls.dist, QEdf: appState.results.ls.QEdf };   // vcov_beta includes s²
@@ -1356,6 +1369,13 @@ document.addEventListener("click", e => {
     if (!appState.results.reg) return;
     section.querySelector(".contrast-result").innerHTML = formatContrastResult(testContrast(appState.results.reg, L), appState.results.reg, appState.results.alpha);
   }
+});
+
+// A contrast result belongs to the weights it was tested with
+document.addEventListener("input", e => {
+  if (!e.target.classList?.contains("contrast-weight")) return;
+  (e.target.closest(".ls-contrast-section") ?? e.target.closest(".contrast-section")).querySelector(".contrast-result").innerHTML = "";
+  if (!readNumber(e.target).problem) showFieldProblem(e.target, "");
 });
 
 // Delegated listener for vcov CSV download button (injected into regression panel).
@@ -1413,15 +1433,19 @@ document.getElementById("tauMethod").addEventListener("change", () => {
 document.getElementById("ciMethod").addEventListener("change", () => {
   const ciSel  = document.getElementById("ciMethod");
   const tauSel = document.getElementById("tauMethod");
-  // If PL is chosen but τ² is not likelihood-based, auto-switch τ² to REML.
+  showSettingsNote([]);
+  // If PL is chosen but τ² is not likelihood-based, switch τ² to REML, and say so
   if (ciSel.value === "PL" && !["REML", "ML", "GLMM"].includes(tauSel.value)) {
+    showSettingsNote([`Profile likelihood needs ML, REML or a GLMM, so the τ² method is now REML instead of ${tauSel.value}.`]);
     tauSel.value = "REML";
+    syncMHOptions(document.getElementById("effectType").value, true);   // REML may allow what MH or Peto did not
   }
   syncPLAvailability();
   markStale();
 });
 document.getElementById("ciLevel").addEventListener("change", () => { scheduleSave(); markStale(); });
 document.getElementById("mccMethod").addEventListener("change", markStale);
+["fsnTrivial", "fsnDirection"].forEach(id => ["input", "change"].forEach(type => document.getElementById(id).addEventListener(type, markStale)));
 // ---------------- BAYESIAN PRESETS ----------------
 const BAYES_PRESETS = {
   default:   { mu0: 0,   sigmaMu: 1,    sigmaTau: 0.5  },
@@ -1430,9 +1454,7 @@ const BAYES_PRESETS = {
 };
 
 function syncBayesPreset() {
-  const mu0  = parseFloat(document.getElementById("bayesMu0").value);
-  const smu  = parseFloat(document.getElementById("bayesSigmaMu").value);
-  const stau = parseFloat(document.getElementById("bayesSigmaTau").value);
+  const [mu0, smu, stau] = ["bayesMu0", "bayesSigmaMu", "bayesSigmaTau"].map(id => parseNumber(document.getElementById(id).value).value);
   const match = Object.entries(BAYES_PRESETS).find(([, p]) =>
     p.mu0 === mu0 && p.sigmaMu === smu && p.sigmaTau === stau
   );
@@ -1445,9 +1467,7 @@ document.getElementById("bayesPreset").addEventListener("change", () => {
   document.getElementById("bayesMu0").value      = preset.mu0;
   document.getElementById("bayesSigmaMu").value  = preset.sigmaMu;
   document.getElementById("bayesSigmaTau").value = preset.sigmaTau;
-  // Clear any lingering validation warnings
-  document.getElementById("bayesSigmaMuWarn").style.display  = "none";
-  document.getElementById("bayesSigmaTauWarn").style.display = "none";
+  readTypedSettings();   // takes away the reasons shown at the fields
   markStale();
   _checkAdvancedBadge();
 });
@@ -1509,6 +1529,31 @@ document.getElementById("selSides").addEventListener("change", () => { syncSelCo
 ["selDirection", "selCuts", "selWeights"].forEach(id => document.getElementById(id).addEventListener("change", markStale));
 syncSelControls();
 
+// ---------------- TYPED SETTINGS ----------------
+// A value that cannot be used stays in its field, with the reason below it: see ui-settings.js
+const TYPED_NUMBERS = ["fsnTrivial", "bayesMu0", "bayesSigmaMu", "bayesSigmaTau", "mvRho"];
+const TYPED_SETTINGS = [...TYPED_NUMBERS, "selCuts", "selWeights"];
+
+// The typed settings as they are used, and for each field why it cannot be used ("" if it can). Also shows the reasons.
+function readTypedSettings() {
+  const el = id => document.getElementById(id);
+  const numbers = Object.fromEntries(TYPED_NUMBERS.map(id => [id, readNumber(el(id))]));
+  const lists = parseSelectionLists({ mode: el("selMode").value, preset: el("selPreset").value, weightFn: el("selWeightFn").value,
+    cutsText: el("selCuts").value, weightsText: el("selWeights").value });
+  const problems = { ...Object.fromEntries(TYPED_NUMBERS.map(id => [id, numbers[id].problem])), ...lists.problems };
+  Object.entries(problems).forEach(([id, problem]) => showFieldProblem(el(id), problem));
+  return { numbers, problems, cuts: lists.cuts, weights: lists.weights };
+}
+
+// Checked when a field is left, or when the mode changes which fields are used. While typing, a reason is only taken away.
+document.addEventListener("change", e => {
+  if ([...TYPED_SETTINGS, "selMode", "selPreset", "selWeightFn"].includes(e.target.id)) readTypedSettings();
+});
+document.addEventListener("input", e => {
+  if (TYPED_NUMBERS.includes(e.target.id) && !readNumber(e.target).problem) showFieldProblem(e.target, "");
+  if (e.target.id === "selCuts" || e.target.id === "selWeights") showFieldProblem(e.target, "");
+});
+
 // ---------------- ADVANCED SETTINGS: BADGE + RESET ----------------
 
 // Delegated listeners so the badge updates whenever any advanced control changes.
@@ -1539,6 +1584,7 @@ function resetAdvancedSettings() {
   resetControls(ADVANCED_SETTINGS);
   syncTrimFillState();
   syncSelControls();
+  readTypedSettings();
   markStale();
   _checkAdvancedBadge();
 }
@@ -1582,6 +1628,7 @@ document.getElementById("ciLevel").addEventListener("change", () => {
 
 function resetMvSettings() {
   resetControls([...MV_SETTINGS, "ciLevel"]);
+  readTypedSettings();
   markStale();
   _checkMvBadge();
   _checkAdvancedBadge();
@@ -1589,30 +1636,6 @@ function resetMvSettings() {
 
 document.getElementById("resetMv").addEventListener("click", resetMvSettings);
 
-
-// ---------------- BAYESIAN PRIOR VALIDATION ----------------
-{
-  const clampPos = (inputId, warnId, min = 0.01) => {
-    const input = document.getElementById(inputId);
-    const warn  = document.getElementById(warnId);
-    if (!input || !warn) return;
-    const validate = () => {
-      const v = parseFloat(input.value);
-      if (!isFinite(v) || v < min) {
-        input.value = min;
-        warn.textContent = `Must be ≥ ${min}`;
-        warn.style.display = "";
-        markStale();
-      } else {
-        warn.style.display = "none";
-      }
-    };
-    input.addEventListener("blur",   validate);
-    input.addEventListener("change", validate);
-  };
-  clampPos("bayesSigmaMu",  "bayesSigmaMuWarn");
-  clampPos("bayesSigmaTau", "bayesSigmaTauWarn");
-}
 
 // ---------------- RVE ρ SLIDER + WEIGHTING SELECT ----------------
 {
@@ -1693,100 +1716,88 @@ function applySession(session) {
   commitPendingDelete();
 
   // Apply settings. Those that the session lacks (older versions) get their default, not the value of the previous data.
+  // So does a choice that is not one of the choices here, and a value of the wrong kind: these are listed in `unusable`.
+  // A typed value is taken as it was typed, also if it cannot be used; the field then says why.
   resetControls([...MAIN_SETTINGS, ...ADVANCED_SETTINGS, ...MV_SETTINGS]);
   const s = settings;
-  if (s.effectType      && document.getElementById("effectType").querySelector(`option[value="${s.effectType}"]`))
-    document.getElementById("effectType").value      = s.effectType;
-  if (s.tauMethod       && document.getElementById("tauMethod").querySelector(`option[value="${s.tauMethod}"]`))
-    document.getElementById("tauMethod").value       = s.tauMethod;
-  if (s.ciMethod        && document.getElementById("ciMethod").querySelector(`option[value="${s.ciMethod}"]`))
-    document.getElementById("ciMethod").value        = s.ciMethod;
-  if (s.ciLevel         && document.getElementById("ciLevel").querySelector(`option[value="${s.ciLevel}"]`)) {
-    document.getElementById("ciLevel").value         = s.ciLevel;
-    const mvCiEl = document.getElementById("mvCiLevel");
-    if (mvCiEl) mvCiEl.value = s.ciLevel;
-  }
-  if (s.cumulativeOrder && document.getElementById("cumulativeOrder").querySelector(`option[value="${s.cumulativeOrder}"]`))
-    document.getElementById("cumulativeOrder").value = s.cumulativeOrder;
-  if (typeof s.useTrimFill   === "boolean") document.getElementById("useTrimFill").checked   = s.useTrimFill;
-  if (s.tfEstimator && document.getElementById("tfEstimator").querySelector(`option[value="${s.tfEstimator}"]`))
-    document.getElementById("tfEstimator").value = s.tfEstimator;
-  if (typeof s.useTFAdjusted === "boolean") document.getElementById("useTFAdjusted").checked = s.useTFAdjusted;
+  const unusable = [];
+  const el = id => document.getElementById(id);
+  const isText = v => typeof v === "string" || (typeof v === "number" && isFinite(v));
+  const choose = (id, value, label) => {
+    if (value === undefined) return;
+    if (isText(value) && [...el(id).options].some(o => o.value === String(value))) el(id).value = value;
+    else unusable.push(label);
+  };
+  const takeText = (id, value, label) => {
+    if (value === undefined) return;
+    if (isText(value)) el(id).value = value;
+    else unusable.push(label);
+  };
+  const check = (id, value, label) => {
+    if (value === undefined) return;
+    if (typeof value === "boolean") el(id).checked = value;
+    else unusable.push(label);
+  };
+
+  el("effectType").value = "SMD";
+  choose("effectType",      s.effectType,      "effect type");
+  choose("tauMethod",       s.tauMethod,       "τ² method");
+  choose("ciMethod",        s.ciMethod,        "CI method");
+  choose("ciLevel",         s.ciLevel,         "confidence level");
+  el("mvCiLevel").value = el("ciLevel").value;
+  choose("cumulativeOrder", s.cumulativeOrder, "cumulative order");
+  check("useTrimFill",      s.useTrimFill,     "trim and fill");
+  choose("tfEstimator",     s.tfEstimator,     "trim-and-fill estimator");
+  check("useTFAdjusted",    s.useTFAdjusted,   "adjusted estimate");
 
   // Bayesian priors
-  if (isFinite(s.bayesMu0))    { const el = document.getElementById("bayesMu0");    if (el) el.value = s.bayesMu0; }
-  if (isFinite(s.bayesSigmaMu) && s.bayesSigmaMu > 0)  { const el = document.getElementById("bayesSigmaMu");  if (el) el.value = s.bayesSigmaMu; }
-  if (isFinite(s.bayesSigmaTau) && s.bayesSigmaTau > 0) { const el = document.getElementById("bayesSigmaTau"); if (el) el.value = s.bayesSigmaTau; }
+  takeText("bayesMu0",      s.bayesMu0,      "prior mean μ₀");
+  takeText("bayesSigmaMu",  s.bayesSigmaMu,  "prior SD of μ");
+  takeText("bayesSigmaTau", s.bayesSigmaTau, "prior SD of τ");
 
-  // Vevea-Hedges selection model
-  if (s.selMode) {
-    const el = document.getElementById("selMode");
-    if (el && el.querySelector(`option[value="${s.selMode}"]`)) el.value = s.selMode;
-  }
-  if (s.selPreset) {
-    const el = document.getElementById("selPreset");
-    // Unknown names (mild1 and mild2, dropped after 1.1.2) fall back to the default
-    if (el) el.value = SELECTION_PRESETS[s.selPreset] || s.selPreset === "custom" ? s.selPreset : "moderate1";
-  }
-  if (s.selSides) {
-    const el = document.getElementById("selSides");
-    if (el && el.querySelector(`option[value="${s.selSides}"]`)) el.value = s.selSides;
-  }
-  if (s.selCuts) { const el = document.getElementById("selCuts"); if (el) el.value = s.selCuts; }
-  if (s.selWeights) { const el = document.getElementById("selWeights"); if (el) el.value = s.selWeights; }
-  if (s.selDirection) {
-    const el = document.getElementById("selDirection");
-    if (el && el.querySelector(`option[value="${s.selDirection}"]`)) el.value = s.selDirection;
-  }
-  if (s.selWeightFn) {
-    const el = document.getElementById("selWeightFn");
-    if (el && el.querySelector(`option[value="${s.selWeightFn}"]`)) el.value = s.selWeightFn;
-  }
+  // Selection model
+  choose("selMode",      s.selMode,      "selection model mode");
+  choose("selPreset",    s.selPreset,    "selection model preset");
+  choose("selSides",     s.selSides,     "selection model sides");
+  choose("selWeightFn",  s.selWeightFn,  "selection model weight function");
+  choose("selDirection", s.selDirection, "selection model direction");
+  takeText("selCuts",       s.selCuts,      "p-value cutpoints");
+  takeText("selWeights",    s.selWeights,   "selection weights");
   syncSelControls();
 
   // Display / reporting settings
-  if (s.mccMethod) {
-    const el = document.getElementById("mccMethod");
-    if (el && el.querySelector(`option[value="${s.mccMethod}"]`)) el.value = s.mccMethod;
+  choose("mccMethod",        s.mccMethod,        "multiple comparison correction");
+  choose("rveWeighting",     s.rveMode,          "RVE weighting");
+  el("rveWeighting").dispatchEvent(new Event("change"));
+  choose("threeLevelMethod", s.threeLevelMethod, "three-level estimation");
+  if (s.rveRho !== undefined) {
+    // The slider would move a value that it does not have to the nearest one it has
+    if (isText(s.rveRho)) el("rveRho").value = s.rveRho;
+    if (!isText(s.rveRho) || Number(el("rveRho").value) !== Number(s.rveRho)) {
+      el("rveRho").value = el("rveRho").defaultValue;
+      unusable.push("RVE ρ");
+    }
+    el("rveRho").dispatchEvent(new Event("input"));
   }
-  if (s.rveMode === "hier") {
-    const el = document.getElementById("rveWeighting");
-    if (el) { el.value = "hier"; el.dispatchEvent(new Event("change")); }
-  }
-  if (s.threeLevelMethod === "ML") {
-    const el = document.getElementById("threeLevelMethod");
-    if (el) el.value = "ML";
-  }
-  if (isFinite(s.rveRho) && s.rveRho >= 0 && s.rveRho < 1) {
-    const el = document.getElementById("rveRho");
-    if (el) { el.value = s.rveRho; el.dispatchEvent(new Event("input")); }
-  }
-  if (isFinite(s.fsnTrivial) && s.fsnTrivial > 0) {
-    const el = document.getElementById("fsnTrivial");
-    if (el) el.value = s.fsnTrivial;
-  }
-  if (s.fsnDirection) {
-    const el = document.getElementById("fsnDirection");
-    if (el && el.querySelector(`option[value="${s.fsnDirection}"]`)) el.value = s.fsnDirection;
-  }
+  takeText("fsnTrivial",    s.fsnTrivial,   "Orwin threshold");
+  choose("fsnDirection", s.fsnDirection, "fail-safe N direction");
 
   // Rebuild moderators (this also removes the scale moderators)
+  const addSaved = (saved, add) => saved.forEach(m => {
+    if (!m?.name || (m.type !== "continuous" && m.type !== "categorical")) { unusable.push(`moderator “${m?.name ?? ""}”`); return; }
+    const transform = m.transform || "linear";
+    const known = [...el("modType").options].some(o => o.value === transform);
+    if (!known) unusable.push(`form of moderator “${m.name}”`);
+    add(String(m.name), m.type, known ? transform : "linear");
+  });
   clearModerators();
-  savedMods.forEach(m => {
-    if (m.name && (m.type === "continuous" || m.type === "categorical"))
-      doAddModerator(m.name, m.type, m.transform || "linear");
-  });
-
-  // Rebuild scale moderators
-  savedScaleMods.forEach(m => {
-    if (m.name && (m.type === "continuous" || m.type === "categorical"))
-      doAddScaleModerator(m.name, m.type, m.transform || "linear");
-  });
+  addSaved(savedMods, doAddModerator);
+  addSaved(savedScaleMods, doAddScaleModerator);
 
   // Rebuild interaction terms (after moderators are restored)
   clearInteractions();
   savedInteractions.forEach(ix => {
-    if (ix.termA && ix.termB && ix.termA !== ix.termB) doAddInteraction(ix.termA, ix.termB);
+    if (ix?.termA && ix.termB && ix.termA !== ix.termB) doAddInteraction(ix.termA, ix.termB);
   });
   refreshInteractionUI();
 
@@ -1809,7 +1820,13 @@ function applySession(session) {
 
   // Restore risk-of-bias state
   robPlotState.domains = Array.isArray(rob.domains) ? [...rob.domains] : [];
-  robPlotState.data    = (rob.data && typeof rob.data === "object") ? rob.data : {};
+  robPlotState.data    = rob.data ?? {};
+  // A rating that the grid does not offer would show a blank menu, and still be plotted
+  Object.values(robPlotState.data).forEach(ratings => Object.keys(ratings).forEach(domain => {
+    if (ROB_RATINGS.includes(ratings[domain])) return;
+    delete ratings[domain];
+    if (!unusable.includes("risk-of-bias ratings")) unusable.push("risk-of-bias ratings");
+  }));
   renderRoBDomainTags();
   renderRoBDataGrid();
 
@@ -1821,15 +1838,11 @@ function applySession(session) {
     // Absent in old sessions — treat as true for backward compat.
     mvState.active = mv.active !== false;
     _applyModeToggle();
-    if (mv.struct && document.getElementById("mvStruct").querySelector(`option[value="${mv.struct}"]`))
-      document.getElementById("mvStruct").value = mv.struct;
-    if (mv.method && document.getElementById("mvMethod").querySelector(`option[value="${mv.method}"]`))
-      document.getElementById("mvMethod").value = mv.method;
-    if (mv.ciMethod && document.getElementById("mvCiMethod").querySelector(`option[value="${mv.ciMethod}"]`))
-      document.getElementById("mvCiMethod").value = mv.ciMethod;
-    if (mv.slopes && document.getElementById("mvSlopes").querySelector(`option[value="${mv.slopes}"]`))
-      document.getElementById("mvSlopes").value = mv.slopes;
-    if (isFinite(mv.rho)) document.getElementById("mvRho").value = mv.rho;
+    choose("mvStruct",   mv.struct,   "multivariate Ψ structure");
+    choose("mvMethod",   mv.method,   "multivariate method");
+    choose("mvCiMethod", mv.ciMethod, "multivariate CI method");
+    choose("mvSlopes",   mv.slopes,   "multivariate slopes");
+    takeText("mvRho",       mv.rho,      "within-study correlation ρ");
     if (Array.isArray(mv.moderators)) mv.moderators.forEach(n => { if (n) mvModerators.push(n); });
     renderMVModTags();
     rebuildMVTableHeaders();
@@ -1859,7 +1872,10 @@ function applySession(session) {
   syncRveVisibility();
   _checkAdvancedBadge();
   _checkMvBadge();
-  return { profile, savedStudies };
+  readTypedSettings();
+  const settingsProblem = unusable.length
+    ? `The session has values that cannot be used, so the defaults apply instead: ${unusable.join(", ")}.` : "";
+  return { profile, savedStudies, settingsProblem };
 }
 
 // ---------------- SESSION LOAD ----------------
@@ -1887,20 +1903,24 @@ async function loadSession(file) {
     return;
   }
 
-  const { profile, savedStudies } = applySession(result.session);
+  const { profile, savedStudies, settingsProblem } = applySession(result.session);
   clearResults();
   scheduleSave();
   const _sessionType = document.getElementById("effectType").value;
   syncMHOptions(_sessionType);
   { const { studies, excluded, softWarnings } = collectStudies(_sessionType); updateValidationWarnings(studies, excluded, softWarnings); }
 
-  // Warn about any effect-input columns absent from the saved data.
+  // Warn about any effect-input columns absent from the saved data, and about settings that could not be taken over.
   const missingCols = missingInputCols(profile.inputs, savedStudies);
-  if (missingCols.length > 0) {
-    warningDiv.textContent = `Warning: session is missing data for: ${missingCols.join(", ")}`;
-    warningDiv.style.display = "block";
-    return;
-  }
+  showSessionWarnings([missingCols.length > 0 ? `Warning: session is missing data for: ${missingCols.join(", ")}` : "", settingsProblem]);
+}
+
+function showSessionWarnings(warnings) {
+  const text = warnings.filter(Boolean).join(" ");
+  if (!text) return;
+  const warningDiv = document.getElementById("csvWarning");
+  warningDiv.textContent = text;
+  warningDiv.style.display = "block";
 }
 
 // ---------------- CSV EXPORT ----------------
@@ -1972,6 +1992,11 @@ function populateEffectTypeDropdowns() {
 // Profile Likelihood CI requires a likelihood-based τ² estimator (REML or ML) or the GLMM.
 // When a method-of-moments estimator is selected, disable the PL option.
 // When PL is selected, auto-switch τ² to REML.
+function showSettingsNote(notes) {
+  document.getElementById("settingsNote").textContent = notes.join(" ");
+}
+const addSettingsNote = note => showSettingsNote([document.getElementById("settingsNote").textContent, note].filter(Boolean));
+
 function syncPLAvailability() {
   const tauSel = document.getElementById("tauMethod");
   const ciSel  = document.getElementById("ciMethod");
@@ -1981,6 +2006,7 @@ function syncPLAvailability() {
   plOpt.disabled = !likelihoodBased;
   if (!likelihoodBased && ciSel.value === "PL") {
     ciSel.value = "normal";
+    addSettingsNote("Profile likelihood needs ML, REML or a GLMM, so the CI method is now Normal.");
   }
 }
 
@@ -1997,8 +2023,12 @@ function syncRveVisibility() {
   setVisible(document.getElementById("rveSettings"), hasClusters && !noClusters);
 }
 
+const METHOD_NAMES = { MH: "Mantel-Haenszel", Peto: "Peto", GLMM: "A GLMM" };
+
 // The GLMM is available for OR, IRR, PLO and IR. Its CI can be normal, t or profile likelihood, and it has no trim-and-fill.
-function syncMHOptions(type) {
+// keepNote: add to the note on changed choices instead of starting a new one
+function syncMHOptions(type, keepNote = false) {
+  if (!keepNote) showSettingsNote([]);
   const tauSel  = document.getElementById("tauMethod");
   const ciSel   = document.getElementById("ciMethod");
   const tfCheck = document.getElementById("useTrimFill");
@@ -2015,10 +2045,12 @@ function syncMHOptions(type) {
   petoOpt.disabled = !petoTypes.includes(type);
   glmmOpt.disabled = !glmmTypes.includes(type);
 
-  // If selected method is no longer valid for this type, reset to REML.
-  if (tauSel.value === "MH"   && mhOpt.disabled)   tauSel.value = "REML";
-  if (tauSel.value === "Peto" && petoOpt.disabled)  tauSel.value = "REML";
-  if (tauSel.value === "GLMM" && glmmOpt.disabled)  tauSel.value = "REML";
+  // If the selected method is not available for this type, take REML and say so.
+  const chosen = tauSel.selectedOptions[0];
+  if (["MH", "Peto", "GLMM"].includes(chosen.value) && chosen.disabled) {
+    addSettingsNote(`${METHOD_NAMES[chosen.value]} is not available for this effect type, so the τ² method is now REML.`);
+    tauSel.value = "REML";
+  }
 
   const isMHorPeto = tauSel.value === "MH" || tauSel.value === "Peto";
   const isGLMM     = tauSel.value === "GLMM";
@@ -2027,12 +2059,16 @@ function syncMHOptions(type) {
   Array.from(ciSel.options).forEach(opt => {
     opt.disabled = (isMHorPeto && opt.value !== "normal") || (isGLMM && opt.value === "KH");
   });
-  if (isMHorPeto || (isGLMM && ciSel.value === "KH")) ciSel.value = "normal";
+  if ((isMHorPeto && ciSel.value !== "normal") || (isGLMM && ciSel.value === "KH")) {
+    addSettingsNote(`${METHOD_NAMES[tauSel.value]} has no ${ciSel.selectedOptions[0].text} CI, so the CI method is now Normal.`);
+    ciSel.value = "normal";
+  }
 
   // Disable trim-and-fill for MH/Peto (incompatible weighting) and for the GLMM.
   const noTrimFill = isMHorPeto || isGLMM;
   if (tfCheck) {
     tfCheck.disabled = noTrimFill;
+    if (noTrimFill && tfCheck.checked) addSettingsNote(`Trim & Fill is not available with ${tauSel.value === "GLMM" ? "a GLMM" : METHOD_NAMES[tauSel.value]}, so it is now off.`);
     if (noTrimFill) tfCheck.checked = adjustedCheckbox.checked = false;
     syncTrimFillState();
   }
@@ -2077,7 +2113,7 @@ function init() {
     draft.mv?.rows?.some(r => r.study_id || r.outcome_id || r.yi || r.vi)
   );
   if (_draftHasData) {
-    applySession(draft);
+    showSessionWarnings([applySession(draft).settingsProblem]);
     showDraftBanner(draft._savedAt);
   } else {
     // Default effect type: SMD (scale-free, broadly applicable)
@@ -3014,6 +3050,8 @@ function _renderPooledPanel(ctx) {
 
   // ── Bayesian ─────────────────────────────────────────────────────────────────
   const elBayes = document.getElementById("bayesSection");
+  const bayesProblem = bayesResult?.error === "invalid_input" ? bayesResult.message : "";   // priors that cannot be used
+  elBayes.querySelectorAll(".plot-block").forEach(block => { block.style.display = bayesProblem ? "none" : ""; });
   if (bayesResult && !bayesResult.error) {
     bayesState.studies = studies;
     bayesState.result  = bayesResult;
@@ -3033,7 +3071,8 @@ function _renderPooledPanel(ctx) {
   } else {
     bayesState.studies = null;
     bayesState.result  = null;
-    elBayes.style.display = "none";
+    elBayes.style.display = bayesProblem ? "" : "none";
+    document.getElementById("bayesSummary").innerHTML = bayesProblem ? `<div class="reg-note reg-warn">⚠ ${escapeHTML(bayesProblem)}</div>` : "";
     const elSensSection = document.getElementById("bayesSensitivitySection");
     if (elSensSection) elSensSection.style.display = "none";
   }
@@ -3209,7 +3248,7 @@ function _renderPubBiasPanel(ctx) {
     &nbsp;&nbsp;${hBtn("bias.begg")}Begg: ${why(beggStats, noBeggTest(begg))}<br>
     &nbsp;&nbsp;${hBtn("bias.fatpet")}FAT (bias): ${why(fatStats, noBiasTest(fatpet))} &nbsp;·&nbsp; PET (effect at SE→0): ${why(petStats, noBiasTest(fatpet))}${fatpetRobustNote}<br>
     &nbsp;&nbsp;${hBtn("bias.petpeese")}${petpeese.usePeese?"<b>":""}PET-PEESE (corrected): ${why(ppStats, noBiasTest(ppSrc))}${petpeese.usePeese?"</b>":""}<br>
-    &nbsp;&nbsp;${hBtn("bias.fsn")}Fail-safe N (Rosenthal): ${isFinite(fsn.rosenthal)?Math.round(fsn.rosenthal):"NA"} &nbsp;·&nbsp; Orwin (trivial=${fsnTrivial}, dir=${fsnDirection}): ${isFinite(fsn.orwin)?Math.round(fsn.orwin):"NA"}<br>
+    &nbsp;&nbsp;${hBtn("bias.fsn")}Fail-safe N (Rosenthal): ${isFinite(fsn.rosenthal)?Math.round(fsn.rosenthal):"NA"} &nbsp;·&nbsp; ${ctx.opts.orwinProblem ? `<span class="reg-warn">⚠ ${escapeHTML(orwinNotCalculated(ctx.opts.orwinProblem))}</span>` : `Orwin (trivial=${fsnTrivial}, dir=${fsnDirection}): ${isFinite(fsn.orwin)?Math.round(fsn.orwin):"NA"}`}<br>
     &nbsp;&nbsp;${hBtn("bias.tes")}TES: ${isFinite(tes.p) ? `O = ${tes.O} | E = ${fmt(tes.E)} | <em>p</em> ${fmtPval(tes.p)} (exact, one-sided)${tes.p<0.1?" <span style='color:var(--color-warning)'>⚠ excess</span>":""}` : `NA ${tes.k<2?"(k<2)":"(not available for Mantel-Haenszel or Peto)"}`}<br>
     &nbsp;&nbsp;${hBtn("bias.waap")}WAAP-WLS: ${waapStats}<br>
     &nbsp;&nbsp;${hBtn("bias.hc")}Henmi-Copas: ${hcStats}<br>
@@ -3300,7 +3339,7 @@ function _renderForestAndBubbles(ctx) {
     influence, subgroup, method, ciMethod,
     rveResult, threeLevelResult,
     rveRho: ctx.opts.rveRho, rveMode: ctx.opts.rveMode, threeLevelMethod: ctx.opts.threeLevelMethod,
-    fsnTrivial, fsnDirection,
+    fsnTrivial, fsnDirection, orwinProblem: ctx.opts.orwinProblem,
     permResult: permState.lastResult ?? null,
     ciLevel:   document.getElementById("ciLevel")?.value   ?? "95",
     mccMethod: document.getElementById("mccMethod")?.value ?? "none",
@@ -3442,12 +3481,13 @@ function _renderGLMMNotes() {
   const args = appState.reportArgs;
   if (!args) return;
   const glmm = !!args.m?.isGLMM;
+  const iv = glmm || !!args.m?.isMH || !!args.m?.isPeto;   // the pooled result is not by inverse variance, unlike these plots
   const set = (id, text) => { const el = document.getElementById(id); el.textContent = text; el.hidden = !text; };
   set("forestNote",        glmm ? glmmForestNote(args.m, forestPlot.poolDisplay) : "");
-  set("influencePlotNote", glmm ? inverseVarianceNote(args) : "");
-  set("baujatNote",        glmm ? inverseVarianceNote(args, "") : "");
-  set("qqNote",            glmm ? inverseVarianceNote(args) : "");
-  set("cumulativeNote",    glmm ? cumulativeNote(args.cumForestOptions.order, `${args.ciLevel}% CI`, { m: args.m, results: args.cumForestOptions.results }) : "");
+  set("influencePlotNote", inverseVarianceNote(args));      // "" for a result by inverse variance
+  set("baujatNote",        inverseVarianceNote(args, ""));
+  set("qqNote",            inverseVarianceNote(args));
+  set("cumulativeNote",    iv ? cumulativeNote(args.cumForestOptions.order, `${args.ciLevel}% CI`, { m: args.m, results: args.cumForestOptions.results }) : "");
   set("orchardNote",       glmm ? orchardNote(args) : "");
   set("pUniformNote",      glmm ? arrowNote([args.m.ciLow, args.m.ciHigh]) : "");
 }
@@ -3498,12 +3538,12 @@ function _renderAllResults(ctx) {
   if (ls) {
     appState.results.reg = null;
     appState.results.ls  = ls.rankDeficient ? null : ls;
-    renderLocationScalePanel(ls, ciMethod, kExcluded, alpha, ivNote);
+    renderLocationScalePanel(ls, ciMethod, kExcluded, alpha, inverseVarianceNote(ctx, ivMethod ? undefined : ""));
   } else {
     appState.results.ls  = null;
     appState.results.reg = _withNumbers(reg);
     const _allTermMods = [...moderators, ...interactions.map(ix => ({ name: ix.name }))];
-    renderRegressionPanel(reg ?? {}, method, ciMethod, kExcluded, _allTermMods, alpha, studies);
+    renderRegressionPanel(reg ?? {}, method, ciMethod, kExcluded, _allTermMods, alpha, studies, ctx.m.isMH || ctx.m.isPeto ? ivNote : "");
   }
   document.getElementById("permSection").style.display = appState.results.reg && !appState.results.reg.isGLMM ? "" : "none";   // not for location-scale models or a GLMM
   _clearPermResults();
@@ -3562,23 +3602,17 @@ function _runStandardAnalysis() {
   const selPreset   = document.getElementById("selPreset").value;
   const selWeightFn = document.getElementById("selWeightFn").value;
   const selSides    = parseInt(document.getElementById("selSides").value, 10);
-  const rawSelCuts  = document.getElementById("selCuts").value
-    .split(",").map(s => parseFloat(s.trim())).filter(isFinite);
-  const selCuts = rawSelCuts.length >= 2 && Math.abs(rawSelCuts[rawSelCuts.length - 1] - 1) < 1e-9
-    ? rawSelCuts
-    : [...rawSelCuts.filter(c => c < 1), 1.0];
-  // Number(), not a filter: a mistyped weight must be reported, not dropped
-  const selWeights   = document.getElementById("selWeights").value.split(",").map(s => s.trim() === "" ? NaN : Number(s));
   const selDirection = document.getElementById("selDirection").value;
-
-  // Bayesian prior settings
-  const bayesMu0      = parseFloat(document.getElementById("bayesMu0")?.value)      || 0;
-  const bayesSigmaMu  = Math.max(0.01, parseFloat(document.getElementById("bayesSigmaMu")?.value)  || 1);
-  const bayesSigmaTau = Math.max(0.01, parseFloat(document.getElementById("bayesSigmaTau")?.value) || 0.5);
-
-  // Fail-safe N settings
-  const fsnTrivial   = Math.max(0.001, parseFloat(document.getElementById("fsnTrivial")?.value) || 0.1);
   const fsnDirection = document.getElementById("fsnDirection")?.value ?? "auto";
+
+  // Typed settings. A value that cannot be used is NaN, and the analysis that needs it gets the reason instead of a number
+  const typed = readTypedSettings();
+  const [fsnTrivial, bayesMu0, bayesSigmaMu, bayesSigmaTau] = ["fsnTrivial", "bayesMu0", "bayesSigmaMu", "bayesSigmaTau"].map(id => typed.numbers[id].value);
+  const { cuts: selCuts, weights: selWeights, problems } = typed;
+  const reasons = pairs => pairs.filter(([, id]) => problems[id]).map(([label, id]) => `${label}: ${problems[id]}`).join(" ");
+  const bayesProblem = reasons([["Prior mean μ₀", "bayesMu0"], ["Prior SD of μ (σ_μ)", "bayesSigmaMu"], ["Prior SD of τ (σ_τ)", "bayesSigmaTau"]]);
+  const orwinProblem = reasons([["Threshold", "fsnTrivial"]]);
+  const selProblem   = [problems.selCuts, problems.selWeights].filter(Boolean).join(" ");
 
   const opts = {
     method, ciMethod, alpha, type, useTF, tfEstimator, useTFAdjusted,
@@ -3586,6 +3620,7 @@ function _runStandardAnalysis() {
     selModeVal, selPreset, selWeightFn, selSides, selCuts, selWeights, selDirection,
     bayesMu0, bayesSigmaMu, bayesSigmaTau,
     fsnTrivial, fsnDirection,
+    selProblem, bayesProblem, orwinProblem,
   };
 
   // ── Phases 2–6: Pure computation (no DOM) ────────────────────────────

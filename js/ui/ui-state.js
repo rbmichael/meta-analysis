@@ -89,10 +89,10 @@ export function gatherSessionState(mods, scaleMods, ixs, robState) {
     useTrimFill:     document.getElementById("useTrimFill").checked,
     tfEstimator:     document.getElementById("tfEstimator").value,
     useTFAdjusted:   document.getElementById("useTFAdjusted").checked,
-    // Bayesian priors
-    bayesMu0:        parseFloat(document.getElementById("bayesMu0")?.value)     || 0,
-    bayesSigmaMu:    parseFloat(document.getElementById("bayesSigmaMu")?.value) || 1,
-    bayesSigmaTau:   parseFloat(document.getElementById("bayesSigmaTau")?.value) || 0.5,
+    // Bayesian priors. Typed settings are saved as they are shown, also if they cannot be used
+    bayesMu0:        document.getElementById("bayesMu0").value,
+    bayesSigmaMu:    document.getElementById("bayesSigmaMu").value,
+    bayesSigmaTau:   document.getElementById("bayesSigmaTau").value,
     // Vevea-Hedges selection model
     selMode:         document.getElementById("selMode")?.value      ?? "sensitivity",
     selPreset:       document.getElementById("selPreset")?.value    ?? "moderate1",
@@ -106,7 +106,7 @@ export function gatherSessionState(mods, scaleMods, ixs, robState) {
     rveRho:           readRveRho(),
     rveMode:          document.getElementById("rveWeighting")?.value ?? "corr",
     threeLevelMethod: document.getElementById("threeLevelMethod")?.value ?? "REML",
-    fsnTrivial:       parseFloat(document.getElementById("fsnTrivial")?.value) || 0.1,
+    fsnTrivial:       document.getElementById("fsnTrivial").value,
     fsnDirection:     document.getElementById("fsnDirection")?.value ?? "auto",
   };
 

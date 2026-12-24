@@ -88,11 +88,16 @@ export const NO_ESTIMATE_NOTE = "— = no estimate: too little information, or t
 // limits: of the intervals in a plot. "" if they all end
 export const arrowNote = limits => limits.some(v => Math.abs(v) === Infinity) ? "Arrow = no limit on that side." : "";
 
-// Below analyses that have no GLMM version. args: as for the reports
-// model: "" for analyses that have no τ² (Baujat and GOSH plots)
-export const inverseVarianceNote = ({ ivMethod, m }, model = ` with ${ivMethod}`) => !ivMethod ? ""
-  : `This analysis has no GLMM version. It uses inverse-variance pooling${model}, with a continuity correction where needed.`
+// Below analyses that have no GLMM, Mantel-Haenszel or Peto version. args: as for the reports
+// model: "" for analyses that have no τ² (Baujat and GOSH plots), or that say themselves how they estimate it
+export const inverseVarianceNote = ({ ivMethod, m }, model = ` with ${ivMethod ?? "DL"}`) => {
+  const pooling = m?.isMH ? "Mantel-Haenszel" : m?.isPeto ? "Peto" : ivMethod ? "GLMM" : "";
+  return !pooling ? "" : `This analysis has no ${pooling} version. It uses inverse-variance pooling${model}, with a continuity correction where needed.`
     + (m?.kLeftOut > 0 ? " Studies that the GLMM leaves out are included." : "");
+};
+
+// A meta-regression of an MH or Peto analysis estimates τ² with DL
+export const regressionMethod = method => method === "MH" || method === "Peto" ? "DL" : method;
 export const withNote = (text, note) => [text, note].filter(Boolean).join(" ");
 
 // Notes that are part of a longer text in the reports, and that the screen shows by itself
@@ -183,7 +188,8 @@ const CUMULATIVE_ORDER = {
 };
 export const cumulativeNote = (order, widthCiLabel, { m, results } = {}) => withNote(
   `Studies added ${CUMULATIVE_ORDER[order] ?? CUMULATIVE_ORDER.input}. Effect and ${widthCiLabel} shown at each cumulative step.`,
-  m?.isGLMM && ["Each step is a GLMM; a single study is shown with its own estimate and CI.",
+  (m?.isMH || m?.isPeto) ? inverseVarianceNote({ m })
+  : m?.isGLMM && ["Each step is a GLMM; a single study is shown with its own estimate and CI.",
     results?.some(r => !isFinite(r.RE)) && NO_ESTIMATE_NOTE,
     arrowNote((results ?? []).flatMap(r => [r.ciLow, r.ciHigh]))].filter(Boolean).join(" "));
 
@@ -257,6 +263,14 @@ export function summaryData(args) {
 // Publication bias
 // ---------------------------------------------------------------------------
 
+// Which subsets a GOSH plot shows. r: the result of goshCompute()
+export const goshSampleLine = ({ count, k, sampled }) => sampled
+  ? `Random sample of ${count.toLocaleString()} subsets (of ${(Math.pow(2, k) - 1).toLocaleString()} possible).`
+  : `All ${count.toLocaleString()} non-empty subsets enumerated exactly.`;
+
+// Why there is no Orwin fail-safe N. problem: of the threshold field
+export const orwinNotCalculated = problem => `Fail-safe N (Orwin): not calculated. ${problem}`;
+
 export function pubBiasData(args) {
   const { egger, begg, fatpet, petpeese, fsn, tes, waap, harbord, peters, deeks, ruecker, rueckerTau2, hc,
           profile, fsnTrivial = 0.1, fsnDirection = "auto", ciLevel = "95" } = args;
@@ -314,9 +328,10 @@ export function pubBiasData(args) {
       : null,
   ].filter(Boolean);
 
+  const orwin = isFinite(fsn?.orwin) ? Math.round(fsn.orwin) : "—";
   const fsnLine = [
     `Fail-safe N (Rosenthal): ${isFinite(fsn?.rosenthal) ? Math.round(fsn.rosenthal) : "—"}`,
-    `Fail-safe N (Orwin, trivial=${fsnTrivial}, dir=${fsnDirection}): ${isFinite(fsn?.orwin) ? Math.round(fsn.orwin) : "—"}`,
+    args.orwinProblem ? orwinNotCalculated(args.orwinProblem) : `Fail-safe N (Orwin, trivial=${fsnTrivial}, dir=${fsnDirection}): ${orwin}`,
     `Trim & Fill: ${trimFillText(args)}`,
   ].join("  ·  ");
 
@@ -428,6 +443,8 @@ const SEL_WEIGHT_FN = {
 // value spans the remaining columns.
 export function selModelData(args) {
   const { sel, profile, selLabel, ciLevel = "95" } = args;
+  // Cutpoints or weights that cannot be used (only the step function has them): the reason takes the place of the results
+  if (sel?.error === "invalid_input") return { title: "Step-Function Selection Model", problem: sel.message };
   if (!sel || sel.error) return null;
   const fn    = SEL_WEIGHT_FN[sel.weightFn];        // undefined for the step function
   const isMLE = !sel.fixed;
@@ -794,7 +811,7 @@ export function regressionData(args) {
   const problem = regressionProblem(reg);            // no numbers: only the reason
   if (problem) return { problem, studyNote: regressionStudyNote(reg) };
   if (!reg || reg.rankDeficient || !reg.colNames) return null;
-  const method = poolingLabel(reg, args.method);
+  const method = poolingLabel(reg, regressionMethod(args.method));
   const widthCiLabel = ciLevel + "% CI";
 
   const ciLabel   = REG_CI_LABEL[reg.test];
@@ -835,7 +852,7 @@ export function regressionData(args) {
   const coefNote = `β = unstandardised regression coefficient. SE = standard error. CI = confidence interval. `
     + `<em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${fmtP_APA(reg.QEp)}.`
     + (reg.p > 1 ? ` <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> ${fmtP_APA(reg.QMp)}.` : "")
-    + R2str + sentence(exactFitNote(reg)) + clusterNote + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres))
+    + R2str + (args.m?.isMH || args.m?.isPeto ? sentence(inverseVarianceNote(args)) : "") + sentence(exactFitNote(reg)) + clusterNote + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres))
     + (reg.isGLMM ? sentence(regressionModelNote(reg)) + sentence(regressionStudyNote(reg)) + sentence(clusterProblem(reg, args.studies, "regression")?.text) : "");
 
   const metaLine  = `k = ${reg.k}  ·  ${method}  ·  ${ciLabel}  ·  τ² = ${fmt(reg.tau2)}  ·  I² = ${fmt(reg.I2)}%`;
@@ -1164,6 +1181,8 @@ function _fmtBF(bf) {
 
 export function bayesData(args) {
   const { bayesResult, bayesReMean, profile, ciLevel = "95" } = args;
+  // Priors that cannot be used: the reason takes the place of the results
+  if (bayesResult?.error === "invalid_input") return { problem: bayesResult.message };
   if (!bayesResult || bayesResult.error) return null;
   const widthCrLabel = ciLevel + "% CrI";
   const muDisp   = profile.transform(bayesResult.muMean);

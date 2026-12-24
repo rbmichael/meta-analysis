@@ -22,7 +22,8 @@
 //   modSpec, scaleModSpec, interactionSpec, cumulativeOrder,
 //   selModeVal, selPreset, selWeightFn, selSides, selCuts, selDirection, selWeights,
 //   bayesMu0, bayesSigmaMu, bayesSigmaTau,
-//   fsnTrivial, fsnDirection
+//   fsnTrivial, fsnDirection,
+//   selProblem, bayesProblem, orwinProblem (optional): why a typed setting cannot be used. The analysis that needs it then gives no numbers.
 //
 // method "GLMM" (OR, IRR, PLO, IR): the pooled result, subgroups, leave-one-out, cumulative analysis and meta-regression are GLMMs. A meta-regression
 // without an estimate still has a `reg`: regressionProblem() in sections.js says why it has no numbers. Every other analysis that needs a τ² estimator
@@ -85,9 +86,10 @@ function _runCoreMeta(studies, opts) {
 }
 
 function _runBayesBatch(studies, m, opts) {
-  const { bayesMu0, bayesSigmaMu, bayesSigmaTau, alpha, isMHorPeto, isGLMM } = opts;
+  const { bayesMu0, bayesSigmaMu, bayesSigmaTau, bayesProblem, alpha, isMHorPeto, isGLMM } = opts;
   if (studies.length < 2 || isMHorPeto || isGLMM) return { bayesResult: null, reMeanRef: NaN, sensitivityRows: null };
   const reMeanRef   = isFinite(m.RE) ? m.RE : m.FE;
+  if (bayesProblem) return { bayesResult: { error: "invalid_input", message: bayesProblem }, reMeanRef, sensitivityRows: null };
   const bayesResult = bayesMeta(studies, { mu0: bayesMu0, sigma_mu: bayesSigmaMu, sigma_tau: bayesSigmaTau, alpha });
   const sensitivityRows = bayesResult.error ? null : priorSensitivity(studies, { mu0: bayesMu0, alpha });
   return { bayesResult, reMeanRef, sensitivityRows };
@@ -119,7 +121,9 @@ function _runPubBiasBatch(studies, iv, opts) {
   let selResult = null;
   if (modSpec.length === 0 && scaleModSpec.length === 0) {
     const selOpts = { sides: selSides, direction: selDirection, alpha };
-    if (selModeVal === "sensitivity") {
+    if (opts.selProblem) {
+      selResult = { error: "invalid_input", message: opts.selProblem };
+    } else if (selModeVal === "sensitivity") {
       const p = selPreset === "custom"
         ? { cuts: selCuts, sides: selSides, omega: selWeights }
         : SELECTION_PRESETS[selPreset];
@@ -311,7 +315,7 @@ export function buildReportArgs(r, settings = {}) {
     influence, subgroup, method, ciMethod,
     rveResult, threeLevelResult,
     rveRho, rveMode, threeLevelMethod,
-    fsnTrivial, fsnDirection,
+    fsnTrivial, fsnDirection, orwinProblem: opts.orwinProblem,
     permResult: null, ciLevel, mccMethod,
     useTF, tfEstimator, mAdjusted,
     sel: selResult, selLabel: selectionLabel(selModeVal, selPreset),

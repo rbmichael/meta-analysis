@@ -29,6 +29,7 @@ import { fmt } from "../core/format.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { renderWarningBlocks, msgExcluded, msgNonNumericMod, analysisChecks } from "./ui-warnings.js";
 import { cellRich, mvTables, mvBoundaryNote, mvFitLine, mvStudyData, convergenceBadge } from "../io/sections.js";
+import { readNumber, showFieldProblem } from "./ui-settings.js";
 import { PLOT_THEMES } from "../plots/plotThemes.js";
 import { resolveThemeVars, hasEmbeddedBackground, currentBgColour } from "../io/export.js";
 import { downloadBlob } from "../io/io.js";
@@ -336,7 +337,7 @@ export function gatherMVState() {
     method:     document.getElementById("mvMethod").value,
     ciMethod:   document.getElementById("mvCiMethod").value,
     slopes:     document.getElementById("mvSlopes").value,
-    rho:        parseFloat(document.getElementById("mvRho").value),
+    rho:        document.getElementById("mvRho").value,   // as shown, also if it cannot be used
     moderators: [...mvModerators],
     rows,
   };
@@ -415,6 +416,13 @@ export function commitImportMV(parsed, mvHeaders) {
 
 // ── MV analysis & rendering ───────────────────────────────────────────────────
 
+// The outcomes of each study. A second row with the same study and outcome adds none: vcalc() keeps only the first.
+function _outcomesPerStudy(rows) {
+  const outcomes = new Map();
+  rows.forEach(r => outcomes.set(r.study_id, (outcomes.get(r.study_id) ?? new Set()).add(r.outcome_id)));
+  return outcomes;
+}
+
 // Shared analysis-level checks for MV rows (outcome count, study count,
 // single-outcome studies, struct overparameterization). Called by both the
 // live validation panel and runMVAnalysis so messages stay in sync.
@@ -428,15 +436,10 @@ function _mvAnalysisChecks(rows) {
   if (studyIds.length < 3)
     errors.push("Requires ≥ 3 studies.");
 
-  const studyOutcomeCounts = {};
-  rows.forEach(r => {
-    studyOutcomeCounts[r.study_id] = (studyOutcomeCounts[r.study_id] || new Set());
-    studyOutcomeCounts[r.study_id].add(r.outcome_id);
-  });
-  const singleOutcomeStudies = Object.entries(studyOutcomeCounts)
+  const singleOutcomeStudies = [..._outcomesPerStudy(rows)]
     .filter(([, s]) => s.size === 1).map(([id]) => id);
   if (singleOutcomeStudies.length === studyIds.length)
-    warnings.push("All studies contribute only one outcome — within-study correlations cannot be estimated. Consider using Standard mode or checking that Study IDs correctly group multiple outcomes per study.");
+    warnings.push("All studies contribute only one outcome — within-study correlations cannot be estimated, and ρ is not used. Consider using Standard mode or checking that Study IDs correctly group multiple outcomes per study.");
   else if (singleOutcomeStudies.length > 0)
     warnings.push(`Studies with only one outcome (contribute no covariance): ${singleOutcomeStudies.map(escapeHTML).join(", ")}.`);
 
@@ -524,6 +527,8 @@ export function runMVAnalysis() {
   const mvChecks = _mvAnalysisChecks(rows);
   runErrors.push(...mvChecks.errors);
   runWarnings.push(...analysisChecks({ studies: rows, biasTests: false }).warnings, ...mvChecks.warnings);
+  const { rho, problem: rhoProblem } = _readRho(rows);
+  if (rhoProblem) runErrors.push(escapeHTML(`Within-study correlation ρ: ${rhoProblem}`));
 
   if (runErrors.length) {
     flush();
@@ -534,7 +539,6 @@ export function runMVAnalysis() {
   const method   = document.getElementById("mvMethod").value;
   const ciMethod = document.getElementById("mvCiMethod").value;
   const slopes   = document.getElementById("mvSlopes").value;
-  const rho      = parseFloat(document.getElementById("mvRho").value);
   const alpha    = _getCiAlpha();
   const mods     = activeModerators.map(key => ({ key, type: "continuous" }));
 
@@ -542,7 +546,7 @@ export function runMVAnalysis() {
 
   let V, res;
   try {
-    V   = vcalc(rows, { rho });
+    V   = vcalc(rows, { rho: isNaN(rho) ? 0 : rho });   // NaN: no study has two outcomes, so there is nothing to correlate
     res = mvMeta(rows, V, { struct, method, ciMethod, slopes, alpha, moderators: mods });
   } catch (e) {
     runErrors.push(`Error: ${escapeHTML(String(e))}`);
@@ -587,6 +591,23 @@ export function runMVAnalysis() {
 
   _onRunSuccess();
   return true;
+}
+
+// The assumed within-study correlation, as far as these rows use it: → { rho, problem }. rho is NaN if no study has two
+// outcomes (it is then not used) and if it cannot be used, with the reason in `problem` and at the field.
+function _readRho(rows) {
+  const most = Math.max(0, ...[..._outcomesPerStudy(rows).values()].map(s => s.size));
+  if (most < 2) return { rho: NaN, problem: "" };
+  const input = document.getElementById("mvRho");
+  let { value: rho, problem } = readNumber(input);
+  // With m outcomes that all correlate by ρ, ρ must be above −1/(m − 1)
+  if (!problem && rho <= -1 / (most - 1)) {
+    // The limit as a fraction: rounded, it could look as if ρ were above it
+    problem = `Must be greater than −1/${most - 1}: a study has ${most} outcomes, and they cannot all correlate by ${rho}.`;
+    rho = NaN;
+  }
+  showFieldProblem(input, problem);
+  return { rho, problem };
 }
 
 function _buildMVStudyTable(rows, alpha = 0.05) {

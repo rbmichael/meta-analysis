@@ -1821,7 +1821,10 @@ rule of thumb: FSN &gt; 5k + 10 suggests robustness.</p>
 <p><strong>Limitation:</strong> Widely criticised for being too lenient —
 FSN can be very large even when the evidence base is fragile. Trim-and-fill
 and selection models are generally preferred as they also adjust the point
-estimate.</p>`,
+estimate.</p>
+<p><strong>Direction:</strong> the <em>Direction</em> setting sets the sign of
+Rosenthal's sum of z-values. It does not change either number, because the sum is
+squared and Orwin's fail-safe N uses the size of the effect.</p>`,
         citations: [
           "Rosenthal, R. (1979). The file drawer problem and tolerance for null results. <em>Psychological Bulletin, 86</em>(3), 638–641.",
           "Becker, B. J. (2005). Failsafe N or file-drawer number. In H. R. Rothstein, A. J. Sutton, & M. Borenstein (Eds.), <em>Publication bias in meta-analysis</em> (pp. 111–125). Wiley.",
@@ -2095,6 +2098,10 @@ Woods (2005, Table 1): moderate and severe selection, each one- and two-sided.
 The authors call them examples that "should not be regarded as canonical" and advise
 trying several. With <em>Custom</em> you enter your own cutpoints and one weight per
 interval; the first weight must be 1.</p>
+<p><strong>Typing cutpoints and weights:</strong> separate the numbers with commas and
+write decimals with a point. A last cutpoint of 1 may be left out. A list that cannot
+be used is never shortened or corrected: the selection model then gives no results,
+and the field, the panel and the reports say why.</p>
 <p><strong>One- or two-sided:</strong> one-sided selection favours significant results
 in one direction. By default this is the direction of the unadjusted pooled estimate;
 set <em>Favoured effects</em> if you expect the opposite, for example when harmful

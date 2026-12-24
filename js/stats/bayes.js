@@ -318,6 +318,12 @@ export function bayesMeta(studies, opts = {}) {
   };
   const muCI = [quantileMu(alpha / 2), quantileMu(1 - alpha / 2)];
 
+  // With a prior far too extreme, the numbers overflow, or the posterior of μ is narrower than the steps between the numbers
+  // that the computer has around it: then nothing below would be right
+  const lost = ![muMean, muSD, ...muCI, tauMean, tauSD, ...tauCI].every(isFinite)
+    || Math.sqrt(nodes.reduce((a, n) => Math.min(a, n.V), Infinity)) < 100 * Number.EPSILON * Math.abs(muMean);
+  if (lost) return { error: "invalid_input", message: "The posterior cannot be calculated with these priors: the numbers are too extreme." };
+
   // ---- Bayes factor BF₁₀ (H₁: μ ~ prior vs H₀: μ = 0) ----
   // p(y | H₁) / p(y | H₀), with the same prior for τ. Equal to the Savage-Dickey ratio (prior over
   // posterior density at μ = 0), but also accurate when the posterior density at 0 is tiny.

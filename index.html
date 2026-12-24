@@ -285,11 +285,13 @@
                 </select>
               </label>
             </div>
+            <p class="settings-hint">Applies to the per-moderator tests of a meta-regression with two or more moderators.</p>
           </div>
 
           <!-- Trim & Fill -->
           <div class="settings-section">
             <span class="settings-group-label">Trim &amp; Fill<button class="help-btn" data-help="bias.trimfill" title="Help">?</button></span>
+            <p class="settings-hint">Not available with Mantel-Haenszel, Peto or a GLMM.</p>
             <div class="settings-section-controls">
               <label class="inline">
                 <input type="checkbox" id="useTrimFill">
@@ -314,21 +316,23 @@
             <span class="settings-group-label">Fail-safe N<button class="help-btn" data-help="bias.fsn" title="Help">?</button></span>
             <div class="settings-section-controls">
               <label class="inline">Orwin trivial threshold:
-                <input type="number" id="fsnTrivial" value="0.1" min="0.001" step="0.01" style="width:5em" title="Orwin trivial threshold (|effect| to drive effect below)">
+                <input type="text" inputmode="decimal" id="fsnTrivial" value="0.1" data-min="0.001" style="width:5em" title="Orwin trivial threshold (|effect| to drive effect below)">
               </label>
               <label class="inline">Direction:
-                <select id="fsnDirection" title="Sign convention for Rosenthal's z sum">
+                <select id="fsnDirection" title="Sign of Rosenthal's sum of z-values; it does not change either number">
                   <option value="auto" selected>Auto</option>
                   <option value="positive">Positive</option>
                   <option value="negative">Negative</option>
                 </select>
               </label>
             </div>
+            <p class="settings-hint">Direction does not change either number: Rosenthal's sum is squared, and Orwin uses the size of the effect.</p>
           </div>
 
           <!-- Selection model -->
           <div class="settings-section">
             <span class="settings-group-label">Selection model<button class="help-btn" data-help="sel.model" title="Help">?</button></span>
+            <p class="settings-hint">Not fitted when there are moderators.</p>
             <div class="settings-section-controls">
               <label class="inline">Mode:
                 <select id="selMode">
@@ -379,6 +383,7 @@
           <!-- Bayesian priors -->
           <div class="settings-section">
             <span class="settings-group-label">Bayesian priors<button class="help-btn" data-help="bayes.model" title="Help">?</button></span>
+            <p class="settings-hint">There is no Bayesian analysis with Mantel-Haenszel, Peto or a GLMM.</p>
             <div class="settings-section-controls">
               <label class="inline">Preset:
                 <select id="bayesPreset">
@@ -389,15 +394,13 @@
                 </select>
               </label>
               <label class="inline">μ prior mean (μ₀):
-                <input type="number" id="bayesMu0" value="0" step="0.1">
+                <input type="text" id="bayesMu0" value="0" style="width:5em">
               </label>
               <label class="inline">μ prior SD (σ_μ):
-                <input type="number" id="bayesSigmaMu" value="1" min="0.01" step="0.1">
-                <span id="bayesSigmaMuWarn" class="prior-warn" style="display:none" role="alert"></span>
+                <input type="text" inputmode="decimal" id="bayesSigmaMu" value="1" data-min="0.01" style="width:5em">
               </label>
               <label class="inline">τ prior scale (σ_τ):
-                <input type="number" id="bayesSigmaTau" value="0.5" min="0.01" step="0.05">
-                <span id="bayesSigmaTauWarn" class="prior-warn" style="display:none" role="alert"></span>
+                <input type="text" inputmode="decimal" id="bayesSigmaTau" value="0.5" data-min="0.01" style="width:5em">
               </label>
             </div>
           </div>
@@ -467,11 +470,12 @@
               <option value="common">Common</option>
             </select>
           </label>
+          <p class="settings-hint settings-hint--row">Slopes are used only with moderators.</p>
         </div>
         <div class="settings-row">
           <label>
             <span>Within-study correlation ρ<button class="help-btn" data-help="mv.rho" title="Help">?</button></span>
-            <input type="number" id="mvRho" value="0.5" min="-0.999" max="0.999" step="0.05" style="width:70px">
+            <input type="text" id="mvRho" value="0.5" data-min="-0.999" data-max="0.999" style="width:70px;min-width:0">
           </label>
         </div>
         <div class="settings-footer">
@@ -514,6 +518,7 @@
           <button id="loadSession">Load Session</button><button class="help-btn" data-help="input.session" title="Help">?</button>
         </div>
       </div>
+      <p id="settingsNote" class="settings-note" role="status"></p>
       <div id="runProgress" role="progressbar" aria-label="Running analysis" aria-live="polite" hidden><div id="runProgressBar"></div></div>
 
       <!-- Data table -->

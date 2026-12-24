@@ -367,10 +367,27 @@
   margin-top: -6px;
 }
 
-.prior-warn {
-  margin-left: 4px;
+/* A typed setting that cannot be used: the reason, on a line of its own below the field */
+.field-problem {
+  flex-basis: 100%;
+  display: block;
   font-size: var(--font-size-sm);
-  color: var(--color-error, #c0392b);
+  color: var(--color-error);
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--color-error);
+}
+
+/* A choice that the app changed because of another one */
+.settings-note {
+  margin: 4px 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-warning);
+}
+
+.settings-note:empty {
+  margin: 0;
 }
 
 /* Disabled trim-fill labels */
