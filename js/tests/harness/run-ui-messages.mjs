@@ -120,7 +120,8 @@ const CASES = [                             // type, cells, what is said of the 
   ["SMCC", ["10", "2", "8", "2", "30", "1"], "r = 1 with sd_pre equal to sd_post means that every subject changed by the same amount, so there is no SD to standardize with."],
   ["SMCC", ["10", "2", "8", "3", "30", "1"], ""],                       // metafor: yi -1.9477, vi 0.0966
   ["SMCC", ["10", "2", "8", "2", "30", "-1"], ""],                      // metafor: yi -0.4869, vi 0.0373
-  ["RTET", ["1", "30", "10000", "1"], "the tetrachoric correlation of this table cannot be calculated: it is too close to −1 or 1, or the counts are too extreme."],
+  ["RTET", ["1", "30", "10000", "1"], ""],                              // metafor: yi -0.99965
+  ["RTET", ["1000000000", "1", "1", "1000000000"], "the tetrachoric correlation of this table cannot be calculated: it is too close to −1 or 1, or the counts are too extreme."],
   ["RTET", ["45", "5", "10", "40"], ""],
   ["PHI", ["0", "0", "5", "5"], "a + b must be above 0."],
   ["OR", ["0", "0", "0", "0"], "a, b, c and d are all 0."],

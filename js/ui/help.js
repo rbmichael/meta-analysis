@@ -451,12 +451,12 @@ export const HELP = {
     body:  "Estimates the latent Pearson correlation between two underlying continuous, " +
            "bivariate-normal variables from their dichotomisation in a 2×2 table (Pearson 1900). " +
            "Algorithm: thresholds h = Φ⁻¹((a+b)/N) and k = Φ⁻¹((a+c)/N) are computed from " +
-           "the marginal proportions; the tetrachoric ρ is then found by bisecting the bivariate " +
-           "normal CDF Φ₂(h, k; ρ) = a/N. " +
+           "the marginal proportions; the tetrachoric ρ is then the value for which the bivariate " +
+           "normal CDF Φ₂(h, k; ρ) equals a/N. " +
            "Variance: delta method for the maximum-likelihood estimate with estimated thresholds " +
            "(Brown & Benedetti 1977), as in metafor escalc('RTET'). " +
            "A zero cell triggers a +0.5 continuity correction to all cells before estimation. " +
-           "Key properties: |ρ_tet| ≥ |φ| for the same table; ρ_tet = φ only when marginals are 50/50. " +
+           "Key properties: |ρ_tet| ≥ |φ| for the same table; with 50/50 marginals ρ_tet = sin(πφ/2), so φ = 0.6 goes with ρ_tet = 0.81. " +
            "Appropriate when the binary outcomes reflect an underlying continuous normal construct. " +
            "Contrast with PHI (distribution-free) and COR/ZCOR (continuous r input). " +
            "Same inputs as OR/RR/PHI: a, b, c, d ≥ 0 with all four marginal totals > 0.",

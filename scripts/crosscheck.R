@@ -8,12 +8,12 @@
 # (zero cells, tiny n, extreme r), so an error that a chosen example hides shows up.
 #
 # RULE: every value here must come from metafor, or from another independent source: bayesmeta for the
-# Bayesian analysis, genodds for the generalised odds ratio, puniform for p-uniform, scripts/pcurve.R for p-curve, and R's own lm() with the
+# Bayesian analysis, genodds for the generalised odds ratio, puniform for p-uniform, scripts/pcurve.R for p-curve, scripts/tetrachoric_exact.R for extreme tetrachoric correlations, and R's own lm() with the
 # regression described in the paper for Peters, Deeks, PET-PEESE and WAAP. Never copy a formula from
 # the app: a copy agrees with the app even when both are wrong.
 # =============================================================================
 suppressWarnings(suppressPackageStartupMessages({ library(metafor); library(metadat); library(jsonlite) }))
-source("scripts/pcurve.R"); source("scripts/puniform_tight.R"); source("scripts/gor_genodds.R")
+source("scripts/pcurve.R"); source("scripts/puniform_tight.R"); source("scripts/gor_genodds.R"); source("scripts/tetrachoric_exact.R")
 set.seed(20261223)
 num  <- function(x) if (length(x) == 0 || !is.finite(x[1])) NA else as.numeric(x[1])
 quiet <- function(expr) suppressWarnings(suppressMessages(expr))
@@ -325,10 +325,23 @@ for (level in c(90, 99)) {
     lo = num(s[[type]]$ci.lb), hi = num(s[[type]]$ci.ub), se = num(s[[type]]$se))
 }
 
+# ---- 8. Tetrachoric correlations over the whole range, to -1 and 1 (no random data) ----
+# metafor's values, and the exact root with its variance: see tetrachoric_exact.R.
+tet <- as.data.frame(matrix(c(
+  100, 1, 1, 100,        100, 1, 2, 97,         90, 10, 1, 99,         500, 3, 4, 480,        45, 5, 10, 40,
+  1, 30, 10000, 1,       1, 100, 100, 1,        1000, 1, 1, 1000,      30, 1, 40, 30,         2, 400, 1, 3,
+  5000, 1, 60, 5000,     2, 1, 1, 5,            1, 1, 1, 1,            1, 1, 1, 1e6,          1e6, 1, 1, 1e6,
+  1e6, 3, 9e5, 40,       2e5, 7e5, 12, 9e5,     999000, 900, 90, 10,   1, 1e6, 1e6, 1e6,      1e5, 40, 7, 1e6,
+  20, 10, 10, 5,         37, 41, 52, 48,        3, 60, 45, 8,          300, 2, 30, 4,         12, 1, 700, 900,
+  150, 9, 11, 170,       8000, 90, 70, 9000,    6, 2500, 2300, 15,     1, 7, 30, 2000,        60000, 3e5, 2e5, 4e5),
+  ncol = 4, byrow = TRUE, dimnames = list(NULL, c("a", "b", "c", "d"))))
+e <- quiet(escalc("RTET", ai = a, bi = b, ci = c, di = d, data = tet))
+tet <- data.frame(tet, metaforYi = as.numeric(e$yi), metaforVi = as.numeric(e$vi), t(mapply(tet_exact, tet$a, tet$b, tet$c, tet$d)))
+
 out <- file.path("js", "tests", "crosscheck_reference.json")
 write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), metadat = as.character(packageVersion("metadat")),
                             R = paste(R.version$major, R.version$minor, sep = ".")),
-                effects = effects, smdExact = exact, pool = pool, reg = reg, published = pub, other = other, selmodel = cont, more = more),
+                effects = effects, smdExact = exact, pool = pool, reg = reg, published = pub, other = other, selmodel = cont, more = more, tetrachoric = tet),
            out, digits = base::I(13), na = "null", auto_unbox = TRUE, dataframe = "columns")
 cat(length(unique(sapply(effects, `[[`, "type"))), "effect types,", length(pool), "pooling,", length(other), "other and", length(reg), "regression datasets,", length(cont), "continuous selection models,", length(more), "other models,",
     length(pub), "analyses of", length(unique(sapply(pub, `[[`, "name"))), "published datasets\n")

@@ -922,12 +922,17 @@ Let N = a+b+c+d, p_row = (a+b)/N, p_col = (a+c)/N, p11 = a/N.
 Convert marginal proportions to normal quantiles:
 h = Φ⁻¹(p_row),  k = Φ⁻¹(p_col)
 
-**Step 2 — Bisect for ρ**
+**Step 2 — Solve for ρ**
 
 Find ρ ∈ (−1, 1) such that:  Φ₂(h, k; ρ) = p11
 
-where Φ₂(h,k;ρ) is the standard bivariate normal CDF evaluated by 20-point
-Gauss-Legendre quadrature (64 bisection iterations; converges to ~1e-19).
+where Φ₂(h,k;ρ) is the standard bivariate normal CDF. Rows and columns are first exchanged so that ρ ≥ 0 and b ≤ c. The equation is
+then the same as P(X < h, Y > k) = b/N, which is Pearson's integral from ρ to 1. With t = cos θ:
+
+    P(X < h, Y > k) = (1/2π) ∫₀^arccos ρ exp(−(k−h)²/(2 sin²θ) − hk/(1 + cos θ)) dθ
+
+The integrand is evaluated with 20-point Gauss-Legendre on pieces that become shorter towards θ = 0, and the root is found for the angle
+arccos ρ. Φ and Φ⁻¹ are to about 1e-15 here. Every table with counts above 0 has one solution.
 
 **Step 3 — Delta-method variance**
 
@@ -941,10 +946,45 @@ This is the variance of the maximum-likelihood estimate with estimated threshold
 **Bug fixed 2026-12-23.** The app used √(p₁₁p₁₂p₂₁p₂₂) / (N·φ₂²), which is not the delta-method variance
 and was up to 2.1 times too large. The formula used before 2026-05-25 was also wrong.
 
----------|-------:|-------:|-------:|-------:|---------:|---------:|
+**Bug fixed 2026-12-25: |ρ| close to 1.** Φ₂ came from 20 points on [0, ρ], which miss the peak of the density near ±1, and from an
+approximation of Φ with an error of 1.5e-7. The equations have not changed. The exact root and the variance come from
+`scripts/tetrachoric_exact.R` (another integral; the variance from numerical derivatives of the root, without a formula):
+
+| a, b, c, d | ρ before | ρ now = exact | ρ metafor | vi before | vi now = exact | vi metafor |
+|---|---:|---:|---:|---:|---:|---:|
+| 100, 1, 1, 100 | .999952 | .999516282 | .999516259 | 4.6e-8 | 4.633e-7 | 2.855e-6 |
+| 100, 1, 2, 97 | .999222 | .998968991 | .998969409 | 1.126e-6 | 1.465e-6 | 2.349e-5 |
+| 90, 10, 1, 99 | .992140 | .992148341 | .992148728 | 3.388e-5 | 3.386e-5 | 3.204e-5 |
+| 500, 3, 4, 480 | left out | .999754867 | .999755301 | left out | 3.438e-8 | 5.655e-7 |
+| 45, 5, 10, 40 | .898146 | .898145659 | .898147649 | 2.4022e-3 | 2.4022e-3 | 2.4015e-3 |
+
+In 2026 random tables (N = 10 to 1e6, |ρ| up to .9999) the app is within 2e-12 of the exact ρ and within 5e-9 of the exact variance
+(relative). Before, ρ was off by more than 0.1 SE in 78 of them, the variance by more than 10% in 60, and 34 were left out.
+
+**metafor differs near ±1.** Its ρ comes from an optimiser and was within 4e-5 of the exact root up to |ρ| = .999. Above that it can be
+wrong (1.0565 for 343, 1, 3, 431, where the exact ρ is .999889), because its likelihood is cut off. Its
+variance comes from second differences with a step of 0.001 in ρ, which is too large if 1 − |ρ| is not much larger than that. In the same random tables:
+
+| \|ρ\| | metafor's vi / exact vi |
+|---|---|
+| below .9 | .9995 to 1.0005 |
+| .9 to .97 | .996 to 1.0002 |
+| .97 to .99 | .97 to .999 |
+| .99 to .999 | .18 to 1.6, sometimes missing |
+| .999 to .9999 | 1.8 to 35, sometimes missing |
+
+With steps of 2% of 1 − |ρ|, metafor's own likelihood gives the app's variance: 4.628e-7 for the first table, 3.434e-8 for the fourth.
+
+**Limits.** A variance below 1e-8 is raised to 1e-8 (`MIN_VAR`), as for every effect type. That happens here if 2(1 − |ρ|)/√(b + c) is below about 1e-4
+(for ρ > 0 and equal margins), such as 1e6, 1, 1, 1e6. A table is refused only if the nearest number to ρ is ±1, such as 1e9, 1, 1, 1e9.
+
+The four studies of the benchmark:
+
+| Label   | p_row  | p_col  |      h |      k |      rho |       vi |
+|---------|-------:|-------:|-------:|-------:|---------:|---------:|
 | Study 1 | 0.5000 | 0.5000 |  0.000 |  0.000 | 0.809018 | 0.005455 |
 | Study 2 | 0.4500 | 0.4200 | -0.126 | -0.202 | 0.654514 | 0.011386 |
-| Study 3 | 0.4125 | 0.4250 | -0.221 | -0.189 | 0.776535 | 0.008517 |
+| Study 3 | 0.4125 | 0.4250 | -0.221 | -0.189 | 0.776541 | 0.008517 |
 | Study 4 | 0.4700 | 0.4600 | -0.075 | -0.100 | 0.748453 | 0.007741 |
 
 Pooled (DL): FE=RE=0.760, τ²=0.000, I²=0.0%
@@ -3159,7 +3199,7 @@ writes `js/tests/crosscheck_reference.json`. `js/tests/harness/run-crosscheck.mj
 - **UCOR:** metafor's ₂F₁ (package gsl) is off by up to about 5e-4 of yi when r is near 0. For r = −0.04,
   n = 12, direct integration gives −0.0425673, as the app does; metafor gives −0.0425900.
 - **RTET:** metafor fits it numerically, so agreement is to about 2e-4. With a zero cell the app adds 0.5;
-  metafor does not.
+  metafor does not. Near ±1 metafor's variance is wrong: 30 tables up to there are compared with the exact root; see "Tetrachoric correlation algorithm".
 - **GENQ, SQGENQ, GENQM:** metafor also pools with the custom weights; the app pools with 1/(vᵢ+τ²).
 - **TES:** χ² agrees to 1e-4 only, because metafor cuts its integral over the true effects at ±5τ. The exact p is
   compared up to 15 studies, beyond that metafor is too slow.

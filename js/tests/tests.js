@@ -2380,7 +2380,7 @@ export function runTests() {
   //   4. Transpose symmetry: (a,b,c,d) → (a,c,b,d) preserves ρ_tet
   //   5. Zero cell → finite ρ_tet (continuity correction applied, w > 0)
   //   6. Zero marginal → NaN/w=0
-  //   7. normalQuantile / bivariateNormalCDF utility spot-checks
+  //   7. normalQuantile / bivariateNormalCDF utility spot-checks; 7b. correlations close to ±1
   //   8. transformEffect identity
   //   9. Pooled meta() structural checks (k=3)
   // ================================================================
@@ -2393,9 +2393,7 @@ export function runTests() {
   // Φ₂(0,0;ρ) = 0.25 + arcsin(ρ)/(2π)  [known closed form at origin]
   // p11 = 0.4  →  arcsin(ρ) = 0.3π  →  ρ = sin(0.3π)
   // bvd(0,0;ρ) = 1/(2π·√(1−ρ²)) = 1/(2π·cos(0.3π))
-  // vi = √(p₁₁·p₁₂·p₂₁·p₂₂) · (2π·cos(0.3π))² / N
-  //    = √(0.4·0.1·0.1·0.4) · (2π·cos(0.3π))² / 100
-  //    = 0.04 · (2π·cos(0.3π))² / 100  [cell-product formula, matches metafor]
+  // With q = 2b/N = 0.2: ρ = cos(πq), so vi = (π·sin(πq))² · q(1−q) / N
   console.log("--- RTET 1. Analytical spot-check ---");
   {
     const s        = compute({ a: 40, b: 10, c: 10, d: 40 }, "RTET");
@@ -2471,6 +2469,33 @@ export function runTests() {
     rtetChk("Φ₂(0,0;0.5) = ¼+arcsin(0.5)/(2π)", bivariateNormalCDF(0, 0, 0.5), expected_cdf, 1e-6);
     // Independence: Φ₂(h,k;0) = Φ(h)·Φ(k)  [Φ(1) ≈ 0.8413]
     rtetChkTrue("Φ₂(1,1;0) ≈ Φ(1)²", Math.abs(bivariateNormalCDF(1, 1, 0) - 0.8413**2) < 0.001);
+  }
+
+  // --- RTET 7b: correlations close to ±1 ---
+  // Values from R: the exact root and its numerical derivatives (scripts/tetrachoric_exact.R), and mvtnorm::pmvnorm() for Φ₂.
+  console.log("--- RTET 7b. Correlations close to ±1 ---");
+  {
+    const relative = (label, got, want) => rtetChk(`${label}, relative to R`, got / want, 1, 1e-6);
+    for (const [a, b, c, d, rho, vi] of [
+      [100, 1, 1, 100,   0.999516282292, 4.6325761e-7],
+      [100, 1, 2, 97,    0.998968990869, 1.4648151e-6],
+      [90, 10, 1, 99,    0.992148341031, 3.3861916e-5],
+      [500, 3, 4, 480,   0.999754866732, 3.4379054e-8],
+      [45, 5, 10, 40,    0.898145658540, 0.0024022267],
+      [1, 30, 10000, 1, -0.999646310626, 2.4872496e-7],
+    ]) {
+      const s = compute({ a, b, c, d }, "RTET");
+      rtetChk(`ρ_tet(${a},${b},${c},${d})`, s.yi, rho, 1e-11);
+      relative(`vi(${a},${b},${c},${d})`, s.vi, vi);
+    }
+    for (const [h, k, rho, p] of [
+      [0, 0, 0.999, 0.492881781296880], [1, 1.001, 0.99999, 0.841023438460664], [-0.4, -0.401, 1 - 1e-9, 0.344210061954941], [0.5, -0.2, 0.98, 0.420735656435817],
+      [0.4, -0.399, -0.99999, 0.000857704434047], [-1.2, 1.3, -0.9995, 0.018270415437754], [1, 1, 0.95, 0.810819512969196],
+    ]) rtetChk(`Φ₂(${h},${k};${rho})`, bivariateNormalCDF(h, k, rho), p, 1e-12);
+    const million = compute({ a: 1e6, b: 1, c: 1, d: 1e6 }, "RTET");                    // R: ρ = 1 − 4.9e-12, vi = 4.9e-23
+    rtetChk("ρ_tet(1e6,1,1,1e6)", million.yi, 0.999999999995, 1e-12);
+    rtetChkTrue("  and its vi is raised to MIN_VAR", million.vi === 1e-8);
+    rtetChkTrue("ρ_tet(1e9,1,1,1e9) is 1 in double precision: refused", compute({ a: 1e9, b: 1, c: 1, d: 1e9 }, "RTET").w === 0);
   }
 
   // --- RTET 8: transformEffect identity ---

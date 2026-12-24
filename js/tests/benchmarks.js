@@ -1970,11 +1970,9 @@ export const BENCHMARKS = [
   // RTET — Synthetic tetrachoric correlation dataset (DL)
   // 4 studies with 2×2 contingency tables; all show positive latent
   // correlation between the two binary traits.
-  // yi = rho_tet: bisect Φ₂(h,k;ρ) = a/N over 64 iterations.
+  // yi = rho_tet: the ρ with Φ₂(h,k;ρ) = a/N
   //   h = Φ⁻¹(p_row),  k = Φ⁻¹(p_col),  p11 = a/N
-  // vi = √(p₁₁·p₁₂·p₂₁·p₂₂) / (N·φ₂(h,k;ρ)²)
-  //   (Pearson 1913 / Brown & Benedetti 1977 / metafor convention)
-  //   φ₂ = bivariate normal density at (h,k;ρ)  (delta method)
+  // vi: delta method with estimated thresholds (Brown & Benedetti 1977), see tetrachoricFromCounts()
   // Spot-check: rho(40,10,10,40) = sin(0.3π) ≈ 0.8090 exactly.
   // ----------------------------------------------------------------
   {
@@ -1989,15 +1987,14 @@ export const BENCHMARKS = [
       { label: "Study 4", a: 35, b: 12, c: 11, d: 42 }
     ],
     expected: {
-      // yi = rho_tet per study, verified by bisection + analytic spot-check
-      // vi from cell-product formula matching metafor escalc("RTET")
+      // yi = rho_tet per study
       yi:   [0.809018, 0.654514, 0.776535, 0.748453],
       FE:    0.76033,
       RE:    0.76033,
       tau2:  0.000,
       I2:    0.0
     },
-    citation: "Synthetic dataset. R-verified (metafor 4.8-0, generate.R block 34). vi uses cell-product formula √(p₁₁p₁₂p₂₁p₂₂)/(N·φ₂²) matching metafor escalc('RTET'). τ²=0 reflects consistent latent correlation."
+    citation: "Synthetic dataset. R-verified (metafor 4.8-0, generate.R block 34). τ²=0 reflects consistent latent correlation."
   },
 
   // ----------------------------------------------------------------

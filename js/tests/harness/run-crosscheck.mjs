@@ -11,7 +11,8 @@
 // Known differences:
 //   UCOR   looser tolerance: metafor's ₂F₁ (package gsl) is off by up to about 5e-4 of yi
 //          when r is near 0. Direct integration agrees with the app.
-//   RTET   looser tolerance: metafor fits this numerically
+//   RTET   looser tolerance: metafor fits this numerically. Its variance is wrong near ρ = ±1 (see scripts/tetrachoric_exact.R),
+//          so "RTET up to ±1" compares with the exact root, and with metafor's variance only up to |ρ| = 0.9
 //   SMD1   metafor (SMN) has 2n in the variance where the app has 2(n - 1), as in Hedges (1981)
 //   GENQ*  only τ² is compared; metafor also pools with the custom weights
 //   Fixed weights (selection model)  est and se are compared in units of the SE, tolerance 0.002:
@@ -27,6 +28,7 @@ import { pathToFileURL } from "node:url";
 import vm from "node:vm";
 import { effectProfiles } from "../../core/profiles.js";
 import { chiSquareQuantile } from "../../core/utils.js";
+import { MIN_VAR } from "../../core/constants.js";
 import { meta, metaMH, metaPeto, rvePooled, meta3level, eggerTest, beggTest, tesTest, influenceDiagnostics, pUniform, pCurve, veveaHedges, SELECTION_PRESETS,
   continuousNLL, halfNormalSelModel, negexpSelModel, powerSelModel, betaSelModel } from "../../stats/analysis.js";
 import { metaRegression, permutationDesign } from "../../stats/regression.js";
@@ -83,6 +85,14 @@ export function runCrosscheck(log = console.log) {
       chk(`vi ${JSON.stringify(row)}`, o.vi, vi, TOL[e.type] ?? 1e-6, vi);
     });
   });
+  group("RTET up to ±1, against the exact root", chk => ref.tetrachoric.a.forEach((_, i) => {
+    const { metaforYi, metaforVi, rho, vi, ...table } = at(ref.tetrachoric, i), o = effectProfiles.RTET.compute(table), where = JSON.stringify(table);
+    chk(`valid ${where}`, Number(effectProfiles.RTET.validate(table).valid), 1);
+    chk(`yi ${where}`, o.yi, rho, 1e-11, 1);
+    chk(`vi ${where}`, o.vi, Math.max(vi, MIN_VAR), 1e-7, Math.max(vi, MIN_VAR));       // the app uses no variance below MIN_VAR
+    if (Math.abs(rho) < 0.9999) chk(`yi, metafor's optimiser ${where}`, o.yi, metaforYi, 1e-4, 1);        // metafor's limit is 0.9999
+    if (Math.abs(rho) < 0.9) chk(`vi, metafor's optimiser ${where}`, o.vi, metaforVi, 1e-3, metaforVi);
+  }));
   // Mean of the app's variance over all samples, relative to the exact variance. The limits are those in the guide and in
   // docs/benchmark-data.md: it is always slightly too small.
   group("SMD1 against the exact variance", chk => ref.smdExact.n.forEach((n, i) => {

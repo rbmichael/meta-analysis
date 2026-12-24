@@ -656,11 +656,11 @@ RBIS additionally takes p, the proportion of participants in group 1.</p>
 correlation between two underlying continuous, bivariate-normal variables from
 their dichotomisation in a 2×2 table (Pearson 1900). Thresholds
 h = Φ⁻¹((a+b)/N) and k = Φ⁻¹((a+c)/N) are computed from the marginal
-proportions; the tetrachoric ρ is then found by bisecting Φ₂(h, k; ρ) = a/N.
+proportions; the tetrachoric ρ is then the solution of Φ₂(h, k; ρ) = a/N, also very close to ±1.
 Variance uses the delta method with estimated thresholds (Brown &amp; Benedetti 1977).
 A zero cell triggers a +0.5 continuity correction to all cells before estimation.</p>
-<p>Key properties: |ρ<sub>tet</sub>| ≥ |φ| for the same table; ρ<sub>tet</sub> = φ
-only when marginals are 50/50. Appropriate when binary outcomes reflect an
+<p>Key properties: |ρ<sub>tet</sub>| ≥ |φ| for the same table; with 50/50
+marginals ρ<sub>tet</sub> = sin(πφ/2), so φ = 0.6 goes with ρ<sub>tet</sub> = 0.81. Appropriate when binary outcomes reflect an
 underlying continuous normal construct. Contrast with PHI (distribution-free)
 and COR/ZCOR (continuous r input). Same 2×2 inputs as OR/RR/PHI: a, b, c, d ≥ 0
 with all four marginal totals &gt; 0.</p>`,

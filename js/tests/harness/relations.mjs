@@ -150,8 +150,7 @@ export const EFFECTS = {
   YUQ:        { input: table, holds: both, why: COUNTS },
   YUY:        { input: table, holds: both, why: COUNTS },
   PHI:        { input: table, holds: both, why: COUNTS },
-  // normalCDF(), which this calculation uses, has an error of 1e-7. ρ has that error divided by the density φ₂, which can be 0.004 here, and vi is ∝ 1/φ₂²
-  RTET:       { input: table, holds: both, why: COUNTS, tol: 2e-4 },
+  RTET:       { input: table, holds: both, why: COUNTS },
   COR:        { input: corr, holds: [["one variable turned round", opposite, minus]], why: "a correlation has no unit" },
   UCOR:       { input: corr, holds: [["one variable turned round", opposite, minus]] },
   ZCOR:       { input: corr, holds: [["one variable turned round", opposite, minus]] },

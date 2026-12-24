@@ -18,10 +18,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Ctrl+Shift+C** clears the table that is shown, also in Multivariate mode, and removes the results instead of running on the empty table.
 
 ### Fixed
+- **Tetrachoric correlation (RTET) close to −1 or 1:** the correlation and its variance were wrong, or the study was left out. The variance could be ten times too small or worse, which gave the study nearly all the
+  weight. For a = 100, b = 1, c = 1, d = 100 the correlation was 0.99995 with a variance of 4.6e-8; correct is 0.99952 and 4.6e-7. Results change if a correlation is above about 0.97 or below −0.97. For other correlations
+  they change visibly only with an empty or nearly empty cell and more than about 100,000 people; there too the correlation or its variance could be wrong, or the study left out. Near −1 and 1 the variance now differs from metafor's, which is inaccurate there (`docs/benchmark-data.md`).
 - **A first visit showed six errors and two warnings for the empty row.** A row in which nothing is typed is now ignored: it has no messages, is not counted as a study that is left out, and is not in the results or reports.
   Running a table without any input says what to do.
 - **A value that could not be read was replaced by the default** in the columns that may be left blank (such as `r` = `0,7`, which counted as 0.5). The row now says that it is not a number.
-- **"Computation failed" without a reason:** SMCC with `r` = 1 and equal SDs, tetrachoric tables too close to −1 or 1 and ordinal counts without overlap between the groups now say why they cannot be used.
+- **"Computation failed" without a reason:** SMCC with `r` = 1 and equal SDs, tetrachoric tables whose correlation cannot be told from −1 or 1, and ordinal counts without overlap between the groups now say why they cannot be used.
 - **Messages that no longer applied** stayed after a change of the effect type, deleting, reordering, removing a moderator, changing the mode and similar; now they always belong to what the table holds.
 - **Quick or double presses:** pressing delete twice could lose the row without Undo; a run started just after typing was marked as out of date; Alt+↑ / Alt+↓ moved a row only once; a button pressed again while it
   said "Saved" kept that name; a deletion waiting in one mode's table stayed when a row was deleted in the other.
