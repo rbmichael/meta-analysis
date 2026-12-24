@@ -972,12 +972,11 @@ preferred when k &lt; 20.</p>`,
         id: "guide-eb",
         title: "Empirical Bayes (EB)",
         body: `<p>An iterative moment estimator introduced by Morris (1983) in the
-empirical Bayes literature. Like PM, it iterates to find τ² such that the
-RE-weighted Q statistic satisfies Q(τ²) = k−1, but uses a scaled step:</p>
+empirical Bayes literature. It is defined by steps for τ²:</p>
 <p style="margin-left:1.5em">adj = (Q(τ²) · k / (k−1) − k) / W,&nbsp;&nbsp;τ² ← max(0, τ² + adj)</p>
-<p>The scale factor k/(k−1) makes the step slightly larger than PM's, giving
-faster convergence to the same fixed point. Numerical results differ from PM
-by less than 0.001 on typical datasets.</p>`,
+<p>They end where the RE-weighted Q statistic satisfies Q(τ²) = k−1, which is
+the PM estimate. So EB and PM are the same estimator, and FOSMA finds
+both in the same way.</p>`,
         citations: [
           "Morris, C. N. (1983). Parametric empirical Bayes inference: Theory and applications. <em>Journal of the American Statistical Association, 78</em>(381), 47–55.",
         ],
@@ -1009,9 +1008,8 @@ produces a slightly larger τ² than PM. This property makes PMM median-unbiased
 there is equal probability that the true heterogeneity lies above or below the
 estimate.</p>
 
-<p><strong>Implementation:</strong> fixed-point iteration
-τ² ← max(0, τ² + (Q(τ²) − χ²₀.₅(k−1)) / W). Converges in ≤ 50 iterations
-for typical datasets.</p>`,
+<p><strong>Implementation:</strong> Newton steps, as for PM, which are at the
+solution in 3 to 15 iterations.</p>`,
         citations: [
           "Viechtbauer, W. (2005). Bias and efficiency of meta-analytic variance estimators in the random-effects model. <em>Journal of Educational and Behavioral Statistics, 30</em>(3), 261–293.",
           "Veroniki, A. A., et al. (2016). Methods to estimate the between-study variance. <em>Research Synthesis Methods, 7</em>(1), 55–79.",

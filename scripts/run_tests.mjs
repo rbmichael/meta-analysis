@@ -9,11 +9,11 @@ import { Worker } from "node:worker_threads";
 import { availableParallelism } from "node:os";
 
 // These run as processes of their own, side by side with the tests below, up to 6 at a time, the slowest first: the export tests, the comparison with
-// metafor, whether the offline version can be built, and the page tests, which each need their own page with the real index.html. A thread starts them, because this one is busy with the tests
+// metafor, every analysis on extreme data, whether the offline version can be built, and the page tests, which each need their own page with the real index.html. A thread starts them, because this one is busy with the tests
 // below, and could not start the next one when a process ends.
 const queue = ["run-crosscheck.mjs", "run-ui-settings.mjs 4", "run-ui-sequences.mjs 2", "run-ui-sequences.mjs 1", "run-ui-settings.mjs 1", "run-ui-reports.mjs", "run-export-tests.mjs",
   "run-ui-tests.mjs", "run-ui-numbers.mjs", "run-ui-settings.mjs 5", "run-ui-settings.mjs 3", "run-ui-settings.mjs 2", "run-ui-datasets.mjs", "run-ui-glmm-regression.mjs",
-  "run-ui-roundtrips.mjs", "run-ui-sweep.mjs 1 3", "run-ui-sweep.mjs 2 3", "run-ui-sweep.mjs 3 3", "run-ui-plots.mjs", "run-relations.mjs", "../../../build-offline.mjs --check"];
+  "run-ui-roundtrips.mjs", "run-ui-sweep.mjs 1 3", "run-ui-sweep.mjs 2 3", "run-ui-sweep.mjs 3 3", "run-ui-plots.mjs", "run-extremes.mjs analyses", "run-extremes.mjs reports", "run-relations.mjs", "../../../build-offline.mjs --check"];
 const processes = new Promise((resolve, reject) => {
   const thread = new Worker(new URL("./run_ui_queue.mjs", import.meta.url), { workerData: { queue, atOnce: Math.min(6, Math.max(2, availableParallelism() - 1)) } });
   thread.on("message", resolve); thread.on("error", reject);
@@ -80,6 +80,20 @@ runTests();
   const tolerance = read("../js/core/constants.js").match(/REML_TOL = ([\de.-]+);/)?.[1];
   const stepOf = (src) => src.match(/function tau2Step\(vi\) \{[^}]*\}/)?.[0].replace("REML_TOL", tolerance).replace(/\s+/g, " ");
   chk("perm.worker.js tau2Step matches tau2.js",     permWorker.includes("TOL = tau2Step(vi)") && stepOf(permWorker) === stepOf(read("../js/stats/tau2.js")));
+  const settledOf = (src) => src.match(/const tau2Settled = .*/)?.[0].trim();
+  chk("perm.worker.js tau2Settled matches tau2.js",  settledOf(permWorker) !== undefined && settledOf(permWorker) === settledOf(read("../js/stats/tau2.js")));
+  // Copies of whole functions
+  const copyOf = (src, start) => { const at = src.replace(/\r/g, "").replace(/^export /gm, ""), i = at.indexOf(start); return i < 0 ? null : at.slice(i, at.indexOf(start.startsWith("function") ? "\n}" : "\n", i)); };
+  for (const [name, start, file] of [["separateHeavy", "function separateHeavy(", "core/linalg.js"], ["UNEVEN", "const UNEVEN =", "core/linalg.js"], ["fromTypical", "function fromTypical(", "core/utils.js"], ["withoutNoise", "const withoutNoise =", "core/utils.js"]]) {
+    const original = copyOf(read(`../js/${file}`), start);
+    chk(`perm.worker.js ${name} matches ${file}`, original !== null && original.length > 15 && copyOf(permWorker, start) === original);
+  }
+  // The worker's own search for τ², with very unequal variances: rma(mods = ~x, method = "PM", control = list(tau2.max = 1e12, tol = 1e-14)), as in tests.js
+  const workerTau2 = new Function("self", permWorker + "\nreturn estimateTau2;")({});
+  for (const [y, v, want] of [[[10, 110, 50, -80, 120], [1e-8, 1e-8, 1e4, 1e4, 1e4], 3602.522416], [[1000, 1100, 5000, -8000, 12000, 3000], [1e-4, 1e-4, 1e7, 1e7, 1e7, 1e7], 42847214.82], [[10, 110, 50, -80, 220], [1e-8, 1e4, 1e4, 1e4, 1e4], 7659.651339]]) {
+    const got = workerTau2(Float64Array.from(y.flatMap((_, i) => [1, [1, 2, 3, 5, 4, 7][i]])), Float64Array.from(y), Float64Array.from(v), y.length, 2, "PM");
+    chk(`perm.worker.js PM, tiny and large variances: ${got}`, Math.abs(got / want - 1) < 1e-8);
+  }
   chk("perm.worker.js MAX_ITER = 100 present",        permWorker.includes("MAX_ITER = 100"));
 
   // estimateTau2 must dispatch the same method names in the same order in both perm files

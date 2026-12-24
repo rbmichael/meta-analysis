@@ -6,7 +6,9 @@ import { continuousNLL } from "../stats/selection.js";
 import { msgMinVarClamp } from "../ui/ui-warnings.js";
 import { BENCHMARKS, PUB_BIAS_BENCHMARKS, INFLUENCE_BENCHMARKS, META_REGRESSION_BENCHMARKS, VH_BENCHMARKS, MH_BENCHMARKS, CLUSTER_BENCHMARKS, RVE_BENCHMARKS, RVE_MOM_BENCHMARKS, THREE_LEVEL_BENCHMARKS, LS_BENCHMARKS, CONTRAST_BENCHMARKS, INTERACTION_BENCHMARKS, HALFNORM_BENCHMARKS, POWER_BENCHMARKS, NEGEXP_BENCHMARKS, BETA_BENCHMARKS, PERM_BENCHMARKS, TRIMFILL_BENCHMARKS, CUMULATIVE_BENCHMARKS, HC_BENCHMARKS, WAAP_BENCHMARKS, PCURVE_BENCHMARKS, PUNIFORM_BENCHMARKS } from "./benchmarks.js";
 import { permTestSync, permPval } from "../stats/perm.js";
-import { compute, meta, metaMH, metaPeto, glmm, glmmLogLik, robustMeta, sandwichVar, robustWlsResult, metaRegression, testContrast, tau2_HS, tau2_HE, tau2_ML, tau2_REML, tau2_SJ, tau2Step, beggTest, eggerTest, fatPetTest, petPeeseTest, failSafeN, tesTest, heterogeneityCIs, cumulativeMeta, influenceDiagnostics, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, leaveOneOut, baujat, blupMeta, pCurve, pUniform, estimatorComparison, subgroupAnalysis, logLik, bfgs, selIntervalProbs, selIntervalIdx, selectionLogLik, SEL_CUTS_ONE_SIDED, SEL_CUTS_TWO_SIDED, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, profileLikCI, bayesMeta, priorSensitivity, rvePooled, meta3level, lsModel, adjustPvals, henmiCopas, waapWls, clES, vcalc, mvMeta, validStudies } from "../stats/analysis.js";
+import { compute, meta, metaMH, metaPeto, glmm, glmmLogLik, robustMeta, sandwichVar, robustWlsResult, metaRegression, testContrast, tau2_HS, tau2_HE, tau2_ML, tau2_REML, tau2_SJ, tau2Step, quadraticFormCDF, beggTest, eggerTest, fatPetTest, petPeeseTest, failSafeN, tesTest, heterogeneityCIs, cumulativeMeta, influenceDiagnostics, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, leaveOneOut, baujat, blupMeta, pCurve, pUniform, estimatorComparison, subgroupAnalysis, logLik, bfgs, selIntervalProbs, selIntervalIdx, selectionLogLik, SEL_CUTS_ONE_SIDED, SEL_CUTS_TWO_SIDED, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, profileLikCI, bayesMeta, priorSensitivity, rvePooled, meta3level, lsModel, adjustPvals, henmiCopas, waapWls, clES, vcalc, mvMeta, validStudies } from "../stats/analysis.js";
+import { wls } from "../core/linalg.js";
+import { permutationDesign, tau2_metaReg } from "../stats/regression.js";
 import { trimFill } from "../stats/trimfill.js";
 import { getProfile } from "../core/profiles.js";
 import { parseCSV, detectCsvFormat, parseNumberWithDecimal } from "../io/csv.js";
@@ -16,7 +18,7 @@ import { fmt } from "../core/format.js";
 import { runAnalysisHeadless, computeStudies, buildReportArgs } from "./analysis-headless.js";
 import { summaryData, pubBiasData, regressionData, regressionFittedData, influenceData, subgroupData, studyTableData,
          selModelData, pCurveData, puniformData, rveData, threeLevelData, bayesData,
-         mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData, regressionProblem } from "../io/sections.js";
+         mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData, regressionProblem, noWaapTest, noBiasTest, sensitivityData } from "../io/sections.js";
 import { buildTableAPA } from "../io/report.js";
 import { docSectionXML, docMVSectionXML } from "../io/docx.js";
 import fixtureSmReml     from "./fixtures/fixture_smd_reml_normal.mjs";
@@ -8554,9 +8556,8 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
   console.log("--- the same data on a larger scale ---");
   {
     const bcg = BENCHMARKS[0].data.map((s, i) => ({ yi: s.yi, vi: s.vi, mods: { x: i % 5 } })), x = [{ key: "x", type: "continuous" }], methods = ["REML", "ML", "EBLUP", "PM", "EB", "PMM", "GENQM", "DLIT"];
-    // On this scale the iterations need more than 100 (PM, ML) or 200 (EB) steps: also on another
-    const slow = { PM: [[-0.1, 0.27, 0.03, 0.06, -0.13, 0.01, 0.08], [0.2, 0.005, 0.03, 0.1, 0.3, 0.006, 0.08]], ML: [[-0.08, 0.47, 0.59, 0.45, -0.16, -0.2], [0.004, 0.07, 0.3, 0.09, 0.001, 0.4]] };
-    slow.EB = slow.PM;
+    // Here the iterations of ML need more than 100 steps: also on another scale
+    const slow = { ML: [[-0.08, 0.47, 0.59, 0.45, -0.16, -0.2], [0.004, 0.07, 0.3, 0.09, 0.001, 0.4]] };
     const times = (rows, c) => rows.map(s => ({ ...s, yi: c * s.yi, vi: c * c * s.vi })), near = (a, b) => Math.abs(a - b) <= 1e-8 * Math.abs(b), base = {};
     for (const c of [1, 1e3, 1e4, 1e5, 1e6, 1e7]) {
       const wrong = [], rows = times(bcg, c);
@@ -9090,4 +9091,167 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
   console.log(mvPass
     ? "\n✅ ALL MIN_VAR AUDIT TRAIL TESTS PASSED"
     : "\n❌ SOME MIN_VAR AUDIT TRAIL TESTS FAILED");
+}
+
+// =============================================================================
+// EXTREME DATA
+// =============================================================================
+// Expected values: metafor 5.2-1 (rma, confint, hc with a finer integral), robumeta, R's pchisq(), bayesmeta or the formula in the comment.
+// run-extremes.mjs runs every analysis on extreme data; run-crosscheck.mjs compares more of the results with R.
+{
+  console.log("\n===== EXTREME DATA =====\n");
+  let exPass = true;
+  const { chk: exChk, chkTrue: exTrue, chkRel: exRel } = makeChk(() => { exPass = false; }, 1e-8);
+  const near = (name, val, expected, tol) => exTrue(`${name}: ${val} (expected ${expected})`, Math.abs(val - expected) <= tol * Math.abs(expected));
+  const Y = [0.3, -0.1, 0.5, 0.2, 0.8, 0, 0.4, 0.1, 0.6, 0.25], V = [0.04, 0.09, 0.02, 0.05, 0.12, 0.03, 0.08, 0.015, 0.06, 0.1], WIDE = [1e-8, 1e-6, 1e-4, 0.01, 1, 100, 1e4, 1e6, 0.001, 0.1];
+  const set = (yi, vi = V) => yi.map((y, i) => ({ label: `S${i}`, yi: y, vi: vi[i], se: Math.sqrt(vi[i]), w: 1 / vi[i], cluster: `c${i >> 1}`, x: (i * 7) % 5 + i / 10, z: (i * 3) % 7 }));
+  const reg = (key, type = "continuous") => ({ key, type });
+
+  // Tail of F, and χ² with many degrees of freedom
+  exTrue("F = ∞: p is almost 0", fTailP(Infinity, 2, 5) < 1e-200);
+  exTrue("F not a number: no p", Number.isNaN(fTailP(NaN, 2, 5)));
+  for (const [q, df, p] of [[990, 999, 0.57418071357], [2000, 1999, 0.489486661584], [5050, 4999, 0.303280533457]]) exChk(`χ²(${df}) tail at ${q}`, 1 - chiSquareCDF(q, df), p, 1e-9);
+
+  // Equal effects: the Knapp-Hartung SE is 0, not rounding error, and no study is influential
+  const equal = set(Array(8).fill(0.3));
+  exTrue("effects equal except for rounding, Knapp-Hartung: SE 0", meta(set(Y.map((_, i) => 0.3 + (i % 3) * 1e-12)), "DL", "KH").seRE === 0);
+  exTrue("equal effects: no influential studies", influenceDiagnostics(equal, "DL", "KH").every(d => !d.influential && !d.highCookD && !d.highDffits));
+  exTrue("effects on a line: no test of the slope", Number.isNaN(metaRegression(set(Y.map((_, i) => 0.1 * ((i * 7) % 5 + i / 10))), [reg("x")], "DL", "KH").pval[1]));
+
+  // Paule-Mandel with very unequal variances (one study left out): rma(method="PM")
+  const wide9 = set(Y, WIDE).filter((_, i) => i !== 8);
+  for (const m of ["PM", "EB", "DLIT"]) { const r = meta(wide9, m); near(`${m}, variances from 1e-8 to 1e6: τ²`, r.tau2, 0.02435565713, 1e-6); exTrue(`${m}: converged`, r.convergence.converged); }
+  { const r = meta(set([-0.1, 0.27, 0.03, 0.06, -0.13, 0.01, 0.08], [0.2, 0.005, 0.03, 0.1, 0.3, 0.006, 0.08]), "PM"); near("PM that needs few steps only with Newton: τ²", r.tau2, 0.0012593424413, 1e-8); near("PM that needs few steps only with Newton: estimate", r.RE, 0.128123882419, 1e-8); }
+  exTrue("leave-one-out, variances from 1e-8 to 1e6: the same τ²", Math.abs(leaveOneOut(set(Y, WIDE), "PM", "normal").rows[8].tau2 - 0.02435565713) < 1e-7);
+  exTrue("PMM regression with 3 studies converges", metaRegression(set(Y.slice(0, 3)), [reg("x")], "PMM", "normal").convergence.converged);
+
+  // Two very precise studies: small steps far from the solution. rma(method="PM"), "PMM", and "PM" with a moderator, all with control = list(tau2.max=1e12, tol=1e-14)
+  for (const [y, v, pm, pmm, withX] of [[[10, 110, 50, -80, 120], [1e-8, 1e-8, 1e4, 1e4, 1e4], 2318.294078, 3071.274681, 3602.522416], [[0, 1, 50, -80, 120], [1e-8, 1e-8, 1e4, 1e4, 1e4], 0.2977952723, 0.4827419997, 0],
+    [[1000, 1100, 5000, -8000, 12000, 3000], [1e-4, 1e-4, 1e7, 1e7, 1e7, 1e7], 32404464.07, 38691832.84, 42847214.82], [[10, 110, 50, -80, 220], [1e-8, 1e4, 1e4, 1e4, 1e4], 3746.390616, 5987.538225, 7659.651339]]) {
+    const d = set(y, v).map((s, i) => ({ ...s, x: [1, 2, 3, 5, 4, 7][i] }));
+    for (const m of ["PM", "EB", "DLIT"]) { const r = meta(d, m); near(`${m}, tiny and large variances: τ²`, r.tau2, pm, 1e-9); exTrue(`${m}, tiny and large variances: converged`, r.convergence.converged); }
+    near("PMM, tiny and large variances: τ²", meta(d, "PMM").tau2, pmm, 1e-9);
+    near("PM regression, tiny and large variances: τ²", metaRegression(d, [reg("x")], "PM").tau2, withX, 1e-9);
+  }
+  // Regression with one tiny variance: coefficients and √diag((X'WX)⁻¹) from R's lm(y ~ x, weights = 1/v, tol = 1e-14), which does not use X'WX
+  { const y = [185.83193654843626, -185.77874744468716, 1090.898021457146, -1189.6171064505454, 634.4482522892652, -671.1465226785854], x = [-2, 0.1, 2.2, -0.7, 1.4, -1.5];
+    for (const [v1, u, ...se] of [[7e-7, 1, 360.15404022, 180.07702011], [1e-8, 1, 360.15404022, 180.07702011], [1e-8, 10, 1138.9070756, 569.45353781]]) {
+      const r = wls(x.map(a => [1, a]), y, [v1, 1450657 * u, 922396 * u, 1032818 * u, 1667511 * u, 2383119 * u].map(a => 1 / a));
+      [353.59906049, 83.883561971].forEach((b, j) => { near(`WLS, variances from ${v1} to ${2383119 * u}: coefficient ${j}`, r.beta[j], b, 1e-9); near(`its SE`, Math.sqrt(r.vcov[j][j]), se[j], 1e-9); });
+    } }
+  // Paule-Mandel with a study left out: rma(method="PM") without study 5
+  [[[10, 110, 50, -80, 120], [1e-8, 1e-8, 1e4, 1e4, 1e4], 3028.777743], [[0, 1, 50, -80, 120], [1e-8, 1e-8, 1e4, 1e4, 1e4], 0.2373073302], [[1000, 1100, 5000, -8000, 12000, 3000], [1e-4, 1e-4, 1e7, 1e7, 1e7, 1e7], 14937628.18]]
+    .forEach(([y, v, want]) => near("PM, tiny and large variances, without study 5", leaveOneOut(set(y, v), "PM", "normal").rows[4].tau2, want, 1e-9));
+  // REML: rma(method="REML", control=list(threshold=1e-10))
+  near("REML, tiny and large variances", meta(set([0, 1, 50, -80, 120], [1e-8, 1e-8, 1e4, 1e4, 1e4]), "REML").tau2, 0.4999553163, 1e-8);
+  // rma(mods = ~x, method="ML", control=list(threshold=1e-8)): the search stopped at 6.5e-6, where the likelihood falls
+  { const y = [2941.805329789817, 4444.178201267452, -6626.211723541988, -694.9354908640734, -1480.0273078418086], v = [4.146836508655788e-6, 577653.1895961693, 1876279.252453351, 514910.3011993213, 611861.9289223709];
+    near("ML regression with a tiny variance", tau2_metaReg(y, v, y.map((_, i) => [1, (i * 7) % 5 - 2 + i / 10]), "ML").tau2, 5830900.714, 1e-9); }
+
+  // A distribution Σ λⱼχ²(1): pchisq(), and farebrother() or davies() of CompQuadForm
+  { const logD = lam => (sr, si) => lam.reduce(([log, arg], l) => [log + 0.5 * Math.log((1 + 2 * l * sr) ** 2 + (2 * l * si) ** 2), arg + Math.atan2(2 * l * si, 1 + 2 * l * sr)], [0, 0]), P = (lam, q) => quadraticFormCDF(logD(lam), q);
+    for (const [n, q, p] of [[1, 0.8, 0.6289066304773], [3, 2.4, 0.50636537728827], [40, 32, 0.18775147166316], [80, 64, 0.095602816630231], [100, 80, 0.070335066659395], [140, 112, 0.03924935107164], [300, 240, 0.0045634413041512], [2000, 1600, 5.5014197761792e-12], [2000, 2200, 0.99894067674607]])
+      exTrue(`distribution of Q, ${n} equal λ: ${P(Array(n).fill(1), q)} (${p})`, Math.abs(P(Array(n).fill(1), q) - p) < 1e-10);
+    const spread = k => Array.from({ length: k }, (_, i) => 10 ** (-3 + 6 * i / (k - 1))), q = lam => 0.7 * lam.reduce((s, l) => s + l, 0);
+    for (const [lam, at, p] of [[[1, 10, 100], 80, 0.587727249367], [spread(20), q(spread(20)), 0.4592115327271], [spread(200), q(spread(200)), 0.1106636902099]]) exTrue(`distribution of Q, ${lam.length} unequal λ: ${P(lam, at)} (${p})`, Math.abs(P(lam, at) - p) < 1e-9); }
+  // GENQM with many studies: rma(method="GENQM", weights=1/vi, control=list(tol=1e-12)), without, with one and with two moderators
+  { let r = 1; const u = () => (r = r * 16807 % 2147483647) / 2147483647, mods = [[], [reg("x")], [reg("x"), reg("z")]];
+    for (const [k, ...want] of [[40, 0.287514507474, 0.241206390615, 0.169527784615], [100, 0.25547250981, 0.257395298174, 0.265519897123], [300, 0.217646092616, 0.212544524848, 0.212442526083], [1000, 0.24136240731, 0.241809962071]]) {
+      const y = Array.from({ length: k }, () => +(2 * u() - 1).toFixed(3)), v = Array.from({ length: k }, () => +(0.01 + 0.3 * u()).toFixed(3)), d = set(y, v).map((s, i) => ({ ...s, x: i * 7 % 5 + i / 10, z: i * 3 % 7 }));
+      want.forEach((t, j) => near(`GENQM, ${k} studies, ${j} moderators: τ²`, (j ? metaRegression(d, mods[j], "GENQM", "normal") : meta(d, "GENQM")).tau2, t, 1e-8));
+    } }
+  // One tiny variance: the λ are then (1e4 + 5τ²)/1e4 once and 1 + τ²/1e4 three times, and farebrother() gives this τ²
+  near("GENQM, one tiny variance", meta(set([10, 110, 50, -80, 220], [1e-8, 1e4, 1e4, 1e4, 1e4]), "GENQM").tau2, 4867.26330215, 1e-9);
+
+  // Leaving out a study from effects far from 0 gives what it gives near 0. GOSH too
+  const far = d => d.map(s => ({ ...s, yi: s.yi + 1e8 }));
+  leaveOneOut(far(set(Y)), "DL", "normal").rows.forEach((r, i) => exChk(`effects of 100,000,000: τ² without study ${i + 1}`, r.tau2, meta(set(Y).filter((_, j) => j !== i), "DL").tau2, 1e-6));
+  const goshQ = d => goshCompute(d.map(s => s.yi), d.map(s => s.vi)).Q, q0 = goshQ(set(Y)), qFar = goshQ(far(set(Y)));
+  exTrue("effects of 100,000,000: Q of every subset", q0.every((q, i) => Math.abs(q - qFar[i]) < 1e-4 * Math.max(1, q)));
+
+  // GENQM with 300 studies and moderators: took over a minute
+  const many = Array.from({ length: 300 }, (_, i) => ({ yi: Math.sin(i * 1.7), vi: V[i % 10], x: (i * 7) % 5 + i / 10, z: (i * 3) % 7 })), t0 = Date.now();
+  metaRegression(many, [reg("x"), reg("z")], "GENQM", "normal");
+  exTrue(`GENQM regression with 300 studies in ${Date.now() - t0} ms`, Date.now() - t0 < 5000);
+
+  // Heterogeneity interval with SEs in the millions: confint(rma(method="DL"))
+  { const m = meta(set(Y.map(y => 3e7 * y), V.map(v => v * 1e14)), "DL");
+    [[m.tauCI[0], 2.52100493639e13], [m.tauCI[1], 2.22808520653e14], [m.I2CI[0], 85.756432961753], [m.I2CI[1], 98.15537519609], [m.H2CI[1], 54.21156637819]].forEach(([got, want], i) => near(`SEs in the millions, interval ${i}`, got, want, 1e-6)); }
+
+  // A group name of only spaces is no group
+  { const s = set(Y).map((d, i) => ({ ...d, group: i < 3 ? "  " : "ab"[i % 2] })), r = subgroupAnalysis(s, "REML", "normal"), rest = subgroupAnalysis(s.slice(3), "REML", "normal");
+    exTrue("group name of only spaces: not in the total Q", r.Qtotal === rest.Qtotal && r.Qbetween === rest.Qbetween && r.kNoGroup === 3); }
+
+  // VIF does not depend on the units of a moderator
+  { const vif = u => metaRegression(set(Y).map(s => ({ ...s, x: s.x * u })), [reg("x"), reg("z")], "DL", "normal").vif[1];
+    near("VIF of a moderator with tiny values", vif(1e-12), vif(1), 1e-8); }
+
+  // RVE with hierarchical weights in large units: robumeta
+  { const r = rvePooled(set(Y.map(y => y * 1e7), V.map(v => v * 1e14)), { rho: 0.5, omega2: "MoM" });
+    near("RVE, large units: ω²", r.omega2, 5.873034143e12, 1e-6); near("RVE, large units: estimate", r.est, 2.842785841e6, 1e-6); }
+
+  // The location-scale model says what is wrong
+  exTrue("location-scale model, 2 studies: reason", /[Ii]nsufficient/.test(lsModel(set(Y.slice(0, 2)), [], [reg("x")], {}).error ?? ""));
+  exTrue("location-scale model, constant moderator: reason", /[Cc]ollinear/.test(lsModel(set(Y).map(s => ({ ...s, x: 5 })), [], [reg("x")], {}).error ?? ""));
+  exTrue("pooling without studies: reason", !!meta([], "REML").error);
+
+  // Egger and PEESE without a line, or with all studies on it
+  exTrue("Egger, equal SEs: no line", eggerTest(set(Y, Array(10).fill(0.04))).singularMatrix === true);
+  { const e = eggerTest(set(V.map(v => 0.1 + 2 * Math.sqrt(v)))); exTrue("Egger, all studies on the line: no test", e.noResiduals === true && Number.isNaN(e.p)); exChk("Egger, all studies on the line: estimate", e.intercept, 2, 1e-9); }
+
+  // Henmi-Copas with very unequal variances, and with an effect of a million: metafor's hc(), whose own integral fails here, with that integral in small steps
+  { const a = henmiCopas(set(Y.map(y => 100 * y), WIDE)); near("Henmi-Copas, lower", a.ci?.[0], -146.8075583, 1e-8); near("Henmi-Copas, upper", a.ci?.[1], 206.0201003, 1e-8);
+    const b = henmiCopas(set([...Y.slice(0, 9), 1e6])); near("Henmi-Copas, one effect of a million, lower", b.ci?.[0], -147464.3245, 1e-8); near("Henmi-Copas, one effect of a million, upper", b.ci?.[1], 226325.7252, 1e-8); }
+
+  // Bayesian: SEs of a million say nothing about τ, so its posterior is the half-normal prior, with mean σ√(2/π). And a narrow posterior far from 0
+  near("Bayesian, no information about τ", bayesMeta(set(Y.map(y => 2e6 * y), V.map(v => 2e13 * v)), { mu0: 0, sigma_mu: 1, sigma_tau: 0.5 }).tauMean, 0.5 * Math.sqrt(2 / Math.PI), 1e-6);
+  // R: the marginal posterior of τ, with the effects as deviations from 1e8, integrated around its peak by integrate() and on a grid (bayesmeta() stops with an error)
+  near("Bayesian, huge effects: τ", bayesMeta(set(Y.map(y => 1e8 + y)), { mu0: 0, sigma_mu: 1, sigma_tau: 0.5 }).tauMean, 12574.3338737, 1e-9);
+
+  // Multivariate: of equally good fits, one that converged. rma.mv(method="ML", struct="CS"), with optim()
+  { const rows = set(Y, WIDE).map((d, i) => ({ ...d, study_id: d.cluster, outcome_id: "ab"[i % 2] })), r = mvMeta(rows, vcalc(rows, { rho: 0.5 }), { struct: "CS", method: "ML" });
+    exTrue("multivariate, variances from 1e-8 to 1e6: converged", r.convergence.converged); exChk("multivariate, variances from 1e-8 to 1e6: estimate", r.beta[0], 0.4641588, 2e-6); }
+  // Reasons that are true
+  const note = sel => selModelData({ sel, profile: effectProfiles.GENERIC }).note, tables = rows => rows.map(([a, b, c, d]) => compute({ a, b, c, d }, "OR"));
+  { const d = set([-0.0342, -0.6057, 0.6147, -0.1663, -0.4098, 0.2156, 0.1701, 0.1009, 0.0829, -0.3746, 0.3302, 0.1858], [0.0346, 0.0619, 0.0735, 0.1958, 0.1243, 0.034, 0.0178, 0.0922, 0.0359, 0.0903, 0.0607, 0.0553]), r = halfNormalSelModel(d, {});
+    exTrue("selection model, δ = 0: at its limit, not undetermined", r.delta === 0 && r.LRT === 0 && note(r).includes("δ is at its lower limit") && !/do(es)? not determine/.test(note(r)));
+    exTrue("selection model, all p-values almost 0: undetermined", note(halfNormalSelModel(set(Y.map(y => 8 + y), Array(10).fill(0.04)), {})).includes("do not determine δ")); }
+  { const d = selModelData({ sel: veveaHedges(set([1, 1.2, 0.9, 1.4, 1.1, 1.3], Array(6).fill(0.04)), [0.025, 0.5, 1], 1), profile: effectProfiles.GENERIC }), lrt = d.rows.find(r => r[0].startsWith("LRT"))[1];
+    exTrue(`step function, all studies in the first interval: no test ("${lrt}")`, lrt.includes("nothing to test") && !/χ²|p/.test(lrt.replace(/\(.*/, ""))); }
+  exTrue("WAAP: only the adequate studies are equal", noWaapTest(waapWls(set([0.5, 0.5, 0.1, 0.9, 1.4], [0.01, 0.01, 0.3, 0.3, 0.4]))) === "the effects of the 2 studies with enough power do not differ");
+  exTrue("WAAP: all effects are equal", noWaapTest(waapWls(equal)) === "the effects do not differ");
+  { const same = tables([[3, 7, 5, 5], [1, 9, 4, 6], [4, 6, 2, 8], [5, 5, 3, 7]]), none = tables([[0, 10, 0, 12], [0, 20, 0, 15], [0, 30, 0, 30], [0, 9, 0, 11]]), some = tables([[0, 10, 0, 12], [0, 9, 0, 6], [3, 7, 5, 5], [1, 9, 4, 6]]);
+    const reasons = (name, f, ...want) => [same, none, some, equal, same.slice(2)].forEach((s, i) => { if (want[i] !== undefined) { const got = noBiasTest(f(s)); exTrue(`${name}, reason ${i + 1}: "${got}"`, got === want[i]); } });
+    const LEFT = "only 2 of 4 studies can be used: the others have no events";
+    reasons("Harbord", harbordTest, "", "no events in any study", LEFT, "no 2×2 counts", "k < 3");
+    reasons("Peters", petersTest, "the same total sample size in all studies", "no events in any study", LEFT, "no sample sizes", "k < 3");
+    { const small = [1, 1, 1, 30, 40].map((n, i) => ({ yi: 0.1 * i, vi: 0.1, n })), why = d => noBiasTest(petersTest(d));
+      exTrue("Peters, samples of 1: reason", why(small) === "only 2 of 5 studies can be used: the others have a sample size below 2" && why(small.slice(0, 3)) === "a sample size below 2 in every study"); }
+    reasons("Deeks", deeksTest, undefined, "no events in any study", LEFT, "no 2×2 counts", "k < 3");
+    reasons("Rücker", rueckerTest, "the same precision in all studies", undefined, "", "no 2×2 counts", "k < 3");
+    reasons("Rücker with τ²", rueckerTau2Test, "the same precision in all studies", "", "", "no 2×2 counts", "k < 3"); }
+  { const d = set([0.5, 0.5, 0.5, 0.52], [0.01, 0.02, 0.03, 0.02]), l = leaveOneOut(d, "DL", "KH"), m = meta(d, "DL", "KH"), t = sensitivityData({ studies: d, m, method: "DL", ciMethod: "KH", profile: effectProfiles.GENERIC }).loo;
+    exTrue("leave-one-out: a row without a test is not a change of significance", Number.isNaN(l.rows[3].pval) && !t.sigChanges[3] && t.note.includes("no test")); }
+  { const s = metaRegression(set(Y).map((d, i) => ({ ...d, x: +(i === 0) })), [reg("x")], "DL"), t = regressionFittedData(s); exTrue("regression: why a study has no standardized residual", Number.isNaN(s.stdResiduals[0]) && t.note.includes("alone determines a coefficient")); }
+  exTrue("Begg: p is at most 1", [equal, set(Y, Array(10).fill(0.04))].every(d => beggTest(d).p <= 1) && beggTest(equal).p === 1);
+
+  // A study with nearly all the weight and effects around 100,000. Its standardized residual is its deleted residual: from rma() on the others, minus 100,000
+  { const y = [100000.02, 100900, 99800, 101100, 99500, 100300, 99900, 100700], v = [1e-8, 1e6, 8e5, 1.2e6, 9e5, 7e5, 1.4e6, 1.1e6], x = [0.3, 1.1, -0.6, 0.8, -1.2, 0.1, -0.4, 1.7];
+    for (const less of [0, 100000]) near(`regression, effects around ${100000 - less}: standardized residual of the study with most weight`,
+      metaRegression(y.map((yi, i) => ({ yi: yi - less, vi: v[i], x: x[i] })), [reg("x")], "DL").stdResiduals[0], -0.947306422205, less ? 1e-9 : 1e-6); }     // 0.02 itself has a rounding error of 1e-11 in 100000.02
+  // I² of a regression with one tiny variance, from exact fractions; rma() has rounding errors here. The location-scale model has the same typical variance, 6/c
+  { const y = [244.36, -547.91, -240.75, -41.723, -180.14, -257.56, 110.99, -70.699], x = [0.168, 2.298, 0.591, -0.401, 0.026, 0.564, -0.857, -0.471], d = y.map((yi, i) => ({ yi, vi: [1e-8, 5700, 6940, 10700, 9860, 11900, 13600, 12300][i], x: x[i] }));
+    const r = metaRegression(d, [reg("x")], "DL"), ls = lsModel(d, [reg("x")], [], {}), mean = ls.tau2_i.reduce((a, b) => a + b, 0) / 8, typical = r.tau2 * (100 / 94.63046274049738 - 1);
+    near("regression, one tiny variance: τ²", r.tau2, 83204.26401430008, 1e-9); near("regression, one tiny variance: I²", r.I2, 94.63046274049738, 1e-9);
+    near("location-scale model, one tiny variance: I²", ls.I2, 100 * mean / (mean + typical), 1e-9); }
+  // PM and PMM with effects of 1e8: rma() on the same effects minus 1e8
+  for (const [method, want] of [["PM", 0.03077172845], ["PMM", 0.04111441509]]) {
+    const r = metaRegression([0.89, 0.13, -0.41, 0.01, 0.3, 0.47].map((y, i) => ({ yi: 1e8 + y, vi: [0.1024, 0.3025, 0.0169, 0.0169, 0.16, 0.0225][i], x: [-1.2, -0.3, 1.4, 1.9, 0, -0.5][i] })), [reg("x")], method);
+    exTrue(`${method} regression, effects of 1e8: converged`, r.convergence.converged); near(`${method} regression, effects of 1e8: τ²`, r.tau2, want, 1e-6); }
+
+  // The permutation test says why it cannot be done
+  { const r = metaRegression(equal, [reg("x")], "DL", "KH"), { X, modRows } = permutationDesign(r);
+    exTrue("permutation test without a test statistic: reason", /no test of its moderators/.test(permTestSync({ yi: r.yi, vi: r.vi, Xf: X, QM_obs: r.QM, nPerm: 10, method: r.method, test: r.test, modRows, modTests: r.modTests }).error ?? "")); }
+
+  console.log(exPass ? "\n✅ ALL EXTREME DATA TESTS PASSED" : "\n❌ SOME EXTREME DATA TESTS FAILED");
 }

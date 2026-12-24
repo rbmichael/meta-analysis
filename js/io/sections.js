@@ -10,6 +10,7 @@ import { fmt, fmtCI_APA, fmtInterval, fmtLimit, fmtP_APA } from "../core/format.
 import { normalQuantile, tCritical } from "../core/utils.js";
 import { Z_95 } from "../core/constants.js";
 import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
+import { SEL_SHAPE_MAX } from "../stats/selection.js";
 import { studyWeights } from "../stats/binary.js";
 
 // ---------------------------------------------------------------------------
@@ -101,6 +102,40 @@ export const glmmLooNote = rows => withNote("Each row is a GLMM.", rows.some(r =
 export const GLMM_ESTIMATOR_NOTE = "Inverse-variance pooling, not a GLMM, so no estimator is marked as the selected one.";
 export const pubBiasIvNote = ivMethod => !ivMethod ? "" : `These tests do not use the GLMM; the τ² for TES is from inverse-variance pooling with ${ivMethod}.`;
 
+// ---- Why there is no test, or no SE ----
+// Knapp-Hartung, cluster-robust SEs and the tests for bias estimate the SE from the differences between the studies, or around a regression line
+
+// m: result of meta()
+export const noSpreadNote = m => m.dist === "t" && m.seRE === 0
+  ? "The effects do not differ at all, so the Knapp-Hartung SE is 0: the interval has no width, and there is no test." : "";
+const flat = reg => reg.test === "KH" && (reg.se ?? reg.se_beta).every(se => se === 0);
+// reg: result of metaRegression() or lsModel()
+export const exactFitNote = reg => [
+  flat(reg) && "The model fits every study exactly, so the Knapp-Hartung SEs are 0: the intervals have no width, and there are no tests.",
+  reg.isClustered && reg.robustSE.some(isNaN) && "— or NA = the robust SE of this coefficient cannot be determined: the studies on which it depends have no residuals.",
+].filter(Boolean).join(" ");
+const NO_ROBUST_SE = "The SE cannot be determined: the deviations of the studies from the pooled estimate are 0, or cancel out within each cluster.";
+export const rveNote = rve => rve.error || isFinite(rve.se) ? "" : NO_ROBUST_SE;
+// Does leaving out a study change whether p < .05? row, full: of leaveOneOut(). Not if one of them has no test
+export const changesSignificance = (row, full) => isFinite(row.pval) && isFinite(full.pval) && row.significant !== (full.pval < 0.05);
+// Below the leave-one-out table and the influence diagnostics. rows: of leaveOneOut() or influenceDiagnostics()
+export const looNote = rows => rows.some(r => isNaN(r.pval)) ? "— = no test: without this study the effects do not differ, so the Knapp-Hartung SE is 0." : "";
+export const influenceNote = rows => rows.some(r => ["DFBETA", "DFFITS", "covRatio", "cookD", "stdResidual"].some(key => !isFinite(r[key])))
+  ? "— = cannot be calculated: an SE is 0, because the effects do not differ, or because one study has all the weight." : "";
+// Why a test for bias has no result, or no p; "" if it has one. Only the reason that applies
+const LEFT_OUT = { counts: "no 2×2 counts", sizes: "no sample sizes", tiny: "a sample size below 2", empty: "a group without people", none: "no events", all: "only events" };
+function tooFew({ kUsed, kGiven, leftOut = [] }) {
+  if (!(kGiven >= 3)) return "k < 3";
+  const why = leftOut.map(cause => LEFT_OUT[cause] ?? "no valid effect");
+  if (kUsed === 0 && why.length === 1) return why[0] + (leftOut[0] === "none" ? " in any study" : ["tiny", "empty", "all"].includes(leftOut[0]) ? " in every study" : "");
+  return `only ${kUsed} of ${kGiven} studies can be used: the others have ${why.join(" or ")}`;
+}
+export const noBiasTest = r => !r || isFinite(r.interceptP) ? ""
+  : r.singularMatrix ? `the same ${r.same ?? "precision"} in all studies` : r.noResiduals ? "all studies are exactly on the line" : tooFew(r);
+export const noBeggTest = r => isFinite(r?.p) ? "" : "k < 3";
+export const noWaapTest = r => isFinite(r?.p) ? "" : !(r?.k > 1) ? "one study"
+  : r.fallback || r.kAdequate === r.k ? "the effects do not differ" : `the effects of the ${r.kAdequate} studies with enough power do not differ`;
+
 const anyCluster = studies => studies.some(s => !s.filled && s.cluster?.trim());
 
 // Why there is no cluster-robust interval although clusters were entered; null if there is one, or no clusters.
@@ -109,7 +144,8 @@ export function clusterProblem(m, studies, what = "pooled result") {
   if (!anyCluster(studies)) return null;
   if (m.isMH || m.isPeto) return { severity: "info", text: "Cluster-robust SE is not available for M-H/Peto methods." };
   if (m.isGLMM) return { severity: "info", text: `The ${what} does not use the clusters: a GLMM has no cluster-robust SE.` };
-  return m.robustError ? { severity: "warn", text: `Cluster-robust SE: ${m.robustError}` } : null;
+  return m.robustError ? { severity: "warn", text: `Cluster-robust SE: ${m.robustError}` }
+    : m.isClustered && isNaN(m.robustSE) ? { severity: "warn", text: `Cluster-robust SE: ${NO_ROBUST_SE}` } : null;
 }
 
 // How the groups were pooled, where it differs from the main analysis. Below the subgroup table and the orchard plot
@@ -202,7 +238,7 @@ export function summaryData(args) {
 
   const note = isMHorPeto
     ? `Fixed-effect pooling (${methodLabel}) — RE estimate, τ², and prediction interval not applicable. FE = fixed effects; CI = confidence interval.`
-    : `FE = fixed effects${m.isGLMM ? " (the same model with τ² = 0)" : ""}; RE = random effects; CI = confidence interval; PI = prediction interval.${cles ? " CLES = common language effect size = Φ(g/√2); probability that a randomly drawn score from group 1 exceeds group 2 (McGraw & Wong, 1992)." : ""}${m.isClustered ? " Robust CI uses cluster-robust (sandwich) standard errors." : ""}${m.isGLMM ? sentence(GLMM_NOTE) + (rows.some(([, v]) => v.includes("∞")) ? " ∞ = no limit on that side." : "") + sentence(leftOutNote(m)) : ""}`;
+    : `FE = fixed effects${m.isGLMM ? " (the same model with τ² = 0)" : ""}; RE = random effects; CI = confidence interval; PI = prediction interval.${cles ? " CLES = common language effect size = Φ(g/√2); probability that a randomly drawn score from group 1 exceeds group 2 (McGraw & Wong, 1992)." : ""}${sentence(noSpreadNote(m))}${m.isClustered ? " Robust CI uses cluster-robust (sandwich) standard errors." : ""}${m.isGLMM ? sentence(GLMM_NOTE) + (rows.some(([, v]) => v.includes("∞")) ? " ∞ = no limit on that side." : "") + sentence(leftOutNote(m)) : ""}`;
 
   return {
     settings,
@@ -225,54 +261,54 @@ export function pubBiasData(args) {
   const { egger, begg, fatpet, petpeese, fsn, tes, waap, harbord, peters, deeks, ruecker, rueckerTau2, hc,
           profile, fsnTrivial = 0.1, fsnDirection = "auto", ciLevel = "95" } = args;
 
-  const na  = v => isFinite(v) ? fmt(v) : "—";
   const naP = v => isFinite(v) ? fmtP_APA(v) : "NA";
 
   // "estimate, SE = …, 95% CI [lo, hi]" of a regression coefficient, with t critical values as on screen
   const alpha = 1 - ciLevel / 100;
   const withCI = (est, se, df, back = x => x) => {
-    if (!isFinite(est)) return "—";
+    if (!isFinite(est)) return null;
     if (!isFinite(se) || !(df > 0)) return fmt(back(est));
     const half = tCritical(df, alpha) * se;
     return `${fmt(back(est))}, SE = ${fmt(se)}, ${ciLevel}% CI ${fmtCI_APA(back(est - half), back(est + half))}`;
   };
+  const why = (text, reason) => reason ? `${text ?? "—"} (${reason})` : text;
   const effect = r => withCI(r?.intercept, r?.interceptSE, r?.df, profile.transform);
   const robust = (name, r, se, p) => r?.clustersUsed
     ? [[`${name}, cluster-robust (C = ${r.clustersUsed})`, `SE = ${fmt(r[se])}`, naP(r[p])]] : [];
 
   const rows = [
-    ["Egger’s test (intercept)", withCI(egger?.intercept, egger?.se, egger?.df), naP(egger?.p)],
+    ["Egger’s test (intercept)", why(withCI(egger?.intercept, egger?.se, egger?.df), noBiasTest(egger)), naP(egger?.p)],
     ...robust("Egger’s test", egger, "robustInterceptSE", "robustInterceptP"),
-    ["Begg’s test (rank correlation τ)", na(begg?.tau),          naP(begg?.p)],
-    ["FAT — β₁ (bias)", isFinite(fatpet?.slope) ? `${fmt(fatpet.slope)}, SE = ${fmt(fatpet.slopeSE)}` : "—", naP(fatpet?.slopeP)],
+    ["Begg’s test (rank correlation τ)", why(isFinite(begg?.tau) ? fmt(begg.tau) : null, noBeggTest(begg)), naP(begg?.p)],
+    ["FAT — β₁ (bias)", why(isFinite(fatpet?.slope) ? `${fmt(fatpet.slope)}, SE = ${fmt(fatpet.slopeSE)}` : null, noBiasTest(fatpet)), naP(fatpet?.slopeP)],
     ...robust("FAT", fatpet, "robustSlopeSE", "robustSlopeP"),
-    ["PET — effect at SE → 0", effect(fatpet), naP(fatpet?.interceptP)],
+    ["PET — effect at SE → 0", why(effect(fatpet), noBiasTest(fatpet)), naP(fatpet?.interceptP)],
     ...robust("PET", fatpet, "robustInterceptSE", "robustInterceptP"),
     isFinite(petpeese?.peese?.intercept)
       ? [`PEESE — effect at vᵢ → 0${petpeese.usePeese ? " ✓" : ""}`,
-         effect(petpeese.peese),
+         why(effect(petpeese.peese), noBiasTest(petpeese.peese)),
          naP(petpeese.peese.interceptP)]
-      : ["PEESE", "—", "NA"],
+      : ["PEESE", why(null, noBiasTest(petpeese?.peese)), "NA"],
     ...([
       ["Harbord", "intercept", harbord],
       ["Peters",  "slope",     peters],
       ["Deeks",   "slope",     deeks],
       ["Rücker, AS-Egger", "intercept", ruecker],
       ["Rücker with τ², AS-Thompson", "slope", rueckerTau2],
-    ].map(([name, coef, r]) => [`${name} (${coef})`, na(r?.[coef]), naP(r?.[coef + "P"])])),
+    ].map(([name, coef, r]) => [`${name} (${coef})`, why(isFinite(r?.[coef]) ? fmt(r[coef]) : null, noBiasTest(r)), naP(r?.[coef + "P"])])),
     tes && isFinite(tes.p)
       ? ["TES (exact test)", `O = ${tes.O}, E = ${fmt(tes.E)}`, naP(tes.p)]
-      : ["TES (test of excess significance)", "—", "NA"],
+      : ["TES (test of excess significance)", `— (${args.m?.isMH || args.m?.isPeto ? "not available for Mantel-Haenszel or Peto" : "k < 2"})`, "NA"],
     waap && isFinite(waap.estimate)
       ? [`WAAP-WLS (k_adequate = ${waap.kAdequate} of ${waap.k}${waap.fallback ? "; fewer than 2, so all studies used" : ""})`,
-         `${fmt(profile.transform(waap.estimate))}, SE = ${fmt(waap.se)}, ${ciLevel}% CI [${fmt(profile.transform(waap.ci[0]))}, ${fmt(profile.transform(waap.ci[1]))}]`,
+         why(`${fmt(profile.transform(waap.estimate))}, SE = ${fmt(waap.se)}, ${ciLevel}% CI [${fmt(profile.transform(waap.ci[0]))}, ${fmt(profile.transform(waap.ci[1]))}]`, noWaapTest(waap)),
          naP(waap.p)]
       : ["WAAP-WLS", "—", "NA"],
     hc && !hc.error
       ? ["Henmi-Copas CI",
          `${fmt(profile.transform(hc.beta))}, SE = ${fmt(hc.se)}, ${ciLevel}% CI [${fmt(profile.transform(hc.ci[0]))}, ${fmt(profile.transform(hc.ci[1]))}]`,
          "—"]
-      : ["Henmi-Copas CI", "—", "NA (k < 3)"],
+      : ["Henmi-Copas CI", `— (${hc?.error ?? "k < 3"})`, "NA"],
     hc && !hc.error && isFinite(hc.tau2)
       ? ["Henmi-Copas τ² (DL, bias-robust)", fmt(hc.tau2), "—"]
       : null,
@@ -290,7 +326,7 @@ export function pubBiasData(args) {
     + "TES = test of excess significance; O and E = observed and expected number of significant studies, E from the fixed-effect estimate and τ², one-sided <em>p</em>; "
     + `WAAP-WLS = weighted average of adequately powered studies; statistic is bias-corrected effect estimate [${ciLevel}% CI], unrestricted WLS; `
     + "Henmi-Copas = bias-robust CI centred on FE estimate (DL τ²). "
-    + "NA = fewer than 3 eligible studies or missing cell counts."
+    + "NA = not available; the column before says why."
     + sentence(pubBiasIvNote(args.ivMethod));
 
   return { headers: ["Test", "Statistic", "<em>p</em>"], rows, note, fsnLine, trimFill: trimFillText(args) };
@@ -408,7 +444,7 @@ export function selModelData(args) {
   const rows = !fn
     ? sel.cuts.map((c, j) => [
         `(${j === 0 ? "0" : sel.cuts[j - 1]}, ${c}]`,
-        isMLE && !isFinite(sel.se_omega[j]) ? `${fmtV(sel.omega[j])} (fixed)` : est(sel.omega[j], sel.se_omega[j]),
+        isMLE && (j === 0 || sel.referenceEmpty || !sel.nPerInterval[j]) ? `${fmtV(sel.omega[j])} (fixed)` : est(sel.omega[j], sel.se_omega[j]),
         String(sel.nPerInterval[j]),
       ])
     : sel.weightFn === "beta"
@@ -419,7 +455,7 @@ export function selModelData(args) {
     ["Adjusted τ²", `${fmtV(sel.tau2)}  ·  unadjusted: ${fmtV(sel.tau2_unsel)}`],
   );
   if (isMLE && isFinite(sel.LRT)) rows.push(
-    [`LRT (H₀: ${fn ? fn.h0 : "no selection"})`, `χ²(${sel.LRTdf}) = ${fmtV(sel.LRT)}, <em>p</em> ${fmtP_APA(sel.LRTp)}`],
+    [`LRT (H₀: ${fn ? fn.h0 : "no selection"})`, sel.LRTdf === 0 ? "— (no weight is estimated, so there is nothing to test)" : `χ²(${sel.LRTdf}) = ${fmtV(sel.LRT)}, <em>p</em> ${fmtP_APA(sel.LRTp)}`],
     ["Log-likelihood", `selection model: ${fmtV(sel.logLikSel)}  ·  unadjusted: ${fmtV(sel.logLikUnsel)}`],
   );
 
@@ -430,16 +466,26 @@ export function selModelData(args) {
 
   const empty = isMLE && !fn ? sel.nPerInterval.map((n, j) => n === 0 ? j + 1 : 0).filter(Boolean) : [];
   const emptyNote = empty.length === 0 ? ""
+    : sel.referenceEmpty ? " The first interval contains no studies, so there is nothing to compare the other weights with: all are fixed at 1."
     : ` Interval${empty.length > 1 ? "s" : ""} ${empty.join(", ")} contain${empty.length > 1 ? "" : "s"} no studies, so the weight is fixed at 1.`;
+
+  // Estimates without a standard error. A selection parameter without one is at a limit, or all p-values are almost 0
+  const shapes = sel.weightFn === "beta" ? [["a", sel.a, sel.se_a], ["b", sel.b, sel.se_b]] : [["δ", sel.delta, sel.se_delta]];
+  const atLimit = isMLE && fn ? shapes.filter(([, , se]) => !isFinite(se)) : [];
+  const noSE = !sel.ci_mu.every(isFinite)
+    ? " Standard errors and the CI are not available: the data do not determine all parameters of this model."
+    : sel.undetermined && atLimit.length ? " The data do not determine δ, because every p-value is almost 0, so it has no standard error."
+    : atLimit.map(([name, value]) => name === "δ" && value === 0 ? " δ is at its lower limit: the model without selection fits best. An estimate at a limit has no standard error."
+        : ` ${name} is at its ${value > 1 ? `upper limit of ${SEL_SHAPE_MAX}` : "lower limit, almost 0"}, so it has no standard error.`).join("");
 
   return {
     title:       fn ? fn.title : "Step-Function Selection Model",
     metaLine:    `${mode}  ·  p-values: ${sides}  ·  k = ${sel.k}`,
     headers, rows,
     note: (fn ? "" : "ω = selection weight relative to the first interval; ") + "μ̂ = pooled estimate; CI = confidence interval"
-      + (isMLE ? "; LRT = likelihood ratio test." + emptyNote
+      + (isMLE ? "; LRT = likelihood ratio test." + emptyNote + noSE
                : ". The weights are assumed, not estimated from the data, so compare how much the estimate moves under different weights."
-                 + " The CI holds only if the weights are correct; Vevea & Woods (2005) advise against reporting it.")
+                 + " The CI holds only if the weights are correct; Vevea & Woods (2005) advise against reporting it." + noSE)
       + (args.ivMethod ? ` Unadjusted = inverse-variance pooling with ${args.ivMethod}, not the GLMM.` : ""),
     emptyNote:   emptyNote.trim(),
     nCols:       headers.length,
@@ -495,7 +541,7 @@ export function influenceData(args) {
     headers: ["Study", "RE (LOO)", "Δτ²", "Std. Residual", "DFBETA", "DFFITS", "CovRatio", "Hat", "Cook’s D", "Flag"],
     rows,
     flagged,
-    note: `LOO = leave-one-out. ${influenceThresholds(k)}${sentence(inverseVarianceNote(args))}`,
+    note: `LOO = leave-one-out. ${influenceThresholds(k)}${sentence(influenceNote(influence))}${sentence(inverseVarianceNote(args))}`,
   };
 }
 
@@ -709,13 +755,24 @@ const collinearText = ({ colKinds }) => {
 const splineText = ({ name, knots }) => `The studies used have too few different values of ${name} for a spline with ${knots} knots, or too many of them share one value. `
   + (knots > 3 ? "Use fewer knots, or a linear term." : "Use a linear term.");
 
-// Why a GLMM regression has no numbers, as {severity, text}; null if it has them, or is by another method. An exception in the calculation, or too few
-// different values for a spline: for every method, and for a location-scale model. The text holds names that the user typed
+// Too few studies, or a singular design matrix: a regression with inverse variance, or a location-scale model (q: number of scale coefficients)
+function noFitText({ rankDeficientCause, error, k = 0, p = 2, q }) {
+  const need = q === undefined ? p + 1 : p + q;
+  if (rankDeficientCause === "insufficient_k")
+    return `${q === undefined ? "The regression" : "The location-scale model"} needs more complete data: ${k} ${k === 1 ? "study has" : "studies have"} all moderator values, `
+      + `but at least ${need} are required for ${p + (q ?? 0)} coefficient${p + (q ?? 0) === 1 ? "" : "s"}. Studies with a blank moderator cell are left out: fill in the missing values.`;
+  if (rankDeficientCause === "collinear")
+    return "The coefficients cannot be estimated: a moderator has the same value in all studies, or moderators are collinear, "
+      + "such as two numbers with proportional values, or two categorical columns with the same grouping. Leave one out.";
+  return error;
+}
+
+// Why a regression has no numbers, as {severity, text}; null if it has them. The text holds names that the user typed
 export function regressionProblem(reg) {
   const warn = text => ({ severity: "warn", text });
   if (reg?.rankDeficientCause === "exception") return warn(reg.error);
   if (reg?.rankDeficientCause === "few_values") return warn([...new Set(reg.shortSplines.map(splineText))].join(" "));
-  if (!reg?.isGLMM) return null;
+  if (!reg?.isGLMM) return reg?.rankDeficient ? warn(noFitText(reg)) : null;
   if (!reg.rankDeficient) {
     if (reg.convergence?.converged !== false) return null;
     const why = { ...GLMM_PROBLEM, no_se: "the standard errors could not be calculated." }[reg.convergence.reason];
@@ -778,7 +835,7 @@ export function regressionData(args) {
   const coefNote = `β = unstandardised regression coefficient. SE = standard error. CI = confidence interval. `
     + `<em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${fmtP_APA(reg.QEp)}.`
     + (reg.p > 1 ? ` <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> ${fmtP_APA(reg.QMp)}.` : "")
-    + R2str + clusterNote + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres))
+    + R2str + sentence(exactFitNote(reg)) + clusterNote + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres))
     + (reg.isGLMM ? sentence(regressionModelNote(reg)) + sentence(regressionStudyNote(reg)) + sentence(clusterProblem(reg, args.studies, "regression")?.text) : "");
 
   const metaLine  = `k = ${reg.k}  ·  ${method}  ·  ${ciLabel}  ·  τ² = ${fmt(reg.tau2)}  ·  I² = ${fmt(reg.I2)}%`;
@@ -864,7 +921,7 @@ export function locationScaleData(ls, ciLevel = "95", note = "") {
   const QMlocStr = ls.p > 1 && isFinite(ls.QM_loc)
     ? ` <em>Q</em>M_loc ${QMlabel(ls.QM_locDf, ls.df_beta)} = ${fmt(ls.QM_loc)}, <em>p</em> ${fmtP_APA(ls.QM_locP)}.`
     : "";
-  const locNote = `β = location coefficient. <em>Q</em>E(${ls.QEdf}) = ${fmt(ls.QE)}, <em>p</em> ${fmtP_APA(ls.QEp)}.${QMlocStr}${sentence(centredNote(ls.locCentres))}${sentence(note)}`;
+  const locNote = `β = location coefficient. <em>Q</em>E(${ls.QEdf}) = ${fmt(ls.QE)}, <em>p</em> ${fmtP_APA(ls.QEp)}.${QMlocStr}${sentence(exactFitNote(ls))}${sentence(centredNote(ls.locCentres))}${sentence(note)}`;
 
   // Scale coefficients (log τ²ᵢ = Zᵢγ)
   const scaleHeaders = ["Term", "γ", "SE", statLabel(ls.df_gamma), "<em>p</em>", widthCiLabel, "exp(γ)"];
@@ -900,6 +957,8 @@ export function locationScaleData(ls, ciLevel = "95", note = "") {
 // Meta-regression fitted values & residuals
 // ---------------------------------------------------------------------------
 
+// "" if every study has a standardized residual
+export const noResidualNote = reg => reg.stdResiduals?.some(r => !isFinite(r)) ? "— = this study alone determines a coefficient, so the model fits it exactly." : "";
 export function regressionFittedData(reg) {
   if (!reg || !reg.labels || !reg.fitted || regressionProblem(reg)) return null;
   const std = !reg.isGLMM;                            // a GLMM has no standardized residuals
@@ -909,7 +968,7 @@ export function regressionFittedData(reg) {
     const flag  = isFinite(sr) && Math.abs(sr) > Z_95;
     return { cells: [lbl || String(i + 1), fmt(reg.yi[i]), fmt(reg.fitted[i]), fmt(reg.residuals[i]), ...(std ? [fmt(sr)] : [])], flag };
   });
-  const note = std ? "Std. <em>e</em>ᵢ = standardized residual. |Std. <em>e</em>ᵢ| > 1.96 may indicate outliers." : REG_GLMM_FITTED_NOTE;
+  const note = std ? "Std. <em>e</em>ᵢ = standardized residual. |Std. <em>e</em>ᵢ| > 1.96 may indicate outliers." + sentence(noResidualNote(reg)) : REG_GLMM_FITTED_NOTE;
   return { headers, rows, note };
 }
 
@@ -988,7 +1047,7 @@ export function rveData(args) {
   const note = isHier
     ? "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). HIER MoM: ω² (between-cluster) and τ² (within-cluster) estimated via method-of-moments; weights = 1/(vⱼ + τ² + ω²); sandwich SE scale m/(m−p)."
     : "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). Working correlation model: ρ assumed constant within cluster.";
-  return { headers: ["Parameter", "Value"], rows, note };
+  return { headers: ["Parameter", "Value"], rows, note: note + sentence(rveNote(rveResult)) };
 }
 
 // ---------------------------------------------------------------------------
@@ -1052,7 +1111,6 @@ export function sensitivityData(args) {
 
   // ── Leave-one-out ──────────────────────────────────────────────────────────
   const loo     = leaveOneOut(realStudies, isMHorPeto ? "DL" : method, ciMethod, isMHorPeto ? null : m, { alpha });
-  const fullSig = loo.full.pval < 0.05;
   const fullEst = profile.transform(loo.full.RE);
 
   const looHeaders = ["Study omitted", "Estimate", `${widthCiLabel} (low)`, `${widthCiLabel} (high)`, "<em>I</em>² (%)", "τ²", "<em>p</em>", "Δ estimate"];
@@ -1072,9 +1130,9 @@ export function sensitivityData(args) {
       (delta >= 0 ? "+" : "") + sensFv(delta),
     ];
   });
-  const sigChanges = loo.rows.map(row => row.significant !== fullSig);
-  const looNote = ivNote + "Rows marked * change statistical significance (<em>p</em> = .05 threshold) when that study is omitted. Δ estimate = LOO estimate minus full-set estimate."
-    + (m.isGLMM ? sentence(glmmLooNote(loo.rows)) : "");
+  const sigChanges = loo.rows.map(row => changesSignificance(row, loo.full));
+  const note = ivNote + "Rows marked * change statistical significance (<em>p</em> = .05 threshold) when that study is omitted. Δ estimate = LOO estimate minus full-set estimate."
+    + sentence(m.isGLMM ? glmmLooNote(loo.rows) : looNote(loo.rows));
 
   // ── Estimator comparison ───────────────────────────────────────────────────
   const estData = estimatorComparison(realStudies, ciMethod, alpha);
@@ -1092,7 +1150,7 @@ export function sensitivityData(args) {
   });
   const estNote = (m.isGLMM ? GLMM_ESTIMATOR_NOTE + " " : isMHorPeto ? ivNote : "★ = currently selected estimator. ") + "Estimates on the same scale as the primary analysis.";
 
-  return { loo: { headers: looHeaders, rows: looRows, sigChanges, note: looNote }, est: { headers: estHeaders, rows: estRows, note: estNote } };
+  return { loo: { headers: looHeaders, rows: looRows, sigChanges, note }, est: { headers: estHeaders, rows: estRows, note: estNote } };
 }
 
 // ---------------------------------------------------------------------------

@@ -18,7 +18,7 @@
 // =============================================================================
 import { meta, compute, influenceDiagnostics, blupMeta, cumulativeMeta, subgroupAnalysis, metaRegression, testContrast, lsModel, veveaHedges,
   henmiCopas, robustMeta, petPeeseTest, failSafeN, waapWls, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, bayesMeta, profileLikTau2,
-  vcalc, mvMeta } from "../../stats/analysis.js";
+  vcalc, mvMeta, clES, priorSensitivity, estimatorComparison, baujat, leaveOneOut, adjustPvals } from "../../stats/analysis.js";
 import { permTestSync } from "../../stats/perm.js";
 
 const CI = { z: "normal", t: "t", knha: "KH" };
@@ -154,6 +154,40 @@ const ANALYSES = {
     const rows = farFrom0(d).map((s, i) => ({ ...s, study_id: d.study[i], outcome_id: d.outcome[i] }));
     const o = mvMeta(rows, vcalc(rows, { rho: 0.5 }), { struct: "CS", method: "REML", slopes: "common", moderators: ["x", "z", "xz"].map(cont) });
     return [["log-likelihood", o.logLik, e.ll, 1], ["beta", o.beta, e.beta, e.se, 1e-3], ["se", o.se, e.se, e.se, 1e-3], ["QM", o.QM, e.QM, e.QM, 1e-3], ["QE", o.QE, e.QE, e.QE, 1e-6]];
+  },
+  "Adjusted p-values"(d, e) {
+    return ["holm", "bonferroni"].map(method => [method, adjustPvals(arr(d.p), method), e[method], 1, 1e-9]);
+  },
+  "Probability of superiority"(d, e) {
+    return [["estimate", d.d.map(x => clES(x, [x, x]).estimate), e.estimate, 1, 1e-6], ["interval", d.d.map(x => clES(0, [x, x + 1]).ci[0]), e.estimate, 1, 1e-6]];
+  },
+  "Bayesian, other priors"(d, e) {
+    const rows = priorSensitivity(studies(d)), at = f => d.sigma_mu.map((s, i) => f(rows.find(r => r.sigma_mu === s && r.sigma_tau === d.sigma_tau[i])));
+    return [["mean", at(r => r.muMean), e.mean, e.sd, 5e-3], ["lower", at(r => r.muCI[0]), e.lo, e.sd, 1e-2], ["upper", at(r => r.muCI[1]), e.hi, e.sd, 1e-2], ["log BF", at(r => Math.log(r.BF10)), e.logBF, 1, 1e-3]];
+  },
+  "Table of estimators"(d, e) {
+    const all = estimatorComparison(studies(d), CI[d.test]), rows = d.methods.map(m => all.find(r => r.method === m)), pick = key => rows.map(r => r[key]);
+    // Half the width of the interval, or if Knapp-Hartung makes it almost 0, the size of the effects
+    const width = e.hi.map((hi, i) => Math.max((hi - e.lo[i]) / 2, 1e-9 * Math.max(...d.yi.map(Math.abs))));
+    const v = [...d.vi].sort((a, b) => a - b)[d.vi.length >> 1];
+    return [["estimate", pick("estimate"), e.est, width], ["lower", pick("lb"), e.lo, width], ["upper", pick("ub"), e.hi, width], ["tau2", pick("tau2"), e.tau2, e.tau2.map(t => Math.max(t, v / 1000))], ["I2", pick("i2"), e.I2, 100]];
+  },
+  "Regression, few and many studies"(d, e) {
+    const r = metaRegression(studies(d), [cont("x"), ...(d.z ? [cont("z")] : [])], d.method, "normal");
+    return [["tau2", r.tau2, e.tau2, Math.max(e.tau2, mean(d.vi) / 1000)], ["beta", r.beta, e.beta, e.se], ["se", r.se, e.se, e.se], ["QE", r.QE, e.QE, Math.max(1, e.QE), 1e-6], ["QM", r.QM, e.QM, Math.max(1, e.QM)]];
+  },
+  "Variance inflation"(d, e) {          // of moderators in other units: the same
+    const r = metaRegression(studies({ ...d, x: d.x.map(x => x * d.units) }), [cont("x"), cont("z")], "DL", "normal");
+    return [["VIF", r.vif.slice(1), e.vif, 1, 1e-3]];
+  },
+  "Baujat"(d, e) {
+    const { points } = baujat(studies(d));
+    return [["x", points.map(p => p.x), e.x, e.x.map(x => Math.max(x, 1)), 1e-6], ["influence", points.map(p => p.influence), e.influence, e.influence.map(x => Math.max(x, 1e-3)), 1e-6]];
+  },
+  "Leave-one-out, extreme data"(d, e) {
+    const s = studies(d), { rows } = leaveOneOut(s, d.method, "KH"), i = influenceDiagnostics(s, d.method, "KH"), v = mean(d.vi) / 1000;
+    return [["estimate", rows.map(r => r.estimate), e.est, e.se], ["tau2", rows.map(r => r.tau2), e.tau2, e.tau2.map(t => Math.max(t, 1e-3 * Math.min(v, 1)))], ["I2", rows.map(r => r.i2), e.I2, 100],
+      ["diagnostics, estimate", i.map(r => r.RE_loo), e.est, e.se], ["diagnostics, tau2", i.map(r => r.tau2_loo), e.tau2, e.tau2.map(t => Math.max(t, 1e-3 * Math.min(v, 1)))]];
   },
   "Permutation test"(d, e) {
     const o = metaRegression(studies(d), [cont("x"), cont("z")], "DL", CI[d.test]);

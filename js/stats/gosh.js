@@ -100,11 +100,13 @@ export function goshCompute(yi, vi, opts = {}) {
   const wi    = new Float64Array(k);  // wᵢ = 1/vᵢ
   const yiwi  = new Float64Array(k);  // yᵢwᵢ
   const yi2wi = new Float64Array(k);  // yᵢ²wᵢ  (for single-pass Q)
+  // Effects relative to the first one: Q is a difference of sums, which lose digits if the effects are large compared with their SEs
+  const origin = yi[0];
   for (let i = 0; i < k; i++) {
-    const w  = vi[i] > 0 ? 1 / vi[i] : 0;
+    const w  = vi[i] > 0 ? 1 / vi[i] : 0, y = yi[i] - origin;
     wi[i]    = w;
-    yiwi[i]  = yi[i] * w;
-    yi2wi[i] = yi[i] * yi[i] * w;
+    yiwi[i]  = y * w;
+    yi2wi[i] = y * y * w;
   }
 
   // ---- Determine strategy ----
@@ -140,7 +142,7 @@ export function goshCompute(yi, vi, opts = {}) {
     // n=1: no heterogeneity possible; guard against floating-point non-zero residual.
     const Q  = n > 1 ? Math.max(0, Wmu2 - Wmu * Wmu / W) : 0;
     const I2 = (n > 1 && Q > 0) ? Math.max(0, (Q - (n - 1)) / Q) * 100 : 0;
-    muArr[idx] = mu;
+    muArr[idx] = origin + mu;
     QArr[idx]  = Q;
     I2Arr[idx] = I2;
     nArr[idx]  = n;

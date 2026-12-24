@@ -1682,6 +1682,8 @@ export function drawInfluencePlot(influence, options = {}) {
   if (!influence || influence.length < 2) { drawNoDataPlaceholder(svg, +svg.attr("width") || 500, +svg.attr("height") || 400, influence?.length === 1 ? "Need ≥ 2 studies" : "No data"); return; }
 
   const k = influence.length;
+  influence = influence.filter(d => isFinite(d.hat) && isFinite(d.cookD));
+  if (!influence.length) { drawNoDataPlaceholder(svg, +svg.attr("width") || 500, +svg.attr("height") || 400, "Cook's distance cannot be calculated: the effects do not differ"); return; }
   const hatThresh  = 2 / k;
   const cookThresh = 4 / k;
 
@@ -4290,7 +4292,7 @@ export function drawBayesTauPosterior(result, options = {}) {
   const tauMax  = tauGrid[nGrid - 1];
   const densMax = d3.max(density);
 
-  const x = d3.scaleLinear().domain([0, tauMax]).range([0, iW]);
+  const x = d3.scaleLinear().domain([tauGrid[0], tauMax]).range([0, iW]);      // from 0, except for a narrow peak far from it
   const y = d3.scaleLinear().domain([0, densMax * 1.1]).range([iH, 0]);
 
   // ---- Gridlines ----
@@ -4302,7 +4304,7 @@ export function drawBayesTauPosterior(result, options = {}) {
   // ---- Helper: linearly interpolate density at arbitrary τ ----
   const interpDens = (tau) => {
     if (dtau <= 0) return 0;
-    const idx = Math.min(nGrid - 2, Math.max(0, Math.floor(tau / dtau)));
+    const idx = Math.min(nGrid - 2, Math.max(0, Math.floor((tau - tauGrid[0]) / dtau)));
     const frac = (tau - tauGrid[idx]) / dtau;
     return density[idx] * (1 - frac) + density[idx + 1] * frac;
   };

@@ -8,6 +8,7 @@
 // -------
 //   wls(X, y, w)              — weighted least squares; returns { beta, vcov, rankDeficient }
 //   wlsCholesky(X, y, w)      — wls via Cholesky (2× faster for SPD); falls back to wls
+//   separateHeavy(X, w)       — columns of X combined so that studies with far more weight than others do not hide them
 //   diagSE(vcov, s2)          — diagonal SEs: √max(0, vcov[j][j]·s2) for each j
 //   matInverse(A)             — Gauss-Jordan inverse; returns null if singular
 //   logDet(A)                 — log|det(A)| via Gaussian elimination
@@ -16,7 +17,6 @@
 //   cholFactor(m)             — lower-triangular L s.t. m = LL'; null if not PD
 //   cholLogDet(L)             — log|det(LL')| = 2·Σ log(Lⱼⱼ)
 //   cholSolveVec(L, b)        — solve LL'x = b via forward+back substitution
-//   symEigenvalues(A)         — eigenvalues of a symmetric matrix (cyclic Jacobi)
 //   cholInverse(L)            — full inverse of LL' via column-by-column solves
 // =============================================================================
 
@@ -30,8 +30,69 @@
  *   beta: p-length coefficient vector;
  *   vcov: p×p variance-covariance matrix = (X'WX)⁻¹;
  *   rankDeficient: true when X'WX is singular (all results NaN-filled).
+ *   free, logDetV: only if one study has far more weight than another; see unevenWls().
  */
 export function wls(X, y, w) {
+  return unevenWls(X, y, w) ?? evenWls(X, y, w, matInverse);
+}
+
+// If a study has a million times the weight of another, X'WX has numbers of about its weight in every cell, and what the others add is lost in rounding (at a
+// ratio of 1e14 the matrix even counts as singular). So the columns of X are combined to new ones, Z = X·T, in which the p studies with the most
+// weight are the rows of the identity matrix (Gauss-Jordan elimination with full pivoting): each has a cell of its own on the diagonal of Z'WZ.
+// rows: these studies. logDetT: log|det T|. Returns null if the weights are not so uneven.
+const UNEVEN = 1e6;
+export function separateHeavy(X, w) {
+  const p = X[0].length;
+  if (p < 2) return null;
+  let most = 0, least = Infinity;
+  for (const wi of w) { if (wi > most) most = wi; if (wi < least) least = wi; }
+  if (!(most > UNEVEN * least && least > 0 && most < Infinity)) return null;
+
+  const Z = X.map(row => row.slice()), T = X[0].map((_, i) => X[0].map((_, j) => +(i === j))), rows = [], root = w.map(Math.sqrt);
+  const all = [...Z, ...T], size = Array(p).fill(0);
+  for (const row of X) for (let j = 0; j < p; j++) size[j] = Math.max(size[j], Math.abs(row[j]));
+  let logDetT = 0;
+  for (let j = 0; j < p; j++) {
+    let best = 0, row = -1, col = -1;
+    for (let i = 0; i < Z.length; i++) if (!rows.includes(i)) for (let c = j; c < p; c++) {
+      const x = Math.abs(Z[i][c]) / size[c];
+      if (x > 1e-10 && root[i] * x > best) { best = root[i] * x; row = i; col = c; }
+    }
+    if (row < 0) return null;
+    if (col !== j) for (const r of all) { const x = r[j]; r[j] = r[col]; r[col] = x; }
+    [size[j], size[col]] = [size[col], size[j]];
+    const pivot = [...Z[row]];
+    logDetT -= Math.log(Math.abs(pivot[j]));
+    for (const r of all) {
+      r[j] /= pivot[j];
+      for (let c = 0; c < p; c++) if (c !== j) r[c] -= pivot[c] * r[j];
+    }
+    rows.push(row);
+    for (let c = 0; c < p; c++) Z[row][c] = +(c === j);
+  }
+  return { Z, T, rows, logDetT };
+}
+
+// wls() for such weights: β = T·γ. free: for the studies with the most weight [study, 1 − leverage, residual], which are also lost as differences: the residual is
+// (1 − h)·(y − its prediction without the study). logDetV: log|(X'WX)⁻¹|, which vcov no longer determines if two studies have nearly all the weight
+function unevenWls(X, y, w) {
+  const separate = separateHeavy(X, w);
+  if (!separate) return null;
+  const { Z, T, rows, logDetT } = separate;
+  const fit = evenWls(Z, y, w, matInverse);
+  if (fit.rankDeficient) return null;
+  const times = (A, b) => A.map(row => row.reduce((s, a, i) => s + a * b[i], 0));
+  const free = rows.map((i, j) => {              // 1 − h = 1/(1 + w·z'(Z'WZ without this study)⁻¹z), and z is column j of the identity matrix
+    const without = evenWls(Z, y, w.map((x, r) => r === i ? 0 : x), matInverse);
+    if (without.rankDeficient) return [i, 0, 0];
+    const f = 1 / (1 + w[i] * without.vcov[j][j]);
+    return [i, f, f * (y[i] - without.beta[j])];
+  });
+  const half = T.map(row => times(fit.vcov, row));
+  return { beta: times(T, fit.beta), vcov: half.map(h => times(T, h)), rankDeficient: false, free, logDetV: 2 * logDetT + logDet(fit.vcov) };
+}
+
+function evenWls(X, y, w, invert) {
   const k = X.length;
   const p = X[0].length;
 
@@ -52,7 +113,7 @@ export function wls(X, y, w) {
   }
 
   // --- Invert X'WX ---
-  const inv = matInverse(XtWX);
+  const inv = invert(XtWX);
   if (inv === null) {
     return {
       beta: Array(p).fill(NaN),
@@ -236,30 +297,7 @@ export function cholInverse(L) {
 // Falls back to matInverse when X'WX is not positive-definite (e.g. rank-deficient X).
 // Same return shape as wls(): { beta, vcov, rankDeficient }.
 export function wlsCholesky(X, y, w) {
-  const k = X.length, p = X[0].length;
-  const XtWX = Array.from({ length: p }, () => Array(p).fill(0));
-  const XtWy = Array(p).fill(0);
-  for (let i = 0; i < k; i++) {
-    const wi = w[i];
-    for (let j = 0; j < p; j++) {
-      XtWy[j] += wi * X[i][j] * y[i];
-      for (let l = j; l < p; l++) {
-        const v = wi * X[i][j] * X[i][l];
-        XtWX[j][l] += v;
-        if (l !== j) XtWX[l][j] += v;
-      }
-    }
-  }
-  const L   = cholFactor(XtWX);
-  const inv = L !== null ? cholInverse(L) : matInverse(XtWX);
-  if (inv === null) {
-    return {
-      beta: Array(p).fill(NaN),
-      vcov: Array.from({ length: p }, () => Array(p).fill(NaN)),
-      rankDeficient: true
-    };
-  }
-  return { beta: inv.map(row => row.reduce((a, v, j) => a + v * XtWy[j], 0)), vcov: inv, rankDeficient: false };
+  return unevenWls(X, y, w) ?? evenWls(X, y, w, A => { const L = cholFactor(A); return L ? cholInverse(L) : matInverse(A); });
 }
 
 // log|det(A)| via partial-pivoting Gaussian elimination.
@@ -290,23 +328,4 @@ export function logDet(A) {
 // Returns p-vector: √max(0, vcov[j][j] · s2) for each j.
 export function diagSE(vcov, s2 = 1) {
   return vcov.map((row, j) => Math.sqrt(Math.max(0, row[j] * s2)));
-}
-
-// symEigenvalues(A) → eigenvalues of a symmetric matrix, largest first (cyclic Jacobi).
-export function symEigenvalues(A) {
-  const n = A.length, M = A.map(r => r.slice());
-  for (let sweep = 0; sweep < 50; sweep++) {
-    let off = 0, diag = 0;
-    for (let i = 0; i < n; i++) { diag += M[i][i] ** 2; for (let j = 0; j < i; j++) off += M[i][j] ** 2; }
-    if (off <= 1e-28 * diag) break;
-    for (let p = 0; p < n - 1; p++) for (let q = p + 1; q < n; q++) {
-      if (M[p][q] === 0) continue;
-      const th = (M[q][q] - M[p][p]) / (2 * M[p][q]);
-      const t  = (th >= 0 ? 1 : -1) / (Math.abs(th) + Math.sqrt(th * th + 1));
-      const c  = 1 / Math.sqrt(t * t + 1), s = t * c;
-      for (let i = 0; i < n; i++) { const a = M[i][p], b = M[i][q]; M[i][p] = c * a - s * b; M[i][q] = s * a + c * b; }
-      for (let i = 0; i < n; i++) { const a = M[p][i], b = M[q][i]; M[p][i] = c * a - s * b; M[q][i] = s * a + c * b; }
-    }
-  }
-  return M.map((r, i) => r[i]).sort((a, b) => b - a);
 }

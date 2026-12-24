@@ -150,7 +150,7 @@ function getGuide()      { return (_guideMod      ??= import(`./guide.js${_cb}` 
 function getOnboarding() { return (_onboardingMod ??= import(`./onboarding.js${_cb}`).catch(e => { _onboardingMod = null; throw e; })); }
 import { serializeSession, parseSession, missingInputCols } from "../io/session.js";
 import { saveDraft, loadDraft, clearDraft } from "../io/autosave.js";
-import { MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, convergenceBadge, inverseVarianceNote, pubBiasIvNote,
+import { MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, noSpreadNote, rveNote, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, pubBiasIvNote,
          regressionProblem, regressionBubbleNote, glmmForestNote, cumulativeNote, orchardNote, arrowNote } from "../io/sections.js";
 import { downloadBlob, readTextFile, serializeCSV } from "../io/io.js";
 import { Z_95 } from "../core/constants.js";
@@ -2935,7 +2935,8 @@ function _renderRveThreeLevel(ctx) {
           const rveLo   = profile.transform(rveResult.ci[0]);
           const rveHi   = profile.transform(rveResult.ci[1]);
           const reDisp  = profile.transform(m.RE);
-          const diffDir = rveResult.est > m.RE ? "higher" : rveResult.est < m.RE ? "lower" : "equal";
+          const diff    = rveResult.est - m.RE;
+          const diffDir = Math.abs(diff) <= 1e-10 * Math.max(m.seRE, Math.abs(m.RE)) ? "equal" : diff > 0 ? "higher" : "lower";   // 1e-10: rounding
           const rveMode = ctx.opts.rveMode;
           const rveRho  = ctx.opts.rveRho;
           const rveLine3 = rveMode === "hier"
@@ -2948,6 +2949,7 @@ function _renderRveThreeLevel(ctx) {
               ${rveLine3}<br>
               <span style="color:var(--fg-muted);font-size:0.93em">RE (cluster-robust): ${fmt(reDisp)} &nbsp;·&nbsp; RVE estimate is ${diffDir}.</span>
             </div>
+            ${rveNote(rveResult) ? `<div class="reg-note reg-warn">⚠ ${rveNote(rveResult)}</div>` : ""}
           `;
         }
       } else {
@@ -3123,6 +3125,7 @@ function _renderPooledPanel(ctx) {
       <span class="result-row-label">Test of pooled effect</span>
       <span class="result-stat-value">${m.dist === "t" ? `<em>t</em>(${m.df})` : "<em>z</em>"} = ${fmt(m.stat)}, <em>p</em> ${fmtPval(m.pval)}</span>
     </div>
+    ${noSpreadNote(m) ? `<div class="result-method-note">${noSpreadNote(m)}</div>` : ""}
     <div class="result-stat-row">
       <span class="result-row-label">Prediction interval</span>
       <span class="result-stat-value">${isFinite(pred_disp.lb) ? `[${fmt(pred_disp.lb)}, ${fmt(pred_disp.ub)}]` : "NA (k &lt; 3)"}${hBtn("het.pred")}</span>
@@ -3156,22 +3159,22 @@ function _renderPubBiasPanel(ctx) {
   const eggerTC  = isFinite(egger.df)  ? tCritical(egger.df,  alpha) : NaN;
   const fatpetTC = isFinite(fatpet.df) ? tCritical(fatpet.df, alpha) : NaN;
 
+  const why = (text, reason) => reason ? `${text} (${escapeHTML(reason)})` : text;
   const eggerStats = isFinite(egger.intercept)
     ? `intercept = ${fmt(egger.intercept)}, SE = ${fmt(egger.se)}, ${ciPct} [${fmt(egger.intercept - eggerTC * egger.se)}, ${fmt(egger.intercept + eggerTC * egger.se)}], <em>t</em>(${egger.df}) = ${fmt(egger.t)}, <em>p</em> ${fmtPval(egger.p)}`
-    : `intercept (k&lt;3)`;
+    : "intercept";
 
   const beggStats = isFinite(begg.tau)
     ? `τ = ${fmt(begg.tau)}, <em>z</em> = ${fmt(begg.z)}, <em>p</em> ${fmtPval(begg.p)}`
-    : `τ (k&lt;3)`;
+    : "τ";
 
   const fatStats = isFinite(fatpet.slope)
     ? `β₁ = ${fmt(fatpet.slope)}, SE = ${fmt(fatpet.slopeSE)}, <em>t</em>(${fatpet.df}) = ${fmt(fatpet.slopeT)}, <em>p</em> ${fmtPval(fatpet.slopeP)}`
-    : fatpet.singularMatrix ? `β₁ (singular design matrix — identical predictor values?)`
-    : `β₁ (k&lt;3)`;
+    : "β₁";
 
   const petStats = (() => {
     if (!isFinite(fatpet.intercept))
-      return fatpet.singularMatrix ? `(singular design matrix)` : `(k&lt;3)`;
+      return "NA";
     if (!isFinite(fatpetTC)) return `${fmt(profile.transform(fatpet.intercept))}, <em>p</em> ${fmtPval(fatpet.interceptP)}`;
     const lo = fmt(profile.transform(fatpet.intercept - fatpetTC * fatpet.interceptSE));
     const hi = fmt(profile.transform(fatpet.intercept + fatpetTC * fatpet.interceptSE));
@@ -3183,7 +3186,7 @@ function _renderPubBiasPanel(ctx) {
   const ppLabel = petpeese.usePeese ? "PEESE" : "PET";
   const ppStats = (() => {
     if (!isFinite(ppSrc.intercept))
-      return ppSrc.singularMatrix ? `NA (singular design matrix)` : `NA (k&lt;3)`;
+      return "NA";
     if (!isFinite(ppTC)) return `${fmt(profile.transform(ppSrc.intercept))}, <em>p</em> ${fmtPval(ppSrc.interceptP)} [${ppLabel}]`;
     const lo = fmt(profile.transform(ppSrc.intercept - ppTC * ppSrc.interceptSE));
     const hi = fmt(profile.transform(ppSrc.intercept + ppTC * ppSrc.interceptSE));
@@ -3194,7 +3197,7 @@ function _renderPubBiasPanel(ctx) {
     if (!isFinite(waap.estimate)) return `NA (k&lt;1)`;
     const [lo, hi] = waap.ci.map(v => fmt(profile.transform(v)));
     const fb = waap.fallback ? ` <span style='color:var(--fg-muted)'>(fewer than 2: all studies used)</span>` : "";
-    return `${fmt(profile.transform(waap.estimate))}, SE = ${fmt(waap.se)}, ${ciPct} [${lo}, ${hi}], <em>t</em>(${waap.df}) = ${fmt(waap.t)}, <em>p</em> ${isFinite(waap.p) ? fmtPval(waap.p) : "= NA"} | k<sub>adequate</sub> = ${waap.kAdequate}/${waap.k}${fb}`;
+    return `${fmt(profile.transform(waap.estimate))}, SE = ${fmt(waap.se)}, ${ciPct} [${lo}, ${hi}], <em>t</em>(${waap.df}) = ${fmt(waap.t)}, <em>p</em> ${isFinite(waap.p) ? fmtPval(waap.p) : `= NA (${noWaapTest(waap)})`} | k<sub>adequate</sub> = ${waap.kAdequate}/${waap.k}${fb}`;
   })();
 
   const hcStats = hc.error
@@ -3202,10 +3205,10 @@ function _renderPubBiasPanel(ctx) {
     : `${fmt(profile.transform(hc.beta))}, SE = ${fmt(hc.se)}, ${ciPct} [${fmt(profile.transform(hc.ci[0]))}, ${fmt(profile.transform(hc.ci[1]))}] (DL τ² = ${fmt(hc.tau2)})`;
 
   document.getElementById("pubBiasStats").innerHTML = `
-    &nbsp;&nbsp;${hBtn("bias.egger")}Egger: ${eggerStats}${eggerRobustNote}<br>
-    &nbsp;&nbsp;${hBtn("bias.begg")}Begg: ${beggStats}<br>
-    &nbsp;&nbsp;${hBtn("bias.fatpet")}FAT (bias): ${fatStats} &nbsp;·&nbsp; PET (effect at SE→0): ${petStats}${fatpetRobustNote}<br>
-    &nbsp;&nbsp;${hBtn("bias.petpeese")}${petpeese.usePeese?"<b>":""}PET-PEESE (corrected): ${ppStats}${petpeese.usePeese?"</b>":""}<br>
+    &nbsp;&nbsp;${hBtn("bias.egger")}Egger: ${why(eggerStats, noBiasTest(egger))}${eggerRobustNote}<br>
+    &nbsp;&nbsp;${hBtn("bias.begg")}Begg: ${why(beggStats, noBeggTest(begg))}<br>
+    &nbsp;&nbsp;${hBtn("bias.fatpet")}FAT (bias): ${why(fatStats, noBiasTest(fatpet))} &nbsp;·&nbsp; PET (effect at SE→0): ${why(petStats, noBiasTest(fatpet))}${fatpetRobustNote}<br>
+    &nbsp;&nbsp;${hBtn("bias.petpeese")}${petpeese.usePeese?"<b>":""}PET-PEESE (corrected): ${why(ppStats, noBiasTest(ppSrc))}${petpeese.usePeese?"</b>":""}<br>
     &nbsp;&nbsp;${hBtn("bias.fsn")}Fail-safe N (Rosenthal): ${isFinite(fsn.rosenthal)?Math.round(fsn.rosenthal):"NA"} &nbsp;·&nbsp; Orwin (trivial=${fsnTrivial}, dir=${fsnDirection}): ${isFinite(fsn.orwin)?Math.round(fsn.orwin):"NA"}<br>
     &nbsp;&nbsp;${hBtn("bias.tes")}TES: ${isFinite(tes.p) ? `O = ${tes.O} | E = ${fmt(tes.E)} | <em>p</em> ${fmtPval(tes.p)} (exact, one-sided)${tes.p<0.1?" <span style='color:var(--color-warning)'>⚠ excess</span>":""}` : `NA ${tes.k<2?"(k<2)":"(not available for Mantel-Haenszel or Peto)"}`}<br>
     &nbsp;&nbsp;${hBtn("bias.waap")}WAAP-WLS: ${waapStats}<br>
@@ -3221,13 +3224,13 @@ function _renderPubBiasPanel(ctx) {
       <summary style="cursor:pointer;color:var(--fg-muted);font-size:0.9em">Additional regression tests (binary outcomes)</summary>
       <div style="margin-top:4px">
         ${[
-          ["bias.harbord", "Harbord",  harbord,  "intercept", "k&lt;3 or no 2×2 counts"],
-          ["bias.peters",  "Peters",   peters,   "slope",     "k&lt;3 or no sample sizes"],
-          ["bias.deeks",   "Deeks",    deeks,    "slope",     "k&lt;3 or no 2×2 counts"],
-          ["bias.ruecker", "Rücker (AS-Egger)", ruecker, "intercept", "k&lt;3 or no 2×2 counts"],
-          ["bias.rueckertau2", "Rücker with τ² (AS-Thompson)", rueckerTau2, "slope", "k&lt;3 or no 2×2 counts"],
-        ].map(([key, name, r, coef, naMsg]) =>
-          `&nbsp;&nbsp;${hBtn(key)}${name}: ${coef} = ${isFinite(r[coef])?fmt(r[coef]):"NA"} | <em>p</em> ${isFinite(r[coef + "P"])?fmtPval(r[coef + "P"]):`NA (${r.singularMatrix ? "singular design matrix" : naMsg})`}`
+          ["bias.harbord", "Harbord",  harbord,  "intercept"],
+          ["bias.peters",  "Peters",   peters,   "slope"],
+          ["bias.deeks",   "Deeks",    deeks,    "slope"],
+          ["bias.ruecker", "Rücker (AS-Egger)", ruecker, "intercept"],
+          ["bias.rueckertau2", "Rücker with τ² (AS-Thompson)", rueckerTau2, "slope"],
+        ].map(([key, name, r, coef]) =>
+          `&nbsp;&nbsp;${hBtn(key)}${name}: ${coef} = ${isFinite(r[coef])?fmt(r[coef]):"NA"} | <em>p</em> ${isFinite(r[coef + "P"])?fmtPval(r[coef + "P"]):`NA (${escapeHTML(noBiasTest(r))})`}`
         ).join("<br>\n        ")}
       </div>
     </details>

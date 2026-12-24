@@ -443,10 +443,10 @@ function sectionSelectionModel(sel, profile, selLabel, nextTable, ciLevel, ivMet
   const htmlRows = d.rows.map(r => r.length < d.nCols
     ? `<tr><td>${renderRich(r[0])}</td><td colspan="${d.nCols - 1}">${renderRich(r[1])}</td></tr>`
     : `<tr>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
-  const direction = sel.mu > sel.RE_unsel ? "higher" : "lower";
+  const direction = d.muAdj === d.muUnadj ? "equal to" : sel.mu > sel.RE_unsel ? "higher than" : "lower than";
   const schemeText = d.isMLE ? "the estimated selection pattern" : `<em>${esc(selLabel)}</em> selection`;
   const interpNote = `Under ${schemeText} the adjusted estimate is ${d.muAdj} [${d.ciLo}, ${d.ciHi}]`
-    + ` — ${direction} than the unadjusted RE estimate of ${d.muUnadj}.`
+    + ` — ${direction} the unadjusted RE estimate of ${d.muUnadj}.`
     + (d.isMLE && isFinite(d.LRTp) && d.LRTp < 0.05
         ? ` The LRT rejects the null of no selection (<em>p</em> ${fmtP_APA(d.LRTp)}).`
         : "");

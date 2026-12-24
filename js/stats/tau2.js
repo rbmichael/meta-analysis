@@ -7,7 +7,7 @@
 
 import { chiSquareQuantile, clamp01 } from "../core/utils.js";
 import { REML_TOL } from "../core/constants.js";
-import { logDet } from "../core/linalg.js";
+import { logDet, separateHeavy } from "../core/linalg.js";
 
 // ================= STOPPING STEP =================
 // The iterations for τ² stop at a step below 1e-10 × max(1, typical sampling variance). τ² has rounding errors in proportion to the variances: if effects have
@@ -18,16 +18,10 @@ export function tau2Step(vi) {
   return REML_TOL * Math.max(1, Float64Array.from(vi).sort()[(vi.length - 1) >> 1]);
 }
 const stepFor = studies => tau2Step(studies.map(d => d.vi));
-
-function iterate(seed, updateFn, maxIter, tol) {
-  let tau2 = seed;
-  for (let iter = 0; iter < maxIter; iter++) {
-    const newTau2 = updateFn(tau2);
-    if (Math.abs(newTau2 - tau2) < tol) return { tau2: newTau2, converged: true, iters: iter + 1, tau2Boundary: newTau2 === 0 };
-    tau2 = newTau2;
-  }
-  return { tau2, converged: false, iters: maxIter, tau2Boundary: false };
-}
+// One very precise study makes the steps of the iterations below about as small as min(vᵢ) + τ², however far away the solution is. So a small step only counts
+// if it is also small compared with that: every weight 1/(vᵢ + τ²) then stays the same to 1e-6. A step of 1e-12·τ² is always small enough:
+// if τ² is far larger than the typical variance, its rounding errors can be more than tol. perm.worker.js has a copy.
+export const tau2Settled = (step, tau2, tol, least) => Math.abs(step) <= Math.max(tol, 1e-12 * tau2) && Math.abs(step) <= 1e-6 * (tau2 + least);
 
 // ================= DERSIMONIAN-LAIRD (DL) TAU² =================
 // Classic method-of-moments estimator (DerSimonian & Laird 1986, Controlled
@@ -42,7 +36,7 @@ export function tau2_DL(studies) {
   let W = 0, Wmu = 0;
   for (let i = 0; i < k; i++) { const wi = 1/vi[i]; W += wi; Wmu += wi * yi[i]; }
   const mu = Wmu / W;
-  return tau2Core_DL(vi, () => ({ e: yi.map(y => y - mu), h: vi.map(v => 1/(W*v)), W }), k - 1);
+  return tau2Core_DL(vi, () => ({ e: yi.map(y => y - mu), free: freeMean(vi.map(v => 1 / v), W), W }), k - 1);
 }
 
 // ================= HUNTER-SCHMIDT TAU² =================
@@ -113,22 +107,27 @@ export function tau2_SJ(studies) {
   }, k - 1);
 }
 
+// 1 − hᵢ, hᵢ = wᵢ/W: the leverages of a mean. For a study with nearly all the weight, 1 − wᵢ/W would lose its digits, so the weights of the others are added up
+function freeMean(w, W) {
+  return w.map((wi, i) => 2 * wi > W ? w.reduce((s, x, j) => j === i ? s : s + x, 0) / W : 1 - wi / W);
+}
+
 // ================= FISHER SCORING CORE =================
 // Shared loop for REML (useHat=true) and ML (useHat=false).
-// fitFn(tau2) → { e: residual[], h: hat-diagonal[], W: sumW } | null
+// fitFn(tau2) → { e: residual[], free: (1 − hat-diagonal)[], W: sumW } | null
 function fisherScoringCore(vi, fitFn, seed, tol, maxIter, useHat) {
-  const k = vi.length;
+  const k = vi.length, least = Math.min(...vi);
   let tau2 = seed;
   let iters = 0;
   let converged = false;
   for (; iters < maxIter; iters++) {
     const fit = fitFn(tau2);
     if (!fit) break;
-    const { e, h } = fit;
+    const { e, free } = fit;
     let score = 0, info = 0;
     for (let i = 0; i < k; i++) {
       const wi = 1 / (vi[i] + tau2);
-      const c = useHat ? 1 - h[i] : 1;
+      const c = useHat ? free[i] : 1;
       score += wi * wi * e[i] * e[i] - c * wi;
       info  += c * wi * wi;
     }
@@ -138,7 +137,7 @@ function fisherScoringCore(vi, fitFn, seed, tol, maxIter, useHat) {
     let sh = 0;
     while (newTau2 < 0 && sh++ < 20) { step /= 2; newTau2 = tau2 + step; }
     newTau2 = Math.max(0, newTau2);
-    if (Math.abs(newTau2 - tau2) < tol) { tau2 = newTau2; converged = true; iters++; break; }
+    if (tau2Settled(newTau2 - tau2, newTau2, tol, least)) { tau2 = newTau2; converged = true; iters++; break; }
     tau2 = newTau2;
   }
   return { tau2, converged, iters, maxIters: maxIter, tau2Boundary: converged && tau2 === 0 };
@@ -193,93 +192,51 @@ export function tau2_REML(studies, tol = stepFor(studies), maxIter = 100, tau2In
     let W = 0, Wmu = 0;
     for (let i = 0; i < k; i++) { const wi = 1/(vi[i]+tau2); W += wi; Wmu += wi * yi[i]; }
     const mu = Wmu / W;
-    return { e: yi.map(y => y - mu), h: vi.map(v => 1/(W*(v+tau2))), W };
+    return { e: yi.map(y => y - mu), free: freeMean(vi.map(v => 1 / (v + tau2)), W), W };
   };
   return tau2Core_REML(vi, reFitFn, seed, tol, maxIter);
 }
 
 // ================= TAU² PAULE-MANDEL =================
+// τ² with Q(τ²) = Σ (yᵢ − ȳ)²/(vᵢ + τ²) = target; see tau2Core_PM().
+function solvePM(studies, target, tol, maxIter, tau2Init) {
+  const vi = studies.map(d => d.vi);
+  const fit = tau2 => {
+    let W = 0, Wmu = 0;
+    for (const d of studies) { const wi = 1 / (d.vi + tau2); W += wi; Wmu += wi * d.yi; }
+    const mu = Wmu / W;
+    return { e: studies.map(d => d.yi - mu) };
+  };
+  const r = tau2Core_PM(vi, fit, target, tau2Init !== null ? Math.max(0, tau2Init) : 0, tol, maxIter);
+  return { ...r, tau2Boundary: r.converged && r.tau2 === 0 };
+}
+
 export function tau2_PM(studies, tol = stepFor(studies), maxIter = 100, tau2Init = null) {
   const k = studies.length;
-  if (k <= 1) return 0;
-  const seed = tau2Init !== null ? Math.max(0, tau2Init) : 0;
-  return iterate(seed, tau2 => {
-    let W = 0, Wmu = 0;
-    for (const d of studies) {
-      const wi = 1 / (d.vi + tau2);
-      W += wi; Wmu += wi * d.yi;
-    }
-    const mu = Wmu / W;
-    let Q = 0;
-    for (const d of studies) {
-      const r = d.yi - mu;
-      Q += r * r / (d.vi + tau2);
-    }
-    return Math.max(0, tau2 + (Q - (k - 1)) / W);
-  }, maxIter, tol);
+  return k <= 1 ? 0 : solvePM(studies, k - 1, tol, maxIter, tau2Init);
 }
 
 // ================= EB (EMPIRICAL BAYES) TAU² =================
-// Morris (1983) Empirical Bayes estimator. Uses the same RE-weighted Q(τ²)
-// as PM but applies a scaled update step:
-//
-//   adj = (Q(τ²) · k/(k−1) − k) / W
-//   τ²  ← max(0, τ² + adj)
-//
-// The factor k/(k−1) makes the step larger than PM's (Q − (k−1))/W by the
-// same ratio, so both converge to the same fixed point Q(τ²) = k−1.
-// In practice EB and PM agree to within machine precision; small numerical
-// differences arise only from floating-point rounding in the convergence check.
+// Empirical Bayes estimator (Morris 1983). Its own steps are
+//   τ² ← max(0, τ² + (Q(τ²)·k/(k−1) − k)/W),
+// which end where Q(τ²) = k − 1: the Paule-Mandel estimate. They can need more than 200 steps
+// when the variances are very unequal, so the solver of PM is used.
 export function tau2_EB(studies, tol = stepFor(studies), maxIter = 200, tau2Init = null) {
-  const k = studies.length;
-  if (k <= 1) return 0;
-  const df   = k - 1;
-  const seed = tau2Init !== null ? Math.max(0, tau2Init) : 0;
-  return iterate(seed, tau2 => {
-    let W = 0, Wmu = 0;
-    for (const d of studies) {
-      const wi = 1 / (d.vi + tau2);
-      W += wi; Wmu += wi * d.yi;
-    }
-    const mu = Wmu / W;
-    let Q = 0;
-    for (const d of studies) {
-      const r = d.yi - mu;
-      Q += r * r / (d.vi + tau2);
-    }
-    return Math.max(0, tau2 + (Q * k / df - k) / W);
-  }, maxIter, tol);
+  return tau2_PM(studies, tol, maxIter, tau2Init);
 }
 
 // ================= PMM (PAULE-MANDEL MEDIAN) TAU² =================
-// Median-unbiased variant of the PM estimator. Same fixed-point iteration
-// as PM but the target is the median of χ²(k−1) rather than its mean (k−1).
+// Median-unbiased variant of the PM estimator: the target is the median of χ²(k−1) rather
+// than its mean k−1.
 //
-// PM  iterates until Q(τ²) = k−1          (sets Q to expected chi-square)
-// PMM iterates until Q(τ²) = χ²₀.₅(k−1)  (sets Q to median chi-square)
+// PM   Q(τ²) = k−1
+// PMM  Q(τ²) = χ²₀.₅(k−1)
 //
-// Because the median of χ²(k−1) < k−1 for k > 2, the fixed-point update
-// τ² ← max(0, τ² + (Q − target) / W) drives τ² to a slightly larger value
-// than PM, giving a median-unbiased estimate under the RE model.
+// Because the median of χ²(k−1) < k−1 for k ≥ 2, τ² is slightly larger than with PM, which
+// makes it median-unbiased under the RE model.
 export function tau2_PMM(studies, tol = stepFor(studies), maxIter = 200, tau2Init = null) {
   const k = studies.length;
-  if (k <= 1) return 0;
-  const target = chiSquareQuantile(0.5, k - 1);
-  const seed   = tau2Init !== null ? Math.max(0, tau2Init) : 0;
-  return iterate(seed, tau2 => {
-    let W = 0, Wmu = 0;
-    for (const d of studies) {
-      const wi = 1 / (d.vi + tau2);
-      W += wi; Wmu += wi * d.yi;
-    }
-    const mu = Wmu / W;
-    let Q = 0;
-    for (const d of studies) {
-      const r = d.yi - mu;
-      Q += r * r / (d.vi + tau2);
-    }
-    return Math.max(0, tau2 + (Q - target) / W);
-  }, maxIter, tol);
+  return k <= 1 ? 0 : solvePM(studies, chiSquareQuantile(0.5, k - 1), tol, maxIter, tau2Init);
 }
 
 // ================= GENQM (GENERALISED Q, MEDIAN-UNBIASED) TAU² =================
@@ -287,12 +244,9 @@ export function tau2_PMM(studies, tol = stepFor(studies), maxIter = 200, tau2Ini
 // Finds τ² such that the observed FE Q-statistic equals the median of its
 // distribution under the RE model with heterogeneity τ².
 //
-// Under H(τ²): Q_FE ~ Σᵢ λᵢ(τ²) χ²(1), where λᵢ(τ²) are eigenvalues of
-// S·P·S, P = diag(1/vᵢ) − (1/vᵢ)(1/vᵢ)'/W, S = diag(√(vᵢ+τ²)).
-// For intercept-only models (p=1) S·P·S is a rank-1 perturbed diagonal matrix;
-// its k−1 positive eigenvalues are found via the secular equation
-//   Σ bᵢ²/(dᵢ − λ) = W,   dᵢ = (vᵢ+τ²)/vᵢ,   bᵢ² = (vᵢ+τ²)/vᵢ²
-// The CDF of Σλᵢ χ²(1) is computed by weightedChiSqCDF().
+// Under H(τ²): Q_FE ~ Σⱼ λⱼ(τ²) χ²(1), where λⱼ(τ²) are the eigenvalues of
+// S·P·S, P = A − AX(X′AX)⁻¹X′A, A = diag(aᵢ), S = diag(√(vᵢ+τ²)); X is a column of ones
+// for pooling. See quadraticFormCDF().
 export function tau2_GENQM(studies, tol = stepFor(studies), maxIter = 200) {
   const k = studies.length;
   if (k <= 1) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter };
@@ -307,68 +261,83 @@ export function tau2_GENQM(studies, tol = stepFor(studies), maxIter = 200) {
   const Q_obs  = yi.reduce((s, y, i) => s + wi[i] * (y - ybarFE) ** 2, 0);
   if (Q_obs <= 0) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter, tau2Boundary: true };
 
-  // k−1 positive eigenvalues of S·P·S via secular equation (rank-1 case)
-  function eigenvalues(tau2) {
-    const d   = vi.map(v => (v + tau2) / v);       // dᵢ
-    const b2  = vi.map(v => (v + tau2) / (v * v)); // bᵢ²
+  return tau2Core_GENQM(vi, vi.map(() => [1]), Q_obs, tol, maxIter);
+}
 
-    // Sort indices so d is in decreasing order
-    const idx = Array.from({ length: k }, (_, i) => i)
-      .sort((a, b) => d[b] - d[a]);
-    const ds  = idx.map(i => d[i]);
-    const b2s = idx.map(i => b2[i]);
-
-    const secular = lam =>
-      b2s.reduce((s, b, i) => s + b / (ds[i] - lam), 0) - W;
-
-    // Eigenvalue i lies between ds[i+1] and ds[i] (both ends when they are equal).
-    const lams = [];
-    for (let i = 0; i < k - 1; i++) {
-      let a = ds[i + 1], b = ds[i];
-      for (let j = 0; j < 64 && b - a > 1e-15 * b; j++) {
-        const m = (a + b) / 2;
-        if (secular(m) < 0) a = m; else b = m;
+// GENQM core, also for a regression with design matrix X. Q_obs: the observed Q (or QE) with weights 1/vᵢ.
+// The λⱼ themselves are not needed, only the product D(s) = Πⱼ (1 + 2λⱼs) = det(I + 2s·S·P·S). With eᵢ = 1 + 2s(vᵢ+τ²)/vᵢ it is
+//   Πᵢ eᵢ · det(X′AE⁻¹X) / det(X′AX)
+// (matrix determinant lemma), which takes k steps; to find the eigenvalues takes k² to k³.
+export function tau2Core_GENQM(vi, X, Q_obs, tol = tau2Step(vi), maxIter = 200) {
+  const k = vi.length, w = vi.map(v => 1 / v), p = X[0].length;
+  X = separateHeavy(X, w)?.Z ?? X;               // other columns with the same span: the ratio of the determinants stays the same
+  const log0 = logD(0)(0, 0)[0];
+  function logD(tau2) { return (sr, si) => {
+    let log = 0, arg = 0;
+    const re = X[0].map(() => Array(p).fill(0)), im = X[0].map(() => Array(p).fill(0));
+    for (let i = 0; i < k; i++) {
+      const a = 2 * w[i] * (vi[i] + tau2), er = 1 + a * sr, ei = a * si, m2 = er * er + ei * ei;
+      log += 0.5 * Math.log(m2);
+      arg += Math.atan2(ei, er);
+      for (let r = 0; r < p; r++) for (let c = 0; c < p; c++) {
+        const x = w[i] * X[i][r] * X[i][c] / m2;
+        re[r][c] += x * er;
+        im[r][c] -= x * ei;
       }
-      lams.push((a + b) / 2);
     }
-    return lams;
-  }
-
-  return solveGENQM(eigenvalues, Q_obs, tol, maxIter);
+    // Elimination without row swaps. All eᵢ are above the real axis, so all pivots are below it: their arguments add up without jumps
+    for (let j = 0; j < p; j++) {
+      const pr = re[j][j], pi = im[j][j], m2 = pr * pr + pi * pi;
+      log += 0.5 * Math.log(m2);
+      arg += Math.atan2(pi, pr);
+      for (let r = j + 1; r < p; r++) {
+        const fr = (re[r][j] * pr + im[r][j] * pi) / m2, fi = (im[r][j] * pr - re[r][j] * pi) / m2;
+        for (let c = j; c < p; c++) {
+          const xr = re[j][c], xi = im[j][c];
+          re[r][c] -= fr * xr - fi * xi;
+          im[r][c] -= fr * xi + fi * xr;
+        }
+      }
+    }
+    return [log, arg];
+  }; }
+  const cdf = tau2 => { const at = logD(tau2); return quadraticFormCDF((sr, si) => { const [log, arg] = at(sr, si); return [log - log0, arg]; }, Q_obs); };
+  return solveGENQM(cdf, tol, maxIter, Math.min(...vi));
 }
 
-// P(Σ λⱼ·χ²(1) ≤ q) for λⱼ > 0, by numerical inversion of its Laplace transform
-//   (1/s)·Πⱼ (1 + 2λⱼs)^(−1/2)
-// on Talbot's contour with the parameters of Weideman (2006, SIAM J Numer Anal
-// 44:2342-2362). Every singularity is on the negative real axis, so 24 nodes give
-// about 1e-12 accuracy for any number and spread of λ.
-export function weightedChiSqCDF(lams, q) {
+// P(Σ λⱼ·χ²(1) ≤ q) for λⱼ > 0, by numerical inversion of its Laplace transform:
+//   1/(2πi) ∫ exp(K(s)) ds,   K(s) = q·s − ½·log D(s) − log s,   D(s) = Πⱼ (1 + 2λⱼs)
+// logD(sr, si) gives log|D| and arg D at s = sr + i·si, with arg D continuous in s from 0 at s = 0. All singularities are at s ≤ 0.
+// The path is a hyperbola through the saddle point s₀ > 0, where K'(s₀) = 0, with its bend in the scale σ = 1/√K″(s₀) of the peak there:
+//   s = s₀ − SLOPE·σ·(cosh u − 1) + i·σ·sinh u
+// With aⱼ = 2λⱼ/(1 + 2λⱼs₀) and two more aⱼ = 1/s₀ for the log s, q = ½·Σaⱼ, so that K(s) − K(s₀) = ½·Σⱼ [aⱼz − log(1 + aⱼz)], z = s − s₀. On a line that goes to the left at
+// less than 45° from the vertical, the real part of every term falls from 0, so exp(K) falls along the path for any number and spread of λ, and there is no
+// cancellation. (Talbot's path, the same for all λ, has this problem: with 80 λ or more, D^(−½) gets far larger on it than the result.) Error: below 1e-10.
+const SLOPE = Math.tan(Math.PI / 8), STEP = 0.08;
+export function quadraticFormCDF(logD, q) {
   if (!(q > 0)) return 0;
-  const N = 24;
-  let sum = 0;
-  for (let n = 0; n < N / 2; n++) {           // conjugate nodes: use half, double the real part
-    const th  = (2 * n + 1) * Math.PI / N;
-    const cot = 1 / Math.tan(0.6407 * th);
-    const zr  = N * (0.5017 * th * cot - 0.6122), zi = N * 0.2645 * th;
-    const dr  = N * (0.5017 * cot - 0.5017 * 0.6407 * th * (1 + cot * cot)), di = N * 0.2645;
-    const sr  = zr / q, si = zi / q;
-    let logR = zr, arg = zi;                  // log of e^z · Π(1 + 2λs)^(−1/2) / s
-    for (const lam of lams) {
-      const re = 1 + 2 * lam * sr, im = 2 * lam * si;
-      logR -= 0.5 * Math.log(Math.hypot(re, im));
-      arg  -= 0.5 * Math.atan2(im, re);
-    }
-    logR -= Math.log(Math.hypot(sr, si));
-    arg  -= Math.atan2(si, sr);
-    // Im( e^{logR + i·arg} · (dr + i·di) ); the 1/i in the inversion turns it into the real part
-    sum += Math.exp(logR) * (Math.sin(arg) * dr + Math.cos(arg) * di);
+  // Newton's steps for s₀. K' is concave and negative at s = 1/q, so they go up to s₀ and never past it. The derivatives of f = log D come from its values just beside
+  // the real axis: arg D(s + iε) ≈ ε·f', log|D(s + iε)| ≈ f − ½ε²·f″. The path need not be exact, so that is enough. bend: s²·K″
+  let s0 = 1 / q, bend = 1;
+  for (let i = 0, step = Infinity; i < 100 && Math.abs(step) > 1e-3 * s0; i++) {
+    const e = 1e-3 * s0, [log, arg] = logD(s0, e);
+    bend = Math.max(1, 1 + 1e6 * (log - logD(s0, 0)[0]));
+    step = (0.5 * arg / e + 1 / s0 - q) * s0 * s0 / bend;
+    s0 += step;
   }
-  return clamp01(2 * sum / (N * q));
+  const scale = s0 / Math.sqrt(bend);
+  let sum = 0;
+  for (let u = 0; u < 40; u += STEP) {           // the path below the real axis is the mirror image: twice the real part
+    const ch = Math.cosh(u), sh = Math.sinh(u), sr = s0 - SLOPE * scale * (ch - 1), si = scale * sh, [log, arg] = logD(sr, si);
+    const size = ch * Math.exp(q * sr - 0.5 * log - Math.log(Math.hypot(sr, si))), angle = q * si - 0.5 * arg - Math.atan2(si, sr);
+    sum += (u ? 1 : 0.5) * size * (Math.cos(angle) - SLOPE * sh / ch * Math.sin(angle));     // the real part of exp(K)·(ds/du)/(i·σ)
+    if (size < 1e-15 * sum) break;
+  }
+  return clamp01(sum * scale * STEP / Math.PI);
 }
 
-// Find τ² where P(Q ≤ Q_obs) = 0.5. eigFn(τ²) → weights λ of Q's chi-square mixture. tol: from tau2Step().
-export function solveGENQM(eigFn, Q_obs, tol, maxIter = 200) {
-  const cdf = tau2 => weightedChiSqCDF(eigFn(tau2), Q_obs);
+// Find τ² where cdf(τ²) = P(Q ≤ Q_obs | τ²) is 0.5. tol: from tau2Step(). least: the smallest variance.
+export function solveGENQM(cdf, tol, maxIter = 200, least = 1) {
   if (cdf(0) <= 0.5) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter, tau2Boundary: true };
 
   let lo = 0, hi = tol / REML_TOL;               // the typical variance, at least 1
@@ -380,7 +349,8 @@ export function solveGENQM(eigFn, Q_obs, tol, maxIter = 200) {
   for (; iters < maxIter; iters++) {
     const mid = (lo + hi) / 2;
     if (cdf(mid) > 0.5) lo = mid; else hi = mid;
-    if (hi - lo < Math.max(tol, REML_TOL * hi)) { converged = true; iters++; break; }
+    // Not only small in the units of the typical variance, but also compared with τ²; see tau2Settled()
+    if (hi - lo < Math.max(Math.min(tol, 1e-6 * (lo + least)), REML_TOL * hi)) { converged = true; iters++; break; }
   }
   return { tau2: (lo + hi) / 2, converged, iters, maxIters: maxIter, tau2Boundary: false };
 }
@@ -463,14 +433,15 @@ function zeroIfHigher(r, vi, fitFn, isREML) {
 }
 
 // log|(X'WX)⁻¹|, from the correlation matrix so that it does not depend on the units of X
-function logDetVcov({ vcov, W }) {
+function logDetVcov({ vcov, W, logDetV }) {
+  if (logDetV !== undefined) return logDetV;                       // of unevenWls() in linalg.js
   if (!vcov) return -Math.log(W);                                  // intercept only
   const sd = vcov.map((row, i) => Math.sqrt(row[i]));
   return logDet(vcov.map((row, i) => row.map((c, j) => c / (sd[i] * sd[j])))) + 2 * sd.reduce((s, x) => s + Math.log(x), 0);
 }
 
 // REML core: Fisher scoring with leverage correction.
-// fitFn(tau2) → { e: residual[], h: hat-diagonal[], W: sumW, vcov: (X'WX)⁻¹ if there are moderators } | null
+// fitFn(tau2) → { e: residual[], free: (1 − hat-diagonal)[], W: sumW, vcov: (X'WX)⁻¹ if there are moderators, logDetV: its log-determinant if already known } | null
 export function tau2Core_REML(vi, fitFn, seed = 0, tol = tau2Step(vi), maxIter = 100) {
   return zeroIfHigher(fisherScoringCore(vi, fitFn, seed, tol, maxIter, true), vi, fitFn, true);
 }
@@ -481,33 +452,37 @@ export function tau2Core_ML(vi, fitFn, seed = 0, tol = tau2Step(vi), maxIter = 1
   return zeroIfHigher(fisherScoringCore(vi, fitFn, seed, tol, maxIter, false), vi, fitFn, false);
 }
 
-// PM core: fixed-point iteration. df = k − p.
+// PM core: Q(τ²) = Σ eᵢ²/(vᵢ+τ²) = df, where df = k − p, or the median of χ² for PMM, by Newton steps for 1/Q(τ²) = 1/df. The derivative of Q is
+// −Σ eᵢ²/(vᵢ+τ²)²: the coefficients minimise Q, so that their own change does not count. Q can be written as Σ cⱼ/(aⱼ + τ²) with fixed aⱼ, cⱼ ≥ 0, so 1/Q is concave
+// and nearly a straight line, and from 0 the steps never pass the solution. For Q itself each step at most doubles min(vᵢ) + τ² or so if two very precise studies differ.
 // fitFn(tau2) → { e: residual[], W: sumW } | null
 export function tau2Core_PM(vi, fitFn, df, seed = 0, tol = tau2Step(vi), maxIter = 100) {
+  const least = Math.min(...vi);
   let tau2 = seed;
   let iters = 0;
   let converged = false;
   for (; iters < maxIter; iters++) {
     const fit = fitFn(tau2);
     if (!fit) break;
-    const { e, W } = fit;
-    const QE = vi.reduce((s, v, i) => s + e[i] * e[i] / (v + tau2), 0);
-    const newTau2 = Math.max(0, tau2 + (QE - df) / W);
-    if (Math.abs(newTau2 - tau2) < tol) { tau2 = newTau2; converged = true; iters++; break; }
+    const { e } = fit;
+    let QE = 0, slope = 0;
+    for (let i = 0; i < vi.length; i++) { const r2 = e[i] * e[i] / (vi[i] + tau2); QE += r2; slope += r2 / (vi[i] + tau2); }
+    const newTau2 = slope > 0 ? Math.max(0, tau2 + (QE / df - 1) * QE / slope) : 0;
+    if (tau2Settled(newTau2 - tau2, newTau2, tol, least)) { tau2 = newTau2; converged = true; iters++; break; }
     tau2 = newTau2;
   }
   return { tau2, converged, iters, maxIters: maxIter };
 }
 
 // DL core: one-shot with leverage correction. fitFn0 uses FE weights. df = k − p.
-// fitFn0() → { e: residual[], h: hat-diagonal[], W: sumW } | null
+// fitFn0() → { e: residual[], free: (1 − hat-diagonal)[], W: sumW } | null
 export function tau2Core_DL(vi, fitFn0, df) {
   if (df <= 0) return 0;
   const fit = fitFn0();
   if (!fit) return 0;
-  const { e, h } = fit;
+  const { e, free } = fit;
   const QE = vi.reduce((s, v, i) => s + e[i] * e[i] / v, 0);
-  const c  = vi.reduce((s, v, i) => s + (1 - h[i]) / v, 0);
+  const c  = vi.reduce((s, v, i) => s + free[i] / v, 0);
   return c > 0 ? Math.max(0, (QE - df) / c) : 0;
 }
 
@@ -524,12 +499,12 @@ export function tau2Core_HS(vi, fitFn0, df, corrected = false) {
 }
 
 // Generalised-Q core for fixed weights a. fit is the WLS fit with those weights:
-// { e: residual[], h: hat-diagonal[] }. With P = A − AX(X'AX)⁻¹X'A, Pᵢᵢ = aᵢ(1 − hᵢ).
+// { e: residual[], free: (1 − hat-diagonal)[] }. With P = A − AX(X'AX)⁻¹X'A, Pᵢᵢ = aᵢ(1 − hᵢ).
 export function tau2Core_GENQ(vi, a, fit) {
   if (!fit) return 0;
   let Q = 0, trP = 0, trPV = 0;
   for (let i = 0; i < vi.length; i++) {
-    const pii = a[i] * (1 - fit.h[i]);
+    const pii = a[i] * fit.free[i];
     Q += a[i] * fit.e[i] ** 2; trP += pii; trPV += pii * vi[i];
   }
   return trP > 0 ? Math.max(0, (Q - trPV) / trP) : 0;

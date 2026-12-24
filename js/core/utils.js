@@ -53,6 +53,14 @@ export function weightedMean(values, weights) {
   const W = sum(weights);
   return W > 0 ? values.reduce((acc, v, i) => acc + v * weights[i], 0) / W : NaN;
 }
+// Effects relative to a typical one, for a regression with an intercept: the same slopes, residuals and τ². With the effects themselves, residuals have rounding errors
+// in proportion to the size of the effects. perm.worker.js has a copy
+export function fromTypical(yi) {
+  const typical = Float64Array.from(yi).sort()[(yi.length - 1) >> 1];
+  return yi.map(y => y - typical);
+}
+// A weighted residual sum of squares Σ wᵢeᵢ², for the Knapp-Hartung factor: 0 if it is only rounding error, as in metafor. It has no units
+export const withoutNoise = rss => rss <= Number.EPSILON ? 0 : rss;
 export function clamp01(v) { return Math.min(1, Math.max(0, v)); }
 // Exact Hedges' J correction factor using the log-gamma recurrence.
 // Γ(df/2) / [√(df/2) · Γ((df-1)/2)] — matches metafor escalc() exactly.
@@ -262,7 +270,8 @@ export function fCDF(f, d1, d2) {
 // 1 − fCDF when f is large (1−fCDF rounds to 0 above ~1/Number.EPSILON).
 // Floored at 1e-300 so downstream log(p) calls never receive −Infinity.
 export function fTailP(f, d1, d2) {
-  if (!isFinite(f) || f <= 0) return 1;
+  if (isNaN(f)) return NaN;
+  if (f <= 0) return 1;
   if (!isFinite(d1) || d1 <= 0 || !isFinite(d2) || d2 <= 0) return NaN;
   const num = d1 * f;
   if (!isFinite(num)) return 1e-300;  // d1·f overflow → enormous F → floor
@@ -275,7 +284,8 @@ export function fTailP(f, d1, d2) {
 export function regularizedGammaP(a, x) {
   // Lanczos approximation for gamma function
   const EPS = 1e-14;
-  const MAX_ITER = 100;
+  // Near x = a both expansions need about 8√a terms
+  const MAX_ITER = 100 + 10 * Math.sqrt(a);
 
   if (x < 0 || a <= 0) return NaN;
 

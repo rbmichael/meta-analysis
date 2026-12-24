@@ -601,7 +601,7 @@ function fitInDirection(studies, sides, direction, fit) {
 //   starts      starting values on the log scale
 //   pMin        p-values are kept within [pMin, 1 − pMin], where the function can reach 0 or ∞
 
-const SEL_SHAPE_MAX = 100;
+export const SEL_SHAPE_MAX = 100;
 const DELTA_STARTS  = [0.1, 0.5, 1, 2, 5, 25].map(d => [Math.log(d)]);
 const CONTINUOUS_MODELS = {
   halfnorm: { pMin: 0,    logW: ([d], q, j) => -d * q.p[j] ** 2, starts: DELTA_STARTS },
@@ -738,7 +738,9 @@ function fitContinuousPositive(studies, sides, weightFn, alpha) {
 
   // The optimiser only approaches δ = 0. And δ cannot be estimated if, say, every p is tiny. So take the
   // model without selection if it fits as well.
+  let undetermined = false;                      // δ = 1 fits as well as δ = 0
   if (!isBeta && logLikSel <= logLikUnsel + 1e-4) {
+    undetermined = -nll(mu0, mUnsel.tau2, [1]) > logLikUnsel - 1e-4;
     mu = mu0; tau2 = mUnsel.tau2; shapes = [0]; logLikSel = logLikUnsel; converged = true;
   }
 
@@ -775,7 +777,7 @@ function fitContinuousPositive(studies, sides, weightFn, alpha) {
     pval_mu: 2 * normalSF(Math.abs(zval_mu)),
     ci_mu: waldCI(mu, se_mu, alpha),
     tau2, se_tau2: tau2 * se[1],
-    ...(isBeta ? { a: shapes[0], se_a: se[2], b: shapes[1], se_b: se[3] } : { delta: shapes[0], se_delta: se[2] }),
+    ...(isBeta ? { a: shapes[0], se_a: se[2], b: shapes[1], se_b: se[3] } : { delta: shapes[0], se_delta: se[2], undetermined }),
     logLikSel:   logLikSel   - constant,
     logLikUnsel: logLikUnsel - constant,
     LRT, LRTdf, LRTp: LRT > 0 ? 1 - chiSquareCDF(LRT, LRTdf) : 1,
@@ -797,6 +799,8 @@ function fitContinuousPositive(studies, sides, weightFn, alpha) {
 // Each returns mu, se_mu, zval_mu, pval_mu, ci_mu; tau2, se_tau2; delta, se_delta (beta: a, se_a,
 // b, se_b); logLikSel, logLikUnsel, LRT, LRTdf, LRTp; RE_unsel, tau2_unsel, ciLow_unsel,
 // ciHigh_unsel; converged, iters, k, sides, direction, weightFn. With k < 4: error "insufficient_k".
+// undetermined (not beta): the data say nothing about δ, because every p-value is almost 0.
+// A shape at a limit has no SE. Limits: δ 0 and SEL_SHAPE_MAX, a and b 1e-5 and SEL_SHAPE_MAX.
 export const halfNormalSelModel = (studies, opts) => continuousSelModel(studies, "halfnorm", opts);
 export const negexpSelModel     = (studies, opts) => continuousSelModel(studies, "negexp",   opts);
 export const powerSelModel      = (studies, opts) => continuousSelModel(studies, "power",    opts);

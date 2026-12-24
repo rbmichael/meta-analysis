@@ -307,12 +307,13 @@ pub[[length(pub) + 1]] <- c(list(name = "alteplase (genodds)", type = "GOR"), g,
 # highest power (times SD^power) do not depend on that. A restricted cubic spline and ns() span the same curves.
 bcg <- escalc("RR", ai = tpos, bi = tneg, ci = cpos, di = cneg, data = dat.bcg)
 bcg$size <- with(bcg, tpos + tneg + cpos + cneg)
-for (x in c("year", "size")) for (curve in c("poly2", "poly3", "rcs3")) for (test in c("z", "knha")) {
-  v <- bcg[[x]]; z <- (v - mean(v)) / sd(v); q <- quantile(v, c(.1, .5, .9)); power <- if (curve == "poly3") 3 else 2
-  M <- if (curve == "rcs3") unclass(splines::ns(v, knots = q[2], Boundary.knots = q[c(1, 3)])) else outer(z, 1:power, `^`)
+for (x in c("year", "size")) for (curve in c("poly2", "poly3", "rcs3", "rcs4", "rcs5")) for (test in c("z", "knha")) {
+  v <- bcg[[x]]; z <- (v - mean(v)) / sd(v); power <- if (curve == "poly3") 3 else 2
+  rcs <- startsWith(curve, "rcs"); q <- if (rcs) quantile(v, list(rcs3 = c(.1, .5, .9), rcs4 = c(.05, .35, .65, .95), rcs5 = c(.05, .275, .5, .725, .95))[[curve]])   # Harrell's positions
+  M <- if (rcs) unclass(splines::ns(v, knots = q[-c(1, length(q))], Boundary.knots = range(q))) else outer(z, 1:power, `^`)
   r <- rma(bcg$yi, bcg$vi, mods = M, test = test, control = list(threshold = 1e-11, maxiter = 20000))
   e <- list(QM = num(r$QM), QMp = num(r$QMp), tau2 = num(r$tau2), QE = num(r$QE))
-  if (curve != "rcs3") e$top <- num(tail(r$beta, 1)) / sd(v)^power
+  if (!rcs) e$top <- num(tail(r$beta, 1)) / sd(v)^power
   do.call(rec, c(list(paste("Curve", curve, x, test), list(yi = as.numeric(bcg$yi), vi = as.numeric(bcg$vi), x = v)), e))
 }
 for (level in c(90, 99)) {

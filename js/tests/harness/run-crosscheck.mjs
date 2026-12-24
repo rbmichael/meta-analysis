@@ -213,6 +213,35 @@ export function runCrosscheck(log = console.log) {
     }
   });
 
+  // One variance is 1e-8, the others about 1e4. R: the formulas for one moderator, with the effects and x relative to that study, whose residual and leverage come from the
+  // regression without it. counts: how many of the 1999 permutations and the observed order (the same as given by the seed) have a QM of at least the observed one
+  group("permutation test with one tiny variance: page and worker", chk => {
+    const y = [244.36, -547.91, -240.75, -41.723, -180.14, -257.56, 110.99, -70.699], v = [1e-8, 5700, 6940, 10700, 9860, 11900, 13600, 12300], x = [0.168, 2.298, 0.591, -0.401, 0.026, 0.564, -0.857, -0.471];
+    const test = (mods, method, ci, nPerm) => {
+      const o = metaRegression(y.map((yi, i) => ({ yi, vi: v[i], x: x[i], g: "aabbccab"[i] })), mods, method, ci), { X, modRows } = permutationDesign(o), k = 8, p = X[0].length, common = { QM_obs: o.QM, nPerm, seed: 1, method, test: o.test };
+      let out;
+      const self = { postMessage: r => { if (r.type !== "progress") out = r; } };
+      vm.runInNewContext(src, { self, Math, Float64Array, Int32Array, Array, Number, isFinite, isNaN });
+      self.onmessage({ data: { yi: new Float64Array(o.yi), vi: new Float64Array(o.vi), X: new Float64Array(X.flat()), p, k, nMods: mods.length, modRows: new Float64Array(modRows.flat(2)),
+        modColLens: new Int32Array(modRows.map(r => r.length)), chi2Median: chiSquareQuantile(0.5, k - p), ...common } });
+      return { page: permTestSync({ yi: o.yi, vi: o.vi, Xf: X, modTests: o.modTests, modRows, ...common }), worker: out };
+    };
+    const X = { key: "x", type: "continuous" }, G = { key: "g", type: "categorical" };
+    for (const [method, ci, count, want] of [
+      ["DL", "normal", 214, [2.9058128509, 0.3297621245, 0.1830311883, 0.6237898074, 0.4037019261, 1.8113542250, 0.0056229621]],
+      ["DL", "KH", 84, [9.7367995318, 0.8170921255, 0.3322973594, 0.7832551327, 0.9450189995, 5.2473145953, 0.0102638373]],
+      ["REML", "normal", 119, [7.2773926285, 0.7550206051, 0.3268684413, 0.8061370412, 0.8410106519, 4.3588970937, 0.0034307420]],
+      ["REML", "KH", 91, [8.8999969882, 0.8070567412, 0.3428353495, 0.8334597618, 0.8969519590, 4.9800741208, 0.0036023009]]])
+      for (const [name, { QM_dist }] of Object.entries(test([X], method, ci, 2000))) {
+        want.forEach((q, i) => chk(`${name}, ${method} ${ci} ${i}`, QM_dist?.[i], q, 1e-6));
+        chk(`${name}, ${method} ${ci}, count`, QM_dist?.filter(q => q >= QM_dist[0] * (1 - 1e-7)).length, count);
+      }
+    for (const { method } of ref.reg[4].fits) for (const ci of ["normal", "t", "KH"]) {
+      const { page, worker } = test([X, G], method, ci, 40);
+      for (const dist of ["QM_dist", "modQM_dist"]) page[dist].forEach((q, i) => chk(`${method} ${ci} ${dist} ${i}`, worker[dist]?.[i], q));
+    }
+  });
+
   // x² of a sample size of 100,000 has a variance of about 1e-20, which was taken for a singular matrix
   group("perm.worker.js vs perm.js, quadratic sample size", chk => {
     const d = ref.other.find(o => o.kind === "Curve poly2 size z").data;

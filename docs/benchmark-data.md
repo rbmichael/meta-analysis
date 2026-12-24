@@ -2846,11 +2846,11 @@ models (Kim & Viechtbauer 2022; van Aert & van Assen 2023).
 
 ### EB-1 — BCG Vaccine log-RR (GENERIC, k=13)
 
-**Method:** Morris (1983) Empirical Bayes τ² estimator. Uses the same RE-weighted Q(τ²) statistic as PM but with a scaled update step:
+**Method:** Morris (1983) Empirical Bayes τ² estimator, defined by the steps
 
 adj = (Q(τ²) · k/(k−1) − k) / W,  τ² ← max(0, τ² + adj)
 
-where W = Σ wᵢ = Σ 1/(vᵢ+τ²). Both PM and EB converge to the fixed point Q(τ²) = k−1; EB simply takes a step scaled by k/(k−1) rather than 1, reaching the same limit with fewer iterations. Numerical differences from PM are sub-0.001.
+where W = Σ wᵢ = Σ 1/(vᵢ+τ²). They end at Q(τ²) = k−1, the solution of PM, so since 2026-12-25 the app finds both with the same Newton steps; see "Data at the limits".
 
 **R (generate.R block EB-1):**
 - tau2 = 0.318069, RE = −0.714968
@@ -2863,9 +2863,7 @@ where W = Σ wᵢ = Σ 1/(vᵢ+τ²). Both PM and EB converge to the fixed point
 
 ### PMM-1 — BCG Vaccine log-RR (GENERIC, k=13)
 
-**Method:** Paule-Mandel Median (PMM). Like PM, uses RE weights wᵢ = 1/(vᵢ + τ²), but finds τ² where Q(τ²) = χ²₀.₅(k−1) (the median of chi-square(k−1)) rather than its mean (k−1). Implemented as a fixed-point iteration:
-
-τ² ← max(0, τ² + (Q(τ²) − χ²₀.₅(k−1)) / W)
+**Method:** Paule-Mandel Median (PMM). Like PM, uses RE weights wᵢ = 1/(vᵢ + τ²), but finds τ² where Q(τ²) = χ²₀.₅(k−1) (the median of chi-square(k−1)) rather than its mean (k−1). Implemented with the steps of PM; see "Data at the limits".
 
 Because χ²₀.₅(k−1) < k−1 for k > 2, the iteration target is smaller than PM's, resulting in a slightly larger τ² (more conservative). Gives a median-unbiased τ² estimate.
 
@@ -2886,13 +2884,27 @@ Under H(τ²): Q_FE ~ Σᵢ λᵢ(τ²) χ²(1), where λᵢ(τ²) are the k−1
 - P = diag(1/vᵢ) − (1/vᵢ)(1/vᵢ)ᵀ / W  (FE P matrix, fixed)
 - S = diag(√(vᵢ + τ²))  (depends on τ²)
 
-For p=1 (intercept-only), S·P·S = diag(dᵢ) − bᵢbᵢᵀ/W where dᵢ = (vᵢ+τ²)/vᵢ, bᵢ² = (vᵢ+τ²)/vᵢ². Eigenvalues are found via the secular equation:
+**CDF method:** numerical inversion of the Laplace transform (1/s)·Π(1 + 2λⱼs)^(−1/2) on a hyperbola through the saddle point of the integrand, which depends on the λⱼ and on q (see `quadraticFormCDF()`); about 40 to 90 terms. Checked with:
 
-Σᵢ bᵢ²/(dᵢ − λ) = W
+| λⱼ | q | Reference | Largest difference |
+|---|---|---|---|
+| all 1, 29 values of n from 1 to 2000 | 0.3n to 3n | `pchisq()` | 5e-14 |
+| 104 sets of 2 to 500, ratio of largest to smallest up to 1e13 | 0.4 to 1.5 times Σλ, or the median | `davies()`, `farebrother()` and `imhof()` (`CompQuadForm`), where two of these agree to 1e-10 | 7e-11, not more than these differ from each other |
 
-The k−1 roots are located by bisection in the intervals (d_(i+1), d_(i)) (sorted decreasing d).
+Until 2026-12-25 the path was Talbot's contour (Weideman 2006) with 24 nodes, the same for all λⱼ. That loses its digits with many λⱼ: for λⱼ = 1 and q = 0.8n the error was 7e-6 for n = 40, 0.01 for 80, 0.07 for 100 and 1 for 140.
+**So τ² with GENQM was wrong for many studies.** Random data (yᵢ uniform on −1 to 1, vᵢ uniform on 0.01 to 0.31; `rma(method="GENQM", weights=1/vi)`, tolerance 1e-12):
 
-**CDF method:** numerical inversion of the Laplace transform (1/s)·Π(1 + 2λⱼs)^(−1/2) on Talbot's contour (Weideman 2006), 24 nodes, accurate to about 1e-12. It replaces an Imhof integral that failed for small k.
+| Studies | Moderators | metafor | App before | App now |
+|---|---|---|---|---|
+| 40 | 0 | 0.2875145 | 0.2875145 | 0.2875145 |
+| 100 | 0 | 0.2554725 | 0.2554722 | 0.2554725 |
+| 300 | 0 | 0.2176461 | 1.6338188 | 0.2176461 |
+| 300 | 1 | 0.2125445 | 0.5061118 | 0.2125445 |
+| 1000 | 0 | 0.2413624 | 3.5928768 | 0.2413624 |
+
+The eigenvalues themselves are not calculated. Their product is a determinant, which the matrix determinant lemma gives in k steps, also with moderators (design matrix X):
+
+Πⱼ(1 + 2λⱼs) = Πᵢ eᵢ · det(X′AE⁻¹X) / det(X′AX), with eᵢ = 1 + 2s(vᵢ+τ²)/vᵢ, E = diag(eᵢ) and A = diag(1/vᵢ)
 
 **Pooled estimate convention:** metafor GENQM uses FE weights for the pooled estimate; the app uses RE weights 1/(vᵢ+τ²), consistent with all other estimators. Expected RE in the benchmark is the app's RE value.
 
@@ -3171,7 +3183,6 @@ likelihood at least as high; estimates are compared if both found the same maxim
 - **Location-scale, τ² = 0 for some or all studies:** the scale coefficients go to minus infinity or are not identified. metafor
   prints whatever values its search stopped at. The app reports no standard errors and says why.
 - **Step function:** metafor stops weights at 100, the app does not.
-- **Identical effects in all studies:** the app gives a robust SE of 0, metafor none. Not in the data.
 - **Orwin's N** equals metafor's with `weighted = TRUE`.
 
 **Two maxima of the likelihood (ML and REML).** With one study far more precise than the others, the likelihood of τ² can have a maximum at 0
@@ -3192,8 +3203,8 @@ and the app said "did not converge" although the results were right. The typical
 | 10,000 | 36% → 0% | 35% → 0% | 16% → 0.2% | 21% → 0.2% | 31% → 0.2% | 14% → 0% |
 | 1,000,000 | 37% → 0% | 36% → 0% | 22% → 0.2% | 27% → 0.2% | 32% → 0.2% | 18% → 0% |
 
-What is left in this table are searches that do not finish on any scale. A false "did not converge" is still possible if the SD between studies is several hundred times the typical SE or more (none at 100 times,
-about 15 to 20% at 1,000 times). The pooled estimate and its SE differ from before by at most about 1e-9 SE, and not at all if the median variance is at most 1.
+What is left in this table are searches that do not finish on any scale. A step of 1e-12·τ² or less also counts, because of the rounding errors of a τ² far larger than the variances: without that, the app said "did not converge" for
+15 to 35% of random datasets with an SD between studies of 10,000 times the typical SE, and now for none of 400. The pooled estimate and its SE differ from before by at most about 1e-9 SE, and not at all if the median variance is at most 1.
 
 **Location-scale model: a better solution elsewhere (2026-12-25).** The likelihood can have several maxima, and the search can end in one that is not the highest. The estimates stay as they are, in line with
 metafor, but the app does a wider search and warns if it finds a log-likelihood that is at least 0.1 higher. In 2220 random datasets (k = 8 to 100) such a solution existed in 85, according to a much denser search, and the app warned
@@ -3204,6 +3215,41 @@ metafor's numbers is in `scripts/ui_reference.R` (`otherSolution`).
 For the estimates, τ² is at least 1e-8 (`MIN_VAR`). With sampling variances of about 1e-6 or less that changes the likelihood, so the wider search has no such limit. In 1000 other random datasets (k = 5 to 24, vi = 0.02 to 0.17)
 there were 33 warnings, the same at × 10,000, 32 at × 0.01, and 121 at × 0.001 (typical variance about 1e-7). There the limit changes the estimates themselves, and the better solution is often the one that metafor gives. R, with a
 likelihood without the limit, confirmed 40 of the 96 warnings that were not there at the original scale (the 40 checked). In larger units, per 1,000 for example, the limit does not matter.
+
+### Data at the limits (2026-12-25)
+
+`js/tests/harness/run-extremes.mjs` runs every analysis on data at the limits: 1 to 3 studies, equal effects, variances from 1e-8 to 1e6 in one dataset, empty cells, one cluster, collinear moderators. Each result must be finite or have a
+reason. The finite ones are compared with metafor on a sample of these data: "Table of estimators", "Leave-one-out, extreme data" and "Baujat" in `crosscheck_models.R`. Differences from metafor that remain:
+
+- **Knapp-Hartung if the effects do not differ at all**, or a regression fits every study: the SE is 0. metafor then prints t = Inf and p < .0001; the app gives the interval without width, but no t or p, and says why. As in metafor, a weighted
+  residual sum of squares of at most 2.2e-16 counts as 0.
+- **Begg's test with equal effects or equal variances:** metafor gives no τ and no p. The app gives τ = 0 and p = 1. (Before, equal effects could give τ = 1 with p < .001, from rounding errors.)
+- **Henmi-Copas with very unequal variances:** metafor's `hc()` stops with an error or uses an integral that is too coarse. With that integral cut into small steps, metafor's own code gives the interval of the app to 9 digits.
+- **GENQM with very unequal variances:** `rma()` stops with an error, so there is no comparison.
+
+**Paule-Mandel, EB, PMM and DLIT** used steps of (Q − df)/W, which can be very small. After 100 or 200 of them the app gave what it had, with a warning: for yᵢ = (−0.10, 0.27, 0.03, 0.06, −0.13, 0.01, 0.08), vᵢ = (0.2, 0.005, 0.03, 0.1,
+0.3, 0.006, 0.08) τ² = 0, but it is 0.00125934 (metafor, PM). Newton steps for 1/Q(τ²) = 1/df need 3 to 6 for ordinary data (4000 random datasets with variances of 0.01 to 0.3 per estimator: τ² within 1e-9 of the former value wherever that had converged), and up to 15 for the data in the next paragraph.
+
+**One to three tiny variances next to large ones.** Near the smallest variance, every step of these searches, and of Fisher scoring for REML and ML, is about as small as min(vᵢ) + τ², however far away the solution is. A step below the stopping step says nothing
+there: with yᵢ = (10, 110, 50, −80, 220), vᵢ = (1e-8, 1e4, 1e4, 1e4, 1e4) the search stopped at τ² = 2.4e-8, without a warning, but Q(τ²) = k − 1 is at 3746.391 (metafor, PM). So a step only counts if it is also at most 1e-6·(min(vᵢ) + τ²).
+Results for 1000 random datasets with 1 to 3 variances of 1e-8 to 1e-4 and the others 1 to 1e7 (k = 4 to 13), checked with exact fractions:
+
+- **PM and PMM**, with and without a moderator (EB and DLIT use the same function): τ² was the solution of its equation in all. Before, it was not in about 15%, mostly without a warning.
+- **REML and ML:** every result without a warning was a stationary point of the likelihood, or 0. "Did not converge" remains for 0.3 to 0.4%, and in regressions for 0.7% (ML) and 2.8% (REML), where Fisher scoring is slow. Before, 2 to 6% had
+  another value without a warning. Which of two maxima is found has not changed, and can differ from metafor: for yᵢ = (1000, 1100, 5000, −8000, 12000, 3000), vᵢ = (1e-4, 1e-4, 1e7, 1e7, 1e7, 1e7) REML gives 5048.8 (restricted log-likelihood −48.40
+  without the constant), metafor 28368413 (−47.07).
+
+**Regression with such weights.** If a study has more than a million times the weight of another, X′WX loses the contribution of the other studies in rounding, and from a ratio of 1e14 a regression was called collinear. The columns of X are then combined so that
+the studies with the most weight are apart (`separateHeavy()` in `linalg.js`). Other data are calculated as before. For these studies 1 − h, the residual and log|(X′WX)⁻¹|
+are also calculated from the fit without them: as differences they would be rounding errors, and the residual is part of the steps of Fisher scoring near τ² = 0. The typical variance in I² uses the same 1 − h: for the eight studies below, I² (DL) was 0%, and is 94.63% (exact fractions).
+
+The permutation test uses all this both on the page (`perm.js`) and in its worker, which has copies. Until they were there, the observed QM came from the exact calculation and the permuted ones of the worker did not: p = .906 instead of .107 for eight
+studies with a variance of 1e-8 next to about 1e4 (DL). In 240 random datasets (1 to 3 variances 1e5 to 1e14 times smaller than the others, or none; four models, 15 estimators, three tests, 25 permutations) QM and the QM of each moderator were
+the same on the page and in the worker to 3e-5 relative, and to 3e-14 without such variances. For one dataset the statistics and the number of permutations above the observed QM were checked with R (`run-crosscheck.mjs`).
+With two or three such studies and a ratio above about 1e11, QM itself has a relative error of up to 0.001 (checked with 70 digits), and the REML log-likelihood of up to 0.002.
+
+**Effects that are large compared with their SE.** The fit of a meta-regression, its τ² and the permutation test use the effects minus a typical one (`fromTypical()`), which is added to the intercept again. Before, residuals had a rounding error of
+1e-16 times the effect: PM and PMM did not reach the stopping step in about 5% of random regressions with effects of 1e8 and an SE of 0.1 to 0.55, and REML and ML in 6 to 8%. Now PM and PMM always do, and REML and ML as often as without the 1e8.
 
 **Changes made after this comparison (2026-12-23):** Peters and Deeks (PB-6, PB-8), WAAP, multivariate, cluster-robust SEs,
 influence diagnostics and BLUPs: see their sections. Also:

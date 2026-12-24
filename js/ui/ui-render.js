@@ -16,7 +16,7 @@ import { adjustPvals } from "../stats/regression.js";
 import { studyWeights } from "../stats/binary.js";
 import { chiSquareCDF, normalQuantile } from "../core/utils.js";
 import { permPval, selModelData, sdScaleNote, centredNote, REG_CI_LABEL, convergenceBadge, betterSolutionNote, influenceFlags, influenceThresholds,
-  summaryData, subgroupData, poolingLabel, clusterProblem, regressionProblem, regressionModelNote, regressionStudyNote, hasRegressionLrt, regressionLrtNote,
+  summaryData, subgroupData, poolingLabel, clusterProblem, regressionProblem, exactFitNote, looNote, noResidualNote, changesSignificance, influenceNote, regressionModelNote, regressionStudyNote, hasRegressionLrt, regressionLrtNote,
   REG_GLMM_FITTED_NOTE, glmmTableNote, glmmLooNote, GLMM_ESTIMATOR_NOTE } from "../io/sections.js";
 import { drawPCurve, drawPUniform } from "../plots/plots.js";
 import { escapeHTML } from "../core/utils-html.js";
@@ -298,18 +298,11 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
   section.style.display = "";
 
   if (ls.rankDeficient) {
-    const need = ls.p + ls.q + 1;
-    const have = ls.k ?? 0;
-    const problem = regressionProblem(ls);
-    const msg  = ls.rankDeficientCause === "insufficient_k"
-      ? `Location-scale model needs more complete data: ${have} row${have === 1 ? "" : "s"} ` +
-        `ha${have === 1 ? "s" : "ve"} all values filled in, but at least ${need} are required.`
-      : `Design matrix is rank-deficient — moderators appear perfectly collinear.`;
     panel.innerHTML = `
       <div class="reg-header">
         <span class="reg-title">Location-Scale Model${hBtn("diag.locationscale")}</span>
       </div>
-      <div class="reg-body">${problem ? `<div class="reg-note reg-warn">⚠ ${escapeHTML(problem.text)}</div>` : `<i>${msg}</i>`}</div>`;
+      <div class="reg-body"><div class="reg-note reg-warn">⚠ ${escapeHTML(regressionProblem(ls).text)}</div></div>`;
     return;
   }
 
@@ -382,7 +375,7 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
       <br><span style="color:var(--fg-muted);font-size:0.93em">LL = ${fmt(ls.LL)} (ML; log τ²ᵢ = Zᵢγ)</span>
     </div>
     <div class="reg-body">
-      ${_noteHTML(note)}${renderConvergenceBadge(ls.convergence, ls.better)}${_badgeHTML(betterSolutionNote(ls))}${excWarn}
+      ${_noteHTML(note)}${renderConvergenceBadge(ls.convergence, ls.better)}${_badgeHTML(betterSolutionNote(ls))}${_noteHTML(exactFitNote(ls))}${excWarn}
       <p style="margin:4px 0 2px;font-weight:600;font-size:0.95em">Location model — E[yᵢ] = Xᵢβ</p>
       <table class="reg-table">
         <thead><tr>
@@ -473,28 +466,6 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
         <span class="reg-title">Meta-Regression${hBtn("diag.metaregression")}</span>
       </div>
       <div class="reg-body"><div class="reg-note reg-warn">⚠ ${escapeHTML(problem.text)}</div>${studyNoteHTML}</div>`;
-    return;
-  }
-
-  if (reg.rankDeficient) {
-    let msg;
-    if (reg.rankDeficientCause === "insufficient_k") {
-      const need = (reg.p ?? 2) + 1;
-      const have = reg.k ?? 0;
-      msg = `Regression needs more complete data: ${have} row${have === 1 ? "" : "s"} ` +
-            `ha${have === 1 ? "s" : "ve"} all moderator values filled in, ` +
-            `but at least ${need} ${need === 1 ? "is" : "are"} required (one per model parameter). ` +
-            `Rows with any blank moderator cell are excluded — fill in the missing values.` +
-            (kExcluded > 0 ? ` (${kExcluded} ${kExcluded === 1 ? "row" : "rows"} currently excluded)` : "");
-    } else {
-      msg = `Design matrix is rank-deficient — moderators appear perfectly collinear ` +
-            `(e.g. two continuous columns with proportional values, or two categorical columns with identical groupings).`;
-    }
-    panel.innerHTML = `
-      <div class="reg-header">
-        <span class="reg-title">Meta-Regression${hBtn("diag.metaregression")}</span>
-      </div>
-      <div class="reg-body"><i>${msg}</i></div>`;
     return;
   }
 
@@ -601,7 +572,7 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
       <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmt(reg.AIC)} &nbsp;·&nbsp; BIC&nbsp;=&nbsp;${fmt(reg.BIC)} &nbsp;·&nbsp; LL&nbsp;=&nbsp;${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` &nbsp;·&nbsp; KH&nbsp;<em>s</em>²&nbsp;=&nbsp;${fmt(reg.s2)}` : ""}${reg.isGLMM ? "" : `&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${method}; compare ${method === "REML" ? "models with same predictors only" : "any nested models"})</span>`}</span>
     </div>
     <div class="reg-body">
-      ${renderConvergenceBadge(reg.convergence)}${clusterRegNote}${reg.isGLMM ? studyNoteHTML : excludedWarning}${lowDfWarning}${vifWarning}
+      ${renderConvergenceBadge(reg.convergence)}${_noteHTML(exactFitNote(reg))}${clusterRegNote}${reg.isGLMM ? studyNoteHTML : excludedWarning}${lowDfWarning}${vifWarning}
       <table class="reg-table">
         <thead><tr>
           <th>Term</th><th>β</th><th>SE</th><th>${statLabel}</th>
@@ -631,7 +602,7 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
           </tr></thead>
           <tbody>${fittedRows}</tbody>
         </table>
-        <div class="reg-note">${reg.isGLMM ? REG_GLMM_FITTED_NOTE : "Standardized residuals |std. e| &gt; 1.96 highlighted."}</div>
+        <div class="reg-note">${reg.isGLMM ? REG_GLMM_FITTED_NOTE : "Standardized residuals |std. e| &gt; 1.96 highlighted. " + noResidualNote(reg)}</div>
       </details>` : ""}
       ${reg.vcov && reg.p >= 2 ? `
       <details>
@@ -670,7 +641,7 @@ const sensFv = v => fmtLimit(v);                                  // as in secti
 function sensFvp(v) { return isFinite(v) ? (v < 0.001 ? "< .001" : v.toFixed(3).replace(/^0\./, ".")) : "—"; }
 function sensTrunc(s, n) { const e = escapeHTML(s); return e.length > n ? e.slice(0, n - 1) + "\u2026" : e; }
 
-function buildLooBody(loo, fullSig, fullEst, profile, alpha, glmm) {
+function buildLooBody(loo, fullEst, profile, alpha, glmm) {
   if (loo.rows.length === 0) {
     return `<p class="sens-placeholder">Need at least 3 studies for leave-one-out analysis.</p>`;
   }
@@ -689,7 +660,7 @@ function buildLooBody(loo, fullSig, fullEst, profile, alpha, glmm) {
     const est       = profile.transform(row.estimate);
     const ci        = { lb: profile.transform(row.lb), ub: profile.transform(row.ub) };
     const delta     = est - fullEst;
-    const sigChange = row.significant !== fullSig;
+    const sigChange = changesSignificance(row, loo.full);
     const cls       = sigChange ? " class=\"sens-sigchange\"" : "";
     const deltaStr  = (delta >= 0 ? "+" : "") + sensFv(delta);
     return `
@@ -712,7 +683,7 @@ function buildLooBody(loo, fullSig, fullEst, profile, alpha, glmm) {
     <div class="sens-note">
       Rows highlighted amber: removing that study changes statistical significance (p = .05 threshold).
       Δ estimate = back-transformed leave-one-out estimate minus full-set estimate.
-      ${glmm ? escapeHTML(glmmLooNote(loo.rows)) : ""}
+      ${escapeHTML(glmm ? glmmLooNote(loo.rows) : looNote(loo.rows))}
     </div>`;
 }
 
@@ -762,9 +733,8 @@ export function renderSensitivityPanel(studies, m, method, ciMethod, profile, al
   // ---- Leave-one-out ----
   // Pass the already-computed meta result to avoid rerunning meta() for the full set.
   const loo     = leaveOneOut(studies, method, ciMethod, m, { alpha });
-  const fullSig = loo.full.pval < 0.05;
   const fullEst = profile.transform(loo.full.RE);
-  const looBody = buildLooBody(loo, fullSig, fullEst, profile, alpha, method === "GLMM");
+  const looBody = buildLooBody(loo, fullEst, profile, alpha, method === "GLMM");
 
   // ---- Estimator comparison ----
   const estBody = buildEstimatorBody(estimatorComparison(studies, ciMethod, alpha), method, profile, alpha);
@@ -1028,14 +998,14 @@ export function buildInfluenceHTML(influence, isOpen = true, note = "") {
     const covRatioStyle = d.highCovRatio  ? W : "";
     return `<tr ${rowStyle}>
       <td>${escapeHTML(d.label)}</td>
-      <td>${isFinite(d.RE_loo)      ? fmt(d.RE_loo)      : "NA"}</td>
-      <td>${isFinite(d.deltaTau2)   ? fmt(d.deltaTau2)   : "NA"}</td>
-      <td${stdResStyle}>${isFinite(d.stdResidual) ? fmt(d.stdResidual) : "NA"}</td>
-      <td${dfbetaStyle}>${isFinite(d.DFBETA)      ? fmt(d.DFBETA)      : "NA"}</td>
-      <td${dffitsStyle}>${isFinite(d.DFFITS)     ? fmt(d.DFFITS)         : "NA"}</td>
-      <td${covRatioStyle}>${isFinite(d.covRatio) ? d.covRatio.toFixed(3) : "NA"}</td>
-      <td${hatStyle}>${isFinite(d.hat)   ? d.hat.toFixed(3)   : "NA"}</td>
-      <td${cookStyle}>${isFinite(d.cookD) ? d.cookD.toFixed(3) : "NA"}</td>
+      <td>${isFinite(d.RE_loo)      ? fmt(d.RE_loo)      : "—"}</td>
+      <td>${isFinite(d.deltaTau2)   ? fmt(d.deltaTau2)   : "—"}</td>
+      <td${stdResStyle}>${isFinite(d.stdResidual) ? fmt(d.stdResidual) : "—"}</td>
+      <td${dfbetaStyle}>${isFinite(d.DFBETA)      ? fmt(d.DFBETA)      : "—"}</td>
+      <td${dffitsStyle}>${isFinite(d.DFFITS)     ? fmt(d.DFFITS)      : "—"}</td>
+      <td${covRatioStyle}>${isFinite(d.covRatio) ? d.covRatio.toFixed(3) : "—"}</td>
+      <td${hatStyle}>${isFinite(d.hat)   ? d.hat.toFixed(3)   : "—"}</td>
+      <td${cookStyle}>${isFinite(d.cookD) ? d.cookD.toFixed(3) : "—"}</td>
       <td>${flags}</td></tr>`;
   }).join("");
   return `<details class="sens-block"${isOpen ? " open" : ""}>
@@ -1047,7 +1017,7 @@ export function buildInfluenceHTML(influence, isOpen = true, note = "") {
       ${rows}
     </table>
     <small style="color:var(--fg-muted);">${escapeHTML(influenceThresholds(k))}</small>
-    ${note ? `<div class="reg-note">${escapeHTML(note)}</div>` : ""}
+    ${[influenceNote(influence), note].map(_noteHTML).join("")}
   </details>`;
 }
 

@@ -6,239 +6,46 @@
 // =============================================================================
 
 // Circular imports — safe: these are only called inside function bodies.
-import { meta, glmmSubset, tau2_REML, tau2Step, validStudies } from "./analysis.js";
-import { normalCDF, normalQuantile, tCDF, tCritical } from "../core/utils.js";
+import { meta, glmmSubset, estimateTau2, tau2_REML, validStudies } from "./analysis.js";
+import { normalCDF, normalQuantile, tCDF, tCritical, withoutNoise } from "../core/utils.js";
 import { MIN_VAR } from "../core/constants.js";
 
 // ================= LOO ENGINE =================
-// looEngine(studies, full, method, ciMethod, alpha)
-//   → Array<{tau2_loo, RE_loo, seRE_loo, hat}>
+// looEngine(studies, full, method, ciMethod)
+//   → Array<{tau2_loo, RE_loo, seRE_loo, I2_loo, hat}>
 //
-// Shared kernel for influenceDiagnostics and leaveOneOut.  Internalises all
-// sufficient-stat caching and per-method τ² branches; returns one row per
-// input study.
+// The numbers of meta() for each set of k−1 studies, without its intervals, which would take most of the time.
+// Shared by influenceDiagnostics and leaveOneOut.
 //
 //   tau2_loo  — τ² estimated from the k−1 leave-one-out set.
 //   RE_loo    — pooled RE estimate from the k−1 set.
 //   seRE_loo  — RE standard error (KH-adjusted when ciMethod="KH").
+//   I2_loo    — I² of the k−1 set.
 //   hat       — leverage h_i = w_i/W (fraction of full-model RE weight).
-//
-// Fast paths (moment estimators, PM, REML/ML/EBLUP) avoid a full meta() call per
-// study. Other estimators, and ciMethod="PL", fall back to meta(loo).
-// See influenceDiagnostics inline comments for derivation details.
-function looEngine(studies, full, method, ciMethod, alpha = 0.05) {
-  const n = studies.length;
-
-  // W = Σ 1/(vi + τ²_full): needed for REML/ML/EBLUP leverage hi and hat.
-  const W = studies.reduce((acc, d) => acc + 1 / (d.vi + full.tau2), 0);
-
-  // ---- Sufficient-statistics precomputation for moment-estimator fast paths ----
-  // (See influenceDiagnostics header for derivation of each estimator.)
-  const DL_SS_METHODS = new Set(["DL", "GENQ", "HS", "HSk"]);
-
-  let W_fe = 0, WY = 0, WY2 = 0, W2 = 0;
-  for (const d of studies) {
-    const wi = 1 / d.vi;
-    W_fe += wi; WY += wi * d.yi; WY2 += wi * d.yi * d.yi; W2 += wi * wi;
-  }
-  const dlSS = { W_fe, WY, WY2, W2 };
-
-  let heSS = null;
-  if (method === "HE") {
-    let SY = 0, SY2 = 0, SV = 0;
-    for (const d of studies) { SY += d.yi; SY2 += d.yi * d.yi; SV += d.vi; }
-    heSS = { SY, SY2, SV };
-  }
-
-  let sqSS = null;
-  if (method === "SQGENQ") {
-    let SA = 0, SAY = 0, SAY2 = 0, SsV = 0, Wfe = 0;
-    for (const d of studies) {
-      const ai = Math.sqrt(1 / d.vi);
-      SA += ai; SAY += ai * d.yi; SAY2 += ai * d.yi * d.yi;
-      SsV += Math.sqrt(d.vi); Wfe += 1 / d.vi;
-    }
-    sqSS = { SA, SAY, SAY2, SsV, W_fe: Wfe };
-  }
-
-  const LIKEL_METHODS = new Set(["REML", "ML", "EBLUP"]);
-  let likelSS = null;
-  if (LIKEL_METHODS.has(method) && ciMethod !== "PL") {
-    const tau2 = full.tau2, RE = full.RE;
-    let totalInfo = 0;
-    const perStudy = studies.map(d => {
-      const vi_tau = d.vi + tau2;
-      const wi     = 1 / vi_tau;
-      const hi     = wi / W;
-      const ri     = d.yi - RE;
-      let score_i, info_i;
-      if (method === "ML") {
-        score_i = ri * ri / (vi_tau * vi_tau) - 1 / vi_tau;
-        info_i  = 1 / (vi_tau * vi_tau);
-      } else {  // REML (EBLUP aliases to REML in meta())
-        score_i = ri * ri / (vi_tau * vi_tau) - (1 - hi) / vi_tau;
-        info_i  = (1 - hi) / (vi_tau * vi_tau);
-      }
-      totalInfo += info_i;
-      return { score_i, info_i };
-    });
-    likelSS = { perStudy, totalInfo };
-  }
-
-  let pmSS = null;
-  if (method === "PM" && ciMethod !== "PL") {
-    const tau2 = full.tau2;
-    let WY_re = 0, WY2_re = 0;
-    for (const d of studies) {
-      const wi = 1 / (d.vi + tau2);
-      WY_re += wi * d.yi; WY2_re += wi * d.yi * d.yi;
-    }
-    pmSS = { WY_re, WY2_re };
-  }
-
-  const FAST_PATH_METHODS = new Set([...DL_SS_METHODS, "HE", "SQGENQ", ...LIKEL_METHODS, "PM"]);
-  const useFastPath = FAST_PATH_METHODS.has(method) && ciMethod !== "PL";
-  const df_loo = n - 2, tol = useFastPath ? tau2Step(studies.map(d => d.vi)) : 0;      // of all studies, not of each set of k − 1
+function looEngine(studies, full, method, ciMethod) {
+  const df = studies.length - 2;
+  const W  = studies.reduce((acc, d) => acc + 1 / (d.vi + full.tau2), 0);
 
   return studies.map((study, idx) => {
-    let tau2_loo, RE_loo, seRE_loo;
-
-    if (useFastPath) {
-      const wi_fe = 1 / study.vi;
-
-      if (method === "DL" || method === "GENQ") {
-        const W_l   = dlSS.W_fe - wi_fe;
-        const WY_l  = dlSS.WY   - wi_fe * study.yi;
-        const WY2_l = dlSS.WY2  - wi_fe * study.yi * study.yi;
-        const W2_l  = dlSS.W2   - wi_fe * wi_fe;
-        const Q_l   = WY2_l - WY_l * WY_l / W_l;
-        const c_l   = W_l   - W2_l / W_l;
-        tau2_loo = c_l > 0 ? Math.max(0, (Q_l - (n - 2)) / c_l) : 0;
-
-      } else if (method === "HS" || method === "HSk") {
-        const k_l   = n - 1;
-        const W_l   = dlSS.W_fe - wi_fe;
-        const WY_l  = dlSS.WY   - wi_fe * study.yi;
-        const WY2_l = dlSS.WY2  - wi_fe * study.yi * study.yi;
-        const Q_l   = WY2_l - WY_l * WY_l / W_l;
-        const adj   = method === "HSk" ? k_l / (k_l - 1) : 1;
-        tau2_loo = k_l > 1 && W_l > 0 ? Math.max(0, (adj * Q_l - k_l) / W_l) : 0;
-
-      } else if (method === "HE") {
-        const k_l   = n - 1;
-        const SY_l  = heSS.SY  - study.yi;
-        const SY2_l = heSS.SY2 - study.yi * study.yi;
-        const SV_l  = heSS.SV  - study.vi;
-        const SS_l  = SY2_l - SY_l * SY_l / k_l;
-        tau2_loo = k_l > 1 ? Math.max(0, SS_l / (k_l - 1) - SV_l / k_l) : 0;
-
-      } else if (method === "SQGENQ") {
-        const ai     = Math.sqrt(wi_fe);
-        const k_l    = n - 1;
-        const A_l    = sqSS.SA   - ai;
-        const SAY_l  = sqSS.SAY  - ai * study.yi;
-        const SAY2_l = sqSS.SAY2 - ai * study.yi * study.yi;
-        const SsV_l  = sqSS.SsV  - Math.sqrt(study.vi);
-        const Wfe_l  = sqSS.W_fe - wi_fe;
-        if (A_l <= 0) {
-          tau2_loo = 0;
-        } else {
-          const Qa_l = SAY2_l - SAY_l * SAY_l / A_l;
-          const ba_l = SsV_l  - k_l / A_l;
-          const ca_l = A_l    - Wfe_l / A_l;
-          tau2_loo = ca_l > 0 ? Math.max(0, (Qa_l - ba_l) / ca_l) : 0;
-        }
-
-      } else if (method === "PM") {
-        // Seed via exact Q_loo(τ²_full) = WY2_l − WY_l²/W_l (O(1)).
-        const wi    = 1 / (study.vi + full.tau2);
-        const W_l   = W - wi;
-        const WY_l  = pmSS.WY_re  - wi * study.yi;
-        const WY2_l = pmSS.WY2_re - wi * study.yi * study.yi;
-        const Q_PM_l = W_l > 0 ? WY2_l - WY_l * WY_l / W_l : 0;
-        let t2 = W_l > 0 ? Math.max(0, full.tau2 + (Q_PM_l - (n - 2)) / W_l) : full.tau2;
-        for (let iter = 0; iter < 100; iter++) {
-          let Wit = 0, WYit = 0, WY2it = 0;
-          for (let j = 0; j < n; j++) {
-            if (j === idx) continue;
-            const wj = 1 / (studies[j].vi + t2);
-            Wit += wj; WYit += wj * studies[j].yi; WY2it += wj * studies[j].yi * studies[j].yi;
-          }
-          if (Wit <= 0) break;
-          const Qit = WY2it - WYit * WYit / Wit;
-          const newT2 = Math.max(0, t2 + (Qit - (n - 2)) / Wit);
-          if (Math.abs(newT2 - t2) < tol) { t2 = newT2; break; }
-          t2 = newT2;
-        }
-        tau2_loo = t2;
-
-      } else {
-        // REML / ML / EBLUP: one-step Newton seed + warm-start refinement.
-        const { score_i, info_i } = likelSS.perStudy[idx];
-        const infoLoo = likelSS.totalInfo - info_i;
-        let t2 = infoLoo > 0 ? Math.max(0, full.tau2 + score_i / infoLoo) : full.tau2;
-        const isREML = method !== "ML";
-        for (let iter = 0; iter < 100; iter++) {
-          let W_it = 0, Wmu_it = 0;
-          for (let j = 0; j < n; j++) {
-            if (j === idx) continue;
-            const wj = 1 / (studies[j].vi + t2);
-            W_it += wj; Wmu_it += wj * studies[j].yi;
-          }
-          if (W_it <= 0) break;
-          const mu_it = Wmu_it / W_it;
-          let sc = 0, inf_it = 0;
-          for (let j = 0; j < n; j++) {
-            if (j === idx) continue;
-            const vi_tau = studies[j].vi + t2;
-            const rj = studies[j].yi - mu_it;
-            if (isREML) {
-              const hj = 1 / (vi_tau * W_it);
-              sc     += rj * rj / (vi_tau * vi_tau) - (1 - hj) / vi_tau;
-              inf_it += (1 - hj) / (vi_tau * vi_tau);
-            } else {
-              sc     += rj * rj / (vi_tau * vi_tau) - 1 / vi_tau;
-              inf_it += 1 / (vi_tau * vi_tau);
-            }
-          }
-          if (inf_it <= 0) break;
-          let step = sc / inf_it;
-          let newT2 = t2 + step;
-          let sh = 0;
-          while (newT2 < 0 && sh++ < 20) { step /= 2; newT2 = t2 + step; }
-          newT2 = Math.max(0, newT2);
-          if (Math.abs(newT2 - t2) < tol) { t2 = newT2; break; }
-          t2 = newT2;
-        }
-        tau2_loo = t2;
-      }
-
-      // O(k) RE-weighted pass at τ²_loo → RE_loo, seRE_loo.
-      let W_RE_l = 0, WY_RE_l = 0, WY2_RE_l = 0;
-      for (let j = 0; j < n; j++) {
-        if (j === idx) continue;
-        const wj = 1 / Math.max(studies[j].vi + tau2_loo, MIN_VAR);
-        W_RE_l += wj; WY_RE_l += wj * studies[j].yi; WY2_RE_l += wj * studies[j].yi * studies[j].yi;
-      }
-      RE_loo = W_RE_l > 0 ? WY_RE_l / W_RE_l : NaN;
-      if (ciMethod === "KH" && df_loo > 0) {
-        const sumKH = WY2_RE_l - WY_RE_l * WY_RE_l / W_RE_l;
-        seRE_loo = Math.sqrt(Math.max(sumKH, 0) / (df_loo * W_RE_l));
-      } else {
-        seRE_loo = W_RE_l > 0 ? Math.sqrt(1 / W_RE_l) : NaN;
-      }
-
-    } else {
-      // Full meta(loo): estimators without a fast path, and ciMethod="PL".
-      const loo = studies.filter((_, i) => i !== idx);
-      const looMeta = meta(loo, method, ciMethod, alpha);
-      tau2_loo = looMeta.tau2;
-      RE_loo   = looMeta.RE;
-      seRE_loo = looMeta.seRE;
+    const rest = studies.filter((_, i) => i !== idx), tau2_loo = estimateTau2(rest, method);
+    let W_l = 0, WY_l = 0, S1 = 0, S2 = 0;
+    for (const d of rest) {
+      const v = Math.max(d.vi, MIN_VAR), w = 1 / Math.max(d.vi + tau2_loo, MIN_VAR);
+      W_l += w; WY_l += w * d.yi;
+      S1 += 1 / v; S2 += 1 / (v * v);
+    }
+    const RE_loo = WY_l / W_l;
+    let seRE_loo = Math.sqrt(1 / W_l);
+    if (ciMethod === "KH" && df > 0) {
+      const rss = rest.reduce((s, d) => s + (d.yi - RE_loo) ** 2 / Math.max(d.vi + tau2_loo, MIN_VAR), 0);
+      seRE_loo = Math.sqrt(withoutNoise(rss) / (df * W_l));
     }
 
-    const hat = (1 / (study.vi + full.tau2)) / W;
-    return { tau2_loo, RE_loo, seRE_loo, hat };
+    // I² from τ² and the typical within-study variance, as in meta()
+    const c = S1 - S2 / S1, sigma2 = c > 0 ? df / c : df / S1;
+    const I2_loo = sigma2 > 0 ? Math.max(0, Math.min(100, 100 * tau2_loo / (tau2_loo + sigma2))) : tau2_loo > 0 ? 100 : 0;
+
+    return { tau2_loo, RE_loo, seRE_loo, I2_loo, hat: (1 / (study.vi + full.tau2)) / W };
   });
 }
 
@@ -264,7 +71,7 @@ export function influenceDiagnostics(studies, method="DL", ciMethod="normal", al
   // may be the KH-adjusted value (not equal to sqrt(1/W)) when ciMethod="KH".
   const W = studies.reduce((acc, d) => acc + 1 / (d.vi + full.tau2), 0);
 
-  const rows = looEngine(studies, full, method, ciMethod, alpha);
+  const rows = looEngine(studies, full, method, ciMethod);
 
   return studies.map((study, idx) => {
     const { tau2_loo, RE_loo, seRE_loo, hat } = rows[idx];
@@ -275,10 +82,12 @@ export function influenceDiagnostics(studies, method="DL", ciMethod="normal", al
 
     // Internally standardised residual, as metafor's rstandard(): Var(yi − μ̂) = vi + τ² − 1/W
     const r         = (study.yi - full.RE) / Math.sqrt(study.vi + full.tau2 - 1 / W);
+    // How far the estimate moves. If the Knapp-Hartung SE is 0, all effects are equal and any difference is rounding error
+    const shift     = full.seRE === 0 ? 0 : full.RE - RE_loo;
     // DFBETA as in metafor's influence(): scaled by the SE that all k studies would have
     // with the leave-one-out τ² and s²
     const W_all     = W_loo + 1 / (study.vi + tau2_loo);
-    const dfbeta    = (full.RE - RE_loo) / Math.sqrt(s2_loo / W_all);
+    const dfbeta    = shift / Math.sqrt(s2_loo / W_all);
     const deltaTau2 = full.tau2 - tau2_loo;
     const outlier     = Math.abs(r) > 2;
     const influential = Math.abs(dfbeta) > 1;
@@ -287,11 +96,11 @@ export function influenceDiagnostics(studies, method="DL", ciMethod="normal", al
     const covRatio = (seRE_loo / full.seRE) ** 2;
 
     // Cook's distance: (μ̂ − μ̂_{−i})² / Var(μ̂)
-    const cookD = ((full.RE - RE_loo) / full.seRE) ** 2;
+    const cookD = (shift / full.seRE) ** 2;
 
     // DFFITS: (μ̂ − μ̂_{−i}) / sqrt(s²_{−i} · h_i · (τ²_{−i} + v_i))
     const dffitsVar = s2_loo * hat * (tau2_loo + study.vi);
-    const DFFITS    = dffitsVar > 0 ? (full.RE - RE_loo) / Math.sqrt(dffitsVar) : NaN;
+    const DFFITS    = dffitsVar > 0 ? shift / Math.sqrt(dffitsVar) : NaN;
 
     // Flagging thresholds (regression-analogy)
     const highLeverage = hat   > 2 / n;
@@ -385,38 +194,15 @@ export function leaveOneOut(studies, method = "DL", ciMethod = "normal", precomp
   if (studies.length < 3) return { full, rows: [] };
   const n = studies.length;
 
-  // dlSS always computed: FE Q_loo drives I²_loo for every τ² method.
-  let dl_W_fe = 0, dl_WY = 0, dl_WY2 = 0, dl_W2 = 0;
-  for (const d of studies) {
-    const wi = 1 / d.vi;
-    dl_W_fe += wi; dl_WY += wi * d.yi; dl_WY2 += wi * d.yi * d.yi; dl_W2 += wi * wi;
-  }
-  const dlSS = { W_fe: dl_W_fe, WY: dl_WY, WY2: dl_WY2, W2: dl_W2 };
-
   const df_loo  = n - 2;
   const crit_loo = (ciMethod === "KH" || ciMethod === "t") ? tCritical(df_loo, alpha) : normalQuantile(1 - alpha / 2);
   const useT     = (ciMethod === "KH" || ciMethod === "t");
 
   // Engine is called once for non-PL methods; PL is handled per-study below
   // because meta() returns asymmetric profile-likelihood CI bounds directly.
-  const engineRows = ciMethod !== "PL" ? looEngine(studies, full, method, ciMethod, alpha) : null;
+  const engineRows = ciMethod !== "PL" ? looEngine(studies, full, method, ciMethod) : null;
 
   const rows = studies.map((omitted, omitIdx) => {
-    const wi_fe    = 1 / omitted.vi;
-    const W_fe_l   = dlSS.W_fe - wi_fe;
-    const WY_fe_l  = dlSS.WY   - wi_fe * omitted.yi;
-    const WY2_fe_l = dlSS.WY2  - wi_fe * omitted.yi * omitted.yi;
-    const Q_fe_l   = W_fe_l > 0 ? WY2_fe_l - WY_fe_l * WY_fe_l / W_fe_l : 0;
-
-    // σ²_typical for the LOO subset — needed for τ²-based I²
-    const W2_fe_l  = dlSS.W2 - wi_fe * wi_fe;
-    const c_loo    = W_fe_l - W2_fe_l / W_fe_l;
-    const sigma2_loo = c_loo > 0 ? df_loo / c_loo : (W_fe_l > 0 ? df_loo / W_fe_l : 0);
-
-    const i2FromTau2 = tau2 => sigma2_loo > 0
-      ? Math.max(0, Math.min(100, 100 * tau2 / (tau2 + sigma2_loo)))
-      : (tau2 > 0 ? 100 : 0);
-
     if (ciMethod === "PL") {
       // Profile-likelihood CIs are asymmetric; take bounds directly from meta().
       const subset = studies.filter((_, i) => i !== omitIdx);
@@ -427,13 +213,13 @@ export function leaveOneOut(studies, method = "DL", ciMethod = "normal", precomp
         lb:          m.ciLow,
         ub:          m.ciHigh,
         tau2:        m.tau2,
-        i2:          i2FromTau2(m.tau2),
+        i2:          m.I2,
         pval:        m.pval,
         significant: m.pval < 0.05,
       };
     }
 
-    const { tau2_loo, RE_loo, seRE_loo } = engineRows[omitIdx];
+    const { tau2_loo, RE_loo, seRE_loo, I2_loo } = engineRows[omitIdx];
     const ciLow_loo  = RE_loo - crit_loo * seRE_loo;
     const ciHigh_loo = RE_loo + crit_loo * seRE_loo;
     const stat_loo   = RE_loo / seRE_loo;
@@ -447,7 +233,7 @@ export function leaveOneOut(studies, method = "DL", ciMethod = "normal", precomp
       lb:          ciLow_loo,
       ub:          ciHigh_loo,
       tau2:        tau2_loo,
-      i2:          i2FromTau2(tau2_loo),
+      i2:          I2_loo,
       pval:        pval_loo,
       significant: pval_loo < 0.05,
     };

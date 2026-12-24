@@ -46,7 +46,7 @@ function profileTau2(studies, mu, tol) {
     const to = Math.min(end, 1.5 * (least + from) - least), up = to < end && score(to) > 0;
     if (rising && !up) {
       let lo = from, hi = to;
-      for (let i = 0; i < BISECTION_ITERS && hi - lo >= tol; i++) {
+      for (let i = 0; i < BISECTION_ITERS && hi - lo >= Math.min(tol, 1e-6 * (lo + least)); i++) {
         const mid = (lo + hi) / 2;
         if (score(mid) > 0) lo = mid; else hi = mid;
       }
@@ -256,13 +256,18 @@ export function bayesMeta(studies, opts = {}) {
   // Integrates exp(atTau(τ)[key]) over τ: range from a scan, then Simpson. Node fields:
   // d = density of u, w = weight (both scaled to a total of 1); h = step in u.
   function integrate(key) {
-    const uAt  = i => uTop * i / (BAYES_SCAN - 1);
-    const at   = u => { const a = atTau(c * Math.sinh(u)); a.logd = a[key] + Math.log(Math.cosh(u)); return a; };
-    const scan = Array.from({ length: BAYES_SCAN }, (_, i) => at(uAt(i)).logd);
-    const top  = scan.reduce((a, b) => Math.max(a, b), -Infinity);
-    const inside = scan.map(l => l > top - BAYES_DROP);
-    const uLo = uAt(Math.max(0, inside.indexOf(true) - 1));
-    const uHi = uAt(Math.min(BAYES_SCAN - 1, inside.lastIndexOf(true) + 1));
+    const at = u => { const a = atTau(c * Math.sinh(u)); a.logd = a[key] + Math.log(Math.cosh(u)); return a; };
+    // Again on the range found, as long as it has only a few points of the scan: with effects far beyond the prior the peak is narrower than one step
+    let uLo = 0, uHi = uTop, points = 0;
+    for (let pass = 0; pass < 10 && points < 10; pass++) {
+      const from = uLo, step = (uHi - uLo) / (BAYES_SCAN - 1);
+      const scan = Array.from({ length: BAYES_SCAN }, (_, i) => at(from + step * i).logd);
+      const top  = scan.reduce((a, b) => Math.max(a, b), -Infinity);
+      const inside = scan.map(l => l > top - BAYES_DROP), first = inside.indexOf(true), last = inside.lastIndexOf(true);
+      points = last - first + 1;
+      uLo = from + step * Math.max(0, first - 1);
+      uHi = from + step * Math.min(BAYES_SCAN - 1, last + 1);
+    }
     const h   = (uHi - uLo) / (BAYES_NODES - 1);
     const nodes = Array.from({ length: BAYES_NODES }, (_, i) => {
       const u = uLo + i * h;
@@ -321,14 +326,18 @@ export function bayesMeta(studies, opts = {}) {
   const BF01     = Math.exp(-logBF10);
 
   // ---- Density curves for the plots ----
-  // τ: even steps from 0 to where the density is below 1/1000 of its maximum. tauWeights are
-  // probabilities per step and add up to 1.
+  // τ: even steps from 0 to where the density is below 1/1000 of its maximum, or only over the peak if
+  // that is narrow and far from 0. tauWeights are probabilities per step and add up to 1.
   const logDens = nodes.map(n => n.logd - Math.log(Math.hypot(1, n.tau / c)));
   const dMax    = logDens.reduce((a, b) => Math.max(a, b), -Infinity);
   let last = BAYES_NODES - 1;
   while (last > 1 && logDens[last - 1] < dMax - Math.log(1000)) last--;
   const tauMax  = Math.max(nodes[last].tau, 1.05 * tauCI[1]);
-  const tauGrid = Float64Array.from({ length: nGrid }, (_, g) => tauMax * g / (nGrid - 1));
+  let first = 0;
+  while (first < last - 1 && logDens[first + 1] < dMax - Math.log(1000)) first++;
+  const narrow  = tauMax - nodes[first].tau < 0.1 * tauMax;
+  const tauMin  = narrow ? Math.min(nodes[first].tau, tauCI[0]) : 0;
+  const tauGrid = Float64Array.from({ length: nGrid }, (_, g) => tauMin + ((narrow ? nodes[last].tau : tauMax) - tauMin) * g / (nGrid - 1));
   const raw     = tauGrid.map(tau => Math.exp(atTau(tau).logp - dMax));
   const rawSum  = raw.reduce((a, b) => a + b, 0);
   const tauWeights = raw.map(r => r / rawSum);

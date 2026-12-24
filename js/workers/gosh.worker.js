@@ -105,11 +105,12 @@ self.onmessage = function (e) {
   let wi    = new Float64Array(k);
   let yiwi  = new Float64Array(k);
   let yi2wi = new Float64Array(k);
+  let origin = yi[0];                  // effects relative to the first one, see gosh.js
   for (let i = 0; i < k; i++) {
-    let w   = vi[i] > 0 ? 1 / vi[i] : 0;
+    let w   = vi[i] > 0 ? 1 / vi[i] : 0, y = yi[i] - origin;
     wi[i]   = w;
-    yiwi[i] = yi[i] * w;
-    yi2wi[i] = yi[i] * yi[i] * w;
+    yiwi[i] = y * w;
+    yi2wi[i] = y * y * w;
   }
 
   // ---- Determine strategy ----
@@ -142,7 +143,7 @@ self.onmessage = function (e) {
     let mu = Wmu / W;
     let Q  = n > 1 ? Math.max(0, Wmu2 - Wmu * Wmu / W) : 0;
     let I2 = (n > 1 && Q > 0) ? Math.max(0, (Q - (n - 1)) / Q) * 100 : 0;
-    muArr[idx] = mu;
+    muArr[idx] = origin + mu;
     QArr[idx]  = Q;
     I2Arr[idx] = I2;
     nArr[idx]  = n;

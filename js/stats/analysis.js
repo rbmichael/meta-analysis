@@ -60,7 +60,7 @@
 // calls only happen inside function bodies, never at module initialisation time.
 // =============================================================================
 
-import { tCritical, normalCDF, normalQuantile, tCDF, sum } from "../core/utils.js";
+import { tCritical, normalCDF, normalQuantile, tCDF, sum, withoutNoise } from "../core/utils.js";
 import { MIN_VAR } from "../core/constants.js";
 import { tau2_DL, tau2_HS, tau2_DLIT, tau2_HSk, tau2_HE, tau2_SJ, tau2_ML,
          logLik, tau2_REML, tau2_PM, tau2_EB, tau2_PMM, tau2_GENQM,
@@ -218,6 +218,12 @@ const TAU2_FN = {
   DLIT:   (s, t0) => tau2_DLIT (s, undefined, _ITER_STD,  t0),
 };
 
+// τ² alone, as in meta()
+export function estimateTau2(studies, method) {
+  const r = (TAU2_FN[method] ?? TAU2_FN.DL)(studies, null);
+  return typeof r === "object" ? r.tau2 : r;
+}
+
 /**
  * Fit fixed-effect and random-effects meta-analysis models.
  * @param {{ yi: number, vi: number }[]} studies    - Per-study effect sizes and variances.
@@ -249,7 +255,7 @@ export function meta(studies, method="DL", ciMethod="normal", alpha=0.05, tau2In
 
   const k = studies.length;
   if(k === 0){
-    return { FE: NaN, seFE: NaN, RE: NaN, seRE: NaN, tau2:0, Q:NaN, df:0, I2:0, predLow:NaN, predHigh:NaN, ciLow:NaN, ciHigh:NaN, crit:NaN, stat:NaN, pval:NaN, dist:null };
+    return { error: "No valid studies", FE: NaN, seFE: NaN, RE: NaN, seRE: NaN, tau2:0, Q:NaN, df:0, I2:0, predLow:NaN, predHigh:NaN, ciLow:NaN, ciHigh:NaN, crit:NaN, stat:NaN, pval:NaN, dist:null };
   }
 
   // ---------- FIXED EFFECT ----------
@@ -304,6 +310,7 @@ export function meta(studies, method="DL", ciMethod="normal", alpha=0.05, tau2In
 	  for (let i = 0; i < k; i++) {
 		sum += wRE[i] * Math.pow(studies[i].yi - RE, 2);
 	  }
+	  sum = withoutNoise(sum);
 
 	  const varKH = sum / (df * WRE);
 	  seRE = Math.sqrt(Math.max(varKH, 0));

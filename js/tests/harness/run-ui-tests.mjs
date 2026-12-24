@@ -241,4 +241,56 @@ await run();
 chk("  back to REML: the permutation test again, without a result", shownBlock("permSection") && !$("permResults").textContent && await permuted() === "false,false" && !panel().includes("GLMM") && bubbleNotes().length === 0, panel());
 clearMods();
 
+console.log("--- Data without an answer: the reason is on screen and in both reports ---");
+{
+  const V = [0.04, 0.09, 0.02, 0.05, 0.12, 0.03, 0.08, 0.015];
+  const both = async text => { const html = htmlText(await report()), word = await wordText(); return html.includes(text) && word.includes(text); };
+  fill("GENERIC", V.map((v, i) => [`S${i}`, 0.9, v, "ab"[i % 2], `c${i >> 1}`]));
+  choose("tauMethod", "DL"); choose("ciMethod", "KH");
+  await run();
+  const NO_SPREAD = "The effects do not differ at all, so the Knapp-Hartung SE is 0", LINE = "all studies are exactly on the line";
+  chk("equal effects, Knapp-Hartung: why there is no test", screenText("results").includes(NO_SPREAD) && await both(NO_SPREAD), screenText("results"));
+  chk("equal effects: why Egger's test has no p-value", screenText("pubBiasStats").includes(LINE) && await both(LINE), screenText("pubBiasStats"));
+  chk("equal effects: no influential studies", !/Influential|Hi-Cook|Hi-DFFITS/.test(screenText("influenceDiagTable")), screenText("influenceDiagTable"));
+  chk("equal effects: the RVE estimate is not higher or lower", screenText("rveSummary").includes("RVE estimate is equal"), screenText("rveSummary"));
+  chk("equal effects: the RVE says why it has no SE", screenText("rveSummary").includes("The SE cannot be determined"), screenText("rveSummary"));
+  typeMod("dose", V.map((_, i) => (i * 7) % 5));
+  await run();
+  $("permRunBtn").click(); await until("permutation test", () => $("permResults").textContent);
+  chk("equal effects: why there is no permutation test", $("permResults").textContent.includes("no test of its moderators"), $("permResults").textContent);
+  clearMods();
+
+  choose("ciMethod", "normal");
+  fill("GENERIC", V.map((_, i) => [`S${i}`, i / 10, 0.04, "", ""]));
+  await run();
+  chk("equal SEs: why Egger's test has no line", screenText("pubBiasStats").includes("Egger: intercept (the same precision in all studies)") && await both("the same precision in all studies"), screenText("pubBiasStats"));
+  fill("GENERIC", [["S1", 0.3, 0.04, "", ""], ["S2", 0.5, 0.09, "", ""]]);
+  addModerator("dose", [1, 2], "scaleMod");
+  await run();
+  const SMALL = "2 studies have all moderator values, but at least 3 are required";
+  chk("location-scale model with 2 studies: why there is none", screenText("regressionPanel").includes(SMALL) && await both(SMALL), screenText("regressionPanel"));
+  removeTag("scaleModTags", "dose");
+
+  choose("tauMethod", "DL"); choose("ciMethod", "KH");
+  fill("GENERIC", [[0.5, 0.01], [0.5, 0.02], [0.5, 0.03], [0.52, 0.02]].map(([y, v], i) => [`S${i + 1}`, y, v, "", ""]));
+  await run();
+  const rows = [...$("sensitivityPanel").querySelectorAll(".sens-table tbody tr")].filter(r => /^S[1-4]$/.test(r.cells[0].textContent)), last = rows.find(r => r.cells[0].textContent === "S4");
+  chk("leave-one-out: no test without S4, so no change of significance", rows.length === 4 && last.cells[6].textContent === "—" && !last.classList.contains("sens-sigchange"), last?.outerHTML);
+  const looReport = htmlText(await report()).replace(/\s+/g, " ");
+  chk("leave-one-out: nor in the report", looReport.includes("S4 | 0.500") && !looReport.includes("S4 *"), looReport.match(/.{40}S4 .{40}/g));
+
+  choose("ciMethod", "normal");
+  fill("OR", [[0, 10, 0, 12], [0, 20, 0, 15], [0, 30, 0, 30], [0, 9, 0, 11]].map((t, i) => [`T${i + 1}`, ...t, "", ""]));
+  await run();
+  const NO_EVENTS = "no events in any study";
+  for (const name of ["Harbord", "Peters", "Deeks"]) chk(`four tables without events: why there is no ${name} test`, new RegExp(`${name}: \\w+ = NA \\| p NA \\(${NO_EVENTS}\\)`).test(screenText("pubBiasStats")), screenText("pubBiasStats"));
+  chk("four tables without events: the same in both reports", await both(NO_EVENTS));
+  fill("GENERIC", [[-0.0342, 0.0346], [-0.6057, 0.0619], [0.6147, 0.0735], [-0.1663, 0.1958], [-0.4098, 0.1243], [0.2156, 0.034], [0.1701, 0.0178], [0.1009, 0.0922], [0.0829, 0.0359], [-0.3746, 0.0903], [0.3302, 0.0607], [0.1858, 0.0553]].map(([y, v], i) => [`S${i + 1}`, y, v, "", ""]));
+  choose("selMode", "mle"); choose("selWeightFn", "halfnorm");
+  await run();
+  const LIMIT = "δ is at its lower limit: the model without selection fits best";
+  chk("selection model with δ = 0: at its limit", screenText("selectionModelPanel").includes(LIMIT) && await both(LIMIT), screenText("selectionModelPanel"));
+  choose("tauMethod", "REML");
+}
+
 finish("user interface tests");

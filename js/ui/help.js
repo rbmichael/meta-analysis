@@ -556,9 +556,9 @@ export const HELP = {
 
   "tau.EB": {
     title: "Empirical Bayes (EB)",
-    body:  "An iterative moment estimator (Morris 1983) that converges to the same " +
-           "fixed point as PM — Q(τ²) = k−1 — but uses a step scaled by k/(k−1). " +
-           "Numerically nearly identical to PM; included for comparability with " +
+    body:  "An iterative moment estimator (Morris 1983) that has the same " +
+           "solution as PM: Q(τ²) = k−1. " +
+           "So the results are those of PM; included for comparability with " +
            "software that reports EB explicitly.",
   },
 

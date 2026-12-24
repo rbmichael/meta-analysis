@@ -436,9 +436,9 @@ export function mvMeta(rows, V, opts = {}) {
   }
 
   // ---- Optimise ----
-  const res = _startingThetas(struct, P, tau2_0, meanV, units)
-    .map(start => bfgs(negLogLik, start, { maxIter: 500, gtol: 1e-6 }))
-    .reduce((a, b) => b.fval < a.fval ? b : a);
+  // The highest maximum; of fits that are equally good, one that converged. Close to a maximum, rounding can stop a search just before it counts as converged.
+  const fits = _startingThetas(struct, P, tau2_0, meanV, units).map(start => bfgs(negLogLik, start, { maxIter: 500, gtol: 1e-6 })).sort((a, b) => a.fval - b.fval);
+  const res  = fits.find(fit => fit.converged && fit.fval < fits[0].fval + 1e-6) ?? fits[0];
   const thetaStar = res.x;
   const Psi = _psiFromTheta(thetaStar, struct, P, units);
 

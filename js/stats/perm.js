@@ -37,7 +37,7 @@
 // =============================================================================
 
 import { matInverse, wls, wlsCholesky } from "../core/linalg.js";
-import { chiSquareQuantile } from "../core/utils.js";
+import { chiSquareQuantile, fromTypical, withoutNoise } from "../core/utils.js";
 import { tau2Core_DL, tau2Core_HS, tau2Core_HE, tau2Core_REML, tau2Core_ML, tau2Core_PM, tau2Core_SJ, tau2Core_GENQ } from "./tau2.js";
 
 // ---------------------------------------------------------------------------
@@ -95,18 +95,25 @@ function modQM(rows, beta, V) {
   return Vinv === null ? NaN : quadForm(Vinv, rows.map(row => times(row, beta)));
 }
 
+// 1 − leverage. exact: free of wlsCholesky(), more exact for studies with nearly all the weight; their residuals are put in e
+function free(h, e, exact = []) {
+  const f = h.map(hi => 1 - hi);
+  for (const [i, x, residual] of exact) { f[i] = x; e[i] = residual; }
+  return f;
+}
+
 // ---------------------------------------------------------------------------
 // Build FE fitFn0 for tau2Core_DL / tau2Core_HS: FE-weighted WLS residuals.
 // ---------------------------------------------------------------------------
 function buildFeFit0(X, yi, vi) {
   return function () {
     const w0 = vi.map(v => 1 / v);
-    const { beta, vcov: V, rankDeficient: rd } = wlsCholesky(X, yi, w0);
+    const { beta, vcov: V, rankDeficient: rd, free: exact } = wlsCholesky(X, yi, w0);
     if (rd) return null;
     const e = yi.map((y, i) => y - X[i].reduce((a, xi, j) => a + xi * beta[j], 0));
     const h = vi.map((v, i) => (1 / v) * quadForm(V, X[i]));
     const W = w0.reduce((s, wi) => s + wi, 0);
-    return { e, h, W };
+    return { e, h, free: free(h, e, exact), W };
   };
 }
 
@@ -116,12 +123,12 @@ function buildFeFit0(X, yi, vi) {
 function buildReFitFn(X, yi, vi) {
   return function (tau2) {
     const w = vi.map(v => 1 / (v + tau2));
-    const { beta, vcov: V, rankDeficient: rd } = wlsCholesky(X, yi, w);
+    const { beta, vcov: V, rankDeficient: rd, free: exact, logDetV } = wlsCholesky(X, yi, w);
     if (rd) return null;
     const e = yi.map((y, i) => y - X[i].reduce((a, xi, j) => a + xi * beta[j], 0));
     const h = w.map((wi, i) => wi * quadForm(V, X[i]));
     const W = w.reduce((s, wi) => s + wi, 0);
-    return { e, h, W, vcov: V };
+    return { e, h, free: free(h, e, exact), W, vcov: V, logDetV };
   };
 }
 
@@ -155,12 +162,14 @@ function estimateTau2(X, yi, vi, method) {
   return tau2Core_DL(vi, feFit0, df);  // DL, and GENQ with weights 1/v
 }
 
+const NO_QM = 'The regression has no test of its moderators, so there is nothing to compare the permutations with';
+
 // ---------------------------------------------------------------------------
 // permTestSync — synchronous permutation test (Worker fallback).
 // ---------------------------------------------------------------------------
 export function permTestSync(params) {
   const {
-    yi, vi, Xf: X,
+    vi, Xf: X,
     QM_obs,
     nPerm  = 999,
     seed   = 12345, // fixed seed — reproducible results; not exposed in UI
@@ -172,6 +181,7 @@ export function permTestSync(params) {
   // regression.js gives others, with an X of uncorrelated columns
   const modRows = params.modRows ?? modTests.map(({ colIdxs }) => (colIdxs ?? []).map(j => X[0].map((_, c) => +(c === j))));
 
+  const yi = fromTypical(params.yi);      // only slopes are tested
   const k = yi.length;
   const p = X[0].length;
   const pm1 = p - 1;
@@ -179,7 +189,7 @@ export function permTestSync(params) {
   if (k < 2 || p < 2)
     return { error: `Permutation test requires k ≥ 2 and p ≥ 2 (got k=${k}, p=${p})` };
   if (!isFinite(QM_obs))
-    return { error: 'Observed QM is not finite' };
+    return { error: NO_QM };
   if (method === 'GLMM')          // not an estimator of τ²: estimateTau2 would fall back to DL
     return { error: 'The permutation test is not available with a GLMM' };
 
@@ -188,7 +198,7 @@ export function permTestSync(params) {
   const QM_dist    = new Float64Array(nPerm);
   const modQM_dist = nMods > 0 ? new Float64Array(nPerm * nMods) : new Float64Array(0);
 
-  // Divisor that turns the χ² of `df` coefficients into the statistic of the chosen test
+  // Divisor that turns the χ² of `df` coefficients into the statistic of the chosen test. 0 with KH if the model fits a permutation exactly: F = ∞
   const divisor = (X_, w, beta, df) => {
     if (test === 'z') return 1;
     if (test !== 'KH') return df;
@@ -198,7 +208,7 @@ export function permTestSync(params) {
       for (let j = 0; j < p; j++) e -= X_[i][j] * beta[j];
       rss += w[i] * e * e;
     }
-    return df * rss / (k - p);
+    return df * withoutNoise(rss) / (k - p);
   };
 
   // Position 0: observed

@@ -239,11 +239,56 @@ moderator_checks <- function() {
   out
 }
 
+# Small functions that no other check covers, and data at the limits of what numbers can hold (no random data)
+helper_checks <- function() {
+  out <- list(); rec <- function(kind, data, ...) out[[length(out) + 1]] <<- list(kind = kind, data = data, expected = list(...))
+  n1 <- function(x) as.numeric(x)
+  b <- escalc("RR", ai = tpos, bi = tneg, ci = cpos, di = cneg, data = dat.bcg); bcg <- list(name = "BCG", yi = signif(n1(b$yi), 10), vi = signif(n1(b$vi), 10))
+  y <- c(.3, -.1, .5, .2, .8, 0, .4, .1, .6, .25); v <- c(.04, .09, .02, .05, .12, .03, .08, .015, .06, .1); wide <- c(1e-8, 1e-6, 1e-4, .01, 1, 100, 1e4, 1e6, .001, .1)
+  sets <- list(bcg, list(name = "variances from 1e-8 to 1e6", yi = y, vi = wide), list(name = "the same, large effects", yi = 100 * y, vi = wide), list(name = "costs, SE in the millions", yi = 2e6 * y, vi = 2e13 * v),
+               list(name = "one tiny variance", yi = y, vi = c(1e-8, v[-1])), list(name = "one huge variance", yi = y, vi = c(1e6, v[-1])), list(name = "tiny units", yi = 1e-2 * y, vi = 1e-4 * v), list(name = "3 studies", yi = y[1:3], vi = v[1:3]))
+
+  p <- list(c(.01, .04, .002, .15), c(.03, .03, .03), c(.5, .4, .9, .7, .6), c(0, 1, .05), .2, c(.012, .011, .013, .049, .001, .25, .02))
+  for (x in p) rec("Adjusted p-values", list(p = base::I(x)), holm = p.adjust(x, "holm"), bonferroni = p.adjust(x, "bonferroni"))
+  d <- c(-6, -1, -.2, 0, .35, 1, 2.5, 8); rec("Probability of superiority", list(d = d), estimate = transf.dtocles(d))
+
+  # GENQM is left out where rma() needs half a minute and then stops with an error.
+  # The nine priors of the table "other priors"
+  g <- expand.grid(mu = c(.5, 1, 2), tau = c(.25, .5, 1)); f <- lapply(1:9, function(i) bayesmeta::bayesmeta(y = bcg$yi, sigma = sqrt(bcg$vi), mu.prior = c(mean = 0, sd = g$mu[i]), tau.prior = function(t) bayesmeta::dhalfnormal(t, scale = g$tau[i])))
+  rec("Bayesian, other priors", c(bcg, list(sigma_mu = g$mu, sigma_tau = g$tau)), mean = sapply(f, function(b) b$summary["mean", "mu"]), sd = sapply(f, function(b) b$summary["sd", "mu"]),
+      lo = sapply(f, function(b) b$qposterior(mu.p = .025)), hi = sapply(f, function(b) b$qposterior(mu.p = .975)), logBF = sapply(f, function(b) -log(b$bayesfactor[1, "mu=0"])))
+  # Every estimator, as in the table of estimators. The weights of GENQ are those of the app; the estimate is the one with weights 1/(vi + tau2)
+  one <- function(d, m, test, mods = NULL) { m0 <- if (m == "SQGENQ") "GENQ" else if (m == "EBLUP") "REML" else m
+    a <- list(yi = d$yi, vi = d$vi, method = m0, control = if (m %in% c("PM", "PMM", "GENQM")) list(tau2.max = 1e6 * max(d$vi), tol = 1e-13 * max(1, median(d$vi))) else TIGHT)
+    if (m %in% c("GENQ", "GENQM")) a$weights <- 1 / d$vi; if (m == "SQGENQ") a$weights <- sqrt(1 / d$vi); if (!is.null(mods)) a$mods <- mods
+    r <- try0(do.call(rma, a)); if (is.null(r)) return(NULL)
+    a <- list(yi = d$yi, vi = d$vi, tau2 = r$tau2, test = test); if (!is.null(mods)) a$mods <- mods
+    f <- do.call(rma, a); list(tau2 = r$tau2, est = n1(f$beta), se = n1(f$se), lo = n1(f$ci.lb), hi = n1(f$ci.ub), I2 = f$I2, QE = f$QE, QM = num1(f$QM)) }
+  for (d in sets) for (test in c("z", "knha")) { M <- c("REML", "DL", "PM", "ML", "EB", "HE", "HS", "SJ", "GENQ", "DLIT", "PMM", "GENQM", "SQGENQ", "HSk", "EBLUP"); if (max(d$vi) / min(d$vi) > 1e10) M <- setdiff(M, "GENQM"); r <- lapply(M, function(m) one(d, m, test)); ok <- !sapply(r, is.null)
+    pick <- function(x) sapply(r[ok], function(f) f[[x]])
+    rec("Table of estimators", c(d, list(test = test, methods = M[ok])), tau2 = pick("tau2"), est = pick("est"), lo = pick("lo"), hi = pick("hi"), I2 = pick("I2")) }
+
+  # Few studies, and many: GENQM with moderators
+  k <- 60; i <- 1:k; big <- list(name = "60 studies", yi = round(.2 + .3 * sin(i) + .001 * (i %% 17), 6), vi = round(.01 + .09 * (cos(3 * i) + 1), 6), x = i %% 17, z = (i * 7) %% 11)
+  few <- list(name = "3 studies", yi = y[1:3], vi = v[1:3], x = c(1, 2, 4)); mid <- list(name = "10 studies", yi = y, vi = v, x = c(1, 5, 2, 8, 3, 9, 4, 7, 6, 10), z = c(2, 7, 1, 8, 2, 8, 1, 8, 2, 8))
+  for (d in list(few, mid, big)) for (m in c("GENQM", "PMM", "PM")) { r <- one(d, m, "z", cbind(d$x, d$z)); if (!is.null(r)) rec("Regression, few and many studies", c(d, list(method = m)), tau2 = r$tau2, beta = r$est, se = r$se, QE = r$QE, QM = r$QM) }
+  d <- mid; d$vi <- rep(.05, 10)       # equal variances: the app's VIF is that of an unweighted regression, metafor's of the weighted one
+  for (u in c(1, 1e-5, 1e5)) { r <- rma(d$yi, d$vi, mods = cbind(x = d$x, z = d$z), method = "DL"); rec("Variance inflation", c(d, list(units = u)), vif = n1(sapply(vif(r)$vif, function(a) a$vif))) }
+
+  for (d in sets) {
+    pdf(NULL); a <- baujat(rma(d$yi, d$vi, method = "EE")); dev.off(); rec("Baujat", d, x = a$x, influence = a$y)
+    r <- try0(confint(rma(d$yi, d$vi, method = "DL"), control = list(tau2.max = 1e8 * max(d$vi), tol = 1e-13 * max(d$vi)))$random); if (!is.null(r)) rec("Q-profile CIs", c(d, list(alpha = .05)), tau2 = n1(r[1, 2:3]), I2 = n1(r[3, 2:3]), H2 = n1(r[4, 2:3]))
+    if (length(d$yi) > 3) for (m in c("DL", "HE", "PM")) { l <- lapply(seq_along(d$yi), function(j) one(list(yi = d$yi[-j], vi = d$vi[-j]), m, "knha"))
+      rec("Leave-one-out, extreme data", c(d, list(method = m)), est = sapply(l, function(r) r$est), se = sapply(l, function(r) r$se), tau2 = sapply(l, function(r) r$tau2), I2 = sapply(l, function(r) r$I2)) }
+  }
+  out
+}
+
 crosscheck_models <- function(cl) {
   parallel::clusterExport(cl, c("num1", "try0", "TIGHT", "job_mv", "job_ls", "job_step", "job_bayes", "job_perm", "job_quick", "quick_checks", "edge_sets"))
   # The quick analyses are one job; each job returns a list of records or one record.
   jobs <- c(list(list(job = "quick", seed = sample.int(1e6, 1))), model_jobs())
   res <- unlist(lapply(parallel::parLapplyLB(cl, jobs, run_job, chunk.size = 1), function(r) if (is.null(r) || is.null(r$kind)) r else list(r)), recursive = FALSE)
-  res <- c(res, moderator_checks())
+  res <- c(res, moderator_checks(), helper_checks())
   rapply(res, function(x) { x[] <- signif(x, 10); x }, classes = "numeric", how = "replace")   # keeps the file small
 }

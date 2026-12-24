@@ -240,8 +240,7 @@ export const BENCHMARKS = [
   // GENERIC — BCG Vaccine, GENQM estimator
   // Generalised-Q Median: finds τ² such that the observed FE Q-statistic
   // equals the median of its distribution under the RE model.
-  // The distribution Σλᵢ χ²(1) uses eigenvalues from the secular equation
-  // (rank-1 perturbed diagonal); its median is found with weightedChiSqCDF().
+  // The distribution Σλᵢ χ²(1) comes from quadraticFormCDF().
   // RE estimate uses RE weights 1/(vᵢ+τ²) as in all other app estimators
   // (metafor GENQM uses FE weights for the pooled estimate — different convention).
   // ----------------------------------------------------------------

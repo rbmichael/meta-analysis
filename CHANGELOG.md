@@ -35,7 +35,30 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   and p < .001. There is now no robust SE for it, as in metafor's `robust()`.
 - **Profile likelihood of τ²:** the plot always ran to a τ² of at least 0.5, which left it nearly empty if τ² is small, as for risk differences and proportions. Its end now depends on the data. With 2 to 4
   studies the curve can still take up a small part of the plot, because it falls slowly.
-- **Step function selection model:** if all studies are in the first p-value interval, the p-value of the likelihood ratio test could be missing. It is 1.
+- **Step function selection model:** if all studies are in the first p-value interval, the p-value of the likelihood ratio test could be missing. There is nothing to test then, and the table says so.
+- **GENQM with about 80 studies or more:** τ² was wrong, without a warning, because of rounding errors in the distribution of Q: slightly for 80 to 100 studies, and several times too large for 300 (1.63 instead of 0.22 in a test). **Results change** for such
+  data, in pooling and in meta-regression.
+- **τ² with Paule-Mandel, empirical Bayes, PMM and DLIT:** the search was slow if one study is far more precise than the others, and then ended with a wrong τ² and the warning "did not converge" (often in regressions with few studies). It now
+  gets there in a few steps.
+- **One or a few studies with a tiny variance (such as 0.00000001) next to others with a large one:** the search for τ² could stop almost at 0, without a warning, with Paule-Mandel and related estimators, REML and ML, in pooling, meta-regression, leave-one-out and
+  the permutation test. A meta-regression could also be called collinear by mistake. In the permutation test the p-value could be very wrong (.91 instead of .11 in a test).
+- **Standardized residuals in a meta-regression:** for a study with nearly all the weight and effects that are large compared with their SE, the residual was only rounding error. I² could be 0% instead of, for example, 95% if one variance is tiny, also in a
+  location-scale model.
+- **"Did not converge" by mistake** if the studies differ very much more than their standard errors, and in meta-regressions with effects of more than about 10 million times their SE.
+- **Leave-one-out table:** a row without a test was marked as changing the significance.
+- **Leave-one-out and influence diagnostics:** with very unequal variances, or effects that are large compared with their SE, τ² without a study could be wrong, usually without a warning. The numbers are now those of the analysis without
+  that study. For large effects the same goes for Q and I² in the GOSH plot.
+- **Equal effects in all studies:** rounding errors gave results that were not there: a Begg test with p < .001, influential studies, and an RVE estimate "higher" than the pooled one. Tests that cannot be done (Knapp-Hartung, Egger, FAT-PET,
+  WAAP, RVE, permutation) now show "—" and the reason.
+- **Reasons instead of "NA":** the bias tests, influence diagnostics, leave-one-out, meta-regression, location-scale and selection models say why a number is missing, on screen and in both reports. A bias test that cannot be done names the reason that applies, such as no events in any study.
+- **Intervals of τ², I² and H²** were missing or 100% for effects with standard errors in the millions.
+- **Henmi-Copas interval** was missing for data with very unequal variances.
+- **Bayesian analysis:** if the standard errors are far larger than the prior SD of τ, the posterior of τ was wrong (0 instead of the prior), and for a very narrow posterior it was a little off.
+- **p-values of χ² tests with more than about 800 degrees of freedom** were wrong, and an infinite F gave p = 1.
+- **RVE with hierarchical weights:** for effects with standard errors in the millions, ω² was set to 0.
+- **Subgroups:** a group name of only spaces, in data from a file, counted in the total Q but in no group.
+- **GENQM in a meta-regression** took more than a minute with 300 studies. It now takes less than a second.
+- **Multivariate model:** in rare cases "did not converge" was shown although another start of the search had converged on the same solution.
 - **Small screens:** wide tables, plot buttons and the forest plots of Multivariate mode no longer make the whole page scroll sideways.
 
 ### Changed
