@@ -6,6 +6,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **Bubble plots with several moderators:** the curve and band of a polynomial or spline were drawn too high or too low (BCG trials, log OR, quadratic latitude and year: 0.20 too low). Straight lines,
+  the points, the tables and the plots of a GLMM are not affected.
+
+---
+
 ## [1.7.0] — 2026-12-24
 
 ### Added
