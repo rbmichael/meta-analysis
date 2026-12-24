@@ -40,7 +40,7 @@ import { adjustPvals } from "../stats/regression.js";
 import { serializeSVG, liveSVG, collectPagedSVGs } from "./export.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
-         regressionFittedData, locationScaleData, permutationData,
+         regressionFittedData, locationScaleData, permutationData, regressionProblem, regressionBubbleNote,
          rveData, threeLevelData, sensitivityData, forestNote, cumulativeNote, orchardNote,
          poolingLabel, pooledK, inverseVarianceNote, withNote, arrowNote,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge } from "./sections.js";
@@ -537,15 +537,19 @@ function sectionStudyTable(args) {
 
 function sectionRegression(reg, args, nextTable, widthCiLabel = "95% CI", adjPs = null, mccLabel = "") {
   const { ciMethod } = args;
-  if (!reg || reg.rankDeficient || !reg.colNames) return "";
+  const d = regressionData({ ...args, ciLevel: widthCiLabel.replace("% CI", ""), adjPs, mccLabel });
+  if (!d) return "";
+  if (d.problem) return `
+<section>
+  <h2>Meta-Regression</h2>
+  ${convWarn(d.problem)}${d.studyNote ? `<p class="meta-line">${esc(d.studyNote)}</p>` : ""}
+</section>`;
 
   const R2row  = reg.p > 1 && isFinite(reg.R2)
     ? ` · R² = ${fmt(reg.R2 * 100)}%` : "";
   const aicRow = isFinite(reg.AIC)
     ? ` · AIC = ${fmt(reg.AIC)} · BIC = ${fmt(reg.BIC)} · LL = ${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` · KH s² = ${fmt(reg.s2)}` : ""}` : "";
 
-  const d = regressionData({ ...args, ciLevel: widthCiLabel.replace("% CI", ""), adjPs, mccLabel });
-  if (!d) return "";
   const coefRows = d.coef.rows.map((r, j) => {
     const cls = j === 0 ? ' class="intercept"' : "";
     return `<tr${cls}>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`;
@@ -1216,14 +1220,14 @@ export function buildReport(args) {
     sectionLocationScale(ls, nextTable, widthCiLabel, ivNote),
     sectionRegression(reg, args, nextTable, widthCiLabel, adjRegPs, mccLabel),
     sectionPermutation(permResult, reg, nextTable),
-    ...bubbleSVGs.map(({ svg, moderator }) =>
+    ...(regressionProblem(reg) ? [] : bubbleSVGs).map(({ svg, moderator }) =>
       sectionPlot(
-        moderator ? `Bubble Plot — ${esc(moderator)}` : "Bubble Plot",
+        moderator ? `Bubble Plot — ${moderator}` : "Bubble Plot",       // sectionPlot() escapes the heading and the title
         [svg], nextFigure,
         moderator
-          ? `Bubble plot of ${esc(moderator)} against ${esc(profile.label)}`
-          : `Bubble plot of meta-regression moderator against ${esc(profile.label)}`,
-        `Line = meta-regression fit. Point area proportional to random-effects weight.`
+          ? `Bubble plot of ${moderator} against ${profile.label}`
+          : `Bubble plot of meta-regression moderator against ${profile.label}`,
+        reg?.isGLMM ? esc(regressionBubbleNote(reg)) : `Line = meta-regression fit. Point area proportional to random-effects weight.`
       )
     ),
     sectionReferences(collectCitations(rArgs)),

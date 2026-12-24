@@ -24,7 +24,7 @@ import { adjustPvals } from "../stats/regression.js";
 import { CITATIONS, collectCitations } from "./report.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
-         regressionFittedData, locationScaleData, permutationData,
+         regressionFittedData, locationScaleData, permutationData, regressionProblem, regressionBubbleNote,
          rveData, threeLevelData, sensitivityData, forestNote, cumulativeNote, orchardNote,
          pooledK, inverseVarianceNote, withNote, arrowNote,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge,
@@ -474,6 +474,7 @@ function docStudyTable(args, ctx) {
 function docRegression(args, ctx) {
   const d = regressionData(args);
   if (!d) return [];
+  if (d.problem) return [paraText("Meta-Regression", "Heading1"), ...convWarnPara(d.problem), ...(d.studyNote ? [paraText(d.studyNote)] : [])];
   const chunks = [
     paraText("Meta-Regression", "Heading1"),
     paraText(d.metaLine + (d.metaExtra || "")),
@@ -1019,7 +1020,7 @@ export async function buildDocx(args) {
     ...docPermutation(docArgs, ctx),
 
     // Bubble plots (one figure per moderator)
-    ...bubbleMods.flatMap(({ key, mod }) => {
+    ...(regressionProblem(reg) ? [] : bubbleMods).flatMap(({ key, mod }) => {
       const imgs = getImgs(key);
       if (!imgs.length) return [];
       const title = mod
@@ -1028,7 +1029,7 @@ export async function buildDocx(args) {
       return [
         paraText(mod ? `Bubble Plot — ${mod}` : "Bubble Plot", "Heading1"),
         ...apaFigureDocx(ctx.nextFigure(), title, imgs,
-          "Line = meta-regression fit. Point area proportional to random-effects weight."),
+          reg?.isGLMM ? regressionBubbleNote(reg) : "Line = meta-regression fit. Point area proportional to random-effects weight."),
       ];
     }),
 

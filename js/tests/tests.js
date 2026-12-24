@@ -14,7 +14,7 @@ import { goshCompute, GOSH_MAX_ENUM_K, GOSH_MAX_K, GOSH_DEFAULT_MAX_SUBSETS } fr
 // ── Export-parity harness imports ────────────────────────────────────────────
 import { fmt } from "../core/format.js";
 import { runAnalysisHeadless, computeStudies, buildReportArgs } from "./analysis-headless.js";
-import { summaryData, pubBiasData, regressionData, influenceData, subgroupData, studyTableData,
+import { summaryData, pubBiasData, regressionData, regressionFittedData, influenceData, subgroupData, studyTableData,
          selModelData, pCurveData, puniformData, rveData, threeLevelData, bayesData,
          mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData } from "../io/sections.js";
 import { buildTableAPA } from "../io/report.js";
@@ -32,6 +32,7 @@ import fixtureMvBerkey   from "./fixtures/fixture_mv_berkey.mjs";
 import fixtureMvUn  from "./fixtures/fixture_mv_unstructured.mjs";
 import fixtureBinaryBias from "./fixtures/fixture_binary_bias.mjs";
 import fixtureGlmm       from "./fixtures/fixture_glmm.mjs";
+import fixtureGlmmReg    from "./fixtures/fixture_glmmRegression.mjs";
 
 // Tolerances vary by field:
 //   FE, RE  — absolute 0.01   (pooled estimates are on a stable scale)
@@ -8593,7 +8594,11 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
     if (name === "regression") {
       const d = regressionData(reportArgs);
       if (!d) return "";
-      return buildTableAPA(1, "Meta-Regression", d.coef.headers, d.coef.rows, d.coef.note ?? "");
+      const fd = regressionFittedData(reportArgs.reg);
+      return d.metaLine + d.metaExtra
+        + buildTableAPA(1, "Meta-Regression", d.coef.headers, d.coef.rows, d.coef.note ?? "")
+        + (d.modTests ? buildTableAPA(2, "Per-Moderator Omnibus Tests", d.modTests.headers, d.modTests.rows, d.modTests.note) : "")
+        + buildTableAPA(3, "Fitted Values", fd.headers, fd.rows.map(row => row.cells), fd.note);
     }
     if (name === "influence") {
       const d = influenceData(reportArgs);
@@ -8726,20 +8731,24 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
       return;
     }
 
+    // runAnalysisHeadless() passes the inverse-variance method to metaRegression(): for a GLMM, make the GLMM regression here
+    if (opts.method === "GLMM" && opts.modSpec.length && !r.reg?.isGLMM)
+      r.reg = metaRegression(studies, opts.modSpec, "GLMM", opts.ciMethod, { type, alpha: opts.alpha, interactions: opts.interactionSpec });
+
     const reportArgs = buildReportArgs(r, reportSettings);
 
     const htmlCache  = {};
     const docxCache  = {};
     let fixtureOk = true;
 
-    for (const { section, path, label = path, d = 3 } of expected) {
+    for (const { section, path, label = path, d = 3, ref } of expected) {
       const value = getNestedValue(r, path);
       if (value === undefined || !isFinite(value)) {
         console.log(`  FAIL [${label}]: path '${path}' → ${value}`);
         fixtureOk = false;
         continue;
       }
-      const formatted = fmt(value, d);
+      const formatted = fmt(ref ?? value, d);          // ref: a number from R that must be shown
 
       // HTML check
       if (!htmlCache[section]) htmlCache[section] = sectionHtml(section, reportArgs);
@@ -8779,6 +8788,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
   runParityFixture(fixtureMvUn);
   runParityFixture(fixtureBinaryBias);
   runParityFixture(fixtureGlmm);
+  runParityFixture(fixtureGlmmReg);
 
   console.log(parityPass
     ? "\n✅ ALL EXPORT PARITY TESTS PASSED"

@@ -15,7 +15,7 @@ import { wls, wlsCholesky, cholFactor, matInverse, logDet, numericalHessian, dia
 import { normalCDF, normalQuantile, tCDF, tCritical, fCDF, fTailP, chiSquareCDF, chiSquareQuantile, median, sum, bisect, modValue } from "../core/utils.js";
 import { MIN_VAR, REML_TOL, BISECTION_ITERS } from "../core/constants.js";
 import { bfgs } from "./selection.js";
-import { select } from "./glmm-core.js";
+import { select, likelihood } from "./glmm-core.js";
 import { glmmRegression, uncorrelated, testable } from "./glmm-regression.js";
 
 // ================= SUBGROUP =================
@@ -623,6 +623,12 @@ const noRegression = ({ colNames, modColMap, modKnots, modCentres, p }, k, cause
 //   lrt          — from GLMMs on the same studies; NaN if the model without the moderator has no estimate
 //   LL (= LL_ML) — with all constants; for OR and IRR conditional on the totals. Not comparable with that of another method. LL_REML: NaN
 //   stdResiduals — null; no fields of a cluster-robust SE, except isClustered: false
+//   The next three are there to say why there are no numbers (regressionProblem() in sections.js):
+//   colKinds     — for each column: "intercept", "category", "number" (a linear term), "curve" (of a poly or rcs moderator), "categories" (of an
+//                  interaction of two categorical moderators) or "interaction" (of another one)
+//   shortSplines — {name, knots} of each rcs moderator whose knots cannot be told apart, otherwise []. The design matrix then has a linear term in its
+//                  place, and p counts that one
+//   oneEnd       — −1 or 1 if each study used has an infinite estimate of its own, all on that side; otherwise 0
 //   rankDeficientCause — also "separated" (an infinite coefficient; `infinite` has the names of these columns, otherwise []), "numerical" (the
 //                  likelihood could not be maximised), "few_values" (too few different values for the knots of a spline; the other methods throw then)
 //                  or null (no `type`, no whole numbers, or a CI method that a GLMM does not have)
@@ -877,7 +883,18 @@ function glmmMetaRegression(studies, moderators, ciMethod, { alpha = 0.05, inter
   try { design = buildDesignMatrix(rows, moderators, interactions); }
   catch (e) { noSpline = e.message; design = buildDesignMatrix(rows, moderators.map(m => ({ ...m, transform: "linear" })), interactions); }
   const { X, colNames, modColMap, modKnots, modCentres, p } = design, k = rows.length;
-  const about = { isGLMM: true, type, kLeftOut: chosen.kLeftOut, kMissing: informative.length - k };
+  const categorical = key => moderators.some(m => m.key === key && m.type === "categorical");
+  const colKinds = colNames.map(() => "intercept");
+  for (const { key, transform = "linear" } of moderators)
+    for (const j of modColMap[key] ?? []) colKinds[j] = categorical(key) ? "category" : transform === "linear" ? "number" : "curve";
+  for (const { name, termA, termB } of interactions)
+    for (const j of modColMap[name] ?? []) colKinds[j] = categorical(termA) && categorical(termB) ? "categories" : "interaction";
+  const shortSplines = !noSpline ? [] : moderators.filter(m => !categorical(m.key) && m.transform?.startsWith("rcs"))
+    .map(m => ({ name: m.key, knots: +m.transform.slice(3) }))
+    .filter(({ name, knots }) => { try { rcsKnots(rows.map(s => +modValue(s, name)), knots); return false; } catch { return true; } });
+  const ends = chosen.error ? [] : rows.map(s => likelihood(s, type).end);
+  const oneEnd = ends.length && ends.every(end => end === ends[0]) ? ends[0] : 0;
+  const about = { isGLMM: true, type, kLeftOut: chosen.kLeftOut, kMissing: informative.length - k, colKinds, shortSplines, oneEnd };
   const none = (cause, error, infinite = []) => ({ ...noRegression(design, k, cause, error), infinite, convergence: null, ...about });
 
   if (chosen.error) return none(null, chosen.error);
