@@ -1,8 +1,6 @@
 // run_tests.mjs — Node.js entry point for js/tests.js
 // Usage:  node run_tests.mjs
 import { runPlotTests } from "../js/tests/harness/run-plot-tests.mjs";
-import { runExportTests } from "../js/tests/harness/run-export-tests.mjs";
-import { runCrosscheck } from "../js/tests/harness/run-crosscheck.mjs";
 import { runPublished } from "../js/tests/harness/run-published.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -10,13 +8,14 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { availableParallelism } from "node:os";
 
-// The page tests each need their own process. They run while the tests below do, up to 6 at a time, the slowest first. A thread starts them, because
-// this one is busy with the tests below for about a minute, and could not start the next one when a process ends.
-const uiQueue = ["run-ui-settings.mjs 4", "run-ui-sequences.mjs 2", "run-ui-sequences.mjs 1", "run-ui-settings.mjs 1", "run-ui-reports.mjs", "run-ui-settings.mjs 2", "run-ui-settings.mjs 5",
-  "run-ui-settings.mjs 3", "run-ui-tests.mjs", "run-ui-datasets.mjs", "run-ui-numbers.mjs", "run-ui-glmm-regression.mjs", "run-ui-roundtrips.mjs", "run-ui-sweep.mjs 1 3", "run-ui-sweep.mjs 2 3",
-  "run-ui-sweep.mjs 3 3", "run-ui-plots.mjs"];
-const uiTests = new Promise((resolve, reject) => {
-  const thread = new Worker(new URL("./run_ui_queue.mjs", import.meta.url), { workerData: { queue: uiQueue, atOnce: Math.min(6, Math.max(2, availableParallelism() - 1)) } });
+// These run as processes of their own, side by side with the tests below, up to 6 at a time, the slowest first: the export tests, the comparison with
+// metafor, and the page tests, which each need their own page with the real index.html. A thread starts them, because this one is busy with the tests
+// below, and could not start the next one when a process ends.
+const queue = ["run-crosscheck.mjs", "run-ui-settings.mjs 4", "run-ui-sequences.mjs 2", "run-ui-sequences.mjs 1", "run-ui-settings.mjs 1", "run-ui-reports.mjs", "run-export-tests.mjs",
+  "run-ui-tests.mjs", "run-ui-numbers.mjs", "run-ui-settings.mjs 5", "run-ui-settings.mjs 3", "run-ui-settings.mjs 2", "run-ui-datasets.mjs", "run-ui-glmm-regression.mjs",
+  "run-ui-roundtrips.mjs", "run-ui-sweep.mjs 1 3", "run-ui-sweep.mjs 2 3", "run-ui-sweep.mjs 3 3", "run-ui-plots.mjs"];
+const processes = new Promise((resolve, reject) => {
+  const thread = new Worker(new URL("./run_ui_queue.mjs", import.meta.url), { workerData: { queue, atOnce: Math.min(6, Math.max(2, availableParallelism() - 1)) } });
   thread.on("message", resolve); thread.on("error", reject);
 });
 
@@ -195,28 +194,11 @@ runTests();
   if (wiringPass) origLog("  ✅ All section*/doc* functions wired in body arrays");
 }
 
-// ===== EXPORT INTEGRATION TESTS =====
-// Calls buildReport() in jsdom and asserts every text-section heading appears.
-// Catches: section dropped/renamed in the body array; buildReport() throwing.
-{
-  origLog("\n===== EXPORT INTEGRATION TESTS =====\n");
-  const { fail: exportFail } = await runExportTests();
-  if (exportFail > 0) failed = true;
-}
-
 // ===== PLOT SMOKE TESTS =====
 {
   origLog("\n===== PLOT SMOKE TESTS =====\n");
   const { fail: plotFail } = runPlotTests();
   if (plotFail > 0) failed = true;
-}
-
-// ===== METAFOR CROSS-CHECK =====
-// Random and published data, all reference values from metafor (scripts/crosscheck.R).
-{
-  origLog("\n===== METAFOR CROSS-CHECK =====\n");
-  const { fail: crossFail } = runCrosscheck();
-  if (crossFail > 0) failed = true;
 }
 
 // ===== PUBLISHED META-ANALYSES =====
@@ -227,11 +209,10 @@ runTests();
   if (publishedFail > 0) failed = true;
 }
 
-// ===== USER INTERFACE TESTS =====
-// A separate process: it needs its own page, with the real index.html.
+// ===== EXPORT INTEGRATION TESTS, METAFOR CROSS-CHECK, USER INTERFACE TESTS =====
 {
-  origLog("\n===== USER INTERFACE TESTS =====\n");
-  for (const { status, output } of await uiTests) {
+  origLog("\n===== EXPORT INTEGRATION TESTS, METAFOR CROSS-CHECK, USER INTERFACE TESTS =====\n");
+  for (const { status, output } of await processes) {
     origLog(output);
     if (status !== 0) failed = true;
   }
