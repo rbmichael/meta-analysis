@@ -34,10 +34,11 @@ export function cellRich(s) {
 // ---------------------------------------------------------------------------
 // Returns null when converged (or no convergence info), otherwise a
 // structured warning object consumed by ui-render.js, report.js, docx.js.
-export function convergenceBadge(convergence) {
+// better: a better solution of a location-scale model was found, so other values do not fit "equally well": see betterSolutionNote()
+export function convergenceBadge(convergence, better = null) {
   if (!convergence || convergence.converged !== false) return null;
   if (convergence.reason === 'singular_hessian')
-    return { severity: 'warn', text: "The scale coefficients cannot be estimated reliably, usually because τ² is estimated as 0 for some or all studies. Their SEs are not available, and other values of γ fit equally well." };
+    return { severity: 'warn', text: `The scale coefficients cannot be estimated reliably, usually because τ² is estimated as 0 for some or all studies. Their SEs are not available${better ? "" : ", and other values of γ fit equally well"}.` };
   if (GLMM_PROBLEM[convergence.reason])
     return { severity: 'warn', text: `The generalized linear mixed model did not converge: ${GLMM_PROBLEM[convergence.reason]} There is no pooled result.` };
   const src  = convergence.source ?? 'optimizer';
@@ -828,6 +829,15 @@ export function regressionData(args) {
 // Location-scale model
 // ---------------------------------------------------------------------------
 
+// The search ended at a solution that is not the best one: see betterScaleFit() in regression.js. null if there is nothing to say
+export function betterSolutionNote(ls) {
+  if (!ls?.better) return null;
+  const { gain, tau2_i } = ls.better, none = tau2_i.filter((t, i) => t < 1e-3 * ls.vi[i]).length;
+  const extreme = Math.max(...tau2_i) < 1000 * Math.min(...tau2_i) ? ""
+    : `The scale coefficients of that solution are extreme${none > 0 && none < ls.k ? `: τ² is practically 0 for ${none} of the ${ls.k} studies` : ""}.`;
+  return { severity: 'warn', text: `Another solution of this model fits the data better than the one shown here: its log-likelihood is ${fmt(gain)} higher. So treat these estimates with caution.${sentence(extreme)}` };
+}
+
 // note: inverseVarianceNote(), with a GLMM
 export function locationScaleData(ls, ciLevel = "95", note = "") {
   const problem = regressionProblem(ls);
@@ -883,7 +893,7 @@ export function locationScaleData(ls, ciLevel = "95", note = "") {
     };
   }
 
-  return { metaLine, locCoef: { headers: locHeaders, rows: locRows, note: locNote }, scaleCoef: { headers: scaleHeaders, rows: scaleRows, note: scaleNote }, fitted, convergence: convergenceBadge(ls.convergence) };
+  return { metaLine, locCoef: { headers: locHeaders, rows: locRows, note: locNote }, scaleCoef: { headers: scaleHeaders, rows: scaleRows, note: scaleNote }, fitted, convergence: convergenceBadge(ls.convergence, ls.better), better: betterSolutionNote(ls) };
 }
 
 // ---------------------------------------------------------------------------

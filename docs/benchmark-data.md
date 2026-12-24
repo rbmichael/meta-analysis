@@ -3181,6 +3181,30 @@ Checked with 900 random datasets made to cause this (k = 3 to 14, one very preci
 search of the likelihood. τ² = 0 was better than the app's estimate in 130 with ML and 1 with REML before, and in none after. With ML, metafor is
 still below the best likelihood in 79.
 
+**The iterations for τ² stop at a step of 1e-10 × max(1, typical variance) (2026-12-25).** It was 1e-10, whatever the units. If the variances are about 1e6 or more, that is below the rounding errors of τ²,
+and the app said "did not converge" although the results were right. The typical variance is the median, which one study with a very large or very small variance does not change. Share of 500 random datasets
+(k = 5 to 24, vi = 0.01 to 0.3, effects and SEs multiplied by a factor) that were flagged, before and after:
+
+| Factor | REML | ML | PM | EB | REML, regression | PM, regression |
+|---|---|---|---|---|---|---|
+| 1 to 100 | 0% → 0% | 0% → 0% | 0.2% → 0.2% | 0.2% → 0.2% | 0.2% → 0.2% | 0% → 0% |
+| 1,000 | 0.6% → 0% | 1.2% → 0% | 2.6% → 0.2% | 3.6% → 0.2% | 1.6% → 0.2% | 1.2% → 0% |
+| 10,000 | 36% → 0% | 35% → 0% | 16% → 0.2% | 21% → 0.2% | 31% → 0.2% | 14% → 0% |
+| 1,000,000 | 37% → 0% | 36% → 0% | 22% → 0.2% | 27% → 0.2% | 32% → 0.2% | 18% → 0% |
+
+What is left in this table are searches that do not finish on any scale. A false "did not converge" is still possible if the SD between studies is several hundred times the typical SE or more (none at 100 times,
+about 15 to 20% at 1,000 times). The pooled estimate and its SE differ from before by at most about 1e-9 SE, and not at all if the median variance is at most 1.
+
+**Location-scale model: a better solution elsewhere (2026-12-25).** The likelihood can have several maxima, and the search can end in one that is not the highest. The estimates stay as they are, in line with
+metafor, but the app does a wider search and warns if it finds a log-likelihood that is at least 0.1 higher. In 2220 random datasets (k = 8 to 100) such a solution existed in 85, according to a much denser search, and the app warned
+in 83 of them and in no other. In another 600, R (`optim()` from 60 starting points, and the likelihood at the solutions of the app) confirmed all 20 warnings; 2 were missed. Of these 20, metafor gave an error for 4 and
+ended at the same place as the app for the other 16. In all these solutions τ² differs by a factor of more than 1,000 between studies, and in most it is about 0 for all studies but one to three. An example with
+metafor's numbers is in `scripts/ui_reference.R` (`otherSolution`).
+
+For the estimates, τ² is at least 1e-8 (`MIN_VAR`). With sampling variances of about 1e-6 or less that changes the likelihood, so the wider search has no such limit. In 1000 other random datasets (k = 5 to 24, vi = 0.02 to 0.17)
+there were 33 warnings, the same at × 10,000, 32 at × 0.01, and 121 at × 0.001 (typical variance about 1e-7). There the limit changes the estimates themselves, and the better solution is often the one that metafor gives. R, with a
+likelihood without the limit, confirmed 40 of the 96 warnings that were not there at the original scale (the 40 checked). In larger units, per 1,000 for example, the limit does not matter.
+
 **Changes made after this comparison (2026-12-23):** Peters and Deeks (PB-6, PB-8), WAAP, multivariate, cluster-robust SEs,
 influence diagnostics and BLUPs: see their sections. Also:
 

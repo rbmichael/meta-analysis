@@ -8,7 +8,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Location-scale model:** a warning, on screen and in both reports, when another solution of the model fits the data clearly better than the one shown. The search ends below the highest likelihood in
+  about 4% of random datasets, mostly at the same place as metafor. The estimates have not changed.
+
 ### Fixed
+- **"Optimizer did not converge" without a reason:** with REML, ML, Paule-Mandel, empirical Bayes and related τ² estimators, the warning appeared for 15 to 40% of random datasets if the effects are on a large
+  scale (standard errors of about 1,000 or more, such as costs), although the results were right. The iterations now stop at a step that depends on the variances of the studies. Results change only if the typical
+  variance is more than 1, and then far less than can be seen.
+- **Median-unbiased τ² estimator (GENQM):** a τ² of more than about 5e11, for effects with standard errors near a million, was cut off there.
 - **Bubble plots with several moderators:** the curve and band of a polynomial or spline were drawn too high or too low (BCG trials, log OR, quadratic latitude and year: 0.20 too low). Straight lines,
   the points, the tables and the plots of a GLMM are not affected.
 - **Bubble plots:** a wide band or a steep curve is cut off at the edge of the plot, instead of running over the axes and their labels.

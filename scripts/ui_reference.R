@@ -73,6 +73,14 @@ multivariate <- function(level) {
   list(plain = out(f(~ outcome - 1)), year = out(f(~ outcome - 1 + outcome:x, btt = 3:4)), studies = rows(be$yi, be$vi, sqrt(be$vi), s$ci.lb, s$ci.ub))
 }
 
+# A location-scale model for which metafor's own search, like that of the app, does not find the highest likelihood. From other starting values metafor does:
+# there τ² is 0 for all studies but one. Made-up data
+other <- local({
+  yi <- c(.45, .54, .17, .14, .51, 1.06, .04, .79, 1.57, .62); vi <- c(.028, .061, .04, .104, .099, .089, .132, .026, .151, .035); x <- c(8, 13, 8, 1, 18, 3, 17, 7, 19, 1)
+  f <- function(...) quiet(rma(yi, vi, scale = ~ x, method = "ML", ...)); r <- f(); b <- f(control = list(alpha.init = c(-10 * 17.5, 10)))
+  list(rows = rows(yi, vi, x), alpha = as.numeric(r$alpha), se = r$se.alpha, gain = as.numeric(logLik(b) - logLik(r)), zero = sum(b$tau2 < 1e-3 * vi))
+})
+
 out <- list(
   source  = paste0("metafor ", packageVersion("metafor"), ", metadat ", packageVersion("metadat"), ", bayesmeta ", packageVersion("bayesmeta"), ", R ", getRversion()),
   bcg     = list(counts = counts, ablat = bcg$ablat, alloc = bcg$alloc, OR = by_level(function(l) pooled(or$yi, or$vi, l)), RR = by_level(function(l) pooled(rr$yi, rr$vi, l)),
@@ -81,6 +89,7 @@ out <- list(
                              list(Peto = unname(weights(rma.peto(ai = tpos, bi = tneg, ci = cpos, di = cneg, data = bcg)))))),
   normand = list(rows = with(dat.normand1999, rows(m1i, sd1i, n1i, m2i, sd2i, n2i)), MD = by_level(function(l) pooled(no$yi, no$vi, l, "knha"))),
   konstantopoulos = list(rows = rows(ko$yi, ko$vi, ko$district), clustered = by_level(clustered)),
+  otherSolution = other,
   berkey  = list(rows = rows(be$trial, as.character(be$outcome), be$yi, be$vi, be$x), multivariate = by_level(multivariate)))
 writeLines(toJSON(out, digits = 10, auto_unbox = TRUE, na = "null"), "js/tests/ui_reference.json")
 cat("written: js/tests/ui_reference.json\n")

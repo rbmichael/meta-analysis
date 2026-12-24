@@ -238,6 +238,7 @@ const STUDY_RELATIONS = {
   sign:     d => changeStudies(d, { s: -1 }, s => withVi(s, -s.yi, s.vi)),
   scale:    (d, g) => { const c = g.pick([g.log(0.05, 1), g.log(1, 1e5)]);      // not smaller, because of MIN_VAR = 1e-8: the app uses no variance below it
     return changeStudies(d, { c }, s => withVi(s, c * s.yi, c * c * s.vi)); },
+  "very small scale": d => { const c = d.studies.length % 2 ? 0.01 : 0.001; return { ...changeStudies(d, { c }, s => withVi(s, c * s.yi, c * c * s.vi)), special: true }; },      // only for analyses that name it
   shift:    (d, g) => { const b = g.between(-10, 10); return changeStudies(d, { b }, s => withVi(s, s.yi + b, s.vi)); },
   clusters: d => { const ids = [...new Set(d.studies.map(s => s.cluster))]; return changeStudies(d, {}, s => ({ ...s, cluster: `z${ids.length - ids.indexOf(s.cluster)}` })); },
   "moderator shifted":  d => changeMods(d, m => ({ x: m.x - 1000, z: m.z + 3 })),
@@ -266,9 +267,14 @@ const regression = (d, alpha, method = d.o.method) => metaRegression(d.studies, 
 // Tests of a term that is also in an interaction change with the zero point of the other moderator, and with the reference category: they test another hypothesis
 const freeTerms = (o, tests) => tests.filter(m => !(o.by ?? []).some(b => b.termA === m.name || b.termB === m.name)).map(m => [m.QM, m.QMp, m.lrt]);
 
-// The iterations for τ² stop at a step of 1e-10 (REML_TOL), whatever the units. Each step is at most about 0.95 of the one before: up to 20 times that is left
+// The iterations for τ² stop at a step of 1e-10 × max(1, typical variance): tau2Step() in tau2.js. Each step is at most about 0.95 of the one before: up to 20
+// times that is left. Compared with the variances that is most in the smallest units, because the typical variance is below 1 before the change of units
 // I² and R² compare τ² with the typical variance, which is at least the smallest vi
-const iterated = ({ least }) => 1e-8 + 2e-9 / least;
+const LEFT = 2e-9, iterated = ({ least }) => 1e-8 + LEFT / least;
+const none = (tau2, unit) => tau2 < LEFT * Math.max(1, unit ** 2);                 // no more than what the iterations can leave of a τ² of 0
+// Whether they finished must not depend on the units, unless it was close: the limit is 100 iterations. Compared with the variances, the step can be up to 2000
+// times as small in the other units, and then it takes up to half as many iterations more
+const close = original => original.convergence?.iters > 60 ? ["converged"] : [];
 // A search over several parameters ends within about 1e-7 of the highest log-likelihood, so with the estimates within √(2·1e-7) = 4.5e-4 of their SE.
 // In other cases the difference between the two log-likelihoods (`gap`) says how far the estimates can be apart; an SE can be more than the yardstick
 const SEARCH = 5e-4, APART = ({ gap }) => SEARCH + 5 * sqrt(2 * gap);
@@ -278,7 +284,7 @@ const notDone = r => r.convergence?.converged === false;
 // Fisher scoring for τ² stops after 100 iterations, as in metafor, and then says so: 1 in 3000 datasets with ML. An extra study then gives another τ²
 const slow = (r, huge) => huge && notDone(r);
 const STUDIES = [
-  { name: "meta", tol: iterated, kinds: metaFields, run: (d, alpha) => flat(meta(d.studies, d.o.method, d.o.ciMethod, alpha)) },
+  { name: "meta", tol: iterated, kinds: { ...metaFields, converged: "inv" }, undetermined: (r, unit, original) => close(original), run: (d, alpha) => { const m = meta(d.studies, d.o.method, d.o.ciMethod, alpha); return { ...flat(m), converged: m.convergence.converged }; } },
   { name: "all estimators", tol: iterated, kinds: { estimate: "loc", tau2: "var", i2: "pct", ci: "locCI" }, run: (d, alpha) => { const r = estimatorComparison(d.studies, d.o.ciMethod, alpha); return { estimate: at(r, m => m.estimate), tau2: at(r, m => m.tau2), i2: at(r, m => m.i2), ci: at(r, m => [m.lb, m.ub]) }; } },
   { name: "likelihood", tol: iterated, unfinished: slow, only: ["huge variance"], huge: ["RE", "seRE", "tau2", "FE", "seFE", "Q", "ci"], kinds: { RE: "loc", seRE: "se", tau2: "var", FE: "loc", seFE: "se", Q: "inv", ci: "locCI" }, run: (d, alpha) => flat(meta(d.studies, d.o.form, d.o.ciMethod === "PL" ? "PL" : "normal", alpha)) },
   { name: "profile of τ²", tol: iterated, unfinished: slow, kinds: { tau2hat: "var", ciLow: "var~", ciHigh: "var~", ci: "varCI", grid: "var~", ll: "inv~" }, huge: ["tau2hat", "ci"], run: (d, alpha) => { const r = profileLikTau2(d.studies, { method: d.o.form, alpha }); return { ...r, ci: [r.ciLow, r.ciHigh], convergence: meta(d.studies, d.o.form).convergence }; } },
@@ -311,7 +317,7 @@ const STUDIES = [
   { name: "leave-one-out", tol: iterated, kinds: { estimate: "@loc", tau2: "@var", i2: "@pct", pval: "@inv0", ci: "@locCI" }, run: (d, alpha) => { const { rows } = leaveOneOut(d.studies, d.o.method, d.o.ciMethod, null, { alpha }); return { ...Object.fromEntries(["estimate", "tau2", "i2", "pval"].map(f => [f, at(rows, r => r[f])])), ci: at(rows, r => [r.lb, r.ub]) }; } },
   { name: "cumulative", tol: iterated, not: { order: ["it follows the order of the studies, but ends with all of them", ["RE", "seRE", "tau2", "I2", "ci"]] }, kinds: { last: "loc", RE: "loc", seRE: "se", tau2: "var", I2: "pct", ci: "locCI" }, run: (d, alpha) => { const r = cumulativeMeta(d.studies, d.o.method, d.o.ciMethod, alpha); return { last: r.at(-1).RE, ...Object.fromEntries(["RE", "seRE", "tau2", "I2"].map(f => [f, at(r, x => x[f])])), ci: at(r, x => [x.ciLow, x.ciHigh]) }; } },
   { name: "Baujat", tol: 1e-8, kinds: { x: "@inv", influence: "@inv", muFE: "loc", Q: "inv" }, run: d => { const b = baujat(d.studies); return { x: at(b.points, p => p.x), influence: at(b.points, p => p.influence), muFE: b.muFE, Q: b.Q }; } },
-  { name: "BLUPs", tol: iterated, kinds: { blup: "@loc", se: "@se", ranef: "@dif", ci: "@locCI" }, undetermined: r => r.tau2 < 2e-9 ? ["blup", "se", "ranef", "ci"] : [],       // none if τ² is 0; see iterated
+  { name: "BLUPs", tol: iterated, kinds: { blup: "@loc", se: "@se", ranef: "@dif", ci: "@locCI" }, undetermined: (r, unit) => none(r.tau2, unit) ? ["blup", "se", "ranef", "ci"] : [],       // there are none if τ² is 0
     run: (d, alpha) => { const m = meta(d.studies, d.o.method, d.o.ciMethod, alpha), r = blupMeta(d.studies, m, alpha)?.studies ?? []; return r.length ? { tau2: m.tau2, blup: at(r, x => x.blup), se: at(r, x => x.se_blup), ranef: at(r, x => x.ranef), ci: at(r, x => [x.ci_lb, x.ci_ub]) } : { tau2: 0 }; } },
   { name: "subgroups", tol: iterated, kinds: { y: "loc", se: "se", tau2: "var", I2: "pct", ci: "locCI", Qbetween: "inv", p: "inv", Qtotal: "inv" }, run: (d, alpha) => { const r = subgroupAnalysis(d.studies, d.o.method, d.o.ciMethod, alpha), all = r.groupNames.slice().sort().map(n => r.groups[n]); return { ...r, ...Object.fromEntries(["y", "se", "tau2", "I2"].map(f => [f, at(all, x => x[f])])), ci: at(all, x => [x.ci.lb, x.ci.ub]) }; } },
   { name: "weights", tol: iterated, kinds: { w: "@inv" }, run: d => ({ w: studyWeights(d.studies, meta(d.studies, d.o.method)) }) },
@@ -320,12 +326,12 @@ const STUDIES = [
   { name: "RVE with moderators", tol: 1e-6, relations: MODERATOR.slice(0, 2), kinds: { fitted: "@loc" }, run: d => { const r = rvePooled(d.studies, { rho: d.o.rho, moderators: ["x", "z"], omega2: d.o.form === "ML" ? "MoM" : 0 }); return { fitted: at(d.studies, s => r.coefs[0].est + r.coefs[1].est * s.mods.x + r.coefs[2].est * s.mods.z) }; }, keep: ["fitted"] },
   { name: "three levels", tol: SEARCH, kinds: { mu: "loc", se: "se", ci: "locCI", tau2_within: "var", tau2_between: "var", logLik: "ll:kLL", Q: "inv", I2_within: "pct", I2_between: "pct" }, huge: ["mu", "se", "tau2_within", "tau2_between"], loose: { logLik: 1e-6 }, run: (d, alpha) => { const r = meta3level(d.studies, { method: d.o.form, alpha }); return { ...r, kLL: d.o.form === "REML" ? r.k - 1 : r.k }; } },
   { name: "meta-regression", tol: iterated, moderators: true,
-    undetermined: r => r.pooledTau2 < 2e-9 ? ["R2"] : [],                  // 0/0: what the iterations leave of a τ² of 0
-    keep: ["fitted", "QM", "QMp", "QE", "tau2", "I2", "R2", "LL_ML", "stdResiduals", "free", "error"],
-    kinds: { b0: "loc", b: "dif", se: "se", robustSE: "se", ci0: "locCI", ci: "difCI", pval: "inv", QM: "inv", QMp: "inv", QE: "inv", tau2: "var", I2: "pct", R2: "inv", LL_ML: "ll:k", LL_REML: "ll:kp", vif: "inv", fitted: "@loc", residuals: "@dif", stdResiduals: "@sgn", tests: "inv", free: "inv", robust: "inv", robustCi0: "locCI", robustCi: "difCI", contrast: "dif", contrastCI: "difCI", error: "inv" },
+    undetermined: (r, unit, original) => [...(none(r.pooledTau2, unit) ? ["R2"] : []), ...close(original)],        // R²: 0/0
+    keep: ["converged", "fitted", "QM", "QMp", "QE", "tau2", "I2", "R2", "LL_ML", "stdResiduals", "free", "error"],
+    kinds: { b0: "loc", b: "dif", se: "se", robustSE: "se", ci0: "locCI", ci: "difCI", pval: "inv", QM: "inv", QMp: "inv", QE: "inv", tau2: "var", I2: "pct", R2: "inv", LL_ML: "ll:k", LL_REML: "ll:kp", vif: "inv", fitted: "@loc", residuals: "@dif", stdResiduals: "@sgn", tests: "inv", free: "inv", robust: "inv", robustCi0: "locCI", robustCi: "difCI", contrast: "dif", contrastCI: "difCI", error: "inv", converged: "inv" },
     run: (d, alpha) => {
       const r = regression(d, alpha), L = r.colNames.map((_, j) => j ? 1 + j / 2 : 0), c = r.rankDeficient ? {} : testContrast(r, L);
-      return { ...r, pooledTau2: meta(d.studies, d.o.method).tau2, kp: r.k - r.p, b0: r.beta[0], b: r.beta.slice(1), pval: r.pval.slice(1), ci0: r.ci[0], ci: r.ci.slice(1), tests: r.modTests.map(m => [m.QM, m.QMp, m.lrt, m.lrtP]), free: freeTerms(d.o, r.modTests), robust: r.robustP?.slice(1), robustCi0: r.robustCi?.[0], robustCi: r.robustCi?.slice(1), contrast: c.est, contrastCI: c.ci };
+      return { ...r, converged: r.convergence?.converged, pooledTau2: meta(d.studies, d.o.method).tau2, kp: r.k - r.p, b0: r.beta[0], b: r.beta.slice(1), pval: r.pval.slice(1), ci0: r.ci[0], ci: r.ci.slice(1), tests: r.modTests.map(m => [m.QM, m.QMp, m.lrt, m.lrtP]), free: freeTerms(d.o, r.modTests), robust: r.robustP?.slice(1), robustCi0: r.robustCi?.[0], robustCi: r.robustCi?.slice(1), contrast: c.est, contrastCI: c.ci };
     } },
   { name: "regression, likelihood", tol: iterated, unfinished: slow, only: ["huge variance"], huge: ["tau2", "fitted", "QM"], kinds: { tau2: "var", fitted: "inv", QM: "inv" },
     undetermined: (r, unit, original) => original.error ? ["tau2", "fitted", "QM"] : [],        // too few studies without the extra one
@@ -333,11 +339,14 @@ const STUDIES = [
     run: (d, alpha) => { const r = d.o.mods.some(m => m.transform?.startsWith("rcs")) ? { error: "a spline" } : regression({ ...d, o: { ...d.o, ciMethod: "normal" } }, alpha, d.o.form); return { ...r, fitted: r.fitted?.filter((_, i) => r.studiesUsed[i].label !== "Huge") }; } },
   { name: "location-scale", tol: LS, moderators: true, maximum: "LL", severalMaxima: () => 1e-4, 
     // No SE of the scale coefficients, or a τ² so far below the sampling variances that other values fit as well
-    undetermined: r => r.convergence?.converged && Math.min(...r.tau2_i) > 1e-3 * Math.min(...r.vi) ? [] : ["gam0", "gam", "se_gamma", "QM_scale", "freeScale", "ciScale0", "ciScale", "tau2_i"], keep: ["fitted", "QM_loc", "QM_scale", "LL", "LRchi2", "tau2_i", "free", "freeScale"], huge: ["b0", "b", "seZ", "gam0", "gam", "se_gamma"], // The SEs of the scale coefficients come from second differences of the log-likelihood in steps of 1e-4, with rounding errors of up to 1e-7. An SE can be 100 or more:
+    undetermined: r => r.convergence?.converged && Math.min(...r.tau2_i) > 1e-3 * Math.min(...r.vi) ? [] : ["gam0", "gam", "se_gamma", "QM_scale", "freeScale", "ciScale0", "ciScale", "tau2_i"], keep: ["fitted", "QM_loc", "QM_scale", "LL", "LRchi2", "tau2_i", "free", "freeScale", "gain"], huge: ["b0", "b", "seZ", "gam0", "gam", "se_gamma"], // The SEs of the scale coefficients come from second differences of the log-likelihood in steps of 1e-4, with rounding errors of up to 1e-7. An SE can be 100 or more:
     // then the second derivative is only 1e-4
     loose: { LL: FLOOR, LRchi2: x => 2e-4 + 2 * FLOOR(x), se_gamma: x => 5e-3 + LS(x), ciScale0: x => 5e-3 + LS(x), ciScale: x => 5e-3 + LS(x) },
-    kinds: { b0: "loc", b: "dif", se_beta: "se", seZ: "se", gam0: "gam", gam: "inv", se_gamma: "inv", tau2_i: "@var", QM_loc: "inv", QM_scale: "inv", LL: "ll:k", LRchi2: "inv", fitted: "@loc", ci0: "locCI", ci: "difCI", ciScale0: "gamCI", ciScale: "invCI", free: "inv", freeScale: "inv" },
-    run: (d, alpha) => { const r = lsModel(d.studies, d.o.mods.filter(m => m.type === "categorical" || m.transform === "linear").slice(0, 1), d.o.scale, { ciMethod: d.o.ciMethod, alpha }); return { ...r, seZ: at(r.se_beta, x => x / sqrt(r.s2)), b0: r.beta[0], b: r.beta.slice(1), gam0: r.gamma[0], gam: r.gamma.slice(1), ci0: r.ci_beta[0], ci: r.ci_beta.slice(1), ciScale0: r.ci_gamma[0], ciScale: r.ci_gamma.slice(1), free: r.locModTests?.map(m => m.QM), freeScale: r.scaleModTests?.map(m => m.QM) }; } },
+    kinds: { b0: "loc", b: "dif", se_beta: "se", seZ: "se", gam0: "gam", gam: "inv", se_gamma: "inv", tau2_i: "@var", QM_loc: "inv", QM_scale: "inv", LL: "ll:k", LRchi2: "inv", fitted: "@loc", ci0: "locCI", ci: "difCI", ciScale0: "gamCI", ciScale: "invCI", free: "inv", freeScale: "inv", gain: "inv" },
+    run: (d, alpha) => { const r = lsModel(d.studies, d.o.mods.filter(m => m.type === "categorical" || m.transform === "linear").slice(0, 1), d.o.scale, { ciMethod: d.o.ciMethod, alpha }); return { ...r, gain: r.better?.gain ?? 0, seZ: at(r.se_beta, x => x / sqrt(r.s2)), b0: r.beta[0], b: r.beta.slice(1), gam0: r.gamma[0], gam: r.gamma.slice(1), ci0: r.ci_beta[0], ci: r.ci_beta.slice(1), ciScale0: r.ci_gamma[0], ciScale: r.ci_gamma.slice(1), free: r.locModTests?.map(m => m.QM), freeScale: r.scaleModTests?.map(m => m.QM) }; } },
+  // In lsModel() τ² is at least MIN_VAR, so in very small units it can end elsewhere. If it does not, a better solution must exist in both units or in none
+  { name: "location-scale, better solution", tol: 2e-3, only: ["very small scale"], undetermined: (r, unit, original) => Math.abs(r.level - original.level) > 1e-3 ? ["gain", "level"] : [], kinds: { gain: "inv", level: "inv" },
+    run: d => { const r = lsModel(d.studies, d.o.mods.filter(m => m.type === "categorical" || m.transform === "linear").slice(0, 1), d.o.scale); return { gain: r.better?.gain ?? 0, level: r.vi.reduce((a, v) => a + Math.log(v) / 2, r.LL) }; } },
   { name: "GOSH", tol: ({ far }) => 1e-5 + 2e-7 * far,       // single precision (Float32Array): 7 digits
      kinds: { mu: "#loc", Q: "#inv", I2: "#pct" }, run: d => { const s = d.studies.filter(x => x.some); return goshCompute(at(s, x => x.yi), at(s, x => x.vi)); } },
 ];
@@ -442,12 +451,13 @@ const GLMMS = [
   { name: "GLMM, leave-one-out", tol: 1e-6, kinds: { RE: "@loc", tau2: "@var", ci: "@locCI" }, run: (d, alpha) => rowsOf(leaveOneOut(glmmEffects(d), "GLMM", "normal", null, { alpha, type: d.o.type }).rows) },
   { name: "GLMM, cumulative", tol: 1e-6, not: { order: ["it follows the order of the studies, but ends with all of them", ["RE", "tau2", "ci"]] }, kinds: { last: "loc", RE: "loc", tau2: "var", ci: "locCI" }, run: (d, alpha) => { const r = rowsOf(cumulativeMeta(glmmEffects(d), "GLMM", "normal", alpha, d.o.type)); return { ...r, last: r.RE.at(-1) }; } },
   { name: "GLMM, subgroups", tol: 1e-6, kinds: { RE: "loc", tau2: "var", ci: "locCI", Qbetween: "inv", p: "inv" }, run: (d, alpha) => { const r = subgroupAnalysis(glmmEffects(d), "GLMM", "normal", alpha, d.o.type); return { ...r, ...rowsOf(r.groupNames.slice().sort().map(n => r.groups[n])) }; } },
-  { name: "GLMM regression", tol: 1e-6, moderators: true, huge: ["b0", "b", "se", "tau2", "LL", "QM"], keep: ["fitted", "tau2", "LL", "QM", "QMp", "QE", "tests", "I2", "R2", "error"], kinds: { b0: "loc", b: "dif", se: "se", ci0: "locCI", ci: "difCI", tau2: "var", LL: "inv", QM: "inv", QMp: "inv", QE: "inv", I2: "pct", R2: "inv", fitted: "@loc", tests: "inv", error: "inv" },
-    run: (d, alpha) => { const r = metaRegression(glmmEffects(d), d.o.mods, "GLMM", d.o.ciMethod, { type: d.o.type, alpha }); return { ...r, b0: r.beta[0], b: r.beta.slice(1), ci0: r.ci[0], ci: r.ci.slice(1), tests: r.modTests.map(m => [m.QM, m.lrt]),
+  { name: "GLMM regression", tol: 1e-6, moderators: true,
+    not: { "reference category": ["a category without events has an infinite coefficient; if it is the reference, those of the others are infinite", ["error"]] }, huge: ["b0", "b", "se", "tau2", "LL", "QM"], keep: ["fitted", "tau2", "LL", "QM", "QMp", "QE", "tests", "I2", "R2", "error", "fits"], kinds: { fits: "inv", b0: "loc", b: "dif", se: "se", ci0: "locCI", ci: "difCI", tau2: "var", LL: "inv", QM: "inv", QMp: "inv", QE: "inv", I2: "pct", R2: "inv", fitted: "@loc", tests: "inv", error: "inv" },
+    run: (d, alpha) => { const r = metaRegression(glmmEffects(d), d.o.mods, "GLMM", d.o.ciMethod, { type: d.o.type, alpha }); return { ...r, fits: !r.error, b0: r.beta[0], b: r.beta.slice(1), ci0: r.ci[0], ci: r.ci.slice(1), tests: r.modTests.map(m => [m.QM, m.lrt]),
       fitted: at(d.studies, s => r.fitted?.[r.labels.indexOf(s.label)]) }; } },       // studies without information are not in the fit
 ];
 
-const { labels: _labels, clusters: _clusters, "huge variance": _huge, ...PERMUTATION_RELATIONS } = STUDY_RELATIONS;
+const { labels: _labels, clusters: _clusters, "huge variance": _huge, "very small scale": _small, ...PERMUTATION_RELATIONS } = STUDY_RELATIONS;
 export const SUITES = {
   studies: { draw: drawStudies, relations: STUDY_RELATIONS, analyses: STUDIES },
   permutation: { draw: drawPermutation, relations: PERMUTATION_RELATIONS, analyses: PERMUTATION },
@@ -473,9 +483,9 @@ function checkDataset(name, d, g, report, where, { count, which }) {
   for (const a of analyses.filter(x => which(x.name))) {
     const run = (x, alpha) => a.run({ ...x, studies: x.studies.slice() }, alpha), base = run(d, 0.05);       // a new array: meta() remembers results per array
     const say = relation => (field, diff, want, got) => report(name, a.name, relation, `${field}: ${short(want)} expected, ${short(got)} found (${where}, ${JSON.stringify(d.o)})`, diff);
-    for (const [relation, { d: changed, t, huge }] of changes) {
+    for (const [relation, { d: changed, t, huge, special }] of changes) {
       const not = a.not?.[relation], leave = Array.isArray(not) ? not[1].slice() : [];
-      if ((not && !leave.length) || (a.only && !a.only.includes(relation)) || (huge && !a.huge) || (a.relations && !a.relations.includes(relation)) || (t.mods && !a.moderators && !a.relations)) continue;
+      if ((not && !leave.length) || (a.only && !a.only.includes(relation)) || (huge && !a.huge) || (special && !a.only) || (a.relations && !a.relations.includes(relation)) || (t.mods && !a.moderators && !a.relations)) continue;
       const other = run(changed, 0.05);
       count.checks++;
       const compared = a.maximum && !leave.includes(a.maximum), gap = compared ? Math.abs(expected(base[a.maximum], parse(a.kinds[a.maximum]), t, base) - other[a.maximum]) : a.maximum ? 1e-6 : 0;       // 1e-6: about the most between two searches of the multivariate model

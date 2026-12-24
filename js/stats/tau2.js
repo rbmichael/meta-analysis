@@ -9,7 +9,17 @@ import { chiSquareQuantile, clamp01 } from "../core/utils.js";
 import { REML_TOL } from "../core/constants.js";
 import { logDet } from "../core/linalg.js";
 
-function iterate(seed, updateFn, maxIter = 200, tol = REML_TOL) {
+// ================= STOPPING STEP =================
+// The iterations for τ² stop at a step below 1e-10 × max(1, typical sampling variance). τ² has rounding errors in proportion to the variances: if effects have
+// an SE of 1,000 or more (costs, for example), a step of 1e-10 is below them, and the iterations would never stop.
+// The typical variance is the median, which one very imprecise or very precise study does not change. With an even number of studies it is the lower of the two
+// in the middle: with two studies their mean would depend on the largest. perm.worker.js has a copy.
+export function tau2Step(vi) {
+  return REML_TOL * Math.max(1, Float64Array.from(vi).sort()[(vi.length - 1) >> 1]);
+}
+const stepFor = studies => tau2Step(studies.map(d => d.vi));
+
+function iterate(seed, updateFn, maxIter, tol) {
   let tau2 = seed;
   for (let iter = 0; iter < maxIter; iter++) {
     const newTau2 = updateFn(tau2);
@@ -66,7 +76,7 @@ function hsCore(studies, corrected) {
 //   τ²_new = max(0, (Q(τ²) − tr(PV)) / tr(P))
 // Since tr(PV) + τ²·tr(P) = k − 1, the fixed point is Q(τ²) = k − 1, which is the
 // Paule-Mandel equation. DLIT therefore equals PM, and PM's solver is used.
-export function tau2_DLIT(studies, tol = REML_TOL, maxIter = 200, tau2Init = null) {
+export function tau2_DLIT(studies, tol = stepFor(studies), maxIter = 200, tau2Init = null) {
   return tau2_PM(studies, tol, maxIter, tau2Init);
 }
 
@@ -141,7 +151,7 @@ function fisherScoringCore(vi, fitFn, seed, tol, maxIter, useHat) {
 //   info  = Σ [1/(vᵢ+τ²)²]
 // ML is asymptotically unbiased but has greater downward bias than REML
 // in small samples. Useful when comparing nested models via LRT.
-export function tau2_ML(studies, tol = REML_TOL, maxIter = 100, tau2Init = null) {
+export function tau2_ML(studies, tol = stepFor(studies), maxIter = 100, tau2Init = null) {
   const k = studies.length;
   if (k <= 1) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter };
   const vi = studies.map(d => d.vi);
@@ -173,7 +183,7 @@ export function logLik(studies, mu, tau2) {
 // General-purpose REML estimator. Works for any effect type — studies must
 // already have yi and vi set (as produced by compute()). Uses the DL
 // estimator as the starting value and refines via Fisher scoring.
-export function tau2_REML(studies, tol = REML_TOL, maxIter = 100, tau2Init = null) {
+export function tau2_REML(studies, tol = stepFor(studies), maxIter = 100, tau2Init = null) {
   const k = studies.length;
   if (k <= 1) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter };
   const vi = studies.map(d => d.vi);
@@ -189,7 +199,7 @@ export function tau2_REML(studies, tol = REML_TOL, maxIter = 100, tau2Init = nul
 }
 
 // ================= TAU² PAULE-MANDEL =================
-export function tau2_PM(studies, tol = REML_TOL, maxIter = 100, tau2Init = null) {
+export function tau2_PM(studies, tol = stepFor(studies), maxIter = 100, tau2Init = null) {
   const k = studies.length;
   if (k <= 1) return 0;
   const seed = tau2Init !== null ? Math.max(0, tau2Init) : 0;
@@ -220,7 +230,7 @@ export function tau2_PM(studies, tol = REML_TOL, maxIter = 100, tau2Init = null)
 // same ratio, so both converge to the same fixed point Q(τ²) = k−1.
 // In practice EB and PM agree to within machine precision; small numerical
 // differences arise only from floating-point rounding in the convergence check.
-export function tau2_EB(studies, tol = REML_TOL, maxIter = 200, tau2Init = null) {
+export function tau2_EB(studies, tol = stepFor(studies), maxIter = 200, tau2Init = null) {
   const k = studies.length;
   if (k <= 1) return 0;
   const df   = k - 1;
@@ -251,7 +261,7 @@ export function tau2_EB(studies, tol = REML_TOL, maxIter = 200, tau2Init = null)
 // Because the median of χ²(k−1) < k−1 for k > 2, the fixed-point update
 // τ² ← max(0, τ² + (Q − target) / W) drives τ² to a slightly larger value
 // than PM, giving a median-unbiased estimate under the RE model.
-export function tau2_PMM(studies, tol = REML_TOL, maxIter = 200, tau2Init = null) {
+export function tau2_PMM(studies, tol = stepFor(studies), maxIter = 200, tau2Init = null) {
   const k = studies.length;
   if (k <= 1) return 0;
   const target = chiSquareQuantile(0.5, k - 1);
@@ -283,7 +293,7 @@ export function tau2_PMM(studies, tol = REML_TOL, maxIter = 200, tau2Init = null
 // its k−1 positive eigenvalues are found via the secular equation
 //   Σ bᵢ²/(dᵢ − λ) = W,   dᵢ = (vᵢ+τ²)/vᵢ,   bᵢ² = (vᵢ+τ²)/vᵢ²
 // The CDF of Σλᵢ χ²(1) is computed by weightedChiSqCDF().
-export function tau2_GENQM(studies, tol = REML_TOL, maxIter = 200) {
+export function tau2_GENQM(studies, tol = stepFor(studies), maxIter = 200) {
   const k = studies.length;
   if (k <= 1) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter };
 
@@ -356,20 +366,21 @@ export function weightedChiSqCDF(lams, q) {
   return clamp01(2 * sum / (N * q));
 }
 
-// Find τ² where P(Q ≤ Q_obs) = 0.5. eigFn(τ²) → weights λ of Q's chi-square mixture.
-export function solveGENQM(eigFn, Q_obs, tol = REML_TOL, maxIter = 200) {
+// Find τ² where P(Q ≤ Q_obs) = 0.5. eigFn(τ²) → weights λ of Q's chi-square mixture. tol: from tau2Step().
+export function solveGENQM(eigFn, Q_obs, tol, maxIter = 200) {
   const cdf = tau2 => weightedChiSqCDF(eigFn(tau2), Q_obs);
   if (cdf(0) <= 0.5) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter, tau2Boundary: true };
 
-  let lo = 0, hi = 1;
-  while (cdf(hi) > 0.5 && hi < 1e12) hi *= 2;
-  if (hi >= 1e12) return { tau2: hi / 2, converged: false, iters: 0, maxIters: maxIter, tau2Boundary: false };
+  let lo = 0, hi = tol / REML_TOL;               // the typical variance, at least 1
+  const most = 1e12 * hi;
+  while (cdf(hi) > 0.5 && hi < most) hi *= 2;
+  if (hi >= most) return { tau2: hi / 2, converged: false, iters: 0, maxIters: maxIter, tau2Boundary: false };
 
   let iters = 0, converged = false;
   for (; iters < maxIter; iters++) {
     const mid = (lo + hi) / 2;
     if (cdf(mid) > 0.5) lo = mid; else hi = mid;
-    if (hi - lo < tol * Math.max(1, hi)) { converged = true; iters++; break; }
+    if (hi - lo < Math.max(tol, REML_TOL * hi)) { converged = true; iters++; break; }
   }
   return { tau2: (lo + hi) / 2, converged, iters, maxIters: maxIter, tau2Boundary: false };
 }
@@ -460,19 +471,19 @@ function logDetVcov({ vcov, W }) {
 
 // REML core: Fisher scoring with leverage correction.
 // fitFn(tau2) → { e: residual[], h: hat-diagonal[], W: sumW, vcov: (X'WX)⁻¹ if there are moderators } | null
-export function tau2Core_REML(vi, fitFn, seed = 0, tol = REML_TOL, maxIter = 100) {
+export function tau2Core_REML(vi, fitFn, seed = 0, tol = tau2Step(vi), maxIter = 100) {
   return zeroIfHigher(fisherScoringCore(vi, fitFn, seed, tol, maxIter, true), vi, fitFn, true);
 }
 
 // ML core: Fisher scoring without leverage correction.
 // fitFn(tau2) → { e: residual[], W: sumW } | null
-export function tau2Core_ML(vi, fitFn, seed = 0, tol = REML_TOL, maxIter = 100) {
+export function tau2Core_ML(vi, fitFn, seed = 0, tol = tau2Step(vi), maxIter = 100) {
   return zeroIfHigher(fisherScoringCore(vi, fitFn, seed, tol, maxIter, false), vi, fitFn, false);
 }
 
 // PM core: fixed-point iteration. df = k − p.
 // fitFn(tau2) → { e: residual[], W: sumW } | null
-export function tau2Core_PM(vi, fitFn, df, seed = 0, tol = REML_TOL, maxIter = 100) {
+export function tau2Core_PM(vi, fitFn, df, seed = 0, tol = tau2Step(vi), maxIter = 100) {
   let tau2 = seed;
   let iters = 0;
   let converged = false;

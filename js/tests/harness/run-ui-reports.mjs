@@ -138,8 +138,30 @@ addModerator("ablat", REF.bcg.ablat, "scaleMod");
 await run();
 chk("location-scale model, quadratic term of the year", ["year is centred at 1966.2", "year 0.037 0.005", "ablat 0.558 0.504"].every(t => screenText("regressionPanel").includes(t)), screenText("regressionPanel").slice(0, 700));
 await has("location-scale model", "year is centred at 1966.2", "year | 0.037 | 0.005", "ablat | 0.558 | 0.504");
+const ANOTHER = "Another solution of this model fits the data better";
+chk("  and no other solution fits better: no warning", !screenText("regressionPanel").includes(ANOTHER) && await both(t => !t.includes(ANOTHER)));
 removeTag("scaleModTags", "ablat");
 removeTag("modTags", "year");
+
+console.log("--- Location-scale model: another solution fits better ---");
+// The numbers shown are those that metafor finds, and so is the better solution (scripts/ui_reference.R)
+{
+  const { rows, alpha, se, gain, zero } = REF.otherSolution, f = v => v.toFixed(3), k = rows.length;
+  fill("GENERIC", rows.map(([yi, vi], i) => [`S${i + 1}`, yi, vi, "", ""])); addModerator("x", rows.map(r => r[2]), "scaleMod");
+  await run();
+  const note = `⚠ ${ANOTHER} than the one shown here: its log-likelihood is ${f(gain)} higher. So treat these estimates with caution. The scale coefficients of that solution are extreme: τ² is practically 0 for ${zero} of the ${k} studies.`;
+  chk("on screen", screenText("regressionPanel").includes(note), screenText("regressionPanel").slice(0, 700));
+  await has("in the report", note, `x | ${f(alpha[1])} | ${f(se[1])}`);
+  chk("the estimates are those of metafor", screenText("regressionPanel").includes(`x ${f(alpha[1])} ${f(se[1])}`));
+
+  // τ² is 0 for all studies in the solution shown. Without a better one, other values of γ fit equally well; here one fits better (R: by 0.117)
+  const yi = [0.15, 0.63, 0.39, 0.25, 0.09, 0.17, 0.14, -0.11, 0.56], vi = [0.005, 0.12, 0.08, 0.25, 0.11, 0.006, 0.0075, 0.041, 0.089];
+  fill("GENERIC", yi.map((y, i) => [`S${i + 1}`, y, vi[i], "", ""])); addModerator("x", [1.1, 1.2, -0.5, -0.2, -0.3, -0.4, -0.2, -0.7, 0.9], "scaleMod");
+  await run();
+  const texts = [screenText("regressionPanel"), ...await reports()];
+  chk("with the note that there are no SEs: both, and they do not contradict each other", texts.every(t => t.includes("Their SEs are not available.") && t.includes(ANOTHER) && !t.includes("fit equally well")), texts[0].slice(0, 700));
+  removeTag("scaleModTags", "x");
+}
 
 console.log("--- Meta-regression with a GLMM ---");
 // Every note of the panel and below the bubble plot must be in both reports. The first study has no events, and one has no value for a moderator

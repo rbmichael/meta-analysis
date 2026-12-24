@@ -137,7 +137,7 @@ Continuous and categorical moderators. Multiple moderators may be added simultan
 
 **Permutation tests** — after running meta-regression, click *Run permutation test* to compute non-parametric p-values for the omnibus Q_M and per-moderator Q_M statistics. Shuffles moderator values across studies, estimating τ² again each time, to build the null distribution. Recommended when k < 20 where parametric χ²/F approximations may be anti-conservative (Higgins & Thompson, 2004). Runs in a Web Worker with progress bar; equivalent to `metafor::permutest(res, iter=999)`. Not available with a GLMM.
 
-**Location-scale model** — add scale moderators (log τ² = Zγ) to model heterogeneity simultaneously with the mean effect. Each study gets its own τ̂²ᵢ = exp(Zᵢγ̂). Estimated by ML via profile likelihood. Equivalent to `rma(..., scale = ~ ..., method = "ML")` in metafor, also with the t and Knapp-Hartung methods (Viechtbauer & López-López, 2022).
+**Location-scale model** — add scale moderators (log τ² = Zγ) to model heterogeneity simultaneously with the mean effect. Each study gets its own τ̂²ᵢ = exp(Zᵢγ̂). Estimated by ML via profile likelihood, with a warning if a wider search finds a solution that fits clearly better. Equivalent to `rma(..., scale = ~ ..., method = "ML")` in metafor, also with the t and Knapp-Hartung methods (Viechtbauer & López-López, 2022).
 
 ### Subgroup analysis
 

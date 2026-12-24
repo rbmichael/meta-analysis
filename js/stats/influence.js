@@ -6,9 +6,9 @@
 // =============================================================================
 
 // Circular imports — safe: these are only called inside function bodies.
-import { meta, glmmSubset, tau2_REML, validStudies } from "./analysis.js";
+import { meta, glmmSubset, tau2_REML, tau2Step, validStudies } from "./analysis.js";
 import { normalCDF, normalQuantile, tCDF, tCritical } from "../core/utils.js";
-import { MIN_VAR, REML_TOL } from "../core/constants.js";
+import { MIN_VAR } from "../core/constants.js";
 
 // ================= LOO ENGINE =================
 // looEngine(studies, full, method, ciMethod, alpha)
@@ -98,7 +98,7 @@ function looEngine(studies, full, method, ciMethod, alpha = 0.05) {
 
   const FAST_PATH_METHODS = new Set([...DL_SS_METHODS, "HE", "SQGENQ", ...LIKEL_METHODS, "PM"]);
   const useFastPath = FAST_PATH_METHODS.has(method) && ciMethod !== "PL";
-  const df_loo = n - 2;
+  const df_loo = n - 2, tol = useFastPath ? tau2Step(studies.map(d => d.vi)) : 0;      // of all studies, not of each set of k − 1
 
   return studies.map((study, idx) => {
     let tau2_loo, RE_loo, seRE_loo;
@@ -167,7 +167,7 @@ function looEngine(studies, full, method, ciMethod, alpha = 0.05) {
           if (Wit <= 0) break;
           const Qit = WY2it - WYit * WYit / Wit;
           const newT2 = Math.max(0, t2 + (Qit - (n - 2)) / Wit);
-          if (Math.abs(newT2 - t2) < REML_TOL) { t2 = newT2; break; }
+          if (Math.abs(newT2 - t2) < tol) { t2 = newT2; break; }
           t2 = newT2;
         }
         tau2_loo = t2;
@@ -207,7 +207,7 @@ function looEngine(studies, full, method, ciMethod, alpha = 0.05) {
           let sh = 0;
           while (newT2 < 0 && sh++ < 20) { step /= 2; newT2 = t2 + step; }
           newT2 = Math.max(0, newT2);
-          if (Math.abs(newT2 - t2) < REML_TOL) { t2 = newT2; break; }
+          if (Math.abs(newT2 - t2) < tol) { t2 = newT2; break; }
           t2 = newT2;
         }
         tau2_loo = t2;

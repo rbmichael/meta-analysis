@@ -299,6 +299,13 @@ function tau2DL(X_flat, yi, vi, k, p) {
 }
 
 // ---------------------------------------------------------------------------
+// Step at which the iterations for tau2 stop: copy of tau2Step in tau2.js.
+// ---------------------------------------------------------------------------
+function tau2Step(vi) {
+  return 1e-10 * Math.max(1, Float64Array.from(vi).sort()[(vi.length - 1) >> 1]);
+}
+
+// ---------------------------------------------------------------------------
 // REML tau2 via Fisher scoring (matches regression.js tau2Reg_REML).
 // ---------------------------------------------------------------------------
 function tau2REML(X_flat, yi, vi, k, p, tol, maxIter) {
@@ -500,7 +507,7 @@ function tau2HE(X_flat, yi, vi, k, p) {
 // chi2Median: median of chi-square(k - p), sent by the main thread (PMM, GENQM).
 // ---------------------------------------------------------------------------
 function estimateTau2(X_flat, yi, vi, k, p, method, chi2Median) {
-  let TOL = 1e-10, MAX_ITER = 100;
+  let TOL = tau2Step(vi), MAX_ITER = 100;
   if (method === 'REML' || method === 'EBLUP') return tau2REML(X_flat, yi, vi, k, p, TOL, MAX_ITER);
   if (method === 'ML')   return tau2ML  (X_flat, yi, vi, k, p, TOL, MAX_ITER);
   if (method === 'PM' || method === 'EB' || method === 'DLIT')

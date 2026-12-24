@@ -552,6 +552,7 @@ function docLocationScale(args, ctx) {
     paraText("Location-Scale Model", "Heading1"),
     paraText(d.metaLine),
     ...convWarnPara(d.convergence),
+    ...convWarnPara(d.better),
     ...apaTableDocx(ctx.nextTable(), "Location Model Coefficients",
       d.locCoef.headers, d.locCoef.rows.map(r => r.map(richRuns)), d.locCoef.note),
     ...apaTableDocx(ctx.nextTable(), "Scale Model Coefficients",

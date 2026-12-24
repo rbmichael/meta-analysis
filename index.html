@@ -1277,7 +1277,8 @@
       τ̂²ᵢ = exp(Zᵢγ̂). Estimated by ML via profile likelihood (BFGS optimizer).
       Output includes separate coefficient tables for location (β) and scale (γ),
       a Wald test per moderator, and a likelihood ratio test comparing the full scale
-      model against the intercept-only scale model. Equivalent to
+      model against the intercept-only scale model. A warning appears if a wider search
+      finds a solution that fits clearly better. Equivalent to
       <code>rma(..., scale = ~ ..., method = "ML")</code> in metafor, also with the t and
       Knapp-Hartung methods (Viechtbauer &amp; López-López, 2022).</p>
 

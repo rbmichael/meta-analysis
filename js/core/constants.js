@@ -4,8 +4,9 @@
 // Prevents 1/vi singularity for studies with effectively zero variance.
 export const MIN_VAR = 1e-8;
 
-// Convergence tolerance for iterative τ² estimators (SJ, ML, REML, PM)
-// and meta-regression variance-component solvers.
+// Convergence tolerance for iterative τ² estimators (ML, REML, PM and their variants),
+// also in meta-regression. It is multiplied by the typical variance if that is
+// more than 1: see tau2Step() in tau2.js.
 // Referenced in Viechtbauer (2010), "Conducting meta-analyses in R with the
 // metafor package", Journal of Statistical Software, 36(3).
 export const REML_TOL = 1e-10;

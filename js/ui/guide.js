@@ -2625,6 +2625,16 @@ log-likelihood over γ alone is then maximized by BFGS. Standard errors for
 γ come from the numerical Hessian of the profile log-likelihood; SEs for β
 come from (X′ŴX)⁻¹. Scale moderators are standardised during the search, so their units do not matter,
 and the search starts from several points because the likelihood can have more than one maximum.</p>
+<p><strong>&ldquo;Another solution fits the data better&rdquo;:</strong><br>
+In a few percent of datasets the search ends at a maximum of the likelihood that is not the highest one. metafor then mostly gives the same estimates, so the app keeps them. But it also does
+a wider search, and warns if that finds a solution with a log-likelihood that is at least 0.1 higher. That
+solution is usually not one to report instead: often its scale coefficients are nearly infinite, with
+τ² = 0 for all studies but one or a few. The warning means that these data do not determine the scale coefficients
+well. Use fewer scale moderators, or see if one study causes it, by leaving out the studies with the most
+extreme effects or moderator values. The LR test compares the solution shown with the model without
+scale moderators, so with the better solution its χ² would be larger. With very small sampling variances
+(about 1e-7 or less) there can be another cause: for the estimates, the app keeps τ² above 1e-8. Then enter the effects
+in larger units, per 1,000 for example.</p>
 <p><strong>Tests:</strong> z and χ² with the Normal CI method. With t and Knapp-Hartung, t and F with
 k − p degrees of freedom for location and k − q for scale coefficients; Knapp-Hartung also rescales the
 SEs of β. As in metafor.</p>

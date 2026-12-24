@@ -1226,6 +1226,7 @@ export const HELP = {
            "QM_loc: Wald test for location moderators. " +
            "QM_scale: Wald test for scale moderators. " +
            "LR test: likelihood ratio test comparing the full scale model vs intercept-only scale. " +
+           "If a wider search finds a solution that fits clearly better, a warning says so. " +
            "With the t and Knapp-Hartung CI methods, t and F tests replace z and χ². " +
            "Equivalent to metafor rma(..., scale = ~ ..., method = 'ML') (Viechtbauer & López-López, 2022).",
   },

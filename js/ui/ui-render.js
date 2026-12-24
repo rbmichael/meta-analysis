@@ -15,7 +15,7 @@ import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
 import { adjustPvals } from "../stats/regression.js";
 import { studyWeights } from "../stats/binary.js";
 import { chiSquareCDF, normalQuantile } from "../core/utils.js";
-import { permPval, selModelData, sdScaleNote, centredNote, REG_CI_LABEL, convergenceBadge, influenceFlags, influenceThresholds,
+import { permPval, selModelData, sdScaleNote, centredNote, REG_CI_LABEL, convergenceBadge, betterSolutionNote, influenceFlags, influenceThresholds,
   summaryData, subgroupData, poolingLabel, clusterProblem, regressionProblem, regressionModelNote, regressionStudyNote, hasRegressionLrt, regressionLrtNote,
   REG_GLMM_FITTED_NOTE, glmmTableNote, glmmLooNote, GLMM_ESTIMATOR_NOTE } from "../io/sections.js";
 import { drawPCurve, drawPUniform } from "../plots/plots.js";
@@ -23,9 +23,9 @@ import { escapeHTML } from "../core/utils-html.js";
 import { HELP_LABELS } from "./help-labels.js";
 
 // Returns an HTML string for a yellow convergence-warning chip, or "" if converged.
-export function renderConvergenceBadge(convergence) {
-  const badge = convergenceBadge(convergence);
-  return badge ? `<div class="convergence-warning">⚠ ${badge.text}</div>` : "";
+const _badgeHTML = badge => badge ? `<div class="convergence-warning">⚠ ${badge.text}</div>` : "";
+export function renderConvergenceBadge(convergence, better) {
+  return _badgeHTML(convergenceBadge(convergence, better));
 }
 
 // Build a <span class="mod-tag"> with label text and a remove button.
@@ -382,7 +382,7 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
       <br><span style="color:var(--fg-muted);font-size:0.93em">LL = ${fmt(ls.LL)} (ML; log τ²ᵢ = Zᵢγ)</span>
     </div>
     <div class="reg-body">
-      ${_noteHTML(note)}${renderConvergenceBadge(ls.convergence)}${excWarn}
+      ${_noteHTML(note)}${renderConvergenceBadge(ls.convergence, ls.better)}${_badgeHTML(betterSolutionNote(ls))}${excWarn}
       <p style="margin:4px 0 2px;font-weight:600;font-size:0.95em">Location model — E[yᵢ] = Xᵢβ</p>
       <table class="reg-table">
         <thead><tr>

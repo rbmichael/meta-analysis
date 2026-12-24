@@ -10,10 +10,10 @@
 
 // Circular imports — safe: these are only called inside function bodies.
 import { meta, glmmSubset, robustWlsResult, robustSEof, logLik, validStudies, resolveClusterIds, groupByCluster } from "./analysis.js";
-import { tau2Core_REML, tau2Core_ML, tau2Core_PM, tau2Core_DL, tau2Core_HS, tau2Core_HE, tau2Core_SJ, tau2Core_GENQ, solveGENQM } from "./tau2.js";
+import { tau2Core_REML, tau2Core_ML, tau2Core_PM, tau2Core_DL, tau2Core_HS, tau2Core_HE, tau2Core_SJ, tau2Core_GENQ, solveGENQM, tau2Step } from "./tau2.js";
 import { wls, wlsCholesky, cholFactor, matInverse, logDet, numericalHessian, diagSE, symEigenvalues } from "../core/linalg.js";
 import { normalCDF, normalQuantile, tCDF, tCritical, fCDF, fTailP, chiSquareCDF, chiSquareQuantile, median, sum, bisect, modValue } from "../core/utils.js";
-import { MIN_VAR, REML_TOL, BISECTION_ITERS } from "../core/constants.js";
+import { MIN_VAR, BISECTION_ITERS } from "../core/constants.js";
 import { bfgs } from "./selection.js";
 import { select, likelihood } from "./glmm-core.js";
 import { glmmRegression, uncorrelated, independent, testable, testRows } from "./glmm-regression.js";
@@ -421,7 +421,7 @@ function quadForm(A, x) {
   return dot(x, A.map(row => dot(row, x)));
 }
 
-export function tau2_metaReg(yi, vi, X, method = "REML", tol = REML_TOL, maxIter = 100) {
+export function tau2_metaReg(yi, vi, X, method = "REML", tol = tau2Step(vi), maxIter = 100) {
   const k = vi.length, p = X[0].length, df = k - p;
   if (df <= 0) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter };
 
@@ -1022,6 +1022,89 @@ export function adjustPvals(pvals, method) {
 }
 
 // ================= LOCATION-SCALE MODEL =================
+
+// The search in lsModel() can end in a maximum of the likelihood that is not the highest, mostly the same one as in metafor. This is a wider search, only to
+// say so. shown: { gamma (for Zstd), LL } of the estimates. Returns null, or { gain, LL, tau2_i } of a solution that fits clearly better.
+// Clearly: the log-likelihood is at least 0.1 higher, so the data are 10% more likely, and the χ² of the LR test rises by 0.2.
+// lsModel() keeps τ² above MIN_VAR. With sampling variances of about 1e-6 or less that is not "practically 0": it bends log τ² = Zγ, and has maxima of its own.
+// So the search has no such limit, and the estimates get the higher of their two log-likelihoods, with and without it. With variances that small, the better
+// solution can also be the one that the estimates would move to without the limit.
+// A better solution is mostly one in which τ² is about 0 on one side of a cut, for the studies with a small value of a moderator, for example. So it tries
+// many cuts: in every direction (a moderator, or the sum or difference of two), between the studies, with several slopes and values of τ². It then goes on from
+// the best two of each direction, 20 at most.
+const BETTER_LL = 0.1;
+function betterScaleFit({ yi, vi, Zloc, Zscale, Zstd, shown }) {
+  const k = yi.length, p = Zloc[0].length, q = Zstd[0].length;
+  if (q < 2) return null;            // one τ² for all studies
+
+  // −LL as in lsModel(), without the other results, which makes it several times faster. In units of the typical variance: the same search for the same data in
+  // other units. Effects minus the unweighted fit: against rounding errors
+  const unit = median(vi), { beta } = wls(Zloc, yi, vi.map(() => 1)), e = yi.map((y, i) => (y - dot(Zloc[i], beta)) / Math.sqrt(unit)), vu = vi.map(v => v / unit);
+  const A = Array.from({ length: p }, () => new Float64Array(p)), b = new Float64Array(p);
+  const negLL = gamma => {
+    let sum = 0;
+    for (let r = 0; r < p; r++) { b[r] = 0; A[r].fill(0); }
+    for (let i = 0; i < k; i++) {
+      const z = Zloc[i], s = Zstd[i];
+      let logT = 0;
+      for (let j = 0; j < q; j++) logT += s[j] * gamma[j];
+      const v = vu[i] + Math.exp(logT), w = 1 / v;
+      sum += Math.log(v) + w * e[i] * e[i];
+      for (let r = 0; r < p; r++) { b[r] += w * z[r] * e[i]; for (let c = 0; c <= r; c++) A[r][c] += w * z[r] * z[c]; }
+    }
+    for (let r = 0; r < p; r++) {                      // Cholesky: A = LL′, and b becomes L⁻¹b
+      const whole = A[r][r];
+      for (let c = 0; c <= r; c++) {
+        for (let j = 0; j < c; j++) A[r][c] -= A[r][j] * A[c][j];
+        if (c < r) A[r][c] /= A[c][c];
+        else if (A[r][r] > 1e-10 * whole) A[r][r] = Math.sqrt(A[r][r]);
+        else return 1e10;                            // what is left is a rounding error
+      }
+      for (let j = 0; j < r; j++) b[r] -= A[r][j] * b[j];
+      b[r] /= A[r][r];
+      sum -= b[r] * b[r];
+    }
+    return Number.isFinite(sum) ? sum / 2 : 1e10;
+  };
+
+  const standard = x => {
+    const mean = sum(x) / k, sd = Math.sqrt(x.reduce((acc, v) => acc + (v - mean) ** 2, 0) / k);
+    return sd > 0 ? x.map(v => (v - mean) / sd) : null;
+  };
+  const directions = [], add = x => {
+    const u = standard(x);
+    if (u && !directions.some(d => Math.abs(dot(d, u)) > 0.9999 * k)) directions.push(u);
+  };
+  for (const Z of [Zscale, Zstd]) for (let j = 1; j < q; j++) {
+    const x = standard(Z.map(z => z[j]));
+    add(x);
+    for (let l = 1; l < j; l++) { const y = standard(Z.map(z => z[l])); add(x.map((v, i) => v + y[i])); add(x.map((v, i) => v - y[i])); }
+  }
+
+  const most = directions.length > 16 ? 4 : 12, starts = [];
+  for (const d of directions) for (const sign of [1, -1]) {
+    // Different values only: equal sums of moderators can differ by a rounding error
+    const u = d.map(v => sign * v), values = u.slice().sort((a, c) => a - c).filter((v, i, all) => i === 0 || v - all[i - 1] > 1e-6), gaps = values.length - 1;
+    const cuts = Array.from({ length: Math.min(gaps, most) }, (_, i) => gaps <= most ? i : Math.round(i / (most - 1) * (gaps - 1)));      // the first and the last gap too
+    const along = Zstd[0].map((_, j) => dot(Zstd.map(z => z[j]), u) / k), tried = [];                     // u = Zstd·along: the columns of Zstd are uncorrelated
+    for (const i of cuts) {
+      const gap = values[i + 1] - values[i];
+      for (const slope of [3, 10, 30, ...(gap < 1 / 3 ? [10 / gap] : [])]) for (const logT of [-1, 1, 3]) {    // 10/gap: between two studies that are close
+        const x = along.map(v => v * slope);
+        x[0] = logT - slope * (values[i] + values[i + 1]) / 2;
+        tried.push({ x, f: negLL(x) });
+      }
+    }
+    starts.push(...tried.sort((a, c) => a.f - c.f).slice(0, 2));
+  }
+  const toLL = f => -f - k / 2 * Math.log(unit);
+  const found = starts.sort((a, c) => a.f - c.f).slice(0, 20).map(s => bfgs(negLL, s.x, { maxIter: 600, gtol: 1e-7 })).reduce((a, c) => c.fval < a.fval ? c : a), LL = toLL(found.fval);
+  const own = shown.gamma.slice();
+  own[0] -= Math.log(unit);          // the first column of Zstd is all 1
+  const gain = LL - Math.max(shown.LL, toLL(negLL(own)));
+  return gain >= BETTER_LL ? { gain, LL, tau2_i: Zstd.map(z => unit * Math.exp(dot(z, found.x))) } : null;
+}
+
 /**
  * Location-scale meta-regression (rma.ls equivalent).
  *
@@ -1243,6 +1326,9 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     return { name: key, colIdxs, QM: stat, QMdf: df, QMp: pv };
   });
 
+  // ---- Is there a better solution? ----
+  const better = betterScaleFit({ yi, vi, Zloc, Zscale, Zstd, shown: { gamma: gamma_std, LL } });
+
   // ---- Fitted values and residuals ----
   const fitted    = rows.map((_, i) => dot(Zloc[i], coef));
   const residuals = yi.map((y, i) => y - fitted[i]);
@@ -1257,6 +1343,7 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     QM_scale, QM_scaleDf, QM_scaleP,
     LRchi2, LRdf, LRp,
     LL, LL0, I2,
+    better,
     Xf: Xloc,
     locColNames: locDM.colNames,
     scaleColNames: scaleDM.colNames,

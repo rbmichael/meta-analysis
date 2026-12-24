@@ -6,7 +6,7 @@ import { continuousNLL } from "../stats/selection.js";
 import { msgMinVarClamp } from "../ui/ui-warnings.js";
 import { BENCHMARKS, PUB_BIAS_BENCHMARKS, INFLUENCE_BENCHMARKS, META_REGRESSION_BENCHMARKS, VH_BENCHMARKS, MH_BENCHMARKS, CLUSTER_BENCHMARKS, RVE_BENCHMARKS, RVE_MOM_BENCHMARKS, THREE_LEVEL_BENCHMARKS, LS_BENCHMARKS, CONTRAST_BENCHMARKS, INTERACTION_BENCHMARKS, HALFNORM_BENCHMARKS, POWER_BENCHMARKS, NEGEXP_BENCHMARKS, BETA_BENCHMARKS, PERM_BENCHMARKS, TRIMFILL_BENCHMARKS, CUMULATIVE_BENCHMARKS, HC_BENCHMARKS, WAAP_BENCHMARKS, PCURVE_BENCHMARKS, PUNIFORM_BENCHMARKS } from "./benchmarks.js";
 import { permTestSync, permPval } from "../stats/perm.js";
-import { compute, meta, metaMH, metaPeto, glmm, glmmLogLik, robustMeta, sandwichVar, robustWlsResult, metaRegression, testContrast, tau2_HS, tau2_HE, tau2_ML, tau2_REML, tau2_SJ, beggTest, eggerTest, fatPetTest, petPeeseTest, failSafeN, tesTest, heterogeneityCIs, cumulativeMeta, influenceDiagnostics, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, leaveOneOut, baujat, blupMeta, pCurve, pUniform, estimatorComparison, subgroupAnalysis, logLik, bfgs, selIntervalProbs, selIntervalIdx, selectionLogLik, SEL_CUTS_ONE_SIDED, SEL_CUTS_TWO_SIDED, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, profileLikCI, bayesMeta, priorSensitivity, rvePooled, meta3level, lsModel, adjustPvals, henmiCopas, waapWls, clES, vcalc, mvMeta, validStudies } from "../stats/analysis.js";
+import { compute, meta, metaMH, metaPeto, glmm, glmmLogLik, robustMeta, sandwichVar, robustWlsResult, metaRegression, testContrast, tau2_HS, tau2_HE, tau2_ML, tau2_REML, tau2_SJ, tau2Step, beggTest, eggerTest, fatPetTest, petPeeseTest, failSafeN, tesTest, heterogeneityCIs, cumulativeMeta, influenceDiagnostics, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, leaveOneOut, baujat, blupMeta, pCurve, pUniform, estimatorComparison, subgroupAnalysis, logLik, bfgs, selIntervalProbs, selIntervalIdx, selectionLogLik, SEL_CUTS_ONE_SIDED, SEL_CUTS_TWO_SIDED, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, profileLikCI, bayesMeta, priorSensitivity, rvePooled, meta3level, lsModel, adjustPvals, henmiCopas, waapWls, clES, vcalc, mvMeta, validStudies } from "../stats/analysis.js";
 import { trimFill } from "../stats/trimfill.js";
 import { getProfile } from "../core/profiles.js";
 import { parseCSV, detectCsvFormat, parseNumberWithDecimal } from "../io/csv.js";
@@ -8548,6 +8548,49 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
     const r = lsModel(bm.data, bm.locMods, bm.scaleMods);
     cpTrue("lsModel: no error",   !r.error && !r.rankDeficient);
     cpTrue("lsModel: shape ok",   convShape(r.convergence));
+  }
+
+  // The iterations for tau2 stop at 1e-10 × max(1, median vi). With effects on a large scale, a step of 1e-10 is below the rounding errors of tau2
+  console.log("--- the same data on a larger scale ---");
+  {
+    const bcg = BENCHMARKS[0].data.map((s, i) => ({ yi: s.yi, vi: s.vi, mods: { x: i % 5 } })), x = [{ key: "x", type: "continuous" }], methods = ["REML", "ML", "EBLUP", "PM", "EB", "PMM", "GENQM", "DLIT"];
+    // On this scale the iterations need more than 100 (PM, ML) or 200 (EB) steps: also on another
+    const slow = { PM: [[-0.1, 0.27, 0.03, 0.06, -0.13, 0.01, 0.08], [0.2, 0.005, 0.03, 0.1, 0.3, 0.006, 0.08]], ML: [[-0.08, 0.47, 0.59, 0.45, -0.16, -0.2], [0.004, 0.07, 0.3, 0.09, 0.001, 0.4]] };
+    slow.EB = slow.PM;
+    const times = (rows, c) => rows.map(s => ({ ...s, yi: c * s.yi, vi: c * c * s.vi })), near = (a, b) => Math.abs(a - b) <= 1e-8 * Math.abs(b), base = {};
+    for (const c of [1, 1e3, 1e4, 1e5, 1e6, 1e7]) {
+      const wrong = [], rows = times(bcg, c);
+      for (const m of methods) {
+        const r = meta(rows, m), g = metaRegression(rows, x, m), loo = leaveOneOut(rows, m).rows;
+        const now = [r.RE / c, r.seRE / c, r.tau2 / c ** 2, g.beta[1] / c, g.se[1] / c, g.tau2 / c ** 2, ...loo.map(l => l.tau2 / c ** 2)];
+        base[m] ??= now;
+        if (!r.convergence.converged || !g.convergence.converged || !now.every((v, i) => near(v, base[m][i]))) wrong.push(m);
+      }
+      cpTrue(`effects × ${c}: converged, the same results${wrong.length ? ` (not ${wrong.join()})` : ""}`, wrong.length === 0);
+      cpTrue(`effects × ${c}: a real failure is still reported`, Object.entries(slow).every(([m, [yi, vi]]) => !meta(times(yi.map((y, i) => ({ yi: y, vi: vi[i] })), c), m).convergence.converged));
+    }
+    const step = v => tau2Step(v) / 1e-10;
+    cpTrue("step: 1e-10 up to a median variance of 1", tau2Step([0.2, 1, 1e8]) === 1e-10);
+    cpTrue("step: one huge or tiny variance does not count", Math.abs(step([100, 1e12]) - 100) < 1e-9 && Math.abs(step([1e-6, 400, 500]) - 400) < 1e-9);
+  }
+
+  console.log("--- location-scale model: a better solution, with small variances ---");
+  {
+    // τ² is at least 1e-8 in lsModel(). With variances below about 1e-6 that changes the likelihood, and gives it maxima that the model does not have.
+    // Highest log-likelihood in R: optim() from 400 starting points, without that limit; that of metafor's rma(yi, vi, scale = ~ x, method = "ML") is 11.689553
+    // for the first dataset and 5.205518 for the second
+    const sets = [
+      { name: "no better solution", best: 11.689553, better: false, yi: [-0.01, 0.45, -0.09, 0.24, 0.27, 0.16, 0.23, 0.17, 0.13], vi: [0.057, 0.019, 0.0022, 0.4, 0.0012, 0.016, 0.0013, 0.00074, 0.0027], x: [0.2, 1.4, 0.4, -1.2, -1.9, 1.3, -0.1, 1, 0.1] },
+      { name: "a better solution", best: 5.8958998, better: true, yi: [0.45, 0.54, 0.17, 0.14, 0.51, 1.06, 0.04, 0.79, 1.57, 0.62], vi: [0.028, 0.061, 0.04, 0.104, 0.099, 0.089, 0.132, 0.026, 0.151, 0.035], x: [8, 13, 8, 1, 18, 3, 17, 7, 19, 1] },
+    ];
+    for (const { name, best, better, yi, vi, x } of sets) for (const c of [1, 0.01, 0.001, 0.0001, 1e4]) {
+      const r = lsModel(yi.map((y, i) => ({ yi: c * y, vi: c * c * vi[i], mods: { x: x[i] } })), [], [{ key: "x", type: "continuous" }]).better;
+      cpTrue(`${name}, effects × ${c}`, better ? Math.abs(r?.LL + yi.length * Math.log(c) - best) < 1e-5 : r === null);
+    }
+    // Here the limit keeps the estimates from the best solution, only in small units: rma() with yi/1000 and vi/1e6 finds a log-likelihood of 160.5214408 (without k/2·log 2π), as optim()
+    const y = [0.103, 0.11, -0.123, 0.427, 0.00566, 0.148, 0.343, 0.123, 0.0216, 0.0149, 0.0599, 0.567, 0.11, 0.25, 0.0312, 0.123, 0.0157, -0.178, 0.0545, 0.252], v = [0.116, 0.102, 0.11, 0.0694, 0.0309, 0.037, 0.0727, 0.0361, 0.0416, 0.121, 0.155, 0.145, 0.0575, 0.155, 0.113, 0.105, 0.0525, 0.0974, 0.0274, 0.162], x = [6.97, 2.02, 0.75, 6.59, 10.2, 18.5, 9.94, 10.7, 13.7, 3.18, 2.28, 13.1, 8.99, 7.61, 12.1, 13.9, 16.7, 8.49, 2.07, 5.61];
+    const limited = c => lsModel(y.map((yi, i) => ({ yi: c * yi, vi: c * c * v[i], mods: { x: x[i] } })), [], [{ key: "x", type: "continuous" }]).better;
+    cpTrue("the limit on τ² keeps the estimates from the best solution: a warning", Math.abs(limited(0.001)?.LL - 160.5214408) < 1e-5 && limited(1) === null);
   }
 
   // continuous selection models (BCG data, all four weight functions)

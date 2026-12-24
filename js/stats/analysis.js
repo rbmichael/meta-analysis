@@ -61,7 +61,7 @@
 // =============================================================================
 
 import { tCritical, normalCDF, normalQuantile, tCDF, sum } from "../core/utils.js";
-import { MIN_VAR, REML_TOL } from "../core/constants.js";
+import { MIN_VAR } from "../core/constants.js";
 import { tau2_DL, tau2_HS, tau2_DLIT, tau2_HSk, tau2_HE, tau2_SJ, tau2_ML,
          logLik, tau2_REML, tau2_PM, tau2_EB, tau2_PMM, tau2_GENQM,
          tau2_SQGENQ, tau2_GENQ } from "./tau2.js";
@@ -193,6 +193,7 @@ const _ITER_STD  = 200;
 
 // Dispatch table for τ² estimators.
 // Uniform signature: (s, t0) => result, where t0 is the warm-start τ² (or null).
+// `undefined`: the default stopping step, tau2Step() in tau2.js.
 // Closed-form estimators accept t0 for signature uniformity but do not forward it.
 // DL is the default fallback (TAU2_FN[method] ?? TAU2_FN.DL), which the inverse-variance analyses
 // that go with Mantel-Haenszel and Peto ("MH", "Peto") rely on. "GLMM" is an error in meta().
@@ -207,14 +208,14 @@ const TAU2_FN = {
   SQGENQ: (s, t0) => tau2_SQGENQ(s),
   HSk:    (s, t0) => tau2_HSk   (s),
   // ---- iterative (t0 forwarded as warm start) ----
-  REML:   (s, t0) => tau2_REML (s, REML_TOL, _ITER_REML, t0),
-  EBLUP:  (s, t0) => tau2_REML (s, REML_TOL, _ITER_REML, t0),
-  ML:     (s, t0) => tau2_ML   (s, REML_TOL, _ITER_ML,   t0),
-  PM:     (s, t0) => tau2_PM   (s, REML_TOL, _ITER_PM,   t0),
-  EB:     (s, t0) => tau2_EB   (s, REML_TOL, _ITER_STD,  t0),
-  PMM:    (s, t0) => tau2_PMM  (s, REML_TOL, _ITER_STD,  t0),
+  REML:   (s, t0) => tau2_REML (s, undefined, _ITER_REML, t0),
+  EBLUP:  (s, t0) => tau2_REML (s, undefined, _ITER_REML, t0),
+  ML:     (s, t0) => tau2_ML   (s, undefined, _ITER_ML,   t0),
+  PM:     (s, t0) => tau2_PM   (s, undefined, _ITER_PM,   t0),
+  EB:     (s, t0) => tau2_EB   (s, undefined, _ITER_STD,  t0),
+  PMM:    (s, t0) => tau2_PMM  (s, undefined, _ITER_STD,  t0),
   SJ:     (s, t0) => tau2_SJ   (s),
-  DLIT:   (s, t0) => tau2_DLIT (s, REML_TOL, _ITER_STD,  t0),
+  DLIT:   (s, t0) => tau2_DLIT (s, undefined, _ITER_STD,  t0),
 };
 
 /**

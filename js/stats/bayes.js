@@ -13,13 +13,13 @@
 //
 // Dependencies
 // ------------
-//   tau2.js      logLik(), tau2_REML(), tau2_ML()  [no circular dep]
+//   tau2.js      logLik(), tau2_REML(), tau2_ML(), tau2Step()  [no circular dep]
 //   utils.js     chiSquareQuantile, normalCDF, sum, bisect
-//   constants.js REML_TOL, BISECTION_ITERS, MIN_VAR
+//   constants.js BISECTION_ITERS, MIN_VAR
 
-import { logLik, tau2_REML, tau2_ML } from "./tau2.js";
+import { logLik, tau2_REML, tau2_ML, tau2Step } from "./tau2.js";
 import { chiSquareQuantile, normalCDF, sum, bisect } from "../core/utils.js";
-import { REML_TOL, BISECTION_ITERS, MIN_VAR } from "../core/constants.js";
+import { BISECTION_ITERS, MIN_VAR } from "../core/constants.js";
 
 // ================= PROFILE TAU² =================
 // For a fixed pooled mean μ, find τ² ≥ 0 that maximises L(μ, τ²).
@@ -27,7 +27,7 @@ import { REML_TOL, BISECTION_ITERS, MIN_VAR } from "../core/constants.js";
 //   score(τ²) = ½ Σ [(yᵢ−μ)²/(vᵢ+τ²)² − 1/(vᵢ+τ²)] = 0
 // With very unequal variances L can have several maxima, so the score is followed from 0 to where it stays negative: beyond the largest (yᵢ−μ)² − vᵢ.
 // Every term changes slowly in log(vᵢ + τ²), so steps of a factor 1.5 in min(v) + τ² are small enough. Of all maxima the highest is taken.
-function profileTau2(studies, mu, tol = REML_TOL) {
+function profileTau2(studies, mu, tol) {
   let least = Infinity, end = 0;
   for (const d of studies) { least = Math.min(least, Math.max(d.vi, MIN_VAR)); end = Math.max(end, (d.yi - mu) ** 2 - d.vi); }
   function score(t2) {
@@ -67,6 +67,7 @@ function profileTau2(studies, mu, tol = REML_TOL) {
 export function profileLikCI(studies, alpha = 0.05) {
   const k = studies.length;
   if (k <= 1) return [NaN, NaN];
+  const tol = tau2Step(studies.map(d => d.vi));
 
   // The maximum. tau2_ML() can end in the lower of two maxima, so start from the best of its τ² and a series of others: 0 to the squared range of the
   // effects, beyond which the likelihood falls, in steps of a factor 1.5 in min(v) + τ². Then go on as long as another τ² fits better
@@ -82,7 +83,7 @@ export function profileLikCI(studies, alpha = 0.05) {
   }
   for (let i = 0; i < 100; i++) {
     ({ W, mu: muHat, ll: lMax } = atTau2(tau2ml));
-    const better = profileTau2(studies, muHat);
+    const better = profileTau2(studies, muHat, tol);
     if (!(logLik(studies, muHat, better) > lMax + 1e-9)) break;
     tau2ml = better;
   }
@@ -90,7 +91,7 @@ export function profileLikCI(studies, alpha = 0.05) {
 
   // plObj(mu) > 0 inside the CI, < 0 outside.
   function plObj(mu) {
-    return logLik(studies, mu, profileTau2(studies, mu)) - (lMax - cutoff);
+    return logLik(studies, mu, profileTau2(studies, mu, tol)) - (lMax - cutoff);
   }
 
   // Half-width of the search bracket: start at the Wald SE and expand if needed.

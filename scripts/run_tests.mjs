@@ -77,7 +77,9 @@ runTests();
 
   // perm.js delegates tol/maxIter to tau2Core_* (tau2.js); worker still owns them explicitly
   chk("perm.js imports tau2Core_REML from tau2.js",  permJs.includes("tau2Core_REML"));
-  chk("perm.worker.js TOL = 1e-10 present",          permWorker.includes("TOL = 1e-10"));
+  const tolerance = read("../js/core/constants.js").match(/REML_TOL = ([\de.-]+);/)?.[1];
+  const stepOf = (src) => src.match(/function tau2Step\(vi\) \{[^}]*\}/)?.[0].replace("REML_TOL", tolerance).replace(/\s+/g, " ");
+  chk("perm.worker.js tau2Step matches tau2.js",     permWorker.includes("TOL = tau2Step(vi)") && stepOf(permWorker) === stepOf(read("../js/stats/tau2.js")));
   chk("perm.worker.js MAX_ITER = 100 present",        permWorker.includes("MAX_ITER = 100"));
 
   // estimateTau2 must dispatch the same method names in the same order in both perm files
