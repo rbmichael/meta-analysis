@@ -23,6 +23,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - **Bubble plots in the HTML report:** moderator names with `&`, `<` or `>` were escaped twice in the headings and titles (`A &amp; B`).
+- **References in the reports:** Thompson & Sharp (1999) was listed twice for a meta-regression of odds ratios.
 
 ---
 

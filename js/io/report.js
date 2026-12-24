@@ -193,8 +193,6 @@ export const CITATIONS = {
   HC: `Henmi, M., &amp; Copas, J. B. (2010). Confidence intervals for random effects meta-analysis and robustness to publication bias. <em>Statistics in Medicine</em>, <em>29</em>(29), 2969–2983. <a href="https://doi.org/10.1002/sim.4029">https://doi.org/10.1002/sim.4029</a>`,
 
   // ── Meta-regression ───────────────────────────────────────────────────────
-  MREG: `Thompson, S. G., &amp; Sharp, S. J. (1999). Explaining heterogeneity in meta-analysis: A comparison of methods. <em>Statistics in Medicine</em>, <em>18</em>(20), 2693–2708.`,
-
   // ── Location-scale model ──────────────────────────────────────────────────
   LS: `Viechtbauer, W., López-López, J. A., Sánchez-Meca, J., &amp; Marín-Martínez, F. (2015). A comparison of procedures to test for moderators in mixed-effects meta-regression models. <em>Psychological Methods</em>, <em>20</em>(3), 360–374. <a href="https://doi.org/10.1037/met0000023">https://doi.org/10.1037/met0000023</a>`,
 
@@ -304,7 +302,7 @@ export function collectCitations(args) {
   if (threeLevelResult && !threeLevelResult.error) add("THREE");
 
   // Meta-regression
-  if (reg && !reg.rankDeficient) add("MREG");
+  if (reg && !reg.rankDeficient && !regressionProblem(reg)) add("THOMPSON_SHARP");
 
   // Location-scale / permutation
   if (args.ls && !args.ls.rankDeficient)         add("LS");

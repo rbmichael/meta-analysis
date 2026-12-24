@@ -531,7 +531,14 @@ export async function runExportTests() {
     });
     inBoth(`${name}: no bubble plot`, reports, {}, ['the GLMM meta-regression and its', 'Line = meta-regression fit', 'Bubble Plot']);
   };
-  onlyReason('no convergence', await glmmRegression(G.unbounded[0], { names: { dose: ODD } }),
+  {
+    const bcg = [[4, 119, 11, 128], [6, 300, 29, 274], [3, 228, 11, 209], [62, 13536, 248, 12619], [33, 5036, 47, 5761], [180, 1361, 372, 1079]].map(([a, b, c, d], i) => ({ label: `S${i}`, a, b, c, d, mods: { x: i } }));
+    const args = buildReportArgs(runAnalysisHeadless(computeStudies(bcg, 'OR'), 'OR', { ...BASE_OPTS, method: 'REML', modSpec: [{ key: 'x', name: 'x', type: 'continuous', transform: 'linear' }] }));
+    chk('a paper that both the regression and a bias test use is in the references once', buildReport(args).split('Explaining heterogeneity in meta-analysis').length === 2);
+  }
+  const unbounded = await glmmRegression(G.unbounded[0], { names: { dose: ODD } });
+  inBoth('no convergence: no reference for the regression', unbounded, {}, ['Explaining heterogeneity in meta-analysis']);
+  onlyReason('no convergence', unbounded,
     '⚠ The generalized linear mixed model did not converge: the estimate of τ² kept growing, so the data do not determine it. There is no regression result.');
   const separated = (type, name) => G.separated.find(r => r.type === type && r.name === name);
   const lead = (names, these) => `⚠ No finite estimate for ${names}: the further ${these ? 'these coefficients move from 0 together' : 'this coefficient moves from 0'}, with the others adjusted, the fit to the numbers of events never gets worse.`;
