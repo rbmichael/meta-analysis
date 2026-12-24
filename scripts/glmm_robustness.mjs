@@ -6,7 +6,7 @@
 // Datasets of another seed are independent, so parts can run side by side, about 2 minutes for eight:
 //   for s in 1 2 3 4 5 6 7 8; do node scripts/glmm_robustness.mjs 125 $s & done; wait
 //
-// Run it after a change in js/stats/glmm.js. Two thirds of the datasets have rare events; one third has 1 to 8 large studies (up to 1e7 people, for OR 1e6)
+// Run it after a change in js/stats/glmm.js or glmm-core.js. Two thirds of the datasets have rare events; one third has 1 to 8 large studies (up to 1e7 people, for OR 1e6)
 // that agree, and 2 to 8 small ones: the likelihood can then have two maxima, and the profile interval of μ two pieces. Checked:
 //   - each dataset gives an estimate and SE, or a reason
 //   - no point of a grid (60 values of τ up to 100, and 0; the best μ for each; its maxima refined) has a higher likelihood than the estimate

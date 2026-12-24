@@ -51,7 +51,11 @@
 //   selection.js    — export *
 //   robust.js       — export *
 //
-// Circular imports (bayes.js, regression.js, robust.js, glmm.js) are safe: cross-module
+// Not re-exported
+// ---------------
+//   glmm-core.js    — shared by the GLMM modules: likelihood and integral of one study, search over τ
+//
+// Circular imports (bayes.js, regression.js, robust.js, glmm.js, glmm-core.js) are safe: cross-module
 // calls only happen inside function bodies, never at module initialisation time.
 // =============================================================================
 
