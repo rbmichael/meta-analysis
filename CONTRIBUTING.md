@@ -37,6 +37,12 @@ node scripts/run_tests.mjs
 
 This runs the benchmark and unit tests, export and plot tests, comparisons with metafor and published results, the tests of the page, and a check that the offline version can be built. Must exit 0 before any commit that touches computation files.
 
+After a change to a calculation, also check on random data that the results change as they should when the data do (other order, units, sign, reference category, confidence level):
+
+```bash
+for s in 1 2 3 4 5 6; do node js/tests/harness/run-relations.mjs 12 $s & done; wait   # 12 datasets of each kind per seed, about 1 min; without arguments: the small set of the test suite
+```
+
 Check the app in a real browser, after a change to the page, the styles, the plots or the workers:
 
 ```bash

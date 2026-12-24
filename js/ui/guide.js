@@ -1294,6 +1294,9 @@ multiplied by C / (C − p), as in metafor's <code>robust()</code>. The CR1 esti
 <p>The robust CI and p-value use a t-distribution with C − p degrees of freedom
 (p = 1 for the pooled estimate, p = number of regression coefficients for
 meta-regression).</p>
+<p>A robust SE can be missing (&ldquo;—&rdquo;). It is estimated from the residuals, so there is
+none if the studies behind a coefficient have no residuals: all effects are equal, or the
+reference category has only one study.</p>
 <p><strong>Recommendation:</strong> prefer at least C ≥ 10 clusters. With
 fewer clusters the t-correction may still under-cover; consider a sensitivity
 analysis using Satterthwaite-corrected df from the
@@ -1377,7 +1380,8 @@ generalise to a p×p matrix and p-vector respectively, solved by matrix inversio
 g<sub>i</sub> = (WXE<sub>i</sub> − ρ · S<sub>i</sub> · SE<sub>i</sub> / c<sub>i</sub>) / (1 − ρ),
 where e<sub>j</sub> = y<sub>j</sub> − β̂ are residuals. The CR1 sandwich variance is:</p>
 <pre>V̂(β̂) = m/(m−1) · Σg<sub>i</sub>² / (ΣA<sub>i</sub>)²</pre>
-<p>df = m − p; a t-distribution with these degrees of freedom is used for the CI.</p>
+<p>df = m − p; a t-distribution with these degrees of freedom is used for the CI.
+If all effects are equal there are no residuals, and so no SE (&ldquo;—&rdquo;).</p>
 
 <h4>Comparison with cluster-robust SE</h4>
 <table style="font-size:0.82rem;border-collapse:collapse;margin:8px 0">

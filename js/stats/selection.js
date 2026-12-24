@@ -655,7 +655,9 @@ function selectionMean(model, sides) {
     const logW = q.p.map((_, j) => model.logW(shapes, q, j));
     const logMax = Math.max(...logW);
     const w = logW.map((l, j) => Math.exp(l - logMax) * (j < n ? wt[j] : 1));
-    const mean = (m, sd) => {
+    const mean = (ratio, sd) => {
+      // Two-sided p-values: the same for −m. With m ≥ 0 the tail areas below are small, so that their difference is not lost in rounding
+      const m = sides === 2 ? Math.abs(ratio) : ratio;
       let sum = 0;
       for (let j = 0; j < n; j++) {
         const u = (z[j] - m) / sd;
@@ -664,7 +666,7 @@ function selectionMean(model, sides) {
       }
       const above = normalSF((hi - m) / sd), below = normalSF((hi + m) / sd);
       return sum / sd + (sides === 2
-        ? w[n] * (above + below) + (lo > 0 ? w[n + 1] * (normalSF((-lo - m) / sd) - normalSF((lo - m) / sd)) : 0)
+        ? w[n] * (above + below) + (lo > 0 ? w[n + 1] * (normalSF((m - lo) / sd) - normalSF((m + lo) / sd)) : 0)
         : w[n] * above + w[n + 1] * below);
     };
     return { logMax, mean };
@@ -1075,9 +1077,8 @@ function _veveaHedgesPositive(studies, cuts, sides, fixedOmega, ciAlpha) {
   // df = nFree (free alpha params only; empty intervals excluded from test)
   const lrt_stat = 2 * (logLikSel - logLikUnsel);
   const lrt_df   = nFree;
-  const lrt_p    = lrt_df > 0 && lrt_stat > 0
-    ? 1 - chiSquareCDF(lrt_stat, lrt_df)
-    : (lrt_stat <= 0 ? 1 : NaN);
+  // Without free weights (all studies in the first interval) both models are the same, and the LRT is 0 or a rounding error
+  const lrt_p    = isNaN(lrt_stat) ? NaN : lrt_df > 0 && lrt_stat > 0 ? 1 - chiSquareCDF(lrt_stat, lrt_df) : 1;
 
   const _log2pi_v = Math.log(2 * Math.PI);
   return {

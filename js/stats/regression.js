@@ -9,7 +9,7 @@
 // =============================================================================
 
 // Circular imports — safe: these are only called inside function bodies.
-import { meta, glmmSubset, robustWlsResult, logLik, validStudies, resolveClusterIds, groupByCluster } from "./analysis.js";
+import { meta, glmmSubset, robustWlsResult, robustSEof, logLik, validStudies, resolveClusterIds, groupByCluster } from "./analysis.js";
 import { tau2Core_REML, tau2Core_ML, tau2Core_PM, tau2Core_DL, tau2Core_HS, tau2Core_HE, tau2Core_SJ, tau2Core_GENQ, solveGENQM } from "./tau2.js";
 import { wls, wlsCholesky, cholFactor, matInverse, logDet, numericalHessian, diagSE, symEigenvalues } from "../core/linalg.js";
 import { normalCDF, normalQuantile, tCDF, tCritical, fCDF, fTailP, chiSquareCDF, chiSquareQuantile, median, sum, bisect, modValue } from "../core/utils.js";
@@ -1422,8 +1422,7 @@ function _rveHIERMoM(clusterMap, m, k, p, moderators, xVec, alpha) {
   const betaR = Qr.map(row => row.reduce((acc, v, j) => acc + v * bVecr[j], 0));
 
   // ── Step 5: sandwich SE with scale m/(m−p) [matches robu small=FALSE] ──
-  const Meat = Array.from({ length: p }, () => new Array(p).fill(0));
-  for (const ci of clData) {
+  const scores = clData.map(ci => {
     const gi = new Array(p).fill(0);
     for (const s of ci.clStudies) {
       const wr  = 1 / (s.vi + theta);
@@ -1431,23 +1430,17 @@ function _rveHIERMoM(clusterMap, m, k, p, moderators, xVec, alpha) {
       const erj = s.yi - dot(xj, betaR);
       for (let r = 0; r < p; r++) gi[r] += wr * xj[r] * erj;
     }
-    for (let r = 0; r < p; r++) for (let c = 0; c < p; c++) Meat[r][c] += gi[r] * gi[c];
-  }
+    return gi;
+  });
 
   const scale = m / (m - p);
-  const QrMeat = Qr.map(row =>
-    new Array(p).fill(0).map((_, c) => row.reduce((acc, v, j) => acc + v * Meat[j][c], 0))
-  );
-  const Vhat = QrMeat.map(row =>
-    new Array(p).fill(0).map((_, c) => row.reduce((acc, v, j) => acc + v * Qr[j][c], 0))
-  );
 
   const df   = m - p;
   const crit = tCritical(df, alpha);
   const coefNames = ["intercept", ...moderators];
   const coefs = coefNames.map((name, i) => {
     const est_i = betaR[i];
-    const se_i  = Math.sqrt(Math.max(0, scale * Vhat[i][i]));
+    const se_i  = robustSEof(Qr, scores, scale, betaR.map((_, j) => i === j ? 1 : 0));   // NaN if there are no residuals
     const t_i   = se_i > 0 ? est_i / se_i : NaN;
     const p_i   = isFinite(t_i) ? 2 * tCDF(-Math.abs(t_i), df) : NaN;
     return { name, est: est_i, se: se_i, ci: [est_i - crit * se_i, est_i + crit * se_i], t: t_i, p: p_i };
@@ -1611,10 +1604,8 @@ export function rvePooled(studies, opts = {}) {
 
   const beta = Binv.map(row => row.reduce((acc, v, j) => acc + v * bVec[j], 0));
 
-  // --- Second pass: sandwich meat M = Σ gᵢgᵢ' ---
-  const Meat = Array.from({ length: p }, () => new Array(p).fill(0));
-
-  for (const { SX, ci, clStudies } of clList) {
+  // --- Second pass: the scores gᵢ ---
+  const scores = clList.map(({ SX, ci, clStudies }) => {
     const WXE = new Array(p).fill(0);
     let SE = 0;
     for (const s of clStudies) {
@@ -1626,28 +1617,18 @@ export function rvePooled(studies, opts = {}) {
       for (let r = 0; r < p; r++) WXE[r] += wj * xj[r] * ej;
     }
     // gᵢ = (WXEᵢ − ρ/cᵢ · SXᵢ·SEᵢ) / (1−ρ)
-    const gi = WXE.map((v, r) => (v - rho * SX[r] * SE / ci) / rho1);
-    for (let r = 0; r < p; r++)
-      for (let c = 0; c < p; c++) Meat[r][c] += gi[r] * gi[c];
-  }
+    return WXE.map((v, r) => (v - rho * SX[r] * SE / ci) / rho1);
+  });
 
-  // --- Sandwich covariance: V̂(β̂) = m/(m−1) · B⁻¹ · Meat · B⁻¹ ---
+  // --- Sandwich covariance: V̂(β̂) = m/(m−1) · B⁻¹ · Σgᵢgᵢ' · B⁻¹; only its diagonal is needed ---
   const scale = m / (m - 1);
-  // BinvMeat = Binv · Meat (p×p)
-  const BinvMeat = Binv.map(row =>
-    new Array(p).fill(0).map((_, c) => row.reduce((acc, v, j) => acc + v * Meat[j][c], 0))
-  );
-  // Vhat = BinvMeat · Binv (p×p)
-  const Vhat = BinvMeat.map(row =>
-    new Array(p).fill(0).map((_, c) => row.reduce((acc, v, j) => acc + v * Binv[j][c], 0))
-  );
 
   // --- Build per-coefficient results ---
   const crit       = tCritical(df, alpha);
   const coefNames  = ["intercept", ...moderators];
   const coefs      = coefNames.map((name, i) => {
     const est_i = beta[i];
-    const se_i  = Math.sqrt(Math.max(0, scale * Vhat[i][i]));
+    const se_i  = robustSEof(Binv, scores, scale, beta.map((_, j) => i === j ? 1 : 0));   // NaN if there are no residuals
     const t_i   = se_i > 0 ? est_i / se_i : NaN;
     const p_i   = isFinite(t_i) ? 2 * tCDF(-Math.abs(t_i), df) : NaN;
     return { name, est: est_i, se: se_i, ci: [est_i - crit * se_i, est_i + crit * se_i], t: t_i, p: p_i };
@@ -1768,7 +1749,10 @@ export function meta3level(studies, opts = {}) {
     return ll === -Infinity ? 1e10 : -ll;
   }
 
-  // Starting values: simple DL τ² split equally between components
+  // Starting values, in the units of the data: the DL τ² (or a tenth of the typical variance if that is more), split in three ways between the two parts;
+  // the variance of the effects; and nearly 0. With very unequal variances the likelihood can have a maximum near each of them. The highest one is taken.
+  // A search that starts close to the maximum can stop there without meeting its own criteria, because of rounding: the log-likelihoods then differ by less
+  // than 1e-6 (at most 4.5e-7 in 18,000 random datasets), and the search that did meet them is taken
   let W0 = 0, W02 = 0, Wmu0 = 0;
   for (const s of studies) {
     const w = 1 / s.vi;
@@ -1777,10 +1761,13 @@ export function meta3level(studies, opts = {}) {
   const muFE0  = Wmu0 / W0;
   const Q0     = studies.reduce((a, s) => a + (s.yi - muFE0) ** 2 / s.vi, 0);
   const c0     = W0 - W02 / W0;
-  const tau2DL = Math.max(0.01, (Q0 - (k - 1)) / c0);
-  const x0     = [Math.log(tau2DL / 2), Math.log(tau2DL / 2)];
-
-  const res   = bfgs(negLL, x0, { maxIter: 400, gtol: 1e-6 });
+  const tau2DL = Math.max(0.1 * (k - 1), Q0 - (k - 1)) / c0;
+  const mean   = sum(studies.map(s => s.yi)) / k, spread = sum(studies.map(s => (s.yi - mean) ** 2)) / (k - 1);
+  const least  = studies.reduce((a, s) => Math.min(a, s.vi), Infinity), half = Math.max(spread, least) / 2;
+  const fits   = [[tau2DL / 2, tau2DL / 2], [tau2DL, tau2DL / 100], [tau2DL / 100, tau2DL], [half, half], [least / 10, least / 10]]
+    .map(start => bfgs(negLL, start.map(Math.log), { maxIter: 400, gtol: 1e-6 }))
+    .sort((a, b) => a.fval - b.fval);
+  const res    = fits.find(fit => fit.converged && fit.fval < fits[0].fval + 1e-6) ?? fits[0];
   const tau2u = Math.max(0, Math.exp(res.x[0]));
   const tau2t = Math.max(0, Math.exp(res.x[1]));
 
@@ -1800,7 +1787,7 @@ export function meta3level(studies, opts = {}) {
     Wmu += Wyi / denom;
   }
   const mu    = Wmu / W;
-  const se    = 1 / Math.sqrt(Math.max(MIN_VAR, W));
+  const se    = 1 / Math.sqrt(W);
   const zcrit = normalQuantile(1 - alpha / 2);
   const ci    = [mu - zcrit * se, mu + zcrit * se];
   const zval  = se > 0 ? mu / se : NaN;

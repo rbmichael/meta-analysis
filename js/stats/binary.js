@@ -135,7 +135,7 @@ export function metaMH(studies, type, alpha = 0.05) {
   for (const s of studies) Q += (s.yi - est) ** 2 / Math.max(s.vi, MIN_VAR);
   const I2 = (df > 0 && Q > 0) ? Math.max(0, Math.min(100, (Q - df) / Q * 100)) : 0;
 
-  const hetCI = heterogeneityCIs(studies, 0);
+  const hetCI = heterogeneityCIs(studies, 0, alpha);
   const stat  = est / se;
   const pval  = 2 * (1 - normalCDF(Math.abs(stat)));
 
@@ -230,7 +230,7 @@ export function metaPeto(studies, alpha = 0.05) {
   let Q = sumOmE2V - sumOmE * sumOmE / sumV;
   const I2 = (df > 0 && Q > 0) ? Math.max(0, Math.min(100, (Q - df) / Q * 100)) : 0;
 
-  const hetCI = heterogeneityCIs(studies, 0);
+  const hetCI = heterogeneityCIs(studies, 0, alpha);
   const stat  = est / se;
   const pval  = 2 * (1 - normalCDF(Math.abs(stat)));
 

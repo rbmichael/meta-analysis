@@ -16,6 +16,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   those came first. A group named `__proto__` no longer stops the analysis.
 - **Meta-regression with a GLMM:** for a spline, an infinite coefficient could in rare cases be reported as "the numbers are too extreme". It is now named, with the reason.
 - **GLMM with OR:** the reason given for studies left out now also names those with an empty group.
+- **Mantel-Haenszel and Peto:** the intervals of τ², I² and H² were always 95% intervals, also when 90% or 99% was selected.
+- **Three-level model:** for effects on a small scale (typical variances below about 0.0001, such as differences of small risks) the search often stopped too early, usually without a warning, with a wrong
+  estimate and SE. On other scales it could find the lower of two maxima: in about 0.2% of random datasets, and more often if the variances are very unequal. It now starts from the scale of the data, at
+  several points.
+- **Multivariate model with an unstructured Ψ:** for effects on a large scale (standard errors of 100 or more) or a very small one (below about 0.001) the search could stop too early, not always with a warning. It no longer depends on the units.
+- **Beta selection model with two-sided p-values:** the SE and interval of the estimate were in rare cases several times too small, because of rounding errors, mostly when the estimate is positive.
+- **Profile likelihood interval of the pooled estimate:** with very unequal variances (in less than 1% of random datasets) a limit could be wrong, because the likelihood has two maxima.
+- **Cluster-robust SE and RVE:** a coefficient that rests on studies without residuals, such as the intercept when the reference category has one study, or a pooled estimate of equal effects, could get an SE of about 0
+  and p < .001. There is now no robust SE for it, as in metafor's `robust()`.
+- **Profile likelihood of τ²:** the plot always ran to a τ² of at least 0.5, which left it nearly empty if τ² is small, as for risk differences and proportions. Its end now depends on the data. With 2 to 4
+  studies the curve can still take up a small part of the plot, because it falls slowly.
+- **Step function selection model:** if all studies are in the first p-value interval, the p-value of the likelihood ratio test could be missing. It is 1.
 - **Small screens:** wide tables, plot buttons and the forest plots of Multivariate mode no longer make the whole page scroll sideways.
 
 ### Changed

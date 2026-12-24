@@ -33,11 +33,12 @@ function _nPsiParams(struct, P) {
 //             Ψⱼₖ = τ² for j=k, ρτ² for j≠k
 //   Diag: θ = [log τ²₁, ..., log τ²_P]
 //             Ψ = diag(exp(θ))
-//   UN:   θ = [log L₁₁, ..., log L_PP, L₂₁, L₃₁, L₃₂, ...]  (P log-diags + off-diags)
+//   UN:   θ = [log L₁₁, ..., log L_PP, L₂₁/u₂, L₃₁/u₃, L₃₂/u₃, ...]  (P log-diags + off-diags)
 //             Ψ = LL'  (L lower-triangular, positive diagonal)
+//             uᵢ = `units[i]`, the typical SE of outcome i, so that the search does not depend on the units of the data
 const csRhoMin = P => -1 / (P - 1);
 
-function _psiFromTheta(theta, struct, P) {
+function _psiFromTheta(theta, struct, P, units) {
   if (struct === "CS") {
     const tau2 = Math.exp(theta[0]);
     const lo   = csRhoMin(P);
@@ -59,7 +60,7 @@ function _psiFromTheta(theta, struct, P) {
   let t = P;
   for (let i = 1; i < P; i++)
     for (let j = 0; j < i; j++)
-      L[i][j] = theta[t++];
+      L[i][j] = units[i] * theta[t++];
   return Array.from({ length: P }, (_, i) =>
     Array.from({ length: P }, (_, j) => {
       let s = 0;
@@ -96,7 +97,7 @@ function _initTau2(studyData, P) {
 
 // Starting points θ. The likelihood can have several maxima, so the search starts from several
 // τ² (relative to the moment estimates and the sampling variances) and correlations.
-function _startingThetas(struct, P, tau2_0, meanV) {
+function _startingThetas(struct, P, tau2_0, meanV, units) {
   const lo = csRhoMin(P);
   const base = tau2_0.map(t => Math.max(MIN_VAR, t));
   const wide = tau2_0.map(t => Math.max(MIN_VAR, t, 0.1 * meanV));
@@ -113,7 +114,7 @@ function _startingThetas(struct, P, tau2_0, meanV) {
       const L = cholFactor(t.map((a, i) => t.map((b, j) => i === j ? a : rho * Math.sqrt(a * b))));
       if (L === null) continue;
       const theta = t.map((_, i) => Math.log(L[i][i]));
-      for (let i = 1; i < P; i++) for (let j = 0; j < i; j++) theta.push(L[i][j]);
+      for (let i = 1; i < P; i++) for (let j = 0; j < i; j++) theta.push(L[i][j] / units[i]);
       starts.push(theta);
     }
   }
@@ -357,12 +358,16 @@ export function mvMeta(rows, V, opts = {}) {
   // ---- Starting values ----
   const tau2_0 = _initTau2(studyData, P);
   const meanV  = studyData.reduce((s, { Vmat }) => s + Vmat.reduce((a, row, j) => a + row[j], 0), 0) / n;
+  const units  = Array.from({ length: P }, (_, i) => {         // from the harmonic mean, so one very imprecise study does not matter
+    const w = studyData.flatMap(({ idx, Vmat }) => idx.flatMap((o, j) => o === i ? [1 / Vmat[j][j]] : []));
+    return Math.sqrt(w.length / w.reduce((a, b) => a + b, 0));
+  });
 
   // ---- Concentrated (RE)ML log-likelihood ----
   // Returns negative log-likelihood (positive) for minimisation by BFGS.
   // Fixed effects β are concentrated out analytically at each θ.
   function negLogLik(theta) {
-    const Psi = _psiFromTheta(theta, struct, P);
+    const Psi = _psiFromTheta(theta, struct, P, units);
 
     let logDetSum = 0;
     let yOy = 0;
@@ -431,11 +436,11 @@ export function mvMeta(rows, V, opts = {}) {
   }
 
   // ---- Optimise ----
-  const res = _startingThetas(struct, P, tau2_0, meanV)
+  const res = _startingThetas(struct, P, tau2_0, meanV, units)
     .map(start => bfgs(negLogLik, start, { maxIter: 500, gtol: 1e-6 }))
     .reduce((a, b) => b.fval < a.fval ? b : a);
   const thetaStar = res.x;
-  const Psi = _psiFromTheta(thetaStar, struct, P);
+  const Psi = _psiFromTheta(thetaStar, struct, P, units);
 
   // ---- Final accumulation pass at θ* ----
   // Re-run the likelihood components to extract β̂, XOXinv, QE, logLik.

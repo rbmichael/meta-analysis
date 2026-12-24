@@ -25,8 +25,11 @@ import { REML_TOL, BISECTION_ITERS, MIN_VAR } from "../core/constants.js";
 // For a fixed pooled mean μ, find τ² ≥ 0 that maximises L(μ, τ²).
 // Solves the 1-D score equation via bisection:
 //   score(τ²) = ½ Σ [(yᵢ−μ)²/(vᵢ+τ²)² − 1/(vᵢ+τ²)] = 0
-// The score is monotonically decreasing in τ², so bisection is reliable.
+// With very unequal variances L can have several maxima, so the score is followed from 0 to where it stays negative: beyond the largest (yᵢ−μ)² − vᵢ.
+// Every term changes slowly in log(vᵢ + τ²), so steps of a factor 1.5 in min(v) + τ² are small enough. Of all maxima the highest is taken.
 function profileTau2(studies, mu, tol = REML_TOL) {
+  let least = Infinity, end = 0;
+  for (const d of studies) { least = Math.min(least, Math.max(d.vi, MIN_VAR)); end = Math.max(end, (d.yi - mu) ** 2 - d.vi); }
   function score(t2) {
     let s = 0;
     for (const d of studies) {
@@ -36,21 +39,22 @@ function profileTau2(studies, mu, tol = REML_TOL) {
     return s;
   }
 
-  // If score at boundary ≤ 0, the maximum is at τ² = 0.
-  if (score(0) <= 0) return 0;
-
-  // Find an upper bound where the score is negative.
-  let hi = 1;
-  while (score(hi) > 0) hi *= 2;
-
-  // Bisect.
-  let lo = 0;
-  for (let i = 0; i < BISECTION_ITERS; i++) {
-    const mid = (lo + hi) / 2;
-    if (score(mid) > 0) lo = mid; else hi = mid;
-    if (hi - lo < tol) break;
+  const maxima = [];
+  let from = 0, rising = score(0) > 0;
+  if (!rising) maxima.push(0);
+  while (from < end) {
+    const to = Math.min(end, 1.5 * (least + from) - least), up = to < end && score(to) > 0;
+    if (rising && !up) {
+      let lo = from, hi = to;
+      for (let i = 0; i < BISECTION_ITERS && hi - lo >= tol; i++) {
+        const mid = (lo + hi) / 2;
+        if (score(mid) > 0) lo = mid; else hi = mid;
+      }
+      maxima.push((lo + hi) / 2);
+    }
+    from = to; rising = up;
   }
-  return (lo + hi) / 2;
+  return maxima.length === 1 ? maxima[0] : maxima.reduce((a, b) => logLik(studies, mu, b) > logLik(studies, mu, a) ? b : a);
 }
 
 // ================= PROFILE LIKELIHOOD CI =================
@@ -64,11 +68,24 @@ export function profileLikCI(studies, alpha = 0.05) {
   const k = studies.length;
   if (k <= 1) return [NaN, NaN];
 
-  const tau2ml = tau2_ML(studies).tau2;
-  const w      = studies.map(d => 1 / (d.vi + tau2ml));
-  const W      = sum(w);
-  const muHat  = studies.reduce((acc, d, i) => acc + w[i] * d.yi, 0) / W;
-  const lMax   = logLik(studies, muHat, tau2ml);
+  // The maximum. tau2_ML() can end in the lower of two maxima, so start from the best of its τ² and a series of others: 0 to the squared range of the
+  // effects, beyond which the likelihood falls, in steps of a factor 1.5 in min(v) + τ². Then go on as long as another τ² fits better
+  const atTau2 = t2 => {
+    const w = studies.map(d => 1 / (d.vi + t2)), W = sum(w), mu = studies.reduce((acc, d, i) => acc + w[i] * d.yi, 0) / W;
+    return { W, mu, ll: logLik(studies, mu, t2) };
+  };
+  const [lowest, highest, least] = studies.reduce(([a, b, v], d) => [Math.min(a, d.yi), Math.max(b, d.yi), Math.min(v, d.vi)], [Infinity, -Infinity, Infinity]);
+  let tau2ml = tau2_ML(studies).tau2, best = atTau2(tau2ml).ll, W, muHat, lMax;
+  for (let v = Math.max(least, MIN_VAR), t2 = 0; t2 < (highest - lowest) ** 2; v *= 1.5, t2 = v - Math.max(least, MIN_VAR)) {
+    const { ll } = atTau2(t2);
+    if (ll > best + 1e-9) { best = ll; tau2ml = t2; }
+  }
+  for (let i = 0; i < 100; i++) {
+    ({ W, mu: muHat, ll: lMax } = atTau2(tau2ml));
+    const better = profileTau2(studies, muHat);
+    if (!(logLik(studies, muHat, better) > lMax + 1e-9)) break;
+    tau2ml = better;
+  }
   const cutoff = chiSquareQuantile(1 - alpha, 1) / 2;  // ½ χ²_{1,1−α}
 
   // plObj(mu) > 0 inside the CI, < 0 outside.
@@ -130,8 +147,8 @@ export function profileLikTau2(studies, opts = {}) {
   const chi2thresh = chiSquareQuantile(1 - alpha, 1);
   const lCrit   = lMax - chi2thresh / 2;
 
-  // ---- Find upper bracket: double from max(4*tau2hat, 0.5) until well below lCrit ----
-  let hi = Math.max(tau2hat * 4, 0.5);
+  // ---- Find upper bracket, also the end of the plot: double until well below lCrit. The start is in the units of the data ----
+  let hi = Math.max(tau2hat * 4, studies.reduce((a, d) => Math.min(a, d.vi), Infinity));
   while (evalProfile(hi) > lCrit - 4) hi *= 2;
 
   // ---- CI lower bound ----

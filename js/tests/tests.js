@@ -6756,7 +6756,107 @@ export function runTests() {
     clchkTrue("single cluster → error", !!rob.error);
   }
 
+  // ---- Unit 14: a coefficient that rests on studies without residuals has no robust SE ----
+  // Category "10" has two studies and a slope of its own. metafor 5.2.1: robust(rma(y, v, mods = ~ z * g, method = "HSk"), cluster) gives NA, NA and these four
+  {
+    console.log("--- Unit 14: robust variance of 0 → no SE and no test ---");
+    const y = [0.108, 0.291, -0.360, 0.718, 0.047, -1.089, 0.112, -0.130], v = [0.0212, 0.02, 0.0315, 0.0499, 0.0425, 0.0589, 0.0445, 0.0311];
+    const z = [-1.08, -1.10, 0.83, -0.82, -1.53, 0.32, -0.35, 0.96], g = ["b", "10", "2", "b", "2", "2", "b", "10"], cluster = ["c0", "c1", "c2", "c3", "c4", "c5", "c6", "c2"];
+    const studies = y.map((yi, i) => ({ label: `S${i}`, yi, vi: v[i], se: Math.sqrt(v[i]), w: 1 / v[i], cluster: cluster[i], mods: { z: z[i], g: g[i] } }));
+    const reg = metaRegression(studies, [{ key: "z", type: "continuous", transform: "linear" }, { key: "g", type: "categorical" }], "HSk", "normal", { interactions: [{ name: "z×g", termA: "z", termB: "g" }] });
+    clchkTrue("intercept and z: no SE, no p", [0, 1].every(j => Number.isNaN(reg.robustSE[j]) && Number.isNaN(reg.robustP[j]) && reg.robustCi[j].every(Number.isNaN)));
+    [0.5860213, 0.6679293, 0.3743839, 0.9608677].forEach((se, j) => clchk(`robust SE ${j + 2}`, reg.robustSE[j + 2], se, 1e-5));
+    // All effects equal: metafor gives NA for the robust SE and p-value
+    const same = robustMeta(studies.map(s => ({ ...s, yi: 0.3 })), "REML", "normal");
+    clchkTrue("equal effects: no SE, no p", Number.isNaN(same.robustSE) && Number.isNaN(same.robustPval));
+    // Also with RVE, in both versions
+    const equal = [0.01, 0.02, 0.03, 0.04, 0.05, 0.06].map((vi, i) => ({ yi: 0.3, vi, cluster: "aabbcd"[i], mods: { x: i * i } }));
+    for (const omega2 of [0, "MoM"]) for (const moderators of [[], ["x"]]) {
+      const r = rvePooled(equal, { rho: 0.8, omega2, moderators });
+      clchkTrue(`RVE, equal effects, ${omega2 || "CORR"}, ${moderators.length} moderators: no SE, no p`, r.coefs.every(c => Number.isNaN(c.se) && Number.isNaN(c.p) && c.ci.every(Number.isNaN)) && Math.abs(r.est - 0.3) < 1e-12);
+    }
+  }
+
   console.log(clPass ? "\n✅ ALL CLUSTER-ROBUST SE TESTS PASSED" : "\n❌ SOME CLUSTER-ROBUST SE TESTS FAILED");
+
+  // ===========================================================================
+  // HARD DATASETS
+  // Results that were wrong without a warning: a search that ended in the wrong place, or rounding errors. Expected values from R 4.6.1 with metafor 5.2.1
+  // ===========================================================================
+  console.log("\n===== HARD DATASETS =====\n");
+  {
+    let hardPass = true;
+    const near = (label, got, want, tol) => { const ok = Math.abs(got - want) <= tol * Math.abs(want); console.log(`  ${label}: ${ok ? "PASS" : `FAIL (${got}, expected ${want})`}`); if (!ok) hardPass = false; };
+    const make = (y, v, cluster) => y.map((yi, i) => ({ label: `S${i}`, yi, vi: v[i], se: Math.sqrt(v[i]), w: 1 / v[i], cluster: cluster?.[i] }));
+
+    // Three levels, effects on a small scale (as differences of small risks): rma.mv(y, v, random = ~ 1 | cluster/study) with optim's BFGS, reltol = 1e-14
+    const small = meta3level(make([-0.00142, -0.00559, 0.000302, 0.00137, -0.00713, 0.000372, -0.00419, -0.0013], [2e-6, 5.7e-6, 2.7e-6, 5.9e-6, 2.4e-6, 5.7e-6, 2e-6, 4.9e-6], ["c0", "c1", "c2", "c3", "c4", "c5", "c4", "c4"]), { method: "REML" });
+    near("three levels, small scale: μ", small.mu, -0.002027162449, 1e-4);
+    near("three levels, small scale: SE", small.se, 0.001191510547, 1e-4);
+    near("three levels, small scale: τ² within", small.tau2_within, 3.40172905e-6, 1e-3);
+    near("three levels, small scale: τ² between", small.tau2_between, 2.637430911e-6, 1e-3);
+
+    // Two maxima, the higher one with τ² between = 0 and a τ² within of the size of the variance of the effects. The two precise studies hold the search at the other. Same call, "ML"
+    const two = meta3level(make([-0.288, 0.0708, -0.424, 0.352, -0.0099, 0.348], [0.110, 0.897, 0.046, 1.8e-5, 0.696, 2.36e-5], ["c0", "c1", "c0", "c1", "c1", "c1"]), { method: "ML" });
+    near("three levels, two maxima: μ", two.mu, 0.0280177293, 1e-4);
+    near("three levels, two maxima: SE", two.se, 0.2556917290, 1e-4);
+    near("three levels, two maxima: log-likelihood", two.logLikFull, 1.318008122, 1e-5);
+
+    // Searches from several places end at the same maximum, but the one that is higher by a rounding difference did not meet its criteria. Same call, "REML"
+    const same = meta3level(make([0.398, -0.577, -0.894, 0.25, 0.375], [0.000532, 0.0454, 0.0546, 0.157, 0.0136], ["c0", "c1", "c1", "c0", "c0"]), { method: "REML" });
+    near("three levels, converged: μ", same.mu, -0.1512690782, 1e-4);
+    near("three levels, converged: SE", same.se, 0.5586814233, 1e-4);
+    near("three levels, converged: no warning", +same.convergence.converged, 1, 0);
+
+    // Profile likelihood interval when the likelihood of τ² has two maxima: μ where the likelihood, maximised in R over a grid of τ² and then optimize(), has fallen by χ²(1)/2
+    for (const c of [1, 300]) {
+      const { ciLow, ciHigh } = meta(make([0.031 * c, -0.494 * c], [0.0005 * c * c, 0.0614 * c * c]), "REML", "PL");
+      near(`profile interval, units × ${c}: lower`, ciLow / c, -0.421297937, 1e-7);
+      near(`profile interval, units × ${c}: upper`, ciHigh / c, 0.09124084949, 1e-7);
+    }
+    // The same, where searching for τ² and μ in turn also ends at the lower one
+    for (const [alpha, low, high] of [[0.1, -0.3204810632, 0.0509688027], [0.05, -0.3884362033, 0.1114585095], [0.01, -0.5915641307, 0.3047439981]]) {
+      const { ciLow, ciHigh } = meta(make([-0.03712, -0.01583, -0.38708], [1.874e-5, 2.689e-5, 0.009492]), "REML", "PL", alpha);
+      near(`profile interval, ${100 - 100 * alpha}%, joint maximum: lower`, ciLow, low, 1e-7);
+      near(`profile interval, ${100 - 100 * alpha}%, joint maximum: upper`, ciHigh, high, 1e-7);
+    }
+
+    // Multivariate, UN, effects on a large scale: rma.mv(y, v, mods = ~ o - 1, random = ~ o | s, struct = "UN", method = "ML"), and an own maximisation in R
+    const rows = [["s0", "pain", 227, 19000], ["s0", "Sleep", 683, 141000], ["s0", "2", 708, 17700], ["s1", "pain", 133, 45100], ["s1", "Sleep", -260, 469000], ["s1", "2", 604, 37200], ["s2", "pain", 173, 16600],
+      ["s2", "Sleep", 1110, 111000], ["s2", "2", 596, 12400], ["s3", "pain", -289, 58300], ["s3", "Sleep", 783, 619000], ["s3", "2", 937, 63900], ["s4", "pain", 52.7, 12700], ["s4", "Sleep", 636, 114000],
+      ["s4", "2", 681, 10700], ["s5", "Sleep", 1210, 120000], ["s5", "2", 491, 15000], ["s6", "Sleep", 1680, 443000], ["s7", "pain", -68.1, 45900], ["s7", "Sleep", 550, 454000], ["s7", "2", 1120, 53100]]
+      .map(([study_id, outcome_id, yi, vi]) => ({ study_id, outcome_id, yi, vi }));
+    const large = mvMeta(rows, vcalc(rows, { rho: 0 }), { struct: "UN", method: "ML" });
+    [93.830381961, 850.120789181, 667.185546211].forEach((b, i) => near(`multivariate, large scale: μ ${i + 1}`, large.beta[i], b, 1e-4));
+    [65.516156033, 165.822881816, 58.775583386].forEach((se, i) => near(`multivariate, large scale: SE ${i + 1}`, large.se[i], se, 1e-4));
+    near("multivariate, large scale: log-likelihood", large.logLik, -144.25576292, 1e-8);
+
+    // Beta selection model, two-sided: the same SE for effects of the other sign. R: the likelihood with integrate(), optim() and optimHess(), so 1e-3
+    const y = [0.496, 0.38, 0.166, 0.247, 0.0787, 0.114, 0.252, 0.178, 0.354, 0.221, 0.251, 0.27, 0.481, 0.212, 0.00161, 0.298, 0.398, 0.332, 0.00721, 0.16];
+    const v = [0.0527, 0.0235, 0.0202, 0.0206, 0.0201, 0.0234, 0.0366, 0.0207, 0.02, 0.0387, 0.0314, 0.0223, 0.0405, 0.0249, 0.0426, 0.0233, 0.0525, 0.044, 0.0271, 0.0304];
+    for (const sign of [1, -1]) {
+      const r = betaSelModel(make(y.map(x => sign * x), v), { sides: 2 });
+      near(`beta selection model, sign ${sign}: μ`, sign * r.mu, 1.169526312, 1e-3);
+      near(`beta selection model, sign ${sign}: SE`, r.se_mu, 0.2572755917, 1e-3);
+    }
+
+    // The intervals of τ² and I² of Mantel-Haenszel and Peto follow the confidence level: confint(rma(yi, vi, method = "REML"), level = 90), and 99
+    const bcg = [[4, 119, 11, 128], [6, 300, 29, 274], [3, 228, 11, 209], [62, 13536, 248, 12619], [33, 5036, 47, 5761], [180, 1361, 372, 1079], [8, 2537, 10, 619], [505, 87886, 499, 87892],
+      [29, 7470, 45, 7232], [17, 1699, 65, 1600], [186, 50448, 141, 27197], [5, 2493, 3, 2338], [27, 16886, 29, 17825]].map(([a, b, c, d]) => compute({ a, b, c, d }, "OR"));
+    for (const [name, fit] of [["Mantel-Haenszel", alpha => metaMH(bcg, "OR", alpha)], ["Peto", alpha => metaPeto(bcg, alpha)]])
+      for (const [alpha, tau2, I2] of [[0.1, [0.1528580743, 0.9679447744], [84.0157907463, 97.0831643141]], [0.01, [0.09560679087, 1.77244597], [76.67656431, 98.385724323]]]) {
+        const r = fit(alpha);
+        [0, 1].forEach(i => { near(`${name}, ${100 - 100 * alpha}% interval of τ² [${i}]`, r.tauCI[i], tau2[i], 1e-7); near(`${name}, ${100 - 100 * alpha}% interval of I² [${i}]`, r.I2CI[i], I2[i], 1e-7); });
+      }
+
+    // Every p-value in the first interval: no weight can be estimated, so p = 1 in any units (it was NaN if the LRT, then 0, had a rounding error)
+    const allSmall = make([0.561, 0.533, 0.462, 0.355, 0.534, 0.443, 0.547, 0.35, 0.455, 0.575, 0.344], [0.00484, 0.0183, 0.0157, 0.00144, 0.00213, 0.0005, 0.00173, 0.0005, 0.0005, 0.00467, 0.00427]);
+    const p = [1, 0.01, 0.1, 0.3, 0.7, 2, 3, 5, 7, 11, 13, 17].map(c => veveaHedges(make(allSmall.map(s => c * s.yi), allSmall.map(s => c * c * s.vi)), [0.025, 0.5, 1]).LRTp);
+    const pOK = p.every(x => x === 1);
+    console.log(`  step function model without free weights: p = 1: ${pOK ? "PASS" : `FAIL (${p})`}`);
+    if (!pOK) hardPass = false;
+    console.log(hardPass ? "\n✅ ALL HARD DATASETS PASSED" : "\n❌ SOME HARD DATASETS FAILED");
+  }
 
   // ===========================================================================
   // CI WIDTH (alpha) UNIT TESTS
