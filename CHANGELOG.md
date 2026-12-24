@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.6.0] — 2026-12-24
 
 ### Added
 - **Generalized linear mixed model (GLMM)** for OR, IRR, PLO (logit proportion) and IR (log incidence rate): choose it in the τ² list. It pools the numbers of
