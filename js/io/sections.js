@@ -15,15 +15,16 @@ import { studyWeights } from "../stats/binary.js";
 // ---------------------------------------------------------------------------
 // cellRich — renderer-agnostic run parser
 // ---------------------------------------------------------------------------
-// Parse a string that may contain <em>…</em> spans into an array of runs.
-// Returns Array<{text: string, italic?: true}>.
+// Parse a string that may contain <em>…</em> and <sub>…</sub> spans into an array of runs.
+// Returns Array<{text: string, italic?: true, sub?: true}>.
 // Renderers (report.js, docx.js) convert each run to their output format.
 export function cellRich(s) {
   const str = s == null ? "" : String(s);
   const runs = [];
-  for (const part of str.split(/(<em>[^<]*<\/em>)/)) {
-    if (part.startsWith("<em>")) runs.push({ text: part.slice(4, -5), italic: true });
-    else if (part)               runs.push({ text: part });
+  for (const part of str.split(/(<em>[^<]*<\/em>|<sub>[^<]*<\/sub>)/)) {
+    if (part.startsWith("<em>"))       runs.push({ text: part.slice(4, -5), italic: true });
+    else if (part.startsWith("<sub>")) runs.push({ text: part.slice(5, -6), sub: true });
+    else if (part)                     runs.push({ text: part });
   }
   return runs.length ? runs : [{ text: str }];
 }
@@ -522,7 +523,7 @@ export function subgroupData(args) {
     subtitle: `Subgroup Analysis Results (${profile.label})`,
     headers:  ["Group", "<em>k</em>", "Effect size", "SE", widthCiLabel, "τ²", "<em>I</em>² (%)"],
     rows,
-    note:     `CI = confidence interval. <em>Q</em>_total(${subgroup.k - 1}) = ${fmt(subgroup.Qtotal)}  ·  <em>Q</em>_within(${subgroup.k - subgroup.G}) = ${fmt(subgroup.Qwithin)}  ·  <em>Q</em>_between(${subgroup.df}) = ${fmt(subgroup.Qbetween)}, <em>p</em> ${fmtP_APA(subgroup.p)}.${sentence(subgroupNotes(args))}`
+    note:     `CI = confidence interval. <em>Q</em><sub>total</sub>(${subgroup.k - 1}) = ${fmt(subgroup.Qtotal)}  ·  <em>Q</em><sub>within</sub>(${subgroup.k - subgroup.G}) = ${fmt(subgroup.Qwithin)}  ·  <em>Q</em><sub>between</sub>(${subgroup.df}) = ${fmt(subgroup.Qbetween)}, <em>p</em> ${fmtP_APA(subgroup.p)}.${sentence(subgroupNotes(args))}`
       + (!subgroup.isGLMM ? "" : " Each <em>Q</em> is a likelihood ratio test."
         + (isNaN(subgroup.Qbetween) ? " The groups cannot be compared, because not every model has an estimate." : "")),
     Qbetween: subgroup.Qbetween,

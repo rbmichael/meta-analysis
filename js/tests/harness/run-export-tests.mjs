@@ -313,6 +313,13 @@ export async function runExportTests() {
     }).concat(absent.flatMap(t => sections.filter(([, text]) => text.includes(t)).map(([h]) => `"${t}" is in ${h}`)));
     chk(`${report} — ${name}${problems.length ? `; ${problems.join('; ')}` : ''}`, !problems.length);
   });
+  {
+    const raw = [[4, 119, 11, 128], [6, 300, 29, 274], [3, 228, 11, 209], [62, 13536, 248, 12619]].map(([a, b, c, d], i) => ({ label: `S${i}`, a, b, c, d, group: i < 2 ? 'A' : 'B' }));
+    const args = buildReportArgs(runAnalysisHeadless(computeStudies(raw, 'OR'), 'OR', BASE_OPTS)), xml = docSectionXML('subgroup', args), html = buildReport(args);
+    for (const name of ['total', 'within', 'between'])
+      chk(`Q ${name}: a subscript in HTML and DOCX, without "_"`, html.includes(`<em>Q</em><sub>${name}</sub>(`) && !html.includes(`_${name}`)
+        && xml.includes(`<w:vertAlign w:val="subscript"/></w:rPr><w:t xml:space="preserve">${name}</w:t>`) && !xml.includes(`_${name}`));
+  }
   const range = (back, lo, hi) => `[${fmt(back(lo))}, ${fmt(back(hi))}]`;
 
   const NO_WEIGHTS = 'A GLMM does not give weights to studies.', CORRECTED = 'The estimate and CI of each study have a continuity correction where needed, such as for zero events; the pooled result does not use them.';

@@ -2019,14 +2019,13 @@ function syncMHOptions(type) {
   const noTrimFill = isMHorPeto || isGLMM;
   if (tfCheck) {
     tfCheck.disabled = noTrimFill;
-    if (noTrimFill) tfCheck.checked = false;
-    const tfEst = document.getElementById("tfEstimator");
-    if (tfEst) tfEst.disabled = noTrimFill || !tfCheck.checked;
-    if (isGLMM) syncTrimFillState();          // also its "adjusted estimate" checkbox
+    if (noTrimFill) tfCheck.checked = adjustedCheckbox.checked = false;
+    syncTrimFillState();
   }
 
   syncRveVisibility();
   syncPLAvailability();
+  _checkAdvancedBadge();
 }
 
 function init() {

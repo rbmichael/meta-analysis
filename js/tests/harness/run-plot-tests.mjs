@@ -316,6 +316,21 @@ export function runPlotTests() {
     squareWidths(`drawForest theme=${theme}`, k);
   }
 
+  console.log('--- Groups: a study without a group ---');
+  const groupOf = i => ['', 'A', 'B'][i % 3];                                    // the first study has none
+  const grouped = baujatRes => ({ ...baujatRes, points: baujatRes.points.map((p, i) => ({ ...p, group: groupOf(i) })) });
+  const labbeGrouped = labbeBinaryStudies.map((s, i) => ({ ...s, group: groupOf(i) }));
+  for (const theme of ['default', 'bw'])
+    for (const [name, id, draw, dots] of [
+      ['drawBaujatPlot', 'baujatPlot', () => drawBaujatPlot(grouped(baujatRes), profile, { theme }), baujatRes.points.length],
+      ['drawLabbe', 'labbePlot', () => drawLabbe(labbeGrouped, bcgM, bcgProfile, { type: 'OR', theme }), labbeGrouped.length]]) {
+      smoke(`${name} theme=${theme}, a study without a group`, id, draw);
+      const marks = [...document.querySelectorAll(`#${id} g > [fill-opacity]`)], look = el => [el.getAttribute('fill'), theme === 'bw' ? el.getAttribute('d')?.replace(/[-\d.]+/g, '') : ''].join();
+      const labels = [...document.querySelectorAll(`#${id} .legend-text`)].map(t => t.textContent);
+      const ok = marks.length === dots && new Set(marks.map(look)).size === 3 && look(marks[0]) !== look(marks[1]) && ['A', 'B', 'No group'].every(l => labels.includes(l));
+      console.log(`  ${name} theme=${theme}: every study drawn, 3 kinds of marker, "No group" in the legend: ${ok ? 'PASS' : '→ FAIL'}`); ok ? pass++ : fail++;
+    }
+
   console.log('--- GLMM ---');
   const glmmRun = (type, raw, ciMethod = 'PL') => runAnalysisHeadless(computeStudies(raw, type), type, { ...BASE_OPTS, method: 'GLMM', ciMethod });
   const text = id => [...document.querySelectorAll(`#${id} text`)].map(t => t.textContent).join('|');

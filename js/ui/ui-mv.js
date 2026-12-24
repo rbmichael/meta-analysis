@@ -1289,7 +1289,7 @@ function _mvSerializeSVG(svgEl) {
 }
 
 function _renderRich(s) {
-  return cellRich(s).map(r => r.italic ? `<em>${escapeHTML(r.text)}</em>` : escapeHTML(r.text)).join("");
+  return cellRich(s).map(r => r.italic ? `<em>${escapeHTML(r.text)}</em>` : r.sub ? `<sub>${escapeHTML(r.text)}</sub>` : escapeHTML(r.text)).join("");
 }
 
 export function buildMVReportHTML(res, rows = [], alpha = 0.05, { reportCSS, buildTableAPA, buildFigureAPA, rho, messages = [] } = {}) {

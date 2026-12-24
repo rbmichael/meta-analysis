@@ -754,7 +754,9 @@ export const HELP = {
   "het.I2": {
     title: "I²",
     body:  "Proportion of total variance attributable to between-study heterogeneity " +
-           "rather than sampling error: I² = (Q − df) / Q. " +
+           "rather than sampling error: I² = τ² / (τ² + s²), where s² is the typical within-study variance. " +
+           "It therefore depends on the τ² estimator. With DerSimonian-Laird it equals (Q − df) / Q, " +
+           "which is also used with Mantel-Haenszel and Peto. " +
            "Ranges from 0% to 100%. Common benchmarks are 25% (low), 50% " +
            "(moderate), and 75% (high), but these should not be applied " +
            "mechanically — τ² is often more informative.",

@@ -59,7 +59,7 @@ const esc = escHTML;
 // Render a string that may contain <em>…</em> spans as safe HTML.
 // Uses cellRich() from sections.js so the parsing logic lives in one place.
 function renderRich(s) {
-  return cellRich(s).map(r => r.italic ? `<em>${esc(r.text)}</em>` : esc(r.text)).join("");
+  return cellRich(s).map(r => r.italic ? `<em>${esc(r.text)}</em>` : r.sub ? `<sub>${esc(r.text)}</sub>` : esc(r.text)).join("");
 }
 
 // buildTable(headers, rows, opts) → HTML string
@@ -503,10 +503,7 @@ function sectionSubgroup(args, nextTable) {
   const d = subgroupData(args);
   if (!d) return "";
   const apaRows = d.rows.map(r => `<tr>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
-  const note = renderRich(d.note)
-    .replace("<em>Q</em>_total",   "<em>Q</em><sub>total</sub>")
-    .replace("<em>Q</em>_within",  "<em>Q</em><sub>within</sub>")
-    .replace("<em>Q</em>_between", "<em>Q</em><sub>between</sub>");
+  const note = renderRich(d.note);
   return `
 <section>
   <h2>Subgroup Analysis</h2>

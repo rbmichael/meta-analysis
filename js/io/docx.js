@@ -128,7 +128,7 @@ function italic(text) {
   return `<w:r><w:rPr><w:i/></w:rPr><w:t xml:space="preserve">${xmlEsc(String(text))}</w:t></w:r>`;
 }
 
-// Render a string that may contain <em>…</em> tags as OOXML runs.
+// Render a string that may contain <em>…</em> and <sub>…</sub> tags as OOXML runs.
 // Delegates parsing to cellRich() from sections.js.
 function richRuns(text, { bold: isBold = false } = {}) {
   if (!text) return "";
@@ -137,7 +137,8 @@ function richRuns(text, { bold: isBold = false } = {}) {
     const t = xmlEsc(r.text);
     if (!t) return "";
     const iTag = r.italic ? "<w:i/>" : "";
-    return `<w:r><w:rPr>${bTag}${iTag}</w:rPr><w:t xml:space="preserve">${t}</w:t></w:r>`;
+    const sTag = r.sub ? '<w:vertAlign w:val="subscript"/>' : "";
+    return `<w:r><w:rPr>${bTag}${iTag}${sTag}</w:rPr><w:t xml:space="preserve">${t}</w:t></w:r>`;
   }).join("");
 }
 

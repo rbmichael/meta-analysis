@@ -1140,7 +1140,7 @@ function buildGLMMSubgroupHTML(args) {
       <tr><th>Group</th><th>k</th><th>Effect</th><th>SE</th><th>CI</th><th>τ²</th><th>I² (%)</th></tr>
       ${rows}
     </table>
-    <div class="reg-note">${d.note.replace(/<em>Q<\/em>_(total|within|between)/g, "<em>Q</em><sub>$1</sub>")}</div>`;
+    <div class="reg-note">${d.note}</div>`;
 }
 
 // args: { m, studies, ciLevel }, used with a GLMM

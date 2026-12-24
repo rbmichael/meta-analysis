@@ -25,6 +25,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   analysis that uses t with 1 df, such as Knapp-Hartung and t intervals of 2 studies, prediction intervals in Multivariate mode, and meta-regression, Egger's test and robust
   standard errors with 1 df left. At 90% and 95%, and with 2 or more df, nothing changes.
 - **Forest plot in the Cochrane, JAMA and B&W themes:** the first study on every page had no square.
+- **Baujat and L'Abbé plots in the B&W theme** could not be drawn if there were groups and a study had none. Such studies now have a marker of their own,
+  and in all themes the legend names it ("No group").
+- **I² in the help and the guide:** the formula given, (Q − df)/Q, is only right for DerSimonian-Laird, Mantel-Haenszel and Peto. The texts now give the one that the app
+  uses for the other methods, τ²/(τ² + typical within-study variance). The calculated values were right and have not changed.
+- **Settings:** choosing Mantel-Haenszel or Peto switches trim-and-fill off, but left "use adjusted estimate" on and Settings marked as customized.
+- **Word report:** the names of the Q statistics of the subgroup analysis are subscripts, as in the HTML report, not "Q_between".
+- **After a run that failed**, an empty results box stayed below the error.
 
 ## [1.5.0] — 2026-12-23
 

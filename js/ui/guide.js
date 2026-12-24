@@ -796,7 +796,12 @@ practically trivial. Use Q in conjunction with I² and τ².</p>
         body: `<p>Proportion of total variance attributable to between-study heterogeneity
 rather than sampling error.</p>
 <p><strong>Formula:</strong><br>
-<code>I² = (Q − df) / Q</code> (clamped to 0 if negative)</p>
+<code>I² = τ² / (τ² + s²)</code>, with <code>s² = (k − 1) / (Σwᵢ − Σwᵢ²/Σwᵢ)</code> and
+<code>wᵢ = 1/vᵢ</code></p>
+<p>s² is the typical within-study variance (Higgins &amp; Thompson 2002). I² therefore depends
+on the τ² estimator. With DerSimonian-Laird it equals the well-known
+<code>(Q − df) / Q</code>, or 0 if that is negative. Mantel-Haenszel and Peto do not estimate
+τ², so they use that formula.</p>
 <p><strong>Interpretation:</strong> Common benchmarks are 25% (low), 50%
 (moderate), and 75% (high) — but these should not be applied mechanically.
 I² depends on within-study precision: a meta-analysis of very large, precise

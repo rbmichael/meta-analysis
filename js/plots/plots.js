@@ -370,10 +370,14 @@ function drawLegendRows(svg, rows, cx, T) {
     }
   });
 }
-const groupLegend = (groups, T) => groups.map((name, i) => ({
-  text: name.length > 24 ? name.slice(0, 23) + "…" : name,
-  symbol: { index: T.useBwShapes ? i : 0, fill: T.useBwShapes ? T.fg : GROUP_COLORS[i % GROUP_COLORS.length] },
-}));
+// ungrouped: some studies have no group
+const groupLegend = (groups, T, ungrouped) => [
+  ...groups.map((name, i) => ({
+    text: name.length > 24 ? name.slice(0, 23) + "…" : name,
+    symbol: { index: T.useBwShapes ? i : 0, fill: T.useBwShapes ? T.fg : GROUP_COLORS[i % GROUP_COLORS.length] },
+  })),
+  ...(ungrouped ? [{ text: "No group", symbol: { index: T.useBwShapes ? -1 : 0, fill: T.useBwShapes ? T.fg : T.fgSubtle } }] : []),
+];
 
 // initSvg(selector, ariaLabel)
 // Combines clearAndSelectSVG, aria-label attribute, and SVG <title> in one call.
@@ -389,14 +393,14 @@ function initSvg(selector, ariaLabel, T) {
 }
 
 // Returns a D3 symbol path string for BW-mode group differentiation.
-// groupIdx — 0-based group index (cycles through BW_MARKERS)
+// groupIdx — 0-based group index (cycles through the markers); -1 for a study without a group (a star)
 // size     — approximate area in px² (default 64 ≈ r 5 circle)
 function bwSymbolPath(groupIdx, size = 64) {
   const markers = [
     d3.symbolCircle, d3.symbolSquare, d3.symbolTriangle,
     d3.symbolDiamond, d3.symbolCross,
   ];
-  return d3.symbol().type(markers[groupIdx % markers.length]).size(size)();
+  return d3.symbol().type(groupIdx < 0 ? d3.symbolStar : markers[groupIdx % markers.length]).size(size)();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -3167,7 +3171,7 @@ export function drawBaujatPlot(result, profile, options = {}) {
   const muFE_t = profile.transform(result.muFE);
   const legend = [
     [{ text: `Q = ${result.Q.toFixed(2)}` }, ...(isFinite(muFE_t) ? [{ text: `FE = ${+muFE_t.toFixed(3)}` }] : [])],
-    ...legendRows(hasGroups ? groupLegend(allGroups, T) : [], W - 40),
+    ...legendRows(hasGroups ? groupLegend(allGroups, T, result.points.some(p => !p.group)) : [], W - 40),
   ];
   const margin = { top: legendTop(legend), right: 24, bottom: 58, left: 62 };
   const iW = W - margin.left - margin.right;
@@ -3337,7 +3341,7 @@ export function drawLabbe(studies, m, profile, options = {}) {
   const legend = [
     [...(isFinite(reShown) ? [{ text: `${m.isMH ? "MH" : m.isPeto ? "Peto" : m.isGLMM ? "GLMM" : "RE"} ${type} = ${+reShown.toFixed(3)}`, line: pooledLine }] : []),
      { text: "no effect", line: noEffectLine }],
-    ...legendRows(hasGroups ? groupLegend(allGroups, T) : [], W - 40),
+    ...legendRows(hasGroups ? groupLegend(allGroups, T, pts.some(p => !p.group)) : [], W - 40),
   ];
   const margin = { top: legendTop(legend), right: 24, bottom: 60, left: 64 };
   const iW = W - margin.left - margin.right;

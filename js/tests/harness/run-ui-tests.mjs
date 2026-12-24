@@ -120,4 +120,19 @@ choose("tauMethod", "GLMM");
 await run();
 chk("  and again with the GLMM", goshShown() && screenText("goshInfo").includes(goshNote), screenText("goshInfo"));
 
+console.log("--- Trim-and-fill switched off by a method that has none ---");
+const tfState = () => [$("useTrimFill").checked, $("useTFAdjusted").checked, $("useTFAdjusted").disabled, $("advancedBadge").style.display !== "none"].join();
+const tick = id => { if (!$(id).checked) $(id).click(); };
+$("resetAdvanced").click();
+fill("OR", good);
+for (const method of ["MH", "Peto", "GLMM"]) {
+  choose("tauMethod", "REML");
+  tick("useTrimFill"); tick("useTFAdjusted");
+  const before = tfState();
+  choose("tauMethod", method);
+  chk(`${method}: both boxes are off, and Settings is no longer marked as customized`, before === "true,true,false,true" && tfState() === "false,false,true,false", `${before} → ${tfState()}`);
+  choose("tauMethod", "REML");
+  chk("  and after leaving it, the adjusted estimate needs trim-and-fill first", tfState() === "false,false,true,false", tfState());
+}
+
 finish("user interface tests");
