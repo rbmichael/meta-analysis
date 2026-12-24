@@ -3246,8 +3246,8 @@ Each subset is fitted with its own GLMM (`glmmSubset()`), so with its own τ². 
 - **No estimate** (infinite, or not converged) for a group with 2 or more studies used: no numbers for that group, and no Q between.
 - **Leave-one-out** needs 3 studies used. Leaving out a study without information gives the full result, and a cumulative step that adds one repeats the previous result.
 
-Everything else in a run that needs an estimator of τ² uses inverse variance with ML, on all studies, also those that the GLMM leaves out: influence diagnostics, Baujat,
-meta-regression, TES. `meta()`, `metaRegression()` and the permutation test give an error for method "GLMM"; for other unknown names `meta()` falls back to DL, which the
+Everything else in a run that needs an estimator of τ² uses inverse variance with ML, on all studies, also those that the GLMM leaves out: influence diagnostics,
+meta-regression, TES. (Baujat and GOSH plots are fixed-effect and need none.) `meta()`, `metaRegression()` and the permutation test give an error for method "GLMM"; for other unknown names `meta()` falls back to DL, which the
 analyses that go with Mantel-Haenszel and Peto rely on.
 
 ### Comparison with R

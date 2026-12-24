@@ -15,7 +15,7 @@ let next = 0;
 const run = line => new Promise(resolve => {
   const [name, ...args] = line.split(" ");
   execFile(process.execPath, [fileURLToPath(new URL(`../js/tests/harness/${name}`, import.meta.url)), ...args], { timeout: 180000, maxBuffer: 1e8 },
-    (error, stdout, stderr) => resolve({ status: error ? 1 : 0, output: stdout + stderr }));
+    (error, stdout, stderr) => resolve({ status: error ? 1 : 0, output: stdout + stderr + (error ? `\n❌ ${line}: ${error.killed ? "stopped after 3 minutes" : `exit code ${error.code}`}` : "") }));
 });
 async function slot() { while (next < queue.length) { const i = next++; results[i] = await run(queue[i]); } }
 

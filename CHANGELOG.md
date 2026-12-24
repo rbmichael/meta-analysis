@@ -13,7 +13,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   events with their exact distribution and normally distributed true effects, by maximum likelihood, so without a continuity correction (Stijnen et al. 2010).
   It is the model of metafor's `rma.glmm()`, with `model = "CM.EL"` for OR and IRR. Confidence intervals: normal, t or profile likelihood.
   Subgroups, leave-one-out and cumulative analysis are GLMMs too, on screen and in the HTML and Word reports. Influence diagnostics, meta-regression and some other
-  analyses have no GLMM version: they use inverse-variance pooling with ML, and say so. Trim-and-fill, cluster-robust SEs, RVE, three-level and Bayesian analysis,
+  analyses have no GLMM version: they use inverse-variance pooling with ML, and say so. Trim-and-fill, the cluster-robust SE of the pooled result, RVE, three-level and Bayesian analysis,
   the radial plot, BLUPs and the τ² profile likelihood plot are not available with it. The guide says when to use it.
   Checked against metafor, and against results published by Stijnen et al. and Jackson et al. 2018.
 

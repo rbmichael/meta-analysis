@@ -380,7 +380,7 @@ export async function runExportTests() {
   }, [...bad, ', —]']);
   inBoth('no limits, without groups', await glmmReports('IRR', irr.map(s => ({ ...s, group: '' })), { ciMethod: 'PL' }), { 'Orchard Plot': ['Diamond = pooled estimate', ARROW] }, bad);
   inBoth('clusters', await glmmReports('IRR', irr.map((s, i) => ({ ...s, cluster: String(i >> 1) })), { hasClusters: true }),
-    { Summary: ['ℹ Cluster-robust SE is not available with a GLMM: the pooled result does not use the clusters.'] }, [...bad, 'Robust Variance', 'Three-Level Model']);
+    { Summary: ['ℹ The pooled result does not use the clusters: a GLMM has no cluster-robust SE.'] }, [...bad, 'Robust Variance', 'Three-Level Model']);
   plots.forEach(svg => svg.remove());
 
   // ── Multivariate mode ─────────────────────────────────────────────────────

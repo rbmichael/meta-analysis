@@ -863,7 +863,7 @@ export const HELP = {
            "p is exact and one-sided; p < 0.10 suggests selective reporting or p-hacking. " +
            "A larger p does not rule out bias: power is low with few studies, and bias " +
            "also inflates μ̂ and τ². " +
-           "Same as metafor::tes() with theta = fixed-effect estimate, the model's τ² and test=\"exact\".",
+           "Same as metafor::tes() with theta = fixed-effect estimate, the model's τ² (with a GLMM, that of inverse-variance pooling with ML) and test=\"exact\".",
   },
 
   "bias.waap": {
@@ -1361,7 +1361,7 @@ export const HELP = {
            "as in metafor's robust(). " +
            "When every row has a distinct cluster ID the result is the HC1 " +
            "heteroscedasticity-robust SE. " +
-           "Not available for M-H/Peto methods. " +
+           "Not available for M-H/Peto methods or for the pooled result of a GLMM. " +
            "Based on Hedges, Tipton & Johnson (2010).",
   },
 

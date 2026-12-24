@@ -260,7 +260,7 @@ chk("BCG: the pooled result is the GLMM", shown().includes(`${or(-0.753811)} SE 
 chk("meta-regression with ML", row("regressionPanel", "ablat")?.startsWith("ablat -0.033 0.003 -9.706 ") && screenText("regressionPanel").includes("· ML ·"), row("regressionPanel", "ablat"));
 chk("estimator comparison: ML row", row("sensitivityPanel", "Maximum Likelihood (ML)") === "Maximum Likelihood (ML) 0.476 0.336 0.675 0.302 91.228", row("sensitivityPanel", "Maximum Likelihood (ML)"));
 chk("influence diagnostics with ML", row("influenceDiagTable", "Trial 1")?.startsWith("Trial 1 -0.734 "), row("influenceDiagTable", "Trial 1"));
-chk("clusters: said on screen, no RVE settings", shown().includes("Cluster-robust SE is not available with a GLMM") && $("rveSettings").style.display === "none", $("rveSettings").style.display);
+chk("clusters: said on screen, no RVE settings", shown().includes("The pooled result does not use the clusters: a GLMM has no cluster-robust SE.") && $("rveSettings").style.display === "none", $("rveSettings").style.display);
 
 // The screen's notes are those of the reports
 const notes = ["forestNote", "influencePlotNote", "baujatNote", "qqNote", "cumulativeNote", "orchardNote"];

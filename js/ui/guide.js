@@ -1204,14 +1204,16 @@ the app's.</p>
 <ul>
   <li><strong>Also a GLMM:</strong> subgroups, leave-one-out and cumulative analysis. Each
   subset has its own τ², and <em>Q</em><sub>between</sub> is a likelihood ratio test.</li>
-  <li><strong>Inverse-variance pooling with ML</strong>, because there is no GLMM version:
-  influence diagnostics, Baujat and GOSH plots, estimator comparison, meta-regression,
-  location-scale model and the test of excess significance.</li>
+  <li><strong>Inverse variance</strong>, because there is no GLMM version: influence
+  diagnostics, meta-regression, the location-scale model and the τ² of the test of excess
+  significance use ML; Baujat and GOSH plots are fixed-effect, as always; the estimator
+  comparison shows every τ² estimator.</li>
   <li><strong>Unchanged</strong>, because they use each study's estimate and variance:
   the other bias tests, selection models, p-curve and p-uniform.</li>
-  <li><strong>Not available:</strong> trim-and-fill, cluster-robust SE, RVE, three-level
-  model, Bayesian analysis, radial plot, BLUPs and the τ² profile likelihood plot. The
-  GLMM here also takes no moderators.</li>
+  <li><strong>Not available:</strong> trim-and-fill, cluster-robust SE of the pooled result
+  (meta-regression still uses the clusters), RVE, three-level model, Bayesian analysis,
+  radial plot, BLUPs and the τ² profile likelihood plot. The GLMM here also takes no
+  moderators.</li>
 </ul>
 
 <h4>Advice for odds ratios</h4>
@@ -1319,7 +1321,8 @@ unknown.</p>
   <li>Not applicable to M-H/Peto methods, which do not use a WLS regression
       model. A note is shown in the results panel when these methods are
       selected alongside a cluster column.</li>
-  <li>Not available with a <a href="#guide-glmm">GLMM</a>.</li>
+  <li>Not available for the pooled result of a <a href="#guide-glmm">GLMM</a>. Meta-regression still uses the
+      clusters.</li>
   <li>Bayesian analysis uses the posterior distribution directly and does
       not incorporate the sandwich correction.</li>
 </ul>`,
@@ -2242,7 +2245,8 @@ An alternative is to assume a common τ² across groups (as in
 meta-regression with a categorical predictor), which has higher power but
 requires the heterogeneity assumption to hold across groups.</p>
 <p>With a <a href="#guide-glmm">GLMM</a>, each group is fitted with its own GLMM, and the Q values are
-likelihood ratio tests. A group with one study keeps that study's own estimate.</p>`,
+likelihood ratio tests. A group with one study keeps that study's own estimate, unless the
+study is left out because it says nothing about the effect.</p>`,
         citations: [
           "Borenstein, M., & Higgins, J. P. T. (2013). Meta-analysis and subgroups. <em>Prevention Science, 14</em>(2), 134–143.",
           "Higgins, J. P. T., & Thompson, S. G. (2004). Controlling the risk of spurious findings from meta-regression. <em>Statistics in Medicine, 23</em>(11), 1663–1682.",
@@ -3220,7 +3224,7 @@ had already converged before the most recent studies were conducted.</p>
 effect ascending/descending.</p>
 <p>For ratios (OR, RR, HR) the forest plot has a log axis, as the other plots.</p>
 <p>With a <a href="#guide-glmm">GLMM</a>, each step is a GLMM of its own. The first step is that study's
-own estimate.</p>
+own estimate, or empty if the study says nothing about the effect.</p>
 <p>A <strong>cumulative funnel plot</strong> is also generated, showing the
 funnel at each cumulative step. A slider controls which step is displayed,
 making it possible to observe how the funnel shape and any apparent asymmetry

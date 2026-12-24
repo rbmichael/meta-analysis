@@ -103,7 +103,7 @@ const anyCluster = studies => studies.some(s => !s.filled && s.cluster?.trim());
 export function clusterProblem(m, studies) {
   if (!anyCluster(studies)) return null;
   if (m.isMH || m.isPeto) return { severity: "info", text: "Cluster-robust SE is not available for M-H/Peto methods." };
-  if (m.isGLMM) return { severity: "info", text: "Cluster-robust SE is not available with a GLMM: the pooled result does not use the clusters." };
+  if (m.isGLMM) return { severity: "info", text: "The pooled result does not use the clusters: a GLMM has no cluster-robust SE." };
   return m.robustError ? { severity: "warn", text: `Cluster-robust SE: ${m.robustError}` } : null;
 }
 
