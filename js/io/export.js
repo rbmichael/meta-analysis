@@ -13,6 +13,9 @@
 //     Render every page of a paginated plot into SVG strings.
 //     Replaces the three near-identical collectors that lived in report.js.
 //
+//   withLightColours(fn), hasLightColours()
+//     For Word and print: colours of the light app, also when it is dark.
+//
 //   exportSVG(svgEl, filename)
 //     Clones the SVG, makes it self-contained, and downloads it as a .svg file.
 //
@@ -61,15 +64,26 @@ const VAR_RE = /var\(\s*(--[\w-]+)\s*\)/g;
 //
 // The resolved colour is always valid in SVG presentation attributes and inline
 // styles, unlike the raw light-dark() token which SVG renderers do not evaluate.
+let onPaper = false;                    // inside withLightColours()
 export function resolveCSSColor(cssExpr) {
   const el = document.createElement("span");
   el.style.cssText = "position:absolute;visibility:hidden;pointer-events:none";
+  if (onPaper) el.dataset.theme = "light";
   document.body.appendChild(el);
   el.style.color = cssExpr;
   const resolved = getComputedStyle(el).color;  // always rgb() / rgba()
   document.body.removeChild(el);
   return resolved || "";
 }
+
+// withLightColours(fn) → what fn returns
+// The plots that fn serializes get the colours of the light app: a Word file and a print are white, also when the app is dark.
+// Only what fn does before its first await.
+export function withLightColours(fn) {
+  onPaper = true;
+  try { return fn(); } finally { onPaper = false; }
+}
+export const hasLightColours = () => onPaper || document.documentElement.dataset.theme === "light";
 
 // Derive the current page background colour from the app's active theme so
 // SVG exports match what the user sees (light or dark).

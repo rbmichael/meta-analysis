@@ -624,7 +624,7 @@
                 </select>
               </label>
             </div>
-            <svg id="forestPlot" role="img" aria-label="Forest plot" width="900" height="420"></svg>
+            <div class="plot-scroll"><svg id="forestPlot" role="img" aria-label="Forest plot" width="900" height="420"></svg></div>
             <div id="forestNav"></div>
             <p class="plot-note" id="forestNote" hidden></p>
           </div>
@@ -671,7 +671,7 @@
         <details class="results-section" id="hetDiagSection" style="display:none">
           <summary class="results-section-header"><h3>Heterogeneity Diagnostics</h3></summary>
           <div class="plot-block" id="profileLikTau2Block">
-            <h4 class="plot-label">Profile likelihood for τ²<button class="help-btn" data-help="diag.profileLik" title="Help">?</button></h4>
+            <h4 class="plot-label">Profile likelihood for <span class="symbol">τ²</span><button class="help-btn" data-help="diag.profileLik" title="Help">?</button></h4>
             <div style="margin-bottom:6px">
               <label class="inline">x-axis:
                 <select id="profileLikScale">
@@ -685,8 +685,8 @@
               <button class="export-btn" data-target="profileLikTau2Plot" data-format="png">PNG</button>
               <button class="export-btn" data-target="profileLikTau2Plot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="profileLikTau2Plot" role="img" aria-label="Profile likelihood plot for τ²" width="500" height="380"></svg>
-            <p class="plot-note">CI from likelihood-ratio inversion (LRT). Note: the τ² CI shown in the summary table uses the Q-profile method, which is moment-based and will differ.</p>
+            <div class="plot-scroll"><svg id="profileLikTau2Plot" role="img" aria-label="Profile likelihood plot for τ²" width="500" height="380"></svg></div>
+            <p class="plot-note">Shaded: CI from likelihood-ratio inversion (LRT). The τ² CI shown in the summary table uses the Q-profile method, which is moment-based, so the two may differ.</p>
           </div>
         </details>
 
@@ -701,23 +701,23 @@
           </div>
 
           <div class="plot-block">
-            <h4 class="plot-label">Posterior of μ (pooled effect)<button class="help-btn" data-help="bayes.model" title="Help">?</button></h4>
+            <h4 class="plot-label">Posterior of <span class="symbol">μ</span> (pooled effect)<button class="help-btn" data-help="bayes.model" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="bayesMuPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="bayesMuPlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="bayesMuPlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="bayesMuPlot" role="img" aria-label="Bayesian posterior for pooled effect (μ)" width="500" height="340"></svg>
+            <div class="plot-scroll"><svg id="bayesMuPlot" role="img" aria-label="Bayesian posterior for pooled effect (μ)" width="500" height="340"></svg></div>
           </div>
 
           <div class="plot-block">
-            <h4 class="plot-label">Posterior of τ (between-study SD)<button class="help-btn" data-help="bayes.tau" title="Help">?</button></h4>
+            <h4 class="plot-label">Posterior of <span class="symbol">τ</span> (between-study SD)<button class="help-btn" data-help="bayes.tau" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="bayesTauPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="bayesTauPlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="bayesTauPlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="bayesTauPlot" role="img" aria-label="Bayesian posterior for heterogeneity (τ)" width="500" height="340"></svg>
+            <div class="plot-scroll"><svg id="bayesTauPlot" role="img" aria-label="Bayesian posterior for heterogeneity (τ)" width="500" height="340"></svg></div>
           </div>
         </details>
 
@@ -756,7 +756,7 @@
                 <button class="funnel-mode-btn"        data-mode="contour"  aria-pressed="false" title="Contour-enhanced funnel plot">Contour</button>
               </div>
             </div>
-            <svg id="funnelPlot" role="img" aria-label="Funnel plot" width="500" height="400"></svg>
+            <div class="plot-scroll"><svg id="funnelPlot" role="img" aria-label="Funnel plot" width="500" height="400"></svg></div>
           </div>
         </details>
 
@@ -787,7 +787,7 @@
               <button class="export-btn" data-target="influencePlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="influencePlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="influencePlot" role="img" aria-label="Influence diagnostics plot" width="500" height="400"></svg>
+            <div class="plot-scroll"><svg id="influencePlot" role="img" aria-label="Influence diagnostics plot" width="500" height="400"></svg></div>
             <p class="plot-note" id="influencePlotNote" hidden></p>
           </div>
           <div class="plot-block" id="blupBlock" style="display:none">
@@ -806,7 +806,7 @@
                 </select>
               </label>
             </div>
-            <svg id="blupPlot" role="img" aria-label="BLUP caterpillar plot" width="560"></svg>
+            <div class="plot-scroll"><svg id="blupPlot" role="img" aria-label="BLUP caterpillar plot" width="560"></svg></div>
             <div id="blupNav"></div>
           </div>
           <div class="plot-block" id="baujatPlotBlock" style="display:none">
@@ -816,7 +816,7 @@
               <button class="export-btn" data-target="baujatPlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="baujatPlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="baujatPlot" role="img" aria-label="Baujat plot" width="500" height="420"></svg>
+            <div class="plot-scroll"><svg id="baujatPlot" role="img" aria-label="Baujat plot" width="500" height="420"></svg></div>
             <p class="plot-note" id="baujatNote" hidden></p>
           </div>
           <div class="plot-block" id="qqPlotBlock" style="display:none">
@@ -826,7 +826,7 @@
               <button class="export-btn" data-target="qqPlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="qqPlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="qqPlot" role="img" aria-label="Normal Q-Q plot of standardised residuals" width="420" height="380"></svg>
+            <div class="plot-scroll"><svg id="qqPlot" role="img" aria-label="Normal Q-Q plot of standardised residuals" width="420" height="380"></svg></div>
             <p class="plot-note" id="qqNote" hidden></p>
           </div>
           <div class="plot-block" id="radialPlotBlock" style="display:none">
@@ -836,7 +836,7 @@
               <button class="export-btn" data-target="radialPlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="radialPlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="radialPlot" role="img" aria-label="Radial (Galbraith) plot" width="500" height="400"></svg>
+            <div class="plot-scroll"><svg id="radialPlot" role="img" aria-label="Radial (Galbraith) plot" width="500" height="400"></svg></div>
           </div>
           <div class="plot-block" id="labbeBlock" style="display:none">
             <h4 class="plot-label">L'Abbé plot<button class="help-btn" data-help="diag.labbe" title="Help">?</button></h4>
@@ -845,7 +845,7 @@
               <button class="export-btn" data-target="labbePlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="labbePlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="labbePlot" role="img" aria-label="L'Abbé plot" width="500" height="420"></svg>
+            <div class="plot-scroll"><svg id="labbePlot" role="img" aria-label="L'Abbé plot" width="500" height="420"></svg></div>
           </div>
         </details>
 
@@ -881,7 +881,7 @@
                 </select>
               </label>
             </div>
-            <svg id="cumulativePlot" role="img" aria-label="Cumulative forest plot" width="900" height="420"></svg>
+            <div class="plot-scroll"><svg id="cumulativePlot" role="img" aria-label="Cumulative forest plot" width="900" height="420"></svg></div>
             <div id="cumulativeForestNav"></div>
             <p class="plot-note" id="cumulativeNote" hidden></p>
           </div>
@@ -898,7 +898,7 @@
                      min="0" max="0" value="0" step="1"
                      aria-labelledby="cumulativeFunnelLabel">
             </div>
-            <svg id="cumulativeFunnelPlot" role="img" aria-label="Cumulative funnel plot" width="500" height="420"></svg>
+            <div class="plot-scroll"><svg id="cumulativeFunnelPlot" role="img" aria-label="Cumulative funnel plot" width="500" height="420"></svg></div>
           </div>
         </details>
 
@@ -912,7 +912,7 @@
               <button class="export-btn" data-target="orchardPlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="orchardPlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="orchardPlot" role="img" aria-label="Orchard plot" width="520" height="340"></svg>
+            <div class="plot-scroll"><svg id="orchardPlot" role="img" aria-label="Orchard plot" width="520" height="340"></svg></div>
             <p class="plot-note" id="orchardNote" hidden></p>
           </div>
           <div class="plot-block" id="caterpillarPlotBlock" style="display:none">
@@ -931,7 +931,7 @@
                 </select>
               </label>
             </div>
-            <svg id="caterpillarPlot" role="img" aria-label="Caterpillar plot" width="520" height="400"></svg>
+            <div class="plot-scroll"><svg id="caterpillarPlot" role="img" aria-label="Caterpillar plot" width="520" height="400"></svg></div>
             <div id="caterpillarNav"></div>
           </div>
         </details>
@@ -946,7 +946,7 @@
               <button class="export-btn" data-target="pCurvePlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="pCurvePlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="pCurvePlot" role="img" aria-label="P-curve plot" width="500" height="380"></svg>
+            <div class="plot-scroll"><svg id="pCurvePlot" role="img" aria-label="P-curve plot" width="500" height="380"></svg></div>
           </div>
           <div id="pCurvePanel"></div>
           <div class="plot-block" id="pUniformPlotBlock" style="display:none">
@@ -956,7 +956,7 @@
               <button class="export-btn" data-target="pUniformPlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="pUniformPlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="pUniformPlot" role="img" aria-label="P-uniform plot" width="500" height="170"></svg>
+            <div class="plot-scroll"><svg id="pUniformPlot" role="img" aria-label="P-uniform plot" width="500" height="170"></svg></div>
             <p class="plot-note" id="pUniformNote" hidden></p>
           </div>
           <div id="pUniformPanel"></div>
@@ -1001,7 +1001,7 @@
               <button class="export-btn" data-target="goshPlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="goshPlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="goshPlot" role="img" aria-label="GOSH plot" width="520" height="420"></svg>
+            <div class="plot-scroll"><svg id="goshPlot" role="img" aria-label="GOSH plot" width="520" height="420"></svg></div>
           </div>
           <div id="goshInfo"></div>
         </details>
@@ -1016,7 +1016,7 @@
               <button class="export-btn" data-target="robTrafficLight" data-format="png">PNG</button>
               <button class="export-btn" data-target="robTrafficLight" data-format="tiff">TIFF</button>
             </div>
-            <svg id="robTrafficLight" role="img" aria-label="Risk of bias traffic light" width="500" height="400"></svg>
+            <div class="plot-scroll"><svg id="robTrafficLight" role="img" aria-label="Risk of bias traffic light" width="500" height="400"></svg></div>
           </div>
           <div class="plot-block" id="robSummaryBlock">
             <h4 class="plot-label">Risk-of-bias summary</h4>
@@ -1025,7 +1025,7 @@
               <button class="export-btn" data-target="robSummary" data-format="png">PNG</button>
               <button class="export-btn" data-target="robSummary" data-format="tiff">TIFF</button>
             </div>
-            <svg id="robSummary" role="img" aria-label="Risk of bias summary" width="500" height="300"></svg>
+            <div class="plot-scroll"><svg id="robSummary" role="img" aria-label="Risk of bias summary" width="500" height="300"></svg></div>
           </div>
         </details>
 
@@ -1200,7 +1200,7 @@
       <ul>
         <li><strong>Leave-one-out</strong> — flags studies whose omission would flip statistical significance</li>
         <li><strong>Influence diagnostics</strong> — Cook's distance, DFBETA, DFFITS, covariance ratio, hat values, standardised residuals, Δτ²</li>
-        <li><strong>Influence plot</strong> — per-study leverage and Cook's distance visualised as a bubble chart</li>
+        <li><strong>Influence plot</strong> — per-study leverage and Cook's distance in a scatter plot</li>
         <li><strong>BLUPs</strong> — Empirical Bayes shrunken study estimates with CIs; shows shrinkage toward μ̂ (available when τ² > 0)</li>
         <li><strong>Baujat plot</strong> — heterogeneity contribution vs. overall influence; identifies studies that simultaneously inflate Q and shift the pooled estimate</li>
         <li><strong>Normal Q-Q plot</strong> — normal probability plot of standardised residuals; assesses the normality assumption of the RE distribution</li>
@@ -1298,7 +1298,7 @@
 
       <!-- ---- Risk of bias ---- -->
       <h2>Risk of bias</h2>
-      <p>User-defined RoB domains with Low / Some concerns / High / Not reported ratings per study.
+      <p>User-defined RoB domains with Low / Some concerns / High / No information ratings per study.
       Visualised as a per-study traffic light grid and a per-domain summary bar chart.</p>
 
       <!-- ---- Bayesian meta-analysis ---- -->
@@ -1379,7 +1379,7 @@
           <tbody>
             <tr><td>Forest plot</td><td>Study CIs + pooled diamond(s). Toggle FE / RE / both. Paginated.</td></tr>
             <tr><td>Funnel plot</td><td>Effect vs. SE with Egger regression line. Standard or contour-enhanced (p-value regions).</td></tr>
-            <tr><td>Influence plot</td><td>Per-study leverage and Cook's distance visualised as a bubble chart.</td></tr>
+            <tr><td>Influence plot</td><td>Per-study leverage and Cook's distance in a scatter plot.</td></tr>
             <tr><td>BLUPs</td><td>Dual caterpillar: observed <em>y</em><sub>i</sub> (gray) vs. shrunken BLUP (accent) per study. Shrinkage lines and hover tooltips. Only shown when τ² > 0.</td></tr>
             <tr><td>Baujat plot</td><td>Heterogeneity contribution vs. overall influence; quadrant guides at the mean.</td></tr>
             <tr><td>Normal Q-Q plot</td><td>Normal probability plot of standardised residuals <em>z</em><sub>i</sub> = (<em>y</em><sub>i</sub> − μ̂) / √(<em>v</em><sub>i</sub> + τ²). Reference line through Q1/Q3. Orange points: |<em>z</em>| > 2.</td></tr>
@@ -1423,7 +1423,7 @@
         <li><strong>Word (.docx)</strong> — exports all results tables and plots to a Word document via OOXML/JSZip; no server required</li>
         <li><strong>PDF</strong> — via the browser's print dialog</li>
         <li><strong>SVG / PNG / TIFF</strong> — individual plot export from each plot's toolbar</li>
-        <li><strong>Plot style presets</strong> — a single dropdown (App default / Cochrane / JAMA / Black &amp; white) applies a consistent visual theme to every plot simultaneously; journal presets produce self-contained SVGs with resolved colours suitable for Word and PDF submission</li>
+        <li><strong>Plot style presets</strong> — a single dropdown (App default / Cochrane / JAMA / Black &amp; white) applies a consistent visual theme to every plot simultaneously; journal presets have fixed colours on white; App default follows light or dark mode, except in Word reports and Print / PDF, which are always light</li>
         <li>All tables use <strong>APA 7th edition style</strong> — no vertical lines, merged CI columns, <em>Note</em> paragraphs</li>
       </ul>
 

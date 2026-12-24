@@ -113,7 +113,8 @@ export const wordText = async () => {
 };
 // The plots under a heading of the HTML report
 export const reportPlots = (html, heading) => {
-  const start = html.indexOf(`<h2>${heading}</h2>`), div = document.createElement("div");
+  const h2 = [...html.matchAll(/<h2>(.*?)<\/h2>/g)].find(m => m[1].replace(/<[^>]*>/g, "") === heading);   // a symbol in it has a tag of its own
+  const start = h2?.index ?? -1, div = document.createElement("div");
   if (start < 0) return [];
   div.innerHTML = html.slice(start, html.indexOf("</section>", start));
   return [...div.querySelectorAll("svg")];

@@ -160,7 +160,7 @@ html::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); 
     border-radius: var(--radius-lg);
   }
 
-  .plot-block > svg {
+  .plot-scroll > svg {
     width: 100% !important;
     height: auto !important;
   }

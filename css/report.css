@@ -34,6 +34,7 @@ h2 {
   padding-bottom: 6px;
   border-bottom: 1px solid var(--report-h2-border);
 }
+.symbol { text-transform: none; }              /* a capital μ or τ is another letter */
 .report-meta { font-size: 0.82em; color: var(--report-meta-color); margin-bottom: 28px; }
 section {
   background: var(--report-section-bg);
@@ -113,6 +114,11 @@ p { margin: 4px 0; }
 .apa-table .pooled td   { font-weight: bold; background: none !important; border-top: none; color: var(--report-td-color); }
 .apa-table .flagged td  { font-style: italic; }
 .apa-table .intercept td { color: var(--report-intercept-color); font-style: italic; }
+.apa-table-wrap { overflow-x: auto; }
+.apa-table--wide { font-size: 0.78em; }
+.apa-table--wide thead th, .apa-table--wide td { padding-left: 4px; padding-right: 4px; }
+.apa-table--wide .apa-note { font-size: 1em; }
+.apa-table .nowrap  { white-space: nowrap; }
 .apa-table-title    { font-weight: bold; margin: 16px 0 2px 0; font-size: 0.88em; }
 .apa-table-subtitle { font-style: italic; margin: 0 0 4px 0; font-size: 0.88em; }
 .apa-note           { font-size: 0.82em; color: var(--report-note-color); }
@@ -144,8 +150,13 @@ p { margin: 4px 0; }
   .flagged td { background: #fff5f5 !important; }
   .meta-line { color: #555; }
   .note { color: #888; }
-  .plot-section { page-break-before: always; }
-  .svg-wrap svg { max-width: 100%; height: auto; }
+  .svg-wrap, .apa-figure--single, tr { break-inside: avoid; }
+  h1, h2, h3, .meta-line, .apa-table-title, .apa-table-subtitle, .apa-figure-num, .apa-figure-title { break-after: avoid; }
+  .apa-figure-note { break-before: avoid; }
+  .apa-table tfoot { display: table-row-group; }                      /* else the pooled row and the note are repeated on every page */
+  .apa-table-wrap, .svg-wrap { overflow: visible; }
+  .apa-table--wide { font-size: 0.72em; }
+  .svg-wrap svg { max-width: 100%; max-height: 225mm; height: auto; }
   .apa-table thead th         { border-top-color: #000; border-bottom-color: #000; color: #000; }
   .apa-table tfoot td         { border-top-color: #000; color: #444; }
   .apa-table:not(:has(tfoot)) > tbody > tr:last-child > td { border-bottom-color: #000; }

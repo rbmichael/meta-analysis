@@ -32,6 +32,7 @@ import { isEmptyRow } from "./ui-state.js";
 import { cellRich, mvTables, mvBoundaryNote, mvFitLine, mvStudyData, convergenceBadge } from "../io/sections.js";
 import { readNumber, showFieldProblem, cellNumber, cellProblem, isMissingText } from "./ui-settings.js";
 import { PLOT_THEMES } from "../plots/plotThemes.js";
+import { fitText, nameColumn, textWidth, tickLabel } from "../plots/plotHelpers.js";
 import { resolveThemeVars, hasEmbeddedBackground, currentBgColour } from "../io/export.js";
 import { downloadBlob } from "../io/io.js";
 import {
@@ -781,8 +782,8 @@ function _renderMVResults(res, { alpha, rows = [] } = {}) {
           <button class="export-btn" data-target="mvForestPlotCombined" data-format="tiff">TIFF</button>
         </div>
       </div>
-      <svg id="mvForestPlotCombined" role="img" aria-label="Combined multivariate forest plot"
-        width="620" height="20" style="display:block"></svg>
+      <div class="plot-scroll"><svg id="mvForestPlotCombined" role="img" aria-label="Combined multivariate forest plot"
+        width="620" height="20" style="display:block"></svg></div>
       <div id="mvForestNavCombined" class="forest-nav"></div>
     </div>`;
 
@@ -796,9 +797,9 @@ function _renderMVResults(res, { alpha, rows = [] } = {}) {
           <button class="export-btn" data-target="mvForestPlot-${o}" data-format="tiff">TIFF</button>
         </div>
       </div>
-      <svg id="mvForestPlot-${o}" role="img"
+      <div class="plot-scroll"><svg id="mvForestPlot-${o}" role="img"
         aria-label="Forest plot — ${escapeHTML(String(id))}"
-        width="620" height="20" style="display:block"></svg>
+        width="620" height="20" style="display:block"></svg></div>
       <div id="mvForestNav-${o}" class="forest-nav"></div>
     </div>`
   ).join("");
@@ -911,6 +912,22 @@ function _renderMVForestNav(navEl, outcomeIdx, totalPages, kAll) {
   });
 }
 
+// Widths of the columns of a forest plot: names and numbers as they need, the same on every page
+const MV_POOLED = "Pooled (MV)", MV_PI = "Pred. interval";
+function _mvColumns(names, intervals, T) {
+  return {
+    lW: Math.max(nameColumn([...names, MV_PI], 10, T, { min: 90, gap: 12 }), nameColumn([MV_POOLED], 10, T, { gap: 12, bold: true })),
+    aW: Math.max(175, ...intervals.map(([est, lo, hi]) => Math.ceil(textWidth(`${fmt(est, 3)} [${fmt(lo, 3)}, ${fmt(hi, 3)}]`, 10, { bold: true, family: T.fontFamily })) + 12)),
+  };
+}
+
+// Writes a name into a text element; if it is cut off ("…"), the mouse shows it in full
+function _mvName(sel, name, maxPx, T, bold = false) {
+  const text = fitText(name, maxPx, 10, { bold, family: T.fontFamily });
+  sel.text(text);
+  if (text !== name) sel.append("title").text(name);
+}
+
 function _drawMVForestPlot(svgEl, rows, pooled, label, alpha = 0.05, { page = 0, pageSize = Infinity, pi = null, theme = "default" } = {}) {
   if (typeof d3 === "undefined" || !rows.length) return { totalPages: 1 };
 
@@ -922,7 +939,8 @@ function _drawMVForestPlot(svgEl, rows, pooled, label, alpha = 0.05, { page = 0,
   const safePage   = Math.min(Math.max(0, page), totalPages - 1);
   const pageRows   = rows.slice(safePage * ps, safePage * ps + ps);
 
-  const lW = 130, pW = 280, aW = 175;
+  const pW = 280;
+  const { lW, aW } = _mvColumns(rows.map(r => String(r.study_id)), [...rows.map(r => [r.yi, r.yi - z * Math.sqrt(r.vi), r.yi + z * Math.sqrt(r.vi)]), [pooled.est, pooled.lo, pooled.hi]], T);
   const rowH = 20, headerH = 24, axisH = 26;
   const ml = 6, mr = 6;
   const nS = pageRows.length;
@@ -946,7 +964,7 @@ function _drawMVForestPlot(svgEl, rows, pooled, label, alpha = 0.05, { page = 0,
     .concat([pooled.lo, pooled.hi]);
   if (pi) xVals.push(pi.lo, pi.hi);
   const xMin = Math.min(...xVals), xMax = Math.max(...xVals);
-  const pad  = Math.max((xMax - xMin) * 0.12, 0.05);
+  const pad  = (xMax - xMin) * 0.12 || 0.05;
   const xScale = d3.scaleLinear()
     .domain([xMin - pad, xMax + pad])
     .range([0, pW]);
@@ -963,7 +981,7 @@ function _drawMVForestPlot(svgEl, rows, pooled, label, alpha = 0.05, { page = 0,
 
   [
     [ml + lW / 2,           "Study"],
-    [ml + lW + pW / 2,      label],
+    [ml + lW + pW / 2,      fitText(label, pW, 10, { family: T.fontFamily })],
     [ml + lW + pW + aW / 2, `Effect [${Math.round((1 - alpha) * 100)}% CI]`],
   ].forEach(([x, text]) =>
     svg.append("text")
@@ -995,11 +1013,10 @@ function _drawMVForestPlot(svgEl, rows, pooled, label, alpha = 0.05, { page = 0,
       .attr("width", bh * 2).attr("height", bh * 2)
       .attr("fill", T.accent);
 
-    svg.append("text")
+    _mvName(svg.append("text")
       .attr("x", ml + lW - 4).attr("y", headerH + y + 4)
       .attr("text-anchor", "end")
-      .attr("fill", T.fg).attr("font-size", "10px")
-      .text(String(row.study_id));
+      .attr("fill", T.fg).attr("font-size", "10px"), String(row.study_id), lW - 4, T);
 
     svg.append("text")
       .attr("x", ml + lW + pW + 5).attr("y", headerH + y + 4)
@@ -1027,7 +1044,7 @@ function _drawMVForestPlot(svgEl, rows, pooled, label, alpha = 0.05, { page = 0,
     .attr("x", ml + lW - 4).attr("y", headerH + dY + 4)
     .attr("text-anchor", "end")
     .attr("fill", T.fg).attr("font-size", "10px").attr("font-weight", "600")
-    .text("Pooled (MV)");
+    .text(MV_POOLED);
   svg.append("text")
     .attr("x", ml + lW + pW + 5).attr("y", headerH + dY + 4)
     .attr("text-anchor", "start")
@@ -1053,7 +1070,7 @@ function _drawMVForestPlot(svgEl, rows, pooled, label, alpha = 0.05, { page = 0,
       .attr("x", ml + lW - 4).attr("y", headerH + piY + 4)
       .attr("text-anchor", "end")
       .attr("fill", piColor).attr("font-size", "10px")
-      .text("Pred. interval");
+      .text(MV_PI);
     svg.append("text")
       .attr("x", ml + lW + pW + 5).attr("y", headerH + piY + 4)
       .attr("text-anchor", "start")
@@ -1064,7 +1081,7 @@ function _drawMVForestPlot(svgEl, rows, pooled, label, alpha = 0.05, { page = 0,
   const axisOffsetY = sepY + rowH + (piRows ? rowH : 0) + 2;
   plotG.append("g")
     .attr("transform", `translate(0,${axisOffsetY})`)
-    .call(d3.axisBottom(xScale).ticks(5).tickSize(3))
+    .call(d3.axisBottom(xScale).ticks(5).tickFormat(tickLabel).tickSize(3))
     .call(g => g.select(".domain").attr("stroke", T.border))
     .call(g => g.selectAll(".tick line").attr("stroke", T.border))
     .call(g => g.selectAll(".tick text")
@@ -1103,10 +1120,6 @@ function _drawMVForestCombined(svgEl, rows, res, alpha, { page = 0, pageSize = I
   const safePage = Math.min(Math.max(0, page), totalPages - 1);
   const pageStudyIds = new Set(allStudyIds.slice(safePage * ps, safePage * ps + ps));
 
-  const palette = T.useBwShapes
-    ? ["#111111","#555555","#888888","#333333","#666666","#999999","#222222","#777777","#444444","#aaaaaa"]
-    : ["#4e79a7","#f28e2b","#e15759","#76b7b2","#59a14f","#edc948","#b07aa1","#ff9da7","#9c755f","#bab0ac"];
-
   const seAll = rows.map(r => Math.sqrt(r.vi));
   const xVals = rows.flatMap((r, i) => [r.yi - z * seAll[i], r.yi + z * seAll[i]]);
   outcomeIds.forEach((_, o) => {
@@ -1118,9 +1131,10 @@ function _drawMVForestCombined(svgEl, rows, res, alpha, { page = 0, pageSize = I
     }
   });
   const xMin = Math.min(...xVals), xMax = Math.max(...xVals);
-  const pad = Math.max((xMax - xMin) * 0.12, 0.05);
+  const pad = (xMax - xMin) * 0.12 || 0.05;
 
-  const lW = 130, pW = 280, aW = 175;
+  const pW = 280;
+  const { lW, aW } = _mvColumns(allStudyIds, [...rows.map(r => [r.yi, r.yi - z * Math.sqrt(r.vi), r.yi + z * Math.sqrt(r.vi)]), ...outcomeIds.map((_, o) => [beta[o], ci[o][0], ci[o][1]])], T);
   const rowH = 20, headerH = 24, axisH = 26;
   const groupHdrH = 22, sepH = 6, spacerH = 10;
   const ml = 6, mr = 6;
@@ -1163,20 +1177,19 @@ function _drawMVForestCombined(svgEl, rows, res, alpha, { page = 0, pageSize = I
   let gy = 0;
 
   outcomeIds.forEach((id, o) => {
-    const color = palette[o % palette.length];
+    const color = T.groupColors[o % T.groupColors.length];       // each outcome has its name above it
     const pageRows = perPageRows[o];
     const nS = pageRows.length;
     const allOutcomeRows = rows.filter(r => String(r.outcome_id) === String(id));
-    const wMax = Math.max(...allOutcomeRows.map(r => 1 / r.vi), 1);
+    const wMax = Math.max(...allOutcomeRows.map(r => 1 / r.vi));
 
     svg.append("rect")
       .attr("x", 0).attr("y", headerH + gy)
       .attr("width", totalW).attr("height", groupHdrH)
       .attr("fill", color).attr("opacity", 0.1);
-    svg.append("text")
+    _mvName(svg.append("text")
       .attr("x", ml + 5).attr("y", headerH + gy + groupHdrH - 6)
-      .attr("fill", color).attr("font-size", "10px").attr("font-weight", "700")
-      .text(escapeHTML(String(id)));
+      .attr("fill", color).attr("font-size", "10px").attr("font-weight", "700"), String(id), totalW - 20, T, true);
     gy += groupHdrH;
 
     pageRows.forEach((row, i) => {
@@ -1196,10 +1209,9 @@ function _drawMVForestCombined(svgEl, rows, res, alpha, { page = 0, pageSize = I
         .attr("x", xScale(row.yi) - bh).attr("y", y - bh)
         .attr("width", bh * 2).attr("height", bh * 2)
         .attr("fill", color);
-      svg.append("text")
+      _mvName(svg.append("text")
         .attr("x", ml + lW - 4).attr("y", headerH + y + 4)
-        .attr("text-anchor", "end").attr("fill", T.fg).attr("font-size", "10px")
-        .text(String(row.study_id));
+        .attr("text-anchor", "end").attr("fill", T.fg).attr("font-size", "10px"), String(row.study_id), lW - 4, T);
       svg.append("text")
         .attr("x", ml + lW + pW + 5).attr("y", headerH + y + 4)
         .attr("text-anchor", "start").attr("fill", T.fg).attr("font-size", "10px")
@@ -1225,7 +1237,7 @@ function _drawMVForestCombined(svgEl, rows, res, alpha, { page = 0, pageSize = I
     svg.append("text")
       .attr("x", ml + lW - 4).attr("y", headerH + dY + 4)
       .attr("text-anchor", "end").attr("fill", T.fg).attr("font-size", "10px").attr("font-weight", "600")
-      .text("Pooled (MV)");
+      .text(MV_POOLED);
     svg.append("text")
       .attr("x", ml + lW + pW + 5).attr("y", headerH + dY + 4)
       .attr("text-anchor", "start").attr("fill", T.fg).attr("font-size", "10px").attr("font-weight", "600")
@@ -1250,7 +1262,7 @@ function _drawMVForestCombined(svgEl, rows, res, alpha, { page = 0, pageSize = I
         svg.append("text")
           .attr("x", ml + lW - 4).attr("y", headerH + piY + 4)
           .attr("text-anchor", "end").attr("fill", T.pi).attr("font-size", "10px")
-          .text("Pred. interval");
+          .text(MV_PI);
         svg.append("text")
           .attr("x", ml + lW + pW + 5).attr("y", headerH + piY + 4)
           .attr("text-anchor", "start").attr("fill", T.pi).attr("font-size", "10px")
@@ -1264,7 +1276,7 @@ function _drawMVForestCombined(svgEl, rows, res, alpha, { page = 0, pageSize = I
 
   plotG.append("g")
     .attr("transform", `translate(0,${gy})`)
-    .call(d3.axisBottom(xScale).ticks(5).tickSize(3))
+    .call(d3.axisBottom(xScale).ticks(5).tickFormat(tickLabel).tickSize(3))
     .call(g => g.select(".domain").attr("stroke", T.border))
     .call(g => g.selectAll(".tick line").attr("stroke", T.border))
     .call(g => g.selectAll(".tick text")
@@ -1340,9 +1352,9 @@ export function buildMVReportHTML(res, rows = [], alpha = 0.05, { reportCSS, bui
     "Riley, R. D., Abrams, K. R., Sutton, A. J., Lambert, P. C., &amp; Thompson, J. R. (2007). Bivariate random-effects meta-analysis and the estimation of between-study correlation. <em>BMC Medical Research Methodology</em>, <em>7</em>, 3.",
     "Viechtbauer, W. (2005). Bias and efficiency of meta-analytic variance estimators in the random-effects model. <em>Journal of Educational and Behavioral Statistics</em>, <em>30</em>(3), 261–293.",
   ];
-  const refSection = `<ul class="apa-references">${
+  const refSection = `<section><h2>References</h2><ul class="apa-references">${
     mvRefList.map(r => `<li>${r}</li>`).join("")
-  }</ul>`;
+  }</ul></section>`;
 
   const wrapSec = html => html ? `<section>${html}</section>` : "";
 

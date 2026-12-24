@@ -1160,7 +1160,7 @@ export const HELP = {
     body:  "Plots each study as a point at (1/seᵢ, yᵢ/seᵢ) — precision on x, " +
            "standardised effect on y. The solid line through the origin has slope equal " +
            "to the fixed-effect pooled estimate; dashed ±2 lines mark approximate 95% " +
-           "limits under homogeneity. Studies outside the band (highlighted orange) are " +
+           "limits under homogeneity. Studies outside the band (orange; hollow in the B&W style) are " +
            "potential outliers. The right axis shows the corresponding effect-size scale " +
            "at the rightmost precision. Introduced by Galbraith (1988).",
   },
@@ -1168,21 +1168,20 @@ export const HELP = {
   "diag.qqplot": {
     title: "Normal Q-Q plot",
     body:  "Normal probability plot of internally standardised residuals " +
-           "zᵢ = (yᵢ − μ̂_RE) / √(vᵢ + τ²) from the random-effects model. " +
+           "zᵢ = (yᵢ − μ̂_RE) / √((vᵢ + τ²)(1 − hᵢ)) from the random-effects model, with hᵢ the study's share of the weights. " +
            "If the normality assumption holds, points should fall close to the " +
            "reference line (fitted through the first and third quartiles, matching " +
-           "R's qqline convention). Points highlighted in orange have |z| > 2 and " +
+           "R's qqline convention). Points with |z| > 2 (orange; hollow in the B&W style) " +
            "are potential outliers. Substantial departure from the line — especially " +
-           "heavy tails — suggests the normal random-effects assumption may be violated. " +
-           "metafor's qqnorm() divides by the standard error of each residual instead, so its points lie slightly further from zero.",
+           "heavy tails — suggests the normal random-effects assumption may be violated.",
   },
 
   "diag.labbe": {
     title: "L'Abbé plot",
     body:  "Scatter plot for binary outcomes (OR, RR, RD). Each study is plotted as a " +
            "bubble (radius ∝ √N) with the control event rate on the x-axis and the " +
-           "treatment event rate on the y-axis. The solid diagonal y = x marks the line " +
-           "of no effect. The dashed curve shows the pooled random-effects estimate — an " +
+           "treatment event rate on the y-axis. The dashed diagonal y = x marks the line " +
+           "of no effect. The solid curve shows the pooled random-effects estimate — an " +
            "OR curve, an RR line (y = RR·x), or an RD shift (y = x + RD). Deviation from " +
            "the diagonal indicates a treatment effect; curvature of the cloud away from a " +
            "straight line indicates a treatment × baseline-risk interaction. " +
@@ -1351,7 +1350,7 @@ export const HELP = {
            "covariance ratio (W_full/W_loo; > 1+1/k flags low precision contribution), " +
            "hat value (leverage, h > 2/k), " +
            "Cook's distance (D > 4/k), and Δτ² (change in heterogeneity on removal). " +
-           "The influence plot shows hat value vs. Cook's distance as a bubble chart. " +
+           "The influence plot shows hat value vs. Cook's distance as a scatter plot. " +
            "Viechtbauer & Cheung (2010).",
   },
 
@@ -1467,10 +1466,9 @@ export const HELP = {
            "BLUP, Baujat, L’Abbé, GOSH, p-curve, p-uniform, profile-likelihood, " +
            "Bayesian posteriors, Q-Q, radial, cumulative forest/funnel, influence, " +
            "and risk-of-bias plots. " +
-           "App default reads CSS variables and adapts to light/dark mode but produces " +
-           "unresolved var(--…) references in standalone SVG exports. " +
-           "Cochrane, JAMA, and Black & white are fixed-colour journal presets that produce " +
-           "self-contained SVGs suitable for Word and PDF submission. " +
+           "App default follows light/dark mode, also in SVG, PNG and TIFF files; in Word reports and " +
+           "Print / PDF the plots are always in light colours. " +
+           "Cochrane, JAMA, and Black & white are journal presets with fixed colours on white. " +
            "Risk-of-bias traffic-light colours are preserved in all presets.",
   },
 
@@ -1522,17 +1520,17 @@ export const HELP = {
     body:  "Studies sorted by effect size with 95% CIs as horizontal lines. " +
            "Useful for spotting extreme studies and checking approximate normality " +
            "of effects — a key assumption of the random-effects model. " +
-           "The vertical line is the pooled estimate, and the dashed line no effect. " +
-           "Colours show the groups, if there are any.",
+           "The solid vertical line is the pooled estimate. A dashed line marks no effect, unless the effect is that of one " +
+           "group, such as a proportion or a mean, or no effect is far from all studies. " +
+           "Colours show the groups, if there are any (line styles and markers in the B&W style).",
   },
 
   "plot.rob": {
     title: "Risk-of-bias plots",
-    body:  "Traffic light plot: study × domain grid with colour-coded ratings " +
-           "(Low / Some concerns / High / Not-reported). " +
+    body:  "Traffic light plot: study × domain grid with a colour and a sign for each rating " +
+           "(+ Low, − Some concerns, × High, ? No information; a dash where nothing was entered). " +
            "Summary bar chart: stacked horizontal bars per domain showing the " +
-           "percentage of studies at each rating level. Domains and rating " +
-           "categories are user-defined.",
+           "percentage of studies at each rating level. The domains are user-defined.",
   },
 
   // Bayesian                                                            //

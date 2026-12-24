@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
-import { $, window, until, choose, fill, addModerator, cell, upload, run, report, download, screenText, htmlText, reportPlots, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, fill, fillMV, addModerator, cell, upload, run, report, download, screenText, htmlText, reportPlots, chk, finish } from "./ui-test-env.mjs";
 
 const { bcg } = JSON.parse(readFileSync(new URL("../ui_reference.json", import.meta.url)));
 const rows = bcg.counts.map((c, i) => [`T${i + 1}`, ...c, "", ""]);
@@ -84,7 +84,7 @@ const drawn = [...document.querySelectorAll("#outputSection svg")].filter(s => s
 const unscaled = drawn.filter(s => s.getAttribute("viewBox") !== `0 0 ${s.getAttribute("width")} ${s.getAttribute("height")}`).map(s => s.id);
 chk(`all ${drawn.length} plots can shrink with the window`, drawn.length > 15 && !unscaled.length, unscaled.join(" "));
 const { PLOT_THEMES } = await import("../../plots/plotThemes.js");
-const odd = Object.values(PLOT_THEMES.default).filter(v => /var\(/.test(v) && !/^var\(--[\w-]+\)$/.test(v));
+const odd = Object.values(PLOT_THEMES.default).flat().filter(v => /var\(/.test(v) && !/^var\(--[\w-]+\)$/.test(v));
 chk("exported plots can resolve every theme colour", !odd.length, odd.join(" "));
 // Value on the analysis scale at a horizontal position, from the axis itself
 const atX = id => {
@@ -100,7 +100,7 @@ const orchard = () => {
 };
 const groupsShown = () => { const o = orchard(); return Object.values(GROUPS).every(([est, lo, hi], i) => near(o.est[i], est) && near(o.bands[i][0], lo) && near(o.bands[i][1], hi)) && o.est.length === 3 && o.bands.length === 3; };
 chk("orchard plot: each group has its own estimate and interval, and no other band", groupsShown(), JSON.stringify(orchard()));
-chk("orchard plot: imputed studies are in no group", texts("orchardPlot").includes("imputed") && !texts("orchardPlot").includes("no group"));
+chk("orchard plot: imputed studies are in no group", texts("orchardPlot").includes("imputed") && !texts("orchardPlot").some(t => /no group/i.test(t)));
 const notes = [htmlText(await report()), await download("exportReportDOCX")];
 chk("orchard plot: the note says what the bands are", notes.every(t => t.includes("Diamond and band = estimate and 95% CI of each group") && !t.includes("random-effects weight. Thick bar")));
 {
@@ -209,5 +209,15 @@ await run();
 busy = start();
 document.body.dispatchEvent(new window.KeyboardEvent("keydown", { key: "C", ctrlKey: true, shiftKey: true, bubbles: true }));
 chk("so does Ctrl+Shift+C", busy.length === 2 && busy.every(b => b.dead) && idle() && $("exportReportHTML").disabled);
+
+console.log("--- Multivariate mode: names and squares ---");
+const outcome = "Pain & function <12 months", study = "Fernandez & Vandenberghe et al. 2019", variances = [4, 9, 16, 100];
+fillMV(variances.flatMap((v, i) => [[i ? `S${i + 1}` : study, outcome, i, v], [i ? `S${i + 1}` : study, "B", -i, v]]));
+await run();
+choose("mvForestView", "combined");
+const mvSVG = $("mvForestPlotCombined"), mvTexts = [...mvSVG.querySelectorAll("text")].map(t => t.firstChild?.nodeValue);
+chk("names with & and < as they were typed", [outcome, study].every(name => mvTexts.includes(name)), mvTexts.slice(0, 5).join(" / "));
+const areas = [...mvSVG.querySelectorAll("rect")].map(r => +r.getAttribute("width")).filter(w => w > 0 && w < 40).map(w => w * w);
+chk("areas of the squares as 1/vᵢ, also when all vᵢ are above 1", areas.length === 8 && near(areas[0] / areas[1], 9 / 4) && near(areas[0] / areas[2], 16 / 4) && Math.sqrt(areas[0]) > 8, areas.map(v => v.toFixed(1)).join());
 
 finish("tests of plots and workers");

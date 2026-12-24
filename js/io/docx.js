@@ -25,9 +25,9 @@ import { adjustPvals } from "../stats/regression.js";
 import { CITATIONS, collectCitations } from "./report.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
-         regressionFittedData, locationScaleData, permutationData, regressionProblem, regressionBubbleNote,
-         rveData, threeLevelData, sensitivityData, forestNote, cumulativeNote, orchardNote,
-         pooledK, inverseVarianceNote, goshSampleLine, withNote, arrowNote,
+         regressionFittedData, locationScaleData, permutationData, regressionProblem,
+         rveData, threeLevelData, sensitivityData, figureTexts, ciMethodName,
+         pooledK, inverseVarianceNote,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge,
          mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData,
          mvTables, mvFitLine, mvStudyData } from "./sections.js";
@@ -156,6 +156,8 @@ function para(content, style) {
 
 // Convenience: paragraph with plain text.
 function paraText(text, style) { return para(run(text), style); }
+// Text between a heading and a table: stays on the page of the table
+const introText = text => `<w:p><w:pPr><w:keepNext/></w:pPr>${run(text)}</w:p>`;
 
 // Inline image paragraph. svgW/svgH are the original SVG CSS pixel dimensions
 // (1× scale, not the 2× canvas used during rasterisation). imgIdx is the
@@ -164,15 +166,19 @@ function paraText(text, style) { return para(run(text), style); }
 // PX_EMU = 9525: 1 CSS px = 1/96 inch; 1 inch = 914 400 EMU → 914400/96 = 9525.
 // MAX_CX = 5 486 400 EMU = 6 inches (standard body width for 1.25" margins on
 // US Letter). Images wider than this are scaled down proportionally.
-function inlineImage(rId, svgW, svgH, imgIdx) {
+// MAX_CY = 7.5 inches: a page with a heading, the number and the title of the figure. A higher image would be cut off.
+// keepNext: the note below stays on the same page.
+function inlineImage(rId, svgW, svgH, imgIdx, keepNext = false) {
   const MAX_CX  = 5486400; // 6 inches in EMU (body width at 1.25" margins)
+  const MAX_CY  = 6858000;
   const PX_EMU  = 9525;    // 1 CSS px at 96 dpi = 914400/96 = 9525 EMU
   let cxEmu = Math.round(svgW * PX_EMU);
   let cyEmu = Math.round(svgH * PX_EMU);
   if (cxEmu > MAX_CX) { cyEmu = Math.round(cyEmu * MAX_CX / cxEmu); cxEmu = MAX_CX; }
+  if (cyEmu > MAX_CY) { cxEmu = Math.round(cxEmu * MAX_CY / cyEmu); cyEmu = MAX_CY; }
   const NS_A   = "http://schemas.openxmlformats.org/drawingml/2006/main";
   const NS_PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture";
-  return `<w:p><w:r><w:drawing>
+  return `<w:p>${keepNext ? "<w:pPr><w:keepNext/></w:pPr>" : ""}<w:r><w:drawing>
   <wp:inline distT="0" distB="0" distL="0" distR="0">
     <wp:extent cx="${cxEmu}" cy="${cyEmu}"/>
     <wp:docPr id="${imgIdx}" name="Figure${imgIdx}"/>
@@ -337,10 +343,9 @@ function apaFigureDocx(figNum, title, imgs, note) {
     paraText(`Figure ${figNum}`, "APAFigureNum"),
     paraText(title, "APAFigureTitle"),
   ];
-  for (const img of imgs) {
-    if (!img || !img.blob) continue;
-    chunks.push(inlineImage(img.rId, img.svgW, img.svgH, img.idx));
-  }
+  const drawn = imgs.filter(img => img?.blob);
+  drawn.forEach((img, i) =>
+    chunks.push(inlineImage(img.rId, img.svgW, img.svgH, img.idx, Boolean(note) && i === drawn.length - 1)));
   if (note) {
     chunks.push(`<w:p><w:pPr><w:pStyle w:val="APANote"/></w:pPr>${italic("Note.")}${run(" " + note)}</w:p>`);
   }
@@ -362,7 +367,7 @@ function docSummary(args, ctx) {
   const d = summaryData(args);
   return [
     paraText("Summary", "Heading1"),
-    paraText(d.settings),
+    introText(d.settings),
     ...convWarnPara(d.missingR),
     ...convWarnPara(d.cluster),
     ...convWarnPara(d.convergence),
@@ -386,7 +391,7 @@ function docPCurve(args, ctx) {
   if (!d) return [];
   return [
     paraText("P-curve (Simonsohn et al., 2014)", "Heading1"),
-    paraText(`${d.kLine}  ·  Verdict: ${d.verdict}`),
+    introText(`${d.kLine}  ·  Verdict: ${d.verdict}`),
     ...apaTableDocx(ctx.nextTable(), "P-curve Test Statistics",
       d.headers, d.rows.map(r => r.map(richRuns)), d.note),
   ];
@@ -397,7 +402,7 @@ function docPUniform(args, ctx) {
   if (!d) return [];
   return [
     paraText("P-uniform (van Assen et al., 2015)", "Heading1"),
-    paraText(d.kLine),
+    introText(d.kLine),
     ...apaTableDocx(ctx.nextTable(), "P-uniform Bias-Corrected Estimates",
       d.headers, d.rows.map(r => r.map(richRuns)), d.note),
   ];
@@ -415,7 +420,7 @@ function docSelectionModel(args, ctx) {
   });
   return [
     paraText(d.title, "Heading1"),
-    paraText(d.metaLine),
+    introText(d.metaLine),
     ...convWarnPara(d.convergence),
     ...apaTableDocx(ctx.nextTable(), "Selection Model Results", d.headers, normalizedRows, d.note),
   ];
@@ -445,7 +450,7 @@ function docSensitivity(args, ctx) {
     chunks.push(...apaTableDocx(ctx.nextTable(), "Leave-one-out analysis",
       d.loo.headers, looRows, d.loo.note));
   }
-  chunks.push(...apaTableDocx(ctx.nextTable(), "τ² Estimator comparison",
+  chunks.push(...apaTableDocx(ctx.nextTable(), d.est.tableName,
     d.est.headers, estRows, d.est.note));
   return chunks;
 }
@@ -479,7 +484,7 @@ function docRegression(args, ctx) {
   if (d.problem) return [paraText("Meta-Regression", "Heading1"), ...convWarnPara(d.problem), ...(d.studyNote ? [paraText(d.studyNote)] : [])];
   const chunks = [
     paraText("Meta-Regression", "Heading1"),
-    paraText(d.metaLine + (d.metaExtra || "")),
+    introText(d.metaLine + (d.metaExtra || "")),
     ...convWarnPara(d.convergence),
     ...apaTableDocx(ctx.nextTable(), "Meta-Regression Coefficients",
       d.coef.headers, d.coef.rows.map(r => r.map(richRuns)), d.coef.note),
@@ -512,7 +517,7 @@ function docBayes(args, ctx) {
   if (!muImgs.length && !tauImgs.length) return [];
   const chunks = [
     paraText("Bayesian Meta-Analysis", "Heading1"),
-    paraText(d.priorLine),
+    introText(d.priorLine),
     ...apaTableDocx(ctx.nextTable(), d.tableName,
       d.headers, d.rows.map(r => r.map(richRuns)), d.note),
   ];
@@ -553,7 +558,7 @@ function docLocationScale(args, ctx) {
   if (d.problem) return [paraText("Location-Scale Model", "Heading1"), ...convWarnPara(d.problem)];
   const chunks = [
     paraText("Location-Scale Model", "Heading1"),
-    paraText(d.metaLine),
+    introText(d.metaLine),
     ...convWarnPara(d.convergence),
     ...convWarnPara(d.better),
     ...apaTableDocx(ctx.nextTable(), "Location Model Coefficients",
@@ -759,7 +764,7 @@ export async function buildDocx(args) {
     method, ciMethod, ciLevel, useTF, mAdjusted,
     forestOptions, cumForestOptions, caterpillarOptions, blupOptions,
     pcurve, puniform, sel, selLabel,
-    gosh, goshXAxis,
+    gosh,
     bayesResult, bayesReMean,
     sensitivityRows,
     plotTheme,
@@ -890,20 +895,18 @@ export async function buildDocx(args) {
   const ctx = { nextTable: () => ++_tblN, nextFigure: () => ++_figN, imgReg, linkMgr };
 
   // Helper: emit a named section heading + APA figure from a single image key.
-  function figSection(heading, key, apaTitle, apaNote) {
+  // text: [title, note] from figureTexts()
+  function figSection(heading, key, [apaTitle, apaNote]) {
     const imgs = getImgs(key);
     if (!imgs.length) return [];
     return [paraText(heading, "Heading1"), ...apaFigureDocx(ctx.nextFigure(), apaTitle, imgs, apaNote)];
   }
 
   const k = studies.filter(d => !d.filled).length;
-  const ciLabel = ciMethod === "KH" ? "Knapp-Hartung"
-                : ciMethod === "t"  ? "t-distribution"
-                : ciMethod === "PL" ? "Profile Likelihood"
-                : "Normal (z)";
+  const ciLabel = ciMethodName(ciMethod);
   const date = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
 
-  const ivNote = inverseVarianceNote(args);       // "" if the pooled result is by inverse variance
+  const figure = figureTexts(args);
 
   const bodyChunks = [
     // Title + metadata
@@ -914,9 +917,7 @@ export async function buildDocx(args) {
     ...docSummary(docArgs, ctx),
 
     // Forest plot
-    ...figSection("Forest Plot", "forest",
-      `Forest plot of ${profile.label}, k = ${k} studies`,
-      forestNote(args, ciLabel, widthCiLabel)),
+    ...figSection("Forest Plot", "forest", figure.forest),
 
     // Individual studies table
     ...docStudyTable(docArgs, ctx),
@@ -927,8 +928,7 @@ export async function buildDocx(args) {
       if (!imgs.length) return [];
       return [
         paraText("Profile Likelihood for τ²", "Heading1"),
-        ...apaFigureDocx(ctx.nextFigure(), "Profile likelihood curve for τ²", imgs,
-          `Shaded region = ${widthCiLabel} from likelihood-ratio inversion (LRT).`),
+        ...apaFigureDocx(ctx.nextFigure(), figure.profileLik[0], imgs, figure.profileLik[1]),
       ];
     })(),
 
@@ -941,10 +941,7 @@ export async function buildDocx(args) {
 
     // Publication bias
     ...docPubBias(docArgs, ctx),
-    ...(getImgs("funnel").length ? apaFigureDocx(ctx.nextFigure(),
-        `Funnel plot of ${profile.label} against standard error`,
-        getImgs("funnel"),
-        "Each point = one study. Asymmetry may indicate publication bias or between-study heterogeneity.") : []),
+    ...(getImgs("funnel").length ? apaFigureDocx(ctx.nextFigure(), figure.funnel[0], getImgs("funnel"), figure.funnel[1]) : []),
 
     // Sensitivity analysis
     ...docSensitivity(docArgs, ctx),
@@ -954,67 +951,45 @@ export async function buildDocx(args) {
     // Influence diagnostics
     ...docInfluence(docArgs, ctx),
 
-    ...figSection("Influence Plot", "influence",
-      `Influence diagnostics for k = ${k} studies`,
-      withNote("Each point = one study. Dashed lines = thresholds: hat value 2/k and Cook's distance 4/k.", ivNote)),
+    ...figSection("Influence Plot", "influence", figure.influence),
 
-    ...figSection("BLUPs", "blup",
-      `Best linear unbiased predictions (BLUPs) for k = ${k} studies`,
-      "Shrunken study-level estimates sorted by effect size."),
+    ...figSection("BLUPs", "blup", figure.blup),
 
-    ...figSection("Baujat Plot", "baujat",
-      "Baujat plot of contribution to Q statistic against overall influence on the pooled estimate", inverseVarianceNote(args, "")),
+    ...figSection("Baujat Plot", "baujat", figure.baujat),
 
-    ...figSection("Normal Q-Q Plot", "qqplot",
-      "Normal Q-Q plot of internally standardised residuals from the random-effects model",
-      withNote("Points near the reference line support the normality assumption. Orange points have |z| > 2.", ivNote)),
+    ...figSection("Normal Q-Q Plot", "qqplot", figure.qq),
 
-    ...figSection("Radial (Galbraith) Plot", "radial",
-      "Radial (Galbraith) plot of standardised effect against reciprocal of standard error",
-      "Points near the reference line support homogeneity. Outliers may indicate heterogeneity."),
+    ...figSection("Radial (Galbraith) Plot", "radial", figure.radial),
 
-    ...figSection("L'Abbé Plot", "labbe",
-      `L'Abbé plot of event rates for ${profile.label}`,
-      "Each point = one study. Point area proportional to the number of participants. Applicable to OR, RR, and RD only."),
+    ...figSection("L’Abbé Plot", "labbe", figure.labbe),
 
     // Cumulative analysis
-    ...figSection("Cumulative Forest Plot", "cumForest",
-      `Cumulative forest plot of ${profile.label}`,
-      cumulativeNote(cumForestOptions?.order, widthCiLabel, { m, results: cumForestOptions?.results })),
+    ...figSection("Cumulative Forest Plot", "cumForest", figure.cumForest),
 
-    ...figSection("Cumulative Funnel Plot", "cumFunnel", "Cumulative funnel plot", ""),
+    ...figSection("Cumulative Funnel Plot", "cumFunnel", figure.cumFunnel),
 
     // Alternative visualisations
-    ...figSection("Orchard Plot", "orchard",
-      `Orchard plot of ${profile.label}`,
-      orchardNote(args)),
+    ...figSection("Orchard Plot", "orchard", figure.orchard),
 
-    ...figSection("Caterpillar Plot", "caterpillar",
-      `Caterpillar plot of study-level ${profile.label}, sorted by effect size`,
-      `Error bars = ${widthCiLabel}.`),
+    ...figSection("Caterpillar Plot", "caterpillar", figure.caterpillar),
 
     // P-value analyses
     ...docPCurve(docArgs, ctx),
 
-    ...figSection("P-curve", "pcurve",
-      "P-curve of statistically significant results (p < .05)",
-      "Simonsohn et al. (2014). Only studies with p < .05 included."),
+    ...figSection("P-curve", "pcurve", figure.pcurve),
     ...docPUniform(docArgs, ctx),
 
-    ...figSection("P-uniform", "puniformPlot", "P-uniform plot (van Assen et al., 2015)", arrowNote([m.ciLow, m.ciHigh])),
+    ...figSection("P-uniform", "puniformPlot", figure.puniform),
 
     // Selection model
     ...docSelectionModel(docArgs, ctx),
 
     // GOSH plot
-    ...figSection("GOSH Plot", "gosh",
-      `Graphical Display of Study Heterogeneity (GOSH) plot, k = ${k} studies`,
-      withNote(`Each point = one non-empty subset. x-axis: ${goshXAxis === "Q" ? "Q (Cochran's Q)" : goshXAxis === "n" ? "n (subset size)" : "I² (%)"}.`
-        + (gosh && !gosh.error ? ` ${goshSampleLine(gosh)}` : ""), inverseVarianceNote(args, ""))),
+    ...figSection("GOSH Plot", "gosh", figure.gosh),
 
     // Risk of bias
-    ...figSection("Risk-of-bias Traffic Light", "robTL", "Risk-of-bias traffic-light plot", ""),
-    ...figSection("Risk-of-bias Summary",        "robSummary", "Risk-of-bias summary plot",  ""),
+    ...figSection("Risk-of-bias Traffic Light", "robTL", figure.robTraffic),
+    ...figSection("Risk-of-bias Summary",        "robSummary", figure.robSummary),
 
     // Location-scale model
     ...docLocationScale(docArgs, ctx),
@@ -1029,13 +1004,10 @@ export async function buildDocx(args) {
     ...(regressionProblem(reg) ? [] : bubbleMods).flatMap(({ key, mod }) => {
       const imgs = getImgs(key);
       if (!imgs.length) return [];
-      const title = mod
-        ? `Bubble plot of ${mod} against ${profile.label}`
-        : `Bubble plot of meta-regression moderator against ${profile.label}`;
+      const [title, note] = figure.bubble(mod);
       return [
         paraText(mod ? `Bubble Plot — ${mod}` : "Bubble Plot", "Heading1"),
-        ...apaFigureDocx(ctx.nextFigure(), title, imgs,
-          reg?.isGLMM ? regressionBubbleNote(reg) : "Line = meta-regression fit. Point area proportional to random-effects weight."),
+        ...apaFigureDocx(ctx.nextFigure(), title, imgs, note),
       ];
     }),
 
@@ -1120,7 +1092,7 @@ export async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 
 
   const bodyChunks = [
     para(bold("Multivariate Meta-Analysis Report"), "Heading1"),
-    paraText(`Generated ${new Date().toLocaleDateString()} · k = ${k} studies, P = ${P} outcomes · ${method}, Ψ = ${struct}`, "APANote"),
+    paraText(`Generated ${new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })} · k = ${k} studies, P = ${P} outcomes · ${method}, Ψ = ${struct}`, "APANote"),
     ...convWarnPara(convergenceBadge(res.convergence)),
     ...[...messages, ...engineWarnings].map(w => paraText(`⚠ ${w}`)),
     para(""),

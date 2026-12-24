@@ -6,7 +6,7 @@
 // One block per bug found on 2026-12-23. The numbers themselves are tested in run-ui-datasets.mjs.
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { $, window, choose, fill, addModerator, removeTag, run, report, screenText, htmlText, wordText, reportPlots, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, fill, fillMV, addModerator, removeTag, run, report, download, screenText, htmlText, wordText, reportPlots, chk, finish } from "./ui-test-env.mjs";
 
 const REF = JSON.parse(readFileSync(new URL("../ui_reference.json", import.meta.url)));
 const bcg = REF.bcg.counts.map((c, i) => [`T${i + 1}`, ...c, "", ""]);
@@ -200,5 +200,119 @@ for (const [id, table] of [["studyTable", "study table"], ["sensitivityPanel", "
   const shown = screenText(id);
   chk(`${table}: both names whole`, names.every(n => shown.includes(n)), shown.slice(0, 300));
 }
+
+console.log("--- Layout of the reports ---");
+const RATINGS = ["Low", "Some concerns", "High", "NI"];
+fill("OR", Array.from({ length: 42 }, (_, i) => { const [, ...r] = bcg[i % 13]; return [`T${i + 1}`, ...r.slice(0, -2), ["", "A", "B"][i % 3], ""]; }));
+$("robDomainInput").value = "Randomisation"; $("addRobDomain").click();
+[...$("robDataGrid").querySelectorAll("select")].forEach((s, i) => { s.value = RATINGS[i % 4]; s.dispatchEvent(new window.Event("change", { bubbles: true })); });
+await run();
+const big = await report(), doc = await download("exportReportDOCX");
+const page = document.createElement("div");
+page.innerHTML = big.replace(/<style[\s\S]*?<\/style>/, "");
+const css = big.slice(0, big.indexOf("</style>")), print = css.slice(css.indexOf("@media print"));
+chk("no character of a title is escaped twice", !/&amp;(lt|gt|amp|#)/.test(big) && page.textContent.includes("P-curve of statistically significant results (p"), big.match(/.{40}&amp;(lt|gt|amp|#).{20}/)?.[0]);
+chk("a figure stays with its number, title and note", [...page.querySelectorAll(".apa-figure-num")].every(p => p.parentElement.matches(".apa-figure") && p.parentElement.querySelector("svg"))
+  && /\.apa-figure--single[^{]*{ break-inside: avoid/.test(print) && /\.apa-figure-title[^{]*{ break-after: avoid/.test(print));
+chk("only the last printed page of a table has the pooled result and the note", /\.apa-table tfoot { display: table-row-group; }/.test(print));
+chk("a plot is not higher than a printed page", /\.svg-wrap svg {[^}]*max-height: \d+mm/.test(print));
+const intervals = [...page.querySelectorAll(".apa-table td")].filter(td => /^\[[^\]]*, [^\]]*\]$/.test(td.textContent));
+chk("an interval is not broken over two lines", intervals.length > 40 && intervals.every(td => td.firstElementChild?.className === "nowrap"), intervals.length);
+chk("a table with many columns has a smaller font", [...page.querySelectorAll(".apa-table")].every(t => t.classList.contains("apa-table--wide") === t.rows[0].cells.length > 8)
+  && page.querySelector(".apa-table--wide"));
+chk("no section without a result: GOSH was not computed", ![...page.querySelectorAll("h2")].some(h => /GOSH/.test(h.textContent)));
+chk("τ stays a small letter in a heading of capitals", [...page.querySelectorAll("h2")].filter(h => /τ/.test(h.textContent)).every(h => h.querySelector(".symbol")?.textContent === "τ²") && /\.symbol { text-transform: none; }/.test(css));
+const heights = [...doc.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"/g)].map(m => [+m[1] / 914400, +m[2] / 914400]);        // inches
+chk("Word: no figure is wider or higher than the page", heights.length > 10 && heights.every(([w, h]) => w <= 6.01 && h <= 7.51), heights.filter(([w, h]) => w > 6.01 || h > 7.51).join(" | "));
+const high = +$("robTrafficLight").getAttribute("height"), wide = +$("robTrafficLight").getAttribute("width");
+chk("Word: a figure made smaller keeps its proportions", high / 96 > 7.5 && heights.some(([w, h]) => Math.abs(h - 7.5) < 0.01 && Math.abs(w / h - wide / high) < 0.001), `${wide} x ${high}`);
+const blocks = doc.match(/<w:tbl>|<w:p>[\s\S]*?<\/w:p>/g), before = blocks.map((b, i) => [b, blocks[i + 1]]);
+chk("Word: the line between a heading and its table stays with them", before.filter(([b]) => /Effect type:|significant results \(p|Prior: /.test(b)).length >= 3
+  && before.filter(([b]) => /Effect type:|significant results \(p|Prior: /.test(b) && !/w:pStyle/.test(b)).every(([b]) => b.includes("<w:keepNext/>")));
+chk("Word: a figure stays with its note", before.filter(([b, next]) => b.includes("<w:drawing>") && next?.includes("APANote")).every(([b]) => b.includes("<w:keepNext/>")));
+const titles = t => [...t.matchAll(/Figure (\d+) \| ([^|]*) \|/g)].map(m => `${m[1]} ${m[2].trim()}`);
+const [inHTML, inWord] = [titles(htmlText(big)), titles(await wordText())];
+chk("the figures have the same numbers and titles in both reports", inHTML.length > 10 && inHTML.join() === inWord.join(), inHTML.filter((t, i) => t !== inWord[i]).join(" | "));
+chk("orchard plot: the note says where the studies without a group are", await both(t => t.includes("Studies without a group are shown under “No group”")));
+
+console.log("--- A dark app: Word and print are for white paper ---");
+const theme = document.documentElement.dataset.theme;
+document.documentElement.dataset.theme = "dark";
+const themes = [], make = document.createElement;                          // jsdom does not know the colours: which theme is asked for them?
+document.createElement = function (tag) {
+  const el = make.call(this, tag);
+  if (tag === "span") setTimeout(() => themes.push(el.dataset.theme), 0);
+  return el;
+};
+await wordText(); await new Promise(r => setTimeout(r, 0));
+const forWord = themes.filter(Boolean); themes.length = 0;
+let printed = "";
+const open = window.open;
+window.open = () => ({ document: { open() {}, write: h => { printed = h; }, close() {}, readyState: "loading" }, addEventListener() {} });
+$("exportReportPDF").click();
+await until("print", () => printed);
+window.open = open;
+document.createElement = make;
+const colour = (html, name) => html.match(new RegExp(`--report-${name}:\\s*([^;]+);`))?.[1];
+const darkHTML = await report();
+document.documentElement.dataset.theme = theme;
+chk("Word: the colours of the light theme", forWord.length > 0 && forWord.every(t => t === "light"), forWord.length);
+chk("print: the colours of the light report", colour(printed, "body-color") === colour(big, "body-color") && colour(darkHTML, "body-color") !== colour(big, "body-color"),
+  ["body-color"].map(n => [printed, big, darkHTML].map(h => colour(h, n))).join());
+
+console.log("--- The same titles and notes in both reports ---");
+// "Figure 3 | title | note" of every table and figure
+const captionsOfHTML = html => {
+  const div = document.createElement("div");
+  div.innerHTML = html.replace(/<style[\s\S]*?<\/style>|<svg[\s\S]*?<\/svg>/g, "");
+  return [...div.querySelectorAll(".apa-table-title, .apa-figure-num")].map(num => {
+    let el = num.nextElementSibling, note = "";
+    const title = el.textContent;
+    while (!note && (el = el.nextElementSibling) && !el.matches(".apa-table-title, .apa-figure-num, h2, h3")) note = (el.matches(".apa-figure-note") ? el : el.querySelector(".apa-note"))?.textContent ?? "";
+    return [num.textContent, title, note].map(t => t.replace(/\s+/g, " ").trim()).join(" | ");
+  }).sort();
+};
+const captionsOfWord = xml => {
+  const list = [], text = document.createElement("textarea");
+  let open = false;
+  for (const p of xml.match(/<w:p>[\s\S]*?<\/w:p>/g)) {
+    const style = p.match(/w:pStyle w:val="(\w+)"/)?.[1] ?? "";
+    text.innerHTML = [...p.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map(m => m[1]).join("");
+    const t = text.value.replace(/\s+/g, " ").trim();
+    if (/^APA(TableTitle|FigureNum)$/.test(style)) { list.push([t, "", ""]); open = true; }
+    else if (/^APA(TableSubtitle|FigureTitle)$/.test(style)) list.at(-1)[1] = t;
+    else if (style === "APANote" && open && t.startsWith("Note.")) { list.at(-1)[2] = t; open = false; }
+    else if (/^Heading/.test(style)) open = false;
+  }
+  return list.map(c => c.join(" | ")).sort();
+};
+const sameCaptions = async (name, least) => {
+  const html = captionsOfHTML(await report()), word = captionsOfWord(await download("exportReportDOCX"));
+  const only = (a, b) => a.filter(c => !b.includes(c)).slice(0, 4).join("  //  ");
+  chk(`${name}: ${html.length} tables and figures`, html.length >= least && html.join("\n") === word.join("\n"), `HTML: ${only(html, word)}\n       Word: ${only(word, html)}`);
+};
+const click = id => $(id).click();
+fill("SMD", Array.from({ length: 12 }, (_, i) => [`S${i + 1}`, 20 + 3 * i, 10 + [2.9, 0.2, 1.4, 0.4, 1.8, 0.6, 2, 3.4, 0.9, 1.1, 2.2, 0.1][i], 3, 22 + 2 * i, 10, 3, ["", "A", "B"][i % 3], String(i >> 1)]));
+addModerator("dose", [1, 4, 2, 6, 3, 9, 5, 7, 8, 2, 5, 1]); addModerator("year", [2, 7, 1, 8, 2, 8, 1, 8, 2, 8, 4, 5]);
+click("useTrimFill"); choose("permIter", "99");
+await run();
+click("goshRun"); await until("GOSH", () => !$("goshPlotBlock").hidden && $("goshPlotBlock").style.display !== "none" && $("goshPlot").childNodes.length);
+click("permRunBtn"); await until("permutation test", () => $("permResults").textContent);
+await sameCaptions("most analyses", 30);
+removeTag("modTags", "year"); addModerator("size", [1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 5], "scaleMod"); click("useTrimFill"); choose("selMode", "mle");
+await run();
+await sameCaptions("location-scale model, estimated selection weights", 28);
+removeTag("modTags", "dose"); removeTag("scaleModTags", "size"); choose("selMode", "sensitivity");
+fill("OR", bcg.map((r, i) => [r[0], ...(i ? r.slice(1, 5) : [0, 50, 0, 60]), "", ""]));
+addModerator("ablat", REF.bcg.ablat);
+for (const [method, ci, least] of [["MH", "normal", 20], ["GLMM", "t", 20], ["REML", "KH", 20], ["REML", "t", 20], ["ML", "PL", 20]]) {
+  choose("tauMethod", method); choose("ciMethod", ci);
+  await run();
+  await sameCaptions(`${method}, ${ci}`, least);
+}
+choose("tauMethod", "REML"); choose("ciMethod", "normal"); removeTag("modTags", "ablat");
+fillMV([1, 2, 3, 4, 5].flatMap(s => [[`S${s}`, "Pain", s / 10, 0.02 * s], [`S${s}`, "Function", s / 7, 0.03]]));
+await run();
+await sameCaptions("Multivariate", 4);
 
 finish("tests of what the reports say");

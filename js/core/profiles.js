@@ -14,6 +14,10 @@
 //                     Controls the "SE (transformed)" column label in the table.
 //   isLog             true when the back-transform is Math.exp.
 //                     Causes plots to append a "(log scale)" axis annotation.
+//   noReference       true for an effect of one group (a proportion, a rate, a mean, alpha), which has no value of "no effect":
+//                     plots draw no reference line for it, and their axes fit the studies.
+//   axisRange         [lowest, highest] value that the measure can have, on the analysis scale, if it has such limits. For the axes of plots only:
+//                     an interval that goes beyond is cut off there, with an arrow (cutDomain() in plotHelpers.js).
 //   analysisScaleLabel  String label for the analysis scale (e.g. "Fisher z scale",
 //                     "logit scale"). When present, the results panel appends a
 //                     secondary "<label>: raw_value | SE | CI" line alongside the
@@ -649,6 +653,7 @@ const _profileSpecs = {
   "RD": {
     label:  "Risk Difference (RD)",
     group:  "Binary outcomes",
+    axisRange: [-1, 1],
     inputs: ["a", "b", "c", "d"],
     compute(s) {
       const { a, b, c, d } = continuityCorrect(s);   // as metafor; otherwise vi can be 0
@@ -695,6 +700,7 @@ const _profileSpecs = {
   "AS": {
     label:  "Arcsine-transformed Risk Difference (AS)",
     group:  "Binary outcomes",
+    axisRange: [-Math.PI / 2, Math.PI / 2],
     inputs: ["a", "b", "c", "d"],
     compute(s) {
       const { a, b, c, d } = s;
@@ -738,6 +744,7 @@ const _profileSpecs = {
   "YUQ": {
     label:  "Yule's Q (YUQ)",
     group:  "Binary outcomes",
+    axisRange: [-1, 1],
     inputs: ["a", "b", "c", "d"],
     compute(s) {
       const { a, b, c, d } = continuityCorrect(s);
@@ -792,6 +799,7 @@ const _profileSpecs = {
   "YUY": {
     label:  "Yule's Y (YUY)",
     group:  "Binary outcomes",
+    axisRange: [-1, 1],
     inputs: ["a", "b", "c", "d"],
     compute(s) {
       const { a, b, c, d } = continuityCorrect(s);
@@ -843,6 +851,7 @@ const _profileSpecs = {
   "COR": {
     label:  "Correlation (raw r; COR)",
     group:  "Correlations",
+    axisRange: [-1, 1],
     inputs: ["r", "n"],
     compute(s) {
       const { r, n } = s;
@@ -889,6 +898,7 @@ const _profileSpecs = {
   "UCOR": {
     label:  "Bias-corrected Correlation (UCOR)",
     group:  "Correlations",
+    axisRange: [-1, 1],
     inputs: ["r", "n"],
     compute(s) {
       const { r, n } = s;
@@ -973,6 +983,7 @@ const _profileSpecs = {
   "PCOR": {
     label:  "Partial Correlation (raw r; PCOR)",
     group:  "Correlations",
+    axisRange: [-1, 1],
     inputs: ["r", "n", "p"],
     compute(s) {
       const { r, n } = s;
@@ -1073,6 +1084,7 @@ const _profileSpecs = {
   "RPB": {
     label:  "Point-Biserial Correlation (r_pb; RPB)",
     group:  "Correlations",
+    axisRange: [-1, 1],
     inputs: ["r", "n"],
     compute(s) {
       const { r, n } = s;
@@ -1128,6 +1140,7 @@ const _profileSpecs = {
   "RBIS": {
     label:  "Biserial Correlation (r_bis; RBIS)",
     group:  "Correlations",
+    axisRange: [-1, 1],
     inputs: ["r", "n", "p"],
     compute(s) {
       const { r, n } = s;
@@ -1196,6 +1209,7 @@ const _profileSpecs = {
   "R2": {
     label:  "R-squared (raw R²; R2)",
     group:  "Correlations",
+    axisRange: [0, 1],
     inputs: ["r2", "n"],
     compute(s) {
       const { r2, n } = s;
@@ -1244,6 +1258,7 @@ const _profileSpecs = {
   "ZR2": {
     label:  "R-squared (Fisher's z of √R²; ZR2)",
     group:  "Correlations",
+    axisRange: [0, Infinity],
     isTransformedScale: true,
     analysisScaleLabel: "Fisher z scale",
     inputs: ["r2", "n"],
@@ -1291,6 +1306,7 @@ const _profileSpecs = {
   "PHI": {
     label:  "Phi Coefficient (PHI)",
     group:  "Correlations",
+    axisRange: [-1, 1],
     inputs: ["a", "b", "c", "d"],
     compute(s) {
       const { a, b, c, d } = s;
@@ -1341,6 +1357,7 @@ const _profileSpecs = {
   "RTET": {
     label:  "Tetrachoric Correlation (RTET)",
     group:  "Correlations",
+    axisRange: [-1, 1],
     inputs: ["a", "b", "c", "d"],
     compute(s) {
       const { rho, var: v } = tetrachoricFromCounts(s.a, s.b, s.c, s.d);
@@ -1398,6 +1415,8 @@ const _profileSpecs = {
   "PR": {
     label:  "Proportion (raw; PR)",
     group:  "Proportions",
+    axisRange: [0, 1],
+    noReference: true,
     inputs: ["x", "n"],
     compute(s) {
       let { x, n } = s;
@@ -1425,6 +1444,8 @@ const _profileSpecs = {
   "PLN": {
     label:  "Proportion (log; PLN)",
     group:  "Proportions",
+    axisRange: [-Infinity, 0],
+    noReference: true,
     isTransformedScale: true,
     isLog: true,
     inputs: ["x", "n"],
@@ -1454,6 +1475,7 @@ const _profileSpecs = {
   "PLO": {
     label:  "Proportion (logit; PLO)",
     group:  "Proportions",
+    noReference: true,
     isTransformedScale: true,
     analysisScaleLabel: "logit scale",
     inputs: ["x", "n"],
@@ -1483,6 +1505,8 @@ const _profileSpecs = {
   "PAS": {
     label:  "Proportion (arcsine; PAS)",
     group:  "Proportions",
+    axisRange: [0, Math.PI / 2],
+    noReference: true,
     isTransformedScale: true,
     analysisScaleLabel: "arcsine scale",
     inputs: ["x", "n"],
@@ -1511,6 +1535,8 @@ const _profileSpecs = {
   "PFT": {
     label:  "Proportion (Freeman-Tukey; PFT)",
     group:  "Proportions",
+    axisRange: [0, Math.PI / 2],
+    noReference: true,
     isTransformedScale: true,
     analysisScaleLabel: "double-arcsine scale",
     inputs: ["x", "n"],
@@ -1746,6 +1772,7 @@ const _profileSpecs = {
   "IR": {
     label:  "Incidence Rate (log; IR)",
     group:  "Time-to-event / Rates",
+    noReference: true,
     isTransformedScale: true,
     isLog: true,
     inputs: ["x", "t"],
@@ -1848,6 +1875,7 @@ const _profileSpecs = {
   "MN": {
     label:  "Mean (raw; MN)",
     group:  "Continuous (single group)",
+    noReference: true,
     inputs: ["m", "sd", "n"],
     compute(s) {
       const vi = clampVi(s.sd ** 2 / s.n);
@@ -1890,6 +1918,7 @@ const _profileSpecs = {
   "MNLN": {
     label:  "Mean (log; MNLN)",
     group:  "Continuous (single group)",
+    noReference: true,
     isTransformedScale: true,
     isLog: true,
     inputs: ["m", "sd", "n"],
@@ -2007,6 +2036,8 @@ const _profileSpecs = {
   "ARAW": {
     label: "Cronbach's α (raw; ARAW)",
     group: "Reliability",
+    axisRange: [-Infinity, 1],
+    noReference: true,
     inputs: ["alpha", "k", "n"],
     compute(s) {
       const { alpha, k, n } = s;
@@ -2054,6 +2085,7 @@ const _profileSpecs = {
   "ABT": {
     label: "Cronbach's α (log transform; ABT)",
     group: "Reliability",
+    noReference: true,
     isTransformedScale: true,
     analysisScaleLabel: "−log(1−α) scale",
     inputs: ["alpha", "k", "n"],
@@ -2103,6 +2135,8 @@ const _profileSpecs = {
   "AHW": {
     label: "Cronbach's α (cube-root transform; AHW)",
     group: "Reliability",
+    axisRange: [-Infinity, 1],
+    noReference: true,
     isTransformedScale: true,
     analysisScaleLabel: "cube-root scale",
     inputs: ["alpha", "k", "n"],

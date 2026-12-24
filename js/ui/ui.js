@@ -130,7 +130,7 @@ import {
   renderMVModTags, rebuildMVTableHeaders, addMVRow,
   buildMVReportHTML, mvForestSVGs, mvDownloadHTML, mvOpenPrintPreview, clearMV, updateMVValidationWarnings,
 } from "./ui-mv.js";
-import { exportSVG, exportPNG, exportTIFF } from "../io/export.js";
+import { exportSVG, exportPNG, exportTIFF, withLightColours } from "../io/export.js";
 import { PLOT_THEMES } from "../plots/plotThemes.js";
 import { HELP_LABELS } from "./help-labels.js";
 // report.js (81 KB) and docx.js (51 KB) are loaded on first export click.
@@ -1441,24 +1441,26 @@ function standardReportArgs() {
   };
 }
 
-async function buildReportAndResync() {
+// forPrint: in light colours, also when the app is dark
+async function buildReportAndResync({ forPrint = false } = {}) {
   if (!appState.reportArgs) return null;
   flushDeferredDraws();
+  const build = forPrint ? withLightColours : fn => fn();
 
   if (appState.reportArgs.mv) {
     const { reportCSS, buildTableAPA, buildFigureAPA } = await getReport();
-    const html = buildMVReportHTML(
+    const html = build(() => buildMVReportHTML(
       appState.reportArgs.mvRes,
       appState.reportArgs.mvRows ?? [],
       appState.reportArgs.mvAlpha ?? 0.05,
       { reportCSS, buildTableAPA, buildFigureAPA, rho: appState.reportArgs.mvRho, messages: appState.reportArgs.mvMessages },
-    );
+    ));
     return { html, downloadHTML: mvDownloadHTML, openPrintPreview: mvOpenPrintPreview };
   }
 
   const { buildReport, downloadHTML, openPrintPreview } = await getReport();
 
-  const html = buildReport(standardReportArgs());
+  const html = build(() => buildReport(standardReportArgs()));
   // Re-render the live forest at the current page and re-sync nav buttons.
   if (forestPlot.args) {
     const { totalPages } = drawForest(
@@ -1488,7 +1490,7 @@ document.getElementById("exportReportHTML").addEventListener("click", async e =>
 document.getElementById("exportReportPDF").addEventListener("click", async e => {
   const btn  = e.currentTarget;
   try {
-    const result = await buildReportAndResync();
+    const result = await buildReportAndResync({ forPrint: true });
     if (result) result.openPrintPreview(result.html);
   } catch (err) {
     console.error("Export PDF failed:", err);
@@ -1507,7 +1509,7 @@ document.getElementById("exportReportDOCX").addEventListener("click", async () =
     const { buildDocx, buildMVDocx } = await getDocx();
     let blob;
     if (appState.reportArgs.mv) {
-      blob = await buildMVDocx({
+      blob = await withLightColours(() => buildMVDocx({
         res:         appState.reportArgs.mvRes,
         rows:        appState.reportArgs.mvRows ?? [],
         alpha:       appState.reportArgs.mvAlpha ?? 0.05,
@@ -1515,9 +1517,9 @@ document.getElementById("exportReportDOCX").addEventListener("click", async () =
         forestSVGs:  mvForestSVGs(),
         rho:         appState.reportArgs.mvRho,
         messages:    appState.reportArgs.mvMessages,
-      });
+      }));
     } else {
-      blob = await buildDocx({ ...standardReportArgs(), exportScale: appState.exportScale });
+      blob = await withLightColours(() => buildDocx({ ...standardReportArgs(), exportScale: appState.exportScale }));
     }
     downloadBlob(blob, "meta-analysis-report.docx",
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
@@ -2531,7 +2533,7 @@ document.getElementById("plotTheme").addEventListener("change", e => {
 // Draws the bubble plots of bubblePlotState again, or removes them if there is no result
 function _drawBubblePlots() {
   const container = document.getElementById("bubblePlots");
-  const { bubbleResult, moderators: mods, usePartialBubble } = bubblePlotState;
+  const { bubbleResult, moderators: mods, usePartialBubble, profile } = bubblePlotState;
   container.innerHTML = "";
   if (!bubbleResult) return;
   mods.forEach((mod, i) => {
@@ -2539,7 +2541,7 @@ function _drawBubblePlots() {
     const wrap = document.createElement("div");
     wrap.dataset.moderator = mod.name;
     container.appendChild(wrap);
-    (usePartialBubble ? drawPartialResidualBubble : drawBubble)(bubbleResult.studiesUsed, bubbleResult, mod, wrap, { theme: appState.plotTheme });
+    (usePartialBubble ? drawPartialResidualBubble : drawBubble)(bubbleResult.studiesUsed, bubbleResult, mod, wrap, { profile, theme: appState.plotTheme });
     const bubbleSvg = wrap.querySelector("svg");
     if (bubbleSvg) {
       const svgId = `bubblePlot_${i}`;
@@ -2550,7 +2552,10 @@ function _drawBubblePlots() {
         `<button class="export-btn" data-target="${svgId}" data-format="svg">SVG</button>` +
         `<button class="export-btn" data-target="${svgId}" data-format="png">PNG</button>` +
         `<button class="export-btn" data-target="${svgId}" data-format="tiff">TIFF</button>`;
-      wrap.insertBefore(exportDiv, bubbleSvg);
+      const box = document.createElement("div");
+      box.className = "plot-scroll";
+      wrap.append(exportDiv, box);
+      box.append(bubbleSvg);
     }
     const text = regressionBubbleNote(bubbleResult) || (usePartialBubble ? "Partial residual plot — other predictors held at zero (residuals)." : "");
     if (text) {
@@ -3541,6 +3546,7 @@ function _renderForestAndBubbles(ctx) {
   bubblePlotState.bubbleResult     = _withNumbers(bubbleResult);
   bubblePlotState.moderators       = moderators.filter(mod => mod.type === "continuous");
   bubblePlotState.usePartialBubble = moderators.length > 1;
+  bubblePlotState.profile          = profile;
   _drawBubblePlots();
 
   // ── Forest plot ───────────────────────────────────────────────────────────────

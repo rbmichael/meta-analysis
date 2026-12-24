@@ -27,15 +27,21 @@
 //   accentREAnnot   RE annotation text in the right column (effect + CI).
 //   accentGlow      Semi-transparent accent fill for CI bands, Bayesian HDI
 //                   shading, profile-likelihood fill areas.
+//   accentText      The accent for text: darker (or lighter on a dark page), so that
+//                   it can be read.
 //   accentLight     Lighter accent for secondary lines (cumulative-funnel cursor,
 //                   FE line in cumulative forest).
+//
+//   groupColors     Colours of the subgroups, in dataset order.
 //
 //   pi              Prediction interval line, end-caps, and label text.
 //
 //   bgSurface       Neutral background for axis tick backgrounds, legend panels,
 //                   point-stroke overlay when creating contrast.
+//   halo            Outline of the pooled diamond in the orchard plot: the colour of the page.
 //   bgSurfaceHover  Study dot fill in scatter plots (funnel, influence, bubble,
 //                   GOSH, Baujat, L'Abbé, Q-Q, radial, caterpillar, BLUP).
+//   bubbleOpacity   Opacity of the fill in bubble plots: a large bubble must not hide a small one.
 //
 //   border          Header rule; vertical column separators; axis rules;
 //                   structural grid lines and reference-line dashes.
@@ -59,7 +65,8 @@
 //   ciStrokeWidth      Stroke width (px) for individual study CI lines.
 //   headerRuleWidth    Stroke width (px) for the horizontal header rule.
 //   nullLineDash       stroke-dasharray string for the vertical null reference line.
-//   axisFontSize       Font size string for axis tick labels (null = D3 default).
+//   axisFontSize       Font size of the tick labels of the forest plot. Never null: the page
+//                      and an exported file would then have different sizes.
 //   axisLineWidth      Stroke width (px) for axis domain line + tick marks.
 //   diamondStrokeWidth Stroke width (px) for pooled-estimate diamond polygons.
 //   piStrokeWidth      Stroke width (px) for the prediction interval line + end-caps.
@@ -88,6 +95,17 @@ export const ROB_COLORS = {
   "NI":            "#9e9e9e",
 };
 
+// Outline of each: the colours themselves stand out too little from a white page
+export const ROB_BORDERS = {
+  "Low":           "#2e7d32",
+  "Some concerns": "#b26a00",
+  "High":          "#b71c1c",
+  "NI":            "#616161",
+};
+
+// Subgroups on a white page. The first is that of the app's accent; each has a contrast of at least 4.5 to white
+const GROUP_COLORS = ["#4550b8", "#b35c00", "#1a7a50", "#a8326e", "#0e7490", "#8a6000", "#b03030", "#7a4fa0"];
+
 export const PLOT_THEMES = {
 
   // ---------------------------------------------------------------------------
@@ -109,11 +127,15 @@ export const PLOT_THEMES = {
     accentREAnnot:   "var(--color-warning)",
     accentGlow:      "var(--accent-glow)",
     accentLight:     "var(--accent-light)",
+    accentText:      "var(--accent-light)",
+    groupColors:     [1, 2, 3, 4, 5, 6, 7, 8].map(i => `var(--plot-group-${i})`),
 
     pi:              "var(--accent-light)",
 
     bgSurface:       "var(--bg-surface)",
-    bgSurfaceHover:  "var(--bg-surface-hover)",
+    bgSurfaceHover:  "var(--plot-dot)",
+    bubbleOpacity:   1,
+    halo:            "var(--bg-elevated)",
 
     border:          "var(--plot-border)",
     borderGrid:      "var(--plot-border-grid)",
@@ -133,7 +155,7 @@ export const PLOT_THEMES = {
     ciStrokeWidth:      1.5,
     headerRuleWidth:    1,
     nullLineDash:       "4",
-    axisFontSize:       null,
+    axisFontSize:       "11px",
     axisLineWidth:      1,
     diamondStrokeWidth: 1.5,
     piStrokeWidth:      2,
@@ -163,11 +185,15 @@ export const PLOT_THEMES = {
     accentREAnnot:   "#1a1a1a",   // RE annotation: same as primary text
     accentGlow:      "rgba(26,26,26,0.08)",  // faint dark tint for CI bands
     accentLight:     "#767676",   // lighter accent = same grey as FE/PI
+    accentText:      "#1a1a1a",
+    groupColors:     GROUP_COLORS,
 
     pi:              "#767676",   // PI bracket: same grey as FE
 
     bgSurface:       "#f8f8f8",   // barely-off-white neutral surface
     bgSurfaceHover:  "#cccccc",   // medium grey for scatter dots (visible on white SVG bg)
+    bubbleOpacity:   0.6,
+    halo:            "#ffffff",
 
     border:          "#cccccc",   // Thin light-grey rules (header, separators, axes)
     borderGrid:      "#e8e8e8",   // quieter background grid lines
@@ -187,7 +213,7 @@ export const PLOT_THEMES = {
     ciStrokeWidth:      1.5,
     headerRuleWidth:    1,
     nullLineDash:       "4",
-    axisFontSize:       null,
+    axisFontSize:       "11px",
     axisLineWidth:      1,
     diamondStrokeWidth: 1.5,
     piStrokeWidth:      2,
@@ -213,15 +239,19 @@ export const PLOT_THEMES = {
     fgSubtle:        "#2d2d2d",
 
     accent:          "#1a1a1a",   // RE diamond and boxes: near-black
-    accentFE:        "#888888",   // FE diamond: medium grey
+    accentFE:        "#737373",   // FE diamond: medium grey
     accentREAnnot:   "#1a1a1a",
     accentGlow:      "rgba(26,26,26,0.08)",  // faint dark tint for CI bands
-    accentLight:     "#888888",   // lighter accent = same grey as FE
+    accentLight:     "#737373",   // lighter accent = same grey as FE
+    accentText:      "#1a1a1a",
+    groupColors:     GROUP_COLORS,
 
     pi:              "#666666",
 
     bgSurface:       "#f8f8f8",
     bgSurfaceHover:  "#c8c8c8",   // medium grey for scatter dots (visible on white SVG bg)
+    bubbleOpacity:   0.6,
+    halo:            "#ffffff",
 
     border:          "#bbbbbb",   // Axis rules — slightly darker than original for legibility
     borderGrid:      "#ebebeb",   // quieter background grid lines
@@ -241,7 +271,7 @@ export const PLOT_THEMES = {
     ciStrokeWidth:      1.5,
     headerRuleWidth:    1,
     nullLineDash:       "4",
-    axisFontSize:       null,
+    axisFontSize:       "11px",
     axisLineWidth:      1,
     diamondStrokeWidth: 1.5,
     piStrokeWidth:      2,
@@ -280,11 +310,15 @@ export const PLOT_THEMES = {
     accentREAnnot:   "#000000",
     accentGlow:      "rgba(0,0,0,0.07)",    // extremely faint tint for CI bands
     accentLight:     "#333333",   // dark grey for secondary lines
+    accentText:      "#000000",
+    groupColors:     ["#000000"], // markers instead of colours (useBwShapes)
 
     pi:              "#000000",
 
     bgSurface:       "#f0f0f0",
     bgSurfaceHover:  "#d8d8d8",   // medium grey for scatter dots
+    bubbleOpacity:   0.6,
+    halo:            "#ffffff",
 
     border:          "#333333",   // Dark grey keeps rules visible without heavy ink
     borderGrid:      "#cccccc",
@@ -300,7 +334,7 @@ export const PLOT_THEMES = {
     ciStrokeWidth:      1,
     headerRuleWidth:    1,
     nullLineDash:       "4",
-    axisFontSize:       null,
+    axisFontSize:       "11px",
     axisLineWidth:      1,
     diamondStrokeWidth: 1,        // thinner for print legibility (matches ciStrokeWidth)
     piStrokeWidth:      1.5,

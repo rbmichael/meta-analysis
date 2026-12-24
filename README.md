@@ -145,7 +145,7 @@ Studies can be assigned to named groups via the Group column. Pooled estimates a
 
 ### Risk of bias
 
-A built-in RoB assessment panel accepts user-defined domains and Low / Some concerns / High / Not reported ratings per study. Results are visualised as a traffic light plot (per-study) and a summary bar chart (per-domain).
+A built-in RoB assessment panel accepts user-defined domains and Low / Some concerns / High / No information ratings per study. Results are visualised as a traffic light plot (per-study) and a summary bar chart (per-domain).
 
 ### Bayesian meta-analysis
 
@@ -158,13 +158,13 @@ Conjugate normal-normal random-effects model fit by numerical integration over �
 
 ## Plots
 
-All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in the display scale (e.g. OR, RR). A single **Plot style** dropdown applies a visual preset (App default, Cochrane, JAMA, Black & white) to every plot simultaneously; journal presets produce self-contained SVGs with resolved colours suitable for Word and PDF submission.
+All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in the display scale (e.g. OR, RR). A single **Plot style** dropdown applies a visual preset (App default, Cochrane, JAMA, Black & white) to every plot simultaneously; journal presets have fixed colours on white; App default follows light or dark mode, except in Word reports and Print / PDF, which are always light.
 
 | Plot | Description |
 |---|---|
 | Forest plot | Study CIs + pooled diamond(s). Toggle FE only, RE only, or both. Paginated for large datasets. |
 | Funnel plot | Effect vs. SE with Egger regression line. Toggle between standard and contour-enhanced modes. |
-| Influence plot | Per-study leverage and Cook's distance visualised as a bubble chart. |
+| Influence plot | Per-study leverage and Cook's distance in a scatter plot. |
 | BLUPs | Dual caterpillar: observed yi (gray) vs. shrunken BLUP (accent) per study. Shrinkage lines, hover tooltips. Only when τ² > 0. |
 | Baujat plot | Scatter of heterogeneity contribution vs. overall influence; quadrant guides at the mean. |
 | Normal Q-Q plot | Normal probability plot of standardised residuals from the RE model. Reference line through Q1/Q3. Orange = potential outliers (|z| > 2). |

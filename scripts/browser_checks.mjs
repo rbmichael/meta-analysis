@@ -497,8 +497,99 @@ async function checkOfflineBuild(t) {
   } finally { remove(); }
 }
 
+// check "plots": every plot for data of many kinds (js/tests/plot-sheet.js), in each plot style: is a text cut off or over another, are the ticks different
+// and the points inside the axes and where the data are?
+async function checkPlotSheet(t) {
+  await Promise.all(["default", "cochrane", "jama", "bw"].map(async theme => {
+    const page = await Page.open(t.browser, t.url, { width: 1600, height: 1000 });
+    try {
+      const { plots, problems } = await page.evaluate(async theme => {
+        const sheet = await import("/js/tests/plot-sheet.js");
+        const failed = sheet.drawSheet(Object.keys(sheet.DATA), [theme]);
+        return { plots: document.querySelectorAll("#plotSheet svg").length, problems: [...failed, ...sheet.auditSheet()] };
+      }, theme);
+      if (plots < 250) await t.fail("plots", `${theme}: only ${plots} plots were drawn`, page);
+      for (const problem of problems.slice(0, 10)) await t.fail("plots", problem, page);
+      if (problems.length > 10) await t.fail("plots", `${theme}: and ${problems.length - 10} more`);
+    } catch (e) { await t.fail("plots", `${theme}: ${e.message}`, page); }
+    await page.close();
+  }));
+}
+
+// check "paper": Word reports and prints are for white paper. With the "App default" plot style they must be the same from a dark app as from a
+// light one, colour by colour: every plot of the sheet, the printed report, and the pictures in the Word file
+async function checkPaper(t) {
+  const files = await Promise.all(["light", "dark"].map(async scheme => {
+    const page = await Page.open(t.browser, t.url, { scheme, width: 1600, height: 1000 }), out = {};
+    try {
+      const reports = async () => page.evaluate(async () => {
+        const until = async test => { for (let i = 0; i < 400 && !test(); i++) await new Promise(r => setTimeout(r, 50)); };
+        let html = "", word = null;
+        window.open = () => ({ document: { open() {}, write: h => { html = h; }, close() {}, readyState: "loading" }, addEventListener() {} });
+        URL.createObjectURL = blob => { word = blob; return "#"; };
+        HTMLAnchorElement.prototype.click = () => {};
+        document.getElementById("exportReportPDF").click();
+        await until(() => html);
+        document.getElementById("exportReportDOCX").click();
+        await until(() => word);
+        const zip = await window.JSZip.loadAsync(word), pictures = zip.file(/^word\/media\//).sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));
+        const list = [["the style sheet", html.slice(0, html.indexOf("</style>"))]];
+        for (const [i, svg] of (html.match(/<svg[\s\S]*?<\/svg>/g) ?? []).entries()) list.push([`printed plot ${i + 1}`, svg]);
+        for (const file of pictures) {          // the mean colours of 32 × 32 fields: two drawings of a page can differ by 1 in a pixel
+          const bitmap = await createImageBitmap(await file.async("blob")), { width: w, height: h } = bitmap, canvas = new OffscreenCanvas(w, h).getContext("2d");
+          canvas.drawImage(bitmap, 0, 0);
+          const { data } = canvas.getImageData(0, 0, w, h), sum = new Float64Array(32 * 32 * 3), n = new Float64Array(32 * 32);
+          for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+            const field = Math.floor(32 * y / h) * 32 + Math.floor(32 * x / w), at = 4 * (y * w + x);
+            n[field]++;
+            for (let c = 0; c < 3; c++) sum[3 * field + c] += data[at + c];
+          }
+          list.push([file.name, [...sum].map((v, i) => Math.round(v / n[Math.floor(i / 3)]))]);
+        }
+        return list;
+      });
+      out.sheet = await page.evaluate(async () => {
+        const sheet = await import("/js/tests/plot-sheet.js");
+        sheet.drawSheet(["groups", "imputed", "infinite"], ["default"]);
+        const svgs = sheet.paperSheet();
+        document.getElementById("plotSheet").remove();
+        return svgs;
+      });
+      await fillEverything(page);
+      await page.run();
+      await page.openSections();
+      await computeGosh(page);
+      await page.clickOn('.funnel-mode-btn[data-mode="contour"]');
+      out.standard = await reports();
+      await fillMultivariate(page);
+      await page.run();
+      out.multivariate = await reports();
+    } catch (e) { await t.fail("paper", `${scheme}: ${e.message}`, page); }
+    await page.close();
+    return out;
+  }));
+  const [light, dark] = files;
+  for (const [part, least] of [["sheet", 60], ["standard", 30], ["multivariate", 3]]) {
+    if (!light[part] || !dark[part]) continue;
+    if (light[part].length < least || light[part].length !== dark[part].length) await t.fail("paper", `${part}: ${light[part].length} and ${dark[part].length} plots`);
+    for (const [i, [name, drawing]] of light[part].entries()) {
+      const other = dark[part][i]?.[1] ?? "", text = typeof drawing === "string";
+      if (text ? other === drawing : drawing.every((v, j) => Math.abs(v - other[j]) <= 1)) continue;
+      const at = text ? [...drawing].findIndex((c, j) => c !== other[j]) : 0;
+      await t.fail("paper", `${part}, ${name}: not the same from a dark app${text ? `: ${other.slice(Math.max(0, at - 60), at + 40)}` : ""}`);
+    }
+  }
+}
+
 // check "page-scroll": no page scrolls sideways (tables and plots may scroll inside their own boxes), and the plots that are scaled
-// down for this keep their text inside
+// down for this keep their text inside.
+// On a narrow screen a plot scrolls in its box: made as narrow as the screen, its text could not be read
+async function checkPlotSize(t, page, label, check) {
+  const small = await page.evaluate(() => [...document.querySelectorAll("svg[width]")].filter(svg => svg.checkVisibility() && svg.getAttribute("width") > 300)
+    .map(svg => [svg.id || svg.parentElement.closest("[id]")?.id, svg.getBoundingClientRect().width / svg.getAttribute("width")]).filter(([, part]) => part < 0.79));
+  for (const [plot, part] of small) await t.fail(check, `${label}: ${plot} is drawn at ${Math.round(100 * part)}% of its size`, page);
+}
+
 async function checkNoSidewaysScroll(t) {
   const look = async (page, width, label) => {
     const problem = await page.evaluate(width => {
@@ -527,6 +618,7 @@ async function checkNoSidewaysScroll(t) {
       await page.openSections();
       await look(page, width, "results");
       await checkSvgText(t, page, `${width} px, results`, "page-scroll");
+      await checkPlotSize(t, page, `${width} px, results`, "page-scroll");
       for (const [button, label] of [["#toggleGuide", "guide"], ["#toggleAbout", "about"]]) {
         await page.clickOn(button);
         if (label === "guide") await page.waitFor("the guide", () => document.querySelector("#guidePanel .guide-content").textContent.trim().length > 100);
@@ -549,6 +641,7 @@ async function checkNoSidewaysScroll(t) {
       await page.openSections();
       await look(page, width, "multivariate results");
       await checkSvgText(t, page, `${width} px, multivariate results`, "page-scroll");
+      await checkPlotSize(t, page, `${width} px, multivariate results`, "page-scroll");
     } catch (e) { await t.fail("page-scroll", `${width} px: ${e.message}`, page); }
     await checkNoErrors(t, page, `${width} px, console`, "page-scroll");
     await page.close();
@@ -1909,6 +2002,9 @@ const PARTS = [
   { name: "workers", checks: ["gosh-worker", "permutation-worker"], run: async t => {
     if (t.wants("gosh-worker")) await checkGoshWorker(t);
     if (t.wants("permutation-worker")) await checkPermutationWorker(t);
+  } },
+  { name: "plots", checks: ["plots", "paper"], run: async t => {
+    await Promise.all([["plots", checkPlotSheet], ["paper", checkPaper]].filter(([check]) => t.wants(check)).map(([check, run]) => run(t).catch(e => t.fail(check, e.message))));
   } },
   { name: "offline", checks: ["offline-build"], run: checkOfflineBuild },
   { name: "settings", checks: ["typed-settings"], run: checkTypedSettings },

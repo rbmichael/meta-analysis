@@ -37,12 +37,12 @@ import { downloadBlob } from "./io.js";
 import { Z_95 } from "../core/constants.js";
 import { normalQuantile } from "../core/utils.js";
 import { adjustPvals } from "../stats/regression.js";
-import { serializeSVG, liveSVG, collectPagedSVGs } from "./export.js";
+import { serializeSVG, liveSVG, collectPagedSVGs, hasLightColours } from "./export.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
-         regressionFittedData, locationScaleData, permutationData, regressionProblem, regressionBubbleNote,
-         rveData, threeLevelData, sensitivityData, forestNote, cumulativeNote, orchardNote,
-         poolingLabel, pooledK, inverseVarianceNote, orwinNotCalculated, goshSampleLine, withNote, arrowNote,
+         regressionFittedData, locationScaleData, permutationData, regressionProblem,
+         rveData, threeLevelData, sensitivityData, figureTexts, ciMethodName,
+         poolingLabel, pooledK, inverseVarianceNote, orwinNotCalculated, goshSampleLine,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge } from "./sections.js";
 
 // serializeSVG, liveSVG and collectPagedSVGs are imported from export.js.
@@ -86,16 +86,23 @@ function buildTable(headers, rows, { extraClass = "", style = "", tfoot = "" } =
 //   headers   string[] — header cell text (HTML-safe)
 //   rows      string[] — pre-built <tr>…</tr> strings (same format as buildTable)
 //   note      string   — content after "Note." in tfoot; omit or pass "" to skip
+// An interval or a p-value is not broken over two lines. The text stays the same.
+const keepTogether = rows => rows.replace(/\[[^\][<>]*, [^\][<>]*\]|(?<=<td>)[=<>] [\d.]+(?=<\/td>)|(?<=<td>)&lt; [\d.]+(?=<\/td>)/g,
+  s => `<span class="nowrap">${s}</span>`);
+// A wide table has a smaller font, so that it fits on a page
+const apaTable = (nCols, inner) =>
+  `<div class="apa-table-wrap"><table class="apa-table${nCols > 8 ? " apa-table--wide" : ""}">${inner}</table></div>`;
+
 export function buildTableAPA(tableNum, subtitle, headers, rows, note = "") {
   const head = `<thead><tr>${headers.map(h => `<th>${h}</th>`).join("")}</tr></thead>`;
-  const body = `<tbody>${rows.join("")}</tbody>`;
+  const body = `<tbody>${keepTogether(rows.join(""))}</tbody>`;
   const foot = note
     ? `<tfoot><tr><td colspan="${headers.length}"><span class="apa-note"><em>Note.</em> ${note}</span></td></tr></tfoot>`
     : "";
   return `
 <p class="apa-table-title">Table ${tableNum}</p>
 <p class="apa-table-subtitle">${esc(subtitle)}</p>
-<table class="apa-table">${head}${body}${foot}</table>`;
+${apaTable(headers.length, head + body + foot)}`;
 }
 
 // buildFigureAPA(figNum, title, svgStrings, note) → HTML string
@@ -112,10 +119,12 @@ export function buildFigureAPA(figNum, title, svgStrings, note = "") {
     ? `<p class="apa-figure-note"><em>Note.</em> ${note}</p>`
     : "";
   return `
+<div class="apa-figure${panels.length > 1 ? "" : " apa-figure--single"}">
 <p class="apa-figure-num">Figure ${figNum}</p>
 <p class="apa-figure-title">${esc(title)}</p>
 ${panels.map(s => `<div class="svg-wrap">${s}</div>`).join("\n")}
-${noteBlock}`;
+${noteBlock}
+</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -342,10 +351,7 @@ function convWarn(badge) {
 function sectionSummary(args) {
   const { m, profile, method, ciMethod, useTF, tf, studies, nextTable, ciLevel } = args;
   const methodLabel = poolingLabel(m, method);
-  const ciLabel     = ciMethod === "KH" ? "Knapp-Hartung"
-                    : ciMethod === "t"  ? "t-distribution"
-                    : ciMethod === "PL" ? "Profile Likelihood"
-                    : "Normal (z)";
+  const ciLabel     = ciMethodName(ciMethod);
 
   const settingsProse = `<p class="meta-line">
     Effect type: ${esc(profile.label)} &nbsp;·&nbsp;
@@ -399,10 +405,7 @@ function sectionPubBias(args) {
 
   const { funnelSVG } = args;
   const funnelFig = funnelSVG
-    ? buildFigureAPA(nextFigure(),
-        `Funnel plot of ${esc(profile.label)} against standard error`,
-        [funnelSVG],
-        `Each point = one study. Asymmetry may indicate publication bias or between-study heterogeneity.`)
+    ? buildFigureAPA(nextFigure(), figureTexts(args).funnel[0], [funnelSVG], esc(figureTexts(args).funnel[1]))
     : "";
 
   return `
@@ -494,7 +497,7 @@ function sectionSensitivity(args, nextTable) {
     : `<p class="table-note">Need at least 3 studies for leave-one-out analysis.</p>`;
 
   const estRows = d.est.rows.map(r => `<tr>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
-  const estSection = buildTableAPA(nextTable(), `τ² estimator comparison (${widthCiLabel})`, d.est.headers, estRows, d.est.note);
+  const estSection = buildTableAPA(nextTable(), d.est.tableName, d.est.headers, estRows, d.est.note);
 
   return `
 <section>
@@ -524,9 +527,9 @@ function sectionStudyTable(args) {
     return `<tr${cls}>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`;
   });
   const ncols = d.headers.length;
-  const pooled = `<tr class="pooled">${d.pooledRow.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`;
+  const pooled = keepTogether(`<tr class="pooled">${d.pooledRow.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
   const head = `<thead><tr>${d.headers.map(h => `<th>${renderRich(h)}</th>`).join("")}</tr></thead>`;
-  const body = `<tbody>${bodyRows.join("")}</tbody>`;
+  const body = `<tbody>${keepTogether(bodyRows.join(""))}</tbody>`;
   const foot = `<tfoot>
     ${pooled}
     <tr><td colspan="${ncols}"><span class="apa-note"><em>Note.</em> ${renderRich(d.note)}</span></td></tr>
@@ -536,7 +539,7 @@ function sectionStudyTable(args) {
   <h2>Study-Level Results</h2>
   <p class="apa-table-title">Table ${nextTable()}</p>
   <p class="apa-table-subtitle">${d.subtitle}</p>
-  <table class="apa-table">${head}${body}${foot}</table>
+  ${apaTable(ncols, head + body + foot)}
 </section>`;
 }
 
@@ -609,7 +612,7 @@ function sectionBayes(args) {
   ${buildTableAPA(nextTable(), sensD.tableName, sensD.headers, sensRows, renderRich(sensD.note))}`;
   })() : "";
   const plotMu = svgBayesMu
-    ? buildFigureAPA(nextFigure(), `Posterior distribution of pooled effect μ (${esc(d.profileLabel)})`, [svgBayesMu], esc(d.muPriorNote))
+    ? buildFigureAPA(nextFigure(), `Posterior distribution of pooled effect μ (${d.profileLabel})`, [svgBayesMu], esc(d.muPriorNote))
     : "";
   const plotTau = svgBayesTau
     ? buildFigureAPA(nextFigure(), "Posterior distribution of between-study standard deviation τ", [svgBayesTau], esc(d.tauPriorNote))
@@ -705,14 +708,13 @@ function sectionPermutation(permResult, reg, nextTable) {
 </section>`;
 }
 
-function sectionPlot(label, svgStrings, nextFigure, apaTitle = "", apaNote = "") {
+function sectionPlot(label, svgStrings, nextFigure, [title, note]) {
   const filled = svgStrings.filter(Boolean);
   if (!filled.length) return "";
-  const title = apaTitle || label;
   return `
 <section class="plot-section">
   <h2>${esc(label)}</h2>
-  ${buildFigureAPA(nextFigure(), title, filled, apaNote)}
+  ${buildFigureAPA(nextFigure(), title, filled, esc(note))}
 </section>`;
 }
 
@@ -819,6 +821,7 @@ const _REPORT_STATIC_CSS = `
       padding-bottom: 6px;
       border-bottom: 1px solid var(--report-h2-border);
     }
+    .symbol { text-transform: none; }              /* a capital μ or τ is another letter */
     .report-meta { font-size: 0.82em; color: var(--report-meta-color); margin-bottom: 28px; }
     section {
       background: var(--report-section-bg);
@@ -893,6 +896,11 @@ const _REPORT_STATIC_CSS = `
     .apa-table .pooled td   { font-weight: bold; background: none !important; border-top: none; color: var(--report-td-color); }
     .apa-table .flagged td  { font-style: italic; }
     .apa-table .intercept td { color: var(--report-intercept-color); font-style: italic; }
+    .apa-table-wrap { overflow-x: auto; }
+    .apa-table--wide { font-size: 0.78em; }
+    .apa-table--wide thead th, .apa-table--wide td { padding-left: 4px; padding-right: 4px; }
+    .apa-table--wide .apa-note { font-size: 1em; }
+    .apa-table .nowrap  { white-space: nowrap; }
     .apa-table-title    { font-weight: bold; margin: 16px 0 2px 0; font-size: 0.88em; }
     .apa-table-subtitle { font-style: italic; margin: 0 0 4px 0; font-size: 0.88em; }
     .apa-note           { font-size: 0.82em; color: var(--report-note-color); }
@@ -924,8 +932,13 @@ const _REPORT_STATIC_CSS = `
       .flagged td { background: #fff5f5 !important; }
       .meta-line { color: #555; }
       .note { color: #888; }
-      .plot-section { page-break-before: always; }
-      .svg-wrap svg { max-width: 100%; height: auto; }
+      .svg-wrap, .apa-figure--single, tr { break-inside: avoid; }
+      h1, h2, h3, .meta-line, .apa-table-title, .apa-table-subtitle, .apa-figure-num, .apa-figure-title { break-after: avoid; }
+      .apa-figure-note { break-before: avoid; }
+      .apa-table tfoot { display: table-row-group; }                      /* else the pooled row and the note are repeated on every page */
+      .apa-table-wrap, .svg-wrap { overflow: visible; }
+      .apa-table--wide { font-size: 0.72em; }
+      .svg-wrap svg { max-width: 100%; max-height: 225mm; height: auto; }
       .apa-table thead th         { border-top-color: #000; border-bottom-color: #000; color: #000; }
       .apa-table tfoot td         { border-top-color: #000; color: #444; }
       .apa-table:not(:has(tfoot)) > tbody > tr:last-child > td { border-bottom-color: #000; }
@@ -944,7 +957,7 @@ const _REPORT_STATIC_CSS = `
   `;
 
 export function reportCSS() {
-  const isLight = document.documentElement.dataset.theme === "light";
+  const isLight = hasLightColours();
   return _reportCSSVars(isLight) + _REPORT_STATIC_CSS;
 }
 
@@ -1009,14 +1022,8 @@ export function openPrintPreview(htmlString) {
 // contains clean vector output rather than an embedded canvas PNG.
 // The live #goshPlot element is restored to its screen render after serialization,
 // exactly as collectPagedSVGs does for the forest plot.
-function sectionGosh(goshResult, profile, xAxis, nextFigure, note) {
-  if (!goshResult || goshResult.error) {
-    return `
-<section>
-  <h2>GOSH Plot</h2>
-  <p class="note">GOSH plot not computed — click <em>Compute</em> before generating report.</p>
-</section>`;
-  }
+function sectionGosh(goshResult, xAxis, nextFigure, [title, note]) {
+  if (!goshResult || goshResult.error) return "";
 
   const { k } = goshResult;
   const xAxisLabel = xAxis === "Q" ? "Q (Cochran's Q)" : xAxis === "n" ? "n (subset size)" : "I² (%)";
@@ -1035,16 +1042,12 @@ function sectionGosh(goshResult, profile, xAxis, nextFigure, note) {
 </section>`;
   }
 
-  const goshNote = withNote(`Each point represents one non-empty subset of studies. x-axis: ${esc(xAxisLabel)}. ${esc(sampleLine)} Fixed-effects model.`, note);
-
   return `
 <section>
   <h2>GOSH Plot (Graphical Display of Study Heterogeneity)</h2>
   <p class="meta-line">k = ${k} studies &nbsp;·&nbsp; Fixed-effects model &nbsp;·&nbsp; x-axis: ${esc(xAxisLabel)}</p>
   <p class="note">${esc(sampleLine)}</p>
-  ${buildFigureAPA(nextFigure(),
-    `Graphical Display of Study Heterogeneity (GOSH) plot, k = ${k} studies`,
-    [svgStr], goshNote)}
+  ${buildFigureAPA(nextFigure(), title, [svgStr], esc(note))}
 </section>`;
 }
 
@@ -1111,10 +1114,7 @@ export function buildReport(args) {
     year: "numeric", month: "long", day: "numeric",
   });
   const k = studies.filter(d => !d.filled).length;
-  const ciLabel = ciMethod === "KH" ? "Knapp-Hartung"
-                : ciMethod === "t"  ? "t-dist CI"
-                : ciMethod === "PL" ? "Profile Likelihood"
-                : "Normal CI";
+  const ciLabel = ciMethodName(ciMethod);
 
   // Collect forest SVGs for every page; other plots read directly from DOM.
   const forestSVGs        = forestOptions
@@ -1158,22 +1158,19 @@ export function buildReport(args) {
   const rArgs = { ...args, nextTable, nextFigure, funnelSVG: liveSVG("funnelPlot"),
                   svgBayesMu: liveSVG("bayesMuPlot"), svgBayesTau: liveSVG("bayesTauPlot") };
 
-  const ivNote = inverseVarianceNote(args);       // "" if the pooled result is by inverse variance
+  const figure = figureTexts(args);
 
   const body = [
     sectionSummary(rArgs),
-    sectionPlot("Forest Plot", forestSVGs, nextFigure,
-      `Forest plot of ${esc(profile.label)}, k = ${k} studies`,
-      esc(forestNote(args, ciLabel, widthCiLabel))),
+    sectionPlot("Forest Plot", forestSVGs, nextFigure, figure.forest),
     sectionStudyTable(rArgs),
     (() => {
       const svg = liveSVG("profileLikTau2Plot");
       if (!svg) return "";
-      const note = `Shaded region = ${widthCiLabel} from likelihood-ratio inversion (LRT). The τ² CI in the summary table uses the Q-profile method (moment-based) and may differ.`;
       return `
 <section class="plot-section">
-  <h2>Profile Likelihood for τ²</h2>
-  ${buildFigureAPA(nextFigure(), `Profile likelihood curve for τ²`, [svg], note)}
+  <h2>Profile Likelihood for <span class="symbol">τ²</span></h2>
+  ${buildFigureAPA(nextFigure(), figure.profileLik[0], [svg], esc(figure.profileLik[1]))}
 </section>`;
     })(),
     sectionBayes(rArgs),
@@ -1183,63 +1180,31 @@ export function buildReport(args) {
     sectionSensitivity(rArgs, nextTable),
     sectionSubgroup(args, nextTable),
     sectionInfluence(influence, k, nextTable, args),
-    sectionPlot("Influence Plot", [liveSVG("influencePlot")], nextFigure,
-      `Influence diagnostics for k = ${k} studies`,
-      withNote("Each point = one study. Dashed lines = thresholds: hat value 2/k and Cook's distance 4/k.", ivNote)),
-    sectionPlot("BLUPs", blupSVGs, nextFigure,
-      `Best linear unbiased predictions (BLUPs) for k = ${k} studies`,
-      `Shrunken study-level estimates sorted by effect size.`),
-    sectionPlot("Baujat Plot", [liveSVG("baujatPlot")], nextFigure,
-      `Baujat plot of contribution to Q statistic against overall influence on the pooled estimate`,
-      inverseVarianceNote(args, "")),
-    sectionPlot("Normal Q-Q Plot", [liveSVG("qqPlot")], nextFigure,
-      `Normal Q-Q plot of internally standardised residuals from the random-effects model`,
-      withNote(`Points near the reference line support the normality assumption. Orange points have |z| > 2.`, ivNote)),
-    sectionPlot("Radial (Galbraith) Plot", [liveSVG("radialPlot")], nextFigure,
-      `Radial (Galbraith) plot of standardised effect against reciprocal of standard error`,
-      `Points near the reference line support homogeneity. Outliers may indicate heterogeneity.`),
-    sectionPlot("L’Abbé Plot", [liveSVG("labbePlot")], nextFigure,
-      `L’Abbé plot of event rates for ${esc(profile.label)}`,
-      `Each point = one study. Point area proportional to the number of participants. Applicable to OR, RR, and RD only.`),
-    sectionPlot("Cumulative Forest Plot", cumForestSVGs.length ? cumForestSVGs : [liveSVG("cumulativePlot")], nextFigure,
-      `Cumulative forest plot of ${esc(profile.label)}`,
-      cumulativeNote(cumForestOptions?.order, widthCiLabel, { m, results: cumForestOptions?.results })),
-    sectionPlot("Cumulative Funnel Plot", [liveSVG("cumulativeFunnelPlot")], nextFigure,
-      `Cumulative funnel plot of ${esc(profile.label)}`,
-      ``),
-    sectionPlot("Orchard Plot", [liveSVG("orchardPlot")], nextFigure,
-      `Orchard plot of ${esc(profile.label)}`,
-      esc(orchardNote(args))),
-    sectionPlot("Caterpillar Plot", caterpillarSVGs.length ? caterpillarSVGs : [liveSVG("caterpillarPlot")], nextFigure,
-      `Caterpillar plot of study-level ${esc(profile.label)}, sorted by effect size`,
-      `Error bars = ${widthCiLabel}.`),
+    sectionPlot("Influence Plot", [liveSVG("influencePlot")], nextFigure, figure.influence),
+    sectionPlot("BLUPs", blupSVGs, nextFigure, figure.blup),
+    sectionPlot("Baujat Plot", [liveSVG("baujatPlot")], nextFigure, figure.baujat),
+    sectionPlot("Normal Q-Q Plot", [liveSVG("qqPlot")], nextFigure, figure.qq),
+    sectionPlot("Radial (Galbraith) Plot", [liveSVG("radialPlot")], nextFigure, figure.radial),
+    sectionPlot("L’Abbé Plot", [liveSVG("labbePlot")], nextFigure, figure.labbe),
+    sectionPlot("Cumulative Forest Plot", cumForestSVGs.length ? cumForestSVGs : [liveSVG("cumulativePlot")], nextFigure, figure.cumForest),
+    sectionPlot("Cumulative Funnel Plot", [liveSVG("cumulativeFunnelPlot")], nextFigure, figure.cumFunnel),
+    sectionPlot("Orchard Plot", [liveSVG("orchardPlot")], nextFigure, figure.orchard),
+    sectionPlot("Caterpillar Plot", caterpillarSVGs.length ? caterpillarSVGs : [liveSVG("caterpillarPlot")], nextFigure, figure.caterpillar),
     sectionPCurve(pcurve, nextTable),
-    sectionPlot("P-curve", [liveSVG("pCurvePlot")], nextFigure,
-      `P-curve of statistically significant results (p &lt; .05)`,
-      `Simonsohn et al. (2014). Only studies with p &lt; .05 included.`),
+    sectionPlot("P-curve", [liveSVG("pCurvePlot")], nextFigure, figure.pcurve),
     sectionPUniform(puniform, m, profile, nextTable, widthCiLabel),
-    sectionPlot("P-uniform", [liveSVG("pUniformPlot")], nextFigure,
-      `P-uniform plot (van Assen et al., 2015)`,
-      arrowNote([m.ciLow, m.ciHigh])),          // the row of the pooled result, possible with a GLMM
+    sectionPlot("P-uniform", [liveSVG("pUniformPlot")], nextFigure, figure.puniform),
     sectionSelectionModel(sel ?? null, profile, selLabel ?? "", nextTable, args.ciLevel ?? "95", args.ivMethod),
-    sectionGosh(gosh ?? null, profile, goshXAxis ?? "I2", nextFigure, inverseVarianceNote(args, "")),
-    sectionPlot("Risk-of-bias Traffic Light", [liveSVG("robTrafficLight")], nextFigure,
-      `Risk-of-bias traffic-light plot`,
-      ``),
-    sectionPlot("Risk-of-bias Summary", [liveSVG("robSummary")], nextFigure,
-      `Risk-of-bias summary plot`,
-      ``),
+    sectionGosh(gosh ?? null, goshXAxis ?? "I2", nextFigure, figure.gosh),
+    sectionPlot("Risk-of-bias Traffic Light", [liveSVG("robTrafficLight")], nextFigure, figure.robTraffic),
+    sectionPlot("Risk-of-bias Summary", [liveSVG("robSummary")], nextFigure, figure.robSummary),
     sectionLocationScale(ls, nextTable, widthCiLabel, inverseVarianceNote(args, args.ivMethod ? undefined : "")),
     sectionRegression(reg, args, nextTable, widthCiLabel, adjRegPs, mccLabel),
     sectionPermutation(permResult, reg, nextTable),
     ...(regressionProblem(reg) ? [] : bubbleSVGs).map(({ svg, moderator }) =>
       sectionPlot(
         moderator ? `Bubble Plot — ${moderator}` : "Bubble Plot",       // sectionPlot() escapes the heading and the title
-        [svg], nextFigure,
-        moderator
-          ? `Bubble plot of ${moderator} against ${profile.label}`
-          : `Bubble plot of meta-regression moderator against ${profile.label}`,
-        reg?.isGLMM ? esc(regressionBubbleNote(reg)) : `Line = meta-regression fit. Point area proportional to random-effects weight.`
+        [svg], nextFigure, figure.bubble(moderator)
       )
     ),
     sectionReferences(collectCitations(rArgs)),

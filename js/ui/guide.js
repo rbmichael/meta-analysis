@@ -2833,8 +2833,12 @@ studies (1/variance, with a minimum size).</p>
 the range within which a new study's true effect is expected to fall with
 95% probability. A wide prediction interval relative to the CI signals
 substantial heterogeneity.</p>
-<p>Studies can be grouped by a categorical moderator; within-group and
-overall pooled estimates are shown separately.</p>`,
+<p>An axis shows only values that the measure can have, such as 0 to 1 for a proportion. An
+interval that goes beyond them is cut off at the edge of the axis and has an arrow there, and the
+title of the axis says so. A limit without end (∞) has an arrow too. This is the same in the other
+plots of effects.</p>
+<p>With groups, the studies stand under the name of their group, and the diamond is the pooled
+estimate of all studies. The estimate of each group is in the subgroup table and the orchard plot.</p>`,
         citations: [
           "Lewis, S., & Clarke, M. (2001). Forest plots: Trying to see the wood and the trees. <em>BMJ, 322</em>(7300), 1479–1480.",
         ],
@@ -2849,9 +2853,8 @@ cumulative forest/funnel, influence, profile-likelihood, Bayesian posteriors, Q-
 and risk-of-bias plots.</p>
 <p><strong>Available presets:</strong></p>
 <ul>
-  <li><strong>App default</strong> — reads CSS custom properties; adapts automatically to the
-  page's light/dark mode toggle. SVG exports from this preset contain unresolved
-  <code>var(--…)</code> references; use a journal preset for self-contained exports.</li>
+  <li><strong>App default</strong> — follows the light or dark mode of the app, also in SVG, PNG and TIFF
+  files and in the HTML report. In a Word report and in Print / PDF the plots are always in light colours.</li>
   <li><strong>Cochrane</strong> — white background, Times New Roman, near-black data elements,
   mid-grey for structural chrome and the fixed-effects diamond. Matches the RevMan 5 output
   convention (Cochrane Handbook §I.2).</li>
@@ -2859,8 +2862,8 @@ and risk-of-bias plots.</p>
   for chrome. Matches JAMA Network and most North American clinical journal figure
   guidelines.</li>
   <li><strong>Black &amp; white</strong> — strict monochrome for journals that prohibit colour
-  and grey shading. Where colour carries categorical information (influence severity, orchard
-  group densities, funnel contour regions), shapes and hatch patterns are substituted.
+  and grey shading. Where colour carries categorical information (influence severity, groups,
+  outliers, funnel contour regions), markers, line styles and hatch patterns are substituted.
   Risk-of-bias traffic-light colours (green/amber/red) are preserved across every preset,
   including Black &amp; white, because those colours are part of the published Cochrane
   RoB 2 / ROBINS-I convention (Sterne et al., 2019; Sterne et al., 2016).</li>
@@ -2898,8 +2901,9 @@ leave-one-out table under Sensitivity is still a GLMM.</p>
   <li><strong>Δτ²</strong> — change in the between-study variance on study
   removal. Negative values indicate the study inflates heterogeneity.</li>
 </ul>
-<p><strong>Influence plot:</strong> A bubble chart of hat value (x) vs.
-Cook's distance (y) per study, with bubble size proportional to weight.
+<p><strong>Influence plot:</strong> A scatter plot of hat value (x) vs.
+Cook's distance (y) per study. Dashed lines mark the flag thresholds; flagged studies are named, and are
+orange with one flag and red with both (other markers in the B&amp;W style).
 Studies in the upper-right region are simultaneously high-leverage and
 high-influence — the clearest candidates for sensitivity analysis.</p>
 <p><strong>Baujat plot:</strong> See the separate Baujat entry for a
@@ -3030,11 +3034,10 @@ diagnostics table.</p>
 <h4>Constructing the plot</h4>
 <p>The residuals are sorted from smallest to largest. For the <em>i</em>-th
 sorted value (out of <em>k</em>), the corresponding theoretical normal quantile
-is computed using Blom's formula (the same formula used by R's
-<code>qqnorm()</code>):</p>
+is computed using Blom's formula (which R's <code>qqnorm()</code> also uses for up to 10 values):</p>
 <pre>  qᵢ = Φ⁻¹( (i − 0.375) / (k + 0.25) )</pre>
 <p>Each study appears as a point at (qᵢ, z₍ᵢ₎). Points are coloured
-orange when |z| > 2.</p>
+orange when |z| > 2 (hollow in the B&amp;W style).</p>
 
 <h4>Reference line</h4>
 <p>The dashed reference line is fitted through the first and third quartile
@@ -3100,8 +3103,8 @@ that each horizontal position represents for the most precise study in the
 sample.</p>
 
 <h4>Outlier highlighting</h4>
-<p>Studies with |yᵢ/seᵢ − θ_FE · xᵢ| > 2 are highlighted in orange. These
-studies deviate from the FE line by more than 2 standardised units and are
+<p>Studies with |yᵢ/seᵢ − θ_FE · xᵢ| > 2 are highlighted in orange
+(hollow in the B&amp;W style). These studies deviate from the FE line by more than 2 standardised units and are
 candidates for sensitivity analysis. The count of outliers appears in the plot
 title.</p>
 
@@ -3141,7 +3144,7 @@ estimate.</p>`,
   <li><strong>x-axis</strong> — each study's contribution to Cochran's Q statistic
   (heterogeneity influence)</li>
   <li><strong>y-axis</strong> — each study's overall influence on the pooled estimate,
-  measured as the squared standardised change in the RE pooled estimate when that
+  measured as the squared standardised change in the fixed-effect estimate when that
   study is removed</li>
 </ul>
 <p>Dashed reference lines at the means of each axis divide the plot into four
@@ -3295,8 +3298,9 @@ the estimate of any group.</p>`,
 as horizontal lines. The ordering makes it easy to identify extreme studies
 and to see whether the distribution of effects is approximately normal —
 a key assumption of the random-effects model.</p>
-<p>Studies are colour-coded by whether their CI excludes the null value.
-Wide intervals relative to adjacent studies indicate low-precision studies.</p>`,
+<p>The solid vertical line is the pooled estimate; a dashed line marks no effect, if there is
+such a value and it is near the studies. Colours show the groups, if there are any (line styles
+and markers in the B&amp;W style). Wide intervals relative to adjacent studies indicate low-precision studies.</p>`,
         citations: [
           "Anzures-Cabrera, J., & Higgins, J. P. T. (2010). Graphical displays for meta-analysis: An overview with suggestions for practice. <em>Research Synthesis Methods, 1</em>(1), 66–80.",
         ],
@@ -3330,15 +3334,14 @@ evolve as studies are added.</p>`,
 the RoB panel:</p>
 <ul>
   <li><strong>Traffic light plot:</strong> A study × domain grid showing each
-  study's rating (Low / Some concerns / High / Not-informed) for each domain
-  as a coloured symbol. Useful for identifying patterns: e.g. all studies
+  study's rating for each domain as a coloured symbol with a sign:
+  + Low, − Some concerns, × High, ? No information; a dash where nothing was entered. Useful for identifying patterns: e.g. all studies
   have high RoB for a specific domain.</li>
   <li><strong>Summary bar chart:</strong> Stacked horizontal bars per domain
   showing the percentage of studies at each rating level. Provides a quick
   overall picture of where the evidence base is weakest.</li>
 </ul>
-<p>These plots follow the Cochrane RoB 2 visual conventions. The domains and
-rating categories are user-defined.</p>`,
+<p>These plots follow the Cochrane RoB 2 visual conventions. The domains are user-defined.</p>`,
         citations: [
           "Sterne, J. A. C., Savović, J., Page, M. J., Elbers, R. G., Blencowe, N. S., Boutron, I., Cates, C. J., Cheng, H.-Y., Corbett, M. S., Eldridge, S. M., Emberson, J. R., Hernán, M. A., Hopewell, S., Hróbjartsson, A., Junqueira, D. R., Jüni, P., Kirkham, J. J., Lasserson, T., Li, T., McAleenan, A., … Higgins, J. P. T. (2019). RoB 2: A revised tool for assessing risk of bias in randomised trials. <em>BMJ, 366</em>, l4898.",
         ],

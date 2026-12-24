@@ -21,7 +21,31 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   sample size is given only for rows that are analysed, and the Multivariate mode names each row that it leaves out, also one without a moderator value or with the same study and outcome as another.
 - **Ctrl+Shift+C** clears the table that is shown, also in Multivariate mode, and removes the results instead of running on the empty table.
 
+- **Plots:** the forest plot has column headings, numbers and an axis on every page, and name and number columns as wide as they need to be. Legends stand above the plots and show the line or marker, ticks are at round numbers, and the pooled diamond has a solid
+  outline also with Knapp-Hartung. Outliers are hollow in the Black & white style. Up to eight groups have different colours, dark enough to read; the ninth starts again, with another marker.
+- **Axis of effects:** measures without a value of "no effect" (such as proportions, rates, means and reliabilities), and effects far from it, no longer have an axis around 0 in the funnel, caterpillar, orchard and BLUP plots, with all studies at its edge. The axes of the L'Abbé plot end just above the highest rate.
+  An axis shows only values that the measure can have: an interval that goes beyond them is cut off there and has an arrow, and the axis title says so.
+- **Risk-of-bias plots:** each rating has a sign as well as a colour (+ Low, − Some concerns, × High, ? No information), and "Not rated" is told apart from "No information".
+- **Printed report:** plots no longer each start on a new page; a plot stays with its title and note.
+
 ### Fixed
+- **Studies without a group** came under a heading without a name in the forest plot, and had no name in legends. They are under "No group", on screen and in both reports.
+- **Names cut off in plots** at 8 to 40 characters although there was room, and names over each other in the Baujat, L'Abbé, radial and funnel plots. A name that is still too long ends in "…" and is shown whole when pointed at; names are only written beside points where there is room.
+- **Points without a tooltip** in the funnel plot now name their study.
+- **Plots on a phone** were made so narrow that their text could not be read. They keep at least 80% of their size and scroll in their own box.
+- **Axes with the same number at every tick,** or with one or no tick, for very small, very large or almost equal effects, and in the GOSH plot and the posterior of μ also for effects far from 0, such as 102.1 and 102.3.
+- **Axes that turned round:** for R² (Fisher's z) and arcsine proportions near 0 or 1 the ticks went down to 0 and up again.
+- **Baujat and L'Abbé plots with many groups** were squeezed by their legend. They now grow with it, and a legend of more than 12 rows ends in "and N more groups".
+- **BLUP plot:** the axis was called a log scale for every transformed effect type, also for correlations and proportions. **Bubble plots** now say that the axis is a log scale.
+- **Orchard plot:** points of the same precision had different sizes in different groups.
+- **Bubble plots in the journal styles:** large bubbles hid small ones.
+- **GOSH plot of more than 5,000 subsets:** the colours of the points were darker than those of the legend.
+- **Multivariate forest plot, combined view:** an outcome named with `&` or `<` was shown as `&amp;` or `&lt;`, and the squares were all tiny when every variance was above 1.
+- **Word report and Print / PDF with the app in dark mode:** the plots were dark on white paper, the funnel plot with contours too. They are now in light colours.
+- **Word report:** the lower part of tall plots was cut off, a heading could stand alone at the end of a page, and some titles and notes differed from the HTML report, such as the note of the Q-Q plot.
+- **Printed report:** the pooled row and the note of a long table were repeated on every page, and a tall risk-of-bias plot was cut in two. Tables with many columns were wider than the page, and intervals were broken over two lines.
+- **HTML report:** the title of the p-curve showed `&lt;`, a GOSH section without a plot told the reader to click a button, and the headings turned τ² into Τ². The references of the Multivariate report had no heading.
+- **Help and guide:** the L'Abbé, influence, Baujat, Q-Q, caterpillar and forest plots were described otherwise than they are drawn.
 - **Phones and narrow windows:** the effect type, τ² and CI menus, the settings menus, the Multivariate settings, the import preview, messages below the table, risk-of-bias names and result lines are no longer cut off. Tables that are wider than the window scroll in their own box, with a fade at the edge where there is more, and can be scrolled with the keyboard. Below 1200 px the jump list is a bar at the bottom; on a phone the guide's list of topics is above the text.
 - **Low windows and zoom:** settings panels and the help stay inside the window and scroll, so their buttons can be reached. Text enlarged to 200% wraps.
 - **Touch:** small buttons, menus and checkboxes are larger on narrow and touch screens, fields do not zoom the page on an iPhone, and a tap on a plot point shows its tooltip, which stays inside the window.
@@ -31,7 +55,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Clicking a label** goes to its field. Before, it opened the help.
 - **Keyboard:** settings panels take the focus and give it back, Escape closes only what is on top, Undo can be reached and waits while it has the focus, and the focus stays in place after a run, after removing a row or a column, and when a page of a plot is turned. The focused table cell is marked. The ↑ and ↓ keys scroll the results again; only ← and → turn the pages of the forest plot.
 - **Announcements:** the end of a run, new messages below the table, the Undo offer and notices are read once.
-- **Contrast** of field borders, table lines, the focus and selection marks, notes and status badges in both themes now meets WCAG 2.1 AA. Plot colours have not changed.
+- **Contrast** of field borders, table lines, the focus and selection marks, notes and status badges in both themes now meets WCAG 2.1 AA.
 - **Multivariate mode, removing a moderator** that was not the last one left its values under the name of the next moderator.
 - **CSV files read wrongly:** lines ending with CR only, a quote inside a value (`12" pipe`, which swallowed the rows after it) and a semicolon file whose names are `yi;vi` with decimal commas. `1,000` is no longer read as 1 where nothing in the file shows that the comma is a decimal comma. `NA` in a numeric moderator no longer makes it categorical. A minus sign as printed (−) is a minus sign in cells and files too. A value such as `1.000` in a file with decimal commas no longer makes the file be read with decimal points, and the preview says that it is read as 1. Ordinal counts written as `10,20` stay two counts.
 - **Cleared work came back:** after Ctrl+Shift+C a reload brought the old rows back.

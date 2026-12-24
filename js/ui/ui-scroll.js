@@ -23,8 +23,17 @@ const BOXES = [
   ["#regressionPanel", "Meta-regression tables"],
   [".about-table-wrap", "Table"],
   [".guide-topic-body pre", "Formula"],
+  [".plot-scroll", "Plot"],
 ];
 const FOCUSABLE = "a[href], button, input:not([type=hidden]), select, textarea, summary";
+
+// A plot is not scaled down further than to this part of its size: its text is 9 to 12 px high at full size
+const PLOT_MIN = 0.8;
+function plotMin(box) {
+  const width = +box.querySelector(":scope > svg")?.getAttribute("width");
+  const min = width > 0 ? `${Math.round(width * PLOT_MIN)}px` : "";
+  if (box.style.getPropertyValue("--plot-min") !== min) box.style.setProperty("--plot-min", min);
+}
 
 const setAttr = (el, name, value) => { if (el.getAttribute(name) !== value) el.setAttribute(name, value); };
 
@@ -47,6 +56,7 @@ function fade(box) {
 }
 
 function look(box, name) {
+  if (box.matches(".plot-scroll")) { plotMin(box); name = box.querySelector("svg > title")?.textContent || name; }
   fade(box);
   // Without a control inside, a box that scrolls up and down needs the focus too, or the keys cannot reach what is below
   const sideways = box.scrollWidth - box.clientWidth > 1;
@@ -86,7 +96,7 @@ export function watchScrollBoxes() {
     }, 0);
   };
   const sizes = new window.ResizeObserver(soon);
-  new window.MutationObserver(soon).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["open", "hidden", "style"] });
+  new window.MutationObserver(soon).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["open", "hidden", "style", "width"] });
   document.addEventListener("scroll", e => { if (e.target.classList?.contains("scroll-more-left") || e.target.classList?.contains("scroll-more-right")) fade(e.target); },
     { capture: true, passive: true });
   soon();

@@ -656,6 +656,8 @@ export async function runExportTests() {
     chk(`MV ${name} — no risk-of-bias figure from Standard mode`, ![body, docxText].some(t => /risk.of.bias/i.test(t)) && !xml.includes('<w:drawing'));
     chk(`MV ${name} — messages and assumed ρ`, [body, docxText].map(t => t.replaceAll('&lt;', '<').replaceAll('&gt;', '>')).every(t =>
       t.includes('⚠ Excluded: S<13> (Invalid input)') && t.includes('assumed within-study correlation ρ = 0.35')) && !body.includes('S<13>') && !xml.includes('S<13>'));
+    const today = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+    chk(`MV ${name} — references under a heading, and the same date in both`, /<section>\s*<h2>References<\/h2>/.test(body) && [body, docxText].every(t => t.includes(today)));
     if (struct === 'Diag')
       chk(`MV ${name} — note about τ² ≈ 0`, body.includes('τ² ≈ 0 for C') && docxText.includes('τ² ≈ 0 for C'));
     if (struct === 'UN')

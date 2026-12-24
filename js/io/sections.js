@@ -99,6 +99,7 @@ export const inverseVarianceNote = ({ ivMethod, m }, model = ` with ${ivMethod ?
 // A meta-regression of an MH or Peto analysis estimates τ² with DL
 export const regressionMethod = method => method === "MH" || method === "Peto" ? "DL" : method;
 export const withNote = (text, note) => [text, note].filter(Boolean).join(" ");
+export const ciMethodName = ciMethod => ({ KH: "Knapp-Hartung", t: "t-distribution", PL: "Profile Likelihood" })[ciMethod] ?? "Normal (z)";
 
 // Notes that are part of a longer text in the reports, and that the screen shows by itself
 export const glmmTableNote = m => [GLMM_WEIGHT_NOTE, GLMM_STUDY_NOTE, leftOutNote(m)].filter(Boolean).join(" ");
@@ -162,7 +163,7 @@ export const subgroupNotes = ({ subgroup, m, studies = [] }) => [
   subgroup.kLeftOut > 0 && `The pooled results leave out ${subgroup.kLeftOut} ${subgroup.kLeftOut === 1 ? "study that says" : "studies that say"} nothing about the effect.`,
 ].filter(Boolean).join(" ");
 export const orchardNote = ({ subgroup, m, studies, ciLevel = "95" }) => withNote("Point size increases with precision (1/SE). " + (subgroup?.G > 1
-  ? `Diamond and band = estimate and ${ciLevel}% CI of each group, from the subgroup analysis; a group of one study has none.${sentence(subgroupNotes({ subgroup, m, studies }))}`
+  ? `Diamond and band = estimate and ${ciLevel}% CI of each group, from the subgroup analysis; a group of one study has none.${sentence(subgroupNotes({ subgroup, m, studies }))}${subgroup.kNoGroup > 0 ? " Studies without a group are shown under “No group”, without an estimate." : ""}`
   : `Diamond = pooled estimate; dark band = ${ciLevel}% CI${isFinite(m.predLow) && isFinite(m.predHigh) ? `; pale band = ${ciLevel}% prediction interval` : ""}.`),
   arrowNote(subgroup?.G > 1 ? Object.values(subgroup.groups).flatMap(r => r.k > 1 ? [r.ci.lb, r.ci.ub] : []) : [m.ciLow, m.ciHigh]));
 
@@ -215,10 +216,7 @@ export function summaryData(args) {
   const tauCI2       = upper(m.tauCI?.[1]);
   const H2hi         = upper(m.H2CI?.[1]);
   const methodLabel  = poolingLabel(m, method);
-  const ciLabel      = ciMethod === "KH" ? "Knapp-Hartung"
-                     : ciMethod === "t"  ? "t-distribution"
-                     : ciMethod === "PL" ? "Profile Likelihood"
-                     : "Normal (z)";
+  const ciLabel      = ciMethodName(ciMethod);
 
   const settings = `Effect type: ${profile.label}  ·  Pooling: ${methodLabel}  ·  CI method: ${ciLabel}  ·  k = ${pooledK(m, studies)}${m.kLeftOut > 0 ? ` (${m.kLeftOut} left out)` : ""}${tf.length > 0 ? ` + ${tf.length} imputed (trim & fill)` : ""}`;
 
@@ -612,6 +610,38 @@ export function forestNote({ m, method, forestOptions }, ciLabel, widthCiLabel) 
     ? `Pooled by the ${m.isMH ? "Mantel-Haenszel" : "Peto"} method (fixed effect).`
     : [shown !== "RE" ? "FE = fixed effects." : "", shown !== "FE" ? `RE = random effects. τ² estimated by ${m.isGLMM ? `ML in a GLMM (${GLMM_MODEL[m.type]} model)` : method}.` : ""].filter(Boolean).join(" ");
   return `${model} Error bars = ${widthCiLabel} (${ciLabel}). Diamond = pooled estimate and ${widthCiLabel}.${shown !== "FE" ? sentence(arrowNote([m.ciLow, m.ciHigh])) : ""}${m.isGLMM ? sentence(GLMM_STUDY_NOTE) + sentence(leftOutNote(m)) : ""}`;
+}
+
+// Titles and notes of the figures, the same in both reports. Plain text: for HTML it must be escaped.
+// Used by report.js and docx.js; the figures of the Bayesian analysis have theirs in bayesData()
+export function figureTexts(args) {
+  const { studies, m, profile, ciMethod, ciLevel = "95", cumForestOptions, gosh, goshXAxis, reg } = args;
+  const k = studies.filter(d => !d.filled).length, label = profile.label, ci = `${ciLevel}% CI`, own = inverseVarianceNote(args);
+  const xAxis = goshXAxis === "Q" ? "Q (Cochran's Q)" : goshXAxis === "n" ? "n (subset size)" : "I² (%)";
+  return {
+    forest:      [`Forest plot of ${label}, k = ${k} studies`, forestNote(args, ciMethodName(ciMethod), ci)],
+    profileLik:  ["Profile likelihood curve for τ²", `Shaded region = ${ci} from likelihood-ratio inversion (LRT). The τ² CI in the summary table uses the Q-profile method (moment-based) and may differ.`],
+    funnel:      [`Funnel plot of ${label} against standard error`, "Each point = one study. Asymmetry may indicate publication bias or between-study heterogeneity."],
+    influence:   [`Influence diagnostics for k = ${k} studies`, withNote("Each point = one study. Dashed lines = thresholds: hat value 2/k and Cook's distance 4/k.", own)],
+    blup:        [`Best linear unbiased predictions (BLUPs) for k = ${k} studies`, "Shrunken study-level estimates sorted by effect size."],
+    baujat:      ["Baujat plot of contribution to Q statistic against overall influence on the pooled estimate", inverseVarianceNote(args, "")],
+    qq:          ["Normal Q-Q plot of internally standardised residuals from the random-effects model",
+      withNote("Points near the reference line support the normality assumption. Points with |z| > 2 are marked.", own)],
+    radial:      ["Radial (Galbraith) plot of standardised effect against reciprocal of standard error", "Points near the reference line support homogeneity. Outliers may indicate heterogeneity."],
+    labbe:       [`L’Abbé plot of event rates for ${label}`, "Each point = one study. Point area proportional to the number of participants. Applicable to OR, RR, and RD only."],
+    cumForest:   [`Cumulative forest plot of ${label}`, cumulativeNote(cumForestOptions?.order, ci, { m, results: cumForestOptions?.results })],
+    cumFunnel:   [`Cumulative funnel plot of ${label}`, ""],
+    orchard:     [`Orchard plot of ${label}`, orchardNote(args)],
+    caterpillar: [`Caterpillar plot of study-level ${label}, sorted by effect size`, `Error bars = ${ci}.`],
+    pcurve:      ["P-curve of statistically significant results (p < .05)", "Simonsohn et al. (2014). Only studies with p < .05 included."],
+    puniform:    ["P-uniform plot (van Assen et al., 2015)", arrowNote([m.ciLow, m.ciHigh])],       // the row of the pooled result, possible with a GLMM
+    gosh:        [`Graphical Display of Study Heterogeneity (GOSH) plot, k = ${k} studies`,
+      withNote(`Each point = one non-empty subset of studies. x-axis: ${xAxis}.${gosh && !gosh.error ? sentence(goshSampleLine(gosh)) : ""} Fixed-effects model.`, inverseVarianceNote(args, ""))],
+    robTraffic:  ["Risk-of-bias traffic-light plot", ""],
+    robSummary:  ["Risk-of-bias summary plot", ""],
+    bubble: moderator => [`Bubble plot of ${moderator || "meta-regression moderator"} against ${label}`,
+      reg?.isGLMM ? regressionBubbleNote(reg) : "Line = meta-regression fit. Point area proportional to random-effects weight."],
+  };
 }
 
 export function studyTableData(args) {
@@ -1167,7 +1197,7 @@ export function sensitivityData(args) {
   });
   const estNote = (m.isGLMM ? GLMM_ESTIMATOR_NOTE + " " : isMHorPeto ? ivNote : "★ = currently selected estimator. ") + "Estimates on the same scale as the primary analysis.";
 
-  return { loo: { headers: looHeaders, rows: looRows, sigChanges, note }, est: { headers: estHeaders, rows: estRows, note: estNote } };
+  return { loo: { headers: looHeaders, rows: looRows, sigChanges, note }, est: { tableName: `τ² estimator comparison (${ciLevel}% CI)`, headers: estHeaders, rows: estRows, note: estNote } };
 }
 
 // ---------------------------------------------------------------------------
