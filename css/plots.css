@@ -31,6 +31,13 @@
   color: var(--fg-muted);
 }
 
+/* A plot wider than its panel is scaled down (it needs a viewBox), so that the page never scrolls sideways */
+.plot-block > svg,
+#mvForestContainer svg {
+  max-width: 100%;
+  height: auto;
+}
+
 /* SVG elements rendered directly inside a plot block */
 .plot-block > svg {
   display: block;
@@ -146,6 +153,7 @@
 /* ---- Plot export buttons ---- */
 .plot-export {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 6px;
 }

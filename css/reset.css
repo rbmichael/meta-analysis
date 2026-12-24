@@ -154,6 +154,12 @@ html::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); 
     height: auto !important;
   }
 
+  /* A table wider than the screen scrolls in its own box, not the page */
+  #results,
+  #subgroupTable {
+    overflow-x: auto;
+  }
+
   #helpPopover {
     width: calc(100vw - 32px);
     left: 16px !important;

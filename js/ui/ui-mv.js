@@ -928,7 +928,8 @@ function _drawMVForestPlot(svgEl, rows, pooled, label, alpha = 0.05, { page = 0,
 
   const svg = d3.select(svgEl)
     .attr("width", totalW)
-    .attr("height", totalH);
+    .attr("height", totalH)
+    .attr("viewBox", `0 0 ${totalW} ${totalH}`);
   svg.selectAll("*").remove();
   svg.style("background", (T.bg !== "transparent") ? T.bg : null);
   svg.style("font-family", T.fontFamily);
@@ -1128,7 +1129,7 @@ function _drawMVForestCombined(svgEl, rows, res, alpha, { page = 0, pageSize = I
   const totalGroupH = perPageRows.reduce((acc, pr) => acc + groupH(pr.length), 0);
   const totalH = headerH + totalGroupH + axisH;
 
-  const svg = d3.select(svgEl).attr("width", totalW).attr("height", totalH);
+  const svg = d3.select(svgEl).attr("width", totalW).attr("height", totalH).attr("viewBox", `0 0 ${totalW} ${totalH}`);
   svg.selectAll("*").remove();
   svg.style("background", (T.bg !== "transparent") ? T.bg : null);
   svg.style("font-family", T.fontFamily);

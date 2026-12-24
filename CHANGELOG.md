@@ -16,6 +16,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   those came first. A group named `__proto__` no longer stops the analysis.
 - **Meta-regression with a GLMM:** for a spline, an infinite coefficient could in rare cases be reported as "the numbers are too extreme". It is now named, with the reason.
 - **GLMM with OR:** the reason given for studies left out now also names those with an empty group.
+- **Small screens:** wide tables, plot buttons and the forest plots of Multivariate mode no longer make the whole page scroll sideways.
 
 ### Changed
 - **Covariance matrices as CSV** have 10 significant digits instead of 6 decimals, which were too few for small variances.

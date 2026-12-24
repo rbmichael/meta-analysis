@@ -6,7 +6,8 @@
     "diff": "node scripts/diff_benchmarks.mjs",
     "canonical-diff": "node scripts/canonical_diff.mjs",
     "audit-comments": "node scripts/audit_match_comments.mjs",
-    "test:plots": "node js/tests/harness/run-plot-tests.mjs"
+    "test:plots": "node js/tests/harness/run-plot-tests.mjs",
+    "test:browser": "node scripts/browser_checks.mjs"
   },
   "devDependencies": {
     "d3": "^7.9.0",
