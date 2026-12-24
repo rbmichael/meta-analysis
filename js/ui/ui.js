@@ -150,7 +150,7 @@ function getOnboarding() { return (_onboardingMod ??= import(`./onboarding.js${_
 import { serializeSession, parseSession, missingInputCols } from "../io/session.js";
 import { saveDraft, loadDraft, clearDraft } from "../io/autosave.js";
 import { MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, convergenceBadge, inverseVarianceNote, pubBiasIvNote,
-         glmmForestNote, cumulativeNote, orchardNote, arrowNote } from "../io/sections.js";
+         regressionProblem, regressionBubbleNote, glmmForestNote, cumulativeNote, orchardNote, arrowNote } from "../io/sections.js";
 import { downloadBlob, readTextFile, serializeCSV } from "../io/io.js";
 import { Z_95 } from "../core/constants.js";
 import { regStars, regFmtP, buildRegCoeffRows, buildRegFittedRows,
@@ -2277,6 +2277,40 @@ document.getElementById("plotTheme").addEventListener("change", e => {
   redrawCachedPlots();
 });
 
+// Draws the bubble plots of bubblePlotState again, or removes them if there is no result
+function _drawBubblePlots() {
+  const container = document.getElementById("bubblePlots");
+  const { bubbleResult, moderators: mods, usePartialBubble } = bubblePlotState;
+  container.innerHTML = "";
+  if (!bubbleResult) return;
+  mods.forEach((mod, i) => {
+    if (!bubbleResult.modColMap?.[mod.name]?.length) return;
+    const wrap = document.createElement("div");
+    wrap.dataset.moderator = mod.name;
+    container.appendChild(wrap);
+    (usePartialBubble ? drawPartialResidualBubble : drawBubble)(bubbleResult.studiesUsed, bubbleResult, mod, wrap, { theme: appState.plotTheme });
+    const bubbleSvg = wrap.querySelector("svg");
+    if (bubbleSvg) {
+      const svgId = `bubblePlot_${i}`;
+      bubbleSvg.id = svgId;
+      const exportDiv = document.createElement("div");
+      exportDiv.className = "plot-export";
+      exportDiv.innerHTML =
+        `<button class="export-btn" data-target="${svgId}" data-format="svg">SVG</button>` +
+        `<button class="export-btn" data-target="${svgId}" data-format="png">PNG</button>` +
+        `<button class="export-btn" data-target="${svgId}" data-format="tiff">TIFF</button>`;
+      wrap.insertBefore(exportDiv, bubbleSvg);
+    }
+    const text = regressionBubbleNote(bubbleResult) || (usePartialBubble ? "Partial residual plot — other predictors held at zero (residuals)." : "");
+    if (text) {
+      const note = document.createElement("p");
+      note.className = "reg-note";
+      note.textContent = text;
+      wrap.appendChild(note);
+    }
+  });
+}
+
 function redrawCachedPlots() {
   const theme = appState.plotTheme;
   if (mvForestState?.lastRes) redrawAllMVForestPlots();
@@ -2336,42 +2370,7 @@ function redrawCachedPlots() {
   if (caterpillarPlot.args) {
     drawOrchardPlot(caterpillarPlot.args.studies, caterpillarPlot.args.m, caterpillarPlot.args.profile, { theme, subgroup: appState.reportArgs?.subgroup });
   }
-  if (bubblePlotState.bubbleResult) {
-    const bc = document.getElementById("bubblePlots");
-    if (bc) {
-      bc.innerHTML = "";
-      bubblePlotState.moderators.forEach((mod, i) => {
-        const colIdxs = bubblePlotState.bubbleResult.modColMap && bubblePlotState.bubbleResult.modColMap[mod.name];
-        if (!colIdxs || colIdxs.length === 0) return;
-        const wrap = document.createElement("div");
-        wrap.dataset.moderator = mod.name;
-        bc.appendChild(wrap);
-        if (bubblePlotState.usePartialBubble) {
-          drawPartialResidualBubble(bubblePlotState.bubbleResult.studiesUsed, bubblePlotState.bubbleResult, mod, wrap, { theme });
-        } else {
-          drawBubble(bubblePlotState.bubbleResult.studiesUsed, bubblePlotState.bubbleResult, mod, wrap, { theme });
-        }
-        const bubbleSvg = wrap.querySelector("svg");
-        if (bubbleSvg) {
-          const svgId = `bubblePlot_${i}`;
-          bubbleSvg.id = svgId;
-          const exportDiv = document.createElement("div");
-          exportDiv.className = "plot-export";
-          exportDiv.innerHTML =
-            `<button class="export-btn" data-target="${svgId}" data-format="svg">SVG</button>` +
-            `<button class="export-btn" data-target="${svgId}" data-format="png">PNG</button>` +
-            `<button class="export-btn" data-target="${svgId}" data-format="tiff">TIFF</button>`;
-          wrap.insertBefore(exportDiv, bubbleSvg);
-        }
-        if (bubblePlotState.usePartialBubble) {
-          const note = document.createElement("p");
-          note.className = "reg-note";
-          note.textContent = "Partial residual plot — other predictors held at zero (residuals).";
-          wrap.appendChild(note);
-        }
-      });
-    }
-  }
+  _drawBubblePlots();
   if (robPlotState.studies && robPlotState.domains.length > 0) {
     drawRoBTrafficLight(robPlotState.studies, robPlotState.domains, robPlotState.data, { theme });
     drawRoBSummary(robPlotState.studies, robPlotState.domains, robPlotState.data, { theme });
@@ -2769,7 +2768,7 @@ function _clearPermResults() {
 }
 
 function _startPermTest() {
-  if (!appState.results.reg || appState.results.reg.rankDeficient) return;
+  if (!appState.results.reg || appState.results.reg.isGLMM) return;
   const reg = appState.results.reg;
 
   const nPerm = parseInt(document.getElementById("permIter")?.value ?? "999", 10);
@@ -3232,6 +3231,9 @@ function _renderPubBiasPanel(ctx) {
   _animateFresh(document.getElementById("results"));
 }
 
+// A regression, or null if it has no numbers: no fit, or a GLMM that did not converge
+const _withNumbers = reg => reg && !reg.rankDeficient && !regressionProblem(reg) ? reg : null;
+
 function _renderForestAndBubbles(ctx) {
   const { profile, m, studies, all, type, reg, ls, egger, petpeese,
           influence, baujatResult, blupResult, qqResiduals, qqLabels,
@@ -3245,8 +3247,6 @@ function _renderForestAndBubbles(ctx) {
           selModeVal, selPreset, fsnTrivial, fsnDirection, tfEstimator, cumulativeOrder } = ctx.opts;
 
   // ── Bubble plots ─────────────────────────────────────────────────────────────
-  const bubbleContainer = document.getElementById("bubblePlots");
-  bubbleContainer.innerHTML = "";
   const bubbleResult = ls ? {
     tau2:        ls.tau2_mean,
     beta:        ls.beta,
@@ -3263,45 +3263,10 @@ function _renderForestAndBubbles(ctx) {
     studiesUsed: ls.studiesUsed,
     rankDeficient: ls.rankDeficient,
   } : reg;
-  const usePartialBubble = moderators.length > 1;
-  bubblePlotState.bubbleResult     = (bubbleResult && !bubbleResult.rankDeficient) ? bubbleResult : null;
+  bubblePlotState.bubbleResult     = _withNumbers(bubbleResult);
   bubblePlotState.moderators       = moderators.filter(mod => mod.type === "continuous");
-  bubblePlotState.usePartialBubble = usePartialBubble;
-
-  if (bubbleResult && !bubbleResult.rankDeficient) {
-    moderators
-      .filter(mod => mod.type === "continuous")
-      .forEach((mod, i) => {
-        const colIdxs = bubbleResult.modColMap && bubbleResult.modColMap[mod.name];
-        if (!colIdxs || colIdxs.length === 0) return;
-        const wrap = document.createElement("div");
-        wrap.dataset.moderator = mod.name;
-        bubbleContainer.appendChild(wrap);
-        if (usePartialBubble) {
-          drawPartialResidualBubble(bubbleResult.studiesUsed, bubbleResult, mod, wrap, { theme: appState.plotTheme });
-        } else {
-          drawBubble(bubbleResult.studiesUsed, bubbleResult, mod, wrap, { theme: appState.plotTheme });
-        }
-        const bubbleSvg = wrap.querySelector("svg");
-        if (bubbleSvg) {
-          const svgId = `bubblePlot_${i}`;
-          bubbleSvg.id = svgId;
-          const exportDiv = document.createElement("div");
-          exportDiv.className = "plot-export";
-          exportDiv.innerHTML =
-            `<button class="export-btn" data-target="${svgId}" data-format="svg">SVG</button>` +
-            `<button class="export-btn" data-target="${svgId}" data-format="png">PNG</button>` +
-            `<button class="export-btn" data-target="${svgId}" data-format="tiff">TIFF</button>`;
-          wrap.insertBefore(exportDiv, bubbleSvg);
-        }
-        if (usePartialBubble) {
-          const note = document.createElement("p");
-          note.className = "reg-note";
-          note.textContent = "Partial residual plot — other predictors held at zero (residuals).";
-          wrap.appendChild(note);
-        }
-      });
-  }
+  bubblePlotState.usePartialBubble = moderators.length > 1;
+  _drawBubblePlots();
 
   // ── Forest plot ───────────────────────────────────────────────────────────────
   const elForestPageSize = document.getElementById("forestPageSize");
@@ -3528,11 +3493,11 @@ function _renderAllResults(ctx) {
     renderLocationScalePanel(ls, ciMethod, kExcluded, alpha, ivNote);
   } else {
     appState.results.ls  = null;
-    appState.results.reg = (reg && !reg.rankDeficient) ? reg : null;
+    appState.results.reg = _withNumbers(reg);
     const _allTermMods = [...moderators, ...interactions.map(ix => ({ name: ix.name }))];
-    renderRegressionPanel(reg ?? {}, ivMethod ?? method, ciMethod, kExcluded, _allTermMods, alpha, ivNote);
+    renderRegressionPanel(reg ?? {}, method, ciMethod, kExcluded, _allTermMods, alpha, studies);
   }
-  document.getElementById("permSection").style.display = appState.results.reg ? "" : "none";   // not for location-scale models
+  document.getElementById("permSection").style.display = appState.results.reg && !appState.results.reg.isGLMM ? "" : "none";   // not for location-scale models or a GLMM
   _clearPermResults();
 
   appState.results.alpha = alpha;   // of this run, for contrasts tested later
@@ -3631,9 +3596,10 @@ function _runStandardAnalysis() {
       r.selResult?.convergence,
     ].filter(c => c && c.converged === false);
     if (nonConverged.length) {
-      const sources = nonConverged.map(c => c.source);
+      const isRegression = c => c.source === "GLMM" && c === r.reg?.convergence;
+      const sources = nonConverged.map(c => isRegression(c) ? "GLMM meta-regression" : c.source);
       console.warn("[FOSMA] Optimizer did not converge:",
-        nonConverged.map(c => c.source === "GLMM" ? convergenceBadge(c).text : `${c.source} (${c.iters}/${c.maxIters} iters)`).join("; "));
+        nonConverged.map(c => isRegression(c) ? regressionProblem(r.reg).text : c.source === "GLMM" ? convergenceBadge(c).text : `${c.source} (${c.iters}/${c.maxIters} iters)`).join("; "));
       showConvergenceToast(sources);
     }
   }

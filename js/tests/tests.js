@@ -16,7 +16,7 @@ import { fmt } from "../core/format.js";
 import { runAnalysisHeadless, computeStudies, buildReportArgs } from "./analysis-headless.js";
 import { summaryData, pubBiasData, regressionData, regressionFittedData, influenceData, subgroupData, studyTableData,
          selModelData, pCurveData, puniformData, rveData, threeLevelData, bayesData,
-         mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData } from "../io/sections.js";
+         mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData, regressionProblem } from "../io/sections.js";
 import { buildTableAPA } from "../io/report.js";
 import { docSectionXML, docMVSectionXML } from "../io/docx.js";
 import fixtureSmReml     from "./fixtures/fixture_smd_reml_normal.mjs";
@@ -6525,13 +6525,22 @@ export function runTests() {
     const data = some.map((s, i) => ({ ...s, year: (i * 5) % 7, cluster: `c${i >> 1}` }));
     for (const ciMethod of ["normal", "t", "PL"]) {
       const r = runAnalysisHeadless(data, "OR", { ...opts, method: "GLMM", ciMethod }), ml = runAnalysisHeadless(data, "OR", { ...opts, method: "ML", ciMethod, hasClusters: false }), args = buildReportArgs(r);
-      gTrue(`run, ${ciMethod}: GLMM for the pooled result, subgroups and cumulative analysis`, r.m.isGLMM && r.m.type === "OR" && r.m.RE === glmm(data, "OR", ciMethod).RE && r.subgroup.isGLMM && r.subgroup.groups.A.y === glmm(data.slice(0, 2), "OR", ciMethod).RE && r.cumResults[8].RE === r.m.RE && r.cumResults[8].k === 6);
+      gTrue(`run, ${ciMethod}: GLMM for the pooled result, subgroups, cumulative analysis and meta-regression`, r.m.isGLMM && r.m.type === "OR" && r.m.RE === glmm(data, "OR", ciMethod).RE && r.subgroup.isGLMM && r.subgroup.groups.A.y === glmm(data.slice(0, 2), "OR", ciMethod).RE && r.cumResults[8].RE === r.m.RE && r.cumResults[8].k === 6
+        && r.reg.isGLMM && same(r.reg, metaRegression(data, opts.modSpec, "GLMM", ciMethod, { type: "OR" })) && args.reg === r.reg);
       gTrue("  inverse variance with ML for the rest", r.ivMethod === "ML" && same(r.mIV, meta(data, "ML", ciMethod)) && args.mIV === r.mIV && args.ivMethod === "ML"
-        && same(r.influence, influenceDiagnostics(data, "ML", ciMethod)) && same(r.tes, tesTest(data, meta(data, "ML"))) && same(r.reg, metaRegression(data, opts.modSpec, "ML", ciMethod))
+        && same(r.influence, influenceDiagnostics(data, "ML", ciMethod)) && same(r.tes, tesTest(data, meta(data, "ML"))) && same(runAnalysisHeadless(data, "OR", { ...opts, scaleModSpec: opts.modSpec, method: "GLMM", ciMethod }).ls, lsModel(data, opts.modSpec, opts.modSpec, { ciMethod, alpha: 0.05, locInteractions: [] }))
         && ["baujatResult", "qqResiduals"].every(f => same(r[f], ml[f])));
       gTrue("  bias tests, selection model, p-curve: as with ML", ["egger", "begg", "petpeese", "fsn", "waap", "pcurve", "puniform", "harbord", "peters", "deeks", "ruecker", "rueckerTau2", "hc", "selResult"].every(f => same(r[f], ml[f])));
       gTrue("  off: trim-and-fill, cluster-robust, RVE, three-level, Bayesian, BLUPs, τ² profile", r.tf.length === 0 && r.all.length === 9 && r.m.isClustered === undefined && [r.mAdjusted, r.rveResult, r.threeLevelResult, r.bayesResult, r.sensitivityRows, r.blupResult, r.profileLikResult].every(v => v === null));
       gTrue("  options: isGLMM only with this method", r.opts.isGLMM === true && ml.opts.isGLMM === false && ml.ivMethod === null && ml.mIV === null);
+    }
+    {
+      const say = console.error, broken = {};
+      console.error = () => {};                                   // a moderator without a definition makes metaRegression() throw
+      for (const method of ["GLMM", "REML"]) broken[method] = runAnalysisHeadless(data, "OR", { ...opts, method, ciMethod: "normal", modSpec: [null] });
+      console.error = say;
+      gTrue("run, an exception in the meta-regression: the rest stays, and the reason is given", Object.values(broken).every(r => isFinite(r.m.RE) && r.influence.length === 9 && r.reg.rankDeficient && r.reg.error.startsWith("The meta-regression stopped with an error: ")
+        && buildReportArgs(r).reg === r.reg && regressionProblem(r.reg).text === r.reg.error));
     }
     const plain = { ...opts, modSpec: [], ciMethod: "normal", alpha: 0.1 }, r90 = runAnalysisHeadless(data, "OR", { ...plain, method: "GLMM" }), ml90 = runAnalysisHeadless(data, "OR", { ...plain, method: "ML", hasClusters: false });
     gTrue("run without moderators, 90%: selection model as with ML", !!r90.selResult && isFinite(r90.selResult.mu) && same(r90.selResult, ml90.selResult));
@@ -8730,10 +8739,6 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
       onParityFail();
       return;
     }
-
-    // runAnalysisHeadless() passes the inverse-variance method to metaRegression(): for a GLMM, make the GLMM regression here
-    if (opts.method === "GLMM" && opts.modSpec.length && !r.reg?.isGLMM)
-      r.reg = metaRegression(studies, opts.modSpec, "GLMM", opts.ciMethod, { type, alpha: opts.alpha, interactions: opts.interactionSpec });
 
     const reportArgs = buildReportArgs(r, reportSettings);
 

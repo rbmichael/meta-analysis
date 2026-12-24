@@ -12,8 +12,9 @@ import { availableParallelism } from "node:os";
 
 // The page tests each need their own process. They run while the tests below do, up to 6 at a time, the slowest first. A thread starts them, because
 // this one is busy with the tests below for about a minute, and could not start the next one when a process ends.
-const uiQueue = ["run-ui-settings.mjs 2", "run-ui-reports.mjs", "run-ui-datasets.mjs", "run-ui-sequences.mjs 2", "run-ui-settings.mjs 1", "run-ui-sequences.mjs 1", "run-ui-numbers.mjs",
-  "run-ui-sweep.mjs 1 3", "run-ui-sweep.mjs 2 3", "run-ui-sweep.mjs 3 3", "run-ui-settings.mjs 3", "run-ui-roundtrips.mjs", "run-ui-settings.mjs 4", "run-ui-plots.mjs", "run-ui-tests.mjs"];
+const uiQueue = ["run-ui-settings.mjs 4", "run-ui-sequences.mjs 2", "run-ui-sequences.mjs 1", "run-ui-settings.mjs 1", "run-ui-reports.mjs", "run-ui-settings.mjs 2", "run-ui-settings.mjs 5",
+  "run-ui-settings.mjs 3", "run-ui-tests.mjs", "run-ui-datasets.mjs", "run-ui-numbers.mjs", "run-ui-glmm-regression.mjs", "run-ui-roundtrips.mjs", "run-ui-sweep.mjs 1 3", "run-ui-sweep.mjs 2 3",
+  "run-ui-sweep.mjs 3 3", "run-ui-plots.mjs"];
 const uiTests = new Promise((resolve, reject) => {
   const thread = new Worker(new URL("./run_ui_queue.mjs", import.meta.url), { workerData: { queue: uiQueue, atOnce: Math.min(6, Math.max(2, availableParallelism() - 1)) } });
   thread.on("message", resolve); thread.on("error", reject);

@@ -22,7 +22,6 @@ import { buildReport, reportCSS, buildTableAPA, buildFigureAPA } from "../../io/
 import { buildDocx, buildDocxBodyXML, docSectionXML, buildMVDocx } from "../../io/docx.js";
 import { buildMVReportHTML, mvForestSVGs, mvForestState, initMV } from "../../ui/ui-mv.js";
 import { vcalc, mvMeta } from "../../stats/multivariate.js";
-import { metaRegression } from "../../stats/regression.js";
 import { goshCompute } from "../../stats/gosh.js";
 import { drawBayesMuPosterior, drawFunnel, drawInfluencePlot, drawBaujatPlot, drawQQPlot, drawOrchardPlot, drawGoshPlot, drawLabbe } from "../../plots/plots.js";
 import { fmt, fmtP_APA } from "../../core/format.js";
@@ -318,11 +317,8 @@ export async function runExportTests() {
   const plots = ['forestPlot', 'funnelPlot', 'cumulativePlot', 'influencePlot', 'baujatPlot', 'qqPlot', 'orchardPlot', 'labbePlot', 'goshPlot'].map(id => { document.getElementById(id)?.remove(); return makeSvg(id); });
   // Both reports, as { heading: text }. Cells and paragraphs are separated by "|"; "Top" is what comes before the first heading
   const plain = s => s.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&').replaceAll('&nbsp;', ' ').replaceAll('’', "'").replace(/\s+/g, ' ');
-  // regression: the meta-regression is the GLMM one. runAnalysisHeadless() passes the inverse-variance method to metaRegression()
-  const glmmReports = async (type, raw, opts = {}, change = m => m, regression = false) => {
-    // The other methods refuse some designs (a spline with too few values), so they get no moderators where the GLMM regression is made here
-    const studies = computeStudies(raw, type), run = runAnalysisHeadless(studies, type, { ...BASE_OPTS, method: 'GLMM', ...opts, ...(regression ? { modSpec: [], interactionSpec: [] } : {}) }), args = buildReportArgs(run);
-    if (regression) args.reg = metaRegression(studies, opts.modSpec, 'GLMM', opts.ciMethod ?? 'normal', { type, interactions: opts.interactionSpec ?? [] });
+  const glmmReports = async (type, raw, opts = {}, change = m => m) => {
+    const studies = computeStudies(raw, type), run = runAnalysisHeadless(studies, type, { ...BASE_OPTS, method: 'GLMM', ...opts }), args = buildReportArgs(run);
     args.mccMethod = opts.mccMethod ?? args.mccMethod;
     args.m = change(args.m);
     args.forestOptions.m = args.m;
@@ -373,7 +369,7 @@ export async function runExportTests() {
     const estimate = fmt(back(r.est)), ci = range(back, r.z.lo, r.z.hi), year = [{ key: 'year', type: 'continuous' }];
     const reports = await glmmReports(type, rawOf(row.data, i => ({ group: isOR ? subR.group[i] : i % 2 ? 'x' : 'y', year: 1990 + i })),
       isOR ? {} : { modSpec: year, scaleModSpec: type === 'PLO' ? year : [] });
-    const left = isOR ? ' Studies that the GLMM leaves out are included.' : '';
+    const left = isOR ? ' Studies that the GLMM leaves out are included.' : '', METHOD = `Generalized linear mixed model (GLMM), ${model}, ML`;
     inBoth(`${type}: summary, with the numbers of R`, reports, { Summary: [
       `Generalized linear mixed model (GLMM), ${model}, ML`, `k = ${row.k}`, `${estimate}, SE = ${fmt(r.se)}, 95% CI ${ci}`, `|${range(back, r.z.predLo, r.z.predHi)}|`,
       `${fmt(r.tau2)}, 95% CI ${range(x => x, ...row.profile.tau2)}`, `Q (df = ${row.df})|${fmt(row.Qml)}`, 'FE = fixed effects (the same model with τ² = 0)',
@@ -390,7 +386,7 @@ export async function runExportTests() {
     inBoth(`${type}: notes of the inverse-variance parts`, reports, {
       'Publication Bias': ['These tests do not use the GLMM; the τ² for TES is from inverse-variance pooling with ML.'],
       'Influence Diagnostics': [IV + left], 'Influence Plot': [IV + left], 'Normal Q-Q Plot': [IV + left], 'Baujat Plot': [IV_FIXED + left], 'GOSH Plot': [IV_FIXED + left],
-      ...(isOR ? { 'Step-Function Selection Model': ['Unadjusted = inverse-variance pooling with ML, not the GLMM.'] } : type !== 'PLO' ? { 'Meta-Regression': [`k = ${row.kGiven} · ML · `, IV] } : { 'Location-Scale Model': [IV], 'P-uniform (': [`RE (GLMM, uncorrected)|${estimate}|${ci}|`, 'Fixed effect (inverse variance, uncorrected)|'] }),
+      ...(isOR ? { 'Step-Function Selection Model': ['Unadjusted = inverse-variance pooling with ML, not the GLMM.'] } : type !== 'PLO' ? { 'Meta-Regression': [`k = ${row.kGiven} · ${METHOD} · Normal CI`, 'compare them only between GLMM regressions on the same studies.'] } : { 'Location-Scale Model': [IV], 'P-uniform (': [`RE (GLMM, uncorrected)|${estimate}|${ci}|`, 'Fixed effect (inverse variance, uncorrected)|'] }),
     });
     if (isOR) {
       const leftOut = '1 study left out of the pooled result, because a study with no events, or only events, in both groups says nothing about the odds ratio.', pooled = 'The pooled results leave out 1 study that says nothing about the effect.';
@@ -448,7 +444,7 @@ export async function runExportTests() {
       return div;
     }));
     const interactionSpec = (row.interactions ?? []).map(ix => ({ name: ix.name, termA: key(ix.termA), termB: key(ix.termB) }));
-    return glmmReports(row.type, raw, { modSpec, interactionSpec, hasClusters: clusters, ciMethod, mccMethod }, m => m, true);
+    return glmmReports(row.type, raw, { modSpec, interactionSpec, hasClusters: clusters, ciMethod, mccMethod });
   };
   const sectionOf = (sections, heading) => sections.filter(([h]) => h.startsWith(heading)).map(([, text]) => text).join('|');
   // Texts that must not be at the regression, and names that must be escaped
@@ -497,8 +493,7 @@ export async function runExportTests() {
   {
     const row = rowNamed('IRR', 'random, continuous and categorical, rare');
     const studies = computeStudies(rawOf(row.data, i => ({ mods: { dose: row.mods.dose[i], group: row.mods.group[i] } })), row.type);
-    const args = buildReportArgs(runAnalysisHeadless(studies, row.type, { ...BASE_OPTS, method: 'GLMM' }));
-    args.reg = metaRegression(studies, row.moderators, 'GLMM', 'normal', { type: row.type });
+    const args = buildReportArgs(runAnalysisHeadless(studies, row.type, { ...BASE_OPTS, method: 'GLMM', modSpec: row.moderators }));
     args.reg = { ...args.reg, modTests: args.reg.modTests.map(t => ({ ...t, lrt: NaN, lrtP: NaN })) };       // stands for two refits without an estimate
     for (const [report, out] of [['HTML', buildReport(args)], ['DOCX', extractWt(docSectionXML('regression', args))]])
       chk(`${report} — no LRT has an estimate: NA, and what it means`, ['LRT χ²', `${LRT} NA = the model without those coefficients has no estimate.`].every(t => out.includes(t)));
@@ -515,6 +510,17 @@ export async function runExportTests() {
       ...row.terms.map((term, i) => `|${term.name}|${fmt(t.mods[i].QM)}|${fmt(term.lrt)}|${term.df}|${fmtP_APA(t.mods[i].QMp)}|${fmtP_APA(term.lrtP)}|${fmtP_APA(HOLM[i])}|`),
       'Holm correction applied across 3 moderator tests.',
     ], 'Bubble Plot — dose': [`${PARTIAL}. Interactions are not included in the points and the line, and there is no band. ${MARKERS}`] });
+  }
+
+  // An exception in the regression, by any method: the reason is in both reports
+  {
+    const studies = computeStudies([[10, 40, 20, 30], [5, 45, 9, 41], [12, 88, 15, 85], [7, 60, 11, 58], [9, 70, 16, 66]].map(([a, b, c, d], i) => ({ label: `S${i}`, a, b, c, d, mods: { x: i ? 2 : 1 } })), 'OR');
+    const say = console.error;
+    console.error = () => {};                           // a spline through two different values makes metaRegression() throw
+    const args = buildReportArgs(runAnalysisHeadless(studies, 'OR', { ...BASE_OPTS, method: 'REML', modSpec: [{ key: 'x', name: 'x', type: 'continuous', transform: 'rcs3' }] }));
+    console.error = say;
+    for (const [report, out] of [['HTML', buildReport(args)], ['DOCX', extractWt(docSectionXML('regression', args))]])
+      chk(`${report} — REML, an exception in the regression: the reason`, args.reg.rankDeficientCause === 'exception' && out.includes('Meta-Regression') && out.includes('The meta-regression stopped with an error: '));
   }
 
   // A regression without numbers: the reason, and nothing else

@@ -72,6 +72,24 @@ for (const [type, ci] of [["OR", "PL"], ["IRR", "t"], ["PLO", "PL"], ["IR", "nor
   await load(s);
   chk(`GLMM for ${type}, CI ${ci}`, $("tauMethod").value === "GLMM" && $("ciMethod").value === ci && JSON.stringify(await session()) === JSON.stringify(s), `${$("tauMethod").value} ${$("ciMethod").value}`);
 }
+// A GLMM with a regression: the loaded session gives the same regression on screen. Study 3 has no value for one of its moderators
+{
+  await load(BLANK);
+  fill("OR", Array.from({ length: 12 }, (_, i) => [`S${i + 1}`, 3 + i % 5, 40 + i, 6 + (i * 5) % 7, 38 + 2 * i, "", ""]));
+  choose("tauMethod", "GLMM"); choose("ciMethod", "t");
+  $("modType").value = "poly2"; addModerator("dose", Array.from({ length: 12 }, (_, i) => (i * 5) % 12));
+  $("modType").value = "categorical"; addModerator("arm", Array.from({ length: 12 }, (_, i) => i === 2 ? "" : "ab"[i % 2])); $("modType").value = "linear";
+  $("interactTermA").value = "dose"; $("interactTermB").value = "arm"; $("addInteraction").click();
+  await run();
+  const s = await session(), before = screenText("regressionPanel"), notes = $("bubblePlots").textContent;
+  await load(BLANK);
+  chk("a GLMM regression is gone after loading other data", $("regressionSection").style.display === "none" && $("tauMethod").value !== "GLMM");
+  await load(s);
+  await run();
+  chk("a session with a GLMM regression gives the same regression", /· Generalized linear mixed model .*dose².*×/.test(before) && before.includes("1 study left out of the regression") && screenText("regressionPanel") === before && $("bubblePlots").textContent === notes, before.slice(0, 300));
+  for (let b; (b = $("modTags").querySelector("button"));) b.click();
+  await load(BLANK);
+}
 // An effect type without a GLMM, in a session changed by hand: REML, not an analysis by another name
 fill("RR"); choose("tauMethod", "REML");
 const edited = await session();

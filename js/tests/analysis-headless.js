@@ -24,9 +24,10 @@
 //   bayesMu0, bayesSigmaMu, bayesSigmaTau,
 //   fsnTrivial, fsnDirection
 //
-// method "GLMM" (OR, IRR, PLO, IR): the pooled result, subgroups, leave-one-out and cumulative analysis are GLMMs. Every other analysis that needs a
-// τ² estimator gets `iv`, the inverse-variance fit with ML, so "GLMM" reaches none of them. The result then has ivMethod "ML" and mIV, that fit
-// (both null for the other methods), and opts.isGLMM is true (false for the other methods). If the GLMM did not converge, its numbers in m are NaN.
+// method "GLMM" (OR, IRR, PLO, IR): the pooled result, subgroups, leave-one-out, cumulative analysis and meta-regression are GLMMs. A meta-regression
+// without an estimate still has a `reg`: regressionProblem() in sections.js says why it has no numbers. Every other analysis that needs a τ² estimator
+// gets `iv`, the inverse-variance fit with ML, so "GLMM" reaches none of them. The result then has ivMethod "ML" and mIV, that fit (both null for the
+// other methods), and opts.isGLMM is true (false for the other methods). If the GLMM did not converge, its numbers in m are NaN.
 // =============================================================================
 
 import {
@@ -161,7 +162,18 @@ function _runSensitivityBatch(studies, iv, opts) {
   return { influence, baujatResult, blupResult, qqResiduals, qqLabels, cumResults, cumulativeStudies };
 }
 
-function _runRegressionBatch(studies, iv, opts) {
+// The rest of the analysis does not depend on the meta-regression, so an exception there becomes a result without numbers, with the reason in `error`
+function _runRegression(studies, { type, method, ciMethod, alpha, modSpec, interactionSpec }) {
+  try {
+    return metaRegression(studies, modSpec, method, ciMethod, { type, alpha, interactions: interactionSpec });
+  } catch (e) {
+    console.error("Meta-regression failed:", e);
+    return { error: `The meta-regression stopped with an error: ${e.message}`, rankDeficient: true, rankDeficientCause: "exception", k: 0, modTests: [], convergence: null,
+      ...(method === "GLMM" ? { isGLMM: true, type } : {}) };
+  }
+}
+
+function _runRegressionBatch(studies, opts) {
   const { type, method, ciMethod, alpha, modSpec, scaleModSpec, interactionSpec } = opts;
 
   const subgroup = subgroupAnalysis(studies, method, ciMethod, alpha, type);
@@ -169,7 +181,7 @@ function _runRegressionBatch(studies, iv, opts) {
   if (scaleModSpec.length > 0) {
     ls = lsModel(studies, modSpec, scaleModSpec, { ciMethod, alpha, locInteractions: interactionSpec });
   } else if (modSpec.length > 0 || interactionSpec.length > 0) {
-    reg = metaRegression(studies, modSpec, iv.method, ciMethod, { alpha, interactions: interactionSpec });
+    reg = _runRegression(studies, opts);
   }
   return { subgroup, reg, ls };
 }
@@ -221,7 +233,7 @@ export function runAnalysisHeadless(studies, type, opts) {
   const { bayesResult, reMeanRef, sensitivityRows } = _runBayesBatch(studies, m, opts);
   const pubBias    = _runPubBiasBatch(studies, iv, opts);
   const sensitivity = _runSensitivityBatch(studies, iv, opts);
-  const regression  = _runRegressionBatch(studies, iv, opts);
+  const regression  = _runRegressionBatch(studies, opts);
 
   return {
     m, ivMethod: opts.isGLMM ? iv.method : null, mIV: opts.isGLMM ? iv.m : null, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,

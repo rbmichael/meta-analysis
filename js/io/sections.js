@@ -626,6 +626,9 @@ export const regressionStudyNote = reg => !reg?.isGLMM ? "" : [
   reg.kMissing > 0 && `${reg.kMissing} ${reg.kMissing === 1 ? "study" : "studies"} left out of the regression, because ${reg.kMissing === 1 ? "it has" : "they have"} no value for a moderator.`,
 ].filter(Boolean).join(" ");
 
+// Whether the per-moderator tests have a column for the LRT. With a GLMM also without any: NA then says that a model has no estimate
+export const hasRegressionLrt = reg => (reg.modTests ?? []).some(mt => isFinite(mt.lrt) || (reg.isGLMM && mt.QMdf > 0));
+
 // Below the per-moderator tests
 export const regressionLrtNote = reg => !reg?.isGLMM ? ""
   : "LRT = likelihood ratio test against a GLMM on the same studies without the coefficients of that row."
@@ -704,10 +707,12 @@ const collinearText = ({ colKinds }) => {
 const splineText = ({ name, knots }) => `The studies used have too few different values of ${name} for a spline with ${knots} knots, or too many of them share one value. `
   + (knots > 3 ? "Use fewer knots, or a linear term." : "Use a linear term.");
 
-// Why a GLMM regression has no numbers, as {severity, text}; null if it has them, or is by another method. The text holds names that the user typed
+// Why a GLMM regression has no numbers, as {severity, text}; null if it has them, or is by another method. An exception in the calculation: with every
+// method. The text holds names that the user typed
 export function regressionProblem(reg) {
-  if (!reg?.isGLMM) return null;
   const warn = text => ({ severity: "warn", text });
+  if (reg?.rankDeficientCause === "exception") return warn(reg.error);
+  if (!reg?.isGLMM) return null;
   if (!reg.rankDeficient) {
     if (reg.convergence?.converged !== false) return null;
     const why = { ...GLMM_PROBLEM, no_se: "the standard errors could not be calculated." }[reg.convergence.reason];
@@ -727,11 +732,10 @@ export function regressionProblem(reg) {
 
 export function regressionData(args) {
   const { reg, ciMethod, ciLevel = "95", adjPs = null, mccLabel = "" } = args;
-  const problem = regressionProblem(reg);            // a GLMM regression without numbers: only the reason
+  const problem = regressionProblem(reg);            // no numbers: only the reason
   if (problem) return { problem, studyNote: regressionStudyNote(reg) };
   if (!reg || reg.rankDeficient || !reg.colNames) return null;
-  // With a GLMM in the pooled result, a regression by another method uses the inverse-variance method of the run
-  const method = reg.isGLMM ? poolingLabel(reg, args.method) : args.ivMethod ?? args.method;
+  const method = poolingLabel(reg, args.method);
   const widthCiLabel = ciLevel + "% CI";
 
   const ciLabel   = REG_CI_LABEL[reg.test];
@@ -773,8 +777,7 @@ export function regressionData(args) {
     + `<em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${fmtP_APA(reg.QEp)}.`
     + (reg.p > 1 ? ` <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> ${fmtP_APA(reg.QMp)}.` : "")
     + R2str + clusterNote + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres))
-    + (!reg.isGLMM ? sentence(inverseVarianceNote(args))
-      : sentence(regressionModelNote(reg)) + sentence(regressionStudyNote(reg)) + sentence(clusterProblem(reg, args.studies, "regression")?.text));
+    + (reg.isGLMM ? sentence(regressionModelNote(reg)) + sentence(regressionStudyNote(reg)) + sentence(clusterProblem(reg, args.studies, "regression")?.text) : "");
 
   const metaLine  = `k = ${reg.k}  ·  ${method}  ·  ${ciLabel}  ·  τ² = ${fmt(reg.tau2)}  ·  I² = ${fmt(reg.I2)}%`;
   const metaExtra = (reg.p > 1 && isFinite(reg.R2) ? ` · R² = ${fmt(reg.R2 * 100)}%` : "")
@@ -786,7 +789,7 @@ export function regressionData(args) {
   let modTests = null;
   if (reg.modTests && reg.modTests.length > 1) {
     const modQlabel = reg.QMdist === "F" ? "<em>F</em>" : "χ²";
-    const hasLRT    = reg.modTests.some(mt => isFinite(mt.lrt) || (reg.isGLMM && mt.QMdf > 0));    // with a GLMM, NA says that a model has no estimate
+    const hasLRT    = hasRegressionLrt(reg);
     const hasAdj    = Array.isArray(adjPs) && adjPs.length === reg.modTests.length;
     const modHeaders = [
       "Moderator", `${modQlabel} (Wald)`,
