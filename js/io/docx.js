@@ -26,7 +26,7 @@ import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
          regressionFittedData, locationScaleData, permutationData,
          rveData, threeLevelData, sensitivityData, forestNote, cumulativeNote, orchardNote,
-         pooledK, inverseVarianceNote, withNote,
+         pooledK, inverseVarianceNote, withNote, arrowNote,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge,
          mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData,
          mvTables, mvFitLine, mvStudyData } from "./sections.js";
@@ -994,7 +994,7 @@ export async function buildDocx(args) {
       "Simonsohn et al. (2014). Only studies with p < .05 included."),
     ...docPUniform(docArgs, ctx),
 
-    ...figSection("P-uniform", "puniformPlot", "P-uniform plot (van Assen et al., 2015)", ""),
+    ...figSection("P-uniform", "puniformPlot", "P-uniform plot (van Assen et al., 2015)", arrowNote([m.ciLow, m.ciHigh])),
 
     // Selection model
     ...docSelectionModel(docArgs, ctx),

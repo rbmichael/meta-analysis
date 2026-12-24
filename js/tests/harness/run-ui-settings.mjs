@@ -1,7 +1,7 @@
 // =============================================================================
 // run-ui-settings.mjs — every setting must change what it should, on screen and in both reports
 //
-//   node js/tests/harness/run-ui-settings.mjs [part]        (1, 2 or 3; run_tests.mjs runs each part as its own process)
+//   node js/tests/harness/run-ui-settings.mjs [part]        (1, 2, 3 or 4; run_tests.mjs runs each part as its own process)
 //
 // One row per setting value: [setting, value, panel, shown, says]
 //   panel   where the result is shown (an id, or "summary")
@@ -73,6 +73,47 @@ if (!PART || PART === "1") {
     chk(`ciLevel = ${level}`, texts.every(([, t]) => t.includes(`${level}% CI`) && !/95% (CI|CrI|Pred)/.test(t)), texts.map(([n, t]) => `${n}: ${t.match(/.{30}95% (CI|CrI|Pred).{20}/)?.[0]}`).join("; "));
   }
   choose("ciLevel", "95");
+}
+
+if (!PART || PART === "4") {
+  fill("OR", bcg);
+  await table("Generalized linear mixed model (GLMM)", [
+    ["tauMethod", "GLMM", "results", CI, "Pooling: Generalized linear mixed model (GLMM), hypergeometric-normal, ML "],
+  ]);
+  choose("tauMethod", "GLMM");
+  await table("Confidence interval with a GLMM", [
+    ["ciMethod", "t", "results", CI, "CI method: t-dist"], ["ciMethod", "PL", "results", CI, "Profile Likelihood"],
+  ]);
+  choose("cumulativeOrder", "effect_desc");
+  chk("the note below the cumulative plot follows the order", screenText("cumulativeNote").startsWith("Studies added from largest to smallest effect") && screenText("cumulativeNote").includes("Each step is a GLMM"), screenText("cumulativeNote"));
+  choose("cumulativeOrder", "input");
+
+  console.log("--- What a GLMM allows ---");
+  const off = sel => [...$(sel).options].filter(o => o.disabled).map(o => o.value);
+  const allowed = [];
+  for (const type of [...$("effectType").options].map(o => o.value)) {
+    choose("effectType", type);
+    if (!off("tauMethod").includes("GLMM")) allowed.push(type);
+  }
+  chk("offered for OR, IRR, PLO and IR only", allowed.sort().join() === "IR,IRR,OR,PLO", allowed.join());
+  set("useTrimFill", false);
+  choose("effectType", "OR"); choose("tauMethod", "REML"); choose("ciMethod", "KH");
+  set("useTrimFill", true); set("useTFAdjusted", true);
+  choose("tauMethod", "GLMM");
+  chk("no Knapp-Hartung and no trim-and-fill: KH becomes normal", off("ciMethod").join() === "KH" && $("ciMethod").value === "normal" && ["useTrimFill", "useTFAdjusted", "tfEstimator"].every(id => $(id).disabled) && !$("useTrimFill").checked,
+    `${off("ciMethod")} ${$("ciMethod").value} ${["useTrimFill", "useTFAdjusted", "tfEstimator"].map(id => $(id).disabled)}`);
+  choose("tauMethod", "REML");
+  chk("  both come back with another method", !off("ciMethod").length && !$("useTrimFill").disabled);
+  choose("tauMethod", "GLMM"); choose("ciMethod", "PL");
+  chk("profile likelihood keeps the GLMM", $("tauMethod").value === "GLMM" && $("ciMethod").value === "PL");
+  choose("effectType", "RR");
+  chk("an effect type without it gives REML", $("tauMethod").value === "REML" && !off("ciMethod").length && !$("useTrimFill").disabled, $("tauMethod").value);
+  choose("ciMethod", "normal");
+  // bcg has clusters: their RVE settings follow the method as soon as it is chosen, without a run
+  fill("OR", bcg);
+  const rve = async method => { choose("tauMethod", method); await new Promise(r => setTimeout(r, 200)); return $("rveSettings").style.display; };    // they fade out
+  const shownThen = [await rve("REML"), await rve("GLMM"), await rve("REML")];
+  chk("no RVE settings for a GLMM", shownThen.join() === ",none,", shownThen.join());
 }
 
 if (!PART || PART === "2") {

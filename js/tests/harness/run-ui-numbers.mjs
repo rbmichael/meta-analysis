@@ -5,7 +5,9 @@
 //
 // Data are typed into the table. Unless noted, they are the BCG trials (metadat::dat.bcg, odds ratios) and the expected
 // values come from metafor 5.2-1; the R call is given with each test. Never copy an expected value from the app.
+// Those of the generalized linear mixed model are read from crosscheck_glmm.json, written by scripts/crosscheck_glmm.R.
 // =============================================================================
+import { readFileSync } from "node:fs";
 import { $, window, until, cell, modCell, modColumns, choose, fill, addModerator, removeTag, upload, run, download, report,
          screenText, htmlText, wordText, reportPlots, chk, finish } from "./ui-test-env.mjs";
 
@@ -169,5 +171,117 @@ for (const [label, text] of [["the exported file", csv], ["a file from version 1
   $("previewImport").click();
   chk(`importing ${label} gives the same table`, tableValues() === before, tableValues());
 }
+
+console.log("--- Generalized linear mixed model (GLMM) ---");
+// Field `ml` of each fit: the highest point of the same likelihood found by another optimizer in R. A normal CI is est ∓ qnorm × se.
+const GLMM = JSON.parse(readFileSync(new URL("../crosscheck_glmm.json", import.meta.url)));
+const niel = GLMM.rows.find(r => r.type === "OR" && r.name === "nielweise2007"), sub = GLMM.subsets.find(s => s.type === "OR" && s.analysis === "subgroup");
+const f3 = v => v.toFixed(3), or = x => f3(Math.exp(x)), ci = (lo, hi) => `[${lo}, ${hi}]`, orCI = r => ci(or(r.lo), or(r.hi));
+const at = (r, z) => ({ lo: r.est - z * r.se, hi: r.est + z * r.se });
+const N = niel.data;
+fill("OR", N.a.map((_, i) => [`S${i + 1}`, N.a[i], N.b[i], N.c[i], N.d[i], sub.group[i], ""]));
+choose("tauMethod", "GLMM");
+await run();
+const all = niel.ml, fe = niel.ee.ml, tau2 = niel.profile.tau2.map(f3);
+const shown = () => screenText("results");
+const has = (label, text) => chk(`${label}: ${text}`, shown().includes(text), shown().slice(0, 900));
+has("pooled OR", `${or(all.est)} SE = ${f3(all.se)} 95% CI ${orCI(all.z)}`);
+has("on the log scale", `log scale: ${f3(all.est)} | SE = ${f3(all.se)} | 95% CI ${ci(f3(all.z.lo), f3(all.z.hi))}`);
+has("prediction interval", ci(or(all.z.predLo), or(all.z.predHi)));
+has("fixed effect", `(FE) ${or(fe.est)} SE = ${f3(fe.se)} 95% CI ${orCI(at(fe, Z[95]))}`);
+has("τ² with its profile interval", `τ²=${f3(all.tau2)} ${ci(...tau2)}`);
+has("I²", `I²=${f3(all.I2)}%`);
+has("Q, likelihood ratio", `Q(${niel.df}) = ${f3(niel.Qml)}`);
+has("one study left out", `k = ${niel.k} (${niel.kGiven - niel.k} left out)`);
+const pooled = [`Odds Ratio (OR) — Random Effects (RE) | ${or(all.est)}, SE = ${f3(all.se)}, 95% CI ${orCI(all.z)}`,
+  `Pooled (GLMM) | ${or(all.est)} | ${f3(all.se)} | ${orCI(all.z)}`, `${f3(all.tau2)}, 95% CI ${ci(...tau2)}`, f3(niel.Qml), `k = ${niel.k} (${niel.kGiven - niel.k} left out)`];
+chk("study table: no weights, one pooled row", !screenText("studyTable").includes("Weight (%)") && !row("studyTable", "Pooled (FE)")
+  && row("studyTable", "Pooled (GLMM)") === `Pooled (GLMM) ${or(all.est)} ${or(all.z.lo)} ${or(all.z.hi)} ${f3(all.se)}` && row("studyTable", "S1").split(" ").length === 5,
+  [row("studyTable", "Pooled (GLMM)"), row("studyTable", "S1")]);
+for (const id of ["radialPlotBlock", "blupBlock", "hetDiagSection", "bayesSection", "rveSection", "threeLevelSection"]) chk(`no ${id}`, $(id).style.display === "none", $(id).style.display);
+
+// The subgroup fits of the file; Q between = Q of all studies − Q within them, with the p of R's pchisq (see crosscheck-glmm.mjs)
+const groups = ["before 1999", "1999 and later"].map(g => sub.parts.find(p => p.group === g));
+for (const g of groups) {
+  const cells = [or(g.ml.est), f3(g.ml.se), orCI(g.ml.z), f3(g.ml.tau2), g.ml.I2.toFixed(1)], left = g.kGiven - g.k;
+  const onScreen = row("subgroupTable", g.group);
+  chk(`subgroup ${g.group} on screen`, onScreen === `${g.group} ${g.k}${left ? ` (${left} left out)` : ""} ${cells.join(" ")}`, onScreen);
+  pooled.push(`${g.group} | ${g.k} | ${cells.join(" | ")}`);
+}
+const between = `between(1) = ${f3(sub.all.Qml - groups[0].Qml - groups[1].Qml)}, p = .794`;          // "Q" with a subscript
+chk("Q between on screen", screenText("subgroupTable").includes("Q" + between), screenText("subgroupTable"));
+await inReports("GLMM", ...pooled, between);
+
+for (const [l, key] of [["90", 90], ["99", 99]]) {
+  level(l);
+  await run();
+  has(`${l}% CI`, `SE = ${f3(all.se)} ${l}% CI ${orCI(at(all, Z[key]))}`);
+  has(`${l}% CI of the fixed effect`, `SE = ${f3(fe.se)} ${l}% CI ${orCI(at(fe, Z[key]))}`);
+  await inReports(`${l}%`, `SE = ${f3(all.se)}, ${l}% CI ${orCI(at(all, Z[key]))}`);
+}
+level("95");
+choose("ciMethod", "t");
+await run();
+has("t interval", `95% CI ${orCI(all.t)}`);
+has("  and its prediction interval", ci(or(all.t.predLo), or(all.t.predHi)));
+await inReports("t", orCI(all.t));
+choose("ciMethod", "PL");
+await run();
+const pl = ci(...niel.profile.mu.map(or));
+has("profile likelihood interval", `95% CI ${pl}`);
+await inReports("PL", pl);
+choose("ciMethod", "normal");
+
+// Leave-one-out: the same fits without one study
+const loo = GLMM.subsets.find(s => s.type === "PLO" && s.analysis === "leaveoneout"), expit = x => f3(1 / (1 + Math.exp(-x)));
+fill("PLO", loo.data.x.map((x, i) => [`Trial ${i + 1}`, x, loo.data.n[i], "", ""]));
+await run();
+chk("the GLMM stays selected for a proportion", $("tauMethod").value === "GLMM");
+const looTexts = [htmlText(await report()), await wordText()];
+for (const p of [loo.parts[0], loo.parts.at(-1)]) {
+  const cells = [`Trial ${p.omit}`, expit(p.ml.est), expit(p.ml.z.lo), expit(p.ml.z.hi), f3(p.ml.I2), f3(p.ml.tau2)];
+  const onScreen = row("sensitivityPanel", cells[0]);
+  chk(`leave-one-out without ${cells[0]} on screen`, onScreen?.startsWith(cells.join(" ") + " "), onScreen);
+  // the reports mark with " *" a row that changes the significance
+  const found = looTexts.map(t => t.replaceAll(`${cells[0]} * |`, `${cells[0]} |`).includes(cells.join(" | ")));
+  chk(`  and in both reports`, found.every(Boolean), found);
+}
+chk("no estimator is marked", !screenText("sensitivityPanel").includes("★") && screenText("sensitivityPanel").includes("no estimator is marked"), screenText("sensitivityPanel").slice(-400));
+
+// Analyses without a GLMM version use inverse variance with ML:
+//   (control = list(threshold = 1e-12): with the default threshold tau2 stops short of the maximum and z is -9.696)
+//   rma(yi, vi, mods = ~ ablat, data = d, method = "ML"): b = -0.0327, se = 0.0034, z = -9.706; rma(yi, vi, data = d, method = "ML"): OR 0.476 [0.336, 0.675], tau2 = 0.302, I2 = 91.228
+//   leave1out() of the latter: estimate 1 = -0.734. rma.glmm(measure = "OR", model = "CM.EL", data = dat.bcg): -0.753811, se 0.180064, tau2 0.311635
+fill("OR", bcg(i => `c${i % 5}`));
+addModerator("ablat", ablat);
+choose("tauMethod", "GLMM");                  // the RVE settings follow the method when it is chosen, and the table when it is edited
+await run();
+chk("BCG: the pooled result is the GLMM", shown().includes(`${or(-0.753811)} SE = 0.180`) && shown().includes("τ²=0.312"), shown().slice(0, 300));
+chk("meta-regression with ML", row("regressionPanel", "ablat")?.startsWith("ablat -0.033 0.003 -9.706 ") && screenText("regressionPanel").includes("· ML ·"), row("regressionPanel", "ablat"));
+chk("estimator comparison: ML row", row("sensitivityPanel", "Maximum Likelihood (ML)") === "Maximum Likelihood (ML) 0.476 0.336 0.675 0.302 91.228", row("sensitivityPanel", "Maximum Likelihood (ML)"));
+chk("influence diagnostics with ML", row("influenceDiagTable", "Trial 1")?.startsWith("Trial 1 -0.734 "), row("influenceDiagTable", "Trial 1"));
+chk("clusters: said on screen, no RVE settings", shown().includes("Cluster-robust SE is not available with a GLMM") && $("rveSettings").style.display === "none", $("rveSettings").style.display);
+
+// The screen's notes are those of the reports
+const notes = ["forestNote", "influencePlotNote", "baujatNote", "qqNote", "cumulativeNote", "orchardNote"];
+const texts = [htmlText(await report()), await wordText()];
+chk("meta-regression with ML in both reports", texts.every(t => t.includes("ablat | -0.033 | 0.003")));
+for (const id of notes) {
+  const note = screenText(id);
+  chk(`${id} is shown, and is in both reports`, !$(id).hidden && note.length > 20 && texts.every(t => t.includes(note)), note);
+}
+for (const [id, text] of [["studyTable", "A GLMM does not give weights to studies."], ["influenceDiagTable", "This analysis has no GLMM version."],
+  ["regressionPanel", "This analysis has no GLMM version."], ["pubBiasStats", "These tests do not use the GLMM; the τ² for TES is from inverse-variance pooling with ML."]])
+  chk(`note below ${id}`, screenText(id).includes(text) && texts.every(t => t.includes(text)), screenText(id).slice(-300));
+removeTag("modTags", "ablat");
+await run();
+const unadjusted = "Unadjusted = inverse-variance pooling with ML, not the GLMM.";
+chk("note of the selection model", screenText("selectionModelPanel").includes(unadjusted), screenText("selectionModelPanel").slice(-300));
+await inReports("selection model", unadjusted);
+choose("tauMethod", "REML");
+await run();
+chk("  and the RVE settings are back", $("rveSettings").style.display !== "none" && $("rveSection").style.display !== "none", [$("rveSettings").style.display, $("rveSection").style.display]);
+const left = ["results", "studyTable", "subgroupTable", "sensitivityPanel", "influenceDiagTable", "pubBiasStats", "selectionModelPanel"].filter(id => $(id).style.display !== "none" && screenText(id).includes("GLMM"));
+chk("with REML the notes are gone", [...notes, "pUniformNote"].every(id => $(id).hidden && !$(id).textContent) && !left.length, [notes.filter(id => !$(id).hidden), left]);
 
 finish("tests of numbers on screen and in reports");

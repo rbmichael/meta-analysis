@@ -81,7 +81,7 @@ export const GLMM_MARKER_NOTE = "Larger markers = more precise studies (1/varian
 export const NO_ESTIMATE_NOTE = "— = no estimate: too little information, or the model did not converge.";
 
 // limits: of the intervals in a plot. "" if they all end
-const arrowNote = limits => limits.some(v => Math.abs(v) === Infinity) ? "Arrow = no limit on that side." : "";
+export const arrowNote = limits => limits.some(v => Math.abs(v) === Infinity) ? "Arrow = no limit on that side." : "";
 
 // Below analyses that have no GLMM version. args: as for the reports
 // model: "" for analyses that have no τ² (Baujat and GOSH plots)
@@ -89,6 +89,13 @@ export const inverseVarianceNote = ({ ivMethod, m }, model = ` with ${ivMethod}`
   : `This analysis has no GLMM version. It uses inverse-variance pooling${model}, with a continuity correction where needed.`
     + (m?.kLeftOut > 0 ? " Studies that the GLMM leaves out are included." : "");
 export const withNote = (text, note) => [text, note].filter(Boolean).join(" ");
+
+// Notes that are part of a longer text in the reports, and that the screen shows by itself
+export const glmmTableNote = m => [GLMM_WEIGHT_NOTE, GLMM_STUDY_NOTE, leftOutNote(m)].filter(Boolean).join(" ");
+export const glmmForestNote = (m, shown) => !m.isGLMM ? "" : [shown === "FE" ? "" : arrowNote([m.ciLow, m.ciHigh]), GLMM_STUDY_NOTE, leftOutNote(m)].filter(Boolean).join(" ");
+export const glmmLooNote = rows => withNote("Each row is a GLMM.", rows.some(r => isNaN(r.estimate)) && NO_ESTIMATE_NOTE);
+export const GLMM_ESTIMATOR_NOTE = "Inverse-variance pooling, not a GLMM, so no estimator is marked as the selected one.";
+export const pubBiasIvNote = ivMethod => !ivMethod ? "" : `These tests do not use the GLMM; the τ² for TES is from inverse-variance pooling with ${ivMethod}.`;
 
 const anyCluster = studies => studies.some(s => !s.filled && s.cluster?.trim());
 
@@ -190,7 +197,7 @@ export function summaryData(args) {
 
   const note = isMHorPeto
     ? `Fixed-effect pooling (${methodLabel}) — RE estimate, τ², and prediction interval not applicable. FE = fixed effects; CI = confidence interval.`
-    : `FE = fixed effects${m.isGLMM ? " (the same model with τ² = 0)" : ""}; RE = random effects; CI = confidence interval; PI = prediction interval.${cles ? " CLES = common language effect size = Φ(g/√2); probability that a randomly drawn score from group 1 exceeds group 2 (McGraw & Wong, 1992)." : ""}${m.isClustered ? " Robust CI uses cluster-robust (sandwich) standard errors." : ""}${m.isGLMM ? sentence(GLMM_NOTE) + (rows.some(([, v]) => v.includes("∞")) ? " ∞ = no upper limit." : "") + sentence(leftOutNote(m)) : ""}`;
+    : `FE = fixed effects${m.isGLMM ? " (the same model with τ² = 0)" : ""}; RE = random effects; CI = confidence interval; PI = prediction interval.${cles ? " CLES = common language effect size = Φ(g/√2); probability that a randomly drawn score from group 1 exceeds group 2 (McGraw & Wong, 1992)." : ""}${m.isClustered ? " Robust CI uses cluster-robust (sandwich) standard errors." : ""}${m.isGLMM ? sentence(GLMM_NOTE) + (rows.some(([, v]) => v.includes("∞")) ? " ∞ = no limit on that side." : "") + sentence(leftOutNote(m)) : ""}`;
 
   return {
     settings,
@@ -279,7 +286,7 @@ export function pubBiasData(args) {
     + `WAAP-WLS = weighted average of adequately powered studies; statistic is bias-corrected effect estimate [${ciLevel}% CI], unrestricted WLS; `
     + "Henmi-Copas = bias-robust CI centred on FE estimate (DL τ²). "
     + "NA = fewer than 3 eligible studies or missing cell counts."
-    + (args.ivMethod ? ` These tests do not use the GLMM; the τ² for TES is from inverse-variance pooling with ${args.ivMethod}.` : "");
+    + sentence(pubBiasIvNote(args.ivMethod));
 
   return { headers: ["Test", "Statistic", "<em>p</em>"], rows, note, fsnLine, trimFill: trimFillText(args) };
 }
@@ -579,7 +586,7 @@ export function studyTableData(args) {
   if (hasWeights) pooledRow.push("100%");
   if (showFEcol) pooledRow.push("100%");
 
-  const weightNote = m.isGLMM ? `${GLMM_WEIGHT_NOTE} ${GLMM_STUDY_NOTE}${sentence(leftOutNote(m))}` : showFEcol ? "RE and FE weights shown." : `${m.isMH ? "Mantel-Haenszel" : "Peto"} weights shown.`;
+  const weightNote = m.isGLMM ? glmmTableNote(m) : showFEcol ? "RE and FE weights shown." : `${m.isMH ? "Mantel-Haenszel" : "Peto"} weights shown.`;
   const note = `Effect size = ${profile.label}. SE = standard error. CI = confidence interval. ${weightNote}`
     + (studies.some(d => d.filled) ? " Trim-and-fill imputed rows are included." : "");
 
@@ -925,7 +932,7 @@ export function sensitivityData(args) {
   });
   const sigChanges = loo.rows.map(row => row.significant !== fullSig);
   const looNote = ivNote + "Rows marked * change statistical significance (<em>p</em> = .05 threshold) when that study is omitted. Δ estimate = LOO estimate minus full-set estimate."
-    + (m.isGLMM ? " Each row is a GLMM." + (loo.rows.some(r => isNaN(r.estimate)) ? sentence(NO_ESTIMATE_NOTE) : "") : "");
+    + (m.isGLMM ? sentence(glmmLooNote(loo.rows)) : "");
 
   // ── Estimator comparison ───────────────────────────────────────────────────
   const estData = estimatorComparison(realStudies, ciMethod, alpha);
@@ -941,7 +948,7 @@ export function sensitivityData(args) {
       sensFv(row.i2),
     ];
   });
-  const estNote = (m.isGLMM ? "Inverse-variance pooling, not a GLMM, so no estimator is marked as the selected one. " : isMHorPeto ? ivNote : "★ = currently selected estimator. ") + "Estimates on the same scale as the primary analysis.";
+  const estNote = (m.isGLMM ? GLMM_ESTIMATOR_NOTE + " " : isMHorPeto ? ivNote : "★ = currently selected estimator. ") + "Estimates on the same scale as the primary analysis.";
 
   return { loo: { headers: looHeaders, rows: looRows, sigChanges, note: looNote }, est: { headers: estHeaders, rows: estRows, note: estNote } };
 }

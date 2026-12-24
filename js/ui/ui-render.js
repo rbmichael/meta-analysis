@@ -8,14 +8,15 @@
 // Extracted from ui.js (item 4.2.1 of TECHNICAL IMPROVEMENT ROADMAP).
 // =============================================================================
 
-import { fmt, fmtP_APA as fmtPval } from "../core/format.js";
+import { fmt, fmtLimit, fmtInterval, fmtP_APA as fmtPval } from "../core/format.js";
 import { effectProfiles } from "../core/profiles.js";
 import { Z_95 } from "../core/constants.js";
 import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
 import { adjustPvals } from "../stats/regression.js";
 import { studyWeights } from "../stats/binary.js";
-import { normalQuantile } from "../core/utils.js";
-import { permPval, selModelData, sdScaleNote, centredNote, REG_CI_LABEL, convergenceBadge, influenceFlags, influenceThresholds } from "../io/sections.js";
+import { chiSquareCDF, normalQuantile } from "../core/utils.js";
+import { permPval, selModelData, sdScaleNote, centredNote, REG_CI_LABEL, convergenceBadge, influenceFlags, influenceThresholds,
+  summaryData, subgroupData, poolingLabel, glmmTableNote, glmmLooNote, GLMM_ESTIMATOR_NOTE } from "../io/sections.js";
 import { drawPCurve, drawPUniform } from "../plots/plots.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { HELP_LABELS } from "./help-labels.js";
@@ -50,7 +51,56 @@ const _centredHTML = centres => {
   const note = centredNote(centres);
   return note ? `<div class="reg-note">ℹ ${escapeHTML(note)}</div>` : "";
 };
+const _noteHTML = note => note ? `<div class="reg-note">ℹ ${escapeHTML(note)}</div>` : "";
 const _ciLabel = alpha => Math.round((1 - alpha) * 100) + "% CI";
+
+// ---------------- POOLED RESULT OF A GLMM ----------------
+// The pooled panel. A model that did not converge has no numbers (all NaN), and a profile likelihood interval can be without a limit.
+// The name of the method and the note below are those of the reports.
+export function buildGLMMPooledHTML({ m, profile, studies, method, ciMethod, alpha }) {
+  const ciLevel = String(Math.round((1 - alpha) * 100)), ciLbl = _ciLabel(alpha);
+  const tr = v => profile.transform(v);
+  const pct = v => isFinite(v) ? `${fmt(v)}%` : "—";
+  const none = m.convergence?.converged === false;
+  const half = normalQuantile(1 - alpha / 2) * m.seFE;
+  const scale = profile.isLog ? "log scale" : profile.analysisScaleLabel;
+  const onScale = text => scale ? `<div class="result-log-note">${scale}: ${text}</div>` : "";
+  const onScaleEst = (est, se, lo, hi) => onScale(`${fmt(est)} | SE = ${fmt(se)} | ${ciLbl} ${fmtInterval(lo, hi)}`);
+  const pred = isFinite(m.predLow) ? fmtInterval(tr(m.predLow), tr(m.predHigh)) : none ? "—" : "NA (k &lt; 3)";
+  const k = `k = ${m.k}${m.kLeftOut > 0 ? ` (${m.kLeftOut} left out)` : ""}`;
+  const { note } = summaryData({ m, profile, studies, method, ciMethod, tf: [], ciLevel });
+  return renderConvergenceBadge(m.convergence) + `
+    <div class="result-re-primary">
+      <span class="result-label">${profile.label} (RE)</span>
+      <span class="result-re-value">${fmt(tr(m.RE))}</span>
+      <span class="result-se">SE = ${fmt(m.seRE)}</span>
+      <span class="result-ci">${ciLbl} ${fmtInterval(tr(m.ciLow), tr(m.ciHigh))}</span>
+    </div>
+    ${onScaleEst(m.RE, m.seRE, m.ciLow, m.ciHigh)}
+    <div class="result-method-note">${poolingLabel(m, method)}${hBtn("tau.GLMM")} &nbsp;·&nbsp; ${k}</div>
+    <div class="result-stat-row">
+      <span class="result-row-label">Test of pooled effect</span>
+      <span class="result-stat-value">${m.dist === "t" ? `<em>t</em>(${m.df})` : "<em>z</em>"} = ${fmt(m.stat)}, <em>p</em> ${fmtPval(m.pval)}</span>
+    </div>
+    <div class="result-stat-row">
+      <span class="result-row-label">Prediction interval</span>
+      <span class="result-stat-value">${pred}${hBtn("het.pred")}</span>
+    </div>
+    ${isFinite(m.predLow) ? onScale(fmtInterval(m.predLow, m.predHigh)) : ""}
+    <div class="result-fe-secondary">
+      <span class="result-label">${profile.label} (FE)</span>
+      <span>${fmt(tr(m.FE))}</span>
+      <span class="result-se">SE = ${fmt(m.seFE)}</span>
+      <span class="result-ci">${ciLbl} ${fmtInterval(tr(m.FE - half), tr(m.FE + half))}</span>
+    </div>
+    ${onScaleEst(m.FE, m.seFE, m.FE - half, m.FE + half)}
+    <div class="result-het-group">
+      <div class="result-section-label">Heterogeneity</div>
+      <div class="result-het-stats">τ²=${m.tau2Boundary ? '0 <span class="badge-warn" title="τ² optimizer converged at the boundary (constrained to 0)">(boundary)</span>' : fmt(m.tau2)} ${fmtInterval(m.tauCI[0], m.tauCI[1])}${hBtn("het.tau2")} &nbsp;·&nbsp; <em>I</em>²=${pct(m.I2)} [${pct(m.I2CI[0])}, ${pct(m.I2CI[1])}]${hBtn("het.I2")} &nbsp;·&nbsp; <em>H</em>²-CI=${fmtInterval(m.H2CI[0], m.H2CI[1])}${hBtn("het.H2")}</div>
+      <div class="result-het-stats result-het-test"><em>Q</em>(${m.df}) = ${fmt(m.Q)}, <em>p</em> ${fmtPval(m.df > 0 ? 1 - chiSquareCDF(m.Q, m.df) : NaN)}</div>
+    </div>
+    <div class="result-method-note">${note}</div>`;
+}
 
 // ---------------- META-REGRESSION RESULTS PANEL ----------------
 
@@ -240,7 +290,8 @@ function _contrastBlock(colNames, detailsClass, summaryHTML, noteHTML) {
 }
 
 // ---- Location-scale model panel ----
-export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.05) {
+// note: inverseVarianceNote(), with a GLMM
+export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.05, note = "") {
   const panel   = document.getElementById("regressionPanel");
   const section = document.getElementById("regressionSection");
   section.style.display = "";
@@ -329,7 +380,7 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
       <br><span style="color:var(--fg-muted);font-size:0.93em">LL = ${fmt(ls.LL)} (ML; log τ²ᵢ = Zᵢγ)</span>
     </div>
     <div class="reg-body">
-      ${renderConvergenceBadge(ls.convergence)}${excWarn}
+      ${_noteHTML(note)}${renderConvergenceBadge(ls.convergence)}${excWarn}
       <p style="margin:4px 0 2px;font-weight:600;font-size:0.95em">Location model — E[yᵢ] = Xᵢβ</p>
       <table class="reg-table">
         <thead><tr>
@@ -403,7 +454,7 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
     </div>`;
 }
 
-export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods = [], alpha = 0.05) {
+export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods = [], alpha = 0.05, note = "") {
   const panel = document.getElementById("regressionPanel");
   const section = document.getElementById("regressionSection");
 
@@ -535,7 +586,7 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
       <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmt(reg.AIC)} &nbsp;·&nbsp; BIC&nbsp;=&nbsp;${fmt(reg.BIC)} &nbsp;·&nbsp; LL&nbsp;=&nbsp;${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` &nbsp;·&nbsp; KH&nbsp;<em>s</em>²&nbsp;=&nbsp;${fmt(reg.s2)}` : ""}&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${method}; compare ${method === "REML" ? "models with same predictors only" : "any nested models"})</span></span>
     </div>
     <div class="reg-body">
-      ${renderConvergenceBadge(reg.convergence)}${clusterRegNote}${excludedWarning}${lowDfWarning}${vifWarning}
+      ${_noteHTML(note)}${renderConvergenceBadge(reg.convergence)}${clusterRegNote}${excludedWarning}${lowDfWarning}${vifWarning}
       <table class="reg-table">
         <thead><tr>
           <th>Term</th><th>β</th><th>SE</th><th>${statLabel}</th>
@@ -599,11 +650,11 @@ export const TAU_METHOD_LABELS = {
   EBLUP:  "EBLUP (= REML)",
 };
 
-function sensFv(v)  { return isFinite(v) ? v.toFixed(3) : "—"; }
+const sensFv = v => fmtLimit(v);                                  // as in sections.js: a GLMM interval can be without a limit
 function sensFvp(v) { return isFinite(v) ? (v < 0.001 ? "< .001" : v.toFixed(3).replace(/^0\./, ".")) : "—"; }
 function sensTrunc(s, n) { const e = escapeHTML(s); return e.length > n ? e.slice(0, n - 1) + "\u2026" : e; }
 
-function buildLooBody(loo, fullSig, fullEst, profile, alpha) {
+function buildLooBody(loo, fullSig, fullEst, profile, alpha, glmm) {
   if (loo.rows.length === 0) {
     return `<p class="sens-placeholder">Need at least 3 studies for leave-one-out analysis.</p>`;
   }
@@ -645,6 +696,7 @@ function buildLooBody(loo, fullSig, fullEst, profile, alpha) {
     <div class="sens-note">
       Rows highlighted amber: removing that study changes statistical significance (p = .05 threshold).
       Δ estimate = back-transformed leave-one-out estimate minus full-set estimate.
+      ${glmm ? escapeHTML(glmmLooNote(loo.rows)) : ""}
     </div>`;
 }
 
@@ -678,7 +730,7 @@ function buildEstimatorBody(estData, method, profile, alpha) {
       </thead>
       <tbody>${rows}</tbody>
     </table>
-    <div class="sens-note">★ = currently selected estimator.</div>`;
+    <div class="sens-note">${method === "GLMM" ? GLMM_ESTIMATOR_NOTE : "★ = currently selected estimator."}</div>`;
 }
 export function renderSensitivityPanel(studies, m, method, ciMethod, profile, alpha = 0.05, opts = {}) {
   const { isMHFallback = false } = opts;
@@ -696,7 +748,7 @@ export function renderSensitivityPanel(studies, m, method, ciMethod, profile, al
   const loo     = leaveOneOut(studies, method, ciMethod, m, { alpha });
   const fullSig = loo.full.pval < 0.05;
   const fullEst = profile.transform(loo.full.RE);
-  const looBody = buildLooBody(loo, fullSig, fullEst, profile, alpha);
+  const looBody = buildLooBody(loo, fullSig, fullEst, profile, alpha, method === "GLMM");
 
   // ---- Estimator comparison ----
   const estBody = buildEstimatorBody(estimatorComparison(studies, ciMethod, alpha), method, profile, alpha);
@@ -736,7 +788,8 @@ export function renderStudyTable(studies, m, profile, alpha = 0.05) {
   const container = document.getElementById("studyTable");
   if (!container) return;
 
-  const showFEcol = !m.isMH && !m.isPeto;     // Mantel-Haenszel and Peto have one set of weights
+  const hasWeights = !m.isGLMM;
+  const showFEcol = !m.isMH && !m.isPeto && hasWeights;     // Mantel-Haenszel and Peto have one set of weights
   const weights   = studyWeights(studies, m);
   const weightsFE = studyWeights(studies, m, "FE");
 
@@ -776,7 +829,7 @@ export function renderStudyTable(studies, m, profile, alpha = 0.05) {
       <th>${_ciLabel(alpha)} (low)</th>
       <th>${_ciLabel(alpha)} (high)</th>
       <th>${seLabel}</th>
-      <th>${weightLabel}</th>
+      ${hasWeights ? `<th>${weightLabel}</th>` : ""}
       ${showFEcol ? "<th>FE Weight</th>" : ""}
     </tr>`;
 
@@ -787,7 +840,7 @@ export function renderStudyTable(studies, m, profile, alpha = 0.05) {
       <td>${fmtVal(r.lo)}</td>
       <td>${fmtVal(r.hi)}</td>
       <td>${fmtVal(r.se)}</td>
-      <td>${fmtPct(r.pct)}</td>
+      ${hasWeights ? `<td>${fmtPct(r.pct)}</td>` : ""}
       ${showFEcol ? `<td>${fmtPct(r.pctFE)}</td>` : ""}
     </tr>`).join("");
 
@@ -802,20 +855,22 @@ export function renderStudyTable(studies, m, profile, alpha = 0.05) {
       <td>100%</td>
     </tr>` : "";
 
-  const pooledLabel = m.isMH ? "Pooled (MH)" : m.isPeto ? "Pooled (Peto)" : "Pooled (RE)";
+  const pooledLabel = m.isMH ? "Pooled (MH)" : m.isPeto ? "Pooled (Peto)" : m.isGLMM ? "Pooled (GLMM)" : "Pooled (RE)";
   const pooledSE    = isFinite(m.seRE) ? m.seRE : m.seFE;
+  const fmtPooled   = m.isGLMM ? fmtLimit : fmtVal;         // no number if it did not converge; a limit can be infinite
   const pooledRow = `
     <tr class="pooled-row">
       <td>${pooledLabel}</td>
-      <td>${fmtVal(pooledEf)}</td>
-      <td>${fmtVal(pooledLo)}</td>
-      <td>${fmtVal(pooledHi)}</td>
-      <td>${fmtVal(pooledSE)}</td>
-      <td>100%</td>
+      <td>${fmtPooled(pooledEf)}</td>
+      <td>${fmtPooled(pooledLo)}</td>
+      <td>${fmtPooled(pooledHi)}</td>
+      <td>${fmtPooled(pooledSE)}</td>
+      ${hasWeights ? "<td>100%</td>" : ""}
       ${showFEcol ? "<td>—</td>" : ""}
     </tr>`;
 
-  container.innerHTML = `<table class="study-table">${headerRow}${studyRows}${feRow}${pooledRow}</table>`;
+  container.innerHTML = `<table class="study-table">${headerRow}${studyRows}${feRow}${pooledRow}</table>`
+    + (m.isGLMM ? `<div class="reg-note">${escapeHTML(glmmTableNote(m))}</div>` : "");
 }
 
 // ---------------- P-CURVE PANEL ----------------
@@ -910,7 +965,7 @@ const SEL_FORMULA = {
 };
 
 // r: result of the selection model, or null when not run. label: name of the weight scheme.
-export function renderSelectionModelPanel(r, label, profile, ciLevel = "95") {
+export function renderSelectionModelPanel(r, label, profile, ciLevel = "95", ivMethod = null) {
   const panel = document.getElementById("selectionModelPanel");
   if (!panel) return;
   const note = (text, cls = "sel-note") => `<p class="${cls}">${text}</p>`;
@@ -928,7 +983,7 @@ export function renderSelectionModelPanel(r, label, profile, ciLevel = "95") {
   }
 
   // Same table as in the exports. Cells may contain <em>, never user text.
-  const d = selModelData({ sel: r, profile, selLabel: label, ciLevel });
+  const d = selModelData({ sel: r, profile, selLabel: label, ciLevel, ivMethod });
   const rows = d.rows.map(cells => cells.length < d.nCols
     ? `<tr><td>${cells[0]}</td><td colspan="${d.nCols - 1}">${cells[1]}</td></tr>`
     : `<tr>${cells.map(c => `<td>${c}</td>`).join("")}</tr>`).join("");
@@ -942,7 +997,8 @@ export function renderSelectionModelPanel(r, label, profile, ciLevel = "95") {
     + (d.isMLE ? renderConvergenceBadge(r.convergence) : "");
 }
 
-export function buildInfluenceHTML(influence, isOpen = true) {
+// note: inverseVarianceNote(), with a GLMM
+export function buildInfluenceHTML(influence, isOpen = true, note = "") {
   const k    = influence.length;
   const rows = influence.map(d => {
     const flags    = influenceFlags(d);
@@ -975,6 +1031,7 @@ export function buildInfluenceHTML(influence, isOpen = true) {
       ${rows}
     </table>
     <small style="color:var(--fg-muted);">${escapeHTML(influenceThresholds(k))}</small>
+    ${note ? `<div class="reg-note">${escapeHTML(note)}</div>` : ""}
   </details>`;
 }
 
@@ -1070,7 +1127,25 @@ export function buildSensitivityHTML(rows, profile, ciLevel, currentSigmaMu, cur
   </p>`;
 }
 
-export function buildSubgroupHTML(subgroup, profile, hasClusters) {
+// Subgroups pooled with a GLMM: the cells and the note of the reports, which also name the studies left out of each group
+function buildGLMMSubgroupHTML(args) {
+  const d = subgroupData(args);
+  const rows = Object.values(args.subgroup.groups).map((r, i) => {
+    const [group, k, ...cells] = d.rows[i];
+    const left = r.kLeftOut > 0 ? ` (${r.kLeftOut} left out)` : "";
+    return `<tr><td>${escapeHTML(group)}</td><td>${k}${left}</td>${cells.map(c => `<td>${c}</td>`).join("")}</tr>`;
+  }).join("");
+  return `<b>Subgroup analysis:${hBtn("diag.subgroup")}</b><br>
+    <table border="1">
+      <tr><th>Group</th><th>k</th><th>Effect</th><th>SE</th><th>CI</th><th>τ²</th><th>I² (%)</th></tr>
+      ${rows}
+    </table>
+    <div class="reg-note">${d.note.replace(/<em>Q<\/em>_(total|within|between)/g, "<em>Q</em><sub>$1</sub>")}</div>`;
+}
+
+// args: { m, studies, ciLevel }, used with a GLMM
+export function buildSubgroupHTML(subgroup, profile, hasClusters, args = {}) {
+  if (subgroup.isGLMM) return buildGLMMSubgroupHTML({ ...args, subgroup, profile });
   const noGroupWarn = subgroup.kNoGroup > 0
     ? `<div class="reg-note reg-warn">⚠ ${subgroup.kNoGroup} ${subgroup.kNoGroup === 1 ? "study" : "studies"} excluded from subgroup analysis (no group label assigned).</div>`
     : "";
@@ -1170,13 +1245,14 @@ export function renderPermResults(permResult, reg) {
     ${modTable}`;
 }
 
-export function renderGoshInfo(result, profile) {
+// note: inverseVarianceNote(), with a GLMM
+export function renderGoshInfo(result, profile, note = "") {
   const el = document.getElementById("goshInfo");
   if (!el) return;
   const { count, k, sampled } = result;
   const sampleNote = sampled
     ? ` (random sample of ${count.toLocaleString()} of ${(Math.pow(2, k) - 1).toLocaleString()} possible subsets)`
     : ` (all ${count.toLocaleString()} non-empty subsets)`;
-  el.innerHTML = `<p class="gosh-info">GOSH plot: ${k} studies, fixed-effects model${sampleNote}.</p>`;
+  el.innerHTML = `<p class="gosh-info">GOSH plot: ${k} studies, fixed-effects model${sampleNote}.${note ? ` ${escapeHTML(note)}` : ""}</p>`;
 }
 

@@ -149,7 +149,8 @@ function getGuide()      { return (_guideMod      ??= import(`./guide.js${_cb}` 
 function getOnboarding() { return (_onboardingMod ??= import(`./onboarding.js${_cb}`).catch(e => { _onboardingMod = null; throw e; })); }
 import { serializeSession, parseSession, missingInputCols } from "../io/session.js";
 import { saveDraft, loadDraft, clearDraft } from "../io/autosave.js";
-import { MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem } from "../io/sections.js";
+import { MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, convergenceBadge, inverseVarianceNote, pubBiasIvNote,
+         glmmForestNote, cumulativeNote, orchardNote, arrowNote } from "../io/sections.js";
 import { downloadBlob, readTextFile, serializeCSV } from "../io/io.js";
 import { Z_95 } from "../core/constants.js";
 import { regStars, regFmtP, buildRegCoeffRows, buildRegFittedRows,
@@ -158,7 +159,7 @@ import { regStars, regFmtP, buildRegCoeffRows, buildRegFittedRows,
          renderPCurvePanel, renderPUniformPanel, renderSelectionModelPanel,
          buildInfluenceHTML, bayesInterpretation, buildBayesSummaryHTML,
          buildSensitivityHTML, buildSubgroupHTML, renderGoshInfo,
-         formatContrastResult, renderPermResults, buildTag, renderConvergenceBadge }
+         formatContrastResult, renderPermResults, buildTag, renderConvergenceBadge, buildGLMMPooledHTML }
   from "./ui-render.js";
 import { validateRow, gatherSessionState, readRveRho } from "./ui-state.js";
 import { initTable, moderators, doAddModerator, removeModerator, clearModerators,
@@ -913,6 +914,7 @@ document.getElementById("cumulativeOrder").addEventListener("change", () => {
     appState.reportArgs = { ...appState.reportArgs,
       cumForestOptions: { ...appState.reportArgs.cumForestOptions, results: cumResults, order, currentPage: 0 } };
   }
+  _renderGLMMNotes();
 });
 document.getElementById("cumulativeFunnelStep").addEventListener("input", e => {
   if (!cumFunnelPlot.studies) return;
@@ -1398,7 +1400,7 @@ document.getElementById("ciMethod").addEventListener("change", () => {
   const ciSel  = document.getElementById("ciMethod");
   const tauSel = document.getElementById("tauMethod");
   // If PL is chosen but τ² is not likelihood-based, auto-switch τ² to REML.
-  if (ciSel.value === "PL" && tauSel.value !== "REML" && tauSel.value !== "ML") {
+  if (ciSel.value === "PL" && !["REML", "ML", "GLMM"].includes(tauSel.value)) {
     tauSel.value = "REML";
   }
   syncPLAvailability();
@@ -1953,7 +1955,7 @@ function populateEffectTypeDropdowns() {
   document.getElementById("previewEffectType").innerHTML = html;
 }
 
-// Profile Likelihood CI requires a likelihood-based τ² estimator (REML or ML).
+// Profile Likelihood CI requires a likelihood-based τ² estimator (REML or ML) or the GLMM.
 // When a method-of-moments estimator is selected, disable the PL option.
 // When PL is selected, auto-switch τ² to REML.
 function syncPLAvailability() {
@@ -1961,7 +1963,7 @@ function syncPLAvailability() {
   const ciSel  = document.getElementById("ciMethod");
   const plOpt  = ciSel.querySelector('option[value="PL"]');
   if (!plOpt) return;
-  const likelihoodBased = tauSel.value === "REML" || tauSel.value === "ML";
+  const likelihoodBased = ["REML", "ML", "GLMM"].includes(tauSel.value);
   plOpt.disabled = !likelihoodBased;
   if (!likelihoodBased && ciSel.value === "PL") {
     ciSel.value = "normal";
@@ -1971,16 +1973,17 @@ function syncPLAvailability() {
 // MH is available for OR, RR, RD; Peto is available for OR only.
 // When MH or Peto is selected: lock CI method to "normal" and disable trim-and-fill.
 // Show #rveSettings whenever the table has any non-empty cluster cell and the
-// current method is not MH/Peto.  Called eagerly on table edits, CSV import,
+// current method is not MH, Peto or GLMM.  Called eagerly on table edits, CSV import,
 // session restore, and method change — not gated on a Run.
 function syncRveVisibility() {
   const method = document.getElementById("tauMethod")?.value ?? "";
-  const isMHorPeto = method === "MH" || method === "Peto";
+  const noClusters = method === "MH" || method === "Peto" || method === "GLMM";
   const hasClusters = [...document.querySelectorAll("#inputTable .cluster")]
     .some(el => el.value.trim() !== "");
-  setVisible(document.getElementById("rveSettings"), hasClusters && !isMHorPeto);
+  setVisible(document.getElementById("rveSettings"), hasClusters && !noClusters);
 }
 
+// The GLMM is available for OR, IRR, PLO and IR. Its CI can be normal, t or profile likelihood, and it has no trim-and-fill.
 function syncMHOptions(type) {
   const tauSel  = document.getElementById("tauMethod");
   const ciSel   = document.getElementById("ciMethod");
@@ -1991,28 +1994,35 @@ function syncMHOptions(type) {
 
   const mhTypes   = ["OR", "RR", "RD"];
   const petoTypes = ["OR"];
+  const glmmTypes = ["OR", "IRR", "PLO", "IR"];
+  const glmmOpt   = tauSel.querySelector('option[value="GLMM"]');
 
   mhOpt.disabled   = !mhTypes.includes(type);
   petoOpt.disabled = !petoTypes.includes(type);
+  glmmOpt.disabled = !glmmTypes.includes(type);
 
   // If selected method is no longer valid for this type, reset to REML.
   if (tauSel.value === "MH"   && mhOpt.disabled)   tauSel.value = "REML";
   if (tauSel.value === "Peto" && petoOpt.disabled)  tauSel.value = "REML";
+  if (tauSel.value === "GLMM" && glmmOpt.disabled)  tauSel.value = "REML";
 
   const isMHorPeto = tauSel.value === "MH" || tauSel.value === "Peto";
+  const isGLMM     = tauSel.value === "GLMM";
 
-  // Lock CI method to normal when MH/Peto is active; re-enable otherwise.
+  // Lock CI method to normal when MH/Peto is active; a GLMM has no Knapp-Hartung. Re-enable otherwise.
   Array.from(ciSel.options).forEach(opt => {
-    opt.disabled = isMHorPeto && opt.value !== "normal";
+    opt.disabled = (isMHorPeto && opt.value !== "normal") || (isGLMM && opt.value === "KH");
   });
-  if (isMHorPeto) ciSel.value = "normal";
+  if (isMHorPeto || (isGLMM && ciSel.value === "KH")) ciSel.value = "normal";
 
-  // Disable trim-and-fill for MH/Peto (incompatible weighting).
+  // Disable trim-and-fill for MH/Peto (incompatible weighting) and for the GLMM.
+  const noTrimFill = isMHorPeto || isGLMM;
   if (tfCheck) {
-    tfCheck.disabled = isMHorPeto;
-    if (isMHorPeto) tfCheck.checked = false;
+    tfCheck.disabled = noTrimFill;
+    if (noTrimFill) tfCheck.checked = false;
     const tfEst = document.getElementById("tfEstimator");
-    if (tfEst) tfEst.disabled = isMHorPeto || !tfCheck.checked;
+    if (tfEst) tfEst.disabled = noTrimFill || !tfCheck.checked;
+    if (isGLMM) syncTrimFillState();          // also its "adjusted estimate" checkbox
   }
 
   syncRveVisibility();
@@ -2227,7 +2237,7 @@ const diagnosticsState = {
   influence: null, baujatResult: null, profile: null,
   qqResiduals: null, qqLabels: null,
   studies: null, m: null, type: null,
-  showQQ: false, showLabbe: false, isMHorPeto: false,
+  showQQ: false, showLabbe: false, showRadial: false,
 };
 const bubblePlotState = { bubbleResult: null, moderators: null, usePartialBubble: false };
 const robPlotState    = {
@@ -2255,6 +2265,7 @@ document.querySelectorAll(".forest-pool-btn").forEach(btn => {
     }
     const { totalPages } = drawForest(forestPlot.args.studies, forestPlot.args.m, { ...forestPlot.args.options, page: forestPlot.page });
     renderForestNav(totalPages);
+    _renderGLMMNotes();
   });
 });
 
@@ -2318,7 +2329,7 @@ function redrawCachedPlots() {
     drawBaujatPlot(diagnosticsState.baujatResult, diagnosticsState.profile, { theme });
     if (diagnosticsState.showQQ)
       drawQQPlot(diagnosticsState.qqResiduals, diagnosticsState.qqLabels, { theme });
-    if (!diagnosticsState.isMHorPeto && diagnosticsState.studies?.length >= 2)
+    if (diagnosticsState.showRadial)
       drawRadialPlot(diagnosticsState.studies, diagnosticsState.m, diagnosticsState.profile, { theme });
     if (diagnosticsState.showLabbe)
       drawLabbe(diagnosticsState.studies, diagnosticsState.m, diagnosticsState.profile, { type: diagnosticsState.type, theme });
@@ -2390,7 +2401,10 @@ const renderForestNav = makeNavRenderer({
   navId:   "forestNav",
   prevId:  "forestPrev",
   nextId:  "forestNext",
-  note:    k => `Pooled estimate includes all ${k} studies`,
+  note:    k => {                              // a GLMM leaves out studies without information
+    const m = forestPlot.args?.m;
+    return m?.isGLMM && m.kLeftOut > 0 ? `Pooled estimate includes ${m.k} of ${k} studies` : `Pooled estimate includes all ${k} studies`;
+  },
   getKAll: () => forestPlot.args?.studies?.length ?? "?",
   getPage: () => forestPlot.page,
   setPage: p  => { forestPlot.page = p; },
@@ -2645,7 +2659,7 @@ function runGosh() {
     resetControls();
     const xAxis = document.getElementById("goshXAxis").value;
     drawGoshPlot(result, profile, { xAxis, theme: appState.plotTheme });
-    renderGoshInfo(result, profile);
+    renderGoshInfo(result, profile, inverseVarianceNote(appState.reportArgs, ""));
   }
 
   function onProgress(done, total) {
@@ -2895,7 +2909,10 @@ function _animateFresh(el) {
 
 function _renderRveThreeLevel(ctx) {
   const { profile, m, rveResult, threeLevelResult } = ctx;
-  const { alpha, hasClusters, isMHorPeto } = ctx.opts;
+  const { alpha, hasClusters, isMHorPeto, isGLMM } = ctx.opts;
+
+  // Without them a GLMM would show "Assign a Cluster ID", which would not enable them
+  for (const id of ["rveSection", "threeLevelSection"]) document.getElementById(id).style.display = isGLMM ? "none" : "";
 
   // RVE section
   {
@@ -2903,7 +2920,7 @@ function _renderRveThreeLevel(ctx) {
     const elRveSummary  = document.getElementById("rveSummary");
     const elRveEmpty    = document.getElementById("rveEmptyState");
     const elRveSettings = document.getElementById("rveSettings");
-    const showRve = hasClusters && !isMHorPeto;
+    const showRve = hasClusters && !isMHorPeto && !isGLMM;
     if (elRveSettings) setVisible(elRveSettings, showRve);
     if (elRve) {
       if (showRve && rveResult) {
@@ -2942,7 +2959,7 @@ function _renderRveThreeLevel(ctx) {
     const elThree        = document.getElementById("threeLevelSection");
     const elThreeSummary = document.getElementById("threeLevelSummary");
     const elThreeEmpty   = document.getElementById("threeLevelEmptyState");
-    const showThree = hasClusters && !isMHorPeto;
+    const showThree = hasClusters && !isMHorPeto && !isGLMM;
     if (elThree) {
       if (showThree && threeLevelResult) {
         if (elThreeEmpty) elThreeEmpty.style.display = "none";
@@ -2977,7 +2994,7 @@ function _renderRveThreeLevel(ctx) {
 function _renderPooledPanel(ctx) {
   const { profile, m, studies, bayesResult, sensitivityRows, profileLikResult, reMeanRef,
           missingCorrelation, type, mAdjusted, tf } = ctx;
-  const { alpha, isMHorPeto, hasClusters, bayesSigmaMu, bayesSigmaTau,
+  const { method, ciMethod, alpha, isMHorPeto, isGLMM, hasClusters, bayesSigmaMu, bayesSigmaTau,
           tfEstimator, useTF } = ctx.opts;
 
   // ── Profile likelihood ───────────────────────────────────────────────────────
@@ -3072,7 +3089,7 @@ function _renderPooledPanel(ctx) {
   const analysisScaleFELine = analysisScaleLabel
     ? `<div class="result-log-note">${analysisScaleLabel}: ${fmt(m.FE)} | SE = ${fmt(m.seFE)} | ${ciLbl} [${fmt(m.FE - feZ * m.seFE)}, ${fmt(m.FE + feZ * m.seFE)}]</div>`
     : "";
-  document.getElementById("results").innerHTML = warningHTML + clusterBanner + (isMHorPeto ? `
+  document.getElementById("results").innerHTML = warningHTML + clusterBanner + (isGLMM ? buildGLMMPooledHTML({ m, profile, studies, method, ciMethod, alpha }) : isMHorPeto ? `
     <div class="result-re-primary">
       <span class="result-label">${profile.label} (${methodLabel})</span>
       <span class="result-re-value">${fmt(FE_disp)}</span>
@@ -3211,6 +3228,7 @@ function _renderPubBiasPanel(ctx) {
         ).join("<br>\n        ")}
       </div>
     </details>
+    ${ctx.ivMethod ? `<div class="reg-note">ℹ ${escapeHTML(pubBiasIvNote(ctx.ivMethod))}</div>` : ""}
   `;
   _animateFresh(document.getElementById("results"));
 }
@@ -3224,7 +3242,7 @@ function _renderForestAndBubbles(ctx) {
           rveResult, threeLevelResult, bayesResult, sensitivityRows, profileLikResult,
           pcurve, puniform, subgroup, missingCorrelation } = ctx;
   const { mAdjusted } = ctx;
-  const { method, ciMethod, alpha, isMHorPeto, hasClusters, useTF,
+  const { method, ciMethod, alpha, isMHorPeto, isGLMM, hasClusters, useTF,
           selModeVal, selPreset, fsnTrivial, fsnDirection, tfEstimator, cumulativeOrder } = ctx.opts;
 
   // ── Bubble plots ─────────────────────────────────────────────────────────────
@@ -3338,6 +3356,7 @@ function _renderForestAndBubbles(ctx) {
   const labbeTypes  = ["OR", "RR", "RD"];
   const showLabbe   = labbeTypes.includes(type);
   const showQQ      = qqResiduals.length >= 3;
+  const showRadial  = studies.length >= 2 && !isMHorPeto && !isGLMM;
 
   blupPlot.result   = blupResult;
   blupPlot.profile  = profile;
@@ -3348,14 +3367,14 @@ function _renderForestAndBubbles(ctx) {
   document.getElementById("blupBlock").style.display       = blupResult ? "" : "none";
   document.getElementById("baujatPlotBlock").style.display = baujatResult ? "" : "none";
   document.getElementById("qqPlotBlock").style.display     = showQQ ? "" : "none";
-  document.getElementById("radialPlotBlock").style.display = studies.length >= 2 && !isMHorPeto ? "" : "none";
+  document.getElementById("radialPlotBlock").style.display = showRadial ? "" : "none";
   document.getElementById("labbeBlock").style.display      = showLabbe ? "" : "none";
 
   Object.assign(diagnosticsState, {
     influence, baujatResult, profile,
     qqResiduals, qqLabels,
     studies, m, type,
-    showQQ, showLabbe, isMHorPeto,
+    showQQ, showLabbe, showRadial,
   });
 
   drawIfVisible("diagnosticSection", () => {
@@ -3366,7 +3385,7 @@ function _renderForestAndBubbles(ctx) {
     }
     drawBaujatPlot(baujatResult, profile, { theme: appState.plotTheme });
     if (showQQ)  drawQQPlot(qqResiduals, qqLabels, { theme: appState.plotTheme });
-    if (studies.length >= 2 && !isMHorPeto) drawRadialPlot(studies, m, profile, { theme: appState.plotTheme });
+    if (showRadial) drawRadialPlot(studies, m, profile, { theme: appState.plotTheme });
     if (showLabbe) drawLabbe(studies, m, profile, { type, theme: appState.plotTheme });
   });
 
@@ -3429,6 +3448,7 @@ function _renderForestAndBubbles(ctx) {
   }
 
   // ── Validation warnings + run-state badges ────────────────────────────────────
+  _renderGLMMNotes();
   updateValidationWarnings(studies, excluded, softWarnings);
 
   const ts = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -3445,6 +3465,21 @@ function _renderForestAndBubbles(ctx) {
   _buildJumpPill();
 }
 
+// The notes of the reports that a GLMM needs below the plots on screen. Empty, and hidden, for the other methods.
+function _renderGLMMNotes() {
+  const args = appState.reportArgs;
+  if (!args) return;
+  const glmm = !!args.m?.isGLMM;
+  const set = (id, text) => { const el = document.getElementById(id); el.textContent = text; el.hidden = !text; };
+  set("forestNote",        glmm ? glmmForestNote(args.m, forestPlot.poolDisplay) : "");
+  set("influencePlotNote", glmm ? inverseVarianceNote(args) : "");
+  set("baujatNote",        glmm ? inverseVarianceNote(args, "") : "");
+  set("qqNote",            glmm ? inverseVarianceNote(args) : "");
+  set("cumulativeNote",    glmm ? cumulativeNote(args.cumForestOptions.order, `${args.ciLevel}% CI`, { m: args.m, results: args.cumForestOptions.results }) : "");
+  set("orchardNote",       glmm ? orchardNote(args) : "");
+  set("pUniformNote",      glmm ? arrowNote([args.m.ciLow, args.m.ciHigh]) : "");
+}
+
 // ── All DOM writes: renders every output panel from computed results ──────────
 function _renderAllResults(ctx) {
   const { type, profile, studies, all, m,
@@ -3452,6 +3487,8 @@ function _renderAllResults(ctx) {
           pcurve, puniform, selResult } = ctx;
   const { method, ciMethod, alpha, isMHorPeto, hasClusters,
           selModeVal, selPreset } = ctx.opts;
+  const { ivMethod } = ctx;          // with a GLMM: the method of the analyses that have no GLMM version, otherwise null
+  const ivNote = inverseVarianceNote(ctx);
 
   _renderPooledPanel(ctx);
   _renderPubBiasPanel(ctx);
@@ -3461,9 +3498,10 @@ function _renderAllResults(ctx) {
   const elSubgroupSection    = document.getElementById("subgroupSection");
   const elSubgroupTable      = document.getElementById("subgroupTable");
   const influenceOpen = elInfluenceDiagTable.querySelector(".sens-block")?.open ?? true;
-  const influenceHTML = buildInfluenceHTML(influence, influenceOpen);
+  const influenceHTML = buildInfluenceHTML(influence, influenceOpen, ivNote);
   const hasSubgroup   = subgroup && subgroup.G >= 2;
-  const subgroupHTML  = hasSubgroup ? buildSubgroupHTML(subgroup, profile, hasClusters) : "";
+  const ciLevel       = String(Math.round((1 - alpha) * 100));
+  const subgroupHTML  = hasSubgroup ? buildSubgroupHTML(subgroup, profile, hasClusters, { m, studies, ciLevel }) : "";
   elInfluenceDiagTable.innerHTML = influenceHTML;
   elInfluenceDiagTable.querySelectorAll(".sens-summary").forEach(summary => {
     summary.addEventListener("click", e => { if (e.target.closest(".help-btn")) e.preventDefault(); });
@@ -3481,19 +3519,19 @@ function _renderAllResults(ctx) {
   pUniformPlot.result = puniform; pUniformPlot.m = m; pUniformPlot.profile = profile;
   renderPCurvePanel(pcurve, { theme: appState.plotTheme });
   renderPUniformPanel(puniform, m, profile, { theme: appState.plotTheme, ciLabel: `${Math.round((1 - alpha) * 100)}% CI` });
-  renderSelectionModelPanel(selResult, selectionLabel(selModeVal, selPreset), profile, String(Math.round((1 - alpha) * 100)));
+  renderSelectionModelPanel(selResult, selectionLabel(selModeVal, selPreset), profile, ciLevel, ivMethod);
 
   // ── Regression panel ─────────────────────────────────────────────────────────
   const kExcluded = (reg ?? ls) ? studies.length - (reg ?? ls).k : 0;
   if (ls) {
     appState.results.reg = null;
     appState.results.ls  = ls.rankDeficient ? null : ls;
-    renderLocationScalePanel(ls, ciMethod, kExcluded, alpha);
+    renderLocationScalePanel(ls, ciMethod, kExcluded, alpha, ivNote);
   } else {
     appState.results.ls  = null;
     appState.results.reg = (reg && !reg.rankDeficient) ? reg : null;
     const _allTermMods = [...moderators, ...interactions.map(ix => ({ name: ix.name }))];
-    renderRegressionPanel(reg ?? {}, method, ciMethod, kExcluded, _allTermMods, alpha);
+    renderRegressionPanel(reg ?? {}, ivMethod ?? method, ciMethod, kExcluded, _allTermMods, alpha, ivNote);
   }
   document.getElementById("permSection").style.display = appState.results.reg ? "" : "none";   // not for location-scale models
   _clearPermResults();
@@ -3501,6 +3539,9 @@ function _renderAllResults(ctx) {
   appState.results.alpha = alpha;   // of this run, for contrasts tested later
 
   _renderForestAndBubbles(ctx);
+
+  // A GOSH plot of the same studies is kept, so its note must follow the method of this run
+  if (goshState.result) renderGoshInfo(goshState.result, goshState.profile, inverseVarianceNote(ctx, ""));
 }
 
 // The run in Standard mode. Returns "" or, if there are no results, the reason.
@@ -3593,7 +3634,7 @@ function _runStandardAnalysis() {
     if (nonConverged.length) {
       const sources = nonConverged.map(c => c.source);
       console.warn("[FOSMA] Optimizer did not converge:",
-        nonConverged.map(c => `${c.source} (${c.iters}/${c.maxIters} iters)`).join("; "));
+        nonConverged.map(c => c.source === "GLMM" ? convergenceBadge(c).text : `${c.source} (${c.iters}/${c.maxIters} iters)`).join("; "));
       showConvergenceToast(sources);
     }
   }

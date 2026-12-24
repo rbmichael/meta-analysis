@@ -58,13 +58,36 @@ await load(withSettings);
 chk("all come back", !differ(values(), set), differ(values(), set));
 chk("  and are saved again as before", JSON.stringify(await session()) === JSON.stringify(withSettings));
 await load(BLANK);
-for (const method of ["MH", "Peto"]) {
+for (const method of ["MH", "Peto", "GLMM"]) {
   fill("OR"); choose("tauMethod", method);
   const s = await session();
   await load(BLANK);
   await load(s);
   chk(`tauMethod = ${method}`, $("tauMethod").value === method && $("ciMethod").value === "normal" && $("useTrimFill").disabled);
 }
+for (const [type, ci] of [["OR", "PL"], ["IRR", "t"], ["PLO", "PL"], ["IR", "normal"]]) {
+  fill(type); choose("tauMethod", "GLMM"); choose("ciMethod", ci);
+  const s = await session();
+  await load(BLANK);
+  await load(s);
+  chk(`GLMM for ${type}, CI ${ci}`, $("tauMethod").value === "GLMM" && $("ciMethod").value === ci && JSON.stringify(await session()) === JSON.stringify(s), `${$("tauMethod").value} ${$("ciMethod").value}`);
+}
+// An effect type without a GLMM, in a session changed by hand: REML, not an analysis by another name
+fill("RR"); choose("tauMethod", "REML");
+const edited = await session();
+await load(BLANK);
+await load({ ...edited, settings: { ...edited.settings, tauMethod: "GLMM", ciMethod: "KH" } });
+await run();
+chk("a session with GLMM for risk ratios gives REML", $("tauMethod").value === "REML" && $("ciMethod").value === "KH" && (await report()).includes("Pooling: REML") && !screenText("results").includes("GLMM"), `${$("tauMethod").value} ${screenText("results").slice(0, 200)}`);
+// Importing a CSV file of another effect type does the same
+fill("OR"); choose("tauMethod", "REML");
+const file2 = await download("export");
+fill("PLO"); choose("tauMethod", "GLMM");
+await upload("csvFile", "data.csv", file2);
+choose("previewEffectType", "RR");
+$("previewImport").click();
+chk("a CSV file of risk ratios ends the GLMM", $("effectType").value === "RR" && $("tauMethod").value === "REML" && $("tauMethod").querySelector('[value="GLMM"]').disabled, `${$("effectType").value} ${$("tauMethod").value}`);
+await load(BLANK);
 
 console.log("--- Data, moderators and risk of bias in a session ---");
 await load(BLANK);

@@ -147,6 +147,9 @@
             <optgroup label="Alias">
               <option value="EBLUP">Empirical Best Linear Unbiased Predictor (EBLUP)</option>
             </optgroup>
+            <optgroup label="Exact likelihood">
+              <option value="GLMM">Generalized linear mixed model (GLMM)</option>
+            </optgroup>
             <optgroup label="Fixed effects">
               <option value="MH">Mantel-Haenszel (MH)</option>
               <option value="Peto">Peto one-step (Peto)</option>
@@ -615,6 +618,7 @@
             </div>
             <svg id="forestPlot" role="img" aria-label="Forest plot" width="900" height="420"></svg>
             <div id="forestNav"></div>
+            <p class="plot-note" id="forestNote" hidden></p>
           </div>
         </div>
 
@@ -776,6 +780,7 @@
               <button class="export-btn" data-target="influencePlot" data-format="tiff">TIFF</button>
             </div>
             <svg id="influencePlot" role="img" aria-label="Influence diagnostics plot" width="500" height="400"></svg>
+            <p class="plot-note" id="influencePlotNote" hidden></p>
           </div>
           <div class="plot-block" id="blupBlock" style="display:none">
             <p class="plot-label">BLUPs (shrunken study estimates)<button class="help-btn" data-help="diag.blup" title="Help">?</button></p>
@@ -804,6 +809,7 @@
               <button class="export-btn" data-target="baujatPlot" data-format="tiff">TIFF</button>
             </div>
             <svg id="baujatPlot" role="img" aria-label="Baujat plot" width="500" height="420"></svg>
+            <p class="plot-note" id="baujatNote" hidden></p>
           </div>
           <div class="plot-block" id="qqPlotBlock" style="display:none">
             <p class="plot-label">Normal Q-Q plot<button class="help-btn" data-help="diag.qqplot" title="Help">?</button></p>
@@ -813,6 +819,7 @@
               <button class="export-btn" data-target="qqPlot" data-format="tiff">TIFF</button>
             </div>
             <svg id="qqPlot" role="img" aria-label="Normal Q-Q plot of standardised residuals" width="420" height="380"></svg>
+            <p class="plot-note" id="qqNote" hidden></p>
           </div>
           <div class="plot-block" id="radialPlotBlock" style="display:none">
             <p class="plot-label">Radial (Galbraith) plot<button class="help-btn" data-help="diag.radial" title="Help">?</button></p>
@@ -867,6 +874,7 @@
             </div>
             <svg id="cumulativePlot" role="img" aria-label="Cumulative forest plot" width="900" height="420"></svg>
             <div id="cumulativeForestNav"></div>
+            <p class="plot-note" id="cumulativeNote" hidden></p>
           </div>
           <div class="plot-block" id="cumulativeFunnelBlock" style="display:none">
             <p class="plot-label">Cumulative funnel plot<button class="help-btn" data-help="plot.cumulative" title="Help">?</button></p>
@@ -896,6 +904,7 @@
               <button class="export-btn" data-target="orchardPlot" data-format="tiff">TIFF</button>
             </div>
             <svg id="orchardPlot" role="img" aria-label="Orchard plot" width="520" height="340"></svg>
+            <p class="plot-note" id="orchardNote" hidden></p>
           </div>
           <div class="plot-block" id="caterpillarPlotBlock" style="display:none">
             <p class="plot-label">Caterpillar plot<button class="help-btn" data-help="plot.caterpillar" title="Help">?</button></p>
@@ -939,6 +948,7 @@
               <button class="export-btn" data-target="pUniformPlot" data-format="tiff">TIFF</button>
             </div>
             <svg id="pUniformPlot" role="img" aria-label="P-uniform plot" width="500" height="170"></svg>
+            <p class="plot-note" id="pUniformNote" hidden></p>
           </div>
           <div id="pUniformPanel"></div>
         </details>

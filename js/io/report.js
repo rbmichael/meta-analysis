@@ -42,7 +42,7 @@ import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
          regressionFittedData, locationScaleData, permutationData,
          rveData, threeLevelData, sensitivityData, forestNote, cumulativeNote, orchardNote,
-         poolingLabel, pooledK, inverseVarianceNote, withNote,
+         poolingLabel, pooledK, inverseVarianceNote, withNote, arrowNote,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge } from "./sections.js";
 
 // serializeSVG, liveSVG and collectPagedSVGs are imported from export.js.
@@ -1207,7 +1207,7 @@ export function buildReport(args) {
     sectionPUniform(puniform, m, profile, nextTable, widthCiLabel),
     sectionPlot("P-uniform", [liveSVG("pUniformPlot")], nextFigure,
       `P-uniform plot (van Assen et al., 2015)`,
-      ``),
+      arrowNote([m.ciLow, m.ciHigh])),          // the row of the pooled result, possible with a GLMM
     sectionSelectionModel(sel ?? null, profile, selLabel ?? "", nextTable, args.ciLevel ?? "95", args.ivMethod),
     sectionGosh(gosh ?? null, profile, goshXAxis ?? "I2", nextFigure, inverseVarianceNote(args, "")),
     sectionPlot("Risk-of-bias Traffic Light", [liveSVG("robTrafficLight")], nextFigure,

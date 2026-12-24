@@ -679,6 +679,16 @@ export const HELP = {
            "Reference: Yusuf et al. (1985).",
   },
 
+  "tau.GLMM": {
+    title: "Generalized linear mixed model (GLMM)",
+    body:  "Pools OR, IRR, PLO or IR from the numbers of events themselves, with their exact distribution " +
+           "(hypergeometric for OR, binomial for IRR and PLO, Poisson for IR) and normally distributed " +
+           "true effects, fitted by maximum likelihood. No continuity correction is needed, which matters " +
+           "with rare events and zero cells. The CI can be normal, t or profile likelihood. Studies get " +
+           "no weights. Influence diagnostics, meta-regression and some other analyses have no GLMM " +
+           "version and use inverse-variance pooling with ML. Reference: Stijnen et al. (2010).",
+  },
+
   // ------------------------------------------------------------------ //
   // CI methods                                                           //
   // ------------------------------------------------------------------ //

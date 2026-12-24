@@ -374,7 +374,7 @@ export async function runExportTests() {
   const irr = [[0, 12, 2, 22, 'A'], [0, 10, 1, 13, 'A'], [1, 40, 0, 29, 'A'], [0, 16, 1, 15, 'B'], [0, 11, 2, 15, 'B'], [0, 9, 0, 9, 'C']]
     .map(([x1, t1, x2, t2, group], i) => ({ label: `S${i + 1}`, x1, t1, x2, t2, group }));
   inBoth('limits without end, and groups without an estimate', await glmmReports('IRR', irr, { ciMethod: 'PL' }), {
-    Summary: ['Random Effects (RE)|0.', '95% CI [0.000, ∞]|', '|τ²|0 (boundary), 95% CI [0.000, ∞]', 'H²-CI|[1.000, ∞]', '∞ = no upper limit.', 'k = 5 (1 left out)', 'a study without events in either group says nothing about the rate ratio'],
+    Summary: ['Random Effects (RE)|0.', '95% CI [0.000, ∞]|', '|τ²|0 (boundary), 95% CI [0.000, ∞]', 'H²-CI|[1.000, ∞]', '∞ = no limit on that side.', 'k = 5 (1 left out)', 'a study without events in either group says nothing about the rate ratio'],
     'Forest Plot': [ARROW], 'Study-Level Results': ['|[0.000, ∞]|'], 'Subgroup Analysis': ['|[0.000, ∞]|', 'B|2|—|—|—|—|—|', 'C|0|—|—|—|—|—|', 'between(1) = —, p —', 'The groups cannot be compared'],
     'Orchard Plot': [ARROW], 'Cumulative Forest Plot': [ARROW],
   }, [...bad, ', —]']);

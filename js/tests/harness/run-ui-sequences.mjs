@@ -27,6 +27,7 @@ const ANALYSES = {
   "location-scale": { type: "GENERIC", rows: generic(10), mods: { x: X }, scale: { w: W }, set: { ciLevel: "99" } },
   regression: { type: "GENERIC", rows: generic(10), mods: { x: X }, after: "tests" },
   "odds ratios": { type: "OR", rows: OR, set: { ciMethod: "KH" } },
+  GLMM: { type: "OR", rows: OR.map((r, i) => [...r.slice(0, 5), "ab"[i % 2], `c${i % 3}`]), mods: { x: X }, set: { tauMethod: "GLMM", ciMethod: "t" } },
   "Mantel-Haenszel": { type: "OR", rows: OR, set: { tauMethod: "MH" } },
   "multivariate UN": { mv: MV, mods: ["x"], values: [5, 5, 6, 6, 7, 7, 9, 9], set: { mvStruct: "UN", mvCiMethod: "t", mvSlopes: "common" }, after: "combined" },
   "multivariate CS": { mv: MV.slice(0, 6), set: { mvRho: "0" } },
@@ -98,8 +99,8 @@ if (process.argv[2] === "fresh") {
 }
 
 const PART = process.argv[2];
-const FROM_SESSION = ["everything", "multivariate CS", "location-scale", "Mantel-Haenszel", "multivariate UN", "means", "selection model"];
-const FROM_CSV     = ["odds ratios", "regression", "multivariate UN", "fewer studies", "multivariate CS", "two studies"];
+const FROM_SESSION = ["everything", "multivariate CS", "location-scale", "Mantel-Haenszel", "multivariate UN", "GLMM", "means", "selection model"];
+const FROM_CSV     = ["odds ratios", "regression", "multivariate UN", "fewer studies", "multivariate CS", "GLMM", "two studies"];
 const queue = PART === "2" ? [...new Set([...FROM_SESSION, ...FROM_CSV])] : Object.keys(ANALYSES), fresh = {}, waiting = {};
 for (const name of queue) fresh[name] = new Promise(r => { waiting[name] = r; });
 for (let i = 0; i < 3; i++) (async () => {

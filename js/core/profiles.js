@@ -157,7 +157,7 @@ function softWarnProportion(s, label, zeroOne = false) {
 function softWarnBinaryCounts(s, label) {
   const w = [];
   if ([s.a, s.b, s.c, s.d].some(v => v === 0))
-    w.push(`⚠️ ${label}: zero cell detected (continuity correction applied)`);
+    w.push(`⚠️ ${label}: zero cell detected (continuity correction applied to the estimate of this study)`);
   const total = s.a + s.b + s.c + s.d;
   if (isFinite(total) && total > 0 && Math.min(s.a, s.b, s.c, s.d) / total < 0.05)
     w.push(`⚠️ ${label}: rare events (unstable estimate)`);
@@ -762,7 +762,7 @@ const _profileSpecs = {
       const w = [];
       const { a, b, c, d } = s;
       if ([a, b, c, d].some(v => v === 0))
-        w.push(`⚠️ ${label}: zero cell detected (continuity correction applied)`);
+        w.push(`⚠️ ${label}: zero cell detected (continuity correction applied to the estimate of this study)`);
       return w;
     },
 
@@ -816,7 +816,7 @@ const _profileSpecs = {
       const w = [];
       const { a, b, c, d } = s;
       if ([a, b, c, d].some(v => v === 0))
-        w.push(`⚠️ ${label}: zero cell detected (continuity correction applied)`);
+        w.push(`⚠️ ${label}: zero cell detected (continuity correction applied to the estimate of this study)`);
       return w;
     },
 
@@ -1680,7 +1680,7 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (s.x1 === 0 || s.x2 === 0)
-        w.push(`⚠️ ${label}: zero events detected (continuity correction applied)`);
+        w.push(`⚠️ ${label}: zero events detected (continuity correction applied to the estimate of this study)`);
       return w;
     },
 
