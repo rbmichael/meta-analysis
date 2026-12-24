@@ -160,6 +160,7 @@
 /* ---- Mobile (≤ 480 px) ---- */
 @media (max-width: 480px) {
   .onboarding-tip {
+    box-sizing: border-box;          /* padding and border included, so that the card fits the window */
     width: calc(100vw - 16px);
     max-width: 320px;
   }

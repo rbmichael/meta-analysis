@@ -8,6 +8,11 @@
 import { buildSession } from "../io/session.js";
 import { effectProfiles, getProfile } from "../core/profiles.js";
 
+// A row in which nothing is typed. It is ignored: no messages, not analysed, not saved
+export function isEmptyRow(row) {
+  return [...row.querySelectorAll("input")].every(input => input.value.trim() === "");
+}
+
 // ---------------- VALIDATE ROW ----------------
 export function validateRow(row) {
   const type    = document.getElementById("effectType").value;
@@ -17,23 +22,34 @@ export function validateRow(row) {
   // Clear previous error state on all inputs.
   inputs.forEach(input => input.classList.remove("input-error"));
 
-  if (!profile) {
+  if (!profile || isEmptyRow(row)) {
     row.dataset.validationErrors = "{}";
     row.classList.remove("row-error");
     return true;
   }
 
   // Build a study object from the effect-column inputs (skip label, group, cluster, moderators).
-  const studyObj = {};
+  const studyObj = {}, typed = {};
   inputs.forEach((input, idx) => {
     if (idx === 0 || input.classList.contains("group") || input.classList.contains("cluster") || "mod" in input.dataset) return;
     const key = profile.inputs[idx - 1];
     const val = input.value.trim();
+    typed[key] = val;
     studyObj[key] = profile.rawInputs?.has(key) ? val : (val === "" || isNaN(val)) ? NaN : +val;
   });
 
   // Delegate to the profile's validate function.
-  const { valid, errors } = profile.validate(studyObj);
+  const errors = { ...profile.validate(studyObj).errors };
+
+  // Say what is wrong with what is in the cell. Also for an optional number, which must not be replaced by its default
+  // because it cannot be read. NA, as R writes a missing value, is the same as an empty cell.
+  for (const [key, val] of Object.entries(typed)) {
+    const missing = /^(|na|nan|n\/a)$/i.test(val);
+    if (missing && errors[key]) errors[key] = `${key} is missing`;
+    else if (!missing && !profile.rawInputs?.has(key) && !Number.isFinite(+val))
+      errors[key] = `${key}: “${val}” is not a number${/^[-−+]?\d*,\d+$/.test(val) ? " (use a decimal point)" : ""}`;
+  }
+  const valid = Object.keys(errors).length === 0;
 
   // Mark individual inputs whose key has an error.
   inputs.forEach((input, idx) => {

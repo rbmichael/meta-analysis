@@ -27,7 +27,8 @@ import { vcalc, mvMeta } from "../stats/multivariate.js";
 import { normalQuantile, tCritical } from "../core/utils.js";
 import { fmt } from "../core/format.js";
 import { escapeHTML } from "../core/utils-html.js";
-import { renderWarningBlocks, msgExcluded, msgNonNumericMod, analysisChecks } from "./ui-warnings.js";
+import { renderWarningBlocks, EMPTY_HINT_MV, describeProblems, msgExcluded, msgRepeatedOutcome, analysisChecks } from "./ui-warnings.js";
+import { isEmptyRow } from "./ui-state.js";
 import { cellRich, mvTables, mvBoundaryNote, mvFitLine, mvStudyData, convergenceBadge } from "../io/sections.js";
 import { readNumber, showFieldProblem } from "./ui-settings.js";
 import { PLOT_THEMES } from "../plots/plotThemes.js";
@@ -35,7 +36,7 @@ import { resolveThemeVars, hasEmbeddedBackground, currentBgColour } from "../io/
 import { downloadBlob } from "../io/io.js";
 import {
   commitPendingDelete, registerDeleteCompanion,
-  showUndoToast, hideUndoToast, mapColumns,
+  showUndoToast, hideUndoToast, mapColumns, moveNeighbour,
 } from "./ui-table.js";
 
 // ── Injected deps (set by initMV) ─────────────────────────────────────────────
@@ -75,13 +76,8 @@ export function initMV(deps) {
     const row = e.target.closest("tr");
     if (!row || !row.draggable) return;
     e.preventDefault();
-    if (e.key === "ArrowUp") {
-      const prev = row.previousElementSibling;
-      if (prev && prev.draggable) row.parentNode.insertBefore(row, prev);
-    } else {
-      const next = row.nextElementSibling;
-      if (next && next.draggable) row.parentNode.insertBefore(next, row);
-    }
+    if (!moveNeighbour(row, e.key === "ArrowUp")) return;
+    updateMVValidationWarnings();          // the messages are in the order of the rows
     _markStale();
   });
   document.getElementById("mvStruct").addEventListener("change", updateMVValidationWarnings);
@@ -124,6 +120,7 @@ function _mvRemoveMod(i) {
   mvModerators.splice(i, 1);
   renderMVModTags();
   rebuildMVTableHeaders();
+  updateMVValidationWarnings();
   _markStale();
 }
 
@@ -135,6 +132,7 @@ function _mvAddMod() {
   input.value = "";
   renderMVModTags();
   rebuildMVTableHeaders();
+  updateMVValidationWarnings();
   _markStale();
 }
 
@@ -150,6 +148,7 @@ function _mvCommitPendingDelete() {
   _mvUndoState.row   = null;
   _mvUndoState.timer = null;
   hideUndoToast();
+  updateMVValidationWarnings();
 }
 
 function _mvCancelPendingDelete() {
@@ -159,6 +158,7 @@ function _mvCancelPendingDelete() {
   _mvUndoState.row   = null;
   _mvUndoState.timer = null;
   hideUndoToast();
+  updateMVValidationWarnings();
   _markStale();
 }
 
@@ -202,8 +202,9 @@ export function rebuildMVTableHeaders() {
 
 function _wireMVInput(tr, inp) {
   inp.addEventListener("input", () => {
+    _markStale();                          // at once, as in the Standard table
     clearTimeout(tr._valTimer);
-    tr._valTimer = setTimeout(() => { _validateMVRow(tr); updateMVValidationWarnings(); _markStale(); }, 150);
+    tr._valTimer = setTimeout(updateMVValidationWarnings, 150);
   });
 }
 
@@ -226,39 +227,34 @@ function _syncMVRowMods(tr) {
   }
 }
 
+// Marks the cells that cannot be used and returns what is wrong: none for a row without input. A moderator value that
+// is not a number is marked too; whether the row can do without it depends on the model.
 function _validateMVRow(tr) {
-  const yiInput = tr.querySelector(".mv-yi");
-  const viInput = tr.querySelector(".mv-vi");
-  [yiInput, viInput].forEach(inp => inp?.classList.remove("input-error"));
-  tr.querySelectorAll(".mv-mod-cell").forEach(inp => inp.classList.remove("input-error"));
+  tr.querySelectorAll("input").forEach(inp => inp.classList.remove("input-error"));
   tr.classList.remove("row-error");
+  if (isEmptyRow(tr)) return [];
 
-  const allInputs = [...tr.querySelectorAll("input")];
-  if (allInputs.every(inp => inp.value.trim() === "")) return true;
+  const problems = [];
+  const check = (selector, name, problem) => {
+    const input = tr.querySelector(selector), val = input.value.trim();
+    const why = /^(|na|nan|n\/a)$/i.test(val) && problem ? `${name} is missing` : problem ? problem(val) : val === "" && `${name} is missing`;
+    if (why) { problems.push(why); input.classList.add("input-error"); }
+  };
+  const number = name => val => Number.isFinite(+val) ? ""
+    : `${name}: “${val}” is not a number${/^[-−+]?\d*,\d+$/.test(val) ? " (use a decimal point)" : ""}`;
+  check(".mv-study-id", "Study ID");
+  check(".mv-outcome-id", "Outcome ID");
+  check(".mv-yi", "Effect (yi)", number("Effect (yi)"));
+  check(".mv-vi", "Variance (vi)", val => number("Variance (vi)")(val) || (+val <= 0 && "Variance (vi) must be above 0"));
+  tr.classList.toggle("row-error", problems.length > 0);
 
-  let valid = true;
-  const yiVal = yiInput?.value.trim() ?? "";
-  const viVal = viInput?.value.trim() ?? "";
-
-  if (yiVal === "" || !isFinite(+yiVal)) {
-    yiInput?.classList.add("input-error");
-    valid = false;
-  }
-  const viNum = +viVal;
-  if (viVal === "" || !isFinite(viNum) || viNum <= 0) {
-    viInput?.classList.add("input-error");
-    valid = false;
-  }
-  tr.classList.toggle("row-error", !valid);
-
-  // MV moderator cells are always numeric — highlight non-numeric values visually.
-  // Does not affect row inclusion; invalid mods are excluded from regression only.
+  // MV moderator cells are always numeric
   tr.querySelectorAll(".mv-mod-cell").forEach(inp => {
     const val = inp.value.trim();
-    if (val !== "" && isNaN(+val)) inp.classList.add("input-error");
+    if (val !== "" && !Number.isFinite(+val)) inp.classList.add("input-error");
   });
 
-  return valid;
+  return problems;
 }
 
 export function addMVRow() {
@@ -276,45 +272,24 @@ export function addMVRow() {
     modCells +
     `<td class="col-actions"><button class="remove-btn" aria-label="Remove study">✖</button> <button class="clear-btn" aria-label="Clear row">🧹</button></td>`;
   tr.querySelector(".remove-btn").addEventListener("click", () => {
-    commitPendingDelete();
-    _mvCommitPendingDelete();
-    const label = tr.querySelector(".mv-study-id")?.value.trim() || "";
+    if (tr.classList.contains("row-pending-delete")) return;   // pressed again: Undo must stay possible
+    commitPendingDelete();                                     // of either table
+    const label = [".mv-study-id", ".mv-outcome-id"].map(c => tr.querySelector(c).value.trim()).filter(Boolean).join(" / ");
     tr.classList.add("row-pending-delete");
     _mvUndoState.row   = tr;
     _mvUndoState.timer = setTimeout(_mvCommitPendingDelete, _MV_UNDO_MS);
     showUndoToast(label, _mvCancelPendingDelete);
+    updateMVValidationWarnings();
     _markStale();
   });
   tr.querySelector(".clear-btn").addEventListener("click", () => {
     tr.querySelectorAll("input").forEach(inp => { inp.value = ""; });
-    _validateMVRow(tr);
+    updateMVValidationWarnings();
     _markStale();
   });
   tr.querySelectorAll("input").forEach(inp => _wireMVInput(tr, inp));
   tbody.appendChild(tr);
   return tr;
-}
-
-function _collectMVRows() {
-  const rows = [];
-  document.querySelectorAll("#mvTableBody tr").forEach(tr => {
-    if (tr.classList.contains("row-pending-delete")) return;
-    const study_id   = tr.querySelector(".mv-study-id")?.value.trim();
-    const outcome_id = tr.querySelector(".mv-outcome-id")?.value.trim();
-    const yiRaw = tr.querySelector(".mv-yi")?.value.trim() ?? "";
-    const viRaw = tr.querySelector(".mv-vi")?.value.trim() ?? "";
-    const yi = yiRaw === "" ? NaN : +yiRaw;
-    const vi = viRaw === "" ? NaN : +viRaw;
-    if (!study_id || !outcome_id || !isFinite(yi) || !isFinite(vi) || vi <= 0) return;
-    const row = { study_id, outcome_id, yi, vi, mods: {} };
-    const modInputs = tr.querySelectorAll(".mv-mod-cell");
-    mvModerators.forEach((name, i) => {
-      const raw = modInputs[i]?.value.trim() ?? "";
-      row.mods[name] = raw === "" ? NaN : +raw;
-    });
-    rows.push(row);
-  });
-  return rows;
 }
 
 export function gatherMVState() {
@@ -385,7 +360,7 @@ export function clearMV() {
   document.getElementById("mvForestPageSize").value = "20";
   document.getElementById("mvForestView").value     = "separate";
   document.getElementById("mvShowPI").checked       = false;
-  document.getElementById("mvValidationWarnings").innerHTML = "";
+  updateMVValidationWarnings();
   _markStale();
 }
 
@@ -410,6 +385,7 @@ export function commitImportMV(parsed, mvHeaders) {
     const inputs = tr.querySelectorAll(".mv-mod-cell");
     modCols.forEach(({ idx }, i) => { inputs[i].value = row[idx] ?? ""; });
   });
+  if (!rows.length) addMVRow();             // a table without a row has nowhere to type
   updateMVValidationWarnings();
   _markStale();
 }
@@ -432,9 +408,9 @@ function _mvAnalysisChecks(rows) {
   const studyIds   = [...new Set(rows.map(r => r.study_id))];
 
   if (outcomeIds.length < 2)
-    errors.push("Requires ≥ 2 distinct outcome IDs. For a single outcome, use Standard mode.");
+    errors.push("The Multivariate model needs at least 2 different Outcome IDs. For a single outcome, use Standard mode.");
   if (studyIds.length < 3)
-    errors.push("Requires ≥ 3 studies.");
+    errors.push("The Multivariate model needs at least 3 studies (different Study IDs).");
 
   const singleOutcomeStudies = [..._outcomesPerStudy(rows)]
     .filter(([, s]) => s.size === 1).map(([id]) => id);
@@ -453,80 +429,77 @@ function _mvAnalysisChecks(rows) {
   return { errors, warnings };
 }
 
-// Rows left out because of invalid input, and moderator values that are not numbers.
-function _mvRowWarnings() {
-  const warnings = [];
-  document.querySelectorAll("#mvTableBody tr").forEach((tr, i) => {
-    if (tr.classList.contains("row-pending-delete")) return;
-    const allInputs = [...tr.querySelectorAll("input")];
-    if (allInputs.every(inp => inp.value.trim() === "")) return;
-    const studyId   = tr.querySelector(".mv-study-id")?.value.trim()  || `Row ${i + 1}`;
-    const outcomeId = tr.querySelector(".mv-outcome-id")?.value.trim() || "";
-    const label     = outcomeId ? `${studyId} / ${outcomeId}` : studyId;
-    const yiRaw = tr.querySelector(".mv-yi")?.value.trim() ?? "";
-    const viRaw = tr.querySelector(".mv-vi")?.value.trim() ?? "";
-    const yi = yiRaw === "" ? NaN : +yiRaw;
-    const vi = viRaw === "" ? NaN : +viRaw;
-    if (!tr.querySelector(".mv-study-id")?.value.trim() ||
-        !tr.querySelector(".mv-outcome-id")?.value.trim() ||
-        !isFinite(yi) || !isFinite(vi) || vi <= 0)
-      warnings.push(msgExcluded(label, "Invalid input"));
+// The rows that are analysed, and a message for each row that is not (or has a part that is not). Checks the cells
+// again. Used by the panel below the table and by the run, so that both say the same.
+function _mvPrepare() {
+  let rows = [];
+  const warnings = [], seen = new Set();
+  [...document.querySelectorAll("#mvTableBody tr")].filter(tr => !tr.classList.contains("row-pending-delete")).forEach((tr, i) => {
+    const problems = _validateMVRow(tr);
+    if (isEmptyRow(tr)) return;
+    const value = selector => tr.querySelector(selector).value.trim();
+    const study_id = value(".mv-study-id"), outcome_id = value(".mv-outcome-id");
+    const label = !study_id ? `Row ${i + 1}` : outcome_id ? `${study_id} / ${outcome_id}` : study_id;
+    if (problems.length) { warnings.push(msgExcluded(label, describeProblems(problems))); return; }
 
-    tr.querySelectorAll(".mv-mod-cell").forEach((inp, modIdx) => {
-      if (inp.classList.contains("input-error")) {
-        const modName = mvModerators[modIdx] || `moderator ${modIdx + 1}`;
-        warnings.push(msgNonNumericMod(label, inp.value.trim(), modName));
-      }
+    const row = { study_id, outcome_id, yi: +value(".mv-yi"), vi: +value(".mv-vi"), mods: {}, label, lacks: [] };
+    const modInputs = tr.querySelectorAll(".mv-mod-cell");
+    mvModerators.forEach((name, j) => {
+      const raw = modInputs[j]?.value.trim() ?? "";
+      row.mods[name] = raw === "" ? NaN : +raw;
+      if (!Number.isFinite(row.mods[name])) row.lacks.push(/^(|na|nan|n\/a)$/i.test(raw) ? `${name} is missing` : `${name}: “${raw}” is not a number`);
     });
+    const key = JSON.stringify([study_id, outcome_id]);
+    if (seen.has(key)) warnings.push(msgRepeatedOutcome(label));      // vcalc() keeps the first
+    seen.add(key);
+    rows.push(row);
   });
-  return warnings;
+
+  // With moderators the model needs every value of them. If no row has them all, it runs without moderators
+  let moderators = [...mvModerators];
+  const complete = rows.filter(r => !r.lacks.length);
+  if (moderators.length && rows.length) {
+    if (!complete.length) {
+      warnings.push("No row has a number for every moderator, so the analysis runs without moderators.");
+      moderators = [];
+    } else {
+      rows.filter(r => r.lacks.length).forEach(r => warnings.push(msgExcluded(r.label, describeProblems(r.lacks))));
+      rows = complete;
+    }
+  }
+  return { rows: rows.map(({ label, lacks, ...row }) => row), warnings, moderators };
 }
 
 export function updateMVValidationWarnings() {
   const warningsEl = document.getElementById("mvValidationWarnings");
-  const errors = [], warnings = _mvRowWarnings();
-  const rows = _collectMVRows();
-  if (!rows.length) {
-    errors.push("No valid rows — fill in Study ID, Outcome ID, y<sub>i</sub>, and v<sub>i</sub>.");
-  } else {
-    const checks   = analysisChecks({ studies: rows, biasTests: false });
+  const { rows, warnings } = _mvPrepare();
+  const errors = [];
+  if (rows.length) {
+    const checks   = analysisChecks({ studies: rows, biasTests: false, minK: 1 });   // the number of studies: _mvAnalysisChecks
     const mvChecks = _mvAnalysisChecks(rows);
     errors.push(...checks.errors,   ...mvChecks.errors);
     warnings.push(...checks.warnings, ...mvChecks.warnings);
+  } else if (warnings.length) {
+    errors.push(...analysisChecks({ studies: rows }).errors);
   }
-  renderWarningBlocks(warningsEl, { errors, warnings });
+  const empty = [...document.querySelectorAll("#mvTableBody tr:not(.row-pending-delete)")].every(isEmptyRow);
+  renderWarningBlocks(warningsEl, { errors, warnings, hint: empty ? EMPTY_HINT_MV : "" });
 }
 
 export function runMVAnalysis() {
-  document.querySelectorAll("#mvTableBody tr").forEach(tr => {
-    if (!tr.classList.contains("row-pending-delete")) _validateMVRow(tr);
-  });
   updateMVValidationWarnings();
 
-  let rows = _collectMVRows();
+  const { rows, warnings: runWarnings, moderators: activeModerators } = _mvPrepare();
   const warningsEl = document.getElementById("mvValidationWarnings");
 
   if (!rows.length) return false;
 
-  const runErrors = [], runWarnings = _mvRowWarnings();
+  const runErrors = [];
   const flush = () => renderWarningBlocks(warningsEl, { errors: runErrors, warnings: runWarnings });
 
-  let activeModerators = [...mvModerators];
-  if (activeModerators.length) {
-    const before = rows.length;
-    const filtered = rows.filter(r => activeModerators.every(name => isFinite(r.mods[name])));
-    const dropped = before - filtered.length;
-    if (dropped === before) {
-      runWarnings.push(`No rows have complete moderator values — running without moderators.`);
-      activeModerators = [];
-    } else {
-      rows = filtered;
-      if (dropped) runWarnings.push(`${dropped} row${dropped > 1 ? "s" : ""} excluded: missing or non-numeric moderator value${dropped > 1 ? "s" : ""}.`);
-    }
-  }
   const mvChecks = _mvAnalysisChecks(rows);
   runErrors.push(...mvChecks.errors);
-  runWarnings.push(...analysisChecks({ studies: rows, biasTests: false }).warnings, ...mvChecks.warnings);
+  runWarnings.push(...analysisChecks({ studies: rows, biasTests: false, minK: 1 }).warnings, ...mvChecks.warnings);
   const { rho, problem: rhoProblem } = _readRho(rows);
   if (rhoProblem) runErrors.push(escapeHTML(`Within-study correlation ρ: ${rhoProblem}`));
 

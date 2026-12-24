@@ -621,7 +621,7 @@ export function henmiCopas(studies, alpha = 0.05) {
   while (vLo < 0 && lo > 1e-30) vLo = eqn(lo /= 10);      // very unequal variances
   const vHi = eqn(hi);
   if (!isFinite(vLo) || !isFinite(vHi) || vLo < 0 || vHi > 0) {
-    return { error: "HC: failed to bracket root" };
+    return { error: "cannot be calculated for these data" };
   }
 
   let t0 = (lo + hi) / 2;

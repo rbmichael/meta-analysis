@@ -204,5 +204,10 @@ choose("tauMethod", "GLMM");
 await run();
 chk("and a run with a GLMM, which has no permutation test", busy.length === 2 && busy.every(b => b.dead) && !shown("permSection") && !$("permResults").textContent && !shown("permProgress")
   && screenText("regressionPanel").includes("(GLMM)") && !(await permInReport()), screenText("regressionPanel").slice(0, 200));
+choose("tauMethod", "REML");
+await run();
+busy = start();
+document.body.dispatchEvent(new window.KeyboardEvent("keydown", { key: "C", ctrlKey: true, shiftKey: true, bubbles: true }));
+chk("so does Ctrl+Shift+C", busy.length === 2 && busy.every(b => b.dead) && idle() && $("exportReportHTML").disabled);
 
 finish("tests of plots and workers");

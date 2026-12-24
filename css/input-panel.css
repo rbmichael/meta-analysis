@@ -134,6 +134,16 @@
   color: var(--color-warning);
 }
 
+/* What to do with a table in which nothing is typed. Hidden while the same is said next to Run */
+.input-hint {
+  margin: 4px 0 0;
+  color: var(--fg-muted);
+}
+
+.nothing-to-run .input-hint {
+  display: none;
+}
+
 /* ---- CSV import warning ---- */
 #csvWarning {
   position: fixed;

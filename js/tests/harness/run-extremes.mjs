@@ -180,8 +180,7 @@ silent(() => {
 });
 
 // ---- Each effect type with extreme input ----
-// Passes validation, but no effect can be calculated: the page lists the study as left out with "Computation failed"
-const FAILS = [["SMCC", "r is ±1: the variance has 1 − r² or its logarithm"]], failed = new Set();
+// Input that gives no effect must also fail validation, which says why
 const VALUES = { r: [-1, 1, 0, 0.999999], n: [1, 2, 3], n1: [1, 2, 3], n2: [1, 2, 3], sd: [0], sd1: [0], sd2: [0], sd_pre: [0], sd_post: [0], a: [0], b: [0], c: [0], d: [0], x: [0], x1: [0], x2: [0], t: [0], t1: [0], t2: [0], p: [0, 1], r2: [0, 1], k: [1, 2], alpha: [0, 1, -1],
   m: [0], m1: [0], m2: [0], m_pre: [0], m_post: [0], hr: [0], ci_lo: [0], ci_hi: [0], ref: [0], vi: [0, 1e-8] };
 if (!only) for (const [type, profile] of Object.entries(effectProfiles)) {
@@ -194,9 +193,7 @@ if (!only) for (const [type, profile] of Object.entries(effectProfiles)) {
     const s = { ...row, ...change }, at = `${type}, ${JSON.stringify(change)}`;
     try {
       const { yi, vi, se, w } = A.compute({ ...s }, type), found = [yi, vi, se, w].every(Number.isFinite) && vi > 0 && w > 0, none = w === 0 && [yi, vi, se].every(Number.isNaN);
-      const exception = none && validateStudy(s, type).valid && FAILS.find(([t]) => t === type);
-      if (exception) failed.add(type);
-      if (found || none && (exception || !validateStudy(s, type).valid)) pass++; else bad(at, `yi ${yi}, vi ${vi}, se ${se}, w ${w}${none ? ", but the input is valid" : ""}`);
+      if (found || none && !validateStudy(s, type).valid) pass++; else bad(at, `yi ${yi}, vi ${vi}, se ${se}, w ${w}${none ? ", but the input is valid" : ""}`);
     } catch (e) { bad(at, e.stack.split("\n").slice(0, 3).join(" ")); }
   }
 }
@@ -223,7 +220,6 @@ if (!arg || arg === "reports") silent(() => {
 });
 
 const total = pass + fail;
-if (!only) for (const [type, why] of FAILS) if (!failed.has(type)) bad(`exception ${type}`, `never needed (${why})`);
 if (all) ALLOWED.forEach(([analysis, field, reason], i) => { if (!seen.has(i)) bad(`exception ${analysis} ${field}`, `never needed (${reason})`); });
 console.log(`\n${fail ? "FAILED" : "PASSED"} ${pass}/${total} analyses of extreme data`);
 process.exit(fail ? 1 : 0);

@@ -11,10 +11,10 @@ import { escapeHTML } from "../core/utils-html.js";
 /**
  * Render error + warning blocks into a DOM element.
  * @param {HTMLElement} targetEl
- * @param {{ errors?: string[], warnings?: string[] }} blocks — pre-escaped HTML strings
+ * @param {{ errors?: string[], warnings?: string[], hint?: string }} blocks — pre-escaped HTML strings
  */
-export function renderWarningBlocks(targetEl, { errors = [], warnings = [] }) {
-  let html = "";
+export function renderWarningBlocks(targetEl, { errors = [], warnings = [], hint = "" }) {
+  let html = hint ? `<p class="input-hint">${hint}</p>` : "";
   if (errors.length)
     html += `<div class="validation-block validation-block--error">${errors.map(m => `<div>❌ ${m}</div>`).join("")}</div>`;
   if (warnings.length)
@@ -22,13 +22,40 @@ export function renderWarningBlocks(targetEl, { errors = [], warnings = [] }) {
   targetEl.innerHTML = html;
 }
 
+// ── Texts for a table without input (plain text) ─────────────────────────────
+
+// Below a table in which nothing is typed
+export const EMPTY_HINT    = "Type one study per row, or import a CSV file. Then click Run.";
+export const EMPTY_HINT_MV = "Type one row per study and outcome, or import a CSV file. Then click Run.";
+
+// Run with only empty rows
+export const NOTHING_TO_RUN = "Nothing to analyse yet: type your studies into the table, or import a CSV file.";
+
 // ── Message builders (return pre-escaped HTML strings) ────────────────────────
 
+// The problems of one row, said once each: "a, b and c are missing" instead of three times "is missing"
+export function describeProblems(problems) {
+  const unique = [...new Set(problems)], missing = [], other = [];
+  for (const p of unique) {
+    const m = /^(.+) is missing$/.exec(p);
+    if (m) missing.push(m[1]); else other.push(p);
+  }
+  if (missing.length)
+    other.unshift(missing.length === 1 ? `${missing[0]} is missing` : `${missing.slice(0, -1).join(", ")} and ${missing.at(-1)} are missing`);
+  return other.join("; ");
+}
+
 export const msgExcluded = (label, reason) =>
-  `Excluded: ${escapeHTML(label)} (${escapeHTML(reason)})`;
+  `${escapeHTML(label)}: ${escapeHTML(reason)}. This row is left out.`;
 
 export const msgNonNumericMod = (label, value, modName) =>
-  `${escapeHTML(label)}: "${escapeHTML(value)}" is not a valid number for moderator ${escapeHTML(modName)}`;
+  `${escapeHTML(label)}: ${escapeHTML(modName)} is “${escapeHTML(value)}”, which is not a number. This row is left out of the meta-regression.`;
+
+export const msgRepeatedOutcome = (label) =>
+  `${escapeHTML(label)}: a second row with this Study ID and Outcome ID. Only the first one is used.`;
+
+export const msgLoneGroup = (group, label) =>
+  `Group “${escapeHTML(group)}” has only one study (${escapeHTML(label)}).`;
 
 export const msgFewStudies = (k, minK, context) =>
   `Fewer than ${minK} studies — ${context}`;
@@ -53,10 +80,10 @@ export function analysisChecks({ studies, excluded, minK = 2, biasTests = true, 
   const errors = [], warnings = [];
   const k = studies.length;
   if (k === 0) {
-    errors.push("No valid studies available for analysis");
+    errors.push("No study can be analysed yet: complete or correct at least one row.");
   } else {
     if (k < minK) warnings.push(msgFewStudies(k, minK, "meta-analysis not meaningful"));
-    if (biasTests && k < 3) warnings.push(msgFewStudies(k, 3, "Egger / Begg / FAT-PET tests require ≥ 3 studies"));
+    else if (biasTests && k < 3) warnings.push(msgFewStudies(k, 3, "Egger / Begg / FAT-PET tests require ≥ 3 studies"));
     if (!skipTinyVi && studies.some(s => s.vi <= 1e-8)) warnings.push(msgTinyVariance());
   }
   return { errors, warnings };

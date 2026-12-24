@@ -11,9 +11,9 @@
 // =============================================================================
 
 import { effectProfiles } from "../core/profiles.js";
-import { validateRow, getSoftWarnings, readModValue } from "./ui-state.js";
+import { validateRow, getSoftWarnings, readModValue, isEmptyRow } from "./ui-state.js";
 import { escapeHTML } from "../core/utils-html.js";
-import { renderWarningBlocks, msgExcluded, msgNonNumericMod, msgMinVarClamp, analysisChecks } from "./ui-warnings.js";
+import { renderWarningBlocks, EMPTY_HINT, describeProblems, msgExcluded, msgNonNumericMod, msgLoneGroup, msgMinVarClamp, analysisChecks } from "./ui-warnings.js";
 import { MIN_VAR } from "../core/constants.js";
 import { buildTag } from "./ui-render.js";
 import { parseCSV, detectCsvFormat, detectEffectType } from "../io/csv.js";
@@ -70,16 +70,20 @@ export function initTable(callbacks) {
     const row = e.target.closest("tr");
     if (!row || !row.draggable) return;   // only data rows have draggable=true
     e.preventDefault();
-    if (e.key === "ArrowUp") {
-      const prev = row.previousElementSibling;
-      if (prev && prev.draggable) row.parentNode.insertBefore(row, prev);
-    } else {
-      const next = row.nextElementSibling;
-      if (next && next.draggable) row.parentNode.insertBefore(next, row);
-    }
+    if (!moveNeighbour(row, e.key === "ArrowUp")) return;
+    revalidateTable();                     // the messages are in the order of the rows
     _cb.markStale();
     _cb.scheduleSave();
   });
+}
+
+// Moves a row one place up or down by moving its neighbour: a browser takes the focus from a row that is moved itself,
+// and a second Alt+↑ would then do nothing. False if there is no neighbour.
+export function moveNeighbour(row, up) {
+  const other = up ? row.previousElementSibling : row.nextElementSibling;
+  if (!other?.querySelector("input")) return false;          // no row, or the header
+  if (up) row.after(other); else row.before(other);
+  return true;
 }
 
 // =============================================================================
@@ -115,8 +119,9 @@ export function makeModTd(name, type) {
   input.placeholder = type === "categorical" ? "A/B/…" : "0";
   let _t;
   input.addEventListener("input", () => {
+    _cb.markStale();                       // at once: a run started before the timer ends must not be marked as out of date
     clearTimeout(_t);
-    _t = setTimeout(() => { _revalidate(); _cb.markStale(); _cb.scheduleSave(); }, 150);
+    _t = setTimeout(() => { revalidateTable(); _cb.scheduleSave(); }, 150);
   });
   td.appendChild(input);
   return td;
@@ -307,6 +312,7 @@ function _rowDrop(e) {
   const insertBefore = e.clientY < rect.top + rect.height / 2;
   this.parentNode.insertBefore(_dragRow, insertBefore ? this : this.nextSibling);
   this.classList.remove("drag-over-top", "drag-over-bottom");
+  revalidateTable();
   _cb.markStale();
   _cb.scheduleSave();
 }
@@ -394,10 +400,10 @@ export function addRow(values) {
   let _valTimer;
   row.querySelectorAll("input:not([data-mod])").forEach(input => {
     input.addEventListener("input", () => {
+      _cb.markStale();
       clearTimeout(_valTimer);
       _valTimer = setTimeout(() => {
-        _revalidate();
-        _cb.markStale();
+        revalidateTable();
         _cb.scheduleSave();
       }, 150);
     });
@@ -421,6 +427,7 @@ let _companionCommit = null;
 export function registerDeleteCompanion(fn) { _companionCommit = fn; }
 
 export function commitPendingDelete() {
+  _companionCommit?.();                     // the Multivariate table has a pending deletion of its own
   if (!_undoState.row) return;
   clearTimeout(_undoState.timer);
   if (_undoState.robKey) _cb.deleteRobEntry(_undoState.robKey);
@@ -431,7 +438,7 @@ export function commitPendingDelete() {
   _undoState.timer  = null;
   _cb.renderRoBDataGrid();
   hideUndoToast();
-  _companionCommit?.();
+  revalidateTable();
 }
 
 function _cancelPendingDelete() {
@@ -442,6 +449,7 @@ function _cancelPendingDelete() {
   _undoState.robKey = null;
   _undoState.timer  = null;
   hideUndoToast();
+  revalidateTable();
   _cb.markStale();
   _cb.scheduleSave();
 }
@@ -452,7 +460,7 @@ export function showUndoToast(label, undoFn) {
   const btn   = document.getElementById("undoToastBtn");
   const bar   = toast?.querySelector(".undo-toast-bar");
   if (!toast) return;
-  if (lbl) lbl.textContent = label ? `"${label}" removed` : "Study removed";
+  if (lbl) lbl.textContent = label ? `"${label}" removed` : "Row removed";
   if (bar) { const newBar = bar.cloneNode(true); bar.replaceWith(newBar); }
   btn.onclick = undoFn;
   toast.hidden = false;
@@ -471,6 +479,7 @@ export function removeRow(btn) {
   const table = document.getElementById("inputTable");
   const nonPending = [...table.rows].filter(r => !r.classList.contains("row-pending-delete")).length;
   if (nonPending <= 2) return; // keep at least 1 data row
+  if (btn.closest("tr").classList.contains("row-pending-delete")) return;   // pressed again: Undo must stay possible
 
   commitPendingDelete();
 
@@ -483,18 +492,20 @@ export function removeRow(btn) {
   _undoState.timer  = setTimeout(commitPendingDelete, _UNDO_MS);
 
   showUndoToast(label, _cancelPendingDelete);
-  _revalidate();
+  revalidateTable();
   _cb.markStale();
   _cb.scheduleSave();
 }
 
 export function clearRow(btn) {
   btn.closest("tr").querySelectorAll("input").forEach(input => { input.value = ""; });
-  _revalidate();
+  revalidateTable();
   _cb.markStale();
+  _cb.scheduleSave();
 }
 
-function _revalidate() {
+// Writes the messages below the table again, for what the table holds now
+export function revalidateTable() {
   const type = document.getElementById("effectType").value;
   const { studies, excluded, softWarnings } = collectStudies(type);
   updateValidationWarnings(studies, excluded, softWarnings);
@@ -507,41 +518,30 @@ function _revalidate() {
 export function updateValidationWarnings(studies, excluded, softWarnings) {
   const table      = document.getElementById("inputTable");
   const warningDiv = document.getElementById("validationWarnings");
-  const rows       = [...table.rows].slice(1);
+  const rows       = [...table.rows].slice(1).filter(row => !row.classList.contains("row-pending-delete"));
+
+  // Nothing typed: only what to do
+  if (rows.every(isEmptyRow)) { renderWarningBlocks(warningDiv, { hint: EMPTY_HINT }); return; }
 
   const errLines  = [];
   const warnLines = [];
-  const subgroupMap = new Map();                      // a group can have any name, also one that objects have already
 
-  // Input errors
+  // Rows that are left out, one line each
+  excluded.forEach(e => warnLines.push(msgExcluded(e.label, e.reason)));
+
+  // Continuous moderator inputs with non-numeric values, of the rows that are analysed
   rows.forEach((row, idx) => {
-    if (row.classList.contains("row-pending-delete")) return;
-    const labelRaw = row.querySelector("input")?.value || `Row ${idx + 1}`;
-    const label    = escapeHTML(labelRaw);
-    const errors = JSON.parse(row.dataset.validationErrors || "{}");
-    Object.entries(errors).forEach(([, msg]) => errLines.push(`${label}: ${escapeHTML(msg)}`));
-
-    // Continuous moderator inputs with non-numeric values — surface as warnings
+    if (row.classList.contains("row-error")) return;
     row.querySelectorAll("input[data-mod]").forEach(inp => {
       if (inp.dataset.modType === "continuous" && inp.classList.contains("input-error"))
-        warnLines.push(msgNonNumericMod(labelRaw, inp.value.trim(), inp.dataset.mod));
+        warnLines.push(msgNonNumericMod(rowLabel(row, idx), inp.value.trim(), inp.dataset.mod));
     });
-
-    const groupName = row.querySelector(".group")?.value.trim();
-    if (groupName) {
-      if (!subgroupMap.has(groupName)) subgroupMap.set(groupName, []);
-      subgroupMap.get(groupName).push(label);
-    }
   });
 
-  // Subgroup warnings
-  subgroupMap.forEach((studiesInGroup, group) => {
-    if (studiesInGroup.length < 2)
-      warnLines.push(`Subgroup "${escapeHTML(group)}" has &lt;2 studies (${studiesInGroup.join(", ")})`);
-  });
-
-  // Excluded studies
-  excluded.forEach(e => warnLines.push(msgExcluded(e.label, e.reason)));
+  // Groups of one study
+  const groups = new Map();                           // a group can have any name, also one that objects have already
+  studies.forEach(s => { if (s.group) groups.set(s.group, [...(groups.get(s.group) ?? []), s.label]); });
+  groups.forEach((labels, group) => { if (labels.length < 2) warnLines.push(msgLoneGroup(group, labels[0])); });
 
   // Soft warnings (already carry descriptive text from profiles.js)
   softWarnings.forEach(w => warnLines.push(escapeHTML(w)));
@@ -552,6 +552,12 @@ export function updateValidationWarnings(studies, excluded, softWarnings) {
   warnLines.push(...checks.warnings);
 
   renderWarningBlocks(warningDiv, { errors: errLines, warnings: warnLines });
+}
+
+// The name of a row in messages and results. idx: its place among the rows that are not being deleted, empty ones included
+function rowLabel(row, idx) {
+  const label = row.querySelector("input")?.value ?? "";
+  return label.trim() ? label : `Row ${idx + 1}`;
 }
 
 // =============================================================================
@@ -578,16 +584,19 @@ export function collectStudies(type, extraMods = []) {
   const softWarnings = [];
   let missingCorrelation = false;
 
+  let idx = -1;
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i];
     if (row.classList.contains("row-pending-delete")) continue;
+    idx++;
     const inputs = [...row.querySelectorAll("input")].map(x => x.value);
 
     const isValid = validateRow(row);
+    if (isEmptyRow(row)) continue;
 
     const group   = row.querySelector(".group")?.value.trim() || "";
     const cluster = row.querySelector(".cluster")?.value.trim() || "";
-    const label   = inputs[0] || `Row ${i}`;
+    const label   = rowLabel(row, idx);
 
     const studyInput = { label };
     profile.inputs.forEach((key, idx) => {
@@ -600,20 +609,20 @@ export function collectStudies(type, extraMods = []) {
       if (isValid && !isFinite(studyInput.r)) missingCorrelation = true;
     }
 
-    softWarnings.push(...getSoftWarnings(studyInput, type, label));
-
     if (!isValid) {
-      excluded.push({ label, reason: "Invalid input" });
+      const problems = JSON.parse(row.dataset.validationErrors);
+      excluded.push({ label, reason: describeProblems(profile.inputs.filter(key => problems[key]).map(key => problems[key])) });
       continue;
     }
 
     const study = profile.compute(studyInput);
 
     if (!isFinite(study.yi) || !isFinite(study.vi)) {
-      excluded.push({ label, reason: "Computation failed (invalid effect size or variance)" });
+      excluded.push({ label, reason: "no effect size can be calculated from these numbers (are some far too large or too small?)" });
       continue;
     }
 
+    softWarnings.push(...getSoftWarnings(studyInput, type, label));
     if (study.vi === MIN_VAR) softWarnings.push(msgMinVarClamp(label));
 
     study.group   = group;
@@ -886,6 +895,7 @@ export function commitImport() {
     modCols.forEach(({ idx }) => v.push(values[idx] ?? ""));
     addRow(v);
   });
+  if (!rows.length) addRow();               // a table without a row has nowhere to type
 
   cancelImport();
 

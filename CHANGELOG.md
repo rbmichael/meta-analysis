@@ -12,7 +12,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Location-scale model:** a warning, on screen and in both reports, when another solution of the model fits the data clearly better than the one shown. The search ends below the highest likelihood in
   about 4% of random datasets, mostly at the same place as metafor. The estimates have not changed.
 
+### Changed
+- **Messages below the table:** one line for each row that is left out, naming the row and the columns as the table does, with what is missing or wrong. Errors (red) are only what stops a run. Advice such as a small
+  sample size is given only for rows that are analysed, and the Multivariate mode names each row that it leaves out, also one without a moderator value or with the same study and outcome as another.
+- **Ctrl+Shift+C** clears the table that is shown, also in Multivariate mode, and removes the results instead of running on the empty table.
+
 ### Fixed
+- **A first visit showed six errors and two warnings for the empty row.** A row in which nothing is typed is now ignored: it has no messages, is not counted as a study that is left out, and is not in the results or reports.
+  Running a table without any input says what to do.
+- **A value that could not be read was replaced by the default** in the columns that may be left blank (such as `r` = `0,7`, which counted as 0.5). The row now says that it is not a number.
+- **"Computation failed" without a reason:** SMCC with `r` = 1 and equal SDs, tetrachoric tables too close to −1 or 1 and ordinal counts without overlap between the groups now say why they cannot be used.
+- **Messages that no longer applied** stayed after a change of the effect type, deleting, reordering, removing a moderator, changing the mode and similar; now they always belong to what the table holds.
+- **Quick or double presses:** pressing delete twice could lose the row without Undo; a run started just after typing was marked as out of date; Alt+↑ / Alt+↓ moved a row only once; a button pressed again while it
+  said "Saved" kept that name; a deletion waiting in one mode's table stayed when a row was deleted in the other.
+- **Tour of the first visit:** it could not be closed if the browser blocks storage, its card reached outside narrow screens, it stayed over the results after Ctrl+Enter, and it named a wrong number of effect types.
 - **Settings that cannot be used were replaced without saying so:** an Orwin threshold of 0 was shown while 0.1 was used (-1: 0.001), an empty or mistyped prior mean counted as 0, an empty prior SD was set to 0.01 or 1, cutpoints that
   are not numbers or above 1 were dropped, and an empty contrast weight counted as 0. Now the field keeps what was typed and says what is wrong, the analysis that needs it gives no numbers and says why, on screen and in both reports,
   and the other analyses run as usual. Number settings accept a decimal comma and a real minus sign; a number such as `1,000`, which could mean a thousand or one, is refused. Sessions keep the value as typed.

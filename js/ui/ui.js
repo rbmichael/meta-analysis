@@ -97,7 +97,7 @@
 //
 // Persistence layer
 // -----------------
-//   localStorage["meta-draft"]     autosave.js  — survives tab/browser close
+//   localStorage["meta-analysis-draft"]  autosave.js  — survives tab/browser close
 //   localStorage["theme"]          ui.js        — light/dark preference
 //   localStorage["fosma-plot-theme"] ui.js       — plot theme preset (default/cochrane/jama/bw)
 //   <input type="file"> (hidden) csv.js       — CSV import
@@ -163,11 +163,12 @@ import { regStars, regFmtP, buildRegCoeffRows, buildRegFittedRows,
          buildSensitivityHTML, buildSubgroupHTML, renderGoshInfo,
          formatContrastResult, renderPermResults, buildTag, renderConvergenceBadge, buildGLMMPooledHTML }
   from "./ui-render.js";
-import { validateRow, gatherSessionState, readRveRho } from "./ui-state.js";
+import { validateRow, gatherSessionState, readRveRho, isEmptyRow } from "./ui-state.js";
+import { NOTHING_TO_RUN } from "./ui-warnings.js";
 import { initTable, moderators, doAddModerator, removeModerator, clearModerators,
          interactions, doAddInteraction, removeInteraction, clearInteractions,
          updateTableHeaders, addRow, commitPendingDelete, removeRow, clearRow,
-         updateValidationWarnings, collectStudies, ensureModColumn, removeModColumn, modColumns,
+         updateValidationWarnings, revalidateTable, collectStudies, ensureModColumn, removeModColumn, modColumns,
          refreshPreviewUI, previewCSV, commitImport, cancelImport, getPendingImport,
          reparseWithDelimiter, updatePendingDecimal }
   from "./ui-table.js";
@@ -196,9 +197,8 @@ function _buildSession() {
 // Prevents an effect-type change (which clears the standard table) from
 // overwriting a valid draft with an empty one.
 function _autosaveHasData(session) {
-  if (session.studies.length > 0) return true;
-  if (session.mv) return session.mv.rows.some(r => r.study_id || r.outcome_id || r.yi || r.vi);
-  return false;
+  if (session.studies?.length > 0) return true;
+  return !!session.mv?.rows?.some(r => [r.study_id, r.outcome_id, r.yi, r.vi, ...Object.values(r.mods ?? {})].some(Boolean));
 }
 
 function scheduleSave() {
@@ -546,6 +546,7 @@ function removeScaleModerator(name) {
   scaleModerators = scaleModerators.filter(m => m.name !== name);
   removeModColumn(name);
   renderScaleModTags();
+  revalidateTable();
   markStale();
 }
 
@@ -818,9 +819,28 @@ function _applyModeToggle() {
   _closeAllPopovers();
 }
 
+function _switchMode(toMV) {
+  if (mvState.active === toMV) return;
+  mvState.active = toMV;
+  _applyModeToggle();
+  _hideCsvWarning();                                          // about what was loaded into the other table
+  if (toMV) updateMVValidationWarnings(); else revalidateTable();
+  markStale();
+}
+
+const NO_RESULTS_YET = "Run the analysis to see results.";
+const _hideCsvWarning = () => { document.getElementById("csvWarning").style.display = "none"; };
+
+// Is nothing typed into the table of the current mode?
+function _tableIsEmpty() {
+  return [...document.querySelectorAll(mvState.active ? "#mvTableBody tr" : "#inputTable tr")]
+    .filter(row => row.querySelector("input") && !row.classList.contains("row-pending-delete"))
+    .every(isEmptyRow);
+}
+
 // ---------------- INITIALIZE ----------------
-document.getElementById("modeStandard").addEventListener("click",     () => { mvState.active = false; _applyModeToggle(); markStale(); });
-document.getElementById("modeMultivariate").addEventListener("click", () => { mvState.active = true;  _applyModeToggle(); markStale(); });
+document.getElementById("modeStandard").addEventListener("click",     () => _switchMode(false));
+document.getElementById("modeMultivariate").addEventListener("click", () => _switchMode(true));
 document.getElementById("addStudy").addEventListener("click", () => { addRow(); renderRoBDataGrid(); markStale(); });
 document.getElementById("run").addEventListener("click", async () => { if (await runAnalysis()) showView("results"); });
 document.getElementById("import").addEventListener("click", () => document.getElementById("csvFile").click());
@@ -855,10 +875,8 @@ document.getElementById("previewImport").addEventListener("click", () => {
   renderRoBDataGrid();
   clearResults();
   scheduleSave();
-  const importedType = document.getElementById("effectType").value;
-  syncMHOptions(importedType);
-  const { studies, excluded, softWarnings } = collectStudies(importedType);
-  updateValidationWarnings(studies, excluded, softWarnings);
+  syncMHOptions(document.getElementById("effectType").value);
+  revalidateTable();
   if (missingCols.length > 0) {
     const warningDiv = document.getElementById("csvWarning");
     warningDiv.textContent = `Warning: CSV is missing required columns: ${missingCols.join(", ")}`;
@@ -1006,13 +1024,24 @@ document.addEventListener("keydown", e => {
     return;
   }
 
-  // Ctrl/Cmd+Shift+C — clear all study rows
+  // Ctrl/Cmd+Shift+C — clear all study rows of the table that is shown
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "C" || e.key === "c")) {
     e.preventDefault();
-    const table = document.getElementById("inputTable");
-    while (table.rows.length > 1) table.deleteRow(1);
-    addRow();
-    runAnalysis();
+    if (_analysisRunning) return;
+    commitPendingDelete();                       // its timer must not touch the new table
+    if (mvState.active) {
+      document.getElementById("mvTableBody").innerHTML = "";
+      addMVRow();
+      updateMVValidationWarnings();
+    } else {
+      const table = document.getElementById("inputTable");
+      while (table.rows.length > 1) table.deleteRow(1);
+      addRow();
+      renderRoBDataGrid();
+      revalidateTable();
+    }
+    _hideCsvWarning();
+    clearResults();
     scheduleSave();
     return;
   }
@@ -1194,8 +1223,9 @@ document.getElementById("draftStartFresh").addEventListener("click", () => {
   clearMV();
   _checkMvBadge();
   _checkAdvancedBadge();
+  _hideCsvWarning();
+  revalidateTable();
   clearResults();
-  updateValidationWarnings([], [], []);
 });
 
 // Draft restore is handled inside init() — see below.
@@ -1218,7 +1248,8 @@ function showConvergenceToast(sources) {
 }
 
 function flashBtn(btn, workingLabel, doneLabel, durationMs = 1500) {
-  const original = btn.textContent;
+  const original = btn._label ??= btn.textContent;   // pressed again, the button still shows the last "Saved"
+  clearTimeout(btn._flashTimer);
   let resolve;
   const promise = new Promise(r => { resolve = r; });
   if (workingLabel) {
@@ -1228,7 +1259,7 @@ function flashBtn(btn, workingLabel, doneLabel, durationMs = 1500) {
   promise.then(() => {
     btn.disabled = false;
     btn.textContent = doneLabel;
-    setTimeout(() => { btn.textContent = original; }, durationMs);
+    btn._flashTimer = setTimeout(() => { btn.textContent = original; }, durationMs);
   });
   return resolve;
 }
@@ -1416,12 +1447,15 @@ document.addEventListener("click", e => {
 // ---------------- EFFECT TYPE HANDLER ----------------
 document.getElementById("effectType").addEventListener("change", () => {
   const type = document.getElementById("effectType").value;
+  commitPendingDelete();   // else Undo would bring back a row of the old columns
   updateTableHeaders();
   syncMHOptions(type);
 
   // Populate example data for testing
   populateExampleData(type);
 
+  _hideCsvWarning();
+  revalidateTable();
   markStale();
 });
 
@@ -1817,6 +1851,7 @@ function applySession(session) {
     modColumns().forEach(m => v.push(row.moderators?.[m.name] ?? ""));
     addRow(v);
   });
+  if (!savedStudies.length) addRow();   // a table without a row has nowhere to type
 
   // Restore risk-of-bias state
   robPlotState.domains = Array.isArray(rob.domains) ? [...rob.domains] : [];
@@ -1860,8 +1895,9 @@ function applySession(session) {
           if (inputs[i] && value !== undefined) inputs[i].value = value;
         });
       });
-      updateMVValidationWarnings();
     }
+    if (!document.getElementById("mvTableBody").children.length) addMVRow();
+    updateMVValidationWarnings();
   } else {
     mvState.active = false;
     _applyModeToggle();
@@ -2085,7 +2121,7 @@ function init() {
     scheduleSave,
     renderRoBDataGrid,
     deleteRobEntry: key => { delete robPlotState.data[key]; },
-    onModeratorChanged: () => { refreshInteractionUI(); renderInteractionTags(); },
+    onModeratorChanged: () => { refreshInteractionUI(); renderInteractionTags(); revalidateTable(); },
     getScaleModerators: () => scaleModerators,
     removeScaleModerator,
     clearScaleModerators: () => { scaleModerators = []; renderScaleModTags(); },
@@ -2108,11 +2144,7 @@ function init() {
 
   // Restore autosaved draft if one exists, otherwise populate example data.
   const draft = loadDraft();
-  const _draftHasData = draft && (
-    draft.studies?.length > 0 ||
-    draft.mv?.rows?.some(r => r.study_id || r.outcome_id || r.yi || r.vi)
-  );
-  if (_draftHasData) {
+  if (draft && _autosaveHasData(draft)) {
     showSessionWarnings([applySession(draft).settingsProblem]);
     showDraftBanner(draft._savedAt);
   } else {
@@ -2178,8 +2210,7 @@ function init() {
   document.getElementById("replayTourLink")?.addEventListener("click", e => {
     e.preventDefault();
     showView("input");
-    mvState.active = false;
-    _applyModeToggle();
+    _switchMode(false);
     getOnboarding().then(m => m.startTour({ force: true })).catch(() => {});
   });
 }
@@ -2571,7 +2602,13 @@ function flushDeferredDraws() {
 // which prevents the banner from appearing before any results exist.
 function markStale() {
   // Only show stale indicators after the first run has produced results.
-  if (!appState.hasRunOnce) return;
+  // Without results, the reason why the last run gave none no longer applies to what has changed since.
+  if (!appState.hasRunOnce) {
+    inputStaleBadge.hidden = true;
+    outputPlaceholder.textContent = NO_RESULTS_YET;
+    document.body.classList.remove("nothing-to-run");
+    return;
+  }
   staleBanner.style.display = "block";
   _toggleResults.classList.add("stale");
   inputStaleBadge.hidden = false;
@@ -2625,7 +2662,8 @@ function clearResults(problem = "") {
   _toggleResults.title = "Run the analysis first to see results";
   _reportButtons.forEach(btn => { btn.disabled = true; });
   outputPlaceholder.style.display = "";
-  outputPlaceholder.textContent = problem || "Run the analysis to see results.";
+  outputPlaceholder.textContent = problem || NO_RESULTS_YET;
+  document.body.classList.toggle("nothing-to-run", problem === NOTHING_TO_RUN);   // said once: not also below the table
   inputStaleBadge.hidden = !problem;
   inputStaleBadge.textContent = problem;
 }
@@ -3520,7 +3558,7 @@ function _renderAllResults(ctx) {
   });
   elSubgroupSection.style.display = hasSubgroup ? "" : "none";
   elSubgroupTable.innerHTML = (hasSubgroup && isMHorPeto)
-    ? `<p class="reg-note" style="margin:4px 0 8px">⚠ Subgroup pooling uses inverse-variance (DL) weights — switch to DL or REML for M-H subgroup analysis.</p>` + subgroupHTML
+    ? `<p class="reg-note" style="margin:4px 0 8px">⚠ Subgroups are pooled with inverse-variance (DL) weights, not with Mantel-Haenszel or Peto.</p>` + subgroupHTML
     : subgroupHTML;
   renderStudyTable(all, m, profile, alpha);
   _animateFresh(document.getElementById("studyTable"));
@@ -3577,7 +3615,7 @@ function _runStandardAnalysis() {
 
   if (!studies.length) {
     updateValidationWarnings(studies, excluded, softWarnings);
-    return "No valid studies to analyse. Check the input table for errors.";
+    return "No valid studies to analyse. See the messages below the table.";
   }
 
   // ── Shared settings ───────────────────────────────────────────────────
@@ -3673,8 +3711,13 @@ async function runAnalysis() {
   let problem = "The analysis stopped with an unexpected error.";
   try {
     scheduleSave();
-    if (mvState.active) problem = runMVAnalysis() ? "" : "No results: see the messages below the table.";
-    else                problem = _runStandardAnalysis();
+    _hideCsvWarning();
+    document.getElementById("convergenceToast").hidden = true;   // of the run before
+    if (_tableIsEmpty()) {
+      if (mvState.active) updateMVValidationWarnings(); else revalidateTable();
+      problem = NOTHING_TO_RUN;
+    } else if (mvState.active) problem = runMVAnalysis() ? "" : "No results: see the messages below the table.";
+    else problem = _runStandardAnalysis();
     return !problem;
   } finally {
     if (problem) clearResults(problem);

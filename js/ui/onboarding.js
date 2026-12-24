@@ -1,7 +1,7 @@
 // =============================================================================
 // onboarding.js — First-visit inline tour (Steps: effect type → columns → Run)
 // =============================================================================
-// Leaf module: no imports from ui.js. Lazy-loaded by ui.js after first paint.
+// Leaf module: no imports from ui.js. Its anchors are in Standard mode. Lazy-loaded by ui.js after first paint.
 // Storage key: localStorage["fosma-onboarding-seen"] = "1"
 //   Set on tour completion or dismissal. Cleared externally for replay.
 //
@@ -12,10 +12,11 @@
 //   .onboarding-tip      — fixed tip card adjacent to the spotlighted element
 // =============================================================================
 
+import { DRAFT_KEY } from "../io/autosave.js";
+
 const SEEN_KEY  = "fosma-onboarding-seen";
-const DRAFT_KEY = "meta-draft";
 const PAD       = 4;    // px padding around the target element
-const TIP_W     = 320;  // tip card width (matches CSS)
+const TIP_W     = 320;  // tip card width in the CSS, used while the card is hidden
 const MIN_TIP_H = 160;  // lower-bound estimate for placement; actual height wins
 const GAP       = 12;   // gap between spotlight edge and tip card
 
@@ -27,7 +28,7 @@ const STEPS = [
   {
     anchor: "#effectType",
     title:  "Pick an effect type",
-    body:   "45 options grouped by data shape — means, binary outcomes, correlations, and more. Choose the one that matches how your studies report results.",
+    body:   "The types are grouped by data shape — means, binary outcomes, correlations, and more. Choose the one that matches how your studies report results.",
   },
   {
     anchor: "#inputTable tr",
@@ -140,14 +141,17 @@ function _createDOM() {
 // Spotlight geometry
 // ---------------------------------------------------------------------------
 
+// The ring stays in the window, also around something wider than it (a table row on a narrow screen)
 function _spotlightRect(targetEl) {
   const r = targetEl.getBoundingClientRect();
+  const left  = Math.max(r.left - PAD, 2);
+  const right = Math.min(r.right + PAD, window.innerWidth - 2);
   return {
-    left:   r.left   - PAD,
+    left,
     top:    r.top    - PAD,
-    right:  r.right  + PAD,
+    right,
     bottom: r.bottom + PAD,
-    width:  r.width  + PAD * 2,
+    width:  right - left,
     height: r.height + PAD * 2,
   };
 }
@@ -169,18 +173,19 @@ function _placeTip(sr) {
   const vw   = window.innerWidth;
   const vh   = window.innerHeight;
   const tipH = Math.max(_tip.offsetHeight || 0, MIN_TIP_H);
+  const tipW = _tip.offsetWidth || TIP_W;          // with padding, and narrower on a narrow screen
 
   let top, left;
 
   if (sr.bottom + GAP + tipH <= vh) {
     top  = sr.bottom + GAP;
-    left = Math.max(8, Math.min(sr.left, vw - TIP_W - 8));
+    left = Math.max(8, Math.min(sr.left, vw - tipW - 8));
   } else if (sr.top - GAP - tipH >= 0) {
     top  = sr.top - GAP - tipH;
-    left = Math.max(8, Math.min(sr.left, vw - TIP_W - 8));
+    left = Math.max(8, Math.min(sr.left, vw - tipW - 8));
   } else {
     top  = Math.max(8, Math.min(sr.top, vh - tipH - 8));
-    left = Math.max(8, Math.min(sr.right + GAP, vw - TIP_W - 8));
+    left = Math.max(8, Math.min(sr.right + GAP, vw - tipW - 8));
   }
 
   Object.assign(_tip.style, {
@@ -225,6 +230,9 @@ function _trapFocusKey(e) {
     return;
   }
 
+  // A run leaves the tour: what it points at may be hidden afterwards
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { skip(); return; }
+
   if (e.key !== "Tab") return;
 
   const focusable = _focusableBtns();
@@ -246,6 +254,12 @@ function _trapFocusFocusin(e) {
   if (!_tip.contains(e.target)) _btnNext.focus();
 }
 
+// The overlay takes every click of the pointer. One that reaches the page anyway (from a script or a screen reader) can
+// change what the tour points at, so it ends the tour
+function _onClickElsewhere(e) {
+  if (_tip && !_tip.contains(e.target) && e.target !== _block) skip();
+}
+
 function _restoreFocus() {
   const el = _prevFocus;
   _prevFocus = null;
@@ -263,6 +277,7 @@ function _attachListeners() {
   document.addEventListener("scroll", _onScroll, { passive: true, capture: true });
   document.addEventListener("keydown", _trapFocusKey);
   document.addEventListener("focusin", _trapFocusFocusin);
+  document.addEventListener("click", _onClickElsewhere, true);
 }
 
 function _detachListeners() {
@@ -270,6 +285,7 @@ function _detachListeners() {
   document.removeEventListener("scroll", _onScroll, { passive: true, capture: true });
   document.removeEventListener("keydown", _trapFocusKey);
   document.removeEventListener("focusin", _trapFocusFocusin);
+  document.removeEventListener("click", _onClickElsewhere, true);
   if (_rafId) { cancelAnimationFrame(_rafId); _rafId = null; }
 }
 
@@ -286,16 +302,18 @@ function spotlight(targetEl) {
   if (offscreen) {
     targetEl.scrollIntoView({ block: "center", behavior: "smooth" });
     setTimeout(() => {
+      if (_current !== targetEl) return;   // left, or gone to another step, while scrolling
       const sr = _spotlightRect(targetEl);
       _applySpotlight(sr);
+      _setVisible(true);                   // before the placing, which needs the height of the card
       _placeTip(sr);
-      _setVisible(true);
+      _btnNext.focus();
     }, 400);
   } else {
     const sr = _spotlightRect(targetEl);
     _applySpotlight(sr);
-    _placeTip(sr);
     _setVisible(true);
+    _placeTip(sr);
   }
 }
 
@@ -310,8 +328,14 @@ function _setVisible(on) {
 // Step controller
 // ---------------------------------------------------------------------------
 
+// Reading and writing localStorage throws if the browser blocks it. A tour that cannot be remembered must still be
+// possible to leave, and does not start by itself on every visit
 function _markSeen() {
-  localStorage.setItem(SEEN_KEY, "1");
+  try { localStorage.setItem(SEEN_KEY, "1"); } catch (_) {}
+}
+
+function _stored(key) {
+  try { return localStorage.getItem(key); } catch (_) { return "unknown"; }
 }
 
 function _goTo(idx) {
@@ -403,8 +427,8 @@ export function teardown() {
 // ---------------------------------------------------------------------------
 
 export function maybeStartTour() {
-  if (localStorage.getItem(SEEN_KEY))  return;
-  if (localStorage.getItem(DRAFT_KEY)) return;
+  if (_stored(SEEN_KEY))  return;
+  if (_stored(DRAFT_KEY)) return;
 
   const params = new URLSearchParams(location.search);
   if (params.has("tests")) return;
@@ -412,14 +436,15 @@ export function maybeStartTour() {
   const importPreview = document.getElementById("importPreview");
   if (importPreview && importPreview.style.display !== "none") return;
 
-  const inputSection = document.getElementById("inputSection");
-  if (!inputSection || inputSection.offsetParent === null) return;
+  const inputTable = document.getElementById("inputTable");   // hidden in another view and in Multivariate mode
+  if (!inputTable || inputTable.offsetParent === null) return;
 
   startTour({ force: false });
 }
 
 export function startTour({ force = false } = {}) {
-  if (!force && localStorage.getItem(SEEN_KEY)) return;
+  if (!force && _stored(SEEN_KEY)) return;
+  if (_block) return;                        // already open
 
   _prevFocus = document.activeElement;  // save for restoration on exit
 

@@ -176,9 +176,9 @@ class Browser {
 }
 
 // ── Page ─────────────────────────────────────────────────────────────────────
-// Runs before the scripts of the page: no onboarding tour, and a record of the workers that the page starts and of what they send back
+// Runs before the scripts of the page: a record of the workers that the page starts and of what they send back
+const NO_TOUR = `localStorage.setItem("fosma-onboarding-seen", "1");`;       // left out for a first visit
 const BEFORE_LOAD = `
-  localStorage.setItem("fosma-onboarding-seen", "1");
   window.__workers = [];
   window.Worker = class extends Worker {
     constructor(url, options) {
@@ -198,7 +198,7 @@ class Page {
   requests = [];                                                         // every address that the page asked for
 
   // A tab in a new browser context, so with empty storage
-  static async open(browser, url, { width = 1366, height = 900 } = {}) {
+  static async open(browser, url, { width = 1366, height = 900, scheme = "light", firstVisit = false, before = "" } = {}) {
     const p = new Page();
     p.browser = browser;
     const { browserContextId } = await browser.send("Target.createBrowserContext", { disposeOnDetach: true });
@@ -211,8 +211,8 @@ class Page {
     browser.sessions.set(p.session, (method, params) => { if (method === "Page.loadEventFired") loaded(); else p.event(method, params); });
     for (const domain of ["Page", "Runtime", "Log", "Network", "Inspector"]) await p.send(`${domain}.enable`);
     await p.setViewport(width, height);
-    await p.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
-    await p.send("Page.addScriptToEvaluateOnNewDocument", { source: BEFORE_LOAD });
+    await p.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+    await p.send("Page.addScriptToEvaluateOnNewDocument", { source: (firstVisit ? "" : NO_TOUR) + BEFORE_LOAD + before });
     await p.send("Page.navigate", { url });
     await within(load, 30_000, `${url} did not load in 30 s (is the CDN reachable?)`);
     const state = await p.evaluate(() => ({ d3: typeof window.d3, JSZip: typeof window.JSZip, types: document.querySelectorAll("#effectType option").length }));
@@ -587,6 +587,107 @@ async function checkTypedSettings(t) {
   await page.close();
 }
 
+// checks "first-visit" and "tour": a new visitor sees no messages, and the tour points at things that can be seen, can be left and
+// started again, and does not break when the page is used while it is open
+const TOUR = [["Pick an effect type", "#effectType"], ["Fill the columns", "#inputTable tr"], ["Run the analysis", "#run"]];
+const settled = () => sleep(500);                                         // the card and the ring move for 150 ms, a scroll takes 400
+const tourParts = page => page.evaluate(() => document.querySelectorAll(".onboarding-tip, #onboardingSpotlight, #onboardingBlock").length);
+const gone = async (page, what) => { const left = await tourParts(page); if (left) throw new Error(`${what}: ${left} parts of the tour are left`); };
+async function walkTour(page, label) {
+  for (const [i, [title, anchor]] of TOUR.entries()) {
+    await settled();
+    const seen = await page.evaluate(anchor => {
+      const box = el => el.getBoundingClientRect(), el = document.querySelector(anchor), tip = document.querySelector(".onboarding-tip");
+      const ring = document.getElementById("onboardingSpotlight");
+      if (!tip || !ring) return null;
+      const a = box(el), t = box(tip), r = box(ring);
+      return { title: document.getElementById("onbTitle").textContent, visible: el.checkVisibility() && a.width > 0 && a.height > 0
+          && a.right > 0 && a.bottom > 0 && a.left < window.innerWidth && a.top < window.innerHeight,
+        ringed: Math.abs(r.left - a.left) <= 6 && Math.abs(r.top - a.top) <= 6 && r.right <= window.innerWidth,
+        inside: t.left >= 0 && t.top >= 0 && t.right <= window.innerWidth + 1 && t.bottom <= window.innerHeight + 1,
+        covers: t.left < a.right - 1 && t.right > a.left + 1 && t.top < a.bottom - 1 && t.bottom > a.top + 1,
+        focus: tip.contains(document.activeElement) };
+    }, anchor);
+    const problem = !seen ? "there is no card" : seen.title !== title ? `its title is “${seen.title}”` : !seen.visible ? `${anchor} cannot be seen`
+      : !seen.ringed ? `the ring is not around ${anchor}` : !seen.inside ? "the card reaches outside the window" : seen.covers ? `the card covers ${anchor}`
+      : !seen.focus ? "the focus is not in the card" : "";
+    if (problem) throw new Error(`${label}, step ${i + 1}: ${problem}`);
+    await page.clickOn(".onb-btn-next");
+  }
+  await gone(page, `${label}, Done`);
+}
+const openCard = page => page.waitFor("the tour", () => document.querySelector(".onboarding-tip")?.checkVisibility());
+async function replayTour(page) {
+  await page.clickOn("#toggleAbout");
+  await page.clickOn("#replayTourLink");
+  await openCard(page);
+}
+
+async function checkFirstVisit(t) {
+  for (const [width, height, scheme] of [[1366, 900, "light"], [1366, 900, "dark"], [390, 844, "light"], [390, 844, "dark"]]) {
+    const label = `${width} px, ${scheme}`, check = "tour";
+    const page = await Page.open(t.browser, t.url, { width, height, scheme, firstVisit: true });
+    try {
+      await openCard(page);
+      if (t.wants("first-visit")) {
+        const calm = await page.evaluate(() => {
+          const hint = document.querySelector("#validationWarnings .input-hint");
+          return { messages: document.querySelectorAll(".validation-block").length, red: document.querySelectorAll(".input-error, .row-error").length,
+            badge: document.getElementById("inputStaleBadge").checkVisibility(), hint: hint?.checkVisibility() ? hint.textContent : "" };
+        });
+        if (calm.messages || calm.red || calm.badge || !/^Type one study per row.* Then click Run\.$/.test(calm.hint)) await t.fail("first-visit", `${label}: ${JSON.stringify(calm)}`, page);
+      }
+      if (t.wants("tour")) {
+        await walkTour(page, label);
+        await replayTour(page);
+        await page.click(5, 5);                                            // the page behind is not to be used
+        if (!await tourParts(page)) throw new Error("a click beside the card ends the tour");
+        await page.press("Escape");
+        await gone(page, "Escape");
+        await replayTour(page);
+        await page.clickOn(".onb-btn-skip");
+        await gone(page, "Skip");
+        await replayTour(page);
+        await page.press("Escape");                                        // at once, also while the page may still scroll
+        await settled();
+        await gone(page, "Escape at once");
+        await page.clickOn("#toggleInput");
+        await page.clickOn("#modeMultivariate");
+        await replayTour(page);                                            // from Multivariate mode
+        await walkTour(page, `${label}, started in Multivariate mode`);
+        await replayTour(page);
+        await page.send("Input.insertText", { text: "abc" });              // typing while it is open
+        await page.press("Enter", { ctrl: true });
+        await settled();
+        await gone(page, "Ctrl+Enter");
+        await replayTour(page);
+        await page.evaluate(() => document.getElementById("modeMultivariate").click());
+        await gone(page, "a change of mode");
+      }
+    } catch (e) { await t.fail(t.wants("tour") ? check : "first-visit", `${label}: ${e.message}`, page); }
+    await checkNoErrors(t, page, `${label}, console`, t.wants("tour") ? check : "first-visit");
+    await page.close();
+  }
+  if (!t.wants("tour")) return;
+  // The tour must cope with a browser that refuses to remember it
+  const page = await Page.open(t.browser, t.url, { firstVisit: true, before: `
+    for (const name of ["getItem", "setItem"]) {
+      const real = Storage.prototype[name];
+      Storage.prototype[name] = function (key, ...rest) { if (key === "fosma-onboarding-seen") throw new DOMException("blocked", "SecurityError"); return real.call(this, key, ...rest); };
+    }` });
+  try {
+    await sleep(1000);
+    await gone(page, "with blocked storage it starts by itself");
+    for (const button of [".onb-btn-skip", ".onb-btn-next"]) {
+      await replayTour(page);
+      for (let i = 0; i < (button === ".onb-btn-next" ? 3 : 1); i++) { await settled(); await page.clickOn(button); }
+      await gone(page, `with blocked storage, ${button}`);
+    }
+  } catch (e) { await t.fail("tour", `blocked storage: ${e.message}`, page); }
+  await checkNoErrors(t, page, "blocked storage, console", "tour");
+  await page.close();
+}
+
 // ── Parts ────────────────────────────────────────────────────────────────────
 const TYPE_CHECKS = ["effect-types", "svg-text"];
 const TYPES = Object.keys(effectProfiles);
@@ -599,6 +700,7 @@ const PARTS = [
   { name: "offline", checks: ["offline-build"], run: checkOfflineBuild },
   { name: "settings", checks: ["typed-settings"], run: checkTypedSettings },
   { name: "layout", checks: ["page-scroll"], run: checkNoSidewaysScroll },
+  { name: "visit", checks: ["first-visit", "tour"], run: checkFirstVisit },
 ];
 
 async function runPart(part, wanted, { exe, url, shots }) {
