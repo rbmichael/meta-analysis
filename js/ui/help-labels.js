@@ -22,6 +22,7 @@ export const HELP_LABELS = {
   // Effect / method selects (data-help-select prefixes resolve here)
   "effect":                "Effect type",
   "tau":                   "τ² estimator",
+  "tau.GLMM":              "Generalized linear mixed model (GLMM)",
   "ci":                    "CI method",
   "cumorder":              "Cumulative order",
   // Plots

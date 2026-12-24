@@ -428,8 +428,8 @@ provided the denominator is positive; a warning is shown in that case.</p>
 <ul>
   <li>When odds ratios or risk ratios are the primary quantity of interest —
   prefer OR/RR for clinical communication.</li>
-  <li>When zero cells are common: consider adding a continuity correction or
-  switching to Peto OR or GLMM-based methods.</li>
+  <li>When zero cells are common: consider adding a continuity correction, or
+  analysing the odds ratio (OR) with Peto or a <a href="#guide-glmm">GLMM</a> instead.</li>
 </ul>`,
         citations: [
           "Yule, G. U. (1900). On the association of attributes in statistics. <em>Philosophical Transactions of the Royal Society of London, Series A, 194</em>, 257–319.",
@@ -718,7 +718,8 @@ variance formula.</p>`,
   stabilisation near 0 and 1; back-transformation uses harmonic mean of n.</li>
 </ul>
 <p><strong>When to use:</strong> PLO is the standard choice. Use PFT for very
-rare (&lt;1%) or very common (&gt;99%) events where PLO boundary issues arise.</p>`,
+rare (&lt;1%) or very common (&gt;99%) events where PLO boundary issues arise, or pool
+PLO with a <a href="#guide-glmm">GLMM</a>, which needs no continuity correction.</p>`,
         citations: [
           "Freeman, M. F., & Tukey, J. W. (1950). Transformations related to the angular and the square root. <em>Annals of Mathematical Statistics, 21</em>(4), 607–611.",
           "Barendregt, J. J., Doi, S. A., Lee, Y. Y., Norman, R. E., & Vos, T. (2013). Meta-analysis of prevalence. <em>Journal of Epidemiology and Community Health, 67</em>(11), 974–978.",
@@ -782,7 +783,8 @@ with k − 1 degrees of freedom.</p>
 heterogeneity exceeding sampling error. However, Q has low power when k is
 small (many true heterogeneous meta-analyses will not reach significance)
 and is almost always significant for large k even when heterogeneity is
-practically trivial. Use Q in conjunction with I² and τ².</p>`,
+practically trivial. Use Q in conjunction with I² and τ².</p>
+<p>With a <a href="#guide-glmm">GLMM</a>, Q is a likelihood ratio test instead of this weighted sum.</p>`,
         citations: [
           "Cochran, W. G. (1954). The combination of estimates from different experiments. <em>Biometrics, 10</em>(1), 101–129.",
         ],
@@ -794,7 +796,12 @@ practically trivial. Use Q in conjunction with I² and τ².</p>`,
         body: `<p>Proportion of total variance attributable to between-study heterogeneity
 rather than sampling error.</p>
 <p><strong>Formula:</strong><br>
-<code>I² = (Q − df) / Q</code> (clamped to 0 if negative)</p>
+<code>I² = τ² / (τ² + s²)</code>, with <code>s² = (k − 1) / (Σwᵢ − Σwᵢ²/Σwᵢ)</code> and
+<code>wᵢ = 1/vᵢ</code></p>
+<p>s² is the typical within-study variance (Higgins &amp; Thompson 2002). I² therefore depends
+on the τ² estimator. With DerSimonian-Laird it equals the well-known
+<code>(Q − df) / Q</code>, or 0 if that is negative. Mantel-Haenszel and Peto do not estimate
+τ², so they use that formula.</p>
 <p><strong>Interpretation:</strong> Common benchmarks are 25% (low), 50%
 (moderate), and 75% (high) — but these should not be applied mechanically.
 I² depends on within-study precision: a meta-analysis of very large, precise
@@ -917,6 +924,9 @@ most estimators converge to similar values.</p>
   over REML.</li>
   <li><strong>SJ, HS, HE, GENQ, SQGENQ, DLIT, HSk, EBLUP</strong> are
   available for sensitivity analysis and specialist applications.</li>
+  <li><strong>GLMM</strong>, in the same list, is more than an estimator of τ²: it pools
+  OR, IRR, PLO or IR from the event counts, and suits rare events and zero cells. See
+  <a href="#guide-glmm">Generalized linear mixed model</a>.</li>
 </ul>
 <p>Use the Sensitivity → τ² estimator comparison table to inspect how
 sensitive the pooled estimate is to estimator choice.</p>`,
@@ -1102,6 +1112,9 @@ between observed and expected cell counts under the null:</p>
   <li><strong>Common events / high τ²:</strong> Inverse-variance random-effects
       models (REML, DL, PM) are more efficient and model genuine
       between-study heterogeneity explicitly.</li>
+  <li><strong>Rare events with random effects:</strong> a <a href="#guide-glmm">GLMM</a> also works from the
+      counts without a continuity correction and allows for heterogeneity. It is
+      available for OR, not for RR or RD.</li>
 </ul>
 
 <p>Because M-H and Peto are fixed-effects methods, the results panel
@@ -1121,6 +1134,115 @@ settings with balanced arms. Inverse-variance RE models are preferred when
           "Yusuf, S., Peto, R., Lewis, J., Collins, R., & Sleight, P. (1985). Beta blockade during and after myocardial infarction: An overview of the randomized trials. <em>Progress in Cardiovascular Diseases, 27</em>(5), 335–371.",
           "Sato, T., Greenland, S., & Robins, J. M. (1989). On the variance estimator for the Mantel-Haenszel risk difference. <em>Biometrics, 45</em>(4), 1323–1324.",
           "Higgins, J. P. T., Thomas, J., Chandler, J., Cumpston, M., Li, T., Page, M. J., & Welch, V. A. (Eds.). (2023). <em>Cochrane Handbook for Systematic Reviews of Interventions</em> (version 6.4). Cochrane. §10.4 and §16.3.",
+        ],
+      },
+
+      {
+        id: "guide-glmm",
+        title: "Generalized linear mixed model (GLMM)",
+        body: `<p>A GLMM pools odds ratios (OR), incidence rate ratios (IRR), logit proportions
+(PLO) or log incidence rates (IR) from the numbers of events themselves. Inverse-variance
+pooling first calculates an estimate and a variance for each study, and then treats them
+as normally distributed with a known variance. That is a poor approximation when events
+are few. A GLMM uses the exact distribution of the counts instead, and needs no continuity
+correction. To use it, choose <em>Generalized linear mixed model (GLMM)</em>, under
+<em>Exact likelihood</em>, in the τ² list.</p>
+
+<h4>When to use</h4>
+<ul>
+  <li>Events are rare, or some studies have zero cells (Stijnen et al. 2010).</li>
+  <li>As a sensitivity analysis beside inverse-variance pooling.</li>
+</ul>
+
+<h4>The model</h4>
+<p>The true effects of the studies are assumed to be normally distributed with mean μ
+and variance τ², on the log scale (logit for PLO). μ and τ² are estimated by maximum
+likelihood. Within a study the counts follow:</p>
+<ul>
+  <li><strong>OR:</strong> a noncentral hypergeometric distribution, given the size of
+  each group and the total number of events.</li>
+  <li><strong>IRR:</strong> a binomial distribution for the events in group 1, given the
+  events in both groups together.</li>
+  <li><strong>PLO:</strong> a binomial distribution.</li>
+  <li><strong>IR:</strong> a Poisson distribution.</li>
+</ul>
+<p>In the R package metafor this is <code>rma.glmm()</code>, with
+<code>model = "CM.EL"</code> for OR and IRR. metafor's default for OR and IRR is a
+different model (with a separate baseline for each study), so its results differ from
+the app's.</p>
+
+<h4>Confidence interval and heterogeneity</h4>
+<ul>
+  <li>The CI can be normal (the default), t with k − 1 degrees of freedom, or profile
+  likelihood. Knapp-Hartung is not available.</li>
+  <li>If a few large studies dominate and τ² is estimated as 0, the normal interval can
+  be far too narrow, and the profile likelihood interval much wider. Look at both.</li>
+  <li>A profile likelihood interval can have no limit on a side (∞). It runs from the
+  lowest to the highest value that the data do not reject, so in rare cases it includes
+  values in between that they do reject.</li>
+  <li><em>Q</em> is a likelihood ratio test, and the CI of τ² is a profile likelihood
+  interval. <em>I</em>² uses the typical variance of the studies, which has a continuity
+  correction where needed.</li>
+</ul>
+
+<h4>Studies and counts</h4>
+<ul>
+  <li>Studies that say nothing about the effect are left out of the pooled result: for OR,
+  no events, or only events, in both groups; for IRR, no events in either group. For PLO
+  and IR, studies without events are used. The results say how many were left out.</li>
+  <li>The counts must be whole numbers.</li>
+  <li>The estimate and CI of each study, in the table and forest plot, still have a
+  continuity correction where needed. The pooled result does not use them.</li>
+  <li>Studies get no weights. In the forest plot, larger markers mean more precise studies
+  (1/variance, with a minimum size).</li>
+</ul>
+
+<h4>When there is no estimate</h4>
+<ul>
+  <li>The estimate is infinite: for example no events in the same group in every study
+  (OR, IRR), or no events in any study (PLO, IR).</li>
+  <li>Fewer than 2 studies say something about the effect.</li>
+  <li>The model does not converge.</li>
+</ul>
+
+<h4>Other analyses</h4>
+<ul>
+  <li><strong>Also a GLMM:</strong> subgroups, leave-one-out and cumulative analysis. Each
+  subset has its own τ², and <em>Q</em><sub>between</sub> is a likelihood ratio test.</li>
+  <li><strong>Inverse variance</strong>, because there is no GLMM version: influence
+  diagnostics, meta-regression, the location-scale model and the τ² of the test of excess
+  significance use ML; Baujat and GOSH plots are fixed-effect, as always; the estimator
+  comparison shows every τ² estimator.</li>
+  <li><strong>Unchanged</strong>, because they use each study's estimate and variance:
+  the other bias tests, selection models, p-curve and p-uniform.</li>
+  <li><strong>Not available:</strong> trim-and-fill, cluster-robust SE of the pooled result
+  (meta-regression still uses the clusters), RVE, three-level model, Bayesian analysis,
+  radial plot, BLUPs and the τ² profile likelihood plot. The GLMM here also takes no
+  moderators.</li>
+</ul>
+
+<h4>Advice for odds ratios</h4>
+<p>Jackson et al. (2018) compared seven random-effects models for the OR, among them
+inverse-variance pooling and the GLMM used here:</p>
+<ul>
+  <li>No single model is uniformly better than the others.</li>
+  <li>The usual inverse-variance method was not markedly improved upon unless events were
+  very rare (about 1% in the control group in their simulations), or, with the
+  DerSimonian-Laird estimator, heterogeneity was extreme.</li>
+  <li>Fit more than one model, as a sensitivity analysis, and choose the main one in
+  advance.</li>
+  <li>The GLMM used here performed well, but its computation could be fragile in the
+  software they used. They therefore found it difficult to recommend for routine use, and
+  a viable alternative only with statistical expertise. They also considered metafor's
+  default model a viable alternative.</li>
+  <li>τ² is hard to estimate with few studies or very rare events. They do not recommend
+  any of their GLMMs unless at least 3 studies have an event. The app gives a result
+  from 2 studies on.</li>
+</ul>`,
+        citations: [
+          "Stijnen, T., Hamza, T. H., & Özdemir, P. (2010). Random effects meta-analysis of event outcome in the framework of the generalized linear mixed model with applications in sparse data. <em>Statistics in Medicine, 29</em>(29), 3046–3067.",
+          "Jackson, D., Law, M., Stijnen, T., Viechtbauer, W., & White, I. R. (2018). A comparison of seven random-effects models for meta-analyses that estimate the summary odds ratio. <em>Statistics in Medicine, 37</em>(7), 1059–1085.",
+          "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1–48.",
         ],
       },
 
@@ -1204,6 +1326,8 @@ unknown.</p>
   <li>Not applicable to M-H/Peto methods, which do not use a WLS regression
       model. A note is shown in the results panel when these methods are
       selected alongside a cluster column.</li>
+  <li>Not available for the pooled result of a <a href="#guide-glmm">GLMM</a>. Meta-regression still uses the
+      clusters.</li>
   <li>Bayesian analysis uses the posterior distribution directly and does
       not incorporate the sandwich correction.</li>
 </ul>`,
@@ -1285,7 +1409,8 @@ p is the total number of coefficients. The results panel shows per-coefficient
 estimates, SEs, t-statistics, and p-values under the RVE model.</p>
 <p><strong>Limitation:</strong> only the CR1 small-sample correction is implemented.
 The CR2 and CR3 corrections (Pustejovsky &amp; Tipton 2018) are not available; for
-those, use the <em>clubSandwich</em> R package.</p>`,
+those, use the <em>clubSandwich</em> R package.</p>
+<p>RVE is not available with a <a href="#guide-glmm">GLMM</a>.</p>`,
         citations: [
           "Hedges, L. V., Tipton, E., & Johnson, M. C. (2010). Robust variance estimation in meta-regression with dependent effect size estimates. <em>Research Synthesis Methods, 1</em>(1), 39–65.",
           "Tipton, E. (2015). Small sample adjustments for robust variance estimation with meta-regression. <em>Psychological Methods, 20</em>(3), 375–393.",
@@ -1364,7 +1489,8 @@ Studies sharing the same non-blank Cluster ID are grouped into one cluster.
 Studies with blank Cluster IDs are treated as singletons (their own cluster).
 At least 3 studies in at least 2 clusters are required.</p>
 <p>The Three-Level section appears automatically in the Results panel when any
-study has a non-blank Cluster ID and the pooling method is not M-H/Peto.</p>
+study has a non-blank Cluster ID and the pooling method is not M-H/Peto or a
+<a href="#guide-glmm">GLMM</a>.</p>
 
 <h4>Limitations</h4>
 <ul>
@@ -1373,7 +1499,7 @@ study has a non-blank Cluster ID and the pooling method is not M-H/Peto.</p>
   <li>The model assumes equal within-cluster variance across all clusters
       (homogeneous σ²<sub>within</sub>). Cluster-specific variances are not
       estimated.</li>
-  <li>Not applicable to M-H/Peto pooling methods.</li>
+  <li>Not applicable to M-H/Peto pooling methods or a GLMM.</li>
 </ul>`,
         citations: [
           "Van den Noortgate, W., López-López, J. A., Marín-Martínez, F., & Sánchez-Meca, J. (2013). Three-level meta-analysis of dependent effect sizes. <em>Behavior Research Methods, 45</em>(2), 576–594.",
@@ -1426,7 +1552,8 @@ indicate that observed residual variability exceeds what is expected under the
 fitted model. Values below 1, which are common when τ² is estimated as 0, make the
 standard errors smaller than those of the Normal CI. As in metafor's
 <code>test = "knha"</code>, s² is not raised to 1; compare with the Normal CI
-if s² is well below 1.</p>`,
+if s² is well below 1.</p>
+<p>Not available with a <a href="#guide-glmm">GLMM</a>.</p>`,
         citations: [
           "Knapp, G., & Hartung, J. (2003). Improved tests for a random effects meta-regression with a single covariate. <em>Statistics in Medicine, 22</em>(17), 2693–2710.",
           "IntHout, J., Ioannidis, J. P. A., & Borm, G. F. (2014). The Hartung-Knapp-Sidik-Jonkman method for random effects meta-analysis is straightforward and considerably outperforms the standard DerSimonian-Laird method. <em>BMC Medical Research Methodology, 14</em>, 25.",
@@ -1458,7 +1585,9 @@ Wald CIs when k is small.</p>
 where L_p(μ) is maximised over τ² for each fixed μ. Always uses ML
 internally regardless of the selected τ² estimator.</p>
 <p>Computationally more demanding but theoretically well-justified.
-Appropriate when k is small and asymmetric evidence is expected.</p>`,
+Appropriate when k is small and asymmetric evidence is expected.</p>
+<p>Available with the REML and ML estimators and with a <a href="#guide-glmm">GLMM</a>. With a GLMM the
+likelihood is that of the event counts, and a limit can be infinite (∞).</p>`,
         citations: [
           "Hardy, R. J., & Thompson, S. G. (1996). A likelihood approach to meta-analysis with random effects. <em>Statistics in Medicine, 15</em>(6), 619–629.",
         ],
@@ -1633,7 +1762,8 @@ All three are cross-validated against <code>metafor::trimfill()</code> 4.8-0.</p
 solely by publication bias. It may over-correct when asymmetry has other
 causes (heterogeneous populations, outliers, or between-study design
 differences). The adjusted estimate should be treated as a sensitivity
-analysis, not as the primary estimate.</p>`,
+analysis, not as the primary estimate.</p>
+<p>Not available with Mantel-Haenszel, Peto or a <a href="#guide-glmm">GLMM</a>.</p>`,
         citations: [
           "Duval, S., & Tweedie, R. (2000). Trim and fill: A simple funnel-plot-based method of testing and adjusting for publication bias in meta-analysis. <em>Biometrics, 56</em>(2), 455–463.",
           "Duval, S. (2005). The trim and fill method. In H. R. Rothstein, A. J. Sutton, & M. Borenstein (Eds.), <em>Publication Bias in Meta-Analysis: Prevention, Assessment and Adjustments</em>. Wiley.",
@@ -1705,6 +1835,7 @@ studies.</p>
 <h4>Expected power</h4>
 <p>The true effects are assumed to follow a normal distribution with the fixed-effect
 estimate μ̂<sub>FE</sub> as mean and the model's τ² as variance (Stanley et al., 2021).
+With a <a href="#guide-glmm">GLMM</a>, τ² comes from inverse-variance pooling with ML.
 The fixed-effect estimate is used because selective reporting inflates the
 random-effects estimate more (Ioannidis, 2013). The expected power of a study with
 standard error SEᵢ (two-tailed, α = 0.05) is then:</p>
@@ -2117,7 +2248,10 @@ across many categorical variables inflate the Type I error rate.</p>
 implementation fits separate τ² values per subgroup (separate RE models).
 An alternative is to assume a common τ² across groups (as in
 meta-regression with a categorical predictor), which has higher power but
-requires the heterogeneity assumption to hold across groups.</p>`,
+requires the heterogeneity assumption to hold across groups.</p>
+<p>With a <a href="#guide-glmm">GLMM</a>, each group is fitted with its own GLMM, and the Q values are
+likelihood ratio tests. A group with one study keeps that study's own estimate, unless the
+study is left out because it says nothing about the effect.</p>`,
         citations: [
           "Borenstein, M., & Higgins, J. P. T. (2013). Meta-analysis and subgroups. <em>Prevention Science, 14</em>(2), 134–143.",
           "Higgins, J. P. T., & Thompson, S. G. (2004). Controlling the risk of spurious findings from meta-regression. <em>Statistics in Medicine, 23</em>(11), 1663–1682.",
@@ -2609,6 +2743,8 @@ coefficient table are not modified.</p>`,
 effect estimate with its confidence interval (horizontal line) and a square
 whose area is proportional to the study's weight. The pooled estimate is
 shown as a diamond whose width spans the confidence interval.</p>
+<p>A <a href="#guide-glmm">GLMM</a> gives studies no weights: larger squares then mean more precise
+studies (1/variance, with a minimum size).</p>
 <p>In random-effects mode, a dashed line shows the prediction interval —
 the range within which a new study's true effect is expected to fall with
 95% probability. A wide prediction interval relative to the CI signals
@@ -2657,6 +2793,8 @@ and risk-of-bias plots.</p>
 the pooled estimate, heterogeneity, and model fit. Computed by re-running
 the meta-analysis k times with one study removed each time (leave-one-out),
 then comparing the leave-one-out result to the full-dataset result.</p>
+<p>With a <a href="#guide-glmm">GLMM</a>, these diagnostics use inverse-variance pooling with ML. The
+leave-one-out table under Sensitivity is still a GLMM.</p>
 <p><strong>Diagnostics reported:</strong></p>
 <ul>
   <li><strong>RE (loo)</strong> — pooled estimate when the study is omitted.
@@ -2783,7 +2921,8 @@ error and the estimation error in μ̂_RE:</p>
   <li>Studies with wider gray CIs (higher vᵢ) are shrunk more</li>
 </ul>
 <p>BLUPs are only shown when τ² > 0 (a pure fixed-effect model has τ² = 0 and
-all BLUPs collapse to μ̂_FE, which is uninformative).</p>`,
+all BLUPs collapse to μ̂_FE, which is uninformative). They are not available with a
+<a href="#guide-glmm">GLMM</a>.</p>`,
         citations: [
           "Raudenbush, S. W. (1994). Random effects models. In H. Cooper & L. V. Hedges (Eds.), <em>The Handbook of Research Synthesis</em>. Russell Sage Foundation.",
           "Robinson, G. K. (1991). That BLUP is a good thing: The estimation of random effects. <em>Statistical Science, 6</em>(1), 15–32.",
@@ -3089,6 +3228,8 @@ had already converged before the most recent studies were conducted.</p>
 <p>Available ordering options: input order, most/least precise first,
 effect ascending/descending.</p>
 <p>For ratios (OR, RR, HR) the forest plot has a log axis, as the other plots.</p>
+<p>With a <a href="#guide-glmm">GLMM</a>, each step is a GLMM of its own. The first step is that study's
+own estimate, or empty if the study says nothing about the effect.</p>
 <p>A <strong>cumulative funnel plot</strong> is also generated, showing the
 funnel at each cumulative step. A slider controls which step is displayed,
 making it possible to observe how the funnel shape and any apparent asymmetry
@@ -3613,6 +3754,7 @@ export const HELP_TO_GUIDE = {
   "plot.rob":            "guide-rob",
   "tau.MH":              "guide-mantel-haenszel",
   "tau.Peto":            "guide-mantel-haenszel",
+  "tau.GLMM":            "guide-glmm",
   "cluster.id":          "guide-cluster-robust",
   "cluster.robust":      "guide-cluster-robust",
   "rve.model":           "guide-rve",

@@ -6,6 +6,33 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.6.0] — 2026-12-24
+
+### Added
+- **Generalized linear mixed model (GLMM)** for OR, IRR, PLO (logit proportion) and IR (log incidence rate): choose it in the τ² list. It pools the numbers of
+  events with their exact distribution and normally distributed true effects, by maximum likelihood, so without a continuity correction (Stijnen et al. 2010).
+  It is the model of metafor's `rma.glmm()`, with `model = "CM.EL"` for OR and IRR. Confidence intervals: normal, t or profile likelihood.
+  Subgroups, leave-one-out and cumulative analysis are GLMMs too, on screen and in the HTML and Word reports. Influence diagnostics, meta-regression and some other
+  analyses have no GLMM version: they use inverse-variance pooling with ML, and say so. Trim-and-fill, the cluster-robust SE of the pooled result, RVE, three-level and Bayesian analysis,
+  the radial plot, BLUPs and the τ² profile likelihood plot are not available with it. The guide says when to use it.
+  Checked against metafor, and against results published by Stijnen et al. and Jackson et al. 2018.
+
+### Changed
+- **Warnings about zero cells and zero events:** they now say that the continuity correction applies to the estimate of that study.
+
+### Fixed
+- **Intervals based on the t distribution with 1 degree of freedom at 99%** were too narrow: the critical value was 20 instead of 63.66. This affects every
+  analysis that uses t with 1 df, such as Knapp-Hartung and t intervals of 2 studies, prediction intervals in Multivariate mode, and meta-regression, Egger's test and robust
+  standard errors with 1 df left. At 90% and 95%, and with 2 or more df, nothing changes.
+- **Forest plot in the Cochrane, JAMA and B&W themes:** the first study on every page had no square.
+- **Baujat and L'Abbé plots in the B&W theme** could not be drawn if there were groups and a study had none. Such studies now have a marker of their own,
+  and in all themes the legend names it ("No group").
+- **I² in the help and the guide:** the formula given, (Q − df)/Q, is only right for DerSimonian-Laird, Mantel-Haenszel and Peto. The texts now give the one that the app
+  uses for the other methods, τ²/(τ² + typical within-study variance). The calculated values were right and have not changed.
+- **Settings:** choosing Mantel-Haenszel or Peto switches trim-and-fill off, but left "use adjusted estimate" on and Settings marked as customized.
+- **Word report:** the names of the Q statistics of the subgroup analysis are subscripts, as in the HTML report, not "Q_between".
+- **After a run that failed**, an empty results box stayed below the error.
+
 ## [1.5.0] — 2026-12-23
 
 **Results change for the analyses below. Re-run them if you used them:**

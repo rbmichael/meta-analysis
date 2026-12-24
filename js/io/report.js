@@ -42,6 +42,7 @@ import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
          regressionFittedData, locationScaleData, permutationData,
          rveData, threeLevelData, sensitivityData, forestNote, cumulativeNote, orchardNote,
+         poolingLabel, pooledK, inverseVarianceNote, withNote, arrowNote,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge } from "./sections.js";
 
 // serializeSVG, liveSVG and collectPagedSVGs are imported from export.js.
@@ -58,7 +59,7 @@ const esc = escHTML;
 // Render a string that may contain <em>…</em> spans as safe HTML.
 // Uses cellRich() from sections.js so the parsing logic lives in one place.
 function renderRich(s) {
-  return cellRich(s).map(r => r.italic ? `<em>${esc(r.text)}</em>` : esc(r.text)).join("");
+  return cellRich(s).map(r => r.italic ? `<em>${esc(r.text)}</em>` : r.sub ? `<sub>${esc(r.text)}</sub>` : esc(r.text)).join("");
 }
 
 // buildTable(headers, rows, opts) → HTML string
@@ -220,6 +221,9 @@ export const CITATIONS = {
 
   PETO: `Yusuf, S., Peto, R., Lewis, J., Collins, R., &amp; Sleight, P. (1985). Beta blockade during and after myocardial infarction: An overview of the randomized trials. <em>Progress in Cardiovascular Diseases</em>, <em>27</em>(5), 335–371. <a href="https://doi.org/10.1016/S0033-0620(85)80003-7">https://doi.org/10.1016/S0033-0620(85)80003-7</a>`,
 
+  // ── GLMM ──────────────────────────────────────────────────────────────────
+  GLMM: `Stijnen, T., Hamza, T. H., &amp; Özdemir, P. (2010). Random effects meta-analysis of event outcome in the framework of the generalized linear mixed model with applications in sparse data. <em>Statistics in Medicine</em>, <em>29</em>(29), 3046–3067. <a href="https://doi.org/10.1002/sim.4040">https://doi.org/10.1002/sim.4040</a>`,
+
   // ── Influence diagnostics ─────────────────────────────────────────────────
   INFL: `Viechtbauer, W., &amp; Cheung, M. W.-L. (2010). Outlier and influence diagnostics for meta-analysis. <em>Research Synthesis Methods</em>, <em>1</em>(2), 112–125. <a href="https://doi.org/10.1002/jrsm.11">https://doi.org/10.1002/jrsm.11</a>`,
 
@@ -258,13 +262,14 @@ export function collectCitations(args) {
   // Fixed-effects binary pooling
   if (args.m?.isMH)   add("MH");
   if (args.m?.isPeto) add("PETO");
+  if (args.m?.isGLMM) add("GLMM");
 
   // τ² estimator
   const methodMap = {
     DL: "DL", REML: "REML", PM: "PM", EB: "EB", ML: "ML",
     HE: "HE", SJ: "SJ", HS: "HS", BM: "BM",
   };
-  add(methodMap[method]);
+  add(methodMap[args.ivMethod ?? method]);
 
   // CI method
   if (ciMethod === "KH") add("KH");
@@ -338,8 +343,7 @@ function convWarn(badge) {
 // are both truthy.
 function sectionSummary(args) {
   const { m, profile, method, ciMethod, useTF, tf, studies, nextTable, ciLevel } = args;
-  const k           = studies.filter(d => !d.filled).length;
-  const methodLabel = m.isMH ? "Mantel-Haenszel" : m.isPeto ? "Peto" : method;
+  const methodLabel = poolingLabel(m, method);
   const ciLabel     = ciMethod === "KH" ? "Knapp-Hartung"
                     : ciMethod === "t"  ? "t-distribution"
                     : ciMethod === "PL" ? "Profile Likelihood"
@@ -349,7 +353,7 @@ function sectionSummary(args) {
     Effect type: ${esc(profile.label)} &nbsp;·&nbsp;
     Pooling: ${esc(methodLabel)} &nbsp;·&nbsp;
     CI method: ${esc(ciLabel)} &nbsp;·&nbsp;
-    k = ${k}${tf.length > 0 ? ` + ${tf.length} imputed (trim &amp; fill)` : ""}
+    k = ${pooledK(m, studies)}${m.kLeftOut > 0 ? ` (${m.kLeftOut} left out)` : ""}${tf.length > 0 ? ` + ${tf.length} imputed (trim &amp; fill)` : ""}
   </p>`;
 
   const d = summaryData(args);
@@ -435,8 +439,8 @@ function sectionPUniform(puniform, m, profile, nextTable, widthCiLabel = "95% CI
 }
 
 // sectionSelectionModel(sel, profile, selLabel, nextTable, ciLevel) → HTML string
-function sectionSelectionModel(sel, profile, selLabel, nextTable, ciLevel) {
-  const d = selModelData({ sel, profile, selLabel, ciLevel });
+function sectionSelectionModel(sel, profile, selLabel, nextTable, ciLevel, ivMethod) {
+  const d = selModelData({ sel, profile, selLabel, ciLevel, ivMethod });
   if (!d) return "";
   const htmlRows = d.rows.map(r => r.length < d.nCols
     ? `<tr><td>${renderRich(r[0])}</td><td colspan="${d.nCols - 1}">${renderRich(r[1])}</td></tr>`
@@ -456,9 +460,9 @@ function sectionSelectionModel(sel, profile, selLabel, nextTable, ciLevel) {
 </section>`;
 }
 
-function sectionInfluence(influence, k, nextTable) {
+function sectionInfluence(influence, k, nextTable, args) {
   if (!influence || !influence.length) return "";
-  const d = influenceData({ influence, studies: Array.from({ length: k }, () => ({ filled: false })) });
+  const d = influenceData({ ...args, influence, studies: Array.from({ length: k }, () => ({ filled: false })) });
   const apaRows = d.rows.map((r, i) => {
     const cls = d.flagged[i] ? ' class="flagged"' : "";
     return `<tr${cls}>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`;
@@ -499,10 +503,7 @@ function sectionSubgroup(args, nextTable) {
   const d = subgroupData(args);
   if (!d) return "";
   const apaRows = d.rows.map(r => `<tr>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
-  const note = renderRich(d.note)
-    .replace("<em>Q</em>_total",   "<em>Q</em><sub>total</sub>")
-    .replace("<em>Q</em>_within",  "<em>Q</em><sub>within</sub>")
-    .replace("<em>Q</em>_between", "<em>Q</em><sub>between</sub>");
+  const note = renderRich(d.note);
   return `
 <section>
   <h2>Subgroup Analysis</h2>
@@ -529,12 +530,13 @@ function sectionStudyTable(args) {
 <section>
   <h2>Study-Level Results</h2>
   <p class="apa-table-title">Table ${nextTable()}</p>
-  <p class="apa-table-subtitle">Study-Level Effect Sizes and Weights</p>
+  <p class="apa-table-subtitle">${d.subtitle}</p>
   <table class="apa-table">${head}${body}${foot}</table>
 </section>`;
 }
 
-function sectionRegression(reg, method, ciMethod, nextTable, widthCiLabel = "95% CI", adjPs = null, mccLabel = "") {
+function sectionRegression(reg, args, nextTable, widthCiLabel = "95% CI", adjPs = null, mccLabel = "") {
+  const { ciMethod } = args;
   if (!reg || reg.rankDeficient || !reg.colNames) return "";
 
   const R2row  = reg.p > 1 && isFinite(reg.R2)
@@ -542,7 +544,7 @@ function sectionRegression(reg, method, ciMethod, nextTable, widthCiLabel = "95%
   const aicRow = isFinite(reg.AIC)
     ? ` · AIC = ${fmt(reg.AIC)} · BIC = ${fmt(reg.BIC)} · LL = ${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` · KH s² = ${fmt(reg.s2)}` : ""}` : "";
 
-  const d = regressionData({ reg, method, ciMethod, ciLevel: widthCiLabel.replace("% CI", ""), adjPs, mccLabel });
+  const d = regressionData({ ...args, ciLevel: widthCiLabel.replace("% CI", ""), adjPs, mccLabel });
   if (!d) return "";
   const coefRows = d.coef.rows.map((r, j) => {
     const cls = j === 0 ? ' class="intercept"' : "";
@@ -631,9 +633,9 @@ function sectionThreeLevel(args, nextTable) {
 </section>`;
 }
 
-function sectionLocationScale(ls, nextTable, widthCiLabel = "95% CI") {
+function sectionLocationScale(ls, nextTable, widthCiLabel = "95% CI", note = "") {
   if (!ls || ls.rankDeficient) return "";
-  const d = locationScaleData(ls, widthCiLabel.replace("% CI", ""));
+  const d = locationScaleData(ls, widthCiLabel.replace("% CI", ""), note);
   if (!d) return "";
 
   const locRows = d.locCoef.rows.map((r, j) => {
@@ -977,17 +979,18 @@ export function openPrintPreview(htmlString) {
 }
 
 // ---------------------------------------------------------------------------
-// sectionGosh(goshResult, profile, xAxis) → HTML string
+// sectionGosh(goshResult, profile, xAxis, nextFigure, note) → HTML string
 // ---------------------------------------------------------------------------
 // goshResult  — GoshResult object from gosh.js (or null / undefined)
 // profile     — effect profile (for axis transform and label)
 // xAxis       — "I2" | "Q" | "n"  (the selected x-axis at report-build time)
+// note        — inverseVarianceNote(), with a GLMM
 //
 // Re-renders the GOSH plot using SVG circles (forReport:true) so the report
 // contains clean vector output rather than an embedded canvas PNG.
 // The live #goshPlot element is restored to its screen render after serialization,
 // exactly as collectPagedSVGs does for the forest plot.
-function sectionGosh(goshResult, profile, xAxis, nextFigure, theme = "default") {
+function sectionGosh(goshResult, profile, xAxis, nextFigure, note) {
   if (!goshResult || goshResult.error) {
     return `
 <section>
@@ -1016,7 +1019,7 @@ function sectionGosh(goshResult, profile, xAxis, nextFigure, theme = "default") 
 </section>`;
   }
 
-  const goshNote = `Each point represents one non-empty subset of studies. x-axis: ${esc(xAxisLabel)}. ${esc(sampleLine)} Fixed-effects model.`;
+  const goshNote = withNote(`Each point represents one non-empty subset of studies. x-axis: ${esc(xAxisLabel)}. ${esc(sampleLine)} Fixed-effects model.`, note);
 
   return `
 <section>
@@ -1139,6 +1142,8 @@ export function buildReport(args) {
   const rArgs = { ...args, nextTable, nextFigure, funnelSVG: liveSVG("funnelPlot"),
                   svgBayesMu: liveSVG("bayesMuPlot"), svgBayesTau: liveSVG("bayesTauPlot") };
 
+  const ivNote = inverseVarianceNote(args);       // "" unless the pooled result is a GLMM
+
   const body = [
     sectionSummary(rArgs),
     sectionPlot("Forest Plot", forestSVGs, nextFigure,
@@ -1161,19 +1166,19 @@ export function buildReport(args) {
     sectionPubBias(rArgs),
     sectionSensitivity(rArgs, nextTable),
     sectionSubgroup(args, nextTable),
-    sectionInfluence(influence, k, nextTable),
+    sectionInfluence(influence, k, nextTable, args),
     sectionPlot("Influence Plot", [liveSVG("influencePlot")], nextFigure,
       `Influence diagnostics for k = ${k} studies`,
-      "Each point = one study. Dashed lines = thresholds: hat value 2/k and Cook's distance 4/k."),
+      withNote("Each point = one study. Dashed lines = thresholds: hat value 2/k and Cook's distance 4/k.", ivNote)),
     sectionPlot("BLUPs", blupSVGs, nextFigure,
       `Best linear unbiased predictions (BLUPs) for k = ${k} studies`,
       `Shrunken study-level estimates sorted by effect size.`),
     sectionPlot("Baujat Plot", [liveSVG("baujatPlot")], nextFigure,
       `Baujat plot of contribution to Q statistic against overall influence on the pooled estimate`,
-      ``),
+      inverseVarianceNote(args, "")),
     sectionPlot("Normal Q-Q Plot", [liveSVG("qqPlot")], nextFigure,
       `Normal Q-Q plot of internally standardised residuals from the random-effects model`,
-      `Points near the reference line support the normality assumption. Orange points have |z| > 2.`),
+      withNote(`Points near the reference line support the normality assumption. Orange points have |z| > 2.`, ivNote)),
     sectionPlot("Radial (Galbraith) Plot", [liveSVG("radialPlot")], nextFigure,
       `Radial (Galbraith) plot of standardised effect against reciprocal of standard error`,
       `Points near the reference line support homogeneity. Outliers may indicate heterogeneity.`),
@@ -1182,7 +1187,7 @@ export function buildReport(args) {
       `Each point = one study. Point area proportional to the number of participants. Applicable to OR, RR, and RD only.`),
     sectionPlot("Cumulative Forest Plot", cumForestSVGs.length ? cumForestSVGs : [liveSVG("cumulativePlot")], nextFigure,
       `Cumulative forest plot of ${esc(profile.label)}`,
-      cumulativeNote(cumForestOptions?.order, widthCiLabel)),
+      cumulativeNote(cumForestOptions?.order, widthCiLabel, { m, results: cumForestOptions?.results })),
     sectionPlot("Cumulative Funnel Plot", [liveSVG("cumulativeFunnelPlot")], nextFigure,
       `Cumulative funnel plot of ${esc(profile.label)}`,
       ``),
@@ -1199,17 +1204,17 @@ export function buildReport(args) {
     sectionPUniform(puniform, m, profile, nextTable, widthCiLabel),
     sectionPlot("P-uniform", [liveSVG("pUniformPlot")], nextFigure,
       `P-uniform plot (van Assen et al., 2015)`,
-      ``),
-    sectionSelectionModel(sel ?? null, profile, selLabel ?? "", nextTable, args.ciLevel ?? "95"),
-    sectionGosh(gosh ?? null, profile, goshXAxis ?? "I2", nextFigure, theme),
+      arrowNote([m.ciLow, m.ciHigh])),          // the row of the pooled result, possible with a GLMM
+    sectionSelectionModel(sel ?? null, profile, selLabel ?? "", nextTable, args.ciLevel ?? "95", args.ivMethod),
+    sectionGosh(gosh ?? null, profile, goshXAxis ?? "I2", nextFigure, inverseVarianceNote(args, "")),
     sectionPlot("Risk-of-bias Traffic Light", [liveSVG("robTrafficLight")], nextFigure,
       `Risk-of-bias traffic-light plot`,
       ``),
     sectionPlot("Risk-of-bias Summary", [liveSVG("robSummary")], nextFigure,
       `Risk-of-bias summary plot`,
       ``),
-    sectionLocationScale(ls, nextTable, widthCiLabel),
-    sectionRegression(reg, method, ciMethod, nextTable, widthCiLabel, adjRegPs, mccLabel),
+    sectionLocationScale(ls, nextTable, widthCiLabel, ivNote),
+    sectionRegression(reg, args, nextTable, widthCiLabel, adjRegPs, mccLabel),
     sectionPermutation(permResult, reg, nextTable),
     ...bubbleSVGs.map(({ svg, moderator }) =>
       sectionPlot(
@@ -1235,7 +1240,7 @@ export function buildReport(args) {
   <h1>Meta-Analysis Report</h1>
   <p class="report-meta">
     Generated ${esc(date)}
-    &nbsp;·&nbsp; k = ${k}${tf.length > 0 ? ` + ${tf.length} imputed` : ""}
+    &nbsp;·&nbsp; k = ${pooledK(m, studies)}${tf.length > 0 ? ` + ${tf.length} imputed` : ""}
     &nbsp;·&nbsp; ${esc(profile.label)}
     &nbsp;·&nbsp; ${esc(method)}
     &nbsp;·&nbsp; ${esc(ciLabel)}

@@ -127,7 +127,8 @@ import { chiSquareCDF, normalQuantile, modValue } from "../core/utils.js";
 import { Z_95 } from "../core/constants.js";
 import { PLOT_THEMES, ROB_COLORS, BW_DASHES } from "./plotThemes.js";
 import { rcsBasis, studyWeights, validStudies } from "../stats/analysis.js";
-import { fmt, fmtP_APA } from "../core/format.js";
+import { fmt, fmtLimit, fmtInterval, fmtP_APA } from "../core/format.js";
+import { GLMM_MARKER_NOTE } from "../io/sections.js";
 import { escapeHTML } from "../core/utils-html.js";
 
 // ── Plot style constants ──────────────────────────────────────────────────────
@@ -201,6 +202,16 @@ function setSvgSize(sel, w, h) {
 
 // The pooled estimate: random effects, or that of Mantel-Haenszel or Peto, which have no random-effects estimate.
 const pooledOf = m => isFinite(m.RE) ? m.RE : m.FE;
+
+// An interval without a limit on one side (possible with a GLMM) runs to the edge of the axis, where an arrow shows that it goes on.
+const isOpen   = v => v === Infinity || v === -Infinity;
+const atLimit  = (x, v) => isOpen(v) ? x.range()[v < 0 ? 0 : 1] : x(v);
+function drawOpenEnds(g, x, limits, y, colour) {
+  limits.filter(isOpen).forEach(v => {
+    const tip = atLimit(x, v), back = tip - Math.sign(v) * 8;
+    g.append("path").attr("class", "open-end").attr("d", `M${tip},${y} L${back},${y - 5} L${back},${y + 5} Z`).attr("fill", colour);
+  });
+}
 
 // "k = 13", or "k = 13 + 1 imputed" with trim-and-fill
 function kText(studies) {
@@ -359,10 +370,14 @@ function drawLegendRows(svg, rows, cx, T) {
     }
   });
 }
-const groupLegend = (groups, T) => groups.map((name, i) => ({
-  text: name.length > 24 ? name.slice(0, 23) + "…" : name,
-  symbol: { index: T.useBwShapes ? i : 0, fill: T.useBwShapes ? T.fg : GROUP_COLORS[i % GROUP_COLORS.length] },
-}));
+// ungrouped: some studies have no group
+const groupLegend = (groups, T, ungrouped) => [
+  ...groups.map((name, i) => ({
+    text: name.length > 24 ? name.slice(0, 23) + "…" : name,
+    symbol: { index: T.useBwShapes ? i : 0, fill: T.useBwShapes ? T.fg : GROUP_COLORS[i % GROUP_COLORS.length] },
+  })),
+  ...(ungrouped ? [{ text: "No group", symbol: { index: T.useBwShapes ? -1 : 0, fill: T.useBwShapes ? T.fg : T.fgSubtle } }] : []),
+];
 
 // initSvg(selector, ariaLabel)
 // Combines clearAndSelectSVG, aria-label attribute, and SVG <title> in one call.
@@ -378,14 +393,14 @@ function initSvg(selector, ariaLabel, T) {
 }
 
 // Returns a D3 symbol path string for BW-mode group differentiation.
-// groupIdx — 0-based group index (cycles through BW_MARKERS)
+// groupIdx — 0-based group index (cycles through the markers); -1 for a study without a group (a star)
 // size     — approximate area in px² (default 64 ≈ r 5 circle)
 function bwSymbolPath(groupIdx, size = 64) {
   const markers = [
     d3.symbolCircle, d3.symbolSquare, d3.symbolTriangle,
     d3.symbolDiamond, d3.symbolCross,
   ];
-  return d3.symbol().type(markers[groupIdx % markers.length]).size(size)();
+  return d3.symbol().type(groupIdx < 0 ? d3.symbolStar : markers[groupIdx % markers.length]).size(size)();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -804,7 +819,7 @@ function forestDrawStudyRows(ctx, pageStudies, studies, studyCrit, widthCiLabel,
 
   // Weight boxes — wMax uses the full study array so sizes are comparable across pages.
   attachTooltip(
-    svg.selectAll("rect")
+    svg.selectAll(null)              // not "rect": the background of a theme is one too, and would take the place of the first study
       .data(pageStudies).enter().append("rect")
       .attr("x", d => x(d.yi) - half(d))
       .attr("y", d => yPos.get(d) - half(d))
@@ -848,17 +863,18 @@ function forestDrawStudyLabels(ctx, pageStudies, yPos, charW) {
 function forestDrawDiamond(ctx, center, ciLow, ciHigh, yMid, fillColor, strokeDash, labelText, tooltipText, diamondHH) {
   const { svg, x, L, T } = ctx;
   const pts = [
-    [x(ciLow),  yMid],
+    [atLimit(x, ciLow),  yMid],
     [x(center), yMid - diamondHH],
-    [x(ciHigh), yMid],
+    [atLimit(x, ciHigh), yMid],
     [x(center), yMid + diamondHH],
   ];
-  svg.append("polygon")
+  if (isFinite(center)) svg.append("polygon")
     .attr("points", pts.map(p => p.join(",")).join(" "))
     .attr("fill",   fillColor).attr("stroke", fillColor)
     .attr("stroke-width", strokeDash ? T.diamondStrokeWidth + 1 : T.diamondStrokeWidth)
     .attr("stroke-dasharray", strokeDash || "0")
     .append("title").text(tooltipText);
+  if (isFinite(center)) drawOpenEnds(svg, x, [ciLow, ciHigh], yMid, fillColor);
 
   svg.append("text")
     .attr("x", L.labelW - 8).attr("y", yMid + 4)
@@ -921,7 +937,7 @@ function forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m,
     .attr("x", efAnnotX).attr("y", hY)
     .style("font-size", L.labelFontSize).style("font-family", T.fontFamily)
     .attr("fill", T.fgMuted).text(`Effect [${widthCiLabel ?? "95% CI"}]`);
-  svg.append("text")
+  if (weights) svg.append("text")
     .attr("x", wtAnnotX).attr("y", hY).attr("text-anchor", "end")
     .style("font-size", L.labelFontSize).style("font-family", T.fontFamily)
     .attr("fill", T.fgMuted).text(showBoth ? "RE weight" : "Weight");
@@ -934,14 +950,14 @@ function forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m,
     const hi  = profile.transform(d.yi + studyCrit * d.se);
     const efStr = fmt(ef);
     const ciStr = `[${fmt(lo)}, ${fmt(hi)}]`;
-    const wPct  = !d.filled && isFinite(weights.get(d)) ? fmt(weights.get(d), 1) + "%" : "—";
+    const wPct  = !d.filled && isFinite(weights?.get(d)) ? fmt(weights.get(d), 1) + "%" : "—";
 
     svg.append("text")
       .attr("x", efAnnotX).attr("y", rowMid)
       .style("font-size", L.annotFontSize).style("font-family", T.fontFamily)
       .attr("fill", d.filled ? T.fgMuted : T.fgSubtle)
       .text(`${efStr} ${ciStr}`);
-    svg.append("text")
+    if (weights) svg.append("text")
       .attr("x", wtAnnotX).attr("y", rowMid).attr("text-anchor", "end")
       .style("font-size", L.annotFontSize).style("font-family", T.fontFamily)
       .attr("fill", d.filled ? T.fgMuted : T.fgSubtle)
@@ -954,12 +970,12 @@ function forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m,
     const loT   = profile.transform(lo);
     const hiT   = profile.transform(hi);
     const efStr = fmt(efT);
-    const ciStr = `[${fmt(loT)}, ${fmt(hiT)}]`;
+    const ciStr = isFinite(ef) ? fmtInterval(loT, hiT) : "";
     svg.append("text")
       .attr("x", efAnnotX).attr("y", yMid + 4)
       .style("font-size", L.annotFontSize).style("font-family", T.fontFamily)
       .attr("fill", color).text(`${efStr} ${ciStr}`);
-    svg.append("text")
+    if (weights) svg.append("text")
       .attr("x", wtAnnotX).attr("y", yMid + 4).attr("text-anchor", "end")
       .style("font-size", L.annotFontSize).style("font-family", T.fontFamily)
       .attr("fill", color).text(weight);
@@ -1032,9 +1048,10 @@ export function drawForest(studies, m, options = {}) {
 
   // Accessible description with key stats for screen readers
   { const re_t = isFinite(m.RE) ? profile.transform(m.RE) : NaN;
+    const num  = v => isOpen(v) ? fmtLimit(v) : +v.toFixed(3);
     const desc = [
       `${kText(studies)} studies`,
-      isFinite(re_t) ? `${fixedName || "RE"} = ${(+re_t.toFixed(3))} [${(+profile.transform(m.ciLow).toFixed(3))}, ${(+profile.transform(m.ciHigh).toFixed(3))}]` : null,
+      isFinite(re_t) ? `${fixedName || (m.isGLMM ? "GLMM" : "RE")} = ${num(re_t)} [${num(profile.transform(m.ciLow))}, ${num(profile.transform(m.ciHigh))}]` : null,
       isFinite(m.tau2) && !fixedName ? `τ² = ${m.tau2.toFixed(4)}` : null,
       isFinite(m.I2)   ? `I² = ${m.I2.toFixed(1)}%`  : null,
     ].filter(Boolean).join("; ");
@@ -1072,7 +1089,7 @@ export function drawForest(studies, m, options = {}) {
     : k <= 40
     ? { rowH: 18, labelFontSize: FONT_SIZE.tickLabel, annotFontSize: FONT_SIZE.annot,     titleFontSize: FONT_SIZE.axisLabel, boxHalf: 4, diamondHH: 7 }
     : { rowH: 14, labelFontSize: FONT_SIZE.annot,     annotFontSize: "8px",               titleFontSize: FONT_SIZE.tickLabel, boxHalf: 3, diamondHH: 6 };
-  L.plotW = 440; L.annotW = 240; L.headerH = 28;
+  L.plotW = 440; L.annotW = m.isGLMM ? 190 : 240; L.headerH = 28;      // no column of weights with a GLMM
 
   const _charW          = parseFloat(L.labelFontSize) >= 11 ? 6.5 : parseFloat(L.labelFontSize) >= 10 ? 5.9 : 5.3;
   const _charW_bold     = parseFloat(L.labelFontSize) >= 11 ? 7.2 : parseFloat(L.labelFontSize) >= 10 ? 6.5 : 5.8;
@@ -1082,7 +1099,7 @@ export function drawForest(studies, m, options = {}) {
   const _maxPx          = Math.min(Math.max(_maxStudyPx, _maxGroupPx, _diamondLabelLen * _charW), 28 * _charW);
   L.labelW  = Math.max(70, Math.min(180, Math.ceil(_maxPx) + 16));
   L.totalW  = L.labelW + L.plotW + L.annotW;
-  L.summaryH = isLastPage ? (showBoth ? 152 : 132) : 52;
+  L.summaryH = isLastPage ? (showBoth ? 152 : 132) + (m.isGLMM ? 14 : 0) : 52;
   L.studyY0  = L.headerH;
   L.sepH     = Math.max(18, L.rowH);
 
@@ -1142,9 +1159,9 @@ export function drawForest(studies, m, options = {}) {
     .attr("x", L.labelW + L.plotW / 2).attr("y", L.headerH / 2 + 5)
     .attr("text-anchor", "middle").attr("fill", T.fgMuted)
     .style("font-size", L.titleFontSize).style("font-family", T.fontFamily)
-    .text(fixedName ? `${fixedName} method (fixed effect)` : showBoth
+    .text((m.isGLMM ? "GLMM: " : "") + (fixedName ? `${fixedName} method (fixed effect)` : showBoth
       ? `Fixed-effect and Random-effects models (RE: ${ciMethodLabel})`
-      : showFE ? "Fixed-effect model" : `Random-effects model (${ciMethodLabel})`);
+      : showFE ? "Fixed-effect model" : `Random-effects model (${ciMethodLabel})`));
 
   // ----------- NULL REFERENCE LINE -----------
   const nullX = x(0);
@@ -1156,7 +1173,8 @@ export function drawForest(studies, m, options = {}) {
   }
 
   // Weights in the model shown. All studies, not only this page, so that sizes and percentages agree across pages.
-  const shares  = studyWeights(studies, m, showRE ? "RE" : "FE");
+  // A GLMM has no weights: its markers show 1/vᵢ, the weights of the fixed-effect model.
+  const shares  = studyWeights(studies, m, showRE && !m.isGLMM ? "RE" : "FE");
   const weights = new Map(studies.map((d, i) => [d, shares[i]]));
   forestDrawStudyRows(ctx, pageStudies, studies, studyCrit, widthCiLabel, ciMethodLabel, yPos, weights);
 
@@ -1215,9 +1233,13 @@ export function drawForest(studies, m, options = {}) {
 
   const hY = L.headerH / 2 + 5;
   forestDrawColumnHeaders(ctx, separators, hY);
-  forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m, showFE, showRE, showBoth, feCiLow, feCiHigh, hY, widthCiLabel, weights);
+  forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m, showFE, showRE, showBoth, feCiLow, feCiHigh, hY, widthCiLabel, m.isGLMM ? null : weights);
   forestDrawPredictionInterval(ctx, m, showRE);
   forestDrawHetSummary(ctx, m);
+  if (m.isGLMM) svg.append("text")
+    .attr("x", L.labelW + L.plotW / 2).attr("y", L.hetY + 16).attr("text-anchor", "middle")
+    .style("font-size", L.annotFontSize).style("font-family", T.fontFamily)
+    .attr("fill", T.fgMuted).text(GLMM_MARKER_NOTE);
 
   return { totalPages };
 }
@@ -1522,7 +1544,7 @@ export function drawFunnel(studies, m, profile, options = {}) {
   const xHalf = Math.max(
     d3.max(studies, d => Math.abs(d.yi)) * 1.15,
     seMax * 2.8,
-    Math.abs(pooled) + 2 * seMax
+    (Math.abs(pooled) || 0) + 2 * seMax
   );
 
   const x = d3.scaleLinear()
@@ -1608,8 +1630,8 @@ export function drawFunnel(studies, m, profile, options = {}) {
   }
 
   if (contours) funnelDrawContours(svg, bgColor, BANDS, bandPath, W, H, T);
-  funnelDrawArms(svg, x, y, seMax, contours ? 0 : pooled, borderClr);   // the contours are about the null
-  funnelDrawPooledLine(svg, x, y, seMax, pooled, T);
+  if (contours || isFinite(pooled)) funnelDrawArms(svg, x, y, seMax, contours ? 0 : pooled, borderClr);   // the contours are about the null
+  if (isFinite(pooled)) funnelDrawPooledLine(svg, x, y, seMax, pooled, T);
   funnelDrawStudies(svg, studies, x, y, dotFill, dotStroke, dotFillImp, dotStrImp);
   // FAT-PET is algebraically identical to Egger (same WLS regression, swapped labels),
   // so draw the Egger line only when FAT-PET is not present.
@@ -1826,7 +1848,7 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
 
   // X scale across all CI bounds (all rows, not just this page)
   const allX = rows.flatMap(r => [r.ciLow, r.RE, r.ciHigh]).filter(isFinite);
-  const [xMin, xMax] = d3.extent(allX);
+  const [xMin = -1, xMax = 1] = d3.extent(allX);          // no numbers at all if no step has an estimate
   const xPad  = Math.max((xMax - xMin) * 0.05, 1e-6);
   const xScale = d3.scaleLinear()
     .domain([xMin - xPad, xMax + xPad])
@@ -1868,8 +1890,8 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
       .attr("fill", colour)
       .text(truncateLabel(r.addedLabel ?? "", margin.left - 10, 11));
 
-    const x1 = isFinite(r.ciLow)  ? xScale(r.ciLow)  : null;
-    const x2 = isFinite(r.ciHigh) ? xScale(r.ciHigh) : null;
+    const x1 = isNaN(r.ciLow)  ? null : atLimit(xScale, r.ciLow);
+    const x2 = isNaN(r.ciHigh) ? null : atLimit(xScale, r.ciHigh);
     const cx = isFinite(r.RE)     ? xScale(r.RE)     : null;
 
     // CI line
@@ -1878,6 +1900,7 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
         .attr("x1", x1).attr("x2", x2)
         .attr("y1", cy).attr("y2", cy)
         .attr("stroke", colour).attr("stroke-width", 1.5);
+      drawOpenEnds(g, xScale, [r.ciLow, r.ciHigh], cy, colour);
     }
 
     // Marker: diamond for final row, filled circle for others
@@ -1897,13 +1920,11 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
     }
 
     // RE value text (right of plot)
-    if (isFinite(r.re_disp)) {
-      svg.append("text")
-        .attr("x", margin.left + plotW + 6).attr("y", margin.top + cy + 4)
-        .style("font-size", FONT_SIZE.tickLabel)
-        .attr("fill", colour)
-        .text(r.re_disp.toFixed(3));
-    }
+    svg.append("text")
+      .attr("x", margin.left + plotW + 6).attr("y", margin.top + cy + 4)
+      .style("font-size", FONT_SIZE.tickLabel)
+      .attr("fill", colour)
+      .text(fmt(r.re_disp));
 
     // Invisible hit rect for tooltip
     const hitX1 = Math.min(x1 ?? cx ?? 0, cx ?? 0);
@@ -1915,8 +1936,7 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
         .attr("fill", "transparent"),
       () => `<b>After: ${escapeHTML(r.addedLabel)}</b> (k = ${r.k})<br>` +
             `RE = ${fmt(r.re_disp)}&nbsp; ` +
-            `${options.ciLabel ?? "95% CI"} [${fmt(r.lo_disp)}, ` +
-                `${fmt(r.hi_disp)}]<br>` +
+            `${options.ciLabel ?? "95% CI"} ${fmtInterval(r.lo_disp, r.hi_disp)}<br>` +
             `τ² = ${fmt(r.tau2)}&nbsp; ` +
             `I² = ${fmt(r.I2, 1)}%`
     );
@@ -2363,13 +2383,13 @@ export function drawPUniform(result, m, profile, options = {}) {
       color:    T.colorInfo,
       shape:    "circle",
     },
-  ].filter(r => isFinite(r.estimate) && isFinite(r.lo) && isFinite(r.hi));
+  ].filter(r => isFinite(r.estimate) && !isNaN(r.lo) && !isNaN(r.hi));
 
   if (rows.length === 0) return;
 
   // ---- X scale (internal units, symmetric around null = 0) ----
   const allVals = rows.flatMap(r => [r.lo, r.estimate, r.hi, 0]);
-  const xExtent = Math.max(...allVals.map(Math.abs)) * 1.15 || 1;
+  const xExtent = Math.max(...allVals.filter(isFinite).map(Math.abs)) * 1.15 || 1;
   const x = d3.scaleLinear().domain([-xExtent, xExtent]).range([0, iW]);
 
   // ---- Y positions — one per row, evenly spaced ----
@@ -2391,10 +2411,11 @@ export function drawPUniform(result, m, profile, options = {}) {
     // CI line with end ticks
     const TICK = 5;
     g.append("line")
-      .attr("x1", x(row.lo)).attr("x2", x(row.hi))
+      .attr("x1", atLimit(x, row.lo)).attr("x2", atLimit(x, row.hi))
       .attr("y1", cy).attr("y2", cy)
       .attr("stroke", row.color).attr("stroke-width", 2);
-    [row.lo, row.hi].forEach(v => {
+    drawOpenEnds(g, x, [row.lo, row.hi], cy, row.color);
+    [row.lo, row.hi].filter(isFinite).forEach(v => {
       g.append("line")
         .attr("x1", x(v)).attr("x2", x(v))
         .attr("y1", cy - TICK).attr("y2", cy + TICK)
@@ -2571,11 +2592,12 @@ export function drawOrchardPlot(studies, m, profile, options = {}) {
     }
 
     // CI rect (moderate opacity)
-    if (isFinite(ciLow) && isFinite(ciHigh)) {
-      const ciW = Math.max(0, x(ciHigh) - x(ciLow));
+    if (!isNaN(ciLow) && !isNaN(ciHigh)) {
+      drawOpenEnds(g, x, [ciLow, ciHigh], cy, color);
+      const ciW = Math.max(0, atLimit(x, ciHigh) - atLimit(x, ciLow));
       if (ciW > 0) {
         const ciRect = g.append("rect")
-          .attr("x", x(ciLow))
+          .attr("x", atLimit(x, ciLow))
           .attr("y", cy - drawH * 0.20)
           .attr("width",  ciW)
           .attr("height", drawH * 0.40)
@@ -3149,7 +3171,7 @@ export function drawBaujatPlot(result, profile, options = {}) {
   const muFE_t = profile.transform(result.muFE);
   const legend = [
     [{ text: `Q = ${result.Q.toFixed(2)}` }, ...(isFinite(muFE_t) ? [{ text: `FE = ${+muFE_t.toFixed(3)}` }] : [])],
-    ...legendRows(hasGroups ? groupLegend(allGroups, T) : [], W - 40),
+    ...legendRows(hasGroups ? groupLegend(allGroups, T, result.points.some(p => !p.group)) : [], W - 40),
   ];
   const margin = { top: legendTop(legend), right: 24, bottom: 58, left: 62 };
   const iW = W - margin.left - margin.right;
@@ -3317,9 +3339,9 @@ export function drawLabbe(studies, m, profile, options = {}) {
   const reMu = m && isFinite(pooledOf(m)) ? pooledOf(m) : null;
   const reShown = reMu !== null && profile ? profile.transform(reMu) : NaN;
   const legend = [
-    [...(isFinite(reShown) ? [{ text: `${m.isMH ? "MH" : m.isPeto ? "Peto" : "RE"} ${type} = ${+reShown.toFixed(3)}`, line: pooledLine }] : []),
+    [...(isFinite(reShown) ? [{ text: `${m.isMH ? "MH" : m.isPeto ? "Peto" : m.isGLMM ? "GLMM" : "RE"} ${type} = ${+reShown.toFixed(3)}`, line: pooledLine }] : []),
      { text: "no effect", line: noEffectLine }],
-    ...legendRows(hasGroups ? groupLegend(allGroups, T) : [], W - 40),
+    ...legendRows(hasGroups ? groupLegend(allGroups, T, pts.some(p => !p.group)) : [], W - 40),
   ];
   const margin = { top: legendTop(legend), right: 24, bottom: 60, left: 64 };
   const iW = W - margin.left - margin.right;

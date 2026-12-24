@@ -23,11 +23,15 @@
 //   selModeVal, selPreset, selWeightFn, selSides, selCuts, selDirection, selWeights,
 //   bayesMu0, bayesSigmaMu, bayesSigmaTau,
 //   fsnTrivial, fsnDirection
+//
+// method "GLMM" (OR, IRR, PLO, IR): the pooled result, subgroups, leave-one-out and cumulative analysis are GLMMs. Every other analysis that needs a
+// τ² estimator gets `iv`, the inverse-variance fit with ML, so "GLMM" reaches none of them. The result then has ivMethod "ML" and mIV, that fit
+// (both null for the other methods), and opts.isGLMM is true (false for the other methods). If the GLMM did not converge, its numbers in m are NaN.
 // =============================================================================
 
 import {
   eggerTest, beggTest, petPeeseTest, failSafeN, tesTest, waapWls,
-  pCurve, pUniform, baujat, blupMeta, meta, metaMH, metaPeto, robustMeta,
+  pCurve, pUniform, baujat, blupMeta, meta, metaMH, metaPeto, glmmResult, robustMeta,
   influenceDiagnostics, subgroupAnalysis, metaRegression, cumulativeMeta,
   veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel,
   negexpSelModel, betaSelModel, profileLikTau2, bayesMeta, rvePooled,
@@ -41,10 +45,11 @@ import { trimFill } from "../stats/trimfill.js";
 
 function _runCoreMeta(studies, opts) {
   const { method, ciMethod, alpha, type, useTF, tfEstimator, useTFAdjusted,
-          isMHorPeto, hasClusters, rveRho, rveMode, threeLevelMethod } = opts;
+          isMHorPeto, isGLMM, hasClusters, rveRho, rveMode, threeLevelMethod } = opts;
+  const isIV = !isMHorPeto && !isGLMM;       // pooled by inverse variance
 
   let tf = [], all = studies;
-  if (useTF && !isMHorPeto) {
+  if (useTF && isIV) {
     tf  = trimFill(studies, method, tfEstimator).filled;
     all = [...studies, ...tf];
   }
@@ -52,6 +57,7 @@ function _runCoreMeta(studies, opts) {
   let m;
   if      (method === "MH"  ) m = metaMH(studies, type, alpha);
   else if (method === "Peto") m = metaPeto(studies, alpha);
+  else if (isGLMM)            m = glmmResult(studies, type, ciMethod, alpha);
   else if (hasClusters)       m = robustMeta(studies, method, ciMethod, alpha);
   else                        m = meta(studies, method, ciMethod, alpha);
 
@@ -62,15 +68,15 @@ function _runCoreMeta(studies, opts) {
       ? profileLikTau2(studies, { method, alpha })
       : null;
 
-  const mAdjusted = (useTF && useTFAdjusted)
+  const mAdjusted = (useTF && useTFAdjusted && !isGLMM)
     ? (tf.length > 0 ? meta([...studies, ...tf], method, ciMethod, alpha) : m)
     : null;
 
-  const rveResult = (hasClusters && !isMHorPeto)
+  const rveResult = (hasClusters && isIV)
     ? rvePooled(studies, { rho: rveRho, alpha, omega2: rveMode === "hier" ? "MoM" : 0 })
     : null;
 
-  const threeLevelResult = (hasClusters && !isMHorPeto)
+  const threeLevelResult = (hasClusters && isIV)
     ? meta3level(studies, { method: threeLevelMethod ?? "REML", alpha })
     : null;
 
@@ -78,15 +84,15 @@ function _runCoreMeta(studies, opts) {
 }
 
 function _runBayesBatch(studies, m, opts) {
-  const { bayesMu0, bayesSigmaMu, bayesSigmaTau, alpha, isMHorPeto } = opts;
-  if (studies.length < 2 || isMHorPeto) return { bayesResult: null, reMeanRef: NaN, sensitivityRows: null };
+  const { bayesMu0, bayesSigmaMu, bayesSigmaTau, alpha, isMHorPeto, isGLMM } = opts;
+  if (studies.length < 2 || isMHorPeto || isGLMM) return { bayesResult: null, reMeanRef: NaN, sensitivityRows: null };
   const reMeanRef   = isFinite(m.RE) ? m.RE : m.FE;
   const bayesResult = bayesMeta(studies, { mu0: bayesMu0, sigma_mu: bayesSigmaMu, sigma_tau: bayesSigmaTau, alpha });
   const sensitivityRows = bayesResult.error ? null : priorSensitivity(studies, { mu0: bayesMu0, alpha });
   return { bayesResult, reMeanRef, sensitivityRows };
 }
 
-function _runPubBiasBatch(studies, m, opts) {
+function _runPubBiasBatch(studies, iv, opts) {
   const { alpha, selModeVal, selPreset, selWeightFn, selSides, selCuts,
           selDirection = "auto", selWeights = [],
           fsnTrivial = 0.1, fsnDirection = "auto",
@@ -97,7 +103,7 @@ function _runPubBiasBatch(studies, m, opts) {
   const petpeese = petPeeseTest(studies);
   const fatpet   = petpeese.fat;
   const fsn      = failSafeN(studies, alpha, fsnTrivial, fsnDirection);
-  const tes      = tesTest(studies, m);
+  const tes      = tesTest(studies, iv.m);
   const waap     = waapWls(studies, alpha);
   const pcurve   = pCurve(studies);
   const puniform = pUniform(studies, alpha);
@@ -134,13 +140,13 @@ function _runPubBiasBatch(studies, m, opts) {
            harbord, peters, deeks, ruecker, rueckerTau2, hc, selResult };
 }
 
-function _runSensitivityBatch(studies, m, opts) {
-  const { method, ciMethod, alpha, cumulativeOrder } = opts;
+function _runSensitivityBatch(studies, iv, opts) {
+  const { type, method, ciMethod, alpha, cumulativeOrder, isGLMM } = opts;
 
-  const influence    = influenceDiagnostics(studies, method, ciMethod, alpha);
+  const influence    = influenceDiagnostics(studies, iv.method, ciMethod, alpha);
   const baujatResult = baujat(studies);
-  const blupResult   = (m && isFinite(m.tau2) && m.tau2 > 0 && studies.length >= 2)
-    ? blupMeta(studies, m, alpha) : null;
+  const blupResult   = (!isGLMM && isFinite(iv.m.tau2) && iv.m.tau2 > 0 && studies.length >= 2)
+    ? blupMeta(studies, iv.m, alpha) : null;
   const qqResiduals  = influence.map(d => d.stdResidual).filter(isFinite);
   const qqLabels     = influence.filter(d => isFinite(d.stdResidual)).map(d => d.label);
 
@@ -150,20 +156,20 @@ function _runSensitivityBatch(studies, m, opts) {
   else if (cumulativeOrder === "effect_asc")     cumulativeStudies.sort((a, b) => a.yi - b.yi);
   else if (cumulativeOrder === "effect_desc")    cumulativeStudies.sort((a, b) => b.yi - a.yi);
 
-  const cumResults = cumulativeMeta(cumulativeStudies, method, ciMethod, alpha);
+  const cumResults = cumulativeMeta(cumulativeStudies, method, ciMethod, alpha, type);
 
   return { influence, baujatResult, blupResult, qqResiduals, qqLabels, cumResults, cumulativeStudies };
 }
 
-function _runRegressionBatch(studies, m, opts) {
-  const { method, ciMethod, alpha, modSpec, scaleModSpec, interactionSpec } = opts;
+function _runRegressionBatch(studies, iv, opts) {
+  const { type, method, ciMethod, alpha, modSpec, scaleModSpec, interactionSpec } = opts;
 
-  const subgroup = subgroupAnalysis(studies, method, ciMethod, alpha);
+  const subgroup = subgroupAnalysis(studies, method, ciMethod, alpha, type);
   let reg = null, ls = null;
   if (scaleModSpec.length > 0) {
     ls = lsModel(studies, modSpec, scaleModSpec, { ciMethod, alpha, locInteractions: interactionSpec });
   } else if (modSpec.length > 0 || interactionSpec.length > 0) {
-    reg = metaRegression(studies, modSpec, method, ciMethod, { alpha, interactions: interactionSpec });
+    reg = metaRegression(studies, modSpec, iv.method, ciMethod, { alpha, interactions: interactionSpec });
   }
   return { subgroup, reg, ls };
 }
@@ -185,9 +191,11 @@ export const selectionLabel = (mode, preset) =>
  *                    profileLikResult, mAdjusted, rveResult, threeLevelResult,
  *                    bayesResult, reMeanRef, plus all pub-bias, sensitivity, and
  *                    regression fields, plus profile and type for convenience.
+ *                    ivMethod and mIV: see the module header.
  */
 export function runAnalysisHeadless(studies, type, opts) {
   const profile = effectProfiles[type];
+  opts = { ...opts, type, isGLMM: opts.method === "GLMM" };
 
   const coreMeta = _runCoreMeta(studies, opts);
   const { m, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult } = coreMeta;
@@ -195,7 +203,7 @@ export function runAnalysisHeadless(studies, type, opts) {
   // Early exit on fatal error — return a partial result so the caller can
   // surface m.error without having to destructure before checking.
   if (m.error) {
-    return { m, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
+    return { m, ivMethod: null, mIV: null, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
              bayesResult: null, reMeanRef: NaN, sensitivityRows: null,
              egger: null, begg: null, petpeese: null, fatpet: null, fsn: null,
              tes: null, waap: null, pcurve: null, puniform: null,
@@ -207,13 +215,16 @@ export function runAnalysisHeadless(studies, type, opts) {
              profile, type, studies, opts };
   }
 
+  // The method and pooled result for the analyses that have no GLMM version
+  const iv = opts.isGLMM ? { method: "ML", m: meta(studies, "ML", opts.ciMethod, opts.alpha) } : { method: opts.method, m };
+
   const { bayesResult, reMeanRef, sensitivityRows } = _runBayesBatch(studies, m, opts);
-  const pubBias    = _runPubBiasBatch(studies, m, opts);
-  const sensitivity = _runSensitivityBatch(studies, m, opts);
-  const regression  = _runRegressionBatch(studies, m, opts);
+  const pubBias    = _runPubBiasBatch(studies, iv, opts);
+  const sensitivity = _runSensitivityBatch(studies, iv, opts);
+  const regression  = _runRegressionBatch(studies, iv, opts);
 
   return {
-    m, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
+    m, ivMethod: opts.isGLMM ? iv.method : null, mIV: opts.isGLMM ? iv.m : null, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
     bayesResult, reMeanRef, sensitivityRows,
     ...pubBias,
     ...sensitivity,
@@ -261,7 +272,7 @@ export function buildReportArgs(r, settings = {}) {
   const { ciLevel = "95", mccMethod = "none",
           goshXAxis = "I2", profileLikXScale = "tau2" } = settings;
 
-  const { m, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
+  const { m, ivMethod, mIV, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
           bayesResult, egger, begg, fatpet, petpeese, fsn, tes, waap, pcurve,
           puniform, harbord, peters, deeks, ruecker, rueckerTau2, hc, selResult,
           influence, baujatResult, blupResult, qqResiduals, qqLabels, cumResults,
@@ -284,7 +295,7 @@ export function buildReportArgs(r, settings = {}) {
   };
 
   return {
-    studies: all, m, profile, reg, ls,
+    studies: all, m, ivMethod, mIV, profile, reg, ls,
     tf, egger, begg, fatpet, petpeese, fsn, tes, waap, cles, pcurve, puniform,
     harbord, peters, deeks, ruecker, rueckerTau2, hc, baujatResult,
     influence, subgroup, method, ciMethod,

@@ -12,7 +12,7 @@ A browser-based meta-analysis tool. No installation, no server, no dependencies 
 
 All numerical results are cross-validated against [metafor](https://github.com/wviechtb/metafor) (R). The pipeline:
 
-1. `Rscript scripts/generate.R` — runs 152 named R/metafor blocks and writes `benchmark_reference.json`. `Rscript scripts/crosscheck.R` adds metafor results for random data and 24 published datasets, which the test suite also checks. The suite also checks the app against the results reported by 28 published meta-analyses ([`docs/published-results.md`](docs/published-results.md)).
+1. `Rscript scripts/generate.R` — runs 152 named R/metafor blocks and writes `benchmark_reference.json`. `Rscript scripts/crosscheck.R` adds metafor results for random data and 24 published datasets, which the test suite also checks; `Rscript scripts/crosscheck_glmm.R` does the same for the GLMM. The suite also checks the app against the results reported by 29 published meta-analyses ([`docs/published-results.md`](docs/published-results.md)).
 2. `node scripts/diff_benchmarks.mjs` — compares every block against `js/tests/benchmarks.js` within documented tolerances. Exit 0 = all match.
 3. `node scripts/run_tests.mjs` — full test suite (benchmarks, unit tests, export-parity, plot smoke tests). Exit 0 required before every release.
 
@@ -45,7 +45,8 @@ Known formula divergences from metafor are listed with bounded tolerances in [`d
 
 - **τ² estimators:** REML (default), DerSimonian-Laird (DL), Paule-Mandel (PM), Empirical Bayes (EB), Paule-Mandel Median (PMM), Generalised Q Median (GENQM), Maximum Likelihood, Hunter-Schmidt, Hedges, Sidik-Jonkman, Generalized Q (GENQ), Iterated DL (DLIT), Hunter-Schmidt corrected (HSk), Square-root GENQ (SQGENQ), EBLUP (= REML) — 15 options
 - **Pooling methods:** Inverse-variance (default; RE and FE); **Mantel-Haenszel** (OR, RR, RD) and **Peto one-step** (OR only) — fixed-effects pooling that operates directly on cell counts and handles single-zero cells without a continuity correction
-- **CI methods:** Normal/Wald, Knapp-Hartung, *t*-distribution, Profile Likelihood (requires REML or ML)
+- **Generalized linear mixed model (GLMM)** (OR, IRR, PLO, IR) — pools the numbers of events with their exact distribution (hypergeometric, binomial or Poisson) and normally distributed true effects, by maximum likelihood, without a continuity correction; CI normal, *t* or profile likelihood; also in subgroups, leave-one-out and cumulative analysis (Stijnen et al. 2010)
+- **CI methods:** Normal/Wald, Knapp-Hartung, *t*-distribution, Profile Likelihood (requires REML, ML or the GLMM)
 - **Common Language Effect Size (CLES)** — shown for SMD-family types (SMD, SMDH, SMD_paired, SMD1, SMCC); CLES = Φ(d / √2) = probability that a randomly drawn score from group 1 exceeds group 2; 95% CI from the RE CI endpoints (McGraw & Wong 1992)
 - **Heterogeneity statistics:** Cochran's *Q*, *I*², *H*², τ², 95% prediction interval (Higgins 2009, *t*\_{*k*−2})
 - **Confidence intervals on heterogeneity:** Profile-likelihood CIs for τ², *I*², *H*²
@@ -293,6 +294,7 @@ git checkout offline
 - Holm S (1979). A simple sequentially rejective multiple test procedure. *Scand J Stat*, 6(2), 65–70.
 - Ioannidis JPA (2013). Clarifications on the application and interpretation of the test for excess significance and its extensions. *J Math Psychol*, 57(5), 184–187.
 - Ioannidis JPA, Trikalinos TA (2007). An exploratory test for an excess of significant findings. *Clin Trials*, 4(3), 245–253.
+- Jackson D, Law M, Stijnen T, Viechtbauer W, White IR (2018). A comparison of seven random-effects models for meta-analyses that estimate the summary odds ratio. *Stat Med*, 37(7), 1059–1085.
 - Jackson D, Riley R, White IR (2011). Multivariate meta-analysis: Potential and promise. *Stat Med*, 30(20), 2481–2498.
 - Jeffreys H (1961). *Theory of Probability* (3rd ed.). Oxford University Press.
 - Knapp G, Hartung J (2003). Improved tests for a random effects meta-regression with a single covariate. *Stat Med*, 22, 2693–2710.
@@ -320,6 +322,7 @@ git checkout offline
 - Stanley TD, Doucouliagos H (2017). Neither fixed nor random: Weighted least squares meta-regression. *Res Synth Methods*, 8(1), 19–42.
 - Stanley TD, Doucouliagos H, Ioannidis JPA (2017). Finding the power to reduce publication bias. *Stat Med*, 36(10), 1580–1598.
 - Stanley TD, Doucouliagos H, Ioannidis JPA, Carter EC (2021). Detecting publication selection bias through excess statistical significance. *Res Synth Methods*, 12(6), 776–795.
+- Stijnen T, Hamza TH, Özdemir P (2010). Random effects meta-analysis of event outcome in the framework of the generalized linear mixed model with applications in sparse data. *Stat Med*, 29(29), 3046–3067.
 - Stone CJ, Koo C-Y (1985). Additive splines in statistics. *ASA Proceedings of the Statistical Computing Section*, 45–48.
 - Thompson SG, Sharp SJ (1999). Explaining heterogeneity in meta-analysis: a comparison of methods. *Stat Med*, 18(20), 2693–2708.
 - van Aert RCM, Wicherts JM, van Assen MALM (2016). Conducting meta-analyses based on p values: Reservations and recommendations for applying p-uniform and p-curve. *Perspect Psychol Sci*, 11(5), 713–729.
@@ -342,7 +345,7 @@ git checkout offline
 
 If you use FOSMA in published work, please cite:
 
-> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.5.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
+> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.6.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
 
 This DOI covers all versions and resolves to the latest. To cite one exact version, use its own DOI from the Zenodo page (v1.0.0: `10.5281/zenodo.20470390`).
 
@@ -353,7 +356,7 @@ BibTeX:
   author    = {Michael, R. B.},
   title     = {Free and Open-Source Meta-Analysis ({FOSMA}): a browser-based meta-analysis tool},
   year      = {2026},
-  version   = {1.5.0},
+  version   = {1.6.0},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.20470389},
   url       = {https://doi.org/10.5281/zenodo.20470389}

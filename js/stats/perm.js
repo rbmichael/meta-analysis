@@ -166,6 +166,8 @@ export function permTestSync(params) {
     return { error: `Permutation test requires k ≥ 2 and p ≥ 2 (got k=${k}, p=${p})` };
   if (!isFinite(QM_obs))
     return { error: 'Observed QM is not finite' };
+  if (method === 'GLMM')          // not an estimator of τ²: estimateTau2 would fall back to DL
+    return { error: 'The permutation test is not available with a GLMM' };
 
   const omniIdxs = Array.from({ length: pm1 }, (_, j) => j + 1);
   const nMods = modTests.length;

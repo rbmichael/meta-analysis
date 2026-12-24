@@ -7,7 +7,8 @@
 // buildReport() throwing at runtime on fixture data.
 //
 // Plot sections are image-gated (liveSVG returns "" when getElementById returns
-// null in jsdom) and are covered by the static wiring check in run_tests.mjs.
+// null in jsdom) and are covered by the static wiring check in run_tests.mjs,
+// except in the GLMM block, which draws the plots first to test their notes.
 // The Bayes section is image-gated too, so its τ-grid warnings are tested here
 // with a posterior plot drawn first.
 //
@@ -21,8 +22,10 @@ import { buildReport, reportCSS, buildTableAPA, buildFigureAPA } from "../../io/
 import { buildDocx, buildDocxBodyXML, docSectionXML, buildMVDocx } from "../../io/docx.js";
 import { buildMVReportHTML, mvForestSVGs, mvForestState, initMV } from "../../ui/ui-mv.js";
 import { vcalc, mvMeta } from "../../stats/multivariate.js";
-import { drawBayesMuPosterior } from "../../plots/plots.js";
+import { goshCompute } from "../../stats/gosh.js";
+import { drawBayesMuPosterior, drawFunnel, drawInfluencePlot, drawBaujatPlot, drawQQPlot, drawOrchardPlot, drawGoshPlot, drawLabbe } from "../../plots/plots.js";
 import { fmt } from "../../core/format.js";
+import { readFileSync } from "fs";
 
 // Concatenate all <w:t> text runs in an OOXML string.
 // Long strings are split across runs; joining gives searchable plain text.
@@ -270,6 +273,122 @@ export async function runExportTests() {
     div.style.display = 'none';
     chk(`${id} hidden — in neither report`, !(await inReports()).some(Boolean));
   }
+
+  // ── GLMM ──────────────────────────────────────────────────────────────────
+  // Numbers are those of R (crosscheck_glmm.json), model names and notes are typed here. A text must be in its own section,
+  // because many notes are used several times in a report. The real plots are drawn first: a figure and its note need one.
+  console.log('--- GLMM ---');
+  const R = JSON.parse(readFileSync(new URL('../crosscheck_glmm.json', import.meta.url)));
+  const rawOf = (data, more = () => ({})) => Object.values(data)[0].map((_, i) =>
+    ({ label: `S${i + 1}`, ...Object.fromEntries(Object.entries(data).map(([key, v]) => [key, v[i]])), ...more(i) }));
+  const exp = Math.exp, expit = x => 1 / (1 + exp(-x));
+  const plots = ['forestPlot', 'funnelPlot', 'cumulativePlot', 'influencePlot', 'baujatPlot', 'qqPlot', 'orchardPlot', 'labbePlot', 'goshPlot'].map(id => { document.getElementById(id)?.remove(); return makeSvg(id); });
+  // Both reports, as { heading: text }. Cells and paragraphs are separated by "|"; "Top" is what comes before the first heading
+  const plain = s => s.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&').replaceAll('&nbsp;', ' ').replaceAll('’', "'").replace(/\s+/g, ' ');
+  const glmmReports = async (type, raw, opts = {}, change = m => m) => {
+    const studies = computeStudies(raw, type), run = runAnalysisHeadless(studies, type, { ...BASE_OPTS, method: 'GLMM', ...opts }), args = buildReportArgs(run);
+    args.m = change(args.m);
+    args.forestOptions.m = args.m;
+    args.gosh = goshCompute(studies.map(s => s.yi), studies.map(s => s.vi), { maxSubsets: 40 });
+    const { m, profile } = args;
+    drawFunnel(args.studies, m, profile, {});
+    drawInfluencePlot(args.influence, {});
+    drawBaujatPlot(args.baujatResult, profile, {});
+    drawQQPlot(args.qqResiduals, args.qqLabels, {});
+    drawOrchardPlot(args.studies, m, profile, { subgroup: args.subgroup });
+    drawGoshPlot(args.gosh, profile, { forReport: true });
+    if (type === 'OR') drawLabbe(studies, m, profile, { type }); else document.getElementById('labbePlot').replaceChildren();
+    const html = buildReport(args), xml = (await buildDocx(args))['word/document.xml'];
+    return [
+      ['HTML', html.slice(html.indexOf('<body>')).split('<h2>').map((part, i) => (i ? part : 'Top</h2>' + part).split('</h2>'))
+        .map(([h, ...text]) => [h, text.join('').replace(/<\/(td|th|p|h\d|text)>/g, '|').replace(/<[^>]*>/g, '').replace(/\|\s+/g, '|')])],
+      ['DOCX', xml.split(/(?=<w:p>(?:(?!<\/w:p>).)*w:val="Heading1")/s).map(part => part.split('</w:p>').map(extractWt)).map(([h, ...text]) => [h, text.join('|')])],
+    ].map(([name, sections]) => ({ name, sections: sections.map(([h, text]) => [plain(h), plain(text)]) }));
+  };
+  // wanted: { heading, or its start: [texts] }. absent: texts that must not be anywhere
+  const inBoth = (name, reports, wanted, absent = []) => reports.forEach(({ name: report, sections }) => {
+    const problems = Object.entries(wanted).flatMap(([heading, texts]) => {
+      const section = sections.find(([h]) => h === heading) ?? sections.find(([h]) => h.startsWith(heading));
+      return section ? texts.filter(t => !section[1].includes(t)).map(t => `"${t}" is not in ${heading}`) : [`no section ${heading}`];
+    }).concat(absent.flatMap(t => sections.filter(([, text]) => text.includes(t)).map(([h]) => `"${t}" is in ${h}`)));
+    chk(`${report} — ${name}${problems.length ? `; ${problems.join('; ')}` : ''}`, !problems.length);
+  });
+  {
+    const raw = [[4, 119, 11, 128], [6, 300, 29, 274], [3, 228, 11, 209], [62, 13536, 248, 12619]].map(([a, b, c, d], i) => ({ label: `S${i}`, a, b, c, d, group: i < 2 ? 'A' : 'B' }));
+    const args = buildReportArgs(runAnalysisHeadless(computeStudies(raw, 'OR'), 'OR', BASE_OPTS)), xml = docSectionXML('subgroup', args), html = buildReport(args);
+    for (const name of ['total', 'within', 'between'])
+      chk(`Q ${name}: a subscript in HTML and DOCX, without "_"`, html.includes(`<em>Q</em><sub>${name}</sub>(`) && !html.includes(`_${name}`)
+        && xml.includes(`<w:vertAlign w:val="subscript"/></w:rPr><w:t xml:space="preserve">${name}</w:t>`) && !xml.includes(`_${name}`));
+  }
+  const range = (back, lo, hi) => `[${fmt(back(lo))}, ${fmt(back(hi))}]`;
+
+  const NO_WEIGHTS = 'A GLMM does not give weights to studies.', CORRECTED = 'The estimate and CI of each study have a continuity correction where needed, such as for zero events; the pooled result does not use them.';
+  const IV = 'This analysis has no GLMM version. It uses inverse-variance pooling with ML, with a continuity correction where needed.', IV_FIXED = IV.replace(' with ML', '');
+  const ARROW = 'Arrow = no limit on that side.', bad = ['undefined', 'NaN', '[object', 'Infinity'];
+  const subR = R.subsets.find(s => s.type === 'OR' && s.analysis === 'subgroup'), looR = R.subsets.find(s => s.type === 'OR' && s.analysis !== 'subgroup');
+  for (const [type, name, model, back] of [
+    ['OR',  'nielweise2007', 'hypergeometric-normal', exp],
+    ['IRR', 'nielweise2008', 'binomial-normal',       exp],
+    ['PLO', 'nielweise2007', 'binomial-normal',       expit],
+    ['IR',  'nielweise2008', 'Poisson-normal',        exp],
+  ]) {
+    const row = R.rows.find(r => r.type === type && r.name.startsWith(name)), r = row.ml, isOR = type === 'OR';
+    const estimate = fmt(back(r.est)), ci = range(back, r.z.lo, r.z.hi), year = [{ key: 'year', type: 'continuous' }];
+    const reports = await glmmReports(type, rawOf(row.data, i => ({ group: isOR ? subR.group[i] : i % 2 ? 'x' : 'y', year: 1990 + i })),
+      isOR ? {} : { modSpec: year, scaleModSpec: type === 'PLO' ? year : [] });
+    const left = isOR ? ' Studies that the GLMM leaves out are included.' : '';
+    inBoth(`${type}: summary, with the numbers of R`, reports, { Summary: [
+      `Generalized linear mixed model (GLMM), ${model}, ML`, `k = ${row.k}`, `${estimate}, SE = ${fmt(r.se)}, 95% CI ${ci}`, `|${range(back, r.z.predLo, r.z.predHi)}|`,
+      `${fmt(r.tau2)}, 95% CI ${range(x => x, ...row.profile.tau2)}`, `Q (df = ${row.df})|${fmt(row.Qml)}`, 'FE = fixed effects (the same model with τ² = 0)',
+      'The GLMM uses the numbers of events themselves, without a continuity correction. Q is a likelihood ratio test of heterogeneity, and the CI of τ² is a profile likelihood interval.',
+      'I² and the CIs of I² and H² also use the typical variance of the studies, which has a continuity correction where needed.',
+    ] }, [...bad, 'τ² estimated by GLMM', 'Weight (%)', '★ =', ' ★|', 'Weights|', ARROW, 'not converge']);
+    inBoth(`${type}: notes and labels of the GLMM`, reports, {
+      'Forest Plot': [`τ² estimated by ML in a GLMM (${model} model)`, CORRECTED], 'Study-Level Results': ['Study-Level Effect Sizes|', `Pooled (GLMM)|${estimate}|${fmt(r.se)}|${ci}|Note.`, NO_WEIGHTS, CORRECTED],
+      'Sensitivity Analysis': ['Each row is a GLMM.', 'Inverse-variance pooling, not a GLMM, so no estimator is marked as the selected one.'],
+      'Subgroup Analysis': ['Each group is pooled with its own GLMM.', 'Each Q is a likelihood ratio test.'], 'Cumulative Forest Plot': ['Each step is a GLMM; a single study is shown with its own estimate and CI.'],
+      'Orchard Plot': ['Each group is pooled with its own GLMM.'],
+      References: ['Stijnen, T., Hamza, T. H., & Özdemir, P. (2010)', '3046–3067', 'Viechtbauer, W. (2005)'],
+    });
+    inBoth(`${type}: notes of the inverse-variance parts`, reports, {
+      'Publication Bias': ['These tests do not use the GLMM; the τ² for TES is from inverse-variance pooling with ML.'],
+      'Influence Diagnostics': [IV + left], 'Influence Plot': [IV + left], 'Normal Q-Q Plot': [IV + left], 'Baujat Plot': [IV_FIXED + left], 'GOSH Plot': [IV_FIXED + left],
+      ...(isOR ? { 'Step-Function Selection Model': ['Unadjusted = inverse-variance pooling with ML, not the GLMM.'] } : type !== 'PLO' ? { 'Meta-Regression': [`k = ${row.kGiven} · ML · `, IV] } : { 'Location-Scale Model': [IV], 'P-uniform (': [`RE (GLMM, uncorrected)|${estimate}|${ci}|`, 'Fixed effect (inverse variance, uncorrected)|'] }),
+    });
+    if (isOR) {
+      const leftOut = '1 study left out of the pooled result, because a study with no events, or only events, in both groups says nothing about the odds ratio.', pooled = 'The pooled results leave out 1 study that says nothing about the effect.';
+      inBoth('OR: left-out study', reports, { Summary: ['k = 17 (1 left out)', leftOut], 'Forest Plot': [leftOut], 'Study-Level Results': [leftOut], 'Subgroup Analysis': [pooled], 'Orchard Plot': [pooled] });
+      // The Word report has these as pictures
+      inBoth('OR: texts in the plots', reports.slice(0, 1), { "L'Abbé Plot": [`GLMM OR = ${+exp(r.est).toFixed(3)}|`], 'Forest Plot': ['|Larger markers = more precise studies (1/variance, with a minimum size).', `|${estimate} ${ci}|`] });
+      inBoth('OR: subgroups, with the numbers of R', reports, { 'Subgroup Analysis':
+        subR.parts.map(p => `${p.group}|${p.k}|${fmt(exp(p.ml.est))}|${fmt(p.ml.se)}|${range(exp, p.ml.z.lo, p.ml.z.hi)}|${fmt(p.ml.tau2)}|`) });
+      inBoth('OR: leave-one-out, with the numbers of R', await glmmReports('OR', rawOf(looR.data)), { 'Sensitivity Analysis':
+        looR.parts.map(p => `|${fmt(exp(p.ml.est))}|${fmt(exp(p.ml.z.lo))}|${fmt(exp(p.ml.z.hi))}|`) });
+    } else inBoth(`${type}: nothing left out`, reports, {}, ['left out', 'leaves out', 'leave out']);
+  }
+
+  const plo = (x, n) => x.map((v, i) => ({ label: `S${i + 1}`, x: v, n: n[i], group: i < 3 ? 'A' : 'B' }));
+  inBoth('no convergence: a warning, and no numbers', await glmmReports('PLO', plo([0, 30, 0, 40, 0, 25], [30, 30, 20, 40, 18, 25]), { ciMethod: 'PL' }), {
+    Summary: ['The generalized linear mixed model did not converge: the estimate of τ² kept growing, so the data do not determine it. There is no pooled result.',
+      'Random Effects (RE)|—|', 'Fixed Effects (FE)|—|', '|τ²|—|', 'Q (df = 5)|—|'],
+    'Forest Plot': ['The GLMM did not converge, so there is no pooled result.'], 'Study-Level Results': ['Pooled (GLMM)|—|—|—|'],
+    'Subgroup Analysis': ['A|3|—|—|—|—|—|', 'The groups cannot be compared, because not every model has an estimate.'],
+    'Sensitivity Analysis': ['— = no estimate: too little information, or the model did not converge.'], 'Cumulative Forest Plot': ['— = no estimate: too little information, or the model did not converge.'],
+  }, [...bad, '10000.000']);
+  inBoth('no SE: a warning', await glmmReports('PLO', plo([1, 2, 3, 4], [30, 30, 20, 40]), {}, m => ({ ...m, convergence: { ...m.convergence, converged: false, reason: 'no_se' } })),
+    { Summary: ['did not converge: the standard error could not be calculated. There is no pooled result.', 'Random Effects (RE)|—|'] }, bad);
+  // Group B has no events in the first arm, group C none in either
+  const irr = [[0, 12, 2, 22, 'A'], [0, 10, 1, 13, 'A'], [1, 40, 0, 29, 'A'], [0, 16, 1, 15, 'B'], [0, 11, 2, 15, 'B'], [0, 9, 0, 9, 'C']]
+    .map(([x1, t1, x2, t2, group], i) => ({ label: `S${i + 1}`, x1, t1, x2, t2, group }));
+  inBoth('limits without end, and groups without an estimate', await glmmReports('IRR', irr, { ciMethod: 'PL' }), {
+    Summary: ['Random Effects (RE)|0.', '95% CI [0.000, ∞]|', '|τ²|0 (boundary), 95% CI [0.000, ∞]', 'H²-CI|[1.000, ∞]', '∞ = no limit on that side.', 'k = 5 (1 left out)', 'a study without events in either group says nothing about the rate ratio'],
+    'Forest Plot': [ARROW], 'Study-Level Results': ['|[0.000, ∞]|'], 'Subgroup Analysis': ['|[0.000, ∞]|', 'B|2|—|—|—|—|—|', 'C|0|—|—|—|—|—|', 'between(1) = —, p —', 'The groups cannot be compared'],
+    'Orchard Plot': [ARROW], 'Cumulative Forest Plot': [ARROW],
+  }, [...bad, ', —]']);
+  inBoth('no limits, without groups', await glmmReports('IRR', irr.map(s => ({ ...s, group: '' })), { ciMethod: 'PL' }), { 'Orchard Plot': ['Diamond = pooled estimate', ARROW] }, bad);
+  inBoth('clusters', await glmmReports('IRR', irr.map((s, i) => ({ ...s, cluster: String(i >> 1) })), { hasClusters: true }),
+    { Summary: ['ℹ The pooled result does not use the clusters: a GLMM has no cluster-robust SE.'] }, [...bad, 'Robust Variance', 'Three-Level Model']);
+  plots.forEach(svg => svg.remove());
 
   // ── Multivariate mode ─────────────────────────────────────────────────────
   // Runs the real builders. The titles are typed here, not taken from sections.js, so a table that

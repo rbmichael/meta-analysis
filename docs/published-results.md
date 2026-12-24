@@ -1,6 +1,6 @@
 # Published meta-analyses reproduced by the app
 
-The app is run on the data of 28 published meta-analyses and compared with the results they report. It passes
+The app is run on the data of 29 published meta-analyses and compared with the results they report. It passes
 if its result rounds to the reported number. This runs in the test suite, or alone with
 `node js/tests/harness/run-published.mjs`.
 
@@ -10,7 +10,7 @@ if its result rounds to the reported number. This runs in the test suite, or alo
 | `js/tests/published_data.json` | study data from the R packages metadat, robumeta and puniform, typed from the paper, or from the authors' data file; written by `Rscript scripts/published.R` |
 | `js/tests/harness/run-published.mjs` | runs the app and compares |
 
-Every reported number is reproduced except the 53 under [Known differences](#known-differences). There the
+Every reported number is reproduced except the 60 under [Known differences](#known-differences). There the
 app must match an independent R value instead, so a known difference cannot hide a bug.
 
 For two publications the study data are printed with only two decimals, so the results cannot be reproduced to the digit.
@@ -29,7 +29,8 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Hackshaw et al. 1997 | abstract | ratio with CI, DL |
 | Normand 1999 | Tables VII, VIII, X, pp. 355–356 | RD (fixed), MD (fixed, DL, REML) |
 | Molloy et al. 2014 | abstract | COR and ZCOR, DL |
-| Stijnen et al. 2010 | Tables II, VII, VIII | PLO, IR, IRR, REML, zero events |
+| Stijnen et al. 2010 | Tables II, III, VII, VIII | PLO, IR, IRR, REML, zero events; GLMM for PLO, OR, IR and IRR |
+| Jackson et al. 2018 (antibiotics for children with measles) | Table 4, model 7 | GLMM for OR, few events, no events in one study |
 | van Houwelingen et al. 2002 | pp. 595–598, 608 | OR, ML, profile likelihood CI, meta-regression |
 | Viechtbauer 2007 (Stat Med) | Table II, pp. 48–49 | DL, ML, REML, SJ; Q-profile and profile likelihood CIs for τ² |
 | Lehmann et al. 2018 | abstract | REML with Knapp-Hartung, CI for I² |
@@ -61,6 +62,11 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Normand 1999, Table X | MD: fixed-effect upper limit; REML lower limit | −1; −32 | −1.96; −32.67 | Cut off instead of rounded. |
 | van Houwelingen 2002 | fixed-effect OR, upper limit | 0.703 | 0.702 | Calculated from the rounded log limit, −0.353. |
 | Stijnen 2010, Table VIII | SE of the log IRR; upper limit of the IRR | 0.223; 1.04 | 0.227; 1.05 | Unknown. metafor gives the app's values. The estimate, the lower limit and τ match. |
+| Stijnen 2010, Table III | GLMM: OR | 0.25 | 0.26 | The value is 0.258, probably cut off: the log OR (−1.353) matches. |
+| Stijnen 2010, Table VII | GLMM: τ² of the log rate, not treated | 0.316 | 0.317 | The value is 0.3165, probably cut off. metafor gives the app's value. |
+| Stijnen 2010, Table VII | GLMM: log rate, treated; lower limit of the rate | 0.850; 1.23 | 0.849; 1.22 | Unknown. The values are 0.8494 and 1.224, also in metafor. The SE, τ², the rate and its upper limit match. |
+| Jackson 2018, Table 4 | outcome 1 (pneumonia), τ² | 4.341 | 4.342 | The value is 4.3416, cut off or less exact. metafor gives the app's value. |
+| Jackson 2018, Table 4 | outcome 4 (otitis media), log OR and τ² | −0.793; 0.001 | −0.798; 0 | The authors loosened the optimizer's tolerance to 1e-4 to make it converge (section 5.2). The log-likelihood is 0.003 higher at the app's values; metafor's equal-effects model gives the same estimate. |
 | Henmi & Copas 2010 | DL interval, lower limit | −1.06 | −1.07 | The limit is −1.066, cut off instead of rounded. |
 | van Houwelingen 2002 | profile likelihood CI for the OR | 0.323–0.691 | 0.322–0.689 | The reported limits are slightly off: the deviance there is 3.81 and 3.90, not 3.84. Direct optimisation in R gives the app's limits. |
 | Assink 2016 | Q | 808.848 | 809.461 | metafor gives 809.461 from the metadat copy of the data. Probably rounded data. |
@@ -88,6 +94,10 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
   separately, so the pooled SD is entered for both groups.
 - **van Houwelingen (latitude model):** the SAS output in the paper has 0.37109 and 0.10597 for the intercept and its SE.
   metafor with strict convergence and the app give 0.37107 and 0.10597; 4 decimals are compared.
+- **Stijnen (GLMM):** the text says that the intervals use the t distribution, but those in the tables are normal (z), which is what is compared. The numbers in Table VI
+  (catheter days of the treated groups) are not those the paper used: its appendix has others, which give the printed results. metadat has those too, some differing by one day.
+  The P-values for heterogeneity in Table III are not compared, because it is not clear which test they are (`docs/benchmark-data.md`, "GLMM").
+- **Jackson et al. 2018:** the counts are typed from Table 3. Only the model that the app has is compared (model 7).
 - **Molloy:** the abstract does not say whether r or Fisher's z was pooled. Both give the reported numbers.
 - **Assink:** the paper uses t-based intervals and the app normal ones, so the CI is not compared.
 - **Fisher & Tipton:** the paper's SEs use a small-sample correction the app does not have, so only coefficients

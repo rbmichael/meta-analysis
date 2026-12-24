@@ -6,7 +6,7 @@
 // =============================================================================
 
 // Circular imports — safe: these are only called inside function bodies.
-import { meta, robustWlsResult, logLik, validStudies, resolveClusterIds, groupByCluster } from "./analysis.js";
+import { meta, glmmSubset, robustWlsResult, logLik, validStudies, resolveClusterIds, groupByCluster } from "./analysis.js";
 import { tau2Core_REML, tau2Core_ML, tau2Core_PM, tau2Core_DL, tau2Core_HS, tau2Core_HE, tau2Core_SJ, tau2Core_GENQ, solveGENQM } from "./tau2.js";
 import { wls, wlsCholesky, cholFactor, matInverse, logDet, numericalHessian, diagSE, symEigenvalues } from "../core/linalg.js";
 import { normalCDF, normalQuantile, tCDF, tCritical, fCDF, fTailP, chiSquareCDF, chiSquareQuantile, median, sum, bisect, modValue } from "../core/utils.js";
@@ -14,7 +14,11 @@ import { MIN_VAR, REML_TOL, BISECTION_ITERS } from "../core/constants.js";
 import { bfgs } from "./selection.js";
 
 // ================= SUBGROUP =================
-export function subgroupAnalysis(studies, method="REML", ciMethod="normal", alpha=0.05) {
+// Pools each group, and tests the difference between groups with Q between = Q total − Q within.
+// With method "GLMM", which needs `type`, every pooled result is a GLMM and every Q a likelihood ratio test. k and the df then count only studies
+// with information about the effect (kLeftOut: the others). A group without any has k = 0 and no estimate, and does not count in G and the df. If a group with
+// such studies has no estimate, there is no Q between either.
+export function subgroupAnalysis(studies, method="REML", ciMethod="normal", alpha=0.05, type=null) {
   const valid = studies.filter(s => s && isFinite(s.yi) && isFinite(s.vi) && s.group != null && s.group !== "");
   const kNoGroup = studies.filter(s => s && isFinite(s.yi) && isFinite(s.vi) && (s.group == null || s.group === "")).length;
   if(valid.length < 2) return null;
@@ -22,14 +26,16 @@ export function subgroupAnalysis(studies, method="REML", ciMethod="normal", alph
   valid.forEach(s => { const g = String(s.group).trim(); if(!g) return; if(!groups[g]) groups[g]=[]; groups[g].push(s); });
   const groupNames = Object.keys(groups);
   if(groupNames.length < 2) return null;
-  const overall = meta(valid, method, ciMethod, alpha);
+  const isGLMM = method === "GLMM";
+  const pool = s => isGLMM ? glmmSubset(s, type, ciMethod, alpha) : meta(s, method, ciMethod, alpha);
+  const overall = pool(valid);
   const sgCrit = normalQuantile(1 - alpha / 2);
   const results = {};
   let Qwithin_sum = 0;
   groupNames.forEach(g => {
     const groupStudies = groups[g];
     let res;
-    if(groupStudies.length === 1){
+    if(groupStudies.length === 1 && !isGLMM){
       const s = groupStudies[0];
       res = {
         RE: s.yi,
@@ -41,18 +47,25 @@ export function subgroupAnalysis(studies, method="REML", ciMethod="normal", alph
         Q: 0
       };
     } else {
-      res = meta(groupStudies, method, ciMethod, alpha);
+      res = pool(groupStudies);
     }
     results[g] = {
-      k: groupStudies.length,
+      k: isGLMM ? res.k : groupStudies.length,
       y: res.RE,
       se: res.seRE ?? res.se ?? Math.sqrt(res.vi ?? 0),
       ci: { lb: res.ciLow, ub: res.ciHigh },
       tau2: res.tau2 ?? 0,
-      I2: res.I2 ?? 0
+      I2: res.I2 ?? 0,
+      ...(isGLMM ? { kLeftOut: res.kLeftOut } : {})
     };
-    if(isFinite(res.Q)) Qwithin_sum += res.Q;
+    if(isGLMM ? res.k > 0 : isFinite(res.Q)) Qwithin_sum += res.Q;
   });
+  if(isGLMM){
+    const G = Object.values(results).filter(r => r.k > 0).length, df = G - 1;
+    const Qbetween = df > 0 ? Math.max(0, overall.Q - Qwithin_sum) : NaN;        // NaN if one of them is
+    return { groups: results, Qtotal: overall.Q, Qwithin: Qwithin_sum, Qbetween, df, p: isNaN(Qbetween) ? NaN : 1 - chiSquareCDF(Qbetween, df),
+             k: overall.k, kLeftOut: overall.kLeftOut, G, kNoGroup, isGLMM };
+  }
   const Qtotal = isFinite(overall.Q) ? overall.Q : 0;
   let Qbetween = Qtotal - Qwithin_sum;
   if(!isFinite(Qbetween) || Qbetween < 0) Qbetween = 0;
@@ -520,6 +533,7 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
     error: "Collinear moderators"
   };
 
+  if (method === "GLMM") return { ...empty, rankDeficientCause: null, error: "Meta-regression is not available with a GLMM." };
   if (kf < p + 1) return { ...empty, rankDeficientCause: "insufficient_k", error: "Insufficient studies for regression" };
 
   // ---- τ² ----

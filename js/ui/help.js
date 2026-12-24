@@ -679,6 +679,16 @@ export const HELP = {
            "Reference: Yusuf et al. (1985).",
   },
 
+  "tau.GLMM": {
+    title: "Generalized linear mixed model (GLMM)",
+    body:  "Pools OR, IRR, PLO or IR from the numbers of events themselves, with their exact distribution " +
+           "(hypergeometric for OR, binomial for IRR and PLO, Poisson for IR) and normally distributed " +
+           "true effects, fitted by maximum likelihood. No continuity correction is needed, which matters " +
+           "with rare events and zero cells. The CI can be normal, t or profile likelihood. Studies get " +
+           "no weights. Influence diagnostics, meta-regression and some other analyses have no GLMM " +
+           "version and use inverse-variance pooling with ML. Reference: Stijnen et al. (2010).",
+  },
+
   // ------------------------------------------------------------------ //
   // CI methods                                                           //
   // ------------------------------------------------------------------ //
@@ -744,7 +754,9 @@ export const HELP = {
   "het.I2": {
     title: "I²",
     body:  "Proportion of total variance attributable to between-study heterogeneity " +
-           "rather than sampling error: I² = (Q − df) / Q. " +
+           "rather than sampling error: I² = τ² / (τ² + s²), where s² is the typical within-study variance. " +
+           "It therefore depends on the τ² estimator. With DerSimonian-Laird it equals (Q − df) / Q, " +
+           "which is also used with Mantel-Haenszel and Peto. " +
            "Ranges from 0% to 100%. Common benchmarks are 25% (low), 50% " +
            "(moderate), and 75% (high), but these should not be applied " +
            "mechanically — τ² is often more informative.",
@@ -853,7 +865,7 @@ export const HELP = {
            "p is exact and one-sided; p < 0.10 suggests selective reporting or p-hacking. " +
            "A larger p does not rule out bias: power is low with few studies, and bias " +
            "also inflates μ̂ and τ². " +
-           "Same as metafor::tes() with theta = fixed-effect estimate, the model's τ² and test=\"exact\".",
+           "Same as metafor::tes() with theta = fixed-effect estimate, the model's τ² (with a GLMM, that of inverse-variance pooling with ML) and test=\"exact\".",
   },
 
   "bias.waap": {
@@ -1351,7 +1363,7 @@ export const HELP = {
            "as in metafor's robust(). " +
            "When every row has a distinct cluster ID the result is the HC1 " +
            "heteroscedasticity-robust SE. " +
-           "Not available for M-H/Peto methods. " +
+           "Not available for M-H/Peto methods or for the pooled result of a GLMM. " +
            "Based on Hedges, Tipton & Johnson (2010).",
   },
 

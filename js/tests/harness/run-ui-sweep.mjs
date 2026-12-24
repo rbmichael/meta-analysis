@@ -18,12 +18,23 @@ const check = async name => {
   chk(name, !found.length, found.map(([k, x]) => `${k}: ${x}`).join("\n            "));
 };
 
-$("useTrimFill").checked = true;
-$("useTrimFill").dispatchEvent(new window.Event("change", { bubbles: true }));
+const trimFillOn = () => {
+  $("useTrimFill").checked = true;
+  $("useTrimFill").dispatchEvent(new window.Event("change", { bubbles: true }));
+};
+trimFillOn();
 for (const type of Object.keys(effectProfiles).filter((_, i) => i % parts === part - 1)) {
   fill(type, effectProfiles[type].exampleData.map((row, i) => [...row.slice(0, 1 + effectProfiles[type].inputs.length), i % 2 ? "a" : "b", `c${i >> 1}`]));
   await run();
   await check(type);
+  if (["OR", "IRR", "PLO", "IR"].includes(type)) {
+    choose("tauMethod", "GLMM");
+    await run();
+    if (!$("results").textContent.includes("(GLMM)")) chk(`${type}, GLMM: there is a result`, false, $("inputStaleBadge").textContent);
+    await check(`${type}, GLMM`);
+    choose("tauMethod", "REML");
+    trimFillOn();                              // a GLMM has none
+  }
 }
 if (part === parts) for (const struct of ["CS", "Diag", "UN"]) {
   choose("mvStruct", struct);

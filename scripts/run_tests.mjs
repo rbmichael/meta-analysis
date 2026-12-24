@@ -7,21 +7,17 @@ import { runPublished } from "../js/tests/harness/run-published.mjs";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { execFile } from "node:child_process";
+import { Worker } from "node:worker_threads";
 import { availableParallelism } from "node:os";
 
-// The page tests each need their own process. They run while the tests below do, a few at a time, the slowest first.
-const uiQueue = ["run-ui-settings.mjs 2", "run-ui-settings.mjs 1", "run-ui-sweep.mjs 1 3", "run-ui-sweep.mjs 2 3", "run-ui-sweep.mjs 3 3", "run-ui-settings.mjs 3", "run-ui-sequences.mjs 2",
-  "run-ui-reports.mjs", "run-ui-datasets.mjs", "run-ui-sequences.mjs 1", "run-ui-roundtrips.mjs", "run-ui-numbers.mjs", "run-ui-tests.mjs", "run-ui-plots.mjs"].map(line => {
-  const [name, ...args] = line.split(" ");
-  let done;
-  const result = new Promise(r => { done = r; });
-  const start = () => new Promise(next => execFile(process.execPath, [fileURLToPath(new URL(`../js/tests/harness/${name}`, import.meta.url)), ...args],
-    { timeout: 180000, maxBuffer: 1e8 }, (error, stdout, stderr) => { done({ status: error ? 1 : 0, output: stdout + stderr }); next(); }));
-  return { start, result };
+// The page tests each need their own process. They run while the tests below do, up to 6 at a time, the slowest first. A thread starts them, because
+// this one is busy with the tests below for about a minute, and could not start the next one when a process ends.
+const uiQueue = ["run-ui-settings.mjs 2", "run-ui-reports.mjs", "run-ui-datasets.mjs", "run-ui-sequences.mjs 2", "run-ui-settings.mjs 1", "run-ui-sequences.mjs 1", "run-ui-numbers.mjs",
+  "run-ui-sweep.mjs 1 3", "run-ui-sweep.mjs 2 3", "run-ui-sweep.mjs 3 3", "run-ui-settings.mjs 3", "run-ui-roundtrips.mjs", "run-ui-settings.mjs 4", "run-ui-plots.mjs", "run-ui-tests.mjs"];
+const uiTests = new Promise((resolve, reject) => {
+  const thread = new Worker(new URL("./run_ui_queue.mjs", import.meta.url), { workerData: { queue: uiQueue, atOnce: Math.min(6, Math.max(2, availableParallelism() - 1)) } });
+  thread.on("message", resolve); thread.on("error", reject);
 });
-const uiTests = uiQueue.map(t => t.result);
-for (let i = 0; i < Math.min(6, Math.max(2, availableParallelism() - 1)); i++) (async () => { while (uiQueue.length) await uiQueue.shift().start(); })();
 
 let failed = false;
 const origLog = console.log.bind(console);
@@ -234,7 +230,7 @@ runTests();
 // A separate process: it needs its own page, with the real index.html.
 {
   origLog("\n===== USER INTERFACE TESTS =====\n");
-  for (const { status, output } of await Promise.all(uiTests)) {
+  for (const { status, output } of await uiTests) {
     origLog(output);
     if (status !== 0) failed = true;
   }

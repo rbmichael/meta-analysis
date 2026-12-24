@@ -26,7 +26,7 @@ var App = (() => {
   });
 
   // js/core/quadrature.js
-  var X, W, GL20_X, GL20_W;
+  var X, W, GL20_X, GL20_W, HX, HW, GH30_X, GH30_W;
   var init_quadrature = __esm({
     "js/core/quadrature.js"() {
       X = [
@@ -55,6 +55,42 @@ var App = (() => {
       ];
       GL20_X = [...X.map((x) => -x).reverse(), ...X];
       GL20_W = [...W.slice().reverse(), ...W];
+      HX = [
+        0.20112857654887148,
+        0.6039210586255523,
+        1.0083382710467235,
+        1.4155278001981886,
+        1.826741143603688,
+        2.243391467761504,
+        2.667132124535617,
+        3.0999705295864417,
+        3.54444387315535,
+        4.003908603861229,
+        4.4830553570925185,
+        4.988918968589944,
+        5.533147151567496,
+        6.138279220123935,
+        6.863345293529892
+      ];
+      HW = [
+        0.38639488954181384,
+        0.28013093083921264,
+        0.1467358475408901,
+        0.05514417687023425,
+        0.014703829704826683,
+        0.0027379224730676587,
+        3483101243186855e-19,
+        29387252289229877e-21,
+        15790948873247103e-22,
+        5108522450775946e-23,
+        9178580424378528e-25,
+        8106186297463044e-27,
+        2878607080548706e-29,
+        28103336027509036e-33,
+        29082547001312263e-37
+      ];
+      GH30_X = [...HX.map((x) => -x).reverse(), ...HX];
+      GH30_W = [...HW.slice().reverse(), ...HW];
     }
   });
 
@@ -97,6 +133,10 @@ var App = (() => {
     const key = `${df}:${alpha}`;
     if (_tCriticalCache.has(key)) return _tCriticalCache.get(key);
     let lo = 0, hi = 20;
+    while (tCDF(hi, df) < target && hi < 1e150) {
+      lo = hi;
+      hi *= 2;
+    }
     for (let i = 0; i < BISECTION_ITERS; i++) {
       const mid = (lo + hi) / 2;
       if (tCDF(mid, df) < target) lo = mid;
@@ -139,13 +179,13 @@ var App = (() => {
     const front = Math.exp(a * Math.log(x) + b * Math.log(1 - x) - lbeta) / a;
     const TINY2 = 1e-30;
     const EPS = 1e-14;
-    const MAX_ITER = 200;
+    const MAX_ITER2 = 200;
     let c = 1;
     let d = 1 - (a + b) * x / (a + 1);
     if (Math.abs(d) < TINY2) d = TINY2;
     d = 1 / d;
     let h = d;
-    for (let m = 1; m <= MAX_ITER; m++) {
+    for (let m = 1; m <= MAX_ITER2; m++) {
       const m2 = 2 * m;
       let aa = m * (b - m) * x / ((a + m2 - 1) * (a + m2));
       d = 1 + aa * d;
@@ -206,13 +246,13 @@ var App = (() => {
   }
   function regularizedGammaP(a, x) {
     const EPS = 1e-14;
-    const MAX_ITER = 100;
+    const MAX_ITER2 = 100;
     if (x < 0 || a <= 0) return NaN;
     if (x === 0) return 0;
     if (x < a + 1) {
       let sum2 = 1 / a;
       let term = 1 / a;
-      for (let n = 1; n < MAX_ITER; n++) {
+      for (let n = 1; n < MAX_ITER2; n++) {
         term *= x / (a + n);
         sum2 += term;
         if (term < EPS) break;
@@ -223,7 +263,7 @@ var App = (() => {
       let c = 1 / 1e-30;
       let d = 1 / b;
       let h = d;
-      for (let i = 1; i < MAX_ITER; i++) {
+      for (let i = 1; i < MAX_ITER2; i++) {
         let an = -i * (i - a);
         b += 2;
         d = an * d + b;
@@ -806,9 +846,9 @@ var App = (() => {
     let iters = 0;
     let converged = false;
     for (; iters < maxIter; iters++) {
-      const fit = fitFn(tau2);
-      if (!fit) break;
-      const { e, h } = fit;
+      const fit2 = fitFn(tau2);
+      if (!fit2) break;
+      const { e, h } = fit2;
       let score = 0, info = 0;
       for (let i = 0; i < k; i++) {
         const wi = 1 / (vi[i] + tau2);
@@ -1036,10 +1076,10 @@ var App = (() => {
   function zeroIfHigher(r, vi, fitFn, isREML) {
     if (!(r.tau2 > 0)) return r;
     const logL = (tau2) => {
-      const fit = fitFn(tau2);
-      if (!fit) return NaN;
-      const ll = -0.5 * vi.reduce((s, v, i) => s + Math.log(v + tau2) + fit.e[i] ** 2 / (v + tau2), 0);
-      return isREML ? ll + 0.5 * logDetVcov(fit) : ll;
+      const fit2 = fitFn(tau2);
+      if (!fit2) return NaN;
+      const ll = -0.5 * vi.reduce((s, v, i) => s + Math.log(v + tau2) + fit2.e[i] ** 2 / (v + tau2), 0);
+      return isREML ? ll + 0.5 * logDetVcov(fit2) : ll;
     };
     return logL(0) > logL(r.tau2) + 1e-10 ? { ...r, tau2: 0, tau2Boundary: r.converged } : r;
   }
@@ -1059,9 +1099,9 @@ var App = (() => {
     let iters = 0;
     let converged = false;
     for (; iters < maxIter; iters++) {
-      const fit = fitFn(tau2);
-      if (!fit) break;
-      const { e, W: W2 } = fit;
+      const fit2 = fitFn(tau2);
+      if (!fit2) break;
+      const { e, W: W2 } = fit2;
       const QE = vi.reduce((s, v, i) => s + e[i] * e[i] / (v + tau2), 0);
       const newTau2 = Math.max(0, tau2 + (QE - df) / W2);
       if (Math.abs(newTau2 - tau2) < tol) {
@@ -1076,28 +1116,28 @@ var App = (() => {
   }
   function tau2Core_DL(vi, fitFn0, df) {
     if (df <= 0) return 0;
-    const fit = fitFn0();
-    if (!fit) return 0;
-    const { e, h } = fit;
+    const fit2 = fitFn0();
+    if (!fit2) return 0;
+    const { e, h } = fit2;
     const QE = vi.reduce((s, v, i) => s + e[i] * e[i] / v, 0);
     const c = vi.reduce((s, v, i) => s + (1 - h[i]) / v, 0);
     return c > 0 ? Math.max(0, (QE - df) / c) : 0;
   }
   function tau2Core_HS(vi, fitFn0, df, corrected = false) {
     if (df <= 0) return 0;
-    const fit = fitFn0();
-    if (!fit) return 0;
-    const { e, W: W2 } = fit;
+    const fit2 = fitFn0();
+    if (!fit2) return 0;
+    const { e, W: W2 } = fit2;
     const k = vi.length;
     const QE = vi.reduce((s, v, i) => s + e[i] * e[i] / v, 0);
     return W2 > 0 ? Math.max(0, ((corrected ? k / df : 1) * QE - k) / W2) : 0;
   }
-  function tau2Core_GENQ(vi, a, fit) {
-    if (!fit) return 0;
+  function tau2Core_GENQ(vi, a, fit2) {
+    if (!fit2) return 0;
     let Q = 0, trP = 0, trPV = 0;
     for (let i = 0; i < vi.length; i++) {
-      const pii = a[i] * (1 - fit.h[i]);
-      Q += a[i] * fit.e[i] ** 2;
+      const pii = a[i] * (1 - fit2.h[i]);
+      Q += a[i] * fit2.e[i] ** 2;
       trP += pii;
       trPV += pii * vi[i];
     }
@@ -1105,10 +1145,10 @@ var App = (() => {
   }
   function tau2Core_HE(vi, fitFn0, df) {
     if (df <= 0) return 0;
-    const fit = fitFn0();
-    if (!fit) return 0;
-    const SS = fit.e.reduce((s, ei) => s + ei * ei, 0);
-    const trPV = vi.reduce((s, v, i) => s + v * (1 - fit.h[i]), 0);
+    const fit2 = fitFn0();
+    if (!fit2) return 0;
+    const SS = fit2.e.reduce((s, ei) => s + ei * ei, 0);
+    const trPV = vi.reduce((s, v, i) => s + v * (1 - fit2.h[i]), 0);
     return Math.max(0, (SS - trPV) / df);
   }
   function tau2Core_SJ(vi, yi2, fitFn, df) {
@@ -1116,9 +1156,9 @@ var App = (() => {
     const ybar = yi2.reduce((s, y) => s + y, 0) / k;
     const tau0 = yi2.reduce((s, y) => s + (y - ybar) ** 2, 0) / k;
     const done = (tau2) => ({ tau2, converged: true, iters: 1, maxIters: 1, tau2Boundary: false });
-    const fit = tau0 > 0 && df > 0 ? fitFn(tau0) : null;
-    if (!fit) return done(0);
-    return done(tau0 * vi.reduce((s, v, i) => s + fit.e[i] ** 2 / (v + tau0), 0) / df);
+    const fit2 = tau0 > 0 && df > 0 ? fitFn(tau0) : null;
+    if (!fit2) return done(0);
+    return done(tau0 * vi.reduce((s, v, i) => s + fit2.e[i] ** 2 / (v + tau0), 0) / df);
   }
   var init_tau2 = __esm({
     "js/stats/tau2.js"() {
@@ -1202,7 +1242,7 @@ var App = (() => {
   function softWarnBinaryCounts(s, label) {
     const w = [];
     if ([s.a, s.b, s.c, s.d].some((v) => v === 0))
-      w.push(`\u26A0\uFE0F ${label}: zero cell detected (continuity correction applied)`);
+      w.push(`\u26A0\uFE0F ${label}: zero cell detected (continuity correction applied to the estimate of this study)`);
     const total = s.a + s.b + s.c + s.d;
     if (isFinite(total) && total > 0 && Math.min(s.a, s.b, s.c, s.d) / total < 0.05)
       w.push(`\u26A0\uFE0F ${label}: rare events (unstable estimate)`);
@@ -1757,7 +1797,7 @@ var App = (() => {
             const w = [];
             const { a, b, c, d } = s;
             if ([a, b, c, d].some((v) => v === 0))
-              w.push(`\u26A0\uFE0F ${label}: zero cell detected (continuity correction applied)`);
+              w.push(`\u26A0\uFE0F ${label}: zero cell detected (continuity correction applied to the estimate of this study)`);
             return w;
           },
           exampleData: [
@@ -1807,7 +1847,7 @@ var App = (() => {
             const w = [];
             const { a, b, c, d } = s;
             if ([a, b, c, d].some((v) => v === 0))
-              w.push(`\u26A0\uFE0F ${label}: zero cell detected (continuity correction applied)`);
+              w.push(`\u26A0\uFE0F ${label}: zero cell detected (continuity correction applied to the estimate of this study)`);
             return w;
           },
           exampleData: [
@@ -2559,7 +2599,7 @@ var App = (() => {
           softWarnings(s, label) {
             const w = [];
             if (s.x1 === 0 || s.x2 === 0)
-              w.push(`\u26A0\uFE0F ${label}: zero events (continuity correction of 0.5 applied to both arms)`);
+              w.push(`\u26A0\uFE0F ${label}: zero events (continuity correction of 0.5 in both arms, for the estimate of this study)`);
             return w;
           },
           exampleData: [
@@ -2601,7 +2641,7 @@ var App = (() => {
           softWarnings(s, label) {
             const w = [];
             if (s.x1 === 0 || s.x2 === 0)
-              w.push(`\u26A0\uFE0F ${label}: zero events detected (continuity correction applied)`);
+              w.push(`\u26A0\uFE0F ${label}: zero events detected (continuity correction applied to the estimate of this study)`);
             return w;
           },
           exampleData: [
@@ -2676,7 +2716,7 @@ var App = (() => {
           softWarnings(s, label) {
             const w = [];
             if (s.x === 0)
-              w.push(`\u26A0\uFE0F ${label}: zero events (continuity correction: x set to 0.5)`);
+              w.push(`\u26A0\uFE0F ${label}: zero events (x set to 0.5 for the estimate of this study)`);
             return w;
           },
           exampleData: [
@@ -3403,7 +3443,7 @@ var App = (() => {
     const sumQ = (delta) => used.reduce((acc, d) => acc + conditionalP(d.z, Z_CRIT, delta / d.se), 0);
     const zStat = (delta) => (sumQ(delta) - k / 2) / Math.sqrt(k / 12);
     const maxY = Math.max(...used.map((d) => d.z * d.se)), maxSE = Math.max(...used.map((d) => d.se));
-    function solve(target) {
+    function solve2(target) {
       let hi = maxY + maxSE, lo = -hi;
       for (let i = 0; sumQ(hi) < target; i++) {
         if (i > 60) return NaN;
@@ -3416,8 +3456,8 @@ var App = (() => {
       return bisect((delta) => target - sumQ(delta), lo, hi);
     }
     const cv = uniformSumLower(k, alpha / 2);
-    const low = solve(cv), high = solve(k - cv);
-    result.estimate = direction * solve(k / 2);
+    const low = solve2(cv), high = solve2(k - cv);
+    result.estimate = direction * solve2(k / 2);
     result.ciLow = direction > 0 ? low : -high;
     result.ciHigh = direction > 0 ? high : -low;
     result.Z_sig = zStat(0);
@@ -3579,11 +3619,11 @@ var App = (() => {
     if (direction === "negative") return -1;
     return meta(validStudies(studies), "ML").RE < 0 ? -1 : 1;
   }
-  function fitInDirection(studies, sides, direction, fit) {
-    if (sides === 2) return { ...fit(studies), direction: null };
+  function fitInDirection(studies, sides, direction, fit2) {
+    if (sides === 2) return { ...fit2(studies), direction: null };
     const dir = selectionDirection(studies, direction);
-    if (dir === 1) return { ...fit(studies), direction: 1 };
-    const r = fit(studies.map((s) => ({ ...s, yi: -s.yi })));
+    if (dir === 1) return { ...fit2(studies), direction: 1 };
+    const r = fit2(studies.map((s) => ({ ...s, yi: -s.yi })));
     if (r.error) return { ...r, direction: -1 };
     return {
       ...r,
@@ -4119,7 +4159,7 @@ var App = (() => {
   });
 
   // js/stats/regression.js
-  function subgroupAnalysis(studies, method = "REML", ciMethod = "normal", alpha = 0.05) {
+  function subgroupAnalysis(studies, method = "REML", ciMethod = "normal", alpha = 0.05, type = null) {
     const valid = studies.filter((s) => s && isFinite(s.yi) && isFinite(s.vi) && s.group != null && s.group !== "");
     const kNoGroup = studies.filter((s) => s && isFinite(s.yi) && isFinite(s.vi) && (s.group == null || s.group === "")).length;
     if (valid.length < 2) return null;
@@ -4132,14 +4172,16 @@ var App = (() => {
     });
     const groupNames = Object.keys(groups);
     if (groupNames.length < 2) return null;
-    const overall = meta(valid, method, ciMethod, alpha);
+    const isGLMM = method === "GLMM";
+    const pool2 = (s) => isGLMM ? glmmSubset(s, type, ciMethod, alpha) : meta(s, method, ciMethod, alpha);
+    const overall = pool2(valid);
     const sgCrit = normalQuantile(1 - alpha / 2);
     const results = {};
     let Qwithin_sum = 0;
     groupNames.forEach((g) => {
       const groupStudies = groups[g];
       let res;
-      if (groupStudies.length === 1) {
+      if (groupStudies.length === 1 && !isGLMM) {
         const s = groupStudies[0];
         res = {
           RE: s.yi,
@@ -4151,18 +4193,36 @@ var App = (() => {
           Q: 0
         };
       } else {
-        res = meta(groupStudies, method, ciMethod, alpha);
+        res = pool2(groupStudies);
       }
       results[g] = {
-        k: groupStudies.length,
+        k: isGLMM ? res.k : groupStudies.length,
         y: res.RE,
         se: res.seRE ?? res.se ?? Math.sqrt(res.vi ?? 0),
         ci: { lb: res.ciLow, ub: res.ciHigh },
         tau2: res.tau2 ?? 0,
-        I2: res.I2 ?? 0
+        I2: res.I2 ?? 0,
+        ...isGLMM ? { kLeftOut: res.kLeftOut } : {}
       };
-      if (isFinite(res.Q)) Qwithin_sum += res.Q;
+      if (isGLMM ? res.k > 0 : isFinite(res.Q)) Qwithin_sum += res.Q;
     });
+    if (isGLMM) {
+      const G = Object.values(results).filter((r) => r.k > 0).length, df2 = G - 1;
+      const Qbetween2 = df2 > 0 ? Math.max(0, overall.Q - Qwithin_sum) : NaN;
+      return {
+        groups: results,
+        Qtotal: overall.Q,
+        Qwithin: Qwithin_sum,
+        Qbetween: Qbetween2,
+        df: df2,
+        p: isNaN(Qbetween2) ? NaN : 1 - chiSquareCDF(Qbetween2, df2),
+        k: overall.k,
+        kLeftOut: overall.kLeftOut,
+        G,
+        kNoGroup,
+        isGLMM
+      };
+    }
     const Qtotal = isFinite(overall.Q) ? overall.Q : 0;
     let Qbetween = Qtotal - Qwithin_sum;
     if (!isFinite(Qbetween) || Qbetween < 0) Qbetween = 0;
@@ -4399,10 +4459,10 @@ var App = (() => {
         return oneShot(tau2Core_GENQ(vi, a, fitW(a)));
       }
       case "GENQM": {
-        const fit = feFitFn();
-        if (!fit) return oneShot(0);
-        const Q = fit.e.reduce((s, e, i) => s + e * e / vi[i], 0);
-        const P = X2.map((xi, i) => X2.map((xj, j) => (i === j ? 1 / vi[i] : 0) - dot(xi, fit.vcov.map((r) => dot(r, xj))) / (vi[i] * vi[j])));
+        const fit2 = feFitFn();
+        if (!fit2) return oneShot(0);
+        const Q = fit2.e.reduce((s, e, i) => s + e * e / vi[i], 0);
+        const P = X2.map((xi, i) => X2.map((xj, j) => (i === j ? 1 / vi[i] : 0) - dot(xi, fit2.vcov.map((r) => dot(r, xj))) / (vi[i] * vi[j])));
         const eig = (tau2) => {
           const s = vi.map((v) => Math.sqrt(v + tau2));
           return symEigenvalues(P.map((r, i) => r.map((pij, j) => s[i] * pij * s[j]))).slice(0, df);
@@ -4450,6 +4510,7 @@ var App = (() => {
       rankDeficientCause: "collinear",
       error: "Collinear moderators"
     };
+    if (method === "GLMM") return { ...empty, rankDeficientCause: null, error: "Meta-regression is not available with a GLMM." };
     if (kf < p + 1) return { ...empty, rankDeficientCause: "insufficient_k", error: "Insufficient studies for regression" };
     const tau2Res = tau2_metaReg(yi2, vi, Xf, method);
     const tau2 = tau2Res.tau2;
@@ -4550,8 +4611,8 @@ var App = (() => {
         const ssTot = yAux.reduce((s, v) => s + (v - meanY) ** 2, 0);
         if (ssTot < 1e-14) continue;
         const ssRes = yAux.reduce((s, v, i) => {
-          const fit = XAux[i].reduce((acc, x, c) => acc + x * betaAux[c], 0);
-          return s + (v - fit) ** 2;
+          const fit2 = XAux[i].reduce((acc, x, c) => acc + x * betaAux[c], 0);
+          return s + (v - fit2) ** 2;
         }, 0);
         const r2 = Math.max(0, 1 - ssRes / ssTot);
         vif[j] = r2 < 1 ? 1 / (1 - r2) : Infinity;
@@ -4593,8 +4654,8 @@ var App = (() => {
         let ll = 0;
         for (let i = 0; i < kf; i++) {
           const v = vi[i] + t2;
-          const fit = X_[i].reduce((acc, x, c) => acc + x * b_[c], 0);
-          ll -= 0.5 * (Math.log(2 * Math.PI) + Math.log(v) + (yi2[i] - fit) ** 2 / v);
+          const fit2 = X_[i].reduce((acc, x, c) => acc + x * b_[c], 0);
+          ll -= 0.5 * (Math.log(2 * Math.PI) + Math.log(v) + (yi2[i] - fit2) ** 2 / v);
         }
         return ll;
       };
@@ -5486,12 +5547,12 @@ var App = (() => {
     const blocks = [];
     const allOutcomeIdSet = /* @__PURE__ */ new Set();
     let n = 0;
-    for (const [studyId, studyRows] of studyMap) {
+    for (const [studyId2, studyRows] of studyMap) {
       const seen = /* @__PURE__ */ new Set();
       const uniqRows = [];
       for (const r of studyRows) {
         if (seen.has(r._oid)) {
-          warnings.push(`study_id="${studyId}": duplicate outcome_id="${r._oid}" \u2014 keeping first occurrence`);
+          warnings.push(`study_id="${studyId2}": duplicate outcome_id="${r._oid}" \u2014 keeping first occurrence`);
         } else {
           seen.add(r._oid);
           allOutcomeIdSet.add(r._oid);
@@ -5510,8 +5571,8 @@ var App = (() => {
         })
       );
       if (p > 1 && cholFactor(matrix) === null)
-        warnings.push(`study_id="${studyId}": V block is not positive definite (check rho and vi values)`);
-      blocks.push({ studyId, outcomeIds: uniqRows.map((r) => r._oid), rows: uniqRows, k: p, matrix });
+        warnings.push(`study_id="${studyId2}": V block is not positive definite (check rho and vi values)`);
+      blocks.push({ studyId: studyId2, outcomeIds: uniqRows.map((r) => r._oid), rows: uniqRows, k: p, matrix });
     }
     return { blocks, n, studyIds: [...studyMap.keys()], outcomeIds: [...allOutcomeIdSet], rho, type, warnings };
   }
@@ -6092,6 +6153,471 @@ var App = (() => {
       init_utils();
       init_constants();
       init_regression();
+    }
+  });
+
+  // js/stats/glmm.js
+  function binomial(x, n, offset) {
+    if (n === 0) return null;
+    const end = x === 0 ? -1 : x === n ? 1 : 0, top = xlogx(x, n) + xlogx(n - x, n);
+    return {
+      end,
+      home: (end ? end * Math.log(n) : Math.log(x / (n - x))) - offset,
+      at(theta, out2) {
+        const e = theta + offset, p = 1 / (1 + Math.exp(-e)), q = 1 / (1 + Math.exp(e));
+        const small = Math.log1p(Math.exp(-Math.abs(e)));
+        out2[0] = -(x > 0 ? x * (Math.max(-e, 0) + small) : 0) - (x < n ? (n - x) * (Math.max(e, 0) + small) : 0) - top;
+        out2[1] = x * q - (n - x) * p;
+        out2[2] = -n * p * q;
+      }
+    };
+  }
+  function poisson(x, t) {
+    const home = Math.log(Math.max(x, 1) / t);
+    return {
+      end: x === 0 ? -1 : 0,
+      home,
+      at(theta, out2) {
+        const m = t * Math.exp(theta);
+        out2[0] = x > 0 ? x * (theta - home - Math.expm1(theta - home)) : -m;
+        out2[1] = x - m;
+        out2[2] = -m;
+      }
+    };
+  }
+  function hypergeometric(a, n1, c, n2) {
+    const t = a + c, lo = Math.max(0, t - n2), hi = Math.min(t, n1);
+    if (lo === hi) return null;
+    const step = (j) => (n1 - j) * (t - j) / ((j + 1) * (n2 - t + j + 1));
+    const log0 = (x) => x > 0 ? Math.log(x) : 0;
+    const logRatio = (i, j, theta) => {
+      const s = j - i, x = n2 - t + i;
+      return s * (log0(n1 - i) + log0(t - i) - log0(i) - log0(x) + theta) - change(i, s) - change(n1 - i, -s) - change(t - i, -s) - change(x, s);
+    };
+    const known = hi - lo < 1e4 ? new Float64Array(hi - lo + 1).fill(NaN) : null;
+    const logW = (j) => {
+      if (!known) return logRatio(a, j, 0);
+      if (Number.isNaN(known[j - lo])) known[j - lo] = logRatio(a, j, 0);
+      return known[j - lo];
+    };
+    let top = 0;
+    const at = (theta, out3) => {
+      const u = Math.exp(Math.min(theta, 0)), v = Math.exp(-Math.max(theta, 0));
+      const A = u - v, B = (n1 + t + 2) * u + (n2 - t) * v, C = (n1 + 1) * (t + 1) * u, root = Math.sqrt(Math.max(0, B * B - 4 * A * C));
+      const m = Math.min(hi, Math.max(lo, Math.floor(B > 0 ? 2 * C / (B + root) : (B - root) / (2 * A))));
+      const odds = Math.exp(theta), inverse = Math.exp(-theta);
+      let S = 1, S1 = 0, S2 = 0;
+      const variance = 1 / (1 / (m + 1) + 1 / (n1 - m + 1) + 1 / (t - m + 1) + 1 / (n2 - t + m + 1)), h = Math.floor(Math.sqrt(variance) / 2);
+      if (h >= 30) {
+        for (const d of [h, -h]) for (let s = d; ; s += d) {
+          const r = Math.exp(logRatio(m, m + s, theta));
+          if (r < 1e-18) break;
+          S += r;
+          S1 += r * s;
+          S2 += r * s * s;
+        }
+        S *= h;
+        S1 *= h;
+        S2 *= h;
+      } else {
+        for (let j = m, r = 1; j < hi; ) {
+          r *= step(j) * odds;
+          j++;
+          if (r < 1e-18 * S) break;
+          S += r;
+          S1 += r * (j - m);
+          S2 += r * (j - m) ** 2;
+        }
+        for (let j = m, r = 1; j > lo; ) {
+          j--;
+          r *= inverse / step(j);
+          if (r < 1e-18 * S) break;
+          S += r;
+          S1 += r * (j - m);
+          S2 += r * (j - m) ** 2;
+        }
+      }
+      const mean2 = S1 / S;
+      out3[0] = -(logW(m) + (m - a) * theta + Math.log(S)) - top;
+      out3[1] = a - m - mean2;
+      out3[2] = -(S2 / S - mean2 * mean2);
+    };
+    if (a === lo) return { end: -1, home: -Math.log(step(lo)), at };
+    if (a === hi) return { end: 1, home: -Math.log(step(hi - 1)), at };
+    const out2 = [0, 0, 0];
+    let home = Math.log((a + 0.5) * (n2 - c + 0.5) / ((n1 - a + 0.5) * (c + 0.5))), below = -Infinity, above = Infinity;
+    for (let i = 0; i < MAX_ITER; i++) {
+      at(home, out2);
+      if (out2[1] > 0) below = home;
+      else above = home;
+      const step2 = Math.max(-2, Math.min(2, -out2[1] / out2[2])), next2 = home + step2;
+      if (Math.abs(step2) < 1e-9) break;
+      home = next2 > below && next2 < above ? next2 : (below + above) / 2;
+    }
+    at(home, out2);
+    top = out2[0];
+    return { end: 0, home, at };
+  }
+  function memo(owner, key, make) {
+    let m = _cache.get(owner);
+    if (!m) _cache.set(owner, m = /* @__PURE__ */ new Map());
+    if (!m.has(key)) m.set(key, make());
+    return m.get(key);
+  }
+  function addStudy(study, mu, tau, total) {
+    const { at, home } = study;
+    at(mu, out);
+    if (tau === 0) {
+      total.ll += out[0];
+      total.m += out[1];
+      total.mm += out[2];
+      total.tt += out[2] + out[1] * out[1];
+      return;
+    }
+    const zHome = (home - mu) / tau, slope = tau * out[1];
+    at(home, out);
+    const info = -out[2] * tau * tau, zEnd = tau * out[1];
+    let lo = slope < 0 ? Math.max(slope, Math.min(zHome, zEnd)) : 0, hi = slope < 0 ? 0 : Math.min(slope, Math.max(zHome, zEnd));
+    let z0 = Math.min(hi, Math.max(lo, (zHome * info + zEnd) / (1 + info))), width = 1;
+    for (let i = 0; i < MAX_ITER; i++) {
+      at(mu + tau * z0, out);
+      const g = tau * out[1] - z0, h = tau * tau * out[2] - 1;
+      width = 1 / Math.sqrt(-h);
+      if (g > 0) lo = z0;
+      else hi = z0;
+      if (Math.abs(g / h) < 1e-5 * width) break;
+      const next2 = z0 - g / h;
+      z0 = next2 > lo && next2 < hi ? next2 : (lo + hi) / 2;
+    }
+    at(mu + tau * z0, out);
+    const peak = out[0] - z0 * z0 / 2;
+    let S = 0, l1 = 0, z1 = 0, l2 = 0, z2 = 0, zz2 = 0, l11 = 0, z11 = 0, zz11 = 0, last = 1;
+    let u1 = 0, u2 = 0, u3 = 0, u4 = 0;
+    const node = (z, w) => {
+      at(mu + tau * z, out);
+      const f = Math.exp(out[0] - z * z / 2 - peak), p = w * f;
+      last = f;
+      if (!(p > 0)) return;
+      const d = out[1], dd = out[2];
+      S += p;
+      l1 += p * d;
+      z1 += p * z * d;
+      l2 += p * dd;
+      z2 += p * z * dd;
+      zz2 += p * z * z * dd;
+      l11 += p * d * d;
+      z11 += p * z * d * d;
+      zz11 += p * z * z * d * d;
+      const u = z - z0, uu = u * u;
+      u1 += p * u;
+      u2 += p * uu;
+      u3 += p * uu * u;
+      u4 += p * uu * uu;
+    };
+    if (tau <= 1 || tau * width <= 0.3) {
+      const scale = Math.SQRT2 * width;
+      for (let q = 0; q < GH30_X.length; q++) node(z0 + scale * GH30_X[q], scale * GH30_W[q] * Math.exp(GH30_X[q] ** 2));
+    } else {
+      const breaks = [];
+      for (const [centre, first] of [[z0, 4 * width], [zHome, 5 / tau]]) {
+        breaks.push(centre);
+        for (let d = first, w = first; d < 100; w *= 2, d += w) breaks.push(centre - d, centre + d);
+      }
+      breaks.sort((x, y) => x - y);
+      for (const side of [-1, 1]) {
+        const ends = breaks.filter((x) => side * (x - z0) > 0);
+        if (side < 0) ends.reverse();
+        last = 1;
+        for (let i = 0, from = z0; i < ends.length && last > 1e-18; i++) {
+          const parts = Math.ceil(Math.abs(ends[i] - from) / 5), half = Math.abs(ends[i] - from) / parts / 2;
+          for (let part = 0; part < parts && last > 1e-18; part++) {
+            const middle = from + side * half * (2 * part + 1);
+            for (let q = 0; q < GL20_X.length; q++) node(middle + side * half * GL20_X[q], half * GL20_W[q]);
+          }
+          from = ends[i];
+        }
+      }
+    }
+    total.ll += peak + Math.log(S) - LOG_SQRT_2PI;
+    if (width * width < 0.5) {
+      u1 /= S;
+      u2 /= S;
+      u3 /= S;
+      u4 /= S;
+      const mean2 = z0 + u1, v = u2 - u1 * u1, c = u3 - u1 * u2, square = mean2 * mean2 + v, tt = tau * tau;
+      total.m += mean2 / tau;
+      total.t += (square - 1) / tau;
+      total.mm += (v - 1) / tt;
+      total.mt += (2 * z0 * v + c - 2 * mean2) / tt;
+      total.tt += (4 * z0 * z0 * v + 4 * z0 * c + u4 - u2 * u2 - 3 * square + 1) / tt;
+      return;
+    }
+    l1 /= S;
+    z1 /= S;
+    total.m += l1;
+    total.t += z1;
+    total.mm += (l2 + l11) / S - l1 * l1;
+    total.mt += (z2 + z11) / S - l1 * z1;
+    total.tt += (zz2 + zz11) / S - z1 * z1;
+  }
+  function evaluate(fits, mu, tau) {
+    const r = { mu, tau, ll: 0, m: 0, t: 0, mm: 0, mt: 0, tt: 0 };
+    for (const f of fits) addStudy(f, mu, tau, r);
+    r.slope = tau > 0 ? r.t / (2 * tau) : r.tt / 2;
+    if (tau === 0 && Math.abs(r.slope) < NOISE * -r.mm) r.slope = 0;
+    return r;
+  }
+  function bestMu(fits, tau, start, tol = 1e-9) {
+    let mu = start, lo = -Infinity, hi = Infinity, r;
+    for (let i = 0; i < MAX_ITER; i++) {
+      r = evaluate(fits, mu, tau);
+      if (r.m > 0) lo = mu;
+      else hi = mu;
+      const most = 2 + 2 * tau, step = Math.max(-most, Math.min(most, -r.m / r.mm));
+      if (Math.abs(step) < tol / Math.sqrt(-r.mm)) break;
+      mu = mu + step > lo && mu + step < hi ? mu + step : (lo + hi) / 2;
+    }
+    r.curve = r.tt - r.mt * r.mt / r.mm;
+    return r;
+  }
+  function solve(f, a, b) {
+    let x = (a + b) / 2, r;
+    for (let i = 0; i < MAX_ITER; i++) {
+      const [value, derivative, result] = f(x);
+      r = result;
+      if (value > 0) a = x;
+      else b = x;
+      const next2 = x - value / derivative, small = 1e-9 * Math.max(Math.abs(x), 1e-6);
+      if (Math.abs(next2 - x) <= small || Math.abs(b - a) <= small) break;
+      x = next2 > Math.min(a, b) && next2 < Math.max(a, b) ? next2 : (a + b) / 2;
+    }
+    return r;
+  }
+  function overTau(at, grid, bound = () => Infinity) {
+    const zero = at(0, null, true), points = [zero];
+    let best = zero.slope > 0 ? null : zero, before = zero;
+    for (const tau of grid) {
+      const p = at(tau, before, false);
+      if (before.slope > 0 && p.slope <= 0) {
+        const top = solve((t) => {
+          const r = at(t, before, true);
+          return [r.slope, (r.curve - r.t / t) / (2 * t), r];
+        }, before.tau, tau);
+        points.push(top);
+        if (!best || top.ll > best.ll + NOISE) best = top;
+      }
+      points.push(p);
+      before = p;
+      if (best && bound(tau) < best.ll - 20) break;
+    }
+    const rising = before.slope > 0 && !(best && before.ll <= best.ll + NOISE);
+    return { best: rising ? before : best, edge: rising && before.tau === TAU_MAX, points };
+  }
+  function area(study, se2) {
+    if (study.end) return Infinity;
+    let total = 0;
+    for (const side of [-1, 1])
+      for (let from = 0, width = se2, largest = 1; largest > 1e-18; from += width, width *= 1.5) {
+        largest = 0;
+        for (let q = 0; q < GL20_X.length; q++) {
+          study.at(study.home + side * (from + width * (1 + GL20_X[q]) / 2), out);
+          const f = Math.exp(out[0]);
+          total += f * GL20_W[q] * width / 2;
+          largest = Math.max(largest, f);
+        }
+      }
+    return total / Math.sqrt(2 * Math.PI);
+  }
+  function select(studies, type) {
+    const model = MODELS[type], none = { used: [], kLeftOut: 0 };
+    if (!model) return { error: `A GLMM is only available for OR, IRR, PLO and IR (got "${type}").`, ...none };
+    const valid = validStudies(studies);
+    if (valid.some((s) => model.counts.some((c) => !Number.isFinite(s[c])))) return { error: `A GLMM requires the raw counts (${model.counts.join(", ")}).`, ...none };
+    if (valid.some((s) => model.counts.some((c) => !Number.isInteger(s[c])))) return { error: `A GLMM requires whole numbers of events and people (${model.counts.join(", ")}).`, ...none };
+    const ids = new Map(valid.map((s) => [s, studyId(s)]));
+    const used = valid.filter((s) => likelihood(s, type)).sort((a, b) => ids.get(a) - ids.get(b));
+    return { used, kLeftOut: valid.length - used.length, key: `${type}::${used.map((s) => ids.get(s))}` };
+  }
+  function fit({ error, used, key }, type) {
+    if (error) return { error };
+    if (used.length < 2) return { error: "A GLMM requires at least 2 studies with information about the effect." };
+    return memo(used[0], key, () => maximise(used, type));
+  }
+  function maximise(used, type) {
+    const fits = used.map((s) => likelihood(s, type)), k = fits.length;
+    if (fits[0].end && fits.every((f) => f.end === fits[0].end)) return { error: `The estimate is infinite (${MODELS[type].infinite}).` };
+    const own = [0, 0, 0], ses = fits.map((f) => {
+      f.at(f.home, own);
+      return 1 / Math.sqrt(-own[2]);
+    });
+    const grid = [];
+    for (let tau = Math.max(1e-5, Math.min(0.05, 0.3 * Math.min(...ses))); tau < TAU_MAX; tau *= 1.5) grid.push(tau);
+    grid.push(TAU_MAX);
+    const start = sum(fits.map((f, i) => f.home / ses[i] ** 2)) / sum(ses.map((s) => 1 / s ** 2));
+    const areas = fits.map((f, i) => area(f, ses[i]));
+    const search = overTau(
+      (tau, near, exact) => bestMu(fits, tau, near ? near.mu - near.mt / near.mm * (tau - near.tau) : start, exact ? 1e-9 : 1e-4),
+      grid,
+      (tau) => sum(areas.map((a) => Math.log(Math.min(1, a / tau))))
+    );
+    if (!search.best || ![search.best.mu, search.best.ll, search.best.mm].every(Number.isFinite)) return { error: "The likelihood could not be maximised: the numbers are too extreme." };
+    const high = fits.filter((f) => f.end > 0).length, low = k - high;
+    const farthest = (side) => fits.some((f) => !f.end) ? -Infinity : side * (high - low) > 0 ? xlogx(high, k) + xlogx(low, k) : k * Math.log(0.5);
+    if (Math.max(farthest(-1), farthest(1)) > search.best.ll + NOISE) Object.assign(search, { best: search.points[search.points.length - 1], edge: true });
+    return { fits, farthest, ...search, zero: search.points[0] };
+  }
+  function profileTau22(f, cut) {
+    const points = f.points.slice().sort((a, b) => a.tau - b.tau);
+    const cross = (inside, outside) => solve((t) => {
+      const r = bestMu(f.fits, t, inside.mu);
+      return [r.ll - cut, r.t, r];
+    }, inside.tau, outside.tau).tau ** 2;
+    const first = points.findIndex((p) => p.ll >= cut), last = points.findLastIndex((p) => p.ll >= cut);
+    return [first === 0 ? 0 : cross(points[first], points[first - 1]), last === points.length - 1 || Math.max(f.farthest(-1), f.farthest(1)) >= cut ? Infinity : cross(points[last], points[last + 1])];
+  }
+  function profileMu(f, se2, cut, side) {
+    if (f.farthest(side) >= cut) return side * Infinity;
+    const points = f.points.slice().sort((a, b) => a.tau - b.tau);
+    const from = points[Math.max(0, points.findIndex((p) => p.ll >= cut) - 1)].tau, to = (points[points.findLastIndex((p) => p.ll >= cut) + 1] ?? points[points.length - 1]).tau;
+    const grid = points.map((p) => p.tau).filter((tau) => tau > 0 && tau >= from && tau <= to);
+    const at = (mu) => overTau((tau) => {
+      const r = evaluate(f.fits, mu, tau);
+      r.curve = r.tt;
+      return r;
+    }, grid);
+    let inside = side * Math.max(...f.points.filter((p) => p.ll >= cut).map((p) => side * p.mu));
+    for (let step = 2 * se2; ; step *= 2) {
+      const outside = inside + side * step, p = at(outside);
+      if (p.best.ll < cut) {
+        const limit = solve((mu) => {
+          const r = at(mu);
+          return [r.best.ll - cut, r.best.m, r];
+        }, inside, outside);
+        return limit.edge ? side * Infinity : limit.best.mu;
+      }
+      if (p.edge) return side * Infinity;
+      inside = outside;
+    }
+  }
+  function glmm(studies, type, ciMethod = "normal", alpha = 0.05) {
+    const level = `${ciMethod}::${+alpha.toFixed(12)}`;
+    return memo(studies, `${type}::${level}`, () => {
+      const chosen = select(studies, type), f = fit(chosen, type), n = { k: chosen.used.length, kLeftOut: chosen.kLeftOut };
+      const error = f.error ?? (["normal", "t", "PL"].includes(ciMethod) ? null : `This confidence interval method is not available with a GLMM (got "${ciMethod}").`);
+      if (error) return noEstimate(error, type, n);
+      return { ...memo(chosen.used[0], `${chosen.key}::${level}`, () => pool(f, chosen.used, type, ciMethod, alpha)), ...n };
+    });
+  }
+  function pool(f, used, type, ciMethod, alpha) {
+    const { best, zero } = f, df = used.length - 1, RE = best.mu, tau2 = best.tau ** 2;
+    const variance = best.tau === 0 ? -1 / best.mm : -best.tt / (best.mm * best.tt - best.mt * best.mt);
+    const seRE = best.curve < 0 || best.tau === 0 ? Math.sqrt(variance) : NaN;
+    const stat = RE / seRE, isT = ciMethod === "t";
+    const crit = isT ? tCritical(df, alpha) : normalQuantile(1 - alpha / 2);
+    const pval = isT ? 2 * tCDF(-Math.abs(stat), df) : 2 * (1 - normalCDF(Math.abs(stat)));
+    const cut = best.ll - chiSquareQuantile(1 - alpha, 1) / 2;
+    const [ciLow, ciHigh] = ciMethod === "PL" ? seRE > 0 ? [-1, 1].map((side) => profileMu(f, seRE, cut, side)) : [NaN, NaN] : [RE - crit * seRE, RE + crit * seRE];
+    const predCrit = used.length < 3 ? NaN : ciMethod === "normal" ? crit : tCritical(df, alpha);
+    const predHalf = predCrit * Math.sqrt(seRE * seRE + tau2);
+    const w = used.map((s) => 1 / Math.max(s.vi, MIN_VAR)), W2 = sum(w), c = W2 - sum(w.map((x) => x * x)) / W2;
+    const typical = c > 0 ? df / c : df / W2;
+    const toI2 = (t) => t === Infinity ? 100 : 100 * t / (t + typical), toH2 = (t) => t / typical + 1;
+    const tauCI = profileTau22(f, cut);
+    return {
+      FE: zero.mu,
+      seFE: 1 / Math.sqrt(-zero.mm),
+      RE,
+      seRE,
+      tau2,
+      tau2Boundary: tau2 === 0,
+      convergence: { converged: !f.edge && seRE > 0, iters: NaN, maxIters: NaN, reason: f.edge ? "tau_range" : seRE > 0 ? null : "no_se", source: "GLMM" },
+      Q: Math.max(0, -2 * zero.ll),
+      df,
+      I2: toI2(tau2),
+      tauCI,
+      I2CI: tauCI.map(toI2),
+      H2CI: tauCI.map(toH2),
+      predLow: RE - predHalf,
+      predHigh: RE + predHalf,
+      ciLow,
+      ciHigh,
+      crit,
+      stat,
+      pval,
+      dist: isT ? "t" : "z",
+      isGLMM: true,
+      type
+    };
+  }
+  function glmmSubset(studies, type, ciMethod = "normal", alpha = 0.05) {
+    const m = glmm(studies, type, ciMethod, alpha), n = { k: m.k, kLeftOut: m.kLeftOut };
+    if (m.k === 1) return { ...meta(select(studies, type).used, "ML", ciMethod, alpha), isGLMM: true, type, ...n };
+    return m.error || m.convergence.converged ? m : noEstimate("The model did not converge.", type, n);
+  }
+  function glmmResult(studies, type, ciMethod = "normal", alpha = 0.05) {
+    const m = glmm(studies, type, ciMethod, alpha);
+    if (m.error || m.convergence.converged) return m;
+    return { ...noEstimate(null, type, { k: m.k, kLeftOut: m.kLeftOut }), df: m.df, convergence: m.convergence };
+  }
+  function glmmLogLik(studies, type, mu, tau2) {
+    const f = fit(select(studies, type), type);
+    return f.error ? NaN : evaluate(f.fits, mu, Math.sqrt(tau2)).ll;
+  }
+  var TAU_MAX, MAX_ITER, LOG_SQRT_2PI, NOISE, xlogx, stirling, FACTORIAL, logFactorial, change, MODELS, _cache, _ids, studyId, likelihood, out, noEstimate;
+  var init_glmm = __esm({
+    "js/stats/glmm.js"() {
+      init_utils();
+      init_constants();
+      init_quadrature();
+      init_analysis();
+      TAU_MAX = 100;
+      MAX_ITER = 100;
+      LOG_SQRT_2PI = 0.5 * Math.log(2 * Math.PI);
+      NOISE = 1e-9;
+      xlogx = (x, n) => x > 0 ? x * Math.log(x / n) : 0;
+      stirling = (x) => (1 / 12 - (1 / 360 - (1 / 1260 - 1 / (1680 * x * x)) / (x * x)) / (x * x)) / x;
+      FACTORIAL = [0];
+      for (let x = 1; x < 16; x++) FACTORIAL.push(FACTORIAL[x - 1] + Math.log(x));
+      logFactorial = (x) => x < 16 ? FACTORIAL[x] : (x + 0.5) * Math.log(x) - x + LOG_SQRT_2PI + stirling(x);
+      change = (x, s) => x >= 16 && x + s >= 16 ? (x + s + 0.5) * Math.log1p(s / x) + stirling(x + s) - stirling(x) : logFactorial(x + s) - logFactorial(x) - (x > 0 ? s * Math.log(x) : 0) + s;
+      MODELS = {
+        OR: { counts: ["a", "b", "c", "d"], study: (s) => hypergeometric(s.a, s.a + s.b, s.c, s.c + s.d), infinite: "for example, no events in one of the groups in any study" },
+        IRR: { counts: ["x1", "x2"], study: (s) => binomial(s.x1, s.x1 + s.x2, Math.log(s.t1 / s.t2)), infinite: "no events in one of the groups in any study" },
+        PLO: { counts: ["x", "n"], study: (s) => binomial(s.x, s.n, 0), infinite: "no events in any study, or only events" },
+        IR: { counts: ["x"], study: (s) => poisson(s.x, s.t), infinite: "no events in any study" }
+      };
+      _cache = /* @__PURE__ */ new WeakMap();
+      _ids = 0;
+      studyId = (s) => memo(s, "id", () => ++_ids);
+      likelihood = (s, type) => memo(s, type, () => MODELS[type].study(s));
+      out = new Float64Array(3);
+      noEstimate = (error, type, n) => ({
+        error,
+        FE: NaN,
+        seFE: NaN,
+        RE: NaN,
+        seRE: NaN,
+        tau2: NaN,
+        tau2Boundary: false,
+        convergence: null,
+        Q: NaN,
+        df: NaN,
+        I2: NaN,
+        tauCI: [NaN, NaN],
+        I2CI: [NaN, NaN],
+        H2CI: [NaN, NaN],
+        predLow: NaN,
+        predHigh: NaN,
+        ciLow: NaN,
+        ciHigh: NaN,
+        crit: NaN,
+        stat: NaN,
+        pval: NaN,
+        dist: null,
+        isGLMM: true,
+        type,
+        ...n
+      });
     }
   });
 
@@ -6806,12 +7332,13 @@ var App = (() => {
       };
     });
   }
-  function cumulativeMeta(studies, method = "DL", ciMethod = "normal", alpha = 0.05) {
+  function cumulativeMeta(studies, method = "DL", ciMethod = "normal", alpha = 0.05, type = null) {
     return studies.map((s, idx) => {
       const prefix = studies.slice(0, idx + 1);
-      const m = meta(prefix, method, ciMethod, alpha);
+      const isGLMM = method === "GLMM";
+      const m = isGLMM ? glmmSubset(prefix, type, ciMethod, alpha) : meta(prefix, method, ciMethod, alpha);
       return {
-        k: idx + 1,
+        k: isGLMM ? m.k : idx + 1,
         addedLabel: s.label ?? `Study ${idx + 1}`,
         RE: m.RE,
         seRE: m.seRE,
@@ -6824,6 +7351,7 @@ var App = (() => {
   }
   function leaveOneOut(studies, method = "DL", ciMethod = "normal", precomputedFull = null, opts = {}) {
     const alpha = opts.alpha ?? 0.05;
+    if (method === "GLMM") return leaveOneOutGLMM(studies, opts.type ?? precomputedFull?.type, ciMethod, alpha);
     const full = precomputedFull ?? meta(studies, method, ciMethod, alpha);
     if (studies.length < 3) return { full, rows: [] };
     const n = studies.length;
@@ -6882,6 +7410,23 @@ var App = (() => {
     });
     return { full, rows };
   }
+  function leaveOneOutGLMM(studies, type, ciMethod, alpha) {
+    const full = glmmSubset(studies, type, ciMethod, alpha);
+    if (full.k < 3) return { full, rows: [] };
+    return { full, rows: studies.map((omitted, i) => {
+      const m = glmmSubset(studies.filter((_, j) => j !== i), type, ciMethod, alpha);
+      return {
+        label: omitted.label ?? `Study ${i + 1}`,
+        estimate: m.RE,
+        lb: m.ciLow,
+        ub: m.ciHigh,
+        tau2: m.tau2,
+        i2: m.I2,
+        pval: m.pval,
+        significant: (isNaN(m.pval) ? full.pval : m.pval) < 0.05
+      };
+    }) };
+  }
   function estimatorComparison(studies, ciMethod = "normal", alpha = 0.05) {
     const methods = ["REML", "DL", "PM", "ML", "EB", "HE", "HS", "SJ", "GENQ", "DLIT", "PMM", "GENQM", "SQGENQ", "HSk", "EBLUP"];
     return methods.map((method) => {
@@ -6925,7 +7470,7 @@ var App = (() => {
     const { RE: mu, tau2 } = m;
     const crit = m.dist === "t" ? tCritical(m.df, alpha) : normalQuantile(1 - alpha / 2);
     const varMu = m.seRE ** 2;
-    const out = valid.map((s) => {
+    const out2 = valid.map((s) => {
       const lambda = tau2 / (tau2 + s.vi);
       const blup = mu + lambda * (s.yi - mu);
       const varBlup = lambda * s.vi + (s.vi / (tau2 + s.vi)) ** 2 * varMu;
@@ -6947,7 +7492,7 @@ var App = (() => {
         group: s.group ?? null
       };
     });
-    return { studies: out, mu, tau2, k, alpha };
+    return { studies: out2, mu, tau2, k, alpha };
   }
   var init_influence = __esm({
     "js/stats/influence.js"() {
@@ -7112,6 +7657,30 @@ var App = (() => {
     const _cacheKey = `${method}::${ciMethod}::${alpha}`;
     let _byMethod = _metaCache.get(studies);
     if (_byMethod?.has(_cacheKey)) return _byMethod.get(_cacheKey);
+    if (method === "GLMM") return {
+      error: "meta() pools by inverse variance: use glmm() for a GLMM.",
+      FE: NaN,
+      seFE: NaN,
+      RE: NaN,
+      seRE: NaN,
+      tau2: NaN,
+      tau2Boundary: false,
+      convergence: null,
+      Q: NaN,
+      df: NaN,
+      I2: NaN,
+      tauCI: [NaN, NaN],
+      I2CI: [NaN, NaN],
+      H2CI: [NaN, NaN],
+      predLow: NaN,
+      predHigh: NaN,
+      ciLow: NaN,
+      ciHigh: NaN,
+      crit: NaN,
+      stat: NaN,
+      pval: NaN,
+      dist: null
+    };
     const valid = validStudies(studies);
     const studies0 = studies;
     if (valid.length < studies.length) studies = valid;
@@ -7225,6 +7794,7 @@ var App = (() => {
       init_bayes();
       init_multivariate();
       init_binary();
+      init_glmm();
       init_pubbias();
       init_influence();
       init_regression();
@@ -7277,6 +7847,12 @@ var App = (() => {
   }
   function fmtCI_APA(lo, hi, d = 3) {
     return `[${fmt(lo, d)}, ${fmt(hi, d)}]`;
+  }
+  function fmtLimit(v, d = 3) {
+    return v === Infinity ? "\u221E" : v === -Infinity ? "\u2212\u221E" : fmt(v, d);
+  }
+  function fmtInterval(lo, hi, d = 3) {
+    return `[${fmtLimit(lo, d)}, ${fmtLimit(hi, d)}]`;
   }
   var init_format = __esm({
     "js/core/format.js"() {
@@ -7639,6 +8215,933 @@ var App = (() => {
     }
   });
 
+  // js/io/sections.js
+  function cellRich(s) {
+    const str = s == null ? "" : String(s);
+    const runs = [];
+    for (const part of str.split(/(<em>[^<]*<\/em>|<sub>[^<]*<\/sub>)/)) {
+      if (part.startsWith("<em>")) runs.push({ text: part.slice(4, -5), italic: true });
+      else if (part.startsWith("<sub>")) runs.push({ text: part.slice(5, -6), sub: true });
+      else if (part) runs.push({ text: part });
+    }
+    return runs.length ? runs : [{ text: str }];
+  }
+  function convergenceBadge(convergence) {
+    if (!convergence || convergence.converged !== false) return null;
+    if (convergence.reason === "singular_hessian")
+      return { severity: "warn", text: "The scale coefficients cannot be estimated reliably, usually because \u03C4\xB2 is estimated as 0 for some or all studies. Their SEs are not available, and other values of \u03B3 fit equally well." };
+    if (GLMM_PROBLEM[convergence.reason])
+      return { severity: "warn", text: `The generalized linear mixed model did not converge: ${GLMM_PROBLEM[convergence.reason]} There is no pooled result.` };
+    const src = convergence.source ?? "optimizer";
+    const itersNote = isFinite(convergence.iters) && isFinite(convergence.maxIters) ? ` (${convergence.iters}/${convergence.maxIters} iters)` : "";
+    return { severity: "warn", text: `Optimizer did not converge${itersNote} [${src}]` };
+  }
+  function clusterProblem(m, studies) {
+    if (!anyCluster(studies)) return null;
+    if (m.isMH || m.isPeto) return { severity: "info", text: "Cluster-robust SE is not available for M-H/Peto methods." };
+    if (m.isGLMM) return { severity: "info", text: "The pooled result does not use the clusters: a GLMM has no cluster-robust SE." };
+    return m.robustError ? { severity: "warn", text: `Cluster-robust SE: ${m.robustError}` } : null;
+  }
+  function summaryData(args) {
+    const {
+      m,
+      profile,
+      method,
+      ciMethod,
+      useTF,
+      tf,
+      mAdjusted,
+      studies,
+      cles = null,
+      ciLevel = "95"
+    } = args;
+    const widthCiLabel = ciLevel + "% CI";
+    const isMHorPeto = m.isMH || m.isPeto;
+    const FE_disp = profile.transform(m.FE);
+    const RE_disp = isMHorPeto ? null : profile.transform(m.RE);
+    const ci = { lb: profile.transform(m.ciLow), ub: profile.transform(m.ciHigh) };
+    const pred = { lb: profile.transform(m.predLow), ub: profile.transform(m.predHigh) };
+    const RE_adj = !isMHorPeto && useTF && mAdjusted ? profile.transform(mAdjusted.RE) : null;
+    const feAlpha = { "90": 0.1, "95": 0.05, "99": 0.01 }[ciLevel] ?? 0.05;
+    const feZ = normalQuantile(1 - feAlpha / 2);
+    const feCi = { lb: profile.transform(m.FE - feZ * m.seFE), ub: profile.transform(m.FE + feZ * m.seFE) };
+    const upper = (v) => isFinite(v) || m.isGLMM ? fmtLimit(v) : "\u221E";
+    const tauCI1 = fmt(m.tauCI?.[0]);
+    const tauCI2 = upper(m.tauCI?.[1]);
+    const H2hi = upper(m.H2CI?.[1]);
+    const methodLabel = poolingLabel(m, method);
+    const ciLabel = ciMethod === "KH" ? "Knapp-Hartung" : ciMethod === "t" ? "t-distribution" : ciMethod === "PL" ? "Profile Likelihood" : "Normal (z)";
+    const settings = `Effect type: ${profile.label}  \xB7  Pooling: ${methodLabel}  \xB7  CI method: ${ciLabel}  \xB7  k\u202F=\u202F${pooledK(m, studies)}${m.kLeftOut > 0 ? ` (${m.kLeftOut} left out)` : ""}${tf.length > 0 ? ` + ${tf.length} imputed (trim\u202F&\u202Ffill)` : ""}`;
+    const rows = [
+      [profile.label + " \u2014 Fixed Effects (FE)", `${fmt(FE_disp)}, SE = ${fmt(m.seFE)}, ${widthCiLabel} ${fmtCI_APA(feCi.lb, feCi.ub)}`],
+      ...!isMHorPeto ? [[profile.label + " \u2014 Random Effects (RE)", `${fmt(RE_disp)}, SE = ${fmt(m.seRE)}, ${widthCiLabel} ${fmtInterval(ci.lb, ci.ub)}`]] : [],
+      ...isMHorPeto ? [[widthCiLabel, `${fmtCI_APA(ci.lb, ci.ub)}  \xB7  SE = ${fmt(m.seFE)}`]] : [],
+      ...cles ? [["CLES (RE)", `${fmt(cles.estimate)} [${fmt(cles.ci[0])}, ${fmt(cles.ci[1])}]`]] : [],
+      ...RE_adj !== null ? [[
+        "RE (trim-and-fill adjusted)",
+        `${fmt(RE_adj)}, SE = ${fmt(mAdjusted.seRE)}, ${widthCiLabel} ${fmtCI_APA(profile.transform(mAdjusted.ciLow), profile.transform(mAdjusted.ciHigh))}  \xB7  \u03C4\xB2 = ${fmt(mAdjusted.tau2)}` + (anyCluster(studies) ? "  \xB7  not cluster-robust" : "")
+      ]] : [],
+      ...!isMHorPeto ? [[`${ciLevel}% Prediction interval (PI)`, fmtCI_APA(pred.lb, pred.ub)]] : [],
+      ...!isMHorPeto ? [["\u03C4\xB2", `${m.tau2Boundary ? "0 (boundary)" : fmt(m.tau2)}, ${widthCiLabel} [${tauCI1}, ${tauCI2}]`]] : [],
+      ["<em>I</em>\xB2", `${fmt(m.I2)}%, ${widthCiLabel} [${fmt(m.I2CI?.[0])}%, ${fmt(m.I2CI?.[1])}%]`],
+      ...!isMHorPeto ? [["H\xB2-CI", `[${fmt(m.H2CI?.[0])}, ${H2hi}]`]] : [],
+      [`<em>Q</em> (<em>df</em>\u202F=\u202F${m.df})`, fmt(m.Q)],
+      ...m.dist ? [[`${m.dist}-statistic`, `${fmt(m.stat)}, <em>p</em> ${fmtP_APA(m.pval)}`]] : [],
+      ...m.isClustered ? [[
+        `Robust CI (C\u202F=\u202F${m.clustersUsed} clusters)`,
+        `${fmtCI_APA(profile.transform(m.robustCiLow), profile.transform(m.robustCiHigh))}  \xB7  SE\u202F=\u202F${fmt(m.robustSE)}  \xB7  <em>t</em>(${m.robustDf})\u202F=\u202F${fmt(m.robustStat)}, <em>p</em> ${fmtP_APA(m.robustPval)}`
+      ]] : []
+    ];
+    const note = isMHorPeto ? `Fixed-effect pooling (${methodLabel}) \u2014 RE estimate, \u03C4\xB2, and prediction interval not applicable. FE = fixed effects; CI = confidence interval.` : `FE = fixed effects${m.isGLMM ? " (the same model with \u03C4\xB2 = 0)" : ""}; RE = random effects; CI = confidence interval; PI = prediction interval.${cles ? " CLES = common language effect size = \u03A6(g/\u221A2); probability that a randomly drawn score from group 1 exceeds group 2 (McGraw & Wong, 1992)." : ""}${m.isClustered ? " Robust CI uses cluster-robust (sandwich) standard errors." : ""}${m.isGLMM ? sentence(GLMM_NOTE) + (rows.some(([, v]) => v.includes("\u221E")) ? " \u221E = no limit on that side." : "") + sentence(leftOutNote(m)) : ""}`;
+    return {
+      settings,
+      rows: noResult(m) ? rows.map(([label]) => [label, "\u2014"]) : rows,
+      subtitle: `Summary of Meta-Analysis Results (${profile.label})`,
+      headers: ["Statistic", "Value"],
+      note,
+      reRowIdx: !isMHorPeto ? 1 : -1,
+      convergence: convergenceBadge(m.convergence),
+      cluster: clusterProblem(m, studies),
+      missingR: args.missingCorrelation ? { severity: "warn", text: MISSING_R_NOTE } : null
+    };
+  }
+  function pubBiasData(args) {
+    const {
+      egger,
+      begg,
+      fatpet,
+      petpeese,
+      fsn,
+      tes,
+      waap,
+      harbord,
+      peters,
+      deeks,
+      ruecker,
+      rueckerTau2,
+      hc,
+      profile,
+      fsnTrivial = 0.1,
+      fsnDirection = "auto",
+      ciLevel = "95"
+    } = args;
+    const na = (v) => isFinite(v) ? fmt(v) : "\u2014";
+    const naP = (v) => isFinite(v) ? fmtP_APA(v) : "NA";
+    const alpha = 1 - ciLevel / 100;
+    const withCI = (est, se2, df, back = (x) => x) => {
+      if (!isFinite(est)) return "\u2014";
+      if (!isFinite(se2) || !(df > 0)) return fmt(back(est));
+      const half = tCritical(df, alpha) * se2;
+      return `${fmt(back(est))}, SE = ${fmt(se2)}, ${ciLevel}% CI ${fmtCI_APA(back(est - half), back(est + half))}`;
+    };
+    const effect = (r) => withCI(r?.intercept, r?.interceptSE, r?.df, profile.transform);
+    const robust = (name, r, se2, p) => r?.clustersUsed ? [[`${name}, cluster-robust (C = ${r.clustersUsed})`, `SE = ${fmt(r[se2])}`, naP(r[p])]] : [];
+    const rows = [
+      ["Egger\u2019s test (intercept)", withCI(egger?.intercept, egger?.se, egger?.df), naP(egger?.p)],
+      ...robust("Egger\u2019s test", egger, "robustInterceptSE", "robustInterceptP"),
+      ["Begg\u2019s test (rank correlation \u03C4)", na(begg?.tau), naP(begg?.p)],
+      ["FAT \u2014 \u03B2\u2081 (bias)", isFinite(fatpet?.slope) ? `${fmt(fatpet.slope)}, SE = ${fmt(fatpet.slopeSE)}` : "\u2014", naP(fatpet?.slopeP)],
+      ...robust("FAT", fatpet, "robustSlopeSE", "robustSlopeP"),
+      ["PET \u2014 effect at SE \u2192 0", effect(fatpet), naP(fatpet?.interceptP)],
+      ...robust("PET", fatpet, "robustInterceptSE", "robustInterceptP"),
+      isFinite(petpeese?.peese?.intercept) ? [
+        `PEESE \u2014 effect at v\u1D62 \u2192 0${petpeese.usePeese ? " \u2713" : ""}`,
+        effect(petpeese.peese),
+        naP(petpeese.peese.interceptP)
+      ] : ["PEESE", "\u2014", "NA"],
+      ...[
+        ["Harbord", "intercept", harbord],
+        ["Peters", "slope", peters],
+        ["Deeks", "slope", deeks],
+        ["R\xFCcker, AS-Egger", "intercept", ruecker],
+        ["R\xFCcker with \u03C4\xB2, AS-Thompson", "slope", rueckerTau2]
+      ].map(([name, coef, r]) => [`${name} (${coef})`, na(r?.[coef]), naP(r?.[coef + "P"])]),
+      tes && isFinite(tes.p) ? ["TES (exact test)", `O = ${tes.O}, E = ${fmt(tes.E)}`, naP(tes.p)] : ["TES (test of excess significance)", "\u2014", "NA"],
+      waap && isFinite(waap.estimate) ? [
+        `WAAP-WLS (k_adequate\u202F=\u202F${waap.kAdequate} of ${waap.k}${waap.fallback ? "; fewer than 2, so all studies used" : ""})`,
+        `${fmt(profile.transform(waap.estimate))}, SE = ${fmt(waap.se)}, ${ciLevel}% CI [${fmt(profile.transform(waap.ci[0]))}, ${fmt(profile.transform(waap.ci[1]))}]`,
+        naP(waap.p)
+      ] : ["WAAP-WLS", "\u2014", "NA"],
+      hc && !hc.error ? [
+        "Henmi-Copas CI",
+        `${fmt(profile.transform(hc.beta))}, SE = ${fmt(hc.se)}, ${ciLevel}% CI [${fmt(profile.transform(hc.ci[0]))}, ${fmt(profile.transform(hc.ci[1]))}]`,
+        "\u2014"
+      ] : ["Henmi-Copas CI", "\u2014", "NA (k < 3)"],
+      hc && !hc.error && isFinite(hc.tau2) ? ["Henmi-Copas \u03C4\xB2 (DL, bias-robust)", fmt(hc.tau2), "\u2014"] : null
+    ].filter(Boolean);
+    const fsnLine = [
+      `Fail-safe N (Rosenthal): ${isFinite(fsn?.rosenthal) ? Math.round(fsn.rosenthal) : "\u2014"}`,
+      `Fail-safe N (Orwin, trivial=${fsnTrivial}, dir=${fsnDirection}): ${isFinite(fsn?.orwin) ? Math.round(fsn.orwin) : "\u2014"}`,
+      `Trim\u202F&\u202FFill: ${trimFillText(args)}`
+    ].join("  \xB7  ");
+    const note = `FAT = funnel asymmetry test; PET = precision-effect test; PEESE = precision-effect estimate with standard error (Stanley & Doucouliagos, 2014); \u2713 = PEESE preferred (PET one-sided p < .10). Harbord, Peters, Deeks, and R\xFCcker are variants of the Egger test for 2\xD72 tables; Peters and Deeks regress on a function of sample size, so there the slope measures bias; R\xFCcker with \u03C4\xB2 allows for effects that vary between studies, and its slope corresponds to the intercept of AS-Egger; TES = test of excess significance; O and E = observed and expected number of significant studies, E from the fixed-effect estimate and \u03C4\xB2, one-sided <em>p</em>; WAAP-WLS = weighted average of adequately powered studies; statistic is bias-corrected effect estimate [${ciLevel}% CI], unrestricted WLS; Henmi-Copas = bias-robust CI centred on FE estimate (DL \u03C4\xB2). NA = fewer than 3 eligible studies or missing cell counts.` + sentence(pubBiasIvNote(args.ivMethod));
+    return { headers: ["Test", "Statistic", "<em>p</em>"], rows, note, fsnLine, trimFill: trimFillText(args) };
+  }
+  function pCurveData(pcurve) {
+    if (!pcurve || pcurve.k < 3) return null;
+    const verdictLabels = {
+      "evidential": "Evidential value",
+      "no-evidential": "No evidential value",
+      "inconclusive": "Inconclusive",
+      "insufficient": "Insufficient data"
+    };
+    const fmtZ = (z) => isFinite(z) ? z.toFixed(3) : "\u2014";
+    const fmtPv = (p) => isFinite(p) ? fmtP_APA(p) : "\u2014";
+    const rows = [
+      [
+        "Right-skew test",
+        fmtZ(pcurve.rightSkewZ),
+        fmtPv(pcurve.rightSkewP),
+        fmtZ(pcurve.rightSkewHalfZ),
+        fmtPv(pcurve.rightSkewHalfP),
+        fmtPv(pcurve.rightSkewBinomP)
+      ],
+      [
+        "Flatness test",
+        fmtZ(pcurve.flatnessZ),
+        fmtPv(pcurve.flatnessP),
+        fmtZ(pcurve.flatnessHalfZ),
+        fmtPv(pcurve.flatnessHalfP),
+        fmtPv(pcurve.flatnessBinomP)
+      ]
+    ];
+    const verdict = verdictLabels[pcurve.verdict] ?? pcurve.verdict ?? "\u2014";
+    return {
+      kLine: `${pcurve.k} significant result${pcurve.k !== 1 ? "s" : ""} (p < .05), ${pcurve.kHalf} with p < .025`,
+      headers: ["Test", "Full <em>Z</em>", "Full <em>p</em>", "Half <em>Z</em>", "Half <em>p</em>", "Binomial <em>p</em>"],
+      rows,
+      verdict,
+      note: `Right-skew test H\u2080: no effect. Flatness test H\u2080: 33% power; a negative Z means flatter than that. Full curve: p < .05; half curve: p < .025. Stouffer's method. Verdict: ${verdict}, by the rules of Simonsohn et al. (2015) and their p-curve app 4.`
+    };
+  }
+  function puniformData(args) {
+    const { puniform, m, profile, ciLevel = "95" } = args;
+    if (!puniform || puniform.k < 3 || !isFinite(puniform.estimate)) return null;
+    const widthCiLabel = ciLevel + "% CI";
+    const tr = (v) => isFinite(v) ? profile.transform(v) : NaN;
+    const noteExtra = [
+      puniform.biasDetected ? "Bias detected (p < .05)." : "",
+      puniform.significantEffect ? "Significant effect after correction (p < .05)." : ""
+    ].filter(Boolean).join(" ");
+    const rows = [
+      [
+        m.isGLMM ? "RE (GLMM, uncorrected)" : "RE (uncorrected)",
+        isFinite(m.RE) ? fmt(tr(m.RE)) : "\u2014",
+        noResult(m) ? "\u2014" : m.isGLMM ? fmtInterval(profile.transform(m.ciLow), profile.transform(m.ciHigh)) : fmtCI_APA(tr(m.ciLow), tr(m.ciHigh)),
+        "\u2014",
+        "\u2014"
+      ],
+      [
+        m.isGLMM ? "Fixed effect (inverse variance, uncorrected)" : "Fixed effect (uncorrected)",
+        fmt(tr(puniform.fe)),
+        fmtCI_APA(tr(puniform.feLow), tr(puniform.feHigh)),
+        fmt(puniform.Z_bias),
+        fmtP_APA(puniform.p_bias)
+      ],
+      [
+        "P-uniform (bias-corrected)",
+        isFinite(puniform.estimate) ? fmt(tr(puniform.estimate)) : "\u2014",
+        fmtCI_APA(tr(puniform.ciLow), tr(puniform.ciHigh)),
+        fmt(puniform.Z_sig),
+        fmtP_APA(puniform.p_sig)
+      ]
+    ];
+    const note = "Fixed-effect row: bias test (H\u2080: fixed-effect estimate = true effect). P-uniform row: significance test (H\u2080: \u03B4\u202F=\u202F0). CI = confidence interval." + (noteExtra ? " " + noteExtra : "");
+    return {
+      kLine: `${puniform.k} significant result${puniform.k !== 1 ? "s" : ""} (p < .05) used${puniform.kOpposite ? `, ${puniform.kOpposite} in the opposite direction left out` : ""}  \xB7  effect scale: ${profile.label}`,
+      headers: ["Method", "Estimate", widthCiLabel, "<em>Z</em>", "<em>p</em>"],
+      rows,
+      note
+    };
+  }
+  function selModelData(args) {
+    const { sel, profile, selLabel, ciLevel = "95" } = args;
+    if (!sel || sel.error) return null;
+    const fn = SEL_WEIGHT_FN[sel.weightFn];
+    const isMLE = !sel.fixed;
+    const fmtDisp = (v) => isFinite(v) ? fmt(profile.transform(v)) : "\u2014";
+    const fmtV = (v) => isFinite(v) ? fmt(v) : "\u2014";
+    const est = (v, se2) => fmtV(v) + (isFinite(se2) ? ` \xB1 ${fmtV(se2)}` : "");
+    const muAdj = fmtDisp(sel.mu);
+    const muUnadj = fmtDisp(sel.RE_unsel);
+    const [ciLo, ciHi] = sel.ci_mu.map(fmtDisp);
+    const headers = fn ? ["Quantity", "Value"] : ["<em>p</em>-value interval", "Selection weight \u03C9", "Studies"];
+    const rows = !fn ? sel.cuts.map((c, j) => [
+      `(${j === 0 ? "0" : sel.cuts[j - 1]}, ${c}]`,
+      isMLE && !isFinite(sel.se_omega[j]) ? `${fmtV(sel.omega[j])} (fixed)` : est(sel.omega[j], sel.se_omega[j]),
+      String(sel.nPerInterval[j])
+    ]) : sel.weightFn === "beta" ? [["Shape <em>a</em>", est(sel.a, sel.se_a)], ["Shape <em>b</em>", est(sel.b, sel.se_b)]] : [["Selection parameter \u03B4", est(sel.delta, sel.se_delta)]];
+    rows.push(
+      [`Adjusted \u03BC\u0302 [${ciLevel}% CI]`, `${muAdj} [${ciLo}, ${ciHi}]  \xB7  unadjusted: ${muUnadj}`],
+      ["Adjusted \u03C4\xB2", `${fmtV(sel.tau2)}  \xB7  unadjusted: ${fmtV(sel.tau2_unsel)}`]
+    );
+    if (isMLE && isFinite(sel.LRT)) rows.push(
+      [`LRT (H\u2080: ${fn ? fn.h0 : "no selection"})`, `\u03C7\xB2(${sel.LRTdf}) = ${fmtV(sel.LRT)}, <em>p</em> ${fmtP_APA(sel.LRTp)}`],
+      ["Log-likelihood", `selection model: ${fmtV(sel.logLikSel)}  \xB7  unadjusted: ${fmtV(sel.logLikUnsel)}`]
+    );
+    const sides = sel.sides === 2 ? "two-sided" : `one-sided, ${sel.direction === -1 ? "negative" : "positive"} effects favoured`;
+    const mode = !isMLE ? `Sensitivity analysis with fixed weights: ${selLabel}` : fn ? `Estimated ${fn.name} weight function` : "Estimated weights (MLE)";
+    const empty = isMLE && !fn ? sel.nPerInterval.map((n, j) => n === 0 ? j + 1 : 0).filter(Boolean) : [];
+    const emptyNote = empty.length === 0 ? "" : ` Interval${empty.length > 1 ? "s" : ""} ${empty.join(", ")} contain${empty.length > 1 ? "" : "s"} no studies, so the weight is fixed at 1.`;
+    return {
+      title: fn ? fn.title : "Step-Function Selection Model",
+      metaLine: `${mode}  \xB7  p-values: ${sides}  \xB7  k = ${sel.k}`,
+      headers,
+      rows,
+      note: (fn ? "" : "\u03C9 = selection weight relative to the first interval; ") + "\u03BC\u0302 = pooled estimate; CI = confidence interval" + (isMLE ? "; LRT = likelihood ratio test." + emptyNote : ". The weights are assumed, not estimated from the data, so compare how much the estimate moves under different weights. The CI holds only if the weights are correct; Vevea & Woods (2005) advise against reporting it.") + (args.ivMethod ? ` Unadjusted = inverse-variance pooling with ${args.ivMethod}, not the GLMM.` : ""),
+      emptyNote: emptyNote.trim(),
+      nCols: headers.length,
+      isMLE,
+      converged: sel.converged,
+      convergence: convergenceBadge(sel.convergence),
+      LRTp: sel.LRTp,
+      muAdj,
+      ciLo,
+      ciHi,
+      muUnadj
+    };
+  }
+  function influenceData(args) {
+    const { influence, studies } = args;
+    if (!influence || !influence.length) return null;
+    const k = studies.filter((d) => !d.filled).length;
+    const em = "\u2014";
+    const rows = influence.map((d) => [
+      d.label,
+      isFinite(d.RE_loo) ? fmt(d.RE_loo) : em,
+      isFinite(d.deltaTau2) ? fmt(d.deltaTau2) : em,
+      isFinite(d.stdResidual) ? fmt(d.stdResidual) : em,
+      isFinite(d.DFBETA) ? fmt(d.DFBETA) : em,
+      isFinite(d.DFFITS) ? fmt(d.DFFITS) : em,
+      isFinite(d.covRatio) ? d.covRatio.toFixed(3) : em,
+      isFinite(d.hat) ? d.hat.toFixed(3) : em,
+      isFinite(d.cookD) ? d.cookD.toFixed(3) : em,
+      influenceFlags(d)
+    ]);
+    const flagged = influence.map((d) => influenceFlags(d) !== "");
+    return {
+      headers: ["Study", "RE (LOO)", "\u0394\u03C4\xB2", "Std. Residual", "DFBETA", "DFFITS", "CovRatio", "Hat", "Cook\u2019s D", "Flag"],
+      rows,
+      flagged,
+      note: `LOO = leave-one-out. ${influenceThresholds(k)}${sentence(inverseVarianceNote(args))}`
+    };
+  }
+  function subgroupData(args) {
+    const { subgroup, profile, ciLevel = "95" } = args;
+    if (!subgroup || subgroup.G < 2) return null;
+    const widthCiLabel = ciLevel + "% CI";
+    const rows = Object.entries(subgroup.groups).map(([g, r]) => {
+      const single = r.k === 1, none = isNaN(r.y);
+      const y_disp = profile.transform(r.y);
+      const ci_lb = profile.transform(r.ci.lb);
+      const ci_ub = profile.transform(r.ci.ub);
+      return [
+        g,
+        String(r.k),
+        isFinite(y_disp) ? fmt(y_disp) : "\u2014",
+        single ? "\u2014" : isFinite(r.se) ? fmt(r.se) : "\u2014",
+        single || none ? "\u2014" : fmtInterval(ci_lb, ci_ub),
+        single ? "\u2014" : none ? "\u2014" : isFinite(r.tau2) ? r.tau2.toFixed(3) : "0",
+        single ? "\u2014" : none ? "\u2014" : isFinite(r.I2) ? r.I2.toFixed(1) : "0"
+      ];
+    });
+    return {
+      subtitle: `Subgroup Analysis Results (${profile.label})`,
+      headers: ["Group", "<em>k</em>", "Effect size", "SE", widthCiLabel, "\u03C4\xB2", "<em>I</em>\xB2 (%)"],
+      rows,
+      note: `CI = confidence interval. <em>Q</em><sub>total</sub>(${subgroup.k - 1}) = ${fmt(subgroup.Qtotal)}  \xB7  <em>Q</em><sub>within</sub>(${subgroup.k - subgroup.G}) = ${fmt(subgroup.Qwithin)}  \xB7  <em>Q</em><sub>between</sub>(${subgroup.df}) = ${fmt(subgroup.Qbetween)}, <em>p</em> ${fmtP_APA(subgroup.p)}.${sentence(subgroupNotes(args))}` + (!subgroup.isGLMM ? "" : " Each <em>Q</em> is a likelihood ratio test." + (isNaN(subgroup.Qbetween) ? " The groups cannot be compared, because not every model has an estimate." : "")),
+      Qbetween: subgroup.Qbetween,
+      df: subgroup.df,
+      p: subgroup.p
+    };
+  }
+  function forestNote({ m, method, forestOptions }, ciLabel, widthCiLabel) {
+    const shown = forestOptions?.pooledDisplay ?? "RE";
+    if (noResult(m))
+      return `The GLMM did not converge, so there is no pooled result. Error bars = ${widthCiLabel}. ${GLMM_STUDY_NOTE}${sentence(leftOutNote(m))}`;
+    const model = m.isMH || m.isPeto ? `Pooled by the ${m.isMH ? "Mantel-Haenszel" : "Peto"} method (fixed effect).` : [shown !== "RE" ? "FE = fixed effects." : "", shown !== "FE" ? `RE = random effects. \u03C4\xB2 estimated by ${m.isGLMM ? `ML in a GLMM (${GLMM_MODEL[m.type]} model)` : method}.` : ""].filter(Boolean).join(" ");
+    return `${model} Error bars = ${widthCiLabel} (${ciLabel}). Diamond = pooled estimate and ${widthCiLabel}.${shown !== "FE" ? sentence(arrowNote([m.ciLow, m.ciHigh])) : ""}${m.isGLMM ? sentence(GLMM_STUDY_NOTE) + sentence(leftOutNote(m)) : ""}`;
+  }
+  function studyTableData(args) {
+    const { studies, m, profile, ciLevel = "95" } = args;
+    const widthCiLabel = ciLevel + "% CI";
+    const hasWeights = !m.isGLMM;
+    const isRE = !m.isMH && !m.isPeto;
+    const showFEcol = isRE && hasWeights;
+    const weights = studyWeights(studies, m);
+    const weightsFE = studyWeights(studies, m, "FE");
+    const zCrit = normalQuantile(0.5 + ciLevel / 200);
+    const seLabel = profile.isTransformedScale ? "SE (transformed)" : "SE";
+    const fmtV = (v) => isFinite(v) ? (+v).toFixed(3) : "\u2014";
+    const fmtPct = (v) => v !== null && isFinite(v) ? v.toFixed(1) + "%" : "\u2014";
+    const pooledEf = profile.transform(isRE ? m.RE : m.FE);
+    const pooledLo = profile.transform(m.ciLow);
+    const pooledHi = profile.transform(m.ciHigh);
+    const headers = [`Study`, `Effect size (${profile.label})`, seLabel, widthCiLabel];
+    if (hasWeights) headers.push(`${showFEcol ? "RE" : m.isMH ? "MH" : "Peto"} Weight (%)`);
+    if (showFEcol) headers.push("FE Weight (%)");
+    const rows = studies.map((d, i) => {
+      const pct = d.filled ? null : weights[i];
+      const pctFE = d.filled ? null : weightsFE[i];
+      const ef = profile.transform(d.yi);
+      const lo = profile.transform(d.yi - zCrit * d.se);
+      const hi = profile.transform(d.yi + zCrit * d.se);
+      const lbl = d.label.length > 40 ? d.label.slice(0, 39) + "\u2026" : d.label;
+      const cells = [lbl, fmtV(ef), fmtV(d.se), fmtCI_APA(lo, hi)];
+      if (hasWeights) cells.push(fmtPct(pct));
+      if (showFEcol) cells.push(fmtPct(pctFE));
+      return cells;
+    });
+    const pooledRow = [`Pooled (${m.isMH ? "MH" : m.isPeto ? "Peto" : m.isGLMM ? "GLMM" : "RE"})`, fmtV(pooledEf), fmtV(isRE ? m.seRE : m.seFE), noResult(m) ? "\u2014" : fmtInterval(pooledLo, pooledHi)];
+    if (hasWeights) pooledRow.push("100%");
+    if (showFEcol) pooledRow.push("100%");
+    const weightNote = m.isGLMM ? glmmTableNote(m) : showFEcol ? "RE and FE weights shown." : `${m.isMH ? "Mantel-Haenszel" : "Peto"} weights shown.`;
+    const note = `Effect size = ${profile.label}. SE = standard error. CI = confidence interval. ${weightNote}` + (studies.some((d) => d.filled) ? " Trim-and-fill imputed rows are included." : "");
+    const filled = studies.map((d) => !!d.filled);
+    const subtitle = hasWeights ? "Study-Level Effect Sizes and Weights" : "Study-Level Effect Sizes";
+    return { subtitle, headers, rows, pooledRow, note, showFEcol, filled, seLabel };
+  }
+  function regressionData(args) {
+    const { reg, ciMethod, ciLevel = "95", adjPs = null, mccLabel = "" } = args;
+    const method = args.ivMethod ?? args.method;
+    if (!reg || reg.rankDeficient || !reg.colNames) return null;
+    const widthCiLabel = ciLevel + "% CI";
+    const ciLabel = REG_CI_LABEL[reg.test];
+    const statLabel = reg.dist === "t" ? `<em>t</em>(${reg.QEdf})` : "<em>z</em>";
+    const QMlabel = reg.QMdist === "F" ? `<em>F</em>(${reg.QMdf},\u202F${reg.QEdf})` : `\u03C7\xB2(${reg.QMdf})`;
+    const hasVif = Array.isArray(reg.vif) && reg.vif.some((v) => isFinite(v));
+    const hasRobust = reg.isClustered && Array.isArray(reg.robustSE);
+    const coefHeaders = ["Predictor", "\u03B2", "SE", statLabel, "<em>p</em>", widthCiLabel];
+    if (hasVif) coefHeaders.push("VIF");
+    if (hasRobust) coefHeaders.push("Rob. SE", "Rob. <em>t</em>", "Rob. <em>p</em>", "Rob. CI");
+    const coefRows = reg.colNames.map((name, j) => {
+      const [lo, hi] = reg.ci[j];
+      const cells = [
+        name,
+        fmt(reg.beta[j]),
+        fmt(reg.se[j]),
+        fmt(reg.zval[j]),
+        fmtP_APA(reg.pval[j]),
+        fmtCI_APA(lo, hi)
+      ];
+      if (hasVif) cells.push(j === 0 ? "\u2014" : isFinite(reg.vif?.[j]) ? fmt(reg.vif[j]) : "\u2014");
+      if (hasRobust) {
+        const rci = Array.isArray(reg.robustCi?.[j]) ? reg.robustCi[j] : [NaN, NaN];
+        cells.push(
+          fmt(reg.robustSE[j]),
+          isFinite(reg.robustZ?.[j]) ? fmt(reg.robustZ[j]) : "NA",
+          fmtP_APA(reg.robustP?.[j]),
+          fmtCI_APA(rci[0], rci[1])
+        );
+      }
+      return cells;
+    });
+    const R2str = reg.p > 1 && isFinite(reg.R2) ? ` <em>R</em>\xB2 = ${fmt(reg.R2 * 100)}%.` : "";
+    const clusterNote = hasRobust ? ` Cluster-robust SE (CR1): C = ${reg.clustersUsed} cluster${reg.clustersUsed === 1 ? "" : "s"}${reg.allSingletons ? "; all singletons (HC-robust)" : ""}.` : "";
+    const coefNote = `\u03B2 = unstandardised regression coefficient. SE = standard error. CI = confidence interval. <em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${fmtP_APA(reg.QEp)}.` + (reg.p > 1 ? ` <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> ${fmtP_APA(reg.QMp)}.` : "") + R2str + clusterNote + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres)) + sentence(inverseVarianceNote(args));
+    const metaLine = `k\u202F=\u202F${reg.k}  \xB7  ${method}  \xB7  ${ciLabel}  \xB7  \u03C4\xB2\u202F=\u202F${fmt(reg.tau2)}  \xB7  I\xB2\u202F=\u202F${fmt(reg.I2)}%`;
+    const metaExtra = (reg.p > 1 && isFinite(reg.R2) ? ` \xB7 R\xB2 = ${fmt(reg.R2 * 100)}%` : "") + (isFinite(reg.AIC) ? ` \xB7 AIC = ${fmt(reg.AIC)} \xB7 BIC = ${fmt(reg.BIC)} \xB7 LL = ${fmt(reg.LL)}` + (ciMethod === "KH" && isFinite(reg.s2) ? ` \xB7 KH s\xB2 = ${fmt(reg.s2)}` : "") : "");
+    let modTests = null;
+    if (reg.modTests && reg.modTests.length > 1) {
+      const modQlabel = reg.QMdist === "F" ? "<em>F</em>" : "\u03C7\xB2";
+      const hasLRT = reg.modTests.some((mt) => isFinite(mt.lrt));
+      const hasAdj = Array.isArray(adjPs) && adjPs.length === reg.modTests.length;
+      const modHeaders = [
+        "Moderator",
+        `${modQlabel} (Wald)`,
+        ...hasLRT ? ["LRT \u03C7\xB2"] : [],
+        "<em>df</em>",
+        "<em>p</em> (Wald)",
+        ...hasLRT ? ["<em>p</em> (LRT)"] : [],
+        ...hasAdj ? [`<em>p</em> (${mccLabel})`] : []
+      ];
+      const modRows = reg.modTests.map((mt, mi) => [
+        mt.name,
+        fmt(mt.QM),
+        ...hasLRT ? [isFinite(mt.lrt) ? fmt(mt.lrt) : "NA"] : [],
+        String(mt.QMdf),
+        fmtP_APA(mt.QMp),
+        ...hasLRT ? [isFinite(mt.lrtP) ? fmtP_APA(mt.lrtP) : "NA"] : [],
+        ...hasAdj ? [fmtP_APA(adjPs[mi])] : []
+      ]);
+      const lrtNote = hasLRT ? "LRT = Likelihood Ratio Test; uses ML estimation internally regardless of \u03C4\xB2 method." : "";
+      const adjNote = hasAdj ? ` ${mccLabel} correction applied across ${reg.modTests.length} moderator tests.` : "";
+      modTests = {
+        headers: modHeaders,
+        rows: modRows,
+        note: lrtNote + adjNote
+      };
+    }
+    return {
+      metaLine,
+      metaExtra,
+      coef: { headers: coefHeaders, rows: coefRows, note: coefNote },
+      modTests,
+      convergence: convergenceBadge(reg.convergence)
+    };
+  }
+  function locationScaleData(ls, ciLevel = "95", note = "") {
+    if (!ls || ls.rankDeficient) return null;
+    const widthCiLabel = ciLevel + "% CI";
+    const tau2min = ls.tau2_i ? Math.min(...ls.tau2_i) : NaN;
+    const tau2max = ls.tau2_i ? Math.max(...ls.tau2_i) : NaN;
+    const tau2rng = ls.q > 1 ? `\u03C4\xB2 range: [${fmt(tau2min)}, ${fmt(tau2max)}]` : `\u03C4\xB2 = ${fmt(ls.tau2_mean)}`;
+    const metaLine = `k = ${ls.k}  \xB7  ML  \xB7  ${REG_CI_LABEL[ls.test]}  \xB7  ${tau2rng}  \xB7  I\xB2 = ${fmt(ls.I2)}%  \xB7  LL = ${fmt(ls.LL)}`;
+    const statLabel = (df) => ls.dist === "t" ? `<em>t</em>(${df})` : "<em>z</em>";
+    const QMlabel = (df, df2) => ls.QMdist === "F" ? `<em>F</em>(${df}, ${df2})` : `\u03C7\xB2(${df})`;
+    const locHeaders = ["Term", "\u03B2", "SE", statLabel(ls.df_beta), "<em>p</em>", widthCiLabel];
+    const locRows = ls.locColNames.map((name, j) => {
+      const [lo, hi] = ls.ci_beta[j];
+      return [name, fmt(ls.beta[j]), fmt(ls.se_beta[j]), fmt(ls.zval_beta[j]), fmtP_APA(ls.pval_beta[j]), fmtCI_APA(lo, hi)];
+    });
+    const QMlocStr = ls.p > 1 && isFinite(ls.QM_loc) ? ` <em>Q</em>M_loc ${QMlabel(ls.QM_locDf, ls.df_beta)} = ${fmt(ls.QM_loc)}, <em>p</em> ${fmtP_APA(ls.QM_locP)}.` : "";
+    const locNote = `\u03B2 = location coefficient. <em>Q</em>E(${ls.QEdf}) = ${fmt(ls.QE)}, <em>p</em> ${fmtP_APA(ls.QEp)}.${QMlocStr}${sentence(centredNote(ls.locCentres))}${sentence(note)}`;
+    const scaleHeaders = ["Term", "\u03B3", "SE", statLabel(ls.df_gamma), "<em>p</em>", widthCiLabel, "exp(\u03B3)"];
+    const scaleRows = ls.scaleColNames.map((name, j) => {
+      const [lo, hi] = ls.ci_gamma[j];
+      return [
+        name,
+        fmt(ls.gamma[j]),
+        fmt(ls.se_gamma[j]),
+        fmt(ls.zval_gamma[j]),
+        fmtP_APA(ls.pval_gamma[j]),
+        fmtCI_APA(lo, hi),
+        j === 0 ? fmt(Math.exp(ls.gamma[j])) : ""
+      ];
+    });
+    const QMscaleStr = ls.q > 1 && isFinite(ls.QM_scale) ? ` <em>Q</em>M_scale ${QMlabel(ls.QM_scaleDf, ls.df_gamma)} = ${fmt(ls.QM_scale)}, <em>p</em> ${fmtP_APA(ls.QM_scaleP)}.` : "";
+    const LRstr = ls.q > 1 && isFinite(ls.LRchi2) ? ` LR test (scale mods): \u03C7\xB2(${ls.LRdf}) = ${fmt(ls.LRchi2)}, <em>p</em> ${fmtP_APA(ls.LRp)}.` : "";
+    const scaleNote = `\u03B3 = scale coefficient (log \u03C4\xB2\u1D62 = Z\u1D62\u03B3). exp(\u03B3\u2080) = \u03C4\xB2 when all scale predictors = 0.${QMscaleStr}${LRstr}${sentence(centredNote(ls.scaleCentres))}`;
+    let fitted = null;
+    if (ls.labels && ls.fitted) {
+      fitted = {
+        headers: ["Study", "<em>y</em>\u1D62", "<em>\u0177</em>\u1D62", "<em>e</em>\u1D62", "\u03C4\xB2\u1D62"],
+        rows: ls.labels.map((lbl, i) => [
+          lbl || String(i + 1),
+          fmt(ls.yi[i]),
+          fmt(ls.fitted[i]),
+          fmt(ls.residuals[i]),
+          fmt(ls.tau2_i[i])
+        ]),
+        note: "\u03C4\xB2\u1D62 = study-specific between-study variance from the scale model."
+      };
+    }
+    return { metaLine, locCoef: { headers: locHeaders, rows: locRows, note: locNote }, scaleCoef: { headers: scaleHeaders, rows: scaleRows, note: scaleNote }, fitted, convergence: convergenceBadge(ls.convergence) };
+  }
+  function regressionFittedData(reg) {
+    if (!reg || !reg.labels || !reg.fitted) return null;
+    const headers = ["Study", "<em>y</em>\u1D62", "<em>\u0177</em>\u1D62", "<em>e</em>\u1D62", "Std. <em>e</em>\u1D62"];
+    const rows = reg.labels.map((lbl, i) => {
+      const sr = reg.stdResiduals[i];
+      const flag = isFinite(sr) && Math.abs(sr) > Z_95;
+      return { cells: [lbl || String(i + 1), fmt(reg.yi[i]), fmt(reg.fitted[i]), fmt(reg.residuals[i]), fmt(sr)], flag };
+    });
+    const note = "Std. <em>e</em>\u1D62 = standardized residual. |Std. <em>e</em>\u1D62| > 1.96 may indicate outliers.";
+    return { headers, rows, note };
+  }
+  function permPval(dist, observed) {
+    if (!isFinite(observed)) return NaN;
+    let exceeds = 0;
+    for (let i = 0; i < dist.length; i++) {
+      if (dist[i] >= observed) exceeds++;
+    }
+    return (1 + exceeds) / (dist.length + 1);
+  }
+  function permutationData(permResult, reg) {
+    if (!permResult || !reg) return null;
+    const { QM_dist, modQM_dist, nPerm, nMods } = permResult;
+    if (!QM_dist || !nPerm) return null;
+    const omniLabel = reg.QMdist === "F" ? `<em>F</em>(${reg.QMdf}, ${reg.QEdf})` : `\u03C7\xB2(${reg.QMdf})`;
+    const omniP = permPval(QM_dist, reg.QM);
+    const mods = [];
+    if (nMods > 1 && Array.isArray(reg.modTests)) {
+      for (let mi = 0; mi < reg.modTests.length; mi++) {
+        const mt = reg.modTests[mi];
+        if (mt.QMdf === 0 || !mt.colIdxs || mt.colIdxs.length === 0) {
+          mods.push({ name: mt.name, label: "\u2014", observed: NaN, p: NaN });
+          continue;
+        }
+        const colDist = new Float64Array(nPerm);
+        for (let r = 0; r < nPerm; r++) colDist[r] = modQM_dist[r * nMods + mi];
+        const dfLabel = reg.QMdist === "F" ? `<em>F</em>(${mt.QMdf}, ${reg.QEdf})` : `\u03C7\xB2(${mt.QMdf})`;
+        mods.push({ name: mt.name, label: dfLabel, observed: mt.QM, p: permPval(colDist, mt.QM) });
+      }
+    }
+    return { nPerm, omniLabel, omniObserved: reg.QM, omniP, mods };
+  }
+  function rveData(args) {
+    const { rveResult, rveRho = 0.8, rveMode = "corr", profile, ciLevel = "95" } = args;
+    if (!rveResult || rveResult.error) return null;
+    const widthCiLabel = ciLevel + "% CI";
+    const est = profile.transform(rveResult.est);
+    const lo = profile.transform(rveResult.ci[0]);
+    const hi = profile.transform(rveResult.ci[1]);
+    const isHier = rveMode === "hier";
+    const weightRows = isHier ? [
+      ["Weighting", "HIER MoM (Hedges, Tipton & Johnson, 2010)"],
+      ["\u03C9\xB2 (between-cluster)", fmt(rveResult.omega2)],
+      ["\u03C4\xB2 (within-cluster)", fmt(rveResult.tau2)]
+    ] : [
+      ["Weighting", "CORR (user-specified \u03C1)"],
+      ["\u03C1 (assumed within-cluster correlation)", fmt(rveRho)]
+    ];
+    const rows = [
+      ["Pooled estimate", `${fmt(est)}, ${widthCiLabel} [${fmt(lo)}, ${fmt(hi)}]`],
+      ["SE", fmt(rveResult.se)],
+      [`<em>t</em>(${rveResult.df})`, fmt(rveResult.t)],
+      ["<em>p</em>", fmtP_APA(rveResult.p)],
+      ...weightRows,
+      ["m (clusters)", String(rveResult.kCluster)],
+      ["<em>k</em> (studies)", String(rveResult.k)]
+    ];
+    const note = isHier ? "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). HIER MoM: \u03C9\xB2 (between-cluster) and \u03C4\xB2 (within-cluster) estimated via method-of-moments; weights = 1/(v\u2C7C + \u03C4\xB2 + \u03C9\xB2); sandwich SE scale m/(m\u2212p)." : "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). Working correlation model: \u03C1 assumed constant within cluster.";
+    return { headers: ["Parameter", "Value"], rows, note };
+  }
+  function threeLevelData(args) {
+    const { threeLevelResult, threeLevelMethod = "REML", profile, ciLevel = "95" } = args;
+    if (!threeLevelResult || threeLevelResult.error) return null;
+    const tl = threeLevelResult;
+    const method = threeLevelMethod ?? "REML";
+    const widthCiLabel = ciLevel + "% CI";
+    const mu = profile.transform(tl.mu);
+    const lo = profile.transform(tl.ci[0]);
+    const hi = profile.transform(tl.ci[1]);
+    const rows = [
+      ["Pooled estimate", `${fmt(mu)}, ${widthCiLabel} [${fmt(lo)}, ${fmt(hi)}]`],
+      ["SE", fmt(tl.se)],
+      ["<em>z</em>", fmt(tl.z)],
+      ["<em>p</em>", fmtP_APA(tl.p)],
+      ["\u03C3\xB2_within", fmt(tl.tau2_within)],
+      ["\u03C3\xB2_between", fmt(tl.tau2_between)],
+      ["<em>I</em>\xB2_within", `${fmt(tl.I2_within)}%`],
+      ["<em>I</em>\xB2_between", `${fmt(tl.I2_between)}%`],
+      [`<em>Q</em>(${tl.df})`, fmt(tl.Q)],
+      ["Estimation", method],
+      ["m (clusters)", String(tl.kCluster)],
+      ["<em>k</em> (studies)", String(tl.k)],
+      ["Log-likelihood", fmt(tl.logLikFull ?? tl.logLik)]
+    ];
+    const note = `Three-level model: studies nested within clusters. \u03C3\xB2_within = within-cluster, \u03C3\xB2_between = between-cluster between-study heterogeneity. ${method} estimation.`;
+    return { headers: ["Parameter", "Value"], rows, note, convergence: convergenceBadge(tl.convergence) };
+  }
+  function sensFvp(v) {
+    return isFinite(v) ? v < 1e-3 ? "< .001" : v.toFixed(3).replace(/^0\./, ".") : "\u2014";
+  }
+  function sensitivityData(args) {
+    const { studies, m, method, ciMethod, profile, ciLevel = "95" } = args;
+    if (!studies || studies.length < 2) return null;
+    const alpha = 1 - ciLevel / 100;
+    const isMHorPeto = !!(m.isMH || m.isPeto);
+    const ivNote = isMHorPeto ? `Inverse-variance (DL) pooling, not ${m.isMH ? "Mantel-Haenszel" : "Peto"}. ` : "";
+    const widthCiLabel = ciLevel + "% CI";
+    const realStudies = studies.filter((d) => !d.filled);
+    const loo = leaveOneOut(realStudies, isMHorPeto ? "DL" : method, ciMethod, isMHorPeto ? null : m, { alpha });
+    const fullSig = loo.full.pval < 0.05;
+    const fullEst = profile.transform(loo.full.RE);
+    const looHeaders = ["Study omitted", "Estimate", `${widthCiLabel} (low)`, `${widthCiLabel} (high)`, "<em>I</em>\xB2 (%)", "\u03C4\xB2", "<em>p</em>", "\u0394 estimate"];
+    const looRows = loo.rows.map((row) => {
+      const est = profile.transform(row.estimate);
+      const lo = profile.transform(row.lb);
+      const hi = profile.transform(row.ub);
+      const delta = est - fullEst;
+      return [
+        row.label,
+        sensFv(est),
+        sensFv(lo),
+        sensFv(hi),
+        sensFv(row.i2),
+        sensFv(row.tau2),
+        sensFvp(row.pval),
+        (delta >= 0 ? "+" : "") + sensFv(delta)
+      ];
+    });
+    const sigChanges = loo.rows.map((row) => row.significant !== fullSig);
+    const looNote = ivNote + "Rows marked * change statistical significance (<em>p</em> = .05 threshold) when that study is omitted. \u0394 estimate = LOO estimate minus full-set estimate." + (m.isGLMM ? sentence(glmmLooNote(loo.rows)) : "");
+    const estData = estimatorComparison(realStudies, ciMethod, alpha);
+    const estHeaders = ["\u03C4\xB2 Estimator", "Estimate", `${widthCiLabel} (low)`, `${widthCiLabel} (high)`, "\u03C4\xB2", "<em>I</em>\xB2 (%)"];
+    const estRows = estData.map((row) => {
+      const isCurrent = !isMHorPeto && row.method === method;
+      return [
+        (TAU_LABELS[row.method] ?? row.method) + (isCurrent ? " \u2605" : ""),
+        sensFv(profile.transform(row.estimate)),
+        sensFv(profile.transform(row.lb)),
+        sensFv(profile.transform(row.ub)),
+        sensFv(row.tau2),
+        sensFv(row.i2)
+      ];
+    });
+    const estNote = (m.isGLMM ? GLMM_ESTIMATOR_NOTE + " " : isMHorPeto ? ivNote : "\u2605 = currently selected estimator. ") + "Estimates on the same scale as the primary analysis.";
+    return { loo: { headers: looHeaders, rows: looRows, sigChanges, note: looNote }, est: { headers: estHeaders, rows: estRows, note: estNote } };
+  }
+  function _fmtBF(bf) {
+    if (!isFinite(bf)) return "NA";
+    return bf >= 1e3 || bf < 1e-3 ? bf.toExponential(2) : bf.toFixed(3);
+  }
+  function bayesData(args) {
+    const { bayesResult, bayesReMean, profile, ciLevel = "95" } = args;
+    if (!bayesResult || bayesResult.error) return null;
+    const widthCrLabel = ciLevel + "% CrI";
+    const muDisp = profile.transform(bayesResult.muMean);
+    const muCIDisp = bayesResult.muCI.map((v) => profile.transform(v));
+    const reDisp = isFinite(bayesReMean) ? profile.transform(bayesReMean) : NaN;
+    const muSDNote = sdScaleNote(profile);
+    const priorLine = `Prior: \u03BC ~ N(${bayesResult.mu0}, ${bayesResult.sigma_mu}\xB2)  \xB7  \u03C4 ~ HalfNormal(${bayesResult.sigma_tau})  \xB7  k = ${bayesResult.k} studies`;
+    const rows = [
+      [
+        `Posterior mean \u03BC`,
+        `${fmt(muDisp)}  \xB7  ${widthCrLabel} ${fmtCI_APA(muCIDisp[0], muCIDisp[1])}  \xB7  SD${muSDNote} = ${fmt(bayesResult.muSD)}`
+      ],
+      [
+        `Posterior mean \u03C4`,
+        `${fmt(bayesResult.tauMean)}  \xB7  ${widthCrLabel} ${fmtCI_APA(bayesResult.tauCI[0], bayesResult.tauCI[1])}  \xB7  SD = ${fmt(bayesResult.tauSD)}`
+      ],
+      ...isFinite(reDisp) ? [["Frequentist RE (comparison)", fmt(reDisp)]] : [],
+      ...isFinite(bayesResult.BF10) ? [[`Bayes Factor BF\u2081\u2080 (H\u2081: \u03BC\u22600)`, _fmtBF(bayesResult.BF10)]] : [],
+      ...bayesResult.BF10 < 1 && isFinite(bayesResult.BF01) ? [[`BF\u2080\u2081 = 1/BF\u2081\u2080 (H\u2080: \u03BC = 0)`, _fmtBF(bayesResult.BF01)]] : [],
+      ...isFinite(bayesResult.logBF10) ? [["log(BF\u2081\u2080)", bayesResult.logBF10.toFixed(3)]] : []
+    ];
+    return {
+      priorLine,
+      muSDNote,
+      tableName: `Bayesian Meta-Analysis Results (${profile.label})`,
+      headers: ["Statistic", "Value"],
+      rows,
+      note: `CrI = credible interval. Posterior mean \u03BC on ${profile.label} scale. Frequentist RE shown for comparison only.${anyCluster(args.studies ?? []) ? " " + BAYES_CLUSTER_NOTE : ""}`,
+      muPriorNote: `Prior: \u03BC ~ N(${bayesResult.mu0}, ${bayesResult.sigma_mu}\xB2); \u03C4 ~ HalfNormal(${bayesResult.sigma_tau}). Vertical line = posterior mean; shaded region = ${widthCrLabel}.`,
+      tauPriorNote: `Prior: \u03C4 ~ HalfNormal(${bayesResult.sigma_tau}).`,
+      profileLabel: profile.label
+    };
+  }
+  function bayesSensitivityData(sensitivityRows, profile, ciLevel = "95") {
+    if (!sensitivityRows || !sensitivityRows.length) return null;
+    const widthCrLabel = ciLevel + "% CrI";
+    const rows = sensitivityRows.map((row) => {
+      const muDisp = profile.transform(row.muMean);
+      const muCIDisp = row.muCI.map((v) => profile.transform(v));
+      const ciStr = `[${isFinite(muCIDisp[0]) ? fmt(muCIDisp[0]) : "NA"}, ${isFinite(muCIDisp[1]) ? fmt(muCIDisp[1]) : "NA"}]`;
+      return [String(row.sigma_mu), String(row.sigma_tau), isFinite(muDisp) ? fmt(muDisp) : "NA", ciStr, _fmtBF(row.BF10)];
+    });
+    return {
+      tableName: "Prior Sensitivity Analysis",
+      headers: ["\u03C3_\u03BC", "\u03C3_\u03C4", "Post. \u03BC", widthCrLabel, "BF\u2081\u2080"],
+      rows,
+      note: "Grid: \u03C3_\u03BC \u2208 {0.5, 1, 2}, \u03C3_\u03C4 \u2208 {0.25, 0.5, 1}. Diffuse priors approach the frequentist RE estimate."
+    };
+  }
+  function mvPooledData(res, alpha = 0.05) {
+    const { beta, se: se2, ci, z, pval, outcomeIds, method, struct, dist = "z", df } = res;
+    const ciPct = Math.round((1 - alpha) * 100);
+    const statHdr = dist === "t" ? `<em>t</em>` : `<em>z</em>`;
+    const headers = ["Outcome", "Estimate", "SE", `${ciPct}% CI`, statHdr, "<em>p</em>"];
+    const rows = outcomeIds.map((id, o) => {
+      const [lo, hi] = ci[o];
+      return [
+        String(id),
+        fmt(beta[o], 4),
+        fmt(se2[o], 4),
+        `[${fmt(lo, 4)}, ${fmt(hi, 4)}]`,
+        fmt(z[o], 3),
+        fmtP_APA(pval[o])
+      ];
+    });
+    const ciNote = dist === "t" ? `, t-dist (df = ${df})` : "";
+    return { title: `Pooled effect estimates per outcome (${method}, \u03A8 = ${struct}${ciNote})`, headers, rows, convergence: convergenceBadge(res.convergence) };
+  }
+  function mvBoundaryNote(res) {
+    const ids = res.outcomeIds.filter((_, o) => res.tau2[o] < 1e-6).map(String);
+    return ids.length ? `\u03C4\xB2 \u2248 0 for ${ids.join(", ")} \u2014 estimate is at the boundary; no detectable between-study heterogeneity for these outcomes.` : "";
+  }
+  function mvHeterogeneityData(res) {
+    const { tau2, I2, rho_between, outcomeIds, struct } = res;
+    const headers = struct === "CS" ? ["Outcome", "\u03C4\xB2", "<em>I</em>\xB2", "\u03C1 (between)"] : ["Outcome", "\u03C4\xB2", "<em>I</em>\xB2"];
+    const rows = outcomeIds.map((id, o) => {
+      const cells = [
+        String(id),
+        fmt(tau2[o], 5),
+        isFinite(I2[o]) ? (+I2[o]).toFixed(1) + "%" : "\u2014"
+      ];
+      if (struct === "CS") cells.push(fmt(rho_between ?? 0, 4));
+      return cells;
+    });
+    return { title: "Between-study heterogeneity", headers, rows, note: mvBoundaryNote(res) };
+  }
+  function mvMatrixData(res, matrix, title, d) {
+    if (res.struct !== "UN" || !matrix) return null;
+    const ids = res.outcomeIds.map(String);
+    return { title, headers: ["Outcome", ...ids], rows: matrix.map((row, i) => [ids[i], ...row.map((v) => fmt(v, d))]) };
+  }
+  function mvCovarianceData(res) {
+    return mvMatrixData(res, res.Psi, "Between-study covariance matrix \u03A8 (unstructured)", 5);
+  }
+  function mvCorrelationData(res) {
+    return mvMatrixData(res, res.corPsi, "Between-study correlations \u03C1", 4);
+  }
+  function mvTestsData(res) {
+    const { QM, df_QM, pQM, QE, df_QE, pQE, Fstat, pF, beta, P, dist = "z", df } = res;
+    const hasMods = beta.length > P;
+    const useFtest = dist === "t" && hasMods && isFinite(Fstat);
+    const headers = useFtest ? ["Test", "Statistic", "<em>df</em>", "<em>p</em>"] : ["Test", "\u03C7\xB2", "<em>df</em>", "<em>p</em>"];
+    const rows = [
+      ...hasMods && isFinite(QM) ? [
+        useFtest ? [`Omnibus test of moderators (<em>Q</em>M)`, `F = ${fmt(Fstat, 3)}`, `${df_QM}, ${df}`, fmtP_APA(pF)] : [`Omnibus test of moderators (<em>Q</em>M)`, fmt(QM, 3), String(df_QM), fmtP_APA(pQM)]
+      ] : [],
+      useFtest ? [`Residual heterogeneity (<em>Q</em>E)`, `\u03C7\xB2 = ${fmt(QE, 3)}`, String(df_QE), fmtP_APA(pQE)] : [`Residual heterogeneity (<em>Q</em>E)`, fmt(QE, 3), String(df_QE), fmtP_APA(pQE)]
+    ];
+    return { title: "Hypothesis tests", headers, rows };
+  }
+  function mvModeratorData(res, alpha = 0.05) {
+    const { beta, se: se2, ci, z, pval, betaNames = [], P, dist = "z" } = res;
+    if (beta.length <= P) return null;
+    const ciPct = Math.round((1 - alpha) * 100);
+    const statHdr = dist === "t" ? `<em>t</em>` : `<em>z</em>`;
+    const headers = ["Coefficient", "Estimate", "SE", `${ciPct}% CI`, statHdr, "<em>p</em>"];
+    const rows = beta.slice(P).map((b, i) => {
+      const j = P + i;
+      const [lo, hi] = ci[j];
+      return [
+        betaNames[j] ?? `\u03B2${j}`,
+        fmt(b, 4),
+        fmt(se2[j], 4),
+        `[${fmt(lo, 4)}, ${fmt(hi, 4)}]`,
+        fmt(z[j], 3),
+        fmtP_APA(pval[j])
+      ];
+    });
+    return { title: "Meta-regression coefficients", headers, rows };
+  }
+  function mvTables(res, alpha = 0.05) {
+    return [
+      mvPooledData(res, alpha),
+      mvModeratorData(res, alpha),
+      mvHeterogeneityData(res),
+      mvCovarianceData(res),
+      mvCorrelationData(res),
+      mvTestsData(res)
+    ].filter(Boolean);
+  }
+  function mvFitLine(res, rho) {
+    const { k, n, P, logLik: logLik2, AIC, BIC, AICc, method, struct, ciMethod = "normal", slopes = "separate", beta } = res;
+    const hasMods = beta.length > P;
+    return `k = ${k} \xB7 n = ${n} obs \xB7 P = ${P} outcomes | log-lik = ${fmt(logLik2, 4)} \xB7 AIC = ${fmt(AIC, 2)} \xB7 BIC = ${fmt(BIC, 2)}` + (isFinite(AICc) ? ` \xB7 AICc = ${fmt(AICc, 2)}` : "") + ` | ${method}, \u03A8 = ${struct}, CI = ${ciMethod === "t" ? "t-dist" : "normal"}` + (hasMods ? ` \xB7 slopes = ${slopes}` : "") + (isFinite(rho) ? ` | assumed within-study correlation \u03C1 = ${rho}` : "");
+  }
+  function mvStudyData(rows, alpha = 0.05) {
+    if (!rows || !rows.length) return null;
+    const ciPct = Math.round((1 - alpha) * 100);
+    const zVal = normalQuantile(1 - alpha / 2);
+    const headers = ["Study", "Outcome", "<em>y</em>\u1D62", "<em>v</em>\u1D62", "SE", `${ciPct}% CI`];
+    const dataRows = rows.map((r) => {
+      const se_r = Math.sqrt(r.vi);
+      return [
+        String(r.study_id),
+        String(r.outcome_id),
+        fmt(r.yi, 4),
+        fmt(r.vi, 4),
+        fmt(se_r, 4),
+        `[${fmt(r.yi - zVal * se_r, 4)}, ${fmt(r.yi + zVal * se_r, 4)}]`
+      ];
+    });
+    return { title: "Individual study effect sizes", headers, rows: dataRows };
+  }
+  var MISSING_R_NOTE, BAYES_CLUSTER_NOTE, GLMM_MODEL, GLMM_PROBLEM, poolingLabel, noResult, pooledK, leftOutNote, GLMM_NOTE, GLMM_STUDY_NOTE, GLMM_WEIGHT_NOTE, GLMM_MARKER_NOTE, NO_ESTIMATE_NOTE, arrowNote, inverseVarianceNote, withNote, glmmTableNote, glmmForestNote, glmmLooNote, GLMM_ESTIMATOR_NOTE, pubBiasIvNote, anyCluster, subgroupNotes, orchardNote, sdScaleNote, sentence, centredNote, trimFillText, CUMULATIVE_ORDER, cumulativeNote, SEL_WEIGHT_FN, influenceFlags, influenceThresholds, REG_CI_LABEL, TAU_LABELS, sensFv;
+  var init_sections = __esm({
+    "js/io/sections.js"() {
+      init_format();
+      init_utils();
+      init_constants();
+      init_influence();
+      init_binary();
+      MISSING_R_NOTE = "Some paired studies are missing correlation (r). Assumed r = 0.5 for computation.";
+      BAYES_CLUSTER_NOTE = "Bayesian analysis does not incorporate cluster-robust adjustment.";
+      GLMM_MODEL = { OR: "hypergeometric-normal", IRR: "binomial-normal", PLO: "binomial-normal", IR: "Poisson-normal" };
+      GLMM_PROBLEM = {
+        tau_range: "the estimate of \u03C4\xB2 kept growing, so the data do not determine it.",
+        no_se: "the standard error could not be calculated."
+      };
+      poolingLabel = (m, method) => m.isMH ? "Mantel-Haenszel" : m.isPeto ? "Peto" : m.isGLMM ? `Generalized linear mixed model (GLMM), ${GLMM_MODEL[m.type]}, ML` : method;
+      noResult = (m) => !!m.isGLMM && m.convergence?.converged === false;
+      pooledK = (m, studies) => m.isGLMM ? m.k : studies.filter((d) => !d.filled).length;
+      leftOutNote = (m) => !(m?.isGLMM && m.kLeftOut > 0) ? "" : `${m.kLeftOut} ${m.kLeftOut === 1 ? "study" : "studies"} left out of the pooled result, because ${m.type === "OR" ? "a study with no events, or only events, in both groups says nothing about the odds ratio" : "a study without events in either group says nothing about the rate ratio"}.`;
+      GLMM_NOTE = "The GLMM uses the numbers of events themselves, without a continuity correction. <em>Q</em> is a likelihood ratio test of heterogeneity, and the CI of \u03C4\xB2 is a profile likelihood interval. <em>I</em>\xB2 and the CIs of <em>I</em>\xB2 and <em>H</em>\xB2 also use the typical variance of the studies, which has a continuity correction where needed.";
+      GLMM_STUDY_NOTE = "The estimate and CI of each study have a continuity correction where needed, such as for zero events; the pooled result does not use them.";
+      GLMM_WEIGHT_NOTE = "A GLMM does not give weights to studies.";
+      GLMM_MARKER_NOTE = "Larger markers = more precise studies (1/variance, with a minimum size). A GLMM does not give weights to studies.";
+      NO_ESTIMATE_NOTE = "\u2014 = no estimate: too little information, or the model did not converge.";
+      arrowNote = (limits) => limits.some((v) => Math.abs(v) === Infinity) ? "Arrow = no limit on that side." : "";
+      inverseVarianceNote = ({ ivMethod, m }, model = ` with ${ivMethod}`) => !ivMethod ? "" : `This analysis has no GLMM version. It uses inverse-variance pooling${model}, with a continuity correction where needed.` + (m?.kLeftOut > 0 ? " Studies that the GLMM leaves out are included." : "");
+      withNote = (text, note) => [text, note].filter(Boolean).join(" ");
+      glmmTableNote = (m) => [GLMM_WEIGHT_NOTE, GLMM_STUDY_NOTE, leftOutNote(m)].filter(Boolean).join(" ");
+      glmmForestNote = (m, shown) => !m.isGLMM ? "" : [shown === "FE" ? "" : arrowNote([m.ciLow, m.ciHigh]), GLMM_STUDY_NOTE, leftOutNote(m)].filter(Boolean).join(" ");
+      glmmLooNote = (rows) => withNote("Each row is a GLMM.", rows.some((r) => isNaN(r.estimate)) && NO_ESTIMATE_NOTE);
+      GLMM_ESTIMATOR_NOTE = "Inverse-variance pooling, not a GLMM, so no estimator is marked as the selected one.";
+      pubBiasIvNote = (ivMethod) => !ivMethod ? "" : `These tests do not use the GLMM; the \u03C4\xB2 for TES is from inverse-variance pooling with ${ivMethod}.`;
+      anyCluster = (studies) => studies.some((s) => !s.filled && s.cluster?.trim());
+      subgroupNotes = ({ subgroup, m, studies = [] }) => [
+        subgroup.kNoGroup > 0 && `${subgroup.kNoGroup} ${subgroup.kNoGroup === 1 ? "study" : "studies"} without a group not included.`,
+        anyCluster(studies) && "SEs within groups are not cluster-robust.",
+        (m?.isMH || m?.isPeto) && "Groups are pooled with inverse-variance (DL) weights.",
+        subgroup.isGLMM && "Each group is pooled with its own GLMM.",
+        subgroup.kLeftOut > 0 && `The pooled results leave out ${subgroup.kLeftOut} ${subgroup.kLeftOut === 1 ? "study that says" : "studies that say"} nothing about the effect.`
+      ].filter(Boolean).join(" ");
+      orchardNote = ({ subgroup, m, studies, ciLevel = "95" }) => withNote(
+        "Point size increases with precision (1/SE). " + (subgroup?.G > 1 ? `Diamond and band = estimate and ${ciLevel}% CI of each group, from the subgroup analysis; a group of one study has none.${sentence(subgroupNotes({ subgroup, m, studies }))}` : `Diamond = pooled estimate; dark band = ${ciLevel}% CI${isFinite(m.predLow) && isFinite(m.predHigh) ? `; pale band = ${ciLevel}% prediction interval` : ""}.`),
+        arrowNote(subgroup?.G > 1 ? Object.values(subgroup.groups).flatMap((r) => r.k > 1 ? [r.ci.lb, r.ci.ub] : []) : [m.ciLow, m.ciHigh])
+      );
+      sdScaleNote = (profile) => profile.isLog ? " (log)" : profile.analysisScaleLabel ? ` (${profile.analysisScaleLabel})` : "";
+      sentence = (s) => s ? " " + s : "";
+      centredNote = (centres) => Object.entries(centres ?? {}).map(([name, c]) => `${name} is centred at ${c}: its powers are of (${name} \u2212 ${c}), and the other coefficients describe a study at that value.`).join(" ");
+      trimFillText = ({ useTF, tf, tfEstimator }) => useTF ? `ON (${tfEstimator ? `${tfEstimator} estimator, ` : ""}${tf?.length ?? 0} filled)` : "OFF";
+      CUMULATIVE_ORDER = {
+        input: "in dataset order",
+        precision_desc: "from most to least precise",
+        precision_asc: "from least to most precise",
+        effect_asc: "from smallest to largest effect",
+        effect_desc: "from largest to smallest effect"
+      };
+      cumulativeNote = (order, widthCiLabel, { m, results } = {}) => withNote(
+        `Studies added ${CUMULATIVE_ORDER[order] ?? CUMULATIVE_ORDER.input}. Effect and ${widthCiLabel} shown at each cumulative step.`,
+        m?.isGLMM && [
+          "Each step is a GLMM; a single study is shown with its own estimate and CI.",
+          results?.some((r) => !isFinite(r.RE)) && NO_ESTIMATE_NOTE,
+          arrowNote((results ?? []).flatMap((r) => [r.ciLow, r.ciHigh]))
+        ].filter(Boolean).join(" ")
+      );
+      SEL_WEIGHT_FN = {
+        halfnorm: { title: "Half-Normal Selection Model", name: "half-normal", h0: "\u03B4 = 0" },
+        power: { title: "Power Selection Model", name: "power", h0: "\u03B4 = 0" },
+        negexp: { title: "Negative Exponential Selection Model", name: "negative exponential", h0: "\u03B4 = 0" },
+        beta: { title: "Beta Selection Model", name: "beta", h0: "<em>a</em> = <em>b</em> = 1" }
+      };
+      influenceFlags = (d) => [
+        d.outlier ? "Outlier" : "",
+        d.influential ? "Influential" : "",
+        d.highLeverage ? "Hi-Lev" : "",
+        d.highCookD ? "Hi-Cook" : "",
+        d.highDffits ? "Hi-DFFITS" : "",
+        d.highCovRatio ? d.covRatio < 1 ? "Lo-CovRatio" : "Hi-CovRatio" : ""
+      ].filter(Boolean).join(", ");
+      influenceThresholds = (k) => `Thresholds: Hat > ${fmt(2 / k)} (= 2/k); Cook\u2019s D > ${fmt(4 / k)} (= 4/k); |DFFITS| > ${fmt(3 * Math.sqrt(1 / Math.max(k - 1, 1)))} (= 3\xB7\u221A(1/(k\u22121))); CovRatio outside [${fmt(1 - 1 / k)}, ${fmt(1 + 1 / k)}] (= 1 \xB1 1/k).`;
+      REG_CI_LABEL = { KH: "Knapp-Hartung", t: "t-distribution", z: "Normal CI" };
+      TAU_LABELS = {
+        DL: "DerSimonian-Laird (DL)",
+        REML: "REML",
+        PM: "Paule-Mandel (PM)",
+        EB: "Empirical Bayes (EB)",
+        PMM: "PM-Median (PMM)",
+        GENQM: "GENQ-Median",
+        ML: "Maximum Likelihood (ML)",
+        HS: "Hunter-Schmidt (HS)",
+        HE: "Hedges (HE)",
+        SJ: "Sidik-Jonkman (SJ)",
+        GENQ: "GENQ",
+        SQGENQ: "SQGENQ",
+        DLIT: "DLIT",
+        EBLUP: "EBLUP",
+        HSk: "HSk"
+      };
+      sensFv = (v) => fmtLimit(v);
+    }
+  });
+
   // js/plots/plots.js
   function setTooltipElement(el) {
     _tooltipEl = el;
@@ -7653,6 +9156,12 @@ var App = (() => {
   }
   function setSvgSize(sel, w, h) {
     return sel.attr("width", w).attr("height", h).attr("viewBox", `0 0 ${w} ${h}`);
+  }
+  function drawOpenEnds(g, x, limits, y, colour) {
+    limits.filter(isOpen).forEach((v) => {
+      const tip = atLimit(x, v), back = tip - Math.sign(v) * 8;
+      g.append("path").attr("class", "open-end").attr("d", `M${tip},${y} L${back},${y - 5} L${back},${y + 5} Z`).attr("fill", colour);
+    });
   }
   function kText(studies) {
     const imputed = studies.filter((s) => s.filled).length;
@@ -7760,7 +9269,7 @@ var App = (() => {
       d3.symbolDiamond,
       d3.symbolCross
     ];
-    return d3.symbol().type(markers[groupIdx % markers.length]).size(size)();
+    return d3.symbol().type(groupIdx < 0 ? d3.symbolStar : markers[groupIdx % markers.length]).size(size)();
   }
   function evalModBasis(x, transform, knots) {
     if (transform === "poly2") return [x, x * x];
@@ -7815,14 +9324,14 @@ var App = (() => {
     const [xl, xr] = xScale.domain();
     const pts = Array.from({ length: 120 }, (_, i) => xl + i * (xr - xl) / 119);
     if (vcov && isFinite(crit) && isFinite(seAt(xl))) {
-      const area = d3.area().x((x) => xScale(x)).y0((x) => {
+      const area2 = d3.area().x((x) => xScale(x)).y0((x) => {
         const f = fitFn(x);
         return yScale(f - crit * seAt(x));
       }).y1((x) => {
         const f = fitFn(x);
         return yScale(f + crit * seAt(x));
       });
-      g.append("path").datum(pts).attr("fill", T.accentGlow).attr("stroke", "none").attr("d", area);
+      g.append("path").datum(pts).attr("fill", T.accentGlow).attr("stroke", "none").attr("d", area2);
     }
     if (isLinear) {
       g.append("line").attr("x1", xScale(xl)).attr("y1", yScale(fitFn(xl))).attr("x2", xScale(xr)).attr("y2", yScale(fitFn(xr))).attr("stroke", T.accent).attr("stroke-width", 2);
@@ -7959,7 +9468,7 @@ var App = (() => {
     const half = (d) => Math.max(1.5, 1.3 * L.boxHalf * Math.sqrt(weights.get(d) / wMax));
     svg.selectAll("line.ci").data(pageStudies).enter().append("line").attr("x1", (d) => x(d.yi - studyCrit * d.se)).attr("x2", (d) => x(d.yi + studyCrit * d.se)).attr("y1", (d) => yPos.get(d)).attr("y2", (d) => yPos.get(d)).attr("stroke", (d) => d.filled ? T.fgMuted : T.fgSubtle).attr("stroke-width", T.ciStrokeWidth);
     attachTooltip(
-      svg.selectAll("rect").data(pageStudies).enter().append("rect").attr("x", (d) => x(d.yi) - half(d)).attr("y", (d) => yPos.get(d) - half(d)).attr("width", (d) => 2 * half(d)).attr("height", (d) => 2 * half(d)).attr("fill", (d) => d.filled ? "none" : T.accent).attr("stroke", (d) => d.filled ? T.fgMuted : T.accent),
+      svg.selectAll(null).data(pageStudies).enter().append("rect").attr("x", (d) => x(d.yi) - half(d)).attr("y", (d) => yPos.get(d) - half(d)).attr("width", (d) => 2 * half(d)).attr("height", (d) => 2 * half(d)).attr("fill", (d) => d.filled ? "none" : T.accent).attr("stroke", (d) => d.filled ? T.fgMuted : T.accent),
       (d) => {
         const ef_disp = profile.transform(d.yi);
         const lo_disp = profile.transform(d.yi - studyCrit * d.se);
@@ -7979,12 +9488,13 @@ var App = (() => {
   function forestDrawDiamond(ctx, center, ciLow, ciHigh, yMid, fillColor, strokeDash, labelText, tooltipText, diamondHH) {
     const { svg, x, L, T } = ctx;
     const pts = [
-      [x(ciLow), yMid],
+      [atLimit(x, ciLow), yMid],
       [x(center), yMid - diamondHH],
-      [x(ciHigh), yMid],
+      [atLimit(x, ciHigh), yMid],
       [x(center), yMid + diamondHH]
     ];
-    svg.append("polygon").attr("points", pts.map((p) => p.join(",")).join(" ")).attr("fill", fillColor).attr("stroke", fillColor).attr("stroke-width", strokeDash ? T.diamondStrokeWidth + 1 : T.diamondStrokeWidth).attr("stroke-dasharray", strokeDash || "0").append("title").text(tooltipText);
+    if (isFinite(center)) svg.append("polygon").attr("points", pts.map((p) => p.join(",")).join(" ")).attr("fill", fillColor).attr("stroke", fillColor).attr("stroke-width", strokeDash ? T.diamondStrokeWidth + 1 : T.diamondStrokeWidth).attr("stroke-dasharray", strokeDash || "0").append("title").text(tooltipText);
+    if (isFinite(center)) drawOpenEnds(svg, x, [ciLow, ciHigh], yMid, fillColor);
     svg.append("text").attr("x", L.labelW - 8).attr("y", yMid + 4).attr("text-anchor", "end").style("font-size", L.labelFontSize).style("font-family", T.fontFamily).style("font-weight", "bold").attr("fill", fillColor).text(labelText);
   }
   function forestDrawColumnHeaders(ctx, separators, hY) {
@@ -8005,7 +9515,7 @@ var App = (() => {
     const efAnnotX = L.annotX0 + 8;
     const wtAnnotX = L.totalW - 6;
     svg.append("text").attr("x", efAnnotX).attr("y", hY).style("font-size", L.labelFontSize).style("font-family", T.fontFamily).attr("fill", T.fgMuted).text(`Effect [${widthCiLabel ?? "95% CI"}]`);
-    svg.append("text").attr("x", wtAnnotX).attr("y", hY).attr("text-anchor", "end").style("font-size", L.labelFontSize).style("font-family", T.fontFamily).attr("fill", T.fgMuted).text(showBoth ? "RE weight" : "Weight");
+    if (weights) svg.append("text").attr("x", wtAnnotX).attr("y", hY).attr("text-anchor", "end").style("font-size", L.labelFontSize).style("font-family", T.fontFamily).attr("fill", T.fgMuted).text(showBoth ? "RE weight" : "Weight");
     pageStudies.forEach((d) => {
       const rowMid = yPos.get(d) + 4;
       const ef = profile.transform(d.yi);
@@ -8013,18 +9523,18 @@ var App = (() => {
       const hi = profile.transform(d.yi + studyCrit * d.se);
       const efStr = fmt(ef);
       const ciStr = `[${fmt(lo)}, ${fmt(hi)}]`;
-      const wPct = !d.filled && isFinite(weights.get(d)) ? fmt(weights.get(d), 1) + "%" : "\u2014";
+      const wPct = !d.filled && isFinite(weights?.get(d)) ? fmt(weights.get(d), 1) + "%" : "\u2014";
       svg.append("text").attr("x", efAnnotX).attr("y", rowMid).style("font-size", L.annotFontSize).style("font-family", T.fontFamily).attr("fill", d.filled ? T.fgMuted : T.fgSubtle).text(`${efStr} ${ciStr}`);
-      svg.append("text").attr("x", wtAnnotX).attr("y", rowMid).attr("text-anchor", "end").style("font-size", L.annotFontSize).style("font-family", T.fontFamily).attr("fill", d.filled ? T.fgMuted : T.fgSubtle).text(wPct);
+      if (weights) svg.append("text").attr("x", wtAnnotX).attr("y", rowMid).attr("text-anchor", "end").style("font-size", L.annotFontSize).style("font-family", T.fontFamily).attr("fill", d.filled ? T.fgMuted : T.fgSubtle).text(wPct);
     });
     function annotatePooled(ef, lo, hi, yMid, color, weight = "100%") {
       const efT = profile.transform(ef);
       const loT = profile.transform(lo);
       const hiT = profile.transform(hi);
       const efStr = fmt(efT);
-      const ciStr = `[${fmt(loT)}, ${fmt(hiT)}]`;
+      const ciStr = isFinite(ef) ? fmtInterval(loT, hiT) : "";
       svg.append("text").attr("x", efAnnotX).attr("y", yMid + 4).style("font-size", L.annotFontSize).style("font-family", T.fontFamily).attr("fill", color).text(`${efStr} ${ciStr}`);
-      svg.append("text").attr("x", wtAnnotX).attr("y", yMid + 4).attr("text-anchor", "end").style("font-size", L.annotFontSize).style("font-family", T.fontFamily).attr("fill", color).text(weight);
+      if (weights) svg.append("text").attr("x", wtAnnotX).attr("y", yMid + 4).attr("text-anchor", "end").style("font-size", L.annotFontSize).style("font-family", T.fontFamily).attr("fill", color).text(weight);
     }
     if (showFE) annotatePooled(m.FE, feCiLow, feCiHigh, showBoth ? L.feDiamondY : L.diamondY, T.accentFE, showBoth ? "" : "100%");
     if (showRE) annotatePooled(m.RE, m.ciLow, m.ciHigh, L.diamondY, T.accentREAnnot);
@@ -8069,9 +9579,10 @@ var App = (() => {
     const feCiHigh = isFinite(m.FE) ? m.FE + studyCrit * m.seFE : NaN;
     {
       const re_t = isFinite(m.RE) ? profile.transform(m.RE) : NaN;
+      const num = (v) => isOpen(v) ? fmtLimit(v) : +v.toFixed(3);
       const desc = [
         `${kText(studies)} studies`,
-        isFinite(re_t) ? `${fixedName || "RE"} = ${+re_t.toFixed(3)} [${+profile.transform(m.ciLow).toFixed(3)}, ${+profile.transform(m.ciHigh).toFixed(3)}]` : null,
+        isFinite(re_t) ? `${fixedName || (m.isGLMM ? "GLMM" : "RE")} = ${num(re_t)} [${num(profile.transform(m.ciLow))}, ${num(profile.transform(m.ciHigh))}]` : null,
         isFinite(m.tau2) && !fixedName ? `\u03C4\xB2 = ${m.tau2.toFixed(4)}` : null,
         isFinite(m.I2) ? `I\xB2 = ${m.I2.toFixed(1)}%` : null
       ].filter(Boolean).join("; ");
@@ -8109,7 +9620,7 @@ var App = (() => {
     }
     const L = k <= 20 ? { rowH: 22, labelFontSize: FONT_SIZE.axisLabel, annotFontSize: FONT_SIZE.tickLabel, titleFontSize: FONT_SIZE.title, boxHalf: 5, diamondHH: 8 } : k <= 40 ? { rowH: 18, labelFontSize: FONT_SIZE.tickLabel, annotFontSize: FONT_SIZE.annot, titleFontSize: FONT_SIZE.axisLabel, boxHalf: 4, diamondHH: 7 } : { rowH: 14, labelFontSize: FONT_SIZE.annot, annotFontSize: "8px", titleFontSize: FONT_SIZE.tickLabel, boxHalf: 3, diamondHH: 6 };
     L.plotW = 440;
-    L.annotW = 240;
+    L.annotW = m.isGLMM ? 190 : 240;
     L.headerH = 28;
     const _charW = parseFloat(L.labelFontSize) >= 11 ? 6.5 : parseFloat(L.labelFontSize) >= 10 ? 5.9 : 5.3;
     const _charW_bold = parseFloat(L.labelFontSize) >= 11 ? 7.2 : parseFloat(L.labelFontSize) >= 10 ? 6.5 : 5.8;
@@ -8119,7 +9630,7 @@ var App = (() => {
     const _maxPx = Math.min(Math.max(_maxStudyPx, _maxGroupPx, _diamondLabelLen * _charW), 28 * _charW);
     L.labelW = Math.max(70, Math.min(180, Math.ceil(_maxPx) + 16));
     L.totalW = L.labelW + L.plotW + L.annotW;
-    L.summaryH = isLastPage ? showBoth ? 152 : 132 : 52;
+    L.summaryH = isLastPage ? (showBoth ? 152 : 132) + (m.isGLMM ? 14 : 0) : 52;
     L.studyY0 = L.headerH;
     L.sepH = Math.max(18, L.rowH);
     const yPos = /* @__PURE__ */ new Map();
@@ -8161,12 +9672,12 @@ var App = (() => {
     }
     const x = d3.scaleLinear().domain(d3.extent(domainVals)).nice().range([L.labelW, L.labelW + L.plotW]);
     const ctx = { svg, x, L, T, profile };
-    svg.append("text").attr("x", L.labelW + L.plotW / 2).attr("y", L.headerH / 2 + 5).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", L.titleFontSize).style("font-family", T.fontFamily).text(fixedName ? `${fixedName} method (fixed effect)` : showBoth ? `Fixed-effect and Random-effects models (RE: ${ciMethodLabel})` : showFE ? "Fixed-effect model" : `Random-effects model (${ciMethodLabel})`);
+    svg.append("text").attr("x", L.labelW + L.plotW / 2).attr("y", L.headerH / 2 + 5).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", L.titleFontSize).style("font-family", T.fontFamily).text((m.isGLMM ? "GLMM: " : "") + (fixedName ? `${fixedName} method (fixed effect)` : showBoth ? `Fixed-effect and Random-effects models (RE: ${ciMethodLabel})` : showFE ? "Fixed-effect model" : `Random-effects model (${ciMethodLabel})`));
     const nullX = x(0);
     if (nullX >= L.labelW && nullX <= L.labelW + L.plotW) {
       svg.append("line").attr("x1", nullX).attr("x2", nullX).attr("y1", L.studyY0).attr("y2", isLastPage ? L.diamondY + L.diamondHH : L.studyY1).attr("stroke", T.border).attr("stroke-dasharray", T.nullLineDash);
     }
-    const shares = studyWeights(studies, m, showRE ? "RE" : "FE");
+    const shares = studyWeights(studies, m, showRE && !m.isGLMM ? "RE" : "FE");
     const weights = new Map(studies.map((d, i) => [d, shares[i]]));
     forestDrawStudyRows(ctx, pageStudies, studies, studyCrit, widthCiLabel, ciMethodLabel, yPos, weights);
     const maxTicks = Math.max(4, Math.floor(L.plotW / 60));
@@ -8217,9 +9728,10 @@ var App = (() => {
     }
     const hY = L.headerH / 2 + 5;
     forestDrawColumnHeaders(ctx, separators, hY);
-    forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m, showFE, showRE, showBoth, feCiLow, feCiHigh, hY, widthCiLabel, weights);
+    forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m, showFE, showRE, showBoth, feCiLow, feCiHigh, hY, widthCiLabel, m.isGLMM ? null : weights);
     forestDrawPredictionInterval(ctx, m, showRE);
     forestDrawHetSummary(ctx, m);
+    if (m.isGLMM) svg.append("text").attr("x", L.labelW + L.plotW / 2).attr("y", L.hetY + 16).attr("text-anchor", "middle").style("font-size", L.annotFontSize).style("font-family", T.fontFamily).attr("fill", T.fgMuted).text(GLMM_MARKER_NOTE);
     return { totalPages };
   }
   function funnelDrawContours(svg, bgColor, BANDS, bandPath, W2, H, T) {
@@ -8379,7 +9891,7 @@ var App = (() => {
     const xHalf = Math.max(
       d3.max(studies, (d) => Math.abs(d.yi)) * 1.15,
       seMax * 2.8,
-      Math.abs(pooled) + 2 * seMax
+      (Math.abs(pooled) || 0) + 2 * seMax
     );
     const x = d3.scaleLinear().domain([-xHalf, xHalf]).range([margin.left, W2 - margin.right]);
     const y = d3.scaleLinear().domain([seMax, 0]).range([H - margin.bottom, margin.top]);
@@ -8436,8 +9948,8 @@ var App = (() => {
       }
     }
     if (contours) funnelDrawContours(svg, bgColor, BANDS, bandPath, W2, H, T);
-    funnelDrawArms(svg, x, y, seMax, contours ? 0 : pooled, borderClr);
-    funnelDrawPooledLine(svg, x, y, seMax, pooled, T);
+    if (contours || isFinite(pooled)) funnelDrawArms(svg, x, y, seMax, contours ? 0 : pooled, borderClr);
+    if (isFinite(pooled)) funnelDrawPooledLine(svg, x, y, seMax, pooled, T);
     funnelDrawStudies(svg, studies, x, y, dotFill, dotStroke, dotFillImp, dotStrImp);
     if (!options.petpeese) funnelDrawEggerLine(svg, egger, studies, x, y, T, _funnelClipId);
     if (options.petpeese) funnelDrawPeeseLines(svg, options.petpeese, studies, x, y, T, _funnelClipId);
@@ -8543,7 +10055,7 @@ var App = (() => {
     }
     svg.style("font-family", T.fontFamily);
     const allX = rows.flatMap((r) => [r.ciLow, r.RE, r.ciHigh]).filter(isFinite);
-    const [xMin, xMax] = d3.extent(allX);
+    const [xMin = -1, xMax = 1] = d3.extent(allX);
     const xPad = Math.max((xMax - xMin) * 0.05, 1e-6);
     const xScale = d3.scaleLinear().domain([xMin - xPad, xMax + xPad]).nice().range([0, plotW]);
     const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
@@ -8559,11 +10071,12 @@ var App = (() => {
       const isLast = globalIdx === k - 1;
       const colour = isLast ? T.colorWarning : T.fgSubtle;
       svg.append("text").attr("x", margin.left - 8).attr("y", margin.top + cy + 4).attr("text-anchor", "end").style("font-size", FONT_SIZE.axisLabel).attr("fill", colour).text(truncateLabel(r.addedLabel ?? "", margin.left - 10, 11));
-      const x1 = isFinite(r.ciLow) ? xScale(r.ciLow) : null;
-      const x2 = isFinite(r.ciHigh) ? xScale(r.ciHigh) : null;
+      const x1 = isNaN(r.ciLow) ? null : atLimit(xScale, r.ciLow);
+      const x2 = isNaN(r.ciHigh) ? null : atLimit(xScale, r.ciHigh);
       const cx = isFinite(r.RE) ? xScale(r.RE) : null;
       if (x1 !== null && x2 !== null) {
         g.append("line").attr("x1", x1).attr("x2", x2).attr("y1", cy).attr("y2", cy).attr("stroke", colour).attr("stroke-width", 1.5);
+        drawOpenEnds(g, xScale, [r.ciLow, r.ciHigh], cy, colour);
       }
       if (cx !== null) {
         if (isLast) {
@@ -8574,14 +10087,12 @@ var App = (() => {
           g.append("circle").attr("cx", cx).attr("cy", cy).attr("r", 4).attr("fill", colour).attr("stroke", colour);
         }
       }
-      if (isFinite(r.re_disp)) {
-        svg.append("text").attr("x", margin.left + plotW + 6).attr("y", margin.top + cy + 4).style("font-size", FONT_SIZE.tickLabel).attr("fill", colour).text(r.re_disp.toFixed(3));
-      }
+      svg.append("text").attr("x", margin.left + plotW + 6).attr("y", margin.top + cy + 4).style("font-size", FONT_SIZE.tickLabel).attr("fill", colour).text(fmt(r.re_disp));
       const hitX1 = Math.min(x1 ?? cx ?? 0, cx ?? 0);
       const hitX2 = Math.max(x2 ?? cx ?? plotW, cx ?? plotW);
       attachTooltip(
         g.append("rect").attr("x", hitX1 - 4).attr("y", cy - rowH / 2).attr("width", Math.max(hitX2 - hitX1 + 8, 20)).attr("height", rowH).attr("fill", "transparent"),
-        () => `<b>After: ${escapeHTML(r.addedLabel)}</b> (k = ${r.k})<br>RE = ${fmt(r.re_disp)}&nbsp; ${options.ciLabel ?? "95% CI"} [${fmt(r.lo_disp)}, ${fmt(r.hi_disp)}]<br>\u03C4\xB2 = ${fmt(r.tau2)}&nbsp; I\xB2 = ${fmt(r.I2, 1)}%`
+        () => `<b>After: ${escapeHTML(r.addedLabel)}</b> (k = ${r.k})<br>RE = ${fmt(r.re_disp)}&nbsp; ${options.ciLabel ?? "95% CI"} ${fmtInterval(r.lo_disp, r.hi_disp)}<br>\u03C4\xB2 = ${fmt(r.tau2)}&nbsp; I\xB2 = ${fmt(r.I2, 1)}%`
       );
     });
     const axisG = g.append("g").attr("transform", `translate(0,${pk * rowH + 6})`).call(d3.axisBottom(xScale).ticks(6).tickFormat((v) => formatTick(v, profile.transform)));
@@ -8754,10 +10265,10 @@ var App = (() => {
         color: T.colorInfo,
         shape: "circle"
       }
-    ].filter((r) => isFinite(r.estimate) && isFinite(r.lo) && isFinite(r.hi));
+    ].filter((r) => isFinite(r.estimate) && !isNaN(r.lo) && !isNaN(r.hi));
     if (rows.length === 0) return;
     const allVals = rows.flatMap((r) => [r.lo, r.estimate, r.hi, 0]);
-    const xExtent = Math.max(...allVals.map(Math.abs)) * 1.15 || 1;
+    const xExtent = Math.max(...allVals.filter(isFinite).map(Math.abs)) * 1.15 || 1;
     const x = d3.scaleLinear().domain([-xExtent, xExtent]).range([0, iW]);
     const rowH = iH / rows.length;
     const rowMid = (i) => rowH * i + rowH / 2;
@@ -8765,8 +10276,9 @@ var App = (() => {
     rows.forEach((row, i) => {
       const cy = rowMid(i);
       const TICK = 5;
-      g.append("line").attr("x1", x(row.lo)).attr("x2", x(row.hi)).attr("y1", cy).attr("y2", cy).attr("stroke", row.color).attr("stroke-width", 2);
-      [row.lo, row.hi].forEach((v) => {
+      g.append("line").attr("x1", atLimit(x, row.lo)).attr("x2", atLimit(x, row.hi)).attr("y1", cy).attr("y2", cy).attr("stroke", row.color).attr("stroke-width", 2);
+      drawOpenEnds(g, x, [row.lo, row.hi], cy, row.color);
+      [row.lo, row.hi].filter(isFinite).forEach((v) => {
         g.append("line").attr("x1", x(v)).attr("x2", x(v)).attr("y1", cy - TICK).attr("y2", cy + TICK).attr("stroke", row.color).attr("stroke-width", 2);
       });
       if (row.shape === "diamond") {
@@ -8850,10 +10362,11 @@ var App = (() => {
           }
         }
       }
-      if (isFinite(ciLow) && isFinite(ciHigh)) {
-        const ciW = Math.max(0, x(ciHigh) - x(ciLow));
+      if (!isNaN(ciLow) && !isNaN(ciHigh)) {
+        drawOpenEnds(g, x, [ciLow, ciHigh], cy, color);
+        const ciW = Math.max(0, atLimit(x, ciHigh) - atLimit(x, ciLow));
         if (ciW > 0) {
-          const ciRect = g.append("rect").attr("x", x(ciLow)).attr("y", cy - drawH * 0.2).attr("width", ciW).attr("height", drawH * 0.4).attr("fill", color).attr("opacity", 0.35).attr("rx", 2);
+          const ciRect = g.append("rect").attr("x", atLimit(x, ciLow)).attr("y", cy - drawH * 0.2).attr("width", ciW).attr("height", drawH * 0.4).attr("fill", color).attr("opacity", 0.35).attr("rx", 2);
           if (T.useBwShapes && dashArr !== "none") {
             ciRect.attr("stroke", color).attr("stroke-width", 1.5).attr("stroke-dasharray", dashArr);
           }
@@ -9141,7 +10654,7 @@ var App = (() => {
     const muFE_t = profile.transform(result.muFE);
     const legend = [
       [{ text: `Q = ${result.Q.toFixed(2)}` }, ...isFinite(muFE_t) ? [{ text: `FE = ${+muFE_t.toFixed(3)}` }] : []],
-      ...legendRows(hasGroups ? groupLegend(allGroups, T) : [], W2 - 40)
+      ...legendRows(hasGroups ? groupLegend(allGroups, T, result.points.some((p) => !p.group)) : [], W2 - 40)
     ];
     const margin = { top: legendTop(legend), right: 24, bottom: 58, left: 62 };
     const iW = W2 - margin.left - margin.right;
@@ -9233,10 +10746,10 @@ var App = (() => {
     const reShown = reMu !== null && profile ? profile.transform(reMu) : NaN;
     const legend = [
       [
-        ...isFinite(reShown) ? [{ text: `${m.isMH ? "MH" : m.isPeto ? "Peto" : "RE"} ${type} = ${+reShown.toFixed(3)}`, line: pooledLine }] : [],
+        ...isFinite(reShown) ? [{ text: `${m.isMH ? "MH" : m.isPeto ? "Peto" : m.isGLMM ? "GLMM" : "RE"} ${type} = ${+reShown.toFixed(3)}`, line: pooledLine }] : [],
         { text: "no effect", line: noEffectLine }
       ],
-      ...legendRows(hasGroups ? groupLegend(allGroups, T) : [], W2 - 40)
+      ...legendRows(hasGroups ? groupLegend(allGroups, T, pts.some((p) => !p.group)) : [], W2 - 40)
     ];
     const margin = { top: legendTop(legend), right: 24, bottom: 60, left: 64 };
     const iW = W2 - margin.left - margin.right;
@@ -9978,7 +11491,7 @@ var App = (() => {
     const outNote = nOut > 0 ? ` \u2014 ${nOut} outlier${nOut > 1 ? "s" : ""}` : "";
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(`Radial (Galbraith) plot \u2014 k\u202F=\u202F${k}${outNote}`);
   }
-  var FONT_SIZE, MARGIN_DENSITY, TOOLTIP_OFFSET, LABEL_CHAR_PX, _tooltipEl, GROUP_COLORS, pooledOf, LEGEND_ROW_H, LEGEND_KEY_W, LEGEND_GAP, legendItemW, legendTop, groupLegend, BUBBLE_W, BUBBLE_H, BUBBLE_MARGIN, BUBBLE_IW, BUBBLE_IH, BUBBLE_RMAX, columnMean, GOSH_SVG_REPORT_MAX;
+  var FONT_SIZE, MARGIN_DENSITY, TOOLTIP_OFFSET, LABEL_CHAR_PX, _tooltipEl, GROUP_COLORS, pooledOf, isOpen, atLimit, LEGEND_ROW_H, LEGEND_KEY_W, LEGEND_GAP, legendItemW, legendTop, groupLegend, BUBBLE_W, BUBBLE_H, BUBBLE_MARGIN, BUBBLE_IW, BUBBLE_IH, BUBBLE_RMAX, columnMean, GOSH_SVG_REPORT_MAX;
   var init_plots = __esm({
     "js/plots/plots.js"() {
       init_utils();
@@ -9986,6 +11499,7 @@ var App = (() => {
       init_plotThemes();
       init_analysis();
       init_format();
+      init_sections();
       init_utils_html();
       FONT_SIZE = {
         title: "12px",
@@ -10012,15 +11526,20 @@ var App = (() => {
         "#669966"
       ];
       pooledOf = (m) => isFinite(m.RE) ? m.RE : m.FE;
+      isOpen = (v) => v === Infinity || v === -Infinity;
+      atLimit = (x, v) => isOpen(v) ? x.range()[v < 0 ? 0 : 1] : x(v);
       LEGEND_ROW_H = 15;
       LEGEND_KEY_W = 24;
       LEGEND_GAP = 14;
       legendItemW = (d) => (d.line ? LEGEND_KEY_W : d.symbol ? 13 : 0) + d.text.length * LABEL_CHAR_PX.regular10 * 0.85;
       legendTop = (rows) => 29 + rows.length * LEGEND_ROW_H;
-      groupLegend = (groups, T) => groups.map((name, i) => ({
-        text: name.length > 24 ? name.slice(0, 23) + "\u2026" : name,
-        symbol: { index: T.useBwShapes ? i : 0, fill: T.useBwShapes ? T.fg : GROUP_COLORS[i % GROUP_COLORS.length] }
-      }));
+      groupLegend = (groups, T, ungrouped) => [
+        ...groups.map((name, i) => ({
+          text: name.length > 24 ? name.slice(0, 23) + "\u2026" : name,
+          symbol: { index: T.useBwShapes ? i : 0, fill: T.useBwShapes ? T.fg : GROUP_COLORS[i % GROUP_COLORS.length] }
+        })),
+        ...ungrouped ? [{ text: "No group", symbol: { index: T.useBwShapes ? -1 : 0, fill: T.useBwShapes ? T.fg : T.fgSubtle } }] : []
+      ];
       BUBBLE_W = 460;
       BUBBLE_H = 340;
       BUBBLE_MARGIN = { top: 34, right: 18, bottom: 52, left: 56 };
@@ -10213,6 +11732,8 @@ var App = (() => {
       return { error: `Permutation test requires k \u2265 2 and p \u2265 2 (got k=${k}, p=${p})` };
     if (!isFinite(QM_obs))
       return { error: "Observed QM is not finite" };
+    if (method === "GLMM")
+      return { error: "The permutation test is not available with a GLMM" };
     const omniIdxs = Array.from({ length: pm1 }, (_, j) => j + 1);
     const nMods = modTests.length;
     const QM_dist = new Float64Array(nPerm);
@@ -10296,7 +11817,7 @@ var App = (() => {
     }
     return { QM_dist, modQM_dist, nPerm, nMods };
   }
-  function permPval(dist, observed) {
+  function permPval2(dist, observed) {
     if (!isFinite(observed)) return NaN;
     let exceeds = 0;
     for (let i = 0; i < dist.length; i++) {
@@ -10342,889 +11863,6 @@ var App = (() => {
       msgFewStudies = (k, minK, context) => `Fewer than ${minK} studies \u2014 ${context}`;
       msgTinyVariance = () => "One or more studies have extremely small variance (may inflate weights)";
       msgMinVarClamp = (label) => `${escapeHTML(label)}: variance clamped to minimum floor (1e-8) \u2014 study assigned minimum weight`;
-    }
-  });
-
-  // js/io/sections.js
-  function cellRich(s) {
-    const str = s == null ? "" : String(s);
-    const runs = [];
-    for (const part of str.split(/(<em>[^<]*<\/em>)/)) {
-      if (part.startsWith("<em>")) runs.push({ text: part.slice(4, -5), italic: true });
-      else if (part) runs.push({ text: part });
-    }
-    return runs.length ? runs : [{ text: str }];
-  }
-  function convergenceBadge(convergence) {
-    if (!convergence || convergence.converged !== false) return null;
-    if (convergence.reason === "singular_hessian")
-      return { severity: "warn", text: "The scale coefficients cannot be estimated reliably, usually because \u03C4\xB2 is estimated as 0 for some or all studies. Their SEs are not available, and other values of \u03B3 fit equally well." };
-    const src = convergence.source ?? "optimizer";
-    const itersNote = isFinite(convergence.iters) && isFinite(convergence.maxIters) ? ` (${convergence.iters}/${convergence.maxIters} iters)` : "";
-    return { severity: "warn", text: `Optimizer did not converge${itersNote} [${src}]` };
-  }
-  function clusterProblem(m, studies) {
-    if (!anyCluster(studies)) return null;
-    if (m.isMH || m.isPeto) return { severity: "info", text: "Cluster-robust SE is not available for M-H/Peto methods." };
-    return m.robustError ? { severity: "warn", text: `Cluster-robust SE: ${m.robustError}` } : null;
-  }
-  function summaryData(args) {
-    const {
-      m,
-      profile,
-      method,
-      ciMethod,
-      useTF,
-      tf,
-      mAdjusted,
-      studies,
-      cles = null,
-      ciLevel = "95"
-    } = args;
-    const widthCiLabel = ciLevel + "% CI";
-    const k = studies.filter((d) => !d.filled).length;
-    const isMHorPeto = m.isMH || m.isPeto;
-    const FE_disp = profile.transform(m.FE);
-    const RE_disp = isMHorPeto ? null : profile.transform(m.RE);
-    const ci = { lb: profile.transform(m.ciLow), ub: profile.transform(m.ciHigh) };
-    const pred = { lb: profile.transform(m.predLow), ub: profile.transform(m.predHigh) };
-    const RE_adj = !isMHorPeto && useTF && mAdjusted ? profile.transform(mAdjusted.RE) : null;
-    const feAlpha = { "90": 0.1, "95": 0.05, "99": 0.01 }[ciLevel] ?? 0.05;
-    const feZ = normalQuantile(1 - feAlpha / 2);
-    const feCi = { lb: profile.transform(m.FE - feZ * m.seFE), ub: profile.transform(m.FE + feZ * m.seFE) };
-    const tauCI1 = fmt(m.tauCI?.[0]);
-    const tauCI2 = isFinite(m.tauCI?.[1]) ? fmt(m.tauCI[1]) : "\u221E";
-    const H2hi = isFinite(m.H2CI?.[1]) ? fmt(m.H2CI[1]) : "\u221E";
-    const methodLabel = m.isMH ? "Mantel-Haenszel" : m.isPeto ? "Peto" : method;
-    const ciLabel = ciMethod === "KH" ? "Knapp-Hartung" : ciMethod === "t" ? "t-distribution" : ciMethod === "PL" ? "Profile Likelihood" : "Normal (z)";
-    const settings = `Effect type: ${profile.label}  \xB7  Pooling: ${methodLabel}  \xB7  CI method: ${ciLabel}  \xB7  k\u202F=\u202F${k}${tf.length > 0 ? ` + ${tf.length} imputed (trim\u202F&\u202Ffill)` : ""}`;
-    const rows = [
-      [profile.label + " \u2014 Fixed Effects (FE)", `${fmt(FE_disp)}, SE = ${fmt(m.seFE)}, ${widthCiLabel} ${fmtCI_APA(feCi.lb, feCi.ub)}`],
-      ...!isMHorPeto ? [[profile.label + " \u2014 Random Effects (RE)", `${fmt(RE_disp)}, SE = ${fmt(m.seRE)}, ${widthCiLabel} ${fmtCI_APA(ci.lb, ci.ub)}`]] : [],
-      ...isMHorPeto ? [[widthCiLabel, `${fmtCI_APA(ci.lb, ci.ub)}  \xB7  SE = ${fmt(m.seFE)}`]] : [],
-      ...cles ? [["CLES (RE)", `${fmt(cles.estimate)} [${fmt(cles.ci[0])}, ${fmt(cles.ci[1])}]`]] : [],
-      ...RE_adj !== null ? [[
-        "RE (trim-and-fill adjusted)",
-        `${fmt(RE_adj)}, SE = ${fmt(mAdjusted.seRE)}, ${widthCiLabel} ${fmtCI_APA(profile.transform(mAdjusted.ciLow), profile.transform(mAdjusted.ciHigh))}  \xB7  \u03C4\xB2 = ${fmt(mAdjusted.tau2)}` + (anyCluster(studies) ? "  \xB7  not cluster-robust" : "")
-      ]] : [],
-      ...!isMHorPeto ? [[`${ciLevel}% Prediction interval (PI)`, fmtCI_APA(pred.lb, pred.ub)]] : [],
-      ...!isMHorPeto ? [["\u03C4\xB2", `${m.tau2Boundary ? "0 (boundary)" : fmt(m.tau2)}, ${widthCiLabel} [${tauCI1}, ${tauCI2}]`]] : [],
-      ["<em>I</em>\xB2", `${fmt(m.I2)}%, ${widthCiLabel} [${fmt(m.I2CI?.[0])}%, ${fmt(m.I2CI?.[1])}%]`],
-      ...!isMHorPeto ? [["H\xB2-CI", `[${fmt(m.H2CI?.[0])}, ${H2hi}]`]] : [],
-      [`<em>Q</em> (<em>df</em>\u202F=\u202F${m.df})`, fmt(m.Q)],
-      ...m.dist ? [[`${m.dist}-statistic`, `${fmt(m.stat)}, <em>p</em> ${fmtP_APA(m.pval)}`]] : [],
-      ...m.isClustered ? [[
-        `Robust CI (C\u202F=\u202F${m.clustersUsed} clusters)`,
-        `${fmtCI_APA(profile.transform(m.robustCiLow), profile.transform(m.robustCiHigh))}  \xB7  SE\u202F=\u202F${fmt(m.robustSE)}  \xB7  <em>t</em>(${m.robustDf})\u202F=\u202F${fmt(m.robustStat)}, <em>p</em> ${fmtP_APA(m.robustPval)}`
-      ]] : []
-    ];
-    const note = isMHorPeto ? `Fixed-effect pooling (${methodLabel}) \u2014 RE estimate, \u03C4\xB2, and prediction interval not applicable. FE = fixed effects; CI = confidence interval.` : `FE = fixed effects; RE = random effects; CI = confidence interval; PI = prediction interval.${cles ? " CLES = common language effect size = \u03A6(g/\u221A2); probability that a randomly drawn score from group 1 exceeds group 2 (McGraw & Wong, 1992)." : ""}${m.isClustered ? " Robust CI uses cluster-robust (sandwich) standard errors." : ""}`;
-    return {
-      settings,
-      subtitle: `Summary of Meta-Analysis Results (${profile.label})`,
-      headers: ["Statistic", "Value"],
-      rows,
-      note,
-      reRowIdx: !isMHorPeto ? 1 : -1,
-      convergence: convergenceBadge(m.convergence),
-      cluster: clusterProblem(m, studies),
-      missingR: args.missingCorrelation ? { severity: "warn", text: MISSING_R_NOTE } : null
-    };
-  }
-  function pubBiasData(args) {
-    const {
-      egger,
-      begg,
-      fatpet,
-      petpeese,
-      fsn,
-      tes,
-      waap,
-      harbord,
-      peters,
-      deeks,
-      ruecker,
-      rueckerTau2,
-      hc,
-      profile,
-      fsnTrivial = 0.1,
-      fsnDirection = "auto",
-      ciLevel = "95"
-    } = args;
-    const na = (v) => isFinite(v) ? fmt(v) : "\u2014";
-    const naP = (v) => isFinite(v) ? fmtP_APA(v) : "NA";
-    const alpha = 1 - ciLevel / 100;
-    const withCI = (est, se2, df, back = (x) => x) => {
-      if (!isFinite(est)) return "\u2014";
-      if (!isFinite(se2) || !(df > 0)) return fmt(back(est));
-      const half = tCritical(df, alpha) * se2;
-      return `${fmt(back(est))}, SE = ${fmt(se2)}, ${ciLevel}% CI ${fmtCI_APA(back(est - half), back(est + half))}`;
-    };
-    const effect = (r) => withCI(r?.intercept, r?.interceptSE, r?.df, profile.transform);
-    const robust = (name, r, se2, p) => r?.clustersUsed ? [[`${name}, cluster-robust (C = ${r.clustersUsed})`, `SE = ${fmt(r[se2])}`, naP(r[p])]] : [];
-    const rows = [
-      ["Egger\u2019s test (intercept)", withCI(egger?.intercept, egger?.se, egger?.df), naP(egger?.p)],
-      ...robust("Egger\u2019s test", egger, "robustInterceptSE", "robustInterceptP"),
-      ["Begg\u2019s test (rank correlation \u03C4)", na(begg?.tau), naP(begg?.p)],
-      ["FAT \u2014 \u03B2\u2081 (bias)", isFinite(fatpet?.slope) ? `${fmt(fatpet.slope)}, SE = ${fmt(fatpet.slopeSE)}` : "\u2014", naP(fatpet?.slopeP)],
-      ...robust("FAT", fatpet, "robustSlopeSE", "robustSlopeP"),
-      ["PET \u2014 effect at SE \u2192 0", effect(fatpet), naP(fatpet?.interceptP)],
-      ...robust("PET", fatpet, "robustInterceptSE", "robustInterceptP"),
-      isFinite(petpeese?.peese?.intercept) ? [
-        `PEESE \u2014 effect at v\u1D62 \u2192 0${petpeese.usePeese ? " \u2713" : ""}`,
-        effect(petpeese.peese),
-        naP(petpeese.peese.interceptP)
-      ] : ["PEESE", "\u2014", "NA"],
-      ...[
-        ["Harbord", "intercept", harbord],
-        ["Peters", "slope", peters],
-        ["Deeks", "slope", deeks],
-        ["R\xFCcker, AS-Egger", "intercept", ruecker],
-        ["R\xFCcker with \u03C4\xB2, AS-Thompson", "slope", rueckerTau2]
-      ].map(([name, coef, r]) => [`${name} (${coef})`, na(r?.[coef]), naP(r?.[coef + "P"])]),
-      tes && isFinite(tes.p) ? ["TES (exact test)", `O = ${tes.O}, E = ${fmt(tes.E)}`, naP(tes.p)] : ["TES (test of excess significance)", "\u2014", "NA"],
-      waap && isFinite(waap.estimate) ? [
-        `WAAP-WLS (k_adequate\u202F=\u202F${waap.kAdequate} of ${waap.k}${waap.fallback ? "; fewer than 2, so all studies used" : ""})`,
-        `${fmt(profile.transform(waap.estimate))}, SE = ${fmt(waap.se)}, ${ciLevel}% CI [${fmt(profile.transform(waap.ci[0]))}, ${fmt(profile.transform(waap.ci[1]))}]`,
-        naP(waap.p)
-      ] : ["WAAP-WLS", "\u2014", "NA"],
-      hc && !hc.error ? [
-        "Henmi-Copas CI",
-        `${fmt(profile.transform(hc.beta))}, SE = ${fmt(hc.se)}, ${ciLevel}% CI [${fmt(profile.transform(hc.ci[0]))}, ${fmt(profile.transform(hc.ci[1]))}]`,
-        "\u2014"
-      ] : ["Henmi-Copas CI", "\u2014", "NA (k < 3)"],
-      hc && !hc.error && isFinite(hc.tau2) ? ["Henmi-Copas \u03C4\xB2 (DL, bias-robust)", fmt(hc.tau2), "\u2014"] : null
-    ].filter(Boolean);
-    const fsnLine = [
-      `Fail-safe N (Rosenthal): ${isFinite(fsn?.rosenthal) ? Math.round(fsn.rosenthal) : "\u2014"}`,
-      `Fail-safe N (Orwin, trivial=${fsnTrivial}, dir=${fsnDirection}): ${isFinite(fsn?.orwin) ? Math.round(fsn.orwin) : "\u2014"}`,
-      `Trim\u202F&\u202FFill: ${trimFillText(args)}`
-    ].join("  \xB7  ");
-    const note = `FAT = funnel asymmetry test; PET = precision-effect test; PEESE = precision-effect estimate with standard error (Stanley & Doucouliagos, 2014); \u2713 = PEESE preferred (PET one-sided p < .10). Harbord, Peters, Deeks, and R\xFCcker are variants of the Egger test for 2\xD72 tables; Peters and Deeks regress on a function of sample size, so there the slope measures bias; R\xFCcker with \u03C4\xB2 allows for effects that vary between studies, and its slope corresponds to the intercept of AS-Egger; TES = test of excess significance; O and E = observed and expected number of significant studies, E from the fixed-effect estimate and \u03C4\xB2, one-sided <em>p</em>; WAAP-WLS = weighted average of adequately powered studies; statistic is bias-corrected effect estimate [${ciLevel}% CI], unrestricted WLS; Henmi-Copas = bias-robust CI centred on FE estimate (DL \u03C4\xB2). NA = fewer than 3 eligible studies or missing cell counts.`;
-    return { headers: ["Test", "Statistic", "<em>p</em>"], rows, note, fsnLine, trimFill: trimFillText(args) };
-  }
-  function pCurveData(pcurve) {
-    if (!pcurve || pcurve.k < 3) return null;
-    const verdictLabels = {
-      "evidential": "Evidential value",
-      "no-evidential": "No evidential value",
-      "inconclusive": "Inconclusive",
-      "insufficient": "Insufficient data"
-    };
-    const fmtZ = (z) => isFinite(z) ? z.toFixed(3) : "\u2014";
-    const fmtPv = (p) => isFinite(p) ? fmtP_APA(p) : "\u2014";
-    const rows = [
-      [
-        "Right-skew test",
-        fmtZ(pcurve.rightSkewZ),
-        fmtPv(pcurve.rightSkewP),
-        fmtZ(pcurve.rightSkewHalfZ),
-        fmtPv(pcurve.rightSkewHalfP),
-        fmtPv(pcurve.rightSkewBinomP)
-      ],
-      [
-        "Flatness test",
-        fmtZ(pcurve.flatnessZ),
-        fmtPv(pcurve.flatnessP),
-        fmtZ(pcurve.flatnessHalfZ),
-        fmtPv(pcurve.flatnessHalfP),
-        fmtPv(pcurve.flatnessBinomP)
-      ]
-    ];
-    const verdict = verdictLabels[pcurve.verdict] ?? pcurve.verdict ?? "\u2014";
-    return {
-      kLine: `${pcurve.k} significant result${pcurve.k !== 1 ? "s" : ""} (p < .05), ${pcurve.kHalf} with p < .025`,
-      headers: ["Test", "Full <em>Z</em>", "Full <em>p</em>", "Half <em>Z</em>", "Half <em>p</em>", "Binomial <em>p</em>"],
-      rows,
-      verdict,
-      note: `Right-skew test H\u2080: no effect. Flatness test H\u2080: 33% power; a negative Z means flatter than that. Full curve: p < .05; half curve: p < .025. Stouffer's method. Verdict: ${verdict}, by the rules of Simonsohn et al. (2015) and their p-curve app 4.`
-    };
-  }
-  function puniformData(args) {
-    const { puniform, m, profile, ciLevel = "95" } = args;
-    if (!puniform || puniform.k < 3 || !isFinite(puniform.estimate)) return null;
-    const widthCiLabel = ciLevel + "% CI";
-    const tr = (v) => isFinite(v) ? profile.transform(v) : NaN;
-    const noteExtra = [
-      puniform.biasDetected ? "Bias detected (p < .05)." : "",
-      puniform.significantEffect ? "Significant effect after correction (p < .05)." : ""
-    ].filter(Boolean).join(" ");
-    const rows = [
-      [
-        "RE (uncorrected)",
-        isFinite(m.RE) ? fmt(tr(m.RE)) : "\u2014",
-        fmtCI_APA(tr(m.ciLow), tr(m.ciHigh)),
-        "\u2014",
-        "\u2014"
-      ],
-      [
-        "Fixed effect (uncorrected)",
-        fmt(tr(puniform.fe)),
-        fmtCI_APA(tr(puniform.feLow), tr(puniform.feHigh)),
-        fmt(puniform.Z_bias),
-        fmtP_APA(puniform.p_bias)
-      ],
-      [
-        "P-uniform (bias-corrected)",
-        isFinite(puniform.estimate) ? fmt(tr(puniform.estimate)) : "\u2014",
-        fmtCI_APA(tr(puniform.ciLow), tr(puniform.ciHigh)),
-        fmt(puniform.Z_sig),
-        fmtP_APA(puniform.p_sig)
-      ]
-    ];
-    const note = "Fixed-effect row: bias test (H\u2080: fixed-effect estimate = true effect). P-uniform row: significance test (H\u2080: \u03B4\u202F=\u202F0). CI = confidence interval." + (noteExtra ? " " + noteExtra : "");
-    return {
-      kLine: `${puniform.k} significant result${puniform.k !== 1 ? "s" : ""} (p < .05) used${puniform.kOpposite ? `, ${puniform.kOpposite} in the opposite direction left out` : ""}  \xB7  effect scale: ${profile.label}`,
-      headers: ["Method", "Estimate", widthCiLabel, "<em>Z</em>", "<em>p</em>"],
-      rows,
-      note
-    };
-  }
-  function selModelData(args) {
-    const { sel, profile, selLabel, ciLevel = "95" } = args;
-    if (!sel || sel.error) return null;
-    const fn = SEL_WEIGHT_FN[sel.weightFn];
-    const isMLE = !sel.fixed;
-    const fmtDisp = (v) => isFinite(v) ? fmt(profile.transform(v)) : "\u2014";
-    const fmtV = (v) => isFinite(v) ? fmt(v) : "\u2014";
-    const est = (v, se2) => fmtV(v) + (isFinite(se2) ? ` \xB1 ${fmtV(se2)}` : "");
-    const muAdj = fmtDisp(sel.mu);
-    const muUnadj = fmtDisp(sel.RE_unsel);
-    const [ciLo, ciHi] = sel.ci_mu.map(fmtDisp);
-    const headers = fn ? ["Quantity", "Value"] : ["<em>p</em>-value interval", "Selection weight \u03C9", "Studies"];
-    const rows = !fn ? sel.cuts.map((c, j) => [
-      `(${j === 0 ? "0" : sel.cuts[j - 1]}, ${c}]`,
-      isMLE && !isFinite(sel.se_omega[j]) ? `${fmtV(sel.omega[j])} (fixed)` : est(sel.omega[j], sel.se_omega[j]),
-      String(sel.nPerInterval[j])
-    ]) : sel.weightFn === "beta" ? [["Shape <em>a</em>", est(sel.a, sel.se_a)], ["Shape <em>b</em>", est(sel.b, sel.se_b)]] : [["Selection parameter \u03B4", est(sel.delta, sel.se_delta)]];
-    rows.push(
-      [`Adjusted \u03BC\u0302 [${ciLevel}% CI]`, `${muAdj} [${ciLo}, ${ciHi}]  \xB7  unadjusted: ${muUnadj}`],
-      ["Adjusted \u03C4\xB2", `${fmtV(sel.tau2)}  \xB7  unadjusted: ${fmtV(sel.tau2_unsel)}`]
-    );
-    if (isMLE && isFinite(sel.LRT)) rows.push(
-      [`LRT (H\u2080: ${fn ? fn.h0 : "no selection"})`, `\u03C7\xB2(${sel.LRTdf}) = ${fmtV(sel.LRT)}, <em>p</em> ${fmtP_APA(sel.LRTp)}`],
-      ["Log-likelihood", `selection model: ${fmtV(sel.logLikSel)}  \xB7  unadjusted: ${fmtV(sel.logLikUnsel)}`]
-    );
-    const sides = sel.sides === 2 ? "two-sided" : `one-sided, ${sel.direction === -1 ? "negative" : "positive"} effects favoured`;
-    const mode = !isMLE ? `Sensitivity analysis with fixed weights: ${selLabel}` : fn ? `Estimated ${fn.name} weight function` : "Estimated weights (MLE)";
-    const empty = isMLE && !fn ? sel.nPerInterval.map((n, j) => n === 0 ? j + 1 : 0).filter(Boolean) : [];
-    const emptyNote = empty.length === 0 ? "" : ` Interval${empty.length > 1 ? "s" : ""} ${empty.join(", ")} contain${empty.length > 1 ? "" : "s"} no studies, so the weight is fixed at 1.`;
-    return {
-      title: fn ? fn.title : "Step-Function Selection Model",
-      metaLine: `${mode}  \xB7  p-values: ${sides}  \xB7  k = ${sel.k}`,
-      headers,
-      rows,
-      note: (fn ? "" : "\u03C9 = selection weight relative to the first interval; ") + "\u03BC\u0302 = pooled estimate; CI = confidence interval" + (isMLE ? "; LRT = likelihood ratio test." + emptyNote : ". The weights are assumed, not estimated from the data, so compare how much the estimate moves under different weights. The CI holds only if the weights are correct; Vevea & Woods (2005) advise against reporting it."),
-      emptyNote: emptyNote.trim(),
-      nCols: headers.length,
-      isMLE,
-      converged: sel.converged,
-      convergence: convergenceBadge(sel.convergence),
-      LRTp: sel.LRTp,
-      muAdj,
-      ciLo,
-      ciHi,
-      muUnadj
-    };
-  }
-  function influenceData(args) {
-    const { influence, studies } = args;
-    if (!influence || !influence.length) return null;
-    const k = studies.filter((d) => !d.filled).length;
-    const em = "\u2014";
-    const rows = influence.map((d) => [
-      d.label,
-      isFinite(d.RE_loo) ? fmt(d.RE_loo) : em,
-      isFinite(d.deltaTau2) ? fmt(d.deltaTau2) : em,
-      isFinite(d.stdResidual) ? fmt(d.stdResidual) : em,
-      isFinite(d.DFBETA) ? fmt(d.DFBETA) : em,
-      isFinite(d.DFFITS) ? fmt(d.DFFITS) : em,
-      isFinite(d.covRatio) ? d.covRatio.toFixed(3) : em,
-      isFinite(d.hat) ? d.hat.toFixed(3) : em,
-      isFinite(d.cookD) ? d.cookD.toFixed(3) : em,
-      influenceFlags(d)
-    ]);
-    const flagged = influence.map((d) => influenceFlags(d) !== "");
-    return {
-      headers: ["Study", "RE (LOO)", "\u0394\u03C4\xB2", "Std. Residual", "DFBETA", "DFFITS", "CovRatio", "Hat", "Cook\u2019s D", "Flag"],
-      rows,
-      flagged,
-      note: `LOO = leave-one-out. ${influenceThresholds(k)}`
-    };
-  }
-  function subgroupData(args) {
-    const { subgroup, profile, ciLevel = "95" } = args;
-    if (!subgroup || subgroup.G < 2) return null;
-    const widthCiLabel = ciLevel + "% CI";
-    const rows = Object.entries(subgroup.groups).map(([g, r]) => {
-      const single = r.k === 1;
-      const y_disp = profile.transform(r.y);
-      const ci_lb = profile.transform(r.ci.lb);
-      const ci_ub = profile.transform(r.ci.ub);
-      return [
-        g,
-        String(r.k),
-        isFinite(y_disp) ? fmt(y_disp) : "\u2014",
-        single ? "\u2014" : isFinite(r.se) ? fmt(r.se) : "\u2014",
-        single ? "\u2014" : fmtCI_APA(ci_lb, ci_ub),
-        single ? "\u2014" : isFinite(r.tau2) ? r.tau2.toFixed(3) : "0",
-        single ? "\u2014" : isFinite(r.I2) ? r.I2.toFixed(1) : "0"
-      ];
-    });
-    return {
-      subtitle: `Subgroup Analysis Results (${profile.label})`,
-      headers: ["Group", "<em>k</em>", "Effect size", "SE", widthCiLabel, "\u03C4\xB2", "<em>I</em>\xB2 (%)"],
-      rows,
-      note: `CI = confidence interval. <em>Q</em>_total(${subgroup.k - 1}) = ${subgroup.Qtotal.toFixed(3)}  \xB7  <em>Q</em>_within(${subgroup.k - subgroup.G}) = ${subgroup.Qwithin.toFixed(3)}  \xB7  <em>Q</em>_between(${subgroup.df}) = ${subgroup.Qbetween.toFixed(3)}, <em>p</em> ${fmtP_APA(subgroup.p)}.${sentence(subgroupNotes(args))}`,
-      Qbetween: subgroup.Qbetween,
-      df: subgroup.df,
-      p: subgroup.p
-    };
-  }
-  function forestNote({ m, method, forestOptions }, ciLabel, widthCiLabel) {
-    const shown = forestOptions?.pooledDisplay ?? "RE";
-    const model = m.isMH || m.isPeto ? `Pooled by the ${m.isMH ? "Mantel-Haenszel" : "Peto"} method (fixed effect).` : [shown !== "RE" ? "FE = fixed effects." : "", shown !== "FE" ? `RE = random effects. \u03C4\xB2 estimated by ${method}.` : ""].filter(Boolean).join(" ");
-    return `${model} Error bars = ${widthCiLabel} (${ciLabel}). Diamond = pooled estimate and ${widthCiLabel}.`;
-  }
-  function studyTableData(args) {
-    const { studies, m, profile, ciLevel = "95" } = args;
-    const widthCiLabel = ciLevel + "% CI";
-    const showFEcol = !m.isMH && !m.isPeto;
-    const weights = studyWeights(studies, m);
-    const weightsFE = studyWeights(studies, m, "FE");
-    const zCrit = normalQuantile(0.5 + ciLevel / 200);
-    const seLabel = profile.isTransformedScale ? "SE (transformed)" : "SE";
-    const fmtV = (v) => isFinite(v) ? (+v).toFixed(3) : "\u2014";
-    const fmtPct = (v) => v !== null && isFinite(v) ? v.toFixed(1) + "%" : "\u2014";
-    const pooledEf = profile.transform(showFEcol ? m.RE : m.FE);
-    const pooledLo = profile.transform(m.ciLow);
-    const pooledHi = profile.transform(m.ciHigh);
-    const headers = [`Study`, `Effect size (${profile.label})`, seLabel, widthCiLabel, `${showFEcol ? "RE" : m.isMH ? "MH" : "Peto"} Weight (%)`];
-    if (showFEcol) headers.push("FE Weight (%)");
-    const rows = studies.map((d, i) => {
-      const pct = d.filled ? null : weights[i];
-      const pctFE = d.filled ? null : weightsFE[i];
-      const ef = profile.transform(d.yi);
-      const lo = profile.transform(d.yi - zCrit * d.se);
-      const hi = profile.transform(d.yi + zCrit * d.se);
-      const lbl = d.label.length > 40 ? d.label.slice(0, 39) + "\u2026" : d.label;
-      const cells = [lbl, fmtV(ef), fmtV(d.se), fmtCI_APA(lo, hi), fmtPct(pct)];
-      if (showFEcol) cells.push(fmtPct(pctFE));
-      return cells;
-    });
-    const pooledRow = [`Pooled (${m.isMH ? "MH" : m.isPeto ? "Peto" : "RE"})`, fmtV(pooledEf), fmtV(showFEcol ? m.seRE : m.seFE), fmtCI_APA(pooledLo, pooledHi), "100%"];
-    if (showFEcol) pooledRow.push("100%");
-    const weightNote = showFEcol ? "RE and FE weights shown." : `${m.isMH ? "Mantel-Haenszel" : "Peto"} weights shown.`;
-    const note = `Effect size = ${profile.label}. SE = standard error. CI = confidence interval. ${weightNote}` + (studies.some((d) => d.filled) ? " Trim-and-fill imputed rows are included." : "");
-    const filled = studies.map((d) => !!d.filled);
-    return { headers, rows, pooledRow, note, showFEcol, filled, seLabel };
-  }
-  function regressionData(args) {
-    const { reg, method, ciMethod, ciLevel = "95", adjPs = null, mccLabel = "" } = args;
-    if (!reg || reg.rankDeficient || !reg.colNames) return null;
-    const widthCiLabel = ciLevel + "% CI";
-    const ciLabel = REG_CI_LABEL[reg.test];
-    const statLabel = reg.dist === "t" ? `<em>t</em>(${reg.QEdf})` : "<em>z</em>";
-    const QMlabel = reg.QMdist === "F" ? `<em>F</em>(${reg.QMdf},\u202F${reg.QEdf})` : `\u03C7\xB2(${reg.QMdf})`;
-    const hasVif = Array.isArray(reg.vif) && reg.vif.some((v) => isFinite(v));
-    const hasRobust = reg.isClustered && Array.isArray(reg.robustSE);
-    const coefHeaders = ["Predictor", "\u03B2", "SE", statLabel, "<em>p</em>", widthCiLabel];
-    if (hasVif) coefHeaders.push("VIF");
-    if (hasRobust) coefHeaders.push("Rob. SE", "Rob. <em>t</em>", "Rob. <em>p</em>", "Rob. CI");
-    const coefRows = reg.colNames.map((name, j) => {
-      const [lo, hi] = reg.ci[j];
-      const cells = [
-        name,
-        fmt(reg.beta[j]),
-        fmt(reg.se[j]),
-        fmt(reg.zval[j]),
-        fmtP_APA(reg.pval[j]),
-        fmtCI_APA(lo, hi)
-      ];
-      if (hasVif) cells.push(j === 0 ? "\u2014" : isFinite(reg.vif?.[j]) ? fmt(reg.vif[j]) : "\u2014");
-      if (hasRobust) {
-        const rci = Array.isArray(reg.robustCi?.[j]) ? reg.robustCi[j] : [NaN, NaN];
-        cells.push(
-          fmt(reg.robustSE[j]),
-          isFinite(reg.robustZ?.[j]) ? fmt(reg.robustZ[j]) : "NA",
-          fmtP_APA(reg.robustP?.[j]),
-          fmtCI_APA(rci[0], rci[1])
-        );
-      }
-      return cells;
-    });
-    const R2str = reg.p > 1 && isFinite(reg.R2) ? ` <em>R</em>\xB2 = ${fmt(reg.R2 * 100)}%.` : "";
-    const clusterNote = hasRobust ? ` Cluster-robust SE (CR1): C = ${reg.clustersUsed} cluster${reg.clustersUsed === 1 ? "" : "s"}${reg.allSingletons ? "; all singletons (HC-robust)" : ""}.` : "";
-    const coefNote = `\u03B2 = unstandardised regression coefficient. SE = standard error. CI = confidence interval. <em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${fmtP_APA(reg.QEp)}.` + (reg.p > 1 ? ` <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> ${fmtP_APA(reg.QMp)}.` : "") + R2str + clusterNote + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres));
-    const metaLine = `k\u202F=\u202F${reg.k}  \xB7  ${method}  \xB7  ${ciLabel}  \xB7  \u03C4\xB2\u202F=\u202F${fmt(reg.tau2)}  \xB7  I\xB2\u202F=\u202F${fmt(reg.I2)}%`;
-    const metaExtra = (reg.p > 1 && isFinite(reg.R2) ? ` \xB7 R\xB2 = ${fmt(reg.R2 * 100)}%` : "") + (isFinite(reg.AIC) ? ` \xB7 AIC = ${fmt(reg.AIC)} \xB7 BIC = ${fmt(reg.BIC)} \xB7 LL = ${fmt(reg.LL)}` + (ciMethod === "KH" && isFinite(reg.s2) ? ` \xB7 KH s\xB2 = ${fmt(reg.s2)}` : "") : "");
-    let modTests = null;
-    if (reg.modTests && reg.modTests.length > 1) {
-      const modQlabel = reg.QMdist === "F" ? "<em>F</em>" : "\u03C7\xB2";
-      const hasLRT = reg.modTests.some((mt) => isFinite(mt.lrt));
-      const hasAdj = Array.isArray(adjPs) && adjPs.length === reg.modTests.length;
-      const modHeaders = [
-        "Moderator",
-        `${modQlabel} (Wald)`,
-        ...hasLRT ? ["LRT \u03C7\xB2"] : [],
-        "<em>df</em>",
-        "<em>p</em> (Wald)",
-        ...hasLRT ? ["<em>p</em> (LRT)"] : [],
-        ...hasAdj ? [`<em>p</em> (${mccLabel})`] : []
-      ];
-      const modRows = reg.modTests.map((mt, mi) => [
-        mt.name,
-        fmt(mt.QM),
-        ...hasLRT ? [isFinite(mt.lrt) ? fmt(mt.lrt) : "NA"] : [],
-        String(mt.QMdf),
-        fmtP_APA(mt.QMp),
-        ...hasLRT ? [isFinite(mt.lrtP) ? fmtP_APA(mt.lrtP) : "NA"] : [],
-        ...hasAdj ? [fmtP_APA(adjPs[mi])] : []
-      ]);
-      const lrtNote = hasLRT ? "LRT = Likelihood Ratio Test; uses ML estimation internally regardless of \u03C4\xB2 method." : "";
-      const adjNote = hasAdj ? ` ${mccLabel} correction applied across ${reg.modTests.length} moderator tests.` : "";
-      modTests = {
-        headers: modHeaders,
-        rows: modRows,
-        note: lrtNote + adjNote
-      };
-    }
-    return {
-      metaLine,
-      metaExtra,
-      coef: { headers: coefHeaders, rows: coefRows, note: coefNote },
-      modTests,
-      convergence: convergenceBadge(reg.convergence)
-    };
-  }
-  function locationScaleData(ls, ciLevel = "95") {
-    if (!ls || ls.rankDeficient) return null;
-    const widthCiLabel = ciLevel + "% CI";
-    const tau2min = ls.tau2_i ? Math.min(...ls.tau2_i) : NaN;
-    const tau2max = ls.tau2_i ? Math.max(...ls.tau2_i) : NaN;
-    const tau2rng = ls.q > 1 ? `\u03C4\xB2 range: [${fmt(tau2min)}, ${fmt(tau2max)}]` : `\u03C4\xB2 = ${fmt(ls.tau2_mean)}`;
-    const metaLine = `k = ${ls.k}  \xB7  ML  \xB7  ${REG_CI_LABEL[ls.test]}  \xB7  ${tau2rng}  \xB7  I\xB2 = ${fmt(ls.I2)}%  \xB7  LL = ${fmt(ls.LL)}`;
-    const statLabel = (df) => ls.dist === "t" ? `<em>t</em>(${df})` : "<em>z</em>";
-    const QMlabel = (df, df2) => ls.QMdist === "F" ? `<em>F</em>(${df}, ${df2})` : `\u03C7\xB2(${df})`;
-    const locHeaders = ["Term", "\u03B2", "SE", statLabel(ls.df_beta), "<em>p</em>", widthCiLabel];
-    const locRows = ls.locColNames.map((name, j) => {
-      const [lo, hi] = ls.ci_beta[j];
-      return [name, fmt(ls.beta[j]), fmt(ls.se_beta[j]), fmt(ls.zval_beta[j]), fmtP_APA(ls.pval_beta[j]), fmtCI_APA(lo, hi)];
-    });
-    const QMlocStr = ls.p > 1 && isFinite(ls.QM_loc) ? ` <em>Q</em>M_loc ${QMlabel(ls.QM_locDf, ls.df_beta)} = ${fmt(ls.QM_loc)}, <em>p</em> ${fmtP_APA(ls.QM_locP)}.` : "";
-    const locNote = `\u03B2 = location coefficient. <em>Q</em>E(${ls.QEdf}) = ${fmt(ls.QE)}, <em>p</em> ${fmtP_APA(ls.QEp)}.${QMlocStr}${sentence(centredNote(ls.locCentres))}`;
-    const scaleHeaders = ["Term", "\u03B3", "SE", statLabel(ls.df_gamma), "<em>p</em>", widthCiLabel, "exp(\u03B3)"];
-    const scaleRows = ls.scaleColNames.map((name, j) => {
-      const [lo, hi] = ls.ci_gamma[j];
-      return [
-        name,
-        fmt(ls.gamma[j]),
-        fmt(ls.se_gamma[j]),
-        fmt(ls.zval_gamma[j]),
-        fmtP_APA(ls.pval_gamma[j]),
-        fmtCI_APA(lo, hi),
-        j === 0 ? fmt(Math.exp(ls.gamma[j])) : ""
-      ];
-    });
-    const QMscaleStr = ls.q > 1 && isFinite(ls.QM_scale) ? ` <em>Q</em>M_scale ${QMlabel(ls.QM_scaleDf, ls.df_gamma)} = ${fmt(ls.QM_scale)}, <em>p</em> ${fmtP_APA(ls.QM_scaleP)}.` : "";
-    const LRstr = ls.q > 1 && isFinite(ls.LRchi2) ? ` LR test (scale mods): \u03C7\xB2(${ls.LRdf}) = ${fmt(ls.LRchi2)}, <em>p</em> ${fmtP_APA(ls.LRp)}.` : "";
-    const scaleNote = `\u03B3 = scale coefficient (log \u03C4\xB2\u1D62 = Z\u1D62\u03B3). exp(\u03B3\u2080) = \u03C4\xB2 when all scale predictors = 0.${QMscaleStr}${LRstr}${sentence(centredNote(ls.scaleCentres))}`;
-    let fitted = null;
-    if (ls.labels && ls.fitted) {
-      fitted = {
-        headers: ["Study", "<em>y</em>\u1D62", "<em>\u0177</em>\u1D62", "<em>e</em>\u1D62", "\u03C4\xB2\u1D62"],
-        rows: ls.labels.map((lbl, i) => [
-          lbl || String(i + 1),
-          fmt(ls.yi[i]),
-          fmt(ls.fitted[i]),
-          fmt(ls.residuals[i]),
-          fmt(ls.tau2_i[i])
-        ]),
-        note: "\u03C4\xB2\u1D62 = study-specific between-study variance from the scale model."
-      };
-    }
-    return { metaLine, locCoef: { headers: locHeaders, rows: locRows, note: locNote }, scaleCoef: { headers: scaleHeaders, rows: scaleRows, note: scaleNote }, fitted, convergence: convergenceBadge(ls.convergence) };
-  }
-  function regressionFittedData(reg) {
-    if (!reg || !reg.labels || !reg.fitted) return null;
-    const headers = ["Study", "<em>y</em>\u1D62", "<em>\u0177</em>\u1D62", "<em>e</em>\u1D62", "Std. <em>e</em>\u1D62"];
-    const rows = reg.labels.map((lbl, i) => {
-      const sr = reg.stdResiduals[i];
-      const flag = isFinite(sr) && Math.abs(sr) > Z_95;
-      return { cells: [lbl || String(i + 1), fmt(reg.yi[i]), fmt(reg.fitted[i]), fmt(reg.residuals[i]), fmt(sr)], flag };
-    });
-    const note = "Std. <em>e</em>\u1D62 = standardized residual. |Std. <em>e</em>\u1D62| > 1.96 may indicate outliers.";
-    return { headers, rows, note };
-  }
-  function permPval2(dist, observed) {
-    if (!isFinite(observed)) return NaN;
-    let exceeds = 0;
-    for (let i = 0; i < dist.length; i++) {
-      if (dist[i] >= observed) exceeds++;
-    }
-    return (1 + exceeds) / (dist.length + 1);
-  }
-  function permutationData(permResult, reg) {
-    if (!permResult || !reg) return null;
-    const { QM_dist, modQM_dist, nPerm, nMods } = permResult;
-    if (!QM_dist || !nPerm) return null;
-    const omniLabel = reg.QMdist === "F" ? `<em>F</em>(${reg.QMdf}, ${reg.QEdf})` : `\u03C7\xB2(${reg.QMdf})`;
-    const omniP = permPval2(QM_dist, reg.QM);
-    const mods = [];
-    if (nMods > 1 && Array.isArray(reg.modTests)) {
-      for (let mi = 0; mi < reg.modTests.length; mi++) {
-        const mt = reg.modTests[mi];
-        if (mt.QMdf === 0 || !mt.colIdxs || mt.colIdxs.length === 0) {
-          mods.push({ name: mt.name, label: "\u2014", observed: NaN, p: NaN });
-          continue;
-        }
-        const colDist = new Float64Array(nPerm);
-        for (let r = 0; r < nPerm; r++) colDist[r] = modQM_dist[r * nMods + mi];
-        const dfLabel = reg.QMdist === "F" ? `<em>F</em>(${mt.QMdf}, ${reg.QEdf})` : `\u03C7\xB2(${mt.QMdf})`;
-        mods.push({ name: mt.name, label: dfLabel, observed: mt.QM, p: permPval2(colDist, mt.QM) });
-      }
-    }
-    return { nPerm, omniLabel, omniObserved: reg.QM, omniP, mods };
-  }
-  function rveData(args) {
-    const { rveResult, rveRho = 0.8, rveMode = "corr", profile, ciLevel = "95" } = args;
-    if (!rveResult || rveResult.error) return null;
-    const widthCiLabel = ciLevel + "% CI";
-    const est = profile.transform(rveResult.est);
-    const lo = profile.transform(rveResult.ci[0]);
-    const hi = profile.transform(rveResult.ci[1]);
-    const isHier = rveMode === "hier";
-    const weightRows = isHier ? [
-      ["Weighting", "HIER MoM (Hedges, Tipton & Johnson, 2010)"],
-      ["\u03C9\xB2 (between-cluster)", fmt(rveResult.omega2)],
-      ["\u03C4\xB2 (within-cluster)", fmt(rveResult.tau2)]
-    ] : [
-      ["Weighting", "CORR (user-specified \u03C1)"],
-      ["\u03C1 (assumed within-cluster correlation)", fmt(rveRho)]
-    ];
-    const rows = [
-      ["Pooled estimate", `${fmt(est)}, ${widthCiLabel} [${fmt(lo)}, ${fmt(hi)}]`],
-      ["SE", fmt(rveResult.se)],
-      [`<em>t</em>(${rveResult.df})`, fmt(rveResult.t)],
-      ["<em>p</em>", fmtP_APA(rveResult.p)],
-      ...weightRows,
-      ["m (clusters)", String(rveResult.kCluster)],
-      ["<em>k</em> (studies)", String(rveResult.k)]
-    ];
-    const note = isHier ? "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). HIER MoM: \u03C9\xB2 (between-cluster) and \u03C4\xB2 (within-cluster) estimated via method-of-moments; weights = 1/(v\u2C7C + \u03C4\xB2 + \u03C9\xB2); sandwich SE scale m/(m\u2212p)." : "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). Working correlation model: \u03C1 assumed constant within cluster.";
-    return { headers: ["Parameter", "Value"], rows, note };
-  }
-  function threeLevelData(args) {
-    const { threeLevelResult, threeLevelMethod = "REML", profile, ciLevel = "95" } = args;
-    if (!threeLevelResult || threeLevelResult.error) return null;
-    const tl = threeLevelResult;
-    const method = threeLevelMethod ?? "REML";
-    const widthCiLabel = ciLevel + "% CI";
-    const mu = profile.transform(tl.mu);
-    const lo = profile.transform(tl.ci[0]);
-    const hi = profile.transform(tl.ci[1]);
-    const rows = [
-      ["Pooled estimate", `${fmt(mu)}, ${widthCiLabel} [${fmt(lo)}, ${fmt(hi)}]`],
-      ["SE", fmt(tl.se)],
-      ["<em>z</em>", fmt(tl.z)],
-      ["<em>p</em>", fmtP_APA(tl.p)],
-      ["\u03C3\xB2_within", fmt(tl.tau2_within)],
-      ["\u03C3\xB2_between", fmt(tl.tau2_between)],
-      ["<em>I</em>\xB2_within", `${fmt(tl.I2_within)}%`],
-      ["<em>I</em>\xB2_between", `${fmt(tl.I2_between)}%`],
-      [`<em>Q</em>(${tl.df})`, fmt(tl.Q)],
-      ["Estimation", method],
-      ["m (clusters)", String(tl.kCluster)],
-      ["<em>k</em> (studies)", String(tl.k)],
-      ["Log-likelihood", fmt(tl.logLikFull ?? tl.logLik)]
-    ];
-    const note = `Three-level model: studies nested within clusters. \u03C3\xB2_within = within-cluster, \u03C3\xB2_between = between-cluster between-study heterogeneity. ${method} estimation.`;
-    return { headers: ["Parameter", "Value"], rows, note, convergence: convergenceBadge(tl.convergence) };
-  }
-  function sensFv(v) {
-    return isFinite(v) ? v.toFixed(3) : "\u2014";
-  }
-  function sensFvp(v) {
-    return isFinite(v) ? v < 1e-3 ? "< .001" : v.toFixed(3).replace(/^0\./, ".") : "\u2014";
-  }
-  function sensitivityData(args) {
-    const { studies, m, method, ciMethod, profile, ciLevel = "95" } = args;
-    if (!studies || studies.length < 2) return null;
-    const alpha = 1 - ciLevel / 100;
-    const isMHorPeto = !!(m.isMH || m.isPeto);
-    const ivMethod = isMHorPeto ? "DL" : method;
-    const ivNote = isMHorPeto ? `Inverse-variance (DL) pooling, not ${m.isMH ? "Mantel-Haenszel" : "Peto"}. ` : "";
-    const widthCiLabel = ciLevel + "% CI";
-    const realStudies = studies.filter((d) => !d.filled);
-    const loo = leaveOneOut(realStudies, ivMethod, ciMethod, isMHorPeto ? null : m, { alpha });
-    const fullSig = loo.full.pval < 0.05;
-    const fullEst = profile.transform(loo.full.RE);
-    const looHeaders = ["Study omitted", "Estimate", `${widthCiLabel} (low)`, `${widthCiLabel} (high)`, "<em>I</em>\xB2 (%)", "\u03C4\xB2", "<em>p</em>", "\u0394 estimate"];
-    const looRows = loo.rows.map((row) => {
-      const est = profile.transform(row.estimate);
-      const lo = profile.transform(row.lb);
-      const hi = profile.transform(row.ub);
-      const delta = est - fullEst;
-      return [
-        row.label,
-        sensFv(est),
-        sensFv(lo),
-        sensFv(hi),
-        sensFv(row.i2),
-        sensFv(row.tau2),
-        sensFvp(row.pval),
-        (delta >= 0 ? "+" : "") + sensFv(delta)
-      ];
-    });
-    const sigChanges = loo.rows.map((row) => row.significant !== fullSig);
-    const looNote = ivNote + "Rows marked * change statistical significance (<em>p</em> = .05 threshold) when that study is omitted. \u0394 estimate = LOO estimate minus full-set estimate.";
-    const estData = estimatorComparison(realStudies, ciMethod, alpha);
-    const estHeaders = ["\u03C4\xB2 Estimator", "Estimate", `${widthCiLabel} (low)`, `${widthCiLabel} (high)`, "\u03C4\xB2", "<em>I</em>\xB2 (%)"];
-    const estRows = estData.map((row) => {
-      const isCurrent = !isMHorPeto && row.method === method;
-      return [
-        (TAU_LABELS[row.method] ?? row.method) + (isCurrent ? " \u2605" : ""),
-        sensFv(profile.transform(row.estimate)),
-        sensFv(profile.transform(row.lb)),
-        sensFv(profile.transform(row.ub)),
-        sensFv(row.tau2),
-        sensFv(row.i2)
-      ];
-    });
-    const estNote = (isMHorPeto ? ivNote : "\u2605 = currently selected estimator. ") + "Estimates on the same scale as the primary analysis.";
-    return { loo: { headers: looHeaders, rows: looRows, sigChanges, note: looNote }, est: { headers: estHeaders, rows: estRows, note: estNote } };
-  }
-  function _fmtBF(bf) {
-    if (!isFinite(bf)) return "NA";
-    return bf >= 1e3 || bf < 1e-3 ? bf.toExponential(2) : bf.toFixed(3);
-  }
-  function bayesData(args) {
-    const { bayesResult, bayesReMean, profile, ciLevel = "95" } = args;
-    if (!bayesResult || bayesResult.error) return null;
-    const widthCrLabel = ciLevel + "% CrI";
-    const muDisp = profile.transform(bayesResult.muMean);
-    const muCIDisp = bayesResult.muCI.map((v) => profile.transform(v));
-    const reDisp = isFinite(bayesReMean) ? profile.transform(bayesReMean) : NaN;
-    const muSDNote = sdScaleNote(profile);
-    const priorLine = `Prior: \u03BC ~ N(${bayesResult.mu0}, ${bayesResult.sigma_mu}\xB2)  \xB7  \u03C4 ~ HalfNormal(${bayesResult.sigma_tau})  \xB7  k = ${bayesResult.k} studies`;
-    const rows = [
-      [
-        `Posterior mean \u03BC`,
-        `${fmt(muDisp)}  \xB7  ${widthCrLabel} ${fmtCI_APA(muCIDisp[0], muCIDisp[1])}  \xB7  SD${muSDNote} = ${fmt(bayesResult.muSD)}`
-      ],
-      [
-        `Posterior mean \u03C4`,
-        `${fmt(bayesResult.tauMean)}  \xB7  ${widthCrLabel} ${fmtCI_APA(bayesResult.tauCI[0], bayesResult.tauCI[1])}  \xB7  SD = ${fmt(bayesResult.tauSD)}`
-      ],
-      ...isFinite(reDisp) ? [["Frequentist RE (comparison)", fmt(reDisp)]] : [],
-      ...isFinite(bayesResult.BF10) ? [[`Bayes Factor BF\u2081\u2080 (H\u2081: \u03BC\u22600)`, _fmtBF(bayesResult.BF10)]] : [],
-      ...bayesResult.BF10 < 1 && isFinite(bayesResult.BF01) ? [[`BF\u2080\u2081 = 1/BF\u2081\u2080 (H\u2080: \u03BC = 0)`, _fmtBF(bayesResult.BF01)]] : [],
-      ...isFinite(bayesResult.logBF10) ? [["log(BF\u2081\u2080)", bayesResult.logBF10.toFixed(3)]] : []
-    ];
-    return {
-      priorLine,
-      muSDNote,
-      tableName: `Bayesian Meta-Analysis Results (${profile.label})`,
-      headers: ["Statistic", "Value"],
-      rows,
-      note: `CrI = credible interval. Posterior mean \u03BC on ${profile.label} scale. Frequentist RE shown for comparison only.${anyCluster(args.studies ?? []) ? " " + BAYES_CLUSTER_NOTE : ""}`,
-      muPriorNote: `Prior: \u03BC ~ N(${bayesResult.mu0}, ${bayesResult.sigma_mu}\xB2); \u03C4 ~ HalfNormal(${bayesResult.sigma_tau}). Vertical line = posterior mean; shaded region = ${widthCrLabel}.`,
-      tauPriorNote: `Prior: \u03C4 ~ HalfNormal(${bayesResult.sigma_tau}).`,
-      profileLabel: profile.label
-    };
-  }
-  function bayesSensitivityData(sensitivityRows, profile, ciLevel = "95") {
-    if (!sensitivityRows || !sensitivityRows.length) return null;
-    const widthCrLabel = ciLevel + "% CrI";
-    const rows = sensitivityRows.map((row) => {
-      const muDisp = profile.transform(row.muMean);
-      const muCIDisp = row.muCI.map((v) => profile.transform(v));
-      const ciStr = `[${isFinite(muCIDisp[0]) ? fmt(muCIDisp[0]) : "NA"}, ${isFinite(muCIDisp[1]) ? fmt(muCIDisp[1]) : "NA"}]`;
-      return [String(row.sigma_mu), String(row.sigma_tau), isFinite(muDisp) ? fmt(muDisp) : "NA", ciStr, _fmtBF(row.BF10)];
-    });
-    return {
-      tableName: "Prior Sensitivity Analysis",
-      headers: ["\u03C3_\u03BC", "\u03C3_\u03C4", "Post. \u03BC", widthCrLabel, "BF\u2081\u2080"],
-      rows,
-      note: "Grid: \u03C3_\u03BC \u2208 {0.5, 1, 2}, \u03C3_\u03C4 \u2208 {0.25, 0.5, 1}. Diffuse priors approach the frequentist RE estimate."
-    };
-  }
-  function mvPooledData(res, alpha = 0.05) {
-    const { beta, se: se2, ci, z, pval, outcomeIds, method, struct, dist = "z", df } = res;
-    const ciPct = Math.round((1 - alpha) * 100);
-    const statHdr = dist === "t" ? `<em>t</em>` : `<em>z</em>`;
-    const headers = ["Outcome", "Estimate", "SE", `${ciPct}% CI`, statHdr, "<em>p</em>"];
-    const rows = outcomeIds.map((id, o) => {
-      const [lo, hi] = ci[o];
-      return [
-        String(id),
-        fmt(beta[o], 4),
-        fmt(se2[o], 4),
-        `[${fmt(lo, 4)}, ${fmt(hi, 4)}]`,
-        fmt(z[o], 3),
-        fmtP_APA(pval[o])
-      ];
-    });
-    const ciNote = dist === "t" ? `, t-dist (df = ${df})` : "";
-    return { title: `Pooled effect estimates per outcome (${method}, \u03A8 = ${struct}${ciNote})`, headers, rows, convergence: convergenceBadge(res.convergence) };
-  }
-  function mvBoundaryNote(res) {
-    const ids = res.outcomeIds.filter((_, o) => res.tau2[o] < 1e-6).map(String);
-    return ids.length ? `\u03C4\xB2 \u2248 0 for ${ids.join(", ")} \u2014 estimate is at the boundary; no detectable between-study heterogeneity for these outcomes.` : "";
-  }
-  function mvHeterogeneityData(res) {
-    const { tau2, I2, rho_between, outcomeIds, struct } = res;
-    const headers = struct === "CS" ? ["Outcome", "\u03C4\xB2", "<em>I</em>\xB2", "\u03C1 (between)"] : ["Outcome", "\u03C4\xB2", "<em>I</em>\xB2"];
-    const rows = outcomeIds.map((id, o) => {
-      const cells = [
-        String(id),
-        fmt(tau2[o], 5),
-        isFinite(I2[o]) ? (+I2[o]).toFixed(1) + "%" : "\u2014"
-      ];
-      if (struct === "CS") cells.push(fmt(rho_between ?? 0, 4));
-      return cells;
-    });
-    return { title: "Between-study heterogeneity", headers, rows, note: mvBoundaryNote(res) };
-  }
-  function mvMatrixData(res, matrix, title, d) {
-    if (res.struct !== "UN" || !matrix) return null;
-    const ids = res.outcomeIds.map(String);
-    return { title, headers: ["Outcome", ...ids], rows: matrix.map((row, i) => [ids[i], ...row.map((v) => fmt(v, d))]) };
-  }
-  function mvCovarianceData(res) {
-    return mvMatrixData(res, res.Psi, "Between-study covariance matrix \u03A8 (unstructured)", 5);
-  }
-  function mvCorrelationData(res) {
-    return mvMatrixData(res, res.corPsi, "Between-study correlations \u03C1", 4);
-  }
-  function mvTestsData(res) {
-    const { QM, df_QM, pQM, QE, df_QE, pQE, Fstat, pF, beta, P, dist = "z", df } = res;
-    const hasMods = beta.length > P;
-    const useFtest = dist === "t" && hasMods && isFinite(Fstat);
-    const headers = useFtest ? ["Test", "Statistic", "<em>df</em>", "<em>p</em>"] : ["Test", "\u03C7\xB2", "<em>df</em>", "<em>p</em>"];
-    const rows = [
-      ...hasMods && isFinite(QM) ? [
-        useFtest ? [`Omnibus test of moderators (<em>Q</em>M)`, `F = ${fmt(Fstat, 3)}`, `${df_QM}, ${df}`, fmtP_APA(pF)] : [`Omnibus test of moderators (<em>Q</em>M)`, fmt(QM, 3), String(df_QM), fmtP_APA(pQM)]
-      ] : [],
-      useFtest ? [`Residual heterogeneity (<em>Q</em>E)`, `\u03C7\xB2 = ${fmt(QE, 3)}`, String(df_QE), fmtP_APA(pQE)] : [`Residual heterogeneity (<em>Q</em>E)`, fmt(QE, 3), String(df_QE), fmtP_APA(pQE)]
-    ];
-    return { title: "Hypothesis tests", headers, rows };
-  }
-  function mvModeratorData(res, alpha = 0.05) {
-    const { beta, se: se2, ci, z, pval, betaNames = [], P, dist = "z" } = res;
-    if (beta.length <= P) return null;
-    const ciPct = Math.round((1 - alpha) * 100);
-    const statHdr = dist === "t" ? `<em>t</em>` : `<em>z</em>`;
-    const headers = ["Coefficient", "Estimate", "SE", `${ciPct}% CI`, statHdr, "<em>p</em>"];
-    const rows = beta.slice(P).map((b, i) => {
-      const j = P + i;
-      const [lo, hi] = ci[j];
-      return [
-        betaNames[j] ?? `\u03B2${j}`,
-        fmt(b, 4),
-        fmt(se2[j], 4),
-        `[${fmt(lo, 4)}, ${fmt(hi, 4)}]`,
-        fmt(z[j], 3),
-        fmtP_APA(pval[j])
-      ];
-    });
-    return { title: "Meta-regression coefficients", headers, rows };
-  }
-  function mvTables(res, alpha = 0.05) {
-    return [
-      mvPooledData(res, alpha),
-      mvModeratorData(res, alpha),
-      mvHeterogeneityData(res),
-      mvCovarianceData(res),
-      mvCorrelationData(res),
-      mvTestsData(res)
-    ].filter(Boolean);
-  }
-  function mvFitLine(res, rho) {
-    const { k, n, P, logLik: logLik2, AIC, BIC, AICc, method, struct, ciMethod = "normal", slopes = "separate", beta } = res;
-    const hasMods = beta.length > P;
-    return `k = ${k} \xB7 n = ${n} obs \xB7 P = ${P} outcomes | log-lik = ${fmt(logLik2, 4)} \xB7 AIC = ${fmt(AIC, 2)} \xB7 BIC = ${fmt(BIC, 2)}` + (isFinite(AICc) ? ` \xB7 AICc = ${fmt(AICc, 2)}` : "") + ` | ${method}, \u03A8 = ${struct}, CI = ${ciMethod === "t" ? "t-dist" : "normal"}` + (hasMods ? ` \xB7 slopes = ${slopes}` : "") + (isFinite(rho) ? ` | assumed within-study correlation \u03C1 = ${rho}` : "");
-  }
-  function mvStudyData(rows, alpha = 0.05) {
-    if (!rows || !rows.length) return null;
-    const ciPct = Math.round((1 - alpha) * 100);
-    const zVal = normalQuantile(1 - alpha / 2);
-    const headers = ["Study", "Outcome", "<em>y</em>\u1D62", "<em>v</em>\u1D62", "SE", `${ciPct}% CI`];
-    const dataRows = rows.map((r) => {
-      const se_r = Math.sqrt(r.vi);
-      return [
-        String(r.study_id),
-        String(r.outcome_id),
-        fmt(r.yi, 4),
-        fmt(r.vi, 4),
-        fmt(se_r, 4),
-        `[${fmt(r.yi - zVal * se_r, 4)}, ${fmt(r.yi + zVal * se_r, 4)}]`
-      ];
-    });
-    return { title: "Individual study effect sizes", headers, rows: dataRows };
-  }
-  var MISSING_R_NOTE, BAYES_CLUSTER_NOTE, anyCluster, subgroupNotes, orchardNote, sdScaleNote, sentence, centredNote, trimFillText, CUMULATIVE_ORDER, cumulativeNote, SEL_WEIGHT_FN, influenceFlags, influenceThresholds, REG_CI_LABEL, TAU_LABELS;
-  var init_sections = __esm({
-    "js/io/sections.js"() {
-      init_format();
-      init_utils();
-      init_constants();
-      init_influence();
-      init_binary();
-      MISSING_R_NOTE = "Some paired studies are missing correlation (r). Assumed r = 0.5 for computation.";
-      BAYES_CLUSTER_NOTE = "Bayesian analysis does not incorporate cluster-robust adjustment.";
-      anyCluster = (studies) => studies.some((s) => !s.filled && s.cluster?.trim());
-      subgroupNotes = ({ subgroup, m, studies = [] }) => [
-        subgroup.kNoGroup > 0 && `${subgroup.kNoGroup} ${subgroup.kNoGroup === 1 ? "study" : "studies"} without a group not included.`,
-        anyCluster(studies) && "SEs within groups are not cluster-robust.",
-        (m?.isMH || m?.isPeto) && "Groups are pooled with inverse-variance (DL) weights."
-      ].filter(Boolean).join(" ");
-      orchardNote = ({ subgroup, m, studies, ciLevel = "95" }) => "Point size increases with precision (1/SE). " + (subgroup?.G > 1 ? `Diamond and band = estimate and ${ciLevel}% CI of each group, from the subgroup analysis; a group of one study has none.${sentence(subgroupNotes({ subgroup, m, studies }))}` : `Diamond = pooled estimate; dark band = ${ciLevel}% CI${isFinite(m.predLow) && isFinite(m.predHigh) ? `; pale band = ${ciLevel}% prediction interval` : ""}.`);
-      sdScaleNote = (profile) => profile.isLog ? " (log)" : profile.analysisScaleLabel ? ` (${profile.analysisScaleLabel})` : "";
-      sentence = (s) => s ? " " + s : "";
-      centredNote = (centres) => Object.entries(centres ?? {}).map(([name, c]) => `${name} is centred at ${c}: its powers are of (${name} \u2212 ${c}), and the other coefficients describe a study at that value.`).join(" ");
-      trimFillText = ({ useTF, tf, tfEstimator }) => useTF ? `ON (${tfEstimator ? `${tfEstimator} estimator, ` : ""}${tf?.length ?? 0} filled)` : "OFF";
-      CUMULATIVE_ORDER = {
-        input: "in dataset order",
-        precision_desc: "from most to least precise",
-        precision_asc: "from least to most precise",
-        effect_asc: "from smallest to largest effect",
-        effect_desc: "from largest to smallest effect"
-      };
-      cumulativeNote = (order, widthCiLabel) => `Studies added ${CUMULATIVE_ORDER[order] ?? CUMULATIVE_ORDER.input}. Effect and ${widthCiLabel} shown at each cumulative step.`;
-      SEL_WEIGHT_FN = {
-        halfnorm: { title: "Half-Normal Selection Model", name: "half-normal", h0: "\u03B4 = 0" },
-        power: { title: "Power Selection Model", name: "power", h0: "\u03B4 = 0" },
-        negexp: { title: "Negative Exponential Selection Model", name: "negative exponential", h0: "\u03B4 = 0" },
-        beta: { title: "Beta Selection Model", name: "beta", h0: "<em>a</em> = <em>b</em> = 1" }
-      };
-      influenceFlags = (d) => [
-        d.outlier ? "Outlier" : "",
-        d.influential ? "Influential" : "",
-        d.highLeverage ? "Hi-Lev" : "",
-        d.highCookD ? "Hi-Cook" : "",
-        d.highDffits ? "Hi-DFFITS" : "",
-        d.highCovRatio ? d.covRatio < 1 ? "Lo-CovRatio" : "Hi-CovRatio" : ""
-      ].filter(Boolean).join(", ");
-      influenceThresholds = (k) => `Thresholds: Hat > ${fmt(2 / k)} (= 2/k); Cook\u2019s D > ${fmt(4 / k)} (= 4/k); |DFFITS| > ${fmt(3 * Math.sqrt(1 / Math.max(k - 1, 1)))} (= 3\xB7\u221A(1/(k\u22121))); CovRatio outside [${fmt(1 - 1 / k)}, ${fmt(1 + 1 / k)}] (= 1 \xB1 1/k).`;
-      REG_CI_LABEL = { KH: "Knapp-Hartung", t: "t-distribution", z: "Normal CI" };
-      TAU_LABELS = {
-        DL: "DerSimonian-Laird (DL)",
-        REML: "REML",
-        PM: "Paule-Mandel (PM)",
-        EB: "Empirical Bayes (EB)",
-        PMM: "PM-Median (PMM)",
-        GENQM: "GENQ-Median",
-        ML: "Maximum Likelihood (ML)",
-        HS: "Hunter-Schmidt (HS)",
-        HE: "Hedges (HE)",
-        SJ: "Sidik-Jonkman (SJ)",
-        GENQ: "GENQ",
-        SQGENQ: "SQGENQ",
-        DLIT: "DLIT",
-        EBLUP: "EBLUP",
-        HSk: "HSk"
-      };
     }
   });
 
@@ -11746,37 +12384,40 @@ var App = (() => {
       tfEstimator,
       useTFAdjusted,
       isMHorPeto,
+      isGLMM,
       hasClusters,
       rveRho,
       rveMode,
       threeLevelMethod
     } = opts;
+    const isIV = !isMHorPeto && !isGLMM;
     let tf = [], all = studies;
-    if (useTF && !isMHorPeto) {
+    if (useTF && isIV) {
       tf = trimFill(studies, method, tfEstimator).filled;
       all = [...studies, ...tf];
     }
     let m;
     if (method === "MH") m = metaMH(studies, type, alpha);
     else if (method === "Peto") m = metaPeto(studies, alpha);
+    else if (isGLMM) m = glmmResult(studies, type, ciMethod, alpha);
     else if (hasClusters) m = robustMeta(studies, method, ciMethod, alpha);
     else m = meta(studies, method, ciMethod, alpha);
     if (m.error) return { m, tf, all, profileLikResult: null, mAdjusted: null, rveResult: null, threeLevelResult: null };
     const profileLikResult = (method === "ML" || method === "REML") && studies.length >= 2 ? profileLikTau2(studies, { method, alpha }) : null;
-    const mAdjusted = useTF && useTFAdjusted ? tf.length > 0 ? meta([...studies, ...tf], method, ciMethod, alpha) : m : null;
-    const rveResult = hasClusters && !isMHorPeto ? rvePooled(studies, { rho: rveRho, alpha, omega2: rveMode === "hier" ? "MoM" : 0 }) : null;
-    const threeLevelResult = hasClusters && !isMHorPeto ? meta3level(studies, { method: threeLevelMethod ?? "REML", alpha }) : null;
+    const mAdjusted = useTF && useTFAdjusted && !isGLMM ? tf.length > 0 ? meta([...studies, ...tf], method, ciMethod, alpha) : m : null;
+    const rveResult = hasClusters && isIV ? rvePooled(studies, { rho: rveRho, alpha, omega2: rveMode === "hier" ? "MoM" : 0 }) : null;
+    const threeLevelResult = hasClusters && isIV ? meta3level(studies, { method: threeLevelMethod ?? "REML", alpha }) : null;
     return { m, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult };
   }
   function _runBayesBatch(studies, m, opts) {
-    const { bayesMu0, bayesSigmaMu, bayesSigmaTau, alpha, isMHorPeto } = opts;
-    if (studies.length < 2 || isMHorPeto) return { bayesResult: null, reMeanRef: NaN, sensitivityRows: null };
+    const { bayesMu0, bayesSigmaMu, bayesSigmaTau, alpha, isMHorPeto, isGLMM } = opts;
+    if (studies.length < 2 || isMHorPeto || isGLMM) return { bayesResult: null, reMeanRef: NaN, sensitivityRows: null };
     const reMeanRef = isFinite(m.RE) ? m.RE : m.FE;
     const bayesResult = bayesMeta(studies, { mu0: bayesMu0, sigma_mu: bayesSigmaMu, sigma_tau: bayesSigmaTau, alpha });
     const sensitivityRows = bayesResult.error ? null : priorSensitivity(studies, { mu0: bayesMu0, alpha });
     return { bayesResult, reMeanRef, sensitivityRows };
   }
-  function _runPubBiasBatch(studies, m, opts) {
+  function _runPubBiasBatch(studies, iv, opts) {
     const {
       alpha,
       selModeVal,
@@ -11796,7 +12437,7 @@ var App = (() => {
     const petpeese = petPeeseTest(studies);
     const fatpet = petpeese.fat;
     const fsn = failSafeN(studies, alpha, fsnTrivial, fsnDirection);
-    const tes = tesTest(studies, m);
+    const tes = tesTest(studies, iv.m);
     const waap = waapWls(studies, alpha);
     const pcurve = pCurve(studies);
     const puniform = pUniform(studies, alpha);
@@ -11843,11 +12484,11 @@ var App = (() => {
       selResult
     };
   }
-  function _runSensitivityBatch(studies, m, opts) {
-    const { method, ciMethod, alpha, cumulativeOrder } = opts;
-    const influence = influenceDiagnostics(studies, method, ciMethod, alpha);
+  function _runSensitivityBatch(studies, iv, opts) {
+    const { type, method, ciMethod, alpha, cumulativeOrder, isGLMM } = opts;
+    const influence = influenceDiagnostics(studies, iv.method, ciMethod, alpha);
     const baujatResult = baujat(studies);
-    const blupResult = m && isFinite(m.tau2) && m.tau2 > 0 && studies.length >= 2 ? blupMeta(studies, m, alpha) : null;
+    const blupResult = !isGLMM && isFinite(iv.m.tau2) && iv.m.tau2 > 0 && studies.length >= 2 ? blupMeta(studies, iv.m, alpha) : null;
     const qqResiduals = influence.map((d) => d.stdResidual).filter(isFinite);
     const qqLabels = influence.filter((d) => isFinite(d.stdResidual)).map((d) => d.label);
     const cumulativeStudies = studies.slice();
@@ -11855,27 +12496,30 @@ var App = (() => {
     else if (cumulativeOrder === "precision_asc") cumulativeStudies.sort((a, b) => b.vi - a.vi);
     else if (cumulativeOrder === "effect_asc") cumulativeStudies.sort((a, b) => a.yi - b.yi);
     else if (cumulativeOrder === "effect_desc") cumulativeStudies.sort((a, b) => b.yi - a.yi);
-    const cumResults = cumulativeMeta(cumulativeStudies, method, ciMethod, alpha);
+    const cumResults = cumulativeMeta(cumulativeStudies, method, ciMethod, alpha, type);
     return { influence, baujatResult, blupResult, qqResiduals, qqLabels, cumResults, cumulativeStudies };
   }
-  function _runRegressionBatch(studies, m, opts) {
-    const { method, ciMethod, alpha, modSpec, scaleModSpec, interactionSpec } = opts;
-    const subgroup = subgroupAnalysis(studies, method, ciMethod, alpha);
+  function _runRegressionBatch(studies, iv, opts) {
+    const { type, method, ciMethod, alpha, modSpec, scaleModSpec, interactionSpec } = opts;
+    const subgroup = subgroupAnalysis(studies, method, ciMethod, alpha, type);
     let reg = null, ls = null;
     if (scaleModSpec.length > 0) {
       ls = lsModel(studies, modSpec, scaleModSpec, { ciMethod, alpha, locInteractions: interactionSpec });
     } else if (modSpec.length > 0 || interactionSpec.length > 0) {
-      reg = metaRegression(studies, modSpec, method, ciMethod, { alpha, interactions: interactionSpec });
+      reg = metaRegression(studies, modSpec, iv.method, ciMethod, { alpha, interactions: interactionSpec });
     }
     return { subgroup, reg, ls };
   }
   function runAnalysisHeadless(studies, type, opts) {
     const profile = effectProfiles[type];
+    opts = { ...opts, type, isGLMM: opts.method === "GLMM" };
     const coreMeta = _runCoreMeta(studies, opts);
     const { m, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult } = coreMeta;
     if (m.error) {
       return {
         m,
+        ivMethod: null,
+        mIV: null,
         tf,
         all,
         profileLikResult,
@@ -11917,12 +12561,15 @@ var App = (() => {
         opts
       };
     }
+    const iv = opts.isGLMM ? { method: "ML", m: meta(studies, "ML", opts.ciMethod, opts.alpha) } : { method: opts.method, m };
     const { bayesResult, reMeanRef, sensitivityRows } = _runBayesBatch(studies, m, opts);
-    const pubBias = _runPubBiasBatch(studies, m, opts);
-    const sensitivity = _runSensitivityBatch(studies, m, opts);
-    const regression = _runRegressionBatch(studies, m, opts);
+    const pubBias = _runPubBiasBatch(studies, iv, opts);
+    const sensitivity = _runSensitivityBatch(studies, iv, opts);
+    const regression = _runRegressionBatch(studies, iv, opts);
     return {
       m,
+      ivMethod: opts.isGLMM ? iv.method : null,
+      mIV: opts.isGLMM ? iv.m : null,
       tf,
       all,
       profileLikResult,
@@ -11956,6 +12603,8 @@ var App = (() => {
     } = settings;
     const {
       m,
+      ivMethod,
+      mIV,
       tf,
       all,
       profileLikResult,
@@ -12026,6 +12675,8 @@ var App = (() => {
     return {
       studies: all,
       m,
+      ivMethod,
+      mIV,
       profile,
       reg,
       ls,
@@ -12107,7 +12758,7 @@ var App = (() => {
     return escapeHTML(fmtP_APA(p));
   }
   function renderRich(s) {
-    return cellRich(s).map((r) => r.italic ? `<em>${esc(r.text)}</em>` : esc(r.text)).join("");
+    return cellRich(s).map((r) => r.italic ? `<em>${esc(r.text)}</em>` : r.sub ? `<sub>${esc(r.text)}</sub>` : esc(r.text)).join("");
   }
   function buildTableAPA(tableNum, subtitle, headers, rows, note = "") {
     const head = `<thead><tr>${headers.map((h) => `<th>${h}</th>`).join("")}</tr></thead>`;
@@ -12164,6 +12815,7 @@ ${noteBlock}`;
     }
     if (args.m?.isMH) add("MH");
     if (args.m?.isPeto) add("PETO");
+    if (args.m?.isGLMM) add("GLMM");
     const methodMap = {
       DL: "DL",
       REML: "REML",
@@ -12175,7 +12827,7 @@ ${noteBlock}`;
       HS: "HS",
       BM: "BM"
     };
-    add(methodMap[method]);
+    add(methodMap[args.ivMethod ?? method]);
     if (ciMethod === "KH") add("KH");
     if (ciMethod === "PL") add("PL");
     add("Q");
@@ -12220,14 +12872,13 @@ ${noteBlock}`;
   }
   function sectionSummary(args) {
     const { m, profile, method, ciMethod, useTF, tf, studies, nextTable, ciLevel } = args;
-    const k = studies.filter((d2) => !d2.filled).length;
-    const methodLabel = m.isMH ? "Mantel-Haenszel" : m.isPeto ? "Peto" : method;
+    const methodLabel = poolingLabel(m, method);
     const ciLabel = ciMethod === "KH" ? "Knapp-Hartung" : ciMethod === "t" ? "t-distribution" : ciMethod === "PL" ? "Profile Likelihood" : "Normal (z)";
     const settingsProse = `<p class="meta-line">
     Effect type: ${esc(profile.label)} &nbsp;\xB7&nbsp;
     Pooling: ${esc(methodLabel)} &nbsp;\xB7&nbsp;
     CI method: ${esc(ciLabel)} &nbsp;\xB7&nbsp;
-    k = ${k}${tf.length > 0 ? ` + ${tf.length} imputed (trim &amp; fill)` : ""}
+    k = ${pooledK(m, studies)}${m.kLeftOut > 0 ? ` (${m.kLeftOut} left out)` : ""}${tf.length > 0 ? ` + ${tf.length} imputed (trim &amp; fill)` : ""}
   </p>`;
     const d = summaryData(args);
     const statsRows = d.rows.map(([label, value], i) => {
@@ -12303,8 +12954,8 @@ ${noteBlock}`;
   ${buildTableAPA(nextTable(), "P-uniform Bias-Corrected Estimates", d.headers, rows, renderRich(d.note))}
 </section>`;
   }
-  function sectionSelectionModel(sel, profile, selLabel, nextTable, ciLevel) {
-    const d = selModelData({ sel, profile, selLabel, ciLevel });
+  function sectionSelectionModel(sel, profile, selLabel, nextTable, ciLevel, ivMethod) {
+    const d = selModelData({ sel, profile, selLabel, ciLevel, ivMethod });
     if (!d) return "";
     const htmlRows = d.rows.map((r) => r.length < d.nCols ? `<tr><td>${renderRich(r[0])}</td><td colspan="${d.nCols - 1}">${renderRich(r[1])}</td></tr>` : `<tr>${r.map((c) => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
     const direction = sel.mu > sel.RE_unsel ? "higher" : "lower";
@@ -12317,9 +12968,9 @@ ${noteBlock}`;
   ${convWarn(d.convergence)}${buildTableAPA(nextTable(), "Selection Model Results", d.headers, htmlRows, renderRich(d.note) + " " + interpNote)}
 </section>`;
   }
-  function sectionInfluence(influence, k, nextTable) {
+  function sectionInfluence(influence, k, nextTable, args) {
     if (!influence || !influence.length) return "";
-    const d = influenceData({ influence, studies: Array.from({ length: k }, () => ({ filled: false })) });
+    const d = influenceData({ ...args, influence, studies: Array.from({ length: k }, () => ({ filled: false })) });
     const apaRows = d.rows.map((r, i) => {
       const cls = d.flagged[i] ? ' class="flagged"' : "";
       return `<tr${cls}>${r.map((c) => `<td>${renderRich(c)}</td>`).join("")}</tr>`;
@@ -12353,7 +13004,7 @@ ${noteBlock}`;
     const d = subgroupData(args);
     if (!d) return "";
     const apaRows = d.rows.map((r) => `<tr>${r.map((c) => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
-    const note = renderRich(d.note).replace("<em>Q</em>_total", "<em>Q</em><sub>total</sub>").replace("<em>Q</em>_within", "<em>Q</em><sub>within</sub>").replace("<em>Q</em>_between", "<em>Q</em><sub>between</sub>");
+    const note = renderRich(d.note);
     return `
 <section>
   <h2>Subgroup Analysis</h2>
@@ -12379,15 +13030,16 @@ ${noteBlock}`;
 <section>
   <h2>Study-Level Results</h2>
   <p class="apa-table-title">Table ${nextTable()}</p>
-  <p class="apa-table-subtitle">Study-Level Effect Sizes and Weights</p>
+  <p class="apa-table-subtitle">${d.subtitle}</p>
   <table class="apa-table">${head}${body}${foot}</table>
 </section>`;
   }
-  function sectionRegression(reg, method, ciMethod, nextTable, widthCiLabel = "95% CI", adjPs = null, mccLabel = "") {
+  function sectionRegression(reg, args, nextTable, widthCiLabel = "95% CI", adjPs = null, mccLabel = "") {
+    const { ciMethod } = args;
     if (!reg || reg.rankDeficient || !reg.colNames) return "";
     const R2row = reg.p > 1 && isFinite(reg.R2) ? ` \xB7 R\xB2 = ${fmt(reg.R2 * 100)}%` : "";
     const aicRow = isFinite(reg.AIC) ? ` \xB7 AIC = ${fmt(reg.AIC)} \xB7 BIC = ${fmt(reg.BIC)} \xB7 LL = ${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` \xB7 KH s\xB2 = ${fmt(reg.s2)}` : ""}` : "";
-    const d = regressionData({ reg, method, ciMethod, ciLevel: widthCiLabel.replace("% CI", ""), adjPs, mccLabel });
+    const d = regressionData({ ...args, ciLevel: widthCiLabel.replace("% CI", ""), adjPs, mccLabel });
     if (!d) return "";
     const coefRows = d.coef.rows.map((r, j) => {
       const cls = j === 0 ? ' class="intercept"' : "";
@@ -12468,9 +13120,9 @@ ${noteBlock}`;
   ${convWarn(d.convergence)}${buildTableAPA(nextTable(), "Three-Level Model Estimates", d.headers, bodyRows, esc(d.note))}
 </section>`;
   }
-  function sectionLocationScale(ls, nextTable, widthCiLabel = "95% CI") {
+  function sectionLocationScale(ls, nextTable, widthCiLabel = "95% CI", note = "") {
     if (!ls || ls.rankDeficient) return "";
-    const d = locationScaleData(ls, widthCiLabel.replace("% CI", ""));
+    const d = locationScaleData(ls, widthCiLabel.replace("% CI", ""), note);
     if (!d) return "";
     const locRows = d.locCoef.rows.map((r, j) => {
       const cls = j === 0 ? ' class="intercept"' : "";
@@ -12620,7 +13272,7 @@ ${noteBlock}`;
       win.addEventListener("load", () => win.print(), { once: true });
     }
   }
-  function sectionGosh(goshResult, profile, xAxis, nextFigure, theme = "default") {
+  function sectionGosh(goshResult, profile, xAxis, nextFigure, note) {
     if (!goshResult || goshResult.error) {
       return `
 <section>
@@ -12642,7 +13294,7 @@ ${noteBlock}`;
   <p class="note">Plot image not available.</p>
 </section>`;
     }
-    const goshNote = `Each point represents one non-empty subset of studies. x-axis: ${esc(xAxisLabel)}. ${esc(sampleLine)} Fixed-effects model.`;
+    const goshNote = withNote(`Each point represents one non-empty subset of studies. x-axis: ${esc(xAxisLabel)}. ${esc(sampleLine)} Fixed-effects model.`, note);
     return `
 <section>
   <h2>GOSH Plot (Graphical Display of Study Heterogeneity)</h2>
@@ -12754,6 +13406,7 @@ ${noteBlock}`;
       svgBayesMu: liveSVG("bayesMuPlot"),
       svgBayesTau: liveSVG("bayesTauPlot")
     };
+    const ivNote = inverseVarianceNote(args);
     const body = [
       sectionSummary(rArgs),
       sectionPlot(
@@ -12780,13 +13433,13 @@ ${noteBlock}`;
       sectionPubBias(rArgs),
       sectionSensitivity(rArgs, nextTable),
       sectionSubgroup(args, nextTable),
-      sectionInfluence(influence, k, nextTable),
+      sectionInfluence(influence, k, nextTable, args),
       sectionPlot(
         "Influence Plot",
         [liveSVG("influencePlot")],
         nextFigure,
         `Influence diagnostics for k\u202F=\u202F${k} studies`,
-        "Each point = one study. Dashed lines = thresholds: hat value 2/k and Cook's distance 4/k."
+        withNote("Each point = one study. Dashed lines = thresholds: hat value 2/k and Cook's distance 4/k.", ivNote)
       ),
       sectionPlot(
         "BLUPs",
@@ -12800,14 +13453,14 @@ ${noteBlock}`;
         [liveSVG("baujatPlot")],
         nextFigure,
         `Baujat plot of contribution to Q statistic against overall influence on the pooled estimate`,
-        ``
+        inverseVarianceNote(args, "")
       ),
       sectionPlot(
         "Normal Q-Q Plot",
         [liveSVG("qqPlot")],
         nextFigure,
         `Normal Q-Q plot of internally standardised residuals from the random-effects model`,
-        `Points near the reference line support the normality assumption. Orange points have |z|\u202F>\u202F2.`
+        withNote(`Points near the reference line support the normality assumption. Orange points have |z|\u202F>\u202F2.`, ivNote)
       ),
       sectionPlot(
         "Radial (Galbraith) Plot",
@@ -12828,7 +13481,7 @@ ${noteBlock}`;
         cumForestSVGs.length ? cumForestSVGs : [liveSVG("cumulativePlot")],
         nextFigure,
         `Cumulative forest plot of ${esc(profile.label)}`,
-        cumulativeNote(cumForestOptions?.order, widthCiLabel)
+        cumulativeNote(cumForestOptions?.order, widthCiLabel, { m, results: cumForestOptions?.results })
       ),
       sectionPlot(
         "Cumulative Funnel Plot",
@@ -12865,10 +13518,11 @@ ${noteBlock}`;
         [liveSVG("pUniformPlot")],
         nextFigure,
         `P-uniform plot (van Assen et al., 2015)`,
-        ``
+        arrowNote([m.ciLow, m.ciHigh])
       ),
-      sectionSelectionModel(sel ?? null, profile, selLabel ?? "", nextTable, args.ciLevel ?? "95"),
-      sectionGosh(gosh ?? null, profile, goshXAxis ?? "I2", nextFigure, theme),
+      // the row of the pooled result, possible with a GLMM
+      sectionSelectionModel(sel ?? null, profile, selLabel ?? "", nextTable, args.ciLevel ?? "95", args.ivMethod),
+      sectionGosh(gosh ?? null, profile, goshXAxis ?? "I2", nextFigure, inverseVarianceNote(args, "")),
       sectionPlot(
         "Risk-of-bias Traffic Light",
         [liveSVG("robTrafficLight")],
@@ -12883,8 +13537,8 @@ ${noteBlock}`;
         `Risk-of-bias summary plot`,
         ``
       ),
-      sectionLocationScale(ls, nextTable, widthCiLabel),
-      sectionRegression(reg, method, ciMethod, nextTable, widthCiLabel, adjRegPs, mccLabel),
+      sectionLocationScale(ls, nextTable, widthCiLabel, ivNote),
+      sectionRegression(reg, args, nextTable, widthCiLabel, adjRegPs, mccLabel),
       sectionPermutation(permResult, reg, nextTable),
       ...bubbleSVGs.map(
         ({ svg, moderator }) => sectionPlot(
@@ -12908,7 +13562,7 @@ ${noteBlock}`;
   <h1>Meta-Analysis Report</h1>
   <p class="report-meta">
     Generated ${esc(date)}
-    &nbsp;\xB7&nbsp; k = ${k}${tf.length > 0 ? ` + ${tf.length} imputed` : ""}
+    &nbsp;\xB7&nbsp; k = ${pooledK(m, studies)}${tf.length > 0 ? ` + ${tf.length} imputed` : ""}
     &nbsp;\xB7&nbsp; ${esc(profile.label)}
     &nbsp;\xB7&nbsp; ${esc(method)}
     &nbsp;\xB7&nbsp; ${esc(ciLabel)}
@@ -12985,6 +13639,8 @@ ${noteBlock}`;
         // ── MH / Peto ────────────────────────────────────────────────────────────
         MH: `Mantel, N., &amp; Haenszel, W. (1959). Statistical aspects of the analysis of data from retrospective studies of disease. <em>Journal of the National Cancer Institute</em>, <em>22</em>(4), 719\u2013748.`,
         PETO: `Yusuf, S., Peto, R., Lewis, J., Collins, R., &amp; Sleight, P. (1985). Beta blockade during and after myocardial infarction: An overview of the randomized trials. <em>Progress in Cardiovascular Diseases</em>, <em>27</em>(5), 335\u2013371. <a href="https://doi.org/10.1016/S0033-0620(85)80003-7">https://doi.org/10.1016/S0033-0620(85)80003-7</a>`,
+        // ── GLMM ──────────────────────────────────────────────────────────────────
+        GLMM: `Stijnen, T., Hamza, T. H., &amp; \xD6zdemir, P. (2010). Random effects meta-analysis of event outcome in the framework of the generalized linear mixed model with applications in sparse data. <em>Statistics in Medicine</em>, <em>29</em>(29), 3046\u20133067. <a href="https://doi.org/10.1002/sim.4040">https://doi.org/10.1002/sim.4040</a>`,
         // ── Influence diagnostics ─────────────────────────────────────────────────
         INFL: `Viechtbauer, W., &amp; Cheung, M. W.-L. (2010). Outlier and influence diagnostics for meta-analysis. <em>Research Synthesis Methods</em>, <em>1</em>(2), 112\u2013125. <a href="https://doi.org/10.1002/jrsm.11">https://doi.org/10.1002/jrsm.11</a>`,
         // ── Bayesian ──────────────────────────────────────────────────────────────
@@ -13196,7 +13852,8 @@ ${noteBlock}`;
       const t = xmlEsc(r.text);
       if (!t) return "";
       const iTag = r.italic ? "<w:i/>" : "";
-      return `<w:r><w:rPr>${bTag}${iTag}</w:rPr><w:t xml:space="preserve">${t}</w:t></w:r>`;
+      const sTag = r.sub ? '<w:vertAlign w:val="subscript"/>' : "";
+      return `<w:r><w:rPr>${bTag}${iTag}${sTag}</w:rPr><w:t xml:space="preserve">${t}</w:t></w:r>`;
     }).join("");
   }
   function hyperlink(rId, text) {
@@ -13501,7 +14158,7 @@ ${bodyRowsXML}
       paraText("Study-Level Results", "Heading1"),
       ...apaTableDocx(
         ctx.nextTable(),
-        "Study-Level Effect Sizes and Weights",
+        d.subtitle,
         d.headers,
         bodyRows,
         d.note
@@ -13612,7 +14269,7 @@ ${bodyRowsXML}
     ];
   }
   function docLocationScale(args, ctx) {
-    const d = locationScaleData(args.ls, args.ciLevel ?? "95");
+    const d = locationScaleData(args.ls, args.ciLevel ?? "95", inverseVarianceNote(args));
     if (!d) return [];
     const chunks = [
       paraText("Location-Scale Model", "Heading1"),
@@ -13934,10 +14591,11 @@ ${linkRels}
     const k = studies.filter((d) => !d.filled).length;
     const ciLabel = ciMethod === "KH" ? "Knapp-Hartung" : ciMethod === "t" ? "t-distribution" : ciMethod === "PL" ? "Profile Likelihood" : "Normal (z)";
     const date = (/* @__PURE__ */ new Date()).toLocaleDateString(void 0, { year: "numeric", month: "long", day: "numeric" });
+    const ivNote = inverseVarianceNote(args);
     const bodyChunks = [
       // Title + metadata
       paraText("Meta-Analysis Report", "Heading1"),
-      paraText(`Generated ${date}  \xB7  k = ${k}${tf.length > 0 ? ` + ${tf.length} imputed` : ""}  \xB7  ${profile.label}  \xB7  ${method}  \xB7  ${ciLabel}`),
+      paraText(`Generated ${date}  \xB7  k = ${pooledK(m, studies)}${tf.length > 0 ? ` + ${tf.length} imputed` : ""}  \xB7  ${profile.label}  \xB7  ${method}  \xB7  ${ciLabel}`),
       // Summary statistics
       ...docSummary(docArgs, ctx),
       // Forest plot
@@ -13985,7 +14643,7 @@ ${linkRels}
         "Influence Plot",
         "influence",
         `Influence diagnostics for k = ${k} studies`,
-        "Each point = one study. Dashed lines = thresholds: hat value 2/k and Cook's distance 4/k."
+        withNote("Each point = one study. Dashed lines = thresholds: hat value 2/k and Cook's distance 4/k.", ivNote)
       ),
       ...figSection(
         "BLUPs",
@@ -13997,13 +14655,13 @@ ${linkRels}
         "Baujat Plot",
         "baujat",
         "Baujat plot of contribution to Q statistic against overall influence on the pooled estimate",
-        ""
+        inverseVarianceNote(args, "")
       ),
       ...figSection(
         "Normal Q-Q Plot",
         "qqplot",
         "Normal Q-Q plot of internally standardised residuals from the random-effects model",
-        "Points near the reference line support the normality assumption. Orange points have |z| > 2."
+        withNote("Points near the reference line support the normality assumption. Orange points have |z| > 2.", ivNote)
       ),
       ...figSection(
         "Radial (Galbraith) Plot",
@@ -14022,7 +14680,7 @@ ${linkRels}
         "Cumulative Forest Plot",
         "cumForest",
         `Cumulative forest plot of ${profile.label}`,
-        cumulativeNote(cumForestOptions?.order, widthCiLabel)
+        cumulativeNote(cumForestOptions?.order, widthCiLabel, { m, results: cumForestOptions?.results })
       ),
       ...figSection("Cumulative Funnel Plot", "cumFunnel", "Cumulative funnel plot", ""),
       // Alternative visualisations
@@ -14047,7 +14705,7 @@ ${linkRels}
         "Simonsohn et al. (2014). Only studies with p < .05 included."
       ),
       ...docPUniform(docArgs, ctx),
-      ...figSection("P-uniform", "puniformPlot", "P-uniform plot (van Assen et al., 2015)", ""),
+      ...figSection("P-uniform", "puniformPlot", "P-uniform plot (van Assen et al., 2015)", arrowNote([m.ciLow, m.ciHigh])),
       // Selection model
       ...docSelectionModel(docArgs, ctx),
       // GOSH plot
@@ -14055,7 +14713,7 @@ ${linkRels}
         "GOSH Plot",
         "gosh",
         `Graphical Display of Study Heterogeneity (GOSH) plot, k = ${k} studies`,
-        `Each point = one non-empty subset. x-axis: ${goshXAxis === "Q" ? "Q (Cochran's Q)" : goshXAxis === "n" ? "n (subset size)" : "I\xB2 (%)"}.`
+        withNote(`Each point = one non-empty subset. x-axis: ${goshXAxis === "Q" ? "Q (Cochran's Q)" : goshXAxis === "n" ? "n (subset size)" : "I\xB2 (%)"}.`, inverseVarianceNote(args, ""))
       ),
       // Risk of bias
       ...figSection("Risk-of-bias Traffic Light", "robTL", "Risk-of-bias traffic-light plot", ""),
@@ -14181,6 +14839,12 @@ ${linkRels}
         break;
       case "influence":
         chunks = docInfluence(args, ctx);
+        break;
+      case "subgroup":
+        chunks = docSubgroup(args, ctx);
+        break;
+      case "studyTable":
+        chunks = docStudyTable(args, ctx);
         break;
       case "selModel":
         chunks = docSelectionModel(args, ctx);
@@ -14584,6 +15248,10 @@ ${linkRels}
           title: "Peto OR",
           body: "One-step fixed-effects log-OR estimator based on the sum of observed-minus-expected cell counts, weighted by their hypergeometric variance. OR only. No \u03C4\xB2 is estimated. Best suited when events are rare (<10% event rate) and arm sizes are balanced; can be substantially biased when events are common (>20%) or arms are very unbalanced (n\u2081/n\u2082 > 3) \u2014 in those cases prefer Mantel-Haenszel or an inverse-variance random-effects model. Formula: log OR = \u03A3(a\u1D62 \u2212 E\u1D62) / \u03A3V\u1D62 where E\u1D62 = n\u2081\u1D62(a\u1D62+c\u1D62)/N\u1D62 and V\u1D62 = n\u2081\u1D62n\u2082\u1D62(a\u1D62+c\u1D62)(b\u1D62+d\u1D62) / [N\u1D62\xB2(N\u1D62\u22121)]. Reference: Yusuf et al. (1985)."
         },
+        "tau.GLMM": {
+          title: "Generalized linear mixed model (GLMM)",
+          body: "Pools OR, IRR, PLO or IR from the numbers of events themselves, with their exact distribution (hypergeometric for OR, binomial for IRR and PLO, Poisson for IR) and normally distributed true effects, fitted by maximum likelihood. No continuity correction is needed, which matters with rare events and zero cells. The CI can be normal, t or profile likelihood. Studies get no weights. Influence diagnostics, meta-regression and some other analyses have no GLMM version and use inverse-variance pooling with ML. Reference: Stijnen et al. (2010)."
+        },
         // ------------------------------------------------------------------ //
         // CI methods                                                           //
         // ------------------------------------------------------------------ //
@@ -14616,7 +15284,7 @@ ${linkRels}
         },
         "het.I2": {
           title: "I\xB2",
-          body: "Proportion of total variance attributable to between-study heterogeneity rather than sampling error: I\xB2 = (Q \u2212 df) / Q. Ranges from 0% to 100%. Common benchmarks are 25% (low), 50% (moderate), and 75% (high), but these should not be applied mechanically \u2014 \u03C4\xB2 is often more informative."
+          body: "Proportion of total variance attributable to between-study heterogeneity rather than sampling error: I\xB2 = \u03C4\xB2 / (\u03C4\xB2 + s\xB2), where s\xB2 is the typical within-study variance. It therefore depends on the \u03C4\xB2 estimator. With DerSimonian-Laird it equals (Q \u2212 df) / Q, which is also used with Mantel-Haenszel and Peto. Ranges from 0% to 100%. Common benchmarks are 25% (low), 50% (moderate), and 75% (high), but these should not be applied mechanically \u2014 \u03C4\xB2 is often more informative."
         },
         "het.tau2": {
           title: "\u03C4\xB2 (tau-squared)",
@@ -14656,7 +15324,7 @@ ${linkRels}
         "bias.tes": {
           title: "Test of Excess Significance (TES)",
           body: `Ioannidis & Trikalinos (2007). Tests whether the observed number of statistically significant studies (O) exceeds the number expected (E) from their power.
-Power is averaged over the estimated distribution of true effects, N(\u03BC\u0302_FE, \u03C4\xB2), so ordinary heterogeneity is rarely mistaken for bias. E = \u03A3 power\u1D62. p is exact and one-sided; p < 0.10 suggests selective reporting or p-hacking. A larger p does not rule out bias: power is low with few studies, and bias also inflates \u03BC\u0302 and \u03C4\xB2. Same as metafor::tes() with theta = fixed-effect estimate, the model's \u03C4\xB2 and test="exact".`
+Power is averaged over the estimated distribution of true effects, N(\u03BC\u0302_FE, \u03C4\xB2), so ordinary heterogeneity is rarely mistaken for bias. E = \u03A3 power\u1D62. p is exact and one-sided; p < 0.10 suggests selective reporting or p-hacking. A larger p does not rule out bias: power is low with few studies, and bias also inflates \u03BC\u0302 and \u03C4\xB2. Same as metafor::tes() with theta = fixed-effect estimate, the model's \u03C4\xB2 (with a GLMM, that of inverse-variance pooling with ML) and test="exact".`
         },
         "bias.waap": {
           title: "WAAP-WLS",
@@ -14848,7 +15516,7 @@ Power is averaged over the estimated distribution of true effects, N(\u03BC\u030
         },
         "cluster.robust": {
           title: "Cluster-robust SE",
-          body: "The cluster-robust (sandwich) standard error accounts for dependence among effect sizes that share a Cluster ID. It replaces the model-based SE without changing the point estimate. The small-sample correction C / (C \u2212 p) is applied, and a t-distribution with C \u2212 p degrees of freedom is used for the confidence interval and p-value, as in metafor's robust(). When every row has a distinct cluster ID the result is the HC1 heteroscedasticity-robust SE. Not available for M-H/Peto methods. Based on Hedges, Tipton & Johnson (2010)."
+          body: "The cluster-robust (sandwich) standard error accounts for dependence among effect sizes that share a Cluster ID. It replaces the model-based SE without changing the point estimate. The small-sample correction C / (C \u2212 p) is applied, and a t-distribution with C \u2212 p degrees of freedom is used for the confidence interval and p-value, as in metafor's robust(). When every row has a distinct cluster ID the result is the HC1 heteroscedasticity-robust SE. Not available for M-H/Peto methods or for the pooled result of a GLMM. Based on Hedges, Tipton & Johnson (2010)."
         },
         // RVE                                                                  //
         "rve.model": {
@@ -15433,8 +16101,8 @@ provided the denominator is positive; a warning is shown in that case.</p>
 <ul>
   <li>When odds ratios or risk ratios are the primary quantity of interest \u2014
   prefer OR/RR for clinical communication.</li>
-  <li>When zero cells are common: consider adding a continuity correction or
-  switching to Peto OR or GLMM-based methods.</li>
+  <li>When zero cells are common: consider adding a continuity correction, or
+  analysing the odds ratio (OR) with Peto or a <a href="#guide-glmm">GLMM</a> instead.</li>
 </ul>`,
               citations: [
                 "Yule, G. U. (1900). On the association of attributes in statistics. <em>Philosophical Transactions of the Royal Society of London, Series A, 194</em>, 257\u2013319.",
@@ -15712,7 +16380,8 @@ variance formula.</p>`,
   stabilisation near 0 and 1; back-transformation uses harmonic mean of n.</li>
 </ul>
 <p><strong>When to use:</strong> PLO is the standard choice. Use PFT for very
-rare (&lt;1%) or very common (&gt;99%) events where PLO boundary issues arise.</p>`,
+rare (&lt;1%) or very common (&gt;99%) events where PLO boundary issues arise, or pool
+PLO with a <a href="#guide-glmm">GLMM</a>, which needs no continuity correction.</p>`,
               citations: [
                 "Freeman, M. F., & Tukey, J. W. (1950). Transformations related to the angular and the square root. <em>Annals of Mathematical Statistics, 21</em>(4), 607\u2013611.",
                 "Barendregt, J. J., Doi, S. A., Lee, Y. Y., Norman, R. E., & Vos, T. (2013). Meta-analysis of prevalence. <em>Journal of Epidemiology and Community Health, 67</em>(11), 974\u2013978."
@@ -15772,7 +16441,8 @@ with k \u2212 1 degrees of freedom.</p>
 heterogeneity exceeding sampling error. However, Q has low power when k is
 small (many true heterogeneous meta-analyses will not reach significance)
 and is almost always significant for large k even when heterogeneity is
-practically trivial. Use Q in conjunction with I\xB2 and \u03C4\xB2.</p>`,
+practically trivial. Use Q in conjunction with I\xB2 and \u03C4\xB2.</p>
+<p>With a <a href="#guide-glmm">GLMM</a>, Q is a likelihood ratio test instead of this weighted sum.</p>`,
               citations: [
                 "Cochran, W. G. (1954). The combination of estimates from different experiments. <em>Biometrics, 10</em>(1), 101\u2013129."
               ]
@@ -15783,7 +16453,12 @@ practically trivial. Use Q in conjunction with I\xB2 and \u03C4\xB2.</p>`,
               body: `<p>Proportion of total variance attributable to between-study heterogeneity
 rather than sampling error.</p>
 <p><strong>Formula:</strong><br>
-<code>I\xB2 = (Q \u2212 df) / Q</code> (clamped to 0 if negative)</p>
+<code>I\xB2 = \u03C4\xB2 / (\u03C4\xB2 + s\xB2)</code>, with <code>s\xB2 = (k \u2212 1) / (\u03A3w\u1D62 \u2212 \u03A3w\u1D62\xB2/\u03A3w\u1D62)</code> and
+<code>w\u1D62 = 1/v\u1D62</code></p>
+<p>s\xB2 is the typical within-study variance (Higgins &amp; Thompson 2002). I\xB2 therefore depends
+on the \u03C4\xB2 estimator. With DerSimonian-Laird it equals the well-known
+<code>(Q \u2212 df) / Q</code>, or 0 if that is negative. Mantel-Haenszel and Peto do not estimate
+\u03C4\xB2, so they use that formula.</p>
 <p><strong>Interpretation:</strong> Common benchmarks are 25% (low), 50%
 (moderate), and 75% (high) \u2014 but these should not be applied mechanically.
 I\xB2 depends on within-study precision: a meta-analysis of very large, precise
@@ -15901,6 +16576,9 @@ most estimators converge to similar values.</p>
   over REML.</li>
   <li><strong>SJ, HS, HE, GENQ, SQGENQ, DLIT, HSk, EBLUP</strong> are
   available for sensitivity analysis and specialist applications.</li>
+  <li><strong>GLMM</strong>, in the same list, is more than an estimator of \u03C4\xB2: it pools
+  OR, IRR, PLO or IR from the event counts, and suits rare events and zero cells. See
+  <a href="#guide-glmm">Generalized linear mixed model</a>.</li>
 </ul>
 <p>Use the Sensitivity \u2192 \u03C4\xB2 estimator comparison table to inspect how
 sensitive the pooled estimate is to estimator choice.</p>`,
@@ -16078,6 +16756,9 @@ between observed and expected cell counts under the null:</p>
   <li><strong>Common events / high \u03C4\xB2:</strong> Inverse-variance random-effects
       models (REML, DL, PM) are more efficient and model genuine
       between-study heterogeneity explicitly.</li>
+  <li><strong>Rare events with random effects:</strong> a <a href="#guide-glmm">GLMM</a> also works from the
+      counts without a continuity correction and allows for heterogeneity. It is
+      available for OR, not for RR or RD.</li>
 </ul>
 
 <p>Because M-H and Peto are fixed-effects methods, the results panel
@@ -16097,6 +16778,114 @@ settings with balanced arms. Inverse-variance RE models are preferred when
                 "Yusuf, S., Peto, R., Lewis, J., Collins, R., & Sleight, P. (1985). Beta blockade during and after myocardial infarction: An overview of the randomized trials. <em>Progress in Cardiovascular Diseases, 27</em>(5), 335\u2013371.",
                 "Sato, T., Greenland, S., & Robins, J. M. (1989). On the variance estimator for the Mantel-Haenszel risk difference. <em>Biometrics, 45</em>(4), 1323\u20131324.",
                 "Higgins, J. P. T., Thomas, J., Chandler, J., Cumpston, M., Li, T., Page, M. J., & Welch, V. A. (Eds.). (2023). <em>Cochrane Handbook for Systematic Reviews of Interventions</em> (version 6.4). Cochrane. \xA710.4 and \xA716.3."
+              ]
+            },
+            {
+              id: "guide-glmm",
+              title: "Generalized linear mixed model (GLMM)",
+              body: `<p>A GLMM pools odds ratios (OR), incidence rate ratios (IRR), logit proportions
+(PLO) or log incidence rates (IR) from the numbers of events themselves. Inverse-variance
+pooling first calculates an estimate and a variance for each study, and then treats them
+as normally distributed with a known variance. That is a poor approximation when events
+are few. A GLMM uses the exact distribution of the counts instead, and needs no continuity
+correction. To use it, choose <em>Generalized linear mixed model (GLMM)</em>, under
+<em>Exact likelihood</em>, in the \u03C4\xB2 list.</p>
+
+<h4>When to use</h4>
+<ul>
+  <li>Events are rare, or some studies have zero cells (Stijnen et al. 2010).</li>
+  <li>As a sensitivity analysis beside inverse-variance pooling.</li>
+</ul>
+
+<h4>The model</h4>
+<p>The true effects of the studies are assumed to be normally distributed with mean \u03BC
+and variance \u03C4\xB2, on the log scale (logit for PLO). \u03BC and \u03C4\xB2 are estimated by maximum
+likelihood. Within a study the counts follow:</p>
+<ul>
+  <li><strong>OR:</strong> a noncentral hypergeometric distribution, given the size of
+  each group and the total number of events.</li>
+  <li><strong>IRR:</strong> a binomial distribution for the events in group 1, given the
+  events in both groups together.</li>
+  <li><strong>PLO:</strong> a binomial distribution.</li>
+  <li><strong>IR:</strong> a Poisson distribution.</li>
+</ul>
+<p>In the R package metafor this is <code>rma.glmm()</code>, with
+<code>model = "CM.EL"</code> for OR and IRR. metafor's default for OR and IRR is a
+different model (with a separate baseline for each study), so its results differ from
+the app's.</p>
+
+<h4>Confidence interval and heterogeneity</h4>
+<ul>
+  <li>The CI can be normal (the default), t with k \u2212 1 degrees of freedom, or profile
+  likelihood. Knapp-Hartung is not available.</li>
+  <li>If a few large studies dominate and \u03C4\xB2 is estimated as 0, the normal interval can
+  be far too narrow, and the profile likelihood interval much wider. Look at both.</li>
+  <li>A profile likelihood interval can have no limit on a side (\u221E). It runs from the
+  lowest to the highest value that the data do not reject, so in rare cases it includes
+  values in between that they do reject.</li>
+  <li><em>Q</em> is a likelihood ratio test, and the CI of \u03C4\xB2 is a profile likelihood
+  interval. <em>I</em>\xB2 uses the typical variance of the studies, which has a continuity
+  correction where needed.</li>
+</ul>
+
+<h4>Studies and counts</h4>
+<ul>
+  <li>Studies that say nothing about the effect are left out of the pooled result: for OR,
+  no events, or only events, in both groups; for IRR, no events in either group. For PLO
+  and IR, studies without events are used. The results say how many were left out.</li>
+  <li>The counts must be whole numbers.</li>
+  <li>The estimate and CI of each study, in the table and forest plot, still have a
+  continuity correction where needed. The pooled result does not use them.</li>
+  <li>Studies get no weights. In the forest plot, larger markers mean more precise studies
+  (1/variance, with a minimum size).</li>
+</ul>
+
+<h4>When there is no estimate</h4>
+<ul>
+  <li>The estimate is infinite: for example no events in the same group in every study
+  (OR, IRR), or no events in any study (PLO, IR).</li>
+  <li>Fewer than 2 studies say something about the effect.</li>
+  <li>The model does not converge.</li>
+</ul>
+
+<h4>Other analyses</h4>
+<ul>
+  <li><strong>Also a GLMM:</strong> subgroups, leave-one-out and cumulative analysis. Each
+  subset has its own \u03C4\xB2, and <em>Q</em><sub>between</sub> is a likelihood ratio test.</li>
+  <li><strong>Inverse variance</strong>, because there is no GLMM version: influence
+  diagnostics, meta-regression, the location-scale model and the \u03C4\xB2 of the test of excess
+  significance use ML; Baujat and GOSH plots are fixed-effect, as always; the estimator
+  comparison shows every \u03C4\xB2 estimator.</li>
+  <li><strong>Unchanged</strong>, because they use each study's estimate and variance:
+  the other bias tests, selection models, p-curve and p-uniform.</li>
+  <li><strong>Not available:</strong> trim-and-fill, cluster-robust SE of the pooled result
+  (meta-regression still uses the clusters), RVE, three-level model, Bayesian analysis,
+  radial plot, BLUPs and the \u03C4\xB2 profile likelihood plot. The GLMM here also takes no
+  moderators.</li>
+</ul>
+
+<h4>Advice for odds ratios</h4>
+<p>Jackson et al. (2018) compared seven random-effects models for the OR, among them
+inverse-variance pooling and the GLMM used here:</p>
+<ul>
+  <li>No single model is uniformly better than the others.</li>
+  <li>The usual inverse-variance method was not markedly improved upon unless events were
+  very rare (about 1% in the control group in their simulations), or, with the
+  DerSimonian-Laird estimator, heterogeneity was extreme.</li>
+  <li>Fit more than one model, as a sensitivity analysis, and choose the main one in
+  advance.</li>
+  <li>The GLMM used here performed well, but its computation could be fragile in the
+  software they used. They therefore found it difficult to recommend for routine use, and
+  a viable alternative only with statistical expertise. They also considered metafor's
+  default model a viable alternative.</li>
+  <li>\u03C4\xB2 is hard to estimate with few studies or very rare events. They do not recommend
+  any of their GLMMs unless at least 3 studies have an event. The app gives a result
+  from 2 studies on.</li>
+</ul>`,
+              citations: [
+                "Stijnen, T., Hamza, T. H., & \xD6zdemir, P. (2010). Random effects meta-analysis of event outcome in the framework of the generalized linear mixed model with applications in sparse data. <em>Statistics in Medicine, 29</em>(29), 3046\u20133067.",
+                "Jackson, D., Law, M., Stijnen, T., Viechtbauer, W., & White, I. R. (2018). A comparison of seven random-effects models for meta-analyses that estimate the summary odds ratio. <em>Statistics in Medicine, 37</em>(7), 1059\u20131085.",
+                "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1\u201348."
               ]
             },
             {
@@ -16179,6 +16968,8 @@ unknown.</p>
   <li>Not applicable to M-H/Peto methods, which do not use a WLS regression
       model. A note is shown in the results panel when these methods are
       selected alongside a cluster column.</li>
+  <li>Not available for the pooled result of a <a href="#guide-glmm">GLMM</a>. Meta-regression still uses the
+      clusters.</li>
   <li>Bayesian analysis uses the posterior distribution directly and does
       not incorporate the sandwich correction.</li>
 </ul>`,
@@ -16259,7 +17050,8 @@ p is the total number of coefficients. The results panel shows per-coefficient
 estimates, SEs, t-statistics, and p-values under the RVE model.</p>
 <p><strong>Limitation:</strong> only the CR1 small-sample correction is implemented.
 The CR2 and CR3 corrections (Pustejovsky &amp; Tipton 2018) are not available; for
-those, use the <em>clubSandwich</em> R package.</p>`,
+those, use the <em>clubSandwich</em> R package.</p>
+<p>RVE is not available with a <a href="#guide-glmm">GLMM</a>.</p>`,
               citations: [
                 "Hedges, L. V., Tipton, E., & Johnson, M. C. (2010). Robust variance estimation in meta-regression with dependent effect size estimates. <em>Research Synthesis Methods, 1</em>(1), 39\u201365.",
                 "Tipton, E. (2015). Small sample adjustments for robust variance estimation with meta-regression. <em>Psychological Methods, 20</em>(3), 375\u2013393."
@@ -16337,7 +17129,8 @@ Studies sharing the same non-blank Cluster ID are grouped into one cluster.
 Studies with blank Cluster IDs are treated as singletons (their own cluster).
 At least 3 studies in at least 2 clusters are required.</p>
 <p>The Three-Level section appears automatically in the Results panel when any
-study has a non-blank Cluster ID and the pooling method is not M-H/Peto.</p>
+study has a non-blank Cluster ID and the pooling method is not M-H/Peto or a
+<a href="#guide-glmm">GLMM</a>.</p>
 
 <h4>Limitations</h4>
 <ul>
@@ -16346,7 +17139,7 @@ study has a non-blank Cluster ID and the pooling method is not M-H/Peto.</p>
   <li>The model assumes equal within-cluster variance across all clusters
       (homogeneous \u03C3\xB2<sub>within</sub>). Cluster-specific variances are not
       estimated.</li>
-  <li>Not applicable to M-H/Peto pooling methods.</li>
+  <li>Not applicable to M-H/Peto pooling methods or a GLMM.</li>
 </ul>`,
               citations: [
                 "Van den Noortgate, W., L\xF3pez-L\xF3pez, J. A., Mar\xEDn-Mart\xEDnez, F., & S\xE1nchez-Meca, J. (2013). Three-level meta-analysis of dependent effect sizes. <em>Behavior Research Methods, 45</em>(2), 576\u2013594.",
@@ -16395,7 +17188,8 @@ indicate that observed residual variability exceeds what is expected under the
 fitted model. Values below 1, which are common when \u03C4\xB2 is estimated as 0, make the
 standard errors smaller than those of the Normal CI. As in metafor's
 <code>test = "knha"</code>, s\xB2 is not raised to 1; compare with the Normal CI
-if s\xB2 is well below 1.</p>`,
+if s\xB2 is well below 1.</p>
+<p>Not available with a <a href="#guide-glmm">GLMM</a>.</p>`,
               citations: [
                 "Knapp, G., & Hartung, J. (2003). Improved tests for a random effects meta-regression with a single covariate. <em>Statistics in Medicine, 22</em>(17), 2693\u20132710.",
                 "IntHout, J., Ioannidis, J. P. A., & Borm, G. F. (2014). The Hartung-Knapp-Sidik-Jonkman method for random effects meta-analysis is straightforward and considerably outperforms the standard DerSimonian-Laird method. <em>BMC Medical Research Methodology, 14</em>, 25."
@@ -16425,7 +17219,9 @@ Wald CIs when k is small.</p>
 where L_p(\u03BC) is maximised over \u03C4\xB2 for each fixed \u03BC. Always uses ML
 internally regardless of the selected \u03C4\xB2 estimator.</p>
 <p>Computationally more demanding but theoretically well-justified.
-Appropriate when k is small and asymmetric evidence is expected.</p>`,
+Appropriate when k is small and asymmetric evidence is expected.</p>
+<p>Available with the REML and ML estimators and with a <a href="#guide-glmm">GLMM</a>. With a GLMM the
+likelihood is that of the event counts, and a limit can be infinite (\u221E).</p>`,
               citations: [
                 "Hardy, R. J., & Thompson, S. G. (1996). A likelihood approach to meta-analysis with random effects. <em>Statistics in Medicine, 15</em>(6), 619\u2013629."
               ]
@@ -16594,7 +17390,8 @@ All three are cross-validated against <code>metafor::trimfill()</code> 4.8-0.</p
 solely by publication bias. It may over-correct when asymmetry has other
 causes (heterogeneous populations, outliers, or between-study design
 differences). The adjusted estimate should be treated as a sensitivity
-analysis, not as the primary estimate.</p>`,
+analysis, not as the primary estimate.</p>
+<p>Not available with Mantel-Haenszel, Peto or a <a href="#guide-glmm">GLMM</a>.</p>`,
               citations: [
                 "Duval, S., & Tweedie, R. (2000). Trim and fill: A simple funnel-plot-based method of testing and adjusting for publication bias in meta-analysis. <em>Biometrics, 56</em>(2), 455\u2013463.",
                 "Duval, S. (2005). The trim and fill method. In H. R. Rothstein, A. J. Sutton, & M. Borenstein (Eds.), <em>Publication Bias in Meta-Analysis: Prevention, Assessment and Adjustments</em>. Wiley."
@@ -16662,6 +17459,7 @@ studies.</p>
 <h4>Expected power</h4>
 <p>The true effects are assumed to follow a normal distribution with the fixed-effect
 estimate \u03BC\u0302<sub>FE</sub> as mean and the model's \u03C4\xB2 as variance (Stanley et al., 2021).
+With a <a href="#guide-glmm">GLMM</a>, \u03C4\xB2 comes from inverse-variance pooling with ML.
 The fixed-effect estimate is used because selective reporting inflates the
 random-effects estimate more (Ioannidis, 2013). The expected power of a study with
 standard error SE\u1D62 (two-tailed, \u03B1 = 0.05) is then:</p>
@@ -17062,7 +17860,10 @@ across many categorical variables inflate the Type I error rate.</p>
 implementation fits separate \u03C4\xB2 values per subgroup (separate RE models).
 An alternative is to assume a common \u03C4\xB2 across groups (as in
 meta-regression with a categorical predictor), which has higher power but
-requires the heterogeneity assumption to hold across groups.</p>`,
+requires the heterogeneity assumption to hold across groups.</p>
+<p>With a <a href="#guide-glmm">GLMM</a>, each group is fitted with its own GLMM, and the Q values are
+likelihood ratio tests. A group with one study keeps that study's own estimate, unless the
+study is left out because it says nothing about the effect.</p>`,
               citations: [
                 "Borenstein, M., & Higgins, J. P. T. (2013). Meta-analysis and subgroups. <em>Prevention Science, 14</em>(2), 134\u2013143.",
                 "Higgins, J. P. T., & Thompson, S. G. (2004). Controlling the risk of spurious findings from meta-regression. <em>Statistics in Medicine, 23</em>(11), 1663\u20131682."
@@ -17546,6 +18347,8 @@ coefficient table are not modified.</p>`,
 effect estimate with its confidence interval (horizontal line) and a square
 whose area is proportional to the study's weight. The pooled estimate is
 shown as a diamond whose width spans the confidence interval.</p>
+<p>A <a href="#guide-glmm">GLMM</a> gives studies no weights: larger squares then mean more precise
+studies (1/variance, with a minimum size).</p>
 <p>In random-effects mode, a dashed line shows the prediction interval \u2014
 the range within which a new study's true effect is expected to fall with
 95% probability. A wide prediction interval relative to the CI signals
@@ -17592,6 +18395,8 @@ and risk-of-bias plots.</p>
 the pooled estimate, heterogeneity, and model fit. Computed by re-running
 the meta-analysis k times with one study removed each time (leave-one-out),
 then comparing the leave-one-out result to the full-dataset result.</p>
+<p>With a <a href="#guide-glmm">GLMM</a>, these diagnostics use inverse-variance pooling with ML. The
+leave-one-out table under Sensitivity is still a GLMM.</p>
 <p><strong>Diagnostics reported:</strong></p>
 <ul>
   <li><strong>RE (loo)</strong> \u2014 pooled estimate when the study is omitted.
@@ -17715,7 +18520,8 @@ error and the estimation error in \u03BC\u0302_RE:</p>
   <li>Studies with wider gray CIs (higher v\u1D62) are shrunk more</li>
 </ul>
 <p>BLUPs are only shown when \u03C4\xB2 > 0 (a pure fixed-effect model has \u03C4\xB2 = 0 and
-all BLUPs collapse to \u03BC\u0302_FE, which is uninformative).</p>`,
+all BLUPs collapse to \u03BC\u0302_FE, which is uninformative). They are not available with a
+<a href="#guide-glmm">GLMM</a>.</p>`,
               citations: [
                 "Raudenbush, S. W. (1994). Random effects models. In H. Cooper & L. V. Hedges (Eds.), <em>The Handbook of Research Synthesis</em>. Russell Sage Foundation.",
                 "Robinson, G. K. (1991). That BLUP is a good thing: The estimation of random effects. <em>Statistical Science, 6</em>(1), 15\u201332."
@@ -18011,6 +18817,8 @@ had already converged before the most recent studies were conducted.</p>
 <p>Available ordering options: input order, most/least precise first,
 effect ascending/descending.</p>
 <p>For ratios (OR, RR, HR) the forest plot has a log axis, as the other plots.</p>
+<p>With a <a href="#guide-glmm">GLMM</a>, each step is a GLMM of its own. The first step is that study's
+own estimate, or empty if the study says nothing about the effect.</p>
 <p>A <strong>cumulative funnel plot</strong> is also generated, showing the
 funnel at each cumulative step. A slider controls which step is displayed,
 making it possible to observe how the funnel shape and any apparent asymmetry
@@ -18518,6 +19326,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         "plot.rob": "guide-rob",
         "tau.MH": "guide-mantel-haenszel",
         "tau.Peto": "guide-mantel-haenszel",
+        "tau.GLMM": "guide-glmm",
         "cluster.id": "guide-cluster-robust",
         "cluster.robust": "guide-cluster-robust",
         "rve.model": "guide-rve",
@@ -24407,6 +25216,81 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     }
   });
 
+  // js/tests/fixtures/fixture_glmm.mjs
+  var fixture_glmm_default;
+  var init_fixture_glmm = __esm({
+    "js/tests/fixtures/fixture_glmm.mjs"() {
+      fixture_glmm_default = {
+        name: "GLMM \u2014 Nielweise 2007 (OR)",
+        rawData: [
+          { label: "Study 1", a: 0, b: 116, c: 3, d: 114, group: "before 1999" },
+          { label: "Study 2", a: 1, b: 43, c: 3, d: 32, group: "before 1999" },
+          { label: "Study 3", a: 2, b: 206, c: 9, d: 186, group: "before 1999" },
+          { label: "Study 4", a: 0, b: 130, c: 7, d: 129, group: "before 1999" },
+          { label: "Study 5", a: 5, b: 146, c: 6, d: 151, group: "before 1999" },
+          { label: "Study 6", a: 1, b: 97, c: 4, d: 135, group: "1999 and later" },
+          { label: "Study 7", a: 1, b: 173, c: 3, d: 174, group: "1999 and later" },
+          { label: "Study 8", a: 1, b: 73, c: 2, d: 37, group: "1999 and later" },
+          { label: "Study 9", a: 1, b: 96, c: 19, d: 84, group: "1999 and later" },
+          { label: "Study 10", a: 1, b: 112, c: 2, d: 120, group: "1999 and later" },
+          { label: "Study 11", a: 0, b: 66, c: 7, d: 57, group: "1999 and later" },
+          { label: "Study 12", a: 0, b: 70, c: 1, d: 57, group: "1999 and later" },
+          { label: "Study 13", a: 3, b: 185, c: 5, d: 170, group: "1999 and later" },
+          { label: "Study 14", a: 6, b: 181, c: 11, d: 169, group: "1999 and later" },
+          { label: "Study 15", a: 0, b: 118, c: 0, d: 105, group: "1999 and later" },
+          { label: "Study 16", a: 0, b: 252, c: 1, d: 261, group: "1999 and later" },
+          { label: "Study 17", a: 1, b: 344, c: 3, d: 359, group: "1999 and later" },
+          { label: "Study 18", a: 4, b: 60, c: 1, d: 68, group: "1999 and later" }
+        ],
+        type: "OR",
+        opts: {
+          method: "GLMM",
+          ciMethod: "normal",
+          alpha: 0.05,
+          useTF: false,
+          tfEstimator: "L0",
+          useTFAdjusted: false,
+          isMHorPeto: false,
+          hasClusters: false,
+          rveRho: 0.8,
+          rveMode: "corr",
+          threeLevelMethod: "REML",
+          modSpec: [],
+          scaleModSpec: [],
+          interactionSpec: [],
+          cumulativeOrder: "input",
+          selModeVal: "mle",
+          selPreset: "b5",
+          selWeightFn: "vevea-hedges",
+          selSides: 2,
+          selCuts: [0.025, 0.05, 1],
+          bayesMu0: 0,
+          bayesSigmaMu: 1,
+          bayesSigmaTau: 0.5,
+          fsnTrivial: 0.1,
+          fsnDirection: "auto"
+        },
+        reportSettings: { ciLevel: "95" },
+        expected: [
+          { section: "summary", path: "m.df", label: "df, from the 17 studies used", d: 0 },
+          { section: "summary", path: "m.seFE" },
+          { section: "summary", path: "m.seRE" },
+          { section: "summary", path: "m.tau2" },
+          { section: "summary", path: "m.tauCI.1", label: "\u03C4\xB2, upper limit" },
+          { section: "summary", path: "m.I2" },
+          { section: "summary", path: "m.H2CI.1", label: "H\xB2, upper limit" },
+          { section: "summary", path: "m.Q", label: "Q (likelihood ratio)" },
+          { section: "summary", path: "m.stat", label: "z" },
+          { section: "studyTable", path: "m.seRE", label: "SE in the pooled row" },
+          { section: "subgroup", path: "subgroup.groups.before 1999.se", label: "SE, before 1999" },
+          { section: "subgroup", path: "subgroup.groups.1999 and later.tau2", label: "\u03C4\xB2, 1999 and later" },
+          { section: "subgroup", path: "subgroup.Qbetween", label: "Q between" },
+          { section: "influence", path: "influence.0.RE_loo", label: "influence, inverse variance with ML" }
+        ]
+      };
+    }
+  });
+
   // js/tests/tests.js
   var tests_exports = {};
   __export(tests_exports, {
@@ -28372,6 +29256,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     });
     const powerError = (n) => Math.abs(GL20_X.reduce((sum2, x, i) => sum2 + GL20_W[i] * x ** n, 0) - 2 / (n + 1));
     quadTrue("20-point rule is exact for x^0, x^2, \u2026 x^38", Array.from({ length: 20 }, (_, i) => 2 * i).every((n) => powerError(n) < 1e-14));
+    const hermiteError = (m) => {
+      let exact = Math.sqrt(Math.PI);
+      for (let i = 1; i <= m; i++) exact *= i - 0.5;
+      return Math.abs(GH30_X.reduce((sum2, x, i) => sum2 + GH30_W[i] * x ** (2 * m), 0) / exact - 1);
+    };
+    quadTrue("30-point Hermite rule is exact for x^0, x^2, \u2026 x^58", Array.from({ length: 30 }, (_, m) => m).every((m) => hermiteError(m) < 1e-13));
     for (const [type, none] of [["halfnorm", [0]], ["negexp", [0]], ["power", [0]], ["beta", [1, 1]]])
       for (const sides of [1, 2]) {
         const nll = continuousNLL([0.3], [0.04], sides, type);
@@ -28429,8 +29319,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         "fixed weights": (s, d) => veveaHedges(s, cuts, 1, omega, d),
         "power": (s, d) => powerSelModel(s, { direction: d })
       };
-      for (const [name, fit] of Object.entries(fits)) {
-        const pos = fit(mk(1), "auto"), neg = fit(mk(-1), "auto"), wrong = fit(mk(-1), "positive");
+      for (const [name, fit2] of Object.entries(fits)) {
+        const pos = fit2(mk(1), "auto"), neg = fit2(mk(-1), "auto"), wrong = fit2(mk(-1), "positive");
         prchkTrue(`${name}: auto finds the direction`, pos.direction === 1 && neg.direction === -1);
         prchk(`${name}: mirrored effects give the mirrored estimate`, neg.mu, -pos.mu, 1e-10);
         prchk(`${name}: mirrored CI`, neg.ci_mu[0], -pos.ci_mu[1], 1e-10);
@@ -29222,6 +30112,194 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       mhchkTrue("metaPeto I2 finite", isFinite(mPeto.I2) && mPeto.I2 >= 0);
     }
     console.log(mhPass ? "\n\u2705 ALL MANTEL-HAENSZEL AND PETO TESTS PASSED" : "\n\u274C SOME MANTEL-HAENSZEL AND PETO TESTS FAILED");
+    console.log("\n===== GLMM TESTS =====\n");
+    let glmmPass = true;
+    {
+      const { chk: gchk2, chkTrue: gTrue, chkExact: gExact } = makeChk(() => {
+        glmmPass = false;
+      });
+      const fit2 = (type, rows, ciMethod, alpha) => glmm(rows.map((r) => compute(r, type)), type, ciMethod, alpha);
+      const or = (...rows) => rows.map(([a, b, c, d]) => ({ a, b, c, d })), plo = (x2, n) => x2.map((v, i) => ({ x: v, n: n[i] }));
+      const irr = (...rows) => rows.map(([x1, t1, x2, t2]) => ({ x1, t1, x2, t2 }));
+      const few = or([3, 97, 12, 88], [12, 48, 6, 54], [0, 80, 4, 76], [2, 148, 4, 146], [14, 46, 5, 55]);
+      const close = (a, b, tol = 1e-8) => Number.isNaN(a) && Number.isNaN(b) || a === b || Math.abs(a - b) < tol;
+      const g = fit2("OR", few), m = meta(few.map((r) => compute(r, "OR")), "ML");
+      gTrue("has every field of meta(), of the same type", Object.keys(m).every((f) => typeof g[f] === typeof m[f] && Array.isArray(g[f]) === Array.isArray(m[f])));
+      gTrue("isGLMM, k, kLeftOut; no weights", g.isGLMM === true && g.k === 5 && g.kLeftOut === 0 && !Object.keys(g).some((f) => /weight/i.test(f)));
+      const studies = few.map((r) => compute(r, "OR"));
+      gTrue(
+        "same array: result from the memo; another CI method or level: another result",
+        glmm(studies, "OR") === glmm(studies, "OR") && glmm(studies, "OR", "t").ciLow < glmm(studies, "OR").ciLow && glmm(studies, "OR", "normal", 0.01).ciLow < glmm(studies, "OR").ciLow
+      );
+      const both = plo([3, 9, 2], [40, 60, 50]).map((r) => ({ ...compute(r, "PLO"), t: r.n }));
+      gTrue("one array, two types: two results", glmm(both, "IR").RE < glmm(both, "PLO").RE);
+      const pl = fit2("OR", few, "PL"), t = fit2("OR", few, "t");
+      gTrue("PL: other limits, same estimate and Wald test", pl.ciLow !== g.ciLow && pl.RE === g.RE && pl.pval === g.pval && pl.dist === "z");
+      gTrue("CI for \u03C4\xB2 does not depend on the CI method", close(pl.tauCI[1], g.tauCI[1]) && close(t.tauCI[1], g.tauCI[1]));
+      for (const [side, x2] of [["lower", pl.ciLow], ["upper", pl.ciHigh]]) {
+        const best = Math.max(...Array.from({ length: 3e3 }, (_, i) => glmmLogLik(studies, "OR", x2, (i / 1e3) ** 2)));
+        gchk2(`PL ${side} limit: 2 \xD7 difference in log-likelihood`, 2 * (glmmLogLik(studies, "OR", pl.RE, pl.tau2) - best), chiSquareQuantile(0.95, 1), 1e-5);
+      }
+      const swapped = fit2("OR", few.map(({ a, b, c, d }) => ({ a: c, b: d, c: a, d: b })), "PL"), outcome = fit2("OR", few.map(({ a, b, c, d }) => ({ a: b, b: a, c: d, d: c })), "PL");
+      for (const [what, o] of [["arms", swapped], ["events and non-events", outcome]])
+        gTrue(`OR: swapping ${what} flips the sign`, close(o.RE, -pl.RE) && close(o.seRE, pl.seRE) && close(o.tau2, pl.tau2) && close(o.Q, pl.Q) && close(o.ciLow, -pl.ciHigh, 1e-6) && close(o.tauCI[1], pl.tauCI[1], 1e-6));
+      const rates = irr([0, 1.2, 4, 1.1], [2, 3.4, 6, 3.5], [5, 5.1, 1, 4.8], [3, 1.7, 7, 1.6]), back = fit2("IRR", rates.map(({ x1, t1, x2, t2 }) => ({ x1: x2, t1: t2, x2: x1, t2: t1 }))), rate = fit2("IRR", rates);
+      gTrue("IRR: swapping arms flips the sign", close(back.RE, -rate.RE) && close(back.seRE, rate.seRE) && close(back.tau2, rate.tau2));
+      const p = fit2("PLO", plo([0, 3, 9, 7], [12, 28, 9, 25])), q = fit2("PLO", plo([12, 25, 0, 18], [12, 28, 9, 25]));
+      gTrue("PLO: counting non-events flips the sign", close(p.RE, -q.RE) && close(p.seRE, q.seRE) && close(p.tau2, q.tau2));
+      const more = fit2("OR", [...few, ...or([0, 50, 0, 60], [20, 0, 30, 0], [0, 0, 5, 20])]);
+      gTrue("OR: no events, only events, or an empty group: left out, nothing else changes", more.k === 5 && more.kLeftOut === 3 && more.df === 4 && close(more.RE, g.RE) && close(more.seRE, g.seRE) && close(more.I2, g.I2) && close(more.tauCI[1], g.tauCI[1]));
+      const noEvents = fit2("IRR", [...rates, { x1: 0, t1: 9, x2: 0, t2: 8 }]);
+      gTrue("IRR: no events in either group: left out", noEvents.k === 4 && noEvents.kLeftOut === 1 && close(noEvents.RE, rate.RE) && close(noEvents.I2, rate.I2));
+      const zeros = plo([0, 1, 0, 3], [40, 50, 60, 70]);
+      gTrue("PLO and IR: studies without events are used", fit2("PLO", zeros).k === 4 && fit2("PLO", zeros).kLeftOut === 0 && fit2("IR", zeros.map(({ x: x2, n }) => ({ x: x2, t: n }))).k === 4);
+      const invalid = fit2("PLO", [...plo([3, 9, 2], [40, 60, 50]), { x: 5, n: 3 }]);
+      gTrue("a study that failed validation is neither used nor counted as left out", invalid.k === 3 && invalid.kLeftOut === 0);
+      gTrue("yi and vi, which contain the continuity correction, do not enter the fit", ((r) => r.RE === g.RE && r.seRE === g.seRE && r.tau2 === g.tau2)(glmm(studies.map((s) => ({ ...s, yi: 1, vi: 1 })), "OR")));
+      const errors = {
+        "k = 0": glmm([], "OR"),
+        "k = 1": fit2("OR", or([3, 97, 12, 88])),
+        "one study with information": fit2("OR", or([3, 97, 12, 88], [0, 50, 0, 50])),
+        "no events in arm 1": fit2("OR", or([0, 97, 12, 88], [0, 30, 2, 40])),
+        "no events in arm 2": fit2("IRR", irr([3, 10, 0, 10], [1, 10, 0, 12])),
+        "PLO, no events": fit2("PLO", plo([0, 0, 0], [10, 20, 30])),
+        "PLO, only events": fit2("PLO", plo([10, 20], [10, 20])),
+        "IR, no events": fit2("IR", [{ x: 0, t: 10 }, { x: 0, t: 20 }]),
+        "other type": glmm([compute({ yi: 1, vi: 1 }, "GENERIC"), compute({ yi: 2, vi: 1 }, "GENERIC")], "GENERIC"),
+        "no counts": glmm([{ yi: 1, vi: 1 }, { yi: 2, vi: 1 }], "OR"),
+        "not whole numbers": fit2("OR", or([3.5, 97, 12, 88], [2, 30, 2, 40])),
+        "Knapp-Hartung": fit2("OR", few, "KH")
+      };
+      for (const [what, e] of Object.entries(errors))
+        gTrue(`${what}: error, all other fields NaN`, typeof e.error === "string" && e.isGLMM && Object.keys(m).every((f) => f in e) && [e.RE, e.seRE, e.FE, e.tau2, e.Q, e.pval, e.ciLow, ...e.tauCI, ...e.I2CI, ...e.H2CI].every(Number.isNaN));
+      gTrue("infinite estimate: the message says so", errors["no events in arm 1"].error.includes("infinite") && errors["PLO, only events"].error.includes("infinite"));
+      const ends = fit2("PLO", plo([0, 10, 0, 12], [12, 10, 9, 12]), "PL");
+      gTrue("\u03C4\xB2 grows without end: not converged, no finite limits", ends.convergence.converged === false && ends.convergence.reason === "tau_range" && ends.ciLow === -Infinity && ends.ciHigh === Infinity && ends.tauCI[1] === Infinity && ends.I2CI[1] === 100 && ends.H2CI[1] === Infinity);
+      const wide = fit2("OR", or([0, 40, 8, 32], [9, 31, 0, 40], [4, 36, 5, 35]), "PL", 0.01);
+      gTrue("PL limit that needs \u03C4 > 100: \xB1\u221E, not the value for \u03C4 = 100", wide.convergence.converged && wide.ciLow === -Infinity && wide.ciHigh === Infinity);
+      gTrue("k = 2: estimate, no prediction interval", ((r) => r.RE < 0 && r.seRE > 0 && r.df === 1 && Number.isNaN(r.predLow))(fit2("OR", few.slice(0, 2).map((r, i) => i ? { a: 5, b: 95, c: 22, d: 78 } : r))));
+      const flat = fit2("PLO", plo([1, 3], [4, 4])), single = fit2("PLO", plo([1, 0, 1, 0], [1, 1, 1, 1]));
+      gTrue("flat likelihood: \u03C4\xB2 = 0", flat.tau2 === 0 && flat.tau2Boundary && single.tau2 === 0 && single.tauCI[1] === Infinity);
+      gchk2("flat likelihood: SE = 1/\u221A(\u03A3n/4)", flat.seRE, Math.SQRT1_2, 1e-12);
+      gchk2("one person per study: SE", single.seRE, 1, 1e-12);
+      const A = fit2("PLO", plo([6e3, 17, 15, 12, 13, 23], [2e4, 34, 27, 40, 61, 70])), B = fit2("PLO", plo([6e3, 16, 38, 30, 14], [2e4, 37, 79, 51, 74]));
+      gExact("two maxima, the one at 0 is higher (metafor finds the other, \u03C4\xB2 = 0.127)", A.tau2, 0);
+      gchk2("  \u03BC", A.RE, -0.84485126, 1e-6);
+      gchk2("  SE", A.seRE, 0.01533411, 1e-6);
+      gchk2("two maxima, the one above 0 is higher: \u03C4\xB2", B.tau2, 0.32234409, 1e-6);
+      gchk2("  \u03BC", B.RE, -0.4767461, 1e-6);
+      gchk2("  SE", B.seRE, 0.27711499, 1e-6);
+      const ten = (n, v) => Array(n).fill(v);
+      for (const [what, r, mu, se2, tau2, lo, hi] of [
+        ["IR", fit2("IR", [...ten(8, { x: 1e6, t: 1e6 }), ...ten(8, { x: 30, t: 5 })], "PL"), 0.86842128, 0.22205549, 0.77098076, 0.4099648, 1.3350946],
+        ["PLO", fit2("PLO", plo([1003210, 998760, 1000450, 1001100, 999300, 1000020, 1000500, 999900, 20, 21, 22, 20], [...ten(8, 1e7), ...ten(4, 50)]), "PL"), -1.62920464, 0.24194423, 0.67117066, -2.1327965, -1.0986647],
+        // Here the values of μ in the interval are in two pieces, with a gap between −1.66 and −1.54
+        ["two pieces", fit2("PLO", plo([18071, 17875, 10, 3, 9, 16, 12, 5], [...ten(2, 1e5), ...ten(6, 74)]), "PL"), -1.51901729, 581877e-8, 0, -2.0104378, -1.5045013]
+      ]) {
+        gchk2(`deep valley, ${what}: \u03BC`, r.RE, mu, 1e-6);
+        gchk2("  SE", r.seRE, se2, 1e-6);
+        gchk2("  \u03C4\xB2", r.tau2, tau2, 1e-6);
+        gchk2("  lower limit", r.ciLow, lo, 1e-6);
+        gchk2("  upper limit", r.ciHigh, hi, 1e-6);
+      }
+      const big = {
+        PLO: [fit2("PLO", plo([5e3, 48e3, 12e4], [1e5, 5e5, 1e6])), -2.3929289, 0.23261036, 0.16224166],
+        IRR: [fit2("IRR", irr([5e3, 1e5, 5200, 99200], [48e3, 5e5, 50500, 499500], [12e4, 1e6, 121e3, 1e6])), -0.03313748, 0.01283491, 38159e-8],
+        OR: [fit2("OR", or([500, 9500, 620, 9300], [4800, 45200, 5050, 44900], [2e3, 8e3, 2300, 7900])), -0.13084766, 0.04187752, 327139e-8]
+      };
+      for (const [type, [r, mu, se2, tau2]] of Object.entries(big)) {
+        gchk2(`large counts, ${type}: \u03BC`, r.RE, mu, 1e-6);
+        gchk2("  SE", r.seRE, se2, 1e-6);
+        gchk2("  \u03C4\xB2", r.tau2, tau2, 1e-6);
+      }
+      const huge = fit2("PLO", plo([14211, 326, 361110763, 1144940, 94, 28909224], [37501, 398, 473196023, 1147834, 15053704, 40452220]));
+      gchk2("hundreds of millions of events: \u03BC", huge.RE, -0.4826737, 1e-5);
+      gchk2("  SE", huge.seRE, 2.2535055, 1e-5);
+      gchk2("  \u03C4\xB2", huge.tau2, 30.4650503, 1e-5);
+      const rowsOf = (type, ...groups) => groups.flatMap(([group, list]) => list.map((r, i) => ({ label: `${group}${i + 1}`, group, ...compute(r, type) })));
+      const GROUPS = [["A", few.slice(0, 2)], ["B", few.slice(2)], ["none", or([0, 30, 0, 40], [0, 55, 0, 50])], ["one", or([9, 61, 4, 66], [0, 20, 0, 25])]];
+      const some = rowsOf("OR", ...GROUPS), sub = subgroupAnalysis(some, "GLMM", "normal", 0.05, "OR"), { A: gA, B: gB, none: gNone, one: gOne } = sub.groups;
+      gchk2("subgroups: Q total", sub.Qtotal, 21.8574517346, 1e-6);
+      gchk2("  Q within", sub.Qwithin, 8.25611063558 + 11.1642464576, 1e-6);
+      gchk2("  Q between", sub.Qbetween, 2.43709464145, 1e-6);
+      gchk2("  p, 2 df: the group without information does not count", sub.p, 0.295659353329, 1e-7);
+      gTrue("  k, df and G count what is used", sub.k === 6 && sub.kLeftOut === 3 && sub.df === 2 && sub.G === 3 && [gA, gB, gNone, gOne].map((x2) => `${x2.k}+${x2.kLeftOut}`).join() === "2+0,3+0,0+2,1+1");
+      gTrue("  group without information: no numbers", [gNone.y, gNone.se, gNone.ci.lb, gNone.ci.ub, gNone.tau2, gNone.I2].every(Number.isNaN));
+      gchk2("  group with one study used: its own estimate (escalc)", gOne.y, 0.889711094069, 1e-9);
+      gchk2("  SE", gOne.se, 0.626622748458, 1e-9);
+      gTrue("  \u03C4\xB2 = 0", gOne.tau2 === 0 && gOne.I2 === 0);
+      const same = (x2, y) => Object.keys({ ...x2, ...y }).every((f) => typeof x2[f] === "object" && x2[f] ? same(x2[f], y[f]) : Object.is(x2[f], y[f]));
+      const without = subgroupAnalysis(some.filter((s) => s.group !== "none"), "GLMM", "normal", 0.05, "OR");
+      gTrue("  the rest is as without that group", ["Qtotal", "Qwithin", "Qbetween", "p", "df", "G", "k"].every((f) => without[f] === sub[f]) && same(without.groups.B, gB));
+      const only = subgroupAnalysis(some.filter((s) => s.group === "A" || s.group === "none"), "GLMM", "normal", 0.05, "OR");
+      gTrue("  one group with information: no Q between", only.G === 1 && only.df === 0 && Number.isNaN(only.Qbetween) && Number.isNaN(only.p) && only.groups.A.y === gA.y);
+      for (const [what, type, rows] of [
+        ["an infinite estimate", "OR", rowsOf("OR", GROUPS[0], GROUPS[1], ["bad", or([0, 40, 3, 40], [0, 30, 2, 30])])],
+        ["no convergence", "PLO", rowsOf("PLO", ["A", plo([3, 9, 2], [40, 60, 50])], ["bad", plo([0, 10, 0, 12], [12, 10, 9, 12])])]
+      ]) {
+        const o = subgroupAnalysis(rows, "GLMM", "normal", 0.05, type), { bad } = o.groups;
+        gTrue(`subgroups: a group with ${what} has no numbers, and there is no Q between`, [bad.y, bad.se, bad.ci.lb, bad.ci.ub, bad.tau2, bad.I2, o.Qbetween, o.p].every(Number.isNaN) && bad.k > 1 && isFinite(o.groups.A.y) && isFinite(o.Qtotal));
+      }
+      const labelled = GROUPS[0][1].concat(GROUPS[1][1]).map((r, i) => ({ label: `S${i + 1}`, ...compute(r, "OR") })), zero = (i) => ({ label: `zero ${i}`, ...compute({ a: 0, b: 25, c: 0, d: 30 }, "OR") });
+      const mixed = [zero(1), ...labelled.slice(0, 2), zero(2), ...labelled.slice(2)];
+      for (const ci of ["normal", "PL"]) {
+        const all = glmm(labelled, "OR", ci), l = leaveOneOut(mixed, "GLMM", ci, glmm(mixed, "OR", ci)), plain2 = leaveOneOut(labelled, "GLMM", ci, null, { type: "OR" });
+        gTrue(`leave-one-out, ${ci}: row order and labels`, l.rows.map((r) => r.label).join() === "zero 1,S1,S2,zero 2,S3,S4,S5");
+        gTrue("  leaving out a study without information changes nothing", [0, 3].every((i) => l.rows[i].estimate === all.RE && l.rows[i].lb === all.ciLow && l.rows[i].ub === all.ciHigh && l.rows[i].tau2 === all.tau2 && l.rows[i].i2 === all.I2 && l.rows[i].pval === all.pval));
+        gTrue("  the other rows are as without those studies", l.full.k === 5 && l.full.kLeftOut === 2 && [1, 2, 4, 5, 6].every((i, j) => same(l.rows[i], plain2.rows[j])));
+        const c = cumulativeMeta(mixed, "GLMM", ci, 0.05, "OR"), own = meta([labelled[0]], "ML", ci);
+        gTrue(`cumulative, ${ci}: k counts the studies used`, c.map((r) => r.k).join() === "0,1,2,2,3,4,5" && c.map((r) => r.addedLabel).join() === mixed.map((s) => s.label).join());
+        gTrue("  no numbers before the first study with information, then its own estimate", ["RE", "seRE", "ciLow", "ciHigh", "tau2", "I2"].every((f) => Number.isNaN(c[0][f])) && c[1].RE === own.RE && c[1].seRE === own.seRE && c[1].ciLow === own.ciLow && c[1].tau2 === 0);
+        gTrue("  a study without information repeats the last result", same({ ...c[2], addedLabel: "" }, { ...c[3], addedLabel: "" }));
+        gTrue("  the last step is the full result", c[6].RE === all.RE && c[6].seRE === all.seRE && c[6].ciLow === all.ciLow && c[6].tau2 === all.tau2 && c[6].I2 === all.I2);
+      }
+      const lone = leaveOneOut(or([5, 40, 9, 41], [0, 30, 8, 25], [0, 50, 6, 45]).map((r) => compute(r, "OR")), "GLMM", "normal", null, { type: "OR" });
+      gTrue("leave-one-out: a row without an estimate has no numbers, and is not a change in significance", lone.full.RE < 0 && ["estimate", "lb", "ub", "tau2", "i2", "pval"].every((f) => Number.isNaN(lone.rows[0][f])) && lone.rows[0].significant === lone.full.pval < 0.05);
+      gTrue("leave-one-out: fewer than 3 studies used: no rows", leaveOneOut([zero(1), ...labelled.slice(0, 2)], "GLMM", "normal", null, { type: "OR" }).rows.length === 0);
+      const x = { ...labelled[0] }, reg = [...labelled, x].map((s, i) => ({ ...s, year: i * 5 % 7 })), mods = [{ key: "year", type: "continuous" }];
+      gTrue("meta(), robustMeta(), meta-regression and permutation test", [
+        meta(labelled, "GLMM"),
+        robustMeta(labelled.map((s, i) => ({ ...s, cluster: `c${i >> 1}` })), "GLMM", "normal"),
+        metaRegression(reg, mods, "GLMM"),
+        permTestSync({ yi: [1, 2, 3, 4], vi: [1, 1, 1, 1], Xf: [[1, 1], [1, 2], [1, 4], [1, 3]], QM_obs: 1, nPerm: 5, method: "GLMM" })
+      ].every((r) => typeof r.error === "string" && !isFinite(r.RE) && !isFinite(r.tau2)));
+      gTrue("subsets without the effect type: no numbers", [cumulativeMeta(labelled, "GLMM")[4].RE, leaveOneOut(labelled, "GLMM").full.RE, subgroupAnalysis(some, "GLMM").groups.A.y].every(Number.isNaN));
+      const opts = {
+        alpha: 0.05,
+        useTF: true,
+        useTFAdjusted: true,
+        tfEstimator: "L0",
+        isMHorPeto: false,
+        hasClusters: true,
+        rveRho: 0.8,
+        rveMode: "corr",
+        modSpec: [{ key: "year", type: "continuous", transform: "linear" }],
+        scaleModSpec: [],
+        interactionSpec: [],
+        cumulativeOrder: "precision_desc",
+        selModeVal: "mle",
+        selWeightFn: "step",
+        selSides: 1,
+        selCuts: [0.025, 1],
+        bayesMu0: 0,
+        bayesSigmaMu: 1,
+        bayesSigmaTau: 0.5
+      };
+      const data = some.map((s, i) => ({ ...s, year: i * 5 % 7, cluster: `c${i >> 1}` }));
+      for (const ciMethod of ["normal", "t", "PL"]) {
+        const r = runAnalysisHeadless(data, "OR", { ...opts, method: "GLMM", ciMethod }), ml2 = runAnalysisHeadless(data, "OR", { ...opts, method: "ML", ciMethod, hasClusters: false }), args = buildReportArgs(r);
+        gTrue(`run, ${ciMethod}: GLMM for the pooled result, subgroups and cumulative analysis`, r.m.isGLMM && r.m.type === "OR" && r.m.RE === glmm(data, "OR", ciMethod).RE && r.subgroup.isGLMM && r.subgroup.groups.A.y === glmm(data.slice(0, 2), "OR", ciMethod).RE && r.cumResults[8].RE === r.m.RE && r.cumResults[8].k === 6);
+        gTrue("  inverse variance with ML for the rest", r.ivMethod === "ML" && same(r.mIV, meta(data, "ML", ciMethod)) && args.mIV === r.mIV && args.ivMethod === "ML" && same(r.influence, influenceDiagnostics(data, "ML", ciMethod)) && same(r.tes, tesTest(data, meta(data, "ML"))) && same(r.reg, metaRegression(data, opts.modSpec, "ML", ciMethod)) && ["baujatResult", "qqResiduals"].every((f) => same(r[f], ml2[f])));
+        gTrue("  bias tests, selection model, p-curve: as with ML", ["egger", "begg", "petpeese", "fsn", "waap", "pcurve", "puniform", "harbord", "peters", "deeks", "ruecker", "rueckerTau2", "hc", "selResult"].every((f) => same(r[f], ml2[f])));
+        gTrue("  off: trim-and-fill, cluster-robust, RVE, three-level, Bayesian, BLUPs, \u03C4\xB2 profile", r.tf.length === 0 && r.all.length === 9 && r.m.isClustered === void 0 && [r.mAdjusted, r.rveResult, r.threeLevelResult, r.bayesResult, r.sensitivityRows, r.blupResult, r.profileLikResult].every((v) => v === null));
+        gTrue("  options: isGLMM only with this method", r.opts.isGLMM === true && ml2.opts.isGLMM === false && ml2.ivMethod === null && ml2.mIV === null);
+      }
+      const plain = { ...opts, modSpec: [], ciMethod: "normal", alpha: 0.1 }, r90 = runAnalysisHeadless(data, "OR", { ...plain, method: "GLMM" }), ml90 = runAnalysisHeadless(data, "OR", { ...plain, method: "ML", hasClusters: false });
+      gTrue("run without moderators, 90%: selection model as with ML", !!r90.selResult && isFinite(r90.selResult.mu) && same(r90.selResult, ml90.selResult));
+      gTrue("  the level reaches every part", same(r90.mIV, meta(data, "ML", "normal", 0.1)) && same(r90.influence, ml90.influence) && r90.m.crit < 1.65 && r90.subgroup.groups.A.ci.lb === glmm(data.slice(0, 2), "OR", "normal", 0.1).ciLow && r90.cumResults[8].ciLow === r90.m.ciLow);
+      gTrue("run without an estimate: error", typeof runAnalysisHeadless(rowsOf("OR", ["bad", or([0, 40, 3, 40], [0, 30, 2, 30])]), "OR", { ...opts, method: "GLMM", ciMethod: "normal" }).m.error === "string");
+    }
+    console.log(glmmPass ? "\n\u2705 ALL GLMM TESTS PASSED" : "\n\u274C SOME GLMM TESTS FAILED");
     console.log("\n===== CLUSTER-ROBUST SE TESTS =====\n");
     let clPass = true;
     const { chk: clchk, chkTrue: clchkTrue, chkExact: clchkExact } = makeChk(() => {
@@ -29431,6 +30509,17 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     };
     ciwChk("tCritical(10, 0.10) \u2248 1.8125", tCritical(10, 0.1), 1.8125, 5e-4);
     ciwChk("tCritical(10, 0.01) \u2248 3.1693", tCritical(10, 0.01), 3.1693, 5e-4);
+    const tAlphas = [0.1, 0.05, 0.01, 1e-3];
+    for (const [df, ...values] of [
+      [0.5, 41.13600009, 164.5576735, 4113.964589, 411396.4625],
+      [1, 6.313751515, 12.70620474, 63.65674116, 636.6192488],
+      [1.5, 3.70518082, 6.016663104, 17.82031051, 82.8474467],
+      [2, 2.91998558, 4.30265273, 9.924843201, 31.59905458],
+      [3, 2.353363435, 3.182446305, 5.84090931, 12.92397864],
+      [5, 2.015048373, 2.570581836, 4.032142984, 6.868826626],
+      [30, 1.697260887, 2.042272456, 2.749995654, 3.645958635],
+      [1e3, 1.646378817, 1.962339081, 2.580754698, 3.300282648]
+    ]) values.forEach((v, i) => ciwChk(`tCritical(${df}, ${tAlphas[i]}) = ${v}`, tCritical(df, tAlphas[i]), v, 1e-8 * v));
     ciwChk("tCritical(1e6, 0.05) \u2248 1.96", tCritical(1e6, 0.05), 1.96, 1e-3);
     ciw("tCritical monotone in alpha (df=10)", tCritical(10, 0.01) > tCritical(10, 0.05) && tCritical(10, 0.05) > tCritical(10, 0.1));
     const ciw_studies = [
@@ -29891,6 +30980,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       init_fixture_mv_berkey();
       init_fixture_mv_unstructured();
       init_fixture_binary_bias();
+      init_fixture_glmm();
       {
         console.log("\n===== PERMUTATION TEST BENCHMARKS =====\n");
         let permPass = true;
@@ -29928,7 +31018,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             console.error(`  FAIL not all QM_dist finite: ${finiteVals.length}/999`);
             permPass = false;
           } else console.log(`  ok  all 999 QM_dist values finite`);
-          const pval = permPval(permResult.QM_dist, QM_obs_bcg);
+          const pval = permPval2(permResult.QM_dist, QM_obs_bcg);
           const allPositive = Array.from(permResult.QM_dist).every((v) => !isFinite(v) || v >= 0);
           if (!allPositive) {
             console.error(`  FAIL some QM_dist values negative`);
@@ -30974,6 +32064,14 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
             if (!d) return "";
             return buildTableAPA(1, "Influence Diagnostics", d.headers, d.rows, d.note ?? "");
           }
+          if (name === "subgroup") {
+            const d = subgroupData(reportArgs);
+            return d ? buildTableAPA(1, d.subtitle, d.headers, d.rows, d.note) : "";
+          }
+          if (name === "studyTable") {
+            const d = studyTableData(reportArgs);
+            return buildTableAPA(1, d.subtitle, d.headers, [...d.rows, d.pooledRow], d.note);
+          }
           if (name === "selModel") {
             const d = selModelData(reportArgs);
             if (!d) return "";
@@ -31120,6 +32218,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         runParityFixture(fixture_mv_berkey_default);
         runParityFixture(fixture_mv_unstructured_default);
         runParityFixture(fixture_binary_bias_default);
+        runParityFixture(fixture_glmm_default);
         console.log(parityPass ? "\n\u2705 ALL EXPORT PARITY TESTS PASSED" : "\n\u274C SOME EXPORT PARITY TESTS FAILED");
         console.log("\n===== SINGULAR-MATRIX GUARDING UNIT TESTS =====\n");
         let singPass = true;
@@ -31450,6 +32549,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     // Effect / method selects (data-help-select prefixes resolve here)
     "effect": "Effect type",
     "tau": "\u03C4\xB2 estimator",
+    "tau.GLMM": "Generalized linear mixed model (GLMM)",
     "ci": "CI method",
     "cumorder": "Cumulative order",
     // Plots
@@ -31529,7 +32629,52 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const note = centredNote(centres);
     return note ? `<div class="reg-note">\u2139 ${escapeHTML(note)}</div>` : "";
   };
+  var _noteHTML = (note) => note ? `<div class="reg-note">\u2139 ${escapeHTML(note)}</div>` : "";
   var _ciLabel = (alpha) => Math.round((1 - alpha) * 100) + "% CI";
+  function buildGLMMPooledHTML({ m, profile, studies, method, ciMethod, alpha }) {
+    const ciLevel = String(Math.round((1 - alpha) * 100)), ciLbl = _ciLabel(alpha);
+    const tr = (v) => profile.transform(v);
+    const pct = (v) => isFinite(v) ? `${fmt(v)}%` : "\u2014";
+    const none = m.convergence?.converged === false;
+    const half = normalQuantile(1 - alpha / 2) * m.seFE;
+    const scale = profile.isLog ? "log scale" : profile.analysisScaleLabel;
+    const onScale = (text) => scale ? `<div class="result-log-note">${scale}: ${text}</div>` : "";
+    const onScaleEst = (est, se2, lo, hi) => onScale(`${fmt(est)} | SE = ${fmt(se2)} | ${ciLbl} ${fmtInterval(lo, hi)}`);
+    const pred = isFinite(m.predLow) ? fmtInterval(tr(m.predLow), tr(m.predHigh)) : none ? "\u2014" : "NA (k &lt; 3)";
+    const k = `k = ${m.k}${m.kLeftOut > 0 ? ` (${m.kLeftOut} left out)` : ""}`;
+    const { note } = summaryData({ m, profile, studies, method, ciMethod, tf: [], ciLevel });
+    return renderConvergenceBadge(m.convergence) + `
+    <div class="result-re-primary">
+      <span class="result-label">${profile.label} (RE)</span>
+      <span class="result-re-value">${fmt(tr(m.RE))}</span>
+      <span class="result-se">SE = ${fmt(m.seRE)}</span>
+      <span class="result-ci">${ciLbl} ${fmtInterval(tr(m.ciLow), tr(m.ciHigh))}</span>
+    </div>
+    ${onScaleEst(m.RE, m.seRE, m.ciLow, m.ciHigh)}
+    <div class="result-method-note">${poolingLabel(m, method)}${hBtn("tau.GLMM")} &nbsp;\xB7&nbsp; ${k}</div>
+    <div class="result-stat-row">
+      <span class="result-row-label">Test of pooled effect</span>
+      <span class="result-stat-value">${m.dist === "t" ? `<em>t</em>(${m.df})` : "<em>z</em>"} = ${fmt(m.stat)}, <em>p</em> ${fmtP_APA(m.pval)}</span>
+    </div>
+    <div class="result-stat-row">
+      <span class="result-row-label">Prediction interval</span>
+      <span class="result-stat-value">${pred}${hBtn("het.pred")}</span>
+    </div>
+    ${isFinite(m.predLow) ? onScale(fmtInterval(m.predLow, m.predHigh)) : ""}
+    <div class="result-fe-secondary">
+      <span class="result-label">${profile.label} (FE)</span>
+      <span>${fmt(tr(m.FE))}</span>
+      <span class="result-se">SE = ${fmt(m.seFE)}</span>
+      <span class="result-ci">${ciLbl} ${fmtInterval(tr(m.FE - half), tr(m.FE + half))}</span>
+    </div>
+    ${onScaleEst(m.FE, m.seFE, m.FE - half, m.FE + half)}
+    <div class="result-het-group">
+      <div class="result-section-label">Heterogeneity</div>
+      <div class="result-het-stats">\u03C4\xB2=${m.tau2Boundary ? '0 <span class="badge-warn" title="\u03C4\xB2 optimizer converged at the boundary (constrained to 0)">(boundary)</span>' : fmt(m.tau2)} ${fmtInterval(m.tauCI[0], m.tauCI[1])}${hBtn("het.tau2")} &nbsp;\xB7&nbsp; <em>I</em>\xB2=${pct(m.I2)} [${pct(m.I2CI[0])}, ${pct(m.I2CI[1])}]${hBtn("het.I2")} &nbsp;\xB7&nbsp; <em>H</em>\xB2-CI=${fmtInterval(m.H2CI[0], m.H2CI[1])}${hBtn("het.H2")}</div>
+      <div class="result-het-stats result-het-test"><em>Q</em>(${m.df}) = ${fmt(m.Q)}, <em>p</em> ${fmtP_APA(m.df > 0 ? 1 - chiSquareCDF(m.Q, m.df) : NaN)}</div>
+    </div>
+    <div class="result-method-note">${note}</div>`;
+  }
   function formatContrastResult(result, reg, alpha = 0.05) {
     const { est, se: se2, stat, p, ci } = result;
     const statLabel = reg.dist === "t" ? `<em>t</em>(${reg.QEdf})` : "<em>z</em>";
@@ -31676,7 +32821,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       <div class="contrast-result"></div>
     </details>`;
   }
-  function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.05) {
+  function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.05, note = "") {
     const panel = document.getElementById("regressionPanel");
     const section = document.getElementById("regressionSection");
     section.style.display = "";
@@ -31748,7 +32893,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       <br><span style="color:var(--fg-muted);font-size:0.93em">LL = ${fmt(ls.LL)} (ML; log \u03C4\xB2\u1D62 = Z\u1D62\u03B3)</span>
     </div>
     <div class="reg-body">
-      ${renderConvergenceBadge(ls.convergence)}${excWarn}
+      ${_noteHTML(note)}${renderConvergenceBadge(ls.convergence)}${excWarn}
       <p style="margin:4px 0 2px;font-weight:600;font-size:0.95em">Location model \u2014 E[y\u1D62] = X\u1D62\u03B2</p>
       <table class="reg-table">
         <thead><tr>
@@ -31819,7 +32964,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       </details>` : ""}
     </div>`;
   }
-  function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods = [], alpha = 0.05) {
+  function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods = [], alpha = 0.05, note = "") {
     const panel = document.getElementById("regressionPanel");
     const section = document.getElementById("regressionSection");
     if (!mods.length) {
@@ -31909,7 +33054,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmt(reg.AIC)} &nbsp;\xB7&nbsp; BIC&nbsp;=&nbsp;${fmt(reg.BIC)} &nbsp;\xB7&nbsp; LL&nbsp;=&nbsp;${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` &nbsp;\xB7&nbsp; KH&nbsp;<em>s</em>\xB2&nbsp;=&nbsp;${fmt(reg.s2)}` : ""}&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${method}; compare ${method === "REML" ? "models with same predictors only" : "any nested models"})</span></span>
     </div>
     <div class="reg-body">
-      ${renderConvergenceBadge(reg.convergence)}${clusterRegNote}${excludedWarning}${lowDfWarning}${vifWarning}
+      ${_noteHTML(note)}${renderConvergenceBadge(reg.convergence)}${clusterRegNote}${excludedWarning}${lowDfWarning}${vifWarning}
       <table class="reg-table">
         <thead><tr>
           <th>Term</th><th>\u03B2</th><th>SE</th><th>${statLabel}</th>
@@ -31969,9 +33114,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     HSk: "Hunter-Schmidt corrected (HSk)",
     EBLUP: "EBLUP (= REML)"
   };
-  function sensFv2(v) {
-    return isFinite(v) ? v.toFixed(3) : "\u2014";
-  }
+  var sensFv2 = (v) => fmtLimit(v);
   function sensFvp2(v) {
     return isFinite(v) ? v < 1e-3 ? "< .001" : v.toFixed(3).replace(/^0\./, ".") : "\u2014";
   }
@@ -31979,7 +33122,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const e = escapeHTML(s);
     return e.length > n ? e.slice(0, n - 1) + "\u2026" : e;
   }
-  function buildLooBody(loo, fullSig, fullEst, profile, alpha) {
+  function buildLooBody(loo, fullSig, fullEst, profile, alpha, glmm2) {
     if (loo.rows.length === 0) {
       return `<p class="sens-placeholder">Need at least 3 studies for leave-one-out analysis.</p>`;
     }
@@ -32021,6 +33164,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     <div class="sens-note">
       Rows highlighted amber: removing that study changes statistical significance (p = .05 threshold).
       \u0394 estimate = back-transformed leave-one-out estimate minus full-set estimate.
+      ${glmm2 ? escapeHTML(glmmLooNote(loo.rows)) : ""}
     </div>`;
   }
   function buildEstimatorBody(estData, method, profile, alpha) {
@@ -32053,7 +33197,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       </thead>
       <tbody>${rows}</tbody>
     </table>
-    <div class="sens-note">\u2605 = currently selected estimator.</div>`;
+    <div class="sens-note">${method === "GLMM" ? GLMM_ESTIMATOR_NOTE : "\u2605 = currently selected estimator."}</div>`;
   }
   function renderSensitivityPanel(studies, m, method, ciMethod, profile, alpha = 0.05, opts = {}) {
     const { isMHFallback = false } = opts;
@@ -32066,7 +33210,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const loo = leaveOneOut(studies, method, ciMethod, m, { alpha });
     const fullSig = loo.full.pval < 0.05;
     const fullEst = profile.transform(loo.full.RE);
-    const looBody = buildLooBody(loo, fullSig, fullEst, profile, alpha);
+    const looBody = buildLooBody(loo, fullSig, fullEst, profile, alpha, method === "GLMM");
     const estBody = buildEstimatorBody(estimatorComparison(studies, ciMethod, alpha), method, profile, alpha);
     const ivNote = isMHFallback ? `<p class="reg-note" style="margin:4px 0 8px">\u26A0 Leave-one-out and estimator comparison use inverse-variance (DL) weights \u2014 M-H/Peto per-fold pooling is not yet supported.</p>` : "";
     container.innerHTML = `
@@ -32092,7 +33236,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   function renderStudyTable(studies, m, profile, alpha = 0.05) {
     const container = document.getElementById("studyTable");
     if (!container) return;
-    const showFEcol = !m.isMH && !m.isPeto;
+    const hasWeights = !m.isGLMM;
+    const showFEcol = !m.isMH && !m.isPeto && hasWeights;
     const weights = studyWeights(studies, m);
     const weightsFE = studyWeights(studies, m, "FE");
     const zCrit = normalQuantile(1 - alpha / 2);
@@ -32127,7 +33272,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       <th>${_ciLabel(alpha)} (low)</th>
       <th>${_ciLabel(alpha)} (high)</th>
       <th>${seLabel}</th>
-      <th>${weightLabel}</th>
+      ${hasWeights ? `<th>${weightLabel}</th>` : ""}
       ${showFEcol ? "<th>FE Weight</th>" : ""}
     </tr>`;
     const studyRows = rows.map((r) => `
@@ -32137,7 +33282,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       <td>${fmtVal(r.lo)}</td>
       <td>${fmtVal(r.hi)}</td>
       <td>${fmtVal(r.se)}</td>
-      <td>${fmtPct(r.pct)}</td>
+      ${hasWeights ? `<td>${fmtPct(r.pct)}</td>` : ""}
       ${showFEcol ? `<td>${fmtPct(r.pctFE)}</td>` : ""}
     </tr>`).join("");
     const feRow = showFEcol ? `
@@ -32150,19 +33295,20 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       <td>\u2014</td>
       <td>100%</td>
     </tr>` : "";
-    const pooledLabel = m.isMH ? "Pooled (MH)" : m.isPeto ? "Pooled (Peto)" : "Pooled (RE)";
+    const pooledLabel = m.isMH ? "Pooled (MH)" : m.isPeto ? "Pooled (Peto)" : m.isGLMM ? "Pooled (GLMM)" : "Pooled (RE)";
     const pooledSE = isFinite(m.seRE) ? m.seRE : m.seFE;
+    const fmtPooled = m.isGLMM ? fmtLimit : fmtVal;
     const pooledRow = `
     <tr class="pooled-row">
       <td>${pooledLabel}</td>
-      <td>${fmtVal(pooledEf)}</td>
-      <td>${fmtVal(pooledLo)}</td>
-      <td>${fmtVal(pooledHi)}</td>
-      <td>${fmtVal(pooledSE)}</td>
-      <td>100%</td>
+      <td>${fmtPooled(pooledEf)}</td>
+      <td>${fmtPooled(pooledLo)}</td>
+      <td>${fmtPooled(pooledHi)}</td>
+      <td>${fmtPooled(pooledSE)}</td>
+      ${hasWeights ? "<td>100%</td>" : ""}
       ${showFEcol ? "<td>\u2014</td>" : ""}
     </tr>`;
-    container.innerHTML = `<table class="study-table">${headerRow}${studyRows}${feRow}${pooledRow}</table>`;
+    container.innerHTML = `<table class="study-table">${headerRow}${studyRows}${feRow}${pooledRow}</table>` + (m.isGLMM ? `<div class="reg-note">${escapeHTML(glmmTableNote(m))}</div>` : "");
   }
   function renderPCurvePanel(pcurve, options = {}) {
     const panel = document.getElementById("pCurvePanel");
@@ -32241,7 +33387,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     negexp: "w(p; \u03B4) = e<sup>\u2212\u03B4p</sup>",
     beta: "w(p; a, b) = p<sup>a\u22121</sup>(1\u2212p)<sup>b\u22121</sup>"
   };
-  function renderSelectionModelPanel(r, label, profile, ciLevel = "95") {
+  function renderSelectionModelPanel(r, label, profile, ciLevel = "95", ivMethod = null) {
     const panel = document.getElementById("selectionModelPanel");
     if (!panel) return;
     const note = (text, cls = "sel-note") => `<p class="${cls}">${text}</p>`;
@@ -32254,11 +33400,11 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       panel.innerHTML = help + (r.error === "insufficient_k" ? note(`Insufficient studies: need at least ${r.minK ?? r.K + 2} (have ${r.k}).`) : note(escapeHTML(r.message), "sel-warn"));
       return;
     }
-    const d = selModelData({ sel: r, profile, selLabel: label, ciLevel });
+    const d = selModelData({ sel: r, profile, selLabel: label, ciLevel, ivMethod });
     const rows = d.rows.map((cells) => cells.length < d.nCols ? `<tr><td>${cells[0]}</td><td colspan="${d.nCols - 1}">${cells[1]}</td></tr>` : `<tr>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("");
     panel.innerHTML = help + note(escapeHTML(d.metaLine)) + (r.weightFn ? note(SEL_FORMULA[r.weightFn]) : "") + (d.isMLE && r.tau2_unsel < 0.01 ? note("Note: Heterogeneity is near zero (\u03C4\xB2 \u2248 0). The selection model may be underidentified and results unreliable.") : "") + `<table class="sel-table"><thead><tr>${d.headers.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>` + note(escapeHTML(d.note)) + (d.isMLE ? renderConvergenceBadge(r.convergence) : "");
   }
-  function buildInfluenceHTML(influence, isOpen = true) {
+  function buildInfluenceHTML(influence, isOpen2 = true, note = "") {
     const k = influence.length;
     const rows = influence.map((d) => {
       const flags = influenceFlags(d);
@@ -32282,7 +33428,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       <td${cookStyle}>${isFinite(d.cookD) ? d.cookD.toFixed(3) : "NA"}</td>
       <td>${flags}</td></tr>`;
     }).join("");
-    return `<details class="sens-block"${isOpen ? " open" : ""}>
+    return `<details class="sens-block"${isOpen2 ? " open" : ""}>
     <summary class="sens-summary">
       Influence diagnostics ${hBtn("diag.influence")}
     </summary>
@@ -32291,6 +33437,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       ${rows}
     </table>
     <small style="color:var(--fg-muted);">${escapeHTML(influenceThresholds(k))}</small>
+    ${note ? `<div class="reg-note">${escapeHTML(note)}</div>` : ""}
   </details>`;
   }
   function bayesInterpretation(BF10) {
@@ -32378,7 +33525,22 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     Diffuse priors (large \u03C3_\u03BC, \u03C3_\u03C4) approach the frequentist RE estimate.
   </p>`;
   }
-  function buildSubgroupHTML(subgroup, profile, hasClusters) {
+  function buildGLMMSubgroupHTML(args) {
+    const d = subgroupData(args);
+    const rows = Object.values(args.subgroup.groups).map((r, i) => {
+      const [group, k, ...cells] = d.rows[i];
+      const left = r.kLeftOut > 0 ? ` (${r.kLeftOut} left out)` : "";
+      return `<tr><td>${escapeHTML(group)}</td><td>${k}${left}</td>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`;
+    }).join("");
+    return `<b>Subgroup analysis:${hBtn("diag.subgroup")}</b><br>
+    <table border="1">
+      <tr><th>Group</th><th>k</th><th>Effect</th><th>SE</th><th>CI</th><th>\u03C4\xB2</th><th>I\xB2 (%)</th></tr>
+      ${rows}
+    </table>
+    <div class="reg-note">${d.note}</div>`;
+  }
+  function buildSubgroupHTML(subgroup, profile, hasClusters, args = {}) {
+    if (subgroup.isGLMM) return buildGLMMSubgroupHTML({ ...args, subgroup, profile });
     const noGroupWarn = subgroup.kNoGroup > 0 ? `<div class="reg-note reg-warn">\u26A0 ${subgroup.kNoGroup} ${subgroup.kNoGroup === 1 ? "study" : "studies"} excluded from subgroup analysis (no group label assigned).</div>` : "";
     const clusterNote = hasClusters ? `<div class="reg-note" style="color:var(--muted);margin:2px 0 6px">\u2139 Cluster-robust SE is not applied within subgroups.</div>` : "";
     const rows = Object.entries(subgroup.groups).map(([g, r]) => {
@@ -32420,7 +33582,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       if (p < 1e-3) return "< .001";
       return p.toFixed(3).replace(/^0\./, ".");
     }
-    const omniP = permPval2(QM_dist, reg.QM);
+    const omniP = permPval(QM_dist, reg.QM);
     const omniLabel = reg.QMdist === "F" ? `F(${reg.QMdf}, ${reg.QEdf})` : `\u03C7\xB2(${reg.QMdf})`;
     let modRows = "";
     if (nMods > 0 && Array.isArray(reg.modTests)) {
@@ -32429,7 +33591,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
           return `<tr><td>${escapeHTML(mt.name)}</td><td colspan="2"><i>degenerate</i></td></tr>`;
         const colDist = new Float64Array(nPerm);
         for (let r = 0; r < nPerm; r++) colDist[r] = modQM_dist[r * nMods + mi];
-        const mp = permPval2(colDist, mt.QM);
+        const mp = permPval(colDist, mt.QM);
         const dfLabel = reg.QMdist === "F" ? `F(${mt.QMdf},\u2009${reg.QEdf})` : `\u03C7\xB2(${mt.QMdf})`;
         return `<tr>
         <td>${escapeHTML(mt.name)}</td>
@@ -32454,12 +33616,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     </div>
     ${modTable}`;
   }
-  function renderGoshInfo(result, profile) {
+  function renderGoshInfo(result, profile, note = "") {
     const el = document.getElementById("goshInfo");
     if (!el) return;
     const { count, k, sampled } = result;
     const sampleNote = sampled ? ` (random sample of ${count.toLocaleString()} of ${(Math.pow(2, k) - 1).toLocaleString()} possible subsets)` : ` (all ${count.toLocaleString()} non-empty subsets)`;
-    el.innerHTML = `<p class="gosh-info">GOSH plot: ${k} studies, fixed-effects model${sampleNote}.</p>`;
+    el.innerHTML = `<p class="gosh-info">GOSH plot: ${k} studies, fixed-effects model${sampleNote}.${note ? ` ${escapeHTML(note)}` : ""}</p>`;
   }
 
   // js/ui/ui-table.js
@@ -33499,9 +34661,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       if (tr.classList.contains("row-pending-delete")) return;
       const allInputs = [...tr.querySelectorAll("input")];
       if (allInputs.every((inp) => inp.value.trim() === "")) return;
-      const studyId = tr.querySelector(".mv-study-id")?.value.trim() || `Row ${i + 1}`;
+      const studyId2 = tr.querySelector(".mv-study-id")?.value.trim() || `Row ${i + 1}`;
       const outcomeId = tr.querySelector(".mv-outcome-id")?.value.trim() || "";
-      const label = outcomeId ? `${studyId} / ${outcomeId}` : studyId;
+      const label = outcomeId ? `${studyId2} / ${outcomeId}` : studyId2;
       const yiRaw = tr.querySelector(".mv-yi")?.value.trim() ?? "";
       const viRaw = tr.querySelector(".mv-vi")?.value.trim() ?? "";
       const yi2 = yiRaw === "" ? NaN : +yiRaw;
@@ -33872,15 +35034,15 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const { lastRes: res, viewMode } = mvForestState;
     if (!res) return [];
     const plots = viewMode === "combined" ? [_drawCombinedPage] : res.outcomeIds.map((_, o) => (svgEl, page) => _drawOutcomePage(svgEl, o, page));
-    const out = [];
+    const out2 = [];
     for (const draw of plots) {
       for (let page = 0, totalPages = 1; page < totalPages; page++) {
         const svgEl = document.createElementNS("http://www.w3.org/2000/svg", "svg");
         ({ totalPages } = draw(svgEl, page));
-        if (svgEl.childNodes.length) out.push(_mvSerializeSVG(svgEl));
+        if (svgEl.childNodes.length) out2.push(_mvSerializeSVG(svgEl));
       }
     }
-    return out;
+    return out2;
   }
   function redrawAllMVForestPlots() {
     const { lastRes: res, lastRows: rows, pages, viewMode, combinedPage } = mvForestState;
@@ -34167,7 +35329,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     return new XMLSerializer().serializeToString(clone);
   }
   function _renderRich(s) {
-    return cellRich(s).map((r) => r.italic ? `<em>${escapeHTML(r.text)}</em>` : escapeHTML(r.text)).join("");
+    return cellRich(s).map((r) => r.italic ? `<em>${escapeHTML(r.text)}</em>` : r.sub ? `<sub>${escapeHTML(r.text)}</sub>` : escapeHTML(r.text)).join("");
   }
   function buildMVReportHTML(res, rows = [], alpha = 0.05, { reportCSS: reportCSS2, buildTableAPA: buildTableAPA2, buildFigureAPA: buildFigureAPA2, rho, messages = [] } = {}) {
     const { k, P, method, struct, convergence, warnings: engineWarnings = [] } = res;
@@ -34827,9 +35989,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         const panel = document.getElementById(btn.dataset.popover);
-        const isOpen = !panel.hidden;
+        const isOpen2 = !panel.hidden;
         _closeAllPopovers();
-        if (!isOpen) {
+        if (!isOpen2) {
           panel.hidden = false;
           btn.setAttribute("aria-expanded", "true");
           _positionPopover(btn, panel);
@@ -34965,7 +36127,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     else if (order === "precision_asc") sorted.sort((a, b) => b.vi - a.vi);
     else if (order === "effect_asc") sorted.sort((a, b) => a.yi - b.yi);
     else if (order === "effect_desc") sorted.sort((a, b) => b.yi - a.yi);
-    const cumResults = cumulativeMeta(sorted, cumForestPlot.method, cumForestPlot.ciMethod, cumForestPlot.alpha);
+    const cumResults = cumulativeMeta(sorted, cumForestPlot.method, cumForestPlot.ciMethod, cumForestPlot.alpha, cumForestPlot.type);
     cumForestPlot.args.results = cumResults;
     cumForestPlot.page = 0;
     cumFunnelPlot.studies = sorted;
@@ -34985,6 +36147,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         cumForestOptions: { ...appState.reportArgs.cumForestOptions, results: cumResults, order, currentPage: 0 }
       };
     }
+    _renderGLMMNotes();
   });
   document.getElementById("cumulativeFunnelStep").addEventListener("input", (e) => {
     if (!cumFunnelPlot.studies) return;
@@ -35421,7 +36584,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   document.getElementById("ciMethod").addEventListener("change", () => {
     const ciSel = document.getElementById("ciMethod");
     const tauSel = document.getElementById("tauMethod");
-    if (ciSel.value === "PL" && tauSel.value !== "REML" && tauSel.value !== "ML") {
+    if (ciSel.value === "PL" && !["REML", "ML", "GLMM"].includes(tauSel.value)) {
       tauSel.value = "REML";
     }
     syncPLAvailability();
@@ -35918,12 +37081,12 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       const headers2 = ["study_id", "outcome_id", "yi", "vi", ...mvModerators];
       const rows2 = [];
       document.querySelectorAll("#mvTableBody tr:not(.row-pending-delete)").forEach((r) => {
-        const studyId = r.querySelector(".mv-study-id")?.value ?? "";
+        const studyId2 = r.querySelector(".mv-study-id")?.value ?? "";
         const outcomeId = r.querySelector(".mv-outcome-id")?.value ?? "";
         const yi2 = r.querySelector(".mv-yi")?.value ?? "";
         const vi = r.querySelector(".mv-vi")?.value ?? "";
         const mods = [...r.querySelectorAll(".mv-mod-cell")].map((x) => x.value);
-        const vals = [studyId, outcomeId, yi2, vi, ...mods];
+        const vals = [studyId2, outcomeId, yi2, vi, ...mods];
         if (vals.some((v) => v !== "")) rows2.push(vals);
       });
       downloadBlob(serializeCSV(headers2, rows2), "mv_meta_data.csv", "text/csv;charset=utf-8;");
@@ -35968,7 +37131,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const ciSel = document.getElementById("ciMethod");
     const plOpt = ciSel.querySelector('option[value="PL"]');
     if (!plOpt) return;
-    const likelihoodBased = tauSel.value === "REML" || tauSel.value === "ML";
+    const likelihoodBased = ["REML", "ML", "GLMM"].includes(tauSel.value);
     plOpt.disabled = !likelihoodBased;
     if (!likelihoodBased && ciSel.value === "PL") {
       ciSel.value = "normal";
@@ -35976,9 +37139,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   }
   function syncRveVisibility() {
     const method = document.getElementById("tauMethod")?.value ?? "";
-    const isMHorPeto = method === "MH" || method === "Peto";
+    const noClusters = method === "MH" || method === "Peto" || method === "GLMM";
     const hasClusters = [...document.querySelectorAll("#inputTable .cluster")].some((el) => el.value.trim() !== "");
-    setVisible(document.getElementById("rveSettings"), hasClusters && !isMHorPeto);
+    setVisible(document.getElementById("rveSettings"), hasClusters && !noClusters);
   }
   function syncMHOptions(type) {
     const tauSel = document.getElementById("tauMethod");
@@ -35989,23 +37152,29 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     if (!mhOpt || !petoOpt) return;
     const mhTypes = ["OR", "RR", "RD"];
     const petoTypes = ["OR"];
+    const glmmTypes = ["OR", "IRR", "PLO", "IR"];
+    const glmmOpt = tauSel.querySelector('option[value="GLMM"]');
     mhOpt.disabled = !mhTypes.includes(type);
     petoOpt.disabled = !petoTypes.includes(type);
+    glmmOpt.disabled = !glmmTypes.includes(type);
     if (tauSel.value === "MH" && mhOpt.disabled) tauSel.value = "REML";
     if (tauSel.value === "Peto" && petoOpt.disabled) tauSel.value = "REML";
+    if (tauSel.value === "GLMM" && glmmOpt.disabled) tauSel.value = "REML";
     const isMHorPeto = tauSel.value === "MH" || tauSel.value === "Peto";
+    const isGLMM = tauSel.value === "GLMM";
     Array.from(ciSel.options).forEach((opt) => {
-      opt.disabled = isMHorPeto && opt.value !== "normal";
+      opt.disabled = isMHorPeto && opt.value !== "normal" || isGLMM && opt.value === "KH";
     });
-    if (isMHorPeto) ciSel.value = "normal";
+    if (isMHorPeto || isGLMM && ciSel.value === "KH") ciSel.value = "normal";
+    const noTrimFill = isMHorPeto || isGLMM;
     if (tfCheck) {
-      tfCheck.disabled = isMHorPeto;
-      if (isMHorPeto) tfCheck.checked = false;
-      const tfEst = document.getElementById("tfEstimator");
-      if (tfEst) tfEst.disabled = isMHorPeto || !tfCheck.checked;
+      tfCheck.disabled = noTrimFill;
+      if (noTrimFill) tfCheck.checked = adjustedCheckbox.checked = false;
+      syncTrimFillState();
     }
     syncRveVisibility();
     syncPLAvailability();
+    _checkAdvancedBadge();
   }
   function init() {
     initTable({
@@ -36156,7 +37325,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     // original unsorted studies for live re-sort
     method: null,
     ciMethod: null,
-    alpha: null
+    alpha: null,
+    type: null
   };
   var funnelPlot = {
     args: null,
@@ -36204,7 +37374,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     type: null,
     showQQ: false,
     showLabbe: false,
-    isMHorPeto: false
+    showRadial: false
   };
   var bubblePlotState = { bubbleResult: null, moderators: null, usePartialBubble: false };
   var robPlotState = {
@@ -36232,6 +37402,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       }
       const { totalPages } = drawForest(forestPlot.args.studies, forestPlot.args.m, { ...forestPlot.args.options, page: forestPlot.page });
       renderForestNav(totalPages);
+      _renderGLMMNotes();
     });
   });
   document.getElementById("plotTheme").addEventListener("change", (e) => {
@@ -36293,7 +37464,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       drawBaujatPlot(diagnosticsState.baujatResult, diagnosticsState.profile, { theme });
       if (diagnosticsState.showQQ)
         drawQQPlot(diagnosticsState.qqResiduals, diagnosticsState.qqLabels, { theme });
-      if (!diagnosticsState.isMHorPeto && diagnosticsState.studies?.length >= 2)
+      if (diagnosticsState.showRadial)
         drawRadialPlot(diagnosticsState.studies, diagnosticsState.m, diagnosticsState.profile, { theme });
       if (diagnosticsState.showLabbe)
         drawLabbe(diagnosticsState.studies, diagnosticsState.m, diagnosticsState.profile, { type: diagnosticsState.type, theme });
@@ -36358,7 +37529,10 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     navId: "forestNav",
     prevId: "forestPrev",
     nextId: "forestNext",
-    note: (k) => `Pooled estimate includes all ${k} studies`,
+    note: (k) => {
+      const m = forestPlot.args?.m;
+      return m?.isGLMM && m.kLeftOut > 0 ? `Pooled estimate includes ${m.k} of ${k} studies` : `Pooled estimate includes all ${k} studies`;
+    },
     getKAll: () => forestPlot.args?.studies?.length ?? "?",
     getPage: () => forestPlot.page,
     setPage: (p) => {
@@ -36417,9 +37591,9 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       drawFn();
       return;
     }
-    const isOpen = panel.tagName === "DETAILS" ? panel.open : true;
+    const isOpen2 = panel.tagName === "DETAILS" ? panel.open : true;
     const isDisplayed = panel.style.display !== "none";
-    if (isOpen && isDisplayed) {
+    if (isOpen2 && isDisplayed) {
       drawFn();
       _deferredDraws.delete(panel);
       delete panel.dataset.dirty;
@@ -36591,7 +37765,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       resetControls2();
       const xAxis = document.getElementById("goshXAxis").value;
       drawGoshPlot(result, profile, { xAxis, theme: appState.plotTheme });
-      renderGoshInfo(result, profile);
+      renderGoshInfo(result, profile, inverseVarianceNote(appState.reportArgs, ""));
     }
     function onProgress(done, total) {
       const pct = Math.round(done / total * 100);
@@ -36831,13 +38005,14 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
   }
   function _renderRveThreeLevel(ctx) {
     const { profile, m, rveResult, threeLevelResult } = ctx;
-    const { alpha, hasClusters, isMHorPeto } = ctx.opts;
+    const { alpha, hasClusters, isMHorPeto, isGLMM } = ctx.opts;
+    for (const id of ["rveSection", "threeLevelSection"]) document.getElementById(id).style.display = isGLMM ? "none" : "";
     {
       const elRve = document.getElementById("rveSection");
       const elRveSummary = document.getElementById("rveSummary");
       const elRveEmpty = document.getElementById("rveEmptyState");
       const elRveSettings = document.getElementById("rveSettings");
-      const showRve = hasClusters && !isMHorPeto;
+      const showRve = hasClusters && !isMHorPeto && !isGLMM;
       if (elRveSettings) setVisible(elRveSettings, showRve);
       if (elRve) {
         if (showRve && rveResult) {
@@ -36872,7 +38047,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       const elThree = document.getElementById("threeLevelSection");
       const elThreeSummary = document.getElementById("threeLevelSummary");
       const elThreeEmpty = document.getElementById("threeLevelEmptyState");
-      const showThree = hasClusters && !isMHorPeto;
+      const showThree = hasClusters && !isMHorPeto && !isGLMM;
       if (elThree) {
         if (showThree && threeLevelResult) {
           if (elThreeEmpty) elThreeEmpty.style.display = "none";
@@ -36918,8 +38093,11 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       tf
     } = ctx;
     const {
+      method,
+      ciMethod,
       alpha,
       isMHorPeto,
+      isGLMM,
       hasClusters,
       bayesSigmaMu,
       bayesSigmaTau,
@@ -36981,7 +38159,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const analysisScaleLabel = profile.analysisScaleLabel ?? null;
     const analysisScaleRELine = analysisScaleLabel ? `<div class="result-log-note">${analysisScaleLabel}: ${fmt(m.RE)} | SE = ${fmt(m.seRE)} | ${ciLbl} [${fmt(m.ciLow)}, ${fmt(m.ciHigh)}]</div>` : "";
     const analysisScaleFELine = analysisScaleLabel ? `<div class="result-log-note">${analysisScaleLabel}: ${fmt(m.FE)} | SE = ${fmt(m.seFE)} | ${ciLbl} [${fmt(m.FE - feZ * m.seFE)}, ${fmt(m.FE + feZ * m.seFE)}]</div>` : "";
-    document.getElementById("results").innerHTML = warningHTML + clusterBanner + (isMHorPeto ? `
+    document.getElementById("results").innerHTML = warningHTML + clusterBanner + (isGLMM ? buildGLMMPooledHTML({ m, profile, studies, method, ciMethod, alpha }) : isMHorPeto ? `
     <div class="result-re-primary">
       <span class="result-label">${profile.label} (${methodLabel})</span>
       <span class="result-re-value">${fmt(FE_disp)}</span>
@@ -37115,6 +38293,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     ).join("<br>\n        ")}
       </div>
     </details>
+    ${ctx.ivMethod ? `<div class="reg-note">\u2139 ${escapeHTML(pubBiasIvNote(ctx.ivMethod))}</div>` : ""}
   `;
     _animateFresh(document.getElementById("results"));
   }
@@ -37167,6 +38346,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       ciMethod,
       alpha,
       isMHorPeto,
+      isGLMM,
       hasClusters,
       useTF,
       selModeVal,
@@ -37241,6 +38421,8 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     appState.reportArgs = {
       studies: all,
       m,
+      ivMethod: ctx.ivMethod,
+      mIV: ctx.mIV,
       profile,
       reg,
       ls,
@@ -37302,6 +38484,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     const labbeTypes = ["OR", "RR", "RD"];
     const showLabbe = labbeTypes.includes(type);
     const showQQ = qqResiduals.length >= 3;
+    const showRadial = studies.length >= 2 && !isMHorPeto && !isGLMM;
     blupPlot.result = blupResult;
     blupPlot.profile = profile;
     blupPlot.page = 0;
@@ -37311,7 +38494,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     document.getElementById("blupBlock").style.display = blupResult ? "" : "none";
     document.getElementById("baujatPlotBlock").style.display = baujatResult ? "" : "none";
     document.getElementById("qqPlotBlock").style.display = showQQ ? "" : "none";
-    document.getElementById("radialPlotBlock").style.display = studies.length >= 2 && !isMHorPeto ? "" : "none";
+    document.getElementById("radialPlotBlock").style.display = showRadial ? "" : "none";
     document.getElementById("labbeBlock").style.display = showLabbe ? "" : "none";
     Object.assign(diagnosticsState, {
       influence,
@@ -37324,7 +38507,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       type,
       showQQ,
       showLabbe,
-      isMHorPeto
+      showRadial
     });
     drawIfVisible("diagnosticSection", () => {
       drawInfluencePlot(influence, { theme: appState.plotTheme });
@@ -37334,7 +38517,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       }
       drawBaujatPlot(baujatResult, profile, { theme: appState.plotTheme });
       if (showQQ) drawQQPlot(qqResiduals, qqLabels, { theme: appState.plotTheme });
-      if (studies.length >= 2 && !isMHorPeto) drawRadialPlot(studies, m, profile, { theme: appState.plotTheme });
+      if (showRadial) drawRadialPlot(studies, m, profile, { theme: appState.plotTheme });
       if (showLabbe) drawLabbe(studies, m, profile, { type, theme: appState.plotTheme });
     });
     const elCumForestPageSize = document.getElementById("cumulativeForestPageSize");
@@ -37348,6 +38531,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     cumForestPlot.method = method;
     cumForestPlot.ciMethod = ciMethod;
     cumForestPlot.alpha = alpha;
+    cumForestPlot.type = type;
     appState.reportArgs.cumForestOptions = { results: cumResults, order: cumulativeOrder, profile, pageSize: cumForestPageSize, currentPage: 0, alpha, ciLabel };
     cumFunnelPlot.studies = cumulativeStudies;
     cumFunnelPlot.results = cumResults;
@@ -37385,6 +38569,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         drawRoBSummary(studies, robPlotState.domains, robPlotState.data, { theme: appState.plotTheme });
       });
     }
+    _renderGLMMNotes();
     updateValidationWarnings(studies, excluded, softWarnings);
     const ts = (/* @__PURE__ */ new Date()).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     document.querySelectorAll(".results-section > summary").forEach((summary) => {
@@ -37397,6 +38582,23 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       badge.textContent = ts;
     });
     _buildJumpPill();
+  }
+  function _renderGLMMNotes() {
+    const args = appState.reportArgs;
+    if (!args) return;
+    const glmm2 = !!args.m?.isGLMM;
+    const set = (id, text) => {
+      const el = document.getElementById(id);
+      el.textContent = text;
+      el.hidden = !text;
+    };
+    set("forestNote", glmm2 ? glmmForestNote(args.m, forestPlot.poolDisplay) : "");
+    set("influencePlotNote", glmm2 ? inverseVarianceNote(args) : "");
+    set("baujatNote", glmm2 ? inverseVarianceNote(args, "") : "");
+    set("qqNote", glmm2 ? inverseVarianceNote(args) : "");
+    set("cumulativeNote", glmm2 ? cumulativeNote(args.cumForestOptions.order, `${args.ciLevel}% CI`, { m: args.m, results: args.cumForestOptions.results }) : "");
+    set("orchardNote", glmm2 ? orchardNote(args) : "");
+    set("pUniformNote", glmm2 ? arrowNote([args.m.ciLow, args.m.ciHigh]) : "");
   }
   function _renderAllResults(ctx) {
     const {
@@ -37422,15 +38624,18 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
       selModeVal,
       selPreset
     } = ctx.opts;
+    const { ivMethod } = ctx;
+    const ivNote = inverseVarianceNote(ctx);
     _renderPooledPanel(ctx);
     _renderPubBiasPanel(ctx);
     const elInfluenceDiagTable = document.getElementById("influenceDiagTable");
     const elSubgroupSection = document.getElementById("subgroupSection");
     const elSubgroupTable = document.getElementById("subgroupTable");
     const influenceOpen = elInfluenceDiagTable.querySelector(".sens-block")?.open ?? true;
-    const influenceHTML = buildInfluenceHTML(influence, influenceOpen);
+    const influenceHTML = buildInfluenceHTML(influence, influenceOpen, ivNote);
     const hasSubgroup = subgroup && subgroup.G >= 2;
-    const subgroupHTML = hasSubgroup ? buildSubgroupHTML(subgroup, profile, hasClusters) : "";
+    const ciLevel = String(Math.round((1 - alpha) * 100));
+    const subgroupHTML = hasSubgroup ? buildSubgroupHTML(subgroup, profile, hasClusters, { m, studies, ciLevel }) : "";
     elInfluenceDiagTable.innerHTML = influenceHTML;
     elInfluenceDiagTable.querySelectorAll(".sens-summary").forEach((summary) => {
       summary.addEventListener("click", (e) => {
@@ -37448,22 +38653,23 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
     pUniformPlot.profile = profile;
     renderPCurvePanel(pcurve, { theme: appState.plotTheme });
     renderPUniformPanel(puniform, m, profile, { theme: appState.plotTheme, ciLabel: `${Math.round((1 - alpha) * 100)}% CI` });
-    renderSelectionModelPanel(selResult, selectionLabel(selModeVal, selPreset), profile, String(Math.round((1 - alpha) * 100)));
+    renderSelectionModelPanel(selResult, selectionLabel(selModeVal, selPreset), profile, ciLevel, ivMethod);
     const kExcluded = reg ?? ls ? studies.length - (reg ?? ls).k : 0;
     if (ls) {
       appState.results.reg = null;
       appState.results.ls = ls.rankDeficient ? null : ls;
-      renderLocationScalePanel(ls, ciMethod, kExcluded, alpha);
+      renderLocationScalePanel(ls, ciMethod, kExcluded, alpha, ivNote);
     } else {
       appState.results.ls = null;
       appState.results.reg = reg && !reg.rankDeficient ? reg : null;
       const _allTermMods = [...moderators, ...interactions.map((ix) => ({ name: ix.name }))];
-      renderRegressionPanel(reg ?? {}, method, ciMethod, kExcluded, _allTermMods, alpha);
+      renderRegressionPanel(reg ?? {}, ivMethod ?? method, ciMethod, kExcluded, _allTermMods, alpha, ivNote);
     }
     document.getElementById("permSection").style.display = appState.results.reg ? "" : "none";
     _clearPermResults();
     appState.results.alpha = alpha;
     _renderForestAndBubbles(ctx);
+    if (goshState.result) renderGoshInfo(goshState.result, goshState.profile, inverseVarianceNote(ctx, ""));
   }
   function _runStandardAnalysis() {
     _stopGosh();
@@ -37558,7 +38764,7 @@ is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         const sources = nonConverged.map((c) => c.source);
         console.warn(
           "[FOSMA] Optimizer did not converge:",
-          nonConverged.map((c) => `${c.source} (${c.iters}/${c.maxIters} iters)`).join("; ")
+          nonConverged.map((c) => c.source === "GLMM" ? convergenceBadge(c).text : `${c.source} (${c.iters}/${c.maxIters} iters)`).join("; ")
         );
         showConvergenceToast(sources);
       }

@@ -26,6 +26,7 @@ import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
          regressionFittedData, locationScaleData, permutationData,
          rveData, threeLevelData, sensitivityData, forestNote, cumulativeNote, orchardNote,
+         pooledK, inverseVarianceNote, withNote, arrowNote,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge,
          mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData,
          mvTables, mvFitLine, mvStudyData } from "./sections.js";
@@ -127,7 +128,7 @@ function italic(text) {
   return `<w:r><w:rPr><w:i/></w:rPr><w:t xml:space="preserve">${xmlEsc(String(text))}</w:t></w:r>`;
 }
 
-// Render a string that may contain <em>…</em> tags as OOXML runs.
+// Render a string that may contain <em>…</em> and <sub>…</sub> tags as OOXML runs.
 // Delegates parsing to cellRich() from sections.js.
 function richRuns(text, { bold: isBold = false } = {}) {
   if (!text) return "";
@@ -136,7 +137,8 @@ function richRuns(text, { bold: isBold = false } = {}) {
     const t = xmlEsc(r.text);
     if (!t) return "";
     const iTag = r.italic ? "<w:i/>" : "";
-    return `<w:r><w:rPr>${bTag}${iTag}</w:rPr><w:t xml:space="preserve">${t}</w:t></w:r>`;
+    const sTag = r.sub ? '<w:vertAlign w:val="subscript"/>' : "";
+    return `<w:r><w:rPr>${bTag}${iTag}${sTag}</w:rPr><w:t xml:space="preserve">${t}</w:t></w:r>`;
   }).join("");
 }
 
@@ -464,7 +466,7 @@ function docStudyTable(args, ctx) {
   ];
   return [
     paraText("Study-Level Results", "Heading1"),
-    ...apaTableDocx(ctx.nextTable(), "Study-Level Effect Sizes and Weights",
+    ...apaTableDocx(ctx.nextTable(), d.subtitle,
       d.headers, bodyRows, d.note),
   ];
 }
@@ -542,7 +544,7 @@ function docThreeLevel(args, ctx) {
 }
 
 function docLocationScale(args, ctx) {
-  const d = locationScaleData(args.ls, args.ciLevel ?? "95");
+  const d = locationScaleData(args.ls, args.ciLevel ?? "95", inverseVarianceNote(args));
   if (!d) return [];
   const chunks = [
     paraText("Location-Scale Model", "Heading1"),
@@ -895,10 +897,12 @@ export async function buildDocx(args) {
                 : "Normal (z)";
   const date = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
 
+  const ivNote = inverseVarianceNote(args);       // "" unless the pooled result is a GLMM
+
   const bodyChunks = [
     // Title + metadata
     paraText("Meta-Analysis Report", "Heading1"),
-    paraText(`Generated ${date}  ·  k = ${k}${tf.length > 0 ? ` + ${tf.length} imputed` : ""}  ·  ${profile.label}  ·  ${method}  ·  ${ciLabel}`),
+    paraText(`Generated ${date}  ·  k = ${pooledK(m, studies)}${tf.length > 0 ? ` + ${tf.length} imputed` : ""}  ·  ${profile.label}  ·  ${method}  ·  ${ciLabel}`),
 
     // Summary statistics
     ...docSummary(docArgs, ctx),
@@ -946,18 +950,18 @@ export async function buildDocx(args) {
 
     ...figSection("Influence Plot", "influence",
       `Influence diagnostics for k = ${k} studies`,
-      "Each point = one study. Dashed lines = thresholds: hat value 2/k and Cook's distance 4/k."),
+      withNote("Each point = one study. Dashed lines = thresholds: hat value 2/k and Cook's distance 4/k.", ivNote)),
 
     ...figSection("BLUPs", "blup",
       `Best linear unbiased predictions (BLUPs) for k = ${k} studies`,
       "Shrunken study-level estimates sorted by effect size."),
 
     ...figSection("Baujat Plot", "baujat",
-      "Baujat plot of contribution to Q statistic against overall influence on the pooled estimate", ""),
+      "Baujat plot of contribution to Q statistic against overall influence on the pooled estimate", inverseVarianceNote(args, "")),
 
     ...figSection("Normal Q-Q Plot", "qqplot",
       "Normal Q-Q plot of internally standardised residuals from the random-effects model",
-      "Points near the reference line support the normality assumption. Orange points have |z| > 2."),
+      withNote("Points near the reference line support the normality assumption. Orange points have |z| > 2.", ivNote)),
 
     ...figSection("Radial (Galbraith) Plot", "radial",
       "Radial (Galbraith) plot of standardised effect against reciprocal of standard error",
@@ -970,7 +974,7 @@ export async function buildDocx(args) {
     // Cumulative analysis
     ...figSection("Cumulative Forest Plot", "cumForest",
       `Cumulative forest plot of ${profile.label}`,
-      cumulativeNote(cumForestOptions?.order, widthCiLabel)),
+      cumulativeNote(cumForestOptions?.order, widthCiLabel, { m, results: cumForestOptions?.results })),
 
     ...figSection("Cumulative Funnel Plot", "cumFunnel", "Cumulative funnel plot", ""),
 
@@ -991,7 +995,7 @@ export async function buildDocx(args) {
       "Simonsohn et al. (2014). Only studies with p < .05 included."),
     ...docPUniform(docArgs, ctx),
 
-    ...figSection("P-uniform", "puniformPlot", "P-uniform plot (van Assen et al., 2015)", ""),
+    ...figSection("P-uniform", "puniformPlot", "P-uniform plot (van Assen et al., 2015)", arrowNote([m.ciLow, m.ciHigh])),
 
     // Selection model
     ...docSelectionModel(docArgs, ctx),
@@ -999,7 +1003,7 @@ export async function buildDocx(args) {
     // GOSH plot
     ...figSection("GOSH Plot", "gosh",
       `Graphical Display of Study Heterogeneity (GOSH) plot, k = ${k} studies`,
-      `Each point = one non-empty subset. x-axis: ${goshXAxis === "Q" ? "Q (Cochran's Q)" : goshXAxis === "n" ? "n (subset size)" : "I² (%)"}.`),
+      withNote(`Each point = one non-empty subset. x-axis: ${goshXAxis === "Q" ? "Q (Cochran's Q)" : goshXAxis === "n" ? "n (subset size)" : "I² (%)"}.`, inverseVarianceNote(args, ""))),
 
     // Risk of bias
     ...figSection("Risk-of-bias Traffic Light", "robTL", "Risk-of-bias traffic-light plot", ""),
@@ -1141,7 +1145,8 @@ export async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 
 // No JSZip, no DOM, no PNG conversion — safe to call from Node.js tests.
 //
 // Sections supported: summary | pubBias | regression | influence |
-//                     selModel | pCurve | pUniform | rve | threeLevel | bayes
+//                     selModel | pCurve | pUniform | rve | threeLevel | bayes |
+//                     subgroup | studyTable
 // (Bayes is image-gated inside docBayes: it returns "" unless reportArgs.getImgs
 // supplies figures.)
 //
@@ -1164,6 +1169,8 @@ export function docSectionXML(sectionName, reportArgs) {
     case "pubBias":    chunks = docPubBias(args, ctx);         break;
     case "regression": chunks = docRegression(args, ctx);      break;
     case "influence":  chunks = docInfluence(args, ctx);       break;
+    case "subgroup":   chunks = docSubgroup(args, ctx);        break;
+    case "studyTable": chunks = docStudyTable(args, ctx);      break;
     case "selModel":   chunks = docSelectionModel(args, ctx);  break;
     case "pCurve":     chunks = docPCurve(args, ctx);          break;
     case "pUniform":   chunks = docPUniform(args, ctx);        break;

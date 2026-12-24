@@ -582,6 +582,10 @@ self.onmessage = function (e) {
     self.postMessage({ type: 'error', message: 'Invalid permutation inputs (k=' + k + ', p=' + p + ')' });
     return;
   }
+  if (method === 'GLMM') {        // not an estimator of tau2: estimateTau2 would fall back to DL
+    self.postMessage({ type: 'error', message: 'The permutation test is not available with a GLMM' });
+    return;
+  }
 
   let pm1 = p - 1;
 

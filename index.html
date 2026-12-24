@@ -136,6 +136,9 @@
             <optgroup label="Alias">
               <option value="EBLUP">Empirical Best Linear Unbiased Predictor (EBLUP)</option>
             </optgroup>
+            <optgroup label="Exact likelihood">
+              <option value="GLMM">Generalized linear mixed model (GLMM)</option>
+            </optgroup>
             <optgroup label="Fixed effects">
               <option value="MH">Mantel-Haenszel (MH)</option>
               <option value="Peto">Peto one-step (Peto)</option>
@@ -604,6 +607,7 @@
             </div>
             <svg id="forestPlot" role="img" aria-label="Forest plot" width="900" height="420"></svg>
             <div id="forestNav"></div>
+            <p class="plot-note" id="forestNote" hidden></p>
           </div>
         </div>
 
@@ -765,6 +769,7 @@
               <button class="export-btn" data-target="influencePlot" data-format="tiff">TIFF</button>
             </div>
             <svg id="influencePlot" role="img" aria-label="Influence diagnostics plot" width="500" height="400"></svg>
+            <p class="plot-note" id="influencePlotNote" hidden></p>
           </div>
           <div class="plot-block" id="blupBlock" style="display:none">
             <p class="plot-label">BLUPs (shrunken study estimates)<button class="help-btn" data-help="diag.blup" title="Help">?</button></p>
@@ -793,6 +798,7 @@
               <button class="export-btn" data-target="baujatPlot" data-format="tiff">TIFF</button>
             </div>
             <svg id="baujatPlot" role="img" aria-label="Baujat plot" width="500" height="420"></svg>
+            <p class="plot-note" id="baujatNote" hidden></p>
           </div>
           <div class="plot-block" id="qqPlotBlock" style="display:none">
             <p class="plot-label">Normal Q-Q plot<button class="help-btn" data-help="diag.qqplot" title="Help">?</button></p>
@@ -802,6 +808,7 @@
               <button class="export-btn" data-target="qqPlot" data-format="tiff">TIFF</button>
             </div>
             <svg id="qqPlot" role="img" aria-label="Normal Q-Q plot of standardised residuals" width="420" height="380"></svg>
+            <p class="plot-note" id="qqNote" hidden></p>
           </div>
           <div class="plot-block" id="radialPlotBlock" style="display:none">
             <p class="plot-label">Radial (Galbraith) plot<button class="help-btn" data-help="diag.radial" title="Help">?</button></p>
@@ -856,6 +863,7 @@
             </div>
             <svg id="cumulativePlot" role="img" aria-label="Cumulative forest plot" width="900" height="420"></svg>
             <div id="cumulativeForestNav"></div>
+            <p class="plot-note" id="cumulativeNote" hidden></p>
           </div>
           <div class="plot-block" id="cumulativeFunnelBlock" style="display:none">
             <p class="plot-label">Cumulative funnel plot<button class="help-btn" data-help="plot.cumulative" title="Help">?</button></p>
@@ -885,6 +893,7 @@
               <button class="export-btn" data-target="orchardPlot" data-format="tiff">TIFF</button>
             </div>
             <svg id="orchardPlot" role="img" aria-label="Orchard plot" width="520" height="340"></svg>
+            <p class="plot-note" id="orchardNote" hidden></p>
           </div>
           <div class="plot-block" id="caterpillarPlotBlock" style="display:none">
             <p class="plot-label">Caterpillar plot<button class="help-btn" data-help="plot.caterpillar" title="Help">?</button></p>
@@ -928,6 +937,7 @@
               <button class="export-btn" data-target="pUniformPlot" data-format="tiff">TIFF</button>
             </div>
             <svg id="pUniformPlot" role="img" aria-label="P-uniform plot" width="500" height="170"></svg>
+            <p class="plot-note" id="pUniformNote" hidden></p>
           </div>
           <div id="pUniformPanel"></div>
         </details>
@@ -1043,7 +1053,7 @@
       dependencies beyond a modern browser. All computation runs locally in JavaScript — data
       never leaves the machine.</p>
 
-	  <p>Version 1.5.0 · <a href="https://github.com/rbmichael/meta-analysis" target="_blank" rel="noopener">GitHub</a> · DOI: <a href="https://doi.org/10.5281/zenodo.20470389">10.5281/zenodo.20470389</a></p>
+	  <p>Version 1.6.0 · <a href="https://github.com/rbmichael/meta-analysis" target="_blank" rel="noopener">GitHub</a> · DOI: <a href="https://doi.org/10.5281/zenodo.20470389">10.5281/zenodo.20470389</a></p>
 
       <section class="about-author">
         <h2>Author</h2>
@@ -1055,7 +1065,7 @@
         <p>If you use FOSMA in published work, please cite:</p>
         <blockquote class="about-citation">
           Michael, R. B. (2026). <em>Free and Open-Source Meta-Analysis (FOSMA): a browser-based
-          meta-analysis tool</em> (Version 1.5.0). Zenodo.
+          meta-analysis tool</em> (Version 1.6.0). Zenodo.
           <a href="https://doi.org/10.5281/zenodo.20470389">https://doi.org/10.5281/zenodo.20470389</a>
         </blockquote>
         <p><em>The author declares no conflicts of interest. This work received no external funding.</em></p>
@@ -1123,8 +1133,9 @@
       <ul>
         <li><strong>τ² estimators:</strong> REML (default), DerSimonian–Laird (DL), Paule–Mandel (PM), Empirical Bayes (EB), Paule–Mandel Median (PMM), Generalised Q Median (GENQM), Maximum Likelihood, Hunter–Schmidt, Hedges, Sidik–Jonkman, Generalised Q (GENQ), Iterated DL (DLIT), Hunter–Schmidt corrected (HSk), Square-root GENQ (SQGENQ), EBLUP (= REML) — 15 options</li>
         <li><strong>Pooling methods:</strong> Inverse-variance (default; RE and FE); Mantel–Haenszel (OR, RR, RD) and Peto one-step (OR only) — fixed-effects pooling that operates directly on cell counts and handles single-zero cells without a continuity correction</li>
+        <li><strong>Generalized linear mixed model (GLMM)</strong> — pools OR, IRR, PLO or IR from the numbers of events with their exact distribution (hypergeometric, binomial or Poisson) and normally distributed true effects, by maximum likelihood, without a continuity correction; CI normal, <em>t</em> or profile likelihood; also in subgroups, leave-one-out and cumulative analysis (Stijnen et al., 2010)</li>
         <li><strong>Common language effect size (CLES)</strong> — displayed alongside the RE pooled estimate for standardised mean difference types (SMD, SMDH, SMD_paired, SMD1, SMCC); CLES = Φ(d / √2), the probability that a randomly drawn score from group 1 exceeds group 2; 95% CI transformed from the RE CI (McGraw &amp; Wong, 1992)</li>
-        <li><strong>CI methods:</strong> Normal/Wald, Knapp–Hartung, <em>t</em>-distribution, Profile Likelihood (REML or ML)</li>
+        <li><strong>CI methods:</strong> Normal/Wald, Knapp–Hartung, <em>t</em>-distribution, Profile Likelihood (REML, ML or GLMM)</li>
         <li><strong>Statistics:</strong> Cochran's <em>Q</em>, <em>I</em>², <em>H</em>², τ², 95% prediction interval (Higgins 2009)</li>
         <li><strong>Confidence intervals on heterogeneity:</strong> Profile-likelihood CIs for τ², <em>I</em>², <em>H</em>²</li>
         <li><strong>Profile likelihood plot for τ²:</strong> full likelihood surface with LRT-based 95% CI; available when τ² estimator is ML or REML</li>
@@ -1301,7 +1312,7 @@
           </tr>
         </tbody>
       </table>
-      <p>Not available with M-H or Peto pooling methods.
+      <p>Not available with M-H or Peto pooling methods, or for the pooled result of a GLMM.
       Based on Hedges, Tipton &amp; Johnson (2010) and Van den Noortgate et al. (2013).</p>
 
       <!-- ---- Multivariate meta-analysis ---- -->
@@ -1413,6 +1424,7 @@
         <li>Holm S (1979). A simple sequentially rejective multiple test procedure. <em>Scand J Stat,</em> 6(2), 65–70.</li>
         <li>Ioannidis JPA (2013). Clarifications on the application and interpretation of the test for excess significance and its extensions. <em>J Math Psychol,</em> 57(5), 184–187.</li>
         <li>Ioannidis JPA, Trikalinos TA (2007). An exploratory test for an excess of significant findings. <em>Clin Trials,</em> 4(3), 245–253.</li>
+        <li>Jackson D, Law M, Stijnen T, Viechtbauer W, White IR (2018). A comparison of seven random-effects models for meta-analyses that estimate the summary odds ratio. <em>Stat Med,</em> 37(7), 1059–1085.</li>
         <li>Jackson D, Riley R, White IR (2011). Multivariate meta-analysis: Potential and promise. <em>Stat Med,</em> 30(20), 2481–2498.</li>
         <li>Jeffreys H (1961). <em>Theory of Probability</em> (3rd ed.). Oxford University Press.</li>
         <li>Kraemer HC (1975). On estimation and hypothesis testing problems for correlation coefficients. <em>Psychometrika,</em> 40(4), 473–485.</li>
@@ -1440,6 +1452,7 @@
         <li>Stanley TD, Doucouliagos H (2017). Neither fixed nor random: Weighted least squares meta-regression. <em>Res Synth Methods,</em> 8(1), 19–42.</li>
         <li>Stanley TD, Doucouliagos H, Ioannidis JPA (2017). Finding the power to reduce publication bias. <em>Stat Med,</em> 36(10), 1580–1598.</li>
         <li>Stanley TD, Doucouliagos H, Ioannidis JPA, Carter EC (2021). Detecting publication selection bias through excess statistical significance. <em>Res Synth Methods,</em> 12(6), 776–795.</li>
+        <li>Stijnen T, Hamza TH, Özdemir P (2010). Random effects meta-analysis of event outcome in the framework of the generalized linear mixed model with applications in sparse data. <em>Stat Med,</em> 29(29), 3046–3067.</li>
         <li>Stone CJ, Koo C-Y (1985). Additive splines in statistics. <em>ASA Proceedings of the Statistical Computing Section,</em> 45–48.</li>
         <li>Thompson SG, Sharp SJ (1999). Explaining heterogeneity in meta-analysis: a comparison of methods. <em>Stat Med,</em> 18(20), 2693–2708.</li>
         <li>van Aert RCM, Wicherts JM, van Assen MALM (2016). Conducting meta-analyses based on p values: Reservations and recommendations for applying p-uniform and p-curve. <em>Perspect Psychol Sci,</em> 11(5), 713–729.</li>

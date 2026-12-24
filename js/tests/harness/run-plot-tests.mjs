@@ -203,6 +203,13 @@ export function runPlotTests() {
     // Success: pass already counted by smoke(); no additional log needed.
   }
 
+  // Widths of the squares of the studies. One per study, also if the theme has a background, which is a rect too
+  function squareWidths(name, n) {
+    const widths = [...document.querySelectorAll('#forestPlot rect')].map(r => +r.getAttribute('width')).filter(w => w < 20);
+    if (widths.length !== n) { console.log(`  ${name}: → FAIL (${widths.length} squares for ${n} studies)`); fail++; }
+    return widths;
+  }
+
   const k = normStudies.length;  // 4 — used for data-layer floor assertions
 
   // ── Tests ─────────────────────────────────────────────────────────────────
@@ -306,7 +313,67 @@ export function runPlotTests() {
   for (const theme of ['default', 'cochrane', 'jama', 'bw']) {
     smoke(`drawForest theme=${theme}`, 'forestPlot', () =>
       drawForest(normStudies, m, { profile, ciMethod: 'normal', pooledDisplay: 'RE', theme }));
+    squareWidths(`drawForest theme=${theme}`, k);
   }
+
+  console.log('--- Groups: a study without a group ---');
+  const groupOf = i => ['', 'A', 'B'][i % 3];                                    // the first study has none
+  const grouped = baujatRes => ({ ...baujatRes, points: baujatRes.points.map((p, i) => ({ ...p, group: groupOf(i) })) });
+  const labbeGrouped = labbeBinaryStudies.map((s, i) => ({ ...s, group: groupOf(i) }));
+  for (const theme of ['default', 'bw'])
+    for (const [name, id, draw, dots] of [
+      ['drawBaujatPlot', 'baujatPlot', () => drawBaujatPlot(grouped(baujatRes), profile, { theme }), baujatRes.points.length],
+      ['drawLabbe', 'labbePlot', () => drawLabbe(labbeGrouped, bcgM, bcgProfile, { type: 'OR', theme }), labbeGrouped.length]]) {
+      smoke(`${name} theme=${theme}, a study without a group`, id, draw);
+      const marks = [...document.querySelectorAll(`#${id} g > [fill-opacity]`)], look = el => [el.getAttribute('fill'), theme === 'bw' ? el.getAttribute('d')?.replace(/[-\d.]+/g, '') : ''].join();
+      const labels = [...document.querySelectorAll(`#${id} .legend-text`)].map(t => t.textContent);
+      const ok = marks.length === dots && new Set(marks.map(look)).size === 3 && look(marks[0]) !== look(marks[1]) && ['A', 'B', 'No group'].every(l => labels.includes(l));
+      console.log(`  ${name} theme=${theme}: every study drawn, 3 kinds of marker, "No group" in the legend: ${ok ? 'PASS' : '→ FAIL'}`); ok ? pass++ : fail++;
+    }
+
+  console.log('--- GLMM ---');
+  const glmmRun = (type, raw, ciMethod = 'PL') => runAnalysisHeadless(computeStudies(raw, type), type, { ...BASE_OPTS, method: 'GLMM', ciMethod });
+  const text = id => [...document.querySelectorAll(`#${id} text`)].map(t => t.textContent).join('|');
+  const expect = (name, ok) => { console.log(`  ${name}: ${ok ? 'PASS' : '→ FAIL'}`); ok ? pass++ : fail++; };
+  const bcg = glmmRun('OR', BCG_BINARY, 'normal');
+  const [large, small] = ['TPT Madras 1980', 'Comstock 1974'].map(name => bcg.studies.findIndex(s => s.label === name));
+  for (const theme of ['default', 'cochrane', 'jama', 'bw']) {
+    smoke(`drawForest GLMM theme=${theme}`, 'forestPlot', () =>
+      drawForest(bcg.studies, bcg.m, { profile: bcg.profile, pooledDisplay: 'Both', theme }));
+    const widths = squareWidths(`drawForest GLMM theme=${theme}`, bcg.studies.length), t = text('forestPlot');
+    expect(`GLMM theme=${theme}: no column of weights, a note, squares by 1/vᵢ`, !/weight\|/i.test(t) && !t.includes('%|') && t.includes('Larger markers = more precise studies (1/variance, with a minimum size).')
+      && Math.abs((widths[small] / widths[large]) ** 2 - bcg.studies[large].vi / bcg.studies[small].vi) < 1e-6);
+  }
+  // As the note says: a more precise study never has a smaller square, and there is a smallest one
+  const uneven = glmmRun('PLO', [4, 6, 10, 20, 200, 2000, 20000].map(n => ({ label: `n${n}`, x: n / 4 | 0, n })));
+  drawForest(uneven.studies, uneven.m, { profile: uneven.profile });
+  const sizes = squareWidths('GLMM, uneven studies', 7);
+  expect('GLMM, uneven studies: larger = more precise, with a minimum of 3', sizes.every((w, i) => w >= 3 && (!i || w >= sizes[i - 1])) && sizes[2] === 3 && sizes[5] > 3 && sizes[6] > sizes[5]);
+
+  // No convergence; and a CI without limits, with one study left out, so a first cumulative step without an estimate
+  const ends = glmmRun('PLO', [[0, 30], [30, 30], [0, 20], [40, 40], [0, 18], [25, 25]].map(([x, n], i) => ({ label: `S${i}`, x, n })));
+  const open = glmmRun('IRR', [[0, 9, 0, 9], [0, 12, 2, 22], [0, 10, 1, 13], [1, 40, 0, 29], [0, 16, 1, 15]].map(([x1, t1, x2, t2], i) => ({ label: `S${i}`, x1, t1, x2, t2 })));
+  for (const [name, r] of [['no convergence', ends], ['no limits', open]]) {
+    for (const [id, draw] of [
+      ['forestPlot',      () => drawForest(r.studies, r.m, { profile: r.profile, pooledDisplay: 'Both' })],
+      ['funnelPlot',      () => drawFunnel(r.studies, r.m, r.profile, {})],
+      ['cumulativePlot',  () => drawCumulativeForest(r.cumResults, r.profile, {})],
+      ['cumulativeFunnelPlot', () => drawCumulativeFunnel(r.cumulativeStudies, r.cumResults, r.profile, 0, {})],
+      ['orchardPlot',     () => drawOrchardPlot(r.studies, r.m, r.profile, {})],
+      ['caterpillarPlot', () => drawCaterpillarPlot(r.studies, r.m, r.profile, {})],
+      ['pUniformPlot',    () => drawPUniform(puniformRes, r.m, r.profile, {})],
+    ]) {
+      const svg = smoke(`GLMM, ${name}: ${id}`, id, draw);
+      chk(`GLMM, ${name}: ${id}`, svg, el => /NaN|Infinity|undefined/.test(el.outerHTML) ? 0 : 1, 1, 'no NaN');
+    }
+  }
+  expect('GLMM, no limits: ∞ and two arrows in the forest plot', text('forestPlot').includes('[0.000, ∞]') && document.querySelectorAll('#forestPlot .open-end').length === 2);
+  expect('GLMM, no limits: arrows in the cumulative plot, — for the step without an estimate', text('cumulativePlot').includes('S0|—|') && document.querySelectorAll('#cumulativePlot .open-end').length > 0);
+  const orchard = document.getElementById('orchardPlot'), band = orchard.querySelector('rect[opacity="0.35"]');
+  expect('GLMM, no limits: the band of the orchard plot is as wide as the axis, with two arrows', !!band && +band.getAttribute('x') === 0
+    && +band.getAttribute('width') === +orchard.getAttribute('width') - 50 && orchard.querySelectorAll('.open-end').length === 2);
+  drawForest(ends.studies, ends.m, { profile: ends.profile });
+  expect('GLMM, no convergence: no diamond', !document.querySelector('#forestPlot polygon'));
 
   // ── Summary ───────────────────────────────────────────────────────────────
   const total = pass + fail;
