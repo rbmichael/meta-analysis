@@ -508,8 +508,14 @@ function makeBubbleSeAt(vcov, wmeans, colIdxs, basisAt, s2) {
   };
 }
 
-// Shaded CI band + fitted line or smooth curve.
+// Shaded CI band + fitted line or smooth curve. The y-axis fits the points, so both can leave the plot area: they are cut off there, not drawn over
+// the axes. A report has the plots of all moderators in one page, so each clip path needs its own id
 function drawBubbleCurve(g, { xScale, yScale, fitFn, seAt, vcov, crit, isLinear, T }) {
+  let n = 0;
+  while (document.getElementById(`bubble-clip-${n}`)) n++;
+  g.append("defs").append("clipPath").attr("id", `bubble-clip-${n}`)
+    .append("rect").attr("width", BUBBLE_IW).attr("height", BUBBLE_IH);
+  const clip = `url(#bubble-clip-${n})`;
   const [xl, xr] = xScale.domain();
   const pts = Array.from({ length: 120 }, (_, i) => xl + i * (xr - xl) / 119);
   if (vcov && isFinite(crit) && isFinite(seAt(xl))) {
@@ -517,15 +523,15 @@ function drawBubbleCurve(g, { xScale, yScale, fitFn, seAt, vcov, crit, isLinear,
       .x(x  => xScale(x))
       .y0(x => { const f = fitFn(x); return yScale(f - crit * seAt(x)); })
       .y1(x => { const f = fitFn(x); return yScale(f + crit * seAt(x)); });
-    g.append("path").datum(pts).attr("fill", T.accentGlow).attr("stroke", "none").attr("d", area);
+    g.append("path").datum(pts).attr("fill", T.accentGlow).attr("stroke", "none").attr("clip-path", clip).attr("d", area);
   }
   if (isLinear) {
-    g.append("line")
+    g.append("line").attr("clip-path", clip)
       .attr("x1", xScale(xl)).attr("y1", yScale(fitFn(xl)))
       .attr("x2", xScale(xr)).attr("y2", yScale(fitFn(xr)))
       .attr("stroke", T.accent).attr("stroke-width", 2);
   } else {
-    g.append("path")
+    g.append("path").attr("clip-path", clip)
       .datum(pts)
       .attr("fill", "none")
       .attr("stroke", T.accent).attr("stroke-width", 2)

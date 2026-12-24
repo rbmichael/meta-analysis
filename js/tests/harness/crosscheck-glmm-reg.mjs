@@ -32,7 +32,7 @@ const HARD = [
 // One person per study: the likelihood hardly depends on τ. In R (total() and farthest() of the same script) the highest log-likelihood over β rises from −2.86409 at τ = 0 to
 // −2.86299 at τ = 4.3 and −2.862960239 at τ = 100, and its limit is −2.862960238574, which is also that of glm(family = binomial("probit")). So there is no maximum
 const FLAT = { name: "one person per study", type: "PLO", data: { x: [1, 1, 1, 1, 1, 1, 0], n: [1, 1, 1, 1, 1, 1, 1] }, mods: { dose: [4, 1, 1, 6, 38, 1, 7] }, moderators: [{ key: "dose", type: "continuous" }], interactions: [] };
-// Infinite coefficients that rounding errors can hide. In the first, the conditions for the uncentred year and its interaction are almost the same for studies
+// Infinite coefficients that rounding errors can hide, also without R: the reason is given here. In the first, the conditions for the uncentred year and its interaction are almost the same for studies
 // of a group; there d = the dummy of group b is a direction. In the second, 3 × 0.1 and 0.3 are not the same number, but the studies with events are on one line, size = 3 × dose
 const HIDDEN = [
   { name: "year and group", type: "PLO", data: { x: [27, 4, 7, 6, 0, 0, 0, 0, 0, 12, 6, 0], n: [27, 4, 7, 6, 15, 7, 23, 9, 8, 12, 6, 17] },
@@ -40,6 +40,15 @@ const HIDDEN = [
     moderators: [{ key: "year", type: "continuous" }, { key: "group", type: "categorical" }], interactions: [{ name: "both", termA: "year", termB: "group" }], infinite: ["group:b", "year×group:b"] },
   { name: "studies on a line", type: "PLO", data: { x: [3, 5, 2, 6, 0, 0], n: [20, 30, 25, 40, 20, 30] }, mods: { dose: [0.1, 0.2, 0.3, 0.7, 0.2, 0.4], size: [0.3, 0.6, 0.9, 2.1, 0.9, 1.9] }, end: [0, 0, 0, 0, -1, -1],
     moderators: ["dose", "size"].map(key => ({ key, type: "continuous" })), interactions: [], infinite: ["dose", "size"] },
+  // In the third, the studies with events have a dose of at most 1.8. The third nonlinear column is 0 up to the third knot (5.2) and positive after it, so it is 0 for all of them
+  { name: "events in one corner of a spline", type: "IR", data: { x: [0, 0, 0, 2, 0, 0, 7, 0, 5, 5, 0, 0, 0, 0, 0, 5, 5, 0], t: [17, 57, 18, 30, 59, 21, 53, 14, 30, 26, 58, 46, 21, 44, 48, 54, 33, 31] },
+    mods: { dose: [5.5, 7.8, null, 1.8, 5.2, 7, 1.4, 5.1, 0.6, 0.7, 4.6, 8.3, 8.9, null, 5.6, 0.5, null, 7.5] }, end: [-1, -1, 0, -1, -1, 0, -1, 0, 0, -1, -1, -1, -1, 0, -1],
+    moderators: [{ key: "dose", type: "continuous", transform: "rcs5" }], interactions: [], infinite: ["dose_rcs3"] },
+  // In the fourth, the studies with some events have three different doses only. In exact fractions (Python): with d = (16.65232275, −6.28785, 157/377, −534/377, 1), x′d is 0 for them and for
+  // dose 4 (in the app 3e-10 of the largest), and 10.4, 9.1, 2.4, 0.73, 0.34, 0.064 and 0.008 for the others, which have no events
+  { name: "events at three doses of a spline", type: "PLO", data: { x: [4, 7, 0, 2, 0, 0, 0, 2, 0, 4, 0, 0, 4, 0], n: [11, 37, 46, 13, 18, 36, 42, 26, 52, 21, 16, 19, 15, 30] },
+    mods: { dose: [6.5, 6.4, 3.6, 9.3, 1.2, 2.9, 3.1, 6.4, 4, 6.5, 1, 2.4, 8.8, 3.4] }, end: [0, 0, -1, 0, -1, -1, -1, 0, -1, 0, -1, -1, 0, -1],
+    moderators: [{ key: "dose", type: "continuous", transform: "rcs5" }], interactions: [], infinite: ["dose", "dose_rcs1", "dose_rcs2", "dose_rcs3"] },
 ];
 
 // Quantiles for 90% and 99% intervals, from R: qnorm(c(.95, .995)), and qt() of the same for 1, 2, … df

@@ -110,7 +110,7 @@ function nearest(target, rows, tol) {
 
 // The columns whose coefficient is infinite (none: []), with a direction for β in which each of them changes, or { error }
 function separation({ Z, back }, X, end) {
-  const p = back.length, unit = v => { const size = Math.sqrt(dot(v, v)); return v.map(x => x / size); };
+  const p = Z[0].length, unit = v => { const size = Math.sqrt(dot(v, v)); return v.map(x => x / size); };
   const size = X[0].map((_, j) => Math.sqrt(sum(X.map(row => row[j] ** 2)) / X.length));
   // Rounding errors in Z grow with the correlation between the columns of X
   const tol = 1e-10 + 1e-14 * Math.max(...back.map((row, j) => size[j] * Math.sqrt(dot(row, row))));
@@ -135,6 +135,7 @@ function separation({ Z, back }, X, end) {
 
   const others = spanOf([...inner, ...outer.filter((_, i) => fixed[i])], tol), infinite = [];
   back.forEach((row, j) => {
+    if (row.every(x => x === 0)) return;              // only from provenSeparation()
     const free = unit(row); split(free, others);      // the direction that changes coefficient j most
     if (!(Math.sqrt(dot(free, free)) > tol)) return;
     infinite.push(j);
@@ -144,6 +145,38 @@ function separation({ Z, back }, X, end) {
   });
   if (!infinite.length) return { error: true };
   return { infinite: infinite.length > 1 ? infinite.filter(j => j > 0) : infinite, direction: back.map((row, j) => infinite.includes(j) ? dot(row, direction) : 0) };
+}
+
+// For a fit that failed: separation() can miss an infinite coefficient if the studies with a finite estimate determine a column of X only just, such as a spline
+// of which they have the first part only. In Z their rounding errors are then as large as what the other studies say. Here every column of X is scaled by
+// its values for those studies only, and `null` has the directions in which their means do not change at all: usually one column that is 0 for all of them.
+// What the other studies say about these directions goes to separation(). Its answer counts only if the direction found proves itself with X. Otherwise null
+function provenSeparation(X, end) {
+  const p = X[0].length, inner = X.filter((_, i) => !end[i]), basis = [], R = [], cols = [], nulls = [];
+  let least = 1;                                      // how independent the columns are for these studies: rounding errors grow with 1/least
+  for (let j = 0; j < p; j++) {
+    const v = inner.map(row => row[j]), scale = Math.max(0, ...v.map(Math.abs)), unscaled = scale || 1, w = v.map(x => x / unscaled), whole = Math.sqrt(dot(w, w));
+    const along = split(w, basis), size = Math.sqrt(dot(w, w));
+    if (scale > 0 && size > 1e-9 * whole) { least = Math.min(least, size / whole); basis.push(w.map(x => x / size)); R.push([...along, size].map(x => x * unscaled)); cols.push(j); continue; }
+    const d = zeros(p);
+    d[j] = 1;
+    for (let again = 0; again < 3; again++) {         // takes from d what still changes their means. The first time that is column j, then rounding errors
+      const part = split(inner.map(row => dot(row, d)), basis), s = zeros(cols.length);
+      for (let i = cols.length - 1; i >= 0; i--) { s[i] = part[i]; for (let l = i + 1; l < cols.length; l++) s[i] -= R[l][i] * s[l]; s[i] /= R[i][i]; }
+      s.forEach((v, i) => { d[cols[i]] -= v; });
+    }
+    nulls.push(d);
+  }
+  if (!nulls.length) return null;
+  // x′d, or 0 if that is only rounding errors
+  const times = (row, d) => { const terms = row.map((x, l) => x * d[l]), t = sum(terms); return Math.abs(t) > 1e-13 / least * sum(terms.map(Math.abs)) ? t : 0; };
+  const said = X.map(row => nulls.map(d => times(row, d))), most = nulls.map((_, m) => Math.max(...said.map(row => Math.abs(row[m]))));
+  if (!most.every(m => m > 0)) return null;
+  const rows = said.map((row, i) => ({ z: row.map((x, m) => x / most[m]), x: X[i], end: end[i] })).filter(r => r.end && r.z.some(x => x !== 0));
+  const found = separation({ Z: rows.map(r => r.z), back: zeros(p).map((_, l) => nulls.map((d, m) => d[l] / most[m])) }, rows.map(r => r.x), rows.map(r => r.end));
+  if (found.error || !found.infinite.length) return null;
+  const rise = X.map((row, i) => times(row, found.direction) * (end[i] || -1));
+  return X.every((_, i) => end[i] ? rise[i] >= 0 : rise[i] === 0) && rise.some(r => r > 0) ? found : null;
 }
 
 // ================= MAXIMISATION =================
@@ -216,6 +249,11 @@ function farthest(Z, end) {
 }
 
 function maximise(fits, X) {
+  const r = highest(fits, X), proven = r.cause === "numerical" ? provenSeparation(X, fits.map(f => f.end)) : null;
+  return proven ? { cause: "separated", ...proven } : r;
+}
+
+function highest(fits, X) {
   const k = X.length, p = X[0].length, end = fits.map(f => f.end);
   if (k < p + 1) return { cause: "insufficient_k", error: "Insufficient studies for regression" };
   const design = independent(X);

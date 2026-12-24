@@ -1146,7 +1146,8 @@ export function buildSensitivityHTML(rows, profile, ciLevel, currentSigmaMu, cur
 // Subgroups pooled with a GLMM: the cells and the note of the reports, which also name the studies left out of each group
 function buildGLMMSubgroupHTML(args) {
   const d = subgroupData(args);
-  const rows = Object.values(args.subgroup.groups).map((r, i) => {
+  const rows = args.subgroup.groupNames.map((g, i) => {
+    const r = args.subgroup.groups[g];
     const [group, k, ...cells] = d.rows[i];
     const left = r.kLeftOut > 0 ? ` (${r.kLeftOut} left out)` : "";
     return `<tr><td>${escapeHTML(group)}</td><td>${k}${left}</td>${cells.map(c => `<td>${c}</td>`).join("")}</tr>`;
@@ -1168,7 +1169,8 @@ export function buildSubgroupHTML(subgroup, profile, hasClusters, args = {}) {
   const clusterNote = hasClusters
     ? `<div class="reg-note" style="color:var(--muted);margin:2px 0 6px">ℹ Cluster-robust SE is not applied within subgroups.</div>`
     : "";
-  const rows = Object.entries(subgroup.groups).map(([g, r]) => {
+  const rows = subgroup.groupNames.map(g => {
+    const r = subgroup.groups[g];
     const isSingle = r.k === 1;
     const y_disp   = profile.transform(r.y);
     const ci_disp  = { lb: profile.transform(r.ci.lb), ub: profile.transform(r.ci.ub) };

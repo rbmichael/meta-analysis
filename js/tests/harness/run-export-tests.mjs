@@ -389,7 +389,7 @@ export async function runExportTests() {
       ...(isOR ? { 'Step-Function Selection Model': ['Unadjusted = inverse-variance pooling with ML, not the GLMM.'] } : type !== 'PLO' ? { 'Meta-Regression': [`k = ${row.kGiven} · ${METHOD} · Normal CI`, 'compare them only between GLMM regressions on the same studies.'] } : { 'Location-Scale Model': [IV], 'P-uniform (': [`RE (GLMM, uncorrected)|${estimate}|${ci}|`, 'Fixed effect (inverse variance, uncorrected)|'] }),
     });
     if (isOR) {
-      const leftOut = '1 study left out of the pooled result, because a study with no events, or only events, in both groups says nothing about the odds ratio.', pooled = 'The pooled results leave out 1 study that says nothing about the effect.';
+      const leftOut = '1 study left out of the pooled result, because a study with no events, or only events, in both groups, or with an empty group, says nothing about the odds ratio.', pooled = 'The pooled results leave out 1 study that says nothing about the effect.';
       inBoth('OR: left-out study', reports, { Summary: ['k = 17 (1 left out)', leftOut], 'Forest Plot': [leftOut], 'Study-Level Results': [leftOut], 'Subgroup Analysis': [pooled], 'Orchard Plot': [pooled] });
       // The Word report has these as pictures
       inBoth('OR: texts in the plots', reports.slice(0, 1), { "L'Abbé Plot": [`GLMM OR = ${+exp(r.est).toFixed(3)}|`], 'Forest Plot': ['|Larger markers = more precise studies (1/variance, with a minimum size).', `|${estimate} ${ci}|`] });
@@ -470,7 +470,7 @@ export async function runExportTests() {
   {
     const row = rowNamed('OR', 'random, categorical, no information, missing');
     const reports = await glmmRegression(row, { names: { group: ODD }, levels: { b: ODD_LEVEL }, clusters: true });
-    const LEFT = '2 studies left out of the regression, because a study with no events, or only events, in both groups says nothing about the odds ratio. 1 study left out of the regression, because it has no value for a moderator.';
+    const LEFT = '2 studies left out of the regression, because a study with no events, or only events, in both groups, or with an empty group, says nothing about the odds ratio. 1 study left out of the regression, because it has no value for a moderator.';
     const names = ['intercept', `${ODD}:${ODD_LEVEL}`, `${ODD}:c`];
     inBoth('regression with a GLMM, with the numbers of R', reports, { 'Meta-Regression': [
       metaLine(row, 'hypergeometric-normal'), ...coefficients(row, names), `QE(${row.QEdf}) = ${fmt(row.QE)}`, `QM χ²(2) = ${fmt(row.ml.z.QM)}`, ...fittedValues(row),

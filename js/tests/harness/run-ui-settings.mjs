@@ -100,9 +100,14 @@ if (!PART || PART === "4") {
   choose("mccMethod", "none");
   for (let b; (b = $("modTags").querySelector("button"));) b.click();
   await run();
-  choose("cumulativeOrder", "effect_desc");
+  // The calculation blocks the page, so the page first says that it is busy. The last order chosen counts
+  choose("cumulativeOrder", "precision_desc"); choose("cumulativeOrder", "effect_desc");
+  chk("a new cumulative order with a GLMM: says that it is busy", $("cumulativeBusy").textContent === "Calculating…");
+  const calculated = () => until("cumulative order", () => !$("cumulativeBusy").textContent);
+  await calculated();
   chk("the note below the cumulative plot follows the order", screenText("cumulativeNote").startsWith("Studies added from largest to smallest effect") && screenText("cumulativeNote").includes("Each step is a GLMM"), screenText("cumulativeNote"));
   choose("cumulativeOrder", "input");
+  await calculated();
 
   console.log("--- What a GLMM allows ---");
   const off = sel => [...$(sel).options].filter(o => o.disabled).map(o => o.value);

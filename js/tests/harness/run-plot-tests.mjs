@@ -505,6 +505,25 @@ export function runPlotTests() {
     expect(`REML, ${transform}: the points, as in R`, plot.circles.length === y.length && plot.circles.every((c, i) => near(c.y, y[i])));
   }
 
+  console.log('--- Bubble plots: the band and the curve stay in the plot area ---');
+  {
+    const reg = metaRegression(bcgCurve, [{ key: 'ablat', type: 'continuous', transform: 'poly2' }, { key: 'year', type: 'continuous' }], 'REML', 'normal', { alpha: 0.05 });
+    const wraps = [['ablat', 'poly2'], ['year', 'linear']].map(([name, transform]) => {
+      const wrap = document.body.appendChild(document.createElement('div'));
+      drawPartialResidualBubble(bcgCurve, reg, { name, transform }, wrap);
+      return wrap;
+    });
+    const rects = wraps.map(wrap => wrap.querySelector('clipPath rect')), ids = wraps.map(wrap => wrap.querySelector('clipPath')?.id);
+    expect('BCG, poly2: the band is higher than the plot area, so this matters', Math.max(...points(wraps[0].querySelector('path[stroke="none"]')).map(([, y]) => y)) > +rects[0]?.getAttribute('height'));
+    wraps.forEach((wrap, i) => {
+      const axis = kind => wrap.querySelectorAll('path.domain')[kind].getAttribute('d').match(/-?[\d.]+/g).map(Number), [w, h] = ['width', 'height'].map(a => +rects[i]?.getAttribute(a));
+      expect(`plot ${i + 1}: cut off at the axes`, Math.abs(Math.max(...axis(0)) - w) <= 0.5 && Math.abs(Math.max(...axis(1)) - h) <= 0.5
+        && [...wrap.querySelectorAll('g > [stroke-width="2"], g > path[stroke="none"]')].filter(el => el.getAttribute('clip-path') === `url(#${ids[i]})`).length === 2);
+    });
+    expect('two plots in one page have different clip paths', !!ids[0] && ids[0] !== ids[1]);
+    wraps.forEach(wrap => wrap.remove());
+  }
+
   // Without numbers there is no plot, not even an empty frame: too few studies, an infinite coefficient, and no convergence
   const fitOf = (raw, x) => metaRegression(computeStudies(raw, 'PLO').map((s, i) => ({ ...s, mods: { dose: x[i] } })), [{ key: 'dose', type: 'continuous' }], 'GLMM', 'normal', { type: 'PLO' });
   const counts = pairs => pairs.map(([x, n], i) => ({ label: `S${i}`, x, n }));

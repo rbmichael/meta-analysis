@@ -3284,6 +3284,9 @@ extends them to covariates); the fit is `glmmRegression()` in `js/stats/glmm-reg
 - **SE** from the second derivatives over β and τ; if τ² = 0, over β alone.
 - **Separation** (an infinite coefficient) is decided from the data before the fit: a direction d ≠ 0 with xᵢ′d = 0 for each study with a finite estimate of its own, ≥ 0 if its count
   is the highest possible and ≤ 0 if it is the lowest. It is found by non-negative least squares, which proves the answer either way (Farkas). The infinite columns are named.
+  Rounding errors can hide a direction if the studies with a finite estimate only just determine the columns, for example a spline of which they have one end only. The fit then fails, and
+  the directions that leave these studies unchanged are worked out from X itself (`provenSeparation()`). The answer changes only if the direction found meets the conditions. In random
+  datasets of this kind, every changed answer was the same as in exact fractions.
 - **Tests:** Wald for each coefficient, overall and per term (z and χ², or t and F with k − p df; profile likelihood gives normal intervals for the coefficients; no Knapp-Hartung).
   LRT per term against a GLMM on the same studies without those columns. No overall LRT.
 - **QE:** likelihood ratio test of the model with τ² = 0 against the saturated model, k − p df (metafor `QE.LRT`).

@@ -71,7 +71,7 @@ export const pooledK = (m, studies) => m.isGLMM ? m.k : studies.filter(d => !d.f
 // from: what they are left out of
 export const leftOutNote = (m, from = "the pooled result") => !(m?.isGLMM && m.kLeftOut > 0) ? ""
   : `${m.kLeftOut} ${m.kLeftOut === 1 ? "study" : "studies"} left out of ${from}, because ${
-    m.type === "OR" ? "a study with no events, or only events, in both groups says nothing about the odds ratio"
+    m.type === "OR" ? "a study with no events, or only events, in both groups, or with an empty group, says nothing about the odds ratio"
                     : "a study without events in either group says nothing about the rate ratio"}.`;
 
 const GLMM_COUNTS_NOTE = "The GLMM uses the numbers of events themselves, without a continuity correction.";
@@ -507,7 +507,8 @@ export function subgroupData(args) {
   if (!subgroup || subgroup.G < 2) return null;
   const widthCiLabel = ciLevel + "% CI";
 
-  const rows = Object.entries(subgroup.groups).map(([g, r]) => {
+  const rows = subgroup.groupNames.map(g => {
+    const r = subgroup.groups[g];
     const single = r.k === 1, none = isNaN(r.y);       // none: no estimate, possible with a GLMM
     const y_disp = profile.transform(r.y);
     const ci_lb  = profile.transform(r.ci.lb);

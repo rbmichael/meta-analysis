@@ -73,7 +73,7 @@ for (const test of ["z", "t"]) for (const l of ["90", "95", "99"]) {
 }
 $("regressionPanel").querySelector(".vcov-download-btn").id = "vcovDownload";
 const vcov = (await download("vcovDownload")).replace(/^\uFEFF/, "").trim().split(/\r?\n/).map(line => line.split(","));
-chk("covariance matrix in the CSV file", vcov[0].slice(1).join() === two.colNames.join() && two.ml.vcov.every((v, i) => vcov[i + 1][0] === two.colNames[i] && v.every((x, j) => vcov[i + 1][j + 1] === x.toFixed(6))), JSON.stringify(vcov));
+chk("covariance matrix in the CSV file", vcov[0].slice(1).join() === two.colNames.join() && two.ml.vcov.every((v, i) => vcov[i + 1][0] === two.colNames[i] && v.every((x, j) => Math.abs(vcov[i + 1][j + 1] - x) <= 1e-6 * two.ml.se[i] * two.ml.se[j])), JSON.stringify(vcov));
 choose("ciMethod", "normal");
 level("95");
 

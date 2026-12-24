@@ -123,36 +123,36 @@
           <label class="strip-label">Effect<button class="help-btn" data-help-select="effectType" data-help-prefix="effect." title="Help">?</button><select id="effectType"></select></label>
           <label class="strip-label">τ²<button class="help-btn" data-help-select="tauMethod" data-help-prefix="tau." title="Help">?</button><select id="tauMethod">
             <optgroup label="Recommended">
-              <option value="REML" selected>Restricted Maximum Likelihood (REML)</option>
-              <option value="DL">DerSimonian-Laird (DL)</option>
-              <option value="PM">Paule-Mandel (PM)</option>
+              <option value="REML" selected>REML – Restricted Maximum Likelihood</option>
+              <option value="DL">DL – DerSimonian-Laird</option>
+              <option value="PM">PM – Paule-Mandel</option>
             </optgroup>
             <optgroup label="Likelihood-based">
-              <option value="ML">Maximum Likelihood (ML)</option>
-              <option value="EB">Empirical Bayes (EB)</option>
+              <option value="ML">ML – Maximum Likelihood</option>
+              <option value="EB">EB – Empirical Bayes</option>
             </optgroup>
             <optgroup label="Moment-based">
-              <option value="HE">Hedges (HE)</option>
-              <option value="HS">Hunter-Schmidt (HS)</option>
-              <option value="SJ">Sidik-Jonkman (SJ)</option>
-              <option value="GENQ">Generalized Q (GENQ)</option>
+              <option value="HE">HE – Hedges</option>
+              <option value="HS">HS – Hunter-Schmidt</option>
+              <option value="SJ">SJ – Sidik-Jonkman</option>
+              <option value="GENQ">GENQ – Generalized Q</option>
             </optgroup>
             <optgroup label="Iterated / Median">
-              <option value="DLIT">Iterated DL (DLIT)</option>
-              <option value="PMM">Paule-Mandel Median (PMM)</option>
-              <option value="GENQM">Generalized Q Median (GENQM)</option>
-              <option value="SQGENQ">Square-root GENQ (SQGENQ)</option>
-              <option value="HSk">Hunter-Schmidt corrected (HSk)</option>
+              <option value="DLIT">DLIT – Iterated DL</option>
+              <option value="PMM">PMM – Paule-Mandel Median</option>
+              <option value="GENQM">GENQM – Generalized Q Median</option>
+              <option value="SQGENQ">SQGENQ – Square-root GENQ</option>
+              <option value="HSk">HSk – Hunter-Schmidt corrected</option>
             </optgroup>
             <optgroup label="Alias">
-              <option value="EBLUP">Empirical Best Linear Unbiased Predictor (EBLUP)</option>
+              <option value="EBLUP">EBLUP – Empirical Best Linear Unbiased Predictor</option>
             </optgroup>
             <optgroup label="Exact likelihood">
-              <option value="GLMM">Generalized linear mixed model (GLMM)</option>
+              <option value="GLMM">GLMM – Generalized linear mixed model</option>
             </optgroup>
             <optgroup label="Fixed effects">
-              <option value="MH">Mantel-Haenszel (MH)</option>
-              <option value="Peto">Peto one-step (Peto)</option>
+              <option value="MH">MH – Mantel-Haenszel</option>
+              <option value="Peto">Peto – one-step</option>
             </optgroup>
           </select></label>
           <label class="strip-label">CI<button class="help-btn" data-help-select="ciMethod" data-help-prefix="ci." title="Help">?</button><select id="ciMethod">
@@ -175,8 +175,8 @@
             <option value="UN">Unstructured (UN)</option>
           </select></label>
           <label class="strip-label">τ²<button class="help-btn" data-help="mv.method" title="Help">?</button><select id="mvMethod">
-            <option value="REML" selected>Restricted Maximum Likelihood (REML)</option>
-            <option value="ML">Maximum Likelihood (ML)</option>
+            <option value="REML" selected>REML – Restricted Maximum Likelihood</option>
+            <option value="ML">ML – Maximum Likelihood</option>
           </select></label>
           <label class="strip-label">CI<button class="help-btn" data-help="mv.ci" title="Help">?</button><select id="mvCiMethod">
             <option value="normal" selected>Normal CI</option>
@@ -855,6 +855,7 @@
               </select>
               <button class="help-btn" data-help-select="cumulativeOrder" data-help-prefix="cumorder." title="Help">?</button>
             </label>
+            <span id="cumulativeBusy" role="status"></span>
           </div>
           <div class="plot-block">
             <p class="plot-label">Cumulative forest plot<button class="help-btn" data-help="plot.cumulative" title="Help">?</button></p>
