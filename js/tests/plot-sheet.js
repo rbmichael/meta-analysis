@@ -74,6 +74,8 @@ export const DATA = {
   squared:  counts("ZR2", [[0.001, 20], [0.02, 30], [0.15, 40], [0.05, 25], [0.01, 60]]),
   squares:  counts("R2", [[0.001, 20], [0.02, 30], [0.15, 40], [0.05, 25], [0.01, 60]]),
   risk:     { type: "RD", rows: [[9, 1, 1, 9], [8, 0, 1, 7], [6, 1, 0, 8], [5, 1, 2, 6]].map(([a, b, c, d], i) => ({ label: `Study ${i + 1}`, a, b, c, d })) },
+  arcsine:  { type: "AS", rows: [[9, 1, 1, 9], [8, 0, 0, 7], [6, 1, 2, 8]].map(([a, b, c, d], i) => ({ label: LONG[[0, 1, 4][i]], a, b, c, d })) },
+  alpha:    { type: "AHW", rows: [[0.99, 8, 5], [0.9, 4, 5], [0.7, 3, 6], [0.98, 10, 4]].map(([alpha, k, n], i) => ({ label: LONG[[0, 4, 2, 6][i]], alpha, k, n })) },
   hospitals: { type: "OR", rows: Array.from({ length: 65 }, (_, i) => ({ label: `Trial ${i + 1}`, a: 5 + (i * 7) % 20, b: 30, c: 8 + (i * 5) % 15, d: 25 + i % 9, group: `Hospital number ${i + 1}` })) },
   infinite: { type: "IRR", rows: [[0, 9, 0, 9], [0, 12, 2, 22], [0, 10, 1, 13], [1, 40, 0, 29], [0, 16, 1, 15]].map(([x1, t1, x2, t2], i) => ({ label: `Study ${i + 1}`, x1, t1, x2, t2 })),
               opts: { method: "GLMM", ciMethod: "PL" } },                                 // the lower limit is −∞
@@ -94,13 +96,20 @@ function analysis(name) {
 }
 
 // From the number at a tick to the analysis scale
-const BACK = { ZCOR: Math.atanh, PLO: p => Math.log(p / (1 - p)), ZR2: r2 => Math.atanh(Math.sqrt(r2)), PAS: p => Math.asin(Math.sqrt(p)), PFT: p => Math.asin(Math.sqrt(p)) };
+const BACK = { ZCOR: Math.atanh, PLO: p => Math.log(p / (1 - p)), ZR2: r2 => Math.atanh(Math.sqrt(r2)), PAS: p => Math.asin(Math.sqrt(p)), PFT: p => Math.asin(Math.sqrt(p)), AHW: a => 1 - Math.cbrt(1 - a) };
+// The values that a measure can have, on the analysis scale. A limit beyond them, or without end, is an arrow at the edge of the axis
+const POSSIBLE = { AS: [-Math.PI / 2, Math.PI / 2], AHW: [-Infinity, 1], ZR2: [0, Infinity], R2: [0, 1], PR: [0, 1], PAS: [0, Math.PI / 2], PFT: [0, Math.PI / 2], RD: [-1, 1] };
 const same = v => v;
 // The quantile of the normal distribution for each of the sorted values: Blom, as in qqnorm() up to 10 values
 const blom = list => list.map((v, i) => [v, normalQuantile((i + 0.625) / (list.length + 0.25))]);
 
-// [name, id of the svg, drawing (returns the svg if it has no id), { x, y: from a tick to the scale of the points, at: [study, x, y] }].
-// at: undefined where the drawing has another place than the numbers give
+// [name, id of the svg, drawing (returns the svg if it has no id), what must be in it]. The last has, as far as it applies:
+//   x, y      from the number at a tick to the scale of the points
+//   at        [study, x, y]: the points with a name
+//   rows      { name, lines, ticks, marks, diamond, bands }, from the top: what is drawn at the height of the text `name`. Intervals [low, high]; ticks: they have
+//             end ticks; diamond [estimate, low, high]; `below`: the text is so many px below the row; without a name, the row of the only polygon
+//   upright   the vertical lines through the plot; `reference`: is one of them "no effect"?
+//   curve, shaded, level, dots, cloud    for likelihoods, densities and GOSH
 function plots(name, theme, page) {
   const { all, m, mIV, profile, input: studies, type, ...r } = analysis(name);
   const t = { theme, page }, iv = mIV ?? m, forest = { profile, pooledDisplay: "Both", ciMethod: "KH", ...t };
@@ -109,30 +118,47 @@ function plots(name, theme, page) {
     draw(r.reg.studiesUsed, r.reg, { name: r.reg.colNames.at(-1), transform: "linear" }, box, { profile, ...t });
     return box.querySelector("svg");
   };
+  const possible = POSSIBLE[type] ?? [-Infinity, Infinity], reference = !profile.noReference;
   const effect = profile.isLog ? Math.log : BACK[type] ?? same, ofStudy = (list, x, y) => list.map(s => [s.label, x(s), y?.(s)]);
   const se = s => Math.sqrt(s.vi), yi = s => s.yi, funnel = { x: effect, y: same, at: ofStudy(all, yi, se) }, perStudy = { x: effect, at: ofStudy(all, yi) };
+  // The studies of a page, in the order of the plot, with their own intervals; and the pooled results
+  const Z = 1.959964, limits = s => [s.yi - Z * se(s), s.yi + Z * se(s)], onPage = list => list.slice(30 * page, 30 * page + 30), isLast = 30 * page + 30 >= all.length;
+  const groups = [...new Set(all.map(s => s.group || ""))].filter(Boolean), byGroup = [...groups, ""].flatMap(g => all.filter(s => (s.group || "") === g));
+  const byEffect = [...all].sort((a, b) => b.yi - a.yi), pooled = Number.isFinite(m.RE) ? m.RE : m.FE;
+  const intervals = { x: effect, possible, reference };
+  const forestRows = [...onPage(byGroup).map(s => ({ name: s.label, lines: [limits(s)], marks: [s.yi] })), ...(!isLast ? [] : [
+    Number.isFinite(m.FE) && { name: "Fixed", diamond: [m.FE, m.FE - Z * m.seFE, m.FE + Z * m.seFE] }, { name: "Random", diamond: [m.RE, m.ciLow, m.ciHigh] },
+    Number.isFinite(m.predLow) && { name: "Prediction interval", below: 11, lines: [[m.predLow, m.predHigh]], ticks: true }].filter(Boolean))];
+  const bands = r.subgroup?.G > 1 ? [...groups.filter(g => r.subgroup.groups[g]).map(g => ({ name: g, ...r.subgroup.groups[g] })).map(({ name, k, y, ci }) => k > 1 ? { name, apex: y, bands: [[ci.lb, ci.ub]] } : { name, bands: [] }),
+    ...(all.some(s => !s.group) ? [{ name: "No group", bands: [] }] : [])] : [{ apex: pooled, bands: [[m.ciLow, m.ciHigh], ...(Number.isFinite(m.predLow) ? [[m.predLow, m.predHigh]] : [])] }];
+  const steps = r.cumResults ?? [], likelihood = r.profileLikResult ?? profileLikTau2(studies, { method: "REML" }), bayes = r.bayesResult;
+  const spacing = bayes?.tauGrid ? bayes.tauGrid[1] - bayes.tauGrid[0] : 1, pairs = (a, b) => Array.from(a, (v, i) => [v, b[i]]);
   const rows = DATA[name].rows, logOR = s => Math.log(s.a * s.d / (s.b * s.c)), year = s => +s.label.slice(-4);          // from the counts, not from the app
   const qq = blom(r.qqResiduals.map((v, i) => [r.qqLabels[i], v]).sort((a, b) => a[1] - b[1])).map(([[label, v], q]) => [label, q, v]);
   const [last, list] = [(r.cumulativeStudies ?? []).length - 1, [
-    ["forest", "forestPlot", () => P.drawForest(all, m, forest), page || all.length > 30 ? { x: effect } : perStudy],
-    ["funnel", "funnelPlot", () => P.drawFunnel(all, m, profile, { egger: r.egger, ...t }), funnel],
-    ["funnel with contours", "funnelPlot", () => P.drawFunnel(all, m, profile, { contours: true, petpeese: r.petpeese, ...t }), funnel],
+    ["forest", "forestPlot", () => P.drawForest(all, m, forest), { ...intervals, rules: true, at: ofStudy(onPage(byGroup), yi), rows: forestRows, upright: [] }],
+    ["funnel", "funnelPlot", () => P.drawFunnel(all, m, profile, { egger: r.egger, ...t }), { ...funnel, upright: [pooled], arms: pooled }],
+    ["funnel with contours", "funnelPlot", () => P.drawFunnel(all, m, profile, { contours: true, petpeese: r.petpeese, ...t }), { ...funnel, upright: [pooled], arms: 0 }],
     ["influence", "influencePlot", () => P.drawInfluencePlot(r.influence, t), { x: same, y: same, at: ofStudy(r.influence, d => d.hat, d => d.cookD) }],
     ["Baujat", "baujatPlot", () => P.drawBaujatPlot(r.baujatResult, profile, t), { x: same, y: same, at: ofStudy(r.baujatResult.points, d => d.x, d => d.influence) }],
-    r.blupResult && ["BLUP", "blupPlot", () => P.drawBlupPlot(r.blupResult, profile, t), { x: effect, at: all.length > 30 ? [] : ofStudy(r.blupResult.studies, d => d.blup) }],
+    r.blupResult && ["BLUP", "blupPlot", () => P.drawBlupPlot(r.blupResult, profile, t), { ...intervals, upright: [r.blupResult.mu], at: ofStudy(onPage([...r.blupResult.studies].sort((a, b) => b.yi - a.yi)), d => d.blup),
+      rows: onPage([...r.blupResult.studies].sort((a, b) => b.yi - a.yi)).map(s => ({ name: s.label, lines: [limits(s), [s.ci_lb, s.ci_ub], [s.yi, s.blup].sort((a, b) => a - b)], ticks: [s.ci_lb, s.ci_ub], marks: [s.yi, s.blup] })) }],
     ["Q-Q", "qqPlot", () => P.drawQQPlot(r.qqResiduals, r.qqLabels, t), { x: same, y: same, at: qq.length > 2 ? qq : [] }],
     ["radial", "radialPlot", () => P.drawRadialPlot(studies, iv, profile, t), { x: same, y: same, at: ofStudy(studies, s => 1 / se(s), s => s.yi / se(s)) }],
     type === "OR" && ["L'Abbé", "labbePlot", () => P.drawLabbe(studies, m, profile, { type, ...t }), { x: same, y: same, at: rows.map(s => [s.label, 100 * s.c / (s.c + s.d), 100 * s.a / (s.a + s.b)]) }],
-    ["cumulative forest", "cumulativePlot", () => P.drawCumulativeForest(r.cumResults, profile, t), { x: effect }],
-    ["cumulative funnel", "cumulativeFunnelPlot", () => P.drawCumulativeFunnel(r.cumulativeStudies, r.cumResults, profile, last, t), { ...funnel, at: ofStudy(r.cumulativeStudies ?? [], yi, se) }],
-    ["orchard", "orchardPlot", () => P.drawOrchardPlot(all, m, profile, { subgroup: r.subgroup, ...t }), perStudy],
-    ["caterpillar", "caterpillarPlot", () => P.drawCaterpillarPlot(all, m, profile, t), all.length > 30 ? { x: effect } : perStudy],
+    ["cumulative forest", "cumulativePlot", () => P.drawCumulativeForest(r.cumResults, profile, t), { ...intervals, upright: [], rows: onPage(steps).map(s => ({ name: s.addedLabel, lines: Number.isNaN(s.ciLow) ? [] : [[s.ciLow, s.ciHigh]],
+      ...(s === steps.at(-1) ? { diamond: [s.RE, s.ciLow, s.ciHigh] } : { marks: Number.isFinite(s.RE) ? [s.RE] : [] }) })) }],
+    ["cumulative funnel", "cumulativeFunnelPlot", () => P.drawCumulativeFunnel(r.cumulativeStudies, r.cumResults, profile, last, t), { ...funnel, at: ofStudy(r.cumulativeStudies ?? [], yi, se), upright: [steps.at(-1)?.RE], arms: steps.at(-1)?.RE }],
+    ["orchard", "orchardPlot", () => P.drawOrchardPlot(all, m, profile, { subgroup: r.subgroup, ...t }), { ...intervals, ...perStudy, upright: [], rows: bands }],
+    ["caterpillar", "caterpillarPlot", () => P.drawCaterpillarPlot(all, m, profile, t), { ...intervals, upright: [pooled], at: ofStudy(onPage(byEffect), yi), rows: onPage(byEffect).map(s => ({ name: s.label, lines: [limits(s)], ticks: true, marks: [s.yi] })) }],
     ["p-curve", "pCurvePlot", () => P.drawPCurve(r.pcurve, t), { y: percent => percent / 100, bins: r.pcurve }],
-    ["p-uniform", "pUniformPlot", () => P.drawPUniform(r.puniform, iv, profile, t), { x: effect }],
-    r.gosh && ["GOSH", "goshPlot", () => P.drawGoshPlot(r.gosh, profile, t), { x: same, y: same }],
-    ["profile likelihood", "profileLikTau2Plot", () => P.drawProfileLikTau2(r.profileLikResult ?? profileLikTau2(studies, { method: "REML" }), t), { x: same, y: same }],
-    ["posterior of μ", "bayesMuPlot", () => P.drawBayesMuPosterior(r.bayesResult, { reMean: r.reMeanRef, ...t }), { x: same, y: same }],
-    ["posterior of τ", "bayesTauPlot", () => P.drawBayesTauPosterior(r.bayesResult, t), { x: same, y: same }],
+    ["p-uniform", "pUniformPlot", () => P.drawPUniform(r.puniform, iv, profile, t), { ...intervals, upright: [], rows: !Number.isFinite(r.puniform?.estimate) ? [] : [{ name: "RE", lines: [[iv.ciLow, iv.ciHigh]], ticks: true, apex: iv.RE },
+      { name: "P-uniform", lines: [[r.puniform.ciLow, r.puniform.ciHigh]], ticks: true, marks: [r.puniform.estimate] }].filter(row => !row.lines.flat().some(Number.isNaN)) }],
+    r.gosh && ["GOSH", "goshPlot", () => P.drawGoshPlot(r.gosh, profile, t), { x: same, y: same, cloud: pairs(r.gosh.I2, r.gosh.mu).map(([I2, mu]) => [I2, profile.transform(mu)]) }],
+    ["profile likelihood", "profileLikTau2Plot", () => P.drawProfileLikTau2(likelihood, t), likelihood?.grid && { x: same, y: same, upright: [likelihood.tau2hat, likelihood.ciHigh, ...(likelihood.ciLow > 0 ? [likelihood.ciLow] : [])], level: likelihood.lCritRel,
+      dots: [[likelihood.tau2hat, 0]], shaded: [likelihood.ciLow, likelihood.ciHigh], curve: pairs(likelihood.grid, likelihood.ll).filter(p => Number.isFinite(p[1])) }],
+    ["posterior of μ", "bayesMuPlot", () => P.drawBayesMuPosterior(r.bayesResult, { reMean: r.reMeanRef, ...t }), bayes?.muGrid && { x: same, y: same, upright: [...bayes.muCI, bayes.muMean, ...(r.reMeanRef > bayes.muGrid[0] && r.reMeanRef < bayes.muGrid.at(-1) ? [r.reMeanRef] : [])], shaded: bayes.muCI, curve: pairs(bayes.muGrid, bayes.muDensity) }],
+    ["posterior of τ", "bayesTauPlot", () => P.drawBayesTauPosterior(r.bayesResult, t), bayes?.tauGrid && { x: same, y: same, upright: [...bayes.tauCI, bayes.tauMean], shaded: bayes.tauCI, curve: pairs(bayes.tauGrid, bayes.tauWeights).map(([tau, w]) => [tau, w / spacing]) }],
     r.reg?.studiesUsed && ["bubble", null, bubble(P.drawBubble), { x: same, y: same, at: rows.map(s => [s.label, year(s), logOR(s)]) }],
     r.reg?.studiesUsed && ["bubble with residuals", null, bubble(P.drawPartialResidualBubble), { x: same, y: same, at: rows.map((s, i) => [s.label, year(s), PARTIAL[i]]) }],
     ["traffic light", "robTrafficLight", () => P.drawRoBTrafficLight(studies, DOMAINS, r.rob, t)],
@@ -152,10 +178,13 @@ function multivariate(theme) {
   const draw = viewMode => { Object.assign(mvForestState, { lastRes: res, lastRows: MV_ROWS, alpha: 0.05, showPI: true, pageSize: 20, viewMode }); return mvForestSVGs(); };
   const out = [...draw("separate"), ...draw("combined")].map((svg, i) => {
     const outcomes = i < res.outcomeIds.length ? [i] : res.outcomeIds.map((_, o) => o);
-    // From the top: the studies of an outcome, then its pooled result
-    const at = outcomes.map(o => ({ studies: MV_ROWS.filter(r => r.outcome_id === String(res.outcomeIds[o])).map(r => [r.study_id, r.yi, r.yi - 1.959964 * Math.sqrt(r.vi), r.yi + 1.959964 * Math.sqrt(r.vi)]),
-      pooled: [res.beta[o], ...res.ci[o]] }));
-    return [`Multivariate forest ${i < res.outcomeIds.length ? res.outcomeIds[i] : "combined"}, ${theme}`, svg, { x: same, rows: at }];
+    // From the top: the studies of an outcome, then its pooled result and its prediction interval, with t of k − P − 1 = 2 df
+    const rows = outcomes.flatMap(o => {
+      const half = 4.302653 * Math.sqrt(res.tau2[o] + res.se[o] ** 2);
+      return [...MV_ROWS.filter(r => r.outcome_id === String(res.outcomeIds[o])).map(r => ({ name: r.study_id, lines: [[r.yi - 1.959964 * Math.sqrt(r.vi), r.yi + 1.959964 * Math.sqrt(r.vi)]], marks: [r.yi] })),
+        { name: "Pooled (MV)", diamond: [res.beta[o], ...res.ci[o]] }, { name: "Pred. interval", lines: [[res.beta[o] - half, res.beta[o] + half]], ticks: true }];
+    });
+    return [`Multivariate forest ${i < res.outcomeIds.length ? res.outcomeIds[i] : "combined"}, ${theme}`, svg, { x: same, possible: [-Infinity, Infinity], reference: true, upright: [], rows }];
   });
   Object.assign(mvForestState, before);
   choose(was);
@@ -171,10 +200,10 @@ export function drawSheet(names, themes) {
     sheet.style.cssText = "position:absolute;left:0;top:0;z-index:99999;display:flex;flex-wrap:wrap;gap:6px;width:1600px;align-items:flex-start;background:var(--bg-base)";
   }
   const paged = ["forest", "BLUP", "cumulative forest", "caterpillar"];
-  const jobs = names.flatMap(name => themes.flatMap(theme => [0, ...(DATA[name].rows.length > 30 ? [1] : [])].flatMap(page =>
+  const jobs = names.flatMap(name => themes.flatMap(theme => Array.from({ length: Math.ceil(DATA[name].rows.length / 30) }, (_, i) => i).flatMap(page =>
     plots(name, theme, page).filter(([plot]) => !page || paged.includes(plot)).map(job => [name, theme, page, ...job]))));
   for (const [name, theme, page, plot, id, draw, where] of jobs) {
-    const title = `${plot}, ${name}, ${theme}${page ? ", page 2" : ""}`;
+    const title = `${plot}, ${name}, ${theme}${page ? `, page ${page + 1}` : ""}`;
     let svg;
     try { const drawn = draw(); svg = id ? document.getElementById(id) : drawn; } catch (e) { problems.push(`${title}: ${e.message}`); continue; }
     const copy = svg.cloneNode(true);
@@ -209,6 +238,70 @@ const apart = (p, q) => [p, q].some(r => [0, 1].some(i => {
 }));
 const ticks = axis => [...axis.querySelectorAll(".tick")].map(t => ({ text: t.querySelector("text")?.textContent ?? "", box: t.querySelector("line").getBoundingClientRect() })).filter(t => t.text);
 
+// The intervals, estimates and curves of a drawing against `where` (see plots()), in both directions: what must be there is, and nothing else is
+function checkShapes(svg, where, { px, py, edges, say, off }) {
+  const place = (el, u, v) => { const m = el.getScreenCTM(); return [m.a * u + m.c * v + m.e, m.b * u + m.d * v + m.f]; };
+  const inPlot = selector => [...svg.querySelectorAll(selector)].filter(el => !el.closest(".tick"));
+  const segments = inPlot("line").map(l => ({ from: place(l, l.x1.baseVal.value, l.y1.baseVal.value), to: place(l, l.x2.baseVal.value, l.y2.baseVal.value), arm: l.matches(".funnel-arm") }));
+  const flat = segments.filter(l => l.from[1] === l.to[1] && Math.abs(l.to[0] - l.from[0]) > 0.3).map(l => ({ y: l.from[1], at: [l.from[0], l.to[0]].sort((a, b) => a - b) }));
+  const upright = segments.filter(l => l.from[0] === l.to[0] && l.from[1] !== l.to[1]).map(l => ({ y: (l.from[1] + l.to[1]) / 2, at: [l.from[0]], h: Math.abs(l.to[1] - l.from[1]) }));
+  const pathPoints = p => [...p.getAttribute("d").matchAll(/-?[\d.]+(?:e[-+]?\d+)?/g)].map(Number).reduce((list, v, i) => (i % 2 ? list.at(-1).push(v) : list.push([v]), list), []);
+  const agree = (a, b) => a.length === b.length && a.every((v, i) => !off(v, b[i]));
+  const compare = (what, found, wanted) => {
+    const missing = wanted.find(w => !found.some(f => agree(f, w))), extra = found.find(f => !wanted.some(w => agree(f, w))), show = list => list?.map(v => Math.round(v - edges[0])).join(" to ");
+    if (missing || extra) say(`${what}: ${missing ? `must be at ${show(missing)} px` : ""}${missing && extra ? ", " : ""}${extra ? `is at ${show(extra)} px` : ""}`);
+  };
+
+  if (where.upright) {
+    const zero = where.reference ? px(0) : NaN, lines = upright.filter(l => l.h >= 15).map(l => l.at);
+    const wanted = [...where.upright.filter(Number.isFinite).map(v => [px(v)]), ...(zero > edges[0] + 1 && zero < edges[1] - 1 ? [[zero]] : [])];
+    const allowed = [...(where.rules ? edges.map(e => [e]) : []), ...(Number.isFinite(zero) ? [[zero]] : [])];
+    compare("vertical lines", lines.filter(l => !allowed.some(a => agree(l, a)) || wanted.some(w => agree(l, w))), wanted);
+  }
+  if (where.arms !== undefined) {
+    const seMax = Math.max(...where.at.map(p => p[2]));
+    compare("sides of the funnel", segments.filter(l => l.arm).map(l => [...l.from, ...l.to]), [-1, 1].map(side => [px(where.arms), py(0), px(where.arms + side * 1.959964 * seMax), py(seMax)]));
+  }
+  if (where.level !== undefined) compare("horizontal line", flat.map(l => [l.y]), [[py(where.level)]]);
+  if (where.dots) compare("dots", inPlot("circle").map(c => place(c, c.cx.baseVal.value, c.cy.baseVal.value)), where.dots.map(([u, v]) => [px(u), py(v)]));
+  if (where.shaded) compare("shaded part", inPlot('path[fill-opacity="0.2"], rect[fill-opacity="0.1"]').map(e => e.getBoundingClientRect()).map(r => [r.left, r.right]), [where.shaded.map(px)]);
+  for (const [what, points, drawn] of [["curve", where.curve, where.curve && inPlot('path[fill="none"]:not(.domain)').flatMap(p => pathPoints(p).map(([u, v]) => place(p, u, v)))],
+    ["subsets", svg.querySelector("image") ? null : where.cloud, where.cloud && inPlot("circle").map(c => [c.cx.baseVal.value, c.cy.baseVal.value])]]) {
+    if (!points) continue;
+    const m = what === "subsets" ? svg.querySelector("circle").getScreenCTM() : { a: 1, d: 1, e: 0, f: 0 };          // one for all: there can be thousands
+    const wrong = points.filter(([u, v], i) => off(m.a * (drawn[i]?.[0] ?? NaN) + m.e, px(u)) || off(m.d * (drawn[i]?.[1] ?? NaN) + m.f, py(v))).length;
+    if (wrong || drawn.length !== points.length) say(`${what}: ${wrong} of ${points.length} points are not at their numbers (${drawn.length} are drawn)`);
+  }
+
+  if (!where.rows) return;
+  const [least, most] = where.possible, beyond = v => v < least || v > most || Math.abs(v) === Infinity, clamp = v => beyond(v) ? edges[v > most || v === Infinity ? 1 : 0] : px(v);
+  const names = [...svg.querySelectorAll("text")].map(t => ({ text: (t.querySelector("title")?.textContent ?? t.textContent).trim(), box: t.getBoundingClientRect() })).map(({ text, box }) => ({ text, y: (box.top + box.bottom) / 2 })).sort((a, b) => a.y - b.y);
+  const circles = inPlot("circle").map(c => place(c, c.cx.baseVal.value, c.cy.baseVal.value)), symbols = inPlot("path[transform]").map(p => place(p, 0, 0));
+  const boxes = inPlot("rect").filter(r => r.getAttribute("fill") !== "transparent").map(r => ({ r: r.getBoundingClientRect(), band: r.hasAttribute("opacity") }));
+  const marks = [...circles, ...symbols, ...boxes.filter(b => b.r.width < 15 && b.r.height < 15).map(b => [(b.r.left + b.r.right) / 2, (b.r.top + b.r.bottom) / 2])].map(([u, v]) => ({ y: v, at: [u] }));
+  const bands = boxes.filter(b => b.band).map(({ r }) => ({ y: (r.top + r.bottom) / 2, at: [r.left, r.right] }));
+  const polygons = inPlot("polygon").map(p => { const at = [...p.points].map(q => place(p, q.x, q.y)), xs = at.map(q => q[0]), ys = at.map(q => q[1]), top = Math.min(...ys);
+    return { y: (top + Math.max(...ys)) / 2, apex: at.find(q => q[1] === top)[0], left: Math.min(...xs), right: Math.max(...xs) }; });
+  const arrows = inPlot(".open-end").map(p => { const [tip, back] = pathPoints(p).map(([u, v]) => place(p, u, v)); return { y: tip[1], at: [tip[0], back[0]] }; });
+  const used = new Set();
+  for (const row of where.rows) {
+    const name = row.name && names.find(n => !used.has(n) && (n.text === row.name || (row.below && n.text.startsWith(row.name)) || (n.text.endsWith("…") && row.name.startsWith(n.text.slice(0, -1).trimEnd()))));
+    if (row.name && !name) { say(`${row.name}: no such row`); continue; }
+    used.add(name);
+    const what = row.name ?? "pooled result", height = row.name ? name.y - (row.below ?? 0) : polygons[0]?.y ?? NaN, here = list => list.filter(e => Math.abs(e.y - height) < 5), at = list => here(list).map(e => e.at);
+    const spans = (row.bands ?? row.lines ?? []), limits = spans.flat();
+    if (row.lines) compare(`${what}, interval`, at(flat), row.lines.map(l => l.map(clamp)).filter(([a, b]) => Math.abs(b - a) > 0.3));
+    if (row.bands) compare(`${what}, bands`, at(bands), row.bands.map(l => l.map(clamp)).filter(([a, b]) => Math.abs(b - a) > 0.3));
+    if (row.ticks) compare(`${what}, end ticks`, here(upright.filter(l => l.h < 15)).map(l => l.at), (Array.isArray(row.ticks) ? row.ticks : limits).filter(v => !beyond(v)).map(v => [px(v)]));
+    if (row.marks) compare(`${what}, estimate`, at(marks), row.marks.map(v => [px(v)]));
+    if (row.diamond) compare(`${what}, diamond`, here(polygons).map(p => [p.apex, p.left, p.right]), Number.isFinite(row.diamond[0]) ? [row.diamond.map((v, i) => i ? clamp(v) : px(v))] : []);
+    if (row.apex !== undefined) compare(`${what}, estimate`, here(polygons).map(p => [p.apex]), [[px(row.apex)]]);
+    const far = [...new Set([...limits, ...(row.diamond ?? []).slice(1)])].filter(beyond).map(v => { const side = v > most || v === Infinity ? 1 : -1; return [clamp(v), clamp(v) - 8 * side]; });
+    compare(`${what}, arrows`, at(arrows), far);
+    for (const [v, end] of [[least, 0], [most, 1]]) if (Number.isFinite(v) && far.some(([tip]) => tip === edges[end]) && off(edges[end], px(v))) say(`${what}: the axis does not end at the last possible value`);
+  }
+}
+
 export function auditSheet() {
   const problems = [];
   for (const svg of document.querySelectorAll("#plotSheet > svg")) {
@@ -237,7 +330,7 @@ export function auditSheet() {
 
     // Ticks and points against the numbers. Between the first and the last tick an axis is even on the analysis scale
     const where = expected.get(svg);
-    if (where && !axes.length) { if (where.at?.length || where.bins?.k || where.rows) say("nothing is drawn"); continue; }
+    if (where && !axes.length) { if (where.at?.length || where.bins?.k || where.rows?.length || where.curve) say("nothing is drawn"); continue; }
     const number = text => parseFloat(text.replace("−", "-").replace(/,/g, "")), middle = r => [(r.left + r.right) / 2, (r.top + r.bottom) / 2];
     for (const [axis, i] of [[x, 0], [y, 1]]) {
       const values = axis?.ticks.map(t => number(t.text)) ?? [];
@@ -268,20 +361,7 @@ export function auditSheet() {
       if (bars.length ? bins.some((b, i) => off(bars[i].top, py(b.count / k)) || off(bars[i].bottom, zero) || off(middle(bars[i])[0], middle(x.ticks[i].box)[0])) : k > 0) say("the bars are not as high as the shares");
       if (curve && expected33.some((v, i) => off(m.f + m.d * curve.points[i].y, py(v)))) say("the 33% curve is not at its values");
     }
-    if (where?.rows) {
-      const inPlot = [...svg.querySelectorAll("g > rect")].map(r => middle(r.getBoundingClientRect())), diamonds = [...svg.querySelectorAll("polygon")].map(d => d.getBoundingClientRect());
-      const lines = [...svg.querySelectorAll("g > line")].map(l => l.getBoundingClientRect()), names = [...svg.querySelectorAll("text")].map(t => [t.querySelector("title")?.textContent ?? t.textContent, middle(t.getBoundingClientRect())[1]]);
-      let next = 0;
-      where.rows.forEach(({ studies, pooled }, o) => {
-        for (const [name, est, lo, hi] of studies) {
-          const [bx, by] = inPlot[next++];
-          const line = lines.find(l => Math.abs(middle(l)[1] - by) < 1 && l.width > 0);
-          if (off(bx, px(est)) || !line || off(line.left, px(lo)) || off(line.right, px(hi)) || !names.some(([text, ty]) => text.startsWith(name) && Math.abs(ty - by) < 4)) say(`${name}: not where its numbers are`);
-        }
-        const d = diamonds[o], m = svg.querySelectorAll("polygon")[o].points[0].x + svg.querySelectorAll("polygon")[o].getScreenCTM().e;
-        if (off(m, px(pooled[0])) || off(d.left, px(pooled[1])) || off(d.right, px(pooled[2]))) say(`pooled result ${o + 1}: not where its numbers are`);
-      });
-    }
+    if (where?.x && x) checkShapes(svg, where, { px, py, edges: [x.line.left, x.line.right], say, off });
     if (y && y.line.height < 150) say(`${Math.round(y.line.height)} px left for the plot`);
   }
   return problems;

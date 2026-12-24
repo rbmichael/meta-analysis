@@ -280,14 +280,19 @@ function drawingChecks(expect) {
   expect('funnel with contours: the colour of the page is not written into the drawing', !$$('#funnelPlot')[0].outerHTML.includes('#050506'));
   // 6000 subsets of 3 of 10 studies, drawn on a canvas: every pixel has the colour that the legend gives to n = 3
   const n = 6000, create = document.createElement, spread = Float32Array.from({ length: n }, (_, i) => (i * 7919 % n) / n);
-  let pixels;
+  let pixels, columns;
   document.createElement = tag => Object.assign(create.call(document, tag), tag === 'canvas' ? { getContext: () => ({
-    createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: image => { pixels = image.data; } }) } : {});
+    createImageData: (w, h) => { columns = w; return { data: new Uint8ClampedArray(w * h * 4) }; }, putImageData: image => { pixels = image.data; } }) } : {});
   drawGoshPlot({ mu: Float32Array.from(spread, (_, i) => i / n), I2: spread.map(v => 100 * v), Q: spread, n: new Uint8Array(n).fill(3), count: n, k: 10 }, many.profile, { theme: 'default' });
   document.createElement = create;
   const legend = d3.color(d3.scaleSequential(d3.interpolateViridis).domain([1, 10])(3)), wanted = [legend.r, legend.g, legend.b], drawn = [];
   for (let i = 0; i < pixels?.length; i += 4) if (pixels[i + 3]) drawn.push(wanted.every((v, c) => Math.abs(pixels[i + c] - v) <= 1));
   expect('GOSH, 6000 subsets: the points have the colours of the legend', drawn.length > 5000 && drawn.every(Boolean));
+  // … and is where its subset belongs, by the first and the last tick of both axes
+  const steps = $$('#goshPlot .tick').filter(t => t.querySelector('text')?.textContent).map(t => ({ value: parseFloat(t.textContent.replace('−', '-')), at: t.getAttribute('transform').match(/[-\d.]+/g).map(Number) }));
+  const along = i => { const list = steps.filter(t => t.at[1 - i] === 0 && t.at[i] !== 0), a = list[0], b = list.at(-1); return v => a.at[i] + (v - a.value) * (b.at[i] - a.at[i]) / (b.value - a.value); };
+  const [across, up] = [along(0), along(1)], near = [-1, 0, 1], painted = (u, v) => near.some(i => near.some(j => pixels[4 * ((Math.floor(v) + j) * columns + Math.floor(u) + i) + 3] > 0));
+  expect('GOSH, 6000 subsets: each has its pixel where its numbers are', [...spread].every((v, i) => painted(across(100 * v), up(i / n))));
   // Contrast with white, of the texts and marks with a colour of their own
   const luminance = hex => hex.match(/\w\w/g).map(c => parseInt(c, 16) / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4).reduce((s, c, i) => s + c * [0.2126, 0.7152, 0.0722][i], 0);
   for (const theme of ['cochrane', 'jama', 'bw'])

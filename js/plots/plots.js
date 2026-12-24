@@ -355,6 +355,11 @@ const effectAxis = (axis, scale, profile, options) => {
 const effectAxisTitle = profile => (profile.label ?? "") + (profile.isLog ? " (log scale)" : "");
 // The same for a plot with intervals, when they are drawn: says what an arrow is, if there is one at a limit beyond the axis
 const intervalAxisTitle = (svg, profile) => effectAxisTitle(profile) + (svg.select(".open-end.cut").empty() ? "" : "; arrow = limit beyond the possible values");
+// Writes it below the middle of the axis, or further to the side if it would not fit in the drawing there
+function placeIntervalAxisTitle(sel, svg, middle, profile, T) {
+  const text = intervalAxisTitle(svg, profile), half = textWidth(text, parseFloat(FONT_SIZE.axisLabel), { family: T.fontFamily }) / 2 + 6, W = +svg.attr("width");
+  return sel.attr("x", Math.max(Math.min(middle, W - half), Math.min(half, W / 2))).text(text);
+}
 // Is there a value of no effect (0 on the analysis scale), and is it on the axis? A proportion or a mean of one group has none
 const hasReference = profile => !profile.noReference;
 const showsReference = (scale, profile) => hasReference(profile) && scale.domain()[0] <= 0 && scale.domain()[1] >= 0;
@@ -1892,11 +1897,10 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
   styleAxis(axisG, T.border, T.fgMuted, FONT_SIZE.tickLabel);
 
   // X axis label
-  svg.append("text")
-    .attr("x", margin.left + plotW / 2).attr("y", totalH - 6)
+  placeIntervalAxisTitle(svg.append("text")
+    .attr("y", totalH - 6)
     .attr("text-anchor", "middle")
-    .style("font-size", FONT_SIZE.axisLabel).attr("fill", T.fgMuted)
-    .text(intervalAxisTitle(svg, profile));
+    .style("font-size", FONT_SIZE.axisLabel).attr("fill", T.fgMuted), svg, margin.left + plotW / 2, profile, T);
 
   return { totalPages };
 }
@@ -2332,13 +2336,11 @@ export function drawPUniform(result, m, profile, options = {}) {
   styleAxis(axisX, T.border, T.fgMuted, FONT_SIZE.tickLabel);
 
   // ---- X axis label ----
-  svg.append("text")
-    .attr("x", margin.left + iW / 2)
+  placeIntervalAxisTitle(svg.append("text")
     .attr("y", H - 6)
     .attr("text-anchor", "middle")
     .attr("fill", T.fgMuted)
-    .style("font-size", FONT_SIZE.axisLabel)
-    .text(intervalAxisTitle(svg, profile));
+    .style("font-size", FONT_SIZE.axisLabel), svg, margin.left + iW / 2, profile, T);
 
   svg.append("text")
     .attr("x", margin.left + iW / 2).attr("y", 18)
@@ -2524,13 +2526,11 @@ export function drawOrchardPlot(studies, m, profile, options = {}) {
   styleAxis(axisX, T.border, T.fgMuted, FONT_SIZE.tickLabel, T.fontFamily);
 
   // ---- X axis label ----
-  svg.append("text")
-    .attr("x", margin.left + iW / 2)
+  placeIntervalAxisTitle(svg.append("text")
     .attr("y", H - 6)
     .attr("text-anchor", "middle")
     .attr("fill", T.fgMuted)
-    .style("font-size", FONT_SIZE.axisLabel)
-    .text(intervalAxisTitle(svg, profile));
+    .style("font-size", FONT_SIZE.axisLabel), svg, margin.left + iW / 2, profile, T);
 
   // ---- Heterogeneity annotation ----
   const hetParts = [];
@@ -2708,13 +2708,11 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
   styleAxis(axisX, T.border, T.fgMuted, FONT_SIZE.tickLabel);
 
   // ---- X axis label ----
-  svg.append("text")
-    .attr("x", margin.left + iW / 2)
+  placeIntervalAxisTitle(svg.append("text")
     .attr("y", H - 4)
     .attr("text-anchor", "middle")
     .attr("fill", T.fgMuted)
-    .style("font-size", FONT_SIZE.axisLabel)
-    .text(intervalAxisTitle(svg, profile));
+    .style("font-size", FONT_SIZE.axisLabel), svg, margin.left + iW / 2, profile, T);
 
   // ---- Heterogeneity + k annotation (top margin, clear of study rows) ----
   const pageNote = totalPages > 1 ? `  ·  page ${page + 1} of ${totalPages}` : "";
@@ -2906,10 +2904,9 @@ export function drawBlupPlot(result, profile, options = {}) {
   styleAxis(xAxisG, T.border, T.fgMuted, FONT_SIZE.tickLabel);
 
   // Axis label
-  svg.append("text")
-    .attr("x", margin.left + iW / 2).attr("y", H - 8)
-    .attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.axisLabel)
-    .text(intervalAxisTitle(svg, profile));
+  placeIntervalAxisTitle(svg.append("text")
+    .attr("y", H - 8)
+    .attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.axisLabel), svg, margin.left + iW / 2, profile, T);
 
   // Title and legend
   const tau2Str = isFinite(result.tau2) && result.tau2 > 0
