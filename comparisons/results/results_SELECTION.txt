@@ -2,13 +2,13 @@
 Script:    compare_selection.R
 Input:     selection_data.csv
 Type:      all
-Generated: 2026-12-23 15:22:24
+Generated: 2026-12-26 01:08:12
 
 Dataset: BCG vaccine (Colditz et al. 1994), log risk ratio scale, k=13 studies.
-Cross-validates js/selection.js and js/trimfill.js.
+Cross-validates js/stats/selection.js and js/stats/trimfill.js.
 
 === SECTION 1: VEVEA-HEDGES STEP FUNCTION SELECTION MODEL ===
-(Cross-validates js/selection.js veveaHedges — VH_BENCHMARKS)
+(Cross-validates js/stats/selection.js veveaHedges — VH_BENCHMARKS)
 Base model: rma(yi, vi, method='ML', data=dat)
 selmodel(res_ml, type='stepfun', alternative=..., steps=...)
 
@@ -45,10 +45,6 @@ LL_unsel (R): -12.665076
 
 --- VH-C: Synthetic, one-sided, 4 steps [0.025, 0.10, 0.50, 1.0] ---
 (Cross-validates VH_BENCHMARKS[2] / generate.R block 47)
-NOTE: R's selmodel() constrains delta <= 100 (omega <= exp(100) ≈ 2.7e43).
-  JS BFGS is unconstrained; finds true optimum at omega[3] ≈ 149.8.
-  R output below is constrained and will differ from JS for this case.
-  VH-A and VH-B do not hit this constraint; VH-C is the only divergence.
 steps: [0.025, 0.1, 0.5, 1]  alternative: greater
 mu:       0.9194
 se:       0.0842
@@ -61,8 +57,8 @@ LL_sel (R): -4.667805
 LL_unsel (R): -11.604311
 
 === SECTION 2: HALF-NORMAL SELECTION MODEL ===
-(Cross-validates js/selection.js halfNormalSelModel — HALFNORM_BENCHMARKS)
-w(p; δ) = Φ(Φ⁻¹(1 − p) · δ),  δ ≥ 0
+(Cross-validates js/stats/selection.js halfNormalSelModel — HALFNORM_BENCHMARKS)
+w(p; δ) = exp(−δ · p²),  δ ≥ 0
 selmodel(res_ml, type='halfnorm', alternative='two.sided')
 
 --- HN-1: BCG, two-sided ---
@@ -70,15 +66,15 @@ selmodel(res_ml, type='halfnorm', alternative='two.sided')
 mu:       -0.7112
 se:       0.1896
 tau2:     0.2800
-delta:    [0.0005]
+delta:    [0.0000]
 LRT:      0.0000
 LRTdf:    1
 LRTp:     1.0000
-LL_sel (R): -12.665424
+LL_sel (R): -12.665076
 LL_unsel (R): -12.665076
 
 === SECTION 3: POWER SELECTION MODEL ===
-(Cross-validates js/selection.js powerSelModel — POWER_BENCHMARKS)
+(Cross-validates js/stats/selection.js powerSelModel — POWER_BENCHMARKS)
 w(p; δ) = (1 − p)^δ,  δ ≥ 0
 selmodel(res_ml, type='power', alternative='two.sided')
 
@@ -95,7 +91,7 @@ LL_sel (R): -12.665389
 LL_unsel (R): -12.665076
 
 === SECTION 4: NEGATIVE EXPONENTIAL SELECTION MODEL ===
-(Cross-validates js/selection.js negexpSelModel — NEGEXP_BENCHMARKS)
+(Cross-validates js/stats/selection.js negexpSelModel — NEGEXP_BENCHMARKS)
 w(p; δ) = exp(−δ · p),  δ ≥ 0
 selmodel(res_ml, type='negexp', alternative='two.sided')
 
@@ -104,37 +100,33 @@ selmodel(res_ml, type='negexp', alternative='two.sided')
 mu:       -0.7112
 se:       0.2034
 tau2:     0.2800
-delta:    [0.0006]
+delta:    [0.0000]
 LRT:      0.0000
 LRTdf:    1
 LRTp:     1.0000
-LL_sel (R): -12.665491
+LL_sel (R): -12.665076
 LL_unsel (R): -12.665076
 
 === SECTION 5: BETA SELECTION MODEL ===
-(Cross-validates js/selection.js betaSelModel — BETA_BENCHMARKS)
+(Cross-validates js/stats/selection.js betaSelModel — BETA_BENCHMARKS)
 w(p; a, b) = p^(a−1) · (1−p)^(b−1),  a > 0, b > 0
 selmodel(res_ml, type='beta', alternative='two.sided')
 
 --- BETA-1: BCG, two-sided ---
 (Cross-validates BETA_BENCHMARKS[0] / generate.R block BETA-1)
-NOTE: se_mu diverges — R and JS use different Hessian computations
-  at the same MLE. App se_mu ≈ 0.310 (JS Hessian); R se_mu ≈ 0.153.
-  mu, tau2, delta (a, b), LRT match; se_mu is a known divergence.
-
-mu:       -0.9856
-se:       0.1527
-tau2:     0.2825
-a:        1.1285
-b:        0.7698
-LRT:      1.6484
+mu:       -0.9859
+se:       0.3101
+tau2:     0.2828
+a:        1.1286
+b:        0.7710
+LRT:      1.6475
 LRTdf:    2
-LRTp:     0.4386
-LL_sel (R): -11.840873
+LRTp:     0.4388
+LL_sel (R): -11.841312
 LL_unsel (R): -12.665076
 
 === SECTION 6: TRIM-AND-FILL ===
-(Cross-validates js/trimfill.js trimFill)
+(Cross-validates js/stats/trimfill.js trimFill)
 Duval & Tweedie (2000) iterative rank-based imputation.
 Base model: rma(yi, vi, method='DL', data=dat)
 
@@ -209,28 +201,22 @@ Reference: the authors' R package puniform, method "P", side = direction of the 
 === KNOWN DIVERGENCES ===
 All differences below are expected. None indicate computation errors.
 
-1. VH-C ONE-SIDED OPTIMIZER DIVERGENCE  (Bucket D, audit 2026-05-29)
-   JS BFGS (unconstrained) finds the global optimum: mu=0.9366, omega[3]=149.84,
-   ll_sel=-3.124, LRT=16.96.
-   R L-BFGS-B (log-space) converges to a local optimum: mu=0.9194, omega[3]=87.41,
-   ll_sel=-4.668, LRT=13.87.
-   Δll = +1.54 in favour of JS; unselected ll matches (-11.604 in both).
-   The log(delta) <= 100 constraint is NOT binding (log(149.84) ≈ 5.0 << 100).
-   The divergence is purely an optimizer landscape sensitivity issue.
-   VH-A and VH-B are unaffected (both converge to the same solution).
+1. VH-C, BETWEEN-STUDY VARIANCE AT 0
+   metafor stops just above tau2 = 0 (1e-5), the app at 0. So the app has the slightly higher
+   log-likelihood (-4.6670 and -4.6678) and other third decimals: mu 0.9201 (metafor 0.9194),
+   se 0.0845 (0.0842), the largest weight 88.67 (87.41), LRT 13.875 (13.873).
 
-2. BETA MODEL se_mu
-   JS uses numerical Hessian of the negative log-likelihood at the MLE.
-   R metafor uses a different curvature approximation.
-   Both find the same MLE (mu, tau2, a, b); se_mu differs:
-     JS: ~0.310   R: ~0.153
-   This is a known Hessian-sensitivity issue — see memory/feedback_beta_selmodel.md.
+2. POWER MODEL, METAFOR'S INTEGRALS
+   With this data there is no selection (delta = 0). integrate() can miss a dip of the
+   function at 0, so that metafor's se (0.1879 here) depends on its tolerance. An own
+   calculation in R gives 0.1878, the app 0.1877. delta and the selected log-likelihood are
+   off for the same reason: the app has delta = 0 and the unselected log-likelihood.
 
-3. LOG-LIKELIHOOD CONSTANT (all selection models)
-   R logLik() includes the -k/2*log(2π) and +½*log|X'X| normalising constants.
-   JS reduced log-likelihood omits these. LRT = 2*(LL_sel - LL_unsel) is
-   identical because the constant cancels. For BCG (k=13, p=1):
-   offset = (k-1)/2*log(2π) - ½*log(k) ≈ 9.7448
+3. TOLERANCE OF THE OTHER CONTINUOUS MODELS
+   The half-normal, negative exponential and beta models are fitted here with a tighter
+   tolerance for the integrals than metafor's default, with which the se of the beta
+   model is 0.153 instead of 0.310 (docs/benchmark-data.md, F-33). The last decimal of
+   b (beta) can still differ.
 
 4. DISPLAY PRECISION
    This script prints 4 decimal places; app displays 3.
@@ -238,10 +224,9 @@ All differences below are expected. None indicate computation errors.
 5. P-CURVE AND P-UNIFORM: NO METAFOR EQUIVALENT
    metafor's selmodel types pcurve and puni are different models. No difference from the app is expected.
 
-6. TRIMFILL SIDE DETECTION
-   App uses WLS regression yi ~ [1, sqrt(vi)] with w=1/vi to detect side.
-   metafor uses a similar approach (regtest-based). Should agree for most datasets.
-   If R and app show different 'side', check sign convention — the adjusted
-   estimate and k0 are the primary quantities of interest.
+6. TRIM-AND-FILL, THE SIDE
+   Both take the side from the slope of the effects on sqrt(vi). metafor fits that regression
+   with the tau2 estimator of the model, the app with the weights 1/vi. The sides, and then
+   all results of trim-and-fill, can differ. For this data they are the same.
 
 === END OF RESULTS ===

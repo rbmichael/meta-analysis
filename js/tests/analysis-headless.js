@@ -22,7 +22,8 @@
 //   modSpec, scaleModSpec, interactionSpec, cumulativeOrder,
 //   selModeVal, selPreset, selWeightFn, selSides, selCuts, selDirection, selWeights,
 //   bayesMu0, bayesSigmaMu, bayesSigmaTau,
-//   fsnTrivial, fsnDirection
+//   fsnTrivial,
+//   selProblem, bayesProblem, orwinProblem (optional): why a typed setting cannot be used. The analysis that needs it then gives no numbers.
 //
 // method "GLMM" (OR, IRR, PLO, IR): the pooled result, subgroups, leave-one-out, cumulative analysis and meta-regression are GLMMs. A meta-regression
 // without an estimate still has a `reg`: regressionProblem() in sections.js says why it has no numbers. Every other analysis that needs a τ² estimator
@@ -49,9 +50,11 @@ function _runCoreMeta(studies, opts) {
           isMHorPeto, isGLMM, hasClusters, rveRho, rveMode, threeLevelMethod } = opts;
   const isIV = !isMHorPeto && !isGLMM;       // pooled by inverse variance
 
-  let tf = [], all = studies;
+  let tf = [], tfReason = null, all = studies;     // tfReason: why trim-and-fill has no result, see trimFillProblem() in sections.js
   if (useTF && isIV) {
-    tf  = trimFill(studies, method, tfEstimator).filled;
+    const result = trimFill(studies, method, tfEstimator);
+    tf  = result.filled;
+    tfReason = result.convergence.reason;
     all = [...studies, ...tf];
   }
 
@@ -62,14 +65,14 @@ function _runCoreMeta(studies, opts) {
   else if (hasClusters)       m = robustMeta(studies, method, ciMethod, alpha);
   else                        m = meta(studies, method, ciMethod, alpha);
 
-  if (m.error) return { m, tf, all, profileLikResult: null, mAdjusted: null, rveResult: null, threeLevelResult: null };
+  if (m.error) return { m, tf, tfReason, all, profileLikResult: null, mAdjusted: null, rveResult: null, threeLevelResult: null };
 
   const profileLikResult =
     (method === "ML" || method === "REML") && studies.length >= 2
       ? profileLikTau2(studies, { method, alpha })
       : null;
 
-  const mAdjusted = (useTF && useTFAdjusted && !isGLMM)
+  const mAdjusted = (useTF && useTFAdjusted && !isGLMM && !tfReason)
     ? (tf.length > 0 ? meta([...studies, ...tf], method, ciMethod, alpha) : m)
     : null;
 
@@ -81,13 +84,14 @@ function _runCoreMeta(studies, opts) {
     ? meta3level(studies, { method: threeLevelMethod ?? "REML", alpha })
     : null;
 
-  return { m, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult };
+  return { m, tf, tfReason, all, profileLikResult, mAdjusted, rveResult, threeLevelResult };
 }
 
 function _runBayesBatch(studies, m, opts) {
-  const { bayesMu0, bayesSigmaMu, bayesSigmaTau, alpha, isMHorPeto, isGLMM } = opts;
+  const { bayesMu0, bayesSigmaMu, bayesSigmaTau, bayesProblem, alpha, isMHorPeto, isGLMM } = opts;
   if (studies.length < 2 || isMHorPeto || isGLMM) return { bayesResult: null, reMeanRef: NaN, sensitivityRows: null };
   const reMeanRef   = isFinite(m.RE) ? m.RE : m.FE;
+  if (bayesProblem) return { bayesResult: { error: "invalid_input", message: bayesProblem }, reMeanRef, sensitivityRows: null };
   const bayesResult = bayesMeta(studies, { mu0: bayesMu0, sigma_mu: bayesSigmaMu, sigma_tau: bayesSigmaTau, alpha });
   const sensitivityRows = bayesResult.error ? null : priorSensitivity(studies, { mu0: bayesMu0, alpha });
   return { bayesResult, reMeanRef, sensitivityRows };
@@ -96,14 +100,14 @@ function _runBayesBatch(studies, m, opts) {
 function _runPubBiasBatch(studies, iv, opts) {
   const { alpha, selModeVal, selPreset, selWeightFn, selSides, selCuts,
           selDirection = "auto", selWeights = [],
-          fsnTrivial = 0.1, fsnDirection = "auto",
+          fsnTrivial = 0.1,
           modSpec = [], scaleModSpec = [] } = opts;
 
   const egger    = eggerTest(studies);
   const begg     = beggTest(studies);
   const petpeese = petPeeseTest(studies);
   const fatpet   = petpeese.fat;
-  const fsn      = failSafeN(studies, alpha, fsnTrivial, fsnDirection);
+  const fsn      = failSafeN(studies, alpha, fsnTrivial);
   const tes      = tesTest(studies, iv.m);
   const waap     = waapWls(studies, alpha);
   const pcurve   = pCurve(studies);
@@ -119,7 +123,9 @@ function _runPubBiasBatch(studies, iv, opts) {
   let selResult = null;
   if (modSpec.length === 0 && scaleModSpec.length === 0) {
     const selOpts = { sides: selSides, direction: selDirection, alpha };
-    if (selModeVal === "sensitivity") {
+    if (opts.selProblem) {
+      selResult = { error: "invalid_input", message: opts.selProblem };
+    } else if (selModeVal === "sensitivity") {
       const p = selPreset === "custom"
         ? { cuts: selCuts, sides: selSides, omega: selWeights }
         : SELECTION_PRESETS[selPreset];
@@ -197,7 +203,7 @@ export const selectionLabel = (mode, preset) =>
  * @param {string}   type     Effect-type key (e.g. "SMD", "OR").
  * @param {object}   opts     Analysis configuration — see module header for shape.
  * @returns {object}  Flat result object consumed by _renderAllResults() and
- *                    the export-parity test harness.  Contains m, tf, all,
+ *                    the export-parity test harness.  Contains m, tf, tfReason, all,
  *                    profileLikResult, mAdjusted, rveResult, threeLevelResult,
  *                    bayesResult, reMeanRef, plus all pub-bias, sensitivity, and
  *                    regression fields, plus profile and type for convenience.
@@ -208,12 +214,12 @@ export function runAnalysisHeadless(studies, type, opts) {
   opts = { ...opts, type, isGLMM: opts.method === "GLMM" };
 
   const coreMeta = _runCoreMeta(studies, opts);
-  const { m, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult } = coreMeta;
+  const { m, tf, tfReason, all, profileLikResult, mAdjusted, rveResult, threeLevelResult } = coreMeta;
 
   // Early exit on fatal error — return a partial result so the caller can
   // surface m.error without having to destructure before checking.
   if (m.error) {
-    return { m, ivMethod: null, mIV: null, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
+    return { m, ivMethod: null, mIV: null, tf, tfReason, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
              bayesResult: null, reMeanRef: NaN, sensitivityRows: null,
              egger: null, begg: null, petpeese: null, fatpet: null, fsn: null,
              tes: null, waap: null, pcurve: null, puniform: null,
@@ -234,7 +240,7 @@ export function runAnalysisHeadless(studies, type, opts) {
   const regression  = _runRegressionBatch(studies, opts);
 
   return {
-    m, ivMethod: opts.isGLMM ? iv.method : null, mIV: opts.isGLMM ? iv.m : null, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
+    m, ivMethod: opts.isGLMM ? iv.method : null, mIV: opts.isGLMM ? iv.m : null, tf, tfReason, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
     bayesResult, reMeanRef, sensitivityRows,
     ...pubBias,
     ...sensitivity,
@@ -282,7 +288,7 @@ export function buildReportArgs(r, settings = {}) {
   const { ciLevel = "95", mccMethod = "none",
           goshXAxis = "I2", profileLikXScale = "tau2" } = settings;
 
-  const { m, ivMethod, mIV, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
+  const { m, ivMethod, mIV, tf, tfReason, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
           bayesResult, egger, begg, fatpet, petpeese, fsn, tes, waap, pcurve,
           puniform, harbord, peters, deeks, ruecker, rueckerTau2, hc, selResult,
           influence, baujatResult, blupResult, qqResiduals, qqLabels, cumResults,
@@ -290,7 +296,7 @@ export function buildReportArgs(r, settings = {}) {
 
   const { method, ciMethod, alpha, selModeVal, selPreset,
           rveRho, rveMode, threeLevelMethod,
-          fsnTrivial, fsnDirection, useTF, tfEstimator, cumulativeOrder } = opts;
+          fsnTrivial, useTF, tfEstimator, cumulativeOrder } = opts;
 
   const SMD_TYPES = new Set(["SMD", "SMDH", "SMD_paired", "SMD1", "SMCC"]);
   const cles = SMD_TYPES.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
@@ -311,9 +317,9 @@ export function buildReportArgs(r, settings = {}) {
     influence, subgroup, method, ciMethod,
     rveResult, threeLevelResult,
     rveRho, rveMode, threeLevelMethod,
-    fsnTrivial, fsnDirection,
+    fsnTrivial, orwinProblem: opts.orwinProblem,
     permResult: null, ciLevel, mccMethod,
-    useTF, tfEstimator, mAdjusted,
+    useTF, tfEstimator, tfReason, mAdjusted,
     sel: selResult, selLabel: selectionLabel(selModeVal, selPreset),
     gosh: null, goshXAxis,
     profileLik: profileLikResult, profileLikXScale,

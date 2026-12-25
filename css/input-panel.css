@@ -134,6 +134,16 @@
   color: var(--color-warning);
 }
 
+/* What to do with a table in which nothing is typed. Hidden while the same is said next to Run */
+.input-hint {
+  margin: 4px 0 0;
+  color: var(--fg-muted);
+}
+
+.nothing-to-run .input-hint {
+  display: none;
+}
+
 /* ---- CSV import warning ---- */
 #csvWarning {
   position: fixed;
@@ -217,6 +227,40 @@
 #draftDismiss:hover {
   color: var(--fg);
   background: var(--bg-surface);
+}
+
+/* ---- Work is not saved automatically ---- */
+#saveNotice {
+  position: fixed;
+  top: 60px;
+  right: 20px;
+  z-index: 9500;
+  max-width: min(440px, calc(100vw - 40px));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--badge-warning-border);
+  border-radius: var(--radius-md);
+  padding: 8px 10px 8px 14px;
+  font-size: var(--font-size-base);
+  color: var(--color-warning);
+  box-shadow: var(--shadow-md);
+}
+
+#saveNotice[hidden] { display: none; }
+
+#saveNoticeText {
+  flex: 1 1 260px;
+}
+
+#saveTakeOver,
+#saveNoticeDismiss {
+  margin: 0;
+  padding: 3px 10px;
+  font-size: var(--font-size-sm);
 }
 
 /* ---- Stale banner ---- */
@@ -349,7 +393,7 @@ input[type="file"]::file-selector-button:hover {
   font-size: var(--font-size-sm);
   padding: 1px 2px;
   min-width: 110px;
-  border: none;
+  border: 1px solid var(--border-field);
   cursor: pointer;
   border-radius: 3px;
   color: inherit;
@@ -375,54 +419,9 @@ input[type="file"]::file-selector-button:hover {
 /* ---- Primary action: Run ---- */
 #run { padding: 6px 20px; }
 
-/* kbd shortcut badge inside Run button */
-.run-kbd {
-  font-family: var(--font-mono);
-  font-size: 0.85em;
-  font-weight: 400;
-  opacity: 0.75;
-  margin-left: 6px;
-  letter-spacing: 0;
-  vertical-align: middle;
-}
-
 /* ---- Secondary action: Add Study ---- */
 #addStudy {
   padding: 6px 14px;
-}
-
-/* ---- Run progress bar (indeterminate shimmer) ---- */
-#runProgress {
-  position: relative;
-  height: 3px;
-  background: var(--accent-subtle);
-  overflow: hidden;
-  margin-top: 3px;
-  flex-shrink: 0;
-}
-
-#runProgress[hidden] { display: none; }
-
-#runProgressBar {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 40%;
-  height: 100%;
-  background: var(--accent);
-  border-radius: var(--radius-full);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  #runProgressBar {
-    will-change: transform;
-    animation: run-shimmer 1.1s ease-in-out infinite alternate;
-  }
-
-  @keyframes run-shimmer {
-    from { transform: translateX(0); }
-    to   { transform: translateX(150%); }
-  }
 }
 
 /* ---- Row pending deletion (undo window active) ---- */
@@ -534,5 +533,18 @@ tr.row-pending-delete input {
   border-radius: var(--radius-sm, 4px);
   padding: 1px 5px;
   text-align: center;
-  color: var(--accent);
+  color: var(--accent-light);
+}
+
+
+/* ---- The cells of the input tables are fields: their borders show where they are (3:1), and which one has the focus ---- */
+#inputTable td,
+#mvTable td {
+  border-color: var(--border-field);
+}
+
+#inputTable td input:focus-visible,
+#mvTable td input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }

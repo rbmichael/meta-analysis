@@ -1,6 +1,7 @@
 // diff_benchmarks.mjs
 // Compares benchmark_reference.json (R/metafor ground truth) against
-// benchmarks.js expected values using the same tolerances as tests.js.
+// benchmarks.js expected values using the same tolerances as tests.js, and then every value of every block against the app itself.
+// A value that nothing is compared with counts as a mismatch, unless it is in NOT_COMPARED, with the reason.
 // Exit 1 if any mismatch exceeds tolerance; exit 0 if all pass.
 
 import { readFileSync } from 'fs';
@@ -34,6 +35,8 @@ import {
   GOSH_BENCHMARKS,
 } from '../js/tests/benchmarks.js';
 
+import { appResults } from './benchmark_app.mjs';
+
 const ref = JSON.parse(readFileSync(fileURLToPath(new URL('../benchmark_reference.json', import.meta.url)), 'utf8'));
 
 // ---- version header ----
@@ -57,13 +60,12 @@ const ref = JSON.parse(readFileSync(fileURLToPath(new URL('../benchmark_referenc
 }
 
 // ---- tolerances ----
-// Phase 5 (audit 2026-05-29):
+// Since the audit of 2026-05-29:
 //   default   ±0.0001  — R reports 6–8 dp; after updating benchmarks.js to 5dp this is achievable
 //   tau2      1% rel   — COR/PHI/all others match R at < 0.01% once expected values are at 5dp
 //   I2        ±0.1     — same τ²-based formula as metafor, so a mismatch is a real difference; see F-29
 //   vhDelta   5% rel   — VH-A/B/D converge cleanly; VH-C excluded (jsOnly)
 //   vhLRT     5% rel   — all VH LRT values match R within 5%
-//   betaDelta 20% rel  — BETA model se_mu: Hessian curvature differs between JS and R at same MLE (F-10/F-33)
 //   hcCI      ±0.0015  — Henmi-Copas CI bounds: JS/R numerical integration differ by ~0.001065
 //   puField   ±0.001   — QM of the multivariate model (p-curve and p-uniform now use the default)
 function approxEqual(a, b, field) {
@@ -71,10 +73,10 @@ function approxEqual(a, b, field) {
   if (field === 'tau2')      return Math.abs(a - b) / Math.max(Math.abs(b), 0.001) < 0.01;
   if (field === 'vi')        return Math.abs(a - b) <= 1e-3 * Math.abs(b);   // relative: variances can be ~1e-4
   if (field === 'relCoef')   return Math.abs(a - b) <= 1e-3 * Math.abs(b);   // relative: spline coefficients are ~1e-5
+  if (field === 'percent')   return Math.abs(a - b) < 0.01;                    // R² in percent: the default, times 100
   if (field === 'I2')        return Math.abs(a - b) < 0.1;
   if (field === 'vhDelta')   return Math.abs(a - b) / Math.max(Math.abs(b), 1) < 0.05;
   if (field === 'vhLRT')     return Math.abs(a - b) / Math.max(Math.abs(b), 1) < 0.05;
-  if (field === 'betaDelta') return Math.abs(a - b) / Math.max(Math.abs(b), 1) < 0.20;
   if (field === 'hcCI')      return Math.abs(a - b) < 0.0015;
   if (field === 'puField')   return Math.abs(a - b) < 0.001;
   if (field === 'goshMu')   return Math.abs(a - b) < 1e-4;   // JS Float32Array; ~6e-8 × value ULP
@@ -294,8 +296,7 @@ for (const bm of CLUSTER_BENCHMARKS) {
   if (!r) continue;
   const label = `[${bm.rBlock}] ${bm.name}`;
   const ex = bm.expected;
-  chk(label, r.est,         ex.est,         'default');
-  chk(label, r.modelSE,     ex.modelSE,     'default');
+  chk(label, r.RE,          ex.RE,          'default');
   chk(label, r.tau2,        ex.tau2,        'tau2');
   chk(label, r.robustSE,    ex.robustSE,    'default');
   chk(label, r.robustCiLow, ex.robustCiLow, 'default');
@@ -309,6 +310,11 @@ for (const bm of RVE_BENCHMARKS) {
   if (!r) continue;
   const label = `[${bm.rBlock}] ${bm.name}`;
   const ex = bm.expected;
+  if (r.beta) for (const [i, coef] of ['intercept', 'slope'].entries()) {          // with a moderator
+    chk(`${label} ${coef}`, r.beta[i], ex[`${coef}Est`], 'default');
+    for (const f of ['Se', 'T', 'P']) chk(`${label} ${coef}${f}`, r[f.toLowerCase()][i], ex[`${coef}${f}`], 'default');
+    continue;
+  }
   chk(label, r.est,    ex.est,    'default');
   chk(label, r.se,     ex.se,     'default');
   chk(label, r.ciLow,  ex.ciLow,  'default');
@@ -326,10 +332,8 @@ for (const bm of RVE_MOM_BENCHMARKS) {
   if (!r) continue;
   const label = `[${bm.rBlock}] ${bm.name}`;
   const ex = bm.expected;
-  chk(label, r.est, ex.est, 'default');
-  chk(label, r.se,  ex.se,  'default');
-  chk(label, r.t,   ex.t,   'default');
-  chk(label, r.p,   ex.p,   'default');
+  for (const [f, name] of [['est', r.beta ? 'beta' : 'est'], ['se', 'se'], ['t', 't'], ['p', 'p']])
+    [].concat(r[name]).forEach((v, i) => chk(`${label} ${f}[${i}]`, v, [].concat(ex[f])[i], 'default'));
   const rOmega2 = Array.isArray(r.omega2?.[0]) ? r.omega2[0][0] : r.omega2;
   const rTau2   = Array.isArray(r.tau2?.[0])   ? r.tau2[0][0]   : r.tau2;
   chk(label, rOmega2, ex.omega2, 'tau2');
@@ -347,6 +351,9 @@ for (const bm of THREE_LEVEL_BENCHMARKS) {
   chk(label, r.se,           ex.se,           'default');
   chk(label, r.tau2_within,  ex.tau2_within,  'tau2');
   chk(label, r.tau2_between, ex.tau2_between, 'tau2');
+  chk(label, r.I2_within,    ex.I2_within,    'default');
+  chk(label, r.I2_between,   ex.I2_between,   'default');
+  chk(label, r.logLik,       ex.logLik,       'default');
 }
 
 // ---- LS_BENCHMARKS ----
@@ -368,6 +375,7 @@ for (const bm of LS_BENCHMARKS) {
   if (seGammaR && seGammaEx) seGammaR.forEach((v, i) => chk(`${label} se_gamma[${i}]`, v, seGammaEx[i], 'default'));
   if (r.tau2_mean !== undefined)
     chk(label, r.tau2_mean, ex.tau2_mean, 'tau2');
+  chk(label, r.LL, ex.LL, 'default');
 }
 
 // ---- CONTRAST_BENCHMARKS ----
@@ -442,7 +450,7 @@ for (const bm of BETA_BENCHMARKS) {
   if (!r) continue;
   const label = `[${bm.rBlock}] ${bm.name}`;
   chk(label, r.mu,    ex.mu,    'default');
-  chk(label, r.se_mu, ex.se_mu, 'betaDelta'); // Hessian curvature varies by parametrization; both valid
+  chk(label, r.se_mu, ex.se_mu, 'default');   // from an own maximisation in generate.R, not from metafor (F-33)
   chk(label, r.tau2,  ex.tau2,  'tau2');
   chk(label, r.a,     ex.a,     'vhDelta');
   chk(label, r.b,     ex.b,     'vhDelta');
@@ -490,7 +498,6 @@ for (const bm of PERM_BENCHMARKS) {
     const r = chkBlock(bm.rBlock);
     if (!r) continue;
     const label = `[${bm.rBlock}] ${bm.name}`;
-    const ex = bm.expected;
 
     // Run the JS implementation
     const V = vcalc(bm.data, { rho: bm.rho });
@@ -553,25 +560,12 @@ for (const bm of PERM_BENCHMARKS) {
 // Compares trimfill() pooled-estimate fields (b_tf, se_tf, tau2_tf, ci endpoints).
 // k0 is integer-exact; numeric fields use default tolerance (±0.005).
 {
-  const { compute: _compute, meta: _meta } = await import('../js/stats/analysis.js');
-  const { trimFill: _trimFill } = await import('../js/stats/trimfill.js');
-
   for (const bm of TRIMFILL_BENCHMARKS) {
     if (!bm.rBlock) continue;
     const r = chkBlock(bm.rBlock);
     if (!r) continue;
     const label = `[${bm.rBlock}] ${bm.name}`;
     const ex = bm.expected;
-
-    // Build yi/vi studies
-    const studies = bm.data.map(d => {
-      if (d.yi !== undefined && d.vi !== undefined) return { ...d };
-      const s = _compute(d, bm.type);
-      return { ...d, yi: s.yi, vi: s.vi };
-    });
-
-    const { filled } = _trimFill(studies, bm.tauMethod, bm.estimator);
-    const pooled = _meta([...studies, ...filled], bm.tauMethod);
 
     if (r.k0 !== undefined && ex.k0 !== undefined && r.k0 !== ex.k0) {
       console.log(`MISMATCH  ${label}  k0: R=${r.k0}  js=${ex.k0}`);
@@ -752,6 +746,82 @@ for (const bm of PERM_BENCHMARKS) {
     if (r.muMin !== undefined) chk(`${label} muMin`, r.muMin, Math.min(...Array.from(g.mu)), 'goshMu');
     if (r.muMax !== undefined) chk(`${label} muMax`, r.muMax, Math.max(...Array.from(g.mu)), 'goshMu');
   }
+}
+
+// ---- The app against every value of every block ----
+// The sections above need a line for each value, and an expected value in benchmarks.js, so a value could be left out without notice.
+// Values of the reference that the app is not compared with
+const NOT_COMPARED = [
+  [/^PERM-1 QM_perm_dist/, 'random orders: R and the app draw other ones'],
+  [/^INF-\S+ loo label/,  'the name of a study'],
+];
+// Values that are empty in the reference (null, "NA", or {} for NULL), so there is nothing to compare with. Any other empty value fails.
+const EMPTY = [
+  [/^INT-[12] QEdf$/,                     'metafor has no field QEdf in rma() results'],
+  [/^(INT-[12]|MV-([1-4]|UN-[12])) QMdf 1$/, 'a chi-square test has no second df'],
+];
+// Differences that are known, up to the size given: the reason is in docs/benchmark-data.md §"Every value of the reference"
+const KNOWN = [
+  [/^(MR-A|INT-2) (beta|se)$/,           0.0014,  "metafor stops looking for τ² at 1e-5; with threshold = 1e-14 it gives the app's values"],
+  [/^INT-2 QM$/,                         0.0003,  'the same'],
+  [/^PERM-1 QM_obs$/,                    0.0012,  'the same'],
+  [/^PERM-1 QM_perm_p$/,                 0.015,   'random orders: R and the app draw other ones'],
+  [/^CONTRAST-1 (z|p)$/,                 0.0002,  'coefficients and covariances are typed with 4 and 8 decimals in benchmarks.js'],
+  [/^47 (mu|se_mu|tau2)$/,               0.0007,  'metafor stops just above τ² = 0'],
+  [/^47 zval_mu$/,                       0.025,   'the same'],
+  [/^(HN-1|NEG-1) zval_mu$/,             0.0006,  "metafor's integration tolerance"],
+  [/^PWR-1 (se_mu|zval_mu)$/,            0.0041,  'the same'],
+  [/^HN-EDGE-HIGH delta$/,               1.0001,  'every δ fits as well: metafor gives its starting value 1, the app 0'],
+  [/^BETA-1 mu$/,                        0.0004,  "metafor's integration tolerance"],
+];
+{
+  const field = (block, path) => {
+    const name = path.at(-1);
+    if (/^tau2|^omega2$/.test(path.at(0)) || /^tau2/.test(name)) return 'tau2';
+    if (path[0] === 'yi' || path[0] === 'vi') return path[0];
+    if (path[0] === 'I2') return 'I2';
+    if (/^INT-/.test(block) && name === 'R2') return 'percent';
+    if (/^(delta|a|b)$/.test(path[0])) return 'vhDelta';
+    if (/^LRTp?$/.test(path[0])) return 'vhLRT';
+    if (/^HC-/.test(block) && /^ci_/.test(name)) return 'hcCI';
+    if (/^MV-/.test(block) && name === 'QM') return 'puField';
+    if (/^GOSH-/.test(block)) return 'goshMu';
+    return RELATIVE.has(block) && /^(beta|se)$/.test(path[0]) ? 'relCoef' : 'default';
+  };
+  const RELATIVE = new Set(META_REGRESSION_BENCHMARKS.filter(bm => bm.relCoef).map(bm => bm.rBlock));
+  const isObject = v => v !== null && typeof v === 'object';
+  const missing = v => v == null || v === 'NA' || (isObject(v) && !Array.isArray(v) && !Object.keys(v).length);        // NULL is {} in the file
+  const unused = new Set([...NOT_COMPARED, ...EMPTY, ...KNOWN]), empty = [];
+  let compared = 0;
+  const report = text => { console.log(`MISMATCH  ${text}`); failures++; };
+
+  function compare(block, path, r, got) {
+    if (missing(r)) {
+      const what = [block, ...path].join(' '), listed = EMPTY.find(([pattern]) => pattern.test(what));
+      if (!listed) return report(`${what}: ${JSON.stringify(r)} in the reference. Correct scripts/generate.R, or add it to EMPTY with the reason`);
+      empty.push(what);
+      return unused.delete(listed);
+    }
+    if (Array.isArray(r) !== Array.isArray(got) && [r, got].some(v => Array.isArray(v) && v.length === 1))              // one value: jsonlite writes it without []
+      return Array.isArray(r) ? compare(block, path, r[0], got) : compare(block, path, r, got[0]);
+    if (isObject(r)) return Object.keys(r).forEach(key => compare(block, [...path, key], r[key], isObject(got) ? got[key] : undefined));
+    const what = `${block} ${path.join(' ')}`, name = `${block} ${path.filter(p => !/^\d+$/.test(p)).join(' ')}`;
+    const skip = NOT_COMPARED.find(([pattern]) => pattern.test(name));
+    if (skip) return unused.delete(skip);
+    if (got === undefined) return report(`${what}: nothing is compared with it. Add it to scripts/benchmark_app.mjs, or to NOT_COMPARED with the reason`);
+    compared++;
+    if (typeof r === 'number' ? approxEqual(r, got, field(block, path)) : r === got) return;
+    const known = KNOWN.find(([pattern]) => pattern.test(name));
+    if (known && Math.abs(r - got) <= known[1]) return unused.delete(known);
+    report(`${what}: R=${r}  app=${got}  diff=${got - r}`);
+  }
+
+  const blocks = new Set(Object.keys(ref).filter(b => b !== '__meta'));
+  for (const { block, got } of appResults()) { if (chkBlock(block)) compare(block, [], ref[block], got); blocks.delete(block); }
+  for (const block of blocks) report(`${block}: no entry in benchmarks.js uses this block`);
+  for (const [pattern] of unused) report(`${pattern} is an exception that is not needed`);
+  console.log(`The app against the reference: ${compared} values compared`);
+  console.log(`  ${empty.length} empty values skipped: ${empty.join(', ')}`);
 }
 
 // ---- Summary ----

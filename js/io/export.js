@@ -9,9 +9,17 @@
 //   liveSVG(id) → string
 //     The plot now in the results, serialized, or "" if it is empty or hidden.
 //
+//   plotShown(id) → boolean
+//     Is there a plot with this id in the results?
+//
 //   collectPagedSVGs(svgId, drawFn, drawArgs, options) → string[]
 //     Render every page of a paginated plot into SVG strings.
 //     Replaces the three near-identical collectors that lived in report.js.
+//
+//   withLightColours(fn), hasLightColours()
+//     For Word and print: colours of the light app, also when it is dark.
+//     An HTML report saved from the dark app keeps its colours on screen, but each colour of a plot also has its light version, for
+//     printing: --print-fill, --print-stroke and --print-color, used by reportCSS() in report.js.
 //
 //   exportSVG(svgEl, filename)
 //     Clones the SVG, makes it self-contained, and downloads it as a .svg file.
@@ -44,6 +52,7 @@
 
 import { downloadBlob, downloadBlobObject } from "./io.js";
 import { encodeTIFF } from "./tiff.js";
+import { xmlSafe } from "../core/utils-html.js";
 
 // Regex that matches a single var(--token) reference (one level, no fallback).
 const VAR_RE = /var\(\s*(--[\w-]+)\s*\)/g;
@@ -60,9 +69,11 @@ const VAR_RE = /var\(\s*(--[\w-]+)\s*\)/g;
 //
 // The resolved colour is always valid in SVG presentation attributes and inline
 // styles, unlike the raw light-dark() token which SVG renderers do not evaluate.
-export function resolveCSSColor(cssExpr) {
+let onPaper = false;                    // inside withLightColours()
+function resolveCSSColor(cssExpr) {
   const el = document.createElement("span");
   el.style.cssText = "position:absolute;visibility:hidden;pointer-events:none";
+  if (onPaper) el.dataset.theme = "light";
   document.body.appendChild(el);
   el.style.color = cssExpr;
   const resolved = getComputedStyle(el).color;  // always rgb() / rgba()
@@ -70,9 +81,19 @@ export function resolveCSSColor(cssExpr) {
   return resolved || "";
 }
 
+// withLightColours(fn) → what fn returns
+// The plots that fn serializes get the colours of the light app: a Word file and a print are white, also when the app is dark.
+// Only what fn does before its first await.
+export function withLightColours(fn) {
+  const before = onPaper;
+  onPaper = true;
+  try { return fn(); } finally { onPaper = before; }
+}
+export const hasLightColours = () => onPaper || document.documentElement.dataset.theme === "light";
+
 // Derive the current page background colour from the app's active theme so
 // SVG exports match what the user sees (light or dark).
-export function currentBgColour() {
+function currentBgColour() {
   return resolveCSSColor("var(--bg-base)") || "#121212";
 }
 
@@ -89,19 +110,18 @@ export function currentBgColour() {
 //
 // Must be called on the *clone* (not the live SVG) so the live DOM is not
 // mutated.
-export function resolveThemeVars(svgEl) {
-  const cache = new Map();
-
-  function resolveToken(prop) {
-    if (cache.has(prop)) return cache.get(prop);
-    const val = resolveCSSColor(`var(${prop})`);
-    cache.set(prop, val);
-    return val;
+// alsoForPrint: also write the colours of the light app, see withLightColours()
+function resolveThemeVars(svgEl, alsoForPrint = false) {
+  function resolver() {
+    const cache = new Map();
+    const resolveToken = prop => {
+      if (!cache.has(prop)) cache.set(prop, resolveCSSColor(`var(${prop})`));
+      return cache.get(prop);
+    };
+    return val => val.replace(VAR_RE, (orig, prop) => resolveToken(prop) || orig);
   }
-
-  function resolveVal(val) {
-    return val.replace(VAR_RE, (orig, prop) => resolveToken(prop) || orig);
-  }
+  const resolveVal = resolver(), lightVal = resolver();
+  const setPrint = (el, prop, val) => { if (alsoForPrint) el.style.setProperty(`--print-${prop}`, withLightColours(() => lightVal(val))); };
 
   svgEl.querySelectorAll("*").forEach(el => {
     // Presentation attributes (set by D3 via .attr())
@@ -109,6 +129,7 @@ export function resolveThemeVars(svgEl) {
       const val = el.getAttribute(attr);
       if (val && val.includes("var(")) {
         el.setAttribute(attr, resolveVal(val));
+        setPrint(el, attr, val);
       }
     });
 
@@ -118,6 +139,7 @@ export function resolveThemeVars(svgEl) {
         const val = el.style.getPropertyValue(prop);
         if (val && val.includes("var(")) {
           el.style.setProperty(prop, resolveVal(val));
+          setPrint(el, prop, val);
         }
       });
     }
@@ -128,7 +150,7 @@ export function resolveThemeVars(svgEl) {
 // Returns true when the SVG's first child is a <rect> covering the full
 // viewport — i.e. a background rect injected by drawForest() for journal
 // presets.  Used to avoid stacking a redundant dark rect behind it.
-export function hasEmbeddedBackground(svgEl) {
+function hasEmbeddedBackground(svgEl) {
   const first = svgEl.firstElementChild;
   if (!first || first.tagName.toLowerCase() !== "rect") return false;
   const w = first.getAttribute("width");
@@ -174,25 +196,26 @@ export function serializeSVG(svgEl) {
   const h = clone.getAttribute("height") || String(svgEl.getBoundingClientRect().height);
   clone.setAttribute("width",  w);
   clone.setAttribute("height", h);
-  resolveThemeVars(clone);
+  const alsoForPrint = !hasLightColours();
+  resolveThemeVars(clone, alsoForPrint);
   if (!hasEmbeddedBackground(clone)) {
     const bg = document.createElementNS("http://www.w3.org/2000/svg", "rect");
     bg.setAttribute("width",  "100%");
     bg.setAttribute("height", "100%");
     bg.setAttribute("fill", currentBgColour());
+    if (alsoForPrint) bg.style.setProperty("--print-fill", withLightColours(currentBgColour));
     clone.insertBefore(bg, clone.firstChild);
   }
-  return new XMLSerializer().serializeToString(clone);
+  return xmlSafe(new XMLSerializer().serializeToString(clone));
 }
 
 // The plot with this id for a report, or "" if there is none. A plot that no longer applies (L'Abbé after
 // a change of effect type, say) is hidden but keeps its drawing, so hidden plots must be left out.
 // A section that is only collapsed counts as shown.
-export function liveSVG(id) {
+export const liveSVG = id => plotShown(id) ? serializeSVG(document.getElementById(id)) : "";
+export function plotShown(id) {
   const el = document.getElementById(id);
-  if (!el || el.childElementCount === 0) return "";
-  const hidden = [".plot-block", ".results-section"].some(s => el.closest(s)?.style.display === "none");
-  return hidden ? "" : serializeSVG(el);
+  return Boolean(el?.childElementCount) && ![".plot-block", ".results-section"].some(s => el.closest(s)?.style.display === "none");
 }
 
 // Render every page of a paginated plot into SVG strings.
@@ -232,7 +255,7 @@ export function collectPagedSVGs(svgId, drawFn, drawArgs, options) {
 export function exportSVG(svgEl, filename = "plot.svg") {
   if (!svgEl) return;
 
-  const svgStr = new XMLSerializer().serializeToString(prepareSVGClone(svgEl));
+  const svgStr = xmlSafe(new XMLSerializer().serializeToString(prepareSVGClone(svgEl)));
   downloadBlob(svgStr, filename, "image/svg+xml;charset=utf-8");
 }
 
@@ -245,7 +268,7 @@ function rasteriseSVG(svgEl, scale) {
   const h = +svgEl.getAttribute("height") || svgEl.getBoundingClientRect().height;
 
   const clone  = prepareSVGClone(svgEl);
-  const svgStr = new XMLSerializer().serializeToString(clone);
+  const svgStr = xmlSafe(new XMLSerializer().serializeToString(clone));
 
   // UTF-8 encoding handles non-ASCII characters in study labels.
   const svgDataURL = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgStr);

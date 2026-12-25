@@ -97,7 +97,7 @@
 //
 // Persistence layer
 // -----------------
-//   localStorage["meta-draft"]     autosave.js  — survives tab/browser close
+//   localStorage["meta-analysis-draft"]  autosave.js  — survives tab/browser close
 //   localStorage["theme"]          ui.js        — light/dark preference
 //   localStorage["fosma-plot-theme"] ui.js       — plot theme preset (default/cochrane/jama/bw)
 //   <input type="file"> (hidden) csv.js       — CSV import
@@ -111,15 +111,15 @@
 //   ui.js calls init() on DOMContentLoaded, which populates dropdowns,
 //   restores any autosave draft, and attaches all event listeners.
 // =============================================================================
-import { eggerTest, beggTest, fatPetTest, petPeeseTest, failSafeN, tesTest, waapWls, clES, pCurve, pUniform, baujat, blupMeta, meta, metaMH, metaPeto, robustMeta, influenceDiagnostics, subgroupAnalysis, metaRegression, testContrast, cumulativeMeta, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, bayesMeta, rvePooled, meta3level, harbordTest, petersTest, deeksTest, rueckerTest, lsModel, henmiCopas, isValidStudy } from "../stats/analysis.js";
-import { normalQuantile, normalCDF, chiSquareCDF, chiSquareQuantile, tCritical } from "../core/utils.js";
-import { fmt, fmtP_APA as fmtPval } from "../core/format.js";
+import { clES, testContrast, cumulativeMeta, SELECTION_PRESETS } from "../stats/analysis.js";
+import { normalQuantile, chiSquareQuantile, tCritical } from "../core/utils.js";
+import { fmt, fmtBy, fmtCount, fmtEst, fmtInterval, fmtLevel, fmtP_APA as fmtPval, fmtPct, fmtSE, fmtVar } from "../core/format.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { effectProfiles, getProfile } from "../core/profiles.js";
-import { trimFill } from "../stats/trimfill.js";
 import { drawForest, drawFunnel, drawBubble, drawPartialResidualBubble, drawInfluencePlot, drawCumulativeForest, drawCumulativeFunnel, drawOrchardPlot, drawCaterpillarPlot, drawBlupPlot, drawBaujatPlot, drawLabbe, drawRoBTrafficLight, drawRoBSummary, drawGoshPlot, drawProfileLikTau2, drawBayesTauPosterior, drawBayesMuPosterior, drawQQPlot, drawRadialPlot, drawPCurve, drawPUniform, setTooltipElement } from "../plots/plots.js";
 import { goshCompute, GOSH_MAX_K } from "../stats/gosh.js";
-import { permTestSync, permPval } from "../stats/perm.js";
+import { permTestSync } from "../stats/perm.js";
+import { parseNumber, readNumber, showFieldProblem, parseSelectionLists } from "./ui-settings.js";
 import { permutationDesign } from "../stats/regression.js";
 import { makeNavRenderer } from "./ui-nav.js";
 import {
@@ -129,8 +129,7 @@ import {
   renderMVModTags, rebuildMVTableHeaders, addMVRow,
   buildMVReportHTML, mvForestSVGs, mvDownloadHTML, mvOpenPrintPreview, clearMV, updateMVValidationWarnings,
 } from "./ui-mv.js";
-import { exportSVG, exportPNG, exportTIFF } from "../io/export.js";
-import { PLOT_THEMES } from "../plots/plotThemes.js";
+import { exportSVG, exportPNG, exportTIFF, withLightColours } from "../io/export.js";
 import { HELP_LABELS } from "./help-labels.js";
 // report.js (81 KB) and docx.js (51 KB) are loaded on first export click.
 // guide.js (166 KB) and help.js (76 KB) are loaded on first use so they don't
@@ -149,26 +148,28 @@ function getHelp()       { return (_helpMod       ??= import(`./help.js${_cb}`  
 function getGuide()      { return (_guideMod      ??= import(`./guide.js${_cb}`     ).catch(e => { _guideMod      = null; throw e; })); }
 function getOnboarding() { return (_onboardingMod ??= import(`./onboarding.js${_cb}`).catch(e => { _onboardingMod = null; throw e; })); }
 import { serializeSession, parseSession, missingInputCols } from "../io/session.js";
-import { saveDraft, loadDraft, clearDraft } from "../io/autosave.js";
-import { MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, convergenceBadge, inverseVarianceNote, pubBiasIvNote,
-         regressionProblem, regressionBubbleNote, glmmForestNote, cumulativeNote, orchardNote, arrowNote } from "../io/sections.js";
+import { saveDraft, loadDraft, clearDraft, isOtherDraft, draftStillStored, storedItem, storeItem, DRAFT_KEY } from "../io/autosave.js";
+import { qPvalue, rveDirection, MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, noSpreadNote, rveNote, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, orwinNotCalculated, trimFillProblem, pubBiasIvNote,
+         regressionProblem, regressionBubbleNote, glmmForestNote, cumulativeNote, orchardNote, arrowNote, h2, seName } from "../io/sections.js";
 import { downloadBlob, readTextFile, serializeCSV } from "../io/io.js";
-import { Z_95 } from "../core/constants.js";
-import { regStars, regFmtP, buildRegCoeffRows, buildRegFittedRows,
-         renderLocationScalePanel, renderRegressionPanel,
-         TAU_METHOD_LABELS, renderSensitivityPanel, renderStudyTable,
+import { renderLocationScalePanel, renderRegressionPanel,
+         renderSensitivityPanel, renderStudyTable,
          renderPCurvePanel, renderPUniformPanel, renderSelectionModelPanel,
-         buildInfluenceHTML, bayesInterpretation, buildBayesSummaryHTML,
+         buildInfluenceHTML, buildBayesSummaryHTML,
          buildSensitivityHTML, buildSubgroupHTML, renderGoshInfo,
-         formatContrastResult, renderPermResults, buildTag, renderConvergenceBadge, buildGLMMPooledHTML }
+         formatContrastResult, renderPermResults, buildTag, renderConvergenceBadge, buildGLMMPooledHTML, hBtn }
   from "./ui-render.js";
-import { validateRow, gatherSessionState, readRveRho } from "./ui-state.js";
-import { initTable, moderators, doAddModerator, removeModerator, clearModerators,
+import { validateRow, gatherSessionState, readRveRho, isEmptyRow, tableType } from "./ui-state.js";
+import { NOTHING_TO_RUN } from "./ui-warnings.js";
+import { announce, byKeyboard, focusFirst, focusSpot, passFocus, rescueFocus, scrollBehavior, watchContent, watchInputTable, watchMessage } from "./ui-a11y.js";
+import { whileBusy } from "./ui-busy.js";
+import { watchScrollBoxes } from "./ui-scroll.js";
+import { initTable, moderators, doAddModerator, clearModerators,
          interactions, doAddInteraction, removeInteraction, clearInteractions,
-         updateTableHeaders, addRow, commitPendingDelete, removeRow, clearRow,
-         updateValidationWarnings, collectStudies, ensureModColumn, removeModColumn, modColumns,
+         updateTableHeaders, addRow, commitPendingDelete,
+         updateValidationWarnings, revalidateTable, collectStudies, ensureModColumn, removeModColumn, modColumns,
          refreshPreviewUI, previewCSV, commitImport, cancelImport, getPendingImport,
-         reparseWithDelimiter, updatePendingDecimal }
+         reparseWithDelimiter, updatePendingDecimal, changeTableType, setKept, offerUndo, dropUndoOffer, msgModeratorRemoved }
   from "./ui-table.js";
 import { runAnalysisHeadless, selectionLabel } from "../tests/analysis-headless.js";
 
@@ -192,37 +193,89 @@ function _buildSession() {
 }
 
 // Return true if the session has any data worth preserving.
-// Prevents an effect-type change (which clears the standard table) from
-// overwriting a valid draft with an empty one.
 function _autosaveHasData(session) {
-  if (session.studies.length > 0) return true;
-  if (session.mv) return session.mv.rows.some(r => r.study_id || r.outcome_id || r.yi || r.vi);
-  return false;
+  if (session.studies?.length > 0) return true;
+  return !!session.mv?.rows?.some(r => [r.study_id, r.outcome_id, r.yi, r.vi, ...Object.values(r.mods ?? {})].some(Boolean));
 }
+
+// Only what a page has changed is saved: an idle tab never overwrites the work of another. So the work of a session,
+// written as JSON, is compared with:
+let _stored  = null;    // what storage last got from this page, or what the page started with
+let _filed   = null;    // what was last saved to a session file
+let _wrote   = false;   // whether this page has written the draft
+let _started = false;   // not before init() has put the saved work back: until then there is nothing to save
 
 function scheduleSave() {
   clearTimeout(_saveTimer);
-  _saveTimer = setTimeout(() => {
-    const session = _buildSession();
-    if (_autosaveHasData(session)) saveDraft(session);
-  }, 1200);
+  _saveTimer = setTimeout(flushSave, 1200);
 }
+
+// Why the work is not saved automatically, said once
+const UNSAVED_TEXT = {
+  failed: "This browser does not let the page save, so your work is not saved automatically. To keep it, use Save Session.",
+  other:  "Another tab of this app has saved other work. So as not to overwrite it, this tab is not saved automatically.",
+};
+let _toldUnsaved = "";
+function _tellUnsaved(why) {
+  if (_toldUnsaved === why) return;
+  _toldUnsaved = why;
+  document.getElementById("saveNoticeText").textContent = UNSAVED_TEXT[why];
+  document.getElementById("saveTakeOver").hidden = why !== "other";
+  document.getElementById("saveNotice").hidden = false;
+}
+
+// Saves now, if there is something new to save
+function flushSave({ takeOver = false } = {}) {
+  clearTimeout(_saveTimer);
+  _saveTimer = null;
+  if (!_started) return;
+  const session = _buildSession(), work = JSON.stringify(session);
+  // Nothing new, and either storage still holds this page's draft, or it is not this page's work, or there is nothing to lose
+  if (work === _stored && !takeOver && (!_wrote || draftStillStored(session) || !_autosaveHasData(session))) return;
+  const result = saveDraft(session, { takeOver });
+  if (result !== "saved") { _tellUnsaved(result); return; }
+  _stored = work;
+  _wrote = true;
+  _toldUnsaved = "";
+  document.getElementById("saveNotice").hidden = true;
+}
+
+// Would closing the page lose work?
+function _workAtRisk() {
+  const session = _buildSession(), work = JSON.stringify(session);
+  if (!_started || !_autosaveHasData(session) || work === _filed) return false;
+  return work !== _stored || (_wrote && !draftStillStored(session));
+}
+
+// Closed with the focus in it: the focus goes to where the work can be saved to a file
+function _afterSaveNotice(action) {
+  const had = document.getElementById("saveNotice").contains(document.activeElement);
+  action();
+  if (had && document.getElementById("saveNotice").hidden) focusFirst([document.getElementById("saveSession"), document.querySelector("#viewToggleGroup .active")]);
+}
+document.getElementById("saveTakeOver").addEventListener("click", () => _afterSaveNotice(() => flushSave({ takeOver: true })));
+document.getElementById("saveNoticeDismiss").addEventListener("click", () => _afterSaveNotice(() => { document.getElementById("saveNotice").hidden = true; }));
+
+// Another tab has saved: say so at once if this tab has work of its own that is no longer the saved one
+window.addEventListener("storage", e => {
+  if (e.key !== DRAFT_KEY || !_started) return;
+  const session = _buildSession();
+  if ((_wrote || JSON.stringify(session) !== _stored) && _autosaveHasData(session) && isOtherDraft(e.newValue, session)) _tellUnsaved("other");
+});
 
 // ---------------- DEBOUNCED ANALYSIS ----------------
 
 let _analysisRunning = false;
 
-// Flush any pending debounced save immediately.
-// Called on beforeunload and visibilitychange so changes made in the last
-// 1.2 s before tab close/backgrounding are not lost.
-function flushSave() {
-  clearTimeout(_saveTimer);
-  _saveTimer = null;
-  const session = _buildSession();
-  if (_autosaveHasData(session)) saveDraft(session);
-}
-
-window.addEventListener("beforeunload", flushSave);
+// Changes made in the last 1.2 s before the page is closed or hidden are not lost. If the work cannot be saved, the
+// browser asks before the page is left.
+window.addEventListener("beforeunload", e => {
+  flushSave();
+  if (_workAtRisk()) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+});
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") flushSave();
 });
@@ -245,7 +298,6 @@ _helpClose.addEventListener("click", () => {
 
 // Focus trap: Tab/Shift+Tab cycles within the popover while it is open.
 _helpPopover.addEventListener("keydown", e => {
-  if (e.key === "Escape") { hideHelp(); return; }
   if (e.key !== "Tab") return;
   // Collect currently visible focusable elements in DOM order.
   const focusable = [_helpClose, _helpGuideLink].filter(
@@ -286,10 +338,13 @@ async function showHelp(anchorEl, key) {
       e.preventDefault();
       hideHelp();
       showView("guide");
-      // After guide renders, scroll to the target topic
+      // After guide renders, scroll to the target topic, and go on from there
       requestAnimationFrame(() => {
         const el = document.getElementById(guideId);
-        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+        if (!el) return;
+        el.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+        el.tabIndex = -1;
+        el.focus({ preventScroll: true });
       });
     };
   } else {
@@ -314,9 +369,10 @@ async function showHelp(anchorEl, key) {
     left = window.innerWidth - popW - margin;
   if (left < margin) left = margin;
 
-  // If it would overflow the bottom, flip above the anchor.
+  // If it would overflow the bottom, flip above the anchor; if it fits neither way, keep its top and close button in sight.
   if (top + popH > window.innerHeight - margin)
     top = rect.top - popH - margin;
+  if (top < margin) top = Math.max(margin, window.innerHeight - popH - margin);
 
   // position: fixed — coordinates are already viewport-relative, no scroll offset needed.
   _helpPopover.style.top  = `${top}px`;
@@ -325,8 +381,12 @@ async function showHelp(anchorEl, key) {
 
 function hideHelp() {
   _helpPopover.style.display = "none";
-  _helpOpener?.focus();
+  const opener = _helpOpener;
   _helpOpener = null;
+  if (!opener) return;
+  // The button may have been written again since (results), or be in a panel that has closed
+  const again = opener.dataset.help && document.querySelector(`.help-btn[data-help="${opener.dataset.help}"]`);
+  focusFirst([opener, again, document.querySelector("#viewToggleGroup .active")], { preventScroll: true });
 }
 
 // Close on any click outside the popover, but not when clicking a help button
@@ -378,18 +438,13 @@ function _helpAriaLabel(key) {
   return HELP_LABELS[key] ?? HELP_LABELS[base] ?? key;
 }
 
-// Convenience: inline help button for injected HTML strings.
-function hBtn(key) {
-  const label = _helpAriaLabel(key);
-  return `<button class="help-btn" data-help="${key}" aria-label="Help: ${label}" title="Help">?</button>`;
-}
-
 // One-time pass: assign aria-labels to all static .help-btn elements in the DOM.
 document.querySelectorAll(".help-btn").forEach(btn => {
   if (btn.hasAttribute("aria-label")) return;
   const key  = btn.dataset.help ?? btn.dataset.helpPrefix?.replace(/\.$/, "") ?? "";
   const label = _helpAriaLabel(key);
   btn.setAttribute("aria-label", label === key ? "Help" : `Help: ${label}`);
+  if (btn.title === "Help") btn.setAttribute("aria-description", "");   // else "Help" is read after the name
 });
 
 // ---------------- FADE SHOW/HIDE UTILITY ----------------
@@ -437,7 +492,7 @@ function _checkAdvancedBadge() {
     selDiffers("selMode") || selDiffers("selPreset") || selDiffers("selSides") || selDiffers("selWeightFn") || selDiffers("selDirection") ||
     valDiffers("bayesMu0") || valDiffers("bayesSigmaMu") || valDiffers("bayesSigmaTau") ||
     valDiffers("selCuts") || valDiffers("selWeights") || valDiffers("rveRho") || selDiffers("rveWeighting") || selDiffers("threeLevelMethod") ||
-    valDiffers("fsnTrivial") || selDiffers("fsnDirection");
+    valDiffers("fsnTrivial");
 
   const badge = document.getElementById("advancedBadge");
   if (badge) badge.style.display = custom ? "" : "none";
@@ -449,9 +504,6 @@ function _checkAdvancedBadge() {
 // in place by doAddModerator / removeModerator / clearModerators.
 let scaleModerators = []; // { name: string, type: "continuous"|"categorical", transform: string }
 
-
-// doAddModerator / clearModerators / removeModerator / makeModTh / makeModTd
-// all live in ui-table.js (imported above).
 
 function _readModSpec(selectId) {
   const val = document.getElementById(selectId).value;
@@ -529,7 +581,7 @@ function renderScaleModTags() {
   if (!container) return;
   container.innerHTML = "";
   scaleModerators.forEach(({ name }) => {
-    const span = buildTag(name, () => removeScaleModerator(name), "Remove scale moderator");
+    const span = buildTag(name, () => undoable(msgModeratorRemoved(name), () => removeScaleModerator(name)), "Remove scale moderator");
     container.appendChild(span);
   });
 }
@@ -545,6 +597,7 @@ function removeScaleModerator(name) {
   scaleModerators = scaleModerators.filter(m => m.name !== name);
   removeModColumn(name);
   renderScaleModTags();
+  revalidateTable();
   markStale();
 }
 
@@ -579,11 +632,13 @@ function renderRoBDomainTags() {
     const btn = document.createElement("button");
     btn.textContent = "×";
     btn.setAttribute("aria-label", `Remove ${name}`);
-    btn.addEventListener("click", () => removeRoBDomain(name));
+    btn.addEventListener("click", () => undoable(`Risk-of-bias domain “${name}” removed`, () => removeRoBDomain(name)));
     tag.appendChild(btn);
     container.appendChild(tag);
   });
 }
+
+const ROB_RATINGS = ["", "Low", "Some concerns", "High", "NI"];   // "": not rated
 
 function renderRoBDataGrid() {
   const container = document.getElementById("robDataGrid");
@@ -615,10 +670,12 @@ function renderRoBDataGrid() {
   const hrow = table.createTHead().insertRow();
   const th0 = document.createElement("th");
   th0.textContent = "Study";
+  th0.scope = "col";
   hrow.appendChild(th0);
   robPlotState.domains.forEach(domain => {
     const th = document.createElement("th");
     th.textContent = domain;
+    th.scope = "col";
     hrow.appendChild(th);
   });
 
@@ -627,13 +684,18 @@ function renderRoBDataGrid() {
   labels.forEach(label => {
     const row = tbody.insertRow();
     const td0 = row.insertCell();
-    td0.textContent = label;
+    const name = document.createElement("span");
+    name.className = "study-name";
+    name.textContent = label;
+    td0.appendChild(name);
     td0.className = "rob-study-label";
+    td0.setAttribute("role", "rowheader");
 
     robPlotState.domains.forEach(domain => {
       const td = row.insertCell();
       const sel = document.createElement("select");
-      ["", "Low", "Some concerns", "High", "NI"].forEach(opt => {
+      sel.setAttribute("aria-label", `${domain}, ${label}`);
+      ROB_RATINGS.forEach(opt => {
         const o = document.createElement("option");
         o.value = opt;
         o.textContent = opt || "—";
@@ -644,7 +706,7 @@ function renderRoBDataGrid() {
       _applyRoBClass(sel, current);
 
       sel.addEventListener("change", () => {
-        if (!robPlotState.data[label]) robPlotState.data[label] = {};
+        if (!robPlotState.data[label]) robPlotState.data[label] = Object.create(null);
         robPlotState.data[label][domain] = sel.value;
         _applyRoBClass(sel, sel.value);
         markStale();
@@ -702,14 +764,14 @@ function _applyTheme(theme) {
 
 // On load: honour localStorage, fall back to OS preference.
 _applyTheme(
-  localStorage.getItem("theme") ??
+  storedItem("theme") ??
   (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")
 );
 
 _themeToggle.addEventListener("click", () => {
   const current = document.documentElement.dataset.theme;
   const next = THEMES[(THEMES.indexOf(current) + 1) % THEMES.length];
-  localStorage.setItem("theme", next);
+  storeItem("theme", next);
   _applyTheme(next);
   // "App default" plots embed var(--xxx) colour references that are resolved at
   // paint time.  Re-rendering after the page theme changes ensures computed fills
@@ -742,6 +804,7 @@ function showView(name) {
   _toggleResults.classList.toggle("active", name === "results");
   _toggleGuide.classList.toggle("active",   name === "guide");
   _toggleAbout.classList.toggle("active",   name === "about");
+  [_toggleInput, _toggleResults, _toggleGuide, _toggleAbout].forEach(b => b.setAttribute("aria-pressed", String(b.classList.contains("active"))));
   document.getElementById("appLayout").scrollTo(0, 0);
   if (name === "guide") getGuide().then(({ renderGuide }) => renderGuide(document.getElementById("guidePanel")));
   // Hide jump pill when leaving results view (safe: getElementById avoids TDZ on module init)
@@ -762,16 +825,33 @@ showView("input");
 // ── Settings-strip popovers ───────────────────────────────────────────────────
 
 function _closeAllPopovers() {
+  const open = [...document.querySelectorAll(".settings-popover")].find(p => !p.hidden);
+  const had = open?.contains(document.activeElement);
   document.querySelectorAll(".settings-popover").forEach(p => { p.hidden = true; });
   document.querySelectorAll("[data-popover]").forEach(b => b.setAttribute("aria-expanded", "false"));
+  if (had) focusFirst([document.querySelector(`[data-popover="${open.id}"]`)]);   // not left on the page as a whole
 }
 
+// Below its button and inside the window, never reaching out of it, so that all of it can be scrolled to. With too
+// little room below (a low window), the button is first scrolled to the top; if that does not help, the panel moves up
 function _positionPopover(btn, panel) {
+  const edge = 8;
+  panel.style.maxHeight = "";
+  panel.style.left = edge + "px";                    // it wraps to the room at its right: measured with all of it
+  const panelW = panel.offsetWidth || 340, panelH = panel.offsetHeight;
+  const room = () => window.innerHeight - edge - btn.getBoundingClientRect().bottom - 4;
+  if (room() < Math.min(panelH, 160)) btn.scrollIntoView?.({ block: "start" });
   const r = btn.getBoundingClientRect();
-  const panelW = panel.offsetWidth || 340;
   let left = r.left;
-  if (left + panelW > window.innerWidth - 8) left = Math.max(8, window.innerWidth - panelW - 8);
-  panel.style.top  = (r.bottom + 4) + "px";
+  if (left + panelW > window.innerWidth - edge) left = Math.max(edge, window.innerWidth - panelW - edge);
+  let top = r.bottom + 4;
+  if (room() < Math.min(panelH, 160)) top = Math.max(edge, window.innerHeight - edge - panelH);
+  if (top + panelH > window.innerHeight - edge) {
+    const s = window.getComputedStyle(panel);       // max-height does not count the padding and the border
+    const frame = s.boxSizing === "border-box" ? 0 : ["paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"].reduce((sum, p) => sum + (parseFloat(s[p]) || 0), 0);
+    panel.style.maxHeight = (window.innerHeight - edge - top - frame) + "px";
+  }
+  panel.style.top  = top + "px";
   panel.style.left = left + "px";
 }
 
@@ -786,16 +866,23 @@ function initSettingsPopovers() {
         panel.hidden = false;
         btn.setAttribute("aria-expanded", "true");
         _positionPopover(btn, panel);
+        // The panel is not next to its button in the page: by keyboard, go straight to its first field
+        if (byKeyboard()) focusFirst([...panel.querySelectorAll("input, select"), ...panel.querySelectorAll("button")]);
       }
     });
   });
 
-  document.addEventListener("pointerdown", e => {
-    if (!e.target.closest("[data-popover], .settings-popover, #helpPopover")) _closeAllPopovers();
-  }, { capture: true });
+  window.addEventListener("resize", () => {
+    const panel = document.querySelector(".settings-popover:not([hidden])");
+    if (panel) _positionPopover(document.querySelector(`[data-popover="${panel.id}"]`), panel);
+  });
 
-  document.addEventListener("keydown", e => {
-    if (e.key === "Escape" && _helpPopover.style.display === "none") _closeAllPopovers();
+  const INSIDE = "[data-popover], .settings-popover, #helpPopover, #undoToast";
+  document.addEventListener("pointerdown", e => {
+    if (!e.target.closest(INSIDE)) _closeAllPopovers();
+  }, { capture: true });
+  document.addEventListener("focusin", e => {       // left with Tab: it must not stay open over what has the focus
+    if (!e.target.closest(INSIDE)) _closeAllPopovers();
   });
 }
 
@@ -805,45 +892,82 @@ function _applyModeToggle() {
   const isMV = mvState.active;
   document.getElementById("modeStandard").classList.toggle("active", !isMV);
   document.getElementById("modeMultivariate").classList.toggle("active", isMV);
+  document.getElementById("modeStandard").setAttribute("aria-pressed", String(!isMV));
+  document.getElementById("modeMultivariate").setAttribute("aria-pressed", String(isMV));
   document.getElementById("standardSettings").style.display  = isMV ? "none" : "";
+  document.getElementById("settingsNote").style.display      = isMV ? "none" : "";
   document.getElementById("mvStripControls").style.display   = isMV ? ""     : "none";
   document.getElementById("inputTableWrap").style.display    = isMV ? "none" : "";
   document.getElementById("addStudy").style.display          = isMV ? "none" : "";
   document.getElementById("mvTableWrap").style.display       = isMV ? ""     : "none";
   document.getElementById("mvAddRow").style.display          = isMV ? ""     : "none";
+  _nameImportButton();
   _closeAllPopovers();
 }
 
+// Does the file in the preview go into the Multivariate table? Any other file goes into the Standard table, which is then shown
+const _importsToMV = () => mvState.active && !!getPendingImport()?.mvHeaders;
+// Called when the mode or the preview changes
+function _nameImportButton() {
+  document.getElementById("previewImport").textContent = _importsToMV() ? "Import to MV Table" : "Import to Standard Table";
+  document.getElementById("previewMvHint").style.display = getPendingImport()?.mvHeaders && !mvState.active ? "" : "none";   // it says: change the mode first
+}
+
+function _switchMode(toMV) {
+  if (mvState.active === toMV) return;
+  mvState.active = toMV;
+  _applyModeToggle();
+  _hideCsvWarning();                                          // about what was loaded into the other table
+  if (toMV) updateMVValidationWarnings(); else revalidateTable();
+  markStale();
+}
+
+const NO_RESULTS_YET = "Run the analysis to see results.";
+const _hideCsvWarning = () => { document.getElementById("csvWarning").style.display = "none"; };
+
+// Is nothing typed into the table of the current mode?
+function _tableIsEmpty() {
+  return [...document.querySelectorAll(mvState.active ? "#mvTableBody tr" : "#inputTable tr")]
+    .filter(row => row.querySelector("input") && !row.classList.contains("row-pending-delete"))
+    .every(isEmptyRow);
+}
+
 // ---------------- INITIALIZE ----------------
-document.getElementById("modeStandard").addEventListener("click",     () => { mvState.active = false; _applyModeToggle(); markStale(); });
-document.getElementById("modeMultivariate").addEventListener("click", () => { mvState.active = true;  _applyModeToggle(); markStale(); });
+document.getElementById("modeStandard").addEventListener("click",     () => _switchMode(false));
+document.getElementById("modeMultivariate").addEventListener("click", () => _switchMode(true));
 document.getElementById("addStudy").addEventListener("click", () => { addRow(); renderRoBDataGrid(); markStale(); });
-document.getElementById("run").addEventListener("click", async () => { if (await runAnalysis()) showView("results"); });
+// Runs and shows the results. What had the focus on the input page (Run, a cell) is off screen then
+async function runAndShow() {
+  const had = document.activeElement;
+  const ok = await runAnalysis();
+  if (ok) showView("results");
+  if (ok && document.getElementById("inputSection").contains(had)) focusFirst([document.querySelector("#outputSection .section-title")]);
+  else rescueFocus(had, () => [document.getElementById("run"), document.getElementById("toggleInput")]);
+}
+document.getElementById("run").addEventListener("click", runAndShow);
 document.getElementById("import").addEventListener("click", () => document.getElementById("csvFile").click());
 document.getElementById("csvFile").addEventListener("change", async e => {
-  if (!e.target.files[0]) return;
+  const file = e.target.files[0];
+  if (!file) return;
+  e.target.value = "";                          // so that the same file can be chosen again, once it is corrected
   try {
-    await previewCSV(e.target.files[0]);
+    await previewCSV(file);
   } catch (err) {
     const warn = document.getElementById("csvWarning");
     warn.textContent = `Could not read file: ${err?.message ?? err}`;
     warn.style.display = "block";
-    return;
-  }
-  if (mvState.active) {
-    const pending = getPendingImport();
-    document.getElementById("previewImport").textContent =
-      pending?.mvHeaders ? "Import to MV Table" : "Import";
   }
 });
 document.getElementById("previewImport").addEventListener("click", () => {
-  document.getElementById("previewImport").textContent = "Import";
   const pending = getPendingImport();
-  if (pending?.mvHeaders && mvState.active) {
+  commitPendingDelete();
+  const before = _snapshot();
+  if (_importsToMV()) {
     commitImportMV(pending.parsed, pending.mvHeaders);
     cancelImport();
     clearResults();
     scheduleSave();
+    _offerRestore("Table replaced by the file", before);
     return;
   }
   const missingCols = commitImport();
@@ -851,26 +975,53 @@ document.getElementById("previewImport").addEventListener("click", () => {
   renderRoBDataGrid();
   clearResults();
   scheduleSave();
-  const importedType = document.getElementById("effectType").value;
-  syncMHOptions(importedType);
-  const { studies, excluded, softWarnings } = collectStudies(importedType);
-  updateValidationWarnings(studies, excluded, softWarnings);
+  syncMHOptions(document.getElementById("effectType").value);
+  revalidateTable();
   if (missingCols.length > 0) {
     const warningDiv = document.getElementById("csvWarning");
     warningDiv.textContent = `Warning: CSV is missing required columns: ${missingCols.join(", ")}`;
     warningDiv.style.display = "block";
   }
-});
-document.getElementById("previewCancel").addEventListener("click", () => {
-  document.getElementById("previewImport").textContent = "Import";
-  cancelImport();
+  _offerRestore("Table replaced by the file", before);
 });
 
+// ---------------- UNDO ----------------
+// What replaces or removes typed data (a file, a session, clearing the table, removing a moderator) can be undone.
+// The work before it is kept as a session.
+const _snapshot = () => JSON.parse(JSON.stringify(_buildSession()));   // a copy: the ratings in a session are the live ones
+
+function _offerRestore(text, before, spot) {
+  dropUndoOffer();                 // an older offer would take this change back too
+  const typed = _autosaveHasData(before) || Object.keys(before.rob.data).length > 0;
+  if (typed && JSON.stringify(before) !== JSON.stringify(_buildSession())) offerUndo(text, () => _restore(before), spot);
+}
+
+// Runs an action that removes typed data, and offers to undo it
+function undoable(text, action) {
+  commitPendingDelete();
+  const before = _snapshot(), spot = focusSpot();
+  action();
+  _offerRestore(text, before, spot);
+}
+
+function _restore(session) {
+  applySession(session);
+  syncMHOptions(document.getElementById("effectType").value);
+  revalidateTable();
+  _hideCsvWarning();
+  markStale();
+}
+document.getElementById("previewCancel").addEventListener("click", cancelImport);
+
+// Escape closes what is on top, and only that: help, then a settings panel, then the import preview
 document.addEventListener("keydown", e => {
-  if (e.key === "Escape" && document.getElementById("importPreview").style.display !== "none") {
-    document.getElementById("previewImport").textContent = "Import";
-    cancelImport();
-  }
+  if (e.key !== "Escape" || e.defaultPrevented) return;
+  if (document.querySelector(".onboarding-tip")?.style.display === "") return;     // the tour closes itself
+  if (_helpPopover.style.display === "block") hideHelp();
+  else if (document.querySelector(".settings-popover:not([hidden])")) _closeAllPopovers();
+  else if (document.getElementById("importPreview").style.display !== "none") cancelImport();
+  else return;
+  e.preventDefault();
 });
 document.getElementById("previewEffectType").addEventListener("change", e => refreshPreviewUI(e.target.value));
 document.getElementById("previewDelimSep").addEventListener("change", e => reparseWithDelimiter(e.target.value));
@@ -892,21 +1043,16 @@ document.getElementById("modName").addEventListener("keydown", e => { if (e.key 
 document.getElementById("addInteraction").addEventListener("click", addInteractionTerm);
 document.getElementById("addScaleMod").addEventListener("click", addScaleModerator);
 document.getElementById("scaleModName").addEventListener("keydown", e => { if (e.key === "Enter") addScaleModerator(); });
-// With a GLMM and many studies this takes seconds: say so, and let the page show it before the calculation blocks it, as in runAnalysis()
-let _cumulativeWaiting = false;
 document.getElementById("cumulativeOrder").addEventListener("change", async () => {
-  if (cumForestPlot.sourceStudies && cumForestPlot.method === "GLMM") {
-    if (_cumulativeWaiting) return;                   // the calculation that waits reads the order when it starts
-    const busy = document.getElementById("cumulativeBusy");
-    _cumulativeWaiting = true;
-    busy.textContent = "Calculating\u2026";
-    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-    try { reorderCumulative(); }
-    finally { _cumulativeWaiting = false; busy.textContent = ""; }
-  } else reorderCumulative();
+  dropUndoOffer();                              // as for every setting: Undo would take this choice back too
+  scheduleSave();                               // and no results become old, so markStale() is not called
+  const { sourceStudies, method } = cumForestPlot;
+  if (!sourceStudies) return;
+  if (await whileBusy("Calculating\u2026", reorderCumulative, _slowNote(method, sourceStudies.length))) announce("The cumulative plots are ready.");
 });
+// False if the results have been removed while it waited
 function reorderCumulative() {
-  if (!cumForestPlot.sourceStudies) return;
+  if (!cumForestPlot.sourceStudies) return false;
   const order = document.getElementById("cumulativeOrder").value;
   const sorted = cumForestPlot.sourceStudies.slice();
   if      (order === "precision_desc") sorted.sort((a, b) => a.vi - b.vi);
@@ -929,6 +1075,7 @@ function reorderCumulative() {
       cumForestOptions: { ...appState.reportArgs.cumForestOptions, results: cumResults, order, currentPage: 0 } };
   }
   _renderGLMMNotes();
+  return true;
 }
 document.getElementById("cumulativeFunnelStep").addEventListener("input", e => {
   if (!cumFunnelPlot.studies) return;
@@ -998,35 +1145,41 @@ document.addEventListener("keydown", e => {
   // Ctrl/Cmd+Enter — run and show results
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === "Enter") {
     e.preventDefault();
-    runAnalysis().then(ok => { if (ok) showView("results"); });
+    runAndShow();
     return;
   }
 
-  // Ctrl/Cmd+Shift+C — clear all study rows
+  // Ctrl/Cmd+Shift+C — clear all study rows of the table that is shown
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === "C" || e.key === "c")) {
     e.preventDefault();
-    const table = document.getElementById("inputTable");
-    while (table.rows.length > 1) table.deleteRow(1);
-    addRow();
-    runAnalysis();
-    scheduleSave();
+    if (_analysisRunning) return;
+    undoable("Table cleared", () => {            // also ends a pending deletion, whose timer must not touch the new table
+      if (mvState.active) {
+        document.getElementById("mvTableBody").innerHTML = "";
+        addMVRow();
+        updateMVValidationWarnings();
+      } else {
+        const table = document.getElementById("inputTable");
+        while (table.rows.length > 1) table.deleteRow(1);
+        addRow();
+        renderRoBDataGrid();
+        revalidateTable();
+      }
+      _hideCsvWarning();
+      clearResults();
+      scheduleSave();
+    });
     return;
   }
 
-  // Escape — close help popover
-  if (e.key === "Escape") {
-    hideHelp();
-    return;
-  }
-
-  // Arrow keys — paginate forest plot (results view only, not in text inputs)
-  if (inEditable) return;
+  // ← / → — paginate forest plot (results view only, not in text inputs). ↑ / ↓ are left to scroll the page.
+  if (inEditable || e.altKey || e.ctrlKey || e.metaKey) return;
   if (_outputSection.style.display === "none") return;
 
-  if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+  if (e.key === "ArrowRight") {
     const btn = document.getElementById("forestNext");
     if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
-  } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+  } else if (e.key === "ArrowLeft") {
     const btn = document.getElementById("forestPrev");
     if (btn && !btn.disabled) { e.preventDefault(); btn.click(); }
   }
@@ -1061,7 +1214,8 @@ function _buildJumpPill() {
     btn.textContent = label;
     btn.title = label;
     btn.addEventListener("click", () => {
-      panel.scrollIntoView({ behavior: "smooth", block: "start" });
+      panel.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+      summary.focus({ preventScroll: true });             // the pill goes away, and Tab goes on from the section
       _hidePillSoon(200);   // short delay so user sees the pill react
     });
     _jumpPill.appendChild(btn);
@@ -1097,7 +1251,6 @@ function _updateJumpActive() {
   if (!_jumpPill || !_jumpPill.classList.contains("visible")) return;
   const panels = [...document.querySelectorAll(".results-section")]
     .filter(p => p.style.display !== "none");
-  const scrollTop = _appLayout.scrollTop;
   const layoutTop = _appLayout.getBoundingClientRect().top;
   let bestIdx = 0, bestDist = Infinity;
   panels.forEach((p, i) => {
@@ -1106,7 +1259,10 @@ function _updateJumpActive() {
     if (dist < bestDist) { bestDist = dist; bestIdx = i; }
   });
   const btns = _jumpPill.querySelectorAll(".jump-pill-btn");
-  btns.forEach((b, i) => b.classList.toggle("jump-active", i === bestIdx));
+  btns.forEach((b, i) => {
+    b.classList.toggle("jump-active", i === bestIdx);
+    if (i === bestIdx) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+  });
 }
 
 if (_appLayout) {
@@ -1135,8 +1291,10 @@ function showDraftBanner(savedAt) {
 }
 
 function hideDraftBanner() {
-  document.getElementById("draftBanner").style.display = "none";
+  const banner = document.getElementById("draftBanner"), had = banner.contains(document.activeElement);
+  banner.style.display = "none";
   _resetDiscardBtn();
+  if (had) focusFirst([document.getElementById("effectType"), document.getElementById("toggleInput")]);
 }
 
 document.getElementById("draftDismiss").addEventListener("click", hideDraftBanner);
@@ -1155,6 +1313,7 @@ document.getElementById("draftStartFresh").addEventListener("click", () => {
     _discardPending = true;
     const btn = document.getElementById("draftStartFresh");
     btn.textContent = "Sure?";
+    announce("Sure? Press again to discard the draft.");
     // Auto-cancel after 4 s if user doesn't confirm.
     setTimeout(_resetDiscardBtn, 4000);
     return;
@@ -1163,7 +1322,7 @@ document.getElementById("draftStartFresh").addEventListener("click", () => {
 
   resetControls([...MAIN_SETTINGS, ...ADVANCED_SETTINGS, ...MV_SETTINGS, "plotTheme"]);
   appState.plotTheme = "default";
-  localStorage.removeItem("fosma-plot-theme");
+  storeItem("fosma-plot-theme", null);
   document.getElementById("effectType").value = "SMD";   // as on the first visit
 
   // Sync dependent UI state.
@@ -1171,6 +1330,7 @@ document.getElementById("draftStartFresh").addEventListener("click", () => {
   syncMHOptions(document.getElementById("effectType").value);
   syncPLAvailability();
   syncSelControls();
+  readTypedSettings();
 
   // Reset table and moderators.
   commitPendingDelete();
@@ -1178,7 +1338,7 @@ document.getElementById("draftStartFresh").addEventListener("click", () => {
   clearModerators();
   refreshInteractionUI();
   robPlotState.domains = [];
-  robPlotState.data    = {};
+  robPlotState.data    = Object.create(null);
   renderRoBDomainTags();
   renderRoBDataGrid();
   updateTableHeaders();
@@ -1189,8 +1349,12 @@ document.getElementById("draftStartFresh").addEventListener("click", () => {
   clearMV();
   _checkMvBadge();
   _checkAdvancedBadge();
+  _hideCsvWarning();
+  revalidateTable();
   clearResults();
-  updateValidationWarnings([], [], []);
+  dropUndoOffer();
+  _stored = JSON.stringify(_buildSession());    // nothing to save until something is typed
+  _wrote = false;
 });
 
 // Draft restore is handled inside init() — see below.
@@ -1213,9 +1377,11 @@ function showConvergenceToast(sources) {
 }
 
 function flashBtn(btn, workingLabel, doneLabel, durationMs = 1500) {
-  const original = btn.textContent;
+  const original = btn._label ??= btn.textContent;   // pressed again, the button still shows the last "Saved"
+  clearTimeout(btn._flashTimer);
   let resolve;
   const promise = new Promise(r => { resolve = r; });
+  const had = document.activeElement === btn;       // a disabled button loses the focus
   if (workingLabel) {
     btn.disabled = true;
     btn.textContent = workingLabel;
@@ -1223,7 +1389,9 @@ function flashBtn(btn, workingLabel, doneLabel, durationMs = 1500) {
   promise.then(() => {
     btn.disabled = false;
     btn.textContent = doneLabel;
-    setTimeout(() => { btn.textContent = original; }, durationMs);
+    announce(doneLabel.replace(" \u2713", ""));
+    if (had) rescueFocus(btn);
+    btn._flashTimer = setTimeout(() => { btn.textContent = original; }, durationMs);
   });
   return resolve;
 }
@@ -1247,27 +1415,33 @@ function standardReportArgs() {
     goshXAxis: document.getElementById("goshXAxis")?.value ?? args.goshXAxis ?? "I2",
     plotTheme: appState.plotTheme,
     apaFormat: true,
+    funnelContours: funnelPlot.contours,                  // which reference the funnel needs
   };
 }
 
-async function buildReportAndResync() {
+// forPrint: in light colours, also when the app is dark
+async function buildReportAndResync({ forPrint = false } = {}) {
   if (!appState.reportArgs) return null;
+  return whileBusy(forPrint ? "Making the report for printing\u2026" : "Making the HTML report\u2026", () => _buildReport(forPrint));
+}
+async function _buildReport(forPrint) {
   flushDeferredDraws();
+  const build = forPrint ? withLightColours : fn => fn();
 
   if (appState.reportArgs.mv) {
     const { reportCSS, buildTableAPA, buildFigureAPA } = await getReport();
-    const html = buildMVReportHTML(
+    const html = build(() => buildMVReportHTML(
       appState.reportArgs.mvRes,
       appState.reportArgs.mvRows ?? [],
       appState.reportArgs.mvAlpha ?? 0.05,
       { reportCSS, buildTableAPA, buildFigureAPA, rho: appState.reportArgs.mvRho, messages: appState.reportArgs.mvMessages },
-    );
+    ));
     return { html, downloadHTML: mvDownloadHTML, openPrintPreview: mvOpenPrintPreview };
   }
 
   const { buildReport, downloadHTML, openPrintPreview } = await getReport();
 
-  const html = buildReport(standardReportArgs());
+  const html = build(() => buildReport(standardReportArgs()));
   // Re-render the live forest at the current page and re-sync nav buttons.
   if (forestPlot.args) {
     const { totalPages } = drawForest(
@@ -1297,7 +1471,7 @@ document.getElementById("exportReportHTML").addEventListener("click", async e =>
 document.getElementById("exportReportPDF").addEventListener("click", async e => {
   const btn  = e.currentTarget;
   try {
-    const result = await buildReportAndResync();
+    const result = await buildReportAndResync({ forPrint: true });
     if (result) result.openPrintPreview(result.html);
   } catch (err) {
     console.error("Export PDF failed:", err);
@@ -1307,27 +1481,29 @@ document.getElementById("exportReportPDF").addEventListener("click", async e => 
   }
 });
 
+async function _buildWordReport() {
+  flushDeferredDraws();
+  const { buildDocx, buildMVDocx } = await getDocx();
+  if (appState.reportArgs.mv) {
+    return withLightColours(() => buildMVDocx({
+      res:         appState.reportArgs.mvRes,
+      rows:        appState.reportArgs.mvRows ?? [],
+      alpha:       appState.reportArgs.mvAlpha ?? 0.05,
+      exportScale: appState.exportScale,
+      forestSVGs:  mvForestSVGs(),
+      rho:         appState.reportArgs.mvRho,
+      messages:    appState.reportArgs.mvMessages,
+    }));
+  }
+  return withLightColours(() => buildDocx({ ...standardReportArgs(), exportScale: appState.exportScale }));
+}
+
 document.getElementById("exportReportDOCX").addEventListener("click", async () => {
   if (!appState.reportArgs) return;
-  flushDeferredDraws();
   const btn  = document.getElementById("exportReportDOCX");
   const done = flashBtn(btn, "Building\u2026", "Saved \u2713");
   try {
-    const { buildDocx, buildMVDocx } = await getDocx();
-    let blob;
-    if (appState.reportArgs.mv) {
-      blob = await buildMVDocx({
-        res:         appState.reportArgs.mvRes,
-        rows:        appState.reportArgs.mvRows ?? [],
-        alpha:       appState.reportArgs.mvAlpha ?? 0.05,
-        exportScale: appState.exportScale,
-        forestSVGs:  mvForestSVGs(),
-        rho:         appState.reportArgs.mvRho,
-        messages:    appState.reportArgs.mvMessages,
-      });
-    } else {
-      blob = await buildDocx({ ...standardReportArgs(), exportScale: appState.exportScale });
-    }
+    const blob = await whileBusy("Making the Word report\u2026", _buildWordReport);
     downloadBlob(blob, "meta-analysis-report.docx",
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
     done();
@@ -1346,8 +1522,16 @@ document.addEventListener("click", e => {
   const section = btn.closest(".ls-contrast-section") ?? btn.closest(".contrast-section");
   if (!section) return;
   const isLs = section.classList.contains("ls-contrast-section");
-  const inputs = section.querySelectorAll(".contrast-weight");
-  const L = Array.from(inputs).map(inp => parseFloat(inp.value) || 0);
+  const inputs = [...section.querySelectorAll(".contrast-weight")];
+  const weights = inputs.map(readNumber);
+  weights.forEach((w, i) => showFieldProblem(inputs[i], w.problem));
+  const L = weights.map(w => w.value);
+  const unusable = weights.some(w => w.problem) ? "No result: see the weights marked above."
+    : L.every(v => v === 0) ? "Give at least one term a weight other than 0." : "";
+  if (unusable) {
+    section.querySelector(".contrast-result").innerHTML = `<div class="reg-note reg-warn" style="margin-top:6px">⚠ ${unusable}</div>`;
+    return;
+  }
   if (isLs) {
     if (!appState.results.ls) return;
     const regLike = { beta: appState.results.ls.beta, vcov: appState.results.ls.vcov_beta, crit: appState.results.ls.crit, dist: appState.results.ls.dist, QEdf: appState.results.ls.QEdf };   // vcov_beta includes s²
@@ -1356,6 +1540,13 @@ document.addEventListener("click", e => {
     if (!appState.results.reg) return;
     section.querySelector(".contrast-result").innerHTML = formatContrastResult(testContrast(appState.results.reg, L), appState.results.reg, appState.results.alpha);
   }
+});
+
+// A contrast result belongs to the weights it was tested with
+document.addEventListener("input", e => {
+  if (!e.target.classList?.contains("contrast-weight")) return;
+  (e.target.closest(".ls-contrast-section") ?? e.target.closest(".contrast-section")).querySelector(".contrast-result").innerHTML = "";
+  if (!readNumber(e.target).problem) showFieldProblem(e.target, "");
 });
 
 // Delegated listener for vcov CSV download button (injected into regression panel).
@@ -1396,12 +1587,15 @@ document.addEventListener("click", e => {
 // ---------------- EFFECT TYPE HANDLER ----------------
 document.getElementById("effectType").addEventListener("change", () => {
   const type = document.getElementById("effectType").value;
-  updateTableHeaders();
+  commitPendingDelete();   // else Undo would bring back a row of the old columns
+  // With ?tests in the address, the example data of the new type. Otherwise the rows stay, with what was typed
+  if (USE_EXAMPLES) { updateTableHeaders(); populateExampleData(type); }
+  else changeTableType(type);
   syncMHOptions(type);
 
-  // Populate example data for testing
-  populateExampleData(type);
-
+  _hideCsvWarning();
+  renderRoBDataGrid();
+  revalidateTable();
   markStale();
 });
 
@@ -1413,15 +1607,20 @@ document.getElementById("tauMethod").addEventListener("change", () => {
 document.getElementById("ciMethod").addEventListener("change", () => {
   const ciSel  = document.getElementById("ciMethod");
   const tauSel = document.getElementById("tauMethod");
-  // If PL is chosen but τ² is not likelihood-based, auto-switch τ² to REML.
+  showSettingsNote([]);
+  // If PL is chosen but τ² is not likelihood-based, switch τ² to REML, and say so
   if (ciSel.value === "PL" && !["REML", "ML", "GLMM"].includes(tauSel.value)) {
+    showSettingsNote([`Profile likelihood needs ML, REML or a GLMM, so the τ² method is now REML instead of ${tauSel.value}.`]);
     tauSel.value = "REML";
+    syncMHOptions(document.getElementById("effectType").value, true);   // REML may allow what MH or Peto did not
   }
   syncPLAvailability();
   markStale();
 });
-document.getElementById("ciLevel").addEventListener("change", () => { scheduleSave(); markStale(); });
+// A menu or a checkbox marks the results as out of date on "change", a field that is typed in only on "input": its "change"
+// comes when it loses the focus, and after Ctrl+Enter that is after the run, which has used the value already
 document.getElementById("mccMethod").addEventListener("change", markStale);
+["fsnTrivial", "selCuts", "selWeights"].forEach(id => document.getElementById(id).addEventListener("input", markStale));
 // ---------------- BAYESIAN PRESETS ----------------
 const BAYES_PRESETS = {
   default:   { mu0: 0,   sigmaMu: 1,    sigmaTau: 0.5  },
@@ -1430,9 +1629,7 @@ const BAYES_PRESETS = {
 };
 
 function syncBayesPreset() {
-  const mu0  = parseFloat(document.getElementById("bayesMu0").value);
-  const smu  = parseFloat(document.getElementById("bayesSigmaMu").value);
-  const stau = parseFloat(document.getElementById("bayesSigmaTau").value);
+  const [mu0, smu, stau] = ["bayesMu0", "bayesSigmaMu", "bayesSigmaTau"].map(id => parseNumber(document.getElementById(id).value).value);
   const match = Object.entries(BAYES_PRESETS).find(([, p]) =>
     p.mu0 === mu0 && p.sigmaMu === smu && p.sigmaTau === stau
   );
@@ -1445,9 +1642,7 @@ document.getElementById("bayesPreset").addEventListener("change", () => {
   document.getElementById("bayesMu0").value      = preset.mu0;
   document.getElementById("bayesSigmaMu").value  = preset.sigmaMu;
   document.getElementById("bayesSigmaTau").value = preset.sigmaTau;
-  // Clear any lingering validation warnings
-  document.getElementById("bayesSigmaMuWarn").style.display  = "none";
-  document.getElementById("bayesSigmaTauWarn").style.display = "none";
+  readTypedSettings();   // takes away the reasons shown at the fields
   markStale();
   _checkAdvancedBadge();
 });
@@ -1506,8 +1701,33 @@ document.getElementById("selMode").addEventListener("change", () => { syncSelCon
 document.getElementById("selPreset").addEventListener("change", () => { syncSelControls(); markStale(); });
 document.getElementById("selWeightFn").addEventListener("change", () => { syncSelControls(); markStale(); });
 document.getElementById("selSides").addEventListener("change", () => { syncSelControls(); markStale(); });
-["selDirection", "selCuts", "selWeights"].forEach(id => document.getElementById(id).addEventListener("change", markStale));
+document.getElementById("selDirection").addEventListener("change", markStale);
 syncSelControls();
+
+// ---------------- TYPED SETTINGS ----------------
+// A value that cannot be used stays in its field, with the reason below it: see ui-settings.js
+const TYPED_NUMBERS = ["fsnTrivial", "bayesMu0", "bayesSigmaMu", "bayesSigmaTau", "mvRho"];
+const TYPED_SETTINGS = [...TYPED_NUMBERS, "selCuts", "selWeights"];
+
+// The typed settings as they are used, and for each field why it cannot be used ("" if it can). Also shows the reasons.
+function readTypedSettings() {
+  const el = id => document.getElementById(id);
+  const numbers = Object.fromEntries(TYPED_NUMBERS.map(id => [id, readNumber(el(id))]));
+  const lists = parseSelectionLists({ mode: el("selMode").value, preset: el("selPreset").value, weightFn: el("selWeightFn").value,
+    cutsText: el("selCuts").value, weightsText: el("selWeights").value });
+  const problems = { ...Object.fromEntries(TYPED_NUMBERS.map(id => [id, numbers[id].problem])), ...lists.problems };
+  Object.entries(problems).forEach(([id, problem]) => showFieldProblem(el(id), problem));
+  return { numbers, problems, cuts: lists.cuts, weights: lists.weights };
+}
+
+// Checked when a field is left, or when the mode changes which fields are used. While typing, a reason is only taken away.
+document.addEventListener("change", e => {
+  if ([...TYPED_SETTINGS, "selMode", "selPreset", "selWeightFn"].includes(e.target.id)) readTypedSettings();
+});
+document.addEventListener("input", e => {
+  if (TYPED_NUMBERS.includes(e.target.id) && !readNumber(e.target).problem) showFieldProblem(e.target, "");
+  if (e.target.id === "selCuts" || e.target.id === "selWeights") showFieldProblem(e.target, "");
+});
 
 // ---------------- ADVANCED SETTINGS: BADGE + RESET ----------------
 
@@ -1519,8 +1739,18 @@ _checkAdvancedBadge();
 const MAIN_SETTINGS     = ["tauMethod", "ciMethod"];
 const ADVANCED_SETTINGS = ["ciLevel", "mccMethod", "cumulativeOrder", "tfEstimator", "useTrimFill", "useTFAdjusted",
   "selMode", "selPreset", "selSides", "selWeightFn", "selDirection", "selCuts", "selWeights",
-  "bayesPreset", "bayesMu0", "bayesSigmaMu", "bayesSigmaTau", "rveWeighting", "rveRho", "threeLevelMethod", "fsnTrivial", "fsnDirection"];
-const MV_SETTINGS       = ["mvStruct", "mvMethod", "mvCiMethod", "mvSlopes", "mvCiLevel", "mvRho"];
+  "bayesPreset", "bayesMu0", "bayesSigmaMu", "bayesSigmaTau", "rveWeighting", "rveRho", "threeLevelMethod", "fsnTrivial"];
+const MV_SETTINGS       = ["mvStruct", "mvMethod", "mvCiMethod", "mvSlopes", "mvRho"];   // and ciLevel, which both modes use
+
+// The confidence level has a menu in each mode. The analyses, sessions and reports read #ciLevel, so the other one must always show the same.
+// Called after every change of either; `from` is the one that was changed
+function _syncCiLevel(from = "ciLevel") {
+  const { value } = document.getElementById(from);
+  for (const id of ["ciLevel", "mvCiLevel"]) document.getElementById(id).value = value;
+  _checkAdvancedBadge();
+  _checkMvBadge();
+}
+["ciLevel", "mvCiLevel"].forEach(id => document.getElementById(id).addEventListener("change", () => { _syncCiLevel(id); markStale(); }));
 
 // Back to the defaults in index.html
 function resetControls(ids) {
@@ -1530,6 +1760,7 @@ function resetControls(ids) {
     else if (el.tagName === "SELECT") el.selectedIndex = Math.max(0, [...el.options].findIndex(o => o.defaultSelected));
     else                              el.value = el.defaultValue;
   }
+  _syncCiLevel();
   // These two update their hints and the shown value on their events
   document.getElementById("rveWeighting").dispatchEvent(new Event("change"));
   document.getElementById("rveRho").dispatchEvent(new Event("input"));
@@ -1539,6 +1770,7 @@ function resetAdvancedSettings() {
   resetControls(ADVANCED_SETTINGS);
   syncTrimFillState();
   syncSelControls();
+  readTypedSettings();
   markStale();
   _checkAdvancedBadge();
 }
@@ -1560,8 +1792,8 @@ function _checkMvBadge() {
   document.getElementById("mvSettings")?.classList.toggle("settings-modified", custom);
 }
 
-document.getElementById("mvSettings").addEventListener("change", () => { _checkMvBadge(); scheduleSave(); markStale(); });
-document.getElementById("mvSettings").addEventListener("input",  () => { _checkMvBadge(); scheduleSave(); markStale(); });
+document.getElementById("mvSlopes").addEventListener("change", () => { _checkMvBadge(); markStale(); });
+document.getElementById("mvRho").addEventListener("input",     () => { _checkMvBadge(); markStale(); });
 _checkMvBadge();
 
 // Strip selects: mark stale + save on change (mirrors Standard effectType/tauMethod behavior)
@@ -1569,19 +1801,9 @@ document.getElementById("mvStruct").addEventListener("change",    () => { schedu
 document.getElementById("mvMethod").addEventListener("change",    () => { scheduleSave(); markStale(); });
 document.getElementById("mvCiMethod").addEventListener("change",  () => { scheduleSave(); markStale(); });
 
-// CI width two-way sync: mvCiLevel ↔ ciLevel
-document.getElementById("mvCiLevel").addEventListener("change", e => {
-  document.getElementById("ciLevel").value = e.target.value;
-  _checkAdvancedBadge();
-  scheduleSave(); markStale();
-});
-document.getElementById("ciLevel").addEventListener("change", () => {
-  const mvEl = document.getElementById("mvCiLevel");
-  if (mvEl) { mvEl.value = document.getElementById("ciLevel").value; _checkMvBadge(); }
-});
-
 function resetMvSettings() {
   resetControls([...MV_SETTINGS, "ciLevel"]);
+  readTypedSettings();
   markStale();
   _checkMvBadge();
   _checkAdvancedBadge();
@@ -1589,30 +1811,6 @@ function resetMvSettings() {
 
 document.getElementById("resetMv").addEventListener("click", resetMvSettings);
 
-
-// ---------------- BAYESIAN PRIOR VALIDATION ----------------
-{
-  const clampPos = (inputId, warnId, min = 0.01) => {
-    const input = document.getElementById(inputId);
-    const warn  = document.getElementById(warnId);
-    if (!input || !warn) return;
-    const validate = () => {
-      const v = parseFloat(input.value);
-      if (!isFinite(v) || v < min) {
-        input.value = min;
-        warn.textContent = `Must be ≥ ${min}`;
-        warn.style.display = "";
-        markStale();
-      } else {
-        warn.style.display = "none";
-      }
-    };
-    input.addEventListener("blur",   validate);
-    input.addEventListener("change", validate);
-  };
-  clampPos("bayesSigmaMu",  "bayesSigmaMuWarn");
-  clampPos("bayesSigmaTau", "bayesSigmaTauWarn");
-}
 
 // ---------------- RVE ρ SLIDER + WEIGHTING SELECT ----------------
 {
@@ -1624,7 +1822,7 @@ document.getElementById("resetMv").addEventListener("click", resetMvSettings);
   const rveHierHint     = document.getElementById("rveHierHint");
 
   const syncRhoDisplay = () => {
-    rveRhoDisplay.textContent = parseFloat(rveRhoSlider.value).toFixed(2);
+    rveRhoDisplay.textContent = fmt(rveRhoSlider.value, 2);
   };
   const syncWeighting = () => {
     const isHier = rveWeightingEl?.value === "hier";
@@ -1635,8 +1833,7 @@ document.getElementById("resetMv").addEventListener("click", resetMvSettings);
 
   syncRhoDisplay();
   syncWeighting();
-  rveRhoSlider.addEventListener("input",  syncRhoDisplay);
-  rveRhoSlider.addEventListener("change", markStale);
+  rveRhoSlider.addEventListener("input", () => { syncRhoDisplay(); markStale(); });
   rveWeightingEl?.addEventListener("change", () => { syncWeighting(); markStale(); });
   document.getElementById("threeLevelMethod")?.addEventListener("change", markStale);
 }
@@ -1654,6 +1851,8 @@ document.getElementById("permCancelBtn").addEventListener("click", () => {
   if (elProgress) elProgress.style.display = "none";
   if (elRun)    elRun.style.display = "";
   if (elCancel) elCancel.style.display = "none";
+  passFocus(elCancel, elRun);
+  announce("Permutation test cancelled.");
 });
 
 // ---------------- PROFILE LIKELIHOOD SCALE TOGGLE ----------------
@@ -1668,17 +1867,12 @@ document.getElementById("profileLikScale").addEventListener("change", () => {
   }
 });
 
-// updateTableHeaders, drag handlers, addRow, undo deletion, removeRow, clearRow,
-// updateValidationWarnings: all moved to ui-table.js (R-5 refactor).
-
-// classifyColumns, refreshPreviewUI, previewCSV, commitImport, cancelImport
-// all moved to ui-table.js (R-5 refactor).
-// commitImport returns missing column names; caller shows the warning.
-
 // ---------------- SESSION SAVE ----------------
 
 function saveSession() {
-  downloadBlob(serializeSession(_buildSession()), "session.json", "application/json;charset=utf-8;");
+  const session = _buildSession();
+  downloadBlob(serializeSession(session), "session.json", "application/json;charset=utf-8;");
+  _filed = JSON.stringify(session);
 }
 
 // ---------------- SESSION APPLY ----------------
@@ -1693,100 +1887,87 @@ function applySession(session) {
   commitPendingDelete();
 
   // Apply settings. Those that the session lacks (older versions) get their default, not the value of the previous data.
+  // So does a choice that is not one of the choices here, and a value of the wrong kind: these are listed in `unusable`.
+  // A typed value is taken as it was typed, also if it cannot be used; the field then says why.
   resetControls([...MAIN_SETTINGS, ...ADVANCED_SETTINGS, ...MV_SETTINGS]);
   const s = settings;
-  if (s.effectType      && document.getElementById("effectType").querySelector(`option[value="${s.effectType}"]`))
-    document.getElementById("effectType").value      = s.effectType;
-  if (s.tauMethod       && document.getElementById("tauMethod").querySelector(`option[value="${s.tauMethod}"]`))
-    document.getElementById("tauMethod").value       = s.tauMethod;
-  if (s.ciMethod        && document.getElementById("ciMethod").querySelector(`option[value="${s.ciMethod}"]`))
-    document.getElementById("ciMethod").value        = s.ciMethod;
-  if (s.ciLevel         && document.getElementById("ciLevel").querySelector(`option[value="${s.ciLevel}"]`)) {
-    document.getElementById("ciLevel").value         = s.ciLevel;
-    const mvCiEl = document.getElementById("mvCiLevel");
-    if (mvCiEl) mvCiEl.value = s.ciLevel;
-  }
-  if (s.cumulativeOrder && document.getElementById("cumulativeOrder").querySelector(`option[value="${s.cumulativeOrder}"]`))
-    document.getElementById("cumulativeOrder").value = s.cumulativeOrder;
-  if (typeof s.useTrimFill   === "boolean") document.getElementById("useTrimFill").checked   = s.useTrimFill;
-  if (s.tfEstimator && document.getElementById("tfEstimator").querySelector(`option[value="${s.tfEstimator}"]`))
-    document.getElementById("tfEstimator").value = s.tfEstimator;
-  if (typeof s.useTFAdjusted === "boolean") document.getElementById("useTFAdjusted").checked = s.useTFAdjusted;
+  const unusable = [];
+  const el = id => document.getElementById(id);
+  const isText = v => typeof v === "string" || (typeof v === "number" && isFinite(v));
+  const choose = (id, value, label) => {
+    if (value === undefined) return;
+    if (isText(value) && [...el(id).options].some(o => o.value === String(value))) el(id).value = value;
+    else unusable.push(label);
+  };
+  const takeText = (id, value, label) => {
+    if (value === undefined) return;
+    if (isText(value)) el(id).value = value;
+    else unusable.push(label);
+  };
+  const check = (id, value, label) => {
+    if (value === undefined) return;
+    if (typeof value === "boolean") el(id).checked = value;
+    else unusable.push(label);
+  };
+
+  el("effectType").value = "SMD";
+  choose("effectType",      s.effectType,      "effect type");
+  choose("tauMethod",       s.tauMethod,       "τ² method");
+  choose("ciMethod",        s.ciMethod,        "CI method");
+  choose("ciLevel",         s.ciLevel,         "confidence level");
+  _syncCiLevel();
+  choose("cumulativeOrder", s.cumulativeOrder, "cumulative order");
+  check("useTrimFill",      s.useTrimFill,     "trim and fill");
+  choose("tfEstimator",     s.tfEstimator,     "trim-and-fill estimator");
+  check("useTFAdjusted",    s.useTFAdjusted,   "adjusted estimate");
 
   // Bayesian priors
-  if (isFinite(s.bayesMu0))    { const el = document.getElementById("bayesMu0");    if (el) el.value = s.bayesMu0; }
-  if (isFinite(s.bayesSigmaMu) && s.bayesSigmaMu > 0)  { const el = document.getElementById("bayesSigmaMu");  if (el) el.value = s.bayesSigmaMu; }
-  if (isFinite(s.bayesSigmaTau) && s.bayesSigmaTau > 0) { const el = document.getElementById("bayesSigmaTau"); if (el) el.value = s.bayesSigmaTau; }
+  takeText("bayesMu0",      s.bayesMu0,      "prior mean μ₀");
+  takeText("bayesSigmaMu",  s.bayesSigmaMu,  "prior SD of μ");
+  takeText("bayesSigmaTau", s.bayesSigmaTau, "prior SD of τ");
 
-  // Vevea-Hedges selection model
-  if (s.selMode) {
-    const el = document.getElementById("selMode");
-    if (el && el.querySelector(`option[value="${s.selMode}"]`)) el.value = s.selMode;
-  }
-  if (s.selPreset) {
-    const el = document.getElementById("selPreset");
-    // Unknown names (mild1 and mild2, dropped after 1.1.2) fall back to the default
-    if (el) el.value = SELECTION_PRESETS[s.selPreset] || s.selPreset === "custom" ? s.selPreset : "moderate1";
-  }
-  if (s.selSides) {
-    const el = document.getElementById("selSides");
-    if (el && el.querySelector(`option[value="${s.selSides}"]`)) el.value = s.selSides;
-  }
-  if (s.selCuts) { const el = document.getElementById("selCuts"); if (el) el.value = s.selCuts; }
-  if (s.selWeights) { const el = document.getElementById("selWeights"); if (el) el.value = s.selWeights; }
-  if (s.selDirection) {
-    const el = document.getElementById("selDirection");
-    if (el && el.querySelector(`option[value="${s.selDirection}"]`)) el.value = s.selDirection;
-  }
-  if (s.selWeightFn) {
-    const el = document.getElementById("selWeightFn");
-    if (el && el.querySelector(`option[value="${s.selWeightFn}"]`)) el.value = s.selWeightFn;
-  }
+  // Selection model
+  choose("selMode",      s.selMode,      "selection model mode");
+  choose("selPreset",    s.selPreset,    "selection model preset");
+  choose("selSides",     s.selSides,     "selection model sides");
+  choose("selWeightFn",  s.selWeightFn,  "selection model weight function");
+  choose("selDirection", s.selDirection, "selection model direction");
+  takeText("selCuts",       s.selCuts,      "p-value cutpoints");
+  takeText("selWeights",    s.selWeights,   "selection weights");
   syncSelControls();
 
   // Display / reporting settings
-  if (s.mccMethod) {
-    const el = document.getElementById("mccMethod");
-    if (el && el.querySelector(`option[value="${s.mccMethod}"]`)) el.value = s.mccMethod;
+  choose("mccMethod",        s.mccMethod,        "multiple comparison correction");
+  choose("rveWeighting",     s.rveMode,          "RVE weighting");
+  el("rveWeighting").dispatchEvent(new Event("change"));
+  choose("threeLevelMethod", s.threeLevelMethod, "three-level estimation");
+  if (s.rveRho !== undefined) {
+    // The slider would move a value that it does not have to the nearest one it has
+    if (isText(s.rveRho)) el("rveRho").value = s.rveRho;
+    if (!isText(s.rveRho) || Number(el("rveRho").value) !== Number(s.rveRho)) {
+      el("rveRho").value = el("rveRho").defaultValue;
+      unusable.push("RVE ρ");
+    }
+    el("rveRho").dispatchEvent(new Event("input"));
   }
-  if (s.rveMode === "hier") {
-    const el = document.getElementById("rveWeighting");
-    if (el) { el.value = "hier"; el.dispatchEvent(new Event("change")); }
-  }
-  if (s.threeLevelMethod === "ML") {
-    const el = document.getElementById("threeLevelMethod");
-    if (el) el.value = "ML";
-  }
-  if (isFinite(s.rveRho) && s.rveRho >= 0 && s.rveRho < 1) {
-    const el = document.getElementById("rveRho");
-    if (el) { el.value = s.rveRho; el.dispatchEvent(new Event("input")); }
-  }
-  if (isFinite(s.fsnTrivial) && s.fsnTrivial > 0) {
-    const el = document.getElementById("fsnTrivial");
-    if (el) el.value = s.fsnTrivial;
-  }
-  if (s.fsnDirection) {
-    const el = document.getElementById("fsnDirection");
-    if (el && el.querySelector(`option[value="${s.fsnDirection}"]`)) el.value = s.fsnDirection;
-  }
+  takeText("fsnTrivial",    s.fsnTrivial,   "Orwin threshold");
 
   // Rebuild moderators (this also removes the scale moderators)
+  const addSaved = (saved, add) => saved.forEach(m => {
+    if (!m?.name || (m.type !== "continuous" && m.type !== "categorical")) { unusable.push(`moderator “${m?.name ?? ""}”`); return; }
+    const transform = m.transform || "linear";
+    const known = [...el("modType").options].some(o => o.value === transform);
+    if (!known) unusable.push(`form of moderator “${m.name}”`);
+    add(String(m.name), m.type, known ? transform : "linear");
+  });
   clearModerators();
-  savedMods.forEach(m => {
-    if (m.name && (m.type === "continuous" || m.type === "categorical"))
-      doAddModerator(m.name, m.type, m.transform || "linear");
-  });
-
-  // Rebuild scale moderators
-  savedScaleMods.forEach(m => {
-    if (m.name && (m.type === "continuous" || m.type === "categorical"))
-      doAddScaleModerator(m.name, m.type, m.transform || "linear");
-  });
+  addSaved(savedMods, doAddModerator);
+  addSaved(savedScaleMods, doAddScaleModerator);
 
   // Rebuild interaction terms (after moderators are restored)
   clearInteractions();
   savedInteractions.forEach(ix => {
-    if (ix.termA && ix.termB && ix.termA !== ix.termB) doAddInteraction(ix.termA, ix.termB);
+    if (ix?.termA && ix.termB && ix.termA !== ix.termB) doAddInteraction(ix.termA, ix.termB);
   });
   refreshInteractionUI();
 
@@ -1797,19 +1978,28 @@ function applySession(session) {
   const table = document.getElementById("inputTable");
   while (table.rows.length > 1) table.deleteRow(1);
 
+  // A moderator may be named "constructor" or "__proto__": only the row's own values count
+  const own = (values, name) => values && Object.hasOwn(values, name) ? values[name] : undefined;
   savedStudies.forEach(row => {
     const v = [];
     v.push(row.study ?? "");
     profile.inputs.forEach(col => v.push(row.inputs?.[col] ?? ""));
     v.push(row.group ?? "");
     v.push(row.cluster ?? "");
-    modColumns().forEach(m => v.push(row.moderators?.[m.name] ?? ""));
-    addRow(v);
+    modColumns().forEach(m => v.push(own(row.moderators, m.name) ?? ""));
+    setKept(addRow(v), row.kept);
   });
+  if (!savedStudies.length) addRow();   // a table without a row has nowhere to type
 
   // Restore risk-of-bias state
   robPlotState.domains = Array.isArray(rob.domains) ? [...rob.domains] : [];
-  robPlotState.data    = (rob.data && typeof rob.data === "object") ? rob.data : {};
+  robPlotState.data    = _copyRatings(rob.data);
+  // A rating that the grid does not offer would show a blank menu, and still be plotted
+  Object.values(robPlotState.data).forEach(ratings => Object.keys(ratings).forEach(domain => {
+    if (ROB_RATINGS.includes(ratings[domain])) return;
+    delete ratings[domain];
+    if (!unusable.includes("risk-of-bias ratings")) unusable.push("risk-of-bias ratings");
+  }));
   renderRoBDomainTags();
   renderRoBDataGrid();
 
@@ -1821,15 +2011,11 @@ function applySession(session) {
     // Absent in old sessions — treat as true for backward compat.
     mvState.active = mv.active !== false;
     _applyModeToggle();
-    if (mv.struct && document.getElementById("mvStruct").querySelector(`option[value="${mv.struct}"]`))
-      document.getElementById("mvStruct").value = mv.struct;
-    if (mv.method && document.getElementById("mvMethod").querySelector(`option[value="${mv.method}"]`))
-      document.getElementById("mvMethod").value = mv.method;
-    if (mv.ciMethod && document.getElementById("mvCiMethod").querySelector(`option[value="${mv.ciMethod}"]`))
-      document.getElementById("mvCiMethod").value = mv.ciMethod;
-    if (mv.slopes && document.getElementById("mvSlopes").querySelector(`option[value="${mv.slopes}"]`))
-      document.getElementById("mvSlopes").value = mv.slopes;
-    if (isFinite(mv.rho)) document.getElementById("mvRho").value = mv.rho;
+    choose("mvStruct",   mv.struct,   "multivariate Ψ structure");
+    choose("mvMethod",   mv.method,   "multivariate method");
+    choose("mvCiMethod", mv.ciMethod, "multivariate CI method");
+    choose("mvSlopes",   mv.slopes,   "multivariate slopes");
+    takeText("mvRho",       mv.rho,      "within-study correlation ρ");
     if (Array.isArray(mv.moderators)) mv.moderators.forEach(n => { if (n) mvModerators.push(n); });
     renderMVModTags();
     rebuildMVTableHeaders();
@@ -1843,12 +2029,13 @@ function applySession(session) {
         if (r.vi         !== undefined) tr.querySelector(".mv-vi").value = r.vi;
         mvModerators.forEach((name, i) => {
           const inputs = tr.querySelectorAll(".mv-mod-cell");
-          const value = (typeof r.mods === "object" ? r.mods : r)[name];   // up to version 1.3.1 they were next to yi and vi
+          const value = own(typeof r.mods === "object" ? r.mods : r, name);   // up to version 1.3.1 they were next to yi and vi
           if (inputs[i] && value !== undefined) inputs[i].value = value;
         });
       });
-      updateMVValidationWarnings();
     }
+    if (!document.getElementById("mvTableBody").children.length) addMVRow();
+    updateMVValidationWarnings();
   } else {
     mvState.active = false;
     _applyModeToggle();
@@ -1859,7 +2046,10 @@ function applySession(session) {
   syncRveVisibility();
   _checkAdvancedBadge();
   _checkMvBadge();
-  return { profile, savedStudies };
+  readTypedSettings();
+  const settingsProblem = unusable.length
+    ? `The session has values that cannot be used, so the defaults apply instead: ${unusable.join(", ")}.` : "";
+  return { profile, savedStudies, settingsProblem };
 }
 
 // ---------------- SESSION LOAD ----------------
@@ -1873,7 +2063,7 @@ async function loadSession(file) {
   cancelImport();
 
   let text;
-  try { text = await readTextFile(file); }
+  try { ({ text } = await readTextFile(file)); }
   catch {
     warningDiv.textContent = "Could not read the selected session file.";
     warningDiv.style.display = "block";
@@ -1887,20 +2077,27 @@ async function loadSession(file) {
     return;
   }
 
-  const { profile, savedStudies } = applySession(result.session);
+  commitPendingDelete();
+  const before = _snapshot();
+  const { profile, savedStudies, settingsProblem } = applySession(result.session);
   clearResults();
   scheduleSave();
   const _sessionType = document.getElementById("effectType").value;
   syncMHOptions(_sessionType);
-  { const { studies, excluded, softWarnings } = collectStudies(_sessionType); updateValidationWarnings(studies, excluded, softWarnings); }
+  { const { studies, excluded, softWarnings } = collectStudies(); updateValidationWarnings(studies, excluded, softWarnings); }
 
-  // Warn about any effect-input columns absent from the saved data.
+  // Warn about any effect-input columns absent from the saved data, and about settings that could not be taken over.
   const missingCols = missingInputCols(profile.inputs, savedStudies);
-  if (missingCols.length > 0) {
-    warningDiv.textContent = `Warning: session is missing data for: ${missingCols.join(", ")}`;
-    warningDiv.style.display = "block";
-    return;
-  }
+  showSessionWarnings([missingCols.length > 0 ? `Warning: session is missing data for: ${missingCols.join(", ")}` : "", settingsProblem]);
+  _offerRestore("Session loaded", before);
+}
+
+function showSessionWarnings(warnings) {
+  const text = warnings.filter(Boolean).join(" ");
+  if (!text) return;
+  const warningDiv = document.getElementById("csvWarning");
+  warningDiv.textContent = text;
+  warningDiv.style.display = "block";
 }
 
 // ---------------- CSV EXPORT ----------------
@@ -1922,8 +2119,7 @@ function exportCSV() {
     return;
   }
 
-  const type    = document.getElementById("effectType").value;
-  const profile = effectProfiles[type];
+  const profile = effectProfiles[tableType()];
 
   const headers = ["Study", ...profile.inputs, "Group", "Cluster", ...modColumns().map(m => m.name)];
   const rows    = [];
@@ -1972,6 +2168,11 @@ function populateEffectTypeDropdowns() {
 // Profile Likelihood CI requires a likelihood-based τ² estimator (REML or ML) or the GLMM.
 // When a method-of-moments estimator is selected, disable the PL option.
 // When PL is selected, auto-switch τ² to REML.
+function showSettingsNote(notes) {
+  document.getElementById("settingsNote").textContent = notes.join(" ");
+}
+const addSettingsNote = note => showSettingsNote([document.getElementById("settingsNote").textContent, note].filter(Boolean));
+
 function syncPLAvailability() {
   const tauSel = document.getElementById("tauMethod");
   const ciSel  = document.getElementById("ciMethod");
@@ -1981,6 +2182,7 @@ function syncPLAvailability() {
   plOpt.disabled = !likelihoodBased;
   if (!likelihoodBased && ciSel.value === "PL") {
     ciSel.value = "normal";
+    addSettingsNote("Profile likelihood needs ML, REML or a GLMM, so the CI method is now Normal.");
   }
 }
 
@@ -1997,8 +2199,12 @@ function syncRveVisibility() {
   setVisible(document.getElementById("rveSettings"), hasClusters && !noClusters);
 }
 
+const METHOD_NAMES = { MH: "Mantel-Haenszel", Peto: "Peto", GLMM: "A GLMM" };
+
 // The GLMM is available for OR, IRR, PLO and IR. Its CI can be normal, t or profile likelihood, and it has no trim-and-fill.
-function syncMHOptions(type) {
+// keepNote: add to the note on changed choices instead of starting a new one
+function syncMHOptions(type, keepNote = false) {
+  if (!keepNote) showSettingsNote([]);
   const tauSel  = document.getElementById("tauMethod");
   const ciSel   = document.getElementById("ciMethod");
   const tfCheck = document.getElementById("useTrimFill");
@@ -2015,10 +2221,12 @@ function syncMHOptions(type) {
   petoOpt.disabled = !petoTypes.includes(type);
   glmmOpt.disabled = !glmmTypes.includes(type);
 
-  // If selected method is no longer valid for this type, reset to REML.
-  if (tauSel.value === "MH"   && mhOpt.disabled)   tauSel.value = "REML";
-  if (tauSel.value === "Peto" && petoOpt.disabled)  tauSel.value = "REML";
-  if (tauSel.value === "GLMM" && glmmOpt.disabled)  tauSel.value = "REML";
+  // If the selected method is not available for this type, take REML and say so.
+  const chosen = tauSel.selectedOptions[0];
+  if (["MH", "Peto", "GLMM"].includes(chosen.value) && chosen.disabled) {
+    addSettingsNote(`${METHOD_NAMES[chosen.value]} is not available for this effect type, so the τ² method is now REML.`);
+    tauSel.value = "REML";
+  }
 
   const isMHorPeto = tauSel.value === "MH" || tauSel.value === "Peto";
   const isGLMM     = tauSel.value === "GLMM";
@@ -2027,12 +2235,16 @@ function syncMHOptions(type) {
   Array.from(ciSel.options).forEach(opt => {
     opt.disabled = (isMHorPeto && opt.value !== "normal") || (isGLMM && opt.value === "KH");
   });
-  if (isMHorPeto || (isGLMM && ciSel.value === "KH")) ciSel.value = "normal";
+  if ((isMHorPeto && ciSel.value !== "normal") || (isGLMM && ciSel.value === "KH")) {
+    addSettingsNote(`${METHOD_NAMES[tauSel.value]} has no ${ciSel.selectedOptions[0].text} CI, so the CI method is now Normal.`);
+    ciSel.value = "normal";
+  }
 
   // Disable trim-and-fill for MH/Peto (incompatible weighting) and for the GLMM.
   const noTrimFill = isMHorPeto || isGLMM;
   if (tfCheck) {
     tfCheck.disabled = noTrimFill;
+    if (noTrimFill && tfCheck.checked) addSettingsNote(`Trim & Fill is not available with ${tauSel.value === "GLMM" ? "a GLMM" : METHOD_NAMES[tauSel.value]}, so it is now off.`);
     if (noTrimFill) tfCheck.checked = adjustedCheckbox.checked = false;
     syncTrimFillState();
   }
@@ -2049,10 +2261,12 @@ function init() {
     scheduleSave,
     renderRoBDataGrid,
     deleteRobEntry: key => { delete robPlotState.data[key]; },
-    onModeratorChanged: () => { refreshInteractionUI(); renderInteractionTags(); },
+    onModeratorChanged: () => { refreshInteractionUI(); renderInteractionTags(); revalidateTable(); },
     getScaleModerators: () => scaleModerators,
     removeScaleModerator,
     clearScaleModerators: () => { scaleModerators = []; renderScaleModTags(); },
+    undoable,
+    onPreviewChanged: _nameImportButton,
   });
 
   // Inject callbacks into ui-mv.js (required before MV table or session operations)
@@ -2062,23 +2276,35 @@ function init() {
     getCiAlpha,
     showConvergenceToast,
     onRunSuccess: () => { showFreshResults(); _buildJumpPill(); },
+    undoable,
   });
 
   // Wire the shared tooltip element into plots.js (removes "#tooltip" coupling)
   setTooltipElement(document.getElementById("tooltip"));
 
+  // Names that change with the content, and messages that appear (ui-a11y.js)
+  watchInputTable(document.getElementById("inputTable"), 1);
+  watchInputTable(document.getElementById("mvTable"), 2);
+  watchContent(document.getElementById("outputSection"));
+  watchContent(document.getElementById("importPreview"));
+  watchScrollBoxes();
+  const byId = id => document.getElementById(id);
+  watchMessage(byId("csvWarning"));
+  watchMessage(byId("convergenceToast"));
+  watchMessage(byId("previewProblems"));
+  watchMessage(byId("inputStaleBadge"));
+  watchMessage(byId("saveNotice"), byId("saveNoticeText"));
+  watchMessage(byId("draftBanner"), byId("draftBannerText"));
+
   // Populate effect type dropdowns from profiles
   populateEffectTypeDropdowns();
 
-  // Restore autosaved draft if one exists, otherwise populate example data.
-  const draft = loadDraft();
-  const _draftHasData = draft && (
-    draft.studies?.length > 0 ||
-    draft.mv?.rows?.some(r => r.study_id || r.outcome_id || r.yi || r.vi)
-  );
-  if (_draftHasData) {
-    applySession(draft);
-    showDraftBanner(draft._savedAt);
+  // Restore autosaved draft if one exists, otherwise populate example data. A draft without data is restored too:
+  // the table was cleared, and the settings and columns are still the user's.
+  const { draft, problem: draftProblem } = loadDraft();
+  if (draft) {
+    showSessionWarnings([applySession(draft).settingsProblem]);
+    if (_autosaveHasData(draft)) showDraftBanner(draft._savedAt);
   } else {
     // Default effect type: SMD (scale-free, broadly applicable)
     document.getElementById("effectType").value = "SMD";
@@ -2087,13 +2313,13 @@ function init() {
   }
   // Run validation after table is populated (draft restore or example data).
   {
-    const type = document.getElementById("effectType").value;
-    const { studies, excluded, softWarnings } = collectStudies(type);
+    const { studies, excluded, softWarnings } = collectStudies();
     updateValidationWarnings(studies, excluded, softWarnings);
   }
 
   // Initialise MH/Peto and PL availability based on default/restored settings.
-  syncMHOptions(document.getElementById("effectType").value);
+  syncMHOptions(document.getElementById("effectType").value, true);
+  if (draftProblem === "unreadable") showSessionWarnings(["The work that was saved automatically in this browser could not be read, so it was not restored."]);
 
   // Update RVE visibility whenever a cluster cell changes (no Run required).
   document.getElementById("inputTable").addEventListener("input", e => {
@@ -2106,28 +2332,17 @@ function init() {
     if (USE_EXAMPLES) populateMVExample(); else addMVRow();
   }
 
-  // Label all export button groups for accessibility
-  document.querySelectorAll(".plot-export").forEach(div => {
-    const plotBlock = div.closest(".plot-block, .plot-block-inline");
-    const labelEl   = plotBlock?.querySelector(".plot-label");
-    if (labelEl) {
-      const text = Array.from(labelEl.childNodes)
-        .filter(n => n.nodeType === Node.TEXT_NODE)
-        .map(n => n.textContent.trim())
-        .join(" ")
-        .trim();
-      if (text) {
-        div.setAttribute("role", "group");
-        div.setAttribute("aria-label", `Export ${text}`);
-      }
-    }
-  });
 
   // Validate all rows
   document.querySelectorAll("#inputTable tr").forEach((row, i) => {
     if (i === 0) return;
     validateRow(row);
   });
+
+  // From here on, what changes is saved
+  _stored = JSON.stringify(_buildSession());
+  _started = true;
+  if (draftProblem === "blocked") _tellUnsaved("failed");
 
   if (new URLSearchParams(window.location.search).has("tests")) {
     import("../tests/tests.js").then(({ runTests }) => runTests());
@@ -2142,8 +2357,7 @@ function init() {
   document.getElementById("replayTourLink")?.addEventListener("click", e => {
     e.preventDefault();
     showView("input");
-    mvState.active = false;
-    _applyModeToggle();
+    _switchMode(false);
     getOnboarding().then(m => m.startTour({ force: true })).catch(() => {});
   });
 }
@@ -2181,7 +2395,7 @@ const appState = {
 
 // Restore plot theme from localStorage so the user's visual preference survives reload.
 {
-  const saved = localStorage.getItem("fosma-plot-theme");
+  const saved = storedItem("fosma-plot-theme");
   const sel   = document.getElementById("plotTheme");
   if (saved && sel && sel.querySelector(`option[value="${saved}"]`)) {
     sel.value          = saved;
@@ -2253,11 +2467,24 @@ const diagnosticsState = {
   showQQ: false, showLabbe: false, showRadial: false,
 };
 const bubblePlotState = { bubbleResult: null, moderators: null, usePartialBubble: false };
-const robPlotState    = {
-  studies: null,
+const robPlotState    = {        // what is typed now
   domains: [],  // string[] — ordered domain names
   data:    {},  // { [studyLabel]: { [domain]: "Low"|"Some concerns"|"High"|"NI"|"" } }
 };
+let robOfRun = null;             // { studies, domains, data } of the last run: what the plots and the reports show
+
+// Without prototypes, because a study or a domain may be named "constructor" or "__proto__"
+function _copyRatings(data) {
+  const copy = Object.create(null);
+  for (const [label, ratings] of Object.entries(data ?? {})) copy[label] = Object.assign(Object.create(null), ratings);
+  return copy;
+}
+function _drawRoBPlots() {
+  if (!robOfRun) return;
+  const { studies, domains, data } = robOfRun;
+  drawRoBTrafficLight(studies, domains, data, { theme: appState.plotTheme });
+  drawRoBSummary(studies, domains, data, { theme: appState.plotTheme });
+}
 
 document.getElementById("exportScale").addEventListener("change", e => {
   appState.exportScale = +e.target.value;
@@ -2284,7 +2511,7 @@ document.querySelectorAll(".forest-pool-btn").forEach(btn => {
 
 document.getElementById("plotTheme").addEventListener("change", e => {
   appState.plotTheme = e.target.value;
-  localStorage.setItem("fosma-plot-theme", e.target.value);
+  storeItem("fosma-plot-theme", e.target.value);
   if (appState.reportArgs) {
     appState.reportArgs = { ...appState.reportArgs, plotTheme: appState.plotTheme };
   }
@@ -2294,7 +2521,7 @@ document.getElementById("plotTheme").addEventListener("change", e => {
 // Draws the bubble plots of bubblePlotState again, or removes them if there is no result
 function _drawBubblePlots() {
   const container = document.getElementById("bubblePlots");
-  const { bubbleResult, moderators: mods, usePartialBubble } = bubblePlotState;
+  const { bubbleResult, moderators: mods, usePartialBubble, profile } = bubblePlotState;
   container.innerHTML = "";
   if (!bubbleResult) return;
   mods.forEach((mod, i) => {
@@ -2302,7 +2529,7 @@ function _drawBubblePlots() {
     const wrap = document.createElement("div");
     wrap.dataset.moderator = mod.name;
     container.appendChild(wrap);
-    (usePartialBubble ? drawPartialResidualBubble : drawBubble)(bubbleResult.studiesUsed, bubbleResult, mod, wrap, { theme: appState.plotTheme });
+    (usePartialBubble ? drawPartialResidualBubble : drawBubble)(bubbleResult.studiesUsed, bubbleResult, mod, wrap, { profile, theme: appState.plotTheme });
     const bubbleSvg = wrap.querySelector("svg");
     if (bubbleSvg) {
       const svgId = `bubblePlot_${i}`;
@@ -2313,7 +2540,10 @@ function _drawBubblePlots() {
         `<button class="export-btn" data-target="${svgId}" data-format="svg">SVG</button>` +
         `<button class="export-btn" data-target="${svgId}" data-format="png">PNG</button>` +
         `<button class="export-btn" data-target="${svgId}" data-format="tiff">TIFF</button>`;
-      wrap.insertBefore(exportDiv, bubbleSvg);
+      const box = document.createElement("div");
+      box.className = "plot-scroll";
+      wrap.append(exportDiv, box);
+      box.append(bubbleSvg);
     }
     const text = regressionBubbleNote(bubbleResult) || (usePartialBubble ? "Partial residual plot — other predictors held at zero (residuals)." : "");
     if (text) {
@@ -2385,10 +2615,7 @@ function redrawCachedPlots() {
     drawOrchardPlot(caterpillarPlot.args.studies, caterpillarPlot.args.m, caterpillarPlot.args.profile, { theme, subgroup: appState.reportArgs?.subgroup });
   }
   _drawBubblePlots();
-  if (robPlotState.studies && robPlotState.domains.length > 0) {
-    drawRoBTrafficLight(robPlotState.studies, robPlotState.domains, robPlotState.data, { theme });
-    drawRoBSummary(robPlotState.studies, robPlotState.domains, robPlotState.data, { theme });
-  }
+  _drawRoBPlots();
 }
 
 document.querySelectorAll(".funnel-mode-btn").forEach(btn => {
@@ -2411,6 +2638,7 @@ function _updateCumFunnelLabel(stepIdx) {
 
 const renderForestNav = makeNavRenderer({
   navId:   "forestNav",
+  plot:    "forest plot",
   prevId:  "forestPrev",
   nextId:  "forestNext",
   note:    k => {                              // a GLMM leaves out studies without information
@@ -2425,6 +2653,7 @@ const renderForestNav = makeNavRenderer({
 
 const renderCaterpillarNav = makeNavRenderer({
   navId:   "caterpillarNav",
+  plot:    "caterpillar plot",
   prevId:  "caterpillarPrev",
   nextId:  "caterpillarNext",
   note:    k => `Sorted by effect size across all ${k} studies`,
@@ -2446,6 +2675,7 @@ function redrawCumForest(page = cumForestPlot.page) {
 
 const renderBlupNav = makeNavRenderer({
   navId:   "blupNav",
+  plot:    "BLUP plot",
   prevId:  "blupPrev",
   nextId:  "blupNext",
   note:    k => `Sorted by observed effect across all ${k} studies`,
@@ -2457,6 +2687,7 @@ const renderBlupNav = makeNavRenderer({
 
 const renderCumulativeForestNav = makeNavRenderer({
   navId:   "cumulativeForestNav",
+  plot:    "cumulative forest plot",
   prevId:  "cumForestPrev",
   nextId:  "cumForestNext",
   note:    k => `Cumulative steps across all ${k} studies`,
@@ -2533,9 +2764,18 @@ function flushDeferredDraws() {
 // toggle button so the user can see at a glance that a re-run is needed.
 // No-ops until the first successful runAnalysis() call (appState.hasRunOnce = true),
 // which prevents the banner from appearing before any results exist.
+// Called whenever data or settings change
 function markStale() {
+  dropUndoOffer();                 // undoing an earlier action would take this change back too
+  scheduleSave();
   // Only show stale indicators after the first run has produced results.
-  if (!appState.hasRunOnce) return;
+  // Without results, the reason why the last run gave none no longer applies to what has changed since.
+  if (!appState.hasRunOnce) {
+    inputStaleBadge.hidden = true;
+    outputPlaceholder.textContent = NO_RESULTS_YET;
+    document.body.classList.remove("nothing-to-run");
+    return;
+  }
   staleBanner.style.display = "block";
   _toggleResults.classList.add("stale");
   inputStaleBadge.hidden = false;
@@ -2576,7 +2816,7 @@ function clearResults(problem = "") {
   // What redrawCachedPlots() and the plot controls would draw again
   forestPlot.args = funnelPlot.args = caterpillarPlot.args = cumForestPlot.args = cumForestPlot.sourceStudies = null;
   cumFunnelPlot.studies = blupPlot.result = bayesState.result = pCurvePlot.result = pUniformPlot.result = null;
-  diagnosticsState.influence = bubblePlotState.bubbleResult = robPlotState.studies = mvForestState.lastRes = null;
+  diagnosticsState.influence = bubblePlotState.bubbleResult = robOfRun = mvForestState.lastRes = null;
   _deferredDraws.clear();
 
   document.getElementById("results").innerHTML = "";
@@ -2589,7 +2829,8 @@ function clearResults(problem = "") {
   _toggleResults.title = "Run the analysis first to see results";
   _reportButtons.forEach(btn => { btn.disabled = true; });
   outputPlaceholder.style.display = "";
-  outputPlaceholder.textContent = problem || "Run the analysis to see results.";
+  outputPlaceholder.textContent = problem || NO_RESULTS_YET;
+  document.body.classList.toggle("nothing-to-run", problem === NOTHING_TO_RUN);   // said once: not also below the table
   inputStaleBadge.hidden = !problem;
   inputStaleBadge.textContent = problem;
 }
@@ -2608,8 +2849,8 @@ function _dropOldGosh(studies, profile) {
 // -----------------------------------------------------------------------------
 // runGosh()
 // -----------------------------------------------------------------------------
-// Spins up a gosh.worker.js Web Worker (with chunked-setTimeout fallback for
-// file:// origins that block Workers) and renders the GOSH plot on completion.
+// Spins up a gosh.worker.js Web Worker (with a fallback on the main thread
+// for file:// origins that block Workers) and renders the GOSH plot on completion.
 // Cancels any previously running Worker before starting a new one.
 // -----------------------------------------------------------------------------
 function runGosh() {
@@ -2651,6 +2892,7 @@ function runGosh() {
   function resetControls() {
     if (elRun)    { elRun.disabled = false; }
     if (elCancel) { elCancel.disabled = true; }
+    passFocus(elCancel, elRun);
   }
 
   // Show progress bar, hide old plot
@@ -2661,6 +2903,8 @@ function runGosh() {
   if (elLabel)  { elLabel.textContent = "Starting…"; }
   if (elRun)    { elRun.disabled = true; }
   if (elCancel) { elCancel.disabled = false; }
+  passFocus(elRun, elCancel);
+  announce("Computing the GOSH plot.");
 
   function onDone(result) {
     goshState.result  = result;
@@ -2671,7 +2915,8 @@ function runGosh() {
     resetControls();
     const xAxis = document.getElementById("goshXAxis").value;
     drawGoshPlot(result, profile, { xAxis, theme: appState.plotTheme });
-    renderGoshInfo(result, profile, inverseVarianceNote(appState.reportArgs, ""));
+    renderGoshInfo(result, inverseVarianceNote(appState.reportArgs, ""));
+    announce("The GOSH plot is ready.");
   }
 
   function onProgress(done, total) {
@@ -2682,15 +2927,18 @@ function runGosh() {
 
   function onError(msg) {
     if (elProg) { elProg.hidden = true; }
-    if (elInfo) { elInfo.innerHTML = `<p class="gosh-info" style="color:var(--danger,red)">Error: ${msg}</p>`; }
+    if (elInfo) { elInfo.innerHTML = `<p class="gosh-info" style="color:var(--color-error)">Error: ${msg}</p>`; }
     resetControls();
+    announce(`GOSH error: ${msg}`);
   }
 
   // Cancel button — terminates the Worker and resets the UI
   if (elCancel) {
     elCancel.onclick = () => {
       _stopGosh();
+      passFocus(elCancel, elRun);
       if (elInfo) { elInfo.innerHTML = '<p class="gosh-info">Cancelled.</p>'; }
+      announce("GOSH computation cancelled.");
     };
   }
 
@@ -2703,6 +2951,7 @@ function runGosh() {
     workerOk = true;
 
     w.onmessage = function(e) {
+      if (goshState.worker !== w) return;                    // stopped, and this was still under way
       const msg = e.data;
       if (msg.type === "progress") {
         onProgress(msg.done, msg.total);
@@ -2715,6 +2964,7 @@ function runGosh() {
       }
     };
     w.onerror = function(e) {
+      if (goshState.worker !== w) return;
       // Worker.onerror fires for two distinct cases:
       //
       // 1. Load failure (e.g. file:// security restriction in Chrome):
@@ -2804,6 +3054,8 @@ function _startPermTest() {
   if (elText) elText.textContent = "0%";
   if (elRun) elRun.style.display = "none";
   if (elCancel) elCancel.style.display = "";
+  passFocus(elRun, elCancel);
+  announce("Running the permutation test.");
 
   // Flatten design matrix to Float64Array for worker transfer
   const k = reg.yi.length;
@@ -2828,7 +3080,9 @@ function _startPermTest() {
     if (elProgress) elProgress.style.display = "none";
     if (elRun)    elRun.style.display = "";
     if (elCancel) elCancel.style.display = "none";
+    passFocus(elCancel, elRun);
     renderPermResults(result, reg);
+    announce("The permutation test is done.");
   };
 
   const onError = (msg) => {
@@ -2836,7 +3090,9 @@ function _startPermTest() {
     if (elProgress) elProgress.style.display = "none";
     if (elRun)    elRun.style.display = "";
     if (elCancel) elCancel.style.display = "none";
+    passFocus(elCancel, elRun);
     if (elResults) elResults.innerHTML = `<div class="reg-note reg-warn">⚠ Permutation error: ${escapeHTML(msg)}</div>`;
+    announce(`Permutation error: ${msg}`);
   };
 
   // Try Worker first
@@ -2851,6 +3107,7 @@ function _startPermTest() {
     workerOk = true;
 
     w.onmessage = function (e) {
+      if (permState.worker !== w) return;                    // stopped, and this was still under way
       const msg = e.data;
       if (msg.type === "progress") {
         onProgress(msg.done, msg.total);
@@ -2863,6 +3120,7 @@ function _startPermTest() {
       }
     };
     w.onerror = function (e) {
+      if (permState.worker !== w) return;
       permState.worker = null;
       if (e.lineno > 0) {
         onError(e.message || "Worker crashed");
@@ -2935,19 +3193,19 @@ function _renderRveThreeLevel(ctx) {
           const rveLo   = profile.transform(rveResult.ci[0]);
           const rveHi   = profile.transform(rveResult.ci[1]);
           const reDisp  = profile.transform(m.RE);
-          const diffDir = rveResult.est > m.RE ? "higher" : rveResult.est < m.RE ? "lower" : "equal";
           const rveMode = ctx.opts.rveMode;
           const rveRho  = ctx.opts.rveRho;
           const rveLine3 = rveMode === "hier"
-            ? `HIER MoM &nbsp;·&nbsp; ω²=${fmt(rveResult.omega2)} &nbsp;·&nbsp; τ²=${fmt(rveResult.tau2)} &nbsp;·&nbsp; m=${rveResult.kCluster} cluster${rveResult.kCluster === 1 ? "" : "s"} &nbsp;·&nbsp; k=${rveResult.k} studies`
-            : `ρ=${rveRho.toFixed(2)} &nbsp;·&nbsp; m=${rveResult.kCluster} cluster${rveResult.kCluster === 1 ? "" : "s"} &nbsp;·&nbsp; k=${rveResult.k} studies`;
+            ? `HIER MoM &nbsp;·&nbsp; ω² = ${fmtEst(rveResult.omega2)} &nbsp;·&nbsp; τ² = ${fmtEst(rveResult.tau2)} &nbsp;·&nbsp; m = ${rveResult.kCluster} cluster${rveResult.kCluster === 1 ? "" : "s"} &nbsp;·&nbsp; k = ${rveResult.k} studies`
+            : `ρ = ${fmt(rveRho)} &nbsp;·&nbsp; m = ${rveResult.kCluster} cluster${rveResult.kCluster === 1 ? "" : "s"} &nbsp;·&nbsp; k = ${rveResult.k} studies`;
           elRveSummary.innerHTML = `
             <div style="font-size:0.8125rem;line-height:1.9;margin-bottom:8px">
-              ${hBtn("rve.model")}<b>RVE pooled estimate:</b> ${fmt(rveEst)}<br>
-              CI [${fmt(rveLo)}, ${fmt(rveHi)}] | SE = ${fmt(rveResult.se)} | <em>t</em>(${rveResult.df}) = ${fmt(rveResult.t)} | <em>p</em> ${fmtPval(rveResult.p)}<br>
+              ${hBtn("rve.model")}<b>RVE pooled estimate:</b> ${fmtEst(rveEst)}<br>
+              ${fmtLevel(alpha)} CI ${fmtInterval(rveLo, rveHi)} | ${seName(profile)} = ${fmtEst(rveResult.se)} | <em>t</em>(${rveResult.df}) = ${fmt(rveResult.t)} | <em>p</em> ${fmtPval(rveResult.p)}<br>
               ${rveLine3}<br>
-              <span style="color:var(--fg-muted);font-size:0.93em">RE (cluster-robust): ${fmt(reDisp)} &nbsp;·&nbsp; RVE estimate is ${diffDir}.</span>
+              <span style="color:var(--fg-muted);font-size:0.93em">RE (cluster-robust): ${fmtEst(reDisp)} &nbsp;·&nbsp; RVE estimate is ${rveDirection(rveResult, m)}.</span>
             </div>
+            ${rveNote(rveResult) ? `<div class="reg-note reg-warn">⚠ ${rveNote(rveResult)}</div>` : ""}
           `;
         }
       } else {
@@ -2976,13 +3234,13 @@ function _renderRveThreeLevel(ctx) {
           elThreeSummary.innerHTML = `
             ${renderConvergenceBadge(tl.convergence)}
             <div style="font-size:0.8125rem;line-height:1.9;margin-bottom:8px">
-              ${hBtn("threelevel.model")}<b>Three-level pooled estimate:</b> ${fmt(muDisp)}<br>
-              ${Math.round((1 - alpha) * 100)}% CI [${fmt(ciLoDisp)}, ${fmt(ciHiDisp)}] | SE = ${fmt(tl.se)} | <em>z</em> = ${fmt(tl.z)} | <em>p</em> ${fmtPval(tl.p)}<br>
-              m=${tl.kCluster} cluster${tl.kCluster === 1 ? "" : "s"} &nbsp;·&nbsp; k=${tl.k} studies &nbsp;·&nbsp; df=${tl.df}<br>
-              ${hBtn("threelevel.tau2")}σ²<sub>within</sub>=${fmt(tl.tau2_within)} &nbsp;·&nbsp; σ²<sub>between</sub>=${fmt(tl.tau2_between)}<br>
-              ${hBtn("threelevel.I2")}<em>I</em>²<sub>within</sub>=${fmt(tl.I2_within)}% &nbsp;·&nbsp; <em>I</em>²<sub>between</sub>=${fmt(tl.I2_between)}%<br>
-              ${hBtn("het.Q")}<em>Q</em>(${tl.df}) = ${fmt(tl.Q)} | method=${ctx.opts.threeLevelMethod ?? "REML"}<br>
-              LL = ${fmt(tl.logLikFull ?? tl.logLik)} (${ctx.opts.threeLevelMethod ?? "REML"})
+              ${hBtn("threelevel.model")}<b>Three-level pooled estimate:</b> ${fmtEst(muDisp)}<br>
+              ${fmtLevel(alpha)} CI ${fmtInterval(ciLoDisp, ciHiDisp)} | ${seName(profile)} = ${fmtEst(tl.se)} | <em>z</em> = ${fmt(tl.z)} | <em>p</em> ${fmtPval(tl.p)}<br>
+              m = ${tl.kCluster} cluster${tl.kCluster === 1 ? "" : "s"} &nbsp;·&nbsp; k = ${tl.k} studies &nbsp;·&nbsp; df = ${tl.df}<br>
+              ${hBtn("threelevel.tau2")}σ²<sub>within</sub> = ${fmtVar(tl.tau2_within, tl.viTypical)} &nbsp;·&nbsp; σ²<sub>between</sub> = ${fmtVar(tl.tau2_between, tl.viTypical)}<br>
+              ${hBtn("threelevel.I2")}<em>I</em>²<sub>within</sub> = ${fmtPct(tl.I2_within)} &nbsp;·&nbsp; <em>I</em>²<sub>between</sub> = ${fmtPct(tl.I2_between)}<br>
+              ${hBtn("het.Q")}<em>Q</em>(${tl.df}) = ${fmt(tl.Q)} | method = ${ctx.opts.threeLevelMethod ?? "REML"}<br>
+              LL = ${fmt(tl.logLik)} (${ctx.opts.threeLevelMethod ?? "REML"})
             </div>
           `;
         }
@@ -2996,9 +3254,9 @@ function _renderRveThreeLevel(ctx) {
 
 function _renderPooledPanel(ctx) {
   const { profile, m, studies, bayesResult, sensitivityRows, profileLikResult, reMeanRef,
-          missingCorrelation, type, mAdjusted, tf } = ctx;
+          missingCorrelation, type, mAdjusted } = ctx;
   const { method, ciMethod, alpha, isMHorPeto, isGLMM, hasClusters, bayesSigmaMu, bayesSigmaTau,
-          tfEstimator, useTF } = ctx.opts;
+          useTF } = ctx.opts;
 
   // ── Profile likelihood ───────────────────────────────────────────────────────
   const elHetDiag        = document.getElementById("hetDiagSection");
@@ -3012,6 +3270,8 @@ function _renderPooledPanel(ctx) {
 
   // ── Bayesian ─────────────────────────────────────────────────────────────────
   const elBayes = document.getElementById("bayesSection");
+  const bayesProblem = bayesResult?.error === "invalid_input" ? bayesResult.message : "";   // priors that cannot be used
+  elBayes.querySelectorAll(".plot-block").forEach(block => { block.style.display = bayesProblem ? "none" : ""; });
   if (bayesResult && !bayesResult.error) {
     bayesState.studies = studies;
     bayesState.result  = bayesResult;
@@ -3019,7 +3279,7 @@ function _renderPooledPanel(ctx) {
     bayesState.profile = profile;
     elBayes.style.display = "";
     const bayesClusterNote = hasClusters
-      ? `<p class="reg-note" style="color:var(--muted);margin:0 0 6px">ℹ ${BAYES_CLUSTER_NOTE}</p>`
+      ? `<p class="reg-note" style="color:var(--fg-muted);margin:0 0 6px">ℹ ${BAYES_CLUSTER_NOTE}</p>`
       : "";
     document.getElementById("bayesSummary").innerHTML =
       bayesClusterNote + buildBayesSummaryHTML(bayesResult, profile, reMeanRef, alpha);
@@ -3031,7 +3291,8 @@ function _renderPooledPanel(ctx) {
   } else {
     bayesState.studies = null;
     bayesState.result  = null;
-    elBayes.style.display = "none";
+    elBayes.style.display = bayesProblem ? "" : "none";
+    document.getElementById("bayesSummary").innerHTML = bayesProblem ? `<div class="reg-note reg-warn">⚠ ${escapeHTML(bayesProblem)}</div>` : "";
     const elSensSection = document.getElementById("bayesSensitivitySection");
     if (elSensSection) elSensSection.style.display = "none";
   }
@@ -3058,7 +3319,7 @@ function _renderPooledPanel(ctx) {
   const clusterWarning = clusterProblem(m, studies);
   const clusterBanner = hasClusters
     ? (clusterWarning
-      ? `<div class="reg-note" style="color:var(${clusterWarning.severity === "info" ? "--muted" : "--color-warning"});margin:2px 0 6px">${clusterWarning.severity === "info" ? "ℹ" : "⚠"} ${escapeHTML(clusterWarning.text)}</div>`
+      ? `<div class="reg-note" style="color:var(${clusterWarning.severity === "info" ? "--fg-muted" : "--color-warning"});margin:2px 0 6px">${clusterWarning.severity === "info" ? "ℹ" : "⚠"} ${escapeHTML(clusterWarning.text)}</div>`
       : (m.isClustered
         ? `<div class="reg-note" style="margin:2px 0 6px">Cluster-robust SEs active (C&nbsp;=&nbsp;${m.clustersUsed} cluster${m.clustersUsed === 1 ? "" : "s"}${m.allSingletons ? " — all singletons (HC-robust)" : ""}).</div>`
         : ""))
@@ -3068,36 +3329,37 @@ function _renderPooledPanel(ctx) {
     ? { lb: profile.transform(m.robustCiLow), ub: profile.transform(m.robustCiHigh) }
     : null;
   const robustCILine = m.isClustered
-    ? `Robust CI [${fmt(robust_ci_disp.lb)}, ${fmt(robust_ci_disp.ub)}] | SE = ${fmt(m.robustSE)} | <em>t</em>(${m.robustDf}) = ${fmt(m.robustStat)} | <em>p</em> ${fmtPval(m.robustPval)}${hBtn("cluster.robust")}<br>`
+    ? `Robust ${fmtLevel(alpha)} CI ${fmtInterval(robust_ci_disp.lb, robust_ci_disp.ub)} | ${seName(profile)} = ${fmtEst(m.robustSE)} | <em>t</em>(${m.robustDf}) = ${fmt(m.robustStat)} | <em>p</em> ${fmtPval(m.robustPval)}${hBtn("cluster.robust")}<br>`
     : "";
 
   const SMD_TYPES = new Set(["SMD","SMDH","SMD_paired","SMD1","SMCC"]);
   const cles = SMD_TYPES.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
   const clesLine = cles
-    ? `CLES: ${fmt(cles.estimate)} [${fmt(cles.ci[0])}, ${fmt(cles.ci[1])}]${hBtn("pool.cles")}<br>`
+    ? `CLES: ${fmtEst(cles.estimate)} ${fmtInterval(cles.ci[0], cles.ci[1])}${hBtn("pool.cles")}<br>`
     : "";
 
-  const ciLbl = Math.round((1 - alpha) * 100) + "% CI";
+  const ciLbl = fmtLevel(alpha) + " CI";
   const showLogScale = !!profile.isLog;
+  const seSpan = se => showLogScale || profile.analysisScaleLabel ? "" : `<span class="result-se">SE = ${fmtEst(se)}</span>`;
   const logScaleRELine = showLogScale
-    ? `<div class="result-log-note">log scale: ${fmt(m.RE)} | SE = ${fmt(m.seRE)} | ${ciLbl} [${fmt(m.ciLow)}, ${fmt(m.ciHigh)}]</div>`
+    ? `<div class="result-log-note">log scale: ${fmtEst(m.RE)} | SE = ${fmtEst(m.seRE)} | ${ciLbl} ${fmtInterval(m.ciLow, m.ciHigh)}</div>`
     : "";
   const logScaleFELine = showLogScale
-    ? `<div class="result-log-note">log scale: ${fmt(m.FE)} | SE = ${fmt(m.seFE)} | ${ciLbl} [${fmt(m.FE - feZ * m.seFE)}, ${fmt(m.FE + feZ * m.seFE)}]</div>`
+    ? `<div class="result-log-note">log scale: ${fmtEst(m.FE)} | SE = ${fmtEst(m.seFE)} | ${ciLbl} ${fmtInterval(m.FE - feZ * m.seFE, m.FE + feZ * m.seFE)}</div>`
     : "";
   const analysisScaleLabel = profile.analysisScaleLabel ?? null;
   const analysisScaleRELine = analysisScaleLabel
-    ? `<div class="result-log-note">${analysisScaleLabel}: ${fmt(m.RE)} | SE = ${fmt(m.seRE)} | ${ciLbl} [${fmt(m.ciLow)}, ${fmt(m.ciHigh)}]</div>`
+    ? `<div class="result-log-note">${analysisScaleLabel}: ${fmtEst(m.RE)} | SE = ${fmtEst(m.seRE)} | ${ciLbl} ${fmtInterval(m.ciLow, m.ciHigh)}</div>`
     : "";
   const analysisScaleFELine = analysisScaleLabel
-    ? `<div class="result-log-note">${analysisScaleLabel}: ${fmt(m.FE)} | SE = ${fmt(m.seFE)} | ${ciLbl} [${fmt(m.FE - feZ * m.seFE)}, ${fmt(m.FE + feZ * m.seFE)}]</div>`
+    ? `<div class="result-log-note">${analysisScaleLabel}: ${fmtEst(m.FE)} | SE = ${fmtEst(m.seFE)} | ${ciLbl} ${fmtInterval(m.FE - feZ * m.seFE, m.FE + feZ * m.seFE)}</div>`
     : "";
   document.getElementById("results").innerHTML = warningHTML + clusterBanner + (isGLMM ? buildGLMMPooledHTML({ m, profile, studies, method, ciMethod, alpha }) : isMHorPeto ? `
     <div class="result-re-primary">
       <span class="result-label">${profile.label} (${methodLabel})</span>
-      <span class="result-re-value">${fmt(FE_disp)}</span>
-      <span class="result-se">SE = ${fmt(m.seFE)}</span>
-      <span class="result-ci">${ciLbl} [${fmt(feCi_disp.lb)}, ${fmt(feCi_disp.ub)}]</span>
+      <span class="result-re-value">${fmtEst(FE_disp)}</span>
+      ${seSpan(m.seFE)}
+      <span class="result-ci">${ciLbl} ${fmtInterval(feCi_disp.lb, feCi_disp.ub)}</span>
     </div>
     ${logScaleFELine}${analysisScaleFELine}
     <div class="result-stat-row">
@@ -3107,75 +3369,76 @@ function _renderPooledPanel(ctx) {
     <div class="result-method-note">Fixed-effect only — no τ², RE estimate, or prediction interval.</div>
     <div class="result-het-group">
       <div class="result-section-label">Heterogeneity</div>
-      <div class="result-het-stats"><em>I</em>²=${fmt(m.I2)}% [${fmt(m.I2CI[0])}%, ${fmt(m.I2CI[1])}%]${hBtn("het.I2")} &nbsp;·&nbsp; <em>H</em>²-CI=[${fmt(m.H2CI[0])}, ${isFinite(m.H2CI[1])?fmt(m.H2CI[1]):"∞"}]${hBtn("het.H2")}</div>
-      <div class="result-het-stats result-het-test"><em>Q</em>(${m.df}) = ${fmt(m.Q)}, <em>p</em> ${fmtPval(m.df > 0 ? 1 - chiSquareCDF(m.Q, m.df) : NaN)}${hBtn("het.Q")}</div>
+      <div class="result-het-stats"><em>I</em>² = ${fmtPct(m.I2)} ${fmtInterval(m.I2CI[0], m.I2CI[1], fmtPct)}${hBtn("het.I2")} &nbsp;·&nbsp; <em>H</em>² = ${fmtEst(h2(m.I2))} ${fmtInterval(m.H2CI[0], m.H2CI[1])}${hBtn("het.H2")}</div>
+      <div class="result-het-stats result-het-test"><em>Q</em>(${m.df}) = ${fmt(m.Q)}, <em>p</em> ${fmtPval(qPvalue(m))}${hBtn("het.Q")}</div>
     </div>
   ` : `
     <div class="result-re-primary">
       <span class="result-label">${profile.label} (RE)</span>
-      <span class="result-re-value">${fmt(RE_disp)}</span>
-      <span class="result-se">SE = ${fmt(m.seRE)}</span>
-      <span class="result-ci">${ciLbl} [${fmt(ci_disp.lb)}, ${fmt(ci_disp.ub)}]</span>
+      <span class="result-re-value">${fmtEst(RE_disp)}</span>
+      ${seSpan(m.seRE)}
+      <span class="result-ci">${ciLbl} ${fmtInterval(ci_disp.lb, ci_disp.ub)}</span>
     </div>
     ${logScaleRELine}${analysisScaleRELine}
-    ${useTF && mAdjusted ? `<div class="result-re-adjusted">RE (adjusted): <b>${fmt(RE_adj_disp)}</b>${hasClusters ? ` <span class="result-note">(cluster-robust not applied to imputed studies)</span>` : ""}</div>` : ""}
+    ${useTF && mAdjusted ? `<div class="result-re-adjusted">RE (adjusted): <b>${fmtEst(RE_adj_disp)}</b>${hasClusters ? ` <span class="result-note">(cluster-robust not applied to imputed studies)</span>` : ""}</div>` : ""}
     <div class="result-stat-row">
       <span class="result-row-label">Test of pooled effect</span>
       <span class="result-stat-value">${m.dist === "t" ? `<em>t</em>(${m.df})` : "<em>z</em>"} = ${fmt(m.stat)}, <em>p</em> ${fmtPval(m.pval)}</span>
     </div>
+    ${noSpreadNote(m) ? `<div class="result-method-note">${noSpreadNote(m)}</div>` : ""}
     <div class="result-stat-row">
       <span class="result-row-label">Prediction interval</span>
-      <span class="result-stat-value">${isFinite(pred_disp.lb) ? `[${fmt(pred_disp.lb)}, ${fmt(pred_disp.ub)}]` : "NA (k &lt; 3)"}${hBtn("het.pred")}</span>
+      <span class="result-stat-value">${isFinite(pred_disp.lb) ? fmtInterval(pred_disp.lb, pred_disp.ub) : "— (k &lt; 3)"}${hBtn("het.pred")}</span>
     </div>
-    ${showLogScale && isFinite(m.predLow) ? `<div class="result-log-note">log scale: [${fmt(m.predLow)}, ${fmt(m.predHigh)}]</div>` : ""}
-    ${analysisScaleLabel && isFinite(m.predLow) ? `<div class="result-log-note">${analysisScaleLabel}: [${fmt(m.predLow)}, ${fmt(m.predHigh)}]</div>` : ""}
+    ${showLogScale && isFinite(m.predLow) ? `<div class="result-log-note">log scale: ${fmtInterval(m.predLow, m.predHigh)}</div>` : ""}
+    ${analysisScaleLabel && isFinite(m.predLow) ? `<div class="result-log-note">${analysisScaleLabel}: ${fmtInterval(m.predLow, m.predHigh)}</div>` : ""}
     <div class="result-fe-secondary">
       <span class="result-label">${profile.label} (FE)</span>
-      <span>${fmt(FE_disp)}</span>
-      <span class="result-se">SE = ${fmt(m.seFE)}</span>
-      <span class="result-ci">${ciLbl} [${fmt(feCi_disp.lb)}, ${fmt(feCi_disp.ub)}]</span>
+      <span>${fmtEst(FE_disp)}</span>
+      ${seSpan(m.seFE)}
+      <span class="result-ci">${ciLbl} ${fmtInterval(feCi_disp.lb, feCi_disp.ub)}</span>
     </div>
     ${logScaleFELine}${analysisScaleFELine}
     ${robustCILine}${clesLine}<div class="result-het-group">
       <div class="result-section-label">Heterogeneity</div>
-      <div class="result-het-stats">τ²=${m.tau2Boundary ? '0 <span class="badge-warn" title="τ² optimizer converged at the boundary (constrained to 0)">(boundary)</span>' : fmt(m.tau2)} [${fmt(m.tauCI[0])}, ${isFinite(m.tauCI[1])?fmt(m.tauCI[1]):"∞"}]${hBtn("het.tau2")}${(m.convergence && m.convergence.converged === false) ? ' <span class="badge-warn" title="τ² estimator did not converge within the iteration limit">(did not converge)</span>' : ""} &nbsp;·&nbsp; <em>I</em>²=${fmt(m.I2)}% [${fmt(m.I2CI[0])}%, ${fmt(m.I2CI[1])}%]${hBtn("het.I2")} &nbsp;·&nbsp; <em>H</em>²-CI=[${fmt(m.H2CI[0])}, ${isFinite(m.H2CI[1])?fmt(m.H2CI[1]):"∞"}]${hBtn("het.H2")}</div>
-      <div class="result-het-stats result-het-test"><em>Q</em>(${m.df}) = ${fmt(m.Q)}, <em>p</em> ${fmtPval(m.df > 0 ? 1 - chiSquareCDF(m.Q, m.df) : NaN)}${hBtn("het.Q")}</div>
+      <div class="result-het-stats">τ² = ${m.tau2Boundary ? '0.000 <span class="badge-warn" title="τ² optimizer converged at the boundary (constrained to 0)">(boundary)</span>' : fmtEst(m.tau2)} ${fmtInterval(m.tauCI[0], m.tauCI[1])}${hBtn("het.tau2")}${(m.convergence && m.convergence.converged === false) ? ' <span class="badge-warn" title="τ² estimator did not converge within the iteration limit">(did not converge)</span>' : ""} &nbsp;·&nbsp; <em>I</em>² = ${fmtPct(m.I2)} ${fmtInterval(m.I2CI[0], m.I2CI[1], fmtPct)}${hBtn("het.I2")} &nbsp;·&nbsp; <em>H</em>² = ${fmtEst(h2(m.I2))} ${fmtInterval(m.H2CI[0], m.H2CI[1])}${hBtn("het.H2")}</div>
+      <div class="result-het-stats result-het-test"><em>Q</em>(${m.df}) = ${fmt(m.Q)}, <em>p</em> ${fmtPval(qPvalue(m))}${hBtn("het.Q")}</div>
     </div>
   `);
 }
 
 function _renderPubBiasPanel(ctx) {
-  const { profile, m, egger, begg, fatpet, petpeese, fsn, tes, waap, hc,
-          harbord, peters, deeks, ruecker, rueckerTau2, mAdjusted, tf } = ctx;
-  const { alpha, tfEstimator, useTF, fsnTrivial = 0.1, fsnDirection = "auto" } = ctx.opts;
+  const { profile, egger, begg, fatpet, petpeese, fsn, tes, waap, hc,
+          harbord, peters, deeks, ruecker, rueckerTau2, mAdjusted, tf, tfReason } = ctx;
+  const { alpha, tfEstimator, useTF, fsnTrivial = 0.1 } = ctx.opts;
 
-  const eggerRobustNote  = egger.clustersUsed  ? ` | <em>p</em><sub>robust</sub> ${isFinite(egger.robustInterceptP)  ? fmtPval(egger.robustInterceptP)  : "= —"}` : "";
-  const fatpetRobustNote = fatpet.clustersUsed ? ` | <em>p</em><sub>FAT,rob</sub> ${isFinite(fatpet.robustSlopeP) ? fmtPval(fatpet.robustSlopeP) : "= —"} · <em>p</em><sub>PET,rob</sub> ${isFinite(fatpet.robustInterceptP) ? fmtPval(fatpet.robustInterceptP) : "= —"}` : "";
+  const eggerRobustNote  = egger.clustersUsed  ? ` | <em>p</em><sub>robust</sub> ${fmtPval(egger.robustInterceptP)}` : "";
+  const fatpetRobustNote = fatpet.clustersUsed ? ` | <em>p</em><sub>FAT,rob</sub> ${fmtPval(fatpet.robustSlopeP)} · <em>p</em><sub>PET,rob</sub> ${fmtPval(fatpet.robustInterceptP)}` : "";
 
-  const ciPct    = `${Math.round((1 - alpha) * 100)}% CI`;
+  const ciPct    = `${fmtLevel(alpha)} CI`;
   const eggerTC  = isFinite(egger.df)  ? tCritical(egger.df,  alpha) : NaN;
   const fatpetTC = isFinite(fatpet.df) ? tCritical(fatpet.df, alpha) : NaN;
 
+  const why = (text, reason) => reason ? `${text} (${escapeHTML(reason)})` : text;
   const eggerStats = isFinite(egger.intercept)
-    ? `intercept = ${fmt(egger.intercept)}, SE = ${fmt(egger.se)}, ${ciPct} [${fmt(egger.intercept - eggerTC * egger.se)}, ${fmt(egger.intercept + eggerTC * egger.se)}], <em>t</em>(${egger.df}) = ${fmt(egger.t)}, <em>p</em> ${fmtPval(egger.p)}`
-    : `intercept (k&lt;3)`;
+    ? `intercept = ${fmtEst(egger.intercept, egger.se)}, SE = ${fmtSE(egger.se)}, ${ciPct} ${fmtInterval(egger.intercept - eggerTC * egger.se, egger.intercept + eggerTC * egger.se, fmtBy(egger.se))}, <em>t</em>(${egger.df}) = ${fmt(egger.t)}, <em>p</em> ${fmtPval(egger.p)}`
+    : "intercept";
 
   const beggStats = isFinite(begg.tau)
     ? `τ = ${fmt(begg.tau)}, <em>z</em> = ${fmt(begg.z)}, <em>p</em> ${fmtPval(begg.p)}`
-    : `τ (k&lt;3)`;
+    : "τ";
 
   const fatStats = isFinite(fatpet.slope)
-    ? `β₁ = ${fmt(fatpet.slope)}, SE = ${fmt(fatpet.slopeSE)}, <em>t</em>(${fatpet.df}) = ${fmt(fatpet.slopeT)}, <em>p</em> ${fmtPval(fatpet.slopeP)}`
-    : fatpet.singularMatrix ? `β₁ (singular design matrix — identical predictor values?)`
-    : `β₁ (k&lt;3)`;
+    ? `β₁ = ${fmtEst(fatpet.slope, fatpet.slopeSE)}, SE = ${fmtSE(fatpet.slopeSE)}, <em>t</em>(${fatpet.df}) = ${fmt(fatpet.slopeT)}, <em>p</em> ${fmtPval(fatpet.slopeP)}`
+    : "β₁";
 
   const petStats = (() => {
     if (!isFinite(fatpet.intercept))
-      return fatpet.singularMatrix ? `(singular design matrix)` : `(k&lt;3)`;
-    if (!isFinite(fatpetTC)) return `${fmt(profile.transform(fatpet.intercept))}, <em>p</em> ${fmtPval(fatpet.interceptP)}`;
-    const lo = fmt(profile.transform(fatpet.intercept - fatpetTC * fatpet.interceptSE));
-    const hi = fmt(profile.transform(fatpet.intercept + fatpetTC * fatpet.interceptSE));
-    return `${fmt(profile.transform(fatpet.intercept))}, SE = ${fmt(fatpet.interceptSE)}, ${ciPct} [${lo}, ${hi}], <em>t</em>(${fatpet.df}) = ${fmt(fatpet.interceptT)}, <em>p</em> ${fmtPval(fatpet.interceptP)}`;
+      return "—";
+    if (!isFinite(fatpetTC)) return `${fmtEst(profile.transform(fatpet.intercept), fatpet.interceptSE)}, <em>p</em> ${fmtPval(fatpet.interceptP)}`;
+    const lo = profile.transform(fatpet.intercept - fatpetTC * fatpet.interceptSE);
+    const hi = profile.transform(fatpet.intercept + fatpetTC * fatpet.interceptSE);
+    return `${fmtEst(profile.transform(fatpet.intercept), fatpet.interceptSE)}, ${seName(profile)} = ${fmtSE(fatpet.interceptSE)}, ${ciPct} ${fmtInterval(lo, hi, fmtBy(fatpet.interceptSE))}, <em>t</em>(${fatpet.df}) = ${fmt(fatpet.interceptT)}, <em>p</em> ${fmtPval(fatpet.interceptP)}`;
   })();
 
   const ppSrc   = petpeese.usePeese ? petpeese.peese : petpeese.fat;
@@ -3183,37 +3446,39 @@ function _renderPubBiasPanel(ctx) {
   const ppLabel = petpeese.usePeese ? "PEESE" : "PET";
   const ppStats = (() => {
     if (!isFinite(ppSrc.intercept))
-      return ppSrc.singularMatrix ? `NA (singular design matrix)` : `NA (k&lt;3)`;
-    if (!isFinite(ppTC)) return `${fmt(profile.transform(ppSrc.intercept))}, <em>p</em> ${fmtPval(ppSrc.interceptP)} [${ppLabel}]`;
-    const lo = fmt(profile.transform(ppSrc.intercept - ppTC * ppSrc.interceptSE));
-    const hi = fmt(profile.transform(ppSrc.intercept + ppTC * ppSrc.interceptSE));
-    return `${fmt(profile.transform(ppSrc.intercept))}, SE = ${fmt(ppSrc.interceptSE)}, ${ciPct} [${lo}, ${hi}], <em>t</em>(${ppSrc.df}) = ${fmt(ppSrc.interceptT)}, <em>p</em> ${fmtPval(ppSrc.interceptP)} [${ppLabel}]`;
+      return "—";
+    if (!isFinite(ppTC)) return `${fmtEst(profile.transform(ppSrc.intercept), ppSrc.interceptSE)}, <em>p</em> ${fmtPval(ppSrc.interceptP)} [${ppLabel}]`;
+    const lo = profile.transform(ppSrc.intercept - ppTC * ppSrc.interceptSE);
+    const hi = profile.transform(ppSrc.intercept + ppTC * ppSrc.interceptSE);
+    return `${fmtEst(profile.transform(ppSrc.intercept), ppSrc.interceptSE)}, ${seName(profile)} = ${fmtSE(ppSrc.interceptSE)}, ${ciPct} ${fmtInterval(lo, hi, fmtBy(ppSrc.interceptSE))}, <em>t</em>(${ppSrc.df}) = ${fmt(ppSrc.interceptT)}, <em>p</em> ${fmtPval(ppSrc.interceptP)} [${ppLabel}]`;
   })();
 
   const waapStats = (() => {
-    if (!isFinite(waap.estimate)) return `NA (k&lt;1)`;
-    const [lo, hi] = waap.ci.map(v => fmt(profile.transform(v)));
+    if (!isFinite(waap.estimate)) return `— (k&lt;1)`;
+    const [lo, hi] = waap.ci.map(v => profile.transform(v));
     const fb = waap.fallback ? ` <span style='color:var(--fg-muted)'>(fewer than 2: all studies used)</span>` : "";
-    return `${fmt(profile.transform(waap.estimate))}, SE = ${fmt(waap.se)}, ${ciPct} [${lo}, ${hi}], <em>t</em>(${waap.df}) = ${fmt(waap.t)}, <em>p</em> ${isFinite(waap.p) ? fmtPval(waap.p) : "= NA"} | k<sub>adequate</sub> = ${waap.kAdequate}/${waap.k}${fb}`;
+    return `${fmtEst(profile.transform(waap.estimate))}, ${seName(profile)} = ${fmtEst(waap.se)}, ${ciPct} ${fmtInterval(lo, hi)}, <em>t</em>(${waap.df}) = ${fmt(waap.t)}, <em>p</em> ${isFinite(waap.p) ? fmtPval(waap.p) : `= — (${noWaapTest(waap)})`} | k<sub>adequate</sub> = ${waap.kAdequate}/${waap.k}${fb}`;
   })();
 
   const hcStats = hc.error
-    ? `NA (${escapeHTML(hc.error)})`
-    : `${fmt(profile.transform(hc.beta))}, SE = ${fmt(hc.se)}, ${ciPct} [${fmt(profile.transform(hc.ci[0]))}, ${fmt(profile.transform(hc.ci[1]))}] (DL τ² = ${fmt(hc.tau2)})`;
+    ? `— (${escapeHTML(hc.error)})`
+    : `${fmtEst(profile.transform(hc.beta))}, ${seName(profile)} = ${fmtEst(hc.se)}, ${ciPct} ${fmtInterval(profile.transform(hc.ci[0]), profile.transform(hc.ci[1]))} (DL τ² = ${fmtEst(hc.tau2)})`;
 
   document.getElementById("pubBiasStats").innerHTML = `
-    &nbsp;&nbsp;${hBtn("bias.egger")}Egger: ${eggerStats}${eggerRobustNote}<br>
-    &nbsp;&nbsp;${hBtn("bias.begg")}Begg: ${beggStats}<br>
-    &nbsp;&nbsp;${hBtn("bias.fatpet")}FAT (bias): ${fatStats} &nbsp;·&nbsp; PET (effect at SE→0): ${petStats}${fatpetRobustNote}<br>
-    &nbsp;&nbsp;${hBtn("bias.petpeese")}${petpeese.usePeese?"<b>":""}PET-PEESE (corrected): ${ppStats}${petpeese.usePeese?"</b>":""}<br>
-    &nbsp;&nbsp;${hBtn("bias.fsn")}Fail-safe N (Rosenthal): ${isFinite(fsn.rosenthal)?Math.round(fsn.rosenthal):"NA"} &nbsp;·&nbsp; Orwin (trivial=${fsnTrivial}, dir=${fsnDirection}): ${isFinite(fsn.orwin)?Math.round(fsn.orwin):"NA"}<br>
-    &nbsp;&nbsp;${hBtn("bias.tes")}TES: ${isFinite(tes.p) ? `O = ${tes.O} | E = ${fmt(tes.E)} | <em>p</em> ${fmtPval(tes.p)} (exact, one-sided)${tes.p<0.1?" <span style='color:var(--color-warning)'>⚠ excess</span>":""}` : `NA ${tes.k<2?"(k<2)":"(not available for Mantel-Haenszel or Peto)"}`}<br>
+    &nbsp;&nbsp;${hBtn("bias.egger")}Egger: ${why(eggerStats, noBiasTest(egger))}${eggerRobustNote}<br>
+    &nbsp;&nbsp;${hBtn("bias.begg")}Begg: ${why(beggStats, noBeggTest(begg))}<br>
+    &nbsp;&nbsp;${hBtn("bias.fatpet")}FAT (bias): ${why(fatStats, noBiasTest(fatpet))} &nbsp;·&nbsp; PET (effect at SE→0): ${why(petStats, noBiasTest(fatpet))}${fatpetRobustNote}<br>
+    &nbsp;&nbsp;${hBtn("bias.petpeese")}${petpeese.usePeese?"<b>":""}PET-PEESE (corrected): ${why(ppStats, noBiasTest(ppSrc))}${petpeese.usePeese?"</b>":""}<br>
+    &nbsp;&nbsp;${hBtn("bias.fsn")}Fail-safe N (Rosenthal): ${fmtCount(fsn.rosenthal)} &nbsp;·&nbsp; ${ctx.opts.orwinProblem ? `<span class="reg-warn">⚠ ${escapeHTML(orwinNotCalculated(ctx.opts.orwinProblem))}</span>` : `Orwin (trivial = ${fsnTrivial}): ${fmtCount(fsn.orwin)}`}<br>
+    &nbsp;&nbsp;${hBtn("bias.tes")}TES: ${isFinite(tes.p) ? `O = ${tes.O} | E = ${fmt(tes.E)} | <em>p</em> ${fmtPval(tes.p)} (exact, one-sided)${tes.p<0.1?" <span style='color:var(--color-warning)'>⚠ excess</span>":""}` : `— ${tes.k<2?"(k<2)":"(not available for Mantel-Haenszel or Peto)"}`}<br>
     &nbsp;&nbsp;${hBtn("bias.waap")}WAAP-WLS: ${waapStats}<br>
     &nbsp;&nbsp;${hBtn("bias.hc")}Henmi-Copas: ${hcStats}<br>
     <b>Trim &amp; Fill:</b>${hBtn("bias.trimfill")} ${useTF ? (() => {
+      const problem = trimFillProblem({ useTF, tfReason, tfEstimator });
+      if (problem) return `<span class="reg-warn">⚠ ${escapeHTML(problem)}</span>`;
       const k0Line = `k₀ = ${tf.length} (${tfEstimator} estimator)`;
       const adjLine = mAdjusted
-        ? `, adjusted RE = ${fmt(profile.transform(mAdjusted.RE))}, SE = ${fmt(mAdjusted.seRE)}, τ² = ${fmt(mAdjusted.tau2)}, ${ciPct} [${fmt(profile.transform(mAdjusted.ciLow))}, ${fmt(profile.transform(mAdjusted.ciHigh))}]`
+        ? `, adjusted RE = ${fmtEst(profile.transform(mAdjusted.RE))}, ${seName(profile)} = ${fmtEst(mAdjusted.seRE)}, τ² = ${fmtEst(mAdjusted.tau2)}, ${ciPct} ${fmtInterval(profile.transform(mAdjusted.ciLow), profile.transform(mAdjusted.ciHigh))}`
         : "";
       return k0Line + adjLine;
     })() : "OFF"}
@@ -3221,13 +3486,13 @@ function _renderPubBiasPanel(ctx) {
       <summary style="cursor:pointer;color:var(--fg-muted);font-size:0.9em">Additional regression tests (binary outcomes)</summary>
       <div style="margin-top:4px">
         ${[
-          ["bias.harbord", "Harbord",  harbord,  "intercept", "k&lt;3 or no 2×2 counts"],
-          ["bias.peters",  "Peters",   peters,   "slope",     "k&lt;3 or no sample sizes"],
-          ["bias.deeks",   "Deeks",    deeks,    "slope",     "k&lt;3 or no 2×2 counts"],
-          ["bias.ruecker", "Rücker (AS-Egger)", ruecker, "intercept", "k&lt;3 or no 2×2 counts"],
-          ["bias.rueckertau2", "Rücker with τ² (AS-Thompson)", rueckerTau2, "slope", "k&lt;3 or no 2×2 counts"],
-        ].map(([key, name, r, coef, naMsg]) =>
-          `&nbsp;&nbsp;${hBtn(key)}${name}: ${coef} = ${isFinite(r[coef])?fmt(r[coef]):"NA"} | <em>p</em> ${isFinite(r[coef + "P"])?fmtPval(r[coef + "P"]):`NA (${r.singularMatrix ? "singular design matrix" : naMsg})`}`
+          ["bias.harbord", "Harbord",  harbord,  "intercept"],
+          ["bias.peters",  "Peters",   peters,   "slope"],
+          ["bias.deeks",   "Deeks",    deeks,    "slope"],
+          ["bias.ruecker", "Rücker (AS-Egger)", ruecker, "intercept"],
+          ["bias.rueckertau2", "Rücker with τ² (AS-Thompson)", rueckerTau2, "slope"],
+        ].map(([key, name, r, coef]) =>
+          `&nbsp;&nbsp;${hBtn(key)}${name}: ${coef} = ${fmtEst(r[coef], r[coef + "SE"])} | <em>p</em> ${isFinite(r[coef + "P"])?fmtPval(r[coef + "P"]):`= — (${escapeHTML(noBiasTest(r))})`}`
         ).join("<br>\n        ")}
       </div>
     </details>
@@ -3243,13 +3508,13 @@ function _renderForestAndBubbles(ctx) {
   const { profile, m, studies, all, type, reg, ls, egger, petpeese,
           influence, baujatResult, blupResult, qqResiduals, qqLabels,
           cumResults, cumulativeStudies, excluded, softWarnings,
-          tf, begg, fatpet, fsn, tes, waap, hc,
+          tf, tfReason, begg, fatpet, fsn, tes, waap, hc,
           harbord, peters, deeks, ruecker, rueckerTau2, selResult,
           rveResult, threeLevelResult, bayesResult, sensitivityRows, profileLikResult,
           pcurve, puniform, subgroup, missingCorrelation } = ctx;
   const { mAdjusted } = ctx;
-  const { method, ciMethod, alpha, isMHorPeto, isGLMM, hasClusters, useTF,
-          selModeVal, selPreset, fsnTrivial, fsnDirection, tfEstimator, cumulativeOrder } = ctx.opts;
+  const { method, ciMethod, alpha, isMHorPeto, isGLMM, useTF,
+          selModeVal, selPreset, fsnTrivial, tfEstimator, cumulativeOrder } = ctx.opts;
 
   // ── Bubble plots ─────────────────────────────────────────────────────────────
   const bubbleResult = ls ? {
@@ -3271,13 +3536,14 @@ function _renderForestAndBubbles(ctx) {
   bubblePlotState.bubbleResult     = _withNumbers(bubbleResult);
   bubblePlotState.moderators       = moderators.filter(mod => mod.type === "continuous");
   bubblePlotState.usePartialBubble = moderators.length > 1;
+  bubblePlotState.profile          = profile;
   _drawBubblePlots();
 
   // ── Forest plot ───────────────────────────────────────────────────────────────
   const elForestPageSize = document.getElementById("forestPageSize");
   const rawPageSize = elForestPageSize?.value ?? "30";
   const pageSize    = rawPageSize === "all" ? Infinity : +rawPageSize;
-  const forestOpts  = { ciMethod, profile, pageSize, pooledDisplay: forestPlot.poolDisplay, theme: appState.plotTheme, alpha, ciLabel: Math.round((1 - alpha) * 100) + "% CI" };
+  const forestOpts  = { ciMethod, profile, pageSize, pooledDisplay: forestPlot.poolDisplay, theme: appState.plotTheme, alpha, ciLabel: fmtLevel(alpha) + " CI" };
   const mForest     = isMHorPeto
     ? { ...m, RE: m.FE, seRE: m.seFE, tau2: 0, predLow: NaN, predHigh: NaN }
     : m;
@@ -3297,11 +3563,11 @@ function _renderForestAndBubbles(ctx) {
     influence, subgroup, method, ciMethod,
     rveResult, threeLevelResult,
     rveRho: ctx.opts.rveRho, rveMode: ctx.opts.rveMode, threeLevelMethod: ctx.opts.threeLevelMethod,
-    fsnTrivial, fsnDirection,
+    fsnTrivial, orwinProblem: ctx.opts.orwinProblem,
     permResult: permState.lastResult ?? null,
     ciLevel:   document.getElementById("ciLevel")?.value   ?? "95",
     mccMethod: document.getElementById("mccMethod")?.value ?? "none",
-    useTF, tfEstimator, mAdjusted, missingCorrelation,
+    useTF, tfEstimator, tfReason, mAdjusted, missingCorrelation,
     sel: selResult, selLabel: selectionLabel(selModeVal, selPreset),
     gosh: goshState.result,
     goshXAxis: document.getElementById("goshXAxis")?.value ?? "I2",
@@ -3364,7 +3630,7 @@ function _renderForestAndBubbles(ctx) {
   const elCumFunnelBlock    = document.getElementById("cumulativeFunnelBlock");
   const rawCumPageSize    = elCumForestPageSize?.value ?? "30";
   const cumForestPageSize = rawCumPageSize === "all" ? Infinity : +rawCumPageSize;
-  const ciLabel = Math.round((1 - alpha) * 100) + "% CI";
+  const ciLabel = fmtLevel(alpha) + " CI";
   cumForestPlot.args          = { results: cumResults, profile, pageSize: cumForestPageSize, alpha, ciLabel };
   cumForestPlot.sourceStudies = studies.slice();
   cumForestPlot.method        = method;
@@ -3408,13 +3674,8 @@ function _renderForestAndBubbles(ctx) {
   const elRobSection = document.getElementById("robSection");
   const hasRoB = robPlotState.domains.length > 0 && studies.length > 0;
   elRobSection.style.display = hasRoB ? "" : "none";
-  if (hasRoB) {
-    robPlotState.studies = studies;
-    drawIfVisible("robSection", () => {
-      drawRoBTrafficLight(studies, robPlotState.domains, robPlotState.data, { theme: appState.plotTheme });
-      drawRoBSummary(studies, robPlotState.domains, robPlotState.data, { theme: appState.plotTheme });
-    });
-  }
+  robOfRun = hasRoB ? { studies, domains: [...robPlotState.domains], data: _copyRatings(robPlotState.data) } : null;
+  if (hasRoB) drawIfVisible("robSection", _drawRoBPlots);
 
   // ── Validation warnings + run-state badges ────────────────────────────────────
   _renderGLMMNotes();
@@ -3439,19 +3700,20 @@ function _renderGLMMNotes() {
   const args = appState.reportArgs;
   if (!args) return;
   const glmm = !!args.m?.isGLMM;
+  const iv = glmm || !!args.m?.isMH || !!args.m?.isPeto;   // the pooled result is not by inverse variance, unlike these plots
   const set = (id, text) => { const el = document.getElementById(id); el.textContent = text; el.hidden = !text; };
   set("forestNote",        glmm ? glmmForestNote(args.m, forestPlot.poolDisplay) : "");
-  set("influencePlotNote", glmm ? inverseVarianceNote(args) : "");
-  set("baujatNote",        glmm ? inverseVarianceNote(args, "") : "");
-  set("qqNote",            glmm ? inverseVarianceNote(args) : "");
-  set("cumulativeNote",    glmm ? cumulativeNote(args.cumForestOptions.order, `${args.ciLevel}% CI`, { m: args.m, results: args.cumForestOptions.results }) : "");
+  set("influencePlotNote", inverseVarianceNote(args));      // "" for a result by inverse variance
+  set("baujatNote",        inverseVarianceNote(args, ""));
+  set("qqNote",            inverseVarianceNote(args));
+  set("cumulativeNote",    iv ? cumulativeNote(args.cumForestOptions.order, `${args.ciLevel}% CI`, { m: args.m, results: args.cumForestOptions.results }) : "");
   set("orchardNote",       glmm ? orchardNote(args) : "");
   set("pUniformNote",      glmm ? arrowNote([args.m.ciLow, args.m.ciHigh]) : "");
 }
 
 // ── All DOM writes: renders every output panel from computed results ──────────
 function _renderAllResults(ctx) {
-  const { type, profile, studies, all, m,
+  const { profile, studies, all, m,
           influence, subgroup, reg, ls,
           pcurve, puniform, selResult } = ctx;
   const { method, ciMethod, alpha, isMHorPeto, hasClusters,
@@ -3469,7 +3731,7 @@ function _renderAllResults(ctx) {
   const influenceOpen = elInfluenceDiagTable.querySelector(".sens-block")?.open ?? true;
   const influenceHTML = buildInfluenceHTML(influence, influenceOpen, ivNote);
   const hasSubgroup   = subgroup && subgroup.G >= 2;
-  const ciLevel       = String(Math.round((1 - alpha) * 100));
+  const ciLevel       = fmtLevel(alpha).slice(0, -1);
   const subgroupHTML  = hasSubgroup ? buildSubgroupHTML(subgroup, profile, hasClusters, { m, studies, ciLevel }) : "";
   elInfluenceDiagTable.innerHTML = influenceHTML;
   elInfluenceDiagTable.querySelectorAll(".sens-summary").forEach(summary => {
@@ -3477,7 +3739,7 @@ function _renderAllResults(ctx) {
   });
   elSubgroupSection.style.display = hasSubgroup ? "" : "none";
   elSubgroupTable.innerHTML = (hasSubgroup && isMHorPeto)
-    ? `<p class="reg-note" style="margin:4px 0 8px">⚠ Subgroup pooling uses inverse-variance (DL) weights — switch to DL or REML for M-H subgroup analysis.</p>` + subgroupHTML
+    ? `<p class="reg-note" style="margin:4px 0 8px">⚠ Subgroups are pooled with inverse-variance (DL) weights, not with Mantel-Haenszel or Peto.</p>` + subgroupHTML
     : subgroupHTML;
   renderStudyTable(all, m, profile, alpha);
   _animateFresh(document.getElementById("studyTable"));
@@ -3487,7 +3749,7 @@ function _renderAllResults(ctx) {
   pCurvePlot.result = pcurve;
   pUniformPlot.result = puniform; pUniformPlot.m = m; pUniformPlot.profile = profile;
   renderPCurvePanel(pcurve, { theme: appState.plotTheme });
-  renderPUniformPanel(puniform, m, profile, { theme: appState.plotTheme, ciLabel: `${Math.round((1 - alpha) * 100)}% CI` });
+  renderPUniformPanel(puniform, m, profile, { theme: appState.plotTheme, ciLabel: `${ciLevel}% CI` });
   renderSelectionModelPanel(selResult, selectionLabel(selModeVal, selPreset), profile, ciLevel, ivMethod);
 
   // ── Regression panel ─────────────────────────────────────────────────────────
@@ -3495,27 +3757,25 @@ function _renderAllResults(ctx) {
   if (ls) {
     appState.results.reg = null;
     appState.results.ls  = ls.rankDeficient ? null : ls;
-    renderLocationScalePanel(ls, ciMethod, kExcluded, alpha, ivNote);
+    renderLocationScalePanel(ls, kExcluded, alpha, inverseVarianceNote(ctx, ivMethod ? undefined : ""));
   } else {
     appState.results.ls  = null;
     appState.results.reg = _withNumbers(reg);
     const _allTermMods = [...moderators, ...interactions.map(ix => ({ name: ix.name }))];
-    renderRegressionPanel(reg ?? {}, method, ciMethod, kExcluded, _allTermMods, alpha, studies);
+    renderRegressionPanel(reg ?? {}, method, ciMethod, kExcluded, _allTermMods, alpha, studies, ctx.m.isMH || ctx.m.isPeto ? ivNote : "");
   }
   document.getElementById("permSection").style.display = appState.results.reg && !appState.results.reg.isGLMM ? "" : "none";   // not for location-scale models or a GLMM
-  _clearPermResults();
 
   appState.results.alpha = alpha;   // of this run, for contrasts tested later
 
   _renderForestAndBubbles(ctx);
 
   // A GOSH plot of the same studies is kept, so its note must follow the method of this run
-  if (goshState.result) renderGoshInfo(goshState.result, goshState.profile, inverseVarianceNote(ctx, ""));
+  if (goshState.result) renderGoshInfo(goshState.result, inverseVarianceNote(ctx, ""));
 }
 
 // The run in Standard mode. Returns "" or, if there are no results, the reason.
 function _runStandardAnalysis() {
-  _stopGosh();
   document.querySelectorAll(".results-section").forEach(d => { d.removeAttribute("open"); d.style.display = ""; });
   // Restore standard forest area (may have been hidden by a prior MV run)
   const _sf = document.getElementById("forestSection");
@@ -3530,11 +3790,11 @@ function _runStandardAnalysis() {
   const profile = effectProfiles[type];
 
   // ── Phase 1: Parse input table ────────────────────────────────────────
-  const { studies, excluded, softWarnings, missingCorrelation } = collectStudies(type, scaleModerators);
+  const { studies, excluded, softWarnings, missingCorrelation } = collectStudies(scaleModerators);
 
   if (!studies.length) {
     updateValidationWarnings(studies, excluded, softWarnings);
-    return "No valid studies to analyse. Check the input table for errors.";
+    return "No valid studies to analyse. See the messages below the table.";
   }
 
   // ── Shared settings ───────────────────────────────────────────────────
@@ -3559,30 +3819,24 @@ function _runStandardAnalysis() {
   const selPreset   = document.getElementById("selPreset").value;
   const selWeightFn = document.getElementById("selWeightFn").value;
   const selSides    = parseInt(document.getElementById("selSides").value, 10);
-  const rawSelCuts  = document.getElementById("selCuts").value
-    .split(",").map(s => parseFloat(s.trim())).filter(isFinite);
-  const selCuts = rawSelCuts.length >= 2 && Math.abs(rawSelCuts[rawSelCuts.length - 1] - 1) < 1e-9
-    ? rawSelCuts
-    : [...rawSelCuts.filter(c => c < 1), 1.0];
-  // Number(), not a filter: a mistyped weight must be reported, not dropped
-  const selWeights   = document.getElementById("selWeights").value.split(",").map(s => s.trim() === "" ? NaN : Number(s));
   const selDirection = document.getElementById("selDirection").value;
 
-  // Bayesian prior settings
-  const bayesMu0      = parseFloat(document.getElementById("bayesMu0")?.value)      || 0;
-  const bayesSigmaMu  = Math.max(0.01, parseFloat(document.getElementById("bayesSigmaMu")?.value)  || 1);
-  const bayesSigmaTau = Math.max(0.01, parseFloat(document.getElementById("bayesSigmaTau")?.value) || 0.5);
-
-  // Fail-safe N settings
-  const fsnTrivial   = Math.max(0.001, parseFloat(document.getElementById("fsnTrivial")?.value) || 0.1);
-  const fsnDirection = document.getElementById("fsnDirection")?.value ?? "auto";
+  // Typed settings. A value that cannot be used is NaN, and the analysis that needs it gets the reason instead of a number
+  const typed = readTypedSettings();
+  const [fsnTrivial, bayesMu0, bayesSigmaMu, bayesSigmaTau] = ["fsnTrivial", "bayesMu0", "bayesSigmaMu", "bayesSigmaTau"].map(id => typed.numbers[id].value);
+  const { cuts: selCuts, weights: selWeights, problems } = typed;
+  const reasons = pairs => pairs.filter(([, id]) => problems[id]).map(([label, id]) => `${label}: ${problems[id]}`).join(" ");
+  const bayesProblem = reasons([["Prior mean μ₀", "bayesMu0"], ["Prior SD of μ, σ(μ)", "bayesSigmaMu"], ["Prior SD of τ, σ(τ)", "bayesSigmaTau"]]);
+  const orwinProblem = reasons([["Threshold", "fsnTrivial"]]);
+  const selProblem   = [problems.selCuts, problems.selWeights].filter(Boolean).join(" ");
 
   const opts = {
     method, ciMethod, alpha, type, useTF, tfEstimator, useTFAdjusted,
     isMHorPeto, hasClusters, rveRho, rveMode, threeLevelMethod, modSpec, scaleModSpec, interactionSpec, cumulativeOrder,
     selModeVal, selPreset, selWeightFn, selSides, selCuts, selWeights, selDirection,
     bayesMu0, bayesSigmaMu, bayesSigmaTau,
-    fsnTrivial, fsnDirection,
+    fsnTrivial,
+    selProblem, bayesProblem, orwinProblem,
   };
 
   // ── Phases 2–6: Pure computation (no DOM) ────────────────────────────
@@ -3622,26 +3876,42 @@ function _runStandardAnalysis() {
 }
 
 // ── Thin coordinator ──────────────────────────────────────────────────────────
+// A GLMM fits its model once for each study that is left out or added: with many studies a run takes seconds
+const GLMM_MANY = 100;
+const _slowNote = (method, k) => method === "GLMM" && k >= GLMM_MANY ? "With a GLMM and this many studies, this can take a while." : "";
+function _runNote() {
+  if (mvState.active || document.getElementById("tauMethod").value !== "GLMM") return "";
+  const studies = [...document.querySelectorAll("#inputTable tr")]
+    .filter(row => row.querySelector("input") && !row.classList.contains("row-pending-delete") && !isEmptyRow(row));
+  return _slowNote("GLMM", studies.length);
+}
+
 async function runAnalysis() {
   if (_analysisRunning) return false;
   _analysisRunning = true;
-  const _runBtn      = document.getElementById("run");
-  const _runProgress = document.getElementById("runProgress");
-  if (_runBtn)      { _runBtn.disabled = true; _runBtn.innerHTML = "Running\u2026"; }
-  if (_runProgress) _runProgress.hidden = false;
-  // Double-rAF: first fires before paint, second fires after — guarantees the
-  // progress bar has been painted before the synchronous computation blocks.
-  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const _runBtn = document.getElementById("run");
+  if (_runBtn) { _runBtn.disabled = true; _runBtn.innerHTML = "Running\u2026"; }
   let problem = "The analysis stopped with an unexpected error.";
   try {
-    scheduleSave();
-    if (mvState.active) problem = runMVAnalysis() ? "" : "No results: see the messages below the table.";
-    else                problem = _runStandardAnalysis();
+    await whileBusy("Calculating\u2026", () => {
+      scheduleSave();
+      _hideCsvWarning();
+      document.getElementById("convergenceToast").hidden = true;   // of the run before
+      // In both modes: GOSH and the permutation test belong to the results that are replaced now. A switch of mode alone
+      // stops neither: until the next run those results are still shown, and are still what a report is made of
+      _stopGosh();
+      _clearPermResults();
+      if (_tableIsEmpty()) {
+        if (mvState.active) updateMVValidationWarnings(); else revalidateTable();
+        problem = NOTHING_TO_RUN;
+      } else if (mvState.active) problem = runMVAnalysis() ? "" : "No results: see the messages below the table.";
+      else problem = _runStandardAnalysis();
+    }, _runNote());
     return !problem;
   } finally {
     if (problem) clearResults(problem);
     _analysisRunning = false;
-    if (_runBtn)     { _runBtn.disabled = false; _runBtn.textContent = 'Run'; }
-    if (_runProgress) _runProgress.hidden = true;
+    if (_runBtn) { _runBtn.disabled = false; _runBtn.textContent = 'Run'; }
+    announce(problem || "Analysis complete.");
   }
 }

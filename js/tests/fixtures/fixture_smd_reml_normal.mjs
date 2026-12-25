@@ -25,7 +25,7 @@ export default {
     selModeVal: 'mle', selPreset: 'b5', selWeightFn: 'vevea-hedges', selSides: 2,
     selCuts: [0.025, 0.05, 1.0],
     bayesMu0: 0, bayesSigmaMu: 1, bayesSigmaTau: 0.5,
-    fsnTrivial: 0.1, fsnDirection: 'auto',
+    fsnTrivial: 0.1,
   },
 
   // Extra display settings normally read from DOM at report-assembly time.
@@ -44,7 +44,7 @@ export default {
     { section: 'summary', path: 'm.seRE', label: 'RE SE'        },
     { section: 'summary', path: 'm.FE',   label: 'FE estimate'  },
     { section: 'summary', path: 'm.tau2', label: 'tau²'         },
-    { section: 'summary', path: 'm.I2',   label: 'I²'           },
+    { section: 'summary', path: 'm.I2',   label: 'I²', pct: true },
     { section: 'summary', path: 'm.Q',    label: 'Q statistic'  },
     // ── Publication-bias table (sections.pubBiasData) ───────────────────────
     { section: 'pubBias', path: 'egger.intercept', label: 'Egger intercept' },

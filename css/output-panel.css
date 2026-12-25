@@ -195,13 +195,6 @@
   max-width: 100%;
 }
 
-/* Scrollable wrapper for wide tables inside #results */
-.results-table-scroll {
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  max-width: 100%;
-}
-
 /* Wide auto-generated tables that need horizontal scroll */
 #influenceDiagTable {
   overflow-x: auto;
@@ -314,6 +307,9 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* #results th is left-aligned: in the multivariate tables the headings must stand over their numbers */
+#results .reg-table th:not(:first-child) { text-align: right; }
+
 .reg-table th:first-child,
 .reg-table td:first-child {
   text-align: left;
@@ -336,7 +332,7 @@
 .reg-note {
   font-size: var(--font-size-sm);
   color: var(--fg-muted);
-  opacity: 0.7;
+  opacity: 0.85;
   margin-top: 8px;
   line-height: 1.6;
 }
@@ -540,6 +536,11 @@
   border-radius: var(--radius-xs);
 }
 
+.results-section > summary > h3 {
+  margin: 0;
+  font: inherit;
+}
+
 .results-section > summary::-webkit-details-marker {
   display: none;
 }
@@ -581,7 +582,7 @@
   color: var(--fg-subtle, var(--fg-muted));
   letter-spacing: 0;
   text-transform: none;
-  opacity: 0.65;
+  opacity: 0.9;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -607,7 +608,7 @@
 #permSection {
   margin: 10px 0 4px;
   padding: 8px 10px;
-  border-top: 1px solid var(--border-color, #ddd);
+  border-top: 1px solid var(--border);
 }
 .perm-controls {
   display: flex;

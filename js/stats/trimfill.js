@@ -8,26 +8,30 @@
 //   R0 — Run test: k0 = (k − max_rank_on_smaller_side) − 1
 //   Q0 — Chi-square: k0 = k − ½ − √(2k² − 4·Sr + ¼)
 //
-// Algorithm matches metafor 4.8-0 trimfill.rma.uni() exactly.
-// Cross-validated on BCG (RR, DL) and a mixed k=12 dataset.
+// Same algorithm as trimfill() for rma.uni() objects in metafor 5.2-1: the side, the ranks, k0 and the imputed effects. js/tests/harness/run-crosscheck.mjs
+// compares them for random data and every τ² estimator except GENQ, SQGENQ and GENQM, with which metafor also pools by the custom weights.
+// If all vi are equal, metafor stops with an error; here the side is counted (detectSide).
+// As in metafor there is no result with fewer than 3 studies, if k0 does not settle, if the number under the root in Q0 is negative, or if R0 finds no effect on
+// the smaller side: then filled is empty, convergence.converged is false and convergence.reason says why. trimFillProblem() in sections.js has the sentences.
 //
 // Exports
 // -------
-//   trimFill(studies, method, estimator, maxIter) → study[]
+//   trimFill(studies, method, estimator, maxIter) → { filled, side, convergence }
 //     studies   — array of { yi, vi, label } objects
 //     method    — τ² estimator passed to meta() (default "DL")
 //     estimator — "L0" | "R0" | "Q0" (default "L0")
 //     maxIter   — convergence iteration cap (default 100)
-//     Returns only the imputed (filled) studies; caller combines
-//     them with the originals to form the augmented dataset.
+//     filled holds the imputed studies only; the caller combines them with the
+//     originals to form the augmented dataset.
+//     side: where studies are missing, "left" or "right"; null if it was not determined
 //
 // Dependencies
 // ------------
-//   analysis.js  meta()
-//   linalg.js    wls()
+//   analysis.js    meta()
+//   regression.js  metaRegression()
 
 import { meta } from "./analysis.js";
-import { wls } from "../core/linalg.js";
+import { metaRegression } from "./regression.js";
 
 // ---------------------------------------------------------------------------
 // Internal helper: stable argsort (ascending yi)
@@ -49,45 +53,34 @@ function rankAbs(absVals) {
 }
 
 // ---------------------------------------------------------------------------
-// Internal helper: determine which side to fill.
-// Fits a WLS regression yi ~ 1 + sqrt(vi) with weights 1/vi.
-// If the slope (β₁) < 0 → side = "right" (negate yi).
-// If all vi are equal sqrt(vi) is constant → regression fails → fall back
-// to counting: if right side has more studies, side = "left" (no flip).
+// Internal helper: the side on which studies are missing, as in metafor: "right" if the effects fall with their standard errors, otherwise "left".
+// The slope is that of the random-effects regression yi ~ 1 + sqrt(vi) with the chosen τ² estimator, not Egger's (weights 1/vi).
+// If τ² did not converge, the slope at its last value counts. If all standard errors are equal there is no slope, and metafor stops with an error:
+// here the side of the centre with more studies has too many.
 // ---------------------------------------------------------------------------
-function detectSide(studies, center) {
-  const k = studies.length;
-  // Try WLS regression yi ~ [1, sqrt(vi)] with w = 1/vi
-  try {
-    const X = studies.map(s => [1, Math.sqrt(s.vi)]);
-    const y = studies.map(s => s.yi);
-    const w = studies.map(s => 1 / s.vi);
-    const { beta, rankDeficient } = wls(X, y, w);
-    if (!rankDeficient && isFinite(beta[1])) return beta[1] < 0 ? "right" : "left";
-  } catch (_) { /* fall through */ }
-  // Fallback: count which side of the current center has more studies.
-  // "left" means right-side excess → fill on left; "right" means left excess → fill right.
-  const nRight = studies.filter(s => s.yi > center).length;
-  const nLeft  = studies.filter(s => s.yi < center).length;
-  return nRight >= nLeft ? "left" : "right";
+function detectSide(studies, method, center) {
+  const { beta: [, slope], se: [, error] } = metaRegression(studies.map(({ yi, vi }) => ({ yi, vi, mods: { se: Math.sqrt(vi) } })), [{ key: "se", type: "continuous" }], method);
+  if (isFinite(slope)) return slope < -1e-10 * error ? "right" : "left";      // a slope of 0 has rounding errors, for effects that are symmetric
+  const above = studies.filter(s => s.yi > center).length, below = studies.filter(s => s.yi < center).length;
+  return above >= below ? "left" : "right";
 }
 
 // ---------------------------------------------------------------------------
 // Duval & Tweedie (2000) Trim and Fill — L0, R0, Q0 estimators.
-// Algorithm matches metafor 4.8-0 trimfill.rma.uni().
+// See the top of the file for the differences from metafor.
 // ---------------------------------------------------------------------------
 export function trimFill(studies, method = "DL", estimator = "L0", maxIter = 100) {
-  const noFill = { filled: [], convergence: { converged: true, iters: 0, maxIters: maxIter, reason: null, source: 'trimFill_' + estimator } };
-  if (studies.length < 3) return noFill;
+  const noResult = (reason, side = null, iters = 0) => ({ filled: [], side, convergence: { converged: false, iters, maxIters: maxIter, reason, source: 'trimFill_' + estimator } });
+  if (studies.length < 3) return noResult('few_studies');
 
   const k = studies.length;
 
   // ---- Initial center for side detection ----
   const initCenter = meta(studies, method).RE;
-  if (!isFinite(initCenter)) return noFill;
+  if (!isFinite(initCenter)) return noResult('no_fit');
 
   // ---- Side detection ----
-  const side = detectSide(studies, initCenter);
+  const side = detectSide(studies, method, initCenter);
   const flip = side === "right" ? -1 : 1;   // negate if side="right"
 
   // ---- Work in flipped scale; sort ascending ----
@@ -102,8 +95,7 @@ export function trimFill(studies, method = "DL", estimator = "L0", maxIter = 100
   let center   = 0;   // center in the flipped scale
   let tau2Warm = null; // warm-start seed: previous iteration's converged τ²
   let tfIters  = 0;
-  let tfConverged = false;
-  let tfReason    = 'max_iters';
+  let settled  = false;
 
   for (; tfIters < maxIter; tfIters++) {
     const k0Prev = k0;
@@ -118,7 +110,7 @@ export function trimFill(studies, method = "DL", estimator = "L0", maxIter = 100
     // solution barely moves — typically 1–3 Newton/fixed-point steps suffice
     // instead of the 50–100 cold-start iterations for REML/ML/PM/SJ.
     const m = meta(trimStudies, method, "normal", 0.05, tau2Warm);
-    if (!isFinite(m.RE)) break;
+    if (!isFinite(m.RE)) return noResult('no_fit', side, tfIters);
     tau2Warm = m.tau2;   // capture for next iteration
     center = m.RE;
 
@@ -137,28 +129,23 @@ export function trimFill(studies, method = "DL", estimator = "L0", maxIter = 100
       // Find the largest rank among the smaller (negative-deviation) side.
       // k0 = (k − that_rank) − 1.
       const negRanks = signedRanks.filter(r => r < 0).map(r => -r);
-      if (negRanks.length === 0) {
-        k0Raw = k - 1;   // all studies on one side
-      } else {
-        k0Raw = (k - Math.max(...negRanks)) - 1;
-      }
+      if (negRanks.length === 0) return noResult('r0_one_side', side, tfIters);
+      k0Raw = (k - Math.max(...negRanks)) - 1;
     } else {  // Q0
       const Sr = signedRanks.reduce((acc, r) => r > 0 ? acc + r : acc, 0);
       const disc = 2 * k * k - 4 * Sr + 0.25;
-      // disc<0: Q0 undefined for this trimmed data (mirrors R's NaN/error).
-      // Break immediately rather than oscillating; k0=0, no fill.
-      if (disc < 0) { k0 = 0; tfReason = 'q0_disc_negative'; break; }
+      if (disc < 0) return noResult('q0_disc_negative', side, tfIters);
       k0Raw = k - 0.5 - Math.sqrt(disc);
     }
 
     k0 = Math.max(0, Math.round(k0Raw));
-    if (k0 === k0Prev) { tfConverged = true; tfReason = null; tfIters++; break; }
+    if (k0 === k0Prev) { settled = true; tfIters++; break; }
   }
 
-  const convergence = { converged: tfConverged, iters: tfIters, maxIters: maxIter,
-                        reason: tfReason, source: 'trimFill_' + estimator };
+  if (!settled) return noResult('max_iters', side, tfIters);
+  const convergence = { converged: true, iters: tfIters, maxIters: maxIter, reason: null, source: 'trimFill_' + estimator };
 
-  if (k0 === 0) return { filled: [], convergence };
+  if (k0 === 0) return { filled: [], side, convergence };
 
   // ---- Build filled (mirror-image) studies ----
   // The k0 rightmost in the sorted-flipped scale are the trimmed excess.
@@ -172,6 +159,7 @@ export function trimFill(studies, method = "DL", estimator = "L0", maxIter = 100
       const yi = flip * filledFlipped;
       return { ...orig, yi, md: yi, label: orig.label + " (filled)", filled: true };
     }),
+    side,
     convergence,
   };
 }

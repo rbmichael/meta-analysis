@@ -17,7 +17,7 @@
 # Output file mirrors the statistics displayed by the app:
 #   RE pooled estimate, SE, CI, z/t, p
 #   FE pooled estimate, SE, CI
-#   Heterogeneity: Q, tau2, I2 (Q-based), H2
+#   Heterogeneity: Q, tau2, I2, H2 (as metafor; I2 = (Q-df)/Q with MH and Peto)
 #   Prediction interval
 #   Per-study Hedges' g / effect size, SE, CI, RE weight%
 #
@@ -325,7 +325,7 @@ effect_configs <- list(
     cols        = c("x", "n"),
     trans_note  = "yi is on the DOUBLE-ARCSINE (half-sum) scale. Back-transform: sin(yi)^2 = proportion.",
     trans_cmp   = "Back-transform: sin(yi)^2 = proportion (exact as n -> Inf).",
-    # App (js/profiles.js) uses the half-sum convention matching metafor escalc('PFT'):
+    # App (js/core/profiles.js) uses the half-sum convention matching metafor escalc('PFT'):
     #   yi = 0.5*(arcsin(sqrt(x/(n+1))) + arcsin(sqrt((x+1)/(n+1)))),  vi = 1/(4(n+0.5))
     # escalc("PFT") used directly — no bypass needed.
     esc_args    = function(d) list(xi = d$x, ni = d$n)
@@ -563,8 +563,8 @@ if (is_fe_only) {
   Q        <- res_pool$QE
   Qp       <- res_pool$QEp
   df_q     <- k - 1
-  I2       <- max(0, (Q - df_q) / Q) * 100
-  H2       <- max(1, Q / df_q)
+  I2       <- res_pool$I2           # Q-based here: there is no tau2
+  H2       <- max(1, res_pool$H2)   # the app shows 1/(1 - I2), so at least 1
   # No tau2 for FE methods
   tau2_ci_lo <- NA_real_; tau2_ci_hi <- NA_real_
   I2_ci_lo   <- NA_real_; I2_ci_hi   <- NA_real_
@@ -582,23 +582,26 @@ if (is_fe_only) {
   }
   k <- nrow(esc)
 
+  # metafor's default tolerances are too coarse for 4 decimals
+  tight <- list(threshold = 1e-10, maxiter = 1000, tol = 1e-10)
+
   # GENQ/GENQM: tau2 from metafor (requires weights=1/vi); RE estimate then
   # recomputed with RE weights 1/(vi+tau2) to match the app convention.
   if (method_arg %in% c("GENQ", "GENQM")) {
     # metafor requires weights=1/vi for GENQ/GENQM; extract tau2, then refit
     # with that fixed tau2 so the RE estimate uses RE weights 1/(vi+tau2).
     res_mf <- rma(yi, vi, data = esc, method = method_arg, test = ci_cfg$test,
-                  weights = 1 / esc$vi)
+                  weights = 1 / esc$vi, control = tight)
     res_re <- rma(yi, vi, data = esc, tau2 = res_mf$tau2, test = ci_cfg$test)
   } else {
-    res_re <- rma(yi, vi, data = esc, method = method_arg, test = ci_cfg$test)
+    res_re <- rma(yi, vi, data = esc, method = method_arg, test = ci_cfg$test, control = tight)
   }
   res_fe <- rma(yi, vi, data = esc, method = "FE")
   pred   <- if (k >= 3) predict(res_re) else NULL
   wts_re <- weights(res_re)
   wts_fe <- weights(res_fe)
 
-  # Profile Likelihood CI: manual bisection matching profileLikCI() in js/bayes.js.
+  # Profile Likelihood CI: manual bisection matching profileLikCI() in js/stats/bayes.js.
   # For each mu, profile_t2(mu) solves the score equation sum((yi-mu)^2/(vi+t2)^2)
   # = sum(1/(vi+t2)) via uniroot; returns 0 when score(0) <= 0.
   # pl_obj(mu) = ll(mu, profile_t2(mu)) - (lmax - chi2(0.95,1)/2).
@@ -606,7 +609,7 @@ if (is_fe_only) {
   # Point estimate, SE, z-stat, p-value remain REML/Wald-based (matches app).
   # Prediction interval uses t(k-1, 0.975) — same convention as app for PL.
   if (ci_arg == "PL") {
-    res_ml <- tryCatch(rma(yi, vi, data = esc, method = "ML"),
+    res_ml <- tryCatch(rma(yi, vi, data = esc, method = "ML", control = tight),
                        error = function(e) NULL)
     if (!is.null(res_ml)) {
       tau2_ml <- res_ml$tau2
@@ -649,25 +652,22 @@ if (is_fe_only) {
     }
   }
 
-  # Q-based I2 -- matches app formula (Q-df)/Q, clamped [0,100]
   Q    <- res_re$QE
   Qp   <- res_re$QEp
   df_q <- k - 1
-  I2   <- max(0, (Q - df_q) / Q) * 100
-
-  # H2 point estimate: max(1, Q/df) -- clamped so H2 >= 1 (matches app)
-  H2 <- max(1, Q / df_q)
+  I2   <- res_re$I2   # tau2/(tau2 + typical vi)
+  H2   <- res_re$H2   # tau2/(typical vi) + 1
 
   # Q-profile CIs for tau2, I2, H2 -- same method as app's heterogeneityCIs().
   # Q-profile bounds are data-dependent, not estimator-dependent, so for methods
   # using fixed tau2 (GENQ, GENQM) we run confint on a REML model.
   res_re_for_ci <- if (method_arg %in% c("GENQ", "GENQM")) {
-    tryCatch(rma(yi, vi, data = esc), error = function(e) NULL)
+    tryCatch(rma(yi, vi, data = esc, control = tight), error = function(e) NULL)
   } else {
     res_re
   }
   ci_het <- if (!is.null(res_re_for_ci)) {
-    tryCatch(suppressWarnings(confint(res_re_for_ci)), error = function(e) NULL)
+    tryCatch(suppressWarnings(confint(res_re_for_ci, control = tight)), error = function(e) NULL)
   } else NULL
 
   get_ci_row <- function(rn, col) {
@@ -706,36 +706,12 @@ if (!is_fe_only && k >= 3) {
     df        = k - 2L
   )
 
-  # Begg (1994): manual implementation matching js/pubbias.js exactly.
-  # Correlates raw yi against vi (NOT FE-adjusted residuals, which is what
-  # ranktest() uses). Uses Kendall-Gibbons tie-corrected variance, continuity-
-  # corrected z, and tau_b denominator. ranktest() diverges because it first
-  # adjusts yi by y*_j = y_j - v_j*FE (study-specific offset), changing the
-  # ordering and giving a different S.
-  {
-    tie_vars <- function(vals) {
-      cnts <- table(vals)
-      list(var_term = sum(cnts * (cnts - 1) * (2 * cnts + 5)),
-           pairs    = sum(cnts * (cnts - 1) / 2))
-    }
-    S_bg <- 0L
-    for (i in seq_len(k - 1)) {
-      for (j in (i + 1L):k) {
-        S_bg <- S_bg + sign(yi_pb[i] - yi_pb[j]) * sign(vi_pb[i] - vi_pb[j])
-      }
-    }
-    ts_x_bg  <- tie_vars(yi_pb)
-    ts_y_bg  <- tie_vars(vi_pb)
-    varS_bg  <- (k * (k - 1) * (2 * k + 5) -
-                 ts_x_bg$var_term - ts_y_bg$var_term) / 18
-    z_bg     <- if (S_bg == 0 || varS_bg <= 0) 0 else
-                (abs(S_bg) - 1) / sqrt(varS_bg) * sign(S_bg)
-    p_bg     <- 2 * (1 - pnorm(abs(z_bg)))
-    p0_bg    <- k * (k - 1) / 2
-    denom_bg <- sqrt((p0_bg - ts_x_bg$pairs) * (p0_bg - ts_y_bg$pairs))
-    tau_bg   <- if (denom_bg > 0) S_bg / denom_bg else 0
-    begg <- list(tau = tau_bg, z = z_bg, p = p_bg)
-  }
+  # Begg & Mazumdar (1994): metafor's ranktest() gives tau and p. It reports no z, so z is that of cor.test() for the same
+  # two variables: the standardized deviates of rstandard() for the fixed-effect model, and vi.
+  fe_pb   <- rma(yi_pb, vi_pb, method = "FE")
+  rank_mf <- ranktest(fe_pb)
+  begg <- list(tau = unname(rank_mf$tau), p = rank_mf$pval,
+               z = unname(cor.test(rstandard(fe_pb)$z, vi_pb, method = "kendall", exact = FALSE)$statistic))
 
   # FAT-PET: WLS of yi ~ sei, weights=1/vi; FAT=slope test, PET=intercept
   fat_fit  <- lm(yi_pb ~ sei_pb, weights = 1/vi_pb)
@@ -756,8 +732,10 @@ if (!is_fe_only && k >= 3) {
     df           = fat_df
   )
 
-  # PEESE: WLS of yi ~ vi, weights=1/vi; use if PET intercept p < 0.10
-  use_peese <- is.finite(fat_pet$pet_p) && fat_pet$pet_p < 0.10
+  # PEESE: WLS of yi ~ vi, weights=1/vi; used if the PET intercept is significant at 10%, one-sided in the direction of the
+  # fixed-effect estimate (Stanley, Doucouliagos & Ioannidis 2017)
+  pet_p1    <- pt(sign(sum(yi_pb / vi_pb)) * fat_pet$pet_t, df = fat_df, lower.tail = FALSE)
+  use_peese <- is.finite(pet_p1) && pet_p1 < 0.10
   peese <- if (use_peese) {
     pf  <- lm(yi_pb ~ vi_pb, weights = 1/vi_pb)
     ps  <- summary(pf)
@@ -774,10 +752,10 @@ if (!is_fe_only && k >= 3) {
     )
   } else NULL
 
-  # Fail-safe N (Rosenthal 1979)
-  sum_z_fsn  <- sum(abs(yi_pb) / sei_pb)
-  z_crit_fsn <- qnorm(0.95)   # one-tailed alpha=0.05 => 1.6449
-  fsn_n      <- max(0, floor((sum_z_fsn / z_crit_fsn)^2 - k))
+  # Fail-safe N (Rosenthal 1979), one-tailed alpha = 0.05; the z of the studies keep their signs
+  fsn_n      <- fsn(yi_pb, vi_pb, type = "Rosenthal", alpha = 0.05)$fsnum
+  sum_z_fsn  <- sum(yi_pb / sei_pb)
+  z_crit_fsn <- qnorm(0.95)
 
   # TES (Ioannidis & Trikalinos 2007): power averaged over N(FE estimate, tau2), exact test
   tes_fit <- tes(yi_pb, vi_pb, theta = as.numeric(coef(rma(yi_pb, vi_pb, method = "FE"))), tau2 = res_re$tau2,
@@ -785,32 +763,32 @@ if (!is_fe_only && k >= 3) {
   tes <- list(O = tes_fit$O, E = tes_fit$E, p = tes_fit$pval, test = tes_fit$test,
               theta = tes_fit$theta, tau2 = res_re$tau2)
 
-  # WAAP-WLS (Stanley & Doucouliagos 2015)
-  wls_wts  <- 1 / vi_pb
-  wls_est  <- sum(wls_wts * yi_pb) / sum(wls_wts)
+  # WAAP-WLS (Stanley, Doucouliagos & Ioannidis 2017): unrestricted weighted least squares by lm(), of the studies with a
+  # power of at least 0.80, or of all studies when fewer than 2 have it
+  wls_all  <- lm(yi_pb ~ 1, weights = 1/vi_pb)
+  wls_est  <- unname(coef(wls_all))
   pow_waap <- pnorm(abs(wls_est)/sei_pb - z025) + pnorm(-z025 - abs(wls_est)/sei_pb)
   adeq     <- pow_waap >= 0.80
   k_adeq   <- sum(adeq)
-  fallback <- k_adeq == 0L
-  sw       <- if (fallback) wls_wts else wls_wts[adeq]
-  sy       <- if (fallback) yi_pb   else yi_pb[adeq]
-  waap_est <- sum(sw * sy) / sum(sw)
-  waap_se  <- sqrt(1 / sum(sw))
-  waap_z   <- waap_est / waap_se
+  fallback <- k_adeq < 2L
+  waap_fit <- if (fallback) wls_all else lm(yi_pb ~ 1, weights = 1/vi_pb, subset = adeq)
+  waap_co  <- summary(waap_fit)$coefficients
+  waap_ci  <- confint(waap_fit)
   waap <- list(
-    estimate   = waap_est,
-    se         = waap_se,
-    ci_lb      = waap_est - z025 * waap_se,
-    ci_ub      = waap_est + z025 * waap_se,
-    z          = waap_z,
-    p          = 2 * (1 - pnorm(abs(waap_z))),
+    estimate   = waap_co[1, 1],
+    se         = waap_co[1, 2],
+    ci_lb      = waap_ci[1, 1],
+    ci_ub      = waap_ci[1, 2],
+    t          = waap_co[1, 3],
+    df         = df.residual(waap_fit),
+    p          = waap_co[1, 4],
     k_adequate = k_adeq,
     wls_est    = wls_est,
     fallback   = fallback
   )
 
   # Henmi-Copas (2010): requires metafor::hc(); uses DL tau2 internally
-  hc_raw <- tryCatch(hc(res_re), error = function(e) NULL)
+  hc_raw <- tryCatch(hc(res_re, control = tight), error = function(e) NULL)
   hc_out <- if (!is.null(hc_raw)) {
     # metafor hc() uses $b in older versions; try $b, then $beta, then $estimate
     hc_b <- if (!is.null(hc_raw$b)) hc_raw$b else
@@ -829,6 +807,7 @@ if (!is_fe_only && k >= 3) {
     begg      = begg,
     fat_pet   = fat_pet,
     use_peese = use_peese,
+    pet_p1    = pet_p1,
     peese     = peese,
     fsn_n     = fsn_n,
     sum_z_fsn = sum_z_fsn,
@@ -933,24 +912,18 @@ if (!is_fe_only) {
      "  95% CI: [", fmt(tau2_ci_lo, 6), ", ", fmt(tau2_ci_hi, 4), "]")
   lp("tau:           ", fmt(sqrt(res_re$tau2), 6))
 }
-lp("I2 (Q-based):  ", fmt_pct(I2, 1),
+lp("I2:            ", fmt_pct(I2, 1),
    if (!is_fe_only) paste0("  95% CI: [", fmt(I2_ci_lo, 1), "%, ", fmt(I2_ci_hi, 1), "%]") else "")
-lp("H2 (clamped):  ", fmt(H2),
+lp("H2:            ", fmt(H2),
    if (!is_fe_only) paste0("  95% CI: [", fmt(H2_ci_lo), ", ", fmt(H2_ci_hi), "]") else "")
 lp("")
 lp("  Notes on heterogeneity:")
-lp("  - I2 point estimate uses Q-based formula (Q-df)/Q, matching the app.")
 if (!is_fe_only) {
-  lp("    metafor prints tau2/(tau2+v_typical) instead; they may diverge slightly.")
-  lp("  - H2 clamped to >= 1. Raw Q/df = ", fmt(Q/df_q), ".")
-  lp("  - I2/H2 CI bounds use Q-profile inversion (same method as the app).")
-  if (effect_arg == "SMD") {
-    lp("  - I2 CI upper / H2 CI upper may differ from the app by ~2 ppt / ~0.04.")
-    lp("    Root cause: vi formula approximation -- see KNOWN DIVERGENCES below.")
-  }
+  lp("  - I2 = tau2/(tau2 + typical vi) and H2 = tau2/(typical vi) + 1, as metafor and the app.")
+  lp("  - The CI bounds are from the Q-profile interval of tau2 (confint), as in the app.")
 } else {
-  lp("  - No tau2/CI: MH and Peto are fixed-effect methods.")
-  lp("  - H2 clamped to >= 1. Raw Q/df = ", fmt(Q/df_q), ".")
+  lp("  - No tau2 or CI: MH and Peto are fixed-effect methods, and I2 = (Q-df)/Q, at least 0.")
+  lp("  - H2 is at least 1, as in the app. Q/df = ", fmt(Q/df_q), ".")
 }
 lp("")
 
@@ -986,7 +959,7 @@ if (!is.null(pub_bias)) {
   lp("  tau = ", fmt(pb$begg$tau),
      "  z = ", fmt(pb$begg$z),
      "  p = ", fmt_p(pb$begg$p))
-  lp("  Kendall rank correlation (continuity-corrected z)")
+  lp("  Kendall rank correlation of the standardized deviates and vi (metafor ranktest)")
   lp("")
 
   lp("FAT bias test (Stanley-Doucouliagos 2008):")
@@ -1000,7 +973,7 @@ if (!is.null(pub_bias)) {
 
   lp("PET-PEESE:")
   if (pb$use_peese) {
-    lp("  [FAT intercept p = ", fmt_p(pb$fat_pet$pet_p), " < 0.10  =>  using PEESE]")
+    lp("  [PET intercept, one-sided p = ", fmt_p(pb$pet_p1), " < 0.10  =>  using PEESE]")
     lp("  PEESE estimate = ", fmt(pb$peese$estimate),
        "  SE = ", fmt(pb$peese$se),
        "  t = ", fmt(pb$peese$t),
@@ -1009,7 +982,7 @@ if (!is.null(pub_bias)) {
     lp("  95% CI: [", fmt(pb$peese$ci_lb), ", ", fmt(pb$peese$ci_ub), "]")
     lp("  WLS of yi ~ vi (not sei), weights=1/vi")
   } else {
-    lp("  [FAT intercept p = ", fmt_p(pb$fat_pet$pet_p), " >= 0.10  =>  using PET]")
+    lp("  [PET intercept, one-sided p = ", fmt_p(pb$pet_p1), " >= 0.10  =>  using PET]")
     lp("  PET estimate = ", fmt(pb$fat_pet$pet_estimate),
        "  SE = ", fmt(pb$fat_pet$pet_se),
        "  t = ", fmt(pb$fat_pet$pet_t),
@@ -1033,10 +1006,10 @@ if (!is.null(pub_bias)) {
   lp("  True effects ~ N(FE estimate, tau2) = N(", fmt(pb$tes$theta), ", ", fmt(pb$tes$tau2), ")")
   lp("")
 
-  lp("WAAP-WLS (Stanley-Doucouliagos 2015):")
+  lp("WAAP-WLS (Stanley-Doucouliagos-Ioannidis 2017):")
   lp("  estimate = ", fmt(pb$waap$estimate),
      "  SE = ", fmt(pb$waap$se),
-     "  z = ", fmt(pb$waap$z),
+     "  t = ", fmt(pb$waap$t), "  (df = ", pb$waap$df, ")",
      "  p = ", fmt_p(pb$waap$p))
   lp("  95% CI: [", fmt(pb$waap$ci_lb), ", ", fmt(pb$waap$ci_ub), "]")
   lp("  WLS est (all studies) = ", fmt(pb$waap$wls_est),
@@ -1099,9 +1072,8 @@ lp("")
 div_n <- 1L
 
 if (effect_arg %in% c("SMD_paired", "SMCC")) {
-  lp(div_n, ". J FORMULA NOTE (app now uses exact J)")
-  lp("   App uses hedgesJ(df) = exp(lgamma(df/2) - 0.5*log(df/2) - lgamma((df-1)/2)),")
-  lp("   matching metafor exactly. No residual from J.")
+  lp(div_n, ". SMALL-SAMPLE CORRECTION J (no difference)")
+  lp("   The app uses the exact J = exp(lgamma(df/2) - 0.5*log(df/2) - lgamma((df-1)/2)), as metafor.")
   lp("")
   div_n <- div_n + 1L
 }
@@ -1110,16 +1082,18 @@ if (effect_arg == "SMD1") {
   lp("   metafor SMN:  vi = 1/n + g²/(2n)")
   lp("   App SMD1:     vi = 1/n + g²/(2(n-1))")
   lp("   The app has the degrees of freedom there, as in Hedges (1981), p. 117.")
-  lp("   vi differs by less than 1/(n-1) in relative size. yi is the same.")
+  lp("   vi differs by less than 1/(n-1) in relative size. yi is the same. Every number that")
+  lp("   depends on vi differs with it: estimates, weights, tau2, Q, I2, the bias tests,")
+  lp("   and the fail-safe N (810 here, 803 in the app). With metafor's vi the app gives")
+  lp("   all numbers of this file.")
   lp("")
   div_n <- div_n + 1L
 }
 
 if (effect_arg == "UCOR") {
-  lp(div_n, ". HYPERGEOMETRIC CORRECTION (residual < 1e-4 for |r| < 0.9)")
-  lp("   The app evaluates 2F1(1/2, 1/2; (n-2)/2; 1-r^2) via a Taylor series.")
-  lp("   metafor uses a different numerical method. For |r| < 0.9 the two agree")
-  lp("   to < 1e-4. For |r| > 0.95 differences can reach ~0.001 in yi.")
+  lp(div_n, ". HYPERGEOMETRIC CORRECTION (no difference)")
+  lp("   The app sums the series of 2F1(1/2, 1/2; (n-2)/2; 1-r^2); metafor uses another")
+  lp("   method. They agree far beyond the decimals shown here.")
   lp("")
   div_n <- div_n + 1L
 }
@@ -1131,29 +1105,18 @@ if (effect_arg %in% c("PCOR", "ZPCOR")) {
   lp("")
   div_n <- div_n + 1L
 }
-if (effect_arg == "PHI") {
-  lp(div_n, ". PHI VARIANCE FORMULA")
-  lp("   The app uses the Digby (1983) delta-method variance for PHI.")
-  lp("   metafor's default (vtype='LS') uses a different large-sample formula.")
-  lp("   The yi values (phi coefficient itself) agree exactly; vi may differ.")
-  lp("   Q, FE, and tau2 will diverge in proportion to the vi differences.")
-  lp("")
-  div_n <- div_n + 1L
-}
 if (effect_arg == "RTET") {
-  lp(div_n, ". NUMERICAL INTEGRATION (residual typically < 0.005 in yi)")
-  lp("   Tetrachoric correlation is computed via numerical bivariate-normal CDF.")
-  lp("   The app and metafor use independent implementations; small differences")
-  lp("   (~0.001-0.005) in individual yi are possible, especially for extreme")
-  lp("   proportions (< 0.10 or > 0.90). The pooled RE estimate typically agrees")
-  lp("   to 2 decimal places.")
+  lp(div_n, ". TETRACHORIC CORRELATION, NUMERICAL ERROR (up to 0.001)")
+  lp("   The app and metafor find the correlation and its variance by numerical methods of")
+  lp("   their own. yi agrees to the decimals shown; Q, tau2, H2 and the statistics that")
+  lp("   depend on vi can differ by up to 0.001.")
   lp("")
   div_n <- div_n + 1L
 }
 
 if (effect_arg == "PFT") {
   lp(div_n, ". PFT FORMULA CONVENTION — MATCH (audit 2026-05-29)")
-  lp("   Both app (js/profiles.js) and metafor escalc('PFT') use the half-sum:")
+  lp("   Both app (js/core/profiles.js) and metafor escalc('PFT') use the half-sum:")
   lp("     yi = 0.5*(arcsin(sqrt(x/(n+1))) + arcsin(sqrt((x+1)/(n+1)))),  vi = 1/(4(n+0.5))")
   lp("   Back-transform: sin(yi)^2 = proportion.")
   lp("   This script now uses escalc('PFT') directly — no bypass.")
@@ -1162,13 +1125,9 @@ if (effect_arg == "PFT") {
   div_n <- div_n + 1L
 }
 if (effect_arg %in% c("PR", "PLN", "PLO", "PAS", "PFT")) {
-  lp(div_n, ". ZERO/ONE PROPORTION HANDLING")
-  lp("   When x = 0 or x = n, the app applies a +0.5 continuity correction")
-  lp("   (adding 0.5 to x and 1 to n) before computing yi for PLN and PLO.")
-  lp("   metafor's escalc() does NOT apply this correction by default (add=0).")
-  lp("   For PR, vi = p*(1-p)/n; at p=0 or p=1 this is 0 and the study gets")
-  lp("   no weight in the app. The current dataset has no extreme proportions,")
-  lp("   so no correction was applied and yi/vi should match to rounding precision.")
+  lp(div_n, ". ZERO/ONE PROPORTION HANDLING (no difference)")
+  lp("   PR, PLN, PLO: when x = 0 or x = n, both add 0.5 to x and to n - x (escalc: add=1/2,")
+  lp("   to='only0'). PAS and PFT need no correction. The current dataset has no such study.")
   lp("")
   div_n <- div_n + 1L
 }
@@ -1193,16 +1152,10 @@ if (effect_arg %in% c("RBIS", "RPB")) {
   div_n <- div_n + 1L
 }
 if (effect_arg %in% c("IRD", "IRSD")) {
-  lp(div_n, ". REML SCALE SENSITIVITY — DATASET TIME UNITS")
-  lp("   IRD vi = x1/t1^2 + x2/t2^2 and IRSD vi = 1/(4*t1) + 1/(4*t2) both")
-  lp("   shrink quadratically as person-time t grows. When t is in the thousands")
-  lp("   (typical epidemiology) vi falls to ~1e-5 or smaller, causing both metafor's")
-  lp("   Fisher-scoring REML and the app's Newton-Raphson to converge inconsistently")
-  lp("   (metafor warns 'Fisher scoring may have gotten stuck'). The benchmark CSV")
-  lp("   uses t in the range 20-150 so that vi ~ 0.003-0.02, well within the")
-  lp("   numerically stable range for REML. For real data with large person-times,")
-  lp("   rescale the time axis (e.g. per 100 person-years instead of per person-year)")
-  lp("   before meta-analysis to avoid this instability.")
+  lp(div_n, ". LARGE PERSON-TIMES: SMALLEST VARIANCE IN THE APP")
+  lp("   vi shrinks as the person-time t grows. The app raises a vi below 1e-8 to 1e-8;")
+  lp("   metafor does not. With person-times in the millions, give the time in a larger")
+  lp("   unit (per 100 or 1000 person-years). No study of this dataset is affected.")
   lp("")
   div_n <- div_n + 1L
 }
@@ -1235,11 +1188,9 @@ if (method_arg %in% c("GENQ", "GENQM")) {
   div_n <- div_n + 1L
 }
 if (is_mh) {
-  lp(div_n, ". MANTEL-HAENSZEL POOLING")
-  lp("   rma.mh() uses the Mantel-Haenszel method, which weights studies by cell")
-  lp("   counts directly rather than by 1/vi. The pooled estimate is identical to")
-  lp("   the app's MH estimate. Zero-cell studies receive a 0.5 continuity correction")
-  lp("   by default in both metafor and the app.")
+  lp(div_n, ". MANTEL-HAENSZEL POOLING (no difference)")
+  lp("   rma.mh() and the app pool the cell counts as they are. A study with a zero cell")
+  lp("   gets 0.5 added to its cells in both only for its own yi and vi, which Q uses.")
   lp("")
   div_n <- div_n + 1L
 }
@@ -1255,7 +1206,7 @@ if (is_peto) {
 if (ci_arg == "PL") {
   lp(div_n, ". PROFILE LIKELIHOOD CI")
   lp("   CI bounds from ML log-likelihood profile bisection (matching profileLikCI()")
-  lp("   in js/bayes.js). For each mu: profile_t2(mu) solves the score equation")
+  lp("   in js/stats/bayes.js). For each mu: profile_t2(mu) solves the score equation")
   lp("   sum((yi-mu)^2/(vi+t2)^2) = sum(1/(vi+t2)) via uniroot; returns 0 if")
   lp("   score(0) <= 0. pl_obj(mu) = ll(mu,profile_t2(mu)) - (lmax - chi2(0.95)/2).")
   lp("   CI bounds are where pl_obj crosses zero.")
@@ -1266,33 +1217,25 @@ if (ci_arg == "PL") {
   div_n <- div_n + 1L
 }
 if (!is_fe_only) {
-  lp(div_n, ". PREDICTION INTERVAL (residual < 0.01 per bound)")
-  lp("   Both use: RE +/- crit * sqrt(tau2 + seRE^2).")
-  lp("   For CI method = normal, crit = z(0.975) = 1.96 in both.")
-  lp("   For CI method = t or KH, crit = t(k-1, 0.975) in both.")
-  lp("   For CI method = PL, crit = t(k-1, 0.975) in both (app convention).")
-  lp("   Any residual difference reflects independent REML tau2 estimates")
-  lp("   converging to slightly different values; this is negligible when tau2 > 0.")
-  lp("   metafor tau2 = ", fmt(res_re$tau2, 6))
+  lp(div_n, ". PREDICTION INTERVAL (no difference)")
+  lp("   Both use RE +/- crit * sqrt(tau2 + seRE^2), with crit = z(0.975) for CI method normal")
+  lp("   and t(k-1, 0.975) for t and KH (the app also for PL).")
   lp("")
   div_n <- div_n + 1L
 }
 
 if (!is.null(pub_bias)) {
   lp(div_n, ". PUBLICATION BIAS METHODS")
-  lp("   Egger: R uses OLS (lm without weights), matching js/pubbias.js. Both use")
-  lp("   df = k-2 t-test on the intercept of yi/sei ~ 1/sei. Should match exactly.")
-  lp("   Begg: R uses a manual implementation matching js/pubbias.js exactly.")
-  lp("   Both correlate raw yi vs vi with continuity-corrected normal z and tau_b.")
-  lp("   metafor::ranktest() diverges because it adjusts yi by y*_j = y_j - v_j*FE")
-  lp("   (a study-specific offset that changes the ranking) — do not use ranktest().")
-  lp("   FAT-PET/PEESE: R uses lm() with weights=1/vi, same as JS. Should match.")
-  lp("   Fail-safe N (Rosenthal): manual calculation in both; should match exactly.")
-  lp("   TES: R uses metafor::tes() with the FE estimate and the model's tau2; should match.")
-  lp("   WAAP-WLS: manual calculation in both; should match exactly.")
-  lp("   Henmi-Copas: R uses metafor::hc(), JS uses an independent port of Henmi &")
-  lp("   Copas (2010). Both use DL tau2 and FE weights. CI bounds may differ by")
-  lp("   ~0.001 due to numerical integration (JS: Simpson N=400; R: adaptive quadrature).")
+  lp("   Egger: lm() of yi/sei on 1/sei, df = k-2, as the app.")
+  lp("   Begg: ranktest(), as the app. The app's z has no continuity correction, and its p is")
+  lp("   exact without ties and k < 50.")
+  lp("   FAT-PET/PEESE: lm() with weights=1/vi. PEESE is chosen by the one-sided test of the")
+  lp("   PET intercept, as in the app.")
+  lp("   Fail-safe N (Rosenthal): fsn().")
+  lp("   TES: tes() with the FE estimate and the model's tau2.")
+  lp("   WAAP-WLS: lm(); SE multiplied by sqrt(Q/df) and a t test, as in the app.")
+  lp("   Henmi-Copas: hc(); the app has its own port. Both use the DL tau2 and FE weights.")
+  lp("   The bounds can differ by about 0.001 (numerical integration).")
   lp("")
   div_n <- div_n + 1L
 }

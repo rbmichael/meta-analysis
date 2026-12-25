@@ -5,7 +5,7 @@ Effect Type:   GENERIC (Generic (yi / vi))
 Estimator:     REML (Restricted Maximum Likelihood)
 CI Method:     normal (Normal (z-distribution))
 Studies (k):   12
-Generated:     2026-05-14 21:02:05
+Generated:     2026-12-26 01:03:46
 
 --- RANDOM-EFFECTS MODEL ---
 Estimate:      0.2852
@@ -22,21 +22,56 @@ SE:            0.0550
 --- HETEROGENEITY ---
 Q:             19.4315  (df = 11, p = 0.0538)
 tau2:          0.028719  95% CI: [0.000000, 0.1577]
-tau:           0.169467
-I2 (Q-based):  43.4%  95% CI: [0.0%, 81.0%]
-H2 (clamped):  1.7665  95% CI: [1.0000, 5.2562]
+tau:           0.169466
+I2:            43.7%  95% CI: [0.0%, 81.0%]
+H2:            1.7751  95% CI: [1.0000, 5.2562]
 
   Notes on heterogeneity:
-  - I2 point estimate uses Q-based formula (Q-df)/Q, matching the app.
-    metafor prints tau2/(tau2+v_typical) instead; they may diverge slightly.
-  - H2 clamped to >= 1. Raw Q/df = 1.7665.
-  - I2/H2 CI bounds use Q-profile inversion (same method as the app).
+  - I2 = tau2/(tau2 + typical vi) and H2 = tau2/(typical vi) + 1, as metafor and the app.
+  - The CI bounds are from the Q-profile interval of tau2 (confint), as in the app.
 
 --- PREDICTION INTERVAL (95%) ---
 [-0.0785, 0.6489]
   Formula: RE +/- z(0.975) = 1.96 * sqrt(tau2 + seRE^2)
   tau2 = 0.028719,  seRE = 0.075550
-  sqrt(tau2 + seRE^2) = 0.185545
+  sqrt(tau2 + seRE^2) = 0.185544
+
+--- PUBLICATION BIAS ---
+  Tests use yi/vi on the analysis scale (same scale as the RE model).
+
+Egger (1997):
+  intercept = 4.4816  SE = 1.0555  t = 4.2457  p = 0.0017  [df = 10]
+  OLS of yi/sei on 1/sei; H0: intercept = 0 (asymmetry indicator)
+
+Begg (1994):
+  tau = 0.8182  z = 3.7029  p = < 0.0001
+  Kendall rank correlation of the standardized deviates and vi (metafor ranktest)
+
+FAT bias test (Stanley-Doucouliagos 2008):
+  slope_sei = 4.4816  SE = 1.0555  t = 4.2457  p = 0.0017  [df = 10]
+  WLS of yi ~ sei, weights=1/vi; H0: slope_sei = 0
+
+PET-PEESE:
+  [PET intercept, one-sided p = 0.9922 >= 0.10  =>  using PET]
+  PET estimate = -0.5846  SE = 0.2012  t = -2.9052  p = 0.0157  [df = 10]
+  95% CI: [-1.0330, -0.1362]
+
+Fail-safe N (Rosenthal 1979):
+  N = 108
+  (sum_z = 17.9472  z_crit = 1.6449  [one-tailed, alpha=0.05])
+
+TES (Ioannidis-Trikalinos 2007):
+  O = 5  E = 3.6666  p = 0.2879  [one-sided, exact test]
+  True effects ~ N(FE estimate, tau2) = N(0.2473, 0.0287)
+
+WAAP-WLS (Stanley-Doucouliagos-Ioannidis 2017):
+  estimate = 0.2473  SE = 0.0731  t = 3.3812  (df = 11)  p = 0.0061
+  95% CI: [0.0863, 0.4083]
+  WLS est (all studies) = 0.2473  k adequate (power >= 0.80) = 0 / 12  [FALLBACK: no adequate studies]
+
+Henmi-Copas (2010):
+  FE estimate = 0.2473  95% CI: [0.0820, 0.4127]
+  (DL tau2 = 0.028400)
 
 --- PER-STUDY ESTIMATES ---
 Label            yi        SE   CI Lower   CI Upper     RE Wt %     FE Wt %
@@ -57,15 +92,23 @@ Study 12     0.3400    0.1924    -0.0370     0.7170       8.69%       8.19%
 --- KNOWN DIVERGENCES ---
 All differences below are expected. None indicate computation errors.
 
-1. PREDICTION INTERVAL (residual < 0.01 per bound)
-   Both use: RE +/- crit * sqrt(tau2 + seRE^2).
-   For CI method = normal, crit = z(0.975) = 1.96 in both.
-   For CI method = t or KH, crit = t(k-1, 0.975) in both.
-   Any residual difference reflects independent REML tau2 estimates
-   converging to slightly different values; this is negligible when tau2 > 0.
-   metafor tau2 = 0.028719
+1. PREDICTION INTERVAL (no difference)
+   Both use RE +/- crit * sqrt(tau2 + seRE^2), with crit = z(0.975) for CI method normal
+   and t(k-1, 0.975) for t and KH (the app also for PL).
 
-2. DISPLAY PRECISION
+2. PUBLICATION BIAS METHODS
+   Egger: lm() of yi/sei on 1/sei, df = k-2, as the app.
+   Begg: ranktest(), as the app. The app's z has no continuity correction, and its p is
+   exact without ties and k < 50.
+   FAT-PET/PEESE: lm() with weights=1/vi. PEESE is chosen by the one-sided test of the
+   PET intercept, as in the app.
+   Fail-safe N (Rosenthal): fsn().
+   TES: tes() with the FE estimate and the model's tau2.
+   WAAP-WLS: lm(); SE multiplied by sqrt(Q/df) and a t test, as in the app.
+   Henmi-Copas: hc(); the app has its own port. Both use the DL tau2 and FE weights.
+   The bounds can differ by about 0.001 (numerical integration).
+
+3. DISPLAY PRECISION
    The app displays 3 decimal places; this script prints 4.
    Differences of 0.001 in displayed values may be rounding only.
 

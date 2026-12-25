@@ -1,0 +1,171 @@
+/* ================================================================
+   SMALL AND LOW WINDOWS, ZOOM AND TOUCH — loaded last
+   There is no layout of its own for a phone: what does not fit wraps,
+   shrinks or scrolls inside a box (ui-scroll.js). A wide desktop window
+   keeps its look.
+   ================================================================ */
+
+/* ---- Any window: change nothing while everything fits ---- */
+#results,
+#subgroupTable,
+#bayesSummary,
+#bayesSensitivity,
+.guide-topic-body pre { overflow-x: auto; }
+/* Large text */
+#outputSection { overflow-wrap: break-word; }   /* a very long number, such as a wide limit on the ratio scale */
+.results-section > summary { flex-wrap: wrap; }
+.results-section > summary > h3 { min-width: 0; overflow-wrap: anywhere; }
+
+/* The messages below the input table stay in sight while the table is scrolled sideways */
+#validationWarnings { position: sticky; left: 0; overflow-wrap: anywhere; }
+#mvValidationWarnings { overflow-wrap: anywhere; }
+
+/* A value of a few digits stays readable: the table scrolls instead */
+#inputTable td input,
+#mvTable td input { min-width: 4.5em; }
+#inputTable td:first-child input { min-width: 9em; }
+#inputTable td input.group,
+#inputTable td input.cluster,
+#mvTable td:nth-child(-n+2) input { min-width: 8em; }
+
+/* Long names wrap: nothing else shows them in full */
+.preview-type-label,
+.preview-fmt-label { max-width: 100%; flex-wrap: wrap; }
+.preview-type-label select,
+.preview-fmt-label select { min-width: 0; max-width: 100%; }
+#importPreview .badge-pill { white-space: normal; overflow-wrap: anywhere; }
+.preview-table td { white-space: normal; overflow-wrap: break-word; }
+#robDataGrid .rob-study-label { white-space: normal; overflow: visible; max-width: none; }
+/* A name without spaces breaks, and the other columns keep their room */
+.study-name { display: block; min-width: 10em; overflow-wrap: anywhere; }
+#robDataGrid .study-name { max-width: 16em; }
+/* A p-value does not break after its "<" */
+#results .reg-table td:last-child { white-space: nowrap; }
+.settings-popover label.inline { flex-wrap: wrap; max-width: 100%; }
+.settings-popover select { max-width: 100%; }
+/* The tooltip of a plot is no wider than the window */
+.tooltip { white-space: normal; width: max-content; max-width: calc(100vw - 8px); box-sizing: border-box; overflow-wrap: anywhere; }
+#mvStripControls { flex-wrap: wrap; min-width: 0; }
+@media (max-width: 600px) {
+  .report-export { min-width: 0; max-width: 100%; }
+  .export-scale-label { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+  .export-scale-label select { min-width: min(155px, 100%); max-width: 100%; }
+}
+.cumfunnel-controls { flex-wrap: wrap; }
+.cumfunnel-slider { min-width: 10em; }
+
+/* The jump list is never higher than the window */
+#jumpPill { max-height: calc(100vh - 80px); overflow-y: auto; }
+.jump-pill-btn { flex-shrink: 0; }
+
+/* The help is never higher than the window, and its close button stays in sight */
+#helpPopover { max-height: calc(100vh - 40px); overflow-y: auto; }
+.help-popover-header { position: sticky; top: -10px; margin: -10px -12px 6px; padding: 10px 12px 0; background: var(--bg-elevated); }
+
+/* A box that has more to one side fades out there */
+.scroll-more-right { -webkit-mask-image: linear-gradient(to left, transparent, #000 24px); mask-image: linear-gradient(to left, transparent, #000 24px); }
+.scroll-more-left { -webkit-mask-image: linear-gradient(to right, transparent, #000 24px); mask-image: linear-gradient(to right, transparent, #000 24px); }
+.scroll-more-left.scroll-more-right {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent);
+}
+.scroll-more-right > #validationWarnings { padding-right: 24px; }
+[data-scrollbox]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* ---- The settings strip: the menus give way a little before anything moves to another line. The basis is in em, so
+   that larger text wraps instead of squeezing them ---- */
+#standardSettings .strip-label { flex: 1 1 15.5em; min-width: 0; max-width: max-content; }
+#standardSettings .strip-label select { flex: 1 1 auto; min-width: 0; }
+
+/* ---- Header: as high as its text needs; the subtitle wraps where there is no room beside the tabs ---- */
+#appHeader { height: auto; min-height: 44px; }
+#appTitle { align-items: center; }
+.app-title-sub { white-space: normal; line-height: 1.25; }
+
+@media (max-width: 1199.98px) {
+  #settingsStrip { flex-wrap: wrap; }
+  #settingsStrip .io-sep { display: none; }
+
+  /* The jump list is a bar at the bottom that scrolls sideways, instead of a column over the results */
+  #jumpPill { left: 8px; right: 8px; bottom: 8px; max-width: none; max-height: none; flex-direction: row; overflow-x: auto; padding: 4px; }
+  .jump-pill-btn { width: auto; }
+  #appLayout { scroll-padding-bottom: 64px; }
+}
+
+/* On a small screen only screen readers get the subtitle, and the tabs and buttons wrap if the text is large */
+@media (max-width: 700px) {
+  #appHeader { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 8px; padding: 2px 8px; }
+  #viewToggleGroup { flex-wrap: wrap; }
+  #appHeaderTabs { flex: 1 1 auto; }
+  .app-title-sub { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  /* ---- Guide: the list of topics above the text ---- */
+  #guidePanel { flex-direction: column; }
+  .guide-sidebar { width: auto; height: auto; max-height: 35%; flex-shrink: 0; padding: 12px 16px; border-right: none; border-bottom: 1px solid var(--border); }
+  .guide-content { min-height: 0; max-width: none; padding: 20px 16px 32px; overflow-wrap: break-word; }
+  .guide-topic-body code { overflow-wrap: anywhere; }
+
+  .settings-popover { box-sizing: border-box; min-width: 0; max-width: calc(100vw - 16px); }
+}
+
+@media (max-width: 600px) {
+  #standardSettings,
+  #mvStripControls { flex: 1 1 100%; flex-wrap: wrap; }
+  #settingsStrip .strip-label { flex: 1 1 100%; min-width: 0; max-width: none; }
+  #settingsStrip .strip-label label { min-width: 3.5em; }
+  #settingsStrip .strip-label select { flex: 1; min-width: 0; max-width: none; }
+
+  #results { padding: 12px 10px 10px; }
+  #results th, #results td,
+  .study-table th, .study-table td,
+  .reg-table th, .reg-table td { padding: 4px 6px; }
+  #results th { white-space: normal; }
+  .result-row-label, .result-label { white-space: normal; }
+
+  #helpPopover { box-sizing: border-box; width: calc(100vw - 16px); max-height: calc(100vh - 16px); left: 8px !important; right: 8px !important; }
+}
+
+/* ---- A narrow or low window: the table has a height of its own and the page scrolls ---- */
+@media (max-width: 600px), (max-height: 500px) {
+  #inputSection { max-height: none; }
+  #inputTableWrap { flex: 0 0 auto; max-height: max(75vh, 260px); }
+}
+
+/* ---- Forced colours ---- */
+@media (forced-colors: active) {
+  /* What is chosen is told by colour alone otherwise */
+  .toggle-btn.active,
+  .forest-pool-btn.active,
+  .funnel-mode-btn.active { forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight; }
+  /* The sides of the arrow of a section header are transparent, which forced colours paint */
+  .results-section > summary::after { border-left-color: Canvas; border-right-color: Canvas; }
+}
+
+/* ---- Touch ---- */
+/* iOS zooms the page when a field with smaller text gets the focus */
+@media (max-width: 600px), (pointer: coarse) and (max-width: 1365.98px) {
+  input:not([type=checkbox], [type=radio], [type=range], [type=file]),
+  select,
+  textarea { font-size: 16px !important; }
+}
+/* Targets of at least 24 by 24 px (WCAG 2.2) */
+@media (max-width: 1365.98px), (pointer: coarse) {
+  .remove-btn,
+  .clear-btn,
+  .export-btn,
+  .mod-tag button,
+  .rob-domain-tag button,
+  .help-popover-close,
+  #draftDismiss { min-width: 24px; min-height: 24px; }
+  input[type="checkbox"] { min-width: 18px; min-height: 18px; }
+  .forest-pool-btn,
+  .funnel-mode-btn,
+  .strip-popover-btn,
+  #forestNav button,
+  .settings-reset-btn,
+  .report-btn { min-height: 24px; }
+  .settings-popover select,
+  .settings-popover input:not([type=checkbox], [type=range]),
+  #outputSection select,
+  #inputSection select { min-height: 24px; }
+}

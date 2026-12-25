@@ -7,7 +7,7 @@
 // =============================================================================
 
 import { MIN_VAR } from "../core/constants.js";
-import { normalCDF, normalQuantile, chiSquareCDF, tCDF, tCritical, fCDF, fTailP, modValue } from "../core/utils.js";
+import { normalCDF, normalQuantile, chiSquareCDF, tCDF, tCritical, fTailP, modValue } from "../core/utils.js";
 import { cholFactor, cholLogDet, cholSolveVec, cholInverse, matInverse, logDet } from "../core/linalg.js";
 // bfgs is imported from selection.js to avoid a circular dep through analysis.js.
 // Safe: bfgs is only called inside mvMeta (a function body), never at module init.
@@ -33,11 +33,12 @@ function _nPsiParams(struct, P) {
 //             Ψⱼₖ = τ² for j=k, ρτ² for j≠k
 //   Diag: θ = [log τ²₁, ..., log τ²_P]
 //             Ψ = diag(exp(θ))
-//   UN:   θ = [log L₁₁, ..., log L_PP, L₂₁, L₃₁, L₃₂, ...]  (P log-diags + off-diags)
+//   UN:   θ = [log L₁₁, ..., log L_PP, L₂₁/u₂, L₃₁/u₃, L₃₂/u₃, ...]  (P log-diags + off-diags)
 //             Ψ = LL'  (L lower-triangular, positive diagonal)
+//             uᵢ = `units[i]`, the typical SE of outcome i, so that the search does not depend on the units of the data
 const csRhoMin = P => -1 / (P - 1);
 
-function _psiFromTheta(theta, struct, P) {
+function _psiFromTheta(theta, struct, P, units) {
   if (struct === "CS") {
     const tau2 = Math.exp(theta[0]);
     const lo   = csRhoMin(P);
@@ -59,7 +60,7 @@ function _psiFromTheta(theta, struct, P) {
   let t = P;
   for (let i = 1; i < P; i++)
     for (let j = 0; j < i; j++)
-      L[i][j] = theta[t++];
+      L[i][j] = units[i] * theta[t++];
   return Array.from({ length: P }, (_, i) =>
     Array.from({ length: P }, (_, j) => {
       let s = 0;
@@ -96,7 +97,7 @@ function _initTau2(studyData, P) {
 
 // Starting points θ. The likelihood can have several maxima, so the search starts from several
 // τ² (relative to the moment estimates and the sampling variances) and correlations.
-function _startingThetas(struct, P, tau2_0, meanV) {
+function _startingThetas(struct, P, tau2_0, meanV, units) {
   const lo = csRhoMin(P);
   const base = tau2_0.map(t => Math.max(MIN_VAR, t));
   const wide = tau2_0.map(t => Math.max(MIN_VAR, t, 0.1 * meanV));
@@ -113,7 +114,7 @@ function _startingThetas(struct, P, tau2_0, meanV) {
       const L = cholFactor(t.map((a, i) => t.map((b, j) => i === j ? a : rho * Math.sqrt(a * b))));
       if (L === null) continue;
       const theta = t.map((_, i) => Math.log(L[i][i]));
-      for (let i = 1; i < P; i++) for (let j = 0; j < i; j++) theta.push(L[i][j]);
+      for (let i = 1; i < P; i++) for (let j = 0; j < i; j++) theta.push(L[i][j] / units[i]);
       starts.push(theta);
     }
   }
@@ -214,6 +215,53 @@ export function vcalc(rows, { rho = 0.5, type = "constant" } = {}) {
   return { blocks, n, studyIds: [...studyMap.keys()], outcomeIds: [...allOutcomeIdSet], rho, type, warnings };
 }
 
+// The number of effects left on each outcome j after the fixed effects: nⱼ minus the coefficients that belong to j alone (its intercept, its own
+// slopes), minus a part of each common slope: nⱼ / (the number of effects on the outcomes that share it). An outcome in which a moderator has one
+// value has no part in its slope. This depends only on the design, not on ρ or the variances, and adds up to n − p over all outcomes.
+function _effectsLeft(rowsOf, slopes, moderators) {
+  const left = rowsOf.map(rows => rows.length - 1);
+  for (const { key } of moderators) {
+    const sharing = rowsOf.map((_, o) => o).filter(o => slopes !== "common" || rowsOf[o].some(r => Number(modValue(r, key)) !== Number(modValue(rowsOf[o][0], key))));
+    const total = sharing.reduce((t, o) => t + rowsOf[o].length, 0);
+    for (const o of sharing) left[o] -= slopes === "common" ? rowsOf[o].length / total : 1;
+  }
+  return left;
+}
+
+// The typical sampling variance of each outcome, for its I²: ṽⱼ = (effects left on j) / trⱼ(P), P = W − WX(X′WX)⁻¹X′W, W = V⁻¹, where trⱼ sums the
+// diagonal elements of the effects on j. Without moderators it is (nⱼ − 1) / trⱼ(P), as on metafor's website ("I² for Multilevel and Multivariate Models").
+// The website has no formula per outcome for a model with moderators: that a common slope is divided as in _effectsLeft() is a choice of this app.
+// trⱼ(PV) is no substitute. It is the same without a common slope, but with one, PV is not symmetric, and with ρ near 1 the part of an outcome in the
+// slope can be below 0 or above 1.
+// NaN if nothing is left for an outcome, such as one with a single effect. viTypical is then the harmonic mean of its variances: it is only used to
+// tell whether a τ² is negligible (sections.js), which has to work there too.
+// V is block-diagonal: V = LL′ study by study, and no n×n matrix is inverted. With R = I − QQ′, where the columns of Q are L⁻¹X made orthonormal, P = L⁻ᵀRL⁻¹:
+// Pᵢᵢ = |R L⁻¹eᵢ|². This is not a difference of large numbers, so it stays right if one variance is far smaller than the others.
+function _typicalVariances(blocks, units, left) {
+  const n = blocks.reduce((t, b) => t + b.idx.length, 0), p = blocks[0].X[0].length, Q = [];
+  const dot = (a, b) => { let t = 0; for (let i = 0; i < n; i++) t += a[i] * b[i]; return t; };
+  const project = z => { for (let pass = 0; pass < 2; pass++) for (const q of Q) { const c = dot(q, z); for (let i = 0; i < n; i++) z[i] -= c * q[i]; } return z; };
+  // L⁻¹z for the effects of one study
+  const solveL = (L, z) => { const out = []; for (let i = 0; i < z.length; i++) { let t = z[i]; for (let j = 0; j < i; j++) t -= L[i][j] * out[j]; out.push(t / L[i][i]); } return out; };
+  for (let c = 0; c < p; c++) {
+    const z = project(Float64Array.from(blocks.flatMap(b => solveL(b.L, b.X.map(row => row[c]))))), size = Math.sqrt(dot(z, z));
+    if (size > 0) Q.push(z.map(v => v / size));
+  }
+  const traceP = units.map(() => 0);
+  let start = 0;
+  for (const { idx, L } of blocks) {
+    idx.forEach((o, i) => {
+      const z = new Float64Array(n);
+      solveL(L, idx.map((_, j) => +(i === j))).forEach((v, j) => { z[start + j] = v; });
+      const whole = dot(z, z), rest = dot(project(z), z);
+      if (rest > 1e-24 * whole) traceP[o] += rest;                       // below it is only rounding error: the model fits this effect exactly
+    });
+    start += idx.length;
+  }
+  const typical = units.map((_, o) => left[o] > 1e-9 && traceP[o] > 0 ? left[o] / traceP[o] : NaN);
+  return { typical, viTypical: typical.map((v, o) => Number.isNaN(v) ? units[o] ** 2 : v) };
+}
+
 // =============================================================================
 // mvMeta — multivariate random-effects meta-analysis (REML or ML)
 // =============================================================================
@@ -238,7 +286,7 @@ export function vcalc(rows, { rho = 0.5, type = "constant" } = {}) {
  *   opts.struct  {"CS"|"Diag"|"UN"}  Ψ structure (default "CS").
  *   opts.method  {"REML"|"ML"}       Estimation method (default "REML").
  *   opts.alpha   {number}            Significance level for CIs (default 0.05).
- * @returns {Object}  See returns section in ROADMAP.md Step 2.
+ * @returns {Object}  The estimates, tests and fit indices (see the return statement), or { error, ... }.
  */
 export function mvMeta(rows, V, opts = {}) {
   const {
@@ -357,12 +405,16 @@ export function mvMeta(rows, V, opts = {}) {
   // ---- Starting values ----
   const tau2_0 = _initTau2(studyData, P);
   const meanV  = studyData.reduce((s, { Vmat }) => s + Vmat.reduce((a, row, j) => a + row[j], 0), 0) / n;
+  const units  = Array.from({ length: P }, (_, i) => {         // from the harmonic mean, so one very imprecise study does not matter
+    const w = studyData.flatMap(({ idx, Vmat }) => idx.flatMap((o, j) => o === i ? [1 / Vmat[j][j]] : []));
+    return Math.sqrt(w.length / w.reduce((a, b) => a + b, 0));
+  });
 
   // ---- Concentrated (RE)ML log-likelihood ----
   // Returns negative log-likelihood (positive) for minimisation by BFGS.
   // Fixed effects β are concentrated out analytically at each θ.
   function negLogLik(theta) {
-    const Psi = _psiFromTheta(theta, struct, P);
+    const Psi = _psiFromTheta(theta, struct, P, units);
 
     let logDetSum = 0;
     let yOy = 0;
@@ -431,11 +483,11 @@ export function mvMeta(rows, V, opts = {}) {
   }
 
   // ---- Optimise ----
-  const res = _startingThetas(struct, P, tau2_0, meanV)
-    .map(start => bfgs(negLogLik, start, { maxIter: 500, gtol: 1e-6 }))
-    .reduce((a, b) => b.fval < a.fval ? b : a);
+  // The highest maximum; of fits that are equally good, one that converged. Close to a maximum, rounding can stop a search just before it counts as converged.
+  const fits = _startingThetas(struct, P, tau2_0, meanV, units).map(start => bfgs(negLogLik, start, { maxIter: 500, gtol: 1e-6 })).sort((a, b) => a.fval - b.fval);
+  const res  = fits.find(fit => fit.converged && fit.fval < fits[0].fval + 1e-6) ?? fits[0];
   const thetaStar = res.x;
-  const Psi = _psiFromTheta(thetaStar, struct, P);
+  const Psi = _psiFromTheta(thetaStar, struct, P, units);
 
   // ---- Final accumulation pass at θ* ----
   // Re-run the likelihood components to extract β̂, XOXinv, QE, logLik.
@@ -531,9 +583,11 @@ export function mvMeta(rows, V, opts = {}) {
   let yVy = 0;
   const XVX = Array.from({ length: q_total }, () => new Array(q_total).fill(0));
   const XVy = new Array(q_total).fill(0);
-  for (const { p, y, Vmat, Xrows } of studyData) {
+  const blocks = [];                           // per study: the outcomes of its effects, the Cholesky factor of its V, and its rows of X
+  for (const { p, y, idx, Vmat, Xrows } of studyData) {
     const Lv = cholFactor(Vmat);
     if (Lv === null) continue;                 // V validated at entry; shouldn't happen
+    blocks.push({ idx, L: Lv, X: Xrows });
     const Viy = cholSolveVec(Lv, y);
     for (let j = 0; j < p; j++) yVy += y[j] * Viy[j];
     for (let j = 0; j < p; j++) {
@@ -578,21 +632,9 @@ export function mvMeta(rows, V, opts = {}) {
     })
   );
 
-  // I² per outcome: 100 · τ²ⱼ / (τ²ⱼ + median vᵢⱼ)
-  const I2 = V.outcomeIds.map((oid, o) => {
-    const tau2_o = Math.max(0, Psi[o][o]);
-    const vis = V.blocks
-      .filter(b => b.outcomeIds.includes(oid))
-      .map(b => {
-        const li = b.outcomeIds.indexOf(oid);
-        return b.matrix[li][li];   // sampling variance for this outcome in this study
-      });
-    if (vis.length === 0) return NaN;
-    vis.sort((a, b) => a - b);
-    const mid = Math.floor(vis.length / 2);
-    const medVi = vis.length % 2 === 0 ? (vis[mid - 1] + vis[mid]) / 2 : vis[mid];
-    return tau2_o + medVi > 0 ? 100 * tau2_o / (tau2_o + medVi) : 0;
-  });
+  const rowsOf = V.outcomeIds.map(id => V.blocks.flatMap(b => b.rows.filter(r => r._oid === id)));
+  const { typical, viTypical } = _typicalVariances(blocks, units, _effectsLeft(rowsOf, slopes, moderators));
+  const I2 = typical.map((v, o) => 100 * Math.max(0, Psi[o][o]) / (Math.max(0, Psi[o][o]) + v));
 
   // Full log-likelihood at (β̂, Ψ*):  −½[n·log(2π) + log|Ω| + y'Ω⁻¹y − crossTerm]
   let logL = -0.5 * (n * Math.log(2 * Math.PI) + logDetSum + residOmega);
@@ -643,8 +685,8 @@ export function mvMeta(rows, V, opts = {}) {
     // Residual heterogeneity
     QE, df_QE, pQE,
 
-    // Per-outcome I²
-    I2,
+    // Per-outcome I² (NaN if it cannot be calculated), and the typical sampling variance it is computed with (always a number)
+    I2, viTypical,
 
     // Fit
     logLik: logL,

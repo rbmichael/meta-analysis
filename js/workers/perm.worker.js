@@ -1,5 +1,5 @@
 ﻿// =============================================================================
-// perm.worker.js â€” Web Worker for permutation test computation
+// perm.worker.js — Web Worker for permutation test computation
 // =============================================================================
 // Permutes rows of the design matrix X (moderator values) while keeping yi and
 // vi fixed, then re-estimates tau2 for each permutation.  Builds the null
@@ -10,11 +10,11 @@
 //   - Permutes X[sample(k), ] (moderator assignment), not yi
 //   - Re-estimates tau2 using the same method as the original model
 //   - Inserts QM_obs at position 0 of the distribution
-//   - p-value = mean(QM_dist >= QM_obs)  [observed always counts once]
+//   - p-values: permPval() in perm.js, not here
 //
 // Protocol
 // --------
-// Main thread â†’ Worker (one message to start):
+// Main thread → Worker (one message to start):
 //   postMessage({
 //     yi:       Float64Array(k),
 //     vi:       Float64Array(k),
@@ -24,13 +24,15 @@
 //     seed:     number,              // default 12345
 //     p:        number,              // columns in X (includes intercept)
 //     k:        number,
-//     method:   string,              // "REML" | "DL" | "PM" | "ML" | "HS" | "HE"
+//     method:   string,              // a τ² estimator, see estimateTau2()
+//     test:     string,              // "z" | "t" | "KH", as in perm.js
+//     chi2Median: number,            // median of χ² with k − p df, for PMM and GENQM
 //     nMods:    number,
 //     modRows:    Float64Array,      // per moderator: the combinations of coefficients that are tested, p factors each
 //     modColLens: Int32Array         // how many combinations each moderator has
 //   })
 //
-// Worker â†’ Main thread:
+// Worker → Main thread:
 //   { type: 'progress', done, total, pct }
 //   { type: 'done', QM_dist, modQM_dist, nPerm, nMods }
 //       Typed arrays are *transferred* (zero-copy).
@@ -41,32 +43,30 @@
 // Shadowed functions (keep in sync when updating upstream)
 // --------------------------------------------------------
 // This file is self-contained to support classic Workers on file://.  When
-// any upstream function changes, apply the equivalent change here and update
-// the line ranges below.  Note: worker functions use flat (row-major)
-// Float64Arrays throughout; upstream uses 2-D JS arrays.  The sync-check in
-// run_tests.mjs verifies the PRNG constant, TOL, and estimateTau2 dispatch.
+// any upstream function changes, apply the equivalent change here.  Note:
+// worker functions use flat (row-major) Float64Arrays throughout; upstream uses
+// 2-D JS arrays.  The sync-check in run_tests.mjs verifies the PRNG constant,
+// the exact copies and the estimateTau2 dispatch.
 //
-//   Worker symbol    Upstream                            Lines (upstream)
-//   â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€  â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€  â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-//   mulberry32       gosh.js / perm.js â€” mulberry32      gosh.js 72â€“80
-//                                                        perm.js 41â€“49
-//   matInv           linalg.js â€” matInverse (flat array) 70â€“110
-//   subMatrix        perm.js â€” subMatrix (flat array)    64â€“66
-//   quadForm         perm.js â€” quadForm (flat array)     71â€“80
-//   quadFormRow      worker-specific helper              â€”
-//   fisherYates      perm.js â€” fisherYates               54â€“59
-//   cholFactor       linalg.js â€” cholFactor (flat array) 162â€“179
-//   cholInverse      linalg.js â€” cholInverse (flat array)218â€“227
-//   wlsSolve         linalg.js â€” wlsCholesky (flat array)232â€“257
-//   rowDot           worker-specific helper              â€”
-//   tau2DL           perm.js â€” tau2DL                    85â€“97
-//   tau2REML         perm.js â€” tau2REML                  102â€“128
-//   tau2ML           perm.js â€” tau2ML                    133â€“158
-//   tau2PM           perm.js â€” tau2PM                    163â€“181
-//   tau2HS           perm.js â€” tau2HS                    186â€“199
-//   tau2HE           perm.js â€” tau2HE                    204â€“217
-//   estimateTau2     perm.js â€” estimateTau2              222â€“229
-//   computeQMs       perm.js â€” inline in permTestSync    258â€“329
+//   Worker symbol                    Upstream
+//   ───────────────────────────────  ─────────────────────────────────────────
+//   mulberry32, fisherYates,
+//   subMatrix, quadForm,
+//   estimateTau2                     perm.js, the same names
+//   computeQMs, testScale            perm.js, in permTestSync() and modQM()
+//   residuals, freeOf                perm.js, free() and the residuals beside it
+//   matInv                           linalg.js, matInverse()
+//   cholFactor, cholInverse,
+//   unevenWls, evenWls               linalg.js, the same names
+//   wlsSolve                         linalg.js, wlsCholesky()
+//   separateHeavy, UNEVEN            linalg.js, exact copies
+//   fromTypical, withoutNoise        utils.js, exact copies
+//   tau2Step, tau2Settled,
+//   highestTau2                      tau2.js, exact copies
+//   tau2Likelihood                   tau2.js, likelihoodCore()
+//   tau2DL, tau2PM, tau2HS, tau2SJ,
+//   tau2SQGENQ, tau2HE               tau2.js, tau2Core_DL() and so on
+//   quadFormRow, rowDot              only here
 // =============================================================================
 
 'use strict';
@@ -85,7 +85,7 @@ function mulberry32(seed) {
 }
 
 // ---------------------------------------------------------------------------
-// Gauss-Jordan matrix inverse for a pÃ—p matrix stored flat (row-major).
+// Gauss-Jordan matrix inverse for a p×p matrix stored flat (row-major).
 // Returns a new Float64Array of length p*p, or null if singular.
 // ---------------------------------------------------------------------------
 function matInv(A, p) {
@@ -119,8 +119,7 @@ function matInv(A, p) {
     }
     pivot = M[col * w + col];
     if (Math.abs(pivot) <= 1e-14 * maxAbs) return null;
-    let invP = 1.0 / pivot;
-    for (j = 0; j < w; j++) M[col * w + j] *= invP;
+    for (j = 0; j < w; j++) M[col * w + j] /= pivot;
     for (row = 0; row < p; row++) {
       if (row === col) continue;
       f = M[row * w + col];
@@ -134,7 +133,7 @@ function matInv(A, p) {
 }
 
 // ---------------------------------------------------------------------------
-// Extract square sub-block of flat pÃ—p matrix for given row/col indices.
+// Extract square sub-block of flat p×p matrix for given row/col indices.
 // Returns Float64Array(n*n).
 // ---------------------------------------------------------------------------
 function subMatrix(V, p, idxs, n) {
@@ -148,7 +147,7 @@ function subMatrix(V, p, idxs, n) {
 }
 
 // ---------------------------------------------------------------------------
-// Quadratic form: v' A v  for nÃ—n flat matrix A and n-vector v.
+// Quadratic form: v' A v  for n×n flat matrix A and n-vector v.
 // ---------------------------------------------------------------------------
 function quadForm(A, n, v) {
   let result = 0.0;
@@ -175,6 +174,13 @@ function quadFormRow(A, p, X_flat, i) {
   return result;
 }
 
+// Copies of fromTypical and withoutNoise in utils.js
+function fromTypical(yi) {
+  const typical = Float64Array.from(yi).sort()[(yi.length - 1) >> 1];
+  return yi.map(y => y - typical);
+}
+const withoutNoise = rss => rss <= Number.EPSILON ? 0 : rss;
+
 // ---------------------------------------------------------------------------
 // Fisher-Yates shuffle of an Int32Array of length k (in-place).
 // ---------------------------------------------------------------------------
@@ -186,7 +192,7 @@ function fisherYates(arr, k, rand) {
 }
 
 // ---------------------------------------------------------------------------
-// Cholesky factorization of flat pÃ—p SPD matrix. Returns L (flat pÃ—p) or null.
+// Cholesky factorization of flat p×p SPD matrix. Returns L (flat p×p) or null.
 // ---------------------------------------------------------------------------
 function cholFactor(A, p) {
   let L = new Float64Array(p * p);
@@ -208,7 +214,7 @@ function cholFactor(A, p) {
 
 // ---------------------------------------------------------------------------
 // Inverse of LL' via column-by-column forward+back substitution.
-// Returns flat pÃ—p inverse (Float64Array).
+// Returns flat p×p inverse (Float64Array).
 // ---------------------------------------------------------------------------
 function cholInverse(L, p) {
   let inv = new Float64Array(p * p);
@@ -232,19 +238,87 @@ function cholInverse(L, p) {
 }
 
 // ---------------------------------------------------------------------------
-// WLS: build XtWX + XtWy, try Cholesky, fall back to Gauss-Jordan.
-// X is a FLAT k*p row-major array (or slice from permuted X).
-// Returns { V, beta } or null if singular.
+// WLS. X is a FLAT k*p row-major array (or slice from permuted X).
+// Returns { V, beta, exact, logDetV } or null if singular. The last two: only if one study has a million times the weight of another, see unevenWls().
 // ---------------------------------------------------------------------------
 function wlsSolve(X_flat, yi, w, k, p) {
+  return unevenWls(X_flat, yi, w, k, p) || evenWls(X_flat, yi, w, k, p, true);
+}
+
+// Copy of separateHeavy in linalg.js, which says what it is for
+const UNEVEN = 1e6;
+function separateHeavy(X, w) {
+  const p = X[0].length;
+  if (p < 2) return null;
+  let most = 0, least = Infinity;
+  for (const wi of w) { if (wi > most) most = wi; if (wi < least) least = wi; }
+  if (!(most > UNEVEN * least && least > 0 && most < Infinity)) return null;
+
+  const Z = X.map(row => row.slice()), T = X[0].map((_, i) => X[0].map((_, j) => +(i === j))), rows = [], root = w.map(Math.sqrt);
+  const all = [...Z, ...T], size = Array(p).fill(0);
+  for (const row of X) for (let j = 0; j < p; j++) size[j] = Math.max(size[j], Math.abs(row[j]));
+  let logDetT = 0;
+  for (let j = 0; j < p; j++) {
+    let best = 0, row = -1, col = -1;
+    for (let i = 0; i < Z.length; i++) if (!rows.includes(i)) for (let c = j; c < p; c++) {
+      const x = Math.abs(Z[i][c]) / size[c];
+      if (x > 1e-10 && root[i] * x > best) { best = root[i] * x; row = i; col = c; }
+    }
+    if (row < 0) return null;
+    if (col !== j) for (const r of all) { const x = r[j]; r[j] = r[col]; r[col] = x; }
+    [size[j], size[col]] = [size[col], size[j]];
+    const pivot = [...Z[row]];
+    logDetT -= Math.log(Math.abs(pivot[j]));
+    for (const r of all) {
+      r[j] /= pivot[j];
+      for (let c = 0; c < p; c++) if (c !== j) r[c] -= pivot[c] * r[j];
+    }
+    rows.push(row);
+    for (let c = 0; c < p; c++) Z[row][c] = +(c === j);
+  }
+  return { Z, T, rows, logDetT };
+}
+
+// As unevenWls in linalg.js. All sums that lead to a test statistic are in the same order as there and in perm.js: if two studies have nearly all the weight,
+// other rounding errors can change the statistic in its fourth digit. exact: of the studies with the most weight [study, 1 - leverage, residual]. logDetV: log|V|
+function unevenWls(X_flat, yi, w, k, p) {
+  let most = 0, least = Infinity, i, j, r, c;
+  for (i = 0; i < k; i++) { if (w[i] > most) most = w[i]; if (w[i] < least) least = w[i]; }
+  if (!(most > UNEVEN * least)) return null;
+  let X = new Array(k), Z = new Float64Array(k * p);
+  for (i = 0; i < k; i++) { X[i] = new Array(p); for (j = 0; j < p; j++) X[i][j] = X_flat[i * p + j]; }
+  let separate = separateHeavy(X, Array.from(w));
+  if (separate === null) return null;
+  for (i = 0; i < k; i++) for (j = 0; j < p; j++) Z[i * p + j] = separate.Z[i][j];
+  let T = separate.T, fit = evenWls(Z, yi, w, k, p, false);
+  if (fit === null) return null;
+  let exact = separate.rows.map((i, j) => {
+    let others = Float64Array.from(w);
+    others[i] = 0;
+    let without = evenWls(Z, yi, others, k, p, false);
+    if (without === null) return [i, 0, 0];
+    let f = 1 / (1 + w[i] * without.V[j * p + j]);
+    return [i, f, f * (yi[i] - without.beta[j])];
+  });
+  let beta = new Float64Array(p), half = new Float64Array(p * p), V = new Float64Array(p * p);
+  for (r = 0; r < p; r++) for (j = 0; j < p; j++) {
+    beta[r] += T[r][j] * fit.beta[j];
+    for (c = 0; c < p; c++) half[r * p + c] += T[r][j] * fit.V[c * p + j];
+  }
+  for (r = 0; r < p; r++) for (c = 0; c < p; c++) for (j = 0; j < p; j++) V[r * p + c] += half[r * p + j] * T[c][j];
+  return { V: V, beta: beta, exact: exact, logDetV: 2 * separate.logDetT + logDet(fit.V, p) };
+}
+
+// Build XtWX + XtWy, try Cholesky (if chol), fall back to Gauss-Jordan.
+function evenWls(X_flat, yi, w, k, p, chol) {
   let r, c, i, s;
   let XtWX = new Float64Array(p * p);
   let XtWy = new Float64Array(p);
   for (i = 0; i < k; i++) {
-    let wi = w[i], wyi = wi * yi[i], base = i * p;
+    let wi = w[i], base = i * p;
     for (r = 0; r < p; r++) {
       let xir = X_flat[base + r];
-      XtWy[r] += xir * wyi;
+      XtWy[r] += wi * xir * yi[i];
       for (c = r; c < p; c++) {
         let val = wi * xir * X_flat[base + c];
         XtWX[r*p+c] += val;
@@ -252,7 +326,7 @@ function wlsSolve(X_flat, yi, w, k, p) {
       }
     }
   }
-  let L = cholFactor(XtWX, p);
+  let L = chol ? cholFactor(XtWX, p) : null;
   let V = L !== null ? cholInverse(L, p) : matInv(XtWX, p);
   if (V === null) return null;
   let beta = new Float64Array(p);
@@ -265,12 +339,32 @@ function wlsSolve(X_flat, yi, w, k, p) {
 }
 
 // ---------------------------------------------------------------------------
-// Dot product X_i . beta  (single row of X_flat Ã— p-vector beta).
+// Dot product X_i . beta  (single row of X_flat × p-vector beta).
 // ---------------------------------------------------------------------------
 function rowDot(X_flat, i, beta, p) {
   let s = 0.0, base = i * p;
   for (let j = 0; j < p; j++) s += X_flat[base + j] * beta[j];
   return s;
+}
+
+// ---------------------------------------------------------------------------
+// Residual of every study.
+// ---------------------------------------------------------------------------
+function residuals(res, X_flat, yi, k, p) {
+  let e = new Float64Array(k);
+  for (let i = 0; i < k; i++) e[i] = yi[i] - rowDot(X_flat, i, res.beta, p);
+  if (res.exact) for (let [i, , residual] of res.exact) e[i] = residual;
+  return e;
+}
+
+// ---------------------------------------------------------------------------
+// 1 - leverage of every study, as free() in perm.js.
+// ---------------------------------------------------------------------------
+function freeOf(res, X_flat, w, k, p) {
+  let free = new Float64Array(k);
+  for (let i = 0; i < k; i++) free[i] = 1.0 - w[i] * quadFormRow(res.V, p, X_flat, i);
+  if (res.exact) for (let [i, f] of res.exact) free[i] = f;
+  return free;
 }
 
 // ---------------------------------------------------------------------------
@@ -283,86 +377,94 @@ function tau2DL(X_flat, yi, vi, k, p) {
   for (let i = 0; i < k; i++) w0[i] = 1.0 / vi[i];
   let res0 = wlsSolve(X_flat, yi, w0, k, p);
   if (res0 === null) return 0.0;
-  let beta0 = res0.beta, V0 = res0.V;
+  let e = residuals(res0, X_flat, yi, k, p), free = freeOf(res0, X_flat, w0, k, p);
   // QE (FE residual chi-square)
   let QE = 0.0;
   for (let i = 0; i < k; i++) {
-    let e = yi[i] - rowDot(X_flat, i, beta0, p);
-    QE += w0[i] * e * e;
+    QE += w0[i] * e[i] * e[i];
   }
   // c = sum_i w0_i * (1 - w0_i * X_i' V0 X_i)
   let c = 0.0;
-  for (let i = 0; i < k; i++) {
-    c += w0[i] * (1.0 - w0[i] * quadFormRow(V0, p, X_flat, i));
-  }
+  for (let i = 0; i < k; i++) c += w0[i] * free[i];
   return c > 0 ? Math.max(0, (QE - df) / c) : 0.0;
 }
 
 // ---------------------------------------------------------------------------
-// REML tau2 via Fisher scoring (matches regression.js tau2Reg_REML).
+// Step at which the iterations for tau2 stop: copy of tau2Step in tau2.js.
 // ---------------------------------------------------------------------------
-function tau2REML(X_flat, yi, vi, k, p, tol, maxIter) {
-  let tau2 = tau2DL(X_flat, yi, vi, k, p);
-  for (let iter = 0; iter < maxIter; iter++) {
-    let w = new Float64Array(k);
-    for (let i = 0; i < k; i++) w[i] = 1.0 / (vi[i] + tau2);
-    let res = wlsSolve(X_flat, yi, w, k, p);
-    if (res === null) break;
-    let beta = res.beta, V = res.V;
-    let score = 0.0, info = 0.0;
-    for (let i = 0; i < k; i++) {
-      let h = w[i] * quadFormRow(V, p, X_flat, i);
-      let e = yi[i] - rowDot(X_flat, i, beta, p);
-      let pi = w[i] * (1.0 - h);
-      score += w[i] * w[i] * e * e - pi;
-      info  += w[i] * pi;
+function tau2Step(vi) {
+  return 1e-10 * Math.max(1, Float64Array.from(vi).sort()[(vi.length - 1) >> 1]);
+}
+
+// Is the step small enough? Copy of tau2Settled in tau2.js.
+const tau2Settled = (step, tau2, tol, least) => Math.abs(step) <= Math.max(tol, 1e-12 * tau2) && Math.abs(step) <= 1e-6 * (tau2 + least);
+
+// ---------------------------------------------------------------------------
+// The tau2 with the highest (restricted) likelihood: copy of highestTau2 in tau2.js, which explains it.
+// ---------------------------------------------------------------------------
+function highestTau2(vi, at, logL, seed, tol, maxIter) {
+  const least = Math.min(...vi), most = Math.max(...vi);
+  const climb = (tau2, lo, hi) => {
+    let last = 0, was = 0, iters = 0;
+    for (; iters < maxIter; iters++) {
+      const now = at(tau2);
+      if (now === null || !(now[1] > 0)) break;
+      if (now[0] > 0) lo = tau2; else hi = tau2;
+      let step = now[0] / now[1];
+      const rate = last ? (was - step) / last : 1;                   // 1: this step goes straight to the maximum
+      was = step;
+      if (Math.abs(rate - 1) > 0.5) step /= Math.max(rate, 0.001);
+      let next = tau2 + step;
+      if (next <= 0 && tau2 > 0 && lo < 0) {                         // past 0: is there a maximum?
+        const end = at(0);
+        if (end !== null && end[0] <= 0) return { tau2: 0, converged: true, iters: iters + 1 };
+        lo = 0;
+      }
+      if (lo >= 0 && hi < Infinity && (next <= lo || next >= hi || (next - tau2) * last < 0 && Math.abs(next - tau2) > Math.abs(last) / 2)) next = (lo + hi) / 2;
+      next = Math.max(0, next);
+      last = next - tau2; tau2 = next;
+      if (tau2Settled(last, tau2, tol, least)) return { tau2, converged: true, iters: iters + 1 };
     }
-    if (info <= 0) break;
-    let step = score / info;
-    let newTau2 = tau2 + step;
-    let sh = 0;
-    while (newTau2 < 0 && sh++ < 20) { step /= 2; newTau2 = tau2 + step; }
-    newTau2 = Math.max(0, newTau2);
-    if (Math.abs(newTau2 - tau2) < tol) { tau2 = newTau2; break; }
-    tau2 = newTau2;
+    return { tau2, converged: false, iters };
+  };
+  const first = climb(seed, -1, Infinity);
+  if (!(least > 0 && most > 2 * least && Number.isFinite(first.tau2))) return first;     // the last: data that cannot be used
+
+  const found = [first];
+  let before = 0, rising = false;
+  for (let v = least; v < Infinity; v *= 2) {
+    const tau2 = v - least, now = at(tau2);
+    if (now === null) break;
+    const up = now[0] > 0;
+    if (!up && (rising || tau2 === 0) && !(first.tau2 >= before && first.tau2 <= tau2)) found.push(tau2 === 0 ? { tau2, converged: true, iters: first.iters } : climb((before + tau2) / 2, before, tau2));
+    if (!up && tau2 >= first.tau2 && tau2 >= most - 2 * least) break;
+    before = tau2; rising = up;
   }
-  return zeroIfHigher(tau2, X_flat, yi, vi, k, p, true);
+  if (found.length === 1) return first;
+  let best = first, top = logL(first.tau2);
+  for (const other of found.slice(1)) { const ll = logL(other.tau2); if (ll > top + 1e-10) { best = other; top = ll; } }
+  return best;
 }
 
 // ---------------------------------------------------------------------------
-// ML tau2 via Fisher scoring (matches regression.js tau2Reg_ML).
+// REML (useHat) and ML, as likelihoodCore in tau2.js.
 // ---------------------------------------------------------------------------
-function tau2ML(X_flat, yi, vi, k, p, tol, maxIter) {
-  let tau2 = tau2DL(X_flat, yi, vi, k, p);
-  for (let iter = 0; iter < maxIter; iter++) {
+function tau2Likelihood(X_flat, yi, vi, k, p, tol, maxIter, useHat) {
+  let at = tau2 => {
     let w = new Float64Array(k);
     for (let i = 0; i < k; i++) w[i] = 1.0 / (vi[i] + tau2);
     let res = wlsSolve(X_flat, yi, w, k, p);
-    if (res === null) break;
-    let beta = res.beta;
+    if (res === null) return null;
+    let e = residuals(res, X_flat, yi, k, p), free = useHat ? freeOf(res, X_flat, w, k, p) : null;
     let score = 0.0, info = 0.0;
     for (let i = 0; i < k; i++) {
-      let vi_tau = vi[i] + tau2;
-      let e = yi[i] - rowDot(X_flat, i, beta, p);
-      score += e * e / (vi_tau * vi_tau) - 1.0 / vi_tau;
-      info  += 1.0 / (vi_tau * vi_tau);
+      let c = useHat ? free[i] : 1;
+      score += w[i] * w[i] * e[i] * e[i] - c * w[i];
+      info  += c * w[i] * w[i];
     }
-    if (info <= 0) break;
-    let step = score / info;
-    let newTau2 = tau2 + step;
-    let sh = 0;
-    while (newTau2 < 0 && sh++ < 20) { step /= 2; newTau2 = tau2 + step; }
-    newTau2 = Math.max(0, newTau2);
-    if (Math.abs(newTau2 - tau2) < tol) { tau2 = newTau2; break; }
-    tau2 = newTau2;
-  }
-  return zeroIfHigher(tau2, X_flat, yi, vi, k, p, false);
-}
-
-// Use tau2 = 0 if its likelihood is higher (see zeroIfHigher in tau2.js)
-function zeroIfHigher(tau2, X_flat, yi, vi, k, p, isREML) {
-  if (tau2 > 0 && logLikAt(X_flat, yi, vi, k, p, 0, isREML) > logLikAt(X_flat, yi, vi, k, p, tau2, isREML) + 1e-10) return 0;
-  return tau2;
+    return [score, info];
+  };
+  return highestTau2(vi, at, tau2 => logLikAt(X_flat, yi, vi, k, p, tau2, useHat), tau2DL(X_flat, yi, vi, k, p), tol, maxIter).tau2;
 }
 
 function logLikAt(X_flat, yi, vi, k, p, tau2, isREML) {
@@ -370,22 +472,23 @@ function logLikAt(X_flat, yi, vi, k, p, tau2, isREML) {
   for (let i = 0; i < k; i++) w[i] = 1.0 / (vi[i] + tau2);
   let res = wlsSolve(X_flat, yi, w, k, p);
   if (res === null) return NaN;
-  let s = 0.0;
-  for (let i = 0; i < k; i++) {
-    let e = yi[i] - rowDot(X_flat, i, res.beta, p);
-    s += w[i] * e * e - Math.log(w[i]);
-  }
-  if (isREML) {                       // log|V|, from the correlation matrix so that units do not matter
-    let V = res.V, C = new Float64Array(p * p);
-    for (let r = 0; r < p; r++) {
-      s -= Math.log(V[r*p+r]);
-      for (let c = 0; c < p; c++) C[r*p+c] = V[r*p+c] / Math.sqrt(V[r*p+r] * V[c*p+c]);
-    }
-    let L = cholFactor(C, p);
-    if (L === null) return NaN;
-    for (let r = 0; r < p; r++) s -= 2 * Math.log(L[r*p+r]);
-  }
+  let s = 0.0, e = residuals(res, X_flat, yi, k, p);
+  for (let i = 0; i < k; i++) s += w[i] * e[i] * e[i] - Math.log(w[i]);
+  if (isREML) s -= res.logDetV !== undefined ? res.logDetV : logDet(res.V, p);
   return -0.5 * s;
+}
+
+// log|V|, from the correlation matrix so that units do not matter
+function logDet(V, p) {
+  let C = new Float64Array(p * p), log = 0;
+  for (let r = 0; r < p; r++) {
+    log += Math.log(V[r*p+r]);
+    for (let c = 0; c < p; c++) C[r*p+c] = V[r*p+c] / Math.sqrt(V[r*p+r] * V[c*p+c]);
+  }
+  let L = cholFactor(C, p);
+  if (L === null) return NaN;
+  for (let r = 0; r < p; r++) log += 2 * Math.log(L[r*p+r]);
+  return log;
 }
 
 // ---------------------------------------------------------------------------
@@ -394,22 +497,20 @@ function logLikAt(X_flat, yi, vi, k, p, tau2, isREML) {
 // target: value of Q to solve for; k - p for PM, the chi-square median for PMM.
 function tau2PM(X_flat, yi, vi, k, p, tol, maxIter, target) {
   if (k - p <= 0) return 0.0;
-  let tau2 = 0.0;
+  let tau2 = 0.0, least = Math.min(...vi);
   for (let iter = 0; iter < maxIter; iter++) {
     let w = new Float64Array(k);
     for (let i = 0; i < k; i++) w[i] = 1.0 / (vi[i] + tau2);
     let res = wlsSolve(X_flat, yi, w, k, p);
     if (res === null) break;
-    let beta = res.beta;
-    let QE = 0.0;
+    let e = residuals(res, X_flat, yi, k, p);
+    let QE = 0.0, slope = 0.0;
     for (let i = 0; i < k; i++) {
-      let e = yi[i] - rowDot(X_flat, i, beta, p);
-      QE += w[i] * e * e;
+      QE += w[i] * e[i] * e[i];
+      slope += w[i] * w[i] * e[i] * e[i];
     }
-    let sumW = 0.0;
-    for (let i = 0; i < k; i++) sumW += w[i];
-    let newTau2 = Math.max(0, tau2 + (QE - target) / sumW);
-    if (Math.abs(newTau2 - tau2) < tol) return newTau2;
+    let newTau2 = slope > 0 ? Math.max(0, tau2 + (QE / target - 1) * QE / slope) : 0;     // for 1/Q, see tau2Core_PM
+    if (tau2Settled(newTau2 - tau2, newTau2, tol, least)) return newTau2;
     tau2 = newTau2;
   }
   return tau2;
@@ -425,11 +526,10 @@ function tau2HS(X_flat, yi, vi, k, p, corrected) {
   for (let i = 0; i < k; i++) w0[i] = 1.0 / vi[i];
   let res0 = wlsSolve(X_flat, yi, w0, k, p);
   if (res0 === null) return 0.0;
-  let beta0 = res0.beta;
+  let e = residuals(res0, X_flat, yi, k, p);
   let QE = 0.0, sumW = 0.0;
   for (let i = 0; i < k; i++) {
-    let e = yi[i] - rowDot(X_flat, i, beta0, p);
-    QE += w0[i] * e * e;
+    QE += w0[i] * e[i] * e[i];
     sumW += w0[i];
   }
   return sumW > 0 ? Math.max(0, ((corrected ? k / df : 1) * QE - k) / sumW) : 0.0;
@@ -449,11 +549,8 @@ function tau2SJ(X_flat, yi, vi, k, p) {
   for (let i = 0; i < k; i++) w[i] = 1.0 / (vi[i] + tau0);
   let res = wlsSolve(X_flat, yi, w, k, p);
   if (res === null) return 0.0;
-  let RSS = 0.0;
-  for (let i = 0; i < k; i++) {
-    let e = yi[i] - rowDot(X_flat, i, res.beta, p);
-    RSS += w[i] * e * e;
-  }
+  let RSS = 0.0, e = residuals(res, X_flat, yi, k, p);
+  for (let i = 0; i < k; i++) RSS += w[i] * e[i] * e[i];
   return tau0 * RSS / df;
 }
 
@@ -466,11 +563,10 @@ function tau2SQGENQ(X_flat, yi, vi, k, p) {
   for (let i = 0; i < k; i++) a[i] = Math.sqrt(1.0 / vi[i]);
   let res = wlsSolve(X_flat, yi, a, k, p);
   if (res === null) return 0.0;
-  let Q = 0.0, trP = 0.0, trPV = 0.0;
+  let Q = 0.0, trP = 0.0, trPV = 0.0, e = residuals(res, X_flat, yi, k, p), free = freeOf(res, X_flat, a, k, p);
   for (let i = 0; i < k; i++) {
-    let e   = yi[i] - rowDot(X_flat, i, res.beta, p);
-    let pii = a[i] * (1.0 - a[i] * quadFormRow(res.V, p, X_flat, i));
-    Q += a[i] * e * e; trP += pii; trPV += pii * vi[i];
+    let pii = a[i] * free[i];
+    Q += a[i] * e[i] * e[i]; trP += pii; trPV += pii * vi[i];
   }
   return trP > 0 ? Math.max(0, (Q - trPV) / trP) : 0.0;
 }
@@ -485,11 +581,10 @@ function tau2HE(X_flat, yi, vi, k, p) {
   for (let i = 0; i < k; i++) w1[i] = 1.0;
   let res1 = wlsSolve(X_flat, yi, w1, k, p);
   if (res1 === null) return 0.0;
-  let beta1 = res1.beta;
+  let e = residuals(res1, X_flat, yi, k, p);
   let SS = 0.0, trPV = 0.0;
   for (let i = 0; i < k; i++) {
-    let e = yi[i] - rowDot(X_flat, i, beta1, p);
-    SS += e * e;
+    SS += e[i] * e[i];
     trPV += vi[i] * (1.0 - quadFormRow(res1.V, p, X_flat, i));
   }
   return Math.max(0, (SS - trPV) / df);
@@ -500,9 +595,9 @@ function tau2HE(X_flat, yi, vi, k, p) {
 // chi2Median: median of chi-square(k - p), sent by the main thread (PMM, GENQM).
 // ---------------------------------------------------------------------------
 function estimateTau2(X_flat, yi, vi, k, p, method, chi2Median) {
-  let TOL = 1e-10, MAX_ITER = 100;
-  if (method === 'REML' || method === 'EBLUP') return tau2REML(X_flat, yi, vi, k, p, TOL, MAX_ITER);
-  if (method === 'ML')   return tau2ML  (X_flat, yi, vi, k, p, TOL, MAX_ITER);
+  let TOL = tau2Step(vi), MAX_ITER = 100;
+  if (method === 'REML' || method === 'EBLUP') return tau2Likelihood(X_flat, yi, vi, k, p, TOL, MAX_ITER, true);
+  if (method === 'ML')   return tau2Likelihood(X_flat, yi, vi, k, p, TOL, MAX_ITER, false);
   if (method === 'PM' || method === 'EB' || method === 'DLIT')
     return tau2PM(X_flat, yi, vi, k, p, TOL, MAX_ITER, k - p);
   if (method === 'PMM' || method === 'GENQM')
@@ -520,7 +615,7 @@ function estimateTau2(X_flat, yi, vi, k, p, method, chi2Median) {
 // combinations of coefficients of each moderator.
 // Returns { QM_omni, QM_mods_arr }.
 // ---------------------------------------------------------------------------
-// scale: 0 = χ² statistics; otherwise F = χ² / (scale · df)
+// scale: null = χ² statistics; otherwise F = χ² / (scale · df)
 function computeQMs(V, beta, p, pm1, omniIdxs, modRowArrays, nMods, scale) {
   let betaMod = new Float64Array(pm1);
   let QM_omni = NaN;
@@ -529,7 +624,7 @@ function computeQMs(V, beta, p, pm1, omniIdxs, modRowArrays, nMods, scale) {
     let V22inv = matInv(V22, pm1);
     if (V22inv !== null) {
       for (let j = 0; j < pm1; j++) betaMod[j] = beta[j + 1];
-      QM_omni = quadForm(V22inv, pm1, betaMod) / (scale ? scale * pm1 : 1);
+      QM_omni = quadForm(V22inv, pm1, betaMod) / (scale === null ? 1 : scale * pm1);
     }
   }
   let QM_mods = new Float64Array(nMods);
@@ -540,22 +635,22 @@ function computeQMs(V, beta, p, pm1, omniIdxs, modRowArrays, nMods, scale) {
     let bm = new Float64Array(mLen), half = new Float64Array(mLen * p), Vmm = new Float64Array(mLen * mLen);
     for (let r = 0; r < mLen; r++) for (let j = 0; j < p; j++) {
       bm[r] += rows[r * p + j] * beta[j];
-      for (let c = 0; c < p; c++) half[r * p + j] += rows[r * p + c] * V[c * p + j];
+      for (let c = 0; c < p; c++) half[r * p + j] += rows[r * p + c] * V[j * p + c];
     }
     for (let r = 0; r < mLen; r++) for (let c = 0; c < mLen; c++)
       for (let j = 0; j < p; j++) Vmm[r * mLen + c] += half[r * p + j] * rows[c * p + j];
     let mVinv = matInv(Vmm, mLen);
     if (mVinv === null) { QM_mods[m] = NaN; continue; }
-    QM_mods[m] = quadForm(mVinv, mLen, bm) / (scale ? scale * mLen : 1);
+    QM_mods[m] = quadForm(mVinv, mLen, bm) / (scale === null ? 1 : scale * mLen);
   }
   return { QM_omni: QM_omni, QM_mods: QM_mods };
 }
 
 // ---------------------------------------------------------------------------
-// Scale for computeQMs: 0 for z tests, 1 for t, the Knapp-Hartung s² for KH.
+// Scale for computeQMs: null for z tests, 1 for t, the Knapp-Hartung s² for KH (0 if the model fits exactly: F = ∞).
 // ---------------------------------------------------------------------------
 function testScale(test, X, yi, w, beta, k, p) {
-  if (test === 'z') return 0;
+  if (test === 'z') return null;
   if (test !== 'KH') return 1;
   let rss = 0;
   for (let i = 0; i < k; i++) {
@@ -563,7 +658,7 @@ function testScale(test, X, yi, w, beta, k, p) {
     for (let j = 0; j < p; j++) e -= X[i * p + j] * beta[j];
     rss += w[i] * e * e;
   }
-  return rss / (k - p);
+  return withoutNoise(rss) / (k - p);
 }
 
 // ---------------------------------------------------------------------------
@@ -589,11 +684,16 @@ self.onmessage = function (e) {
     self.postMessage({ type: 'error', message: 'Invalid permutation inputs (k=' + k + ', p=' + p + ')' });
     return;
   }
+  if (!isFinite(QM_obs)) {        // text: NO_QM in perm.js
+    self.postMessage({ type: 'error', message: 'The regression has no test of its moderators, so there is nothing to compare the permutations with' });
+    return;
+  }
   if (method === 'GLMM') {        // not an estimator of tau2: estimateTau2 would fall back to DL
     self.postMessage({ type: 'error', message: 'The permutation test is not available with a GLMM' });
     return;
   }
 
+  yi = fromTypical(yi);           // only slopes are tested
   let pm1 = p - 1;
 
   // ---- Combinations of coefficients per moderator (part of modRows) ----

@@ -1,5 +1,5 @@
 // audit_match_comments.mjs
-// Phase 6 guard: flag any "match app/JS" comment in R sources that lacks an AUDITED: tag.
+// Flag any "match app/JS" comment in R sources that lacks an AUDITED: tag.
 //
 // Convention:
 //   When a generate.R block uses custom R code (instead of a metafor default call) to
@@ -13,7 +13,7 @@
 // Usage:  node audit_match_comments.mjs
 // Exit:   0 = clean; 1 = violations found
 
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 

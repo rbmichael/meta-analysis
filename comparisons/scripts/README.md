@@ -11,15 +11,15 @@ R scripts that re-run app analyses through metafor and write annotated `results/
 ### R side
 
 - **R ≥ 4.0**, **metafor ≥ 4.0** (version printed to stdout when `scripts/generate.R` runs via `packageVersion("metafor")`).
-- Additional packages: `metadat`, `clubSandwich`, `puniform` (p-uniform only).
+- Additional package: `puniform` (p-uniform only).
 
 ```r
-install.packages(c("metafor", "metadat", "clubSandwich", "puniform"))
+install.packages(c("metafor", "puniform"))
 ```
 
 ### Node side
 
-The automated test suite (`node run_tests.mjs`) and benchmark diff tool (`node scripts/diff_benchmarks.mjs`) depend on dev packages declared in `package.json` at the repo root. Install once before running:
+The automated test suite (`node scripts/run_tests.mjs`) and benchmark diff tool (`node scripts/diff_benchmarks.mjs`) depend on dev packages declared in `package.json` at the repo root. Install once before running:
 
 ```bash
 npm ci
@@ -27,7 +27,7 @@ npm ci
 
 This installs `jsdom` (plot smoke-test DOM provider) and `d3` (required by the plot harness). The `package-lock.json` is committed — `npm ci` is reproducible and requires no network access beyond initial setup.
 
-Known formula divergences between the app and metafor are documented in each script's output under `=== KNOWN DIVERGENCES ===` and in [`../benchmark-data.md`](../benchmark-data.md).
+Known formula divergences between the app and metafor are documented in each script's output under `=== KNOWN DIVERGENCES ===` and in [`docs/benchmark-data.md`](../../docs/benchmark-data.md).
 
 ---
 
@@ -38,7 +38,7 @@ Known formula divergences between the app and metafor are documented in each scr
 | `scripts/compare.R` | 42 effect types; τ² estimators (REML/DL/ML/HE/PM/SJ/HS/EB/GENQ/PMM/GENQM); CI methods (normal/KH/t/PL); MH and Peto fixed-effects | effect-dependent (see table below) |
 | `scripts/compare_mv.R` | Multivariate MA (CS/Diag/UN); REML/ML; ρ ∈ {0.1, 0.5, 0.9} | `data/mv_berkey98.csv` |
 | `scripts/compare_regression.R` | Meta-regression; subgroup with Q_between; location-scale; permutation test | `data/regression_data.csv` |
-| `scripts/compare_robust.R` | RVE / cluster-robust SE (CR1); three-level rma.mv | `data/cluster_data.csv` |
+| `scripts/compare_robust.R` | RVE / cluster-robust SE; three-level rma.mv | `data/cluster_data.csv` |
 | `scripts/compare_selection.R` | Vevea-Hedges step-function; half-normal/power/neg-exp/beta selection models; trim-fill; p-curve; p-uniform | `data/selection_data.csv` |
 | `scripts/compare_influence.R` | Leave-one-out; influence diagnostics; Baujat; cumulative meta; BLUP | `data/smd_data.csv` |
 
@@ -115,10 +115,9 @@ Output files follow the pattern `results_<SPEC>.txt`. They are committed alongsi
 
 Each snapshot's `=== KNOWN DIVERGENCES ===` section lists expected differences between the app and metafor. Recurring ones:
 
-- **Log-likelihood constants** — JS `evalLL` omits normalising constants (`-k/2·log(2π)`, `+½·log|X'X|`) that are constant in θ and irrelevant for optimisation. LRTs cancel the offset; raw LL values differ by a fixed constant documented per script.
-- **Beta selection model se_mu** — metafor's default integration is too coarse for this SE. See `docs/benchmark-data.md`, "Continuous selection models".
-- **Cook's D** — metafor normalises by `(p+1)`; JS uses `W·Δ²` directly. Values differ by a factor of 2 for intercept-only models.
-- **Externally vs internally studentized residuals** — metafor `rstudent` uses LOO variance; JS `stdResidual` uses full-model variance.
+- **Beta selection model se_mu** — metafor's default integration is too coarse for this SE; `compare_selection.R` uses a tighter one. See `docs/benchmark-data.md`, "Continuous selection models".
+- **Trim-and-fill, the side** — metafor takes it from a regression weighted with the estimated τ², the app from one weighted with 1/vi. The two can differ.
+- **Standardized residuals** — the app shows those of metafor's `rstandard()`, not the `rstudent` of `influence()`. Its flags for studies follow its own rules.
 - **Permutation p-values** — PRNG-dependent (JS: mulberry32; R: Mersenne-Twister). Observed test statistics must match; p-values will differ.
 - **GOR, HR** — no metafor equivalent; not covered.
 

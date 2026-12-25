@@ -53,7 +53,7 @@ const live = async (name, plotId, heading, change, says) => {
   chk(name, $(plotId).innerHTML !== before && inReport && texts.every(([, t]) => t.includes(says)), `changed ${$(plotId).innerHTML !== before}, same plot in the report ${inReport}, says ${texts.map(([, t]) => t.includes(says))}`);
 };
 
-const TAU = /τ²=(\d\.\d+)/, CI = /SE = \d\.\d+ 95% CI (\[[^\]]*\])/;
+const TAU = /τ² = (\d\.\d+)/, CI = /95% CI (\[[^\]]*\])/;
 
 if (!PART || PART === "1") {
   fill("OR", bcg);
@@ -87,10 +87,10 @@ if (!PART || PART === "4") {
   addModerator("ablat", REF.bcg.ablat); addModerator("year", REF.bcg.counts.map((_, i) => 1948 + (i * 7) % 33));
   const FIT = /BIC = (-?\d+\.\d+)/, SLOPE = /ablat -?\d\.\d+ .*?(\[[^\]]*\])/;
   choose("tauMethod", "REML");
-  await table("Regression with a GLMM", [["tauMethod", "GLMM", "regressionPanel", FIT, "· Generalized linear mixed model (GLMM), hypergeometric-normal, ML · Normal CI · τ² ="]]);
+  await table("Regression with a GLMM", [["tauMethod", "GLMM", "regressionPanel", FIT, "· Generalized linear mixed model (GLMM), hypergeometric-normal, ML · Normal (z) · τ² ="]]);
   choose("tauMethod", "GLMM");
   await table("Regression with a GLMM, its settings", [
-    ["ciMethod", "t", "regressionPanel", SLOPE, "ML · t-distribution · τ² =", "F(2, 10)"], ["ciMethod", "PL", "regressionPanel", null, "ML · Normal CI · τ² ="],
+    ["ciMethod", "t", "regressionPanel", SLOPE, "ML · t-distribution · τ² =", "F(2, 10)"], ["ciMethod", "PL", "regressionPanel", null, "ML · Normal (z) · τ² ="],
     ["ciLevel", "90", "regressionPanel", SLOPE, "| 90% CI | VIF |"], ["ciLevel", "99", "regressionPanel", SLOPE, "| 99% CI | VIF |"],
     ["mccMethod", "bonferroni", "regressionPanel", null, "p (Bonferroni)", "Bonferroni correction applied across 2 moderator tests"], ["mccMethod", "holm", "regressionPanel", null, "p (Holm)", "Holm correction applied across 2 moderator tests"],
   ]);
@@ -102,8 +102,8 @@ if (!PART || PART === "4") {
   await run();
   // The calculation blocks the page, so the page first says that it is busy. The last order chosen counts
   choose("cumulativeOrder", "precision_desc"); choose("cumulativeOrder", "effect_desc");
-  chk("a new cumulative order with a GLMM: says that it is busy", $("cumulativeBusy").textContent === "Calculating…");
-  const calculated = () => until("cumulative order", () => !$("cumulativeBusy").textContent);
+  chk("a new cumulative order with a GLMM: the overlay says that it is busy", !$("busyOverlay").hidden && $("busyText").textContent === "Calculating…");
+  const calculated = () => until("cumulative order", () => $("busyOverlay").hidden);
   await calculated();
   chk("the note below the cumulative plot follows the order", screenText("cumulativeNote").startsWith("Studies added from largest to smallest effect") && screenText("cumulativeNote").includes("Each step is a GLMM"), screenText("cumulativeNote"));
   choose("cumulativeOrder", "input");
@@ -147,16 +147,16 @@ if (!PART || PART === "2" || PART === "5") {
 if (!PART || PART === "2") {
   await table("Bias, Bayesian, clusters", [
     ["useTrimFill", false, "pubBiasStats", null, "Fill: OFF"],
-    ["tfEstimator", "R0", "pubBiasStats", /k₀ = (\d+)/, "ON (R0 estimator"], ["tfEstimator", "Q0", "pubBiasStats", /\((..) estimator/, "ON (Q0 estimator"],
+    ["tfEstimator", "R0", "pubBiasStats", /k₀ = (\d+)/, "ON (R0 estimator"], ["tfEstimator", "Q0", "pubBiasStats", /(..) estimator/, "with the Q0 estimator has no result"],     // metafor stops with an error for these data
     ["useTFAdjusted", true, "results", null, "(trim-and-fill adjusted)"],
-    ["fsnTrivial", 0.2, "pubBiasStats", /dir=auto\): (\d+)/, "0.2, dir"], ["fsnDirection", "negative", "pubBiasStats", /dir=(\w+)/, "negative"],
+    ["fsnTrivial", 0.2, "pubBiasStats", /Orwin \(trivial = [\d.]+\): (\d+)/, "Orwin, trivial = 0.2)"],
     ["cumulativeOrder", "precision_desc", "results", null, "Studies added from most to least precise"], ["cumulativeOrder", "precision_asc", "results", null, "Studies added from least to most precise"],
     ["cumulativeOrder", "effect_asc", "results", null, "Studies added from smallest to largest effect"], ["cumulativeOrder", "effect_desc", "results", null, "Studies added from largest to smallest effect"],
     ["bayesPreset", "weakly", "bayesSummary", /95% CrI (\[[^\]]*\])/, "N(0, 2²)", "HalfNormal(1)"], ["bayesPreset", "sceptical", "bayesSummary", /95% CrI (\[[^\]]*\])/],
     ["bayesMu0", 0.7, "bayesSummary", /95% CrI (\[[^\]]*\])/, "N(0.7, 1²)"], ["bayesSigmaMu", 0.2, "bayesSummary", /95% CrI (\[[^\]]*\])/, "N(0, 0.2²)"],
     ["bayesSigmaTau", 0.1, "bayesSummary", /95% CrI (\[[^\]]*\])/, "HalfNormal(0.1)"],
     ["rveRho", 0.2, "rveSummary", /SE = (\d\.\d+)/, "correlation) | 0.200"], ["rveWeighting", "hier", "rveSummary", /SE = (\d\.\d+)/, "HIER"],
-    ["threeLevelMethod", "ML", "threeLevelSummary", /within=(\d\.\d+)/, "Estimation | ML"],
+    ["threeLevelMethod", "ML", "threeLevelSummary", /within = (\d\.\d+)/, "Estimation | ML"],
   ]);
 }
 
@@ -177,9 +177,9 @@ if (!PART || PART === "5") {
   chk("selPreset = custom, with its own cut points and weights", (await reports()).every(([, t]) => t.includes("(0, 0.05]") && t.includes("0.400")), screenText("selectionModelPanel").slice(0, 300));
 
   console.log("--- Plots, changed after the run ---");
-  await live("forest plot: FE", "forestPlot", "Forest Plot", () => document.querySelector('.forest-pool-btn[data-display="FE"]').click(), "FE = fixed effects");
-  await live("forest plot: both", "forestPlot", "Forest Plot", () => document.querySelector('.forest-pool-btn[data-display="Both"]').click(), "FE = fixed effects");
-  await live("cumulative order", "cumulativePlot", "Cumulative Forest Plot", () => choose("cumulativeOrder", "effect_desc"), "Studies added from largest to smallest effect");
+  await live("forest plot: FE", "forestPlot", "Forest Plot", () => document.querySelector('.forest-pool-btn[data-display="FE"]').click(), "FE = fixed effect");
+  await live("forest plot: both", "forestPlot", "Forest Plot", () => document.querySelector('.forest-pool-btn[data-display="Both"]').click(), "FE = fixed effect");
+  await live("cumulative order", "cumulativePlot", "Cumulative Forest Plot", async () => { choose("cumulativeOrder", "effect_desc"); await until("the order", () => $("busyOverlay").hidden); }, "Studies added from largest to smallest effect");
   await live("funnel plot: contours", "funnelPlot", "Publication Bias", () => document.querySelector('.funnel-mode-btn[data-mode="contour"]').click());
   await live("profile likelihood on the scale of τ", "profileLikTau2Plot", "Profile Likelihood for τ²", () => choose("profileLikScale", "tau"));
   for (const theme of ["cochrane", "jama", "bw"]) await live(`plot theme: ${theme}`, "forestPlot", "Forest Plot", () => choose("plotTheme", theme));
@@ -190,6 +190,26 @@ if (!PART || PART === "5") {
     choose("goshXAxis", x);
     const texts = await reports(), label = { Q: "x-axis: Q (Cochran's Q)", n: "x-axis: n (subset size)" }[x];
     chk(`GOSH plot: horizontal axis ${x}`, $("goshPlot").innerHTML !== before && texts.every(([, t]) => t.includes(label)));
+  }
+  await live("cumulative funnel: an earlier step", "cumulativeFunnelPlot", "Cumulative Funnel Plot", () => choose("cumulativeFunnelStep", "3"));
+
+  // Pages of the long plots: the screen shows one, the reports have them all. 17 studies are too many to fit all GOSH subsets in any of the limits.
+  fill("GENERIC", Array.from({ length: 24 }, (_, i) => [`S${i + 1}`, (i % 7) / 10, 0.02 + (i % 5) / 100, "", ""]));
+  await run();
+  for (const [id, plot, heading] of [["forestPageSize", "forestPlot", "Forest Plot"], ["cumulativeForestPageSize", "cumulativePlot", "Cumulative Forest Plot"],
+    ["caterpillarPageSize", "caterpillarPlot", "Caterpillar Plot"], ["blupPageSize", "blupPlot", "BLUPs"]]) {
+    const pages = async () => reportPlots(await report(), heading).length, before = [$(plot).innerHTML, await pages()];
+    choose(id, "20");
+    const after = [$(plot).innerHTML, await pages()];
+    chk(`${id} = 20: two pages in the report`, before[0] !== after[0] && before[1] === 1 && after[1] === 2, `pages ${before[1]} -> ${after[1]}`);
+  }
+  fill("GENERIC", Array.from({ length: 17 }, (_, i) => [`S${i + 1}`, (i % 7) / 10, 0.02 + (i % 5) / 100, "", ""]));
+  await run();
+  for (const [n, shown] of [["10000", "10,000"], ["100000", "100,000"]]) {
+    choose("goshMaxSubsets", n);
+    $("goshRun").click();
+    await until("GOSH", () => $("goshInfo").textContent.includes(shown));
+    chk(`goshMaxSubsets = ${n}`, (await reports()).every(([, t]) => t.includes(`Random sample of ${shown} subsets`)));
   }
 }
 
@@ -220,10 +240,24 @@ if (!PART || PART === "3") {
   }
   $("modType").value = "linear";
 
+  // The form of a scale moderator (location-scale model)
+  const scaleFits = new Set();
+  for (const type of ["linear", "poly2"]) {
+    $("scaleModType").value = type;
+    addModerator("w", REF.bcg.ablat, "scaleMod");
+    await run();
+    const fit = screenText("regressionPanel").match(/LL = (-?\d+\.\d+)/)?.[1], texts = await reports();
+    chk(`scale moderator as ${type}`, fit && !scaleFits.has(fit) && texts.every(([, t]) => t.includes(`LL = ${fit}`)), `LL ${fit}: ${screenText("regressionPanel").slice(0, 200)}`);
+    scaleFits.add(fit);
+    $("scaleModTags").querySelector("button").click();
+  }
+  $("scaleModType").value = "linear";
+
   fillMV(REF.berkey.rows, ["x"]);
-  const PD = /PD (\d\.\d{4})/, CI95 = /9\d% CI ?[zt]p PD [\d.]+ (\[[^\]]*\])/;
+  // The cells run together: the SE follows the estimate. With a diagonal Ψ the estimate is the same to 3 decimals, so the SE is read there
+  const PD = /PD (\d\.\d{3})/, PD_SE = /PD \d\.\d{3}(\d\.\d{3})/, CI95 = /9\d% CI ?[zt]p PD [\d.]+ (\[[^\]]*\])/;
   await table("Multivariate", [
-    ["mvStruct", "Diag", "results", PD, "Ψ = Diag"], ["mvStruct", "UN", "results", PD, "Ψ = UN"], ["mvMethod", "ML", "results", PD, "(ML, Ψ = CS)"], ["mvCiMethod", "t", "results", CI95, "t-dist (df = 6)"],
+    ["mvStruct", "Diag", "results", PD_SE, "Ψ = Diag"], ["mvStruct", "UN", "results", PD, "Ψ = UN"], ["mvMethod", "ML", "results", PD, "(ML, Ψ = CS)"], ["mvCiMethod", "t", "results", CI95, "t-distribution (df = 6)"],
     ["mvSlopes", "common", "results", PD, "| x |"], ["mvRho", 0.8, "results", PD, "0.8"], ["mvCiLevel", "90", "results", CI95, "90% CI"], ["mvCiLevel", "99", "results", CI95, "99% CI"],
   ]);
   for (const [name, change] of [["prediction interval in the forest plot", () => set("mvShowPI", true)], ["one combined forest plot", () => choose("mvForestView", "combined")]]) {

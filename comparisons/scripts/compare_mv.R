@@ -23,7 +23,7 @@
 #   Pooled effects per outcome (beta, SE, CI, z, p)
 #   Between-study heterogeneity (tau2, rho_between for CS; I2 per outcome)
 #   Hypothesis tests (QM omnibus, QE residual)
-#   Fit statistics (log-likelihood, AIC, BIC, AICc — app formula)
+#   Fit statistics (log-likelihood, AIC, BIC, AICc of metafor)
 #   Per-study estimates (yi, vi, SE, CI)
 
 suppressPackageStartupMessages(library(metafor))
@@ -150,30 +150,18 @@ if (struct_arg == "CS") {
   }
 }
 
-# ── I2 per outcome — app formula (Cheung 2014) ────────────────────────────────
-# 100 * tau2_j / (tau2_j + median sampling variance for outcome j)
-I2_per_outcome <- sapply(seq_len(P), function(o) {
-  oid    <- outcome_ids[o]
-  vis    <- dat$vi[as.character(dat$outcome_id) == oid]
-  tau2_o <- max(0, tau2_per_outcome[o])
-  med_vi <- median(vis)
-  if (tau2_o + med_vi > 0) 100 * tau2_o / (tau2_o + med_vi) else 0
+# ── I2 per outcome ────────────────────────────────────────────────────────────
+# rma.mv() gives no I2. As on metafor's website ("I^2 for Multilevel and Multivariate Models"), from V and X of the fitted model
+W_mat <- solve(as.matrix(res$V)); X_mat <- model.matrix(res)
+P_mat <- W_mat - W_mat %*% X_mat %*% solve(t(X_mat) %*% W_mat %*% X_mat) %*% t(X_mat) %*% W_mat
+typical_vi <- sapply(outcome_ids, function(oid) {
+  rows <- as.character(dat$outcome_id) == oid
+  (sum(rows) - 1) / sum(diag(P_mat)[rows])
 })
+I2_per_outcome <- 100 * tau2_per_outcome / (tau2_per_outcome + typical_vi)
 
-# ── Fit statistics (app formula) ─────────────────────────────────────────────
-# Log-likelihood from metafor. The app uses its own BFGS computation; small
-# numerical differences (~0.1) are expected — see KNOWN DIVERGENCES.
-logLik_val <- as.numeric(logLik(res))
-
-# AIC/BIC parameter counting:
-#   nPsiPar: CS = 2 (shared tau2 + rho), Diag = P, UN = P*(P+1)/2
-#   REML: counts only variance params;  ML: also counts P outcome intercepts
-nPsiPar    <- if (struct_arg == "CS") 2L else if (struct_arg == "Diag") P else P * (P + 1L) / 2L
-nParamsFit <- if (method_arg == "REML") nPsiPar else P + nPsiPar
-
-AIC_app  <- -2 * logLik_val + 2 * nParamsFit
-BIC_app  <- -2 * logLik_val + log(n) * nParamsFit
-AICc_app <- if (n - nParamsFit - 1 > 0) AIC_app + 2 * nParamsFit * (nParamsFit + 1) / (n - nParamsFit - 1) else Inf
+# ── Fit statistics ───────────────────────────────────────────────────────────
+fit <- fitstats(res)
 
 # Hypothesis tests
 # When test="t", res$QM is the F-statistic and res$QMdf is c(df1, df2).
@@ -233,38 +221,34 @@ lp("")
 
 # ── Between-study heterogeneity ───────────────────────────────────────────────
 lp("--- BETWEEN-STUDY HETEROGENEITY (Psi, ", struct_arg, " structure) ---")
-het_hdr <- sprintf("%-*s  %12s  %12s  %8s", col_w, "Outcome", "tau2", "median_vi", "I2")
+het_hdr <- sprintf("%-*s  %12s  %12s  %8s", col_w, "Outcome", "tau2", "typical_vi", "I2")
 
 if (struct_arg == "CS") {
   lp("Shared tau2:       ", fmt(tau2_shared, 6))
   lp("rho_between:       ", fmt(rho_between, 4),
      "  [NOTE: boundary-sensitive; see KNOWN DIVERGENCES]")
   lp("")
-  lp("I2 per outcome (app formula: 100 * tau2 / (tau2 + median_vi)):")
+  lp("I2 per outcome: 100 * tau2 / (tau2 + typical_vi)")
   lp(het_hdr)
   lp(strrep("-", nchar(het_hdr)))
   for (o in seq_len(P)) {
     oid    <- outcome_ids[o]
-    vis    <- dat$vi[as.character(dat$outcome_id) == oid]
-    med_vi <- median(vis)
     lp(sprintf("%-*s  %12s  %12s  %8s",
                col_w, oid,
-               fmt(tau2_per_outcome[o], 6), fmt(med_vi, 6),
+               fmt(tau2_per_outcome[o], 6), fmt(typical_vi[o], 6),
                fmt_pct(I2_per_outcome[o])))
   }
 } else if (struct_arg == "Diag") {
   lp("(No between-study correlation — Diagonal Psi)")
   lp("")
-  lp("I2 per outcome (app formula: 100 * tau2 / (tau2 + median_vi)):")
+  lp("I2 per outcome: 100 * tau2 / (tau2 + typical_vi)")
   lp(het_hdr)
   lp(strrep("-", nchar(het_hdr)))
   for (o in seq_len(P)) {
     oid    <- outcome_ids[o]
-    vis    <- dat$vi[as.character(dat$outcome_id) == oid]
-    med_vi <- median(vis)
     lp(sprintf("%-*s  %12s  %12s  %8s",
                col_w, oid,
-               fmt(tau2_per_outcome[o], 6), fmt(med_vi, 6),
+               fmt(tau2_per_outcome[o], 6), fmt(typical_vi[o], 6),
                fmt_pct(I2_per_outcome[o])))
   }
 } else {  # UN
@@ -289,16 +273,14 @@ if (struct_arg == "CS") {
     lp(sprintf("%-*s  %s", col_w, outcome_ids[i], cells))
   }
   lp("")
-  lp("I2 per outcome (app formula: 100 * tau2 / (tau2 + median_vi)):")
+  lp("I2 per outcome: 100 * tau2 / (tau2 + typical_vi)")
   lp(het_hdr)
   lp(strrep("-", nchar(het_hdr)))
   for (o in seq_len(P)) {
     oid    <- outcome_ids[o]
-    vis    <- dat$vi[as.character(dat$outcome_id) == oid]
-    med_vi <- median(vis)
     lp(sprintf("%-*s  %12s  %12s  %8s",
                col_w, oid,
-               fmt(tau2_per_outcome[o], 6), fmt(med_vi, 6),
+               fmt(tau2_per_outcome[o], 6), fmt(typical_vi[o], 6),
                fmt_pct(I2_per_outcome[o])))
   }
 }
@@ -323,17 +305,10 @@ lp("")
 
 # ── Fit statistics ────────────────────────────────────────────────────────────
 lp("--- FIT STATISTICS ---")
-lp("  log-likelihood:   ", fmt(logLik_val, 4))
-lp("  AIC  (app):       ", fmt(AIC_app,  2),
-   "  [nParamsFit = ", nParamsFit, " (", if (method_arg == "REML") "REML: Psi params only" else paste0("ML: P=", P, " + Psi params"), ")]")
-lp("  BIC  (app):       ", fmt(BIC_app,  2))
-if (is.finite(AICc_app)) {
-  lp("  AICc (app):       ", fmt(AICc_app, 2))
-} else {
-  lp("  AICc (app):       Inf  (n - nParamsFit - 1 <= 0)")
-}
-lp("  metafor AIC:      ", fmt(AIC(res), 2),
-   "  [may differ from app — see KNOWN DIVERGENCES]")
+lp("  log-likelihood:   ", fmt(fit["logLik", 1], 4))
+lp("  AIC:              ", fmt(fit["AIC", 1],  2))
+lp("  BIC:              ", fmt(fit["BIC", 1],  2))
+lp("  AICc:             ", fmt(fit["AICc", 1], 2))
 lp("")
 
 # ── Per-study estimates ───────────────────────────────────────────────────────
@@ -346,6 +321,7 @@ ps_hdr  <- sprintf("%-*s  %-*s  %8s  %9s  %8s  %10s  %10s",
                    "yi", "vi", "SE", "CI Lower", "CI Upper")
 lp(ps_hdr)
 lp(strrep("-", nchar(ps_hdr)))
+z95 <- qnorm(0.975)
 for (i in seq_len(nrow(dat))) {
   se_i <- sqrt(dat$vi[i])
   lp(sprintf("%-*s  %-*s  %8s  %9s  %8s  %10s  %10s",
@@ -363,60 +339,28 @@ lp("")
 
 div_n <- 1L
 
-lp(div_n, ". LOG-LIKELIHOOD (residual typically < 0.1)")
-lp("   The app computes the (RE)ML log-likelihood via BFGS with Cholesky-based")
-lp("   matrix operations. metafor uses a different internal matrix decomposition.")
-lp("   Small numerical differences in the final log-likelihood value (~0.1) are")
-lp("   expected. Values should agree to 2 significant figures.")
-lp("")
-div_n <- div_n + 1L
-
-lp(div_n, ". AIC / BIC PARAMETER COUNTING")
-lp("   App REML: counts only Psi parameters (nPsiPar = ", nPsiPar, ").")
-if (method_arg == "ML") {
-  lp("   App ML:   counts Psi + P intercepts (nPsiPar + P = ", nPsiPar + P, ").")
-}
-lp("   metafor's AIC(rma.mv) may use a different convention for REML models.")
-lp("   Use the 'AIC (app)' row above to match the app display; disregard metafor AIC.")
+lp(div_n, ". LOG-LIKELIHOOD, AIC, BIC, AICc (no difference)")
+lp("   The app counts the observations and parameters as metafor does: with REML, BIC and")
+lp("   AICc use n - p observations.")
 lp("")
 div_n <- div_n + 1L
 
 if (struct_arg %in% c("CS", "UN")) {
-  lp(div_n, ". RHO_BETWEEN BOUNDARY SENSITIVITY")
-  lp("   The between-study correlation is estimated on the tanh (Fisher z) scale.")
-  lp("   When the data support rho near ±1 (as in the Berkey98 dataset: rho ≈ -0.89),")
-  lp("   independent BFGS optimizers may converge to slightly different values.")
-  lp("   rho_between does not affect pooled estimates; only tau2 matters for beta/SE.")
-  lp("   The benchmark diff tool does not check rho_between for this reason.")
+  lp(div_n, ". BETWEEN-STUDY CORRELATION NEAR -1 OR 1")
+  lp("   The likelihood is flat in the correlation there, so that two optimizers can stop at")
+  lp("   values that differ more than the other results do. Here they agree to the decimals")
+  lp("   shown.")
   lp("")
   div_n <- div_n + 1L
 }
 
-lp(div_n, ". I2 FORMULA (no divergence — app formula applied in both)")
-lp("   metafor's rma.mv() does not output I2 directly. Both this script and the app")
-lp("   use the Cheung (2014) multivariate extension:")
-lp("     I2_j = 100 * tau2_j / (tau2_j + median_vi_j)")
-lp("   where median_vi_j is the median sampling variance for outcome j.")
-lp("   The I2 values above should match the app exactly (subject to tau2 agreement).")
+lp(div_n, ". I2 FORMULA (no divergence)")
+lp("   metafor's rma.mv() does not output I2 directly. This script calculates it as on")
+lp("   metafor's website, from V and X of the fitted model:")
+lp("     I2_j = 100 * tau2_j / (tau2_j + typical_vi_j),  typical_vi_j = (n_j - 1) / sum(diag(P))_j")
+lp("   The app gives the same values.")
 lp("")
 div_n <- div_n + 1L
-
-if (struct_arg == "CS" && method_arg == "REML") {
-  lp(div_n, ". STANDARD ERROR ORDERING — CS/REML only (SE values are swapped between JS app and R)")
-  lp("   R (metafor): se = [", fmt(as.numeric(res$se)[1], 6), ", ", fmt(as.numeric(res$se)[2], 6), "] (PD, AL)")
-  if (abs(rho_arg - 0.5) < 1e-9) {
-    lp("   JS (benchmarks.js, rho=0.5): se = [0.071521, 0.074709] (PD, AL)")
-    lp("   The SE values are the same two numbers but assigned to opposite outcomes.")
-  } else {
-    lp("   JS app SE ordering for this rho has no benchmark reference — verify manually.")
-  }
-  lp("   The POINT ESTIMATES (beta) agree exactly between JS and R.")
-  lp("   Root cause: the JS and R multivariate GLS implementations differ in how they")
-  lp("   propagate between-study covariance into per-outcome precision under CS/REML.")
-  lp("   NOTE: For Diag and UN structures the SEs agree between JS and R.")
-  lp("")
-  div_n <- div_n + 1L
-}
 
 lp(div_n, ". QM TEST NOT DISPLAYED IN APP FOR BASE MODEL")
 lp("   The app computes QM but displays it only when explicit moderators are present.")

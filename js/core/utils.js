@@ -22,7 +22,7 @@
 // Dependencies: constants.js, quadrature.js
 // =============================================================================
 
-import { MIN_VAR, BISECTION_ITERS, Z_95 } from "./constants.js";
+import { MIN_VAR, BISECTION_ITERS } from "./constants.js";
 import { GL20_X, GL20_W } from "./quadrature.js";
 
 // ================= MODERATORS =================
@@ -49,11 +49,24 @@ export function median(arr) {
 
 export function sum(arr) { return arr.reduce((acc, b) => acc + b, 0); }
 export function mean(arr) { return sum(arr) / arr.length; }
-export function weightedMean(values, weights) {
-  const W = sum(weights);
-  return W > 0 ? values.reduce((acc, v, i) => acc + v * weights[i], 0) / W : NaN;
+// The typical sampling variance of Higgins & Thompson (2002), (k − 1)/(Σw − Σw²/Σw) with w = 1/v, as in meta(); the smallest if that cannot be had
+export function typicalVariance(vi) {
+  const w = vi.map(v => 1 / v), W = w.reduce((a, x) => a + x, 0), c = W - w.reduce((a, x) => a + x * x, 0) / W;
+  return c > 0 ? (vi.length - 1) / c : Math.min(...vi);
 }
+
+// Effects relative to a typical one, for a regression with an intercept: the same slopes, residuals and τ². With the effects themselves, residuals have rounding errors
+// in proportion to the size of the effects. perm.worker.js has a copy
+export function fromTypical(yi) {
+  const typical = Float64Array.from(yi).sort()[(yi.length - 1) >> 1];
+  return yi.map(y => y - typical);
+}
+// A weighted residual sum of squares Σ wᵢeᵢ², for the Knapp-Hartung factor: 0 if it is only rounding error, as in metafor. It has no units
+export const withoutNoise = rss => rss <= Number.EPSILON ? 0 : rss;
 export function clamp01(v) { return Math.min(1, Math.max(0, v)); }
+
+// sin²(x), the proportion of an arcsine. A value outside 0 to π/2, such as the limit of an interval, gives 0 or 1, as metafor's transf.iarcsin()
+export const fromArcsine = x => Math.sin(Math.min(Math.PI / 2, Math.max(0, x))) ** 2;
 // Exact Hedges' J correction factor using the log-gamma recurrence.
 // Γ(df/2) / [√(df/2) · Γ((df-1)/2)] — matches metafor escalc() exactly.
 // Falls back to the 1-3/(4df-1) approximation when df ≤ 0 (should not occur).
@@ -262,7 +275,8 @@ export function fCDF(f, d1, d2) {
 // 1 − fCDF when f is large (1−fCDF rounds to 0 above ~1/Number.EPSILON).
 // Floored at 1e-300 so downstream log(p) calls never receive −Infinity.
 export function fTailP(f, d1, d2) {
-  if (!isFinite(f) || f <= 0) return 1;
+  if (isNaN(f)) return NaN;
+  if (f <= 0) return 1;
   if (!isFinite(d1) || d1 <= 0 || !isFinite(d2) || d2 <= 0) return NaN;
   const num = d1 * f;
   if (!isFinite(num)) return 1e-300;  // d1·f overflow → enormous F → floor
@@ -275,7 +289,8 @@ export function fTailP(f, d1, d2) {
 export function regularizedGammaP(a, x) {
   // Lanczos approximation for gamma function
   const EPS = 1e-14;
-  const MAX_ITER = 100;
+  // Near x = a both expansions need about 8√a terms
+  const MAX_ITER = 100 + 10 * Math.sqrt(a);
 
   if (x < 0 || a <= 0) return NaN;
 
@@ -456,9 +471,8 @@ export function gorFromCounts(c1, c2) {
 // Uses three-region piecewise rational polynomial; NO bisection, NOT governed by
 // BISECTION_ITERS. Error bound 1.5e-9 in z translates to a CI half-width error
 // of ~1.5e-9 × SE — negligible relative to τ² estimation uncertainty (REML_TOL).
-// BISECTION_ITERS governs tCritical(), chiSquareQuantile(), and bivariateNormalCDF()
-// bisection loops; those are separate functions that invert their respective CDFs
-// numerically. normalQuantile() is the only quantile function here that is
+// BISECTION_ITERS governs the bisection loops of tCritical() and chiSquareQuantile();
+// those are separate functions that invert their respective CDFs numerically. normalQuantile() is the only quantile function here that is
 // closed-form.
 export function normalQuantile(p) {
   if (!isFinite(p) || p <= 0 || p >= 1) return p <= 0 ? -Infinity : Infinity;
@@ -495,24 +509,36 @@ export function normalQuantile(p) {
 }
 
 // ================= BIVARIATE NORMAL CDF =================
-// Φ₂(h, k; ρ) via Pearson's formula:
-//   Φ₂(h,k;ρ) = Φ(h)Φ(k) + ∫₀^ρ φ₂(h,k;t) dt
-// where φ₂(h,k;t) = exp(−(h²−2thk+k²)/(2(1−t²))) / (2π√(1−t²))
-// Integral evaluated by 20-point Gauss-Legendre on [0, ρ]; tables from quadrature.js.
+// exp(−E) / 2π is the integrand of cornerProbability(); E is the exponent of the density at (h, k; ρ = cos t).
+const cornerExponent = (h, k, t) => ((k - h) / Math.sin(t)) ** 2 / 2 + h * k / (1 + Math.cos(t));
+
+// P(X < h, Y > k) for h ≤ k and correlation cos(angle), 0 < angle ≤ π/2. Pearson's formula, integrated from a
+// correlation of 1, where this probability is 0:
+//   ∫ φ₂(h,k;t) dt from ρ to 1  =  (1/2π) ∫₀^angle exp(−E(t)) dt     (t → cos t)
+// Nothing is subtracted, so small probabilities keep their digits, also close to ρ = 1. The integrand can fall steeply towards
+// t = 0: 20-point Gauss-Legendre on pieces that halve, or are shorter where E changes by more than 12.
+function cornerProbability(h, k, angle) {
+  let total = 0, hi = angle;
+  // Stop when what is left cannot matter: below hi, E is nowhere less than this bound.
+  while (hi * Math.exp(-(((k - h) / Math.sin(hi)) ** 2 / 2 + Math.min(h * k, h * k / 2))) > 1e-17 * total) {
+    let lo = hi / 2;
+    while (Math.abs(cornerExponent(h, k, hi) - cornerExponent(h, k, lo)) > 12) lo = (lo + hi) / 2;
+    const half = (hi - lo) / 2;
+    for (let i = 0; i < 20; i++) total += half * GL20_W[i] * Math.exp(-cornerExponent(h, k, lo + half * (GL20_X[i] + 1)));
+    hi = lo;
+  }
+  return total / (2 * Math.PI);
+}
+
+// Φ₂(h, k; ρ) = P(X < h, Y < k), from the corner probability and Φ. Absolute error below 1e-13 for −1 ≤ ρ ≤ 1.
+// Uses normalSF(), because normalCDF() is accurate only to 1.5e-7.
 export function bivariateNormalCDF(h, k, rho) {
   if (!isFinite(h) || !isFinite(k) || !isFinite(rho)) return NaN;
-  rho = Math.max(-1 + 1e-10, Math.min(1 - 1e-10, rho));
-  if (rho === 0) return normalCDF(h) * normalCDF(k);
-
-  const hh = h * h, kk = k * k, hk = h * k;
-  const TWO_PI = 2 * Math.PI;
-  let sum = 0;
-  for (let i = 0; i < 20; i++) {
-    const t  = rho * (GL20_X[i] + 1) / 2;
-    const r2 = 1 - t * t;
-    sum += GL20_W[i] * Math.exp(-(hh + kk - 2*t*hk) / (2*r2)) / (TWO_PI * Math.sqrt(r2));
-  }
-  return normalCDF(h) * normalCDF(k) + (rho / 2) * sum;
+  const r = Math.min(1, Math.abs(rho)), sameSign = rho >= 0;
+  const [x, y] = [h, sameSign ? k : -k].sort((p, q) => p - q);
+  const corner = r < 1 ? cornerProbability(x, y, Math.acos(r)) : 0;
+  if (sameSign) return normalSF(-x) - corner;                       // P(X < x) − P(X < x, Y > y)
+  return Math.max(0, normalSF(-h) - normalSF(k)) + corner;          // the lowest value possible, plus the corner
 }
 
 // ================= TETRACHORIC CORRELATION =================
@@ -528,55 +554,68 @@ export function continuityCorrect({ a, b, c, d }) {
   return { a, b, c, d };
 }
 
-// Estimates the latent Pearson correlation from a 2×2 table (a,b,c,d).
-// Finds ρ by bisecting bivariateNormalCDF(h, k; ρ) = a/N.
+// Normal quantile from both tail probabilities, to full precision also if one of them is tiny: one Halley step on normalQuantile().
+function quantileOfTails(lower, upper) {
+  if (lower > upper) return -quantileOfTails(upper, lower);
+  const z = normalQuantile(lower), e = (normalSF(-z) - lower) / _phi(z);
+  return z - e / (1 + z * e / 2);
+}
+
+// Estimates the latent Pearson correlation from a 2×2 table (a,b,c,d): the ρ for which Φ₂(h, k; ρ) = a/N, with
+// h = Φ⁻¹((a+b)/N) and k = Φ⁻¹((a+c)/N). Rows and columns are first exchanged so that ρ ≥ 0 and b ≤ c. Then b/N is
+// cornerProbability(h, k, arccos ρ), which rises from 0 (ρ = 1) to the value for independence (ρ = 0): there is always one solution.
+// It is found as an angle, because 1 − ρ loses its digits near ρ = 1.
 // Variance: delta method for the maximum-likelihood estimate with estimated thresholds
 // (Brown & Benedetti 1977; same as metafor escalc("RTET")):
 //   v = [Σ pᵢⱼgᵢⱼ² − (Σ pᵢⱼgᵢⱼ)²] / (N · φ₂(h,k;ρ)²)
 //   A = Φ((k − ρh)/√(1−ρ²)),  B = Φ((h − ρk)/√(1−ρ²))
 //   g₁₁ = 1 − A − B,  g₁₂ = −A,  g₂₁ = −B,  g₂₂ = 0
 // where pᵢⱼ are the four cell proportions (after continuity correction).
-// Returns { rho, var } or { rho: NaN, var: NaN } when the model cannot fit.
+// Returns { rho, var }, or { rho: NaN, var: NaN } if ρ cannot be told from ±1 (the nearest number to it is ±1) or the counts
+// are beyond the range of numbers.
 export function tetrachoricFromCounts(a, b, c, d) {
   const nan = { rho: NaN, var: NaN };
   if (!isFinite(a) || !isFinite(b) || !isFinite(c) || !isFinite(d)) return nan;
 
-  let { a: aa, b: bb, c: cc, d: dd } = continuityCorrect({ a, b, c, d });
+  ({ a, b, c, d } = continuityCorrect({ a, b, c, d }));
+  const sign = a * d < b * c ? -1 : 1;
+  if (sign < 0) [a, b, c, d] = [b, a, d, c];
+  if (b > c) [b, c] = [c, b];
 
-  const N     = aa + bb + cc + dd;
-  const p_row = (aa + bb) / N;
-  const p_col = (aa + cc) / N;
-  const p11   = aa / N;
-  const p12   = bb / N;
-  const p21   = cc / N;
-  const p22   = dd / N;
+  const N = a + b + c + d;
+  if (!(Math.min(a, b, c, d) > 0) || !isFinite(N * N)) return nan;
+  const h = quantileOfTails((a + b) / N, (c + d) / N);
+  const k = quantileOfTails((a + c) / N, (b + d) / N);
 
-  if (p_row <= 0 || p_row >= 1 || p_col <= 0 || p_col >= 1) return nan;
-
-  const h = normalQuantile(p_row);
-  const k = normalQuantile(p_col);
-
-  // Bisect ρ so that Φ₂(h, k; ρ) = p11
-  const EPS = 1e-10;
-  let lo = -1 + EPS, hi = 1 - EPS;
-  if (bivariateNormalCDF(h, k, lo) > p11 || bivariateNormalCDF(h, k, hi) < p11) return nan;
-
-  for (let i = 0; i < BISECTION_ITERS; i++) {
-    const mid = (lo + hi) / 2;
-    if (bivariateNormalCDF(h, k, mid) < p11) lo = mid; else hi = mid;
+  // Newton steps for log(angle) on the log of the probability; bisection when a step leaves the interval.
+  const target = b / N;
+  let lo = 0, hi = Math.PI / 2, angle = hi;
+  for (let i = 0; i < 200; i++) {
+    const p = cornerProbability(h, k, angle);
+    if (p < target) lo = angle; else hi = angle;
+    if (lo === hi) break;                                           // independence: the angle is π/2
+    const slope = angle * Math.exp(-cornerExponent(h, k, angle)) / (2 * Math.PI);
+    let next = angle * Math.exp(-p * Math.log(p / target) / slope);
+    if (!(next > lo && next < hi)) next = (lo + hi) / 2;
+    const done = Math.abs(next - angle) <= 1e-15 * angle;
+    angle = next;
+    if (done) break;
   }
-  const rho = (lo + hi) / 2;
+  const rho = Math.cos(angle);
+  if (!(rho < 1)) return nan;
 
-  const r2  = 1 - rho * rho;
-  const bvd = Math.exp(-(h*h + k*k - 2*rho*h*k) / (2*r2)) / (2 * Math.PI * Math.sqrt(r2));
-  if (!isFinite(bvd) || bvd === 0) return nan;
-  const A  = normalCDF((k - rho * h) / Math.sqrt(r2));
-  const B  = normalCDF((h - rho * k) / Math.sqrt(r2));
-  const g  = [1 - A - B, -A, -B], p = [p11, p12, p21];
-  const m1 = g.reduce((s, x, i) => s + p[i] * x, 0);
-  const v  = (g.reduce((s, x, i) => s + p[i] * x * x, 0) - m1 * m1) / (N * bvd * bvd);
+  const s = Math.sin(angle), t = Math.tan(angle / 2);               // t = (1 − ρ) / √(1−ρ²)
+  const bvd = Math.exp(-cornerExponent(h, k, angle)) / (2 * Math.PI * s);
+  const A = normalSF(-((k - h) / s + h * t));
+  const B = normalSF(-((h - k) / s + k * t));
+  // Σ pg² − (Σ pg)² as a sum over pairs of cells: nothing is subtracted
+  const g = [1 - A - B, -A, -B, 0], p = [a, b, c, d].map(x => x / N);
+  let v = 0;
+  for (let i = 0; i < 4; i++) for (let j = 0; j < i; j++) v += p[i] * p[j] * (g[i] - g[j]) ** 2;
+  v = v / N / bvd / bvd;
+  if (!isFinite(v)) return nan;
 
-  return { rho, var: Math.max(v, MIN_VAR) };
+  return { rho: sign * rho, var: Math.max(v, MIN_VAR) };
 }
 
 // ================= GAUSS HYPERGEOMETRIC (specialised for UCOR) =================
@@ -621,8 +660,8 @@ const _TRANSFORMS = {
   PR:  x => _clamp01(x),
   PLN: x => _clamp01(Math.exp(x)),
   PLO: x => _clamp01(1 / (1 + Math.exp(-x))),
-  PAS: x => _clamp01(Math.sin(x) ** 2),
-  PFT: x => _clamp01(Math.sin(x) ** 2),
+  PAS: fromArcsine,
+  PFT: fromArcsine,
 };
 
 export function transformEffect(x, type) {

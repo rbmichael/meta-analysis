@@ -11,7 +11,8 @@
 // Known differences:
 //   UCOR   looser tolerance: metafor's ₂F₁ (package gsl) is off by up to about 5e-4 of yi
 //          when r is near 0. Direct integration agrees with the app.
-//   RTET   looser tolerance: metafor fits this numerically
+//   RTET   looser tolerance: metafor fits this numerically. Its variance is wrong near ρ = ±1 (see scripts/tetrachoric_exact.R),
+//          so "RTET up to ±1" compares with the exact root, and with metafor's variance only up to |ρ| = 0.9
 //   SMD1   metafor (SMN) has 2n in the variance where the app has 2(n - 1), as in Hedges (1981)
 //   GENQ*  only τ² is compared; metafor also pools with the custom weights
 //   Fixed weights (selection model)  est and se are compared in units of the SE, tolerance 0.002:
@@ -27,6 +28,7 @@ import { pathToFileURL } from "node:url";
 import vm from "node:vm";
 import { effectProfiles } from "../../core/profiles.js";
 import { chiSquareQuantile } from "../../core/utils.js";
+import { MIN_VAR } from "../../core/constants.js";
 import { meta, metaMH, metaPeto, rvePooled, meta3level, eggerTest, beggTest, tesTest, influenceDiagnostics, pUniform, pCurve, veveaHedges, SELECTION_PRESETS,
   continuousNLL, halfNormalSelModel, negexpSelModel, powerSelModel, betaSelModel } from "../../stats/analysis.js";
 import { metaRegression, permutationDesign } from "../../stats/regression.js";
@@ -83,6 +85,14 @@ export function runCrosscheck(log = console.log) {
       chk(`vi ${JSON.stringify(row)}`, o.vi, vi, TOL[e.type] ?? 1e-6, vi);
     });
   });
+  group("RTET up to ±1, against the exact root", chk => ref.tetrachoric.a.forEach((_, i) => {
+    const { metaforYi, metaforVi, rho, vi, ...table } = at(ref.tetrachoric, i), o = effectProfiles.RTET.compute(table), where = JSON.stringify(table);
+    chk(`valid ${where}`, Number(effectProfiles.RTET.validate(table).valid), 1);
+    chk(`yi ${where}`, o.yi, rho, 1e-11, 1);
+    chk(`vi ${where}`, o.vi, Math.max(vi, MIN_VAR), 1e-7, Math.max(vi, MIN_VAR));       // the app uses no variance below MIN_VAR
+    if (Math.abs(rho) < 0.9999) chk(`yi, metafor's optimiser ${where}`, o.yi, metaforYi, 1e-4, 1);        // metafor's limit is 0.9999
+    if (Math.abs(rho) < 0.9) chk(`vi, metafor's optimiser ${where}`, o.vi, metaforVi, 1e-3, metaforVi);
+  }));
   // Mean of the app's variance over all samples, relative to the exact variance. The limits are those in the guide and in
   // docs/benchmark-data.md: it is always slightly too small.
   group("SMD1 against the exact variance", chk => ref.smdExact.n.forEach((n, i) => {
@@ -136,7 +146,17 @@ export function runCrosscheck(log = console.log) {
       return { est: m.FE, se: m.seFE, Q: m.Q, p: m.pval };
     }
     if (kind === "RVE") { const r = rvePooled(s, { rho: 0.8 }); return { ...r, lo: r.ci[0], hi: r.ci[1] }; }
-    if (kind === "Three-level") { const r = meta3level(s); return { est: r.mu, se: r.se, between: r.tau2_between, within: r.tau2_within }; }
+    if (kind.startsWith("RVE, ")) {
+      const { coefs } = rvePooled(s, { rho: 0.8, moderators: kind === "RVE, moderator" ? ["x"] : ["x", "z"] });
+      return { est: coefs.map(c => c.est), se: coefs.map(c => c.se), lo: coefs.map(c => c.ci[0]), hi: coefs.map(c => c.ci[1]), p: coefs.map(c => c.p) };
+    }
+    if (name === "Shown") {                 // the numbers on the scale that is shown, with limits that no proportion or R² can have
+      const m = meta(s, "REML"), f = effectProfiles[opt].transform, each = side => s.map(d => f(d.yi + side * 1.959964 * d.se));
+      return { est: f(m.RE), lo: f(m.ciLow), hi: f(m.ciHigh), piLo: f(m.RE - 1.959964 * Math.hypot(m.seRE, Math.sqrt(m.tau2))), piHi: f(m.RE + 1.959964 * Math.hypot(m.seRE, Math.sqrt(m.tau2))),
+        study: s.map(d => f(d.yi)), studyLo: each(-1), studyHi: each(1) };
+    }
+    if (kind === "Three-level") { const r = meta3level(s); return { ll: r.logLik, llML: meta3level(s, { method: "ML" }).logLik, est: r.mu, se: r.se, between: r.tau2_between, within: r.tau2_within, I2between: r.I2_between, I2within: r.I2_within }; }
+    if (kind === "Three-level I2") { const r = meta3level(s); return { I2: r.I2_within + r.I2_between, I2between: r.I2_between, I2within: r.I2_within }; }
     if (kind === "Egger") return eggerTest(s);
     if (kind === "Begg")  return beggTest(s);
     if (name === "TES")   return tesTest(s, opt === "FE" ? { FE: meta(s).FE, tau2: 0 } : meta(s, opt));   // the app has no FE method; this checks tau2 = 0
@@ -162,6 +182,15 @@ export function runCrosscheck(log = console.log) {
       const { filled } = trimFill(s, "DL", opt), m = meta([...s, ...filled], "DL");
       return { k0: filled.length, est: m.RE, se: m.seRE };
     }
+    if (name === "Highest maximum,") {      // pooled, or a regression on a, b and c; and the search of the worker of the permutation test, for the same model
+      const mods = ["a", "b", "c"].filter(key => key in s[0]), fit = mods.length ? metaRegression(s, mods.map(key => ({ key, type: "continuous" })), opt) : meta(s, opt);
+      const X = s.map(d => [1, ...mods.map(key => d[key])]), search = new Function("self", readFileSync(new URL("../../workers/perm.worker.js", import.meta.url), "utf8") + "\nreturn estimateTau2;")({});
+      return { tau2: fit.tau2, converged: Number(fit.convergence.converged), worker: search(Float64Array.from(X.flat()), Float64Array.from(s, d => d.yi), Float64Array.from(s, d => d.vi), s.length, X[0].length, opt) };
+    }
+    if (name === "Trim-and-fill,") {        // the side, and [L0, R0, Q0]: no number where metafor stops with an error, because Q0 is not defined or k₀ goes round in circles
+      const fits = ["L0", "R0", "Q0"].map(est => trimFill(s, opt, est)), pooled = fits.map(f => f.convergence.converged ? meta([...s, ...f.filled], opt) : null);
+      return { right: Number(fits[0].side === "right"), k0: fits.map((f, i) => pooled[i] ? f.filled.length : NaN), est: pooled.map(m => m?.RE), se: pooled.map(m => m?.seRE) };
+    }
     if (name === "Leave-one-out") return { tau2: influenceDiagnostics(s, opt).map(d => d.tau2_loo) };
     throw new Error("unknown analysis " + kind);
   };
@@ -171,8 +200,8 @@ export function runCrosscheck(log = console.log) {
       const s = Array.from({ length: n }, (_, j) => { const r = at(o.data, j); if ("vi" in r) { r.se = Math.sqrt(r.vi); r.w = 1 / r.vi; } if ("cluster" in r) r.cluster = String(r.cluster); return r; });
       const got = run(kind, s);
       for (const [key, r] of Object.entries(o.expected))
-        [].concat(r).forEach((x, j) => chk(`#${i} ${key} ${j}`, [].concat(got[key])[j], x, /^Fixed weights|^Selection interval/.test(kind) ? 2e-3 : kind === "Three-level" ? 1e-3 : key === "chi2" ? 1e-4 : 1e-5,   // chi2: metafor cuts its integral over the true effects at ±5τ
-          /^p$|^p_|P$|^QMp$/.test(key) ? 1 : !/^Fixed weights|^Selection interval/.test(kind) ? undefined : key === "tau2" ? Math.max(x, 0.1) : o.expected.se));
+        [].concat(r).forEach((x, j) => chk(`#${i} ${key} ${j}`, [].concat(got[key])[j], x, /^Fixed weights|^Selection interval/.test(kind) ? 2e-3 : /^Three-level/.test(kind) ? (/^I2|^ll/.test(key) ? 1e-4 : 1e-3) : key === "chi2" ? 1e-4 : 1e-5,   // chi2: metafor cuts its integral over the true effects at ±5τ
+          /^Three-level/.test(kind) && /^I2/.test(key) ? 100 : /^ll/.test(key) ? 1 : /^p$|^p_|P$|^QMp$/.test(key) ? 1 : !/^Fixed weights|^Selection interval/.test(kind) ? undefined : key === "tau2" ? Math.max(x, 0.1) : o.expected.se));
     }));
 
   log("--- Continuous selection models ---");
@@ -210,6 +239,35 @@ export function runCrosscheck(log = console.log) {
       self.onmessage({ data: { yi: new Float64Array(o.yi), vi: new Float64Array(o.vi), X: new Float64Array(X.flat()), p, k, nMods: 0,
         modRows: new Float64Array(0), modColLens: new Int32Array(0), chi2Median: chiSquareQuantile(0.5, k - p), ...common } });
       main.QM_dist.forEach((q, i) => chk(`${method} ${ci} permutation ${i}`, out.QM_dist?.[i], q));
+    }
+  });
+
+  // One variance is 1e-8, the others about 1e4. R: the formulas for one moderator, with the effects and x relative to that study, whose residual and leverage come from the
+  // regression without it. counts: how many of the 1999 permutations and the observed order (the same as given by the seed) have a QM of at least the observed one
+  group("permutation test with one tiny variance: page and worker", chk => {
+    const y = [244.36, -547.91, -240.75, -41.723, -180.14, -257.56, 110.99, -70.699], v = [1e-8, 5700, 6940, 10700, 9860, 11900, 13600, 12300], x = [0.168, 2.298, 0.591, -0.401, 0.026, 0.564, -0.857, -0.471];
+    const test = (mods, method, ci, nPerm) => {
+      const o = metaRegression(y.map((yi, i) => ({ yi, vi: v[i], x: x[i], g: "aabbccab"[i] })), mods, method, ci), { X, modRows } = permutationDesign(o), k = 8, p = X[0].length, common = { QM_obs: o.QM, nPerm, seed: 1, method, test: o.test };
+      let out;
+      const self = { postMessage: r => { if (r.type !== "progress") out = r; } };
+      vm.runInNewContext(src, { self, Math, Float64Array, Int32Array, Array, Number, isFinite, isNaN });
+      self.onmessage({ data: { yi: new Float64Array(o.yi), vi: new Float64Array(o.vi), X: new Float64Array(X.flat()), p, k, nMods: mods.length, modRows: new Float64Array(modRows.flat(2)),
+        modColLens: new Int32Array(modRows.map(r => r.length)), chi2Median: chiSquareQuantile(0.5, k - p), ...common } });
+      return { page: permTestSync({ yi: o.yi, vi: o.vi, Xf: X, modTests: o.modTests, modRows, ...common }), worker: out };
+    };
+    const X = { key: "x", type: "continuous" }, G = { key: "g", type: "categorical" };
+    for (const [method, ci, count, want] of [
+      ["DL", "normal", 214, [2.9058128509, 0.3297621245, 0.1830311883, 0.6237898074, 0.4037019261, 1.8113542250, 0.0056229621]],
+      ["DL", "KH", 84, [9.7367995318, 0.8170921255, 0.3322973594, 0.7832551327, 0.9450189995, 5.2473145953, 0.0102638373]],
+      ["REML", "normal", 119, [7.2773926285, 0.7550206051, 0.3268684413, 0.8061370412, 0.8410106519, 4.3588970937, 0.0034307420]],
+      ["REML", "KH", 91, [8.8999969882, 0.8070567412, 0.3428353495, 0.8334597618, 0.8969519590, 4.9800741208, 0.0036023009]]])
+      for (const [name, { QM_dist }] of Object.entries(test([X], method, ci, 2000))) {
+        want.forEach((q, i) => chk(`${name}, ${method} ${ci} ${i}`, QM_dist?.[i], q, 1e-6));
+        chk(`${name}, ${method} ${ci}, count`, QM_dist?.filter(q => q >= QM_dist[0] * (1 - 1e-7)).length, count);
+      }
+    for (const { method } of ref.reg[4].fits) for (const ci of ["normal", "t", "KH"]) {
+      const { page, worker } = test([X, G], method, ci, 40);
+      for (const dist of ["QM_dist", "modQM_dist"]) page[dist].forEach((q, i) => chk(`${method} ${ci} ${dist} ${i}`, worker[dist]?.[i], q));
     }
   });
 

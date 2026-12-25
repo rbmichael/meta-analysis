@@ -1,19 +1,19 @@
 ﻿// =============================================================================
-// gosh.worker.js â€” Web Worker for GOSH plot computation
+// gosh.worker.js — Web Worker for GOSH plot computation
 // =============================================================================
 // Runs the GOSH subset enumeration/sampling on a background thread so the UI
-// stays responsive.  Self-contained: no import/importScripts â€” all math is
+// stays responsive.  Self-contained: no import/importScripts — all math is
 // inlined from gosh.js so this file works as a classic Worker from file://.
 //
 // Protocol
 // --------
-// Main thread â†’ Worker (one message to start):
+// Main thread → Worker (one message to start):
 //   postMessage({ yi, vi, maxSubsets?, seed? })
-//     yi, vi      â€” plain Arrays or Float64Arrays of k values
-//     maxSubsets  â€” max subsets when sampling k > 20  (default 50 000)
-//     seed        â€” integer PRNG seed                  (default 12 345)
+//     yi, vi      — plain Arrays or Float64Arrays of k values
+//     maxSubsets  — max subsets when sampling, k > 15  (default 50 000)
+//     seed        — integer PRNG seed                  (default 12 345)
 //
-// Worker â†’ Main thread (zero or more progress, then exactly one terminal):
+// Worker → Main thread (zero or more progress, then exactly one terminal):
 //   { type: 'progress', done: number, total: number, pct: number }
 //       Sent roughly every 1 % of total work.  pct is in [0, 1).
 //   { type: 'done', mu, I2, Q, n, count, k, sampled }
@@ -31,25 +31,23 @@
 // ------------
 // Chrome blocks Workers loaded from file:// unless launched with
 // --allow-file-access-from-files.  The UI (ui.js) wraps Worker creation in
-// try/catch and falls back to chunked setTimeout on the main thread when the
-// Worker cannot be created.
+// try/catch and falls back to goshCompute() on the main thread when the Worker
+// cannot be created or loaded.
 //
 // Shadowed functions (keep in sync when updating upstream)
 // --------------------------------------------------------
 // This file is self-contained (no import/importScripts) to support classic
 // Workers on file://.  When any upstream function changes, apply the equivalent
-// change here and update the line ranges below.  The sync-check in
-// run_tests.mjs verifies the PRNG constant and the GOSH_* values.
+// change here.  The sync-check in run_tests.mjs verifies the PRNG constant and
+// the GOSH_* values.
 //
-//   Worker symbol              Upstream                       Lines (upstream)
-//   â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€  â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€  â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-//   GOSH_MAX_ENUM_K            gosh.js â€” exported constants   65â€“67
-//   GOSH_MAX_K                 gosh.js â€” exported constants   65â€“67
-//   GOSH_DEFAULT_MAX_SUBSETS   gosh.js â€” exported constants   65â€“67
-//   mulberry32                 gosh.js â€” mulberry32           72â€“80
-//   processSubset (inline)     gosh.js â€” processSubset        128â€“147
-//   enumeration loop           gosh.js â€” !sampled branch      149â€“154
-//   sampling loop              gosh.js â€” sampled branch       155â€“172
+//   Worker symbol              Upstream (gosh.js)
+//   ─────────────────────────  ─────────────────────────────
+//   GOSH_*                     the exported constants
+//   mulberry32                 mulberry32
+//   processSubset              processSubset, in goshCompute()
+//   enumeration loop           the !sampled branch
+//   sampling loop              the sampled branch
 // =============================================================================
 
 'use strict';
@@ -62,8 +60,8 @@ const GOSH_MAX_K               = 30;
 const GOSH_DEFAULT_MAX_SUBSETS = 50000;
 
 // ---------------------------------------------------------------------------
-// Mulberry32 PRNG â€” seedable, fast; returns doubles in [0, 1).
-// (Identical to gosh.js â€” inlined to keep this file self-contained.)
+// Mulberry32 PRNG — seedable, fast; returns doubles in [0, 1).
+// (Identical to gosh.js — inlined to keep this file self-contained.)
 // ---------------------------------------------------------------------------
 function mulberry32(seed) {
   let s = seed >>> 0;
@@ -105,11 +103,12 @@ self.onmessage = function (e) {
   let wi    = new Float64Array(k);
   let yiwi  = new Float64Array(k);
   let yi2wi = new Float64Array(k);
+  let origin = yi[0];                  // effects relative to the first one, see gosh.js
   for (let i = 0; i < k; i++) {
-    let w   = vi[i] > 0 ? 1 / vi[i] : 0;
+    let w   = vi[i] > 0 ? 1 / vi[i] : 0, y = yi[i] - origin;
     wi[i]   = w;
-    yiwi[i] = yi[i] * w;
-    yi2wi[i] = yi[i] * yi[i] * w;
+    yiwi[i] = y * w;
+    yi2wi[i] = y * y * w;
   }
 
   // ---- Determine strategy ----
@@ -142,7 +141,7 @@ self.onmessage = function (e) {
     let mu = Wmu / W;
     let Q  = n > 1 ? Math.max(0, Wmu2 - Wmu * Wmu / W) : 0;
     let I2 = (n > 1 && Q > 0) ? Math.max(0, (Q - (n - 1)) / Q) * 100 : 0;
-    muArr[idx] = mu;
+    muArr[idx] = origin + mu;
     QArr[idx]  = Q;
     I2Arr[idx] = I2;
     nArr[idx]  = n;

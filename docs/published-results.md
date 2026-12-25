@@ -35,8 +35,8 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Viechtbauer 2007 (Stat Med) | Table II, pp. 48–49 | DL, ML, REML, SJ; Q-profile and profile likelihood CIs for τ² |
 | Lehmann et al. 2018 | abstract | REML with Knapp-Hartung, CI for I² |
 | Henmi & Copas 2010 | p. 2978 | OR, DL, Henmi-Copas CI |
-| Assink & Wibbelink 2016 | p. 160 | three-level model |
-| Berkey et al. 1998 | Table II | multivariate, ML, unstructured, moderator; meta-regression, EB |
+| Assink & Wibbelink 2016 | pp. 160, 163–164 | three-level model, I² within and between |
+| Berkey et al. 1998 | Table II; I² from [metafor's website](https://www.metafor-project.org/doku.php/tips:i2_multilevel_multivariate) | multivariate, ML, unstructured, moderator, I² per outcome; meta-regression, EB |
 | Fisher & Tipton 2015 | section 6.7 | robust variance, hierarchical weights, moderators |
 | Demir et al. 2024 | abstract | Cronbach's α, Bonett transformation |
 | Michael et al. 2013 | Results | MD, DL |
@@ -69,7 +69,7 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Jackson 2018, Table 4 | outcome 4 (otitis media), log OR and τ² | −0.793; 0.001 | −0.798; 0 | The authors loosened the optimizer's tolerance to 1e-4 to make it converge (section 5.2). The log-likelihood is 0.003 higher at the app's values; metafor's equal-effects model gives the same estimate. |
 | Henmi & Copas 2010 | DL interval, lower limit | −1.06 | −1.07 | The limit is −1.066, cut off instead of rounded. |
 | van Houwelingen 2002 | profile likelihood CI for the OR | 0.323–0.691 | 0.322–0.689 | The reported limits are slightly off: the deviance there is 3.81 and 3.90, not 3.84. Direct optimisation in R gives the app's limits. |
-| Assink 2016 | Q | 808.848 | 809.461 | metafor gives 809.461 from the metadat copy of the data. Probably rounded data. |
+| Assink 2016 | Q; I² within; I² between | 808.848; 34.75388; 58.30339 | 809.461; 34.75686; 58.30572 | metafor gives the app's values from the metadat copy of the data. Probably rounded data. |
 | Demir 2024 | α (95% CI) | 0.73 (0.68–0.77) | 0.74 (0.69–0.78) | Unknown. metafor gives the app's result; no τ² estimator gives the reported one. |
 | Michael 2013 | z | 1.84 | 1.94 | Unknown. metafor gives 1.94. The paper used ESCI. The estimate and CI match. |
 | van Assen 2015 | χ² of the excess significance test | 6.22 | 6.21 | Probably rounding: with E rounded to 6.71 it is 6.22. The paper does not print E. metafor gives 6.21. |

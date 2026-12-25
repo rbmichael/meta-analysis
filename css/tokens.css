@@ -9,11 +9,11 @@
    select menus) to render for each theme.
    ================================================================ */
 
-:root {
+:root,
+[data-theme="light"] {                  /* also for one element of a dark page: see withLightColours() in export.js */
   color-scheme: light;
 
   /* ── Backgrounds ─────────────────────────────────────────── */
-  --bg-deep:          #f0f0f3;
   --bg-base:          #ffffff;
   --bg-elevated:      #f5f5f8;
   --bg-surface:       rgba(0,0,0,0.03);
@@ -36,6 +36,7 @@
   /* ── Borders ─────────────────────────────────────────────── */
   --border:                rgba(0,0,0,0.09);
   --border-hover:          rgba(0,0,0,0.15);
+  --border-field:          rgba(0,0,0,0.44);        /* where one can type or choose: 3:1 */
   --border-accent:         rgba(94,106,210,0.35);
   --border-accent-strong:  rgba(94,106,210,0.45);
 
@@ -44,6 +45,15 @@
   /* the white SVG backgrounds used in light mode.              */
   --plot-border:           rgba(0,0,0,0.30);
   --plot-border-grid:      rgba(0,0,0,0.13);
+  --plot-dot:              rgba(0,0,0,0.28);        /* a study in a scatter plot; an imputed one is hollow */
+  --plot-group-1: #4550b8;                           /* subgroups; the same as GROUP_COLORS in plotThemes.js */
+  --plot-group-2: #b35c00;
+  --plot-group-3: #1a7a50;
+  --plot-group-4: #a8326e;
+  --plot-group-5: #0e7490;
+  --plot-group-6: #8a6000;
+  --plot-group-7: #b03030;
+  --plot-group-8: #7a4fa0;
 
   /* ── Funnel significance-band fills (default/transparent theme) */
   --funnel-contour-01:     #a0a0a0;
@@ -99,7 +109,6 @@
   --shadow-ambient:        rgba(0,0,0,0.08);
   --shadow-ambient-sm:     rgba(0,0,0,0.04);
   --shadow-ambient-lg:     rgba(0,0,0,0.12);
-  --shadow-ambient-xl:     rgba(0,0,0,0.08);
   --shadow-accent-ambient: rgba(94,106,210,0.08);
 
   /* ── Shadows (composite — reference helper tokens above) ─── */
@@ -117,17 +126,9 @@
   --rob-high-bg: color-mix(in srgb, var(--color-error)   22%, transparent);
 
   /* ── Regression significance colours ────────────────────── */
-  --reg-sig-3-color: #d97706;
-  --reg-sig-2-color: #ca8a04;
-  --reg-sig-1-color: #16a34a;
-
-  /* ── Spacing scale ──────────────────────────────────────── */
-  --space-1:  4px;
-  --space-2:  8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 24px;
-  --space-6: 32px;
+  --reg-sig-3-color: #b45309;
+  --reg-sig-2-color: #a16207;
+  --reg-sig-1-color: #15803d;
 
   /* ── Font sizes ──────────────────────────────────────────── */
   --font-size-sm:   0.75rem;   /* ~12px — labels, captions, dense UI */
@@ -154,8 +155,6 @@
 
   /* ── Transitions ─────────────────────────────────────────── */
   --t-fast: 150ms ease-out;
-  --t-base: 200ms ease-out;
-  --t-slow: 300ms ease-out;
 }
 
 /* ================================================================
@@ -164,7 +163,6 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --bg-deep:          #020203;
   --bg-base:          #050506;
   --bg-elevated:      #0a0a0c;
   --bg-surface:       rgba(255,255,255,0.05);
@@ -182,11 +180,21 @@
 
   --border:                rgba(255,255,255,0.06);
   --border-hover:          rgba(255,255,255,0.10);
+  --border-field:          rgba(255,255,255,0.38);
   --border-accent:         rgba(94,106,210,0.30);
   --border-accent-strong:  rgba(94,106,210,0.55);
 
-  --plot-border:           rgba(255,255,255,0.10);
-  --plot-border-grid:      rgba(255,255,255,0.06);
+  --plot-border:           rgba(255,255,255,0.34);
+  --plot-border-grid:      rgba(255,255,255,0.14);
+  --plot-dot:              rgba(255,255,255,0.38);
+  --plot-group-1: #a8b0e8;
+  --plot-group-2: #f0a050;
+  --plot-group-3: #4caf82;
+  --plot-group-4: #e87bb0;
+  --plot-group-5: #5cc4e0;
+  --plot-group-6: #f0d870;
+  --plot-group-7: #e06060;
+  --plot-group-8: #b98ce0;
 
   --funnel-contour-01:     #606060;
   --funnel-contour-05:     #404040;
@@ -234,7 +242,6 @@
   --shadow-ambient:        rgba(0,0,0,0.40);
   --shadow-ambient-sm:     rgba(0,0,0,0.20);
   --shadow-ambient-lg:     rgba(0,0,0,0.50);
-  --shadow-ambient-xl:     rgba(0,0,0,0.40);
   --shadow-accent-ambient: rgba(94,106,210,0.10);
 
   --shadow-focus:  0 0 0 3px rgba(94,106,210,0.28);

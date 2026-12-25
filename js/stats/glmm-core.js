@@ -8,16 +8,21 @@
 // Exports
 // -------
 //   MODELS                             by type (OR, IRR, PLO, IR): counts, study(s) (its likelihood, or null), infinite (part of an error text)
-//   likelihood(s, type)                MODELS[type].study(s), made once per study
+//   likelihood(s, type)                MODELS[type].study(s), made once per study, with the SE of the study's own estimate (se)
 //   memo(owner, key, make)             make(), once per owner and key, kept as long as the owner exists
 //   studyId(s)                         a number for each study object
 //   addStudy(study, mu, tau, total)    adds the log of the integral of one study, and its derivatives, to `total`
-//   solve(f, a, b)                     Newton's method for the root of f between a and b; returns what f gives as its third element there
+//   addRough(study, mu, tau, total)    the same by interpolation between values that are kept with the study, for the search over τ
+//   isClear(total)                     is the interpolation precise enough for the sign of its derivative with respect to τ?
+//   work                               number of integrals so far, for the tests
+//   advance(x, step, lo, hi, last)     where Newton's method goes from x
+//   solve(f, a, b, start)              Newton's method for the root of f between a and b; returns what f gives as its third element there
 //   finish(total)                      adds `slope`, the derivative with respect to τ², to the sum that addStudy() made
-//   overTau(at, grid, bound)           highest point of a curve over τ
-//   searchRange(fits)                  the grid and the bound for overTau(), and the SE of each study's own estimate
+//   overTau(at, grid, bound, refine)   highest point of a curve over τ
+//   topBetween(a, b)                   about where its slope is 0 between two points: [τ, log-likelihood]
+//   searchRange(fits)                  the grid and the bound for overTau()
 //   select(studies, type)              the studies with information about θ, or { error }
-//   xlogx(x, n), TAU_MAX, MAX_ITER, NOISE
+//   xlogx(x, n), MAX_ITER, NOISE
 //
 // Dependencies: utils.js, quadrature.js, analysis.js (validStudies; circular, but only called inside functions).
 // =============================================================================
@@ -26,10 +31,17 @@ import { sum } from "../core/utils.js";
 import { GH30_X, GH30_W, GL20_X, GL20_W } from "../core/quadrature.js";
 import { validStudies } from "./analysis.js";
 
-export const TAU_MAX = 100;                                  // end of the search for τ
+const TAU_MAX = 100;                                  // end of the search for τ
 export const MAX_ITER = 100;
 const LOG_SQRT_2PI = 0.5 * Math.log(2 * Math.PI);
 export const NOISE = 1e-9;                                   // differences this small in the log-likelihood are not used to choose a maximum
+
+// The next point of Newton's method for a root between lo and hi: x + step, or halfway between lo and hi if that is outside, or if the step is not below half of the last one.
+// Without the second it can jump to and fro around the root while lo and hi hardly change: far from the data a likelihood is nearly straight on one side and steep on the other
+export function advance(x, step, lo, hi, last) {
+  const next = x + step;
+  return next > lo && next < hi && !(Math.abs(step) > last / 2 && hi - lo < Infinity) ? next : (lo + hi) / 2;
+}
 
 // ================= LIKELIHOOD OF ONE STUDY =================
 // Each function returns null if the study has no information about θ, otherwise
@@ -100,6 +112,8 @@ function hypergeometric(a, n1, c, n2) {
     if (Number.isNaN(known[j - lo])) known[j - lo] = logRatio(a, j, 0);
     return known[j - lo];
   };
+  // The ratios are used again and again; for a long range, in which few of them are, they are not stored
+  const ratios = known ? Float64Array.from({ length: hi - lo }, (_, i) => step(lo + i)) : null;
   let top = 0;
   const at = (theta, out) => {
     // The largest term: step(j − 1)·e^θ = 1 is a quadratic equation in j, here divided by max(1, e^θ)
@@ -112,6 +126,9 @@ function hypergeometric(a, n1, c, n2) {
     if (h >= 30) {
       for (const d of [h, -h]) for (let s = d; ; s += d) { const r = Math.exp(logRatio(m, m + s, theta)); if (r < 1e-18) break; S += r; S1 += r * s; S2 += r * s * s; }
       S *= h; S1 *= h; S2 *= h;
+    } else if (ratios) {
+      for (let j = m, r = 1; j < hi;) { r *= ratios[j - lo] * odds; j++; if (r < 1e-18 * S) break; const d = j - m; S += r; S1 += r * d; S2 += r * d * d; }
+      for (let j = m, r = 1; j > lo;) { j--; r *= inverse / ratios[j - lo]; if (r < 1e-18 * S) break; const d = j - m; S += r; S1 += r * d; S2 += r * d * d; }
     } else {
       for (let j = m, r = 1; j < hi;) { r *= step(j) * odds; j++; if (r < 1e-18 * S) break; S += r; S1 += r * (j - m); S2 += r * (j - m) ** 2; }
       for (let j = m, r = 1; j > lo;) { j--; r *= inverse / step(j); if (r < 1e-18 * S) break; S += r; S1 += r * (j - m); S2 += r * (j - m) ** 2; }
@@ -125,13 +142,13 @@ function hypergeometric(a, n1, c, n2) {
   if (a === hi) return { saturated: 0, end: 1, home: -Math.log(step(hi - 1)), at };
   // Own estimate: the θ at which a is the expected count
   const out = [0, 0, 0];
-  let home = Math.log((a + 0.5) * (n2 - c + 0.5) / ((n1 - a + 0.5) * (c + 0.5))), below = -Infinity, above = Infinity;
+  let home = Math.log((a + 0.5) * (n2 - c + 0.5) / ((n1 - a + 0.5) * (c + 0.5))), below = -Infinity, above = Infinity, last = Infinity;
   for (let i = 0; i < MAX_ITER; i++) {
     at(home, out);
     if (out[1] > 0) below = home; else above = home;
-    const step = Math.max(-2, Math.min(2, -out[1] / out[2])), next = home + step;
+    const step = Math.max(-2, Math.min(2, -out[1] / out[2])), next = advance(home, step, below, above, last);
     if (Math.abs(step) < 1e-9) break;
-    home = next > below && next < above ? next : (below + above) / 2;
+    last = Math.abs(next - home); home = next;
   }
   at(home, out); top = out[0];
   return { saturated: top, end: 0, home, at };
@@ -158,7 +175,12 @@ export function memo(owner, key, make) {
 }
 let _ids = 0;
 export const studyId = s => memo(s, "id", () => ++_ids);
-export const likelihood = (s, type) => memo(s, type, () => MODELS[type].study(s));      // null: no information
+export const likelihood = (s, type) => memo(s, type, () => {                            // null: no information
+  const study = MODELS[type].study(s), own = [0, 0, 0];
+  if (!study) return null;
+  study.at(study.home, own);
+  return { ...study, se: 1 / Math.sqrt(-own[2]), kept: new Map(), size: 0 };            // kept, size: see addRough()
+});
 
 // ================= INTEGRAL OVER THE TRUE EFFECT =================
 // Adds log ∫ P(counts | μ + τz) φ(z) dz of one study and its derivatives to `total`. With l the study's log-likelihood and the
@@ -172,6 +194,7 @@ export const likelihood = (s, type) => memo(s, type, () => MODELS[type].study(s)
 // below 1e-9 if τ ≤ 1 or the integrand is narrow. For a wide one, one-sided when a study has few events, it is not enough (1e-4 at τ = 3);
 // there, Gauss-Legendre over intervals that become wider away from that highest point and from where the likelihood levels off (below 1e-10).
 const out = new Float64Array(3);
+export const work = { integrals: 0 };
 
 export function addStudy(study, mu, tau, total) {
   const { at, home } = study;
@@ -180,20 +203,21 @@ export function addStudy(study, mu, tau, total) {
     total.ll += out[0]; total.m += out[1]; total.mm += out[2]; total.tt += out[2] + out[1] * out[1];
     return;
   }
+  work.integrals++;
   // Highest point of l(μ + τz) − z²/2, which is concave: it is between 0 and both τl′(μ) and the further one of `home` and τl′(home)
   const zHome = (home - mu) / tau, slope = tau * out[1];
   at(home, out);
   const info = -out[2] * tau * tau, zEnd = tau * out[1];
   let lo = slope < 0 ? Math.max(slope, Math.min(zHome, zEnd)) : 0, hi = slope < 0 ? 0 : Math.min(slope, Math.max(zHome, zEnd));
-  let z0 = Math.min(hi, Math.max(lo, (zHome * info + zEnd) / (1 + info))), width = 1;
+  let z0 = Math.min(hi, Math.max(lo, (zHome * info + zEnd) / (1 + info))), width = 1, before = Infinity;
   for (let i = 0; i < MAX_ITER; i++) {
     at(mu + tau * z0, out);
     const g = tau * out[1] - z0, h = tau * tau * out[2] - 1;
     width = 1 / Math.sqrt(-h);
     if (g > 0) lo = z0; else hi = z0;
     if (Math.abs(g / h) < 1e-5 * width) break;
-    const next = z0 - g / h;
-    z0 = next > lo && next < hi ? next : (lo + hi) / 2;
+    const next = advance(z0, -g / h, lo, hi, before);
+    before = Math.abs(next - z0); z0 = next;
   }
   at(mu + tau * z0, out);
   const peak = out[0] - z0 * z0 / 2;
@@ -251,18 +275,61 @@ export function addStudy(study, mu, tau, total) {
   total.tt += (zz2 + zz11) / S - z1 * z1;
 }
 
+// ================= THE SAME, ROUGHLY =================
+// For a run with leave-one-out and cumulative analysis the likelihood is maximised for hundreds of sets of studies, at nearly the same μ for each τ of the
+// grid. What a study adds does not depend on the other studies. So for each τ it is calculated at equally spaced values of μ only, when they are first
+// needed, and interpolated between them: the log-likelihood from its value and two derivatives at both sides (error below 1e-7 of its size), that with
+// respect to τ from its value and one derivative (error below 1e-3 of `size`). The search over τ needs no more; every result is then calculated with addStudy().
+const SPACING = 0.25;                                 // in units of √(τ² + SE²), the scale on which the integral changes
+const KEPT = 2000;                                    // values per study; then it starts again
+
+function keptAt(row, study, j, tau) {
+  let v = row.values.get(j);
+  if (v) return v;
+  const r = { ll: 0, m: 0, t: 0, mm: 0, mt: 0, tt: 0 };
+  addStudy(study, j * row.h, tau, r);
+  v = Float64Array.of(r.ll, r.m, r.mm, r.t, r.mt, r.tt);
+  row.values.set(j, v); study.size++;
+  return v;
+}
+
+export function addRough(study, mu, tau, total) {
+  if (tau === 0) return addStudy(study, mu, tau, total);
+  if (study.size > KEPT) { study.kept.clear(); study.size = 0; }
+  let row = study.kept.get(tau);
+  if (!row) study.kept.set(tau, row = { h: SPACING * Math.sqrt(tau * tau + study.se * study.se), values: new Map() });
+  const { h } = row, j = Math.floor(mu / h), u = mu / h - j, a = keptAt(row, study, j, tau), b = keptAt(row, study, j + 1, tau);
+  quintic(a[0], a[1] * h, a[2] * h * h, b[0], b[1] * h, b[2] * h * h, u, out);
+  total.ll += out[0]; total.m += out[1] / h; total.mm += out[2] / (h * h);
+  const t0 = a[3], d0 = a[4] * h, D = b[3] - t0 - d0, E = b[4] * h - d0, c = 3 * D - E, d = E - 2 * D;               // t0 + d0·u + c·u² + d·u³
+  const t = t0 + u * (d0 + u * (c + u * d)), tt = a[5] + u * (b[5] - a[5]);
+  total.t += t; total.mt += (d0 + u * (2 * c + u * 3 * d)) / h; total.tt += tt;
+  total.size += Math.abs(t) + tau * Math.abs(out[2]) / (h * h);
+}
+// The limit 1e-3 is measured, not proven: in 0.9 million random cases (all types, rare events, μ far from the data) the error of `t` was at most 6e-4 of `size`
+export const isClear = r => Number.isFinite(r.ll + r.mm + r.tt) && Math.abs(r.t) > 1e-3 * r.size;
+
+// The polynomial of degree 5 with these values, first and second derivatives at 0 (p, p1, p2) and at 1 (q, q1, q2): its value at u and two derivatives
+function quintic(p, p1, p2, q, q1, q2, u, result) {
+  const A = q - p - p1 - p2 / 2, B = q1 - p1 - p2, C = q2 - p2, c3 = 10 * A - 4 * B + C / 2, c4 = -15 * A + 7 * B - C, c5 = 6 * A - 3 * B + C / 2;
+  result[0] = p + u * (p1 + u * (p2 / 2 + u * (c3 + u * (c4 + u * c5))));
+  result[1] = p1 + u * (p2 + u * (3 * c3 + u * (4 * c4 + u * 5 * c5)));
+  result[2] = p2 + u * (6 * c3 + u * (12 * c4 + u * 20 * c5));
+}
+
 // ================= MAXIMISATION =================
 // x between a, where f > 0, and b, where f < 0, with f(x) = 0: Newton's method, kept between the two.
 // f(x) returns [value, derivative, result]; returns the last result.
-export function solve(f, a, b) {
-  let x = (a + b) / 2, r;
+export function solve(f, a, b, start = (a + b) / 2) {
+  let x = start, last = Infinity, r;
   for (let i = 0; i < MAX_ITER; i++) {
     const [value, derivative, result] = f(x);
     r = result;
     if (value > 0) a = x; else b = x;
     const next = x - value / derivative, small = 1e-9 * Math.max(Math.abs(x), 1e-6);
     if (Math.abs(next - x) <= small || Math.abs(b - a) <= small) break;
-    x = next > Math.min(a, b) && next < Math.max(a, b) ? next : (a + b) / 2;
+    const to = advance(x, next - x, Math.min(a, b), Math.max(a, b), last);
+    last = Math.abs(to - x); x = to;
   }
   return r;
 }
@@ -275,22 +342,58 @@ export function finish(r) {
   return r;
 }
 
-// Highest point of a curve over τ on `grid` and at 0. at(τ, previous, exact) gives the log-likelihood there, with `slope` and `curve`.
+// A curve over τ between two of its points a and b, with `slope`, `curve` and `t` = dll/dτ: a polynomial with the same values and derivatives. at(x), for x from 0 to 1,
+// gives [log-likelihood, a number with the sign of its slope]. It is a polynomial in log τ, or in τ² if a is at τ = 0, where only the slope is known.
+function between(a, b) {
+  const v = b.tau ** 2;
+  if (a.tau === 0) {
+    const s0 = a.slope * v, s1 = b.slope * v, d1 = (b.curve - b.t / b.tau) / 4 * v, c2 = d1 - s1 + s0, c1 = d1 - 2 * c2;                  // slope = s0 + c1·x + c2·x²
+    return { at: x => [a.ll + x * (s0 + x * (c1 / 2 + x * c2 / 3)), s0 + x * (c1 + x * c2)], tau: x => b.tau * Math.sqrt(x) };
+  }
+  const width = Math.log(b.tau / a.tau), result = [0, 0, 0], ends = [a, b].flatMap(p => [p.ll, p.tau * p.t * width, (p.tau * p.tau * p.curve + p.tau * p.t) * width * width]);
+  return { at: x => { quintic(...ends, x, result); return [result[0], result[1]]; }, tau: x => a.tau * Math.exp(width * x) };
+}
+// Where the slope is 0, if it is above 0 at a and not at b: [τ, log-likelihood]
+export function topBetween(a, b) {
+  const curve = between(a, b);
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 30; i++) { const x = (lo + hi) / 2; if (curve.at(x)[1] > 0) lo = x; else hi = x; }
+  return [curve.tau((lo + hi) / 2), curve.at((lo + hi) / 2)[0]];
+}
+// Can there be more maxima between a and b than the signs of their slopes say? If the slope changes sign more often there, or comes closer to 0 than at a and b
+function hides(a, b) {
+  if (a.tau === 0) return false;
+  const curve = between(a, b), slopes = Array.from({ length: 9 }, (_, i) => curve.at(i / 8)[1]), up = slopes.map(s => s > 0);
+  if (Math.max(...slopes.map(Math.abs)) < NOISE) return false;           // the data say nothing about τ here: only rounding errors
+  const changes = up.filter((u, i) => i && u !== up[i - 1]).length;
+  return up[0] === up[8] ? changes > 0 || Math.min(...slopes.map(Math.abs)) < 0.5 * Math.min(Math.abs(slopes[0]), Math.abs(slopes[8])) : changes > 1;
+}
+
+// Highest point of a curve over τ on `grid` and at 0. at(τ, previous, exact) gives the log-likelihood there, with `slope`, `curve` and `t`.
 // There can be several maxima, so it goes through the grid and refines each one it passes. It must not stop where the likelihood has become low:
 // with several precise studies that agree it falls by hundreds before it rises to a higher maximum at a larger τ. It stops only when `bound`,
 // above which the likelihood cannot be for this τ or a larger one, is far below the best so far.
 // τ = 0 is a maximum if the likelihood falls from there; another one must then be higher by more than numerical noise (some data say nothing
 // about τ, such as one person per study). `edge`: still rising at TAU_MAX.
-export function overTau(at, grid, bound = () => Infinity) {
+// The points of the grid may be rough. The maximum between two of them is refine(a, b), or if that has none, found by Newton's method with exact ones.
+export function overTau(at, grid, bound = () => Infinity, refine = () => null) {
   const zero = at(0, null, true), points = [zero];
   let best = zero.slope > 0 ? null : zero, before = zero;
-  for (const tau of grid) {
-    const p = at(tau, before, false);
-    if (before.slope > 0 && p.slope <= 0) {
-      const top = solve(t => { const r = at(t, before, true); return [r.slope, (r.curve - r.t / t) / (2 * t), r]; }, before.tau, tau);
+  const search = (a, b, depth) => {
+    if (depth < 3 && hides(a, b)) {
+      const middle = at(Math.sqrt(a.tau * b.tau), a, false);
+      search(a, middle, depth + 1); points.push(middle); search(middle, b, depth + 1);
+    } else if (a.slope > 0 && b.slope <= 0) {
+      const top = refine(a, b) ?? solve(t => { const r = at(t, a, true); return [r.slope, (r.curve - r.t / t) / (2 * t), r]; }, a.tau, b.tau, topBetween(a, b)[0]);
+      top.isTop = true;
       points.push(top);
       if (!best || top.ll > best.ll + NOISE) best = top;
     }
+  };
+  for (const tau of grid) {
+    let p = at(tau, before, false);
+    if (tau === TAU_MAX && p.slope > 0) p = at(tau, before, true);
+    search(before, p, 0);
     points.push(p); before = p;
     if (best && bound(tau) < best.ll - 20) break;
   }
@@ -299,8 +402,9 @@ export function overTau(at, grid, bound = () => Infinity) {
 }
 
 // Area under the likelihood of a study (1 at its highest point) over θ, in the units of √(2π); infinite if its count is at an end of its range
-function area(study, se) {
+function area(study) {
   if (study.end) return Infinity;
+  const { se } = study;
   let total = 0;
   for (const side of [-1, 1])
     for (let from = 0, width = se, largest = 1; largest > 1e-18; from += width, width *= 1.5) {
@@ -316,14 +420,15 @@ function area(study, se) {
 
 // For overTau()
 export function searchRange(fits) {
-  // The grid starts well below the smallest standard error of a study, because maxima can be as close together as that
-  const own = [0, 0, 0], ses = fits.map(f => { f.at(f.home, own); return 1 / Math.sqrt(-own[2]); });
+  // The grid starts well below the smallest standard error of a study, because maxima can be as close together as that. It has the same values of τ for
+  // all sets of studies, so that they can share the integrals: 0.05·1.5ⁿ
+  const start = Math.max(1e-5, Math.min(0.05, 0.3 * Math.min(...fits.map(f => f.se))));
   const grid = [];
-  for (let tau = Math.max(1e-5, Math.min(0.05, 0.3 * Math.min(...ses))); tau < TAU_MAX; tau *= 1.5) grid.push(tau);
+  for (let n = Math.floor(Math.log(start / 0.05) / Math.log(1.5) + 1e-9); 0.05 * 1.5 ** n < TAU_MAX; n++) grid.push(0.05 * 1.5 ** n);
   grid.push(TAU_MAX);
   // φ((θ − μ)/τ)/τ ≤ 1/(τ√(2π)), so for no μ can the likelihood of a study be above area/τ, nor above 1
-  const areas = fits.map((f, i) => area(f, ses[i]));
-  return { ses, grid, bound: tau => sum(areas.map(a => Math.log(Math.min(1, a / tau)))) };
+  const areas = fits.map(f => f.area ??= area(f));
+  return { grid, bound: tau => sum(areas.map(a => Math.log(Math.min(1, a / tau)))) };
 }
 
 // The studies with information about the effect (`used`), always in the same order, and the number of other valid ones; or { error }.

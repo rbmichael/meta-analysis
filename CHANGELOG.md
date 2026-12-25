@@ -8,7 +8,148 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Results that change
+Most results are the same as in 1.7.0. These are the ones to look at again; the details are under "Fixed".
+
+- **For everybody who used them:** I² within and between clusters of the three-level model (lower, often much), I² per outcome in Multivariate mode (mostly higher), and p-values of the permutation test (slightly).
+- **For about 5% of datasets:** trim-and-fill, where the missing studies are now looked for on the other side.
+- **Only for some data:** tetrachoric correlations above about 0.97 or below −0.97; confidence limits of arcsine proportions, R² (Fisher's z) and Cronbach's α (ABT, AHW) that went beyond 0 or 1; the median-unbiased τ² (GENQM) with about 80 studies or more;
+  the three-level model with typical variances below about 0.0001; intervals of τ², I² and H² with Mantel-Haenszel or Peto at 90% or 99%; robust standard errors that rest on studies without residuals; and in rare cases τ² with very unequal variances.
+- **Only in comparison with other software:** the log-likelihood of the three-level model (REML) and the location-scale model.
+
+### Added
+- **Undo** for everything that replaces or removes typed data: clearing the table or a row, importing a CSV file, loading a session, and removing a moderator, a scale moderator or a risk-of-bias domain. It is offered for 20 seconds, until something is changed.
+- **A notice when the work is not saved automatically:** the browser blocks or has run out of storage, or another tab of the app has saved other work. That work is then not overwritten; "Save this tab instead" does it on request. Leaving a page whose work is not saved asks first.
+- **CSV import:** files in UTF-16 and Windows-1252 (CSV from Excel) are read correctly, with a note in the preview for Windows-1252. The preview also says when rows have more values than there are column names, when a column has no name or a name occurs twice, and when no column matches an input. A file with a quote that is never closed, with column names only, or that is not a CSV file (spreadsheet, picture, JSON, session) cannot be imported, and the page says why.
+- **Location-scale model:** a warning, on screen and in both reports, when another solution of the model fits the data clearly better than the one shown. The search ends below the highest likelihood in
+  about 4% of random datasets, mostly at the same place as metafor. The estimates have not changed.
+
+### Changed
+- **While the page calculates or makes a report**, a box over it says which, when this takes longer than about 0.4 s, and with a GLMM and 100 or more studies that it can take a while. It replaces the thin bar below the Run button, and reports had none. Clicks and keys meanwhile do nothing; before, they took effect afterwards, so that pressing Ctrl+Enter again ran the analysis a second time.
+- **GLMM: much faster with many studies.** Leave-one-out and cumulative analysis fit the model once per study, and blocked the page: a run with 100 studies (OR) now takes 0.7 s instead of 13 s, and 2 s instead of 39 s
+  with profile likelihood. The results are the same, except that in rare cases the search had stopped just beside the maximum, by about 0.001 standard errors or less.
+- **Numbers are shown in one way** on screen, in the plots and in both reports, in Standard and Multivariate mode. Effects, standard errors, intervals, variances and test statistics have 3 decimals; percentages (I², R², weights) 1; AIC, BIC, AICc and VIF 2. An estimate, standard error, limit or variance below 0.001 shows two significant digits (0.00021, below 0.000001 as 3.03 × 10⁻¹³); a variance that an optimiser cannot tell from 0 (below 0.01% of a typical sampling variance) is 0.000. A value of 1,000,000 or more is written as 1.08 × 10⁶, and a study with a very small weight shows <0.1%. p-values are in APA form (.043, < .001, > .999), without stars in Multivariate mode. A missing value is always —, the minus sign in text and tables is a hyphen (so that numbers can be copied into R or a spreadsheet), intervals are [lower, upper], and the statistics have the same names everywhere (for example "Normal (z)", H², Q(df)). The standard error of a back-transformed effect names its scale, such as "SE (log scale)" (before "SE (transformed)"), and the headings of the multivariate tables stand over their numbers. What is calculated and what is saved in sessions and CSV files has not changed.
+- **Choosing another effect type keeps the table.** Study names, groups, clusters, moderators and columns of the same name stay; the other values are set aside, named in a message, saved with the work, and come back with an effect type that has their columns. Before, the table was emptied without asking.
+- **Messages below the table:** one line for each row that is left out, naming the row and the columns as the table does, with what is missing or wrong. Errors (red) are only what stops a run. Advice such as a small
+  sample size is given only for rows that are analysed, and the Multivariate mode names each row that it leaves out, also one without a moderator value or with the same study and outcome as another.
+- **Ctrl+Shift+C** clears the table that is shown, also in Multivariate mode, and removes the results instead of running on the empty table.
+- **Plots:** the forest plot has column headings, numbers and an axis on every page, and name and number columns as wide as they need to be. Legends stand above the plots and show the line or marker, ticks are at round numbers, and the pooled diamond has a solid
+  outline also with Knapp-Hartung. Outliers are hollow in the Black & white style. Up to eight groups have different colours, dark enough to read; the ninth starts again, with another marker.
+- **Axis of effects:** measures without a value of "no effect" (such as proportions, rates, means and reliabilities), and effects far from it, no longer have an axis around 0 in the funnel, caterpillar, orchard and BLUP plots, with all studies at its edge. The axes of the L'Abbé plot end just above the highest rate.
+  An axis shows only values that the measure can have: an interval that goes beyond them is cut off there and has an arrow, and the axis title says so. For proportions (PR, PLN, PAS, PFT),
+  R² (Fisher's z) and Cronbach's α (ABT, AHW) the numbers say 0 or 1 there, and the interval ends without an arrow.
+- **Risk-of-bias plots:** each rating has a sign as well as a colour (+ Low, − Some concerns, × High, ? No information), and "Not rated" is told apart from "No information".
+- **Printed report:** plots no longer each start on a new page; a plot stays with its title and note.
+- **Covariance matrices as CSV** have 10 significant digits instead of 6 decimals, which were too few for small variances.
+- **τ² list:** the abbreviation comes first (*GLMM – Generalized linear mixed model*), so that it is not cut off.
+
+### Removed
+- **Fail-safe N, the setting "Direction".** It changed no number: Rosenthal's sum of z-values is squared, and Orwin's fail-safe N uses the size of the effect. Sessions saved with it still load.
+
 ### Fixed
+- **REML and ML: τ² is now at the highest maximum of the likelihood.** In rare cases, with very unequal variances (about 1 in 500 random datasets with ML, 1 in 3,000 with REML), the search stepped to and fro and ended with "did not converge" and a τ² that could be far off, or it stopped at the lower of two maxima.
+  This also concerns meta-regression, the permutation test, leave-one-out and everything else that uses REML, EBLUP or ML. Other results have not changed.
+- **Trim-and-fill without a result:** with some data an estimator gives no number of missing studies: k₀ does not settle, the formula of Q0 has no solution, or R0 finds no effects on one side. metafor then stops with an error; the app said "k₀ = 0" or gave an arbitrary number, with an adjusted estimate.
+  The screen and both reports now say that there is no result and why, also with fewer than 3 studies.
+- **Trim-and-fill: the side on which studies are missing** followed from the regression of Egger's test, with fixed-effect weights. It now follows from a meta-regression with the chosen τ² estimator, as in metafor.
+  **Expect other results for about 5% of datasets:** with another side, other studies are imputed, or none. An example is the school data of Konstantopoulos (2011) with REML and L0: 11 studies are imputed and the adjusted
+  estimate is 0.206, where before none was imputed and it stayed at 0.128. The estimate that is not adjusted has not changed.
+- **Colour of some notes:** those on cluster-robust standard errors and the Q line of the subgroup table had the colour of normal text instead of the muted one of other notes.
+- **GLMM: "The likelihood could not be maximised"** for data that have an estimate, mostly very precise studies with few events together with studies in which everybody has the event, such as 33 of 100,000 and 757 of 757.
+  The integral of a study far from the overall effect could be wrong. No wrong estimate from this is known.
+- **GLMM, meta-regression:** in rare cases the search stopped just beside the maximum, for example at τ² = 8.31314 instead of 8.31412.
+- **Three-level model, I² within and between clusters were too high,** often far too high. The typical sampling variance in their formula left out the number of effects; it is now the one of the
+  ordinary I² (Higgins & Thompson 2002). **Expect lower values than before:** the sum of the two goes from 99.9% to 95.2% for the school data of Konstantopoulos (2011), and from 67.0% to 20.1% for a small example with little
+  heterogeneity. I² of this model from earlier versions should not be used. The pooled estimate, its standard error, confidence interval and p-value, σ² within and between, and Q have not changed.
+- **Multivariate mode, I² per outcome** used the median sampling variance, which ignores very precise studies and the correlation within studies. It is now calculated as on metafor's website, from all studies and ρ.
+  **Expect other values than before, mostly higher:** 63.5% instead of 44.3% for overall survival in Riley (2003), 78.6% instead of 69.2% for probing depth in Berkey et al. (1998), both with ρ = 0.5. An outcome with one study
+  has no I². With moderators, a common slope counts for each outcome in proportion to its number of effects, and a note says so. The pooled estimates, their standard errors, confidence intervals and p-values, τ² and the correlations have not changed.
+- **Arcsine proportions (PAS, PFT) and R² (ZR2): confidence limits beyond 0 or 1** were mirrored back, so that an interval could leave out its own estimate: 0 of 20 events with PAS was 0.000 [0.047, 0.047].
+  Such a limit is now 0 or 1, here [0.000, 0.047], as in metafor. This affects the intervals of studies, pooled results, subgroups and all other analyses, and prediction intervals, when they reach 0 or 1.
+- **Permutation test, p-value:** the observed order was counted twice, and rounding decided about orders with the same statistic, which are common with groups of equal size. **Expect slightly other p-values:** at most 0.001 lower
+  with 999 permutations from the first, and .015 to .03 higher for two groups of four studies from the second. They are now counted as in metafor's `permutest()`, for the model and for each moderator, on screen and in both reports.
+- **Log-likelihood of the three-level model (REML) and the location-scale model** left out a constant, so that it could not be compared with metafor: −9.971 instead of −7.959 for the data of Konstantopoulos (2011). It is now that of
+  metafor's `logLik()`. Estimates and tests have not changed.
+- **Cronbach's α with the ABT and AHW transforms:** a confidence or prediction limit could be shown below 0, and with AHW above 1. Such a limit is now 0 or 1, as in metafor: 0.050 [0.000, 0.675] instead of 0.050 [−1.779, 0.675].
+- **Robust variance estimation with moderators** (`rvePooled()`): standard errors were too small, because the correction for few clusters was m/(m − 1) instead of m/(m − p). The app never showed such a result: it uses this
+  analysis without moderators, where the two are the same.
+- **Studies without a group** came under a heading without a name in the forest plot, and had no name in legends. They are under "No group", on screen and in both reports.
+- **Names cut off in plots** at 8 to 40 characters although there was room, and names over each other in the Baujat, L'Abbé, radial and funnel plots. A name that is still too long ends in "…" and is shown whole when pointed at; names are only written beside points where there is room.
+- **Points without a tooltip** in the funnel plot now name their study.
+- **Plots on a phone** were made so narrow that their text could not be read. They keep at least 80% of their size and scroll in their own box.
+- **Axes with the same number at every tick,** or with one or no tick, for very small, very large or almost equal effects, and in the GOSH plot and the posterior of μ also for effects far from 0, such as 102.1 and 102.3.
+- **Axes that turned round:** for R² (Fisher's z) and arcsine proportions near 0 or 1 the ticks went down to 0 and up again.
+- **Baujat and L'Abbé plots with many groups** were squeezed by their legend. They now grow with it, and a legend of more than 12 rows ends in "and N more groups".
+- **BLUP plot:** the axis was called a log scale for every transformed effect type, also for correlations and proportions. **Bubble plots** now say that the axis is a log scale.
+- **Orchard plot:** points of the same precision had different sizes in different groups.
+- **Bubble plots in the journal styles:** large bubbles hid small ones.
+- **GOSH plot of more than 5,000 subsets:** the colours of the points were darker than those of the legend.
+- **Multivariate forest plot, combined view:** an outcome named with `&` or `<` was shown as `&amp;` or `&lt;`, and the squares were all tiny when every variance was above 1.
+- **Word report and Print / PDF with the app in dark mode:** the plots were dark on white paper, the funnel plot with contours too. They are now in light colours.
+- **Word report:** the lower part of tall plots was cut off, a heading could stand alone at the end of a page, and some titles and notes differed from the HTML report, such as the note of the Q-Q plot.
+- **Printed report:** the pooled row and the note of a long table were repeated on every page, and a tall risk-of-bias plot was cut in two. Tables with many columns were wider than the page, and intervals were broken over two lines.
+- **HTML report:** the title of the p-curve showed `&lt;`, a GOSH section without a plot told the reader to click a button, and the headings turned τ² into Τ². The references of the Multivariate report had no heading.
+- **RVE with HIER weights:** the names of the two variances were exchanged in both reports, the settings, the help and the guide. τ² is the variance between clusters and ω² that within clusters, as in robumeta. No number changes.
+- **Help and guide:** the L'Abbé, influence, Baujat, Q-Q, caterpillar and forest plots were described otherwise than they are drawn. All texts were compared with the code, with R and with the papers they name. Corrected are, among others, the variance formulas of SMD, SMDH, SMD paired, SMCC and phi, the zero cells of proportions, Yule's Q and Y and the rate difference, the median-unbiased τ² estimators, the smallest number of studies of each analysis, when Peto's method is advised, Henmi-Copas, fail-safe N, RVE (which does not use moderators), Δτ², the profile likelihood intervals at 90% and 99%, the plot styles and several references. Every help text now links to the guide, a new topic describes CSV files and sessions, line breaks in the help are shown, and the help of the permutation test can be opened.
+- **Reports, an analysis without a result:** with too few studies, the p-curve, p-uniform and selection model sections were left out without a word, and in Word also the leave-one-out table. Both reports now say why, with the sentence of the screen.
+- **Reports, references:** the list has the paper of each method that was used, and only those. Papers were missing for several τ² estimators and confidence intervals, the prediction interval, FAT-PET, WAAP, contour-enhanced funnel plots, multiple testing, information criteria and others. The HTML and the Word report have the same list, each reference with its DOI if it has one.
+- **Reports, notes:** the HTML and the Word report now have the same text in the same order; the prior sensitivity table stands before the plots of the posterior in both. Corrected are the notes of the prediction interval, the forest plot (which intervals follow the CI method, and which are always Normal), Henmi-Copas, WAAP and RVE. "Trim & Fill" was given twice in the HTML report.
+- **HTML report, headings:** the name of a moderator in a heading was in capitals. It stays as you typed it.
+- **HTML report saved with the app in dark mode** printed dark. It is still dark on screen, and prints light.
+- **HTML report, colours:** grey text, such as notes, imputed studies and the line under the title, was hard to read, most of all in a report saved with the app in dark mode. Its contrast is now at least 4.5
+  (WCAG 2.1, level AA) on screen and on paper.
+- **Reports, values that only the screen had:** the p-value of Q; for effects such as odds ratios, the pooled estimates, intervals and prediction interval on the scale of the analysis (log or logit); the comparison of the RVE
+  estimate with the RE estimate; and why RVE or the three-level model has no result.
+- **About, README and tutorial** are corrected in the same way as the guide, among others on the prediction interval, the intervals for τ², I² and H², Henmi-Copas, the selection models, RVE, the three-level model, curves and interactions, priors, GOSH and the browsers that the app needs. Both reference lists are now those of the guide. The tutorial named buttons and sections that do not exist.
+- **Phones and narrow windows:** the effect type, τ² and CI menus, the settings menus, the Multivariate settings, the import preview, messages below the table, risk-of-bias names and result lines are no longer cut off. Tables that are wider than the window scroll in their own box, with a fade at the edge where there is more, and can be scrolled with the keyboard, so that the page itself no longer scrolls sideways. Below 1200 px the jump list is a bar at the bottom; on a phone the guide's list of topics is above the text.
+- **Low windows and zoom:** settings panels and the help stay inside the window and scroll, so their buttons can be reached. Text enlarged to 200% wraps.
+- **Touch:** small buttons, menus and checkboxes are larger on narrow and touch screens, fields do not zoom the page on an iPhone, and a tap on a plot point shows its tooltip, which stays inside the window.
+- **Long study names** were cut to 40 characters in the study and leave-one-out tables, and a name with `&` or `<` could end in part of a code such as `&am…`. They are shown whole.
+- **Forced colours** (Windows contrast themes): the chosen tab, mode and pooling button can be told apart from the others.
+- **Names for screen readers:** every field, button, table cell and plot point has a name. A cell is named by its column and its study, such as "yi, Smith 2001". Before, the effect type, τ², CI method and plot style lists and all table cells had none.
+- **Clicking a label** goes to its field. Before, it opened the help.
+- **Keyboard:** settings panels take the focus and give it back, Escape closes only what is on top, Undo can be reached and waits while it has the focus, and the focus stays in place after a run, after removing a row or a column, and when a page of a plot is turned. The focused table cell is marked. The ↑ and ↓ keys scroll the results again; only ← and → turn the pages of the forest plot.
+- **Announcements:** the end of a run, new messages below the table, the Undo offer and notices are read once.
+- **Contrast** of field borders, table lines, the focus and selection marks, notes and status badges in both themes now meets WCAG 2.1 AA.
+- **Multivariate mode, removing a moderator** that was not the last one left its values under the name of the next moderator.
+- **CSV files read wrongly:** lines ending with CR only, a quote inside a value (`12" pipe`, which swallowed the rows after it) and a semicolon file whose names are `yi;vi` with decimal commas. `1,000` is no longer read as 1 where nothing in the file shows that the comma is a decimal comma. `NA` in a numeric moderator no longer makes it categorical. A minus sign as printed (−) is a minus sign in cells and files too. A value such as `1.000` in a file with decimal commas no longer makes the file be read with decimal points, and the preview says that it is read as 1. Ordinal counts written as `10,20` stay two counts.
+- **Import preview:** the button names the table that is filled, also after a change of mode, and the advice to change to Multivariate mode is no longer shown to those who are already there.
+- **Confidence level:** "Reset to defaults" in Standard mode left the menu of Multivariate mode at, for example, 90%, while 95% was used.
+- **Multivariate mode:** a run now stops a GOSH plot or permutation test that is still being calculated. It could be announced over the new results.
+- **Risk-of-bias plots** in a report showed ratings that were changed after the run. They now belong to the run, as everything else in it.
+- **Cleared work came back:** after Ctrl+Shift+C a reload brought the old rows back.
+- **A browser that blocks storage** showed a page on which nothing worked. A damaged autosaved draft stopped the page at every load.
+- **A session file without settings or studies** emptied the table; it is now refused.
+- **Markup in a study name or risk-of-bias domain** was run in the tooltips of the radial, cumulative funnel and risk-of-bias plots.
+- **Control characters in a name** made the Word report and SVG files unreadable, or stopped the Word export.
+- **A moderator named `__proto__`** lost its values.
+- **Choosing the same file again** in the import, after correcting it, did nothing.
+- **Biserial correlation (RBIS):** the `p` column was described as the number of predictors; it is the proportion in group 1.
+- **Tetrachoric correlation (RTET) close to −1 or 1:** the correlation and its variance were wrong, or the study was left out. The variance could be ten times too small or worse, which gave the study nearly all the
+  weight. For a = 100, b = 1, c = 1, d = 100 the correlation was 0.99995 with a variance of 4.6e-8; correct is 0.99952 and 4.6e-7. Results change if a correlation is above about 0.97 or below −0.97. For other correlations
+  they change visibly only with an empty or nearly empty cell and more than about 100,000 people; there too the correlation or its variance could be wrong, or the study left out. Near −1 and 1 the variance now differs from metafor's, which is inaccurate there (`docs/benchmark-data.md`).
+- **A first visit showed six errors and two warnings for the empty row.** A row in which nothing is typed is now ignored: it has no messages, is not counted as a study that is left out, and is not in the results or reports.
+  Running a table without any input says what to do.
+- **A value that could not be read was replaced by the default** in the columns that may be left blank (such as `r` = `0,7`, which counted as 0.5). The row now says that it is not a number.
+- **"Computation failed" without a reason:** SMCC with `r` = 1 and equal SDs, tetrachoric tables whose correlation cannot be told from −1 or 1, and ordinal counts without overlap between the groups now say why they cannot be used.
+- **Messages that no longer applied** stayed after a change of the effect type, deleting, reordering, removing a moderator, changing the mode and similar; now they always belong to what the table holds.
+- **Quick or double presses:** pressing delete twice could lose the row without Undo; a run started just after typing, in the table or in a settings field, was marked as out of date; Alt+↑ / Alt+↓ moved a row only once; a button pressed again while it
+  said "Saved" kept that name; a deletion waiting in one mode's table stayed when a row was deleted in the other.
+- **Tour of the first visit:** it could not be closed if the browser blocks storage, its card reached outside narrow screens, it stayed over the results after Ctrl+Enter, and it named a wrong number of effect types.
+- **Settings that cannot be used were replaced without saying so:** an Orwin threshold of 0 was shown while 0.1 was used (-1: 0.001), an empty or mistyped prior mean counted as 0, an empty prior SD was set to 0.01 or 1, cutpoints that
+  are not numbers or above 1 were dropped, and an empty contrast weight counted as 0. Now the field keeps what was typed and says what is wrong, the analysis that needs it gives no numbers and says why, on screen and in both reports,
+  and the other analyses run as usual. Number settings accept a decimal comma and a real minus sign; a number such as `1,000`, which could mean a thousand or one, is refused. Sessions keep the value as typed.
+- **Priors too extreme to calculate with** (such as a prior mean of 1e200) gave a Bayesian section without numbers or with wrong ones. It now says why there are none.
+- **Multivariate model:** a within-study correlation that three or more outcomes cannot have (such as -0.6 with three), or one of 1 or more typed into the field, gave numbers. There are now none, with the reason. If no study has two
+  outcomes, the reports no longer name an assumed ρ.
+- **Mantel-Haenszel and Peto:** the meta-regression was labelled `MH` or `Peto` although it estimates τ² with DerSimonian-Laird. It is now labelled DL, and it, the influence, Baujat, Q-Q and cumulative plots and the location-scale model
+  say that they use inverse-variance pooling.
+- **A choice that the app changes** (the τ² method, the CI method or trim and fill, because another choice excludes it) is now announced below the toolbar.
+- **Session files** with a choice that the app does not have, or a value of the wrong kind, could give a blank menu, lose data without a message, or stop the loading halfway. They now get the default, with a message, or are refused before anything changes.
+- **"Optimizer did not converge" without a reason:** with REML, ML, Paule-Mandel, empirical Bayes and related τ² estimators, the warning appeared for 15 to 40% of random datasets if the effects are on a large
+  scale (standard errors of about 1,000 or more, such as costs), although the results were right. The iterations now stop at a step that depends on the variances of the studies. Results change only if the typical
+  variance is more than 1, and then far less than can be seen.
+- **Median-unbiased τ² estimator (GENQM):** a τ² of more than about 5e11, for effects with standard errors near a million, was cut off there.
 - **Bubble plots with several moderators:** the curve and band of a polynomial or spline were drawn too high or too low (BCG trials, log OR, quadratic latitude and year: 0.20 too low). Straight lines,
   the points, the tables and the plots of a GLMM are not affected.
 - **Bubble plots:** a wide band or a steep curve is cut off at the edge of the plot, instead of running over the axes and their labels.
@@ -16,11 +157,41 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   those came first. A group named `__proto__` no longer stops the analysis.
 - **Meta-regression with a GLMM:** for a spline, an infinite coefficient could in rare cases be reported as "the numbers are too extreme". It is now named, with the reason.
 - **GLMM with OR:** the reason given for studies left out now also names those with an empty group.
-
-### Changed
-- **Covariance matrices as CSV** have 10 significant digits instead of 6 decimals, which were too few for small variances.
-- **τ² list:** the abbreviation comes first (*GLMM – Generalized linear mixed model*), so that it is not cut off.
-- **Cumulative analysis with a GLMM:** while a new order is calculated, which can take seconds with many studies, the page says so.
+- **Mantel-Haenszel and Peto:** the intervals of τ², I² and H² were always 95% intervals, also when 90% or 99% was selected.
+- **Three-level model:** for effects on a small scale (typical variances below about 0.0001, such as differences of small risks) the search often stopped too early, usually without a warning, with a wrong
+  estimate and SE. On other scales it could find the lower of two maxima: in about 0.2% of random datasets, and more often if the variances are very unequal. It now starts from the scale of the data, at
+  several points.
+- **Multivariate model with an unstructured Ψ:** for effects on a large scale (standard errors of 100 or more) or a very small one (below about 0.001) the search could stop too early, not always with a warning. It no longer depends on the units.
+- **Beta selection model with two-sided p-values:** the SE and interval of the estimate were in rare cases several times too small, because of rounding errors, mostly when the estimate is positive.
+- **Profile likelihood interval of the pooled estimate:** with very unequal variances (in less than 1% of random datasets) a limit could be wrong, because the likelihood has two maxima.
+- **Cluster-robust SE and RVE:** a coefficient that rests on studies without residuals, such as the intercept when the reference category has one study, or a pooled estimate of equal effects, could get an SE of about 0
+  and p < .001. There is now no robust SE for it, as in metafor's `robust()`.
+- **Profile likelihood of τ²:** the plot always ran to a τ² of at least 0.5, which left it nearly empty if τ² is small, as for risk differences and proportions. Its end now depends on the data. With 2 to 4
+  studies the curve can still take up a small part of the plot, because it falls slowly.
+- **Step function selection model:** if all studies are in the first p-value interval, the p-value of the likelihood ratio test could be missing. There is nothing to test then, and the table says so.
+- **GENQM with about 80 studies or more:** τ² was wrong, without a warning, because of rounding errors in the distribution of Q: slightly for 80 to 100 studies, and several times too large for 300 (1.63 instead of 0.22 in a test). **Results change** for such
+  data, in pooling and in meta-regression.
+- **τ² with Paule-Mandel, empirical Bayes, PMM and DLIT:** the search was slow if one study is far more precise than the others, and then ended with a wrong τ² and the warning "did not converge" (often in regressions with few studies). It now
+  gets there in a few steps.
+- **One or a few studies with a tiny variance (such as 0.00000001) next to others with a large one:** the search for τ² could stop almost at 0, without a warning, with Paule-Mandel and related estimators, REML and ML, in pooling, meta-regression, leave-one-out and
+  the permutation test. A meta-regression could also be called collinear by mistake. In the permutation test the p-value could be very wrong (.91 instead of .11 in a test).
+- **Standardized residuals in a meta-regression:** for a study with nearly all the weight and effects that are large compared with their SE, the residual was only rounding error. I² could be 0% instead of, for example, 95% if one variance is tiny, also in a
+  location-scale model.
+- **"Did not converge" by mistake** if the studies differ very much more than their standard errors, and in meta-regressions with effects of more than about 10 million times their SE.
+- **Leave-one-out table:** a row without a test was marked as changing the significance.
+- **Leave-one-out and influence diagnostics:** with very unequal variances, or effects that are large compared with their SE, τ² without a study could be wrong, usually without a warning. The numbers are now those of the analysis without
+  that study. For large effects the same goes for Q and I² in the GOSH plot.
+- **Equal effects in all studies:** rounding errors gave results that were not there: a Begg test with p < .001, influential studies, and an RVE estimate "higher" than the pooled one. Tests that cannot be done (Knapp-Hartung, Egger, FAT-PET,
+  WAAP, RVE, permutation) now show "—" and the reason.
+- **Reasons instead of "NA":** the bias tests, influence diagnostics, leave-one-out, meta-regression, location-scale and selection models say why a number is missing, on screen and in both reports. A bias test that cannot be done names the reason that applies, such as no events in any study.
+- **Intervals of τ², I² and H²** were missing or 100% for effects with standard errors in the millions.
+- **Henmi-Copas interval** was missing for data with very unequal variances.
+- **Bayesian analysis:** if the standard errors are far larger than the prior SD of τ, the posterior of τ was wrong (0 instead of the prior), and for a very narrow posterior it was a little off.
+- **p-values of χ² tests with more than about 800 degrees of freedom** were wrong, and an infinite F gave p = 1.
+- **RVE with hierarchical weights:** for effects with standard errors in the millions, ω² was set to 0.
+- **Subgroups:** a group name of only spaces, in data from a file, counted in the total Q but in no group.
+- **GENQM in a meta-regression** took more than a minute with 300 studies. It now takes less than a second.
+- **Multivariate model:** in rare cases "did not converge" was shown although another start of the search had converged on the same solution.
 
 ---
 

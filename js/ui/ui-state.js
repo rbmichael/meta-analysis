@@ -1,39 +1,61 @@
 // =============================================================================
 // ui-state.js — DOM → data helpers: row validation, soft warnings, session gather
 //
-// Extracted from ui.js (item 4.2.2 of TECHNICAL IMPROVEMENT ROADMAP).
 // No imports from ui.js — avoids circular dependency.
 // =============================================================================
 
 import { buildSession } from "../io/session.js";
 import { effectProfiles, getProfile } from "../core/profiles.js";
+import { cellNumber, cellProblem, isMissingText } from "./ui-settings.js";
+
+// A row in which nothing is typed. It is ignored: no messages, not analysed, not saved
+export function isEmptyRow(row) {
+  return [...row.querySelectorAll("input")].every(input => input.value.trim() === "");
+}
+
+// The effect type whose columns the rows of the table have. Rows are read by this, never by the selector: its value
+// changes before the table does.
+export function tableType() {
+  return document.getElementById("inputTable").dataset.type || document.getElementById("effectType").value;
+}
 
 // ---------------- VALIDATE ROW ----------------
 export function validateRow(row) {
-  const type    = document.getElementById("effectType").value;
+  const type    = tableType();
   const profile = getProfile(type);
   const inputs  = row.querySelectorAll("input");
 
   // Clear previous error state on all inputs.
   inputs.forEach(input => input.classList.remove("input-error"));
 
-  if (!profile) {
+  if (!profile || isEmptyRow(row)) {
     row.dataset.validationErrors = "{}";
     row.classList.remove("row-error");
     return true;
   }
 
   // Build a study object from the effect-column inputs (skip label, group, cluster, moderators).
-  const studyObj = {};
+  const studyObj = {}, typed = {};
   inputs.forEach((input, idx) => {
     if (idx === 0 || input.classList.contains("group") || input.classList.contains("cluster") || "mod" in input.dataset) return;
     const key = profile.inputs[idx - 1];
     const val = input.value.trim();
-    studyObj[key] = profile.rawInputs?.has(key) ? val : (val === "" || isNaN(val)) ? NaN : +val;
+    typed[key] = val;
+    studyObj[key] = profile.rawInputs?.has(key) ? val : cellNumber(val);
   });
 
   // Delegate to the profile's validate function.
-  const { valid, errors } = profile.validate(studyObj);
+  const errors = { ...profile.validate(studyObj).errors };
+
+  // Say what is wrong with what is in the cell. Also for an optional number, which must not be replaced by its default
+  // because it cannot be read. NA, as R writes a missing value, is the same as an empty cell.
+  for (const [key, val] of Object.entries(typed)) {
+    const missing = isMissingText(val);
+    if (missing && errors[key]) errors[key] = `${key} is missing`;
+    else if (!missing && !profile.rawInputs?.has(key) && !Number.isFinite(cellNumber(val)))
+      errors[key] = cellProblem(key, val);
+  }
+  const valid = Object.keys(errors).length === 0;
 
   // Mark individual inputs whose key has an error.
   inputs.forEach((input, idx) => {
@@ -50,7 +72,7 @@ export function validateRow(row) {
   inputs.forEach(input => {
     if (!("mod" in input.dataset) || input.dataset.modType !== "continuous") return;
     const val = input.value.trim();
-    if (val !== "" && isNaN(+val)) input.classList.add("input-error");
+    if (!isMissingText(val) && !Number.isFinite(cellNumber(val))) input.classList.add("input-error");
   });
 
   return valid;
@@ -77,7 +99,7 @@ export function readRveRho() {
 // Gather the current UI state into a versioned session object.
 // Schema is defined in session.js.
 export function gatherSessionState(mods, scaleMods, ixs, robState) {
-  const type    = document.getElementById("effectType").value;
+  const type    = tableType();
   const profile = effectProfiles[type];
 
   const settings = {
@@ -89,10 +111,10 @@ export function gatherSessionState(mods, scaleMods, ixs, robState) {
     useTrimFill:     document.getElementById("useTrimFill").checked,
     tfEstimator:     document.getElementById("tfEstimator").value,
     useTFAdjusted:   document.getElementById("useTFAdjusted").checked,
-    // Bayesian priors
-    bayesMu0:        parseFloat(document.getElementById("bayesMu0")?.value)     || 0,
-    bayesSigmaMu:    parseFloat(document.getElementById("bayesSigmaMu")?.value) || 1,
-    bayesSigmaTau:   parseFloat(document.getElementById("bayesSigmaTau")?.value) || 0.5,
+    // Bayesian priors. Typed settings are saved as they are shown, also if they cannot be used
+    bayesMu0:        document.getElementById("bayesMu0").value,
+    bayesSigmaMu:    document.getElementById("bayesSigmaMu").value,
+    bayesSigmaTau:   document.getElementById("bayesSigmaTau").value,
     // Vevea-Hedges selection model
     selMode:         document.getElementById("selMode")?.value      ?? "sensitivity",
     selPreset:       document.getElementById("selPreset")?.value    ?? "moderate1",
@@ -106,8 +128,7 @@ export function gatherSessionState(mods, scaleMods, ixs, robState) {
     rveRho:           readRveRho(),
     rveMode:          document.getElementById("rveWeighting")?.value ?? "corr",
     threeLevelMethod: document.getElementById("threeLevelMethod")?.value ?? "REML",
-    fsnTrivial:       parseFloat(document.getElementById("fsnTrivial")?.value) || 0.1,
-    fsnDirection:     document.getElementById("fsnDirection")?.value ?? "auto",
+    fsnTrivial:       document.getElementById("fsnTrivial").value,
   };
 
   const savedModerators = mods.map(m => ({ name: m.name, type: m.type, transform: m.transform || "linear" }));
@@ -127,14 +148,15 @@ export function gatherSessionState(mods, scaleMods, ixs, robState) {
     });
     const group   = inputs[profile.inputs.length + 1]?.value ?? "";
     const cluster = inputs[profile.inputs.length + 2]?.value ?? "";
-    const modValues = {};
+    const modValues = Object.create(null);                 // a moderator may be named "__proto__"
     [...mods, ...scaleMods].forEach(m => { modValues[m.name] = readModValue(r, m.name); });
+    const kept = r._kept && Object.keys(r._kept).length ? { ...r._kept } : null;   // of another effect type
 
     // Skip completely empty rows
     const allVals = [study, ...Object.values(effectInputs), group, cluster, ...Object.values(modValues)];
-    if (allVals.every(v => v === "")) return;
+    if (!kept && allVals.every(v => v === "")) return;
 
-    studies.push({ study, inputs: effectInputs, group, cluster, moderators: modValues });
+    studies.push({ study, inputs: effectInputs, group, cluster, moderators: modValues, ...(kept && { kept }) });
   });
 
   return buildSession(settings, savedModerators, studies, robState, savedScaleModerators, savedInteractions);

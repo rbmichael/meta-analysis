@@ -11,6 +11,8 @@
 import { readFileSync } from "node:fs";
 import { $, window, until, cell, modCell, modColumns, choose, fill, addModerator, removeTag, upload, run, download, report,
          screenText, htmlText, wordText, reportPlots, chk, finish } from "./ui-test-env.mjs";
+import { HELP } from "../../ui/help.js";
+import { GUIDE } from "../../ui/guide.js";
 
 // d <- escalc("OR", ai=tpos, bi=tneg, ci=cpos, di=cneg, data=dat.bcg); columns: a, b, c, d, ablat, year
 const BCG = [[4,119,11,128,44,1948], [6,300,29,274,55,1949], [3,228,11,209,42,1960], [62,13536,248,12619,52,1977], [33,5036,47,5761,13,1973],
@@ -70,10 +72,31 @@ console.log("--- RVE with ρ = 0 ---");
 fill("OR", bcg(i => `c${i % 5}`));
 choose("rveRho", "0");
 await run();
-chk("is calculated with 0, not 0.8", screenText("rveSummary").includes("ρ=0.00") && screenText("rveSummary").includes("[0.306, 1.368]"), screenText("rveSummary"));
+chk("is calculated with 0, not 0.8", screenText("rveSummary").includes("ρ = 0.000") && screenText("rveSummary").includes("[0.306, 1.368]"), screenText("rveSummary"));
 await inReports("report", "[0.306, 1.368]");
 chk("is saved as 0", (await session()).settings.rveRho === 0);
 choose("rveRho", "0.8");
+
+console.log("--- RVE, HIER: τ² is between clusters, ω² within clusters ---");
+// robumeta: r <- robu(yi ~ 1, data = d, studynum = cl, var.eff.size = vi, modelweights = "HIER", small = FALSE); r$mod_info$tau.sq, r$mod_info$omega.sq.
+// Its help page: tau.sq is the between-cluster and omega.sq the between-studies-within-cluster variance component. Eight clusters of three effects:
+// first the clusters differ (the variance of their means is 1.14), then only the effects within a cluster
+const NESTED = [
+  ["between", (c, j) => [-1.2, -0.6, -0.1, 0.2, 0.5, 0.9, 1.4, 2.1][c] + [0.05, -0.02, -0.03][j], "1.113", "0.000", "[-0.493, 1.294]"],
+  ["within", (c, j) => 0.4 + [-0.9, 0.1, 1.1][j] + (c % 2 ? -0.02 : 0.02), "0.000", "0.748", "[0.469, 0.505]"],
+];
+choose("rveWeighting", "hier");
+for (const [where, effect, tau2, omega2, ci] of NESTED) {
+  fill("GENERIC", Array.from({ length: 24 }, (_, i) => [`S${i + 1}`, effect(i / 3 | 0, i % 3).toFixed(2), [0.02, 0.03, 0.05][i % 3], "", `c${i / 3 | 0}`]));
+  await run();
+  const shownRve = screenText("rveSummary");
+  chk(`effects that differ ${where} clusters: on screen`, shownRve.includes(`ω² = ${omega2}`) && shownRve.includes(`τ² = ${tau2}`) && shownRve.includes(ci), shownRve);
+  await inReports(`  ${where}`, `τ² (between-cluster) | ${tau2}`, `ω² (within-cluster) | ${omega2}`, "τ² (between-cluster) and ω² (within-cluster) estimated", ci);
+}
+chk("the hint under the setting has the same names", $("rveHierHint").textContent.includes("τ² (between-cluster) and ω² (within-cluster)"), $("rveHierHint").textContent);
+for (const [id, body] of [["rve.model", HELP["rve.model"].body], ["guide-rve", GUIDE.flatMap(s => s.topics).find(t => t.id === "guide-rve").body]])
+  chk(`${id}: and so has the text`, /between clusters \((variance )?τ²\)[^.]*within (a cluster|clusters) \((variance )?ω²\)/.test(body.replace(/\s+/g, " ")));
+choose("rveWeighting", "corr");
 
 console.log("--- Confidence level of the sensitivity tables ---");
 // leave1out(rma(yi, vi, data = d, level = 90), transf = exp); rma(yi, vi, data = d, method = "DL", level = 90)
@@ -128,7 +151,7 @@ for (const [method, l, name, pooled] of [["MH", "90", "Mantel-Haenszel", "Pooled
   await run();
   const [, est, se, ci] = pooled.split(" | "), onScreen = row("studyTable", `Pooled (${method})`);
   chk(`${method} on screen`, onScreen === `Pooled (${method}) ${est} ${ci.replace(/[[\],]/g, "")} ${se} 100%`, onScreen);
-  await inReports(method, pooled, `Pooled by the ${name} method (fixed effect).`, `Inverse-variance (DL) pooling, not ${name}.`, `${method} Weight (%)`);
+  await inReports(method, pooled, `Pooled by the ${name} method (fixed effect).`, `Inverse-variance (DL) pooling, not ${name}.`, `${method} Weight`);
   const html = await report(), text = htmlText(html);
   chk(`${method}: no random-effects label or estimator in the report`, !/Pooled \(RE\)|RE Weight|estimated by/.test(text));
   chk(`${method}: leave-one-out difference in the report`, /Trial 1( \*)? \| 0\.478 \|[^+]*\| \+0\.005 \|/.test(text), text.match(/Trial 1( \*)? \| 0\.478.{70}/)?.[0]);
@@ -173,11 +196,73 @@ for (const [label, text] of [["the exported file", csv], ["a file from version 1
   chk(`importing ${label} gives the same table`, tableValues() === before, tableValues());
 }
 
+console.log("--- Limits that a proportion, R² or Cronbach's α cannot have ---");
+// e <- escalc(type, xi, ni) (ZR2: r2i, ni, mi = 1; ABT and AHW: ai, mi, ni), r <- rma(yi, vi, data = e, control = list(threshold = 1e-12)), f = transf.iarcsin (ZR2: transf.ztor2(pmax(x, 0)), ABT: transf.iabt, AHW: transf.iahw):
+// predict(r, transf = f), the same with method = "EE", summary(e, transf = f), leave1out(r, transf = f), cumul(r, transf = f), the rows 1, 3, 5 and 2, 4, 6 with rma(),
+// f() of the estimate and the t limits of lm(yi ~ sqrt(vi), weights = 1/vi), and of those of hc() with method = "DL"
+const BEYOND = {
+  PAS: { rows: [[0, 20], [1, 30], [8, 25], [0, 15], [1, 28], [0, 60]], pooled: "0.027 0.000 0.117", pi: "0.000 0.334", fe: "0.021 0.005 0.047",
+    study: ["0.000 0.000 0.047", "0.033 0.000 0.126", "0.320 0.155 0.512", "0.000 0.000 0.063", "0.036 0.000 0.134", "0.000 0.000 0.016"],
+    loo: ["0.037 0.000 0.158", "0.025 0.000 0.143", "0.006 0.000 0.029", "0.037 0.000 0.155", "0.025 0.000 0.142", "0.040 0.000 0.163"],
+    cum: ["0.000 0.000 0.047", "0.011 0.000 0.077", "0.068 0.000 0.328", "0.040 0.000 0.214", "0.040 0.000 0.163", "0.027 0.000 0.117"],
+    groups: ["0.069 0.000 0.330", "0.004 0.000 0.034"], pet: "0.000 0.000 0.818", hc: "0.021 0.000 0.156" },
+  PFT: { rows: [[20, 20], [29, 30], [17, 25], [15, 15], [27, 28], [60, 60]], pooled: "0.950 0.860 0.996", pi: "0.680 1.000", fe: "0.959 0.926 0.983",
+    study: ["0.988 0.897 1.000", "0.953 0.851 0.998", "0.673 0.483 0.838", "0.984 0.866 1.000", "0.950 0.841 0.998", "0.996 0.964 1.000"],
+    loo: ["0.941 0.824 0.996", "0.950 0.832 0.999", "0.981 0.953 0.997", "0.943 0.828 0.997", "0.950 0.833 0.999", "0.933 0.818 0.993"],
+    cum: ["0.988 0.897 1.000", "0.970 0.906 0.999", "0.905 0.673 1.000", "0.928 0.768 0.998", "0.933 0.818 0.993", "0.950 0.860 0.996"],
+    groups: ["0.903 0.671 0.999", "0.985 0.948 1.000"], pet: "1.000 0.324 1.000", hc: "0.959 0.829 1.000" },
+  ZR2: { rows: [[0.001, 20], [0.02, 30], [0.35, 40], [0.05, 25], [0.01, 60], [0.2, 50]], pooled: "0.081 0.007 0.214", pi: "0.000 0.387", fe: "0.086 0.029 0.166",
+    study: ["0.001 0.000 0.192", "0.020 0.000 0.214", "0.350 0.125 0.574", "0.050 0.000 0.303", "0.010 0.000 0.115", "0.200 0.041 0.410"],
+    loo: ["0.102 0.011 0.254", "0.095 0.006 0.258", "0.045 0.002 0.139", "0.086 0.003 0.248", "0.108 0.012 0.269", "0.059 0.000 0.204"],
+    cum: ["0.001 0.000 0.192", "0.010 0.000 0.129", "0.087 0.000 0.372", "0.081 0.000 0.280", "0.059 0.000 0.204", "0.081 0.007 0.214"],
+    groups: ["0.075 0.000 0.355", "0.092 0.008 0.241"], pet: "0.263 0.000 0.956", hc: "0.086 0.002 0.259" },
+  ABT: { rows: [[0.05, 3, 12], [0.3, 5, 30], [0.5, 4, 25], [0.12, 6, 15], [0.62, 8, 40], [0.2, 3, 14]], pooled: "0.408 0.173 0.576", pi: "0.002 0.648", fe: "0.432 0.249 0.570",
+    study: ["0.050 0.000 0.675", "0.300 0.000 0.610", "0.500 0.025 0.743", "0.120 0.000 0.621", "0.620 0.385 0.765", "0.200 0.000 0.700"],
+    loo: ["0.434 0.201 0.599", "0.426 0.143 0.615", "0.369 0.051 0.581", "0.443 0.211 0.607", "0.302 0.017 0.505", "0.425 0.177 0.598"],
+    cum: ["0.050 0.000 0.675", "0.249 0.000 0.551", "0.355 0.030 0.571", "0.316 0.013 0.526", "0.425 0.177 0.598", "0.408 0.173 0.576"],
+    groups: ["0.538 0.329 0.683", "0.237 0.000 0.505"], pet: "0.785 0.427 0.919", hc: "0.432 0.230 0.581" },
+  AHW: { rows: [[0.9, 2, 3], [0.99, 3, 4], [0.6, 2, 4], [0.97, 4, 5], [0.1, 2, 6], [0.8, 2, 5]], pooled: "0.917 0.738 0.987", pi: "0.409 1.000", fe: "0.966 0.921 0.989",
+    study: ["0.900 0.152 1.000", "0.990 0.950 1.000", "0.600 0.000 0.997", "0.970 0.885 0.998", "0.100 0.000 0.947", "0.800 0.032 0.994"],
+    loo: ["0.907 0.659 0.991", "0.859 0.569 0.977", "0.937 0.787 0.992", "0.866 0.511 0.987", "0.961 0.886 0.993", "0.927 0.730 0.993"],
+    cum: ["0.900 0.152 1.000", "0.987 0.944 0.999", "0.951 0.715 1.000", "0.977 0.939 0.995", "0.927 0.730 0.993", "0.917 0.738 0.987"],
+    groups: ["0.679 0.000 0.950", "0.977 0.937 0.995"], pet: "1.000 0.989 1.000", hc: "0.966 0.765 1.000" },
+};
+const three = text => (text?.replace(/−/g, "-").match(/-?\d+(?:\.\d+)?/g) ?? []).map(v => Number(v).toFixed(3)).join(" ");
+const names = ["Alba", "Bora", "Cato", "Dina", "Egon", "Fred"], groupOf = ["odd", "even"];
+const plain = text => text.replace(/SE(?: \([^=]*\))? = [\d.]+|95% CI/g, "");
+for (const [type, e] of Object.entries(BEYOND)) {
+  fill(type, e.rows.map((r, i) => [names[i], ...r, groupOf[i % 2], ""]));
+  await run();
+  const summary = screenText("results"), stats = screenText("pubBiasStats");
+  const same = (what, text, wanted) => chk(`${type}, ${what}: ${wanted}`, three(text).includes(wanted), text.slice(0, 400));
+  same("pooled", plain(summary), e.pooled);
+  same("fixed effect", plain(summary), e.fe);
+  same("prediction interval", plain(summary), e.pi);
+  same("FAT-PET", plain(stats), e.pet);
+  same("Henmi-Copas", plain(stats), e.hc);
+  $("cumulativeSection").open = true;
+  await until("cumulative plot", () => !$("cumulativeSection").dataset.dirty);
+  const steps = [...$("cumulativePlot").querySelectorAll("rect[fill=transparent]")].map(tooltipOf);
+  const tables = [["study table", e.study.map((_, i) => row("studyTable", names[i])), e.study], ["leave-one-out", e.loo.map((_, i) => row("sensitivityPanel", names[i])), e.loo],
+    ["cumulative", e.cum.map((_, i) => steps[i].replace("95% CI", "")), e.cum], ["subgroups", groupOf.map(g => row("subgroupTable", g).replace(/ \S+ \[/, " [")), e.groups]];
+  for (const [what, shown, wanted] of tables) chk(`${type}, ${what}`, wanted.every((w, i) => three(shown[i]).includes(w)), shown);
+
+  // Everywhere: an estimate is inside its interval, and both are from 0 to 1. The forest plot, the reports and their plots have the same numbers
+  const html = await report(), forest = reportPlots(html, "Forest Plot")[0].textContent;
+  const texts = { "on screen": ["results", "studyTable", "subgroupTable", "sensitivityPanel", "pubBiasStats", "forestPlot"].map(screenText).join(" | "), "in the HTML report": htmlText(html), "in the Word report": await wordText() };
+  for (const [where, text] of Object.entries(texts)) {
+    const found = [...text.replace(/−/g, "-").matchAll(/(-?\d\.\d+)(?:, SE[^=]*= [\d.]+)?,?(?: 95% CI)? \[(-?[\d.]+), (-?[\d.]+)\]/g)], wrong = found.filter(([, y, lo, hi]) => !(+lo <= +y && +y <= +hi));
+    chk(`${type}: ${found.length} estimates inside their intervals ${where}`, found.length > 5 && !wrong.length, wrong.map(w => w[0]).slice(0, 5));
+  }
+  chk(`${type}: the forest plot of the report`, e.study.every(w => three(forest.replace(/%/g, "% ")).includes(w)), forest.slice(0, 300));
+  chk(`${type}: no arrow in the forest plot`, !$("forestPlot").querySelector(".open-end") && !$("forestPlot").textContent.includes("arrow"), $("forestPlot").textContent.slice(-200));
+}
+
 console.log("--- Generalized linear mixed model (GLMM) ---");
 // Field `ml` of each fit: the highest point of the same likelihood found by another optimizer in R. A normal CI is est ∓ qnorm × se.
 const GLMM = JSON.parse(readFileSync(new URL("../crosscheck_glmm.json", import.meta.url)));
 const niel = GLMM.rows.find(r => r.type === "OR" && r.name === "nielweise2007"), sub = GLMM.subsets.find(s => s.type === "OR" && s.analysis === "subgroup");
-const f3 = v => v.toFixed(3), or = x => f3(Math.exp(x)), ci = (lo, hi) => `[${lo}, ${hi}]`, orCI = r => ci(or(r.lo), or(r.hi));
+const f3 = v => v.toFixed(3), pct = v => v.toFixed(1) + "%", or = x => f3(Math.exp(x)), ci = (lo, hi) => `[${lo}, ${hi}]`, orCI = r => ci(or(r.lo), or(r.hi));
 const at = (r, z) => ({ lo: r.est - z * r.se, hi: r.est + z * r.se });
 const N = niel.data;
 fill("OR", N.a.map((_, i) => [`S${i + 1}`, N.a[i], N.b[i], N.c[i], N.d[i], sub.group[i], ""]));
@@ -186,17 +271,18 @@ await run();
 const all = niel.ml, fe = niel.ee.ml, tau2 = niel.profile.tau2.map(f3);
 const shown = () => screenText("results");
 const has = (label, text) => chk(`${label}: ${text}`, shown().includes(text), shown().slice(0, 900));
-has("pooled OR", `${or(all.est)} SE = ${f3(all.se)} 95% CI ${orCI(all.z)}`);
+has("pooled OR", `${or(all.est)} 95% CI ${orCI(all.z)}`);
 has("on the log scale", `log scale: ${f3(all.est)} | SE = ${f3(all.se)} | 95% CI ${ci(f3(all.z.lo), f3(all.z.hi))}`);
 has("prediction interval", ci(or(all.z.predLo), or(all.z.predHi)));
-has("fixed effect", `(FE) ${or(fe.est)} SE = ${f3(fe.se)} 95% CI ${orCI(at(fe, Z[95]))}`);
-has("τ² with its profile interval", `τ²=${f3(all.tau2)} ${ci(...tau2)}`);
-has("I²", `I²=${f3(all.I2)}%`);
-has("Q, likelihood ratio", `Q(${niel.df}) = ${f3(niel.Qml)}`);
+has("fixed effect", `(FE) ${or(fe.est)} 95% CI ${orCI(at(fe, Z[95]))}`);
+has("fixed effect on the log scale", `log scale: ${f3(fe.est)} | SE = ${f3(fe.se)} | 95% CI `);
+has("τ² with its profile interval", `τ² = ${f3(all.tau2)} ${ci(...tau2)}`);
+has("I²", `I² = ${pct(all.I2)}`);
+has("Q, likelihood ratio", `Q(${niel.df}) = ${f3(niel.Qml)}, p = .027`);                  // R: pchisq(28.60927, 16, lower.tail = FALSE) = 0.02671
 has("one study left out", `k = ${niel.k} (${niel.kGiven - niel.k} left out)`);
-const pooled = [`Odds Ratio (OR) — Random Effects (RE) | ${or(all.est)}, SE = ${f3(all.se)}, 95% CI ${orCI(all.z)}`,
-  `Pooled (GLMM) | ${or(all.est)} | ${f3(all.se)} | ${orCI(all.z)}`, `${f3(all.tau2)}, 95% CI ${ci(...tau2)}`, f3(niel.Qml), `k = ${niel.k} (${niel.kGiven - niel.k} left out)`];
-chk("study table: no weights, one pooled row", !screenText("studyTable").includes("Weight (%)") && !row("studyTable", "Pooled (FE)")
+const pooled = [`Odds Ratio (OR) — Random Effects (RE) | ${or(all.est)}, SE (log scale) = ${f3(all.se)}, 95% CI ${orCI(all.z)}`,
+  `Pooled (GLMM) | ${or(all.est)} | ${f3(all.se)} | ${orCI(all.z)}`, `${f3(all.tau2)}, 95% CI ${ci(...tau2)}`, `Q(${niel.df}) | ${f3(niel.Qml)}, p = .027`, `k = ${niel.k} (${niel.kGiven - niel.k} left out)`];
+chk("study table: no weights, one pooled row", !screenText("studyTable").includes("Weight") && !row("studyTable", "Pooled (FE)")
   && row("studyTable", "Pooled (GLMM)") === `Pooled (GLMM) ${or(all.est)} ${or(all.z.lo)} ${or(all.z.hi)} ${f3(all.se)}` && row("studyTable", "S1").split(" ").length === 5,
   [row("studyTable", "Pooled (GLMM)"), row("studyTable", "S1")]);
 for (const id of ["radialPlotBlock", "blupBlock", "hetDiagSection", "bayesSection", "rveSection", "threeLevelSection"]) chk(`no ${id}`, $(id).style.display === "none", $(id).style.display);
@@ -204,7 +290,7 @@ for (const id of ["radialPlotBlock", "blupBlock", "hetDiagSection", "bayesSectio
 // The subgroup fits of the file; Q between = Q of all studies − Q within them, with the p of R's pchisq (see crosscheck-glmm.mjs)
 const groups = ["before 1999", "1999 and later"].map(g => sub.parts.find(p => p.group === g));
 for (const g of groups) {
-  const cells = [or(g.ml.est), f3(g.ml.se), orCI(g.ml.z), f3(g.ml.tau2), g.ml.I2.toFixed(1)], left = g.kGiven - g.k;
+  const cells = [or(g.ml.est), f3(g.ml.se), orCI(g.ml.z), f3(g.ml.tau2), pct(g.ml.I2)], left = g.kGiven - g.k;
   const onScreen = row("subgroupTable", g.group);
   chk(`subgroup ${g.group} on screen`, onScreen === `${g.group} ${g.k}${left ? ` (${left} left out)` : ""} ${cells.join(" ")}`, onScreen);
   pooled.push(`${g.group} | ${g.k} | ${cells.join(" | ")}`);
@@ -216,9 +302,9 @@ await inReports("GLMM", ...pooled, between);
 for (const [l, key] of [["90", 90], ["99", 99]]) {
   level(l);
   await run();
-  has(`${l}% CI`, `SE = ${f3(all.se)} ${l}% CI ${orCI(at(all, Z[key]))}`);
-  has(`${l}% CI of the fixed effect`, `SE = ${f3(fe.se)} ${l}% CI ${orCI(at(fe, Z[key]))}`);
-  await inReports(`${l}%`, `SE = ${f3(all.se)}, ${l}% CI ${orCI(at(all, Z[key]))}`);
+  has(`${l}% CI`, `${or(all.est)} ${l}% CI ${orCI(at(all, Z[key]))}`);
+  has(`${l}% CI of the fixed effect`, `${or(fe.est)} ${l}% CI ${orCI(at(fe, Z[key]))}`);
+  await inReports(`${l}%`, `SE (log scale) = ${f3(all.se)}, ${l}% CI ${orCI(at(all, Z[key]))}`);
 }
 level("95");
 choose("ciMethod", "t");
@@ -240,7 +326,7 @@ await run();
 chk("the GLMM stays selected for a proportion", $("tauMethod").value === "GLMM");
 const looTexts = [htmlText(await report()), await wordText()];
 for (const p of [loo.parts[0], loo.parts.at(-1)]) {
-  const cells = [`Trial ${p.omit}`, expit(p.ml.est), expit(p.ml.z.lo), expit(p.ml.z.hi), f3(p.ml.I2), f3(p.ml.tau2)];
+  const cells = [`Trial ${p.omit}`, expit(p.ml.est), expit(p.ml.z.lo), expit(p.ml.z.hi), pct(p.ml.I2), f3(p.ml.tau2)];
   const onScreen = row("sensitivityPanel", cells[0]);
   chk(`leave-one-out without ${cells[0]} on screen`, onScreen?.startsWith(cells.join(" ") + " "), onScreen);
   // the reports mark with " *" a row that changes the significance
@@ -257,8 +343,8 @@ fill("OR", bcg(i => `c${i % 5}`));
 addModerator("ablat", ablat);
 choose("tauMethod", "GLMM");                  // the RVE settings follow the method when it is chosen, and the table when it is edited
 await run();
-chk("BCG: the pooled result is the GLMM", shown().includes(`${or(-0.753811)} SE = 0.180`) && shown().includes("τ²=0.312"), shown().slice(0, 300));
-chk("estimator comparison: ML row", row("sensitivityPanel", "Maximum Likelihood (ML)") === "Maximum Likelihood (ML) 0.476 0.336 0.675 0.302 91.228", row("sensitivityPanel", "Maximum Likelihood (ML)"));
+chk("BCG: the pooled result is the GLMM", shown().includes(`${or(-0.753811)} 95% CI`) && shown().includes("SE = 0.180") && shown().includes("τ² = 0.312"), shown().slice(0, 300));
+chk("estimator comparison: ML row", row("sensitivityPanel", "Maximum Likelihood (ML)") === "Maximum Likelihood (ML) 0.476 0.336 0.675 0.302 91.2%", row("sensitivityPanel", "Maximum Likelihood (ML)"));
 chk("influence diagnostics with ML", row("influenceDiagTable", "Trial 1")?.startsWith("Trial 1 -0.734 "), row("influenceDiagTable", "Trial 1"));
 chk("clusters: said on screen, no RVE settings", shown().includes("The pooled result does not use the clusters: a GLMM has no cluster-robust SE.") && $("rveSettings").style.display === "none", $("rveSettings").style.display);
 
@@ -282,5 +368,19 @@ await run();
 chk("  and the RVE settings are back", $("rveSettings").style.display !== "none" && $("rveSection").style.display !== "none", [$("rveSettings").style.display, $("rveSection").style.display]);
 const left = ["results", "studyTable", "subgroupTable", "sensitivityPanel", "influenceDiagTable", "pubBiasStats", "selectionModelPanel"].filter(id => $(id).style.display !== "none" && screenText(id).includes("GLMM"));
 chk("with REML the notes are gone", [...notes, "pUniformNote"].every(id => $(id).hidden && !$(id).textContent) && !left.length, [notes.filter(id => !$(id).hidden), left]);
+
+console.log("--- Permutation test: the observed order counts once ---");
+// No other order comes near: permutest(rma(yi, vi, mods = ~ x + z), iter = 99, exact = FALSE) gives 1/99 for the model and for x with every seed; for z it depends on the seed
+fill("GENERIC", [0.11, 0.19, 0.42, 0.5, 0.88, 1.12, 1.6, 2.31].map((y, i) => [`T${i + 1}`, y, [0.02, 0.03, 0.015, 0.04, 0.02, 0.05, 0.03, 0.02][i], "", ""]));
+addModerator("x", [1, 2, 4, 5, 9, 11, 16, 23]); addModerator("z", [3, 1, 4, 1, 5, 9, 2, 6]);
+choose("tauMethod", "REML"); choose("ciMethod", "normal"); choose("permIter", "99");
+await run();
+$("permRunBtn").click();
+await until("permutation test", () => $("permResults").textContent);
+const permTexts = { "on screen": screenText("permResults"), "in the HTML report": htmlText(await report()).split(/Permutation Test Results/).at(-1), "in the Word report": (await wordText()).split(/Permutation Test Results/).at(-1) };
+for (const [where, text] of Object.entries(permTexts)) {
+  const p = [...text.slice(0, 700).matchAll(/(?<!\d)0?\.010(?!\d)/g)].length;
+  chk(`p = 1/99 for the model and for x ${where}`, p === 2, text.slice(0, 700));
+}
 
 finish("tests of numbers on screen and in reports");

@@ -14,24 +14,28 @@
 //                     rveRho                                    (RVE within-cluster correlation),
 //                     rveMode                                   ("corr" | "hier" — RVE weighting mode),
 //                     threeLevelMethod                          ("REML" | "ML" — three-level estimation),
-//                     fsnTrivial                                (Orwin trivial threshold, default 0.1),
-//                     fsnDirection                              ("auto" | "positive" | "negative")
+//                     fsnTrivial                                (Orwin trivial threshold, default 0.1)
+//                     Typed settings (bayesMu0, bayesSigmaMu, bayesSigmaTau, fsnTrivial, selCuts, selWeights, mv.rho)
+//                     are saved as the text in the field, also if it cannot be used. Numbers are accepted.
 //   moderators    — array of { name, type } objects
 //   interactions  — array of { name, termA, termB } interaction term specs
-//   studies       — array of { study, inputs: {col: value}, group, cluster, moderators: {name: value} }
+//   studies       — array of { study, inputs: {col: value}, group, cluster, moderators: {name: value},
+//                     kept?: {col: value} }   (typed for another effect type, in columns that this one lacks)
 //   mv            — multivariate mode state (up to 1.3.1 only present when MV data exists):
 //                     struct, method, ciMethod ("normal"|"t"), slopes, rho,
 //                     moderators: string[], active: boolean,
 //                     rows: { study_id, outcome_id, yi, vi, mods: {name: value} }[] (up to 1.3.1 without mods: {…yi, vi, name: value})
 
-export const SESSION_VERSION = 1;
+import { effectProfiles } from "../core/profiles.js";
+
+const SESSION_VERSION = 1;
 
 // Build a versioned session object from explicit plain-JS arguments.
 // settings        — { effectType, tauMethod, ciMethod, ciLevel, cumulativeOrder, useTrimFill,
 //                     tfEstimator, useTFAdjusted, bayesMu0, bayesSigmaMu, bayesSigmaTau,
 //                     selMode, selPreset, selWeightFn, selSides, selCuts, selWeights, selDirection,
 //                     mccMethod, rveRho, rveMode,
-//                     threeLevelMethod, fsnTrivial, fsnDirection }
+//                     threeLevelMethod, fsnTrivial }
 // savedModerators — array of { name, type }
 // studies         — array of { study, inputs, group, moderators }
 // rob             — { domains: string[], data: { [label]: { [domain]: string } } }
@@ -47,6 +51,28 @@ export function serializeSession(session) {
   return "\uFEFF" + JSON.stringify(session, null, 2);
 }
 
+// The form that each part of a session must have, if the file has it. Loading would stop halfway on another one,
+// after the old data are gone, or drop data without saying so. What the values may be is checked where they are used.
+const isRecord = v => typeof v === "object" && v !== null && !Array.isArray(v);
+const isScalar = v => v === null || ["string", "number", "boolean"].includes(typeof v);
+const isName = v => typeof v === "string" && v !== "";
+const absentOr = (v, ok) => v === undefined || ok(v);
+const isList = (v, ok) => Array.isArray(v) && v.every(ok);
+const isValues = v => isRecord(v) && Object.values(v).every(isScalar);       // of a row: column → value
+const isModerators = v => isList(v, m => isRecord(m) && isName(m.name));
+
+const PARTS = {
+  settings: isRecord,
+  studies: v => isList(v, row => isRecord(row) && [row.study, row.group, row.cluster].every(x => absentOr(x, isScalar))
+    && absentOr(row.inputs, isValues) && absentOr(row.moderators, isValues) && absentOr(row.kept, isValues)),
+  moderators: isModerators,
+  scaleModerators: isModerators,
+  interactions: v => isList(v, ix => isRecord(ix) && isName(ix.termA) && isName(ix.termB)),
+  rob: v => isRecord(v) && absentOr(v.domains, d => isList(d, isName)) && absentOr(v.data, d => isRecord(d) && Object.values(d).every(isValues)),
+  mv: v => isRecord(v) && absentOr(v.moderators, names => isList(names, isName))
+    && absentOr(v.rows, rows => isList(rows, row => isRecord(row) && Object.entries(row).every(([key, x]) => key === "mods" ? isValues(x) : isScalar(x)))),
+};
+
 // Parse and validate a session file's text content.
 // Returns { ok: true, session } on success, or { ok: false, error } on failure.
 // Strips a leading BOM if present before parsing.
@@ -58,10 +84,20 @@ export function parseSession(text) {
     return { ok: false, error: "Session file is not valid JSON." };
   }
 
-  if (typeof raw.version !== "number")
+  if (typeof raw?.version !== "number")
     return { ok: false, error: "Session file is missing a version field." };
   if (raw.version > SESSION_VERSION)
     return { ok: false, error: `Unsupported session version (${raw.version}).` };
+
+  const unreadable = Object.keys(PARTS).filter(key => raw[key] !== undefined && !PARTS[key](raw[key]));
+  if (unreadable.length) return { ok: false, error: `Session file cannot be read: ${unreadable.join(", ")} ${unreadable.length === 1 ? "has" : "have"} the wrong form.` };
+  // Loading a file without either would only empty the page
+  if (raw.settings === undefined && raw.studies === undefined && raw.mv === undefined)
+    return { ok: false, error: "Session file cannot be read: it has no studies and no settings. Is it a file that Save Session wrote?" };
+  // Without its effect type the columns of the studies cannot be read, so no default takes its place
+  const type = raw.settings?.effectType;
+  if (type !== undefined && !(typeof type === "string" && Object.hasOwn(effectProfiles, type)))
+    return { ok: false, error: `Session file cannot be read: it has an unknown effect type (${JSON.stringify(type)}).` };
 
   return { ok: true, session: raw };
 }

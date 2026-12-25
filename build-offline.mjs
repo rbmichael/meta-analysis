@@ -5,13 +5,16 @@
 // generated artifacts. Nothing here is hand-maintained, so syncing offline with
 // main never needs a merge (and never hits a merge conflict in index.html).
 //
-// Outputs, written into the repo root:
+// Outputs, written into the repo root (or into the folder given with --out):
 //   bundle.js     IIFE bundle of js/ui/ui.js (no module loader needed)
 //   lib/*.min.js  third-party libs, downloaded from the CDN URLs in index.html
 //   index.html    patched in place — see the four transforms below
 //
 // Usage:
 //   node build-offline.mjs            build (overwrites the three artifacts)
+//   node build-offline.mjs --out DIR  build into DIR, with a copy of css/: the
+//                                     whole offline app. The repo is only read.
+//                                     scripts/browser_checks.mjs uses this.
 //   node build-offline.mjs --check    verify only; writes nothing, exits 1 if
 //                                     index.html no longer matches the patterns
 //                                     or bundle.js cannot be built, for example
@@ -40,15 +43,22 @@
 // =============================================================================
 
 import { build } from 'esbuild';
-import { readFileSync, writeFileSync, mkdirSync } from 'fs';
-import { dirname, join } from 'path';
+import { readFileSync, writeFileSync, mkdirSync, cpSync } from 'fs';
+import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const CHECK_ONLY = process.argv.includes('--check');
 
+const outArg = process.argv.indexOf('--out');
+if (outArg >= 0 && !process.argv[outArg + 1]) {
+  console.error('build-offline: --out needs a folder');
+  process.exit(1);
+}
+const OUT = outArg >= 0 ? resolve(process.argv[outArg + 1]) : ROOT;
+
 const INDEX = join(ROOT, 'index.html');
-const LIB_DIR = join(ROOT, 'lib');
+const LIB_DIR = join(OUT, 'lib');
 
 // ── index.html transforms ────────────────────────────────────────────────────
 // Each transform reports how many times it fired. A count of 0 where one is
@@ -123,13 +133,22 @@ if (problems.length) {
   process.exit(1);
 }
 
+if (OUT !== ROOT && !CHECK_ONLY) {
+  if (alreadyPatched) {       // lib/ would be missing: there are no URLs left to download it from
+    console.error('build-offline: --out needs the index.html of main, not an already patched one');
+    process.exit(1);
+  }
+  mkdirSync(OUT, { recursive: true });
+  cpSync(join(ROOT, 'css'), join(OUT, 'css'), { recursive: true });
+}
+
 if (alreadyPatched) {
   console.log('index.html already patched — leaving it alone');
 } else if (CHECK_ONLY) {
   console.log(`--check: index.html patches all matched ` +
     `(fonts ${counts.fonts}, cdn ${counts.cdn}, modulepreload ${counts.preloads}, entry ${counts.entry})`);
 } else {
-  writeFileSync(INDEX, html);
+  writeFileSync(join(OUT, 'index.html'), html);
   console.log(`index.html patched ` +
     `(removed ${counts.fonts} font links, ${counts.preloads} modulepreloads; ` +
     `localised ${counts.cdn} CDN scripts; swapped module entry for bundle.js)`);
@@ -140,7 +159,7 @@ const makeBundle = write => build({
   entryPoints: [join(ROOT, 'js/ui/ui.js')],
   bundle: true,
   write,
-  outfile: join(ROOT, 'bundle.js'),
+  outfile: join(OUT, 'bundle.js'),
   format: 'iife',
   globalName: 'App',
   plugins: [{

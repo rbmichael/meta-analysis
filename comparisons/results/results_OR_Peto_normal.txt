@@ -5,7 +5,7 @@ Effect Type:   OR (Odds Ratio)
 Estimator:     Peto (Peto)
 CI Method:     normal (Normal (z-distribution))
 Studies (k):   12
-Generated:     2026-05-14 21:23:17
+Generated:     2026-12-26 01:03:50
 
   Scale note: all statistics below are on the LOG scale (analysis scale).
   exp(yi) = odds ratio (OR); app displays back-transformed values
@@ -22,13 +22,12 @@ p-value:       0.0002
 
 --- HETEROGENEITY ---
 Q:             12.3677  (df = 11, p = 0.3366)
-I2 (Q-based):  11.1%
-H2 (clamped):  1.1243
+I2:            11.1%
+H2:            1.1243
 
   Notes on heterogeneity:
-  - I2 point estimate uses Q-based formula (Q-df)/Q, matching the app.
-  - No tau2/CI: MH and Peto are fixed-effect methods.
-  - H2 clamped to >= 1. Raw Q/df = 1.1243.
+  - No tau2 or CI: MH and Peto are fixed-effect methods, and I2 = (Q-df)/Q, at least 0.
+  - H2 is at least 1, as in the app. Q/df = 1.1243.
 
 --- PER-STUDY ESTIMATES ---
 Label            yi        SE   CI Lower   CI Upper    Peto Wt %

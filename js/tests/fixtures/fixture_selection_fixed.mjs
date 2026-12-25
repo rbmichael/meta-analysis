@@ -34,7 +34,7 @@ export default {
     selDirection: 'auto',
     selCuts: [0.025, 0.10, 0.25, 0.50, 1.0],
     bayesMu0: 0, bayesSigmaMu: 1, bayesSigmaTau: 0.5,
-    fsnTrivial: 0.1, fsnDirection: 'auto',
+    fsnTrivial: 0.1,
   },
 
   reportSettings: { ciLevel: '95' },

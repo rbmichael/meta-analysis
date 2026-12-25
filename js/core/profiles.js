@@ -14,6 +14,12 @@
 //                     Controls the "SE (transformed)" column label in the table.
 //   isLog             true when the back-transform is Math.exp.
 //                     Causes plots to append a "(log scale)" axis annotation.
+//   noReference       true for an effect of one group (a proportion, a rate, a mean, alpha), which has no value of "no effect":
+//                     plots draw no reference line for it, and their axes fit the studies.
+//   axisRange         [lowest, highest] value that the measure can have, on the analysis scale, if it has such limits. For the axes of plots only:
+//                     an interval that goes beyond is cut off there, with an arrow (cutDomain() in plotHelpers.js).
+//   endsAtRange       true if a confidence limit beyond axisRange is shown as the end of the range, so 0 or 1, in numbers and plots. transform() gives
+//                     it, as metafor's transf.iarcsin(), transf.iabt() and transf.iahw(). Set it for every type whose transform() does this (tests.js checks it).
 //   analysisScaleLabel  String label for the analysis scale (e.g. "Fisher z scale",
 //                     "logit scale"). When present, the results panel appends a
 //                     secondary "<label>: raw_value | SE | CI" line alongside the
@@ -45,8 +51,9 @@
 // Dependencies: utils.js, constants.js
 // =============================================================================
 
-import { hedgesG, parseCounts, gorFromCounts, tetrachoricFromCounts, continuityCorrect, hyperg2F1_ucor, normalQuantile, hedgesJ, clamp01 } from "./utils.js";
+import { hedgesG, parseCounts, gorFromCounts, tetrachoricFromCounts, continuityCorrect, hyperg2F1_ucor, normalQuantile, hedgesJ, clamp01, fromArcsine } from "./utils.js";
 import { MIN_VAR, Z_95 } from "./constants.js";
+import { fmtEst } from "./format.js";
 
 function clampVi(x) { return x < MIN_VAR ? MIN_VAR : x; }
 
@@ -81,13 +88,13 @@ function validateTwoGroup(s, minN) {
 function softWarnTwoGroup(s, label) {
   const w = [];
   if (isFinite(s.n1) && s.n1 < 10)
-    w.push(`⚠️ ${label}: small sample size (n1 < 10)`);
+    w.push(`${label}: small sample size (n1 < 10)`);
   if (isFinite(s.n2) && s.n2 < 10)
-    w.push(`⚠️ ${label}: small sample size (n2 < 10)`);
+    w.push(`${label}: small sample size (n2 < 10)`);
   if (isFinite(s.n1) && isFinite(s.n2) && Math.max(s.n1, s.n2) / Math.min(s.n1, s.n2) > 3)
-    w.push(`⚠️ ${label}: highly imbalanced group sizes`);
+    w.push(`${label}: highly imbalanced group sizes`);
   if (isFinite(s.sd1) && isFinite(s.sd2) && Math.max(s.sd1, s.sd2) / Math.min(s.sd1, s.sd2) > 3)
-    w.push(`⚠️ ${label}: large SD imbalance`);
+    w.push(`${label}: large SD imbalance`);
   return w;
 }
 
@@ -118,11 +125,11 @@ function validateCells(s) {
 // Adds marginal-sum checks for 2×2 correlation tables (PHI, RTET).
 function validateBinaryMarginals(errors, s) {
   const { a, b, c, d } = s;
-  if (a + b === 0) errors.a = errors.b = "row-1 marginal (a+b) must be > 0";
-  if (c + d === 0) errors.c = errors.d = "row-2 marginal (c+d) must be > 0";
-  if (a + c === 0) errors.a = errors.c = "col-1 marginal (a+c) must be > 0";
-  if (b + d === 0) errors.b = errors.d = "col-2 marginal (b+d) must be > 0";
-  if (a + b + c + d < 2) errors.a = "N must be ≥ 2";
+  if (a + b === 0) errors.a = errors.b = "a + b must be above 0";
+  if (c + d === 0) errors.c = errors.d = "c + d must be above 0";
+  if (a + c === 0) errors.a = errors.c = "a + c must be above 0";
+  if (b + d === 0) errors.b = errors.d = "b + d must be above 0";
+  if (a + b + c + d < 2) errors.a = "a + b + c + d must be ≥ 2";
 }
 
 // validateProportion(s) → { valid, errors }
@@ -141,13 +148,13 @@ function validateProportion(s) {
 function softWarnProportion(s, label, zeroOne = false) {
   const w = [];
   if (isFinite(s.n) && s.n < 20)
-    w.push(`⚠️ ${label}: small sample size (n < 20) — proportion estimate unreliable`);
+    w.push(`${label}: small sample size (n < 20) — proportion estimate unreliable`);
   if (isFinite(s.x) && isFinite(s.n) && s.n > 0) {
     const p = s.x / s.n;
     if (zeroOne && (p === 0 || p === 1))
-      w.push(`⚠️ ${label}: proportion is 0 or 1 (continuity correction applied)`);
+      w.push(`${label}: proportion is 0 or 1 (continuity correction applied)`);
     else if (p < 0.05 || p > 0.95)
-      w.push(`⚠️ ${label}: extreme proportion (< 5% or > 95%) — consider log or logit transform`);
+      w.push(`${label}: extreme proportion (< 5% or > 95%) — consider log or logit transform`);
   }
   return w;
 }
@@ -157,10 +164,10 @@ function softWarnProportion(s, label, zeroOne = false) {
 function softWarnBinaryCounts(s, label) {
   const w = [];
   if ([s.a, s.b, s.c, s.d].some(v => v === 0))
-    w.push(`⚠️ ${label}: zero cell detected (continuity correction applied to the estimate of this study)`);
+    w.push(`${label}: zero cell detected (continuity correction applied to the estimate of this study)`);
   const total = s.a + s.b + s.c + s.d;
   if (isFinite(total) && total > 0 && Math.min(s.a, s.b, s.c, s.d) / total < 0.05)
-    w.push(`⚠️ ${label}: rare events (unstable estimate)`);
+    w.push(`${label}: rare events (unstable estimate)`);
   return w;
 }
 
@@ -259,7 +266,7 @@ const _profileSpecs = {
       const w = softWarnTwoGroup(s, label);
       if (isFinite(s.sd1) && isFinite(s.sd2) && s.sd1 > 0 && s.sd2 > 0 &&
           Math.max(s.sd1, s.sd2) / Math.min(s.sd1, s.sd2) < 1.1)
-        w.push(`⚠️ ${label}: sd1 ≈ sd2 — standard SMD (pooled SD) is equally valid and more widely reported`);
+        w.push(`${label}: sd1 ≈ sd2 — standard SMD (pooled SD) is equally valid and more widely reported`);
       return w;
     },
 
@@ -304,7 +311,7 @@ const _profileSpecs = {
     group:  "Continuous (paired)",
     inputs: ["m_pre", "sd_pre", "m_post", "sd_post", "n", "r"],
     compute(s) {
-      const { m_pre, m_post, sd_pre, sd_post, n, r } = s;
+      const { m_pre, m_post, sd_pre, n, r } = s;
       const corr = isFinite(r) ? r : 0.5;
       const d    = (m_post - m_pre) / sd_pre;   // SMCR: pre-test SD standardiser
       const df   = n - 1;
@@ -352,11 +359,16 @@ const _profileSpecs = {
     },
     transform: (x) => x,
 
-    validate: validatePaired,
+    validate(s) {
+      const result = validatePaired(s);
+      if (result.valid && s.r === 1 && s.sd_pre === s.sd_post)
+        return { valid: false, errors: { r: "r = 1 with sd_pre equal to sd_post means that every subject changed by the same amount, so there is no SD to standardize with" } };
+      return result;
+    },
 
     softWarnings(s, label) {
       if (!isFinite(s.r))
-        return [`⚠️ ${label}: r not provided — defaulting to 0.5. Supply the pre-post correlation for accurate variance.`];
+        return [`${label}: r not provided — defaulting to 0.5. Supply the pre-post correlation for accurate variance.`];
       return [];
     },
 
@@ -411,21 +423,21 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (isFinite(s.m1) && s.m1 <= 0)
-        w.push(`⚠️ ${label}: m1 ≤ 0 — ROM requires strictly positive means (study excluded)`);
+        w.push(`${label}: m1 ≤ 0 — ROM requires strictly positive means (study excluded)`);
       if (isFinite(s.m2) && s.m2 <= 0)
-        w.push(`⚠️ ${label}: m2 ≤ 0 — ROM requires strictly positive means (study excluded)`);
+        w.push(`${label}: m2 ≤ 0 — ROM requires strictly positive means (study excluded)`);
       if (isFinite(s.sd1) && s.sd1 <= 0)
-        w.push(`⚠️ ${label}: sd1 ≤ 0 — standard deviation must be positive (study excluded)`);
+        w.push(`${label}: sd1 ≤ 0 — standard deviation must be positive (study excluded)`);
       if (isFinite(s.sd2) && s.sd2 <= 0)
-        w.push(`⚠️ ${label}: sd2 ≤ 0 — standard deviation must be positive (study excluded)`);
+        w.push(`${label}: sd2 ≤ 0 — standard deviation must be positive (study excluded)`);
       if (isFinite(s.n1) && s.n1 < 10)
-        w.push(`⚠️ ${label}: small sample size (n1 < 10) — delta-method variance may be unreliable`);
+        w.push(`${label}: small sample size (n1 < 10) — delta-method variance may be unreliable`);
       if (isFinite(s.n2) && s.n2 < 10)
-        w.push(`⚠️ ${label}: small sample size (n2 < 10) — delta-method variance may be unreliable`);
+        w.push(`${label}: small sample size (n2 < 10) — delta-method variance may be unreliable`);
       if (isFinite(s.sd1) && isFinite(s.m1) && s.m1 > 0 && s.sd1 / s.m1 > 1)
-        w.push(`⚠️ ${label}: CV₁ > 1 (sd1/m1 > 1) — high variability; delta-method approximation may be poor`);
+        w.push(`${label}: CV₁ > 1 (sd1/m1 > 1) — high variability; delta-method approximation may be poor`);
       if (isFinite(s.sd2) && isFinite(s.m2) && s.m2 > 0 && s.sd2 / s.m2 > 1)
-        w.push(`⚠️ ${label}: CV₂ > 1 (sd2/m2 > 1) — high variability; delta-method approximation may be poor`);
+        w.push(`${label}: CV₂ > 1 (sd2/m2 > 1) — high variability; delta-method approximation may be poor`);
       return w;
     },
 
@@ -481,21 +493,21 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (isFinite(s.m1) && s.m1 <= 0)
-        w.push(`⚠️ ${label}: m1 ≤ 0 — CVR requires strictly positive means (study excluded)`);
+        w.push(`${label}: m1 ≤ 0 — CVR requires strictly positive means (study excluded)`);
       if (isFinite(s.m2) && s.m2 <= 0)
-        w.push(`⚠️ ${label}: m2 ≤ 0 — CVR requires strictly positive means (study excluded)`);
+        w.push(`${label}: m2 ≤ 0 — CVR requires strictly positive means (study excluded)`);
       if (isFinite(s.sd1) && s.sd1 <= 0)
-        w.push(`⚠️ ${label}: sd1 ≤ 0 — standard deviation must be positive (study excluded)`);
+        w.push(`${label}: sd1 ≤ 0 — standard deviation must be positive (study excluded)`);
       if (isFinite(s.sd2) && s.sd2 <= 0)
-        w.push(`⚠️ ${label}: sd2 ≤ 0 — standard deviation must be positive (study excluded)`);
+        w.push(`${label}: sd2 ≤ 0 — standard deviation must be positive (study excluded)`);
       if (isFinite(s.n1) && s.n1 < 10)
-        w.push(`⚠️ ${label}: small sample size (n1 < 10) — CVR variance estimate unreliable`);
+        w.push(`${label}: small sample size (n1 < 10) — CVR variance estimate unreliable`);
       if (isFinite(s.n2) && s.n2 < 10)
-        w.push(`⚠️ ${label}: small sample size (n2 < 10) — CVR variance estimate unreliable`);
+        w.push(`${label}: small sample size (n2 < 10) — CVR variance estimate unreliable`);
       if (isFinite(s.sd1) && isFinite(s.m1) && s.m1 > 0 && s.sd1 / s.m1 > 1)
-        w.push(`⚠️ ${label}: CV₁ > 1 (sd1/m1 > 1) — large coefficient of variation; variance approximation may be poor`);
+        w.push(`${label}: CV₁ > 1 (sd1/m1 > 1) — large coefficient of variation; variance approximation may be poor`);
       if (isFinite(s.sd2) && isFinite(s.m2) && s.m2 > 0 && s.sd2 / s.m2 > 1)
-        w.push(`⚠️ ${label}: CV₂ > 1 (sd2/m2 > 1) — large coefficient of variation; variance approximation may be poor`);
+        w.push(`${label}: CV₂ > 1 (sd2/m2 > 1) — large coefficient of variation; variance approximation may be poor`);
       return w;
     },
 
@@ -544,16 +556,16 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (isFinite(s.sd1) && s.sd1 <= 0)
-        w.push(`⚠️ ${label}: sd1 ≤ 0 — standard deviation must be positive (study excluded)`);
+        w.push(`${label}: sd1 ≤ 0 — standard deviation must be positive (study excluded)`);
       if (isFinite(s.sd2) && s.sd2 <= 0)
-        w.push(`⚠️ ${label}: sd2 ≤ 0 — standard deviation must be positive (study excluded)`);
+        w.push(`${label}: sd2 ≤ 0 — standard deviation must be positive (study excluded)`);
       if (isFinite(s.n1) && s.n1 < 10)
-        w.push(`⚠️ ${label}: small sample size (n1 < 10) — VR variance estimate unreliable`);
+        w.push(`${label}: small sample size (n1 < 10) — VR variance estimate unreliable`);
       if (isFinite(s.n2) && s.n2 < 10)
-        w.push(`⚠️ ${label}: small sample size (n2 < 10) — VR variance estimate unreliable`);
+        w.push(`${label}: small sample size (n2 < 10) — VR variance estimate unreliable`);
       if (isFinite(s.sd1) && isFinite(s.sd2) && s.sd1 > 0 && s.sd2 > 0 &&
           Math.max(s.sd1, s.sd2) / Math.min(s.sd1, s.sd2) > 4)
-        w.push(`⚠️ ${label}: extreme SD ratio (> 4) — check units are consistent across studies`);
+        w.push(`${label}: extreme SD ratio (> 4) — check units are consistent across studies`);
       return w;
     },
 
@@ -591,7 +603,7 @@ const _profileSpecs = {
     validate(s) {
       const errors = validateCells(s);
       if (!Object.keys(errors).length && s.a === 0 && s.b === 0 && s.c === 0 && s.d === 0)
-        errors.a = "All cells are zero — no data";
+        errors.a = "a, b, c and d are all 0";
       return { valid: Object.keys(errors).length === 0, errors };
     },
 
@@ -625,7 +637,7 @@ const _profileSpecs = {
     validate(s) {
       const errors = validateCells(s);
       if (!Object.keys(errors).length && s.a === 0 && s.b === 0 && s.c === 0 && s.d === 0)
-        errors.a = "All cells are zero — no data";
+        errors.a = "a, b, c and d are all 0";
       return { valid: Object.keys(errors).length === 0, errors };
     },
 
@@ -644,6 +656,7 @@ const _profileSpecs = {
   "RD": {
     label:  "Risk Difference (RD)",
     group:  "Binary outcomes",
+    axisRange: [-1, 1],
     inputs: ["a", "b", "c", "d"],
     compute(s) {
       const { a, b, c, d } = continuityCorrect(s);   // as metafor; otherwise vi can be 0
@@ -658,8 +671,8 @@ const _profileSpecs = {
     validate(s) {
       const errors = validateCells(s);
       if (!Object.keys(errors).length) {
-        if (s.a + s.b === 0) errors.a = errors.b = "row-1 total (a+b) must be > 0";
-        if (s.c + s.d === 0) errors.c = errors.d = "row-2 total (c+d) must be > 0";
+        if (s.a + s.b === 0) errors.a = errors.b = "a + b must be above 0";
+        if (s.c + s.d === 0) errors.c = errors.d = "c + d must be above 0";
       }
       return { valid: Object.keys(errors).length === 0, errors };
     },
@@ -690,6 +703,7 @@ const _profileSpecs = {
   "AS": {
     label:  "Arcsine-transformed Risk Difference (AS)",
     group:  "Binary outcomes",
+    axisRange: [-Math.PI / 2, Math.PI / 2],
     inputs: ["a", "b", "c", "d"],
     compute(s) {
       const { a, b, c, d } = s;
@@ -704,8 +718,8 @@ const _profileSpecs = {
     validate(s) {
       const errors = validateCells(s);
       if (!Object.keys(errors).length) {
-        if (s.a + s.b === 0) errors.a = errors.b = "row-1 total (a+b) must be > 0";
-        if (s.c + s.d === 0) errors.c = errors.d = "row-2 total (c+d) must be > 0";
+        if (s.a + s.b === 0) errors.a = errors.b = "a + b must be above 0";
+        if (s.c + s.d === 0) errors.c = errors.d = "c + d must be above 0";
       }
       return { valid: Object.keys(errors).length === 0, errors };
     },
@@ -733,6 +747,7 @@ const _profileSpecs = {
   "YUQ": {
     label:  "Yule's Q (YUQ)",
     group:  "Binary outcomes",
+    axisRange: [-1, 1],
     inputs: ["a", "b", "c", "d"],
     compute(s) {
       const { a, b, c, d } = continuityCorrect(s);
@@ -752,8 +767,8 @@ const _profileSpecs = {
       const errors = validateCells(s);
       if (!Object.keys(errors).length) {
         const { a, b, c, d } = s;
-        if (a + b === 0) errors.a = errors.b = "row-1 total (a+b) must be > 0";
-        if (c + d === 0) errors.c = errors.d = "row-2 total (c+d) must be > 0";
+        if (a + b === 0) errors.a = errors.b = "a + b must be above 0";
+        if (c + d === 0) errors.c = errors.d = "c + d must be above 0";
       }
       return { valid: Object.keys(errors).length === 0, errors };
     },
@@ -762,7 +777,7 @@ const _profileSpecs = {
       const w = [];
       const { a, b, c, d } = s;
       if ([a, b, c, d].some(v => v === 0))
-        w.push(`⚠️ ${label}: zero cell detected (continuity correction applied to the estimate of this study)`);
+        w.push(`${label}: zero cell detected (continuity correction applied to the estimate of this study)`);
       return w;
     },
 
@@ -787,6 +802,7 @@ const _profileSpecs = {
   "YUY": {
     label:  "Yule's Y (YUY)",
     group:  "Binary outcomes",
+    axisRange: [-1, 1],
     inputs: ["a", "b", "c", "d"],
     compute(s) {
       const { a, b, c, d } = continuityCorrect(s);
@@ -806,8 +822,8 @@ const _profileSpecs = {
       const errors = validateCells(s);
       if (!Object.keys(errors).length) {
         const { a, b, c, d } = s;
-        if (a + b === 0) errors.a = errors.b = "row-1 total (a+b) must be > 0";
-        if (c + d === 0) errors.c = errors.d = "row-2 total (c+d) must be > 0";
+        if (a + b === 0) errors.a = errors.b = "a + b must be above 0";
+        if (c + d === 0) errors.c = errors.d = "c + d must be above 0";
       }
       return { valid: Object.keys(errors).length === 0, errors };
     },
@@ -816,7 +832,7 @@ const _profileSpecs = {
       const w = [];
       const { a, b, c, d } = s;
       if ([a, b, c, d].some(v => v === 0))
-        w.push(`⚠️ ${label}: zero cell detected (continuity correction applied to the estimate of this study)`);
+        w.push(`${label}: zero cell detected (continuity correction applied to the estimate of this study)`);
       return w;
     },
 
@@ -838,6 +854,7 @@ const _profileSpecs = {
   "COR": {
     label:  "Correlation (raw r; COR)",
     group:  "Correlations",
+    axisRange: [-1, 1],
     inputs: ["r", "n"],
     compute(s) {
       const { r, n } = s;
@@ -856,9 +873,9 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (isFinite(s.n) && s.n < 10)
-        w.push(`⚠️ ${label}: small sample size (n < 10) — correlation estimate unreliable`);
+        w.push(`${label}: small sample size (n < 10) — correlation estimate unreliable`);
       if (isFinite(s.r) && Math.abs(s.r) > 0.9)
-        w.push(`⚠️ ${label}: |r| > 0.90 — variance estimate near boundary, interpret cautiously`);
+        w.push(`${label}: |r| > 0.90 — variance estimate near boundary, interpret cautiously`);
       return w;
     },
 
@@ -884,6 +901,7 @@ const _profileSpecs = {
   "UCOR": {
     label:  "Bias-corrected Correlation (UCOR)",
     group:  "Correlations",
+    axisRange: [-1, 1],
     inputs: ["r", "n"],
     compute(s) {
       const { r, n } = s;
@@ -903,9 +921,9 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (isFinite(s.n) && s.n < 10)
-        w.push(`⚠️ ${label}: small sample size (n < 10) — correlation estimate unreliable`);
+        w.push(`${label}: small sample size (n < 10) — correlation estimate unreliable`);
       if (isFinite(s.r) && Math.abs(s.r) > 0.9)
-        w.push(`⚠️ ${label}: |r| > 0.90 — variance estimate near boundary, interpret cautiously`);
+        w.push(`${label}: |r| > 0.90 — variance estimate near boundary, interpret cautiously`);
       return w;
     },
 
@@ -943,9 +961,9 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (isFinite(s.n) && s.n < 10)
-        w.push(`⚠️ ${label}: small sample size (n < 10) — correlation estimate unreliable`);
+        w.push(`${label}: small sample size (n < 10) — correlation estimate unreliable`);
       if (isFinite(s.r) && Math.abs(s.r) > 0.9)
-        w.push(`⚠️ ${label}: |r| > 0.90 — variance estimate near boundary, interpret cautiously`);
+        w.push(`${label}: |r| > 0.90 — variance estimate near boundary, interpret cautiously`);
       return w;
     },
 
@@ -968,6 +986,7 @@ const _profileSpecs = {
   "PCOR": {
     label:  "Partial Correlation (raw r; PCOR)",
     group:  "Correlations",
+    axisRange: [-1, 1],
     inputs: ["r", "n", "p"],
     compute(s) {
       const { r, n } = s;
@@ -991,9 +1010,9 @@ const _profileSpecs = {
       const w = [];
       const p = isFinite(s.p) ? s.p : 0;
       if (isFinite(s.n) && (s.n - p - 1) < 10)
-        w.push(`⚠️ ${label}: small effective df (n − p − 1 = ${s.n - p - 1}) — partial correlation unreliable`);
+        w.push(`${label}: small effective df (n − p − 1 = ${s.n - p - 1}) — partial correlation unreliable`);
       if (isFinite(s.r) && Math.abs(s.r) > 0.9)
-        w.push(`⚠️ ${label}: |r| > 0.90 — variance estimate near boundary, interpret cautiously`);
+        w.push(`${label}: |r| > 0.90 — variance estimate near boundary, interpret cautiously`);
       return w;
     },
 
@@ -1036,9 +1055,9 @@ const _profileSpecs = {
       const w = [];
       const p = isFinite(s.p) ? s.p : 0;
       if (isFinite(s.n) && (s.n - p - 3) < 10)
-        w.push(`⚠️ ${label}: small effective df (n − p − 3 = ${s.n - p - 3}) — Fisher z unreliable`);
+        w.push(`${label}: small effective df (n − p − 3 = ${s.n - p - 3}) — Fisher z unreliable`);
       if (isFinite(s.r) && Math.abs(s.r) > 0.9)
-        w.push(`⚠️ ${label}: |r| > 0.90 — variance estimate near boundary, interpret cautiously`);
+        w.push(`${label}: |r| > 0.90 — variance estimate near boundary, interpret cautiously`);
       return w;
     },
 
@@ -1068,6 +1087,7 @@ const _profileSpecs = {
   "RPB": {
     label:  "Point-Biserial Correlation (r_pb; RPB)",
     group:  "Correlations",
+    axisRange: [-1, 1],
     inputs: ["r", "n"],
     compute(s) {
       const { r, n } = s;
@@ -1087,9 +1107,9 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (isFinite(s.n) && s.n < 10)
-        w.push(`⚠️ ${label}: small sample size (n < 10) — correlation estimate unreliable`);
+        w.push(`${label}: small sample size (n < 10) — correlation estimate unreliable`);
       if (isFinite(s.r) && Math.abs(s.r) > 0.9)
-        w.push(`⚠️ ${label}: |r| > 0.90 — variance estimate near boundary, interpret cautiously`);
+        w.push(`${label}: |r| > 0.90 — variance estimate near boundary, interpret cautiously`);
       return w;
     },
 
@@ -1123,6 +1143,7 @@ const _profileSpecs = {
   "RBIS": {
     label:  "Biserial Correlation (r_bis; RBIS)",
     group:  "Correlations",
+    axisRange: [-1, 1],
     inputs: ["r", "n", "p"],
     compute(s) {
       const { r, n } = s;
@@ -1145,7 +1166,7 @@ const _profileSpecs = {
 
     validate(s) {
       const errors = {};
-      if (!isFinite(s.r) || Math.abs(s.r) >= 1) errors.r = "r_pb must be strictly between -1 and 1";
+      if (!isFinite(s.r) || Math.abs(s.r) >= 1) errors.r = "r must be strictly between -1 and 1";
       if (!isFinite(s.n) || s.n < 3)            errors.n = "n must be ≥ 3";
       if (!isFinite(s.p) || s.p <= 0 || s.p >= 1) errors.p = "p must be strictly between 0 and 1";
       return { valid: Object.keys(errors).length === 0, errors };
@@ -1154,17 +1175,17 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (isFinite(s.n) && s.n < 10)
-        w.push(`⚠️ ${label}: small sample size (n < 10) — biserial correlation unreliable`);
+        w.push(`${label}: small sample size (n < 10) — biserial correlation unreliable`);
       if (isFinite(s.r) && Math.abs(s.r) > 0.9)
-        w.push(`⚠️ ${label}: |r_pb| > 0.90 — biserial estimate near boundary, interpret cautiously`);
+        w.push(`${label}: |r_pb| > 0.90 — biserial estimate near boundary, interpret cautiously`);
       if (isFinite(s.p) && isFinite(s.r)) {
         const z   = normalQuantile(1 - s.p);
         const phi = Math.exp(-0.5 * z * z) / Math.sqrt(2 * Math.PI);
         const r_bis = Math.sqrt(s.p * (1 - s.p)) / phi * s.r;
         if (Math.abs(r_bis) > 1)
-          w.push(`⚠️ ${label}: |r_bis| > 1 — extreme group split; biserial correlation unreliable`);
+          w.push(`${label}: |r_bis| > 1 — extreme group split; biserial correlation unreliable`);
         else if (isFinite(s.p) && (s.p < 0.1 || s.p > 0.9))
-          w.push(`⚠️ ${label}: extreme group proportion (p = ${s.p.toFixed(2)}) — biserial estimate may be unstable`);
+          w.push(`${label}: extreme group proportion (p = ${fmtEst(s.p)}) — biserial estimate may be unstable`);
       }
       return w;
     },
@@ -1191,6 +1212,7 @@ const _profileSpecs = {
   "R2": {
     label:  "R-squared (raw R²; R2)",
     group:  "Correlations",
+    axisRange: [0, 1],
     inputs: ["r2", "n"],
     compute(s) {
       const { r2, n } = s;
@@ -1201,7 +1223,7 @@ const _profileSpecs = {
 
     validate(s) {
       const errors = {};
-      if (!isFinite(s.r2) || s.r2 < 0 || s.r2 >= 1) errors.r2 = "R² must be ≥ 0 and < 1";
+      if (!isFinite(s.r2) || s.r2 < 0 || s.r2 >= 1) errors.r2 = "r2 must be at least 0 and below 1";
       if (!isFinite(s.n)  || s.n < 3)                errors.n  = "n must be ≥ 3";
       return { valid: Object.keys(errors).length === 0, errors };
     },
@@ -1209,9 +1231,9 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (isFinite(s.n) && s.n < 10)
-        w.push(`⚠️ ${label}: small sample size (n < 10) — R² estimate unreliable`);
+        w.push(`${label}: small sample size (n < 10) — R² estimate unreliable`);
       if (isFinite(s.r2) && s.r2 > 0.95)
-        w.push(`⚠️ ${label}: R² > 0.95 — variance estimate near boundary, interpret cautiously`);
+        w.push(`${label}: R² > 0.95 — variance estimate near boundary, interpret cautiously`);
       return w;
     },
 
@@ -1230,7 +1252,7 @@ const _profileSpecs = {
   //   yi = atanh(√R²)   (Fisher's z of the "equivalent correlation" √R²)
   //   vi = 1 / n
   //      (metafor escalc("ZR2") formula; does not include n−3 correction)
-  //   Back-transform: tanh(yi)²  → R²  (display axis in R² units)
+  //   Back-transform: tanh(yi)²  → R²  (display axis in R² units); 0 below yi = 0
   //
   //   More stable than raw R2 for pooling because the Fisher-z transformation
   //   compresses large R² values and stabilises variance. Back-transform
@@ -1239,6 +1261,8 @@ const _profileSpecs = {
   "ZR2": {
     label:  "R-squared (Fisher's z of √R²; ZR2)",
     group:  "Correlations",
+    axisRange: [0, Infinity],
+    endsAtRange: true,
     isTransformedScale: true,
     analysisScaleLabel: "Fisher z scale",
     inputs: ["r2", "n"],
@@ -1248,11 +1272,11 @@ const _profileSpecs = {
       const vi = clampVi(1 / n);
       return { yi, vi };
     },
-    transform: (x) => Math.tanh(x) ** 2,
+    transform: (x) => Math.tanh(Math.max(0, x)) ** 2,
 
     validate(s) {
       const errors = {};
-      if (!isFinite(s.r2) || s.r2 < 0 || s.r2 >= 1) errors.r2 = "R² must be ≥ 0 and < 1";
+      if (!isFinite(s.r2) || s.r2 < 0 || s.r2 >= 1) errors.r2 = "r2 must be at least 0 and below 1";
       if (!isFinite(s.n)  || s.n < 3)                errors.n  = "n must be ≥ 3";
       return { valid: Object.keys(errors).length === 0, errors };
     },
@@ -1260,9 +1284,9 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (isFinite(s.n) && s.n < 10)
-        w.push(`⚠️ ${label}: small sample size (n < 10) — R² estimate unreliable`);
+        w.push(`${label}: small sample size (n < 10) — R² estimate unreliable`);
       if (isFinite(s.r2) && s.r2 > 0.95)
-        w.push(`⚠️ ${label}: R² > 0.95 — back-transform near boundary, interpret cautiously`);
+        w.push(`${label}: R² > 0.95 — back-transform near boundary, interpret cautiously`);
       return w;
     },
 
@@ -1286,6 +1310,7 @@ const _profileSpecs = {
   "PHI": {
     label:  "Phi Coefficient (PHI)",
     group:  "Correlations",
+    axisRange: [-1, 1],
     inputs: ["a", "b", "c", "d"],
     compute(s) {
       const { a, b, c, d } = s;
@@ -1312,15 +1337,15 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if ([s.a, s.b, s.c, s.d].some(v => isFinite(v) && v === 0))
-        w.push(`⚠️ ${label}: zero cell — phi is near a structural boundary`);
+        w.push(`${label}: zero cell — phi is near a structural boundary`);
       const N = s.a + s.b + s.c + s.d;
       if (isFinite(N) && N < 20)
-        w.push(`⚠️ ${label}: small sample (N < 20) — phi estimate unreliable`);
+        w.push(`${label}: small sample (N < 20) — phi estimate unreliable`);
       const phi = isFinite(s.a) && isFinite(s.b) && isFinite(s.c) && isFinite(s.d)
         ? (s.a*s.d - s.b*s.c) / Math.sqrt((s.a+s.b)*(s.c+s.d)*(s.a+s.c)*(s.b+s.d))
         : NaN;
       if (isFinite(phi) && Math.abs(phi) > 0.9)
-        w.push(`⚠️ ${label}: |φ| > 0.90 — variance estimate near boundary, interpret cautiously`);
+        w.push(`${label}: |φ| > 0.90 — variance estimate near boundary, interpret cautiously`);
       return w;
     },
 
@@ -1336,6 +1361,7 @@ const _profileSpecs = {
   "RTET": {
     label:  "Tetrachoric Correlation (RTET)",
     group:  "Correlations",
+    axisRange: [-1, 1],
     inputs: ["a", "b", "c", "d"],
     compute(s) {
       const { rho, var: v } = tetrachoricFromCounts(s.a, s.b, s.c, s.d);
@@ -1347,22 +1373,24 @@ const _profileSpecs = {
     validate(s) {
       const errors = validateCells(s);
       if (!Object.keys(errors).length) validateBinaryMarginals(errors, s);
+      if (!Object.keys(errors).length && !isFinite(tetrachoricFromCounts(s.a, s.b, s.c, s.d).rho))
+        errors.a = errors.b = errors.c = errors.d = "the tetrachoric correlation of this table cannot be calculated: it is too close to −1 or 1, or the counts are too extreme";
       return { valid: Object.keys(errors).length === 0, errors };
     },
 
     softWarnings(s, label) {
       const w = [];
       if ([s.a, s.b, s.c, s.d].some(v => isFinite(v) && v === 0))
-        w.push(`⚠️ ${label}: zero cell — continuity correction (+0.5) applied`);
+        w.push(`${label}: zero cell — continuity correction (+0.5) applied`);
       const N = s.a + s.b + s.c + s.d;
       if (isFinite(N) && N < 20)
-        w.push(`⚠️ ${label}: small sample (N < 20) — tetrachoric estimate unreliable`);
+        w.push(`${label}: small sample (N < 20) — tetrachoric estimate unreliable`);
       if (isFinite(s.a) && isFinite(s.b) && isFinite(s.c) && isFinite(s.d)) {
         const { a, b, c, d } = s;
         const denom = Math.sqrt((a+b)*(c+d)*(a+c)*(b+d));
         const phi = denom > 0 ? (a*d - b*c) / denom : NaN;
         if (isFinite(phi) && Math.abs(phi) > 0.9)
-          w.push(`⚠️ ${label}: |φ| > 0.90 — tetrachoric estimate near boundary, interpret cautiously`);
+          w.push(`${label}: |φ| > 0.90 — tetrachoric estimate near boundary, interpret cautiously`);
       }
       return w;
     },
@@ -1391,6 +1419,9 @@ const _profileSpecs = {
   "PR": {
     label:  "Proportion (raw; PR)",
     group:  "Proportions",
+    axisRange: [0, 1],
+    endsAtRange: true,
+    noReference: true,
     inputs: ["x", "n"],
     compute(s) {
       let { x, n } = s;
@@ -1418,6 +1449,9 @@ const _profileSpecs = {
   "PLN": {
     label:  "Proportion (log; PLN)",
     group:  "Proportions",
+    axisRange: [-Infinity, 0],
+    endsAtRange: true,
+    noReference: true,
     isTransformedScale: true,
     isLog: true,
     inputs: ["x", "n"],
@@ -1447,6 +1481,7 @@ const _profileSpecs = {
   "PLO": {
     label:  "Proportion (logit; PLO)",
     group:  "Proportions",
+    noReference: true,
     isTransformedScale: true,
     analysisScaleLabel: "logit scale",
     inputs: ["x", "n"],
@@ -1476,6 +1511,9 @@ const _profileSpecs = {
   "PAS": {
     label:  "Proportion (arcsine; PAS)",
     group:  "Proportions",
+    axisRange: [0, Math.PI / 2],
+    endsAtRange: true,
+    noReference: true,
     isTransformedScale: true,
     analysisScaleLabel: "arcsine scale",
     inputs: ["x", "n"],
@@ -1486,7 +1524,7 @@ const _profileSpecs = {
       const vi = clampVi(1 / (4 * n));
       return { yi, vi };
     },
-    transform:   (x) => clamp01(Math.sin(x) ** 2),
+    transform: fromArcsine,
 
     validate: validateProportion,
     softWarnings: softWarnProportion,
@@ -1504,6 +1542,9 @@ const _profileSpecs = {
   "PFT": {
     label:  "Proportion (Freeman-Tukey; PFT)",
     group:  "Proportions",
+    axisRange: [0, Math.PI / 2],
+    endsAtRange: true,
+    noReference: true,
     isTransformedScale: true,
     analysisScaleLabel: "double-arcsine scale",
     inputs: ["x", "n"],
@@ -1515,7 +1556,7 @@ const _profileSpecs = {
       const vi = clampVi(1 / (4 * (n + 0.5)));
       return { yi, vi };
     },
-    transform:   (x) => clamp01(Math.sin(x) ** 2),
+    transform: fromArcsine,
 
     validate: validateProportion,
     softWarnings: softWarnProportion,
@@ -1555,7 +1596,7 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (isFinite(s.vi) && s.vi > 1)
-        w.push(`⚠️ ${label}: large variance (low precision study)`);
+        w.push(`${label}: large variance (low precision study)`);
       return w;
     },
 
@@ -1586,11 +1627,11 @@ const _profileSpecs = {
 
     validate(s) {
       const errors = {};
-      if (!isFinite(s.hr)    || s.hr    <= 0) errors.hr    = "HR must be > 0";
-      if (!isFinite(s.ci_lo) || s.ci_lo <= 0) errors.ci_lo = "CI lower must be > 0";
-      if (!isFinite(s.ci_hi) || s.ci_hi <= 0) errors.ci_hi = "CI upper must be > 0";
+      if (!isFinite(s.hr)    || s.hr    <= 0) errors.hr    = "hr must be > 0";
+      if (!isFinite(s.ci_lo) || s.ci_lo <= 0) errors.ci_lo = "ci_lo must be > 0";
+      if (!isFinite(s.ci_hi) || s.ci_hi <= 0) errors.ci_hi = "ci_hi must be > 0";
       if (isFinite(s.ci_lo) && isFinite(s.ci_hi) && s.ci_lo >= s.ci_hi)
-        errors.ci_lo = "CI lower must be < CI upper";
+        errors.ci_lo = "ci_lo must be below ci_hi";
       return { valid: Object.keys(errors).length === 0, errors };
     },
 
@@ -1637,7 +1678,7 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (s.x1 === 0 || s.x2 === 0)
-        w.push(`⚠️ ${label}: zero events (continuity correction of 0.5 in both arms, for the estimate of this study)`);
+        w.push(`${label}: zero events (continuity correction of 0.5 in both arms, for the estimate of this study)`);
       return w;
     },
 
@@ -1680,7 +1721,7 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (s.x1 === 0 || s.x2 === 0)
-        w.push(`⚠️ ${label}: zero events detected (continuity correction applied to the estimate of this study)`);
+        w.push(`${label}: zero events detected (continuity correction applied to the estimate of this study)`);
       return w;
     },
 
@@ -1739,6 +1780,7 @@ const _profileSpecs = {
   "IR": {
     label:  "Incidence Rate (log; IR)",
     group:  "Time-to-event / Rates",
+    noReference: true,
     isTransformedScale: true,
     isLog: true,
     inputs: ["x", "t"],
@@ -1761,7 +1803,7 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (s.x === 0)
-        w.push(`⚠️ ${label}: zero events (x set to 0.5 for the estimate of this study)`);
+        w.push(`${label}: zero events (x set to 0.5 for the estimate of this study)`);
       return w;
     },
 
@@ -1818,7 +1860,7 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (isFinite(s.n) && s.n < 10)
-        w.push(`⚠️ ${label}: small sample size (n < 10) — the variance is approximate and usually too small`);
+        w.push(`${label}: small sample size (n < 10) — the variance is approximate and usually too small`);
       return w;
     },
 
@@ -1841,6 +1883,7 @@ const _profileSpecs = {
   "MN": {
     label:  "Mean (raw; MN)",
     group:  "Continuous (single group)",
+    noReference: true,
     inputs: ["m", "sd", "n"],
     compute(s) {
       const vi = clampVi(s.sd ** 2 / s.n);
@@ -1859,9 +1902,9 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (isFinite(s.sd) && isFinite(s.m) && s.m !== 0 && Math.abs(s.sd / s.m) > 1)
-        w.push(`⚠️ ${label}: high coefficient of variation (sd/m > 1) — consider MNLN`);
+        w.push(`${label}: high coefficient of variation (sd/m > 1) — consider MNLN`);
       if (isFinite(s.n) && s.n < 10)
-        w.push(`⚠️ ${label}: small sample size (n < 10)`);
+        w.push(`${label}: small sample size (n < 10)`);
       return w;
     },
 
@@ -1883,6 +1926,7 @@ const _profileSpecs = {
   "MNLN": {
     label:  "Mean (log; MNLN)",
     group:  "Continuous (single group)",
+    noReference: true,
     isTransformedScale: true,
     isLog: true,
     inputs: ["m", "sd", "n"],
@@ -1903,9 +1947,9 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (isFinite(s.sd) && isFinite(s.m) && s.m > 0 && s.sd / s.m > 0.5)
-        w.push(`⚠️ ${label}: CV = sd/m > 0.5 — delta-method variance approximation less accurate`);
+        w.push(`${label}: CV = sd/m > 0.5 — delta-method variance approximation less accurate`);
       if (isFinite(s.n) && s.n < 10)
-        w.push(`⚠️ ${label}: small sample size (n < 10)`);
+        w.push(`${label}: small sample size (n < 10)`);
       return w;
     },
 
@@ -1947,17 +1991,18 @@ const _profileSpecs = {
       const c1 = parseCounts(s.counts1);
       const c2 = parseCounts(s.counts2);
       if (!c1) {
-        errors.counts1 = "Enter space- or comma-separated non-negative integers (≥ 2 categories)";
+        errors.counts1 = "counts1: type a whole number for each of 2 or more categories, separated by spaces";
       }
       if (!c2) {
-        errors.counts2 = "Enter space- or comma-separated non-negative integers (≥ 2 categories)";
+        errors.counts2 = "counts2: type a whole number for each of 2 or more categories, separated by spaces";
       }
       if (c1 && c2 && c1.length !== c2.length) {
-        errors.counts1 = "Both groups must have the same number of categories";
-        errors.counts2 = "Both groups must have the same number of categories";
+        errors.counts1 = errors.counts2 = "counts1 and counts2 must have the same number of categories";
       }
-      if (c1 && c1.reduce((s, v) => s + v, 0) === 0) errors.counts1 = "Group 1 total must be > 0";
-      if (c2 && c2.reduce((s, v) => s + v, 0) === 0) errors.counts2 = "Group 2 total must be > 0";
+      if (c1 && c1.reduce((s, v) => s + v, 0) === 0) errors.counts1 = "counts1 must not be all 0";
+      if (c2 && c2.reduce((s, v) => s + v, 0) === 0) errors.counts2 = "counts2 must not be all 0";
+      if (!Object.keys(errors).length && !isFinite(gorFromCounts(c1, c2).es))
+        errors.counts1 = errors.counts2 = "no odds ratio can be calculated: no subject of one group is in a higher category than a subject of the other";
       return { valid: Object.keys(errors).length === 0, errors };
     },
 
@@ -1969,10 +2014,10 @@ const _profileSpecs = {
         const N1 = c1.reduce((a, b) => a + b, 0);
         const N2 = c2.reduce((a, b) => a + b, 0);
         if (N1 < 20 || N2 < 20)
-          w.push(`⚠️ ${label}: small sample — delta-method variance may be unreliable`);
+          w.push(`${label}: small sample — delta-method variance may be unreliable`);
         const zeros = c1.filter((v, i) => v === 0 && c2[i] === 0).length;
         if (zeros > 0)
-          w.push(`⚠️ ${label}: ${zeros} category/categories empty in both groups`);
+          w.push(`${label}: ${zeros} category/categories empty in both groups`);
       }
       return w;
     },
@@ -1999,6 +2044,8 @@ const _profileSpecs = {
   "ARAW": {
     label: "Cronbach's α (raw; ARAW)",
     group: "Reliability",
+    axisRange: [-Infinity, 1],
+    noReference: true,
     inputs: ["alpha", "k", "n"],
     compute(s) {
       const { alpha, k, n } = s;
@@ -2010,7 +2057,7 @@ const _profileSpecs = {
 
     validate(s) {
       const errors = {};
-      if (!isFinite(s.alpha) || s.alpha <= 0 || s.alpha >= 1) errors.alpha = "α must be strictly between 0 and 1";
+      if (!isFinite(s.alpha) || s.alpha <= 0 || s.alpha >= 1) errors.alpha = "alpha must be strictly between 0 and 1";
       if (!isFinite(s.k)     || s.k     <  2)                 errors.k     = "k (items) must be ≥ 2";
       if (!isFinite(s.n)     || s.n     <  3)                 errors.n     = "n must be ≥ 3";
       return { valid: Object.keys(errors).length === 0, errors };
@@ -2019,9 +2066,9 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (isFinite(s.n) && s.n < 30)
-        w.push(`⚠️ ${label}: small sample (n < 30) — delta-method variance may be unreliable`);
+        w.push(`${label}: small sample (n < 30) — delta-method variance may be unreliable`);
       if (isFinite(s.alpha) && s.alpha < 0.5)
-        w.push(`⚠️ ${label}: low α (< 0.5) — reliability is weak; interpret cautiously`);
+        w.push(`${label}: low α (< 0.5) — reliability is weak; interpret cautiously`);
       return w;
     },
 
@@ -2038,7 +2085,7 @@ const _profileSpecs = {
   // ABT — Cronbach's α (log-transformed, Bonett 2002)
   //   yi = −ln(1−α)      (increasing in α, so CI bounds keep their order)
   //   vi = 2k / ((k−1)(n−2))
-  // Back-transform: α = 1 − exp(−yi)
+  // Back-transform: α = 1 − exp(−yi); 0 below yi = 0, as metafor's transf.iabt()
   // Source: Bonett, D. G. (2002). Sample size requirements for testing and
   //   estimating coefficient alpha. Journal of Educational and Behavioral
   //   Statistics, 27(4), 335–340.
@@ -2046,6 +2093,9 @@ const _profileSpecs = {
   "ABT": {
     label: "Cronbach's α (log transform; ABT)",
     group: "Reliability",
+    axisRange: [0, Infinity],
+    endsAtRange: true,
+    noReference: true,
     isTransformedScale: true,
     analysisScaleLabel: "−log(1−α) scale",
     inputs: ["alpha", "k", "n"],
@@ -2055,11 +2105,11 @@ const _profileSpecs = {
       const vi = clampVi(2 * k / ((k - 1) * (n - 2)));
       return { yi, vi };
     },
-    transform: (x) => 1 - Math.exp(-x),
+    transform: (x) => 1 - Math.exp(-Math.max(0, x)),
 
     validate(s) {
       const errors = {};
-      if (!isFinite(s.alpha) || s.alpha <= 0 || s.alpha >= 1) errors.alpha = "α must be strictly between 0 and 1";
+      if (!isFinite(s.alpha) || s.alpha <= 0 || s.alpha >= 1) errors.alpha = "alpha must be strictly between 0 and 1";
       if (!isFinite(s.k)     || s.k     <  2)                 errors.k     = "k (items) must be ≥ 2";
       if (!isFinite(s.n)     || s.n     <  3)                 errors.n     = "n must be ≥ 3";
       return { valid: Object.keys(errors).length === 0, errors };
@@ -2068,9 +2118,9 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (isFinite(s.n) && s.n < 30)
-        w.push(`⚠️ ${label}: small sample (n < 30) — log transform may not fully stabilise variance`);
+        w.push(`${label}: small sample (n < 30) — log transform may not fully stabilise variance`);
       if (isFinite(s.alpha) && s.alpha < 0.5)
-        w.push(`⚠️ ${label}: low α (< 0.5) — reliability is weak; interpret cautiously`);
+        w.push(`${label}: low α (< 0.5) — reliability is weak; interpret cautiously`);
       return w;
     },
 
@@ -2087,7 +2137,7 @@ const _profileSpecs = {
   // AHW — Cronbach's α (cube-root transform, Hakstian & Whalen 1976)
   //   yi = 1 − (1−α)^(1/3)
   //   vi = 18k(n−1)(1−α)^(2/3) / ((k−1)(9n−11)²)
-  // Back-transform: α = 1 − (1−yi)³
+  // Back-transform: α = 1 − (1−yi)³; 0 below yi = 0 and 1 above yi = 1, as metafor's transf.iahw()
   // Source: Hakstian, A. R., & Whalen, T. E. (1976). A k-sample significance
   //   test for independent alpha coefficients.
   //   Psychometrika, 41(2), 219–231.
@@ -2095,6 +2145,9 @@ const _profileSpecs = {
   "AHW": {
     label: "Cronbach's α (cube-root transform; AHW)",
     group: "Reliability",
+    axisRange: [0, 1],
+    endsAtRange: true,
+    noReference: true,
     isTransformedScale: true,
     analysisScaleLabel: "cube-root scale",
     inputs: ["alpha", "k", "n"],
@@ -2105,11 +2158,11 @@ const _profileSpecs = {
       const vi = clampVi(18 * k * (n - 1) * c * c / ((k - 1) * (9 * n - 11) ** 2));
       return { yi, vi };
     },
-    transform: (x) => 1 - (1 - x) ** 3,
+    transform: (x) => 1 - (1 - clamp01(x)) ** 3,
 
     validate(s) {
       const errors = {};
-      if (!isFinite(s.alpha) || s.alpha <= 0 || s.alpha >= 1) errors.alpha = "α must be strictly between 0 and 1";
+      if (!isFinite(s.alpha) || s.alpha <= 0 || s.alpha >= 1) errors.alpha = "alpha must be strictly between 0 and 1";
       if (!isFinite(s.k)     || s.k     <  2)                 errors.k     = "k (items) must be ≥ 2";
       if (!isFinite(s.n)     || s.n     <  2)                 errors.n     = "n must be ≥ 2";
       return { valid: Object.keys(errors).length === 0, errors };
@@ -2118,9 +2171,9 @@ const _profileSpecs = {
     softWarnings(s, label) {
       const w = [];
       if (isFinite(s.n) && s.n < 30)
-        w.push(`⚠️ ${label}: small sample (n < 30) — cube-root delta-method variance may be unreliable`);
+        w.push(`${label}: small sample (n < 30) — cube-root delta-method variance may be unreliable`);
       if (isFinite(s.alpha) && s.alpha < 0.5)
-        w.push(`⚠️ ${label}: low α (< 0.5) — reliability is weak; interpret cautiously`);
+        w.push(`${label}: low α (< 0.5) — reliability is weak; interpret cautiously`);
       return w;
     },
 

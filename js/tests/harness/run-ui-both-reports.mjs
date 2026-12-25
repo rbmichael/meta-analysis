@@ -1,0 +1,368 @@
+// =============================================================================
+// run-ui-both-reports.mjs — the HTML and the Word report say the same, and cite the methods used
+//
+//   node js/tests/harness/run-ui-both-reports.mjs           (also part of run_tests.mjs, as its own process)
+//
+// For analyses with other settings each time, the whole text of both reports is compared, in its order and without the plots themselves.
+// The list of references must have exactly the works that are given by hand for the analysis. At the end: can the colours of the text be read?
+// =============================================================================
+import { readFileSync } from "node:fs";
+import { $, window, until, choose, fill, fillMV, addModerator, run, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
+
+const REF = JSON.parse(readFileSync(new URL("../ui_reference.json", import.meta.url)));
+const bcg = (group = () => "", cluster = () => "") => REF.bcg.counts.map((c, i) => [`T${i + 1}`, ...c, group(i), cluster(i)]);
+const generic = list => list.map(([y, v], i) => [`S${i + 1}`, y, v, "", ""]);
+const SMALL_STUDIES = [[.05, .01], [.12, .012], [.1, .015], [.2, .02], [.35, .04], [.3, .05], [.62, .08], [.7, .1], [.95, .14], [1.1, .2], [1.3, .25], [.15, .013]];
+const set = (id, on) => { if ($(id).checked !== on) { $(id).checked = on; $(id).dispatchEvent(new window.Event("change", { bubbles: true })); } };
+const noModerators = () => ["modTags", "scaleModTags"].forEach(id => { for (let b; (b = $(id).querySelector("button"));) b.click(); });
+
+// Without the title of the report and the line under it, which only the HTML report has in full
+const parts = text => text.slice(text.search(/\| (ℹ|⚠|Summary \||Table 1 \|)/)).split("|").map(t => t.replace(/\s+/g, " ").trim()).filter(Boolean);
+const around = (list, at) => list.slice(Math.max(0, at - 1), at + 3).map(t => t.length > 200 ? `${t.slice(0, 100)} … ${t.slice(-90)}` : t).join(" | ");
+
+// The works, by a short name for what they are cited for: all authors and the year, as in the list of references
+const WORKS = {
+  MH: "Mantel, N., & Haenszel, W. (1959)",
+  MH_OR: "Robins, J. M., Breslow, N., & Greenland, S. (1986)",
+  MH_RR: "Greenland, S., & Robins, J. M. (1985)",
+  MH_RD: "Sato, T., Greenland, S., & Robins, J. M. (1989)",
+  PETO: "Yusuf, S., Peto, R., Lewis, J., Collins, R., & Sleight, P. (1985)",
+  GLMM: "Stijnen, T., Hamza, T. H., & Özdemir, P. (2010)",
+  REML: "Viechtbauer, W. (2005)",
+  DL: "DerSimonian, R., & Laird, N. (1986)",
+  PM: "Paule, R. C., & Mandel, J. (1982)",
+  EB: "Morris, C. N. (1983)",
+  MEDIAN: "Viechtbauer, W. (2021)",
+  HE: "Hedges, L. V. (1983)",
+  HS: "Hunter, J. E., & Schmidt, F. L. (2004)",
+  HSk: "Brannick, M. T., Potter, S. M., Benitez, B., & Morris, S. B. (2019)",
+  SJ: "Sidik, K., & Jonkman, J. N. (2005)",
+  GENQ: "DerSimonian, R., & Kacker, R. (2007)",
+  TAU2: "Veroniki, A. A., Jackson, D., Viechtbauer, W., Bender, R., Bowden, J., Knapp, G., Kuss, O., Higgins, J. P. T., Langan, D., & Salanti, G. (2016)",
+  KH: "Knapp, G., & Hartung, J. (2003)",
+  T: "Follmann, D. A., & Proschan, M. A. (1999)",
+  PL: "Hardy, R. J., & Thompson, S. G. (1996)",
+  PI: "Higgins, J. P. T., Thompson, S. G., & Spiegelhalter, D. J. (2009)",
+  Q: "Cochran, W. G. (1954)",
+  I2: "Higgins, J. P. T., & Thompson, S. G. (2002)",
+  QPROFILE: "Viechtbauer, W. (2007)",
+  CLES: "McGraw, K. O., & Wong, S. P. (1992)",
+  RVE: "Hedges, L. V., Tipton, E., & Johnson, M. C. (2010)",
+  THREE: "Cheung, M. W.-L. (2014)",
+  THREE2: "Konstantopoulos, S. (2011)",
+  EGGER: "Egger, M., Davey Smith, G., Schneider, M., & Minder, C. (1997)",
+  BEGG: "Begg, C. B., & Mazumdar, M. (1994)",
+  FAT: "Stanley, T. D. (2005)",
+  FATPET: "Stanley, T. D., & Doucouliagos, H. (2014)",
+  PET10: "Stanley, T. D. (2017)",
+  FSN_R: "Rosenthal, R. (1979)",
+  FSN_O: "Orwin, R. G. (1983)",
+  TF: "Duval, S., & Tweedie, R. (2000)",
+  TES: "Ioannidis, J. P. A., & Trikalinos, T. A. (2007)",
+  TES2: "Stanley, T. D., Doucouliagos, H., Ioannidis, J. P. A., & Carter, E. C. (2021)",
+  TES3: "Francis, G. (2013)",
+  WAAP: "Stanley, T. D., Doucouliagos, H., & Ioannidis, J. P. A. (2017)",
+  WLS: "Stanley, T. D., & Doucouliagos, H. (2017)",
+  HC: "Henmi, M., & Copas, J. B. (2010)",
+  HARBORD: "Harbord, R. M., Egger, M., & Sterne, J. A. C. (2006)",
+  PETERS: "Peters, J. L., Sutton, A. J., Jones, D. R., Abrams, K. R., & Rushton, L. (2006)",
+  DEEKS: "Deeks, J. J., Macaskill, P., & Irwig, L. (2005)",
+  RUECKER: "Rücker, G., Schwarzer, G., & Carpenter, J. (2008)",
+  THOMPSON_SHARP: "Thompson, S. G., & Sharp, S. J. (1999)",
+  CONTOUR: "Peters, J. L., Sutton, A. J., Jones, D. R., Abrams, K. R., & Rushton, L. (2008)",
+  PCURVE: "Simonsohn, U., Nelson, L. D., & Simmons, J. P. (2014)",
+  PCURVE2: "Simonsohn, U., Simmons, J. P., & Nelson, L. D. (2015)",
+  PUNIF: "van Assen, M. A. L. M., van Aert, R. C. M., & Wicherts, J. M. (2015)",
+  VH: "Vevea, J. L., & Hedges, L. V. (1995)",
+  VW: "Vevea, J. L., & Woods, C. M. (2005)",
+  PRESTON: "Preston, C., Ashby, D., & Smyth, R. (2004)",
+  BETA: "Citkowicz, M., & Vevea, J. L. (2017)",
+  METAFOR: "Viechtbauer, W. (2010)",
+  SUBGROUP: "Borenstein, M., & Higgins, J. P. T. (2013)",
+  REG: "Thompson, S. G., & Higgins, J. P. T. (2002)",
+  SPLINE: "Harrell, F. E., Jr. (2015)",
+  AIC: "Akaike, H. (1974)",
+  BIC: "Schwarz, G. (1978)",
+  HOLM: "Holm, S. (1979)",
+  PERM: "Higgins, J. P. T., & Thompson, S. G. (2004)",
+  LS: "Viechtbauer, W., & López-López, J. A. (2022)",
+  INFL: "Viechtbauer, W., & Cheung, M. W.-L. (2010)",
+  BLUP: "Raudenbush, S. W. (1994)",
+  BAUJAT: "Baujat, B., Mahé, C., Pignon, J.-P., & Hill, C. (2002)",
+  RADIAL: "Galbraith, R. F. (1988)",
+  LABBE: "L'Abbé, K. A., Detsky, A. S., & O'Rourke, K. (1987)",
+  CUMULATIVE: "Lau, J., Schmid, C. H., & Chalmers, T. C. (1995)",
+  ORCHARD: "Nakagawa, S., Lagisz, M., O'Dea, R. E., Rutkowska, J., Yang, Y., Noble, D. W. A., & Senior, A. M. (2021)",
+  GOSH: "Olkin, I., Dahabreh, I. J., & Trikalinos, T. A. (2012)",
+  BAYES: "Gelman, A., Carlin, J. B., Stern, H. S., Dunson, D. B., Vehtari, A., & Rubin, D. B. (2013)",
+  BAYES_PRIOR: "Friede, T., Röver, C., Wandel, S., & Neuenschwander, B. (2017)",
+  BF: "Wagenmakers, E.-J., Lodewyckx, T., Kuriyal, H., & Grasman, R. (2010)",
+  MV: "Berkey, C. S., Hoaglin, D. C., Antczak-Bouckoms, A., Mosteller, F., & Colditz, G. A. (1998)",
+  MV2: "Jackson, D., Riley, R., & White, I. R. (2011)",
+  MV3: "Riley, R. D., Abrams, K. R., Sutton, A. J., Lambert, P. C., & Thompson, J. R. (2007)",
+};
+// What an analysis of independent studies with inverse variance cites, in groups; k ≥ 3 and results that are not all the same
+const POOLED = "I2 Q QPROFILE PI TAU2", BIAS = "EGGER BEGG FAT FATPET PET10 FSN_R FSN_O TES TES2 TES3 WAAP WLS HC", BINARY = "HARBORD PETERS DEEKS RUECKER THOMPSON_SHARP LABBE",
+  PVALUES = "PCURVE PCURVE2 PUNIF", PLOTS = "INFL BLUP BAUJAT RADIAL CUMULATIVE ORCHARD", BAYES = "BAYES BAYES_PRIOR BF", CLUSTERS = "RVE THREE THREE2", FIXED_WEIGHTS = "VH VW", REGRESSION = "REG AIC BIC";
+const GENERIC = `${POOLED} ${BIAS} ${PVALUES} ${PLOTS} ${BAYES}`, ODDS = `${GENERIC} ${BINARY}`;      // and the estimator of τ² with its plot, and a selection model
+const REML = "REML PL";                                       // PL: the profile likelihood plot of τ², also with ML
+
+// Works named in a text, such as "Vevea & Woods (2005)", "(van Assen et al., 2015)" or "(Hedges, Tipton & Johnson, 2010)": [names, year]
+const SURNAME = "(?:van |Van den )?[A-ZÀ-Ž][\\p{L}'’-]+", named = text => [...text.matchAll(new RegExp(`(${SURNAME}(?:(?:, | & |, & | and )${SURNAME})*)(?: et al\\.)?,? \\(?((?:19|20)\\d\\d)\\b`, "gu"))].map(m => [m[1].split(/, & |, | & | and /), m[2]]);
+
+// cites: exactly the works that the analysis uses, in both reports. Returns the text of each report
+const { document } = window;
+const savedReports = new Map();         // some of the HTML reports, for their colours
+const seen = new Map(Object.keys(WORKS).map(key => [key, new Set()]));
+async function compare(name, cites) {
+  const html = await report();
+  if (["REML", "one cluster", "trim-and-fill, clusters, contours", "two moderators, Holm, permutation", "multivariate, CS"].includes(name)) savedReports.set(name, html);
+  const [a, b] = [parts(htmlText(html.replaceAll("</li>", " | </li>"))), parts(await wordText())];
+  const at = Array.from({ length: Math.max(a.length, b.length) }, (_, i) => i).find(i => a[i] !== b[i]) ?? -1;
+  chk(`${name}: the same text in both reports`, a.length > 20 && at < 0, `${a.length} and ${b.length} parts; at ${at}:\n  HTML: ${around(a, at)}\n  Word: ${around(b, at)}`);
+  const end = a.lastIndexOf("References"), before = a.slice(0, end), refs = a.slice(end + 1), expected = new Set(cites.split(/\s+/).filter(Boolean));
+  const said = before.filter(t => t.length > 10 && t.includes(": ") && !/^(Note\.|[-\d])/.test(t)), twice = said.filter((t, i) => said.some((u, j) => j !== i && u.includes(t)));
+  chk(`${name}: a line is not repeated in another`, !twice.length, twice.join("; "));
+  const found = Object.keys(WORKS).filter(key => refs.some(r => r.startsWith(`${WORKS[key]}. `)));
+  for (const key of seen.keys()) seen.get(key).add(expected.has(key));
+  const wrong = [...[...expected].filter(key => !found.includes(key)).map(key => `${key} is missing`), ...found.filter(key => !expected.has(key)).map(key => `${key} is there`),
+    ...refs.filter(r => !Object.values(WORKS).some(w => r.startsWith(`${w}. `))).map(r => `unknown: ${r}`)];
+  chk(`${name}: the works of the methods used and no others`, !wrong.length && refs.length === expected.size, wrong.join("; "));
+  chk(`${name}: the references are in order, each once`, refs.every((r, i) => !i || refs[i - 1].localeCompare(r, "en") < 0));
+  const unlisted = named(before.join(" | ")).filter(([names, year]) => !refs.some(r => r.includes(`(${year})`) && r.startsWith(names[0]) && names.every(n => r.includes(n))));
+  chk(`${name}: a work named in the text is in the references`, !unlisted.length, unlisted.map(([names, year]) => `${names.join(", ")} ${year}`).join("; "));
+  return [a.join(" | "), b.join(" | ")];
+}
+
+// What the screen says in one place, and both reports in theirs
+const says = (name, reports, id, onScreen, inReport = onScreen) => chk(`${name}: "${inReport}" on screen and in both reports`,
+  screenText(id).replace(/\u00a0/g, " ").includes(onScreen) && reports.every(t => t.includes(inReport)), `screen: ${screenText(id).slice(0, 700)}\n  report: ${reports[0].slice(0, 1500)}`);
+
+console.log("--- Pooling, τ² and intervals ---");
+fill("OR", bcg());
+await run();
+const first = await compare("REML", `${ODDS} ${REML} ${FIXED_WEIGHTS}`);
+chk("works named in the texts are found", [["Higgins", "2009"], ["Stanley,Doucouliagos", "2014"], ["Simonsohn", "2015"], ["van Assen", "2015"], ["Vevea,Woods", "2005"]].every(([n, y]) => named(first[0].split("| References |")[0]).some(([names, year]) => names.join() === n && year === y)), JSON.stringify(named(first[0].split("| References |")[0])));
+const ESTIMATORS = { DL: "DL", ML: REML, PM: "PM", DLIT: "PM", EB: "EB", PMM: "MEDIAN", GENQM: "MEDIAN", HE: "HE", HS: "HS", HSk: "HSk", SJ: "SJ", GENQ: "GENQ", SQGENQ: "GENQ", EBLUP: "REML" };
+for (const [method, works] of Object.entries(ESTIMATORS)) {
+  choose("tauMethod", method);
+  await run();
+  await compare(method, `${ODDS} ${works} ${FIXED_WEIGHTS}`);
+}
+// These have no prediction interval, TES, BLUPs, radial plot or Bayesian analysis (a GLMM has the first two); the other analyses beside them use
+// inverse variance with DL, with a GLMM ML. There, Q is a likelihood ratio test, and the interval of τ² a profile likelihood one
+const without = (works, not) => works.split(" ").filter(w => !not.split(" ").includes(w)).join(" ");
+const NO_IV = "BLUP RADIAL BAYES BAYES_PRIOR BF", FIXED = `${without(ODDS, `${NO_IV} PI TES TES2 TES3`)} DL ${FIXED_WEIGHTS}`, MIXED = `${without(ODDS, `${NO_IV} Q QPROFILE`)} ${REML} GLMM`;
+for (const [method, type, works] of [["MH", "OR", `${FIXED} MH MH_OR`], ["MH", "RR", `${FIXED} MH MH_RR`], ["MH", "RD", `${FIXED} MH MH_RR MH_RD`],
+  ["Peto", "OR", `${FIXED} PETO`], ["GLMM", "OR", `${MIXED} ${FIXED_WEIGHTS}`]]) {
+  fill(type, bcg());
+  choose("tauMethod", method);
+  await run();
+  await compare(`${method}, ${type}`, works);
+}
+fill("OR", bcg());
+choose("tauMethod", "REML");
+for (const [method, works] of [["KH", "KH"], ["t", "T"], ["PL", ""]]) {
+  choose("ciMethod", method);
+  await run();
+  const both = await compare(`CI: ${method}`, `${ODDS} ${REML} ${FIXED_WEIGHTS} ${works}`);
+  if (method === "KH") says("CI: KH", both, "results", "t(12) = ", "t(12)-statistic | ");
+}
+choose("ciMethod", "normal");
+
+fill("SMD");
+await run();
+await compare("standardised mean differences", `${GENERIC} ${REML} PETERS SUBGROUP ${FIXED_WEIGHTS} CLES`);
+
+console.log("--- Few studies: why an analysis has no result, on screen and in both reports ---");
+for (const [name, rows, pcurve, puniform, selection, cites] of [
+  ["1 study", [[.5, .04]], "Insufficient data: p-curve needs at least 3 significant results (p < .05), and there is 1.", "Insufficient data: p-uniform needs at least 3 significant results (p < .05) in the direction of the fixed-effect estimate, and there is 1.", "Insufficient studies: need at least 3 (have 1).",
+    "REML Q I2 FSN_R FSN_O WAAP WLS PCURVE PUNIF CUMULATIVE ORCHARD"],
+  ["2 studies, none significant", [[.1, .04], [.2, .05]], "needs at least 3 significant results (p < .05), and there are none.", "in the direction of the fixed-effect estimate, and there are none.", "need at least 3 (have 2).",
+    `${REML} TAU2 Q I2 QPROFILE FSN_R FSN_O TES TES2 TES3 WAAP WLS PCURVE PUNIF INFL BAUJAT RADIAL CUMULATIVE ORCHARD ${BAYES}`],
+]) {
+  fill("GENERIC", generic(rows));
+  await run();
+  const texts = [["pCurvePanel", "P-curve (Simonsohn et al., 2014)", pcurve], ["pUniformPanel", "P-uniform (van Assen et al., 2015)", puniform], ["selectionModelPanel", "Step-Function Selection Model", selection]];
+  const both = await compare(name, cites);
+  says(name, both, "results", "— (k < 3)", "Prediction interval (PI) | — (k < 3)");
+  for (const [panel, heading, text] of texts) {
+    const sentence = both[0].split(`${heading} | ℹ`)[1]?.split(" | ")[0].trim() ?? "";
+    chk(`${name}: ${heading}`, sentence.includes(text) && screenText(panel).includes(sentence) && both.every(t => t.includes(`${heading} | ℹ`)), `report: ${sentence}; screen: ${screenText(panel)}`);
+  }
+}
+fill("GENERIC", generic([[-.9, .001], [.5, .04], [.6, .05], [.55, .04], [.52, .05]]));
+choose("selMode", "mle");
+await run();
+const opposite = await compare("effects of both signs", `${GENERIC} ${REML}`);
+const SIGN = "Insufficient data: p-uniform needs at least 3 significant results (p < .05) in the direction of the fixed-effect estimate, and there is 1.";
+chk("p-uniform: significant results of the opposite sign do not count", screenText("pUniformPanel").includes(SIGN) && opposite.every(t => t.includes(SIGN)), screenText("pUniformPanel"));
+const TOO_FEW = "Insufficient studies: need at least 8 (have 5).";
+chk("selection model with estimated weights: too few studies", screenText("selectionModelPanel").includes(TOO_FEW) && opposite.every(t => t.includes(TOO_FEW)), screenText("selectionModelPanel"));
+
+// All studies in one cluster: neither model has a result
+fill("OR", bcg(() => "", () => "A"));
+choose("selMode", "sensitivity");
+await run();
+{
+  const both = await compare("one cluster", `${ODDS} ${REML} ${FIXED_WEIGHTS}`);
+  for (const [id, heading] of [["rveSummary", "Robust Variance Estimation (RVE)"], ["threeLevelSummary", "Three-Level Meta-Analysis"]]) {
+    const sentence = both[0].split(`${heading} | ⚠`)[1]?.split(" | ")[0].trim() ?? "";
+    chk(`one cluster: ${heading}, why there is no result`, sentence.length > 20 && screenText(id).includes(sentence) && both.every(t => t.includes(`${heading} | ⚠`)), `report: ${sentence}; screen: ${screenText(id)}`);
+  }
+}
+// Equal effects with equal variances: no FAT-PET, so its paper is not named either
+fill("GENERIC", generic([[.5, .04], [.5, .04], [.5, .04], [.5, .04]]));
+await run();
+const EQUAL = `${without(GENERIC, "EGGER FAT FATPET PET10 BLUP")} ${REML} ${FIXED_WEIGHTS}`;
+await compare("equal effects", EQUAL);
+choose("ciMethod", "KH");
+await run();
+says("equal effects, KH", await compare("equal effects, KH", `${EQUAL} KH`), "results", "The effects do not differ at all, so the Knapp-Hartung SE is 0");
+choose("ciMethod", "normal");
+// Each study in a cluster of its own
+fill("GENERIC", generic(SMALL_STUDIES).map((r, i) => [...r.slice(0, -1), `c${i}`]));
+await run();
+says("a cluster for each study", await compare("a cluster for each study", `${GENERIC} ${REML} RVE THREE THREE2 ${FIXED_WEIGHTS}`), "results", "all singletons (HC-robust)");
+choose("selMode", "mle");
+
+console.log("--- Publication bias ---");
+fill("GENERIC", generic(SMALL_STUDIES).map((r, i) => [...r.slice(0, -1), `c${i % 5}`]));
+choose("selCuts", "0.025, 0.5, 1");
+set("useTrimFill", true); set("useTFAdjusted", true);
+await run();
+document.querySelector('.funnel-mode-btn[data-mode="contour"]').click();
+{
+  const both = await compare("trim-and-fill, clusters, contours", `${GENERIC} ${REML} ${CLUSTERS} TF CONTOUR VH`);
+  const [, re, word] = screenText("rveSummary").replace(/\u00a0/g, " ").match(/RE \(cluster-robust\): (\S+) · (RVE estimate is (?:higher|lower|equal))/) ?? [];
+  says("RVE beside RE", both, "rveSummary", `${re} · ${word}`);
+  const rve = both[0].match(/\| RVE Pooled Estimate \|.*?(-?\d*\.\d{3})/)?.[1];
+  chk("RVE beside RE: higher or lower, by the numbers", rve && rve !== re && word === `RVE estimate is ${+rve > +re ? "higher" : "lower"}`, `RVE ${rve}, RE ${re}, ${word}: ${both[0].match(/RVE Pooled Estimate.{300}/)?.[0]}`);
+}
+document.querySelector('.funnel-mode-btn[data-mode="classic"], .funnel-mode-btn:not([data-mode="contour"])').click();
+set("useTFAdjusted", false); set("useTrimFill", false);
+for (const [fn, work] of [["halfnorm", "PRESTON"], ["negexp", "PRESTON"], ["power", "METAFOR"], ["beta", "BETA"]]) {
+  choose("selWeightFn", fn);
+  await run();
+  await compare(`selection model: ${fn}`, `${GENERIC} ${REML} ${CLUSTERS} ${work}`);
+}
+choose("selWeightFn", "stepfun"); choose("selMode", "sensitivity");
+choose("rveWeighting", "hier"); choose("threeLevelMethod", "ML");
+$("goshRun").click();
+await until("GOSH", () => $("goshPlotBlock").style.display !== "none");
+await compare("GOSH", `${GENERIC} ${REML} ${CLUSTERS} BETA GOSH`);                 // the selection model of the run before
+await run();
+await compare("RVE with hierarchical weights, three-level model with ML", `${GENERIC} ${REML} ${CLUSTERS} ${FIXED_WEIGHTS} GOSH`);
+choose("rveWeighting", "corr"); choose("threeLevelMethod", "REML");
+
+console.log("--- Subgroups and regression ---");
+const NAME = "Mean dose (mg) & é";
+fill("OR", bcg(i => "ab"[i % 2]));
+addModerator(NAME, REF.bcg.ablat); addModerator("size", REF.bcg.counts.map(([a, b]) => Math.round(Math.log(a + b) * 100) / 100));
+choose("mccMethod", "holm");
+await run();
+$("permRunBtn").click();
+await until("permutation test", () => /\d+ permutations/.test($("permResults").textContent));
+await compare("two moderators, Holm, permutation", `${ODDS} ${REML} ${REGRESSION} SUBGROUP HOLM PERM`);
+{
+  // The headings of the HTML report are in capitals, but a name stays as the user typed it
+  const page = document.createElement("div"), html = await report();
+  page.innerHTML = html.slice(html.indexOf("<body>"));
+  const css = html.match(/<style>([^]*?)<\/style>/)[1], headings = [...page.querySelectorAll("h1, h2, h3, h4")].filter(h => h.textContent.includes(NAME));
+  chk("the name of a moderator in a heading keeps its small letters", headings.length === 1 && headings.every(h => h.querySelector(".as-typed")?.textContent === NAME) && /\.as-typed { text-transform: none; }/.test(css), headings.map(h => h.innerHTML).join());
+}
+choose("mccMethod", "none");
+choose("tauMethod", "GLMM");
+await run();
+await compare("regression with a GLMM", `${MIXED} SUBGROUP ${REGRESSION}`);
+choose("tauMethod", "REML");
+noModerators();
+$("modType").value = "rcs3"; addModerator("x", REF.bcg.ablat); $("modType").value = "linear";
+addModerator("w", REF.bcg.ablat, "scaleMod");
+await run();
+await compare("spline and location-scale model", `${ODDS} ${REML} SUBGROUP SPLINE LS`);
+noModerators();
+// Three studies: τ² = 0, so no BLUPs, and fewer than three significant results
+const FEW = `${without(ODDS, "BLUP PCURVE2")} ${REML}`;
+fill("OR", bcg().slice(0, 3));
+addModerator("a", [1, 2, 3]); addModerator("b", [1, 0, 1]);
+await run();
+await compare("regression without a result", FEW);
+noModerators();
+$("modType").value = "rcs3"; addModerator("x", [1, 2, 3]); $("modType").value = "linear";
+await run();
+await compare("a spline that cannot be fitted", FEW);
+noModerators();
+
+console.log("--- Multivariate ---");
+fillMV(REF.berkey.rows, ["x"]);
+for (const [name, change] of [["CS", () => {}], ["UN, ML and t", () => { choose("mvStruct", "UN"); choose("mvMethod", "ML"); choose("mvCiMethod", "t"); }]]) {
+  change();
+  await run();
+  await compare(`multivariate, ${name}`, "MV MV2 MV3 Q I2 REML AIC BIC");
+}
+
+console.log("--- Colours of the HTML report ---");
+// The contrast of WCAG 2.1 (https://www.w3.org/TR/WCAG21/#dfn-contrast-ratio), at least 4.5 for text (criterion 1.4.3, level AA)
+const luminance = hex => {
+  const h = hex.length === 4 ? hex.replace(/[^#]/g, "$&$&") : hex, [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(c => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => { const [lo, hi] = [luminance(a), luminance(b)].sort((x, y) => x - y); return (hi + 0.05) / (lo + 0.05); };
+// The numbers of the standard: 21 for black on white, and #767676 is the lightest grey with 4.5 on white
+chk("contrast: 21 and 4.54", contrast("#000", "#fff").toFixed(2) === "21.00" && contrast("#767676", "#ffffff").toFixed(2) === "4.54", [contrast("#000", "#fff"), contrast("#767676", "#fff")]);
+
+// Every class of the style sheet, in every place where it can stand; the saved reports below have only some of the combinations
+const ROWS = ["", "", "imputed", "imputed", "pooled", "pooled", "intercept", "intercept", "flagged", "flagged", "imputed flagged", "intercept flagged"].map(c => `<tr class="${c}"><td>1</td><td>2</td></tr>`).join("");
+const EVERYTHING = ["stat-table", "stat-table study-tbl", "apa-table"].map(c => `<table class="${c}"><thead><tr><th>a</th><th>b</th></tr></thead><tbody>${ROWS}</tbody><tfoot><tr><td colspan="2"><span class="apa-note">n</span></td></tr></tfoot></table>`).join("")
+  + ["meta-line", "note", "report-meta", "report-warning", "convergence-warning", "apa-table-title", "apa-table-subtitle", "apa-figure-num", "apa-figure-title", "apa-figure-note", ""].map(c => `<p class="${c}">t</p>`).join("")
+  + `<h1>1</h1><h2>2</h2><h3>3</h3><ol class="apa-references"><li>r <a href="#">l</a></li></ol>`;
+savedReports.set("every class", `<body>${EVERYTHING}<section>${EVERYTHING}</section></body>`);
+
+const specificity = s => [/#[\w-]+/g, /\.[\w-]+|\[[^\]]*\]|:(?!not|has|:)[\w-]+(\([^)]*\))?/g, /(^|[\s>+~(])[a-z][\w-]*/g].reduce((sum, re) => sum * 100 + (s.match(re) ?? []).length, 0);
+function lowContrast(css, html, paper) {
+  const page = new window.DOMParser().parseFromString(html.replace(/<style[^]*?<\/style>|<svg[^]*?<\/svg>/g, ""), "text/html");
+  const style = document.createElement("style");
+  style.textContent = css;
+  document.head.append(style);
+  const rules = [...style.sheet.cssRules].flatMap(r => !r.media ? [r] : r.media.mediaText === "print" && paper ? [...r.cssRules] : []);
+  style.remove();
+  const variables = {}, given = { color: new Map(), background: new Map() };       // element → [weight, value]
+  for (const rule of rules) for (const selector of rule.selectorText.split(/,(?![^(]*\))/).map(s => s.trim())) {
+    if (selector === ":root") for (const [, name, value] of rule.cssText.matchAll(/(--[\w-]+):\s*([^;]+);/g)) variables[name] = value.trim();
+    if (/::|^svg|^:root/.test(selector)) continue;
+    for (const prop of ["color", "background"]) {
+      const value = rule.style.getPropertyValue(prop);
+      if (!value) continue;
+      const weight = specificity(selector) + (rule.style.getPropertyPriority(prop) ? 1e9 : 0);
+      for (const el of page.querySelectorAll(selector)) if (weight >= (given[prop].get(el)?.[0] ?? -1)) given[prop].set(el, [weight, value]);
+    }
+  }
+  for (const el of page.querySelectorAll("[style]")) for (const prop of ["color", "background"]) if (el.style.getPropertyValue(prop)) given[prop].set(el, [1e8, el.style.getPropertyValue(prop)]);
+  const valueOf = (prop, el) => {
+    for (let e = el; e; e = e.parentElement) {
+      const v = given[prop].get(e)?.[1].replace(/var\((--[\w-]+)\)/, (_, name) => variables[name]);
+      if (v && !["none", "inherit", "transparent"].includes(v)) return v.startsWith("rgb") ? "#" + v.match(/\d+/g).slice(0, 3).map(n => (+n).toString(16).padStart(2, "0")).join("") : v;
+    }
+  };
+  const pairs = new Map();
+  for (const el of page.body.querySelectorAll("*")) {
+    if (![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+    const pair = [valueOf("color", el), valueOf("background", el)].join(" on ");
+    if (!pairs.has(pair)) pairs.set(pair, `${el.closest("tr")?.className ?? ""} ${el.tagName.toLowerCase()}.${el.className}`.trim());
+  }
+  return { n: pairs.size, low: [...pairs].filter(([pair]) => !(contrast(...pair.split(" on ")) >= 4.5)).map(([pair, where]) => `${pair} = ${contrast(...pair.split(" on ")).toFixed(2)} (${where})`) };
+}
+for (const theme of ["light", "dark"]) {
+  if ((document.documentElement.dataset.theme === "light") !== (theme === "light")) $("themeToggle").click();
+  const css = (await report()).match(/<style>([^]*?)<\/style>/)[1];
+  for (const [name, html] of savedReports) for (const paper of [false, true]) {
+    const { n, low } = lowContrast(css, html, paper);
+    chk(`${theme} app, ${paper ? "on paper" : "on screen"}, ${name}: the contrast of the text is 4.5 or more`, n > 3 && !low.length, `${n} pairs; ${low.join("; ")}`);
+  }
+}
+
+// I² is in every report; each other work must be expected in at least one analysis above, and in at least one not
+for (const [key, set] of seen) chk(`${key} is cited in some analyses${key === "I2" ? "" : " and not in others"}`, set.has(true) && (key === "I2" || set.has(false)), [...set]);
+
+finish("comparisons of the two reports");

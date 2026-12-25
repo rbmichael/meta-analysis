@@ -1,8 +1,8 @@
 #!/usr/bin/env Rscript
 # AUDIT_EXEMPT: cross-validation script — intentionally implements app formulas in R for comparison; "match app" comments are expected and do not indicate drift.
 # compare_regression.R -- Cross-validate meta-regression, subgroup, location-scale,
-#                         and permutation output against the app (js/regression.js,
-#                         js/perm.js).
+#                         and permutation output against the app (js/stats/regression.js,
+#                         js/stats/perm.js).
 #
 # Usage:
 #   Rscript comparisons/compare_regression.R
@@ -18,7 +18,7 @@
 #   --seed    PRNG seed for permutation            (default: 42)
 #
 # Sections:
-#   1. Meta-regression: year + ablat  (validates MR-A in js/benchmarks.js)
+#   1. Meta-regression: year + ablat  (validates MR-A in js/tests/benchmarks.js)
 #   2. Meta-regression: ablat + region, ref="AS"  (validates MR-B / MR-C)
 #   3. Subgroup analysis: region  (Q_between via FE Q decomposition)
 #   4. Location-scale: intercept location + ablat scale  (validates LS-B)
@@ -26,6 +26,9 @@
 #   6. Permutation test: ablat moderator
 
 suppressPackageStartupMessages(library(metafor))
+
+# metafor's default tolerance for tau2 (1e-5) is too coarse to compare 4 decimals
+tight <- list(threshold = 1e-10, maxiter = 1000)
 
 # ---------------------------------------------------------------------------
 # Script directory detection
@@ -173,19 +176,19 @@ lp("")
 # SECTION 1: Meta-regression — year + ablat  (MR-A)
 # ===========================================================================
 lp("=== SECTION 1: META-REGRESSION — year + ablat ===")
-lp("(Cross-validates MR-A benchmark in js/benchmarks.js)")
+lp("(Cross-validates MR-A benchmark in js/tests/benchmarks.js)")
 lp("rma(yi, vi, mods = ~ year + ablat, method = \"", method_arg,
    "\", test = \"", test_arg, "\", data = dat)")
 lp("")
 
 res_mra <- rma(yi, vi, mods = ~ year + ablat, method = method_arg,
-               test = test_arg, data = dat)
+               test = test_arg, data = dat, control = tight)
 st_mra  <- mstats(res_mra)
 
 # ML models for LRT (always ML, independent of method_arg)
-ml_mra_full    <- rma(yi, vi, mods = ~ year + ablat, method = "ML", data = dat)
-ml_mra_noyear  <- rma(yi, vi, mods = ~ ablat,        method = "ML", data = dat)
-ml_mra_noablat <- rma(yi, vi, mods = ~ year,         method = "ML", data = dat)
+ml_mra_full    <- rma(yi, vi, mods = ~ year + ablat, method = "ML", data = dat, control = tight)
+ml_mra_noyear  <- rma(yi, vi, mods = ~ ablat,        method = "ML", data = dat, control = tight)
+ml_mra_noablat <- rma(yi, vi, mods = ~ year,         method = "ML", data = dat, control = tight)
 lrt_mra_year   <- safe_lrt(ml_mra_full, ml_mra_noyear)
 lrt_mra_ablat  <- safe_lrt(ml_mra_full, ml_mra_noablat)
 
@@ -246,7 +249,7 @@ lp("")
 # SECTION 2: Meta-regression — ablat + region (MR-B / MR-C)
 # ===========================================================================
 lp("=== SECTION 2: META-REGRESSION — ablat + region ===")
-lp("(Cross-validates MR-B [normal CI] and MR-C [KH CI] in js/benchmarks.js)")
+lp("(Cross-validates MR-B [normal CI] and MR-C [KH CI] in js/tests/benchmarks.js)")
 lp("Reference level for region: \"AS\" (alphabetically first, matching app buildDesignMatrix).")
 lp("rma(yi, vi, mods = ~ ablat + region_f, method = \"", method_arg,
    "\", test = \"", test_arg, "\", data = dat)")
@@ -254,13 +257,13 @@ lp("")
 
 dat$region_f <- relevel(factor(dat$region), ref = "AS")
 res_mrb <- rma(yi, vi, mods = ~ ablat + region_f, method = method_arg,
-               test = test_arg, data = dat)
+               test = test_arg, data = dat, control = tight)
 st_mrb  <- mstats(res_mrb)
 
 # ML models for LRT
-ml_mrb_full     <- rma(yi, vi, mods = ~ ablat + region_f, method = "ML", data = dat)
-ml_mrb_noablat  <- rma(yi, vi, mods = ~ region_f,         method = "ML", data = dat)
-ml_mrb_noregion <- rma(yi, vi, mods = ~ ablat,            method = "ML", data = dat)
+ml_mrb_full     <- rma(yi, vi, mods = ~ ablat + region_f, method = "ML", data = dat, control = tight)
+ml_mrb_noablat  <- rma(yi, vi, mods = ~ region_f,         method = "ML", data = dat, control = tight)
+ml_mrb_noregion <- rma(yi, vi, mods = ~ ablat,            method = "ML", data = dat, control = tight)
 lrt_mrb_ablat   <- safe_lrt(ml_mrb_full, ml_mrb_noablat)
 lrt_mrb_region  <- safe_lrt(ml_mrb_full, ml_mrb_noregion)
 
@@ -353,16 +356,14 @@ for (g in groups) {
   d  <- dat[dat$region == g, ]
   kg <- nrow(d)
   if (kg >= 2) {
-    rg <- tryCatch(rma(d$yi, d$vi, method = method_arg, test = test_arg),
+    rg <- tryCatch(rma(d$yi, d$vi, method = method_arg, test = test_arg, control = tight),
                    error = function(e) NULL)
     if (!is.null(rg)) {
-      qe_g <- s1(rg$QE)
-      i2g  <- if (!is.na(qe_g) && kg >= 2) max(0, (qe_g - (kg-1)) / qe_g) * 100 else 0
       lp(sprintf("  %-4s  %3d  %9s  %9s  %9s  %9s  %9s  %9s",
                  g, kg,
                  fmt(as.numeric(coef(rg))[1]), fmt(s1(rg$se)),
                  fmt(s1(rg$ci.lb)), fmt(s1(rg$ci.ub)),
-                 fmt(s1(rg$tau2), 6), fmt_pct(i2g, 1)))
+                 fmt(s1(rg$tau2), 6), fmt_pct(s1(rg$I2), 1)))
     }
   } else {
     lp(sprintf("  %-4s  %3d  (k < 2, skipped)", g, kg))
@@ -374,7 +375,7 @@ lp("")
 # SECTION 4: Location-scale — intercept location + ablat scale  (LS-B)
 # ===========================================================================
 lp("=== SECTION 4: LOCATION-SCALE — intercept location + ablat scale ===")
-lp("(Cross-validates LS-B benchmark in js/benchmarks.js)")
+lp("(Cross-validates LS-B benchmark in js/tests/benchmarks.js)")
 lp("Always uses method = \"ML\" — same as app's lsModel.")
 lp("rma(yi, vi, scale = ~ ablat, method = \"ML\", data = dat)")
 lp("")
@@ -446,18 +447,15 @@ lp("LRT:  ", fmt(lrt_ls_b$LRT), "  df = ", lrt_ls_b$df, "  p = ", fmt_p(lrt_ls_b
 lp("")
 
 ll_b    <- as.numeric(logLik(res_ls_b))[1]
-k_const <- k / 2 * log(2 * pi)
 lp("--- LOG-LIKELIHOOD ---")
-lp("LL (R convention):   ", fmt(ll_b, 7))
-lp("  JS LL = R_LL + k/2*log(2*pi) = R_LL + ", fmt(k_const, 4))
-lp("  JS LL ≈ ", fmt(ll_b + k_const, 7))
+lp("LL:   ", fmt(ll_b, 7))
 lp("")
 
 # ===========================================================================
 # SECTION 5: Location-scale — ablat location + ablat scale  (LS-C)
 # ===========================================================================
 lp("=== SECTION 5: LOCATION-SCALE — ablat location + ablat scale ===")
-lp("(Cross-validates LS-C benchmark in js/benchmarks.js)")
+lp("(Cross-validates LS-C benchmark in js/tests/benchmarks.js)")
 lp("rma(yi, vi, mods = ~ ablat, scale = ~ ablat, method = \"ML\", data = dat)")
 lp("")
 
@@ -549,8 +547,7 @@ lp("")
 
 ll_c <- as.numeric(logLik(res_ls_c))[1]
 lp("--- LOG-LIKELIHOOD ---")
-lp("LL (R convention):   ", fmt(ll_c, 7))
-lp("  JS LL = R_LL + k/2*log(2*pi) ≈ ", fmt(ll_c + k_const, 7))
+lp("LL:   ", fmt(ll_c, 7))
 lp("")
 
 # ===========================================================================
@@ -562,7 +559,7 @@ lp("rma(yi, vi, mods = ~ ablat, method = \"", method_arg, "\", data = dat)")
 lp("")
 
 res_perm_base <- rma(yi, vi, mods = ~ ablat, method = method_arg,
-                     test = test_arg, data = dat)
+                     test = test_arg, data = dat, control = tight)
 st_perm <- mstats(res_perm_base)
 
 lp("--- OBSERVED ---")
@@ -590,8 +587,8 @@ if (!is.null(perm_out)) {
   lp("QM permuted p:  ", fmt_p(perm_qm_p),
      "  (from ", perm_arg, " iterations)")
   lp("")
-  lp("  Note: JS uses mulberry32 PRNG seeded with --seed; permuted p-values will")
-  lp("  differ numerically but should be directionally consistent for iter >= 1000.")
+  lp("  Note: the app draws other random orders (999, with a fixed seed of its own), so that its")
+  lp("  permuted p-value differs.")
   lp("  Compare observed QM for exact validation; permuted p is PRNG-dependent.")
 } else {
   lp("  permutest() failed — skipped.")
@@ -627,15 +624,9 @@ lp("   app modTests[*].lrt always refits with ML even if model method = REML.")
 lp("   This script does the same: computes 2*(ll_full - ll_reduced) with ML models.")
 lp("")
 
-note_div("LOCATION-SCALE LOG-LIKELIHOOD CONSTANT (Sections 4-5)")
-lp("   JS lsModel omits the -k/2*log(2*pi) normalisation constant from LL.")
-lp("   JS_LL = R_logLik + k/2*log(2*pi) = R_logLik + ", fmt(k_const, 4))
-lp("   R logLik() includes the constant. To compare with app: subtract ", fmt(k_const, 4))
-lp("")
-
 note_div("PERMUTATION PRNG DIVERGENCE (Section 6)")
-lp("   JS perm.js uses mulberry32 seeded with --seed; R uses Mersenne-Twister via set.seed().")
-lp("   Permuted p-values will differ numerically but be directionally consistent for iter >= 1000.")
+lp("   The app draws its random orders with mulberry32 and a fixed seed (not --seed), R with")
+lp("   Mersenne-Twister. Both count as permutest() does; the p-values differ by the random error.")
 lp("   Observed QM must match exactly (Wald-based, not random).")
 lp("")
 

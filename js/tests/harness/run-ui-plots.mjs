@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
-import { $, window, until, choose, fill, addModerator, cell, upload, run, report, download, screenText, htmlText, reportPlots, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, fill, fillMV, addModerator, cell, modCell, upload, run, report, download, screenText, htmlText, reportPlots, chk, finish } from "./ui-test-env.mjs";
 
 const { bcg } = JSON.parse(readFileSync(new URL("../ui_reference.json", import.meta.url)));
 const rows = bcg.counts.map((c, i) => [`T${i + 1}`, ...c, "", ""]);
@@ -84,7 +84,7 @@ const drawn = [...document.querySelectorAll("#outputSection svg")].filter(s => s
 const unscaled = drawn.filter(s => s.getAttribute("viewBox") !== `0 0 ${s.getAttribute("width")} ${s.getAttribute("height")}`).map(s => s.id);
 chk(`all ${drawn.length} plots can shrink with the window`, drawn.length > 15 && !unscaled.length, unscaled.join(" "));
 const { PLOT_THEMES } = await import("../../plots/plotThemes.js");
-const odd = Object.values(PLOT_THEMES.default).filter(v => /var\(/.test(v) && !/^var\(--[\w-]+\)$/.test(v));
+const odd = Object.values(PLOT_THEMES.default).flat().filter(v => /var\(/.test(v) && !/^var\(--[\w-]+\)$/.test(v));
 chk("exported plots can resolve every theme colour", !odd.length, odd.join(" "));
 // Value on the analysis scale at a horizontal position, from the axis itself
 const atX = id => {
@@ -100,7 +100,7 @@ const orchard = () => {
 };
 const groupsShown = () => { const o = orchard(); return Object.values(GROUPS).every(([est, lo, hi], i) => near(o.est[i], est) && near(o.bands[i][0], lo) && near(o.bands[i][1], hi)) && o.est.length === 3 && o.bands.length === 3; };
 chk("orchard plot: each group has its own estimate and interval, and no other band", groupsShown(), JSON.stringify(orchard()));
-chk("orchard plot: imputed studies are in no group", texts("orchardPlot").includes("imputed") && !texts("orchardPlot").includes("no group"));
+chk("orchard plot: imputed studies are in no group", texts("orchardPlot").includes("imputed") && !texts("orchardPlot").some(t => /no group/i.test(t)));
 const notes = [htmlText(await report()), await download("exportReportDOCX")];
 chk("orchard plot: the note says what the bands are", notes.every(t => t.includes("Diamond and band = estimate and 95% CI of each group") && !t.includes("random-effects weight. Thick bar")));
 {
@@ -150,7 +150,7 @@ globalThis.Worker = class {
     vm.runInNewContext(readFileSync(fileURLToPath(url), "utf8").replace(/^\uFEFF/, ""), { self: this.self, Float64Array, Float32Array, Int32Array, Uint8Array, Uint32Array, Set, Map, Math });
     workers.push(this);
   }
-  postMessage(data) { this.busy = true; if (!hold) setTimeout(() => { if (!this.dead) this.self.onmessage({ data }); this.busy = false; }, 0); }
+  postMessage(data) { this.job = data; this.busy = true; if (!hold) setTimeout(() => { if (!this.dead) this.self.onmessage({ data }); this.busy = false; }, 0); }
   terminate() { this.dead = true; }
 };
 const shown = id => $(id).style.display !== "none";
@@ -195,6 +195,48 @@ for (let i = 1; i <= rows.length; i++) cell(i, 1).value = "";
 await run();
 chk("and a run that fails", busy.length === 2 && busy.every(b => b.dead) && idle() && $("exportReportHTML").disabled);
 
+// A Multivariate run in between: what a worker finds after it would be said and stored over the Multivariate results
+const MV_ROWS = [0, 1, 2, 3].flatMap(s => [["S" + s, "A", s / 10, 0.04], ["S" + s, "B", s / 5, 0.05]]);
+fill("OR", rows);
+rows.forEach((_, i) => { modCell(i + 1, "year").value = String(1950 + i * 2 % 7); });
+await run();
+hold = false;
+await gosh(); await perm();
+chk("results to switch away from", await goshInReport() && await permInReport());
+fillMV(MV_ROWS);
+await run();
+chk("a Multivariate run: its report has neither", !(await goshInReport()) && !(await permInReport()) && (await report()).includes("Multivariate"));
+$("modeStandard").click();
+await run();
+chk("  back in Standard mode the GOSH plot of the same data is complete, the permutation test can be run", shown("goshPlotBlock") && await goshInReport() && shown("permRunBtn") && !$("permResults").textContent);
+{
+  const slow = start();
+  $("modeMultivariate").click();
+  chk("a switch of mode without a run stops neither: the Standard results are still those shown", slow.length === 2 && slow.every(w => !w.dead));
+  $("modeStandard").click();
+  $("modeMultivariate").click();
+  await run();
+  chk("a Multivariate run stops both", slow.every(w => w.dead) && idle());
+  $("announcer").textContent = "";
+  // As a browser that still delivers what was sent before the worker was stopped
+  const mvReport = await report();
+  slow.forEach(w => { w.onmessage({ data: { type: "error", message: "late" } }); w.onerror({ lineno: 0, message: "" }); });
+  await new Promise(r => setTimeout(r, 150));
+  chk("  a late answer is not said, shown or stored", !/GOSH|ermutation/.test($("announcer").textContent) && idle() && !$("goshInfo").textContent.includes("late") && (await report()).length === mvReport.length, $("announcer").textContent);
+  $("modeStandard").click();
+  await run();
+  hold = false;
+  await gosh(); await perm();
+  chk("  and back in Standard mode they can be started again", await goshInReport() && await permInReport());
+  const running = start();
+  $("modeMultivariate").click();
+  for (const w of running) w.self.onmessage({ data: w.job });
+  await until("the end of both", () => shown("goshPlotBlock") && $("permResults").textContent);
+  chk("after a switch of mode without a run they end in the Standard results and their report", await goshInReport() && await permInReport());
+  $("modeStandard").click();
+  hold = false;
+}
+
 while ($("modTags").querySelector("button")) $("modTags").querySelector("button").click();
 fill("OR", Array.from({ length: 9 }, (_, i) => [`S${i + 1}`, 3 + i % 4, 40, 6 + (i * 5) % 7, 38 + i, "", ""]));
 addModerator("dose", [1, 4, 2, 6, 3, 9, 5, 7, 8]);
@@ -204,5 +246,20 @@ choose("tauMethod", "GLMM");
 await run();
 chk("and a run with a GLMM, which has no permutation test", busy.length === 2 && busy.every(b => b.dead) && !shown("permSection") && !$("permResults").textContent && !shown("permProgress")
   && screenText("regressionPanel").includes("(GLMM)") && !(await permInReport()), screenText("regressionPanel").slice(0, 200));
+choose("tauMethod", "REML");
+await run();
+busy = start();
+document.body.dispatchEvent(new window.KeyboardEvent("keydown", { key: "C", ctrlKey: true, shiftKey: true, bubbles: true }));
+chk("so does Ctrl+Shift+C", busy.length === 2 && busy.every(b => b.dead) && idle() && $("exportReportHTML").disabled);
+
+console.log("--- Multivariate mode: names and squares ---");
+const outcome = "Pain & function <12 months", study = "Fernandez & Vandenberghe et al. 2019", variances = [4, 9, 16, 100];
+fillMV(variances.flatMap((v, i) => [[i ? `S${i + 1}` : study, outcome, i, v], [i ? `S${i + 1}` : study, "B", -i, v]]));
+await run();
+choose("mvForestView", "combined");
+const mvSVG = $("mvForestPlotCombined"), mvTexts = [...mvSVG.querySelectorAll("text")].map(t => t.firstChild?.nodeValue);
+chk("names with & and < as they were typed", [outcome, study].every(name => mvTexts.includes(name)), mvTexts.slice(0, 5).join(" / "));
+const areas = [...mvSVG.querySelectorAll("rect")].map(r => +r.getAttribute("width")).filter(w => w > 0 && w < 40).map(w => w * w);
+chk("areas of the squares as 1/vᵢ, also when all vᵢ are above 1", areas.length === 8 && near(areas[0] / areas[1], 9 / 4) && near(areas[0] / areas[2], 16 / 4) && Math.sqrt(areas[0]) > 8, areas.map(v => v.toFixed(1)).join());
 
 finish("tests of plots and workers");

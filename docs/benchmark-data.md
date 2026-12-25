@@ -443,7 +443,12 @@ Equal vi → RE = FE = 0.513. Pooled (DL): τ²=0.02186, I²=89.7%
 App formula (half-sum, matches metafor `escalc("PFT")`):
 yi = ½(arcsin(√(x/(n+1))) + arcsin(√((x+1)/(n+1)))),  vi = 1/(4(n+0.5))
 
-Back-transform: sin²(yi).
+Back-transform: sin²(yi), for PAS and PFT. metafor also has Miller's inversion for PFT (`transf.ipft(x, n)`), which needs a sample size; the app does not use it.
+
+**A limit beyond the range (corrected 2026-12-25).** sin²(x) rises again below 0 and falls above π/2. Before, a limit there was mirrored back into the range: 0 of 20 with PAS gave
+0.000 [0.047, 0.047]. It is now 0 or 1, as in metafor's `transf.iarcsin()`: 0.000 [0.000, 0.047]. The same holds for ZR2, whose tanh² rises again below 0. metafor's `transf.ztor2()`
+is tanh² without a limit and still mirrors, so its reference values are `transf.ztor2(pmax(x, 0))`. `run-crosscheck.mjs` ("Shown PAS", "Shown PFT", "Shown ZR2") and `run-ui-numbers.mjs`
+compare the shown limits. The back-transforms of all other types rise, or stay the same, everywhere; `tests.js` checks this.
 
 | Label   |      yi |       vi |
 |---------|--------:|---------:|
@@ -922,12 +927,17 @@ Let N = a+b+c+d, p_row = (a+b)/N, p_col = (a+c)/N, p11 = a/N.
 Convert marginal proportions to normal quantiles:
 h = Φ⁻¹(p_row),  k = Φ⁻¹(p_col)
 
-**Step 2 — Bisect for ρ**
+**Step 2 — Solve for ρ**
 
 Find ρ ∈ (−1, 1) such that:  Φ₂(h, k; ρ) = p11
 
-where Φ₂(h,k;ρ) is the standard bivariate normal CDF evaluated by 20-point
-Gauss-Legendre quadrature (64 bisection iterations; converges to ~1e-19).
+where Φ₂(h,k;ρ) is the standard bivariate normal CDF. Rows and columns are first exchanged so that ρ ≥ 0 and b ≤ c. The equation is
+then the same as P(X < h, Y > k) = b/N, which is Pearson's integral from ρ to 1. With t = cos θ:
+
+    P(X < h, Y > k) = (1/2π) ∫₀^arccos ρ exp(−(k−h)²/(2 sin²θ) − hk/(1 + cos θ)) dθ
+
+The integrand is evaluated with 20-point Gauss-Legendre on pieces that become shorter towards θ = 0, and the root is found for the angle
+arccos ρ. Φ and Φ⁻¹ are to about 1e-15 here. Every table with counts above 0 has one solution.
 
 **Step 3 — Delta-method variance**
 
@@ -941,10 +951,45 @@ This is the variance of the maximum-likelihood estimate with estimated threshold
 **Bug fixed 2026-12-23.** The app used √(p₁₁p₁₂p₂₁p₂₂) / (N·φ₂²), which is not the delta-method variance
 and was up to 2.1 times too large. The formula used before 2026-05-25 was also wrong.
 
----------|-------:|-------:|-------:|-------:|---------:|---------:|
+**Bug fixed 2026-12-25: |ρ| close to 1.** Φ₂ came from 20 points on [0, ρ], which miss the peak of the density near ±1, and from an
+approximation of Φ with an error of 1.5e-7. The equations have not changed. The exact root and the variance come from
+`scripts/tetrachoric_exact.R` (another integral; the variance from numerical derivatives of the root, without a formula):
+
+| a, b, c, d | ρ before | ρ now = exact | ρ metafor | vi before | vi now = exact | vi metafor |
+|---|---:|---:|---:|---:|---:|---:|
+| 100, 1, 1, 100 | .999952 | .999516282 | .999516259 | 4.6e-8 | 4.633e-7 | 2.855e-6 |
+| 100, 1, 2, 97 | .999222 | .998968991 | .998969409 | 1.126e-6 | 1.465e-6 | 2.349e-5 |
+| 90, 10, 1, 99 | .992140 | .992148341 | .992148728 | 3.388e-5 | 3.386e-5 | 3.204e-5 |
+| 500, 3, 4, 480 | left out | .999754867 | .999755301 | left out | 3.438e-8 | 5.655e-7 |
+| 45, 5, 10, 40 | .898146 | .898145659 | .898147649 | 2.4022e-3 | 2.4022e-3 | 2.4015e-3 |
+
+In 2026 random tables (N = 10 to 1e6, |ρ| up to .9999) the app is within 2e-12 of the exact ρ and within 5e-9 of the exact variance
+(relative). Before, ρ was off by more than 0.1 SE in 78 of them, the variance by more than 10% in 60, and 34 were left out.
+
+**metafor differs near ±1.** Its ρ comes from an optimiser and was within 4e-5 of the exact root up to |ρ| = .999. Above that it can be
+wrong (1.0565 for 343, 1, 3, 431, where the exact ρ is .999889), because its likelihood is cut off. Its
+variance comes from second differences with a step of 0.001 in ρ, which is too large if 1 − |ρ| is not much larger than that. In the same random tables:
+
+| \|ρ\| | metafor's vi / exact vi |
+|---|---|
+| below .9 | .9995 to 1.0005 |
+| .9 to .97 | .996 to 1.0002 |
+| .97 to .99 | .97 to .999 |
+| .99 to .999 | .18 to 1.6, sometimes missing |
+| .999 to .9999 | 1.8 to 35, sometimes missing |
+
+With steps of 2% of 1 − |ρ|, metafor's own likelihood gives the app's variance: 4.628e-7 for the first table, 3.434e-8 for the fourth.
+
+**Limits.** A variance below 1e-8 is raised to 1e-8 (`MIN_VAR`), as for every effect type. That happens here if 2(1 − |ρ|)/√(b + c) is below about 1e-4
+(for ρ > 0 and equal margins), such as 1e6, 1, 1, 1e6. A table is refused only if the nearest number to ρ is ±1, such as 1e9, 1, 1, 1e9.
+
+The four studies of the benchmark:
+
+| Label   | p_row  | p_col  |      h |      k |      rho |       vi |
+|---------|-------:|-------:|-------:|-------:|---------:|---------:|
 | Study 1 | 0.5000 | 0.5000 |  0.000 |  0.000 | 0.809018 | 0.005455 |
 | Study 2 | 0.4500 | 0.4200 | -0.126 | -0.202 | 0.654514 | 0.011386 |
-| Study 3 | 0.4125 | 0.4250 | -0.221 | -0.189 | 0.776535 | 0.008517 |
+| Study 3 | 0.4125 | 0.4250 | -0.221 | -0.189 | 0.776541 | 0.008517 |
 | Study 4 | 0.4700 | 0.4600 | -0.075 | -0.100 | 0.748453 | 0.007741 |
 
 Pooled (DL): FE=RE=0.760, τ²=0.000, I²=0.0%
@@ -1327,7 +1372,7 @@ block PET-PEESE-1.
 *Rosenthal (1979)*: How many null studies (yᵢ = 0) are needed to push the
 combined effect to non-significance?
 
-  sumZ = Σ |yᵢ|/SEᵢ  (absolute z-statistics; all studies counted positive)
+  sumZ = Σ yᵢ/SEᵢ  (with sign: studies in opposite directions cancel out, as in metafor's fsn(); the sign of the sum is squared away)
   N_fs = (sumZ / z_{α})² − k,  z_{α} = Φ⁻¹(0.95) = 1.6449
 
 *Orwin (1983)*: How many null studies to reduce |RE_FE| below a trivial threshold?
@@ -1336,15 +1381,15 @@ combined effect to non-significance?
 
 **Derivation** (k=13):
 
-sumZ = Σ|zᵢ| = 42.555
-N_Rosenthal = (42.555/1.6449)² − 13 = (25.870)² − 13 = 669.3 − 13 = 656.3 ≈ 656
+sumZ = Σzᵢ = −40.953
+N_Rosenthal = (−40.953/1.6449)² − 13 = 619.9 − 13 = 606.9 ≈ 607
 
 FE = −0.436
 N_Orwin = 13 · (0.436 − 0.1) / 0.1 = 13 · 3.36 = 43.7 ≈ 44
 
 | Statistic  | Value |
 |------------|------:|
-| rosenthal  |   656 |
+| rosenthal  |   607 |
 | orwin      |    44 |
 
 ---
@@ -1477,15 +1522,23 @@ Table II of the paper has p-values for both tests, but the study data (Cochrane 
 
 ### Benchmark PB-7: Trim-and-fill (L0, R0, Q0 estimators)
 
-**Algorithm** (Duval & Tweedie 2000; metafor 4.8-0 implementation):
+**Algorithm** (Duval & Tweedie 2000; as in metafor 5.2-1):
 
-Side detection: WLS regression yᵢ ~ [1, √vᵢ] with weights 1/vᵢ. Slope < 0 →
-side="right" (imputed studies are on the right; negate all yᵢ so the excess
-side becomes the most negative). Fallback to count-based detection when
-regression is singular (e.g. all vᵢ equal).
+Side detection: random-effects regression yᵢ ~ [1, √vᵢ] with the τ² estimator of
+the model, so with weights 1/(vᵢ + τ²). Slope < 0 → side="right" (imputed studies
+are on the right; all yᵢ are negated), otherwise side="left". Until 2026-12 the app
+used the weights 1/vᵢ of Egger's test, which gives another side in about 5% of random
+datasets. A published example is Konstantopoulos (2011, `dat.konstantopoulos2011`,
+k = 56, REML, L0): metafor imputes 11 studies on the right, pooled 0.206 instead of 0.128;
+the fixed-effect slope has the other sign, and the app imputed none.
+
+If all vᵢ are equal there is no slope, and metafor stops with an error. The app then
+counts the studies on both sides of the pooled estimate, and fills in on the side
+with fewer. A slope below 1e-10 of its SE counts as 0 (side="left"): it is the rounding
+error of effects that are symmetric.
 
 Working-scale convention: after optional negation all further calculations treat
-the excess side as the left (negative) end of the sorted array.
+the excess side as the right (largest) end of the sorted array.
 
 Iterative algorithm (same structure for L0, R0, Q0):
 1. Sort yᵢ ascending (in working scale). Initialise k0 = 0.
@@ -1557,20 +1610,20 @@ tf_Q0 <- trimfill(res_rr, estimator="Q0")
 
 This dataset was constructed to produce clearly different k0 values across the
 three estimators (L0=4, R0=3, Q0=6), making it ideal for unit-testing all paths.
-Side detection: side="right" (negated internally); filling adds studies on the
+Side detection: side="left" (positive slope, not negated); filling adds studies on the
 left (negative yi) side.
 
 Data:
 ```
-yi:  −1.0  −0.8  −0.6  −0.4  −0.2   0.0   0.2   0.4   0.5   0.8   1.2   1.8
-vi:   0.30  0.20  0.40  0.10  0.15  0.20  0.25  0.35  0.80  1.00  1.20  1.50
+yi:  −1.0  −0.8  −0.6  −0.4  −0.2   0.0   0.1   0.3   0.5   0.8   1.2   1.8
+vi:   0.30  0.20  0.40  0.10  0.15  0.20  0.50  0.60  0.80  1.00  1.20  1.50
 ```
 
-R code (metafor 4.8-0):
+R code (metafor 5.2-1):
 ```r
 library(metafor)
-yi <- c(-1.0,-0.8,-0.6,-0.4,-0.2, 0.0, 0.2, 0.4, 0.5, 0.8, 1.2, 1.8)
-vi <- c( 0.30,0.20,0.40,0.10,0.15,0.20,0.25,0.35,0.80,1.00,1.20,1.50)
+yi <- c(-1.0,-0.8,-0.6,-0.4,-0.2, 0.0, 0.1, 0.3, 0.5, 0.8, 1.2, 1.8)
+vi <- c( 0.30,0.20,0.40,0.10,0.15,0.20,0.50,0.60,0.80,1.00,1.20,1.50)
 res <- rma(yi, vi, method="DL")
 for (est in c("L0","R0","Q0")) {
   tf <- trimfill(res, estimator=est)
@@ -1584,7 +1637,7 @@ for (est in c("L0","R0","Q0")) {
 | R0        |  3 |  −0.3302   |
 | Q0        |  6 |  −0.4490   |
 
-All values verified against metafor 4.8-0 (tolerance 0.001).
+All values verified against metafor 5.2-1 (tolerance 0.001).
 
 ---
 
@@ -1602,21 +1655,26 @@ Warning: NaNs produced
 Error in if (k0.new < 0) ... : missing value where TRUE/FALSE needed
 ```
 
-The discriminant `2k² − 4·Sr + ¼` goes negative on the trimmed dataset, making
-the Q0 formula undefined. R cannot recover from this.
+The discriminant `2k² − 4·Sr + ¼` is negative for the centre of the trimmed data, so Q0 has no value.
 
-JS behaviour (trimfill.js): the iterative algorithm tries k0=3 on the first pass
-(full-k discriminant is positive: disc=4.25), then re-runs with 3 studies trimmed.
-On the trimmed set of 3 studies the discriminant becomes −3.75 < 0. JS detects
-`disc < 0` and breaks immediately with `k0=0`, `converged=false`,
-`reason='q0_disc_negative'` — no fill is applied. This is a graceful degradation
-where R errors fatally.
+**Trim-and-fill has no result** in the app where `trimfill()` stops with an error:
 
-**Expected JS output (no fill; pooled = original 6 studies, DL):**
+| Case | `convergence.reason` | metafor 5.2-1 |
+|---|---|---|
+| fewer than 3 studies | `few_studies` | error |
+| k0 does not settle in 100 rounds | `max_iters` | "Trim and fill algorithm did not converge." |
+| negative number under the root of Q0 | `q0_disc_negative` | the error above |
+| R0, and all effects are on one side of the centre or at it | `r0_one_side` | "argument must be coercible to non-negative integer" |
+
+`trimFill()` then returns no filled studies. The screen and both reports give the reason (`trimFillProblem()` in `sections.js`), and no k0 or adjusted estimate.
+Before, they said "k₀ = 0", or gave the last k0 with an adjusted estimate. The one exception is data with equal vᵢ, where metafor has no slope for the side and the app counts (see PB-7).
+The interval of the adjusted estimate uses the chosen CI method; metafor's is always the normal one.
+
+**Expected in the benchmark (no filled studies, so the pooled result of the 6 studies, DL):**
 
 | Field   | Value       |
 |---------|-------------|
-| k0      | 0           |
+| filled  | 0           |
 | b_tf    | 0.19309212  |
 | se_tf   | 0.13800816  |
 | tau2_tf | 0.02782229  |
@@ -2132,18 +2190,15 @@ app returns the model without selection (δ = 0) whenever that fits as well.
 
 ### BETA selection model se_mu Hessian divergence (F-33)
 
-The app gives se_mu = 0.310 for BETA-1 (BCG, two-sided) and metafor 4.8.0 0.153, with the same estimates and
-likelihood. metafor's value is an artefact of its integration tolerance, see the section above. The app's value was
-also confirmed with a different integration scheme and by the profile likelihood (0.30–0.33).
+The app gives se_mu = 0.310 for BETA-1 (BCG, risk ratios, two-sided) and metafor 0.153, with the same estimates and
+likelihood. metafor's value is an artefact of its integration tolerance, see the section above.
 
-**diff_benchmarks.mjs tolerance:** `se_mu` for the BETA model uses
-`approxEqual(..., 'betaDelta')`, which allows 20% of max(|expected|, 1). For
-values below 1 that is ±0.20 absolute, so it covers the 0.157 gap but is a weak
-regression check. `tests.js` checks the JS value to within
-`max(0.05, 0.6 × |expected|)`.
+`generate.R` therefore takes se_mu, z and p of BETA-1 from an own maximisation of the same likelihood, with `integrate()` on
+pieces between the points where the weights are not smooth: SE 0.310096, z −3.17942, p .001476. The app gives 0.310095, −3.17944 and
+.001476. `diff_benchmarks.mjs` compares them with the default tolerance (±0.0001). The other values of the block are metafor's.
 
-**Impact on inference:** the JS confidence interval for μ is about twice as wide
-as metafor's on this dataset, which can change conclusions. Do not adjust the JS
+**Impact on inference:** the app's confidence interval for μ is about twice as wide
+as metafor's on this dataset, which can change conclusions. Do not adjust the app's
 value to match metafor's.
 
 ### META_REGRESSION_BENCHMARKS — R-verified with one documented QE difference
@@ -2176,7 +2231,7 @@ df = k − p internally.
 
 ## RVE_BENCHMARKS (rvePooled) — derivation notes
 
-Five benchmark entries covering `rvePooled()` in `regression.js`: RVE-1 through RVE-3 (default ω²=0 mode) and RVE-MoM-1/2 (MoM mode).
+Six benchmark entries covering `rvePooled()` in `regression.js`: RVE-1 through RVE-3 (default ω²=0 mode) and RVE-MoM-1 through RVE-MoM-3 (MoM mode).
 
 ### Landscape of RVE approaches
 
@@ -2184,27 +2239,36 @@ Four distinct approaches exist in the literature and major packages. None is ide
 
 | Approach | WLS weights | ρ in WLS? | Variance components | Sandwich scale | Package |
 |----------|------------|-----------|--------------------|----|---------|
-| **App default** (HTJ 2010 CR1) | Σᵢ⁻¹ via Sherman-Morrison (ρ-structured) | ✓ | none (ω²=0 assumed) | m/(m−1) | — |
-| **App MoM** (`omega2:"MoM"`) | 1/(vᵢⱼ+τ²+ω²) from 2-step | ✗ | ω² (between-cluster) + τ² (within-cluster) via MoM | m/(m−p) | robumeta HIER |
+| **App default** (HTJ 2010 CR1) | Σᵢ⁻¹ via Sherman-Morrison (ρ-structured) | ✓ | none (τ²=ω²=0 assumed) | m/(m−p) | — |
+| **App MoM** (`omega2:"MoM"`) | 1/(vᵢⱼ+τ²+ω²) from 2-step | ✗ | τ² (between-cluster) + ω² (within-cluster) via MoM | m/(m−p) | robumeta HIER |
 | **robumeta CORR** (default) | 1/(kᵢ·avg\_vᵢ+τ²) from 1-step | ✗ | τ² only (single component), cluster-average weights | m/(m−p) | robumeta |
-| **metafor `robust()`** | 1/(vᵢⱼ+τ²\_rma) from fitted rma() | ✗ | uses τ² from prior rma() fit, not re-estimated | m/(m−1) | metafor |
+| **metafor `robust()`** | 1/(vᵢⱼ+τ²\_rma) from fitted rma() | ✗ | uses τ² from prior rma() fit, not re-estimated | m/(m−p), its C/(C−p) | metafor |
 
 **Key differences:**
 
 - **ρ in WLS:** The app default is the only approach that incorporates the assumed within-cluster correlation ρ into the GLS weights (via the Sherman-Morrison inverse of the block-diagonal covariance). All others use diagonal working weights (ignoring within-cluster correlation in the WLS step, handling it only implicitly through the sandwich).
 
-- **Variance components:** The app default and metafor `robust()` do not estimate separate heterogeneity from the cluster structure — they rely on the existing τ² from a prior RE model fit (metafor) or assume ω²=0 (app). The MoM approaches (robumeta HIER/CORR) estimate heterogeneity directly from cluster-level residuals.
+- **Variance components:** The app default and metafor `robust()` do not estimate separate heterogeneity from the cluster structure — they rely on the existing τ² from a prior RE model fit (metafor) or assume none (app). The MoM approaches (robumeta HIER/CORR) estimate heterogeneity directly from cluster-level residuals.
 
-- **robumeta CORR vs HIER:** Both robumeta models use no ρ in WLS, but differ in what they estimate. CORR (robumeta default) uses cluster-average initial weights and estimates a single τ² component. HIER uses 1/vᵢⱼ initial weights and estimates two components (ω² between-cluster, τ² within-cluster). CORR is conceptually closer to a GLS with exchangeable within-cluster correlation; HIER is a two-level random effects model.
+- **robumeta CORR vs HIER:** Both robumeta models use no ρ in WLS, but differ in what they estimate. CORR (robumeta default) uses cluster-average initial weights and estimates a single τ² component. HIER uses 1/vᵢⱼ initial weights and estimates two components (τ² between-cluster, ω² within-cluster, as in robumeta's help page). CORR is conceptually closer to a GLS with exchangeable within-cluster correlation; HIER is a two-level random effects model.
 
-- **SE scale:** The app default uses m/(m−1) (standard CR1 finite-sample correction). The MoM mode uses m/(m−p) matching robumeta's `sqrt(N/(N−(p+1)))` — equivalent for intercept-only (p=1), larger for regression.
+- **SE scale:** All four use m/(m−p), where p counts the intercept: robumeta's `sqrt(N/(N−(p+1)))`, with p without the intercept, is the same. Without moderators it is m/(m−1).
 
-- **When they diverge materially:** If ω²>0 (real between-cluster heterogeneity beyond sampling error), the MoM approaches re-weight studies toward equal-weight-per-cluster, changing point estimates. The app default keeps ρ-structured GLS weights unchanged. For datasets with no between-cluster heterogeneity (ω²≈0), all approaches converge.
+  **Corrected 2026-12-25:** the app default used m/(m−1) with moderators too, so SEs were too small by √((m−p)/(m−1)). `generate.R` had a copy of the formula with the same factor, so RVE-3 agreed with it. RVE-3 now
+  comes from metafor: `rma.mv()` with the working V of `vcalc()`, then `robust()`. The page never calculated this: its RVE has no moderators, where the two factors are equal.
+
+  | Data, moderator | Coefficient | SE before | SE now, metafor | p before | p now, metafor |
+  |---|---|---|---|---|---|
+  | RVE-3 (4 clusters) | intercept | 0.1241 | 0.1520 | .935 | .947 |
+  | RVE-3 | x | 0.0481 | 0.0590 | .111 | .155 |
+  | `dat.konstantopoulos2011`, year (11 clusters) | year | 0.00988 | 0.01041 | .206 | .228 |
+
+- **When they diverge materially:** If τ²>0 or ω²>0 (real heterogeneity between or within clusters beyond sampling error), the MoM approaches re-weight studies toward equal-weight-per-cluster, changing point estimates. The app default keeps ρ-structured GLS weights unchanged. For datasets without heterogeneity (τ²≈0 and ω²≈0), the approaches are close.
 
 **App default is most faithful to HTJ 2010:** Hedges, Tipton & Johnson (2010, *Research Synthesis Methods* 1:39–65) present the ρ-structured WLS + CR1 sandwich as the primary estimator. The variance-component estimation in robumeta is a later extension (Tipton 2015) aimed at improving SE coverage when cluster sizes are heterogeneous.
 
 **Future UI options to consider:**
-- Expose `omega2:"MoM"` as a checkbox ("Estimate between-cluster heterogeneity") — useful when cluster sizes are heterogeneous and ω² is expected to be non-trivial.
+- Expose `omega2:"MoM"` as a checkbox ("Estimate heterogeneity between and within clusters") — useful when cluster sizes are heterogeneous and τ² is expected to be non-trivial.
 - Add robumeta CORR as a third mode — requires cluster-average initial weights (different first-pass WLS structure from both current modes).
 - Add metafor-style mode — use τ² from the RE pooled estimate as the working variance inflation rather than 0 or MoM-estimated components.
 
@@ -2230,11 +2294,11 @@ b_i = (WY_i − ρ·S_i·SY_i/c_i) / (1−ρ) where WY_i = Σwⱼyⱼ, SY_i = Σ
 
 ```
 g_i = (WXE_i − ρ·S_i·SE_i/c_i) / (1−ρ)   residual score, WXE_i = Σwⱼeⱼ, SE_i = Σ√wⱼeⱼ
-V̂(β̂) = m/(m−1) · Σg_i² / (ΣA_i)²
+V̂(β̂) = m/(m−p) · Σg_i² / (ΣA_i)²
 df = m − p  (m = cluster count, p = num predictors including intercept)
 ```
 
-For meta-regression (p > 1), A_i and b_i are p×p and p-vectors respectively; V̂(β̂) = m/(m−1)·B⁻¹·(Σg_ig_i')·B⁻¹.
+For meta-regression (p > 1), A_i and b_i are p×p and p-vectors respectively; V̂(β̂) = m/(m−p)·B⁻¹·(Σg_ig_i')·B⁻¹.
 
 ### MoM mode formula (omega2:"MoM")
 
@@ -2266,9 +2330,9 @@ where `sumXJX = Σᵢ sumXᵢ·sumXᵢ'`, `sumXWJWX = Σᵢ SXᵢ·SXᵢ'`, `sum
 
 ### R reference code
 
-`generate.R` blocks RVE-1 through RVE-3 implement `rve_manual()` and `rve_manual_reg()` — pure-R functions that mirror the exact formula above (no external packages required). Expected values match JS output to 7 d.p.
+`generate.R` blocks RVE-1 through RVE-3 use metafor: `robust(rma.mv(yi, V, mods), cluster, adjust = TRUE)` with V from `vcalc()`, the working covariance matrix. The app agrees to 7 d.p.
 
-Blocks RVE-MoM-1 and RVE-MoM-2 use `robu(..., modelweights="HIER", small=FALSE)` from the `robumeta` package for cross-validation of the MoM mode. Requires `install.packages("robumeta")`.
+Blocks RVE-MoM-1 through RVE-MoM-3 use `robu(..., modelweights="HIER", small=FALSE)` from the `robumeta` package for the MoM mode. Requires `install.packages("robumeta")`.
 
 ### Benchmark entries
 
@@ -2279,6 +2343,7 @@ Blocks RVE-MoM-1 and RVE-MoM-2 use `robu(..., modelweights="HIER", small=FALSE)`
 | RVE-3 | 4-cluster 8-study | `x` (continuous) | 0.80 | 4 | 8 | 2 | ω²=0 (default) |
 | RVE-MoM-1 | same as RVE-1 | none | n/a | 3 | 6 | 2 | MoM: ω²=0.0224, τ²=0.0094 |
 | RVE-MoM-2 | same as RVE-2 | none | n/a | 4 | 8 | 3 | MoM: ω²=0.0323, τ²=0.0258 |
+| RVE-MoM-3 | 6-cluster 12-study | `x` (continuous) | n/a | 6 | 12 | 4 | MoM: ω²=0.0076, τ²=0.2082 |
 
 ### I² in RVE output (F-06)
 
@@ -2311,24 +2376,43 @@ REML log-likelihood concentrated over μ analytically; optimised with BFGS in lo
 ### I² formula
 
 ```
-vi_typical = 1 / Σ(1/vᵢ)
-I²_within  = 100 · σ²ᵤ / (σ²ᵤ + σ²ₜ + vi_typical)
-I²_between = 100 · σ²ₜ / (σ²ᵤ + σ²ₜ + vi_typical)
+ṽ          = (k − 1) / (Σw − Σw²/Σw),  w = 1/vᵢ
+I²_within  = 100 · σ²ᵤ / (σ²ᵤ + σ²ₜ + ṽ)
+I²_between = 100 · σ²ₜ / (σ²ᵤ + σ²ₜ + ṽ)
 ```
 
-Note: metafor's default I² for `rma.mv` uses a different denominator — `(k−1)/c`
-(the DL denominator) rather than `1/Σ(1/vᵢ)`. The generate.R blocks apply our
-formula to produce comparable values.
+ṽ is the typical variance of Higgins & Thompson (2002, eq. 9), the same as in the I² of `meta()` (F-29 above). Cheung (2014, eq. 14)
+uses it for the three-level model, and Assink & Wibbelink (2016, Listing 10) print it as R code, with a worked example.
+
+`rma.mv()` gives no I². metafor's website ("I² for Multilevel and Multivariate Models") calculates it with ṽ = (k − p)/tr(P),
+P = W − WX(X′WX)⁻¹X′W, W = V⁻¹. Without moderators and with independent sampling errors that is the formula above. `generate.R`, `crosscheck.R`,
+`published.R` and `compare_robust.R` calculate P from V and X of the fitted model.
+
+**Corrected 2026-12-25.** Before, the app used 1/Σ(1/vᵢ), which leaves out the number of effects. That is about 1/k of ṽ, so I² was too high.
+`generate.R` had a copy of the same formula, so the benchmarks agreed, and `diff_benchmarks.mjs` did not compare I² at all. Total I² (within + between), REML:
+
+| Data | Effects | metafor's website | App before | App now |
+|------|---------|-------------------|------------|---------|
+| `dat.konstantopoulos2011`, schools in districts | 56 | 95.187 | 99.914 | 95.187 |
+| `dat.assink2016` | 100 | 93.063 | 99.927 | 93.063 |
+| `dat.berkey1998`, outcomes in trials, as if independent | 10 | 98.311 | 99.845 | 98.311 |
+| random, 21 effects | 21 | 25.290 | 87.950 | 25.290 |
+
+`crosscheck.R` compares both parts on these, seven more random datasets and edge cases ("Three-level", "Three-level I2"): equal variances, three effects, σ² = 0, one very
+precise effect. If each effect is its own cluster, the data cannot separate the two parts, but their sum is the I² of `rma()`.
+
+Estimates, SEs, intervals, σ² and the likelihood have not changed.
 
 ### R cross-validation
 
-`generate.R` blocks **THREE-1** and **THREE-2** call
-`rma.mv(yi, vi, random=~1|cluster/study, method="REML")`.
+`generate.R` blocks **THREE-1** to **THREE-4** call
+`rma.mv(yi, vi, random=~1|cluster/study)`, with REML (1, 2) and ML (3, 4).
 
 In metafor's sigma2 vector: `sigma2[1]` = between-cluster (= `tau2_between`),
 `sigma2[2]` = within-cluster (= `tau2_within`).  
-`logLik` from R includes −k/2·log(2π); the JS implementation omits this constant
-(cancels in optimisation).
+`logLik` is metafor's, with all constants (since 2026-12-25). The search itself leaves out −(k − 1)/2·log(2π) + ½·log|X′X| with REML, where |X′X| = k, and
+−k/2·log(2π) with ML; `meta3level()` adds them. Before, the app left out ½·log(k) with REML: −9.971 instead of −7.959 for `dat.konstantopoulos2011` (k = 56).
+Estimates did not change. `diff_benchmarks.mjs` and `run-crosscheck.mjs` compare it, with REML and ML.
 
 Agreement with R (metafor 4.8.0):
 
@@ -2350,6 +2434,7 @@ Agreement with R (metafor 4.8.0):
 
 Compared with `rma.mv()` on 180 fits in the session of 2026-12-23, 44 of which are in `scripts/crosscheck_models.R`.
 
+- **I² per outcome (corrected 2026-12-25):** see below.
 - **AIC, BIC, AICc (F-09, resolved 2026-12-23):** now equal to metafor's, for REML and ML. They count the fixed effects and the
   parameters of Ψ; BIC uses n − q observations for REML. Before, REML left out the fixed effects.
 - **Several maxima:** the app searched from one starting point and could stop at a lower maximum. It now starts from several
@@ -2362,6 +2447,50 @@ Compared with `rma.mv()` on 180 fits in the session of 2026-12-23, 44 of which a
   tested all coefficients, including the pooled effects, which is metafor's default for a model without an intercept
   (`mods = ~ outcome + x - 1`), although the app calls it a test of moderators. In MV-4 QM was 30.25 (df = 3, p < .001) and is
   now 3.49 (df = 1, p = .062). Without moderators QM still tests all pooled effects.
+
+### I² per outcome
+
+```
+I²ⱼ = 100 · τ²ⱼ / (τ²ⱼ + ṽⱼ),   ṽⱼ = (nⱼ − 1) / trⱼ(P),   P = W − WX(X′WX)⁻¹X′W,   W = V⁻¹
+```
+
+trⱼ sums the diagonal elements of the effects on outcome j. This is the formula of metafor's website ("I² for Multilevel and Multivariate Models") for a model with one mean per outcome.
+
+**With moderators** nⱼ − 1 becomes nⱼ − pⱼ, where pⱼ counts the coefficients of outcome j:
+
+- its intercept and its separate slopes count as 1 each;
+- a common slope counts as nⱼ / n, where n is the number of effects on the outcomes that share it. An outcome in which the moderator has one value has no part in the slope.
+
+**This is a choice of the app.** metafor's website has no formula per outcome for a model with moderators, and no example. The rule depends only on the design, not on ρ or the variances, and nⱼ − pⱼ always adds up
+to n − p, the number that the website uses for the whole model. It is nⱼ − 1 without moderators. With a common slope the app shows a note below the table.
+
+trⱼ(PV) is no substitute, where PV = I − WX(X′WX)⁻¹X′ takes the fixed effects out. It is the same without a common slope. But PV is not symmetric, and with a common slope and ρ near 1 the part of one outcome in
+the slope can be below 0 or above 1. In two small datasets (in `tests.js`) the parts were −1.04 and 2.04 (ρ = .95), and −3.02 and 4.02 (ρ = .99).
+
+`generate.R` (MV-4) and `crosscheck_models.R` calculate nⱼ − pⱼ from X and trⱼ(P) from V and X of the fitted `rma.mv()` object. The cross-check has common slopes with ρ from 0 to .99, a moderator with three categories
+(two columns), missing outcomes, and a moderator that does not vary within one outcome.
+
+**No I²** ("—", with a note) if nⱼ − pⱼ is 0 or less, such as for an outcome with one study.
+
+**Calculation:** V is block-diagonal, so P comes from the Cholesky factor of each study's V and an orthonormal basis of the whitened X; no n×n matrix is inverted. The fit is about as fast as before.
+
+**When is τ² shown as 0.000?** Below 0.01% of ṽⱼ (`viTypical`). For an outcome with one study that is the harmonic mean of its variances, here its only variance.
+ṽⱼ is the right scale, because it is what τ² is compared with in I²: with ρ near 1 it is far below the variances, and a limit relative to them would call a τ² with an I² above 1% zero.
+
+**Before,** the app used the median sampling variance of the outcome. That ignores very precise studies and the correlations, and gave a lower I² in 5 of the 6 cases that were looked at. REML, UN:
+
+| Data | Outcome | App before | metafor's website, app now |
+|------|---------|------------|----------------------------|
+| `dat.berkey1998`, its own covariances | AL | 95.6 | 94.9 |
+| | PD | 67.3 | 75.2 |
+| `dat.berkey1998`, ρ = 0.5 | AL | 95.6 | 95.3 |
+| | PD | 69.2 | 78.6 |
+| `dat.riley2003`, ρ = 0.5 | DFS | 59.3 | 67.3 |
+| | OS | 44.3 | 63.5 |
+| `dat.kalaian1996`, ρ = 0.66 | math | 11.5 | 34.2 |
+| | verbal | 3.5 | 8.6 |
+
+The website prints 94.86 and 75.19 for the first; `published.js` has these. `run-crosscheck.mjs` ("Multivariate") compares I² of 77 fits, 62 of them with moderators. Estimates, SEs, intervals, Ψ and the likelihood have not changed.
 
 ---
 
@@ -2846,11 +2975,11 @@ models (Kim & Viechtbauer 2022; van Aert & van Assen 2023).
 
 ### EB-1 — BCG Vaccine log-RR (GENERIC, k=13)
 
-**Method:** Morris (1983) Empirical Bayes τ² estimator. Uses the same RE-weighted Q(τ²) statistic as PM but with a scaled update step:
+**Method:** Morris (1983) Empirical Bayes τ² estimator, defined by the steps
 
 adj = (Q(τ²) · k/(k−1) − k) / W,  τ² ← max(0, τ² + adj)
 
-where W = Σ wᵢ = Σ 1/(vᵢ+τ²). Both PM and EB converge to the fixed point Q(τ²) = k−1; EB simply takes a step scaled by k/(k−1) rather than 1, reaching the same limit with fewer iterations. Numerical differences from PM are sub-0.001.
+where W = Σ wᵢ = Σ 1/(vᵢ+τ²). They end at Q(τ²) = k−1, the solution of PM, so since 2026-12-25 the app finds both with the same Newton steps; see "Data at the limits".
 
 **R (generate.R block EB-1):**
 - tau2 = 0.318069, RE = −0.714968
@@ -2863,9 +2992,7 @@ where W = Σ wᵢ = Σ 1/(vᵢ+τ²). Both PM and EB converge to the fixed point
 
 ### PMM-1 — BCG Vaccine log-RR (GENERIC, k=13)
 
-**Method:** Paule-Mandel Median (PMM). Like PM, uses RE weights wᵢ = 1/(vᵢ + τ²), but finds τ² where Q(τ²) = χ²₀.₅(k−1) (the median of chi-square(k−1)) rather than its mean (k−1). Implemented as a fixed-point iteration:
-
-τ² ← max(0, τ² + (Q(τ²) − χ²₀.₅(k−1)) / W)
+**Method:** Paule-Mandel Median (PMM). Like PM, uses RE weights wᵢ = 1/(vᵢ + τ²), but finds τ² where Q(τ²) = χ²₀.₅(k−1) (the median of chi-square(k−1)) rather than its mean (k−1). Implemented with the steps of PM; see "Data at the limits".
 
 Because χ²₀.₅(k−1) < k−1 for k > 2, the iteration target is smaller than PM's, resulting in a slightly larger τ² (more conservative). Gives a median-unbiased τ² estimate.
 
@@ -2886,13 +3013,27 @@ Under H(τ²): Q_FE ~ Σᵢ λᵢ(τ²) χ²(1), where λᵢ(τ²) are the k−1
 - P = diag(1/vᵢ) − (1/vᵢ)(1/vᵢ)ᵀ / W  (FE P matrix, fixed)
 - S = diag(√(vᵢ + τ²))  (depends on τ²)
 
-For p=1 (intercept-only), S·P·S = diag(dᵢ) − bᵢbᵢᵀ/W where dᵢ = (vᵢ+τ²)/vᵢ, bᵢ² = (vᵢ+τ²)/vᵢ². Eigenvalues are found via the secular equation:
+**CDF method:** numerical inversion of the Laplace transform (1/s)·Π(1 + 2λⱼs)^(−1/2) on a hyperbola through the saddle point of the integrand, which depends on the λⱼ and on q (see `quadraticFormCDF()`); about 40 to 90 terms. Checked with:
 
-Σᵢ bᵢ²/(dᵢ − λ) = W
+| λⱼ | q | Reference | Largest difference |
+|---|---|---|---|
+| all 1, 29 values of n from 1 to 2000 | 0.3n to 3n | `pchisq()` | 5e-14 |
+| 104 sets of 2 to 500, ratio of largest to smallest up to 1e13 | 0.4 to 1.5 times Σλ, or the median | `davies()`, `farebrother()` and `imhof()` (`CompQuadForm`), where two of these agree to 1e-10 | 7e-11, not more than these differ from each other |
 
-The k−1 roots are located by bisection in the intervals (d_(i+1), d_(i)) (sorted decreasing d).
+Until 2026-12-25 the path was Talbot's contour (Weideman 2006) with 24 nodes, the same for all λⱼ. That loses its digits with many λⱼ: for λⱼ = 1 and q = 0.8n the error was 7e-6 for n = 40, 0.01 for 80, 0.07 for 100 and 1 for 140.
+**So τ² with GENQM was wrong for many studies.** Random data (yᵢ uniform on −1 to 1, vᵢ uniform on 0.01 to 0.31; `rma(method="GENQM", weights=1/vi)`, tolerance 1e-12):
 
-**CDF method:** numerical inversion of the Laplace transform (1/s)·Π(1 + 2λⱼs)^(−1/2) on Talbot's contour (Weideman 2006), 24 nodes, accurate to about 1e-12. It replaces an Imhof integral that failed for small k.
+| Studies | Moderators | metafor | App before | App now |
+|---|---|---|---|---|
+| 40 | 0 | 0.2875145 | 0.2875145 | 0.2875145 |
+| 100 | 0 | 0.2554725 | 0.2554722 | 0.2554725 |
+| 300 | 0 | 0.2176461 | 1.6338188 | 0.2176461 |
+| 300 | 1 | 0.2125445 | 0.5061118 | 0.2125445 |
+| 1000 | 0 | 0.2413624 | 3.5928768 | 0.2413624 |
+
+The eigenvalues themselves are not calculated. Their product is a determinant, which the matrix determinant lemma gives in k steps, also with moderators (design matrix X):
+
+Πⱼ(1 + 2λⱼs) = Πᵢ eᵢ · det(X′AE⁻¹X) / det(X′AX), with eᵢ = 1 + 2s(vᵢ+τ²)/vᵢ, E = diag(eᵢ) and A = diag(1/vᵢ)
 
 **Pooled estimate convention:** metafor GENQM uses FE weights for the pooled estimate; the app uses RE weights 1/(vᵢ+τ²), consistent with all other estimators. Expected RE in the benchmark is the app's RE value.
 
@@ -3064,8 +3205,12 @@ n = 100 per study, using DL. yi and vi come from metafor `escalc()`, and the app
 | Type | yi | vi | Back-transform |
 |------|----|----|----------------|
 | ARAW | α | 2k(1−α)² / [(k−1)(n−2)] | none |
-| ABT | −ln(1−α) | 2k / [(k−1)(n−2)] | 1 − exp(−yi) |
-| AHW | 1 − (1−α)^(1/3) | 18k(n−1)(1−α)^(2/3) / [(k−1)(9n−11)²] | 1 − (1−yi)³ |
+| ABT | −ln(1−α) | 2k / [(k−1)(n−2)] | 1 − exp(−yi), 0 below yi = 0 |
+| AHW | 1 − (1−α)^(1/3) | 18k(n−1)(1−α)^(2/3) / [(k−1)(9n−11)²] | 1 − (1−yi)³, 0 below yi = 0 and 1 above yi = 1 |
+
+**Limits beyond 0 and 1 (changed 2026-12-25).** As in metafor's `transf.iabt()` and `transf.iahw()`. Before, a confidence or prediction limit could be shown below 0, and with AHW above 1:
+α = 0.05 with 3 items and 12 people was 0.050 [−1.779, 0.675] with ABT and is now 0.050 [0.000, 0.675]. An observed α is never below 0, so only limits and estimates of models change.
+`run-crosscheck.mjs` ("Shown ABT", "Shown AHW") and `run-ui-numbers.mjs` compare the shown values. ARAW is not transformed: its limits are shown as they are, as in metafor.
 
 **Bug fixed 2026-12-23.** The app had k² instead of k in the ARAW and AHW variances, so they were too
 large by a factor of about k. The benchmarks missed it because `generate.R` and `compare.R` used copies of
@@ -3147,7 +3292,7 @@ writes `js/tests/crosscheck_reference.json`. `js/tests/harness/run-crosscheck.mj
 - **UCOR:** metafor's ₂F₁ (package gsl) is off by up to about 5e-4 of yi when r is near 0. For r = −0.04,
   n = 12, direct integration gives −0.0425673, as the app does; metafor gives −0.0425900.
 - **RTET:** metafor fits it numerically, so agreement is to about 2e-4. With a zero cell the app adds 0.5;
-  metafor does not.
+  metafor does not. Near ±1 metafor's variance is wrong: 30 tables up to there are compared with the exact root; see "Tetrachoric correlation algorithm".
 - **GENQ, SQGENQ, GENQM:** metafor also pools with the custom weights; the app pools with 1/(vᵢ+τ²).
 - **TES:** χ² agrees to 1e-4 only, because metafor cuts its integral over the true effects at ±5τ. The exact p is
   compared up to 15 studies, beyond that metafor is too slow.
@@ -3171,7 +3316,6 @@ likelihood at least as high; estimates are compared if both found the same maxim
 - **Location-scale, τ² = 0 for some or all studies:** the scale coefficients go to minus infinity or are not identified. metafor
   prints whatever values its search stopped at. The app reports no standard errors and says why.
 - **Step function:** metafor stops weights at 100, the app does not.
-- **Identical effects in all studies:** the app gives a robust SE of 0, metafor none. Not in the data.
 - **Orwin's N** equals metafor's with `weighted = TRUE`.
 
 **Two maxima of the likelihood (ML and REML).** With one study far more precise than the others, the likelihood of τ² can have a maximum at 0
@@ -3180,6 +3324,87 @@ Example (ML): yᵢ = (0.589, −0.349, 0.899, 1.862, −0.043, 0.899, 0.002), v�
 Checked with 900 random datasets made to cause this (k = 3 to 14, one very precise study in two thirds, with and without a moderator) against a grid
 search of the likelihood. τ² = 0 was better than the app's estimate in 130 with ML and 1 with REML before, and in none after. With ML, metafor is
 still below the best likelihood in 79.
+
+**REML and ML find the highest maximum (2026-12-26).** Plain Fisher scoring can step to and fro over the maximum ("did not converge", with a τ² that can be far off), or stop at the lower of two maxima, also if that is not at 0.
+`highestTau2()` in `tau2.js` corrects a step when the last two show that it is far too long or too short, and then looks for other maxima; it explains why it can stop looking at max(vᵢ) − 2·min(vᵢ). The worker of the permutation test has a copy.
+The tolerance and the largest number of iterations are the same. Checked against a dense search of the likelihood (k = 3 to 23, SEs from 0.02 to 1, τ from 0 to 1):
+
+| Random data | | below the highest maximum | not converged | mean iterations |
+|---|---|---|---|---|
+| 2.6 million, pooled | REML | 890 → 5 | 863 → 0 | 11.2 → 8.1 |
+| | ML | 784 → 49 | 4608 → 0 | 10.0 → 7.0 |
+| 174,000, 1 to 3 moderators | REML | 125 → 1 | 652 → 0 | 11.5 → 8.1 |
+| | ML | 28 → 1 | 382 → 0 | 10.4 → 5.7 |
+
+- Where the old result had converged at the highest maximum, τ² is the same to 1e-9 (in one dataset it now is at a higher maximum, which the dense search had missed).
+- **What is left** is a very narrow maximum close to 0, where the other one is: the log-likelihood is then less than 0.01 below the highest one, and τ² is 0 instead of about 0.0001 to 0.002. That is about 2 in a million datasets with REML and 2 in 100,000 with ML.
+  Rarer still, two maxima lie within one step of the search; the difference in log-likelihood was then below 0.01 too.
+- With 1 to 3 variances of 1e-8 to 1e-4 next to much larger ones, no result for 78,000 datasets was below the highest maximum, and all converged (before, 2.5% did not in regressions with REML).
+- **metafor** 5.2-1 mostly stops with an error where Fisher scoring steps to and fro, and reaches the maximum with `control = list(stepadj = .5, maxiter = 1000)`. With two maxima it can also stop at the lower one.
+- So "Highest maximum" in `crosscheck.R` compares 14 of these datasets (page and worker) with an own maximisation in R, not with `rma()`.
+- The three-level and multivariate models have searches of their own, from several starting points; the location-scale model is described below.
+
+**The iterations for τ² stop at a step of 1e-10 × max(1, typical variance) (2026-12-25).** It was 1e-10, whatever the units. If the variances are about 1e6 or more, that is below the rounding errors of τ²,
+and the app said "did not converge" although the results were right. The typical variance is the median, which one study with a very large or very small variance does not change. Share of 500 random datasets
+(k = 5 to 24, vi = 0.01 to 0.3, effects and SEs multiplied by a factor) that were flagged, before and after:
+
+| Factor | REML | ML | PM | EB | REML, regression | PM, regression |
+|---|---|---|---|---|---|---|
+| 1 to 100 | 0% → 0% | 0% → 0% | 0.2% → 0.2% | 0.2% → 0.2% | 0.2% → 0.2% | 0% → 0% |
+| 1,000 | 0.6% → 0% | 1.2% → 0% | 2.6% → 0.2% | 3.6% → 0.2% | 1.6% → 0.2% | 1.2% → 0% |
+| 10,000 | 36% → 0% | 35% → 0% | 16% → 0.2% | 21% → 0.2% | 31% → 0.2% | 14% → 0% |
+| 1,000,000 | 37% → 0% | 36% → 0% | 22% → 0.2% | 27% → 0.2% | 32% → 0.2% | 18% → 0% |
+
+What is left in this table are searches that do not finish on any scale. A step of 1e-12·τ² or less also counts, because of the rounding errors of a τ² far larger than the variances: without that, the app said "did not converge" for
+15 to 35% of random datasets with an SD between studies of 10,000 times the typical SE, and now for none of 400. The pooled estimate and its SE differ from before by at most about 1e-9 SE, and not at all if the median variance is at most 1.
+
+**Location-scale model: log-likelihood (2026-12-25).** It now has −k/2·log(2π), as metafor's `logLik()`: −12.665 instead of −0.719 for benchmark LS-A (k = 13).
+Tests and estimates did not change, because the constant cancels out.
+
+**Location-scale model: a better solution elsewhere (2026-12-25).** The likelihood can have several maxima, and the search can end in one that is not the highest. The estimates stay as they are, in line with
+metafor, but the app does a wider search and warns if it finds a log-likelihood that is at least 0.1 higher. In 2220 random datasets (k = 8 to 100) such a solution existed in 85, according to a much denser search, and the app warned
+in 83 of them and in no other. In another 600, R (`optim()` from 60 starting points, and the likelihood at the solutions of the app) confirmed all 20 warnings; 2 were missed. Of these 20, metafor gave an error for 4 and
+ended at the same place as the app for the other 16. In all these solutions τ² differs by a factor of more than 1,000 between studies, and in most it is about 0 for all studies but one to three. An example with
+metafor's numbers is in `scripts/ui_reference.R` (`otherSolution`).
+
+For the estimates, τ² is at least 1e-8 (`MIN_VAR`). With sampling variances of about 1e-6 or less that changes the likelihood, so the wider search has no such limit. In 1000 other random datasets (k = 5 to 24, vi = 0.02 to 0.17)
+there were 33 warnings, the same at × 10,000, 32 at × 0.01, and 121 at × 0.001 (typical variance about 1e-7). There the limit changes the estimates themselves, and the better solution is often the one that metafor gives. R, with a
+likelihood without the limit, confirmed 40 of the 96 warnings that were not there at the original scale (the 40 checked). In larger units, per 1,000 for example, the limit does not matter.
+
+### Data at the limits (2026-12-25)
+
+`js/tests/harness/run-extremes.mjs` runs every analysis on data at the limits: 1 to 3 studies, equal effects, variances from 1e-8 to 1e6 in one dataset, empty cells, one cluster, collinear moderators. Each result must be finite or have a
+reason. The finite ones are compared with metafor on a sample of these data: "Table of estimators", "Leave-one-out, extreme data" and "Baujat" in `crosscheck_models.R`. Differences from metafor that remain:
+
+- **Knapp-Hartung if the effects do not differ at all**, or a regression fits every study: the SE is 0. metafor then prints t = Inf and p < .0001; the app gives the interval without width, but no t or p, and says why. As in metafor, a weighted
+  residual sum of squares of at most 2.2e-16 counts as 0.
+- **Begg's test with equal effects or equal variances:** metafor gives no τ and no p. The app gives τ = 0 and p = 1. (Before, equal effects could give τ = 1 with p < .001, from rounding errors.)
+- **Henmi-Copas with very unequal variances:** metafor's `hc()` stops with an error or uses an integral that is too coarse. With that integral cut into small steps, metafor's own code gives the interval of the app to 9 digits.
+- **GENQM with very unequal variances:** `rma()` stops with an error, so there is no comparison.
+
+**Paule-Mandel, EB, PMM and DLIT** used steps of (Q − df)/W, which can be very small. After 100 or 200 of them the app gave what it had, with a warning: for yᵢ = (−0.10, 0.27, 0.03, 0.06, −0.13, 0.01, 0.08), vᵢ = (0.2, 0.005, 0.03, 0.1,
+0.3, 0.006, 0.08) τ² = 0, but it is 0.00125934 (metafor, PM). Newton steps for 1/Q(τ²) = 1/df need 3 to 6 for ordinary data (4000 random datasets with variances of 0.01 to 0.3 per estimator: τ² within 1e-9 of the former value wherever that had converged), and up to 15 for the data in the next paragraph.
+
+**One to three tiny variances next to large ones.** Near the smallest variance, every step of these searches, and of Fisher scoring for REML and ML, is about as small as min(vᵢ) + τ², however far away the solution is. A step below the stopping step says nothing
+there: with yᵢ = (10, 110, 50, −80, 220), vᵢ = (1e-8, 1e4, 1e4, 1e4, 1e4) the search stopped at τ² = 2.4e-8, without a warning, but Q(τ²) = k − 1 is at 3746.391 (metafor, PM). So a step only counts if it is also at most 1e-6·(min(vᵢ) + τ²).
+Results for 1000 random datasets with 1 to 3 variances of 1e-8 to 1e-4 and the others 1 to 1e7 (k = 4 to 13), checked with exact fractions:
+
+- **PM and PMM**, with and without a moderator (EB and DLIT use the same function): τ² was the solution of its equation in all. Before, it was not in about 15%, mostly without a warning.
+- **REML and ML:** every result without a warning was a stationary point of the likelihood, or 0. Before, 2 to 6% had
+  another value without a warning. Of several maxima the highest is now taken, and all converge (see "REML and ML find the highest maximum" above): for yᵢ = (1000, 1100, 5000, −8000, 12000, 3000), vᵢ = (1e-4, 1e-4, 1e7, 1e7, 1e7, 1e7) REML gave 5048.8 (restricted log-likelihood −48.40
+  without the constant), and now, as metafor, 28368413 (−47.07).
+
+**Regression with such weights.** If a study has more than a million times the weight of another, X′WX loses the contribution of the other studies in rounding, and from a ratio of 1e14 a regression was called collinear. The columns of X are then combined so that
+the studies with the most weight are apart (`separateHeavy()` in `linalg.js`). Other data are calculated as before. For these studies 1 − h, the residual and log|(X′WX)⁻¹|
+are also calculated from the fit without them: as differences they would be rounding errors, and the residual is part of the steps of Fisher scoring near τ² = 0. The typical variance in I² uses the same 1 − h: for the eight studies below, I² (DL) was 0%, and is 94.63% (exact fractions).
+
+The permutation test uses all this both on the page (`perm.js`) and in its worker, which has copies. Until they were there, the observed QM came from the exact calculation and the permuted ones of the worker did not: p = .906 instead of .107 for eight
+studies with a variance of 1e-8 next to about 1e4 (DL). In 240 random datasets (1 to 3 variances 1e5 to 1e14 times smaller than the others, or none; four models, 15 estimators, three tests, 25 permutations) QM and the QM of each moderator were
+the same on the page and in the worker to 3e-5 relative, and to 3e-14 without such variances. For one dataset the statistics and the number of permutations above the observed QM were checked with R (`run-crosscheck.mjs`).
+With two or three such studies and a ratio above about 1e11, QM itself has a relative error of up to 0.001 (checked with 70 digits), and the REML log-likelihood of up to 0.002.
+
+**Effects that are large compared with their SE.** The fit of a meta-regression, its τ² and the permutation test use the effects minus a typical one (`fromTypical()`), which is added to the intercept again. Before, residuals had a rounding error of
+1e-16 times the effect: PM and PMM did not reach the stopping step in about 5% of random regressions with effects of 1e8 and an SE of 0.1 to 0.55, and REML and ML in 6 to 8%. Now PM and PMM always do, and REML and ML as often as without the 1e8.
 
 **Changes made after this comparison (2026-12-23):** Peters and Deeks (PB-6, PB-8), WAAP, multivariate, cluster-robust SEs,
 influence diagnostics and BLUPs: see their sections. Also:
@@ -3190,6 +3415,11 @@ influence diagnostics and BLUPs: see their sections. Also:
 - **Meta-regression:** Knapp-Hartung without raising s² to 1, and t and F tests with the t method, as in metafor. Residuals include the
   leverage, as in `rstandard()`.
 - **Permutation test:** with Knapp-Hartung, the observed F was compared with permuted χ² values. Both now use the same statistic.
+  Since 2026-12-25 the p-value is counted as in `permutest()`: the share of all statistics, the observed one included, that are at least the observed one − 1.5e-8 (`comptol`). Before, the
+  page and the reports used (1 + number)/(N + 1), which counts the observed order twice, and rounding decided about orders with the same statistic. `run-crosscheck.mjs` ("Permutation test")
+  gives the app all orders and compares with `permutest(exact = TRUE)`. Two differences are left: metafor itself changes to all orders when there are no more of them than permutations
+  asked for, while the app always draws at random; and metafor draws again if an order gives no statistic (collinear columns), while the app leaves it out, as metafor does with all orders.
+  An order that the model fits exactly has no statistic with Knapp-Hartung, in both.
 - **Step-function selection model:** standard errors when τ² = 0, and data in very small or large units.
 - **Confidence level:** profile likelihood, BLUPs, WAAP and the estimator comparison were always 95%.
 
@@ -3245,8 +3475,10 @@ integration and the app give μ = −0.73043, SE 2.42125, τ² = 34.3460; 25 poi
 
 The first and second derivatives with respect to μ and τ come from the same points, so the SE does not depend on the steps of a numerical
 derivative. For a study that is precise compared with τ they are calculated from the moments of θᵢ instead of those of the score: with 1e8 events the latter
-lose all their digits. For each τ the log-likelihood is concave in μ, so the best μ is found by Newton's method. Over τ there can be several maxima. The search
-goes through a grid, from below the smallest standard error of a study to 100 in steps of 50%, and refines each maximum between two points. It does not stop where the
+lose all their digits. For each τ the log-likelihood is concave in μ, so the best μ is found by Newton's method, as is the highest point of each integrand.
+Where a step is not below half of the last one, it takes the middle of the interval that contains the solution (`advance()`): otherwise it can jump to and fro around it, for example for 0 of 300 at a μ 13 above that study's level. Over τ there can be several maxima. The search
+goes through a grid, from below the smallest standard error of a study to 100 in steps of 50%, and refines each maximum between two points. Between two points it also looks for
+maxima that the signs of the slopes there do not show: if the polynomial in log τ with the same log-likelihood, slope and second derivative at both comes near a slope of 0, it adds a point halfway. It does not stop where the
 likelihood is low, because several large studies that agree and small ones that do not give a maximum near τ = 0, a deep valley, and a higher maximum. It stops early only when
 no larger τ can matter: the likelihood of a study is at most A/(τ√(2π)), with A the area under it as a function of θ.
 
@@ -3254,7 +3486,7 @@ The limits of the profile interval for μ are searched outwards from the outermo
 the log-likelihood is concave in μ, so each piece of the region in (μ, τ) contains such a point.
 
 For OR the sum over all possible tables is taken in steps of half its SD if that SD is above 60, which is exact to 13 digits for a smooth bell shape. The time then does not
-depend on the counts. Measured in Node, the fit and the extra time for the profile interval of μ: about 25 + 45 ms for BCG (OR, k = 13), 40 + 40 ms for the infarctions in `dat.nissen2007` (OR, k = 42), 5 + 10 ms for the IRR of `dat.nielweise2008`, and 70 + 150 ms for 5 studies with 1e8 people per arm (OR).
+depend on the counts. Measured in Node, the fit and the extra time for the profile interval of μ: about 15 + 10 ms for BCG (OR, k = 13), 40 + 6 ms for the infarctions in `dat.nissen2007` (OR, k = 38), 6 + 5 ms for the IRR of `dat.nielweise2008`, and 50 + 85 ms for 5 studies with 1e8 people per arm (OR).
 
 ### Subgroups, leave-one-out and cumulative analysis
 
@@ -3265,6 +3497,13 @@ Each subset is fitted with its own GLMM (`glmmSubset()`), so with its own τ². 
 - **One study with information** in a group or cumulative step: its own estimate and SE, from yᵢ and vᵢ (so with the continuity correction, if it has one), τ² = 0 and Q = 0, as with the other methods.
 - **No study with information:** no numbers. Such a group has k = 0 and does not count in the df, because its studies are not in Q total either.
 - **No estimate** (infinite, or not converged) for a group with 2 or more studies used: no numbers for that group, and no Q between.
+- **Speed.** What a study adds to the log-likelihood at a given μ and τ does not depend on the other studies, and the grid has the same values of τ (0.05·1.5ⁿ) for every subset. So for the
+  search over τ each study keeps its exact values at equally spaced μ, ¼·√(τ² + SEᵢ²) apart, and `addRough()` interpolates between them: the log-likelihood with a polynomial of degree 5 (relative error below 1e-7), its derivative
+  with respect to τ with one of degree 3. Where that derivative is too close to 0 for its sign to be certain, the grid point is calculated exactly. Every maximum and every limit is then found by Newton's method with exact integrals. With
+  many studies the likelihood falls steeply on both sides of its maximum over τ; for a limit the search then goes halfway between two points of the grid, until they are within 2 units of log-likelihood. Rows
+  have no intervals for τ², I² and H², so `glmmSubset()` gives NaN for these. Compared with a full search for each subset on 2,160 random datasets (43,503 subsets) and the 66 of
+  `crosscheck_glmm.json`: estimates and SEs within 4e-8 SE, limits within 5e-6 SE (up to 5e-4 SE with counts of 1e7 to 1e9, where the old limits were exact to about 1e-9·|μ| only), and no maximum missed; 28 low ones found that the full search had passed over. One subset differed by more (2e-5 SE):
+  there the full search had stopped at a point of its grid, because μ was not exact enough for the sign of the slope, and R gives the new value. `js/tests/harness/run-glmm-work.mjs` checks the rows, and counts the integrals so that a slowdown is noticed.
 - **Leave-one-out** needs 3 studies used. Leaving out a study without information gives the full result, and a cumulative step that adds one repeats the previous result.
 
 Everything else in a run that needs an estimator of τ² uses inverse variance with ML, on all studies, also those that the GLMM leaves out: influence diagnostics,
@@ -3370,6 +3609,30 @@ likelihood). The authors had loosened the optimizer's tolerance to 1e-4 to make 
 at −0.801.
 Stijnen's P-values for heterogeneity are not compared. For the hypergeometric model (0.06) a likelihood ratio test of τ² = 0 against χ²(1) fits (0.063), but for the
 binomial approximation in the same table (0.11) it does not (0.094), so it is not clear which test they are.
+
+---
+
+## Every value of the reference
+
+The sections of `diff_benchmarks.mjs` need a line for each value and an expected value in `benchmarks.js`, so values could be left out without notice: ci limits of 41 blocks, I² of MH, Peto and the
+interactions, ρ, QMp and QEp of the multivariate blocks, z and p of the selection models. Its last section therefore compares the app itself (`scripts/benchmark_app.mjs`) with every value of every
+block. It fails if a value is compared with nothing, if a block has no entry in `benchmarks.js`, and if an exception is not needed. Three lists hold the exceptions: `NOT_COMPARED`, `EMPTY`
+(values that are null, "NA" or {} in the reference; they are printed) and `KNOWN`, the largest difference that is allowed.
+
+`EMPTY` has 10 values: `QEdf` of INT-1 and INT-2, which `rma()` does not return, and the second df of the χ² tests (`QMdf`) of INT-1, INT-2 and the six multivariate blocks, which does not exist.
+
+| Block | Largest difference | Why |
+|---|---|---|
+| MR-A, INT-2, PERM-1 (QM) | 0.0013 | metafor stops looking for τ² at a step of 1e-5. With `control = list(threshold = 1e-14)` it gives the app's values |
+| CONTRAST-1 | 0.0002 | The coefficients and covariances are typed with 4 and 8 decimals in `benchmarks.js` |
+| 47 | 0.0006 in μ, 0.024 in z | metafor stops just above τ² = 0, see "VH-C" |
+| HN-1, NEG-1, PWR-1 | 0.0006 in z, 0.004 for PWR-1 | metafor's integration tolerance. An own calculation in R with an exact integral gives SE 0.189614, 0.203403 and 0.18773, the app 0.189614, 0.203403 and 0.187737 |
+| HN-EDGE-HIGH | 1 in δ | δ is not identified, see "Continuous selection models" |
+| BETA-1 | 0.0004 in μ | The same tolerance. An own maximisation in R gives μ = −0.985925, the app −0.985926. SE, z and p are compared with that maximisation (F-33) |
+| PERM-1 (p, distribution) | 0.001 in p | Random orders: R and the app draw other ones |
+
+Block 37 is compared with the app's Wald interval: its limits are those of `rma()`, because metafor has no profile likelihood interval for μ. The profile interval of the app is checked in the
+published results and in `tests.js`.
 
 ---
 

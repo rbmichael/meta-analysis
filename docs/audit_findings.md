@@ -55,7 +55,7 @@ Four mechanical passes:
 | F-30 | `diff_benchmarks.mjs:61` | 4-tolerance | `vhDelta`: 60% relative — any value within 60% of R passes | BFGS unconstrained | metafor constrained log-space | 60% rel | Comment "optimizer-sensitive" | Tighten after Phase 4 item 3; target ≤5% rel |
 | F-31 | `diff_benchmarks.mjs:62` | 4-tolerance | `vhLRT`: 30% relative | — | — | 30% rel | Comment "LRT varies with optimizer" | Tighten after Phase 4 item 3; target ≤5% rel |
 | F-32 | `diff_benchmarks.mjs:63` | 4-tolerance | Default tolerance ±0.005 — R reports 4 d.p. (±0.00005) | — | — | ±0.005 | No inline comment | Tighten to ±0.0001 (Phase 5) |
-| F-33 | `diff_benchmarks.mjs` | 4-tolerance | BETA: `se_mu` now at betaDelta (20% rel); `a`/`b` at vhDelta (5% rel) — tightened from 60% in Phase 5 | Numerical Hessian | metafor observed information | betaDelta 20% rel | benchmark-data.md section added 2026-05-29 ("BETA selection model se_mu Hessian divergence") | **D — closed (documented)** |
+| F-33 | `diff_benchmarks.mjs` | 4-tolerance | BETA: the reference for `se_mu`, z and p is an own maximisation in R, compared with the default tolerance (±0.0001), because metafor's `se_mu` is unstable; `a`/`b` at vhDelta (5%). Before that, `se_mu` was compared with metafor's value, at 60% and later 20% | Numerical Hessian (0.310) | Own maximisation in `generate.R` (0.310); metafor 0.153 | default ±0.0001 | benchmark-data.md §"BETA selection model se_mu Hessian divergence (F-33)" | **D — closed (documented)** |
 | F-34 | `diff_benchmarks.mjs` | 4-tolerance | **FIXED 2026-05-29** (see F-12). | — | — | ±0.005 | Resolved | **done** |
 | F-35 | `diff_benchmarks.mjs` | 4-tolerance | **FIXED 2026-05-29** (see F-13). | — | — | ±0.005 | Resolved | **done** |
 

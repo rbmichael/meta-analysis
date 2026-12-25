@@ -26,10 +26,12 @@ import {
   drawRoBTrafficLight, drawRoBSummary,
   drawGoshPlot, drawProfileLikTau2,
   drawBayesTauPosterior, drawBayesMuPosterior,
-  drawQQPlot, drawRadialPlot,
+  drawQQPlot, drawRadialPlot, setTooltipElement,
   drawPCurve, drawPUniform,
 } from "../../plots/plots.js";
 import { PLOT_THEMES } from "../../plots/plotThemes.js";
+import { HELP } from "../../ui/help.js";
+import { GUIDE } from "../../ui/guide.js";
 
 // ── Fixture data (module-level constants, no DOM needed) ──────────────────────
 
@@ -85,7 +87,7 @@ const BASE_OPTS = {
   selModeVal: 'mle', selPreset: 'b5', selWeightFn: 'vevea-hedges', selSides: 2,
   selCuts: [0.025, 0.05, 1.0],
   bayesMu0: 0, bayesSigmaMu: 1, bayesSigmaTau: 0.5,
-  fsnTrivial: 0.1, fsnDirection: 'auto',
+  fsnTrivial: 0.1,
 };
 
 // Bubble plots of a meta-regression with a GLMM. Data: rows of crosscheck_glmm_reg.json. Expected values: from the coefficients (ml$beta) and their
@@ -175,6 +177,158 @@ function readPlot(svg) {
 }
 
 // ── Exported test entry point ─────────────────────────────────────────────────
+
+// ── What the drawings say ─────────────────────────────────────────────────────
+// Where texts and points are on the page needs a browser: js/tests/plot-sheet.js
+function drawingChecks(expect) {
+  const $$ = selector => [...document.querySelectorAll(selector)], texts = selector => $$(`${selector} text`).map(t => t.textContent.replaceAll('−', '-'));
+  const analysis = (type, raw, opts = {}, extra = () => ({})) => {
+    const studies = computeStudies(raw, type).map((s, i) => ({ ...s, ...extra(i) }));
+    return { studies, ...runAnalysisHeadless(studies, type, { ...BASE_OPTS, ...opts }) };
+  };
+  const ticks = selector => $$(`${selector} .tick text`).map(t => parseFloat(t.textContent.replace('−', '-')));
+  const generic = (yi, vi) => yi.map((y, i) => ({ label: `S${i + 1}`, yi: y, vi: vi?.[i] ?? 0.1 }));
+
+  console.log('--- Forest plot: pages, groups, diamond ---');
+  const many = analysis('GENERIC', generic(Array.from({ length: 40 }, (_, i) => i / 40)), {}, i => ({ group: ['', 'Children', 'Adults'][i % 3] }));
+  for (const page of [0, 1]) {
+    drawForest(many.studies, many.m, { profile: many.profile, ciMethod: 'KH', pooledDisplay: 'RE', page });
+    const t = texts('#forestPlot');
+    expect(`page ${page + 1} of 2: headings of the columns, numbers, axis`, t.includes('Study') && t.includes('Effect [95% CI]') && t.filter(s => /^-?[\d.]+ \[/.test(s)).length >= 5 && ticks('#forestPlot').length > 2);
+    expect(`page ${page + 1} of 2: no heading without a name`, !$$('#forestPlot text').some(e => !e.textContent.trim()));
+  }
+  expect('studies without a group come under "No group"', texts('#forestPlot').includes('No group'));
+  expect('Knapp-Hartung: the outline of the diamond is not dashed', $$('#forestPlot polygon').length === 1 && !$$('#forestPlot polygon')[0].getAttribute('stroke-dasharray'));
+
+  console.log('--- Names of studies ---');
+  const long = '王小明、李雷與韓梅梅 等人的多中心隨機對照試驗研究以及長期隨訪結果的系統評價 '.repeat(3).trim(), middle = 'Fernandez & Vandenberghe et al. 2019';
+  const named = analysis('GENERIC', generic([0.1, 0.4, 0.3]).map((s, i) => ({ ...s, label: [long, middle, 'Smith 2001'][i] })));
+  drawForest(named.studies, named.m, { profile: named.profile, ciMethod: 'normal', pooledDisplay: 'RE' });
+  expect('a name of 36 characters is whole', texts('#forestPlot').includes(middle));
+  const cut = $$('#forestPlot .cut-name')[0];
+  const tooltip = document.body.appendChild(document.createElement('div'));
+  setTooltipElement(tooltip);
+  drawForest(named.studies, named.m, { profile: named.profile, ciMethod: 'normal', pooledDisplay: 'RE' });
+  document.querySelector('#forestPlot .cut-name')?.dispatchEvent(new window.MouseEvent('mousemove'));
+  setTooltipElement(null);
+  expect('a name that is cut off is in the tooltip', !!cut && cut.textContent.endsWith('…') && tooltip.textContent === long);
+
+  console.log('--- Axes ---');
+  const far = analysis('MD', [0, 1, 2, 3].map(i => ({ label: `S${i + 1}`, n1: 50, m1: 112 + i, sd1: 6, n2: 50, m2: 10, sd2: 6 })));
+  const farPlots = [['#caterpillarPlot', () => drawCaterpillarPlot(far.studies, far.m, far.profile, {})], ['#orchardPlot', () => drawOrchardPlot(far.studies, far.m, far.profile, {})],
+    ['#blupPlot', () => drawBlupPlot(far.blupResult, far.profile, {})], ['#funnelPlot', () => drawFunnel(far.studies, far.m, far.profile, {})]];
+  for (const [id, draw] of farPlots) {
+    draw();
+    expect(`effects of 102 to 105, ${id.slice(1)}: the axis is around the effects`, ticks(id).filter(v => v > 90 && v < 120).length >= 3 && !ticks(id).some(v => v > 2 && v < 90 || v < 0));
+  }
+  const blupTitle = (type, raw) => { const r = analysis(type, raw); drawBlupPlot(r.blupResult, r.profile, {}); return texts('#blupPlot').find(t => t.startsWith(r.profile.label)); };
+  expect('BLUPs of correlations: the axis is not called a log scale', !/log/.test(blupTitle('ZCOR', [[0.8, 30], [0.2, 50], [0.6, 40]].map(([r, n], i) => ({ label: `S${i}`, r, n }))) ?? 'log'));
+  expect('BLUPs of odds ratios: it is', /\(log scale\)/.test(blupTitle('OR', BCG_BINARY) ?? ''));
+  const rare = analysis('OR', [[1, 999, 3, 997], [2, 998, 5, 995], [4, 1996, 9, 1991]].map(([a, b, c, d], i) => ({ label: `S${i + 1}`, a, b, c, d })));
+  drawLabbe(rare.studies, rare.m, rare.profile, { type: 'OR' });
+  expect("L'Abbé plot of events below 1%: the axes end below 2%", Math.max(...ticks('#labbePlot')) <= 2);
+  drawFunnel(far.studies, far.m, far.profile, {});
+  expect('the size of the numbers at an axis is in the drawing, so that a file has it too', $$('#funnelPlot .tick text').every(t => t.closest('[style*="font-size"], [font-size]')));
+
+  // A limit that the measure cannot have: the interval ends at the edge of the axis with an arrow, and the axis title says so.
+  // For PR, PLN, PAS, PFT, ZR2, ABT and AHW the numbers say 0 or 1 there (`end`: the lower or the upper limit): the interval ends at the edge of the axis without an arrow
+  const CUT = 'arrow = limit beyond the possible values', rates = (type, list) => analysis(type, list.map(([x, n], i) => ({ label: `S${i + 1}`, x, r2: x, n }))), alphas = (type, list) => analysis(type, list.map(([alpha, k, n], i) => ({ label: `S${i + 1}`, alpha, k, n })));
+  const beyond = [['PAS', rates('PAS', [[0, 20], [0, 15], [2, 40], [5, 60]]), 0, 1, 0], ['PFT', rates('PFT', [[20, 20], [15, 15], [38, 40], [55, 60]]), 0, 1, 1], ['PR', rates('PR', [[1, 20], [1, 15], [2, 40], [5, 60]]), 0, 1, 0], ['PLN', rates('PLN', [[19, 20], [14, 15], [38, 40], [55, 60]]), 0, 1, 1],
+    ['ABT', alphas('ABT', [[0.05, 3, 12], [0.3, 5, 30], [0.12, 4, 15], [0.5, 6, 20]]), 0, 1, 0], ['AHW', alphas('AHW', [[0.9, 2, 3], [0.99, 3, 4], [0.8, 2, 3], [0.97, 4, 5]]), 0, 1, 1], ['ZR2', rates('ZR2', [[0.001, 20], [0.02, 30], [0.15, 40], [0.05, 25]]), 0, 1, 0],
+    ['RD', analysis('RD', [[9, 1, 1, 9], [8, 0, 1, 7], [6, 1, 0, 8]].map(([a, b, c, d], i) => ({ label: `S${i + 1}`, a, b, c, d }))), -1, 1]];
+  for (const [type, r, least, most, end] of beyond)
+    for (const [id, draw] of [['forestPlot', () => drawForest(r.studies, r.m, { profile: r.profile, ciMethod: 'normal', pooledDisplay: 'RE' })], ['caterpillarPlot', () => drawCaterpillarPlot(r.studies, r.m, r.profile, {})]]) {
+      draw();
+      const at = ticks(`#${id}`);
+      expect(`${type}, ${id}: the axis has only values from ${least} to ${most}, rising`, at.length > 2 && at.every((v, i) => v >= least && v <= most && (!i || v > at[i - 1])));
+      const arrows = $$(`#${id} .open-end`).length, titled = texts(`#${id}`).some(t => t.endsWith(CUT));
+      if (end === undefined) { expect(`${type}, ${id}: a limit beyond them is an arrow, and the title of the axis says so`, arrows > 0 && titled); continue; }
+      expect(`${type}, ${id}: no arrow, and nothing about arrows in the title of the axis`, !arrows && !titled);
+      const xs = $$(`#${id} line`).filter(l => l.getAttribute('y1') === l.getAttribute('y2') && l.getAttribute('stroke-width') === (id === 'forestPlot' ? '1.5' : '1.4')).map(l => +l.getAttribute(end ? 'x2' : 'x1'));
+      const edge = end ? Math.max(...xs) : Math.min(...xs), tick = $$(`#${id} .tick`).find(t => +t.textContent === end);
+      expect(`${type}, ${id}: the intervals end at ${end}, the edge of the axis`, xs.length >= 4 && xs.filter(x => Math.abs(x - edge) < 0.01).length >= 2 && (!tick || Math.abs(+tick.getAttribute('transform').match(/[\d.]+/)[0] - edge) < 0.6));
+    }
+  drawForest(rare.studies, rare.m, { profile: rare.profile, ciMethod: 'normal', pooledDisplay: 'RE' });
+  expect('odds ratios: no arrow and no such title', !$$('#forestPlot .open-end').length && !texts('#forestPlot').some(t => t.includes(CUT)));
+
+  console.log('--- Points ---');
+  expect('funnel plot: each point says which study it is', $$('#funnelPlot [aria-label]').filter(c => /^S\d/.test(c.getAttribute('aria-label'))).length === 4);
+  const even = analysis('GENERIC', generic([0.1, 0.2, 0.3, 0.4, 0.5, 0.6], [0.1, 0.1, 0.1, 0.1, 0.01, 0.4]), {}, i => ({ group: 'AAABBB'[i] }));
+  drawOrchardPlot(even.studies, even.m, even.profile, { subgroup: even.subgroup });
+  const radii = $$('#orchardPlot circle').filter(c => /^S[1-4]\b/.test(c.getAttribute('aria-label') ?? c.__data__?.label ?? '')).map(c => +c.getAttribute('r'));
+  expect('orchard plot: the same precision has the same size in every group', radii.length === 4 && Math.max(...radii) - Math.min(...radii) < 1e-9);
+  const reg = metaRegression(rare.studies.map((s, i) => ({ ...s, mods: { year: 1990 + i } })), [{ key: 'year', type: 'continuous' }], 'REML', 'normal', { alpha: 0.05 });
+  for (const theme of ['cochrane', 'jama', 'bw']) {
+    const box = document.createElement('div');
+    drawBubble(reg.studiesUsed, reg, { name: 'year', transform: 'linear' }, box, { theme, profile: rare.profile });
+    const bubbles = [...box.querySelectorAll('circle')];
+    expect(`bubble plot, ${theme}: a large bubble lets a small one through`, bubbles.length === 3 && bubbles.every(c => c.getAttribute('fill-opacity') && +c.getAttribute('fill-opacity') < 0.8));
+    if (theme === 'bw') expect('bubble plot of odds ratios: the axis says that the scale is a log scale', [...box.querySelectorAll('text')].some(t => /yi.*log/.test(t.textContent)));
+  }
+
+  console.log('--- Groups and colours ---');
+  const eight = analysis('GENERIC', generic(Array.from({ length: 24 }, (_, i) => i / 10)));
+  for (const theme of Object.keys(PLOT_THEMES)) {
+    drawBaujatPlot({ ...eight.baujatResult, points: eight.baujatResult.points.map((p, i) => ({ ...p, group: `Region ${i % 8 + 1}` })) }, eight.profile, { theme });
+    const looks = new Set($$('#baujatPlot g > [fill-opacity]').map(e => [e.getAttribute('fill'), e.getAttribute('stroke'), e.getAttribute('d')?.replace(/[-\d.]+/g, '')].join()));
+    expect(`${theme}: eight groups look different`, looks.size === 8);
+  }
+  const crowd = analysis('OR', Array.from({ length: 65 }, (_, i) => ({ label: `T${i + 1}`, a: 5 + (i * 7) % 20, b: 30, c: 8 + (i * 5) % 15, d: 25 + i % 9 })), {}, i => ({ group: i ? `Hospital number ${i}` : '' }));
+  for (const [id, draw] of [['baujatPlot', () => drawBaujatPlot(crowd.baujatResult, crowd.profile, {})], ['labbePlot', () => drawLabbe(crowd.studies, crowd.m, crowd.profile, { type: 'OR' })]]) {
+    draw();
+    const keys = texts(`#${id}`).filter(t => /^Hospital number \d+$/.test(t)).length, more = +texts(`#${id}`).map(t => t.match(/^and (\d+) more groups$/)?.[1]).find(Boolean);
+    const heights = $$(`#${id} .domain`).map(d => Math.max(...[...d.getAttribute('d').matchAll(/[V,]([\d.]+)/g)].map(m => +m[1])));
+    expect(`${id}: of 64 groups the legend names some and counts the rest`, keys >= 20 && keys + more === 64);
+    expect(`${id}: the plot does not get smaller for them`, Math.max(...heights) > 280);
+  }
+  document.documentElement.style.setProperty('--bg-base', '#050506');
+  drawFunnel(eight.studies, eight.m, eight.profile, { contours: true });
+  document.documentElement.style.removeProperty('--bg-base');
+  expect('funnel with contours: the colour of the page is not written into the drawing', !$$('#funnelPlot')[0].outerHTML.includes('#050506'));
+  // 6000 subsets of 3 of 10 studies, drawn on a canvas: every pixel has the colour that the legend gives to n = 3
+  const n = 6000, create = document.createElement, spread = Float32Array.from({ length: n }, (_, i) => (i * 7919 % n) / n);
+  let pixels, columns;
+  document.createElement = tag => Object.assign(create.call(document, tag), tag === 'canvas' ? { getContext: () => ({
+    createImageData: (w, h) => { columns = w; return { data: new Uint8ClampedArray(w * h * 4) }; }, putImageData: image => { pixels = image.data; } }) } : {});
+  drawGoshPlot({ mu: Float32Array.from(spread, (_, i) => i / n), I2: spread.map(v => 100 * v), Q: spread, n: new Uint8Array(n).fill(3), count: n, k: 10 }, many.profile, { theme: 'default' });
+  document.createElement = create;
+  const legend = d3.color(d3.scaleSequential(d3.interpolateViridis).domain([1, 10])(3)), wanted = [legend.r, legend.g, legend.b], drawn = [];
+  for (let i = 0; i < pixels?.length; i += 4) if (pixels[i + 3]) drawn.push(wanted.every((v, c) => Math.abs(pixels[i + c] - v) <= 1));
+  expect('GOSH, 6000 subsets: the points have the colours of the legend', drawn.length > 5000 && drawn.every(Boolean));
+  // … and is where its subset belongs, by the first and the last tick of both axes
+  const steps = $$('#goshPlot .tick').filter(t => t.querySelector('text')?.textContent).map(t => ({ value: parseFloat(t.textContent.replace('−', '-')), at: t.getAttribute('transform').match(/[-\d.]+/g).map(Number) }));
+  const along = i => { const list = steps.filter(t => t.at[1 - i] === 0 && t.at[i] !== 0), a = list[0], b = list.at(-1); return v => a.at[i] + (v - a.value) * (b.at[i] - a.at[i]) / (b.value - a.value); };
+  const [across, up] = [along(0), along(1)], near = [-1, 0, 1], painted = (u, v) => near.some(i => near.some(j => pixels[4 * ((Math.floor(v) + j) * columns + Math.floor(u) + i) + 3] > 0));
+  expect('GOSH, 6000 subsets: each has its pixel where its numbers are', [...spread].every((v, i) => painted(across(100 * v), up(i / n))));
+  // Contrast with white, of the texts and marks with a colour of their own
+  const luminance = hex => hex.match(/\w\w/g).map(c => parseInt(c, 16) / 255).map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4).reduce((s, c, i) => s + c * [0.2126, 0.7152, 0.0722][i], 0);
+  for (const theme of ['cochrane', 'jama', 'bw'])
+    for (const [key, least] of [['fg', 4.5], ['fgMuted', 4.5], ['accentFE', 4.5], ['accent', 3]]) {
+      const colour = PLOT_THEMES[theme][key];
+      if (/^#\w{6}$/.test(colour)) expect(`${theme}: ${key} ${colour} has a contrast of ${least} with white`, 1.05 / (luminance(colour) + 0.05) >= least);
+    }
+
+  console.log('--- What the help says ---');
+  drawLabbe(crowd.studies, crowd.m, crowd.profile, { type: 'OR' });
+  const dash = e => (e.getAttribute('stroke-dasharray') ?? 'none') === 'none' ? 'solid' : 'dashed';
+  const curve = $$('#labbePlot path[clip-path]')[0], diagonal = $$('#labbePlot line').find(l => +l.getAttribute('x2') > 100 && +l.getAttribute('y2') === 0);
+  expect("L'Abbé plot: line of no effect and pooled curve are as the help says", !!curve && !!diagonal && HELP['diag.labbe'].body.includes(`The ${dash(diagonal)} diagonal`) && HELP['diag.labbe'].body.includes(`The ${dash(curve)} curve`));
+  const guide = JSON.stringify(GUIDE), said = JSON.stringify(HELP) + guide + ['index.html', 'README.md'].map(f => readFileSync(new URL(`../../../${f}`, import.meta.url), 'utf8')).join('');
+  drawInfluencePlot(eight.influence, {});
+  expect('influence plot: points of one size, so not called a bubble chart', new Set($$('#influencePlot circle[aria-label]').map(c => c.getAttribute('r'))).size === 1 && !/bubble chart/i.test(said));
+  expect('caterpillar plot: the colours are the groups', !guide.includes('colour-coded by whether their CI'));
+
+  console.log('--- Risk of bias ---');
+  const domains = ['Deviations from the intended interventions', 'D2', 'D3', 'D4', 'D5'], rated = ['Low', 'Some concerns', 'High', 'NI', ''];
+  const rob = { 'S 1': Object.fromEntries(domains.map((d, i) => [d, rated[i]])) };
+  for (const [name, id, draw] of [['traffic light', '#robTrafficLight', drawRoBTrafficLight], ['summary', '#robSummary', drawRoBSummary]]) {
+    draw([{ label: 'S 1' }], domains, rob, {});
+    const t = texts(id);
+    expect(`${name}: each rating has its sign, not only a colour`, ['+', '-', '×', '?'].every(sign => t.includes(sign)));
+    expect(`${name}: the legend says what they mean`, ['Low', 'Some concerns', 'High', 'No information', 'Not rated'].every(s => t.includes(s)));
+    expect(`${name}: a domain of 42 characters is whole`, t.includes(domains[0]));
+  }
+}
 
 export function runPlotTests() {
   // Set up jsdom + D3 globals.  Safe to call multiple times (each call replaces
@@ -541,6 +695,8 @@ export function runPlotTests() {
   }
   drawForest(ends.studies, ends.m, { profile: ends.profile });
   expect('GLMM, no convergence: no diamond', !document.querySelector('#forestPlot polygon'));
+
+  drawingChecks(expect);
 
   // ── Summary ───────────────────────────────────────────────────────────────
   const total = pass + fail;

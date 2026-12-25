@@ -22,6 +22,7 @@
   color: var(--fg-muted);
   margin: 0 0 8px;
 }
+.plot-label .symbol { text-transform: none; }          /* a capital μ or τ is another letter */
 
 /* Caption/note beneath a plot (e.g. CI method note under profile likelihood) */
 .plot-note {
@@ -31,8 +32,20 @@
   color: var(--fg-muted);
 }
 
+/* A plot wider than its panel is scaled down (it needs a viewBox), but not below --plot-min (set in ui-scroll.js), where its
+   text can no longer be read: then it scrolls in its box, and the page does not */
+.plot-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.plot-scroll > svg {
+  max-width: 100%;
+  min-width: var(--plot-min, 0);
+  height: auto;
+}
+
 /* SVG elements rendered directly inside a plot block */
-.plot-block > svg {
+.plot-scroll > svg {
   display: block;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
@@ -40,16 +53,12 @@
 }
 
 /* D3-generated axis elements — styled via CSS so all plots inherit */
-.plot-block > svg .domain,
-.plot-block > svg .tick line,
-#bubblePlots svg .domain,
-#bubblePlots svg .tick line {
+.plot-scroll > svg .domain,
+.plot-scroll > svg .tick line {
   stroke: var(--border-hover);
 }
-.plot-block > svg .tick text,
-#bubblePlots svg .tick text {
+.plot-scroll > svg .tick text {
   fill: var(--fg-muted);
-  font-size: 12px;
 }
 
 /* ---- Forest plot page navigation ---- */
@@ -129,8 +138,7 @@
   z-index: 1;
 }
 
-.forest-pagesize-label,
-.forest-theme-label {
+.forest-pagesize-label {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -141,11 +149,11 @@
 }
 
 .forest-pagesize-label select { min-width: 60px;  font-size: 1em; width: auto; }
-.forest-theme-label  select   { min-width: 105px; font-size: 1em; width: auto; }
 
 /* ---- Plot export buttons ---- */
 .plot-export {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 6px;
 }
@@ -183,10 +191,4 @@
   gap: 12px;
   margin: 16px 0;
 }
-#bubblePlots svg {
-  max-width: 100%;
-  height: auto;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
+#bubblePlots > div { min-width: 0; max-width: 100%; }

@@ -23,12 +23,12 @@ export default {
   mvOpts: { struct: 'UN', method: 'REML', rho: 0.5 },
 
   expected: [
-    { section: 'mvPooled',        path: 'beta.0',     label: 'AL pooled beta',             d: 4 },
-    { section: 'mvHeterogeneity', path: 'tau2.1',     label: 'PD tau2',                    d: 5 },
-    { section: 'mvCovariance',    path: 'Psi.0.0',    label: 'covariance matrix, AL',      d: 5 },
-    { section: 'mvCovariance',    path: 'Psi.0.1',    label: 'covariance matrix, AL–PD',   d: 5 },
-    { section: 'mvCovariance',    path: 'Psi.1.1',    label: 'covariance matrix, PD',      d: 5 },
-    { section: 'mvCorrelation',   path: 'corPsi.0.1', label: 'correlation matrix, AL–PD',  d: 4 },
+    { section: 'mvPooled',        path: 'beta.0',     label: 'AL pooled beta',             d: 3 },
+    { section: 'mvHeterogeneity', path: 'tau2.1',     label: 'PD tau2',                    d: 3 },
+    { section: 'mvCovariance',    path: 'Psi.0.0',    label: 'covariance matrix, AL',      d: 3 },
+    { section: 'mvCovariance',    path: 'Psi.0.1',    label: 'covariance matrix, AL–PD',   d: 3 },
+    { section: 'mvCovariance',    path: 'Psi.1.1',    label: 'covariance matrix, PD',      d: 3 },
+    { section: 'mvCorrelation',   path: 'corPsi.0.1', label: 'correlation matrix, AL–PD',  d: 3 },
     { section: 'mvTests',         path: 'QE',         label: 'QE residual',                d: 3 },
   ],
 };

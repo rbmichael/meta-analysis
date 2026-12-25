@@ -2,18 +2,16 @@
 // regression.js — subgroup analysis, heterogeneity CIs, RCS helpers,
 //                 meta-regression, location-scale model, RVE, three-level MA
 //
-// Extracted from analysis.js (item 4.1.5 of TECHNICAL IMPROVEMENT ROADMAP).
-//
 // metaRegression() with method "GLMM" fits a generalized linear mixed model to the counts: the fit is in glmm-regression.js, and its tests, I²,
 // VIFs and fit indices are here, from the same functions as those of the other methods.
 // =============================================================================
 
 // Circular imports — safe: these are only called inside function bodies.
-import { meta, glmmSubset, robustWlsResult, logLik, validStudies, resolveClusterIds, groupByCluster } from "./analysis.js";
-import { tau2Core_REML, tau2Core_ML, tau2Core_PM, tau2Core_DL, tau2Core_HS, tau2Core_HE, tau2Core_SJ, tau2Core_GENQ, solveGENQM } from "./tau2.js";
-import { wls, wlsCholesky, cholFactor, matInverse, logDet, numericalHessian, diagSE, symEigenvalues } from "../core/linalg.js";
-import { normalCDF, normalQuantile, tCDF, tCritical, fCDF, fTailP, chiSquareCDF, chiSquareQuantile, median, sum, bisect, modValue } from "../core/utils.js";
-import { MIN_VAR, REML_TOL, BISECTION_ITERS } from "../core/constants.js";
+import { meta, glmmSubset, robustWlsResult, robustSEof, validStudies, resolveClusterIds, groupByCluster } from "./analysis.js";
+import { tau2Core_REML, tau2Core_ML, tau2Core_PM, tau2Core_DL, tau2Core_HS, tau2Core_HE, tau2Core_SJ, tau2Core_GENQ, tau2Core_GENQM, tau2Step } from "./tau2.js";
+import { wls, wlsCholesky, cholFactor, matInverse, logDet, numericalHessian, diagSE } from "../core/linalg.js";
+import { normalCDF, normalQuantile, tCDF, tCritical, fTailP, chiSquareCDF, chiSquareQuantile, median, sum, bisect, modValue, withoutNoise, fromTypical, typicalVariance as typicalOf } from "../core/utils.js";
+import { MIN_VAR } from "../core/constants.js";
 import { bfgs } from "./selection.js";
 import { select, likelihood } from "./glmm-core.js";
 import { glmmRegression, uncorrelated, independent, testable, testRows } from "./glmm-regression.js";
@@ -24,11 +22,11 @@ import { glmmRegression, uncorrelated, independent, testable, testRows } from ".
 // with information about the effect (kLeftOut: the others). A group without any has k = 0 and no estimate, and does not count in G and the df. If a group with
 // such studies has no estimate, there is no Q between either.
 export function subgroupAnalysis(studies, method="REML", ciMethod="normal", alpha=0.05, type=null) {
-  const valid = studies.filter(s => s && isFinite(s.yi) && isFinite(s.vi) && s.group != null && s.group !== "");
-  const kNoGroup = studies.filter(s => s && isFinite(s.yi) && isFinite(s.vi) && (s.group == null || s.group === "")).length;
+  const usable = studies.filter(s => s && isFinite(s.yi) && isFinite(s.vi));
+  const valid = usable.filter(s => String(s.group ?? "").trim()), kNoGroup = usable.length - valid.length;
   if(valid.length < 2) return null;
   const groups = new Map();                           // in the order of the studies; an object would put names such as "2" first
-  valid.forEach(s => { const g = String(s.group).trim(); if(!g) return; if(!groups.has(g)) groups.set(g, []); groups.get(g).push(s); });
+  valid.forEach(s => { const g = String(s.group).trim(); if(!groups.has(g)) groups.set(g, []); groups.get(g).push(s); });
   const groupNames = [...groups.keys()];
   if(groupNames.length < 2) return null;
   const isGLMM = method === "GLMM";
@@ -108,18 +106,14 @@ export function heterogeneityCIs(studies, tau2, alpha = 0.05) {
 
   // --- Lower τ² bound: Q_τ(τ²_lo) = chiHi ---
   // Q is decreasing; if Q_FE ≤ chiHi, no positive solution → τ²_lo = 0.
-  const MAX_BOUND = 1e12;  // guard against unbounded doubling on pathological input
+  // Q_τ(τ²) ≤ Σ(yᵢ − ȳ)²/τ², so doubling always finds a τ² where Q is below a positive value.
   let tau2_lo;
   if (Q_FE <= chiHi) {
     tau2_lo = 0;
   } else {
     let lo = 0, hi = Math.max(tau2, 1);
-    while (qProfile(hi, studies) > chiHi && hi < MAX_BOUND) hi *= 2;
-    if (qProfile(hi, studies) > chiHi) {
-      tau2_lo = NaN;  // bracket not found within MAX_BOUND
-    } else {
-      tau2_lo = bisect(mid => qProfile(mid, studies) - chiHi, lo, hi);
-    }
+    while (qProfile(hi, studies) > chiHi) hi *= 2;
+    tau2_lo = bisect(mid => qProfile(mid, studies) - chiHi, lo, hi);
   }
 
   // --- Upper τ² bound: Q_τ(τ²_hi) = chiLo ---
@@ -128,13 +122,9 @@ export function heterogeneityCIs(studies, tau2, alpha = 0.05) {
   if (!isFinite(chiLo) || chiLo <= 0) {
     tau2_hi = Infinity;
   } else {
-    let lo = isFinite(tau2_lo) ? tau2_lo : 0, hi = Math.max(tau2, 1);
-    while (qProfile(hi, studies) > chiLo && hi < MAX_BOUND) hi *= 2;
-    if (qProfile(hi, studies) > chiLo) {
-      tau2_hi = NaN;  // bracket not found within MAX_BOUND
-    } else {
-      tau2_hi = bisect(mid => qProfile(mid, studies) - chiLo, lo, hi);
-    }
+    let hi = Math.max(tau2, 1);
+    while (qProfile(hi, studies) > chiLo) hi *= 2;
+    tau2_hi = bisect(mid => qProfile(mid, studies) - chiLo, tau2_lo, hi);
   }
 
   // --- I² and H² CIs ---
@@ -421,18 +411,20 @@ function quadForm(A, x) {
   return dot(x, A.map(row => dot(row, x)));
 }
 
-export function tau2_metaReg(yi, vi, X, method = "REML", tol = REML_TOL, maxIter = 100) {
+export function tau2_metaReg(yi, vi, X, method = "REML", tol = tau2Step(vi), maxIter = 100) {
   const k = vi.length, p = X[0].length, df = k - p;
   if (df <= 0) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter };
+  if (X.every(row => Math.abs(row[0] / X[0][0] - 1) < 1e-12)) yi = fromTypical(yi);     // there is an intercept
 
   const fitW = w => {
-    const { beta, vcov, rankDeficient } = wlsCholesky(X, yi, w);
+    const { beta, vcov, rankDeficient, free: exact, logDetV } = wlsCholesky(X, yi, w);
     if (rankDeficient) return null;
+    const h = X.map((xi, i) => w[i] * quadForm(vcov, xi)), free = h.map(hi => 1 - hi), e = yi.map((y, i) => y - dot(X[i], beta));
+    exact?.forEach(([i, f, residual]) => { free[i] = f; e[i] = residual; });      // of studies with nearly all the weight, see unevenWls() in linalg.js
     return {
-      e: yi.map((y, i) => y - dot(X[i], beta)),
-      h: X.map((xi, i) => w[i] * quadForm(vcov, xi)),
+      e, h, free,
       W: w.reduce((s, v) => s + v, 0),
-      vcov
+      vcov, logDetV
     };
   };
   const reFitFn = tau2 => fitW(vi.map(v => 1 / (v + tau2)));
@@ -462,13 +454,7 @@ export function tau2_metaReg(yi, vi, X, method = "REML", tol = REML_TOL, maxIter
       const fit = feFitFn();
       if (!fit) return oneShot(0);
       const Q = fit.e.reduce((s, e, i) => s + e * e / vi[i], 0);
-      const P = X.map((xi, i) => X.map((xj, j) =>
-        (i === j ? 1 / vi[i] : 0) - dot(xi, fit.vcov.map(r => dot(r, xj))) / (vi[i] * vi[j])));
-      const eig = tau2 => {
-        const s = vi.map(v => Math.sqrt(v + tau2));
-        return symEigenvalues(P.map((r, i) => r.map((pij, j) => s[i] * pij * s[j]))).slice(0, df);
-      };
-      return solveGENQM(eig, Q, tol, 200);
+      return tau2Core_GENQM(vi, X, Q, tol, 200);
     }
     default:      return oneShot(tau2Core_DL(vi, feFitFn, df));   // DL, and GENQ with weights 1/v
   }
@@ -497,12 +483,12 @@ export function permutationDesign(reg) {
   return { X: Z, modRows: reg.modTests.map(t => t.colIdxs.length ? testRows(back, t.colIdxs) ?? [] : []) };
 }
 
-// Wald test that all coefficients in b, with covariance V, are 0: [statistic, p].
+// Wald test that all coefficients in b, with covariance V, are 0: [statistic, p]. NaN if s2 is 0, as in metafor: without residuals there is no F.
 //   df null (normal):  χ² = b′V⁻¹b with b.length df
 //   otherwise (t, KH): F = χ² / (s2·b.length) with b.length and df degrees of freedom (s2 = 1 for t)
 function waldTest(b, V, df, s2 = 1) {
   const inv = matInverse(V);
-  if (inv === null) return [NaN, NaN];
+  if (inv === null || s2 === 0) return [NaN, NaN];
   const chi = b.reduce((acc, bi, r) =>
     acc + bi * inv[r].reduce((iacc, v, c) => iacc + v * b[c], 0), 0);
   if (df === null) return [chi, chiSquareP(chi, b.length)];
@@ -555,7 +541,7 @@ function inflation(X) {
 
     const meanY  = yAux.reduce((s, v) => s + v, 0) / k;
     const ssTot  = yAux.reduce((s, v) => s + (v - meanY) ** 2, 0);
-    if (ssTot < 1e-14) continue;  // constant column — VIF undefined
+    if (ssTot <= 1e-26 * yAux.reduce((s, v) => s + v * v, 0)) continue;  // constant column — VIF undefined
 
     const ssRes = yAux.reduce((s, v, i) => {
       const fit = XAux[i].reduce((acc, x, c) => acc + x * betaAux[c], 0);
@@ -569,9 +555,9 @@ function inflation(X) {
 }
 
 // Typical within-study variance for I² (metafor's vt): (k − p) / Σ wᵢ(1 − hᵢ), with weights w = 1/vᵢ, hᵢ = wᵢ·xᵢ′(X′WX)⁻¹xᵢ and vcov = (X′WX)⁻¹.
-// NaN if that sum is not above 0
-function typicalVariance(w, X, vcov) {
-  const c = w.reduce((acc, wi, i) => acc + wi * (1 - wi * quadForm(vcov, X[i])), 0);
+// free: of wls(), 1 − hᵢ of studies with nearly all the weight, which a difference would lose. NaN if that sum is not above 0
+function typicalVariance(w, X, vcov, free) {
+  const exact = new Map(free), c = w.reduce((acc, wi, i) => acc + wi * (exact.get(i) ?? 1 - wi * quadForm(vcov, X[i])), 0);
   return c > 0 ? (X.length - X[0].length) / c : NaN;
 }
 const residualI2 = (tau2, typical) => Math.max(0, tau2 / (tau2 + typical) * 100);
@@ -701,8 +687,12 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
 
   // ---- WLS with RE weights ----
   const w = vi.map(v => 1 / (v + tau2));
-  const { beta: gamma, vcov: vcovZ, rankDeficient } = wls(Z, yi, w);
+  // Fitted to effects relative to a typical one, which is added to the intercept again (the first column of Z is a constant): the residuals need that if
+  // the effects are large compared with their SEs
+  const yRel = fromTypical(yi), typicalY = yi[yRel.indexOf(0)];
+  const { beta: gammaRel, vcov: vcovZ, rankDeficient, free } = wls(Z, yRel, w);
   if (rankDeficient) return noRegression(design, kf, "collinear", "Collinear moderators");
+  const gamma = gammaRel.map((g, j) => j ? g : g + typicalY / Z[0][0]);
   const { beta, vcov } = backToX(back, gamma, vcovZ);
 
   // ---- residuals and QE ----
@@ -712,7 +702,7 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
   // RE-fitted values is circular (τ² appears while testing τ²=0) and produces
   // wrong p-values.  See Thompson & Sharp (1999), Viechtbauer (2010).
   const w0  = vi.map(v => 1 / v);   // FE weights — also used below for I²
-  const { beta: gammaFE, vcov: vcov0, rankDeficient: rd0 } = wls(Z, yi, w0);
+  const { beta: gammaFE, vcov: vcov0, rankDeficient: rd0, free: free0 } = wls(Z, yi, w0);
   const QE  = !rd0 ? yi.reduce((acc, y, i) => {
     const e = y - dot(Z[i], gammaFE);
     return acc + w0[i] * e * e;
@@ -730,7 +720,7 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
   // below its expectation), which would produce I² = 0 from the Q formula
   // despite positive heterogeneity.
   // vcov0 (FE vcov) already computed above for QE; reuse here for I².
-  const typical = rd0 ? NaN : typicalVariance(w0, Z, vcov0);
+  const typical = rd0 ? NaN : typicalVariance(w0, Z, vcov0, free0);
   const I2 = Number.isNaN(typical) ? 0 : residualI2(tau2, typical);
 
   // ---- SE and CIs for beta ----
@@ -747,7 +737,7 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
       const e = y - dot(Z[i], gamma);  // RE-WLS residuals
       return acc + w[i] * e * e;       // RE weights
     }, 0);
-    s2 = rssRE / QEdf;
+    s2 = withoutNoise(rssRE) / QEdf;
   }
 
   const se = useT ? diagSE(vcov, s2) : diagSE(vcov), testDf = useT ? QEdf : null;
@@ -762,12 +752,14 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
   const { vif, maxVIF } = inflation(Xf);
 
   const fitted      = Z.map(z => dot(z, gamma));
-  const eRE         = yi.map((y, i) => y - fitted[i]);
+  const eRE         = yRel.map((y, i) => y - dot(Z[i], gammaRel));
   // Internally standardised, as metafor's rstandard(): Var(e) = (vᵢ + τ²)(1 − hᵢ). NaN for a study
   // that fits exactly because it alone determines a coefficient (hᵢ = 1).
+  // For studies with nearly all the weight, 1 − hᵢ and the residual are almost but not quite 0: these come from wls().
+  const exact = new Map(free?.map(([i, oneMinusH, e]) => { eRE[i] = e; return [i, oneMinusH]; }));
   const stdResiduals = eRE.map((ei, i) => {
-    const oneMinusH = 1 - w[i] * quadForm(vcovZ, Z[i]);
-    return oneMinusH > 1e-10 ? ei / Math.sqrt((vi[i] + tau2) * oneMinusH) : NaN;
+    const oneMinusH = exact.get(i) ?? 1 - w[i] * quadForm(vcovZ, Z[i]);
+    return oneMinusH > (exact.has(i) ? 0 : 1e-10) ? ei / Math.sqrt((vi[i] + tau2) * oneMinusH) : NaN;
   });
 
   // ---- Cluster-robust SEs for regression coefficients ----
@@ -1022,6 +1014,89 @@ export function adjustPvals(pvals, method) {
 }
 
 // ================= LOCATION-SCALE MODEL =================
+
+// The search in lsModel() can end in a maximum of the likelihood that is not the highest, mostly the same one as in metafor. This is a wider search, only to
+// say so. shown: { gamma (for Zstd), LL } of the estimates. Returns null, or { gain, LL, tau2_i } of a solution that fits clearly better.
+// Clearly: the log-likelihood is at least 0.1 higher, so the data are 10% more likely, and the χ² of the LR test rises by 0.2.
+// lsModel() keeps τ² above MIN_VAR. With sampling variances of about 1e-6 or less that is not "practically 0": it bends log τ² = Zγ, and has maxima of its own.
+// So the search has no such limit, and the estimates get the higher of their two log-likelihoods, with and without it. With variances that small, the better
+// solution can also be the one that the estimates would move to without the limit.
+// A better solution is mostly one in which τ² is about 0 on one side of a cut, for the studies with a small value of a moderator, for example. So it tries
+// many cuts: in every direction (a moderator, or the sum or difference of two), between the studies, with several slopes and values of τ². It then goes on from
+// the best two of each direction, 20 at most.
+const BETTER_LL = 0.1;
+function betterScaleFit({ yi, vi, Zloc, Zscale, Zstd, shown }) {
+  const k = yi.length, p = Zloc[0].length, q = Zstd[0].length;
+  if (q < 2) return null;            // one τ² for all studies
+
+  // −LL as in lsModel(), without the other results, which makes it several times faster. In units of the typical variance: the same search for the same data in
+  // other units. Effects minus the unweighted fit: against rounding errors
+  const unit = median(vi), { beta } = wls(Zloc, yi, vi.map(() => 1)), e = yi.map((y, i) => (y - dot(Zloc[i], beta)) / Math.sqrt(unit)), vu = vi.map(v => v / unit);
+  const A = Array.from({ length: p }, () => new Float64Array(p)), b = new Float64Array(p);
+  const negLL = gamma => {
+    let sum = 0;
+    for (let r = 0; r < p; r++) { b[r] = 0; A[r].fill(0); }
+    for (let i = 0; i < k; i++) {
+      const z = Zloc[i], s = Zstd[i];
+      let logT = 0;
+      for (let j = 0; j < q; j++) logT += s[j] * gamma[j];
+      const v = vu[i] + Math.exp(logT), w = 1 / v;
+      sum += Math.log(v) + w * e[i] * e[i];
+      for (let r = 0; r < p; r++) { b[r] += w * z[r] * e[i]; for (let c = 0; c <= r; c++) A[r][c] += w * z[r] * z[c]; }
+    }
+    for (let r = 0; r < p; r++) {                      // Cholesky: A = LL′, and b becomes L⁻¹b
+      const whole = A[r][r];
+      for (let c = 0; c <= r; c++) {
+        for (let j = 0; j < c; j++) A[r][c] -= A[r][j] * A[c][j];
+        if (c < r) A[r][c] /= A[c][c];
+        else if (A[r][r] > 1e-10 * whole) A[r][r] = Math.sqrt(A[r][r]);
+        else return 1e10;                            // what is left is a rounding error
+      }
+      for (let j = 0; j < r; j++) b[r] -= A[r][j] * b[j];
+      b[r] /= A[r][r];
+      sum -= b[r] * b[r];
+    }
+    return Number.isFinite(sum) ? sum / 2 : 1e10;
+  };
+
+  const standard = x => {
+    const mean = sum(x) / k, sd = Math.sqrt(x.reduce((acc, v) => acc + (v - mean) ** 2, 0) / k);
+    return sd > 0 ? x.map(v => (v - mean) / sd) : null;
+  };
+  const directions = [], add = x => {
+    const u = standard(x);
+    if (u && !directions.some(d => Math.abs(dot(d, u)) > 0.9999 * k)) directions.push(u);
+  };
+  for (const Z of [Zscale, Zstd]) for (let j = 1; j < q; j++) {
+    const x = standard(Z.map(z => z[j]));
+    add(x);
+    for (let l = 1; l < j; l++) { const y = standard(Z.map(z => z[l])); add(x.map((v, i) => v + y[i])); add(x.map((v, i) => v - y[i])); }
+  }
+
+  const most = directions.length > 16 ? 4 : 12, starts = [];
+  for (const d of directions) for (const sign of [1, -1]) {
+    // Different values only: equal sums of moderators can differ by a rounding error
+    const u = d.map(v => sign * v), values = u.slice().sort((a, c) => a - c).filter((v, i, all) => i === 0 || v - all[i - 1] > 1e-6), gaps = values.length - 1;
+    const cuts = Array.from({ length: Math.min(gaps, most) }, (_, i) => gaps <= most ? i : Math.round(i / (most - 1) * (gaps - 1)));      // the first and the last gap too
+    const along = Zstd[0].map((_, j) => dot(Zstd.map(z => z[j]), u) / k), tried = [];                     // u = Zstd·along: the columns of Zstd are uncorrelated
+    for (const i of cuts) {
+      const gap = values[i + 1] - values[i];
+      for (const slope of [3, 10, 30, ...(gap < 1 / 3 ? [10 / gap] : [])]) for (const logT of [-1, 1, 3]) {    // 10/gap: between two studies that are close
+        const x = along.map(v => v * slope);
+        x[0] = logT - slope * (values[i] + values[i + 1]) / 2;
+        tried.push({ x, f: negLL(x) });
+      }
+    }
+    starts.push(...tried.sort((a, c) => a.f - c.f).slice(0, 2));
+  }
+  const toLL = f => -f - k / 2 * Math.log(unit);
+  const found = starts.sort((a, c) => a.f - c.f).slice(0, 20).map(s => bfgs(negLL, s.x, { maxIter: 600, gtol: 1e-7 })).reduce((a, c) => c.fval < a.fval ? c : a), LL = toLL(found.fval);
+  const own = shown.gamma.slice();
+  own[0] -= Math.log(unit);          // the first column of Zstd is all 1
+  const gain = LL - Math.max(shown.LL, toLL(negLL(own)));
+  return gain >= BETTER_LL ? { gain, LL, tau2_i: Zstd.map(z => unit * Math.exp(dot(z, found.x))) } : null;
+}
+
 /**
  * Location-scale meta-regression (rma.ls equivalent).
  *
@@ -1031,7 +1106,7 @@ export function adjustPvals(pvals, method) {
  *
  * Estimation: ML (not REML) — profile likelihood over γ with β profiled out.
  *   β̂(γ) = (X'W(γ)X)⁻¹ X'W(γ) y,  wᵢ = 1/(vᵢ + exp(Zᵢγ))
- *   LL(γ) = −½ Σ [ log(vᵢ + τᵢ²) + (yᵢ − Xᵢ β̂)²/(vᵢ + τᵢ²) ]
+ *   LL(γ) = −½ Σ [ log(2π) + log(vᵢ + τᵢ²) + (yᵢ − Xᵢ β̂)²/(vᵢ + τᵢ²) ],  as metafor's logLik(). The search leaves out log(2π): LL, LL0 and better.LL have it
  *
  * @param {object[]} studies      - array of study objects with yi, vi
  * @param {object[]} locMods      - location moderators { key, type, transform }
@@ -1049,7 +1124,6 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
 
   // ---- Filter valid studies ----
   const valid = validStudies(studies);
-  const k = valid.length;
 
   // ---- Build design matrices ----
   const complete = completeDesign(completeDesign(valid, scaleMods).rows, locMods, locInteractions), rows = complete.rows;
@@ -1085,17 +1159,17 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
   };
 
   if (noSpline) return { ...emptyResult, rankDeficientCause: "few_values", error: noSpline, shortSplines: [...complete.shortSplines, ...scaleSpline.shortSplines] };
-  if (kf < p + q) return { ...emptyResult, rankDeficientCause: "insufficient_k" };
+  if (kf < p + q) return { ...emptyResult, rankDeficientCause: "insufficient_k", error: "Insufficient studies for a location-scale model" };
 
   // Uncorrelated columns in place of Xloc, as in metaRegression(): β = back·(coefficients of Zloc)
   const basis = independent(Xloc);
-  if (!basis) return { ...emptyResult, rankDeficientCause: "collinear" };
+  if (!basis) return { ...emptyResult, rankDeficientCause: "collinear", error: "Collinear moderators" };
   const { Z: Zloc, back } = basis;
 
   // The same for the scale moderators: γ = M·(coefficients of Zstd). The search over γ would also fail with a column of Z that has a large mean or range,
   // such as a year or a sample size.
   const scaleBasis = independent(Zscale);
-  if (!scaleBasis) return { ...emptyResult, rankDeficientCause: "collinear",       // also a constant moderator
+  if (!scaleBasis) return { ...emptyResult, rankDeficientCause: "collinear", error: "Collinear scale moderators",       // also a constant moderator
     convergence: { converged: false, iters: 0, maxIters: 600, reason: 'singular_hessian', source: 'bfgs_locScale' } };
   const { Z: Zstd, back: M } = scaleBasis;
 
@@ -1138,16 +1212,17 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
   const gamma_std = opt.x;
   const gamma_hat = M.map(row => dot(row, gamma_std));
   const pr        = profileAt(gamma_std);
-  if (!pr) return emptyResult;
+  const noFit = { ...emptyResult, rankDeficientCause: "numerical", error: "The location-scale model could not be calculated for these data" };
+  if (!pr) return noFit;
 
   const { coef, tau2_i, w, resid, LL } = pr;
 
   // ---- SE for β: (X'W(γ̂)X)⁻¹ ----
   // Knapp-Hartung: multiplied by s² = Σ wᵢeᵢ² / (k−p). vcov_beta includes s².
   const { vcov: vcov_coef0, rankDeficient: rdBeta } = wls(Zloc, yi, w);
-  if (rdBeta) return emptyResult;
+  if (rdBeta) return noFit;
   const useT = ciMethod === "t" || ciMethod === "KH";
-  const s2   = ciMethod === "KH" ? resid.reduce((acc, e, i) => acc + w[i] * e * e, 0) / (kf - p) : 1;
+  const s2   = ciMethod === "KH" ? withoutNoise(resid.reduce((acc, e, i) => acc + w[i] * e * e, 0)) / (kf - p) : 1;
   const vcov_coef = vcov_coef0.map(row => row.map(v => v * s2)), { beta, vcov: vcov_beta } = backToX(back, coef, vcov_coef);
 
   // ---- SE for γ: numerical Hessian of negLL at γ̂ ----
@@ -1184,7 +1259,7 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
 
   // ---- QE: residual heterogeneity (FE-based, same convention as metaRegression) ----
   const w0  = vi.map(v => 1 / v);
-  const { beta: coefFE, vcov: vcov_FE, rankDeficient: rdFE } = wls(Zloc, yi, w0);
+  const { beta: coefFE, vcov: vcov_FE, rankDeficient: rdFE, free: freeFE } = wls(Zloc, yi, w0);
   const QE  = !rdFE ? yi.reduce((acc, y, i) => {
     const e = y - dot(Zloc[i], coefFE);
     return acc + w0[i] * e * e;
@@ -1215,11 +1290,8 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
 
   // ---- I² (residual) using mean τ² ----
   const tau2_mean = tau2_i.reduce((s, t) => s + t, 0) / kf;
-  const I2 = !rdFE && QEdf > 0 ? (() => {
-    const c = w0.reduce((acc, wi, i) => acc + wi * (1 - wi * quadForm(vcov_FE, Zloc[i])), 0);
-    if (c <= 0) return 0;
-    return Math.max(0, tau2_mean / (tau2_mean + QEdf / c) * 100);
-  })() : 0;
+  const typical = !rdFE && QEdf > 0 ? typicalVariance(w0, Zloc, vcov_FE, freeFE) : NaN;
+  const I2 = Number.isNaN(typical) ? 0 : residualI2(tau2_mean, typical);
 
   // ---- Per-location-moderator Wald tests (includes interaction terms) ----
   const _allLocTermKeys = [
@@ -1243,20 +1315,25 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     return { name: key, colIdxs, QM: stat, QMdf: df, QMp: pv };
   });
 
+  // ---- Is there a better solution? ----
+  const better = betterScaleFit({ yi, vi, Zloc, Zscale, Zstd, shown: { gamma: gamma_std, LL } });
+
   // ---- Fitted values and residuals ----
   const fitted    = rows.map((_, i) => dot(Zloc[i], coef));
   const residuals = yi.map((y, i) => y - fitted[i]);
+  const constant  = kf / 2 * Math.log(2 * Math.PI);
 
   return {
     beta, se_beta, zval_beta, pval_beta, ci_beta,
     gamma: gamma_hat, se_gamma, zval_gamma, pval_gamma, ci_gamma,
-    tau2_i, tau2_mean,
+    tau2_i, tau2_mean, viTypical: Number.isNaN(typical) ? Math.min(...vi) : typical,
     vcov_beta, vcov_gamma,
     QE, QEdf, QEp,
     QM_loc, QM_locDf, QM_locP,
     QM_scale, QM_scaleDf, QM_scaleP,
     LRchi2, LRdf, LRp,
-    LL, LL0, I2,
+    LL: LL - constant, LL0: LL0 - constant, I2,
+    better: better && { ...better, LL: better.LL - constant },
     Xf: Xloc,
     locColNames: locDM.colNames,
     scaleColNames: scaleDM.colNames,
@@ -1270,7 +1347,7 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     k: kf, p, q,
     rankDeficient: false,
     convergence: { converged: opt.converged && !rdGamma, iters: opt.iters, maxIters: 600,
-                   reason: !opt.converged ? 'max_iters' : rdGamma ? 'singular_hessian' : null,
+                   reason: rdGamma ? 'singular_hessian' : !opt.converged ? 'max_iters' : null,        // the first says why there are no SEs
                    source: 'bfgs_locScale' },
     studiesUsed: rows,
     fitted, residuals,
@@ -1288,7 +1365,7 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
 // opts.omega2 === "MoM".  Does NOT use ρ in the WLS step.
 //
 // Step 1: initial 1/vᵢⱼ WLS → β₀, residuals
-// Step 2: MoM via robu HIER formula → ω² (between-cluster), τ² (within-cluster)
+// Step 2: MoM via robu HIER formula → τ² (between-cluster), ω² (within-cluster), named as in robumeta
 // Step 3: updated weights 1/(vᵢⱼ+τ²+ω²) → second WLS → β̂ᵣ
 // Step 4: sandwich SE  V̂ = m/(m−p) · Qᵣ · Meat · Qᵣ, df = m−p
 //
@@ -1395,7 +1472,7 @@ function _rveHIERMoM(clusterMap, m, k, p, moderators, xVec, alpha) {
 
   const momDen = B1 * A2 - B2 * A1;
   let omega2 = 0, tau2 = 0;
-  if (Math.abs(momDen) > 1e-10) {
+  if (Math.abs(momDen) > 1e-10 * (Math.abs(B1 * A2) + Math.abs(B2 * A1))) {         // relative, so that the units of the effects do not matter
     omega2 = Math.max(0, ((Qa - C1) * A2 - (Qe - C2) * A1) / momDen);
     tau2   = Math.max(0, (Qe - C2) / A2 - omega2 * (B2 / A2));
   }
@@ -1422,8 +1499,7 @@ function _rveHIERMoM(clusterMap, m, k, p, moderators, xVec, alpha) {
   const betaR = Qr.map(row => row.reduce((acc, v, j) => acc + v * bVecr[j], 0));
 
   // ── Step 5: sandwich SE with scale m/(m−p) [matches robu small=FALSE] ──
-  const Meat = Array.from({ length: p }, () => new Array(p).fill(0));
-  for (const ci of clData) {
+  const scores = clData.map(ci => {
     const gi = new Array(p).fill(0);
     for (const s of ci.clStudies) {
       const wr  = 1 / (s.vi + theta);
@@ -1431,23 +1507,17 @@ function _rveHIERMoM(clusterMap, m, k, p, moderators, xVec, alpha) {
       const erj = s.yi - dot(xj, betaR);
       for (let r = 0; r < p; r++) gi[r] += wr * xj[r] * erj;
     }
-    for (let r = 0; r < p; r++) for (let c = 0; c < p; c++) Meat[r][c] += gi[r] * gi[c];
-  }
+    return gi;
+  });
 
   const scale = m / (m - p);
-  const QrMeat = Qr.map(row =>
-    new Array(p).fill(0).map((_, c) => row.reduce((acc, v, j) => acc + v * Meat[j][c], 0))
-  );
-  const Vhat = QrMeat.map(row =>
-    new Array(p).fill(0).map((_, c) => row.reduce((acc, v, j) => acc + v * Qr[j][c], 0))
-  );
 
   const df   = m - p;
   const crit = tCritical(df, alpha);
   const coefNames = ["intercept", ...moderators];
   const coefs = coefNames.map((name, i) => {
     const est_i = betaR[i];
-    const se_i  = Math.sqrt(Math.max(0, scale * Vhat[i][i]));
+    const se_i  = robustSEof(Qr, scores, scale, betaR.map((_, j) => i === j ? 1 : 0));   // NaN if there are no residuals
     const t_i   = se_i > 0 ? est_i / se_i : NaN;
     const p_i   = isFinite(t_i) ? 2 * tCDF(-Math.abs(t_i), df) : NaN;
     return { name, est: est_i, se: se_i, ci: [est_i - crit * se_i, est_i + crit * se_i], t: t_i, p: p_i };
@@ -1468,10 +1538,10 @@ function _rveHIERMoM(clusterMap, m, k, p, moderators, xVec, alpha) {
 //
 //   Approach               WLS weights          ρ in WLS?  Var components   SE scale
 //   ─────────────────────  ───────────────────  ─────────  ───────────────  ────────
-//   App default (HTJ CR1)  Σᵢ⁻¹ (ρ-structured) yes        none (ω²=0)      m/(m−1)
+//   App default (HTJ CR1)  Σᵢ⁻¹ (ρ-structured) yes        none (both 0)    m/(m−p)
 //   App MoM (omega2:"MoM") 1/(vᵢⱼ+τ²+ω²)       no         ω²+τ² via MoM   m/(m−p)
 //   robumeta CORR (default) 1/(kᵢ·avg_v+τ²)    no         τ² only          m/(m−p)
-//   metafor robust()        1/(vᵢⱼ+τ²_rma)     no         τ² from rma()    m/(m−1)
+//   metafor robust()        1/(vᵢⱼ+τ²_rma)     no         τ² from rma()    m/(m−p)
 //
 // App default is most faithful to HTJ 2010; it is the only approach that
 // uses ρ in the GLS weights (Sherman-Morrison inverse of the block-diagonal
@@ -1479,16 +1549,16 @@ function _rveHIERMoM(clusterMap, m, k, p, moderators, xVec, alpha) {
 //
 // robumeta CORR (its package default) uses cluster-average initial weights
 // 1/(kᵢ·avg_v) and a single-component MoM τ².  robumeta HIER (our MoM mode)
-// uses per-study 1/vᵢⱼ initial weights and a two-component MoM (ω² between-
-// cluster + τ² within-cluster).  The two robumeta models differ materially
+// uses per-study 1/vᵢⱼ initial weights and a two-component MoM (τ² between-
+// cluster + ω² within-cluster).  The two robumeta models differ materially
 // when cluster sizes are heterogeneous.
 //
 // metafor robust() applies sandwich SE to an existing rma() fit, inflating
 // working weights by the model's τ².  It does not re-estimate τ² from cluster
 // structure and does not use ρ.
 //
-// Divergence is material only when ω²>0 (real between-cluster heterogeneity
-// beyond sampling error).  When ω²≈0 all approaches converge.
+// Divergence is material only when τ²>0 or ω²>0 (real heterogeneity between or
+// within clusters, beyond sampling error).  When both are ≈0 the approaches are close.
 //
 // See benchmark-data.md §RVE for full formula derivations and cross-validation
 // details.  Future UI options: MoM checkbox, robumeta CORR mode, metafor-style
@@ -1511,7 +1581,7 @@ function _rveHIERMoM(clusterMap, m, k, p, moderators, xVec, alpha) {
 //
 // Sandwich SE (CR1 small-sample correction):
 //   gᵢ  = Xᵢ'Vᵢ⁻¹eᵢ = (WXEᵢ − ρ/cᵢ · SXᵢ·SEᵢ) / (1−ρ)
-//   V̂(β̂) = m/(m−1) · B⁻¹ · (Σgᵢgᵢ') · B⁻¹   where B = ΣAᵢ
+//   V̂(β̂) = m/(m−p) · B⁻¹ · (Σgᵢgᵢ') · B⁻¹   where B = ΣAᵢ
 //   df = m − p,  t = β̂ⱼ/SE(β̂ⱼ),  p = two-tailed t-test
 //
 // Parameters
@@ -1522,8 +1592,8 @@ function _rveHIERMoM(clusterMap, m, k, p, moderators, xVec, alpha) {
 //                  (intercept is always included; studies missing a moderator
 //                   value are silently excluded)
 //     omega2     — 0 (default, ρ-weighted Sherman-Morrison CR1) or "MoM"
-//                  (robumeta HIER two-step: estimates between-cluster ω² and
-//                   within-cluster τ² via method-of-moments, then re-weights
+//                  (robumeta HIER two-step: estimates between-cluster τ² and
+//                   within-cluster ω² via method-of-moments, then re-weights
 //                   to 1/(vⱼ+τ²+ω²); ρ is not used; sandwich scale m/(m−p)).
 //
 // Returns
@@ -1611,10 +1681,8 @@ export function rvePooled(studies, opts = {}) {
 
   const beta = Binv.map(row => row.reduce((acc, v, j) => acc + v * bVec[j], 0));
 
-  // --- Second pass: sandwich meat M = Σ gᵢgᵢ' ---
-  const Meat = Array.from({ length: p }, () => new Array(p).fill(0));
-
-  for (const { SX, ci, clStudies } of clList) {
+  // --- Second pass: the scores gᵢ ---
+  const scores = clList.map(({ SX, ci, clStudies }) => {
     const WXE = new Array(p).fill(0);
     let SE = 0;
     for (const s of clStudies) {
@@ -1626,28 +1694,18 @@ export function rvePooled(studies, opts = {}) {
       for (let r = 0; r < p; r++) WXE[r] += wj * xj[r] * ej;
     }
     // gᵢ = (WXEᵢ − ρ/cᵢ · SXᵢ·SEᵢ) / (1−ρ)
-    const gi = WXE.map((v, r) => (v - rho * SX[r] * SE / ci) / rho1);
-    for (let r = 0; r < p; r++)
-      for (let c = 0; c < p; c++) Meat[r][c] += gi[r] * gi[c];
-  }
+    return WXE.map((v, r) => (v - rho * SX[r] * SE / ci) / rho1);
+  });
 
-  // --- Sandwich covariance: V̂(β̂) = m/(m−1) · B⁻¹ · Meat · B⁻¹ ---
-  const scale = m / (m - 1);
-  // BinvMeat = Binv · Meat (p×p)
-  const BinvMeat = Binv.map(row =>
-    new Array(p).fill(0).map((_, c) => row.reduce((acc, v, j) => acc + v * Meat[j][c], 0))
-  );
-  // Vhat = BinvMeat · Binv (p×p)
-  const Vhat = BinvMeat.map(row =>
-    new Array(p).fill(0).map((_, c) => row.reduce((acc, v, j) => acc + v * Binv[j][c], 0))
-  );
+  // --- Sandwich covariance: V̂(β̂) = m/(m−p) · B⁻¹ · Σgᵢgᵢ' · B⁻¹; only its diagonal is needed. The factor is that of metafor's robust() and robumeta ---
+  const scale = m / (m - p);
 
   // --- Build per-coefficient results ---
   const crit       = tCritical(df, alpha);
   const coefNames  = ["intercept", ...moderators];
   const coefs      = coefNames.map((name, i) => {
     const est_i = beta[i];
-    const se_i  = Math.sqrt(Math.max(0, scale * Vhat[i][i]));
+    const se_i  = robustSEof(Binv, scores, scale, beta.map((_, j) => i === j ? 1 : 0));   // NaN if there are no residuals
     const t_i   = se_i > 0 ? est_i / se_i : NaN;
     const p_i   = isFinite(t_i) ? 2 * tCDF(-Math.abs(t_i), df) : NaN;
     return { name, est: est_i, se: se_i, ci: [est_i - crit * se_i, est_i + crit * se_i], t: t_i, p: p_i };
@@ -1697,7 +1755,7 @@ export function meta3level(studies, opts = {}) {
     error: msg, mu: NaN, se: NaN, ci: [NaN, NaN], z: NaN, p: NaN,
     tau2_within: NaN, tau2_between: NaN, I2_within: NaN, I2_between: NaN,
     Q: NaN, df: NaN, k: Array.isArray(studies) ? studies.length : NaN,
-    kCluster: NaN, logLik: NaN, logLikFull: NaN,
+    kCluster: NaN, logLik: NaN,
     convergence: { converged: false, iters: 0, maxIters: 400, reason: 'max_iters', source: 'bfgs_meta3level' },
   });
 
@@ -1768,7 +1826,10 @@ export function meta3level(studies, opts = {}) {
     return ll === -Infinity ? 1e10 : -ll;
   }
 
-  // Starting values: simple DL τ² split equally between components
+  // Starting values, in the units of the data: the DL τ² (or a tenth of the typical variance if that is more), split in three ways between the two parts;
+  // the variance of the effects; and nearly 0. With very unequal variances the likelihood can have a maximum near each of them. The highest one is taken.
+  // A search that starts close to the maximum can stop there without meeting its own criteria, because of rounding: the log-likelihoods then differ by less
+  // than 1e-6 (at most 4.5e-7 in 18,000 random datasets), and the search that did meet them is taken
   let W0 = 0, W02 = 0, Wmu0 = 0;
   for (const s of studies) {
     const w = 1 / s.vi;
@@ -1777,10 +1838,13 @@ export function meta3level(studies, opts = {}) {
   const muFE0  = Wmu0 / W0;
   const Q0     = studies.reduce((a, s) => a + (s.yi - muFE0) ** 2 / s.vi, 0);
   const c0     = W0 - W02 / W0;
-  const tau2DL = Math.max(0.01, (Q0 - (k - 1)) / c0);
-  const x0     = [Math.log(tau2DL / 2), Math.log(tau2DL / 2)];
-
-  const res   = bfgs(negLL, x0, { maxIter: 400, gtol: 1e-6 });
+  const tau2DL = Math.max(0.1 * (k - 1), Q0 - (k - 1)) / c0;
+  const mean   = sum(studies.map(s => s.yi)) / k, spread = sum(studies.map(s => (s.yi - mean) ** 2)) / (k - 1);
+  const least  = studies.reduce((a, s) => Math.min(a, s.vi), Infinity), half = Math.max(spread, least) / 2;
+  const fits   = [[tau2DL / 2, tau2DL / 2], [tau2DL, tau2DL / 100], [tau2DL / 100, tau2DL], [half, half], [least / 10, least / 10]]
+    .map(start => bfgs(negLL, start.map(Math.log), { maxIter: 400, gtol: 1e-6 }))
+    .sort((a, b) => a.fval - b.fval);
+  const res    = fits.find(fit => fit.converged && fit.fval < fits[0].fval + 1e-6) ?? fits[0];
   const tau2u = Math.max(0, Math.exp(res.x[0]));
   const tau2t = Math.max(0, Math.exp(res.x[1]));
 
@@ -1800,7 +1864,7 @@ export function meta3level(studies, opts = {}) {
     Wmu += Wyi / denom;
   }
   const mu    = Wmu / W;
-  const se    = 1 / Math.sqrt(Math.max(MIN_VAR, W));
+  const se    = 1 / Math.sqrt(W);
   const zcrit = normalQuantile(1 - alpha / 2);
   const ci    = [mu - zcrit * se, mu + zcrit * se];
   const zval  = se > 0 ? mu / se : NaN;
@@ -1808,31 +1872,29 @@ export function meta3level(studies, opts = {}) {
 
   // ------------------------------------------------------------------
   // Heterogeneity: Q (fixed-effects) and decomposed I²
-  // I² follows metafor convention: vi_typical = 1 / Σ(1/vᵢ)
-  //   I²_within  = τ²ᵤ / (τ²ᵤ + τ²ₜ + vi_typical)
-  //   I²_between = τ²ₜ / (τ²ᵤ + τ²ₜ + vi_typical)
+  // ṽ is the typical sampling variance of the ordinary I², (k − 1)/(Σw − Σw²/Σw) with w = 1/vᵢ. It is equal to
+  // (k − p)/tr(P), P = W − WX(X′WX)⁻¹X′W, which metafor's website gives for rma.mv() models (rma.mv() has no I² itself)
+  //   I²_within  = τ²ᵤ / (τ²ᵤ + τ²ₜ + ṽ)
+  //   I²_between = τ²ₜ / (τ²ᵤ + τ²ₜ + ṽ)
   // ------------------------------------------------------------------
   const Q      = Q0;
-  const vi_typ = 1 / W0;  // 1 / Σ(1/vi)
-  const tot    = tau2u + tau2t + vi_typ;
+  const viTypical = typicalOf(studies.map(s => s.vi));
+  const tot    = tau2u + tau2t + viTypical;
   const I2_within  = tot > 0 ? 100 * tau2u / tot : 0;
   const I2_between = tot > 0 ? 100 * tau2t / tot : 0;
 
-  // Full Gaussian logLik: add −(k−p)/2·log(2π) omitted during optimisation.
-  // For REML (p=1 intercept): full = logLik − (k−1)/2·log(2π); for ML: − k/2·log(2π).
-  // logLikFull matches metafor logLik(res) output.
-  const logLik     = -res.fval;
-  const kAdj       = method === "REML" ? k - 1 : k;
-  const logLikFull = logLik - kAdj / 2 * Math.log(2 * Math.PI);
+  // With all constants, as metafor's logLik(): the search leaves out −½·(k − p)·log(2π), and with REML also ½·log|X′X| = ½·log(k); p = 1 for REML, 0 for ML
+  const logLik = -res.fval - (method === "REML" ? k - 1 : k) / 2 * Math.log(2 * Math.PI) + (method === "REML" ? Math.log(k) / 2 : 0);
 
   return {
     mu, se, ci, z: zval, p: pval,
     tau2_within:  tau2u,
     tau2_between: tau2t,
     I2_within, I2_between,
+    viTypical,
     Q, df: k - 1,
     k, kCluster: m,
-    logLik, logLikFull,
+    logLik,
     convergence: { converged: res.converged, iters: res.iters, maxIters: 400,
                    reason: res.converged ? null : 'max_iters', source: 'bfgs_meta3level' },
   };

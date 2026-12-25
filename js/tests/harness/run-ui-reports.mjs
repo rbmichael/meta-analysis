@@ -6,7 +6,7 @@
 // One block per bug found on 2026-12-23. The numbers themselves are tested in run-ui-datasets.mjs.
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { $, window, choose, fill, addModerator, removeTag, run, report, screenText, htmlText, wordText, reportPlots, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, fill, fillMV, addModerator, removeTag, run, report, download, screenText, htmlText, wordText, reportPlots, chk, finish } from "./ui-test-env.mjs";
 
 const REF = JSON.parse(readFileSync(new URL("../ui_reference.json", import.meta.url)));
 const bcg = REF.bcg.counts.map((c, i) => [`T${i + 1}`, ...c, "", ""]);
@@ -16,7 +16,7 @@ const both = async test => (await reports()).every(test);
 const REF_YEAR = [1948, 1949, 1960, 1977, 1973, 1953, 1973, 1980, 1968, 1961, 1974, 1969, 1976];      // dat.bcg$year
 
 console.log("--- Moderators named like an internal field ---");
-const OR = `${Math.exp(REF.bcg.OR["95"].RE[0]).toFixed(3)} SE = ${REF.bcg.OR["95"].RE[1].toFixed(3)}`;
+const OR = `${Math.exp(REF.bcg.OR["95"].RE[0]).toFixed(3)} 95% CI [${Math.exp(REF.bcg.OR["95"].RE[2]).toFixed(3)}, ${Math.exp(REF.bcg.OR["95"].RE[3]).toFixed(3)}]`;
 for (const name of ["vi", "yi", "se", "w", "cluster", "group", "label", "a", "filled"]) {
   fill("OR", bcg);
   addModerator(name, bcg.map((_, i) => i + 1));
@@ -61,8 +61,11 @@ chk("tables numbered in the order they appear", [...text.matchAll(/Table (\d+) \
 for (const type of ["IRD", "IRSD", "AHW", "OR", "MD"]) {
   fill(type);
   await run();
-  const shown = screenText("studyTable").includes("SE (transformed)");
-  chk(`${type}: SE ${shown ? "" : "not "}called transformed, as on screen`, await both(t => t.includes("SE (transformed)") === shown));
+  // IRSD is the only one of these with a scale of its own and no name for it
+  const names = { IRD: "SE", IRSD: "SE", AHW: "SE (cube-root scale)", OR: "SE (log scale)", MD: "SE" };
+  const inTable = t => t.match(/SE(?: \([^)]*scale\))?/)?.[0];
+  chk(`${type}: the study table names the scale of the SE: ${names[type]}`, inTable(screenText("studyTable")) === names[type], inTable(screenText("studyTable")));
+  chk(`${type}: so do the reports`, await both(t => t.includes(`| ${names[type]} |`)));
 }
 
 const paired = [[10, 2.2, 12, 2.0, 30], [11, 3.1, 15, 3.5, 40], [8, 2.0, 9, 1.8, 25], [13, 4.0, 20, 4.5, 50], [12, 2.4, 14, 2.5, 35]];
@@ -86,7 +89,7 @@ await run();
 await has("trim-and-fill", "RE (trim-and-fill adjusted) | 0.157, SE = 0.113, 95% CI [-0.063, 0.378] · τ² = 0.140");
 await has("bias tests", "Egger’s test (intercept) | 2.931, SE = 0.168, 95% CI [2.558, 3.304]", "FAT — β₁ (bias) | 2.931, SE = 0.168",
   "PET — effect at SE → 0 | -0.226, SE = 0.027, 95% CI [-0.286, -0.165]", "0.044, SE = 0.019, 95% CI [0.001, 0.087]", "0.196, SE = 0.079, 95% CI [0.011, 0.381]");
-await has("cluster-robust bias tests", "Egger’s test, cluster-robust (C = 4) | SE = 0.211 | = .005", "PET, cluster-robust (C = 4) | SE = 0.039 | = .028");
+await has("cluster-robust bias tests", "Egger’s test, cluster-robust (C = 4) | SE = 0.211 | .005", "PET, cluster-robust (C = 4) | SE = 0.039 | .028");
 await has("Bayes factor", "log(BF₁₀) | 3.518", "does not incorporate cluster-robust adjustment");
 setCheck("useTFAdjusted", false); setCheck("useTrimFill", false);
 
@@ -138,8 +141,30 @@ addModerator("ablat", REF.bcg.ablat, "scaleMod");
 await run();
 chk("location-scale model, quadratic term of the year", ["year is centred at 1966.2", "year 0.037 0.005", "ablat 0.558 0.504"].every(t => screenText("regressionPanel").includes(t)), screenText("regressionPanel").slice(0, 700));
 await has("location-scale model", "year is centred at 1966.2", "year | 0.037 | 0.005", "ablat | 0.558 | 0.504");
+const ANOTHER = "Another solution of this model fits the data better";
+chk("  and no other solution fits better: no warning", !screenText("regressionPanel").includes(ANOTHER) && await both(t => !t.includes(ANOTHER)));
 removeTag("scaleModTags", "ablat");
 removeTag("modTags", "year");
+
+console.log("--- Location-scale model: another solution fits better ---");
+// The numbers shown are those that metafor finds, and so is the better solution (scripts/ui_reference.R)
+{
+  const { rows, alpha, se, gain, zero } = REF.otherSolution, f = v => v.toFixed(3), k = rows.length;
+  fill("GENERIC", rows.map(([yi, vi], i) => [`S${i + 1}`, yi, vi, "", ""])); addModerator("x", rows.map(r => r[2]), "scaleMod");
+  await run();
+  const note = `⚠ ${ANOTHER} than the one shown here: its log-likelihood is ${f(gain)} higher. So treat these estimates with caution. The scale coefficients of that solution are extreme: τ² is practically 0 for ${zero} of the ${k} studies.`;
+  chk("on screen", screenText("regressionPanel").includes(note), screenText("regressionPanel").slice(0, 700));
+  await has("in the report", note, `x | ${f(alpha[1])} | ${f(se[1])}`);
+  chk("the estimates are those of metafor", screenText("regressionPanel").includes(`x ${f(alpha[1])} ${f(se[1])}`));
+
+  // τ² is 0 for all studies in the solution shown. Without a better one, other values of γ fit equally well; here one fits better (R: by 0.117)
+  const yi = [0.15, 0.63, 0.39, 0.25, 0.09, 0.17, 0.14, -0.11, 0.56], vi = [0.005, 0.12, 0.08, 0.25, 0.11, 0.006, 0.0075, 0.041, 0.089];
+  fill("GENERIC", yi.map((y, i) => [`S${i + 1}`, y, vi[i], "", ""])); addModerator("x", [1.1, 1.2, -0.5, -0.2, -0.3, -0.4, -0.2, -0.7, 0.9], "scaleMod");
+  await run();
+  const texts = [screenText("regressionPanel"), ...await reports()];
+  chk("with the note that there are no SEs: both, and they do not contradict each other", texts.every(t => t.includes("Their SEs are not available.") && t.includes(ANOTHER) && !t.includes("fit equally well")), texts[0].slice(0, 700));
+  removeTag("scaleModTags", "x");
+}
 
 console.log("--- Meta-regression with a GLMM ---");
 // Every note of the panel and below the bubble plot must be in both reports. The first study has no events, and one has no value for a moderator
@@ -168,5 +193,160 @@ for (const method of ["REML", "GLMM"]) {
   const texts = await reports(), at = texts.map(t => { const from = t.lastIndexOf("Subgroup Analysis Results"); return GROUPS.map(([name, k]) => t.indexOf(` | ${name} | ${k} | `, from)); });
   chk(`${method}: in both reports`, at.every(list => list.every((v, i) => v > (list[i - 1] ?? 0))), JSON.stringify(at));
 }
+
+console.log("--- Long study names, and names with characters that HTML gives a meaning ---");
+// Shown whole in the tables on screen: nowhere else on the page is the whole name to be read, and a cut inside "&amp;" showed "&am..."
+const names = ["Abdel-Rahman, Fernandez & Vandenberghe (2019), arm A & B <pilot>", "Supercalifragilisticexpialidocious_trial_without_any_spaces & more"];
+fill("OR", bcg.map((r, i) => [names[i] ?? r[0], ...r.slice(1)]));
+await run();
+for (const [id, table] of [["studyTable", "study table"], ["sensitivityPanel", "leave-one-out table"], ["influenceDiagTable", "influence table"]]) {
+  const shown = screenText(id);
+  chk(`${table}: both names whole`, names.every(n => shown.includes(n)), shown.slice(0, 300));
+}
+
+console.log("--- Layout of the reports ---");
+const RATINGS = ["Low", "Some concerns", "High", "NI"];
+fill("OR", Array.from({ length: 42 }, (_, i) => { const [, ...r] = bcg[i % 13]; return [`T${i + 1}`, ...r.slice(0, -2), ["", "A", "B"][i % 3], ""]; }));
+$("robDomainInput").value = "Randomisation"; $("addRobDomain").click();
+[...$("robDataGrid").querySelectorAll("select")].forEach((s, i) => { s.value = RATINGS[i % 4]; s.dispatchEvent(new window.Event("change", { bubbles: true })); });
+await run();
+const big = await report(), doc = await download("exportReportDOCX");
+const page = document.createElement("div");
+page.innerHTML = big.replace(/<style[\s\S]*?<\/style>/, "");
+const css = big.slice(0, big.indexOf("</style>")), print = css.slice(css.indexOf("@media print"));
+chk("no character of a title is escaped twice", !/&amp;(lt|gt|amp|#)/.test(big) && page.textContent.includes("P-curve of statistically significant results (p"), big.match(/.{40}&amp;(lt|gt|amp|#).{20}/)?.[0]);
+chk("a figure stays with its number, title and note", [...page.querySelectorAll(".apa-figure-num")].every(p => p.parentElement.matches(".apa-figure") && p.parentElement.querySelector("svg"))
+  && /\.apa-figure--single[^{]*{ break-inside: avoid/.test(print) && /\.apa-figure-title[^{]*{ break-after: avoid/.test(print));
+chk("only the last printed page of a table has the pooled result and the note", /\.apa-table tfoot { display: table-row-group; }/.test(print));
+chk("a plot is not higher than a printed page", /\.svg-wrap svg {[^}]*max-height: \d+mm/.test(print));
+const intervals = [...page.querySelectorAll(".apa-table td")].filter(td => /^\[[^\]]*, [^\]]*\]$/.test(td.textContent));
+chk("an interval is not broken over two lines", intervals.length > 40 && intervals.every(td => td.firstElementChild?.className === "nowrap"), intervals.length);
+chk("a table with many columns has a smaller font", [...page.querySelectorAll(".apa-table")].every(t => t.classList.contains("apa-table--wide") === t.rows[0].cells.length > 8)
+  && page.querySelector(".apa-table--wide"));
+chk("no section without a result: GOSH was not computed", ![...page.querySelectorAll("h2")].some(h => /GOSH/.test(h.textContent)));
+chk("τ stays a small letter in a heading of capitals", [...page.querySelectorAll("h2")].filter(h => /τ/.test(h.textContent)).every(h => h.querySelector(".symbol")?.textContent === "τ²") && /\.symbol { text-transform: none; }/.test(css));
+const heights = [...doc.matchAll(/<wp:extent cx="(\d+)" cy="(\d+)"/g)].map(m => [+m[1] / 914400, +m[2] / 914400]);        // inches
+chk("Word: no figure is wider or higher than the page", heights.length > 10 && heights.every(([w, h]) => w <= 6.01 && h <= 7.51), heights.filter(([w, h]) => w > 6.01 || h > 7.51).join(" | "));
+const high = +$("robTrafficLight").getAttribute("height"), wide = +$("robTrafficLight").getAttribute("width");
+chk("Word: a figure made smaller keeps its proportions", high / 96 > 7.5 && heights.some(([w, h]) => Math.abs(h - 7.5) < 0.01 && Math.abs(w / h - wide / high) < 0.001), `${wide} x ${high}`);
+const blocks = doc.match(/<w:tbl>|<w:p>[\s\S]*?<\/w:p>/g), before = blocks.map((b, i) => [b, blocks[i + 1]]);
+chk("Word: the line between a heading and its table stays with them", before.filter(([b]) => /Effect type:|significant results \(p|Prior: /.test(b)).length >= 3
+  && before.filter(([b]) => /Effect type:|significant results \(p|Prior: /.test(b) && !/w:pStyle/.test(b)).every(([b]) => b.includes("<w:keepNext/>")));
+chk("Word: a figure stays with its note", before.filter(([b, next]) => b.includes("<w:drawing>") && next?.includes("APANote")).every(([b]) => b.includes("<w:keepNext/>")));
+const titles = t => [...t.matchAll(/Figure (\d+) \| ([^|]*) \|/g)].map(m => `${m[1]} ${m[2].trim()}`);
+const [inHTML, inWord] = [titles(htmlText(big)), titles(await wordText())];
+chk("the figures have the same numbers and titles in both reports", inHTML.length > 10 && inHTML.join() === inWord.join(), inHTML.filter((t, i) => t !== inWord[i]).join(" | "));
+chk("orchard plot: the note says where the studies without a group are", await both(t => t.includes("Studies without a group are shown under “No group”")));
+
+console.log("--- Risk of bias: the ratings of the run ---");
+$("robSection").open = false;                                            // closed: drawn when it is opened, or for a report
+fill("OR", bcg);
+const domain = name => { $("robDomainInput").value = name; $("addRobDomain").click(); };
+const rate = value => $("robDataGrid").querySelectorAll("select").forEach(s => { s.value = value; s.dispatchEvent(new window.Event("change", { bubbles: true })); });
+const robPlots = () => ["robTrafficLight", "robSummary"].map(id => $(id).outerHTML).join(), openRob = () => { $("robSection").open = true; $("robSection").dispatchEvent(new window.Event("toggle")); };
+const inReport = async () => { const html = await report(); return ["Risk-of-bias Traffic Light", "Risk-of-bias Summary"].map(h => reportPlots(html, h).map(s => s.outerHTML).join()).join(); };
+rate("High"); domain("Blinding"); rate("High");
+await run();
+openRob();
+const ofRun = robPlots();
+await run();
+const reportOfRun = await inReport();
+chk("the plots are in the report", reportOfRun.length > 2000 && $("robTrafficLight").textContent.includes("Blinding"));
+$("robSection").open = false; await run();
+rate("Low"); domain("Attrition"); rate("Low");                            // after the run, before the section is opened
+openRob();
+chk("ratings changed after the run: not in the plots that are drawn when the section is opened", robPlots() === ofRun, $("robTrafficLight").textContent.slice(0, 200));
+choose("plotTheme", "bw");
+const bw = robPlots();
+chk("  nor after another plot style", bw !== ofRun && !$("robTrafficLight").textContent.includes("Attrition") && $("robTrafficLight").textContent.includes("Blinding"));
+choose("plotTheme", "default");
+chk("  and back", robPlots() === ofRun);
+chk("  nor in the report", await inReport() === reportOfRun);
+while ($("robDomainTags").querySelector("button")) $("robDomainTags").querySelector("button").click();
+choose("plotTheme", "bw");
+chk("all domains removed after the run: the plots of the run follow the style", robPlots() === bw);
+choose("plotTheme", "default");
+await run();
+chk("the next run has none", $("robSection").style.display === "none" && !(await report()).includes("Risk-of-bias"));
+
+console.log("--- A dark app: Word and print are for white paper ---");
+const theme = document.documentElement.dataset.theme;
+document.documentElement.dataset.theme = "dark";
+const themes = [], make = document.createElement;                          // jsdom does not know the colours: which theme is asked for them?
+document.createElement = function (tag) {
+  const el = make.call(this, tag);
+  if (tag === "span") setTimeout(() => themes.push(el.dataset.theme), 0);
+  return el;
+};
+await wordText(); await new Promise(r => setTimeout(r, 0));
+const forWord = themes.filter(Boolean); themes.length = 0;
+let printed = "";
+const open = window.open;
+window.open = () => ({ document: { open() {}, write: h => { printed = h; }, close() {}, readyState: "loading" }, addEventListener() {} });
+$("exportReportPDF").click();
+await until("print", () => printed);
+window.open = open;
+document.createElement = make;
+const colour = (html, name) => html.match(new RegExp(`--report-${name}:\\s*([^;]+);`))?.[1];
+const darkHTML = await report();
+document.documentElement.dataset.theme = theme;
+chk("Word: the colours of the light theme", forWord.length > 0 && forWord.every(t => t === "light"), forWord.length);
+chk("print: the colours of the light report", colour(printed, "body-color") === colour(big, "body-color") && colour(darkHTML, "body-color") !== colour(big, "body-color"),
+  ["body-color"].map(n => [printed, big, darkHTML].map(h => colour(h, n))).join());
+
+console.log("--- The same titles and notes in both reports ---");
+// "Figure 3 | title | note" of every table and figure
+const captionsOfHTML = html => {
+  const div = document.createElement("div");
+  div.innerHTML = html.replace(/<style[\s\S]*?<\/style>|<svg[\s\S]*?<\/svg>/g, "");
+  return [...div.querySelectorAll(".apa-table-title, .apa-figure-num")].map(num => {
+    let el = num.nextElementSibling, note = "";
+    const title = el.textContent;
+    while (!note && (el = el.nextElementSibling) && !el.matches(".apa-table-title, .apa-figure-num, h2, h3")) note = (el.matches(".apa-figure-note") ? el : el.querySelector(".apa-note"))?.textContent ?? "";
+    return [num.textContent, title, note].map(t => t.replace(/\s+/g, " ").trim()).join(" | ");
+  }).sort();
+};
+const captionsOfWord = xml => {
+  const list = [], text = document.createElement("textarea");
+  let open = false;
+  for (const p of xml.match(/<w:p>[\s\S]*?<\/w:p>/g)) {
+    const style = p.match(/w:pStyle w:val="(\w+)"/)?.[1] ?? "";
+    text.innerHTML = [...p.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map(m => m[1]).join("");
+    const t = text.value.replace(/\s+/g, " ").trim();
+    if (/^APA(TableTitle|FigureNum)$/.test(style)) { list.push([t, "", ""]); open = true; }
+    else if (/^APA(TableSubtitle|FigureTitle)$/.test(style)) list.at(-1)[1] = t;
+    else if (style === "APANote" && open && t.startsWith("Note.")) { list.at(-1)[2] = t; open = false; }
+    else if (/^Heading/.test(style)) open = false;
+  }
+  return list.map(c => c.join(" | ")).sort();
+};
+const sameCaptions = async (name, least) => {
+  const html = captionsOfHTML(await report()), word = captionsOfWord(await download("exportReportDOCX"));
+  const only = (a, b) => a.filter(c => !b.includes(c)).slice(0, 4).join("  //  ");
+  chk(`${name}: ${html.length} tables and figures`, html.length >= least && html.join("\n") === word.join("\n"), `HTML: ${only(html, word)}\n       Word: ${only(word, html)}`);
+};
+const click = id => $(id).click();
+fill("SMD", Array.from({ length: 12 }, (_, i) => [`S${i + 1}`, 20 + 3 * i, 10 + [2.9, 0.2, 1.4, 0.4, 1.8, 0.6, 2, 3.4, 0.9, 1.1, 2.2, 0.1][i], 3, 22 + 2 * i, 10, 3, ["", "A", "B"][i % 3], String(i >> 1)]));
+addModerator("dose", [1, 4, 2, 6, 3, 9, 5, 7, 8, 2, 5, 1]); addModerator("year", [2, 7, 1, 8, 2, 8, 1, 8, 2, 8, 4, 5]);
+click("useTrimFill"); choose("permIter", "99");
+await run();
+click("goshRun"); await until("GOSH", () => !$("goshPlotBlock").hidden && $("goshPlotBlock").style.display !== "none" && $("goshPlot").childNodes.length);
+click("permRunBtn"); await until("permutation test", () => $("permResults").textContent);
+await sameCaptions("most analyses", 30);
+removeTag("modTags", "year"); addModerator("size", [1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 5], "scaleMod"); click("useTrimFill"); choose("selMode", "mle");
+await run();
+await sameCaptions("location-scale model, estimated selection weights", 28);
+removeTag("modTags", "dose"); removeTag("scaleModTags", "size"); choose("selMode", "sensitivity");
+fill("OR", bcg.map((r, i) => [r[0], ...(i ? r.slice(1, 5) : [0, 50, 0, 60]), "", ""]));
+addModerator("ablat", REF.bcg.ablat);
+for (const [method, ci, least] of [["MH", "normal", 20], ["GLMM", "t", 20], ["REML", "KH", 20], ["REML", "t", 20], ["ML", "PL", 20]]) {
+  choose("tauMethod", method); choose("ciMethod", ci);
+  await run();
+  await sameCaptions(`${method}, ${ci}`, least);
+}
+choose("tauMethod", "REML"); choose("ciMethod", "normal"); removeTag("modTags", "ablat");
+fillMV([1, 2, 3, 4, 5].flatMap(s => [[`S${s}`, "Pain", s / 10, 0.02 * s], [`S${s}`, "Function", s / 7, 0.03]]));
+await run();
+await sameCaptions("Multivariate", 4);
 
 finish("tests of what the reports say");

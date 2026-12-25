@@ -3,11 +3,12 @@ Script:            compare_mv.R
 Input:             mv_berkey98.csv
 Structure (Psi):   Diag (Diagonal)
 Estimator:         REML
+CI method:         normal (z)
 Within-study rho:  0.5000
 Studies (k):       5
 Outcomes (P):      2  [PD, AL]
 Observations (n):  10
-Generated:         2026-05-15 15:56:53
+Generated:         2026-12-26 01:04:42
 
 --- POOLED EFFECTS PER OUTCOME ---
 Outcome   Estimate         SE                  95% CI   z-value    p-value
@@ -18,11 +19,11 @@ AL    -0.0948     0.0801       [-0.2518, 0.0623]   -1.1826     0.2369
 --- BETWEEN-STUDY HETEROGENEITY (Psi, Diag structure) ---
 (No between-study correlation — Diagonal Psi)
 
-I2 per outcome (app formula: 100 * tau2 / (tau2 + median_vi)):
-Outcome          tau2     median_vi        I2
+I2 per outcome: 100 * tau2 / (tau2 + typical_vi)
+Outcome          tau2    typical_vi        I2
 ---------------------------------------------
-PD      0.016252      0.005100     76.1%
-AL      0.026516      0.004000     86.9%
+PD      0.016252      0.004535     78.2%
+AL      0.026516      0.002730     90.7%
 
 --- HYPOTHESIS TESTS ---
   Omnibus test of pooled effects (QM):  chi2(2) = 18.3177,  p = 0.0001
@@ -34,10 +35,9 @@ AL      0.026516      0.004000     86.9%
 
 --- FIT STATISTICS ---
   log-likelihood:   3.0878
-  AIC  (app):       -2.18  [nParamsFit = 2 (REML: Psi params only)]
-  BIC  (app):       -1.57
-  AICc (app):       -0.46
-  metafor AIC:      1.82  [may differ from app — see KNOWN DIVERGENCES]
+  AIC:              1.82
+  BIC:              2.14
+  AICc:             15.16
 
 --- PER-STUDY ESTIMATES ---
   (yi and vi as supplied in CSV; SE = sqrt(vi); CI uses z(0.975) = 1.9600)
@@ -57,31 +57,23 @@ Study  Outcome        yi         vi        SE    CI Lower    CI Upper
 --- KNOWN DIVERGENCES ---
 All differences below are expected. None indicate computation errors.
 
-1. LOG-LIKELIHOOD (residual typically < 0.1)
-   The app computes the (RE)ML log-likelihood via BFGS with Cholesky-based
-   matrix operations. metafor uses a different internal matrix decomposition.
-   Small numerical differences in the final log-likelihood value (~0.1) are
-   expected. Values should agree to 2 significant figures.
+1. LOG-LIKELIHOOD, AIC, BIC, AICc (no difference)
+   The app counts the observations and parameters as metafor does: with REML, BIC and
+   AICc use n - p observations.
 
-2. AIC / BIC PARAMETER COUNTING
-   App REML: counts only Psi parameters (nPsiPar = 2).
-   metafor's AIC(rma.mv) may use a different convention for REML models.
-   Use the 'AIC (app)' row above to match the app display; disregard metafor AIC.
+2. I2 FORMULA (no divergence)
+   metafor's rma.mv() does not output I2 directly. This script calculates it as on
+   metafor's website, from V and X of the fitted model:
+     I2_j = 100 * tau2_j / (tau2_j + typical_vi_j),  typical_vi_j = (n_j - 1) / sum(diag(P))_j
+   The app gives the same values.
 
-3. I2 FORMULA (no divergence — app formula applied in both)
-   metafor's rma.mv() does not output I2 directly. Both this script and the app
-   use the Cheung (2014) multivariate extension:
-     I2_j = 100 * tau2_j / (tau2_j + median_vi_j)
-   where median_vi_j is the median sampling variance for outcome j.
-   The I2 values above should match the app exactly (subject to tau2 agreement).
-
-4. QM TEST NOT DISPLAYED IN APP FOR BASE MODEL
+3. QM TEST NOT DISPLAYED IN APP FOR BASE MODEL
    The app computes QM but displays it only when explicit moderators are present.
    For the base model (outcome intercepts only), only QE appears in the app UI.
    The QM value above (chi2(2) = 18.3177) should match
    the app's internally computed QM exactly; it just won't be visible in the UI.
 
-5. DISPLAY PRECISION
+4. DISPLAY PRECISION
    The app displays 3–4 decimal places; this script prints 4.
    Differences of ±0.001 in the last displayed digit may be rounding only.
 

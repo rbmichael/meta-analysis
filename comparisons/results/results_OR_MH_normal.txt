@@ -5,7 +5,7 @@ Effect Type:   OR (Odds Ratio)
 Estimator:     MH (Mantel-Haenszel)
 CI Method:     normal (Normal (z-distribution))
 Studies (k):   12
-Generated:     2026-05-14 21:23:16
+Generated:     2026-12-26 01:03:48
 
   Scale note: all statistics below are on the LOG scale (analysis scale).
   exp(yi) = odds ratio (OR); app displays back-transformed values
@@ -22,13 +22,12 @@ p-value:       0.0002
 
 --- HETEROGENEITY ---
 Q:             12.4903  (df = 11, p = 0.3279)
-I2 (Q-based):  11.9%
-H2 (clamped):  1.1355
+I2:            11.9%
+H2:            1.1355
 
   Notes on heterogeneity:
-  - I2 point estimate uses Q-based formula (Q-df)/Q, matching the app.
-  - No tau2/CI: MH and Peto are fixed-effect methods.
-  - H2 clamped to >= 1. Raw Q/df = 1.1355.
+  - No tau2 or CI: MH and Peto are fixed-effect methods, and I2 = (Q-df)/Q, at least 0.
+  - H2 is at least 1, as in the app. Q/df = 1.1355.
 
 --- PER-STUDY ESTIMATES ---
 Label            yi        SE   CI Lower   CI Upper      MH Wt %
@@ -55,11 +54,9 @@ All differences below are expected. None indicate computation errors.
    has no zero cells, so no correction was applied and yi/vi match metafor
    to rounding precision.
 
-2. MANTEL-HAENSZEL POOLING
-   rma.mh() uses the Mantel-Haenszel method, which weights studies by cell
-   counts directly rather than by 1/vi. The pooled estimate is identical to
-   the app's MH estimate. Zero-cell studies receive a 0.5 continuity correction
-   by default in both metafor and the app.
+2. MANTEL-HAENSZEL POOLING (no difference)
+   rma.mh() and the app pool the cell counts as they are. A study with a zero cell
+   gets 0.5 added to its cells in both only for its own yi and vi, which Q uses.
 
 3. DISPLAY PRECISION
    The app displays 3 decimal places; this script prints 4.

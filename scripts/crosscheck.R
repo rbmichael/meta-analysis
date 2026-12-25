@@ -8,12 +8,12 @@
 # (zero cells, tiny n, extreme r), so an error that a chosen example hides shows up.
 #
 # RULE: every value here must come from metafor, or from another independent source: bayesmeta for the
-# Bayesian analysis, genodds for the generalised odds ratio, puniform for p-uniform, scripts/pcurve.R for p-curve, and R's own lm() with the
+# Bayesian analysis, genodds for the generalised odds ratio, puniform for p-uniform, scripts/pcurve.R for p-curve, scripts/tetrachoric_exact.R for extreme tetrachoric correlations, and R's own lm() with the
 # regression described in the paper for Peters, Deeks, PET-PEESE and WAAP. Never copy a formula from
 # the app: a copy agrees with the app even when both are wrong.
 # =============================================================================
 suppressWarnings(suppressPackageStartupMessages({ library(metafor); library(metadat); library(jsonlite) }))
-source("scripts/pcurve.R"); source("scripts/puniform_tight.R"); source("scripts/gor_genodds.R")
+source("scripts/pcurve.R"); source("scripts/puniform_tight.R"); source("scripts/gor_genodds.R"); source("scripts/tetrachoric_exact.R")
 set.seed(20261223)
 num  <- function(x) if (length(x) == 0 || !is.finite(x[1])) NA else as.numeric(x[1])
 quiet <- function(expr) suppressWarnings(suppressMessages(expr))
@@ -177,6 +177,11 @@ for (i in 1:8) {                                             # 2x2 pooling; odd 
   for (m in c("OR", "RR", "RD")) { r <- quiet(rma.mh(measure = m, ai = t2$a, bi = t2$b, ci = t2$c, di = t2$d, correct = FALSE)); rec(paste0("MH-", m), t2, est = num(r$beta), se = num(r$se), p = num(r$pval)) }
   r <- quiet(rma.peto(ai = t2$a, bi = t2$b, ci = t2$c, di = t2$d)); rec("Peto", t2, est = num(r$beta), se = num(r$se), Q = num(r$QE), p = num(r$pval))
 }
+three_level <- function(d, method = "REML") quiet(rma.mv(yi, vi, random = ~ 1 | cluster/id, data = d, method = method, control = list(rel.tol = 1e-10, iter.max = 2000, eval.max = 4000)))
+mv_I2 <- function(r) {                                       # rma.mv() has no I2: metafor's website, "I^2 for Multilevel and Multivariate Models"
+  W <- solve(as.matrix(r$V)); X <- model.matrix(r); P <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
+  100 * r$sigma2 / (sum(r$sigma2) + (r$k - r$p) / sum(diag(P)))
+}
 for (i in 1:8) {                                             # clustered effects
   m <- sample(4:15, 1); cl <- rep(1:m, sample(1:5, m, TRUE)); k <- length(cl)
   d <- data.frame(cluster = cl, id = 1:k, vi = signif(exp(runif(k, -4, -1)), 6))
@@ -184,9 +189,46 @@ for (i in 1:8) {                                             # clustered effects
   V <- vcalc(vi, cluster = cluster, obs = id, rho = .8, data = d)
   r <- robust(quiet(rma.mv(yi, V, data = d)), cluster = d$cluster, adjust = TRUE)
   rec("RVE", d, est = num(r$beta), se = num(r$se), lo = num(r$ci.lb), hi = num(r$ci.ub), p = num(r$pval))
-  r <- quiet(rma.mv(yi, vi, random = ~ 1 | cluster/id, data = d, control = list(rel.tol = 1e-10, iter.max = 2000, eval.max = 4000)))
-  rec("Three-level", d, est = num(r$beta), se = num(r$se), between = num(r$sigma2[1]), within = num(r$sigma2[2]))
+  r <- three_level(d)
+  rec("Three-level", d, est = num(r$beta), se = num(r$se), between = num(r$sigma2[1]), within = num(r$sigma2[2]), I2between = mv_I2(r)[1], I2within = mv_I2(r)[2],
+      ll = num(logLik(r)), llML = num(logLik(three_level(d, "ML"))))
 }
+clustered <- function(yi, vi, cluster) data.frame(cluster = as.integer(factor(cluster)), id = seq_along(yi), vi = as.numeric(vi), yi = as.numeric(yi))
+kon <- dat.konstantopoulos2011; ass <- dat.assink2016; ber <- dat.berkey1998
+I2_sets <- list(                                             # I2 of the three-level model: published data, then edge cases
+  "konstantopoulos2011" = clustered(kon$yi, kon$vi, kon$district), "assink2016" = clustered(ass$yi, ass$vi, ass$study), "berkey1998" = clustered(ber$yi, ber$vi, ber$trial),
+  "equal variances" = clustered(c(0, .4, .2, .6, 1, .8, .1, .5, .3, .7, 1.1, .9), rep(.02, 12), rep(1:4, each = 3)),
+  "three effects" = clustered(c(.1, .9, .3), c(.02, .05, .03), c(1, 1, 2)),
+  "no heterogeneity" = clustered(c(.3, .32, .29, .31, .3, .28, .33, .3), c(.05, .02, .08, .04, .1, .03, .06, .02), rep(1:4, each = 2)),
+  "one very precise effect" = clustered(c(.2, .9, -.3, .5, 1.2, .1, .4), c(1e-6, .05, .08, .04, .1, .03, .06), c(1, 1, 2, 2, 3, 3, 4)),
+  "each effect its own cluster" = clustered(c(.1, .6, -.2, .4, .9, .3), c(.02, .05, .01, .04, .03, .06), 1:6),
+  "each effect its own cluster, one very precise" = clustered(c(.2, .9, -.3, .5, 1.2), c(1e-6, .05, .08, .04, .1), 1:5))
+for (n in names(I2_sets)) {
+  d <- I2_sets[[n]]; own <- !anyDuplicated(d$cluster)        # own cluster: one variance only, and I2 of rma()
+  I2 <- if (own) num(rma(yi, vi, data = d, method = "REML", control = list(threshold = 1e-12, maxiter = 1000))$I2) else mv_I2(three_level(d))
+  do.call(rec, c(list("Three-level I2", c(list(name = rep(n, nrow(d))), d), I2 = sum(I2)), if (!own) list(I2between = I2[1], I2within = I2[2])))
+}
+rve_sets <- list(                                            # RVE with moderators: published data, few clusters, clusters of one effect
+  data.frame(cluster = kon$district, x = kon$year - 1990, z = kon$school, yi = as.numeric(kon$yi), vi = as.numeric(kon$vi)),
+  data.frame(cluster = ass$study, x = ass$year, z = ass$pubstatus, yi = as.numeric(ass$yi), vi = as.numeric(ass$vi)),
+  data.frame(cluster = ber$trial, x = ber$year - 1983, z = as.integer(ber$outcome == "PD"), yi = as.numeric(ber$yi), vi = as.numeric(ber$vi)),
+  data.frame(cluster = c(1, 1, 2, 2, 3, 3, 4, 4), x = c(1, 2, 3, 4, 2, 5, 3, 6), z = c(0, 1, 1, 0, 1, 1, 0, 0), yi = c(.1, .3, .5, .7, .2, .8, .4, .6), vi = c(.04, .05, .03, .06, .04, .05, .03, .04)),
+  data.frame(cluster = 1:7, x = c(3, 1, 4, 1, 5, 9, 2), z = c(0, 0, 1, 1, 0, 1, 0), yi = c(.2, .1, .5, -.1, .4, .9, .3), vi = c(.02, .05, .01, .04, .03, .06, .02)))
+for (d in rve_sets) for (f in c(~ x, ~ x + z)) {
+  V <- vcalc(vi, cluster = cluster, obs = seq_len(nrow(d)), rho = .8, data = d); r <- robust(rma.mv(yi, V, mods = f, data = d), cluster = d$cluster, adjust = TRUE)
+  rec(if (r$p == 2) "RVE, moderator" else "RVE, two moderators", d, est = num(r$beta), se = num(r$se), lo = num(r$ci.lb), hi = num(r$ci.ub), p = num(r$pval))
+}
+shares <- list(                                              # limits beyond 0 and 1, on the scale that is shown
+  list(xi = c(0, 1, 0), ni = c(20, 30, 25)), list(xi = c(20, 29, 38, 15, 55), ni = c(20, 30, 40, 15, 60)), list(xi = c(0, 4, 2, 5), ni = c(6, 5, 7, 5)), list(xi = c(15, 40, 5), ni = c(80, 120, 60)))
+shown <- function(type, e, f) {
+  r <- fit(as.numeric(e$yi), as.numeric(e$vi), "REML"); p <- predict(r, transf = f); s <- summary(e, transf = f)
+  rec(paste("Shown", type), list(yi = as.numeric(e$yi), vi = as.numeric(e$vi)), est = p$pred, lo = p$ci.lb, hi = p$ci.ub, piLo = p$pi.lb, piHi = p$pi.ub, study = s$yi, studyLo = s$ci.lb, studyHi = s$ci.ub)
+}
+for (d in shares) for (type in c("PAS", "PFT")) shown(type, escalc(type, xi = d$xi, ni = d$ni), transf.iarcsin)
+# transf.ztor2() squares a negative limit too; R² is 0 there
+for (d in list(list(r2 = c(.001, .02, .15, .05), n = c(20, 30, 40, 25)), list(r2 = c(.9, .98, .7), n = c(6, 5, 7)))) shown("ZR2", escalc("ZR2", r2i = d$r2, ni = d$n, mi = rep(1, length(d$n))), function(x) transf.ztor2(pmax(x, 0)))
+for (d in list(list(alpha = c(.05, .3, .12, .5), k = c(3, 5, 4, 6), n = c(12, 30, 15, 20)), list(alpha = c(.9, .99, .6, .97), k = c(2, 3, 2, 4), n = c(3, 4, 3, 5)), list(alpha = c(.7, .85, .8), k = c(10, 8, 12), n = c(100, 80, 150))))
+  for (type in c("ABT", "AHW")) shown(type, escalc(type, ai = d$alpha, mi = d$k, ni = d$n), if (type == "ABT") transf.iabt else transf.iahw)
 for (d in pool[sapply(pool, function(d) length(d$yi) >= 5)]) {  # bias tests, trim-and-fill, leave-one-out
   dd <- list(yi = d$yi, vi = d$vi); r <- fit(d$yi, d$vi, "DL")
   e <- regtest(d$yi, d$vi, model = "lm"); b <- quiet(ranktest(d$yi, d$vi))
@@ -307,12 +349,13 @@ pub[[length(pub) + 1]] <- c(list(name = "alteplase (genodds)", type = "GOR"), g,
 # highest power (times SD^power) do not depend on that. A restricted cubic spline and ns() span the same curves.
 bcg <- escalc("RR", ai = tpos, bi = tneg, ci = cpos, di = cneg, data = dat.bcg)
 bcg$size <- with(bcg, tpos + tneg + cpos + cneg)
-for (x in c("year", "size")) for (curve in c("poly2", "poly3", "rcs3")) for (test in c("z", "knha")) {
-  v <- bcg[[x]]; z <- (v - mean(v)) / sd(v); q <- quantile(v, c(.1, .5, .9)); power <- if (curve == "poly3") 3 else 2
-  M <- if (curve == "rcs3") unclass(splines::ns(v, knots = q[2], Boundary.knots = q[c(1, 3)])) else outer(z, 1:power, `^`)
+for (x in c("year", "size")) for (curve in c("poly2", "poly3", "rcs3", "rcs4", "rcs5")) for (test in c("z", "knha")) {
+  v <- bcg[[x]]; z <- (v - mean(v)) / sd(v); power <- if (curve == "poly3") 3 else 2
+  rcs <- startsWith(curve, "rcs"); q <- if (rcs) quantile(v, list(rcs3 = c(.1, .5, .9), rcs4 = c(.05, .35, .65, .95), rcs5 = c(.05, .275, .5, .725, .95))[[curve]])   # Harrell's positions
+  M <- if (rcs) unclass(splines::ns(v, knots = q[-c(1, length(q))], Boundary.knots = range(q))) else outer(z, 1:power, `^`)
   r <- rma(bcg$yi, bcg$vi, mods = M, test = test, control = list(threshold = 1e-11, maxiter = 20000))
   e <- list(QM = num(r$QM), QMp = num(r$QMp), tau2 = num(r$tau2), QE = num(r$QE))
-  if (curve != "rcs3") e$top <- num(tail(r$beta, 1)) / sd(v)^power
+  if (!rcs) e$top <- num(tail(r$beta, 1)) / sd(v)^power
   do.call(rec, c(list(paste("Curve", curve, x, test), list(yi = as.numeric(bcg$yi), vi = as.numeric(bcg$vi), x = v)), e))
 }
 for (level in c(90, 99)) {
@@ -324,10 +367,78 @@ for (level in c(90, 99)) {
     lo = num(s[[type]]$ci.lb), hi = num(s[[type]]$ci.ub), se = num(s[[type]]$se))
 }
 
+# ---- 8. Tetrachoric correlations over the whole range, to -1 and 1 (no random data) ----
+# metafor's values, and the exact root with its variance: see tetrachoric_exact.R.
+tet <- as.data.frame(matrix(c(
+  100, 1, 1, 100,        100, 1, 2, 97,         90, 10, 1, 99,         500, 3, 4, 480,        45, 5, 10, 40,
+  1, 30, 10000, 1,       1, 100, 100, 1,        1000, 1, 1, 1000,      30, 1, 40, 30,         2, 400, 1, 3,
+  5000, 1, 60, 5000,     2, 1, 1, 5,            1, 1, 1, 1,            1, 1, 1, 1e6,          1e6, 1, 1, 1e6,
+  1e6, 3, 9e5, 40,       2e5, 7e5, 12, 9e5,     999000, 900, 90, 10,   1, 1e6, 1e6, 1e6,      1e5, 40, 7, 1e6,
+  20, 10, 10, 5,         37, 41, 52, 48,        3, 60, 45, 8,          300, 2, 30, 4,         12, 1, 700, 900,
+  150, 9, 11, 170,       8000, 90, 70, 9000,    6, 2500, 2300, 15,     1, 7, 30, 2000,        60000, 3e5, 2e5, 4e5),
+  ncol = 4, byrow = TRUE, dimnames = list(NULL, c("a", "b", "c", "d"))))
+e <- quiet(escalc("RTET", ai = a, bi = b, ci = c, di = d, data = tet))
+tet <- data.frame(tet, metaforYi = as.numeric(e$yi), metaforVi = as.numeric(e$vi), t(mapply(tet_exact, tet$a, tet$b, tet$c, tet$d)))
+
+# ---- 9. Trim-and-fill with every tau^2 estimator, and the side on which studies are missing ----
+# The side follows from the slope of a regression with the estimator of the model. A fixed-effect regression gives another side in only about 5% of random
+# datasets, so 8 of the 12 datasets for each estimator are chosen because it does. (At the end, with a seed of its own, so that the data above stay the same.)
+# trimfill() makes its last fit without the control settings of the model, so it is repeated here with those of fit().
+set.seed(20261226)
+filled <- function(r, method, est) tryCatch({
+  f <- quiet(trimfill(r, estimator = est)); g <- fit(as.numeric(f$yi), as.numeric(f$vi), method)
+  c(right = if (f$side == "right") 1 else 0, k0 = num(f$k0), est = num(g$beta), se = num(g$se))
+}, error = function(e) if (grepl("Trim and fill algorithm|missing value where", conditionMessage(e))) c(right = NA, k0 = NA, est = NA, se = NA) else stop(e))   # no result: Q0 is not defined, or k0 goes round in circles
+for (m in METHODS[!grepl("GENQ", METHODS)]) {                # with GENQ and GENQM metafor also pools with the custom weights
+  wanted <- c(other = 8, same = 4)
+  while (any(wanted > 0)) {
+    d <- rnd(sample(5:20, 1)); if (runif(1) < .3) d$yi <- round(d$yi, 1)      # equal effects
+    x <- tryCatch(fit(d$yi, d$vi, m, mods = sqrt(d$vi)), error = function(e) NULL)
+    if (is.null(x)) next                                     # metafor did not converge
+    what <- if ((coef(lm(yi ~ sqrt(vi), d, weights = 1 / vi))[2] < 0) == (x$beta[2] < 0)) "same" else "other"      # lm(): the slope with fixed-effect weights
+    if (wanted[[what]] == 0) next
+    r <- tryCatch(fit(d$yi, d$vi, m), error = function(e) NULL); if (is.null(r)) next
+    f <- tryCatch(sapply(c("L0", "R0", "Q0"), function(s) filled(r, m, s)), error = function(e) NULL)
+    if (is.null(f) || is.na(f["right", "L0"]) || (what == "other" && f["k0", "L0"] == 0)) next      # those with another side have something to fill in
+    wanted[[what]] <- wanted[[what]] - 1
+    rec(paste("Trim-and-fill,", m), list(yi = d$yi, vi = d$vi), right = f[["right", "L0"]], k0 = unname(f["k0", ]), est = unname(f["est", ]), se = unname(f["se", ]))
+  }
+}
+
+# ---- 10. REML and ML: the highest maximum of the likelihood (no random data) ----
+# In these data the likelihood has two maxima, or Fisher scoring takes steps that are far too long or too short, so that rma() can stop with an error or at the lower maximum.
+# So the reference is an own search: the log-likelihood in 4000 steps up to far above the squared range of the effects, then the root of its derivative next to the best one.
+highest <- function(yi, vi, X, reml) {
+  at <- function(t2) {
+    w <- 1 / (vi + t2); XWX <- crossprod(X, w * X); P <- diag(w) - (w * X) %*% solve(XWX, t(w * X)); r <- drop(P %*% yi)
+    c(ll = (sum(log(w)) - sum(yi * r) - if (reml) as.numeric(determinant(XWX)$modulus) else 0) / 2, slope = sum(r^2) - if (reml) sum(diag(P)) else sum(w))
+  }
+  t2 <- c(0, exp(seq(log(min(vi) / 1e4), log(10 * diff(range(yi))^2), length.out = 4000))); i <- which.max(sapply(t2, function(t) at(t)["ll"]))
+  if (i == 1) 0 else uniroot(function(t) at(t)["slope"], t2[c(i - 1, i + 1)], tol = 1e-15)$root
+}
+for (d in list(
+  list("REML", yi = c(-.0955, -.353, -.0427, .303, .336, -.127, .078, .03), vi = c(.295, .00584, .0649, .00327, .233, .157, .204, .129)),
+  list("REML", yi = c(.387, .667, .398, .503, .369, .416, .193, .352), vi = c(.12, .223, .0901, .015, .0719, .0954, .00711, .0466)),
+  list("REML", yi = c(-1.5, .242, .279), vi = c(.259, .00138, .00157)),
+  list("REML", yi = c(.326, 1.51, .135, -2.86), vi = c(.00759, .93, .000918, .876)),
+  list("ML", yi = c(-.133, -3.5, .071, .323), vi = c(.022, .779, .000783, .00763)),
+  list("ML", yi = c(.282, -.599, .197, 1.46, .431, -.111, .359, .116, .171), vi = c(.00106, .0836, .00068, .105, .0204, .741, .000346, .0221, .294)),
+  list("ML", yi = c(2.6, -.383, -.609), vi = c(.718, .00825, .000977)),
+  list("ML", yi = c(.102, -.00258, -.306, .389, -1.94, -.133, 2.18), vi = c(.00373, .00238, .186, .231, .298, .00503, .419)),
+  list("REML", yi = c(.649, .0248, .0949, .182, .446, .347, .997, .494, .387), vi = c(.0673, .00846, .115, .149, .287, .0249, .0483, .245, .142), a = c(1.86, .17, -.27, -.5, -.3, -.64, 2.68, .38, .27)),
+  list("REML", yi = c(.159, 2.74, .613, .274), vi = c(.000543, .829, .00387, .00834), a = c(-1.28, .45, 1.34, .64)),
+  list("REML", yi = c(1.46, .411, .0704, 1.81, .524), vi = c(.577, .0005, .022, .0167, .00263), a = c(1.02, .78, -.99, -.48, .42), b = c(2.7, .58, 1.76, -1.11, .48)),
+  list("REML", yi = c(.209, .0229, 1.15, .153, .812, -.294), vi = c(.0248, .00473, .00924, .0103, .0105, .197), a = c(1.27, -2.38, -.82, -.3, .35, .98), b = c(-.33, .19, 1.65, 1.07, -1.71, -.41), c = c(-.73, -.5, 1.17, -.16, -.78, -.31)),
+  list("ML", yi = c(-3.43, -.526, .506, 2.06, .338, .107, .229), vi = c(.299, .00226, .103, .369, .00138, .000558, .000342), a = c(-.66, -1.51, .38, .37, .43, -.44, -.38), b = c(-.74, -2.13, 1.75, .15, -1.14, -.11, 1)),
+  list("ML", yi = c(.691, -.212, .164, .602, 1.67, .413), vi = c(.155, .0477, .00552, .00264, .102, .00122), a = c(.8, -1.3, -.27, 1.23, .52, .06)))) {
+  data <- d[-1]; X <- do.call(cbind, c(list(rep(1, length(d$yi))), data[-(1:2)])); t2 <- highest(d$yi, d$vi, X, d[[1]] == "REML")
+  rec(paste("Highest maximum,", d[[1]]), data, tau2 = t2, worker = t2, converged = 1)
+}
+
 out <- file.path("js", "tests", "crosscheck_reference.json")
 write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), metadat = as.character(packageVersion("metadat")),
                             R = paste(R.version$major, R.version$minor, sep = ".")),
-                effects = effects, smdExact = exact, pool = pool, reg = reg, published = pub, other = other, selmodel = cont, more = more),
+                effects = effects, smdExact = exact, pool = pool, reg = reg, published = pub, other = other, selmodel = cont, more = more, tetrachoric = tet),
            out, digits = base::I(13), na = "null", auto_unbox = TRUE, dataframe = "columns")
 cat(length(unique(sapply(effects, `[[`, "type"))), "effect types,", length(pool), "pooling,", length(other), "other and", length(reg), "regression datasets,", length(cont), "continuous selection models,", length(more), "other models,",
     length(pub), "analyses of", length(unique(sapply(pub, `[[`, "name"))), "published datasets\n")

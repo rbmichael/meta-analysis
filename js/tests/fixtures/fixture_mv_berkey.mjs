@@ -24,11 +24,10 @@ export default {
 
   mvOpts: { struct: 'CS', method: 'REML', rho: 0.5 },
 
-  // d:4 because mvPooledData formats beta/se at 4 decimal places.
-  // d:3 for QE because mvTestsData formats QE at 3 decimal places.
+  // Multivariate numbers have the decimals of Standard mode: 3.
   expected: [
-    { section: 'mvPooled', path: 'beta.0', label: 'PD pooled beta',  d: 4 },
-    { section: 'mvPooled', path: 'beta.1', label: 'AL pooled beta',  d: 4 },
+    { section: 'mvPooled', path: 'beta.0', label: 'PD pooled beta',  d: 3 },
+    { section: 'mvPooled', path: 'beta.1', label: 'AL pooled beta',  d: 3 },
     { section: 'mvTests',  path: 'QE',     label: 'QE residual',     d: 3 },
   ],
 };

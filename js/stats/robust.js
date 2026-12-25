@@ -47,11 +47,13 @@ import { meta, resolveClusterIds } from "./analysis.js";
 //
 // Returns
 // -------
-//   { V_rob, SE_rob, df, C, B, allSingletons }  on success
+//   { V_rob, SE_rob, V_model, scores, df, C, B, allSingletons }  on success
 //   { error }  when C < 2 or C ≤ p
 //
 //   V_rob       — p×p robust variance matrix (array of p p-vectors)
 //   SE_rob      — p-vector of robust SEs (sqrt of diagonal of V_rob)
+//   V_model     — A = (X'WX)⁻¹, the variance under the model
+//   scores      — g_c of each cluster, so that B = Σ_c g_c g_c'
 //   df          — C − p  (degrees of freedom for small-sample t CI)
 //   C           — number of clusters
 //   B           — p×p meat matrix
@@ -99,13 +101,14 @@ export function sandwichVar(X, w, residuals, clusterIds) {
   const cr1 = C / (C - p);
 
   // Meat B = Σ_c g_c g_c'   where g_c = Σ_{i∈c} w_i X[i] ê_i   (p-vector)
-  const B = Array.from({ length: p }, () => Array(p).fill(0));
+  const B = Array.from({ length: p }, () => Array(p).fill(0)), scores = [];
   for (const clRows of clusterMap.values()) {
     const g = Array(p).fill(0);
     for (const i of clRows) {
       const wiei = w[i] * residuals[i];
       for (let j = 0; j < p; j++) g[j] += X[i][j] * wiei;
     }
+    scores.push(g);
     for (let j = 0; j < p; j++) {
       for (let l = 0; l < p; l++) B[j][l] += g[j] * g[l];
     }
@@ -128,7 +131,18 @@ export function sandwichVar(X, w, residuals, clusterIds) {
 
   const SE_rob = Array.from({ length: p }, (_, j) => Math.sqrt(Math.max(0, V_rob[j][j])));
 
-  return { V_rob, SE_rob, df: C - p, C, B, allSingletons };
+  return { V_rob, SE_rob, V_model: A, scores, df: C - p, C, B, allSingletons };
+}
+
+// A coefficient that rests on studies without residuals, such as the intercept when the reference category has one study, has a robust variance of 0 plus a
+// rounding error: it cannot be determined, and a test would give p < .001. As in metafor's robust(), it is then NaN: below 100 times the machine epsilon,
+// but relative to the variance under the model, so that the units do not matter. Used by robustWlsResult(), robustMeta() and rvePooled().
+// The SE of Σⱼ row[j]·βⱼ, from A = (X'WX)⁻¹, the scores g_c of the clusters and the small-sample factor, such as C/(C−p). As a sum of squares over the
+// clusters, factor · Σ_c (row·A·g_c)², because row·V_rob·row' loses digits when it is nearly 0.
+export function robustSEof(V_model, scores, factor, row) {
+  const times = (a, b) => a.reduce((s, x, j) => s + x * b[j], 0), weights = V_model.map(a => times(a, row));
+  const robust = factor * scores.reduce((s, g) => s + times(weights, g) ** 2, 0);
+  return robust > 100 * Number.EPSILON * times(weights, row) ? Math.sqrt(robust) : NaN;
 }
 
 // ================= CLUSTER-ROBUST WLS POST-PROCESSOR =================
@@ -151,20 +165,14 @@ export function sandwichVar(X, w, residuals, clusterIds) {
 //   { robustSE, robustZ, robustP, robustCi, df, C, allSingletons }  on success
 //   { error }  if sandwichVar returns an error
 export function robustWlsResult(X, w, y, beta, clusterIds, alpha = 0.05, back = null) {
-  const k = y.length;
   const residuals = y.map((yi, i) => yi - X[i].reduce((acc, xij, j) => acc + xij * beta[j], 0));
 
   const rob = sandwichVar(X, w, residuals, clusterIds);
   if (rob.error) return { error: rob.error };
 
   const crit = tCritical(rob.df, alpha);
-
-  if (back) {
-    const times = (row, v) => row.reduce((s, x, j) => s + x * v[j], 0);
-    beta = back.map(row => times(row, beta));
-    rob.SE_rob = back.map(row => Math.sqrt(Math.max(0, times(row, rob.V_rob.map(v => times(row, v))))));
-  }
-  const robustSE = rob.SE_rob;
+  const robustSE = (back ?? beta.map((_, i) => beta.map((_, j) => i === j ? 1 : 0))).map(row => robustSEof(rob.V_model, rob.scores, rob.C / rob.df, row));
+  if (back) beta = back.map(row => row.reduce((s, x, j) => s + x * beta[j], 0));
   const robustZ  = beta.map((b, j) => b / robustSE[j]);
   const robustP  = robustZ.map(t => 2 * tCDF(-Math.abs(t), rob.df));
   const robustCi = beta.map((b, j) => [b - crit * robustSE[j], b + crit * robustSE[j]]);
@@ -206,7 +214,7 @@ export function robustMeta(studies, method, ciMethod, alpha = 0.05) {
   const rob = sandwichVar(X, w, residuals, clusterIds);
   if (rob.error) return { ...m, robustError: rob.error };
 
-  const robSE = rob.SE_rob[0];
+  const robSE = robustSEof(rob.V_model, rob.scores, rob.C / rob.df, [1]);
   const crit  = tCritical(rob.df, alpha);
   const robStat = m.RE / robSE;
   const robPval = 2 * tCDF(-Math.abs(robStat), rob.df);

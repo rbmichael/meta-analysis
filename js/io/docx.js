@@ -9,24 +9,21 @@
 //
 // Dependencies
 // ------------
-//   format.js    fmt, fmtP_APA, fmtCI_APA
 //   plots.js     drawForest, drawCumulativeForest, drawCaterpillarPlot
 //   export.js    serializeSVG, liveSVG, collectPagedSVGs
 //   constants.js Z_95
-//   report.js    CITATIONS, collectCitations
+//   citations.js collectCitations(), mvCitations(), references()
 
-import { fmt, fmtP_APA, fmtCI_APA } from "../core/format.js";
+import { xmlSafe } from "../core/utils-html.js";
 import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot } from "../plots/plots.js";
-import { serializeSVG, liveSVG, collectPagedSVGs } from "./export.js";
-import { Z_95 } from "../core/constants.js";
-import { normalQuantile } from "../core/utils.js";
+import { serializeSVG, liveSVG, plotShown, collectPagedSVGs } from "./export.js";
 import { adjustPvals } from "../stats/regression.js";
-import { CITATIONS, collectCitations } from "./report.js";
+import { collectCitations, mvCitations, references } from "./citations.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
-         regressionFittedData, locationScaleData, permutationData, regressionProblem, regressionBubbleNote,
-         rveData, threeLevelData, sensitivityData, forestNote, cumulativeNote, orchardNote,
-         pooledK, inverseVarianceNote, withNote, arrowNote,
+         regressionFittedData, locationScaleData, permutationData, regressionProblem,
+         rveData, threeLevelData, sensitivityData, LOO_TOO_FEW, figureTexts, ciMethodName,
+         pooledK, inverseVarianceNote,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge,
          mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData,
          mvTables, mvFitLine, mvStudyData } from "./sections.js";
@@ -103,7 +100,7 @@ class HyperlinkManager {
 // ---------------------------------------------------------------------------
 
 function xmlEsc(s) {
-  return String(s)
+  return xmlSafe(s)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -155,6 +152,8 @@ function para(content, style) {
 
 // Convenience: paragraph with plain text.
 function paraText(text, style) { return para(run(text), style); }
+// Text between a heading and a table: stays on the page of the table
+const introText = text => `<w:p><w:pPr><w:keepNext/></w:pPr>${run(text)}</w:p>`;
 
 // Inline image paragraph. svgW/svgH are the original SVG CSS pixel dimensions
 // (1× scale, not the 2× canvas used during rasterisation). imgIdx is the
@@ -163,15 +162,19 @@ function paraText(text, style) { return para(run(text), style); }
 // PX_EMU = 9525: 1 CSS px = 1/96 inch; 1 inch = 914 400 EMU → 914400/96 = 9525.
 // MAX_CX = 5 486 400 EMU = 6 inches (standard body width for 1.25" margins on
 // US Letter). Images wider than this are scaled down proportionally.
-function inlineImage(rId, svgW, svgH, imgIdx) {
+// MAX_CY = 7.5 inches: a page with a heading, the number and the title of the figure. A higher image would be cut off.
+// keepNext: the note below stays on the same page.
+function inlineImage(rId, svgW, svgH, imgIdx, keepNext = false) {
   const MAX_CX  = 5486400; // 6 inches in EMU (body width at 1.25" margins)
+  const MAX_CY  = 6858000;
   const PX_EMU  = 9525;    // 1 CSS px at 96 dpi = 914400/96 = 9525 EMU
   let cxEmu = Math.round(svgW * PX_EMU);
   let cyEmu = Math.round(svgH * PX_EMU);
   if (cxEmu > MAX_CX) { cyEmu = Math.round(cyEmu * MAX_CX / cxEmu); cxEmu = MAX_CX; }
+  if (cyEmu > MAX_CY) { cxEmu = Math.round(cxEmu * MAX_CY / cyEmu); cyEmu = MAX_CY; }
   const NS_A   = "http://schemas.openxmlformats.org/drawingml/2006/main";
   const NS_PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture";
-  return `<w:p><w:r><w:drawing>
+  return `<w:p>${keepNext ? "<w:pPr><w:keepNext/></w:pPr>" : ""}<w:r><w:drawing>
   <wp:inline distT="0" distB="0" distL="0" distR="0">
     <wp:extent cx="${cxEmu}" cy="${cyEmu}"/>
     <wp:docPr id="${imgIdx}" name="Figure${imgIdx}"/>
@@ -244,11 +247,11 @@ const textW = (s, isBold) => [...s].reduce((w, c) =>
 
 // Column widths by content, and the font size in half-points. No word or interval is broken and only the widest columns wrap.
 // The font is smaller if the table does not fit otherwise. headers, rows: run XML of each cell
-export function columnLayout(headers, rows) {
+function columnLayout(headers, rows) {
   const measure = xml => {
     const s = [...(xml || "").matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map(r => r[1]).join("").replace(/&\w+;/g, "&");
     const b = /<w:b\/>/.test(xml);
-    return { full: textW(s, b), word: Math.max(0, ...(s.match(/\[[^\]]*\]\S*|\S+/g) ?? []).map(w => textW(w, b))) };
+    return { full: textW(s, b), word: Math.max(0, ...(s.match(/\[[^\]]*\][^ ]*|[^ ]+/g) ?? []).map(w => textW(w, b))) };
   };
   const cells = headers.map((h, i) => {
     const head = measure(h), body = rows.map(r => measure(r[i]));
@@ -336,10 +339,9 @@ function apaFigureDocx(figNum, title, imgs, note) {
     paraText(`Figure ${figNum}`, "APAFigureNum"),
     paraText(title, "APAFigureTitle"),
   ];
-  for (const img of imgs) {
-    if (!img || !img.blob) continue;
-    chunks.push(inlineImage(img.rId, img.svgW, img.svgH, img.idx));
-  }
+  const drawn = imgs.filter(img => img?.blob);
+  drawn.forEach((img, i) =>
+    chunks.push(inlineImage(img.rId, img.svgW, img.svgH, img.idx, Boolean(note) && i === drawn.length - 1)));
   if (note) {
     chunks.push(`<w:p><w:pPr><w:pStyle w:val="APANote"/></w:pPr>${italic("Note.")}${run(" " + note)}</w:p>`);
   }
@@ -357,11 +359,14 @@ function convWarnPara(badge) {
   return [paraText(`${badge.severity === "info" ? "ℹ" : "⚠"} ${badge.text}`)];
 }
 
+// An analysis without a result: the reason under its heading
+const problemParas = (title, text, severity = "info") => [paraText(title, "Heading1"), ...convWarnPara({ severity, text })];
+
 function docSummary(args, ctx) {
   const d = summaryData(args);
   return [
     paraText("Summary", "Heading1"),
-    paraText(d.settings),
+    introText(d.settings),
     ...convWarnPara(d.missingR),
     ...convWarnPara(d.cluster),
     ...convWarnPara(d.convergence),
@@ -376,16 +381,17 @@ function docPubBias(args, ctx) {
     paraText("Publication Bias", "Heading1"),
     ...apaTableDocx(ctx.nextTable(), "Tests of Publication Bias",
       d.headers, d.rows.map(r => r.map(richRuns)), d.note),
-    paraText(d.fsnLine),
+    ...d.lines.map(line => paraText(line)),
   ];
 }
 
 function docPCurve(args, ctx) {
   const d = pCurveData(args.pcurve);
   if (!d) return [];
+  if (d.problem) return problemParas("P-curve (Simonsohn et al., 2014)", d.problem);
   return [
     paraText("P-curve (Simonsohn et al., 2014)", "Heading1"),
-    paraText(`${d.kLine}  ·  Verdict: ${d.verdict}`),
+    introText(`${d.kLine}  ·  Verdict: ${d.verdict}`),
     ...apaTableDocx(ctx.nextTable(), "P-curve Test Statistics",
       d.headers, d.rows.map(r => r.map(richRuns)), d.note),
   ];
@@ -394,9 +400,10 @@ function docPCurve(args, ctx) {
 function docPUniform(args, ctx) {
   const d = puniformData(args);
   if (!d) return [];
+  if (d.problem) return problemParas("P-uniform (van Assen et al., 2015)", d.problem);
   return [
     paraText("P-uniform (van Assen et al., 2015)", "Heading1"),
-    paraText(d.kLine),
+    introText(d.kLine),
     ...apaTableDocx(ctx.nextTable(), "P-uniform Bias-Corrected Estimates",
       d.headers, d.rows.map(r => r.map(richRuns)), d.note),
   ];
@@ -405,6 +412,7 @@ function docPUniform(args, ctx) {
 function docSelectionModel(args, ctx) {
   const d = selModelData(args);
   if (!d) return [];
+  if (d.problem) return problemParas(d.title, d.problem, d.severity);
   const N = d.nCols;
   const normalizedRows = d.rows.map(r => {
     const padded = [...r];
@@ -413,9 +421,9 @@ function docSelectionModel(args, ctx) {
   });
   return [
     paraText(d.title, "Heading1"),
-    paraText(d.metaLine),
+    introText(d.metaLine),
     ...convWarnPara(d.convergence),
-    ...apaTableDocx(ctx.nextTable(), "Selection Model Results", d.headers, normalizedRows, d.note),
+    ...apaTableDocx(ctx.nextTable(), "Selection Model Results", d.headers, normalizedRows, `${d.note} ${d.interpNote}`),
   ];
 }
 
@@ -442,8 +450,8 @@ function docSensitivity(args, ctx) {
   if (d.loo.rows.length > 0) {
     chunks.push(...apaTableDocx(ctx.nextTable(), "Leave-one-out analysis",
       d.loo.headers, looRows, d.loo.note));
-  }
-  chunks.push(...apaTableDocx(ctx.nextTable(), "τ² Estimator comparison",
+  } else chunks.push(paraText(LOO_TOO_FEW));
+  chunks.push(...apaTableDocx(ctx.nextTable(), d.est.tableName,
     d.est.headers, estRows, d.est.note));
   return chunks;
 }
@@ -477,7 +485,7 @@ function docRegression(args, ctx) {
   if (d.problem) return [paraText("Meta-Regression", "Heading1"), ...convWarnPara(d.problem), ...(d.studyNote ? [paraText(d.studyNote)] : [])];
   const chunks = [
     paraText("Meta-Regression", "Heading1"),
-    paraText(d.metaLine + (d.metaExtra || "")),
+    introText(d.metaLine + (d.metaExtra || "")),
     ...convWarnPara(d.convergence),
     ...apaTableDocx(ctx.nextTable(), "Meta-Regression Coefficients",
       d.coef.headers, d.coef.rows.map(r => r.map(richRuns)), d.coef.note),
@@ -504,28 +512,30 @@ function docBayes(args, ctx) {
   const { getImgs } = args;
   const d = bayesData(args);
   if (!d) return [];
+  if (d.problem) return [paraText("Bayesian Meta-Analysis", "Heading1"), ...convWarnPara({ severity: "warn", text: d.problem })];
   const muImgs  = getImgs("bayesMu");
   const tauImgs = getImgs("bayesTau");
   if (!muImgs.length && !tauImgs.length) return [];
   const chunks = [
     paraText("Bayesian Meta-Analysis", "Heading1"),
-    paraText(d.priorLine),
+    introText(d.priorLine),
     ...apaTableDocx(ctx.nextTable(), d.tableName,
       d.headers, d.rows.map(r => r.map(richRuns)), d.note),
   ];
-  if (muImgs.length)  chunks.push(...apaFigureDocx(ctx.nextFigure(), `Posterior distribution of pooled effect μ (${d.profileLabel})`, muImgs, d.muPriorNote));
-  if (tauImgs.length) chunks.push(...apaFigureDocx(ctx.nextFigure(), "Posterior distribution of between-study standard deviation τ", tauImgs, d.tauPriorNote));
   const sensD = bayesSensitivityData(args.sensitivityRows, args.profile, args.ciLevel);
   if (sensD) {
-    chunks.push(...apaTableDocx(ctx.nextTable(), sensD.tableName,
+    chunks.push(paraText("Prior Sensitivity Analysis", "Heading2"), ...apaTableDocx(ctx.nextTable(), sensD.tableName,
       sensD.headers, sensD.rows.map(r => r.map(richRuns)), sensD.note));
   }
+  if (muImgs.length)  chunks.push(...apaFigureDocx(ctx.nextFigure(), `Posterior distribution of pooled effect μ (${d.profileLabel})`, muImgs, d.muPriorNote));
+  if (tauImgs.length) chunks.push(...apaFigureDocx(ctx.nextFigure(), "Posterior distribution of between-study standard deviation τ", tauImgs, d.tauPriorNote));
   return chunks;
 }
 
 function docRve(args, ctx) {
   const d = rveData(args);
   if (!d) return [];
+  if (d.problem) return problemParas("Robust Variance Estimation (RVE)", d.problem, "warn");
   return [
     paraText("Robust Variance Estimation (RVE)", "Heading1"),
     ...apaTableDocx(ctx.nextTable(), "RVE Pooled Estimate",
@@ -536,6 +546,7 @@ function docRve(args, ctx) {
 function docThreeLevel(args, ctx) {
   const d = threeLevelData(args);
   if (!d) return [];
+  if (d.problem) return problemParas("Three-Level Meta-Analysis", d.problem, "warn");
   return [
     paraText("Three-Level Meta-Analysis", "Heading1"),
     ...convWarnPara(d.convergence),
@@ -545,13 +556,14 @@ function docThreeLevel(args, ctx) {
 }
 
 function docLocationScale(args, ctx) {
-  const d = locationScaleData(args.ls, args.ciLevel ?? "95", inverseVarianceNote(args));
+  const d = locationScaleData(args.ls, args.ciLevel ?? "95", inverseVarianceNote(args, args.ivMethod ? undefined : ""));
   if (!d) return [];
   if (d.problem) return [paraText("Location-Scale Model", "Heading1"), ...convWarnPara(d.problem)];
   const chunks = [
     paraText("Location-Scale Model", "Heading1"),
-    paraText(d.metaLine),
+    introText(d.metaLine),
     ...convWarnPara(d.convergence),
+    ...convWarnPara(d.better),
     ...apaTableDocx(ctx.nextTable(), "Location Model Coefficients",
       d.locCoef.headers, d.locCoef.rows.map(r => r.map(richRuns)), d.locCoef.note),
     ...apaTableDocx(ctx.nextTable(), "Scale Model Coefficients",
@@ -572,42 +584,19 @@ function docPermutation(args, ctx) {
   const d = permutationData(permResult, reg);
   if (!d) return [];
 
-  const headers = ["Test", "Statistic", "Observed", "p (perm.)"];
-  const omniRow = [run("Omnibus QM"), richRuns(d.omniLabel), run(fmt(d.omniObserved)), run(fmtP_APA(d.omniP))];
-  const modRows = d.mods.map(m => [
-    run(m.name), richRuns(m.label),
-    run(isFinite(m.observed) ? fmt(m.observed) : "—"),
-    run(isFinite(m.p) ? fmtP_APA(m.p) : "—"),
-  ]);
-  const rows = [omniRow, ...modRows];
-  const note = `${d.nPerm} permutations; τ\xB2 re-estimated per permutation. Permutation p = (1 + #≥observed) / (B + 1).`;
   return [
     paraText("Permutation Test", "Heading1"),
-    ...apaTableDocx(ctx.nextTable(), "Permutation Test Results", headers, rows, note),
+    ...apaTableDocx(ctx.nextTable(), "Permutation Test Results",
+      d.headers, d.rows.map(r => r.map(richRuns)), d.note),
   ];
 }
 
-function docReferences(args, linkMgr) {
-  const keys = collectCitations(args);
-  if (!keys.length) return [];
-
-  const chunks = [paraText("References", "Heading1")];
-
-  const items = keys
-    .map(k => CITATIONS[k])
-    .filter(Boolean)
-    .filter((ref, i, arr) => arr.indexOf(ref) === i)    // de-duplicate (ML/REML share text)
-    .sort((a, b) => {
-      const plain = s => s.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&");
-      return plain(a).localeCompare(plain(b));
-    });
-
-  for (const htmlStr of items) {
-    const runXML = citationToRunXML(htmlStr, linkMgr);
-    chunks.push(`<w:p><w:pPr><w:pStyle w:val="APAReference"/></w:pPr>${runXML}</w:p>`);
-  }
-
-  return chunks;
+// keys: from collectCitations() or mvCitations()
+function docReferences(keys, linkMgr) {
+  return [
+    paraText("References", "Heading1"),
+    ...references(keys).map(html => `<w:p><w:pPr><w:pStyle w:val="APAReference"/></w:pPr>${citationToRunXML(html, linkMgr)}</w:p>`),
+  ];
 }
 
 // ---------------------------------------------------------------------------
@@ -751,13 +740,11 @@ ${linkRels}
 
 export async function buildDocx(args) {
   const {
-    studies, m, profile, reg, tf, influence, subgroup,
-    method, ciMethod, ciLevel, useTF, mAdjusted,
+    studies, m, profile, reg, tf,
+    method, ciMethod, ciLevel,
     forestOptions, cumForestOptions, caterpillarOptions, blupOptions,
-    pcurve, puniform, sel, selLabel,
-    gosh, goshXAxis,
-    bayesResult, bayesReMean,
-    sensitivityRows,
+    gosh,
+    bayesResult,
     plotTheme,
     mccMethod = "none",
     exportScale = 3,
@@ -858,7 +845,7 @@ export async function buildDocx(args) {
   }
   // Build a matching flat array of SVG strings for conversion.
   const flatSVGs = [];
-  for (const [key, svgs] of svgArrays) {
+  for (const [, svgs] of svgArrays) {
     for (const svg of svgs) flatSVGs.push(svg);
   }
 
@@ -886,20 +873,17 @@ export async function buildDocx(args) {
   const ctx = { nextTable: () => ++_tblN, nextFigure: () => ++_figN, imgReg, linkMgr };
 
   // Helper: emit a named section heading + APA figure from a single image key.
-  function figSection(heading, key, apaTitle, apaNote) {
+  // text: [title, note] from figureTexts()
+  function figSection(heading, key, [apaTitle, apaNote]) {
     const imgs = getImgs(key);
     if (!imgs.length) return [];
     return [paraText(heading, "Heading1"), ...apaFigureDocx(ctx.nextFigure(), apaTitle, imgs, apaNote)];
   }
 
-  const k = studies.filter(d => !d.filled).length;
-  const ciLabel = ciMethod === "KH" ? "Knapp-Hartung"
-                : ciMethod === "t"  ? "t-distribution"
-                : ciMethod === "PL" ? "Profile Likelihood"
-                : "Normal (z)";
+  const ciLabel = ciMethodName(ciMethod);
   const date = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
 
-  const ivNote = inverseVarianceNote(args);       // "" unless the pooled result is a GLMM
+  const figure = figureTexts(args);
 
   const bodyChunks = [
     // Title + metadata
@@ -910,9 +894,7 @@ export async function buildDocx(args) {
     ...docSummary(docArgs, ctx),
 
     // Forest plot
-    ...figSection("Forest Plot", "forest",
-      `Forest plot of ${profile.label}, k = ${k} studies`,
-      forestNote(args, ciLabel, widthCiLabel)),
+    ...figSection("Forest Plot", "forest", figure.forest),
 
     // Individual studies table
     ...docStudyTable(docArgs, ctx),
@@ -923,8 +905,7 @@ export async function buildDocx(args) {
       if (!imgs.length) return [];
       return [
         paraText("Profile Likelihood for τ²", "Heading1"),
-        ...apaFigureDocx(ctx.nextFigure(), "Profile likelihood curve for τ²", imgs,
-          `Shaded region = ${widthCiLabel} from likelihood-ratio inversion (LRT).`),
+        ...apaFigureDocx(ctx.nextFigure(), figure.profileLik[0], imgs, figure.profileLik[1]),
       ];
     })(),
 
@@ -937,10 +918,7 @@ export async function buildDocx(args) {
 
     // Publication bias
     ...docPubBias(docArgs, ctx),
-    ...(getImgs("funnel").length ? apaFigureDocx(ctx.nextFigure(),
-        `Funnel plot of ${profile.label} against standard error`,
-        getImgs("funnel"),
-        "Each point = one study. Asymmetry may indicate publication bias or between-study heterogeneity.") : []),
+    ...(getImgs("funnel").length ? apaFigureDocx(ctx.nextFigure(), figure.funnel[0], getImgs("funnel"), figure.funnel[1]) : []),
 
     // Sensitivity analysis
     ...docSensitivity(docArgs, ctx),
@@ -950,66 +928,45 @@ export async function buildDocx(args) {
     // Influence diagnostics
     ...docInfluence(docArgs, ctx),
 
-    ...figSection("Influence Plot", "influence",
-      `Influence diagnostics for k = ${k} studies`,
-      withNote("Each point = one study. Dashed lines = thresholds: hat value 2/k and Cook's distance 4/k.", ivNote)),
+    ...figSection("Influence Plot", "influence", figure.influence),
 
-    ...figSection("BLUPs", "blup",
-      `Best linear unbiased predictions (BLUPs) for k = ${k} studies`,
-      "Shrunken study-level estimates sorted by effect size."),
+    ...figSection("BLUPs", "blup", figure.blup),
 
-    ...figSection("Baujat Plot", "baujat",
-      "Baujat plot of contribution to Q statistic against overall influence on the pooled estimate", inverseVarianceNote(args, "")),
+    ...figSection("Baujat Plot", "baujat", figure.baujat),
 
-    ...figSection("Normal Q-Q Plot", "qqplot",
-      "Normal Q-Q plot of internally standardised residuals from the random-effects model",
-      withNote("Points near the reference line support the normality assumption. Orange points have |z| > 2.", ivNote)),
+    ...figSection("Normal Q-Q Plot", "qqplot", figure.qq),
 
-    ...figSection("Radial (Galbraith) Plot", "radial",
-      "Radial (Galbraith) plot of standardised effect against reciprocal of standard error",
-      "Points near the reference line support homogeneity. Outliers may indicate heterogeneity."),
+    ...figSection("Radial (Galbraith) Plot", "radial", figure.radial),
 
-    ...figSection("L'Abbé Plot", "labbe",
-      `L'Abbé plot of event rates for ${profile.label}`,
-      "Each point = one study. Point area proportional to the number of participants. Applicable to OR, RR, and RD only."),
+    ...figSection("L’Abbé Plot", "labbe", figure.labbe),
 
     // Cumulative analysis
-    ...figSection("Cumulative Forest Plot", "cumForest",
-      `Cumulative forest plot of ${profile.label}`,
-      cumulativeNote(cumForestOptions?.order, widthCiLabel, { m, results: cumForestOptions?.results })),
+    ...figSection("Cumulative Forest Plot", "cumForest", figure.cumForest),
 
-    ...figSection("Cumulative Funnel Plot", "cumFunnel", "Cumulative funnel plot", ""),
+    ...figSection("Cumulative Funnel Plot", "cumFunnel", figure.cumFunnel),
 
     // Alternative visualisations
-    ...figSection("Orchard Plot", "orchard",
-      `Orchard plot of ${profile.label}`,
-      orchardNote(args)),
+    ...figSection("Orchard Plot", "orchard", figure.orchard),
 
-    ...figSection("Caterpillar Plot", "caterpillar",
-      `Caterpillar plot of study-level ${profile.label}, sorted by effect size`,
-      `Error bars = ${widthCiLabel}.`),
+    ...figSection("Caterpillar Plot", "caterpillar", figure.caterpillar),
 
     // P-value analyses
     ...docPCurve(docArgs, ctx),
 
-    ...figSection("P-curve", "pcurve",
-      "P-curve of statistically significant results (p < .05)",
-      "Simonsohn et al. (2014). Only studies with p < .05 included."),
+    ...figSection("P-curve", "pcurve", figure.pcurve),
     ...docPUniform(docArgs, ctx),
 
-    ...figSection("P-uniform", "puniformPlot", "P-uniform plot (van Assen et al., 2015)", arrowNote([m.ciLow, m.ciHigh])),
+    ...figSection("P-uniform", "puniformPlot", figure.puniform),
 
     // Selection model
     ...docSelectionModel(docArgs, ctx),
 
     // GOSH plot
-    ...figSection("GOSH Plot", "gosh",
-      `Graphical Display of Study Heterogeneity (GOSH) plot, k = ${k} studies`,
-      withNote(`Each point = one non-empty subset. x-axis: ${goshXAxis === "Q" ? "Q (Cochran's Q)" : goshXAxis === "n" ? "n (subset size)" : "I² (%)"}.`, inverseVarianceNote(args, ""))),
+    ...figSection("GOSH Plot (Graphical Display of Study Heterogeneity)", "gosh", figure.gosh),
 
     // Risk of bias
-    ...figSection("Risk-of-bias Traffic Light", "robTL", "Risk-of-bias traffic-light plot", ""),
-    ...figSection("Risk-of-bias Summary",        "robSummary", "Risk-of-bias summary plot",  ""),
+    ...figSection("Risk-of-bias Traffic Light", "robTL", figure.robTraffic),
+    ...figSection("Risk-of-bias Summary",        "robSummary", figure.robSummary),
 
     // Location-scale model
     ...docLocationScale(docArgs, ctx),
@@ -1024,18 +981,15 @@ export async function buildDocx(args) {
     ...(regressionProblem(reg) ? [] : bubbleMods).flatMap(({ key, mod }) => {
       const imgs = getImgs(key);
       if (!imgs.length) return [];
-      const title = mod
-        ? `Bubble plot of ${mod} against ${profile.label}`
-        : `Bubble plot of meta-regression moderator against ${profile.label}`;
+      const [title, note] = figure.bubble(mod);
       return [
         paraText(mod ? `Bubble Plot — ${mod}` : "Bubble Plot", "Heading1"),
-        ...apaFigureDocx(ctx.nextFigure(), title, imgs,
-          reg?.isGLMM ? regressionBubbleNote(reg) : "Line = meta-regression fit. Point area proportional to random-effects weight."),
+        ...apaFigureDocx(ctx.nextFigure(), title, imgs, note),
       ];
     }),
 
     // References
-    ...docReferences(args, linkMgr),
+    ...docReferences(collectCitations(args, plotShown), linkMgr),
   ].filter(chunk => chunk != null && chunk !== "");
 
   // ── 4. Assemble ZIP ─────────────────────────────────────────────────────
@@ -1095,27 +1049,11 @@ export async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 
     ? [...apaFigureDocx(nextFigure(), "Forest plot of multivariate meta-analysis results", forestImgs, ""), para("")]
     : [];
 
-  // References
   const linkMgr = new HyperlinkManager();
-  const mvCitationHTMLs = [
-    `Berkey, C. S., Hoaglin, D. C., Antczak-Bouckoms, A., Mosteller, F., &amp; Colditz, G. A. (1998). Meta-analysis of multiple outcomes by regression with random effects. <em>Statistics in Medicine</em>, <em>17</em>(22), 2537–2550.`,
-    `Cheung, M. W.-L. (2014). Modeling dependent effect sizes with three-level meta-analyses: a structural equation modeling approach. <em>Psychological Methods</em>, <em>19</em>(2), 211–229.`,
-    `Cochran, W. G. (1954). The combination of estimates from different experiments. <em>Biometrics</em>, <em>10</em>(1), 101–129.`,
-    `Higgins, J. P. T., Thompson, S. G., Deeks, J. J., &amp; Altman, D. G. (2003). Measuring inconsistency in meta-analyses. <em>BMJ</em>, <em>327</em>(7414), 557–560.`,
-    `Jackson, D., Riley, R., &amp; White, I. R. (2011). Multivariate meta-analysis: Potential and promise. <em>Statistics in Medicine</em>, <em>30</em>(20), 2481–2498.`,
-    `Riley, R. D., Abrams, K. R., Sutton, A. J., Lambert, P. C., &amp; Thompson, J. R. (2007). Bivariate random-effects meta-analysis and the estimation of between-study correlation. <em>BMC Medical Research Methodology</em>, <em>7</em>, 3.`,
-    `Viechtbauer, W. (2005). Bias and efficiency of meta-analytic variance estimators in the random-effects model. <em>Journal of Educational and Behavioral Statistics</em>, <em>30</em>(3), 261–293.`,
-  ];
-  const refChunks = [
-    paraText("References", "Heading1"),
-    ...mvCitationHTMLs.map(html =>
-      `<w:p><w:pPr><w:pStyle w:val="APAReference"/></w:pPr>${citationToRunXML(html, linkMgr)}</w:p>`
-    ),
-  ];
 
   const bodyChunks = [
     para(bold("Multivariate Meta-Analysis Report"), "Heading1"),
-    paraText(`Generated ${new Date().toLocaleDateString()} · k = ${k} studies, P = ${P} outcomes · ${method}, Ψ = ${struct}`, "APANote"),
+    paraText(`Generated ${new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })} · k = ${k} studies, P = ${P} outcomes · ${method}, Ψ = ${struct}`, "APANote"),
     ...convWarnPara(convergenceBadge(res.convergence)),
     ...[...messages, ...engineWarnings].map(w => paraText(`⚠ ${w}`)),
     para(""),
@@ -1124,7 +1062,7 @@ export async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 
     para(""),
     ...forestChunks,
     ...studyChunks,
-    ...refChunks,
+    ...docReferences(mvCitations(), linkMgr),
   ].filter(Boolean);
 
   const zip = new window.JSZip();
@@ -1228,7 +1166,7 @@ export function buildDocxBodyXML(args) {
     ...docLocationScale(docArgs, ctx),
     ...docRegression(docArgs, ctx),
     ...docPermutation(docArgs, ctx),
-    ...docReferences(docArgs, linkMgr),
+    ...docReferences(collectCitations(docArgs), linkMgr),
   ].filter(chunk => chunk != null && chunk !== "").join("");
 }
 

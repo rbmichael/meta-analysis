@@ -240,8 +240,7 @@ export const BENCHMARKS = [
   // GENERIC — BCG Vaccine, GENQM estimator
   // Generalised-Q Median: finds τ² such that the observed FE Q-statistic
   // equals the median of its distribution under the RE model.
-  // The distribution Σλᵢ χ²(1) uses eigenvalues from the secular equation
-  // (rank-1 perturbed diagonal); its median is found with weightedChiSqCDF().
+  // The distribution Σλᵢ χ²(1) comes from quadraticFormCDF().
   // RE estimate uses RE weights 1/(vᵢ+τ²) as in all other app estimators
   // (metafor GENQM uses FE weights for the pooled estimate — different convention).
   // ----------------------------------------------------------------
@@ -1860,8 +1859,8 @@ export const BENCHMARKS = [
     expected: {
       // yi = r per study (identity transform), vi = (1−r²)²/(n−p−1)
       yi:   [0.4500, 0.3800, 0.5200, 0.3100, 0.4700],
-      FE:    0.446,
-      RE:    0.446,
+      FE:    0.446127,
+      RE:    0.446127,
       tau2:  0.000,
       I2:    0.0
     },
@@ -1891,8 +1890,8 @@ export const BENCHMARKS = [
     expected: {
       // yi = atanh(r) per study; vi = 1/(n−p−3)
       yi:   [0.4847, 0.4001, 0.5763, 0.3205, 0.5101],
-      FE:    0.47029,
-      RE:    0.47029,
+      FE:    0.470426,
+      RE:    0.470426,
       tau2:  0.000,
       I2:    0.0
     },
@@ -1971,11 +1970,9 @@ export const BENCHMARKS = [
   // RTET — Synthetic tetrachoric correlation dataset (DL)
   // 4 studies with 2×2 contingency tables; all show positive latent
   // correlation between the two binary traits.
-  // yi = rho_tet: bisect Φ₂(h,k;ρ) = a/N over 64 iterations.
+  // yi = rho_tet: the ρ with Φ₂(h,k;ρ) = a/N
   //   h = Φ⁻¹(p_row),  k = Φ⁻¹(p_col),  p11 = a/N
-  // vi = √(p₁₁·p₁₂·p₂₁·p₂₂) / (N·φ₂(h,k;ρ)²)
-  //   (Pearson 1913 / Brown & Benedetti 1977 / metafor convention)
-  //   φ₂ = bivariate normal density at (h,k;ρ)  (delta method)
+  // vi: delta method with estimated thresholds (Brown & Benedetti 1977), see tetrachoricFromCounts()
   // Spot-check: rho(40,10,10,40) = sin(0.3π) ≈ 0.8090 exactly.
   // ----------------------------------------------------------------
   {
@@ -1990,19 +1987,18 @@ export const BENCHMARKS = [
       { label: "Study 4", a: 35, b: 12, c: 11, d: 42 }
     ],
     expected: {
-      // yi = rho_tet per study, verified by bisection + analytic spot-check
-      // vi from cell-product formula matching metafor escalc("RTET")
+      // yi = rho_tet per study
       yi:   [0.809018, 0.654514, 0.776535, 0.748453],
       FE:    0.76033,
       RE:    0.76033,
       tau2:  0.000,
       I2:    0.0
     },
-    citation: "Synthetic dataset. R-verified (metafor 4.8-0, generate.R block 34). vi uses cell-product formula √(p₁₁p₁₂p₂₁p₂₂)/(N·φ₂²) matching metafor escalc('RTET'). τ²=0 reflects consistent latent correlation."
+    citation: "Synthetic dataset. R-verified (metafor 4.8-0, generate.R block 34). τ²=0 reflects consistent latent correlation."
   },
 
   // ----------------------------------------------------------------
-  // CI method benchmarks — Phase 5
+  // CI method benchmarks
   // All three use the same 5-study synthetic log-RR dataset.
   // FE/RE/tau2/I2 are identical to the DL normal-CI result; only
   // ciLow/ciHigh change with the CI method.
@@ -2499,7 +2495,7 @@ export const PUB_BIAS_BENCHMARKS = [
   // ----------------------------------------------------------------
   // BCG Vaccine — Orwin fail-safe N with non-default trivial threshold
   // Same 13-study dataset as PUB_BIAS_BENCHMARKS[0].
-  // trivial=0.2, direction="auto" (FE<0 → signMul=-1, same Rosenthal N due to squaring)
+  // trivial=0.2; Rosenthal's N does not depend on it
   // Orwin = max(0, k * (|FE| − |trivial|) / |trivial|)
   //       = max(0, 13 * (0.4361 − 0.2) / 0.2) ≈ 15.35 → 15
   // R: fsn(yi, vi, data=bcg_esc, type="Orwin", target=0.2)
@@ -2528,14 +2524,13 @@ export const PUB_BIAS_BENCHMARKS = [
       failSafe: { rosenthal: 607, orwin: 16 },
     },
     fsnTrivial: 0.2,
-    fsnDirection: "auto",
     citation: "Colditz et al. (1994) JAMA 271:698–702. dat.bcg in metafor. Orwin FSN with trivial=0.2, R-verified (generate.R FSN-2).",
   },
 
 ];
 
 // ----------------------------------------------------------------
-// Influence / LOO benchmarks (Phase 7)
+// Influence / LOO benchmarks
 // Each entry's `expected` is a k-length array of per-study objects
 // matching the fields returned by influenceDiagnostics().
 // Expected values from metafor: influence(), rstandard() and leave1out().
@@ -3044,13 +3039,13 @@ export const META_REGRESSION_BENCHMARKS = [
 export const VH_BENCHMARKS = [
 
   // ----------------------------------------------------------------
-  // VH-A: BCG vaccine (OR, log scale), two-sided, 5 steps
-  // 13 studies; two-sided p-values span all 5 intervals: [4,2,1,1,3]
+  // VH-A: BCG vaccine (RR, log scale), two-sided, 5 steps
+  // 13 studies; two-sided p-values span all 5 intervals: [6,2,1,1,3]
   // Verified: metafor selmodel(rma(method="ML"), type="stepfun",
   //           alternative="two.sided", steps=c(0.025,0.10,0.25,0.50,1.0))
   // ----------------------------------------------------------------
   {
-    name: "BCG (OR) – two-sided, 5 steps [0.025,0.10,0.25,0.50,1.0]",
+    name: "BCG (RR) – two-sided, 5 steps [0.025,0.10,0.25,0.50,1.0]",
     rBlock: "45",
     cuts: [0.025, 0.10, 0.25, 0.50, 1.0],
     sides: 2,
@@ -3088,13 +3083,13 @@ export const VH_BENCHMARKS = [
   },
 
   // ----------------------------------------------------------------
-  // VH-B: BCG vaccine (OR, log scale), two-sided, 3 steps
-  // Same 13 studies; three intervals: [6,2,3] studies each.
+  // VH-B: BCG vaccine (RR, log scale), two-sided, 3 steps
+  // Same 13 studies; three intervals: [8,2,3] studies each.
   // Verified: metafor selmodel(rma(method="ML"), type="stepfun",
   //           alternative="two.sided", steps=c(0.05,0.50,1.0))
   // ----------------------------------------------------------------
   {
-    name: "BCG (OR) – two-sided, 3 steps [0.05,0.50,1.0]",
+    name: "BCG (RR) – two-sided, 3 steps [0.05,0.50,1.0]",
     rBlock: "46",
     cuts: [0.05, 0.50, 1.0],
     sides: 2,
@@ -3179,14 +3174,14 @@ export const VH_BENCHMARKS = [
 export const HALFNORM_BENCHMARKS = [
 
   // ----------------------------------------------------------------
-  // HN-1: BCG vaccine (OR, log scale), two-sided, k=13
+  // HN-1: BCG vaccine (RR, log scale), two-sided, k=13
   // Verified against: metafor selmodel(rma(method="ML"), type="halfnorm",
   //   alternative="two.sided")
   // R output: mu=-0.7111901, se=0.1896209, tau2=0.2800206, delta=0.00046707,
   //   LRT=0, LRTp=1. delta≈0 → no detectable publication bias in BCG RCTs.
   // ----------------------------------------------------------------
   {
-    name: "BCG (OR) – half-normal, two-sided",
+    name: "BCG (RR) – half-normal, two-sided",
     rBlock: "HN-1",
     sides: 2,
     data: [
@@ -3285,14 +3280,14 @@ export const HALFNORM_BENCHMARKS = [
 export const POWER_BENCHMARKS = [
 
   // ----------------------------------------------------------------
-  // PWR-1: BCG vaccine (OR, log scale), two-sided, k=13
+  // PWR-1: BCG vaccine (RR, log scale), two-sided, k=13
   // Verified against: metafor selmodel(rma(method="ML"), type="power",
   //   alternative="two.sided")
   // R output: mu=-0.7111738, se=0.1879275, tau2=0.2800318, delta=0.00014058,
   //   LRT=0, LRTp=1. delta≈0 → no detectable publication bias in BCG RCTs.
   // ----------------------------------------------------------------
   {
-    name: "BCG (OR) – power, two-sided",
+    name: "BCG (RR) – power, two-sided",
     rBlock: "PWR-1",
     sides: 2,
     data: [
@@ -3334,14 +3329,14 @@ export const POWER_BENCHMARKS = [
 export const NEGEXP_BENCHMARKS = [
 
   // ----------------------------------------------------------------
-  // NEG-1: BCG vaccine (OR, log scale), two-sided, k=13
+  // NEG-1: BCG vaccine (RR, log scale), two-sided, k=13
   // Verified against: metafor selmodel(rma(method="ML"), type="negexp",
   //   alternative="two.sided")
   // R output: mu=-0.7111822, se=0.2033797, tau2=0.2800176, delta=0.00059239,
   //   LRT=0, LRTp=1. delta≈0 → no detectable publication bias in BCG RCTs.
   // ----------------------------------------------------------------
   {
-    name: "BCG (OR) – negexp, two-sided",
+    name: "BCG (RR) – negexp, two-sided",
     rBlock: "NEG-1",
     sides: 2,
     data: [
@@ -3384,12 +3379,12 @@ export const NEGEXP_BENCHMARKS = [
 export const BETA_BENCHMARKS = [
 
   // ----------------------------------------------------------------
-  // BETA-1: BCG vaccine (OR, log scale), two-sided, k=13
+  // BETA-1: BCG vaccine (RR, log scale), two-sided, k=13
   // Verified against: metafor selmodel(rma(method="ML"), type="beta",
-  //   alternative="two.sided")
+  //   alternative="two.sided"); the SE against an own maximisation in R
   // ----------------------------------------------------------------
   {
-    name: "BCG (OR) – beta, two-sided",
+    name: "BCG (RR) – beta, two-sided",
     rBlock: "BETA-1",
     sides: 2,
     data: [
@@ -3409,7 +3404,7 @@ export const BETA_BENCHMARKS = [
     ],
     expected: {
       mu:        -0.98557703,
-      se_mu:      0.31024499,  // JS Hessian value; R gives 0.153 (different curvature at same MLE)
+      se_mu:      0.31009581,  // own maximisation in R (generate.R); metafor gives 0.153, see docs/benchmark-data.md, F-33
       tau2:       0.28251455,
       a:          1.1284588,
       b:          0.76979934,
@@ -3425,7 +3420,7 @@ export const BETA_BENCHMARKS = [
 ];
 
 // -----------------------------------------------------------------------
-// MH_BENCHMARKS — Mantel-Haenszel and Peto pooling (Phase 4)
+// MH_BENCHMARKS — Mantel-Haenszel and Peto pooling
 //
 // Dataset: BCG Vaccine (Colditz et al. 1994), 13 studies, same raw counts
 // as BENCHMARKS[1] (OR, DL).
@@ -3768,14 +3763,14 @@ export const RVE_BENCHMARKS = [
     expected: {
       // Intercept (effect at x=0)
       interceptEst:  0.0115044,
-      interceptSe:   0.1241190,
-      interceptT:    0.0926885,
-      interceptP:    0.9345996,
+      interceptSe:   0.1520142,
+      interceptT:    0.0756799,
+      interceptP:    0.9465627,
       // Slope (moderator x)
       slopeEst:      0.1319970,
-      slopeSe:       0.0481388,
-      slopeT:        2.7420065,
-      slopeP:        0.1112452,
+      slopeSe:       0.0589578,
+      slopeT:        2.2388390,
+      slopeP:        0.1545469,
       df:            2,
       kCluster:      4,
       k:             8
@@ -3789,11 +3784,11 @@ export const RVE_BENCHMARKS = [
 // These entries test the omega2:"MoM" branch of rvePooled(), which implements
 // the robumeta HIER model (Hedges, Tipton & Johnson 2010).  The algorithm:
 //   1. Initial 1/vi WLS → β₀, residuals
-//   2. Method-of-moments → ω² (between-cluster) + τ² (within-cluster)
+//   2. Method-of-moments → τ² (between-cluster) + ω² (within-cluster)
 //   3. Updated weights 1/(vi+τ²+ω²) → second WLS → β̂ᵣ
 //   4. Sandwich SE with scale m/(m-p); df = m-p
 // Cross-validated against robu(..., modelweights="HIER", small=FALSE) in
-// generate.R blocks RVE-MoM-1 and RVE-MoM-2.
+// generate.R blocks RVE-MoM-1 to RVE-MoM-3.
 // rho is not used in the MoM algorithm; the field is kept for API compatibility.
 // =============================================================================
 export const RVE_MOM_BENCHMARKS = [
@@ -3854,6 +3849,26 @@ export const RVE_MOM_BENCHMARKS = [
       omega2:   0.0323341,
       tau2:     0.0257758
     }
+  },
+  {
+    // RVE-MoM-3. 6 clusters of 2, one moderator; omega2 > 0. p = 2 (intercept + x), so the factor is m/(m−2) and df = 4.
+    name: "6-cluster 12-study meta-regression 1 moderator MoM",
+    rBlock: "RVE-MoM-3",
+    rho: 0.80,
+    moderators: ["x"],
+    data: [[0.10, 0.04, 1], [0.35, 0.05, 2], [0.95, 0.03, 3], [1.20, 0.06, 4], [0.20, 0.04, 2], [0.80, 0.05, 5], [-0.10, 0.03, 3], [0.30, 0.04, 6], [1.25, 0.02, 4], [0.70, 0.05, 1], [0.05, 0.03, 2], [0.15, 0.06, 3]]
+      .map(([yi, vi, x], i) => ({ yi, vi, x, cluster: String(1 + Math.floor(i / 2)) })),
+    expected: {
+      est:      [0.1728505, 0.1076456],
+      se:       [0.2295219, 0.0844961],
+      t:        [0.7530891, 1.2739706],
+      p:        [0.4932941, 0.2716617],
+      df:       4,
+      kCluster: 6,
+      k:        12,
+      omega2:   0.0075721,
+      tau2:     0.2081879
+    }
   }
 ];
 
@@ -3861,12 +3876,12 @@ export const RVE_MOM_BENCHMARKS = [
 // THREE_LEVEL_BENCHMARKS — meta3level() benchmarks
 //
 // Each entry drives one meta3level() call (method: "REML" unless noted).
-// Expected values are computed from the JS implementation and will be
-// cross-validated against metafor rma.mv(yi, vi, random=~1|cluster/study)
-// in generate.R blocks THREE-1 through THREE-4.
+// Expected values: metafor, rma.mv(yi, vi, random=~1|cluster/study), in
+// generate.R blocks THREE-1 through THREE-4. diff_benchmarks.mjs compares them.
 //
 // Model: Σᵢ = diag(vᵢⱼ + σ²ᵤ) + σ²ₜ·1·1'
-// BFGS optimisation in log-τ² space; I² uses vi_typical = 1/Σ(1/vᵢ).
+// BFGS optimisation in log-τ² space; I² uses the typical
+// variance (k − 1)/(Σw − Σw²/Σw), w = 1/vᵢ; in R it is (k − p)/tr(P).
 // =============================================================================
 export const THREE_LEVEL_BENCHMARKS = [
   {
@@ -3901,13 +3916,13 @@ export const THREE_LEVEL_BENCHMARKS = [
       p:            0.0017350238,
       tau2_within:  0.0349999998,
       tau2_between: 0.1099999991,
-      I2_within:    24.06876794,
-      I2_between:   75.64469911,
+      I2_within:    23.33333347,
+      I2_between:   73.33333319,
       Q:            286.0000000000,
       df:           11,
       k:            12,
       kCluster:     4,
-      logLik:       7.6244283846,
+      logLik:       -1.24144216,
     },
   },
   {
@@ -3943,13 +3958,13 @@ export const THREE_LEVEL_BENCHMARKS = [
       p:            0.0000000842,
       tau2_within:  0.0782159239,
       tau2_between: 0.0267937330,
-      I2_within:    73.68989191,
-      I2_between:   25.24329051,
+      I2_within:    64.67141486,
+      I2_between:   22.15392102,
       Q:            101.3917859047,
       df:           13,
       k:            14,
       kCluster:     5,
-      logLik:       6.4180830762,
+      logLik:       -4.20858919,
     },
   },
   {
@@ -3982,13 +3997,13 @@ export const THREE_LEVEL_BENCHMARKS = [
       p:            0.0002983651,
       tau2_within:  0.0349999997,
       tau2_between: 0.0791666672,
-      I2_within:    30.54545424,
-      I2_between:   69.09090939,
+      I2_within:    29.37062956,
+      I2_between:   66.43356626,
       Q:            286.0000000000,
       df:           11,
       k:            12,
       kCluster:     4,
-      logLik:       9.4393719911,
+      logLik:       -1.58789041,
     },
   },
   {
@@ -4022,21 +4037,20 @@ export const THREE_LEVEL_BENCHMARKS = [
       p:            0.0000000014,
       tau2_within:  0.0808165605,
       tau2_between: 0.0112586806,
-      I2_within:    86.70599350,
-      I2_between:   12.07914665,
+      I2_within:    74.82381503,
+      I2_between:   10.42382036,
       Q:            101.3917859047,
       df:           13,
       k:            14,
       kCluster:     5,
-      logLik:       8.6849558354,
+      logLik:       -4.18018363,
     },
   },
 ];
 
 // LS_BENCHMARKS — Location-scale model (lsModel) benchmarks
 // All values R-verified (metafor 4.8.0, rma(..., scale=~..., method="ML")).
-// LL uses JS convention: omits -k/2·log(2π) constant.
-// JS LL = R_LL + k/2·log(2π).
+// LL is metafor's logLik().
 // R field names: b=location(beta), alpha=scale(gamma), va=vcov(gamma), vb=vcov(beta).
 // R QS = Wald test for scale moderators (= JS QM_scale); matches JS QM_scale exactly.
 // generate.R block: ## LS-A, ## LS-B, ## LS-C
@@ -4074,12 +4088,12 @@ export const LS_BENCHMARKS = [
       tau2_mean: 0.2800279,
       QE:        152.2330,
       QEdf:      12,
-      LL:        -0.7188754,
+      LL:        -12.6650763,
       k: 13, p: 1, q: 1,
       locColNames:   ["intercept"],
       scaleColNames: ["intercept"],
     },
-    citation: "Colditz et al. (1994) dat.bcg. R-verified (metafor 4.8.0, rma(yi,vi,scale=~1,method='ML')). LL uses JS convention (omits -k/2·log(2π)).",
+    citation: "Colditz et al. (1994) dat.bcg. R-verified (metafor 4.8.0, rma(yi,vi,scale=~1,method='ML')).",
   },
 
   // ----------------------------------------------------------------
@@ -4113,7 +4127,7 @@ export const LS_BENCHMARKS = [
       se_gamma:  [3.150041, 0.0934749],
       tau2_i:    [0.2945970, 0.3100670, 0.2918680, 0.3057690, 0.2550280, 0.2945970,
                   0.2622480, 0.2550280, 0.2721930, 0.2918680, 0.2610300, 0.2798990, 0.2798990],
-      LL:        -0.7176281,
+      LL:        -12.663829,
       QM_scale:  0.0024776,
       QM_scaleDf: 1,
       k: 13, p: 1, q: 2,
@@ -4160,7 +4174,7 @@ export const LS_BENCHMARKS = [
       QM_locDf:  1,
       QM_scale:  0.2791713,
       QM_scaleDf: 1,
-      LL:        4.406911,
+      LL:        -7.5392903,
       k: 13, p: 2, q: 2,
       locColNames:   ["intercept", "ablat"],
       scaleColNames: ["intercept", "ablat"],
@@ -4397,12 +4411,13 @@ export const MULTIVARIATE_BENCHMARKS = [
     expected: {
       // Outcome order: PD first (index 0), AL second (index 1)
       beta:   [0.30051151,  -0.08373912],
-      se:     [0.07152062,   0.07470856],
+      se:     [0.07470856,   0.07152062],
       tau2:    0.02103905,             // CS: single tau2 for both outcomes
       rho_between: -0.89079784,
       QM:     19.50663017, df_QM: 2, pQM:  0.0000581,
       QE:     45.42745765, df_QE: 8, pQE:  3.1e-7,
       logLik:  4.17833623,
+      I2:     [82.2683, 88.5136],  // in %, for each outcome
     },
     citation: 'Berkey CS et al. (1998) Stat Med 17:2537. Verified against metafor rma.mv() (generate.R block MV-1).',
   },
@@ -4419,6 +4434,7 @@ export const MULTIVARIATE_BENCHMARKS = [
       QM:     26.48921148, df_QM: 2, pQM: 0.00000177,
       QE:     45.42745765, df_QE: 8, pQE: 3.1e-7,
       logLik:  6.37260509,
+      I2:     [77.4014, 85.0493],
     },
     citation: 'Berkey98, ML method. Verified against metafor rma.mv() (generate.R block MV-2). Note: rho near -1 boundary in this dataset with ML.',
   },
@@ -4436,6 +4452,7 @@ export const MULTIVARIATE_BENCHMARKS = [
       QM:     18.96256661, df_QM: 2, pQM: 0.00007627,
       QE:     45.14175345, df_QE: 7, pQE: 1.3e-7,
       logLik:  4.01995119,
+      I2:     [81.3030, 84.8480],
     },
     citation: 'Berkey98, study 5 AL removed (unbalanced design). Verified against metafor rma.mv() (generate.R block MV-3). Note: rho=-1 boundary solution.',
   },
@@ -4453,6 +4470,7 @@ export const MULTIVARIATE_BENCHMARKS = [
       QM:     19.92789836, df_QM: 2, pQM: 0.00004707,
       QE:     45.42745765, df_QE: 8, pQE: 3.1e-7,
       logLik:  4.18040362,
+      I2:     [81.5867, 88.8731],
     },
     citation: 'Berkey98, UN Ψ structure. Canonical example from metafor vignettes. Verified against metafor rma.mv() (generate.R block MV-UN-1).',
   },
@@ -4469,8 +4487,9 @@ export const MULTIVARIATE_BENCHMARKS = [
       se:     [0.07056262,  0.06694841, 0.02436396],
       tau2:   0.01666401,
       QM:     3.48583161, df_QM: 1, pQM: 0.06189625,  // moderator only (btt = 3)
-      QE:     38.99416093, df_QE: 7, pQE: 1.85e-6,
+      QE:     38.99416093, df_QE: 7, pQE: 1.96e-6,
       logLik:  4.48699427,
+      I2:     [80.4123, 86.0330],
     },
     citation: 'Berkey98 + centred study-index moderator, common slopes. Verified against metafor rma.mv(mods=~outcome+x-1, btt=3) (generate.R block MV-4).',
   },
@@ -4489,6 +4508,7 @@ export const MULTIVARIATE_BENCHMARKS = [
       ci_ub:  [0.47278977,   0.08118772],
       Fstat:  9.75331509, df_QM1: 2, df_QM2: 8, pF: 0.00715501,
       QE:     45.42745765, df_QE: 8, pQE: 3.1e-7,
+      I2:     [82.2683, 88.5136],
     },
     citation: 'Berkey98, t-distribution CIs (metafor test="t"). Verified against rma.mv(test="t") (generate.R block MV-1-t).',
   },
@@ -4526,6 +4546,7 @@ export const MULTIVARIATE_BENCHMARKS = [
       rho:     [-1, 1, -1],  // boundary values — not compared in diff
       QM:      270.85726908, QE: 32.420444,
       logLik:  37.17639714,
+      I2:     [3.8425, 35.0053, 3.6156],
     },
     citation: 'Synthetic 45-row (15 studies × 3 outcomes) dataset. UN Ψ structure. Verified against metafor rma.mv() (generate.R block MV-UN-2).',
   },
@@ -4577,8 +4598,8 @@ const _SYNTH_FUNNEL = [
 // Fields: k0 (exact), b_tf, se_tf, tau2_tf, ci_lb_tf, ci_ub_tf.
 // Verified against metafor trimfill() (generate.R blocks TF-*).
 // Note: TF-Q0-SYNTH — metafor Q₀ errors on k=6 with NaN in sqrt (disc<0 on trimmed data).
-// JS trims once (k0=3), then disc<0 on trimmed set → break with k0=0, converged=false.
-// Expected: no fill; pooled result = original 6 studies. Verified 2026-05-30.
+// JS trims once (k0=3), then disc<0 on trimmed set → no result: filled is empty, converged=false.
+// Expected: no filled studies; pooled result = original 6 studies. Verified 2026-05-30.
 // =============================================================================
 export const TRIMFILL_BENCHMARKS = [
   {
@@ -4623,13 +4644,13 @@ export const TRIMFILL_BENCHMARKS = [
   },
   {
     // No rBlock — metafor Q0 errors (NaN in sqrt) on k=6 asymmetric data.
-    // JS: k0=3 on first iter, disc<0 on trimmed set → break, k0=0, converged=false.
-    // Expected: no fill; pooled = original 6 studies. JS-only benchmark; see benchmark-data.md §TF-Q0-SYNTH.
-    name: "Synthetic funnel trim-fill Q0 (DL, k=6) — R fails, JS no-fill",
+    // JS: k0=3 on first iter, disc<0 on trimmed set → no result, filled is empty, converged=false.
+    // Expected: no filled studies; pooled = original 6 studies. JS-only benchmark; see benchmark-data.md §TF-Q0-SYNTH.
+    name: "Synthetic funnel trim-fill Q0 (DL, k=6) — R and JS: no result",
     type: "GENERIC", tauMethod: "DL", estimator: "Q0",
     data: _SYNTH_FUNNEL,
     expected: { k0: 0, b_tf: 0.19309212, se_tf: 0.13800816, tau2_tf: 0.02782229, ci_lb_tf: -0.07739889, ci_ub_tf: 0.46358314 },
-    citation: "Synthetic asymmetric funnel (k=6). R's trimfill(estimator='Q0') errors with NaN. JS breaks on disc<0 → k0=0. JS-only; verified 2026-05-30.",
+    citation: "Synthetic asymmetric funnel (k=6). R's trimfill(estimator='Q0') errors with NaN. The app gives no result on disc<0. JS-only; verified 2026-05-30.",
   },
   {
     rBlock: "TF-L0-NORMAND",

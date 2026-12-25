@@ -37,6 +37,21 @@ node scripts/run_tests.mjs
 
 This runs the benchmark and unit tests, export and plot tests, comparisons with metafor and published results, the tests of the page, and a check that the offline version can be built. Must exit 0 before any commit that touches computation files.
 
+After a change to a calculation, also check on random data that the results change as they should when the data do (other order, units, sign, reference category, confidence level):
+
+```bash
+for s in 1 2 3 4 5 6; do node js/tests/harness/run-relations.mjs 12 $s & done; wait   # 12 datasets of each kind per seed, about 1 min; without arguments: the small set of the test suite
+```
+
+Check the app in a real browser, after a change to the page, the styles, the plots or the workers:
+
+```bash
+npm run test:browser                               # all checks, about 40 s
+node scripts/browser_checks.mjs layout --shots=DIR # one part, with screenshots of what fails
+```
+
+This needs Node 22 or later, an installed Edge or Chrome (or `FOSMA_BROWSER=<path>`), and a network connection. It starts headless browsers with temporary profiles, saves nothing to Downloads, and is not part of the test suite or CI. A script of your own that starts Edge or Chrome on Windows must take over `NO_LOGON_CHECK` and `LOCAL_STATE` from `scripts/browser_checks.mjs`: otherwise every start counts as a wrong Windows password, and ten lock you out.
+
 Run the benchmark diff against R ground truth:
 
 ```bash

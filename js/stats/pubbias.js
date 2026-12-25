@@ -28,27 +28,28 @@
 import { robustWlsResult, validStudies, resolveClusterIds } from "./analysis.js";
 import { tau2_metaReg } from "./regression.js";
 import { wls, diagSE } from "../core/linalg.js";
-import { normalCDF, normalQuantile, tCDF, tCritical, regularizedGammaP, sum, mean, bisect } from "../core/utils.js";
+import { normalCDF, normalQuantile, tCDF, tCritical, regularizedGammaP, sum, mean, bisect, withoutNoise } from "../core/utils.js";
 import { BISECTION_ITERS } from "../core/constants.js";
 
 // ================= EGGER TEST =================
 export function eggerTest(studies){
   const k = studies.length;
-  if(k < 3) return { intercept: NaN, slope: NaN, se: NaN, t: NaN, df: NaN, p: NaN };
+  if(k < 3) return { ..._pubBiasNaN(NaN), se: NaN, t: NaN, p: NaN };
   const Z = studies.map(d => d.yi / d.se);
   const X = studies.map(d => 1 / d.se);
   const meanX = mean(X), meanZ = mean(Z);
   let num=0, den=0;
   for(let i=0;i<k;i++){ num += (X[i]-meanX)*(Z[i]-meanZ); den += (X[i]-meanX)**2; }
+  if(den <= 1e-14 * X.reduce((s, x) => s + x*x, 0)) return { ..._pubBiasNaN(k - 2, true), se: NaN, t: NaN, p: NaN };   // equal SEs; the limit is that of matInverse()
   const slope = num/den;
   const intercept = meanZ - slope*meanX;
   let rss=0;
   for(let i=0;i<k;i++){ rss += (Z[i] - (intercept + slope*X[i]))**2; }
-  const df = k-2;
-  const se = Math.sqrt(rss/df) * Math.sqrt(1/k + (meanX*meanX)/den);
-  const t = intercept/se;
+  const df = k-2, noResiduals = withoutNoise(rss) === 0;     // see _coefTests()
+  const se = Math.sqrt(withoutNoise(rss)/df) * Math.sqrt(1/k + (meanX*meanX)/den);
+  const t = noResiduals ? NaN : intercept/se;
   const p = 2 * tCDF(-Math.abs(t), df);
-  const result = { intercept, slope, se, t, df, p, interceptSE: se, interceptT: t, interceptP: p };
+  const result = { intercept, slope, se, t, df, p, interceptSE: se, interceptT: t, interceptP: p, ...(noResiduals ? { noResiduals } : {}) };
 
   // Cluster-robust extension: reads study.cluster (set by ui.js)
   if (studies.some(s => s.cluster?.trim())) {
@@ -79,7 +80,7 @@ export function eggerTest(studies){
 //   tᵢ = (yᵢ − μ̂_FE) / √(vᵢ − 1/Σwⱼ)
 // Dividing by each study's own SE changes the ranking, so raw yᵢ cannot be used.
 //
-// Returns: { tau, S, z, p }
+// Returns: { tau, S, z, p }; all NaN with fewer than 3 studies. If all variances or all effects are equal, there is no order: τ = 0, p = 1.
 //   tau — Kendall's τ_b (normalised S)
 //   S   — raw concordance statistic
 //   z   — S / √Var(S)
@@ -91,7 +92,7 @@ export function beggTest(studies) {
 
   const vi = valid.map(s => s.vi);
   const W  = vi.reduce((s, v) => s + 1 / v, 0);
-  const mu = valid.reduce((s, d) => s + d.yi / d.vi, 0) / W;
+  const mu = valid.every(d => d.yi === valid[0].yi) ? valid[0].yi : valid.reduce((s, d) => s + d.yi / d.vi, 0) / W;   // equal effects: no rounding error
   const t  = valid.map(d => (d.yi - mu) / Math.sqrt(d.vi - 1 / W));
 
   // Kendall S = Σ_{i<j} sign(tᵢ − tⱼ) · sign(vᵢ − vⱼ)
@@ -114,7 +115,7 @@ export function beggTest(studies) {
              + x.c * y.c / (9 * k * (k - 1) * (k - 2));
 
   const z = varS > 0 ? S / Math.sqrt(varS) : 0;
-  const p = x.b === 0 && y.b === 0 && k < 50 ? kendallExactP(S, k) : 2 * (1 - normalCDF(Math.abs(z)));
+  const p = x.b === 0 && y.b === 0 && k < 50 ? kendallExactP(S, k) : Math.min(1, 2 * (1 - normalCDF(Math.abs(z))));      // normalCDF(0) is not exactly 0.5
 
   const pairs = k * (k - 1);
   const denom = Math.sqrt((pairs - x.b) * (pairs - y.b)) / 2;
@@ -140,7 +141,7 @@ function kendallExactP(S, k) {
 // Used by fatPetTest, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test.
 
 // NaN result object for when a pub-bias regression cannot be computed.
-// singularMatrix=true when caused by a rank-deficient design matrix (not just k<3).
+// singularMatrix=true when caused by a rank-deficient design matrix (not just k<3). In a result with numbers, noResiduals=true: see _coefTests().
 function _pubBiasNaN(df, singularMatrix = false) {
   const r = {
     intercept: NaN, interceptSE: NaN, interceptT: NaN, interceptP: NaN,
@@ -151,6 +152,14 @@ function _pubBiasNaN(df, singularMatrix = false) {
   return r;
 }
 
+// Why a study is not in a test: "counts" (it has none), "empty" (no people in a group), "none" (no events) or "all" (only events). petersTest()
+// also has "sizes" (no sample size) and "tiny" (one below 2). null if none of these
+const tableProblem = ({ a, b, c, d }) => ![a, b, c, d].every(x => Number.isFinite(x) && x >= 0) ? "counts"
+  : a + b === 0 || c + d === 0 ? "empty" : a + c === 0 ? "none" : b + d === 0 ? "all" : null;
+// Fewer than 3 studies can be used. leftOut: the causes, for the reason in noBiasTest() (sections.js)
+const _tooFew = (studies, used, problem) => ({ ..._pubBiasNaN(used.length - 2), kUsed: used.length, kGiven: studies.length,
+  leftOut: [...new Set(studies.filter(s => !used.includes(s)).map(problem))] });
+
 // Compute RSS, s², SE/t/p for intercept and slope from WLS output.
 // ys, xs, ws must be parallel arrays of length k; df = k − 2.
 function _wlsFinish(beta, vcov, ys, xs, ws, df) {
@@ -159,20 +168,21 @@ function _wlsFinish(beta, vcov, ys, xs, ws, df) {
     const e = ys[i] - beta[0] - beta[1] * xs[i];
     rss += ws[i] * e * e;
   }
-  return _coefTests(beta, vcov, df > 0 ? rss / df : NaN, df);
+  return _coefTests(beta, vcov, df > 0 ? withoutNoise(rss) / df : NaN, df);
 }
 
-// t tests of intercept and slope; the covariance matrix is s2·vcov.
+// t tests of intercept and slope; the covariance matrix is s2·vcov. If all studies are on the line (s2 = 0) there is no test: noResiduals.
 function _coefTests(beta, vcov, s2, df) {
   const [interceptSE, slopeSE] = diagSE(vcov, s2);
-  const interceptT  = beta[0] / interceptSE;
-  const slopeT      = beta[1] / slopeSE;
+  const noResiduals = s2 === 0;
+  const interceptT  = noResiduals ? NaN : beta[0] / interceptSE;
+  const slopeT      = noResiduals ? NaN : beta[1] / slopeSE;
   const interceptP  = 2 * tCDF(-Math.abs(interceptT), df);
   const slopeP      = 2 * tCDF(-Math.abs(slopeT),     df);
   return {
     intercept: beta[0], interceptSE, interceptT, interceptP,
     slope:     beta[1], slopeSE,     slopeT,     slopeP,
-    df
+    df, ...(noResiduals ? { noResiduals } : {})
   };
 }
 
@@ -244,14 +254,14 @@ export function petPeeseTest(studies) {
   const fat = fatPetTest(studies);
   const valid = validStudies(studies);
   const k = valid.length;
-  let peese = _pubBiasNaN(k - 2);
+  let peese = _pubBiasNaN(k - 2, fat.singularMatrix);
   if (k >= 3 && !isNaN(fat.intercept)) {
     const ys = valid.map(s => s.yi);
     const xs = valid.map(s => s.vi);           // predictor is vᵢ, not SEᵢ
     const ws = valid.map(s => 1 / s.vi);
     const X  = xs.map(x => [1, x]);
     const { beta, vcov, rankDeficient } = wls(X, ys, ws);
-    if (!rankDeficient) peese = _wlsFinish(beta, vcov, ys, xs, ws, k - 2);
+    peese = rankDeficient ? _pubBiasNaN(k - 2, true) : _wlsFinish(beta, vcov, ys, xs, ws, k - 2);
   }
   const dir   = Math.sign(valid.reduce((a, s) => a + s.yi / s.vi, 0));
   const petP1 = dir * fat.interceptT > 0 ? fat.interceptP / 2 : 1 - fat.interceptP / 2;
@@ -281,7 +291,7 @@ export function harbordTest(studies) {
   });
 
   const k = valid.length;
-  if (k < 3) return _pubBiasNaN(k - 2);
+  if (k < 3) return _tooFew(studies, valid, tableProblem);
 
   const ys = [], xs = [];
   for (const s of valid) {
@@ -334,7 +344,7 @@ export function petersTest(studies) {
   });
 
   const k = valid.length;
-  if (k < 3) return _pubBiasNaN(k - 2);
+  if (k < 3) return _tooFew(studies, valid, s => !isFinite(getN(s)) ? "sizes" : hasTable(s) ? tableProblem(s) : getN(s) < 2 ? "tiny" : null);
 
   const ys = valid.map(s => s.yi);
   const xs = valid.map(s => 1 / getN(s));
@@ -342,7 +352,7 @@ export function petersTest(studies) {
 
   const X = xs.map(x => [1, x]);
   const { beta, vcov, rankDeficient } = wls(X, ys, ws);
-  if (rankDeficient) return _pubBiasNaN(k - 2, true);
+  if (rankDeficient) return { ..._pubBiasNaN(k - 2, true), same: "total sample size" };
 
   return _wlsFinish(beta, vcov, ys, xs, ws, k - 2);
 }
@@ -364,7 +374,7 @@ export function deeksTest(studies) {
   const valid = studies.filter(s => [s.a, s.b, s.c, s.d].every(x => isFinite(x) && x >= 0) && ess(s) > 0);
 
   const k = valid.length;
-  if (k < 3) return _pubBiasNaN(k - 2);
+  if (k < 3) return _tooFew(studies, valid, tableProblem);
 
   const add = valid.some(s => [s.a, s.b, s.c, s.d].includes(0)) ? 0.5 : 0;
   const ys = valid.map(({ a, b, c, d }) => Math.log((a + add) * (d + add) / ((b + add) * (c + add))));
@@ -373,7 +383,7 @@ export function deeksTest(studies) {
 
   const X = xs.map(x => [1, x]);
   const { beta, vcov, rankDeficient } = wls(X, ys, ws);
-  if (rankDeficient) return _pubBiasNaN(k - 2, true);
+  if (rankDeficient) return { ..._pubBiasNaN(k - 2, true), same: "effective sample size" };
 
   return _wlsFinish(beta, vcov, ys, xs, ws, k - 2);
 }
@@ -394,19 +404,18 @@ export function deeksTest(studies) {
 // OLS regression (weights = 1) of z_i on 1/se_i (precision);
 // test H₀: intercept = 0.
 // Studies with n1 = 0 or n2 = 0 are skipped (se undefined).
+const _arcsineStudies = studies => studies.filter(({ a, b, c, d }) => [a, b, c, d].every(x => isFinite(x) && x >= 0) && a + b > 0 && c + d > 0);
 function _arcsineEffects(studies) {
-  return studies
-    .filter(({ a, b, c, d }) => [a, b, c, d].every(x => isFinite(x) && x >= 0) && a + b > 0 && c + d > 0)
-    .map(({ a, b, c, d }) => ({
+  return studies.map(({ a, b, c, d }) => ({
       y:  Math.asin(Math.sqrt(a / (a + b))) - Math.asin(Math.sqrt(c / (c + d))),
       se: Math.sqrt(1 / (4 * (a + b)) + 1 / (4 * (c + d))),
     }));
 }
 
 export function rueckerTest(studies) {
-  const eff = _arcsineEffects(studies);
+  const used = _arcsineStudies(studies), eff = _arcsineEffects(used);
   const k = eff.length;
-  if (k < 3) return _pubBiasNaN(k - 2);
+  if (k < 3) return _tooFew(studies, used, tableProblem);
 
   const ys = eff.map(({ y, se }) => y / se);
   const xs = eff.map(({ se }) => 1 / se);
@@ -428,18 +437,18 @@ export function rueckerTest(studies) {
 // paper does not say this, but the authors' R package meta does it (versions 0.9-15 and 9.0-0), and only
 // this version is conservative without heterogeneity, as the paper reports. See docs/benchmark-data.md.
 export function rueckerTau2Test(studies) {
-  const eff = _arcsineEffects(studies);
+  const used = _arcsineStudies(studies), eff = _arcsineEffects(used);
   const k = eff.length;
-  const none = singular => ({ ..._pubBiasNaN(k - 2, singular), tau2: NaN });
-  if (k < 3) return none(false);
+  if (k < 3) return { ..._tooFew(studies, used, tableProblem), tau2: NaN };
+  const none = () => ({ ..._pubBiasNaN(k - 2, true), tau2: NaN });
 
   const ys = eff.map(e => e.y);
   const vs = eff.map(e => e.se ** 2);
   const X  = eff.map(e => [1, e.se]);
-  if (wls(X, ys, vs.map(v => 1 / v)).rankDeficient) return none(true);
+  if (wls(X, ys, vs.map(v => 1 / v)).rankDeficient) return none();
   const { tau2 } = tau2_metaReg(ys, vs, X, "DL");
   const { beta, vcov, rankDeficient } = wls(X, ys, vs.map(v => 1 / (v + tau2)));
-  if (rankDeficient) return none(true);
+  if (rankDeficient) return none();
   return { ..._coefTests(beta, vcov, 1, k - 2), tau2 };
 }
 
@@ -449,14 +458,8 @@ export function rueckerTau2Test(studies) {
 //
 //   Nfs = (Σzᵢ / z_α)² − k   where zᵢ = yᵢ/seᵢ (signed)
 //
-// direction controls sign convention for zᵢ:
-//   "positive" (default) — zᵢ = yᵢ/seᵢ; positive effects support the hypothesis
-//   "negative"           — zᵢ = −yᵢ/seᵢ; negative effects support the hypothesis
-//   "auto"               — sign from FE pooled estimate; sumZ is always ≥ 0
-//
-// Mixed-direction studies contribute with opposite sign (cancel instead of
-// inflate), matching metafor::fsn(). Previous absolute-value formula inflated
-// Nfs when some studies ran counter to the dominant direction.
+// Studies in opposite directions cancel out, as in metafor::fsn(). The direction that is expected does not matter: the sum is squared here, and Orwin's
+// fail-safe N uses the size of the effect.
 //
 // Also computes Orwin's (1983) fail-safe N: studies needed to bring the
 // pooled RE below a trivial threshold |effect_trivial|.
@@ -464,28 +467,22 @@ export function rueckerTau2Test(studies) {
 //   N_orwin = k · (|RE| − |trivial|) / |trivial|   (clamped to 0)
 //
 // Returns: { rosenthal, orwin, sumZ, z_crit, k }
-export function failSafeN(studies, alpha = 0.05, trivial = 0.1, direction = "positive") {
+export function failSafeN(studies, alpha = 0.05, trivial = 0.1) {
   const valid = validStudies(studies);
   const k = valid.length;
   if (k < 1) return { rosenthal: NaN, orwin: NaN, sumZ: NaN, z_crit: NaN, k: 0 };
 
-  // FE pooled estimate — needed for Orwin and "auto" direction
+  // FE pooled estimate — needed for Orwin
   const w0 = valid.map(s => 1 / s.vi);
   const W  = sum(w0);
   const FE = valid.reduce((acc, d, i) => acc + w0[i] * d.yi, 0) / W;
 
-  // Sign multiplier: "auto" aligns with FE direction so sumZ ≥ 0
-  const signMul = direction === "negative" ? -1
-                : direction === "auto"     ? (FE >= 0 ? 1 : -1)
-                : 1;  // "positive"
-
   // Signed z for each study (Rosenthal 1979; matches metafor::fsn)
-  const sumZ = valid.reduce((acc, d) => acc + signMul * d.yi / Math.sqrt(d.vi), 0);
+  const sumZ = valid.reduce((acc, d) => acc + d.yi / Math.sqrt(d.vi), 0);
 
   // Critical z for the chosen alpha (one-tailed; for α=0.05, z_crit ≈ 1.6449)
   const z_crit = bisect(mid => (1 - alpha) - normalCDF(mid), 0, 10);
 
-  // Squaring means sign of sumZ does not affect rosenthal — both directions give same N
   // Math.ceil matches metafor::fsn() rounding convention (need whole studies).
   // 1e-9: rounding error must not add a study when the value is a whole number.
   const roundUp   = n => Math.max(0, Math.ceil(n - 1e-9 * Math.max(1, Math.abs(n))));
@@ -583,21 +580,22 @@ export function henmiCopas(studies, alpha = 0.05) {
   const dnorm   = x => Math.exp(-0.5 * x * x) / SQRT2PI;
 
   // Numerical integration ∫ₓ^∞ pgamma(finv(r/x), shape(SDR·r), scale(SDR·r))·φ(r) dr
-  // via composite Simpson's rule (N=400 panels). dnorm decays to ~0 by r≈7,
-  // so truncating at max(lo+0.01, 7) is safe for any practical x < 7.
+  // via composite Simpson's rule (N=400 panels) over log r, because the first factor depends on r/x: with
+  // even steps in r a small x, from very unequal variances, would get no points where it rises from 0 to 1.
+  // dnorm decays to ~0 by r≈7, so truncating at max(1.01·x, 7) is safe for any practical x < 7.
   const integrate = x => {
-    const lo = x;
-    const hi = Math.max(lo + 0.01, 7.0);
+    const lo = Math.log(x);
+    const hi = Math.log(Math.max(1.01 * x, 7));
     const N  = 400; // must be even
     const h  = (hi - lo) / N;
     let sum  = 0;
     for (let i = 0; i <= N; i++) {
-      const r      = lo + i * h;
+      const r      = Math.exp(lo + i * h);
       const rv     = SDR * r;
       const fv     = finv(r / x);
       const pg     = pgamma(fv, shapeF(rv), scaleF(rv));
       const coeff  = (i === 0 || i === N) ? 1 : (i % 2 === 0 ? 2 : 4);
-      sum += coeff * pg * dnorm(r);
+      sum += coeff * pg * dnorm(r) * r;
     }
     return (sum * h) / 3;
   };
@@ -607,17 +605,18 @@ export function henmiCopas(studies, alpha = 0.05) {
   const halfAlpha = alpha / 2;
   const eqn = x => integrate(x) - halfAlpha;
 
-  let lo = 1e-4, hi = 10;
-  const vLo = eqn(lo), vHi = eqn(hi);
+  let lo = 1e-4, hi = 10, vLo = eqn(lo);
+  while (vLo < 0 && lo > 1e-30) vLo = eqn(lo /= 10);      // very unequal variances
+  const vHi = eqn(hi);
   if (!isFinite(vLo) || !isFinite(vHi) || vLo < 0 || vHi > 0) {
-    return { error: "HC: failed to bracket root" };
+    return { error: "cannot be calculated for these data" };
   }
 
   let t0 = (lo + hi) / 2;
   for (let iter = 0; iter < BISECTION_ITERS; iter++) {
     t0 = (lo + hi) / 2;
     const fmid = eqn(t0);
-    if (Math.abs(fmid) < 1e-12 || (hi - lo) < 1e-14) break;
+    if (Math.abs(fmid) < 1e-12 || (hi - lo) < 1e-14 * hi) break;
     if (fmid > 0) lo = t0; else hi = t0;
   }
 
@@ -733,7 +732,7 @@ export function waapWls(studies, alpha = 0.05) {
 
   const estimate = wls0(used);
   const df = used.length - 1;
-  const Q  = used.reduce((s, d) => s + (d.yi - estimate) ** 2 / d.vi, 0);
+  const Q  = withoutNoise(used.reduce((s, d) => s + (d.yi - estimate) ** 2 / d.vi, 0));
   const se = df > 0 ? Math.sqrt(Q / df / used.reduce((s, d) => s + 1 / d.vi, 0)) : NaN;
   const t  = estimate / se;
   const p  = df > 0 ? 2 * tCDF(-Math.abs(t), df) : NaN;

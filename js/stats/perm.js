@@ -8,6 +8,7 @@
 // Exports
 // -------
 //   permTestSync(params) → PermResult | { error: string }
+//   permPval(dist, observed), permModPval(result, m, observed) → p-values, for the screen and both reports
 //
 //   params: {
 //     yi:       number[]   — effect sizes (k)
@@ -31,13 +32,13 @@
 //     nMods:      number
 //   }
 //
-// p-value formula: mean(QM_dist >= QM_obs)  [observed at dist[0] always counts]
+// p-value: the share of QM_dist that is at least QM_obs, see permPval()
 //
 // Dependencies: matInverse, wls from analysis.js
 // =============================================================================
 
-import { matInverse, wls, wlsCholesky } from "../core/linalg.js";
-import { chiSquareQuantile } from "../core/utils.js";
+import { matInverse, wlsCholesky } from "../core/linalg.js";
+import { chiSquareQuantile, fromTypical, withoutNoise } from "../core/utils.js";
 import { tau2Core_DL, tau2Core_HS, tau2Core_HE, tau2Core_REML, tau2Core_ML, tau2Core_PM, tau2Core_SJ, tau2Core_GENQ } from "./tau2.js";
 
 // ---------------------------------------------------------------------------
@@ -95,18 +96,25 @@ function modQM(rows, beta, V) {
   return Vinv === null ? NaN : quadForm(Vinv, rows.map(row => times(row, beta)));
 }
 
+// 1 − leverage. exact: free of wlsCholesky(), more exact for studies with nearly all the weight; their residuals are put in e
+function free(h, e, exact = []) {
+  const f = h.map(hi => 1 - hi);
+  for (const [i, x, residual] of exact) { f[i] = x; e[i] = residual; }
+  return f;
+}
+
 // ---------------------------------------------------------------------------
 // Build FE fitFn0 for tau2Core_DL / tau2Core_HS: FE-weighted WLS residuals.
 // ---------------------------------------------------------------------------
 function buildFeFit0(X, yi, vi) {
   return function () {
     const w0 = vi.map(v => 1 / v);
-    const { beta, vcov: V, rankDeficient: rd } = wlsCholesky(X, yi, w0);
+    const { beta, vcov: V, rankDeficient: rd, free: exact } = wlsCholesky(X, yi, w0);
     if (rd) return null;
     const e = yi.map((y, i) => y - X[i].reduce((a, xi, j) => a + xi * beta[j], 0));
     const h = vi.map((v, i) => (1 / v) * quadForm(V, X[i]));
     const W = w0.reduce((s, wi) => s + wi, 0);
-    return { e, h, W };
+    return { e, h, free: free(h, e, exact), W };
   };
 }
 
@@ -116,12 +124,12 @@ function buildFeFit0(X, yi, vi) {
 function buildReFitFn(X, yi, vi) {
   return function (tau2) {
     const w = vi.map(v => 1 / (v + tau2));
-    const { beta, vcov: V, rankDeficient: rd } = wlsCholesky(X, yi, w);
+    const { beta, vcov: V, rankDeficient: rd, free: exact, logDetV } = wlsCholesky(X, yi, w);
     if (rd) return null;
     const e = yi.map((y, i) => y - X[i].reduce((a, xi, j) => a + xi * beta[j], 0));
     const h = w.map((wi, i) => wi * quadForm(V, X[i]));
     const W = w.reduce((s, wi) => s + wi, 0);
-    return { e, h, W, vcov: V };
+    return { e, h, free: free(h, e, exact), W, vcov: V, logDetV };
   };
 }
 
@@ -155,12 +163,14 @@ function estimateTau2(X, yi, vi, method) {
   return tau2Core_DL(vi, feFit0, df);  // DL, and GENQ with weights 1/v
 }
 
+const NO_QM = 'The regression has no test of its moderators, so there is nothing to compare the permutations with';
+
 // ---------------------------------------------------------------------------
 // permTestSync — synchronous permutation test (Worker fallback).
 // ---------------------------------------------------------------------------
 export function permTestSync(params) {
   const {
-    yi, vi, Xf: X,
+    vi, Xf: X,
     QM_obs,
     nPerm  = 999,
     seed   = 12345, // fixed seed — reproducible results; not exposed in UI
@@ -172,6 +182,7 @@ export function permTestSync(params) {
   // regression.js gives others, with an X of uncorrelated columns
   const modRows = params.modRows ?? modTests.map(({ colIdxs }) => (colIdxs ?? []).map(j => X[0].map((_, c) => +(c === j))));
 
+  const yi = fromTypical(params.yi);      // only slopes are tested
   const k = yi.length;
   const p = X[0].length;
   const pm1 = p - 1;
@@ -179,7 +190,7 @@ export function permTestSync(params) {
   if (k < 2 || p < 2)
     return { error: `Permutation test requires k ≥ 2 and p ≥ 2 (got k=${k}, p=${p})` };
   if (!isFinite(QM_obs))
-    return { error: 'Observed QM is not finite' };
+    return { error: NO_QM };
   if (method === 'GLMM')          // not an estimator of τ²: estimateTau2 would fall back to DL
     return { error: 'The permutation test is not available with a GLMM' };
 
@@ -188,7 +199,7 @@ export function permTestSync(params) {
   const QM_dist    = new Float64Array(nPerm);
   const modQM_dist = nMods > 0 ? new Float64Array(nPerm * nMods) : new Float64Array(0);
 
-  // Divisor that turns the χ² of `df` coefficients into the statistic of the chosen test
+  // Divisor that turns the χ² of `df` coefficients into the statistic of the chosen test. 0 with KH if the model fits a permutation exactly: F = ∞
   const divisor = (X_, w, beta, df) => {
     if (test === 'z') return 1;
     if (test !== 'KH') return df;
@@ -198,7 +209,7 @@ export function permTestSync(params) {
       for (let j = 0; j < p; j++) e -= X_[i][j] * beta[j];
       rss += w[i] * e * e;
     }
-    return df * rss / (k - p);
+    return df * withoutNoise(rss) / (k - p);
   };
 
   // Position 0: observed
@@ -260,15 +271,27 @@ export function permTestSync(params) {
 }
 
 // ---------------------------------------------------------------------------
-// permPval — compute permutation p-value.
-// dist[0] is the observed QM (always counts as an exceedance).
-// Formula: mean(dist >= observed) = #{dist >= observed} / dist.length
+// permPval — the p-value of a permutation test, as in metafor's permutest(): #{dist ≥ observed − PERM_TOL} / number of values.
+// dist[0] is the observed order, so p is at least 1/N and nothing is added. A statistic that is equal apart from rounding error counts as equal: with two
+// equal groups, for example, every division of the studies occurs twice. Left out is an order without a statistic: NaN, or ∞ (an
+// exact fit with Knapp-Hartung, for which metafor gives none).
 // ---------------------------------------------------------------------------
+const PERM_TOL = Math.sqrt(Number.EPSILON);          // 1.5e-8, metafor's comptol. Absolute, as there
+
 export function permPval(dist, observed) {
   if (!isFinite(observed)) return NaN;
-  let exceeds = 0;
-  for (let i = 0; i < dist.length; i++) {
-    if (isFinite(dist[i]) && dist[i] >= observed) exceeds++;
+  let n = 0, atLeast = 0;
+  for (const x of dist) {
+    if (!Number.isFinite(x)) continue;
+    n++;
+    if (x >= observed - PERM_TOL) atLeast++;
   }
-  return exceeds / dist.length;
+  return atLeast / n;
+}
+
+// The same for moderator m. The observed statistic takes its place in the distribution, as QM_obs does in QM_dist
+export function permModPval({ modQM_dist, nPerm, nMods }, m, observed) {
+  const dist = Float64Array.from({ length: nPerm }, (_, i) => modQM_dist[i * nMods + m]);
+  dist[0] = observed;
+  return permPval(dist, observed);
 }

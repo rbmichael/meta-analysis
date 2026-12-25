@@ -4,28 +4,28 @@ Input:         regression_data.csv
 Method:        REML
 CI Method:     normal (Normal (z-distribution))
 Studies (k):   13
-Generated:     2026-05-16 20:46:29
+Generated:     2026-12-26 01:10:25
 
 Dataset: BCG vaccine data (Colditz et al. 1994).
 yi = log risk ratio; vi = sampling variance.
 Moderators: ablat (absolute latitude), year, region (AS/EU/NA).
 
 === SECTION 1: META-REGRESSION — year + ablat ===
-(Cross-validates MR-A benchmark in js/benchmarks.js)
+(Cross-validates MR-A benchmark in js/tests/benchmarks.js)
 rma(yi, vi, mods = ~ year + ablat, method = "REML", test = "z", data = dat)
 
 --- COEFFICIENTS ---
   term               beta         SE   CI Lower   CI Upper        z/t          p
   ------------  ---------  ---------  ---------  ---------  ---------  ---------
-  intercept       -3.5455    29.0959   -60.5724    53.4814    -0.1219     0.9030
+  intercept       -3.5454    29.0956   -60.5717    53.4810    -0.1219     0.9030
   year             0.0019     0.0147    -0.0269     0.0307     0.1299     0.8966
   ablat           -0.0280     0.0102    -0.0481    -0.0080    -2.7371     0.0062
 
 --- MODEL TESTS ---
-QM (omnibus):  12.2043  df = 2  p = 0.0022
+QM (omnibus):  12.2045  df = 2  p = 0.0022
   Wald per term:
   year:   QM = 0.0169  df = 1  p = 0.8966
-  ablat:  QM = 7.4915  df = 1  p = 0.0062
+  ablat:  QM = 7.4917  df = 1  p = 0.0062
 
 --- LRT PER TERM (always ML, independent of --method) ---
   year:   LRT = 0.0791  df = 1  p = 0.7785
@@ -35,7 +35,7 @@ QM (omnibus):  12.2043  df = 2  p = 0.0022
 QE:  28.3251  df = 10  p = 0.0016
 
 --- VARIANCE COMPONENTS ---
-tau2:  0.110787
+tau2:  0.110785
 I2:    71.98%  (tau2/(tau2+v_typical), metafor convention)
 R2:    64.63%
 
@@ -45,7 +45,7 @@ AIC:  24.213748
 BIC:  25.424088
 
 === SECTION 2: META-REGRESSION — ablat + region ===
-(Cross-validates MR-B [normal CI] and MR-C [KH CI] in js/benchmarks.js)
+(Cross-validates MR-B [normal CI] and MR-C [KH CI] in js/tests/benchmarks.js)
 Reference level for region: "AS" (alphabetically first, matching app buildDesignMatrix).
 rma(yi, vi, mods = ~ ablat + region_f, method = "REML", test = "z", data = dat)
 
@@ -58,20 +58,20 @@ rma(yi, vi, mods = ~ ablat + region_f, method = "REML", test = "z", data = dat)
   region:NA        0.4339     0.3733    -0.2977     1.1654     1.1623     0.2451
 
 --- MODEL TESTS ---
-QM (omnibus):  13.2388  df = 3  p = 0.0041
+QM (omnibus):  13.2389  df = 3  p = 0.0041
   Wald per term:
   ablat:   QM = 5.3003  df = 1  p = 0.0213
   region:  QM = 2.1225  df = 2  p = 0.3460  (joint test: EU + NA vs. AS)
 
 --- LRT PER TERM (always ML) ---
-  ablat:   LRT = 7.9061  df = 1  p = 0.0049
-  region:  LRT = 3.2660  df = 2  p = 0.1953
+  ablat:   LRT = 7.9069  df = 1  p = 0.0049
+  region:  LRT = 3.2668  df = 2  p = 0.1953
 
 --- RESIDUAL HETEROGENEITY ---
 QE:  23.8904  df = 9  p = 0.0045
 
 --- VARIANCE COMPONENTS ---
-tau2:  0.123949
+tau2:  0.123948
 I2:    65.50%  (tau2/(tau2+v_typical))
 R2:    60.43%
 
@@ -92,12 +92,12 @@ Q_between:                  109.5993  df = 2  p = < 0.0001
 --- PER-GROUP ESTIMATES ---
   Grp     k   Estimate         SE   CI Lower   CI Upper       tau2         I2
   ----  ---  ---------  ---------  ---------  ---------  ---------  ---------
-  AS      4    -0.6542     0.4040    -1.4460     0.1375   0.514443      82.0%
+  AS      4    -0.6542     0.4040    -1.4460     0.1375   0.514443      89.3%
   EU      2    -1.4550     0.1347    -1.7190    -1.1910   0.000000       0.0%
-  NA      7    -0.5606     0.1873    -0.9278    -0.1935   0.160182      76.8%
+  NA      7    -0.5606     0.1873    -0.9278    -0.1935   0.160182      82.3%
 
 === SECTION 4: LOCATION-SCALE — intercept location + ablat scale ===
-(Cross-validates LS-B benchmark in js/benchmarks.js)
+(Cross-validates LS-B benchmark in js/tests/benchmarks.js)
 Always uses method = "ML" — same as app's lsModel.
 rma(yi, vi, scale = ~ ablat, method = "ML", data = dat)
 
@@ -136,12 +136,10 @@ QM_scale:  0.0025  df = 1  p = 0.9603
 LRT:  0.0025  df = 1  p = 0.9602
 
 --- LOG-LIKELIHOOD ---
-LL (R convention):   -12.6638290
-  JS LL = R_LL + k/2*log(2*pi) = R_LL + 11.9462
-  JS LL ≈ -0.7176281
+LL:   -12.6638290
 
 === SECTION 5: LOCATION-SCALE — ablat location + ablat scale ===
-(Cross-validates LS-C benchmark in js/benchmarks.js)
+(Cross-validates LS-C benchmark in js/tests/benchmarks.js)
 rma(yi, vi, mods = ~ ablat, scale = ~ ablat, method = "ML", data = dat)
 
 --- LOCATION COEFFICIENTS (beta) ---
@@ -192,22 +190,21 @@ LRT:  0.2928  df = 1  p = 0.5885
 LRT:  10.2491  df = 1  p = 0.0014
 
 --- LOG-LIKELIHOOD ---
-LL (R convention):   -7.5392903
-  JS LL = R_LL + k/2*log(2*pi) ≈ 4.4069107
+LL:   -7.5392903
 
 === SECTION 6: PERMUTATION TEST — ablat moderator ===
 (--perm iter = 1000, --seed = 42)
 rma(yi, vi, mods = ~ ablat, method = "REML", data = dat)
 
 --- OBSERVED ---
-QM (observed):  16.3571  df = 1
+QM (observed):  16.3582  df = 1
 Wald p (ablat): < 0.0001
 
 --- PERMUTED (R Mersenne-Twister, seed = 42) ---
 QM permuted p:  0.0040  (from 1000 iterations)
 
-  Note: JS uses mulberry32 PRNG seeded with --seed; permuted p-values will
-  differ numerically but should be directionally consistent for iter >= 1000.
+  Note: the app draws other random orders (999, with a fixed seed of its own), so that its
+  permuted p-value differs.
   Compare observed QM for exact validation; permuted p is PRNG-dependent.
 
 === KNOWN DIVERGENCES ===
@@ -231,17 +228,12 @@ All differences below are expected. None indicate computation errors.
    app modTests[*].lrt always refits with ML even if model method = REML.
    This script does the same: computes 2*(ll_full - ll_reduced) with ML models.
 
-5. LOCATION-SCALE LOG-LIKELIHOOD CONSTANT (Sections 4-5)
-   JS lsModel omits the -k/2*log(2*pi) normalisation constant from LL.
-   JS_LL = R_logLik + k/2*log(2*pi) = R_logLik + 11.9462
-   R logLik() includes the constant. To compare with app: subtract 11.9462
-
-6. PERMUTATION PRNG DIVERGENCE (Section 6)
-   JS perm.js uses mulberry32 seeded with --seed; R uses Mersenne-Twister via set.seed().
-   Permuted p-values will differ numerically but be directionally consistent for iter >= 1000.
+5. PERMUTATION PRNG DIVERGENCE (Section 6)
+   The app draws its random orders with mulberry32 and a fixed seed (not --seed), R with
+   Mersenne-Twister. Both count as permutest() does; the p-values differ by the random error.
    Observed QM must match exactly (Wald-based, not random).
 
-7. DISPLAY PRECISION
+6. DISPLAY PRECISION
    This script prints 4 decimal places; app displays 3.
    Differences of 0.001 may be rounding only.
 

@@ -1,7 +1,7 @@
 // =============================================================================
 // selection.js — Selection models and p-value-based publication-bias methods
 // =============================================================================
-// Extracted from analysis.js.  analysis.js re-exports everything via:
+// analysis.js re-exports everything via:
 //   export * from "./selection.js";
 //
 // Exports
@@ -15,7 +15,6 @@
 //   SEL_CUTS_ONE_SIDED
 //   SEL_CUTS_TWO_SIDED
 //   SELECTION_PRESETS
-//   selectionDirection(studies, direction)
 //   veveaHedges(studies, cuts, sides, fixedOmega, direction, ciAlpha)
 //   halfNormalSelModel(studies, opts)
 //   powerSelModel(studies, opts)
@@ -26,7 +25,6 @@
 // ------------
 //   analysis.js  meta(), logLik(), validStudies()
 //   utils.js     normalCDF, normalQuantile, normalSF, normalMills
-//   constants.js BISECTION_ITERS
 //
 // Naming convention
 // -----------------
@@ -40,8 +38,7 @@
 
 import { meta, logLik, validStudies } from "./analysis.js";
 import { numericalHessian, cholFactor, cholInverse } from "../core/linalg.js";
-import { normalCDF, normalQuantile, normalSF, normalMills, chiSquareCDF, bisect, median } from "../core/utils.js";
-import { BISECTION_ITERS } from "../core/constants.js";
+import { normalCDF, normalQuantile, normalSF, normalMills, chiSquareCDF, bisect, median, typicalVariance } from "../core/utils.js";
 import { GL20_X, GL20_W } from "../core/quadrature.js";
 
 // ================ P-CURVE ANALYSIS ================
@@ -561,7 +558,7 @@ export const SELECTION_PRESETS = {
 //   "auto"                   the sign of the unadjusted ML estimate (positive if exactly 0)
 //
 // Returns 1 or −1.
-export function selectionDirection(studies, direction = "auto") {
+function selectionDirection(studies, direction = "auto") {
   if (direction === "positive") return 1;
   if (direction === "negative") return -1;
   return meta(validStudies(studies), "ML").RE < 0 ? -1 : 1;
@@ -571,12 +568,14 @@ export function selectionDirection(studies, direction = "auto") {
 // the effects are mirrored before the fit and the results mirrored back. Adds `direction` to the
 // result: 1, −1, or null for two-sided p-values, where it has no meaning.
 function fitInDirection(studies, sides, direction, fit) {
-  if (sides === 2) return { ...fit(studies), direction: null };
+  const viTypical = typicalVariance(validStudies(studies).map(s => s.vi));     // for the display of τ², see fmtVar()
+  if (sides === 2) return { ...fit(studies), direction: null, viTypical };
   const dir = selectionDirection(studies, direction);
-  if (dir === 1) return { ...fit(studies), direction: 1 };
+  if (dir === 1) return { ...fit(studies), direction: 1, viTypical };
   const r = fit(studies.map(s => ({ ...s, yi: -s.yi })));
   if (r.error) return { ...r, direction: -1 };
   return {
+    viTypical,
     ...r, direction: -1,
     mu: -r.mu, zval_mu: -r.zval_mu, ci_mu: [-r.ci_mu[1], -r.ci_mu[0]],
     RE_unsel: -r.RE_unsel, ciLow_unsel: -r.ciHigh_unsel, ciHigh_unsel: -r.ciLow_unsel,
@@ -601,7 +600,7 @@ function fitInDirection(studies, sides, direction, fit) {
 //   starts      starting values on the log scale
 //   pMin        p-values are kept within [pMin, 1 − pMin], where the function can reach 0 or ∞
 
-const SEL_SHAPE_MAX = 100;
+export const SEL_SHAPE_MAX = 100;
 const DELTA_STARTS  = [0.1, 0.5, 1, 2, 5, 25].map(d => [Math.log(d)]);
 const CONTINUOUS_MODELS = {
   halfnorm: { pMin: 0,    logW: ([d], q, j) => -d * q.p[j] ** 2, starts: DELTA_STARTS },
@@ -655,7 +654,9 @@ function selectionMean(model, sides) {
     const logW = q.p.map((_, j) => model.logW(shapes, q, j));
     const logMax = Math.max(...logW);
     const w = logW.map((l, j) => Math.exp(l - logMax) * (j < n ? wt[j] : 1));
-    const mean = (m, sd) => {
+    const mean = (ratio, sd) => {
+      // Two-sided p-values: the same for −m. With m ≥ 0 the tail areas below are small, so that their difference is not lost in rounding
+      const m = sides === 2 ? Math.abs(ratio) : ratio;
       let sum = 0;
       for (let j = 0; j < n; j++) {
         const u = (z[j] - m) / sd;
@@ -664,7 +665,7 @@ function selectionMean(model, sides) {
       }
       const above = normalSF((hi - m) / sd), below = normalSF((hi + m) / sd);
       return sum / sd + (sides === 2
-        ? w[n] * (above + below) + (lo > 0 ? w[n + 1] * (normalSF((-lo - m) / sd) - normalSF((lo - m) / sd)) : 0)
+        ? w[n] * (above + below) + (lo > 0 ? w[n + 1] * (normalSF((m - lo) / sd) - normalSF((m + lo) / sd)) : 0)
         : w[n] * above + w[n + 1] * below);
     };
     return { logMax, mean };
@@ -736,7 +737,9 @@ function fitContinuousPositive(studies, sides, weightFn, alpha) {
 
   // The optimiser only approaches δ = 0. And δ cannot be estimated if, say, every p is tiny. So take the
   // model without selection if it fits as well.
+  let undetermined = false;                      // δ = 1 fits as well as δ = 0
   if (!isBeta && logLikSel <= logLikUnsel + 1e-4) {
+    undetermined = -nll(mu0, mUnsel.tau2, [1]) > logLikUnsel - 1e-4;
     mu = mu0; tau2 = mUnsel.tau2; shapes = [0]; logLikSel = logLikUnsel; converged = true;
   }
 
@@ -773,7 +776,7 @@ function fitContinuousPositive(studies, sides, weightFn, alpha) {
     pval_mu: 2 * normalSF(Math.abs(zval_mu)),
     ci_mu: waldCI(mu, se_mu, alpha),
     tau2, se_tau2: tau2 * se[1],
-    ...(isBeta ? { a: shapes[0], se_a: se[2], b: shapes[1], se_b: se[3] } : { delta: shapes[0], se_delta: se[2] }),
+    ...(isBeta ? { a: shapes[0], se_a: se[2], b: shapes[1], se_b: se[3] } : { delta: shapes[0], se_delta: se[2], undetermined }),
     logLikSel:   logLikSel   - constant,
     logLikUnsel: logLikUnsel - constant,
     LRT, LRTdf, LRTp: LRT > 0 ? 1 - chiSquareCDF(LRT, LRTdf) : 1,
@@ -795,6 +798,8 @@ function fitContinuousPositive(studies, sides, weightFn, alpha) {
 // Each returns mu, se_mu, zval_mu, pval_mu, ci_mu; tau2, se_tau2; delta, se_delta (beta: a, se_a,
 // b, se_b); logLikSel, logLikUnsel, LRT, LRTdf, LRTp; RE_unsel, tau2_unsel, ciLow_unsel,
 // ciHigh_unsel; converged, iters, k, sides, direction, weightFn. With k < 4: error "insufficient_k".
+// undetermined (not beta): the data say nothing about δ, because every p-value is almost 0.
+// A shape at a limit has no SE. Limits: δ 0 and SEL_SHAPE_MAX, a and b 1e-5 and SEL_SHAPE_MAX.
 export const halfNormalSelModel = (studies, opts) => continuousSelModel(studies, "halfnorm", opts);
 export const negexpSelModel     = (studies, opts) => continuousSelModel(studies, "negexp",   opts);
 export const powerSelModel      = (studies, opts) => continuousSelModel(studies, "power",    opts);
@@ -872,7 +877,8 @@ function _veveaHedgesScaled(studies, cuts, sides, fixedOmega, ciAlpha) {
   return r;
 }
 
-function selectionInputError(cuts, omega) {
+// Why veveaHedges() cannot use these cutpoints and weights; null if it can. omega: null if the weights are estimated
+export function selectionInputError(cuts, omega) {
   if (cuts.length < 2 || cuts[cuts.length - 1] !== 1 || !cuts.every((c, j) => c > (j ? cuts[j - 1] : 0)))
     return "Cutpoints must be increasing numbers between 0 and 1, ending with 1.";
   if (omega === null) return null;
@@ -1075,9 +1081,8 @@ function _veveaHedgesPositive(studies, cuts, sides, fixedOmega, ciAlpha) {
   // df = nFree (free alpha params only; empty intervals excluded from test)
   const lrt_stat = 2 * (logLikSel - logLikUnsel);
   const lrt_df   = nFree;
-  const lrt_p    = lrt_df > 0 && lrt_stat > 0
-    ? 1 - chiSquareCDF(lrt_stat, lrt_df)
-    : (lrt_stat <= 0 ? 1 : NaN);
+  // Without free weights (all studies in the first interval) both models are the same, and the LRT is 0 or a rounding error
+  const lrt_p    = isNaN(lrt_stat) ? NaN : lrt_df > 0 && lrt_stat > 0 ? 1 - chiSquareCDF(lrt_stat, lrt_df) : 1;
 
   const _log2pi_v = Math.log(2 * Math.PI);
   return {

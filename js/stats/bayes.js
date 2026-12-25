@@ -13,20 +13,23 @@
 //
 // Dependencies
 // ------------
-//   tau2.js      logLik(), tau2_REML(), tau2_ML()  [no circular dep]
+//   tau2.js      logLik(), tau2_REML(), tau2_ML(), tau2Step()  [no circular dep]
 //   utils.js     chiSquareQuantile, normalCDF, sum, bisect
-//   constants.js REML_TOL, BISECTION_ITERS, MIN_VAR
+//   constants.js BISECTION_ITERS, MIN_VAR
 
-import { logLik, tau2_REML, tau2_ML } from "./tau2.js";
+import { logLik, tau2_REML, tau2_ML, tau2Step } from "./tau2.js";
 import { chiSquareQuantile, normalCDF, sum, bisect } from "../core/utils.js";
-import { REML_TOL, BISECTION_ITERS, MIN_VAR } from "../core/constants.js";
+import { BISECTION_ITERS, MIN_VAR } from "../core/constants.js";
 
 // ================= PROFILE TAU² =================
 // For a fixed pooled mean μ, find τ² ≥ 0 that maximises L(μ, τ²).
 // Solves the 1-D score equation via bisection:
 //   score(τ²) = ½ Σ [(yᵢ−μ)²/(vᵢ+τ²)² − 1/(vᵢ+τ²)] = 0
-// The score is monotonically decreasing in τ², so bisection is reliable.
-function profileTau2(studies, mu, tol = REML_TOL) {
+// With very unequal variances L can have several maxima, so the score is followed from 0 to where it stays negative: beyond the largest (yᵢ−μ)² − vᵢ.
+// Every term changes slowly in log(vᵢ + τ²), so steps of a factor 1.5 in min(v) + τ² are small enough. Of all maxima the highest is taken.
+function profileTau2(studies, mu, tol) {
+  let least = Infinity, end = 0;
+  for (const d of studies) { least = Math.min(least, Math.max(d.vi, MIN_VAR)); end = Math.max(end, (d.yi - mu) ** 2 - d.vi); }
   function score(t2) {
     let s = 0;
     for (const d of studies) {
@@ -36,21 +39,22 @@ function profileTau2(studies, mu, tol = REML_TOL) {
     return s;
   }
 
-  // If score at boundary ≤ 0, the maximum is at τ² = 0.
-  if (score(0) <= 0) return 0;
-
-  // Find an upper bound where the score is negative.
-  let hi = 1;
-  while (score(hi) > 0) hi *= 2;
-
-  // Bisect.
-  let lo = 0;
-  for (let i = 0; i < BISECTION_ITERS; i++) {
-    const mid = (lo + hi) / 2;
-    if (score(mid) > 0) lo = mid; else hi = mid;
-    if (hi - lo < tol) break;
+  const maxima = [];
+  let from = 0, rising = score(0) > 0;
+  if (!rising) maxima.push(0);
+  while (from < end) {
+    const to = Math.min(end, 1.5 * (least + from) - least), up = to < end && score(to) > 0;
+    if (rising && !up) {
+      let lo = from, hi = to;
+      for (let i = 0; i < BISECTION_ITERS && hi - lo >= Math.min(tol, 1e-6 * (lo + least)); i++) {
+        const mid = (lo + hi) / 2;
+        if (score(mid) > 0) lo = mid; else hi = mid;
+      }
+      maxima.push((lo + hi) / 2);
+    }
+    from = to; rising = up;
   }
-  return (lo + hi) / 2;
+  return maxima.length === 1 ? maxima[0] : maxima.reduce((a, b) => logLik(studies, mu, b) > logLik(studies, mu, a) ? b : a);
 }
 
 // ================= PROFILE LIKELIHOOD CI =================
@@ -63,17 +67,31 @@ function profileTau2(studies, mu, tol = REML_TOL) {
 export function profileLikCI(studies, alpha = 0.05) {
   const k = studies.length;
   if (k <= 1) return [NaN, NaN];
+  const tol = tau2Step(studies.map(d => d.vi));
 
-  const tau2ml = tau2_ML(studies).tau2;
-  const w      = studies.map(d => 1 / (d.vi + tau2ml));
-  const W      = sum(w);
-  const muHat  = studies.reduce((acc, d, i) => acc + w[i] * d.yi, 0) / W;
-  const lMax   = logLik(studies, muHat, tau2ml);
+  // The maximum. tau2_ML() can miss a very narrow maximum, so start from the best of its τ² and a series of others: 0 to the squared range of the
+  // effects, beyond which the likelihood falls, in steps of a factor 1.5 in min(v) + τ². Then go on as long as another τ² fits better
+  const atTau2 = t2 => {
+    const w = studies.map(d => 1 / (d.vi + t2)), W = sum(w), mu = studies.reduce((acc, d, i) => acc + w[i] * d.yi, 0) / W;
+    return { W, mu, ll: logLik(studies, mu, t2) };
+  };
+  const [lowest, highest, least] = studies.reduce(([a, b, v], d) => [Math.min(a, d.yi), Math.max(b, d.yi), Math.min(v, d.vi)], [Infinity, -Infinity, Infinity]);
+  let tau2ml = tau2_ML(studies).tau2, best = atTau2(tau2ml).ll, W, muHat, lMax;
+  for (let v = Math.max(least, MIN_VAR), t2 = 0; t2 < (highest - lowest) ** 2; v *= 1.5, t2 = v - Math.max(least, MIN_VAR)) {
+    const { ll } = atTau2(t2);
+    if (ll > best + 1e-9) { best = ll; tau2ml = t2; }
+  }
+  for (let i = 0; i < 100; i++) {
+    ({ W, mu: muHat, ll: lMax } = atTau2(tau2ml));
+    const better = profileTau2(studies, muHat, tol);
+    if (!(logLik(studies, muHat, better) > lMax + 1e-9)) break;
+    tau2ml = better;
+  }
   const cutoff = chiSquareQuantile(1 - alpha, 1) / 2;  // ½ χ²_{1,1−α}
 
   // plObj(mu) > 0 inside the CI, < 0 outside.
   function plObj(mu) {
-    return logLik(studies, mu, profileTau2(studies, mu)) - (lMax - cutoff);
+    return logLik(studies, mu, profileTau2(studies, mu, tol)) - (lMax - cutoff);
   }
 
   // Half-width of the search bracket: start at the Wald SE and expand if needed.
@@ -130,8 +148,8 @@ export function profileLikTau2(studies, opts = {}) {
   const chi2thresh = chiSquareQuantile(1 - alpha, 1);
   const lCrit   = lMax - chi2thresh / 2;
 
-  // ---- Find upper bracket: double from max(4*tau2hat, 0.5) until well below lCrit ----
-  let hi = Math.max(tau2hat * 4, 0.5);
+  // ---- Find upper bracket, also the end of the plot: double until well below lCrit. The start is in the units of the data ----
+  let hi = Math.max(tau2hat * 4, studies.reduce((a, d) => Math.min(a, d.vi), Infinity));
   while (evalProfile(hi) > lCrit - 4) hi *= 2;
 
   // ---- CI lower bound ----
@@ -171,7 +189,6 @@ export function profileLikTau2(studies, opts = {}) {
     alpha,
     method,
     k,
-    alpha,
   };
 }
 
@@ -238,13 +255,18 @@ export function bayesMeta(studies, opts = {}) {
   // Integrates exp(atTau(τ)[key]) over τ: range from a scan, then Simpson. Node fields:
   // d = density of u, w = weight (both scaled to a total of 1); h = step in u.
   function integrate(key) {
-    const uAt  = i => uTop * i / (BAYES_SCAN - 1);
-    const at   = u => { const a = atTau(c * Math.sinh(u)); a.logd = a[key] + Math.log(Math.cosh(u)); return a; };
-    const scan = Array.from({ length: BAYES_SCAN }, (_, i) => at(uAt(i)).logd);
-    const top  = scan.reduce((a, b) => Math.max(a, b), -Infinity);
-    const inside = scan.map(l => l > top - BAYES_DROP);
-    const uLo = uAt(Math.max(0, inside.indexOf(true) - 1));
-    const uHi = uAt(Math.min(BAYES_SCAN - 1, inside.lastIndexOf(true) + 1));
+    const at = u => { const a = atTau(c * Math.sinh(u)); a.logd = a[key] + Math.log(Math.cosh(u)); return a; };
+    // Again on the range found, as long as it has only a few points of the scan: with effects far beyond the prior the peak is narrower than one step
+    let uLo = 0, uHi = uTop, points = 0;
+    for (let pass = 0; pass < 10 && points < 10; pass++) {
+      const from = uLo, step = (uHi - uLo) / (BAYES_SCAN - 1);
+      const scan = Array.from({ length: BAYES_SCAN }, (_, i) => at(from + step * i).logd);
+      const top  = scan.reduce((a, b) => Math.max(a, b), -Infinity);
+      const inside = scan.map(l => l > top - BAYES_DROP), first = inside.indexOf(true), last = inside.lastIndexOf(true);
+      points = last - first + 1;
+      uLo = from + step * Math.max(0, first - 1);
+      uHi = from + step * Math.min(BAYES_SCAN - 1, last + 1);
+    }
     const h   = (uHi - uLo) / (BAYES_NODES - 1);
     const nodes = Array.from({ length: BAYES_NODES }, (_, i) => {
       const u = uLo + i * h;
@@ -295,6 +317,12 @@ export function bayesMeta(studies, opts = {}) {
   };
   const muCI = [quantileMu(alpha / 2), quantileMu(1 - alpha / 2)];
 
+  // With a prior far too extreme, the numbers overflow, or the posterior of μ is narrower than the steps between the numbers
+  // that the computer has around it: then nothing below would be right
+  const lost = ![muMean, muSD, ...muCI, tauMean, tauSD, ...tauCI].every(isFinite)
+    || Math.sqrt(nodes.reduce((a, n) => Math.min(a, n.V), Infinity)) < 100 * Number.EPSILON * Math.abs(muMean);
+  if (lost) return { error: "invalid_input", message: "The posterior cannot be calculated with these priors: the numbers are too extreme." };
+
   // ---- Bayes factor BF₁₀ (H₁: μ ~ prior vs H₀: μ = 0) ----
   // p(y | H₁) / p(y | H₀), with the same prior for τ. Equal to the Savage-Dickey ratio (prior over
   // posterior density at μ = 0), but also accurate when the posterior density at 0 is tiny.
@@ -303,14 +331,18 @@ export function bayesMeta(studies, opts = {}) {
   const BF01     = Math.exp(-logBF10);
 
   // ---- Density curves for the plots ----
-  // τ: even steps from 0 to where the density is below 1/1000 of its maximum. tauWeights are
-  // probabilities per step and add up to 1.
+  // τ: even steps from 0 to where the density is below 1/1000 of its maximum, or only over the peak if
+  // that is narrow and far from 0. tauWeights are probabilities per step and add up to 1.
   const logDens = nodes.map(n => n.logd - Math.log(Math.hypot(1, n.tau / c)));
   const dMax    = logDens.reduce((a, b) => Math.max(a, b), -Infinity);
   let last = BAYES_NODES - 1;
   while (last > 1 && logDens[last - 1] < dMax - Math.log(1000)) last--;
   const tauMax  = Math.max(nodes[last].tau, 1.05 * tauCI[1]);
-  const tauGrid = Float64Array.from({ length: nGrid }, (_, g) => tauMax * g / (nGrid - 1));
+  let first = 0;
+  while (first < last - 1 && logDens[first + 1] < dMax - Math.log(1000)) first++;
+  const narrow  = tauMax - nodes[first].tau < 0.1 * tauMax;
+  const tauMin  = narrow ? Math.min(nodes[first].tau, tauCI[0]) : 0;
+  const tauGrid = Float64Array.from({ length: nGrid }, (_, g) => tauMin + ((narrow ? nodes[last].tau : tauMax) - tauMin) * g / (nGrid - 1));
   const raw     = tauGrid.map(tau => Math.exp(atTau(tau).logp - dMax));
   const rawSum  = raw.reduce((a, b) => a + b, 0);
   const tauWeights = raw.map(r => r / rawSum);

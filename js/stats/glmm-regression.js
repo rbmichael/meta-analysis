@@ -262,8 +262,8 @@ function highest(fits, X) {
   if (separated.error) return { cause: "numerical", error: "The likelihood could not be maximised: whether a coefficient is infinite cannot be decided." };
   if (separated.infinite.length) return { cause: "separated", ...separated };
 
-  const { ses, grid, bound } = searchRange(fits);
-  const start = wls(Z, fits.map(f => f.home), ses.map(s => 1 / s ** 2)).beta;
+  const { grid, bound } = searchRange(fits);
+  const start = wls(Z, fits.map(f => f.home), fits.map(f => 1 / f.se ** 2)).beta;
   const failed = { cause: "numerical", error: "The likelihood could not be maximised: the numbers are too extreme." };
   if (!start.every(Number.isFinite)) return failed;
   let broken = false;
@@ -271,9 +271,11 @@ function highest(fits, X) {
     if (broken) return near;
     // The best γ for a given τ changes with τ by `turn`. Not too far: a mean that is far off on the wrong side has a likelihood that overflows
     const by = near && Math.min(tau - near.tau, (2 + 2 * tau) / largest(Z, near.turn)), from = near ? near.g.map((x, j) => x + near.turn[j] * by) : start;
-    const r = climb(g => evaluate(fits, Z, g, tau), from, Z, 2 + 2 * tau, exact ? 1e-9 : 1e-4);
+    const best = (start, tol) => { const r = climb(g => evaluate(fits, Z, g, tau), start, Z, 2 + 2 * tau, tol); if (r) r.turn = Array.from(cholSolveVec(r.L, r.cross)); return r; };
+    let r = best(from, exact ? 1e-9 : 1e-4);
+    // The sign of the slope decides on which side of τ the maximum is. With γ off by 1e-4 standard errors, the slope can be off by this much
+    if (r && !exact && Math.abs(r.t) <= 1e-4 * Math.sqrt(dot(r.cross, r.turn))) r = best(r.g, 1e-9);
     if (!r) { broken = true; return near ?? evaluate(fits, Z, from, tau); }
-    r.turn = Array.from(cholSolveVec(r.L, r.cross));
     r.curve = r.tt + dot(r.cross, r.turn);            // second derivative with respect to τ, with the best γ for each τ
     return r;
   }, grid, bound);

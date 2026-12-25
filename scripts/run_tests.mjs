@@ -9,11 +9,11 @@ import { Worker } from "node:worker_threads";
 import { availableParallelism } from "node:os";
 
 // These run as processes of their own, side by side with the tests below, up to 6 at a time, the slowest first: the export tests, the comparison with
-// metafor, whether the offline version can be built, and the page tests, which each need their own page with the real index.html. A thread starts them, because this one is busy with the tests
+// metafor, every analysis on extreme data, whether the offline version can be built, and the page tests, which each need their own page with the real index.html. A thread starts them, because this one is busy with the tests
 // below, and could not start the next one when a process ends.
-const queue = ["run-crosscheck.mjs", "run-ui-settings.mjs 4", "run-ui-sequences.mjs 2", "run-ui-sequences.mjs 1", "run-ui-settings.mjs 1", "run-ui-reports.mjs", "run-export-tests.mjs",
-  "run-ui-tests.mjs", "run-ui-numbers.mjs", "run-ui-settings.mjs 5", "run-ui-settings.mjs 3", "run-ui-settings.mjs 2", "run-ui-datasets.mjs", "run-ui-glmm-regression.mjs",
-  "run-ui-roundtrips.mjs", "run-ui-sweep.mjs 1 3", "run-ui-sweep.mjs 2 3", "run-ui-sweep.mjs 3 3", "run-ui-plots.mjs", "../../../build-offline.mjs --check"];
+const queue = ["run-crosscheck.mjs", "run-ui-settings.mjs 4", "run-ui-sequences.mjs 2", "run-ui-sequences.mjs 1", "run-ui-settings.mjs 1", "run-ui-reports.mjs", "run-ui-both-reports.mjs", "run-ui-invalid.mjs 1", "run-export-tests.mjs",
+  "run-ui-tests.mjs", "run-ui-numbers.mjs", "run-ui-settings.mjs 5", "run-ui-settings.mjs 3", "run-ui-settings.mjs 2", "run-ui-invalid.mjs 2", "run-ui-datasets.mjs", "run-ui-format.mjs", "run-ui-glmm-regression.mjs",
+  "run-ui-roundtrips.mjs", "run-ui-files.mjs", "run-glmm-work.mjs", "run-ui-messages.mjs", "run-texts.mjs", "run-ui-tutorial.mjs", "run-ui-sweep.mjs 1 3", "run-ui-sweep.mjs 2 3", "run-ui-sweep.mjs 3 3", "run-ui-plots.mjs", "run-extremes.mjs analyses", "run-extremes.mjs reports", "run-relations.mjs", "run-ui-busy.mjs", "../../../build-offline.mjs --check"];
 const processes = new Promise((resolve, reject) => {
   const thread = new Worker(new URL("./run_ui_queue.mjs", import.meta.url), { workerData: { queue, atOnce: Math.min(6, Math.max(2, availableParallelism() - 1)) } });
   thread.on("message", resolve); thread.on("error", reject);
@@ -77,7 +77,23 @@ runTests();
 
   // perm.js delegates tol/maxIter to tau2Core_* (tau2.js); worker still owns them explicitly
   chk("perm.js imports tau2Core_REML from tau2.js",  permJs.includes("tau2Core_REML"));
-  chk("perm.worker.js TOL = 1e-10 present",          permWorker.includes("TOL = 1e-10"));
+  const tolerance = read("../js/core/constants.js").match(/REML_TOL = ([\de.-]+);/)?.[1];
+  const stepOf = (src) => src.match(/function tau2Step\(vi\) \{[^}]*\}/)?.[0].replace("REML_TOL", tolerance).replace(/\s+/g, " ");
+  chk("perm.worker.js tau2Step matches tau2.js",     permWorker.includes("TOL = tau2Step(vi)") && stepOf(permWorker) === stepOf(read("../js/stats/tau2.js")));
+  const settledOf = (src) => src.match(/const tau2Settled = .*/)?.[0].trim();
+  chk("perm.worker.js tau2Settled matches tau2.js",  settledOf(permWorker) !== undefined && settledOf(permWorker) === settledOf(read("../js/stats/tau2.js")));
+  // Copies of whole functions
+  const copyOf = (src, start) => { const at = src.replace(/\r/g, "").replace(/^export /gm, ""), i = at.indexOf(start); return i < 0 ? null : at.slice(i, at.indexOf(start.startsWith("function") ? "\n}" : "\n", i)); };
+  for (const [name, start, file] of [["separateHeavy", "function separateHeavy(", "core/linalg.js"], ["UNEVEN", "const UNEVEN =", "core/linalg.js"], ["fromTypical", "function fromTypical(", "core/utils.js"], ["withoutNoise", "const withoutNoise =", "core/utils.js"], ["highestTau2", "function highestTau2(", "stats/tau2.js"]]) {
+    const original = copyOf(read(`../js/${file}`), start);
+    chk(`perm.worker.js ${name} matches ${file}`, original !== null && original.length > 15 && copyOf(permWorker, start) === original);
+  }
+  // The worker's own search for τ², with very unequal variances: rma(mods = ~x, method = "PM", control = list(tau2.max = 1e12, tol = 1e-14)), as in tests.js
+  const workerTau2 = new Function("self", permWorker + "\nreturn estimateTau2;")({});
+  for (const [y, v, want] of [[[10, 110, 50, -80, 120], [1e-8, 1e-8, 1e4, 1e4, 1e4], 3602.522416], [[1000, 1100, 5000, -8000, 12000, 3000], [1e-4, 1e-4, 1e7, 1e7, 1e7, 1e7], 42847214.82], [[10, 110, 50, -80, 220], [1e-8, 1e4, 1e4, 1e4, 1e4], 7659.651339]]) {
+    const got = workerTau2(Float64Array.from(y.flatMap((_, i) => [1, [1, 2, 3, 5, 4, 7][i]])), Float64Array.from(y), Float64Array.from(v), y.length, 2, "PM");
+    chk(`perm.worker.js PM, tiny and large variances: ${got}`, Math.abs(got / want - 1) < 1e-8);
+  }
   chk("perm.worker.js MAX_ITER = 100 present",        permWorker.includes("MAX_ITER = 100"));
 
   // estimateTau2 must dispatch the same method names in the same order in both perm files
@@ -98,7 +114,7 @@ runTests();
 }
 
 // ===== AUDIT: MATCH-APP COMMENTS =====
-// Phase 6 guard: every "match app/JS" comment in generate.R must have an AUDITED: tag.
+// Every "match app/JS" comment in generate.R must have an AUDITED: tag.
 // comparisons/*.R are exempt (they are cross-validation scripts by design).
 {
   origLog("\n===== AUDIT: MATCH-APP COMMENTS =====\n");
@@ -192,6 +208,27 @@ runTests();
   }
 
   if (wiringPass) origLog("  ✅ All section*/doc* functions wired in body arrays");
+}
+
+// ===== CSS VARIABLES =====
+// Every variable that the style sheets, the page and the scripts use must be defined: with an undefined one the browser silently ignores the whole declaration, or
+// uses a fallback that does not follow the theme. In the scripts, also a name on its own in quotes counts as used, as in `var(${bad ? "--color-error" : "--fg-muted"})`.
+// Defined: "--x:" (style sheets, also the one of the HTML report) or setProperty("--x"). A name built from parts, such as `--plot-group-${i}`, stands for all that begin with it.
+{
+  origLog("\n===== CSS VARIABLES =====\n");
+  const ROOT = fileURLToPath(new URL("..", import.meta.url));
+  const files = ["index.html", ...["css", ...["core", "io", "plots", "ui"].map(d => join("js", d))].flatMap(d => readdirSync(join(ROOT, d)).filter(f => /\.(css|js)$/.test(f)).map(f => join(d, f)))];
+  const defined = new Set(), used = new Map();
+  for (const file of files) {
+    const text = readFileSync(join(ROOT, file), "utf8").replace(/\/\*[^]*?\*\/|<!--[^]*?-->/g, "").replace(file.endsWith(".js") ? /(^|\s)\/\/.*/gm : /$^/g, "$1");
+    for (const [, name] of text.matchAll(/(?<![\w-])(--[a-z][\w-]*)\s*:/g)) defined.add(name);
+    for (const [, name] of text.matchAll(/setProperty\(\s*["'`](--[a-z][\w-]*)/g)) defined.add(name);
+    for (const [, name] of text.matchAll(file.endsWith(".js") ? /(?:var\(\s*|["'`])(--[a-z][\w-]*)(?=["'`),\s$])/g : /var\(\s*(--[a-z][\w-]*)/g)) used.set(name, (used.get(name) ?? new Set()).add(file));
+  }
+  const missing = [...used].filter(([name]) => !(name.endsWith("-") ? [...defined].some(d => d.startsWith(name)) : defined.has(name)));
+  for (const [name, where] of missing) origLog(`  ❌ ${name} is not defined: ${[...where].join(", ")}`);
+  if (missing.length || used.size < 50) { failed = true; if (used.size < 50) origLog(`  ❌ only ${used.size} variables found: is this check still right?`); }
+  else origLog(`  ✅ All ${used.size} CSS variables that are used are defined`);
 }
 
 // ===== PLOT SMOKE TESTS =====

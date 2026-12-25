@@ -8,7 +8,8 @@
   /* Anti-FOUC: resolve theme before first paint so dark↔light never flashes.
      Priority: localStorage > OS preference > light (default). */
   (function () {
-    var saved = localStorage.getItem("theme");
+    var saved = null;
+    try { saved = localStorage.getItem("theme"); } catch (e) { /* storage can be blocked */ }
     var theme = saved
       ? saved
       : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
@@ -25,18 +26,18 @@
 
 <!-- ===================== APP HEADER ===================== -->
 <header id="appHeader">
-  <span id="appTitle"><span class="app-title-main">FOSMA</span><span class="app-title-sub">Free and Open-Source Meta-Analysis</span></span>
+  <h1 id="appTitle"><span class="app-title-main">FOSMA</span><span class="app-title-sub">Free and Open-Source Meta-Analysis</span></h1>
   <div id="appHeaderTabs">
-    <div id="viewToggleGroup">
-      <button class="toggle-btn active" id="toggleInput"   data-view="input">Input</button>
-      <button class="toggle-btn"        id="toggleResults" data-view="results" title="Run the analysis first to see results">Results</button>
-      <button class="toggle-btn"        id="toggleGuide"   data-view="guide">Guide</button>
-      <button class="toggle-btn"        id="toggleAbout"   data-view="about">About</button>
+    <div id="viewToggleGroup" role="group" aria-label="View">
+      <button class="toggle-btn active" id="toggleInput"   data-view="input" aria-pressed="true">Input</button>
+      <button class="toggle-btn"        id="toggleResults" data-view="results" title="Run the analysis first to see results" aria-pressed="false">Results</button>
+      <button class="toggle-btn"        id="toggleGuide"   data-view="guide" aria-pressed="false">Guide</button>
+      <button class="toggle-btn"        id="toggleAbout"   data-view="about" aria-pressed="false">About</button>
     </div>
   </div>
   <div id="appHeaderActions">
-    <button class="help-btn header-kbd-btn" data-help="keyboard.shortcuts" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">⌨</button>
-    <button id="themeToggle" class="theme-toggle-btn" title="Switch to light mode" aria-label="Toggle colour theme"></button>
+    <button class="help-btn header-kbd-btn" data-help="keyboard.shortcuts" title="Keyboard shortcuts" aria-label="Keyboard shortcuts" aria-description="">⌨</button>
+    <button id="themeToggle" class="theme-toggle-btn" title="Switch to light mode" aria-label="Toggle colour theme" aria-description=""></button>
   </div>
 </header>
 
@@ -80,6 +81,8 @@
 
         <!-- Locale-detection warning (shown when confidence < high) -->
         <div id="previewLocaleWarn" class="preview-locale-warn" style="display:none"></div>
+        <!-- Why the file cannot be imported, and what to check before importing it -->
+        <div id="previewProblems" class="preview-locale-warn" style="display:none"></div>
 
         <!-- Column mapping summary -->
         <div id="previewMapping" class="preview-mapping"></div>
@@ -94,23 +97,23 @@
 
         <!-- Action buttons -->
         <div class="preview-actions">
-          <button id="previewImport" class="btn--primary preview-import-btn">Import</button>
+          <button id="previewImport" class="btn--primary preview-import-btn">Import to Standard Table</button>
           <button id="previewCancel" class="btn--ghost preview-cancel-btn">Cancel</button>
         </div>
       </div>
 
       <!-- Settings strip: single-row primary controls -->
       <div id="settingsStrip">
-        <div id="analysisModeTabs">
-          <button id="modeStandard"      class="toggle-btn active">Standard</button>
-          <button id="modeMultivariate"  class="toggle-btn">Multivariate</button>
+        <div id="analysisModeTabs" role="group" aria-label="Analysis mode">
+          <button id="modeStandard"      class="toggle-btn active" aria-pressed="true">Standard</button>
+          <button id="modeMultivariate"  class="toggle-btn" aria-pressed="false">Multivariate</button>
         </div>
 
         <!-- Standard mode: effect/τ²/CI selects + Variables + Settings popover triggers -->
         <div id="standardSettings">
           <span class="io-sep" role="separator" aria-hidden="true"></span>
-          <label class="strip-label">Effect<button class="help-btn" data-help-select="effectType" data-help-prefix="effect." title="Help">?</button><select id="effectType"></select></label>
-          <label class="strip-label">τ²<button class="help-btn" data-help-select="tauMethod" data-help-prefix="tau." title="Help">?</button><select id="tauMethod">
+          <span class="strip-label"><label for="effectType">Effect</label><button class="help-btn" data-help-select="effectType" data-help-prefix="effect." title="Help">?</button><select id="effectType"></select></span>
+          <span class="strip-label"><label for="tauMethod">τ²</label><button class="help-btn" data-help-select="tauMethod" data-help-prefix="tau." title="Help">?</button><select id="tauMethod">
             <optgroup label="Recommended">
               <option value="REML" selected>REML – Restricted Maximum Likelihood</option>
               <option value="DL">DL – DerSimonian-Laird</option>
@@ -139,53 +142,53 @@
             <optgroup label="Exact likelihood">
               <option value="GLMM">GLMM – Generalized linear mixed model</option>
             </optgroup>
-            <optgroup label="Fixed effects">
+            <optgroup label="Fixed effect">
               <option value="MH">MH – Mantel-Haenszel</option>
               <option value="Peto">Peto – one-step</option>
             </optgroup>
-          </select></label>
-          <label class="strip-label">CI<button class="help-btn" data-help-select="ciMethod" data-help-prefix="ci." title="Help">?</button><select id="ciMethod">
-            <option value="normal">Normal CI</option>
+          </select></span>
+          <span class="strip-label"><label for="ciMethod">CI</label><button class="help-btn" data-help-select="ciMethod" data-help-prefix="ci." title="Help">?</button><select id="ciMethod">
+            <option value="normal">Normal (z)</option>
             <option value="KH">Knapp-Hartung</option>
             <option value="t">t-distribution</option>
             <option value="PL">Profile Likelihood</option>
-          </select></label>
-          <button id="robGridBtn" class="strip-popover-btn" style="display:none" aria-expanded="false" data-popover="robDataGrid">RoB ▾</button>
-          <button id="variablesPanelBtn" class="strip-popover-btn" aria-expanded="false" data-popover="variablesPanel">Variables ▾</button>
-          <button id="advancedSettingsBtn" class="strip-popover-btn" aria-expanded="false" data-popover="advancedSettings">Settings<span id="advancedBadge" class="advanced-badge" style="display:none" title="Some settings differ from defaults" aria-label="settings customized">●</span> ▾</button>
+          </select></span>
+          <button id="robGridBtn" class="strip-popover-btn" style="display:none" aria-expanded="false" data-popover="robDataGrid" aria-controls="robDataGrid">RoB ▾</button>
+          <button id="variablesPanelBtn" class="strip-popover-btn" aria-expanded="false" data-popover="variablesPanel" aria-controls="variablesPanel">Variables ▾</button>
+          <button id="advancedSettingsBtn" class="strip-popover-btn" aria-expanded="false" data-popover="advancedSettings" aria-controls="advancedSettings">Settings<span id="advancedBadge" class="advanced-badge" style="display:none" title="Some settings differ from defaults" aria-label="settings customized">●</span> ▾</button>
         </div>
 
         <!-- MV mode: Ψ/τ² strip selects + Variables + Settings popover triggers -->
         <div id="mvStripControls" style="display:none">
           <span class="io-sep" role="separator" aria-hidden="true"></span>
-          <label class="strip-label">Ψ<button class="help-btn" data-help="mv.struct" title="Help">?</button><select id="mvStruct">
+          <span class="strip-label"><label for="mvStruct">Ψ</label><button class="help-btn" data-help="mv.struct" title="Help">?</button><select id="mvStruct">
             <option value="CS">Compound symmetric (CS)</option>
             <option value="Diag">Diagonal (Diag)</option>
             <option value="UN">Unstructured (UN)</option>
-          </select></label>
-          <label class="strip-label">τ²<button class="help-btn" data-help="mv.method" title="Help">?</button><select id="mvMethod">
+          </select></span>
+          <span class="strip-label"><label for="mvMethod">τ²</label><button class="help-btn" data-help="mv.method" title="Help">?</button><select id="mvMethod">
             <option value="REML" selected>REML – Restricted Maximum Likelihood</option>
             <option value="ML">ML – Maximum Likelihood</option>
-          </select></label>
-          <label class="strip-label">CI<button class="help-btn" data-help="mv.ci" title="Help">?</button><select id="mvCiMethod">
-            <option value="normal" selected>Normal CI</option>
+          </select></span>
+          <span class="strip-label"><label for="mvCiMethod">CI</label><button class="help-btn" data-help="mv.ci" title="Help">?</button><select id="mvCiMethod">
+            <option value="normal" selected>Normal (z)</option>
             <option value="t">t-distribution</option>
-          </select></label>
-          <button id="mvVariablesPanelBtn" class="strip-popover-btn" aria-expanded="false" data-popover="mvVariablesPanel">Variables ▾</button>
-          <button id="mvSettingsBtn" class="strip-popover-btn" aria-expanded="false" data-popover="mvSettings">Settings<span id="mvBadge" class="advanced-badge" style="display:none" title="Some MV settings differ from defaults" aria-label="MV settings customized">●</span> ▾</button>
+          </select></span>
+          <button id="mvVariablesPanelBtn" class="strip-popover-btn" aria-expanded="false" data-popover="mvVariablesPanel" aria-controls="mvVariablesPanel">Variables ▾</button>
+          <button id="mvSettingsBtn" class="strip-popover-btn" aria-expanded="false" data-popover="mvSettings" aria-controls="mvSettings">Settings<span id="mvBadge" class="advanced-badge" style="display:none" title="Some MV settings differ from defaults" aria-label="MV settings customized">●</span> ▾</button>
         </div>
       </div>
 
       <!-- Variables panel popover -->
-      <div id="variablesPanel" class="settings-popover" hidden>
+      <div id="variablesPanel" class="settings-popover" hidden role="group" aria-label="Variables">
         <div class="advanced-settings-body">
 
           <!-- Moderator manager -->
           <div class="settings-section" id="moderatorManager">
             <span class="settings-group-label">Moderators<button class="help-btn" data-help="input.moderators" title="Help">?</button></span>
             <div class="settings-section-controls">
-              <input type="text" id="modName" placeholder="Column name">
-              <select id="modType" title="Moderator type and transform">
+              <input type="text" id="modName" placeholder="Column name" aria-label="Column name, new moderator">
+              <select id="modType" title="Moderator type and transform" aria-label="Type of the new moderator">
                 <optgroup label="Continuous">
                   <option value="linear">Linear</option>
                   <option value="poly2">Quadratic (x²)</option>
@@ -198,7 +201,7 @@
                   <option value="categorical">Categorical</option>
                 </optgroup>
               </select>
-              <button id="addMod">+ Add</button>
+              <button id="addMod" aria-label="+ Add moderator">+ Add</button>
             </div>
             <div id="modTags"></div>
           </div>
@@ -207,10 +210,10 @@
           <div class="settings-section" id="interactionManager" style="display:none">
             <span class="settings-group-label">Interaction terms<button class="help-btn" data-help="input.interactions" title="Help">?</button></span>
             <div class="settings-section-controls">
-              <select id="interactTermA"></select>
+              <select id="interactTermA" aria-label="First term of the interaction"></select>
               <span>×</span>
-              <select id="interactTermB"></select>
-              <button id="addInteraction">+ Add</button>
+              <select id="interactTermB" aria-label="Second term of the interaction"></select>
+              <button id="addInteraction" aria-label="+ Add interaction">+ Add</button>
             </div>
             <div id="interactionTags"></div>
           </div>
@@ -219,8 +222,8 @@
           <div class="settings-section" id="scaleModManager">
             <span class="settings-group-label">Location-scale model moderators<button class="help-btn" data-help="input.scaleModerators" title="Help">?</button></span>
             <div class="settings-section-controls">
-              <input type="text" id="scaleModName" placeholder="Column name">
-              <select id="scaleModType" title="Moderator type and transform">
+              <input type="text" id="scaleModName" placeholder="Column name" aria-label="Column name, new scale moderator">
+              <select id="scaleModType" title="Moderator type and transform" aria-label="Type of the new scale moderator">
                 <optgroup label="Continuous">
                   <option value="linear">Linear</option>
                   <option value="poly2">Quadratic (x²)</option>
@@ -233,7 +236,7 @@
                   <option value="categorical">Categorical</option>
                 </optgroup>
               </select>
-              <button id="addScaleMod">+ Add</button>
+              <button id="addScaleMod" aria-label="+ Add scale moderator">+ Add</button>
             </div>
             <div id="scaleModTags"></div>
           </div>
@@ -242,8 +245,8 @@
           <div class="settings-section" id="robManager">
             <span class="settings-group-label">Risk-of-bias domains<button class="help-btn" data-help="input.rob" title="Help">?</button></span>
             <div class="settings-section-controls">
-              <input type="text" id="robDomainInput" placeholder="Domain name">
-              <button id="addRobDomain">+ Add</button>
+              <input type="text" id="robDomainInput" placeholder="Domain name" aria-label="Domain name, new risk-of-bias domain">
+              <button id="addRobDomain" aria-label="+ Add domain">+ Add</button>
             </div>
             <div id="robDomainTags"></div>
           </div>
@@ -252,7 +255,7 @@
       </div>
 
       <!-- Advanced settings popover -->
-      <div id="advancedSettings" class="settings-popover advanced-settings" hidden>
+      <div id="advancedSettings" class="settings-popover advanced-settings" hidden role="group" aria-label="Settings">
         <div class="advanced-settings-body">
 
           <!-- Analysis & display: CI width, MCC -->
@@ -266,19 +269,21 @@
                   <option value="99">99%</option>
                 </select>
               </label>
-              <label class="inline">Multiple-test correction<button class="help-btn" data-help="reg.mcc" title="Help">?</button>:
+              <span class="inline"><label for="mccMethod">Multiple-test correction</label><button class="help-btn" data-help="reg.mcc" title="Help">?</button>:
                 <select id="mccMethod" title="Multiple-test correction for meta-regression coefficients">
                   <option value="none" selected>None</option>
                   <option value="bonferroni">Bonferroni</option>
                   <option value="holm">Holm</option>
                 </select>
-              </label>
+              </span>
             </div>
+            <p class="settings-hint">Applies to the per-moderator tests of a meta-regression with two or more moderators.</p>
           </div>
 
           <!-- Trim & Fill -->
           <div class="settings-section">
             <span class="settings-group-label">Trim &amp; Fill<button class="help-btn" data-help="bias.trimfill" title="Help">?</button></span>
+            <p class="settings-hint">Not available with Mantel-Haenszel, Peto or a GLMM.</p>
             <div class="settings-section-controls">
               <label class="inline">
                 <input type="checkbox" id="useTrimFill">
@@ -303,14 +308,7 @@
             <span class="settings-group-label">Fail-safe N<button class="help-btn" data-help="bias.fsn" title="Help">?</button></span>
             <div class="settings-section-controls">
               <label class="inline">Orwin trivial threshold:
-                <input type="number" id="fsnTrivial" value="0.1" min="0.001" step="0.01" style="width:5em" title="Orwin trivial threshold (|effect| to drive effect below)">
-              </label>
-              <label class="inline">Direction:
-                <select id="fsnDirection" title="Sign convention for Rosenthal's z sum">
-                  <option value="auto" selected>Auto</option>
-                  <option value="positive">Positive</option>
-                  <option value="negative">Negative</option>
-                </select>
+                <input type="text" inputmode="decimal" id="fsnTrivial" value="0.1" data-min="0.001" style="width:5em" title="Orwin trivial threshold (|effect| to drive effect below)">
               </label>
             </div>
           </div>
@@ -318,6 +316,7 @@
           <!-- Selection model -->
           <div class="settings-section">
             <span class="settings-group-label">Selection model<button class="help-btn" data-help="sel.model" title="Help">?</button></span>
+            <p class="settings-hint">Not fitted when there are moderators.</p>
             <div class="settings-section-controls">
               <label class="inline">Mode:
                 <select id="selMode">
@@ -368,6 +367,7 @@
           <!-- Bayesian priors -->
           <div class="settings-section">
             <span class="settings-group-label">Bayesian priors<button class="help-btn" data-help="bayes.model" title="Help">?</button></span>
+            <p class="settings-hint">There is no Bayesian analysis with Mantel-Haenszel, Peto or a GLMM.</p>
             <div class="settings-section-controls">
               <label class="inline">Preset:
                 <select id="bayesPreset">
@@ -378,15 +378,13 @@
                 </select>
               </label>
               <label class="inline">μ prior mean (μ₀):
-                <input type="number" id="bayesMu0" value="0" step="0.1">
+                <input type="text" id="bayesMu0" value="0" style="width:5em">
               </label>
-              <label class="inline">μ prior SD (σ_μ):
-                <input type="number" id="bayesSigmaMu" value="1" min="0.01" step="0.1">
-                <span id="bayesSigmaMuWarn" class="prior-warn" style="display:none" role="alert"></span>
+              <label class="inline">μ prior SD, σ(μ):
+                <input type="text" inputmode="decimal" id="bayesSigmaMu" value="1" data-min="0.01" style="width:5em">
               </label>
-              <label class="inline">τ prior scale (σ_τ):
-                <input type="number" id="bayesSigmaTau" value="0.5" min="0.01" step="0.05">
-                <span id="bayesSigmaTauWarn" class="prior-warn" style="display:none" role="alert"></span>
+              <label class="inline">τ prior scale, σ(τ):
+                <input type="text" inputmode="decimal" id="bayesSigmaTau" value="0.5" data-min="0.01" style="width:5em">
               </label>
             </div>
           </div>
@@ -405,7 +403,7 @@
             <div id="rveRhoRow" class="settings-section-controls">
               <label class="inline">Assumed within-cluster correlation ρ:
                 <input type="range" id="rveRho" min="0" max="0.999" step="0.01" value="0.8" list="rveRhoTicks">
-                <span id="rveRhoDisplay" class="rve-rho-display" aria-live="polite">0.80</span>
+                <span id="rveRhoDisplay" class="rve-rho-display" aria-hidden="true">0.80</span>
               </label>
             </div>
             <datalist id="rveRhoTicks">
@@ -414,7 +412,7 @@
               <option value="0.95"></option>
             </datalist>
             <p class="settings-hint" id="rveRhoHint">0.4 = mild &nbsp;·&nbsp; 0.8 = moderate (default) &nbsp;·&nbsp; 0.95 = strong</p>
-            <p class="settings-hint" id="rveHierHint" style="display:none">HIER MoM estimates ω² (between-cluster) and τ² (within-cluster) via method-of-moments; ρ is not used.</p>
+            <p class="settings-hint" id="rveHierHint" style="display:none">HIER MoM estimates τ² (between-cluster) and ω² (within-cluster) via method-of-moments; ρ is not used.</p>
             <span class="settings-group-label" style="margin-top:8px">Three-level model<button class="help-btn" data-help="threelevel.model" title="Help">?</button></span>
             <div class="settings-section-controls">
               <label class="inline">Estimation:
@@ -435,33 +433,34 @@
       </div>
 
       <!-- MV settings popover -->
-      <div id="mvSettings" class="settings-popover" hidden>
+      <div id="mvSettings" class="settings-popover" hidden role="group" aria-label="Settings">
         <div class="settings-section settings-section--no-top">
           <span class="settings-group-label">Analysis</span>
           <div class="settings-section-controls">
-            <label class="inline">CI width<button class="help-btn" data-help="ci.width" title="Help">?</button>:
+            <span class="inline"><label for="mvCiLevel">CI width</label><button class="help-btn" data-help="ci.width" title="Help">?</button>:
               <select id="mvCiLevel" title="Confidence interval width">
                 <option value="90">90%</option>
                 <option value="95" selected>95%</option>
                 <option value="99">99%</option>
               </select>
-            </label>
+            </span>
           </div>
         </div>
         <div class="settings-row" style="border-top:1px solid var(--border);padding-top:12px;margin-top:2px">
-          <label>
-            <span>Slopes<button class="help-btn" data-help="mv.slopes" title="Help">?</button></span>
+          <div class="settings-field">
+            <span><label for="mvSlopes">Slopes</label><button class="help-btn" data-help="mv.slopes" title="Help">?</button></span>
             <select id="mvSlopes">
               <option value="separate" selected>Separate</option>
               <option value="common">Common</option>
             </select>
-          </label>
+          </div>
+          <p class="settings-hint settings-hint--row">Slopes are used only with moderators.</p>
         </div>
         <div class="settings-row">
-          <label>
-            <span>Within-study correlation ρ<button class="help-btn" data-help="mv.rho" title="Help">?</button></span>
-            <input type="number" id="mvRho" value="0.5" min="-0.999" max="0.999" step="0.05" style="width:70px">
-          </label>
+          <div class="settings-field">
+            <span><label for="mvRho">Within-study correlation ρ</label><button class="help-btn" data-help="mv.rho" title="Help">?</button></span>
+            <input type="text" id="mvRho" value="0.5" data-min="-0.999" data-max="0.999" style="width:70px;min-width:0">
+          </div>
         </div>
         <div class="settings-footer">
           <button id="resetMv" class="settings-reset-btn">Reset to defaults</button>
@@ -469,12 +468,12 @@
       </div>
 
       <!-- MV variables popover -->
-      <div id="mvVariablesPanel" class="settings-popover" hidden>
+      <div id="mvVariablesPanel" class="settings-popover" hidden role="group" aria-label="Variables">
         <div class="advanced-settings-body">
           <div id="mvModeratorManager">
             <strong>Moderators:</strong>
-            <input type="text" id="mvModName" placeholder="Column name">
-            <button id="mvAddMod">+ Add</button><button class="help-btn" data-help="input.moderators" title="Help">?</button>
+            <input type="text" id="mvModName" placeholder="Column name" aria-label="Column name, new moderator">
+            <button id="mvAddMod" aria-label="+ Add moderator">+ Add</button><button class="help-btn" data-help="input.moderators" title="Help">?</button>
             <p class="settings-hint settings-hint--flush">Moderators are added as columns to the table.</p>
             <div id="mvModTags"></div>
           </div>
@@ -482,7 +481,7 @@
       </div>
 
       <!-- Risk-of-bias data entry grid popover -->
-      <div id="robDataGrid" class="settings-popover" hidden></div>
+      <div id="robDataGrid" class="settings-popover" hidden role="group" aria-label="Risk of bias"></div>
 
       </div><!-- /#inputControls -->
 
@@ -503,11 +502,11 @@
           <button id="loadSession">Load Session</button><button class="help-btn" data-help="input.session" title="Help">?</button>
         </div>
       </div>
-      <div id="runProgress" role="progressbar" aria-label="Running analysis" aria-live="polite" hidden><div id="runProgressBar"></div></div>
+      <p id="settingsNote" class="settings-note" role="status"></p>
 
       <!-- Data table -->
       <div id="inputTableWrap">
-      <table id="inputTable">
+      <table id="inputTable" aria-label="Study data">
         <tr>
           <th>Study</th><th>Mean₁</th><th>SD₁</th><th>n₁</th>
           <th>Mean₂</th><th>SD₂</th><th>n₂</th>
@@ -517,13 +516,13 @@
         </tr>
       </table>
 
-      <div id="validationWarnings" aria-live="polite"></div>
+      <div id="validationWarnings"></div>
       </div><!-- /#inputTableWrap -->
 
       <!-- Multivariate input table (hidden in standard mode) -->
       <div id="mvTableWrap" style="display:none">
         <div id="mvTableScroll" style="overflow-x:auto">
-          <table id="mvTable">
+          <table id="mvTable" aria-label="Study data, one row per study and outcome">
             <thead>
               <tr id="mvTableHead">
                 <th>Study ID</th>
@@ -544,17 +543,17 @@
     <div id="outputSection">
       <div class="section">
         <div class="section-title-row">
-          <p class="section-title">Results</p>
+          <h2 class="section-title" tabindex="-1">Results</h2>
           <div class="report-export">
-            <label class="export-scale-label">
-              Plot style<button class="help-btn" data-help="plot.theme" title="Help">?</button>
+            <span class="export-scale-label">
+              <label for="plotTheme">Plot style</label><button class="help-btn" data-help="plot.theme" title="Help">?</button>
               <select id="plotTheme">
                 <option value="default">App default</option>
                 <option value="cochrane">Cochrane</option>
                 <option value="jama">JAMA</option>
                 <option value="bw">Black &amp; white</option>
               </select>
-            </label>
+            </span>
             <label class="export-scale-label" title="Output resolution for PNG and TIFF exports">
               Resolution
               <select id="exportScale">
@@ -585,7 +584,7 @@
         <!-- ── Section 2: Forest plot (always open) ── -->
         <div id="forestSection">
           <div class="plot-block">
-            <p class="plot-label">Forest plot<button class="help-btn" data-help="plot.forest" title="Help">?</button></p>
+            <h3 class="plot-label">Forest plot<button class="help-btn" data-help="plot.forest" title="Help">?</button></h3>
             <div class="plot-export">
               <button class="export-btn" data-target="forestPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="forestPlot" data-format="png">PNG</button>
@@ -597,7 +596,7 @@
               </div>
               <label class="forest-pagesize-label">
                 Studies per page
-                <select id="forestPageSize">
+                <select id="forestPageSize" aria-label="Studies per page, forest plot">
                   <option value="20">20</option>
                   <option value="30" selected>30</option>
                   <option value="50">50</option>
@@ -605,7 +604,7 @@
                 </select>
               </label>
             </div>
-            <svg id="forestPlot" role="img" aria-label="Forest plot" width="900" height="420"></svg>
+            <div class="plot-scroll"><svg id="forestPlot" role="img" aria-label="Forest plot" width="900" height="420"></svg></div>
             <div id="forestNav"></div>
             <p class="plot-note" id="forestNote" hidden></p>
           </div>
@@ -615,10 +614,10 @@
         <div id="mvForestSection" style="display:none">
           <div class="plot-block">
             <div class="mv-forest-toolbar">
-              <p class="plot-label settings-hint--flush">Forest plots<button class="help-btn" data-help="mv.forest" title="Help">?</button></p>
+              <h3 class="plot-label settings-hint--flush">Forest plots<button class="help-btn" data-help="mv.forest" title="Help">?</button></h3>
               <label class="inline mv-forest-label">
                 Studies per page
-                <select id="mvForestPageSize">
+                <select id="mvForestPageSize" aria-label="Studies per page, forest plots">
                   <option value="20" selected>20</option>
                   <option value="30">30</option>
                   <option value="50">50</option>
@@ -642,7 +641,7 @@
 
         <!-- ── Section: Individual Studies (collapsed) ── -->
         <details class="results-section" id="studyTableSection">
-          <summary class="results-section-header">Individual Studies</summary>
+          <summary class="results-section-header"><h3>Individual Studies</h3></summary>
           <div class="results-section-body">
             <div id="studyTable"></div>
           </div>
@@ -650,9 +649,9 @@
 
         <!-- ── Section 3: Heterogeneity Diagnostics (collapsed) ── -->
         <details class="results-section" id="hetDiagSection" style="display:none">
-          <summary class="results-section-header">Heterogeneity Diagnostics</summary>
+          <summary class="results-section-header"><h3>Heterogeneity Diagnostics</h3></summary>
           <div class="plot-block" id="profileLikTau2Block">
-            <p class="plot-label">Profile likelihood for τ²<button class="help-btn" data-help="diag.profileLik" title="Help">?</button></p>
+            <h4 class="plot-label">Profile likelihood for <span class="symbol">τ²</span><button class="help-btn" data-help="diag.profileLik" title="Help">?</button></h4>
             <div style="margin-bottom:6px">
               <label class="inline">x-axis:
                 <select id="profileLikScale">
@@ -666,14 +665,14 @@
               <button class="export-btn" data-target="profileLikTau2Plot" data-format="png">PNG</button>
               <button class="export-btn" data-target="profileLikTau2Plot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="profileLikTau2Plot" role="img" aria-label="Profile likelihood plot for τ²" width="500" height="380"></svg>
-            <p class="plot-note">CI from likelihood-ratio inversion (LRT). Note: the τ² CI shown in the summary table uses the Q-profile method, which is moment-based and will differ.</p>
+            <div class="plot-scroll"><svg id="profileLikTau2Plot" role="img" aria-label="Profile likelihood plot for τ²" width="500" height="380"></svg></div>
+            <p class="plot-note">Shaded: CI from likelihood-ratio inversion (LRT). The τ² CI shown in the summary table uses the Q-profile method, which is moment-based, so the two may differ.</p>
           </div>
         </details>
 
         <!-- ── Bayesian Meta-Analysis (collapsed, shown when k ≥ 2) ── -->
         <details class="results-section" id="bayesSection" style="display:none">
-          <summary class="results-section-header">Bayesian Meta-Analysis</summary>
+          <summary class="results-section-header"><h3>Bayesian Meta-Analysis</h3></summary>
 
           <div id="bayesSummary"></div>
 
@@ -682,29 +681,29 @@
           </div>
 
           <div class="plot-block">
-            <p class="plot-label">Posterior of μ (pooled effect)<button class="help-btn" data-help="bayes.model" title="Help">?</button></p>
+            <h4 class="plot-label">Posterior of <span class="symbol">μ</span> (pooled effect)<button class="help-btn" data-help="bayes.model" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="bayesMuPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="bayesMuPlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="bayesMuPlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="bayesMuPlot" role="img" aria-label="Bayesian posterior for pooled effect (μ)" width="500" height="340"></svg>
+            <div class="plot-scroll"><svg id="bayesMuPlot" role="img" aria-label="Bayesian posterior for pooled effect (μ)" width="500" height="340"></svg></div>
           </div>
 
           <div class="plot-block">
-            <p class="plot-label">Posterior of τ (between-study SD)<button class="help-btn" data-help="bayes.tau" title="Help">?</button></p>
+            <h4 class="plot-label">Posterior of <span class="symbol">τ</span> (between-study SD)<button class="help-btn" data-help="bayes.tau" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="bayesTauPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="bayesTauPlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="bayesTauPlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="bayesTauPlot" role="img" aria-label="Bayesian posterior for heterogeneity (τ)" width="500" height="340"></svg>
+            <div class="plot-scroll"><svg id="bayesTauPlot" role="img" aria-label="Bayesian posterior for heterogeneity (τ)" width="500" height="340"></svg></div>
           </div>
         </details>
 
         <!-- ── RVE section (always visible; empty state shown when no cluster IDs) ── -->
         <details class="results-section" id="rveSection">
-          <summary class="results-section-header">RVE (Robust Variance Estimation)</summary>
+          <summary class="results-section-header"><h3>RVE (Robust Variance Estimation)</h3></summary>
           <div class="results-section-body">
             <p id="rveEmptyState" class="section-empty-state">Assign a Cluster ID to each study (in the input table) to enable RVE analysis.</p>
             <div id="rveSummary"></div>
@@ -713,7 +712,7 @@
 
         <!-- ── Three-level section (always visible; empty state shown when no cluster IDs) ── -->
         <details class="results-section" id="threeLevelSection">
-          <summary class="results-section-header">Three-Level Meta-Analysis</summary>
+          <summary class="results-section-header"><h3>Three-Level Meta-Analysis</h3></summary>
           <div class="results-section-body">
             <p id="threeLevelEmptyState" class="section-empty-state">Assign a Cluster ID to each study (in the input table) to enable three-level meta-analysis.</p>
             <div id="threeLevelSummary"></div>
@@ -722,12 +721,12 @@
 
         <!-- ── Section 4: Publication Bias (collapsed) ── -->
         <details class="results-section" id="pubBiasSection">
-          <summary class="results-section-header">Publication Bias</summary>
+          <summary class="results-section-header"><h3>Publication Bias</h3></summary>
           <div class="results-section-body">
             <div id="pubBiasStats"></div>
           </div>
           <div class="plot-block">
-            <p class="plot-label">Funnel plot<button class="help-btn" data-help="plot.funnel" title="Help">?</button></p>
+            <h4 class="plot-label">Funnel plot<button class="help-btn" data-help="plot.funnel" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="funnelPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="funnelPlot" data-format="png">PNG</button>
@@ -737,19 +736,19 @@
                 <button class="funnel-mode-btn"        data-mode="contour"  aria-pressed="false" title="Contour-enhanced funnel plot">Contour</button>
               </div>
             </div>
-            <svg id="funnelPlot" role="img" aria-label="Funnel plot" width="500" height="400"></svg>
+            <div class="plot-scroll"><svg id="funnelPlot" role="img" aria-label="Funnel plot" width="500" height="400"></svg></div>
           </div>
         </details>
 
         <!-- ── Section 4: Sensitivity Analysis (collapsed) ── -->
         <details class="results-section" id="sensitivitySection">
-          <summary class="results-section-header">Sensitivity Analysis</summary>
+          <summary class="results-section-header"><h3>Sensitivity Analysis</h3></summary>
           <div id="sensitivityPanel"></div>
         </details>
 
         <!-- ── Section: Subgroup Analysis (collapsed, hidden until groups defined) ── -->
         <details class="results-section" id="subgroupSection" style="display:none">
-          <summary class="results-section-header">Subgroup Analysis</summary>
+          <summary class="results-section-header"><h3>Subgroup Analysis</h3></summary>
           <div class="results-section-body">
             <div id="subgroupTable"></div>
           </div>
@@ -757,29 +756,29 @@
 
         <!-- ── Section 5: Diagnostics (collapsed) ── -->
         <details class="results-section" id="diagnosticSection">
-          <summary class="results-section-header">Diagnostics</summary>
+          <summary class="results-section-header"><h3>Diagnostics</h3></summary>
           <div class="results-section-body">
             <div id="influenceDiagTable"></div>
           </div>
           <div class="plot-block">
-            <p class="plot-label">Influence plot<button class="help-btn" data-help="diag.influence" title="Help">?</button></p>
+            <h4 class="plot-label">Influence plot<button class="help-btn" data-help="diag.influence" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="influencePlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="influencePlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="influencePlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="influencePlot" role="img" aria-label="Influence diagnostics plot" width="500" height="400"></svg>
+            <div class="plot-scroll"><svg id="influencePlot" role="img" aria-label="Influence diagnostics plot" width="500" height="400"></svg></div>
             <p class="plot-note" id="influencePlotNote" hidden></p>
           </div>
           <div class="plot-block" id="blupBlock" style="display:none">
-            <p class="plot-label">BLUPs (shrunken study estimates)<button class="help-btn" data-help="diag.blup" title="Help">?</button></p>
+            <h4 class="plot-label">BLUPs (shrunken study estimates)<button class="help-btn" data-help="diag.blup" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="blupPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="blupPlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="blupPlot" data-format="tiff">TIFF</button>
               <label class="forest-pagesize-label">
                 Studies per page
-                <select id="blupPageSize">
+                <select id="blupPageSize" aria-label="Studies per page, BLUPs">
                   <option value="20">20</option>
                   <option value="30" selected>30</option>
                   <option value="50">50</option>
@@ -787,54 +786,54 @@
                 </select>
               </label>
             </div>
-            <svg id="blupPlot" role="img" aria-label="BLUP caterpillar plot" width="560"></svg>
+            <div class="plot-scroll"><svg id="blupPlot" role="img" aria-label="BLUP caterpillar plot" width="560"></svg></div>
             <div id="blupNav"></div>
           </div>
           <div class="plot-block" id="baujatPlotBlock" style="display:none">
-            <p class="plot-label">Baujat plot<button class="help-btn" data-help="diag.baujat" title="Help">?</button></p>
+            <h4 class="plot-label">Baujat plot<button class="help-btn" data-help="diag.baujat" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="baujatPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="baujatPlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="baujatPlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="baujatPlot" role="img" aria-label="Baujat plot" width="500" height="420"></svg>
+            <div class="plot-scroll"><svg id="baujatPlot" role="img" aria-label="Baujat plot" width="500" height="420"></svg></div>
             <p class="plot-note" id="baujatNote" hidden></p>
           </div>
           <div class="plot-block" id="qqPlotBlock" style="display:none">
-            <p class="plot-label">Normal Q-Q plot<button class="help-btn" data-help="diag.qqplot" title="Help">?</button></p>
+            <h4 class="plot-label">Normal Q-Q plot<button class="help-btn" data-help="diag.qqplot" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="qqPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="qqPlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="qqPlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="qqPlot" role="img" aria-label="Normal Q-Q plot of standardised residuals" width="420" height="380"></svg>
+            <div class="plot-scroll"><svg id="qqPlot" role="img" aria-label="Normal Q-Q plot of standardised residuals" width="420" height="380"></svg></div>
             <p class="plot-note" id="qqNote" hidden></p>
           </div>
           <div class="plot-block" id="radialPlotBlock" style="display:none">
-            <p class="plot-label">Radial (Galbraith) plot<button class="help-btn" data-help="diag.radial" title="Help">?</button></p>
+            <h4 class="plot-label">Radial (Galbraith) plot<button class="help-btn" data-help="diag.radial" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="radialPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="radialPlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="radialPlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="radialPlot" role="img" aria-label="Radial (Galbraith) plot" width="500" height="400"></svg>
+            <div class="plot-scroll"><svg id="radialPlot" role="img" aria-label="Radial (Galbraith) plot" width="500" height="400"></svg></div>
           </div>
           <div class="plot-block" id="labbeBlock" style="display:none">
-            <p class="plot-label">L'Abbé plot<button class="help-btn" data-help="diag.labbe" title="Help">?</button></p>
+            <h4 class="plot-label">L'Abbé plot<button class="help-btn" data-help="diag.labbe" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="labbePlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="labbePlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="labbePlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="labbePlot" role="img" aria-label="L'Abbé plot" width="500" height="420"></svg>
+            <div class="plot-scroll"><svg id="labbePlot" role="img" aria-label="L'Abbé plot" width="500" height="420"></svg></div>
           </div>
         </details>
 
         <!-- ── Section 6: Cumulative Analysis (collapsed) ── -->
         <details class="results-section" id="cumulativeSection">
-          <summary class="results-section-header">Cumulative Analysis</summary>
+          <summary class="results-section-header"><h3>Cumulative Analysis</h3></summary>
           <div class="cumulative-controls">
-            <label class="inline">Sort by:
+            <span class="inline"><label for="cumulativeOrder">Sort by:</label>
               <select id="cumulativeOrder">
                 <option value="input" selected>Input order</option>
                 <option value="precision_desc">Most precise first</option>
@@ -843,18 +842,17 @@
                 <option value="effect_desc">Effect descending</option>
               </select>
               <button class="help-btn" data-help-select="cumulativeOrder" data-help-prefix="cumorder." title="Help">?</button>
-            </label>
-            <span id="cumulativeBusy" role="status"></span>
+            </span>
           </div>
           <div class="plot-block">
-            <p class="plot-label">Cumulative forest plot<button class="help-btn" data-help="plot.cumulative" title="Help">?</button></p>
+            <h4 class="plot-label">Cumulative forest plot<button class="help-btn" data-help="plot.cumulative" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="cumulativePlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="cumulativePlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="cumulativePlot" data-format="tiff">TIFF</button>
               <label class="forest-pagesize-label">
                 Studies per page
-                <select id="cumulativeForestPageSize">
+                <select id="cumulativeForestPageSize" aria-label="Studies per page, cumulative forest plot">
                   <option value="20">20</option>
                   <option value="30" selected>30</option>
                   <option value="50">50</option>
@@ -862,12 +860,12 @@
                 </select>
               </label>
             </div>
-            <svg id="cumulativePlot" role="img" aria-label="Cumulative forest plot" width="900" height="420"></svg>
+            <div class="plot-scroll"><svg id="cumulativePlot" role="img" aria-label="Cumulative forest plot" width="900" height="420"></svg></div>
             <div id="cumulativeForestNav"></div>
             <p class="plot-note" id="cumulativeNote" hidden></p>
           </div>
           <div class="plot-block" id="cumulativeFunnelBlock" style="display:none">
-            <p class="plot-label">Cumulative funnel plot<button class="help-btn" data-help="plot.cumulative" title="Help">?</button></p>
+            <h4 class="plot-label">Cumulative funnel plot<button class="help-btn" data-help="plot.cumulative" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="cumulativeFunnelPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="cumulativeFunnelPlot" data-format="png">PNG</button>
@@ -879,32 +877,32 @@
                      min="0" max="0" value="0" step="1"
                      aria-labelledby="cumulativeFunnelLabel">
             </div>
-            <svg id="cumulativeFunnelPlot" role="img" aria-label="Cumulative funnel plot" width="500" height="420"></svg>
+            <div class="plot-scroll"><svg id="cumulativeFunnelPlot" role="img" aria-label="Cumulative funnel plot" width="500" height="420"></svg></div>
           </div>
         </details>
 
         <!-- ── Section 7: Alternative Visualisations (collapsed) ── -->
         <details class="results-section" id="altVizSection">
-          <summary class="results-section-header">Alternative Visualisations</summary>
+          <summary class="results-section-header"><h3>Alternative Visualisations</h3></summary>
           <div class="plot-block" id="orchardPlotBlock" style="display:none">
-            <p class="plot-label">Orchard plot<button class="help-btn" data-help="plot.orchard" title="Help">?</button></p>
+            <h4 class="plot-label">Orchard plot<button class="help-btn" data-help="plot.orchard" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="orchardPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="orchardPlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="orchardPlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="orchardPlot" role="img" aria-label="Orchard plot" width="520" height="340"></svg>
+            <div class="plot-scroll"><svg id="orchardPlot" role="img" aria-label="Orchard plot" width="520" height="340"></svg></div>
             <p class="plot-note" id="orchardNote" hidden></p>
           </div>
           <div class="plot-block" id="caterpillarPlotBlock" style="display:none">
-            <p class="plot-label">Caterpillar plot<button class="help-btn" data-help="plot.caterpillar" title="Help">?</button></p>
+            <h4 class="plot-label">Caterpillar plot<button class="help-btn" data-help="plot.caterpillar" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="caterpillarPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="caterpillarPlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="caterpillarPlot" data-format="tiff">TIFF</button>
               <label class="forest-pagesize-label">
                 Studies per page
-                <select id="caterpillarPageSize">
+                <select id="caterpillarPageSize" aria-label="Studies per page, caterpillar plot">
                   <option value="20">20</option>
                   <option value="30" selected>30</option>
                   <option value="50">50</option>
@@ -912,32 +910,32 @@
                 </select>
               </label>
             </div>
-            <svg id="caterpillarPlot" role="img" aria-label="Caterpillar plot" width="520" height="400"></svg>
+            <div class="plot-scroll"><svg id="caterpillarPlot" role="img" aria-label="Caterpillar plot" width="520" height="400"></svg></div>
             <div id="caterpillarNav"></div>
           </div>
         </details>
 
         <!-- ── Section 8: P-value Analyses (collapsed) ── -->
         <details class="results-section" id="pvalSection">
-          <summary class="results-section-header">P-value Analyses</summary>
+          <summary class="results-section-header"><h3>P-value Analyses</h3></summary>
           <div class="plot-block" id="pCurvePlotBlock" style="display:none">
-            <p class="plot-label">P-curve<button class="help-btn" data-help="bias.pcurve" title="Help">?</button></p>
+            <h4 class="plot-label">P-curve<button class="help-btn" data-help="bias.pcurve" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="pCurvePlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="pCurvePlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="pCurvePlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="pCurvePlot" role="img" aria-label="P-curve plot" width="500" height="380"></svg>
+            <div class="plot-scroll"><svg id="pCurvePlot" role="img" aria-label="P-curve plot" width="500" height="380"></svg></div>
           </div>
           <div id="pCurvePanel"></div>
           <div class="plot-block" id="pUniformPlotBlock" style="display:none">
-            <p class="plot-label">P-uniform<button class="help-btn" data-help="bias.puniform" title="Help">?</button></p>
+            <h4 class="plot-label">P-uniform<button class="help-btn" data-help="bias.puniform" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="pUniformPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="pUniformPlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="pUniformPlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="pUniformPlot" role="img" aria-label="P-uniform plot" width="500" height="170"></svg>
+            <div class="plot-scroll"><svg id="pUniformPlot" role="img" aria-label="P-uniform plot" width="500" height="170"></svg></div>
             <p class="plot-note" id="pUniformNote" hidden></p>
           </div>
           <div id="pUniformPanel"></div>
@@ -945,13 +943,13 @@
 
         <!-- ── Section 9: Selection Model ── -->
         <details class="results-section" id="selectionModelSection">
-          <summary class="results-section-header">Selection Model</summary>
+          <summary class="results-section-header"><h3>Selection Model</h3></summary>
           <div id="selectionModelPanel"></div>
         </details>
 
         <!-- ── Section 10: GOSH Plot ── -->
         <details class="results-section" id="goshSection">
-          <summary class="results-section-header">GOSH Plot</summary>
+          <summary class="results-section-header"><h3>GOSH Plot</h3></summary>
           <div style="margin-bottom:6px">
             <label class="inline">X-axis:
               <select id="goshXAxis">
@@ -969,64 +967,64 @@
             </label>
             <button id="goshRun" class="run-btn">Compute</button><button class="help-btn" data-help="diag.gosh" title="Help">?</button>
           </div>
-          <p id="goshEmptyState" class="section-empty-state">GOSH enumerates all k-subsets of studies — this can be slow for large datasets, so results are not computed automatically. Click <strong>Compute</strong> when ready.</p>
-          <div id="goshProgress" aria-live="polite" hidden>
+          <p id="goshEmptyState" class="section-empty-state">GOSH pools every subset of the studies: all of them with up to 15 studies, a random sample with 16 to 30. This can take a while, so it is not done automatically. Click <strong>Compute</strong> when ready.</p>
+          <div id="goshProgress" hidden>
             <progress id="goshProgressBar" value="0" max="100" style="width:100%" aria-label="GOSH computation progress"></progress>
             <span id="goshProgressLabel"></span>
             <button id="goshCancel" style="margin-left:8px">Cancel</button>
           </div>
           <div class="plot-block" id="goshPlotBlock" style="display:none">
-            <p class="plot-label">GOSH plot</p>
+            <h4 class="plot-label">GOSH plot</h4>
             <div class="plot-export">
               <button class="export-btn" data-target="goshPlot" data-format="svg">SVG</button>
               <button class="export-btn" data-target="goshPlot" data-format="png">PNG</button>
               <button class="export-btn" data-target="goshPlot" data-format="tiff">TIFF</button>
             </div>
-            <svg id="goshPlot" role="img" aria-label="GOSH plot" width="520" height="420"></svg>
+            <div class="plot-scroll"><svg id="goshPlot" role="img" aria-label="GOSH plot" width="520" height="420"></svg></div>
           </div>
           <div id="goshInfo"></div>
         </details>
 
         <!-- ── Section 11: Risk of Bias (collapsed, hidden until RoB data present) ── -->
         <details class="results-section" id="robSection" style="display:none">
-          <summary class="results-section-header">Risk of Bias</summary>
+          <summary class="results-section-header"><h3>Risk of Bias</h3></summary>
           <div class="plot-block" id="robTrafficLightBlock">
-            <p class="plot-label">Risk-of-bias traffic light<button class="help-btn" data-help="plot.rob" title="Help">?</button></p>
+            <h4 class="plot-label">Risk-of-bias traffic light<button class="help-btn" data-help="plot.rob" title="Help">?</button></h4>
             <div class="plot-export">
               <button class="export-btn" data-target="robTrafficLight" data-format="svg">SVG</button>
               <button class="export-btn" data-target="robTrafficLight" data-format="png">PNG</button>
               <button class="export-btn" data-target="robTrafficLight" data-format="tiff">TIFF</button>
             </div>
-            <svg id="robTrafficLight" role="img" aria-label="Risk of bias traffic light" width="500" height="400"></svg>
+            <div class="plot-scroll"><svg id="robTrafficLight" role="img" aria-label="Risk of bias traffic light" width="500" height="400"></svg></div>
           </div>
           <div class="plot-block" id="robSummaryBlock">
-            <p class="plot-label">Risk-of-bias summary</p>
+            <h4 class="plot-label">Risk-of-bias summary</h4>
             <div class="plot-export">
               <button class="export-btn" data-target="robSummary" data-format="svg">SVG</button>
               <button class="export-btn" data-target="robSummary" data-format="png">PNG</button>
               <button class="export-btn" data-target="robSummary" data-format="tiff">TIFF</button>
             </div>
-            <svg id="robSummary" role="img" aria-label="Risk of bias summary" width="500" height="300"></svg>
+            <div class="plot-scroll"><svg id="robSummary" role="img" aria-label="Risk of bias summary" width="500" height="300"></svg></div>
           </div>
         </details>
 
         <!-- ── Section 12: Meta-regression (collapsed, hidden until moderators present) ── -->
         <details class="results-section" id="regressionSection" style="display:none">
-          <summary class="results-section-header">Meta-regression</summary>
+          <summary class="results-section-header"><h3>Meta-regression</h3></summary>
           <div id="regressionPanel"></div>
           <!-- Permutation test controls (shown when a valid regression result exists) -->
           <div id="permSection" style="display:none">
             <div class="perm-controls">
-              <label for="permIter" data-help="perm.iter">Permutations:</label>
+              <label for="permIter">Permutations:</label><button class="help-btn" data-help="perm.iter" title="Help">?</button>
               <select id="permIter">
                 <option value="99">99</option>
                 <option value="999" selected>999</option>
                 <option value="4999">4999</option>
               </select>
-              <button id="permRunBtn" class="run-btn" data-help="perm.run">Run permutation test</button>
+              <button id="permRunBtn" class="run-btn">Run permutation test</button><button class="help-btn" data-help="perm.run" title="Help">?</button>
               <button id="permCancelBtn" class="run-btn" style="display:none">Cancel</button>
             </div>
-            <div id="permProgress" aria-live="polite" style="display:none">
+            <div id="permProgress" style="display:none">
               <progress id="permProgressBar" value="0" max="100" style="width:180px;vertical-align:middle" aria-label="Permutation test progress"></progress>
               <span id="permProgressText" style="margin-left:6px;font-size:0.9em"></span>
             </div>
@@ -1075,7 +1073,8 @@
       <!-- ---- Keyboard shortcuts ---- -->
 	  <h2>Keyboard shortcuts</h2>
 	  <p class="about-quickstart">
-        <kbd>Ctrl+Enter</kbd> runs the analysis &middot; <kbd>Alt+↑</kbd>&thinsp;/&thinsp;<kbd>Alt+↓</kbd> reorders table rows.
+        <kbd>Ctrl+Enter</kbd> runs the analysis &middot; <kbd>Ctrl+Shift+C</kbd> clears the table &middot; <kbd>Alt+↑</kbd>&thinsp;/&thinsp;<kbd>Alt+↓</kbd> reorders table rows
+        &middot; <kbd>←</kbd>&thinsp;/&thinsp;<kbd>→</kbd> turns the pages of the forest plot &middot; <kbd>Esc</kbd> closes what is on top. On a Mac, use Cmd instead of Ctrl.
         <a href="#" id="replayTourLink" class="about-tour-link">Replay introduction tour →</a>
       </p>
 
@@ -1132,14 +1131,14 @@
       <!-- ---- Heterogeneity ---- -->
       <h2>Heterogeneity</h2>
       <ul>
-        <li><strong>τ² estimators:</strong> REML (default), DerSimonian–Laird (DL), Paule–Mandel (PM), Empirical Bayes (EB), Paule–Mandel Median (PMM), Generalised Q Median (GENQM), Maximum Likelihood, Hunter–Schmidt, Hedges, Sidik–Jonkman, Generalised Q (GENQ), Iterated DL (DLIT), Hunter–Schmidt corrected (HSk), Square-root GENQ (SQGENQ), EBLUP (= REML) — 15 options</li>
-        <li><strong>Pooling methods:</strong> Inverse-variance (default; RE and FE); Mantel–Haenszel (OR, RR, RD) and Peto one-step (OR only) — fixed-effects pooling that operates directly on cell counts and handles single-zero cells without a continuity correction</li>
+        <li><strong>τ² estimators:</strong> REML (default), DerSimonian–Laird (DL), Paule–Mandel (PM), Empirical Bayes (EB), Paule–Mandel Median (PMM), Generalised Q Median (GENQM), Maximum Likelihood, Hunter–Schmidt, Hedges, Sidik–Jonkman, Generalised Q (GENQ), Iterated DL (DLIT), Hunter–Schmidt corrected (HSk), Square-root GENQ (SQGENQ), EBLUP (= REML) — 15 options; EB and DLIT give the results of PM, and GENQ those of DL</li>
+        <li><strong>Pooling methods:</strong> Inverse-variance (default; RE and FE); Mantel–Haenszel (OR, RR, RD) and Peto one-step (OR only) — fixed-effect pooling that works directly on the cell counts and needs no continuity correction for a zero cell</li>
         <li><strong>Generalized linear mixed model (GLMM)</strong> — pools OR, IRR, PLO or IR from the numbers of events with their exact distribution (hypergeometric, binomial or Poisson) and normally distributed true effects, by maximum likelihood, without a continuity correction; CI normal, <em>t</em> or profile likelihood; also in subgroups, leave-one-out, cumulative analysis and meta-regression (Stijnen et al., 2010)</li>
-        <li><strong>Common language effect size (CLES)</strong> — displayed alongside the RE pooled estimate for standardised mean difference types (SMD, SMDH, SMD_paired, SMD1, SMCC); CLES = Φ(d / √2), the probability that a randomly drawn score from group 1 exceeds group 2; 95% CI transformed from the RE CI (McGraw &amp; Wong, 1992)</li>
-        <li><strong>CI methods:</strong> Normal/Wald, Knapp–Hartung, <em>t</em>-distribution, Profile Likelihood (REML, ML or GLMM)</li>
-        <li><strong>Statistics:</strong> Cochran's <em>Q</em>, <em>I</em>², <em>H</em>², τ², 95% prediction interval (Higgins 2009)</li>
-        <li><strong>Confidence intervals on heterogeneity:</strong> Profile-likelihood CIs for τ², <em>I</em>², <em>H</em>²</li>
-        <li><strong>Profile likelihood plot for τ²:</strong> full likelihood surface with LRT-based 95% CI; available when τ² estimator is ML or REML</li>
+        <li><strong>Common language effect size (CLES)</strong> — displayed alongside the RE pooled estimate for standardised mean difference types (SMD, SMDH, SMD_paired, SMD1, SMCC); CLES = Φ(d / √2), the probability that a randomly drawn score from group 1 exceeds one from group 2; its CI is transformed from the RE CI (McGraw &amp; Wong, 1992)</li>
+        <li><strong>CI methods:</strong> Normal/Wald, Knapp–Hartung, <em>t</em>-distribution, Profile Likelihood (REML, ML or GLMM); CI width 90%, 95% or 99%</li>
+        <li><strong>Statistics:</strong> Cochran's <em>Q</em>, <em>I</em>², <em>H</em>², τ², and a prediction interval from 3 studies on: <em>z</em> with the normal CI method, otherwise <em>t</em> with k − 1 df (Higgins et al., 2009, proposed k − 2)</li>
+        <li><strong>Confidence intervals on heterogeneity:</strong> Q-profile intervals for τ², <em>I</em>² and <em>H</em>² (Viechtbauer, 2007); with a GLMM, a profile likelihood interval for τ²</li>
+        <li><strong>Profile likelihood plot for τ²:</strong> the log-likelihood for each value of τ², with a likelihood-ratio CI; on the scale of τ² or τ; only with ML or REML</li>
       </ul>
 
       <!-- ---- Publication bias ---- -->
@@ -1147,7 +1146,7 @@
       <ul>
         <li><strong>Egger's regression</strong> — intercept test for funnel plot asymmetry</li>
         <li><strong>Begg's rank correlation</strong> — Kendall's τ<sub>b</sub> with tie correction</li>
-        <li><strong>FAT-PET / PET-PEESE</strong> — funnel asymmetry test and precision-effect test; when PET finds an effect (intercept, one-sided p &lt; .10) the PEESE intercept is highlighted as the corrected effect estimate, otherwise the PET intercept; the PEESE regression line is overlaid on the contour-enhanced funnel plot (Stanley &amp; Doucouliagos, 2014)</li>
+        <li><strong>FAT-PET / PET-PEESE</strong> — funnel asymmetry test and precision-effect test; when PET finds an effect (intercept, one-sided p &lt; .10) the PEESE intercept is highlighted as the corrected effect estimate, otherwise the PET intercept; the FAT-PET line and the PEESE curve are drawn in the funnel plot (Stanley, 2005, 2017; Stanley &amp; Doucouliagos, 2014)</li>
         <li><strong>Harbord's test</strong> — score-based Egger variant for binary OR studies; avoids inflated Type I error when effect size and SE share cell-count information (Harbord et al., 2006)</li>
         <li><strong>Peters' test</strong> — WLS regression on 1/<em>N</em>, testing the slope; weights are events × non-events / <em>N</em> for 2×2 tables; works with any effect type where total <em>N</em> is available; preferred over Egger for OR/RR (Peters et al., 2006)</li>
         <li><strong>Deeks' test</strong> — funnel-asymmetry test for diagnostic accuracy (DOR) studies using effective sample size as the precision surrogate and testing the slope; 0.5 is added to all cells if any study has a zero cell (Deeks et al., 2005)</li>
@@ -1155,11 +1154,11 @@
         <li><strong>Fail-safe N</strong> — Rosenthal and Orwin estimators</li>
         <li><strong>Test of Excess Significance (TES)</strong> — compares the observed number of significant studies (O) with the number expected (E) from their power, averaged over the estimated distribution of true effects N(μ̂<sub>FE</sub>, τ²); exact one-sided p; p &lt; .10 flags excess significance (Ioannidis &amp; Trikalinos, 2007; Stanley et al., 2021)</li>
         <li><strong>WAAP-WLS</strong> — Weighted Average of Adequately Powered studies; restricts pooling to studies with ≥ 80% power to detect the fixed-effect estimate; if fewer than two qualify, uses all studies; unrestricted weighted least squares, so the CI allows for heterogeneity; a WAAP near zero with a large RE estimate suggests publication bias is inflating the pooled effect (Stanley et al., 2017)</li>
-        <li><strong>Henmi-Copas bias-robust CI</strong> — confidence interval robust to publication bias; always uses DL τ² and fixed-effect weights; centred on the FE estimate with half-width u₀ × SE, where u₀ = SDR × t₀ and t₀ is solved by numerical integration over the conditional distribution of Q given R; wider than the standard RE CI when small-study effects are present (Henmi &amp; Copas, 2010)</li>
+        <li><strong>Henmi-Copas CI</strong> — confidence interval around the fixed-effect estimate, with a standard error that allows for heterogeneity (always the DL τ²); less sensitive to publication bias than the usual RE interval, but not corrected for it; with much heterogeneity often the wider of the two, also without bias (Henmi &amp; Copas, 2010)</li>
         <li><strong>Trim-and-fill</strong> (L0, R0, Q0 estimators) — imputes missing studies and reports the adjusted pooled estimate; estimator selectable in the UI</li>
         <li><strong>Funnel plot</strong> — standard or contour-enhanced (α = .10, .05, .01 regions)</li>
-        <li><strong>Selection model (Vevea–Hedges step function)</strong> — ω-weighted likelihood model; MLE mode (k ≥ 8) estimates selection weights jointly with μ and τ²; moderate and severe fixed-ω functions for sensitivity analysis (Vevea &amp; Woods 2005) or your own weights, from k ≥ 3; one-sided selection can favour positive or negative effects</li>
-        <li><strong>Continuous selection models</strong> — four smooth weight functions estimated by ML alongside μ and τ²; LRT against unweighted RE model (requires k ≥ 4):
+        <li><strong>Selection model (Vevea–Hedges step function)</strong> — estimates μ and τ² while allowing for studies that were not published because of their p-value (Vevea &amp; Hedges, 1995); the weights of the p-value intervals are estimated (needs 2 studies more than intervals: 8 with the default ones), or fixed for a sensitivity analysis, moderate or severe (Vevea &amp; Woods, 2005) or your own (k ≥ 3); one-sided selection can favour positive or negative effects</li>
+        <li><strong>Continuous selection models</strong> — four smooth weight functions estimated by ML alongside μ and τ²; LRT against the RE model without selection (requires k ≥ 4):
           <ul>
             <li><em>Half-normal</em> — w(p; δ) = e<sup>−δp²</sup> (Preston et al., 2004)</li>
             <li><em>Power</em> — w(p; δ) = (1−p)<sup>δ</sup></li>
@@ -1179,35 +1178,36 @@
       <!-- ---- Sensitivity & influence ---- -->
       <h2>Sensitivity and influence</h2>
       <ul>
-        <li><strong>Leave-one-out</strong> — flags studies whose omission would flip statistical significance</li>
+        <li><strong>Leave-one-out</strong> — the pooled result without each study in turn; marks the studies without which it changes between significant and not (p = .05)</li>
         <li><strong>Influence diagnostics</strong> — Cook's distance, DFBETA, DFFITS, covariance ratio, hat values, standardised residuals, Δτ²</li>
-        <li><strong>Influence plot</strong> — per-study leverage and Cook's distance visualised as a bubble chart</li>
-        <li><strong>BLUPs</strong> — Empirical Bayes shrunken study estimates with CIs; shows shrinkage toward μ̂ (available when τ² > 0)</li>
+        <li><strong>Influence plot</strong> — per-study leverage and Cook's distance in a scatter plot</li>
+        <li><strong>BLUPs</strong> — Empirical Bayes shrunken study estimates with CIs; shows shrinkage toward μ̂ (available when τ² > 0; not with M-H, Peto or a GLMM)</li>
         <li><strong>Baujat plot</strong> — heterogeneity contribution vs. overall influence; identifies studies that simultaneously inflate Q and shift the pooled estimate</li>
         <li><strong>Normal Q-Q plot</strong> — normal probability plot of standardised residuals; assesses the normality assumption of the RE distribution</li>
         <li><strong>Radial (Galbraith) plot</strong> — precision (1/seᵢ) vs. standardised effect (yᵢ/seᵢ); regression line through the origin has slope equal to the FE pooled estimate; dashed ±2 band flags outliers; right axis shows the effect-size scale</li>
-        <li><strong>Estimator comparison</strong> — runs all τ² estimators side-by-side on the current dataset</li>
+        <li><strong>L'Abbé plot</strong> — event rate in the treatment group against that in the control group (OR, RR, RD); shows whether the effect depends on the risk in the control group</li>
+        <li><strong>GOSH plot</strong> — fixed-effect estimate and <em>I</em>² for every non-empty subset of the studies; all subsets for k ≤ 15, a random sample for k = 16 to 30 (default 50 000 subsets), not possible with more</li>
+        <li><strong>Estimator comparison</strong> — the pooled result with each τ² estimator, side by side</li>
         <li><strong>Cumulative meta-analysis</strong> — adds studies in user-selected order (input order, precision, or effect size)</li>
       </ul>
 
       <!-- ---- Meta-regression ---- -->
       <h2>Meta-regression</h2>
-      <p>Continuous and categorical moderators; multiple moderators may be added simultaneously.
+      <p>Numeric (linear or curved) and categorical moderators; multiple moderators may be added simultaneously.
       Results include coefficients, standard errors, <em>z</em>/<em>t</em> statistics,
       <em>p</em>-values, <em>R</em>² (proportion of heterogeneity explained), and model-fit
       indices AIC, BIC, and log-likelihood (ML and REML conventions; matches metafor's
       <code>AIC.rma()</code> / <code>BIC.rma()</code>).
-      Bubble plots are generated per continuous moderator.
-      When ≥ 2 moderators are present, a <strong>Download vcov CSV</strong> button exports
-      the full coefficient covariance matrix (rows and columns labelled by predictor name),
-      useful for custom contrasts and replication.</p>
+      A bubble plot is drawn for each numeric moderator.
+      The <strong>Download vcov as CSV</strong> button saves the covariance matrix of the coefficients
+      (rows and columns labelled by predictor name), for calculations of your own.</p>
       <p>When two or more moderators are present, the per-moderator tests panel shows
       both a <strong>Wald QM</strong> statistic and a <strong>Likelihood Ratio Test
       (LRT)</strong> for each moderator. LRT = 2·(LL<sub>ML,full</sub> −
       LL<sub>ML,reduced</sub>) ~ χ²(df); the reduced model omits that moderator's
       columns. With a τ² estimator, the LRT always uses ML estimation internally, whichever
       estimator is selected, since REML log-likelihoods cannot be compared across different
-      fixed-effect structures (Verbeke &amp; Molenberghs 2000).</p>
+      fixed-effect structures. With few studies the two tests can differ.</p>
       <p><strong>With a GLMM</strong> (OR, IRR, PLO, IR), the meta-regression is a generalized linear
       mixed model of the numbers of events, fitted by maximum likelihood without a continuity
       correction, as <code>rma.glmm(mods = )</code> in metafor (<code>model = "CM.EL"</code> for OR
@@ -1218,8 +1218,8 @@
       precision, not weights. If a coefficient would be infinite or the model does not converge, the
       app says so and gives no numbers. Scale moderators (location-scale model) use inverse variance
       with ML.</p>
-      <p><strong>Non-linear transforms</strong> for continuous moderators are available via
-      the transform dropdown when adding a moderator:</p>
+      <p><strong>Curves.</strong> Choose the form of a numeric moderator in the
+      list beside its name when you add it:</p>
       <ul>
         <li><strong>Linear</strong> (default) — standard single-column predictor</li>
         <li><strong>Quadratic (x²)</strong> — adds x² to the design matrix (quadratic curve)</li>
@@ -1235,7 +1235,7 @@
       <p><strong>Interaction terms</strong> — once two or more moderators exist, an
       <em>Interaction terms</em> row lets you add an A×B term from two existing moderators;
       the product columns are computed automatically (no extra data column needed). A
-      continuous×continuous interaction adds one column (x₁·x₂); continuous×categorical adds
+      linear×linear interaction adds one column (x₁·x₂); linear×categorical adds
       k−1 columns; categorical×categorical adds (j−1)×(k−1) columns. Main effects are kept
       automatically, and each interaction receives its own Wald QM and LRT in the per-term
       table.</p>
@@ -1251,9 +1251,9 @@
       Q<sub>M</sub> and each per-moderator Q<sub>M</sub>. Moderator values are shuffled
       across studies, and τ² is estimated again each time, to build the null distribution.
       Permutation p = share of the statistics, including the observed one, that are at least Q<sub>M,obs</sub>.
-      Recommended when k &lt; 20 and parametric approximations may be unreliable
-      (Higgins &amp; Thompson, 2004). Runs in a Web Worker with a live progress bar;
-      equivalent to <code>metafor::permutest(res, iter=999)</code>. Not available with a GLMM.</p>
+      Choose 99, 999 or 4999 permutations. Most useful with fewer than about 20 studies, when the
+      usual p-values can be too small (Higgins &amp; Thompson, 2004). Runs in the background with a
+      progress bar; the same test as <code>permutest()</code> in metafor. Not available with a GLMM.</p>
 
       <p><strong>Custom contrasts</strong> — after running a meta-regression, expand the
       <em>Custom contrasts</em> panel to test any linear combination of coefficients:
@@ -1266,7 +1266,8 @@
       τ̂²ᵢ = exp(Zᵢγ̂). Estimated by ML via profile likelihood (BFGS optimizer).
       Output includes separate coefficient tables for location (β) and scale (γ),
       a Wald test per moderator, and a likelihood ratio test comparing the full scale
-      model against the intercept-only scale model. Equivalent to
+      model against the intercept-only scale model. A warning appears if a wider search
+      finds a solution that fits clearly better. Equivalent to
       <code>rma(..., scale = ~ ..., method = "ML")</code> in metafor, also with the t and
       Knapp-Hartung methods (Viechtbauer &amp; López-López, 2022).</p>
 
@@ -1278,25 +1279,25 @@
 
       <!-- ---- Risk of bias ---- -->
       <h2>Risk of bias</h2>
-      <p>User-defined RoB domains with Low / Some concerns / High / Not reported ratings per study.
+      <p>User-defined RoB domains with Low / Some concerns / High / No information ratings per study.
       Visualised as a per-study traffic light grid and a per-domain summary bar chart.</p>
 
       <!-- ---- Bayesian meta-analysis ---- -->
       <h2>Bayesian meta-analysis</h2>
-      <p>Conjugate normal-normal random-effects model fit by numerical integration over τ —
-      no MCMC, no external libraries. Prior on μ: N(μ₀, σ<sub>μ</sub>²); prior on τ: HalfNormal(σ<sub>τ</sub>).
-      Because the prior on μ is conjugate given τ, the marginal posterior of μ is an analytic mixture of
-      normals. Reports posterior mean and 95% credible interval for μ (overall effect) and τ (heterogeneity SD),
-      plus posterior density plots for both parameters. Diffuse priors recover the REML random-effects estimate.</p>
+      <p>The random-effects model with a prior for the overall effect μ, N(μ₀, σ<sub>μ</sub>²), and for the
+      heterogeneity SD τ, HalfNormal(σ<sub>τ</sub>). Presets: Default, Weakly informative, Sceptical; or your own values.
+      Calculated by numerical integration over τ, without simulation (MCMC), so the results are the same every time.
+      Reports the posterior mean and credible interval of μ and τ, with density plots of both. Very wide priors
+      give results close to the ordinary random-effects estimate, if there are more than a few studies.
+      Not available with M-H, Peto or a GLMM.</p>
       <p><strong>Bayes Factor BF<sub>10</sub></strong> — tests H<sub>1</sub>: μ ≠ 0 vs
       H<sub>0</sub>: μ = 0 as the ratio of the marginal likelihoods, which equals the
-      Savage-Dickey density ratio. Reported with log(BF<sub>10</sub>) and a Jeffreys (1961) verbal
-      interpretation (Anecdotal / Moderate / Strong / Very strong / Decisive).</p>
-      <p><strong>Prior sensitivity analysis</strong> — loops the Bayesian model over a 3 × 3 grid of
-      (σ<sub>μ</sub>, σ<sub>τ</sub>) pairs ({0.5, 1, 2} × {0.25, 0.5, 1}, nine combinations) and
-      tabulates the posterior mean, credible interval, and BF<sub>10</sub> for each. Triggered by the
-      <em>Prior Sensitivity</em> button. Robust conclusions are stable across the grid; prior-sensitive
-      results indicate the posterior is informed by the prior and should be reported with caution.</p>
+      Savage-Dickey density ratio. Reported with log(BF<sub>10</sub>) and a label for the strength
+      of the evidence, on the scale of Jeffreys (1961) with newer names (Lee &amp; Wagenmakers, 2013).</p>
+      <p><strong>Prior sensitivity analysis</strong> — repeats the model with nine pairs of prior SDs
+      (σ<sub>μ</sub> 0.5, 1 or 2; σ<sub>τ</sub> 0.25, 0.5 or 1) and shows the posterior mean, credible interval and
+      BF<sub>10</sub> of each. The table is made automatically. If the results change clearly between the priors,
+      there are too few data to outweigh them; report the table then.</p>
 
       <!-- ---- Dependent effect sizes ---- -->
       <h2>Dependent effect sizes</h2>
@@ -1313,25 +1314,25 @@
           </tr>
           <tr>
             <td><strong>RVE</strong></td>
-            <td>Separate WLS estimator with a working covariance model; CR1 sandwich SE</td>
-            <td>ρ — within-cluster correlation (default 0.80)</td>
+            <td>Separate estimate with weights from a working model, and a sandwich SE with correction m/(m − 1). CORR: sampling errors in a cluster are correlated; HIER: true effects vary between and within clusters. Does not use moderators</td>
+            <td>CORR or HIER; with CORR also ρ, the correlation within a cluster (default 0.80)</td>
           </tr>
           <tr>
             <td><strong>Three-level</strong></td>
-            <td>Explicit decomposition into σ²<sub>within</sub> and σ²<sub>between</sub>; REML via BFGS; decomposed I²</td>
-            <td>—</td>
+            <td>Explicit decomposition into σ²<sub>within</sub> and σ²<sub>between</sub>; decomposed I²</td>
+            <td>REML (default) or ML</td>
           </tr>
         </tbody>
       </table>
       <p>Not available with M-H or Peto pooling methods. With a GLMM, RVE and the three-level model are
       not available, and neither the pooled result nor the meta-regression has a cluster-robust SE.
-      Based on Hedges, Tipton &amp; Johnson (2010) and Van den Noortgate et al. (2013).</p>
+      Based on Hedges, Tipton &amp; Johnson (2010), Cheung (2014) and Van den Noortgate et al. (2013).</p>
 
       <!-- ---- Multivariate meta-analysis ---- -->
       <h2>Multivariate meta-analysis</h2>
       <p>Switch to <strong>Multivariate</strong> mode to jointly synthesise <strong>P ≥ 2 correlated outcomes</strong>
-      observed within the same studies. Within-study covariance is imputed via <code>vcalc</code>
-      (V<sub>jk</sub> = ρ·√v<sub>j</sub>·√v<sub>k</sub>, constant-ρ assumption); between-study
+      observed within the same studies. The covariance within studies is calculated from a correlation ρ that you set, the same for all
+      (V<sub>jk</sub> = ρ·√v<sub>j</sub>·√v<sub>k</sub>, default 0.5; as <code>vcalc()</code> in metafor); between-study
       heterogeneity is modelled through a P × P matrix Ψ.</p>
       <table class="stat-table">
         <thead><tr><th>Ψ structure</th><th>Parameters</th><th>Description</th></tr></thead>
@@ -1341,12 +1342,11 @@
           <tr><td><strong>UN</strong></td><td>P(P+1)/2</td><td>Unstructured: full Cholesky-parameterised Ψ; all correlations free</td></tr>
         </tbody>
       </table>
-      <p>Estimation by REML or ML via BFGS. Optional meta-regression adds common moderator slopes.
-      Reports per-outcome pooled estimates, the Ψ̂ matrix, per-outcome I², residual heterogeneity
-      Q<sub>E</sub>, omnibus moderator test Q<sub>M</sub>, AIC / BIC / log-likelihood, and per-outcome
-      forest plots.</p>
+      <p>Estimation by REML or ML. Moderators have a separate slope for each outcome or one common slope.
+      Reports per-outcome pooled estimates, the Ψ̂ matrix, per-outcome I² (from all studies and their correlations, as on metafor's website), residual heterogeneity
+      Q<sub>E</sub>, omnibus moderator test Q<sub>M</sub>, AIC / BIC / AICc / log-likelihood, and forest plots, one per outcome or combined.</p>
       <p><strong>CI method:</strong> Normal (z) or t-distribution (df = n − q). The t-method widens
-      CIs and converts Q<sub>M</sub> to an F-test; recommended for small k. Equivalent to
+      CIs and turns Q<sub>M</sub> into an F-test; better with few studies. The same as
       <code>rma.mv(test = "t")</code> in metafor. Based on Berkey et al. (1998) and Jackson,
       Riley &amp; White (2011).</p>
 
@@ -1358,26 +1358,26 @@
           <thead><tr><th>Plot</th><th>Description</th></tr></thead>
           <tbody>
             <tr><td>Forest plot</td><td>Study CIs + pooled diamond(s). Toggle FE / RE / both. Paginated.</td></tr>
-            <tr><td>Funnel plot</td><td>Effect vs. SE with Egger regression line. Standard or contour-enhanced (p-value regions).</td></tr>
-            <tr><td>Influence plot</td><td>Per-study leverage and Cook's distance visualised as a bubble chart.</td></tr>
+            <tr><td>Funnel plot</td><td>Effect vs. SE, with the line of FAT-PET, which is also that of Egger's test, and the PEESE curve. Standard or contour-enhanced (p-value regions).</td></tr>
+            <tr><td>Influence plot</td><td>Hat value (weight share) and Cook's distance of each study, with their thresholds.</td></tr>
             <tr><td>BLUPs</td><td>Dual caterpillar: observed <em>y</em><sub>i</sub> (gray) vs. shrunken BLUP (accent) per study. Shrinkage lines and hover tooltips. Only shown when τ² > 0.</td></tr>
             <tr><td>Baujat plot</td><td>Heterogeneity contribution vs. overall influence; quadrant guides at the mean.</td></tr>
-            <tr><td>Normal Q-Q plot</td><td>Normal probability plot of standardised residuals <em>z</em><sub>i</sub> = (<em>y</em><sub>i</sub> − μ̂) / √(<em>v</em><sub>i</sub> + τ²). Reference line through Q1/Q3. Orange points: |<em>z</em>| > 2.</td></tr>
+            <tr><td>Normal Q-Q plot</td><td>Normal probability plot of standardised residuals <em>z</em><sub>i</sub> = (<em>y</em><sub>i</sub> − μ̂) / √((<em>v</em><sub>i</sub> + τ²)(1 − <em>h</em><sub>i</sub>)), with <em>h</em><sub>i</sub> the study's share of the weight. Reference line through Q1/Q3. Orange points: |<em>z</em>| > 2.</td></tr>
             <tr><td>Radial (Galbraith) plot</td><td>Precision (1/seᵢ) vs. standardised effect (yᵢ/seᵢ). Solid line through origin with slope = FE pooled estimate; dashed ±2 band. Orange points: outliers (|yᵢ/seᵢ − θ·xᵢ| > 2). Right axis shows effect-size scale.</td></tr>
             <tr><td>L'Abbé plot</td><td>Treatment vs. control event rate per study (binary outcomes: OR, RR, RD). Reference diagonal = no effect; solid curve = pooled estimate.</td></tr>
             <tr><td>Cumulative forest plot</td><td>Cumulative pooled estimate as studies are added in sequence. Log axis for ratios. Paginated.</td></tr>
             <tr><td>Cumulative funnel plot</td><td>Funnel at each cumulative step; slider-controlled.</td></tr>
             <tr><td>Orchard plot</td><td>Effect estimates as precision-sized dots with RE diamond, CI and prediction interval; with subgroups, the estimate and CI of each group.</td></tr>
-            <tr><td>Caterpillar plot</td><td>Studies sorted by effect size with 95% CIs; group colour-coding. Paginated.</td></tr>
+            <tr><td>Caterpillar plot</td><td>Studies sorted by effect size with their CIs; group colour-coding. Paginated.</td></tr>
             <tr><td>P-curve</td><td>Distribution of significant <em>p</em>-values with right-skew and flatness tests.</td></tr>
             <tr><td>P-uniform</td><td>Publication-bias-corrected effect size estimate.</td></tr>
             <tr><td>RoB traffic light</td><td>Per-study, per-domain ratings as a colour-coded grid.</td></tr>
             <tr><td>RoB summary</td><td>Stacked bar chart of domain-level rating distributions.</td></tr>
-            <tr><td>Bubble plots</td><td>Meta-regression fit per continuous moderator, bubbles sized by weight (with a GLMM, by precision, 1/v<sub>i</sub>).</td></tr>
-            <tr><td>GOSH plot</td><td>Graphical display of study heterogeneity: I² and μ̂ for every non-empty subset of studies. Reveals influential studies and heterogeneity patterns invisible to leave-one-out. Enumerated exactly for k ≤ 15; random-sampled for k ≤ 30.</td></tr>
+            <tr><td>Bubble plots</td><td>Meta-regression fit per numeric moderator, bubbles sized by weight (with a GLMM, by precision, 1/v<sub>i</sub>).</td></tr>
+            <tr><td>GOSH plot</td><td>Graphical display of study heterogeneity: I² and μ̂ for every non-empty subset of studies. Reveals influential studies and heterogeneity patterns invisible to leave-one-out. All subsets for k ≤ 15, a random sample for k = 16 to 30.</td></tr>
             <tr><td>Profile likelihood (τ²)</td><td>Profile log-likelihood curve for τ² with a CI from likelihood-ratio inversion (LRT). Available for ML and REML only. x-axis toggles between τ² and τ.</td></tr>
-            <tr><td>Bayesian posterior (μ)</td><td>Marginal posterior density of the overall effect μ with 95% credible interval shaded.</td></tr>
-            <tr><td>Bayesian posterior (τ)</td><td>Marginal posterior density of the heterogeneity SD τ with 95% credible interval shaded.</td></tr>
+            <tr><td>Bayesian posterior (μ)</td><td>Marginal posterior density of the overall effect μ with the credible interval shaded.</td></tr>
+            <tr><td>Bayesian posterior (τ)</td><td>Marginal posterior density of the heterogeneity SD τ with the credible interval shaded.</td></tr>
           </tbody>
         </table>
       </div>
@@ -1385,15 +1385,16 @@
       <!-- ---- Data input ---- -->
       <h2>Data input</h2>
       <ul>
-        <li><strong>Manual entry</strong> — inline editable table with per-field validation and error highlighting; rows can be reordered by drag-and-drop or <kbd>Alt+↑</kbd> / <kbd>Alt+↓</kbd></li>
-        <li><strong>CSV import</strong> — auto-detects delimiter and effect type from column headers; preview panel with column-mapping controls before committing</li>
+        <li><strong>Manual entry</strong> — inline editable table with per-field validation, error highlighting and a message that says what is missing or wrong; rows in which nothing is typed are ignored; rows can be reordered by drag-and-drop or <kbd>Alt+↑</kbd> / <kbd>Alt+↓</kbd></li>
+        <li><strong>CSV import</strong> — auto-detects delimiter and effect type from column headers; reads UTF-8, UTF-16 and Windows-1252 files; preview panel with column-mapping controls, and what cannot be read, before committing</li>
         <li><strong>Session save / load</strong> — full application state (data, settings, moderators, RoB ratings) serialised to JSON</li>
-        <li><strong>Auto-save</strong> — drafts written to <code>localStorage</code>; a recovery banner appears on reload if unsaved changes exist</li>
+        <li><strong>Auto-save</strong> — the work is saved in the browser (<code>localStorage</code>) and restored on the next load; the page says when it cannot save, or when another tab has saved other work</li>
+        <li><strong>Undo</strong> — for clearing, importing, loading a session and removing rows, moderators and risk-of-bias domains; a change of effect type keeps what was typed</li>
         <li><strong>Cluster ID column</strong> — optional study identifier for dependent effect sizes (e.g. multiple outcomes or subgroups from the same trial); activates cluster-robust SE, RVE, and three-level meta-analysis sections in the results panel</li>
       </ul>
       <p>CSV column names match the input fields for each effect type (e.g. <code>m1, sd1, n1, m2, sd2, n2</code>
-      for MD; <code>a, b, c, d</code> for OR). A <code>label</code> column is optional but recommended.
-      A <code>group</code> column assigns studies to subgroups.</p>
+      for MD; <code>a, b, c, d</code> for OR). A <code>Study</code> column with the study names is optional but recommended.
+      A <code>Group</code> column assigns studies to subgroups, a <code>Cluster</code> column to clusters. Every other named column becomes a moderator.</p>
 
       <!-- ---- Export ---- -->
       <h2>Export</h2>
@@ -1402,84 +1403,153 @@
         <li><strong>Word (.docx)</strong> — exports all results tables and plots to a Word document via OOXML/JSZip; no server required</li>
         <li><strong>PDF</strong> — via the browser's print dialog</li>
         <li><strong>SVG / PNG / TIFF</strong> — individual plot export from each plot's toolbar</li>
-        <li><strong>Plot style presets</strong> — a single dropdown (App default / Cochrane / JAMA / Black &amp; white) applies a consistent visual theme to every plot simultaneously; journal presets produce self-contained SVGs with resolved colours suitable for Word and PDF submission</li>
-        <li>All tables use <strong>APA 7th edition style</strong> — no vertical lines, merged CI columns, <em>Note</em> paragraphs</li>
+        <li><strong>Plot style presets</strong> — a single dropdown (App default / Cochrane / JAMA / Black &amp; white) applies a consistent visual theme to every plot simultaneously; journal presets have fixed colours on white; App default follows light or dark mode, except in Word reports and Print / PDF, which are always light</li>
+        <li>All tables use <strong>APA 7th edition style</strong> — no vertical lines, and a <em>Note</em> below the table; a list of references for the methods used closes the report</li>
       </ul>
 
       <!-- ---- References ---- -->
       <h2>Statistical references</h2>
       <ol class="about-refs">
-        <li>Agresti A (1980). Generalized odds ratios for ordinal data. <em>Biometrics,</em> 36(1), 59–67.</li>
-        <li>Akaike H (1974). A new look at the statistical model identification. <em>IEEE Trans Autom Control,</em> 19(6), 716–723.</li>
-        <li>Berkey CS, Hoaglin DC, Antczak-Bouckoms A, Mosteller F, Colditz GA (1998). Meta-analysis of multiple outcomes by regression with random effects. <em>Stat Med,</em> 17(22), 2537–2550.</li>
-        <li>Blom G (1958). <em>Statistical Estimates and Transformed Beta-Variables.</em> Wiley.</li>
-        <li>Bonett DG (2002). Sample size requirements for testing and estimating coefficient alpha. <em>J Educ Behav Stat,</em> 27(4), 335–340.</li>
-        <li>Borenstein M, Hedges LV, Higgins JPT, Rothstein HR (2009). <em>Introduction to Meta-Analysis.</em> Wiley.</li>
-        <li>Burnham KP, Anderson DR (2002). <em>Model Selection and Multimodel Inference</em> (2nd ed.). Springer.</li>
-        <li>Cheung MWL (2014). Modeling dependent effect sizes with three-level meta-analyses: A structural equation modeling approach. <em>Psychol Methods,</em> 19(2), 211–229.</li>
-        <li>Citkowicz M, Vevea JL (2017). A parsimonious weight function for modeling publication bias. <em>Psychol Methods,</em> 22(1), 28–41.</li>
-        <li>Deeks JJ, Macaskill P, Irwig L (2005). The performance of tests of publication bias and other sample size effects in systematic reviews of diagnostic test accuracy was assessed. <em>J Clin Epidemiol,</em> 58(9), 882–893.</li>
-        <li>DerSimonian R, Laird N (1986). Meta-analysis in clinical trials. <em>Controlled Clinical Trials,</em> 7, 177–188.</li>
-        <li>Feldt LS (1965). The approximate sampling distribution of Kuder-Richardson reliability coefficient twenty. <em>Psychometrika,</em> 30(3), 357–370.</li>
-        <li>Francis G (2013). Replication, statistical consistency, and publication bias. <em>J Math Psychol,</em> 57(5), 153–169.</li>
-        <li>Galbraith RF (1988). Graphical display of estimates having differing standard errors. <em>Technometrics,</em> 30(3), 271–281.</li>
-        <li>Gelman A, Carlin JB, Stern HS, Dunson DB, Vehtari A, Rubin DB (2013). <em>Bayesian Data Analysis</em> (3rd ed.). CRC Press.</li>
-        <li>Hakstian AR, Whalen TE (1976). A k-sample significance test for independent alpha coefficients. <em>Psychometrika,</em> 41(2), 219–231.</li>
-        <li>Harbord RM, Egger M, Sterne JAC (2006). A modified test for small-study effects in meta-analyses of controlled trials with binary endpoints. <em>Stat Med,</em> 25(20), 3443–3457.</li>
-        <li>Harville DA (1977). Maximum likelihood approaches to variance component estimation and to related problems. <em>J Am Stat Assoc,</em> 72(358), 320–338.</li>
-        <li>Hedges LV (1981). Distribution theory for Glass's estimator of effect size and related estimators. <em>J Educ Stat,</em> 6(2), 107–128.</li>
-        <li>Hedges LV, Olkin I (1985). <em>Statistical Methods for Meta-Analysis.</em> Academic Press.</li>
-        <li>Hedges LV, Tipton E, Johnson MC (2010). Robust variance estimation in meta-regression with dependent effect size estimates. <em>Res Synth Methods,</em> 1, 39–65.</li>
-        <li>Higgins JPT, Thompson SG (2004). Controlling the risk of spurious findings from meta-regression. <em>Stat Med,</em> 23(11), 1663–1682.</li>
-        <li>Higgins JPT, Thompson SG, Spiegelhalter DJ (2009). A re-evaluation of random-effects meta-analysis. <em>J R Stat Soc A,</em> 172, 137–159.</li>
-        <li>Henmi M, Copas JB (2010). Confidence intervals for random effects meta-analysis and robustness to publication bias. <em>Stat Med,</em> 29(29), 2969–2983.</li>
-        <li>Holm S (1979). A simple sequentially rejective multiple test procedure. <em>Scand J Stat,</em> 6(2), 65–70.</li>
-        <li>Ioannidis JPA (2013). Clarifications on the application and interpretation of the test for excess significance and its extensions. <em>J Math Psychol,</em> 57(5), 184–187.</li>
-        <li>Ioannidis JPA, Trikalinos TA (2007). An exploratory test for an excess of significant findings. <em>Clin Trials,</em> 4(3), 245–253.</li>
-        <li>Jackson D, Law M, Stijnen T, Viechtbauer W, White IR (2018). A comparison of seven random-effects models for meta-analyses that estimate the summary odds ratio. <em>Stat Med,</em> 37(7), 1059–1085.</li>
-        <li>Jackson D, Riley R, White IR (2011). Multivariate meta-analysis: Potential and promise. <em>Stat Med,</em> 30(20), 2481–2498.</li>
-        <li>Jeffreys H (1961). <em>Theory of Probability</em> (3rd ed.). Oxford University Press.</li>
-        <li>Kraemer HC (1975). On estimation and hypothesis testing problems for correlation coefficients. <em>Psychometrika,</em> 40(4), 473–485.</li>
-        <li>Knapp G, Hartung J (2003). Improved tests for a random effects meta-regression with a single covariate. <em>Stat Med,</em> 22, 2693–2710.</li>
-        <li>Lajeunesse MJ (2015). Bias and correction for the log response ratio in ecological meta-analysis. <em>Ecology,</em> 96(8), 2056–2063.</li>
-        <li>Mantel N, Haenszel W (1959). Statistical aspects of the analysis of data from retrospective studies of disease. <em>J Natl Cancer Inst,</em> 22, 719–748.</li>
-        <li>McGraw KO, Wong SP (1992). A common language effect size statistic. <em>Psychol Bull,</em> 111(2), 361–365.</li>
-        <li>Morris CN (1983). Parametric empirical Bayes inference: Theory and applications. <em>J Am Stat Assoc,</em> 78(381), 47–55.</li>
-        <li>Morris SB (2008). Estimating effect sizes from pretest-posttest-control group designs. <em>Org Res Methods,</em> 11, 364–386.</li>
-        <li>Olkin I, Pratt JW (1958). Unbiased estimation of certain correlation coefficients. <em>Ann Math Stat,</em> 29(1), 201–211.</li>
-        <li>Olkin I, Dahabreh IJ, Trikalinos TA (2012). GOSH — a graphical display of study heterogeneity. <em>Res Synth Methods,</em> 3(3), 214–223.</li>
-        <li>Paule RC, Mandel J (1982). Consensus values and weighting factors. <em>J Res Natl Bur Stand,</em> 87, 377–385.</li>
-        <li>Pearson K (1900). Mathematical contributions to the theory of evolution. VII. On the correlation of characters not quantitatively measurable. <em>Phil Trans R Soc Lond A,</em> 195, 1–47.</li>
-        <li>Peters JL, Sutton AJ, Jones DR, Abrams KR, Rushton L (2006). Comparison of two methods to detect publication bias in meta-analysis. <em>JAMA,</em> 295(6), 676–680.</li>
-        <li>Peto R, Pike MC, Armitage P, et al. (1976). Design and analysis of randomized clinical trials requiring prolonged observation of each patient. <em>Br J Cancer,</em> 34, 585–612.</li>
-        <li>Preston C, Ashby D, Smyth R (2004). Adjusting for publication bias: modelling the selection process. <em>J Eval Clin Pract,</em> 10(2), 313–322.</li>
-        <li>Riley RD, Abrams KR, Lambert PC, Sutton AJ, Thompson JR (2007). An evaluation of bivariate random-effects meta-analysis for the joint synthesis of two correlated outcomes. <em>Stat Med,</em> 26(1), 78–97.</li>
-        <li>Rücker G, Schwarzer G, Carpenter J (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. <em>Stat Med,</em> 27(5), 746–763.</li>
-        <li>Schwarz G (1978). Estimating the dimension of a model. <em>Ann Stat,</em> 6(2), 461–464.</li>
-        <li>Senior AM, Viechtbauer W, Nakagawa S (2020). Revisiting and expanding the meta-analysis of variation: The log coefficient of variation ratio. <em>Res Synth Methods,</em> 11(4), 553–567.</li>
-        <li>Simonsohn U, Nelson LD, Simmons JP (2014). P-curve: A key to the file-drawer. <em>J Exp Psychol Gen,</em> 143(2), 534–547.</li>
-        <li>Simonsohn U, Simmons JP, Nelson LD (2015). Better p-curves: Making p-curve analysis more robust to errors, fraud, and ambitious p-hacking, a reply to Ulrich and Miller (2015). <em>J Exp Psychol Gen,</em> 144(6), 1146–1152.</li>
-        <li>Stanley TD (2017). Limitations of PET-PEESE and other meta-analysis methods. <em>Soc Psychol Personal Sci,</em> 8(5), 581–591.</li>
-        <li>Stanley TD, Doucouliagos H (2014). Meta-regression approximations to reduce publication selection bias. <em>Res Synth Methods,</em> 5(1), 60–78.</li>
-        <li>Stanley TD, Doucouliagos H (2017). Neither fixed nor random: Weighted least squares meta-regression. <em>Res Synth Methods,</em> 8(1), 19–42.</li>
-        <li>Stanley TD, Doucouliagos H, Ioannidis JPA (2017). Finding the power to reduce publication bias. <em>Stat Med,</em> 36(10), 1580–1598.</li>
-        <li>Stanley TD, Doucouliagos H, Ioannidis JPA, Carter EC (2021). Detecting publication selection bias through excess statistical significance. <em>Res Synth Methods,</em> 12(6), 776–795.</li>
-        <li>Stijnen T, Hamza TH, Özdemir P (2010). Random effects meta-analysis of event outcome in the framework of the generalized linear mixed model with applications in sparse data. <em>Stat Med,</em> 29(29), 3046–3067.</li>
-        <li>Stone CJ, Koo C-Y (1985). Additive splines in statistics. <em>ASA Proceedings of the Statistical Computing Section,</em> 45–48.</li>
-        <li>Thompson SG, Sharp SJ (1999). Explaining heterogeneity in meta-analysis: a comparison of methods. <em>Stat Med,</em> 18(20), 2693–2708.</li>
-        <li>van Aert RCM, Wicherts JM, van Assen MALM (2016). Conducting meta-analyses based on p values: Reservations and recommendations for applying p-uniform and p-curve. <em>Perspect Psychol Sci,</em> 11(5), 713–729.</li>
-        <li>van Assen MALM, van Aert RCM, Wicherts JM (2015). Meta-analysis using effect size distributions of only statistically significant studies. <em>Psychol Methods,</em> 20(3), 293–309.</li>
-        <li>Van den Noortgate W, López-López JA, Marín-Martínez F, Sánchez-Meca J (2013). Three-level meta-analysis of dependent effect sizes. <em>Behav Res Methods,</em> 45(2), 576–594.</li>
-        <li>Vevea JL, Hedges LV (1995). A general linear model for estimating effect size in the presence of publication bias. <em>Psychometrika,</em> 60(3), 419–435.</li>
-        <li>Vevea JL, Woods CM (2005). Publication bias in research synthesis: Sensitivity analysis using a priori weight functions. <em>Psychol Methods,</em> 10(4), 428–443.</li>
-        <li>Viechtbauer W (2005). Bias and efficiency of meta-analytic variance estimators in the random-effects model. <em>J Educ Behav Stat,</em> 30, 261–293.</li>
-        <li>Viechtbauer W (2007). Confidence intervals for the amount of heterogeneity in meta-analysis. <em>Stat Med,</em> 26(1), 37–52.</li>
-        <li>Viechtbauer W (2010). Conducting meta-analyses in R with the metafor package. <em>J Stat Softw,</em> 36(3), 1–48.</li>
-        <li>Viechtbauer W, Cheung MWL (2010). Outlier and influence diagnostics for meta-analysis. <em>Res Synth Methods,</em> 1(2), 112–125.</li>
-        <li>Viechtbauer W, López-López JA (2022). Location-scale models for meta-analysis. <em>Res Synth Methods,</em> 13(6), 697–715.</li>
-        <li>Wagenmakers EJ, Lodewyckx T, Kuriyal H, Grasman R (2010). Bayesian hypothesis testing for psychologists: A tutorial on the Savage-Dickey method. <em>Cogn Psychol,</em> 60(3), 158–189.</li>
-        <li>Yule GU (1900). On the association of attributes in statistics. <em>Phil Trans R Soc Lond A,</em> 194, 257–319.</li>
-        <li>Yule GU (1912). On the methods of measuring association between two attributes. <em>J R Stat Soc,</em> 75(6), 579–642.</li>
+        <li>Agresti, A. (1980). Generalized odds ratios for ordinal data. <em>Biometrics, 36</em>(1), 59–67.</li>
+        <li>Akaike, H. (1974). A new look at the statistical model identification. <em>IEEE Transactions on Automatic Control, 19</em>(6), 716–723.</li>
+        <li>Anzures-Cabrera, J., &amp; Higgins, J. P. T. (2010). Graphical displays for meta-analysis: An overview with suggestions for practice. <em>Research Synthesis Methods, 1</em>(1), 66–80.</li>
+        <li>Barendregt, J. J., Doi, S. A., Lee, Y. Y., Norman, R. E., &amp; Vos, T. (2013). Meta-analysis of prevalence. <em>Journal of Epidemiology and Community Health, 67</em>(11), 974–978.</li>
+        <li>Baujat, B., Mahé, C., Pignon, J.-P., &amp; Hill, C. (2002). A graphical method for exploring heterogeneity in meta-analyses: Application to a meta-analysis of 65 trials. <em>Statistics in Medicine, 21</em>(18), 2641–2652.</li>
+        <li>Becker, B. J. (2005). Failsafe N or file-drawer number. In H. R. Rothstein, A. J. Sutton, &amp; M. Borenstein (Eds.), <em>Publication bias in meta-analysis: Prevention, assessment and adjustments</em> (pp. 111–125). Wiley.</li>
+        <li>Begg, C. B., &amp; Mazumdar, M. (1994). Operating characteristics of a rank correlation test for publication bias. <em>Biometrics, 50</em>(4), 1088–1101.</li>
+        <li>Belsley, D. A., Kuh, E., &amp; Welsch, R. E. (1980). <em>Regression diagnostics: Identifying influential data and sources of collinearity</em>. Wiley.</li>
+        <li>Berkey, C. S., Hoaglin, D. C., Antczak-Bouckoms, A., Mosteller, F., &amp; Colditz, G. A. (1998). Meta-analysis of multiple outcomes by regression with random effects. <em>Statistics in Medicine, 17</em>(22), 2537–2550.</li>
+        <li>Blom, G. (1958). <em>Statistical estimates and transformed beta-variables</em>. Wiley.</li>
+        <li>Bonett, D. G. (2002). Sample size requirements for testing and estimating coefficient alpha. <em>Journal of Educational and Behavioral Statistics, 27</em>(4), 335–340.</li>
+        <li>Bonett, D. G. (2009). Meta-analytic interval estimation for standardized and unstandardized mean differences. <em>Psychological Methods, 14</em>(3), 225–238.</li>
+        <li>Borenstein, M., &amp; Higgins, J. P. T. (2013). Meta-analysis and subgroups. <em>Prevention Science, 14</em>(2), 134–143.</li>
+        <li>Borenstein, M., Hedges, L. V., Higgins, J. P. T., &amp; Rothstein, H. R. (2009). <em>Introduction to meta-analysis</em>. Wiley.</li>
+        <li>Borenstein, M., Hedges, L. V., Higgins, J. P. T., &amp; Rothstein, H. R. (2010). A basic introduction to fixed-effect and random-effects models for meta-analysis. <em>Research Synthesis Methods, 1</em>(2), 97–111.</li>
+        <li>Borenstein, M., Higgins, J. P. T., Hedges, L. V., &amp; Rothstein, H. R. (2017). Basics of meta-analysis: I² is not an absolute measure of heterogeneity. <em>Research Synthesis Methods, 8</em>(1), 5–18.</li>
+        <li>Brannick, M. T., Potter, S. M., Benitez, B., &amp; Morris, S. B. (2019). Bias and precision of alternate estimators in meta-analysis: Benefits of blending Schmidt-Hunter and Hedges approaches. <em>Organizational Research Methods, 22</em>(2), 490–514.</li>
+        <li>Brown, M. B., &amp; Benedetti, J. K. (1977). On the mean and variance of the tetrachoric correlation coefficient. <em>Psychometrika, 42</em>(3), 347–355.</li>
+        <li>Burnham, K. P., &amp; Anderson, D. R. (2002). <em>Model selection and multimodel inference: A practical information-theoretic approach</em> (2nd ed.). Springer.</li>
+        <li>Cheung, M. W.-L. (2014). Modeling dependent effect sizes with three-level meta-analyses: A structural equation modeling approach. <em>Psychological Methods, 19</em>(2), 211–229.</li>
+        <li>Citkowicz, M., &amp; Vevea, J. L. (2017). A parsimonious weight function for modeling publication bias. <em>Psychological Methods, 22</em>(1), 28–41.</li>
+        <li>Cochran, W. G. (1954). The combination of estimates from different experiments. <em>Biometrics, 10</em>(1), 101–129.</li>
+        <li>Cohen, J. (1988). <em>Statistical power analysis for the behavioral sciences</em> (2nd ed.). Lawrence Erlbaum.</li>
+        <li>Cook, R. D. (1977). Detection of influential observation in linear regression. <em>Technometrics, 19</em>(1), 15–18.</li>
+        <li>Deeks, J. J. (2002). Issues in the selection of a summary statistic for meta-analysis of clinical trials with binary outcomes. <em>Statistics in Medicine, 21</em>(11), 1575–1600.</li>
+        <li>Deeks, J. J., Macaskill, P., &amp; Irwig, L. (2005). The performance of tests of publication bias and other sample size effects in systematic reviews of diagnostic test accuracy was assessed. <em>Journal of Clinical Epidemiology, 58</em>(9), 882–893.</li>
+        <li>DerSimonian, R., &amp; Kacker, R. (2007). Random-effects model for meta-analysis of clinical trials: An update. <em>Contemporary Clinical Trials, 28</em>(2), 105–114.</li>
+        <li>DerSimonian, R., &amp; Laird, N. (1986). Meta-analysis in clinical trials. <em>Controlled Clinical Trials, 7</em>(3), 177–188.</li>
+        <li>Duval, S. (2005). The trim and fill method. In H. R. Rothstein, A. J. Sutton, &amp; M. Borenstein (Eds.), <em>Publication bias in meta-analysis: Prevention, assessment and adjustments</em> (pp. 127–144). Wiley.</li>
+        <li>Duval, S., &amp; Tweedie, R. (2000). Trim and fill: A simple funnel-plot-based method of testing and adjusting for publication bias in meta-analysis. <em>Biometrics, 56</em>(2), 455–463.</li>
+        <li>Egger, M., Davey Smith, G., Schneider, M., &amp; Minder, C. (1997). Bias in meta-analysis detected by a simple, graphical test. <em>BMJ, 315</em>(7109), 629–634.</li>
+        <li>Feldt, L. S. (1965). The approximate sampling distribution of Kuder-Richardson reliability coefficient twenty. <em>Psychometrika, 30</em>(3), 357–370.</li>
+        <li>Fisher, R. A. (1921). On the probable error of a coefficient of correlation deduced from a small sample. <em>Metron, 1</em>, 3–32.</li>
+        <li>Follmann, D. A., &amp; Proschan, M. A. (1999). Valid inference in random effects meta-analysis. <em>Biometrics, 55</em>(3), 732–737.</li>
+        <li>Francis, G. (2013). Replication, statistical consistency, and publication bias. <em>Journal of Mathematical Psychology, 57</em>(5), 153–169.</li>
+        <li>Freeman, M. F., &amp; Tukey, J. W. (1950). Transformations related to the angular and the square root. <em>Annals of Mathematical Statistics, 21</em>(4), 607–611.</li>
+        <li>Friede, T., Röver, C., Wandel, S., &amp; Neuenschwander, B. (2017). Meta-analysis of few small studies in orphan diseases. <em>Research Synthesis Methods, 8</em>(1), 79–91.</li>
+        <li>Galbraith, R. F. (1988). Graphical display of estimates having differing standard errors. <em>Technometrics, 30</em>(3), 271–281.</li>
+        <li>Galbraith, R. F. (1994). Some applications of radial plots. <em>Journal of the American Statistical Association, 89</em>(428), 1232–1242.</li>
+        <li>Gelman, A., Carlin, J. B., Stern, H. S., Dunson, D. B., Vehtari, A., &amp; Rubin, D. B. (2013). <em>Bayesian data analysis</em> (3rd ed.). CRC Press.</li>
+        <li>Greenland, S., &amp; Robins, J. M. (1985). Estimation of a common effect parameter from sparse follow-up data. <em>Biometrics, 41</em>(1), 55–68.</li>
+        <li>Hakstian, A. R., &amp; Whalen, T. E. (1976). A k-sample significance test for independent alpha coefficients. <em>Psychometrika, 41</em>(2), 219–231.</li>
+        <li>Harbord, R. M., Egger, M., &amp; Sterne, J. A. C. (2006). A modified test for small-study effects in meta-analyses of controlled trials with binary endpoints. <em>Statistics in Medicine, 25</em>(20), 3443–3457.</li>
+        <li>Hardy, R. J., &amp; Thompson, S. G. (1996). A likelihood approach to meta-analysis with random effects. <em>Statistics in Medicine, 15</em>(6), 619–629.</li>
+        <li>Harrell, F. E., Jr. (2015). <em>Regression modeling strategies</em> (2nd ed.). Springer.</li>
+        <li>Harville, D. A. (1977). Maximum likelihood approaches to variance component estimation and to related problems. <em>Journal of the American Statistical Association, 72</em>(358), 320–338.</li>
+        <li>Hedges, L. V. (1981). Distribution theory for Glass's estimator of effect size and related estimators. <em>Journal of Educational Statistics, 6</em>(2), 107–128.</li>
+        <li>Hedges, L. V. (1983). A random effects model for effect sizes. <em>Psychological Bulletin, 93</em>(2), 388–395.</li>
+        <li>Hedges, L. V., &amp; Olkin, I. (1985). <em>Statistical methods for meta-analysis</em>. Academic Press.</li>
+        <li>Hedges, L. V., Gurevitch, J., &amp; Curtis, P. S. (1999). The meta-analysis of response ratios in experimental ecology. <em>Ecology, 80</em>(4), 1150–1156.</li>
+        <li>Hedges, L. V., Tipton, E., &amp; Johnson, M. C. (2010). Robust variance estimation in meta-regression with dependent effect size estimates. <em>Research Synthesis Methods, 1</em>(1), 39–65.</li>
+        <li>Henmi, M., &amp; Copas, J. B. (2010). Confidence intervals for random effects meta-analysis and robustness to publication bias. <em>Statistics in Medicine, 29</em>(29), 2969–2983.</li>
+        <li>Higgins, J. P. T., &amp; Thompson, S. G. (2002). Quantifying heterogeneity in a meta-analysis. <em>Statistics in Medicine, 21</em>(11), 1539–1558.</li>
+        <li>Higgins, J. P. T., &amp; Thompson, S. G. (2004). Controlling the risk of spurious findings from meta-regression. <em>Statistics in Medicine, 23</em>(11), 1663–1682.</li>
+        <li>Higgins, J. P. T., &amp; Whitehead, A. (1996). Borrowing strength from external trials in a meta-analysis. <em>Statistics in Medicine, 15</em>(24), 2733–2749.</li>
+        <li>Higgins, J. P. T., Thomas, J., Chandler, J., Cumpston, M., Li, T., Page, M. J., &amp; Welch, V. A. (Eds.). (2023). <em>Cochrane handbook for systematic reviews of interventions</em> (version 6.4). Cochrane. Chapter 10.</li>
+        <li>Higgins, J. P. T., Thompson, S. G., &amp; Spiegelhalter, D. J. (2009). A re-evaluation of random-effects meta-analysis. <em>Journal of the Royal Statistical Society A, 172</em>(1), 137–159.</li>
+        <li>Holm, S. (1979). A simple sequentially rejective multiple test procedure. <em>Scandinavian Journal of Statistics, 6</em>(2), 65–70.</li>
+        <li>Hunter, J. E., &amp; Schmidt, F. L. (2004). <em>Methods of meta-analysis: Correcting error and bias in research findings</em> (2nd ed.). SAGE.</li>
+        <li>IntHout, J., Ioannidis, J. P. A., &amp; Borm, G. F. (2014). The Hartung-Knapp-Sidik-Jonkman method for random effects meta-analysis is straightforward and considerably outperforms the standard DerSimonian-Laird method. <em>BMC Medical Research Methodology, 14</em>, 25.</li>
+        <li>IntHout, J., Ioannidis, J. P. A., Rovers, M. M., &amp; Goeman, J. J. (2016). Plea for routinely presenting prediction intervals in meta-analysis. <em>BMJ Open, 6</em>, e010247.</li>
+        <li>Ioannidis, J. P. A. (2013). Clarifications on the application and interpretation of the test for excess significance and its extensions. <em>Journal of Mathematical Psychology, 57</em>(5), 184–187.</li>
+        <li>Ioannidis, J. P. A., &amp; Trikalinos, T. A. (2007). An exploratory test for an excess of significant findings. <em>Clinical Trials, 4</em>(3), 245–253.</li>
+        <li>Jackson, D., Law, M., Stijnen, T., Viechtbauer, W., &amp; White, I. R. (2018). A comparison of seven random-effects models for meta-analyses that estimate the summary odds ratio. <em>Statistics in Medicine, 37</em>(7), 1059–1085.</li>
+        <li>Jackson, D., Riley, R., &amp; White, I. R. (2011). Multivariate meta-analysis: Potential and promise. <em>Statistics in Medicine, 30</em>(20), 2481–2498.</li>
+        <li>Jeffreys, H. (1961). <em>Theory of probability</em> (3rd ed.). Oxford University Press.</li>
+        <li>Knapp, G., &amp; Hartung, J. (2003). Improved tests for a random effects meta-regression with a single covariate. <em>Statistics in Medicine, 22</em>(17), 2693–2710.</li>
+        <li>Konstantopoulos, S. (2011). Fixed effects and variance components estimation in three-level meta-analysis. <em>Research Synthesis Methods, 2</em>(1), 61–76.</li>
+        <li>Kraemer, H. C. (1975). On estimation and hypothesis testing problems for correlation coefficients. <em>Psychometrika, 40</em>(4), 473–485.</li>
+        <li>L'Abbé, K. A., Detsky, A. S., &amp; O'Rourke, K. (1987). Meta-analysis in clinical research. <em>Annals of Internal Medicine, 107</em>(2), 224–233.</li>
+        <li>Lajeunesse, M. J. (2015). Bias and correction for the log response ratio in ecological meta-analysis. <em>Ecology, 96</em>(8), 2056–2063.</li>
+        <li>Lau, J., Schmid, C. H., &amp; Chalmers, T. C. (1995). Cumulative meta-analysis of clinical trials builds evidence for exemplary medical care. <em>Journal of Clinical Epidemiology, 48</em>(1), 45–57.</li>
+        <li>Lee, M. D., &amp; Wagenmakers, E.-J. (2013). <em>Bayesian cognitive modeling: A practical course</em>. Cambridge University Press.</li>
+        <li>Lewis, S., &amp; Clarke, M. (2001). Forest plots: Trying to see the wood and the trees. <em>BMJ, 322</em>(7300), 1479–1480.</li>
+        <li>Mantel, N., &amp; Haenszel, W. (1959). Statistical aspects of the analysis of data from retrospective studies of disease. <em>Journal of the National Cancer Institute, 22</em>(4), 719–748.</li>
+        <li>McGraw, K. O., &amp; Wong, S. P. (1992). A common language effect size statistic. <em>Psychological Bulletin, 111</em>(2), 361–365.</li>
+        <li>Morris, C. N. (1983). Parametric empirical Bayes inference: Theory and applications. <em>Journal of the American Statistical Association, 78</em>(381), 47–55.</li>
+        <li>Morris, S. B. (2008). Estimating effect sizes from pretest-posttest-control group designs. <em>Organizational Research Methods, 11</em>(2), 364–386.</li>
+        <li>Morris, S. B., &amp; DeShon, R. P. (2002). Combining effect size estimates in meta-analysis with repeated measures and independent-groups designs. <em>Psychological Methods, 7</em>(1), 105–125.</li>
+        <li>Nakagawa, S., Lagisz, M., O'Dea, R. E., Rutkowska, J., Yang, Y., Noble, D. W. A., &amp; Senior, A. M. (2021). The orchard plot: Cultivating a forest plot for use in ecology, evolution, and beyond. <em>Research Synthesis Methods, 12</em>(1), 4–12.</li>
+        <li>Nakagawa, S., Poulin, R., Mengersen, K., Reinhold, K., Engqvist, L., Lagisz, M., &amp; Senior, A. M. (2015). Meta-analysis of variation: Ecological and evolutionary applications and beyond. <em>Methods in Ecology and Evolution, 6</em>(2), 143–152.</li>
+        <li>Olkin, I., &amp; Finn, J. D. (1995). Correlations redux. <em>Psychological Bulletin, 118</em>(1), 155–164.</li>
+        <li>Olkin, I., &amp; Pratt, J. W. (1958). Unbiased estimation of certain correlation coefficients. <em>Annals of Mathematical Statistics, 29</em>(1), 201–211.</li>
+        <li>Olkin, I., Dahabreh, I. J., &amp; Trikalinos, T. A. (2012). GOSH — a graphical display of study heterogeneity. <em>Research Synthesis Methods, 3</em>(3), 214–223.</li>
+        <li>Orwin, R. G. (1983). A fail-safe N for effect size in meta-analysis. <em>Journal of Educational Statistics, 8</em>(2), 157–159.</li>
+        <li>Paule, R. C., &amp; Mandel, J. (1982). Consensus values and weighting factors. <em>Journal of Research of the National Bureau of Standards, 87</em>(5), 377–385.</li>
+        <li>Pearson, K. (1900). Mathematical contributions to the theory of evolution. VII. On the correlation of characters not quantitatively measurable. <em>Philosophical Transactions of the Royal Society of London, Series A, 195</em>, 1–47.</li>
+        <li>Peters, J. L., Sutton, A. J., Jones, D. R., Abrams, K. R., &amp; Rushton, L. (2006). Comparison of two methods to detect publication bias in meta-analysis. <em>JAMA, 295</em>(6), 676–680.</li>
+        <li>Peters, J. L., Sutton, A. J., Jones, D. R., Abrams, K. R., &amp; Rushton, L. (2008). Contour-enhanced meta-analysis funnel plots help distinguish publication bias from other causes of asymmetry. <em>Journal of Clinical Epidemiology, 61</em>(10), 991–996.</li>
+        <li>Preston, C., Ashby, D., &amp; Smyth, R. (2004). Adjusting for publication bias: Modelling the selection process. <em>Journal of Evaluation in Clinical Practice, 10</em>(2), 313–322.</li>
+        <li>Pustejovsky, J. E. (2026). <em>clubSandwich: Cluster-robust (sandwich) variance estimators with small-sample corrections</em>. R package. https://CRAN.R-project.org/package=clubSandwich</li>
+        <li>Raudenbush, S. W. (1994). Random effects models. In H. Cooper &amp; L. V. Hedges (Eds.), <em>The handbook of research synthesis</em> (pp. 301–321). Russell Sage Foundation.</li>
+        <li>Riley, R. D., Abrams, K. R., Sutton, A. J., Lambert, P. C., &amp; Thompson, J. R. (2007). Bivariate random-effects meta-analysis and the estimation of between-study correlation. <em>BMC Medical Research Methodology, 7</em>, 3.</li>
+        <li>Robins, J. M., Breslow, N., &amp; Greenland, S. (1986). Estimators of the Mantel-Haenszel variance consistent in both sparse data and large-strata limiting models. <em>Biometrics, 42</em>(2), 311–323.</li>
+        <li>Robinson, G. K. (1991). That BLUP is a good thing: The estimation of random effects. <em>Statistical Science, 6</em>(1), 15–32.</li>
+        <li>Rosenthal, R. (1979). The file drawer problem and tolerance for null results. <em>Psychological Bulletin, 86</em>(3), 638–641.</li>
+        <li>Rothman, K. J., Greenland, S., &amp; Lash, T. L. (2008). <em>Modern epidemiology</em> (3rd ed.). Lippincott Williams &amp; Wilkins.</li>
+        <li>Röver, C., Bender, R., Dias, S., Schmid, C. H., Schmidli, H., Sturtz, S., Weber, S., &amp; Friede, T. (2021). On weakly informative prior distributions for the heterogeneity parameter in Bayesian random-effects meta-analysis. <em>Research Synthesis Methods, 12</em>(4), 448–474.</li>
+        <li>Rücker, G., Schwarzer, G., &amp; Carpenter, J. (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. <em>Statistics in Medicine, 27</em>(5), 746–763.</li>
+        <li>Rücker, G., Schwarzer, G., Carpenter, J., &amp; Olkin, I. (2009). Why add anything to nothing? The arcsine difference as a measure of treatment effect in meta-analysis with zero cells. <em>Statistics in Medicine, 28</em>(5), 721–738.</li>
+        <li>Sato, T., Greenland, S., &amp; Robins, J. M. (1989). On the variance estimator for the Mantel-Haenszel risk difference. <em>Biometrics, 45</em>(4), 1323–1324.</li>
+        <li>Schwarz, G. (1978). Estimating the dimension of a model. <em>Annals of Statistics, 6</em>(2), 461–464.</li>
+        <li>Senior, A. M., Viechtbauer, W., &amp; Nakagawa, S. (2020). Revisiting and expanding the meta-analysis of variation: The log coefficient of variation ratio. <em>Research Synthesis Methods, 11</em>(4), 553–567.</li>
+        <li>Sidik, K., &amp; Jonkman, J. N. (2005). Simple heterogeneity variance estimation for meta-analysis. <em>Journal of the Royal Statistical Society: Series C (Applied Statistics), 54</em>(2), 367–384.</li>
+        <li>Simonsohn, U., Nelson, L. D., &amp; Simmons, J. P. (2014). P-curve: A key to the file-drawer. <em>Journal of Experimental Psychology: General, 143</em>(2), 534–547.</li>
+        <li>Simonsohn, U., Simmons, J. P., &amp; Nelson, L. D. (2015). Better p-curves: Making p-curve analysis more robust to errors, fraud, and ambitious p-hacking, a reply to Ulrich and Miller (2015). <em>Journal of Experimental Psychology: General, 144</em>(6), 1146–1152.</li>
+        <li>Stanley, T. D. (2005). Beyond publication bias. <em>Journal of Economic Surveys, 19</em>(3), 309–345.</li>
+        <li>Stanley, T. D. (2008). Meta-regression methods for detecting and estimating empirical effects in the presence of publication selection. <em>Oxford Bulletin of Economics and Statistics, 70</em>(1), 103–127.</li>
+        <li>Stanley, T. D. (2017). Limitations of PET-PEESE and other meta-analysis methods. <em>Social Psychological and Personality Science, 8</em>(5), 581–591.</li>
+        <li>Stanley, T. D., &amp; Doucouliagos, H. (2014). Meta-regression approximations to reduce publication selection bias. <em>Research Synthesis Methods, 5</em>(1), 60–78.</li>
+        <li>Stanley, T. D., &amp; Doucouliagos, H. (2017). Neither fixed nor random: Weighted least squares meta-regression. <em>Research Synthesis Methods, 8</em>(1), 19–42.</li>
+        <li>Stanley, T. D., Doucouliagos, H., &amp; Ioannidis, J. P. A. (2017). Finding the power to reduce publication bias. <em>Statistics in Medicine, 36</em>(10), 1580–1598.</li>
+        <li>Stanley, T. D., Doucouliagos, H., Ioannidis, J. P. A., &amp; Carter, E. C. (2021). Detecting publication selection bias through excess statistical significance. <em>Research Synthesis Methods, 12</em>(6), 776–795.</li>
+        <li>Sterne, J. A. C., &amp; Egger, M. (2001). Funnel plots for detecting bias in meta-analysis: Guidelines on choice of axis. <em>Journal of Clinical Epidemiology, 54</em>(10), 1046–1055.</li>
+        <li>Sterne, J. A. C., Savović, J., Page, M. J., Elbers, R. G., Blencowe, N. S., Boutron, I., Cates, C. J., Cheng, H.-Y., Corbett, M. S., Eldridge, S. M., Emberson, J. R., Hernán, M. A., Hopewell, S., Hróbjartsson, A., Junqueira, D. R., Jüni, P., Kirkham, J. J., Lasserson, T., Li, T., McAleenan, A., … Higgins, J. P. T. (2019). RoB 2: A revised tool for assessing risk of bias in randomised trials. <em>BMJ, 366</em>, l4898.</li>
+        <li>Sterne, J. A. C., Sutton, A. J., Ioannidis, J. P. A., Terrin, N., Jones, D. R., Lau, J., Carpenter, J., Rücker, G., Harbord, R. M., Schmid, C. H., Tetzlaff, J., Deeks, J. J., Peters, J., Macaskill, P., Schwarzer, G., Duval, S., Altman, D. G., Moher, D., &amp; Higgins, J. P. T. (2011). Recommendations for examining and interpreting funnel plot asymmetry in meta-analyses of randomised controlled trials. <em>BMJ, 343</em>, d4002.</li>
+        <li>Stijnen, T., Hamza, T. H., &amp; Özdemir, P. (2010). Random effects meta-analysis of event outcome in the framework of the generalized linear mixed model with applications in sparse data. <em>Statistics in Medicine, 29</em>(29), 3046–3067.</li>
+        <li>Stone, C. J., &amp; Koo, C.-Y. (1985). Additive splines in statistics. <em>Proceedings of the Statistical Computing Section</em> (pp. 45–48). American Statistical Association.</li>
+        <li>Thompson, S. G., &amp; Higgins, J. P. T. (2002). How should meta-regression analyses be undertaken and interpreted? <em>Statistics in Medicine, 21</em>(11), 1559–1573.</li>
+        <li>Thompson, S. G., &amp; Sharp, S. J. (1999). Explaining heterogeneity in meta-analysis: A comparison of methods. <em>Statistics in Medicine, 18</em>(20), 2693–2708.</li>
+        <li>Tierney, J. F., Stewart, L. A., Ghersi, D., Burdett, S., &amp; Sydes, M. R. (2007). Practical methods for incorporating summary time-to-event data into meta-analysis. <em>Trials, 8</em>, 16.</li>
+        <li>Tipton, E. (2015). Small sample adjustments for robust variance estimation with meta-regression. <em>Psychological Methods, 20</em>(3), 375–393.</li>
+        <li>Turner, R. M., Davey, J., Clarke, M. J., Thompson, S. G., &amp; Higgins, J. P. T. (2012). Predicting the extent of heterogeneity in meta-analysis, using empirical data from the Cochrane Database of Systematic Reviews. <em>International Journal of Epidemiology, 41</em>(3), 818–827.</li>
+        <li>van Aert, R. C. M., Wicherts, J. M., &amp; van Assen, M. A. L. M. (2016). Conducting meta-analyses based on p values: Reservations and recommendations for applying p-uniform and p-curve. <em>Perspectives on Psychological Science, 11</em>(5), 713–729.</li>
+        <li>van Assen, M. A. L. M., van Aert, R. C. M., &amp; Wicherts, J. M. (2015). Meta-analysis using effect size distributions of only statistically significant studies. <em>Psychological Methods, 20</em>(3), 293–309.</li>
+        <li>Van den Noortgate, W., López-López, J. A., Marín-Martínez, F., &amp; Sánchez-Meca, J. (2013). Three-level meta-analysis of dependent effect sizes. <em>Behavior Research Methods, 45</em>(2), 576–594.</li>
+        <li>Veroniki, A. A., Jackson, D., Viechtbauer, W., Bender, R., Bowden, J., Knapp, G., Kuss, O., Higgins, J. P. T., Langan, D., &amp; Salanti, G. (2016). Methods to estimate the between-study variance and its uncertainty in meta-analysis. <em>Research Synthesis Methods, 7</em>(1), 55–79.</li>
+        <li>Vevea, J. L., &amp; Hedges, L. V. (1995). A general linear model for estimating effect size in the presence of publication bias. <em>Psychometrika, 60</em>(3), 419–435.</li>
+        <li>Vevea, J. L., &amp; Woods, C. M. (2005). Publication bias in research synthesis: Sensitivity analysis using a priori weight functions. <em>Psychological Methods, 10</em>(4), 428–443.</li>
+        <li>Viechtbauer, W. (2005). Bias and efficiency of meta-analytic variance estimators in the random-effects model. <em>Journal of Educational and Behavioral Statistics, 30</em>(3), 261–293.</li>
+        <li>Viechtbauer, W. (2007). Confidence intervals for the amount of heterogeneity in meta-analysis. <em>Statistics in Medicine, 26</em>(1), 37–52.</li>
+        <li>Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1–48.</li>
+        <li>Viechtbauer, W. (2021). Median-unbiased estimators for the amount of heterogeneity in meta-analysis. European Congress of Methodology, Valencia, Spain. https://www.wvbauer.com/lib/exe/fetch.php/talks:2021_viechtbauer_eam_median_tau2.pdf</li>
+        <li>Viechtbauer, W., &amp; Cheung, M. W.-L. (2010). Outlier and influence diagnostics for meta-analysis. <em>Research Synthesis Methods, 1</em>(2), 112–125.</li>
+        <li>Viechtbauer, W., &amp; López-López, J. A. (2022). Location-scale models for meta-analysis. <em>Research Synthesis Methods, 13</em>(6), 697–715.</li>
+        <li>Wagenmakers, E.-J., Lodewyckx, T., Kuriyal, H., &amp; Grasman, R. (2010). Bayesian hypothesis testing for psychologists: A tutorial on the Savage-Dickey method. <em>Cognitive Psychology, 60</em>(3), 158–189.</li>
+        <li>White, H. (1980). A heteroskedasticity-consistent covariance matrix estimator and a direct test for heteroskedasticity. <em>Econometrica, 48</em>(4), 817–838.</li>
+        <li>Yule, G. U. (1900). On the association of attributes in statistics. <em>Philosophical Transactions of the Royal Society of London, Series A, 194</em>, 257–319.</li>
+        <li>Yule, G. U. (1912). On the methods of measuring association between two attributes. <em>Journal of the Royal Statistical Society, 75</em>(6), 579–642.</li>
+        <li>Yusuf, S., Peto, R., Lewis, J., Collins, R., &amp; Sleight, P. (1985). Beta blockade during and after myocardial infarction: An overview of the randomized trials. <em>Progress in Cardiovascular Diseases, 27</em>(5), 335–371.</li>
       </ol>
 
     </article>
@@ -1487,7 +1557,7 @@
 
 </main><!-- #appLayout -->
 
-<div class="tooltip" id="tooltip"></div>
+<div class="tooltip" id="tooltip" aria-hidden="true"></div>
 
 <div id="helpPopover" role="dialog" aria-modal="true" aria-labelledby="helpPopoverTitle" style="display:none">
   <div class="help-popover-header">
@@ -1504,7 +1574,7 @@
 
 <div id="undoToast" hidden>
   <span id="undoToastLabel">Study removed</span>
-  <button id="undoToastBtn">Undo</button>
+  <button id="undoToastBtn" aria-describedby="undoToastLabel">Undo</button>
   <div class="undo-toast-bar"></div>
 </div>
 
@@ -1517,11 +1587,32 @@
   </div>
 </div>
 
+<!-- Shown when the work is not saved automatically -->
+<div id="saveNotice" hidden>
+  <span id="saveNoticeText"></span>
+  <div class="draft-banner-actions">
+    <button id="saveTakeOver">Save this tab instead</button>
+    <button id="saveNoticeDismiss" aria-label="Dismiss">×</button>
+  </div>
+</div>
+
 <!-- CSV / session error toast (fixed bottom-right) -->
 <div id="csvWarning"></div>
 
 <!-- Convergence-failure toast (fixed bottom-center, auto-dismissing) -->
-<div id="convergenceToast" hidden aria-live="polite"></div>
+<div id="convergenceToast" hidden></div>
+
+<!-- Over the page while it calculates or makes a report (ui-busy.js). What is being done is said by #announcer -->
+<div id="busyOverlay" aria-hidden="true" hidden>
+  <div class="busy-box">
+    <div class="busy-spinner"></div>
+    <p id="busyText"></p>
+    <p id="busyNote"></p>
+  </div>
+</div>
+
+<!-- What appears on screen is said here (ui-a11y.js) -->
+<div id="announcer" class="visually-hidden" role="status"></div>
 
 </body>
 </html>

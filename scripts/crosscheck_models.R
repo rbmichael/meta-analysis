@@ -30,19 +30,33 @@ edge_sets <- function() {
 job_mv <- function(j) {
   suppressPackageStartupMessages(library(metafor)); d <- j$rows; P <- length(unique(d$outcome))
   V <- vcalc(vi, cluster = study, obs = outcome, rho = j$rho, data = d)
-  mods <- switch(j$mod, none = ~ outcome - 1, separate = ~ outcome - 1 + outcome:x, common = ~ outcome - 1 + x)
-  btt <- if (j$mod != "none") (P + 1):(if (j$mod == "separate") 2 * P else P + 1)   # QM tests the moderator only
+  if (j$mod == "levels") d <- cbind(d, g2 = as.numeric(d$x == 2), g3 = as.numeric(d$x == 3))                                    # a moderator with three categories
+  mods <- switch(j$mod, levels = ~ outcome - 1 + g2 + g3, none = ~ outcome - 1, separate = ~ outcome - 1 + outcome:x, common = ~ outcome - 1 + x)
+  btt <- if (j$mod != "none") (P + 1):(P + switch(j$mod, separate = P, levels = 2, 1))   # QM tests the moderator only
+  fit <- function(o) try0(rma.mv(yi, V, mods = mods, btt = btt, random = ~ outcome | study, struct = c(CS = "CS", Diag = "DIAG", UN = "UN")[[j$struct]],
+    method = j$method, data = d, test = j$test, control = o))
   fits <- Filter(Negate(is.null), lapply(list(
     list(optimizer = "nlminb", rel.tol = 1e-13, iter.max = 5000, eval.max = 5000),
     list(optimizer = "optim", optmethod = "BFGS", reltol = 1e-14, maxit = 5000),
-    list(optimizer = "optim", optmethod = "Nelder-Mead", reltol = 1e-14, maxit = 20000)), function(o)
-      try0(rma.mv(yi, V, mods = mods, btt = btt, random = ~ outcome | study, struct = c(CS = "CS", Diag = "DIAG", UN = "UN")[[j$struct]],
-                  method = j$method, data = d, test = j$test, control = o))))
+    list(optimizer = "optim", optmethod = "Nelder-Mead", reltol = 1e-14, maxit = 20000)), fit))
   if (!length(fits)) return(NULL)
   f <- fits[[which.max(sapply(fits, function(f) as.numeric(logLik(f))))]]
+  # Near rho = 1 all three can stop short of the maximum: once more from the best values
+  again <- fit(c(list(optimizer = "optim", optmethod = "Nelder-Mead", reltol = 1e-12, maxit = 20000, tau2.init = f$tau2), if (j$struct != "Diag") list(rho.init = f$rho)))
+  if (!is.null(again) && as.numeric(logLik(again)) > as.numeric(logLik(f)) + 1e-7) f <- again
   # metafor's CS allows rho down to -1, where the 3 x 3 matrix is not a covariance matrix
   if (j$struct == "CS" && f$rho < -1 / (P - 1) + 1e-3) return(NULL)
-  list(kind = "Multivariate", data = j, expected = list(ll = as.numeric(logLik(f)), names = I(rownames(f$beta)), beta = I(as.numeric(f$beta)),
+  # I2 per outcome from V and X of the fitted model: 100 tau2 / (tau2 + left / tr(P)), as on metafor's website ("I^2 for Multilevel and Multivariate
+  # Models"), where left is the number of effects minus 1. The website has no formula per outcome with moderators. The app's rule: the number of effects
+  # minus the coefficients of that outcome alone, minus a part of each shared slope: n / (number of effects on the outcomes in which its column varies)
+  W <- solve(as.matrix(f$V)); X <- model.matrix(f); Pm <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
+  n <- as.vector(table(d$outcome)); left <- n
+  for (i in seq_len(ncol(X))) {
+    shares <- as.vector(tapply(X[, i], d$outcome, function(v) any(v != v[1]))); if (!any(shares)) shares <- as.vector(tapply(X[, i], d$outcome, function(v) any(v != 0)))
+    left <- left - shares * n / sum(n[shares])
+  }
+  I2 <- 100 * f$tau2 / (f$tau2 + left / as.vector(tapply(diag(Pm), d$outcome, sum)))
+  list(kind = "Multivariate", data = j, expected = list(I2 = I(ifelse(left > 1e-8, I2, NA)), outcomes = I(sort(unique(d$outcome))), ll = as.numeric(logLik(f)), names = I(rownames(f$beta)), beta = I(as.numeric(f$beta)),
     se = I(as.numeric(f$se)), lo = I(as.numeric(f$ci.lb)), p = I(as.numeric(f$pval)), QE = f$QE, QM = f$QM, QMp = f$QMp,
     AIC = num1(AIC(f)), BIC = num1(BIC(f)), AICc = num1(AIC(f, correct = TRUE))))
 }
@@ -84,10 +98,25 @@ job_bayes <- function(j) {
 job_perm <- function(j) {                                     # all orders of 6 studies
   suppressPackageStartupMessages(library(metafor)); r <- rma(j$yi, j$vi, mods = cbind(j$x, j$z), method = "DL", test = j$test)
   p <- permutest(r, exact = TRUE, progbar = FALSE)
-  list(kind = "Permutation test", data = j, expected = list(QMp = p$QMp))
+  list(kind = "Permutation test", data = list(yi = j$yi, vi = j$vi, mods = list(x = j$x, z = j$z), transform = c("linear", "linear"), method = "DL", test = j$test), expected = list(orders = length(p$QM.perm), QMp = p$QMp))
+}
+# The same for each moderator too (as btt). Equal groups or equal effects: many orders have the same statistic (no random data)
+perm_jobs <- function() {
+  y <- c(.31, -.12, .45, .08, .62, .27, -.35, .5); v <- c(.04, .09, .02, .05, .12, .03, .08, .015); g4 <- rep(c("a", "b"), 4); half <- rep(c("a", "b"), each = 4)
+  sets <- list(list(yi = y, vi = v, mods = list(g = half)), list(yi = y, vi = v, mods = list(g = g4)), list(yi = y, vi = rep(.05, 8), mods = list(g = half)), list(yi = c(.1, .1, .4, .4, .1, .4, .7, .7), vi = rep(.02, 8), mods = list(g = g4)),
+               list(yi = 1000 * y, vi = 1e6 * v, mods = list(g = half)), list(yi = y[1:7], vi = v[1:7], mods = list(g = c("a", "b", "c", "a", "b", "c", "a"))), list(yi = y[1:6], vi = v[1:6], mods = list(g = g4[1:6], x = c(1, 2, 2, 5, 3, 3))),
+               list(yi = y[1:6], vi = v[1:6], mods = list(x = c(-1, 0, 1, -1, 0, 1))), list(yi = y[1:6], vi = rep(.05, 6), mods = list(x = c(1, 2, 3, 4, 5, 6), g = g4[1:6])))
+  unlist(lapply(sets, function(d) lapply(c("REML", "DL"), function(m) lapply(c("z", "knha", "t"), function(test) list(job = "orders", data = c(d, list(method = m, test = test)))))), recursive = FALSE) |> unlist(recursive = FALSE)
+}
+job_orders <- function(j) {
+  suppressPackageStartupMessages(library(metafor)); d <- j$data; X <- model.matrix(~ ., as.data.frame(d$mods)); terms <- attr(X, "assign")
+  tight <- replace(TIGHT, "threshold", TIGHT$threshold * max(1, median(d$vi)))         # in units of vi: else REML fails for some orders, and permutest() leaves those out
+  p <- function(btt) permutest(rma(d$yi, d$vi, mods = X, intercept = FALSE, btt = btt, method = d$method, test = d$test, control = tight), exact = TRUE, progbar = FALSE)
+  a <- p(which(terms > 0)); each <- if (max(terms) == 1) a$QMp else sapply(1:max(terms), function(t) p(which(terms == t))$QMp)
+  list(kind = "Permutation test", data = c(d, list(transform = I(ifelse(names(d$mods) == "g", "group", "linear")))), expected = list(orders = sum(!is.na(a$QM.perm)), QMp = a$QMp, terms = I(each)))
 }
 job_quick <- function(j) { suppressPackageStartupMessages(library(metafor)); set.seed(j$seed); quick_checks() }
-run_job <- function(j) switch(j$job, mv = job_mv(j), ls = job_ls(j), step = job_step(j), bayes = job_bayes(j), perm = job_perm(j), quick = job_quick(j))
+run_job <- function(j) switch(j$job, mv = job_mv(j), ls = job_ls(j), step = job_step(j), bayes = job_bayes(j), perm = job_perm(j), orders = job_orders(j), quick = job_quick(j))
 
 model_jobs <- function() {
   jobs <- list(); add <- function(...) jobs[[length(jobs) + 1]] <<- list(...)
@@ -107,6 +136,21 @@ model_jobs <- function() {
   for (K in c(5, 12, 25)) for (P in 2:3) mv(sprintf("K%d P%d", K, P), K, P, sample(c(0, .3), 1))
   mv("tau 0", 10, 2, 0); mv("large units", 10, 2, .3, units = 300); mv("huge units", 10, 2, .3, units = 3000); mv("tiny units", 10, 2, .3, units = .01)
   mv("unequal v", 12, 2, .3, uneq = TRUE); mv("negative", 10, 2, .2, mu = c(-1, -.5)); mv("few studies", 4, 2, .2, miss = 0); mv("sparse", 12, 3, .3, miss = .5); mv("P4", 15, 4, .3)
+  # A common slope: two small datasets with rho near 1, rho from 0 to .99, a moderator with three categories, missing outcomes, and a moderator that does not
+  # vary within one outcome
+  common <- function(name, study, outcome, x, yi, vi, rho, struct = "UN", mod = "common", method = "REML") for (r in rho) for (s in struct)
+    add(job = "mv", name = name, rows = data.frame(study = study, outcome = outcome, x = x, vi = vi, yi = yi), struct = s, method = method, rho = r, mod = mod, test = "z")
+  common("common slope, rho .95", c(1, 1, 2, 3, 3, 4, 4), c("a", "b", "b", "a", "b", "a", "b"), c(3.6, 3.6, -1.4, .4, .4, -3, -3), c(.332, .346, .11, .231, .302, .338, .357),
+    c(.0074, .0133, .0116, .0049, .0087, .0074, .0133), .95)
+  common("common slope, rho .99", rep(1:4, each = 2), rep(c("a", "b"), 4), rep(c(.6, 0, 0, -1.2), each = 2), c(.399, .51, .134, .073, -.08, -.258, .313, -.049),
+    c(.0051, .0091, .0063, .0113, .0101, .0182, .0068, .0122), .99)
+  i <- 1:36; all <- data.frame(study = rep(1:12, each = 3), outcome = rep(c("a", "b", "c"), 12)); all$x <- round(2 * sin(1.7 * all$study), 2)
+  all$vi <- round(.004 + .02 * (cos(2.3 * i) + 1), 4); all$yi <- round(.3 + .1 * all$x + .25 * sin(2.9 * all$study) + .15 * cos(5.1 * i), 3)
+  some <- all[!(i %in% c(2, 6, 9, 11, 14, 18, 21, 24, 27, 30, 33)), ]                                          # 12 effects on a, 9 on b, 4 on c
+  for (d in list(all, some)) { name <- if (nrow(d) == 36) "common slope" else "common slope, missing outcomes"
+    common(name, d$study, d$outcome, d$x, d$yi, d$vi, c(0, .3, .6, .9, .99), c("UN", "Diag"))
+    common(paste0(name, ", three categories"), d$study, d$outcome, d$study %% 3 + 1, d$yi, d$vi, c(0, .5, .95), c("UN", "CS"), mod = "levels", method = "ML") }
+  common("common slope, x constant in b", some$study, some$outcome, ifelse(some$outcome == "b", 1, some$x), some$yi, some$vi, .5)
   # location-scale
   ls <- function(name, k, tau, units = 1, z = round(rnorm(k), 3), mu = .3) {
     v <- exp(runif(k, -4, -1)); x <- round(rnorm(k), 3); t2 <- exp(tau[1] + tau[2] * as.numeric(scale(z)))
@@ -239,11 +283,56 @@ moderator_checks <- function() {
   out
 }
 
+# Small functions that no other check covers, and data at the limits of what numbers can hold (no random data)
+helper_checks <- function() {
+  out <- list(); rec <- function(kind, data, ...) out[[length(out) + 1]] <<- list(kind = kind, data = data, expected = list(...))
+  n1 <- function(x) as.numeric(x)
+  b <- escalc("RR", ai = tpos, bi = tneg, ci = cpos, di = cneg, data = dat.bcg); bcg <- list(name = "BCG", yi = signif(n1(b$yi), 10), vi = signif(n1(b$vi), 10))
+  y <- c(.3, -.1, .5, .2, .8, 0, .4, .1, .6, .25); v <- c(.04, .09, .02, .05, .12, .03, .08, .015, .06, .1); wide <- c(1e-8, 1e-6, 1e-4, .01, 1, 100, 1e4, 1e6, .001, .1)
+  sets <- list(bcg, list(name = "variances from 1e-8 to 1e6", yi = y, vi = wide), list(name = "the same, large effects", yi = 100 * y, vi = wide), list(name = "costs, SE in the millions", yi = 2e6 * y, vi = 2e13 * v),
+               list(name = "one tiny variance", yi = y, vi = c(1e-8, v[-1])), list(name = "one huge variance", yi = y, vi = c(1e6, v[-1])), list(name = "tiny units", yi = 1e-2 * y, vi = 1e-4 * v), list(name = "3 studies", yi = y[1:3], vi = v[1:3]))
+
+  p <- list(c(.01, .04, .002, .15), c(.03, .03, .03), c(.5, .4, .9, .7, .6), c(0, 1, .05), .2, c(.012, .011, .013, .049, .001, .25, .02))
+  for (x in p) rec("Adjusted p-values", list(p = base::I(x)), holm = p.adjust(x, "holm"), bonferroni = p.adjust(x, "bonferroni"))
+  d <- c(-6, -1, -.2, 0, .35, 1, 2.5, 8); rec("Probability of superiority", list(d = d), estimate = transf.dtocles(d))
+
+  # GENQM is left out where rma() needs half a minute and then stops with an error.
+  # The nine priors of the table "other priors"
+  g <- expand.grid(mu = c(.5, 1, 2), tau = c(.25, .5, 1)); f <- lapply(1:9, function(i) bayesmeta::bayesmeta(y = bcg$yi, sigma = sqrt(bcg$vi), mu.prior = c(mean = 0, sd = g$mu[i]), tau.prior = function(t) bayesmeta::dhalfnormal(t, scale = g$tau[i])))
+  rec("Bayesian, other priors", c(bcg, list(sigma_mu = g$mu, sigma_tau = g$tau)), mean = sapply(f, function(b) b$summary["mean", "mu"]), sd = sapply(f, function(b) b$summary["sd", "mu"]),
+      lo = sapply(f, function(b) b$qposterior(mu.p = .025)), hi = sapply(f, function(b) b$qposterior(mu.p = .975)), logBF = sapply(f, function(b) -log(b$bayesfactor[1, "mu=0"])))
+  # Every estimator, as in the table of estimators. The weights of GENQ are those of the app; the estimate is the one with weights 1/(vi + tau2)
+  one <- function(d, m, test, mods = NULL) { m0 <- if (m == "SQGENQ") "GENQ" else if (m == "EBLUP") "REML" else m
+    a <- list(yi = d$yi, vi = d$vi, method = m0, control = if (m %in% c("PM", "PMM", "GENQM")) list(tau2.max = 1e6 * max(d$vi), tol = 1e-13 * max(1, median(d$vi))) else TIGHT)
+    if (m %in% c("GENQ", "GENQM")) a$weights <- 1 / d$vi; if (m == "SQGENQ") a$weights <- sqrt(1 / d$vi); if (!is.null(mods)) a$mods <- mods
+    r <- try0(do.call(rma, a)); if (is.null(r)) return(NULL)
+    a <- list(yi = d$yi, vi = d$vi, tau2 = r$tau2, test = test); if (!is.null(mods)) a$mods <- mods
+    f <- do.call(rma, a); list(tau2 = r$tau2, est = n1(f$beta), se = n1(f$se), lo = n1(f$ci.lb), hi = n1(f$ci.ub), I2 = f$I2, QE = f$QE, QM = num1(f$QM)) }
+  for (d in sets) for (test in c("z", "knha")) { M <- c("REML", "DL", "PM", "ML", "EB", "HE", "HS", "SJ", "GENQ", "DLIT", "PMM", "GENQM", "SQGENQ", "HSk", "EBLUP"); if (max(d$vi) / min(d$vi) > 1e10) M <- setdiff(M, "GENQM"); r <- lapply(M, function(m) one(d, m, test)); ok <- !sapply(r, is.null)
+    pick <- function(x) sapply(r[ok], function(f) f[[x]])
+    rec("Table of estimators", c(d, list(test = test, methods = M[ok])), tau2 = pick("tau2"), est = pick("est"), lo = pick("lo"), hi = pick("hi"), I2 = pick("I2")) }
+
+  # Few studies, and many: GENQM with moderators
+  k <- 60; i <- 1:k; big <- list(name = "60 studies", yi = round(.2 + .3 * sin(i) + .001 * (i %% 17), 6), vi = round(.01 + .09 * (cos(3 * i) + 1), 6), x = i %% 17, z = (i * 7) %% 11)
+  few <- list(name = "3 studies", yi = y[1:3], vi = v[1:3], x = c(1, 2, 4)); mid <- list(name = "10 studies", yi = y, vi = v, x = c(1, 5, 2, 8, 3, 9, 4, 7, 6, 10), z = c(2, 7, 1, 8, 2, 8, 1, 8, 2, 8))
+  for (d in list(few, mid, big)) for (m in c("GENQM", "PMM", "PM")) { r <- one(d, m, "z", cbind(d$x, d$z)); if (!is.null(r)) rec("Regression, few and many studies", c(d, list(method = m)), tau2 = r$tau2, beta = r$est, se = r$se, QE = r$QE, QM = r$QM) }
+  d <- mid; d$vi <- rep(.05, 10)       # equal variances: the app's VIF is that of an unweighted regression, metafor's of the weighted one
+  for (u in c(1, 1e-5, 1e5)) { r <- rma(d$yi, d$vi, mods = cbind(x = d$x, z = d$z), method = "DL"); rec("Variance inflation", c(d, list(units = u)), vif = n1(sapply(vif(r)$vif, function(a) a$vif))) }
+
+  for (d in sets) {
+    pdf(NULL); a <- baujat(rma(d$yi, d$vi, method = "EE")); dev.off(); rec("Baujat", d, x = a$x, influence = a$y)
+    r <- try0(confint(rma(d$yi, d$vi, method = "DL"), control = list(tau2.max = 1e8 * max(d$vi), tol = 1e-13 * max(d$vi)))$random); if (!is.null(r)) rec("Q-profile CIs", c(d, list(alpha = .05)), tau2 = n1(r[1, 2:3]), I2 = n1(r[3, 2:3]), H2 = n1(r[4, 2:3]))
+    if (length(d$yi) > 3) for (m in c("DL", "HE", "PM")) { l <- lapply(seq_along(d$yi), function(j) one(list(yi = d$yi[-j], vi = d$vi[-j]), m, "knha"))
+      rec("Leave-one-out, extreme data", c(d, list(method = m)), est = sapply(l, function(r) r$est), se = sapply(l, function(r) r$se), tau2 = sapply(l, function(r) r$tau2), I2 = sapply(l, function(r) r$I2)) }
+  }
+  out
+}
+
 crosscheck_models <- function(cl) {
-  parallel::clusterExport(cl, c("num1", "try0", "TIGHT", "job_mv", "job_ls", "job_step", "job_bayes", "job_perm", "job_quick", "quick_checks", "edge_sets"))
+  parallel::clusterExport(cl, c("num1", "try0", "TIGHT", "job_mv", "job_ls", "job_step", "job_bayes", "job_perm", "job_orders", "job_quick", "quick_checks", "edge_sets"))
   # The quick analyses are one job; each job returns a list of records or one record.
-  jobs <- c(list(list(job = "quick", seed = sample.int(1e6, 1))), model_jobs())
+  jobs <- c(list(list(job = "quick", seed = sample.int(1e6, 1))), model_jobs(), perm_jobs())
   res <- unlist(lapply(parallel::parLapplyLB(cl, jobs, run_job, chunk.size = 1), function(r) if (is.null(r) || is.null(r$kind)) r else list(r)), recursive = FALSE)
-  res <- c(res, moderator_checks())
+  res <- c(res, moderator_checks(), helper_checks())
   rapply(res, function(x) { x[] <- signif(x, 10); x }, classes = "numeric", how = "replace")   # keeps the file small
 }

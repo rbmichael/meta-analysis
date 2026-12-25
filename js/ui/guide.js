@@ -24,14 +24,14 @@ Use when studies measure the same construct on different scales or
 instruments. Values of 0.2, 0.5, and 0.8 are conventionally labelled
 small, medium, and large (Cohen 1988).</p>
 <p><strong>Formula:</strong><br>
-<code>d = (m₁ − m₂) / s_p</code><br>
-where <code>s_p = √[((n₁−1)s₁² + (n₂−1)s₂²) / (n₁+n₂−2)]</code>
+<code>d = (m₁ − m₂) / s<sub>p</sub></code><br>
+where <code>s<sub>p</sub> = √[((n₁−1)s₁² + (n₂−1)s₂²) / df]</code>, <code>df = n₁ + n₂ − 2</code>,
 and the corrected <code>g = d · J</code>, with
-<code>J = 1 − 3 / (4(n₁+n₂−2) − 1)</code>.<br>
-Variance: <code>vi = (n₁+n₂)/(n₁·n₂) + g²/(2(n₁+n₂−2))</code>.</p>
+<code>J = Γ(df/2) / (√(df/2) · Γ((df−1)/2))</code>, about 1 − 3 / (4·df − 1).<br>
+Variance: <code>vi = (n₁+n₂)/(n₁·n₂) + g²/(2(n₁+n₂))</code>.</p>
 <p><strong>When to use:</strong> Studies report means and SDs on different but
-commensurable scales (e.g. different anxiety questionnaires). All studies
-must share roughly equal population variances (homoscedasticity).</p>
+comparable scales (e.g. different anxiety questionnaires). In each study the two
+groups should have about the same variance.</p>
 <p><strong>When to avoid:</strong> When intervention is expected to change
 outcome variance as well as the mean (consider SMDH); when all studies
 use the same scale (use MD instead to preserve interpretability).</p>`,
@@ -47,13 +47,12 @@ use the same scale (use MD instead to preserve interpretability).</p>`,
         title: "Standardised Mean Difference — heteroscedastic (SMDH)",
         body: `<p>A variant of Hedges' g that does not assume equal population variances.
 Instead of the pooled SD, the standardiser is
-<code>s_d = √((s₁² + s₂²) / 2)</code> — the square root of the average
+<code>s<sub>d</sub> = √((s₁² + s₂²) / 2)</code> — the square root of the average
 group variance. The same Hedges J correction is applied.</p>
 <p><strong>Formula:</strong><br>
-<code>d = (m₁ − m₂) / s_d</code>,&ensp;
-<code>g = d · J</code><br>
-Variance: <code>vi = (s₁²/n₁ + s₂²/n₂) / s_d² + g² / (2·df)</code>,
-where <code>df = n₁ + n₂ − 2</code>.</p>
+<code>d = (m₁ − m₂) / s<sub>d</sub></code>,&ensp;
+<code>g = d · J</code>, with J for <code>df = n₁ + n₂ − 2</code><br>
+Variance: <code>vi = [s₁²/(n₁−1) + s₂²/(n₂−1)] / s<sub>d</sub>² + g² · [s₁⁴/(n₁−1) + s₂⁴/(n₂−1)] / (8·s<sub>d</sub>⁴)</code></p>
 <p><strong>When to use:</strong> When the intervention is expected to both
 shift and narrow (or widen) the distribution, making the equal-variance
 assumption of the pooled SD implausible.</p>
@@ -88,8 +87,8 @@ a measure for two groups.</p>
 external norm or known standard (e.g. checking whether a clinical sample
 deviates from a healthy-population mean). No control group is available.</p>
 <p><strong>When to avoid:</strong> When a control group is present — use SMD
-or SMDH instead, which account for between-group variance. Avoid when the
-reference value is itself estimated with uncertainty.</p>`,
+or SMDH instead, which use the data of both groups. Avoid when the
+reference value is itself an uncertain estimate.</p>`,
         citations: [
           "Hedges, L. V. (1981). Distribution theory for Glass's estimator of effect size and related estimators. <em>Journal of Educational Statistics, 6</em>(2), 107–128.",
           "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1–48.",
@@ -119,11 +118,12 @@ use SMD instead.</p>`,
         title: "Mean Difference — Paired (MD paired)",
         body: `<p>Raw mean difference for pre/post or matched-pairs designs.
 The within-person correlation <em>r</em> is needed to compute the correct
-variance. Using the independent-groups formula for paired data
-over-estimates the standard error.</p>
+variance. When r is positive, the formula for independent groups gives a standard
+error that is too large.</p>
 <p><strong>Formula:</strong><br>
-<code>yi = m_post − m_pre</code><br>
-<code>vi = (s_pre² + s_post² − 2r·s_pre·s_post) / n</code></p>
+<code>yi = m<sub>post</sub> − m<sub>pre</sub></code><br>
+<code>vi = (s<sub>pre</sub>² + s<sub>post</sub>² − 2r·s<sub>pre</sub>·s<sub>post</sub>) / n</code></p>
+<p>A blank r is taken as 0.5, with a warning.</p>
 <p><strong>When to use:</strong> Studies report pre and post means with SDs
 from the same participants (within-subjects design).</p>
 <p><strong>When to avoid:</strong> Parallel-group (between-subjects) designs;
@@ -137,17 +137,17 @@ use MD or SMD instead.</p>`,
         id: "guide-smd-paired",
         title: "Standardised Mean Change — pre-test SD (SMD paired / SMCR)",
         body: `<p>The pre-post mean difference standardised by the pre-measurement SD
-(<code>s_pre</code>). Equivalent to metafor's SMCR (Morris 2008).
-Hedges' g correction is applied.</p>
+(s<sub>pre</sub>). Same as metafor's SMCR (Morris 2008).
+Hedges' correction J is applied, with n − 1 degrees of freedom.</p>
 <p><strong>Formula:</strong><br>
-<code>d = (m_post − m_pre) / s_pre</code>,&ensp;
+<code>d = (m<sub>post</sub> − m<sub>pre</sub>) / s<sub>pre</sub></code>,&ensp;
 <code>g = d · J</code><br>
-<code>var(d) = 2(1−r)/n + d²/(2(n−1))</code>;
-<code>vi = J²·var(d)</code></p>
-<p><strong>When to use:</strong> Studies report <code>s_pre</code> but not
-<code>s_post</code>. The pre-test SD is meaningful as a standardiser.</p>
-<p><strong>When to avoid:</strong> When <code>s_post</code> is available and
-the change-score SD is preferable; use SMCC instead.</p>`,
+<code>vi = 2(1−r)/n + g²/(2n)</code></p>
+<p>s<sub>post</sub> must be filled in, but does not change the result. A blank r is taken as 0.5, with a warning.</p>
+<p><strong>When to use:</strong> The spread before the treatment is a meaningful
+yardstick, for example because the treatment may change the spread.</p>
+<p><strong>When to avoid:</strong> When you want to compare the change with how much
+the change itself varies between people; use SMCC instead.</p>`,
         citations: [
           "Morris, S. B. (2008). Estimating effect sizes from pretest-posttest-control group designs. <em>Organizational Research Methods, 11</em>(2), 364–386.",
         ],
@@ -157,18 +157,18 @@ the change-score SD is preferable; use SMCC instead.</p>`,
         id: "guide-smcc",
         title: "Standardised Mean Change — change-score SD (SMCC)",
         body: `<p>The pre-post mean difference standardised by the SD of the change scores:
-<code>s_change = √(s_pre² + s_post² − 2r·s_pre·s_post)</code>.
-Hedges' g correction is applied.</p>
+<code>s<sub>change</sub> = √(s<sub>pre</sub>² + s<sub>post</sub>² − 2r·s<sub>pre</sub>·s<sub>post</sub>)</code>.
+Hedges' correction J is applied, with n − 1 degrees of freedom.</p>
 <p><strong>Formula:</strong><br>
-<code>d = (m_post − m_pre) / s_change</code>,&ensp;
+<code>d = (m<sub>post</sub> − m<sub>pre</sub>) / s<sub>change</sub></code>,&ensp;
 <code>g = d · J</code><br>
-<code>var(d) = 2(1−r)/n + d²/(2(n−1))</code>;
-<code>vi = J²·var(d)</code></p>
-<p><strong>When to use:</strong> Studies report both <code>s_pre</code> and
-<code>s_post</code> (and optionally <code>r</code>), and you want to
-standardise by actual change variability rather than baseline.</p>
-<p><strong>When to avoid:</strong> When <code>s_post</code> is unavailable;
-use SMCR (SMD paired) instead.</p>`,
+<code>vi = 1/n + g²/(2n)</code></p>
+<p>A blank r is taken as 0.5, with a warning. If a study reports the SD of the change scores itself, enter it as
+both SDs, with r = 0.5: s<sub>change</sub> is then that SD.</p>
+<p><strong>When to use:</strong> You want to compare the change with how much
+the change varies between people, rather than with the spread before the treatment.</p>
+<p><strong>When to avoid:</strong> When the correlation r is unknown: the effect
+itself depends on it. With SMCR (SMD paired) only the variance does.</p>`,
         citations: [
           "Morris, S. B. (2008). Estimating effect sizes from pretest-posttest-control group designs. <em>Organizational Research Methods, 11</em>(2), 364–386.",
         ],
@@ -215,8 +215,8 @@ This matches the default in metafor 5.0 and later.</p>
 <p><strong>When to use:</strong> Both means are strictly positive; you are
 specifically interested in dispersion differences after controlling for the
 mean.</p>
-<p><strong>When to avoid:</strong> CVs exceed 1 (highly skewed populations),
-where the variance approximation degrades. For absolute spread, use VR.</p>`,
+<p><strong>When to avoid:</strong> When CVs exceed 1 (very skewed data), because
+the variance formula is then a poor approximation. For absolute spread, use VR.</p>`,
         citations: [
           "Nakagawa, S., Poulin, R., Mengersen, K., Reinhold, K., Engqvist, L., Lagisz, M., & Senior, A. M. (2015). Meta-analysis of variation: Ecological and evolutionary applications and beyond. <em>Methods in Ecology and Evolution, 6</em>(2), 143–152.",
           "Senior, A. M., Viechtbauer, W., & Nakagawa, S. (2020). Revisiting and expanding the meta-analysis of variation: The log coefficient of variation ratio. <em>Research Synthesis Methods, 11</em>(4), 553–567.",
@@ -238,7 +238,7 @@ you want to compare spread without reference to group means.</p>
 <p><strong>When to avoid:</strong> When means differ substantially and you want
 to control for that; use CVR instead.</p>`,
         citations: [
-          "Nakagawa, S., Poulin, R., Mengersen, K., Reinhold, K., Engqvist, L., Lagisz, M., & Senior, A. M. (2015). Meta-analysis of variation. <em>Methods in Ecology and Evolution, 6</em>(2), 143–152.",
+          "Nakagawa, S., Poulin, R., Mengersen, K., Reinhold, K., Engqvist, L., Lagisz, M., & Senior, A. M. (2015). Meta-analysis of variation: Ecological and evolutionary applications and beyond. <em>Methods in Ecology and Evolution, 6</em>(2), 143–152.",
         ],
       },
 
@@ -251,12 +251,13 @@ scale internally; back-transformed for display.</p>
 <p><strong>Formula:</strong><br>
 <code>OR = (a/b) / (c/d) = ad / bc</code><br>
 <code>yi = log(OR)</code>,&ensp;
-<code>vi = 1/a + 1/b + 1/c + 1/d</code></p>
+<code>vi = 1/a + 1/b + 1/c + 1/d</code><br>
+0.5 is added to all cells if any is zero.</p>
 <p><strong>When to use:</strong> Case-control studies where RR cannot be
 estimated; when rare events make OR ≈ RR.</p>
-<p><strong>When to avoid:</strong> When event rates are common (&gt;10%), OR
-overestimates the relative risk. Prefer RR for prospective/experimental
-studies.</p>`,
+<p><strong>When to avoid:</strong> With common events (above about 10%) the OR is further
+from 1 than the risk ratio, and is easily misread as one. Prefer RR for prospective and experimental
+studies then.</p>`,
         citations: [
           "Borenstein, M., Hedges, L. V., Higgins, J. P. T., & Rothstein, H. R. (2009). <em>Introduction to meta-analysis</em>. Wiley.",
         ],
@@ -271,7 +272,8 @@ followed forward in time.</p>
 <p><strong>Formula:</strong><br>
 <code>RR = (a/(a+b)) / (c/(c+d))</code><br>
 <code>yi = log(RR)</code>,&ensp;
-<code>vi = 1/a − 1/(a+b) + 1/c − 1/(c+d)</code></p>
+<code>vi = 1/a − 1/(a+b) + 1/c − 1/(c+d)</code><br>
+0.5 is added to all cells if any is zero.</p>
 <p><strong>When to use:</strong> Prospective or experimental studies where
 absolute event rates are meaningful and common events make OR inappropriate.</p>
 <p><strong>When to avoid:</strong> Retrospective case-control studies where
@@ -289,15 +291,16 @@ The most clinically interpretable binary measure: the number needed to treat
 (NNT) is 1 / |RD|.</p>
 <p><strong>Formula:</strong><br>
 <code>RD = a/(a+b) − c/(c+d)</code><br>
-<code>vi = p₁(1−p₁)/(a+b) + p₂(1−p₂)/(c+d)</code></p>
+<code>vi = p₁(1−p₁)/(a+b) + p₂(1−p₂)/(c+d)</code>,&ensp;with p₁ and p₂ the two proportions<br>
+0.5 is added to all cells if any is zero.</p>
 <p><strong>When to use:</strong> When absolute risk differences are the
 clinically relevant quantity (e.g. NNT calculations in systematic reviews
 informing clinical guidelines).</p>
 <p><strong>When to avoid:</strong> When baseline risk varies widely across
-studies — RD is constrained by baseline risk and tends to show greater
-heterogeneity than ratio measures.</p>`,
+studies: the possible size of an RD depends on it, and RDs then tend to vary more between studies
+than ratio measures (Deeks 2002).</p>`,
         citations: [
-          "Sterne, J. A. C., & Egger, M. (2001). Funnel plots for detecting bias in meta-analysis. <em>Journal of Clinical Epidemiology, 54</em>(10), 1046–1055.",
+          "Deeks, J. J. (2002). Issues in the selection of a summary statistic for meta-analysis of clinical trials with binary outcomes. <em>Statistics in Medicine, 21</em>(11), 1575–1600.",
         ],
       },
 
@@ -322,15 +325,15 @@ variance 1/n; both are equivalent up to a scaling factor of 2.</p>
 
 <h4>Why use the arcsine transformation?</h4>
 <p>The variance of a raw proportion p depends on the true event rate:
-var(p̂) = p(1−p)/n. Near 0 or 1 this approaches 0, making standard
-inverse-variance weighting unstable. The arcsine transformation is the
+var(p̂) = p(1−p)/n. Near 0 or 1 this approaches 0, so that
+inverse-variance weights become unreliable. The arcsine transformation is the
 variance-stabilising transformation for a binomial proportion: var(arcsin(√p̂)) ≈ 1/(4n),
 which is independent of p.</p>
 
 <h4>When to use</h4>
 <ul>
-  <li>Event rates vary widely across studies (some near 0 or 1) where the
-  delta-method approximation for RD breaks down.</li>
+  <li>Events are rare or very common in some studies, or some cells are zero: the measure
+  needs no continuity correction and also uses studies without events (Rücker et al., 2009).</li>
   <li>You want a transformation with approximately equal variance regardless
   of baseline risk.</li>
 </ul>
@@ -339,23 +342,17 @@ which is independent of p.</p>
 <ul>
   <li>Results are difficult to communicate to clinical audiences — the arcsine
   scale has no direct clinical interpretation.</li>
-  <li>Studies have very low event rates (&lt; 1%) or zero cells; the
-  Freeman-Tukey double-arcsine (PFT) may be preferred for single proportions
-  in that setting.</li>
   <li>All event rates are moderate (10%–90%) and far from boundary — in that
-  range the variance-stabilisation advantage is minimal and plain RD is
-  preferable.</li>
+  range it has little advantage, and plain RD is easier to interpret.</li>
 </ul>
 
 <h4>Back-transformation</h4>
-<p>No simple closed-form back-transform exists for the difference of two
-arcsine values. If clinical interpretation requires a risk difference, pooled
-results are often converted approximately using
-<code>sin²(μ̂_AS + arcsin(√p_ref)) − p_ref</code> for a specified reference
-risk p_ref, but this depends on the choice of reference and should be
-interpreted cautiously.</p>`,
+<p>The app shows results on the arcsine scale: a difference of two
+arcsine values cannot be turned into a risk difference by itself. You can calculate one for a
+reference risk p₀ in group 2 that you choose, as
+<code>sin²(μ̂ + arcsin(√p₀)) − p₀</code>, but the answer depends on that choice.</p>`,
         citations: [
-          "Freeman, M. F., & Tukey, J. W. (1950). Transformations related to the angular and the square root. <em>Annals of Mathematical Statistics, 21</em>(4), 607–611.",
+          "Rücker, G., Schwarzer, G., Carpenter, J., & Olkin, I. (2009). Why add anything to nothing? The arcsine difference as a measure of treatment effect in meta-analysis with zero cells. <em>Statistics in Medicine, 28</em>(5), 721–738.",
           "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1–48.",
         ],
       },
@@ -363,7 +360,8 @@ interpreted cautiously.</p>`,
       {
         id: "guide-yuq",
         title: "Yule's Q, Yule's Y, and Generalised Odds Ratio (GOR)",
-        body: `<p>Three non-parametric association measures for ordered categorical outcomes.</p>
+        body: `<p>GOR compares two groups on an outcome with ordered categories. Yule's Q and Yule's Y measure the
+association in a 2×2 table.</p>
 
 <h4>Generalised Odds Ratio — ordinal (GOR)</h4>
 <p>Extends the odds ratio to outcomes with more than two ordered categories
@@ -379,8 +377,8 @@ which gives values closer to 1. Do not mix the two. Results match <em>genodds</e
 comma- or space-separated integers for each group (e.g. <code>15,28,22,10</code>).
 Both groups must have the same number of categories. Stored on the log scale;
 displayed back-transformed as the ratio.</p>
-<p><strong>When undefined:</strong> when one group has zero probability of scoring
-strictly above or below the other (complete separation).</p>
+<p><strong>When there is no value:</strong> when no one in group 1 scores above anyone in group 2, or no one
+below. The study is then left out, with a message.</p>
 
 <hr style="margin:1em 0">
 <p>Yule's Q and Yule's Y are two bounded association measures for 2×2 tables
@@ -401,20 +399,14 @@ c (events, group 2), d (non-events, group 2):</p>
   vi = (1 − Y²)² / 16 · (1/a + 1/b + 1/c + 1/d)</pre>
 
 <p>Q and Y are monotonically related: <code>Q = 2Y / (1 + Y²)</code>,
-so they convey identical rank-order information. Y compresses extreme values
-toward zero relative to Q, making it less sensitive to sampling variation when
-the true association is strong.</p>
+so they put studies in the same order. Y is always closer to 0 than Q.</p>
 
 <h4>Relationship to the odds ratio</h4>
 <p>Let OR = a·d/(b·c). Then Q = (OR−1)/(OR+1) and Y = (√OR−1)/(√OR+1).
-Both are bounded transformations of the OR, removing the asymmetry that makes
-raw OR hard to pool directly.</p>
+Both turn the OR into a measure between −1 and +1.</p>
 
-<h4>When undefined</h4>
-<p>Q and Y are undefined when a·d + b·c = 0 (Q) or √(a·d) + √(b·c) = 0 (Y).
-This occurs only for fully degenerate tables (e.g. all events in one cell and
-zero everywhere else). Studies with a single zero cell are still estimable
-provided the denominator is positive; a warning is shown in that case.</p>
+<h4>Zero cells</h4>
+<p>0.5 is added to all four cells if any of them is zero, as in metafor, and a warning is shown.</p>
 
 <h4>When to use</h4>
 <ul>
@@ -428,8 +420,8 @@ provided the denominator is positive; a warning is shown in that case.</p>
 <ul>
   <li>When odds ratios or risk ratios are the primary quantity of interest —
   prefer OR/RR for clinical communication.</li>
-  <li>When zero cells are common: consider adding a continuity correction, or
-  analysing the odds ratio (OR) with Peto or a <a href="#guide-glmm">GLMM</a> instead.</li>
+  <li>When zero cells are common: the 0.5 that is added then matters. Consider the
+  odds ratio (OR) with Peto or a <a href="#guide-glmm">GLMM</a> instead.</li>
 </ul>`,
         citations: [
           "Yule, G. U. (1900). On the association of attributes in statistics. <em>Philosophical Transactions of the Royal Society of London, Series A, 194</em>, 257–319.",
@@ -443,10 +435,11 @@ provided the denominator is positive; a warning is shown in that case.</p>
         id: "guide-hr",
         title: "Hazard Ratio (HR)",
         body: `<p>Ratio of instantaneous event rates between groups, typically from a Cox
-proportional-hazards model. Requires the log HR and its 95% CI directly —
-no 2×2 table is needed.</p>
-<p><strong>Input:</strong> log(HR), CI lower, CI upper<br>
-<code>vi = ((log(CI_hi) − log(CI_lo)) / (2·z*)²)</code> where z* = 1.96.</p>
+proportional-hazards model. No 2×2 table is needed.</p>
+<p><strong>Input:</strong> the HR and the lower and upper limit of its 95% CI, as reported (not their logs).<br>
+<code>yi = log(HR)</code>,&ensp;
+<code>vi = [(log(upper) − log(lower)) / (2 · 1.96)]²</code></p>
+<p>The interval must be a 95% one, also if you choose another CI width for the results.</p>
 <p><strong>When to use:</strong> Studies report time-to-event outcomes with
 Cox model results. HR is the natural effect measure for survival data.</p>
 <p><strong>When to avoid:</strong> When the proportional hazards assumption is
@@ -465,12 +458,13 @@ Assumes events follow a Poisson process.</p>
 <code>IRR = (x₁/t₁) / (x₂/t₂)</code><br>
 <code>yi = log(IRR)</code>,&ensp;
 <code>vi = 1/x₁ + 1/x₂</code></p>
+<p>If either count is zero, 0.5 is added to both. A <a href="#guide-glmm">GLMM</a> needs no such correction.</p>
 <p><strong>When to use:</strong> Rates expressed as events per person-year or
 per 1000 person-hours where person-time denominators differ across studies.</p>
 <p><strong>When to avoid:</strong> When the Poisson assumption is violated by
 overdispersion; consider negative-binomial models in that case.</p>`,
         citations: [
-          "Borenstein, M., Hedges, L. V., Higgins, J. P. T., & Rothstein, H. R. (2009). <em>Introduction to meta-analysis</em>. Wiley.",
+          "Rothman, K. J., Greenland, S., & Lash, T. L. (2008). <em>Modern epidemiology</em> (3rd ed.). Lippincott Williams & Wilkins.",
         ],
       },
 
@@ -483,11 +477,9 @@ groups, as alternatives to the multiplicative Incidence Rate Ratio (IRR).</p>
 <p><strong>IRD — raw rate difference:</strong></p>
 <p><code>yi = x₁/t₁ − x₂/t₂</code></p>
 <p><code>vi = x₁/t₁² + x₂/t₂²</code> &ensp;(delta method under Poisson sampling)</p>
-<p>Results are on the original events-per-person-time scale, making them
-directly interpretable as an absolute risk reduction. No logarithm is taken,
-so no continuity correction is needed (unlike IRR). However, vi depends
-on the cell counts, so studies with very low rates have large variance and
-low weight.</p>
+<p>The result is a number of events per unit of person-time, which is easy to interpret.
+If either count is zero, 0.5 is added to both, as for the IRR. vi depends on the counts:
+if they are small by chance, the variance is too small as well.</p>
 
 <p><strong>IRSD — square-root variance-stabilised difference:</strong></p>
 <p><code>yi = √(x₁/t₁) − √(x₂/t₂)</code></p>
@@ -495,23 +487,20 @@ low weight.</p>
 <p>The square-root transformation stabilises the variance under Poisson sampling
 (analogous to the arcsine transform for proportions). Because vi depends only
 on person-time and not on event counts, studies with zero events remain
-informative. The back-transform to the original rate-difference scale is
-<code>(yi + √(x₂/t₂))² − x₂/t₂</code>, which is non-trivial; results are
-typically reported on the sqrt-rate scale.</p>
+informative, and no continuity correction is needed. The results stay on the square-root scale: like a difference of arcsines, a
+difference of square roots cannot be turned into a rate difference without choosing a reference rate.</p>
 
 <p><strong>When to use IRD:</strong> When absolute effects are the primary
-interest (e.g. number needed to treat). Events must be rare enough that
-vi is well-estimated from the data.</p>
+interest and most studies have more than a few events.</p>
 
 <p><strong>When to use IRSD:</strong> When some studies have very low event
-counts or zero events in one arm, as vi does not inflate to infinity.
-Also preferable when the analyst wishes to weight by precision on a
-variance-stabilised scale.</p>
+counts or no events in one arm.</p>
 
 <p><strong>Inputs:</strong> x₁, t₁ (events and person-time, arm 1);
 x₂, t₂ (events and person-time, arm 2). Both t values must be strictly
 positive; event counts must be ≥ 0.</p>`,
         citations: [
+          "Rothman, K. J., Greenland, S., & Lash, T. L. (2008). <em>Modern epidemiology</em> (3rd ed.). Lippincott Williams & Wilkins.",
           "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1–48.",
         ],
       },
@@ -520,17 +509,18 @@ positive; event counts must be ≥ 0.</p>`,
         id: "guide-ir",
         title: "Incidence Rate — log (IR)",
         body: `<p>Single-group incidence rate modelled on the log scale.
-Use for single-arm studies or prevalence estimates expressed as rates.</p>
+Use for studies with one group.</p>
 <p><strong>Formula:</strong><br>
 <code>yi = log(x/t)</code>,&ensp;
 <code>vi = 1/x</code></p>
+<p>A count of 0 is replaced by 0.5. A <a href="#guide-glmm">GLMM</a> needs no such correction.</p>
 <p><strong>When to use:</strong> Single-arm designs with event count and
 person-time denominator.</p>
 <p><strong>Correspondence with metafor:</strong> This effect type corresponds
 to <code>escalc("IRLN")</code> in metafor (log incidence rate). metafor's
 <code>"IR"</code> measure returns the raw rate, not the log.</p>`,
         citations: [
-          "Borenstein, M., Hedges, L. V., Higgins, J. P. T., & Rothstein, H. R. (2009). <em>Introduction to meta-analysis</em>. Wiley.",
+          "Rothman, K. J., Greenland, S., & Lash, T. L. (2008). <em>Modern epidemiology</em> (3rd ed.). Lippincott Williams & Wilkins.",
         ],
       },
 
@@ -544,7 +534,7 @@ scale. No back-transformation is applied.</p>
 <p><strong>When to use:</strong> Single-arm studies where the mean is the
 quantity of interest and the sampling distribution is approximately normal.</p>
 <p><strong>When to avoid:</strong> When means are strictly positive and
-right-skewed — consider MNLN for better behaviour.</p>`,
+right-skewed — consider MNLN.</p>`,
         citations: [
           "Borenstein, M., Hedges, L. V., Higgins, J. P. T., & Rothstein, H. R. (2009). <em>Introduction to meta-analysis</em>. Wiley.",
         ],
@@ -572,7 +562,7 @@ exceeds 0.5, the delta-method approximation is less accurate.</p>`,
         id: "guide-ucor",
         title: "Bias-corrected correlation (UCOR)",
         body: `<p>The Pearson correlation r is a biased estimator of the true population
-correlation ρ, with expected value E[r] &lt; ρ for small samples. UCOR applies
+correlation ρ: in small samples it is on average a little too close to 0. UCOR applies
 the exact Olkin-Pratt (1958) correction to remove this bias.</p>
 
 <h4>Formula</h4>
@@ -583,9 +573,9 @@ from the bias-corrected r (yi), not the raw r. Requires n ≥ 4.</p>
 
 <h4>How large is the bias?</h4>
 <p>The first-order approximation of the correction is
-<code>r_uc ≈ r · [1 + (1−r²) / (2(n−3))]</code>.
+<code>yi ≈ r · [1 + (1−r²) / (2(n−3))]</code>.
 For large n (≥ 50) and moderate |r| (0.2–0.7) the correction is typically
-&lt; 0.01; it becomes more important for small n or extreme ρ.</p>
+&lt; 0.01; it matters more for small n.</p>
 
 <h4>When to use</h4>
 <ul>
@@ -596,16 +586,11 @@ For large n (≥ 50) and moderate |r| (0.2–0.7) the correction is typically
 <h4>When to avoid</h4>
 <ul>
   <li>When Fisher's z (ZCOR) is adequate — ZCOR is the standard for pooling
-  correlations and implicitly reduces bias through the z-scale variance
-  stabilisation. UCOR is appropriate when you specifically want results on
+  correlations. UCOR is appropriate when you specifically want results on
   the r scale with bias correction.</li>
   <li>Very large studies (n ≥ 200) where the correction is negligible.</li>
 </ul>
-
-<h4>Verification</h4>
-<p>Per-study yi and vi match metafor <code>escalc("UCOR")</code> to 6 decimal
-places (requires the gsl package in R). The exact hypergeometric series
-converges to machine precision for all valid |r| &gt; 0.</p>`,
+<p>Same as <code>escalc("UCOR")</code> in metafor.</p>`,
         citations: [
           "Olkin, I., & Pratt, J. W. (1958). Unbiased estimation of certain correlation coefficients. <em>Annals of Mathematical Statistics, 29</em>(1), 201–211.",
           "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1–48.",
@@ -633,7 +618,7 @@ COR and ZCOR are nearly identical; either is acceptable.</p>`,
 
       {
         id: "guide-rpb",
-        title: "Point-biserial, biserial, and tetrachoric correlations (RPB / RBIS / RTET)",
+        title: "Point-biserial, biserial, tetrachoric and phi correlations (RPB / RBIS / RTET / PHI)",
         body: `<p><strong>Point-biserial (RPB)</strong> is the Pearson correlation between a
 continuous variable and a binary grouping variable. Computed from an
 independent-samples t-test as r<sub>pb</sub> = t / √(t² + n−2). Unlike the standard
@@ -642,8 +627,8 @@ COR formula, its variance uses the Kraemer (1975) "ST" estimator:</p>
 <p>This is the default variance formula in metafor's <code>escalc("RPB")</code>.</p>
 
 <p><strong>Biserial (RBIS)</strong> converts r<sub>pb</sub> to an estimate of the
-correlation that would obtain if the dichotomous variable were underlying-continuous
-and normally distributed. The conversion requires the group proportion p₁ = n₁/n:</p>
+correlation that there would be if the binary variable were a normally distributed
+continuous variable, cut in two. The conversion requires the group proportion p₁ = n₁/n:</p>
 <p style="margin-left:1.5em"><code>r<sub>bis</sub> = √(p₁·p₂) / φ(z) · r<sub>pb</sub></code></p>
 <p>where z = Φ⁻¹(p₂) and φ is the standard normal PDF. For a 50/50 split,
 r<sub>bis</sub> ≈ 1.25 · r<sub>pb</sub>. For very unequal splits r<sub>bis</sub>
@@ -656,18 +641,25 @@ RBIS additionally takes p, the proportion of participants in group 1.</p>
 correlation between two underlying continuous, bivariate-normal variables from
 their dichotomisation in a 2×2 table (Pearson 1900). Thresholds
 h = Φ⁻¹((a+b)/N) and k = Φ⁻¹((a+c)/N) are computed from the marginal
-proportions; the tetrachoric ρ is then found by bisecting Φ₂(h, k; ρ) = a/N.
+proportions; the tetrachoric ρ is then the solution of Φ₂(h, k; ρ) = a/N, with Φ₂ the bivariate normal distribution function.
 Variance uses the delta method with estimated thresholds (Brown &amp; Benedetti 1977).
 A zero cell triggers a +0.5 continuity correction to all cells before estimation.</p>
-<p>Key properties: |ρ<sub>tet</sub>| ≥ |φ| for the same table; ρ<sub>tet</sub> = φ
-only when marginals are 50/50. Appropriate when binary outcomes reflect an
-underlying continuous normal construct. Contrast with PHI (distribution-free)
-and COR/ZCOR (continuous r input). Same 2×2 inputs as OR/RR/PHI: a, b, c, d ≥ 0
-with all four marginal totals &gt; 0.</p>`,
+<p>Key properties: |ρ<sub>tet</sub>| ≥ |φ| for the same table; with 50/50
+marginals ρ<sub>tet</sub> = sin(πφ/2), so φ = 0.6 goes with ρ<sub>tet</sub> = 0.81. Appropriate when binary outcomes reflect an
+underlying continuous normal construct. Same 2×2 inputs as OR/RR/PHI: a, b, c, d ≥ 0
+with all four marginal totals &gt; 0.</p>
+
+<p><strong>Phi (PHI)</strong> is the Pearson correlation between two binary variables, from the same 2×2 table. It assumes
+nothing about underlying continuous variables:</p>
+<p style="margin-left:1.5em"><code>φ = (ad − bc) / √((a+b)(c+d)(a+c)(b+d))</code></p>
+<p>With the row proportions p₁ = (a+b)/N and p₂ = 1 − p₁ and the column proportions q₁ = (a+c)/N and q₂ = 1 − q₁, its variance is</p>
+<p style="margin-left:1.5em"><code>vi = (1/N) · { 1 − φ² + φ(1 + φ²/2)(p₁−p₂)(q₁−q₂)/√(p₁p₂q₁q₂) − ¾φ²[(p₁−p₂)²/(p₁p₂) + (q₁−q₂)²/(q₁q₂)] }</code></p>
+<p>This is <code>escalc("PHI", vtype = "LS")</code> in metafor. No continuity correction is applied.</p>`,
         citations: [
           "Kraemer, H. C. (1975). On estimation and hypothesis testing problems for correlation coefficients. <em>Psychometrika, 40</em>(4), 473–485.",
           "Borenstein, M., Hedges, L. V., Higgins, J. P. T., & Rothstein, H. R. (2009). <em>Introduction to meta-analysis</em>. Wiley.",
           "Pearson, K. (1900). Mathematical contributions to the theory of evolution. VII. On the correlation of characters not quantitatively measurable. <em>Philosophical Transactions of the Royal Society of London, Series A, 195</em>, 1–47.",
+          "Brown, M. B., & Benedetti, J. K. (1977). On the mean and variance of the tetrachoric correlation coefficient. <em>Psychometrika, 42</em>(3), 347–355.",
         ],
       },
 
@@ -688,16 +680,15 @@ sizes are large.</p>
 pooling, analogous to the ZCOR transformation for correlations. The
 transformation and its variance are:</p>
 <p style="margin-left:1.5em"><code>yi = atanh(√R²),  vi = 1/n</code></p>
-<p>The back-transformation is <code>R² = tanh(yi)²</code>. ZR2 is preferred over
-R2 for heterogeneous sets because it variance-stabilises the effect and
-linearises the scale. Note that vi = 1/n — not 1/(n−3) as with ZCOR —
-because the sampling distribution differs.</p>
+<p>The back-transformation is <code>R² = tanh(yi)²</code>. A confidence limit below 0 on the analysis scale is
+shown as R² = 0, the lowest possible value. The variance of ZR2 does not depend on R², which is why it is often
+preferred over R2. Note that vi = 1/n, not 1/(n−3) as with ZCOR.</p>
 
-<p><strong>Inputs:</strong> Both types take r² (the raw R² value, 0–1) and n
-(total sample size). The number of predictors does not enter the default
+<p><strong>Inputs:</strong> Both types take R² (0 or more, and below 1) and n
+(total sample size, at least 3). The number of predictors does not enter the default
 variance formula.</p>`,
         citations: [
-          "Olkin, I., & Pratt, J. W. (1958). Unbiased estimation of certain correlation coefficients. <em>Annals of Mathematical Statistics, 29</em>(1), 201–211.",
+          "Olkin, I., & Finn, J. D. (1995). Correlations redux. <em>Psychological Bulletin, 118</em>(1), 155–164.",
           "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1–48.",
         ],
       },
@@ -709,16 +700,18 @@ variance formula.</p>`,
 <ul>
   <li><strong>PR</strong> — raw (0–1) scale; simple but variance depends on p,
   causing problems near 0 or 1.</li>
-  <li><strong>PLN</strong> — log transformation; undefined when p = 0.</li>
-  <li><strong>PLO</strong> — logit (log-odds); undefined at p = 0 or p = 1;
-  most widely used.</li>
+  <li><strong>PLN</strong> — log transformation.</li>
+  <li><strong>PLO</strong> — logit (log-odds); most widely used.</li>
   <li><strong>PAS</strong> — arcsine √p; variance-stabilising across a wide
   range of p.</li>
-  <li><strong>PFT</strong> — Freeman-Tukey double arcsine; best variance
-  stabilisation near 0 and 1; back-transformation uses harmonic mean of n.</li>
+  <li><strong>PFT</strong> — Freeman-Tukey double arcsine; keeps the variance more
+  constant than PAS near 0 and 1.</li>
 </ul>
-<p><strong>When to use:</strong> PLO is the standard choice. Use PFT for very
-rare (&lt;1%) or very common (&gt;99%) events where PLO boundary issues arise, or pool
+<p>With PR, PLN and PLO, 0.5 is added to x and 1 to n in a study with 0 or n events, as in metafor. PAS and PFT need no
+correction.</p>
+<p>PAS and PFT are transformed back with sin²(x). A confidence limit can be beyond the range of the arcsine, 0 to π/2:
+it is then shown as 0 or 1, as in metafor (<code>transf.iarcsin</code>). For 0 of 20 events, PAS gives 0.000 [0.000, 0.047].</p>
+<p><strong>When to use:</strong> PLO is the standard choice. With very rare or very common events the correction of PLO matters: then use PFT or PAS, or pool
 PLO with a <a href="#guide-glmm">GLMM</a>, which needs no continuity correction.</p>`,
         citations: [
           "Freeman, M. F., & Tukey, J. W. (1950). Transformations related to the angular and the square root. <em>Annals of Mathematical Statistics, 21</em>(4), 607–611.",
@@ -752,15 +745,15 @@ appropriate back-transformation.</p>`,
 
       {
         id: "guide-het-overview",
-        title: "Fixed-effects vs random-effects models",
-        body: `<p>The <strong>fixed-effects</strong> (FE) model assumes all studies estimate
+        title: "Fixed-effect vs random-effects models",
+        body: `<p>The <strong>fixed-effect</strong> (FE) model assumes all studies estimate
 the same underlying true effect μ; differences between study estimates
 are due solely to sampling error. The pooled estimate is the
 precision-weighted mean.</p>
 <p>The <strong>random-effects</strong> (RE) model assumes each study estimates
 its own true effect θᵢ, drawn from a distribution with mean μ and
-variance τ². The pooled estimate is the weighted average of the θᵢ
-distribution's mean. This model is appropriate when studies differ in
+variance τ². The pooled estimate is an estimate of μ, the average true effect.
+This model is appropriate when studies differ in
 populations, interventions, or outcome measurement.</p>
 <p>In practice, the RE model is recommended for most meta-analyses in the
 social and health sciences because true-effect heterogeneity is the norm
@@ -781,7 +774,7 @@ with k − 1 degrees of freedom.</p>
 <code>Q = Σ wᵢ(yᵢ − ȳ)²</code> where <code>wᵢ = 1/vᵢ</code></p>
 <p><strong>Interpretation:</strong> A significant Q (p &lt; .05) suggests
 heterogeneity exceeding sampling error. However, Q has low power when k is
-small (many true heterogeneous meta-analyses will not reach significance)
+small (real heterogeneity is then often not significant)
 and is almost always significant for large k even when heterogeneity is
 practically trivial. Use Q in conjunction with I² and τ².</p>
 <p>With a <a href="#guide-glmm">GLMM</a>, Q is a likelihood ratio test instead of this weighted sum.</p>`,
@@ -825,10 +818,10 @@ within μ ± τ (assuming normality), and it is used to construct the
 prediction interval.</p>
 <p>A τ of 0.2 for SMD data, for example, means that two-thirds of true
 effects in the population lie within 0.2 SMD units of the pooled mean.</p>
-<p>A profile likelihood plot for τ² — showing the full likelihood surface and
-an LRT-based 95% CI — is available under <strong>Heterogeneity
+<p>A profile likelihood plot for τ² — showing the likelihood of each value and
+a CI based on it — is available under <strong>Heterogeneity
 Diagnostics</strong> when the τ² estimator is ML or REML. This CI differs
-from the Q-profile CI shown in the summary table, which is moment-based; see
+from the Q-profile CI in the summary; see
 <a href="#guide-profile-lik-tau2">Profile likelihood for τ²</a> for
 details.</p>`,
         citations: [
@@ -840,13 +833,14 @@ details.</p>`,
         id: "guide-prediction-interval",
         title: "Prediction interval",
         body: `<p>Estimates the range within which the true effect of a new, comparable study
-would fall with 95% probability. Unlike the confidence interval (uncertainty
+would fall with 95% probability, or the other level chosen under CI width. Unlike the confidence interval (uncertainty
 about the pooled mean), the prediction interval also accounts for τ² and
 therefore widens as studies differ more from one another.</p>
-<p><strong>Formula (Higgins et al. 2009):</strong><br>
+<p><strong>Formula:</strong><br>
 <code>PI = μ̂ ± c · √(SE² + τ̂²)</code><br>
-where c and SE are those of the chosen CI method: the normal quantile for Wald,
-and t(k − 1) for t and Knapp-Hartung (with the Knapp-Hartung SE).</p>
+where c and SE are those of the chosen CI method: the normal quantile for Normal (z),
+and t(k − 1) for t, Knapp-Hartung (with the Knapp-Hartung SE) and Profile Likelihood. This is the
+interval of metafor. Higgins et al. (2009) proposed t(k − 2), which gives a wider interval, much wider with 3 or 4 studies.</p>
 <p>Requires k ≥ 3. If the PI includes the null value even when the CI does
 not, this is an important signal that the evidence base is heterogeneous and
 the effect may not replicate in all settings.</p>`,
@@ -868,8 +862,7 @@ independent normal distributions with equal variance.</p>
 <p style="margin-left:1em">
   <code>CLES = Φ(d / √2)</code>
 </p>
-<p>where d is the pooled standardised mean difference (Hedges' <em>g</em> or Cohen's
-<em>d</em>) and Φ is the standard normal CDF.</p>
+<p>where d is the pooled standardised mean difference and Φ is the standard normal CDF.</p>
 
 <h4>Confidence interval</h4>
 <p>The CI for CLES is obtained by applying the same transformation to the lower
@@ -887,11 +880,11 @@ and upper limits of the RE confidence interval for d:</p>
 </ul>
 
 <h4>Applicability</h4>
-<p>Shown for standardised mean difference types: SMD, SMDH, SMD_paired,
+<p>Shown for standardised mean differences: SMD, SMDH, SMD paired,
 SMD1, and SMCC. Not shown for mean differences (MD), correlations,
 or ratio-scale effects. The formula assumes normality and equal within-group
-variances; these assumptions are inherited from the parent SMD effect size.</p>
-<p>Verified against R (<code>pnorm(RE / sqrt(2))</code>) to ≤ 0.001.</p>`,
+variances, and two independent groups. SMD paired, SMD1 and SMCC do not compare two independent groups, so there
+the CLES is only a rough translation of d.</p>`,
         citations: [
           "McGraw, K. O., & Wong, S. P. (1992). A common language effect size statistic. <em>Psychological Bulletin, 111</em>(2), 361–365.",
         ],
@@ -914,23 +907,32 @@ variances; these assumptions are inherited from the parent SMD effect size.</p>
 The choice matters most when k is small (&lt;20 studies) — with large k,
 most estimators converge to similar values.</p>
 <ul>
-  <li><strong>REML</strong> is the current methodological recommendation for
-  general use (Veroniki et al. 2016). Pair with Knapp-Hartung CIs.</li>
+  <li><strong>REML</strong> (the default) and <strong>PM (Paule-Mandel)</strong> are the usual recommendations: a
+  review of simulation studies prefers PM for binary and continuous data, and REML for continuous data
+  (Veroniki et al. 2016). With few studies, combine them with Knapp-Hartung CIs.</li>
   <li><strong>DL</strong> is fast and simple but tends to underestimate τ²
   when k is small, inflating Type I error.</li>
-  <li><strong>PM (Paule-Mandel)</strong> performs well with small k and is
-  robust to non-normality.</li>
   <li><strong>ML</strong> is downward-biased for τ² and is rarely preferred
   over REML.</li>
-  <li><strong>SJ, HS, HE, GENQ, SQGENQ, DLIT, HSk, EBLUP</strong> are
-  available for sensitivity analysis and specialist applications.</li>
+  <li><strong>PMM and GENQM</strong> are median-unbiased variants of PM and DL (Viechtbauer, 2021).</li>
+  <li><strong>HE</strong> (Hedges, 1983), <strong>HS</strong> (Hunter &amp; Schmidt, 2004), <strong>HSk</strong> (HS with a
+  correction for few studies; Brannick et al., 2019), <strong>SJ</strong> (Sidik &amp; Jonkman, 2005) and <strong>SQGENQ</strong>
+  (GENQ with other weights; see DerSimonian &amp; Kacker, 2007) are mainly for sensitivity analysis, or to repeat an earlier analysis.</li>
+  <li><strong>The same under another name:</strong> EB and DLIT give the results of PM, GENQ those of DL, and EBLUP
+  those of REML.</li>
   <li><strong>GLMM</strong>, in the same list, is more than an estimator of τ²: it pools
   OR, IRR, PLO or IR from the event counts, and suits rare events and zero cells. See
   <a href="#guide-glmm">Generalized linear mixed model</a>.</li>
 </ul>
-<p>Use the Sensitivity → τ² estimator comparison table to inspect how
-sensitive the pooled estimate is to estimator choice.</p>`,
+<p>The table of τ² estimators under <em>Sensitivity Analysis</em> in the results shows how much the
+pooled estimate depends on the choice.</p>`,
         citations: [
+          "Brannick, M. T., Potter, S. M., Benitez, B., & Morris, S. B. (2019). Bias and precision of alternate estimators in meta-analysis: Benefits of blending Schmidt-Hunter and Hedges approaches. <em>Organizational Research Methods, 22</em>(2), 490–514.",
+          "DerSimonian, R., & Kacker, R. (2007). Random-effects model for meta-analysis of clinical trials: An update. <em>Contemporary Clinical Trials, 28</em>(2), 105–114.",
+          "Hedges, L. V. (1983). A random effects model for effect sizes. <em>Psychological Bulletin, 93</em>(2), 388–395.",
+          "Hunter, J. E., & Schmidt, F. L. (2004). <em>Methods of meta-analysis: Correcting error and bias in research findings</em> (2nd ed.). SAGE.",
+          "Sidik, K., & Jonkman, J. N. (2005). Simple heterogeneity variance estimation for meta-analysis. <em>Journal of the Royal Statistical Society: Series C (Applied Statistics), 54</em>(2), 367–384.",
+          "Viechtbauer, W. (2021). Median-unbiased estimators for the amount of heterogeneity in meta-analysis. European Congress of Methodology, Valencia, Spain. https://www.wvbauer.com/lib/exe/fetch.php/talks:2021_viechtbauer_eam_median_tau2.pdf",
           "Veroniki, A. A., Jackson, D., Viechtbauer, W., Bender, R., Bowden, J., Knapp, G., Kuss, O., Higgins, J. P. T., Langan, D., & Salanti, G. (2016). Methods to estimate the between-study variance and its uncertainty in meta-analysis. <em>Research Synthesis Methods, 7</em>(1), 55–79.",
         ],
       },
@@ -941,14 +943,13 @@ sensitive the pooled estimate is to estimator choice.</p>`,
         body: `<p>An iterative estimator that maximises the restricted likelihood, accounting
 for uncertainty in estimating the pooled mean. Generally outperforms DL in
 simulation studies and is the current methodological recommendation.</p>
-<p><strong>Key property:</strong> REML is unbiased for τ² because it
-conditions out the fixed effects before estimation (hence "restricted"),
-unlike ML which treats the fixed effects as known.</p>
-<p>Pair with Knapp-Hartung CIs for small k to obtain well-calibrated
-confidence intervals.</p>`,
+<p><strong>Key property:</strong> REML allows for the fact that the pooled mean is estimated from the
+same data. ML does not, and so gives a τ² that is on average too small. REML is
+nearly unbiased.</p>
+<p>With few studies, combine it with Knapp-Hartung CIs.</p>`,
         citations: [
           "Harville, D. A. (1977). Maximum likelihood approaches to variance component estimation and to related problems. <em>Journal of the American Statistical Association, 72</em>(358), 320–338.",
-          "Veroniki, A. A., et al. (2016). Methods to estimate the between-study variance. <em>Research Synthesis Methods, 7</em>(1), 55–79.",
+          "Veroniki, A. A., Jackson, D., Viechtbauer, W., Bender, R., Bowden, J., Knapp, G., Kuss, O., Higgins, J. P. T., Langan, D., & Salanti, G. (2016). Methods to estimate the between-study variance and its uncertainty in meta-analysis. <em>Research Synthesis Methods, 7</em>(1), 55–79.",
         ],
       },
 
@@ -961,8 +962,7 @@ simplicity and speed.</p>
 <p><strong>Formula:</strong><br>
 <code>τ̂² = max(0, (Q − (k−1)) / (Σwᵢ − Σwᵢ²/Σwᵢ))</code></p>
 <p><strong>Limitation:</strong> Tends to underestimate τ² when k is small,
-which can inflate the Type I error of the pooled estimate. REML or PM is
-preferred when k &lt; 20.</p>`,
+which can inflate the Type I error of the pooled estimate. With few studies, prefer REML or PM.</p>`,
         citations: [
           "DerSimonian, R., & Laird, N. (1986). Meta-analysis in clinical trials. <em>Controlled Clinical Trials, 7</em>(3), 177–188.",
         ],
@@ -972,12 +972,11 @@ preferred when k &lt; 20.</p>`,
         id: "guide-eb",
         title: "Empirical Bayes (EB)",
         body: `<p>An iterative moment estimator introduced by Morris (1983) in the
-empirical Bayes literature. Like PM, it iterates to find τ² such that the
-RE-weighted Q statistic satisfies Q(τ²) = k−1, but uses a scaled step:</p>
+empirical Bayes literature. It is defined by steps for τ²:</p>
 <p style="margin-left:1.5em">adj = (Q(τ²) · k / (k−1) − k) / W,&nbsp;&nbsp;τ² ← max(0, τ² + adj)</p>
-<p>The scale factor k/(k−1) makes the step slightly larger than PM's, giving
-faster convergence to the same fixed point. Numerical results differ from PM
-by less than 0.001 on typical datasets.</p>`,
+<p>They end where the RE-weighted Q statistic satisfies Q(τ²) = k−1, which is
+the PM estimate. So EB and PM are the same estimator, and FOSMA finds
+both in the same way.</p>`,
         citations: [
           "Morris, C. N. (1983). Parametric empirical Bayes inference: Theory and applications. <em>Journal of the American Statistical Association, 78</em>(381), 47–55.",
         ],
@@ -986,14 +985,13 @@ by less than 0.001 on typical datasets.</p>`,
       {
         id: "guide-pm",
         title: "Paule-Mandel (PM)",
-        body: `<p>An iterative moment estimator that solves for τ² such that the expected Q
-equals its degrees of freedom. Performs well when k is small and the
-normality assumption may not hold.</p>
-<p>A good alternative to REML when model assumptions are uncertain or when
-the data contain outliers that inflate Q.</p>`,
+        body: `<p>An iterative moment estimator. It finds the τ² at which Q, calculated with the random-effects
+weights 1/(vᵢ + τ²), equals its expected value k − 1. It performs well when k is small, and does not
+assume normally distributed effects, so it is a good alternative to REML.</p>
+<p>DLIT, the DerSimonian-Laird formula repeated with the weights of the last τ², ends at the same value.</p>`,
         citations: [
           "Paule, R. C., & Mandel, J. (1982). Consensus values and weighting factors. <em>Journal of Research of the National Bureau of Standards, 87</em>(5), 377–385.",
-          "Veroniki, A. A., et al. (2016). Methods to estimate the between-study variance. <em>Research Synthesis Methods, 7</em>(1), 55–79.",
+          "Veroniki, A. A., Jackson, D., Viechtbauer, W., Bender, R., Bowden, J., Knapp, G., Kuss, O., Higgins, J. P. T., Langan, D., & Salanti, G. (2016). Methods to estimate the between-study variance and its uncertainty in meta-analysis. <em>Research Synthesis Methods, 7</em>(1), 55–79.",
         ],
       },
 
@@ -1004,17 +1002,12 @@ the data contain outliers that inflate Q.</p>`,
 Q(τ²) statistic as PM but sets the target to χ²₀.₅(k−1) — the median of
 the chi-square distribution — instead of its mean k−1.</p>
 
-<p>Because the chi-square median is slightly less than its mean, PMM typically
-produces a slightly larger τ² than PM. This property makes PMM median-unbiased:
-there is equal probability that the true heterogeneity lies above or below the
-estimate.</p>
-
-<p><strong>Implementation:</strong> fixed-point iteration
-τ² ← max(0, τ² + (Q(τ²) − χ²₀.₅(k−1)) / W). Converges in ≤ 50 iterations
-for typical datasets.</p>`,
+<p>The chi-square median is a little less than its mean, so PMM gives
+a slightly larger τ² than PM (or 0 with both). PMM is median-unbiased:
+the true τ² is as likely to lie above the estimate as below it.</p>`,
         citations: [
-          "Viechtbauer, W. (2005). Bias and efficiency of meta-analytic variance estimators in the random-effects model. <em>Journal of Educational and Behavioral Statistics, 30</em>(3), 261–293.",
-          "Veroniki, A. A., et al. (2016). Methods to estimate the between-study variance. <em>Research Synthesis Methods, 7</em>(1), 55–79.",
+          "Viechtbauer, W. (2021). Median-unbiased estimators for the amount of heterogeneity in meta-analysis. European Congress of Methodology, Valencia, Spain. https://www.wvbauer.com/lib/exe/fetch.php/talks:2021_viechtbauer_eam_median_tau2.pdf",
+          "Veroniki, A. A., Jackson, D., Viechtbauer, W., Bender, R., Bowden, J., Knapp, G., Kuss, O., Higgins, J. P. T., Langan, D., & Salanti, G. (2016). Methods to estimate the between-study variance and its uncertainty in meta-analysis. <em>Research Synthesis Methods, 7</em>(1), 55–79.",
         ],
       },
 
@@ -1026,19 +1019,15 @@ fixed inverse-variance weights aᵢ = 1/vᵢ. Finds the τ² such that the
 observed FE Q-statistic Q<sub>FE</sub> equals the median of its distribution
 under the random-effects model.</p>
 
-<p><strong>How it differs from PMM:</strong> PMM approximates the distribution of
-Q(τ²) as χ²(k−1). GENQM uses the true distribution, which is a weighted sum
-of chi-squares Σλᵢ(τ²) χ²(1), where λᵢ are eigenvalues of the matrix
-S(τ²)·P·S(τ²) (P = fixed FE projection, S = diag(√(vᵢ+τ²))). GENQM is
-therefore more accurate for datasets with highly variable within-study
-variances, at the cost of greater computation.</p>
+<p><strong>How it differs from PMM:</strong> both are median-unbiased, but they weight the studies
+differently. PMM uses the random-effects weights 1/(vᵢ + τ²), and GENQM the fixed-effect weights 1/vᵢ of
+DerSimonian-Laird. So PMM is to PM what GENQM is to DL.</p>
 
-<p><strong>Implementation:</strong> the distribution is computed exactly, by numerical
-inversion of its Laplace transform. In a permutation test, PMM is used in place of
-GENQM because solving GENQM for every permutation is too slow.</p>`,
+<p>With fixed weights Q follows a weighted sum of chi-square distributions under the random-effects model. The app
+calculates its median numerically. That takes too long for a permutation test, which uses PMM instead.</p>`,
         citations: [
-          "Viechtbauer, W. (2007). Confidence intervals for the amount of heterogeneity. <em>Statistics in Medicine, 26</em>(1), 37–52.",
-          "Veroniki, A. A., et al. (2016). Methods to estimate the between-study variance. <em>Research Synthesis Methods, 7</em>(1), 55–79.",
+          "Viechtbauer, W. (2021). Median-unbiased estimators for the amount of heterogeneity in meta-analysis. European Congress of Methodology, Valencia, Spain. https://www.wvbauer.com/lib/exe/fetch.php/talks:2021_viechtbauer_eam_median_tau2.pdf",
+          "Veroniki, A. A., Jackson, D., Viechtbauer, W., Bender, R., Bowden, J., Knapp, G., Kuss, O., Higgins, J. P. T., Langan, D., & Salanti, G. (2016). Methods to estimate the between-study variance and its uncertainty in meta-analysis. <em>Research Synthesis Methods, 7</em>(1), 55–79.",
         ],
       },
     ],
@@ -1056,18 +1045,17 @@ GENQM because solving GENQM for every permutation is too slow.</p>`,
         id: "guide-mantel-haenszel",
         title: "Mantel-Haenszel and Peto pooling",
         body: `<p>For 2×2 binary data (OR, RR, RD) the Mantel-Haenszel (M-H) and Peto methods
-are fixed-effects estimators that pool raw cell counts directly, without
-first converting each study to a log-scale effect size. They are standard
-in clinical and epidemiological meta-analysis and are routinely required
-by medical journal reviewers.</p>
+are fixed-effect methods that pool the cell counts directly, without
+first calculating an effect for each study. They are widely used
+in clinical and epidemiological meta-analysis.</p>
 
 <p><strong>Key properties shared by both methods:</strong></p>
 <ul>
-  <li>Fixed-effects only — no between-study variance τ² is estimated.</li>
+  <li>Fixed-effect only — no between-study variance τ² is estimated.</li>
   <li>Operate on raw 2×2 cell counts (a, b, c, d) rather than on
       per-study log-OR / log-RR / RD.</li>
-  <li>Handle single-zero cells without a continuity correction, unlike
-      the standard log-scale profiles which add 0.5 to every cell.</li>
+  <li>Need no continuity correction for a zero cell. Inverse-variance pooling adds 0.5 to every cell of
+      such a study.</li>
 </ul>
 
 <h4>Mantel-Haenszel pooling</h4>
@@ -1075,65 +1063,58 @@ by medical journal reviewers.</p>
 numerator and denominator; the pooled estimate is their ratio (OR, RR)
 or weighted average (RD).</p>
 <p><strong>MH-OR</strong> (Mantel &amp; Haenszel 1959; variance: Robins et al. 1986):<br>
-<code>R_i = a_i d_i / N_i</code>,&ensp;
-<code>S_i = b_i c_i / N_i</code><br>
-<code>OR_MH = ΣR / ΣS</code></p>
+<code>Rᵢ = aᵢdᵢ / Nᵢ</code>,&ensp;
+<code>Sᵢ = bᵢcᵢ / Nᵢ</code><br>
+<code>OR = ΣRᵢ / ΣSᵢ</code></p>
 <p><strong>MH-RR</strong> (Greenland &amp; Robins 1985):<br>
-<code>R_i = a_i n₂ᵢ / N_i</code>,&ensp;
-<code>S_i = c_i n₁ᵢ / N_i</code><br>
-<code>RR_MH = ΣR / ΣS</code></p>
+<code>Rᵢ = aᵢn₂ᵢ / Nᵢ</code>,&ensp;
+<code>Sᵢ = cᵢn₁ᵢ / Nᵢ</code><br>
+<code>RR = ΣRᵢ / ΣSᵢ</code></p>
 <p><strong>MH-RD</strong> (Greenland &amp; Robins 1985; variance: Sato et al. 1989):<br>
-<code>w_i = n₁ᵢ n₂ᵢ / N_i</code>,&ensp;
-<code>RD_i = a_i/n₁ᵢ − c_i/n₂ᵢ</code><br>
-<code>RD_MH = Σ(wᵢ RD_i) / Σwᵢ</code></p>
+<code>wᵢ = n₁ᵢn₂ᵢ / Nᵢ</code>,&ensp;
+<code>RDᵢ = aᵢ/n₁ᵢ − cᵢ/n₂ᵢ</code><br>
+<code>RD = Σ(wᵢ·RDᵢ) / Σwᵢ</code></p>
+<p>Here aᵢ to dᵢ are the cells of study i, n₁ᵢ and n₂ᵢ the sizes of its groups, and Nᵢ its total.</p>
 <p>Heterogeneity Q is computed from inverse-variance weights against the
 M-H estimate; I² is derived from Q in the usual way.</p>
 
 <h4>Peto OR</h4>
 <p>Applicable to OR only. A one-step estimator based on the difference
 between observed and expected cell counts under the null:</p>
-<p><code>E_i = n₁ᵢ (a_i+c_i) / N_i</code><br>
-<code>V_i = n₁ᵢ n₂ᵢ (a_i+c_i)(b_i+d_i) / [N_i²(N_i−1)]</code><br>
-<code>log OR_Peto = Σ(a_i − E_i) / ΣV_i</code></p>
-<p>Heterogeneity Q for Peto uses the hypergeometric weights V_i:
-<code>Q = Σ(a_i−E_i)²/V_i − (Σ(a_i−E_i))²/ΣV_i</code>.</p>
+<p><code>Eᵢ = n₁ᵢ(aᵢ+cᵢ) / Nᵢ</code><br>
+<code>Vᵢ = n₁ᵢn₂ᵢ(aᵢ+cᵢ)(bᵢ+dᵢ) / [Nᵢ²(Nᵢ−1)]</code><br>
+<code>log OR = Σ(aᵢ − Eᵢ) / ΣVᵢ</code></p>
+<p>Heterogeneity Q for Peto uses the variances Vᵢ:
+<code>Q = Σ(aᵢ−Eᵢ)²/Vᵢ − (Σ(aᵢ−Eᵢ))²/ΣVᵢ</code>.</p>
 
 <h4>When to prefer M-H or Peto over inverse-variance</h4>
 <ul>
-  <li><strong>Sparse data / rare events:</strong> M-H and Peto avoid the
-      finite-sample bias introduced by adding a continuity correction to
-      zero cells. Both give valid estimates even when some cells are zero.</li>
-  <li><strong>Small number of studies:</strong> M-H weights are less sensitive
-      to extreme studies than IV weights when τ² is near zero.</li>
-  <li><strong>Peto:</strong> most accurate when events are rare (&lt;10%
-      event rate) and arm sizes are balanced. Can be substantially biased
-      when events are common (&gt;20%) or arms are very unbalanced (n₁/n₂ &gt; 3);
-      in those cases prefer M-H or an IV random-effects model.</li>
-  <li><strong>Common events / high τ²:</strong> Inverse-variance random-effects
-      models (REML, DL, PM) are more efficient and model genuine
-      between-study heterogeneity explicitly.</li>
+  <li><strong>Few events, zero cells:</strong> M-H and Peto avoid the
+      bias that a continuity correction can cause.</li>
+  <li><strong>Peto:</strong> works well when events are rare, the two groups are of similar size
+      and the effect is not large. In the simulations that the Cochrane Handbook describes it was the best method
+      with event rates below 1%. Otherwise it can be biased: prefer M-H or a random-effects model.</li>
+  <li><strong>The true effects differ between studies:</strong> M-H and Peto ignore this. Use a
+      <a href="#guide-het-overview">random-effects model</a>.</li>
   <li><strong>Rare events with random effects:</strong> a <a href="#guide-glmm">GLMM</a> also works from the
       counts without a continuity correction and allows for heterogeneity. It is
       available for OR, not for RR or RD.</li>
 </ul>
 
-<p>Because M-H and Peto are fixed-effects methods, the results panel
-omits the RE estimate, τ², and prediction interval when either is selected.
-Sensitivity analyses (leave-one-out, estimator comparison) fall back to
-DL inverse-variance weights and are labelled accordingly.</p>
+<p>With either method the results have no random-effects estimate, τ² or prediction interval.
+Leave-one-out and the estimator comparison then use inverse-variance pooling
+with DerSimonian-Laird, and say so.</p>
 
-<p><strong>Cochrane Handbook guidance:</strong> For binary outcomes, M-H is
-the recommended default pooling method. Peto is reserved for rare-events
-settings with balanced arms. Inverse-variance RE models are preferred when
-τ² is substantial (I² &gt; 50%) regardless of event rate (Cochrane Handbook
-§10.4, §16.3).</p>`,
+<p><strong>Cochrane Handbook:</strong> among fixed-effect methods, M-H is generally preferable to
+inverse variance (section 10.4.1). Peto's method is not recommended as a default (section 10.4.2), but performed
+best for very rare events (section 10.4.4).</p>`,
         citations: [
           "Mantel, N., & Haenszel, W. (1959). Statistical aspects of the analysis of data from retrospective studies of disease. <em>Journal of the National Cancer Institute, 22</em>(4), 719–748.",
           "Greenland, S., & Robins, J. M. (1985). Estimation of a common effect parameter from sparse follow-up data. <em>Biometrics, 41</em>(1), 55–68.",
           "Robins, J. M., Breslow, N., & Greenland, S. (1986). Estimators of the Mantel-Haenszel variance consistent in both sparse data and large-strata limiting models. <em>Biometrics, 42</em>(2), 311–323.",
           "Yusuf, S., Peto, R., Lewis, J., Collins, R., & Sleight, P. (1985). Beta blockade during and after myocardial infarction: An overview of the randomized trials. <em>Progress in Cardiovascular Diseases, 27</em>(5), 335–371.",
           "Sato, T., Greenland, S., & Robins, J. M. (1989). On the variance estimator for the Mantel-Haenszel risk difference. <em>Biometrics, 45</em>(4), 1323–1324.",
-          "Higgins, J. P. T., Thomas, J., Chandler, J., Cumpston, M., Li, T., Page, M. J., & Welch, V. A. (Eds.). (2023). <em>Cochrane Handbook for Systematic Reviews of Interventions</em> (version 6.4). Cochrane. §10.4 and §16.3.",
+          "Higgins, J. P. T., Thomas, J., Chandler, J., Cumpston, M., Li, T., Page, M. J., & Welch, V. A. (Eds.). (2023). <em>Cochrane handbook for systematic reviews of interventions</em> (version 6.4). Cochrane. Chapter 10.",
         ],
       },
 
@@ -1253,13 +1234,12 @@ inverse-variance pooling and the GLMM used here:</p>
         body: `<p>In education and psychology meta-analyses a single primary study often
 contributes <em>multiple</em> effect sizes — for example, several outcomes,
 subgroups, or follow-up time points. Treating those rows as independent
-inflates the effective sample size and underestimates standard errors, because
-within-study estimates share participants and thus share residual error.</p>
+counts the same participants more than once, and mostly gives standard errors that are too
+small.</p>
 
 <p>The <strong>sandwich (cluster-robust) variance estimator</strong> corrects
-for this dependency without requiring a full multivariate model. It replaces
-the model-based SE with one that accumulates squared within-cluster weighted
-residuals before combining them across clusters. The point estimate (pooled
+for this without a full multivariate model. It adds up the weighted
+residuals within each cluster, and calculates the SE from how much these sums vary between clusters. The point estimate (pooled
 effect μ̂) is unchanged; only the uncertainty estimate is affected.</p>
 
 <h4>When clustering matters</h4>
@@ -1280,7 +1260,7 @@ model (intercept only, design matrix <strong>X</strong> = <strong>1</strong><sub
       to obtain μ̂ and residuals ê<sub>i</sub> = y<sub>i</sub> − μ̂.</li>
   <li>For each cluster c, compute the score contribution
       g<sub>c</sub> = Σ<sub>i∈c</sub> w<sub>i</sub> ê<sub>i</sub>.</li>
-  <li>Meat: B = Σ<sub>c</sub> g<sub>c</sub>².</li>
+  <li>Sum of squares: B = Σ<sub>c</sub> g<sub>c</sub>².</li>
   <li>Robust variance: V<sub>rob</sub> = B / W², where W = Σw<sub>i</sub>.</li>
   <li>Apply the small-sample correction: multiply by C / (C − 1).</li>
 </ol>
@@ -1294,26 +1274,26 @@ multiplied by C / (C − p), as in metafor's <code>robust()</code>. The CR1 esti
 <p>The robust CI and p-value use a t-distribution with C − p degrees of freedom
 (p = 1 for the pooled estimate, p = number of regression coefficients for
 meta-regression).</p>
+<p>A robust SE can be missing (&ldquo;—&rdquo;). It is estimated from the residuals, so there is
+none if the studies behind a coefficient have no residuals: all effects are equal, or the
+reference category has only one study.</p>
 <p><strong>Recommendation:</strong> prefer at least C ≥ 10 clusters. With
 fewer clusters the t-correction may still under-cover; consider a sensitivity
 analysis using Satterthwaite-corrected df from the
 <code>clubSandwich</code> R package.</p>
 
-<h4>All-singletons (HC-robust) case</h4>
-<p>If every row has a distinct cluster ID the sandwich reduces to the HC1
-heteroscedasticity-robust variance estimator. This is still valid and
-slightly larger than the model-based SE when τ² &gt; 0. The results panel
-labels this case explicitly as "HC-robust, not cluster-robust."</p>
+<h4>If every row has its own cluster ID</h4>
+<p>There is then no dependence to correct for. The SE is still robust to wrong variances (the HC1
+estimator; White, 1980), and can be somewhat larger or smaller than the model-based SE. The results say
+that it is HC-robust, not cluster-robust.</p>
 
 <h4>Comparison with multivariate meta-analysis</h4>
 <p>The sandwich estimator is a <em>marginal</em> correction: it does not model
 the within-study covariance structure, so the point estimate is the same as
 the standard RE model. Multivariate meta-analysis models the covariance
 explicitly and can improve efficiency, but requires knowledge (or estimation)
-of the within-study correlation matrix, which is rarely reported. The sandwich
-approach requires no additional data and is robust to misspecification of the
-covariance structure — a useful default when within-study correlations are
-unknown.</p>
+of the within-study correlations, which are rarely reported. The sandwich
+estimator does not need them.</p>
 
 <h4>Limitations</h4>
 <ul>
@@ -1335,7 +1315,7 @@ unknown.</p>
         citations: [
           "Hedges, L. V., Tipton, E., & Johnson, M. C. (2010). Robust variance estimation in meta-regression with dependent effect size estimates. <em>Research Synthesis Methods, 1</em>(1), 39–65.",
           "Tipton, E. (2015). Small sample adjustments for robust variance estimation with meta-regression. <em>Psychological Methods, 20</em>(3), 375–393.",
-          "Pustejovsky, J. E. (2022). <em>clubSandwich: Cluster-robust (sandwich) variance estimators with small-sample corrections</em>. R package version 0.5.10. https://CRAN.R-project.org/package=clubSandwich",
+          "Pustejovsky, J. E. (2026). <em>clubSandwich: Cluster-robust (sandwich) variance estimators with small-sample corrections</em>. R package. https://CRAN.R-project.org/package=clubSandwich",
           "White, H. (1980). A heteroskedasticity-consistent covariance matrix estimator and a direct test for heteroskedasticity. <em>Econometrica, 48</em>(4), 817–838.",
         ],
       },
@@ -1344,40 +1324,41 @@ unknown.</p>
         id: "guide-rve",
         title: "RVE (Robust Variance Estimation)",
         body: `<p><strong>Robust Variance Estimation (RVE)</strong> is a stand-alone pooled-effect
-estimator for dependent effect sizes, proposed by Hedges, Tipton & Johnson (2010).
-Unlike the cluster-robust SE (which post-hoc adjusts the standard error of a
-conventional RE estimate), RVE uses a different WLS estimator whose weights are
-derived from a working covariance model that explicitly represents the assumed
-within-cluster correlation.</p>
+estimator for dependent effect sizes, proposed by Hedges, Tipton &amp; Johnson (2010).
+The cluster-robust SE keeps the random-effects estimate and changes only its standard error. RVE has an estimate of
+its own, with weights from a <em>working model</em> of how the effects in a cluster depend on each other. Its standard
+error comes from the residuals of the clusters, so it also holds if the working model is wrong, provided there are enough
+clusters.</p>
+<p>Choose the working model under <em>RVE</em> in the settings, which appear once there are Cluster IDs. The results need
+at least 2 studies in 2 clusters.</p>
 
-<h4>Working covariance model</h4>
+<h4>CORR (default): correlated sampling errors</h4>
 <p>For cluster <em>i</em> containing studies <em>j</em>, the working variance-covariance
 matrix <strong>V</strong><sub>i</sub> has:</p>
 <ul>
   <li>Diagonal: V<sub>i</sub>[j,j] = v<sub>j</sub> (sampling variance of study j)</li>
   <li>Off-diagonal: V<sub>i</sub>[j,k] = ρ · √(v<sub>j</sub> · v<sub>k</sub>)</li>
 </ul>
-<p>where ρ is the assumed within-cluster correlation (default 0.80, adjustable in
-the RVE settings row). This is the <em>correlated effects</em> working model of
-Hedges et al. (2010). The estimator is consistent regardless of whether this
-model is correctly specified — the sandwich variance corrects for misspecification.</p>
-
-<h4>Point estimator</h4>
-<p>The Sherman-Morrison matrix-inversion identity gives a closed-form expression
-for V<sub>i</sub><sup>−1</sup>. For cluster <em>i</em> with <em>k</em><sub>i</sub>
+<p>where ρ is the assumed within-cluster correlation (default 0.80). The estimate is the generalised least
+squares mean with these matrices. The model has no τ². The R package <em>robumeta</em> also has a
+model called CORR, but with a τ² and equal weights within a cluster, so its results differ.</p>
+<p>In formulas: for cluster <em>i</em> with <em>k</em><sub>i</sub>
 studies, define c<sub>i</sub> = (1 − ρ) + ρk<sub>i</sub> and w<sub>j</sub> = 1/v<sub>j</sub>:</p>
 <pre>A<sub>i</sub> = (W<sub>i</sub> − ρS<sub>i</sub>²/c<sub>i</sub>) / (1 − ρ)     W<sub>i</sub> = Σw<sub>j</sub>,  S<sub>i</sub> = Σ√w<sub>j</sub>
 b<sub>i</sub> = (WY<sub>i</sub> − ρS<sub>i</sub>·SY<sub>i</sub>/c<sub>i</sub>) / (1 − ρ)  WY<sub>i</sub> = Σw<sub>j</sub>y<sub>j</sub>, SY<sub>i</sub> = Σ√w<sub>j</sub>·y<sub>j</sub>
 β̂  = Σb<sub>i</sub> / ΣA<sub>i</sub></pre>
-<p>For meta-regression with <em>p</em> predictors, A<sub>i</sub> and b<sub>i</sub>
-generalise to a p×p matrix and p-vector respectively, solved by matrix inversion.</p>
+<h4>HIER MoM: true effects that vary between and within clusters</h4>
+<p>The true effects vary between clusters (variance τ²) and between the effects within a cluster (variance ω²). Both are estimated with the
+method of moments, and study j has the weight 1/(v<sub>j</sub> + τ² + ω²). ρ is not used. This is
+<code>robu(..., modelweights = "HIER", small = FALSE)</code> in robumeta.</p>
 
-<h4>Sandwich (CR1) standard error</h4>
-<p>The residual score for cluster <em>i</em> is
-g<sub>i</sub> = (WXE<sub>i</sub> − ρ · S<sub>i</sub> · SE<sub>i</sub> / c<sub>i</sub>) / (1 − ρ),
-where e<sub>j</sub> = y<sub>j</sub> − β̂ are residuals. The CR1 sandwich variance is:</p>
+<h4>Standard error</h4>
+<p>The sum of the weighted residuals of cluster <em>i</em> is g<sub>i</sub> = b<sub>i</sub> − β̂·A<sub>i</sub>
+(with HIER, A<sub>i</sub> is the sum of the weights in the cluster and b<sub>i</sub> that of the weighted effects). Then:</p>
 <pre>V̂(β̂) = m/(m−1) · Σg<sub>i</sub>² / (ΣA<sub>i</sub>)²</pre>
-<p>df = m − p; a t-distribution with these degrees of freedom is used for the CI.</p>
+<p>where m is the number of clusters. The factor m/(m−1) is that of metafor's <code>robust()</code> and of robumeta.
+The CI uses a t-distribution with m − 1 degrees of freedom.
+If all effects are equal there are no residuals, and so no SE (&ldquo;—&rdquo;).</p>
 
 <h4>Comparison with cluster-robust SE</h4>
 <table style="font-size:0.82rem;border-collapse:collapse;margin:8px 0">
@@ -1386,32 +1367,31 @@ where e<sub>j</sub> = y<sub>j</sub> − β̂ are residuals. The CR1 sandwich var
       <th style="padding:3px 10px;border-bottom:1px solid var(--border)">RVE</th></tr>
   <tr><td style="padding:3px 10px 3px 0">Point estimate</td>
       <td style="padding:3px 10px">RE model (τ²-weighted)</td>
-      <td style="padding:3px 10px">WLS with ρ-working weights</td></tr>
+      <td style="padding:3px 10px">Weights from the working model</td></tr>
   <tr><td style="padding:3px 10px 3px 0">SE</td>
-      <td style="padding:3px 10px">Post-hoc sandwich on RE</td>
-      <td style="padding:3px 10px">Sandwich on RVE estimator</td></tr>
+      <td style="padding:3px 10px">Sandwich, for the RE estimate</td>
+      <td style="padding:3px 10px">Sandwich, for the RVE estimate</td></tr>
   <tr><td style="padding:3px 10px 3px 0">τ² required?</td>
       <td style="padding:3px 10px">Yes (REML/DL etc.)</td>
-      <td style="padding:3px 10px">No</td></tr>
-  <tr><td style="padding:3px 10px 3px 0">User parameter</td>
-      <td style="padding:3px 10px">τ² method</td>
-      <td style="padding:3px 10px">ρ (working correlation)</td></tr>
+      <td style="padding:3px 10px">CORR no; HIER estimates its own</td></tr>
+  <tr><td style="padding:3px 10px 3px 0">Your choice</td>
+      <td style="padding:3px 10px">τ² estimator</td>
+      <td style="padding:3px 10px">CORR (with ρ) or HIER</td></tr>
 </table>
 
 <h4>Sensitivity to ρ</h4>
-<p>The point estimate and SE both depend on ρ. Hedges et al. (2010) recommend ρ = 0.80
-as a conservative default. Run the analysis at several values (e.g. 0.20, 0.50, 0.80)
-to assess sensitivity; if conclusions are stable across ρ, the choice is not critical.</p>
+<p>With CORR, the estimate and SE both depend on ρ. The default of 0.80 is also that of robumeta.
+Run the analysis with several values (e.g. 0.20, 0.50, 0.80)
+to see how much it matters.</p>
 
-<h4>Meta-regression with RVE</h4>
-<p>When moderator columns are present, RVE extends to meta-regression: the design
-matrix X includes an intercept and all active moderators, and df = m − p where
-p is the total number of coefficients. The results panel shows per-coefficient
-estimates, SEs, t-statistics, and p-values under the RVE model.</p>
-<p><strong>Limitation:</strong> only the CR1 small-sample correction is implemented.
-The CR2 and CR3 corrections (Pustejovsky &amp; Tipton 2018) are not available; for
-those, use the <em>clubSandwich</em> R package.</p>
-<p>RVE is not available with a <a href="#guide-glmm">GLMM</a>.</p>`,
+<h4>Limitations</h4>
+<ul>
+  <li>RVE gives one pooled effect. It does not use moderators: with moderators, use the cluster-robust SEs of the
+  <a href="#guide-metaregression">meta-regression</a>.</li>
+  <li>With few clusters the SE can still be too small. The better corrections for that (CR2, with Satterthwaite
+  degrees of freedom; Tipton, 2015) are not in the app; use robumeta or <em>clubSandwich</em> in R.</li>
+  <li>Not available with Mantel-Haenszel, Peto or a <a href="#guide-glmm">GLMM</a>.</li>
+</ul>`,
         citations: [
           "Hedges, L. V., Tipton, E., & Johnson, M. C. (2010). Robust variance estimation in meta-regression with dependent effect size estimates. <em>Research Synthesis Methods, 1</em>(1), 39–65.",
           "Tipton, E. (2015). Small sample adjustments for robust variance estimation with meta-regression. <em>Psychological Methods, 20</em>(3), 375–393.",
@@ -1423,8 +1403,8 @@ those, use the <em>clubSandwich</em> R package.</p>
         title: "Three-Level Meta-Analysis",
         body: `<p>The standard two-level random-effects model assumes all effect sizes are
 independent. When a single primary study contributes multiple effect sizes
-(e.g. several outcomes, time points, or subgroups), this assumption is violated
-and estimates of heterogeneity can be inflated. <strong>Three-level meta-analysis</strong>
+(e.g. several outcomes, time points, or subgroups), this assumption is violated,
+and the standard error is mostly too small. <strong>Three-level meta-analysis</strong>
 extends the model with an explicit variance component for within-study clustering,
 separating heterogeneity into two sources.</p>
 
@@ -1444,20 +1424,18 @@ The model is:</p>
 <p>The marginal covariance matrix for cluster <em>i</em> with
 <em>k</em><sub>i</sub> studies is:</p>
 <pre>Σ<sub>i</sub> = diag(v<sub>ij</sub> + σ²<sub>within</sub>) + σ²<sub>between</sub> · 1·1ᵀ</pre>
-<p>This is a diagonal matrix plus a rank-1 update. The Sherman-Morrison identity
-gives a closed-form inverse, so no matrix operations are required.</p>
 
-<h4>Estimation (REML)</h4>
-<p>Both variance components (σ²<sub>within</sub>, σ²<sub>between</sub>) are
-estimated simultaneously by Restricted Maximum Likelihood (REML). The pooled
-mean μ is concentrated out analytically (REML concentrated likelihood), reducing
-optimisation to a 2-dimensional problem over (log σ²<sub>within</sub>,
-log σ²<sub>between</sub>). BFGS is used for optimisation.</p>
+<h4>Estimation</h4>
+<p>Both variances (σ²<sub>within</sub>, σ²<sub>between</sub>) are
+estimated together, with REML (the default) or ML. Choose it under <em>Three-level model</em> in the settings, which
+appears once there are Cluster IDs.</p>
 <p>The pooled estimate μ̂ and its standard error then follow from the
-estimated components, and inference uses a standard normal (z) distribution.</p>
+estimated components, and inference uses a standard normal (z) distribution. The log-likelihood that is shown
+has all its constants, as in metafor's <code>rma.mv()</code>. Do not compare one of REML with one of ML.</p>
 
 <h4>Variance components and decomposed I²</h4>
-<p>Using a typical sampling variance v* = 1 / Σ(1/v<sub>ij</sub>):</p>
+<p>With a typical sampling variance v* = (k − 1) / (Σw − Σw² / Σw), where w = 1/v<sub>ij</sub> and k is the
+number of effects (Higgins &amp; Thompson 2002). It is the same one as in the <a href="#guide-i2">ordinary I²</a>:</p>
 <pre>I²<sub>within</sub>  = 100 · σ²<sub>within</sub>  / (σ²<sub>within</sub> + σ²<sub>between</sub> + v*)
 I²<sub>between</sub> = 100 · σ²<sub>between</sub> / (σ²<sub>within</sub> + σ²<sub>between</sub> + v*)</pre>
 <p>The remainder (100 − I²<sub>within</sub> − I²<sub>between</sub>) reflects
@@ -1478,11 +1456,10 @@ is mainly within clusters.</p>
   <tr><td style="padding:3px 10px 3px 0">Correcting standard error only; point estimate unchanged</td>
       <td style="padding:3px 10px">Cluster-robust SE</td></tr>
 </table>
-<p>Three-level and RVE both handle dependent effects without requiring knowledge
-of within-study correlations. Three-level explicitly models variance structure and
-decomposes heterogeneity; RVE uses a working covariance and a sandwich SE, and can
-accommodate meta-regression. Use three-level when the decomposition of I² is of
-substantive interest.</p>
+<p>Three-level and RVE both handle dependent effects when the within-study correlations are
+unknown. Use the three-level model if you want to know how much the effects vary between and within clusters.
+It assumes that the sampling errors in a cluster are independent; RVE does not rely on that. Neither
+uses moderators in this app.</p>
 
 <h4>How to specify clusters</h4>
 <p>Enter a <strong>Cluster ID</strong> for each study row in the input table.
@@ -1496,7 +1473,7 @@ study has a non-blank Cluster ID and the pooling method is not M-H/Peto or a
 <h4>Limitations</h4>
 <ul>
   <li>Inference is based on the z-distribution; with few clusters (&lt; 10)
-      the t-distribution (as in RVE) may provide better small-sample coverage.</li>
+      its interval can be too narrow.</li>
   <li>The model assumes equal within-cluster variance across all clusters
       (homogeneous σ²<sub>within</sub>). Cluster-specific variances are not
       estimated.</li>
@@ -1504,6 +1481,7 @@ study has a non-blank Cluster ID and the pooling method is not M-H/Peto or a
 </ul>`,
         citations: [
           "Van den Noortgate, W., López-López, J. A., Marín-Martínez, F., & Sánchez-Meca, J. (2013). Three-level meta-analysis of dependent effect sizes. <em>Behavior Research Methods, 45</em>(2), 576–594.",
+          "Higgins, J. P. T., & Thompson, S. G. (2002). Quantifying heterogeneity in a meta-analysis. <em>Statistics in Medicine, 21</em>(11), 1539–1558.",
           "Cheung, M. W.-L. (2014). Modeling dependent effect sizes with three-level meta-analyses: A structural equation modeling approach. <em>Psychological Methods, 19</em>(2), 211–229.",
           "Konstantopoulos, S. (2011). Fixed effects and variance components estimation in three-level meta-analysis. <em>Research Synthesis Methods, 2</em>(1), 61–76.",
           "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1–48.",
@@ -1523,12 +1501,10 @@ study has a non-blank Cluster ID and the pooling method is not M-H/Peto or a
 
       {
         id: "guide-ci-normal",
-        title: "Normal (Wald) CI",
+        title: "Normal (z) CI",
         body: `<p>Computes the confidence interval as estimate ± z* × SE, where z* is the
 standard normal critical value (1.96 for 95% CI). Assumes the pooled
 estimate is approximately normally distributed.</p>
-<p><strong>Formula:</strong><br>
-<code>CI = μ̂ ± 1.96 · SE</code></p>
 <p>Valid for large k; can be anti-conservative (too narrow) when k is small
 because uncertainty in τ² is not fully reflected.</p>`,
         citations: [
@@ -1541,18 +1517,16 @@ because uncertainty in τ² is not fully reflected.</p>`,
         title: "Knapp-Hartung (KH) CI",
         body: `<p>Replaces the standard normal critical value with a t critical value
 (df = k − 1) and rescales the standard error using the mean squared error
-of the weighted regression. Produces wider, better-calibrated intervals
-when k is small.</p>
-<p><strong>Recommendation:</strong> Use KH when using REML and k &lt; 40.
-Simulations consistently show better nominal coverage than the Normal CI
-for small k.</p>
+of the weighted regression. With few studies the interval is usually wider than the Normal (z) one, and
+simulations show that it then holds the true mean about as often as it should (IntHout et al., 2014), which
+the Normal (z) interval does not.</p>
 <p><strong>Diagnostic:</strong> When KH is active, the model-fit line in the
 meta-regression panel displays <em>s²</em>, the KH variance-inflation factor
 (s² = RSS<sub>RE</sub> / df<sub>E</sub>). Values substantially above 1
 indicate that observed residual variability exceeds what is expected under the
 fitted model. Values below 1, which are common when τ² is estimated as 0, make the
-standard errors smaller than those of the Normal CI. As in metafor's
-<code>test = "knha"</code>, s² is not raised to 1; compare with the Normal CI
+standard errors smaller than those of the Normal (z) CI. As in metafor's
+<code>test = "knha"</code>, s² is not raised to 1; compare with the Normal (z) CI
 if s² is well below 1.</p>
 <p>Not available with a <a href="#guide-glmm">GLMM</a>.</p>`,
         citations: [
@@ -1565,28 +1539,24 @@ if s² is well below 1.</p>
         id: "guide-ci-t",
         title: "t-distribution CI",
         body: `<p>Uses a t-distribution with k − 1 degrees of freedom for the critical value
-without the Knapp-Hartung SE rescaling. An intermediate option between
-Normal and full KH adjustment.</p>
-<p>Produces wider intervals than Normal CI but narrower than KH.
-Can be useful when you want to account for small-k degrees of freedom
-without applying the full KH correction.</p>`,
+without the Knapp-Hartung SE rescaling.</p>
+<p>Always wider than the Normal (z) interval, but hardly so with many studies. The Knapp-Hartung interval can be wider or
+narrower than this one, depending on how much the effects vary.</p>`,
         citations: [
-          "Borenstein, M., Hedges, L. V., Higgins, J. P. T., & Rothstein, H. R. (2009). <em>Introduction to meta-analysis</em>. Wiley.",
+          "Follmann, D. A., & Proschan, M. A. (1999). Valid inference in random effects meta-analysis. <em>Biometrics, 55</em>(3), 732–737.",
         ],
       },
 
       {
         id: "guide-ci-pl",
         title: "Profile Likelihood CI",
-        body: `<p>Inverts the likelihood ratio test to find the set of μ values not rejected
-at the 5% level. Produces asymmetric CIs that are better calibrated than
-Wald CIs when k is small.</p>
-<p><strong>Formula:</strong><br>
-<code>{ μ : 2[L(μ̂, τ̂²) − L_p(μ)] ≤ 3.84 }</code><br>
-where L_p(μ) is maximised over τ² for each fixed μ. Always uses ML
-internally regardless of the selected τ² estimator.</p>
-<p>Computationally more demanding but theoretically well-justified.
-Appropriate when k is small and asymmetric evidence is expected.</p>
+        body: `<p>The interval holds all values of μ that a likelihood ratio test does not reject. It need not be symmetric around the
+estimate, and with few studies it is often better than the Normal (z) interval.</p>
+<p><strong>Formula</strong> for a 95% interval:<br>
+<code>2 · [L(μ̂, τ̂²) − L(μ)] ≤ 3.84</code><br>
+where L(μ) is the highest log-likelihood with this μ, over all values of τ². For 90% and 99% the limit is 2.71 and 6.63.</p>
+<p>It always uses ML, also when τ² is estimated with REML. The pooled estimate is still that of the selected τ² estimator,
+and its p-value that of a z test, so the interval and the p-value can disagree in a close case.</p>
 <p>Available with the REML and ML estimators and with a <a href="#guide-glmm">GLMM</a>. With a GLMM the
 likelihood is that of the event counts, and a limit can be infinite (∞).</p>`,
         citations: [
@@ -1608,7 +1578,7 @@ likelihood is that of the event counts, and a limit can be infinite (∞).</p>`,
         id: "guide-funnel",
         title: "Funnel plot",
         body: `<p>A scatter plot of each study's effect size (x-axis) against a measure of
-its precision (y-axis, typically SE or 1/SE). In the absence of bias,
+its standard error (y-axis, 0 at the top). Without bias or heterogeneity,
 studies should scatter symmetrically around the pooled estimate in an
 inverted funnel shape — large, precise studies near the top and small,
 imprecise studies forming the wide base.</p>
@@ -1617,11 +1587,11 @@ on one side suggests that small negative studies may be unpublished
 (publication bias). However, funnel asymmetry can also arise from:</p>
 <ul>
   <li>True heterogeneity (larger effects in smaller studies)</li>
-  <li>Artefactual correlations between effect size and SE</li>
+  <li>Effect measures whose value and SE are related by calculation, such as the log OR</li>
   <li>Selective reporting within studies</li>
   <li>Chance (especially for k &lt; 10)</li>
 </ul>
-<p>Formal tests (Egger, Begg, Harbord, Peters) supplement visual inspection.</p>`,
+<p>The tests in the same section of the results (Egger, Begg and others) supplement the visual check.</p>`,
         citations: [
           "Sterne, J. A. C., Sutton, A. J., Ioannidis, J. P. A., Terrin, N., Jones, D. R., Lau, J., Carpenter, J., Rücker, G., Harbord, R. M., Schmid, C. H., Tetzlaff, J., Deeks, J. J., Peters, J., Macaskill, P., Schwarzer, G., Duval, S., Altman, D. G., Moher, D., & Higgins, J. P. T. (2011). Recommendations for examining and interpreting funnel plot asymmetry in meta-analyses of randomised controlled trials. <em>BMJ, 343</em>, d4002.",
         ],
@@ -1634,11 +1604,11 @@ on one side suggests that small negative studies may be unpublished
 A significant non-zero intercept indicates funnel-plot asymmetry.</p>
 <p><strong>Formula:</strong><br>
 <code>yᵢ/SEᵢ = a + b·(1/SEᵢ) + εᵢ</code><br>
-The intercept a is tested against zero with a t-test (df = k − 2).</p>
+The intercept a is tested against zero with a t-test (df = k − 2). With Cluster IDs the test uses a cluster-robust SE.</p>
 <p><strong>Limitation:</strong> Has inflated Type I error for ratio measures
 (OR, RR) because the effect size and SE share variance components. Use
 Harbord's or Peters' test for binary outcomes.</p>
-<p>Requires at least 10 studies for adequate power.</p>`,
+<p>The app gives a result from 3 studies on, but with fewer than about 10 the test has little power.</p>`,
         citations: [
           "Egger, M., Davey Smith, G., Schneider, M., & Minder, C. (1997). Bias in meta-analysis detected by a simple, graphical test. <em>BMJ, 315</em>(7109), 629–634.",
         ],
@@ -1726,10 +1696,11 @@ data. Harbord's test and Rücker's AS-Egger are on the intercept; Peters', Deeks
         id: "guide-begg",
         title: "Begg's test",
         body: `<p>Rank correlation (Kendall's τ) between standardised effect sizes and their
-variances. Tests whether small-study effects are correlated with effect
-direction.</p>
-<p>More conservative than Egger's test (lower power) but less sensitive to
-outliers. Also requires at least 10 studies.</p>`,
+variances. It tests whether small studies have systematically larger or smaller effects than
+large ones.</p>
+<p>It usually has less power than Egger's test, but one extreme study matters less. The app gives a result from
+3 studies on, but the test has little power with few studies. The p-value is exact with fewer than 50 studies and
+no ties, and otherwise uses the normal distribution.</p>`,
         citations: [
           "Begg, C. B., & Mazumdar, M. (1994). Operating characteristics of a rank correlation test for publication bias. <em>Biometrics, 50</em>(4), 1088–1101.",
         ],
@@ -1738,51 +1709,55 @@ outliers. Also requires at least 10 studies.</p>`,
       {
         id: "guide-trimfill",
         title: "Trim-and-Fill",
-        body: `<p>Iteratively removes ('trims') asymmetric outlier studies from the funnel,
-estimates the true effect centre, then imputes ('fills') the mirror-image
+        body: `<p>Removes ('trims') the most extreme studies on one side of the funnel, step by step,
+estimates the centre of the others, then imputes ('fills') the mirror-image
 missing studies. Produces an adjusted pooled estimate.</p>
-<p><strong>Algorithm:</strong> The asymmetric side is detected by regressing yi on
-√vᵢ (a weighted Egger-type slope). Studies are sorted and k₀ are trimmed from
+<p><strong>Algorithm:</strong> A meta-regression of yᵢ on √vᵢ with the chosen τ² estimator
+gives the side: if its slope is negative, studies are missing on the right of the funnel, otherwise on the left. Its weights are
+1/(vᵢ + τ²), those of Egger's test 1/vᵢ, so the two can point to different sides. If all vᵢ are equal,
+studies are missing where there are fewer. Studies are sorted and k₀ are trimmed from
 the larger side each iteration until k₀ stabilises. Filled studies are
 mirror-images of the trimmed studies reflected across the converged centre.</p>
 <p><strong>Three estimators for k₀</strong> (number of missing studies):</p>
 <ul>
-  <li><strong>L0</strong> (default) — Rank sum statistic:<br>
-  Sᵣ = Σ positive signed ranks; k₀ = (4Sᵣ − k(k+1)) / (2k−1)</li>
-  <li><strong>R0</strong> — Run test / gap statistic:<br>
-  k₀ = (k − max rank on the smaller side) − 1.<br>
-  Conservative: detects asymmetry only when the top ranks are entirely on
-  one side with no gaps; often gives the smallest k₀.</li>
-  <li><strong>Q0</strong> — Chi-square approximation:<br>
-  k₀ = k − ½ − √(2k² − 4Sᵣ + ¼).<br>
-  Uses the same Sᵣ as L0 but a different inversion; tends to give larger k₀.</li>
+  <li><strong>L0</strong> (default): k₀ = (4S − k(k+1)) / (2k−1). The studies are ranked by their distance from the
+  centre, and S is the sum of the ranks on the side with too many studies.</li>
+  <li><strong>R0</strong>: k₀ = (k − largest rank on the other side) − 1. It counts how many of the most distant
+  studies are all on the same side.</li>
+  <li><strong>Q0</strong>: k₀ = k − ½ − √(2k² − 4S + ¼). It uses the same S as L0 in another formula.</li>
 </ul>
-<p>L0 and Q0 typically agree when asymmetry is moderate; R0 is more conservative.
-All three are cross-validated against <code>metafor::trimfill()</code> 4.8-0.</p>
+<p>k₀ is rounded, and is 0 if negative. metafor's documentation recommends L0 and R0. k₀, the imputed studies and the adjusted
+estimate are those of <code>trimfill()</code> in metafor. The interval of the adjusted estimate uses the CI method chosen
+in the settings; that of <code>trimfill()</code> is always a normal (Wald) interval.</p>
+<p><strong>No result:</strong> for some data an estimator gives no k₀, and the app says why: k₀ keeps changing and does not settle, the
+number under the root in Q0 is negative, or R0 finds no effects on one side of the centre. metafor stops with an error there.
+Another estimator may have a result.</p>
 <p><strong>Important caveat:</strong> Trim-and-fill assumes asymmetry is caused
 solely by publication bias. It may over-correct when asymmetry has other
 causes (heterogeneous populations, outliers, or between-study design
 differences). The adjusted estimate should be treated as a sensitivity
 analysis, not as the primary estimate.</p>
-<p>Not available with Mantel-Haenszel, Peto or a <a href="#guide-glmm">GLMM</a>.</p>`,
+<p>Needs at least 3 studies. Not available with Mantel-Haenszel, Peto or a <a href="#guide-glmm">GLMM</a>.</p>`,
         citations: [
           "Duval, S., & Tweedie, R. (2000). Trim and fill: A simple funnel-plot-based method of testing and adjusting for publication bias in meta-analysis. <em>Biometrics, 56</em>(2), 455–463.",
-          "Duval, S. (2005). The trim and fill method. In H. R. Rothstein, A. J. Sutton, & M. Borenstein (Eds.), <em>Publication Bias in Meta-Analysis: Prevention, Assessment and Adjustments</em>. Wiley.",
+          "Duval, S. (2005). The trim and fill method. In H. R. Rothstein, A. J. Sutton, & M. Borenstein (Eds.), <em>Publication bias in meta-analysis: Prevention, assessment and adjustments</em> (pp. 127–144). Wiley.",
         ],
       },
 
       {
         id: "guide-fatpet",
         title: "FAT-PET Regression",
-        body: `<p>The Funnel Asymmetry Test (FAT) regresses the effect size on its standard
+        body: `<p>The Funnel Asymmetry Test (FAT; Stanley, 2005) regresses the effect size on its standard
 error; a significant slope indicates asymmetry. The Precision Effect Test
 (PET) intercept estimates the effect corrected for small-study bias.</p>
 <p><strong>Formula:</strong><br>
 <code>yᵢ = β₀ + β₁·SEᵢ + εᵢ</code> (WLS, weights = 1/vᵢ)<br>
 FAT: H₀: β₁ = 0. PET: the intercept β₀ at SEᵢ = 0.</p>
 <p>Requires sufficient variation in study precision to be informative.
-Closely related to Egger's test but uses unstandardised effect sizes.</p>`,
+This is Egger's test in another form: the FAT slope β₁ is Egger's intercept,
+and the PET intercept β₀ is Egger's slope.</p>`,
         citations: [
+          "Stanley, T. D. (2005). Beyond publication bias. <em>Journal of Economic Surveys, 19</em>(3), 309–345.",
           "Stanley, T. D., & Doucouliagos, H. (2014). Meta-regression approximations to reduce publication selection bias. <em>Research Synthesis Methods, 5</em>(1), 60–78.",
         ],
       },
@@ -1812,17 +1787,27 @@ about 20 or fewer studies, where PET often misses a small real effect.</p>`,
 
       {
         id: "guide-fsn",
-        title: "Fail-Safe N (Rosenthal)",
-        body: `<p>The number of unpublished null-result studies that would be needed to
-reduce the pooled p-value to non-significance (p &gt; .05). Rosenthal's
-rule of thumb: FSN &gt; 5k + 10 suggests robustness.</p>
-<p><strong>Limitation:</strong> Widely criticised for being too lenient —
-FSN can be very large even when the evidence base is fragile. Trim-and-fill
-and selection models are generally preferred as they also adjust the point
-estimate.</p>`,
+        title: "Fail-Safe N (Rosenthal and Orwin)",
+        body: `<p>How many unpublished studies would change the conclusion? Two answers are given, rounded up.</p>
+<p><strong>Rosenthal:</strong> the number of missing studies with an average z of 0 that would make the combined
+result no longer significant:<br>
+<code>N = (Σzᵢ)² / z<sub>α</sub>² − k</code>,&ensp;with <code>zᵢ = yᵢ/SEᵢ</code><br>
+The test is one-sided. z<sub>α</sub> is 1.645 at a CI width of 95%, and follows that setting.
+Rosenthal's rule of thumb: N &gt; 5k + 10 suggests robustness.</p>
+<p><strong>Orwin:</strong> the number of missing studies with an effect of 0 that would bring the fixed-effect estimate
+down to a trivial size:<br>
+<code>N = k · (|μ̂| − t) / t</code><br>
+t is the <em>Orwin trivial threshold</em> in the settings, on the analysis scale (default 0.1). It must be 0.001 or more.</p>
+<p><strong>Limitation:</strong> Both are widely criticised as too lenient:
+they can be very large even when the evidence is weak. Trim-and-fill
+and selection models say more, as they also adjust the
+estimate.</p>
+<p>The direction of the effect does not matter: Rosenthal's sum of z-values is squared, and Orwin's
+fail-safe N uses the size of the effect. Studies in opposite directions do cancel out in both.</p>`,
         citations: [
           "Rosenthal, R. (1979). The file drawer problem and tolerance for null results. <em>Psychological Bulletin, 86</em>(3), 638–641.",
-          "Becker, B. J. (2005). Failsafe N or file-drawer number. In H. R. Rothstein, A. J. Sutton, & M. Borenstein (Eds.), <em>Publication bias in meta-analysis</em> (pp. 111–125). Wiley.",
+          "Orwin, R. G. (1983). A fail-safe N for effect size in meta-analysis. <em>Journal of Educational Statistics, 8</em>(2), 157–159.",
+          "Becker, B. J. (2005). Failsafe N or file-drawer number. In H. R. Rothstein, A. J. Sutton, & M. Borenstein (Eds.), <em>Publication bias in meta-analysis: Prevention, assessment and adjustments</em> (pp. 111–125). Wiley.",
         ],
       },
 
@@ -1913,11 +1898,11 @@ would ignore heterogeneity and give intervals that are much too narrow.</p>
 <h4>Interpretation</h4>
 <p>A WAAP estimate close to zero while the RE estimate is large suggests
 publication bias is inflating the pooled effect: the high-power studies
-(which are harder to suppress) support a weaker effect. When kAdequate is
-2, the interval has only one degree of freedom and will be very wide.</p>
+(which are harder to suppress) support a weaker effect. When only
+2 studies are used, the interval has only one degree of freedom and will be very wide.</p>
 <p>Limitation: the power screen uses the WLS estimate itself as the
-hypothesised effect — a circular dependency that may over-select studies
-in the presence of heterogeneity. WAAP-WLS works best for a fixed true
+hypothesised effect — which publication bias may already have made too large, so that too
+many studies seem to have enough power. WAAP-WLS works best for a fixed true
 effect with publication bias driven by significance thresholds.</p>
 <p>Checked against R's <code>lm()</code> on the studies selected.</p>`,
         citations: [
@@ -1928,57 +1913,35 @@ effect with publication bias driven by significance thresholds.</p>
 
       {
         id: "guide-hc",
-        title: "Henmi-Copas Bias-Robust CI",
+        title: "Henmi-Copas CI",
         body: `<p>Henmi &amp; Copas (2010) propose a confidence interval for the overall
-effect that is robust to potential publication bias. Unlike the standard
-random-effects CI (which assumes the observed studies are a representative
-sample), the Henmi-Copas CI accounts for the possibility that studies are
-selected on the basis of their statistical significance.</p>
+effect that is less sensitive to publication bias than the usual
+random-effects interval. It does not correct for bias.</p>
 
-<h4>How it works</h4>
-<p>The method fixes τ² at the DerSimonian-Laird (DL) estimate and uses
-fixed-effect weights wᵢ = 1/vᵢ. The point estimate is the fixed-effect
-weighted mean μ̂<sub>FE</sub> — the same as the standard FE estimate.</p>
-<p>The CI half-width is u₀ × SE where:</p>
-<ul>
-  <li><strong>SE</strong> = √[(τ²W₂ + 1)/W₁] — the RE-adjusted standard error</li>
-  <li><strong>u₀ = SDR × t₀</strong> where SDR = √(1 + τ²W₂) and t₀ is solved
-  by numerical integration over the conditional distribution of the
-  heterogeneity statistic Q given the ratio R</li>
-  <li><strong>W₁ = Σwᵢ, W₂ = Σwᵢ²/W₁</strong></li>
-</ul>
-<p>t₀ is found by solving:</p>
-<p style="margin-left:1em">
-  <code>∫<sub>t₀</sub><sup>∞</sup> P(F ≤ f(r/t₀)) · φ(r) dr = α/2</code>
-</p>
-<p>where F ~ Gamma(shape, scale) with parameters that depend on the
-conditional moments of Q, φ is the standard normal density, and f is a
-monotone function of the ratio r/t₀. This integral is computed
-numerically (composite Simpson's rule).</p>
+<h4>The idea</h4>
+<p>Publication bias mostly concerns small studies. The random-effects estimate gives small studies almost
+the same weight as large ones when heterogeneity is large, so bias has much effect on it. The fixed-effect estimate gives
+them little weight. The method therefore takes the fixed-effect estimate as the centre, but a standard error that allows
+for heterogeneity.</p>
 
-<h4>Key properties</h4>
+<h4>How it is calculated</h4>
+<p>With weights wᵢ = 1/vᵢ, W₁ = Σwᵢ and W₂ = Σwᵢ²/W₁, and with the τ² of DerSimonian-Laird:</p>
 <ul>
-  <li><strong>Always uses DL τ²</strong> regardless of the selected τ²
-  estimator — to match the method's original derivation.</li>
-  <li><strong>Centred at FE estimate</strong>, not the RE estimate.</li>
-  <li><strong>Wider than the standard RE CI</strong> when there is evidence
-  of small-study effects (funnel asymmetry); approximately equal when
-  the funnel is symmetric.</li>
-  <li>t₀ &lt; z<sub>α/2</sub> (= 1.96 for 95% CI) when bias is suspected;
-  the enlarged u₀ = SDR × t₀ compensates to widen the CI.</li>
+  <li><strong>Centre:</strong> μ̂ = Σwᵢyᵢ/W₁, the fixed-effect estimate</li>
+  <li><strong>Standard error:</strong> SE = √[(τ²W₂ + 1)/W₁]</li>
+  <li><strong>Interval:</strong> μ̂ ± u₀ · SE. The critical value u₀ replaces 1.96. It is found by numerical
+  integration, so that the interval allows for the uncertainty in τ².</li>
 </ul>
+<p>It always uses the DerSimonian-Laird τ², whatever estimator you select, because the method was
+derived for it. The table shows the value.</p>
 
 <h4>Interpretation</h4>
-<p>If the HC CI excludes zero but the standard RE CI also excludes zero,
-the result is robust to publication bias. If the HC CI includes zero
-while the RE CI excludes it, publication bias may explain the apparent
-effect. As a sensitivity analysis, it complements rather than replaces
-the standard RE analysis.</p>
-<p><strong>Output:</strong> The bias-robust point estimate, its CI, and the DL τ²
-used internally are reported in the publication-bias table. The τ² value
-reflects the heterogeneity assumption baked into the HC correction, not the
-τ² from the main analysis estimator.</p>
-<p>Matched against <code>metafor::hc()</code> to ≤ 0.005.</p>`,
+<p>Compare it with the random-effects interval. If both lead to the same conclusion, that conclusion does not
+depend much on the small studies. If they do not, look for the reason: publication bias, or
+small studies that differ in another way. With much heterogeneity the interval is often wider than the
+random-effects one, also without bias. The authors call it a good overall choice, especially when publication bias is
+suspected.</p>
+<p>Needs at least 3 studies. Same as <code>hc()</code> in metafor.</p>`,
         citations: [
           "Henmi, M., & Copas, J. B. (2010). Confidence intervals for random effects meta-analysis and robustness to publication bias. <em>Statistics in Medicine, 29</em>(29), 2969–2983.",
         ],
@@ -2027,7 +1990,7 @@ the normal distribution and ignoring the sign of the effect. The authors' own ap
 reported t, F or χ² statistics, so results can differ slightly for small studies.</p>
 <p><strong>Important limitation:</strong> P-curve uses only significant studies;
 studies with p ≥ .05 are excluded. If the literature is severely publication-biased,
-the curve may still appear right-skewed even when the effect is inflated. Use
+the curve can still be right-skewed although the average effect is much too large. Use
 alongside other bias tests rather than in isolation.</p>`,
         citations: [
           "Simonsohn, U., Nelson, L. D., & Simmons, J. P. (2014). P-curve: A key to the file-drawer. <em>Journal of Experimental Psychology: General, 143</em>(2), 534–547.",
@@ -2077,14 +2040,15 @@ a different, later method that also uses non-significant studies; it is not avai
         body: `<p>Selection models (Vevea &amp; Hedges, 1995) directly model the publication
 process by assuming studies are selected with probability proportional to a
 weight function ω(p) that depends on the study's p-value. Studies in the most
-significant interval (p ≤ .025 for one-sided) receive weight ω = 1; less
+significant interval (one-sided p ≤ .025 by default) receive weight ω = 1; less
 significant studies receive relative weights ω &lt; 1.</p>
-<p><strong>Two modes:</strong></p>
+<p><strong>Two modes</strong>, chosen under <em>Selection model</em> in the settings. The model is not fitted when there are
+moderators.</p>
 <ul>
   <li><strong>MLE mode</strong> — the ω weights are estimated jointly with μ and
-  τ² by maximum likelihood (BFGS optimisation). A likelihood-ratio test (LRT)
-  compares the selection model to an unweighted RE model. Requires at least
-  k ≥ K + 2 studies, where K = 6 is the number of p-value intervals.</li>
+  τ² by maximum likelihood. A likelihood ratio test (LRT)
+  compares the selection model with the random-effects model without selection. Requires at least
+  2 studies more than there are p-value intervals, so 8 with the six default intervals.</li>
   <li><strong>Sensitivity mode</strong> — ω is held fixed at a pattern you choose
   and only μ and τ² are estimated. Requires k ≥ 3.</li>
 </ul>
@@ -2093,6 +2057,10 @@ Woods (2005, Table 1): moderate and severe selection, each one- and two-sided.
 The authors call them examples that "should not be regarded as canonical" and advise
 trying several. With <em>Custom</em> you enter your own cutpoints and one weight per
 interval; the first weight must be 1.</p>
+<p><strong>Typing cutpoints and weights:</strong> separate the numbers with commas and
+write decimals with a point. A last cutpoint of 1 may be left out. A list that cannot
+be used is never shortened or corrected: the selection model then gives no results,
+and the field, the panel and the reports say why.</p>
 <p><strong>One- or two-sided:</strong> one-sided selection favours significant results
 in one direction. By default this is the direction of the unadjusted pooled estimate;
 set <em>Favoured effects</em> if you expect the opposite, for example when harmful
@@ -2109,9 +2077,9 @@ Woods advise against reporting standard errors for these estimates.</p>
 <p><strong>Interpretation in MLE mode:</strong> the LRT tests whether estimated
 weights fit better than equal weights (no selection).</p>
 <p><strong>Limitations:</strong> The model assumes the same selection function
-operates across all studies and that p-values are the sole driver of publication
-decisions. With small k the ω parameters may not be well-identified; use
-sensitivity mode in that case.</p>`,
+applies to all studies, and that publication depends on the p-value
+only. With few studies the weights ω cannot be estimated well; use
+sensitivity mode then.</p>`,
         citations: [
           "Vevea, J. L., & Hedges, L. V. (1995). A general linear model for estimating effect size in the presence of publication bias. <em>Psychometrika, 60</em>(3), 419–435.",
           "Vevea, J. L., & Woods, C. M. (2005). Publication bias in research synthesis: Sensitivity analysis using a priori weight functions. <em>Psychological Methods, 10</em>(4), 428–443.",
@@ -2150,7 +2118,7 @@ needed for a useful estimate.</p>`,
       {
         id: "guide-sel-power",
         title: "Power selection model",
-        body: `<p>The power selection model uses a simple polynomial weight function:</p>
+        body: `<p>The power selection model uses this weight function:</p>
 <p style="margin-left:1.5em"><em>w(p; δ) = (1 − p)<sup>δ</sup></em></p>
 <p>where δ ≥ 0 is estimated jointly with μ and τ² by ML (metafor
 <code>type="power"</code>).</p>
@@ -2174,7 +2142,7 @@ kept between 0.00001 and 0.99999. Requires k ≥ 4.</p>`,
         body: `<p>The negative exponential selection model uses an exponential weight
 function in p directly:</p>
 <p style="margin-left:1.5em"><em>w(p; δ) = e<sup>−δp</sup></em></p>
-<p>where δ ≥ 0 (metafor <code>type="negexp"</code>).</p>
+<p>where δ ≥ 0 (metafor <code>type="negexp"</code>) is estimated jointly with μ and τ² by maximum likelihood.</p>
 <ul>
   <li><strong>δ = 0</strong> — uniform weight.</li>
   <li><strong>δ &gt; 0</strong> — studies with small p-values (significant
@@ -2205,8 +2173,7 @@ can represent a wider range of selection mechanisms.</p>
   publication of null results preferred).</li>
 </ul>
 <p><strong>LRT</strong> against the unweighted RE model (H₀: a = 1, b = 1)
-has χ²(2) distribution (two free parameters). SE of â and b̂ from the
-numerical Hessian. As in metafor, p-values are kept between 0.00001 and 0.99999
+has χ²(2) distribution (two free parameters). As in metafor, p-values are kept between 0.00001 and 0.99999
 and the shapes between 0.00001 and 100. Requires k ≥ 4.</p>
 <p><strong>With few studies</strong> this model often has several maxima and can give
 extreme estimates with very wide CIs. The app reports the highest maximum it
@@ -2237,19 +2204,20 @@ differ across levels of a categorical study characteristic?</p>
 <p><strong>Between-group test:</strong> Cochran's Q is decomposed into
 within-group (Q<sub>within</sub>) and between-group (Q<sub>between</sub>)
 components. Q<sub>between</sub> follows a χ² distribution with G − 1
-degrees of freedom under the null of equal group means, where G is the
+degrees of freedom if the groups do not differ, where G is the
 number of groups.</p>
 <p><code>Q<sub>between</sub> = Q<sub>total</sub> − Σ Q<sub>g</sub></code><br>
-(computed on the pooled study set, not re-pooling within groups)</p>
+Both Q<sub>total</sub> and the Q<sub>g</sub> of the groups use fixed-effect weights, so the test does not allow for
+heterogeneity within the groups. If there is much, it finds differences too often: a <a href="#guide-metaregression">meta-regression</a>
+with the group as a categorical moderator does allow for it.</p>
+<p>Studies without a group are left out of this analysis. At least 2 groups are needed.</p>
 <p><strong>Interpretation:</strong> A significant Q<sub>between</sub>
 (p &lt; .05) suggests the subgroup variable moderates the effect. However,
 subgroup analyses are exploratory unless pre-registered; multiple comparisons
 across many categorical variables inflate the Type I error rate.</p>
-<p><strong>Limitation of assumed-common-τ² models:</strong> The
-implementation fits separate τ² values per subgroup (separate RE models).
-An alternative is to assume a common τ² across groups (as in
-meta-regression with a categorical predictor), which has higher power but
-requires the heterogeneity assumption to hold across groups.</p>
+<p><strong>τ² per group:</strong> each group has its own τ², which is hard to estimate in a small group.
+Meta-regression with a categorical moderator uses one τ² for all groups instead. That is
+better with small groups, but assumes that the effects vary equally much in each group.</p>
 <p>With a <a href="#guide-glmm">GLMM</a>, each group is fitted with its own GLMM, and the Q values are
 likelihood ratio tests. A group with one study keeps that study's own estimate, unless the
 study is left out because it says nothing about the effect.</p>`,
@@ -2267,7 +2235,7 @@ covariates (moderators) as predictors of the true effect size. It addresses
 the question: does the average effect vary with a measurable study
 characteristic?</p>
 <p><strong>Model:</strong><br>
-<code>yᵢ = β₀ + β₁x₁ᵢ + … + βₚxₚᵢ + uᵢ + εᵢ</code><br>
+<code>yᵢ = β₀ + β₁x₁ᵢ + β₂x₂ᵢ + … + uᵢ + εᵢ</code><br>
 where uᵢ ~ N(0, τ²) is the residual between-study heterogeneity after
 accounting for moderators, and εᵢ ~ N(0, vᵢ) is within-study error.
 With a τ² estimator, coefficients are estimated by weighted least squares (WLS) using RE
@@ -2275,12 +2243,13 @@ weights wᵢ = 1/(vᵢ + τ²), with τ² estimated by REML or the selected esti
 model is different: see <em>With a GLMM</em> below.</p>
 <p><strong>Moderator types:</strong></p>
 <ul>
-  <li><strong>Continuous</strong> — entered as numeric values. The slope
+  <li><strong>Numeric</strong> — Linear, or a curve: Quadratic, Cubic or RCS (see <a href="#guide-nonlinear-reg">Non-linear
+  meta-regression</a>). With Linear, the slope
   β estimates the change in mean effect per unit increase in the moderator.
   A bubble plot shows the regression line with study bubbles sized by
   weight (with a GLMM, by precision).</li>
-  <li><strong>Categorical</strong> — dummy-coded automatically (first
-  level = reference). Coefficients are mean differences from the reference
+  <li><strong>Categorical</strong> — compared with a reference category, the first in alphabetical
+  order. Coefficients are mean differences from the reference
   group.</li>
 </ul>
 <p><strong>Missing values:</strong> a study without a value for one of the moderators is left out
@@ -2289,16 +2258,16 @@ studies that are used.</p>
 <p><strong>Key output:</strong></p>
 <ul>
   <li><strong>Q<sub>M</sub></strong> — omnibus test for all moderators
-  jointly (χ² with p − 1 df, or F with the t and Knapp-Hartung CI methods, where p is the number of predictors including
+  jointly (χ² with p − 1 df, or F with the t and Knapp-Hartung CI methods, where p is the number of coefficients including
   the intercept).</li>
   <li><strong>Q<sub>E</sub></strong> — test of residual heterogeneity
   (χ² with k − p df). A significant Q<sub>E</sub> means the moderators do
   not fully explain the between-study variance.</li>
   <li><strong>R²</strong> — proportion of the original between-study
   variance explained by the moderators: (τ²₀ − τ²) / τ²₀. Negative values
-  are set to 0 (N/A when τ²₀ = 0).</li>
-  <li><strong>VIF</strong> — variance inflation factors; values &gt; 10
-  indicate collinearity among predictors.</li>
+  are set to 0 (— when τ²₀ = 0).</li>
+  <li><strong>VIF</strong> — variance inflation factors; above 10 the app warns that moderators overlap so much
+  that their coefficients are uncertain. With curves and interactions this is normal.</li>
   <li><strong>Per-moderator tests</strong> — when 2+ moderators are present,
   each moderator is tested individually. Two complementary statistics are shown:
   <ul>
@@ -2309,21 +2278,17 @@ studies that are used.</p>
     <code>LRT = 2·(LL<sub>ML,full</sub> − LL<sub>ML,reduced</sub>) ~ χ²(df)</code>.
     With a τ² estimator, the LRT always uses ML internally, whichever estimator is
     selected for the main analysis (REML LL cannot be compared across different
-    fixed-effect structures). Wald and LRT are asymptotically equivalent
-    but can differ in small samples; LRT is generally preferred when k is
-    small because Wald tests can be anti-conservative.</li>
+    fixed-effect structures). With many studies the two give nearly the same result, with few studies
+    they can differ.</li>
   </ul></li>
-  <li><strong>Coefficient covariance matrix (vcov)</strong> — when ≥ 2
-  moderators are present, a <em>Download vcov CSV</em> button appears in the
-  regression panel. The CSV contains the full p×p covariance matrix of the
-  estimated coefficients (rows and columns labelled by predictor name).
-  Off-diagonal entries are needed for linear contrasts and for replicating
-  the app's own contrast-test calculations.</li>
+  <li><strong>Coefficient covariance matrix (vcov)</strong> — the
+  <em>Download vcov as CSV</em> button gives the variances and covariances of the
+  estimated coefficients, for calculations of your own. With Cluster IDs these are still the model-based ones.</li>
 </ul>
 <h4>With a GLMM</h4>
 <p>With a <a href="#guide-glmm">GLMM</a> selected (OR, IRR, PLO or IR), the meta-regression is
 a GLMM too, in place of the weighted least squares above. The true effects are normally
-distributed around β₀ + β₁x₁ᵢ + … + βₚxₚᵢ with residual variance τ², and the counts keep their
+distributed around β₀ + β₁x₁ᵢ + β₂x₂ᵢ + … with residual variance τ², and the counts keep their
 exact distribution. β and τ² are estimated by maximum likelihood (Stijnen et al. 2010),
 without a continuity correction. In metafor this is <code>rma.glmm(mods = )</code>, with
 <code>model = "CM.EL"</code> for OR and IRR.</p>
@@ -2341,10 +2306,10 @@ centring come from the studies used.</p>
   <li><em>I</em>² compares τ² with the typical variance of the studies, which has a continuity
   correction where needed.</li>
   <li><em>R</em>² compares τ² with that of a GLMM without moderators on the same studies. It is
-  N/A if that τ² is 0 or that model has no estimate. metafor gives no <em>R</em>² for
+  — if that τ² is 0 or that model has no estimate. metafor gives no <em>R</em>² for
   <code>rma.glmm()</code>.</li>
   <li>The LRT of a moderator is against a GLMM on the same studies without its coefficients. It
-  is NA if that model has no estimate.</li>
+  is — if that model has no estimate.</li>
   <li>LL, AIC and BIC are those of the numbers of events: compare them only between GLMM
   regressions on the same studies (see <a href="#guide-aic-bic">AIC / BIC</a>).</li>
   <li>Residuals are eᵢ = yᵢ − ŷᵢ, on the scale of yᵢ (log, or logit for PLO), where yᵢ is the
@@ -2373,10 +2338,10 @@ numbers:</p>
 model</a>, which has no GLMM version: it uses inverse variance with ML.</p>
 <p><strong>Cautionary notes:</strong></p>
 <ul>
-  <li>Meta-regression has low power unless k is large (≥ 10 studies per
-  predictor is a common rule of thumb).</li>
-  <li>Ecological fallacy: a moderator significant at the study level does
-  not imply the same relationship within individual studies.</li>
+  <li>Meta-regression has low power unless there are many studies. A common rule of thumb is at least 10 studies per
+  moderator.</li>
+  <li>A relationship between studies need not hold for the people within them (ecological
+  fallacy).</li>
   <li>Without pre-registration, meta-regression is exploratory; results
   should be clearly labelled as hypothesis-generating.</li>
 </ul>`,
@@ -2393,43 +2358,39 @@ model</a>, which has no GLMM version: it uses inverse variance with ML.</p>
         title: "Permutation tests (meta-regression)",
         body: `<p>Permutation tests provide non-parametric p-values for the omnibus
 moderator test (Q<sub>M</sub>) in meta-regression. They are especially useful
-when the number of studies k is small (< 20), where the chi-square and F
-approximations used by the standard Wald test can be anti-conservative.</p>
+with few studies (fewer than about 20), when the p-values of the usual tests can be
+too small.</p>
 <p><strong>How it works:</strong></p>
 <ol>
   <li>Fit the meta-regression model and record the observed Q<sub>M</sub>.</li>
-  <li>Shuffle the moderator values across studies (permuting rows of the design
-  matrix X) while keeping each study's effect size y<sub>i</sub> and sampling
+  <li>Shuffle the moderator values across studies (if there are several moderators, their values stay together) while keeping each study's effect size y<sub>i</sub> and sampling
   variance v<sub>i</sub> together. Re-estimate τ² for the permuted data using
-  the same method as the original model, then refit WLS.</li>
-  <li>Repeat nPerm times to build the null distribution of Q<sub>M</sub> under
+  the same method as the original model, and calculate Q<sub>M</sub> again.</li>
+  <li>Repeat this until there are nPerm orders (99, 999 or 4999, chosen in the panel), the observed one included, to build the null distribution of Q<sub>M</sub> under
   H₀: no moderator relationship.</li>
-  <li>Permutation p-value = #{Q<sub>M,perm</sub> ≥ Q<sub>M,obs</sub>} / nPerm
-  (the observed Q<sub>M</sub> is placed at position 0, so it always counts once).</li>
+  <li>Permutation p-value = #{Q<sub>M,perm</sub> ≥ Q<sub>M,obs</sub>} / nPerm. The observed order is
+  one of the nPerm, so it counts once. Statistics that differ from Q<sub>M,obs</sub> by less than 1.5 × 10<sup>−8</sup>,
+  so only by rounding error, count as equal, as in metafor.</li>
 </ol>
 <p><strong>Interpretation:</strong> The permutation p-value is exact (up to Monte
 Carlo error) for the null hypothesis that there is no relationship between the
 moderator and the true effects — regardless of sample size. A significant result
-(p < 0.05) means the observed Q<sub>M</sub> is unusually large relative to what
+(p &lt; .05) means the observed Q<sub>M</sub> is unusually large relative to what
 would arise by chance under the null.</p>
 <p>The permuted statistics are computed with the CI method of the analysis: F-statistics with the
 Knapp-Hartung factor of each permuted fit for Knapp-Hartung, F-statistics for t, and
 χ²-statistics otherwise.</p>
 <p><strong>Limitations:</strong></p>
 <ul>
-  <li>Permuting moderator assignments assumes studies are exchangeable under the
-  null — the effect sizes and sampling variances remain paired, only the
-  moderator labels are shuffled.</li>
-  <li>Very small k (< 5) limits the minimum achievable p-value:
-  with k = 5 there are only 5! = 120 distinct permutations, so p < 0.01 is
-  impossible without ties.</li>
-  <li>Re-estimating τ² per permutation matches the default behaviour of
-  metafor's <code>permutest()</code> and gives exact inference under the
-  random-effects model.</li>
+  <li>The test assumes that, without a relationship, every order of the moderator values is equally
+  likely.</li>
+  <li>The smallest possible p-value is 1/nPerm: .010, .001 or .0002.</li>
+  <li>With very few studies there are few different orders. With k = 5 there are only 5! = 120, so p stays at about
+  1/120 = .008 or more, and the limit is higher if studies share a moderator value.</li>
 </ul>
 <p>Per-moderator permutation p-values (shown when 2+ moderators) test each
 moderator's Q<sub>M</sub> contribution separately using the same permutation
-draws.</p>
+orders. The orders are drawn at random but always the same (a fixed seed), so the result can be repeated.</p>
 <p>Not available with a <a href="#guide-glmm">GLMM</a>.</p>`,
         citations: [
           "Higgins, J. P. T., & Thompson, S. G. (2004). Controlling the risk of spurious findings from meta-regression. <em>Statistics in Medicine, 23</em>(11), 1663–1682.",
@@ -2442,34 +2403,30 @@ draws.</p>
         title: "Interaction terms",
         body: `<p>An <strong>interaction term</strong> A×B tests whether the slope of A differs
 across levels of B (or equivalently, whether B's effect differs across values of A).</p>
-<p><strong>How to add:</strong> once two or more moderators exist, the <em>Interaction
-terms</em> row appears below the Moderators row. Select two moderators from the
-dropdowns and click + Add. No extra data column is required — the columns are
-computed automatically as the outer product of the parent moderators' design-matrix
-columns.</p>
-<p><strong>Design matrix columns produced:</strong></p>
+<p><strong>How to add:</strong> once there are two or more moderators, <em>Interaction
+terms</em> appears below them under <em>Variables</em>. Select two moderators
+and click + Add. No extra data column is needed: the app multiplies the columns of the two
+moderators.</p>
+<p><strong>Coefficients:</strong></p>
 <ul>
-  <li><strong>Continuous × continuous</strong> — one column: x₁ · x₂.
+  <li><strong>Linear × linear</strong> — one: the product x₁ · x₂.
     Coefficient β₃ in <code>y = β₀ + β₁x₁ + β₂x₂ + β₃(x₁·x₂)</code> is the
     change in the slope of x₁ per unit increase in x₂.</li>
-  <li><strong>Continuous × categorical (k levels)</strong> — k−1 columns, one per
-    non-reference level. Each coefficient is the difference in slope between that
+  <li><strong>Linear × categorical (k levels)</strong> — k − 1, one per
+    level other than the reference. Each coefficient is the difference in slope between that
     level and the reference level.</li>
-  <li><strong>Categorical × categorical (j, k levels)</strong> — (j−1)×(k−1)
-    columns.</li>
+  <li><strong>Categorical × categorical (j, k levels)</strong> — (j − 1)×(k − 1).</li>
 </ul>
 <p><strong>Main effects must be included.</strong> An interaction is only
-interpretable alongside the main effects of both terms. The app includes them
-automatically when you add the interaction, but removing a main-effect moderator
-will also remove any interaction that references it.</p>
+interpretable alongside the main effects of both terms. The app takes care of this:
+an interaction is made from moderators in the model, and removing one of them also removes the interaction.</p>
 <p><strong>Tests:</strong> each interaction term receives its own omnibus Wald test
-(Q<sub>M</sub>) and Likelihood Ratio Test in the per-term table, using the same
-logic as simple moderator tests.</p>
+(Q<sub>M</sub>) and likelihood ratio test in the table of tests per moderator.</p>
 <p><strong>Power caution:</strong> interaction tests require substantially more
 power than main-effect tests. With k &lt; 20 studies, interactions are usually
 underpowered and results are exploratory.</p>`,
         citations: [
-          "Borenstein, M., Hedges, L. V., Higgins, J. P. T., & Rothstein, H. R. (2009). <em>Introduction to Meta-Analysis.</em> Wiley.",
+          "Borenstein, M., Hedges, L. V., Higgins, J. P. T., & Rothstein, H. R. (2009). <em>Introduction to meta-analysis</em>. Wiley.",
           "Higgins, J. P. T., & Thompson, S. G. (2004). Controlling the risk of spurious findings from meta-regression. <em>Statistics in Medicine, 23</em>(11), 1663–1682.",
         ],
       },
@@ -2483,7 +2440,8 @@ combination of regression coefficients differs from zero:</p>
 <p>where <strong>L</strong> is a weight vector you supply (one weight per model
 term, including the intercept). The test statistic is</p>
 <p><code>z = (L·β̂) / SE,    SE = √(L′VL)</code></p>
-<p>where V is the full variance–covariance matrix of β̂.</p>
+<p>where V is the variance–covariance matrix of β̂. With the t and Knapp-Hartung methods it is a t-test with k − p degrees of
+freedom, where p is the number of coefficients.</p>
 <p><strong>Common uses:</strong></p>
 <ul>
   <li><strong>Compare two categorical levels</strong> — set the weight for
@@ -2498,21 +2456,17 @@ term, including the intercept). The test statistic is</p>
 </ul>
 <p><strong>How to use:</strong><br>
 After running a meta-regression, expand the <em>Custom contrasts</em> panel.
-Enter a weight for each listed term (terms not involved in the comparison
-should have weight 0), then click <em>Test contrast</em>. The reference level
-of any categorical moderator is not listed — its contribution is captured
-through the intercept.</p>
+Enter a weight for each term (0 for terms that are not in the comparison), then click <em>Test contrast</em>. The reference level
+of any categorical moderator is not listed: its effect is the
+intercept.</p>
 <p><strong>Interpretation:</strong><br>
 The output shows the estimated contrast, its standard error, test statistic,
 two-tailed p-value, and confidence interval — all on the analysis scale (log
 scale for OR/RR/HR; raw scale for MD/r).</p>
 <p><strong>Cautionary notes:</strong></p>
 <ul>
-  <li>This is a post-hoc test. Multiplicity adjustment is not applied
-  automatically; apply Bonferroni or other corrections if testing many
-  contrasts.</li>
-  <li>The inference is valid only when the regression model is correctly
-  specified and the τ² estimator is consistent.</li>
+  <li>The p-value is not corrected for the number of contrasts you try. Correct it yourself, for example with
+  Bonferroni, if you test several.</li>
 </ul>`,
         citations: [
           "Higgins, J. P. T., & Thompson, S. G. (2004). Controlling the risk of spurious findings from meta-regression. <em>Statistics in Medicine, 23</em>(11), 1663–1682.",
@@ -2526,17 +2480,16 @@ scale for OR/RR/HR; raw scale for MD/r).</p>
         body: `<p>Standard meta-regression assumes a linear relationship between a
 continuous moderator and the true effect. When the relationship may be curved,
 <strong>polynomial</strong> or <strong>restricted cubic spline (RCS)</strong>
-terms allow the fitted curve to flex while remaining fully estimable via the
-same WLS framework.</p>
+terms let the regression line bend.</p>
 
 <p><strong>Polynomial terms</strong><br>
-Adding x² and x³ to the design matrix captures quadratic or cubic curvature:
+Adding x², or x² and x³, to the model gives a quadratic or cubic curve:
 <code>ŷ = β₀ + β₁x + β₂x²</code> (quadratic) or
 <code>ŷ = β₀ + β₁x + β₂x² + β₃x³</code> (cubic).
-Select <em>Poly ²</em> or <em>Poly ³</em> from the transform menu when adding
+Choose <em>Quadratic (x²)</em> or <em>Cubic (x², x³)</em> as the type when you add
 the moderator. These are equivalent to metafor's <code>I(x^2)</code> syntax.
-Because raw polynomial columns are correlated, VIF typically exceeds 5; this is
-expected and does not affect estimates.</p>
+x and its powers are strongly related, so their VIFs are often high. That is
+expected, and no problem for the curve.</p>
 <p><strong>Centring.</strong> A moderator whose values are far from 0 compared
 with their spread, such as a publication year, is centred before its powers are
 taken: x becomes x − c, with c close to the mean. This is done when the mean is
@@ -2548,17 +2501,15 @@ model. To get the same coefficients there, use <code>I(x − c)</code> and
 <code>I((x − c)^2)</code>.</p>
 
 <p><strong>Restricted cubic splines (RCS)</strong><br>
-RCS, also called natural splines, are piecewise cubic polynomials that are:
-(a) cubic between interior knots, (b) linear beyond the outermost knots
-(reducing extrapolation risk), and (c) constrained to join smoothly at knots.
-With <em>k</em> knots the model uses <em>k</em> − 1 total regression columns
-(one linear term plus <em>k</em> − 2 nonlinear terms).</p>
+RCS, also called natural splines, are smooth curves made of pieces that join at points called knots. They are cubic
+between the knots and straight lines beyond the outermost knots, so they behave better than polynomials at the ends of the data.
+With <em>m</em> knots the curve has <em>m</em> − 1 coefficients: one for x and <em>m</em> − 2 for the bends.</p>
 
-<p><strong>RCS formula (Harrell, 2015, eq. 2.5):</strong><br>
-For knots t₁ &lt; … &lt; t<sub>k</sub>, the j-th nonlinear basis term is:</p>
-<pre>φⱼ(x) = (x − tⱼ)³₊ − [(t<sub>k</sub>−tⱼ)/(t<sub>k</sub>−t<sub>k-1</sub>)]·(x−t<sub>k-1</sub>)³₊
-                     + [(t<sub>k-1</sub>−tⱼ)/(t<sub>k</sub>−t<sub>k-1</sub>)]·(x−t<sub>k</sub>)³₊</pre>
-<p>where (u)₊ = max(u, 0)³.</p>
+<p><strong>RCS formula (Harrell, 2015, section 2.4.5):</strong><br>
+For knots t₁ &lt; … &lt; t<sub>m</sub>, the terms after x are, for j = 1 to m − 2:</p>
+<pre>φⱼ(x) = (x − tⱼ)³₊ − [(t<sub>m</sub>−tⱼ)/(t<sub>m</sub>−t<sub>m−1</sub>)]·(x−t<sub>m−1</sub>)³₊
+                     + [(t<sub>m−1</sub>−tⱼ)/(t<sub>m</sub>−t<sub>m−1</sub>)]·(x−t<sub>m</sub>)³₊</pre>
+<p>where (u)³₊ is u³ if u is above 0, and 0 otherwise.</p>
 
 <p><strong>Knot placement</strong><br>
 Knots are placed at Harrell's recommended percentiles of the observed moderator
@@ -2571,27 +2522,24 @@ values:</p>
 </table>
 
 <p><strong>Interpreting the output</strong><br>
-The per-moderator Wald test (Q<sub>M</sub> with k−1 df) tests whether the
-moderator as a whole (linear + nonlinear terms combined) is significant.
-Individual coefficients for the nonlinear terms are not interpretable in
-isolation — examine the fitted curve in the bubble plot instead.</p>
+The Wald test per moderator (Q<sub>M</sub>, with m − 1 df for m knots) tests the
+moderator as a whole.
+The separate coefficients of a curve have no simple meaning: look at the
+curve in the bubble plot instead.</p>
 
 <p><strong>Model selection</strong><br>
 Compare the linear, quadratic, and spline models using AIC/BIC (lower = better)
-or a likelihood ratio test (fitted models must be nested, same τ² method).</p>
+with ML as the τ² estimator; see <a href="#guide-aic-bic">AIC / BIC</a>. The studies must be the same in all models.</p>
 
 <p><strong>Cautionary notes:</strong></p>
 <ul>
-  <li>Non-linear terms increase VIF (expected, not a bug).</li>
-  <li>With small k (e.g. &lt; 15 studies), cubic splines with 4–5 knots may
-  be near-collinear or poorly identified.</li>
-  <li>3-knot RCS is the recommended starting point for most meta-analyses.</li>
-  <li>Polynomial models of degree ≥ 3 can produce extreme extrapolation
-  outside the data range; the bubble plot shaded region shows the uncertainty.</li>
+  <li>Every bend needs data. With fewer than about 30 observations Harrell advises 3 knots.</li>
+  <li>Polynomials can go up or down steeply just outside the data. The band
+  in the bubble plot shows the uncertainty.</li>
 </ul>`,
         citations: [
-          "Harrell, F. E., Jr. (2015). <em>Regression Modeling Strategies</em> (2nd ed.). Springer. Chapter 2.",
-          "Stone, C. J., & Koo, C.-Y. (1985). Additive splines in statistics. <em>ASA Proceedings of the Statistical Computing Section, 45</em>, 45–48.",
+          "Harrell, F. E., Jr. (2015). <em>Regression modeling strategies</em> (2nd ed.). Springer.",
+          "Stone, C. J., & Koo, C.-Y. (1985). Additive splines in statistics. <em>Proceedings of the Statistical Computing Section</em> (pp. 45–48). American Statistical Association.",
         ],
       },
 
@@ -2600,37 +2548,41 @@ or a likelihood ratio test (fitted models must be nested, same τ² method).</p>
         title: "Location-scale model",
         body: `<p>Standard meta-regression models only the <em>mean</em> effect
 (location): E[yᵢ] = Xᵢβ. The <strong>location-scale (LS) model</strong> fits
-separate moderators for both the mean <em>and</em> the between-study
-heterogeneity τ² simultaneously — answering "does covariate X predict not only
-the effect size but also its variability?"</p>
+moderators for the mean <em>and</em> for the between-study
+heterogeneity τ². It answers the question: do some kinds of study not only have larger effects, but also effects that vary more?</p>
 
 <p><strong>Model formulation:</strong></p>
 <ul>
   <li><strong>Location:</strong> E[yᵢ] = Xᵢβ — design matrix X with intercept
   plus location moderators.</li>
   <li><strong>Scale:</strong> log(τᵢ²) = Zᵢγ — design matrix Z with intercept
-  plus scale moderators. The log link guarantees τᵢ² = exp(Zᵢγ) > 0 for all
-  parameter values.</li>
+  plus scale moderators. With the logarithm, τᵢ² = exp(Zᵢγ) is always positive.</li>
   <li><strong>Total variance:</strong> σᵢ² = vᵢ + τᵢ² (within-study + study-specific heterogeneity).</li>
 </ul>
 
 <p><strong>Estimation (ML):</strong><br>
-β is profiled out via weighted least squares at each γ:
-β̂(γ) = (X′W(γ)X)⁻¹ X′W(γ)y, where W(γ) = diag(1/σᵢ²). The profile
-log-likelihood over γ alone is then maximized by BFGS. Standard errors for
-γ come from the numerical Hessian of the profile log-likelihood; SEs for β
-come from (X′ŴX)⁻¹. Scale moderators are standardised during the search, so their units do not matter,
+The app searches for the γ with the highest likelihood. For each γ, β follows from weighted least squares with weights
+1/σᵢ². Scale moderators are standardised during the search, so their units do not matter,
 and the search starts from several points because the likelihood can have more than one maximum.</p>
-<p><strong>Tests:</strong> z and χ² with the Normal CI method. With t and Knapp-Hartung, t and F with
+<p><strong>&ldquo;Another solution fits the data better&rdquo;:</strong><br>
+In a few percent of datasets the search ends at a maximum of the likelihood that is not the highest one. metafor then mostly gives the same estimates, so the app keeps them. But it also does
+a wider search, and warns if that finds a solution with a log-likelihood that is at least 0.1 higher. That
+solution is usually not one to report instead: often its scale coefficients are nearly infinite, with
+τ² = 0 for all studies but one or a few. The warning means that these data do not determine the scale coefficients
+well. Use fewer scale moderators, or see if one study causes it, by leaving out the studies with the most
+extreme effects or moderator values. The LR test compares the solution shown with the model without
+scale moderators, so with the better solution its χ² would be larger. With very small sampling variances
+(about 1e-7 or less) there can be another cause: for the estimates, the app keeps τ² above 1e-8. Then enter the effects
+in larger units, per 1,000 for example.</p>
+<p><strong>Tests:</strong> z and χ² with the Normal (z) CI method. With t and Knapp-Hartung, t and F with
 k − p degrees of freedom for location and k − q for scale coefficients; Knapp-Hartung also rescales the
 SEs of β. As in metafor.</p>
 
 <p><strong>Special cases:</strong></p>
 <ul>
-  <li>Intercept-only scale model (Z = [1]): τᵢ² = exp(γ₀) for all studies —
-  equivalent to standard random-effects meta-analysis estimated by ML.</li>
-  <li>Intercept-only scale + intercept-only location: equivalent to the classic
-  RE model with a single τ².</li>
+  <li>Without scale moderators, τ² = exp(γ₀) is the same for all studies: this is the ordinary
+  meta-regression with ML.</li>
+  <li>Without location moderators either, it is the ordinary random-effects model with ML.</li>
 </ul>
 
 <p><strong>Output panels:</strong></p>
@@ -2639,38 +2591,38 @@ SEs of β. As in metafor.</p>
   QM<sub>loc</sub> is the omnibus Wald test for location moderators (excluding
   intercept).</li>
   <li><strong>Scale table:</strong> γ coefficients with SEs, z, p, and CIs.
-  The intercept column also shows eˣ = exp(γ₀), the τ² when all scale
-  predictors are at zero. QM<sub>scale</sub> is the omnibus Wald test for scale
+  The row of the intercept also shows exp(γ₀), as e<sup>x</sup>: the τ² of a study with 0 on all scale
+  moderators. QM<sub>scale</sub> is the omnibus Wald test for scale
   moderators (excluding intercept).</li>
-  <li><strong>LR test:</strong> Likelihood ratio test comparing the full scale
-  model vs an intercept-only scale model. χ²(q−1) under H₀, where q is the
+  <li><strong>LR test:</strong> Likelihood ratio test comparing the model with and
+  without scale moderators. χ²(q−1) under H₀, where q is the
   number of scale parameters.</li>
   <li><strong>Fitted values table:</strong> Shows study-specific τ̂²ᵢ = exp(Zᵢγ̂).</li>
 </ul>
 
 <p><strong>Interpretation:</strong><br>
-A significant scale coefficient γⱼ means moderator j predicts heterogeneity
-magnitude (studies with higher z-values have systematically larger or smaller
-τᵢ²). A non-significant γⱼ suggests the moderator doesn't explain between-study
-variance, even if it explains mean effects (a significant β).</p>
+A significant scale coefficient γⱼ means that moderator j predicts heterogeneity
+(studies with higher values of it have a larger or smaller
+τᵢ²). A moderator can be related to the mean effect (β), to the heterogeneity (γ), to both or to neither.</p>
 
 <p><strong>How to use in the app:</strong></p>
 <ol>
-  <li>Add location moderators as usual in <em>Moderators</em>.</li>
-  <li>Add one or more variable names in <em>Location-scale model moderators</em>.
-  The same column name is reused — no separate data entry needed.</li>
-  <li>Click <em>Run Analysis</em>. The Location-Scale Model panel replaces the
+  <li>Under <em>Variables</em>, add location moderators as usual in <em>Moderators</em>.</li>
+  <li>Add one or more in <em>Location-scale model moderators</em>.
+  With the name of an existing moderator its column is used; with a new name a column is added to the table.</li>
+  <li>Click <em>Run</em>. The Location-Scale Model panel replaces the
   Meta-Regression panel.</li>
 </ol>
 <p>A study without a value for one of the location or scale moderators is left out.</p>
 
 <p><strong>Caution:</strong></p>
 <ul>
-  <li>The LS model uses ML (not REML) — comparable to metafor's <code>rma.ls()</code>.</li>
-  <li>Scale coefficients can be poorly identified with small k; inspect SEs and
-  check convergence before interpreting γ. If τ² is estimated as 0 for some or all studies, γ has no
+  <li>The model uses ML, not REML, also if REML is selected. In metafor it is
+  <code>rma(yi, vi, mods = ~ ..., scale = ~ ..., method = "ML")</code>.</li>
+  <li>With few studies scale coefficients are very uncertain: look at their SEs and at warnings
+  before you interpret γ. If τ² is estimated as 0 for some or all studies, γ has no
   finite estimate; the app then shows a warning and no SEs for γ.</li>
-  <li>Removing all scale moderators restores the standard meta-regression fit.</li>
+  <li>Removing all scale moderators restores the standard meta-regression.</li>
 </ul>`,
         citations: [
           "Viechtbauer, W., & López-López, J. A. (2022). Location-scale models for meta-analysis. <em>Research Synthesis Methods, 13</em>(6), 697–715.",
@@ -2702,30 +2654,22 @@ estimates). A moderator with missing values changes which studies are used.</p>
 
 <p><strong>Effective sample size for BIC:</strong></p>
 <ul>
-  <li><strong>ML:</strong> n = k (number of studies). The ML likelihood
-  uses all k observations.</li>
-  <li><strong>REML:</strong> n = k − p (error contrasts). The REML
-  likelihood is defined over the k − p residual degrees of freedom
-  obtained after projecting out the p-dimensional column space of the
-  design matrix X. Using k − p produces BIC values that penalise
-  additional fixed-effect predictors more heavily when the sample is
-  small — appropriate because adding a predictor simultaneously reduces
-  the effective sample size for REML.</li>
+  <li><strong>ML, and all estimators except REML:</strong> n = k (number of studies).</li>
+  <li><strong>REML:</strong> n = k − p. The REML likelihood uses the data after the p
+  coefficients have been taken out, which leaves k − p pieces of information.</li>
 </ul>
-<p>This matches the convention in R's <code>metafor</code> package
-(metafor 4.8.0, <code>AIC.rma()</code> / <code>BIC.rma()</code>).</p>
+<p>This is the same as in metafor.</p>
 
 <p><strong>Log-likelihood (LL)</strong> with a τ² estimator:<br>
-For ML: LL<sub>ML</sub> = −½ Σ[log(2π) + log(vᵢ+τ²) + (yᵢ−ŷᵢ)²/(vᵢ+τ²)]<br>
+For ML, and all estimators except REML: LL<sub>ML</sub> = −½ Σ[log(2π) + log(vᵢ+τ²) + (yᵢ−ŷᵢ)²/(vᵢ+τ²)]<br>
 For REML: LL<sub>REML</sub> = LL<sub>ML</sub> + p/2·log(2π) + ½·log|X′X| − ½·log|X′WX|<br>
 where W = diag(1/(vᵢ+τ²)) (Harville 1977).</p>
 
 <p><strong>Interpreting differences:</strong></p>
 <ul>
   <li>Lower AIC or BIC indicates a better balance of fit and parsimony.</li>
-  <li>A commonly used rule of thumb (Burnham &amp; Anderson 2002):
-    ΔAIC &lt; 2 = little evidence of difference; 4–7 = some evidence;
-    &gt; 10 = decisive.</li>
+  <li>A rule of thumb for how much higher the AIC of a model is than that of the best one (Burnham &amp; Anderson
+    2002): 0–2 = still substantial support, 4–7 = considerably less, &gt; 10 = essentially none.</li>
   <li>BIC penalises complexity more than AIC when k &gt; 7 (since
     log(k) &gt; 2 for k ≥ 8), so BIC more often favours the simpler model.</li>
 </ul>
@@ -2733,11 +2677,9 @@ where W = diag(1/(vᵢ+τ²)) (Harville 1977).</p>
 <p><strong>Which estimator to use for model comparison?</strong></p>
 <ul>
   <li><strong>REML AIC/BIC</strong> — can only compare models with
-  <em>identical</em> fixed-effect predictors (same X matrix). Suitable
-  for comparing τ² estimators or checking model diagnostics.</li>
+  the <em>same</em> moderators, so it is of no use for choosing moderators.</li>
   <li><strong>ML AIC/BIC</strong> — can compare models with different
-  numbers or types of predictors. Switch to method = "ML" in the τ²
-  estimator dropdown when performing formal model selection.</li>
+  moderators, on the same studies. Select ML as the τ² estimator for this.</li>
 </ul>`,
         citations: [
           "Akaike, H. (1974). A new look at the statistical model identification. <em>IEEE Transactions on Automatic Control, 19</em>(6), 716–723.",
@@ -2751,12 +2693,11 @@ where W = diag(1/(vᵢ+τ²)) (Harville 1977).</p>
         id: "guide-mcc",
         title: "Multiple comparison correction (Bonferroni / Holm)",
         body: `<p>When a meta-regression includes <em>m</em> moderators, conducting
-<em>m</em> significance tests inflates the family-wise error rate (FWER): the
-probability that at least one null result is declared significant by chance.
-Multiple comparison correction controls FWER by adjusting the per-moderator
-omnibus p-values. The adjustment applies to the per-moderator QM p-values
-(one per moderator input), not to individual coefficient-level p-values within
-a multi-level categorical moderator.</p>
+<em>m</em> significance tests raises the family-wise error rate (FWER): the
+probability that at least one of them is significant by chance.
+The correction limits it by adjusting the Q<sub>M</sub> p-value of each
+moderator. The p-values of the separate coefficients are not adjusted. Choose the method under
+<em>Multiple-test correction</em> in the settings.</p>
 
 <p><strong>Bonferroni correction</strong> (most conservative):</p>
 <p style="text-align:center">p<sub>adj,i</sub> = min(1, m · p<sub>i</sub>)</p>
@@ -2777,16 +2718,13 @@ uses the same algorithm.</p>
 <p><strong>When to use correction:</strong></p>
 <ul>
   <li>Use when the primary interest is whether <em>any</em> moderator is significant
-  and you want to limit false discoveries across the full set of tests.</li>
-  <li>With a single moderator (m = 1), all methods produce identical results.</li>
-  <li>If hypotheses are pre-registered and not exploratory, MCC may not be necessary;
-  if they are exploratory (many potential moderators), MCC is advisable.</li>
+  and you want to limit false positives in the whole set of tests.</li>
+  <li>With a single moderator there is nothing to correct.</li>
+  <li>It matters most when you try many possible moderators without a hypothesis for each.</li>
 </ul>
-<p>The correction is displayed in the per-moderator tests table alongside the
-unadjusted p-values. The unadjusted individual-coefficient p-values in the main
-coefficient table are not modified.</p>`,
+<p>The table of tests per moderator shows the adjusted p-values beside the
+unadjusted ones.</p>`,
         citations: [
-          "Benjamini, Y., & Hochberg, Y. (1995). Controlling the false discovery rate: A practical and powerful approach to multiple testing. <em>Journal of the Royal Statistical Society, Series B, 57</em>(1), 289–300.",
           "Holm, S. (1979). A simple sequentially rejective multiple test procedure. <em>Scandinavian Journal of Statistics, 6</em>(2), 65–70.",
         ],
       },
@@ -2810,12 +2748,16 @@ whose area is proportional to the study's weight. The pooled estimate is
 shown as a diamond whose width spans the confidence interval.</p>
 <p>A <a href="#guide-glmm">GLMM</a> gives studies no weights: larger squares then mean more precise
 studies (1/variance, with a minimum size).</p>
-<p>In random-effects mode, a dashed line shows the prediction interval —
-the range within which a new study's true effect is expected to fall with
-95% probability. A wide prediction interval relative to the CI signals
+<p>In random-effects mode and with 3 or more studies, a dashed line shows the prediction interval —
+the range within which a new study's true effect is expected to lie, with the probability set under CI width. A wide prediction interval relative to the CI signals
 substantial heterogeneity.</p>
-<p>Studies can be grouped by a categorical moderator; within-group and
-overall pooled estimates are shown separately.</p>`,
+<p>An axis shows only values that the measure can have, such as 0 to 1 for a proportion. An
+interval that goes beyond them is cut off at the edge of the axis and has an arrow there, and the
+title of the axis says so. For proportions (PR, PLN, PAS, PFT), R² (ZR2) and Cronbach's α (ABT, AHW) such a limit is
+shown as 0 or 1, and the interval ends there without an arrow. A limit without end (∞) has an arrow too. This is the same in the other
+plots of effects.</p>
+<p>With groups, the studies stand under the name of their group, and the diamond is the pooled
+estimate of all studies. The estimate of each group is in the subgroup table and the orchard plot.</p>`,
         citations: [
           "Lewis, S., & Clarke, M. (2001). Forest plots: Trying to see the wood and the trees. <em>BMJ, 322</em>(7300), 1479–1480.",
         ],
@@ -2830,36 +2772,35 @@ cumulative forest/funnel, influence, profile-likelihood, Bayesian posteriors, Q-
 and risk-of-bias plots.</p>
 <p><strong>Available presets:</strong></p>
 <ul>
-  <li><strong>App default</strong> — reads CSS custom properties; adapts automatically to the
-  page's light/dark mode toggle. SVG exports from this preset contain unresolved
-  <code>var(--…)</code> references; use a journal preset for self-contained exports.</li>
+  <li><strong>App default</strong> — follows the light or dark mode of the app, also in SVG, PNG and TIFF
+  files and in the HTML report. In a Word report and in Print / PDF the plots are always in light colours.</li>
   <li><strong>Cochrane</strong> — white background, Times New Roman, near-black data elements,
-  mid-grey for structural chrome and the fixed-effects diamond. Matches the RevMan 5 output
-  convention (Cochrane Handbook §I.2).</li>
+  mid-grey for lines and the fixed-effect diamond, in the style of Cochrane reviews.</li>
   <li><strong>JAMA</strong> — white background, Arial/Helvetica, near-black data, lighter grey
-  for chrome. Matches JAMA Network and most North American clinical journal figure
-  guidelines.</li>
-  <li><strong>Black &amp; white</strong> — strict monochrome for journals that prohibit colour
-  and grey shading. Where colour carries categorical information (influence severity, orchard
-  group densities, funnel contour regions), shapes and hatch patterns are substituted.
+  lines, in the style of JAMA. Check the journal's own instructions for figures.</li>
+  <li><strong>Black &amp; white</strong> — black, white and some greys, for journals that do not print
+  colour. Where colour carries categorical information (influence severity, groups,
+  outliers, funnel contour regions), markers, line styles and hatch patterns are substituted.
   Risk-of-bias traffic-light colours (green/amber/red) are preserved across every preset,
-  including Black &amp; white, because those colours are part of the published Cochrane
-  RoB 2 / ROBINS-I convention (Sterne et al., 2019; Sterne et al., 2016).</li>
+  including Black &amp; white, because readers know them from RoB 2 (Sterne et al., 2019) and ROBINS-I.</li>
 </ul>
-<p>Changing the preset immediately redraws all cached plots. Plots without a cached result
-(e.g., influence, Baujat, orchard) update on the next Run.</p>`,
-        citations: [],
+<p>Changing the preset redraws all plots at once.</p>`,
+        citations: [
+          "Sterne, J. A. C., Savović, J., Page, M. J., Elbers, R. G., Blencowe, N. S., Boutron, I., Cates, C. J., Cheng, H.-Y., Corbett, M. S., Eldridge, S. M., Emberson, J. R., Hernán, M. A., Hopewell, S., Hróbjartsson, A., Junqueira, D. R., Jüni, P., Kirkham, J. J., Lasserson, T., Li, T., McAleenan, A., … Higgins, J. P. T. (2019). RoB 2: A revised tool for assessing risk of bias in randomised trials. <em>BMJ, 366</em>, l4898.",
+        ],
       },
 
       {
         id: "guide-influence",
         title: "Influence diagnostics",
-        body: `<p>Quantitative per-study diagnostics that measure each study's impact on
-the pooled estimate, heterogeneity, and model fit. Computed by re-running
-the meta-analysis k times with one study removed each time (leave-one-out),
-then comparing the leave-one-out result to the full-dataset result.</p>
+        body: `<p>Numbers that show how much each study matters for
+the pooled estimate and the heterogeneity. The app repeats
+the meta-analysis without each study in turn (leave-one-out)
+and compares the result with that of all studies.</p>
+<p>The table under <em>Sensitivity Analysis</em> also shows the result without each study, and marks the studies whose removal
+moves the p-value across .05. It needs at least 3 studies.</p>
 <p>With a <a href="#guide-glmm">GLMM</a>, these diagnostics use inverse-variance pooling with ML. The
-leave-one-out table under Sensitivity is still a GLMM.</p>
+leave-one-out table under <em>Sensitivity Analysis</em> is still a GLMM.</p>
 <p><strong>Diagnostics reported:</strong></p>
 <ul>
   <li><strong>RE (loo)</strong> — pooled estimate when the study is omitted.
@@ -2867,20 +2808,26 @@ leave-one-out table under Sensitivity is still a GLMM.</p>
   <li><strong>Standardised residual</strong> — (yᵢ − μ̂) / √((vᵢ + τ²)(1 − hᵢ)).
   Values with |r| &gt; 2 are flagged as potential outliers.</li>
   <li><strong>DFBETA</strong> — standardised change in the RE estimate on
-  study removal: (μ̂_full − μ̂_loo) / √(1 / Σⱼ 1/(vⱼ + τ²_loo)), with the sum over all k studies. |DFBETA| &gt; 1 flags
+  study removal: (μ̂ − μ̂<sub>(−i)</sub>) / √(1 / Σⱼ 1/(vⱼ + τ²<sub>(−i)</sub>)), with the sum over all k studies.
+  Here (−i) means without study i. |DFBETA| &gt; 1 flags
   disproportionate influence on the point estimate.</li>
+  <li><strong>DFFITS</strong> — the same change, in standard errors of the study's fitted value. See
+  <a href="#guide-dffits">DFFITS</a>.</li>
+  <li><strong>Covariance ratio</strong> — how the precision of the pooled estimate changes. See
+  <a href="#guide-covratio">Covariance ratio</a>.</li>
   <li><strong>Hat value</strong> — h<sub>i</sub> = w<sub>i</sub> / Σw<sub>j</sub>,
   the fraction of total RE weight held by the study. h<sub>i</sub> &gt; 2/k
   flags high leverage.</li>
-  <li><strong>Cook's distance</strong> — D<sub>i</sub> = (μ̂_full − μ̂_loo)²
-  × Σw<sub>j</sub>. Measures the total shift of the pooled estimate on
-  removal, scaled by model precision. D<sub>i</sub> &gt; 4/k is a common
-  flag threshold (regression analogy).</li>
-  <li><strong>Δτ²</strong> — change in the between-study variance on study
-  removal. Negative values indicate the study inflates heterogeneity.</li>
+  <li><strong>Cook's distance</strong> — D<sub>i</sub> = (μ̂ − μ̂<sub>(−i)</sub>)²
+  × Σw<sub>j</sub>, the squared change of the pooled estimate in standard errors.
+  D<sub>i</sub> &gt; 4/k is flagged, a rule of thumb from ordinary regression. metafor uses other limits for
+  Cook's distance and the hat values.</li>
+  <li><strong>Δτ²</strong> — τ² with all studies minus τ² without the study.
+  Positive values mean that the study increases heterogeneity.</li>
 </ul>
-<p><strong>Influence plot:</strong> A bubble chart of hat value (x) vs.
-Cook's distance (y) per study, with bubble size proportional to weight.
+<p><strong>Influence plot:</strong> A scatter plot of hat value (x) vs.
+Cook's distance (y) per study. Dashed lines mark the flag thresholds; flagged studies are named, and are
+orange with one of these two flags and red with both (other markers in the B&amp;W style).
 Studies in the upper-right region are simultaneously high-leverage and
 high-influence — the clearest candidates for sensitivity analysis.</p>
 <p><strong>Baujat plot:</strong> See the separate Baujat entry for a
@@ -2898,63 +2845,53 @@ the Knapp-Hartung factor of the model concerned.</p>`,
       {
         id: "guide-covratio",
         title: "Covariance ratio",
-        body: `<p>The covariance ratio for study <em>i</em> is the ratio of the determinant
-of the variance-covariance matrix of the model coefficients when study <em>i</em>
-is removed to the determinant for the full dataset:</p>
-<pre>covRatio_i = det(Var(μ̂_loo,i)) / det(Var(μ̂_full))</pre>
-<p>For an intercept-only random-effects model with one parameter (μ̂_RE),
-the covariance matrix is the scalar Var(μ̂_RE) = 1/W, so this reduces to:</p>
-<pre>covRatio_i = W_full / W_loo,i</pre>
-<p>where W_full = Σⱼ 1/(vⱼ + τ²_full) and W_loo,i = Σⱼ≠ᵢ 1/(vⱼ + τ²_loo,i).
-The LOO τ² is re-estimated without study <em>i</em>.</p>
+        body: `<p>The covariance ratio of study <em>i</em> is the variance of the pooled estimate without
+the study, divided by the variance with all studies:</p>
+<pre>covRatio<sub>i</sub> = Var(μ̂<sub>(−i)</sub>) / Var(μ̂) = W / W<sub>(−i)</sub></pre>
+<p>where W = Σⱼ 1/(vⱼ + τ²), and W<sub>(−i)</sub> is the same sum without study <em>i</em>, with the τ² estimated without it.
+The name comes from regression, where it is a ratio of covariance matrices.</p>
 <p><strong>Interpretation:</strong></p>
 <ul>
-  <li><strong>covRatio &lt; 1</strong> — the pooled estimate is more precise without
+  <li><strong>Below 1</strong> — the pooled estimate is more precise without
   study <em>i</em>. This happens when the study adds heterogeneity: τ² is smaller without it.</li>
-  <li><strong>covRatio = 1</strong> — removing the study does not change the precision.</li>
-  <li><strong>covRatio &gt; 1</strong> — the pooled estimate is less precise without
+  <li><strong>Equal to 1</strong> — removing the study does not change the precision.</li>
+  <li><strong>Above 1</strong> — the pooled estimate is less precise without
   study <em>i</em>, as expected when a study is removed.</li>
 </ul>
 <p><strong>Flags:</strong> Hi-CovRatio above 1 + 1/k and Lo-CovRatio below 1 − 1/k.
 metafor reports the ratio but does not flag it.</p>
-<p>Note that covRatio differs from Cook's D and DFFITS: it measures changes in the
-<em>precision</em> of the estimate rather than its location.</p>
-<p>Checked against metafor's <code>influence()</code>.</p>`,
+<p>Cook's distance and DFFITS show how much the estimate itself moves; the covariance ratio shows the change in its
+<em>precision</em>. All three are those of metafor's <code>influence()</code>.</p>`,
         citations: [
           "Viechtbauer, W., & Cheung, M. W.-L. (2010). Outlier and influence diagnostics for meta-analysis. <em>Research Synthesis Methods, 1</em>(2), 112–125.",
-          "Belsley, D. A., Kuh, E., & Welsch, R. E. (1980). <em>Regression Diagnostics: Identifying Influential Data and Sources of Collinearity</em>. Wiley.",
+          "Belsley, D. A., Kuh, E., & Welsch, R. E. (1980). <em>Regression diagnostics: Identifying influential data and sources of collinearity</em>. Wiley.",
         ],
       },
 
       {
         id: "guide-dffits",
         title: "DFFITS",
-        body: `<p>DFFITS (difference in fitted values, standardised) measures the
-standardised change in the pooled random-effects estimate when study <em>i</em>
-is removed:</p>
-<pre>DFFITS_i = (μ̂_full − μ̂_loo,i) / √(h_i · (τ²_loo,i + v_i))</pre>
+        body: `<p>DFFITS (difference in fitted values, standardised) is the change
+of the pooled random-effects estimate when study <em>i</em>
+is removed, in standard errors:</p>
+<pre>DFFITS<sub>i</sub> = (μ̂ − μ̂<sub>(−i)</sub>) / √(h<sub>i</sub> · (τ²<sub>(−i)</sub> + v<sub>i</sub>))</pre>
 <p>where h<sub>i</sub> = w<sub>i</sub> / Σw<sub>j</sub> is the hat value
-(leverage), τ²<sub>loo,i</sub> is the between-study variance re-estimated
-without study <em>i</em>, and v<sub>i</sub> is the within-study variance.
-The denominator is the leave-one-out standard error of the fitted value,
-so DFFITS is on the same scale as a standard normal deviate.</p>
+(its share of the weights), μ̂<sub>(−i)</sub> and τ²<sub>(−i)</sub> are the pooled estimate and the between-study variance
+without study <em>i</em>, and v<sub>i</sub> is the variance of the study.</p>
 <p><strong>Relationship to other diagnostics:</strong></p>
 <ul>
-  <li><strong>DFBETA</strong> divides by the standard error of the pooled estimate at the
-  LOO τ² — sensitive to changes in the pooled estimate.</li>
-  <li><strong>DFFITS</strong> divides by the LOO SE of the <em>fitted value</em>,
-  incorporating leverage — more sensitive to high-leverage studies.</li>
-  <li><strong>Cook's D</strong> uses the full-model variance and is not
-  studentised — best for omnibus model-fit comparisons.</li>
+  <li><strong>DFBETA</strong> divides the same change by the standard error of the pooled estimate, calculated
+  with τ²<sub>(−i)</sub> for all studies. Without moderators the two are usually close.</li>
+  <li><strong>Cook's distance</strong> is the squared change, divided by the variance of the pooled estimate with all
+  studies.</li>
 </ul>
-<p><strong>Flag threshold</strong> (metafor convention):
-|DFFITS<sub>i</sub>| &gt; 3 · √(1 / (k − 1))</p>
-<p>This equals the regression threshold 3√(p / (k − p)) with p = 1
-(intercept-only model). For k = 13 this is ≈ 0.87; for k = 5 it is ≈ 1.50.</p>
-<p>Checked against metafor's <code>influence()</code>.</p>`,
+<p><strong>Flag threshold</strong> (as in metafor):
+|DFFITS<sub>i</sub>| &gt; 3 · √(1 / (k − 1)).
+For k = 13 this is 0.87; for k = 5 it is 1.50.</p>
+<p>The values are those of metafor's <code>influence()</code>.</p>`,
         citations: [
           "Viechtbauer, W., & Cheung, M. W.-L. (2010). Outlier and influence diagnostics for meta-analysis. <em>Research Synthesis Methods, 1</em>(2), 112–125.",
-          "Belsley, D. A., Kuh, E., & Welsch, R. E. (1980). <em>Regression Diagnostics: Identifying Influential Data and Sources of Collinearity</em>. Wiley.",
+          "Belsley, D. A., Kuh, E., & Welsch, R. E. (1980). <em>Regression diagnostics: Identifying influential data and sources of collinearity</em>. Wiley.",
         ],
       },
 
@@ -2964,32 +2901,29 @@ so DFFITS is on the same scale as a standard normal deviate.</p>
         body: `<p>In a random-effects model the <em>Best Linear Unbiased Prediction</em>
 (BLUP) of the true effect in study <em>i</em> is:</p>
 <pre>λᵢ = τ² / (τ² + vᵢ)
-θ̂ᵢ = μ̂_RE + λᵢ · (yᵢ − μ̂_RE)</pre>
+θ̂ᵢ = μ̂ + λᵢ · (yᵢ − μ̂)</pre>
 <p>where τ² is the between-study variance, vᵢ the within-study variance, and
-μ̂_RE the pooled random-effects estimate.  λᵢ ∈ [0, 1] is the
+μ̂ the pooled random-effects estimate. λᵢ ∈ [0, 1] is the
 <strong>shrinkage weight</strong>: λᵢ → 0 when the study is noisy relative to τ²
 (full shrinkage to the mean); λᵢ → 1 when it is precise (stays near its
 observed value).</p>
-<p>The <strong>random effect</strong> ûᵢ = θ̂ᵢ − μ̂_RE = λᵢ(yᵢ − μ̂_RE) is the
-study's estimated deviation from the grand mean.</p>
+<p>The <strong>random effect</strong> ûᵢ = θ̂ᵢ − μ̂ = λᵢ(yᵢ − μ̂) is the
+study's estimated deviation from the average effect.</p>
 <p><strong>Uncertainty</strong> in the BLUP accounts for both the within-study sampling
-error and the estimation error in μ̂_RE:</p>
-<pre>Var(θ̂ᵢ) = λᵢ·vᵢ + (vᵢ/(τ²+vᵢ))² · Var(μ̂_RE)</pre>
-<p>The CIs in the plot are based on this full variance.</p>
+error and the uncertainty in μ̂:</p>
+<pre>Var(θ̂ᵢ) = λᵢ·vᵢ + (1 − λᵢ)² · Var(μ̂)</pre>
 <p><strong>Reading the plot</strong></p>
 <ul>
-  <li>Gray segments: observed yi ± z · SE (unadjusted), z for the chosen level (1.96 at 95%)</li>
-  <li>Accent segments: BLUP ± z · SE<sub>BLUP</sub> (shrunken)</li>
-  <li>Dashed lines connecting gray and accent points show the direction and
-  magnitude of shrinkage</li>
-  <li>All BLUP estimates are pulled toward the vertical accent line (μ̂_RE)</li>
-  <li>Studies with wider gray CIs (higher vᵢ) are shrunk more</li>
+  <li>Grey: the observed effect yᵢ ± z · SE, with z for the chosen CI width (1.96 at 95%)</li>
+  <li>Coloured (black in the journal styles): the BLUP ± critical value · its SE. The critical value is z, or that of a t-distribution with
+  k − 1 df with the t and Knapp-Hartung methods</li>
+  <li>The dashed line between the two shows how far the study is pulled toward the solid vertical line, μ̂</li>
+  <li>Studies with wider grey CIs (higher vᵢ) are pulled more</li>
 </ul>
-<p>BLUPs are only shown when τ² > 0 (a pure fixed-effect model has τ² = 0 and
-all BLUPs collapse to μ̂_FE, which is uninformative). They are not available with a
+<p>BLUPs are only shown when τ² &gt; 0: with τ² = 0 they all equal μ̂. They are not available with a
 <a href="#guide-glmm">GLMM</a>.</p>`,
         citations: [
-          "Raudenbush, S. W. (1994). Random effects models. In H. Cooper & L. V. Hedges (Eds.), <em>The Handbook of Research Synthesis</em>. Russell Sage Foundation.",
+          "Raudenbush, S. W. (1994). Random effects models. In H. Cooper & L. V. Hedges (Eds.), <em>The handbook of research synthesis</em> (pp. 301–321). Russell Sage Foundation.",
           "Robinson, G. K. (1991). That BLUP is a good thing: The estimation of random effects. <em>Statistical Science, 6</em>(1), 15–32.",
         ],
       },
@@ -2997,117 +2931,105 @@ all BLUPs collapse to μ̂_FE, which is uninformative). They are not available w
       {
         id: "guide-qqplot",
         title: "Normal Q-Q plot of standardised residuals",
-        body: `<p>The normal quantile-quantile (Q-Q) plot assesses whether the internally
-standardised residuals from the random-effects model follow a standard normal
-distribution — the key distributional assumption of the RE model.</p>
+        body: `<p>The normal quantile-quantile (Q-Q) plot shows whether the
+standardised residuals of the random-effects model follow a standard normal
+distribution, as the model assumes.</p>
 
 <h4>Standardised residuals</h4>
 <p>For each study <em>i</em>:</p>
-<pre>  zᵢ = (yᵢ − μ̂_RE) / √((vᵢ + τ²)(1 − hᵢ))</pre>
-<p>where hᵢ is the study's share of the total weight; 1 − hᵢ allows for the study's own effect on μ̂. Under the RE model, these should be approximately i.i.d. N(0, 1) if the
-model is correctly specified. The same residuals are reported in the Influence
+<pre>  zᵢ = (yᵢ − μ̂) / √((vᵢ + τ²)(1 − hᵢ))</pre>
+<p>where hᵢ is the study's share of the total weight; 1 − hᵢ allows for the study's own effect on μ̂. Under the RE model, these are approximately standard normal if the
+model is right. The same residuals are reported in the Influence
 diagnostics table.</p>
 
 <h4>Constructing the plot</h4>
 <p>The residuals are sorted from smallest to largest. For the <em>i</em>-th
 sorted value (out of <em>k</em>), the corresponding theoretical normal quantile
-is computed using Blom's formula (the same formula used by R's
-<code>qqnorm()</code>):</p>
+is computed using Blom's formula (which R's <code>qqnorm()</code> also uses for up to 10 values):</p>
 <pre>  qᵢ = Φ⁻¹( (i − 0.375) / (k + 0.25) )</pre>
 <p>Each study appears as a point at (qᵢ, z₍ᵢ₎). Points are coloured
-orange when |z| > 2.</p>
+orange when |z| &gt; 2 (hollow in the B&amp;W style).</p>
 
 <h4>Reference line</h4>
 <p>The dashed reference line is fitted through the first and third quartile
 of both the theoretical and sample distributions — matching R's
-<code>qqline()</code> convention. Under perfect normality the line has slope 1
-and intercept 0; departure of the slope from 1 indicates scale misspecification,
-and a non-zero intercept indicates a location shift.</p>
+<code>qqline()</code> convention. Under perfect normality the line has a slope of about 1
+and an intercept of about 0. A steeper line means that the effects vary more than the model says, a flatter one that they
+vary less.</p>
 
 <h4>Interpretation</h4>
 <ul>
   <li><strong>Points near the line</strong> — normality assumption is
   plausible.</li>
-  <li><strong>S-shaped curve</strong> — lighter tails than normal (platykurtic);
-  common when studies are few or τ² is small.</li>
-  <li><strong>Inverted-S / heavy tails</strong> — heavier tails than normal
-  (leptokurtic); suggests outlying studies or model misspecification.</li>
+  <li><strong>S-shaped curve</strong> — fewer extreme values than in a normal
+  distribution.</li>
+  <li><strong>Inverted S</strong> (points below the line on the left and above it on the right) — more extreme values
+  than in a normal distribution; look for outlying studies.</li>
   <li><strong>Single extreme point</strong> — a single outlying study;
   inspect the Influence table and consider a sensitivity analysis.</li>
 </ul>
-<p>With small <em>k</em> (< 10) even random samples from a normal distribution
-can look non-linear; interpret with caution and focus on gross departures.</p>
+<p>With small <em>k</em> (&lt; 10) even samples from a normal distribution
+often do not lie on a line: look only at large deviations.</p>
 
-<h4>Verification</h4>
-<p>Equivalent to <code>qqnorm(rstandard(res))</code> in metafor, where
-<code>res = rma(yi, vi, method = "REML")</code>. The standardised residuals
-equal those of <code>rstandard()</code>.</p>`,
+<h4>In R</h4>
+<p>With <code>res &lt;- rma(yi, vi)</code> from metafor, <code>qqnorm(rstandard(res)$z)</code> gives the same plot. For more
+than 10 studies R places the points at slightly different quantiles.</p>`,
         citations: [
           "Viechtbauer, W., & Cheung, M. W.-L. (2010). Outlier and influence diagnostics for meta-analysis. <em>Research Synthesis Methods, 1</em>(2), 112–125.",
           "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1–48.",
-          "Blom, G. (1958). <em>Statistical Estimates and Transformed Beta-Variables</em>. Wiley.",
+          "Blom, G. (1958). <em>Statistical estimates and transformed beta-variables</em>. Wiley.",
         ],
       },
 
       {
         id: "guide-radial",
         title: "Radial (Galbraith) plot",
-        body: `<p>The radial plot (also called the Galbraith plot) is a scatter plot designed to
-display study-level precision and standardised effects simultaneously, making
-outliers and heterogeneity visually apparent.</p>
+        body: `<p>The radial plot, also called the Galbraith plot, shows the precision and the standardised effect
+of each study, so that outliers and heterogeneity are easy to see.</p>
 
 <h4>Axes</h4>
 <p>For each study <em>i</em> with effect estimate yᵢ and standard error seᵢ:</p>
 <pre>  x-axis:  xᵢ = 1/seᵢ   (precision)
-  y-axis:  yᵢ = yᵢ/seᵢ  (standardised effect, or z-score)</pre>
+  y-axis:  yᵢ/seᵢ        (standardised effect, or z-value)</pre>
 <p>Larger, more precise studies plot further to the right; all studies should
 cluster near a line through the origin if the fixed-effect model is appropriate.</p>
 
 <h4>Regression line and ±2 band</h4>
 <p>Under the fixed-effect model the expected standardised effect is:</p>
-<pre>  E[yᵢ/seᵢ] = θ_FE · (1/seᵢ)</pre>
+<pre>  E[yᵢ/seᵢ] = μ · (1/seᵢ)</pre>
 <p>so the <strong>solid regression line</strong> through the origin has slope equal
-to the fixed-effect pooled estimate θ_FE (= Σwᵢyᵢ / Σwᵢ with wᵢ = 1/seᵢ²).</p>
+to the fixed-effect estimate μ̂ (= Σwᵢyᵢ / Σwᵢ with wᵢ = 1/seᵢ²).</p>
 <p>The <strong>dashed ±2 lines</strong> are:</p>
-<pre>  y = θ_FE · x ± 2</pre>
-<p>A study outside this band has a standardised deviation from the FE line greater
-than 2, which is approximately a 95% reference interval under homogeneity.</p>
+<pre>  y = μ̂ · x ± 2</pre>
+<p>If all studies have the same true effect, about 95% of them lie within this band.</p>
 
 <h4>Right-axis effect-size scale</h4>
 <p>The secondary axis on the right converts y back to the original effect-size
-scale. At the right edge of the plot (x = x_max), any y value corresponds to an
-effect θ = y / x_max. The right axis tick labels therefore show the effect size
-that each horizontal position represents for the most precise study in the
-sample.</p>
+scale. At the right edge of the plot (x = x<sub>max</sub>) the value y belongs to the
+effect y / x<sub>max</sub>. Draw a line from the origin through a study to the right axis to read its effect.</p>
 
 <h4>Outlier highlighting</h4>
-<p>Studies with |yᵢ/seᵢ − θ_FE · xᵢ| > 2 are highlighted in orange. These
-studies deviate from the FE line by more than 2 standardised units and are
-candidates for sensitivity analysis. The count of outliers appears in the plot
-title.</p>
+<p>Studies outside the band are orange
+(hollow in the B&amp;W style): candidates for sensitivity analysis. The title of the plot gives their
+number.</p>
 
 <h4>Interpretation</h4>
 <ul>
   <li><strong>Points near the regression line</strong> — consistent with the
   fixed-effect model; little between-study heterogeneity.</li>
-  <li><strong>Wide vertical scatter</strong> — substantial heterogeneity; the
+  <li><strong>Many points outside the band</strong> — heterogeneity: a
   random-effects model is more appropriate.</li>
   <li><strong>Orange points (outliers)</strong> — studies whose effects are
   inconsistent with the overall FE estimate; investigate for methodological
   differences.</li>
-  <li><strong>Funnel shape</strong> — expected: small studies (left) scatter
-  more than large studies (right).</li>
 </ul>
-<p>The radial plot is most useful for identifying specific outlying studies and
-for visualising the relationship between precision and effect size. It
-complements the funnel plot but is less affected by asymmetry due to publication
-bias (because both axes depend on seᵢ in the same direction).</p>
+<p>Unlike in a funnel plot, the points should scatter equally around the line everywhere: small studies (left) no
+more than large ones (right), because each effect is divided by its own standard error.</p>
 
 <h4>Note on the regression line</h4>
-<p>The slope is the <em>fixed-effect</em> estimate regardless of which
-heterogeneity estimator is selected for the main analysis. This is intentional:
-the line serves as a reference for homogeneity, not as the primary pooled
-estimate.</p>`,
+<p>The slope is always the <em>fixed-effect</em> estimate, because the plot shows what to expect without
+heterogeneity. It is not the main result. The plot is not available with
+Mantel-Haenszel, Peto or a <a href="#guide-glmm">GLMM</a>.</p>`,
         citations: [
           "Galbraith, R. F. (1988). Graphical display of estimates having differing standard errors. <em>Technometrics, 30</em>(3), 271–281.",
           "Galbraith, R. F. (1994). Some applications of radial plots. <em>Journal of the American Statistical Association, 89</em>(428), 1232–1242.",
@@ -3122,7 +3044,7 @@ estimate.</p>`,
   <li><strong>x-axis</strong> — each study's contribution to Cochran's Q statistic
   (heterogeneity influence)</li>
   <li><strong>y-axis</strong> — each study's overall influence on the pooled estimate,
-  measured as the squared standardised change in the RE pooled estimate when that
+  measured as the squared standardised change in the fixed-effect estimate when that
   study is removed</li>
 </ul>
 <p>Dashed reference lines at the means of each axis divide the plot into four
@@ -3130,8 +3052,7 @@ quadrants. Studies in the upper-right quadrant simultaneously inflate heterogene
 and shift the pooled estimate — the most important candidates for sensitivity
 analysis.</p>
 <p>The plot is a quick visual screen before formal leave-one-out or Cook's-distance
-analysis. It does not replace quantitative influence diagnostics but is useful for
-communicating patterns to a broad audience.</p>`,
+analysis.</p>`,
         citations: [
           "Baujat, B., Mahé, C., Pignon, J.-P., & Hill, C. (2002). A graphical method for exploring heterogeneity in meta-analyses: Application to a meta-analysis of 65 trials. <em>Statistics in Medicine, 21</em>(18), 2641–2652.",
         ],
@@ -3145,23 +3066,22 @@ bubble with:</p>
 <ul>
   <li><strong>x-axis</strong> — control-group event rate: c / (c + d)</li>
   <li><strong>y-axis</strong> — treatment-group event rate: a / (a + b)</li>
-  <li><strong>bubble size</strong> — proportional to √N (total sample size)</li>
+  <li><strong>bubble size</strong> — the area is proportional to the total sample size N</li>
 </ul>
 <p>Two reference lines are drawn:</p>
 <ul>
   <li>The <strong>dashed diagonal</strong> y = x marks the line of no treatment effect
   (equal event rates in both groups).</li>
-  <li>The <strong>solid curve</strong> shows the pooled random-effects estimate:
-  for OR the isoOR curve y = (OR·x)/(1 − x + OR·x); for RR the line y = RR·x;
+  <li>The <strong>solid curve</strong> shows the pooled estimate:
+  for OR the curve y = (OR·x)/(1 − x + OR·x); for RR the line y = RR·x;
   for RD the shift y = x + RD.</li>
 </ul>
 <p>Interpreting the plot:</p>
 <ul>
   <li>Points above the diagonal indicate the treatment arm has a higher event rate
-  than control; points below indicate a protective effect.</li>
-  <li>If the cloud is curved rather than parallel to the pooled-estimate line,
-  a <em>treatment × baseline-risk interaction</em> may be present: the treatment
-  is more (or less) effective in higher-risk populations.</li>
+  than control, points below a lower one.</li>
+  <li>If the studies follow another pattern than the solid curve, the effect of the treatment may
+  depend on the risk in the control group.</li>
   <li>Colour indicates subgroup (when a group column is populated).</li>
 </ul>`,
         citations: [
@@ -3173,63 +3093,48 @@ bubble with:</p>
         id: "guide-gosh",
         title: "GOSH plot (Graphical Display of Study Heterogeneity)",
         body: `<p>For every non-empty subset of the k studies the GOSH plot computes the
-fixed-effects pooled estimate μ̂ and I². Plotting μ̂ against I² (or Q, or subset
-size n) for all subsets creates a fingerprint of how heterogeneity is structured
-across the evidence base.</p>
+fixed-effect pooled estimate μ̂ and I². Plotting μ̂ against I² (or Q, or subset
+size n) for all subsets shows how much the result depends on which studies are included.</p>
 <p><strong>What to look for:</strong></p>
 <ul>
-  <li><strong>Fan-shaped or bimodal clusters</strong> indicate one or more studies
-  whose inclusion or exclusion fundamentally changes the pooled estimate or
-  heterogeneity — strong candidates for sensitivity analysis.</li>
-  <li><strong>A single compact cloud</strong> suggests the evidence base is consistent
-  and no single study dominates.</li>
-  <li><strong>Outlier subsets</strong> at extreme μ̂ or I² values usually trace back
-  to a single influential study; colour-coding by subset size (n) helps identify
-  which study is responsible.</li>
+  <li><strong>Two or more separate clouds, or a fan shape,</strong> mean that one or a few studies change the pooled estimate or
+  the heterogeneity very much: candidates for sensitivity analysis.</li>
+  <li><strong>A single compact cloud</strong> suggests that no single study dominates.</li>
+  <li><strong>Outlier subsets</strong> at extreme μ̂ or I² values often contain
+  or lack the same influential study. The leave-one-out table can show which.</li>
 </ul>
-<p><strong>Enumeration vs. sampling:</strong> For k ≤ 15 all 2<sup>k</sup> − 1
-subsets are computed exactly (at most 32 767). For k ≤ 30 a random sample of
-subsets is drawn (default 50 000); the sampling seed is fixed for reproducibility.
-k &gt; 30 is not supported.</p>
-<p><strong>Coverage warning for large k:</strong> At the default 50 000 subsets,
-sampling coverage drops steeply with k — approximately 5% at k = 20 and under
-0.01% at k = 30. Influential-study patterns remain visible in a random sample,
-but the plot becomes a sparse point cloud rather than a complete fingerprint.
-If k ≥ 20, consider raising "Max subsets" to 200 000 or more to improve
-coverage; computation runs off the main thread so the UI stays responsive.</p>
-<p><strong>Note:</strong> The GOSH plot uses fixed-effects pooling within each
-subset regardless of the main analysis model, because the between-study variance
-cannot be estimated reliably from small subsets.</p>`,
+<p><strong>Enumeration vs. sampling:</strong> With 15 studies or fewer all 2<sup>k</sup> − 1
+subsets are used (at most 32 767). With 16 to 30 studies the app draws a random sample of
+subsets (default 50 000), the same one each time.
+More than 30 studies are not possible.</p>
+<p><strong>With many studies</strong> the sample is a small part of all subsets: 50 000 are about 5% of them with 20 studies
+and less than 0.01% with 30. The influence of a single study is still visible, but rare combinations can be missing.
+<em>Max subsets</em> can be raised to 100 000.</p>
+<p><strong>Note:</strong> The GOSH plot uses fixed-effect pooling within each
+subset, whatever model you select, and I² = (Q − df) / Q. It needs at least 2 studies.</p>`,
         citations: [
           "Olkin, I., Dahabreh, I. J., & Trikalinos, T. A. (2012). GOSH — a graphical display of study heterogeneity. <em>Research Synthesis Methods, 3</em>(3), 214–223.",
-          "Harbord, R. M., & Higgins, J. P. T. (2008). Meta-regression in Stata. <em>Stata Journal, 8</em>(4), 493–519.",
         ],
       },
 
       {
         id: "guide-profile-lik-tau2",
         title: "Profile likelihood for τ²",
-        body: `<p>The profile log-likelihood for τ² is obtained by substituting the
-closed-form RE mean μ̂(τ²) = Σwᵢyᵢ / Σwᵢ (where wᵢ = 1/(vᵢ + τ²)) at each
-value of τ², so the curve is computed in a single O(k) pass per grid point
-with no inner optimisation required.</p>
+        body: `<p>The plot shows how well each value of τ² fits the data: the log-likelihood, with the pooled mean that
+is best for that τ², μ̂(τ²) = Σwᵢyᵢ / Σwᵢ with wᵢ = 1/(vᵢ + τ²).</p>
 <p><strong>ML profile:</strong><br>
-<code>Lₚ(τ²) = −½ Σ[log(vᵢ+τ²) + wᵢ(yᵢ−μ̂)²]</code></p>
+<code>L<sub>ML</sub>(τ²) = −½ Σ[log(vᵢ+τ²) + wᵢ(yᵢ−μ̂)²]</code></p>
 <p><strong>REML profile</strong> adds one term to account for estimating μ:<br>
-<code>L_REML(τ²) = Lₚ(τ²) − ½ log(Σwᵢ)</code></p>
-<p>The curve is shifted so its peak is at 0; τ̂² appears as a vertical line at
-the maximum. The 95% confidence interval is the set of τ² values where the
-shifted curve exceeds −χ²(1, 0.95)/2 ≈ −1.921 (likelihood-ratio inversion).
-The lower CI bound is clipped to 0 when the profile at τ² = 0 lies above the
-threshold, which is common for datasets with low heterogeneity.</p>
+<code>L<sub>REML</sub>(τ²) = L<sub>ML</sub>(τ²) − ½ log(Σwᵢ)</code></p>
+<p>The curve is shifted so that its peak is at 0; τ̂² is a vertical line at
+the peak. The confidence interval holds all values of τ² for which the
+curve is above the threshold. For a 95% interval that is −3.84/2 = −1.92; for 90% and 99% it is −1.35 and −3.32.
+The lower limit is 0 if the curve is still above the threshold at τ² = 0.</p>
 <p><strong>Difference from the Q-profile CI:</strong> The τ² CI in the summary
-table uses the Q-profile method, which inverts a χ² pivot based on Cochran's Q —
-a moment-based approach. The profile likelihood CI is derived from the full
-likelihood function. The two methods agree for large k but can differ noticeably
-when k is small. Neither uniformly dominates; the profile likelihood CI is
-generally preferred when ML or REML is used.</p>
-<p>Only available when the τ² estimator is ML or REML. The section is hidden for
-moment estimators (DL, PM, HS, etc.) that have no associated likelihood.</p>`,
+table uses the Q-profile method, which is based on the Q statistic (Viechtbauer, 2007).
+With few studies the two can differ clearly. Neither is always better.</p>
+<p>Only available when the τ² estimator is ML or REML. The other estimators are not
+based on a likelihood.</p>`,
         citations: [
           "Hardy, R. J., & Thompson, S. G. (1996). A likelihood approach to meta-analysis with random effects. <em>Statistics in Medicine, 15</em>(6), 619–629.",
           "Viechtbauer, W. (2007). Confidence intervals for the amount of heterogeneity in meta-analysis. <em>Statistics in Medicine, 26</em>(1), 37–52.",
@@ -3238,27 +3143,29 @@ moment estimators (DL, PM, HS, etc.) that have no associated likelihood.</p>`,
 
       {
         id: "guide-funnel-plot",
-        title: "Funnel plot (publication-bias diagnostic)",
-        body: `<p>See the <strong>Publication Bias → Funnel plot</strong> section above for
-a full description. The funnel plot is the primary graphical tool for
-detecting small-study effects and publication bias. Toggle between standard and
-contour-enhanced modes; contour-enhanced shades regions by significance level
-(α = .10, .05, .01) to help distinguish bias from genuine heterogeneity.</p>`,
+        title: "Funnel plot: standard and contour-enhanced",
+        body: `<p><a href="#guide-funnel">Funnel plot</a> explains how to read the plot. This topic is about its two modes.</p>
+<ul>
+  <li><strong>Standard:</strong> a funnel around the pooled estimate, in which about 95% of the studies should lie without
+  bias and heterogeneity.</li>
+  <li><strong>Contour-enhanced:</strong> shaded regions around no effect, for p-values above .10, .05 to .10,
+  .01 to .05 and below .01. If studies seem to be missing where results are not significant, publication bias is a likely reason.
+  If they are missing where results are significant, another reason is more likely.</li>
+</ul>`,
         citations: [
           "Sterne, J. A. C., & Egger, M. (2001). Funnel plots for detecting bias in meta-analysis: Guidelines on choice of axis. <em>Journal of Clinical Epidemiology, 54</em>(10), 1046–1055.",
+          "Peters, J. L., Sutton, A. J., Jones, D. R., Abrams, K. R., & Rushton, L. (2008). Contour-enhanced meta-analysis funnel plots help distinguish publication bias from other causes of asymmetry. <em>Journal of Clinical Epidemiology, 61</em>(10), 991–996.",
         ],
       },
 
       {
         id: "guide-orchard",
         title: "Orchard plot",
-        body: `<p>An enhanced forest plot that overlays the raw study estimates on a
-beeswarm distribution, scaled by precision. Provides a richer visual sense
-of the distribution of effect sizes than the standard forest plot,
-especially for large k.</p>
+        body: `<p>Shows all study estimates as points in one row, together with the pooled result. With many studies it
+takes less space than a forest plot and shows the spread of the effects better.</p>
 <p>The diamond and the dark band show the pooled estimate and its confidence
-interval, the pale band the prediction interval. Study points are spread
-vertically to avoid overlap, and are larger for a smaller SE.</p>
+interval, the pale band the prediction interval. Points are larger for a smaller SE. Their height within
+the row has no meaning: it only keeps them apart.</p>
 <p>With groups, each group has its own row, with its own estimate and
 confidence interval from the subgroup analysis, and there is no prediction
 interval. A group of one study has no estimate. Studies without a group and
@@ -3272,12 +3179,13 @@ the estimate of any group.</p>`,
       {
         id: "guide-caterpillar",
         title: "Caterpillar plot (ranked CI)",
-        body: `<p>Studies sorted by effect size with their confidence intervals displayed
-as horizontal lines. The ordering makes it easy to identify extreme studies
-and to see whether the distribution of effects is approximately normal —
-a key assumption of the random-effects model.</p>
-<p>Studies are colour-coded by whether their CI excludes the null value.
-Wide intervals relative to adjacent studies indicate low-precision studies.</p>`,
+        body: `<p>Studies sorted by effect size, with their confidence intervals
+as horizontal lines. The order makes it easy to find extreme studies
+and to see how much the effects differ. To check whether they are normally distributed, use the
+<a href="#guide-qqplot">Q-Q plot</a>.</p>
+<p>The solid vertical line is the pooled estimate; a dashed line marks no effect, if there is
+such a value and it is near the studies. Colours show the groups, if there are any (line styles
+and markers in the B&amp;W style).</p>`,
         citations: [
           "Anzures-Cabrera, J., & Higgins, J. P. T. (2010). Graphical displays for meta-analysis: An overview with suggestions for practice. <em>Research Synthesis Methods, 1</em>(1), 66–80.",
         ],
@@ -3288,17 +3196,15 @@ Wide intervals relative to adjacent studies indicate low-precision studies.</p>`
         title: "Cumulative meta-analysis",
         body: `<p>Re-runs the meta-analysis after each successive study is added (in a
 specified order). Useful for seeing how the pooled estimate and its
-precision evolved over time, and for detecting whether the evidence base
-had already converged before the most recent studies were conducted.</p>
-<p>Available ordering options: input order, most/least precise first,
-effect ascending/descending.</p>
+precision developed, and whether the last studies still changed the result. For
+development over time, put the studies in the table in order of their date.</p>
+<p><em>Sort by</em> has five orders: input order (as in the table), most or least precise first,
+and effect ascending or descending.</p>
 <p>For ratios (OR, RR, HR) the forest plot has a log axis, as the other plots.</p>
 <p>With a <a href="#guide-glmm">GLMM</a>, each step is a GLMM of its own. The first step is that study's
 own estimate, or empty if the study says nothing about the effect.</p>
-<p>A <strong>cumulative funnel plot</strong> is also generated, showing the
-funnel at each cumulative step. A slider controls which step is displayed,
-making it possible to observe how the funnel shape and any apparent asymmetry
-evolve as studies are added.</p>`,
+<p>A <strong>cumulative funnel plot</strong> is also generated, with a
+slider to choose the step.</p>`,
         citations: [
           "Lau, J., Schmid, C. H., & Chalmers, T. C. (1995). Cumulative meta-analysis of clinical trials builds evidence for exemplary medical care. <em>Journal of Clinical Epidemiology, 48</em>(1), 45–57.",
         ],
@@ -3307,19 +3213,19 @@ evolve as studies are added.</p>`,
       {
         id: "guide-rob",
         title: "Risk-of-bias plots",
-        body: `<p>Two complementary visualisations of risk-of-bias assessments entered in
-the RoB panel:</p>
+        body: `<p>Two plots of the risk-of-bias ratings that you enter in
+the grid that the <em>RoB</em> button opens. The button appears once there is a domain; add domains under
+<em>Variables</em>.</p>
 <ul>
   <li><strong>Traffic light plot:</strong> A study × domain grid showing each
-  study's rating (Low / Some concerns / High / Not-informed) for each domain
-  as a coloured symbol. Useful for identifying patterns: e.g. all studies
+  study's rating for each domain as a coloured symbol with a sign:
+  + Low, − Some concerns, × High, ? No information; a dash where nothing was entered. Useful for identifying patterns: e.g. all studies
   have high RoB for a specific domain.</li>
   <li><strong>Summary bar chart:</strong> Stacked horizontal bars per domain
-  showing the percentage of studies at each rating level. Provides a quick
-  overall picture of where the evidence base is weakest.</li>
+  showing the percentage of studies at each rating level. It shows
+  where the evidence is weakest.</li>
 </ul>
-<p>These plots follow the Cochrane RoB 2 visual conventions. The domains and
-rating categories are user-defined.</p>`,
+<p>The ratings and colours are those of Cochrane's RoB 2 tool. You choose the domains yourself.</p>`,
         citations: [
           "Sterne, J. A. C., Savović, J., Page, M. J., Elbers, R. G., Blencowe, N. S., Boutron, I., Cates, C. J., Cheng, H.-Y., Corbett, M. S., Eldridge, S. M., Emberson, J. R., Hernán, M. A., Hopewell, S., Hróbjartsson, A., Junqueira, D. R., Jüni, P., Kirkham, J. J., Lasserson, T., Li, T., McAleenan, A., … Higgins, J. P. T. (2019). RoB 2: A revised tool for assessing risk of bias in randomised trials. <em>BMJ, 366</em>, l4898.",
         ],
@@ -3335,41 +3241,39 @@ rating categories are user-defined.</p>`,
       {
         id: "guide-bayes-meta",
         title: "Bayesian normal-normal model",
-        body: `<p>The Bayesian meta-analysis fits a <strong>conjugate
-normal-normal random-effects model</strong>:</p>
+        body: `<p>The Bayesian meta-analysis uses the same <strong>random-effects
+model</strong>, with a prior distribution for the two unknown values:</p>
 <ul>
   <li>Within-study: y<sub>i</sub> | θ<sub>i</sub> ~ N(θ<sub>i</sub>, v<sub>i</sub>)</li>
   <li>Between-study: θ<sub>i</sub> | μ, τ ~ N(μ, τ²)</li>
-  <li>Prior on μ: N(μ₀, σ<sub>μ</sub>²) — conjugate, centred on <em>μ₀</em></li>
-  <li>Prior on τ: HalfNormal(σ<sub>τ</sub>) — weakly informative, keeps τ ≥ 0</li>
+  <li>Prior on μ: a normal distribution, N(μ₀, σ<sub>μ</sub>²)</li>
+  <li>Prior on τ: HalfNormal(σ<sub>τ</sub>), a normal distribution cut off at 0, as τ cannot be negative</li>
 </ul>
-<p><strong>Computation:</strong> Because the prior on μ is conjugate
-given τ, the posterior of μ|τ is analytic — a normal distribution with
-mean m(τ) and variance V(τ) obtainable in closed form. Only τ has to be integrated
-numerically. Each value of τ has a weight proportional to the marginal
-likelihood p(y|τ) multiplied by the half-normal prior on τ. The app first finds the range of τ that
+<p><strong>Computation:</strong> For a given τ, the posterior of μ is a normal distribution with
+a known mean and variance. Only τ needs numerical integration: each value of τ gets a weight proportional to its likelihood
+times its prior. The app first finds the range of τ that
 matters for these data, however small or large, and then uses Simpson's rule on 401 points in it.
 Results agree with the R package <code>bayesmeta</code>.</p>
-<p>The marginal posterior of μ is then a mixture of normals,
-Σ<sub>g</sub> w<sub>g</sub> N(μ; m<sub>g</sub>, V<sub>g</sub>), giving
-smooth posterior summaries without MCMC.</p>
-<p><strong>Prior inputs:</strong></p>
+<p>There is no simulation (MCMC), so the results are the same every time.</p>
+<p><strong>Priors</strong>, under <em>Bayesian priors</em> in the settings. Choose a preset or your own values:</p>
 <ul>
   <li><em>μ₀</em> — prior mean for the overall effect (default 0)</li>
   <li><em>σ<sub>μ</sub></em> — prior SD for the overall effect (default 1).
-    Smaller values regularise more strongly toward μ₀.</li>
-  <li><em>σ<sub>τ</sub></em> — scale of the HalfNormal prior on τ (default 0.5).
-    Values around 0.3–1 are conventional for log-ratio scales;
-    use a larger value for raw-mean-difference scales.</li>
+    With smaller values the result is pulled more toward μ₀.</li>
+  <li><em>σ<sub>τ</sub></em> — scale of the HalfNormal prior on τ (default 0.5). For log odds ratios
+    with few studies, 0.5 or 1 is recommended (Friede et al., 2017). Röver et al. (2021) explain how to choose it for other effects.</li>
 </ul>
+<p>The presets are Default (0, 1, 0.5), Weakly informative (0, 2, 1) and Sceptical (0, 0.5, 0.25), for μ₀, σ<sub>μ</sub> and
+σ<sub>τ</sub>. They suit log ratios and standardised mean differences. For effects in larger units, such as a mean difference in
+mm Hg, choose larger values. Both SDs must be 0.01 or more.</p>
 <p><strong>Bayes Factor BF<sub>10</sub>:</strong> The Bayes Factor quantifies
-evidence for H<sub>1</sub> (μ ≠ 0) relative to H<sub>0</sub> (μ = 0)
-without requiring a significance threshold. It is the ratio of the
-marginal likelihoods, the probability of the data averaged over each model's prior:</p>
+evidence for H<sub>1</sub> (μ ≠ 0) relative to H<sub>0</sub> (μ = 0). It is the ratio of the
+marginal likelihoods: the probability of the data averaged over each model's prior:</p>
 <p style="text-align:center">BF<sub>10</sub> = p(y | H<sub>1</sub>) / p(y | H<sub>0</sub>)</p>
 <p>The prior on τ is the same in both models. This equals the Savage-Dickey density ratio, the prior
 density of μ at 0 divided by its posterior density at 0, but stays accurate for very strong evidence.</p>
-<p>Jeffreys (1961) interpretation scale:</p>
+<p>The labels are based on the scale of Jeffreys (1961). “Anecdotal” and “moderate” are newer names for his
+“not worth more than a bare mention” and “substantial” (Lee &amp; Wagenmakers, 2013):</p>
 <table border="1" style="border-collapse:collapse;font-size:0.9em;margin:4px 0">
   <tr><th style="padding:2px 6px">BF<sub>10</sub></th><th style="padding:2px 6px">Evidence for H<sub>1</sub></th></tr>
   <tr><td>&gt; 100</td><td>Decisive</td></tr>
@@ -3380,25 +3284,21 @@ density of μ at 0 divided by its posterior density at 0, but stays accurate for
   <tr><td>&lt; 1</td><td>Supports H<sub>0</sub></td></tr>
 </table>
 <p>BF<sub>01</sub> = 1 / BF<sub>10</sub> measures support for H<sub>0</sub>.
-The log(BF<sub>10</sub>) is also reported on a natural-log scale.</p>
+The natural logarithm of BF<sub>10</sub> is also reported.</p>
 <p>Note: BF<sub>10</sub> depends on the prior. A wider prior on μ
-(larger σ<sub>μ</sub>) penalises H<sub>1</sub> more heavily because
-the prior spreads probability mass away from the data, reducing
-BF<sub>10</sub>. Reporting σ<sub>μ</sub> alongside BF<sub>10</sub>
-ensures reproducibility.</p>
+(larger σ<sub>μ</sub>) mostly lowers it, because H<sub>1</sub> then also predicts large effects that
+did not occur. Always report the priors together with BF<sub>10</sub>.</p>
 <p><strong>Outputs:</strong></p>
 <ul>
-  <li>Posterior mean, posterior SD, and 95 % credible interval for μ (overall effect)</li>
-  <li>Posterior mean, posterior SD, and 95 % credible interval for τ (heterogeneity SD)</li>
-  <li>BF<sub>10</sub>, log(BF<sub>10</sub>), and Jeffreys-scale interpretation; BF<sub>01</sub> = 1/BF<sub>10</sub> is additionally shown when BF<sub>10</sub> &lt; 1 (evidence favouring the null)</li>
+  <li>Posterior mean, posterior SD, and credible interval for μ (overall effect), at the level set under CI width</li>
+  <li>Posterior mean, posterior SD, and credible interval for τ (heterogeneity SD)</li>
+  <li>BF<sub>10</sub>, log(BF<sub>10</sub>), and its label; also BF<sub>01</sub> when BF<sub>10</sub> &lt; 1 (evidence for H<sub>0</sub>)</li>
   <li>Plots of the marginal posterior densities for μ and τ</li>
 </ul>
-<p><strong>Prior inputs</strong> are accessible in the
-<em>Bayesian Meta-Analysis</em> section of the Results tab.</p>
-<p><strong>Diffuse priors:</strong> Setting σ<sub>μ</sub> and σ<sub>τ</sub>
-to large values (e.g., 100) yields results close to the frequentist
-random-effects estimate. The posterior mean of μ will approach the REML
-pooled estimate when the prior is uninformative.</p>
+<p><strong>Very wide priors</strong> (for example 100 for both SDs) give a posterior mean of μ close to the
+ordinary random-effects estimate, if there are more than a few studies. The Bayes factor then has no useful meaning: it
+depends on the prior and favours H<sub>0</sub> more and more.</p>
+<p>The analysis needs at least 2 studies and is not available with Mantel-Haenszel, Peto or a <a href="#guide-glmm">GLMM</a>.</p>
 <p><strong>Prior sensitivity:</strong> Bayesian conclusions can depend on prior
 choices, especially with few studies or high heterogeneity. Recommended
 practice is to re-run the analysis with at least two prior specifications
@@ -3408,14 +3308,17 @@ results are robust across plausible priors, conclusions are more credible.
 Turner et al. (2012) provide empirically derived prior distributions for τ
 in medical research settings that can inform σ<sub>τ</sub> choice.</p>
 <p><strong>Interpretation:</strong> Credible intervals (CrI) have a direct
-probability interpretation — there is a 95 % posterior probability that μ
-lies within the reported interval, given the data and prior. This differs from
+probability interpretation — given the data and the prior, μ lies in a 95% interval with
+a probability of 95%. This differs from
 the frequentist confidence interval, which is a statement about the procedure
-rather than the specific interval.</p>`,
+rather than about this interval.</p>`,
         citations: [
-          "Gelman, A., Carlin, J. B., Stern, H. S., Dunson, D. B., Vehtari, A., & Rubin, D. B. (2013). <em>Bayesian Data Analysis</em> (3rd ed.). CRC Press.",
+          "Friede, T., Röver, C., Wandel, S., & Neuenschwander, B. (2017). Meta-analysis of few small studies in orphan diseases. <em>Research Synthesis Methods, 8</em>(1), 79–91.",
+          "Gelman, A., Carlin, J. B., Stern, H. S., Dunson, D. B., Vehtari, A., & Rubin, D. B. (2013). <em>Bayesian data analysis</em> (3rd ed.). CRC Press.",
           "Higgins, J. P. T., & Whitehead, A. (1996). Borrowing strength from external trials in a meta-analysis. <em>Statistics in Medicine, 15</em>(24), 2733–2749.",
-          "Jeffreys, H. (1961). <em>Theory of Probability</em> (3rd ed.). Oxford University Press.",
+          "Jeffreys, H. (1961). <em>Theory of probability</em> (3rd ed.). Oxford University Press.",
+          "Lee, M. D., & Wagenmakers, E.-J. (2013). <em>Bayesian cognitive modeling: A practical course</em>. Cambridge University Press.",
+          "Röver, C., Bender, R., Dias, S., Schmid, C. H., Schmidli, H., Sturtz, S., Weber, S., & Friede, T. (2021). On weakly informative prior distributions for the heterogeneity parameter in Bayesian random-effects meta-analysis. <em>Research Synthesis Methods, 12</em>(4), 448–474.",
           "Turner, R. M., Davey, J., Clarke, M. J., Thompson, S. G., & Higgins, J. P. T. (2012). Predicting the extent of heterogeneity in meta-analysis, using empirical data from the Cochrane Database of Systematic Reviews. <em>International Journal of Epidemiology, 41</em>(3), 818–827.",
           "Wagenmakers, E.-J., Lodewyckx, T., Kuriyal, H., & Grasman, R. (2010). Bayesian hypothesis testing for psychologists: A tutorial on the Savage-Dickey method. <em>Cognitive Psychology, 60</em>(3), 158–189.",
         ],
@@ -3424,13 +3327,9 @@ rather than the specific interval.</p>`,
       {
         id: "guide-prior-sensitivity",
         title: "Prior Sensitivity Analysis",
-        body: `<p>Prior sensitivity analysis systematically checks how Bayesian
-conclusions change across a range of prior specifications. Because a
-single prior choice may not be universally defensible, running the same
-model under multiple plausible priors reveals whether the posterior is
-robust or prior-driven.</p>
-<p><strong>Grid:</strong> The analysis loops <code>bayesMeta()</code>
-over a 3 × 3 grid of prior pairs:</p>
+        body: `<p>Others may choose another prior than you. This analysis repeats the model with several priors, and so shows whether the
+conclusion depends on the choice.</p>
+<p><strong>Grid:</strong> 3 × 3 combinations of the two prior SDs:</p>
 <ul>
   <li>σ<sub>μ</sub> ∈ {0.5, 1, 2} — tight to diffuse prior on the
       pooled effect</li>
@@ -3444,21 +3343,15 @@ and Bayes Factor BF<sub>10</sub>.</p>
 <ul>
   <li><strong>Robust</strong> — the posterior mean and CrI are stable
       across the grid; conclusions do not depend on the prior choice.</li>
-  <li><strong>Prior-sensitive</strong> — the posterior mean shifts
-      substantially as the prior narrows; the data are insufficient to
-      overwhelm the prior. Interpret with caution and report the
-      sensitivity table alongside the primary Bayesian result.</li>
+  <li><strong>Prior-sensitive</strong> — the results change clearly with the prior: there are too few data to
+      outweigh it. Report the
+      sensitivity table together with the main Bayesian result.</li>
 </ul>
-<p><strong>Diffuse-prior check:</strong> With σ<sub>μ</sub> = 2 and
-σ<sub>τ</sub> = 1, the posterior mean should approach the frequentist
-REML estimate (shown in the main Bayesian table as a comparison row).
-Large disagreement may indicate prior-data conflict or a very small k.</p>
-<p><strong>How to run:</strong> The sensitivity table runs automatically
-alongside the main Bayesian analysis and appears immediately below the
-primary Bayesian results. It is also included in HTML and DOCX reports
-when exported.</p>`,
+<p>BF<sub>10</sub> always depends more on the prior than the posterior mean does.</p>
+<p>The table is made automatically with the main Bayesian analysis, below its results, and is also
+in the reports.</p>`,
         citations: [
-          "Gelman, A., Carlin, J. B., Stern, H. S., Dunson, D. B., Vehtari, A., & Rubin, D. B. (2013). <em>Bayesian Data Analysis</em> (3rd ed.). CRC Press.",
+          "Gelman, A., Carlin, J. B., Stern, H. S., Dunson, D. B., Vehtari, A., & Rubin, D. B. (2013). <em>Bayesian data analysis</em> (3rd ed.). CRC Press.",
           "Turner, R. M., Davey, J., Clarke, M. J., Thompson, S. G., & Higgins, J. P. T. (2012). Predicting the extent of heterogeneity in meta-analysis, using empirical data from the Cochrane Database of Systematic Reviews. <em>International Journal of Epidemiology, 41</em>(3), 818–827.",
         ],
       },
@@ -3475,17 +3368,38 @@ when exported.</p>`,
     topics: [
 
       {
+        id: "guide-files",
+        title: "CSV files, sessions and saved work",
+        body: `<p>There are two kinds of file:</p>
+<ul>
+  <li><strong>CSV</strong> — only the data in the table, to exchange with a spreadsheet or another program.</li>
+  <li><strong>Session</strong> (JSON) — everything: data, settings, moderators and risk-of-bias ratings, in both
+  modes. Load it to go on where you stopped, or to give an analysis to someone else.</li>
+</ul>
+<p><strong>Import CSV:</strong> the first row must hold the column names. The app chooses the effect type that
+fits these names (e.g. m1, sd1, n1, m2, sd2, n2 for MD). Columns named Study, Group and Cluster
+are recognised, and every other column with a name becomes a moderator. Before anything changes, a preview shows how the columns were
+matched. There you can choose another effect type.</p>
+<p>Importing a file or loading a session replaces the data and removes the old results. It can be undone. Click
+<em>Run</em> afterwards.</p>
+<p><strong>Saved work:</strong> the app also keeps your work in this browser and restores it when you open the page again. If
+you clear the data of the browser it is gone, so save a session of work that matters. Nothing is sent to a
+server.</p>`,
+        citations: [],
+      },
+
+      {
         id: "guide-keyboard-shortcuts",
         title: "Keyboard shortcuts",
-        body: `<p>All shortcuts work while the Input tab is active.</p>
+        body: `<p>On a Mac, use Cmd instead of Ctrl.</p>
 <table border="1" style="border-collapse:collapse">
   <thead><tr><th style="padding:4px 10px">Shortcut</th><th style="padding:4px 10px">Action</th></tr></thead>
   <tbody>
     <tr><td style="padding:3px 8px"><kbd>Ctrl+Enter</kbd> / <kbd>Cmd+Enter</kbd></td><td style="padding:3px 8px">Run analysis and switch to Results tab</td></tr>
-    <tr><td style="padding:3px 8px"><kbd>Ctrl+Shift+C</kbd> / <kbd>Cmd+Shift+C</kbd></td><td style="padding:3px 8px">Clear all study rows</td></tr>
+    <tr><td style="padding:3px 8px"><kbd>Ctrl+Shift+C</kbd> / <kbd>Cmd+Shift+C</kbd></td><td style="padding:3px 8px">Clear the table that is shown (can be undone)</td></tr>
     <tr><td style="padding:3px 8px"><kbd>Alt+↑</kbd> / <kbd>Alt+↓</kbd></td><td style="padding:3px 8px">Move the focused row up or down (keyboard alternative to drag-reorder)</td></tr>
-    <tr><td style="padding:3px 8px"><kbd>←</kbd> / <kbd>→</kbd></td><td style="padding:3px 8px">Navigate forest plot pages (when Results tab is active and focus is not in a text field)</td></tr>
-    <tr><td style="padding:3px 8px"><kbd>Escape</kbd></td><td style="padding:3px 8px">Close the help popover</td></tr>
+    <tr><td style="padding:3px 8px"><kbd>←</kbd> / <kbd>→</kbd></td><td style="padding:3px 8px">Navigate forest plot pages (when the Results tab is active and the focus is not in a field)</td></tr>
+    <tr><td style="padding:3px 8px"><kbd>Escape</kbd></td><td style="padding:3px 8px">Close what is on top: the help, a settings panel or the import preview</td></tr>
   </tbody>
 </table>`,
         citations: [],
@@ -3502,7 +3416,7 @@ when exported.</p>`,
       {
         id: "guide-cronbach-alpha",
         title: "Cronbach's α — ARAW, ABT, AHW",
-        body: `<p>Three variance-stabilising transformations for meta-analysing Cronbach's α (internal-consistency reliability). All require three inputs per study: <strong>α</strong> (observed reliability), <strong>k</strong> (number of scale items), and <strong>n</strong> (sample size).</p>
+        body: `<p>Three ways to pool Cronbach's α (internal-consistency reliability): as it is, or after one of two transformations that make its variance less dependent on α. All require three inputs per study: <strong>α</strong> (observed reliability), <strong>k</strong> (number of scale items), and <strong>n</strong> (sample size).</p>
 
 <table border="1" style="border-collapse:collapse;margin:0.5em 0">
   <thead><tr>
@@ -3535,16 +3449,19 @@ when exported.</p>`,
 
 <p><strong>Choosing a transformation:</strong></p>
 <ul>
-  <li><strong>ARAW</strong> — simplest; works well for moderate α (0.6–0.9) and large n. Variance stabilisation is incomplete near 0 or 1.</li>
-  <li><strong>ABT</strong> — Bonett's (2002) log transform gives better variance stabilisation across a wide range of α values and is generally preferred over ARAW. The pooled estimate is back-transformed to the α scale for display.</li>
+  <li><strong>ARAW</strong> — simplest. The variance depends strongly on α itself, so studies with a high α get too much weight, above all with small n.</li>
+  <li><strong>ABT</strong> — Bonett's (2002) log transform. Its variance does not depend on α, which is why it is generally preferred over ARAW. The pooled estimate is back-transformed to the α scale for display.</li>
   <li><strong>AHW</strong> — Hakstian &amp; Whalen's (1976) cube-root transform. Similar properties to ABT. The pooled estimate is back-transformed to the α scale for display.</li>
 </ul>
+<p>With ABT and AHW, a confidence limit that comes out below α = 0 is shown as 0, and with AHW one above 1 as 1, as in metafor
+(<code>transf.iabt</code>, <code>transf.iahw</code>). For α = 0.05 with 3 items and 12 people, ABT gives 0.050 [0.000, 0.675]. ARAW has no
+transformation, so its limits are shown as they are.</p>
 
-<p>All three implementations match metafor's <code>escalc(measure="ARAW"/"ABT"/"AHW")</code> formulas.</p>`,
+<p>All three are the same as in metafor's <code>escalc()</code>.</p>`,
         citations: [
-          "Feldt, L. S. (1965). The approximate sampling distribution of Kuder-Richardson reliability coefficient twenty. <em>Psychometrika</em>, 30(3), 357–370.",
-          "Bonett, D. G. (2002). Sample size requirements for testing and estimating coefficient alpha. <em>Journal of Educational and Behavioral Statistics</em>, 27(4), 335–340.",
-          "Hakstian, A. R., &amp; Whalen, T. E. (1976). A k-sample significance test for independent alpha coefficients. <em>Psychometrika</em>, 41(2), 219–231.",
+          "Feldt, L. S. (1965). The approximate sampling distribution of Kuder-Richardson reliability coefficient twenty. <em>Psychometrika, 30</em>(3), 357–370.",
+          "Bonett, D. G. (2002). Sample size requirements for testing and estimating coefficient alpha. <em>Journal of Educational and Behavioral Statistics, 27</em>(4), 335–340.",
+          "Hakstian, A. R., & Whalen, T. E. (1976). A k-sample significance test for independent alpha coefficients. <em>Psychometrika, 41</em>(2), 219–231.",
         ],
       },
     ],
@@ -3563,19 +3480,19 @@ when exported.</p>`,
         title: "Multivariate Meta-Analysis (known within-study covariance)",
         body: `<p>Multivariate meta-analysis models multiple correlated outcomes from the same
 set of studies jointly, explicitly accounting for their within-study and between-study
-covariance. Treating correlated outcomes as independent (three-level or RVE) ignores
-the sign and magnitude of those correlations; the multivariate model estimates them
-from the data and produces correctly calibrated standard errors.</p>
+covariance. The covariance between studies is estimated from the data. The correlation within studies is not: you
+set it, as ρ.</p>
 
-<p><strong>Input layout:</strong> Switch to <em>Multivariate</em> mode using the tabs at the
-top-left of the input panel. The settings strip then shows:</p>
+<p><strong>Input layout:</strong> Switch to <em>Multivariate</em> mode with the buttons
+<em>Standard</em> and <em>Multivariate</em> at the top of the input panel. The settings are then:</p>
 <ul>
   <li><strong>Ψ</strong> — between-study covariance structure (CS / Diag / UN)</li>
   <li><strong>τ²</strong> — estimation method (REML / ML)</li>
+  <li><strong>CI</strong> — Normal (z) or t-distribution</li>
   <li><strong>Variables ▾</strong> — add moderator columns to the data table</li>
-  <li><strong>Settings ▾</strong> — slope specification, assumed within-study ρ, and CI width</li>
+  <li><strong>Settings ▾</strong> — slopes, within-study ρ, and CI width (shared with Standard mode)</li>
 </ul>
-<p>CI width is shared with Standard mode; changing it in either mode updates both.</p>
+<p>At least 2 outcomes and 3 studies are needed.</p>
 
 <p><strong>When to use:</strong> A study contributes two or more outcome types
 (e.g. pain and function, anxiety and depression, two laboratory endpoints) and the
@@ -3587,11 +3504,11 @@ data or assumed from the literature.</p>
 <pre>  Ω = V + Z Ψ Zʹ</pre>
 <p>where <strong>V</strong> is a known block-diagonal sampling covariance matrix (one
 block per study), <strong>Z</strong> is the study indicator matrix, and <strong>Ψ</strong> is
-the unknown P×P between-study covariance matrix estimated from the data.</p>
+the unknown P×P between-study covariance matrix, which is estimated from the data.</p>
 
-<p><strong>Estimation:</strong> REML (default) or ML via BFGS optimizer. REML is preferred
-because it accounts for uncertainty in the fixed effects when estimating Ψ; ML is
-required when comparing models with different fixed-effect structures (e.g. via LRT).</p>
+<p><strong>Estimation:</strong> REML (default) or ML. REML is preferred
+because it allows for the uncertainty in the pooled effects when estimating Ψ; ML is
+needed to compare models with different moderators.</p>
 
 <p><strong>Ψ structures:</strong></p>
 <ul>
@@ -3599,32 +3516,30 @@ required when comparing models with different fixed-effect structures (e.g. via 
     a common variance τ² and a common between-study correlation ρ. Two parameters. ρ is at least
     −1/(P − 1), because Ψ is not a covariance matrix below that; metafor allows lower values, so results
     can differ when the estimate is at this limit. The
-    most parsimonious and numerically stable choice; recommended when the number of studies
-    is small relative to the number of outcomes.</li>
+    simplest structure that allows for correlation, and the best choice with few studies.</li>
   <li><strong>Diagonal (Diag):</strong> Ψ = diag(τ²₁, …, τ²ₚ). Separate variances per
-    outcome but zero between-study correlation. P parameters. Useful when outcomes are
-    conceptually independent at the between-study level.</li>
-  <li><strong>Unstructured (UN):</strong> Ψ = LLʹ (Cholesky parameterisation, P(P+1)/2
-    parameters). Each variance and covariance is estimated freely. Most flexible but
-    requires many studies to estimate reliably; can produce near-singular Ψ with sparse data.</li>
+    outcome but zero between-study correlation. P parameters. For outcomes whose
+    true effects are not related.</li>
+  <li><strong>Unstructured (UN):</strong> a variance for each outcome and a correlation for each pair, P(P+1)/2
+    parameters. The most flexible structure, but it needs many studies. With few, a correlation is often estimated as
+    −1 or +1.</li>
 </ul>
 
-<p><strong>Within-study covariance (vcalc):</strong> When raw individual-level data are
-unavailable, the within-study covariance between outcomes j and k in study i is
-estimated as</p>
-<pre>  V_jk = ρ · √(v_j · v_k)</pre>
-<p>where ρ is an assumed within-study correlation (typically obtained from the
-literature or a sensitivity range) and v_j, v_k are the sampling variances. This is
-the constant-ρ approximation implemented by metafor's <code>vcalc()</code> function
-(Viechtbauer, 2010).</p>
+<p><strong>Within-study covariance:</strong> The covariance of the sampling errors of outcomes j and k in a study is
+calculated as</p>
+<pre>  V<sub>jk</sub> = ρ · √(v<sub>j</sub> · v<sub>k</sub>)</pre>
+<p>where v<sub>j</sub> and v<sub>k</sub> are the sampling variances and ρ is the within-study correlation that you set, the same for all
+studies and pairs of outcomes (default 0.5). Take it from the
+literature if you can, and try other values. This is the same as metafor's <code>vcalc()</code> with one
+<code>rho</code>.</p>
 
 <p><strong>Fixed effects (β):</strong> The pooled effect for each outcome is estimated by
 generalised least squares: β̂ = (XʹΩ⁻¹X)⁻¹ XʹΩ⁻¹y, with standard errors from the
 diagonal of (XʹΩ⁻¹X)⁻¹.</p>
 
-<p><strong>Meta-regression:</strong> Continuous moderators may be added with either
+<p><strong>Meta-regression:</strong> Numeric moderators can be added with either
 common slopes (one β per moderator, shared across all outcomes) or separate slopes
-(one β per moderator per outcome). In rma.mv() terms, common slopes correspond to
+(one β per moderator per outcome). In <code>rma.mv()</code> of metafor, common slopes correspond to
 <code>mods = ~ outcome + x - 1</code> and separate slopes to
 <code>mods = ~ outcome + outcome:x - 1</code>.</p>
 
@@ -3633,8 +3548,12 @@ common slopes (one β per moderator, shared across all outcomes) or separate slo
   <li><strong>Q<sub>E</sub></strong> — residual Cochran Q, evaluated at Ψ = 0 (V-only).
     Tests whether the observed spread of effects exceeds sampling error after accounting
     for fixed effects. df = n − q (n = observations, q = fixed-effect parameters).</li>
-  <li><strong>I²</strong> — per-outcome I²: τ²_j / (τ²_j + median v_ij), generalising
-    Higgins' I² to the multivariate setting (Cheung, 2014).</li>
+  <li><strong>I²</strong> — for each outcome j: τ²<sub>j</sub> / (τ²<sub>j</sub> + ṽ<sub>j</sub>), as on metafor's website
+    (&ldquo;I² for Multilevel and Multivariate Models&rdquo;). The typical sampling variance ṽ<sub>j</sub> uses all studies and the
+    correlations of their sampling errors, so I² also depends on the chosen ρ: ṽ<sub>j</sub> = (n<sub>j</sub> − 1) / Σdiag(P)<sub>j</sub>, with
+    P = W − WX(XʹWX)⁻¹XʹW, W = V⁻¹ and n<sub>j</sub> the number of effects on outcome j. With moderators, n<sub>j</sub> − 1 becomes n<sub>j</sub> minus
+    the coefficients of outcome j. A common slope counts for n<sub>j</sub> / n of a coefficient, where n is the number of effects on all outcomes
+    in which the moderator varies. That division is a choice of this app: metafor's website has no formula per outcome for a model with moderators. An outcome with a single study has no I² (&ldquo;—&rdquo;).</li>
   <li><strong>Q<sub>M</sub></strong> — omnibus Wald test that all moderator coefficients are 0;
     χ²(m), where m is their number. The pooled effects are not part of the test. Shown only when moderators are present.
     Matches <code>anova(res, btt = ...)</code> in metafor with the moderator coefficients; the Q<sub>M</sub> that
@@ -3645,32 +3564,27 @@ common slopes (one β per moderator, shared across all outcomes) or separate slo
 </ul>
 <p>The likelihood can have several maxima, so the search starts from several values of Ψ and keeps the best.</p>
 
-<p><strong>CI method:</strong> The CI dropdown in the settings strip controls how
-confidence intervals and p-values are computed for the pooled effects.</p>
+<p><strong>CI method:</strong> how
+confidence intervals and p-values are calculated for the pooled effects.</p>
 <ul>
-  <li><strong>Normal (z):</strong> Wald CIs using the standard normal quantile (z = 1.96 for
-    95%). Fast and invariant to sample size; appropriate when k is large. Matches
+  <li><strong>Normal (z):</strong> uses the normal distribution (z = 1.96 for
+    95%). For many studies. Same as
     <code>rma.mv(test = "z")</code> in metafor.</li>
   <li><strong>t-distribution:</strong> Uses a t-critical value with df = n − q (n = total
     observations, q = number of fixed-effect parameters) for both CIs and individual
     coefficient p-values. The omnibus Q<sub>M</sub> Wald statistic is divided by its
-    degrees of freedom m and referred to an F(m, df) distribution. More conservative
-    than the z-test; recommended when the number of studies is small. Matches
+    degrees of freedom m and referred to an F(m, df) distribution. Wider intervals
+    than with z; better when the number of studies is small. Same as
     <code>rma.mv(test = "t")</code> in metafor.</li>
 </ul>
-<p>CI width (the nominal coverage level, e.g. 95%) is shared between Standard and
-Multivariate modes; changing it in one mode updates the other automatically.</p>
 
-<p><strong>Caution on over-parameterisation:</strong> The UN structure requires
-P(P+1)/2 parameters to estimate Ψ. As a rough guideline, each variance parameter
-needs at least 3–5 studies to estimate reliably; the app will warn when the ratio
-is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
+<p><strong>Too many parameters:</strong> the app warns if there are fewer than 3 studies per parameter of Ψ. Use a simpler
+structure then.</p>`,
         citations: [
-          "Berkey, C. S., Hoaglin, D. C., Antczak-Bouckoms, A., Mosteller, F., &amp; Colditz, G. A. (1998). Meta-analysis of multiple outcomes by regression with random effects. <em>Statistics in Medicine</em>, 17(22), 2537–2550.",
-          "Cheung, M. W.-L. (2014). Modeling dependent effect sizes with three-level meta-analyses: a structural equation modeling approach. <em>Psychological Methods</em>, 19(2), 211–229.",
-          "Jackson, D., Riley, R., &amp; White, I. R. (2011). Multivariate meta-analysis: Potential and promise. <em>Statistics in Medicine</em>, 30(20), 2481–2498.",
-          "Riley, R. D., Abrams, K. R., Sutton, A. J., Lambert, P. C., &amp; Thompson, J. R. (2007). Bivariate random-effects meta-analysis and the estimation of between-study correlation. <em>BMC Medical Research Methodology</em>, 7, 3.",
-          "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software</em>, 36(3), 1–48.",
+          "Berkey, C. S., Hoaglin, D. C., Antczak-Bouckoms, A., Mosteller, F., & Colditz, G. A. (1998). Meta-analysis of multiple outcomes by regression with random effects. <em>Statistics in Medicine, 17</em>(22), 2537–2550.",
+          "Jackson, D., Riley, R., & White, I. R. (2011). Multivariate meta-analysis: Potential and promise. <em>Statistics in Medicine, 30</em>(20), 2481–2498.",
+          "Riley, R. D., Abrams, K. R., Sutton, A. J., Lambert, P. C., & Thompson, J. R. (2007). Bivariate random-effects meta-analysis and the estimation of between-study correlation. <em>BMC Medical Research Methodology, 7</em>, 3.",
+          "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1–48.",
         ],
       },
 
@@ -3689,6 +3603,7 @@ export const HELP_TO_GUIDE = {
   "mv.forest":        "guide-multivariate",
   "mv.method":        "guide-multivariate",
   "mv.rho":           "guide-multivariate",
+  "mv.slopes":        "guide-multivariate",
   "effect.SMD":       "guide-smd",
   "effect.SMDH":      "guide-smdh",
   "effect.SMD1":      "guide-smd1",
@@ -3721,7 +3636,7 @@ export const HELP_TO_GUIDE = {
   "effect.RBIS":      "guide-rpb",
   "effect.R2":        "guide-r2",
   "effect.ZR2":       "guide-r2",
-  "effect.PHI":       "guide-proportions",
+  "effect.PHI":       "guide-rpb",
   "effect.RTET":      "guide-rpb",
   "effect.PR":        "guide-proportions",
   "effect.PLN":       "guide-proportions",
@@ -3740,7 +3655,7 @@ export const HELP_TO_GUIDE = {
   "tau.SJ":           "guide-tau-overview",
   "tau.GENQ":         "guide-tau-overview",
   "tau.SQGENQ":       "guide-tau-overview",
-  "tau.DLIT":         "guide-dl",
+  "tau.DLIT":         "guide-pm",
   "tau.EBLUP":        "guide-reml",
   "tau.HSk":          "guide-tau-overview",
   "tau.PMM":          "guide-pmm",
@@ -3775,7 +3690,7 @@ export const HELP_TO_GUIDE = {
   "cumorder.precision_asc":   "guide-cumulative",
   "cumorder.effect_asc":      "guide-cumulative",
   "cumorder.effect_desc":     "guide-cumulative",
-  "sens.loo":         "guide-forest",
+  "sens.loo":         "guide-influence",
   "sens.estimator":   "guide-tau-overview",
   "bias.pcurve":      "guide-pcurve",
   "bias.puniform":    "guide-puniform",
@@ -3804,7 +3719,10 @@ export const HELP_TO_GUIDE = {
   "diag.radial":         "guide-radial",
   "reg.aic":             "guide-aic-bic",
   "reg.mcc":             "guide-mcc",
-  "input.moderators":    "guide-subgroup",
+  "input.moderators":    "guide-metaregression",
+  "input.group":         "guide-subgroup",
+  "input.csv":           "guide-files",
+  "input.session":       "guide-files",
   "input.interactions":  "guide-interactions",
   "input.rob":           "guide-rob",
   "bayes.model":         "guide-bayes-meta",

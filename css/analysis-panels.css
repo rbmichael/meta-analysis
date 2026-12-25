@@ -49,7 +49,7 @@
 .status-pill.evidential,
 .status-pill.significant {
   background: color-mix(in srgb, var(--color-success) 18%, transparent);
-  color: var(--color-success);
+  color: color-mix(in srgb, var(--color-success) 80%, var(--fg));
   border: 1px solid color-mix(in srgb, var(--color-success) 35%, transparent);
 }
 
@@ -57,22 +57,15 @@
 .status-pill.no-evidential,
 .status-pill.biased {
   background: color-mix(in srgb, var(--color-error) 18%, transparent);
-  color: var(--color-error);
+  color: color-mix(in srgb, var(--color-error) 80%, var(--fg));
   border: 1px solid color-mix(in srgb, var(--color-error) 35%, transparent);
 }
 
 /* warning: p-curve only */
 .status-pill.inconclusive {
   background: color-mix(in srgb, var(--color-warning) 18%, transparent);
-  color: var(--color-warning);
+  color: color-mix(in srgb, var(--color-warning) 80%, var(--fg));
   border: 1px solid color-mix(in srgb, var(--color-warning) 35%, transparent);
-}
-
-/* muted: shared by both */
-.status-pill.insufficient {
-  background: color-mix(in srgb, var(--fg-subtle) 18%, transparent);
-  color: var(--fg-subtle);
-  border: 1px solid color-mix(in srgb, var(--fg-subtle) 35%, transparent);
 }
 
 /* ================================================================
@@ -162,7 +155,7 @@
 .sens-note {
   font-size: var(--font-size-sm);
   color: var(--fg-muted);
-  opacity: 0.7;
+  opacity: 0.85;
   padding: 8px 14px 12px;
   line-height: 1.6;
 }
@@ -170,7 +163,7 @@
 .sens-placeholder {
   color: var(--fg-muted);
   font-size: var(--font-size-lg);
-  opacity: 0.6;
+  opacity: 0.85;
   padding: 16px 14px;
   margin: 0;
 }
@@ -184,7 +177,6 @@
   border-bottom: 1px solid var(--border);
   margin-bottom: 4px;
 }
-#cumulativeBusy { margin-left: 8px; color: var(--fg-muted); font-size: var(--font-size-sm); }
 
 /* ================================================================
    CUMULATIVE FUNNEL CONTROLS
@@ -214,16 +206,6 @@
 /* ================================================================
    SELECTION MODEL PANEL (Vevea-Hedges)
    ================================================================ */
-
-.sel-model-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 0 10px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 10px;
-}
 
 .sel-table {
   border-collapse: collapse;
@@ -263,11 +245,4 @@
 .sel-note {
   color: var(--fg-muted);
   font-style: italic;
-}
-
-/* Inline warning message beneath a plot (e.g. posterior grid boundary warning) */
-.warn-banner {
-  color: var(--color-warning);
-  font-size: 0.82em;
-  margin-top: 4px;
 }
