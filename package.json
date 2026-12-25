@@ -7,7 +7,8 @@
     "canonical-diff": "node scripts/canonical_diff.mjs",
     "audit-comments": "node scripts/audit_match_comments.mjs",
     "test:plots": "node js/tests/harness/run-plot-tests.mjs",
-    "test:browser": "node scripts/browser_checks.mjs"
+    "test:browser": "node scripts/browser_checks.mjs",
+    "test:firefox": "node scripts/browser_checks.mjs --firefox"
   },
   "devDependencies": {
     "d3": "^7.9.0",

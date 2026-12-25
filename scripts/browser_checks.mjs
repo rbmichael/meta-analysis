@@ -5,6 +5,7 @@
 //   node scripts/browser_checks.mjs [name ...]          only these checks or parts
 //   node scripts/browser_checks.mjs --list              the names of the parts and of their checks
 //   node scripts/browser_checks.mjs --shots=DIR [...]   save a screenshot in DIR when a check fails
+//   node scripts/browser_checks.mjs --firefox [...]     the same in Firefox (npm run test:firefox), without NOT_IN_FIREFOX: see firefox.mjs
 //
 // Needs Node 22 or later (for its WebSocket), Edge or Chrome, and the network (the page takes d3 and JSZip from a CDN). The browser is looked
 // for in the usual places; FOSMA_BROWSER=<path to the program> overrides that. No dependency: the DevTools protocol is spoken directly.
@@ -23,9 +24,11 @@ import { homedir, tmpdir } from "node:os";
 import { delimiter, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { effectProfiles } from "../js/core/profiles.js";
+import { findFirefox, firefoxBrowser } from "./firefox.mjs";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const PART_TIMEOUT = 150_000;
+const FIREFOX = process.argv.includes("--firefox");
+const PART_TIMEOUT = FIREFOX ? 240_000 : 150_000;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 // The value of the promise, or an error after ms. The timer is cleared, or it would keep Node running after the checks have ended.
 function within(promise, ms, message) {
@@ -113,10 +116,10 @@ const NO_LOGON_CHECK = "--disable-features=AutofillAiWalletPrivatePasses,Autofil
 const LOCAL_STATE = JSON.stringify({ password_manager: { os_password_blank: false, os_password_last_changed: "9223372036854775807" } });
 
 // One headless browser with a temporary profile, and the DevTools connection to it
-class Browser {
+class ChromiumBrowser {
   static async launch(exe) {
     if (stopping) throw new Error("stopped");
-    const b = new Browser();
+    const b = new ChromiumBrowser();
     const profile = mkdtempSync(join(tmpdir(), "fosma-browser-"));
     writeFileSync(join(profile, "Local State"), LOCAL_STATE);
     b.child = spawn(exe, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check",
@@ -175,6 +178,8 @@ class Browser {
   }
 }
 
+const Browser = FIREFOX ? firefoxBrowser({ removeDir, killTree, cleanups, browsers, within, sleep }) : ChromiumBrowser;
+
 // ── Page ─────────────────────────────────────────────────────────────────────
 // Runs before the scripts of the page: a record of the workers that the page starts and of what they send back
 const NO_TOUR = `localStorage.setItem("fosma-onboarding-seen", "1");`;       // left out for a first visit
@@ -190,6 +195,19 @@ const BEFORE_LOAD = `
     }
   };
 `;
+// Firefox counts the thickness of the line in the box of a shape, and gives no place for one without a height: the box as Chromium gives it
+const SHAPES_WITHOUT_LINES = `{
+  const own = Element.prototype.getBoundingClientRect;
+  SVGGeometryElement.prototype.getBoundingClientRect = function () {
+    const m = this.getScreenCTM();
+    if (!m) return own.call(this);
+    const value = name => this[name].baseVal.value;
+    const { x, y, width, height } = this instanceof SVGRectElement ? { x: value("x"), y: value("y"), width: value("width"), height: value("height") } : this.getBBox();
+    const at = [[x, y], [x + width, y], [x, y + height], [x + width, y + height]].map(([u, v]) => [m.a * u + m.c * v + m.e, m.b * u + m.d * v + m.f]);
+    const xs = at.map(p => p[0]), ys = at.map(p => p[1]), left = Math.min(...xs), top = Math.min(...ys);
+    return new DOMRect(left, top, Math.max(...xs) - left, Math.max(...ys) - top);
+  };
+}`;
 const KEYS = { Enter: 13, Escape: 27, Tab: 9, Backspace: 8, Delete: 46, " ": 32, PageUp: 33, PageDown: 34, End: 35, Home: 36,
   ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
 
@@ -214,7 +232,7 @@ class Page {
     for (const domain of ["Page", "Runtime", "Log", "Network", "Inspector"]) await p.send(`${domain}.enable`);
     await p.setViewport(width, height, scale);
     await p.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
-    await p.send("Page.addScriptToEvaluateOnNewDocument", { source: (firstVisit ? "" : NO_TOUR) + BEFORE_LOAD + before });
+    await p.send("Page.addScriptToEvaluateOnNewDocument", { source: (firstVisit ? "" : NO_TOUR) + BEFORE_LOAD + (FIREFOX ? SHAPES_WITHOUT_LINES : "") + before });
     await p.send("Page.navigate", { url });
     await within(load, 30_000, `${url} did not load in 30 s (is the CDN reachable?)`);
     const state = await p.evaluate(() => ({ d3: typeof window.d3, JSZip: typeof window.JSZip, types: document.querySelectorAll("#effectType option").length }));
@@ -391,7 +409,7 @@ async function checkNoErrors(t, page, label, check = "effect-types") {
 
 // check "svg-text": no text of a plot reaches outside its SVG
 async function checkSvgText(t, page, label, check = "svg-text") {
-  const { texts, outside } = await page.evaluate(() => {
+  const { texts, outside } = await page.evaluate(allowed => {
     const found = { texts: 0, outside: [] };
     for (const svg of document.querySelectorAll("svg")) {
       if (svg.ownerSVGElement || !svg.checkVisibility()) continue;
@@ -402,11 +420,11 @@ async function checkSvgText(t, page, label, check = "svg-text") {
         if (!r.width) continue;
         found.texts++;
         const by = Math.max(box.left - r.left, r.right - box.right, box.top - r.top, r.bottom - box.bottom);
-        if (by > 1) found.outside.push(`${svg.id || svg.parentElement.closest("[id]")?.id}: "${text.textContent.slice(0, 40)}" is ${by.toFixed(1)} px outside`);
+        if (by > allowed) found.outside.push(`${svg.id || svg.parentElement.closest("[id]")?.id}: "${text.textContent.slice(0, 40)}" is ${by.toFixed(1)} px outside`);
       }
     }
     return found;
-  });
+  }, FIREFOX ? 2.5 : 1);                                                 // Firefox gives a line of text a box that is up to 2 px higher
   if (!texts) await t.fail(check, `${label}: no text found in any plot`, page);
   for (const problem of outside) await t.fail(check, `${label}: ${problem}`, page);
 }
@@ -615,7 +633,7 @@ async function checkPaper(t) {
     if (light[part].length < least || light[part].length !== dark[part].length) await t.fail("paper", `${part}: ${light[part].length} and ${dark[part].length} plots`);
     for (const [i, [name, drawing]] of light[part].entries()) {
       const other = dark[part][i]?.[1] ?? "", text = typeof drawing === "string";
-      if (text ? other === drawing : drawing.every((v, j) => Math.abs(v - other[j]) <= 1)) continue;
+      if (text ? withoutMark(other) === withoutMark(drawing) : drawing.every((v, j) => Math.abs(v - other[j]) <= 1)) continue;
       const at = text ? [...drawing].findIndex((c, j) => c !== other[j]) : 0;
       await t.fail("paper", `${part}, ${name}: not the same from a dark app${text ? `: ${other.slice(Math.max(0, at - 60), at + 40)}` : ""}`);
     }
@@ -1932,7 +1950,7 @@ async function checkKeyboard(t, dir) {
     await checkNoErrors(t, full, "keyboard", "keyboard, multivariate");
     await full.close();
   };
-  await Promise.all([onInput(), onResults(), onMultivariate()]);
+  await sideBySide([onInput, onResults, onMultivariate]);
 }
 
 // ── Fit ──────────────────────────────────────────────────────────────────────
@@ -2013,11 +2031,12 @@ function layoutProblems() {
     }
   }
   items.sort((a, b) => a.top - b.top);
-  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length && items[j].top < items[i].bottom - 4; j++) {
+  const free = navigator.userAgent.includes("Firefox") ? 5.5 : 4;        // px of a box above and below its text
+  for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length && items[j].top < items[i].bottom - free; j++) {
     const a = items[i], b = items[j];
     if (a.layer !== b.layer || a.el.contains(b.el) || b.el.contains(a.el)) continue;
-    if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2.5 && Math.min(a.bottom, b.bottom) - b.top > 4)
-      problems.push(`${name(a.el)} “${said(a.el)}” and ${name(b.el)} “${said(b.el)}” overlap`);
+    if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2.5 && Math.min(a.bottom, b.bottom) - b.top > free)
+      problems.push(`${name(a.el)} “${said(a.el)}” and ${name(b.el)} “${said(b.el)}” overlap by ${(Math.min(a.bottom, b.bottom) - b.top).toFixed(1)} px`);
   }
   const layout = document.getElementById("appLayout");
   if (layout.scrollWidth > layout.clientWidth + 1 || document.documentElement.scrollWidth > W) problems.push("the page scrolls sideways");
@@ -2319,6 +2338,22 @@ async function checkColumnHeadings(t) {
   await page.close();
 }
 
+// Firefox puts a chunk "deBG" of its own, which differs each time, into the PNG of a canvas
+function withoutMark(text) {
+  return text.replace(/data:image\/png;base64,([A-Za-z0-9+/=]+)/g, (_, base64) => {
+    const bytes = Buffer.from(base64, "base64"), kept = [];
+    for (let i = 8, size; i < bytes.length; i += size) {
+      size = bytes.readUInt32BE(i) + 12;
+      if (bytes.toString("latin1", i + 4, i + 8) !== "deBG") kept.push(bytes.subarray(i, i + size));
+    }
+    return Buffer.concat(kept).toString("base64");
+  });
+}
+// Runs jobs side by side. In Firefox one after the other, if they need the focus: only one window at a time has it
+const sideBySide = async jobs => { if (FIREFOX) for (const job of jobs) await job(); else await Promise.all(jobs.map(job => job())); };
+
+// Without a counterpart in the protocol of Firefox: what a screen reader is told, and the pictures of a page that is blocked
+const NOT_IN_FIREFOX = ["names", "busy"];
 const TYPE_CHECKS = ["effect-types", "svg-text"];
 const TYPES = Object.keys(effectProfiles);
 // run(dir) with a folder of its own, which is removed afterwards
@@ -2342,7 +2377,7 @@ const PARTS = [
   { name: "settings", checks: ["typed-settings"], run: checkTypedSettings },
   { name: "layout", checks: ["page-scroll", "large-text", "tap", "forced-colours", "headings"], run: async t => {   // pages side by side
     const all = [["page-scroll", checkNoSidewaysScroll], ["large-text", checkLargeText], ["tap", checkTap], ["forced-colours", checkForcedColours], ["headings", checkColumnHeadings]];
-    await Promise.all(all.filter(([check]) => t.wants(check)).map(([check, run]) => run(t).catch(e => t.fail(check, e.message))));
+    await sideBySide(all.filter(([check]) => t.wants(check)).map(([check, run]) => () => run(t).catch(e => t.fail(check, e.message))));
   } },
   ...SIZES.map((sizes, n) => ({ name: `fit-${n + 1}`, checks: ["fit", "target-size"], run: t => withFolder(dir => checkFit(t, dir, sizes)) })),
   { name: "visit", checks: ["first-visit", "tour"], run: checkFirstVisit },
@@ -2392,23 +2427,29 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.includes("--list")) return void PARTS.forEach(p => console.log(`${p.name.padEnd(8)} ${p.checks.join(", ")}`));
   const shots = args.find(a => a.startsWith("--shots="))?.slice(8);
-  const names = args.filter(a => !a.startsWith("--shots="));
+  const names = args.filter(a => !a.startsWith("--shots=") && a !== "--firefox");
   const known = new Set(PARTS.flatMap(p => [p.name, ...p.checks]));
   const unknown = names.filter(n => !known.has(n));
   if (unknown.length) throw new Error(`unknown: ${unknown.join(", ")}\nparts and checks: ${[...known].join(", ")}`);
+  const missing = FIREFOX ? names.filter(n => NOT_IN_FIREFOX.includes(n) && !PARTS.some(p => p.name === n && p.checks.some(c => !NOT_IN_FIREFOX.includes(c)))) : [];
+  if (missing.length) throw new Error(`not possible in Firefox: ${missing.join(", ")}`);
   if (typeof WebSocket !== "function") throw new Error(`Node 22 or later is needed: this Node (${process.version}) has no WebSocket`);
 
-  const exe = findBrowser();
+  const exe = FIREFOX ? findFirefox() : findBrowser();
   const server = await serve(ROOT);
   const url = `http://127.0.0.1:${server.address().port}/`;
-  const jobs = PARTS.map(part => [part, new Set(part.checks.filter(c => !names.length || names.includes(part.name) || names.includes(c)))])
+  const jobs = PARTS.map(part => [part, new Set(part.checks.filter(c => !names.length || names.includes(part.name) || names.includes(c)).filter(c => !FIREFOX || !NOT_IN_FIREFOX.includes(c)))])
     .filter(([, wanted]) => wanted.size);
   const started = Date.now();
-  const failed = (await Promise.all(jobs.map(([part, wanted]) => runPart(part, wanted, { exe, url, shots })))).filter(Boolean).length;
+  const queue = [...jobs];
+  let failed = 0;
+  const next = async () => { while (queue.length && !stopping) { const [part, wanted] = queue.shift(); if (await runPart(part, wanted, { exe, url, shots })) failed++; } };
+  await Promise.all(Array.from({ length: FIREFOX ? 4 : jobs.length }, next));    // each Firefox has many processes
   server.closeAllConnections();
   server.close();
   if (stopping) return;
   const seconds = ((Date.now() - started) / 1000).toFixed(0);
+  if (FIREFOX && !names.length) console.log(`\nnot possible in Firefox: ${NOT_IN_FIREFOX.join(", ")}`);
   console.log(failed ? `\nbrowser checks FAILED in ${failed} of ${jobs.length} parts (${seconds} s)` : `\nbrowser checks passed: ${jobs.length} parts (${seconds} s)`);
   if (failed) process.exitCode = 1;
 }
