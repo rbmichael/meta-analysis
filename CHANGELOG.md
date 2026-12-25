@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.8.1] — 2026-12-26
 
 ### Results that change
 - **RVE with the CORR weighting (the default):** the estimate, its SE and interval change, often clearly. The model is now the one that Hedges, Tipton & Johnson (2010) recommend, as in the R package robumeta:
