@@ -1110,8 +1110,9 @@ export function rveData(args) {
         ["τ² (between-cluster)", fmtEst(rveResult.tau2)],
       ]
     : [
-        ["Weighting", "CORR (user-specified ρ)"],
+        ["Weighting", "CORR (Hedges, Tipton & Johnson, 2010)"],
         ["ρ (assumed within-cluster correlation)", fmt(rveRho)],
+        ["τ² (between-cluster)", fmtEst(rveResult.tau2)],
       ];
   const rows = [
     ["Pooled estimate", `${fmtEst(est)}, ${widthCiLabel} ${fmtInterval(lo, hi)}`],
@@ -1125,7 +1126,7 @@ export function rveData(args) {
   ];
   const note = isHier
     ? "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). HIER MoM: τ² (between-cluster) and ω² (within-cluster) estimated via method-of-moments; weights = 1/(vⱼ + τ² + ω²); sandwich SE scale m/(m−p)."
-    : "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). CORR: ρ is assumed, the same for all studies of a cluster; no τ² is estimated, so the weights do not include it.";
+    : "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). CORR: the effects in a cluster have correlated sampling errors; τ² (between-cluster) estimated via method-of-moments, with the assumed ρ; weights = 1/(kᵢ(v̄ᵢ + τ²)), with kᵢ the number and v̄ᵢ the mean variance of the effects in cluster i; sandwich SE scale m/(m−p).";
   return { headers: ["Parameter", "Value"], rows, note: note + sentence(rveNote(rveResult)) };
 }
 

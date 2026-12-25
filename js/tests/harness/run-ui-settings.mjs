@@ -155,7 +155,7 @@ if (!PART || PART === "2") {
     ["bayesPreset", "weakly", "bayesSummary", /95% CrI (\[[^\]]*\])/, "N(0, 2²)", "HalfNormal(1)"], ["bayesPreset", "sceptical", "bayesSummary", /95% CrI (\[[^\]]*\])/],
     ["bayesMu0", 0.7, "bayesSummary", /95% CrI (\[[^\]]*\])/, "N(0.7, 1²)"], ["bayesSigmaMu", 0.2, "bayesSummary", /95% CrI (\[[^\]]*\])/, "N(0, 0.2²)"],
     ["bayesSigmaTau", 0.1, "bayesSummary", /95% CrI (\[[^\]]*\])/, "HalfNormal(0.1)"],
-    ["rveRho", 0.2, "rveSummary", /SE = (\d\.\d+)/, "correlation) | 0.200"], ["rveWeighting", "hier", "rveSummary", /SE = (\d\.\d+)/, "HIER"],
+    ["rveRho", 0.2, "rveSummary", /τ² = (\d\.\d+)/, "correlation) | 0.200"], ["rveWeighting", "hier", "rveSummary", /SE = (\d\.\d+)/, "HIER"],
     ["threeLevelMethod", "ML", "threeLevelSummary", /within = (\d\.\d+)/, "Estimation | ML"],
   ]);
 }

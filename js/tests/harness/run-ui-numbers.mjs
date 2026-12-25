@@ -68,12 +68,12 @@ level("95");
 removeTag("modTags", "ablat");
 
 console.log("--- RVE with ρ = 0 ---");
-// robust(rma(yi, vi, data = d, method = "FE"), cluster = rep(1:5, length.out = 13)): independent within clusters
+// robumeta: robu(yi ~ 1, data = d, studynum = rep(1:5, length.out = 13), var.eff.size = vi, rho = 0, small = FALSE); with ρ = 0.8, τ² = 0.371
 fill("OR", bcg(i => `c${i % 5}`));
 choose("rveRho", "0");
 await run();
-chk("is calculated with 0, not 0.8", screenText("rveSummary").includes("ρ = 0.000") && screenText("rveSummary").includes("[0.306, 1.368]"), screenText("rveSummary"));
-await inReports("report", "[0.306, 1.368]");
+chk("is calculated with 0, not 0.8", screenText("rveSummary").includes("ρ = 0.000") && screenText("rveSummary").includes("τ² = 0.360") && screenText("rveSummary").includes("[0.356, 0.577]"), screenText("rveSummary"));
+await inReports("report", "[0.356, 0.577]", "τ² (between-cluster) | 0.360");
 chk("is saved as 0", (await session()).settings.rveRho === 0);
 choose("rveRho", "0.8");
 

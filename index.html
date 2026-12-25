@@ -395,8 +395,8 @@
             <div class="settings-section-controls">
               <label class="inline">Weighting:
                 <select id="rveWeighting">
-                  <option value="corr" selected>CORR — user-specified ρ</option>
-                  <option value="hier">HIER MoM — estimate ω² + τ²</option>
+                  <option value="corr" selected>CORR — correlated effects, with ρ</option>
+                  <option value="hier">HIER MoM — hierarchical effects, ω² + τ²</option>
                 </select>
               </label>
             </div>
@@ -411,7 +411,7 @@
               <option value="0.8"></option>
               <option value="0.95"></option>
             </datalist>
-            <p class="settings-hint" id="rveRhoHint">0.4 = mild &nbsp;·&nbsp; 0.8 = moderate (default) &nbsp;·&nbsp; 0.95 = strong</p>
+            <p class="settings-hint" id="rveRhoHint">0.4 = mild &nbsp;·&nbsp; 0.8 = moderate (default) &nbsp;·&nbsp; 0.95 = strong. ρ is only used to estimate τ², so it usually matters little.</p>
             <p class="settings-hint" id="rveHierHint" style="display:none">HIER MoM estimates τ² (between-cluster) and ω² (within-cluster) via method-of-moments; ρ is not used.</p>
             <span class="settings-group-label" style="margin-top:8px">Three-level model<button class="help-btn" data-help="threelevel.model" title="Help">?</button></span>
             <div class="settings-section-controls">
@@ -1052,7 +1052,7 @@
       dependencies beyond a modern browser. All computation runs locally in JavaScript — data
       never leaves the machine.</p>
 
-	  <p>Version 1.8.0 · <a href="https://github.com/rbmichael/meta-analysis" target="_blank" rel="noopener">GitHub</a> · DOI: <a href="https://doi.org/10.5281/zenodo.20470389">10.5281/zenodo.20470389</a></p>
+	  <p>Version 1.8.1 · <a href="https://github.com/rbmichael/meta-analysis" target="_blank" rel="noopener">GitHub</a> · DOI: <a href="https://doi.org/10.5281/zenodo.20470389">10.5281/zenodo.20470389</a></p>
 
       <section class="about-author">
         <h2>Author</h2>
@@ -1064,7 +1064,7 @@
         <p>If you use FOSMA in published work, please cite:</p>
         <blockquote class="about-citation">
           Michael, R. B. (2026). <em>Free and Open-Source Meta-Analysis (FOSMA): a browser-based
-          meta-analysis tool</em> (Version 1.8.0). Zenodo.
+          meta-analysis tool</em> (Version 1.8.1). Zenodo.
           <a href="https://doi.org/10.5281/zenodo.20470389">https://doi.org/10.5281/zenodo.20470389</a>
         </blockquote>
         <p><em>The author declares no conflicts of interest. This work received no external funding.</em></p>

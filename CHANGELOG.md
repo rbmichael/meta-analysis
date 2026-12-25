@@ -6,6 +6,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [1.8.1] — 2026-12-26
+
+### Results that change
+- **RVE with the CORR weighting (the default):** the estimate, its SE and interval change, often clearly. The model is now the one that Hedges, Tipton & Johnson (2010) recommend, as in the R package robumeta:
+  every effect in a cluster has the same weight, and the weights include the variance between clusters (τ²), which is shown. Before, the weights came from the correlation ρ alone. That ignored how much the
+  true effects differ, and could give effects a negative weight: for the data of Assink & Wibbelink (2016) the estimate was 0.12 and is now 0.36. ρ now matters little. RVE with HIER and the cluster-robust SE have not changed.
+
+### Added
+- **Published results:** the example of Hedges, Tipton & Johnson (2010), 179 effects from 66 studies, is reproduced.
+
+---
+
 ## [1.8.0] — 2026-12-26
 
 ### Results that change

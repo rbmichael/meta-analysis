@@ -3197,7 +3197,7 @@ function _renderRveThreeLevel(ctx) {
           const rveRho  = ctx.opts.rveRho;
           const rveLine3 = rveMode === "hier"
             ? `HIER MoM &nbsp;·&nbsp; ω² = ${fmtEst(rveResult.omega2)} &nbsp;·&nbsp; τ² = ${fmtEst(rveResult.tau2)} &nbsp;·&nbsp; m = ${rveResult.kCluster} cluster${rveResult.kCluster === 1 ? "" : "s"} &nbsp;·&nbsp; k = ${rveResult.k} studies`
-            : `ρ = ${fmt(rveRho)} &nbsp;·&nbsp; m = ${rveResult.kCluster} cluster${rveResult.kCluster === 1 ? "" : "s"} &nbsp;·&nbsp; k = ${rveResult.k} studies`;
+            : `CORR &nbsp;·&nbsp; ρ = ${fmt(rveRho)} &nbsp;·&nbsp; τ² = ${fmtEst(rveResult.tau2)} &nbsp;·&nbsp; m = ${rveResult.kCluster} cluster${rveResult.kCluster === 1 ? "" : "s"} &nbsp;·&nbsp; k = ${rveResult.k} studies`;
           elRveSummary.innerHTML = `
             <div style="font-size:0.8125rem;line-height:1.9;margin-bottom:8px">
               ${hBtn("rve.model")}<b>RVE pooled estimate:</b> ${fmtEst(rveEst)}<br>

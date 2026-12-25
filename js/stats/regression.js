@@ -1358,19 +1358,14 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
   };
 }
 
-// ---- Internal: robumeta HIER two-step MoM estimator ----
+// ---- Internal: hierarchical effects, method of moments ----
 //
-// Implements robu(..., modelweights="HIER", small=FALSE) from the robumeta R
-// package (Hedges, Tipton & Johnson 2010, §5).  Called by rvePooled() when
-// opts.omega2 === "MoM".  Does NOT use ρ in the WLS step.
+// robu(..., modelweights = "HIER", small = FALSE) of the R package robumeta; the model is that of Hedges, Tipton & Johnson (2010), eqs. 18 to 20.
 //
-// Step 1: initial 1/vᵢⱼ WLS → β₀, residuals
-// Step 2: MoM via robu HIER formula → τ² (between-cluster), ω² (within-cluster), named as in robumeta
-// Step 3: updated weights 1/(vᵢⱼ+τ²+ω²) → second WLS → β̂ᵣ
-// Step 4: sandwich SE  V̂ = m/(m−p) · Qᵣ · Meat · Qᵣ, df = m−p
-//
-// Returns same shape as rvePooled() plus { omega2, tau2 }.
-function _rveHIERMoM(clusterMap, m, k, p, moderators, xVec, alpha) {
+// Step 1: 1/vᵢⱼ WLS → β₀, residuals
+// Step 2: τ² (between clusters) and ω² (within clusters), named as in robumeta
+// Step 3: rveFit() with the weights 1/(vᵢⱼ + τ² + ω²)
+function _rveHIERMoM(clusterMap, m, k, p, columns, xVec, alpha) {
   // ── Step 1: initial WLS with Wᵢ = diag(1/vᵢⱼ) ──
   const B0    = Array.from({ length: p }, () => new Array(p).fill(0));
   const bVec0 = new Array(p).fill(0);
@@ -1477,132 +1472,32 @@ function _rveHIERMoM(clusterMap, m, k, p, moderators, xVec, alpha) {
     tau2   = Math.max(0, (Qe - C2) / A2 - omega2 * (B2 / A2));
   }
 
-  const theta = omega2 + tau2;
-
-  // ── Step 4: second WLS with weights 1/(vᵢⱼ + θ) ──
-  const Br    = Array.from({ length: p }, () => new Array(p).fill(0));
-  const bVecr = new Array(p).fill(0);
-
-  for (const ci of clData) {
-    for (const s of ci.clStudies) {
-      const wr = 1 / (s.vi + theta);
-      const xj = xVec(s);
-      for (let r = 0; r < p; r++) {
-        bVecr[r] += wr * xj[r] * s.yi;
-        for (let c = 0; c < p; c++) Br[r][c] += wr * xj[r] * xj[c];
-      }
-    }
-  }
-
-  const Qr = matInverse(Br);
-  if (Qr === null) return { error: "Singular matrix in second WLS pass." };
-  const betaR = Qr.map(row => row.reduce((acc, v, j) => acc + v * bVecr[j], 0));
-
-  // ── Step 5: sandwich SE with scale m/(m−p) [matches robu small=FALSE] ──
-  const scores = clData.map(ci => {
-    const gi = new Array(p).fill(0);
-    for (const s of ci.clStudies) {
-      const wr  = 1 / (s.vi + theta);
-      const xj  = xVec(s);
-      const erj = s.yi - dot(xj, betaR);
-      for (let r = 0; r < p; r++) gi[r] += wr * xj[r] * erj;
-    }
-    return gi;
-  });
-
-  const scale = m / (m - p);
-
-  const df   = m - p;
-  const crit = tCritical(df, alpha);
-  const coefNames = ["intercept", ...moderators];
-  const coefs = coefNames.map((name, i) => {
-    const est_i = betaR[i];
-    const se_i  = robustSEof(Qr, scores, scale, betaR.map((_, j) => i === j ? 1 : 0));   // NaN if there are no residuals
-    const t_i   = se_i > 0 ? est_i / se_i : NaN;
-    const p_i   = isFinite(t_i) ? 2 * tCDF(-Math.abs(t_i), df) : NaN;
-    return { name, est: est_i, se: se_i, ci: [est_i - crit * se_i, est_i + crit * se_i], t: t_i, p: p_i };
-  });
-
-  const { est, se, ci, t, p: pval } = coefs[0];
-  return { est, se, ci, t, p: pval, df, coefs, kCluster: m, k, omega2, tau2 };
+  const fit = rveFit([...clusterMap.values()], s => 1 / (s.vi + omega2 + tau2), xVec, columns, m - p, alpha);
+  return fit.error ? fit : { ...fit, k, omega2, tau2 };
 }
 
 // ================= ROBUST VARIANCE ESTIMATION (RVE) =================
 //
-// Model-based correction for dependent effect sizes.
-// Hedges, Tipton & Johnson (2010, Res Synth Methods 1(1):39–65).
+// Hedges, Tipton & Johnson (2010, Res Synth Methods 1(1):39–65), and the R package robumeta. For effects that depend on each other: weights from a
+// simple working model, and a standard error from the residuals of the clusters, which also holds if that model is wrong.
 //
-// ── Landscape of RVE approaches ──────────────────────────────────────
+// CORR (default), correlated effects, eqs. 13 to 17. Study j has kⱼ effects with the mean variance v̄ⱼ:
+//   1. WLS with the weights wⱼ = 1/(kⱼ·v̄ⱼ), the same for all effects of a study. V = (ΣXⱼ'wⱼXⱼ)⁻¹, Q_E = Σw·e²
+//   2. τ² = [Q_E − m + tr(V·Σ(wⱼ/kⱼ)·Xⱼ'Xⱼ) + ρ·tr(V·Σ(wⱼ/kⱼ)·(Xⱼ'JXⱼ − Xⱼ'Xⱼ))] / [Σkⱼwⱼ − tr(V·Σwⱼ²·Xⱼ'JXⱼ)], or 0 if negative
+//   3. rveFit() with the weights 1/(kⱼ·(v̄ⱼ + τ²))
+//   ρ is used for τ² only, and matters little.
+// HIER (omega2: "MoM"), hierarchical effects, eqs. 18 to 20: _rveHIERMoM().
 //
-// Four approaches exist; none is identical to any other.
-//
-//   Approach               WLS weights          ρ in WLS?  Var components   SE scale
-//   ─────────────────────  ───────────────────  ─────────  ───────────────  ────────
-//   App default (HTJ CR1)  Σᵢ⁻¹ (ρ-structured) yes        none (both 0)    m/(m−p)
-//   App MoM (omega2:"MoM") 1/(vᵢⱼ+τ²+ω²)       no         ω²+τ² via MoM   m/(m−p)
-//   robumeta CORR (default) 1/(kᵢ·avg_v+τ²)    no         τ² only          m/(m−p)
-//   metafor robust()        1/(vᵢⱼ+τ²_rma)     no         τ² from rma()    m/(m−p)
-//
-// App default is most faithful to HTJ 2010; it is the only approach that
-// uses ρ in the GLS weights (Sherman-Morrison inverse of the block-diagonal
-// covariance).  All others use diagonal working weights and ignore ρ in WLS.
-//
-// robumeta CORR (its package default) uses cluster-average initial weights
-// 1/(kᵢ·avg_v) and a single-component MoM τ².  robumeta HIER (our MoM mode)
-// uses per-study 1/vᵢⱼ initial weights and a two-component MoM (τ² between-
-// cluster + ω² within-cluster).  The two robumeta models differ materially
-// when cluster sizes are heterogeneous.
-//
-// metafor robust() applies sandwich SE to an existing rma() fit, inflating
-// working weights by the model's τ².  It does not re-estimate τ² from cluster
-// structure and does not use ρ.
-//
-// Divergence is material only when τ²>0 or ω²>0 (real heterogeneity between or
-// within clusters, beyond sampling error).  When both are ≈0 the approaches are close.
-//
-// See benchmark-data.md §RVE for full formula derivations and cross-validation
-// details.  Future UI options: MoM checkbox, robumeta CORR mode, metafor-style
-// τ²-inflation mode.
-//
-// ── Default mode (ω²=0, HTJ CR1) ─────────────────────────────────────
-//
-// Working covariance model (block-diagonal across clusters):
-//   Vᵢ[j,j]  = vⱼ          (within-study variance — on diagonal)
-//   Vᵢ[j,k]  = ρ√(vⱼ·vₖ)  (off-diagonal, j≠k, same cluster)
-//
-// Vᵢ = (1−ρ)Dᵢ + ρ·dᵢdᵢ'  where dᵢⱼ = √vⱼ.  Sherman-Morrison gives
-//   Vᵢ⁻¹[j,k] = [wⱼδⱼₖ·cᵢ − ρ√(wⱼwₖ)] / ((1−ρ)·cᵢ)
-//   where wⱼ = 1/vⱼ and cᵢ = 1−ρ+ρkᵢ.
-//
-// For p predictors (intercept always included as column 0):
-//   Aᵢ = Xᵢ'Vᵢ⁻¹Xᵢ = (WXXᵢ − ρ/cᵢ · SXᵢ⊗SXᵢ) / (1−ρ)       p×p
-//   bᵢ = Xᵢ'Vᵢ⁻¹yᵢ = (WXYᵢ − ρ/cᵢ · SXᵢ·SYᵢ)  / (1−ρ)       p-vec
-//   β̂  = (ΣAᵢ)⁻¹ · Σbᵢ
-//
-// Sandwich SE (CR1 small-sample correction):
-//   gᵢ  = Xᵢ'Vᵢ⁻¹eᵢ = (WXEᵢ − ρ/cᵢ · SXᵢ·SEᵢ) / (1−ρ)
-//   V̂(β̂) = m/(m−p) · B⁻¹ · (Σgᵢgᵢ') · B⁻¹   where B = ΣAᵢ
-//   df = m − p,  t = β̂ⱼ/SE(β̂ⱼ),  p = two-tailed t-test
+// Until 1.8.0 CORR was generalised least squares with Vᵢ[j,k] = ρ√(vⱼvₖ) and without τ²: docs/benchmark-data.md, "RVE_BENCHMARKS".
 //
 // Parameters
-// ----------
 //   studies     — [{yi, vi, cluster?, <mod>?}] — cluster absent/blank → singleton
-//   opts        — { rho: 0.80, alpha: 0.05, moderators: [], omega2: 0 }
-//     moderators — array of study property names to use as covariates
-//                  (intercept is always included; studies missing a moderator
-//                   value are silently excluded)
-//     omega2     — 0 (default, ρ-weighted Sherman-Morrison CR1) or "MoM"
-//                  (robumeta HIER two-step: estimates between-cluster τ² and
-//                   within-cluster ω² via method-of-moments, then re-weights
-//                   to 1/(vⱼ+τ²+ω²); ρ is not used; sandwich scale m/(m−p)).
-//
+//   opts        — { rho: 0.80 (0 to 1), alpha: 0.05, moderators: [], omega2: 0 | "MoM" }
+//     moderators — names of the covariates; the intercept is always included, and studies without a value are left out
 // Returns
-// -------
-//   { est, se, ci: [lo, hi], df, t, p, coefs, rho, kCluster, k }
-//   omega2:"MoM" also adds { omega2, tau2 } to the result.
-//   coefs: [{ name, est, se, ci, t, p }] — one entry per coefficient
-//          (coefs[0] is always the intercept / pooled effect)
-//   or { error: string } on failure
+//   { est, se, ci: [lo, hi], df, t, p, coefs, kCluster, k, tau2 }, and rho (CORR) or omega2 (HIER)
+//   coefs: [{ name, est, se, ci, t, p }] — coefs[0] is the intercept / pooled effect, and also in est, se, …
+//   or { error: string }
 //
 export function rvePooled(studies, opts = {}) {
   const rho        = opts.rho        ?? 0.80;
@@ -1610,10 +1505,9 @@ export function rvePooled(studies, opts = {}) {
   const omega2opt  = opts.omega2     ?? 0;    // 0 | "MoM"
   const moderators = opts.moderators ?? [];   // array of covariate names
 
-  if (rho <= -1 || rho >= 1) return { error: "ρ must be in (−1, 1)." };
+  if (!(rho >= 0 && rho <= 1)) return { error: "ρ must be from 0 to 1." };
 
-  const p    = 1 + moderators.length;  // intercept + moderators
-  const rho1 = 1 - rho;
+  const p = 1 + moderators.length;  // intercept + moderators
 
   // Filter to valid studies — finite yi/vi and all moderator values present.
   const valid = studies.filter(s => {
@@ -1632,88 +1526,82 @@ export function rvePooled(studies, opts = {}) {
   const df = m - p;
   if (df < 1) return { error: `Too few clusters (m=${m}) for ${p} predictors; need m > p.` };
 
-  // Design vector for a study: [1, mod1, mod2, ...]
-  const xVec = s => [1, ...moderators.map(mod => modValue(s, mod))];
+  // Row of the design matrix for a study: [1, mod1, mod2, ...], with moderators as uncorrelated columns. β = back·γ
+  const X = valid.map(s => [1, ...moderators.map(mod => modValue(s, mod))]);
+  const basis = moderators.length ? independent(X) : { Z: X, back: [[1]] };
+  if (!basis) return { error: "Design matrix is singular (collinear moderators?)." };
+  const rows = new Map(valid.map((s, i) => [s, basis.Z[i]])), xVec = s => rows.get(s);
+  const columns = ["intercept", ...moderators].map((name, i) => ({ name, back: basis.back[i] }));
 
-  if (omega2opt === "MoM") return _rveHIERMoM(clusterMap, m, k, p, moderators, xVec, alpha);
+  if (omega2opt === "MoM") return _rveHIERMoM(clusterMap, m, k, p, columns, xVec, alpha);
 
-  // --- First pass: accumulate B = ΣAᵢ (p×p) and b = Σbᵢ (p) ---
-  const B = Array.from({ length: p }, () => new Array(p).fill(0));
-  const bVec = new Array(p).fill(0);
-  const clList = [];   // [{SX, ci, clStudies}] for second pass
+  const clusters = [...clusterMap.values()];
+  const meanV = new Map(clusters.flatMap(cl => { const mean = cl.reduce((a, s) => a + s.vi, 0) / cl.length; return cl.map(s => [s, { k: cl.length, v: mean }]); }));
+  const weight = tau2 => s => { const { k, v } = meanV.get(s); return 1 / (k * (v + tau2)); };
 
-  for (const clStudies of clusterMap.values()) {
-    const ki = clStudies.length;
-    const ci = rho1 + rho * ki;   // 1−ρ+ρkᵢ  (> 0 since ρ < 1)
-
-    // Per-cluster sums needed for Sherman-Morrison
-    const WXX = Array.from({ length: p }, () => new Array(p).fill(0));
-    const SX  = new Array(p).fill(0);
-    const WXY = new Array(p).fill(0);
-    let SY = 0;
-
-    for (const s of clStudies) {
-      const wj = 1 / s.vi;
-      const sj = Math.sqrt(wj);
-      const xj = xVec(s);
-      SY += sj * s.yi;
-      for (let r = 0; r < p; r++) {
-        SX[r]  += sj * xj[r];
-        WXY[r] += wj * xj[r] * s.yi;
-        for (let c = 0; c < p; c++) WXX[r][c] += wj * xj[r] * xj[c];
-      }
+  const first = rveWls(clusters, weight(0), xVec, p);
+  if (first.error) return first;
+  const { V, beta } = first, quad = (a, b) => a.reduce((sum, x, r) => sum + x * V[r].reduce((acc, v, c) => acc + v * b[c], 0), 0);      // a'Vb: tr(V·ba')
+  let QE = 0, trXX = 0, trXJX = 0, trWJW = 0, sumW = 0;
+  for (const cl of clusters) {
+    const w = weight(0)(cl[0]), sumX = new Array(p).fill(0);
+    let own = 0;
+    for (const s of cl) {
+      const x = xVec(s), e = s.yi - x.reduce((acc, v, j) => acc + v * beta[j], 0);
+      QE += w * e * e;
+      own += quad(x, x);
+      x.forEach((v, r) => { sumX[r] += v; });
     }
-
-    // Aᵢ and bᵢ via Sherman-Morrison
-    for (let r = 0; r < p; r++) {
-      bVec[r] += (WXY[r] - rho * SX[r] * SY / ci) / rho1;
-      for (let c = 0; c < p; c++) {
-        B[r][c] += (WXX[r][c] - rho * SX[r] * SX[c] / ci) / rho1;
-      }
-    }
-
-    clList.push({ SX, ci, clStudies });
+    const all = quad(sumX, sumX);
+    trXX  += w / cl.length * own;
+    trXJX += w / cl.length * (all - own);
+    trWJW += w * w * all;
+    sumW  += w * cl.length;
   }
+  const denom = sumW - trWJW;
+  const tau2 = denom > 1e-10 * sumW ? Math.max(0, (QE - m + trXX + rho * trXJX) / denom) : 0;       // relative, so that the units of the effects do not matter
 
-  // --- Solve β̂ = B⁻¹·b ---
-  const Binv = matInverse(B);
-  if (Binv === null) return { error: "Design matrix is singular (collinear moderators?)." };
+  const fit = rveFit(clusters, weight(tau2), xVec, columns, df, alpha);
+  return fit.error ? fit : { ...fit, k, rho, tau2 };
+}
 
-  const beta = Binv.map(row => row.reduce((acc, v, j) => acc + v * bVec[j], 0));
-
-  // --- Second pass: the scores gᵢ ---
-  const scores = clList.map(({ SX, ci, clStudies }) => {
-    const WXE = new Array(p).fill(0);
-    let SE = 0;
-    for (const s of clStudies) {
-      const wj = 1 / s.vi;
-      const sj = Math.sqrt(wj);
-      const xj = xVec(s);
-      const ej = s.yi - xj.reduce((acc, v, j) => acc + v * beta[j], 0);
-      SE += sj * ej;
-      for (let r = 0; r < p; r++) WXE[r] += wj * xj[r] * ej;
+// ---- Internal: weighted least squares, V = (X'WX)⁻¹ ----
+function rveWls(clusters, weight, xVec, p) {
+  const B = Array.from({ length: p }, () => new Array(p).fill(0)), b = new Array(p).fill(0);
+  for (const s of clusters.flat()) {
+    const w = weight(s), x = xVec(s);
+    for (let r = 0; r < p; r++) {
+      b[r] += w * x[r] * s.yi;
+      for (let c = 0; c < p; c++) B[r][c] += w * x[r] * x[c];
     }
-    // gᵢ = (WXEᵢ − ρ/cᵢ · SXᵢ·SEᵢ) / (1−ρ)
-    return WXE.map((v, r) => (v - rho * SX[r] * SE / ci) / rho1);
+  }
+  const V = matInverse(B);
+  if (V === null) return { error: "Design matrix is singular (collinear moderators?)." };
+  return { V, beta: V.map(row => row.reduce((acc, v, j) => acc + v * b[j], 0)) };
+}
+
+// ---- Internal: the estimates with the final weights, and their robust SEs, for both models ----
+// V̂(β̂) = m/(m−p) · V · Σgᵢgᵢ' · V with gᵢ = Xᵢ'Wᵢeᵢ (eqs. 6 and 7), and t with m − p degrees of freedom (eqs. 8 and 9)
+function rveFit(clusters, weight, xVec, columns, df, alpha) {
+  const m = clusters.length, fit = rveWls(clusters, weight, xVec, m - df);
+  if (fit.error) return fit;
+  const { V, beta } = fit;
+  const scores = clusters.map(cl => {
+    const g = new Array(beta.length).fill(0);
+    for (const s of cl) {
+      const w = weight(s), x = xVec(s), e = s.yi - x.reduce((acc, v, j) => acc + v * beta[j], 0);
+      x.forEach((v, r) => { g[r] += w * v * e; });
+    }
+    return g;
   });
-
-  // --- Sandwich covariance: V̂(β̂) = m/(m−p) · B⁻¹ · Σgᵢgᵢ' · B⁻¹; only its diagonal is needed. The factor is that of metafor's robust() and robumeta ---
-  const scale = m / (m - p);
-
-  // --- Build per-coefficient results ---
-  const crit       = tCritical(df, alpha);
-  const coefNames  = ["intercept", ...moderators];
-  const coefs      = coefNames.map((name, i) => {
-    const est_i = beta[i];
-    const se_i  = robustSEof(Binv, scores, scale, beta.map((_, j) => i === j ? 1 : 0));   // NaN if there are no residuals
-    const t_i   = se_i > 0 ? est_i / se_i : NaN;
-    const p_i   = isFinite(t_i) ? 2 * tCDF(-Math.abs(t_i), df) : NaN;
-    return { name, est: est_i, se: se_i, ci: [est_i - crit * se_i, est_i + crit * se_i], t: t_i, p: p_i };
+  const crit  = tCritical(df, alpha);
+  const coefs = columns.map(({ name, back }) => {
+    const est = back.reduce((acc, v, j) => acc + v * beta[j], 0), se = robustSEof(V, scores, m / df, back);   // NaN if there are no residuals
+    const t = se > 0 ? est / se : NaN;
+    return { name, est, se, ci: [est - crit * se, est + crit * se], t, p: isFinite(t) ? 2 * tCDF(-Math.abs(t), df) : NaN };
   });
-
-  // Top-level fields mirror the intercept for backward compatibility.
-  const { est, se, ci, t, p: pval } = coefs[0];
-  return { est, se, ci, t, p: pval, df, coefs, rho, kCluster: m, k };
+  const { est, se, ci, t, p } = coefs[0];
+  return { est, se, ci, t, p, df, coefs, kCluster: m };
 }
 
 // =============================================================================

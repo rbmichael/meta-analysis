@@ -1483,27 +1483,24 @@ cat("PEESE slopeP =",     sprintf("%.7f", coef(sm_peese)[2,"Pr(>|t|)"]),  "\n")
 # =============================================================================
 # RVE_BENCHMARKS — Robust Variance Estimation (rvePooled) benchmarks
 #
-# From metafor: rma.mv() with V of vcalc(), then robust(), as the reference for rvePooled().
-# Working model: V_i[j,j]=vi_j, V_i[j,k]=rho*sqrt(vi_j*vi_k).
+# From robumeta: robu(modelweights = "CORR", small = FALSE), the correlated-effects model of
+# Hedges, Tipton & Johnson (2010, Res Synth Methods 1:39-65), eqs. 13 to 17: weights 1/(k_j (mean v_j + tau2)).
 # Sandwich SE with factor m/(m - p); df = m - p (p = number of coefficients incl. intercept).
-#
-# Reference: Hedges, Tipton & Johnson (2010, Res Synth Methods 1:39-65).
-# Note: robu() from robumeta additionally estimates omega^2; here the sampling
-# variances are used as they are (omega^2 = 0).
 # =============================================================================
+library(robumeta)
 
-rve_metafor <- function(yi, vi, cluster, rho = 0.80, mods = NULL) {
-  V <- vcalc(vi, cluster=cluster, obs=seq_along(yi), rho=rho)
-  r <- robust(if (is.null(mods)) rma.mv(yi, V) else rma.mv(yi, V, mods=mods), cluster=cluster, adjust=TRUE)
-  list(est=as.numeric(r$beta), se=as.numeric(r$se), ciLow=as.numeric(r$ci.lb), ciHigh=as.numeric(r$ci.ub),
-       t=as.numeric(r$zval), p=as.numeric(r$pval), df=length(unique(cluster)) - r$p, kCluster=length(unique(cluster)))
+rve_corr <- function(yi, vi, cluster, rho = 0.80, x = NULL) {
+  d <- data.frame(yi = yi, vi = vi, cl = as.integer(factor(cluster))); if (!is.null(x)) d$x <- x
+  r <- robu(if (is.null(x)) yi ~ 1 else yi ~ x, data=d, studynum=cl, var.eff.size=vi, modelweights="CORR", rho=rho, small=FALSE)
+  t <- r$reg_table
+  list(est=t$b.r, se=t$SE, ciLow=t$CI.L, ciHigh=t$CI.U, t=t$t, p=t$prob, df=t$dfs[1], kCluster=max(d$cl), tau2=as.numeric(r$mod_info$tau.sq))
 }
 
 cat("\n## RVE-1. 3-cluster 6-study intercept-only (rho=0.80)\n")
 yi1 <- c(0.10, 0.30, 0.50, 0.70, 0.20, 0.80)
 vi1 <- c(0.04, 0.05, 0.03, 0.06, 0.04, 0.05)
 cl1 <- c(  "1",  "1",  "2",  "2",  "3",  "3")
-rv1 <- rve_metafor(yi1, vi1, cl1, rho=0.80)
+rv1 <- rve_corr(yi1, vi1, cl1, rho=0.80)
 cat("est =",    sprintf("%.7f", rv1$est),     "\n")
 cat("se =",     sprintf("%.7f", rv1$se),      "\n")
 cat("ciLow =",  sprintf("%.7f", rv1$ciLow),   "\n")
@@ -1512,13 +1509,13 @@ cat("t =",      sprintf("%.7f", rv1$t),       "\n")
 cat("p =",      sprintf("%.7f", rv1$p),       "\n")
 cat("df =",     rv1$df,                       "\n")
 cat("kCluster =", rv1$kCluster,               "\n")
-BENCH[["RVE-1"]] <- list(est=round(rv1$est,7), se=round(rv1$se,7), ciLow=round(rv1$ciLow,7), ciHigh=round(rv1$ciHigh,7), t=round(rv1$t,7), p=round(rv1$p,7), df=as.integer(rv1$df), kCluster=as.integer(rv1$kCluster))
+BENCH[["RVE-1"]] <- list(est=round(rv1$est,7), se=round(rv1$se,7), ciLow=round(rv1$ciLow,7), ciHigh=round(rv1$ciHigh,7), t=round(rv1$t,7), p=round(rv1$p,7), df=as.integer(rv1$df), kCluster=as.integer(rv1$kCluster), tau2=round(rv1$tau2,7))
 
 cat("\n## RVE-2. 4-cluster 8-study heterogeneous sizes (rho=0.80)\n")
 yi2 <- c( 0.20,  0.40,  0.60, -0.10,  0.30,  0.80,  0.50,  0.15)
 vi2 <- c(0.020, 0.030, 0.025, 0.040, 0.035, 0.020, 0.030, 0.050)
 cl2 <- c(  "1",  "1",  "1",  "2",  "2",  "3",  "3",  "4")
-rv2 <- rve_metafor(yi2, vi2, cl2, rho=0.80)
+rv2 <- rve_corr(yi2, vi2, cl2, rho=0.80)
 cat("est =",    sprintf("%.7f", rv2$est),     "\n")
 cat("se =",     sprintf("%.7f", rv2$se),      "\n")
 cat("ciLow =",  sprintf("%.7f", rv2$ciLow),   "\n")
@@ -1527,14 +1524,14 @@ cat("t =",      sprintf("%.7f", rv2$t),       "\n")
 cat("p =",      sprintf("%.7f", rv2$p),       "\n")
 cat("df =",     rv2$df,                       "\n")
 cat("kCluster =", rv2$kCluster,               "\n")
-BENCH[["RVE-2"]] <- list(est=round(rv2$est,7), se=round(rv2$se,7), ciLow=round(rv2$ciLow,7), ciHigh=round(rv2$ciHigh,7), t=round(rv2$t,7), p=round(rv2$p,7), df=as.integer(rv2$df), kCluster=as.integer(rv2$kCluster))
+BENCH[["RVE-2"]] <- list(est=round(rv2$est,7), se=round(rv2$se,7), ciLow=round(rv2$ciLow,7), ciHigh=round(rv2$ciHigh,7), t=round(rv2$t,7), p=round(rv2$p,7), df=as.integer(rv2$df), kCluster=as.integer(rv2$kCluster), tau2=round(rv2$tau2,7))
 
 cat("\n## RVE-3. 4-cluster 8-study meta-regression 1 moderator (rho=0.80)\n")
 yi3 <- c(0.10, 0.30, 0.50, 0.70, 0.20, 0.80, 0.40, 0.60)
 vi3 <- c(0.04, 0.05, 0.03, 0.06, 0.04, 0.05, 0.03, 0.04)
 cl3 <- c( "1",  "1",  "2",  "2",  "3",  "3",  "4",  "4")
 x3  <- c(   1,    2,    3,    4,    2,    5,    3,    6)
-rv3 <- rve_metafor(yi3, vi3, cl3, rho=0.80, mods=~x3)
+rv3 <- rve_corr(yi3, vi3, cl3, rho=0.80, x=x3)
 cat("intercept est =", sprintf("%.7f", rv3$est[1]),   "\n")
 cat("intercept se =",  sprintf("%.7f", rv3$se[1]),     "\n")
 cat("intercept t =",   sprintf("%.7f", rv3$t[1]),      "\n")
@@ -1545,7 +1542,7 @@ cat("slope t =",       sprintf("%.7f", rv3$t[2]),      "\n")
 cat("slope p =",       sprintf("%.7f", rv3$p[2]),      "\n")
 cat("df =",            rv3$df,                         "\n")
 cat("kCluster =",      rv3$kCluster,                   "\n")
-BENCH[["RVE-3"]] <- list(beta=round(rv3$est,7), se=round(rv3$se,7), t=round(rv3$t,7), p=round(rv3$p,7), df=as.integer(rv3$df), kCluster=as.integer(rv3$kCluster))
+BENCH[["RVE-3"]] <- list(beta=round(rv3$est,7), se=round(rv3$se,7), t=round(rv3$t,7), p=round(rv3$p,7), df=as.integer(rv3$df), kCluster=as.integer(rv3$kCluster), tau2=round(rv3$tau2,7))
 
 # =================================================================
 # RVE-MoM BENCHMARKS — rvePooled(omega2:"MoM")
@@ -1556,8 +1553,6 @@ BENCH[["RVE-3"]] <- list(beta=round(rv3$est,7), se=round(rv3$se,7), t=round(rv3$
 #            1/(vi+τ²+ω²), (4) second WLS, (5) sandwich SE with scale m/(m-p).
 # These blocks provide cross-validation of the _rveHIERMoM() function in regression.js.
 # =================================================================
-library(robumeta)
-
 rve_mom <- function(d, formula, studynum, var_eff) {
   r <- robu(formula, data=d, studynum={{studynum}}, var.eff.size={{var_eff}},
             modelweights="HIER", rho=0.80, small=FALSE)

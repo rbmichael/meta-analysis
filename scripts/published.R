@@ -4,7 +4,7 @@
 #   Rscript scripts/published.R      writes js/tests/published_data.json
 #
 # The study data come from the packages metadat, robumeta and puniform, or are copied from the
-# paper where noted (Carter et al. 2015: scripts/carter2015.csv; Jackson et al. 2018: below), or are the authors' own file (scripts/holgado2020.csv). The results printed in each
+# paper where noted (Carter et al. 2015: scripts/carter2015.csv; Hedges et al. 2010: scripts/hedges2010.csv; Jackson et al. 2018: below), or are the authors' own file (scripts/holgado2020.csv). The results printed in each
 # paper are typed by hand in js/tests/published.js, and js/tests/harness/run-published.mjs
 # compares the app with them. Sources and known differences: docs/published-results.md
 #
@@ -56,6 +56,10 @@ nrt <- as.data.frame(matrix(c(
 # Carter et al. 2015, Table 1: g and its variance, printed with 2 decimals. Not used: "tests" and "imp_anagrams",
 # whose printed data do not give the paper's results (docs/published-results.md).
 carter  <- read.csv("scripts/carter2015.csv")
+# Hedges, Tipton & Johnson 2010, Table A1: d and total sample size of 179 effects in 66 studies. Variance: the usual one for two equal groups, which gives those
+# printed in their Appendix B (0.028872, 0.028602, 0.027971, 0.025249; 0.041439, 0.038993)
+reading <- read.csv("scripts/hedges2010.csv"); reading$v <- with(reading, 4 / n + d^2 / (2 * (n - 2)))
+stopifnot(nrow(reading) == 179, max(reading$study) == 66, round(reading$v[1:6], 6) == c(.028872, .028602, .027971, .025249, .041439, .038993))
 outcomes <- c("food", "grip", "puzzles", "anagrams", "stroop", "memory")
 # Two experiments are in the table twice; Stanley et al. 2021 use 116 effects, so theirs are averaged
 depletion <- do.call(rbind, lapply(split(carter, factor(carter$experiment, unique(carter$experiment))), function(d) {
@@ -110,6 +114,7 @@ out <- list(
   berkey         = pick(dat.berkey1998, study_id = "trial", outcome_id = "outcome", yi = "yi", v1 = "v1i", v2 = "v2i", year = "year"),
   robumeta_hier  = pick(hierdat, yi = "effectsize", vi = "var", cluster = "studyid",
                         followup_c = "followup_c", followup_m = "followup_m", binge = "binge"),
+  hedges_reading = pick(reading, yi = "d", vi = "v", cluster = "study", phonics = "phonics"),
   demir          = pick(dat.demir2022, alpha = "alpha", k = "items", n = "n"),
   michael        = pick(brain, m1 = "Brain_m", sd1 = "Brain_s", n1 = "Brain_n", m2 = "No_brain_m", sd2 = "No_brain_s", n2 = "No_brain_n"),
   mccall         = pick(data.mccall93, r = "ri", n = "ni"),

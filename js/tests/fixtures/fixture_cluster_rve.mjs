@@ -35,6 +35,7 @@ export default {
 
   expected: [
     { section: 'rve',        path: 'rveResult.est',      label: 'RVE pooled estimate'     },
+    { section: 'rve',        path: 'rveResult.tau2',     label: 'RVE τ²'                  },
     { section: 'threeLevel', path: 'threeLevelResult.mu', label: '3-level pooled estimate' },
   ],
 };

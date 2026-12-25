@@ -651,9 +651,16 @@ console.log("--- Formulas of the analyses ---");
   const ρ = 0.6, corr = A.rvePooled(studies, { rho: ρ }), hier = A.rvePooled(studies, { omega2: "MoM" }), id = "guide-rve";
   const finish = (what, sums, r) => { const ΣA = sum(sums, s => s.A), β = sum(sums, s => s.b) / ΣA, Σg = sum(sums, s => printed(id, "is gi = ", { bi: s.b, Ai: s.A, "β̂": β }) ** 2);
     near(`${id}: estimate, ${what}`, β, r.est); near(`${id}: SE, ${what}`, printed(id, "V̂(β̂) = ", { m: C, "Σgi²": Σg, "ΣAi": ΣA }), r.se ** 2); };
-  attempt(id, () => finish("CORR", groups.map(g => { const v = g.map(i => studies[i].vi), y = g.map(i => studies[i].yi), names = { ρ, ki: g.length, Wi: sum(v, x => 1 / x), Si: sum(v, x => 1 / Math.sqrt(x)), WYi: sum(v, (x, j) => y[j] / x), SYi: sum(v, (x, j) => y[j] / Math.sqrt(x)) };
-    names.ci = printed(id, "define ci = ", names); return { A: printed(id, "Ai = ", names, " Wi = "), b: printed(id, "bi = ", names, " WYi = ") }; }), corr));
-  chk("  with a sum of weights that the text defines", /Wi = Σwj, Si = Σ√wj/.test(source(id)) && /WYi = Σwjyj, SYi = Σ√wj·yj/.test(source(id)) && /β̂ = Σbi \/ ΣAi/.test(source(id)));
+  const inCluster = g => ({ ρ, ki: g.length, "v̄i": sum(g, i => studies[i].vi) / g.length }), effects = g => g.map(i => studies[i].yi);
+  for (const [text, map] of [[id, {}], ["rve.model", { ki: "kᵢ", "v̄i": "v̄ᵢ" }]]) attempt(text, () => finish(`CORR with the weights of ${text}`, groups.map(g => {
+    const names = Object.fromEntries(Object.entries({ ...inCluster(g), "τ²": corr.tau2 }).map(([n, v]) => [map[n] ?? n, v])), w = printed(text, "gets the weight ", names); return { A: w * g.length, b: sum(effects(g), v => w * v) }; }), corr));
+  attempt(id, () => {
+    const all = groups.map(g => { const names = inCluster(g); names.Wi = printed(id, "With Wi = ", names); return { ...names, w: printed(id, "the weights wi = ", names), y: effects(g) }; });
+    const β0 = sum(all, c => sum(c.y, v => c.w * v)) / sum(all, c => c.w * c.ki), Q = sum(all, c => sum(c.y, v => c.w * (v - β0) ** 2)), ΣW = sum(all, c => c.Wi), R = sum(all, c => printed(id, "R = Σ", c));
+    near(`${id}: τ² of CORR`, printed(id, "τ² = ", { Q, m: C, R, "ΣWi": ΣW, "ΣWi²": sum(all, c => c.Wi ** 2) }), corr.tau2);
+    chk("  which is not 0 here, so that the formula is tested", corr.tau2 > 0, corr.tau2);
+  });
+  chk("  with sums that the text defines", source(id).includes("β̂ = Σbi / ΣAi") && /Q = Σwi\(yj − β₀\)²/.test(source(id)));
   for (const [text, start, v] of [[id, "has the weight ", "vj"], ["rve.model", "has the weight ", "vⱼ"]]) attempt(text, () => finish(`HIER with the weights of ${text}`, groups.map(g => {
     const weights = g.map(i => printed(text, start, { [v]: studies[i].vi, "τ²": hier.tau2, "ω²": hier.omega2 })); return { A: sum(weights), b: sum(weights, (x, j) => x * studies[g[j]].yi) }; }), hier));
 

@@ -6192,7 +6192,7 @@ var App = (() => {
       df_gamma
     };
   }
-  function _rveHIERMoM(clusterMap, m, k, p, moderators2, xVec, alpha) {
+  function _rveHIERMoM(clusterMap, m, k, p, columns, xVec, alpha) {
     const B0 = Array.from({ length: p }, () => new Array(p).fill(0));
     const bVec0 = new Array(p).fill(0);
     const clData = [];
@@ -6221,20 +6221,20 @@ var App = (() => {
     const beta0 = Q0.map((row) => row.reduce((acc, v, j) => acc + v * bVec0[j], 0));
     const dot3 = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0);
     const mvMul = (M, v) => M.map((row) => dot3(row, v));
-    for (const ci2 of clData) {
-      ci2.qSX = mvMul(Q0, ci2.SX);
-      ci2.qsumX = mvMul(Q0, ci2.sumX);
+    for (const ci of clData) {
+      ci.qSX = mvMul(Q0, ci.SX);
+      ci.qsumX = mvMul(Q0, ci.sumX);
     }
     const G = Array.from(
       { length: p },
       (_, r) => new Array(p).fill(0).map(
-        (_2, c) => clData.reduce((acc, ci2) => acc + ci2.qsumX[r] * ci2.qsumX[c], 0)
+        (_2, c) => clData.reduce((acc, ci) => acc + ci.qsumX[r] * ci.qsumX[c], 0)
       )
     );
     let Qe = 0, Qa = 0;
-    for (const ci2 of clData) {
+    for (const ci of clData) {
       let sumE = 0;
-      for (const s of ci2.clStudies) {
+      for (const s of ci.clStudies) {
         const xj = xVec(s);
         const ej = s.yi - dot3(xj, beta0);
         Qe += ej * ej / s.vi;
@@ -6245,20 +6245,20 @@ var App = (() => {
     let sumKsq = 0, sumV = 0, sumW = 0;
     let trQJX = 0, trQWJWX = 0, trQWJX = 0, trQWJJX = 0;
     let trQJX_QWJWX = 0, trQWWX = 0, trQJX_QWWX = 0;
-    for (const ci2 of clData) {
-      sumKsq += ci2.ki * ci2.ki;
-      sumV += ci2.SVi;
-      sumW += ci2.SWi;
-      trQJX += dot3(ci2.sumX, ci2.qsumX);
-      trQWJWX += dot3(ci2.SX, ci2.qSX);
-      trQWJX += dot3(ci2.sumX, ci2.qSX);
-      trQWJJX += ci2.ki * dot3(ci2.sumX, ci2.qSX);
+    for (const ci of clData) {
+      sumKsq += ci.ki * ci.ki;
+      sumV += ci.SVi;
+      sumW += ci.SWi;
+      trQJX += dot3(ci.sumX, ci.qsumX);
+      trQWJWX += dot3(ci.SX, ci.qSX);
+      trQWJX += dot3(ci.sumX, ci.qSX);
+      trQWJJX += ci.ki * dot3(ci.sumX, ci.qSX);
       let sxGsx = 0;
-      for (let r = 0; r < p; r++) for (let c = 0; c < p; c++) sxGsx += ci2.SX[r] * G[r][c] * ci2.SX[c];
+      for (let r = 0; r < p; r++) for (let c = 0; c < p; c++) sxGsx += ci.SX[r] * G[r][c] * ci.SX[c];
       trQJX_QWJWX += sxGsx;
     }
-    for (const ci2 of clData) {
-      for (const s of ci2.clStudies) {
+    for (const ci of clData) {
+      for (const s of ci.clStudies) {
         const wj2 = 1 / (s.vi * s.vi);
         const xj = xVec(s);
         const qxj = mvMul(Q0, xj);
@@ -6281,54 +6281,16 @@ var App = (() => {
       omega2 = Math.max(0, ((Qa - C1) * A2 - (Qe - C2) * A1) / momDen);
       tau2 = Math.max(0, (Qe - C2) / A2 - omega2 * (B2 / A2));
     }
-    const theta = omega2 + tau2;
-    const Br = Array.from({ length: p }, () => new Array(p).fill(0));
-    const bVecr = new Array(p).fill(0);
-    for (const ci2 of clData) {
-      for (const s of ci2.clStudies) {
-        const wr = 1 / (s.vi + theta);
-        const xj = xVec(s);
-        for (let r = 0; r < p; r++) {
-          bVecr[r] += wr * xj[r] * s.yi;
-          for (let c = 0; c < p; c++) Br[r][c] += wr * xj[r] * xj[c];
-        }
-      }
-    }
-    const Qr = matInverse(Br);
-    if (Qr === null) return { error: "Singular matrix in second WLS pass." };
-    const betaR = Qr.map((row) => row.reduce((acc, v, j) => acc + v * bVecr[j], 0));
-    const scores = clData.map((ci2) => {
-      const gi = new Array(p).fill(0);
-      for (const s of ci2.clStudies) {
-        const wr = 1 / (s.vi + theta);
-        const xj = xVec(s);
-        const erj = s.yi - dot3(xj, betaR);
-        for (let r = 0; r < p; r++) gi[r] += wr * xj[r] * erj;
-      }
-      return gi;
-    });
-    const scale = m / (m - p);
-    const df = m - p;
-    const crit = tCritical(df, alpha);
-    const coefNames = ["intercept", ...moderators2];
-    const coefs = coefNames.map((name, i) => {
-      const est_i = betaR[i];
-      const se_i = robustSEof(Qr, scores, scale, betaR.map((_, j) => i === j ? 1 : 0));
-      const t_i = se_i > 0 ? est_i / se_i : NaN;
-      const p_i = isFinite(t_i) ? 2 * tCDF(-Math.abs(t_i), df) : NaN;
-      return { name, est: est_i, se: se_i, ci: [est_i - crit * se_i, est_i + crit * se_i], t: t_i, p: p_i };
-    });
-    const { est, se: se2, ci, t, p: pval } = coefs[0];
-    return { est, se: se2, ci, t, p: pval, df, coefs, kCluster: m, k, omega2, tau2 };
+    const fit2 = rveFit([...clusterMap.values()], (s) => 1 / (s.vi + omega2 + tau2), xVec, columns, m - p, alpha);
+    return fit2.error ? fit2 : { ...fit2, k, omega2, tau2 };
   }
   function rvePooled(studies, opts = {}) {
     const rho = opts.rho ?? 0.8;
     const alpha = opts.alpha ?? 0.05;
     const omega2opt = opts.omega2 ?? 0;
     const moderators2 = opts.moderators ?? [];
-    if (rho <= -1 || rho >= 1) return { error: "\u03C1 must be in (\u22121, 1)." };
+    if (!(rho >= 0 && rho <= 1)) return { error: "\u03C1 must be from 0 to 1." };
     const p = 1 + moderators2.length;
-    const rho1 = 1 - rho;
     const valid = studies.filter((s) => {
       if (!s || !isFinite(s.yi) || !isFinite(s.vi) || s.vi <= 0) return false;
       for (const mod of moderators2) if (!isFinite(modValue(s, mod))) return false;
@@ -6341,65 +6303,82 @@ var App = (() => {
     if (m < 2) return { error: "Need at least 2 clusters for RVE." };
     const df = m - p;
     if (df < 1) return { error: `Too few clusters (m=${m}) for ${p} predictors; need m > p.` };
-    const xVec = (s) => [1, ...moderators2.map((mod) => modValue(s, mod))];
-    if (omega2opt === "MoM") return _rveHIERMoM(clusterMap, m, k, p, moderators2, xVec, alpha);
-    const B = Array.from({ length: p }, () => new Array(p).fill(0));
-    const bVec = new Array(p).fill(0);
-    const clList = [];
-    for (const clStudies of clusterMap.values()) {
-      const ki = clStudies.length;
-      const ci2 = rho1 + rho * ki;
-      const WXX = Array.from({ length: p }, () => new Array(p).fill(0));
-      const SX = new Array(p).fill(0);
-      const WXY = new Array(p).fill(0);
-      let SY = 0;
-      for (const s of clStudies) {
-        const wj = 1 / s.vi;
-        const sj = Math.sqrt(wj);
-        const xj = xVec(s);
-        SY += sj * s.yi;
-        for (let r = 0; r < p; r++) {
-          SX[r] += sj * xj[r];
-          WXY[r] += wj * xj[r] * s.yi;
-          for (let c = 0; c < p; c++) WXX[r][c] += wj * xj[r] * xj[c];
-        }
+    const X2 = valid.map((s) => [1, ...moderators2.map((mod) => modValue(s, mod))]);
+    const basis = moderators2.length ? independent(X2) : { Z: X2, back: [[1]] };
+    if (!basis) return { error: "Design matrix is singular (collinear moderators?)." };
+    const rows = new Map(valid.map((s, i) => [s, basis.Z[i]])), xVec = (s) => rows.get(s);
+    const columns = ["intercept", ...moderators2].map((name, i) => ({ name, back: basis.back[i] }));
+    if (omega2opt === "MoM") return _rveHIERMoM(clusterMap, m, k, p, columns, xVec, alpha);
+    const clusters = [...clusterMap.values()];
+    const meanV = new Map(clusters.flatMap((cl) => {
+      const mean2 = cl.reduce((a, s) => a + s.vi, 0) / cl.length;
+      return cl.map((s) => [s, { k: cl.length, v: mean2 }]);
+    }));
+    const weight = (tau22) => (s) => {
+      const { k: k2, v } = meanV.get(s);
+      return 1 / (k2 * (v + tau22));
+    };
+    const first = rveWls(clusters, weight(0), xVec, p);
+    if (first.error) return first;
+    const { V, beta } = first, quad = (a, b) => a.reduce((sum2, x, r) => sum2 + x * V[r].reduce((acc, v, c) => acc + v * b[c], 0), 0);
+    let QE = 0, trXX = 0, trXJX = 0, trWJW = 0, sumW = 0;
+    for (const cl of clusters) {
+      const w = weight(0)(cl[0]), sumX = new Array(p).fill(0);
+      let own = 0;
+      for (const s of cl) {
+        const x = xVec(s), e = s.yi - x.reduce((acc, v, j) => acc + v * beta[j], 0);
+        QE += w * e * e;
+        own += quad(x, x);
+        x.forEach((v, r) => {
+          sumX[r] += v;
+        });
       }
-      for (let r = 0; r < p; r++) {
-        bVec[r] += (WXY[r] - rho * SX[r] * SY / ci2) / rho1;
-        for (let c = 0; c < p; c++) {
-          B[r][c] += (WXX[r][c] - rho * SX[r] * SX[c] / ci2) / rho1;
-        }
-      }
-      clList.push({ SX, ci: ci2, clStudies });
+      const all = quad(sumX, sumX);
+      trXX += w / cl.length * own;
+      trXJX += w / cl.length * (all - own);
+      trWJW += w * w * all;
+      sumW += w * cl.length;
     }
-    const Binv = matInverse(B);
-    if (Binv === null) return { error: "Design matrix is singular (collinear moderators?)." };
-    const beta = Binv.map((row) => row.reduce((acc, v, j) => acc + v * bVec[j], 0));
-    const scores = clList.map(({ SX, ci: ci2, clStudies }) => {
-      const WXE = new Array(p).fill(0);
-      let SE = 0;
-      for (const s of clStudies) {
-        const wj = 1 / s.vi;
-        const sj = Math.sqrt(wj);
-        const xj = xVec(s);
-        const ej = s.yi - xj.reduce((acc, v, j) => acc + v * beta[j], 0);
-        SE += sj * ej;
-        for (let r = 0; r < p; r++) WXE[r] += wj * xj[r] * ej;
+    const denom = sumW - trWJW;
+    const tau2 = denom > 1e-10 * sumW ? Math.max(0, (QE - m + trXX + rho * trXJX) / denom) : 0;
+    const fit2 = rveFit(clusters, weight(tau2), xVec, columns, df, alpha);
+    return fit2.error ? fit2 : { ...fit2, k, rho, tau2 };
+  }
+  function rveWls(clusters, weight, xVec, p) {
+    const B = Array.from({ length: p }, () => new Array(p).fill(0)), b = new Array(p).fill(0);
+    for (const s of clusters.flat()) {
+      const w = weight(s), x = xVec(s);
+      for (let r = 0; r < p; r++) {
+        b[r] += w * x[r] * s.yi;
+        for (let c = 0; c < p; c++) B[r][c] += w * x[r] * x[c];
       }
-      return WXE.map((v, r) => (v - rho * SX[r] * SE / ci2) / rho1);
+    }
+    const V = matInverse(B);
+    if (V === null) return { error: "Design matrix is singular (collinear moderators?)." };
+    return { V, beta: V.map((row) => row.reduce((acc, v, j) => acc + v * b[j], 0)) };
+  }
+  function rveFit(clusters, weight, xVec, columns, df, alpha) {
+    const m = clusters.length, fit2 = rveWls(clusters, weight, xVec, m - df);
+    if (fit2.error) return fit2;
+    const { V, beta } = fit2;
+    const scores = clusters.map((cl) => {
+      const g = new Array(beta.length).fill(0);
+      for (const s of cl) {
+        const w = weight(s), x = xVec(s), e = s.yi - x.reduce((acc, v, j) => acc + v * beta[j], 0);
+        x.forEach((v, r) => {
+          g[r] += w * v * e;
+        });
+      }
+      return g;
     });
-    const scale = m / (m - p);
     const crit = tCritical(df, alpha);
-    const coefNames = ["intercept", ...moderators2];
-    const coefs = coefNames.map((name, i) => {
-      const est_i = beta[i];
-      const se_i = robustSEof(Binv, scores, scale, beta.map((_, j) => i === j ? 1 : 0));
-      const t_i = se_i > 0 ? est_i / se_i : NaN;
-      const p_i = isFinite(t_i) ? 2 * tCDF(-Math.abs(t_i), df) : NaN;
-      return { name, est: est_i, se: se_i, ci: [est_i - crit * se_i, est_i + crit * se_i], t: t_i, p: p_i };
+    const coefs = columns.map(({ name, back }) => {
+      const est2 = back.reduce((acc, v, j) => acc + v * beta[j], 0), se3 = robustSEof(V, scores, m / df, back);
+      const t2 = se3 > 0 ? est2 / se3 : NaN;
+      return { name, est: est2, se: se3, ci: [est2 - crit * se3, est2 + crit * se3], t: t2, p: isFinite(t2) ? 2 * tCDF(-Math.abs(t2), df) : NaN };
     });
-    const { est, se: se2, ci, t, p: pval } = coefs[0];
-    return { est, se: se2, ci, t, p: pval, df, coefs, rho, kCluster: m, k };
+    const { est, se: se2, ci, t, p } = coefs[0];
+    return { est, se: se2, ci, t, p, df, coefs, kCluster: m };
   }
   function meta3level(studies, opts = {}) {
     const method = opts.method ?? "REML";
@@ -9730,8 +9709,9 @@ var App = (() => {
       ["\u03C9\xB2 (within-cluster)", fmtEst(rveResult.omega2)],
       ["\u03C4\xB2 (between-cluster)", fmtEst(rveResult.tau2)]
     ] : [
-      ["Weighting", "CORR (user-specified \u03C1)"],
-      ["\u03C1 (assumed within-cluster correlation)", fmt(rveRho)]
+      ["Weighting", "CORR (Hedges, Tipton & Johnson, 2010)"],
+      ["\u03C1 (assumed within-cluster correlation)", fmt(rveRho)],
+      ["\u03C4\xB2 (between-cluster)", fmtEst(rveResult.tau2)]
     ];
     const rows = [
       ["Pooled estimate", `${fmtEst(est)}, ${widthCiLabel} ${fmtInterval(lo, hi)}`],
@@ -9743,7 +9723,7 @@ var App = (() => {
       ["<em>k</em> (studies)", String(rveResult.k)],
       ...args.m ? [["RE (cluster-robust), for comparison", `${fmtEst(profile.transform(args.m.RE))}  \xB7  RVE estimate is ${rveDirection(rveResult, args.m)}`]] : []
     ];
-    const note = isHier ? "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). HIER MoM: \u03C4\xB2 (between-cluster) and \u03C9\xB2 (within-cluster) estimated via method-of-moments; weights = 1/(v\u2C7C + \u03C4\xB2 + \u03C9\xB2); sandwich SE scale m/(m\u2212p)." : "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). CORR: \u03C1 is assumed, the same for all studies of a cluster; no \u03C4\xB2 is estimated, so the weights do not include it.";
+    const note = isHier ? "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). HIER MoM: \u03C4\xB2 (between-cluster) and \u03C9\xB2 (within-cluster) estimated via method-of-moments; weights = 1/(v\u2C7C + \u03C4\xB2 + \u03C9\xB2); sandwich SE scale m/(m\u2212p)." : "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). CORR: the effects in a cluster have correlated sampling errors; \u03C4\xB2 (between-cluster) estimated via method-of-moments, with the assumed \u03C1; weights = 1/(k\u1D62(v\u0304\u1D62 + \u03C4\xB2)), with k\u1D62 the number and v\u0304\u1D62 the mean variance of the effects in cluster i; sandwich SE scale m/(m\u2212p).";
     return { headers: ["Parameter", "Value"], rows, note: note + sentence(rveNote(rveResult)) };
   }
   function threeLevelData(args) {
@@ -16703,7 +16683,7 @@ Power is averaged over the estimated distribution of true effects, a normal dist
         // RVE                                                                  //
         "rve.model": {
           title: "RVE (Robust Variance Estimation)",
-          body: 'Robust variance estimation (Hedges, Tipton & Johnson 2010) pools effect sizes that depend on each other. It has an estimate of its own, unlike the cluster-robust SE in the summary, which only changes the standard error. Choose the weighting in the settings, under RVE, and click Run.\n\nCORR (default): effects in the same cluster are assumed to have correlated sampling errors, with the correlation \u03C1 that you set (default 0.80). It uses no \u03C4\xB2, unlike the CORR model of the R package robumeta, so the results differ from that model.\n\nHIER MoM: the true effects are assumed to vary between clusters (\u03C4\xB2) and within clusters (\u03C9\xB2). Both are estimated, and study j has the weight 1/(v\u2C7C + \u03C4\xB2 + \u03C9\xB2). \u03C1 is not used. Same as robu(..., modelweights = "HIER", small = FALSE) in robumeta.\n\nIn both, the SE is estimated from the residuals of the clusters, so it also holds if these assumptions are wrong, provided there are enough clusters. The CI uses a t-distribution with m \u2212 1 df, where m is the number of clusters. Moderators are not used.'
+          body: 'Robust variance estimation (Hedges, Tipton & Johnson 2010) pools effect sizes that depend on each other. It has an estimate of its own, unlike the cluster-robust SE in the summary, which only changes the standard error. Choose the weighting in the settings, under RVE, and click Run.\n\nCORR (default): effects in the same cluster are assumed to have correlated sampling errors, for example several outcomes of the same people. Each effect in cluster i gets the weight 1/(k\u1D62 \xB7 (v\u0304\u1D62 + \u03C4\xB2)), where k\u1D62 is the number of effects in the cluster and v\u0304\u1D62 their mean variance. So a cluster does not count more because it has more effects. \u03C4\xB2 is estimated with the correlation \u03C1 that you set (default 0.80), which usually matters little. Same as robu(..., modelweights = "CORR", small = FALSE) in the R package robumeta.\n\nHIER MoM: the true effects are assumed to vary between clusters (\u03C4\xB2) and within clusters (\u03C9\xB2). Both are estimated, and study j has the weight 1/(v\u2C7C + \u03C4\xB2 + \u03C9\xB2). \u03C1 is not used. Same as robu(..., modelweights = "HIER", small = FALSE) in robumeta.\n\nIn both, the SE is estimated from the residuals of the clusters, so it also holds if these assumptions are wrong, provided there are enough clusters. The CI uses a t-distribution with m \u2212 1 df, where m is the number of clusters. Moderators are not used.'
         },
         // Three-level meta-analysis                                           //
         "threelevel.model": {
@@ -18156,28 +18136,24 @@ clusters.</p>
 at least 2 studies in 2 clusters.</p>
 
 <h4>CORR (default): correlated sampling errors</h4>
-<p>For cluster <em>i</em> containing studies <em>j</em>, the working variance-covariance
-matrix <strong>V</strong><sub>i</sub> has:</p>
-<ul>
-  <li>Diagonal: V<sub>i</sub>[j,j] = v<sub>j</sub> (sampling variance of study j)</li>
-  <li>Off-diagonal: V<sub>i</sub>[j,k] = \u03C1 \xB7 \u221A(v<sub>j</sub> \xB7 v<sub>k</sub>)</li>
-</ul>
-<p>where \u03C1 is the assumed within-cluster correlation (default 0.80). The estimate is the generalised least
-squares mean with these matrices. The model has no \u03C4\xB2. The R package <em>robumeta</em> also has a
-model called CORR, but with a \u03C4\xB2 and equal weights within a cluster, so its results differ.</p>
-<p>In formulas: for cluster <em>i</em> with <em>k</em><sub>i</sub>
-studies, define c<sub>i</sub> = (1 \u2212 \u03C1) + \u03C1k<sub>i</sub> and w<sub>j</sub> = 1/v<sub>j</sub>:</p>
-<pre>A<sub>i</sub> = (W<sub>i</sub> \u2212 \u03C1S<sub>i</sub>\xB2/c<sub>i</sub>) / (1 \u2212 \u03C1)     W<sub>i</sub> = \u03A3w<sub>j</sub>,  S<sub>i</sub> = \u03A3\u221Aw<sub>j</sub>
-b<sub>i</sub> = (WY<sub>i</sub> \u2212 \u03C1S<sub>i</sub>\xB7SY<sub>i</sub>/c<sub>i</sub>) / (1 \u2212 \u03C1)  WY<sub>i</sub> = \u03A3w<sub>j</sub>y<sub>j</sub>, SY<sub>i</sub> = \u03A3\u221Aw<sub>j</sub>\xB7y<sub>j</sub>
-\u03B2\u0302  = \u03A3b<sub>i</sub> / \u03A3A<sub>i</sub></pre>
+<p>For several effects from the same people, such as several outcomes of one study. The effects in cluster <em>i</em> have the same weight:
+each of its k<sub>i</sub> effects gets the weight 1/(k<sub>i</sub> \xB7 (v\u0304<sub>i</sub> + \u03C4\xB2)), where v\u0304<sub>i</sub> is the mean of their variances.
+A cluster does not count more because it has more effects.</p>
+<p>\u03C4\xB2 is the variance of the true effects between clusters. It is estimated with the method of moments, for which you choose \u03C1, the assumed
+correlation (default 0.80) of the sampling errors within a cluster. With W<sub>i</sub> = 1/v\u0304<sub>i</sub>, <em>m</em> the number of clusters, and \u03B2\u2080 the mean of all effects with
+the weights w<sub>i</sub> = W<sub>i</sub>/k<sub>i</sub>:</p>
+<pre>Q  = \u03A3w<sub>i</sub>(y<sub>j</sub> \u2212 \u03B2\u2080)\xB2
+R  = \u03A3W<sub>i</sub> \xB7 (1 + \u03C1(k<sub>i</sub> \u2212 1))/k<sub>i</sub>
+\u03C4\xB2 = (Q \u2212 m + R/\u03A3W<sub>i</sub>) / (\u03A3W<sub>i</sub> \u2212 \u03A3W<sub>i</sub>\xB2/\u03A3W<sub>i</sub>), or 0 if this is negative</pre>
+<p>This is the method that Hedges, Tipton &amp; Johnson recommend, and <code>robu(..., modelweights = "CORR", small = FALSE)</code> in the R package robumeta.</p>
 <h4>HIER MoM: true effects that vary between and within clusters</h4>
-<p>The true effects vary between clusters (variance \u03C4\xB2) and between the effects within a cluster (variance \u03C9\xB2). Both are estimated with the
+<p>For example for clusters of several studies by the same laboratory. The true effects vary between clusters (variance \u03C4\xB2) and between the effects within a cluster (variance \u03C9\xB2). Both are estimated with the
 method of moments, and study j has the weight 1/(v<sub>j</sub> + \u03C4\xB2 + \u03C9\xB2). \u03C1 is not used. This is
 <code>robu(..., modelweights = "HIER", small = FALSE)</code> in robumeta.</p>
 
 <h4>Standard error</h4>
-<p>The sum of the weighted residuals of cluster <em>i</em> is g<sub>i</sub> = b<sub>i</sub> \u2212 \u03B2\u0302\xB7A<sub>i</sub>
-(with HIER, A<sub>i</sub> is the sum of the weights in the cluster and b<sub>i</sub> that of the weighted effects). Then:</p>
+<p>The estimate is \u03B2\u0302 = \u03A3b<sub>i</sub> / \u03A3A<sub>i</sub>, where A<sub>i</sub> is the sum of the weights in cluster <em>i</em> and b<sub>i</sub> that of the
+weighted effects. The sum of the weighted residuals of the cluster is g<sub>i</sub> = b<sub>i</sub> \u2212 \u03B2\u0302\xB7A<sub>i</sub>. Then:</p>
 <pre>V\u0302(\u03B2\u0302) = m/(m\u22121) \xB7 \u03A3g<sub>i</sub>\xB2 / (\u03A3A<sub>i</sub>)\xB2</pre>
 <p>where m is the number of clusters. The factor m/(m\u22121) is that of metafor's <code>robust()</code> and of robumeta.
 The CI uses a t-distribution with m \u2212 1 degrees of freedom.
@@ -18196,16 +18172,15 @@ If all effects are equal there are no residuals, and so no SE (&ldquo;\u2014&rdq
       <td style="padding:3px 10px">Sandwich, for the RVE estimate</td></tr>
   <tr><td style="padding:3px 10px 3px 0">\u03C4\xB2 required?</td>
       <td style="padding:3px 10px">Yes (REML/DL etc.)</td>
-      <td style="padding:3px 10px">CORR no; HIER estimates its own</td></tr>
+      <td style="padding:3px 10px">Both estimate their own</td></tr>
   <tr><td style="padding:3px 10px 3px 0">Your choice</td>
       <td style="padding:3px 10px">\u03C4\xB2 estimator</td>
       <td style="padding:3px 10px">CORR (with \u03C1) or HIER</td></tr>
 </table>
 
 <h4>Sensitivity to \u03C1</h4>
-<p>With CORR, the estimate and SE both depend on \u03C1. The default of 0.80 is also that of robumeta.
-Run the analysis with several values (e.g. 0.20, 0.50, 0.80)
-to see how much it matters.</p>
+<p>With CORR, \u03C1 is only used to estimate \u03C4\xB2, and the effect on the results is usually very small, also because the SE does not rely on \u03C1.
+The default of 0.80 is also that of robumeta. To check, run the analysis with several values (e.g. 0.20, 0.50, 0.80).</p>
 
 <h4>Limitations</h4>
 <ul>
@@ -24464,12 +24439,13 @@ structure then.</p>`,
             { yi: 0.8, vi: 0.05, cluster: "3" }
           ],
           expected: {
-            est: 0.3306479,
-            se: 0.09439,
-            ciLow: -0.0754793,
-            ciHigh: 0.7367751,
-            t: 3.5029985,
-            p: 0.072716,
+            est: 0.4333333,
+            se: 0.120185,
+            ciLow: -0.0837812,
+            ciHigh: 0.9504478,
+            t: 3.6055513,
+            p: 0.0690507,
+            tau2: 0.0510833,
             df: 2,
             kCluster: 3,
             k: 6
@@ -24494,12 +24470,13 @@ structure then.</p>`,
             { yi: 0.15, vi: 0.05, cluster: "4" }
           ],
           expected: {
-            est: 0.4121062,
-            se: 0.1663767,
-            ciLow: -0.1173786,
-            ciHigh: 0.9415911,
-            t: 2.4769471,
-            p: 0.0895116,
+            est: 0.3428949,
+            se: 0.1284605,
+            ciLow: -0.0659236,
+            ciHigh: 0.7517135,
+            t: 2.6692641,
+            p: 0.0757379,
+            tau2: 0.0649621,
             df: 3,
             kCluster: 4,
             k: 8
@@ -24524,15 +24501,16 @@ structure then.</p>`,
           ],
           expected: {
             // Intercept (effect at x=0)
-            interceptEst: 0.0115044,
-            interceptSe: 0.1520142,
-            interceptT: 0.0756799,
-            interceptP: 0.9465627,
+            interceptEst: 0.0495154,
+            interceptSe: 0.1251652,
+            interceptT: 0.3956006,
+            interceptP: 0.7306096,
             // Slope (moderator x)
-            slopeEst: 0.131997,
-            slopeSe: 0.0589578,
-            slopeT: 2.238839,
-            slopeP: 0.1545469,
+            slopeEst: 0.1211454,
+            slopeSe: 0.0472469,
+            slopeT: 2.5640916,
+            slopeP: 0.1243562,
+            tau2: 0,
             df: 2,
             kCluster: 4,
             k: 8
@@ -25989,6 +25967,7 @@ structure then.</p>`,
         reportSettings: { ciLevel: "95" },
         expected: [
           { section: "rve", path: "rveResult.est", label: "RVE pooled estimate" },
+          { section: "rve", path: "rveResult.tau2", label: "RVE \u03C4\xB2" },
           { section: "threeLevel", path: "threeLevelResult.mu", label: "3-level pooled estimate" }
         ]
       };
@@ -32048,6 +32027,7 @@ structure then.</p>`,
         bchkExact("df", r.df, bm.expected.df);
         bchkExact("kCluster", r.kCluster, bm.expected.kCluster);
         bchkExact("k", r.k, bm.expected.k);
+        bchk2("tau2", r.tau2, bm.expected.tau2, 1e-6);
         if (bm.moderators.length === 0) {
           bchk2("est", r.est, bm.expected.est, 1e-6);
           bchk2("se", r.se, bm.expected.se, 1e-6);
@@ -32114,7 +32094,7 @@ structure then.</p>`,
         { yi: 0.5, vi: 0.07, cluster: "C", x: 5 },
         { yi: 0.1, vi: 0.1, cluster: "C", x: 6 }
       ];
-      rvechk("rho=1 returns error", rvePooled(s6, { rho: 1 }).error !== void 0);
+      rvechk("rho=NaN returns error", rvePooled(s6, { rho: NaN }).error !== void 0);
       rvechk("rho=-1 returns error", rvePooled(s6, { rho: -1 }).error !== void 0);
       rvechk("rho=1.5 returns error", rvePooled(s6, { rho: 1.5 }).error !== void 0);
       rvechk("k<2 returns error", rvePooled([s6[0]], {}).error !== void 0);
@@ -32143,14 +32123,20 @@ structure then.</p>`,
         rvechk("coefs[0].se = r.se", Math.abs(r.coefs[0].se - r.se) < 1e-12);
       }
       {
-        const feNum = s6.reduce((s, x) => s + x.yi / x.vi, 0);
-        const feDen = s6.reduce((s, x) => s + 1 / x.vi, 0);
-        const feEst = feNum / feDen;
-        const r0 = rvePooled(s6, { rho: 0 });
-        rvechk(
-          "\u03C1=0 est matches FE pooled (tol 1e-10)",
-          !r0.error && Math.abs(r0.est - feEst) < 1e-10
-        );
+        const r1 = rvePooled(s6, { rho: 1 });
+        rvechk("\u03C1 = 1 as robumeta", Math.abs(r1.est - 0.3601633394) < 1e-9 && Math.abs(r1.se - 0.0542086429) < 1e-9 && r1.tau2 === 0);
+      }
+      {
+        const own = [[0.1, 0.04], [0.9, 0.02], [-0.3, 0.05], [0.4, 0.01], [0.7, 0.09]].map(([yi2, vi]) => ({ yi: yi2, vi, se: Math.sqrt(vi), w: 1 / vi })), dl = meta(own, "DL");
+        rvechk("one effect per cluster: \u03C4\xB2 and estimate of DL", dl.tau2 > 0.1 && [0, 0.8, 1].every((rho) => {
+          const r2 = rvePooled(own, { rho });
+          return Math.abs(r2.tau2 - dl.tau2) < 1e-12 && Math.abs(r2.est - dl.RE) < 1e-12;
+        }));
+      }
+      {
+        const sets = [[0.1, 0.04], [0.9, 0.02], [-0.3, 0.05], [0.4, 0.01]].map(([yi2, vi], c) => ({ yi: yi2, vi, cluster: `c${c}` }));
+        const once = rvePooled(sets, { rho: 1 }), twice = rvePooled([...sets, sets[0], sets[0], sets[2]].map((s) => ({ ...s })), { rho: 1 });
+        rvechk("copies of an effect change nothing at \u03C1 = 1", ["est", "se", "tau2"].every((f) => Math.abs(once[f] - twice[f]) < 1e-12));
       }
       const sNoCluster = [
         { yi: 0.1, vi: 0.04 },
@@ -40383,7 +40369,7 @@ structure then.</p>`,
             const reDisp = profile.transform(m.RE);
             const rveMode = ctx.opts.rveMode;
             const rveRho = ctx.opts.rveRho;
-            const rveLine3 = rveMode === "hier" ? `HIER MoM &nbsp;\xB7&nbsp; \u03C9\xB2 = ${fmtEst(rveResult.omega2)} &nbsp;\xB7&nbsp; \u03C4\xB2 = ${fmtEst(rveResult.tau2)} &nbsp;\xB7&nbsp; m = ${rveResult.kCluster} cluster${rveResult.kCluster === 1 ? "" : "s"} &nbsp;\xB7&nbsp; k = ${rveResult.k} studies` : `\u03C1 = ${fmt(rveRho)} &nbsp;\xB7&nbsp; m = ${rveResult.kCluster} cluster${rveResult.kCluster === 1 ? "" : "s"} &nbsp;\xB7&nbsp; k = ${rveResult.k} studies`;
+            const rveLine3 = rveMode === "hier" ? `HIER MoM &nbsp;\xB7&nbsp; \u03C9\xB2 = ${fmtEst(rveResult.omega2)} &nbsp;\xB7&nbsp; \u03C4\xB2 = ${fmtEst(rveResult.tau2)} &nbsp;\xB7&nbsp; m = ${rveResult.kCluster} cluster${rveResult.kCluster === 1 ? "" : "s"} &nbsp;\xB7&nbsp; k = ${rveResult.k} studies` : `CORR &nbsp;\xB7&nbsp; \u03C1 = ${fmt(rveRho)} &nbsp;\xB7&nbsp; \u03C4\xB2 = ${fmtEst(rveResult.tau2)} &nbsp;\xB7&nbsp; m = ${rveResult.kCluster} cluster${rveResult.kCluster === 1 ? "" : "s"} &nbsp;\xB7&nbsp; k = ${rveResult.k} studies`;
             elRveSummary.innerHTML = `
             <div style="font-size:0.8125rem;line-height:1.9;margin-bottom:8px">
               ${hBtn("rve.model")}<b>RVE pooled estimate:</b> ${fmtEst(rveEst)}<br>

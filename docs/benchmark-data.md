@@ -2231,74 +2231,51 @@ df = k − p internally.
 
 ## RVE_BENCHMARKS (rvePooled) — derivation notes
 
-Six benchmark entries covering `rvePooled()` in `regression.js`: RVE-1 through RVE-3 (default ω²=0 mode) and RVE-MoM-1 through RVE-MoM-3 (MoM mode).
+Six benchmark entries covering `rvePooled()` in `regression.js`: RVE-1 through RVE-3 (CORR, the default) and RVE-MoM-1 through RVE-MoM-3 (HIER, `omega2: "MoM"`).
+Both models are those of Hedges, Tipton & Johnson (2010, *Research Synthesis Methods* 1:39–65) and give the same results as `robu()` in robumeta.
 
 ### Landscape of RVE approaches
 
-Four distinct approaches exist in the literature and major packages. None is identical to any other.
+| Approach | WLS weights | Variance components | Sandwich scale | Same as |
+|----------|------------|---------------------|----|---------|
+| **CORR** (default), eqs. 13–17 | 1/(kᵢ(v̄ᵢ + τ²)) | τ², method of moments with an assumed ρ | m/(m−p) | `robu(modelweights = "CORR", small = FALSE)` |
+| **HIER** (`omega2:"MoM"`), eqs. 18–20 | 1/(vᵢⱼ + τ² + ω²) | τ² (between clusters) and ω² (within), method of moments | m/(m−p) | `robu(modelweights = "HIER", small = FALSE)` |
+| **Cluster-robust SE** (not RVE in the app) | 1/(vᵢⱼ + τ²) | τ² of the RE model | m/(m−p) | metafor `robust(rma())` |
 
-| Approach | WLS weights | ρ in WLS? | Variance components | Sandwich scale | Package |
-|----------|------------|-----------|--------------------|----|---------|
-| **App default** (HTJ 2010 CR1) | Σᵢ⁻¹ via Sherman-Morrison (ρ-structured) | ✓ | none (τ²=ω²=0 assumed) | m/(m−p) | — |
-| **App MoM** (`omega2:"MoM"`) | 1/(vᵢⱼ+τ²+ω²) from 2-step | ✗ | τ² (between-cluster) + ω² (within-cluster) via MoM | m/(m−p) | robumeta HIER |
-| **robumeta CORR** (default) | 1/(kᵢ·avg\_vᵢ+τ²) from 1-step | ✗ | τ² only (single component), cluster-average weights | m/(m−p) | robumeta |
-| **metafor `robust()`** | 1/(vᵢⱼ+τ²\_rma) from fitted rma() | ✗ | uses τ² from prior rma() fit, not re-estimated | m/(m−p), its C/(C−p) | metafor |
+The factor m/(m−p) and the t distribution with m−p degrees of freedom are eqs. 7 to 9. p counts the intercept: robumeta's `sqrt(N/(N−(p+1)))`, with p without the intercept, is the same.
 
-**Key differences:**
+### Changed 2026-12-26: CORR is now the model of the paper
 
-- **ρ in WLS:** The app default is the only approach that incorporates the assumed within-cluster correlation ρ into the GLS weights (via the Sherman-Morrison inverse of the block-diagonal covariance). All others use diagonal working weights (ignoring within-cluster correlation in the WLS step, handling it only implicitly through the sandwich).
+Until 1.8.0 CORR was generalised least squares with the working covariance Vᵢ[j,k] = ρ√(vⱼvₖ) and without a τ² (`rma.mv(yi, V)` with V of `vcalc()`, then `robust()`; the app did
+calculate that correctly). This file called it the version most faithful to the paper, without the paper at hand. It is not: the paper gives all effects in a cluster the same weight,
+because the covariances are not known, and includes τ² (p. 44–46). The old model has two weaknesses:
 
-- **Variance components:** The app default and metafor `robust()` do not estimate separate heterogeneity from the cluster structure — they rely on the existing τ² from a prior RE model fit (metafor) or assume none (app). The MoM approaches (robumeta HIER/CORR) estimate heterogeneity directly from cluster-level residuals.
+- Without τ², large studies dominate when the true effects differ.
+- With a high ρ and unequal variances, less precise effects in a cluster get **negative** weights, so the estimate can be outside the range of the effects.
 
-- **robumeta CORR vs HIER:** Both robumeta models use no ρ in WLS, but differ in what they estimate. CORR (robumeta default) uses cluster-average initial weights and estimates a single τ² component. HIER uses 1/vᵢⱼ initial weights and estimates two components (τ² between-cluster, ω² within-cluster, as in robumeta's help page). CORR is conceptually closer to a GLS with exchangeable within-cluster correlation; HIER is a two-level random effects model.
+| Data (effects, clusters) | CORR before (ρ = 0.8) | Effects with a negative weight | CORR now, robumeta |
+|---|---|---|---|
+| Hedges et al. 2010, Table A1 (179, 66) | 0.332 [0.254, 0.409] | 5 | 0.418 [0.315, 0.520] |
+| `dat.assink2016` (100, 17) | 0.123 [0.001, 0.246] | 43 | 0.359 [0.169, 0.549] |
+| `corrdat` (172, 39) | 0.096 [−0.014, 0.206] | 21 | 0.232 [0.106, 0.359] |
+| `hierdat` (68, 15) | −0.183 [−0.645, 0.280] | 32 | 0.286 [0.076, 0.496] |
 
-- **SE scale:** All four use m/(m−p), where p counts the intercept: robumeta's `sqrt(N/(N−(p+1)))`, with p without the intercept, is the same. Without moderators it is m/(m−1).
+The app now gives the paper's own example, Table IV (`docs/published-results.md`). ρ, from 0 to 1, is only used for τ²; between 0.2 and 0.8 the estimates above change by 0.0003 or less.
 
-  **Corrected 2026-12-25:** the app default used m/(m−1) with moderators too, so SEs were too small by √((m−p)/(m−1)). `generate.R` had a copy of the formula with the same factor, so RVE-3 agreed with it. RVE-3 now
-  comes from metafor: `rma.mv()` with the working V of `vcalc()`, then `robust()`. The page never calculated this: its RVE has no moderators, where the two factors are equal.
+### CORR formula
 
-  | Data, moderator | Coefficient | SE before | SE now, metafor | p before | p now, metafor |
-  |---|---|---|---|---|---|
-  | RVE-3 (4 clusters) | intercept | 0.1241 | 0.1520 | .935 | .947 |
-  | RVE-3 | x | 0.0481 | 0.0590 | .111 | .155 |
-  | `dat.konstantopoulos2011`, year (11 clusters) | year | 0.00988 | 0.01041 | .206 | .228 |
-
-- **When they diverge materially:** If τ²>0 or ω²>0 (real heterogeneity between or within clusters beyond sampling error), the MoM approaches re-weight studies toward equal-weight-per-cluster, changing point estimates. The app default keeps ρ-structured GLS weights unchanged. For datasets without heterogeneity (τ²≈0 and ω²≈0), the approaches are close.
-
-**App default is most faithful to HTJ 2010:** Hedges, Tipton & Johnson (2010, *Research Synthesis Methods* 1:39–65) present the ρ-structured WLS + CR1 sandwich as the primary estimator. The variance-component estimation in robumeta is a later extension (Tipton 2015) aimed at improving SE coverage when cluster sizes are heterogeneous.
-
-**Future UI options to consider:**
-- Expose `omega2:"MoM"` as a checkbox ("Estimate heterogeneity between and within clusters") — useful when cluster sizes are heterogeneous and τ² is expected to be non-trivial.
-- Add robumeta CORR as a third mode — requires cluster-average initial weights (different first-pass WLS structure from both current modes).
-- Add metafor-style mode — use τ² from the RE pooled estimate as the working variance inflation rather than 0 or MoM-estimated components.
-
-### Working model (default ω²=0 mode)
-
-Block-diagonal covariance for cluster i:
-- `V_i[j,j] = vi_j` (study j sampling variance)
-- `V_i[j,k] = ρ·√(vi_j·vi_k)` for j≠k in same cluster (ρ = assumed correlation)
-
-Equivalent to `V_i = (1−ρ)·D_i + ρ·d_i·d_i'` where `d_ij = √vi_j`.
-
-### Sherman-Morrison closed form (intercept-only, default mode)
-
-For cluster i with k_i studies, c_i = (1−ρ) + ρ·k_i:
+m clusters; cluster i has kᵢ effects with the mean variance v̄ᵢ; Xᵢ is its design matrix, J a matrix of ones.
 
 ```
-A_i = (W_i − ρ·S_i²/c_i) / (1−ρ)     where W_i = Σwⱼ, S_i = Σ√wⱼ, wⱼ = 1/viⱼ
-b_i = (WY_i − ρ·S_i·SY_i/c_i) / (1−ρ) where WY_i = Σwⱼyⱼ, SY_i = Σ√wⱼ·yⱼ
-β̂  = Σb_i / ΣA_i
+wᵢ  = 1/(kᵢ·v̄ᵢ)                       the same for all effects of a cluster (eq. 13)
+V   = (Σ wᵢXᵢ'Xᵢ)⁻¹,  Q_E = Σ wᵢ·eᵢⱼ²  WLS with these weights
+τ²  = [Q_E − m + tr(V·Σ(wᵢ/kᵢ)Xᵢ'Xᵢ) + ρ·tr(V·Σ(wᵢ/kᵢ)(Xᵢ'JXᵢ − Xᵢ'Xᵢ))] / [Σkᵢwᵢ − tr(V·Σwᵢ²Xᵢ'JXᵢ)], or 0 if negative (eq. 15)
+β̂   = WLS with the weights 1/(kᵢ(v̄ᵢ + τ²)) (eq. 17)
+V̂(β̂) = m/(m−p) · V·(Σgᵢgᵢ')·V,  gᵢ = Xᵢ'Wᵢeᵢ, with V and W from the final weights
 ```
 
-### Sandwich variance (CR1, default mode)
-
-```
-g_i = (WXE_i − ρ·S_i·SE_i/c_i) / (1−ρ)   residual score, WXE_i = Σwⱼeⱼ, SE_i = Σ√wⱼeⱼ
-V̂(β̂) = m/(m−p) · Σg_i² / (ΣA_i)²
-df = m − p  (m = cluster count, p = num predictors including intercept)
-```
-
-For meta-regression (p > 1), A_i and b_i are p×p and p-vectors respectively; V̂(β̂) = m/(m−p)·B⁻¹·(Σg_ig_i')·B⁻¹.
+With one effect per cluster τ² is the DerSimonian-Laird estimator, whatever ρ is (tested in `tests.js`). The program in Appendix B of the paper uses the products √(vⱼvₖ) of the
+single variances instead of v̄ᵢ; robumeta and the app follow eq. 15.
 
 ### MoM mode formula (omega2:"MoM")
 
@@ -2330,7 +2307,7 @@ where `sumXJX = Σᵢ sumXᵢ·sumXᵢ'`, `sumXWJWX = Σᵢ SXᵢ·SXᵢ'`, `sum
 
 ### R reference code
 
-`generate.R` blocks RVE-1 through RVE-3 use metafor: `robust(rma.mv(yi, V, mods), cluster, adjust = TRUE)` with V from `vcalc()`, the working covariance matrix. The app agrees to 7 d.p.
+`generate.R` blocks RVE-1 through RVE-3 use `robu(..., modelweights="CORR", rho=0.80, small=FALSE)`. The app agrees to 7 d.p.
 
 Blocks RVE-MoM-1 through RVE-MoM-3 use `robu(..., modelweights="HIER", small=FALSE)` from the `robumeta` package for the MoM mode. Requires `install.packages("robumeta")`.
 
@@ -2338,9 +2315,9 @@ Blocks RVE-MoM-1 through RVE-MoM-3 use `robu(..., modelweights="HIER", small=FAL
 
 | Entry | Dataset | Moderators | ρ | m | k | df | omega2 mode |
 |-------|---------|-----------|---|---|---|---|---|
-| RVE-1 | 3-cluster 6-study (same as CL-1 data) | none | 0.80 | 3 | 6 | 2 | ω²=0 (default) |
-| RVE-2 | 4-cluster 8-study heterogeneous sizes (same as CL-2 data) | none | 0.80 | 4 | 8 | 3 | ω²=0 (default) |
-| RVE-3 | 4-cluster 8-study | `x` (continuous) | 0.80 | 4 | 8 | 2 | ω²=0 (default) |
+| RVE-1 | 3-cluster 6-study (same as CL-1 data) | none | 0.80 | 3 | 6 | 2 | CORR: τ²=0.0511 |
+| RVE-2 | 4-cluster 8-study heterogeneous sizes (same as CL-2 data) | none | 0.80 | 4 | 8 | 3 | CORR: τ²=0.0650 |
+| RVE-3 | 4-cluster 8-study | `x` (continuous) | 0.80 | 4 | 8 | 2 | CORR: τ²=0.0000 |
 | RVE-MoM-1 | same as RVE-1 | none | n/a | 3 | 6 | 2 | MoM: ω²=0.0224, τ²=0.0094 |
 | RVE-MoM-2 | same as RVE-2 | none | n/a | 4 | 8 | 3 | MoM: ω²=0.0323, τ²=0.0258 |
 | RVE-MoM-3 | 6-cluster 12-study | `x` (continuous) | n/a | 6 | 12 | 4 | MoM: ω²=0.0076, τ²=0.2082 |

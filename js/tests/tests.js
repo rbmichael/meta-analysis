@@ -7040,6 +7040,7 @@ export function runTests() {
       bchkExact("df",       r.df,       bm.expected.df);
       bchkExact("kCluster", r.kCluster, bm.expected.kCluster);
       bchkExact("k",        r.k,        bm.expected.k);
+      bchk("tau2",          r.tau2,     bm.expected.tau2, 1e-6);
 
       if (bm.moderators.length === 0) {
         // Intercept-only: test top-level fields + coefs[0]
@@ -7098,7 +7099,7 @@ export function runTests() {
   }
 
   // ===== RVE (rvePooled) UNIT TESTS =====
-  // Covers: error cases, intercept-only pooling, coefs array, ρ=0 FE
+  // Covers: error cases, intercept-only pooling, coefs array, DL
   // equivalence, df = m−p, moderator regression, missing-value exclusion,
   // collinearity error, singleton clusters, CI width ordering.
   {
@@ -7120,7 +7121,7 @@ export function runTests() {
     ];
 
     // --- Error cases ---
-    rvechk("rho=1 returns error",  rvePooled(s6, { rho: 1  }).error !== undefined);
+    rvechk("rho=NaN returns error", rvePooled(s6, { rho: NaN }).error !== undefined);
     rvechk("rho=-1 returns error", rvePooled(s6, { rho: -1 }).error !== undefined);
     rvechk("rho=1.5 returns error",rvePooled(s6, { rho: 1.5}).error !== undefined);
     rvechk("k<2 returns error",    rvePooled([s6[0]], {}).error !== undefined);
@@ -7152,15 +7153,16 @@ export function runTests() {
       rvechk("coefs[0].se = r.se",        Math.abs(r.coefs[0].se  - r.se)  < 1e-12);
     }
 
-    // At ρ=0 each study is independent → est matches FE pooled mean.
-    {
-      const feNum = s6.reduce((s, x) => s + x.yi / x.vi, 0);
-      const feDen = s6.reduce((s, x) => s + 1 / x.vi, 0);
-      const feEst = feNum / feDen;
-      const r0 = rvePooled(s6, { rho: 0 });
-      rvechk("ρ=0 est matches FE pooled (tol 1e-10)",
-        !r0.error && Math.abs(r0.est - feEst) < 1e-10);
-    }
+    // robumeta: robu(yi ~ 1, studynum = cl, var.eff.size = vi, rho = 1, small = FALSE)
+    { const r1 = rvePooled(s6, { rho: 1 });
+      rvechk("ρ = 1 as robumeta", Math.abs(r1.est - 0.3601633394) < 1e-9 && Math.abs(r1.se - 0.0542086429) < 1e-9 && r1.tau2 === 0); }
+    // One effect per cluster: eq. 15 is then the DerSimonian-Laird estimator, whatever ρ is
+    { const own = [[0.1, 0.04], [0.9, 0.02], [-0.3, 0.05], [0.4, 0.01], [0.7, 0.09]].map(([yi, vi]) => ({ yi, vi, se: Math.sqrt(vi), w: 1 / vi })), dl = meta(own, "DL");
+      rvechk("one effect per cluster: τ² and estimate of DL", dl.tau2 > 0.1 && [0, 0.8, 1].every(rho => { const r = rvePooled(own, { rho }); return Math.abs(r.tau2 - dl.tau2) < 1e-12 && Math.abs(r.est - dl.RE) < 1e-12; })); }
+    // An effect that is entered twice has the weight of one: every cluster counts once
+    { const sets = [[0.1, 0.04], [0.9, 0.02], [-0.3, 0.05], [0.4, 0.01]].map(([yi, vi], c) => ({ yi, vi, cluster: `c${c}` }));
+      const once = rvePooled(sets, { rho: 1 }), twice = rvePooled([...sets, sets[0], sets[0], sets[2]].map(s => ({ ...s })), { rho: 1 });
+      rvechk("copies of an effect change nothing at ρ = 1", ["est", "se", "tau2"].every(f => Math.abs(once[f] - twice[f]) < 1e-12)); }
 
     // --- Singleton cluster fallback (no cluster property) ---
     const sNoCluster = [
