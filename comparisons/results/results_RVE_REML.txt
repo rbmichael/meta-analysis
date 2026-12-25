@@ -6,7 +6,7 @@ Method:        REML
 RVE rho:       0.8
 Studies (k):   8
 Clusters (C):  4
-Generated:     2026-12-26 01:08:54
+Generated:     2026-12-26 11:39:58
 
 Dataset: Synthetic 4-cluster dataset (cluster_data.csv).
 yi = effect size; vi = sampling variance; cluster = cluster ID; mod = continuous moderator.
@@ -54,17 +54,18 @@ R2:                         100.0000%
 
 === SECTION 3: RVE POOLED ESTIMATE (Hedges-Tipton-Johnson 2010) ===
 (Cross-validates js/regression.js rvePooled — RVE_BENCHMARKS style)
-Working model: V_i[j,j]=vi_j, V_i[j,k]=rho*sqrt(vi_j*vi_k), rho=0.8
-metafor: rma.mv() with this V and no random effects, then robust().
+Correlated effects: weights 1/(k_i (mean v_i + tau2)), tau2 by the method of moments, rho=0.8
+robumeta: robu(modelweights = "CORR", small = FALSE).
 Reference: Hedges, Tipton & Johnson (2010, Res Synth Methods 1:39-65).
 
 --- RVE ESTIMATE ---
-RVE est:      0.3592
-SE:           0.0679
-CI:           [0.1432, 0.5752]
-t:            5.2916
+RVE est:      0.4521
+tau2:         0.0231
+SE:           0.0834
+CI:           [0.1865, 0.7176]
+t:            5.4181
 df:           3  (m - 1 = 4 - 1)
-p:            0.0132
+p:            0.0123
 Clusters (m): 4
 
 === KNOWN DIVERGENCES ===
@@ -77,17 +78,17 @@ All differences below are expected. None indicate computation errors.
    Sections 1-2: Sandwich estimator of metafor's robust(), after rma().
      App: robustMeta / metaRegression with cluster IDs.
      Working model: uses RE weights w_i = 1/(vi + tau2).
-   Section 3: HTJ RVE applied to a compound-symmetry working model.
+   Section 3: RVE for correlated effects (Hedges, Tipton & Johnson 2010).
      App: rvePooled with rho=0.8.
-     Working model: V_i[j,k] = rho*sqrt(vi_j*vi_k), no tau2 estimated.
+     Weights 1/(k_i (mean v_i + tau2)), the same for all effects of a cluster.
    These are INDEPENDENT estimates. App displays both; they need not agree.
 
 3. SMALL-SAMPLE FACTOR (no difference from metafor's robust())
    V_rob = (C/(C-p)) * A * B * A  (A=(X'WX)^-1, B=meat).
    clubSandwich's CR1 has the factor C/(C-1) and gives smaller SEs when p > 1.
 
-4. RVE FROM METAFOR
-   rve_pooled() above uses rma.mv() with V of vcalc(), then robust(), as in generate.R
+4. RVE FROM ROBUMETA
+   rve_pooled() above uses robu(modelweights = "CORR", small = FALSE), as in generate.R
    blocks RVE-1 through RVE-3.
 
 5. DF FORMULAS

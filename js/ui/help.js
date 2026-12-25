@@ -1338,9 +1338,10 @@ export const HELP = {
     body:  "Robust variance estimation (Hedges, Tipton & Johnson 2010) pools effect sizes that depend on each other. It " +
            "has an estimate of its own, unlike the cluster-robust SE in the summary, which only changes the standard " +
            "error. Choose the weighting in the settings, under RVE, and click Run.\n\nCORR (default): effects in " +
-           "the same cluster are assumed to have correlated sampling errors, with the correlation ρ that you set " +
-           "(default 0.80). It uses no τ², unlike the CORR model of the R package robumeta, so the results differ from " +
-           "that model.\n\nHIER MoM: the true effects are assumed to vary between clusters (τ²) and within clusters (ω²). " +
+           "the same cluster are assumed to have correlated sampling errors, for example several outcomes of the same people. " +
+           "Each effect in cluster i gets the weight 1/(kᵢ · (v̄ᵢ + τ²)), where kᵢ is the number of effects in the cluster and " +
+           "v̄ᵢ their mean variance. So a cluster does not count more because it has more effects. τ² is estimated with the correlation ρ " +
+           "that you set (default 0.80), which usually matters little. Same as robu(..., modelweights = \"CORR\", small = FALSE) in the R package robumeta.\n\nHIER MoM: the true effects are assumed to vary between clusters (τ²) and within clusters (ω²). " +
            "Both are estimated, and study j has the weight 1/(vⱼ + τ² + ω²). ρ is not used. Same as robu(..., " +
            "modelweights = \"HIER\", small = FALSE) in robumeta.\n\nIn both, the SE is estimated from the residuals of the " +
            "clusters, so it also holds if these assumptions are wrong, provided there are enough clusters. The CI uses " +

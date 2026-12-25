@@ -182,13 +182,15 @@ mv_I2 <- function(r) {                                       # rma.mv() has no I
   W <- solve(as.matrix(r$V)); X <- model.matrix(r); P <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
   100 * r$sigma2 / (sum(r$sigma2) + (r$k - r$p) / sum(diag(P)))
 }
+rve <- function(f, d, weights) {                             # robumeta; each effect of a study is one row
+  d$study <- as.integer(factor(d$cluster)); r <- robumeta::robu(f, data = d, studynum = study, var.eff.size = vi, modelweights = weights, rho = .8, small = FALSE); t <- r$reg_table
+  c(list(est = num(t$b.r), se = num(t$SE), lo = num(t$CI.L), hi = num(t$CI.U), p = num(t$prob), tau2 = num(r$mod_info$tau.sq)), if (weights == "HIER") list(omega2 = num(r$mod_info$omega.sq)))
+}
 for (i in 1:8) {                                             # clustered effects
   m <- sample(4:15, 1); cl <- rep(1:m, sample(1:5, m, TRUE)); k <- length(cl)
   d <- data.frame(cluster = cl, id = 1:k, vi = signif(exp(runif(k, -4, -1)), 6))
   d$yi <- signif(.3 + rnorm(m, 0, .3)[cl] + rnorm(k, 0, .15) + rnorm(k, 0, sqrt(d$vi)), 8)
-  V <- vcalc(vi, cluster = cluster, obs = id, rho = .8, data = d)
-  r <- robust(quiet(rma.mv(yi, V, data = d)), cluster = d$cluster, adjust = TRUE)
-  rec("RVE", d, est = num(r$beta), se = num(r$se), lo = num(r$ci.lb), hi = num(r$ci.ub), p = num(r$pval))
+  for (w in c("CORR", "HIER")) do.call(rec, c(list(paste("RVE", w), d), rve(yi ~ 1, d, w)))
   r <- three_level(d)
   rec("Three-level", d, est = num(r$beta), se = num(r$se), between = num(r$sigma2[1]), within = num(r$sigma2[2]), I2between = mv_I2(r)[1], I2within = mv_I2(r)[2],
       ll = num(logLik(r)), llML = num(logLik(three_level(d, "ML"))))
@@ -215,8 +217,7 @@ rve_sets <- list(                                            # RVE with moderato
   data.frame(cluster = c(1, 1, 2, 2, 3, 3, 4, 4), x = c(1, 2, 3, 4, 2, 5, 3, 6), z = c(0, 1, 1, 0, 1, 1, 0, 0), yi = c(.1, .3, .5, .7, .2, .8, .4, .6), vi = c(.04, .05, .03, .06, .04, .05, .03, .04)),
   data.frame(cluster = 1:7, x = c(3, 1, 4, 1, 5, 9, 2), z = c(0, 0, 1, 1, 0, 1, 0), yi = c(.2, .1, .5, -.1, .4, .9, .3), vi = c(.02, .05, .01, .04, .03, .06, .02)))
 for (d in rve_sets) for (f in c(~ x, ~ x + z)) {
-  V <- vcalc(vi, cluster = cluster, obs = seq_len(nrow(d)), rho = .8, data = d); r <- robust(rma.mv(yi, V, mods = f, data = d), cluster = d$cluster, adjust = TRUE)
-  rec(if (r$p == 2) "RVE, moderator" else "RVE, two moderators", d, est = num(r$beta), se = num(r$se), lo = num(r$ci.lb), hi = num(r$ci.ub), p = num(r$pval))
+  for (w in c("CORR", "HIER")) do.call(rec, c(list(paste0("RVE ", w, if (length(all.vars(f)) == 1) ", moderator" else ", two moderators"), d), rve(update(f, yi ~ .), d, w)))
 }
 shares <- list(                                              # limits beyond 0 and 1, on the scale that is shown
   list(xi = c(0, 1, 0), ni = c(20, 30, 25)), list(xi = c(20, 29, 38, 15, 55), ni = c(20, 30, 40, 15, 60)), list(xi = c(0, 4, 2, 5), ni = c(6, 5, 7, 5)), list(xi = c(15, 40, 5), ni = c(80, 120, 60)))

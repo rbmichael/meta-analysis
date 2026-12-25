@@ -145,10 +145,9 @@ export function runCrosscheck(log = console.log) {
       const m = name === "MH" ? metaMH(s, opt) : metaPeto(s);
       return { est: m.FE, se: m.seFE, Q: m.Q, p: m.pval };
     }
-    if (kind === "RVE") { const r = rvePooled(s, { rho: 0.8 }); return { ...r, lo: r.ci[0], hi: r.ci[1] }; }
-    if (kind.startsWith("RVE, ")) {
-      const { coefs } = rvePooled(s, { rho: 0.8, moderators: kind === "RVE, moderator" ? ["x"] : ["x", "z"] });
-      return { est: coefs.map(c => c.est), se: coefs.map(c => c.se), lo: coefs.map(c => c.ci[0]), hi: coefs.map(c => c.ci[1]), p: coefs.map(c => c.p) };
+    if (kind.startsWith("RVE ")) {
+      const { coefs, tau2, omega2 } = rvePooled(s, { rho: 0.8, omega2: kind.startsWith("RVE HIER") ? "MoM" : 0, moderators: kind.endsWith(", moderator") ? ["x"] : kind.endsWith("moderators") ? ["x", "z"] : [] });
+      return { tau2, omega2, est: coefs.map(c => c.est), se: coefs.map(c => c.se), lo: coefs.map(c => c.ci[0]), hi: coefs.map(c => c.ci[1]), p: coefs.map(c => c.p) };
     }
     if (name === "Shown") {                 // the numbers on the scale that is shown, with limits that no proportion or R² can have
       const m = meta(s, "REML"), f = effectProfiles[opt].transform, each = side => s.map(d => f(d.yi + side * 1.959964 * d.se));

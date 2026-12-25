@@ -3677,13 +3677,9 @@ export const CLUSTER_BENCHMARKS = [
 // =============================================================================
 // RVE_BENCHMARKS — Robust Variance Estimation (rvePooled) benchmarks
 //
-// Each entry drives one rvePooled() call. Expected values are derived from the
-// closed-form Sherman-Morrison formula implemented in analysis.js (rvePooled).
-// The R reference implementation in generate.R blocks RVE-1 through RVE-3
-// manually computes the same formula for independent cross-validation.
-//
-// Working model: Vᵢ[j,j] = vⱼ, Vᵢ[j,k] = ρ·√(vⱼ·vₖ)  (no τ² term)
-// Sandwich SE: CR1 correction m/(m−1); df = m − p (p = num predictors)
+// Each entry drives one rvePooled() call with the default model, correlated effects
+// (Hedges, Tipton & Johnson 2010, eqs. 13 to 17). Reference: generate.R blocks RVE-1 to RVE-3,
+// robu(modelweights = "CORR", small = FALSE) of the R package robumeta.
 // =============================================================================
 export const RVE_BENCHMARKS = [
   {
@@ -3702,12 +3698,13 @@ export const RVE_BENCHMARKS = [
       { yi:  0.80, vi: 0.05, cluster: "3" }
     ],
     expected: {
-      est:       0.3306479,
-      se:        0.0943900,
-      ciLow:    -0.0754793,
-      ciHigh:    0.7367751,
-      t:         3.5029985,
-      p:         0.0727160,
+      est:       0.4333333,
+      se:        0.1201850,
+      ciLow:    -0.0837812,
+      ciHigh:    0.9504478,
+      t:         3.6055513,
+      p:         0.0690507,
+      tau2:      0.0510833,
       df:        2,
       kCluster:  3,
       k:         6
@@ -3732,12 +3729,13 @@ export const RVE_BENCHMARKS = [
       { yi:  0.15, vi: 0.050, cluster: "4" }
     ],
     expected: {
-      est:       0.4121062,
-      se:        0.1663767,
-      ciLow:    -0.1173786,
-      ciHigh:    0.9415911,
-      t:         2.4769471,
-      p:         0.0895116,
+      est:       0.3428949,
+      se:        0.1284605,
+      ciLow:    -0.0659236,
+      ciHigh:    0.7517135,
+      t:         2.6692641,
+      p:         0.0757379,
+      tau2:      0.0649621,
       df:        3,
       kCluster:  4,
       k:         8
@@ -3762,15 +3760,16 @@ export const RVE_BENCHMARKS = [
     ],
     expected: {
       // Intercept (effect at x=0)
-      interceptEst:  0.0115044,
-      interceptSe:   0.1520142,
-      interceptT:    0.0756799,
-      interceptP:    0.9465627,
+      interceptEst:  0.0495154,
+      interceptSe:   0.1251652,
+      interceptT:    0.3956006,
+      interceptP:    0.7306096,
       // Slope (moderator x)
-      slopeEst:      0.1319970,
-      slopeSe:       0.0589578,
-      slopeT:        2.2388390,
-      slopeP:        0.1545469,
+      slopeEst:      0.1211454,
+      slopeSe:       0.0472469,
+      slopeT:        2.5640916,
+      slopeP:        0.1243562,
+      tau2:      0.0000000,
       df:            2,
       kCluster:      4,
       k:             8

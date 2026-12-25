@@ -1,6 +1,6 @@
 # Published meta-analyses reproduced by the app
 
-The app is run on the data of 29 published meta-analyses and compared with the results they report. It passes
+The app is run on the data of 30 published meta-analyses and compared with the results they report. It passes
 if its result rounds to the reported number. This runs in the test suite, or alone with
 `node js/tests/harness/run-published.mjs`.
 
@@ -37,6 +37,7 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Henmi & Copas 2010 | p. 2978 | OR, DL, Henmi-Copas CI |
 | Assink & Wibbelink 2016 | pp. 160, 163–164 | three-level model, I² within and between |
 | Berkey et al. 1998 | Table II; I² from [metafor's website](https://www.metafor-project.org/doku.php/tips:i2_multilevel_multivariate) | multivariate, ML, unstructured, moderator, I² per outcome; meta-regression, EB |
+| Hedges, Tipton & Johnson 2010 (phonics instruction) | Table IV, last row | robust variance, correlated effects, moderator |
 | Fisher & Tipton 2015 | section 6.7 | robust variance, hierarchical weights, moderators |
 | Demir et al. 2024 | abstract | Cronbach's α, Bonett transformation |
 | Michael et al. 2013 | Results | MD, DL |
@@ -100,6 +101,8 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 - **Jackson et al. 2018:** the counts are typed from Table 3. Only the model that the app has is compared (model 7).
 - **Molloy:** the abstract does not say whether r or Fisher's z was pooled. Both give the reported numbers.
 - **Assink:** the paper uses t-based intervals and the app normal ones, so the CI is not compared.
+- **Hedges, Tipton & Johnson:** the study data are Table A1 (`scripts/hedges2010.csv`), with the variance of *d* for two equal groups, 4/n + d²/(2(n − 2)), which gives the
+  variances printed in Appendix B. The first two rows of Table IV average the effects of each study first, which the app does not do.
 - **Fisher & Tipton:** the paper's SEs use a small-sample correction the app does not have, so only coefficients
   and variance components are compared.
 - **Berkey:** each study has its own within-study covariance, which the app's screen cannot take (it asks for one
@@ -128,7 +131,7 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
   direction. The app also counts nine, but one is in the other direction (h = −0.675), and one that the paper must count is just
   short of significance (probably h = 0.307, z = 1.94). For that reason the exact p without the two negative studies (.090) is not compared. The other example,
   Bem 2011, uses one-tailed tests, which the app does not.
-- **Lehmann, Assink, Berkey, Fisher & Tipton:** entered as effects and variances, so these test the pooling, not
+- **Lehmann, Assink, Berkey, Hedges, Fisher & Tipton:** entered as effects and variances, so these test the pooling, not
   the effect-size formulas.
 
 - **Carter et al. 2015:** the study data are Table 1 (`scripts/carter2015.csv`). Three datasets are left out. *Standardized

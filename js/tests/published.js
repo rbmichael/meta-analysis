@@ -178,6 +178,12 @@ export const PUBLISHED = [
     },
   },
   {
+    id: "hedges_reading", covers: "robust variance, correlated effects, moderator",
+    source: "Hedges, Tipton & Johnson 2010, Res Synth Methods 1:39", where: "Table IV, last row",
+    url: "https://doi.org/10.1002/jrsm.5",
+    printed: { "tau2": "0.140", "b0": "0.277", "SE b0": "0.057", "b1": "0.277", "SE b1": "0.097" },
+  },
+  {
     id: "demir", covers: "Cronbach's α (ABT)",
     source: "Demir et al. 2024, Psychol Rep 127:447", where: "abstract",
     url: "https://doi.org/10.1177/00332941221114413",

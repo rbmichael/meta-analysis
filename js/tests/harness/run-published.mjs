@@ -135,6 +135,10 @@ const ANALYSES = {
     const r = rvePooled(s("robumeta_hier"), { omega2: "MoM", moderators: ["followup_c", "followup_m", "binge"] });
     return { "omega2": r.omega2, "tau2": r.tau2, ...Object.fromEntries(r.coefs.map(c => [c.name, c.est])) };
   },
+  hedges_reading: s => {
+    const { tau2, coefs: [b0, b1] } = rvePooled(s("hedges_reading"), { rho: 0.8, moderators: ["phonics"] });
+    return { tau2, "b0": b0.est, "SE b0": b0.se, "b1": b1.est, "SE b1": b1.se };
+  },
   demir: s => {
     const m = meta(s("demir", "ABT"), "REML"), f = effectProfiles.ABT.transform;
     return { "alpha": f(m.RE), "lower": f(m.ciLow), "upper": f(m.ciHigh) };

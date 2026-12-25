@@ -18,8 +18,10 @@ File names are first author and year. To add one, save it in this folder and add
 | `fisher2015.pdf` | Fisher & Tipton 2015, robumeta | arXiv:1503.02220 | published result: robust variance |
 | `francis2012.pdf` | Francis 2012, Too good to be true: Publication bias in two prominent studies from experimental psychology | 10.3758/s13423-012-0227-9 | excess significance (TES): exact p; published result (Table 2) |
 | `francis2013.pdf` | Francis 2013, Replication, statistical consistency, and publication bias | 10.1016/j.jmp.2013.02.003 | excess significance (TES) |
+| `friede2016.pdf` | Friede, Röver, Wandel & Neuenschwander 2017 (online 2016), Meta-analysis of few small studies in orphan diseases | 10.1002/jrsm.1217 | Bayesian analysis: half-normal prior on τ with scale 0.5 or 1 for log odds ratios (section 6) |
 | `harbord2005.pdf` | Harbord, Egger & Sterne 2006 (online 2005), A modified test for small-study effects | 10.1002/sim.2380 | Harbord's test: formula (section 4), when not to use it |
 | `hedges1981.pdf` | Hedges 1981, Distribution theory for Glass's estimator of effect size and related estimators | 10.3102/10769986006002107 | one-sample SMD: variance (p. 117), exact variance (Theorem 1) |
+| `hedges2010.pdf` | Hedges, Tipton & Johnson 2010, Robust variance estimation in meta-regression with dependent effect size estimates | 10.1002/jrsm.5 | RVE: standard error (eqs. 6 to 9), weights for correlated effects (eqs. 13 to 17) and for hierarchical effects (eqs. 18 to 20); example with data (Tables IV and A1) |
 | `henmi2010.pdf` | Henmi & Copas 2010, Confidence intervals for random effects meta-analysis and robustness to publication bias | 10.1002/sim.4029 | Henmi-Copas interval; published result (p. 2978) |
 | `ioannidis2007.pdf` | Ioannidis & Trikalinos 2007, An exploratory test for an excess of significant findings | 10.1177/1740774507079441 | TES |
 | `ioannidis2013.pdf` | Ioannidis 2013, Clarifications on the test for excess significance | 10.1016/j.jmp.2013.03.002 | TES |
@@ -29,6 +31,7 @@ File names are first author and year. To add one, save it in this folder and add
 | `normand1999.pdf` | Normand 1999, Meta-analysis: formulating, evaluating, combining, and reporting | 10.1002/(SICI)1097-0258(19990215)18:3<321::AID-SIM28>3.0.CO;2-P | published results (Tables VII, VIII, X) |
 | `peters2006.pdf` | Peters et al. 2006, Comparison of two methods to detect publication bias | 10.1001/jama.295.6.676 | Peters' test |
 | `preston2004.pdf` | Preston, Ashby & Smyth 2004, Adjusting for publication bias: modelling the selection process | 10.1111/j.1365-2753.2003.00457.x | half-normal and negative exponential selection models; published result (Figs. 2 and 7, Table 1) |
+| `10.1002@jrsm.1475.pdf` | Röver et al. 2021, On weakly informative prior distributions for the heterogeneity parameter in Bayesian random-effects meta-analysis | 10.1002/jrsm.1475 | Bayesian analysis: how to choose the prior on τ for each kind of effect (section 4), examples (section 5) |
 | `rucker2008.pdf` | Rücker, Schwarzer & Carpenter 2008, Arcsine test for publication bias in meta-analyses with binary outcomes | 10.1002/sim.2971 | Rücker's tests without and with τ² (section 2, "AS-Egger" and "AS-Thompson") |
 | `simmons2017.pdf`, `simmons2017_disclosure.xlsx` | Simmons & Simonsohn 2017, Power posing: P-curving the evidence, and its disclosure table | 10.1177/0956797616658563 | published result: p-curve |
 | `simonsohn2014.pdf` | Simonsohn, Nelson & Simmons 2014, P-curve: A key to the file-drawer | 10.1037/a0033242 | p-curve |

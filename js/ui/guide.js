@@ -1333,28 +1333,24 @@ clusters.</p>
 at least 2 studies in 2 clusters.</p>
 
 <h4>CORR (default): correlated sampling errors</h4>
-<p>For cluster <em>i</em> containing studies <em>j</em>, the working variance-covariance
-matrix <strong>V</strong><sub>i</sub> has:</p>
-<ul>
-  <li>Diagonal: V<sub>i</sub>[j,j] = v<sub>j</sub> (sampling variance of study j)</li>
-  <li>Off-diagonal: V<sub>i</sub>[j,k] = ρ · √(v<sub>j</sub> · v<sub>k</sub>)</li>
-</ul>
-<p>where ρ is the assumed within-cluster correlation (default 0.80). The estimate is the generalised least
-squares mean with these matrices. The model has no τ². The R package <em>robumeta</em> also has a
-model called CORR, but with a τ² and equal weights within a cluster, so its results differ.</p>
-<p>In formulas: for cluster <em>i</em> with <em>k</em><sub>i</sub>
-studies, define c<sub>i</sub> = (1 − ρ) + ρk<sub>i</sub> and w<sub>j</sub> = 1/v<sub>j</sub>:</p>
-<pre>A<sub>i</sub> = (W<sub>i</sub> − ρS<sub>i</sub>²/c<sub>i</sub>) / (1 − ρ)     W<sub>i</sub> = Σw<sub>j</sub>,  S<sub>i</sub> = Σ√w<sub>j</sub>
-b<sub>i</sub> = (WY<sub>i</sub> − ρS<sub>i</sub>·SY<sub>i</sub>/c<sub>i</sub>) / (1 − ρ)  WY<sub>i</sub> = Σw<sub>j</sub>y<sub>j</sub>, SY<sub>i</sub> = Σ√w<sub>j</sub>·y<sub>j</sub>
-β̂  = Σb<sub>i</sub> / ΣA<sub>i</sub></pre>
+<p>For several effects from the same people, such as several outcomes of one study. The effects in cluster <em>i</em> have the same weight:
+each of its k<sub>i</sub> effects gets the weight 1/(k<sub>i</sub> · (v̄<sub>i</sub> + τ²)), where v̄<sub>i</sub> is the mean of their variances.
+A cluster does not count more because it has more effects.</p>
+<p>τ² is the variance of the true effects between clusters. It is estimated with the method of moments, for which you choose ρ, the assumed
+correlation (default 0.80) of the sampling errors within a cluster. With W<sub>i</sub> = 1/v̄<sub>i</sub>, <em>m</em> the number of clusters, and β₀ the mean of all effects with
+the weights w<sub>i</sub> = W<sub>i</sub>/k<sub>i</sub>:</p>
+<pre>Q  = Σw<sub>i</sub>(y<sub>j</sub> − β₀)²
+R  = ΣW<sub>i</sub> · (1 + ρ(k<sub>i</sub> − 1))/k<sub>i</sub>
+τ² = (Q − m + R/ΣW<sub>i</sub>) / (ΣW<sub>i</sub> − ΣW<sub>i</sub>²/ΣW<sub>i</sub>), or 0 if this is negative</pre>
+<p>This is the method that Hedges, Tipton &amp; Johnson recommend, and <code>robu(..., modelweights = "CORR", small = FALSE)</code> in the R package robumeta.</p>
 <h4>HIER MoM: true effects that vary between and within clusters</h4>
-<p>The true effects vary between clusters (variance τ²) and between the effects within a cluster (variance ω²). Both are estimated with the
+<p>For example for clusters of several studies by the same laboratory. The true effects vary between clusters (variance τ²) and between the effects within a cluster (variance ω²). Both are estimated with the
 method of moments, and study j has the weight 1/(v<sub>j</sub> + τ² + ω²). ρ is not used. This is
 <code>robu(..., modelweights = "HIER", small = FALSE)</code> in robumeta.</p>
 
 <h4>Standard error</h4>
-<p>The sum of the weighted residuals of cluster <em>i</em> is g<sub>i</sub> = b<sub>i</sub> − β̂·A<sub>i</sub>
-(with HIER, A<sub>i</sub> is the sum of the weights in the cluster and b<sub>i</sub> that of the weighted effects). Then:</p>
+<p>The estimate is β̂ = Σb<sub>i</sub> / ΣA<sub>i</sub>, where A<sub>i</sub> is the sum of the weights in cluster <em>i</em> and b<sub>i</sub> that of the
+weighted effects. The sum of the weighted residuals of the cluster is g<sub>i</sub> = b<sub>i</sub> − β̂·A<sub>i</sub>. Then:</p>
 <pre>V̂(β̂) = m/(m−1) · Σg<sub>i</sub>² / (ΣA<sub>i</sub>)²</pre>
 <p>where m is the number of clusters. The factor m/(m−1) is that of metafor's <code>robust()</code> and of robumeta.
 The CI uses a t-distribution with m − 1 degrees of freedom.
@@ -1373,16 +1369,15 @@ If all effects are equal there are no residuals, and so no SE (&ldquo;—&rdquo;
       <td style="padding:3px 10px">Sandwich, for the RVE estimate</td></tr>
   <tr><td style="padding:3px 10px 3px 0">τ² required?</td>
       <td style="padding:3px 10px">Yes (REML/DL etc.)</td>
-      <td style="padding:3px 10px">CORR no; HIER estimates its own</td></tr>
+      <td style="padding:3px 10px">Both estimate their own</td></tr>
   <tr><td style="padding:3px 10px 3px 0">Your choice</td>
       <td style="padding:3px 10px">τ² estimator</td>
       <td style="padding:3px 10px">CORR (with ρ) or HIER</td></tr>
 </table>
 
 <h4>Sensitivity to ρ</h4>
-<p>With CORR, the estimate and SE both depend on ρ. The default of 0.80 is also that of robumeta.
-Run the analysis with several values (e.g. 0.20, 0.50, 0.80)
-to see how much it matters.</p>
+<p>With CORR, ρ is only used to estimate τ², and the effect on the results is usually very small, also because the SE does not rely on ρ.
+The default of 0.80 is also that of robumeta. To check, run the analysis with several values (e.g. 0.20, 0.50, 0.80).</p>
 
 <h4>Limitations</h4>
 <ul>
