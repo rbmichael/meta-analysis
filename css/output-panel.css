@@ -314,6 +314,9 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* #results th is left-aligned: in the multivariate tables the headings must stand over their numbers */
+#results .reg-table th:not(:first-child) { text-align: right; }
+
 .reg-table th:first-child,
 .reg-table td:first-child {
   text-align: left;

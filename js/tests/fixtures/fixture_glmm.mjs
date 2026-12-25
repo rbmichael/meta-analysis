@@ -49,7 +49,7 @@ export default {
     { section: 'summary', path: 'm.seRE' },
     { section: 'summary', path: 'm.tau2' },
     { section: 'summary', path: 'm.tauCI.1', label: 'τ², upper limit' },
-    { section: 'summary', path: 'm.I2' },
+    { section: 'summary', path: 'm.I2', pct: true },
     { section: 'summary', path: 'm.H2CI.1',  label: 'H², upper limit' },
     { section: 'summary', path: 'm.Q',    label: 'Q (likelihood ratio)' },
     { section: 'summary', path: 'm.stat', label: 'z' },

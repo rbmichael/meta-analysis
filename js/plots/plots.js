@@ -128,8 +128,8 @@ import { chiSquareCDF, normalQuantile, modValue } from "../core/utils.js";
 import { Z_95 } from "../core/constants.js";
 import { PLOT_THEMES, ROB_COLORS, ROB_BORDERS, BW_DASHES } from "./plotThemes.js";
 import { rcsBasis, studyWeights, validStudies } from "../stats/analysis.js";
-import { fmt, fmtLimit, fmtInterval, fmtP_APA } from "../core/format.js";
-import { GLMM_MARKER_NOTE, sdScaleNote } from "../io/sections.js";
+import { fmt, fmtEst, fmtInterval, fmtLevel, fmtP_APA, fmtPct, fmtWeight } from "../core/format.js";
+import { GLMM_MARKER_NOTE, sdScaleNote, ciMethodName, seName } from "../io/sections.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { textWidth, fitText, nameColumn, effectDomain, cutDomain, effectTicks, tickLabel, placeLabels } from "./plotHelpers.js";
 
@@ -655,7 +655,7 @@ export function drawBubble(studies, reg, mod, container, options = {}) {
   const isLinear = transform === "linear" || colIdxs.length <= 1;
 
   // ---- Marginal line: hold every other predictor at its mean (see bubbleWeights()) ----
-  const { beta, colNames, vcov, crit, s2 } = reg;
+  const { beta, se, colNames, vcov, crit, s2 } = reg;
 
   // wmeans[i] = mean of column i.
   // Skip intercept (always 1) and ALL focal moderator columns (set per x).
@@ -702,12 +702,12 @@ export function drawBubble(studies, reg, mod, container, options = {}) {
       .attr("stroke-width", 1.2),
     s => {
       const fitted = fitAt(modValue(s, modName));
-      return `<b>${escapeHTML(s.label)}</b><br>${escapeHTML(modName)}: ${escapeHTML(String(modValue(s, modName)))}<br>yi: ${s.yi.toFixed(3)}${Number.isFinite(fitted) ? `<br>ŷ: ${fitted.toFixed(3)}` : ""}`;   // with an interaction there is no line
+      return `<b>${escapeHTML(s.label)}</b><br>${escapeHTML(modName)}: ${escapeHTML(String(modValue(s, modName)))}<br>yi: ${fmtEst(s.yi)}${Number.isFinite(fitted) ? `<br>ŷ: ${fmtEst(fitted)}` : ""}`;   // with an interaction there is no line
     }
   );
 
   const titleSuffix = isLinear
-    ? `β = ${colIdxs.length ? fmt(beta[colIdxs[0]]) : "NA"}`
+    ? `β = ${colIdxs.length ? fmtEst(beta[colIdxs[0]], se?.[colIdxs[0]]) : "—"}`
     : transform.startsWith("rcs") ? `RCS (${transform.slice(3)} knots)` : transform;
   drawBubbleDecoration(svg, g, {
     xScale, yScale, modName, yLabel: `Effect size yi${sdScaleNote(options.profile ?? {})}`, titleSuffix, T,
@@ -755,7 +755,7 @@ export function drawPartialResidualBubble(studies, reg, mod, container, options 
   const basisAt  = x => evalModBasis(x - centre, transform, reg.modKnots?.[modName]);
   const isLinear = transform === "linear" || colIdxs.length <= 1;
 
-  const { beta, colNames, vcov, crit, s2 } = reg;
+  const { beta, se, colNames, vcov, crit, s2 } = reg;
 
   // wmeans: skip ALL focal moderator columns.
   const colIdxSet = new Set(colIdxs);
@@ -818,12 +818,12 @@ export function drawPartialResidualBubble(studies, reg, mod, container, options 
     s => {
       const i      = valid.indexOf(s);
       const fitted = partialFitAt(modValue(s, modName));
-      return `<b>${escapeHTML(s.label)}</b><br>${escapeHTML(modName)}: ${escapeHTML(String(modValue(s, modName)))}<br>y*: ${partialY[i].toFixed(3)}${Number.isFinite(fitted) ? `<br>ŷ: ${fitted.toFixed(3)}` : ""}`;   // with an interaction there is no line
+      return `<b>${escapeHTML(s.label)}</b><br>${escapeHTML(modName)}: ${escapeHTML(String(modValue(s, modName)))}<br>y*: ${fmtEst(partialY[i])}${Number.isFinite(fitted) ? `<br>ŷ: ${fmtEst(fitted)}` : ""}`;   // with an interaction there is no line
     }
   );
 
   const titleSuffix = isLinear
-    ? `β = ${fmt(beta[colIdxs[0]])}, partial residual`
+    ? `β = ${fmtEst(beta[colIdxs[0]], se?.[colIdxs[0]])}, partial residual`
     : (transform.startsWith("rcs") ? `RCS (${transform.slice(3)} knots)` : transform) + ", partial residual";
   drawBubbleDecoration(svg, g, {
     xScale, yScale, modName, yLabel: `Partial residual${sdScaleNote(options.profile ?? {})}`, titleSuffix, T,
@@ -917,8 +917,8 @@ function forestDrawStudyRows(ctx, pageStudies, studies, studyCrit, widthCiLabel,
       const ef_disp = profile.transform(d.yi);
       const lo_disp = profile.transform(d.yi - studyCrit * d.se);
       const hi_disp = profile.transform(d.yi + studyCrit * d.se);
-      return `${escapeHTML(d.label)}<br>Effect: ${fmt(ef_disp)}<br>` +
-        `${widthCiLabel} (${ciMethodLabel}): ${fmt(lo_disp)} – ${fmt(hi_disp)}`;
+      return `${escapeHTML(d.label)}<br>Effect: ${fmtEst(ef_disp)}<br>` +
+        `${widthCiLabel} (${ciMethodLabel}): ${fmtInterval(lo_disp, hi_disp)}`;
     }
   );
 }
@@ -1029,9 +1029,9 @@ function forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m,
     const ef  = profile.transform(d.yi);
     const lo  = profile.transform(d.yi - studyCrit * d.se);
     const hi  = profile.transform(d.yi + studyCrit * d.se);
-    const efStr = fmt(ef);
-    const ciStr = `[${fmt(lo)}, ${fmt(hi)}]`;
-    const wPct  = !d.filled && isFinite(weights?.get(d)) ? fmt(weights.get(d), 1) + "%" : "—";
+    const efStr = fmtEst(ef);
+    const ciStr = fmtInterval(lo, hi);
+    const wPct  = d.filled ? "—" : fmtWeight(weights?.get(d));
 
     svg.append("text")
       .attr("x", efAnnotX).attr("y", rowMid)
@@ -1052,7 +1052,7 @@ function forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m,
     const efT   = profile.transform(ef);
     const loT   = profile.transform(lo);
     const hiT   = profile.transform(hi);
-    const efStr = fmt(efT);
+    const efStr = fmtEst(efT);
     const ciStr = isFinite(ef) ? fmtInterval(loT, hiT) : "";
     svg.append("text")
       .attr("x", efAnnotX).attr("y", yMid + 4)
@@ -1085,7 +1085,7 @@ function forestDrawPredictionInterval(ctx, m, showRE) {
     .attr("stroke", T.pi).attr("stroke-width", T.piStrokeWidth));
 
   const pi_disp = { lb: profile.transform(m.predLow), ub: profile.transform(m.predHigh) };
-  const piText = `Prediction interval: ${fmt(pi_disp.lb)} to ${fmt(pi_disp.ub)}`;
+  const piText = `Prediction interval: ${fmtInterval(pi_disp.lb, pi_disp.ub)}`;
   const halfW  = textWidth(piText, L.labelPx, { family: T.fontFamily }) / 2 + 4;       // under the interval, but within the plot
   svg.append("text")
     .attr("x", Math.max(L.labelW + halfW, Math.min(L.annotX0 - halfW, x(m.RE)))).attr("y", L.piY + 15).attr("text-anchor", "middle")
@@ -1101,11 +1101,11 @@ function forestDrawHetSummary(ctx, m) {
     .attr("x", L.labelW + L.plotW / 2).attr("y", L.hetY).attr("text-anchor", "middle")
     .style("font-size", L.annotFontSize).style("font-family", T.fontFamily)
     .attr("fill", T.fgMuted);
-  t.append("tspan").text(`Heterogeneity:  ${m.isMH || m.isPeto ? "" : `τ² = ${fmt(m.tau2)},  `}`);
+  t.append("tspan").text(`Heterogeneity:  ${m.isMH || m.isPeto ? "" : `τ² = ${fmtEst(m.tau2)},  `}`);
   t.append("tspan").style("font-style", "italic").text("I");
-  t.append("tspan").text(`² = ${isFinite(m.I2) ? fmt(m.I2, 1) + "%" : "—"},  `);
+  t.append("tspan").text(`² = ${fmtPct(m.I2)},  `);
   t.append("tspan").style("font-style", "italic").text("Q");
-  t.append("tspan").text(`(df=${isFinite(m.df) ? m.df : "—"}) = ${fmt(m.Q, 2)},  `);
+  t.append("tspan").text(`(${isFinite(m.df) ? m.df : "—"}) = ${fmt(m.Q)},  `);
   t.append("tspan").style("font-style", "italic").text("p");
   t.append("tspan").text(` ${fmtP_APA(Qp)}`); }
 }
@@ -1130,12 +1130,11 @@ export function drawForest(studies, m, options = {}) {
 
   // Accessible description with key stats for screen readers
   { const re_t = isFinite(m.RE) ? profile.transform(m.RE) : NaN;
-    const num  = v => isOpen(v) ? fmtLimit(v) : +v.toFixed(3);
     const desc = [
       `${kText(studies)} studies`,
-      isFinite(re_t) ? `${fixedName || (m.isGLMM ? "GLMM" : "RE")} = ${num(re_t)} [${num(profile.transform(m.ciLow))}, ${num(profile.transform(m.ciHigh))}]` : null,
-      isFinite(m.tau2) && !fixedName ? `τ² = ${m.tau2.toFixed(4)}` : null,
-      isFinite(m.I2)   ? `I² = ${m.I2.toFixed(1)}%`  : null,
+      isFinite(re_t) ? `${fixedName || (m.isGLMM ? "GLMM" : "RE")} = ${fmtEst(re_t)} ${fmtInterval(profile.transform(m.ciLow), profile.transform(m.ciHigh))}` : null,
+      isFinite(m.tau2) && !fixedName ? `τ² = ${fmtEst(m.tau2)}` : null,
+      isFinite(m.I2)   ? `I² = ${fmtPct(m.I2)}`  : null,
     ].filter(Boolean).join("; ");
     svg.append("desc").text(desc); }
 
@@ -1168,7 +1167,7 @@ export function drawForest(studies, m, options = {}) {
   L.labelW  = Math.max(nameColumn(studies.map(d => d.label ?? ""), L.labelPx, T, { min: 70, gap: 16 }), nameColumn(pooledNames, L.labelPx, T, { min: 70, gap: 16, bold: true }));
   // No column of weights with a GLMM. Wider if the numbers need it
   const numbersW = Math.max(...[...studies.map(d => [d.yi, d.yi - studyCrit * d.se, d.yi + studyCrit * d.se]), [m.RE, m.ciLow, m.ciHigh], [m.FE, feCiLow, feCiHigh]]
-    .map(row => { const [e, lo, hi] = row.map(profile.transform); return textWidth(`${fmt(e)} ${fmtInterval(lo, hi)}`, parseFloat(L.annotFontSize), { family: T.fontFamily }); }));
+    .map(row => { const [e, lo, hi] = row.map(profile.transform); return textWidth(`${fmtEst(e)} ${fmtInterval(lo, hi)}`, parseFloat(L.annotFontSize), { family: T.fontFamily }); }));
   L.annotW  = Math.max(m.isGLMM ? 190 : 240, Math.ceil(numbersW) + (m.isGLMM ? 18 : 78));
   L.totalW  = L.labelW + L.plotW + L.annotW;
   L.summaryH = isLastPage ? (showBoth ? 152 : 132) + (m.isGLMM ? 14 : 0) : 62;
@@ -1291,11 +1290,10 @@ export function drawForest(studies, m, options = {}) {
       showBoth ? L.feDiamondY : L.diamondY,
       T.accentFE, T.accentFE,
       showBoth ? "Fixed" : "Fixed-effect",
-      "Fixed-effect model CI (Normal/Z)", L.diamondHH);
+      "Fixed-effect model CI: Normal (z)", L.diamondHH);
   }
   if (showRE) {
-    const reTooltip = ciMethod === "KH" ? "Knapp-Hartung CI (adjusted variance)"
-      : ciMethod === "t" ? "t-distribution CI" : "Normal (Wald) CI";
+    const reTooltip = ciMethod === "KH" ? "Knapp-Hartung CI (adjusted variance)" : `${ciMethodName(ciMethod)} CI`;
     forestDrawDiamond(ctx, m.RE, m.ciLow, m.ciHigh,
       L.diamondY, T.accent, T.accentText,
       fixedName || (showBoth ? "Random" : "Random-effects"),
@@ -1373,7 +1371,7 @@ function funnelDrawStudies(svg, studies, x, y, dotFill, dotStroke, dotFillImp, d
     .attr("fill",   d => d.filled ? dotFillImp : dotFill)
     .attr("pointer-events", "all")
     .attr("stroke", d => d.filled ? dotStrImp  : dotStroke),
-    d => `<b>${escapeHTML(d.label ?? "")}</b><br>Effect: ${fmt(profile.transform(d.yi))}<br>SE: ${d.se.toFixed(3)}${d.filled ? "<br><i>(imputed)</i>" : ""}`);
+    d => `<b>${escapeHTML(d.label ?? "")}</b><br>Effect: ${fmtEst(profile.transform(d.yi))}<br>${seName(profile)}: ${fmtEst(d.se)}${d.filled ? "<br><i>(imputed)</i>" : ""}`);
 }
 
 function funnelDrawEggerLine(svg, egger, studies, x, y, T, clipId) {
@@ -1665,14 +1663,14 @@ export function drawInfluencePlot(influence, options = {}) {
       .attr("x1", x(hatThresh)).attr("x2", x(hatThresh))
       .attr("y1", 0).attr("y2", iH)
       .attr("stroke", T.border).attr("stroke-dasharray", "4,3")
-      .append("title").text(`Hat threshold = 2/k = ${hatThresh.toFixed(3)}`);
+      .append("title").text(`Hat threshold = 2/k = ${fmt(hatThresh)}`);
   }
   if (isFinite(y(cookThresh))) {
     g.append("line")
       .attr("x1", 0).attr("x2", iW)
       .attr("y1", y(cookThresh)).attr("y2", y(cookThresh))
       .attr("stroke", T.border).attr("stroke-dasharray", "4,3")
-      .append("title").text(`Cook's D threshold = 4/k = ${cookThresh.toFixed(3)}`);
+      .append("title").text(`Cook's D threshold = 4/k = ${fmt(cookThresh)}`);
   }
 
   // ----------- POINTS -----------
@@ -1701,7 +1699,7 @@ export function drawInfluencePlot(influence, options = {}) {
           return T.fgMuted;
         })
         .attr("opacity", 0.85),
-      d => `${escapeHTML(d.label)}<br>Hat: ${d.hat.toFixed(4)}<br>Cook's D: ${d.cookD.toFixed(4)}`
+      d => `${escapeHTML(d.label)}<br>Hat: ${fmt(d.hat)}<br>Cook's D: ${fmt(d.cookD)}`
     );
   } else {
     attachTooltip(
@@ -1718,7 +1716,7 @@ export function drawInfluencePlot(influence, options = {}) {
                             : (d.highLeverage || d.highCookD) ? T.colorWarning
                             : T.fgMuted)
         .attr("opacity", 0.85),
-      d => `${escapeHTML(d.label)}<br>Hat: ${d.hat.toFixed(4)}<br>Cook's D: ${d.cookD.toFixed(4)}`
+      d => `${escapeHTML(d.label)}<br>Hat: ${fmt(d.hat)}<br>Cook's D: ${fmt(d.cookD)}`
     );
   }
 
@@ -1872,7 +1870,7 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
       .attr("x", margin.left + plotW + 6).attr("y", margin.top + cy + 4)
       .style("font-size", FONT_SIZE.tickLabel)
       .attr("fill", colour)
-      .text(fmt(r.re_disp));
+      .text(fmtEst(r.re_disp));
 
     // Invisible hit rect for tooltip
     const hitX1 = Math.min(x1 ?? cx ?? 0, cx ?? 0);
@@ -1883,10 +1881,10 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
         .attr("width", Math.max(hitX2 - hitX1 + 8, 20)).attr("height", rowH)
         .attr("fill", "transparent"),
       () => `<b>After: ${escapeHTML(r.addedLabel)}</b> (k = ${r.k})<br>` +
-            `RE = ${fmt(r.re_disp)}&nbsp; ` +
+            `RE = ${fmtEst(r.re_disp)}&nbsp; ` +
             `${options.ciLabel ?? "95% CI"} ${fmtInterval(r.lo_disp, r.hi_disp)}<br>` +
-            `τ² = ${fmt(r.tau2)}&nbsp; ` +
-            `I² = ${fmt(r.I2, 1)}%`
+            `τ² = ${fmtEst(r.tau2)}&nbsp; ` +
+            `I² = ${fmtPct(r.I2)}`
     );
   });
 
@@ -1993,7 +1991,7 @@ export function drawCumulativeFunnel(cumulativeStudies, cumResults, profile, ste
       .attr("r", 4)
       .attr("fill",   T.bgSurfaceHover)
       .attr("stroke", T.fgSubtle),
-    d => `<b>${escapeHTML(d.label ?? "")}</b><br>yi = ${d.yi.toFixed(3)}&nbsp; SE = ${d.se.toFixed(3)}`
+    d => `<b>${escapeHTML(d.label ?? "")}</b><br>yi = ${fmtEst(d.yi)}&nbsp; SE = ${fmtEst(d.se)}`
   );
 
   if (newStudy) {
@@ -2005,7 +2003,7 @@ export function drawCumulativeFunnel(cumulativeStudies, cumResults, profile, ste
         .attr("fill",         T.accentLight)
         .attr("stroke",       T.accent)
         .attr("stroke-width", 1.5),
-      d => `<b>${escapeHTML(d.label ?? "")}</b> ← added at this step<br>yi = ${d.yi.toFixed(3)}&nbsp; SE = ${d.se.toFixed(3)}`
+      d => `<b>${escapeHTML(d.label ?? "")}</b> ← added at this step<br>yi = ${fmtEst(d.yi)}&nbsp; SE = ${fmtEst(d.se)}`
     );
   }
 
@@ -2032,7 +2030,7 @@ export function drawCumulativeFunnel(cumulativeStudies, cumResults, profile, ste
         .attr("y", y(0) + 12)
         .attr("fill", T.accentText)
         .style("font-size", FONT_SIZE.annot)
-        .text(reDisp.toFixed(3));
+        .text(fmtEst(reDisp));
     }
   }
 
@@ -2485,9 +2483,9 @@ export function drawOrchardPlot(studies, m, profile, options = {}) {
           .attr("stroke", T.bgSurface)
           .attr("stroke-width", 0.8),
         d => {
-          const seVal = (d.se || Math.sqrt(Math.max(d.vi, 0))).toFixed(3);
+          const seVal = fmtEst(d.se || Math.sqrt(Math.max(d.vi, 0)));
           const yi_t  = profile.transform(d.yi);
-          return `<b>${escapeHTML(d.label)}</b><br>Effect: ${fmt(yi_t)}<br>SE: ${seVal}${d.filled ? "<br><i>(imputed)</i>" : ""}`;
+          return `<b>${escapeHTML(d.label)}</b><br>Effect: ${fmtEst(yi_t)}<br>${seName(profile)}: ${seVal}${d.filled ? "<br><i>(imputed)</i>" : ""}`;
         }
       );
     });
@@ -2534,8 +2532,8 @@ export function drawOrchardPlot(studies, m, profile, options = {}) {
 
   // ---- Heterogeneity annotation ----
   const hetParts = [];
-  if (isFinite(m.I2))            hetParts.push(`I² = ${m.I2.toFixed(1)}%`);
-  if (isFinite(m.tau2) && m.tau2 > 0) hetParts.push(`τ² = ${m.tau2.toFixed(3)}`);
+  if (isFinite(m.tau2))          hetParts.push(`τ² = ${fmtEst(m.tau2)}`);
+  if (isFinite(m.I2))            hetParts.push(`I² = ${fmtPct(m.I2)}`);
   if (hetParts.length) {
     const ht = svg.append("text")          // under the title, clear of the bands
       .attr("x", margin.left + iW / 2).attr("y", 33)
@@ -2672,8 +2670,8 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
     });
 
     // Point estimate: a circle, or the marker of the group
-    const tip = `<b>${escapeHTML(s.label)}</b><br>Effect: ${fmt(profile.transform(s.yi))} [${fmt(profile.transform(lo))}, ${fmt(profile.transform(hi))}]`
-      + `<br>SE: ${(s.se || Math.sqrt(s.vi)).toFixed(3)}${s.filled ? "<br><i>(imputed)</i>" : ""}`;
+    const tip = `<b>${escapeHTML(s.label)}</b><br>Effect: ${fmtEst(profile.transform(s.yi))} ${fmtInterval(profile.transform(lo), profile.transform(hi))}`
+      + `<br>${seName(profile)}: ${fmtEst(s.se || Math.sqrt(s.vi))}${s.filled ? "<br><i>(imputed)</i>" : ""}`;
     const showTip = (x0, y0) => showTooltip(tooltip, tip, x0, y0);
     const mark = symbol.index
       ? g.append("path").attr("transform", `translate(${x(s.yi)},${cy})`).attr("d", bwSymbolPath(symbol.index, s.filled ? 24 : 40))
@@ -2717,8 +2715,8 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
   // ---- Heterogeneity + k annotation (top margin, clear of study rows) ----
   const pageNote = totalPages > 1 ? `  ·  page ${page + 1} of ${totalPages}` : "";
   const hetParts = [`${kText(sorted)}${pageNote}`];
-  if (isFinite(m.I2))                 hetParts.push(`I² = ${m.I2.toFixed(1)}%`);
-  if (isFinite(m.tau2) && m.tau2 > 0) hetParts.push(`τ² = ${m.tau2.toFixed(3)}`);
+  if (isFinite(m.tau2))               hetParts.push(`τ² = ${fmtEst(m.tau2)}`);
+  if (isFinite(m.I2))                 hetParts.push(`I² = ${fmtPct(m.I2)}`);
   { const ht = svg.append("text")
     .attr("x", margin.left + iW / 2)
     .attr("y", 31)                         // under the title
@@ -2772,7 +2770,7 @@ export function drawBlupPlot(result, profile, options = {}) {
   const ROW_H = 18;
 
   // Accessible description
-  { const tau2Str = isFinite(result.tau2) ? `τ² = ${result.tau2.toFixed(4)}` : null;
+  { const tau2Str = isFinite(result.tau2) ? `τ² = ${fmtEst(result.tau2)}` : null;
     svg.append("desc").text([`k = ${result.k} studies`, tau2Str].filter(Boolean).join("; ")); }
 
   const legend = [[
@@ -2884,10 +2882,10 @@ export function drawBlupPlot(result, profile, options = {}) {
           const effDisplay = profile.transform(d.blup);
           const obsDisplay = profile.transform(d.yi);
           return `<b>${escapeHTML(d.label)}</b>` +
-            `<br>Observed: ${fmt(obsDisplay)}` +
-            `<br>BLUP: ${fmt(effDisplay)}` +
-            `<br>Random effect (û): ${(+d.ranef.toFixed(4))}` +
-            `<br>Shrinkage (λ): ${(+(d.lambda * 100).toFixed(1))}%`;
+            `<br>Observed: ${fmtEst(obsDisplay)}` +
+            `<br>BLUP: ${fmtEst(effDisplay)}` +
+            `<br>Random effect (û): ${fmtEst(d.ranef)}` +
+            `<br>Shrinkage (λ): ${fmtPct(d.lambda * 100)}`;
         }
       );
     }
@@ -2909,9 +2907,7 @@ export function drawBlupPlot(result, profile, options = {}) {
     .attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.axisLabel), svg, margin.left + iW / 2, profile, T);
 
   // Title and legend
-  const tau2Str = isFinite(result.tau2) && result.tau2 > 0
-    ? `τ² = ${result.tau2.toFixed(4)}`
-    : "τ² = 0";
+  const tau2Str = `τ² = ${fmtEst(result.tau2)}`;
   svg.append("text")
     .attr("x", margin.left + iW / 2).attr("y", 16)
     .attr("text-anchor", "middle").attr("fill", T.fg)
@@ -2941,7 +2937,7 @@ export function drawBaujatPlot(result, profile, options = {}) {
   const hasGroups = allGroups.length > 1;
   const muFE_t = profile.transform(result.muFE);
   const W = 500, legend = [
-    [{ text: `Q = ${result.Q.toFixed(2)}` }, ...(isFinite(muFE_t) ? [{ text: `FE = ${+muFE_t.toFixed(3)}` }] : [])],
+    [{ text: `Q = ${fmt(result.Q)}` }, ...(isFinite(muFE_t) ? [{ text: `FE = ${fmtEst(muFE_t)}` }] : [])],
     ...(hasGroups ? groupLegendRows(groupLegend(allGroups, T, result.points.some(p => !groupOf(p))), W - 40) : []),
   ];
   const H = 420 + (legend.length - 1) * LEGEND_ROW_H;                     // the plot keeps its size: the legend is above it
@@ -3005,9 +3001,9 @@ export function drawBaujatPlot(result, profile, options = {}) {
       d => {
         const yi_t = profile.transform(d.yi);
         return `<b>${escapeHTML(d.label)}</b>` +
-          `<br>Q contribution: ${d.x.toFixed(3)}` +
-          `<br>Influence: ${d.influence.toFixed(4)}` +
-          `<br>Effect (${profile.label}): ${fmt(yi_t)}`;
+          `<br>Q contribution: ${fmt(d.x)}` +
+          `<br>Influence: ${fmt(d.influence)}` +
+          `<br>Effect (${profile.label}): ${fmtEst(yi_t)}`;
       }
     );
     labels.push({ x: cx, y: cy, r: 5, text: p.label ?? "", rank: p.x / xMax + p.influence / yMax });
@@ -3092,7 +3088,7 @@ export function drawLabbe(studies, m, profile, options = {}) {
   const reMu = m && isFinite(pooledOf(m)) ? pooledOf(m) : null;
   const reShown = reMu !== null && profile ? profile.transform(reMu) : NaN;
   const W = 500, legend = [
-    [...(isFinite(reShown) ? [{ text: `${m.isMH ? "MH" : m.isPeto ? "Peto" : m.isGLMM ? "GLMM" : "RE"} ${type} = ${+reShown.toFixed(3)}`, line: pooledLine }] : []),
+    [...(isFinite(reShown) ? [{ text: `${m.isMH ? "MH" : m.isPeto ? "Peto" : m.isGLMM ? "GLMM" : "RE"} ${type} = ${fmtEst(reShown)}`, line: pooledLine }] : []),
      { text: "no effect", line: noEffectLine }],
     ...(hasGroups ? groupLegendRows(groupLegend(allGroups, T, pts.some(p => !p.group)), W - 40) : []),
   ];
@@ -3201,10 +3197,10 @@ export function drawLabbe(studies, m, profile, options = {}) {
       d => {
         const effVal = profile ? profile.transform(d.yi) : d.yi;
         return `<b>${escapeHTML(d.label)}</b>` +
-          `<br>Control rate: ${(d.px * 100).toFixed(1)}%` +
-          `<br>Treatment rate: ${(d.py * 100).toFixed(1)}%` +
+          `<br>Control rate: ${fmtPct(d.px * 100)}` +
+          `<br>Treatment rate: ${fmtPct(d.py * 100)}` +
           `<br>N: ${d.N}` +
-          (isFinite(effVal) ? `<br>Effect: ${(+effVal.toFixed(3))}` : "");
+          (isFinite(effVal) ? `<br>Effect: ${fmtEst(effVal)}` : "");
       }
     );
     labels.push({ x: cx, y: cy, r: r, text: p.label ?? "", rank: p.N });
@@ -3638,11 +3634,11 @@ export function drawGoshPlot(result, profile, options = {}) {
         const xval  = xScale.invert(mx);
         const muval = yScale.invert(my);
         const xStr  = xAxis === "I2"
-          ? `I² = ${xval.toFixed(1)} %`
+          ? `I² = ${fmtPct(xval)}`
           : xAxis === "n"
             ? `n = ${Math.round(xval)}`
-            : `Q = ${xval.toFixed(2)}`;
-        showTooltip(tt, `${xStr}<br>${profile.label}: ${(+muval.toFixed(3))}`, event.pageX + TOOLTIP_OFFSET.x, event.pageY + TOOLTIP_OFFSET.y);
+            : `Q = ${fmt(xval)}`;
+        showTooltip(tt, `${xStr}<br>${profile.label}: ${fmtEst(muval)}`, event.pageX + TOOLTIP_OFFSET.x, event.pageY + TOOLTIP_OFFSET.y);
       })
       .on("mouseout", () => tt.style("opacity", 0));
 
@@ -3670,11 +3666,11 @@ export function drawGoshPlot(result, profile, options = {}) {
         .attr("stroke", "none"),
       i => {
         const xStr = xAxis === "I2"
-          ? `I² = ${I2Arr[i].toFixed(1)} %`
+          ? `I² = ${fmtPct(I2Arr[i])}`
           : xAxis === "n"
             ? `n = ${nArr[i]}`
-            : `Q = ${QArr[i].toFixed(2)}`;
-        return `n = ${nArr[i]}<br>${xStr}<br>${profile.label}: ${(+muDisplay[i].toFixed(3))}`;
+            : `Q = ${fmt(QArr[i])}`;
+        return `n = ${nArr[i]}<br>${xStr}<br>${profile.label}: ${fmtEst(muDisplay[i])}`;
       }
     );
   }
@@ -3861,7 +3857,7 @@ export function drawProfileLikTau2(result, options = {}) {
     .attr("text-anchor", "end")
     .attr("fill", T.fgMuted)
     .style("font-size", FONT_SIZE.annot)
-    .text(`${+(100 * (1 - alpha)).toFixed(1)}% CI cutoff`);
+    .text(`${fmtLevel(alpha)} CI cutoff`);
 
   // ---- 3. Vertical τ²_hat line ----
   const xHat = x(toX(tau2hat));
@@ -3876,8 +3872,8 @@ export function drawProfileLikTau2(result, options = {}) {
     .attr("fill", T.accentText)
     .style("font-size", FONT_SIZE.annot)
     .text(xScale === "tau"
-      ? `τ̂ = ${Math.sqrt(tau2hat).toPrecision(3)}`
-      : `τ̂² = ${tau2hat.toPrecision(3)}`);
+      ? `τ̂ = ${fmtEst(Math.sqrt(tau2hat))}`
+      : `τ̂² = ${fmtEst(tau2hat)}`);
 
   // ---- 4. CI bound lines (dashed) ----
   function drawCIBound(tau2val, label) {
@@ -3895,8 +3891,8 @@ export function drawProfileLikTau2(result, options = {}) {
       .style("font-size", FONT_SIZE.annot)
       .text(label);
   }
-  if (ciLow > 0) drawCIBound(ciLow, toX(ciLow).toPrecision(3));
-  drawCIBound(ciHigh, toX(ciHigh).toPrecision(3));
+  if (ciLow > 0) drawCIBound(ciLow, fmtEst(toX(ciLow)));
+  drawCIBound(ciHigh, fmtEst(toX(ciHigh)));
 
   // ---- 5. Profile curve (clipped) ----
   const lineGen = d3.line()
@@ -3981,7 +3977,7 @@ export function drawBayesTauPosterior(result, options = {}) {
   const dtau  = nGrid > 1 ? tauGrid[1] - tauGrid[0] : 1;
 
   const meanLine = { stroke: T.accent, width: 2, dash: "6,3" };
-  const legend = [[{ text: `posterior mean = ${tauMean.toFixed(3)}`, line: meanLine }]];
+  const legend = [[{ text: `posterior mean = ${fmtEst(tauMean)}`, line: meanLine }]];
   const margin = { ...MARGIN_DENSITY, top: legendTop(legend) };
   const W  = +svg.attr("width")  || 500;
   const H  = +svg.attr("height") || 340;
@@ -4122,8 +4118,8 @@ export function drawBayesMuPosterior(result, options = {}) {
   const hasRE    = reMean !== undefined && isFinite(reMean) && reMean >= muMin && reMean <= muMax;
   const meanLine = { stroke: T.accent, width: 2, dash: "6,3" }, reLine = { stroke: T.fgMuted, width: 1.5, dash: "3,2" };
   const legend = [[
-    { text: `posterior mean = ${muMean.toFixed(3)}`, line: meanLine },
-    ...(hasRE ? [{ text: `RE = ${reMean.toFixed(3)}`, line: reLine }] : []),
+    { text: `posterior mean = ${fmtEst(muMean)}`, line: meanLine },
+    ...(hasRE ? [{ text: `RE = ${fmtEst(reMean)}`, line: reLine }] : []),
   ]];
   const margin = { ...MARGIN_DENSITY, top: legendTop(legend) };
   const W  = +svg.attr("width")  || 500;
@@ -4363,8 +4359,8 @@ export function drawQQPlot(stdResiduals, labels, options = {}) {
     pt => {
       const isOutlier = Math.abs(pt.observed) > 2;
       return `<b>${escapeHTML(pt.label)}</b>` +
-        `<br>Theoretical quantile: ${pt.theory.toFixed(3)}` +
-        `<br>Std. residual: ${pt.observed.toFixed(3)}` +
+        `<br>Theoretical quantile: ${fmt(pt.theory)}` +
+        `<br>Std. residual: ${fmt(pt.observed)}` +
         (isOutlier ? `<br><i>Potential outlier (|z| > 2)</i>` : "");
     }
   );
@@ -4450,7 +4446,6 @@ export function drawRadialPlot(studies, m, profile, options = {}) {
 
   const theta = m.FE;    // FE pooled estimate = slope of regression line through origin
   const isTransformed = profile && profile.isTransformedScale;
-  const fmt4 = v => isFinite(v) ? v.toFixed(4) : "—";
 
   // ---- 2. Scales ----
   const xMax = d3.max(pts, d => d.xi);
@@ -4520,11 +4515,11 @@ export function drawRadialPlot(studies, m, profile, options = {}) {
     d => {
       const thetaHat = d.yi / d.xi;   // study-specific estimate = yi
       const disp = isTransformed
-        ? `${fmt4(profile.transform(d.raw))} (raw: ${fmt4(d.raw)})`
-        : fmt4(d.raw);
+        ? `${fmtEst(profile.transform(d.raw))} (raw: ${fmtEst(d.raw)})`
+        : fmtEst(d.raw);
       return `<strong>${escapeHTML(d.label || "Study")}</strong><br>` +
-        `y/SE = ${fmt4(d.yi)}<br>` +
-        `1/SE = ${fmt4(d.xi)}<br>` +
+        `y/SE = ${fmt(d.yi)}<br>` +
+        `1/SE = ${fmt(d.xi)}<br>` +
         `Effect (yᵢ) = ${disp}<br>` +
         (d.outlier ? `<span style="color:${T.colorWarning}">⚠ Potential outlier (|residual| > 2)</span>` : "");
     }
@@ -4578,6 +4573,7 @@ export function drawRadialPlot(studies, m, profile, options = {}) {
         .attr("y1", yPx).attr("y2", yPx)
         .attr("stroke", T.border).attr("stroke-width", 1);
       g.append("text")
+        .attr("class", "tick-label")               // not d3's "tick", which is a group with its line
         .attr("x", iW + 7).attr("y", yPx + 4)
         .attr("fill", T.fgMuted).style("font-size", FONT_SIZE.annot)
         .text(thetaLabel(θ));

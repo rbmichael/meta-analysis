@@ -25,11 +25,11 @@
 
 import { vcalc, mvMeta } from "../stats/multivariate.js";
 import { normalQuantile, tCritical } from "../core/utils.js";
-import { fmt } from "../core/format.js";
+import { fmt, fmtBy, fmtEst, fmtIC, fmtInterval, fmtLevel, fmtP, fmtPct, fmtSE } from "../core/format.js";
 import { escapeHTML, xmlSafe } from "../core/utils-html.js";
 import { renderWarningBlocks, EMPTY_HINT_MV, describeProblems, msgExcluded, msgRepeatedOutcome, analysisChecks } from "./ui-warnings.js";
 import { isEmptyRow } from "./ui-state.js";
-import { cellRich, mvTables, mvBoundaryNote, mvFitLine, mvStudyData, convergenceBadge } from "../io/sections.js";
+import { cellRich, mvTables, mvBoundaryNote, mvFitLine, mvStudyData, convergenceBadge, ciMethodName, mvTau2, mvPsi } from "../io/sections.js";
 import { readNumber, showFieldProblem, cellNumber, cellProblem, isMissingText } from "./ui-settings.js";
 import { PLOT_THEMES } from "../plots/plotThemes.js";
 import { fitText, nameColumn, textWidth, tickLabel } from "../plots/plotHelpers.js";
@@ -584,7 +584,7 @@ function _readRho(rows) {
   // With m outcomes that all correlate by ρ, ρ must be above −1/(m − 1)
   if (!problem && rho <= -1 / (most - 1)) {
     // The limit as a fraction: rounded, it could look as if ρ were above it
-    problem = `Must be greater than −1/${most - 1}: a study has ${most} outcomes, and they cannot all correlate by ${rho}.`;
+    problem = `Must be greater than -1/${most - 1}: a study has ${most} outcomes, and they cannot all correlate by ${rho}.`;
     rho = NaN;
   }
   showFieldProblem(input, problem);
@@ -593,18 +593,15 @@ function _readRho(rows) {
 
 function _buildMVStudyTable(rows, alpha = 0.05) {
   const z    = normalQuantile(1 - alpha / 2);
-  const ciPct = Math.round((1 - alpha) * 100);
-  function fv(v) { return isFinite(v) ? v.toFixed(4) : "—"; }
-
   const bodyRows = rows.map(r => {
     const se = Math.sqrt(r.vi);
     return `<tr>
       <td>${escapeHTML(String(r.study_id))}</td>
       <td>${escapeHTML(String(r.outcome_id))}</td>
-      <td>${fv(r.yi)}</td>
-      <td>${fv(r.vi)}</td>
-      <td>${fv(se)}</td>
-      <td>[${fv(r.yi - z * se)},&nbsp;${fv(r.yi + z * se)}]</td>
+      <td>${fmtEst(r.yi)}</td>
+      <td>${fmtEst(r.vi)}</td>
+      <td>${fmtEst(se)}</td>
+      <td>${fmtInterval(r.yi - z * se, r.yi + z * se).replace(", ", ",&nbsp;")}</td>
     </tr>`;
   }).join("");
 
@@ -612,7 +609,7 @@ function _buildMVStudyTable(rows, alpha = 0.05) {
     <thead><tr>
       <th>Study</th><th>Outcome</th>
       <th>y<sub>i</sub></th><th>v<sub>i</sub></th>
-      <th>SE</th><th>${ciPct}% CI</th>
+      <th>SE</th><th>${fmtLevel(alpha)} CI</th>
     </tr></thead>
     <tbody>${bodyRows}</tbody>
   </table>`;
@@ -625,9 +622,8 @@ function _renderMVResults(res, { alpha, rows = [] } = {}) {
           convergence, warnings: engineWarnings = [] } = res;
 
   alpha ??= 0.05;
-  const ciPct  = Math.round((1 - alpha) * 100);
-  const fmtP   = p => !isFinite(p) ? "—" : p < 0.001 ? "< .001" : p.toFixed(3).replace(/^0\./, ".");
-  const stars  = p => p < 0.001 ? "***" : p < 0.01 ? "**" : p < 0.05 ? "*" : "";
+  const level  = fmtLevel(alpha);
+  const pCell  = p => escapeHTML(fmtP(p));
   const hasMods = beta.length > P;
 
   const _convBadgeInline = convergence && convergence.converged === false
@@ -640,10 +636,10 @@ function _renderMVResults(res, { alpha, rows = [] } = {}) {
     const [lo, hi] = ci[o];
     return `<tr>
       <td><strong>${escapeHTML(String(outcomeIds[o]))}</strong></td>
-      <td>${fmt(b, 4)}</td><td>${fmt(se[o], 4)}</td>
-      <td>[${fmt(lo, 4)}, ${fmt(hi, 4)}]</td>
-      <td>${fmt(z[o], 3)}</td>
-      <td>${fmtP(pval[o])}${stars(pval[o])}</td>
+      <td>${fmtEst(b, se[o])}</td><td>${fmtSE(se[o])}</td>
+      <td>${fmtInterval(lo, hi, fmtBy(se[o]))}</td>
+      <td>${fmt(z[o])}</td>
+      <td>${pCell(pval[o])}</td>
     </tr>`;
   }).join("");
 
@@ -653,7 +649,7 @@ function _renderMVResults(res, { alpha, rows = [] } = {}) {
     </h3>
     <table class="reg-table" style="margin-bottom:12px">
       <thead><tr><th>Outcome</th><th>Estimate</th><th>SE</th>
-        <th>${ciPct}% CI</th><th><em>${dist}</em></th><th><em>p</em></th></tr></thead>
+        <th>${level} CI</th><th><em>${dist}</em></th><th><em>p</em></th></tr></thead>
       <tbody>${interceptRows}</tbody>
     </table>`;
 
@@ -664,17 +660,17 @@ function _renderMVResults(res, { alpha, rows = [] } = {}) {
       const [lo, hi] = ci[j];
       return `<tr>
         <td>${escapeHTML(betaNames[j])}</td>
-        <td>${fmt(b, 4)}</td><td>${fmt(se[j], 4)}</td>
-        <td>[${fmt(lo, 4)}, ${fmt(hi, 4)}]</td>
-        <td>${fmt(z[j], 3)}</td>
-        <td>${fmtP(pval[j])}${stars(pval[j])}</td>
+        <td>${fmtEst(b, se[j])}</td><td>${fmtSE(se[j])}</td>
+        <td>${fmtInterval(lo, hi, fmtBy(se[j]))}</td>
+        <td>${fmt(z[j])}</td>
+        <td>${pCell(pval[j])}</td>
       </tr>`;
     }).join("");
     modTable = `
       <h3 style="font-size:0.9em;margin:8px 0 4px">Moderator effects</h3>
       <table class="reg-table" style="margin-bottom:12px">
         <thead><tr><th>Coefficient</th><th>Estimate</th><th>SE</th>
-          <th>${ciPct}% CI</th><th><em>${dist}</em></th><th><em>p</em></th></tr></thead>
+          <th>${level} CI</th><th><em>${dist}</em></th><th><em>p</em></th></tr></thead>
         <tbody>${modRows}</tbody>
       </table>`;
   }
@@ -682,12 +678,12 @@ function _renderMVResults(res, { alpha, rows = [] } = {}) {
   let psiBlock = "";
   if (struct === "CS") {
     const i2rows = outcomeIds.map((id, o) =>
-      `<tr><td>${escapeHTML(String(id))}</td><td>${fmt(tau2[o], 5)}</td><td>${fmt(I2[o], 1)}%</td></tr>`
+      `<tr><td>${escapeHTML(String(id))}</td><td>${mvTau2(res, o)}</td><td>${fmtPct(I2[o])}</td></tr>`
     ).join("");
     psiBlock = `<h3 style="font-size:0.9em;margin:8px 0 4px">Between-study heterogeneity (Ψ̂, CS)</h3>
       <p style="font-size:0.875em;margin:2px 0">
-        Shared τ² = ${fmt(tau2[0], 5)},
-        ρ<sub>between</sub> = ${fmt(rho_between ?? 0, 4)}
+        Shared τ² = ${mvTau2(res, 0)},
+        ρ<sub>between</sub> = ${fmt(rho_between ?? 0)}
       </p>
       <table class="reg-table" style="margin-bottom:8px">
         <thead><tr><th>Outcome</th><th>τ²</th><th><em>I</em>²</th></tr></thead>
@@ -695,7 +691,7 @@ function _renderMVResults(res, { alpha, rows = [] } = {}) {
       </table>`;
   } else if (struct === "Diag") {
     const i2rows = outcomeIds.map((id, o) =>
-      `<tr><td>${escapeHTML(String(id))}</td><td>${fmt(tau2[o], 5)}</td><td>${fmt(I2[o], 1)}%</td></tr>`
+      `<tr><td>${escapeHTML(String(id))}</td><td>${mvTau2(res, o)}</td><td>${fmtPct(I2[o])}</td></tr>`
     ).join("");
     psiBlock = `<h3 style="font-size:0.9em;margin:8px 0 4px">Between-study heterogeneity (Ψ̂, Diagonal)</h3>
       <table class="reg-table" style="margin-bottom:8px">
@@ -705,15 +701,15 @@ function _renderMVResults(res, { alpha, rows = [] } = {}) {
   } else {
     const hdr = outcomeIds.map(id => `<th>${escapeHTML(String(id))}</th>`).join("");
     const psiRows = Psi.map((row, i) =>
-      `<tr><th>${escapeHTML(String(outcomeIds[i]))}</th>${row.map(v => `<td>${fmt(v, 5)}</td>`).join("")}</tr>`
+      `<tr><th>${escapeHTML(String(outcomeIds[i]))}</th>${row.map((v, j) => `<td>${mvPsi(res, i, j)}</td>`).join("")}</tr>`
     ).join("");
     const corRows = (corPsi || []).map((row, i) =>
       `<tr><th>${escapeHTML(String(outcomeIds[i]))}</th>${row.map((v, j) =>
-        `<td ${i === j ? 'style="color:var(--fg-muted)"' : ""}>${fmt(v, 4)}</td>`
+        `<td ${i === j ? 'style="color:var(--fg-muted)"' : ""}>${fmt(v)}</td>`
       ).join("")}</tr>`
     ).join("");
     const i2rows = outcomeIds.map((id, o) =>
-      `<tr><td>${escapeHTML(String(id))}</td><td>${fmt(tau2[o], 5)}</td><td>${fmt(I2[o], 1)}%</td></tr>`
+      `<tr><td>${escapeHTML(String(id))}</td><td>${mvTau2(res, o)}</td><td>${fmtPct(I2[o])}</td></tr>`
     ).join("");
     psiBlock = `<h3 style="font-size:0.9em;margin:8px 0 4px">Between-study covariance matrix Ψ̂ (Unstructured)</h3>
       <table class="reg-table" style="margin-bottom:6px">
@@ -737,21 +733,21 @@ function _renderMVResults(res, { alpha, rows = [] } = {}) {
       <tbody>
         ${hasMods && isFinite(QM) ? `<tr><td>Omnibus test of moderators (Q<sub>M</sub>)</td>${
           useFtest
-            ? `<td>F = ${fmt(Fstat, 3)}</td><td>${df_QM}, ${df}</td><td>${fmtP(pF)}</td>`
-            : `<td>${fmt(QM, 3)}</td><td>${df_QM}</td><td>${fmtP(pQM)}</td>`
+            ? `<td>F = ${fmt(Fstat)}</td><td>${df_QM}, ${df}</td><td>${pCell(pF)}</td>`
+            : `<td>${fmt(QM)}</td><td>${df_QM}</td><td>${pCell(pQM)}</td>`
         }</tr>` : ""}
         <tr><td>Residual heterogeneity (Q<sub>E</sub>)</td>
-          <td>${useFtest ? `χ² = ${fmt(QE, 3)}` : fmt(QE, 3)}</td>
-          <td>${df_QE}</td><td>${fmtP(pQE)}</td></tr>
+          <td>${useFtest ? `χ² = ${fmt(QE)}` : fmt(QE)}</td>
+          <td>${df_QE}</td><td>${pCell(pQE)}</td></tr>
       </tbody>
     </table>`;
 
   const fitBlock = `<div style="font-size:0.82em;color:var(--fg-muted);margin:4px 0 14px;line-height:1.7">
     k = ${k} studies &nbsp;·&nbsp; n = ${n} obs &nbsp;·&nbsp; P = ${P} outcomes
-    &nbsp;|&nbsp; log-lik = ${fmt(logLik, 4)}
-    &nbsp;·&nbsp; AIC = ${fmt(AIC, 2)} &nbsp;·&nbsp; BIC = ${fmt(BIC, 2)}
-    ${isFinite(AICc) ? `&nbsp;·&nbsp; AICc = ${fmt(AICc, 2)}` : ""}
-    &nbsp;|&nbsp; ${method}, Ψ = ${struct}, CI = ${ciMethod === "t" ? "t-dist" : "normal"}
+    &nbsp;|&nbsp; LL = ${fmt(logLik)}
+    &nbsp;·&nbsp; AIC = ${fmtIC(AIC)} &nbsp;·&nbsp; BIC = ${fmtIC(BIC)}
+    ${isFinite(AICc) ? `&nbsp;·&nbsp; AICc = ${fmtIC(AICc)}` : ""}
+    &nbsp;|&nbsp; ${method}, Ψ = ${struct}, CI = ${ciMethodName(ciMethod)}
     ${convergence && convergence.converged === false ? `&nbsp;·&nbsp; <span style="color:var(--color-warning)">convergence uncertain</span>` : ""}
   </div>`;
 
@@ -917,7 +913,7 @@ const MV_POOLED = "Pooled (MV)", MV_PI = "Pred. interval";
 function _mvColumns(names, intervals, T) {
   return {
     lW: Math.max(nameColumn([...names, MV_PI], 10, T, { min: 90, gap: 12 }), nameColumn([MV_POOLED], 10, T, { gap: 12, bold: true })),
-    aW: Math.max(175, ...intervals.map(([est, lo, hi]) => Math.ceil(textWidth(`${fmt(est, 3)} [${fmt(lo, 3)}, ${fmt(hi, 3)}]`, 10, { bold: true, family: T.fontFamily })) + 12)),
+    aW: Math.max(175, ...intervals.map(([est, lo, hi]) => Math.ceil(textWidth(`${fmtEst(est)} ${fmtInterval(lo, hi)}`, 10, { bold: true, family: T.fontFamily })) + 12)),
   };
 }
 
@@ -982,7 +978,7 @@ function _drawMVForestPlot(svgEl, rows, pooled, label, alpha = 0.05, { page = 0,
   [
     [ml + lW / 2,           "Study"],
     [ml + lW + pW / 2,      fitText(label, pW, 10, { family: T.fontFamily })],
-    [ml + lW + pW + aW / 2, `Effect [${Math.round((1 - alpha) * 100)}% CI]`],
+    [ml + lW + pW + aW / 2, `Effect [${fmtLevel(alpha)} CI]`],
   ].forEach(([x, text]) =>
     svg.append("text")
       .attr("x", x).attr("y", headerH - 6)
@@ -1022,7 +1018,7 @@ function _drawMVForestPlot(svgEl, rows, pooled, label, alpha = 0.05, { page = 0,
       .attr("x", ml + lW + pW + 5).attr("y", headerH + y + 4)
       .attr("text-anchor", "start")
       .attr("fill", T.fg).attr("font-size", "10px")
-      .text(`${fmt(row.yi, 3)} [${fmt(lo, 3)}, ${fmt(hi, 3)}]`);
+      .text(`${fmtEst(row.yi)} ${fmtInterval(lo, hi)}`);
   });
 
   const sepY = nS * rowH + 4;
@@ -1049,7 +1045,7 @@ function _drawMVForestPlot(svgEl, rows, pooled, label, alpha = 0.05, { page = 0,
     .attr("x", ml + lW + pW + 5).attr("y", headerH + dY + 4)
     .attr("text-anchor", "start")
     .attr("fill", T.fg).attr("font-size", "10px").attr("font-weight", "600")
-    .text(`${fmt(pooled.est, 3)} [${fmt(pooled.lo, 3)}, ${fmt(pooled.hi, 3)}]`);
+    .text(`${fmtEst(pooled.est)} ${fmtInterval(pooled.lo, pooled.hi)}`);
 
   if (pi && isFinite(pi.lo) && isFinite(pi.hi)) {
     const piY   = dY + rowH;
@@ -1075,7 +1071,7 @@ function _drawMVForestPlot(svgEl, rows, pooled, label, alpha = 0.05, { page = 0,
       .attr("x", ml + lW + pW + 5).attr("y", headerH + piY + 4)
       .attr("text-anchor", "start")
       .attr("fill", piColor).attr("font-size", "10px")
-      .text(`${fmt(pi.lo, 3)} to ${fmt(pi.hi, 3)}`);
+      .text(fmtInterval(pi.lo, pi.hi));
   }
 
   const axisOffsetY = sepY + rowH + (piRows ? rowH : 0) + 2;
@@ -1168,7 +1164,7 @@ function _drawMVForestCombined(svgEl, rows, res, alpha, { page = 0, pageSize = I
   [
     [ml + lW / 2,           "Study"],
     [ml + lW + pW / 2,      "Effect"],
-    [ml + lW + pW + aW / 2, `Effect [${Math.round((1 - alpha) * 100)}% CI]`],
+    [ml + lW + pW + aW / 2, `Effect [${fmtLevel(alpha)} CI]`],
   ].forEach(([x, text]) =>
     svg.append("text").attr("x", x).attr("y", headerH - 6)
       .attr("text-anchor", "middle").attr("fill", T.fgMuted).attr("font-size", "10px").text(text)
@@ -1215,7 +1211,7 @@ function _drawMVForestCombined(svgEl, rows, res, alpha, { page = 0, pageSize = I
       svg.append("text")
         .attr("x", ml + lW + pW + 5).attr("y", headerH + y + 4)
         .attr("text-anchor", "start").attr("fill", T.fg).attr("font-size", "10px")
-        .text(`${fmt(row.yi, 3)} [${fmt(lo, 3)}, ${fmt(hi, 3)}]`);
+        .text(`${fmtEst(row.yi)} ${fmtInterval(lo, hi)}`);
     });
     gy += nS * rowH;
 
@@ -1241,7 +1237,7 @@ function _drawMVForestCombined(svgEl, rows, res, alpha, { page = 0, pageSize = I
     svg.append("text")
       .attr("x", ml + lW + pW + 5).attr("y", headerH + dY + 4)
       .attr("text-anchor", "start").attr("fill", T.fg).attr("font-size", "10px").attr("font-weight", "600")
-      .text(`${fmt(pooled.est, 3)} [${fmt(pooled.lo, 3)}, ${fmt(pooled.hi, 3)}]`);
+      .text(`${fmtEst(pooled.est)} ${fmtInterval(pooled.lo, pooled.hi)}`);
     gy += rowH;
 
     if (showPI) {
@@ -1266,7 +1262,7 @@ function _drawMVForestCombined(svgEl, rows, res, alpha, { page = 0, pageSize = I
         svg.append("text")
           .attr("x", ml + lW + pW + 5).attr("y", headerH + piY + 4)
           .attr("text-anchor", "start").attr("fill", T.pi).attr("font-size", "10px")
-          .text(`${fmt(piLo, 3)} to ${fmt(piHi, 3)}`);
+          .text(fmtInterval(piLo, piHi));
       }
       gy += rowH;
     }

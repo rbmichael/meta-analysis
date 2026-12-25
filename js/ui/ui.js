@@ -113,7 +113,7 @@
 // =============================================================================
 import { eggerTest, beggTest, fatPetTest, petPeeseTest, failSafeN, tesTest, waapWls, clES, pCurve, pUniform, baujat, blupMeta, meta, metaMH, metaPeto, robustMeta, influenceDiagnostics, subgroupAnalysis, metaRegression, testContrast, cumulativeMeta, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, bayesMeta, rvePooled, meta3level, harbordTest, petersTest, deeksTest, rueckerTest, lsModel, henmiCopas, isValidStudy } from "../stats/analysis.js";
 import { normalQuantile, normalCDF, chiSquareCDF, chiSquareQuantile, tCritical } from "../core/utils.js";
-import { fmt, fmtP_APA as fmtPval } from "../core/format.js";
+import { fmt, fmtBy, fmtCount, fmtEst, fmtInterval, fmtLevel, fmtP_APA as fmtPval, fmtPct, fmtSE, fmtVar } from "../core/format.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { effectProfiles, getProfile } from "../core/profiles.js";
 import { trimFill } from "../stats/trimfill.js";
@@ -152,7 +152,7 @@ function getOnboarding() { return (_onboardingMod ??= import(`./onboarding.js${_
 import { serializeSession, parseSession, missingInputCols } from "../io/session.js";
 import { saveDraft, loadDraft, clearDraft, isOtherDraft, draftStillStored, storedItem, storeItem, DRAFT_KEY } from "../io/autosave.js";
 import { MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, noSpreadNote, rveNote, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, orwinNotCalculated, pubBiasIvNote,
-         regressionProblem, regressionBubbleNote, glmmForestNote, cumulativeNote, orchardNote, arrowNote } from "../io/sections.js";
+         regressionProblem, regressionBubbleNote, glmmForestNote, cumulativeNote, orchardNote, arrowNote, h2, seName } from "../io/sections.js";
 import { downloadBlob, readTextFile, serializeCSV } from "../io/io.js";
 import { Z_95 } from "../core/constants.js";
 import { regStars, regFmtP, buildRegCoeffRows, buildRegFittedRows,
@@ -3209,14 +3209,14 @@ function _renderRveThreeLevel(ctx) {
           const rveMode = ctx.opts.rveMode;
           const rveRho  = ctx.opts.rveRho;
           const rveLine3 = rveMode === "hier"
-            ? `HIER MoM &nbsp;·&nbsp; ω²=${fmt(rveResult.omega2)} &nbsp;·&nbsp; τ²=${fmt(rveResult.tau2)} &nbsp;·&nbsp; m=${rveResult.kCluster} cluster${rveResult.kCluster === 1 ? "" : "s"} &nbsp;·&nbsp; k=${rveResult.k} studies`
-            : `ρ=${rveRho.toFixed(2)} &nbsp;·&nbsp; m=${rveResult.kCluster} cluster${rveResult.kCluster === 1 ? "" : "s"} &nbsp;·&nbsp; k=${rveResult.k} studies`;
+            ? `HIER MoM &nbsp;·&nbsp; ω² = ${fmtEst(rveResult.omega2)} &nbsp;·&nbsp; τ² = ${fmtEst(rveResult.tau2)} &nbsp;·&nbsp; m = ${rveResult.kCluster} cluster${rveResult.kCluster === 1 ? "" : "s"} &nbsp;·&nbsp; k = ${rveResult.k} studies`
+            : `ρ = ${fmt(rveRho)} &nbsp;·&nbsp; m = ${rveResult.kCluster} cluster${rveResult.kCluster === 1 ? "" : "s"} &nbsp;·&nbsp; k = ${rveResult.k} studies`;
           elRveSummary.innerHTML = `
             <div style="font-size:0.8125rem;line-height:1.9;margin-bottom:8px">
-              ${hBtn("rve.model")}<b>RVE pooled estimate:</b> ${fmt(rveEst)}<br>
-              CI [${fmt(rveLo)}, ${fmt(rveHi)}] | SE = ${fmt(rveResult.se)} | <em>t</em>(${rveResult.df}) = ${fmt(rveResult.t)} | <em>p</em> ${fmtPval(rveResult.p)}<br>
+              ${hBtn("rve.model")}<b>RVE pooled estimate:</b> ${fmtEst(rveEst)}<br>
+              ${fmtLevel(alpha)} CI ${fmtInterval(rveLo, rveHi)} | ${seName(profile)} = ${fmtEst(rveResult.se)} | <em>t</em>(${rveResult.df}) = ${fmt(rveResult.t)} | <em>p</em> ${fmtPval(rveResult.p)}<br>
               ${rveLine3}<br>
-              <span style="color:var(--fg-muted);font-size:0.93em">RE (cluster-robust): ${fmt(reDisp)} &nbsp;·&nbsp; RVE estimate is ${diffDir}.</span>
+              <span style="color:var(--fg-muted);font-size:0.93em">RE (cluster-robust): ${fmtEst(reDisp)} &nbsp;·&nbsp; RVE estimate is ${diffDir}.</span>
             </div>
             ${rveNote(rveResult) ? `<div class="reg-note reg-warn">⚠ ${rveNote(rveResult)}</div>` : ""}
           `;
@@ -3247,12 +3247,12 @@ function _renderRveThreeLevel(ctx) {
           elThreeSummary.innerHTML = `
             ${renderConvergenceBadge(tl.convergence)}
             <div style="font-size:0.8125rem;line-height:1.9;margin-bottom:8px">
-              ${hBtn("threelevel.model")}<b>Three-level pooled estimate:</b> ${fmt(muDisp)}<br>
-              ${Math.round((1 - alpha) * 100)}% CI [${fmt(ciLoDisp)}, ${fmt(ciHiDisp)}] | SE = ${fmt(tl.se)} | <em>z</em> = ${fmt(tl.z)} | <em>p</em> ${fmtPval(tl.p)}<br>
-              m=${tl.kCluster} cluster${tl.kCluster === 1 ? "" : "s"} &nbsp;·&nbsp; k=${tl.k} studies &nbsp;·&nbsp; df=${tl.df}<br>
-              ${hBtn("threelevel.tau2")}σ²<sub>within</sub>=${fmt(tl.tau2_within)} &nbsp;·&nbsp; σ²<sub>between</sub>=${fmt(tl.tau2_between)}<br>
-              ${hBtn("threelevel.I2")}<em>I</em>²<sub>within</sub>=${fmt(tl.I2_within)}% &nbsp;·&nbsp; <em>I</em>²<sub>between</sub>=${fmt(tl.I2_between)}%<br>
-              ${hBtn("het.Q")}<em>Q</em>(${tl.df}) = ${fmt(tl.Q)} | method=${ctx.opts.threeLevelMethod ?? "REML"}<br>
+              ${hBtn("threelevel.model")}<b>Three-level pooled estimate:</b> ${fmtEst(muDisp)}<br>
+              ${fmtLevel(alpha)} CI ${fmtInterval(ciLoDisp, ciHiDisp)} | ${seName(profile)} = ${fmtEst(tl.se)} | <em>z</em> = ${fmt(tl.z)} | <em>p</em> ${fmtPval(tl.p)}<br>
+              m = ${tl.kCluster} cluster${tl.kCluster === 1 ? "" : "s"} &nbsp;·&nbsp; k = ${tl.k} studies &nbsp;·&nbsp; df = ${tl.df}<br>
+              ${hBtn("threelevel.tau2")}σ²<sub>within</sub> = ${fmtVar(tl.tau2_within, tl.viTypical)} &nbsp;·&nbsp; σ²<sub>between</sub> = ${fmtVar(tl.tau2_between, tl.viTypical)}<br>
+              ${hBtn("threelevel.I2")}<em>I</em>²<sub>within</sub> = ${fmtPct(tl.I2_within)} &nbsp;·&nbsp; <em>I</em>²<sub>between</sub> = ${fmtPct(tl.I2_between)}<br>
+              ${hBtn("het.Q")}<em>Q</em>(${tl.df}) = ${fmt(tl.Q)} | method = ${ctx.opts.threeLevelMethod ?? "REML"}<br>
               LL = ${fmt(tl.logLikFull ?? tl.logLik)} (${ctx.opts.threeLevelMethod ?? "REML"})
             </div>
           `;
@@ -3342,36 +3342,37 @@ function _renderPooledPanel(ctx) {
     ? { lb: profile.transform(m.robustCiLow), ub: profile.transform(m.robustCiHigh) }
     : null;
   const robustCILine = m.isClustered
-    ? `Robust CI [${fmt(robust_ci_disp.lb)}, ${fmt(robust_ci_disp.ub)}] | SE = ${fmt(m.robustSE)} | <em>t</em>(${m.robustDf}) = ${fmt(m.robustStat)} | <em>p</em> ${fmtPval(m.robustPval)}${hBtn("cluster.robust")}<br>`
+    ? `Robust ${fmtLevel(alpha)} CI ${fmtInterval(robust_ci_disp.lb, robust_ci_disp.ub)} | ${seName(profile)} = ${fmtEst(m.robustSE)} | <em>t</em>(${m.robustDf}) = ${fmt(m.robustStat)} | <em>p</em> ${fmtPval(m.robustPval)}${hBtn("cluster.robust")}<br>`
     : "";
 
   const SMD_TYPES = new Set(["SMD","SMDH","SMD_paired","SMD1","SMCC"]);
   const cles = SMD_TYPES.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
   const clesLine = cles
-    ? `CLES: ${fmt(cles.estimate)} [${fmt(cles.ci[0])}, ${fmt(cles.ci[1])}]${hBtn("pool.cles")}<br>`
+    ? `CLES: ${fmtEst(cles.estimate)} ${fmtInterval(cles.ci[0], cles.ci[1])}${hBtn("pool.cles")}<br>`
     : "";
 
-  const ciLbl = Math.round((1 - alpha) * 100) + "% CI";
+  const ciLbl = fmtLevel(alpha) + " CI";
   const showLogScale = !!profile.isLog;
+  const seSpan = se => showLogScale || profile.analysisScaleLabel ? "" : `<span class="result-se">SE = ${fmtEst(se)}</span>`;
   const logScaleRELine = showLogScale
-    ? `<div class="result-log-note">log scale: ${fmt(m.RE)} | SE = ${fmt(m.seRE)} | ${ciLbl} [${fmt(m.ciLow)}, ${fmt(m.ciHigh)}]</div>`
+    ? `<div class="result-log-note">log scale: ${fmtEst(m.RE)} | SE = ${fmtEst(m.seRE)} | ${ciLbl} ${fmtInterval(m.ciLow, m.ciHigh)}</div>`
     : "";
   const logScaleFELine = showLogScale
-    ? `<div class="result-log-note">log scale: ${fmt(m.FE)} | SE = ${fmt(m.seFE)} | ${ciLbl} [${fmt(m.FE - feZ * m.seFE)}, ${fmt(m.FE + feZ * m.seFE)}]</div>`
+    ? `<div class="result-log-note">log scale: ${fmtEst(m.FE)} | SE = ${fmtEst(m.seFE)} | ${ciLbl} ${fmtInterval(m.FE - feZ * m.seFE, m.FE + feZ * m.seFE)}</div>`
     : "";
   const analysisScaleLabel = profile.analysisScaleLabel ?? null;
   const analysisScaleRELine = analysisScaleLabel
-    ? `<div class="result-log-note">${analysisScaleLabel}: ${fmt(m.RE)} | SE = ${fmt(m.seRE)} | ${ciLbl} [${fmt(m.ciLow)}, ${fmt(m.ciHigh)}]</div>`
+    ? `<div class="result-log-note">${analysisScaleLabel}: ${fmtEst(m.RE)} | SE = ${fmtEst(m.seRE)} | ${ciLbl} ${fmtInterval(m.ciLow, m.ciHigh)}</div>`
     : "";
   const analysisScaleFELine = analysisScaleLabel
-    ? `<div class="result-log-note">${analysisScaleLabel}: ${fmt(m.FE)} | SE = ${fmt(m.seFE)} | ${ciLbl} [${fmt(m.FE - feZ * m.seFE)}, ${fmt(m.FE + feZ * m.seFE)}]</div>`
+    ? `<div class="result-log-note">${analysisScaleLabel}: ${fmtEst(m.FE)} | SE = ${fmtEst(m.seFE)} | ${ciLbl} ${fmtInterval(m.FE - feZ * m.seFE, m.FE + feZ * m.seFE)}</div>`
     : "";
   document.getElementById("results").innerHTML = warningHTML + clusterBanner + (isGLMM ? buildGLMMPooledHTML({ m, profile, studies, method, ciMethod, alpha }) : isMHorPeto ? `
     <div class="result-re-primary">
       <span class="result-label">${profile.label} (${methodLabel})</span>
-      <span class="result-re-value">${fmt(FE_disp)}</span>
-      <span class="result-se">SE = ${fmt(m.seFE)}</span>
-      <span class="result-ci">${ciLbl} [${fmt(feCi_disp.lb)}, ${fmt(feCi_disp.ub)}]</span>
+      <span class="result-re-value">${fmtEst(FE_disp)}</span>
+      ${seSpan(m.seFE)}
+      <span class="result-ci">${ciLbl} ${fmtInterval(feCi_disp.lb, feCi_disp.ub)}</span>
     </div>
     ${logScaleFELine}${analysisScaleFELine}
     <div class="result-stat-row">
@@ -3381,18 +3382,18 @@ function _renderPooledPanel(ctx) {
     <div class="result-method-note">Fixed-effect only — no τ², RE estimate, or prediction interval.</div>
     <div class="result-het-group">
       <div class="result-section-label">Heterogeneity</div>
-      <div class="result-het-stats"><em>I</em>²=${fmt(m.I2)}% [${fmt(m.I2CI[0])}%, ${fmt(m.I2CI[1])}%]${hBtn("het.I2")} &nbsp;·&nbsp; <em>H</em>²-CI=[${fmt(m.H2CI[0])}, ${isFinite(m.H2CI[1])?fmt(m.H2CI[1]):"∞"}]${hBtn("het.H2")}</div>
+      <div class="result-het-stats"><em>I</em>² = ${fmtPct(m.I2)} ${fmtInterval(m.I2CI[0], m.I2CI[1], fmtPct)}${hBtn("het.I2")} &nbsp;·&nbsp; <em>H</em>² = ${fmtEst(h2(m.I2))} ${fmtInterval(m.H2CI[0], m.H2CI[1])}${hBtn("het.H2")}</div>
       <div class="result-het-stats result-het-test"><em>Q</em>(${m.df}) = ${fmt(m.Q)}, <em>p</em> ${fmtPval(m.df > 0 ? 1 - chiSquareCDF(m.Q, m.df) : NaN)}${hBtn("het.Q")}</div>
     </div>
   ` : `
     <div class="result-re-primary">
       <span class="result-label">${profile.label} (RE)</span>
-      <span class="result-re-value">${fmt(RE_disp)}</span>
-      <span class="result-se">SE = ${fmt(m.seRE)}</span>
-      <span class="result-ci">${ciLbl} [${fmt(ci_disp.lb)}, ${fmt(ci_disp.ub)}]</span>
+      <span class="result-re-value">${fmtEst(RE_disp)}</span>
+      ${seSpan(m.seRE)}
+      <span class="result-ci">${ciLbl} ${fmtInterval(ci_disp.lb, ci_disp.ub)}</span>
     </div>
     ${logScaleRELine}${analysisScaleRELine}
-    ${useTF && mAdjusted ? `<div class="result-re-adjusted">RE (adjusted): <b>${fmt(RE_adj_disp)}</b>${hasClusters ? ` <span class="result-note">(cluster-robust not applied to imputed studies)</span>` : ""}</div>` : ""}
+    ${useTF && mAdjusted ? `<div class="result-re-adjusted">RE (adjusted): <b>${fmtEst(RE_adj_disp)}</b>${hasClusters ? ` <span class="result-note">(cluster-robust not applied to imputed studies)</span>` : ""}</div>` : ""}
     <div class="result-stat-row">
       <span class="result-row-label">Test of pooled effect</span>
       <span class="result-stat-value">${m.dist === "t" ? `<em>t</em>(${m.df})` : "<em>z</em>"} = ${fmt(m.stat)}, <em>p</em> ${fmtPval(m.pval)}</span>
@@ -3400,20 +3401,20 @@ function _renderPooledPanel(ctx) {
     ${noSpreadNote(m) ? `<div class="result-method-note">${noSpreadNote(m)}</div>` : ""}
     <div class="result-stat-row">
       <span class="result-row-label">Prediction interval</span>
-      <span class="result-stat-value">${isFinite(pred_disp.lb) ? `[${fmt(pred_disp.lb)}, ${fmt(pred_disp.ub)}]` : "NA (k &lt; 3)"}${hBtn("het.pred")}</span>
+      <span class="result-stat-value">${isFinite(pred_disp.lb) ? fmtInterval(pred_disp.lb, pred_disp.ub) : "— (k &lt; 3)"}${hBtn("het.pred")}</span>
     </div>
-    ${showLogScale && isFinite(m.predLow) ? `<div class="result-log-note">log scale: [${fmt(m.predLow)}, ${fmt(m.predHigh)}]</div>` : ""}
-    ${analysisScaleLabel && isFinite(m.predLow) ? `<div class="result-log-note">${analysisScaleLabel}: [${fmt(m.predLow)}, ${fmt(m.predHigh)}]</div>` : ""}
+    ${showLogScale && isFinite(m.predLow) ? `<div class="result-log-note">log scale: ${fmtInterval(m.predLow, m.predHigh)}</div>` : ""}
+    ${analysisScaleLabel && isFinite(m.predLow) ? `<div class="result-log-note">${analysisScaleLabel}: ${fmtInterval(m.predLow, m.predHigh)}</div>` : ""}
     <div class="result-fe-secondary">
       <span class="result-label">${profile.label} (FE)</span>
-      <span>${fmt(FE_disp)}</span>
-      <span class="result-se">SE = ${fmt(m.seFE)}</span>
-      <span class="result-ci">${ciLbl} [${fmt(feCi_disp.lb)}, ${fmt(feCi_disp.ub)}]</span>
+      <span>${fmtEst(FE_disp)}</span>
+      ${seSpan(m.seFE)}
+      <span class="result-ci">${ciLbl} ${fmtInterval(feCi_disp.lb, feCi_disp.ub)}</span>
     </div>
     ${logScaleFELine}${analysisScaleFELine}
     ${robustCILine}${clesLine}<div class="result-het-group">
       <div class="result-section-label">Heterogeneity</div>
-      <div class="result-het-stats">τ²=${m.tau2Boundary ? '0 <span class="badge-warn" title="τ² optimizer converged at the boundary (constrained to 0)">(boundary)</span>' : fmt(m.tau2)} [${fmt(m.tauCI[0])}, ${isFinite(m.tauCI[1])?fmt(m.tauCI[1]):"∞"}]${hBtn("het.tau2")}${(m.convergence && m.convergence.converged === false) ? ' <span class="badge-warn" title="τ² estimator did not converge within the iteration limit">(did not converge)</span>' : ""} &nbsp;·&nbsp; <em>I</em>²=${fmt(m.I2)}% [${fmt(m.I2CI[0])}%, ${fmt(m.I2CI[1])}%]${hBtn("het.I2")} &nbsp;·&nbsp; <em>H</em>²-CI=[${fmt(m.H2CI[0])}, ${isFinite(m.H2CI[1])?fmt(m.H2CI[1]):"∞"}]${hBtn("het.H2")}</div>
+      <div class="result-het-stats">τ² = ${m.tau2Boundary ? '0.000 <span class="badge-warn" title="τ² optimizer converged at the boundary (constrained to 0)">(boundary)</span>' : fmtEst(m.tau2)} ${fmtInterval(m.tauCI[0], m.tauCI[1])}${hBtn("het.tau2")}${(m.convergence && m.convergence.converged === false) ? ' <span class="badge-warn" title="τ² estimator did not converge within the iteration limit">(did not converge)</span>' : ""} &nbsp;·&nbsp; <em>I</em>² = ${fmtPct(m.I2)} ${fmtInterval(m.I2CI[0], m.I2CI[1], fmtPct)}${hBtn("het.I2")} &nbsp;·&nbsp; <em>H</em>² = ${fmtEst(h2(m.I2))} ${fmtInterval(m.H2CI[0], m.H2CI[1])}${hBtn("het.H2")}</div>
       <div class="result-het-stats result-het-test"><em>Q</em>(${m.df}) = ${fmt(m.Q)}, <em>p</em> ${fmtPval(m.df > 0 ? 1 - chiSquareCDF(m.Q, m.df) : NaN)}${hBtn("het.Q")}</div>
     </div>
   `);
@@ -3424,16 +3425,16 @@ function _renderPubBiasPanel(ctx) {
           harbord, peters, deeks, ruecker, rueckerTau2, mAdjusted, tf } = ctx;
   const { alpha, tfEstimator, useTF, fsnTrivial = 0.1, fsnDirection = "auto" } = ctx.opts;
 
-  const eggerRobustNote  = egger.clustersUsed  ? ` | <em>p</em><sub>robust</sub> ${isFinite(egger.robustInterceptP)  ? fmtPval(egger.robustInterceptP)  : "= —"}` : "";
-  const fatpetRobustNote = fatpet.clustersUsed ? ` | <em>p</em><sub>FAT,rob</sub> ${isFinite(fatpet.robustSlopeP) ? fmtPval(fatpet.robustSlopeP) : "= —"} · <em>p</em><sub>PET,rob</sub> ${isFinite(fatpet.robustInterceptP) ? fmtPval(fatpet.robustInterceptP) : "= —"}` : "";
+  const eggerRobustNote  = egger.clustersUsed  ? ` | <em>p</em><sub>robust</sub> ${fmtPval(egger.robustInterceptP)}` : "";
+  const fatpetRobustNote = fatpet.clustersUsed ? ` | <em>p</em><sub>FAT,rob</sub> ${fmtPval(fatpet.robustSlopeP)} · <em>p</em><sub>PET,rob</sub> ${fmtPval(fatpet.robustInterceptP)}` : "";
 
-  const ciPct    = `${Math.round((1 - alpha) * 100)}% CI`;
+  const ciPct    = `${fmtLevel(alpha)} CI`;
   const eggerTC  = isFinite(egger.df)  ? tCritical(egger.df,  alpha) : NaN;
   const fatpetTC = isFinite(fatpet.df) ? tCritical(fatpet.df, alpha) : NaN;
 
   const why = (text, reason) => reason ? `${text} (${escapeHTML(reason)})` : text;
   const eggerStats = isFinite(egger.intercept)
-    ? `intercept = ${fmt(egger.intercept)}, SE = ${fmt(egger.se)}, ${ciPct} [${fmt(egger.intercept - eggerTC * egger.se)}, ${fmt(egger.intercept + eggerTC * egger.se)}], <em>t</em>(${egger.df}) = ${fmt(egger.t)}, <em>p</em> ${fmtPval(egger.p)}`
+    ? `intercept = ${fmtEst(egger.intercept, egger.se)}, SE = ${fmtSE(egger.se)}, ${ciPct} ${fmtInterval(egger.intercept - eggerTC * egger.se, egger.intercept + eggerTC * egger.se, fmtBy(egger.se))}, <em>t</em>(${egger.df}) = ${fmt(egger.t)}, <em>p</em> ${fmtPval(egger.p)}`
     : "intercept";
 
   const beggStats = isFinite(begg.tau)
@@ -3441,16 +3442,16 @@ function _renderPubBiasPanel(ctx) {
     : "τ";
 
   const fatStats = isFinite(fatpet.slope)
-    ? `β₁ = ${fmt(fatpet.slope)}, SE = ${fmt(fatpet.slopeSE)}, <em>t</em>(${fatpet.df}) = ${fmt(fatpet.slopeT)}, <em>p</em> ${fmtPval(fatpet.slopeP)}`
+    ? `β₁ = ${fmtEst(fatpet.slope, fatpet.slopeSE)}, SE = ${fmtSE(fatpet.slopeSE)}, <em>t</em>(${fatpet.df}) = ${fmt(fatpet.slopeT)}, <em>p</em> ${fmtPval(fatpet.slopeP)}`
     : "β₁";
 
   const petStats = (() => {
     if (!isFinite(fatpet.intercept))
-      return "NA";
-    if (!isFinite(fatpetTC)) return `${fmt(profile.transform(fatpet.intercept))}, <em>p</em> ${fmtPval(fatpet.interceptP)}`;
-    const lo = fmt(profile.transform(fatpet.intercept - fatpetTC * fatpet.interceptSE));
-    const hi = fmt(profile.transform(fatpet.intercept + fatpetTC * fatpet.interceptSE));
-    return `${fmt(profile.transform(fatpet.intercept))}, SE = ${fmt(fatpet.interceptSE)}, ${ciPct} [${lo}, ${hi}], <em>t</em>(${fatpet.df}) = ${fmt(fatpet.interceptT)}, <em>p</em> ${fmtPval(fatpet.interceptP)}`;
+      return "—";
+    if (!isFinite(fatpetTC)) return `${fmtEst(profile.transform(fatpet.intercept), fatpet.interceptSE)}, <em>p</em> ${fmtPval(fatpet.interceptP)}`;
+    const lo = profile.transform(fatpet.intercept - fatpetTC * fatpet.interceptSE);
+    const hi = profile.transform(fatpet.intercept + fatpetTC * fatpet.interceptSE);
+    return `${fmtEst(profile.transform(fatpet.intercept), fatpet.interceptSE)}, ${seName(profile)} = ${fmtSE(fatpet.interceptSE)}, ${ciPct} ${fmtInterval(lo, hi, fmtBy(fatpet.interceptSE))}, <em>t</em>(${fatpet.df}) = ${fmt(fatpet.interceptT)}, <em>p</em> ${fmtPval(fatpet.interceptP)}`;
   })();
 
   const ppSrc   = petpeese.usePeese ? petpeese.peese : petpeese.fat;
@@ -3458,37 +3459,37 @@ function _renderPubBiasPanel(ctx) {
   const ppLabel = petpeese.usePeese ? "PEESE" : "PET";
   const ppStats = (() => {
     if (!isFinite(ppSrc.intercept))
-      return "NA";
-    if (!isFinite(ppTC)) return `${fmt(profile.transform(ppSrc.intercept))}, <em>p</em> ${fmtPval(ppSrc.interceptP)} [${ppLabel}]`;
-    const lo = fmt(profile.transform(ppSrc.intercept - ppTC * ppSrc.interceptSE));
-    const hi = fmt(profile.transform(ppSrc.intercept + ppTC * ppSrc.interceptSE));
-    return `${fmt(profile.transform(ppSrc.intercept))}, SE = ${fmt(ppSrc.interceptSE)}, ${ciPct} [${lo}, ${hi}], <em>t</em>(${ppSrc.df}) = ${fmt(ppSrc.interceptT)}, <em>p</em> ${fmtPval(ppSrc.interceptP)} [${ppLabel}]`;
+      return "—";
+    if (!isFinite(ppTC)) return `${fmtEst(profile.transform(ppSrc.intercept), ppSrc.interceptSE)}, <em>p</em> ${fmtPval(ppSrc.interceptP)} [${ppLabel}]`;
+    const lo = profile.transform(ppSrc.intercept - ppTC * ppSrc.interceptSE);
+    const hi = profile.transform(ppSrc.intercept + ppTC * ppSrc.interceptSE);
+    return `${fmtEst(profile.transform(ppSrc.intercept), ppSrc.interceptSE)}, ${seName(profile)} = ${fmtSE(ppSrc.interceptSE)}, ${ciPct} ${fmtInterval(lo, hi, fmtBy(ppSrc.interceptSE))}, <em>t</em>(${ppSrc.df}) = ${fmt(ppSrc.interceptT)}, <em>p</em> ${fmtPval(ppSrc.interceptP)} [${ppLabel}]`;
   })();
 
   const waapStats = (() => {
-    if (!isFinite(waap.estimate)) return `NA (k&lt;1)`;
-    const [lo, hi] = waap.ci.map(v => fmt(profile.transform(v)));
+    if (!isFinite(waap.estimate)) return `— (k&lt;1)`;
+    const [lo, hi] = waap.ci.map(v => profile.transform(v));
     const fb = waap.fallback ? ` <span style='color:var(--fg-muted)'>(fewer than 2: all studies used)</span>` : "";
-    return `${fmt(profile.transform(waap.estimate))}, SE = ${fmt(waap.se)}, ${ciPct} [${lo}, ${hi}], <em>t</em>(${waap.df}) = ${fmt(waap.t)}, <em>p</em> ${isFinite(waap.p) ? fmtPval(waap.p) : `= NA (${noWaapTest(waap)})`} | k<sub>adequate</sub> = ${waap.kAdequate}/${waap.k}${fb}`;
+    return `${fmtEst(profile.transform(waap.estimate))}, ${seName(profile)} = ${fmtEst(waap.se)}, ${ciPct} ${fmtInterval(lo, hi)}, <em>t</em>(${waap.df}) = ${fmt(waap.t)}, <em>p</em> ${isFinite(waap.p) ? fmtPval(waap.p) : `= — (${noWaapTest(waap)})`} | k<sub>adequate</sub> = ${waap.kAdequate}/${waap.k}${fb}`;
   })();
 
   const hcStats = hc.error
-    ? `NA (${escapeHTML(hc.error)})`
-    : `${fmt(profile.transform(hc.beta))}, SE = ${fmt(hc.se)}, ${ciPct} [${fmt(profile.transform(hc.ci[0]))}, ${fmt(profile.transform(hc.ci[1]))}] (DL τ² = ${fmt(hc.tau2)})`;
+    ? `— (${escapeHTML(hc.error)})`
+    : `${fmtEst(profile.transform(hc.beta))}, ${seName(profile)} = ${fmtEst(hc.se)}, ${ciPct} ${fmtInterval(profile.transform(hc.ci[0]), profile.transform(hc.ci[1]))} (DL τ² = ${fmtEst(hc.tau2)})`;
 
   document.getElementById("pubBiasStats").innerHTML = `
     &nbsp;&nbsp;${hBtn("bias.egger")}Egger: ${why(eggerStats, noBiasTest(egger))}${eggerRobustNote}<br>
     &nbsp;&nbsp;${hBtn("bias.begg")}Begg: ${why(beggStats, noBeggTest(begg))}<br>
     &nbsp;&nbsp;${hBtn("bias.fatpet")}FAT (bias): ${why(fatStats, noBiasTest(fatpet))} &nbsp;·&nbsp; PET (effect at SE→0): ${why(petStats, noBiasTest(fatpet))}${fatpetRobustNote}<br>
     &nbsp;&nbsp;${hBtn("bias.petpeese")}${petpeese.usePeese?"<b>":""}PET-PEESE (corrected): ${why(ppStats, noBiasTest(ppSrc))}${petpeese.usePeese?"</b>":""}<br>
-    &nbsp;&nbsp;${hBtn("bias.fsn")}Fail-safe N (Rosenthal): ${isFinite(fsn.rosenthal)?Math.round(fsn.rosenthal):"NA"} &nbsp;·&nbsp; ${ctx.opts.orwinProblem ? `<span class="reg-warn">⚠ ${escapeHTML(orwinNotCalculated(ctx.opts.orwinProblem))}</span>` : `Orwin (trivial=${fsnTrivial}, dir=${fsnDirection}): ${isFinite(fsn.orwin)?Math.round(fsn.orwin):"NA"}`}<br>
-    &nbsp;&nbsp;${hBtn("bias.tes")}TES: ${isFinite(tes.p) ? `O = ${tes.O} | E = ${fmt(tes.E)} | <em>p</em> ${fmtPval(tes.p)} (exact, one-sided)${tes.p<0.1?" <span style='color:var(--color-warning)'>⚠ excess</span>":""}` : `NA ${tes.k<2?"(k<2)":"(not available for Mantel-Haenszel or Peto)"}`}<br>
+    &nbsp;&nbsp;${hBtn("bias.fsn")}Fail-safe N (Rosenthal): ${fmtCount(fsn.rosenthal)} &nbsp;·&nbsp; ${ctx.opts.orwinProblem ? `<span class="reg-warn">⚠ ${escapeHTML(orwinNotCalculated(ctx.opts.orwinProblem))}</span>` : `Orwin (trivial = ${fsnTrivial}, dir = ${fsnDirection}): ${fmtCount(fsn.orwin)}`}<br>
+    &nbsp;&nbsp;${hBtn("bias.tes")}TES: ${isFinite(tes.p) ? `O = ${tes.O} | E = ${fmt(tes.E)} | <em>p</em> ${fmtPval(tes.p)} (exact, one-sided)${tes.p<0.1?" <span style='color:var(--color-warning)'>⚠ excess</span>":""}` : `— ${tes.k<2?"(k<2)":"(not available for Mantel-Haenszel or Peto)"}`}<br>
     &nbsp;&nbsp;${hBtn("bias.waap")}WAAP-WLS: ${waapStats}<br>
     &nbsp;&nbsp;${hBtn("bias.hc")}Henmi-Copas: ${hcStats}<br>
     <b>Trim &amp; Fill:</b>${hBtn("bias.trimfill")} ${useTF ? (() => {
       const k0Line = `k₀ = ${tf.length} (${tfEstimator} estimator)`;
       const adjLine = mAdjusted
-        ? `, adjusted RE = ${fmt(profile.transform(mAdjusted.RE))}, SE = ${fmt(mAdjusted.seRE)}, τ² = ${fmt(mAdjusted.tau2)}, ${ciPct} [${fmt(profile.transform(mAdjusted.ciLow))}, ${fmt(profile.transform(mAdjusted.ciHigh))}]`
+        ? `, adjusted RE = ${fmtEst(profile.transform(mAdjusted.RE))}, ${seName(profile)} = ${fmtEst(mAdjusted.seRE)}, τ² = ${fmtEst(mAdjusted.tau2)}, ${ciPct} ${fmtInterval(profile.transform(mAdjusted.ciLow), profile.transform(mAdjusted.ciHigh))}`
         : "";
       return k0Line + adjLine;
     })() : "OFF"}
@@ -3502,7 +3503,7 @@ function _renderPubBiasPanel(ctx) {
           ["bias.ruecker", "Rücker (AS-Egger)", ruecker, "intercept"],
           ["bias.rueckertau2", "Rücker with τ² (AS-Thompson)", rueckerTau2, "slope"],
         ].map(([key, name, r, coef]) =>
-          `&nbsp;&nbsp;${hBtn(key)}${name}: ${coef} = ${isFinite(r[coef])?fmt(r[coef]):"NA"} | <em>p</em> ${isFinite(r[coef + "P"])?fmtPval(r[coef + "P"]):`NA (${escapeHTML(noBiasTest(r))})`}`
+          `&nbsp;&nbsp;${hBtn(key)}${name}: ${coef} = ${fmtEst(r[coef], r[coef + "SE"])} | <em>p</em> ${isFinite(r[coef + "P"])?fmtPval(r[coef + "P"]):`= — (${escapeHTML(noBiasTest(r))})`}`
         ).join("<br>\n        ")}
       </div>
     </details>
@@ -3553,7 +3554,7 @@ function _renderForestAndBubbles(ctx) {
   const elForestPageSize = document.getElementById("forestPageSize");
   const rawPageSize = elForestPageSize?.value ?? "30";
   const pageSize    = rawPageSize === "all" ? Infinity : +rawPageSize;
-  const forestOpts  = { ciMethod, profile, pageSize, pooledDisplay: forestPlot.poolDisplay, theme: appState.plotTheme, alpha, ciLabel: Math.round((1 - alpha) * 100) + "% CI" };
+  const forestOpts  = { ciMethod, profile, pageSize, pooledDisplay: forestPlot.poolDisplay, theme: appState.plotTheme, alpha, ciLabel: fmtLevel(alpha) + " CI" };
   const mForest     = isMHorPeto
     ? { ...m, RE: m.FE, seRE: m.seFE, tau2: 0, predLow: NaN, predHigh: NaN }
     : m;
@@ -3640,7 +3641,7 @@ function _renderForestAndBubbles(ctx) {
   const elCumFunnelBlock    = document.getElementById("cumulativeFunnelBlock");
   const rawCumPageSize    = elCumForestPageSize?.value ?? "30";
   const cumForestPageSize = rawCumPageSize === "all" ? Infinity : +rawCumPageSize;
-  const ciLabel = Math.round((1 - alpha) * 100) + "% CI";
+  const ciLabel = fmtLevel(alpha) + " CI";
   cumForestPlot.args          = { results: cumResults, profile, pageSize: cumForestPageSize, alpha, ciLabel };
   cumForestPlot.sourceStudies = studies.slice();
   cumForestPlot.method        = method;
@@ -3746,7 +3747,7 @@ function _renderAllResults(ctx) {
   const influenceOpen = elInfluenceDiagTable.querySelector(".sens-block")?.open ?? true;
   const influenceHTML = buildInfluenceHTML(influence, influenceOpen, ivNote);
   const hasSubgroup   = subgroup && subgroup.G >= 2;
-  const ciLevel       = String(Math.round((1 - alpha) * 100));
+  const ciLevel       = fmtLevel(alpha).slice(0, -1);
   const subgroupHTML  = hasSubgroup ? buildSubgroupHTML(subgroup, profile, hasClusters, { m, studies, ciLevel }) : "";
   elInfluenceDiagTable.innerHTML = influenceHTML;
   elInfluenceDiagTable.querySelectorAll(".sens-summary").forEach(summary => {
@@ -3764,7 +3765,7 @@ function _renderAllResults(ctx) {
   pCurvePlot.result = pcurve;
   pUniformPlot.result = puniform; pUniformPlot.m = m; pUniformPlot.profile = profile;
   renderPCurvePanel(pcurve, { theme: appState.plotTheme });
-  renderPUniformPanel(puniform, m, profile, { theme: appState.plotTheme, ciLabel: `${Math.round((1 - alpha) * 100)}% CI` });
+  renderPUniformPanel(puniform, m, profile, { theme: appState.plotTheme, ciLabel: `${ciLevel}% CI` });
   renderSelectionModelPanel(selResult, selectionLabel(selModeVal, selPreset), profile, ciLevel, ivMethod);
 
   // ── Regression panel ─────────────────────────────────────────────────────────
@@ -3844,7 +3845,7 @@ function _runStandardAnalysis() {
   const [fsnTrivial, bayesMu0, bayesSigmaMu, bayesSigmaTau] = ["fsnTrivial", "bayesMu0", "bayesSigmaMu", "bayesSigmaTau"].map(id => typed.numbers[id].value);
   const { cuts: selCuts, weights: selWeights, problems } = typed;
   const reasons = pairs => pairs.filter(([, id]) => problems[id]).map(([label, id]) => `${label}: ${problems[id]}`).join(" ");
-  const bayesProblem = reasons([["Prior mean μ₀", "bayesMu0"], ["Prior SD of μ (σ_μ)", "bayesSigmaMu"], ["Prior SD of τ (σ_τ)", "bayesSigmaTau"]]);
+  const bayesProblem = reasons([["Prior mean μ₀", "bayesMu0"], ["Prior SD of μ, σ(μ)", "bayesSigmaMu"], ["Prior SD of τ, σ(τ)", "bayesSigmaTau"]]);
   const orwinProblem = reasons([["Threshold", "fsnTrivial"]]);
   const selProblem   = [problems.selCuts, problems.selWeights].filter(Boolean).join(" ");
 

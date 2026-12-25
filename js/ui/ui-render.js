@@ -8,14 +8,14 @@
 // Extracted from ui.js (item 4.2.1 of TECHNICAL IMPROVEMENT ROADMAP).
 // =============================================================================
 
-import { fmt, fmtLimit, fmtInterval, fmtP_APA as fmtPval } from "../core/format.js";
+import { fmt, fmtBF, fmtBy, fmtEst, fmtIC, fmtInterval, fmtLevel, fmtP, fmtP_APA as fmtPval, fmtPct, fmtSE, fmtWeight } from "../core/format.js";
 import { effectProfiles } from "../core/profiles.js";
 import { Z_95 } from "../core/constants.js";
 import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
 import { adjustPvals } from "../stats/regression.js";
 import { studyWeights } from "../stats/binary.js";
 import { chiSquareCDF, normalQuantile } from "../core/utils.js";
-import { permPval, selModelData, sdScaleNote, centredNote, REG_CI_LABEL, convergenceBadge, betterSolutionNote, influenceFlags, influenceThresholds,
+import { permPval, selModelData, sdScaleNote, bayesScaleNote, h2, termLabel, lsTau2, seName, residualSize, deltaTau2Text, deltaEstimateText, subgroupCells, centredNote, REG_CI_LABEL, convergenceBadge, betterSolutionNote, influenceFlags, influenceThresholds,
   summaryData, subgroupData, poolingLabel, regressionMethod, clusterProblem, regressionProblem, exactFitNote, looNote, noResidualNote, changesSignificance, influenceNote, regressionModelNote, regressionStudyNote, hasRegressionLrt, regressionLrtNote,
   REG_GLMM_FITTED_NOTE, glmmTableNote, glmmLooNote, GLMM_ESTIMATOR_NOTE } from "../io/sections.js";
 import { drawPCurve, drawPUniform } from "../plots/plots.js";
@@ -55,28 +55,28 @@ const _centredHTML = centres => {
   return note ? `<div class="reg-note">ℹ ${escapeHTML(note)}</div>` : "";
 };
 const _noteHTML = note => note ? `<div class="reg-note">ℹ ${escapeHTML(note)}</div>` : "";
-const _ciLabel = alpha => Math.round((1 - alpha) * 100) + "% CI";
+const _ciLabel = alpha => fmtLevel(alpha) + " CI";
 
 // ---------------- POOLED RESULT OF A GLMM ----------------
 // The pooled panel. A model that did not converge has no numbers (all NaN), and a profile likelihood interval can be without a limit.
 // The name of the method and the note below are those of the reports.
 export function buildGLMMPooledHTML({ m, profile, studies, method, ciMethod, alpha }) {
-  const ciLevel = String(Math.round((1 - alpha) * 100)), ciLbl = _ciLabel(alpha);
+  const ciLevel = fmtLevel(alpha).slice(0, -1), ciLbl = _ciLabel(alpha);
   const tr = v => profile.transform(v);
-  const pct = v => isFinite(v) ? `${fmt(v)}%` : "—";
   const none = m.convergence?.converged === false;
   const half = normalQuantile(1 - alpha / 2) * m.seFE;
   const scale = profile.isLog ? "log scale" : profile.analysisScaleLabel;
   const onScale = text => scale ? `<div class="result-log-note">${scale}: ${text}</div>` : "";
-  const onScaleEst = (est, se, lo, hi) => onScale(`${fmt(est)} | SE = ${fmt(se)} | ${ciLbl} ${fmtInterval(lo, hi)}`);
-  const pred = isFinite(m.predLow) ? fmtInterval(tr(m.predLow), tr(m.predHigh)) : none ? "—" : "NA (k &lt; 3)";
+  const seSpan = se => scale ? "" : `<span class="result-se">SE = ${fmtEst(se)}</span>`;
+  const onScaleEst = (est, se, lo, hi) => onScale(`${fmtEst(est)} | SE = ${fmtEst(se)} | ${ciLbl} ${fmtInterval(lo, hi)}`);
+  const pred = isFinite(m.predLow) ? fmtInterval(tr(m.predLow), tr(m.predHigh)) : none ? "—" : "— (k &lt; 3)";
   const k = `k = ${m.k}${m.kLeftOut > 0 ? ` (${m.kLeftOut} left out)` : ""}`;
   const { note } = summaryData({ m, profile, studies, method, ciMethod, tf: [], ciLevel });
   return renderConvergenceBadge(m.convergence) + `
     <div class="result-re-primary">
       <span class="result-label">${profile.label} (RE)</span>
-      <span class="result-re-value">${fmt(tr(m.RE))}</span>
-      <span class="result-se">SE = ${fmt(m.seRE)}</span>
+      <span class="result-re-value">${fmtEst(tr(m.RE))}</span>
+      ${seSpan(m.seRE)}
       <span class="result-ci">${ciLbl} ${fmtInterval(tr(m.ciLow), tr(m.ciHigh))}</span>
     </div>
     ${onScaleEst(m.RE, m.seRE, m.ciLow, m.ciHigh)}
@@ -92,14 +92,14 @@ export function buildGLMMPooledHTML({ m, profile, studies, method, ciMethod, alp
     ${isFinite(m.predLow) ? onScale(fmtInterval(m.predLow, m.predHigh)) : ""}
     <div class="result-fe-secondary">
       <span class="result-label">${profile.label} (FE)</span>
-      <span>${fmt(tr(m.FE))}</span>
-      <span class="result-se">SE = ${fmt(m.seFE)}</span>
+      <span>${fmtEst(tr(m.FE))}</span>
+      ${seSpan(m.seFE)}
       <span class="result-ci">${ciLbl} ${fmtInterval(tr(m.FE - half), tr(m.FE + half))}</span>
     </div>
     ${onScaleEst(m.FE, m.seFE, m.FE - half, m.FE + half)}
     <div class="result-het-group">
       <div class="result-section-label">Heterogeneity</div>
-      <div class="result-het-stats">τ²=${m.tau2Boundary ? '0 <span class="badge-warn" title="τ² optimizer converged at the boundary (constrained to 0)">(boundary)</span>' : fmt(m.tau2)} ${fmtInterval(m.tauCI[0], m.tauCI[1])}${hBtn("het.tau2")} &nbsp;·&nbsp; <em>I</em>²=${pct(m.I2)} [${pct(m.I2CI[0])}, ${pct(m.I2CI[1])}]${hBtn("het.I2")} &nbsp;·&nbsp; <em>H</em>²-CI=${fmtInterval(m.H2CI[0], m.H2CI[1])}${hBtn("het.H2")}</div>
+      <div class="result-het-stats">τ² = ${m.tau2Boundary ? '0.000 <span class="badge-warn" title="τ² optimizer converged at the boundary (constrained to 0)">(boundary)</span>' : fmtEst(m.tau2)} ${fmtInterval(m.tauCI[0], m.tauCI[1])}${hBtn("het.tau2")} &nbsp;·&nbsp; <em>I</em>² = ${fmtPct(m.I2)} ${fmtInterval(m.I2CI[0], m.I2CI[1], fmtPct)}${hBtn("het.I2")} &nbsp;·&nbsp; <em>H</em>² = ${fmtEst(h2(m.I2))} ${fmtInterval(m.H2CI[0], m.H2CI[1])}${hBtn("het.H2")}</div>
       <div class="result-het-stats result-het-test"><em>Q</em>(${m.df}) = ${fmt(m.Q)}, <em>p</em> ${fmtPval(m.df > 0 ? 1 - chiSquareCDF(m.Q, m.df) : NaN)}</div>
     </div>
     <div class="result-method-note">${note}</div>`;
@@ -128,11 +128,11 @@ export function formatContrastResult(result, reg, alpha = 0.05) {
         <th>Estimate</th><th>SE</th><th>${statLabel}</th><th><em>p</em></th><th>${ciLabel}</th>
       </tr></thead>
       <tbody><tr>
-        <td>${fmt(est)}</td>
-        <td>${fmt(se)}</td>
+        <td>${fmtEst(est, se)}</td>
+        <td>${fmtSE(se)}</td>
         <td>${fmt(stat)}</td>
         <td>${regFmtP(p)}</td>
-        <td>[${fmt(ci[0])}, ${fmt(ci[1])}]</td>
+        <td>${fmtInterval(ci[0], ci[1], fmtBy(se))}</td>
       </tr></tbody>
     </table>`;
 }
@@ -145,11 +145,11 @@ export function regStars(p) {
   return "";
 }
 
-export function regFmtP(p) {
-  if (!isFinite(p)) return "—";
-  if (p < 0.001) return `<span class="reg-sig-3">&lt; .001</span>`;
-  const s   = p.toFixed(3).replace(/^0\./, ".");
-  const cls = p < 0.01 ? "reg-sig-2" : p < 0.05 ? "reg-sig-1" : "";
+// A p-value with the colour of its size; running: in a sentence, "p = .043"
+export function regFmtP(p, running = false) {
+  if (!isFinite(p)) return running ? fmtPval(p) : fmtP(p);
+  const s   = escapeHTML(running ? fmtPval(p) : fmtP(p));
+  const cls = p < 0.001 ? "reg-sig-3" : p < 0.01 ? "reg-sig-2" : p < 0.05 ? "reg-sig-1" : "";
   return cls ? `<span class="${cls}">${s}</span>` : s;
 }
 
@@ -167,26 +167,25 @@ export function buildRegCoeffRows(reg, adjPs = null, mods = []) {
     const v = reg.vif[j];
     if (!isFinite(v)) return `<td class="reg-vif">—</td>`;
     const cls = v > 10 ? "vif-high" : v > 5 ? "vif-mid" : "vif-ok";
-    return `<td class="reg-vif ${cls}">${v.toFixed(2)}</td>`;
+    return `<td class="reg-vif ${cls}">${fmt(v, 2)}</td>`;
   }
 
   function dataRow(j) {
     const [lo, hi] = reg.ci[j];
     const robustCells = hasRobust ? (() => {
       const rci = Array.isArray(reg.robustCi?.[j]) ? reg.robustCi[j] : [NaN, NaN];
-      const rt  = isFinite(reg.robustZ?.[j]) ? fmt(reg.robustZ[j]) : "NA";
-      return `<td>${fmt(reg.robustSE[j])}</td>`
-           + `<td>${rt}</td>`
+      return `<td>${fmtSE(reg.robustSE[j])}</td>`
+           + `<td>${fmt(reg.robustZ?.[j])}</td>`
            + `<td>${regFmtP(reg.robustP[j])}</td>`
-           + `<td>[${fmt(rci[0])}, ${fmt(rci[1])}]</td>`;
+           + `<td>${fmtInterval(rci[0], rci[1], fmtBy(reg.robustSE[j]))}</td>`;
     })() : "";
     return `<tr class="${j === 0 ? "reg-intercept" : ""}">
-      <td>${escapeHTML(reg.colNames[j])}</td>
-      <td>${fmt(reg.beta[j])}</td>
-      <td>${fmt(reg.se[j])}</td>
+      <td>${escapeHTML(termLabel(reg.colNames[j]))}</td>
+      <td>${fmtEst(reg.beta[j], reg.se[j])}</td>
+      <td>${fmtSE(reg.se[j])}</td>
       <td>${fmt(reg.zval[j])}</td>
       <td>${regFmtP(reg.pval[j])}</td>
-      <td>[${fmt(lo)}, ${fmt(hi)}]</td>
+      <td>${fmtInterval(lo, hi, fmtBy(reg.se[j]))}</td>
       ${vifCell(j)}
       <td>${regStars(reg.pval[j])}</td>
       ${robustCells}
@@ -206,10 +205,10 @@ export function buildRegCoeffRows(reg, adjPs = null, mods = []) {
       ? `F(${mt.QMdf},\u2009${reg.QEdf})`
       : `χ²(${mt.QMdf})`;
     let qmStr = isFinite(mt.QM)
-      ? ` &nbsp;·&nbsp; <em>Q</em>M ${QMlabel} = ${fmt(mt.QM)}, <em>p</em> = ${regFmtP(mt.QMp)}`
+      ? ` &nbsp;·&nbsp; <em>Q</em>M ${QMlabel} = ${fmt(mt.QM)}, <em>p</em> ${regFmtP(mt.QMp, true)}`
       : "";
     if (adjPs && adjPs[mi] !== undefined && isFinite(adjPs[mi]) && adjPs[mi] !== mt.QMp) {
-      qmStr += `, <em>p</em> (adj) = ${regFmtP(adjPs[mi])}`;
+      qmStr += `, <em>p</em> (adj) ${regFmtP(adjPs[mi], true)}`;
     }
     html += `<tr class="reg-mod-group">
       <td colspan="${colCount}"><span class="reg-mod-name">${escapeHTML(mt.name)}</span>${qmStr}</td>
@@ -226,9 +225,9 @@ export function buildRegFittedRows(reg) {
     const flag = Math.abs(sr) > Z_95 ? " style='color:var(--color-warning)'" : "";
     return `<tr>
       <td>${lbl ? escapeHTML(lbl) : i + 1}</td>
-      <td>${fmt(reg.yi[i])}</td>
-      <td>${fmt(reg.fitted[i])}</td>
-      <td>${fmt(reg.residuals[i])}</td>
+      <td>${fmtEst(reg.yi[i])}</td>
+      <td>${fmtEst(reg.fitted[i])}</td>
+      <td>${fmtEst(reg.residuals[i], residualSize(reg, i))}</td>
       ${reg.stdResiduals ? `<td${flag}>${fmt(sr)}</td>` : ""}
     </tr>`;
   }).join("");
@@ -246,12 +245,12 @@ function _lsCoefRows(colNames, coefs, ses, zvals, pvals, cis, modTests, extraCel
   function dataRow(j) {
     const [lo, hi] = cis[j];
     return `<tr class="${j === 0 ? "reg-intercept" : ""}">
-      <td>${escapeHTML(colNames[j])}</td>
-      <td>${fmt(coefs[j])}</td>
-      <td>${fmt(ses[j])}</td>
+      <td>${escapeHTML(termLabel(colNames[j]))}</td>
+      <td>${fmtEst(coefs[j], ses[j])}</td>
+      <td>${fmtSE(ses[j])}</td>
       <td>${fmt(zvals[j])}</td>
       <td>${regFmtP(pvals[j])}</td>
-      <td>[${fmt(lo)}, ${fmt(hi)}]</td>
+      <td>${fmtInterval(lo, hi, fmtBy(ses[j]))}</td>
       <td>${extraCell(j)}</td>
     </tr>`;
   }
@@ -261,7 +260,7 @@ function _lsCoefRows(colNames, coefs, ses, zvals, pvals, cis, modTests, extraCel
   for (const mt of modTests) {
     if (!mt.colIdxs || mt.colIdxs.length === 0) continue;
     const qmStr = isFinite(mt.QM)
-      ? ` &nbsp;·&nbsp; <em>Q</em>M ${QMlabel(mt.QMdf)} = ${fmt(mt.QM)}, <em>p</em> = ${regFmtP(mt.QMp)}`
+      ? ` &nbsp;·&nbsp; <em>Q</em>M ${QMlabel(mt.QMdf)} = ${fmt(mt.QM)}, <em>p</em> ${regFmtP(mt.QMp, true)}`
       : "";
     html += `<tr class="reg-mod-group"><td colspan="7"><span class="reg-mod-name">${escapeHTML(mt.name)}</span>${qmStr}</td></tr>`;
     for (const j of mt.colIdxs) html += dataRow(j);
@@ -279,9 +278,9 @@ function _contrastBlock(colNames, detailsClass, summaryHTML, noteHTML) {
         <tbody>
           ${colNames.map((name, i) => `
             <tr>
-              <td>${escapeHTML(name)}</td>
+              <td>${escapeHTML(termLabel(name))}</td>
               <td><input type="text" class="contrast-weight" data-idx="${i}" id="${detailsClass}-weight-${i}"
-                   value="0" aria-label="Weight of ${escapeHTML(name)}" style="width:5em"></td>
+                   value="0" aria-label="Weight of ${escapeHTML(termLabel(name))}" style="width:5em"></td>
             </tr>`).join("")}
         </tbody>
       </table>
@@ -314,9 +313,10 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
   const ciLbl  = _ciLabel(alpha);
   const tau2min = Math.min(...ls.tau2_i);
   const tau2max = Math.max(...ls.tau2_i);
+  const tau2 = lsTau2(ls);
   const tau2rng = ls.q > 1
-    ? `τ²ᵢ range: [${fmt(tau2min)}, ${fmt(tau2max)}]`
-    : `τ² = ${fmt(ls.tau2_mean)}`;
+    ? `τ²ᵢ range: ${fmtInterval(tau2min, tau2max, tau2)}`
+    : `τ² = ${tau2(ls.tau2_mean)}`;
 
   // Location coefficient rows
   const locRows = () => _lsCoefRows(
@@ -331,7 +331,7 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
     ls.scaleColNames, ls.gamma, ls.se_gamma, ls.zval_gamma, ls.pval_gamma, ls.ci_gamma,
     ls.q > 1 ? ls.scaleModTests : null,
     j => j === 0
-      ? `<span title="exp(γ₀) = τ²">eˣ=${fmt(Math.exp(ls.gamma[j]))}</span>`
+      ? `<span title="exp(γ₀) = τ²">eˣ = ${tau2(Math.exp(ls.gamma[j]))}</span>`
       : regStars(ls.pval_gamma[j]),
     QMlabelScale
   );
@@ -341,10 +341,10 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
     if (!ls.labels || !ls.fitted) return "";
     return ls.labels.map((lbl, i) => `<tr>
       <td>${lbl ? escapeHTML(lbl) : i + 1}</td>
-      <td>${fmt(ls.yi[i])}</td>
-      <td>${fmt(ls.fitted[i])}</td>
-      <td>${fmt(ls.residuals[i])}</td>
-      <td>${fmt(ls.tau2_i[i])}</td>
+      <td>${fmtEst(ls.yi[i])}</td>
+      <td>${fmtEst(ls.fitted[i])}</td>
+      <td>${fmtEst(ls.residuals[i], residualSize(ls, i))}</td>
+      <td>${tau2(ls.tau2_i[i])}</td>
     </tr>`).join("");
   }
 
@@ -353,13 +353,13 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
     : "";
 
   const QM_locRow = ls.p > 1 && isFinite(ls.QM_loc)
-    ? ` &nbsp;·&nbsp; <em>Q</em>M<sub>loc</sub> ${QMlabelLoc(ls.QM_locDf)} = ${fmt(ls.QM_loc)}, <em>p</em> = ${regFmtP(ls.QM_locP)}`
+    ? ` &nbsp;·&nbsp; <em>Q</em>M<sub>loc</sub> ${QMlabelLoc(ls.QM_locDf)} = ${fmt(ls.QM_loc)}, <em>p</em> ${regFmtP(ls.QM_locP, true)}`
     : "";
   const QM_scaleRow = ls.q > 1 && isFinite(ls.QM_scale)
-    ? ` &nbsp;·&nbsp; <em>Q</em>M<sub>scale</sub> ${QMlabelScale(ls.QM_scaleDf)} = ${fmt(ls.QM_scale)}, <em>p</em> = ${regFmtP(ls.QM_scaleP)}`
+    ? ` &nbsp;·&nbsp; <em>Q</em>M<sub>scale</sub> ${QMlabelScale(ls.QM_scaleDf)} = ${fmt(ls.QM_scale)}, <em>p</em> ${regFmtP(ls.QM_scaleP, true)}`
     : "";
   const lrRow = ls.q > 1 && isFinite(ls.LRchi2)
-    ? `<br><span style="color:var(--fg-muted);font-size:0.93em">LR test (scale mods): χ²(${ls.LRdf}) = ${fmt(ls.LRchi2)}, <em>p</em> = ${regFmtP(ls.LRp)}</span>`
+    ? `<br><span style="color:var(--fg-muted);font-size:0.93em">LR test (scale mods): χ²(${ls.LRdf}) = ${fmt(ls.LRchi2)}, <em>p</em> ${regFmtP(ls.LRp, true)}</span>`
     : "";
 
   const fRows = fittedRows();
@@ -370,8 +370,8 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
       <span class="reg-meta">k = ${ls.k} &nbsp;·&nbsp; ML &nbsp;·&nbsp; ${REG_CI_LABEL[ls.test]}</span>
     </div>
     <div class="reg-het">
-      ${tau2rng} &nbsp;·&nbsp; I² = ${fmt(ls.I2)}%
-      &nbsp;·&nbsp; <em>Q</em>E(${ls.QEdf}) = ${fmt(ls.QE)}, <em>p</em> = ${regFmtP(ls.QEp)}
+      ${tau2rng} &nbsp;·&nbsp; I² = ${fmtPct(ls.I2)}
+      &nbsp;·&nbsp; <em>Q</em>E(${ls.QEdf}) = ${fmt(ls.QE)}, <em>p</em> ${regFmtP(ls.QEp, true)}
       ${QM_locRow}${QM_scaleRow}
       ${lrRow}
       <br><span style="color:var(--fg-muted);font-size:0.93em">LL = ${fmt(ls.LL)} (ML; log τ²ᵢ = Zᵢγ)</span>
@@ -413,7 +413,7 @@ export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.
             if (mt.QMdf === 0) return `<tr><td>${escapeHTML(mt.name)}</td><td colspan="3"><i>degenerate (≤ 1 level)</i></td></tr>`;
             return `<tr>
               <td>${escapeHTML(mt.name)}</td>
-              <td>${isFinite(mt.QM) ? fmt(mt.QM) : "—"}</td>
+              <td>${fmt(mt.QM)}</td>
               <td>${QMlabel(mt.QMdf)}</td>
               <td>${regFmtP(mt.QMp)}</td>
             </tr>`;
@@ -480,7 +480,7 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
   const shownMethod = regressionMethod(method);
 
   const QMrow = reg.p > 1
-    ? ` &nbsp;·&nbsp; <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> = ${regFmtP(reg.QMp)}`
+    ? ` &nbsp;·&nbsp; <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> ${regFmtP(reg.QMp, true)}`
     : "";
 
   const mccMethod = document.getElementById("mccMethod")?.value ?? "none";
@@ -498,7 +498,7 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
     ? `<div class="reg-note reg-warn">⚠ ${kExcluded} ${kExcluded === 1 ? "study" : "studies"} excluded from regression (missing moderator value${kExcluded === 1 ? "" : "s"}).</div>`
     : "";
   const vifWarning = isFinite(reg.maxVIF) && reg.maxVIF > 10
-    ? `<div class="reg-note reg-warn">⚠ High collinearity detected (max VIF = ${reg.maxVIF.toFixed(1)}) — coefficient estimates may be unstable.</div>`
+    ? `<div class="reg-note reg-warn">⚠ High collinearity detected (max VIF = ${fmt(reg.maxVIF, 2)}) — coefficient estimates may be unstable.</div>`
     : "";
   const clusterRegNote = reg.isClustered
     ? `<div class="reg-note" style="margin:2px 0 6px">Cluster-robust SEs active (C&nbsp;=&nbsp;${reg.clustersUsed} cluster${reg.clustersUsed === 1 ? "" : "s"}${reg.allSingletons ? " — all singletons (HC-robust)" : ""}).</div>`
@@ -535,10 +535,10 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
                 ? `F(${mt.QMdf},\u2009${reg.QEdf})`
                 : `χ²(${mt.QMdf})`;
               const lrtStatCell = hasLRT
-                ? `<td>${isFinite(mt.lrt) ? fmt(mt.lrt) : "NA"}</td>`
+                ? `<td>${fmt(mt.lrt)}</td>`
                 : "";
               const lrtPCell = hasLRT
-                ? `<td>${isFinite(mt.lrtP) ? regFmtP(mt.lrtP) : "NA"}</td>`
+                ? `<td>${regFmtP(mt.lrtP)}</td>`
                 : "";
               const adjCell = hasAdjPs
                 ? `<td>${regFmtP(adjModPs[mi])}</td>` : "";
@@ -560,7 +560,7 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
     : "";
 
   const robustHeaders = reg.isClustered
-    ? `<th>Rob.SE</th><th>Rob.<em>t</em></th><th>Rob.<em>p</em></th><th>Rob.CI</th>`
+    ? `<th>Rob. SE</th><th>Rob. <em>t</em></th><th>Rob. <em>p</em></th><th>Rob. ${_ciLabel(alpha)}</th>`
     : "";
 
   panel.innerHTML = `
@@ -569,11 +569,11 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
       <span class="reg-meta">k = ${reg.k} &nbsp;·&nbsp; ${poolingLabel(reg, shownMethod)} &nbsp;·&nbsp; ${ciLabel}</span>
     </div>
     <div class="reg-het">
-      τ² = ${fmt(reg.tau2)} (residual) &nbsp;·&nbsp; I² = ${fmt(reg.I2)}%
-      ${reg.p > 1 ? `&nbsp;·&nbsp; R² = ${isFinite(reg.R2) ? fmt(reg.R2 * 100) + "%" : "N/A"}` : ""}
-      &nbsp;·&nbsp; <em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> = ${regFmtP(reg.QEp)}
+      τ² = ${fmtEst(reg.tau2)} (residual) &nbsp;·&nbsp; I² = ${fmtPct(reg.I2)}
+      ${reg.p > 1 ? `&nbsp;·&nbsp; R² = ${fmtPct(reg.R2 * 100)}` : ""}
+      &nbsp;·&nbsp; <em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${regFmtP(reg.QEp, true)}
       ${QMrow}
-      <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmt(reg.AIC)} &nbsp;·&nbsp; BIC&nbsp;=&nbsp;${fmt(reg.BIC)} &nbsp;·&nbsp; LL&nbsp;=&nbsp;${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` &nbsp;·&nbsp; KH&nbsp;<em>s</em>²&nbsp;=&nbsp;${fmt(reg.s2)}` : ""}${reg.isGLMM ? "" : `&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${shownMethod}; compare ${method === "REML" ? "models with same predictors only" : "any nested models"})</span>`}</span>
+      <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmtIC(reg.AIC)} &nbsp;·&nbsp; BIC&nbsp;=&nbsp;${fmtIC(reg.BIC)} &nbsp;·&nbsp; LL&nbsp;=&nbsp;${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` &nbsp;·&nbsp; KH&nbsp;<em>s</em>²&nbsp;=&nbsp;${fmt(reg.s2)}` : ""}${reg.isGLMM ? "" : `&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${shownMethod}; compare ${method === "REML" ? "models with same predictors only" : "any nested models"})</span>`}</span>
     </div>
     <div class="reg-body">
       ${renderConvergenceBadge(reg.convergence)}${_noteHTML(note)}${_noteHTML(exactFitNote(reg))}${clusterRegNote}${reg.isGLMM ? studyNoteHTML : excludedWarning}${lowDfWarning}${vifWarning}
@@ -595,7 +595,7 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
         `Custom contrasts${hBtn("mreg.contrasts")}`,
         `Enter a weight for each term, then click <em>Test</em>.
           The test evaluates whether the linear combination L·β differs from zero.
-          Example: to compare two categorical levels, set their weights to 1 and −1.`
+          Example: to compare two categorical levels, set their weights to 1 and -1.`
       )}
       ${fittedRows ? `
       <details>
@@ -641,9 +641,6 @@ export const TAU_METHOD_LABELS = {
   EBLUP:  "EBLUP (= REML)",
 };
 
-const sensFv = v => fmtLimit(v);                                  // as in sections.js: a GLMM interval can be without a limit
-function sensFvp(v) { return isFinite(v) ? (v < 0.001 ? "< .001" : v.toFixed(3).replace(/^0\./, ".")) : "—"; }
-
 function buildLooBody(loo, fullEst, profile, alpha, glmm) {
   if (loo.rows.length === 0) {
     return `<p class="sens-placeholder">Need at least 3 studies for leave-one-out analysis.</p>`;
@@ -654,7 +651,7 @@ function buildLooBody(loo, fullEst, profile, alpha, glmm) {
       <th>Estimate</th>
       <th>${_ciLabel(alpha)} (low)</th>
       <th>${_ciLabel(alpha)} (high)</th>
-      <th>I² (%)</th>
+      <th>I²</th>
       <th>τ²</th>
       <th><em>p</em></th>
       <th>Δ estimate</th>
@@ -662,20 +659,18 @@ function buildLooBody(loo, fullEst, profile, alpha, glmm) {
   const dataRows = loo.rows.map(row => {
     const est       = profile.transform(row.estimate);
     const ci        = { lb: profile.transform(row.lb), ub: profile.transform(row.ub) };
-    const delta     = est - fullEst;
     const sigChange = changesSignificance(row, loo.full);
     const cls       = sigChange ? " class=\"sens-sigchange\"" : "";
-    const deltaStr  = (delta >= 0 ? "+" : "") + sensFv(delta);
     return `
       <tr${cls}>
         <td><span class="study-name">${escapeHTML(row.label)}</span></td>
-        <td>${sensFv(est)}</td>
-        <td>${sensFv(ci.lb)}</td>
-        <td>${sensFv(ci.ub)}</td>
-        <td>${sensFv(row.i2)}</td>
-        <td>${sensFv(row.tau2)}</td>
-        <td>${sensFvp(row.pval)}</td>
-        <td class="sens-delta">${deltaStr}</td>
+        <td>${fmtEst(est)}</td>
+        <td>${fmtEst(ci.lb)}</td>
+        <td>${fmtEst(ci.ub)}</td>
+        <td>${fmtPct(row.i2)}</td>
+        <td>${fmtEst(row.tau2)}</td>
+        <td>${escapeHTML(fmtP(row.pval))}</td>
+        <td class="sens-delta">${deltaEstimateText(est, fullEst, loo.full.seRE)}</td>
       </tr>`;
   }).join("");
   return `
@@ -699,11 +694,11 @@ function buildEstimatorBody(estData, method, profile, alpha) {
     return `
       <tr${cls}>
         <td>${TAU_METHOD_LABELS[row.method] ?? row.method}${isCurrent ? " ★" : ""}</td>
-        <td>${sensFv(est)}</td>
-        <td>${sensFv(ci.lb)}</td>
-        <td>${sensFv(ci.ub)}</td>
-        <td>${sensFv(row.tau2)}</td>
-        <td>${sensFv(row.i2)}</td>
+        <td>${fmtEst(est)}</td>
+        <td>${fmtEst(ci.lb)}</td>
+        <td>${fmtEst(ci.ub)}</td>
+        <td>${fmtEst(row.tau2)}</td>
+        <td>${fmtPct(row.i2)}</td>
       </tr>`;
   }).join("");
   return `
@@ -715,7 +710,7 @@ function buildEstimatorBody(estData, method, profile, alpha) {
           <th>${_ciLabel(alpha)} (low)</th>
           <th>${_ciLabel(alpha)} (high)</th>
           <th>τ²</th>
-          <th>I² (%)</th>
+          <th>I²</th>
         </tr>
       </thead>
       <tbody>${rows}</tbody>
@@ -785,7 +780,7 @@ export function renderStudyTable(studies, m, profile, alpha = 0.05) {
   const zCrit   = normalQuantile(1 - alpha / 2);
 
   // SE column header: label the scale when yi is stored on a transformed scale.
-  const seLabel = profile.isTransformedScale ? "SE (transformed)" : "SE";
+  const seLabel = seName(profile);
 
   // Build one row object per study
   const rows = studies.map((d, i) => {
@@ -801,9 +796,6 @@ export function renderStudyTable(studies, m, profile, alpha = 0.05) {
   const pooledEf = profile.transform(isFinite(m.RE) ? m.RE : m.FE);
   const pooledLo = profile.transform(m.ciLow);
   const pooledHi = profile.transform(m.ciHigh);
-
-  function fmtVal(v) { return isFinite(v) ? v.toFixed(3) : "NA"; }
-  function fmtPct(v) { return v !== null && isFinite(v) ? v.toFixed(1) + "%" : "\u2014"; }
 
   // Resolve the effect type key by object identity for the help button.
   const effectTypeKey = Object.keys(effectProfiles).find(k => effectProfiles[k] === profile) ?? "";
@@ -824,35 +816,34 @@ export function renderStudyTable(studies, m, profile, alpha = 0.05) {
   const studyRows = rows.map(r => `
     <tr class="${r.filled ? "imputed-row" : ""}">
       <td><span class="study-name">${r.label}</span></td>
-      <td>${fmtVal(r.ef)}</td>
-      <td>${fmtVal(r.lo)}</td>
-      <td>${fmtVal(r.hi)}</td>
-      <td>${fmtVal(r.se)}</td>
-      ${hasWeights ? `<td>${fmtPct(r.pct)}</td>` : ""}
-      ${showFEcol ? `<td>${fmtPct(r.pctFE)}</td>` : ""}
+      <td>${fmtEst(r.ef)}</td>
+      <td>${fmtEst(r.lo)}</td>
+      <td>${fmtEst(r.hi)}</td>
+      <td>${fmtEst(r.se)}</td>
+      ${hasWeights ? `<td>${escapeHTML(fmtWeight(r.pct))}</td>` : ""}
+      ${showFEcol ? `<td>${escapeHTML(fmtWeight(r.pctFE))}</td>` : ""}
     </tr>`).join("");
 
   const feRow = showFEcol ? `
     <tr class="pooled-row">
       <td>Pooled (FE)</td>
-      <td>${fmtVal(profile.transform(m.FE))}</td>
-      <td>${fmtVal(profile.transform(m.FE - zCrit * m.seFE))}</td>
-      <td>${fmtVal(profile.transform(m.FE + zCrit * m.seFE))}</td>
-      <td>${fmtVal(m.seFE)}</td>
+      <td>${fmtEst(profile.transform(m.FE))}</td>
+      <td>${fmtEst(profile.transform(m.FE - zCrit * m.seFE))}</td>
+      <td>${fmtEst(profile.transform(m.FE + zCrit * m.seFE))}</td>
+      <td>${fmtEst(m.seFE)}</td>
       <td>—</td>
       <td>100%</td>
     </tr>` : "";
 
   const pooledLabel = m.isMH ? "Pooled (MH)" : m.isPeto ? "Pooled (Peto)" : m.isGLMM ? "Pooled (GLMM)" : "Pooled (RE)";
   const pooledSE    = isFinite(m.seRE) ? m.seRE : m.seFE;
-  const fmtPooled   = m.isGLMM ? fmtLimit : fmtVal;         // no number if it did not converge; a limit can be infinite
   const pooledRow = `
     <tr class="pooled-row">
       <td>${pooledLabel}</td>
-      <td>${fmtPooled(pooledEf)}</td>
-      <td>${fmtPooled(pooledLo)}</td>
-      <td>${fmtPooled(pooledHi)}</td>
-      <td>${fmtPooled(pooledSE)}</td>
+      <td>${fmtEst(pooledEf)}</td>
+      <td>${fmtEst(pooledLo)}</td>
+      <td>${fmtEst(pooledHi)}</td>
+      <td>${fmtEst(pooledSE)}</td>
       ${hasWeights ? "<td>100%</td>" : ""}
       ${showFEcol ? "<td>—</td>" : ""}
     </tr>`;
@@ -875,11 +866,8 @@ export function renderPCurvePanel(pcurve, options = {}) {
     return;
   }
 
-  function fmtZ(z) { return isFinite(z) ? z.toFixed(3) : "—"; }
-  function fmtP(p) { return fmtPval(p); }
-
   const curve = (name, z, p) => isFinite(z)
-    ? `${name} <em>Z</em> = <strong>${fmtZ(z)}</strong>, <em>p</em> <strong>${fmtP(p)}</strong>`
+    ? `${name} <em>Z</em> = <strong>${fmt(z)}</strong>, <em>p</em> <strong>${escapeHTML(fmtPval(p))}</strong>`
     : `${name} not available`;
 
   const verdictLabels = {
@@ -892,8 +880,8 @@ export function renderPCurvePanel(pcurve, options = {}) {
   panel.innerHTML = `
     <div class="pcurve-summary">
       <span>P-curve &nbsp;·&nbsp; <strong>${pcurve.k}</strong> significant result${pcurve.k !== 1 ? "s" : ""} (p &lt; .05), ${pcurve.kHalf} with p &lt; .025 (half curve)</span>
-      <span>Right-skew test: ${curve("full", pcurve.rightSkewZ, pcurve.rightSkewP)}; ${curve("half", pcurve.rightSkewHalfZ, pcurve.rightSkewHalfP)}; binomial <em>p</em> <strong>${fmtP(pcurve.rightSkewBinomP)}</strong></span>
-      <span>Flatness test: ${curve("full", pcurve.flatnessZ, pcurve.flatnessP)}; ${curve("half", pcurve.flatnessHalfZ, pcurve.flatnessHalfP)}; binomial <em>p</em> <strong>${fmtP(pcurve.flatnessBinomP)}</strong></span>
+      <span>Right-skew test: ${curve("full", pcurve.rightSkewZ, pcurve.rightSkewP)}; ${curve("half", pcurve.rightSkewHalfZ, pcurve.rightSkewHalfP)}; binomial <em>p</em> <strong>${escapeHTML(fmtPval(pcurve.rightSkewBinomP))}</strong></span>
+      <span>Flatness test: ${curve("full", pcurve.flatnessZ, pcurve.flatnessP)}; ${curve("half", pcurve.flatnessHalfZ, pcurve.flatnessHalfP)}; binomial <em>p</em> <strong>${escapeHTML(fmtPval(pcurve.flatnessBinomP))}</strong></span>
       <span class="status-pill ${pcurve.verdict}">${verdictLabels[pcurve.verdict] ?? pcurve.verdict}</span>
     </div>`;
 
@@ -916,13 +904,7 @@ export function renderPUniformPanel(puniform, m, profile, options = {}) {
     return;
   }
 
-  function fmtZ(z) { return isFinite(z) ? z.toFixed(3) : "—"; }
-  function fmtP(p) { return fmtPval(p); }
-  function fmtEst(v) { return isFinite(v) ? fmt(profile.transform(v)) : "—"; }
-
-  const est = fmtEst(puniform.estimate);
-  const lo  = fmtEst(puniform.ciLow);
-  const hi  = fmtEst(puniform.ciHigh);
+  const shown = v => isFinite(v) ? fmtEst(profile.transform(v)) : "—";
 
   const flags = [];
   if (puniform.k < 3) {
@@ -935,9 +917,9 @@ export function renderPUniformPanel(puniform, m, profile, options = {}) {
   panel.innerHTML = `
     <div class="puniform-summary">
       <span>P-uniform &nbsp;·&nbsp; <strong>${puniform.k}</strong> significant result${puniform.k !== 1 ? "s" : ""} (p &lt; .05)${puniform.kOpposite ? `; ${puniform.kOpposite} in the opposite direction left out` : ""}</span>
-      <span>Estimate: <strong>${est}</strong> ${options.ciLabel ?? "95% CI"} [${lo}, ${hi}]</span>
-      <span>Significance test: <em>Z</em> = <strong>${fmtZ(puniform.Z_sig)}</strong>, <em>p</em> <strong>${fmtP(puniform.p_sig)}</strong></span>
-      <span>Bias test (fixed-effect estimate ${fmtEst(puniform.fe)}): <em>Z</em> = <strong>${fmtZ(puniform.Z_bias)}</strong>, <em>p</em> <strong>${fmtP(puniform.p_bias)}</strong></span>
+      <span>Estimate: <strong>${shown(puniform.estimate)}</strong> ${options.ciLabel ?? "95% CI"} ${fmtInterval(puniform.ciLow, puniform.ciHigh, shown)}</span>
+      <span>Significance test: <em>Z</em> = <strong>${fmt(puniform.Z_sig)}</strong>, <em>p</em> <strong>${escapeHTML(fmtPval(puniform.p_sig))}</strong></span>
+      <span>Bias test (fixed-effect estimate ${shown(puniform.fe)}): <em>Z</em> = <strong>${fmt(puniform.Z_bias)}</strong>, <em>p</em> <strong>${escapeHTML(fmtPval(puniform.p_bias))}</strong></span>
       ${flags.join(" ")}
     </div>`;
 
@@ -978,8 +960,8 @@ export function renderSelectionModelPanel(r, label, profile, ciLevel = "95", ivM
   panel.innerHTML = help
     + note(escapeHTML(d.metaLine))
     + (r.weightFn ? note(SEL_FORMULA[r.weightFn]) : "")
-    + (d.isMLE && r.tau2_unsel < 0.01
-        ? note("Note: Heterogeneity is near zero (τ² ≈ 0). The selection model may be underidentified and results unreliable.") : "")
+    + (d.isMLE && r.tau2_unsel < 0.05 * (r.tau2_unsel + r.viTypical)
+        ? note("Note: Heterogeneity is near zero (I² below 5%). The selection model may be underidentified and results unreliable.") : "")
     + `<table class="sel-table"><thead><tr>${d.headers.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>`
     + note(escapeHTML(d.note))
     + (d.isMLE ? renderConvergenceBadge(r.convergence) : "");
@@ -1000,14 +982,14 @@ export function buildInfluenceHTML(influence, isOpen = true, note = "") {
     const covRatioStyle = d.highCovRatio  ? W : "";
     return `<tr ${rowStyle}>
       <td><span class="study-name">${escapeHTML(d.label)}</span></td>
-      <td>${isFinite(d.RE_loo)      ? fmt(d.RE_loo)      : "—"}</td>
-      <td>${isFinite(d.deltaTau2)   ? fmt(d.deltaTau2)   : "—"}</td>
-      <td${stdResStyle}>${isFinite(d.stdResidual) ? fmt(d.stdResidual) : "—"}</td>
-      <td${dfbetaStyle}>${isFinite(d.DFBETA)      ? fmt(d.DFBETA)      : "—"}</td>
-      <td${dffitsStyle}>${isFinite(d.DFFITS)     ? fmt(d.DFFITS)      : "—"}</td>
-      <td${covRatioStyle}>${isFinite(d.covRatio) ? d.covRatio.toFixed(3) : "—"}</td>
-      <td${hatStyle}>${isFinite(d.hat)   ? d.hat.toFixed(3)   : "—"}</td>
-      <td${cookStyle}>${isFinite(d.cookD) ? d.cookD.toFixed(3) : "—"}</td>
+      <td>${fmtEst(d.RE_loo)}</td>
+      <td>${deltaTau2Text(d)}</td>
+      <td${stdResStyle}>${fmt(d.stdResidual)}</td>
+      <td${dfbetaStyle}>${fmt(d.DFBETA)}</td>
+      <td${dffitsStyle}>${fmt(d.DFFITS)}</td>
+      <td${covRatioStyle}>${fmt(d.covRatio)}</td>
+      <td${hatStyle}>${fmt(d.hat)}</td>
+      <td${cookStyle}>${fmt(d.cookD)}</td>
       <td>${flags}</td></tr>`;
   }).join("");
   return `<details class="sens-block"${isOpen ? " open" : ""}>
@@ -1043,22 +1025,21 @@ export function buildBayesSummaryHTML(result, profile, reMean, alpha = 0.05) {
   const muCIDisp = result.muCI.map(v => profile.transform(v));
   const muSDNote = sdScaleNote(profile);
   const crLabel  = _ciLabel(alpha).replace("CI", "CrI");
-  const fmtBF    = bf => !isFinite(bf) ? "NA" : bf >= 1000 || bf < 0.001 ? bf.toExponential(2) : bf.toFixed(3);
   return `
     <table class="stats-table" style="margin-bottom:8px">
       <tr>
         <td>Posterior mean μ</td>
-        <td>${fmt(muDisp)}</td>
-        <td>${crLabel} [${fmt(muCIDisp[0])}, ${fmt(muCIDisp[1])}] · SD${muSDNote} = ${fmt(result.muSD)}</td>
+        <td>${fmtEst(muDisp)}</td>
+        <td>${crLabel} ${fmtInterval(muCIDisp[0], muCIDisp[1])} · SD${muSDNote} = ${fmtEst(result.muSD)}</td>
       </tr>
       <tr>
         <td>Posterior mean τ</td>
-        <td>${fmt(result.tauMean)}</td>
-        <td>${crLabel} [${fmt(result.tauCI[0])}, ${fmt(result.tauCI[1])}] · SD = ${fmt(result.tauSD)}</td>
+        <td>${fmtEst(result.tauMean)}</td>
+        <td>${crLabel} ${fmtInterval(result.tauCI[0], result.tauCI[1])} · SD = ${fmtEst(result.tauSD)}</td>
       </tr>
       ${isFinite(reMean) ? `<tr>
         <td>Frequentist RE (comparison)</td>
-        <td>${fmt(profile.transform(reMean))}</td>
+        <td>${fmtEst(profile.transform(reMean))}</td>
         <td></td>
       </tr>` : ""}
       ${isFinite(result.BF10) ? `<tr>
@@ -1073,45 +1054,40 @@ export function buildBayesSummaryHTML(result, profile, reMean, alpha = 0.05) {
       </tr>` : ""}
       <tr>
         <td>log(BF\u2081\u2080)</td>
-        <td>${result.logBF10.toFixed(3)}</td>
+        <td>${fmt(result.logBF10)}</td>
         <td></td>
       </tr>` : ""}
     </table>
     <p style="font-size:0.82em;color:var(--fg-muted);margin:0 0 8px">
       Prior: μ\u202F~\u202FN(${result.mu0},\u202F${result.sigma_mu}\u00B2)\u2003
       τ\u202F~\u202FHalfNormal(${result.sigma_tau}).
-      Posterior by numerical integration over τ (${result.k} studies).
+      Posterior by numerical integration over τ (${result.k} studies). ${bayesScaleNote(profile)}
     </p>`;
 }
 
 export function buildSensitivityHTML(rows, profile, ciLevel, currentSigmaMu, currentSigmaTau) {
   const crLabel = (ciLevel ?? "95") + "% CrI";
   const header = `<tr>
-    <th>σ_μ</th><th>σ_τ</th><th>Post. μ</th><th>${crLabel}</th><th>BF₁₀</th>
+    <th>σ<sub>μ</sub></th><th>σ<sub>τ</sub></th><th>Post. μ</th><th>${crLabel}</th><th>BF₁₀</th>
   </tr>`;
   const dataRows = rows.map(row => {
     const isCurrent = row.sigma_mu === currentSigmaMu && row.sigma_tau === currentSigmaTau;
     const muDisp   = profile.transform(row.muMean);
     const muCIDisp = row.muCI.map(v => profile.transform(v));
-    const bf = row.BF10;
-    const bfStr = !isFinite(bf) ? "NA"
-      : bf >= 1000 ? bf.toExponential(2)
-      : bf < 0.001 ? bf.toExponential(2)
-      : bf.toFixed(3);
     const style = isCurrent ? " style=\"font-weight:bold;background:var(--accent-subtle)\"" : "";
     return `<tr${style}>
       <td>${row.sigma_mu}</td>
       <td>${row.sigma_tau}</td>
-      <td>${isFinite(muDisp) ? fmt(muDisp) : "NA"}</td>
-      <td>[${isFinite(muCIDisp[0]) ? fmt(muCIDisp[0]) : "NA"}, ${isFinite(muCIDisp[1]) ? fmt(muCIDisp[1]) : "NA"}]</td>
-      <td>${bfStr}</td>
+      <td>${fmtEst(muDisp)}</td>
+      <td>${fmtInterval(muCIDisp[0], muCIDisp[1])}</td>
+      <td>${fmtBF(row.BF10)}</td>
     </tr>`;
   }).join("");
   return `<b>Prior sensitivity analysis${hBtn("bayes.sensitivity")}</b>
   <table border="1" style="margin:4px 0 8px">${header}${dataRows}</table>
   <p style="font-size:0.82em;color:var(--fg-muted);margin:0 0 8px">
-    Grid: σ_μ ∈ {0.5, 1, 2}, σ_τ ∈ {0.25, 0.5, 1}. <strong>Bold row</strong> = current prior.
-    Diffuse priors (large σ_μ, σ_τ) approach the frequentist RE estimate.
+    Grid: σ<sub>μ</sub> ∈ {0.5, 1, 2}, σ<sub>τ</sub> ∈ {0.25, 0.5, 1}. <strong>Bold row</strong> = current prior.
+    Diffuse priors (large σ<sub>μ</sub>, σ<sub>τ</sub>) approach the frequentist RE estimate.
   </p>`;
 }
 
@@ -1126,7 +1102,7 @@ function buildGLMMSubgroupHTML(args) {
   }).join("");
   return `<b>Subgroup analysis:${hBtn("diag.subgroup")}</b><br>
     <table border="1">
-      <tr><th>Group</th><th>k</th><th>Effect</th><th>SE</th><th>CI</th><th>τ²</th><th>I² (%)</th></tr>
+      <tr><th>Group</th><th>k</th><th>Effect</th><th>${seName(args.profile)}</th><th>${args.ciLevel ?? "95"}% CI</th><th>τ²</th><th>I²</th></tr>
       ${rows}
     </table>
     <div class="reg-note">${d.note}</div>`;
@@ -1143,32 +1119,25 @@ export function buildSubgroupHTML(subgroup, profile, hasClusters, args = {}) {
     : "";
   const rows = subgroup.groupNames.map(g => {
     const r = subgroup.groups[g];
-    const isSingle = r.k === 1;
-    const y_disp   = profile.transform(r.y);
-    const ci_disp  = { lb: profile.transform(r.ci.lb), ub: profile.transform(r.ci.ub) };
     return `<tr>
       <td>${escapeHTML(g)}</td>
       <td>${r.k}</td>
-      <td>${isFinite(y_disp) ? fmt(y_disp) : "NA"}</td>
-      <td>${isSingle ? "NA" : isFinite(r.se)   ? fmt(r.se)         : "NA"}</td>
-      <td>[${isSingle ? "NA" : fmt(ci_disp.lb)}, ${isSingle ? "NA" : fmt(ci_disp.ub)}]</td>
-      <td>${isSingle ? "NA" : isFinite(r.tau2) ? r.tau2.toFixed(3) : "0"}</td>
-      <td>${isSingle ? "NA" : isFinite(r.I2)   ? r.I2.toFixed(1)   : "0"}</td>
+      ${subgroupCells(r, profile).map(c => `<td>${c}</td>`).join("")}
     </tr>`;
   }).join("");
   return `${clusterNote}${noGroupWarn}<b>Subgroup analysis:${hBtn("diag.subgroup")}</b><br>
     <table border="1">
-      <tr><th>Group</th><th>k</th><th>Effect</th><th>SE</th><th>CI</th><th>τ²</th><th>I² (%)</th></tr>
+      <tr><th>Group</th><th>k</th><th>Effect</th><th>${seName(profile)}</th><th>${args.ciLevel ?? "95"}% CI</th><th>τ²</th><th>I²</th></tr>
       ${rows}
       <tr>
         <td colspan="7" style="font-size:0.92em;color:var(--muted)">
-          <em>Q</em><sub>total</sub>(${subgroup.k - 1}) = ${subgroup.Qtotal.toFixed(3)}
+          <em>Q</em><sub>total</sub>(${subgroup.k - 1}) = ${fmt(subgroup.Qtotal)}
           &ensp;·&ensp;
-          <em>Q</em><sub>within</sub>(${subgroup.k - subgroup.G}) = ${subgroup.Qwithin.toFixed(3)}
+          <em>Q</em><sub>within</sub>(${subgroup.k - subgroup.G}) = ${fmt(subgroup.Qwithin)}
         </td>
       </tr>
       <tr style="font-weight:bold;">
-        <td colspan="7"><em>Q</em><sub>between</sub>(${subgroup.df}) = ${subgroup.Qbetween.toFixed(3)}, <em>p</em> ${fmtPval(subgroup.p)}</td>
+        <td colspan="7"><em>Q</em><sub>between</sub>(${subgroup.df}) = ${fmt(subgroup.Qbetween)}, <em>p</em> ${fmtPval(subgroup.p)}</td>
       </tr>
     </table>`;
 }
@@ -1184,12 +1153,6 @@ export function renderPermResults(permResult, reg) {
   if (!el) return;
 
   const { QM_dist, modQM_dist, nPerm, nMods } = permResult;
-
-  function fmtP(p) {
-    if (!isFinite(p)) return "NA";
-    if (p < 0.001) return "< .001";
-    return p.toFixed(3).replace(/^0\./, ".");
-  }
 
   const omniP   = permPval(QM_dist, reg.QM);
   const omniLabel = reg.QMdist === "F"
@@ -1210,7 +1173,7 @@ export function renderPermResults(permResult, reg) {
       return `<tr>
         <td>${escapeHTML(mt.name)}</td>
         <td>${fmt(mt.QM)} (${dfLabel})</td>
-        <td><strong>${fmtP(mp)}</strong></td>
+        <td><strong>${escapeHTML(fmtP(mp))}</strong></td>
       </tr>`;
     }).join("");
   }
@@ -1229,7 +1192,7 @@ export function renderPermResults(permResult, reg) {
     <div class="perm-results-block">
       <strong>Permutation <em>Q</em>M ${omniLabel} = ${fmt(reg.QM)}</strong>
       &nbsp;&mdash;&nbsp;
-      permutation <em>p</em> <strong>${fmtPval(omniP)}</strong>
+      permutation <em>p</em> <strong>${escapeHTML(fmtPval(omniP))}</strong>
       <span class="reg-note" style="display:inline;margin-left:8px">(${nPerm} permutations, τ² re-estimated per permutation)</span>
     </div>
     ${modTable}`;

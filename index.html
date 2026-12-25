@@ -159,7 +159,7 @@
             </optgroup>
           </select></span>
           <span class="strip-label"><label for="ciMethod">CI</label><button class="help-btn" data-help-select="ciMethod" data-help-prefix="ci." title="Help">?</button><select id="ciMethod">
-            <option value="normal">Normal CI</option>
+            <option value="normal">Normal (z)</option>
             <option value="KH">Knapp-Hartung</option>
             <option value="t">t-distribution</option>
             <option value="PL">Profile Likelihood</option>
@@ -182,7 +182,7 @@
             <option value="ML">ML – Maximum Likelihood</option>
           </select></span>
           <span class="strip-label"><label for="mvCiMethod">CI</label><button class="help-btn" data-help="mv.ci" title="Help">?</button><select id="mvCiMethod">
-            <option value="normal" selected>Normal CI</option>
+            <option value="normal" selected>Normal (z)</option>
             <option value="t">t-distribution</option>
           </select></span>
           <button id="mvVariablesPanelBtn" class="strip-popover-btn" aria-expanded="false" data-popover="mvVariablesPanel" aria-controls="mvVariablesPanel">Variables ▾</button>
@@ -399,10 +399,10 @@
               <label class="inline">μ prior mean (μ₀):
                 <input type="text" id="bayesMu0" value="0" style="width:5em">
               </label>
-              <label class="inline">μ prior SD (σ_μ):
+              <label class="inline">μ prior SD, σ(μ):
                 <input type="text" inputmode="decimal" id="bayesSigmaMu" value="1" data-min="0.01" style="width:5em">
               </label>
-              <label class="inline">τ prior scale (σ_τ):
+              <label class="inline">τ prior scale, σ(τ):
                 <input type="text" inputmode="decimal" id="bayesSigmaTau" value="0.5" data-min="0.01" style="width:5em">
               </label>
             </div>

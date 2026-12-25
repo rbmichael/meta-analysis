@@ -16,7 +16,7 @@ const both = async test => (await reports()).every(test);
 const REF_YEAR = [1948, 1949, 1960, 1977, 1973, 1953, 1973, 1980, 1968, 1961, 1974, 1969, 1976];      // dat.bcg$year
 
 console.log("--- Moderators named like an internal field ---");
-const OR = `${Math.exp(REF.bcg.OR["95"].RE[0]).toFixed(3)} SE = ${REF.bcg.OR["95"].RE[1].toFixed(3)}`;
+const OR = `${Math.exp(REF.bcg.OR["95"].RE[0]).toFixed(3)} 95% CI [${Math.exp(REF.bcg.OR["95"].RE[2]).toFixed(3)}, ${Math.exp(REF.bcg.OR["95"].RE[3]).toFixed(3)}]`;
 for (const name of ["vi", "yi", "se", "w", "cluster", "group", "label", "a", "filled"]) {
   fill("OR", bcg);
   addModerator(name, bcg.map((_, i) => i + 1));
@@ -61,8 +61,11 @@ chk("tables numbered in the order they appear", [...text.matchAll(/Table (\d+) \
 for (const type of ["IRD", "IRSD", "AHW", "OR", "MD"]) {
   fill(type);
   await run();
-  const shown = screenText("studyTable").includes("SE (transformed)");
-  chk(`${type}: SE ${shown ? "" : "not "}called transformed, as on screen`, await both(t => t.includes("SE (transformed)") === shown));
+  // IRSD is the only one of these with a scale of its own and no name for it
+  const names = { IRD: "SE", IRSD: "SE", AHW: "SE (cube-root scale)", OR: "SE (log scale)", MD: "SE" };
+  const inTable = t => t.match(/SE(?: \([^)]*scale\))?/)?.[0];
+  chk(`${type}: the study table names the scale of the SE: ${names[type]}`, inTable(screenText("studyTable")) === names[type], inTable(screenText("studyTable")));
+  chk(`${type}: so do the reports`, await both(t => t.includes(`| ${names[type]} |`)));
 }
 
 const paired = [[10, 2.2, 12, 2.0, 30], [11, 3.1, 15, 3.5, 40], [8, 2.0, 9, 1.8, 25], [13, 4.0, 20, 4.5, 50], [12, 2.4, 14, 2.5, 35]];
@@ -86,7 +89,7 @@ await run();
 await has("trim-and-fill", "RE (trim-and-fill adjusted) | 0.157, SE = 0.113, 95% CI [-0.063, 0.378] · τ² = 0.140");
 await has("bias tests", "Egger’s test (intercept) | 2.931, SE = 0.168, 95% CI [2.558, 3.304]", "FAT — β₁ (bias) | 2.931, SE = 0.168",
   "PET — effect at SE → 0 | -0.226, SE = 0.027, 95% CI [-0.286, -0.165]", "0.044, SE = 0.019, 95% CI [0.001, 0.087]", "0.196, SE = 0.079, 95% CI [0.011, 0.381]");
-await has("cluster-robust bias tests", "Egger’s test, cluster-robust (C = 4) | SE = 0.211 | = .005", "PET, cluster-robust (C = 4) | SE = 0.039 | = .028");
+await has("cluster-robust bias tests", "Egger’s test, cluster-robust (C = 4) | SE = 0.211 | .005", "PET, cluster-robust (C = 4) | SE = 0.039 | .028");
 await has("Bayes factor", "log(BF₁₀) | 3.518", "does not incorporate cluster-robust adjustment");
 setCheck("useTFAdjusted", false); setCheck("useTrimFill", false);
 

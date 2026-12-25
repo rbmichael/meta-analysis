@@ -701,7 +701,7 @@ export const HELP = {
   // ------------------------------------------------------------------ //
 
   "ci.normal": {
-    title: "Normal (Wald) CI",
+    title: "Normal (z) CI",
     body:  "Computes the confidence interval as estimate ± z* × SE, where z* is " +
            "the standard normal critical value (1.96 for 95% CI). " +
            "Assumes the pooled estimate is approximately normally distributed. " +
@@ -810,7 +810,7 @@ export const HELP = {
            "172:137-159), as in metafor. The critical value and standard error are those of " +
            "the chosen CI method: normal quantile for Wald; t with df = k − 1 for t and " +
            "Knapp-Hartung, the latter with the Knapp-Hartung standard error. " +
-           "Requires k ≥ 3; reported as NA otherwise.",
+           "Requires k ≥ 3; shown as — otherwise.",
   },
 
   // ------------------------------------------------------------------ //
@@ -1228,8 +1228,8 @@ export const HELP = {
            "and between-study heterogeneity (scale: log τᵢ² = Zᵢγ). " +
            "Each study gets its own τ̂²ᵢ = exp(Zᵢγ̂) > 0. " +
            "Estimated by ML via profile likelihood (BFGS); SEs for γ from the numerical Hessian. " +
-           "QM_loc: Wald test for location moderators. " +
-           "QM_scale: Wald test for scale moderators. " +
+           "QM (location): Wald test for location moderators. " +
+           "QM (scale): Wald test for scale moderators. " +
            "LR test: likelihood ratio test comparing the full scale model vs intercept-only scale. " +
            "If a wider search finds a solution that fits clearly better, a warning says so. " +
            "With the t and Knapp-Hartung CI methods, t and F tests replace z and χ². " +
@@ -1242,7 +1242,7 @@ export const HELP = {
            "omits that moderator's columns. With a τ² estimator, it always uses ML estimation " +
            "internally, whichever estimator is selected — REML log-likelihoods " +
            "cannot be compared across models with different fixed-effect structures. " +
-           "With a GLMM, both models are GLMMs on the same studies, and NA means that the " +
+           "With a GLMM, both models are GLMMs on the same studies, and — means that the " +
            "reduced model has no estimate. " +
            "LRT and Wald QM test the same hypothesis and are asymptotically equivalent; " +
            "LRT is generally preferred in small samples because Wald tests can be " +
@@ -1257,7 +1257,7 @@ export const HELP = {
            "Shuffles the moderator values across studies, estimates τ² again, " +
            "refits the regression, and records the resulting QM statistic. " +
            "Repeating this nPerm times builds a null distribution; the permutation p-value is " +
-           "share of the nPerm statistics, including the observed one, that are at least QM_obs. " +
+           "share of the nPerm statistics, including the observed one, that are at least the observed QM. " +
            "As in metafor's permutest(), the statistic follows the CI method: F for t and Knapp-Hartung, otherwise χ². " +
            "Useful when k is small (< 20) and parametric χ² or F approximations are unreliable. " +
            "A fixed random seed (12345) is used so results are fully reproducible across runs " +
@@ -1334,7 +1334,7 @@ export const HELP = {
   "diag.dffits": {
     title: "DFFITS",
     body:  "Standardised change in the pooled RE estimate when study i is removed: " +
-           "DFFITS_i = (μ̂_full − μ̂_loo) / √(h_i · (τ²_loo + v_i)). " +
+           "DFFITS_i = (μ̂_full − μ̂_loo) / √(h_i · (τ²(loo) + v_i)). " +
            "The denominator is the leave-one-out SE of the fitted value, incorporating leverage. " +
            "Flag threshold: |DFFITS| > 3·√(1/(k−1)). " +
            "Complements DFBETA (divides by the SE of the pooled estimate at the leave-one-out τ²) and Cook's D (uses full-model variance). " +
@@ -1408,10 +1408,10 @@ export const HELP = {
     body:  "Extends the standard two-level random-effects model to handle clustered effect sizes " +
            "(e.g. multiple outcomes or timepoints from the same study). " +
            "The marginal covariance for cluster i is: " +
-           "Σᵢ = diag(vᵢⱼ + σ²_within) + σ²_between · 1·1ᵀ, " +
+           "Σᵢ = diag(vᵢⱼ + σ²(within)) + σ²(between) · 1·1ᵀ, " +
            "where vᵢⱼ is the within-study sampling variance for the j-th effect in cluster i, " +
-           "σ²_within is the variance of true effects within a cluster (level 2), " +
-           "and σ²_between is the variance of cluster means (level 3). " +
+           "σ²(within) is the variance of true effects within a cluster (level 2), " +
+           "and σ²(between) is the variance of cluster means (level 3). " +
            "Both variance components are estimated simultaneously by REML via BFGS optimisation " +
            "in log-τ² space. " +
            "The pooled estimate μ is concentrated out analytically using the generalised " +
@@ -1422,12 +1422,12 @@ export const HELP = {
   },
 
   "threelevel.tau2": {
-    title: "Variance components: σ²_within and σ²_between",
-    body:  "σ²_within (level-2 variance): variability of true effects within a cluster, " +
+    title: "Variance components: σ²(within) and σ²(between)",
+    body:  "σ²(within) (level-2 variance): variability of true effects within a cluster, " +
            "over and above sampling error. " +
            "A value near zero means effects within each cluster are homogeneous; " +
            "a large value means effects within clusters vary substantially. " +
-           "σ²_between (level-3 variance): variability of cluster-mean true effects. " +
+           "σ²(between) (level-3 variance): variability of cluster-mean true effects. " +
            "A value near zero means clusters share a common mean; " +
            "a large value means cluster means differ substantially. " +
            "Both components are non-negative; REML estimation may return values very " +
@@ -1437,13 +1437,13 @@ export const HELP = {
 
   "threelevel.I2": {
     title: "Decomposed I²",
-    body:  "I²_within and I²_between partition total heterogeneity into its two components. " +
+    body:  "I²(within) and I²(between) partition total heterogeneity into its two components. " +
            "Using a typical sampling variance v* = 1 / Σ(1/vᵢⱼ): " +
-           "I²_within  = 100 · σ²_within  / (σ²_within + σ²_between + v*), " +
-           "I²_between = 100 · σ²_between / (σ²_within + σ²_between + v*). " +
-           "The remainder (100 − I²_within − I²_between) reflects sampling error. " +
-           "A dominant I²_between indicates that the main source of heterogeneity is " +
-           "differences between clusters; a dominant I²_within indicates heterogeneity " +
+           "I²(within)  = 100 · σ²(within)  / (σ²(within) + σ²(between) + v*), " +
+           "I²(between) = 100 · σ²(between) / (σ²(within) + σ²(between) + v*). " +
+           "The remainder (100 − I²(within) − I²(between)) reflects sampling error. " +
+           "A dominant I²(between) indicates that the main source of heterogeneity is " +
+           "differences between clusters; a dominant I²(within) indicates heterogeneity " +
            "within clusters. " +
            "Both values are on the percentage scale [0, 100].",
   },
@@ -1493,7 +1493,7 @@ export const HELP = {
     title: "Posterior of τ",
     body:  "Marginal posterior density of the between-study SD τ. " +
            "Computed by numerical integration over τ: " +
-           "each value has a weight proportional to the marginal likelihood × HalfNormal(σ_τ) prior. " +
+           "each value has a weight proportional to the marginal likelihood × HalfNormal(σ(τ)) prior. " +
            "The 95% credible interval is shaded. A spike near zero indicates " +
            "the data are consistent with little heterogeneity.",
   },
@@ -1537,10 +1537,10 @@ export const HELP = {
   "bayes.sensitivity": {
     title: "Prior sensitivity analysis",
     body:  "Runs the Bayesian meta-analysis over a fixed 3×3 grid of prior combinations: " +
-           "σ_μ ∈ {0.5, 1, 2} and σ_τ ∈ {0.25, 0.5, 1} (9 combinations total). " +
+           "σ(μ) ∈ {0.5, 1, 2} and σ(τ) ∈ {0.25, 0.5, 1} (9 combinations total). " +
            "For each combination, the posterior mean μ, credible interval, and BF₁₀ are reported. " +
            "Robust conclusions are stable across the grid. " +
-           "With diffuse priors (σ_μ = 2, σ_τ = 1) the posterior mean should approach the frequentist RE estimate. " +
+           "With diffuse priors (σ(μ) = 2, σ(τ) = 1) the posterior mean should approach the frequentist RE estimate. " +
            "The current prior setting (from the Bayesian priors inputs above) is highlighted in bold. " +
            "Runs automatically alongside the main Bayesian analysis. " +
            "The grid values {0.5, 1, 2} × {0.25, 0.5, 1} are deliberately fixed to span a wide range " +
@@ -1551,16 +1551,16 @@ export const HELP = {
     title: "Bayesian meta-analysis",
     body:  "Fits a conjugate normal-normal random-effects model using an " +
            "numerical integration over τ, in a range adapted to the data. " +
-           "Prior on μ: N(μ₀, σ_μ²); prior on τ: HalfNormal(σ_τ). " +
+           "Prior on μ: N(μ₀, σ(μ)²); prior on τ: HalfNormal(σ(τ)). " +
            "Because the prior on μ is conjugate given τ, the marginal " +
            "posterior of μ is an analytic mixture of normals — no MCMC required. " +
            "Outputs: posterior mean and 95% credible interval for μ and τ; " +
            "Bayes Factor BF₁₀ (ratio of marginal likelihoods, H₁: μ≠0 vs H₀: μ=0) " +
            "with Jeffreys-scale interpretation; posterior density plots. " +
-           "Defaults: μ₀ = 0, σ_μ = 1, σ_τ = 0.5. All three are adjustable in the " +
-           "Advanced settings; σ_μ and σ_τ must be 0.01 or more. A prior that cannot be used gives no Bayesian results, " +
+           "Defaults: μ₀ = 0, σ(μ) = 1, σ(τ) = 0.5. All three are adjustable in the " +
+           "Advanced settings; σ(μ) and σ(τ) must be 0.01 or more. A prior that cannot be used gives no Bayesian results, " +
            "and the panel and the reports say why. " +
-           "With diffuse priors (σ_μ, σ_τ large) the posterior mean of μ " +
+           "With diffuse priors (σ(μ), σ(τ) large) the posterior mean of μ " +
            "approaches the REML random-effects estimate.",
   },
 
@@ -1582,7 +1582,7 @@ export const HELP = {
   "mv.ci": {
     title: "CI method (multivariate)",
     body:  "Controls how confidence intervals and p-values are computed for the pooled effects β.\n\n" +
-           "Normal CI (default): Wald z-based intervals — β̂ ± z_{α/2} · SE. " +
+           "Normal (z) (default): Wald z-based intervals — β̂ ± z_{α/2} · SE. " +
            "Appropriate when the number of study-outcome observations is large relative to the number of parameters.\n\n" +
            "t-distribution: uses a t critical value with df = n − q residual degrees of freedom, " +
            "where n is the total number of effect-size observations and q is the number of fixed-effect parameters. " +

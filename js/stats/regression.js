@@ -1328,7 +1328,7 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
   return {
     beta, se_beta, zval_beta, pval_beta, ci_beta,
     gamma: gamma_hat, se_gamma, zval_gamma, pval_gamma, ci_gamma,
-    tau2_i, tau2_mean,
+    tau2_i, tau2_mean, viTypical: Number.isNaN(typical) ? Math.min(...vi) : typical,
     vcov_beta, vcov_gamma,
     QE, QEdf, QEp,
     QM_loc, QM_locDf, QM_locP,
@@ -1896,6 +1896,7 @@ export function meta3level(studies, opts = {}) {
     tau2_within:  tau2u,
     tau2_between: tau2t,
     I2_within, I2_between,
+    viTypical: vi_typ,
     Q, df: k - 1,
     k, kCluster: m,
     logLik, logLikFull,

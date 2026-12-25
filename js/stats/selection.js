@@ -40,7 +40,7 @@
 
 import { meta, logLik, validStudies } from "./analysis.js";
 import { numericalHessian, cholFactor, cholInverse } from "../core/linalg.js";
-import { normalCDF, normalQuantile, normalSF, normalMills, chiSquareCDF, bisect, median } from "../core/utils.js";
+import { normalCDF, normalQuantile, normalSF, normalMills, chiSquareCDF, bisect, median, typicalVariance } from "../core/utils.js";
 import { BISECTION_ITERS } from "../core/constants.js";
 import { GL20_X, GL20_W } from "../core/quadrature.js";
 
@@ -571,12 +571,14 @@ export function selectionDirection(studies, direction = "auto") {
 // the effects are mirrored before the fit and the results mirrored back. Adds `direction` to the
 // result: 1, −1, or null for two-sided p-values, where it has no meaning.
 function fitInDirection(studies, sides, direction, fit) {
-  if (sides === 2) return { ...fit(studies), direction: null };
+  const viTypical = typicalVariance(validStudies(studies).map(s => s.vi));     // for the display of τ², see fmtVar()
+  if (sides === 2) return { ...fit(studies), direction: null, viTypical };
   const dir = selectionDirection(studies, direction);
-  if (dir === 1) return { ...fit(studies), direction: 1 };
+  if (dir === 1) return { ...fit(studies), direction: 1, viTypical };
   const r = fit(studies.map(s => ({ ...s, yi: -s.yi })));
   if (r.error) return { ...r, direction: -1 };
   return {
+    viTypical,
     ...r, direction: -1,
     mu: -r.mu, zval_mu: -r.zval_mu, ci_mu: [-r.ci_mu[1], -r.ci_mu[0]],
     RE_unsel: -r.RE_unsel, ciLow_unsel: -r.ciHigh_unsel, ciHigh_unsel: -r.ciLow_unsel,

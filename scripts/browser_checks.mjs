@@ -677,7 +677,7 @@ async function checkTypedSettings(t) {
     await page.clickOn("#toggleInput");
     await page.run();
     await page.openSections();
-    if (!/Orwin \(trivial=0\.5,/.test(await results("pubBiasStats")) || !/N\(0, 0\.5²\)/.test(await results("bayesSummary")))
+    if (!/Orwin \(trivial = 0\.5,/.test(await results("pubBiasStats")) || !/N\(0, 0\.5²\)/.test(await results("bayesSummary")))
       throw new Error("0,5 was not used as 0.5");
     await page.clickOn("#toggleInput");
     await page.clickOn('[data-popover="advancedSettings"]');
@@ -687,7 +687,7 @@ async function checkTypedSettings(t) {
     await page.run();
     await page.openSections();
     if (!(await results("pubBiasStats")).includes("Orwin): not calculated. Threshold: “abc” is not a number.")
-      || !(await results("bayesSummary")).includes("Prior SD of μ (σ_μ): Enter a number.")) throw new Error("the panels do not say why there are no numbers");
+      || !(await results("bayesSummary")).includes("Prior SD of μ, σ(μ): Enter a number.")) throw new Error("the panels do not say why there are no numbers");
   } catch (e) { await t.fail("typed-settings", e.message, page); }
   await checkNoErrors(t, page, "console", "typed-settings");
   await page.close();
@@ -1987,6 +1987,27 @@ async function checkForcedColours(t) {
   await page.close();
 }
 
+// check "headings": in the multivariate result tables, each heading is aligned as the cells below it
+async function checkColumnHeadings(t) {
+  const page = await Page.open(t.browser, t.url);
+  await fillMultivariate(page);
+  await page.evaluate(() => { const select = document.getElementById("mvStruct"); select.value = "UN"; select.dispatchEvent(new Event("change", { bubbles: true })); });
+  await page.run();
+  const seen = await page.evaluate(() => {
+    const align = cell => getComputedStyle(cell).textAlign.replace("start", "left").replace("end", "right");
+    const tables = [...document.querySelectorAll("#results table")];
+    const apart = tables.flatMap(table => [...table.rows[0].cells].map((head, i) => {
+      const cell = table.rows[1]?.cells[i];
+      return cell && cell.colSpan === 1 && align(cell) !== align(head) ? `"${head.textContent.trim()}" is ${align(head)}, its column ${align(cell)}` : null;
+    }).filter(Boolean));
+    return { tables: tables.length, apart };
+  });
+  if (seen.tables < 3) await t.fail("headings", `only ${seen.tables} result tables`, page);
+  if (seen.apart.length) await t.fail("headings", seen.apart.slice(0, 6).join("; "), page);
+  await checkNoErrors(t, page, "console", "headings");
+  await page.close();
+}
+
 const TYPE_CHECKS = ["effect-types", "svg-text"];
 const TYPES = Object.keys(effectProfiles);
 // run(dir) with a folder of its own, which is removed afterwards
@@ -2008,8 +2029,8 @@ const PARTS = [
   } },
   { name: "offline", checks: ["offline-build"], run: checkOfflineBuild },
   { name: "settings", checks: ["typed-settings"], run: checkTypedSettings },
-  { name: "layout", checks: ["page-scroll", "large-text", "tap", "forced-colours"], run: async t => {   // pages side by side
-    const all = [["page-scroll", checkNoSidewaysScroll], ["large-text", checkLargeText], ["tap", checkTap], ["forced-colours", checkForcedColours]];
+  { name: "layout", checks: ["page-scroll", "large-text", "tap", "forced-colours", "headings"], run: async t => {   // pages side by side
+    const all = [["page-scroll", checkNoSidewaysScroll], ["large-text", checkLargeText], ["tap", checkTap], ["forced-colours", checkForcedColours], ["headings", checkColumnHeadings]];
     await Promise.all(all.filter(([check]) => t.wants(check)).map(([check, run]) => run(t).catch(e => t.fail(check, e.message))));
   } },
   ...SIZES.map((sizes, n) => ({ name: `fit-${n + 1}`, checks: ["fit", "target-size"], run: t => withFolder(dir => checkFit(t, dir, sizes)) })),

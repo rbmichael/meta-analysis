@@ -9,13 +9,13 @@
 //
 // Dependencies
 // ------------
-//   format.js    fmt, fmtP_APA, fmtCI_APA
+//   format.js    fmt, fmtP
 //   plots.js     drawForest, drawCumulativeForest, drawCaterpillarPlot
 //   export.js    serializeSVG, liveSVG, collectPagedSVGs
 //   constants.js Z_95
 //   report.js    CITATIONS, collectCitations
 
-import { fmt, fmtP_APA, fmtCI_APA } from "../core/format.js";
+import { fmt, fmtP } from "../core/format.js";
 import { xmlSafe } from "../core/utils-html.js";
 import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot } from "../plots/plots.js";
 import { serializeSVG, liveSVG, collectPagedSVGs } from "./export.js";
@@ -255,7 +255,7 @@ export function columnLayout(headers, rows) {
   const measure = xml => {
     const s = [...(xml || "").matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map(r => r[1]).join("").replace(/&\w+;/g, "&");
     const b = /<w:b\/>/.test(xml);
-    return { full: textW(s, b), word: Math.max(0, ...(s.match(/\[[^\]]*\]\S*|\S+/g) ?? []).map(w => textW(w, b))) };
+    return { full: textW(s, b), word: Math.max(0, ...(s.match(/\[[^\]]*\][^ ]*|[^ ]+/g) ?? []).map(w => textW(w, b))) };
   };
   const cells = headers.map((h, i) => {
     const head = measure(h), body = rows.map(r => measure(r[i]));
@@ -582,11 +582,11 @@ function docPermutation(args, ctx) {
   if (!d) return [];
 
   const headers = ["Test", "Statistic", "Observed", "p (perm.)"];
-  const omniRow = [run("Omnibus QM"), richRuns(d.omniLabel), run(fmt(d.omniObserved)), run(fmtP_APA(d.omniP))];
+  const omniRow = [run("Omnibus QM"), richRuns(d.omniLabel), run(fmt(d.omniObserved)), run(fmtP(d.omniP))];
   const modRows = d.mods.map(m => [
     run(m.name), richRuns(m.label),
-    run(isFinite(m.observed) ? fmt(m.observed) : "—"),
-    run(isFinite(m.p) ? fmtP_APA(m.p) : "—"),
+    run(fmt(m.observed)),
+    run(fmtP(m.p)),
   ]);
   const rows = [omniRow, ...modRows];
   const note = `${d.nPerm} permutations; τ\xB2 re-estimated per permutation. Permutation p = (1 + #≥observed) / (B + 1).`;

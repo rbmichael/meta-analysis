@@ -1525,7 +1525,7 @@ study has a non-blank Cluster ID and the pooling method is not M-H/Peto or a
 
       {
         id: "guide-ci-normal",
-        title: "Normal (Wald) CI",
+        title: "Normal (z) CI",
         body: `<p>Computes the confidence interval as estimate ± z* × SE, where z* is the
 standard normal critical value (1.96 for 95% CI). Assumes the pooled
 estimate is approximately normally distributed.</p>
@@ -1546,15 +1546,15 @@ because uncertainty in τ² is not fully reflected.</p>`,
 of the weighted regression. Produces wider, better-calibrated intervals
 when k is small.</p>
 <p><strong>Recommendation:</strong> Use KH when using REML and k &lt; 40.
-Simulations consistently show better nominal coverage than the Normal CI
+Simulations consistently show better nominal coverage than the Normal (z) CI
 for small k.</p>
 <p><strong>Diagnostic:</strong> When KH is active, the model-fit line in the
 meta-regression panel displays <em>s²</em>, the KH variance-inflation factor
 (s² = RSS<sub>RE</sub> / df<sub>E</sub>). Values substantially above 1
 indicate that observed residual variability exceeds what is expected under the
 fitted model. Values below 1, which are common when τ² is estimated as 0, make the
-standard errors smaller than those of the Normal CI. As in metafor's
-<code>test = "knha"</code>, s² is not raised to 1; compare with the Normal CI
+standard errors smaller than those of the Normal (z) CI. As in metafor's
+<code>test = "knha"</code>, s² is not raised to 1; compare with the Normal (z) CI
 if s² is well below 1.</p>
 <p>Not available with a <a href="#guide-glmm">GLMM</a>.</p>`,
         citations: [
@@ -1569,7 +1569,7 @@ if s² is well below 1.</p>
         body: `<p>Uses a t-distribution with k − 1 degrees of freedom for the critical value
 without the Knapp-Hartung SE rescaling. An intermediate option between
 Normal and full KH adjustment.</p>
-<p>Produces wider intervals than Normal CI but narrower than KH.
+<p>Produces wider intervals than Normal (z) CI but narrower than KH.
 Can be useful when you want to account for small-k degrees of freedom
 without applying the full KH correction.</p>`,
         citations: [
@@ -2305,7 +2305,7 @@ studies that are used.</p>
   not fully explain the between-study variance.</li>
   <li><strong>R²</strong> — proportion of the original between-study
   variance explained by the moderators: (τ²₀ − τ²) / τ²₀. Negative values
-  are set to 0 (N/A when τ²₀ = 0).</li>
+  are set to 0 (— when τ²₀ = 0).</li>
   <li><strong>VIF</strong> — variance inflation factors; values &gt; 10
   indicate collinearity among predictors.</li>
   <li><strong>Per-moderator tests</strong> — when 2+ moderators are present,
@@ -2350,10 +2350,10 @@ centring come from the studies used.</p>
   <li><em>I</em>² compares τ² with the typical variance of the studies, which has a continuity
   correction where needed.</li>
   <li><em>R</em>² compares τ² with that of a GLMM without moderators on the same studies. It is
-  N/A if that τ² is 0 or that model has no estimate. metafor gives no <em>R</em>² for
+  — if that τ² is 0 or that model has no estimate. metafor gives no <em>R</em>² for
   <code>rma.glmm()</code>.</li>
   <li>The LRT of a moderator is against a GLMM on the same studies without its coefficients. It
-  is NA if that model has no estimate.</li>
+  is — if that model has no estimate.</li>
   <li>LL, AIC and BIC are those of the numbers of events: compare them only between GLMM
   regressions on the same studies (see <a href="#guide-aic-bic">AIC / BIC</a>).</li>
   <li>Residuals are eᵢ = yᵢ − ŷᵢ, on the scale of yᵢ (log, or logit for PLO), where yᵢ is the
@@ -2640,7 +2640,7 @@ extreme effects or moderator values. The LR test compares the solution shown wit
 scale moderators, so with the better solution its χ² would be larger. With very small sampling variances
 (about 1e-7 or less) there can be another cause: for the estimates, the app keeps τ² above 1e-8. Then enter the effects
 in larger units, per 1,000 for example.</p>
-<p><strong>Tests:</strong> z and χ² with the Normal CI method. With t and Knapp-Hartung, t and F with
+<p><strong>Tests:</strong> z and χ² with the Normal (z) CI method. With t and Knapp-Hartung, t and F with
 k − p degrees of freedom for location and k − q for scale coefficients; Knapp-Hartung also rescales the
 SEs of β. As in metafor.</p>
 

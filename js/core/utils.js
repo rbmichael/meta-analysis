@@ -53,6 +53,12 @@ export function weightedMean(values, weights) {
   const W = sum(weights);
   return W > 0 ? values.reduce((acc, v, i) => acc + v * weights[i], 0) / W : NaN;
 }
+// The typical sampling variance of Higgins & Thompson (2002), (k − 1)/(Σw − Σw²/Σw) with w = 1/v, as in meta(); the smallest if that cannot be had
+export function typicalVariance(vi) {
+  const w = vi.map(v => 1 / v), W = w.reduce((a, x) => a + x, 0), c = W - w.reduce((a, x) => a + x * x, 0) / W;
+  return c > 0 ? (vi.length - 1) / c : Math.min(...vi);
+}
+
 // Effects relative to a typical one, for a regression with an intercept: the same slopes, residuals and τ². With the effects themselves, residuals have rounding errors
 // in proportion to the size of the effects. perm.worker.js has a copy
 export function fromTypical(yi) {

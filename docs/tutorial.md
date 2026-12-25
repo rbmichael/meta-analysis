@@ -80,15 +80,15 @@ The values you see should match `comparisons/results/results_OR_REML_normal.txt`
 
 | Statistic | Expected value |
 |---|---|
-| Q (df = 11) | 12.489 |
+| Q(11) | 12.489 |
 | p for Q | .328 |
-| τ² | 0.0350 |
+| τ² | 0.035 |
 | τ | 0.187 |
-| I² | 11.9% |
+| I² | 20.3% (the reference file gives the Q-based 11.9%) |
 
 ### Prediction interval (OR scale)
 
-The 95% prediction interval on the log scale is [−0.042, 0.833], which back-transforms to
+The 95% prediction interval on the log scale is [-0.042, 0.832], which back-transforms to
 approximately **[0.959, 2.299]**.
 
 Displayed values rounded to 3 decimal places may differ from the reference file (4 d.p.) by

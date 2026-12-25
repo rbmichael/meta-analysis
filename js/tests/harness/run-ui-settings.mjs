@@ -53,7 +53,7 @@ const live = async (name, plotId, heading, change, says) => {
   chk(name, $(plotId).innerHTML !== before && inReport && texts.every(([, t]) => t.includes(says)), `changed ${$(plotId).innerHTML !== before}, same plot in the report ${inReport}, says ${texts.map(([, t]) => t.includes(says))}`);
 };
 
-const TAU = /τ²=(\d\.\d+)/, CI = /SE = \d\.\d+ 95% CI (\[[^\]]*\])/;
+const TAU = /τ² = (\d\.\d+)/, CI = /95% CI (\[[^\]]*\])/;
 
 if (!PART || PART === "1") {
   fill("OR", bcg);
@@ -87,10 +87,10 @@ if (!PART || PART === "4") {
   addModerator("ablat", REF.bcg.ablat); addModerator("year", REF.bcg.counts.map((_, i) => 1948 + (i * 7) % 33));
   const FIT = /BIC = (-?\d+\.\d+)/, SLOPE = /ablat -?\d\.\d+ .*?(\[[^\]]*\])/;
   choose("tauMethod", "REML");
-  await table("Regression with a GLMM", [["tauMethod", "GLMM", "regressionPanel", FIT, "· Generalized linear mixed model (GLMM), hypergeometric-normal, ML · Normal CI · τ² ="]]);
+  await table("Regression with a GLMM", [["tauMethod", "GLMM", "regressionPanel", FIT, "· Generalized linear mixed model (GLMM), hypergeometric-normal, ML · Normal (z) · τ² ="]]);
   choose("tauMethod", "GLMM");
   await table("Regression with a GLMM, its settings", [
-    ["ciMethod", "t", "regressionPanel", SLOPE, "ML · t-distribution · τ² =", "F(2, 10)"], ["ciMethod", "PL", "regressionPanel", null, "ML · Normal CI · τ² ="],
+    ["ciMethod", "t", "regressionPanel", SLOPE, "ML · t-distribution · τ² =", "F(2, 10)"], ["ciMethod", "PL", "regressionPanel", null, "ML · Normal (z) · τ² ="],
     ["ciLevel", "90", "regressionPanel", SLOPE, "| 90% CI | VIF |"], ["ciLevel", "99", "regressionPanel", SLOPE, "| 99% CI | VIF |"],
     ["mccMethod", "bonferroni", "regressionPanel", null, "p (Bonferroni)", "Bonferroni correction applied across 2 moderator tests"], ["mccMethod", "holm", "regressionPanel", null, "p (Holm)", "Holm correction applied across 2 moderator tests"],
   ]);
@@ -149,14 +149,14 @@ if (!PART || PART === "2") {
     ["useTrimFill", false, "pubBiasStats", null, "Fill: OFF"],
     ["tfEstimator", "R0", "pubBiasStats", /k₀ = (\d+)/, "ON (R0 estimator"], ["tfEstimator", "Q0", "pubBiasStats", /\((..) estimator/, "ON (Q0 estimator"],
     ["useTFAdjusted", true, "results", null, "(trim-and-fill adjusted)"],
-    ["fsnTrivial", 0.2, "pubBiasStats", /dir=auto\): (\d+)/, "0.2, dir"], ["fsnDirection", "negative", "pubBiasStats", /dir=(\w+)/, "negative"],
+    ["fsnTrivial", 0.2, "pubBiasStats", /dir = auto\): (\d+)/, "0.2, dir"], ["fsnDirection", "negative", "pubBiasStats", /dir = (\w+)/, "negative"],
     ["cumulativeOrder", "precision_desc", "results", null, "Studies added from most to least precise"], ["cumulativeOrder", "precision_asc", "results", null, "Studies added from least to most precise"],
     ["cumulativeOrder", "effect_asc", "results", null, "Studies added from smallest to largest effect"], ["cumulativeOrder", "effect_desc", "results", null, "Studies added from largest to smallest effect"],
     ["bayesPreset", "weakly", "bayesSummary", /95% CrI (\[[^\]]*\])/, "N(0, 2²)", "HalfNormal(1)"], ["bayesPreset", "sceptical", "bayesSummary", /95% CrI (\[[^\]]*\])/],
     ["bayesMu0", 0.7, "bayesSummary", /95% CrI (\[[^\]]*\])/, "N(0.7, 1²)"], ["bayesSigmaMu", 0.2, "bayesSummary", /95% CrI (\[[^\]]*\])/, "N(0, 0.2²)"],
     ["bayesSigmaTau", 0.1, "bayesSummary", /95% CrI (\[[^\]]*\])/, "HalfNormal(0.1)"],
     ["rveRho", 0.2, "rveSummary", /SE = (\d\.\d+)/, "correlation) | 0.200"], ["rveWeighting", "hier", "rveSummary", /SE = (\d\.\d+)/, "HIER"],
-    ["threeLevelMethod", "ML", "threeLevelSummary", /within=(\d\.\d+)/, "Estimation | ML"],
+    ["threeLevelMethod", "ML", "threeLevelSummary", /within = (\d\.\d+)/, "Estimation | ML"],
   ]);
 }
 
@@ -254,9 +254,10 @@ if (!PART || PART === "3") {
   $("scaleModType").value = "linear";
 
   fillMV(REF.berkey.rows, ["x"]);
-  const PD = /PD (\d\.\d{4})/, CI95 = /9\d% CI ?[zt]p PD [\d.]+ (\[[^\]]*\])/;
+  // The cells run together: the SE follows the estimate. With a diagonal Ψ the estimate is the same to 3 decimals, so the SE is read there
+  const PD = /PD (\d\.\d{3})/, PD_SE = /PD \d\.\d{3}(\d\.\d{3})/, CI95 = /9\d% CI ?[zt]p PD [\d.]+ (\[[^\]]*\])/;
   await table("Multivariate", [
-    ["mvStruct", "Diag", "results", PD, "Ψ = Diag"], ["mvStruct", "UN", "results", PD, "Ψ = UN"], ["mvMethod", "ML", "results", PD, "(ML, Ψ = CS)"], ["mvCiMethod", "t", "results", CI95, "t-dist (df = 6)"],
+    ["mvStruct", "Diag", "results", PD_SE, "Ψ = Diag"], ["mvStruct", "UN", "results", PD, "Ψ = UN"], ["mvMethod", "ML", "results", PD, "(ML, Ψ = CS)"], ["mvCiMethod", "t", "results", CI95, "t-distribution (df = 6)"],
     ["mvSlopes", "common", "results", PD, "| x |"], ["mvRho", 0.8, "results", PD, "0.8"], ["mvCiLevel", "90", "results", CI95, "90% CI"], ["mvCiLevel", "99", "results", CI95, "99% CI"],
   ]);
   for (const [name, change] of [["prediction interval in the forest plot", () => set("mvShowPI", true)], ["one combined forest plot", () => choose("mvForestView", "combined")]]) {

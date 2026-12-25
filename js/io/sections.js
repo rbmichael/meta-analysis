@@ -6,9 +6,9 @@
 // Notes use plain text or <em>…</em> only (no <sub>, no HTML entities).
 // Rows are string[][] — renderers wrap cells in <td> or OOXML <w:r>.
 
-import { fmt, fmtCI_APA, fmtInterval, fmtLimit, fmtP_APA } from "../core/format.js";
+import { fmt, fmtBF, fmtBy, fmtCount, fmtEst, fmtIC, fmtInterval, fmtLevel, fmtP, fmtP_APA, fmtPct, fmtSE, fmtSigned, fmtVar, fmtWeight, negligibleVar } from "../core/format.js";
 import { normalQuantile, tCritical } from "../core/utils.js";
-import { Z_95 } from "../core/constants.js";
+import { MIN_VAR, Z_95 } from "../core/constants.js";
 import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
 import { SEL_SHAPE_MAX } from "../stats/selection.js";
 import { studyWeights } from "../stats/binary.js";
@@ -68,6 +68,17 @@ export const poolingLabel = (m, method) =>
 
 const noResult = m => !!m.isGLMM && m.convergence?.converged === false;
 
+// H², as metafor's H2 = τ²/(typical variance) + 1, which is 1/(1 − I²); I² in %. With Mantel-Haenszel and Peto, I² is at least 0, so H² at least 1
+export const h2 = I2 => I2 >= 0 ? 1 / (1 - I2 / 100) : NaN;
+
+// The name of a term of a regression as it is shown: the columns of a spline are "x_rcs1" inside
+export const termLabel = name => String(name).replace(/_rcs(\d+)/g, " (spline $1)");
+
+// τ²ᵢ of a location-scale model, see fmtVar(). The model keeps them at MIN_VAR or more, so a τ²ᵢ there is one without heterogeneity
+export const lsTau2 = ls => v => fmtVar(v <= MIN_VAR * (1 + 1e-9) ? 0 : v, ls.viTypical);
+// The name of the SE of a pooled estimate or a study: it is on the scale of the analysis, also where the estimate beside it is back-transformed
+export const seName = profile => profile?.isLog ? "SE (log scale)" : profile?.analysisScaleLabel ? `SE (${profile.analysisScaleLabel})` : "SE";
+
 // Number of studies in the pooled result: a GLMM leaves out studies without information about the effect
 export const pooledK = (m, studies) => m.isGLMM ? m.k : studies.filter(d => !d.filled).length;
 // from: what they are left out of
@@ -118,7 +129,7 @@ const flat = reg => reg.test === "KH" && (reg.se ?? reg.se_beta).every(se => se 
 // reg: result of metaRegression() or lsModel()
 export const exactFitNote = reg => [
   flat(reg) && "The model fits every study exactly, so the Knapp-Hartung SEs are 0: the intervals have no width, and there are no tests.",
-  reg.isClustered && reg.robustSE.some(isNaN) && "— or NA = the robust SE of this coefficient cannot be determined: the studies on which it depends have no residuals.",
+  reg.isClustered && reg.robustSE.some(isNaN) && "— = the robust SE of this coefficient cannot be determined: the studies on which it depends have no residuals.",
 ].filter(Boolean).join(" ");
 const NO_ROBUST_SE = "The SE cannot be determined: the deviations of the studies from the pooled estimate are 0, or cancel out within each cluster.";
 export const rveNote = rve => rve.error || isFinite(rve.se) ? "" : NO_ROBUST_SE;
@@ -211,32 +222,28 @@ export function summaryData(args) {
   const feAlpha      = { "90": 0.10, "95": 0.05, "99": 0.01 }[ciLevel] ?? 0.05;
   const feZ          = normalQuantile(1 - feAlpha / 2);
   const feCi         = { lb: profile.transform(m.FE - feZ * m.seFE), ub: profile.transform(m.FE + feZ * m.seFE) };
-  const upper        = v => isFinite(v) || m.isGLMM ? fmtLimit(v) : "∞";       // a GLMM without a result has no limits
-  const tauCI1       = fmt(m.tauCI?.[0]);
-  const tauCI2       = upper(m.tauCI?.[1]);
-  const H2hi         = upper(m.H2CI?.[1]);
   const methodLabel  = poolingLabel(m, method);
   const ciLabel      = ciMethodName(ciMethod);
 
   const settings = `Effect type: ${profile.label}  ·  Pooling: ${methodLabel}  ·  CI method: ${ciLabel}  ·  k = ${pooledK(m, studies)}${m.kLeftOut > 0 ? ` (${m.kLeftOut} left out)` : ""}${tf.length > 0 ? ` + ${tf.length} imputed (trim & fill)` : ""}`;
 
   const rows = [
-    [profile.label + " — Fixed Effects (FE)", `${fmt(FE_disp)}, SE = ${fmt(m.seFE)}, ${widthCiLabel} ${fmtCI_APA(feCi.lb, feCi.ub)}`],
-    ...(!isMHorPeto ? [[profile.label + " — Random Effects (RE)", `${fmt(RE_disp)}, SE = ${fmt(m.seRE)}, ${widthCiLabel} ${fmtInterval(ci.lb, ci.ub)}`]] : []),
-    ...(isMHorPeto  ? [[widthCiLabel, `${fmtCI_APA(ci.lb, ci.ub)}  ·  SE = ${fmt(m.seFE)}`]] : []),
-    ...(cles        ? [["CLES (RE)", `${fmt(cles.estimate)} [${fmt(cles.ci[0])}, ${fmt(cles.ci[1])}]`]] : []),
+    [profile.label + " — Fixed Effects (FE)", `${fmtEst(FE_disp)}, ${seName(profile)} = ${fmtEst(m.seFE)}, ${widthCiLabel} ${fmtInterval(feCi.lb, feCi.ub)}`],
+    ...(!isMHorPeto ? [[profile.label + " — Random Effects (RE)", `${fmtEst(RE_disp)}, ${seName(profile)} = ${fmtEst(m.seRE)}, ${widthCiLabel} ${fmtInterval(ci.lb, ci.ub)}`]] : []),
+    ...(isMHorPeto  ? [[widthCiLabel, `${fmtInterval(ci.lb, ci.ub)}  ·  ${seName(profile)} = ${fmtEst(m.seFE)}`]] : []),
+    ...(cles        ? [["CLES (RE)", `${fmtEst(cles.estimate)} ${fmtInterval(cles.ci[0], cles.ci[1])}`]] : []),
     ...(RE_adj !== null ? [["RE (trim-and-fill adjusted)",
-      `${fmt(RE_adj)}, SE = ${fmt(mAdjusted.seRE)}, ${widthCiLabel} ${fmtCI_APA(profile.transform(mAdjusted.ciLow), profile.transform(mAdjusted.ciHigh))}  ·  τ² = ${fmt(mAdjusted.tau2)}`
+      `${fmtEst(RE_adj)}, ${seName(profile)} = ${fmtEst(mAdjusted.seRE)}, ${widthCiLabel} ${fmtInterval(profile.transform(mAdjusted.ciLow), profile.transform(mAdjusted.ciHigh))}  ·  τ² = ${fmtEst(mAdjusted.tau2)}`
       + (anyCluster(studies) ? "  ·  not cluster-robust" : "")]] : []),
-    ...(!isMHorPeto ? [[`${ciLevel}% Prediction interval (PI)`, fmtCI_APA(pred.lb, pred.ub)]] : []),
-    ...(!isMHorPeto ? [["τ²", `${m.tau2Boundary ? "0 (boundary)" : fmt(m.tau2)}, ${widthCiLabel} [${tauCI1}, ${tauCI2}]`]] : []),
-    ["<em>I</em>²", `${fmt(m.I2)}%, ${widthCiLabel} [${fmt(m.I2CI?.[0])}%, ${fmt(m.I2CI?.[1])}%]`],
-    ...(!isMHorPeto ? [["H²-CI", `[${fmt(m.H2CI?.[0])}, ${H2hi}]`]] : []),
-    [`<em>Q</em> (<em>df</em> = ${m.df})`, fmt(m.Q)],
+    ...(!isMHorPeto ? [[`${ciLevel}% Prediction interval (PI)`, fmtInterval(pred.lb, pred.ub)]] : []),
+    ...(!isMHorPeto ? [["τ²", `${m.tau2Boundary ? `${fmtEst(0)} (boundary)` : fmtEst(m.tau2)}, ${widthCiLabel} ${fmtInterval(m.tauCI?.[0], m.tauCI?.[1])}`]] : []),
+    ["<em>I</em>²", `${fmtPct(m.I2)}, ${widthCiLabel} ${fmtInterval(m.I2CI?.[0], m.I2CI?.[1], fmtPct)}`],
+    ["<em>H</em>²", `${fmtEst(h2(m.I2))}, ${widthCiLabel} ${fmtInterval(m.H2CI?.[0], m.H2CI?.[1])}`],
+    [`<em>Q</em>(${m.df})`, fmt(m.Q)],
     ...(m.dist ? [[`${m.dist}-statistic`, `${fmt(m.stat)}, <em>p</em> ${fmtP_APA(m.pval)}`]] : []),
     ...(m.isClustered ? [[
-      `Robust CI (C = ${m.clustersUsed} clusters)`,
-      `${fmtCI_APA(profile.transform(m.robustCiLow), profile.transform(m.robustCiHigh))}  ·  SE = ${fmt(m.robustSE)}  ·  <em>t</em>(${m.robustDf}) = ${fmt(m.robustStat)}, <em>p</em> ${fmtP_APA(m.robustPval)}`,
+      `Robust ${widthCiLabel} (C = ${m.clustersUsed} clusters)`,
+      `${fmtInterval(profile.transform(m.robustCiLow), profile.transform(m.robustCiHigh))}  ·  ${seName(profile)} = ${fmtEst(m.robustSE)}  ·  <em>t</em>(${m.robustDf}) = ${fmt(m.robustStat)}, <em>p</em> ${fmtP_APA(m.robustPval)}`,
     ]] : []),
   ];
 
@@ -273,63 +280,61 @@ export function pubBiasData(args) {
   const { egger, begg, fatpet, petpeese, fsn, tes, waap, harbord, peters, deeks, ruecker, rueckerTau2, hc,
           profile, fsnTrivial = 0.1, fsnDirection = "auto", ciLevel = "95" } = args;
 
-  const naP = v => isFinite(v) ? fmtP_APA(v) : "NA";
-
   // "estimate, SE = …, 95% CI [lo, hi]" of a regression coefficient, with t critical values as on screen
   const alpha = 1 - ciLevel / 100;
-  const withCI = (est, se, df, back = x => x) => {
+  const withCI = (est, se, df, back = x => x, seLabel = "SE") => {
     if (!isFinite(est)) return null;
-    if (!isFinite(se) || !(df > 0)) return fmt(back(est));
+    if (!isFinite(se) || !(df > 0)) return fmtEst(back(est), se);
     const half = tCritical(df, alpha) * se;
-    return `${fmt(back(est))}, SE = ${fmt(se)}, ${ciLevel}% CI ${fmtCI_APA(back(est - half), back(est + half))}`;
+    return `${fmtEst(back(est), se)}, ${seLabel} = ${fmtSE(se)}, ${ciLevel}% CI ${fmtInterval(back(est - half), back(est + half), fmtBy(se))}`;
   };
   const why = (text, reason) => reason ? `${text ?? "—"} (${reason})` : text;
-  const effect = r => withCI(r?.intercept, r?.interceptSE, r?.df, profile.transform);
-  const robust = (name, r, se, p) => r?.clustersUsed
-    ? [[`${name}, cluster-robust (C = ${r.clustersUsed})`, `SE = ${fmt(r[se])}`, naP(r[p])]] : [];
+  const effect = r => withCI(r?.intercept, r?.interceptSE, r?.df, profile.transform, seName(profile));
+  const robust = (name, r, se, p, seLabel = "SE") => r?.clustersUsed
+    ? [[`${name}, cluster-robust (C = ${r.clustersUsed})`, `${seLabel} = ${fmtSE(r[se])}`, fmtP(r[p])]] : [];
 
   const rows = [
-    ["Egger’s test (intercept)", why(withCI(egger?.intercept, egger?.se, egger?.df), noBiasTest(egger)), naP(egger?.p)],
+    ["Egger’s test (intercept)", why(withCI(egger?.intercept, egger?.se, egger?.df), noBiasTest(egger)), fmtP(egger?.p)],
     ...robust("Egger’s test", egger, "robustInterceptSE", "robustInterceptP"),
-    ["Begg’s test (rank correlation τ)", why(isFinite(begg?.tau) ? fmt(begg.tau) : null, noBeggTest(begg)), naP(begg?.p)],
-    ["FAT — β₁ (bias)", why(isFinite(fatpet?.slope) ? `${fmt(fatpet.slope)}, SE = ${fmt(fatpet.slopeSE)}` : null, noBiasTest(fatpet)), naP(fatpet?.slopeP)],
+    ["Begg’s test (rank correlation τ)", why(isFinite(begg?.tau) ? fmt(begg.tau) : null, noBeggTest(begg)), fmtP(begg?.p)],
+    ["FAT — β₁ (bias)", why(isFinite(fatpet?.slope) ? `${fmtEst(fatpet.slope, fatpet.slopeSE)}, SE = ${fmtSE(fatpet.slopeSE)}` : null, noBiasTest(fatpet)), fmtP(fatpet?.slopeP)],
     ...robust("FAT", fatpet, "robustSlopeSE", "robustSlopeP"),
-    ["PET — effect at SE → 0", why(effect(fatpet), noBiasTest(fatpet)), naP(fatpet?.interceptP)],
-    ...robust("PET", fatpet, "robustInterceptSE", "robustInterceptP"),
+    ["PET — effect at SE → 0", why(effect(fatpet), noBiasTest(fatpet)), fmtP(fatpet?.interceptP)],
+    ...robust("PET", fatpet, "robustInterceptSE", "robustInterceptP", seName(profile)),
     isFinite(petpeese?.peese?.intercept)
       ? [`PEESE — effect at vᵢ → 0${petpeese.usePeese ? " ✓" : ""}`,
          why(effect(petpeese.peese), noBiasTest(petpeese.peese)),
-         naP(petpeese.peese.interceptP)]
-      : ["PEESE", why(null, noBiasTest(petpeese?.peese)), "NA"],
+         fmtP(petpeese.peese.interceptP)]
+      : ["PEESE", why(null, noBiasTest(petpeese?.peese)), "—"],
     ...([
       ["Harbord", "intercept", harbord],
       ["Peters",  "slope",     peters],
       ["Deeks",   "slope",     deeks],
       ["Rücker, AS-Egger", "intercept", ruecker],
       ["Rücker with τ², AS-Thompson", "slope", rueckerTau2],
-    ].map(([name, coef, r]) => [`${name} (${coef})`, why(isFinite(r?.[coef]) ? fmt(r[coef]) : null, noBiasTest(r)), naP(r?.[coef + "P"])])),
+    ].map(([name, coef, r]) => [`${name} (${coef})`, why(isFinite(r?.[coef]) ? fmtEst(r[coef], r[coef + "SE"]) : null, noBiasTest(r)), fmtP(r?.[coef + "P"])])),
     tes && isFinite(tes.p)
-      ? ["TES (exact test)", `O = ${tes.O}, E = ${fmt(tes.E)}`, naP(tes.p)]
-      : ["TES (test of excess significance)", `— (${args.m?.isMH || args.m?.isPeto ? "not available for Mantel-Haenszel or Peto" : "k < 2"})`, "NA"],
+      ? ["TES (exact test)", `O = ${tes.O}, E = ${fmt(tes.E)}`, fmtP(tes.p)]
+      : ["TES (test of excess significance)", `— (${args.m?.isMH || args.m?.isPeto ? "not available for Mantel-Haenszel or Peto" : "k < 2"})`, "—"],
     waap && isFinite(waap.estimate)
-      ? [`WAAP-WLS (k_adequate = ${waap.kAdequate} of ${waap.k}${waap.fallback ? "; fewer than 2, so all studies used" : ""})`,
-         why(`${fmt(profile.transform(waap.estimate))}, SE = ${fmt(waap.se)}, ${ciLevel}% CI [${fmt(profile.transform(waap.ci[0]))}, ${fmt(profile.transform(waap.ci[1]))}]`, noWaapTest(waap)),
-         naP(waap.p)]
-      : ["WAAP-WLS", "—", "NA"],
+      ? [`WAAP-WLS (k<sub>adequate</sub> = ${waap.kAdequate} of ${waap.k}${waap.fallback ? "; fewer than 2, so all studies used" : ""})`,
+         why(`${fmtEst(profile.transform(waap.estimate))}, ${seName(profile)} = ${fmtEst(waap.se)}, ${ciLevel}% CI ${fmtInterval(profile.transform(waap.ci[0]), profile.transform(waap.ci[1]))}`, noWaapTest(waap)),
+         fmtP(waap.p)]
+      : ["WAAP-WLS", "—", "—"],
     hc && !hc.error
       ? ["Henmi-Copas CI",
-         `${fmt(profile.transform(hc.beta))}, SE = ${fmt(hc.se)}, ${ciLevel}% CI [${fmt(profile.transform(hc.ci[0]))}, ${fmt(profile.transform(hc.ci[1]))}]`,
+         `${fmtEst(profile.transform(hc.beta))}, ${seName(profile)} = ${fmtEst(hc.se)}, ${ciLevel}% CI ${fmtInterval(profile.transform(hc.ci[0]), profile.transform(hc.ci[1]))}`,
          "—"]
-      : ["Henmi-Copas CI", `— (${hc?.error ?? "k < 3"})`, "NA"],
+      : ["Henmi-Copas CI", `— (${hc?.error ?? "k < 3"})`, "—"],
     hc && !hc.error && isFinite(hc.tau2)
-      ? ["Henmi-Copas τ² (DL, bias-robust)", fmt(hc.tau2), "—"]
+      ? ["Henmi-Copas τ² (DL, bias-robust)", fmtEst(hc.tau2), "—"]
       : null,
   ].filter(Boolean);
 
-  const orwin = isFinite(fsn?.orwin) ? Math.round(fsn.orwin) : "—";
+  const orwin = fmtCount(fsn?.orwin);
   const fsnLine = [
-    `Fail-safe N (Rosenthal): ${isFinite(fsn?.rosenthal) ? Math.round(fsn.rosenthal) : "—"}`,
-    args.orwinProblem ? orwinNotCalculated(args.orwinProblem) : `Fail-safe N (Orwin, trivial=${fsnTrivial}, dir=${fsnDirection}): ${orwin}`,
+    `Fail-safe N (Rosenthal): ${fmtCount(fsn?.rosenthal)}`,
+    args.orwinProblem ? orwinNotCalculated(args.orwinProblem) : `Fail-safe N (Orwin, trivial = ${fsnTrivial}, dir = ${fsnDirection}): ${orwin}`,
     `Trim & Fill: ${trimFillText(args)}`,
   ].join("  ·  ");
 
@@ -339,7 +344,7 @@ export function pubBiasData(args) {
     + "TES = test of excess significance; O and E = observed and expected number of significant studies, E from the fixed-effect estimate and τ², one-sided <em>p</em>; "
     + `WAAP-WLS = weighted average of adequately powered studies; statistic is bias-corrected effect estimate [${ciLevel}% CI], unrestricted WLS; `
     + "Henmi-Copas = bias-robust CI centred on FE estimate (DL τ²). "
-    + "NA = not available; the column before says why."
+    + "— = no value; where a test cannot be done, the column before <em>p</em> says why."
     + sentence(pubBiasIvNote(args.ivMethod));
 
   return { headers: ["Test", "Statistic", "<em>p</em>"], rows, note, fsnLine, trimFill: trimFillText(args) };
@@ -359,15 +364,11 @@ export function pCurveData(pcurve) {
     "insufficient":  "Insufficient data",
   };
 
-  const fmtZ = z => isFinite(z) ? z.toFixed(3) : "—";
-
-  const fmtPv = p => isFinite(p) ? fmtP_APA(p) : "—";
-
   const rows = [
-    ["Right-skew test", fmtZ(pcurve.rightSkewZ), fmtPv(pcurve.rightSkewP),
-     fmtZ(pcurve.rightSkewHalfZ), fmtPv(pcurve.rightSkewHalfP), fmtPv(pcurve.rightSkewBinomP)],
-    ["Flatness test",   fmtZ(pcurve.flatnessZ),  fmtPv(pcurve.flatnessP),
-     fmtZ(pcurve.flatnessHalfZ),  fmtPv(pcurve.flatnessHalfP),  fmtPv(pcurve.flatnessBinomP)],
+    ["Right-skew test", fmt(pcurve.rightSkewZ), fmtP(pcurve.rightSkewP),
+     fmt(pcurve.rightSkewHalfZ), fmtP(pcurve.rightSkewHalfP), fmtP(pcurve.rightSkewBinomP)],
+    ["Flatness test",   fmt(pcurve.flatnessZ),  fmtP(pcurve.flatnessP),
+     fmt(pcurve.flatnessHalfZ),  fmtP(pcurve.flatnessHalfP),  fmtP(pcurve.flatnessBinomP)],
   ];
 
   const verdict = verdictLabels[pcurve.verdict] ?? pcurve.verdict ?? "—";
@@ -399,20 +400,20 @@ export function puniformData(args) {
 
   const rows = [
     [m.isGLMM ? "RE (GLMM, uncorrected)" : "RE (uncorrected)",
-     isFinite(m.RE)              ? fmt(tr(m.RE))              : "—",
-     noResult(m) ? "—" : m.isGLMM ? fmtInterval(profile.transform(m.ciLow), profile.transform(m.ciHigh)) : fmtCI_APA(tr(m.ciLow), tr(m.ciHigh)),
+     fmtEst(tr(m.RE)),
+     noResult(m) ? "—" : m.isGLMM ? fmtInterval(profile.transform(m.ciLow), profile.transform(m.ciHigh)) : fmtInterval(tr(m.ciLow), tr(m.ciHigh)),
      "—",
      "—"],
     [m.isGLMM ? "Fixed effect (inverse variance, uncorrected)" : "Fixed effect (uncorrected)",
-     fmt(tr(puniform.fe)),
-     fmtCI_APA(tr(puniform.feLow), tr(puniform.feHigh)),
+     fmtEst(tr(puniform.fe)),
+     fmtInterval(tr(puniform.feLow), tr(puniform.feHigh)),
      fmt(puniform.Z_bias),
-     fmtP_APA(puniform.p_bias)],
+     fmtP(puniform.p_bias)],
     ["P-uniform (bias-corrected)",
-     isFinite(puniform.estimate) ? fmt(tr(puniform.estimate)) : "—",
-     fmtCI_APA(tr(puniform.ciLow), tr(puniform.ciHigh)),
+     fmtEst(tr(puniform.estimate)),
+     fmtInterval(tr(puniform.ciLow), tr(puniform.ciHigh)),
      fmt(puniform.Z_sig),
-     fmtP_APA(puniform.p_sig)],
+     fmtP(puniform.p_sig)],
   ];
 
   const note = "Fixed-effect row: bias test (H₀: fixed-effect estimate = true effect). P-uniform row: significance test (H₀: δ = 0). CI = confidence interval."
@@ -447,9 +448,8 @@ export function selModelData(args) {
   const fn    = SEL_WEIGHT_FN[sel.weightFn];        // undefined for the step function
   const isMLE = !sel.fixed;
 
-  const fmtDisp = v => isFinite(v) ? fmt(profile.transform(v)) : "—";
-  const fmtV    = v => isFinite(v) ? fmt(v) : "—";
-  const est     = (v, se) => fmtV(v) + (isFinite(se) ? ` ± ${fmtV(se)}` : "");
+  const fmtDisp = v => isFinite(v) ? fmtEst(profile.transform(v)) : "—";
+  const est     = (v, se) => fmtEst(v) + (isFinite(se) ? ` ± ${fmtEst(se)}` : "");
 
   const muAdj   = fmtDisp(sel.mu);
   const muUnadj = fmtDisp(sel.RE_unsel);
@@ -459,7 +459,7 @@ export function selModelData(args) {
   const rows = !fn
     ? sel.cuts.map((c, j) => [
         `(${j === 0 ? "0" : sel.cuts[j - 1]}, ${c}]`,
-        isMLE && (j === 0 || sel.referenceEmpty || !sel.nPerInterval[j]) ? `${fmtV(sel.omega[j])} (fixed)` : est(sel.omega[j], sel.se_omega[j]),
+        isMLE && (j === 0 || sel.referenceEmpty || !sel.nPerInterval[j]) ? `${fmtEst(sel.omega[j])} (fixed)` : est(sel.omega[j], sel.se_omega[j]),
         String(sel.nPerInterval[j]),
       ])
     : sel.weightFn === "beta"
@@ -467,11 +467,11 @@ export function selModelData(args) {
       : [["Selection parameter δ", est(sel.delta, sel.se_delta)]];
   rows.push(
     [`Adjusted μ̂ [${ciLevel}% CI]`, `${muAdj} [${ciLo}, ${ciHi}]  ·  unadjusted: ${muUnadj}`],
-    ["Adjusted τ²", `${fmtV(sel.tau2)}  ·  unadjusted: ${fmtV(sel.tau2_unsel)}`],
+    ["Adjusted τ²", `${fmtVar(sel.tau2, sel.viTypical)}  ·  unadjusted: ${fmtEst(sel.tau2_unsel)}`],
   );
   if (isMLE && isFinite(sel.LRT)) rows.push(
-    [`LRT (H₀: ${fn ? fn.h0 : "no selection"})`, sel.LRTdf === 0 ? "— (no weight is estimated, so there is nothing to test)" : `χ²(${sel.LRTdf}) = ${fmtV(sel.LRT)}, <em>p</em> ${fmtP_APA(sel.LRTp)}`],
-    ["Log-likelihood", `selection model: ${fmtV(sel.logLikSel)}  ·  unadjusted: ${fmtV(sel.logLikUnsel)}`],
+    [`LRT (H₀: ${fn ? fn.h0 : "no selection"})`, sel.LRTdf === 0 ? "— (no weight is estimated, so there is nothing to test)" : `χ²(${sel.LRTdf}) = ${fmt(sel.LRT)}, <em>p</em> ${fmtP_APA(sel.LRTp)}`],
+    ["Log-likelihood", `selection model: ${fmt(sel.logLikSel)}  ·  unadjusted: ${fmt(sel.logLikUnsel)}`],
   );
 
   const sides = sel.sides === 2 ? "two-sided"
@@ -531,24 +531,16 @@ export const influenceThresholds = k =>
   + `|DFFITS| > ${fmt(3 * Math.sqrt(1 / Math.max(k - 1, 1)))} (= 3·√(1/(k−1))); `
   + `CovRatio outside [${fmt(1 - 1 / k)}, ${fmt(1 + 1 / k)}] (= 1 ± 1/k).`;
 
+// Differences between two estimates, judged by the size of the estimates: without study d, τ² and the pooled estimate
+export const deltaTau2Text = d => fmtEst(d.deltaTau2, Math.max(d.tau2_loo, d.tau2_loo + d.deltaTau2));
+export const deltaEstimateText = (est, full, se) => fmtSigned(est - full, Math.max(Math.abs(est), Math.abs(full), se));
+
 export function influenceData(args) {
   const { influence, studies } = args;
   if (!influence || !influence.length) return null;
   const k = studies.filter(d => !d.filled).length;
 
-  const em = "—";
-  const rows = influence.map(d => [
-    d.label,
-    isFinite(d.RE_loo)      ? fmt(d.RE_loo)         : em,
-    isFinite(d.deltaTau2)   ? fmt(d.deltaTau2)      : em,
-    isFinite(d.stdResidual) ? fmt(d.stdResidual)    : em,
-    isFinite(d.DFBETA)      ? fmt(d.DFBETA)         : em,
-    isFinite(d.DFFITS)      ? fmt(d.DFFITS)         : em,
-    isFinite(d.covRatio)    ? d.covRatio.toFixed(3) : em,
-    isFinite(d.hat)         ? d.hat.toFixed(3)      : em,
-    isFinite(d.cookD)       ? d.cookD.toFixed(3)    : em,
-    influenceFlags(d),
-  ]);
+  const rows = influence.map(d => [d.label, fmtEst(d.RE_loo), deltaTau2Text(d), ...[d.stdResidual, d.DFBETA, d.DFFITS, d.covRatio, d.hat, d.cookD].map(v => fmt(v)), influenceFlags(d)]);
 
   const flagged = influence.map(d => influenceFlags(d) !== "");
 
@@ -564,30 +556,28 @@ export function influenceData(args) {
 // Subgroup analysis
 // ---------------------------------------------------------------------------
 
+// Effect, SE, CI, τ² and I² of one group, on screen and in the reports
+export function subgroupCells(r, profile) {
+  const single = r.k === 1, none = isNaN(r.y);       // none: no estimate, possible with a GLMM
+  return [
+    fmtEst(profile.transform(r.y)),
+    single ? "—" : fmtEst(r.se),
+    single || none ? "—" : fmtInterval(profile.transform(r.ci.lb), profile.transform(r.ci.ub)),
+    single || none ? "—" : fmtEst(r.tau2),
+    single || none ? "—" : fmtPct(r.I2),
+  ];
+}
+
 export function subgroupData(args) {
   const { subgroup, profile, ciLevel = "95" } = args;
   if (!subgroup || subgroup.G < 2) return null;
   const widthCiLabel = ciLevel + "% CI";
 
-  const rows = subgroup.groupNames.map(g => {
-    const r = subgroup.groups[g];
-    const single = r.k === 1, none = isNaN(r.y);       // none: no estimate, possible with a GLMM
-    const y_disp = profile.transform(r.y);
-    const ci_lb  = profile.transform(r.ci.lb);
-    const ci_ub  = profile.transform(r.ci.ub);
-    return [
-      g, String(r.k),
-      isFinite(y_disp) ? fmt(y_disp)        : "—",
-      single ? "—" : (isFinite(r.se)   ? fmt(r.se)        : "—"),
-      single || none ? "—" : fmtInterval(ci_lb, ci_ub),
-      single ? "—" : none ? "—" : (isFinite(r.tau2) ? r.tau2.toFixed(3) : "0"),
-      single ? "—" : none ? "—" : (isFinite(r.I2)   ? r.I2.toFixed(1)   : "0"),
-    ];
-  });
+  const rows = subgroup.groupNames.map(g => [g, String(subgroup.groups[g].k), ...subgroupCells(subgroup.groups[g], profile)]);
 
   return {
     subtitle: `Subgroup Analysis Results (${profile.label})`,
-    headers:  ["Group", "<em>k</em>", "Effect size", "SE", widthCiLabel, "τ²", "<em>I</em>² (%)"],
+    headers:  ["Group", "<em>k</em>", "Effect size", seName(profile), widthCiLabel, "τ²", "<em>I</em>²"],
     rows,
     note:     `CI = confidence interval. <em>Q</em><sub>total</sub>(${subgroup.k - 1}) = ${fmt(subgroup.Qtotal)}  ·  <em>Q</em><sub>within</sub>(${subgroup.k - subgroup.G}) = ${fmt(subgroup.Qwithin)}  ·  <em>Q</em><sub>between</sub>(${subgroup.df}) = ${fmt(subgroup.Qbetween)}, <em>p</em> ${fmtP_APA(subgroup.p)}.${sentence(subgroupNotes(args))}`
       + (!subgroup.isGLMM ? "" : " Each <em>Q</em> is a likelihood ratio test."
@@ -655,18 +645,15 @@ export function studyTableData(args) {
 
   const zCrit = normalQuantile(0.5 + ciLevel / 200);
 
-  const seLabel = profile.isTransformedScale ? "SE (transformed)" : "SE";
-
-  const fmtV   = v => isFinite(v) ? (+v).toFixed(3) : "—";
-  const fmtPct = v => (v !== null && isFinite(v)) ? v.toFixed(1) + "%" : "—";
+  const seLabel = seName(profile);
 
   const pooledEf = profile.transform(isRE ? m.RE : m.FE);
   const pooledLo = profile.transform(m.ciLow);
   const pooledHi = profile.transform(m.ciHigh);
 
   const headers = [`Study`, `Effect size (${profile.label})`, seLabel, widthCiLabel];
-  if (hasWeights) headers.push(`${showFEcol ? "RE" : m.isMH ? "MH" : "Peto"} Weight (%)`);
-  if (showFEcol) headers.push("FE Weight (%)");
+  if (hasWeights) headers.push(`${showFEcol ? "RE" : m.isMH ? "MH" : "Peto"} Weight`);
+  if (showFEcol) headers.push("FE Weight");
 
   const rows = studies.map((d, i) => {
     const pct   = d.filled ? null : weights[i];
@@ -675,13 +662,13 @@ export function studyTableData(args) {
     const lo    = profile.transform(d.yi - zCrit * d.se);
     const hi    = profile.transform(d.yi + zCrit * d.se);
     const lbl   = d.label.length > 40 ? d.label.slice(0, 39) + "…" : d.label;
-    const cells = [lbl, fmtV(ef), fmtV(d.se), fmtCI_APA(lo, hi)];
-    if (hasWeights) cells.push(fmtPct(pct));
-    if (showFEcol) cells.push(fmtPct(pctFE));
+    const cells = [lbl, fmtEst(ef), fmtEst(d.se), fmtInterval(lo, hi)];
+    if (hasWeights) cells.push(fmtWeight(pct));
+    if (showFEcol) cells.push(fmtWeight(pctFE));
     return cells;
   });
 
-  const pooledRow = [`Pooled (${m.isMH ? "MH" : m.isPeto ? "Peto" : m.isGLMM ? "GLMM" : "RE"})`, fmtV(pooledEf), fmtV(isRE ? m.seRE : m.seFE), noResult(m) ? "—" : fmtInterval(pooledLo, pooledHi)];
+  const pooledRow = [`Pooled (${m.isMH ? "MH" : m.isPeto ? "Peto" : m.isGLMM ? "GLMM" : "RE"})`, fmtEst(pooledEf), fmtEst(isRE ? m.seRE : m.seFE), noResult(m) ? "—" : fmtInterval(pooledLo, pooledHi)];
   if (hasWeights) pooledRow.push("100%");
   if (showFEcol) pooledRow.push("100%");
 
@@ -701,7 +688,7 @@ export function studyTableData(args) {
 // ---------------------------------------------------------------------------
 
 // CI method of a regression, by its `test` field
-export const REG_CI_LABEL = { KH: "Knapp-Hartung", t: "t-distribution", z: "Normal CI" };
+export const REG_CI_LABEL = { KH: "Knapp-Hartung", t: "t-distribution", z: "Normal (z)" };
 
 // Texts for a meta-regression with a GLMM, for the screen and both reports. `reg` is the result of metaRegression(); for a regression by
 // another method the functions give "" or null
@@ -721,13 +708,13 @@ export const regressionStudyNote = reg => !reg?.isGLMM ? "" : [
   reg.kMissing > 0 && `${reg.kMissing} ${reg.kMissing === 1 ? "study" : "studies"} left out of the regression, because ${reg.kMissing === 1 ? "it has" : "they have"} no value for a moderator.`,
 ].filter(Boolean).join(" ");
 
-// Whether the per-moderator tests have a column for the LRT. With a GLMM also without any: NA then says that a model has no estimate
+// Whether the per-moderator tests have a column for the LRT. With a GLMM also without any: "—" then says that a model has no estimate
 export const hasRegressionLrt = reg => (reg.modTests ?? []).some(mt => isFinite(mt.lrt) || (reg.isGLMM && mt.QMdf > 0));
 
 // Below the per-moderator tests
 export const regressionLrtNote = reg => !reg?.isGLMM ? ""
   : "LRT = likelihood ratio test against a GLMM on the same studies without the coefficients of that row."
-    + (reg.modTests.some(mt => mt.QMdf > 0 && !isFinite(mt.lrt)) ? " NA = the model without those coefficients has no estimate." : "");
+    + (reg.modTests.some(mt => mt.QMdf > 0 && !isFinite(mt.lrt)) ? " — = the model without those coefficients has no estimate." : "");
 
 export const REG_GLMM_FITTED_NOTE = "<em>y</em>ᵢ = estimate of each study by itself, with a continuity correction where needed, such as for zero events; the meta-regression does not use it. "
   + "<em>ŷ</em>ᵢ = value of the meta-regression for the study; <em>e</em>ᵢ = <em>y</em>ᵢ − <em>ŷ</em>ᵢ. Standardized residuals are not calculated with a GLMM.";
@@ -765,7 +752,7 @@ const ALL_AT_AN_END = {
 function separatedText(reg) {
   const { type, infinite, colNames, colKinds, modColMap, oneEnd } = reg, at = infinite.map(name => colNames.indexOf(name));
   const several = Object.values(modColMap).filter(cols => cols.some(j => at.includes(j) && !["categories", "interaction"].includes(colKinds[j]))).length > 1;
-  const kinds = at.map(j => colKinds[j]), who = kinds.includes("intercept") ? "the intercept" : listed(infinite);
+  const kinds = at.map(j => colKinds[j]), who = kinds.includes("intercept") ? "the intercept" : listed(infinite.map(termLabel));
   if (oneEnd) return `No finite estimate for ${who}: ${ALL_AT_AN_END[type][oneEnd]}.`;
   const lead = `No finite estimate for ${who}: the further ${infinite.length > 1 ? "these coefficients move from 0 together" : "this coefficient moves from 0"}, `
     + "with the others adjusted, the fit to the numbers of events never gets worse. ";
@@ -854,28 +841,28 @@ export function regressionData(args) {
 
   const coefHeaders = ["Predictor", "β", "SE", statLabel, "<em>p</em>", widthCiLabel];
   if (hasVif) coefHeaders.push("VIF");
-  if (hasRobust) coefHeaders.push("Rob. SE", "Rob. <em>t</em>", "Rob. <em>p</em>", "Rob. CI");
+  if (hasRobust) coefHeaders.push("Rob. SE", "Rob. <em>t</em>", "Rob. <em>p</em>", `Rob. ${widthCiLabel}`);
 
   const coefRows = reg.colNames.map((name, j) => {
     const [lo, hi] = reg.ci[j];
     const cells = [
-      name, fmt(reg.beta[j]), fmt(reg.se[j]),
-      fmt(reg.zval[j]), fmtP_APA(reg.pval[j]), fmtCI_APA(lo, hi),
+      termLabel(name), fmtEst(reg.beta[j], reg.se[j]), fmtSE(reg.se[j]),
+      fmt(reg.zval[j]), fmtP(reg.pval[j]), fmtInterval(lo, hi, fmtBy(reg.se[j])),
     ];
-    if (hasVif) cells.push(j === 0 ? "—" : (isFinite(reg.vif?.[j]) ? fmt(reg.vif[j]) : "—"));
+    if (hasVif) cells.push(j === 0 ? "—" : fmt(reg.vif?.[j], 2));
     if (hasRobust) {
       const rci = Array.isArray(reg.robustCi?.[j]) ? reg.robustCi[j] : [NaN, NaN];
       cells.push(
-        fmt(reg.robustSE[j]),
-        isFinite(reg.robustZ?.[j]) ? fmt(reg.robustZ[j]) : "NA",
-        fmtP_APA(reg.robustP?.[j]),
-        fmtCI_APA(rci[0], rci[1]),
+        fmtSE(reg.robustSE[j]),
+        fmt(reg.robustZ?.[j]),
+        fmtP(reg.robustP?.[j]),
+        fmtInterval(rci[0], rci[1], fmtBy(reg.robustSE[j])),
       );
     }
     return cells;
   });
 
-  const R2str    = reg.p > 1 && isFinite(reg.R2) ? ` <em>R</em>² = ${fmt(reg.R2 * 100)}%.` : "";
+  const R2str    = reg.p > 1 && isFinite(reg.R2) ? ` <em>R</em>² = ${fmtPct(reg.R2 * 100)}.` : "";
   const clusterNote = hasRobust
     ? ` Cluster-robust SE (CR1): C = ${reg.clustersUsed} cluster${reg.clustersUsed === 1 ? "" : "s"}${reg.allSingletons ? "; all singletons (HC-robust)" : ""}.`
     : "";
@@ -885,10 +872,10 @@ export function regressionData(args) {
     + R2str + (args.m?.isMH || args.m?.isPeto ? sentence(inverseVarianceNote(args)) : "") + sentence(exactFitNote(reg)) + clusterNote + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres))
     + (reg.isGLMM ? sentence(regressionModelNote(reg)) + sentence(regressionStudyNote(reg)) + sentence(clusterProblem(reg, args.studies, "regression")?.text) : "");
 
-  const metaLine  = `k = ${reg.k}  ·  ${method}  ·  ${ciLabel}  ·  τ² = ${fmt(reg.tau2)}  ·  I² = ${fmt(reg.I2)}%`;
-  const metaExtra = (reg.p > 1 && isFinite(reg.R2) ? ` · R² = ${fmt(reg.R2 * 100)}%` : "")
+  const metaLine  = `k = ${reg.k}  ·  ${method}  ·  ${ciLabel}  ·  τ² = ${fmtEst(reg.tau2)}  ·  I² = ${fmtPct(reg.I2)}`;
+  const metaExtra = (reg.p > 1 && isFinite(reg.R2) ? ` · R² = ${fmtPct(reg.R2 * 100)}` : "")
     + (isFinite(reg.AIC)
-      ? ` · AIC = ${fmt(reg.AIC)} · BIC = ${fmt(reg.BIC)} · LL = ${fmt(reg.LL)}`
+      ? ` · AIC = ${fmtIC(reg.AIC)} · BIC = ${fmtIC(reg.BIC)} · LL = ${fmt(reg.LL)}`
         + (ciMethod === "KH" && isFinite(reg.s2) ? ` · KH s² = ${fmt(reg.s2)}` : "")
       : "");
 
@@ -906,10 +893,10 @@ export function regressionData(args) {
     ];
     const modRows = reg.modTests.map((mt, mi) => [
       mt.name, fmt(mt.QM),
-      ...(hasLRT ? [isFinite(mt.lrt) ? fmt(mt.lrt) : "NA"] : []),
-      String(mt.QMdf), fmtP_APA(mt.QMp),
-      ...(hasLRT ? [isFinite(mt.lrtP) ? fmtP_APA(mt.lrtP) : "NA"] : []),
-      ...(hasAdj ? [fmtP_APA(adjPs[mi])] : []),
+      ...(hasLRT ? [fmt(mt.lrt)] : []),
+      String(mt.QMdf), fmtP(mt.QMp),
+      ...(hasLRT ? [fmtP(mt.lrtP)] : []),
+      ...(hasAdj ? [fmtP(adjPs[mi])] : []),
     ]);
     const lrtNote = !hasLRT ? "" : reg.isGLMM ? regressionLrtNote(reg) : "LRT = Likelihood Ratio Test; uses ML estimation internally regardless of τ² method.";
     const adjNote = hasAdj ? ` ${mccLabel} correction applied across ${reg.modTests.length} moderator tests.` : "";
@@ -951,10 +938,11 @@ export function locationScaleData(ls, ciLevel = "95", note = "") {
 
   const tau2min = ls.tau2_i ? Math.min(...ls.tau2_i) : NaN;
   const tau2max = ls.tau2_i ? Math.max(...ls.tau2_i) : NaN;
+  const tau2 = lsTau2(ls);
   const tau2rng = ls.q > 1
-    ? `τ² range: [${fmt(tau2min)}, ${fmt(tau2max)}]`
-    : `τ² = ${fmt(ls.tau2_mean)}`;
-  const metaLine = `k = ${ls.k}  ·  ML  ·  ${REG_CI_LABEL[ls.test]}  ·  ${tau2rng}  ·  I² = ${fmt(ls.I2)}%  ·  LL = ${fmt(ls.LL)}`;
+    ? `τ² range: ${fmtInterval(tau2min, tau2max, tau2)}`
+    : `τ² = ${tau2(ls.tau2_mean)}`;
+  const metaLine = `k = ${ls.k}  ·  ML  ·  ${REG_CI_LABEL[ls.test]}  ·  ${tau2rng}  ·  I² = ${fmtPct(ls.I2)}  ·  LL = ${fmt(ls.LL)}`;
 
   const statLabel = df => ls.dist === "t" ? `<em>t</em>(${df})` : "<em>z</em>";
   const QMlabel   = (df, df2) => ls.QMdist === "F" ? `<em>F</em>(${df}, ${df2})` : `χ²(${df})`;
@@ -963,10 +951,10 @@ export function locationScaleData(ls, ciLevel = "95", note = "") {
   const locHeaders = ["Term", "β", "SE", statLabel(ls.df_beta), "<em>p</em>", widthCiLabel];
   const locRows = ls.locColNames.map((name, j) => {
     const [lo, hi] = ls.ci_beta[j];
-    return [name, fmt(ls.beta[j]), fmt(ls.se_beta[j]), fmt(ls.zval_beta[j]), fmtP_APA(ls.pval_beta[j]), fmtCI_APA(lo, hi)];
+    return [termLabel(name), fmtEst(ls.beta[j], ls.se_beta[j]), fmtSE(ls.se_beta[j]), fmt(ls.zval_beta[j]), fmtP(ls.pval_beta[j]), fmtInterval(lo, hi, fmtBy(ls.se_beta[j]))];
   });
   const QMlocStr = ls.p > 1 && isFinite(ls.QM_loc)
-    ? ` <em>Q</em>M_loc ${QMlabel(ls.QM_locDf, ls.df_beta)} = ${fmt(ls.QM_loc)}, <em>p</em> ${fmtP_APA(ls.QM_locP)}.`
+    ? ` <em>Q</em>M<sub>loc</sub> ${QMlabel(ls.QM_locDf, ls.df_beta)} = ${fmt(ls.QM_loc)}, <em>p</em> ${fmtP_APA(ls.QM_locP)}.`
     : "";
   const locNote = `β = location coefficient. <em>Q</em>E(${ls.QEdf}) = ${fmt(ls.QE)}, <em>p</em> ${fmtP_APA(ls.QEp)}.${QMlocStr}${sentence(exactFitNote(ls))}${sentence(centredNote(ls.locCentres))}${sentence(note)}`;
 
@@ -974,11 +962,11 @@ export function locationScaleData(ls, ciLevel = "95", note = "") {
   const scaleHeaders = ["Term", "γ", "SE", statLabel(ls.df_gamma), "<em>p</em>", widthCiLabel, "exp(γ)"];
   const scaleRows = ls.scaleColNames.map((name, j) => {
     const [lo, hi] = ls.ci_gamma[j];
-    return [name, fmt(ls.gamma[j]), fmt(ls.se_gamma[j]), fmt(ls.zval_gamma[j]), fmtP_APA(ls.pval_gamma[j]), fmtCI_APA(lo, hi),
-      j === 0 ? fmt(Math.exp(ls.gamma[j])) : ""];
+    return [termLabel(name), fmtEst(ls.gamma[j], ls.se_gamma[j]), fmtSE(ls.se_gamma[j]), fmt(ls.zval_gamma[j]), fmtP(ls.pval_gamma[j]), fmtInterval(lo, hi, fmtBy(ls.se_gamma[j])),
+      j === 0 ? tau2(Math.exp(ls.gamma[j])) : ""];
   });
   const QMscaleStr = ls.q > 1 && isFinite(ls.QM_scale)
-    ? ` <em>Q</em>M_scale ${QMlabel(ls.QM_scaleDf, ls.df_gamma)} = ${fmt(ls.QM_scale)}, <em>p</em> ${fmtP_APA(ls.QM_scaleP)}.`
+    ? ` <em>Q</em>M<sub>scale</sub> ${QMlabel(ls.QM_scaleDf, ls.df_gamma)} = ${fmt(ls.QM_scale)}, <em>p</em> ${fmtP_APA(ls.QM_scaleP)}.`
     : "";
   const LRstr = ls.q > 1 && isFinite(ls.LRchi2)
     ? ` LR test (scale mods): χ²(${ls.LRdf}) = ${fmt(ls.LRchi2)}, <em>p</em> ${fmtP_APA(ls.LRp)}.`
@@ -991,7 +979,7 @@ export function locationScaleData(ls, ciLevel = "95", note = "") {
     fitted = {
       headers: ["Study", "<em>y</em>ᵢ", "<em>ŷ</em>ᵢ", "<em>e</em>ᵢ", "τ²ᵢ"],
       rows: ls.labels.map((lbl, i) => [
-        lbl || String(i + 1), fmt(ls.yi[i]), fmt(ls.fitted[i]), fmt(ls.residuals[i]), fmt(ls.tau2_i[i]),
+        lbl || String(i + 1), fmtEst(ls.yi[i]), fmtEst(ls.fitted[i]), fmtEst(ls.residuals[i], residualSize(ls, i)), tau2(ls.tau2_i[i]),
       ]),
       note: "τ²ᵢ = study-specific between-study variance from the scale model.",
     };
@@ -1004,6 +992,9 @@ export function locationScaleData(ls, ciLevel = "95", note = "") {
 // Meta-regression fitted values & residuals
 // ---------------------------------------------------------------------------
 
+// What a residual is judged against: the effect of the study and its SE
+export const residualSize = (r, i) => Math.max(Math.abs(r.yi[i]), Math.sqrt(r.vi[i]));
+
 // "" if every study has a standardized residual
 export const noResidualNote = reg => reg.stdResiduals?.some(r => !isFinite(r)) ? "— = this study alone determines a coefficient, so the model fits it exactly." : "";
 export function regressionFittedData(reg) {
@@ -1013,7 +1004,7 @@ export function regressionFittedData(reg) {
   const rows = reg.labels.map((lbl, i) => {
     const sr    = std ? reg.stdResiduals[i] : NaN;
     const flag  = isFinite(sr) && Math.abs(sr) > Z_95;
-    return { cells: [lbl || String(i + 1), fmt(reg.yi[i]), fmt(reg.fitted[i]), fmt(reg.residuals[i]), ...(std ? [fmt(sr)] : [])], flag };
+    return { cells: [lbl || String(i + 1), fmtEst(reg.yi[i]), fmtEst(reg.fitted[i]), fmtEst(reg.residuals[i], residualSize(reg, i)), ...(std ? [fmt(sr)] : [])], flag };
   });
   const note = std ? "Std. <em>e</em>ᵢ = standardized residual. |Std. <em>e</em>ᵢ| > 1.96 may indicate outliers." + sentence(noResidualNote(reg)) : REG_GLMM_FITTED_NOTE;
   return { headers, rows, note };
@@ -1075,18 +1066,18 @@ export function rveData(args) {
   const weightRows = isHier
     ? [
         ["Weighting", "HIER MoM (Hedges, Tipton & Johnson, 2010)"],
-        ["ω² (between-cluster)", fmt(rveResult.omega2)],
-        ["τ² (within-cluster)", fmt(rveResult.tau2)],
+        ["ω² (between-cluster)", fmtEst(rveResult.omega2)],
+        ["τ² (within-cluster)", fmtEst(rveResult.tau2)],
       ]
     : [
         ["Weighting", "CORR (user-specified ρ)"],
         ["ρ (assumed within-cluster correlation)", fmt(rveRho)],
       ];
   const rows = [
-    ["Pooled estimate", `${fmt(est)}, ${widthCiLabel} [${fmt(lo)}, ${fmt(hi)}]`],
-    ["SE", fmt(rveResult.se)],
+    ["Pooled estimate", `${fmtEst(est)}, ${widthCiLabel} ${fmtInterval(lo, hi)}`],
+    [seName(profile), fmtEst(rveResult.se)],
     [`<em>t</em>(${rveResult.df})`, fmt(rveResult.t)],
-    ["<em>p</em>", fmtP_APA(rveResult.p)],
+    ["<em>p</em>", fmtP(rveResult.p)],
     ...weightRows,
     ["m (clusters)", String(rveResult.kCluster)],
     ["<em>k</em> (studies)", String(rveResult.k)],
@@ -1111,21 +1102,21 @@ export function threeLevelData(args) {
   const lo = profile.transform(tl.ci[0]);
   const hi = profile.transform(tl.ci[1]);
   const rows = [
-    ["Pooled estimate", `${fmt(mu)}, ${widthCiLabel} [${fmt(lo)}, ${fmt(hi)}]`],
-    ["SE", fmt(tl.se)],
+    ["Pooled estimate", `${fmtEst(mu)}, ${widthCiLabel} ${fmtInterval(lo, hi)}`],
+    [seName(profile), fmtEst(tl.se)],
     ["<em>z</em>", fmt(tl.z)],
-    ["<em>p</em>", fmtP_APA(tl.p)],
-    ["σ²_within", fmt(tl.tau2_within)],
-    ["σ²_between", fmt(tl.tau2_between)],
-    ["<em>I</em>²_within", `${fmt(tl.I2_within)}%`],
-    ["<em>I</em>²_between", `${fmt(tl.I2_between)}%`],
+    ["<em>p</em>", fmtP(tl.p)],
+    ["σ²<sub>within</sub>", fmtVar(tl.tau2_within, tl.viTypical)],
+    ["σ²<sub>between</sub>", fmtVar(tl.tau2_between, tl.viTypical)],
+    ["<em>I</em>²<sub>within</sub>", fmtPct(tl.I2_within)],
+    ["<em>I</em>²<sub>between</sub>", fmtPct(tl.I2_between)],
     [`<em>Q</em>(${tl.df})`, fmt(tl.Q)],
     ["Estimation", method],
     ["m (clusters)", String(tl.kCluster)],
     ["<em>k</em> (studies)", String(tl.k)],
     ["Log-likelihood", fmt(tl.logLikFull ?? tl.logLik)],
   ];
-  const note = `Three-level model: studies nested within clusters. σ²_within = within-cluster, σ²_between = between-cluster between-study heterogeneity. ${method} estimation.`;
+  const note = `Three-level model: studies nested within clusters. σ²<sub>within</sub> = within-cluster, σ²<sub>between</sub> = between-cluster between-study heterogeneity. ${method} estimation.`;
   return { headers: ["Parameter", "Value"], rows, note, convergence: convergenceBadge(tl.convergence) };
 }
 
@@ -1140,9 +1131,6 @@ const TAU_LABELS = {
   SJ: "Sidik-Jonkman (SJ)", GENQ: "GENQ", SQGENQ: "SQGENQ",
   DLIT: "DLIT", EBLUP: "EBLUP", HSk: "HSk",
 };
-
-const sensFv = v => fmtLimit(v);
-function sensFvp(v) { return isFinite(v) ? (v < 0.001 ? "< .001" : v.toFixed(3).replace(/^0\./, ".")) : "—"; }
 
 export function sensitivityData(args) {
   const { studies, m, method, ciMethod, profile, ciLevel = "95" } = args;
@@ -1160,21 +1148,20 @@ export function sensitivityData(args) {
   const loo     = leaveOneOut(realStudies, isMHorPeto ? "DL" : method, ciMethod, isMHorPeto ? null : m, { alpha });
   const fullEst = profile.transform(loo.full.RE);
 
-  const looHeaders = ["Study omitted", "Estimate", `${widthCiLabel} (low)`, `${widthCiLabel} (high)`, "<em>I</em>² (%)", "τ²", "<em>p</em>", "Δ estimate"];
+  const looHeaders = ["Study omitted", "Estimate", `${widthCiLabel} (low)`, `${widthCiLabel} (high)`, "<em>I</em>²", "τ²", "<em>p</em>", "Δ estimate"];
   const looRows = loo.rows.map(row => {
     const est   = profile.transform(row.estimate);
     const lo    = profile.transform(row.lb);
     const hi    = profile.transform(row.ub);
-    const delta = est - fullEst;
     return [
       row.label,
-      sensFv(est),
-      sensFv(lo),
-      sensFv(hi),
-      sensFv(row.i2),
-      sensFv(row.tau2),
-      sensFvp(row.pval),
-      (delta >= 0 ? "+" : "") + sensFv(delta),
+      fmtEst(est),
+      fmtEst(lo),
+      fmtEst(hi),
+      fmtPct(row.i2),
+      fmtEst(row.tau2),
+      fmtP(row.pval),
+      deltaEstimateText(est, fullEst, loo.full.seRE),
     ];
   });
   const sigChanges = loo.rows.map(row => changesSignificance(row, loo.full));
@@ -1183,16 +1170,16 @@ export function sensitivityData(args) {
 
   // ── Estimator comparison ───────────────────────────────────────────────────
   const estData = estimatorComparison(realStudies, ciMethod, alpha);
-  const estHeaders = ["τ² Estimator", "Estimate", `${widthCiLabel} (low)`, `${widthCiLabel} (high)`, "τ²", "<em>I</em>² (%)"];
+  const estHeaders = ["τ² Estimator", "Estimate", `${widthCiLabel} (low)`, `${widthCiLabel} (high)`, "τ²", "<em>I</em>²"];
   const estRows = estData.map(row => {
     const isCurrent = !isMHorPeto && row.method === method;
     return [
       (TAU_LABELS[row.method] ?? row.method) + (isCurrent ? " ★" : ""),
-      sensFv(profile.transform(row.estimate)),
-      sensFv(profile.transform(row.lb)),
-      sensFv(profile.transform(row.ub)),
-      sensFv(row.tau2),
-      sensFv(row.i2),
+      fmtEst(profile.transform(row.estimate)),
+      fmtEst(profile.transform(row.lb)),
+      fmtEst(profile.transform(row.ub)),
+      fmtEst(row.tau2),
+      fmtPct(row.i2),
     ];
   });
   const estNote = (m.isGLMM ? GLMM_ESTIMATOR_NOTE + " " : isMHorPeto ? ivNote : "★ = currently selected estimator. ") + "Estimates on the same scale as the primary analysis.";
@@ -1204,10 +1191,9 @@ export function sensitivityData(args) {
 // Bayesian meta-analysis
 // ---------------------------------------------------------------------------
 
-function _fmtBF(bf) {
-  if (!isFinite(bf)) return "NA";
-  return (bf >= 1000 || bf < 0.001) ? bf.toExponential(2) : bf.toFixed(3);
-}
+// The estimate of μ is back-transformed like every other; the rest of the Bayesian analysis is not. "" if there is nothing to transform
+export const bayesScaleNote = profile => !sdScaleNote(profile) ? ""
+  : `τ, the SD of μ, the prior and the plots of the posteriors are on the analysis scale${sdScaleNote(profile)}, not back-transformed.`;
 
 export function bayesData(args) {
   const { bayesResult, bayesReMean, profile, ciLevel = "95" } = args;
@@ -1222,16 +1208,16 @@ export function bayesData(args) {
   const priorLine = `Prior: μ ~ N(${bayesResult.mu0}, ${bayesResult.sigma_mu}²)  ·  τ ~ HalfNormal(${bayesResult.sigma_tau})  ·  k = ${bayesResult.k} studies`;
   const rows = [
     [`Posterior mean μ`,
-     `${fmt(muDisp)}  ·  ${widthCrLabel} ${fmtCI_APA(muCIDisp[0], muCIDisp[1])}  ·  SD${muSDNote} = ${fmt(bayesResult.muSD)}`],
+     `${fmtEst(muDisp)}  ·  ${widthCrLabel} ${fmtInterval(muCIDisp[0], muCIDisp[1])}  ·  SD${muSDNote} = ${fmtEst(bayesResult.muSD)}`],
     [`Posterior mean τ`,
-     `${fmt(bayesResult.tauMean)}  ·  ${widthCrLabel} ${fmtCI_APA(bayesResult.tauCI[0], bayesResult.tauCI[1])}  ·  SD = ${fmt(bayesResult.tauSD)}`],
+     `${fmtEst(bayesResult.tauMean)}  ·  ${widthCrLabel} ${fmtInterval(bayesResult.tauCI[0], bayesResult.tauCI[1])}  ·  SD = ${fmtEst(bayesResult.tauSD)}`],
     ...(isFinite(reDisp)
-      ? [["Frequentist RE (comparison)", fmt(reDisp)]] : []),
+      ? [["Frequentist RE (comparison)", fmtEst(reDisp)]] : []),
     ...(isFinite(bayesResult.BF10)
-      ? [[`Bayes Factor BF₁₀ (H₁: μ≠0)`, _fmtBF(bayesResult.BF10)]] : []),
+      ? [[`Bayes Factor BF₁₀ (H₁: μ≠0)`, fmtBF(bayesResult.BF10)]] : []),
     ...(bayesResult.BF10 < 1 && isFinite(bayesResult.BF01)
-      ? [[`BF₀₁ = 1/BF₁₀ (H₀: μ = 0)`, _fmtBF(bayesResult.BF01)]] : []),
-    ...(isFinite(bayesResult.logBF10) ? [["log(BF₁₀)", bayesResult.logBF10.toFixed(3)]] : []),
+      ? [[`BF₀₁ = 1/BF₁₀ (H₀: μ = 0)`, fmtBF(bayesResult.BF01)]] : []),
+    ...(isFinite(bayesResult.logBF10) ? [["log(BF₁₀)", fmt(bayesResult.logBF10)]] : []),
   ];
   return {
     priorLine,
@@ -1239,7 +1225,7 @@ export function bayesData(args) {
     tableName: `Bayesian Meta-Analysis Results (${profile.label})`,
     headers: ["Statistic", "Value"],
     rows,
-    note: `CrI = credible interval. Posterior mean μ on ${profile.label} scale. Frequentist RE shown for comparison only.${anyCluster(args.studies ?? []) ? " " + BAYES_CLUSTER_NOTE : ""}`,
+    note: `CrI = credible interval. Posterior mean μ on ${profile.label} scale. Frequentist RE shown for comparison only.${sentence(bayesScaleNote(profile))}${anyCluster(args.studies ?? []) ? " " + BAYES_CLUSTER_NOTE : ""}`,
     muPriorNote: `Prior: μ ~ N(${bayesResult.mu0}, ${bayesResult.sigma_mu}²); τ ~ HalfNormal(${bayesResult.sigma_tau}). Vertical line = posterior mean; shaded region = ${widthCrLabel}.`,
     tauPriorNote: `Prior: τ ~ HalfNormal(${bayesResult.sigma_tau}).`,
     profileLabel: profile.label,
@@ -1252,14 +1238,13 @@ export function bayesSensitivityData(sensitivityRows, profile, ciLevel = "95") {
   const rows = sensitivityRows.map(row => {
     const muDisp   = profile.transform(row.muMean);
     const muCIDisp = row.muCI.map(v => profile.transform(v));
-    const ciStr = `[${isFinite(muCIDisp[0]) ? fmt(muCIDisp[0]) : "NA"}, ${isFinite(muCIDisp[1]) ? fmt(muCIDisp[1]) : "NA"}]`;
-    return [String(row.sigma_mu), String(row.sigma_tau), isFinite(muDisp) ? fmt(muDisp) : "NA", ciStr, _fmtBF(row.BF10)];
+    return [String(row.sigma_mu), String(row.sigma_tau), fmtEst(muDisp), fmtInterval(muCIDisp[0], muCIDisp[1]), fmtBF(row.BF10)];
   });
   return {
     tableName: "Prior Sensitivity Analysis",
-    headers: ["σ_μ", "σ_τ", "Post. μ", widthCrLabel, "BF₁₀"],
+    headers: ["σ<sub>μ</sub>", "σ<sub>τ</sub>", "Post. μ", widthCrLabel, "BF₁₀"],
     rows,
-    note: "Grid: σ_μ ∈ {0.5, 1, 2}, σ_τ ∈ {0.25, 0.5, 1}. Diffuse priors approach the frequentist RE estimate.",
+    note: "Grid: σ<sub>μ</sub> ∈ {0.5, 1, 2}, σ<sub>τ</sub> ∈ {0.25, 0.5, 1}. Diffuse priors approach the frequentist RE estimate.",
   };
 }
 
@@ -1269,21 +1254,30 @@ export function bayesSensitivityData(sensitivityRows, profile, ciLevel = "95") {
 
 export function mvPooledData(res, alpha = 0.05) {
   const { beta, se, ci, z, pval, outcomeIds, method, struct, dist = "z", df } = res;
-  const ciPct = Math.round((1 - alpha) * 100);
+  const level = fmtLevel(alpha);
   const statHdr = dist === "t" ? `<em>t</em>` : `<em>z</em>`;
-  const headers = ["Outcome", "Estimate", "SE", `${ciPct}% CI`, statHdr, "<em>p</em>"];
+  const headers = ["Outcome", "Estimate", "SE", `${level} CI`, statHdr, "<em>p</em>"];
   const rows = outcomeIds.map((id, o) => {
     const [lo, hi] = ci[o];
-    return [String(id), fmt(beta[o], 4), fmt(se[o], 4),
-            `[${fmt(lo, 4)}, ${fmt(hi, 4)}]`, fmt(z[o], 3), fmtP_APA(pval[o])];
+    return [String(id), fmtEst(beta[o], se[o]), fmtSE(se[o]), fmtInterval(lo, hi, fmtBy(se[o])), fmt(z[o]), fmtP(pval[o])];
   });
-  const ciNote = dist === "t" ? `, t-dist (df = ${df})` : "";
+  const ciNote = dist === "t" ? `, t-distribution (df = ${df})` : "";
   return { title: `Pooled effect estimates per outcome (${method}, Ψ = ${struct}${ciNote})`, headers, rows, convergence: convergenceBadge(res.convergence) };
+}
+
+// The typical sampling variance for the τ² of outcome o, see fmtVar(). A shared τ² (CS) is 0 only if it is negligible for every outcome
+const mvTypical = (res, o) => res.struct === "CS" ? Math.min(...res.viTypical) : res.viTypical[o];
+export const mvTau2 = (res, o) => fmtVar(res.tau2[o], mvTypical(res, o));
+// An element of Ψ. The diagonal is τ². A covariance is 0 with a variance of 0, and if it is negligible next to the two typical variances
+export function mvPsi(res, i, j) {
+  if (i === j) return mvTau2(res, i);
+  const zero = [i, j].some(o => negligibleVar(res.tau2[o], mvTypical(res, o)));
+  return fmtVar(zero ? 0 : res.Psi[i][j], Math.sqrt(mvTypical(res, i) * mvTypical(res, j)));
 }
 
 // Outcomes whose τ² is estimated as 0. Shown on screen and as the note of the heterogeneity table.
 export function mvBoundaryNote(res) {
-  const ids = res.outcomeIds.filter((_, o) => res.tau2[o] < 1e-6).map(String);
+  const ids = res.outcomeIds.filter((_, o) => negligibleVar(res.tau2[o], mvTypical(res, o))).map(String);
   return ids.length
     ? `τ² ≈ 0 for ${ids.join(", ")} — estimate is at the boundary; no detectable between-study heterogeneity for these outcomes.`
     : "";
@@ -1295,9 +1289,8 @@ export function mvHeterogeneityData(res) {
     ? ["Outcome", "τ²", "<em>I</em>²", "ρ (between)"]
     : ["Outcome", "τ²", "<em>I</em>²"];
   const rows = outcomeIds.map((id, o) => {
-    const cells = [String(id), fmt(tau2[o], 5),
-                   isFinite(I2[o]) ? (+I2[o]).toFixed(1) + "%" : "—"];
-    if (struct === "CS") cells.push(fmt(rho_between ?? 0, 4));
+    const cells = [String(id), mvTau2(res, o), fmtPct(I2[o])];
+    if (struct === "CS") cells.push(fmt(rho_between ?? 0));
     return cells;
   });
   return { title: "Between-study heterogeneity", headers, rows, note: mvBoundaryNote(res) };
@@ -1305,18 +1298,18 @@ export function mvHeterogeneityData(res) {
 
 // The two matrices below exist only for the unstructured Ψ; CS and Diag are fully described by the
 // heterogeneity table. The headers contain outcome names, so HTML callers must escape them.
-function mvMatrixData(res, matrix, title, d) {
+function mvMatrixData(res, matrix, title, cell) {
   if (res.struct !== "UN" || !matrix) return null;
   const ids = res.outcomeIds.map(String);
-  return { title, headers: ["Outcome", ...ids], rows: matrix.map((row, i) => [ids[i], ...row.map(v => fmt(v, d))]) };
+  return { title, headers: ["Outcome", ...ids], rows: matrix.map((row, i) => [ids[i], ...row.map((v, j) => cell(v, i, j))]) };
 }
 
 export function mvCovarianceData(res) {
-  return mvMatrixData(res, res.Psi, "Between-study covariance matrix Ψ (unstructured)", 5);
+  return mvMatrixData(res, res.Psi, "Between-study covariance matrix Ψ (unstructured)", (v, i, j) => mvPsi(res, i, j));
 }
 
 export function mvCorrelationData(res) {
-  return mvMatrixData(res, res.corPsi, "Between-study correlations ρ", 4);
+  return mvMatrixData(res, res.corPsi, "Between-study correlations ρ", v => fmt(v));
 }
 
 export function mvTestsData(res) {
@@ -1329,12 +1322,12 @@ export function mvTestsData(res) {
   const rows = [
     ...(hasMods && isFinite(QM) ? [
       useFtest
-        ? [`Omnibus test of moderators (<em>Q</em>M)`, `F = ${fmt(Fstat, 3)}`, `${df_QM}, ${df}`, fmtP_APA(pF)]
-        : [`Omnibus test of moderators (<em>Q</em>M)`, fmt(QM, 3), String(df_QM), fmtP_APA(pQM)],
+        ? [`Omnibus test of moderators (<em>Q</em>M)`, `F = ${fmt(Fstat)}`, `${df_QM}, ${df}`, fmtP(pF)]
+        : [`Omnibus test of moderators (<em>Q</em>M)`, fmt(QM), String(df_QM), fmtP(pQM)],
     ] : []),
     useFtest
-      ? [`Residual heterogeneity (<em>Q</em>E)`, `χ² = ${fmt(QE, 3)}`, String(df_QE), fmtP_APA(pQE)]
-      : [`Residual heterogeneity (<em>Q</em>E)`, fmt(QE, 3), String(df_QE), fmtP_APA(pQE)],
+      ? [`Residual heterogeneity (<em>Q</em>E)`, `χ² = ${fmt(QE)}`, String(df_QE), fmtP(pQE)]
+      : [`Residual heterogeneity (<em>Q</em>E)`, fmt(QE), String(df_QE), fmtP(pQE)],
   ];
   return { title: "Hypothesis tests", headers, rows };
 }
@@ -1342,14 +1335,13 @@ export function mvTestsData(res) {
 export function mvModeratorData(res, alpha = 0.05) {
   const { beta, se, ci, z, pval, betaNames = [], P, dist = "z" } = res;
   if (beta.length <= P) return null;
-  const ciPct = Math.round((1 - alpha) * 100);
+  const level = fmtLevel(alpha);
   const statHdr = dist === "t" ? `<em>t</em>` : `<em>z</em>`;
-  const headers = ["Coefficient", "Estimate", "SE", `${ciPct}% CI`, statHdr, "<em>p</em>"];
+  const headers = ["Coefficient", "Estimate", "SE", `${level} CI`, statHdr, "<em>p</em>"];
   const rows = beta.slice(P).map((b, i) => {
     const j = P + i;
     const [lo, hi] = ci[j];
-    return [betaNames[j] ?? `β${j}`, fmt(b, 4), fmt(se[j], 4),
-            `[${fmt(lo, 4)}, ${fmt(hi, 4)}]`, fmt(z[j], 3), fmtP_APA(pval[j])];
+    return [betaNames[j] ?? `β${j}`, fmtEst(b, se[j]), fmtSE(se[j]), fmtInterval(lo, hi, fmtBy(se[j])), fmt(z[j]), fmtP(pval[j])];
   });
   return { title: "Meta-regression coefficients", headers, rows };
 }
@@ -1372,23 +1364,22 @@ export function mvFitLine(res, rho) {
   const { k, n, P, logLik, AIC, BIC, AICc, method, struct, ciMethod = "normal", slopes = "separate", beta } = res;
   const hasMods = beta.length > P;
   return `k = ${k} · n = ${n} obs · P = ${P} outcomes`
-    + ` | log-lik = ${fmt(logLik, 4)} · AIC = ${fmt(AIC, 2)} · BIC = ${fmt(BIC, 2)}`
-    + (isFinite(AICc) ? ` · AICc = ${fmt(AICc, 2)}` : "")
-    + ` | ${method}, Ψ = ${struct}, CI = ${ciMethod === "t" ? "t-dist" : "normal"}`
+    + ` | LL = ${fmt(logLik)} · AIC = ${fmtIC(AIC)} · BIC = ${fmtIC(BIC)}`
+    + (isFinite(AICc) ? ` · AICc = ${fmtIC(AICc)}` : "")
+    + ` | ${method}, Ψ = ${struct}, CI = ${ciMethodName(ciMethod)}`
     + (hasMods ? ` · slopes = ${slopes}` : "")
     + (isFinite(rho) ? ` | assumed within-study correlation ρ = ${rho}` : "");
 }
 
 export function mvStudyData(rows, alpha = 0.05) {
   if (!rows || !rows.length) return null;
-  const ciPct = Math.round((1 - alpha) * 100);
+  const level = fmtLevel(alpha);
   const zVal = normalQuantile(1 - alpha / 2);
-  const headers = ["Study", "Outcome", "<em>y</em>ᵢ", "<em>v</em>ᵢ", "SE", `${ciPct}% CI`];
+  const headers = ["Study", "Outcome", "<em>y</em>ᵢ", "<em>v</em>ᵢ", "SE", `${level} CI`];
   const dataRows = rows.map(r => {
     const se_r = Math.sqrt(r.vi);
     return [String(r.study_id), String(r.outcome_id),
-            fmt(r.yi, 4), fmt(r.vi, 4), fmt(se_r, 4),
-            `[${fmt(r.yi - zVal * se_r, 4)}, ${fmt(r.yi + zVal * se_r, 4)}]`];
+            fmtEst(r.yi), fmtEst(r.vi), fmtEst(se_r), fmtInterval(r.yi - zVal * se_r, r.yi + zVal * se_r)];
   });
   return { title: "Individual study effect sizes", headers, rows: dataRows };
 }

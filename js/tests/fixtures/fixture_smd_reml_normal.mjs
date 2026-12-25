@@ -44,7 +44,7 @@ export default {
     { section: 'summary', path: 'm.seRE', label: 'RE SE'        },
     { section: 'summary', path: 'm.FE',   label: 'FE estimate'  },
     { section: 'summary', path: 'm.tau2', label: 'tau²'         },
-    { section: 'summary', path: 'm.I2',   label: 'I²'           },
+    { section: 'summary', path: 'm.I2',   label: 'I²', pct: true },
     { section: 'summary', path: 'm.Q',    label: 'Q statistic'  },
     // ── Publication-bias table (sections.pubBiasData) ───────────────────────
     { section: 'pubBias', path: 'egger.intercept', label: 'Egger intercept' },

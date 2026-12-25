@@ -1,4 +1,4 @@
-import { round, transformEffect, chiSquareCDF, chiSquareQuantile, parseCounts, bivariateNormalCDF, normalQuantile, tCritical, fCDF, fTailP, normalCDF, tCDF, logGamma } from "../core/utils.js";
+import { round, transformEffect, chiSquareCDF, chiSquareQuantile, parseCounts, bivariateNormalCDF, normalQuantile, tCritical, fCDF, fTailP, normalCDF, tCDF, logGamma, typicalVariance } from "../core/utils.js";
 import { validateStudy, effectProfiles } from "../core/profiles.js";
 import { MIN_VAR } from "../core/constants.js";
 import { GL20_X, GL20_W, GH30_X, GH30_W } from "../core/quadrature.js";
@@ -14,7 +14,7 @@ import { getProfile } from "../core/profiles.js";
 import { parseCSV, detectCsvFormat, parseNumberWithDecimal } from "../io/csv.js";
 import { goshCompute, GOSH_MAX_ENUM_K, GOSH_MAX_K, GOSH_DEFAULT_MAX_SUBSETS } from "../stats/gosh.js";
 // ── Export-parity harness imports ────────────────────────────────────────────
-import { fmt } from "../core/format.js";
+import { fmt, fmtBy, fmtEst, fmtSE, fmtVar, fmtSigned, fmtInterval, fmtPct, fmtWeight, fmtIC, fmtCount, fmtBF, fmtP, fmtP_APA, fmtLevel } from "../core/format.js";
 import { runAnalysisHeadless, computeStudies, buildReportArgs } from "./analysis-headless.js";
 import { summaryData, pubBiasData, regressionData, regressionFittedData, influenceData, subgroupData, studyTableData,
          selModelData, pCurveData, puniformData, rveData, threeLevelData, bayesData,
@@ -8915,14 +8915,14 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
     const docxCache  = {};
     let fixtureOk = true;
 
-    for (const { section, path, label = path, d = 3, ref } of expected) {
+    for (const { section, path, label = path, d = 3, ref, pct } of expected) {      // pct: shown as I² and R² are
       const value = getNestedValue(r, path);
       if (value === undefined || !isFinite(value)) {
         console.log(`  FAIL [${label}]: path '${path}' → ${value}`);
         fixtureOk = false;
         continue;
       }
-      const formatted = fmt(ref ?? value, d);          // ref: a number from R that must be shown
+      const formatted = pct ? fmtPct(ref ?? value) : fmt(ref ?? value, d);          // ref: a number from R that must be shown
 
       // HTML check
       if (!htmlCache[section]) htmlCache[section] = sectionHtml(section, reportArgs);
@@ -9279,4 +9279,49 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
     exTrue("permutation test without a test statistic: reason", /no test of its moderators/.test(permTestSync({ yi: r.yi, vi: r.vi, Xf: X, QM_obs: r.QM, nPerm: 10, method: r.method, test: r.test, modRows, modTests: r.modTests }).error ?? "")); }
 
   console.log(exPass ? "\n✅ ALL EXTREME DATA TESTS PASSED" : "\n❌ SOME EXTREME DATA TESTS FAILED");
+
+  // ===== NUMBER FORMAT =====
+  // How each kind of number is shown (js/core/format.js). The expected texts are the rules themselves.
+  console.log("\n===== NUMBER FORMAT TESTS =====\n");
+  let fmtPass = true;
+  const shows = (label, got, want) => {
+    const ok = got === want;
+    console.log(`  ${label}: ${JSON.stringify(got)}${ok ? "" : ` (expected ${JSON.stringify(want)})`} → ${ok ? "PASS" : "FAIL"}`);
+    if (!ok) fmtPass = false;
+  };
+  const sci = (mantissa, exponent) => `${mantissa}\u00a0×\u00a010${exponent}`;      // does not break over two lines
+  for (const [name, f, cases] of [
+    ["fmt", fmt, [[1.23456, "1.235"], [0, "0.000"], [-0, "0.000"], [-0.0000001, "0.000"], [NaN, "—"], [null, "—"], [undefined, "—"], [Infinity, "—"], [999999.999, "999999.999"],
+      [999999.9999, sci("1.00", "⁶")], [-10786256711909864, sci("-1.08", "¹⁶")]]],
+    ["fmtEst", fmtEst, [[-0.0342, "-0.034"], [0.0002, "0.00020"], [-0.00004, "-0.000040"], [0.000499, "0.00050"], [0.000001, "0.0000010"], [0.000213, "0.00021"], [-0.0000072, "-0.0000072"], [0.000996, "0.001"], [0.0006, "0.00060"], [-0.00099, "-0.00099"], [0.001, "0.001"], [0.00000096, sci("9.60", "⁻⁷")], [-4e-11, sci("-4.00", "⁻¹¹")],
+      [1e-17, "0.000"], [-1e-17, "0.000"], [0, "0.000"], [Infinity, "∞"], [-Infinity, "-∞"], [NaN, "—"], [12345678, sci("1.23", "⁷")]]],
+    ["fmtPct", fmtPct, [[41.133, "41.1%"], [100, "100.0%"], [0, "0.0%"], [-0, "0.0%"], [-0.01, "0.0%"], [NaN, "—"], [null, "—"]]],
+    ["fmtWeight", fmtWeight, [[12.34, "12.3%"], [0.06, "0.1%"], [0.004, "<0.1%"], [1e-9, "<0.1%"], [0, "0.0%"], [NaN, "—"], [undefined, "—"]]],
+    ["fmtIC", fmtIC, [[80.212, "80.21"], [-0.001, "0.00"], [NaN, "—"]]],
+    ["fmtCount", fmtCount, [[12.4, "12"], [0, "0"], [1234567, sci("1.23", "⁶")], [NaN, "—"]]],
+    ["fmtBF", fmtBF, [[3.5, "3.500"], [999.4, "999.400"], [999.9999, sci("1.00", "³")], [1000, sci("1.00", "³")], [0.001, "0.001"], [0.0005, sci("5.00", "⁻⁴")], [Infinity, "∞"], [NaN, "—"]]],
+    ["fmtP", fmtP, [[0.0432, ".043"], [0.001, ".001"], [0.0004, "< .001"], [0, "< .001"], [0.999, ".999"], [0.9996, "> .999"], [1, "> .999"], [NaN, "—"], [undefined, "—"]]],
+    ["fmtP_APA", fmtP_APA, [[0.0432, "= .043"], [0.0004, "< .001"], [1, "> .999"], [NaN, "= —"]]],
+    ["fmtLevel", fmtLevel, [[0.05, "95%"], [1 - 95 / 100, "95%"], [0.1, "90%"], [0.01, "99%"], [0.005, "99.5%"]]],
+    ["fmtSigned", fmtSigned, [[0.5, "+0.500"], [-0.5, "-0.500"], [0, "0.000"], [-1e-17, "0.000"], [-0.0002, "-0.00020"], [NaN, "—"]]],
+  ]) for (const [value, want] of cases) shows(`${name}(${value})`, f(value), want);
+  shows("fmt, 2 decimals", fmt(2, 2), "2.00");
+  // A variance from an optimiser is 0 below 1e-4 of a typical sampling variance: there I² would be below 0.01%
+  shows("fmtVar, negligible next to the sampling variances", fmtVar(3e-9, 0.04), "0.000");
+  shows("fmtVar, just negligible", fmtVar(3.9e-6, 0.04), "0.000");
+  shows("fmtVar, just visible", fmtVar(4.1e-6, 0.04), "0.0000041");
+  shows("fmtVar, small like its data", fmtVar(1e-6, 1e-5), "0.0000010");
+  shows("fmtVar, large data", fmtVar(5e-6, 30), "0.000");
+  shows("fmtVar without a value", fmtVar(NaN, 0.04), "—");
+  shows("fmtEst, noise next to the size of its data", fmtEst(-1.46e-11, 98765), "0.000");
+  shows("fmtEst, small but real next to its SE", fmtEst(3.03e-13, 1.09e-14), sci("3.03", "⁻¹³"));
+  shows("fmtSE of a tiny SE", fmtSE(1.09e-14), sci("1.09", "⁻¹⁴"));
+  shows("fmtBy, the limits of a tiny coefficient", fmtInterval(2.8e-13, 3.2e-13, fmtBy(1.09e-14)), `[${sci("2.80", "⁻¹³")}, ${sci("3.20", "⁻¹³")}]`);
+  shows("fmtSigned, noise next to the size of its data", fmtSigned(2.9e-11, 98765), "0.000");
+  shows("typical sampling variance of equal ones", typicalVariance([0.04, 0.04, 0.04]).toFixed(6), "0.040000");
+  shows("fmtInterval, a limit that would be 0.000", fmtInterval(0.0002, 0.024), "[0.00020, 0.024]");
+  shows("fmtInterval without limits", fmtInterval(-Infinity, Infinity), "[-∞, ∞]");
+  shows("fmtInterval, one limit missing", fmtInterval(NaN, 1), "[—, 1.000]");
+  shows("fmtInterval of percentages", fmtInterval(0, 99.46, fmtPct), "[0.0%, 99.5%]");
+  console.log(fmtPass ? "\n✅ ALL NUMBER FORMAT TESTS PASSED" : "\n❌ SOME NUMBER FORMAT TESTS FAILED");
 }

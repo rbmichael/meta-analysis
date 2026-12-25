@@ -24,7 +24,7 @@ import { buildMVReportHTML, mvForestSVGs, mvForestState, initMV } from "../../ui
 import { vcalc, mvMeta } from "../../stats/multivariate.js";
 import { goshCompute } from "../../stats/gosh.js";
 import { drawBayesMuPosterior, drawFunnel, drawInfluencePlot, drawBaujatPlot, drawQQPlot, drawOrchardPlot, drawGoshPlot, drawLabbe } from "../../plots/plots.js";
-import { fmt, fmtP_APA } from "../../core/format.js";
+import { fmt, fmtP, fmtP_APA, fmtPct } from "../../core/format.js";
 import { readFileSync } from "fs";
 
 // Concatenate all <w:t> text runs in an OOXML string.
@@ -371,11 +371,11 @@ export async function runExportTests() {
       isOR ? {} : { modSpec: year, scaleModSpec: type === 'PLO' ? year : [] });
     const left = isOR ? ' Studies that the GLMM leaves out are included.' : '', METHOD = `Generalized linear mixed model (GLMM), ${model}, ML`;
     inBoth(`${type}: summary, with the numbers of R`, reports, { Summary: [
-      `Generalized linear mixed model (GLMM), ${model}, ML`, `k = ${row.k}`, `${estimate}, SE = ${fmt(r.se)}, 95% CI ${ci}`, `|${range(back, r.z.predLo, r.z.predHi)}|`,
-      `${fmt(r.tau2)}, 95% CI ${range(x => x, ...row.profile.tau2)}`, `Q (df = ${row.df})|${fmt(row.Qml)}`, 'FE = fixed effects (the same model with τ² = 0)',
+      `Generalized linear mixed model (GLMM), ${model}, ML`, `k = ${row.k}`, `${estimate}, SE (${type === 'PLO' ? 'logit' : 'log'} scale) = ${fmt(r.se)}, 95% CI ${ci}`, `|${range(back, r.z.predLo, r.z.predHi)}|`,
+      `${fmt(r.tau2)}, 95% CI ${range(x => x, ...row.profile.tau2)}`, `Q(${row.df})|${fmt(row.Qml)}`, 'FE = fixed effects (the same model with τ² = 0)',
       'The GLMM uses the numbers of events themselves, without a continuity correction. Q is a likelihood ratio test of heterogeneity, and the CI of τ² is a profile likelihood interval.',
       'I² and the CIs of I² and H² also use the typical variance of the studies, which has a continuity correction where needed.',
-    ] }, [...bad, 'τ² estimated by GLMM', 'Weight (%)', '★ =', ' ★|', 'Weights|', ARROW, 'not converge']);
+    ] }, [...bad, 'τ² estimated by GLMM', 'RE Weight', 'FE Weight', '★ =', ' ★|', 'Weights|', ARROW, 'not converge']);
     inBoth(`${type}: notes and labels of the GLMM`, reports, {
       'Forest Plot': [`τ² estimated by ML in a GLMM (${model} model)`, CORRECTED], 'Study-Level Results': ['Study-Level Effect Sizes|', `Pooled (GLMM)|${estimate}|${fmt(r.se)}|${ci}|Note.`, NO_WEIGHTS, CORRECTED],
       'Sensitivity Analysis': ['Each row is a GLMM.', 'Inverse-variance pooling, not a GLMM, so no estimator is marked as the selected one.'],
@@ -386,7 +386,7 @@ export async function runExportTests() {
     inBoth(`${type}: notes of the inverse-variance parts`, reports, {
       'Publication Bias': ['These tests do not use the GLMM; the τ² for TES is from inverse-variance pooling with ML.'],
       'Influence Diagnostics': [IV + left], 'Influence Plot': [IV + left], 'Normal Q-Q Plot': [IV + left], 'Baujat Plot': [IV_FIXED + left], 'GOSH Plot': [IV_FIXED + left],
-      ...(isOR ? { 'Step-Function Selection Model': ['Unadjusted = inverse-variance pooling with ML, not the GLMM.'] } : type !== 'PLO' ? { 'Meta-Regression': [`k = ${row.kGiven} · ${METHOD} · Normal CI`, 'compare them only between GLMM regressions on the same studies.'] } : { 'Location-Scale Model': [IV], 'P-uniform (': [`RE (GLMM, uncorrected)|${estimate}|${ci}|`, 'Fixed effect (inverse variance, uncorrected)|'] }),
+      ...(isOR ? { 'Step-Function Selection Model': ['Unadjusted = inverse-variance pooling with ML, not the GLMM.'] } : type !== 'PLO' ? { 'Meta-Regression': [`k = ${row.kGiven} · ${METHOD} · Normal (z)`, 'compare them only between GLMM regressions on the same studies.'] } : { 'Location-Scale Model': [IV], 'P-uniform (': [`RE (GLMM, uncorrected)|${estimate}|${ci}|`, 'Fixed effect (inverse variance, uncorrected)|'] }),
     });
     if (isOR) {
       const leftOut = '1 study left out of the pooled result, because a study with no events, or only events, in both groups, or with an empty group, says nothing about the odds ratio.', pooled = 'The pooled results leave out 1 study that says nothing about the effect.';
@@ -403,7 +403,7 @@ export async function runExportTests() {
   const plo = (x, n) => x.map((v, i) => ({ label: `S${i + 1}`, x: v, n: n[i], group: i < 3 ? 'A' : 'B' }));
   inBoth('no convergence: a warning, and no numbers', await glmmReports('PLO', plo([0, 30, 0, 40, 0, 25], [30, 30, 20, 40, 18, 25]), { ciMethod: 'PL' }), {
     Summary: ['The generalized linear mixed model did not converge: the estimate of τ² kept growing, so the data do not determine it. There is no pooled result.',
-      'Random Effects (RE)|—|', 'Fixed Effects (FE)|—|', '|τ²|—|', 'Q (df = 5)|—|'],
+      'Random Effects (RE)|—|', 'Fixed Effects (FE)|—|', '|τ²|—|', 'Q(5)|—|'],
     'Forest Plot': ['The GLMM did not converge, so there is no pooled result.'], 'Study-Level Results': ['Pooled (GLMM)|—|—|—|'],
     'Subgroup Analysis': ['A|3|—|—|—|—|—|', 'The groups cannot be compared, because not every model has an estimate.'],
     'Sensitivity Analysis': ['— = no estimate: too little information, or the model did not converge.'], 'Cumulative Forest Plot': ['— = no estimate: too little information, or the model did not converge.'],
@@ -414,8 +414,8 @@ export async function runExportTests() {
   const irr = [[0, 12, 2, 22, 'A'], [0, 10, 1, 13, 'A'], [1, 40, 0, 29, 'A'], [0, 16, 1, 15, 'B'], [0, 11, 2, 15, 'B'], [0, 9, 0, 9, 'C']]
     .map(([x1, t1, x2, t2, group], i) => ({ label: `S${i + 1}`, x1, t1, x2, t2, group }));
   inBoth('limits without end, and groups without an estimate', await glmmReports('IRR', irr, { ciMethod: 'PL' }), {
-    Summary: ['Random Effects (RE)|0.', '95% CI [0.000, ∞]|', '|τ²|0 (boundary), 95% CI [0.000, ∞]', 'H²-CI|[1.000, ∞]', '∞ = no limit on that side.', 'k = 5 (1 left out)', 'a study without events in either group says nothing about the rate ratio'],
-    'Forest Plot': [ARROW], 'Study-Level Results': ['|[0.000, ∞]|'], 'Subgroup Analysis': ['|[0.000, ∞]|', 'B|2|—|—|—|—|—|', 'C|0|—|—|—|—|—|', 'between(1) = —, p —', 'The groups cannot be compared'],
+    Summary: ['Random Effects (RE)|0.', '95% CI [0.000, ∞]|', '|τ²|0.000 (boundary), 95% CI [0.000, ∞]', 'H²|1.000, 95% CI [1.000, ∞]', '∞ = no limit on that side.', 'k = 5 (1 left out)', 'a study without events in either group says nothing about the rate ratio'],
+    'Forest Plot': [ARROW], 'Study-Level Results': ['|[0.000, ∞]|'], 'Subgroup Analysis': ['|[0.000, ∞]|', 'B|2|—|—|—|—|—|', 'C|0|—|—|—|—|—|', 'between(1) = —, p = —', 'The groups cannot be compared'],
     'Orchard Plot': [ARROW], 'Cumulative Forest Plot': [ARROW],
   }, [...bad, ', —]']);
   inBoth('no limits, without groups', await glmmReports('IRR', irr.map(s => ({ ...s, group: '' })), { ciMethod: 'PL' }), { 'Orchard Plot': ['Diamond = pooled estimate', ARROW] }, bad);
@@ -462,7 +462,7 @@ export async function runExportTests() {
   const BUBBLE = `Line and band = the GLMM meta-regression and its confidence interval. ${MARKERS}`;
   const PARTIAL = 'The points are partial residuals: the residual of each study plus the effect of this moderator. Line = the effect of this moderator in the GLMM, placed at the mean of the residuals';
   const LRT = 'LRT = likelihood ratio test against a GLMM on the same studies without the coefficients of that row.';
-  const metaLine = (row, model) => `k = ${row.k} · Generalized linear mixed model (GLMM), ${model}, ML · Normal CI · τ² = ${fmt(row.ml.tau2)} · I² = ${fmt(row.ml.I2)}% · R² = ${fmt(row.R2 * 100)}% · AIC = ${fmt(row.AIC)} · BIC = ${fmt(row.BIC)} · LL = ${fmt(row.ml.ll)}`;
+  const metaLine = (row, model) => `k = ${row.k} · Generalized linear mixed model (GLMM), ${model}, ML · Normal (z) · τ² = ${fmt(row.ml.tau2)} · I² = ${fmtPct(row.ml.I2)} · R² = ${fmtPct(row.R2 * 100)} · AIC = ${fmt(row.AIC, 2)} · BIC = ${fmt(row.BIC, 2)} · LL = ${fmt(row.ml.ll)}`;
   const coefficients = (row, names) => names.map((n, j) => `|${n}|${fmt(row.ml.beta[j])}|${fmt(row.ml.se[j])}|${fmt(row.ml.z.stat[j])}|`);
   const fittedValues = row => row.X.map(x => `|${fmt(x.reduce((sum, v, j) => sum + v * row.ml.beta[j], 0))}|`);
   const rowNamed = (type, name) => G.rows.find(r => r.type === type && r.name === name);
@@ -487,7 +487,7 @@ export async function runExportTests() {
       ...row.terms.map((t, i) => `|${t.name === 'group' ? ODD : t.name}|${fmt(row.ml.z.mods[i].QM)}|${fmt(t.lrt)}|${t.df}|`), `${LRT}|`,
       '2 studies left out of the regression, because a study without events in either group says nothing about the rate ratio.',
     ], 'Bubble Plot — dose': [`${PARTIAL}; band = its confidence interval with the other moderators at their plain mean. ${MARKERS}`] }, ['no value for a moderator', 'does not use the clusters']);
-    regressionClean('two moderators', reports, ['NA =']);
+    regressionClean('two moderators', reports, ['— = the model']);
   }
 
   {
@@ -496,7 +496,7 @@ export async function runExportTests() {
     const args = buildReportArgs(runAnalysisHeadless(studies, row.type, { ...BASE_OPTS, method: 'GLMM', modSpec: row.moderators }));
     args.reg = { ...args.reg, modTests: args.reg.modTests.map(t => ({ ...t, lrt: NaN, lrtP: NaN })) };       // stands for two refits without an estimate
     for (const [report, out] of [['HTML', buildReport(args)], ['DOCX', extractWt(docSectionXML('regression', args))]])
-      chk(`${report} — no LRT has an estimate: NA, and what it means`, ['LRT χ²', `${LRT} NA = the model without those coefficients has no estimate.`].every(t => out.includes(t)));
+      chk(`${report} — no LRT has an estimate: —, and what it means`, ['LRT χ²', `${LRT} — = the model without those coefficients has no estimate.`].every(t => out.includes(t)));
   }
 
   {
@@ -505,9 +505,9 @@ export async function runExportTests() {
     const reports = await glmmRegression(row, { ciMethod: 't', mccMethod: 'holm' });
     inBoth('t tests, Holm and an interaction', reports, { 'Meta-Regression': [
       `|Predictor|β|SE|t(${row.QEdf})|p|95% CI|VIF|`,
-      ...row.colNames.map((n, j) => `|${n}|${fmt(row.ml.beta[j])}|${fmt(row.ml.se[j])}|${fmt(t.stat[j])}|${fmtP_APA(t.p[j])}|[${fmt(t.lo[j])}, ${fmt(t.hi[j])}]|`),
+      ...row.colNames.map((n, j) => `|${n}|${fmt(row.ml.beta[j])}|${fmt(row.ml.se[j])}|${fmt(t.stat[j])}|${fmtP(t.p[j])}|[${fmt(t.lo[j])}, ${fmt(t.hi[j])}]|`),
       '|Moderator|F (Wald)|LRT χ²|df|p (Wald)|p (LRT)|p (Holm)|',
-      ...row.terms.map((term, i) => `|${term.name}|${fmt(t.mods[i].QM)}|${fmt(term.lrt)}|${term.df}|${fmtP_APA(t.mods[i].QMp)}|${fmtP_APA(term.lrtP)}|${fmtP_APA(HOLM[i])}|`),
+      ...row.terms.map((term, i) => `|${term.name}|${fmt(t.mods[i].QM)}|${fmt(term.lrt)}|${term.df}|${fmtP(t.mods[i].QMp)}|${fmtP(term.lrtP)}|${fmtP(HOLM[i])}|`),
       'Holm correction applied across 3 moderator tests.',
     ], 'Bubble Plot — dose': [`${PARTIAL}. Interactions are not included in the points and the line, and there is no band. ${MARKERS}`] });
   }

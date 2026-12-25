@@ -583,9 +583,8 @@ export function mvMeta(rows, V, opts = {}) {
     })
   );
 
-  // I² per outcome: 100 · τ²ⱼ / (τ²ⱼ + median vᵢⱼ)
-  const I2 = V.outcomeIds.map((oid, o) => {
-    const tau2_o = Math.max(0, Psi[o][o]);
+  // The median sampling variance of each outcome, and I² per outcome: 100 · τ²ⱼ / (τ²ⱼ + median vᵢⱼ)
+  const viTypical = V.outcomeIds.map(oid => {
     const vis = V.blocks
       .filter(b => b.outcomeIds.includes(oid))
       .map(b => {
@@ -595,8 +594,11 @@ export function mvMeta(rows, V, opts = {}) {
     if (vis.length === 0) return NaN;
     vis.sort((a, b) => a - b);
     const mid = Math.floor(vis.length / 2);
-    const medVi = vis.length % 2 === 0 ? (vis[mid - 1] + vis[mid]) / 2 : vis[mid];
-    return tau2_o + medVi > 0 ? 100 * tau2_o / (tau2_o + medVi) : 0;
+    return vis.length % 2 === 0 ? (vis[mid - 1] + vis[mid]) / 2 : vis[mid];
+  });
+  const I2 = viTypical.map((medVi, o) => {
+    const tau2_o = Math.max(0, Psi[o][o]);
+    return Number.isNaN(medVi) ? NaN : tau2_o + medVi > 0 ? 100 * tau2_o / (tau2_o + medVi) : 0;
   });
 
   // Full log-likelihood at (β̂, Ψ*):  −½[n·log(2π) + log|Ω| + y'Ω⁻¹y − crossTerm]
@@ -648,8 +650,8 @@ export function mvMeta(rows, V, opts = {}) {
     // Residual heterogeneity
     QE, df_QE, pQE,
 
-    // Per-outcome I²
-    I2,
+    // Per-outcome I², and the typical sampling variance it is computed with
+    I2, viTypical,
 
     // Fit
     logLik: logL,

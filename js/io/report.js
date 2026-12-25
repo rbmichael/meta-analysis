@@ -25,13 +25,13 @@
 //
 // Dependencies
 // ------------
-//   format.js    fmt, fmtP, fmtP_APA, fmtCI_APA, escHTML
+//   format.js    fmt, fmtCount, fmtLevel, fmtP, fmtP_APA, escHTML
 //   plots.js     drawForest()
 //   io.js        downloadBlob()
 //   constants.js Z_95
 //   export.js    serializeSVG(), liveSVG(), collectPagedSVGs()
 
-import { fmt, fmtCI_APA, escHTML, fmtP as _fmtP, fmtP_APA as _fmtP_APA } from "../core/format.js";
+import { fmt, fmtCount, escHTML, fmtP as _fmtP, fmtP_APA as _fmtP_APA } from "../core/format.js";
 import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot } from "../plots/plots.js";
 import { downloadBlob } from "./io.js";
 import { Z_95 } from "../core/constants.js";
@@ -51,8 +51,8 @@ import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
 // Formatting helpers (plain-text core in format.js; wrappers add HTML escaping)
 // ---------------------------------------------------------------------------
 // fmtP / fmtP_APA wrap the shared versions with escHTML because their output
-// may contain '<' (e.g. "<0.0001") and is placed directly into innerHTML.
-// fmt and fmtCI_APA are used as-is (em-dash and brackets need no HTML encoding).
+// may contain '<' or '>' (e.g. "< .001") and is placed directly into innerHTML.
+// fmt is used as-is (em-dash needs no HTML encoding).
 function fmtP(p)     { return escHTML(_fmtP(p)); }
 function fmtP_APA(p) { return escHTML(_fmtP_APA(p)); }
 const esc = escHTML;
@@ -87,7 +87,7 @@ function buildTable(headers, rows, { extraClass = "", style = "", tfoot = "" } =
 //   rows      string[] — pre-built <tr>…</tr> strings (same format as buildTable)
 //   note      string   — content after "Note." in tfoot; omit or pass "" to skip
 // An interval or a p-value is not broken over two lines. The text stays the same.
-const keepTogether = rows => rows.replace(/\[[^\][<>]*, [^\][<>]*\]|(?<=<td>)[=<>] [\d.]+(?=<\/td>)|(?<=<td>)&lt; [\d.]+(?=<\/td>)/g,
+const keepTogether = rows => rows.replace(/\[[^\][<>]*, [^\][<>]*\]|(?<=<td>)&[lg]t; \.\d+(?=<\/td>)/g,
   s => `<span class="nowrap">${s}</span>`);
 // A wide table has a smaller font, so that it fits on a page
 const apaTable = (nCols, inner) =>
@@ -389,10 +389,10 @@ function sectionPubBias(args) {
 
   const d = pubBiasData(args);
   const orwin = args.orwinProblem ? esc(orwinNotCalculated(args.orwinProblem))
-    : `Fail-safe N (Orwin, trivial = ${fsnTrivial}, dir = ${fsnDirection}): <strong>${isFinite(args.fsn.orwin) ? Math.round(args.fsn.orwin) : "—"}</strong>`;
+    : `Fail-safe N (Orwin, trivial = ${fsnTrivial}, dir = ${fsnDirection}): <strong>${fmtCount(args.fsn.orwin)}</strong>`;
   const fsnProse = `
   <p style="margin-top:10px">
-    Fail-safe N (Rosenthal): <strong>${isFinite(args.fsn.rosenthal) ? Math.round(args.fsn.rosenthal) : "—"}</strong>
+    Fail-safe N (Rosenthal): <strong>${fmtCount(args.fsn.rosenthal)}</strong>
     &nbsp;·&nbsp;
     ${orwin}
   </p>
@@ -544,7 +544,6 @@ function sectionStudyTable(args) {
 }
 
 function sectionRegression(reg, args, nextTable, widthCiLabel = "95% CI", adjPs = null, mccLabel = "") {
-  const { ciMethod } = args;
   const d = regressionData({ ...args, ciLevel: widthCiLabel.replace("% CI", ""), adjPs, mccLabel });
   if (!d) return "";
   if (d.problem) return `
@@ -552,11 +551,6 @@ function sectionRegression(reg, args, nextTable, widthCiLabel = "95% CI", adjPs 
   <h2>Meta-Regression</h2>
   ${convWarn(d.problem)}${d.studyNote ? `<p class="meta-line">${esc(d.studyNote)}</p>` : ""}
 </section>`;
-
-  const R2row  = reg.p > 1 && isFinite(reg.R2)
-    ? ` · R² = ${fmt(reg.R2 * 100)}%` : "";
-  const aicRow = isFinite(reg.AIC)
-    ? ` · AIC = ${fmt(reg.AIC)} · BIC = ${fmt(reg.BIC)} · LL = ${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` · KH s² = ${fmt(reg.s2)}` : ""}` : "";
 
   const coefRows = d.coef.rows.map((r, j) => {
     const cls = j === 0 ? ' class="intercept"' : "";
@@ -586,7 +580,7 @@ function sectionRegression(reg, args, nextTable, widthCiLabel = "95% CI", adjPs 
   return `
 <section>
   <h2>Meta-Regression</h2>
-  <p class="meta-line">${renderRich(d.metaLine)}${R2row}${aicRow}</p>
+  <p class="meta-line">${renderRich(d.metaLine + d.metaExtra)}</p>
   ${convWarn(d.convergence)}${coefTable}
   ${modTestsTable}
   ${fittedTable}
@@ -635,7 +629,7 @@ function sectionRve(args, nextTable) {
   return `
 <section>
   <h2>Robust Variance Estimation (RVE)</h2>
-  ${buildTableAPA(nextTable(), "RVE Pooled Estimate", d.headers, bodyRows, esc(d.note))}
+  ${buildTableAPA(nextTable(), "RVE Pooled Estimate", d.headers, bodyRows, renderRich(d.note))}
 </section>`;
 }
 
@@ -646,7 +640,7 @@ function sectionThreeLevel(args, nextTable) {
   return `
 <section>
   <h2>Three-Level Meta-Analysis</h2>
-  ${convWarn(d.convergence)}${buildTableAPA(nextTable(), "Three-Level Model Estimates", d.headers, bodyRows, esc(d.note))}
+  ${convWarn(d.convergence)}${buildTableAPA(nextTable(), "Three-Level Model Estimates", d.headers, bodyRows, renderRich(d.note))}
 </section>`;
 }
 
@@ -694,9 +688,9 @@ function sectionPermutation(permResult, reg, nextTable) {
 
   const headers = ["Test", "Statistic", "Observed", "<em>p</em> (perm.)"];
   const allRows = [
-    `<tr><td>Omnibus <em>Q</em>M</td><td>${renderRich(d.omniLabel)}</td><td>${fmt(d.omniObserved)}</td><td>${fmtP_APA(d.omniP)}</td></tr>`,
+    `<tr><td>Omnibus <em>Q</em>M</td><td>${renderRich(d.omniLabel)}</td><td>${fmt(d.omniObserved)}</td><td>${fmtP(d.omniP)}</td></tr>`,
     ...d.mods.map(m =>
-      `<tr><td>${esc(m.name)}</td><td>${renderRich(m.label)}</td><td>${isFinite(m.observed) ? fmt(m.observed) : "—"}</td><td>${isFinite(m.p) ? fmtP_APA(m.p) : "—"}</td></tr>`
+      `<tr><td>${esc(m.name)}</td><td>${renderRich(m.label)}</td><td>${fmt(m.observed)}</td><td>${fmtP(m.p)}</td></tr>`
     ),
   ];
   const note = `${d.nPerm} permutations; τ² re-estimated per permutation. Permutation p = (1 + #≥observed) / (B + 1).`;

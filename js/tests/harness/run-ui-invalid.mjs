@@ -61,7 +61,7 @@ const BAD = [
   ["selWeights", "1, -1", "sel", WEIGHTS], ["selWeights", "2, 1", "sel", "The first weight must be 1. The others are relative to it."], ["selWeights", "1", "sel", count(2, 1)],
   ["selWeights", "1, 0,4", "sel", count(2, 3)],
 ];
-const LABEL = { bayesMu0: "Prior mean μ₀: ", bayesSigmaMu: "Prior SD of μ (σ_μ): ", bayesSigmaTau: "Prior SD of τ (σ_τ): " };
+const LABEL = { bayesMu0: "Prior mean μ₀: ", bayesSigmaMu: "Prior SD of μ, σ(μ): ", bayesSigmaTau: "Prior SD of τ, σ(τ): " };
 
 choose("selPreset", "custom"); choose("selCuts", "0.05, 1"); choose("selWeights", "1, 0.4");
 await run();
@@ -190,7 +190,7 @@ for (const [method, name] of [["MH", "Mantel-Haenszel"], ["Peto", "Peto"]]) {
   const own = `This analysis has no ${name} version. It uses inverse-variance pooling`, panel = screenText("regressionPanel");
   chk(`${method}: the meta-regression is named DL, and says why`, panel.includes("· DL ·") && panel.includes(dl) && panel.includes(`${own} with DL`) && !panel.includes(`· ${name} ·`), panel.slice(0, 250));
   const texts = await reports();
-  chk(`${method}: so do the reports`, texts.every(([, t]) => t.includes("k = 13 · DL · Normal CI") && !t.includes(`k = 13 · ${name} · Normal CI`) && t.includes(`${own} with DL`)), texts.map(([, t]) => t.match(/k = 13 · .{40}/)?.[0]).join("; "));
+  chk(`${method}: so do the reports`, texts.every(([, t]) => t.includes("k = 13 · DL · Normal (z)") && !t.includes(`k = 13 · ${name} · Normal (z)`) && t.includes(`${own} with DL`)), texts.map(([, t]) => t.match(/k = 13 · .{40}/)?.[0]).join("; "));
   chk(`${method}: the plots below say that they use inverse variance`, ["influencePlotNote", "baujatNote", "qqNote", "cumulativeNote"].every(id => screenText(id).includes(own) && !$(id).hidden),
     ["influencePlotNote", "baujatNote", "qqNote", "cumulativeNote"].map(id => screenText(id).slice(0, 60)).join(" | "));
   $("modTags").querySelector("button").click();
@@ -223,7 +223,7 @@ const three = [1, 2, 3, 4, 5].flatMap(s => ["a", "b", "c"].map((o, j) => [`S${s}
 fillMV(three);
 choose("mvRho", "-0.6");
 let text = await runMV();
-const limit = "Must be greater than −1/2: a study has 3 outcomes, and they cannot all correlate by -0.6.";
+const limit = "Must be greater than -1/2: a study has 3 outcomes, and they cannot all correlate by -0.6.";
 chk("ρ below what three outcomes allow: no results, and why", text.includes(limit) && said($("mvRho")) === limit && $("exportReportHTML").disabled, `${text} / ${said($("mvRho"))}`);
 choose("mvRho", "-0.4"); text = await runMV();
 chk("... and results just above it", !said($("mvRho")) && screenText("results") !== "" && !$("exportReportHTML").disabled, text);
@@ -256,7 +256,7 @@ for (const typed of ["0.5", "abc"]) {
 // The limit of ρ is written exactly
 fillMV([1, 2, 3, 4].flatMap(s => ["a", "b", "c", "d", "e", "f", "g"].map((o, j) => [`S${s}`, o, (s * 3 + j) % 5 / 10, 0.02 + (s + j) % 3 / 100])));
 choose("mvRho", "-0.1668"); await runMV();
-chk("the limit for seven outcomes is −1/6", said($("mvRho")) === "Must be greater than −1/6: a study has 7 outcomes, and they cannot all correlate by -0.1668.", said($("mvRho")));
+chk("the limit for seven outcomes is -1/6", said($("mvRho")) === "Must be greater than -1/6: a study has 7 outcomes, and they cannot all correlate by -0.1668.", said($("mvRho")));
 choose("mvRho", "-0.1666"); await runMV();
 chk("... and ρ just above it is used", !said($("mvRho")) && screenText("results") !== "", said($("mvRho")));
 choose("mvRho", "0.5");

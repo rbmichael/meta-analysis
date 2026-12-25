@@ -91,7 +91,7 @@ chk("  the Run button is free again", !$("run").disabled);
 // Proportions so different that the profile likelihood interval has no limits
 fill("PLO", proportions([[0, 20], [0, 25], [25, 25], [30, 30], [1, 20]]));
 await run();
-chk("no limits: shown as infinite", screenText("results").includes("95% CI [−∞, ∞]"), screenText("results").slice(0, 300));
+chk("no limits: shown as infinite", screenText("results").includes("95% CI [-∞, ∞]"), screenText("results").slice(0, 300));
 chk("  without invalid text", !await bad(), await bad());
 chk("p-uniform arrow: note on screen", !$("pUniformNote").hidden && screenText("pUniformNote") === "Arrow = no limit on that side.", screenText("pUniformNote"));
 chk("  in the HTML report", arrow.test(htmlText(await report())));
@@ -283,7 +283,7 @@ console.log("--- Data without an answer: the reason is on screen and in both rep
   fill("OR", [[0, 10, 0, 12], [0, 20, 0, 15], [0, 30, 0, 30], [0, 9, 0, 11]].map((t, i) => [`T${i + 1}`, ...t, "", ""]));
   await run();
   const NO_EVENTS = "no events in any study";
-  for (const name of ["Harbord", "Peters", "Deeks"]) chk(`four tables without events: why there is no ${name} test`, new RegExp(`${name}: \\w+ = NA \\| p NA \\(${NO_EVENTS}\\)`).test(screenText("pubBiasStats")), screenText("pubBiasStats"));
+  for (const name of ["Harbord", "Peters", "Deeks"]) chk(`four tables without events: why there is no ${name} test`, new RegExp(`${name}: \\w+ = — \\| p = — \\(${NO_EVENTS}\\)`).test(screenText("pubBiasStats")), screenText("pubBiasStats"));
   chk("four tables without events: the same in both reports", await both(NO_EVENTS));
   fill("GENERIC", [[-0.0342, 0.0346], [-0.6057, 0.0619], [0.6147, 0.0735], [-0.1663, 0.1958], [-0.4098, 0.1243], [0.2156, 0.034], [0.1701, 0.0178], [0.1009, 0.0922], [0.0829, 0.0359], [-0.3746, 0.0903], [0.3302, 0.0607], [0.1858, 0.0553]].map(([y, v], i) => [`S${i + 1}`, y, v, "", ""]));
   choose("selMode", "mle"); choose("selWeightFn", "halfnorm");

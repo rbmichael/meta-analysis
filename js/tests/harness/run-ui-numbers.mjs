@@ -70,7 +70,7 @@ console.log("--- RVE with ρ = 0 ---");
 fill("OR", bcg(i => `c${i % 5}`));
 choose("rveRho", "0");
 await run();
-chk("is calculated with 0, not 0.8", screenText("rveSummary").includes("ρ=0.00") && screenText("rveSummary").includes("[0.306, 1.368]"), screenText("rveSummary"));
+chk("is calculated with 0, not 0.8", screenText("rveSummary").includes("ρ = 0.000") && screenText("rveSummary").includes("[0.306, 1.368]"), screenText("rveSummary"));
 await inReports("report", "[0.306, 1.368]");
 chk("is saved as 0", (await session()).settings.rveRho === 0);
 choose("rveRho", "0.8");
@@ -128,7 +128,7 @@ for (const [method, l, name, pooled] of [["MH", "90", "Mantel-Haenszel", "Pooled
   await run();
   const [, est, se, ci] = pooled.split(" | "), onScreen = row("studyTable", `Pooled (${method})`);
   chk(`${method} on screen`, onScreen === `Pooled (${method}) ${est} ${ci.replace(/[[\],]/g, "")} ${se} 100%`, onScreen);
-  await inReports(method, pooled, `Pooled by the ${name} method (fixed effect).`, `Inverse-variance (DL) pooling, not ${name}.`, `${method} Weight (%)`);
+  await inReports(method, pooled, `Pooled by the ${name} method (fixed effect).`, `Inverse-variance (DL) pooling, not ${name}.`, `${method} Weight`);
   const html = await report(), text = htmlText(html);
   chk(`${method}: no random-effects label or estimator in the report`, !/Pooled \(RE\)|RE Weight|estimated by/.test(text));
   chk(`${method}: leave-one-out difference in the report`, /Trial 1( \*)? \| 0\.478 \|[^+]*\| \+0\.005 \|/.test(text), text.match(/Trial 1( \*)? \| 0\.478.{70}/)?.[0]);
@@ -177,7 +177,7 @@ console.log("--- Generalized linear mixed model (GLMM) ---");
 // Field `ml` of each fit: the highest point of the same likelihood found by another optimizer in R. A normal CI is est ∓ qnorm × se.
 const GLMM = JSON.parse(readFileSync(new URL("../crosscheck_glmm.json", import.meta.url)));
 const niel = GLMM.rows.find(r => r.type === "OR" && r.name === "nielweise2007"), sub = GLMM.subsets.find(s => s.type === "OR" && s.analysis === "subgroup");
-const f3 = v => v.toFixed(3), or = x => f3(Math.exp(x)), ci = (lo, hi) => `[${lo}, ${hi}]`, orCI = r => ci(or(r.lo), or(r.hi));
+const f3 = v => v.toFixed(3), pct = v => v.toFixed(1) + "%", or = x => f3(Math.exp(x)), ci = (lo, hi) => `[${lo}, ${hi}]`, orCI = r => ci(or(r.lo), or(r.hi));
 const at = (r, z) => ({ lo: r.est - z * r.se, hi: r.est + z * r.se });
 const N = niel.data;
 fill("OR", N.a.map((_, i) => [`S${i + 1}`, N.a[i], N.b[i], N.c[i], N.d[i], sub.group[i], ""]));
@@ -186,17 +186,18 @@ await run();
 const all = niel.ml, fe = niel.ee.ml, tau2 = niel.profile.tau2.map(f3);
 const shown = () => screenText("results");
 const has = (label, text) => chk(`${label}: ${text}`, shown().includes(text), shown().slice(0, 900));
-has("pooled OR", `${or(all.est)} SE = ${f3(all.se)} 95% CI ${orCI(all.z)}`);
+has("pooled OR", `${or(all.est)} 95% CI ${orCI(all.z)}`);
 has("on the log scale", `log scale: ${f3(all.est)} | SE = ${f3(all.se)} | 95% CI ${ci(f3(all.z.lo), f3(all.z.hi))}`);
 has("prediction interval", ci(or(all.z.predLo), or(all.z.predHi)));
-has("fixed effect", `(FE) ${or(fe.est)} SE = ${f3(fe.se)} 95% CI ${orCI(at(fe, Z[95]))}`);
-has("τ² with its profile interval", `τ²=${f3(all.tau2)} ${ci(...tau2)}`);
-has("I²", `I²=${f3(all.I2)}%`);
+has("fixed effect", `(FE) ${or(fe.est)} 95% CI ${orCI(at(fe, Z[95]))}`);
+has("fixed effect on the log scale", `log scale: ${f3(fe.est)} | SE = ${f3(fe.se)} | 95% CI `);
+has("τ² with its profile interval", `τ² = ${f3(all.tau2)} ${ci(...tau2)}`);
+has("I²", `I² = ${pct(all.I2)}`);
 has("Q, likelihood ratio", `Q(${niel.df}) = ${f3(niel.Qml)}`);
 has("one study left out", `k = ${niel.k} (${niel.kGiven - niel.k} left out)`);
-const pooled = [`Odds Ratio (OR) — Random Effects (RE) | ${or(all.est)}, SE = ${f3(all.se)}, 95% CI ${orCI(all.z)}`,
+const pooled = [`Odds Ratio (OR) — Random Effects (RE) | ${or(all.est)}, SE (log scale) = ${f3(all.se)}, 95% CI ${orCI(all.z)}`,
   `Pooled (GLMM) | ${or(all.est)} | ${f3(all.se)} | ${orCI(all.z)}`, `${f3(all.tau2)}, 95% CI ${ci(...tau2)}`, f3(niel.Qml), `k = ${niel.k} (${niel.kGiven - niel.k} left out)`];
-chk("study table: no weights, one pooled row", !screenText("studyTable").includes("Weight (%)") && !row("studyTable", "Pooled (FE)")
+chk("study table: no weights, one pooled row", !screenText("studyTable").includes("Weight") && !row("studyTable", "Pooled (FE)")
   && row("studyTable", "Pooled (GLMM)") === `Pooled (GLMM) ${or(all.est)} ${or(all.z.lo)} ${or(all.z.hi)} ${f3(all.se)}` && row("studyTable", "S1").split(" ").length === 5,
   [row("studyTable", "Pooled (GLMM)"), row("studyTable", "S1")]);
 for (const id of ["radialPlotBlock", "blupBlock", "hetDiagSection", "bayesSection", "rveSection", "threeLevelSection"]) chk(`no ${id}`, $(id).style.display === "none", $(id).style.display);
@@ -204,7 +205,7 @@ for (const id of ["radialPlotBlock", "blupBlock", "hetDiagSection", "bayesSectio
 // The subgroup fits of the file; Q between = Q of all studies − Q within them, with the p of R's pchisq (see crosscheck-glmm.mjs)
 const groups = ["before 1999", "1999 and later"].map(g => sub.parts.find(p => p.group === g));
 for (const g of groups) {
-  const cells = [or(g.ml.est), f3(g.ml.se), orCI(g.ml.z), f3(g.ml.tau2), g.ml.I2.toFixed(1)], left = g.kGiven - g.k;
+  const cells = [or(g.ml.est), f3(g.ml.se), orCI(g.ml.z), f3(g.ml.tau2), pct(g.ml.I2)], left = g.kGiven - g.k;
   const onScreen = row("subgroupTable", g.group);
   chk(`subgroup ${g.group} on screen`, onScreen === `${g.group} ${g.k}${left ? ` (${left} left out)` : ""} ${cells.join(" ")}`, onScreen);
   pooled.push(`${g.group} | ${g.k} | ${cells.join(" | ")}`);
@@ -216,9 +217,9 @@ await inReports("GLMM", ...pooled, between);
 for (const [l, key] of [["90", 90], ["99", 99]]) {
   level(l);
   await run();
-  has(`${l}% CI`, `SE = ${f3(all.se)} ${l}% CI ${orCI(at(all, Z[key]))}`);
-  has(`${l}% CI of the fixed effect`, `SE = ${f3(fe.se)} ${l}% CI ${orCI(at(fe, Z[key]))}`);
-  await inReports(`${l}%`, `SE = ${f3(all.se)}, ${l}% CI ${orCI(at(all, Z[key]))}`);
+  has(`${l}% CI`, `${or(all.est)} ${l}% CI ${orCI(at(all, Z[key]))}`);
+  has(`${l}% CI of the fixed effect`, `${or(fe.est)} ${l}% CI ${orCI(at(fe, Z[key]))}`);
+  await inReports(`${l}%`, `SE (log scale) = ${f3(all.se)}, ${l}% CI ${orCI(at(all, Z[key]))}`);
 }
 level("95");
 choose("ciMethod", "t");
@@ -240,7 +241,7 @@ await run();
 chk("the GLMM stays selected for a proportion", $("tauMethod").value === "GLMM");
 const looTexts = [htmlText(await report()), await wordText()];
 for (const p of [loo.parts[0], loo.parts.at(-1)]) {
-  const cells = [`Trial ${p.omit}`, expit(p.ml.est), expit(p.ml.z.lo), expit(p.ml.z.hi), f3(p.ml.I2), f3(p.ml.tau2)];
+  const cells = [`Trial ${p.omit}`, expit(p.ml.est), expit(p.ml.z.lo), expit(p.ml.z.hi), pct(p.ml.I2), f3(p.ml.tau2)];
   const onScreen = row("sensitivityPanel", cells[0]);
   chk(`leave-one-out without ${cells[0]} on screen`, onScreen?.startsWith(cells.join(" ") + " "), onScreen);
   // the reports mark with " *" a row that changes the significance
@@ -257,8 +258,8 @@ fill("OR", bcg(i => `c${i % 5}`));
 addModerator("ablat", ablat);
 choose("tauMethod", "GLMM");                  // the RVE settings follow the method when it is chosen, and the table when it is edited
 await run();
-chk("BCG: the pooled result is the GLMM", shown().includes(`${or(-0.753811)} SE = 0.180`) && shown().includes("τ²=0.312"), shown().slice(0, 300));
-chk("estimator comparison: ML row", row("sensitivityPanel", "Maximum Likelihood (ML)") === "Maximum Likelihood (ML) 0.476 0.336 0.675 0.302 91.228", row("sensitivityPanel", "Maximum Likelihood (ML)"));
+chk("BCG: the pooled result is the GLMM", shown().includes(`${or(-0.753811)} 95% CI`) && shown().includes("SE = 0.180") && shown().includes("τ² = 0.312"), shown().slice(0, 300));
+chk("estimator comparison: ML row", row("sensitivityPanel", "Maximum Likelihood (ML)") === "Maximum Likelihood (ML) 0.476 0.336 0.675 0.302 91.2%", row("sensitivityPanel", "Maximum Likelihood (ML)"));
 chk("influence diagnostics with ML", row("influenceDiagTable", "Trial 1")?.startsWith("Trial 1 -0.734 "), row("influenceDiagTable", "Trial 1"));
 chk("clusters: said on screen, no RVE settings", shown().includes("The pooled result does not use the clusters: a GLMM has no cluster-robust SE.") && $("rveSettings").style.display === "none", $("rveSettings").style.display);
 
