@@ -1,7 +1,7 @@
 // =============================================================================
 // run-glmm-work.mjs — leave-one-out and cumulative analysis with a GLMM: the right maximum in every row, and not too much work for it
 //
-//   node js/tests/harness/run-glmm-work.mjs           (about 5 s; also part of run_tests.mjs, as its own process)
+//   node js/tests/harness/run-glmm-work.mjs           (about 6 s; also part of run_tests.mjs, as its own process)
 //
 // The rows share integrals and the search over τ uses interpolated values (js/stats/glmm-core.js, addRough()). Ways in which that could go wrong:
 //   - a row keeps the maximum of the full set although another one is higher: compared with R
@@ -163,6 +163,22 @@ for (const [type, k, ci, limit, before] of [["OR", 40, "normal", 360, 3400], ["O
   const again = work.integrals;
   leaveOneOut(all, "GLMM", ci, null, { type }); glmm(all, type, ci);
   chk("  and none when it is asked for again, as by the reports", work.integrals === again, work.integrals - again);
+}
+
+// With many studies the likelihood falls steeply on both sides of its maximum over τ. If the rough limits of a profile likelihood interval are then not exact enough, each
+// is searched for again with exact integrals: 45 to 95 for each row and study. That is worst if τ is halfway between two points of the grid, as here (0.57 and 0.85)
+for (const [type, k] of [["PLO", 200], ["IR", 400], ["OR", 400]]) {
+  const rows = Array.from({ length: k }, () => {
+    const n1 = Math.round(between(30, 230)), n2 = Math.round(between(30, 230)), base = -1 + 0.5 * normal(), theta = 0.3 + 0.7 * normal(), only = expit(-0.7 + 0.7 * normal());
+    const a = events(n1, expit(base + theta)), c = events(n2, expit(base)), x = events(n1, only);
+    return { OR: { a, b: n1 - a, c, d: n2 - c }, PLO: { x, n: n1 }, IR: { x, t: n1 } }[type];
+  });
+  const all = studies(type, rows), left = 8;
+  glmmSubset(all, type, "PL");
+  const start = work.integrals;
+  for (let i = 0; i < left; i++) glmmSubset(all.filter((_, j) => j !== i), type, "PL");
+  const per = (work.integrals - start) / k / left;
+  chk(`${type}, ${k} studies, PL: at most 15 integrals per study for a row of leave-one-out`, per > 1 && per <= 15, per);
 }
 
 console.log(`\n${fail ? "FAILED" : "PASSED"} ${pass}/${pass + fail} checks of the GLMM's subsets`);

@@ -119,6 +119,8 @@ function profileTau2(f, cut) {
   return [first === 0 ? 0 : cross(points[first], points[first - 1]), last === points.length - 1 || Math.max(f.farthest(-1), f.farthest(1)) >= cut ? Infinity : cross(points[last], points[last + 1])];
 }
 
+const STEEP = 2;                                       // log-likelihood; see roughTop
+
 // For a given τ the log-likelihood is concave in μ. So each separate piece of the region {(μ, τ): log-likelihood ≥ cut} contains a maximum over τ of
 // the best μ for each τ, and those are among f.points. Beyond the outermost of the f.points in the region there is then one limit only.
 // It is found with rough values first. From there, Newton's method gives the point where the log-likelihood is at the cut and has its maximum over τ. If that
@@ -137,10 +139,17 @@ function profileMu(f, se, cut, side) {
     return r;
   };
   const exact = mu => overTau(along(mu, addStudy), taus(needed));
-  const rough = mu => overTau(along(mu, addRough), taus(needed.filter(p => !p.isTop)), undefined, (a, b) => {
+  // With many studies the likelihood falls steeply on both sides of its maximum over τ, and topBetween() is then not exact enough for exactLimit(). So it first goes
+  // halfway between the two points, until they are close enough. These τ are the same for most sets of studies, so they too share the integrals
+  const roughTop = (a, b) => {
     const [tau, ll] = topBetween(a, b), part = (tau - a.tau) / (b.tau - a.tau);
-    return { mu, tau, ll, m: a.m + part * (b.m - a.m) };
-  });
+    if (a.tau > 0 && ll - Math.min(a.ll, b.ll) > STEEP) {
+      const middle = along(a.mu, addRough)(Math.sqrt(a.tau * b.tau));
+      return middle.slope > 0 ? roughTop(middle, b) : roughTop(a, middle);
+    }
+    return { mu: a.mu, tau, ll, m: a.m + part * (b.m - a.m) };
+  };
+  const rough = mu => overTau(along(mu, addRough), taus(needed.filter(p => !p.isTop)), undefined, roughTop);
   const search = at => {
     for (let near = inside, step = 2 * se; ; step *= 2) {
       const outside = near + side * step, p = at(outside);
