@@ -3443,8 +3443,10 @@ integration and the app give μ = −0.73043, SE 2.42125, τ² = 34.3460; 25 poi
 
 The first and second derivatives with respect to μ and τ come from the same points, so the SE does not depend on the steps of a numerical
 derivative. For a study that is precise compared with τ they are calculated from the moments of θᵢ instead of those of the score: with 1e8 events the latter
-lose all their digits. For each τ the log-likelihood is concave in μ, so the best μ is found by Newton's method. Over τ there can be several maxima. The search
-goes through a grid, from below the smallest standard error of a study to 100 in steps of 50%, and refines each maximum between two points. It does not stop where the
+lose all their digits. For each τ the log-likelihood is concave in μ, so the best μ is found by Newton's method, as is the highest point of each integrand.
+Where a step is not below half of the last one, it takes the middle of the interval that contains the solution (`advance()`): otherwise it can jump to and fro around it, for example for 0 of 300 at a μ 13 above that study's level. Over τ there can be several maxima. The search
+goes through a grid, from below the smallest standard error of a study to 100 in steps of 50%, and refines each maximum between two points. Between two points it also looks for
+maxima that the signs of the slopes there do not show: if the polynomial in log τ with the same log-likelihood, slope and second derivative at both comes near a slope of 0, it adds a point halfway. It does not stop where the
 likelihood is low, because several large studies that agree and small ones that do not give a maximum near τ = 0, a deep valley, and a higher maximum. It stops early only when
 no larger τ can matter: the likelihood of a study is at most A/(τ√(2π)), with A the area under it as a function of θ.
 
@@ -3452,7 +3454,7 @@ The limits of the profile interval for μ are searched outwards from the outermo
 the log-likelihood is concave in μ, so each piece of the region in (μ, τ) contains such a point.
 
 For OR the sum over all possible tables is taken in steps of half its SD if that SD is above 60, which is exact to 13 digits for a smooth bell shape. The time then does not
-depend on the counts. Measured in Node, the fit and the extra time for the profile interval of μ: about 25 + 45 ms for BCG (OR, k = 13), 40 + 40 ms for the infarctions in `dat.nissen2007` (OR, k = 42), 5 + 10 ms for the IRR of `dat.nielweise2008`, and 70 + 150 ms for 5 studies with 1e8 people per arm (OR).
+depend on the counts. Measured in Node, the fit and the extra time for the profile interval of μ: about 15 + 10 ms for BCG (OR, k = 13), 40 + 6 ms for the infarctions in `dat.nissen2007` (OR, k = 38), 6 + 5 ms for the IRR of `dat.nielweise2008`, and 50 + 85 ms for 5 studies with 1e8 people per arm (OR).
 
 ### Subgroups, leave-one-out and cumulative analysis
 
@@ -3463,6 +3465,12 @@ Each subset is fitted with its own GLMM (`glmmSubset()`), so with its own τ². 
 - **One study with information** in a group or cumulative step: its own estimate and SE, from yᵢ and vᵢ (so with the continuity correction, if it has one), τ² = 0 and Q = 0, as with the other methods.
 - **No study with information:** no numbers. Such a group has k = 0 and does not count in the df, because its studies are not in Q total either.
 - **No estimate** (infinite, or not converged) for a group with 2 or more studies used: no numbers for that group, and no Q between.
+- **Speed.** What a study adds to the log-likelihood at a given μ and τ does not depend on the other studies, and the grid has the same values of τ (0.05·1.5ⁿ) for every subset. So for the
+  search over τ each study keeps its exact values at equally spaced μ, ¼·√(τ² + SEᵢ²) apart, and `addRough()` interpolates between them: the log-likelihood with a polynomial of degree 5 (relative error below 1e-7), its derivative
+  with respect to τ with one of degree 3. Where that derivative is too close to 0 for its sign to be certain, the grid point is calculated exactly. Every maximum and every limit is then found by Newton's method with exact integrals. Rows
+  have no intervals for τ², I² and H², so `glmmSubset()` gives NaN for these. Compared with a full search for each subset on 2,160 random datasets (43,503 subsets) and the 66 of
+  `crosscheck_glmm.json`: estimates and SEs within 4e-8 SE, limits within 5e-6 SE (up to 5e-4 SE with counts of 1e7 to 1e9, where the old limits were exact to about 1e-9·|μ| only), and no maximum missed; 28 low ones found that the full search had passed over. One subset differed by more (2e-5 SE):
+  there the full search had stopped at a point of its grid, because μ was not exact enough for the sign of the slope, and R gives the new value. `js/tests/harness/run-glmm-work.mjs` checks the rows, and counts the integrals so that a slowdown is noticed.
 - **Leave-one-out** needs 3 studies used. Leaving out a study without information gives the full result, and a cumulative step that adds one repeats the previous result.
 
 Everything else in a run that needs an estimator of τ² uses inverse variance with ML, on all studies, also those that the GLMM leaves out: influence diagnostics,

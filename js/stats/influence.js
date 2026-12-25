@@ -178,7 +178,7 @@ export function cumulativeMeta(studies, method = "DL", ciMethod = "normal", alph
 // k−1 studies.  Requires at least 3 studies (returns empty rows otherwise).
 //
 // Returns:
-//   full — meta() result for the complete set
+//   full — meta() result for the complete set (with a GLMM: that of glmmSubset(), so without the intervals for τ², I² and H²)
 //   rows — one entry per study:
 //     { label, estimate, lb, ub, tau2, i2, pval, significant }
 //   where `significant` reflects whether the leave-one-out result is

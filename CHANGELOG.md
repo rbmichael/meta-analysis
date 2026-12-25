@@ -16,6 +16,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   about 4% of random datasets, mostly at the same place as metafor. The estimates have not changed.
 
 ### Changed
+- **GLMM: much faster with many studies.** Leave-one-out and cumulative analysis fit the model once per study, and blocked the page: a run with 100 studies (OR) now takes 0.7 s instead of 13 s, and 2 s instead of 39 s
+  with profile likelihood. The results are the same, except that in rare cases the search had stopped just beside the maximum, by about 0.001 standard errors or less.
 - **Numbers are shown in one way** on screen, in the plots and in both reports, in Standard and Multivariate mode. Effects, standard errors, intervals, variances and test statistics have 3 decimals; percentages (I², R², weights) 1; AIC, BIC, AICc and VIF 2. An estimate, standard error, limit or variance below 0.001 shows two significant digits (0.00021, below 0.000001 as 3.03 × 10⁻¹³); a variance that an optimiser cannot tell from 0 (below 0.01% of a typical sampling variance) is 0.000. A value of 1,000,000 or more is written as 1.08 × 10⁶, and a study with a very small weight shows <0.1%. p-values are in APA form (.043, < .001, > .999), without stars in Multivariate mode. A missing value is always —, the minus sign in text and tables is a hyphen (so that numbers can be copied into R or a spreadsheet), intervals are [lower, upper], and the statistics have the same names everywhere (for example "Normal (z)", H², Q(df)). The standard error of a back-transformed effect names its scale, such as "SE (log scale)" (before "SE (transformed)"), and the headings of the multivariate tables stand over their numbers. What is calculated and what is saved in sessions and CSV files has not changed.
 - **Choosing another effect type keeps the table.** Study names, groups, clusters, moderators and columns of the same name stay; the other values are set aside, named in a message, saved with the work, and come back with an effect type that has their columns. Before, the table was emptied without asking.
 - **Messages below the table:** one line for each row that is left out, naming the row and the columns as the table does, with what is missing or wrong. Errors (red) are only what stops a run. Advice such as a small
@@ -34,6 +36,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Fail-safe N, the setting "Direction".** It changed no number: Rosenthal's sum of z-values is squared, and Orwin's fail-safe N uses the size of the effect. Sessions saved with it still load.
 
 ### Fixed
+- **GLMM: "The likelihood could not be maximised"** for data that have an estimate, mostly very precise studies with few events together with studies in which everybody has the event, such as 33 of 100,000 and 757 of 757.
+  The integral of a study far from the overall effect could be wrong. No wrong estimate from this is known.
+- **GLMM, meta-regression:** in rare cases the search stopped just beside the maximum, for example at τ² = 8.31314 instead of 8.31412.
 - **Three-level model, I² within and between clusters were too high,** often far too high. The typical sampling variance in their formula left out the number of effects; it is now the one of the
   ordinary I² (Higgins & Thompson 2002). **Expect lower values than before:** the sum of the two goes from 99.9% to 95.2% for the school data of Konstantopoulos (2011), and from 67.0% to 20.1% for a small example with little
   heterogeneity. I² of this model from earlier versions should not be used. The pooled estimate, its standard error, confidence interval and p-value, σ² within and between, and Q have not changed.
