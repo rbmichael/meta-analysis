@@ -1368,7 +1368,7 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
 // opts.omega2 === "MoM".  Does NOT use ρ in the WLS step.
 //
 // Step 1: initial 1/vᵢⱼ WLS → β₀, residuals
-// Step 2: MoM via robu HIER formula → ω² (between-cluster), τ² (within-cluster)
+// Step 2: MoM via robu HIER formula → τ² (between-cluster), ω² (within-cluster), named as in robumeta
 // Step 3: updated weights 1/(vᵢⱼ+τ²+ω²) → second WLS → β̂ᵣ
 // Step 4: sandwich SE  V̂ = m/(m−p) · Qᵣ · Meat · Qᵣ, df = m−p
 //
@@ -1541,7 +1541,7 @@ function _rveHIERMoM(clusterMap, m, k, p, moderators, xVec, alpha) {
 //
 //   Approach               WLS weights          ρ in WLS?  Var components   SE scale
 //   ─────────────────────  ───────────────────  ─────────  ───────────────  ────────
-//   App default (HTJ CR1)  Σᵢ⁻¹ (ρ-structured) yes        none (ω²=0)      m/(m−p)
+//   App default (HTJ CR1)  Σᵢ⁻¹ (ρ-structured) yes        none (both 0)    m/(m−p)
 //   App MoM (omega2:"MoM") 1/(vᵢⱼ+τ²+ω²)       no         ω²+τ² via MoM   m/(m−p)
 //   robumeta CORR (default) 1/(kᵢ·avg_v+τ²)    no         τ² only          m/(m−p)
 //   metafor robust()        1/(vᵢⱼ+τ²_rma)     no         τ² from rma()    m/(m−p)
@@ -1552,16 +1552,16 @@ function _rveHIERMoM(clusterMap, m, k, p, moderators, xVec, alpha) {
 //
 // robumeta CORR (its package default) uses cluster-average initial weights
 // 1/(kᵢ·avg_v) and a single-component MoM τ².  robumeta HIER (our MoM mode)
-// uses per-study 1/vᵢⱼ initial weights and a two-component MoM (ω² between-
-// cluster + τ² within-cluster).  The two robumeta models differ materially
+// uses per-study 1/vᵢⱼ initial weights and a two-component MoM (τ² between-
+// cluster + ω² within-cluster).  The two robumeta models differ materially
 // when cluster sizes are heterogeneous.
 //
 // metafor robust() applies sandwich SE to an existing rma() fit, inflating
 // working weights by the model's τ².  It does not re-estimate τ² from cluster
 // structure and does not use ρ.
 //
-// Divergence is material only when ω²>0 (real between-cluster heterogeneity
-// beyond sampling error).  When ω²≈0 all approaches converge.
+// Divergence is material only when τ²>0 or ω²>0 (real heterogeneity between or
+// within clusters, beyond sampling error).  When both are ≈0 the approaches are close.
 //
 // See benchmark-data.md §RVE for full formula derivations and cross-validation
 // details.  Future UI options: MoM checkbox, robumeta CORR mode, metafor-style
@@ -1595,8 +1595,8 @@ function _rveHIERMoM(clusterMap, m, k, p, moderators, xVec, alpha) {
 //                  (intercept is always included; studies missing a moderator
 //                   value are silently excluded)
 //     omega2     — 0 (default, ρ-weighted Sherman-Morrison CR1) or "MoM"
-//                  (robumeta HIER two-step: estimates between-cluster ω² and
-//                   within-cluster τ² via method-of-moments, then re-weights
+//                  (robumeta HIER two-step: estimates between-cluster τ² and
+//                   within-cluster ω² via method-of-moments, then re-weights
 //                   to 1/(vⱼ+τ²+ω²); ρ is not used; sandwich scale m/(m−p)).
 //
 // Returns

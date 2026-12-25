@@ -3784,7 +3784,7 @@ export const RVE_BENCHMARKS = [
 // These entries test the omega2:"MoM" branch of rvePooled(), which implements
 // the robumeta HIER model (Hedges, Tipton & Johnson 2010).  The algorithm:
 //   1. Initial 1/vi WLS → β₀, residuals
-//   2. Method-of-moments → ω² (between-cluster) + τ² (within-cluster)
+//   2. Method-of-moments → τ² (between-cluster) + ω² (within-cluster)
 //   3. Updated weights 1/(vi+τ²+ω²) → second WLS → β̂ᵣ
 //   4. Sandwich SE with scale m/(m-p); df = m-p
 // Cross-validated against robu(..., modelweights="HIER", small=FALSE) in

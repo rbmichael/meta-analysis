@@ -1061,8 +1061,8 @@ export function rveData(args) {
   const weightRows = isHier
     ? [
         ["Weighting", "HIER MoM (Hedges, Tipton & Johnson, 2010)"],
-        ["ω² (between-cluster)", fmtEst(rveResult.omega2)],
-        ["τ² (within-cluster)", fmtEst(rveResult.tau2)],
+        ["ω² (within-cluster)", fmtEst(rveResult.omega2)],
+        ["τ² (between-cluster)", fmtEst(rveResult.tau2)],
       ]
     : [
         ["Weighting", "CORR (user-specified ρ)"],
@@ -1078,7 +1078,7 @@ export function rveData(args) {
     ["<em>k</em> (studies)", String(rveResult.k)],
   ];
   const note = isHier
-    ? "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). HIER MoM: ω² (between-cluster) and τ² (within-cluster) estimated via method-of-moments; weights = 1/(vⱼ + τ² + ω²); sandwich SE scale m/(m−p)."
+    ? "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). HIER MoM: τ² (between-cluster) and ω² (within-cluster) estimated via method-of-moments; weights = 1/(vⱼ + τ² + ω²); sandwich SE scale m/(m−p)."
     : "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). Working correlation model: ρ assumed constant within cluster.";
   return { headers: ["Parameter", "Value"], rows, note: note + sentence(rveNote(rveResult)) };
 }

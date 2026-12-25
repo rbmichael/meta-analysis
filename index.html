@@ -423,7 +423,7 @@
               <option value="0.95"></option>
             </datalist>
             <p class="settings-hint" id="rveRhoHint">0.4 = mild &nbsp;·&nbsp; 0.8 = moderate (default) &nbsp;·&nbsp; 0.95 = strong</p>
-            <p class="settings-hint" id="rveHierHint" style="display:none">HIER MoM estimates ω² (between-cluster) and τ² (within-cluster) via method-of-moments; ρ is not used.</p>
+            <p class="settings-hint" id="rveHierHint" style="display:none">HIER MoM estimates τ² (between-cluster) and ω² (within-cluster) via method-of-moments; ρ is not used.</p>
             <span class="settings-group-label" style="margin-top:8px">Three-level model<button class="help-btn" data-help="threelevel.model" title="Help">?</button></span>
             <div class="settings-section-controls">
               <label class="inline">Estimation:
@@ -1028,13 +1028,13 @@
           <!-- Permutation test controls (shown when a valid regression result exists) -->
           <div id="permSection" style="display:none">
             <div class="perm-controls">
-              <label for="permIter" data-help="perm.iter">Permutations:</label>
+              <label for="permIter">Permutations:</label><button class="help-btn" data-help="perm.iter" title="Help">?</button>
               <select id="permIter">
                 <option value="99">99</option>
                 <option value="999" selected>999</option>
                 <option value="4999">4999</option>
               </select>
-              <button id="permRunBtn" class="run-btn" data-help="perm.run">Run permutation test</button>
+              <button id="permRunBtn" class="run-btn">Run permutation test</button><button class="help-btn" data-help="perm.run" title="Help">?</button>
               <button id="permCancelBtn" class="run-btn" style="display:none">Cancel</button>
             </div>
             <div id="permProgress" style="display:none">

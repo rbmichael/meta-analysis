@@ -527,12 +527,14 @@ input[aria-invalid="true"] {
 .help-popover-body {
   color: var(--fg-subtle);
   line-height: 1.6;
+  white-space: pre-line;   /* the texts have line breaks */
   margin: 0;
 }
 
 .help-popover-guide-link {
   display: block;
-  margin-top: 8px;
+  margin-top: 3px;
+  padding: 5px 0;   /* high enough to tap */
   font-size: 0.88em;
   color: var(--accent-light);
   text-decoration: none;

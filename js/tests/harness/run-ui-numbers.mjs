@@ -11,6 +11,8 @@
 import { readFileSync } from "node:fs";
 import { $, window, until, cell, modCell, modColumns, choose, fill, addModerator, removeTag, upload, run, download, report,
          screenText, htmlText, wordText, reportPlots, chk, finish } from "./ui-test-env.mjs";
+import { HELP } from "../../ui/help.js";
+import { GUIDE } from "../../ui/guide.js";
 
 // d <- escalc("OR", ai=tpos, bi=tneg, ci=cpos, di=cneg, data=dat.bcg); columns: a, b, c, d, ablat, year
 const BCG = [[4,119,11,128,44,1948], [6,300,29,274,55,1949], [3,228,11,209,42,1960], [62,13536,248,12619,52,1977], [33,5036,47,5761,13,1973],
@@ -74,6 +76,27 @@ chk("is calculated with 0, not 0.8", screenText("rveSummary").includes("ρ = 0.0
 await inReports("report", "[0.306, 1.368]");
 chk("is saved as 0", (await session()).settings.rveRho === 0);
 choose("rveRho", "0.8");
+
+console.log("--- RVE, HIER: τ² is between clusters, ω² within clusters ---");
+// robumeta: r <- robu(yi ~ 1, data = d, studynum = cl, var.eff.size = vi, modelweights = "HIER", small = FALSE); r$mod_info$tau.sq, r$mod_info$omega.sq.
+// Its help page: tau.sq is the between-cluster and omega.sq the between-studies-within-cluster variance component. Eight clusters of three effects:
+// first the clusters differ (the variance of their means is 1.14), then only the effects within a cluster
+const NESTED = [
+  ["between", (c, j) => [-1.2, -0.6, -0.1, 0.2, 0.5, 0.9, 1.4, 2.1][c] + [0.05, -0.02, -0.03][j], "1.113", "0.000", "[-0.493, 1.294]"],
+  ["within", (c, j) => 0.4 + [-0.9, 0.1, 1.1][j] + (c % 2 ? -0.02 : 0.02), "0.000", "0.748", "[0.469, 0.505]"],
+];
+choose("rveWeighting", "hier");
+for (const [where, effect, tau2, omega2, ci] of NESTED) {
+  fill("GENERIC", Array.from({ length: 24 }, (_, i) => [`S${i + 1}`, effect(i / 3 | 0, i % 3).toFixed(2), [0.02, 0.03, 0.05][i % 3], "", `c${i / 3 | 0}`]));
+  await run();
+  const shownRve = screenText("rveSummary");
+  chk(`effects that differ ${where} clusters: on screen`, shownRve.includes(`ω² = ${omega2}`) && shownRve.includes(`τ² = ${tau2}`) && shownRve.includes(ci), shownRve);
+  await inReports(`  ${where}`, `τ² (between-cluster) | ${tau2}`, `ω² (within-cluster) | ${omega2}`, "τ² (between-cluster) and ω² (within-cluster) estimated", ci);
+}
+chk("the hint under the setting has the same names", $("rveHierHint").textContent.includes("τ² (between-cluster) and ω² (within-cluster)"), $("rveHierHint").textContent);
+for (const [id, body] of [["rve.model", HELP["rve.model"].body], ["guide-rve", GUIDE.flatMap(s => s.topics).find(t => t.id === "guide-rve").body]])
+  chk(`${id}: and so has the text`, /between clusters \((variance )?τ²\)[^.]*within (a cluster|clusters) \((variance )?ω²\)/.test(body.replace(/\s+/g, " ")));
+choose("rveWeighting", "corr");
 
 console.log("--- Confidence level of the sensitivity tables ---");
 // leave1out(rma(yi, vi, data = d, level = 90), transf = exp); rma(yi, vi, data = d, method = "DL", level = 90)

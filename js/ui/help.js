@@ -12,25 +12,22 @@ export const HELP = {
 
   "input.csv": {
     title: "Import / Export CSV",
-    body:  "Import CSV: load study data from a comma- or tab-separated file. " +
-           "Column headers are matched automatically to the fields required by the selected effect type " +
-           "(e.g. m1, sd1, n1, m2, sd2, n2 for MD; a, b, c, d for OR). " +
-           "A Study column with the study names is optional but recommended; a Group column assigns studies to subgroups, " +
-           "a Cluster column to clusters. Every other named column becomes a moderator. " +
-           "A preview panel shows how the columns were matched before you import. " +
-           "Importing replaces the studies and moderators and removes the old results; the settings stay as they are. " +
-           "It can be undone. UTF-8, UTF-16 and Windows-1252 files can be read. The preview says what is not imported and " +
-           "why a file cannot be imported. " +
-           "Export CSV: download the current data table as a CSV file. It holds only the data, in the columns of the present " +
-           "effect type: to keep the settings, the type of each moderator and the values that a change of effect type has " +
-           "set aside, save a session.",
+    body:  "Import CSV: load study data from a comma- or tab-separated file. The app chooses the effect type that fits the " +
+           "column names (e.g. m1, sd1, n1, m2, sd2, n2 for MD; a, b, c, d for OR); you can change it in the preview. A " +
+           "Study column with the study names is optional but recommended; a Group column assigns studies to subgroups, a " +
+           "Cluster column to clusters. Every other named column becomes a moderator. The preview shows how the columns " +
+           "were matched before you import. Importing replaces the studies and moderators and removes the old results; the " +
+           "settings stay as they are. It can be undone. UTF-8, UTF-16 and Windows-1252 files can be read. The preview says " +
+           "what is not imported and why a file cannot be imported. Export CSV: download the current data table as a CSV " +
+           "file. It holds only the data, in the columns of the present effect type: to keep the settings, the type of each " +
+           "moderator and the values that a change of effect type has set aside, save a session.",
   },
 
   "input.session": {
     title: "Save / Load Session",
-    body:  "Save Session: serialises the full application state — data, effect type, " +
+    body:  "Save Session: saves everything — data, effect type, " +
            "τ² estimator, CI method, moderators, scale moderators, interaction terms, " +
-           "cumulative order, trim-and-fill toggles, Bayesian priors, selection-model settings, " +
+           "cumulative order, trim-and-fill settings, Bayesian priors, selection-model settings, " +
            "the Multivariate table and settings, and RoB ratings — to a JSON file. " +
            "Load Session: restores a previously saved session from that JSON file. It replaces all data and settings and " +
            "removes the old results, so click Run afterwards. It can be undone. " +
@@ -46,9 +43,9 @@ export const HELP = {
     body:  "An optional label that assigns a study to a named subgroup. " +
            "When at least two distinct group labels are present, subgroup analysis runs automatically: " +
            "a separate pooled estimate is computed for each group, and a between-group heterogeneity test " +
-           "(Q_between) is reported. " +
+           "(Q between groups) is reported. " +
            "Studies with a blank Group field are included in the overall pooled estimate " +
-           "but excluded from subgroup-specific estimates. " +
+           "but not in the estimate of any group. " +
            "In the forest plot, studies are sorted by group into labelled blocks " +
            "(first-seen group order; within-group order matches the table). " +
            "Group labels do not change the overall pooled estimate.",
@@ -56,42 +53,43 @@ export const HELP = {
 
   "input.moderators": {
     title: "Moderators",
-    body:  "Study-level covariates used in meta-regression and subgroup analysis. " +
-           "Continuous moderators produce a bubble plot and a slope estimate (β) per unit increase. " +
-           "Categorical moderators are dummy-coded automatically (first level = reference). " +
-           "Multiple moderators may be added simultaneously. " +
-           "Enter a column name, select Continuous or Categorical, then click + Add. " +
-           "Values are entered in the moderator columns of the data table.",
+    body:  "Study characteristics that may explain differences between the effects, used in meta-regression. Type a " +
+           "column name, choose a type and click + Add; then enter the values in the new column of the table. In " +
+           "Standard mode the type is Linear, Quadratic, Cubic or RCS (a flexible curve) for numbers, or Categorical. A " +
+           "numeric moderator gives a slope (β) and a bubble plot. A categorical one is compared with a reference " +
+           "category, the first in alphabetical order. In Multivariate mode moderators are numeric and linear. Several " +
+           "moderators can be used together. A study without a value for one of them is left out of the regression.",
   },
 
   "input.interactions": {
     title: "Interaction terms",
-    body:  "An interaction term A×B tests whether the effect of A on the outcome differs across levels of B. " +
-           "Select two existing moderators and click + Add. No new data column is needed — values are computed as the outer product of the parent moderator columns. " +
-           "Continuous×continuous: one product column (x₁·x₂). " +
-           "Continuous×categorical (k levels): k−1 product columns. " +
-           "Categorical×categorical (j, k levels): (j−1)×(k−1) product columns. " +
-           "Each interaction receives its own Wald test and LRT in the per-term table. " +
-           "Caution: interaction tests have low power unless k is large; include main effects of both terms alongside any interaction.",
+    body:  "An interaction A×B tests whether the effect of moderator A differs across the values of moderator B. Select " +
+           "two of the moderators and click + Add. No new data column is needed: the app multiplies the columns of the " +
+           "two moderators. Two linear moderators give one product column (x₁·x₂), a linear and a categorical moderator " +
+           "with k levels k − 1 columns, and two categorical moderators with j and k levels (j − 1)×(k − 1). Each " +
+           "interaction has its own Wald test and likelihood ratio test in the table of tests per moderator. The two " +
+           "moderators themselves always stay in the model. Interaction tests have low power unless there are many " +
+           "studies.",
   },
 
   "input.scaleModerators": {
     title: "Scale moderators (log τ²)",
     body:  "Variables that predict between-study heterogeneity τ² in a location-scale model. " +
            "The scale model is log(τᵢ²) = Zᵢγ, so τᵢ² = exp(Zᵢγ) varies by study. " +
-           "Scale moderators must reference column names already present in the data table. " +
+           "Type a column name, choose a type and click + Add. If the table has no column with that name yet, it is added; " +
+           "the name of an existing moderator uses its column. " +
            "Adding any scale moderator switches the analysis from standard meta-regression " +
-           "to the location-scale model (ML estimation). " +
-           "Implements metafor's rma.ls() (Viechtbauer & López-López, 2022).",
+           "to the location-scale model, estimated with ML. " +
+           "Same as rma() with the scale argument in metafor (Viechtbauer & López-López, 2022).",
   },
 
   "input.rob": {
     title: "Risk-of-bias domains",
     body:  "User-defined assessment domains (e.g. Randomisation, Blinding, Attrition). " +
            "Each domain gets a Low / Some concerns / High / NI (no information) rating per study, " +
-           "entered in the RoB grid that appears below the data table once domains are added. " +
+           "entered in the grid that the RoB button opens; the button appears once there is a domain. " +
            "Results are visualised as a per-study traffic light grid and a per-domain summary bar chart " +
-           "in the Risk of Bias section of the Results pane.",
+           "in the Risk of Bias section of the results.",
   },
 
   // ------------------------------------------------------------------ //
@@ -140,6 +138,7 @@ export const HELP = {
            "stored on the log scale and back-transformed to the ratio scale (sd₁/sd₂) for display. " +
            "A value of 1 indicates equal spread in both groups; values above 1 indicate " +
            "greater absolute variability in group 1. " +
+           "A small-sample bias correction, 1/(2(n₁−1)) − 1/(2(n₂−1)), is added. " +
            "The variance formula is vi = 1/(2·(n₁−1)) + 1/(2·(n₂−1)), " +
            "which depends only on sample sizes — not on the observed SDs themselves. " +
            "Only sd₁, sd₂, n₁, and n₂ are required; group means are not needed. " +
@@ -170,14 +169,13 @@ export const HELP = {
   "effect.SMDH": {
     title: "Standardized Mean Difference — heteroscedastic (SMDH)",
     body:  "A variant of Hedges' g that does not assume equal population variances. " +
-           "Instead of the pooled SD, the standardizer is sdi = √((sd₁² + sd₂²) / 2) " +
+           "Instead of the pooled SD, the standardizer is s = √((sd₁² + sd₂²) / 2) " +
            "— the square root of the average group variance. " +
-           "The same Hedges J correction is applied, and the delta-method variance " +
-           "is vi = (sd₁²/n₁ + sd₂²/n₂) / sdi² + d² / (2·df). " +
+           "The same Hedges J correction is applied. The variance is " +
+           "vi = (sd₁²/(n₁−1) + sd₂²/(n₂−1)) / s² + g²·(sd₁⁴/(n₁−1) + sd₂⁴/(n₂−1)) / (8s⁴). " +
            "Prefer SMDH over SMD when the intervention is expected to change the " +
            "outcome variance (e.g. a treatment that both shifts and narrows the " +
-           "distribution), making the homoscedasticity assumption of the pooled SD " +
-           "implausible. When sd₁ ≈ sd₂ the two estimators agree closely and the " +
+           "distribution), so that equal variances in both groups are not plausible. When sd₁ ≈ sd₂ the two estimators agree closely and the " +
            "standard SMD is more widely understood. " +
            "Corresponds to measure=\"SMDH\" in metafor. " +
            "Reference: Bonett (2009), Psychological Methods.",
@@ -197,31 +195,31 @@ export const HELP = {
 
   "effect.MD_paired": {
     title: "Mean Difference — Paired (MD paired)",
-    body:  "Raw mean difference for pre/post or matched-pairs designs. " +
-           "Requires the pre-post correlation r to compute the correct within-person " +
-           "variance. Using the independent-groups formula when data are paired " +
-           "over-estimates the standard error.",
+    body:  "Raw mean difference for pre/post or matched-pairs designs. The pre-post correlation r is needed for the correct " +
+           "variance; a blank r is taken as 0.5, with a warning. When r is positive, the formula for independent groups " +
+           "gives a standard error that is too large.",
   },
 
   "effect.SMD_paired": {
     title: "Standardized Mean Change — pre-test SD (SMD paired / SMCR)",
     body:  "The pre-post mean difference standardised by the pre-measurement SD (sd_pre). " +
            "Equivalent to metafor's SMCR (Morris 2008). " +
-           "Hedges g correction is applied: g = d·J, J = Γ(df/2)/(√(df/2)·Γ((df−1)/2)) (exact). " +
-           "Variance: var(d) = 2(1−r)/n + d²/(2(n−1)); vi = J²·var(d). " +
-           "Requires the pre-post correlation r; defaults to 0.5 if not provided. " +
-           "Use this when studies report sd_pre but not sd_post.",
+           "Hedges' small-sample correction is applied: g = d·J, J = Γ(df/2)/(√(df/2)·Γ((df−1)/2)), df = n − 1. " +
+           "Variance: vi = 2(1−r)/n + g²/(2n). " +
+           "Needs the pre-post correlation r; a blank r is taken as 0.5, with a warning. " +
+           "Use it when the spread before the treatment is a meaningful yardstick. " +
+           "sd_post must be filled in, but does not change the result.",
   },
 
   "effect.SMCC": {
     title: "Standardized Mean Change — change-score SD (SMCC)",
-    body:  "The pre-post mean difference standardised by the SD of the change scores: " +
-           "sd_change = √(sd_pre² + sd_post² − 2r·sd_pre·sd_post). " +
-           "Hedges g correction is applied: g = d·J, J = Γ(df/2)/(√(df/2)·Γ((df−1)/2)) (exact). " +
-           "Variance: var(d) = 2(1−r)/n + d²/(2(n−1)); vi = J²·var(d). " +
-           "Requires both sd_pre and sd_post plus the pre-post correlation r. " +
-           "If r is not provided it defaults to 0.5 with a soft warning. " +
-           "Use this when studies report the change-score SD directly.",
+    body:  "The pre-post mean difference standardised by the SD of the change scores, " +
+           "which is √(sd_pre² + sd_post² − 2r·sd_pre·sd_post). " +
+           "Hedges' small-sample correction is applied: g = d·J, J = Γ(df/2)/(√(df/2)·Γ((df−1)/2)), df = n − 1. " +
+           "Variance: vi = 1/n + g²/(2n). " +
+           "Needs sd_pre, sd_post and the pre-post correlation r; a blank r is taken as 0.5, with a warning. " +
+           "If a study reports the SD of the change scores itself, enter it as sd_pre and as sd_post, with r = 0.5: " +
+           "the formula then gives that SD.",
   },
 
   "effect.OR": {
@@ -229,7 +227,7 @@ export const HELP = {
     body:  "Ratio of the odds of an event in the treatment group to the odds in " +
            "the control group, computed from a 2×2 table (a, b, c, d). " +
            "Analysed on the log scale internally; back-transformed for display. " +
-           "OR overestimates the relative risk when event rates are common (>10%).",
+           "With common events (above about 10%), the OR is further from 1 than the risk ratio.",
   },
 
   "effect.RR": {
@@ -276,14 +274,15 @@ export const HELP = {
   "effect.HR": {
     title: "Hazard Ratio (HR)",
     body:  "Ratio of instantaneous event rates between groups, typically from a " +
-           "Cox proportional-hazards model. Requires the log HR and its 95% CI " +
-           "directly (hr, ci_lo, ci_hi) — no 2×2 table. Analysed on the log scale.",
+           "Cox proportional-hazards model. Enter the HR and its 95% CI as reported (hr, ci_lo, ci_hi), " +
+           "not their logs. The CI must be a 95% one: the variance is calculated from its width on the log scale. " +
+           "Analysed on the log scale.",
   },
 
   "effect.IRR": {
     title: "Incidence Rate Ratio (IRR)",
     body:  "Ratio of event counts per unit of person-time between two groups. " +
-           "Requires event counts (x1, x2) and person-time denominators (t1, t2). " +
+           "Requires event counts (x1, x2) and person-time (t1, t2). If either count is zero, 0.5 is added to both. " +
            "Analysed on the log scale. Assumes events follow a Poisson process.",
   },
 
@@ -291,8 +290,7 @@ export const HELP = {
     title: "Incidence Rate Difference (IRD)",
     body:  "Absolute difference of two Poisson incidence rates: yi = x₁/t₁ − x₂/t₂; " +
            "vi = x₁/t₁² + x₂/t₂² (delta method). " +
-           "Directly interpretable as an absolute risk reduction. " +
-           "Results are on the events-per-person-time scale. " +
+           "The result is a number of events per unit of person-time. " +
            "If either count is zero, 0.5 is added to both, as in metafor.",
   },
 
@@ -307,8 +305,8 @@ export const HELP = {
   "effect.IR": {
     title: "Incidence Rate — log (IR)",
     body:  "Single-group incidence rate modelled on the log scale. " +
-           "Requires an event count (x) and person-time denominator (t). " +
-           "Use for single-arm studies or prevalence estimates expressed as rates. " +
+           "Requires an event count (x) and person-time (t); a count of 0 is replaced by 0.5. " +
+           "Use for studies with one group. " +
            "Corresponds to metafor escalc(\"IRLN\") — metafor's \"IR\" returns the raw rate.",
   },
 
@@ -340,8 +338,8 @@ export const HELP = {
            "Stored on the log scale; displayed as the ratio (back-transformed). " +
            "Input: enter category counts from lowest to highest category, separated " +
            "by commas or spaces (e.g. \"15,28,22,10\"). Both groups must have the " +
-           "same number of categories. Returns undefined (NaN) when one group has " +
-           "zero probability of scoring strictly above or below the other (complete separation).",
+           "same number of categories. If no one in group 1 scores above anyone in group 2, or no one below, " +
+           "there is no GOR: the study is left out, with a message.",
   },
 
   "effect.COR": {
@@ -357,8 +355,8 @@ export const HELP = {
     body:  "Applies the exact Olkin-Pratt (1958) bias correction to Pearson r. " +
            "yi = r · ₂F₁(1/2,1/2;(n−2)/2;1−r²) via the Gauss hypergeometric function; " +
            "vi = (1−yi²)²/(n−1). " +
-           "The correction is most important for small n (< 30) and large |ρ|. " +
-           "Matches metafor escalc('UCOR') to 6 decimal places. Requires n ≥ 4.",
+           "The correction matters most in small studies (n < 30). " +
+           "Same as metafor escalc('UCOR'). Requires n ≥ 4.",
   },
 
   "effect.ZCOR": {
@@ -375,7 +373,7 @@ export const HELP = {
            "Inputs: r (partial correlation coefficient), n (sample size), p (number of covariates partialled out; default 0). " +
            "Variance: vi = (1 − r²)² / (n − p − 1). " +
            "When p = 0 this reduces exactly to COR: vi = (1 − r²)² / (n − 1). " +
-           "Minimum sample size: n ≥ p + 3 (ensures the denominator is ≥ 2). " +
+           "Requires n ≥ p + 3. " +
            "The same caveats as COR apply: r is bounded and its variance depends on the true ρ, " +
            "so ZPCOR is generally preferred when r values are not all small. " +
            "Pooled on the raw scale — no back-transformation.",
@@ -388,7 +386,7 @@ export const HELP = {
            "Inputs: r (partial correlation), n (sample size), p (number of covariates; default 0). " +
            "Variance: vi = 1 / (n − p − 3). " +
            "When p = 0 this reduces exactly to ZCOR: vi = 1 / (n − 3). " +
-           "Minimum sample size: n ≥ p + 4 (ensures the variance denominator is ≥ 1). " +
+           "Requires n ≥ p + 4. " +
            "Because the Fisher z variance is nearly independent of the true ρ, ZPCOR is preferred " +
            "over PCOR in the same way ZCOR is preferred over COR. " +
            "Results are back-transformed to r for display.",
@@ -409,9 +407,9 @@ export const HELP = {
     title: "Biserial Correlation (RBIS)",
     body:  "Estimates the correlation that would hold between two underlying continuous variables " +
            "if the dichotomous grouping variable were actually continuous and normally distributed. " +
-           "Always larger in magnitude than r_pb (by factor ≈ 1.25 at a 50/50 split). " +
-           "Inputs: r (point-biserial r_pb), n (total sample size), p (proportion in group 1 = n₁/n, 0 < p < 1). " +
-           "Conversion: r_bis = √(p·(1−p)) / φ(z) · r_pb, where z = Φ⁻¹(1−p) and φ is the normal PDF. " +
+           "It is always further from 0 than the point-biserial r: 1.25 times at a 50/50 split, more at other splits. " +
+           "Inputs: r (point-biserial), n (total sample size), p (proportion in group 1 = n₁/n, 0 < p < 1). " +
+           "Conversion: biserial r = √(p·(1−p)) / φ(z) · point-biserial r, where z = Φ⁻¹(1−p) and φ is the normal PDF. " +
            "For extreme splits (p < 0.1 or p > 0.9) the estimate can exceed ±1 and is unreliable. " +
            "Variance from metafor escalc('RBIS'). " +
            "Pooled on the raw scale — no back-transformation.",
@@ -421,7 +419,7 @@ export const HELP = {
     title: "R² (R2)",
     body:  "Pools raw R² values (explained variance from a regression model) on the [0, 1] scale. " +
            "Variance uses the metafor 'LS' large-sample formula: vi = 4R²(1−R²)²/n. " +
-           "Inputs: r2 (R² value, 0 ≤ r² ≤ 1) and n (total sample size). " +
+           "Inputs: r2 (R² value, 0 ≤ r² < 1) and n (total sample size, at least 3). " +
            "The number of predictors does not enter the variance formula. " +
            "Pooled on the raw scale — pooled estimate is an R². " +
            "For heterogeneous sets consider ZR2 (Fisher z transformation of √R²).",
@@ -432,8 +430,8 @@ export const HELP = {
     body:  "Applies the Fisher z-transformation to √R² before pooling, analogous to ZCOR for correlations. " +
            "Transformation: yi = atanh(√R²); variance: vi = 1/n (not 1/(n−3) as for ZCOR). " +
            "Back-transformation: R² = tanh(yi)². " +
-           "Inputs: r2 (R² value, 0 ≤ r² ≤ 1) and n (total sample size). " +
-           "Preferred over R2 when there is heterogeneity — variance-stabilises the scale and linearises effects. " +
+           "Inputs: r2 (R² value, 0 ≤ r² < 1) and n (total sample size). " +
+           "The variance does not depend on R², which is why it is often preferred over R2. " +
            "Pooled estimate displayed as R² after back-transformation. A confidence limit below 0 is shown as 0.",
   },
 
@@ -442,7 +440,8 @@ export const HELP = {
     body:  "Pearson correlation for two binary variables, computed from a 2×2 table: " +
            "φ = (ad − bc) / √((a+b)(c+d)(a+c)(b+d)). " +
            "Ranges from −1 to +1; φ = 0 means no association. " +
-           "Variance: vi = (1 − φ²)² / (N − 1), the same approximation used for raw Pearson r (COR). " +
+           "Variance: the large-sample formula for a 2×2 table, metafor escalc('PHI', vtype='LS'), given in the guide. " +
+           "It is not the one for a Pearson r (COR). " +
            "Unlike OR or RR, phi captures symmetric association rather than a directional risk contrast. " +
            "Inputs are the four cells of a 2×2 table (a, b, c, d ≥ 0); all four marginal totals " +
            "(a+b, c+d, a+c, b+d) must be > 0. Individual zero cells are allowed but produce a warning. " +
@@ -460,7 +459,7 @@ export const HELP = {
            "Variance: delta method for the maximum-likelihood estimate with estimated thresholds " +
            "(Brown & Benedetti 1977), as in metafor escalc('RTET'). " +
            "A zero cell triggers a +0.5 continuity correction to all cells before estimation. " +
-           "Key properties: |ρ_tet| ≥ |φ| for the same table; with 50/50 marginals ρ_tet = sin(πφ/2), so φ = 0.6 goes with ρ_tet = 0.81. " +
+           "It is at least as far from 0 as φ of the same table: with 50/50 marginals it is sin(πφ/2), so φ = 0.6 goes with 0.81. " +
            "Appropriate when the binary outcomes reflect an underlying continuous normal construct. " +
            "Contrast with PHI (distribution-free) and COR/ZCOR (continuous r input). " +
            "Same inputs as OR/RR/PHI: a, b, c, d ≥ 0 with all four marginal totals > 0.",
@@ -476,24 +475,24 @@ export const HELP = {
 
   "effect.PLN": {
     title: "Proportion — log (PLN)",
-    body:  "Proportion pooled after log transformation. Stabilises variance for " +
-           "rare events but is undefined when p = 0. Back-transformed for display.",
+    body:  "Proportion pooled after log transformation, and transformed back for display. A study with 0 or n events " +
+           "has no usable log proportion or variance, so 0.5 is then added to x and 1 to n, as in metafor.",
   },
 
   "effect.PLO": {
     title: "Proportion — logit (PLO)",
     body:  "Proportion pooled on the logit (log-odds) scale: log[p/(1−p)]. " +
            "The most widely used transformation; back-transforms to a probability. " +
-           "Undefined at p = 0 or p = 1 (continuity correction may be applied).",
+           "With 0 or n events the logit is infinite, so 0.5 is then added to x and 1 to n, as in metafor. A GLMM needs no such correction.",
   },
 
   "effect.PAS": {
     title: "Proportion — arcsine (PAS)",
     body:  "Proportion pooled after the arcsine square-root transformation: " +
            "arcsin(√p). Variance-stabilising across a wide range of p. " +
-           "Recommended by some authors for sparse data, though the Freeman-Tukey " +
-           "double arcsine (PFT) often performs better near the boundaries. " +
-           "Results are transformed back with sin²(x). A confidence limit beyond the possible values is shown as 0 or 1.",
+           "0 or n events need no correction. The Freeman-Tukey " +
+           "double arcsine (PFT) keeps the variance more constant near 0 and 1. " +
+           "Results are transformed back with sin²(x). A confidence limit outside the possible range is shown as 0 or 1.",
   },
 
   "effect.PFT": {
@@ -501,7 +500,7 @@ export const HELP = {
     body:  "Applies the Freeman-Tukey double arcsine transformation for better " +
            "variance stabilisation near 0 and 1 than the plain arcsine (PAS). " +
            "Particularly useful for very rare or very common events. " +
-           "Results are transformed back with sin²(x). A confidence limit beyond the possible values is shown as 0 or 1.",
+           "Results are transformed back with sin²(x). A confidence limit outside the possible range is shown as 0 or 1.",
   },
 
   "effect.GENERIC": {
@@ -514,11 +513,10 @@ export const HELP = {
 
   "effect.ARAW": {
     title: "Cronbach's α — raw (ARAW)",
-    body:  "Meta-analysis of Cronbach's α on the raw (untransformed) scale. " +
-           "Inputs: α (observed reliability), k (number of items), n (sample size). " +
-           "Variance: 2k(1−α)² / [(k−1)(n−2)] (Feldt, 1965). " +
-           "Best for moderate α (0.6–0.9) and large n; variance stabilisation is incomplete near 0 or 1. " +
-           "Consider ABT for a variance-stabilised alternative.",
+    body:  "Meta-analysis of Cronbach's α on the raw (untransformed) scale. Inputs: α (observed reliability), k (number of " +
+           "items), n (sample size). Variance: 2k(1−α)² / [(k−1)(n−2)] (Feldt, 1965). The variance depends strongly on α " +
+           "itself, so studies with a high α get too much weight, above all with small n. With ABT the variance does not " +
+           "depend on α.",
   },
 
   "effect.ABT": {
@@ -573,24 +571,22 @@ export const HELP = {
     title: "Paule-Mandel (PM)",
     body:  "An iterative moment estimator that solves for τ² such that the " +
            "expected Q equals its degrees of freedom. Performs well when k is " +
-           "small and the normality assumption may not hold. " +
-           "A good alternative to REML when model assumptions are uncertain.",
+           "small, and does not assume normally distributed effects. " +
+           "A good alternative to REML.",
   },
 
   "tau.PMM": {
     title: "Paule-Mandel Median (PMM)",
-    body:  "A median-unbiased variant of PM. Iterates the same RE-weighted Q(τ²) " +
-           "statistic but targets the median of χ²(k−1) rather than its mean. " +
-           "Typically gives a slightly larger τ² than PM. " +
-           "Recommended when median-unbiasedness is desired over mean-unbiasedness.",
+    body:  "A median-unbiased variant of PM: the true τ² is as likely to lie above the estimate as below it. It sets " +
+           "the Q statistic with random-effects weights equal to the median of χ²(k−1) rather than its mean. The median " +
+           "is the smaller of the two, so τ² is never smaller than with PM.",
   },
 
   "tau.GENQM": {
     title: "Generalised Q Median (GENQM)",
-    body:  "Median-unbiased generalisation of the DL estimator using fixed FE weights. " +
-           "Finds τ² such that the observed FE Q-statistic equals the median of its " +
-           "exact distribution under the RE model (weighted chi-square). " +
-           "More accurate than PMM for datasets with highly variable within-study variances.",
+    body:  "A median-unbiased variant of the DL estimator, with the same fixed-effect weights 1/vᵢ. It finds the τ² at " +
+           "which the observed Q equals the median of its exact distribution under the random-effects model. PMM has " +
+           "the same aim, but weights that depend on τ².",
   },
 
   "tau.ML": {
@@ -605,15 +601,15 @@ export const HELP = {
     title: "Hunter-Schmidt (HS)",
     body:  "A moment estimator from the Hunter-Schmidt meta-analytic tradition, " +
            "commonly used in industrial-organisational psychology: τ² = (Q − k) / Σw. " +
-           "Can produce negative estimates (clamped to 0). " +
+           "A negative result is set to 0. " +
            "Less efficient than REML for general use.",
   },
 
   "tau.HE": {
     title: "Hedges (HE)",
-    body:  "One of the earliest moment estimators, derived from the expected value " +
-           "of Q. Similar properties to DL but derived via a different route. " +
-           "Rarely outperforms DL or REML and is included mainly for comparability.",
+    body:  "One of the earliest moment estimators: the unweighted variance of the effects, minus the average sampling " +
+           "variance. It gives every study the same weight, whatever its size. A negative result is set to 0. Included " +
+           "mainly for comparison.",
   },
 
   "tau.SJ": {
@@ -627,60 +623,56 @@ export const HELP = {
 
   "tau.GENQ": {
     title: "Generalized Q (GENQ)",
-    body:  "A generalisation of the DL estimator that allows arbitrary study weights aᵢ. " +
-           "With aᵢ = 1/vᵢ it reduces exactly to DL. " +
-           "Useful when custom weighting schemes are required; otherwise DL or REML is preferred.",
+    body:  "The generalised form of DL, in which each study can have any weight aᵢ. The app uses aᵢ = 1/vᵢ, which is " +
+           "DL, so the result is the same as with DL. SQGENQ is the variant with other weights.",
   },
 
   "tau.SQGENQ": {
     title: "Square-root weight GENQ (SQGENQ)",
-    body:  "A GENQ variant using aᵢ = √(1/vᵢ) instead of the usual inverse-variance weights. " +
-           "Down-weights large, precise studies relative to DL, producing larger τ² estimates " +
-           "in heterogeneous sets. Included for sensitivity analysis.",
+    body:  "Like DL, but with weights aᵢ = √(1/vᵢ) instead of 1/vᵢ, so large, precise studies have less influence on " +
+           "τ². In metafor: method = \"GENQ\" with weights = sqrt(1/vi). Included for sensitivity analysis.",
   },
 
   "tau.DLIT": {
     title: "DL with iteration (DLIT)",
-    body:  "Applies the generalised DL moment formula iteratively: after each estimate of τ², weights are " +
-           "updated as 1/(vᵢ + τ²) and the formula is re-applied until convergence. " +
-           "At convergence it solves the Paule-Mandel equation, so it equals PM.",
+    body:  "Repeats the DL formula: after each estimate of τ², the weights become " +
+           "1/(vᵢ + τ²) and the formula is applied again, until τ² no longer changes. " +
+           "That is the solution of the Paule-Mandel equation, so the result equals PM.",
   },
 
   "tau.EBLUP": {
     title: "EBLUP (= REML)",
-    body:  "In the univariate random-effects model, the Empirical Best Linear Unbiased Predictor " +
-           "(EBLUP) of τ² is identical to REML (Harville 1977; Raudenbush 2009). " +
-           "This option is provided for compatibility with metafor's naming convention.",
+    body:  "Gives the same result as REML. Some papers and programs use the name EBLUP (empirical best linear unbiased " +
+           "predictor) for this estimate, because it comes from the same mixed model. metafor has no estimator with " +
+           "this name: use REML there.",
   },
 
   "tau.HSk": {
     title: "Hunter-Schmidt corrected (HSk)",
     body:  "The Hunter-Schmidt (HS) estimate with Q multiplied by k/(k−1) to correct the " +
-           "downward bias in small samples. Reduces to HS as k → ∞. " +
-           "Recommended over plain HS when k is small.",
+           "downward bias with few studies. With many studies it is nearly the same as HS.",
   },
 
   "tau.MH": {
     title: "Mantel-Haenszel (MH)",
-    body:  "Fixed-effects pooling using Mantel-Haenszel weights derived directly from raw 2×2 " +
+    body:  "Fixed-effect pooling using Mantel-Haenszel weights derived directly from raw 2×2 " +
            "cell counts (a, b, c, d). Available for OR, RR, and RD. " +
            "No between-study variance τ² is estimated; the result is a fixed-effect estimate only. " +
            "Unlike inverse-variance pooling, MH handles single-zero cells without a continuity " +
            "correction and is more robust to sparse data. " +
-           "The Cochrane Handbook recommends MH as the default pooling method for binary outcomes. " +
+           "The Cochrane Handbook (section 10.4.1) prefers it to inverse-variance pooling for fixed-effect meta-analyses. " +
            "Variance formulas: Robins et al. (1986) for OR; Greenland & Robins (1985) for RR " +
            "and RD (Sato et al. 1989 variance for RD).",
   },
 
   "tau.Peto": {
     title: "Peto OR",
-    body:  "One-step fixed-effects log-OR estimator based on the sum of observed-minus-expected " +
+    body:  "One-step fixed-effect log-OR estimator based on the sum of observed-minus-expected " +
            "cell counts, weighted by their hypergeometric variance. OR only. " +
            "No τ² is estimated. " +
-           "Best suited when events are rare (<10% event rate) and arm sizes are balanced; " +
-           "can be substantially biased when events are common (>20%) or arms are very " +
-           "unbalanced (n₁/n₂ > 3) — in those cases prefer Mantel-Haenszel or an " +
-           "inverse-variance random-effects model. " +
+           "It works well when events are rare, the two groups are of similar size and the effect is not large, and gives " +
+           "biased results otherwise: then use Mantel-Haenszel or a random-effects model. The Cochrane Handbook " +
+           "(sections 10.4.2 and 10.4.4) does not recommend it as a default. " +
            "Formula: log OR = Σ(aᵢ − Eᵢ) / ΣVᵢ where " +
            "Eᵢ = n₁ᵢ(aᵢ+cᵢ)/Nᵢ and Vᵢ = n₁ᵢn₂ᵢ(aᵢ+cᵢ)(bᵢ+dᵢ) / [Nᵢ²(Nᵢ−1)]. " +
            "Reference: Yusuf et al. (1985).",
@@ -713,37 +705,32 @@ export const HELP = {
     title: "Knapp-Hartung (KH) CI",
     body:  "Replaces the standard normal critical value with a t critical value " +
            "(df = k − 1) and rescales the standard error using the mean squared " +
-           "error of the weighted regression. Produces wider, better-calibrated " +
-           "intervals when k is small. Recommended when using REML.",
+           "error of the weighted regression. With few studies the interval is usually wider, and closer to " +
+           "the chosen confidence level, than the Normal (z) one. It can be narrower when the effects vary little.",
   },
 
   "ci.t": {
     title: "t-distribution CI",
-    body:  "Uses a t-distribution with k − 1 degrees of freedom for the critical " +
-           "value without the Knapp-Hartung SE rescaling. An intermediate option " +
-           "between Normal and full KH adjustment.",
+    body:  "Uses a t-distribution with k − 1 degrees of freedom for the critical value, without changing the standard " +
+           "error as Knapp-Hartung does. Always wider than the Normal (z) interval, and hardly so with many studies.",
   },
 
   "ci.PL": {
     title: "Profile Likelihood CI",
-    body:  "Inverts the likelihood ratio test to find the set of μ values not rejected " +
-           "at the 5% level: { μ : 2[L(μ̂,τ̂²) − L_p(μ)] ≤ 3.84 }, where L_p(μ) is " +
-           "maximised over τ² for each fixed μ. Always uses ML internally regardless " +
-           "of the selected τ² estimator. Produces asymmetric CIs that are better " +
-           "calibrated than Wald CIs when k is small, at the cost of extra computation.",
+    body:  "The interval holds all values of μ that a likelihood ratio test does not reject at the chosen level: those " +
+           "with 2·[L(best fit) − L(μ)] ≤ 3.84 for a 95% interval, where L(μ) is the highest log-likelihood with this " +
+           "μ, over all τ². It always uses ML, also when τ² is estimated with REML. It need not be symmetric around the " +
+           "estimate, and is often better than the Normal (z) interval with few studies. The p-value of the pooled " +
+           "estimate is still that of a z test. Available with REML, ML and a GLMM.",
   },
 
   "ci.width": {
     title: "CI Width (confidence level)",
-    body:  "Sets the nominal coverage of all confidence intervals in the analysis: " +
-           "90%, 95% (default), or 99%. The critical value z_{α/2} (or t_{α/2} for " +
-           "Knapp-Hartung / t-distribution methods) is derived from the chosen level " +
-           "and applied consistently to pooled estimates, prediction intervals, " +
-           "leave-one-out estimates, subgroup CIs, meta-regression coefficients, " +
-           "and Bayesian credible intervals. Wider levels (99%) reduce false positives " +
-           "at the cost of wider intervals; narrower levels (90%) increase power but " +
-           "raise the risk of excluding the true value. The chosen level is reflected " +
-           "in all tables, forest plots, and exported reports.",
+    body:  "The confidence level of the intervals: 90%, 95% (default) or 99%. It applies to all confidence intervals, " +
+           "prediction intervals and credible intervals, in the tables, plots and reports. The critical value is that " +
+           "of the normal distribution, or of a t-distribution with the t and Knapp-Hartung methods. A higher level " +
+           "gives wider intervals. The fail-safe N also uses it: with 90% it is about p > .10 instead of p > .05. " +
+           "Standard and Multivariate mode share this setting.",
   },
 
   // ------------------------------------------------------------------ //
@@ -793,25 +780,20 @@ export const HELP = {
            "group 1 exceeds a randomly drawn score from group 2, assuming independent " +
            "normal distributions with equal variance (McGraw & Wong, 1992).\n" +
            "d = 0 → CLES = 0.50 (no difference); d = 1 → CLES ≈ 0.76; d = −1 → CLES ≈ 0.24.\n" +
-           "The 95% CI is obtained by applying the same transformation to the CI " +
-           "endpoints of the RE pooled d.\n" +
-           "Shown for standardised-mean-difference types only (SMD, SMDH, SMD_paired, " +
-           "SMD1, SMCC). Verified against R pnorm(RE/sqrt(2)) to ≤ 0.001.",
+           "The limits of its interval are those of the pooled d, transformed in the same way.\n" +
+           "Shown for standardised mean differences only (SMD, SMDH, SMD paired, SMD1, SMCC). " +
+           "The formula is for two independent groups: with SMD paired, SMD1 and SMCC it is only a rough translation of d.",
   },
 
   "het.pred": {
     title: "Prediction interval",
-    body:  "The prediction interval estimates the range within which the true " +
-           "effect of a new, comparable study would fall with 95% probability. " +
-           "Unlike the confidence interval (which quantifies uncertainty about " +
-           "the pooled mean), the prediction interval also accounts for " +
-           "between-study heterogeneity (τ²) and therefore widens as studies " +
-           "differ more from one another.\n\n" +
-           "Method: Higgins, Thompson & Spiegelhalter (2009, J R Stat Soc A " +
-           "172:137-159), as in metafor. The critical value and standard error are those of " +
-           "the chosen CI method: normal quantile for Wald; t with df = k − 1 for t and " +
-           "Knapp-Hartung, the latter with the Knapp-Hartung standard error. " +
-           "Requires k ≥ 3; shown as — otherwise.",
+    body:  "The range in which the true effect of a new, comparable study is expected to lie, with a probability of 95% " +
+           "or the other level chosen under CI width. The confidence interval shows how uncertain the average effect " +
+           "is; the prediction interval also includes how much the true effects differ between studies (τ²), so it is " +
+           "wider when they differ more.\n\nMethod: μ̂ ± critical value · √(SE² + τ²), as in metafor. The critical value " +
+           "and SE are those of the chosen CI method: the normal distribution for Normal (z), and a t-distribution with " +
+           "k − 1 df for t, Knapp-Hartung (with its own SE) and Profile Likelihood. Higgins, Thompson & Spiegelhalter " +
+           "(2009) proposed k − 2 df, which gives a wider interval, much wider with 3 or 4 studies. Requires k ≥ 3; shown as — otherwise.",
   },
 
   // ------------------------------------------------------------------ //
@@ -823,44 +805,35 @@ export const HELP = {
     body:  "Regresses the standardised effect size on precision (1 / SE). " +
            "A significant non-zero intercept indicates funnel-plot asymmetry, " +
            "which may reflect publication bias. Has inflated Type I error for " +
-           "ratio measures (OR, RR). Has low power below ~10 studies; the app accepts k ≥ 3 " +
-           "but small-k results should be treated as exploratory.",
+           "ratio measures (OR, RR). The app gives a result from 3 studies on, but the test has little power " +
+           "with fewer than about 10.",
   },
 
   "bias.begg": {
     title: "Begg's test",
-    body:  "Rank correlation (Kendall's τ) between standardised effect sizes and " +
-           "their variances. More conservative than Egger's test (lower power) but " +
-           "less sensitive to outliers. Also requires at least 10 studies.",
+    body:  "Rank correlation (Kendall's τ) between the standardised effects and their variances: do smaller studies " +
+           "have other effects? It usually has less power than Egger's test, but one extreme study matters less. The " +
+           "app gives a result from 3 studies on, but the test has little power with few studies.",
   },
 
   "bias.trimfill": {
     title: "Trim-and-Fill",
-    body:  "Iteratively removes ('trims') asymmetric outlier studies, estimates the " +
-           "true effect centre, then imputes ('fills') the mirror-image missing studies. " +
-           "Produces an adjusted pooled estimate. Three estimators for the number of " +
-           "missing studies (k₀): " +
-           "L0 (rank sum — default, most widely used); " +
-           "R0 (run test — based on the largest gap in the rank ordering, conservative); " +
-           "Q0 (chi-square approximation — can give larger k₀ than L0). " +
-           "All three use the same iteration structure; they only differ in how k₀ is " +
-           "derived from the signed ranks. " +
-           "Assumes asymmetry is caused solely by publication bias; may over-correct " +
-           "when asymmetry has other causes (heterogeneous populations, outliers, or " +
-           "between-study design differences).",
+    body:  "Iteratively removes ('trims') asymmetric outlier studies, estimates the true effect centre, then imputes " +
+           "('fills') the mirror-image missing studies. Produces an adjusted pooled estimate. Three estimators for the " +
+           "number of missing studies (k₀): L0 (default) and Q0 use the sum of the ranks on the side with too many studies, " +
+           "in two different formulas; R0 counts how many of the largest ranks are all on that side. metafor recommends L0 " +
+           "and R0. Needs at least 3 studies. Assumes asymmetry is caused solely by publication bias; may over-correct when " +
+           "asymmetry has other causes (heterogeneous populations, outliers, or between-study design differences).",
   },
 
   "bias.hc": {
-    title: "Henmi-Copas Bias-Robust CI",
-    body:  "Henmi & Copas (2010). A confidence interval for the overall effect that is " +
-           "robust to potential publication bias. Always uses DL τ² and fixed-effect " +
-           "weights (wᵢ = 1/vᵢ); the point estimate is the FE weighted mean. " +
-           "The CI half-width is u₀ × SE where u₀ = SDR × t₀, and t₀ is solved " +
-           "by numerical integration over the conditional distribution of Q given R. " +
-           "Wider than the standard RE CI when small-study effects are present; " +
-           "similar when the funnel is symmetric. Use as a sensitivity analysis: if " +
-           "the HC CI excludes zero and the RE CI also excludes zero, the result is " +
-           "robust to publication bias. Matched against metafor::hc() to ≤ 0.005.",
+    title: "Henmi-Copas CI",
+    body:  "Henmi & Copas (2010). A confidence interval that is less sensitive to publication bias than the usual " +
+           "random-effects interval. Its centre is the fixed-effect estimate, which gives small studies little weight: " +
+           "publication bias mostly affects small studies. Its width allows for heterogeneity (τ² of DerSimonian-Laird, " +
+           "whatever estimator is selected). It is not corrected for bias, only less sensitive to it. Use it as a " +
+           "sensitivity analysis: if it leads to another conclusion than the random-effects interval, the small studies " +
+           "matter for the result. Requires k ≥ 3. Same as metafor's hc().",
   },
 
   "bias.tes": {
@@ -868,7 +841,7 @@ export const HELP = {
     body:  "Ioannidis & Trikalinos (2007). Tests whether the observed number of " +
            "statistically significant studies (O) exceeds the number expected (E) " +
            "from their power.\n" +
-           "Power is averaged over the estimated distribution of true effects, N(μ̂_FE, τ²), " +
+           "Power is averaged over the estimated distribution of true effects, a normal distribution around the fixed-effect estimate μ̂ with variance τ², " +
            "so ordinary heterogeneity is rarely mistaken for bias. E = Σ powerᵢ. " +
            "p is exact and one-sided; p < 0.10 suggests selective reporting or p-hacking. " +
            "A larger p does not rule out bias: power is low with few studies, and bias " +
@@ -879,9 +852,9 @@ export const HELP = {
   "bias.waap": {
     title: "WAAP-WLS",
     body:  "Stanley, Doucouliagos & Ioannidis (2017). Weighted Average of Adequately Powered studies.\n" +
-           "Step 1: compute the fixed-effect (WLS) estimate θ̂_WLS using all studies.\n" +
-           "Step 2: keep only studies with power ≥ 80% to detect |θ̂_WLS|: " +
-           "powerᵢ = Φ(|θ̂_WLS|/SEᵢ − 1.96) + Φ(−1.96 − |θ̂_WLS|/SEᵢ).\n" +
+           "Step 1: compute the fixed-effect (WLS) estimate θ̂ using all studies.\n" +
+           "Step 2: keep only studies with power ≥ 80% to detect |θ̂|: " +
+           "powerᵢ = Φ(|θ̂|/SEᵢ − 1.96) + Φ(−1.96 − |θ̂|/SEᵢ).\n" +
            "Step 3: re-run WLS on the adequate subset (all studies if fewer than two qualify). " +
            "WLS is unrestricted: its SE grows with the spread of the effects, and the CI uses a t-distribution.\n" +
            "Interpretation: if WAAP ≈ 0 while RE is large, high-power studies support a " +
@@ -891,13 +864,13 @@ export const HELP = {
   "bias.fsn": {
     title: "Fail-Safe N",
     body:  "Two fail-safe N statistics are reported. " +
-           "Rosenthal's FSN: number of unpublished null-result studies needed to reduce the pooled " +
-           "p-value below significance (Rosenthal, 1979). Rule of thumb: FSN > 5k + 10 suggests robustness. " +
-           "Orwin's FSN: number of studies needed to bring the pooled effect below a trivial threshold " +
+           "Rosenthal's: the number of unpublished studies with an average z of 0 that would make the combined " +
+           "one-sided p-value no longer significant (Rosenthal, 1979). Rule of thumb: more than 5k + 10 suggests robustness. " +
+           "Orwin's: the number of studies with an effect of 0 that would bring the fixed-effect estimate down to a trivial size " +
            "(Orwin, 1983). Set 'Orwin trivial threshold' to the smallest effect considered meaningful " +
            "(default 0.1 on the analysis scale). " +
            "The threshold must be 0.001 or more; it can be typed with a decimal point or a decimal comma (1,000 is not accepted, as it could mean a thousand). " +
-           "Both statistics are widely criticised as too lenient; selection models and trim-and-fill are preferred.",
+           "Both are widely criticised as too lenient. Selection models and trim-and-fill say more.",
   },
 
   "bias.fatpet": {
@@ -927,9 +900,9 @@ export const HELP = {
            "The standard Egger test has inflated Type I error for log-ORs because the effect " +
            "size and its standard error share information (both depend on the same cell counts). " +
            "Harbord's test sidesteps this by working with the score statistic: for each 2×2 table " +
-           "it computes E_i = (a+b)(a+c)/N (expected events) and " +
-           "V_i = (a+b)(c+d)(a+c)(b+d) / (N²(N−1)) (hypergeometric variance), then " +
-           "regresses z_i = (a − E_i)/√V_i on √V_i using OLS. " +
+           "it computes Eᵢ = (a+b)(a+c)/N (expected events) and " +
+           "Vᵢ = (a+b)(c+d)(a+c)(b+d) / (N²(N−1)) (hypergeometric variance), then " +
+           "regresses (a − Eᵢ)/√Vᵢ on √Vᵢ, unweighted. " +
            "A significant non-zero intercept indicates small-study effects. " +
            "Made for trials with little heterogeneity; not advised for cohort studies with very unequal groups. " +
            "Requires raw 2×2 cell counts; not applicable to continuous or pre-computed effect sizes.",
@@ -950,9 +923,9 @@ export const HELP = {
     title: "Deeks' Test",
     body:  "Funnel-plot asymmetry test for meta-analyses of diagnostic accuracy studies, " +
            "proposed by Deeks et al. (2005, J Clin Epidemiol 58:882-893). " +
-           "Uses the effective sample size ESS_i = 4(a+c)(b+d)/N (twice the harmonic mean of diseased " +
+           "Uses the effective sample size ESSᵢ = 4(a+c)(b+d)/N (twice the harmonic mean of diseased " +
            "and non-diseased group sizes) as the precision surrogate. " +
-           "Regresses log(DOR_i) on 1/√ESS_i using weighted regression with weights ESS_i; " +
+           "Regresses log(DORᵢ) on 1/√ESSᵢ with weights ESSᵢ; " +
            "a significant slope indicates asymmetry. " +
            "Requires raw 2×2 counts. If any study has a zero cell, 0.5 is added to all cells of all studies " +
            "to calculate the DOR, as in the paper. " +
@@ -963,7 +936,7 @@ export const HELP = {
     title: "Rücker's Test with τ² (AS-Thompson)",
     body:  "Rücker's arcsine test with an extra term, τ², for effects that vary between studies " +
            "(Rücker et al. 2008, Stat Med 27:746–763). " +
-           "Regresses the arcsine risk difference y_i on se_i with weights 1/(se_i² + τ²) and tests the slope, " +
+           "Regresses the arcsine risk difference yᵢ on seᵢ with weights 1/(seᵢ² + τ²) and tests the slope, " +
            "using a t distribution with k − 2 df. τ² is the moment estimator of Thompson & Sharp (1999). " +
            "The authors prefer it to AS-Egger when effects vary, because AS-Egger then finds asymmetry too often. " +
            "With few studies and no heterogeneity it is too cautious and can miss bias. " +
@@ -975,11 +948,11 @@ export const HELP = {
     body:  "Arcsine-based Egger test for binary outcomes proposed by " +
            "Rücker et al. (2008, Stat Med 27:746–763). " +
            "Applies the variance-stabilising arcsine transformation: " +
-           "y_i = asin(√p1) − asin(√p2) with se_i = √(1/(4n1) + 1/(4n2)), " +
-           "then regresses the standardised statistic z_i = y_i/se_i on precision 1/se_i using OLS. " +
+           "yᵢ = arcsin(√p₁) − arcsin(√p₂) with seᵢ = √(1/(4n₁) + 1/(4n₂)), " +
+           "then regresses yᵢ/seᵢ on 1/seᵢ, unweighted. " +
            "Because the arcsine risk difference and its SE depend on different aspects of the data " +
            "than the log-OR, this test has better-controlled Type I error than Egger for binary outcomes. " +
-           "Studies with zero group sizes (n1 = 0 or n2 = 0) are skipped; " +
+           "Studies with an empty group are skipped; " +
            "zero cells within a group (p = 0 or p = 1) are allowed. " +
            "Requires raw 2×2 cell counts.",
   },
@@ -1078,7 +1051,7 @@ export const HELP = {
     title: "Selection model (Vevea-Hedges)",
     body:  "Models the publication process by assigning relative selection weights ω " +
            "to studies based on their p-value interval. " +
-           "MLE mode estimates ω jointly with μ and τ² (requires k ≥ 8); " +
+           "MLE mode estimates ω together with μ and τ² (requires k ≥ 8 with the six default intervals); " +
            "sensitivity mode holds ω at fixed weights: a moderate or severe pattern, or your own (requires k ≥ 3). " +
            "With fixed weights the question is how much μ moves, not whether there is bias. " +
            "One-sided p-values assume that effects in one direction are favoured: by default the direction of " +
@@ -1092,9 +1065,9 @@ export const HELP = {
            "with p-value p is proportional to w(p; δ) = exp(−δ · p²). " +
            "δ = 0 gives uniform selection (reduces exactly to the RE model); " +
            "δ > 0 gives progressively more weight to studies with smaller p-values. " +
-           "The selection-corrected μ̂ and τ² are obtained by MLE jointly with δ. " +
-           "The likelihood ratio test (H₀: δ = 0) tests for selective reporting. " +
-           "Requires k ≥ 4. Matches metafor selmodel(type='halfnorm').",
+           "μ̂ and τ², corrected for selection, are estimated together with δ. " +
+           "The likelihood ratio test (H₀: δ = 0) tests whether there is selection. " +
+           "Requires k ≥ 4. Same as metafor selmodel(type='halfnorm').",
   },
 
   "sel.power": {
@@ -1103,9 +1076,9 @@ export const HELP = {
            "with p-value p is proportional to w(p; δ) = (1 − p)^δ. " +
            "δ = 0 gives uniform selection (reduces exactly to the RE model); " +
            "δ > 0 gives more weight to studies with smaller p-values. " +
-           "The selection-corrected μ̂ and τ² are obtained by MLE jointly with δ. " +
-           "The likelihood ratio test (H₀: δ = 0) tests for selective reporting. " +
-           "Requires k ≥ 4. Matches metafor selmodel(type='power').",
+           "μ̂ and τ², corrected for selection, are estimated together with δ. " +
+           "The likelihood ratio test (H₀: δ = 0) tests whether there is selection. " +
+           "Requires k ≥ 4. Same as metafor selmodel(type='power').",
   },
 
   "sel.beta": {
@@ -1115,9 +1088,9 @@ export const HELP = {
            "When a = b = 1 the weight is uniform (reduces exactly to the RE model). " +
            "When a = 1 and b > 1 the model resembles power selection (small p preferred). " +
            "The two-parameter shape allows flexible asymmetric selection patterns. " +
-           "The selection-corrected μ̂ and τ² are obtained by MLE jointly with a and b. " +
+           "μ̂ and τ², corrected for selection, are estimated together with a and b. " +
            "The likelihood ratio test (H₀: a = b = 1) uses df = 2. " +
-           "Requires k ≥ 4. Matches metafor selmodel(type='beta').",
+           "Requires k ≥ 4. Same as metafor selmodel(type='beta').",
   },
 
   "sel.negexp": {
@@ -1126,9 +1099,9 @@ export const HELP = {
            "with p-value p is proportional to w(p; δ) = exp(−δ · p). " +
            "δ = 0 gives uniform selection (reduces exactly to the RE model); " +
            "δ > 0 gives more weight to studies with smaller p-values. " +
-           "The selection-corrected μ̂ and τ² are obtained by MLE jointly with δ. " +
-           "The likelihood ratio test (H₀: δ = 0) tests for selective reporting. " +
-           "Requires k ≥ 4. Matches metafor selmodel(type='negexp').",
+           "μ̂ and τ², corrected for selection, are estimated together with δ. " +
+           "The likelihood ratio test (H₀: δ = 0) tests whether there is selection. " +
+           "Requires k ≥ 4. Same as metafor selmodel(type='negexp').",
   },
 
   // ------------------------------------------------------------------ //
@@ -1167,8 +1140,8 @@ export const HELP = {
 
   "diag.qqplot": {
     title: "Normal Q-Q plot",
-    body:  "Normal probability plot of internally standardised residuals " +
-           "zᵢ = (yᵢ − μ̂_RE) / √((vᵢ + τ²)(1 − hᵢ)) from the random-effects model, with hᵢ the study's share of the weights. " +
+    body:  "Shows whether the standardised residuals of the studies follow a normal distribution: " +
+           "zᵢ = (yᵢ − μ̂) / √((vᵢ + τ²)(1 − hᵢ)) from the random-effects model, with hᵢ the study's share of the weights. " +
            "If the normality assumption holds, points should fall close to the " +
            "reference line (fitted through the first and third quartiles, matching " +
            "R's qqline convention). Points with |z| > 2 (orange; hollow in the B&W style) " +
@@ -1178,33 +1151,30 @@ export const HELP = {
 
   "diag.labbe": {
     title: "L'Abbé plot",
-    body:  "Scatter plot for binary outcomes (OR, RR, RD). Each study is plotted as a " +
-           "bubble (radius ∝ √N) with the control event rate on the x-axis and the " +
-           "treatment event rate on the y-axis. The dashed diagonal y = x marks the line " +
-           "of no effect. The solid curve shows the pooled random-effects estimate — an " +
-           "OR curve, an RR line (y = RR·x), or an RD shift (y = x + RD). Deviation from " +
-           "the diagonal indicates a treatment effect; curvature of the cloud away from a " +
-           "straight line indicates a treatment × baseline-risk interaction. " +
-           "Introduced by L'Abbé, Detsky, & O'Rourke (1987).",
+    body:  "Scatter plot for binary outcomes (OR, RR, RD). Each study is plotted as a bubble (radius ∝ √N) with the control " +
+           "event rate on the x-axis and the treatment event rate on the y-axis. The dashed diagonal y = x marks the line " +
+           "of no effect. The solid curve shows the pooled estimate — an OR curve, an RR line (y = RR·x), or an RD shift (y " +
+           "= x + RD). Deviation from the diagonal indicates a treatment effect. If the studies follow another pattern than " +
+           "the solid curve, the effect may depend on the risk in the control group. Introduced by L'Abbé, Detsky, & " +
+           "O'Rourke (1987).",
   },
 
   "diag.gosh": {
     title: "GOSH plot",
     body:  "Graphical Display of Study Heterogeneity (Olkin et al. 2012). " +
-           "Plots the fixed-effects pooled estimate and I² (or Q, or n) for every " +
+           "Plots the fixed-effect pooled estimate and I² (or Q, or n) for every " +
            "non-empty subset of the k studies. Fan-shaped or bimodal clusters reveal " +
-           "influential studies invisible to leave-one-out analysis. " +
-           "Enumerated exactly for k ≤ 15; random-sampled for k ≤ 30 (default 50 000 subsets). " +
+           "influential studies, or groups of studies, that leave-one-out analysis can miss. " +
+           "With 15 studies or fewer all subsets are used; with 16 to 30 a random sample (default 50 000). More than 30 is not possible. " +
            "Click Compute to run; large k may take a few seconds.",
   },
 
   "diag.profileLik": {
     title: "Profile likelihood for τ²",
     body:  "Shows the profile log-likelihood curve for τ² (ML or REML). " +
-           "The 95% CI is the range where the curve exceeds the −1.921 threshold " +
-           "(likelihood-ratio inversion). " +
-           "This CI differs from the Q-profile CI in the summary table, which is " +
-           "moment-based and uses Cochran's Q rather than the full likelihood. " +
+           "The curve is 0 at the estimate. The CI is the range where it is above the threshold: −1.92 for a 95% CI, " +
+           "another value for another CI width. " +
+           "It differs from the CI of τ² in the summary, which comes from the Q statistic (the Q-profile method). " +
            "The x-axis can be toggled between τ² (variance) and τ (SD). " +
            "Only available for ML and REML estimators.",
   },
@@ -1212,14 +1182,14 @@ export const HELP = {
   "diag.metaregression": {
     title: "Meta-regression",
     body:  "Regresses study effect sizes on one or more study-level moderators " +
-           "(continuous or categorical) using weighted least squares with RE weights. " +
-           "Reports β coefficients with SEs, z/t statistics, p-values, and 95% CIs; " +
-           "Q_M (omnibus moderator test); Q_E (residual heterogeneity); " +
-           "R² (proportion of variance explained). " +
-           "Bubble plots are generated per continuous moderator. " +
+           "(numeric or categorical), weighting each study by its precision. " +
+           "Reports the coefficients β with SE, test and CI; " +
+           "QM (test of all moderators together); QE (test of the remaining heterogeneity); " +
+           "R² (the part of the heterogeneity τ² that the moderators explain). " +
+           "Each numeric moderator has a bubble plot. " +
            "With a GLMM selected, the regression is instead a GLMM of the numbers of events, fitted by " +
            "maximum likelihood, without standardized residuals, cluster-robust SE or permutation test. " +
-           "Rule of thumb: ≥ 10 studies per predictor for adequate power.",
+           "Rule of thumb: at least 10 studies per moderator.",
   },
 
   "diag.locationscale": {
@@ -1227,35 +1197,31 @@ export const HELP = {
     body:  "Fits separate moderator models for the mean effect (location: E[yᵢ] = Xᵢβ) " +
            "and between-study heterogeneity (scale: log τᵢ² = Zᵢγ). " +
            "Each study gets its own τ̂²ᵢ = exp(Zᵢγ̂) > 0. " +
-           "Estimated by ML via profile likelihood (BFGS); SEs for γ from the numerical Hessian. " +
+           "Always estimated with ML. " +
            "QM (location): Wald test for location moderators. " +
            "QM (scale): Wald test for scale moderators. " +
            "LR test: likelihood ratio test comparing the full scale model vs intercept-only scale. " +
            "If a wider search finds a solution that fits clearly better, a warning says so. " +
            "With the t and Knapp-Hartung CI methods, t and F tests replace z and χ². " +
-           "Equivalent to metafor rma(..., scale = ~ ..., method = 'ML') (Viechtbauer & López-López, 2022).",
+           "Same as metafor rma(..., scale = ~ ..., method = 'ML') (Viechtbauer & López-López, 2022).",
   },
 
   "mreg.lrt": {
     title: "Likelihood Ratio Test (LRT) — meta-regression",
-    body:  "LRT = 2·(LL_ML_full − LL_ML_reduced) ~ χ²(df), where the reduced model " +
-           "omits that moderator's columns. With a τ² estimator, it always uses ML estimation " +
-           "internally, whichever estimator is selected — REML log-likelihoods " +
-           "cannot be compared across models with different fixed-effect structures. " +
-           "With a GLMM, both models are GLMMs on the same studies, and — means that the " +
-           "reduced model has no estimate. " +
-           "LRT and Wald QM test the same hypothesis and are asymptotically equivalent; " +
-           "LRT is generally preferred in small samples because Wald tests can be " +
-           "anti-conservative when the number of studies k is small. " +
-           "df = number of columns contributed by the moderator (1 for a continuous " +
-           "predictor; levels − 1 for a categorical predictor).",
+    body:  "LRT = 2·(LL of the full model − LL of the reduced model), compared with χ²(df). The reduced model is the model " +
+           "without that moderator. With a τ² estimator, it always uses ML internally, whichever estimator is selected — " +
+           "REML log-likelihoods cannot be compared across models with different fixed-effect structures. With a GLMM, both " +
+           "models are GLMMs on the same studies, and — means that the reduced model has no estimate. The LRT and the Wald " +
+           "test QM test the same hypothesis. With many studies they give nearly the same result, with few studies they can " +
+           "differ. df = the number of coefficients of the moderator: 1 if it is linear, more for a curve, levels − 1 if it " +
+           "is categorical.",
   },
 
   "perm.run": {
     title: "Permutation test",
     body:  "Non-parametric test of the omnibus moderator effect (QM). " +
            "Shuffles the moderator values across studies, estimates τ² again, " +
-           "refits the regression, and records the resulting QM statistic. " +
+           "refits the regression, and records the resulting QM. " +
            "Repeating this builds a null distribution; the permutation p-value is the " +
            "share of the nPerm statistics, including the observed one, that are at least the observed QM. " +
            "As in metafor's permutest(), the statistic follows the CI method: F for t and Knapp-Hartung, otherwise χ². " +
@@ -1283,30 +1249,23 @@ export const HELP = {
 
   "reg.aic": {
     title: "AIC / BIC (meta-regression)",
-    body:  "AIC (Akaike Information Criterion) and BIC (Bayesian Information Criterion) " +
-           "measure model fit penalised for complexity: AIC = −2·LL + 2·npar; " +
-           "BIC = −2·LL + npar·log(n). " +
-           "For meta-regression, npar = p + 1 (p fixed-effect coefficients + τ²). " +
-           "For ML, n = k (number of studies); " +
-           "for REML, n = k − p (error contrasts — the REML likelihood is defined " +
-           "over the k − p residual degrees of freedom after projecting out X). " +
-           "Lower AIC/BIC = better fit. Differences > 2 are considered meaningful; " +
-           "differences > 10 are decisive. " +
-           "REML AIC/BIC can only be compared across models with identical predictors; " +
-           "ML AIC/BIC can compare models with different numbers of predictors. " +
-           "LL is the method-appropriate log-likelihood at the fitted parameters. " +
-           "With a GLMM, LL is that of the numbers of events and n = k: compare AIC and BIC only " +
-           "between GLMM regressions on the same studies.",
+    body:  "AIC (Akaike Information Criterion) and BIC (Bayesian Information Criterion) measure model fit penalised for " +
+           "complexity: AIC = −2·LL + 2·npar; BIC = −2·LL + npar·log(n). For meta-regression, npar = p + 1 (p fixed-effect " +
+           "coefficients + τ²). With REML, n = k − p; with all other estimators, n = k (number of studies). Lower is " +
+           "better. Rule of thumb for AIC (Burnham & Anderson 2002): with a difference below 2 the models are about equally " +
+           "good; above 10 the model with the higher AIC has essentially no support. REML AIC/BIC can only be compared " +
+           "across models with identical predictors; ML AIC/BIC can compare models with different numbers of predictors. LL " +
+           "is the log-likelihood: restricted with REML, ordinary with all other estimators. With a GLMM, LL is that of the " +
+           "numbers of events and n = k: compare AIC and BIC only between GLMM regressions on the same studies.",
   },
 
   "reg.mcc": {
     title: "Multiple comparison correction (regression)",
     body:  "When a meta-regression includes m moderators, conducting m tests " +
-           "inflates the family-wise error rate. MCC adjusts the per-moderator " +
-           "omnibus QM p-values (one per moderator) to control this inflation. " +
-           "Bonferroni: p_adj = min(1, m · p) — simple, conservative, assumes independence. " +
-           "Holm: step-down procedure that sorts p-values and applies decreasing multipliers; " +
-           "always at least as powerful as Bonferroni. " +
+           "makes a false positive somewhere more likely. The correction adjusts the QM p-value of each moderator. " +
+           "Bonferroni: p × m, at most 1; simple, and stricter than needed. " +
+           "Holm: the smallest p-value × m, the next × (m − 1), and so on, never letting a p-value become smaller than the one before; " +
+           "as safe as Bonferroni and at least as powerful. " +
            "Adjusted p-values appear in the per-moderator tests table alongside raw values. " +
            "With a single moderator (m = 1), all methods give the same result.",
   },
@@ -1314,44 +1273,37 @@ export const HELP = {
   "diag.subgroup": {
     title: "Subgroup analysis",
     body:  "Fits a separate RE model within each study group (defined by the Group column). " +
-           "Reports the pooled estimate, τ², I², and 95% CI for each group. " +
-           "Q_between tests whether the mean effect differs across groups " +
+           "Reports the pooled estimate, its CI, τ² and I² of each group. " +
+           "Q between groups tests whether the mean effect differs across groups " +
            "(χ² with G − 1 df, where G is the number of groups). " +
            "Subgroup analyses should be pre-registered to control Type I error.",
   },
 
   "diag.covratio": {
     title: "Covariance ratio",
-    body:  "Ratio of the determinant of the variance-covariance matrix of the pooled estimate " +
-           "with study i removed vs. the full dataset. For an intercept-only model: " +
-           "covRatio_i = W_full / W_loo,i, where W = Σ 1/(v_j + τ²). " +
-           "Values < 1 mean that the pooled estimate is more precise without the study, " +
-           "usually because the study adds heterogeneity; values > 1 mean that it is less precise without it. " +
-           "Flagged if outside 1 ± 1/k: Lo-CovRatio below, Hi-CovRatio above. " +
-           "Equal to metafor's influence(), which does not flag it.",
+    body:  "Compares the variance of the pooled estimate without study i with the variance with all studies: Var(μ̂ " +
+           "without i) / Var(μ̂). Values below 1 mean that the pooled estimate is more precise without the study, " +
+           "usually because the study adds heterogeneity; values above 1 mean that it is less precise without it. " +
+           "Flagged if outside 1 ± 1/k: Lo-CovRatio below, Hi-CovRatio above. Equal to metafor's influence(), which " +
+           "does not flag it.",
   },
 
   "diag.dffits": {
     title: "DFFITS",
-    body:  "Standardised change in the pooled RE estimate when study i is removed: " +
-           "DFFITS_i = (μ̂_full − μ̂_loo) / √(h_i · (τ²(loo) + v_i)). " +
-           "The denominator is the leave-one-out SE of the fitted value, incorporating leverage. " +
-           "Flag threshold: |DFFITS| > 3·√(1/(k−1)). " +
-           "Complements DFBETA (divides by the SE of the pooled estimate at the leave-one-out τ²) and Cook's D (uses full-model variance). " +
-           "Equal to metafor's influence().",
+    body:  "Change of the pooled estimate when study i is removed, in standard errors: DFFITSᵢ = (μ̂ − μ̂₍₋ᵢ₎) / " +
+           "√(hᵢ·(τ²₍₋ᵢ₎ + vᵢ)), where (−i) means without study i and hᵢ is the study's share of the weights. Flagged " +
+           "if |DFFITS| > 3·√(1/(k−1)). DFBETA uses the SE of the pooled estimate without the study instead, and Cook's " +
+           "distance the variance with all studies. Equal to metafor's influence().",
   },
 
   "diag.influence": {
     title: "Influence diagnostics",
-    body:  "Per-study diagnostics computed by leave-one-out re-analysis: " +
-           "standardised residual (|r| > 2 flags outliers), " +
-           "DFBETA (|DFBETA| > 1 flags disproportionate influence on the pooled estimate), " +
-           "DFFITS (standardised change in fitted value; |DFFITS| > 3·√(1/(k−1)) flags influence), " +
-           "covariance ratio (W_full/W_loo; > 1+1/k flags low precision contribution), " +
-           "hat value (leverage, h > 2/k), " +
-           "Cook's distance (D > 4/k), and Δτ² (change in heterogeneity on removal). " +
-           "The influence plot shows hat value vs. Cook's distance as a scatter plot. " +
-           "Viechtbauer & Cheung (2010).",
+    body:  "What changes when a study is left out, for each study: standardised residual (flagged if |r| > 2), DFBETA " +
+           "(flagged if |DFBETA| > 1) and DFFITS (flagged if > 3·√(1/(k−1)) in size), both the change of the pooled " +
+           "estimate in standard errors, covariance ratio (flagged outside 1 ± 1/k), hat value (share of the weights; " +
+           "flagged if > 2/k), Cook's distance (flagged if > 4/k), and Δτ², the change of τ², positive if the study " +
+           "increases heterogeneity. The influence plot shows the hat values and Cook's distances. Viechtbauer & Cheung " +
+           "(2010).",
   },
 
   // Cluster-robust SE                                                   //
@@ -1361,8 +1313,8 @@ export const HELP = {
            "Studies sharing the same non-blank Cluster ID are assumed correlated — " +
            "for example, multiple outcomes or subgroups from the same primary study, " +
            "or multiple papers from the same cohort. " +
-           "The Cluster ID does not affect the point estimate; it corrects the standard error " +
-           "using the sandwich (cluster-robust) variance estimator. " +
+           "In the main result the Cluster ID does not change the pooled estimate, but gives it a cluster-robust standard error. " +
+           "It also adds the RVE and three-level results, which have estimates of their own. " +
            "Leave blank for independent studies. " +
            "At least 2 clusters are required; 10 or more is recommended for reliable inference.",
   },
@@ -1375,7 +1327,7 @@ export const HELP = {
            "C − p degrees of freedom is used for the confidence interval and p-value, " +
            "as in metafor's robust(). " +
            "When every row has a distinct cluster ID the result is the HC1 " +
-           "heteroscedasticity-robust SE. " +
+           "SE, robust to unequal variances only. " +
            "Not available for M-H/Peto methods or for the pooled result of a GLMM. " +
            "Based on Hedges, Tipton & Johnson (2010).",
   },
@@ -1383,23 +1335,16 @@ export const HELP = {
   // RVE                                                                  //
   "rve.model": {
     title: "RVE (Robust Variance Estimation)",
-    body:  "The RVE pooled estimator (Hedges, Tipton & Johnson 2010) accounts for " +
-           "dependent effect sizes. Two weighting modes are available:\n\n" +
-           "CORR (default): constructs a working covariance matrix for each cluster — " +
-           "diagonal entries equal the sampling variance vⱼ; off-diagonal entries equal " +
-           "ρ·√(vⱼ·vₖ), where ρ is the assumed within-cluster correlation (default 0.80). " +
-           "Sherman-Morrison inversion gives the WLS estimate without explicit matrix ops. " +
-           "The sandwich (CR1) SE is valid regardless of whether ρ is correct: " +
-           "SE² = m/(m−p) · Σg²ᵢ / (ΣAᵢ)².\n\n" +
-           "HIER MoM (robumeta model): estimates ω² (between-cluster) and τ² (within-cluster) " +
-           "via method-of-moments in two steps — (1) initial 1/vⱼ WLS gives residuals used to " +
-           "compute ω² and τ²; (2) updated weights 1/(vⱼ + τ² + ω²) give the final estimate. " +
-           "ρ is not used. Sandwich SE scale: m/(m−p). " +
-           "Equivalent to robu(..., modelweights='HIER', small=FALSE) in R.\n\n" +
-           "Both modes: df = m − p (m = clusters, p = coefficients with the intercept). " +
-           "Unlike the cluster-robust SE in the summary line above (which post-hoc adjusts a RE " +
-           "estimate), RVE uses a separate WLS estimator. " +
-           "Choose mode in the RVE settings row; re-run fires automatically.",
+    body:  "Robust variance estimation (Hedges, Tipton & Johnson 2010) pools effect sizes that depend on each other. It " +
+           "has an estimate of its own, unlike the cluster-robust SE in the summary, which only changes the standard " +
+           "error. Choose the weighting in the settings, under RVE, and click Run.\n\nCORR (default): effects in " +
+           "the same cluster are assumed to have correlated sampling errors, with the correlation ρ that you set " +
+           "(default 0.80). It uses no τ², unlike the CORR model of the R package robumeta, so the results differ from " +
+           "that model.\n\nHIER MoM: the true effects are assumed to vary between clusters (τ²) and within clusters (ω²). " +
+           "Both are estimated, and study j has the weight 1/(vⱼ + τ² + ω²). ρ is not used. Same as robu(..., " +
+           "modelweights = \"HIER\", small = FALSE) in robumeta.\n\nIn both, the SE is estimated from the residuals of the " +
+           "clusters, so it also holds if these assumptions are wrong, provided there are enough clusters. The CI uses " +
+           "a t-distribution with m − 1 df, where m is the number of clusters. Moderators are not used.",
   },
 
   // Three-level meta-analysis                                           //
@@ -1412,10 +1357,7 @@ export const HELP = {
            "where vᵢⱼ is the within-study sampling variance for the j-th effect in cluster i, " +
            "σ²(within) is the variance of true effects within a cluster (level 2), " +
            "and σ²(between) is the variance of cluster means (level 3). " +
-           "Both variance components are estimated simultaneously by REML via BFGS optimisation " +
-           "in log-τ² space. " +
-           "The pooled estimate μ is concentrated out analytically using the generalised " +
-           "weighted mean. " +
+           "Both variances are estimated together, with REML (default) or ML; choose it in the settings. " +
            "Inference uses a standard normal (z) distribution. " +
            "Requires at least 3 studies in at least 2 clusters. " +
            "Based on Van den Noortgate et al. (2013, Behav Res Methods 45:576).",
@@ -1430,9 +1372,7 @@ export const HELP = {
            "σ²(between) (level-3 variance): variability of cluster-mean true effects. " +
            "A value near zero means clusters share a common mean; " +
            "a large value means cluster means differ substantially. " +
-           "Both components are non-negative; REML estimation may return values very " +
-           "close to zero (boundary solution) when the data do not support that level of " +
-           "heterogeneity.",
+           "An estimate of about zero means that the data show no variation at that level.",
   },
 
   "threelevel.I2": {
@@ -1444,8 +1384,7 @@ export const HELP = {
            "The remainder (100 − I²(within) − I²(between)) reflects sampling error. " +
            "A dominant I²(between) indicates that the main source of heterogeneity is " +
            "differences between clusters; a dominant I²(within) indicates heterogeneity " +
-           "within clusters. " +
-           "Both values are on the percentage scale [0, 100].",
+           "within clusters. ",
   },
 
   // Keyboard shortcuts                                                  //
@@ -1456,7 +1395,7 @@ export const HELP = {
            "Alt+↑ / Alt+↓ — move the focused row up or down.\n" +
            "Escape — close what is on top: this help, a settings panel or the import preview.\n" +
            "← / → arrow keys — navigate forest plot pages (when Results tab is active " +
-           "and focus is not in a text field).",
+           "and focus is not in a field).",
   },
 
   // Plots                                                               //
@@ -1477,13 +1416,13 @@ export const HELP = {
     body:  "Each row shows one study's effect estimate (square, area ∝ weight in the model shown) " +
            "with its confidence interval. The pooled estimate is a diamond spanning its CI. " +
            "A dashed prediction interval is shown when k ≥ 3, indicating where a new " +
-           "study's true effect is expected to fall with 95% probability.",
+           "study's true effect is expected to lie, with the probability set under CI width.",
   },
 
   "plot.funnel": {
     title: "Funnel plot",
-    body:  "Effect estimates plotted against their standard errors. Without bias, " +
-           "estimates scatter symmetrically inside an inverted funnel centred on the " +
+    body:  "Effect estimates plotted against their standard errors. Without bias " +
+           "or heterogeneity, estimates scatter symmetrically inside an inverted funnel centred on the " +
            "pooled estimate. Asymmetry is a sign of small-study effects or publication bias. " +
            "Toggle to contour-enhanced mode to overlay significance-region shading " +
            "(α = .10, .05, .01).",
@@ -1494,7 +1433,7 @@ export const HELP = {
     body:  "Marginal posterior density of the between-study SD τ. " +
            "Computed by numerical integration over τ: " +
            "each value has a weight proportional to the marginal likelihood × HalfNormal(σ(τ)) prior. " +
-           "The 95% credible interval is shaded. A spike near zero indicates " +
+           "The credible interval is shaded. A spike near zero indicates " +
            "the data are consistent with little heterogeneity.",
   },
 
@@ -1508,18 +1447,16 @@ export const HELP = {
 
   "plot.orchard": {
     title: "Orchard plot",
-    body:  "Beeswarm-style display of study estimates, sized by precision (1/SE). " +
+    body:  "All study estimates as points in one row, larger for a smaller SE. " +
            "The diamond and dark band show the pooled estimate and CI, the pale band the prediction interval. " +
            "With groups, each group has its own estimate and CI, from the subgroup analysis. " +
-           "Studies are jittered vertically to avoid overlap. Gives a richer " +
-           "visual sense of the effect-size distribution than a standard forest plot.",
+           "The height of a point within the row has no meaning: it only keeps the points apart.",
   },
 
   "plot.caterpillar": {
     title: "Caterpillar plot",
-    body:  "Studies sorted by effect size with 95% CIs as horizontal lines. " +
-           "Useful for spotting extreme studies and checking approximate normality " +
-           "of effects — a key assumption of the random-effects model. " +
+    body:  "Studies sorted by effect size, with their CIs as horizontal lines. " +
+           "Useful for spotting extreme studies and seeing how much the effects differ. " +
            "The solid vertical line is the pooled estimate. A dashed line marks no effect, unless the effect is that of one " +
            "group, such as a proportion or a mean, or no effect is far from all studies. " +
            "Colours show the groups, if there are any (line styles and markers in the B&W style).",
@@ -1540,28 +1477,23 @@ export const HELP = {
            "σ(μ) ∈ {0.5, 1, 2} and σ(τ) ∈ {0.25, 0.5, 1} (9 combinations total). " +
            "For each combination, the posterior mean μ, credible interval, and BF₁₀ are reported. " +
            "Robust conclusions are stable across the grid. " +
-           "With diffuse priors (σ(μ) = 2, σ(τ) = 1) the posterior mean should approach the frequentist RE estimate. " +
-           "The current prior setting (from the Bayesian priors inputs above) is highlighted in bold. " +
-           "Runs automatically alongside the main Bayesian analysis. " +
-           "The grid values {0.5, 1, 2} × {0.25, 0.5, 1} are deliberately fixed to span a wide range " +
-           "of prior informativeness; they cannot be changed in the UI.",
+           "If your own prior is in the grid, its row is in bold. " +
+           "Runs automatically with the main Bayesian analysis. The grid cannot be changed.",
   },
 
   "bayes.model": {
     title: "Bayesian meta-analysis",
-    body:  "Fits a conjugate normal-normal random-effects model using an " +
-           "numerical integration over τ, in a range adapted to the data. " +
+    body:  "Fits the normal random-effects model with a prior for μ and for τ. " +
            "Prior on μ: N(μ₀, σ(μ)²); prior on τ: HalfNormal(σ(τ)). " +
-           "Because the prior on μ is conjugate given τ, the marginal " +
-           "posterior of μ is an analytic mixture of normals — no MCMC required. " +
-           "Outputs: posterior mean and 95% credible interval for μ and τ; " +
-           "Bayes Factor BF₁₀ (ratio of marginal likelihoods, H₁: μ≠0 vs H₀: μ=0) " +
-           "with Jeffreys-scale interpretation; posterior density plots. " +
+           "The result is calculated by numerical integration, not by simulation, so it is the same every time. " +
+           "Outputs: posterior mean and credible interval for μ and τ; " +
+           "Bayes factor BF₁₀ (how much better the data fit H₁: μ ≠ 0 than H₀: μ = 0), " +
+           "with a verbal label; plots of the posterior distributions. " +
            "Defaults: μ₀ = 0, σ(μ) = 1, σ(τ) = 0.5. All three are adjustable in the " +
-           "Advanced settings; σ(μ) and σ(τ) must be 0.01 or more. A prior that cannot be used gives no Bayesian results, " +
+           "settings, under Bayesian priors; σ(μ) and σ(τ) must be 0.01 or more. A prior that cannot be used gives no Bayesian results, " +
            "and the panel and the reports say why. " +
-           "With diffuse priors (σ(μ), σ(τ) large) the posterior mean of μ " +
-           "approaches the REML random-effects estimate.",
+           "The defaults suit log ratios and standardised mean differences. For effects in larger units, such as mm Hg, " +
+           "choose larger values. Not available with Mantel-Haenszel, Peto or a GLMM.",
   },
 
   // ------------------------------------------------------------------ //
@@ -1571,24 +1503,24 @@ export const HELP = {
   "mv.model": {
     title: "Multivariate Meta-Analysis",
     body:  "Models multiple correlated outcomes from the same studies jointly. " +
-           "The marginal covariance Ω = V + ZΨZʹ decomposes into a known within-study " +
-           "block V (estimated via the assumed within-study correlation ρ) and an " +
-           "unknown between-study covariance Ψ estimated by REML or ML. " +
+           "The model has two parts: the covariance V of the sampling errors within a study, calculated from the variances " +
+           "and the within-study correlation ρ that you set, and the covariance Ψ of the true effects between studies, " +
+           "estimated with REML or ML. " +
            "Pooled effects (one per outcome) are obtained by generalised least squares. " +
-           "Continuous moderators may be included with common or separate slopes across outcomes. " +
+           "Numeric moderators can be included with common or separate slopes across outcomes. " +
            "Switch to this mode using the Standard / Multivariate toggle above the data table.",
   },
 
   "mv.ci": {
     title: "CI method (multivariate)",
     body:  "Controls how confidence intervals and p-values are computed for the pooled effects β.\n\n" +
-           "Normal (z) (default): Wald z-based intervals — β̂ ± z_{α/2} · SE. " +
-           "Appropriate when the number of study-outcome observations is large relative to the number of parameters.\n\n" +
+           "Normal (z) (default): β̂ ± z · SE, with z = 1.96 for 95%. " +
+           "For many studies.\n\n" +
            "t-distribution: uses a t critical value with df = n − q residual degrees of freedom, " +
            "where n is the total number of effect-size observations and q is the number of fixed-effect parameters. " +
            "Matches metafor rma.mv(test=\"t\"). " +
-           "Recommended when k is small or when moderators are included, as z-based CIs are then anticonservative. " +
-           "The omnibus test switches from χ²(q) to F(q, df) under this option.",
+           "Better with few studies, when z intervals are too narrow. " +
+           "The test of the moderators (QM) is then an F test instead of a χ² test.",
   },
 
   "mv.struct": {
@@ -1596,55 +1528,46 @@ export const HELP = {
     body:  "Determines how many parameters describe the between-study covariance matrix Ψ. " +
            "CS (Compound Symmetric): all outcomes share one variance τ² and one correlation ρ — 2 parameters, most parsimonious. " +
            "Diag (Diagonal): separate τ²ⱼ per outcome, zero between-study correlation — P parameters. " +
-           "UN (Unstructured): freely estimated P×P Cholesky Ψ — P(P+1)/2 parameters; requires many studies. " +
-           "Prefer CS when k is small relative to P; UN is appropriate only when k ≫ P.",
+           "UN (Unstructured): a variance for each outcome and a correlation for each pair — P(P+1)/2 parameters. " +
+           "P is the number of outcomes. With few studies use CS; UN needs many more studies than parameters.",
   },
 
   "mv.method": {
     title: "Estimation method",
     body:  "REML (Restricted Maximum Likelihood) estimates the between-study covariance matrix Ψ " +
-           "from the residual likelihood after profiling out the fixed effects — less biased than ML " +
-           "for variance components and the default choice. " +
+           "allowing for the uncertainty in the pooled effects, so it is less biased than ML. It is the default. " +
            "ML (Maximum Likelihood) estimates all parameters jointly; " +
-           "it underestimates variance components in small samples but is required when " +
-           "comparing models with different fixed-effect structures via likelihood-ratio tests.",
+           "with few studies it underestimates the variances, but it is needed to " +
+           "compare models with different moderators (AIC, BIC, likelihood ratio test).",
   },
 
   "mv.slopes": {
     title: "Moderator slopes",
-    body:  "Controls how moderator effects are parameterised when at least one moderator is present.\n\n" +
-           "Separate (default): each outcome gets its own slope per moderator. " +
-           "With P outcomes and q moderators, the design matrix has P + P·q columns " +
-           "and β contains P intercepts followed by P·q slopes (one per outcome–moderator pair). " +
-           "Coefficient names take the form 'outcome:moderator'. " +
-           "Equivalent to mods = ~outcome*moderator - 1 in metafor.\n\n" +
-           "Common: all outcomes share a single slope per moderator. " +
-           "The design matrix has P + q columns; β contains P intercepts then q shared slopes. " +
-           "Coefficient names are the plain moderator names. " +
-           "Equivalent to mods = ~outcome + moderator - 1 in metafor. " +
-           "Use when theory predicts the same moderator relationship across outcomes and " +
-           "sample size is too small to support outcome-specific estimates.",
+    body:  "How a moderator acts on the outcomes.\n\nSeparate (default): the moderator has its own slope for each " +
+           "outcome. With P outcomes and q moderators there are P·q slopes, named outcome:moderator. In metafor: mods = " +
+           "~ outcome + outcome:moderator - 1.\n\nCommon: the moderator has one slope for all outcomes, named after the " +
+           "moderator. In metafor: mods = ~ outcome + moderator - 1. Use it if the moderator should act on all outcomes " +
+           "alike, or if there are too few studies for separate slopes.",
   },
 
   "mv.forest": {
     title: "MV forest plot",
     body:  "One forest plot per outcome. Each study's effect estimate (square, sized by inverse-variance weight) " +
-           "and 95% CI whisker are shown. The pooled multivariate estimate appears as a diamond below the separator. " +
+           "and CI are shown. The pooled multivariate estimate appears as a diamond below the separator. " +
            "Prediction interval (optional): expected range for a new study's true effect, " +
-           "computed as β̂_p ± t_{k−P−1} · √(τ̂²_p + SE²_p). " +
+           "β̂ ± t · √(τ² + SE²), with β̂, SE and τ² of that outcome and k − P − 1 df (at least 1), for k studies and P outcomes. " +
            "Studies per page: limits rows displayed per plot; the pooled diamond always uses all studies regardless of page.",
   },
 
   "mv.rho": {
     title: "Within-study correlation ρ",
     body:  "Assumed correlation between outcomes measured within the same study. " +
-           "Used by vcalc to impute the within-study covariance matrix V: " +
-           "Cov(yⱼ, yₖ) = ρ · √vⱼ · √vₖ for j ≠ k within the same study. " +
+           "The covariance of the sampling errors of two outcomes in a study is then ρ·√(v₁·v₂), " +
+           "with v₁ and v₂ their variances (as vcalc() in metafor). " +
            "This value is rarely reported in primary studies and must be assumed. " +
-           "ρ = 0 treats outcomes as independent within studies (conservative); " +
-           "ρ = 0.5 is the app default and is commonly used in practice. " +
+           "ρ = 0 treats the outcomes of a study as independent. The default, 0.5, is only a starting point. " +
            "It affects the pooled estimates, their SEs, Ψ and I². " +
-           "Sensitivity to this assumption can be checked by re-running with ρ = 0 and ρ = 0.8. " +
+           "Try other values, for example 0 and 0.8, to see how much the results depend on it. " +
            "ρ must be between −0.999 and 0.999, and above −1/(m − 1) if a study has m different outcomes; otherwise there are no results. " +
            "It is not used if no study has two outcomes.",
   },

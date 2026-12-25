@@ -2226,8 +2226,8 @@ Four distinct approaches exist in the literature and major packages. None is ide
 
 | Approach | WLS weights | ρ in WLS? | Variance components | Sandwich scale | Package |
 |----------|------------|-----------|--------------------|----|---------|
-| **App default** (HTJ 2010 CR1) | Σᵢ⁻¹ via Sherman-Morrison (ρ-structured) | ✓ | none (ω²=0 assumed) | m/(m−p) | — |
-| **App MoM** (`omega2:"MoM"`) | 1/(vᵢⱼ+τ²+ω²) from 2-step | ✗ | ω² (between-cluster) + τ² (within-cluster) via MoM | m/(m−p) | robumeta HIER |
+| **App default** (HTJ 2010 CR1) | Σᵢ⁻¹ via Sherman-Morrison (ρ-structured) | ✓ | none (τ²=ω²=0 assumed) | m/(m−p) | — |
+| **App MoM** (`omega2:"MoM"`) | 1/(vᵢⱼ+τ²+ω²) from 2-step | ✗ | τ² (between-cluster) + ω² (within-cluster) via MoM | m/(m−p) | robumeta HIER |
 | **robumeta CORR** (default) | 1/(kᵢ·avg\_vᵢ+τ²) from 1-step | ✗ | τ² only (single component), cluster-average weights | m/(m−p) | robumeta |
 | **metafor `robust()`** | 1/(vᵢⱼ+τ²\_rma) from fitted rma() | ✗ | uses τ² from prior rma() fit, not re-estimated | m/(m−p), its C/(C−p) | metafor |
 
@@ -2235,9 +2235,9 @@ Four distinct approaches exist in the literature and major packages. None is ide
 
 - **ρ in WLS:** The app default is the only approach that incorporates the assumed within-cluster correlation ρ into the GLS weights (via the Sherman-Morrison inverse of the block-diagonal covariance). All others use diagonal working weights (ignoring within-cluster correlation in the WLS step, handling it only implicitly through the sandwich).
 
-- **Variance components:** The app default and metafor `robust()` do not estimate separate heterogeneity from the cluster structure — they rely on the existing τ² from a prior RE model fit (metafor) or assume ω²=0 (app). The MoM approaches (robumeta HIER/CORR) estimate heterogeneity directly from cluster-level residuals.
+- **Variance components:** The app default and metafor `robust()` do not estimate separate heterogeneity from the cluster structure — they rely on the existing τ² from a prior RE model fit (metafor) or assume none (app). The MoM approaches (robumeta HIER/CORR) estimate heterogeneity directly from cluster-level residuals.
 
-- **robumeta CORR vs HIER:** Both robumeta models use no ρ in WLS, but differ in what they estimate. CORR (robumeta default) uses cluster-average initial weights and estimates a single τ² component. HIER uses 1/vᵢⱼ initial weights and estimates two components (ω² between-cluster, τ² within-cluster). CORR is conceptually closer to a GLS with exchangeable within-cluster correlation; HIER is a two-level random effects model.
+- **robumeta CORR vs HIER:** Both robumeta models use no ρ in WLS, but differ in what they estimate. CORR (robumeta default) uses cluster-average initial weights and estimates a single τ² component. HIER uses 1/vᵢⱼ initial weights and estimates two components (τ² between-cluster, ω² within-cluster, as in robumeta's help page). CORR is conceptually closer to a GLS with exchangeable within-cluster correlation; HIER is a two-level random effects model.
 
 - **SE scale:** All four use m/(m−p), where p counts the intercept: robumeta's `sqrt(N/(N−(p+1)))`, with p without the intercept, is the same. Without moderators it is m/(m−1).
 
@@ -2250,12 +2250,12 @@ Four distinct approaches exist in the literature and major packages. None is ide
   | RVE-3 | x | 0.0481 | 0.0590 | .111 | .155 |
   | `dat.konstantopoulos2011`, year (11 clusters) | year | 0.00988 | 0.01041 | .206 | .228 |
 
-- **When they diverge materially:** If ω²>0 (real between-cluster heterogeneity beyond sampling error), the MoM approaches re-weight studies toward equal-weight-per-cluster, changing point estimates. The app default keeps ρ-structured GLS weights unchanged. For datasets with no between-cluster heterogeneity (ω²≈0), all approaches converge.
+- **When they diverge materially:** If τ²>0 or ω²>0 (real heterogeneity between or within clusters beyond sampling error), the MoM approaches re-weight studies toward equal-weight-per-cluster, changing point estimates. The app default keeps ρ-structured GLS weights unchanged. For datasets without heterogeneity (τ²≈0 and ω²≈0), the approaches are close.
 
 **App default is most faithful to HTJ 2010:** Hedges, Tipton & Johnson (2010, *Research Synthesis Methods* 1:39–65) present the ρ-structured WLS + CR1 sandwich as the primary estimator. The variance-component estimation in robumeta is a later extension (Tipton 2015) aimed at improving SE coverage when cluster sizes are heterogeneous.
 
 **Future UI options to consider:**
-- Expose `omega2:"MoM"` as a checkbox ("Estimate between-cluster heterogeneity") — useful when cluster sizes are heterogeneous and ω² is expected to be non-trivial.
+- Expose `omega2:"MoM"` as a checkbox ("Estimate heterogeneity between and within clusters") — useful when cluster sizes are heterogeneous and τ² is expected to be non-trivial.
 - Add robumeta CORR as a third mode — requires cluster-average initial weights (different first-pass WLS structure from both current modes).
 - Add metafor-style mode — use τ² from the RE pooled estimate as the working variance inflation rather than 0 or MoM-estimated components.
 
