@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
-import { $, window, until, choose, fill, fillMV, addModerator, cell, upload, run, report, download, screenText, htmlText, reportPlots, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, fill, fillMV, addModerator, cell, modCell, upload, run, report, download, screenText, htmlText, reportPlots, chk, finish } from "./ui-test-env.mjs";
 
 const { bcg } = JSON.parse(readFileSync(new URL("../ui_reference.json", import.meta.url)));
 const rows = bcg.counts.map((c, i) => [`T${i + 1}`, ...c, "", ""]);
@@ -150,7 +150,7 @@ globalThis.Worker = class {
     vm.runInNewContext(readFileSync(fileURLToPath(url), "utf8").replace(/^\uFEFF/, ""), { self: this.self, Float64Array, Float32Array, Int32Array, Uint8Array, Uint32Array, Set, Map, Math });
     workers.push(this);
   }
-  postMessage(data) { this.busy = true; if (!hold) setTimeout(() => { if (!this.dead) this.self.onmessage({ data }); this.busy = false; }, 0); }
+  postMessage(data) { this.job = data; this.busy = true; if (!hold) setTimeout(() => { if (!this.dead) this.self.onmessage({ data }); this.busy = false; }, 0); }
   terminate() { this.dead = true; }
 };
 const shown = id => $(id).style.display !== "none";
@@ -194,6 +194,48 @@ busy = start();
 for (let i = 1; i <= rows.length; i++) cell(i, 1).value = "";
 await run();
 chk("and a run that fails", busy.length === 2 && busy.every(b => b.dead) && idle() && $("exportReportHTML").disabled);
+
+// A Multivariate run in between: what a worker finds after it would be said and stored over the Multivariate results
+const MV_ROWS = [0, 1, 2, 3].flatMap(s => [["S" + s, "A", s / 10, 0.04], ["S" + s, "B", s / 5, 0.05]]);
+fill("OR", rows);
+rows.forEach((_, i) => { modCell(i + 1, "year").value = String(1950 + i * 2 % 7); });
+await run();
+hold = false;
+await gosh(); await perm();
+chk("results to switch away from", await goshInReport() && await permInReport());
+fillMV(MV_ROWS);
+await run();
+chk("a Multivariate run: its report has neither", !(await goshInReport()) && !(await permInReport()) && (await report()).includes("Multivariate"));
+$("modeStandard").click();
+await run();
+chk("  back in Standard mode the GOSH plot of the same data is complete, the permutation test can be run", shown("goshPlotBlock") && await goshInReport() && shown("permRunBtn") && !$("permResults").textContent);
+{
+  const slow = start();
+  $("modeMultivariate").click();
+  chk("a switch of mode without a run stops neither: the Standard results are still those shown", slow.length === 2 && slow.every(w => !w.dead));
+  $("modeStandard").click();
+  $("modeMultivariate").click();
+  await run();
+  chk("a Multivariate run stops both", slow.every(w => w.dead) && idle());
+  $("announcer").textContent = "";
+  // As a browser that still delivers what was sent before the worker was stopped
+  const mvReport = await report();
+  slow.forEach(w => { w.onmessage({ data: { type: "error", message: "late" } }); w.onerror({ lineno: 0, message: "" }); });
+  await new Promise(r => setTimeout(r, 150));
+  chk("  a late answer is not said, shown or stored", !/GOSH|ermutation/.test($("announcer").textContent) && idle() && !$("goshInfo").textContent.includes("late") && (await report()).length === mvReport.length, $("announcer").textContent);
+  $("modeStandard").click();
+  await run();
+  hold = false;
+  await gosh(); await perm();
+  chk("  and back in Standard mode they can be started again", await goshInReport() && await permInReport());
+  const running = start();
+  $("modeMultivariate").click();
+  for (const w of running) w.self.onmessage({ data: w.job });
+  await until("the end of both", () => shown("goshPlotBlock") && $("permResults").textContent);
+  chk("after a switch of mode without a run they end in the Standard results and their report", await goshInReport() && await permInReport());
+  $("modeStandard").click();
+  hold = false;
+}
 
 while ($("modTags").querySelector("button")) $("modTags").querySelector("button").click();
 fill("OR", Array.from({ length: 9 }, (_, i) => [`S${i + 1}`, 3 + i % 4, 40, 6 + (i * 5) % 7, 38 + i, "", ""]));

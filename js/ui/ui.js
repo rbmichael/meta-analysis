@@ -901,7 +901,16 @@ function _applyModeToggle() {
   document.getElementById("addStudy").style.display          = isMV ? "none" : "";
   document.getElementById("mvTableWrap").style.display       = isMV ? ""     : "none";
   document.getElementById("mvAddRow").style.display          = isMV ? ""     : "none";
+  _nameImportButton();
   _closeAllPopovers();
+}
+
+// Does the file in the preview go into the Multivariate table? Any other file goes into the Standard table, which is then shown
+const _importsToMV = () => mvState.active && !!getPendingImport()?.mvHeaders;
+// Called when the mode or the preview changes
+function _nameImportButton() {
+  document.getElementById("previewImport").textContent = _importsToMV() ? "Import to MV Table" : "Import to Standard Table";
+  document.getElementById("previewMvHint").style.display = getPendingImport()?.mvHeaders && !mvState.active ? "" : "none";   // it says: change the mode first
 }
 
 function _switchMode(toMV) {
@@ -947,20 +956,13 @@ document.getElementById("csvFile").addEventListener("change", async e => {
     const warn = document.getElementById("csvWarning");
     warn.textContent = `Could not read file: ${err?.message ?? err}`;
     warn.style.display = "block";
-    return;
-  }
-  if (mvState.active) {
-    const pending = getPendingImport();
-    document.getElementById("previewImport").textContent =
-      pending?.mvHeaders ? "Import to MV Table" : "Import";
   }
 });
 document.getElementById("previewImport").addEventListener("click", () => {
-  document.getElementById("previewImport").textContent = "Import";
   const pending = getPendingImport();
   commitPendingDelete();
   const before = _snapshot();
-  if (pending?.mvHeaders && mvState.active) {
+  if (_importsToMV()) {
     commitImportMV(pending.parsed, pending.mvHeaders);
     cancelImport();
     clearResults();
@@ -1009,10 +1011,7 @@ function _restore(session) {
   _hideCsvWarning();
   markStale();
 }
-document.getElementById("previewCancel").addEventListener("click", () => {
-  document.getElementById("previewImport").textContent = "Import";
-  cancelImport();
-});
+document.getElementById("previewCancel").addEventListener("click", cancelImport);
 
 // Escape closes what is on top, and only that: help, then a settings panel, then the import preview
 document.addEventListener("keydown", e => {
@@ -1020,10 +1019,8 @@ document.addEventListener("keydown", e => {
   if (document.querySelector(".onboarding-tip")?.style.display === "") return;     // the tour closes itself
   if (_helpPopover.style.display === "block") hideHelp();
   else if (document.querySelector(".settings-popover:not([hidden])")) _closeAllPopovers();
-  else if (document.getElementById("importPreview").style.display !== "none") {
-    document.getElementById("previewImport").textContent = "Import";
-    cancelImport();
-  } else return;
+  else if (document.getElementById("importPreview").style.display !== "none") cancelImport();
+  else return;
   e.preventDefault();
 });
 document.getElementById("previewEffectType").addEventListener("change", e => refreshPreviewUI(e.target.value));
@@ -1046,23 +1043,16 @@ document.getElementById("modName").addEventListener("keydown", e => { if (e.key 
 document.getElementById("addInteraction").addEventListener("click", addInteractionTerm);
 document.getElementById("addScaleMod").addEventListener("click", addScaleModerator);
 document.getElementById("scaleModName").addEventListener("keydown", e => { if (e.key === "Enter") addScaleModerator(); });
-// With a GLMM and many studies this takes seconds: say so, and let the page show it before the calculation blocks it, as in runAnalysis()
-let _cumulativeWaiting = false;
 document.getElementById("cumulativeOrder").addEventListener("change", async () => {
   dropUndoOffer();                              // as for every setting: Undo would take this choice back too
   scheduleSave();                               // and no results become old, so markStale() is not called
-  if (cumForestPlot.sourceStudies && cumForestPlot.method === "GLMM") {
-    if (_cumulativeWaiting) return;                   // the calculation that waits reads the order when it starts
-    const busy = document.getElementById("cumulativeBusy");
-    _cumulativeWaiting = true;
-    busy.textContent = "Calculating\u2026";
-    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-    try { reorderCumulative(); }
-    finally { _cumulativeWaiting = false; busy.textContent = ""; }
-  } else reorderCumulative();
+  const { sourceStudies, method } = cumForestPlot;
+  if (!sourceStudies) return;
+  if (await whileBusy("Calculating\u2026", reorderCumulative, _slowNote(method, sourceStudies.length))) announce("The cumulative plots are ready.");
 });
+// False if the results have been removed while it waited
 function reorderCumulative() {
-  if (!cumForestPlot.sourceStudies) return;
+  if (!cumForestPlot.sourceStudies) return false;
   const order = document.getElementById("cumulativeOrder").value;
   const sorted = cumForestPlot.sourceStudies.slice();
   if      (order === "precision_desc") sorted.sort((a, b) => a.vi - b.vi);
@@ -1085,6 +1075,7 @@ function reorderCumulative() {
       cumForestOptions: { ...appState.reportArgs.cumForestOptions, results: cumResults, order, currentPage: 0 } };
   }
   _renderGLMMNotes();
+  return true;
 }
 document.getElementById("cumulativeFunnelStep").addEventListener("input", e => {
   if (!cumFunnelPlot.studies) return;
@@ -1626,9 +1617,10 @@ document.getElementById("ciMethod").addEventListener("change", () => {
   syncPLAvailability();
   markStale();
 });
-document.getElementById("ciLevel").addEventListener("change", () => { scheduleSave(); markStale(); });
+// A menu or a checkbox marks the results as out of date on "change", a field that is typed in only on "input": its "change"
+// comes when it loses the focus, and after Ctrl+Enter that is after the run, which has used the value already
 document.getElementById("mccMethod").addEventListener("change", markStale);
-["input", "change"].forEach(type => document.getElementById("fsnTrivial").addEventListener(type, markStale));
+["fsnTrivial", "selCuts", "selWeights"].forEach(id => document.getElementById(id).addEventListener("input", markStale));
 // ---------------- BAYESIAN PRESETS ----------------
 const BAYES_PRESETS = {
   default:   { mu0: 0,   sigmaMu: 1,    sigmaTau: 0.5  },
@@ -1709,7 +1701,7 @@ document.getElementById("selMode").addEventListener("change", () => { syncSelCon
 document.getElementById("selPreset").addEventListener("change", () => { syncSelControls(); markStale(); });
 document.getElementById("selWeightFn").addEventListener("change", () => { syncSelControls(); markStale(); });
 document.getElementById("selSides").addEventListener("change", () => { syncSelControls(); markStale(); });
-["selDirection", "selCuts", "selWeights"].forEach(id => document.getElementById(id).addEventListener("change", markStale));
+document.getElementById("selDirection").addEventListener("change", markStale);
 syncSelControls();
 
 // ---------------- TYPED SETTINGS ----------------
@@ -1748,7 +1740,17 @@ const MAIN_SETTINGS     = ["tauMethod", "ciMethod"];
 const ADVANCED_SETTINGS = ["ciLevel", "mccMethod", "cumulativeOrder", "tfEstimator", "useTrimFill", "useTFAdjusted",
   "selMode", "selPreset", "selSides", "selWeightFn", "selDirection", "selCuts", "selWeights",
   "bayesPreset", "bayesMu0", "bayesSigmaMu", "bayesSigmaTau", "rveWeighting", "rveRho", "threeLevelMethod", "fsnTrivial"];
-const MV_SETTINGS       = ["mvStruct", "mvMethod", "mvCiMethod", "mvSlopes", "mvCiLevel", "mvRho"];
+const MV_SETTINGS       = ["mvStruct", "mvMethod", "mvCiMethod", "mvSlopes", "mvRho"];   // and ciLevel, which both modes use
+
+// The confidence level has a menu in each mode. The analyses, sessions and reports read #ciLevel, so the other one must always show the same.
+// Called after every change of either; `from` is the one that was changed
+function _syncCiLevel(from = "ciLevel") {
+  const { value } = document.getElementById(from);
+  for (const id of ["ciLevel", "mvCiLevel"]) document.getElementById(id).value = value;
+  _checkAdvancedBadge();
+  _checkMvBadge();
+}
+["ciLevel", "mvCiLevel"].forEach(id => document.getElementById(id).addEventListener("change", () => { _syncCiLevel(id); markStale(); }));
 
 // Back to the defaults in index.html
 function resetControls(ids) {
@@ -1758,6 +1760,7 @@ function resetControls(ids) {
     else if (el.tagName === "SELECT") el.selectedIndex = Math.max(0, [...el.options].findIndex(o => o.defaultSelected));
     else                              el.value = el.defaultValue;
   }
+  _syncCiLevel();
   // These two update their hints and the shown value on their events
   document.getElementById("rveWeighting").dispatchEvent(new Event("change"));
   document.getElementById("rveRho").dispatchEvent(new Event("input"));
@@ -1789,25 +1792,14 @@ function _checkMvBadge() {
   document.getElementById("mvSettings")?.classList.toggle("settings-modified", custom);
 }
 
-document.getElementById("mvSettings").addEventListener("change", () => { _checkMvBadge(); scheduleSave(); markStale(); });
-document.getElementById("mvSettings").addEventListener("input",  () => { _checkMvBadge(); scheduleSave(); markStale(); });
+document.getElementById("mvSlopes").addEventListener("change", () => { _checkMvBadge(); markStale(); });
+document.getElementById("mvRho").addEventListener("input",     () => { _checkMvBadge(); markStale(); });
 _checkMvBadge();
 
 // Strip selects: mark stale + save on change (mirrors Standard effectType/tauMethod behavior)
 document.getElementById("mvStruct").addEventListener("change",    () => { scheduleSave(); markStale(); });
 document.getElementById("mvMethod").addEventListener("change",    () => { scheduleSave(); markStale(); });
 document.getElementById("mvCiMethod").addEventListener("change",  () => { scheduleSave(); markStale(); });
-
-// CI width two-way sync: mvCiLevel ↔ ciLevel
-document.getElementById("mvCiLevel").addEventListener("change", e => {
-  document.getElementById("ciLevel").value = e.target.value;
-  _checkAdvancedBadge();
-  scheduleSave(); markStale();
-});
-document.getElementById("ciLevel").addEventListener("change", () => {
-  const mvEl = document.getElementById("mvCiLevel");
-  if (mvEl) { mvEl.value = document.getElementById("ciLevel").value; _checkMvBadge(); }
-});
 
 function resetMvSettings() {
   resetControls([...MV_SETTINGS, "ciLevel"]);
@@ -1830,7 +1822,7 @@ document.getElementById("resetMv").addEventListener("click", resetMvSettings);
   const rveHierHint     = document.getElementById("rveHierHint");
 
   const syncRhoDisplay = () => {
-    rveRhoDisplay.textContent = parseFloat(rveRhoSlider.value).toFixed(2);
+    rveRhoDisplay.textContent = fmt(rveRhoSlider.value, 2);
   };
   const syncWeighting = () => {
     const isHier = rveWeightingEl?.value === "hier";
@@ -1841,8 +1833,7 @@ document.getElementById("resetMv").addEventListener("click", resetMvSettings);
 
   syncRhoDisplay();
   syncWeighting();
-  rveRhoSlider.addEventListener("input",  syncRhoDisplay);
-  rveRhoSlider.addEventListener("change", markStale);
+  rveRhoSlider.addEventListener("input", () => { syncRhoDisplay(); markStale(); });
   rveWeightingEl?.addEventListener("change", () => { syncWeighting(); markStale(); });
   document.getElementById("threeLevelMethod")?.addEventListener("change", markStale);
 }
@@ -1924,7 +1915,7 @@ function applySession(session) {
   choose("tauMethod",       s.tauMethod,       "τ² method");
   choose("ciMethod",        s.ciMethod,        "CI method");
   choose("ciLevel",         s.ciLevel,         "confidence level");
-  el("mvCiLevel").value = el("ciLevel").value;
+  _syncCiLevel();
   choose("cumulativeOrder", s.cumulativeOrder, "cumulative order");
   check("useTrimFill",      s.useTrimFill,     "trim and fill");
   choose("tfEstimator",     s.tfEstimator,     "trim-and-fill estimator");
@@ -2002,8 +1993,7 @@ function applySession(session) {
 
   // Restore risk-of-bias state
   robPlotState.domains = Array.isArray(rob.domains) ? [...rob.domains] : [];
-  robPlotState.data    = Object.create(null);     // by study label, then domain: either may be "__proto__"
-  for (const [label, ratings] of Object.entries(rob.data ?? {})) robPlotState.data[label] = Object.assign(Object.create(null), ratings);
+  robPlotState.data    = _copyRatings(rob.data);
   // A rating that the grid does not offer would show a blank menu, and still be plotted
   Object.values(robPlotState.data).forEach(ratings => Object.keys(ratings).forEach(domain => {
     if (ROB_RATINGS.includes(ratings[domain])) return;
@@ -2276,6 +2266,7 @@ function init() {
     removeScaleModerator,
     clearScaleModerators: () => { scaleModerators = []; renderScaleModTags(); },
     undoable,
+    onPreviewChanged: _nameImportButton,
   });
 
   // Inject callbacks into ui-mv.js (required before MV table or session operations)
@@ -2476,11 +2467,24 @@ const diagnosticsState = {
   showQQ: false, showLabbe: false, showRadial: false,
 };
 const bubblePlotState = { bubbleResult: null, moderators: null, usePartialBubble: false };
-const robPlotState    = {
-  studies: null,
+const robPlotState    = {        // what is typed now
   domains: [],  // string[] — ordered domain names
   data:    {},  // { [studyLabel]: { [domain]: "Low"|"Some concerns"|"High"|"NI"|"" } }
 };
+let robOfRun = null;             // { studies, domains, data } of the last run: what the plots and the reports show
+
+// Without prototypes, because a study or a domain may be named "constructor" or "__proto__"
+function _copyRatings(data) {
+  const copy = Object.create(null);
+  for (const [label, ratings] of Object.entries(data ?? {})) copy[label] = Object.assign(Object.create(null), ratings);
+  return copy;
+}
+function _drawRoBPlots() {
+  if (!robOfRun) return;
+  const { studies, domains, data } = robOfRun;
+  drawRoBTrafficLight(studies, domains, data, { theme: appState.plotTheme });
+  drawRoBSummary(studies, domains, data, { theme: appState.plotTheme });
+}
 
 document.getElementById("exportScale").addEventListener("change", e => {
   appState.exportScale = +e.target.value;
@@ -2611,10 +2615,7 @@ function redrawCachedPlots() {
     drawOrchardPlot(caterpillarPlot.args.studies, caterpillarPlot.args.m, caterpillarPlot.args.profile, { theme, subgroup: appState.reportArgs?.subgroup });
   }
   _drawBubblePlots();
-  if (robPlotState.studies && robPlotState.domains.length > 0) {
-    drawRoBTrafficLight(robPlotState.studies, robPlotState.domains, robPlotState.data, { theme });
-    drawRoBSummary(robPlotState.studies, robPlotState.domains, robPlotState.data, { theme });
-  }
+  _drawRoBPlots();
 }
 
 document.querySelectorAll(".funnel-mode-btn").forEach(btn => {
@@ -2815,7 +2816,7 @@ function clearResults(problem = "") {
   // What redrawCachedPlots() and the plot controls would draw again
   forestPlot.args = funnelPlot.args = caterpillarPlot.args = cumForestPlot.args = cumForestPlot.sourceStudies = null;
   cumFunnelPlot.studies = blupPlot.result = bayesState.result = pCurvePlot.result = pUniformPlot.result = null;
-  diagnosticsState.influence = bubblePlotState.bubbleResult = robPlotState.studies = mvForestState.lastRes = null;
+  diagnosticsState.influence = bubblePlotState.bubbleResult = robOfRun = mvForestState.lastRes = null;
   _deferredDraws.clear();
 
   document.getElementById("results").innerHTML = "";
@@ -2848,8 +2849,8 @@ function _dropOldGosh(studies, profile) {
 // -----------------------------------------------------------------------------
 // runGosh()
 // -----------------------------------------------------------------------------
-// Spins up a gosh.worker.js Web Worker (with chunked-setTimeout fallback for
-// file:// origins that block Workers) and renders the GOSH plot on completion.
+// Spins up a gosh.worker.js Web Worker (with a fallback on the main thread
+// for file:// origins that block Workers) and renders the GOSH plot on completion.
 // Cancels any previously running Worker before starting a new one.
 // -----------------------------------------------------------------------------
 function runGosh() {
@@ -2950,6 +2951,7 @@ function runGosh() {
     workerOk = true;
 
     w.onmessage = function(e) {
+      if (goshState.worker !== w) return;                    // stopped, and this was still under way
       const msg = e.data;
       if (msg.type === "progress") {
         onProgress(msg.done, msg.total);
@@ -2962,6 +2964,7 @@ function runGosh() {
       }
     };
     w.onerror = function(e) {
+      if (goshState.worker !== w) return;
       // Worker.onerror fires for two distinct cases:
       //
       // 1. Load failure (e.g. file:// security restriction in Chrome):
@@ -3104,6 +3107,7 @@ function _startPermTest() {
     workerOk = true;
 
     w.onmessage = function (e) {
+      if (permState.worker !== w) return;                    // stopped, and this was still under way
       const msg = e.data;
       if (msg.type === "progress") {
         onProgress(msg.done, msg.total);
@@ -3116,6 +3120,7 @@ function _startPermTest() {
       }
     };
     w.onerror = function (e) {
+      if (permState.worker !== w) return;
       permState.worker = null;
       if (e.lineno > 0) {
         onError(e.message || "Worker crashed");
@@ -3669,13 +3674,8 @@ function _renderForestAndBubbles(ctx) {
   const elRobSection = document.getElementById("robSection");
   const hasRoB = robPlotState.domains.length > 0 && studies.length > 0;
   elRobSection.style.display = hasRoB ? "" : "none";
-  if (hasRoB) {
-    robPlotState.studies = studies;
-    drawIfVisible("robSection", () => {
-      drawRoBTrafficLight(studies, robPlotState.domains, robPlotState.data, { theme: appState.plotTheme });
-      drawRoBSummary(studies, robPlotState.domains, robPlotState.data, { theme: appState.plotTheme });
-    });
-  }
+  robOfRun = hasRoB ? { studies, domains: [...robPlotState.domains], data: _copyRatings(robPlotState.data) } : null;
+  if (hasRoB) drawIfVisible("robSection", _drawRoBPlots);
 
   // ── Validation warnings + run-state badges ────────────────────────────────────
   _renderGLMMNotes();
@@ -3765,7 +3765,6 @@ function _renderAllResults(ctx) {
     renderRegressionPanel(reg ?? {}, method, ciMethod, kExcluded, _allTermMods, alpha, studies, ctx.m.isMH || ctx.m.isPeto ? ivNote : "");
   }
   document.getElementById("permSection").style.display = appState.results.reg && !appState.results.reg.isGLMM ? "" : "none";   // not for location-scale models or a GLMM
-  _clearPermResults();
 
   appState.results.alpha = alpha;   // of this run, for contrasts tested later
 
@@ -3777,7 +3776,6 @@ function _renderAllResults(ctx) {
 
 // The run in Standard mode. Returns "" or, if there are no results, the reason.
 function _runStandardAnalysis() {
-  _stopGosh();
   document.querySelectorAll(".results-section").forEach(d => { d.removeAttribute("open"); d.style.display = ""; });
   // Restore standard forest area (may have been hidden by a prior MV run)
   const _sf = document.getElementById("forestSection");
@@ -3880,11 +3878,12 @@ function _runStandardAnalysis() {
 // ── Thin coordinator ──────────────────────────────────────────────────────────
 // A GLMM fits its model once for each study that is left out or added: with many studies a run takes seconds
 const GLMM_MANY = 100;
+const _slowNote = (method, k) => method === "GLMM" && k >= GLMM_MANY ? "With a GLMM and this many studies, this can take a while." : "";
 function _runNote() {
   if (mvState.active || document.getElementById("tauMethod").value !== "GLMM") return "";
   const studies = [...document.querySelectorAll("#inputTable tr")]
     .filter(row => row.querySelector("input") && !row.classList.contains("row-pending-delete") && !isEmptyRow(row));
-  return studies.length >= GLMM_MANY ? "With a GLMM and this many studies, this can take a while." : "";
+  return _slowNote("GLMM", studies.length);
 }
 
 async function runAnalysis() {
@@ -3898,6 +3897,10 @@ async function runAnalysis() {
       scheduleSave();
       _hideCsvWarning();
       document.getElementById("convergenceToast").hidden = true;   // of the run before
+      // In both modes: GOSH and the permutation test belong to the results that are replaced now. A switch of mode alone
+      // stops neither: until the next run those results are still shown, and are still what a report is made of
+      _stopGosh();
+      _clearPermResults();
       if (_tableIsEmpty()) {
         if (mvState.active) updateMVValidationWarnings(); else revalidateTable();
         problem = NOTHING_TO_RUN;

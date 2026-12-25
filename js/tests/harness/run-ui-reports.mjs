@@ -238,6 +238,37 @@ const [inHTML, inWord] = [titles(htmlText(big)), titles(await wordText())];
 chk("the figures have the same numbers and titles in both reports", inHTML.length > 10 && inHTML.join() === inWord.join(), inHTML.filter((t, i) => t !== inWord[i]).join(" | "));
 chk("orchard plot: the note says where the studies without a group are", await both(t => t.includes("Studies without a group are shown under “No group”")));
 
+console.log("--- Risk of bias: the ratings of the run ---");
+$("robSection").open = false;                                            // closed: drawn when it is opened, or for a report
+fill("OR", bcg);
+const domain = name => { $("robDomainInput").value = name; $("addRobDomain").click(); };
+const rate = value => $("robDataGrid").querySelectorAll("select").forEach(s => { s.value = value; s.dispatchEvent(new window.Event("change", { bubbles: true })); });
+const robPlots = () => ["robTrafficLight", "robSummary"].map(id => $(id).outerHTML).join(), openRob = () => { $("robSection").open = true; $("robSection").dispatchEvent(new window.Event("toggle")); };
+const inReport = async () => { const html = await report(); return ["Risk-of-bias Traffic Light", "Risk-of-bias Summary"].map(h => reportPlots(html, h).map(s => s.outerHTML).join()).join(); };
+rate("High"); domain("Blinding"); rate("High");
+await run();
+openRob();
+const ofRun = robPlots();
+await run();
+const reportOfRun = await inReport();
+chk("the plots are in the report", reportOfRun.length > 2000 && $("robTrafficLight").textContent.includes("Blinding"));
+$("robSection").open = false; await run();
+rate("Low"); domain("Attrition"); rate("Low");                            // after the run, before the section is opened
+openRob();
+chk("ratings changed after the run: not in the plots that are drawn when the section is opened", robPlots() === ofRun, $("robTrafficLight").textContent.slice(0, 200));
+choose("plotTheme", "bw");
+const bw = robPlots();
+chk("  nor after another plot style", bw !== ofRun && !$("robTrafficLight").textContent.includes("Attrition") && $("robTrafficLight").textContent.includes("Blinding"));
+choose("plotTheme", "default");
+chk("  and back", robPlots() === ofRun);
+chk("  nor in the report", await inReport() === reportOfRun);
+while ($("robDomainTags").querySelector("button")) $("robDomainTags").querySelector("button").click();
+choose("plotTheme", "bw");
+chk("all domains removed after the run: the plots of the run follow the style", robPlots() === bw);
+choose("plotTheme", "default");
+await run();
+chk("the next run has none", $("robSection").style.display === "none" && !(await report()).includes("Risk-of-bias"));
+
 console.log("--- A dark app: Word and print are for white paper ---");
 const theme = document.documentElement.dataset.theme;
 document.documentElement.dataset.theme = "dark";

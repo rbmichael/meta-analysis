@@ -102,8 +102,8 @@ if (!PART || PART === "4") {
   await run();
   // The calculation blocks the page, so the page first says that it is busy. The last order chosen counts
   choose("cumulativeOrder", "precision_desc"); choose("cumulativeOrder", "effect_desc");
-  chk("a new cumulative order with a GLMM: says that it is busy", $("cumulativeBusy").textContent === "Calculating…");
-  const calculated = () => until("cumulative order", () => !$("cumulativeBusy").textContent);
+  chk("a new cumulative order with a GLMM: the overlay says that it is busy", !$("busyOverlay").hidden && $("busyText").textContent === "Calculating…");
+  const calculated = () => until("cumulative order", () => $("busyOverlay").hidden);
   await calculated();
   chk("the note below the cumulative plot follows the order", screenText("cumulativeNote").startsWith("Studies added from largest to smallest effect") && screenText("cumulativeNote").includes("Each step is a GLMM"), screenText("cumulativeNote"));
   choose("cumulativeOrder", "input");
@@ -179,7 +179,7 @@ if (!PART || PART === "5") {
   console.log("--- Plots, changed after the run ---");
   await live("forest plot: FE", "forestPlot", "Forest Plot", () => document.querySelector('.forest-pool-btn[data-display="FE"]').click(), "FE = fixed effect");
   await live("forest plot: both", "forestPlot", "Forest Plot", () => document.querySelector('.forest-pool-btn[data-display="Both"]').click(), "FE = fixed effect");
-  await live("cumulative order", "cumulativePlot", "Cumulative Forest Plot", () => choose("cumulativeOrder", "effect_desc"), "Studies added from largest to smallest effect");
+  await live("cumulative order", "cumulativePlot", "Cumulative Forest Plot", async () => { choose("cumulativeOrder", "effect_desc"); await until("the order", () => $("busyOverlay").hidden); }, "Studies added from largest to smallest effect");
   await live("funnel plot: contours", "funnelPlot", "Publication Bias", () => document.querySelector('.funnel-mode-btn[data-mode="contour"]').click());
   await live("profile likelihood on the scale of τ", "profileLikTau2Plot", "Profile Likelihood for τ²", () => choose("profileLikScale", "tau"));
   for (const theme of ["cochrane", "jama", "bw"]) await live(`plot theme: ${theme}`, "forestPlot", "Forest Plot", () => choose("plotTheme", theme));

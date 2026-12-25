@@ -54,6 +54,7 @@ let _cb = {
   getScaleModerators:   () => [],
   removeScaleModerator: (_name) => {},
   clearScaleModerators: () => {},
+  onPreviewChanged:     () => {},  // the file in the import preview, or how it is read, has changed
   undoable:             (_text, action) => action(),   // runs an action that removes typed data, and offers to undo it
 };
 
@@ -924,8 +925,7 @@ export function refreshPreviewUI(type) {
   document.getElementById("previewProblems").style.display = problems.length || notes.length ? "" : "none";
   document.getElementById("previewImport").disabled = problems.length > 0;
 
-  const mvHint = document.getElementById("previewMvHint");
-  if (mvHint) mvHint.style.display = _pendingImport.mvHeaders ? "" : "none";
+  _cb.onPreviewChanged();
 }
 
 /** Phase 1 — parse the file and show the preview panel without touching the table. */

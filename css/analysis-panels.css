@@ -177,7 +177,6 @@
   border-bottom: 1px solid var(--border);
   margin-bottom: 4px;
 }
-#cumulativeBusy { margin-left: 8px; color: var(--fg-muted); font-size: var(--font-size-sm); }
 
 /* ================================================================
    CUMULATIVE FUNNEL CONTROLS

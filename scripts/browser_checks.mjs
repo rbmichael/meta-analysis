@@ -739,6 +739,30 @@ async function checkTypedSettings(t) {
     await page.openSections();
     if (!(await results("pubBiasStats")).includes("Orwin): not calculated. Threshold: “abc” is not a number.")
       || !(await results("bayesSummary")).includes("Prior SD of μ, σ(μ): Enter a number.")) throw new Error("the panels do not say why there are no numbers");
+
+    // Ctrl+Enter in a field that was typed in: its "change" comes when it loses the focus, after the run has used the value
+    const stale = () => page.evaluate(() => document.getElementById("inputStaleBadge").checkVisibility() || document.getElementById("toggleResults").classList.contains("stale"));
+    for (const [mode, id, panel, value, shows] of [["Standard", "fsnTrivial", "advancedSettings", "0.3", ["pubBiasStats", "trivial = 0.3"]], ["Standard", "selCuts", "advancedSettings", "0.05, 1", null],
+      ["Multivariate", "mvRho", "mvSettings", "0.7", null]]) {
+      await page.clickOn("#toggleInput");
+      if (mode === "Multivariate") await fillMultivariate(page);
+      if (id === "selCuts") { await page.setValue("#selMode", "mle"); await page.setValue("#selWeightFn", "stepfun"); }
+      await page.run();
+      await page.clickOn("#toggleInput");
+      await page.clickOn(`[data-popover="${panel}"]`);
+      await page.clickOn(`#${id}`);
+      await page.evaluate(id => document.getElementById(id).select(), id);
+      await page.send("Input.insertText", { text: value });
+      if (!await stale()) throw new Error(`${id}: typing does not mark the results as out of date`);
+      await page.evaluate(id => { window.__changed = 0; document.getElementById(id).addEventListener("change", () => { window.__changed++; }); }, id);
+      await page.press("Enter", { ctrl: true });
+      await page.waitFor("the run to end", () => !document.getElementById("run").disabled && document.getElementById("inputSection").style.display === "none");
+      await page.clickOn("#toggleInput");
+      await sleep(200);
+      if (!await page.evaluate(() => window.__changed)) throw new Error(`${id}: the field was not left`);
+      if (await stale()) throw new Error(`${id}: new results are marked as out of date after Ctrl+Enter`);
+      if (shows && !(await results(shows[0])).includes(shows[1])) throw new Error(`${id}: the typed value was not used`);
+    }
   } catch (e) { await t.fail("typed-settings", e.message, page); }
   await checkNoErrors(t, page, "console", "typed-settings");
   await page.close();
@@ -1129,6 +1153,27 @@ async function checkBusy(t) {
       });
       if (took > 350) { if (i < 4) continue; await t.fail("busy", `no run of the example took under 350 ms (${took} ms)`, page); break; }
       if ((await readFrames(page, frames, place)).some(f => f.visible)) await t.fail("busy", `it flashes in a run of ${took} ms`, page);
+      break;
+    }
+
+    // Nor does a new order of the cumulative plots, with a fast estimator
+    await page.openSections();
+    for (const [i, order] of ["effect_desc", "effect_asc", "precision_desc", "precision_asc"].entries()) {
+      let took;
+      const frames = await page.film(async () => {
+        took = await page.evaluate(async order => {
+          const start = Date.now(), overlay = document.getElementById("busyOverlay"), el = document.getElementById("cumulativeOrder");
+          el.value = order;
+          el.dispatchEvent(new Event("change", { bubbles: true }));
+          if (overlay.hidden) return "no overlay";
+          while (!overlay.hidden) await new Promise(r => setTimeout(r, 5));
+          return Date.now() - start;
+        }, order);
+        await sleep(600);
+      });
+      if (took > 350 && i < 3) continue;
+      if (!(took <= 350)) await t.fail("busy", `a new cumulative order: ${took} ms`, page);
+      else if ((await readFrames(page, frames, place)).some(f => f.visible)) await t.fail("busy", `it flashes for a new cumulative order of ${took} ms`, page);
       break;
     }
 

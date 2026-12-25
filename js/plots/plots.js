@@ -2080,7 +2080,7 @@ export function drawPCurve(result, options = {}) {
 
   // ---- Scales ----
   // x: band scale for the 5 bins
-  const binLabels = bins.map(b => `${b.lo.toFixed(2)}–${b.hi.toFixed(2)}`);
+  const binLabels = bins.map(b => `${fmt(b.lo, 2)}–${fmt(b.hi, 2)}`);
   const x = d3.scaleBand()
     .domain(binLabels)
     .range([0, iW])

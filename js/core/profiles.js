@@ -53,6 +53,7 @@
 
 import { hedgesG, parseCounts, gorFromCounts, tetrachoricFromCounts, continuityCorrect, hyperg2F1_ucor, normalQuantile, hedgesJ, clamp01, fromArcsine } from "./utils.js";
 import { MIN_VAR, Z_95 } from "./constants.js";
+import { fmtEst } from "./format.js";
 
 function clampVi(x) { return x < MIN_VAR ? MIN_VAR : x; }
 
@@ -1184,7 +1185,7 @@ const _profileSpecs = {
         if (Math.abs(r_bis) > 1)
           w.push(`${label}: |r_bis| > 1 — extreme group split; biserial correlation unreliable`);
         else if (isFinite(s.p) && (s.p < 0.1 || s.p > 0.9))
-          w.push(`${label}: extreme group proportion (p = ${s.p.toFixed(2)}) — biserial estimate may be unstable`);
+          w.push(`${label}: extreme group proportion (p = ${fmtEst(s.p)}) — biserial estimate may be unstable`);
       }
       return w;
     },

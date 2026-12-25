@@ -1,5 +1,5 @@
 ﻿// =============================================================================
-// perm.worker.js â€” Web Worker for permutation test computation
+// perm.worker.js — Web Worker for permutation test computation
 // =============================================================================
 // Permutes rows of the design matrix X (moderator values) while keeping yi and
 // vi fixed, then re-estimates tau2 for each permutation.  Builds the null
@@ -14,7 +14,7 @@
 //
 // Protocol
 // --------
-// Main thread â†’ Worker (one message to start):
+// Main thread → Worker (one message to start):
 //   postMessage({
 //     yi:       Float64Array(k),
 //     vi:       Float64Array(k),
@@ -24,13 +24,15 @@
 //     seed:     number,              // default 12345
 //     p:        number,              // columns in X (includes intercept)
 //     k:        number,
-//     method:   string,              // "REML" | "DL" | "PM" | "ML" | "HS" | "HE"
+//     method:   string,              // a τ² estimator, see estimateTau2()
+//     test:     string,              // "z" | "t" | "KH", as in perm.js
+//     chi2Median: number,            // median of χ² with k − p df, for PMM and GENQM
 //     nMods:    number,
 //     modRows:    Float64Array,      // per moderator: the combinations of coefficients that are tested, p factors each
 //     modColLens: Int32Array         // how many combinations each moderator has
 //   })
 //
-// Worker â†’ Main thread:
+// Worker → Main thread:
 //   { type: 'progress', done, total, pct }
 //   { type: 'done', QM_dist, modQM_dist, nPerm, nMods }
 //       Typed arrays are *transferred* (zero-copy).
@@ -41,35 +43,30 @@
 // Shadowed functions (keep in sync when updating upstream)
 // --------------------------------------------------------
 // This file is self-contained to support classic Workers on file://.  When
-// any upstream function changes, apply the equivalent change here and update
-// the line ranges below.  Note: worker functions use flat (row-major)
-// Float64Arrays throughout; upstream uses 2-D JS arrays.  The sync-check in
-// run_tests.mjs verifies the PRNG constant, TOL, and estimateTau2 dispatch.
+// any upstream function changes, apply the equivalent change here.  Note:
+// worker functions use flat (row-major) Float64Arrays throughout; upstream uses
+// 2-D JS arrays.  The sync-check in run_tests.mjs verifies the PRNG constant,
+// the exact copies and the estimateTau2 dispatch.
 //
-//   Worker symbol    Upstream                            Lines (upstream)
-//   â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€  â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€  â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-//   mulberry32       gosh.js / perm.js â€” mulberry32      gosh.js 72â€“80
-//                                                        perm.js 41â€“49
-//   matInv           linalg.js â€” matInverse (flat array) 70â€“110
-//   subMatrix        perm.js â€” subMatrix (flat array)    64â€“66
-//   quadForm         perm.js â€” quadForm (flat array)     71â€“80
-//   quadFormRow      worker-specific helper              â€”
-//   fisherYates      perm.js â€” fisherYates               54â€“59
-//   cholFactor       linalg.js â€” cholFactor (flat array) 162â€“179
-//   cholInverse      linalg.js â€” cholInverse (flat array)218â€“227
-//   wlsSolve         linalg.js â€” wlsCholesky (flat array)232â€“257
-//   separateHeavy    linalg.js - separateHeavy (exact copy; so are tau2Step, tau2Settled, highestTau2, fromTypical, withoutNoise)
-//   unevenWls        linalg.js - unevenWls (flat array)
-//   residuals, freeOf perm.js - free, and the residuals beside it
-//   rowDot           worker-specific helper              â€”
-//   tau2DL           perm.js â€” tau2DL                    85â€“97
-//   highestTau2      tau2.js - highestTau2 (exact copy)
-//   tau2Likelihood   tau2.js - likelihoodCore
-//   tau2PM           perm.js â€” tau2PM                    163â€“181
-//   tau2HS           perm.js â€” tau2HS                    186â€“199
-//   tau2HE           perm.js â€” tau2HE                    204â€“217
-//   estimateTau2     perm.js â€” estimateTau2              222â€“229
-//   computeQMs       perm.js â€” inline in permTestSync    258â€“329
+//   Worker symbol                    Upstream
+//   ───────────────────────────────  ─────────────────────────────────────────
+//   mulberry32, fisherYates,
+//   subMatrix, quadForm,
+//   estimateTau2                     perm.js, the same names
+//   computeQMs, testScale            perm.js, in permTestSync() and modQM()
+//   residuals, freeOf                perm.js, free() and the residuals beside it
+//   matInv                           linalg.js, matInverse()
+//   cholFactor, cholInverse,
+//   unevenWls, evenWls               linalg.js, the same names
+//   wlsSolve                         linalg.js, wlsCholesky()
+//   separateHeavy, UNEVEN            linalg.js, exact copies
+//   fromTypical, withoutNoise        utils.js, exact copies
+//   tau2Step, tau2Settled,
+//   highestTau2                      tau2.js, exact copies
+//   tau2Likelihood                   tau2.js, likelihoodCore()
+//   tau2DL, tau2PM, tau2HS, tau2SJ,
+//   tau2SQGENQ, tau2HE               tau2.js, tau2Core_DL() and so on
+//   quadFormRow, rowDot              only here
 // =============================================================================
 
 'use strict';
@@ -88,7 +85,7 @@ function mulberry32(seed) {
 }
 
 // ---------------------------------------------------------------------------
-// Gauss-Jordan matrix inverse for a pÃ—p matrix stored flat (row-major).
+// Gauss-Jordan matrix inverse for a p×p matrix stored flat (row-major).
 // Returns a new Float64Array of length p*p, or null if singular.
 // ---------------------------------------------------------------------------
 function matInv(A, p) {
@@ -136,7 +133,7 @@ function matInv(A, p) {
 }
 
 // ---------------------------------------------------------------------------
-// Extract square sub-block of flat pÃ—p matrix for given row/col indices.
+// Extract square sub-block of flat p×p matrix for given row/col indices.
 // Returns Float64Array(n*n).
 // ---------------------------------------------------------------------------
 function subMatrix(V, p, idxs, n) {
@@ -150,7 +147,7 @@ function subMatrix(V, p, idxs, n) {
 }
 
 // ---------------------------------------------------------------------------
-// Quadratic form: v' A v  for nÃ—n flat matrix A and n-vector v.
+// Quadratic form: v' A v  for n×n flat matrix A and n-vector v.
 // ---------------------------------------------------------------------------
 function quadForm(A, n, v) {
   let result = 0.0;
@@ -195,7 +192,7 @@ function fisherYates(arr, k, rand) {
 }
 
 // ---------------------------------------------------------------------------
-// Cholesky factorization of flat pÃ—p SPD matrix. Returns L (flat pÃ—p) or null.
+// Cholesky factorization of flat p×p SPD matrix. Returns L (flat p×p) or null.
 // ---------------------------------------------------------------------------
 function cholFactor(A, p) {
   let L = new Float64Array(p * p);
@@ -217,7 +214,7 @@ function cholFactor(A, p) {
 
 // ---------------------------------------------------------------------------
 // Inverse of LL' via column-by-column forward+back substitution.
-// Returns flat pÃ—p inverse (Float64Array).
+// Returns flat p×p inverse (Float64Array).
 // ---------------------------------------------------------------------------
 function cholInverse(L, p) {
   let inv = new Float64Array(p * p);
@@ -342,7 +339,7 @@ function evenWls(X_flat, yi, w, k, p, chol) {
 }
 
 // ---------------------------------------------------------------------------
-// Dot product X_i . beta  (single row of X_flat Ã— p-vector beta).
+// Dot product X_i . beta  (single row of X_flat × p-vector beta).
 // ---------------------------------------------------------------------------
 function rowDot(X_flat, i, beta, p) {
   let s = 0.0, base = i * p;

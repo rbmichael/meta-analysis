@@ -8,6 +8,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Results that change
+Most results are the same as in 1.7.0. These are the ones to look at again; the details are under "Fixed".
+
+- **For everybody who used them:** I² within and between clusters of the three-level model (lower, often much), I² per outcome in Multivariate mode (mostly higher), and p-values of the permutation test (slightly).
+- **For about 5% of datasets:** trim-and-fill, where the missing studies are now looked for on the other side.
+- **Only for some data:** tetrachoric correlations above about 0.97 or below −0.97; confidence limits of arcsine proportions, R² (Fisher's z) and Cronbach's α (ABT, AHW) that went beyond 0 or 1; the median-unbiased τ² (GENQM) with about 80 studies or more;
+  the three-level model with typical variances below about 0.0001; intervals of τ², I² and H² with Mantel-Haenszel or Peto at 90% or 99%; robust standard errors that rest on studies without residuals; and in rare cases τ² with very unequal variances.
+- **Only in comparison with other software:** the log-likelihood of the three-level model (REML) and the location-scale model.
+
 ### Added
 - **Undo** for everything that replaces or removes typed data: clearing the table or a row, importing a CSV file, loading a session, and removing a moderator, a scale moderator or a risk-of-bias domain. It is offered for 20 seconds, until something is changed.
 - **A notice when the work is not saved automatically:** the browser blocks or has run out of storage, or another tab of the app has saved other work. That work is then not overwritten; "Save this tab instead" does it on request. Leaving a page whose work is not saved asks first.
@@ -24,7 +33,6 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Messages below the table:** one line for each row that is left out, naming the row and the columns as the table does, with what is missing or wrong. Errors (red) are only what stops a run. Advice such as a small
   sample size is given only for rows that are analysed, and the Multivariate mode names each row that it leaves out, also one without a moderator value or with the same study and outcome as another.
 - **Ctrl+Shift+C** clears the table that is shown, also in Multivariate mode, and removes the results instead of running on the empty table.
-
 - **Plots:** the forest plot has column headings, numbers and an axis on every page, and name and number columns as wide as they need to be. Legends stand above the plots and show the line or marker, ticks are at round numbers, and the pooled diamond has a solid
   outline also with Knapp-Hartung. Outliers are hollow in the Black & white style. Up to eight groups have different colours, dark enough to read; the ninth starts again, with another marker.
 - **Axis of effects:** measures without a value of "no effect" (such as proportions, rates, means and reliabilities), and effects far from it, no longer have an axis around 0 in the funnel, caterpillar, orchard and BLUP plots, with all studies at its edge. The axes of the L'Abbé plot end just above the highest rate.
@@ -32,6 +40,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   R² (Fisher's z) and Cronbach's α (ABT, AHW) the numbers say 0 or 1 there, and the interval ends without an arrow.
 - **Risk-of-bias plots:** each rating has a sign as well as a colour (+ Low, − Some concerns, × High, ? No information), and "Not rated" is told apart from "No information".
 - **Printed report:** plots no longer each start on a new page; a plot stays with its title and note.
+- **Covariance matrices as CSV** have 10 significant digits instead of 6 decimals, which were too few for small variances.
+- **τ² list:** the abbreviation comes first (*GLMM – Generalized linear mixed model*), so that it is not cut off.
 
 ### Removed
 - **Fail-safe N, the setting "Direction".** It changed no number: Rosenthal's sum of z-values is squared, and Orwin's fail-safe N uses the size of the effect. Sessions saved with it still load.
@@ -91,7 +101,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Reports, values that only the screen had:** the p-value of Q; for effects such as odds ratios, the pooled estimates, intervals and prediction interval on the scale of the analysis (log or logit); the comparison of the RVE
   estimate with the RE estimate; and why RVE or the three-level model has no result.
 - **About, README and tutorial** are corrected in the same way as the guide, among others on the prediction interval, the intervals for τ², I² and H², Henmi-Copas, the selection models, RVE, the three-level model, curves and interactions, priors, GOSH and the browsers that the app needs. Both reference lists are now those of the guide. The tutorial named buttons and sections that do not exist.
-- **Phones and narrow windows:** the effect type, τ² and CI menus, the settings menus, the Multivariate settings, the import preview, messages below the table, risk-of-bias names and result lines are no longer cut off. Tables that are wider than the window scroll in their own box, with a fade at the edge where there is more, and can be scrolled with the keyboard. Below 1200 px the jump list is a bar at the bottom; on a phone the guide's list of topics is above the text.
+- **Phones and narrow windows:** the effect type, τ² and CI menus, the settings menus, the Multivariate settings, the import preview, messages below the table, risk-of-bias names and result lines are no longer cut off. Tables that are wider than the window scroll in their own box, with a fade at the edge where there is more, and can be scrolled with the keyboard, so that the page itself no longer scrolls sideways. Below 1200 px the jump list is a bar at the bottom; on a phone the guide's list of topics is above the text.
 - **Low windows and zoom:** settings panels and the help stay inside the window and scroll, so their buttons can be reached. Text enlarged to 200% wraps.
 - **Touch:** small buttons, menus and checkboxes are larger on narrow and touch screens, fields do not zoom the page on an iPhone, and a tap on a plot point shows its tooltip, which stays inside the window.
 - **Long study names** were cut to 40 characters in the study and leave-one-out tables, and a name with `&` or `<` could end in part of a code such as `&am…`. They are shown whole.
@@ -103,6 +113,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Contrast** of field borders, table lines, the focus and selection marks, notes and status badges in both themes now meets WCAG 2.1 AA.
 - **Multivariate mode, removing a moderator** that was not the last one left its values under the name of the next moderator.
 - **CSV files read wrongly:** lines ending with CR only, a quote inside a value (`12" pipe`, which swallowed the rows after it) and a semicolon file whose names are `yi;vi` with decimal commas. `1,000` is no longer read as 1 where nothing in the file shows that the comma is a decimal comma. `NA` in a numeric moderator no longer makes it categorical. A minus sign as printed (−) is a minus sign in cells and files too. A value such as `1.000` in a file with decimal commas no longer makes the file be read with decimal points, and the preview says that it is read as 1. Ordinal counts written as `10,20` stay two counts.
+- **Import preview:** the button names the table that is filled, also after a change of mode, and the advice to change to Multivariate mode is no longer shown to those who are already there.
+- **Confidence level:** "Reset to defaults" in Standard mode left the menu of Multivariate mode at, for example, 90%, while 95% was used.
+- **Multivariate mode:** a run now stops a GOSH plot or permutation test that is still being calculated. It could be announced over the new results.
+- **Risk-of-bias plots** in a report showed ratings that were changed after the run. They now belong to the run, as everything else in it.
 - **Cleared work came back:** after Ctrl+Shift+C a reload brought the old rows back.
 - **A browser that blocks storage** showed a page on which nothing worked. A damaged autosaved draft stopped the page at every load.
 - **A session file without settings or studies** emptied the table; it is now refused.
@@ -119,7 +133,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **A value that could not be read was replaced by the default** in the columns that may be left blank (such as `r` = `0,7`, which counted as 0.5). The row now says that it is not a number.
 - **"Computation failed" without a reason:** SMCC with `r` = 1 and equal SDs, tetrachoric tables whose correlation cannot be told from −1 or 1, and ordinal counts without overlap between the groups now say why they cannot be used.
 - **Messages that no longer applied** stayed after a change of the effect type, deleting, reordering, removing a moderator, changing the mode and similar; now they always belong to what the table holds.
-- **Quick or double presses:** pressing delete twice could lose the row without Undo; a run started just after typing was marked as out of date; Alt+↑ / Alt+↓ moved a row only once; a button pressed again while it
+- **Quick or double presses:** pressing delete twice could lose the row without Undo; a run started just after typing, in the table or in a settings field, was marked as out of date; Alt+↑ / Alt+↓ moved a row only once; a button pressed again while it
   said "Saved" kept that name; a deletion waiting in one mode's table stayed when a row was deleted in the other.
 - **Tour of the first visit:** it could not be closed if the browser blocks storage, its card reached outside narrow screens, it stayed over the results after Ctrl+Enter, and it named a wrong number of effect types.
 - **Settings that cannot be used were replaced without saying so:** an Orwin threshold of 0 was shown while 0.1 was used (-1: 0.001), an empty or mistyped prior mean counted as 0, an empty prior SD was set to 0.01 or 1, cutpoints that
@@ -178,12 +192,6 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Subgroups:** a group name of only spaces, in data from a file, counted in the total Q but in no group.
 - **GENQM in a meta-regression** took more than a minute with 300 studies. It now takes less than a second.
 - **Multivariate model:** in rare cases "did not converge" was shown although another start of the search had converged on the same solution.
-- **Small screens:** wide tables, plot buttons and the forest plots of Multivariate mode no longer make the whole page scroll sideways.
-
-### Changed
-- **Covariance matrices as CSV** have 10 significant digits instead of 6 decimals, which were too few for small variances.
-- **τ² list:** the abbreviation comes first (*GLMM – Generalized linear mixed model*), so that it is not cut off.
-- **Cumulative analysis with a GLMM:** while a new order is calculated, which can take seconds with many studies, the page says so.
 
 ---
 

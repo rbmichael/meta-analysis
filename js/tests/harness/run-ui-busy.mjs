@@ -155,6 +155,20 @@ fill("OR", many(100));
 choose("tauMethod", "GLMM");
 seen = await during(run);
 chk("100 studies: the note, shown and said", seen?.note === NOTE && seen.said.includes(NOTE), JSON.stringify(seen));
+// A new order of the cumulative plots, whose GLMMs are calculated again
+const reorder = async order => {
+  written.length = 0;
+  const before = $("cumulativePlot").innerHTML;
+  choose("cumulativeOrder", order);
+  const at = { ...state(), waits: $("cumulativePlot").innerHTML === before };
+  await until("the new order", () => !shown());
+  const drawn = $("cumulativePlot").innerHTML !== before;
+  await until("the announcement", () => announced().includes("The cumulative plots are ready."));
+  return { ...at, drawn };
+};
+$("cumulativeSection").open = true; $("cumulativeSection").dispatchEvent(new window.Event("toggle"));
+let order = await reorder("effect_desc");
+chk("a new cumulative order: up before the work, with the note, then gone", order.shown && order.text === "Calculating…" && order.note === NOTE && order.said.includes(NOTE) && order.waits && order.drawn, JSON.stringify(order));
 cell(100, 1).value = cell(100, 2).value = cell(100, 3).value = cell(100, 4).value = cell(100, 0).value = "";
 seen = await during(run);
 chk("99 studies and an empty row: no note", seen?.note === "", JSON.stringify(seen));
@@ -162,5 +176,12 @@ fill("OR", many(100));
 choose("tauMethod", "DL");
 seen = await during(run);
 chk("100 studies without a GLMM: no note", seen?.note === "", JSON.stringify(seen));
+$("cumulativeSection").open = true; $("cumulativeSection").dispatchEvent(new window.Event("toggle"));
+order = await reorder("effect_asc");
+chk("a new cumulative order without a GLMM: the same overlay, which CSS shows only after 0.4 s", order.shown && order.note === "" && order.waits && order.drawn, JSON.stringify(order));
+fill("SMD", [["", "", "", "", "", "", "", "", ""]]);
+await run();
+choose("cumulativeOrder", "input");
+chk("without results there is nothing to calculate", !shown());
 
 finish("checks of the overlay");

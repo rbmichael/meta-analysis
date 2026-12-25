@@ -52,7 +52,8 @@ is optional but helps when reading the forest plot.
 **Shortcut:** click **Import CSV** and choose `comparisons/data/binary_data.csv`. A preview shows
 how the columns are read. It chooses Odds Ratio (OR) and says that the same columns also fit other
 effect types, such as RR and RD. It also asks you to check the separators: a comma between the
-fields and a period in the decimals are right here. Click **Import** in the preview.
+fields and a period in the decimals are right here. Click
+**Import to Standard Table** in the preview.
 
 Below the table are two messages: Study 06 and Study 09 have few events, so their own estimates
 are unstable. They are only a warning; both studies are used.

@@ -148,6 +148,9 @@ await typeRows("GENERIC", [["<img src=x>", "", "1", "", ""], ["<b>n</b>", "1", "
 chk("typed text is shown as typed", !$("validationWarnings").querySelector("img, b, i") && messages().includes("<img src=x>: yi is missing. This row is left out.")
   && messages().includes("Group “<i>g</i>” has only one study (<b>n</b>)."), $("validationWarnings").innerHTML);
 
+await typeRows("RBIS", [["s", "0.1", "60", "0.004", "", ""]]);
+chk("a small proportion is not shown as 0.00", messages().includes("s: extreme group proportion (p = 0.004) — biserial estimate may be unstable"), messages().join(" | "));
+
 console.log("--- The messages belong to what the table holds ---");
 const BAD = ["bad", "", "1", "", ""];
 const gone = label => same(label, messages(), []);
@@ -373,6 +376,106 @@ chk("a new message below the table is said once the typing has stopped", (await 
 if ($("announcer")) $("announcer").textContent = "";
 await type(cell(1, 1), "zzz");
 chk("  not again while it says the same", !(await said(1200)).includes("This row is left out") || messages().join().includes("zzz"), await said(0));
+
+console.log("--- A field that is left after the run ---");
+// A browser fires "change" when a field that was typed in loses the focus: after Ctrl+Enter that is after the run
+const OUT_OF_DATE = "Results out of date — click Run";
+const panels = ["inputControls", "variablesPanel", "advancedSettings", "mvSettings", "inputTableWrap", "mvTableWrap"];
+const textFields = () => [...new Set(panels.flatMap(id => [...$(id).querySelectorAll("input")]))].filter(el => el.type !== "checkbox");
+const nameOf = el => el.id || el.dataset.mod || el.className || `cell ${el.closest("td").cellIndex}`;
+const goesOld = (el, event) => { fire(el, event); return !!badge(); };
+await typeRows("GENERIC", [G[0], G[1], G[2], G[3]]);
+addModerator("dose", ["1", "2", "3", "5"]);
+addModerator("width", ["2", "1", "3", "4"], "scaleMod");
+await mvTyped(MV.map((r, i) => [...r, String(i)]), ["age"]);
+for (const [mode, change, typedIds] of [
+  ["Standard", standard, ["fsnTrivial", "bayesMu0", "bayesSigmaMu", "bayesSigmaTau", "selCuts", "selWeights", "rveRho"]],
+  ["Multivariate", () => $("modeMultivariate").click(), ["mvRho"]],
+]) {
+  change();
+  await run();
+  const fields = textFields();
+  chk(`${mode}: all typed settings and cells of both tables are looked at`, fields.length > 40 && typedIds.every(id => fields.includes($(id))) && fields.some(el => el.dataset.mod === "dose") && fields.some(el => el.matches(".mv-mod-cell")), fields.length);
+  const late = [];
+  for (const el of fields) if (goesOld(el, "change")) { late.push(nameOf(el)); await run(); }
+  same(`${mode}: leaving a field does not mark the new results as out of date`, late, []);
+  for (const id of typedIds) {
+    chk(`${mode}: typing in ${id} does, at once`, !badge() && goesOld($(id), "input") && badge() === OUT_OF_DATE, badge());
+    await run();
+  }
+  const other = mode === "Standard" ? [cell(1, 1), modCell(1, "dose"), modCell(1, "width")] : [mvCell(0, 2), mvCell(0, 4)];
+  for (const el of other) {
+    chk(`${mode}: so does typing in ${nameOf(el)}`, !badge() && goesOld(el, "input"), badge());
+    await run();
+  }
+}
+for (const [id, value] of [["mvSlopes", "common"], ["mvCiLevel", "90"], ["mvStruct", "Diag"]]) {
+  $(id).value = value;
+  chk(`a menu does so when it changes: ${id}`, !badge() && goesOld($(id), "change"), badge());
+  await run();
+}
+
+console.log("--- One confidence level, two menus ---");
+const levels = () => `${$("ciLevel").value} ${$("mvCiLevel").value}`, modified = () => ["advancedBadge", "mvBadge"].map(id => $(id).style.display !== "none").join();
+$("resetMv").click();
+$("resetAdvanced").click();
+same("after both resets", [levels(), modified()], ["95 95", "false,false"]);
+for (const id of ["ciLevel", "mvCiLevel"]) for (const reset of ["resetAdvanced", "resetMv"]) {
+  choose(id, "90");
+  same(`${id} at 90%: both menus`, [levels(), modified()], ["90 90", "true,true"]);
+  $(reset).click();
+  same(`  after ${reset}`, [levels(), modified()], ["95 95", "false,false"]);
+  await run();
+  chk("  what is shown is what is calculated", screenText("results").includes(`${$("mvCiLevel").value}% CI`), screenText("results").slice(0, 200));
+}
+choose("mvCiLevel", "99");
+const at99 = await session();
+$("resetMv").click();
+await load(at99);
+same("a session: both menus", [levels(), modified()], ["99 99", "true,true"]);
+await load({ ...at99, settings: { ...at99.settings, ciLevel: undefined } });
+same("  one without a level", [levels(), modified()], ["95 95", "false,false"]);
+
+console.log("--- The import button names the table that is filled ---");
+const MV_FILE = "study_id,outcome_id,yi,vi\n" + MV.map(r => r.join(",")).join("\n"), FILE = "Study,yi,vi\na,0.1,0.04\nb,0.6,0.05\nc,0.2,0.05\n";
+const TO_MV = "Import to MV Table", TO_STANDARD = "Import to Standard Table", importName = () => screenText("previewImport"), advised = () => $("previewMvHint").style.display !== "none";
+const preview = text => upload("csvFile", "data.csv", text).then(() => wait(20));
+const multivariate = () => $("modeMultivariate").click();
+standard();
+await preview(MV_FILE);
+same("opened in Standard mode", importName(), TO_STANDARD);
+chk("  with the advice to change to Multivariate mode", advised());
+multivariate();
+same("  after a switch to Multivariate mode", importName(), TO_MV);
+chk("  without that advice", !advised());
+standard();
+same("  and back", importName(), TO_STANDARD);
+chk("  the advice too", advised());
+$("previewImport").click();
+chk("  the rows go into that table", !$("modeMultivariate").classList.contains("active") && rows().length === 6);
+multivariate();
+await preview(MV_FILE);
+same("opened in Multivariate mode", importName(), TO_MV);
+chk("  without the advice", !advised());
+choose("previewDelimSep", ";");
+same("  read with another separator it is no multivariate file", importName(), TO_STANDARD);
+choose("previewDelimSep", ",");
+same("  and with the right one it is", importName(), TO_MV);
+clearAll();
+$("previewImport").click();
+chk("  the rows go into that table", $("modeMultivariate").classList.contains("active") && mvRows().length === 6);
+await preview(FILE);
+same("a file that does not fit Multivariate mode", importName(), TO_STANDARD);
+$("previewImport").click();
+chk("  goes into the Standard table, which is then shown", !$("modeMultivariate").classList.contains("active") && rows().length === 3);
+const inStandard = await session();
+multivariate();
+await preview(MV_FILE);
+await load(inStandard);
+chk("a session loaded while the preview is open closes it", $("importPreview").style.display === "none");
+await preview(MV_FILE);
+same("  the next preview has the right name", importName(), TO_STANDARD);
+$("previewCancel").click();
 
 same("no errors in the console", errors, []);
 
