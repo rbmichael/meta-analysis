@@ -46,11 +46,12 @@ for s in 1 2 3 4 5 6; do node js/tests/harness/run-relations.mjs 12 $s & done; w
 Check the app in a real browser, after a change to the page, the styles, the plots or the workers:
 
 ```bash
-npm run test:browser                               # all checks, about 40 s
+npm run test:browser                               # all checks in Edge or Chrome, about 1 min
+npm run test:firefox                               # the same in Firefox, about 1 min
 node scripts/browser_checks.mjs layout --shots=DIR # one part, with screenshots of what fails
 ```
 
-This needs Node 22 or later, an installed Edge or Chrome (or `FOSMA_BROWSER=<path>`), and a network connection. It starts headless browsers with temporary profiles, saves nothing to Downloads, and is not part of the test suite or CI. A script of your own that starts Edge or Chrome on Windows must take over `NO_LOGON_CHECK` and `LOCAL_STATE` from `scripts/browser_checks.mjs`: otherwise every start counts as a wrong Windows password, and ten lock you out.
+This needs Node 22 or later, an installed Edge or Chrome (or `FOSMA_BROWSER=<path>`), for the second Firefox (or `FOSMA_FIREFOX=<path>`), and a network connection. It starts headless browsers with temporary profiles, saves nothing to Downloads, and is not part of the test suite or CI. Two checks are not possible in Firefox: the names for screen readers, and the box that is shown while the page calculates. A script of your own that starts Edge or Chrome on Windows must take over `NO_LOGON_CHECK` and `LOCAL_STATE` from `scripts/browser_checks.mjs`: otherwise every start counts as a wrong Windows password, and ten lock you out.
 
 Run the benchmark diff against R ground truth:
 
