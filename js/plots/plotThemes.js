@@ -76,8 +76,7 @@
 // --------------------------------------------------------
 //   useBwShapes       boolean — when true, renderers substitute shape/hatch
 //                     differentiation for categorical color encoding.
-//                     Concrete substitutions per plot are listed below under
-//                     BW_MARKERS and BW_DASHES.
+//                     The dash patterns are BW_DASHES below.
 //   preserveSignalColors  boolean — keep RoB 2 / ROBINS-I traffic-light colors
 //                          (green/amber/red) even when useBwShapes is true,
 //                          because those colors are the published convention.
@@ -347,23 +346,9 @@ export const PLOT_THEMES = {
 
 };
 
-// Ordered list of keys for populating the UI dropdown.
-// The "default" entry is always first; the rest are alphabetical by label.
-export const PLOT_THEME_ORDER = ["default", "cochrane", "jama", "bw"];
-
 // ---------------------------------------------------------------------------
-// BW shape / dash cycling helpers (used when T.useBwShapes === true)
+// BW dash cycling helpers (used when T.useBwShapes === true)
 // ---------------------------------------------------------------------------
-// Marker shape tokens interpreted by each renderer.  Groups cycle through
-// them in dataset order (a hash of the label gave several groups the same one).
-export const BW_MARKERS = [
-  "circle",    // ○  open circle   — most neutral
-  "square",    // □  open square
-  "triangle",  // △  open upward triangle
-  "diamond",   // ◇  open diamond
-  "cross",     // +  plus/cross
-];
-
 // Dash-array strings for differentiating semantic lines in BW mode.
 // Index 0 = solid (primary/accent line), 1–4 = secondary lines.
 export const BW_DASHES = [

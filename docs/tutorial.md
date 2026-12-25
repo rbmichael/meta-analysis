@@ -91,10 +91,10 @@ The values you see should match `comparisons/results/results_OR_REML_normal.txt`
 | Q(11) | 12.4892 | 12.489 |
 | p for Q | 0.3280 | .328 |
 | τ² | 0.034959 | 0.035 |
-| I² | 11.9% | 20.3% |
+| I² | 20.3% | 20.3% |
 
-I² differs because there are two formulas. The app uses the one based on τ², as metafor's `rma()`
-does, which also gives 20.3%. The reference file has the one based on Q, (Q − df) / Q.
+I² is the one based on τ², in the app as in the reference file. That is the I² of metafor's
+`rma()`, which also gives 20.3%.
 
 ### Prediction interval (OR scale)
 

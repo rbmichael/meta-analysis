@@ -174,22 +174,6 @@
   border-color: var(--border-hover);
 }
 
-/* Danger — base styling unchanged; destructive hover state */
-.btn--danger:hover {
-  background: var(--badge-error-bg-hover);
-  color: var(--color-error);
-  border-color: var(--badge-error-border-hover);
-}
-
-/* Icon — fixed square, no text padding */
-.btn--icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border-radius: var(--radius-full);
-}
-
 /* ---- Named button classes ---- */
 
 .report-btn {
@@ -1013,7 +997,7 @@ input[aria-invalid="true"] {
   margin-top: 0;
 }
 
-/* ---- MV-hint banner (item 20: promote from inline style) ---- */
+/* ---- MV-hint banner ---- */
 #previewMvHint {
   font-size: var(--font-size-base);
   color: var(--color-info);
@@ -1024,8 +1008,7 @@ input[aria-invalid="true"] {
   margin-bottom: 8px;
 }
 
-/* ---- MV settings ρ label alignment (item 20: promote from inline style) ---- */
-/* ---- MV forest plot toolbar (item 20: promote from inline style) ---- */
+/* ---- MV forest plot toolbar ---- */
 .mv-forest-toolbar {
   display: flex;
   align-items: center;
@@ -1034,30 +1017,30 @@ input[aria-invalid="true"] {
   margin-bottom: 6px;
 }
 
-/* ---- MV forest toolbar labels (item 20: promote from inline style) ---- */
+/* ---- MV forest toolbar labels ---- */
 .mv-forest-label {
   font-size: var(--font-size-base);
   font-weight: normal;
   gap: 4px;
 }
 
-/* ---- settings-section without top divider (item 20) ---- */
+/* ---- settings-section without top divider ---- */
 .settings-section--no-top {
   border-top: none;
   padding-top: 0;
 }
 
-/* ---- settings-hint flush (no bottom margin) (item 20) ---- */
+/* ---- settings-hint flush (no bottom margin) ---- */
 .settings-hint--flush {
   margin: 0;
 }
 
-/* ---- Help popover: constrain to viewport width on narrow screens (item 22) ---- */
+/* ---- Help popover: constrain to viewport width on narrow screens ---- */
 #helpPopover {
   max-width: calc(100vw - 16px);
 }
 
-/* ---- Settings reset button: promote when custom settings are active (item 23) ---- */
+/* ---- Settings reset button: promote when custom settings are active ---- */
 .advanced-settings.settings-modified .settings-reset-btn,
 #mvSettings.settings-modified .settings-reset-btn {
   color: var(--accent-light);

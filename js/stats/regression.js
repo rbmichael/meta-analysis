@@ -2,18 +2,16 @@
 // regression.js — subgroup analysis, heterogeneity CIs, RCS helpers,
 //                 meta-regression, location-scale model, RVE, three-level MA
 //
-// Extracted from analysis.js (item 4.1.5 of TECHNICAL IMPROVEMENT ROADMAP).
-//
 // metaRegression() with method "GLMM" fits a generalized linear mixed model to the counts: the fit is in glmm-regression.js, and its tests, I²,
 // VIFs and fit indices are here, from the same functions as those of the other methods.
 // =============================================================================
 
 // Circular imports — safe: these are only called inside function bodies.
-import { meta, glmmSubset, robustWlsResult, robustSEof, logLik, validStudies, resolveClusterIds, groupByCluster } from "./analysis.js";
+import { meta, glmmSubset, robustWlsResult, robustSEof, validStudies, resolveClusterIds, groupByCluster } from "./analysis.js";
 import { tau2Core_REML, tau2Core_ML, tau2Core_PM, tau2Core_DL, tau2Core_HS, tau2Core_HE, tau2Core_SJ, tau2Core_GENQ, tau2Core_GENQM, tau2Step } from "./tau2.js";
 import { wls, wlsCholesky, cholFactor, matInverse, logDet, numericalHessian, diagSE } from "../core/linalg.js";
-import { normalCDF, normalQuantile, tCDF, tCritical, fCDF, fTailP, chiSquareCDF, chiSquareQuantile, median, sum, bisect, modValue, withoutNoise, fromTypical, typicalVariance as typicalOf } from "../core/utils.js";
-import { MIN_VAR, BISECTION_ITERS } from "../core/constants.js";
+import { normalCDF, normalQuantile, tCDF, tCritical, fTailP, chiSquareCDF, chiSquareQuantile, median, sum, bisect, modValue, withoutNoise, fromTypical, typicalVariance as typicalOf } from "../core/utils.js";
+import { MIN_VAR } from "../core/constants.js";
 import { bfgs } from "./selection.js";
 import { select, likelihood } from "./glmm-core.js";
 import { glmmRegression, uncorrelated, independent, testable, testRows } from "./glmm-regression.js";
@@ -1126,7 +1124,6 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
 
   // ---- Filter valid studies ----
   const valid = validStudies(studies);
-  const k = valid.length;
 
   // ---- Build design matrices ----
   const complete = completeDesign(completeDesign(valid, scaleMods).rows, locMods, locInteractions), rows = complete.rows;

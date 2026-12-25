@@ -4,8 +4,6 @@
 // All functions are stateless: they receive computed data as parameters and
 // return HTML strings or write to a specific DOM element passed by caller.
 // No imports from ui.js — avoids circular dependency.
-//
-// Extracted from ui.js (item 4.2.1 of TECHNICAL IMPROVEMENT ROADMAP).
 // =============================================================================
 
 import { fmt, fmtBF, fmtBy, fmtEst, fmtIC, fmtInterval, fmtLevel, fmtP, fmtP_APA as fmtPval, fmtPct, fmtSE, fmtWeight } from "../core/format.js";
@@ -46,7 +44,7 @@ export function buildTag(label, onRemove, title = "Remove") {
   return span;
 }
 
-function hBtn(key) {
+export function hBtn(key) {
   const base  = key.replace(/\.$/, "").split(".")[0];
   const label = HELP_LABELS[key] ?? HELP_LABELS[base] ?? key;
   const aria  = label === key ? "Help" : `Help: ${label}`;
@@ -139,7 +137,7 @@ export function formatContrastResult(result, reg, alpha = 0.05) {
     </table>`;
 }
 
-export function regStars(p) {
+function regStars(p) {
   if (p < 0.001) return `<span class="reg-sig-3">***</span>`;
   if (p < 0.01)  return `<span class="reg-sig-2">**</span>`;
   if (p < 0.05)  return `<span class="reg-sig-1">*</span>`;
@@ -148,14 +146,14 @@ export function regStars(p) {
 }
 
 // A p-value with the colour of its size; running: in a sentence, "p = .043"
-export function regFmtP(p, running = false) {
+function regFmtP(p, running = false) {
   if (!isFinite(p)) return running ? fmtPval(p) : fmtP(p);
   const s   = escapeHTML(running ? fmtPval(p) : fmtP(p));
   const cls = p < 0.001 ? "reg-sig-3" : p < 0.01 ? "reg-sig-2" : p < 0.05 ? "reg-sig-1" : "";
   return cls ? `<span class="${cls}">${s}</span>` : s;
 }
 
-export function buildRegCoeffRows(reg, adjPs = null, mods = []) {
+function buildRegCoeffRows(reg, adjPs = null, mods = []) {
   const hasVif    = Array.isArray(reg.vif) && reg.vif.length === reg.p;
   const hasRobust = reg.isClustered && Array.isArray(reg.robustSE);
   // Group header rows only when there are genuinely multiple moderators whose
@@ -220,7 +218,7 @@ export function buildRegCoeffRows(reg, adjPs = null, mods = []) {
   return html;
 }
 
-export function buildRegFittedRows(reg) {
+function buildRegFittedRows(reg) {
   if (!reg.labels || !reg.fitted) return "";
   return reg.labels.map((lbl, i) => {
     const sr   = reg.stdResiduals?.[i];
@@ -295,7 +293,7 @@ function _contrastBlock(colNames, detailsClass, summaryHTML, noteHTML) {
 
 // ---- Location-scale model panel ----
 // note: inverseVarianceNote(), with a GLMM
-export function renderLocationScalePanel(ls, ciMethod, kExcluded = 0, alpha = 0.05, note = "") {
+export function renderLocationScalePanel(ls, kExcluded = 0, alpha = 0.05, note = "") {
   const panel   = document.getElementById("regressionPanel");
   const section = document.getElementById("regressionSection");
   section.style.display = "";
@@ -981,7 +979,7 @@ export function buildInfluenceHTML(influence, isOpen = true, note = "") {
 }
 
 // Jeffreys (1961) interpretation scale for BF₁₀
-export function bayesInterpretation(BF10) {
+function bayesInterpretation(BF10) {
   if (!isFinite(BF10) || BF10 <= 0) return "";
   const bf = BF10 >= 1 ? BF10 : 1 / BF10;
   const dir = BF10 >= 1 ? "H\u2081" : "H\u2080";
@@ -1118,7 +1116,7 @@ export function buildSubgroupHTML(subgroup, profile, hasClusters, args = {}) {
 }
 
 // -----------------------------------------------------------------------------
-// renderGoshInfo(result, profile)
+// renderGoshInfo(result, note)
 // -----------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 // renderPermResults — render permutation test p-values into #permResults.
@@ -1172,7 +1170,7 @@ export function renderPermResults(permResult, reg) {
 }
 
 // note: inverseVarianceNote(), with a GLMM
-export function renderGoshInfo(result, profile, note = "") {
+export function renderGoshInfo(result, note = "") {
   const el = document.getElementById("goshInfo");
   if (!el) return;
   const { count, k, sampled } = result;

@@ -83,19 +83,19 @@ export const seName = profile => profile?.isLog ? "SE (log scale)" : profile?.an
 // Number of studies in the pooled result: a GLMM leaves out studies without information about the effect
 export const pooledK = (m, studies) => m.isGLMM ? m.k : studies.filter(d => !d.filled).length;
 // from: what they are left out of
-export const leftOutNote = (m, from = "the pooled result") => !(m?.isGLMM && m.kLeftOut > 0) ? ""
+const leftOutNote = (m, from = "the pooled result") => !(m?.isGLMM && m.kLeftOut > 0) ? ""
   : `${m.kLeftOut} ${m.kLeftOut === 1 ? "study" : "studies"} left out of ${from}, because ${
     m.type === "OR" ? "a study with no events, or only events, in both groups, or with an empty group, says nothing about the odds ratio"
                     : "a study without events in either group says nothing about the rate ratio"}.`;
 
 const GLMM_COUNTS_NOTE = "The GLMM uses the numbers of events themselves, without a continuity correction.";
-export const GLMM_NOTE = GLMM_COUNTS_NOTE + " "
+const GLMM_NOTE = GLMM_COUNTS_NOTE + " "
   + "<em>Q</em> is a likelihood ratio test of heterogeneity, and the CI of τ² is a profile likelihood interval. "
   + "<em>I</em>² and the CIs of <em>I</em>² and <em>H</em>² also use the typical variance of the studies, which has a continuity correction where needed.";
-export const GLMM_STUDY_NOTE = "The estimate and CI of each study have a continuity correction where needed, such as for zero events; the pooled result does not use them.";
-export const GLMM_WEIGHT_NOTE = "A GLMM does not give weights to studies.";
+const GLMM_STUDY_NOTE = "The estimate and CI of each study have a continuity correction where needed, such as for zero events; the pooled result does not use them.";
+const GLMM_WEIGHT_NOTE = "A GLMM does not give weights to studies.";
 export const GLMM_MARKER_NOTE = "Larger markers = more precise studies (1/variance, with a minimum size). A GLMM does not give weights to studies.";
-export const NO_ESTIMATE_NOTE = "— = no estimate: too little information, or the model did not converge.";
+const NO_ESTIMATE_NOTE = "— = no estimate: too little information, or the model did not converge.";
 
 // limits: of the intervals in a plot. "" if they all end
 export const arrowNote = limits => limits.some(v => Math.abs(v) === Infinity) ? "Arrow = no limit on that side." : "";
@@ -110,7 +110,7 @@ export const inverseVarianceNote = ({ ivMethod, m }, model = ` with ${ivMethod ?
 
 // A meta-regression of an MH or Peto analysis estimates τ² with DL
 export const regressionMethod = method => method === "MH" || method === "Peto" ? "DL" : method;
-export const withNote = (text, note) => [text, note].filter(Boolean).join(" ");
+const withNote = (text, note) => [text, note].filter(Boolean).join(" ");
 export const ciMethodName = ciMethod => ({ KH: "Knapp-Hartung", t: "t-distribution", PL: "Profile Likelihood" })[ciMethod] ?? "Normal (z)";
 
 // Notes that are part of a longer text in the reports, and that the screen shows by itself
@@ -167,7 +167,7 @@ export function clusterProblem(m, studies, what = "pooled result") {
 }
 
 // How the groups were pooled, where it differs from the main analysis. Below the subgroup table and the orchard plot
-export const subgroupNotes = ({ subgroup, m, studies = [] }) => [
+const subgroupNotes = ({ subgroup, m, studies = [] }) => [
   subgroup.kNoGroup > 0 && `${subgroup.kNoGroup} ${subgroup.kNoGroup === 1 ? "study" : "studies"} without a group not included.`,
   anyCluster(studies) && "SEs within groups are not cluster-robust.",
   (m?.isMH || m?.isPeto) && "Groups are pooled with inverse-variance (DL) weights.",
@@ -277,7 +277,7 @@ export function summaryData(args) {
 // ---------------------------------------------------------------------------
 
 // Which subsets a GOSH plot shows. r: the result of goshCompute()
-export const goshSampleLine = ({ count, k, sampled }) => sampled
+const goshSampleLine = ({ count, k, sampled }) => sampled
   ? `Random sample of ${count.toLocaleString()} subsets (of ${(Math.pow(2, k) - 1).toLocaleString()} possible).`
   : `All ${count.toLocaleString()} non-empty subsets enumerated exactly.`;
 
@@ -1328,7 +1328,7 @@ export function mvBoundaryNote(res) {
 }
 
 export function mvHeterogeneityData(res) {
-  const { tau2, I2, rho_between, outcomeIds, struct } = res;
+  const { I2, rho_between, outcomeIds, struct } = res;
   const headers = struct === "CS"
     ? ["Outcome", "τ²", "<em>I</em>²", "ρ (between)"]
     : ["Outcome", "τ²", "<em>I</em>²"];
@@ -1376,7 +1376,7 @@ export function mvTestsData(res) {
   return { title: "Hypothesis tests", headers, rows };
 }
 
-export function mvModeratorData(res, alpha = 0.05) {
+function mvModeratorData(res, alpha = 0.05) {
   const { beta, se, ci, z, pval, betaNames = [], P, dist = "z" } = res;
   if (beta.length <= P) return null;
   const level = fmtLevel(alpha);

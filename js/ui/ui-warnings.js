@@ -71,10 +71,10 @@ export const msgKept = keys => {
 export const msgLoneGroup = (group, label) =>
   `Group “${escapeHTML(group)}” has only one study (${escapeHTML(label)}).`;
 
-export const msgFewStudies = (k, minK, context) =>
+const msgFewStudies = (minK, context) =>
   `Fewer than ${minK} studies — ${context}`;
 
-export const msgTinyVariance = () =>
+const msgTinyVariance = () =>
   "One or more studies have extremely small variance (may inflate weights)";
 
 export const msgMinVarClamp = (label) =>
@@ -83,21 +83,20 @@ export const msgMinVarClamp = (label) =>
 /**
  * Shared analysis-level pre-checks: no-studies, k<minK, k<3 bias-test, tiny vi.
  *
- * @param {{ studies: object[], excluded?: object[], minK?: number, biasTests?: boolean }} opts
+ * @param {{ studies: object[], minK?: number, biasTests?: boolean, skipTinyVi?: boolean }} opts
  *   studies   — valid study/row objects, each with a .vi field
- *   excluded  — excluded study array (reserved for future use; not read here)
  *   minK      — minimum k for "not meaningful" warning (default 2)
  *   biasTests — when false, skips the Egger/Begg/FAT-PET k<3 warning (use for MV)
  * @returns {{ errors: string[], warnings: string[] }} pre-escaped HTML strings
  */
-export function analysisChecks({ studies, excluded, minK = 2, biasTests = true, skipTinyVi = false }) {
+export function analysisChecks({ studies, minK = 2, biasTests = true, skipTinyVi = false }) {
   const errors = [], warnings = [];
   const k = studies.length;
   if (k === 0) {
     errors.push("No study can be analysed yet: complete or correct at least one row.");
   } else {
-    if (k < minK) warnings.push(msgFewStudies(k, minK, "meta-analysis not meaningful"));
-    else if (biasTests && k < 3) warnings.push(msgFewStudies(k, 3, "Egger / Begg / FAT-PET tests require ≥ 3 studies"));
+    if (k < minK) warnings.push(msgFewStudies(minK, "meta-analysis not meaningful"));
+    else if (biasTests && k < 3) warnings.push(msgFewStudies(3, "Egger / Begg / FAT-PET tests require ≥ 3 studies"));
     if (!skipTinyVi && studies.some(s => s.vi <= 1e-8)) warnings.push(msgTinyVariance());
   }
   return { errors, warnings };

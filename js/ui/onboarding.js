@@ -406,7 +406,7 @@ export function finish() {
 // Teardown — removes all injected DOM and listeners.
 // ---------------------------------------------------------------------------
 
-export function teardown() {
+function teardown() {
   _detachListeners();
   _current   = null;
   _stepIdx   = 0;

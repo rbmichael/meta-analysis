@@ -93,7 +93,7 @@
 //     SVG target: #bayesMuPlot (500 × 340 px).
 //
 //   drawGoshPlot(result, profile, options)
-//     GOSH scatter (Harbord & Higgins, 2008): x = I², y = FE pooled estimate
+//     GOSH scatter (Olkin, Dahabreh & Trikalinos, 2012): x = I², y = FE pooled estimate
 //     on the display scale.  Points coloured by subset size n (Viridis).
 //     Rendering: SVG circles for count ≤ 5 000; ImageData-painted canvas
 //     embedded as <image> for larger datasets (zero-copy, ~50 ms for 1 M pts).
@@ -147,22 +147,15 @@ const FONT_SIZE = {
   legendLabel: "10px",   // legend text               — mirrors --plot-font-sm
 };
 
-// Standard margins for scatter / scatter-like plots (influence, baujat, labbe, qq, radial).
-const MARGIN_STD = { top: 30, right: 24, bottom: 52, left: 60 };
-
 // Margins for density / likelihood plots (profileLikTau2, bayesTau, bayesMu).
 const MARGIN_DENSITY = { top: 34, right: 24, bottom: 56, left: 66 };
-
-// Base margins for paginated row plots (caterpillar, blup, cumulative forest).
-// left is always computed dynamically per-plot and is not defined here.
-const MARGIN_FOREST_LIKE = { top: 28, right: 20, bottom: 46 };
 
 // Tooltip positioning offset from the cursor.
 const TOOLTIP_OFFSET = { x: 12, y: -24 };
 
 // ── Tooltip element (set once by ui.js on load) ───────────────────────────────
 // Decouples plot functions from the specific DOM ID "#tooltip".
-// All internal code calls selTooltip() instead of selTooltip().
+// All internal code calls selTooltip().
 // d3.select(null) returns an empty selection — method calls on it are no-ops,
 // so plots degrade gracefully if setTooltipElement is never called.
 let _tooltipEl = null;
@@ -942,8 +935,7 @@ function forestDrawStudyLabels(ctx, pageStudies, yPos) {
   });
 }
 
-// forestDrawDiamond — module-level equivalent of the former drawDiamond() closure.
-// Appends one pooled-estimate diamond to the forest SVG.
+// forestDrawDiamond — appends one pooled-estimate diamond to the forest SVG.
 //   center/ciLow/ciHigh — point estimate and CI bounds on the analysis scale
 //   yMid                — vertical centre pixel of the diamond row
 //   fillColor, labelColor — CSS colour strings
@@ -1016,7 +1008,7 @@ function forestDrawColumnHeaders(ctx, separators, hY) {
   });
 }
 
-function forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m,
+function forestDrawAnnotations(ctx, pageStudies, yPos, studyCrit, m,
                                showFE, showRE, showBoth, feCiLow, feCiHigh, hY, widthCiLabel, weights, isLastPage) {
   const { svg, L, T, profile } = ctx;
   const efAnnotX     = L.annotX0 + 8;
@@ -1276,7 +1268,7 @@ export function drawForest(studies, m, options = {}) {
   forestDrawStudyLabels(ctx, pageStudies, yPos);
   const hY = L.headerH / 2 + 5;
   forestDrawColumnHeaders(ctx, separators, hY);
-  forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m, showFE, showRE, showBoth, feCiLow, feCiHigh, hY, widthCiLabel, m.isGLMM ? null : weights, isLastPage);
+  forestDrawAnnotations(ctx, pageStudies, yPos, studyCrit, m, showFE, showRE, showBoth, feCiLow, feCiHigh, hY, widthCiLabel, m.isGLMM ? null : weights, isLastPage);
 
   if (!isLastPage) {
     // Continuation band: shaded rect + chevrons make the page break clearly visible
@@ -1449,7 +1441,7 @@ function funnelDrawPeeseLines(svg, petpeese, studies, x, y, T, clipId) {
   }
 }
 
-function funnelDrawAxesAndLabels(svg, x, y, margin, W, H, iW, iH, profile, borderClr, fgColor) {
+function funnelDrawAxesAndLabels(svg, x, y, margin, H, iW, iH, profile, borderClr, fgColor) {
   const axisX = svg.append("g")
     .attr("transform", `translate(0,${H - margin.bottom})`)
     .call(effectAxis(d3.axisBottom, x, profile, { count: 7 }));
@@ -1602,7 +1594,7 @@ export function drawFunnel(studies, m, profile, options = {}) {
   funnelDrawStudies(svg, studies, x, y, dotFill, dotStroke, dotFillImp, dotStrImp, profile);
   if (options.petpeese) funnelDrawPeeseLines(svg, options.petpeese, studies, x, y, T, _funnelClipId);
   else funnelDrawEggerLine(svg, egger, studies, x, y, T, _funnelClipId);
-  funnelDrawAxesAndLabels(svg, x, y, margin, W, H, iW, iH, profile, borderClr, fgColor);
+  funnelDrawAxesAndLabels(svg, x, y, margin, H, iW, iH, profile, borderClr, fgColor);
   drawLegendRows(svg, legend, margin.left + iW / 2, T);
 
   svg.append("text")
@@ -1963,8 +1955,6 @@ export function drawCumulativeFunnel(cumulativeStudies, cumResults, profile, ste
   }
   svg.style("font-family", T.fontFamily);
 
-  const tooltip = selTooltip();
-
   // ---- Global axes (all studies, fixed regardless of step) ----
   const seMax  = d3.max(cumulativeStudies, d => d.se);
   const x = d3.scaleLinear()
@@ -2046,7 +2036,7 @@ export function drawCumulativeFunnel(cumulativeStudies, cumResults, profile, ste
   }
 
   // ---- Axes ----
-  funnelDrawAxesAndLabels(svg, x, y, margin, W, H, iW, iH, profile, borderClr, fgColor);
+  funnelDrawAxesAndLabels(svg, x, y, margin, H, iW, iH, profile, borderClr, fgColor);
 }
 
 // ================= P-CURVE PLOT =================
@@ -2595,7 +2585,7 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
   if (k === 0) { drawNoDataPlaceholder(svg, +svg.attr("width") || 520, +svg.attr("height") || 300, "No valid studies", T); return; }
 
   // ---- Pagination ----
-  const { page, pageSize, totalPages, items: pageStudies } = paginate(sorted, options);
+  const { page, totalPages, items: pageStudies } = paginate(sorted, options);
   const pk = pageStudies.length;
 
   const ROW_H   = 16;
@@ -2778,7 +2768,7 @@ export function drawBlupPlot(result, profile, options = {}) {
   // Sort by observed yi descending
   const sorted = result.studies.slice().sort((a, b) => b.yi - a.yi);
 
-  const { page, pageSize, totalPages, items: pageStudies } = paginate(sorted, options);
+  const { totalPages, items: pageStudies } = paginate(sorted, options);
   const pk = pageStudies.length;
 
   const ROW_H = 18;
@@ -2817,8 +2807,6 @@ export function drawBlupPlot(result, profile, options = {}) {
     result.mu,
   ]);
   const x = d3.scaleLinear().domain(cutDomain(effectDomain(allVals, { reference: hasReference(profile) }), profile, [...sorted.flatMap(s => [s.yi, s.blup]), result.mu])).range([0, iW]);
-
-  const tooltip = selTooltip();
 
   // Null reference line
   if (showsReference(x, profile)) g.append("line")
@@ -2996,7 +2984,6 @@ export function drawBaujatPlot(result, profile, options = {}) {
   });
 
   // ---- Points and labels ----
-  const tooltip = selTooltip();
   const labels = [];
 
   points.forEach(p => {
@@ -3188,7 +3175,6 @@ export function drawLabbe(studies, m, profile, options = {}) {
   const symbolOf = p => hasGroups ? groupSymbol(T, allGroups.indexOf(p.group)) : { index: 0, fill: T.accent, stroke: T.bgSurface };
 
   // ---- Bubbles ----
-  const tooltip   = selTooltip();
   const labels = [];
 
   pts.forEach(p => {
@@ -3329,8 +3315,6 @@ export function drawRoBTrafficLight(studies, domains, robData, options = {}) {
       .attr("width", svgW).attr("height", svgH).attr("fill", T.bg);
   }
   svg.style("font-family", T.fontFamily);
-
-  const tooltip = selTooltip();
 
   // ── Domain header labels (rotated −45°) ──
   domains.forEach((dom, di) => {
@@ -3476,7 +3460,7 @@ export function drawRoBSummary(studies, domains, robData, options = {}) {
   }
 }
 // ================= GOSH PLOT =================
-// Graphical Display of Study Heterogeneity (Harbord & Higgins, 2008).
+// Graphical Display of Study Heterogeneity (Olkin, Dahabreh & Trikalinos, 2012).
 // x-axis : I² (0–100 %)
 // y-axis : FE pooled estimate on the display scale (profile.transform applied)
 // colour : subset size n, Viridis sequential scale (purple=small n, yellow=large n)
@@ -4527,7 +4511,6 @@ export function drawRadialPlot(studies, m, profile, options = {}) {
       .attr("stroke", d => d.outlier ? outlier.stroke : T.bg)
       .attr("stroke-width", 0.8),
     d => {
-      const thetaHat = d.yi / d.xi;   // study-specific estimate = yi
       const disp = isTransformed
         ? `${fmtEst(profile.transform(d.raw))} (raw: ${fmtEst(d.raw)})`
         : fmtEst(d.raw);

@@ -310,7 +310,7 @@ const _profileSpecs = {
     group:  "Continuous (paired)",
     inputs: ["m_pre", "sd_pre", "m_post", "sd_post", "n", "r"],
     compute(s) {
-      const { m_pre, m_post, sd_pre, sd_post, n, r } = s;
+      const { m_pre, m_post, sd_pre, n, r } = s;
       const corr = isFinite(r) ? r : 0.5;
       const d    = (m_post - m_pre) / sd_pre;   // SMCR: pre-test SD standardiser
       const df   = n - 1;

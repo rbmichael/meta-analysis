@@ -28,7 +28,7 @@
 
 import { effectProfiles } from "../core/profiles.js";
 
-export const SESSION_VERSION = 1;
+const SESSION_VERSION = 1;
 
 // Build a versioned session object from explicit plain-JS arguments.
 // settings        — { effectType, tauMethod, ciMethod, ciLevel, cumulativeOrder, useTrimFill,

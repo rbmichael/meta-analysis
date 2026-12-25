@@ -20,12 +20,12 @@
 #   --output  Output file path (default: results_{TYPE}.txt in script dir)
 #
 # Output validates against:
-#   js/selection.js  — veveaHedges, halfNormalSelModel, powerSelModel,
-#                      negexpSelModel, betaSelModel, pCurve, pUniform
-#   js/trimfill.js   — trimFill
+#   js/stats/selection.js  — veveaHedges, halfNormalSelModel, powerSelModel,
+#                            negexpSelModel, betaSelModel, pCurve, pUniform
+#   js/stats/trimfill.js   — trimFill
 #
 # Dataset: BCG vaccine (Colditz et al. 1994, dat.bcg) log risk ratio, k=13 studies.
-# Same data used in js/benchmarks.js VH_BENCHMARKS, HN/PWR/NEG/BETA benchmarks.
+# Same data used in js/tests/benchmarks.js VH_BENCHMARKS, HN/PWR/NEG/BETA benchmarks.
 # selection_data.csv contains this dataset for loading in the app.
 
 suppressPackageStartupMessages(library(metafor))
@@ -94,7 +94,7 @@ si <- function(x) as.character(as.integer(x))
 
 # ---------------------------------------------------------------------------
 # Dataset — BCG vaccine log risk ratio, 13 studies (Colditz et al. 1994)
-# Identical to js/benchmarks.js VH_BENCHMARKS[0..1] and HN/PWR/NEG/BETA benchmarks.
+# Identical to js/tests/benchmarks.js VH_BENCHMARKS[0..1] and HN/PWR/NEG/BETA benchmarks.
 # ---------------------------------------------------------------------------
 dat <- read.csv(input_file, stringsAsFactors = FALSE)
 dat$yi <- as.numeric(dat$yi)
@@ -106,12 +106,15 @@ se <- sqrt(dat$vi)
 res_ml <- rma(yi, vi, method = "ML", data = dat)
 res_dl <- rma(yi, vi, method = "DL", data = dat)
 
-# Synthetic one-sided dataset (VH-C, from generate.R / benchmarks.js VH_BENCHMARKS[2])
+# Synthetic one-sided dataset (VH-C, from generate.R / js/tests/benchmarks.js VH_BENCHMARKS[2])
 syn_yi <- c( 0.82, 1.10, 0.93, 0.70, 1.20, 0.55, 0.65, 0.90, 0.48, 0.40,
              0.30, 0.20, 0.10, 0.05, 0.15,-0.10,-0.20, 0.00,-0.15, 0.08)
 syn_vi <- c( 0.04, 0.05, 0.04, 0.06, 0.04, 0.08, 0.09, 0.08, 0.10, 0.12,
              0.15, 0.20, 0.25, 0.30, 0.20, 0.25, 0.30, 0.35, 0.25, 0.30)
 res_syn_ml <- rma(syn_yi, syn_vi, method = "ML")
+
+# Half-normal, negative exponential and beta: metafor's default tolerance for the integrals (1.2e-4) is too coarse for 4 decimals
+precise <- list(optimizer = "nlminb", intCtrl = list(subdivisions = 1000, rel.tol = 1e-9))
 
 # Wrap selmodel() to silence warnings and catch errors
 safe_sel <- function(expr) {
@@ -154,7 +157,7 @@ lp("Type:      ", type_arg)
 lp("Generated: ", format(Sys.time(), "%Y-%m-%d %H:%M:%S"))
 lp("")
 lp("Dataset: BCG vaccine (Colditz et al. 1994), log risk ratio scale, k=", si(k), " studies.")
-lp("Cross-validates js/selection.js and js/trimfill.js.")
+lp("Cross-validates js/stats/selection.js and js/stats/trimfill.js.")
 lp("")
 
 # ===========================================================================
@@ -162,7 +165,7 @@ lp("")
 # ===========================================================================
 if (run("vevea")) {
   lp("=== SECTION 1: VEVEA-HEDGES STEP FUNCTION SELECTION MODEL ===")
-  lp("(Cross-validates js/selection.js veveaHedges — VH_BENCHMARKS)")
+  lp("(Cross-validates js/stats/selection.js veveaHedges — VH_BENCHMARKS)")
   lp("Base model: rma(yi, vi, method='ML', data=dat)")
   lp("selmodel(res_ml, type='stepfun', alternative=..., steps=...)")
   lp("")
@@ -193,16 +196,12 @@ if (run("vevea")) {
   # --- VH-C: Synthetic, one-sided, 4 steps [0.025, 0.10, 0.50, 1.0] ---
   lp("--- VH-C: Synthetic, one-sided, 4 steps [0.025, 0.10, 0.50, 1.0] ---")
   lp("(Cross-validates VH_BENCHMARKS[2] / generate.R block 47)")
-  lp("NOTE: R's selmodel() constrains delta <= 100 (omega <= exp(100) ≈ 2.7e43).")
-  lp("  JS BFGS is unconstrained; finds true optimum at omega[3] ≈ 149.8.")
-  lp("  R output below is constrained and will differ from JS for this case.")
-  lp("  VH-A and VH-B do not hit this constraint; VH-C is the only divergence.")
   steps_c   <- c(0.025, 0.10, 0.50, 1.0)
   sel_c_out <- capture.output(
     sel_c <- safe_sel(quote(selmodel(res_syn_ml, type = "stepfun",
                                      alternative = "greater", steps = steps_c)))
   )
-  print_sel_result(sel_c, "VH-C (constrained)", steps_c, "greater")
+  print_sel_result(sel_c, "VH-C", steps_c, "greater")
 }
 
 # ===========================================================================
@@ -210,15 +209,15 @@ if (run("vevea")) {
 # ===========================================================================
 if (run("halfnorm")) {
   lp("=== SECTION 2: HALF-NORMAL SELECTION MODEL ===")
-  lp("(Cross-validates js/selection.js halfNormalSelModel — HALFNORM_BENCHMARKS)")
-  lp("w(p; δ) = Φ(Φ⁻¹(1 − p) · δ),  δ ≥ 0")
+  lp("(Cross-validates js/stats/selection.js halfNormalSelModel — HALFNORM_BENCHMARKS)")
+  lp("w(p; δ) = exp(−δ · p²),  δ ≥ 0")
   lp("selmodel(res_ml, type='halfnorm', alternative='two.sided')")
   lp("")
 
   lp("--- HN-1: BCG, two-sided ---")
   lp("(Cross-validates HALFNORM_BENCHMARKS[0] / generate.R block HN-1)")
   sel_hn <- safe_sel(quote(selmodel(res_ml, type = "halfnorm",
-                                    alternative = "two.sided")))
+                                    alternative = "two.sided", control = precise)))
   print_sel_result(sel_hn, "HN-1")
 }
 
@@ -227,7 +226,7 @@ if (run("halfnorm")) {
 # ===========================================================================
 if (run("power")) {
   lp("=== SECTION 3: POWER SELECTION MODEL ===")
-  lp("(Cross-validates js/selection.js powerSelModel — POWER_BENCHMARKS)")
+  lp("(Cross-validates js/stats/selection.js powerSelModel — POWER_BENCHMARKS)")
   lp("w(p; δ) = (1 − p)^δ,  δ ≥ 0")
   lp("selmodel(res_ml, type='power', alternative='two.sided')")
   lp("")
@@ -244,7 +243,7 @@ if (run("power")) {
 # ===========================================================================
 if (run("negexp")) {
   lp("=== SECTION 4: NEGATIVE EXPONENTIAL SELECTION MODEL ===")
-  lp("(Cross-validates js/selection.js negexpSelModel — NEGEXP_BENCHMARKS)")
+  lp("(Cross-validates js/stats/selection.js negexpSelModel — NEGEXP_BENCHMARKS)")
   lp("w(p; δ) = exp(−δ · p),  δ ≥ 0")
   lp("selmodel(res_ml, type='negexp', alternative='two.sided')")
   lp("")
@@ -252,7 +251,7 @@ if (run("negexp")) {
   lp("--- NEG-1: BCG, two-sided ---")
   lp("(Cross-validates NEGEXP_BENCHMARKS[0] / generate.R block NEG-1)")
   sel_neg <- safe_sel(quote(selmodel(res_ml, type = "negexp",
-                                     alternative = "two.sided")))
+                                     alternative = "two.sided", control = precise)))
   print_sel_result(sel_neg, "NEG-1")
 }
 
@@ -261,20 +260,16 @@ if (run("negexp")) {
 # ===========================================================================
 if (run("beta")) {
   lp("=== SECTION 5: BETA SELECTION MODEL ===")
-  lp("(Cross-validates js/selection.js betaSelModel — BETA_BENCHMARKS)")
+  lp("(Cross-validates js/stats/selection.js betaSelModel — BETA_BENCHMARKS)")
   lp("w(p; a, b) = p^(a−1) · (1−p)^(b−1),  a > 0, b > 0")
   lp("selmodel(res_ml, type='beta', alternative='two.sided')")
   lp("")
 
   lp("--- BETA-1: BCG, two-sided ---")
   lp("(Cross-validates BETA_BENCHMARKS[0] / generate.R block BETA-1)")
-  lp("NOTE: se_mu diverges — R and JS use different Hessian computations")
-  lp("  at the same MLE. App se_mu ≈ 0.310 (JS Hessian); R se_mu ≈ 0.153.")
-  lp("  mu, tau2, delta (a, b), LRT match; se_mu is a known divergence.")
-  lp("")
 
   sel_beta <- safe_sel(quote(selmodel(res_ml, type = "beta",
-                                      alternative = "two.sided")))
+                                      alternative = "two.sided", control = precise)))
 
   if (!is.null(sel_beta$error)) {
     lp("ERROR: ", sel_beta$error); lp("")
@@ -299,7 +294,7 @@ if (run("beta")) {
 # ===========================================================================
 if (run("trimfill")) {
   lp("=== SECTION 6: TRIM-AND-FILL ===")
-  lp("(Cross-validates js/trimfill.js trimFill)")
+  lp("(Cross-validates js/stats/trimfill.js trimFill)")
   lp("Duval & Tweedie (2000) iterative rank-based imputation.")
   lp("Base model: rma(yi, vi, method='DL', data=dat)")
   lp("")
@@ -386,31 +381,24 @@ lp("=== KNOWN DIVERGENCES ===")
 lp("All differences below are expected. None indicate computation errors.")
 lp("")
 
-lp("1. VH-C ONE-SIDED OPTIMIZER DIVERGENCE  (Bucket D, audit 2026-05-29)")
-lp("   JS BFGS (unconstrained) finds the global optimum: mu=0.9366, omega[3]=149.84,")
-lp("   ll_sel=-3.124, LRT=16.96.")
-lp("   R L-BFGS-B (log-space) converges to a local optimum: mu=0.9194, omega[3]=87.41,")
-lp("   ll_sel=-4.668, LRT=13.87.")
-lp("   Δll = +1.54 in favour of JS; unselected ll matches (-11.604 in both).")
-lp("   The log(delta) <= 100 constraint is NOT binding (log(149.84) ≈ 5.0 << 100).")
-lp("   The divergence is purely an optimizer landscape sensitivity issue.")
-lp("   VH-A and VH-B are unaffected (both converge to the same solution).")
+lp("1. VH-C, BETWEEN-STUDY VARIANCE AT 0")
+lp("   metafor stops just above tau2 = 0 (1e-5), the app at 0. So the app has the slightly higher")
+lp("   log-likelihood (-4.6670 and -4.6678) and other third decimals: mu 0.9201 (metafor 0.9194),")
+lp("   se 0.0845 (0.0842), the largest weight 88.67 (87.41), LRT 13.875 (13.873).")
 lp("")
 
-lp("2. BETA MODEL se_mu")
-lp("   JS uses numerical Hessian of the negative log-likelihood at the MLE.")
-lp("   R metafor uses a different curvature approximation.")
-lp("   Both find the same MLE (mu, tau2, a, b); se_mu differs:")
-lp("     JS: ~0.310   R: ~0.153")
-lp("   This is a known Hessian-sensitivity issue — see memory/feedback_beta_selmodel.md.")
+lp("2. POWER MODEL, METAFOR'S INTEGRALS")
+lp("   With this data there is no selection (delta = 0). integrate() can miss a dip of the")
+lp("   function at 0, so that metafor's se (0.1879 here) depends on its tolerance. An own")
+lp("   calculation in R gives 0.1878, the app 0.1877. delta and the selected log-likelihood are")
+lp("   off for the same reason: the app has delta = 0 and the unselected log-likelihood.")
 lp("")
 
-lp("3. LOG-LIKELIHOOD CONSTANT (all selection models)")
-lp("   R logLik() includes the -k/2*log(2π) and +½*log|X'X| normalising constants.")
-lp("   JS reduced log-likelihood omits these. LRT = 2*(LL_sel - LL_unsel) is")
-lp("   identical because the constant cancels. For BCG (k=13, p=1):")
-lp("   offset = (k-1)/2*log(2π) - ½*log(k) ≈ ",
-   fmt((k - 1) / 2 * log(2 * pi) - 0.5 * log(k)))
+lp("3. TOLERANCE OF THE OTHER CONTINUOUS MODELS")
+lp("   The half-normal, negative exponential and beta models are fitted here with a tighter")
+lp("   tolerance for the integrals than metafor's default, with which the se of the beta")
+lp("   model is 0.153 instead of 0.310 (docs/benchmark-data.md, F-33). The last decimal of")
+lp("   b (beta) can still differ.")
 lp("")
 
 lp("4. DISPLAY PRECISION")
@@ -421,11 +409,10 @@ lp("5. P-CURVE AND P-UNIFORM: NO METAFOR EQUIVALENT")
 lp("   metafor's selmodel types pcurve and puni are different models. No difference from the app is expected.")
 lp("")
 
-lp("6. TRIMFILL SIDE DETECTION")
-lp("   App uses WLS regression yi ~ [1, sqrt(vi)] with w=1/vi to detect side.")
-lp("   metafor uses a similar approach (regtest-based). Should agree for most datasets.")
-lp("   If R and app show different 'side', check sign convention — the adjusted")
-lp("   estimate and k0 are the primary quantities of interest.")
+lp("6. TRIM-AND-FILL, THE SIDE")
+lp("   Both take the side from the slope of the effects on sqrt(vi). metafor fits that regression")
+lp("   with the tau2 estimator of the model, the app with the weights 1/vi. The sides, and then")
+lp("   all results of trim-and-fill, can differ. For this data they are the same.")
 lp("")
 
 lp("=== END OF RESULTS ===")

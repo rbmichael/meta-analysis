@@ -195,13 +195,6 @@
   max-width: 100%;
 }
 
-/* Scrollable wrapper for wide tables inside #results */
-.results-table-scroll {
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  max-width: 100%;
-}
-
 /* Wide auto-generated tables that need horizontal scroll */
 #influenceDiagTable {
   overflow-x: auto;

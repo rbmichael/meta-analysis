@@ -37,7 +37,7 @@
 // Dependencies: matInverse, wls from analysis.js
 // =============================================================================
 
-import { matInverse, wls, wlsCholesky } from "../core/linalg.js";
+import { matInverse, wlsCholesky } from "../core/linalg.js";
 import { chiSquareQuantile, fromTypical, withoutNoise } from "../core/utils.js";
 import { tau2Core_DL, tau2Core_HS, tau2Core_HE, tau2Core_REML, tau2Core_ML, tau2Core_PM, tau2Core_SJ, tau2Core_GENQ } from "./tau2.js";
 
@@ -276,7 +276,7 @@ export function permTestSync(params) {
 // equal groups, for example, every division of the studies occurs twice. Left out is an order without a statistic: NaN, or ∞ (an
 // exact fit with Knapp-Hartung, for which metafor gives none).
 // ---------------------------------------------------------------------------
-export const PERM_TOL = Math.sqrt(Number.EPSILON);          // 1.5e-8, metafor's comptol. Absolute, as there
+const PERM_TOL = Math.sqrt(Number.EPSILON);          // 1.5e-8, metafor's comptol. Absolute, as there
 
 export function permPval(dist, observed) {
   if (!isFinite(observed)) return NaN;

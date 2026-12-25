@@ -1,12 +1,10 @@
 // =============================================================================
 // influence.js — influence diagnostics, leave-one-out, cumulative meta,
 //                baujat, BLUP, estimator comparison
-//
-// Extracted from analysis.js (item 4.1.4 of TECHNICAL IMPROVEMENT ROADMAP).
 // =============================================================================
 
 // Circular imports — safe: these are only called inside function bodies.
-import { meta, glmmSubset, estimateTau2, tau2_REML, validStudies } from "./analysis.js";
+import { meta, glmmSubset, estimateTau2, validStudies } from "./analysis.js";
 import { normalCDF, normalQuantile, tCDF, tCritical, withoutNoise } from "../core/utils.js";
 import { MIN_VAR } from "../core/constants.js";
 

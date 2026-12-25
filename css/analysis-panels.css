@@ -208,16 +208,6 @@
    SELECTION MODEL PANEL (Vevea-Hedges)
    ================================================================ */
 
-.sel-model-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 0 10px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 10px;
-}
-
 .sel-table {
   border-collapse: collapse;
   font-size: var(--font-size-lg);
@@ -256,11 +246,4 @@
 .sel-note {
   color: var(--fg-muted);
   font-style: italic;
-}
-
-/* Inline warning message beneath a plot (e.g. posterior grid boundary warning) */
-.warn-banner {
-  color: var(--color-warning);
-  font-size: 0.82em;
-  margin-top: 4px;
 }

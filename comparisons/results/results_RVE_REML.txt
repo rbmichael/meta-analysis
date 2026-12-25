@@ -6,22 +6,21 @@ Method:        REML
 RVE rho:       0.8
 Studies (k):   8
 Clusters (C):  4
-Generated:     2026-12-25 15:58:37
+Generated:     2026-12-26 01:08:54
 
 Dataset: Synthetic 4-cluster dataset (cluster_data.csv).
 yi = effect size; vi = sampling variance; cluster = cluster ID; mod = continuous moderator.
 
 === SECTION 1: INTERCEPT-ONLY POOLED ESTIMATE + CLUSTER-ROBUST SE ===
-(Cross-validates js/robust.js robustMeta — CLUSTER_BENCHMARKS CL-style)
+(Cross-validates js/stats/robust.js robustMeta — CLUSTER_BENCHMARKS CL-style)
 rma(yi, vi, method = "REML", data = dat)
-coef_test(res, vcov = "CR1", cluster = dat$cluster)
+robust(res, cluster = dat$cluster)
 
 --- POOLED ESTIMATE ---
 RE (mu):        0.4368
 Model SE:       0.0798
 tau2:           0.0102
-I2 (Q-based):   24.3071%  [matches app formula (Q-df)/Q]
-I2 (tau2-based):20.1024%  [metafor res$I2; diverges from app]
+I2:             20.1024%
 Q:              9.2479  df = 7  p = 0.2353
 
 --- CLUSTER-ROBUST INFERENCE ---
@@ -31,9 +30,9 @@ df:             3  (C - p = 4 - 1)
 Clusters (C):   4
 
 === SECTION 2: META-REGRESSION + CLUSTER-ROBUST SE ===
-(Cross-validates js/regression.js metaRegression with cluster IDs)
+(Cross-validates js/stats/regression.js metaRegression with cluster IDs)
 rma(yi, vi, mods = ~ mod, method = "REML", data = dat)
-coef_test(res, vcov = "CR1", cluster = dat$cluster)
+robust(res, cluster = dat$cluster)
 
 --- COEFFICIENTS (model-based SE) ---
 term                beta  model SE
@@ -44,8 +43,8 @@ mod               0.1234    0.0466
 --- COEFFICIENTS (cluster-robust SE, df = 2) ---
 term                beta    rob SE  rob CI low   rob CI hi        t        p
 --------------------------------------------------------------------------
-intrcpt           0.0415    0.1014     -0.3950      0.4780   0.4094   0.7219
-mod               0.1234    0.0385     -0.0424      0.2892   3.2018   0.0853
+intrcpt           0.0415    0.1242     -0.4931      0.5761   0.3343   0.7700
+mod               0.1234    0.0472     -0.0797      0.3264   2.6143   0.1204
 
 --- MODEL TESTS ---
 QM (omnibus, model-based):  6.9996  df = 1  p = 0.0082
@@ -71,13 +70,11 @@ Clusters (m): 4
 === KNOWN DIVERGENCES ===
 All differences below are expected. None indicate computation errors.
 
-1. I² FORMULA (Section 1)
-   App uses Q-based I²: (Q - df) / Q * 100.  R res$I2 uses tau2/(tau2+v_typ).
-   Compare 'I2 (Q-based)' line in Section 1 against app; ignore 'I2 (tau2-based)'.
-   Divergence is largest for ML estimator and near-zero tau2.
+1. I² (no difference)
+   App and metafor give tau2 / (tau2 + typical vi).
 
 2. TWO SEPARATE ROBUST METHODS (Sections 1/2 vs Section 3)
-   Sections 1-2: CR1 sandwich (clubSandwich) applied AFTER rma().
+   Sections 1-2: Sandwich estimator of metafor's robust(), after rma().
      App: robustMeta / metaRegression with cluster IDs.
      Working model: uses RE weights w_i = 1/(vi + tau2).
    Section 3: HTJ RVE applied to a compound-symmetry working model.
@@ -85,9 +82,9 @@ All differences below are expected. None indicate computation errors.
      Working model: V_i[j,k] = rho*sqrt(vi_j*vi_k), no tau2 estimated.
    These are INDEPENDENT estimates. App displays both; they need not agree.
 
-3. CLUBSANDWICH CR1 MATCHES APP sandwichVar EXACTLY
+3. SMALL-SAMPLE FACTOR (no difference from metafor's robust())
    V_rob = (C/(C-p)) * A * B * A  (A=(X'WX)^-1, B=meat).
-   Verified in generate.R blocks CL-1 through CL-3.
+   clubSandwich's CR1 has the factor C/(C-1) and gives smaller SEs when p > 1.
 
 4. RVE FROM METAFOR
    rve_pooled() above uses rma.mv() with V of vcalc(), then robust(), as in generate.R
@@ -96,7 +93,7 @@ All differences below are expected. None indicate computation errors.
 5. DF FORMULAS
    CR1 sections: df = C - p  (C=clusters, p=params; p=1 S1, p=2 S2).
    RVE section:  df = m - 1  (m=clusters, intercept-only).
-   t-distribution used when df < 30; normal otherwise.
+   Intervals and p-values use the t-distribution with these df.
 
 6. DISPLAY PRECISION
    This script prints 4 decimal places; app displays 3.

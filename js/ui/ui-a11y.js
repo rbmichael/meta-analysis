@@ -61,7 +61,7 @@ if (typeof document !== "undefined") {
 export const byKeyboard = () => _keyboard;
 
 /** Can el take the focus: in the page, on screen and not disabled */
-export const isUsable = el => !!el?.isConnected && !el.disabled && !el.closest("[inert], [hidden]")
+const isUsable = el => !!el?.isConnected && !el.disabled && !el.closest("[inert], [hidden]")
   && (el.checkVisibility?.({ visibilityProperty: true }) ?? true);
 
 export const focusFirst = (candidates, options) => candidates.find(isUsable)?.focus(options);
@@ -81,7 +81,7 @@ export function rescueFocus(had, fallbacks = () => []) {
 const BOXES = "#inputTable, #mvTableBody, #modTags, #scaleModTags, #interactionTags, #robDomainTags, #mvModTags";
 
 /** The first cell of the table that is shown, or else Run */
-export const tableStart = () => [...document.querySelectorAll("#inputTable input"), ...document.querySelectorAll("#mvTableBody input"), document.getElementById("run")];
+const tableStart = () => [...document.querySelectorAll("#inputTable input"), ...document.querySelectorAll("#mvTableBody input"), document.getElementById("run")];
 
 /**
  * The place of the element that has the focus. Call it before an action that may remove the element: it returns what can

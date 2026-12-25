@@ -17,7 +17,7 @@
 //     Calls buildReport() and opens the result in a new browser tab ready for
 //     window.print().
 //
-// args shape (set by _reportArgs in ui.js):
+// args shape (appState.reportArgs in ui.js; its main fields):
 //   { studies, m, profile, reg, tf, egger, begg, fatpet, fsn, tes,
 //     influence, subgroup, method, ciMethod, useTF, mAdjusted,
 //     pcurve, puniform,
@@ -35,8 +35,6 @@
 import { escHTML } from "../core/format.js";
 import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot } from "../plots/plots.js";
 import { downloadBlob } from "./io.js";
-import { Z_95 } from "../core/constants.js";
-import { normalQuantile } from "../core/utils.js";
 import { adjustPvals } from "../stats/regression.js";
 import { serializeSVG, liveSVG, plotShown, collectPagedSVGs, hasLightColours } from "./export.js";
 import { collectCitations, references } from "./citations.js";
@@ -45,7 +43,7 @@ import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          regressionFittedData, locationScaleData, permutationData, regressionProblem,
          rveData, threeLevelData, sensitivityData, LOO_TOO_FEW, figureTexts, ciMethodName,
          poolingLabel, pooledK, inverseVarianceNote,
-         bayesData, bayesSensitivityData, cellRich, convergenceBadge } from "./sections.js";
+         bayesData, bayesSensitivityData, cellRich } from "./sections.js";
 
 // serializeSVG, liveSVG and collectPagedSVGs are imported from export.js.
 
@@ -59,29 +57,13 @@ function renderRich(s) {
   return cellRich(s).map(r => r.italic ? `<em>${esc(r.text)}</em>` : r.sub ? `<sub>${esc(r.text)}</sub>` : esc(r.text)).join("");
 }
 
-// buildTable(headers, rows, opts) → HTML string
-// Shared helper for every stat-table in the report.
-//   headers    string[]  — header cell text (HTML-safe strings passed by callers)
-//   rows       string[]  — pre-built <tr>…</tr> strings
-//   opts.extraClass string  — appended to class="stat-table …"
-//   opts.style      string  — inline style on the <table> element
-//   opts.tfoot      string  — raw inner HTML for a <tfoot> block (optional)
-function buildTable(headers, rows, { extraClass = "", style = "", tfoot = "" } = {}) {
-  const cls  = extraClass ? ` ${extraClass}` : "";
-  const styl = style      ? ` style="${style}"` : "";
-  const head = `<thead><tr>${headers.map(h => `<th>${h}</th>`).join("")}</tr></thead>`;
-  const body = `<tbody>${rows.join("")}</tbody>`;
-  const foot = tfoot ? `<tfoot>${tfoot}</tfoot>` : "";
-  return `<table class="stat-table${cls}"${styl}>${head}${body}${foot}</table>`;
-}
-
 // buildTableAPA(tableNum, subtitle, headers, rows, note) → HTML string
 // APA 7th edition table: numbered bold title, italic subtitle, three horizontal
 // rules only (no vertical lines, no zebra), and a "Note." paragraph in tfoot.
 //   tableNum  number   — sequential table number (from nextTable() in buildReport)
 //   subtitle  string   — italic descriptor shown below the bold "Table N" line
 //   headers   string[] — header cell text (HTML-safe)
-//   rows      string[] — pre-built <tr>…</tr> strings (same format as buildTable)
+//   rows      string[] — pre-built <tr>…</tr> strings
 //   note      string   — content after "Note." in tfoot; omit or pass "" to skip
 // An interval or a p-value is not broken over two lines. The text stays the same.
 const keepTogether = rows => rows.replace(/\[[^\][<>]*, [^\][<>]*\]|(?<=<td>)&[lg]t; \.\d+(?=<\/td>)/g,
@@ -151,7 +133,7 @@ function convWarn(badge) {
 // Trim-fill adjusted RE is included as an extra row when useTF and mAdjusted
 // are both truthy.
 function sectionSummary(args) {
-  const { m, profile, method, ciMethod, useTF, tf, studies, nextTable, ciLevel } = args;
+  const { m, profile, method, ciMethod, tf, studies, nextTable } = args;
   const methodLabel = poolingLabel(m, method);
   const ciLabel     = ciMethodName(ciMethod);
 
@@ -186,7 +168,7 @@ function sectionSummary(args) {
 // status. PET estimate is back-transformed through profile.transform().
 // "NA (k < 3)" is shown for any test that requires at least 3 studies.
 function sectionPubBias(args) {
-  const { nextTable, nextFigure, profile } = args;
+  const { nextTable, nextFigure } = args;
 
   const d = pubBiasData(args);
   const lines = d.lines.map(line => `<p>${esc(line)}</p>`).join("\n  ");
@@ -269,7 +251,6 @@ function sectionInfluence(influence, k, nextTable, args) {
 function sectionSensitivity(args, nextTable) {
   const d = sensitivityData(args);
   if (!d) return "";
-  const widthCiLabel = (args.ciLevel ?? "95") + "% CI";
 
   const looRows = d.loo.rows.map((r, i) => {
     const flag = d.loo.sigChanges[i] ? ` title="Removing this study changes statistical significance"` : "";
@@ -510,12 +491,7 @@ function _reportCSSVars(isLight) {
     h2Border:       "#d0d0d0",
     sectionBg:      "#ffffff",
     sectionBorder:  "#ddd",
-    thBg:           "#e8e8f0",
-    thColor:        "#333",
-    thBorder:       "#ddd",
-    tdBorder:       "#e0e0e0",
     tdColor:        "#222",
-    tdAltBg:        "#f5f5f8",
     imputedColor:   "#6b6b6b",
     pooledColor:    "#6a5000",
     pooledBg:       "#fffff0",
@@ -533,12 +509,7 @@ function _reportCSSVars(isLight) {
     h2Border:       "#2e2e2e",
     sectionBg:      "#1a1a1a",
     sectionBorder:  "#333",
-    thBg:           "#1e2840",
-    thColor:        "#aac",
-    thBorder:       "#333",
-    tdBorder:       "#2a2a2a",
     tdColor:        "#ddd",
-    tdAltBg:        "#171727",
     imputedColor:   "#8c8c8c",
     pooledColor:    "#ffd740",
     pooledBg:       "#1e1e10",
@@ -557,12 +528,7 @@ function _reportCSSVars(isLight) {
     --report-h2-border:       ${v.h2Border};
     --report-section-bg:      ${v.sectionBg};
     --report-section-border:  ${v.sectionBorder};
-    --report-th-bg:           ${v.thBg};
-    --report-th-color:        ${v.thColor};
-    --report-th-border:       ${v.thBorder};
-    --report-td-border:       ${v.tdBorder};
     --report-td-color:        ${v.tdColor};
-    --report-td-alt-bg:       ${v.tdAltBg};
     --report-imputed-color:   ${v.imputedColor};
     --report-pooled-color:    ${v.pooledColor};
     --report-pooled-bg:       ${v.pooledBg};
@@ -575,9 +541,7 @@ function _reportCSSVars(isLight) {
   }`;
 }
 
-// Structural CSS for the standalone HTML report.
-// Keep in sync with css/report.css — that file is the canonical source;
-// edit there first, then mirror changes here.
+// Structural CSS for the standalone HTML report, written into the report itself
 const _REPORT_STATIC_CSS = `
     *, *::before, *::after { box-sizing: border-box; }
     body {
@@ -615,27 +579,6 @@ const _REPORT_STATIC_CSS = `
     .report-warning { color: var(--report-warn-color); }
     .svg-wrap { margin-bottom: 12px; overflow-x: auto; }
     .svg-wrap svg { display: block; }
-    .stat-table {
-      border-collapse: collapse;
-      font-size: 0.88em;
-      width: 100%;
-      max-width: 900px;
-    }
-    .stat-table th {
-      background: var(--report-th-bg);
-      color: var(--report-th-color);
-      font-weight: normal;
-      text-align: left;
-      padding: 5px 10px;
-      border: 1px solid var(--report-th-border);
-    }
-    .stat-table td {
-      padding: 5px 10px;
-      border: 1px solid var(--report-td-border);
-      color: var(--report-td-color);
-    }
-    .stat-table tbody tr:nth-child(even) td { background: var(--report-td-alt-bg); }
-    .study-tbl td:first-child { font-family: monospace; }
     .imputed td   { color: var(--report-imputed-color); font-style: italic; }
     .pooled td    {
       color: var(--report-pooled-color);
@@ -704,9 +647,6 @@ const _REPORT_STATIC_CSS = `
       body { background: #fff; color: #000; padding: 12px 16px; }
       section { background: #fff; border-color: #ccc; page-break-inside: avoid; }
       h2 { color: #444; border-color: #ccc; }
-      .stat-table th { background: #e8e8f0; color: #333; }
-      .stat-table td { color: #222; }
-      .stat-table tbody tr:nth-child(even) td { background: #f5f5f5; }
       .imputed td { color: #6b6b6b; }
       .pooled td { color: #6a5000; background: #fffff0 !important; }
       .flagged td { background: #fff5f5 !important; }
@@ -825,15 +765,13 @@ export function sectionReferences(keys) {
 
 export function buildReport(args) {
   const {
-    studies, m, profile, reg, ls, tf, influence, subgroup,
+    studies, m, profile, reg, ls, tf, influence,
     rveResult, threeLevelResult, rveRho,
-    method, ciMethod, useTF, forestOptions,
+    method, ciMethod, forestOptions,
     cumForestOptions, caterpillarOptions, blupOptions,
     pcurve, puniform,
     sel, selLabel,
     gosh,
-    bayesResult, bayesReMean,
-    sensitivityRows,
     ciLevel,
     plotTheme,
     mccMethod = "none",
@@ -843,7 +781,6 @@ export function buildReport(args) {
   const theme = plotTheme ?? "default";
 
   const widthCiLabel = (ciLevel ?? "95") + "% CI";
-  const widthCrLabel = (ciLevel ?? "95") + "% CrI";
 
   // Sequential APA counters — tables and figures are numbered independently
   // (APA 7th keeps separate Table N and Figure N sequences).
@@ -973,7 +910,3 @@ export function buildReport(args) {
 </body>
 </html>`;
 }
-
-// ---------------------------------------------------------------------------
-// (buildMVReport removed — MV export uses buildMVReportHTML in ui-mv.js)
-// ---------------------------------------------------------------------------

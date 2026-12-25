@@ -1137,21 +1137,21 @@ syn_vi_sel <- c( 0.04, 0.05, 0.04, 0.06, 0.04, 0.08, 0.09, 0.08, 0.10, 0.12,
 res_bcg_ml <- rma(yi = bcg_yi, vi = bcg_vi, method = "ML")
 res_syn_ml <- rma(yi = syn_yi_sel, vi = syn_vi_sel, method = "ML")
 
-# ---- Block 45: BCG (OR), two-sided, 5 steps [0.025,0.10,0.25,0.50,1.0] ----
-hdr(45, "Vevea-Hedges: BCG (OR), two-sided, steps=[0.025,0.10,0.25,0.50,1.0]")
-# Two-sided p-values for BCG OR span all 5 intervals: [4,2,1,1,3] studies per interval.
+# ---- Block 45: BCG (RR), two-sided, 5 steps [0.025,0.10,0.25,0.50,1.0] ----
+hdr(45, "Vevea-Hedges: BCG (RR), two-sided, steps=[0.025,0.10,0.25,0.50,1.0]")
+# Two-sided p-values for BCG RR span all 5 intervals: [6,2,1,1,3] studies per interval.
 withCallingHandlers({
   sel45 <- selmodel(res_bcg_ml, type = "stepfun", alternative = "two.sided",
                     steps = c(0.025, 0.10, 0.25, 0.50, 1.0))
-  print_sel(sel45, res_bcg_ml, "BCG-OR 5-step two-sided")
+  print_sel(sel45, res_bcg_ml, "BCG-RR 5-step two-sided")
 }, warning = function(w) { cat("WARN:", conditionMessage(w), "\n"); invokeRestart("muffleWarning") })
 
-# ---- Block 46: BCG (OR), two-sided, 3 steps [0.05,0.50,1.0] ----
-hdr(46, "Vevea-Hedges: BCG (OR), two-sided, steps=[0.05,0.50,1.0]")
+# ---- Block 46: BCG (RR), two-sided, 3 steps [0.05,0.50,1.0] ----
+hdr(46, "Vevea-Hedges: BCG (RR), two-sided, steps=[0.05,0.50,1.0]")
 withCallingHandlers({
   sel46 <- selmodel(res_bcg_ml, type = "stepfun", alternative = "two.sided",
                     steps = c(0.05, 0.50, 1.0))
-  print_sel(sel46, res_bcg_ml, "BCG-OR 3-step two-sided")
+  print_sel(sel46, res_bcg_ml, "BCG-RR 3-step two-sided")
 }, warning = function(w) { cat("WARN:", conditionMessage(w), "\n"); invokeRestart("muffleWarning") })
 
 # ---- Block 47: Synthetic (positive effects), one-sided, 4 steps [0.025,0.10,0.50,1.0] ----

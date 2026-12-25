@@ -1,7 +1,6 @@
 // =============================================================================
 // ui-state.js — DOM → data helpers: row validation, soft warnings, session gather
 //
-// Extracted from ui.js (item 4.2.2 of TECHNICAL IMPROVEMENT ROADMAP).
 // No imports from ui.js — avoids circular dependency.
 // =============================================================================
 

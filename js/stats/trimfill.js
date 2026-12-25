@@ -13,13 +13,13 @@
 //
 // Exports
 // -------
-//   trimFill(studies, method, estimator, maxIter) → study[]
+//   trimFill(studies, method, estimator, maxIter) → { filled, convergence }
 //     studies   — array of { yi, vi, label } objects
 //     method    — τ² estimator passed to meta() (default "DL")
 //     estimator — "L0" | "R0" | "Q0" (default "L0")
 //     maxIter   — convergence iteration cap (default 100)
-//     Returns only the imputed (filled) studies; caller combines
-//     them with the originals to form the augmented dataset.
+//     filled holds the imputed studies only; the caller combines them with the
+//     originals to form the augmented dataset.
 //
 // Dependencies
 // ------------
@@ -56,7 +56,6 @@ function rankAbs(absVals) {
 // to counting: if right side has more studies, side = "left" (no flip).
 // ---------------------------------------------------------------------------
 function detectSide(studies, center) {
-  const k = studies.length;
   // Try WLS regression yi ~ [1, sqrt(vi)] with w = 1/vi
   try {
     const X = studies.map(s => [1, Math.sqrt(s.vi)]);

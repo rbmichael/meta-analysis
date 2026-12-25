@@ -419,17 +419,6 @@ input[type="file"]::file-selector-button:hover {
 /* ---- Primary action: Run ---- */
 #run { padding: 6px 20px; }
 
-/* kbd shortcut badge inside Run button */
-.run-kbd {
-  font-family: var(--font-mono);
-  font-size: 0.85em;
-  font-weight: 400;
-  opacity: 0.75;
-  margin-left: 6px;
-  letter-spacing: 0;
-  vertical-align: middle;
-}
-
 /* ---- Secondary action: Add Study ---- */
 #addStudy {
   padding: 6px 14px;

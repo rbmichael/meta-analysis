@@ -2,7 +2,6 @@
 // tau2.js — τ² estimators, log-likelihood, RE_mean, FE_mean, I2
 //
 // Standalone module: no imports from analysis.js.
-// Extracted from analysis.js (item 4.1.6 of TECHNICAL IMPROVEMENT ROADMAP).
 // =============================================================================
 
 import { chiSquareQuantile, clamp01 } from "../core/utils.js";
@@ -337,7 +336,7 @@ export function quadraticFormCDF(logD, q) {
 }
 
 // Find τ² where cdf(τ²) = P(Q ≤ Q_obs | τ²) is 0.5. tol: from tau2Step(). least: the smallest variance.
-export function solveGENQM(cdf, tol, maxIter = 200, least = 1) {
+function solveGENQM(cdf, tol, maxIter = 200, least = 1) {
   if (cdf(0) <= 0.5) return { tau2: 0, converged: true, iters: 0, maxIters: maxIter, tau2Boundary: true };
 
   let lo = 0, hi = tol / REML_TOL;               // the typical variance, at least 1

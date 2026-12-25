@@ -70,7 +70,7 @@ const VAR_RE = /var\(\s*(--[\w-]+)\s*\)/g;
 // The resolved colour is always valid in SVG presentation attributes and inline
 // styles, unlike the raw light-dark() token which SVG renderers do not evaluate.
 let onPaper = false;                    // inside withLightColours()
-export function resolveCSSColor(cssExpr) {
+function resolveCSSColor(cssExpr) {
   const el = document.createElement("span");
   el.style.cssText = "position:absolute;visibility:hidden;pointer-events:none";
   if (onPaper) el.dataset.theme = "light";
@@ -93,7 +93,7 @@ export const hasLightColours = () => onPaper || document.documentElement.dataset
 
 // Derive the current page background colour from the app's active theme so
 // SVG exports match what the user sees (light or dark).
-export function currentBgColour() {
+function currentBgColour() {
   return resolveCSSColor("var(--bg-base)") || "#121212";
 }
 
@@ -111,7 +111,7 @@ export function currentBgColour() {
 // Must be called on the *clone* (not the live SVG) so the live DOM is not
 // mutated.
 // alsoForPrint: also write the colours of the light app, see withLightColours()
-export function resolveThemeVars(svgEl, alsoForPrint = false) {
+function resolveThemeVars(svgEl, alsoForPrint = false) {
   function resolver() {
     const cache = new Map();
     const resolveToken = prop => {
@@ -150,7 +150,7 @@ export function resolveThemeVars(svgEl, alsoForPrint = false) {
 // Returns true when the SVG's first child is a <rect> covering the full
 // viewport — i.e. a background rect injected by drawForest() for journal
 // presets.  Used to avoid stacking a redundant dark rect behind it.
-export function hasEmbeddedBackground(svgEl) {
+function hasEmbeddedBackground(svgEl) {
   const first = svgEl.firstElementChild;
   if (!first || first.tagName.toLowerCase() !== "rect") return false;
   const w = first.getAttribute("width");

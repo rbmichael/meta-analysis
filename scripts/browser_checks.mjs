@@ -1028,7 +1028,7 @@ async function checkSavedWork(t) {
 // In the page: the next run, or the next report, keeps the page busy for ms, and then fails if asked to. A run writes into the convergence notice
 // before anything else, a report writes its plots out with XMLSerializer. __work: when the last wait began and ended.
 function slowDown(what, ms, fails = false) {
-  const [target, name] = what === "run" ? [document.getElementById("convergenceToast"), "hidden"] : [XMLSerializer.prototype, "serializeToString"];
+  const target = what === "run" ? document.getElementById("convergenceToast") : XMLSerializer.prototype;
   const real = what === "run" ? null : target.serializeToString;
   const restore = () => { if (real) target.serializeToString = real; else delete target.hidden; };
   const wait = () => {
@@ -1522,7 +1522,6 @@ async function visitStates(page, csv, mode, look) {
 }
 // The second half: Multivariate mode, and the pages that both modes share
 async function visitMultivariate(page, popovers, click, look) {
-  const settle = () => sleep(350);
   await click("#modeMultivariate");
   await fillMultivariate(page);
   await click("#mvVariablesPanelBtn"); await addMVModerator(page); await click("#mvVariablesPanelBtn");

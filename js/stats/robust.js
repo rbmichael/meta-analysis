@@ -165,7 +165,6 @@ export function robustSEof(V_model, scores, factor, row) {
 //   { robustSE, robustZ, robustP, robustCi, df, C, allSingletons }  on success
 //   { error }  if sandwichVar returns an error
 export function robustWlsResult(X, w, y, beta, clusterIds, alpha = 0.05, back = null) {
-  const k = y.length;
   const residuals = y.map((yi, i) => yi - X[i].reduce((acc, xij, j) => acc + xij * beta[j], 0));
 
   const rob = sandwichVar(X, w, residuals, clusterIds);

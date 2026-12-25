@@ -22,7 +22,7 @@
 //   topBetween(a, b)                   about where its slope is 0 between two points: [τ, log-likelihood]
 //   searchRange(fits)                  the grid and the bound for overTau()
 //   select(studies, type)              the studies with information about θ, or { error }
-//   xlogx(x, n), TAU_MAX, MAX_ITER, NOISE
+//   xlogx(x, n), MAX_ITER, NOISE
 //
 // Dependencies: utils.js, quadrature.js, analysis.js (validStudies; circular, but only called inside functions).
 // =============================================================================
@@ -31,7 +31,7 @@ import { sum } from "../core/utils.js";
 import { GH30_X, GH30_W, GL20_X, GL20_W } from "../core/quadrature.js";
 import { validStudies } from "./analysis.js";
 
-export const TAU_MAX = 100;                                  // end of the search for τ
+const TAU_MAX = 100;                                  // end of the search for τ
 export const MAX_ITER = 100;
 const LOG_SQRT_2PI = 0.5 * Math.log(2 * Math.PI);
 export const NOISE = 1e-9;                                   // differences this small in the log-likelihood are not used to choose a maximum

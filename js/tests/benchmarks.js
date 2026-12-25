@@ -1998,7 +1998,7 @@ export const BENCHMARKS = [
   },
 
   // ----------------------------------------------------------------
-  // CI method benchmarks — Phase 5
+  // CI method benchmarks
   // All three use the same 5-study synthetic log-RR dataset.
   // FE/RE/tau2/I2 are identical to the DL normal-CI result; only
   // ciLow/ciHigh change with the CI method.
@@ -2530,7 +2530,7 @@ export const PUB_BIAS_BENCHMARKS = [
 ];
 
 // ----------------------------------------------------------------
-// Influence / LOO benchmarks (Phase 7)
+// Influence / LOO benchmarks
 // Each entry's `expected` is a k-length array of per-study objects
 // matching the fields returned by influenceDiagnostics().
 // Expected values from metafor: influence(), rstandard() and leave1out().
@@ -3039,13 +3039,13 @@ export const META_REGRESSION_BENCHMARKS = [
 export const VH_BENCHMARKS = [
 
   // ----------------------------------------------------------------
-  // VH-A: BCG vaccine (OR, log scale), two-sided, 5 steps
-  // 13 studies; two-sided p-values span all 5 intervals: [4,2,1,1,3]
+  // VH-A: BCG vaccine (RR, log scale), two-sided, 5 steps
+  // 13 studies; two-sided p-values span all 5 intervals: [6,2,1,1,3]
   // Verified: metafor selmodel(rma(method="ML"), type="stepfun",
   //           alternative="two.sided", steps=c(0.025,0.10,0.25,0.50,1.0))
   // ----------------------------------------------------------------
   {
-    name: "BCG (OR) – two-sided, 5 steps [0.025,0.10,0.25,0.50,1.0]",
+    name: "BCG (RR) – two-sided, 5 steps [0.025,0.10,0.25,0.50,1.0]",
     rBlock: "45",
     cuts: [0.025, 0.10, 0.25, 0.50, 1.0],
     sides: 2,
@@ -3083,13 +3083,13 @@ export const VH_BENCHMARKS = [
   },
 
   // ----------------------------------------------------------------
-  // VH-B: BCG vaccine (OR, log scale), two-sided, 3 steps
-  // Same 13 studies; three intervals: [6,2,3] studies each.
+  // VH-B: BCG vaccine (RR, log scale), two-sided, 3 steps
+  // Same 13 studies; three intervals: [8,2,3] studies each.
   // Verified: metafor selmodel(rma(method="ML"), type="stepfun",
   //           alternative="two.sided", steps=c(0.05,0.50,1.0))
   // ----------------------------------------------------------------
   {
-    name: "BCG (OR) – two-sided, 3 steps [0.05,0.50,1.0]",
+    name: "BCG (RR) – two-sided, 3 steps [0.05,0.50,1.0]",
     rBlock: "46",
     cuts: [0.05, 0.50, 1.0],
     sides: 2,
@@ -3420,7 +3420,7 @@ export const BETA_BENCHMARKS = [
 ];
 
 // -----------------------------------------------------------------------
-// MH_BENCHMARKS — Mantel-Haenszel and Peto pooling (Phase 4)
+// MH_BENCHMARKS — Mantel-Haenszel and Peto pooling
 //
 // Dataset: BCG Vaccine (Colditz et al. 1994), 13 studies, same raw counts
 // as BENCHMARKS[1] (OR, DL).

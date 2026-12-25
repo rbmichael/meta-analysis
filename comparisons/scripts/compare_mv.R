@@ -23,7 +23,7 @@
 #   Pooled effects per outcome (beta, SE, CI, z, p)
 #   Between-study heterogeneity (tau2, rho_between for CS; I2 per outcome)
 #   Hypothesis tests (QM omnibus, QE residual)
-#   Fit statistics (log-likelihood, AIC, BIC, AICc — app formula)
+#   Fit statistics (log-likelihood, AIC, BIC, AICc of metafor)
 #   Per-study estimates (yi, vi, SE, CI)
 
 suppressPackageStartupMessages(library(metafor))
@@ -160,20 +160,8 @@ typical_vi <- sapply(outcome_ids, function(oid) {
 })
 I2_per_outcome <- 100 * tau2_per_outcome / (tau2_per_outcome + typical_vi)
 
-# ── Fit statistics (app formula) ─────────────────────────────────────────────
-# Log-likelihood from metafor. The app uses its own BFGS computation; small
-# numerical differences (~0.1) are expected — see KNOWN DIVERGENCES.
-logLik_val <- as.numeric(logLik(res))
-
-# AIC/BIC parameter counting:
-#   nPsiPar: CS = 2 (shared tau2 + rho), Diag = P, UN = P*(P+1)/2
-#   REML: counts only variance params;  ML: also counts P outcome intercepts
-nPsiPar    <- if (struct_arg == "CS") 2L else if (struct_arg == "Diag") P else P * (P + 1L) / 2L
-nParamsFit <- if (method_arg == "REML") nPsiPar else P + nPsiPar
-
-AIC_app  <- -2 * logLik_val + 2 * nParamsFit
-BIC_app  <- -2 * logLik_val + log(n) * nParamsFit
-AICc_app <- if (n - nParamsFit - 1 > 0) AIC_app + 2 * nParamsFit * (nParamsFit + 1) / (n - nParamsFit - 1) else Inf
+# ── Fit statistics ───────────────────────────────────────────────────────────
+fit <- fitstats(res)
 
 # Hypothesis tests
 # When test="t", res$QM is the F-statistic and res$QMdf is c(df1, df2).
@@ -317,17 +305,10 @@ lp("")
 
 # ── Fit statistics ────────────────────────────────────────────────────────────
 lp("--- FIT STATISTICS ---")
-lp("  log-likelihood:   ", fmt(logLik_val, 4))
-lp("  AIC  (app):       ", fmt(AIC_app,  2),
-   "  [nParamsFit = ", nParamsFit, " (", if (method_arg == "REML") "REML: Psi params only" else paste0("ML: P=", P, " + Psi params"), ")]")
-lp("  BIC  (app):       ", fmt(BIC_app,  2))
-if (is.finite(AICc_app)) {
-  lp("  AICc (app):       ", fmt(AICc_app, 2))
-} else {
-  lp("  AICc (app):       Inf  (n - nParamsFit - 1 <= 0)")
-}
-lp("  metafor AIC:      ", fmt(AIC(res), 2),
-   "  [may differ from app — see KNOWN DIVERGENCES]")
+lp("  log-likelihood:   ", fmt(fit["logLik", 1], 4))
+lp("  AIC:              ", fmt(fit["AIC", 1],  2))
+lp("  BIC:              ", fmt(fit["BIC", 1],  2))
+lp("  AICc:             ", fmt(fit["AICc", 1], 2))
 lp("")
 
 # ── Per-study estimates ───────────────────────────────────────────────────────
@@ -358,31 +339,17 @@ lp("")
 
 div_n <- 1L
 
-lp(div_n, ". LOG-LIKELIHOOD (residual typically < 0.1)")
-lp("   The app computes the (RE)ML log-likelihood via BFGS with Cholesky-based")
-lp("   matrix operations. metafor uses a different internal matrix decomposition.")
-lp("   Small numerical differences in the final log-likelihood value (~0.1) are")
-lp("   expected. Values should agree to 2 significant figures.")
-lp("")
-div_n <- div_n + 1L
-
-lp(div_n, ". AIC / BIC PARAMETER COUNTING")
-lp("   App REML: counts only Psi parameters (nPsiPar = ", nPsiPar, ").")
-if (method_arg == "ML") {
-  lp("   App ML:   counts Psi + P intercepts (nPsiPar + P = ", nPsiPar + P, ").")
-}
-lp("   metafor's AIC(rma.mv) may use a different convention for REML models.")
-lp("   Use the 'AIC (app)' row above to match the app display; disregard metafor AIC.")
+lp(div_n, ". LOG-LIKELIHOOD, AIC, BIC, AICc (no difference)")
+lp("   The app counts the observations and parameters as metafor does: with REML, BIC and")
+lp("   AICc use n - p observations.")
 lp("")
 div_n <- div_n + 1L
 
 if (struct_arg %in% c("CS", "UN")) {
-  lp(div_n, ". RHO_BETWEEN BOUNDARY SENSITIVITY")
-  lp("   The between-study correlation is estimated on the tanh (Fisher z) scale.")
-  lp("   When the data support rho near ±1 (as in the Berkey98 dataset: rho ≈ -0.89),")
-  lp("   independent BFGS optimizers may converge to slightly different values.")
-  lp("   rho_between does not affect pooled estimates; only tau2 matters for beta/SE.")
-  lp("   The benchmark diff tool does not check rho_between for this reason.")
+  lp(div_n, ". BETWEEN-STUDY CORRELATION NEAR -1 OR 1")
+  lp("   The likelihood is flat in the correlation there, so that two optimizers can stop at")
+  lp("   values that differ more than the other results do. Here they agree to the decimals")
+  lp("   shown.")
   lp("")
   div_n <- div_n + 1L
 }

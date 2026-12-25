@@ -7,7 +7,7 @@
 // =============================================================================
 
 import { MIN_VAR } from "../core/constants.js";
-import { normalCDF, normalQuantile, chiSquareCDF, tCDF, tCritical, fCDF, fTailP, modValue } from "../core/utils.js";
+import { normalCDF, normalQuantile, chiSquareCDF, tCDF, tCritical, fTailP, modValue } from "../core/utils.js";
 import { cholFactor, cholLogDet, cholSolveVec, cholInverse, matInverse, logDet } from "../core/linalg.js";
 // bfgs is imported from selection.js to avoid a circular dep through analysis.js.
 // Safe: bfgs is only called inside mvMeta (a function body), never at module init.
@@ -286,7 +286,7 @@ function _typicalVariances(blocks, units, left) {
  *   opts.struct  {"CS"|"Diag"|"UN"}  Ψ structure (default "CS").
  *   opts.method  {"REML"|"ML"}       Estimation method (default "REML").
  *   opts.alpha   {number}            Significance level for CIs (default 0.05).
- * @returns {Object}  See returns section in ROADMAP.md Step 2.
+ * @returns {Object}  The estimates, tests and fit indices (see the return statement), or { error, ... }.
  */
 export function mvMeta(rows, V, opts = {}) {
   const {

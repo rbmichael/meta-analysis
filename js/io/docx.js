@@ -17,8 +17,6 @@
 import { xmlSafe } from "../core/utils-html.js";
 import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot } from "../plots/plots.js";
 import { serializeSVG, liveSVG, plotShown, collectPagedSVGs } from "./export.js";
-import { Z_95 } from "../core/constants.js";
-import { normalQuantile } from "../core/utils.js";
 import { adjustPvals } from "../stats/regression.js";
 import { collectCitations, mvCitations, references } from "./citations.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
@@ -249,7 +247,7 @@ const textW = (s, isBold) => [...s].reduce((w, c) =>
 
 // Column widths by content, and the font size in half-points. No word or interval is broken and only the widest columns wrap.
 // The font is smaller if the table does not fit otherwise. headers, rows: run XML of each cell
-export function columnLayout(headers, rows) {
+function columnLayout(headers, rows) {
   const measure = xml => {
     const s = [...(xml || "").matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map(r => r[1]).join("").replace(/&\w+;/g, "&");
     const b = /<w:b\/>/.test(xml);
@@ -742,13 +740,11 @@ ${linkRels}
 
 export async function buildDocx(args) {
   const {
-    studies, m, profile, reg, tf, influence, subgroup,
-    method, ciMethod, ciLevel, useTF, mAdjusted,
+    studies, m, profile, reg, tf,
+    method, ciMethod, ciLevel,
     forestOptions, cumForestOptions, caterpillarOptions, blupOptions,
-    pcurve, puniform, sel, selLabel,
     gosh,
-    bayesResult, bayesReMean,
-    sensitivityRows,
+    bayesResult,
     plotTheme,
     mccMethod = "none",
     exportScale = 3,
@@ -849,7 +845,7 @@ export async function buildDocx(args) {
   }
   // Build a matching flat array of SVG strings for conversion.
   const flatSVGs = [];
-  for (const [key, svgs] of svgArrays) {
+  for (const [, svgs] of svgArrays) {
     for (const svg of svgs) flatSVGs.push(svg);
   }
 
@@ -884,7 +880,6 @@ export async function buildDocx(args) {
     return [paraText(heading, "Heading1"), ...apaFigureDocx(ctx.nextFigure(), apaTitle, imgs, apaNote)];
   }
 
-  const k = studies.filter(d => !d.filled).length;
   const ciLabel = ciMethodName(ciMethod);
   const date = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
 

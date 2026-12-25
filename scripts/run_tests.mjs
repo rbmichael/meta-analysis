@@ -114,7 +114,7 @@ runTests();
 }
 
 // ===== AUDIT: MATCH-APP COMMENTS =====
-// Phase 6 guard: every "match app/JS" comment in generate.R must have an AUDITED: tag.
+// Every "match app/JS" comment in generate.R must have an AUDITED: tag.
 // comparisons/*.R are exempt (they are cross-validation scripts by design).
 {
   origLog("\n===== AUDIT: MATCH-APP COMMENTS =====\n");

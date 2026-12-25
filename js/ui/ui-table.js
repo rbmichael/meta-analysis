@@ -101,7 +101,7 @@ export const moderators = [];
 
 // ── Moderator DOM helpers ────────────────────────────────────────────────────
 
-export function makeModTh(name) {
+function makeModTh(name) {
   const th = document.createElement("th");
   th.dataset.mod = name;
   th.title = `Moderator — ${name}`;
@@ -115,7 +115,7 @@ export function makeModTh(name) {
   return th;
 }
 
-export function makeModTd(name, type) {
+function makeModTd(name, type) {
   const td = document.createElement("td");
   td.dataset.mod = name;
   const input = document.createElement("input");
@@ -184,7 +184,7 @@ export function removeModColumn(name) {
 }
 
 /** Remove a moderator, its interactions and its table column. */
-export function removeModerator(name) {
+function removeModerator(name) {
   moderators.splice(0, moderators.length, ...moderators.filter(m => m.name !== name));
   // Remove any interaction terms that reference this moderator.
   interactions.splice(0, interactions.length, ...interactions.filter(ix => ix.termA !== name && ix.termB !== name));
@@ -370,7 +370,7 @@ export function addRow(values) {
   cellStudy.appendChild(inputStudy);
 
   // Effect columns
-  profile.inputs.forEach((key, idx) => {
+  profile.inputs.forEach((_, idx) => {
     const cell = row.insertCell();
     const input = document.createElement("input");
     input.value = v[idx + 1] ?? "";   // not ||: a count can be the number 0
@@ -585,7 +585,7 @@ export function hideUndoToast() {
 // REMOVE & CLEAR
 // =============================================================================
 
-export function removeRow(btn) {
+function removeRow(btn) {
   const table = document.getElementById("inputTable");
   const nonPending = [...table.rows].filter(r => !r.classList.contains("row-pending-delete")).length;
   if (nonPending <= 2) return; // keep at least 1 data row
@@ -664,7 +664,7 @@ export function updateValidationWarnings(studies, excluded, softWarnings) {
   softWarnings.forEach(w => warnLines.push(escapeHTML(w)));
 
   // Analysis-level
-  const checks = analysisChecks({ studies, excluded, skipTinyVi: true });
+  const checks = analysisChecks({ studies, skipTinyVi: true });
   errLines.push(...checks.errors);
   warnLines.push(...checks.warnings);
 
@@ -772,7 +772,7 @@ export function collectStudies(extraMods = []) {
  * @returns {{ matched: string[], missing: string[], modCols: string[],
  *             structural: string[], confidence: "full"|"partial"|"none" }}
  */
-export function classifyColumns(headers, type) {
+function classifyColumns(headers, type) {
   const profile    = effectProfiles[type];
   const structural = new Set(["study", "group", "cluster"]);
   const lowerHdr   = new Set(headers.map(h => h.toLowerCase()));
@@ -838,7 +838,6 @@ function whyNotCSV(text) {
 let _pendingImport = null;
 
 export function getPendingImport() { return _pendingImport; }
-export function clearPendingImport() { _pendingImport = null; }
 
 // Why the pending file cannot be imported, and what else the user should know before importing it (plain text)
 function previewMessages(type) {

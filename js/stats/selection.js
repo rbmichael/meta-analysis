@@ -1,7 +1,7 @@
 // =============================================================================
 // selection.js — Selection models and p-value-based publication-bias methods
 // =============================================================================
-// Extracted from analysis.js.  analysis.js re-exports everything via:
+// analysis.js re-exports everything via:
 //   export * from "./selection.js";
 //
 // Exports
@@ -15,7 +15,6 @@
 //   SEL_CUTS_ONE_SIDED
 //   SEL_CUTS_TWO_SIDED
 //   SELECTION_PRESETS
-//   selectionDirection(studies, direction)
 //   veveaHedges(studies, cuts, sides, fixedOmega, direction, ciAlpha)
 //   halfNormalSelModel(studies, opts)
 //   powerSelModel(studies, opts)
@@ -26,7 +25,6 @@
 // ------------
 //   analysis.js  meta(), logLik(), validStudies()
 //   utils.js     normalCDF, normalQuantile, normalSF, normalMills
-//   constants.js BISECTION_ITERS
 //
 // Naming convention
 // -----------------
@@ -41,7 +39,6 @@
 import { meta, logLik, validStudies } from "./analysis.js";
 import { numericalHessian, cholFactor, cholInverse } from "../core/linalg.js";
 import { normalCDF, normalQuantile, normalSF, normalMills, chiSquareCDF, bisect, median, typicalVariance } from "../core/utils.js";
-import { BISECTION_ITERS } from "../core/constants.js";
 import { GL20_X, GL20_W } from "../core/quadrature.js";
 
 // ================ P-CURVE ANALYSIS ================
@@ -561,7 +558,7 @@ export const SELECTION_PRESETS = {
 //   "auto"                   the sign of the unadjusted ML estimate (positive if exactly 0)
 //
 // Returns 1 or −1.
-export function selectionDirection(studies, direction = "auto") {
+function selectionDirection(studies, direction = "auto") {
   if (direction === "positive") return 1;
   if (direction === "negative") return -1;
   return meta(validStudies(studies), "ML").RE < 0 ? -1 : 1;

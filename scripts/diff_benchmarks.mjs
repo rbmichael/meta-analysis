@@ -60,7 +60,7 @@ const ref = JSON.parse(readFileSync(fileURLToPath(new URL('../benchmark_referenc
 }
 
 // ---- tolerances ----
-// Phase 5 (audit 2026-05-29):
+// Since the audit of 2026-05-29:
 //   default   ±0.0001  — R reports 6–8 dp; after updating benchmarks.js to 5dp this is achievable
 //   tau2      1% rel   — COR/PHI/all others match R at < 0.01% once expected values are at 5dp
 //   I2        ±0.1     — same τ²-based formula as metafor, so a mismatch is a real difference; see F-29
@@ -498,7 +498,6 @@ for (const bm of PERM_BENCHMARKS) {
     const r = chkBlock(bm.rBlock);
     if (!r) continue;
     const label = `[${bm.rBlock}] ${bm.name}`;
-    const ex = bm.expected;
 
     // Run the JS implementation
     const V = vcalc(bm.data, { rho: bm.rho });
@@ -561,25 +560,12 @@ for (const bm of PERM_BENCHMARKS) {
 // Compares trimfill() pooled-estimate fields (b_tf, se_tf, tau2_tf, ci endpoints).
 // k0 is integer-exact; numeric fields use default tolerance (±0.005).
 {
-  const { compute: _compute, meta: _meta } = await import('../js/stats/analysis.js');
-  const { trimFill: _trimFill } = await import('../js/stats/trimfill.js');
-
   for (const bm of TRIMFILL_BENCHMARKS) {
     if (!bm.rBlock) continue;
     const r = chkBlock(bm.rBlock);
     if (!r) continue;
     const label = `[${bm.rBlock}] ${bm.name}`;
     const ex = bm.expected;
-
-    // Build yi/vi studies
-    const studies = bm.data.map(d => {
-      if (d.yi !== undefined && d.vi !== undefined) return { ...d };
-      const s = _compute(d, bm.type);
-      return { ...d, yi: s.yi, vi: s.vi };
-    });
-
-    const { filled } = _trimFill(studies, bm.tauMethod, bm.estimator);
-    const pooled = _meta([...studies, ...filled], bm.tauMethod);
 
     if (r.k0 !== undefined && ex.k0 !== undefined && r.k0 !== ex.k0) {
       console.log(`MISMATCH  ${label}  k0: R=${r.k0}  js=${ex.k0}`);

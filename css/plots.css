@@ -138,8 +138,7 @@
   z-index: 1;
 }
 
-.forest-pagesize-label,
-.forest-theme-label {
+.forest-pagesize-label {
   display: flex;
   align-items: center;
   gap: 5px;
@@ -150,7 +149,6 @@
 }
 
 .forest-pagesize-label select { min-width: 60px;  font-size: 1em; width: auto; }
-.forest-theme-label  select   { min-width: 105px; font-size: 1em; width: auto; }
 
 /* ---- Plot export buttons ---- */
 .plot-export {

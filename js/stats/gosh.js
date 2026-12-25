@@ -1,7 +1,7 @@
 // =============================================================================
 // gosh.js — GOSH plot computation (Graphical Display of Study Heterogeneity)
 // =============================================================================
-// Harbord & Higgins (2008): for every non-empty subset of the k studies,
+// Olkin, Dahabreh & Trikalinos (2012): for every non-empty subset of the k studies,
 // compute the FE pooled estimate and I²; scatter-plotting the results reveals
 // influential studies and heterogeneity patterns invisible in leave-one-out.
 //

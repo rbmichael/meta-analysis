@@ -111,12 +111,11 @@
 //   ui.js calls init() on DOMContentLoaded, which populates dropdowns,
 //   restores any autosave draft, and attaches all event listeners.
 // =============================================================================
-import { eggerTest, beggTest, fatPetTest, petPeeseTest, failSafeN, tesTest, waapWls, clES, pCurve, pUniform, baujat, blupMeta, meta, metaMH, metaPeto, robustMeta, influenceDiagnostics, subgroupAnalysis, metaRegression, testContrast, cumulativeMeta, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, bayesMeta, rvePooled, meta3level, harbordTest, petersTest, deeksTest, rueckerTest, lsModel, henmiCopas, isValidStudy } from "../stats/analysis.js";
-import { normalQuantile, normalCDF, chiSquareQuantile, tCritical } from "../core/utils.js";
+import { clES, testContrast, cumulativeMeta, SELECTION_PRESETS } from "../stats/analysis.js";
+import { normalQuantile, chiSquareQuantile, tCritical } from "../core/utils.js";
 import { fmt, fmtBy, fmtCount, fmtEst, fmtInterval, fmtLevel, fmtP_APA as fmtPval, fmtPct, fmtSE, fmtVar } from "../core/format.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { effectProfiles, getProfile } from "../core/profiles.js";
-import { trimFill } from "../stats/trimfill.js";
 import { drawForest, drawFunnel, drawBubble, drawPartialResidualBubble, drawInfluencePlot, drawCumulativeForest, drawCumulativeFunnel, drawOrchardPlot, drawCaterpillarPlot, drawBlupPlot, drawBaujatPlot, drawLabbe, drawRoBTrafficLight, drawRoBSummary, drawGoshPlot, drawProfileLikTau2, drawBayesTauPosterior, drawBayesMuPosterior, drawQQPlot, drawRadialPlot, drawPCurve, drawPUniform, setTooltipElement } from "../plots/plots.js";
 import { goshCompute, GOSH_MAX_K } from "../stats/gosh.js";
 import { permTestSync } from "../stats/perm.js";
@@ -131,7 +130,6 @@ import {
   buildMVReportHTML, mvForestSVGs, mvDownloadHTML, mvOpenPrintPreview, clearMV, updateMVValidationWarnings,
 } from "./ui-mv.js";
 import { exportSVG, exportPNG, exportTIFF, withLightColours } from "../io/export.js";
-import { PLOT_THEMES } from "../plots/plotThemes.js";
 import { HELP_LABELS } from "./help-labels.js";
 // report.js (81 KB) and docx.js (51 KB) are loaded on first export click.
 // guide.js (166 KB) and help.js (76 KB) are loaded on first use so they don't
@@ -154,23 +152,21 @@ import { saveDraft, loadDraft, clearDraft, isOtherDraft, draftStillStored, store
 import { qPvalue, rveDirection, MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, noSpreadNote, rveNote, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, orwinNotCalculated, pubBiasIvNote,
          regressionProblem, regressionBubbleNote, glmmForestNote, cumulativeNote, orchardNote, arrowNote, h2, seName } from "../io/sections.js";
 import { downloadBlob, readTextFile, serializeCSV } from "../io/io.js";
-import { Z_95 } from "../core/constants.js";
-import { regStars, regFmtP, buildRegCoeffRows, buildRegFittedRows,
-         renderLocationScalePanel, renderRegressionPanel,
+import { renderLocationScalePanel, renderRegressionPanel,
          renderSensitivityPanel, renderStudyTable,
          renderPCurvePanel, renderPUniformPanel, renderSelectionModelPanel,
-         buildInfluenceHTML, bayesInterpretation, buildBayesSummaryHTML,
+         buildInfluenceHTML, buildBayesSummaryHTML,
          buildSensitivityHTML, buildSubgroupHTML, renderGoshInfo,
-         formatContrastResult, renderPermResults, buildTag, renderConvergenceBadge, buildGLMMPooledHTML }
+         formatContrastResult, renderPermResults, buildTag, renderConvergenceBadge, buildGLMMPooledHTML, hBtn }
   from "./ui-render.js";
 import { validateRow, gatherSessionState, readRveRho, isEmptyRow, tableType } from "./ui-state.js";
 import { NOTHING_TO_RUN } from "./ui-warnings.js";
 import { announce, byKeyboard, focusFirst, focusSpot, passFocus, rescueFocus, scrollBehavior, watchContent, watchInputTable, watchMessage } from "./ui-a11y.js";
 import { whileBusy } from "./ui-busy.js";
 import { watchScrollBoxes } from "./ui-scroll.js";
-import { initTable, moderators, doAddModerator, removeModerator, clearModerators,
+import { initTable, moderators, doAddModerator, clearModerators,
          interactions, doAddInteraction, removeInteraction, clearInteractions,
-         updateTableHeaders, addRow, commitPendingDelete, removeRow, clearRow,
+         updateTableHeaders, addRow, commitPendingDelete,
          updateValidationWarnings, revalidateTable, collectStudies, ensureModColumn, removeModColumn, modColumns,
          refreshPreviewUI, previewCSV, commitImport, cancelImport, getPendingImport,
          reparseWithDelimiter, updatePendingDecimal, changeTableType, setKept, offerUndo, dropUndoOffer, msgModeratorRemoved }
@@ -442,12 +438,6 @@ function _helpAriaLabel(key) {
   return HELP_LABELS[key] ?? HELP_LABELS[base] ?? key;
 }
 
-// Convenience: inline help button for injected HTML strings.
-function hBtn(key) {
-  const label = _helpAriaLabel(key);
-  return `<button class="help-btn" data-help="${key}" aria-label="Help: ${label}" aria-description="" title="Help">?</button>`;
-}
-
 // One-time pass: assign aria-labels to all static .help-btn elements in the DOM.
 document.querySelectorAll(".help-btn").forEach(btn => {
   if (btn.hasAttribute("aria-label")) return;
@@ -514,9 +504,6 @@ function _checkAdvancedBadge() {
 // in place by doAddModerator / removeModerator / clearModerators.
 let scaleModerators = []; // { name: string, type: "continuous"|"categorical", transform: string }
 
-
-// doAddModerator / clearModerators / removeModerator / makeModTh / makeModTd
-// all live in ui-table.js (imported above).
 
 function _readModSpec(selectId) {
   const val = document.getElementById(selectId).value;
@@ -1273,7 +1260,6 @@ function _updateJumpActive() {
   if (!_jumpPill || !_jumpPill.classList.contains("visible")) return;
   const panels = [...document.querySelectorAll(".results-section")]
     .filter(p => p.style.display !== "none");
-  const scrollTop = _appLayout.scrollTop;
   const layoutTop = _appLayout.getBoundingClientRect().top;
   let bestIdx = 0, bestDist = Infinity;
   panels.forEach((p, i) => {
@@ -1889,13 +1875,6 @@ document.getElementById("profileLikScale").addEventListener("change", () => {
     appState.reportArgs.profileLikXScale = xScale;
   }
 });
-
-// updateTableHeaders, drag handlers, addRow, undo deletion, removeRow, clearRow,
-// updateValidationWarnings: all moved to ui-table.js (R-5 refactor).
-
-// classifyColumns, refreshPreviewUI, previewCSV, commitImport, cancelImport
-// all moved to ui-table.js (R-5 refactor).
-// commitImport returns missing column names; caller shows the warning.
 
 // ---------------- SESSION SAVE ----------------
 
@@ -2935,7 +2914,7 @@ function runGosh() {
     resetControls();
     const xAxis = document.getElementById("goshXAxis").value;
     drawGoshPlot(result, profile, { xAxis, theme: appState.plotTheme });
-    renderGoshInfo(result, profile, inverseVarianceNote(appState.reportArgs, ""));
+    renderGoshInfo(result, inverseVarianceNote(appState.reportArgs, ""));
     announce("The GOSH plot is ready.");
   }
 
@@ -3270,9 +3249,9 @@ function _renderRveThreeLevel(ctx) {
 
 function _renderPooledPanel(ctx) {
   const { profile, m, studies, bayesResult, sensitivityRows, profileLikResult, reMeanRef,
-          missingCorrelation, type, mAdjusted, tf } = ctx;
+          missingCorrelation, type, mAdjusted } = ctx;
   const { method, ciMethod, alpha, isMHorPeto, isGLMM, hasClusters, bayesSigmaMu, bayesSigmaTau,
-          tfEstimator, useTF } = ctx.opts;
+          useTF } = ctx.opts;
 
   // ── Profile likelihood ───────────────────────────────────────────────────────
   const elHetDiag        = document.getElementById("hetDiagSection");
@@ -3424,7 +3403,7 @@ function _renderPooledPanel(ctx) {
 }
 
 function _renderPubBiasPanel(ctx) {
-  const { profile, m, egger, begg, fatpet, petpeese, fsn, tes, waap, hc,
+  const { profile, egger, begg, fatpet, petpeese, fsn, tes, waap, hc,
           harbord, peters, deeks, ruecker, rueckerTau2, mAdjusted, tf } = ctx;
   const { alpha, tfEstimator, useTF, fsnTrivial = 0.1 } = ctx.opts;
 
@@ -3527,7 +3506,7 @@ function _renderForestAndBubbles(ctx) {
           rveResult, threeLevelResult, bayesResult, sensitivityRows, profileLikResult,
           pcurve, puniform, subgroup, missingCorrelation } = ctx;
   const { mAdjusted } = ctx;
-  const { method, ciMethod, alpha, isMHorPeto, isGLMM, hasClusters, useTF,
+  const { method, ciMethod, alpha, isMHorPeto, isGLMM, useTF,
           selModeVal, selPreset, fsnTrivial, tfEstimator, cumulativeOrder } = ctx.opts;
 
   // ── Bubble plots ─────────────────────────────────────────────────────────────
@@ -3732,7 +3711,7 @@ function _renderGLMMNotes() {
 
 // ── All DOM writes: renders every output panel from computed results ──────────
 function _renderAllResults(ctx) {
-  const { type, profile, studies, all, m,
+  const { profile, studies, all, m,
           influence, subgroup, reg, ls,
           pcurve, puniform, selResult } = ctx;
   const { method, ciMethod, alpha, isMHorPeto, hasClusters,
@@ -3776,7 +3755,7 @@ function _renderAllResults(ctx) {
   if (ls) {
     appState.results.reg = null;
     appState.results.ls  = ls.rankDeficient ? null : ls;
-    renderLocationScalePanel(ls, ciMethod, kExcluded, alpha, inverseVarianceNote(ctx, ivMethod ? undefined : ""));
+    renderLocationScalePanel(ls, kExcluded, alpha, inverseVarianceNote(ctx, ivMethod ? undefined : ""));
   } else {
     appState.results.ls  = null;
     appState.results.reg = _withNumbers(reg);
@@ -3791,7 +3770,7 @@ function _renderAllResults(ctx) {
   _renderForestAndBubbles(ctx);
 
   // A GOSH plot of the same studies is kept, so its note must follow the method of this run
-  if (goshState.result) renderGoshInfo(goshState.result, goshState.profile, inverseVarianceNote(ctx, ""));
+  if (goshState.result) renderGoshInfo(goshState.result, inverseVarianceNote(ctx, ""));
 }
 
 // The run in Standard mode. Returns "" or, if there are no results, the reason.

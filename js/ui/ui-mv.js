@@ -617,7 +617,7 @@ function _buildMVStudyTable(rows, alpha = 0.05) {
 }
 
 function _renderMVResults(res, { alpha, rows = [] } = {}) {
-  const { beta, se, ci, z, pval, betaNames, tau2, rho_between, Psi, corPsi, outcomeIds,
+  const { beta, se, ci, z, pval, betaNames, rho_between, Psi, corPsi, outcomeIds,
           n, k, P, QM, df_QM, pQM, QE, df_QE, pQE, Fstat, pF, logLik, AIC, BIC, AICc,
           struct, method, ciMethod = "normal", dist = "z", df, I2,
           convergence, warnings: engineWarnings = [] } = res;

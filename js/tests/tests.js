@@ -1415,7 +1415,7 @@ export function runTests() {
   // Verify influenceDiagnostics() fast path matches meta(loo) directly, to
   // within 1e-8, across five datasets.
   // Covers moment estimators (DL, GENQ, HS, HSk, HE, SQGENQ, DLIT),
-  // likelihood estimators (REML, ML, EBLUP) via warm-start Newton (Step 4),
+  // likelihood estimators (REML, ML, EBLUP) via warm-start Newton,
   // and iterative estimators PM/SJ via warm-start fixed-point iteration.
   {
     let fastPass = true;
@@ -1496,7 +1496,7 @@ export function runTests() {
       checkMethod("DLIT", ss, "normal", fchkD);
     }
 
-    // REML / ML / EBLUP: normal + KH (Step 4: warm-start Newton, exact to REML_TOL)
+    // REML / ML / EBLUP: normal + KH (warm-start Newton, exact to REML_TOL)
     for (const m of ["REML", "ML", "EBLUP"]) {
       for (const { name, studies: ss } of datasets) {
         for (const ciM of ["normal", "KH"]) {
@@ -3592,7 +3592,7 @@ export function runTests() {
     uchk("omit extreme study shifts RE toward 0", looC.estimate > loo.full.RE, true);
   }
 
-  // ---- leaveOneOut fast-path regression tests (Step 5) ----
+  // ---- leaveOneOut fast-path regression tests ----
   // Verify that the fast path (moment + likelihood estimators) exactly matches
   // calling meta(loo) directly for every output field: estimate, tau2, i2,
   // lb, ub, pval.  Tolerance 1e-8 across all methods.
@@ -4692,7 +4692,7 @@ export function runTests() {
 
   console.log(decPass ? "\n✅ ALL decimal-normalisation TESTS PASSED" : "\n❌ SOME decimal-normalisation TESTS FAILED");
 
-  // ---- Plan A.5 Step 5 — full-pipeline locale tests ----
+  // ---- Full-pipeline locale tests ----
   // Each test chains detectCsvFormat → parseCSV exactly as the import UI does,
   // verifying the end-to-end path rather than individual functions in isolation.
   console.log("\n===== LOCALE-AWARE CSV — FULL-PIPELINE TESTS =====\n");
@@ -4928,7 +4928,7 @@ export function runTests() {
 
   console.log(bfgsPass ? "\n✅ ALL BFGS TESTS PASSED" : "\n❌ SOME BFGS TESTS FAILED");
 
-  // ---- Selection model helper tests (Step 1-C) ----
+  // ---- Selection model helper tests ----
   console.log("\n===== SELECTION MODEL TESTS (Step 1-C) =====\n");
   let selPass = true;
   const { chk: schk, chkTrue: schkTrue } = makeChk(() => { selPass = false; });
@@ -7685,7 +7685,7 @@ export function runTests() {
   // ===== mvMeta UNIT TESTS =====
   // Balanced 2-outcome, 6-study synthetic dataset.
   // Reference values computed analytically (CS struct, REML/ML).
-  // Cross-validation against metafor rma.mv() is in Step 4 benchmarks.
+  // Cross-validation against metafor rma.mv() is in the MULTIVARIATE_BENCHMARKS tests below.
   console.log("\n===== mvMeta UNIT TESTS =====\n");
   let mvPass = true;
   const { chk: mvchk, chkTrue: mvchkTrue, chkExact: mvchkExact, chkRel: mvchkRel } = makeChk(() => { mvPass = false; }, 1e-6);
@@ -8839,7 +8839,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
 // also appears (formatted with fmt()) in the HTML table produced by the
 // corresponding sections.js data function + buildTableAPA().
 //
-// Architecture (Plan B.3 Step 2):
+// Architecture:
 //   fixture → computeStudies → runAnalysisHeadless → buildReportArgs
 //   → sections.summaryData / sections.pubBiasData → buildTableAPA → HTML
 //   → assert formatted value present in HTML
@@ -8859,7 +8859,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
   }
 
   // Extract all <w:t> text segments from OOXML and concatenate them.
-  // Handles numbers split across runs (the ROADMAP OOXML whitespace risk).
+  // Handles numbers split across runs (Word can split them).
   function extractWt(xml) {
     return [...xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)]
       .map(m => m[1])

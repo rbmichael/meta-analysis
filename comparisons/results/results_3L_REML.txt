@@ -5,7 +5,7 @@ Mode:          3l (Three-level rma.mv)
 Method:        REML
 Studies (k):   8
 Clusters (C):  4
-Generated:     2026-12-25 17:03:25
+Generated:     2026-12-26 01:08:55
 
 Dataset: Synthetic 4-cluster dataset (cluster_data.csv).
 yi = effect size; vi = sampling variance; cluster = cluster ID; mod = continuous moderator.

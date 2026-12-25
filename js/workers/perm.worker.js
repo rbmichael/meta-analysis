@@ -403,7 +403,7 @@ function tau2Step(vi) {
 const tau2Settled = (step, tau2, tol, least) => Math.abs(step) <= Math.max(tol, 1e-12 * tau2) && Math.abs(step) <= 1e-6 * (tau2 + least);
 
 // ---------------------------------------------------------------------------
-// REML tau2 via Fisher scoring (matches regression.js tau2Reg_REML).
+// REML tau2 via Fisher scoring (matches tau2Core_REML in tau2.js).
 // ---------------------------------------------------------------------------
 function tau2REML(X_flat, yi, vi, k, p, tol, maxIter) {
   let tau2 = tau2DL(X_flat, yi, vi, k, p), least = Math.min(...vi);
@@ -432,7 +432,7 @@ function tau2REML(X_flat, yi, vi, k, p, tol, maxIter) {
 }
 
 // ---------------------------------------------------------------------------
-// ML tau2 via Fisher scoring (matches regression.js tau2Reg_ML).
+// ML tau2 via Fisher scoring (matches tau2Core_ML in tau2.js).
 // ---------------------------------------------------------------------------
 function tau2ML(X_flat, yi, vi, k, p, tol, maxIter) {
   let tau2 = tau2DL(X_flat, yi, vi, k, p), least = Math.min(...vi);

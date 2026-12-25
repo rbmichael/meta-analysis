@@ -22,7 +22,7 @@
 // Dependencies: constants.js, quadrature.js
 // =============================================================================
 
-import { MIN_VAR, BISECTION_ITERS, Z_95 } from "./constants.js";
+import { MIN_VAR, BISECTION_ITERS } from "./constants.js";
 import { GL20_X, GL20_W } from "./quadrature.js";
 
 // ================= MODERATORS =================
@@ -49,10 +49,6 @@ export function median(arr) {
 
 export function sum(arr) { return arr.reduce((acc, b) => acc + b, 0); }
 export function mean(arr) { return sum(arr) / arr.length; }
-export function weightedMean(values, weights) {
-  const W = sum(weights);
-  return W > 0 ? values.reduce((acc, v, i) => acc + v * weights[i], 0) / W : NaN;
-}
 // The typical sampling variance of Higgins & Thompson (2002), (k − 1)/(Σw − Σw²/Σw) with w = 1/v, as in meta(); the smallest if that cannot be had
 export function typicalVariance(vi) {
   const w = vi.map(v => 1 / v), W = w.reduce((a, x) => a + x, 0), c = W - w.reduce((a, x) => a + x * x, 0) / W;

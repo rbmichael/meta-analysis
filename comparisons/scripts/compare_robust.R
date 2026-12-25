@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 # AUDIT_EXEMPT: cross-validation script — intentionally implements app formulas in R for comparison; "match app" comments are expected and do not indicate drift.
 # compare_robust.R -- Cross-validate cluster-robust SE (RVE/CR1) and three-level
-#                    meta-analysis app output against metafor / clubSandwich.
+#                    meta-analysis app output against metafor.
 #
 # Usage:
 #   Rscript comparisons/compare_robust.R
@@ -20,18 +20,18 @@
 #
 # Sections (--mode rve):
 #   1. Pooled estimate + cluster-robust SE — intercept only (CR1 sandwich)
-#      Validates: js/robust.js robustMeta (CLUSTER_BENCHMARKS CL-style)
+#      Validates: js/stats/robust.js robustMeta (CLUSTER_BENCHMARKS CL-style)
 #   2. Meta-regression + cluster-robust SEs — intercept + mod moderator
-#      Validates: js/regression.js metaRegression with cluster IDs
+#      Validates: js/stats/regression.js metaRegression with cluster IDs
 #   3. RVE pooled estimate — Hedges-Tipton-Johnson (2010) working model, rho=0.80
-#      Validates: js/regression.js rvePooled (RVE_BENCHMARKS style)
+#      Validates: js/stats/regression.js rvePooled (RVE_BENCHMARKS style)
 #
 # Sections (--mode 3l):
 #   1. Three-level rma.mv (random = ~1 | cluster/study)
-#      Validates: js/regression.js meta3level (THREE_LEVEL_BENCHMARKS style)
+#      Validates: js/stats/regression.js meta3level (THREE_LEVEL_BENCHMARKS style)
 #
 # Requirements:
-#   install.packages(c("metafor", "clubSandwich"))
+#   install.packages("metafor")
 
 suppressPackageStartupMessages(library(metafor))
 
@@ -124,51 +124,30 @@ lp("")
 # ===========================================================================
 if (mode_arg == "rve") {
 
-  suppressPackageStartupMessages({
-    userLib <- Sys.getenv("R_LIBS_USER")
-    .libPaths(c(userLib, .libPaths()))
-    library(clubSandwich)
-  })
-
-  # JS CI formula: crit = qt(0.975, df) when df < 30, else qnorm(0.975)
-  robust_ci <- function(beta, rob_se, df) {
-    crit <- if (df < 30) qt(0.975, df) else qnorm(0.975)
-    c(beta - crit * rob_se, beta + crit * rob_se)
-  }
-
-  # Q-based I² matching app formula: (Q - df) / Q
-  i2_Q <- function(Q, df) max(0, 100 * (Q - df) / Q)
-
   # =========================================================================
   # SECTION 1: Intercept-only pooled estimate + cluster-robust SE
   # =========================================================================
   lp("=== SECTION 1: INTERCEPT-ONLY POOLED ESTIMATE + CLUSTER-ROBUST SE ===")
-  lp("(Cross-validates js/robust.js robustMeta — CLUSTER_BENCHMARKS CL-style)")
+  lp("(Cross-validates js/stats/robust.js robustMeta — CLUSTER_BENCHMARKS CL-style)")
   lp("rma(yi, vi, method = \"", method_arg, "\", data = dat)")
-  lp("coef_test(res, vcov = \"CR1\", cluster = dat$cluster)")
+  lp("robust(res, cluster = dat$cluster)")
   lp("")
 
   res1 <- rma(yi, vi, method = method_arg, data = dat)
-  ct1  <- coef_test(res1, vcov = "CR1", cluster = dat$cluster)
-  df1  <- C - 1L
-  ci1  <- robust_ci(as.numeric(res1$beta), ct1[1, "SE"], df1)
-
-  # I² — use Q-based formula to match app; report metafor's value for reference
-  I2_app <- i2_Q(s1(res1$QE), k - 1L)
+  rob1 <- robust(res1, cluster = dat$cluster)
 
   lp("--- POOLED ESTIMATE ---")
   lp("RE (mu):        ", fmt(as.numeric(res1$beta)))
   lp("Model SE:       ", fmt(res1$se))
   lp("tau2:           ", fmt(res1$tau2))
-  lp("I2 (Q-based):   ", fmt(I2_app), "%  [matches app formula (Q-df)/Q]")
-  lp("I2 (tau2-based):", fmt(res1$I2), "%  [metafor res$I2; diverges from app]")
+  lp("I2:             ", fmt(res1$I2), "%")
   lp("Q:              ", fmt(s1(res1$QE)), "  df = ", k - 1L,
      "  p = ", fmt_p(s1(res1$QEp)))
   lp("")
   lp("--- CLUSTER-ROBUST INFERENCE ---")
-  lp("Robust SE:      ", fmt(ct1[1, "SE"]))
-  lp("Robust CI:      [", fmt(ci1[1]), ", ", fmt(ci1[2]), "]")
-  lp("df:             ", df1, "  (C - p = ", C, " - 1)")
+  lp("Robust SE:      ", fmt(rob1$se))
+  lp("Robust CI:      [", fmt(rob1$ci.lb), ", ", fmt(rob1$ci.ub), "]")
+  lp("df:             ", C - 1L, "  (C - p = ", C, " - 1)")
   lp("Clusters (C):   ", C)
   lp("")
 
@@ -176,18 +155,18 @@ if (mode_arg == "rve") {
   # SECTION 2: Meta-regression + cluster-robust SE per coefficient
   # =========================================================================
   lp("=== SECTION 2: META-REGRESSION + CLUSTER-ROBUST SE ===")
-  lp("(Cross-validates js/regression.js metaRegression with cluster IDs)")
+  lp("(Cross-validates js/stats/regression.js metaRegression with cluster IDs)")
 
   if (!"mod" %in% names(dat)) {
     lp("WARNING: no 'mod' column in dataset — Section 2 skipped.")
     lp("")
   } else {
     lp("rma(yi, vi, mods = ~ mod, method = \"", method_arg, "\", data = dat)")
-    lp("coef_test(res, vcov = \"CR1\", cluster = dat$cluster)")
+    lp("robust(res, cluster = dat$cluster)")
     lp("")
 
     res2 <- rma(yi, vi, mods = ~ mod, method = method_arg, data = dat)
-    ct2  <- coef_test(res2, vcov = "CR1", cluster = dat$cluster)
+    rob2 <- robust(res2, cluster = dat$cluster)
     df2  <- C - 2L
 
     lp("--- COEFFICIENTS (model-based SE) ---")
@@ -208,16 +187,11 @@ if (mode_arg == "rve") {
        formatC("p",         width=9))
     lp(paste(rep("-", 74), collapse=""))
     for (j in seq_len(nrow(res2$b))) {
-      nm   <- rownames(res2$b)[j]
-      beta <- as.numeric(res2$b[j, 1])
-      rse  <- ct2[j, "SE"]
-      rci  <- robust_ci(beta, rse, df2)
-      tval <- beta / rse
-      pval <- 2 * pt(abs(tval), df = df2, lower.tail = FALSE)
-      lp(formatC(nm,         width=-14), formatC(fmt(beta),    width=10),
-         formatC(fmt(rse),   width=10),  formatC(fmt(rci[1]),  width=12),
-         formatC(fmt(rci[2]),width=12),  formatC(fmt(tval),    width=9),
-         formatC(fmt_p(pval),width=9))
+      nm <- rownames(res2$b)[j]
+      lp(formatC(nm, width=-14), formatC(fmt(res2$b[j, 1]), width=10),
+         formatC(fmt(rob2$se[j]), width=10), formatC(fmt(rob2$ci.lb[j]), width=12),
+         formatC(fmt(rob2$ci.ub[j]), width=12), formatC(fmt(rob2$zval[j]), width=9),
+         formatC(fmt_p(rob2$pval[j]), width=9))
     }
     lp("")
 
@@ -338,13 +312,11 @@ lp("=== KNOWN DIVERGENCES ===")
 lp("All differences below are expected. None indicate computation errors.")
 lp("")
 if (mode_arg == "rve") {
-  lp("1. I² FORMULA (Section 1)")
-  lp("   App uses Q-based I²: (Q - df) / Q * 100.  R res$I2 uses tau2/(tau2+v_typ).")
-  lp("   Compare 'I2 (Q-based)' line in Section 1 against app; ignore 'I2 (tau2-based)'.")
-  lp("   Divergence is largest for ML estimator and near-zero tau2.")
+  lp("1. I² (no difference)")
+  lp("   App and metafor give tau2 / (tau2 + typical vi).")
   lp("")
   lp("2. TWO SEPARATE ROBUST METHODS (Sections 1/2 vs Section 3)")
-  lp("   Sections 1-2: CR1 sandwich (clubSandwich) applied AFTER rma().")
+  lp("   Sections 1-2: Sandwich estimator of metafor's robust(), after rma().")
   lp("     App: robustMeta / metaRegression with cluster IDs.")
   lp("     Working model: uses RE weights w_i = 1/(vi + tau2).")
   lp("   Section 3: HTJ RVE applied to a compound-symmetry working model.")
@@ -352,9 +324,9 @@ if (mode_arg == "rve") {
   lp("     Working model: V_i[j,k] = rho*sqrt(vi_j*vi_k), no tau2 estimated.")
   lp("   These are INDEPENDENT estimates. App displays both; they need not agree.")
   lp("")
-  lp("3. CLUBSANDWICH CR1 MATCHES APP sandwichVar EXACTLY")
+  lp("3. SMALL-SAMPLE FACTOR (no difference from metafor's robust())")
   lp("   V_rob = (C/(C-p)) * A * B * A  (A=(X'WX)^-1, B=meat).")
-  lp("   Verified in generate.R blocks CL-1 through CL-3.")
+  lp("   clubSandwich's CR1 has the factor C/(C-1) and gives smaller SEs when p > 1.")
   lp("")
   lp("4. RVE FROM METAFOR")
   lp("   rve_pooled() above uses rma.mv() with V of vcalc(), then robust(), as in generate.R")
@@ -363,7 +335,7 @@ if (mode_arg == "rve") {
   lp("5. DF FORMULAS")
   lp("   CR1 sections: df = C - p  (C=clusters, p=params; p=1 S1, p=2 S2).")
   lp("   RVE section:  df = m - 1  (m=clusters, intercept-only).")
-  lp("   t-distribution used when df < 30; normal otherwise.")
+  lp("   Intervals and p-values use the t-distribution with these df.")
   lp("")
   lp("6. DISPLAY PRECISION")
   lp("   This script prints 4 decimal places; app displays 3.")

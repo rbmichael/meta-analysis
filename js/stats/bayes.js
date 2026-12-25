@@ -189,7 +189,6 @@ export function profileLikTau2(studies, opts = {}) {
     alpha,
     method,
     k,
-    alpha,
   };
 }
 
