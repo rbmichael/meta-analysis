@@ -1628,14 +1628,22 @@ BENCH[["RVE-MoM-2"]] <- list(
 #   sigma2[1] = between-cluster variance   (tau2_between in JS)
 #   sigma2[2] = within-cluster variance    (tau2_within  in JS)
 #
-# I² uses the same formula as the JS implementation:
-#   vi_typical = 1 / sum(1/vi)
-#   I2_within  = 100 * sigma2[2] / (sigma2[2] + sigma2[1] + vi_typical)
-#   I2_between = 100 * sigma2[1] / (sigma2[2] + sigma2[1] + vi_typical)
+# I²: rma.mv() gives none. As on metafor's website ("I^2 for Multilevel and Multivariate Models"),
+# from V and X of the fitted model:
+#   P = W - W X (X'WX)^-1 X'W, W = V^-1;  typical variance = (k - p) / tr(P)
+#   I2_within  = 100 * sigma2[2] / (sum(sigma2) + typical variance)
+#   I2_between = 100 * sigma2[1] / (sum(sigma2) + typical variance)
+# AUDITED: I² calculated here because rma.mv() has none (2026-12-25); metafor's website is canonical; see docs/benchmark-data.md §THREE_LEVEL_BENCHMARKS
 #
 # Note: logLik from metafor includes the -k/2*log(2*pi) constant;
 #   the JS implementation omits this constant (optimisation-equivalent).
 # =================================================================
+
+typical_v <- function(res) {
+  W <- solve(as.matrix(res$V)); X <- model.matrix(res)
+  P <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
+  (res$k - res$p) / sum(diag(P))
+}
 
 cat("\n## THREE-1. Synthetic 4-cluster x 3-study (12 studies, REML)\n")
 yi_t1 <- c(0.00, 0.40, 0.20, 0.60, 1.00, 0.80, 0.10, 0.50, 0.30, 0.70, 1.10, 0.90)
@@ -1644,8 +1652,7 @@ cl_t1 <- c("C1","C1","C1","C2","C2","C2","C3","C3","C3","C4","C4","C4")
 st_t1 <- paste0(cl_t1, "_", c(1,2,3,1,2,3,1,2,3,1,2,3))
 dat_t1 <- data.frame(yi=yi_t1, vi=vi_t1, cluster=cl_t1, study=st_t1)
 res_t1 <- rma.mv(yi_t1, vi_t1, random=~1|cluster/study, data=dat_t1, method="REML")
-W0_t1    <- sum(1/vi_t1)
-vi_typ_t1 <- 1/W0_t1
+vi_typ_t1 <- typical_v(res_t1)
 s2w_t1   <- res_t1$sigma2[2]   # within-cluster (inner level)
 s2b_t1   <- res_t1$sigma2[1]   # between-cluster (outer level)
 tot_t1   <- s2w_t1 + s2b_t1 + vi_typ_t1
@@ -1673,8 +1680,7 @@ cl_t2 <- c("A","A","A","B","B","C","C","C","C","D","D","E","E","E")
 st_t2 <- paste0(cl_t2, "_", c(1,2,3,1,2,1,2,3,4,1,2,1,2,3))
 dat_t2 <- data.frame(yi=yi_t2, vi=vi_t2, cluster=cl_t2, study=st_t2)
 res_t2 <- rma.mv(yi_t2, vi_t2, random=~1|cluster/study, data=dat_t2, method="REML")
-W0_t2    <- sum(1/vi_t2)
-vi_typ_t2 <- 1/W0_t2
+vi_typ_t2 <- typical_v(res_t2)
 s2w_t2   <- res_t2$sigma2[2]
 s2b_t2   <- res_t2$sigma2[1]
 tot_t2   <- s2w_t2 + s2b_t2 + vi_typ_t2
@@ -1698,8 +1704,7 @@ BENCH[["THREE-2"]] <- list(mu=round(as.numeric(coef(res_t2)),8), se=round(res_t2
 cat("\n## THREE-3. Synthetic 4-cluster x 3-study (12 studies, ML) — same data as THREE-1\n")
 dat_t3 <- dat_t1
 res_t3 <- rma.mv(yi_t1, vi_t1, random=~1|cluster/study, data=dat_t3, method="ML")
-W0_t3    <- sum(1/vi_t1)
-vi_typ_t3 <- 1/W0_t3
+vi_typ_t3 <- typical_v(res_t3)
 s2w_t3   <- res_t3$sigma2[2]
 s2b_t3   <- res_t3$sigma2[1]
 tot_t3   <- s2w_t3 + s2b_t3 + vi_typ_t3
@@ -1723,8 +1728,7 @@ BENCH[["THREE-3"]] <- list(mu=round(as.numeric(coef(res_t3)),8), se=round(res_t3
 cat("\n## THREE-4. Synthetic 5-cluster unequal sizes (14 studies, ML) — same data as THREE-2\n")
 dat_t4 <- dat_t2
 res_t4 <- rma.mv(yi_t2, vi_t2, random=~1|cluster/study, data=dat_t4, method="ML")
-W0_t4    <- sum(1/vi_t2)
-vi_typ_t4 <- 1/W0_t4
+vi_typ_t4 <- typical_v(res_t4)
 s2w_t4   <- res_t4$sigma2[2]
 s2b_t4   <- res_t4$sigma2[1]
 tot_t4   <- s2w_t4 + s2b_t4 + vi_typ_t4

@@ -2351,19 +2351,37 @@ REML log-likelihood concentrated over μ analytically; optimised with BFGS in lo
 ### I² formula
 
 ```
-vi_typical = 1 / Σ(1/vᵢ)
-I²_within  = 100 · σ²ᵤ / (σ²ᵤ + σ²ₜ + vi_typical)
-I²_between = 100 · σ²ₜ / (σ²ᵤ + σ²ₜ + vi_typical)
+ṽ          = (k − 1) / (Σw − Σw²/Σw),  w = 1/vᵢ
+I²_within  = 100 · σ²ᵤ / (σ²ᵤ + σ²ₜ + ṽ)
+I²_between = 100 · σ²ₜ / (σ²ᵤ + σ²ₜ + ṽ)
 ```
 
-Note: metafor's default I² for `rma.mv` uses a different denominator — `(k−1)/c`
-(the DL denominator) rather than `1/Σ(1/vᵢ)`. The generate.R blocks apply our
-formula to produce comparable values.
+ṽ is the typical variance of Higgins & Thompson (2002, eq. 9), the same as in the I² of `meta()` (F-29 above). Cheung (2014, eq. 14)
+uses it for the three-level model, and Assink & Wibbelink (2016, Listing 10) print it as R code, with a worked example.
+
+`rma.mv()` gives no I². metafor's website ("I² for Multilevel and Multivariate Models") calculates it with ṽ = (k − p)/tr(P),
+P = W − WX(X′WX)⁻¹X′W, W = V⁻¹. Without moderators and with independent sampling errors that is the formula above. `generate.R`, `crosscheck.R`,
+`published.R` and `compare_robust.R` calculate P from V and X of the fitted model.
+
+**Corrected 2026-12-25.** Before, the app used 1/Σ(1/vᵢ), which leaves out the number of effects. That is about 1/k of ṽ, so I² was too high.
+`generate.R` had a copy of the same formula, so the benchmarks agreed, and `diff_benchmarks.mjs` did not compare I² at all. Total I² (within + between), REML:
+
+| Data | Effects | metafor's website | App before | App now |
+|------|---------|-------------------|------------|---------|
+| `dat.konstantopoulos2011`, schools in districts | 56 | 95.187 | 99.914 | 95.187 |
+| `dat.assink2016` | 100 | 93.063 | 99.927 | 93.063 |
+| `dat.berkey1998`, outcomes in trials, as if independent | 10 | 98.311 | 99.845 | 98.311 |
+| random, 21 effects | 21 | 25.290 | 87.950 | 25.290 |
+
+`crosscheck.R` compares both parts on these, seven more random datasets and edge cases ("Three-level", "Three-level I2"): equal variances, three effects, σ² = 0, one very
+precise effect. If each effect is its own cluster, the data cannot separate the two parts, but their sum is the I² of `rma()`.
+
+Estimates, SEs, intervals, σ² and the likelihood have not changed.
 
 ### R cross-validation
 
-`generate.R` blocks **THREE-1** and **THREE-2** call
-`rma.mv(yi, vi, random=~1|cluster/study, method="REML")`.
+`generate.R` blocks **THREE-1** to **THREE-4** call
+`rma.mv(yi, vi, random=~1|cluster/study)`, with REML (1, 2) and ML (3, 4).
 
 In metafor's sigma2 vector: `sigma2[1]` = between-cluster (= `tau2_between`),
 `sigma2[2]` = within-cluster (= `tau2_within`).  

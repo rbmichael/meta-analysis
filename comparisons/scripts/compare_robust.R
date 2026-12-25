@@ -331,8 +331,10 @@ if (mode_arg == "rve") {
   s2b <- res3$sigma2[1]   # between-cluster (tau2_between in app)
   s2w <- res3$sigma2[2]   # within-cluster  (tau2_within  in app)
 
-  W0     <- sum(1 / dat$vi)
-  vi_typ <- 1 / W0
+  # rma.mv() gives no I². As on metafor's website ("I^2 for Multilevel and Multivariate Models"), from V and X of the fitted model
+  W      <- solve(as.matrix(res3$V)); X <- model.matrix(res3)
+  P      <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
+  vi_typ <- (res3$k - res3$p) / sum(diag(P))
   tot3   <- s2w + s2b + vi_typ
   I2w    <- if (tot3 > 0) 100 * s2w / tot3 else 0
   I2b    <- if (tot3 > 0) 100 * s2b / tot3 else 0
@@ -418,10 +420,10 @@ if (mode_arg == "rve") {
   lp("   Use 'JS LL' line above to compare against app display.")
   lp("")
   lp("3. I² FORMULA")
-  lp("   vi_typical = 1/sum(1/vi) (harmonic mean of sampling variances).")
+  lp("   rma.mv() gives no I². Typical variance as on metafor's website: vi_typical = (k-p)/tr(P), P = W - WX(X'WX)^-1X'W, W = V^-1.")
   lp("   I2_between = tau2_between / (tau2_between + tau2_within + vi_typical).")
   lp("   I2_within  = tau2_within  / (tau2_between + tau2_within + vi_typical).")
-  lp("   Matches generate.R THREE-1/THREE-2 formula exactly.")
+  lp("   Same as in generate.R, blocks THREE-1 to THREE-4.")
   lp("")
   lp("4. DISPLAY PRECISION")
   lp("   This script prints 4 decimal places; app displays 3.")

@@ -146,7 +146,8 @@ export function runCrosscheck(log = console.log) {
       return { est: m.FE, se: m.seFE, Q: m.Q, p: m.pval };
     }
     if (kind === "RVE") { const r = rvePooled(s, { rho: 0.8 }); return { ...r, lo: r.ci[0], hi: r.ci[1] }; }
-    if (kind === "Three-level") { const r = meta3level(s); return { est: r.mu, se: r.se, between: r.tau2_between, within: r.tau2_within }; }
+    if (kind === "Three-level") { const r = meta3level(s); return { est: r.mu, se: r.se, between: r.tau2_between, within: r.tau2_within, I2between: r.I2_between, I2within: r.I2_within }; }
+    if (kind === "Three-level I2") { const r = meta3level(s); return { I2: r.I2_within + r.I2_between, I2between: r.I2_between, I2within: r.I2_within }; }
     if (kind === "Egger") return eggerTest(s);
     if (kind === "Begg")  return beggTest(s);
     if (name === "TES")   return tesTest(s, opt === "FE" ? { FE: meta(s).FE, tau2: 0 } : meta(s, opt));   // the app has no FE method; this checks tau2 = 0
@@ -181,8 +182,8 @@ export function runCrosscheck(log = console.log) {
       const s = Array.from({ length: n }, (_, j) => { const r = at(o.data, j); if ("vi" in r) { r.se = Math.sqrt(r.vi); r.w = 1 / r.vi; } if ("cluster" in r) r.cluster = String(r.cluster); return r; });
       const got = run(kind, s);
       for (const [key, r] of Object.entries(o.expected))
-        [].concat(r).forEach((x, j) => chk(`#${i} ${key} ${j}`, [].concat(got[key])[j], x, /^Fixed weights|^Selection interval/.test(kind) ? 2e-3 : kind === "Three-level" ? 1e-3 : key === "chi2" ? 1e-4 : 1e-5,   // chi2: metafor cuts its integral over the true effects at ±5τ
-          /^p$|^p_|P$|^QMp$/.test(key) ? 1 : !/^Fixed weights|^Selection interval/.test(kind) ? undefined : key === "tau2" ? Math.max(x, 0.1) : o.expected.se));
+        [].concat(r).forEach((x, j) => chk(`#${i} ${key} ${j}`, [].concat(got[key])[j], x, /^Fixed weights|^Selection interval/.test(kind) ? 2e-3 : /^Three-level/.test(kind) ? (/^I2/.test(key) ? 1e-4 : 1e-3) : key === "chi2" ? 1e-4 : 1e-5,   // chi2: metafor cuts its integral over the true effects at ±5τ
+          /^Three-level/.test(kind) && /^I2/.test(key) ? 100 : /^p$|^p_|P$|^QMp$/.test(key) ? 1 : !/^Fixed weights|^Selection interval/.test(kind) ? undefined : key === "tau2" ? Math.max(x, 0.1) : o.expected.se));
     }));
 
   log("--- Continuous selection models ---");

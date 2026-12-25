@@ -7367,6 +7367,31 @@ export function runTests() {
     t3chk("ML tau2_within is finite non-negative",
       !rML.error   && isFinite(rML.tau2_within)   && rML.tau2_within   >= 0);
 
+    // --- I²: typical variance (k − 1)/(Σw − Σw²/Σw), the one of the ordinary I² ---
+    const near = (a, b, tol) => Math.abs(a - b) <= tol;
+    const rEqual = meta3level(THREE_LEVEL_BENCHMARKS[0].data);
+    t3chk("equal variances: the typical variance is that variance", near(rEqual.viTypical, 0.005, 1e-15));
+    // σ² are 0.035 and 0.11 exactly (balanced data: mean squares 0.04 within and 0.37 between clusters)
+    t3chk("equal variances: I² within = 0.035/0.15", near(rEqual.I2_within,  100 * 0.035 / 0.15, 1e-4));
+    t3chk("equal variances: I² between = 0.11/0.15", near(rEqual.I2_between, 100 * 0.11 / 0.15, 1e-4));
+
+    const own = (yi, vi) => yi.map((y, i) => ({ yi: y, vi: vi[i], se: Math.sqrt(vi[i]), w: 1 / vi[i], cluster: `C${i}` }));
+    for (const [what, s] of [
+      ["six effects", own([0.1, 0.6, -0.2, 0.4, 0.9, 0.3], [0.02, 0.05, 0.01, 0.04, 0.03, 0.06])],
+      ["three effects", own([0.1, 0.9, 0.3], [0.02, 0.05, 0.03])],
+      ["one very precise effect", own([0.2, 0.9, -0.3, 0.5, 1.2], [1e-6, 0.05, 0.08, 0.04, 0.1])],
+    ]) for (const method of ["REML", "ML"]) {
+      const r = meta3level(s, { method }), two = meta(s, method);
+      t3chk(`each effect its own cluster, ${what}, ${method}: σ² add up to τ²`, near(r.tau2_within + r.tau2_between, two.tau2, 1e-5 * two.tau2));
+      t3chk(`each effect its own cluster, ${what}, ${method}: I² adds up to the ordinary I²`, near(r.I2_within + r.I2_between, two.I2, 1e-3));
+    }
+
+    const rNone = meta3level([0.3, 0.32, 0.29, 0.31, 0.3, 0.28].map((yi, i) => ({ yi, vi: [0.05, 0.02, 0.08, 0.04, 0.1, 0.03][i], cluster: "ABC"[i >> 1] })));
+    t3chk("no heterogeneity: both I² are 0", near(rNone.I2_within, 0, 1e-3) && near(rNone.I2_between, 0, 1e-3));
+    // The typical variance does not depend on the number of effects of equal variance
+    const many = meta3level([...THREE_LEVEL_BENCHMARKS[0].data, ...THREE_LEVEL_BENCHMARKS[0].data]);
+    t3chk("twice the effects of equal variance: the same typical variance", near(many.viTypical, 0.005, 1e-15));
+
     // --- CI width scales with alpha ---
     const data3 = THREE_LEVEL_BENCHMARKS[1].data;
     const r90 = meta3level(data3, { alpha: 0.10 });

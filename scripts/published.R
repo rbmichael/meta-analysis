@@ -171,7 +171,9 @@ independent <- list(
   rabelo  = puniform_ref(rab$yi, rab$vi),
   demir   = bounds(demir, transf.iabt),
   michael = list(z = rma(yi, vi, data = dat.michael2013, method = "DL")$zval),
-  assink  = list(Q = rma.mv(yi, vi, random = ~ 1 | study/esid, data = dat.assink2016)$QE),
+  assink  = with(rma.mv(yi, vi, random = ~ 1 | study/esid, data = dat.assink2016), {   # I2 as on metafor's website, from the P matrix; rma.mv() has none
+    W <- solve(as.matrix(V)); P <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W; I2 <- 100 * sigma2 / (sum(sigma2) + (k - p) / sum(diag(P)))
+    list(Q = QE, I2between = I2[1], I2within = I2[2]) }),
   bcg     = list(feUp = exp(rma(measure = "OR", ai = a, bi = b, ci = c, di = d, data = out$bcg, method = "FE")$ci.ub), plLo = exp(edge(-3, best$minimum)), plHi = exp(edge(best$minimum, 2)))
 )
 

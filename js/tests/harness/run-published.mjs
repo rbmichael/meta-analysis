@@ -109,7 +109,8 @@ const ANALYSES = {
   },
   assink: s => {
     const r = meta3level(s("assink"));
-    return { "d": r.mu, "SE": r.se, "t": r.z, "variance between": r.tau2_between, "variance within": r.tau2_within, "Q": r.Q };
+    return { "d": r.mu, "SE": r.se, "t": r.z, "variance between": r.tau2_between, "variance within": r.tau2_within, "Q": r.Q,
+      "I2 within": r.I2_within, "I2 between": r.I2_between, "sampling variance (%)": 100 - r.I2_within - r.I2_between };
   },
   berkey: (_, rows) => {
     const d = rows("berkey").map(r => ({ ...r, vi: r.outcome_id === "PD" ? r.v1 : r.v2, y: r.year - 1983 }));

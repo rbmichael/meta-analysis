@@ -149,11 +149,11 @@ export const PUBLISHED = [
   },
   {
     id: "assink", covers: "three-level model, REML",
-    source: "Assink & Wibbelink 2016, Quant Methods Psychol 12:154", where: "overall model output, p. 160",
+    source: "Assink & Wibbelink 2016, Quant Methods Psychol 12:154", where: "overall model output, p. 160; Output 4 (I2), p. 164",
     url: "https://doi.org/10.20982/tqmp.12.3.p154",
-    printed: { "d": "0.427", "SE": "0.118", "t": "3.604", "variance between": "0.188", "variance within": "0.112" },
-    differs: { "Q": { printed: "808.848", key: "Q" } },
-    note: "the metadat copy of the data gives a slightly different Q in metafor too, probably from rounding",
+    printed: { "d": "0.427", "SE": "0.118", "t": "3.604", "variance between": "0.188", "variance within": "0.112", "sampling variance (%)": "6.94" },
+    differs: { "Q": { printed: "808.848", key: "Q" }, "I2 within": { printed: "34.75388", key: "I2within" }, "I2 between": { printed: "58.30339", key: "I2between" } },
+    note: "the metadat copy of the data gives a slightly different Q and I2 in metafor too, probably from rounding",
   },
   {
     id: "berkey", covers: "multivariate, ML, unstructured, moderator; meta-regression, EB",

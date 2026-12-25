@@ -12,7 +12,7 @@
 import { meta, glmmSubset, robustWlsResult, robustSEof, logLik, validStudies, resolveClusterIds, groupByCluster } from "./analysis.js";
 import { tau2Core_REML, tau2Core_ML, tau2Core_PM, tau2Core_DL, tau2Core_HS, tau2Core_HE, tau2Core_SJ, tau2Core_GENQ, tau2Core_GENQM, tau2Step } from "./tau2.js";
 import { wls, wlsCholesky, cholFactor, matInverse, logDet, numericalHessian, diagSE } from "../core/linalg.js";
-import { normalCDF, normalQuantile, tCDF, tCritical, fCDF, fTailP, chiSquareCDF, chiSquareQuantile, median, sum, bisect, modValue, withoutNoise, fromTypical } from "../core/utils.js";
+import { normalCDF, normalQuantile, tCDF, tCritical, fCDF, fTailP, chiSquareCDF, chiSquareQuantile, median, sum, bisect, modValue, withoutNoise, fromTypical, typicalVariance as typicalOf } from "../core/utils.js";
 import { MIN_VAR, BISECTION_ITERS } from "../core/constants.js";
 import { bfgs } from "./selection.js";
 import { select, likelihood } from "./glmm-core.js";
@@ -1874,13 +1874,14 @@ export function meta3level(studies, opts = {}) {
 
   // ------------------------------------------------------------------
   // Heterogeneity: Q (fixed-effects) and decomposed I²
-  // I² follows metafor convention: vi_typical = 1 / Σ(1/vᵢ)
-  //   I²_within  = τ²ᵤ / (τ²ᵤ + τ²ₜ + vi_typical)
-  //   I²_between = τ²ₜ / (τ²ᵤ + τ²ₜ + vi_typical)
+  // ṽ is the typical sampling variance of the ordinary I², (k − 1)/(Σw − Σw²/Σw) with w = 1/vᵢ. It is equal to
+  // (k − p)/tr(P), P = W − WX(X′WX)⁻¹X′W, which metafor's website gives for rma.mv() models (rma.mv() has no I² itself)
+  //   I²_within  = τ²ᵤ / (τ²ᵤ + τ²ₜ + ṽ)
+  //   I²_between = τ²ₜ / (τ²ᵤ + τ²ₜ + ṽ)
   // ------------------------------------------------------------------
   const Q      = Q0;
-  const vi_typ = 1 / W0;  // 1 / Σ(1/vi)
-  const tot    = tau2u + tau2t + vi_typ;
+  const viTypical = typicalOf(studies.map(s => s.vi));
+  const tot    = tau2u + tau2t + viTypical;
   const I2_within  = tot > 0 ? 100 * tau2u / tot : 0;
   const I2_between = tot > 0 ? 100 * tau2t / tot : 0;
 
@@ -1896,7 +1897,7 @@ export function meta3level(studies, opts = {}) {
     tau2_within:  tau2u,
     tau2_between: tau2t,
     I2_within, I2_between,
-    viTypical: vi_typ,
+    viTypical,
     Q, df: k - 1,
     k, kCluster: m,
     logLik, logLikFull,

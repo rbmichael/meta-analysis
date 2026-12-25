@@ -30,6 +30,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Printed report:** plots no longer each start on a new page; a plot stays with its title and note.
 
 ### Fixed
+- **Three-level model, I² within and between clusters were too high,** often far too high. The typical sampling variance in their formula left out the number of effects; it is now the one of the
+  ordinary I² (Higgins & Thompson 2002). **Expect lower values than before:** the sum of the two goes from 99.9% to 95.2% for the school data of Konstantopoulos (2011), and from 67.0% to 20.1% for a small example with little
+  heterogeneity. I² of this model from earlier versions should not be used. The pooled estimate, its standard error, confidence interval and p-value, σ² within and between, and Q have not changed.
 - **Studies without a group** came under a heading without a name in the forest plot, and had no name in legends. They are under "No group", on screen and in both reports.
 - **Names cut off in plots** at 8 to 40 characters although there was room, and names over each other in the Baujat, L'Abbé, radial and funnel plots. A name that is still too long ends in "…" and is shown whole when pointed at; names are only written beside points where there is room.
 - **Points without a tooltip** in the funnel plot now name their study.

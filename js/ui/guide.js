@@ -1459,7 +1459,8 @@ log σ²<sub>between</sub>). BFGS is used for optimisation.</p>
 estimated components, and inference uses a standard normal (z) distribution.</p>
 
 <h4>Variance components and decomposed I²</h4>
-<p>Using a typical sampling variance v* = 1 / Σ(1/v<sub>ij</sub>):</p>
+<p>With a typical sampling variance v* = (k − 1) / (Σw − Σw² / Σw), where w = 1/v<sub>ij</sub> and k is the
+number of effects (Higgins &amp; Thompson 2002). It is the same one as in the <a href="#guide-i2">ordinary I²</a>:</p>
 <pre>I²<sub>within</sub>  = 100 · σ²<sub>within</sub>  / (σ²<sub>within</sub> + σ²<sub>between</sub> + v*)
 I²<sub>between</sub> = 100 · σ²<sub>between</sub> / (σ²<sub>within</sub> + σ²<sub>between</sub> + v*)</pre>
 <p>The remainder (100 − I²<sub>within</sub> − I²<sub>between</sub>) reflects
@@ -1506,6 +1507,7 @@ study has a non-blank Cluster ID and the pooling method is not M-H/Peto or a
 </ul>`,
         citations: [
           "Van den Noortgate, W., López-López, J. A., Marín-Martínez, F., & Sánchez-Meca, J. (2013). Three-level meta-analysis of dependent effect sizes. <em>Behavior Research Methods, 45</em>(2), 576–594.",
+          "Higgins, J. P. T., & Thompson, S. G. (2002). Quantifying heterogeneity in a meta-analysis. <em>Statistics in Medicine, 21</em>(11), 1539–1558.",
           "Cheung, M. W.-L. (2014). Modeling dependent effect sizes with three-level meta-analyses: A structural equation modeling approach. <em>Psychological Methods, 19</em>(2), 211–229.",
           "Konstantopoulos, S. (2011). Fixed effects and variance components estimation in three-level meta-analysis. <em>Research Synthesis Methods, 2</em>(1), 61–76.",
           "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1–48.",

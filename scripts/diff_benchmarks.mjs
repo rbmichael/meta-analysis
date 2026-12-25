@@ -347,6 +347,8 @@ for (const bm of THREE_LEVEL_BENCHMARKS) {
   chk(label, r.se,           ex.se,           'default');
   chk(label, r.tau2_within,  ex.tau2_within,  'tau2');
   chk(label, r.tau2_between, ex.tau2_between, 'tau2');
+  chk(label, r.I2_within,    ex.I2_within,    'default');
+  chk(label, r.I2_between,   ex.I2_between,   'default');
 }
 
 // ---- LS_BENCHMARKS ----

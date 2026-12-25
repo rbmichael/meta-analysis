@@ -3857,12 +3857,12 @@ export const RVE_MOM_BENCHMARKS = [
 // THREE_LEVEL_BENCHMARKS — meta3level() benchmarks
 //
 // Each entry drives one meta3level() call (method: "REML" unless noted).
-// Expected values are computed from the JS implementation and will be
-// cross-validated against metafor rma.mv(yi, vi, random=~1|cluster/study)
-// in generate.R blocks THREE-1 through THREE-4.
+// Expected values: metafor, rma.mv(yi, vi, random=~1|cluster/study), in
+// generate.R blocks THREE-1 through THREE-4. diff_benchmarks.mjs compares them.
 //
 // Model: Σᵢ = diag(vᵢⱼ + σ²ᵤ) + σ²ₜ·1·1'
-// BFGS optimisation in log-τ² space; I² uses vi_typical = 1/Σ(1/vᵢ).
+// BFGS optimisation in log-τ² space; I² uses the typical
+// variance (k − 1)/(Σw − Σw²/Σw), w = 1/vᵢ; in R it is (k − p)/tr(P).
 // =============================================================================
 export const THREE_LEVEL_BENCHMARKS = [
   {
@@ -3897,8 +3897,8 @@ export const THREE_LEVEL_BENCHMARKS = [
       p:            0.0017350238,
       tau2_within:  0.0349999998,
       tau2_between: 0.1099999991,
-      I2_within:    24.06876794,
-      I2_between:   75.64469911,
+      I2_within:    23.33333347,
+      I2_between:   73.33333319,
       Q:            286.0000000000,
       df:           11,
       k:            12,
@@ -3939,8 +3939,8 @@ export const THREE_LEVEL_BENCHMARKS = [
       p:            0.0000000842,
       tau2_within:  0.0782159239,
       tau2_between: 0.0267937330,
-      I2_within:    73.68989191,
-      I2_between:   25.24329051,
+      I2_within:    64.67141486,
+      I2_between:   22.15392102,
       Q:            101.3917859047,
       df:           13,
       k:            14,
@@ -3978,8 +3978,8 @@ export const THREE_LEVEL_BENCHMARKS = [
       p:            0.0002983651,
       tau2_within:  0.0349999997,
       tau2_between: 0.0791666672,
-      I2_within:    30.54545424,
-      I2_between:   69.09090939,
+      I2_within:    29.37062956,
+      I2_between:   66.43356626,
       Q:            286.0000000000,
       df:           11,
       k:            12,
@@ -4018,8 +4018,8 @@ export const THREE_LEVEL_BENCHMARKS = [
       p:            0.0000000014,
       tau2_within:  0.0808165605,
       tau2_between: 0.0112586806,
-      I2_within:    86.70599350,
-      I2_between:   12.07914665,
+      I2_within:    74.82381503,
+      I2_between:   10.42382036,
       Q:            101.3917859047,
       df:           13,
       k:            14,

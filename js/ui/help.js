@@ -1438,7 +1438,7 @@ export const HELP = {
   "threelevel.I2": {
     title: "Decomposed I²",
     body:  "I²(within) and I²(between) partition total heterogeneity into its two components. " +
-           "Using a typical sampling variance v* = 1 / Σ(1/vᵢⱼ): " +
+           "With a typical sampling variance v* = (k − 1) / (Σw − Σw² / Σw), w = 1/vᵢⱼ, as in the ordinary I²: " +
            "I²(within)  = 100 · σ²(within)  / (σ²(within) + σ²(between) + v*), " +
            "I²(between) = 100 · σ²(between) / (σ²(within) + σ²(between) + v*). " +
            "The remainder (100 − I²(within) − I²(between)) reflects sampling error. " +

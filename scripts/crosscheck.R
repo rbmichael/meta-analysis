@@ -177,6 +177,11 @@ for (i in 1:8) {                                             # 2x2 pooling; odd 
   for (m in c("OR", "RR", "RD")) { r <- quiet(rma.mh(measure = m, ai = t2$a, bi = t2$b, ci = t2$c, di = t2$d, correct = FALSE)); rec(paste0("MH-", m), t2, est = num(r$beta), se = num(r$se), p = num(r$pval)) }
   r <- quiet(rma.peto(ai = t2$a, bi = t2$b, ci = t2$c, di = t2$d)); rec("Peto", t2, est = num(r$beta), se = num(r$se), Q = num(r$QE), p = num(r$pval))
 }
+three_level <- function(d) quiet(rma.mv(yi, vi, random = ~ 1 | cluster/id, data = d, control = list(rel.tol = 1e-10, iter.max = 2000, eval.max = 4000)))
+mv_I2 <- function(r) {                                       # rma.mv() has no I2: metafor's website, "I^2 for Multilevel and Multivariate Models"
+  W <- solve(as.matrix(r$V)); X <- model.matrix(r); P <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
+  100 * r$sigma2 / (sum(r$sigma2) + (r$k - r$p) / sum(diag(P)))
+}
 for (i in 1:8) {                                             # clustered effects
   m <- sample(4:15, 1); cl <- rep(1:m, sample(1:5, m, TRUE)); k <- length(cl)
   d <- data.frame(cluster = cl, id = 1:k, vi = signif(exp(runif(k, -4, -1)), 6))
@@ -184,8 +189,23 @@ for (i in 1:8) {                                             # clustered effects
   V <- vcalc(vi, cluster = cluster, obs = id, rho = .8, data = d)
   r <- robust(quiet(rma.mv(yi, V, data = d)), cluster = d$cluster, adjust = TRUE)
   rec("RVE", d, est = num(r$beta), se = num(r$se), lo = num(r$ci.lb), hi = num(r$ci.ub), p = num(r$pval))
-  r <- quiet(rma.mv(yi, vi, random = ~ 1 | cluster/id, data = d, control = list(rel.tol = 1e-10, iter.max = 2000, eval.max = 4000)))
-  rec("Three-level", d, est = num(r$beta), se = num(r$se), between = num(r$sigma2[1]), within = num(r$sigma2[2]))
+  r <- three_level(d)
+  rec("Three-level", d, est = num(r$beta), se = num(r$se), between = num(r$sigma2[1]), within = num(r$sigma2[2]), I2between = mv_I2(r)[1], I2within = mv_I2(r)[2])
+}
+clustered <- function(yi, vi, cluster) data.frame(cluster = as.integer(factor(cluster)), id = seq_along(yi), vi = as.numeric(vi), yi = as.numeric(yi))
+kon <- dat.konstantopoulos2011; ass <- dat.assink2016; ber <- dat.berkey1998
+I2_sets <- list(                                             # I2 of the three-level model: published data, then edge cases
+  "konstantopoulos2011" = clustered(kon$yi, kon$vi, kon$district), "assink2016" = clustered(ass$yi, ass$vi, ass$study), "berkey1998" = clustered(ber$yi, ber$vi, ber$trial),
+  "equal variances" = clustered(c(0, .4, .2, .6, 1, .8, .1, .5, .3, .7, 1.1, .9), rep(.02, 12), rep(1:4, each = 3)),
+  "three effects" = clustered(c(.1, .9, .3), c(.02, .05, .03), c(1, 1, 2)),
+  "no heterogeneity" = clustered(c(.3, .32, .29, .31, .3, .28, .33, .3), c(.05, .02, .08, .04, .1, .03, .06, .02), rep(1:4, each = 2)),
+  "one very precise effect" = clustered(c(.2, .9, -.3, .5, 1.2, .1, .4), c(1e-6, .05, .08, .04, .1, .03, .06), c(1, 1, 2, 2, 3, 3, 4)),
+  "each effect its own cluster" = clustered(c(.1, .6, -.2, .4, .9, .3), c(.02, .05, .01, .04, .03, .06), 1:6),
+  "each effect its own cluster, one very precise" = clustered(c(.2, .9, -.3, .5, 1.2), c(1e-6, .05, .08, .04, .1), 1:5))
+for (n in names(I2_sets)) {
+  d <- I2_sets[[n]]; own <- !anyDuplicated(d$cluster)        # own cluster: one variance only, and I2 of rma()
+  I2 <- if (own) num(rma(yi, vi, data = d, method = "REML", control = list(threshold = 1e-12, maxiter = 1000))$I2) else mv_I2(three_level(d))
+  do.call(rec, c(list("Three-level I2", c(list(name = rep(n, nrow(d))), d), I2 = sum(I2)), if (!own) list(I2between = I2[1], I2within = I2[2])))
 }
 for (d in pool[sapply(pool, function(d) length(d$yi) >= 5)]) {  # bias tests, trim-and-fill, leave-one-out
   dd <- list(yi = d$yi, vi = d$vi); r <- fit(d$yi, d$vi, "DL")
