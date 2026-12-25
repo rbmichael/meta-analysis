@@ -35,6 +35,7 @@ h2 {
   border-bottom: 1px solid var(--report-h2-border);
 }
 .symbol { text-transform: none; }              /* a capital μ or τ is another letter */
+.as-typed { text-transform: none; }            /* names of the user */
 .report-meta { font-size: 0.82em; color: var(--report-meta-color); margin-bottom: 28px; }
 section {
   background: var(--report-section-bg);
@@ -46,6 +47,7 @@ section {
 p { margin: 4px 0; }
 .meta-line { font-size: 0.84em; color: var(--report-meta-line); margin: 0 0 8px 0; }
 .note { font-size: 0.78em; color: var(--report-note-color); margin-top: 6px; }
+.report-warning { color: var(--report-warn-color); }
 .svg-wrap { margin-bottom: 12px; overflow-x: auto; }
 .svg-wrap svg { display: block; }
 
@@ -145,11 +147,11 @@ p { margin: 4px 0; }
   .stat-table th { background: #e8e8f0; color: #333; }
   .stat-table td { color: #222; }
   .stat-table tbody tr:nth-child(even) td { background: #f5f5f5; }
-  .imputed td { color: #999; }
+  .imputed td { color: #6b6b6b; }
   .pooled td { color: #6a5000; background: #fffff0 !important; }
   .flagged td { background: #fff5f5 !important; }
   .meta-line { color: #555; }
-  .note { color: #888; }
+  .note { color: #6b6b6b; }
   .svg-wrap, .apa-figure--single, tr { break-inside: avoid; }
   h1, h2, h3, .meta-line, .apa-table-title, .apa-table-subtitle, .apa-figure-num, .apa-figure-title { break-after: avoid; }
   .apa-figure-note { break-before: avoid; }

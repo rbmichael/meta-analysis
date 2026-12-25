@@ -914,8 +914,10 @@ most estimators converge to similar values.</p>
   when k is small, inflating Type I error.</li>
   <li><strong>ML</strong> is downward-biased for τ² and is rarely preferred
   over REML.</li>
-  <li><strong>PMM and GENQM</strong> are median-unbiased variants of PM and DL.</li>
-  <li><strong>HE, HS, HSk, SJ and SQGENQ</strong> are mainly for sensitivity analysis, or to repeat an earlier analysis.</li>
+  <li><strong>PMM and GENQM</strong> are median-unbiased variants of PM and DL (Viechtbauer, 2021).</li>
+  <li><strong>HE</strong> (Hedges, 1983), <strong>HS</strong> (Hunter &amp; Schmidt, 2004), <strong>HSk</strong> (HS with a
+  correction for few studies; Brannick et al., 2019), <strong>SJ</strong> (Sidik &amp; Jonkman, 2005) and <strong>SQGENQ</strong>
+  (GENQ with other weights; see DerSimonian &amp; Kacker, 2007) are mainly for sensitivity analysis, or to repeat an earlier analysis.</li>
   <li><strong>The same under another name:</strong> EB and DLIT give the results of PM, GENQ those of DL, and EBLUP
   those of REML.</li>
   <li><strong>GLMM</strong>, in the same list, is more than an estimator of τ²: it pools
@@ -925,6 +927,12 @@ most estimators converge to similar values.</p>
 <p>The table of τ² estimators under <em>Sensitivity Analysis</em> in the results shows how much the
 pooled estimate depends on the choice.</p>`,
         citations: [
+          "Brannick, M. T., Potter, S. M., Benitez, B., & Morris, S. B. (2019). Bias and precision of alternate estimators in meta-analysis: Benefits of blending Schmidt-Hunter and Hedges approaches. <em>Organizational Research Methods, 22</em>(2), 490–514.",
+          "DerSimonian, R., & Kacker, R. (2007). Random-effects model for meta-analysis of clinical trials: An update. <em>Contemporary Clinical Trials, 28</em>(2), 105–114.",
+          "Hedges, L. V. (1983). A random effects model for effect sizes. <em>Psychological Bulletin, 93</em>(2), 388–395.",
+          "Hunter, J. E., & Schmidt, F. L. (2004). <em>Methods of meta-analysis: Correcting error and bias in research findings</em> (2nd ed.). SAGE.",
+          "Sidik, K., & Jonkman, J. N. (2005). Simple heterogeneity variance estimation for meta-analysis. <em>Journal of the Royal Statistical Society: Series C (Applied Statistics), 54</em>(2), 367–384.",
+          "Viechtbauer, W. (2021). Median-unbiased estimators for the amount of heterogeneity in meta-analysis. European Congress of Methodology, Valencia, Spain. https://www.wvbauer.com/lib/exe/fetch.php/talks:2021_viechtbauer_eam_median_tau2.pdf",
           "Veroniki, A. A., Jackson, D., Viechtbauer, W., Bender, R., Bowden, J., Knapp, G., Kuss, O., Higgins, J. P. T., Langan, D., & Salanti, G. (2016). Methods to estimate the between-study variance and its uncertainty in meta-analysis. <em>Research Synthesis Methods, 7</em>(1), 55–79.",
         ],
       },
@@ -1733,7 +1741,7 @@ analysis, not as the primary estimate.</p>
       {
         id: "guide-fatpet",
         title: "FAT-PET Regression",
-        body: `<p>The Funnel Asymmetry Test (FAT) regresses the effect size on its standard
+        body: `<p>The Funnel Asymmetry Test (FAT; Stanley, 2005) regresses the effect size on its standard
 error; a significant slope indicates asymmetry. The Precision Effect Test
 (PET) intercept estimates the effect corrected for small-study bias.</p>
 <p><strong>Formula:</strong><br>
@@ -1743,6 +1751,7 @@ FAT: H₀: β₁ = 0. PET: the intercept β₀ at SEᵢ = 0.</p>
 This is Egger's test in another form: the FAT slope β₁ is Egger's intercept,
 and the PET intercept β₀ is Egger's slope.</p>`,
         citations: [
+          "Stanley, T. D. (2005). Beyond publication bias. <em>Journal of Economic Surveys, 19</em>(3), 309–345.",
           "Stanley, T. D., & Doucouliagos, H. (2014). Meta-regression approximations to reduce publication selection bias. <em>Research Synthesis Methods, 5</em>(1), 60–78.",
         ],
       },

@@ -233,7 +233,7 @@ export async function runExportTests() {
     div.append(svg);
     box.append(div);
     const html = buildReport(args), at = html.indexOf('<h2>Bubble Plot'), section = html.slice(at, html.indexOf('</section>', at));
-    chk('HTML — bubble plot heading and title escaped exactly once', section.startsWith('<h2>Bubble Plot — A &amp; B &lt;1</h2>')
+    chk('HTML — bubble plot heading and title escaped exactly once', section.startsWith('<h2>Bubble Plot — <span class="as-typed">A &amp; B &lt;1</span></h2>')
       && /<p class="apa-figure-title">Bubble plot of A &amp; B &lt;1 against [^<]*Hedges' g[^<]*<\/p>/.test(section) && !/&amp;(amp|lt);/.test(section));
     box.remove();
   }
@@ -334,7 +334,7 @@ export async function runExportTests() {
     const html = buildReport(args), xml = (await buildDocx(args))['word/document.xml'];
     return [
       ['HTML', html.slice(html.indexOf('<body>')).split('<h2>').map((part, i) => (i ? part : 'Top</h2>' + part).split('</h2>'))
-        .map(([h, ...text]) => [h, text.join('').replace(/<\/(td|th|p|h\d|text)>/g, '|').replace(/<[^>]*>/g, '').replace(/\|\s+/g, '|')])],
+        .map(([h, ...text]) => [h.replace(/<[^>]*>/g, ''), text.join('').replace(/<\/(td|th|p|h\d|text)>/g, '|').replace(/<[^>]*>/g, '').replace(/\|\s+/g, '|')])],
       ['DOCX', xml.split(/(?=<w:p>(?:(?!<\/w:p>).)*w:val="Heading1")/s).map(part => part.split('</w:p>').map(extractWt)).map(([h, ...text]) => [h, text.join('|')])],
     ].map(([name, sections]) => ({ name, raw: name === 'HTML' ? html : xml, sections: sections.map(([h, text]) => [plain(h), plain(text)]) }));
   };
@@ -359,11 +359,12 @@ export async function runExportTests() {
   const IV = 'This analysis has no GLMM version. It uses inverse-variance pooling with ML, with a continuity correction where needed.', IV_FIXED = IV.replace(' with ML', '');
   const ARROW = 'Arrow = no limit on that side.', bad = ['undefined', 'NaN', '[object', 'Infinity'];
   const subR = R.subsets.find(s => s.type === 'OR' && s.analysis === 'subgroup'), looR = R.subsets.find(s => s.type === 'OR' && s.analysis !== 'subgroup');
-  for (const [type, name, model, back] of [
-    ['OR',  'nielweise2007', 'hypergeometric-normal', exp],
-    ['IRR', 'nielweise2008', 'binomial-normal',       exp],
-    ['PLO', 'nielweise2007', 'binomial-normal',       expit],
-    ['IR',  'nielweise2008', 'Poisson-normal',        exp],
+  // The last: p of Q, R's pchisq(Qml, df, lower.tail = FALSE)
+  for (const [type, name, model, back, pQ] of [
+    ['OR',  'nielweise2007', 'hypergeometric-normal', exp, '= .027'],
+    ['IRR', 'nielweise2008', 'binomial-normal',       exp, '= .170'],
+    ['PLO', 'nielweise2007', 'binomial-normal',       expit, '< .001'],
+    ['IR',  'nielweise2008', 'Poisson-normal',        exp, '< .001'],
   ]) {
     const row = R.rows.find(r => r.type === type && r.name.startsWith(name)), r = row.ml, isOR = type === 'OR';
     const estimate = fmt(back(r.est)), ci = range(back, r.z.lo, r.z.hi), year = [{ key: 'year', type: 'continuous' }];
@@ -371,8 +372,9 @@ export async function runExportTests() {
       isOR ? {} : { modSpec: year, scaleModSpec: type === 'PLO' ? year : [] });
     const left = isOR ? ' Studies that the GLMM leaves out are included.' : '', METHOD = `Generalized linear mixed model (GLMM), ${model}, ML`;
     inBoth(`${type}: summary, with the numbers of R`, reports, { Summary: [
-      `Generalized linear mixed model (GLMM), ${model}, ML`, `k = ${row.k}`, `${estimate}, SE (${type === 'PLO' ? 'logit' : 'log'} scale) = ${fmt(r.se)}, 95% CI ${ci}`, `|${range(back, r.z.predLo, r.z.predHi)}|`,
-      `${fmt(r.tau2)}, 95% CI ${range(x => x, ...row.profile.tau2)}`, `Q(${row.df})|${fmt(row.Qml)}`, 'FE = fixed effects (the same model with τ² = 0)',
+      `Generalized linear mixed model (GLMM), ${model}, ML`, `k = ${row.k}`, `${estimate}, SE (${type === 'PLO' ? 'logit' : 'log'} scale) = ${fmt(r.se)}, 95% CI ${ci}`, `|${range(back, r.z.predLo, r.z.predHi)} · `,
+      `${fmt(r.tau2)}, 95% CI ${range(x => x, ...row.profile.tau2)}`, `Q(${row.df})|${fmt(row.Qml)}, p ${pQ}`,
+      `${type === 'PLO' ? 'logit' : 'log'} scale: ${fmt(r.est)} ${range(x => x, r.z.lo, r.z.hi)}`, `${type === 'PLO' ? 'logit' : 'log'} scale: ${range(x => x, r.z.predLo, r.z.predHi)}`, 'FE = fixed effect (the same model with τ² = 0)',
       'The GLMM uses the numbers of events themselves, without a continuity correction. Q is a likelihood ratio test of heterogeneity, and the CI of τ² is a profile likelihood interval.',
       'I² and the CIs of I² and H² also use the typical variance of the studies, which has a continuity correction where needed.',
     ] }, [...bad, 'τ² estimated by GLMM', 'RE Weight', 'FE Weight', '★ =', ' ★|', 'Weights|', ARROW, 'not converge']);
@@ -403,7 +405,7 @@ export async function runExportTests() {
   const plo = (x, n) => x.map((v, i) => ({ label: `S${i + 1}`, x: v, n: n[i], group: i < 3 ? 'A' : 'B' }));
   inBoth('no convergence: a warning, and no numbers', await glmmReports('PLO', plo([0, 30, 0, 40, 0, 25], [30, 30, 20, 40, 18, 25]), { ciMethod: 'PL' }), {
     Summary: ['The generalized linear mixed model did not converge: the estimate of τ² kept growing, so the data do not determine it. There is no pooled result.',
-      'Random Effects (RE)|—|', 'Fixed Effects (FE)|—|', '|τ²|—|', 'Q(5)|—|'],
+      'Random Effects (RE)|—|', 'Fixed Effect (FE)|—|', '|τ²|—|', 'Q(5)|—|'],
     'Forest Plot': ['The GLMM did not converge, so there is no pooled result.'], 'Study-Level Results': ['Pooled (GLMM)|—|—|—|'],
     'Subgroup Analysis': ['A|3|—|—|—|—|—|', 'The groups cannot be compared, because not every model has an estimate.'],
     'Sensitivity Analysis': ['— = no estimate: too little information, or the model did not converge.'], 'Cumulative Forest Plot': ['— = no estimate: too little information, or the model did not converge.'],

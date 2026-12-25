@@ -1,5 +1,6 @@
 // =============================================================================
-// run-texts.mjs — the help texts (help.js), the methods guide (guide.js) and their links, against the page and the code
+// run-texts.mjs — the help texts (help.js), the methods guide (guide.js) and their links, against the page and the code;
+//                 and the About tab and README.md, against the guide, the page and the code
 //
 //   node js/tests/harness/run-texts.mjs           (also part of run_tests.mjs, as its own process)
 //
@@ -19,6 +20,7 @@ import * as A from "../../stats/analysis.js";
 import { trimFill } from "../../stats/trimfill.js";
 import { GOSH_DEFAULT_MAX_SUBSETS, GOSH_MAX_ENUM_K, GOSH_MAX_K, goshCompute } from "../../stats/gosh.js";
 import { mvMeta, vcalc } from "../../stats/multivariate.js";
+import { CITATIONS } from "../../io/citations.js";
 
 let passed = 0, failed = 0;
 const chk = (label, ok, got = "") => {
@@ -139,6 +141,121 @@ console.log("--- References ---");
       if (!refs.some(r => r.includes(name.replace(/'s$/, "").split("-")[0]) && r.includes(year)) && !/^(In|Since|January)$/.test(name)) missing.push(`${t.id}: ${name} ${year}`);
   }
   none("a work named in a topic is in its references", missing);
+}
+
+// ── About and README ─────────────────────────────────────────────────────────
+console.log("--- About and README ---");
+{
+  const files = path => readdirSync(new URL(`../../../${path}`, import.meta.url)), file = path => read(`../../../${path}`).replace(/\r\n/g, "\n");
+  const about = page.getElementById("aboutSection"), readme = file("README.md");
+  const clean = s => s.replace(/\s+/g, " ").trim();
+  // README as plain text: without marks for bold, italics, code and links
+  const unmark = s => clean(decode(s.replace(/<\/?(?:sub|sup)>/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*|`/g, "").replace(/(^|[^\w*])\*([^*\n]+)\*/g, "$1$2").replace(/\\([*_|])/g, "$1")));
+  const [readmeText, readmeRefs] = readme.split("## Statistical references\n");
+  const aboutText = (() => { const copy = about.cloneNode(true); copy.querySelector(".about-refs").remove(); return clean(copy.textContent); })();
+  const texts = { About: aboutText, README: unmark(readmeText) };
+
+  // The lists of references: those of the guide, written the same, in alphabetical order
+  const list = [...about.querySelectorAll(".about-refs li")].map(li => clean(li.innerHTML.replace(/&amp;/g, "&")));
+  const inReadme = readmeRefs.split("\n---")[0].match(/^- .*$/gm).map(r => clean(r.slice(2).replace(/\*([^*]+)\*/g, "<em>$1</em>")));
+  const guide = [...new Set(topics.flatMap(t => t.citations))].map(c => clean(c.replace(/&amp;/g, "&").replace(/<\/?sub>/g, "")));
+  none("a reference of the guide that is not in About", guide.filter(r => !list.includes(r)));
+  none("a reference in About that the guide does not have", list.filter(r => !guide.includes(r)));
+  // `:has()` in the style sheet of the report came in Firefox 121 and Safari 15.4 (caniuse.com/css-has); Safari 16.4 is for a regular expression in report.js
+  chk("README: the oldest Firefox has :has(), which the report uses", !file("js/io/report.js").includes(":has(") || +readme.match(/Firefox (\d+)/)?.[1] >= 121, readme.match(/.*Firefox.*/)?.[0]);
+  none("About and README: the same references", [...list.filter(r => !inReadme.includes(r)), ...inReadme.filter(r => !list.includes(r))]);
+  for (const [where, refs] of [["About", list], ["README", inReadme]]) {
+    none(`${where}: in alphabetical order, each once`, refs.filter((r, i) => i && plain(refs[i - 1]).localeCompare(plain(r), "en") >= 0));
+    chk(`${where}: a list of references`, refs.length > 100, refs.length);
+  }
+  // Those of the reports are the same, with a link behind them
+  const inReports = Object.entries(CITATIONS).map(([key, html]) => [key, clean(html.replace(/ <a href="([^"]*)">\1<\/a>/, "").replace(/&amp;/g, "&").replace(/<\/?sub>/g, "")), html]);
+  none("a reference of the reports that the guide does not have", inReports.filter(([, ref]) => !guide.includes(ref)).map(([key]) => key));
+  none("a link of the reports that is not a DOI", inReports.filter(([, , html]) => /<a /.test(html) && !/href="https:\/\/doi\.org\/10\.\d{4,}\/[^"\s]+"/.test(html)).map(([key]) => key));
+  // Works named in the text
+  for (const [where, text] of Object.entries(texts)) {
+    const missing = [], refs = list.map(plain);
+    for (const [, name, years] of text.matchAll(/([A-ZÀ-Ž][\p{L}'-]+)(?:(?:,? (?:&|and) |, )[A-ZÀ-Ž][\p{L}'-]+)*(?: et al\.)?,? \(?((?:(?:19|20)\d\d(?:, )?)+)\b/gu))
+      for (const year of years.match(/\d{4}/g)) if (!refs.some(r => r.startsWith(name.split("-")[0]) || r.includes(` ${name},`) || r.includes(`${name}, `) ? r.includes(`(${year})`) && r.includes(name.split("-")[0]) : false)) missing.push(`${name} ${year}`);
+    none(`${where}: every work named is in the list`, missing.filter(m => !/^Michael 2026/.test(m)));
+    chk(`${where}: works are named`, /Henmi & Copas, 2010/.test(text));
+  }
+
+  // The lists of features: against the menus and against each other
+  const rows = where => where === "About" ? [...about.querySelectorAll("tr")].map(r => [...r.cells].map(c => clean(c.textContent))) : [...readmeText.matchAll(/^\|(?!-)(.*)\|$/gm)].map(m => m[1].split("|").map(unmark));
+  const menu = id => [...page.getElementById(id).options].map(o => [o.value, clean(o.textContent)]);
+  const types = Object.keys(effectProfiles), POOLED = ["MH", "Peto", "GLMM"], estimators = menu("tauMethod").filter(([v]) => !POOLED.includes(v));
+  for (const [where, text] of Object.entries(texts)) {
+    const table = rows(where), start = table.findIndex(r => r[0] === "Category"), end = table.findIndex(r => r[0] === "Generic") + 1, categories = table.slice(start + 1, end);
+    const named = categories.flatMap(r => [...r[1].matchAll(/\(([\w]+)\)/g)].map(m => m[1]));
+    chk(`${where}: the effect types are those of the app`, [...named].sort().join() === [...types].sort().join(), [...named.filter(t => !types.includes(t)), ...types.filter(t => !named.includes(t))].join());
+    if (where === "README") chk("README: number of effect types and categories", text.includes(`${types.length} effect measures across ${categories.length} categories`), `${types.length}, ${categories.length}`);
+
+    const tau = text.match(/τ² estimators: (.*?) — (\d+) options/) ?? [], given = (tau[1] ?? "").replace(/–/g, "-");
+    chk(`${where}: number of τ² estimators`, +tau[2] === estimators.length && given.split(", ").length === estimators.length, `${tau[2]}, in the menu ${estimators.length}`);
+    none(`${where}: τ² estimators of the menu that are not named`, estimators.filter(([v, label]) => !given.includes(`(${v})`) && !given.startsWith(`${v} (`) && !given.toLowerCase().includes(label.replace(/^\S+ [–-] /, "").replace(/–/g, "-").replace(/ \(.*/, "").toLowerCase()) && !given.includes(`${v} (=`)).map(String));
+    chk(`${where}: which estimator is the default`, value("tauMethod") === "REML" && given.startsWith("REML (default)"));
+    chk(`${where}: the pooling methods`, POOLED.every(v => options("tauMethod").includes(v)) && /Mantel.Haenszel \(OR, RR, RD\) and Peto one-step \(OR only\)/.test(text) && /\(GLMM\)/.test(text));
+    const CI = { normal: "Normal/Wald", KH: "Knapp-Hartung", t: "t-distribution", PL: "Profile Likelihood" }, ci = (text.match(/CI methods: (.*?); CI width/)?.[1] ?? "").replace(/–/g, "-");
+    chk(`${where}: the CI methods`, options("ciMethod").every(v => ci.includes(CI[v])) && ci.split(", ").length - 1 === options("ciMethod").length, ci);
+    chk(`${where}: the CI widths`, options("ciLevel").every(v => text.match(/CI width ([^–—]*?%[^–—]*?%[^–—]*?%)/)?.[1].includes(`${v}%`)), options("ciLevel").join());
+    const PLOTS = { drawForest: "Forest plot", drawFunnel: "Funnel plot", drawInfluencePlot: "Influence plot", drawBlupPlot: "BLUPs", drawBaujatPlot: "Baujat plot", drawQQPlot: "Normal Q-Q plot", drawRadialPlot: "Radial (Galbraith) plot", drawLabbe: "L'Abbé plot",
+      drawCumulativeForest: "Cumulative forest plot", drawCumulativeFunnel: "Cumulative funnel plot", drawOrchardPlot: "Orchard plot", drawCaterpillarPlot: "Caterpillar plot", drawPCurve: "P-curve", drawPUniform: "P-uniform", drawRoBTrafficLight: "RoB traffic light",
+      drawRoBSummary: "RoB summary", drawGoshPlot: "GOSH plot", drawProfileLikTau2: "Profile likelihood (τ²)", drawBayesMuPosterior: "Bayesian posterior (μ)", drawBayesTauPosterior: "Bayesian posterior (τ)", drawBubble: "Bubble plots", drawPartialResidualBubble: "Bubble plots" };
+    const drawn = [...read("../../plots/plots.js").matchAll(/^export function (draw\w+)/gm)].map(m => m[1]);
+    const plots = table.slice(table.findIndex(r => r[0] === "Plot") + 1).map(r => r[0]);
+    none(`${where}: plots of the app that are not in the table`, drawn.filter(f => !plots.includes(PLOTS[f])));
+    none(`${where}: plots in the table that the app does not have`, plots.filter(p => !Object.entries(PLOTS).some(([f, name]) => name === p && drawn.includes(f))));
+    const themes = menu("plotTheme").map(([, label]) => label);
+    chk(`${where}: the plot styles`, themes.every(t => text.includes(t)), themes.join());
+    // Buttons and columns named in the text
+    for (const button of ["Download vcov as CSV", "Run permutation test"]) chk(`${where}: the button “${button}”`, text.includes(button) && (page.body.innerHTML + read("../../ui/ui-render.js")).includes(`>${button}</button>`));
+  }
+  // The names in bold at the start of each item
+  const HEADS = ["Publication bias", "P-value analyses", "Sensitivity and influence", "Data input"];
+  const start = s => clean(s).replace(/–/g, "-").toLowerCase().split(/ — | \(|:/)[0];
+  for (const head of HEADS) {
+    const h2 = [...about.querySelectorAll("h2")].find(h => h.textContent === head);
+    const a = [...(h2?.nextElementSibling?.children ?? [])].map(li => start(li.textContent)), r = (readme.split(new RegExp(`^#+ ${head}\n`, "m"))[1] ?? "").split(/^#/m)[0].match(/^- .*$/gm)?.map(s => start(unmark(s.slice(2)))) ?? [];
+    const same = x => x.replace(/ table$/, "");
+    none(`${head}: the same items in About and README`, [...a.filter(x => !r.some(y => same(y) === same(x))), ...r.filter(y => !a.some(x => same(y) === same(x)))]);
+    chk(`${head}: there are items`, a.length > 1, a.length);
+  }
+
+  // Numbers: those of the help texts and the guide, which are compared with the code below
+  const number = pattern => Object.entries(texts).map(([where, text]) => [where, text.match(pattern)?.slice(1).join(" ")]);
+  const numbers = (what, right, pattern) => { for (const [where, n] of number(pattern)) chk(`${where}: ${what} is ${right}`, n === String(right), n); };
+  numbers("GOSH, all subsets and a random sample", `${GOSH_MAX_ENUM_K} ${GOSH_MAX_ENUM_K + 1} ${GOSH_MAX_K} ${String(GOSH_DEFAULT_MAX_SUBSETS / 1000)}`, /all subsets for k ≤ (\d+), a random sample for k = (\d+) to (\d+) \(default (\d+).000 subsets\)/);
+  numbers("GOSH in the table of plots", `${GOSH_MAX_ENUM_K} ${GOSH_MAX_ENUM_K + 1} ${GOSH_MAX_K}`, /All subsets for k ≤ (\d+), a random sample for k = (\d+) to (\d+)/);
+  numbers("ρ of RVE", Number(value("rveRho")).toFixed(2), /correlation within a cluster \(default ([\d.]+)\)/);
+  numbers("ρ of the multivariate model", value("mvRho"), /√vk, default ([\d.]+);/);
+  numbers("numbers of permutations", options("permIter").join(" "), /Choose (\d+), (\d+) or (\d+) permutations/);
+  numbers("fewest studies for a prediction interval", says("guide-prediction-interval", /(?:k ≥ |at least )(\d+)/), /prediction interval from (\d+) studies on/);
+  numbers("studies for the selection model", `2 ${2 + A.SEL_CUTS_ONE_SIDED.length} 3`, /needs (\d+) studies more than intervals: (\d+) with the default ones.*?your own \(k ≥ (\d+)\)/);
+  numbers("studies for the continuous models", says("guide-sel-halfnorm", /k ≥ (\d+)/), /[Cc]ontinuous selection models.*?k ≥ (\d+)/);
+  numbers("priors of the sensitivity table", "0.5 1 2 0.25 0.5 1", /σμ ([\d.]+), ([\d.]+) or ([\d.]+); στ ([\d.]+), ([\d.]+) or ([\d.]+)\)/);
+  numbers("limits of the PET and TES tests", ".10 .10", /one-sided p < (\.\d+).*?exact one-sided p; p < (\.\d+)/);
+  for (const [where, text] of Object.entries(texts)) chk(`${where}: the presets of the priors`, menu("bayesPreset").slice(0, 3).every(([, name]) => text.match(/Presets: ([^;]*);/)?.[1].includes(name)));
+  const empty = page.getElementById("goshEmptyState").textContent;
+  chk("GOSH before it is made: what it will do", empty.includes(`up to ${GOSH_MAX_ENUM_K} studies`) && empty.includes(`with ${GOSH_MAX_ENUM_K + 1} to ${GOSH_MAX_K}`), empty);
+
+  // README: what is in the repository
+  const reference = JSON.parse(file("benchmark_reference.json")), blocks = Object.keys(reference).filter(k => k !== "__meta").length;
+  chk("README: number of R blocks", +readme.match(/runs (\d+) named R/)?.[1] === blocks, blocks);
+  const snapshots = files("comparisons/results").filter(f => f.endsWith(".txt")).length;
+  chk("README: number of snapshots", +readme.match(/and (\d+) annotated result snapshots/)?.[1] === snapshots, snapshots);
+  none("README: files that do not exist", [...readme.matchAll(/`((?:scripts|docs|js|comparisons)\/[\w./-]+)`|\]\(((?:docs|comparisons)[^)]*)\)/g)].map(m => m[1] ?? m[2]).filter(p => { try { files(p.replace(/[^/]*$/, "")); return !p.endsWith("/") && !files(p.replace(/[^/]*$/, "")).includes(p.replace(/.*\//, "")); } catch { return true; } }));
+  const version = JSON.parse(file("package.json")).version;
+  chk("the version in About, README and CITATION.cff", [aboutText, readmeText, readme, file("CITATION.cff")].filter(t => /[Vv]ersion:? \d/.test(t)).every(t => [...t.matchAll(/(?:\(Version |Version |^version: )(\d+\.\d+\.\d+)/gm)].every(m => m[1] === version)), version);
+
+  // Statements that were wrong
+  const underscores = s => (s.replace(/https?:\S+/g, "").match(/[\p{L}\p{N}\u0302\u0304)]+_[\p{L}\p{N}{(]+/gu) ?? []).filter(w => !types.includes(w));
+  none("README: no underscore as subscript", underscores(readmeText.replace(/```[\s\S]*?```|`[^`]*`|\([^()\s]*\)/g, "")));
+  none("About: no underscore as subscript", underscores(aboutText));
+  for (const [where, text] of Object.entries(texts))
+    for (const wrong of [/fixed-effects (?!struct|param)/i, /bias-robust/i, /robust to publication bias/i, /Profile-likelihood CIs/i, /t\(k ?− ?2\)|t_\{?k/, /preferred over Wald/i, /triggered by/i, /continuous moderator/i, /when ≥ 2 moderators/i, /REML via BFGS/, /Exact for k/i])
+      chk(`${where}: not “${wrong.source}”`, !wrong.test(text), text.match(wrong)?.[0]);
+  none("the Cochrane Handbook has no such section", readdirSync(new URL("../../plots/", import.meta.url)).filter(f => /Handbook §/.test(read(`../../plots/${f}`))));
 }
 
 // ── Formulas as printed ──────────────────────────────────────────────────────
@@ -721,5 +838,5 @@ console.log("--- Examples ---");
   chk("guide-binary-bias and guide-tau2: 68% within one τ", Math.round(100 * (2 * normalCDF(1) - 1)) === says("guide-tau2", /≈(\d+)% of true/));
 }
 
-console.log(`\n${failed ? "FAILED" : "PASSED"} ${passed}/${passed + failed} tests of the help texts and the guide`);
+console.log(`\n${failed ? "FAILED" : "PASSED"} ${passed}/${passed + failed} tests of the help texts, the guide, About and README`);
 process.exit(failed ? 1 : 0);

@@ -2,7 +2,8 @@
 
 This walkthrough takes approximately 10 minutes. It uses the 12-study binary dataset bundled in
 `comparisons/data/binary_data.csv` and ends with a concrete check: the values FOSMA displays
-should match the metafor output in `comparisons/results/results_OR_REML_normal.txt`.
+should match the metafor output in `comparisons/results/results_OR_REML_normal.txt`. You find both
+files in the [repository](https://github.com/rbmichael/meta-analysis).
 
 ---
 
@@ -19,20 +20,21 @@ python -m http.server 8080
 
 ## 2. Set the effect type
 
-In the **Settings** bar at the top of the Input tab, open the **Effect type** dropdown and
-select **OR — Odds Ratio**. The input table columns update to `label, a, b, c, d` (2×2 cell
-counts: events and non-events in the treatment and control groups).
+At the top of the **Input** tab, open the **Effect** list and select **Odds Ratio (OR)**. The
+table then has the columns **Study**, **a**, **b**, **c** and **d**: events and non-events in the
+treatment group (a, b) and in the control group (c, d). The columns **Group** and **Cluster** can
+stay empty.
 
-Leave **τ² estimator** as **REML** and **CI method** as **Normal (z)**.
+Leave **τ²** at **REML – Restricted Maximum Likelihood** and **CI** at **Normal (z)**.
 
 ---
 
 ## 3. Enter the data
 
-Enter the 12 studies below, one row per study. The `label` column is optional but helps when
-reading the forest plot.
+Enter the 12 studies below, one row per study. Click **Add Study** for each new row. A study name
+is optional but helps when reading the forest plot.
 
-| Label    |  a |   b |  c |   d |
+| Study    |  a |   b |  c |   d |
 |----------|----|-----|----|-----|
 | Study 01 | 25 |  75 | 10 |  90 |
 | Study 02 | 14 |  36 |  8 |  42 |
@@ -47,15 +49,20 @@ reading the forest plot.
 | Study 11 | 30 |  70 | 35 |  65 |
 | Study 12 | 50 | 150 | 40 | 160 |
 
-**Shortcut:** copy the CSV file directly via **Import CSV** → choose
-`comparisons/data/binary_data.csv`. FOSMA auto-detects the OR column layout.
+**Shortcut:** click **Import CSV** and choose `comparisons/data/binary_data.csv`. A preview shows
+how the columns are read. It chooses Odds Ratio (OR) and says that the same columns also fit other
+effect types, such as RR and RD. It also asks you to check the separators: a comma between the
+fields and a period in the decimals are right here. Click **Import** in the preview.
+
+Below the table are two messages: Study 06 and Study 09 have few events, so their own estimates
+are unstable. They are only a warning; both studies are used.
 
 ---
 
 ## 4. Run the analysis
 
-Click **Run analysis** (or press **Ctrl+Enter**). The Results tab opens with the Summary panel
-expanded and the forest plot rendered below it.
+Click **Run** (or press **Ctrl+Enter**). The **Results** tab opens with the pooled result at the
+top and the forest plot below it. The other sections are closed; click a heading to open one.
 
 ---
 
@@ -63,8 +70,9 @@ expanded and the forest plot rendered below it.
 
 The values you see should match `comparisons/results/results_OR_REML_normal.txt`.
 
-> **Note:** the reference file stores statistics on the **log scale** (log-OR). FOSMA displays
-> back-transformed odds ratios. To compare, exponentiate the reference values: `exp(log-OR)`.
+> **Note:** the reference file has the estimate and its limits on the log scale (log-OR). FOSMA
+> shows odds ratios, and the values on the log scale in small print below them. `exp(log-OR)` gives
+> the odds ratio.
 
 ### Pooled estimate
 
@@ -78,21 +86,23 @@ The values you see should match `comparisons/results/results_OR_REML_normal.txt`
 
 ### Heterogeneity
 
-| Statistic | Expected value |
-|---|---|
-| Q(11) | 12.489 |
-| p for Q | .328 |
-| τ² | 0.035 |
-| τ | 0.187 |
-| I² | 20.3% (the reference file gives the Q-based 11.9%) |
+| Statistic | Reference file | App display |
+|---|---|---|
+| Q(11) | 12.4892 | 12.489 |
+| p for Q | 0.3280 | .328 |
+| τ² | 0.034959 | 0.035 |
+| I² | 11.9% | 20.3% |
+
+I² differs because there are two formulas. The app uses the one based on τ², as metafor's `rma()`
+does, which also gives 20.3%. The reference file has the one based on Q, (Q − df) / Q.
 
 ### Prediction interval (OR scale)
 
-The 95% prediction interval on the log scale is [-0.042, 0.832], which back-transforms to
-approximately **[0.959, 2.299]**.
+The 95% prediction interval on the log scale is [-0.042, 0.832] ([-0.0417, 0.8325] in the
+reference file). As odds ratios it is **[0.959, 2.299]**.
 
-Displayed values rounded to 3 decimal places may differ from the reference file (4 d.p.) by
-±0.001 — this is display rounding only and not a computation error.
+The app shows 3 decimals and the reference file 4, so if you round or back-transform the values of
+the file, the last decimal can differ by 1.
 
 ---
 
@@ -105,9 +115,10 @@ values yourself:
 Rscript comparisons/scripts/compare.R --effect OR --method REML --ci normal
 ```
 
-Output is written to `comparisons/results/results_OR_REML_normal.txt` and printed to the
-console. The `=== KNOWN DIVERGENCES ===` section at the end of that file lists all expected
-differences between FOSMA and metafor — there are none for this dataset and configuration.
+This writes the results to `comparisons/results/results_OR_REML_normal.txt` (it replaces the file
+that is there). The section `KNOWN DIVERGENCES` at the end of the file explains where small
+differences could come from. For these data the pooled estimate, its interval, Q, τ² and the
+prediction interval agree with the app to 3 decimals.
 
 ---
 
@@ -115,14 +126,15 @@ differences between FOSMA and metafor — there are none for this dataset and co
 
 From here you can:
 
-- **Publication bias** — scroll to the *Publication bias* section to see Egger's test, the
-  funnel plot, and trim-and-fill results.
-- **Influence diagnostics** — the *Sensitivity / influence* section shows leave-one-out
-  estimates, Cook's distance, and the influence plot.
-- **Export** — click *Download HTML report* or *Download Word (.docx)* to get a
-  journal-ready document with all tables and plots embedded.
-- **Session save** — click *Save session* to export the full application state as a JSON
-  file that can be reloaded later.
+- **Publication bias** — open the section **Publication Bias** to see Egger's test (p = .240) and
+  others, and the funnel plot. Trim-and-fill is off by default: turn it on under **Settings** in
+  the Input tab and run again.
+- **Influence** — the section **Sensitivity Analysis** shows the result without each study, and
+  with each τ² estimator. **Diagnostics** has the influence plot and the table with Cook's distance.
+- **Export** — click **Export HTML**, **Export Word** or **Export PDF** at the top of the results
+  for a report with all tables, plots and references.
+- **Save your work** — click **Save Session** in the Input tab to save the data and all settings in
+  a file. **Load Session** opens it again.
 
 ---
 

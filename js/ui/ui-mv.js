@@ -26,14 +26,15 @@
 import { vcalc, mvMeta } from "../stats/multivariate.js";
 import { normalQuantile, tCritical } from "../core/utils.js";
 import { fmt, fmtBy, fmtEst, fmtIC, fmtInterval, fmtLevel, fmtP, fmtPct, fmtSE } from "../core/format.js";
-import { escapeHTML, xmlSafe } from "../core/utils-html.js";
+import { escapeHTML } from "../core/utils-html.js";
 import { renderWarningBlocks, EMPTY_HINT_MV, describeProblems, msgExcluded, msgRepeatedOutcome, analysisChecks } from "./ui-warnings.js";
 import { isEmptyRow } from "./ui-state.js";
 import { cellRich, mvTables, mvBoundaryNote, mvFitLine, mvStudyData, convergenceBadge, ciMethodName, mvTau2, mvPsi } from "../io/sections.js";
 import { readNumber, showFieldProblem, cellNumber, cellProblem, isMissingText } from "./ui-settings.js";
 import { PLOT_THEMES } from "../plots/plotThemes.js";
 import { fitText, nameColumn, textWidth, tickLabel } from "../plots/plotHelpers.js";
-import { resolveThemeVars, hasEmbeddedBackground, currentBgColour } from "../io/export.js";
+import { serializeSVG } from "../io/export.js";
+import { mvCitations, references } from "../io/citations.js";
 import { downloadBlob } from "../io/io.js";
 import {
   commitPendingDelete, registerDeleteCompanion,
@@ -840,7 +841,7 @@ export function mvForestSVGs() {
     for (let page = 0, totalPages = 1; page < totalPages; page++) {
       const svgEl = document.createElementNS("http://www.w3.org/2000/svg", "svg");
       ({ totalPages } = draw(svgEl, page));
-      if (svgEl.childNodes.length) out.push(_mvSerializeSVG(svgEl));
+      if (svgEl.childNodes.length) out.push(serializeSVG(svgEl));
     }
   }
   return out;
@@ -1283,24 +1284,6 @@ function _drawMVForestCombined(svgEl, rows, res, alpha, { page = 0, pageSize = I
 
 // ── MV report builder ─────────────────────────────────────────────────────────
 
-function _mvSerializeSVG(svgEl) {
-  if (!svgEl) return "";
-  const clone = svgEl.cloneNode(true);
-  clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  const w = clone.getAttribute("width")  || String(svgEl.getBoundingClientRect().width);
-  const h = clone.getAttribute("height") || String(svgEl.getBoundingClientRect().height);
-  clone.setAttribute("width", w);
-  clone.setAttribute("height", h);
-  resolveThemeVars(clone);
-  if (!hasEmbeddedBackground(clone)) {
-    const bg = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    bg.setAttribute("width", "100%"); bg.setAttribute("height", "100%");
-    bg.setAttribute("fill", currentBgColour());
-    clone.insertBefore(bg, clone.firstChild);
-  }
-  return xmlSafe(new XMLSerializer().serializeToString(clone));
-}
-
 function _renderRich(s) {
   return cellRich(s).map(r => r.italic ? `<em>${escapeHTML(r.text)}</em>` : r.sub ? `<sub>${escapeHTML(r.text)}</sub>` : escapeHTML(r.text)).join("");
 }
@@ -1329,7 +1312,7 @@ export function buildMVReportHTML(res, rows = [], alpha = 0.05, { reportCSS, bui
   const _convBadge = convergenceBadge(convergence);
   const warnHTML = [
     _convBadge ? `<p class="convergence-warning">⚠ ${escapeHTML(_convBadge.text)}</p>` : "",
-    ...[...messages, ...engineWarnings].map(w => `<p style="color:#c0392b">⚠ ${escapeHTML(w)}</p>`),
+    ...[...messages, ...engineWarnings].map(w => `<p class="report-warning">⚠ ${escapeHTML(w)}</p>`),
   ].filter(Boolean).join("");
 
   const forestSection = forestSVGs.length
@@ -1339,17 +1322,9 @@ export function buildMVReportHTML(res, rows = [], alpha = 0.05, { reportCSS, bui
   const studyD = mvStudyData(rows, alpha);
   const studySection = studyD ? toSection(studyD) : "";
 
-  const mvRefList = [
-    "Berkey, C. S., Hoaglin, D. C., Antczak-Bouckoms, A., Mosteller, F., &amp; Colditz, G. A. (1998). Meta-analysis of multiple outcomes by regression with random effects. <em>Statistics in Medicine</em>, <em>17</em>(22), 2537–2550.",
-    "Cochran, W. G. (1954). The combination of estimates from different experiments. <em>Biometrics</em>, <em>10</em>(1), 101–129.",
-    "Higgins, J. P. T., Thompson, S. G., Deeks, J. J., &amp; Altman, D. G. (2003). Measuring inconsistency in meta-analyses. <em>BMJ</em>, <em>327</em>(7414), 557–560. <a href=\"https://doi.org/10.1136/bmj.327.7414.557\">https://doi.org/10.1136/bmj.327.7414.557</a>",
-    "Jackson, D., Riley, R., &amp; White, I. R. (2011). Multivariate meta-analysis: Potential and promise. <em>Statistics in Medicine</em>, <em>30</em>(20), 2481–2498.",
-    "Riley, R. D., Abrams, K. R., Sutton, A. J., Lambert, P. C., &amp; Thompson, J. R. (2007). Bivariate random-effects meta-analysis and the estimation of between-study correlation. <em>BMC Medical Research Methodology</em>, <em>7</em>, 3.",
-    "Viechtbauer, W. (2005). Bias and efficiency of meta-analytic variance estimators in the random-effects model. <em>Journal of Educational and Behavioral Statistics</em>, <em>30</em>(3), 261–293.",
-  ];
-  const refSection = `<section><h2>References</h2><ul class="apa-references">${
-    mvRefList.map(r => `<li>${r}</li>`).join("")
-  }</ul></section>`;
+  const refSection = `<section><h2>References</h2><ol class="apa-references">${
+    references(mvCitations()).map(r => `<li>${r}</li>`).join("")
+  }</ol></section>`;
 
   const wrapSec = html => html ? `<section>${html}</section>` : "";
 

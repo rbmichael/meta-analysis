@@ -38,10 +38,11 @@ const pooled = (name, L, r, T) => {
   const bounded = ([v, lo, hi], one = f) => [one(v), `[${one(lo)}, ${one(hi)}]`];
   compare(`${name}: pooled estimates, intervals and heterogeneity`, {
     screen: ["results", primary(re, reSE, reLo, reHi), primary(fe, feSE, feLo, feHi), ...onLog(re, reSE), ...onLog(fe, feSE), `= ${f(r.stat)}, p ${p(r.p)}`,
-      `Prediction interval ${tci(...r.PI)}`, `τ² = ${bounded(r.tau2).join(" ")}`, `I² = ${bounded(r.I2, pct).join(" ")}`, `H² = ${f(r.H2est)} ${ci(...r.H2)}`, `Q(${r.Q[1]}) = ${f(r.Q[0])}`],
-    reports: [`Random Effects (RE) | ${f(full)}, ${SE} = ${f(reSE)}, ${CI} ${tci(reLo, reHi)}`, `Fixed Effects (FE) | ${f(T(fe))}, ${SE} = ${f(feSE)}, ${CI} ${tci(feLo, feHi)}`,
+      `Prediction interval ${tci(...r.PI)}`, `τ² = ${bounded(r.tau2).join(" ")}`, `I² = ${bounded(r.I2, pct).join(" ")}`, `H² = ${f(r.H2est)} ${ci(...r.H2)}`, `Q(${r.Q[1]}) = ${f(r.Q[0])}, p ${p(r.Q[2])}`],
+    reports: [`Random Effects (RE) | ${f(full)}, ${SE} = ${f(reSE)}, ${CI} ${tci(reLo, reHi)}`, `Fixed Effect (FE) | ${f(T(fe))}, ${SE} = ${f(feSE)}, ${CI} ${tci(feLo, feHi)}`,
       `statistic | ${f(r.stat)}, p ${p(r.p)}`, `${L}% Prediction interval (PI) | ${tci(...r.PI)}`, `τ² | ${bounded(r.tau2).join(`, ${CI} `)}`, `I² | ${bounded(r.I2, pct).join(`, ${CI} `)}`,
-      `H² | ${f(r.H2est)}, ${CI} ${ci(...r.H2)}`, `Q(${r.Q[1]}) | ${f(r.Q[0])}`],
+      `H² | ${f(r.H2est)}, ${CI} ${ci(...r.H2)}`, `Q(${r.Q[1]}) | ${f(r.Q[0])}, p ${p(r.Q[2])}`,
+      ...(logged ? [`${tci(reLo, reHi)} · log scale: ${f(re)} ${ci(reLo, reHi)}`, `${tci(feLo, feHi)} · log scale: ${f(fe)} ${ci(feLo, feHi)}`, `${tci(...r.PI)} · log scale: ${ci(...r.PI)}`] : [])],
   });
   compare(`${name}: study table`, {
     screen: ["studyTable", `${CI} (low)`, ...r.studies.map(([y, lo, hi, se, w, wFE], i) => `${label(i)} ${f(T(y))} ${f(T(lo))} ${f(T(hi))} ${f(se)} ${pct(w)} ${pct(wFE)}`)],

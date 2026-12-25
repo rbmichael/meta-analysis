@@ -22,7 +22,7 @@ pooled <- function(yi, vi, level, test = "z") {
   h  <- hc(rma(yi, vi, method = "DL", level = level), control = list(tol = 1e-12)); e <- summary(lm(yi ~ sqrt(vi), weights = 1 / vi))$coefficients[2, ]; b <- quiet(ranktest(yi, vi)); bl <- blup(r)
   list(
     RE = c(r$beta, r$se, r$ci.lb, r$ci.ub), stat = r$zval, p = r$pval, PI = c(p$pi.lb, p$pi.ub), FE = c(fe$beta, fe$se, fe$ci.lb, fe$ci.ub),
-    tau2 = c(r$tau2, ci["tau^2", 2:3]), I2 = c(r$I2, ci["I^2(%)", 2:3]), H2 = ci["H^2", 2:3], H2est = r$H2, Q = c(r$QE, r$k - 1),
+    tau2 = c(r$tau2, ci["tau^2", 2:3]), I2 = c(r$I2, ci["I^2(%)", 2:3]), H2 = ci["H^2", 2:3], H2est = r$H2, Q = c(r$QE, r$k - 1, r$QEp),
     studies = rows(yi, s$ci.lb, s$ci.ub, sqrt(vi), weights(r), weights(fe)),
     loo = rows(l$estimate, l$ci.lb, l$ci.ub, l$I2, l$tau2, l$pval), DL = c(dl$beta, dl$ci.lb, dl$ci.ub, dl$tau2, dl$I2),
     influence = rows(l$estimate, rstandard(r)$z, i$inf$dffits, i$inf$cov.r, i$inf$hat, i$inf$cook.d),

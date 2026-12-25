@@ -170,7 +170,7 @@ export const PLOT_THEMES = {
   // Cochrane — matches the visual language of Cochrane Reviews and RevMan.
   // White background, Times New Roman, strict two-tone greyscale (near-black
   // for data, mid-grey for structural chrome and the FE diamond).
-  // Reference: Cochrane Handbook §I.2; RevMan 5 default output.
+  // Reference: default output of RevMan 5.
   // ---------------------------------------------------------------------------
   "cochrane": {
     label:           "Cochrane",

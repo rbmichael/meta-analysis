@@ -278,10 +278,10 @@ has("fixed effect", `(FE) ${or(fe.est)} 95% CI ${orCI(at(fe, Z[95]))}`);
 has("fixed effect on the log scale", `log scale: ${f3(fe.est)} | SE = ${f3(fe.se)} | 95% CI `);
 has("τ² with its profile interval", `τ² = ${f3(all.tau2)} ${ci(...tau2)}`);
 has("I²", `I² = ${pct(all.I2)}`);
-has("Q, likelihood ratio", `Q(${niel.df}) = ${f3(niel.Qml)}`);
+has("Q, likelihood ratio", `Q(${niel.df}) = ${f3(niel.Qml)}, p = .027`);                  // R: pchisq(28.60927, 16, lower.tail = FALSE) = 0.02671
 has("one study left out", `k = ${niel.k} (${niel.kGiven - niel.k} left out)`);
 const pooled = [`Odds Ratio (OR) — Random Effects (RE) | ${or(all.est)}, SE (log scale) = ${f3(all.se)}, 95% CI ${orCI(all.z)}`,
-  `Pooled (GLMM) | ${or(all.est)} | ${f3(all.se)} | ${orCI(all.z)}`, `${f3(all.tau2)}, 95% CI ${ci(...tau2)}`, f3(niel.Qml), `k = ${niel.k} (${niel.kGiven - niel.k} left out)`];
+  `Pooled (GLMM) | ${or(all.est)} | ${f3(all.se)} | ${orCI(all.z)}`, `${f3(all.tau2)}, 95% CI ${ci(...tau2)}`, `Q(${niel.df}) | ${f3(niel.Qml)}, p = .027`, `k = ${niel.k} (${niel.kGiven - niel.k} left out)`];
 chk("study table: no weights, one pooled row", !screenText("studyTable").includes("Weight") && !row("studyTable", "Pooled (FE)")
   && row("studyTable", "Pooled (GLMM)") === `Pooled (GLMM) ${or(all.est)} ${or(all.z.lo)} ${or(all.z.hi)} ${f3(all.se)}` && row("studyTable", "S1").split(" ").length === 5,
   [row("studyTable", "Pooled (GLMM)"), row("studyTable", "S1")]);

@@ -14,11 +14,12 @@ import { Z_95 } from "../core/constants.js";
 import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
 import { adjustPvals } from "../stats/regression.js";
 import { studyWeights } from "../stats/binary.js";
-import { chiSquareCDF, normalQuantile } from "../core/utils.js";
+import { normalQuantile } from "../core/utils.js";
 import { permPval, permModPval } from "../stats/perm.js";
 import { selModelData, sdScaleNote, bayesScaleNote, h2, termLabel, lsTau2, seName, residualSize, deltaTau2Text, deltaEstimateText, subgroupCells, centredNote, REG_CI_LABEL, convergenceBadge, betterSolutionNote, influenceFlags, influenceThresholds,
-  summaryData, subgroupData, poolingLabel, regressionMethod, clusterProblem, regressionProblem, exactFitNote, looNote, noResidualNote, changesSignificance, influenceNote, regressionModelNote, regressionStudyNote, hasRegressionLrt, regressionLrtNote,
-  REG_GLMM_FITTED_NOTE, glmmTableNote, glmmLooNote, GLMM_ESTIMATOR_NOTE } from "../io/sections.js";
+  summaryData, qPvalue, subgroupData, poolingLabel, regressionMethod, clusterProblem, regressionProblem, exactFitNote, looNote, noResidualNote, changesSignificance, influenceNote, regressionModelNote, regressionStudyNote, hasRegressionLrt, regressionLrtNote,
+  REG_GLMM_FITTED_NOTE, glmmTableNote, glmmLooNote, GLMM_ESTIMATOR_NOTE,
+  TAU_METHOD_LABELS, LOO_TOO_FEW, P_CURVE_VERDICT, pCurveProblem, pUniformProblem, selModelProblem } from "../io/sections.js";
 import { drawPCurve, drawPUniform } from "../plots/plots.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { HELP_LABELS } from "./help-labels.js";
@@ -101,7 +102,7 @@ export function buildGLMMPooledHTML({ m, profile, studies, method, ciMethod, alp
     <div class="result-het-group">
       <div class="result-section-label">Heterogeneity</div>
       <div class="result-het-stats">τ² = ${m.tau2Boundary ? '0.000 <span class="badge-warn" title="τ² optimizer converged at the boundary (constrained to 0)">(boundary)</span>' : fmtEst(m.tau2)} ${fmtInterval(m.tauCI[0], m.tauCI[1])}${hBtn("het.tau2")} &nbsp;·&nbsp; <em>I</em>² = ${fmtPct(m.I2)} ${fmtInterval(m.I2CI[0], m.I2CI[1], fmtPct)}${hBtn("het.I2")} &nbsp;·&nbsp; <em>H</em>² = ${fmtEst(h2(m.I2))} ${fmtInterval(m.H2CI[0], m.H2CI[1])}${hBtn("het.H2")}</div>
-      <div class="result-het-stats result-het-test"><em>Q</em>(${m.df}) = ${fmt(m.Q)}, <em>p</em> ${fmtPval(m.df > 0 ? 1 - chiSquareCDF(m.Q, m.df) : NaN)}</div>
+      <div class="result-het-stats result-het-test"><em>Q</em>(${m.df}) = ${fmt(m.Q)}, <em>p</em> ${fmtPval(qPvalue(m))}</div>
     </div>
     <div class="result-method-note">${note}</div>`;
 }
@@ -624,27 +625,9 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
 
 // ---------------- SENSITIVITY ANALYSIS PANEL ----------------
 
-export const TAU_METHOD_LABELS = {
-  REML:   "REML",
-  DL:     "DerSimonian-Laird (DL)",
-  PM:     "Paule-Mandel (PM)",
-  ML:     "Maximum Likelihood (ML)",
-  EB:     "Empirical Bayes (EB)",
-  HE:     "Hedges (HE)",
-  HS:     "Hunter-Schmidt (HS)",
-  SJ:     "Sidik-Jonkman (SJ)",
-  GENQ:   "Generalized Q (GENQ)",
-  DLIT:   "Iterated DL (DLIT)",
-  PMM:    "Paule-Mandel Median (PMM)",
-  GENQM:  "Generalized Q Median (GENQM)",
-  SQGENQ: "Square-root GENQ (SQGENQ)",
-  HSk:    "Hunter-Schmidt corrected (HSk)",
-  EBLUP:  "EBLUP (= REML)",
-};
-
 function buildLooBody(loo, fullEst, profile, alpha, glmm) {
   if (loo.rows.length === 0) {
-    return `<p class="sens-placeholder">Need at least 3 studies for leave-one-out analysis.</p>`;
+    return `<p class="sens-placeholder">${LOO_TOO_FEW}</p>`;
   }
   const headerRow = `
     <tr>
@@ -862,8 +845,9 @@ export function renderPCurvePanel(pcurve, options = {}) {
   const hasData = pcurve && pcurve.k > 0;
   plotBlock.style.display = hasData ? "" : "none";
 
+  const problem = pCurveProblem(pcurve) && `<span>${escapeHTML(pCurveProblem(pcurve))}</span>`;
   if (!hasData) {
-    panel.innerHTML = "";
+    panel.innerHTML = problem && `<div class="pcurve-summary">${problem}</div>`;
     return;
   }
 
@@ -871,19 +855,12 @@ export function renderPCurvePanel(pcurve, options = {}) {
     ? `${name} <em>Z</em> = <strong>${fmt(z)}</strong>, <em>p</em> <strong>${escapeHTML(fmtPval(p))}</strong>`
     : `${name} not available`;
 
-  const verdictLabels = {
-    "evidential":     "Evidential value",
-    "no-evidential":  "No evidential value",
-    "inconclusive":   "Inconclusive",
-    "insufficient":   "Insufficient data",
-  };
-
   panel.innerHTML = `
     <div class="pcurve-summary">
       <span>P-curve &nbsp;·&nbsp; <strong>${pcurve.k}</strong> significant result${pcurve.k !== 1 ? "s" : ""} (p &lt; .05), ${pcurve.kHalf} with p &lt; .025 (half curve)</span>
       <span>Right-skew test: ${curve("full", pcurve.rightSkewZ, pcurve.rightSkewP)}; ${curve("half", pcurve.rightSkewHalfZ, pcurve.rightSkewHalfP)}; binomial <em>p</em> <strong>${escapeHTML(fmtPval(pcurve.rightSkewBinomP))}</strong></span>
       <span>Flatness test: ${curve("full", pcurve.flatnessZ, pcurve.flatnessP)}; ${curve("half", pcurve.flatnessHalfZ, pcurve.flatnessHalfP)}; binomial <em>p</em> <strong>${escapeHTML(fmtPval(pcurve.flatnessBinomP))}</strong></span>
-      <span class="status-pill ${pcurve.verdict}">${verdictLabels[pcurve.verdict] ?? pcurve.verdict}</span>
+      ${problem || `<span class="status-pill ${pcurve.verdict}">${P_CURVE_VERDICT[pcurve.verdict] ?? pcurve.verdict}</span>`}
     </div>`;
 
   drawPCurve(pcurve, options);
@@ -898,10 +875,9 @@ export function renderPUniformPanel(puniform, m, profile, options = {}) {
   const hasData = puniform && puniform.k > 0 && isFinite(puniform.estimate);
   plotBlock.style.display = hasData ? "" : "none";
 
+  const problem = pUniformProblem(puniform) && `<span>${escapeHTML(pUniformProblem(puniform))}</span>`;
   if (!hasData) {
-    panel.innerHTML = puniform?.k === 0 && puniform.kOpposite > 0
-      ? `<div class="puniform-summary"><span>P-uniform is not available: every significant result has the opposite sign to the fixed-effect estimate.</span></div>`
-      : "";
+    panel.innerHTML = problem && `<div class="puniform-summary">${problem}</div>`;
     return;
   }
 
@@ -909,7 +885,7 @@ export function renderPUniformPanel(puniform, m, profile, options = {}) {
 
   const flags = [];
   if (puniform.k < 3) {
-    flags.push(`<span class="status-pill insufficient">Insufficient data (k &lt; 3)</span>`);
+    flags.push(problem);
   } else {
     if (puniform.significantEffect) flags.push(`<span class="status-pill significant">Significant effect</span>`);
     if (puniform.biasDetected)      flags.push(`<span class="status-pill biased">Bias detected</span>`);
@@ -947,9 +923,7 @@ export function renderSelectionModelPanel(r, label, profile, ciLevel = "95", ivM
     return;
   }
   if (r.error) {
-    panel.innerHTML = help + (r.error === "insufficient_k"
-      ? note(`Insufficient studies: need at least ${r.minK ?? r.K + 2} (have ${r.k}).`)
-      : note(escapeHTML(r.message), "sel-warn"));
+    panel.innerHTML = help + note(escapeHTML(selModelProblem(r)), r.error === "insufficient_k" ? "sel-note" : "sel-warn");
     return;
   }
 
@@ -1205,6 +1179,6 @@ export function renderGoshInfo(result, profile, note = "") {
   const sampleNote = sampled
     ? ` (random sample of ${count.toLocaleString()} of ${(Math.pow(2, k) - 1).toLocaleString()} possible subsets)`
     : ` (all ${count.toLocaleString()} non-empty subsets)`;
-  el.innerHTML = `<p class="gosh-info">GOSH plot: ${k} studies, fixed-effects model${sampleNote}.${note ? ` ${escapeHTML(note)}` : ""}</p>`;
+  el.innerHTML = `<p class="gosh-info">GOSH plot: ${k} studies, fixed-effect model${sampleNote}.${note ? ` ${escapeHTML(note)}` : ""}</p>`;
 }
 

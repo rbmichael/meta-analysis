@@ -185,6 +185,7 @@
 
 .about-refs li {
   margin-bottom: 5px;
+  overflow-wrap: anywhere;   /* long addresses on a phone */
 }
 
 .about-refs em {

@@ -7,7 +7,7 @@
 // Rows are string[][] — renderers wrap cells in <td> or OOXML <w:r>.
 
 import { fmt, fmtBF, fmtBy, fmtCount, fmtEst, fmtIC, fmtInterval, fmtLevel, fmtP, fmtP_APA, fmtPct, fmtSE, fmtSigned, fmtVar, fmtWeight, negligibleVar } from "../core/format.js";
-import { normalQuantile, tCritical } from "../core/utils.js";
+import { chiSquareCDF, normalQuantile, tCritical } from "../core/utils.js";
 import { MIN_VAR, Z_95 } from "../core/constants.js";
 import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
 import { SEL_SHAPE_MAX } from "../stats/selection.js";
@@ -210,6 +210,9 @@ export const cumulativeNote = (order, widthCiLabel, { m, results } = {}) => with
 // Summary
 // ---------------------------------------------------------------------------
 
+// The p-value of Q, a chi-square test with m.df degrees of freedom
+export const qPvalue = m => m.df > 0 ? 1 - chiSquareCDF(m.Q, m.df) : NaN;
+
 export function summaryData(args) {
   const { m, profile, method, ciMethod, useTF, tf, mAdjusted, studies,
           cles = null, ciLevel = "95" } = args;
@@ -228,29 +231,33 @@ export function summaryData(args) {
 
   const settings = `Effect type: ${profile.label}  ·  Pooling: ${methodLabel}  ·  CI method: ${ciLabel}  ·  k = ${pooledK(m, studies)}${m.kLeftOut > 0 ? ` (${m.kLeftOut} left out)` : ""}${tf.length > 0 ? ` + ${tf.length} imputed (trim & fill)` : ""}`;
 
+  // The same on the scale of the analysis, where the effect is transformed
+  const scale = profile.isLog ? "log scale" : profile.analysisScaleLabel;
+  const onScale = (est, lo, hi) => scale ? `  ·  ${scale}: ${est === null ? "" : fmtEst(est) + " "}${fmtInterval(lo, hi)}` : "";
+
   const rows = [
-    [profile.label + " — Fixed Effects (FE)", `${fmtEst(FE_disp)}, ${seName(profile)} = ${fmtEst(m.seFE)}, ${widthCiLabel} ${fmtInterval(feCi.lb, feCi.ub)}`],
-    ...(!isMHorPeto ? [[profile.label + " — Random Effects (RE)", `${fmtEst(RE_disp)}, ${seName(profile)} = ${fmtEst(m.seRE)}, ${widthCiLabel} ${fmtInterval(ci.lb, ci.ub)}`]] : []),
+    [profile.label + " — Fixed Effect (FE)", `${fmtEst(FE_disp)}, ${seName(profile)} = ${fmtEst(m.seFE)}, ${widthCiLabel} ${fmtInterval(feCi.lb, feCi.ub)}${onScale(m.FE, m.FE - feZ * m.seFE, m.FE + feZ * m.seFE)}`],
+    ...(!isMHorPeto ? [[profile.label + " — Random Effects (RE)", `${fmtEst(RE_disp)}, ${seName(profile)} = ${fmtEst(m.seRE)}, ${widthCiLabel} ${fmtInterval(ci.lb, ci.ub)}${onScale(m.RE, m.ciLow, m.ciHigh)}`]] : []),
     ...(isMHorPeto  ? [[widthCiLabel, `${fmtInterval(ci.lb, ci.ub)}  ·  ${seName(profile)} = ${fmtEst(m.seFE)}`]] : []),
     ...(cles        ? [["CLES (RE)", `${fmtEst(cles.estimate)} ${fmtInterval(cles.ci[0], cles.ci[1])}`]] : []),
     ...(RE_adj !== null ? [["RE (trim-and-fill adjusted)",
       `${fmtEst(RE_adj)}, ${seName(profile)} = ${fmtEst(mAdjusted.seRE)}, ${widthCiLabel} ${fmtInterval(profile.transform(mAdjusted.ciLow), profile.transform(mAdjusted.ciHigh))}  ·  τ² = ${fmtEst(mAdjusted.tau2)}`
       + (anyCluster(studies) ? "  ·  not cluster-robust" : "")]] : []),
-    ...(!isMHorPeto ? [[`${ciLevel}% Prediction interval (PI)`, fmtInterval(pred.lb, pred.ub)]] : []),
+    ...(!isMHorPeto ? [[`${ciLevel}% Prediction interval (PI)`, isFinite(m.predLow) ? fmtInterval(pred.lb, pred.ub) + onScale(null, m.predLow, m.predHigh) : "— (k < 3)"]] : []),
     ...(!isMHorPeto ? [["τ²", `${m.tau2Boundary ? `${fmtEst(0)} (boundary)` : fmtEst(m.tau2)}, ${widthCiLabel} ${fmtInterval(m.tauCI?.[0], m.tauCI?.[1])}`]] : []),
     ["<em>I</em>²", `${fmtPct(m.I2)}, ${widthCiLabel} ${fmtInterval(m.I2CI?.[0], m.I2CI?.[1], fmtPct)}`],
     ["<em>H</em>²", `${fmtEst(h2(m.I2))}, ${widthCiLabel} ${fmtInterval(m.H2CI?.[0], m.H2CI?.[1])}`],
-    [`<em>Q</em>(${m.df})`, fmt(m.Q)],
-    ...(m.dist ? [[`${m.dist}-statistic`, `${fmt(m.stat)}, <em>p</em> ${fmtP_APA(m.pval)}`]] : []),
+    [`<em>Q</em>(${m.df})`, `${fmt(m.Q)}, <em>p</em> ${fmtP_APA(qPvalue(m))}`],
+    ...(m.dist ? [[m.dist === "t" ? `<em>t</em>(${m.df})-statistic` : `${m.dist}-statistic`, `${fmt(m.stat)}, <em>p</em> ${fmtP_APA(m.pval)}`]] : []),
     ...(m.isClustered ? [[
       `Robust ${widthCiLabel} (C = ${m.clustersUsed} clusters)`,
-      `${fmtInterval(profile.transform(m.robustCiLow), profile.transform(m.robustCiHigh))}  ·  ${seName(profile)} = ${fmtEst(m.robustSE)}  ·  <em>t</em>(${m.robustDf}) = ${fmt(m.robustStat)}, <em>p</em> ${fmtP_APA(m.robustPval)}`,
+      `${fmtInterval(profile.transform(m.robustCiLow), profile.transform(m.robustCiHigh))}  ·  ${seName(profile)} = ${fmtEst(m.robustSE)}  ·  <em>t</em>(${m.robustDf}) = ${fmt(m.robustStat)}, <em>p</em> ${fmtP_APA(m.robustPval)}${m.allSingletons ? "  ·  all singletons (HC-robust)" : ""}`,
     ]] : []),
   ];
 
   const note = isMHorPeto
-    ? `Fixed-effect pooling (${methodLabel}) — RE estimate, τ², and prediction interval not applicable. FE = fixed effects; CI = confidence interval.`
-    : `FE = fixed effects${m.isGLMM ? " (the same model with τ² = 0)" : ""}; RE = random effects; CI = confidence interval; PI = prediction interval.${cles ? " CLES = common language effect size = Φ(g/√2); probability that a randomly drawn score from group 1 exceeds group 2 (McGraw & Wong, 1992)." : ""}${sentence(noSpreadNote(m))}${m.isClustered ? " Robust CI uses cluster-robust (sandwich) standard errors." : ""}${m.isGLMM ? sentence(GLMM_NOTE) + (rows.some(([, v]) => v.includes("∞")) ? " ∞ = no limit on that side." : "") + sentence(leftOutNote(m)) : ""}`;
+    ? `Fixed-effect pooling (${methodLabel}) — RE estimate, τ², and prediction interval not applicable. FE = fixed effect; CI = confidence interval.`
+    : `FE = fixed effect${m.isGLMM ? " (the same model with τ² = 0)" : ""}; RE = random effects; CI = confidence interval; PI = prediction interval${isFinite(m.predLow) ? ` (Higgins et al., 2009, with ${ciMethod === "normal" ? "the normal distribution" : "t(k − 1)"} instead of t(k − 2))` : ""}.${cles ? " CLES = common language effect size = Φ(g/√2); probability that a randomly drawn score from group 1 exceeds group 2 (McGraw & Wong, 1992)." : ""}${sentence(noSpreadNote(m))}${m.isClustered ? " Robust CI uses cluster-robust (sandwich) standard errors." : ""}${m.isGLMM ? sentence(GLMM_NOTE) + (rows.some(([, v]) => v.includes("∞")) ? " ∞ = no limit on that side." : "") + sentence(leftOutNote(m)) : ""}`;
 
   return {
     settings,
@@ -328,7 +335,7 @@ export function pubBiasData(args) {
          "—"]
       : ["Henmi-Copas CI", `— (${hc?.error ?? "k < 3"})`, "—"],
     hc && !hc.error && isFinite(hc.tau2)
-      ? ["Henmi-Copas τ² (DL, bias-robust)", fmtEst(hc.tau2), "—"]
+      ? ["Henmi-Copas τ² (DL)", fmtEst(hc.tau2), "—"]
       : null,
   ].filter(Boolean);
 
@@ -336,34 +343,38 @@ export function pubBiasData(args) {
   const fsnLine = [
     `Fail-safe N (Rosenthal): ${fmtCount(fsn?.rosenthal)}`,
     args.orwinProblem ? orwinNotCalculated(args.orwinProblem) : `Fail-safe N (Orwin, trivial = ${fsnTrivial}): ${orwin}`,
-    `Trim & Fill: ${trimFillText(args)}`,
   ].join("  ·  ");
 
-  const note = "FAT = funnel asymmetry test; PET = precision-effect test; PEESE = precision-effect estimate with standard error (Stanley & Doucouliagos, 2014); ✓ = PEESE preferred (PET one-sided p < .10). "
+  const note = `FAT = funnel asymmetry test; PET = precision-effect test; PEESE = precision-effect estimate with standard error${isFinite(fatpet?.slopeP) ? " (Stanley & Doucouliagos, 2014)" : ""}; ✓ = PEESE preferred (PET one-sided p < .10). `
     + "Harbord, Peters, Deeks, and Rücker are variants of the Egger test for 2×2 tables; Peters and Deeks regress on a function of sample size, so there the slope measures bias; "
     + "Rücker with τ² allows for effects that vary between studies, and its slope corresponds to the intercept of AS-Egger; "
     + "TES = test of excess significance; O and E = observed and expected number of significant studies, E from the fixed-effect estimate and τ², one-sided <em>p</em>; "
-    + `WAAP-WLS = weighted average of adequately powered studies; statistic is bias-corrected effect estimate [${ciLevel}% CI], unrestricted WLS; `
-    + "Henmi-Copas = bias-robust CI centred on FE estimate (DL τ²). "
+    + "WAAP-WLS = weighted average of the studies with enough power (at least 80%), by unrestricted weighted least squares; "
+    + "Henmi-Copas = CI around the fixed-effect estimate with the τ² of DerSimonian-Laird (DL), less sensitive to publication bias than the usual random-effects CI, but not corrected for it. "
     + "— = no value; where a test cannot be done, the column before <em>p</em> says why."
     + sentence(pubBiasIvNote(args.ivMethod));
 
-  return { headers: ["Test", "Statistic", "<em>p</em>"], rows, note, fsnLine, trimFill: trimFillText(args) };
+  return { headers: ["Test", "Statistic", "<em>p</em>"], rows, note, lines: [fsnLine, `Trim & Fill: ${trimFillText(args)}`] };
 }
 
 // ---------------------------------------------------------------------------
 // P-curve
 // ---------------------------------------------------------------------------
 
-export function pCurveData(pcurve) {
-  if (!pcurve || pcurve.k < 3) return null;
+export const P_CURVE_VERDICT = { "evidential": "Evidential value", "no-evidential": "No evidential value", "inconclusive": "Inconclusive" };
 
-  const verdictLabels = {
-    "evidential":    "Evidential value",
-    "no-evidential": "No evidential value",
-    "inconclusive":  "Inconclusive",
-    "insufficient":  "Insufficient data",
-  };
+// Why the p-curve and p-uniform have no result, on screen and in both reports; "" if they have one
+const isThere = k => k === 0 ? "there are none" : k === 1 ? "there is 1" : `there are ${k}`;
+export const pCurveProblem = pcurve => !pcurve || pcurve.k >= 3 ? ""
+  : `Insufficient data: p-curve needs at least 3 significant results (p < .05), and ${isThere(pcurve.k)}.`;
+export const pUniformProblem = r => !r || (r.k >= 3 && isFinite(r.estimate)) ? ""
+  : r.k === 0 && r.kOpposite > 0 ? "P-uniform is not available: every significant result has the opposite sign to the fixed-effect estimate."
+  : r.k >= 3 ? "P-uniform has no estimate for these data: it could not be calculated."
+  : `Insufficient data: p-uniform needs at least 3 significant results (p < .05) in the direction of the fixed-effect estimate, and ${isThere(r.k)}.`;
+
+export function pCurveData(pcurve) {
+  if (!pcurve) return null;
+  if (pCurveProblem(pcurve)) return { problem: pCurveProblem(pcurve) };
 
   const rows = [
     ["Right-skew test", fmt(pcurve.rightSkewZ), fmtP(pcurve.rightSkewP),
@@ -372,7 +383,7 @@ export function pCurveData(pcurve) {
      fmt(pcurve.flatnessHalfZ),  fmtP(pcurve.flatnessHalfP),  fmtP(pcurve.flatnessBinomP)],
   ];
 
-  const verdict = verdictLabels[pcurve.verdict] ?? pcurve.verdict ?? "—";
+  const verdict = P_CURVE_VERDICT[pcurve.verdict] ?? pcurve.verdict ?? "—";
 
   return {
     kLine:   `${pcurve.k} significant result${pcurve.k !== 1 ? "s" : ""} (p < .05), ${pcurve.kHalf} with p < .025`,
@@ -389,7 +400,8 @@ export function pCurveData(pcurve) {
 
 export function puniformData(args) {
   const { puniform, m, profile, ciLevel = "95" } = args;
-  if (!puniform || puniform.k < 3 || !isFinite(puniform.estimate)) return null;
+  if (!puniform) return null;
+  if (pUniformProblem(puniform)) return { problem: pUniformProblem(puniform) };
   const widthCiLabel = ciLevel + "% CI";
 
   const tr = v => isFinite(v) ? profile.transform(v) : NaN;
@@ -439,14 +451,18 @@ const SEL_WEIGHT_FN = {
   beta:     { title: "Beta Selection Model",                 name: "beta",                 h0: "<em>a</em> = <em>b</em> = 1" },
 };
 
+// Why the selection model has no result: too few studies, or cutpoints or weights that cannot be used; "" if it has one
+export const selModelProblem = sel => !sel?.error ? ""
+  : sel.error === "insufficient_k" ? `Insufficient studies: need at least ${sel.minK} (have ${sel.k}).` : sel.message;
+
 // rows holds full rows (one cell per header) followed by summary rows [label, value], where the
 // value spans the remaining columns.
 export function selModelData(args) {
   const { sel, profile, selLabel, ciLevel = "95" } = args;
-  // Cutpoints or weights that cannot be used (only the step function has them): the reason takes the place of the results
-  if (sel?.error === "invalid_input") return { title: "Step-Function Selection Model", problem: sel.message };
-  if (!sel || sel.error) return null;
+  if (!sel) return null;                            // not with a meta-regression
   const fn    = SEL_WEIGHT_FN[sel.weightFn];        // undefined for the step function
+  const title = fn ? fn.title : "Step-Function Selection Model";
+  if (selModelProblem(sel)) return { title, problem: selModelProblem(sel), severity: sel.error === "insufficient_k" ? "info" : "warn" };
   const isMLE = !sel.fixed;
 
   const fmtDisp = v => isFinite(v) ? fmtEst(profile.transform(v)) : "—";
@@ -494,8 +510,13 @@ export function selModelData(args) {
     : atLimit.map(([name, value]) => name === "δ" && value === 0 ? " δ is at its lower limit: the model without selection fits best. An estimate at a limit has no standard error."
         : ` ${name} is at its ${value > 1 ? `upper limit of ${SEL_SHAPE_MAX}` : "lower limit, almost 0"}, so it has no standard error.`).join("");
 
+  const direction = muAdj === muUnadj ? "equal to" : sel.mu > sel.RE_unsel ? "higher than" : "lower than";
+  const interpNote = `Under ${isMLE ? "the estimated selection pattern" : `<em>${selLabel}</em> selection`} the adjusted estimate is ${muAdj} [${ciLo}, ${ciHi}], ${direction} the unadjusted RE estimate of ${muUnadj}.`
+    + (isMLE && sel.LRTp < 0.05 ? ` The LRT is significant (<em>p</em> ${fmtP_APA(sel.LRTp)}): the model with selection fits these data better than the one without.` : "");
+
   return {
-    title:       fn ? fn.title : "Step-Function Selection Model",
+    title,
+    interpNote,
     metaLine:    `${mode}  ·  p-values: ${sides}  ·  k = ${sel.k}`,
     headers, rows,
     note: (fn ? "" : "ω = selection weight relative to the first interval; ") + "μ̂ = pooled estimate; CI = confidence interval"
@@ -599,8 +620,10 @@ export function forestNote({ m, method, forestOptions }, ciLabel, widthCiLabel) 
     return `The GLMM did not converge, so there is no pooled result. Error bars = ${widthCiLabel}. ${GLMM_STUDY_NOTE}${sentence(leftOutNote(m))}`;
   const model = m.isMH || m.isPeto
     ? `Pooled by the ${m.isMH ? "Mantel-Haenszel" : "Peto"} method (fixed effect).`
-    : [shown !== "RE" ? "FE = fixed effects." : "", shown !== "FE" ? `RE = random effects. τ² estimated by ${m.isGLMM ? `ML in a GLMM (${GLMM_MODEL[m.type]} model)` : method}.` : ""].filter(Boolean).join(" ");
-  return `${model} Error bars = ${widthCiLabel} (${ciLabel}). Diamond = pooled estimate and ${widthCiLabel}.${shown !== "FE" ? sentence(arrowNote([m.ciLow, m.ciHigh])) : ""}${m.isGLMM ? sentence(GLMM_STUDY_NOTE) + sentence(leftOutNote(m)) : ""}`;
+    : [shown !== "RE" ? "FE = fixed effect." : "", shown !== "FE" ? `RE = random effects. τ² estimated by ${m.isGLMM ? `ML in a GLMM (${GLMM_MODEL[m.type]} model)` : method}.` : ""].filter(Boolean).join(" ");
+  // The limits of the studies and of the fixed effect are normal (z) limits, whatever CI method was chosen
+  const limits = m.isMH || m.isPeto || shown === "RE" ? ciLabel : shown === "FE" ? "Normal (z)" : `RE: ${ciLabel}; FE: Normal (z)`;
+  return `${model} Error bars = ${widthCiLabel} of each study (Normal (z)). Diamond = pooled estimate and its ${widthCiLabel} (${limits}).${shown !== "FE" ? sentence(arrowNote([m.ciLow, m.ciHigh])) : ""}${m.isGLMM ? sentence(GLMM_STUDY_NOTE) + sentence(leftOutNote(m)) : ""}`;
 }
 
 // Titles and notes of the figures, the same in both reports. Plain text: for HTML it must be escaped.
@@ -627,7 +650,7 @@ export function figureTexts(args) {
     pcurve:      ["P-curve of statistically significant results (p < .05)", "Simonsohn et al. (2014). Only studies with p < .05 included."],
     puniform:    ["P-uniform plot (van Assen et al., 2015)", arrowNote([m.ciLow, m.ciHigh])],       // the row of the pooled result, possible with a GLMM
     gosh:        [`Graphical Display of Study Heterogeneity (GOSH) plot, k = ${k} studies`,
-      withNote(`Each point = one non-empty subset of studies. x-axis: ${xAxis}.${gosh && !gosh.error ? sentence(goshSampleLine(gosh)) : ""} Fixed-effects model.`, inverseVarianceNote(args, ""))],
+      withNote(`Each point = one non-empty subset of studies. x-axis: ${xAxis}.${gosh && !gosh.error ? sentence(goshSampleLine(gosh)) : ""} Fixed-effect model.`, inverseVarianceNote(args, ""))],
     robTraffic:  ["Risk-of-bias traffic-light plot", ""],
     robSummary:  ["Risk-of-bias summary plot", ""],
     bubble: moderator => [`Bubble plot of ${moderator || "meta-regression moderator"} against ${label}`,
@@ -662,8 +685,7 @@ export function studyTableData(args) {
     const ef    = profile.transform(d.yi);
     const lo    = profile.transform(d.yi - zCrit * d.se);
     const hi    = profile.transform(d.yi + zCrit * d.se);
-    const lbl   = d.label.length > 40 ? d.label.slice(0, 39) + "…" : d.label;
-    const cells = [lbl, fmtEst(ef), fmtEst(d.se), fmtInterval(lo, hi)];
+    const cells = [d.label, fmtEst(ef), fmtEst(d.se), fmtInterval(lo, hi)];
     if (hasWeights) cells.push(fmtWeight(pct));
     if (showFEcol) cells.push(fmtWeight(pctFE));
     return cells;
@@ -1016,7 +1038,7 @@ export function regressionFittedData(reg) {
 // ---------------------------------------------------------------------------
 
 // Under the table in both reports
-export const permutationNote = nPerm => `${nPerm} permutations, including the observed order; τ² re-estimated per permutation. Permutation p = share of the statistics that are at least the observed one.`;
+const permutationNote = nPerm => `${nPerm} permutations, including the observed order; τ² re-estimated per permutation. Permutation p = share of the statistics that are at least the observed one.`;
 
 export function permutationData(permResult, reg) {
   if (!permResult || !reg) return null;
@@ -1043,16 +1065,28 @@ export function permutationData(permResult, reg) {
     }
   }
 
-  return { nPerm, omniLabel, omniObserved: reg.QM, omniP, mods };
+  return {
+    nPerm, omniLabel, omniObserved: reg.QM, omniP, mods,
+    headers: ["Test", "Statistic", "Observed", "<em>p</em> (perm.)"],
+    rows: [["Omnibus <em>Q</em>M", omniLabel, fmt(reg.QM), fmtP(omniP)], ...mods.map(m => [m.name, m.label, fmt(m.observed), fmtP(m.p)])],
+    note: permutationNote(nPerm),
+  };
 }
 
 // ---------------------------------------------------------------------------
 // Robust Variance Estimation (RVE)
 // ---------------------------------------------------------------------------
 
+// Is the RVE estimate higher or lower than the RE estimate? 1e-10: rounding
+export function rveDirection(rveResult, m) {
+  const diff = rveResult.est - m.RE;
+  return Math.abs(diff) <= 1e-10 * Math.max(m.seRE, Math.abs(m.RE)) ? "equal" : diff > 0 ? "higher" : "lower";
+}
+
 export function rveData(args) {
   const { rveResult, rveRho = 0.8, rveMode = "corr", profile, ciLevel = "95" } = args;
-  if (!rveResult || rveResult.error) return null;
+  if (!rveResult) return null;
+  if (rveResult.error) return { problem: rveResult.error };
   const widthCiLabel = ciLevel + "% CI";
   const est = profile.transform(rveResult.est);
   const lo  = profile.transform(rveResult.ci[0]);
@@ -1076,10 +1110,11 @@ export function rveData(args) {
     ...weightRows,
     ["m (clusters)", String(rveResult.kCluster)],
     ["<em>k</em> (studies)", String(rveResult.k)],
+    ...(args.m ? [["RE (cluster-robust), for comparison", `${fmtEst(profile.transform(args.m.RE))}  ·  RVE estimate is ${rveDirection(rveResult, args.m)}`]] : []),
   ];
   const note = isHier
     ? "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). HIER MoM: τ² (between-cluster) and ω² (within-cluster) estimated via method-of-moments; weights = 1/(vⱼ + τ² + ω²); sandwich SE scale m/(m−p)."
-    : "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). Working correlation model: ρ assumed constant within cluster.";
+    : "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). CORR: ρ is assumed, the same for all studies of a cluster; no τ² is estimated, so the weights do not include it.";
   return { headers: ["Parameter", "Value"], rows, note: note + sentence(rveNote(rveResult)) };
 }
 
@@ -1089,7 +1124,8 @@ export function rveData(args) {
 
 export function threeLevelData(args) {
   const { threeLevelResult, threeLevelMethod = "REML", profile, ciLevel = "95" } = args;
-  if (!threeLevelResult || threeLevelResult.error) return null;
+  if (!threeLevelResult) return null;
+  if (threeLevelResult.error) return { problem: threeLevelResult.error };
   const tl = threeLevelResult;
   const method = threeLevelMethod ?? "REML";
   const widthCiLabel = ciLevel + "% CI";
@@ -1119,13 +1155,24 @@ export function threeLevelData(args) {
 // Sensitivity analysis (LOO + estimator comparison)
 // ---------------------------------------------------------------------------
 
-const TAU_LABELS = {
-  DL: "DerSimonian-Laird (DL)", REML: "REML", PM: "Paule-Mandel (PM)",
-  EB: "Empirical Bayes (EB)", PMM: "PM-Median (PMM)", GENQM: "GENQ-Median",
-  ML: "Maximum Likelihood (ML)", HS: "Hunter-Schmidt (HS)", HE: "Hedges (HE)",
-  SJ: "Sidik-Jonkman (SJ)", GENQ: "GENQ", SQGENQ: "SQGENQ",
-  DLIT: "DLIT", EBLUP: "EBLUP", HSk: "HSk",
+export const TAU_METHOD_LABELS = {
+  REML:   "REML",
+  DL:     "DerSimonian-Laird (DL)",
+  PM:     "Paule-Mandel (PM)",
+  ML:     "Maximum Likelihood (ML)",
+  EB:     "Empirical Bayes (EB)",
+  HE:     "Hedges (HE)",
+  HS:     "Hunter-Schmidt (HS)",
+  SJ:     "Sidik-Jonkman (SJ)",
+  GENQ:   "Generalized Q (GENQ)",
+  DLIT:   "Iterated DL (DLIT)",
+  PMM:    "Paule-Mandel Median (PMM)",
+  GENQM:  "Generalized Q Median (GENQM)",
+  SQGENQ: "Square-root GENQ (SQGENQ)",
+  HSk:    "Hunter-Schmidt corrected (HSk)",
+  EBLUP:  "EBLUP (= REML)",
 };
+export const LOO_TOO_FEW = "Need at least 3 studies for leave-one-out analysis.";
 
 export function sensitivityData(args) {
   const { studies, m, method, ciMethod, profile, ciLevel = "95" } = args;
@@ -1169,7 +1216,7 @@ export function sensitivityData(args) {
   const estRows = estData.map(row => {
     const isCurrent = !isMHorPeto && row.method === method;
     return [
-      (TAU_LABELS[row.method] ?? row.method) + (isCurrent ? " ★" : ""),
+      (TAU_METHOD_LABELS[row.method] ?? row.method) + (isCurrent ? " ★" : ""),
       fmtEst(profile.transform(row.estimate)),
       fmtEst(profile.transform(row.lb)),
       fmtEst(profile.transform(row.ub)),
@@ -1239,7 +1286,7 @@ export function bayesSensitivityData(sensitivityRows, profile, ciLevel = "95") {
     tableName: "Prior Sensitivity Analysis",
     headers: ["σ<sub>μ</sub>", "σ<sub>τ</sub>", "Post. μ", widthCrLabel, "BF₁₀"],
     rows,
-    note: "Grid: σ<sub>μ</sub> ∈ {0.5, 1, 2}, σ<sub>τ</sub> ∈ {0.25, 0.5, 1}. Diffuse priors approach the frequentist RE estimate.",
+    note: "Grid: σ<sub>μ</sub> ∈ {0.5, 1, 2}, σ<sub>τ</sub> ∈ {0.25, 0.5, 1}. With wide priors the result comes close to the ordinary RE estimate, unless there are only a few studies.",
   };
 }
 

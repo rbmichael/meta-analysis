@@ -177,8 +177,8 @@ if (!PART || PART === "5") {
   chk("selPreset = custom, with its own cut points and weights", (await reports()).every(([, t]) => t.includes("(0, 0.05]") && t.includes("0.400")), screenText("selectionModelPanel").slice(0, 300));
 
   console.log("--- Plots, changed after the run ---");
-  await live("forest plot: FE", "forestPlot", "Forest Plot", () => document.querySelector('.forest-pool-btn[data-display="FE"]').click(), "FE = fixed effects");
-  await live("forest plot: both", "forestPlot", "Forest Plot", () => document.querySelector('.forest-pool-btn[data-display="Both"]').click(), "FE = fixed effects");
+  await live("forest plot: FE", "forestPlot", "Forest Plot", () => document.querySelector('.forest-pool-btn[data-display="FE"]').click(), "FE = fixed effect");
+  await live("forest plot: both", "forestPlot", "Forest Plot", () => document.querySelector('.forest-pool-btn[data-display="Both"]').click(), "FE = fixed effect");
   await live("cumulative order", "cumulativePlot", "Cumulative Forest Plot", () => choose("cumulativeOrder", "effect_desc"), "Studies added from largest to smallest effect");
   await live("funnel plot: contours", "funnelPlot", "Publication Bias", () => document.querySelector('.funnel-mode-btn[data-mode="contour"]').click());
   await live("profile likelihood on the scale of τ", "profileLikTau2Plot", "Profile Likelihood for τ²", () => choose("profileLikScale", "tau"));

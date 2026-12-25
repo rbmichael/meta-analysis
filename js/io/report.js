@@ -25,24 +25,26 @@
 //
 // Dependencies
 // ------------
-//   format.js    fmt, fmtCount, fmtLevel, fmtP, fmtP_APA, escHTML
+//   format.js    escHTML
+//   citations.js collectCitations(), references()
 //   plots.js     drawForest()
 //   io.js        downloadBlob()
 //   constants.js Z_95
 //   export.js    serializeSVG(), liveSVG(), collectPagedSVGs()
 
-import { fmt, fmtCount, escHTML, fmtP as _fmtP, fmtP_APA as _fmtP_APA } from "../core/format.js";
+import { escHTML } from "../core/format.js";
 import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot } from "../plots/plots.js";
 import { downloadBlob } from "./io.js";
 import { Z_95 } from "../core/constants.js";
 import { normalQuantile } from "../core/utils.js";
 import { adjustPvals } from "../stats/regression.js";
-import { serializeSVG, liveSVG, collectPagedSVGs, hasLightColours } from "./export.js";
+import { serializeSVG, liveSVG, plotShown, collectPagedSVGs, hasLightColours } from "./export.js";
+import { collectCitations, references } from "./citations.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
-         regressionFittedData, locationScaleData, permutationData, permutationNote, regressionProblem,
-         rveData, threeLevelData, sensitivityData, figureTexts, ciMethodName,
-         poolingLabel, pooledK, inverseVarianceNote, orwinNotCalculated, goshSampleLine,
+         regressionFittedData, locationScaleData, permutationData, regressionProblem,
+         rveData, threeLevelData, sensitivityData, LOO_TOO_FEW, figureTexts, ciMethodName,
+         poolingLabel, pooledK, inverseVarianceNote,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge } from "./sections.js";
 
 // serializeSVG, liveSVG and collectPagedSVGs are imported from export.js.
@@ -50,11 +52,6 @@ import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
 // ---------------------------------------------------------------------------
 // Formatting helpers (plain-text core in format.js; wrappers add HTML escaping)
 // ---------------------------------------------------------------------------
-// fmtP / fmtP_APA wrap the shared versions with escHTML because their output
-// may contain '<' or '>' (e.g. "< .001") and is placed directly into innerHTML.
-// fmt is used as-is (em-dash needs no HTML encoding).
-function fmtP(p)     { return escHTML(_fmtP(p)); }
-function fmtP_APA(p) { return escHTML(_fmtP_APA(p)); }
 const esc = escHTML;
 // Render a string that may contain <em>…</em> spans as safe HTML.
 // Uses cellRich() from sections.js so the parsing logic lives in one place.
@@ -128,210 +125,15 @@ ${noteBlock}
 }
 
 // ---------------------------------------------------------------------------
-// APA citation database (Feature B)
-// ---------------------------------------------------------------------------
-// Keys are short method identifiers used by collectCitations() and
-// sectionReferences().  Values are ready-to-insert HTML strings.
-
-export const CITATIONS = {
-  // ── Heterogeneity estimators ──────────────────────────────────────────────
-  DL: `DerSimonian, R., &amp; Laird, N. (1986). Meta-analysis in clinical trials. <em>Controlled Clinical Trials</em>, <em>7</em>(3), 177–188. <a href="https://doi.org/10.1016/0197-2456(86)90046-2">https://doi.org/10.1016/0197-2456(86)90046-2</a>`,
-
-  REML: `Viechtbauer, W. (2005). Bias and efficiency of meta-analytic variance estimators in the random-effects model. <em>Journal of Educational and Behavioral Statistics</em>, <em>30</em>(3), 261–293. <a href="https://doi.org/10.3102/10769986030003261">https://doi.org/10.3102/10769986030003261</a>`,
-
-  PM: `Paule, R. C., &amp; Mandel, J. (1982). Consensus values and weighting factors. <em>Journal of Research of the National Bureau of Standards</em>, <em>87</em>(5), 377–385.`,
-
-  EB: `Morris, C. N. (1983). Parametric empirical Bayes inference: Theory and applications. <em>Journal of the American Statistical Association</em>, <em>78</em>(381), 47–55.`,
-
-  // ML shares the Viechtbauer (2005) citation with REML
-  ML: `Viechtbauer, W. (2005). Bias and efficiency of meta-analytic variance estimators in the random-effects model. <em>Journal of Educational and Behavioral Statistics</em>, <em>30</em>(3), 261–293. <a href="https://doi.org/10.3102/10769986030003261">https://doi.org/10.3102/10769986030003261</a>`,
-
-  HE: `Hedges, L. V. (1983). A random effects model for effect sizes. <em>Psychological Bulletin</em>, <em>93</em>(2), 388–395.`,
-
-  SJ: `Sidik, K., &amp; Jonkman, J. N. (2005). Simple heterogeneity variance estimation for meta-analysis. <em>Journal of the Royal Statistical Society: Series C (Applied Statistics)</em>, <em>54</em>(2), 367–384.`,
-
-  HS: `Hunter, J. E., &amp; Schmidt, F. L. (2004). <em>Methods of meta-analysis</em> (2nd ed.). SAGE.`,
-
-  BM: `Biggerstaff, B. J., &amp; Tweedie, R. L. (1997). Incorporating variability in estimates of heterogeneity in the random effects model in meta-analysis. <em>Statistics in Medicine</em>, <em>16</em>(7), 753–768.`,
-
-  // ── CI methods ────────────────────────────────────────────────────────────
-  KH: `Knapp, G., &amp; Hartung, J. (2003). Improved tests for a random effects meta-regression with a single covariate. <em>Statistics in Medicine</em>, <em>22</em>(17), 2693–2710. <a href="https://doi.org/10.1002/sim.1482">https://doi.org/10.1002/sim.1482</a>`,
-
-  PL: `Hardy, R. J., &amp; Thompson, S. G. (1996). A likelihood approach to meta-analysis with random effects. <em>Statistics in Medicine</em>, <em>15</em>(6), 619–629.`,
-
-  // ── Heterogeneity statistics ──────────────────────────────────────────────
-  Q: `Cochran, W. G. (1954). The combination of estimates from different experiments. <em>Biometrics</em>, <em>10</em>(1), 101–129.`,
-
-  I2: `Higgins, J. P. T., Thompson, S. G., Deeks, J. J., &amp; Altman, D. G. (2003). Measuring inconsistency in meta-analyses. <em>BMJ</em>, <em>327</em>(7414), 557–560. <a href="https://doi.org/10.1136/bmj.327.7414.557">https://doi.org/10.1136/bmj.327.7414.557</a>`,
-
-  // ── Publication bias ──────────────────────────────────────────────────────
-  EGGER: `Egger, M., Smith, G. D., Schneider, M., &amp; Minder, C. (1997). Bias in meta-analysis detected by a simple, graphical test. <em>BMJ</em>, <em>315</em>(7109), 629–634. <a href="https://doi.org/10.1136/bmj.315.7109.629">https://doi.org/10.1136/bmj.315.7109.629</a>`,
-
-  BEGG: `Begg, C. B., &amp; Mazumdar, M. (1994). Operating characteristics of a rank correlation test for publication bias. <em>Biometrics</em>, <em>50</em>(4), 1088–1101. <a href="https://doi.org/10.2307/2533446">https://doi.org/10.2307/2533446</a>`,
-
-  FATPET: `Stanley, T. D. (2005). Beyond publication bias. <em>Journal of Economic Surveys</em>, <em>19</em>(3), 309–345. <a href="https://doi.org/10.1111/j.0950-0804.2005.00250.x">https://doi.org/10.1111/j.0950-0804.2005.00250.x</a>`,
-
-  FSN_R: `Rosenthal, R. (1979). The file drawer problem and tolerance for null results. <em>Psychological Bulletin</em>, <em>86</em>(3), 638–641. <a href="https://doi.org/10.1037/0033-2909.86.3.638">https://doi.org/10.1037/0033-2909.86.3.638</a>`,
-
-  FSN_O: `Orwin, R. G. (1983). A fail-safe N for effect size in meta-analysis. <em>Journal of Educational Statistics</em>, <em>8</em>(2), 157–159.`,
-
-  TF: `Duval, S., &amp; Tweedie, R. (2000a). Trim and fill: A simple funnel-plot–based method of testing and adjusting for publication bias in meta-analysis. <em>Biometrics</em>, <em>56</em>(2), 455–463. <a href="https://doi.org/10.1111/j.0006-341X.2000.00455.x">https://doi.org/10.1111/j.0006-341X.2000.00455.x</a><br>Duval, S., &amp; Tweedie, R. (2000b). A nonparametric "trim and fill" method of accounting for publication bias in meta-analysis. <em>Journal of the American Statistical Association</em>, <em>95</em>(449), 89–98.`,
-
-  TES: `Ioannidis, J. P. A., &amp; Trikalinos, T. A. (2007). An exploratory test for an excess of significant findings. <em>Clinical Trials</em>, <em>4</em>(3), 245–253. <a href="https://doi.org/10.1177/1740774507079441">https://doi.org/10.1177/1740774507079441</a>`,
-
-  TES2: `Stanley, T. D., Doucouliagos, H., Ioannidis, J. P. A., &amp; Carter, E. C. (2021). Detecting publication selection bias through excess statistical significance. <em>Research Synthesis Methods</em>, <em>12</em>(6), 776–795. <a href="https://doi.org/10.1002/jrsm.1512">https://doi.org/10.1002/jrsm.1512</a>`,
-
-  PCURVE: `Simonsohn, U., Nelson, L. D., &amp; Simmons, J. P. (2014). P-curve: A key to the file-drawer. <em>Journal of Experimental Psychology: General</em>, <em>143</em>(2), 534–547. <a href="https://doi.org/10.1037/a0033242">https://doi.org/10.1037/a0033242</a>`,
-
-  PCURVE2: `Simonsohn, U., Simmons, J. P., &amp; Nelson, L. D. (2015). Better p-curves: Making p-curve analysis more robust to errors, fraud, and ambitious p-hacking, a reply to Ulrich and Miller (2015). <em>Journal of Experimental Psychology: General</em>, <em>144</em>(6), 1146–1152. <a href="https://doi.org/10.1037/xge0000104">https://doi.org/10.1037/xge0000104</a>`,
-
-  PUNIF: `van Assen, M. A. L. M., van Aert, R. C. M., &amp; Wicherts, J. M. (2015). Meta-analysis using effect size distributions of only statistically significant studies. <em>Psychological Methods</em>, <em>20</em>(3), 293–309. <a href="https://doi.org/10.1037/met0000025">https://doi.org/10.1037/met0000025</a>`,
-
-  VH: `Vevea, J. L., &amp; Hedges, L. V. (1995). A general linear model for estimating effect size in the presence of publication bias. <em>Psychometrika</em>, <em>60</em>(3), 419–435. <a href="https://doi.org/10.1007/BF02294384">https://doi.org/10.1007/BF02294384</a>`,
-
-  HARBORD: `Harbord, R. M., Egger, M., &amp; Sterne, J. A. C. (2006). A modified test for small-study effects in meta-analyses of controlled trials with binary endpoints. <em>Statistics in Medicine</em>, <em>25</em>(20), 3443–3457. <a href="https://doi.org/10.1002/sim.2380">https://doi.org/10.1002/sim.2380</a>`,
-
-  PETERS: `Peters, J. L., Sutton, A. J., Jones, D. R., Abrams, K. R., &amp; Rushton, L. (2006). Comparison of two methods to detect publication bias in meta-analysis. <em>JAMA</em>, <em>295</em>(6), 676–680. <a href="https://doi.org/10.1001/jama.295.6.676">https://doi.org/10.1001/jama.295.6.676</a>`,
-
-  DEEKS: `Deeks, J. J., Macaskill, P., &amp; Irwig, L. (2005). The performance of tests of publication bias and other sample size effects in systematic reviews of diagnostic test accuracy was assessed. <em>Journal of Clinical Epidemiology</em>, <em>58</em>(9), 882–893. <a href="https://doi.org/10.1016/j.jclinepi.2005.01.016">https://doi.org/10.1016/j.jclinepi.2005.01.016</a>`,
-
-  RUECKER: `Rücker, G., Schwarzer, G., &amp; Carpenter, J. (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. <em>Statistics in Medicine</em>, <em>27</em>(5), 746–763. <a href="https://doi.org/10.1002/sim.2971">https://doi.org/10.1002/sim.2971</a>`,
-
-  THOMPSON_SHARP: `Thompson, S. G., &amp; Sharp, S. J. (1999). Explaining heterogeneity in meta-analysis: A comparison of methods. <em>Statistics in Medicine</em>, <em>18</em>(20), 2693–2708. <a href="https://doi.org/10.1002/(SICI)1097-0258(19991030)18:20&lt;2693::AID-SIM235&gt;3.0.CO;2-V">https://doi.org/10.1002/(SICI)1097-0258(19991030)18:20&lt;2693::AID-SIM235&gt;3.0.CO;2-V</a>`,
-
-  HC: `Henmi, M., &amp; Copas, J. B. (2010). Confidence intervals for random effects meta-analysis and robustness to publication bias. <em>Statistics in Medicine</em>, <em>29</em>(29), 2969–2983. <a href="https://doi.org/10.1002/sim.4029">https://doi.org/10.1002/sim.4029</a>`,
-
-  // ── Meta-regression ───────────────────────────────────────────────────────
-  // ── Location-scale model ──────────────────────────────────────────────────
-  LS: `Viechtbauer, W., López-López, J. A., Sánchez-Meca, J., &amp; Marín-Martínez, F. (2015). A comparison of procedures to test for moderators in mixed-effects meta-regression models. <em>Psychological Methods</em>, <em>20</em>(3), 360–374. <a href="https://doi.org/10.1037/met0000023">https://doi.org/10.1037/met0000023</a>`,
-
-  // ── Permutation test ──────────────────────────────────────────────────────
-  PERM: `Viechtbauer, W., López-López, J. A., Sánchez-Meca, J., &amp; Marín-Martínez, F. (2015). A comparison of procedures to test for moderators in mixed-effects meta-regression models. <em>Psychological Methods</em>, <em>20</em>(3), 360–374. <a href="https://doi.org/10.1037/met0000023">https://doi.org/10.1037/met0000023</a>`,
-
-  // ── Cluster-robust SE ─────────────────────────────────────────────────────
-  CRSE: `Hedges, L. V., Tipton, E., &amp; Johnson, M. C. (2010). Robust variance estimation in meta-regression with dependent effect size estimates. <em>Research Synthesis Methods</em>, <em>1</em>(1), 39–65. <a href="https://doi.org/10.1002/jrsm.5">https://doi.org/10.1002/jrsm.5</a>`,
-
-  // ── RVE ───────────────────────────────────────────────────────────────────
-  RVE: `Hedges, L. V., Tipton, E., &amp; Johnson, M. C. (2010). Robust variance estimation in meta-regression with dependent effect size estimates. <em>Research Synthesis Methods</em>, <em>1</em>(1), 39–65. <a href="https://doi.org/10.1002/jrsm.5">https://doi.org/10.1002/jrsm.5</a>`,
-
-  // ── Three-level MA ────────────────────────────────────────────────────────
-  THREE: `Cheung, M. W.-L. (2014). Modeling dependent effect sizes with three-level meta-analyses: A structural equation modeling approach. <em>Psychological Methods</em>, <em>19</em>(2), 211–229. <a href="https://doi.org/10.1037/a0032968">https://doi.org/10.1037/a0032968</a>`,
-
-  // ── WAAP-WLS ──────────────────────────────────────────────────────────────
-  WAAP: `Stanley, T. D., &amp; Doucouliagos, H. (2014). Meta-regression approximations to reduce publication selection bias. <em>Research Synthesis Methods</em>, <em>5</em>(1), 60–78. <a href="https://doi.org/10.1002/jrsm.1095">https://doi.org/10.1002/jrsm.1095</a>`,
-
-  // ── GOSH ─────────────────────────────────────────────────────────────────
-  GOSH: `Olkin, I., Dahabreh, I. J., &amp; Trikalinos, T. A. (2012). GOSH — a graphical display of study heterogeneity. <em>Research Synthesis Methods</em>, <em>3</em>(3), 214–223. <a href="https://doi.org/10.1002/jrsm.1053">https://doi.org/10.1002/jrsm.1053</a>`,
-
-  // ── MH / Peto ────────────────────────────────────────────────────────────
-  MH: `Mantel, N., &amp; Haenszel, W. (1959). Statistical aspects of the analysis of data from retrospective studies of disease. <em>Journal of the National Cancer Institute</em>, <em>22</em>(4), 719–748.`,
-
-  PETO: `Yusuf, S., Peto, R., Lewis, J., Collins, R., &amp; Sleight, P. (1985). Beta blockade during and after myocardial infarction: An overview of the randomized trials. <em>Progress in Cardiovascular Diseases</em>, <em>27</em>(5), 335–371. <a href="https://doi.org/10.1016/S0033-0620(85)80003-7">https://doi.org/10.1016/S0033-0620(85)80003-7</a>`,
-
-  // ── GLMM ──────────────────────────────────────────────────────────────────
-  GLMM: `Stijnen, T., Hamza, T. H., &amp; Özdemir, P. (2010). Random effects meta-analysis of event outcome in the framework of the generalized linear mixed model with applications in sparse data. <em>Statistics in Medicine</em>, <em>29</em>(29), 3046–3067. <a href="https://doi.org/10.1002/sim.4040">https://doi.org/10.1002/sim.4040</a>`,
-
-  // ── Influence diagnostics ─────────────────────────────────────────────────
-  INFL: `Viechtbauer, W., &amp; Cheung, M. W.-L. (2010). Outlier and influence diagnostics for meta-analysis. <em>Research Synthesis Methods</em>, <em>1</em>(2), 112–125. <a href="https://doi.org/10.1002/jrsm.11">https://doi.org/10.1002/jrsm.11</a>`,
-
-  // ── Bayesian ──────────────────────────────────────────────────────────────
-  BAYES: `Sutton, A. J., &amp; Abrams, K. R. (2001). Bayesian methods in meta-analysis and evidence synthesis. <em>Statistical Methods in Medical Research</em>, <em>10</em>(4), 277–303. <a href="https://doi.org/10.1177/096228020101000404">https://doi.org/10.1177/096228020101000404</a>`,
-};
-
-// collectCitations(args) → string[]
-// Inspects the report args and returns an ordered, de-duplicated array of
-// CITATIONS keys for every statistical method actually used in this analysis.
-// The canonical key order matches the plan (estimator → CI → Q/I² →
-// pub-bias → regression → influence → Bayesian).
-export function collectCitations(args) {
-  const {
-    method, ciMethod,
-    egger, begg, fatpet, fsn,
-    harbord, peters, deeks, ruecker, rueckerTau2,
-    useTF, tf,
-    puniform, pcurve,
-    sel,
-    reg,
-    influence,
-    bayesResult,
-    waap,
-    rveResult,
-    threeLevelResult,
-    permResult,
-  } = args;
-
-  const keys = [];
-  const seen = new Set();
-  function add(key) {
-    if (key && !seen.has(key)) { seen.add(key); keys.push(key); }
-  }
-
-  // Fixed-effects binary pooling
-  if (args.m?.isMH)   add("MH");
-  if (args.m?.isPeto) add("PETO");
-  if (args.m?.isGLMM) add("GLMM");
-
-  // τ² estimator
-  const methodMap = {
-    DL: "DL", REML: "REML", PM: "PM", EB: "EB", ML: "ML",
-    HE: "HE", SJ: "SJ", HS: "HS", BM: "BM",
-  };
-  add(methodMap[args.ivMethod ?? method]);
-
-  // CI method
-  if (ciMethod === "KH") add("KH");
-  if (ciMethod === "PL") add("PL");
-
-  // Heterogeneity statistics — always present
-  add("Q");
-  add("I2");
-
-  // Publication bias tests
-  if (egger   && isFinite(egger.p))             add("EGGER");
-  if (begg    && isFinite(begg.p))              add("BEGG");
-  if (fatpet  && isFinite(fatpet.slopeP))       add("FATPET");
-  if (harbord && isFinite(harbord.interceptP))  add("HARBORD");
-  if (peters  && isFinite(peters.interceptP))   add("PETERS");
-  if (deeks   && isFinite(deeks.interceptP))    add("DEEKS");
-  if (ruecker && isFinite(ruecker.interceptP))  add("RUECKER");
-  if (rueckerTau2 && isFinite(rueckerTau2.slopeP)) add("THOMPSON_SHARP");
-  if (fsn    && isFinite(fsn.rosenthal)) add("FSN_R");
-  if (fsn    && isFinite(fsn.orwin))     add("FSN_O");
-  if (args.tes && isFinite(args.tes.p)) { add("TES"); add("TES2"); }
-  if (args.hc  && !args.hc.error)  add("HC");
-  if (useTF  && tf && tf.length)    add("TF");
-  if (pcurve && pcurve.k >= 3)      { add("PCURVE"); add("PCURVE2"); }
-  if (puniform && puniform.k >= 3)  add("PUNIF");
-  if (sel    && !sel.error)         add("VH");
-  if (waap   && isFinite(waap.estimate)) add("WAAP");
-
-  // Cluster-robust SE / RVE / Three-level
-  if (reg?.isClustered)                          add("CRSE");
-  if (rveResult    && !rveResult.error)          add("RVE");
-  if (threeLevelResult && !threeLevelResult.error) add("THREE");
-
-  // Meta-regression
-  if (reg && !reg.rankDeficient && !regressionProblem(reg)) add("THOMPSON_SHARP");
-
-  // Location-scale / permutation
-  if (args.ls && !args.ls.rankDeficient)         add("LS");
-  if (permResult && permResult.nPerm > 0)        add("PERM");
-
-  // Influence diagnostics
-  if (influence && influence.length) add("INFL");
-
-  // GOSH
-  if (args.gosh && args.gosh.count > 0) add("GOSH");
-
-  // Bayesian
-  if (bayesResult && !bayesResult.error) add("BAYES");
-
-  return keys;
-}
-
-// ---------------------------------------------------------------------------
 // Section builders
 // ---------------------------------------------------------------------------
+
+// An analysis without a result: the reason under its heading
+const problemSection = (title, problem, severity = "info") => `
+<section>
+  <h2>${esc(title)}</h2>
+  ${convWarn({ severity, text: problem })}
+</section>`;
 
 // Returns an HTML warning chip (ℹ for severity "info", ⚠ otherwise), or "" when there is no badge.
 function convWarn(badge) {
@@ -384,19 +186,10 @@ function sectionSummary(args) {
 // status. PET estimate is back-transformed through profile.transform().
 // "NA (k < 3)" is shown for any test that requires at least 3 studies.
 function sectionPubBias(args) {
-  const { nextTable, nextFigure, profile,
-          fsnTrivial = 0.1 } = args;
+  const { nextTable, nextFigure, profile } = args;
 
   const d = pubBiasData(args);
-  const orwin = args.orwinProblem ? esc(orwinNotCalculated(args.orwinProblem))
-    : `Fail-safe N (Orwin, trivial = ${fsnTrivial}): <strong>${fmtCount(args.fsn.orwin)}</strong>`;
-  const fsnProse = `
-  <p style="margin-top:10px">
-    Fail-safe N (Rosenthal): <strong>${fmtCount(args.fsn.rosenthal)}</strong>
-    &nbsp;·&nbsp;
-    ${orwin}
-  </p>
-  <p>Trim &amp; Fill: <strong>${esc(d.trimFill)}</strong></p>`;
+  const lines = d.lines.map(line => `<p>${esc(line)}</p>`).join("\n  ");
 
   const rows = d.rows.map(([t, s, p]) =>
     `<tr><td>${renderRich(t)}</td><td>${renderRich(s)}</td><td>${renderRich(p)}</td></tr>`);
@@ -412,7 +205,7 @@ function sectionPubBias(args) {
 <section>
   <h2>Publication Bias</h2>
   ${table}
-  ${fsnProse}
+  ${lines}
   ${funnelFig}
 </section>`;
 }
@@ -420,6 +213,7 @@ function sectionPubBias(args) {
 function sectionPCurve(pcurve, nextTable) {
   const d = pCurveData(pcurve);
   if (!d) return "";
+  if (d.problem) return problemSection("P-curve (Simonsohn et al., 2014)", d.problem);
   const rows = d.rows.map(r => `<tr>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
   return `
 <section>
@@ -430,8 +224,9 @@ function sectionPCurve(pcurve, nextTable) {
 }
 
 function sectionPUniform(puniform, m, profile, nextTable, widthCiLabel = "95% CI") {
-  if (!puniform || puniform.k < 3 || !isFinite(puniform.estimate)) return "";
   const d = puniformData({ puniform, m, profile, ciLevel: widthCiLabel.replace("% CI", "") });
+  if (!d) return "";
+  if (d.problem) return problemSection("P-uniform (van Assen et al., 2015)", d.problem);
   const rows = d.rows.map(r => `<tr>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
   return `
 <section>
@@ -445,26 +240,15 @@ function sectionPUniform(puniform, m, profile, nextTable, widthCiLabel = "95% CI
 function sectionSelectionModel(sel, profile, selLabel, nextTable, ciLevel, ivMethod) {
   const d = selModelData({ sel, profile, selLabel, ciLevel, ivMethod });
   if (!d) return "";
-  if (d.problem) return `
-<section>
-  <h2>${esc(d.title)}</h2>
-  ${convWarn({ severity: "warn", text: d.problem })}
-</section>`;
+  if (d.problem) return problemSection(d.title, d.problem, d.severity);
   const htmlRows = d.rows.map(r => r.length < d.nCols
     ? `<tr><td>${renderRich(r[0])}</td><td colspan="${d.nCols - 1}">${renderRich(r[1])}</td></tr>`
     : `<tr>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
-  const direction = d.muAdj === d.muUnadj ? "equal to" : sel.mu > sel.RE_unsel ? "higher than" : "lower than";
-  const schemeText = d.isMLE ? "the estimated selection pattern" : `<em>${esc(selLabel)}</em> selection`;
-  const interpNote = `Under ${schemeText} the adjusted estimate is ${d.muAdj} [${d.ciLo}, ${d.ciHi}]`
-    + ` — ${direction} the unadjusted RE estimate of ${d.muUnadj}.`
-    + (d.isMLE && isFinite(d.LRTp) && d.LRTp < 0.05
-        ? ` The LRT rejects the null of no selection (<em>p</em> ${fmtP_APA(d.LRTp)}).`
-        : "");
   return `
 <section>
   <h2>${d.title}</h2>
   <p class="meta-line">${renderRich(d.metaLine)}</p>
-  ${convWarn(d.convergence)}${buildTableAPA(nextTable(), "Selection Model Results", d.headers, htmlRows, renderRich(d.note) + " " + interpNote)}
+  ${convWarn(d.convergence)}${buildTableAPA(nextTable(), "Selection Model Results", d.headers, htmlRows, renderRich(`${d.note} ${d.interpNote}`))}
 </section>`;
 }
 
@@ -494,7 +278,7 @@ function sectionSensitivity(args, nextTable) {
   });
   const looSection = d.loo.rows.length > 0
     ? buildTableAPA(nextTable(), "Leave-one-out analysis", d.loo.headers, looRows, d.loo.note)
-    : `<p class="table-note">Need at least 3 studies for leave-one-out analysis.</p>`;
+    : `<p class="table-note">${LOO_TOO_FEW}</p>`;
 
   const estRows = d.est.rows.map(r => `<tr>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
   const estSection = buildTableAPA(nextTable(), d.est.tableName, d.est.headers, estRows, d.est.note);
@@ -625,6 +409,7 @@ function sectionBayes(args) {
 function sectionRve(args, nextTable) {
   const d = rveData(args);
   if (!d) return "";
+  if (d.problem) return problemSection("Robust Variance Estimation (RVE)", d.problem, "warn");
   const bodyRows = d.rows.map(r => `<tr>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
   return `
 <section>
@@ -636,6 +421,7 @@ function sectionRve(args, nextTable) {
 function sectionThreeLevel(args, nextTable) {
   const d = threeLevelData(args);
   if (!d) return "";
+  if (d.problem) return problemSection("Three-Level Meta-Analysis", d.problem, "warn");
   const bodyRows = d.rows.map(r => `<tr>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
   return `
 <section>
@@ -686,14 +472,8 @@ function sectionPermutation(permResult, reg, nextTable) {
   const d = permutationData(permResult, reg);
   if (!d) return "";
 
-  const headers = ["Test", "Statistic", "Observed", "<em>p</em> (perm.)"];
-  const allRows = [
-    `<tr><td>Omnibus <em>Q</em>M</td><td>${renderRich(d.omniLabel)}</td><td>${fmt(d.omniObserved)}</td><td>${fmtP(d.omniP)}</td></tr>`,
-    ...d.mods.map(m =>
-      `<tr><td>${esc(m.name)}</td><td>${renderRich(m.label)}</td><td>${fmt(m.observed)}</td><td>${fmtP(m.p)}</td></tr>`
-    ),
-  ];
-  const table = buildTableAPA(nextTable(), "Permutation Test Results", headers, allRows, esc(permutationNote(d.nPerm)));
+  const rows = d.rows.map(r => `<tr>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`);
+  const table = buildTableAPA(nextTable(), "Permutation Test Results", d.headers, rows, esc(d.note));
   return `
 <section>
   <h2>Permutation Test</h2>
@@ -701,12 +481,13 @@ function sectionPermutation(permResult, reg, nextTable) {
 </section>`;
 }
 
-function sectionPlot(label, svgStrings, nextFigure, [title, note]) {
+// name: of a moderator, as the user typed it. The heading is in capitals, the name is not
+function sectionPlot(label, svgStrings, nextFigure, [title, note], name = "") {
   const filled = svgStrings.filter(Boolean);
   if (!filled.length) return "";
   return `
 <section class="plot-section">
-  <h2>${esc(label)}</h2>
+  <h2>${esc(label)}${name ? ` — <span class="as-typed">${esc(name)}</span>` : ""}</h2>
   ${buildFigureAPA(nextFigure(), title, filled, esc(note))}
 </section>`;
 }
@@ -719,11 +500,12 @@ function sectionPlot(label, svgStrings, nextFigure, [title, note]) {
 // ---------------------------------------------------------------------------
 // CSS variables resolved from the current app theme. Injected as a :root {}
 // block ahead of _REPORT_STATIC_CSS so the structural rules can use var(--).
+// Every text colour has a contrast of 4.5 or more with every background that it can stand on (tested).
 function _reportCSSVars(isLight) {
   const v = isLight ? {
     bodyBg:         "#f5f5f8",
     bodyColor:      "#1a1a1a",
-    metaColor:      "#888",
+    metaColor:      "#6b6b6b",
     h2Color:        "#555",
     h2Border:       "#d0d0d0",
     sectionBg:      "#ffffff",
@@ -734,19 +516,20 @@ function _reportCSSVars(isLight) {
     tdBorder:       "#e0e0e0",
     tdColor:        "#222",
     tdAltBg:        "#f5f5f8",
-    imputedColor:   "#999",
+    imputedColor:   "#6b6b6b",
     pooledColor:    "#6a5000",
     pooledBg:       "#fffff0",
     pooledBorder:   "#bbb",
-    interceptColor: "#777",
+    interceptColor: "#666",
     flaggedBg:      "#fff5f5",
     metaLine:       "#555",
-    noteColor:      "#888",
+    noteColor:      "#6b6b6b",
+    warnColor:      "#c0392b",
   } : {
     bodyBg:         "#121212",
     bodyColor:      "#eee",
-    metaColor:      "#666",
-    h2Color:        "#888",
+    metaColor:      "#8c8c8c",
+    h2Color:        "#8c8c8c",
     h2Border:       "#2e2e2e",
     sectionBg:      "#1a1a1a",
     sectionBorder:  "#333",
@@ -756,14 +539,15 @@ function _reportCSSVars(isLight) {
     tdBorder:       "#2a2a2a",
     tdColor:        "#ddd",
     tdAltBg:        "#171727",
-    imputedColor:   "#555",
+    imputedColor:   "#8c8c8c",
     pooledColor:    "#ffd740",
     pooledBg:       "#1e1e10",
     pooledBorder:   "#555",
     interceptColor: "#999",
     flaggedBg:      "#2a1a1a",
     metaLine:       "#aaa",
-    noteColor:      "#666",
+    noteColor:      "#8c8c8c",
+    warnColor:      "#ff8a80",
   };
   return `:root {
     --report-body-bg:         ${v.bodyBg};
@@ -787,6 +571,7 @@ function _reportCSSVars(isLight) {
     --report-flagged-bg:      ${v.flaggedBg};
     --report-meta-line:       ${v.metaLine};
     --report-note-color:      ${v.noteColor};
+    --report-warn-color:      ${v.warnColor};
   }`;
 }
 
@@ -815,6 +600,7 @@ const _REPORT_STATIC_CSS = `
       border-bottom: 1px solid var(--report-h2-border);
     }
     .symbol { text-transform: none; }              /* a capital μ or τ is another letter */
+    .as-typed { text-transform: none; }            /* names of the user */
     .report-meta { font-size: 0.82em; color: var(--report-meta-color); margin-bottom: 28px; }
     section {
       background: var(--report-section-bg);
@@ -826,6 +612,7 @@ const _REPORT_STATIC_CSS = `
     p { margin: 4px 0; }
     .meta-line { font-size: 0.84em; color: var(--report-meta-line); margin: 0 0 8px 0; }
     .note { font-size: 0.78em; color: var(--report-note-color); margin-top: 6px; }
+    .report-warning { color: var(--report-warn-color); }
     .svg-wrap { margin-bottom: 12px; overflow-x: auto; }
     .svg-wrap svg { display: block; }
     .stat-table {
@@ -920,11 +707,11 @@ const _REPORT_STATIC_CSS = `
       .stat-table th { background: #e8e8f0; color: #333; }
       .stat-table td { color: #222; }
       .stat-table tbody tr:nth-child(even) td { background: #f5f5f5; }
-      .imputed td { color: #999; }
+      .imputed td { color: #6b6b6b; }
       .pooled td { color: #6a5000; background: #fffff0 !important; }
       .flagged td { background: #fff5f5 !important; }
       .meta-line { color: #555; }
-      .note { color: #888; }
+      .note { color: #6b6b6b; }
       .svg-wrap, .apa-figure--single, tr { break-inside: avoid; }
       h1, h2, h3, .meta-line, .apa-table-title, .apa-table-subtitle, .apa-figure-num, .apa-figure-title { break-after: avoid; }
       .apa-figure-note { break-before: avoid; }
@@ -949,9 +736,17 @@ const _REPORT_STATIC_CSS = `
     }
   `;
 
+// Paper is white: a report saved from the dark app prints in the light colours. The plots carry theirs, see serializeSVG() in export.js.
+const _PRINT_LIGHT_CSS = () => `
+    @media print {
+      ${_reportCSSVars(true)}
+      ${["fill", "stroke", "color"].map(prop => `svg [style*="--print-${prop}"] { ${prop}: var(--print-${prop}) !important; }`).join("\n      ")}
+    }
+`;
+
 export function reportCSS() {
   const isLight = hasLightColours();
-  return _reportCSSVars(isLight) + _REPORT_STATIC_CSS;
+  return _reportCSSVars(isLight) + _REPORT_STATIC_CSS + (isLight ? "" : _PRINT_LIGHT_CSS());
 }
 
 // ---------------------------------------------------------------------------
@@ -1004,70 +799,26 @@ export function openPrintPreview(htmlString) {
 }
 
 // ---------------------------------------------------------------------------
-// sectionGosh(goshResult, profile, xAxis, nextFigure, note) → HTML string
+// sectionGosh(goshResult, nextFigure, [title, note]) → HTML string
 // ---------------------------------------------------------------------------
-// goshResult  — GoshResult object from gosh.js (or null / undefined)
-// profile     — effect profile (for axis transform and label)
-// xAxis       — "I2" | "Q" | "n"  (the selected x-axis at report-build time)
-// note        — inverseVarianceNote(), with a GLMM
-//
-// Re-renders the GOSH plot using SVG circles (forReport:true) so the report
-// contains clean vector output rather than an embedded canvas PNG.
-// The live #goshPlot element is restored to its screen render after serialization,
-// exactly as collectPagedSVGs does for the forest plot.
-function sectionGosh(goshResult, xAxis, nextFigure, [title, note]) {
+// goshResult — from gosh.js (or null / undefined). The plot is the one on screen; its note names the horizontal axis and the subsets used.
+function sectionGosh(goshResult, nextFigure, [title, note]) {
   if (!goshResult || goshResult.error) return "";
-
-  const { k } = goshResult;
-  const xAxisLabel = xAxis === "Q" ? "Q (Cochran's Q)" : xAxis === "n" ? "n (subset size)" : "I² (%)";
-
-  const sampleLine = goshSampleLine(goshResult);
-
-  const svgEl  = document.getElementById("goshPlot");
-  const svgStr = svgEl ? serializeSVG(svgEl) : "";
-
-  if (!svgStr) {
-    return `
-<section>
-  <h2>GOSH Plot (Graphical Display of Study Heterogeneity)</h2>
-  <p class="meta-line">k = ${k} studies &nbsp;·&nbsp; Fixed-effects model &nbsp;·&nbsp; x-axis: ${esc(xAxisLabel)}</p>
-  <p class="note">Plot image not available.</p>
-</section>`;
-  }
-
+  const svgEl = document.getElementById("goshPlot"), svgStr = svgEl ? serializeSVG(svgEl) : "";
   return `
 <section>
   <h2>GOSH Plot (Graphical Display of Study Heterogeneity)</h2>
-  <p class="meta-line">k = ${k} studies &nbsp;·&nbsp; Fixed-effects model &nbsp;·&nbsp; x-axis: ${esc(xAxisLabel)}</p>
-  <p class="note">${esc(sampleLine)}</p>
-  ${buildFigureAPA(nextFigure(), title, [svgStr], esc(note))}
+  ${svgStr ? buildFigureAPA(nextFigure(), title, [svgStr], esc(note)) : `<p class="note">Plot image not available.</p>`}
 </section>`;
 }
 
-// sectionReferences(citationKeys) → HTML string
-// Builds the APA References section from the keys returned by collectCitations().
-// Entries are sorted alphabetically by their text content (first-author surname)
-// as required by APA 7th edition, regardless of the order they were collected.
-function sectionReferences(citationKeys) {
-  if (!citationKeys.length) return "";
-  const items = citationKeys
-    .map(k => CITATIONS[k])
-    .filter(Boolean)
-    // De-duplicate by citation text (ML and REML share the same string).
-    .filter((ref, i, arr) => arr.indexOf(ref) === i)
-    // APA reference lists are sorted alphabetically by first-author surname.
-    .sort((a, b) => {
-      // Strip leading HTML tags to get the first plain-text character.
-      const plain = s => s.replace(/<[^>]+>/g, "");
-      return plain(a).localeCompare(plain(b));
-    })
-    .map(ref => `<li>${ref}</li>`)
-    .join("\n    ");
+// sectionReferences(keys) → HTML string. keys: from collectCitations() or mvCitations()
+export function sectionReferences(keys) {
   return `
 <section>
   <h2>References</h2>
   <ol class="apa-references">
-    ${items}
+    ${references(keys).map(ref => `<li>${ref}</li>`).join("\n    ")}
   </ol>
 </section>`;
 }
@@ -1080,7 +831,7 @@ export function buildReport(args) {
     cumForestOptions, caterpillarOptions, blupOptions,
     pcurve, puniform,
     sel, selLabel,
-    gosh, goshXAxis,
+    gosh,
     bayesResult, bayesReMean,
     sensitivityRows,
     ciLevel,
@@ -1188,7 +939,7 @@ export function buildReport(args) {
     sectionPUniform(puniform, m, profile, nextTable, widthCiLabel),
     sectionPlot("P-uniform", [liveSVG("pUniformPlot")], nextFigure, figure.puniform),
     sectionSelectionModel(sel ?? null, profile, selLabel ?? "", nextTable, args.ciLevel ?? "95", args.ivMethod),
-    sectionGosh(gosh ?? null, goshXAxis ?? "I2", nextFigure, figure.gosh),
+    sectionGosh(gosh ?? null, nextFigure, figure.gosh),
     sectionPlot("Risk-of-bias Traffic Light", [liveSVG("robTrafficLight")], nextFigure, figure.robTraffic),
     sectionPlot("Risk-of-bias Summary", [liveSVG("robSummary")], nextFigure, figure.robSummary),
     sectionLocationScale(ls, nextTable, widthCiLabel, inverseVarianceNote(args, args.ivMethod ? undefined : "")),
@@ -1196,11 +947,10 @@ export function buildReport(args) {
     sectionPermutation(permResult, reg, nextTable),
     ...(regressionProblem(reg) ? [] : bubbleSVGs).map(({ svg, moderator }) =>
       sectionPlot(
-        moderator ? `Bubble Plot — ${moderator}` : "Bubble Plot",       // sectionPlot() escapes the heading and the title
-        [svg], nextFigure, figure.bubble(moderator)
+        "Bubble Plot", [svg], nextFigure, figure.bubble(moderator), moderator       // sectionPlot() escapes the texts
       )
     ),
-    sectionReferences(collectCitations(rArgs)),
+    sectionReferences(collectCitations(args, plotShown)),
   ].join("\n");
 
   return `<!DOCTYPE html>

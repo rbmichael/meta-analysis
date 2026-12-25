@@ -517,10 +517,39 @@ async function checkPlotSheet(t) {
 }
 
 // check "paper": Word reports and prints are for white paper. With the "App default" plot style they must be the same from a dark app as from a
-// light one, colour by colour: every plot of the sheet, the printed report, and the pictures in the Word file
+// light one, colour by colour: every plot of the sheet, the printed report, and the pictures in the Word file. An HTML report saved from a dark
+// app is dark on screen, but printed it has the colours of one from a light app
 async function checkPaper(t) {
   const files = await Promise.all(["light", "dark"].map(async scheme => {
     const page = await Page.open(t.browser, t.url, { scheme, width: 1600, height: 1000 }), out = {};
+    // The colours in a saved HTML report, opened on its own: [kind of element and its colours, how many], on screen and printed
+    const saved = async part => {
+      await page.evaluate(async () => {
+        document.getElementById("savedReport")?.remove();
+        let blob = null;
+        URL.createObjectURL = b => { blob = b; return "#"; };
+        HTMLAnchorElement.prototype.click = () => {};
+        document.getElementById("exportReportHTML").click();
+        for (let i = 0; i < 400 && !blob; i++) await new Promise(r => setTimeout(r, 50));
+        const frame = Object.assign(document.createElement("iframe"), { id: "savedReport", width: 900, height: 900, srcdoc: await blob.text() });
+        await new Promise(r => { frame.onload = r; document.body.append(frame); });
+      });
+      const colours = () => page.evaluate(() => {
+        const { contentDocument: doc, contentWindow: win } = document.getElementById("savedReport"), count = new Map();
+        for (const el of doc.querySelectorAll("body, body *")) {
+          const css = win.getComputedStyle(el), drawing = !!el.closest("svg");
+          const key = [el.localName, ...(drawing ? ["fill", "stroke", "color"] : ["color", "backgroundColor", "borderTopColor", "borderBottomColor"]).map(p => css[p])].join(" ");
+          count.set(key, (count.get(key) ?? 0) + 1);
+        }
+        return { list: [...count].sort(([a], [b]) => a < b ? -1 : 1), paper: win.getComputedStyle(doc.body).backgroundColor };
+      });
+      const features = [{ name: "prefers-color-scheme", value: scheme }];
+      out[`${part}Screen`] = await colours();
+      await page.send("Emulation.setEmulatedMedia", { media: "print", features });
+      out[`${part}Print`] = await colours();
+      await page.send("Emulation.setEmulatedMedia", { media: "", features });
+      await page.evaluate(() => document.getElementById("savedReport").remove());
+    };
     try {
       const reports = async () => page.evaluate(async () => {
         const until = async test => { for (let i = 0; i < 400 && !test(); i++) await new Promise(r => setTimeout(r, 50)); };
@@ -561,9 +590,11 @@ async function checkPaper(t) {
       await computeGosh(page);
       await page.clickOn('.funnel-mode-btn[data-mode="contour"]');
       out.standard = await reports();
+      await saved("standard");
       await fillMultivariate(page);
       await page.run();
       out.multivariate = await reports();
+      await saved("multivariate");
     } catch (e) { await t.fail("paper", `${scheme}: ${e.message}`, page); }
     await page.close();
     return out;
@@ -578,6 +609,16 @@ async function checkPaper(t) {
       const at = text ? [...drawing].findIndex((c, j) => c !== other[j]) : 0;
       await t.fail("paper", `${part}, ${name}: not the same from a dark app${text ? `: ${other.slice(Math.max(0, at - 60), at + 40)}` : ""}`);
     }
+  }
+  for (const part of ["standard", "multivariate"]) {
+    const [screen, print, lightPrint] = [dark[`${part}Screen`], dark[`${part}Print`], light[`${part}Print`]];
+    if (!screen || !print || !lightPrint) continue;
+    const bright = colour => { const [r, g, b, a = 1] = colour.match(/[\d.]+/g).map(Number); return a === 0 || r + g + b > 600; };
+    if (bright(screen.paper)) await t.fail("paper", `the saved report (${part}) of a dark app is not dark on screen: ${screen.paper}`);
+    if (!bright(lightPrint.paper)) await t.fail("paper", `the saved report (${part}) prints on ${lightPrint.paper}`);
+    if (lightPrint.list.length < 10) await t.fail("paper", `the saved report (${part}) has only ${lightPrint.list.length} kinds of elements`);
+    const expected = new Map(lightPrint.list), other = print.list.filter(([key, n]) => expected.get(key) !== n);
+    if (other.length || print.paper !== lightPrint.paper) await t.fail("paper", `the saved report (${part}) of a dark app prints in other colours: ${other.slice(0, 4).map(([key, n]) => `${n} × ${key}`).join("; ")}`);
   }
 }
 
