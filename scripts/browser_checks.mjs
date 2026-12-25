@@ -252,7 +252,17 @@ class Page {
       this.send("Page.handleJavaScriptDialog", { accept: false }).catch(() => {});
     } else if (method === "Network.requestWillBeSent") {
       this.requests.push(params.request.url);
+    } else if (method === "Page.screencastFrame") {                      // see film()
+      this.frames?.push({ at: params.metadata.timestamp * 1000, jpeg: params.data });
+      this.send("Page.screencastFrameAck", { sessionId: params.sessionId }).catch(() => {});
     }
+  }
+  // The pictures that the browser shows while action() runs, one for each change, also while the page is blocked: { at: ms since 1970, jpeg }
+  async film(action) {
+    const frames = this.frames = [];
+    await this.send("Page.startScreencast", { format: "jpeg", quality: 90 });
+    try { await action(); await sleep(150); } finally { await this.send("Page.stopScreencast"); this.frames = null; }
+    return frames;
   }
   // The errors since the last call
   async takeErrors() {
@@ -1011,6 +1021,222 @@ async function checkSavedWork(t) {
   for (const p of [first, second, idle].filter(Boolean)) await checkNoErrors(t, p, "two tabs, console", "saved-work");
   for (const p of [second, idle].filter(Boolean)) await p.browser.send("Target.closeTarget", { targetId: p.target });
   await first.close();
+}
+
+// check "busy": the overlay while the page is blocked (js/ui/ui-busy.js). The work is made slow by a wait put into it, not by much data.
+
+// In the page: the next run, or the next report, keeps the page busy for ms, and then fails if asked to. A run writes into the convergence notice
+// before anything else, a report writes its plots out with XMLSerializer. __work: when the last wait began and ended.
+function slowDown(what, ms, fails = false) {
+  const [target, name] = what === "run" ? [document.getElementById("convergenceToast"), "hidden"] : [XMLSerializer.prototype, "serializeToString"];
+  const real = what === "run" ? null : target.serializeToString;
+  const restore = () => { if (real) target.serializeToString = real; else delete target.hidden; };
+  const wait = () => {
+    restore();
+    window.__work = [Date.now()];
+    while (Date.now() < window.__work[0] + ms);
+    window.__work.push(Date.now());
+    if (fails) throw new Error("put in by the check");
+  };
+  if (real) target.serializeToString = function (node) { wait(); return real.call(this, node); };
+  else Object.defineProperty(target, "hidden", { configurable: true, get: () => target.hasAttribute("hidden"), set: v => { target.toggleAttribute("hidden", v); wait(); } });
+}
+// Before a run or report: notes when the overlay is put up, what is said, and how many runs begin
+function watchBusy() {
+  const overlay = document.getElementById("busyOverlay"), run = document.getElementById("run");
+  window.__busy = { shown: [], said: [], runs: 0 };
+  new MutationObserver(() => { if (!overlay.hidden) window.__busy.shown.push(Date.now()); }).observe(overlay, { attributes: true, attributeFilter: ["hidden"] });
+  new MutationObserver(() => window.__busy.said.push(document.getElementById("announcer").textContent)).observe(document.getElementById("announcer"), { childList: true });
+  new MutationObserver(() => { if (run.disabled) window.__busy.runs++; }).observe(run, { attributes: true, attributeFilter: ["disabled"] });
+}
+// Where the spinner comes to stand, from the overlay as it is with this text
+const spinnerPlace = (page, note = "") => page.evaluate(note => {
+  const overlay = document.getElementById("busyOverlay");
+  document.getElementById("busyNote").textContent = note;
+  overlay.hidden = false;
+  const r = document.querySelector(".busy-spinner").getBoundingClientRect();
+  overlay.hidden = true;
+  return { x: Math.floor(r.left) - 4, y: Math.floor(r.top) - 4, w: Math.ceil(r.width) + 8, h: Math.ceil(r.height) + 8 };
+}, note);
+// For each picture: how much of the accent colour there is in the place of the spinner, and a number that differs if anything there does
+const readFrames = (page, frames, place) => page.evaluate(async (jpegs, { x, y, w, h }) => {
+  const out = [];
+  for (const jpeg of jpegs) {
+    const image = new Image();
+    image.src = `data:image/jpeg;base64,${jpeg}`;
+    await image.decode();
+    const canvas = new OffscreenCanvas(w, h), context = canvas.getContext("2d");
+    context.drawImage(image, x, y, w, h, 0, 0, w, h);
+    const d = context.getImageData(0, 0, w, h).data;
+    let accent = 0, sum = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 2] > 170 && d[i + 2] - d[i] > 70) accent++;
+      sum = (sum * 31 + d[i] + 7 * d[i + 1] + 13 * d[i + 2]) % 1000000007;
+    }
+    out.push({ accent, sum });
+  }
+  return out;
+}, frames.map(f => f.jpeg), place).then(read => read.map((r, i) => ({ ...r, at: frames[i].at, visible: r.accent > 30 })));
+
+const overlayHidden = page => page.evaluate(() => document.getElementById("busyOverlay").hidden);
+const startWith = (page, id) => page.evaluate(id => { setTimeout(() => document.getElementById(id).click(), 0); }, id);
+const runEnded = page => page.waitFor("the run to end", () => !document.getElementById("run").disabled);
+
+// A run or a report that is slow: the overlay is on screen during the wait and gone afterwards. moves: whether something must move (true),
+// must not (false), or is not looked at
+async function slowWork(t, page, label, { what, button, ms = 1600, moves, note = "" }) {
+  const place = await spinnerPlace(page, note);
+  await page.evaluate(() => { window.__work = null; window.__busy.shown.length = 0; });
+  await page.evaluate(slowDown, what, ms);
+  const frames = await page.film(async () => {
+    await startWith(page, button);
+    await page.waitFor("the work", () => window.__work?.length === 2);
+    await page.waitFor("the overlay to go", () => document.getElementById("busyOverlay").hidden);
+  });
+  const { work, shown } = await page.evaluate(() => ({ work: window.__work, shown: window.__busy.shown[0] }));
+  const read = await readFrames(page, frames, place);
+  const during = read.filter(f => f.visible && f.at < work[1]);
+  if (!during.length) return void await t.fail("busy", `${label}: the overlay is not on screen while the page is busy (${read.length} pictures)`, page);
+  if (during[0].at - shown < 380) await t.fail("busy", `${label}: it shows ${Math.round(during[0].at - shown)} ms after the start, not after 0.4 s`, page);
+  // Once it has faded in, only what moves changes. A busy computer gives few pictures, so two different ones are enough.
+  const looks = new Set(during.filter(f => f.at > during[0].at + 200).map(f => f.sum)).size;
+  if (moves === true && looks < 2) await t.fail("busy", `${label}: nothing moves while the page is busy (${during.length} pictures)`, page);
+  if (moves === false && looks > 1) await t.fail("busy", `${label}: something moves although motion is to be reduced (${looks} different pictures)`, page);
+  // Taken now: the last picture of the film may be from before the overlay went
+  const { data } = await page.send("Page.captureScreenshot", { format: "jpeg", quality: 90 });
+  if ((await readFrames(page, [{ jpeg: data }], place))[0].visible) await t.fail("busy", `${label}: the overlay is still on screen afterwards`, page);
+}
+
+async function checkBusy(t) {
+  const page = await Page.open(t.browser, t.url, { width: 1000, height: 700 });    // small pictures, so more of them
+  try {
+    await page.loadExample("SMD");
+    await page.evaluate(watchBusy);
+
+    // A fast run shows nothing. (On a busy computer a run can take long: then it is tried again.)
+    const place = await spinnerPlace(page);
+    for (let i = 0; ; i++) {
+      await page.evaluate(() => document.getElementById("toggleInput").click());
+      let took;
+      const frames = await page.film(async () => {
+        took = await page.evaluate(async () => {
+          const start = Date.now(), run = document.getElementById("run");
+          run.click();
+          while (run.disabled) await new Promise(r => setTimeout(r, 5));
+          return Date.now() - start;
+        });
+        await sleep(600);
+      });
+      if (took > 350) { if (i < 4) continue; await t.fail("busy", `no run of the example took under 350 ms (${took} ms)`, page); break; }
+      if ((await readFrames(page, frames, place)).some(f => f.visible)) await t.fail("busy", `it flashes in a run of ${took} ms`, page);
+      break;
+    }
+
+    await page.evaluate(() => document.getElementById("toggleInput").click());
+    await slowWork(t, page, "a slow run", { what: "run", button: "run", ms: 2200, moves: true });
+    const said = await page.evaluate(() => window.__busy.said.join(" / "));
+    if (!said.includes("Calculating…")) await t.fail("busy", `the run is not announced: ${said}`, page);
+    for (const [what, button] of [["HTML report", "exportReportHTML"], ["Word report", "exportReportDOCX"], ["report to print", "exportReportPDF"]]) {
+      await page.evaluate(() => { window.open = () => ({ document: { open() {}, write() {}, close() {}, readyState: "complete" }, print() {} }); });
+      await slowWork(t, page, what, { what: "report", button });
+    }
+
+    // Not in print, even while it is up
+    await page.send("Emulation.setEmulatedMedia", { media: "print" });
+    if (await page.evaluate(() => {
+      const overlay = document.getElementById("busyOverlay");
+      overlay.hidden = false;
+      const display = getComputedStyle(overlay).display;
+      overlay.hidden = true;
+      return display !== "none";
+    })) await t.fail("busy", "it would be printed", page);
+    await page.send("Emulation.setEmulatedMedia", { media: "" });
+
+    // What is clicked and typed while the page is busy is thrown away. The run fails, so the table stays on screen.
+    await page.evaluate(() => document.getElementById("toggleInput").click());
+    await page.evaluate(() => {
+      for (const row of [...document.getElementById("inputTable").rows].slice(1)) {
+        const input = row.cells[2].querySelector("input");
+        input.value = "-1";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    await sleep(400);
+    const table = () => page.evaluate(() => [...document.querySelectorAll("#inputTable input")].map(i => i.value).join("|"));
+    const before = await table();
+    const [add, run] = await page.evaluate(() => ["addStudy", "run"].map(id => {
+      const r = document.getElementById(id).getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }));
+    await page.evaluate(() => { window.__work = null; window.__busy.runs = 0; document.querySelector("#inputTable tr:nth-child(3) td:nth-child(2) input").focus(); });
+    await page.evaluate(slowDown, "run", 1200);
+    await startWith(page, "run");
+    await sleep(500);                                                    // the page is busy now: these wait for their turn
+    // Not waiting between them: what is sent only after the page is free again would be dated then, and would be taken
+    const mouse = (type, at) => page.send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+    await Promise.all([page.press("Enter", { ctrl: true }), page.press("7"), mouse("mousePressed", add), mouse("mouseReleased", add),
+      mouse("mousePressed", run), mouse("mouseReleased", run), page.press("Enter", { ctrl: true })]);
+    await page.waitFor("the work", () => window.__work?.length === 2);
+    await sleep(300);
+    await runEnded(page);
+    const after = await page.evaluate(() => ({ runs: window.__busy.runs, focus: document.activeElement.closest("td")?.cellIndex }));
+    if (after.runs !== 1) await t.fail("busy", `Ctrl+Enter and a click on Run while the page is busy: ${after.runs} runs instead of 1`, page);
+    if (await table() !== before) await t.fail("busy", "typing or a click on Add Study while the page is busy changed the table", page);
+    if (after.focus !== 1) await t.fail("busy", "the focus left its cell", page);
+    await page.press("7");                                               // and afterwards the page listens again
+    if (await table() === before) await t.fail("busy", "after a run, typing is still thrown away", page);
+    await checkNoErrors(t, page, "console", "busy");
+
+    // An exception
+    await page.evaluate(slowDown, "run", 600, true);
+    await startWith(page, "run");
+    await sleep(900);
+    await runEnded(page);
+    if (!await overlayHidden(page)) await t.fail("busy", "it stays after an exception", page);
+    const errors = await page.takeErrors();
+    if (!errors.some(e => e.includes("put in by the check"))) await t.fail("busy", `the exception did not come: ${errors.join("; ")}`, page);
+    for (const e of errors.filter(e => !e.includes("put in by the check"))) await t.fail("busy", `console: ${e}`, page);
+  } catch (e) { await t.fail("busy", e.message, page); }
+  await page.close();
+
+  // A narrow dark page with motion reduced, and the longer text of a GLMM with many studies
+  const narrow = await Page.open(t.browser, t.url, { width: 390, height: 800, scheme: "dark" });
+  try {
+    await narrow.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }, { name: "prefers-reduced-motion", value: "reduce" }] });
+    await narrow.loadExample("OR");
+    await narrow.evaluate(() => {
+      const table = document.getElementById("inputTable"), example = [...table.rows].slice(1).map(row => [...row.querySelectorAll("input")].map(i => i.value));
+      for (let k = example.length; k < 100; k++) {
+        document.getElementById("addStudy").click();
+        table.rows[k + 1].querySelectorAll("input").forEach((input, i) => { input.value = i ? example[k % example.length][i] : `S${k}`; });
+      }
+    });
+    await narrow.setValue("#tauMethod", "GLMM");
+    await narrow.evaluate(watchBusy);
+    await sleep(300);
+    const note = "With a GLMM and this many studies, this can take a while.";
+    await slowWork(t, narrow, "390 px, dark, reduced motion", { what: "run", button: "run", moves: false, note });
+    await narrow.evaluate(colourTools);
+    const seen = await narrow.evaluate(() => {
+      const overlay = document.getElementById("busyOverlay"), { parse, over, ratio, behind } = window.auditColours;
+      overlay.hidden = false;
+      for (const animation of overlay.getAnimations()) animation.finish();
+      const contrast = id => {
+        const el = document.getElementById(id), colour = parse(getComputedStyle(el).color);
+        return Math.min(...behind(el).map(ground => ratio(over(colour, ground, colour[3]), ground)));
+      };
+      const box = document.querySelector(".busy-box").getBoundingClientRect();
+      const found = { note: document.getElementById("busyNote").textContent, text: contrast("busyText"), small: contrast("busyNote"),
+        inside: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight, sideways: document.documentElement.scrollWidth - innerWidth };
+      overlay.hidden = true;
+      return found;
+    });
+    if (seen.note !== note) await t.fail("busy", `100 studies with a GLMM: the note is “${seen.note}”`, narrow);
+    if (seen.text < 4.5 || seen.small < 4.5) await t.fail("busy", `dark: contrast ${seen.text.toFixed(2)} and ${seen.small.toFixed(2)}, needs 4.5`, narrow);
+    if (!seen.inside || seen.sideways > 0) await t.fail("busy", "390 px: the box does not fit", narrow);
+  } catch (e) { await t.fail("busy", e.message, narrow); }
+  await checkNoErrors(t, narrow, "390 px, console", "busy");
+  await narrow.close();
 }
 
 // ── Parts ────────────────────────────────────────────────────────────────────
@@ -2078,6 +2304,7 @@ const PARTS = [
   { name: "visit", checks: ["first-visit", "tour"], run: checkFirstVisit },
   { name: "files", checks: ["files"], run: t => withFolder(dir => checkFiles(t, dir)) },
   { name: "saving", checks: ["saved-work"], run: checkSavedWork },
+  { name: "busy", checks: ["busy"], run: checkBusy },
   { name: "names", checks: ["names", "contrast"], run: t => withFolder(dir => checkNamesAndContrast(t, dir)) },
   { name: "keyboard", checks: ["keyboard"], run: t => withFolder(dir => checkKeyboard(t, dir)) },
 ];

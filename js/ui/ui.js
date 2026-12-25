@@ -166,6 +166,7 @@ import { regStars, regFmtP, buildRegCoeffRows, buildRegFittedRows,
 import { validateRow, gatherSessionState, readRveRho, isEmptyRow, tableType } from "./ui-state.js";
 import { NOTHING_TO_RUN } from "./ui-warnings.js";
 import { announce, byKeyboard, focusFirst, focusSpot, passFocus, rescueFocus, scrollBehavior, watchContent, watchInputTable, watchMessage } from "./ui-a11y.js";
+import { whileBusy } from "./ui-busy.js";
 import { watchScrollBoxes } from "./ui-scroll.js";
 import { initTable, moderators, doAddModerator, removeModerator, clearModerators,
          interactions, doAddInteraction, removeInteraction, clearInteractions,
@@ -1407,7 +1408,6 @@ function flashBtn(btn, workingLabel, doneLabel, durationMs = 1500) {
   if (workingLabel) {
     btn.disabled = true;
     btn.textContent = workingLabel;
-    announce(workingLabel);
   }
   promise.then(() => {
     btn.disabled = false;
@@ -1445,6 +1445,9 @@ function standardReportArgs() {
 // forPrint: in light colours, also when the app is dark
 async function buildReportAndResync({ forPrint = false } = {}) {
   if (!appState.reportArgs) return null;
+  return whileBusy(forPrint ? "Making the report for printing\u2026" : "Making the HTML report\u2026", () => _buildReport(forPrint));
+}
+async function _buildReport(forPrint) {
   flushDeferredDraws();
   const build = forPrint ? withLightColours : fn => fn();
 
@@ -1501,27 +1504,29 @@ document.getElementById("exportReportPDF").addEventListener("click", async e => 
   }
 });
 
+async function _buildWordReport() {
+  flushDeferredDraws();
+  const { buildDocx, buildMVDocx } = await getDocx();
+  if (appState.reportArgs.mv) {
+    return withLightColours(() => buildMVDocx({
+      res:         appState.reportArgs.mvRes,
+      rows:        appState.reportArgs.mvRows ?? [],
+      alpha:       appState.reportArgs.mvAlpha ?? 0.05,
+      exportScale: appState.exportScale,
+      forestSVGs:  mvForestSVGs(),
+      rho:         appState.reportArgs.mvRho,
+      messages:    appState.reportArgs.mvMessages,
+    }));
+  }
+  return withLightColours(() => buildDocx({ ...standardReportArgs(), exportScale: appState.exportScale }));
+}
+
 document.getElementById("exportReportDOCX").addEventListener("click", async () => {
   if (!appState.reportArgs) return;
-  flushDeferredDraws();
   const btn  = document.getElementById("exportReportDOCX");
   const done = flashBtn(btn, "Building\u2026", "Saved \u2713");
   try {
-    const { buildDocx, buildMVDocx } = await getDocx();
-    let blob;
-    if (appState.reportArgs.mv) {
-      blob = await withLightColours(() => buildMVDocx({
-        res:         appState.reportArgs.mvRes,
-        rows:        appState.reportArgs.mvRows ?? [],
-        alpha:       appState.reportArgs.mvAlpha ?? 0.05,
-        exportScale: appState.exportScale,
-        forestSVGs:  mvForestSVGs(),
-        rho:         appState.reportArgs.mvRho,
-        messages:    appState.reportArgs.mvMessages,
-      }));
-    } else {
-      blob = await withLightColours(() => buildDocx({ ...standardReportArgs(), exportScale: appState.exportScale }));
-    }
+    const blob = await whileBusy("Making the Word report\u2026", _buildWordReport);
     downloadBlob(blob, "meta-analysis-report.docx",
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
     done();
@@ -3892,32 +3897,37 @@ function _runStandardAnalysis() {
 }
 
 // ── Thin coordinator ──────────────────────────────────────────────────────────
+// A GLMM fits its model once for each study that is left out or added: with many studies a run takes seconds
+const GLMM_MANY = 100;
+function _runNote() {
+  if (mvState.active || document.getElementById("tauMethod").value !== "GLMM") return "";
+  const studies = [...document.querySelectorAll("#inputTable tr")]
+    .filter(row => row.querySelector("input") && !row.classList.contains("row-pending-delete") && !isEmptyRow(row));
+  return studies.length >= GLMM_MANY ? "With a GLMM and this many studies, this can take a while." : "";
+}
+
 async function runAnalysis() {
   if (_analysisRunning) return false;
   _analysisRunning = true;
-  const _runBtn      = document.getElementById("run");
-  const _runProgress = document.getElementById("runProgress");
-  if (_runBtn)      { _runBtn.disabled = true; _runBtn.innerHTML = "Running\u2026"; }
-  if (_runProgress) _runProgress.hidden = false;
-  // Double-rAF: first fires before paint, second fires after — guarantees the
-  // progress bar has been painted before the synchronous computation blocks.
-  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+  const _runBtn = document.getElementById("run");
+  if (_runBtn) { _runBtn.disabled = true; _runBtn.innerHTML = "Running\u2026"; }
   let problem = "The analysis stopped with an unexpected error.";
   try {
-    scheduleSave();
-    _hideCsvWarning();
-    document.getElementById("convergenceToast").hidden = true;   // of the run before
-    if (_tableIsEmpty()) {
-      if (mvState.active) updateMVValidationWarnings(); else revalidateTable();
-      problem = NOTHING_TO_RUN;
-    } else if (mvState.active) problem = runMVAnalysis() ? "" : "No results: see the messages below the table.";
-    else problem = _runStandardAnalysis();
+    await whileBusy("Calculating\u2026", () => {
+      scheduleSave();
+      _hideCsvWarning();
+      document.getElementById("convergenceToast").hidden = true;   // of the run before
+      if (_tableIsEmpty()) {
+        if (mvState.active) updateMVValidationWarnings(); else revalidateTable();
+        problem = NOTHING_TO_RUN;
+      } else if (mvState.active) problem = runMVAnalysis() ? "" : "No results: see the messages below the table.";
+      else problem = _runStandardAnalysis();
+    }, _runNote());
     return !problem;
   } finally {
     if (problem) clearResults(problem);
     _analysisRunning = false;
-    if (_runBtn)     { _runBtn.disabled = false; _runBtn.textContent = 'Run'; }
-    if (_runProgress) _runProgress.hidden = true;
+    if (_runBtn) { _runBtn.disabled = false; _runBtn.textContent = 'Run'; }
     announce(problem || "Analysis complete.");
   }
 }

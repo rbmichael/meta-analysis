@@ -514,7 +514,6 @@
         </div>
       </div>
       <p id="settingsNote" class="settings-note" role="status"></p>
-      <div id="runProgress" role="progressbar" aria-label="Running analysis" hidden><div id="runProgressBar"></div></div>
 
       <!-- Data table -->
       <div id="inputTableWrap">
@@ -1614,6 +1613,15 @@
 
 <!-- Convergence-failure toast (fixed bottom-center, auto-dismissing) -->
 <div id="convergenceToast" hidden></div>
+
+<!-- Over the page while it calculates or makes a report (ui-busy.js). What is being done is said by #announcer -->
+<div id="busyOverlay" aria-hidden="true" hidden>
+  <div class="busy-box">
+    <div class="busy-spinner"></div>
+    <p id="busyText"></p>
+    <p id="busyNote"></p>
+  </div>
+</div>
 
 <!-- What appears on screen is said here (ui-a11y.js) -->
 <div id="announcer" class="visually-hidden" role="status"></div>

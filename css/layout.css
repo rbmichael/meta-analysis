@@ -780,6 +780,76 @@ input[aria-invalid="true"] {
   }
 }
 
+/* ---- Busy overlay (ui-busy.js) ----
+   Up while a run or a report blocks the page, when nothing can be drawn anew: the wait before it shows is the delay of
+   an animation, and only opacity and transform move. Until then it cannot be seen, so a fast run does not flash. */
+#busyOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 11000;                       /* above the tour and every notice */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.35);
+  cursor: progress;
+  opacity: 0;
+  animation: busy-show 0.15s linear 0.4s forwards;
+}
+
+[data-theme="dark"] #busyOverlay { background: rgba(0, 0, 0, 0.6); }
+
+#busyOverlay[hidden] { display: none; }
+
+@keyframes busy-show { to { opacity: 1; } }
+
+.busy-box {
+  width: 340px;
+  max-width: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  box-sizing: border-box;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-accent);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 20px 24px;
+  text-align: center;
+  color: var(--fg);
+  font-size: var(--font-size-lg);
+}
+
+#busyNote { margin-top: 8px; color: var(--fg-muted); font-size: var(--font-size-base); }
+#busyNote:empty { display: none; }
+
+.busy-spinner {
+  width: 28px;
+  height: 28px;
+  margin: 0 auto 12px;
+  border: 3px solid var(--accent);
+  border-top-color: transparent;
+  border-radius: 50%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .busy-spinner { animation: busy-turn 0.9s linear infinite; }
+  @keyframes busy-turn { to { transform: rotate(1turn); } }
+}
+
+/* With forced colours a transparent side is coloured like the others, and the ring would be whole */
+@media (forced-colors: active) {
+  .busy-spinner { border-top-color: Canvas; }
+}
+
+/* It appears after the same wait, without fading in, and nothing turns */
+@media (prefers-reduced-motion: reduce) {
+  #busyOverlay { animation-duration: 1ms; }
+}
+
+@media print {
+  #busyOverlay { display: none; }
+}
+
 /* ---- Jump-to-section pill (fixed, bottom-right) ---- */
 #jumpPill {
   position: fixed;

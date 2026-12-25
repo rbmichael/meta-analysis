@@ -18,6 +18,15 @@ export function announce(text) {
   _timer = setTimeout(() => { region.textContent = _queue.join(" "); _queue = []; }, 100);
 }
 
+// At once, for what is said before the page blocks: announce() waits a moment, which would then end after the work
+export function announceNow(text) {
+  const region = document.getElementById("announcer");
+  if (!region) return;
+  clearTimeout(_timer);
+  region.textContent = [..._queue, text].join(" ");
+  _queue = [];
+}
+
 // For what changes while the user types: said when it has stayed the same for a moment, and only if it is not what was said last
 const _settled = new Map();
 export function announceSettled(key, text, ms = 1000) {
