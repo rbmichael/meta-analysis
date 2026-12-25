@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.8.0] — 2026-12-26
 
 ### Results that change
 Most results are the same as in 1.7.0. These are the ones to look at again; the details are under "Fixed".
