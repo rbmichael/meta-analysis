@@ -380,6 +380,61 @@ tet <- as.data.frame(matrix(c(
 e <- quiet(escalc("RTET", ai = a, bi = b, ci = c, di = d, data = tet))
 tet <- data.frame(tet, metaforYi = as.numeric(e$yi), metaforVi = as.numeric(e$vi), t(mapply(tet_exact, tet$a, tet$b, tet$c, tet$d)))
 
+# ---- 9. Trim-and-fill with every tau^2 estimator, and the side on which studies are missing ----
+# The side follows from the slope of a regression with the estimator of the model. A fixed-effect regression gives another side in only about 5% of random
+# datasets, so 8 of the 12 datasets for each estimator are chosen because it does. (At the end, with a seed of its own, so that the data above stay the same.)
+# trimfill() makes its last fit without the control settings of the model, so it is repeated here with those of fit().
+set.seed(20261226)
+filled <- function(r, method, est) tryCatch({
+  f <- quiet(trimfill(r, estimator = est)); g <- fit(as.numeric(f$yi), as.numeric(f$vi), method)
+  c(right = if (f$side == "right") 1 else 0, k0 = num(f$k0), est = num(g$beta), se = num(g$se))
+}, error = function(e) if (grepl("Trim and fill algorithm|missing value where", conditionMessage(e))) c(right = NA, k0 = NA, est = NA, se = NA) else stop(e))   # no result: Q0 is not defined, or k0 goes round in circles
+for (m in METHODS[!grepl("GENQ", METHODS)]) {                # with GENQ and GENQM metafor also pools with the custom weights
+  wanted <- c(other = 8, same = 4)
+  while (any(wanted > 0)) {
+    d <- rnd(sample(5:20, 1)); if (runif(1) < .3) d$yi <- round(d$yi, 1)      # equal effects
+    x <- tryCatch(fit(d$yi, d$vi, m, mods = sqrt(d$vi)), error = function(e) NULL)
+    if (is.null(x)) next                                     # metafor did not converge
+    what <- if ((coef(lm(yi ~ sqrt(vi), d, weights = 1 / vi))[2] < 0) == (x$beta[2] < 0)) "same" else "other"      # lm(): the slope with fixed-effect weights
+    if (wanted[[what]] == 0) next
+    r <- tryCatch(fit(d$yi, d$vi, m), error = function(e) NULL); if (is.null(r)) next
+    f <- tryCatch(sapply(c("L0", "R0", "Q0"), function(s) filled(r, m, s)), error = function(e) NULL)
+    if (is.null(f) || is.na(f["right", "L0"]) || (what == "other" && f["k0", "L0"] == 0)) next      # those with another side have something to fill in
+    wanted[[what]] <- wanted[[what]] - 1
+    rec(paste("Trim-and-fill,", m), list(yi = d$yi, vi = d$vi), right = f[["right", "L0"]], k0 = unname(f["k0", ]), est = unname(f["est", ]), se = unname(f["se", ]))
+  }
+}
+
+# ---- 10. REML and ML: the highest maximum of the likelihood (no random data) ----
+# In these data the likelihood has two maxima, or Fisher scoring takes steps that are far too long or too short, so that rma() can stop with an error or at the lower maximum.
+# So the reference is an own search: the log-likelihood in 4000 steps up to far above the squared range of the effects, then the root of its derivative next to the best one.
+highest <- function(yi, vi, X, reml) {
+  at <- function(t2) {
+    w <- 1 / (vi + t2); XWX <- crossprod(X, w * X); P <- diag(w) - (w * X) %*% solve(XWX, t(w * X)); r <- drop(P %*% yi)
+    c(ll = (sum(log(w)) - sum(yi * r) - if (reml) as.numeric(determinant(XWX)$modulus) else 0) / 2, slope = sum(r^2) - if (reml) sum(diag(P)) else sum(w))
+  }
+  t2 <- c(0, exp(seq(log(min(vi) / 1e4), log(10 * diff(range(yi))^2), length.out = 4000))); i <- which.max(sapply(t2, function(t) at(t)["ll"]))
+  if (i == 1) 0 else uniroot(function(t) at(t)["slope"], t2[c(i - 1, i + 1)], tol = 1e-15)$root
+}
+for (d in list(
+  list("REML", yi = c(-.0955, -.353, -.0427, .303, .336, -.127, .078, .03), vi = c(.295, .00584, .0649, .00327, .233, .157, .204, .129)),
+  list("REML", yi = c(.387, .667, .398, .503, .369, .416, .193, .352), vi = c(.12, .223, .0901, .015, .0719, .0954, .00711, .0466)),
+  list("REML", yi = c(-1.5, .242, .279), vi = c(.259, .00138, .00157)),
+  list("REML", yi = c(.326, 1.51, .135, -2.86), vi = c(.00759, .93, .000918, .876)),
+  list("ML", yi = c(-.133, -3.5, .071, .323), vi = c(.022, .779, .000783, .00763)),
+  list("ML", yi = c(.282, -.599, .197, 1.46, .431, -.111, .359, .116, .171), vi = c(.00106, .0836, .00068, .105, .0204, .741, .000346, .0221, .294)),
+  list("ML", yi = c(2.6, -.383, -.609), vi = c(.718, .00825, .000977)),
+  list("ML", yi = c(.102, -.00258, -.306, .389, -1.94, -.133, 2.18), vi = c(.00373, .00238, .186, .231, .298, .00503, .419)),
+  list("REML", yi = c(.649, .0248, .0949, .182, .446, .347, .997, .494, .387), vi = c(.0673, .00846, .115, .149, .287, .0249, .0483, .245, .142), a = c(1.86, .17, -.27, -.5, -.3, -.64, 2.68, .38, .27)),
+  list("REML", yi = c(.159, 2.74, .613, .274), vi = c(.000543, .829, .00387, .00834), a = c(-1.28, .45, 1.34, .64)),
+  list("REML", yi = c(1.46, .411, .0704, 1.81, .524), vi = c(.577, .0005, .022, .0167, .00263), a = c(1.02, .78, -.99, -.48, .42), b = c(2.7, .58, 1.76, -1.11, .48)),
+  list("REML", yi = c(.209, .0229, 1.15, .153, .812, -.294), vi = c(.0248, .00473, .00924, .0103, .0105, .197), a = c(1.27, -2.38, -.82, -.3, .35, .98), b = c(-.33, .19, 1.65, 1.07, -1.71, -.41), c = c(-.73, -.5, 1.17, -.16, -.78, -.31)),
+  list("ML", yi = c(-3.43, -.526, .506, 2.06, .338, .107, .229), vi = c(.299, .00226, .103, .369, .00138, .000558, .000342), a = c(-.66, -1.51, .38, .37, .43, -.44, -.38), b = c(-.74, -2.13, 1.75, .15, -1.14, -.11, 1)),
+  list("ML", yi = c(.691, -.212, .164, .602, 1.67, .413), vi = c(.155, .0477, .00552, .00264, .102, .00122), a = c(.8, -1.3, -.27, 1.23, .52, .06)))) {
+  data <- d[-1]; X <- do.call(cbind, c(list(rep(1, length(d$yi))), data[-(1:2)])); t2 <- highest(d$yi, d$vi, X, d[[1]] == "REML")
+  rec(paste("Highest maximum,", d[[1]]), data, tau2 = t2, worker = t2, converged = 1)
+}
+
 out <- file.path("js", "tests", "crosscheck_reference.json")
 write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), metadat = as.character(packageVersion("metadat")),
                             R = paste(R.version$major, R.version$minor, sep = ".")),

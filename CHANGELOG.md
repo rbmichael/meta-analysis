@@ -37,6 +37,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Fail-safe N, the setting "Direction".** It changed no number: Rosenthal's sum of z-values is squared, and Orwin's fail-safe N uses the size of the effect. Sessions saved with it still load.
 
 ### Fixed
+- **REML and ML: τ² is now at the highest maximum of the likelihood.** In rare cases, with very unequal variances (about 1 in 500 random datasets with ML, 1 in 3,000 with REML), the search stepped to and fro and ended with "did not converge" and a τ² that could be far off, or it stopped at the lower of two maxima.
+  This also concerns meta-regression, the permutation test, leave-one-out and everything else that uses REML, EBLUP or ML. Other results have not changed.
+- **Trim-and-fill without a result:** with some data an estimator gives no number of missing studies: k₀ does not settle, the formula of Q0 has no solution, or R0 finds no effects on one side. metafor then stops with an error; the app said "k₀ = 0" or gave an arbitrary number, with an adjusted estimate.
+  The screen and both reports now say that there is no result and why, also with fewer than 3 studies.
+- **Trim-and-fill: the side on which studies are missing** followed from the regression of Egger's test, with fixed-effect weights. It now follows from a meta-regression with the chosen τ² estimator, as in metafor.
+  **Expect other results for about 5% of datasets:** with another side, other studies are imputed, or none. An example is the school data of Konstantopoulos (2011) with REML and L0: 11 studies are imputed and the adjusted
+  estimate is 0.206, where before none was imputed and it stayed at 0.128. The estimate that is not adjusted has not changed.
+- **Colour of some notes:** those on cluster-robust standard errors and the Q line of the subgroup table had the colour of normal text instead of the muted one of other notes.
 - **GLMM: "The likelihood could not be maximised"** for data that have an estimate, mostly very precise studies with few events together with studies in which everybody has the event, such as 33 of 100,000 and 757 of 757.
   The integral of a study far from the overall effect could be wrong. No wrong estimate from this is known.
 - **GLMM, meta-regression:** in rare cases the search stopped just beside the maximum, for example at τ² = 8.31314 instead of 8.31412.

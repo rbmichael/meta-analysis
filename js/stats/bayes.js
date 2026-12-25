@@ -69,7 +69,7 @@ export function profileLikCI(studies, alpha = 0.05) {
   if (k <= 1) return [NaN, NaN];
   const tol = tau2Step(studies.map(d => d.vi));
 
-  // The maximum. tau2_ML() can end in the lower of two maxima, so start from the best of its τ² and a series of others: 0 to the squared range of the
+  // The maximum. tau2_ML() can miss a very narrow maximum, so start from the best of its τ² and a series of others: 0 to the squared range of the
   // effects, beyond which the likelihood falls, in steps of a factor 1.5 in min(v) + τ². Then go on as long as another τ² fits better
   const atTau2 = t2 => {
     const w = studies.map(d => 1 / (d.vi + t2)), W = sum(w), mu = studies.reduce((acc, d, i) => acc + w[i] * d.yi, 0) / W;

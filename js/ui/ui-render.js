@@ -1088,7 +1088,7 @@ export function buildSubgroupHTML(subgroup, profile, hasClusters, args = {}) {
     ? `<div class="reg-note reg-warn">⚠ ${subgroup.kNoGroup} ${subgroup.kNoGroup === 1 ? "study" : "studies"} excluded from subgroup analysis (no group label assigned).</div>`
     : "";
   const clusterNote = hasClusters
-    ? `<div class="reg-note" style="color:var(--muted);margin:2px 0 6px">ℹ Cluster-robust SE is not applied within subgroups.</div>`
+    ? `<div class="reg-note" style="color:var(--fg-muted);margin:2px 0 6px">ℹ Cluster-robust SE is not applied within subgroups.</div>`
     : "";
   const rows = subgroup.groupNames.map(g => {
     const r = subgroup.groups[g];
@@ -1103,7 +1103,7 @@ export function buildSubgroupHTML(subgroup, profile, hasClusters, args = {}) {
       <tr><th>Group</th><th>k</th><th>Effect</th><th>${seName(profile)}</th><th>${args.ciLevel ?? "95"}% CI</th><th>τ²</th><th>I²</th></tr>
       ${rows}
       <tr>
-        <td colspan="7" style="font-size:0.92em;color:var(--muted)">
+        <td colspan="7" style="font-size:0.92em;color:var(--fg-muted)">
           <em>Q</em><sub>total</sub>(${subgroup.k - 1}) = ${fmt(subgroup.Qtotal)}
           &ensp;·&ensp;
           <em>Q</em><sub>within</sub>(${subgroup.k - subgroup.G}) = ${fmt(subgroup.Qwithin)}

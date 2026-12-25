@@ -188,9 +188,20 @@ const sentence = s => s ? " " + s : "";
 export const centredNote = centres => Object.entries(centres ?? {})
   .map(([name, c]) => `${name} is centred at ${c}: its powers are of (${name} − ${c}), and the other coefficients describe a study at that value.`).join(" ");
 
-// Trim-and-fill setting and number of imputed studies
-const trimFillText = ({ useTF, tf, tfEstimator }) =>
-  useTF ? `ON (${tfEstimator ? `${tfEstimator} estimator, ` : ""}${tf?.length ?? 0} filled)` : "OFF";
+// Why trim-and-fill has no result, on screen and in both reports; "" if it has one. tfReason: convergence.reason of trimFill()
+const TRIM_FILL_REASONS = {
+  few_studies:      "it needs at least 3 studies",
+  no_fit:           "the pooled estimate could not be calculated",
+  max_iters:        "its number of missing studies, k₀, keeps changing and does not settle",
+  q0_disc_negative: "the formula of Q0 needs the square root of a negative number",
+  r0_one_side:      "R0 needs effects on both sides of the centre, and one side has none",
+};
+export const trimFillProblem = ({ useTF, tfReason, tfEstimator }) => !useTF || !tfReason ? ""
+  : `Trim-and-fill with the ${tfEstimator} estimator has no result for these data: ${TRIM_FILL_REASONS[tfReason]}.`;
+
+// Trim-and-fill setting and number of imputed studies, or why there is no result
+const trimFillText = args => !args.useTF ? "OFF"
+  : trimFillProblem(args) || `ON (${args.tfEstimator ? `${args.tfEstimator} estimator, ` : ""}${args.tf?.length ?? 0} filled)`;
 
 const CUMULATIVE_ORDER = {
   input:          "in dataset order",

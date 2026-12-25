@@ -608,7 +608,7 @@
 #permSection {
   margin: 10px 0 4px;
   padding: 8px 10px;
-  border-top: 1px solid var(--border-color, #ddd);
+  border-top: 1px solid var(--border);
 }
 .perm-controls {
   display: flex;

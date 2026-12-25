@@ -149,7 +149,7 @@ function getGuide()      { return (_guideMod      ??= import(`./guide.js${_cb}` 
 function getOnboarding() { return (_onboardingMod ??= import(`./onboarding.js${_cb}`).catch(e => { _onboardingMod = null; throw e; })); }
 import { serializeSession, parseSession, missingInputCols } from "../io/session.js";
 import { saveDraft, loadDraft, clearDraft, isOtherDraft, draftStillStored, storedItem, storeItem, DRAFT_KEY } from "../io/autosave.js";
-import { qPvalue, rveDirection, MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, noSpreadNote, rveNote, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, orwinNotCalculated, pubBiasIvNote,
+import { qPvalue, rveDirection, MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, noSpreadNote, rveNote, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, orwinNotCalculated, trimFillProblem, pubBiasIvNote,
          regressionProblem, regressionBubbleNote, glmmForestNote, cumulativeNote, orchardNote, arrowNote, h2, seName } from "../io/sections.js";
 import { downloadBlob, readTextFile, serializeCSV } from "../io/io.js";
 import { renderLocationScalePanel, renderRegressionPanel,
@@ -2926,7 +2926,7 @@ function runGosh() {
 
   function onError(msg) {
     if (elProg) { elProg.hidden = true; }
-    if (elInfo) { elInfo.innerHTML = `<p class="gosh-info" style="color:var(--danger,red)">Error: ${msg}</p>`; }
+    if (elInfo) { elInfo.innerHTML = `<p class="gosh-info" style="color:var(--color-error)">Error: ${msg}</p>`; }
     resetControls();
     announce(`GOSH error: ${msg}`);
   }
@@ -3274,7 +3274,7 @@ function _renderPooledPanel(ctx) {
     bayesState.profile = profile;
     elBayes.style.display = "";
     const bayesClusterNote = hasClusters
-      ? `<p class="reg-note" style="color:var(--muted);margin:0 0 6px">ℹ ${BAYES_CLUSTER_NOTE}</p>`
+      ? `<p class="reg-note" style="color:var(--fg-muted);margin:0 0 6px">ℹ ${BAYES_CLUSTER_NOTE}</p>`
       : "";
     document.getElementById("bayesSummary").innerHTML =
       bayesClusterNote + buildBayesSummaryHTML(bayesResult, profile, reMeanRef, alpha);
@@ -3314,7 +3314,7 @@ function _renderPooledPanel(ctx) {
   const clusterWarning = clusterProblem(m, studies);
   const clusterBanner = hasClusters
     ? (clusterWarning
-      ? `<div class="reg-note" style="color:var(${clusterWarning.severity === "info" ? "--muted" : "--color-warning"});margin:2px 0 6px">${clusterWarning.severity === "info" ? "ℹ" : "⚠"} ${escapeHTML(clusterWarning.text)}</div>`
+      ? `<div class="reg-note" style="color:var(${clusterWarning.severity === "info" ? "--fg-muted" : "--color-warning"});margin:2px 0 6px">${clusterWarning.severity === "info" ? "ℹ" : "⚠"} ${escapeHTML(clusterWarning.text)}</div>`
       : (m.isClustered
         ? `<div class="reg-note" style="margin:2px 0 6px">Cluster-robust SEs active (C&nbsp;=&nbsp;${m.clustersUsed} cluster${m.clustersUsed === 1 ? "" : "s"}${m.allSingletons ? " — all singletons (HC-robust)" : ""}).</div>`
         : ""))
@@ -3404,7 +3404,7 @@ function _renderPooledPanel(ctx) {
 
 function _renderPubBiasPanel(ctx) {
   const { profile, egger, begg, fatpet, petpeese, fsn, tes, waap, hc,
-          harbord, peters, deeks, ruecker, rueckerTau2, mAdjusted, tf } = ctx;
+          harbord, peters, deeks, ruecker, rueckerTau2, mAdjusted, tf, tfReason } = ctx;
   const { alpha, tfEstimator, useTF, fsnTrivial = 0.1 } = ctx.opts;
 
   const eggerRobustNote  = egger.clustersUsed  ? ` | <em>p</em><sub>robust</sub> ${fmtPval(egger.robustInterceptP)}` : "";
@@ -3469,6 +3469,8 @@ function _renderPubBiasPanel(ctx) {
     &nbsp;&nbsp;${hBtn("bias.waap")}WAAP-WLS: ${waapStats}<br>
     &nbsp;&nbsp;${hBtn("bias.hc")}Henmi-Copas: ${hcStats}<br>
     <b>Trim &amp; Fill:</b>${hBtn("bias.trimfill")} ${useTF ? (() => {
+      const problem = trimFillProblem({ useTF, tfReason, tfEstimator });
+      if (problem) return `<span class="reg-warn">⚠ ${escapeHTML(problem)}</span>`;
       const k0Line = `k₀ = ${tf.length} (${tfEstimator} estimator)`;
       const adjLine = mAdjusted
         ? `, adjusted RE = ${fmtEst(profile.transform(mAdjusted.RE))}, ${seName(profile)} = ${fmtEst(mAdjusted.seRE)}, τ² = ${fmtEst(mAdjusted.tau2)}, ${ciPct} ${fmtInterval(profile.transform(mAdjusted.ciLow), profile.transform(mAdjusted.ciHigh))}`
@@ -3501,7 +3503,7 @@ function _renderForestAndBubbles(ctx) {
   const { profile, m, studies, all, type, reg, ls, egger, petpeese,
           influence, baujatResult, blupResult, qqResiduals, qqLabels,
           cumResults, cumulativeStudies, excluded, softWarnings,
-          tf, begg, fatpet, fsn, tes, waap, hc,
+          tf, tfReason, begg, fatpet, fsn, tes, waap, hc,
           harbord, peters, deeks, ruecker, rueckerTau2, selResult,
           rveResult, threeLevelResult, bayesResult, sensitivityRows, profileLikResult,
           pcurve, puniform, subgroup, missingCorrelation } = ctx;
@@ -3560,7 +3562,7 @@ function _renderForestAndBubbles(ctx) {
     permResult: permState.lastResult ?? null,
     ciLevel:   document.getElementById("ciLevel")?.value   ?? "95",
     mccMethod: document.getElementById("mccMethod")?.value ?? "none",
-    useTF, tfEstimator, mAdjusted, missingCorrelation,
+    useTF, tfEstimator, tfReason, mAdjusted, missingCorrelation,
     sel: selResult, selLabel: selectionLabel(selModeVal, selPreset),
     gosh: goshState.result,
     goshXAxis: document.getElementById("goshXAxis")?.value ?? "I2",

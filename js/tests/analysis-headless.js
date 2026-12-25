@@ -50,9 +50,11 @@ function _runCoreMeta(studies, opts) {
           isMHorPeto, isGLMM, hasClusters, rveRho, rveMode, threeLevelMethod } = opts;
   const isIV = !isMHorPeto && !isGLMM;       // pooled by inverse variance
 
-  let tf = [], all = studies;
+  let tf = [], tfReason = null, all = studies;     // tfReason: why trim-and-fill has no result, see trimFillProblem() in sections.js
   if (useTF && isIV) {
-    tf  = trimFill(studies, method, tfEstimator).filled;
+    const result = trimFill(studies, method, tfEstimator);
+    tf  = result.filled;
+    tfReason = result.convergence.reason;
     all = [...studies, ...tf];
   }
 
@@ -63,14 +65,14 @@ function _runCoreMeta(studies, opts) {
   else if (hasClusters)       m = robustMeta(studies, method, ciMethod, alpha);
   else                        m = meta(studies, method, ciMethod, alpha);
 
-  if (m.error) return { m, tf, all, profileLikResult: null, mAdjusted: null, rveResult: null, threeLevelResult: null };
+  if (m.error) return { m, tf, tfReason, all, profileLikResult: null, mAdjusted: null, rveResult: null, threeLevelResult: null };
 
   const profileLikResult =
     (method === "ML" || method === "REML") && studies.length >= 2
       ? profileLikTau2(studies, { method, alpha })
       : null;
 
-  const mAdjusted = (useTF && useTFAdjusted && !isGLMM)
+  const mAdjusted = (useTF && useTFAdjusted && !isGLMM && !tfReason)
     ? (tf.length > 0 ? meta([...studies, ...tf], method, ciMethod, alpha) : m)
     : null;
 
@@ -82,7 +84,7 @@ function _runCoreMeta(studies, opts) {
     ? meta3level(studies, { method: threeLevelMethod ?? "REML", alpha })
     : null;
 
-  return { m, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult };
+  return { m, tf, tfReason, all, profileLikResult, mAdjusted, rveResult, threeLevelResult };
 }
 
 function _runBayesBatch(studies, m, opts) {
@@ -201,7 +203,7 @@ export const selectionLabel = (mode, preset) =>
  * @param {string}   type     Effect-type key (e.g. "SMD", "OR").
  * @param {object}   opts     Analysis configuration — see module header for shape.
  * @returns {object}  Flat result object consumed by _renderAllResults() and
- *                    the export-parity test harness.  Contains m, tf, all,
+ *                    the export-parity test harness.  Contains m, tf, tfReason, all,
  *                    profileLikResult, mAdjusted, rveResult, threeLevelResult,
  *                    bayesResult, reMeanRef, plus all pub-bias, sensitivity, and
  *                    regression fields, plus profile and type for convenience.
@@ -212,12 +214,12 @@ export function runAnalysisHeadless(studies, type, opts) {
   opts = { ...opts, type, isGLMM: opts.method === "GLMM" };
 
   const coreMeta = _runCoreMeta(studies, opts);
-  const { m, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult } = coreMeta;
+  const { m, tf, tfReason, all, profileLikResult, mAdjusted, rveResult, threeLevelResult } = coreMeta;
 
   // Early exit on fatal error — return a partial result so the caller can
   // surface m.error without having to destructure before checking.
   if (m.error) {
-    return { m, ivMethod: null, mIV: null, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
+    return { m, ivMethod: null, mIV: null, tf, tfReason, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
              bayesResult: null, reMeanRef: NaN, sensitivityRows: null,
              egger: null, begg: null, petpeese: null, fatpet: null, fsn: null,
              tes: null, waap: null, pcurve: null, puniform: null,
@@ -238,7 +240,7 @@ export function runAnalysisHeadless(studies, type, opts) {
   const regression  = _runRegressionBatch(studies, opts);
 
   return {
-    m, ivMethod: opts.isGLMM ? iv.method : null, mIV: opts.isGLMM ? iv.m : null, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
+    m, ivMethod: opts.isGLMM ? iv.method : null, mIV: opts.isGLMM ? iv.m : null, tf, tfReason, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
     bayesResult, reMeanRef, sensitivityRows,
     ...pubBias,
     ...sensitivity,
@@ -286,7 +288,7 @@ export function buildReportArgs(r, settings = {}) {
   const { ciLevel = "95", mccMethod = "none",
           goshXAxis = "I2", profileLikXScale = "tau2" } = settings;
 
-  const { m, ivMethod, mIV, tf, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
+  const { m, ivMethod, mIV, tf, tfReason, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
           bayesResult, egger, begg, fatpet, petpeese, fsn, tes, waap, pcurve,
           puniform, harbord, peters, deeks, ruecker, rueckerTau2, hc, selResult,
           influence, baujatResult, blupResult, qqResiduals, qqLabels, cumResults,
@@ -317,7 +319,7 @@ export function buildReportArgs(r, settings = {}) {
     rveRho, rveMode, threeLevelMethod,
     fsnTrivial, orwinProblem: opts.orwinProblem,
     permResult: null, ciLevel, mccMethod,
-    useTF, tfEstimator, mAdjusted,
+    useTF, tfEstimator, tfReason, mAdjusted,
     sel: selResult, selLabel: selectionLabel(selModeVal, selPreset),
     gosh: null, goshXAxis,
     profileLik: profileLikResult, profileLikXScale,

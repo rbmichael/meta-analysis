@@ -1712,8 +1712,10 @@ no ties, and otherwise uses the normal distribution.</p>`,
         body: `<p>Removes ('trims') the most extreme studies on one side of the funnel, step by step,
 estimates the centre of the others, then imputes ('fills') the mirror-image
 missing studies. Produces an adjusted pooled estimate.</p>
-<p><strong>Algorithm:</strong> The side with too many studies follows from the slope of a weighted regression of yᵢ on
-√vᵢ, as in Egger's test. Studies are sorted and k₀ are trimmed from
+<p><strong>Algorithm:</strong> A meta-regression of yᵢ on √vᵢ with the chosen τ² estimator
+gives the side: if its slope is negative, studies are missing on the right of the funnel, otherwise on the left. Its weights are
+1/(vᵢ + τ²), those of Egger's test 1/vᵢ, so the two can point to different sides. If all vᵢ are equal,
+studies are missing where there are fewer. Studies are sorted and k₀ are trimmed from
 the larger side each iteration until k₀ stabilises. Filled studies are
 mirror-images of the trimmed studies reflected across the converged centre.</p>
 <p><strong>Three estimators for k₀</strong> (number of missing studies):</p>
@@ -1724,8 +1726,12 @@ mirror-images of the trimmed studies reflected across the converged centre.</p>
   studies are all on the same side.</li>
   <li><strong>Q0</strong>: k₀ = k − ½ − √(2k² − 4S + ¼). It uses the same S as L0 in another formula.</li>
 </ul>
-<p>k₀ is rounded, and is 0 if negative. metafor's documentation recommends L0 and R0. The results are those of
-<code>trimfill()</code> in metafor.</p>
+<p>k₀ is rounded, and is 0 if negative. metafor's documentation recommends L0 and R0. k₀, the imputed studies and the adjusted
+estimate are those of <code>trimfill()</code> in metafor. The interval of the adjusted estimate uses the CI method chosen
+in the settings; that of <code>trimfill()</code> is always a normal (Wald) interval.</p>
+<p><strong>No result:</strong> for some data an estimator gives no k₀, and the app says why: k₀ keeps changing and does not settle, the
+number under the root in Q0 is negative, or R0 finds no effects on one side of the centre. metafor stops with an error there.
+Another estimator may have a result.</p>
 <p><strong>Important caveat:</strong> Trim-and-fill assumes asymmetry is caused
 solely by publication bias. It may over-correct when asymmetry has other
 causes (heterogeneous populations, outliers, or between-study design

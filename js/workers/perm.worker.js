@@ -58,13 +58,13 @@
 //   cholFactor       linalg.js â€” cholFactor (flat array) 162â€“179
 //   cholInverse      linalg.js â€” cholInverse (flat array)218â€“227
 //   wlsSolve         linalg.js â€” wlsCholesky (flat array)232â€“257
-//   separateHeavy    linalg.js - separateHeavy (exact copy; so are tau2Step, tau2Settled, fromTypical, withoutNoise)
+//   separateHeavy    linalg.js - separateHeavy (exact copy; so are tau2Step, tau2Settled, highestTau2, fromTypical, withoutNoise)
 //   unevenWls        linalg.js - unevenWls (flat array)
 //   residuals, freeOf perm.js - free, and the residuals beside it
 //   rowDot           worker-specific helper              â€”
 //   tau2DL           perm.js â€” tau2DL                    85â€“97
-//   tau2REML         perm.js â€” tau2REML                  102â€“128
-//   tau2ML           perm.js â€” tau2ML                    133â€“158
+//   highestTau2      tau2.js - highestTau2 (exact copy)
+//   tau2Likelihood   tau2.js - likelihoodCore
 //   tau2PM           perm.js â€” tau2PM                    163â€“181
 //   tau2HS           perm.js â€” tau2HS                    186â€“199
 //   tau2HE           perm.js â€” tau2HE                    204â€“217
@@ -403,67 +403,71 @@ function tau2Step(vi) {
 const tau2Settled = (step, tau2, tol, least) => Math.abs(step) <= Math.max(tol, 1e-12 * tau2) && Math.abs(step) <= 1e-6 * (tau2 + least);
 
 // ---------------------------------------------------------------------------
-// REML tau2 via Fisher scoring (matches tau2Core_REML in tau2.js).
+// The tau2 with the highest (restricted) likelihood: copy of highestTau2 in tau2.js, which explains it.
 // ---------------------------------------------------------------------------
-function tau2REML(X_flat, yi, vi, k, p, tol, maxIter) {
-  let tau2 = tau2DL(X_flat, yi, vi, k, p), least = Math.min(...vi);
-  for (let iter = 0; iter < maxIter; iter++) {
-    let w = new Float64Array(k);
-    for (let i = 0; i < k; i++) w[i] = 1.0 / (vi[i] + tau2);
-    let res = wlsSolve(X_flat, yi, w, k, p);
-    if (res === null) break;
-    let e = residuals(res, X_flat, yi, k, p), free = freeOf(res, X_flat, w, k, p);
-    let score = 0.0, info = 0.0;
-    for (let i = 0; i < k; i++) {
-      let pi = w[i] * free[i];
-      score += w[i] * w[i] * e[i] * e[i] - pi;
-      info  += w[i] * pi;
+function highestTau2(vi, at, logL, seed, tol, maxIter) {
+  const least = Math.min(...vi), most = Math.max(...vi);
+  const climb = (tau2, lo, hi) => {
+    let last = 0, was = 0, iters = 0;
+    for (; iters < maxIter; iters++) {
+      const now = at(tau2);
+      if (now === null || !(now[1] > 0)) break;
+      if (now[0] > 0) lo = tau2; else hi = tau2;
+      let step = now[0] / now[1];
+      const rate = last ? (was - step) / last : 1;                   // 1: this step goes straight to the maximum
+      was = step;
+      if (Math.abs(rate - 1) > 0.5) step /= Math.max(rate, 0.001);
+      let next = tau2 + step;
+      if (next <= 0 && tau2 > 0 && lo < 0) {                         // past 0: is there a maximum?
+        const end = at(0);
+        if (end !== null && end[0] <= 0) return { tau2: 0, converged: true, iters: iters + 1 };
+        lo = 0;
+      }
+      if (lo >= 0 && hi < Infinity && (next <= lo || next >= hi || (next - tau2) * last < 0 && Math.abs(next - tau2) > Math.abs(last) / 2)) next = (lo + hi) / 2;
+      next = Math.max(0, next);
+      last = next - tau2; tau2 = next;
+      if (tau2Settled(last, tau2, tol, least)) return { tau2, converged: true, iters: iters + 1 };
     }
-    if (info <= 0) break;
-    let step = score / info;
-    let newTau2 = tau2 + step;
-    let sh = 0;
-    while (newTau2 < 0 && sh++ < 20) { step /= 2; newTau2 = tau2 + step; }
-    newTau2 = Math.max(0, newTau2);
-    if (tau2Settled(newTau2 - tau2, newTau2, tol, least)) { tau2 = newTau2; break; }
-    tau2 = newTau2;
+    return { tau2, converged: false, iters };
+  };
+  const first = climb(seed, -1, Infinity);
+  if (!(least > 0 && most > 2 * least && Number.isFinite(first.tau2))) return first;     // the last: data that cannot be used
+
+  const found = [first];
+  let before = 0, rising = false;
+  for (let v = least; v < Infinity; v *= 2) {
+    const tau2 = v - least, now = at(tau2);
+    if (now === null) break;
+    const up = now[0] > 0;
+    if (!up && (rising || tau2 === 0) && !(first.tau2 >= before && first.tau2 <= tau2)) found.push(tau2 === 0 ? { tau2, converged: true, iters: first.iters } : climb((before + tau2) / 2, before, tau2));
+    if (!up && tau2 >= first.tau2 && tau2 >= most - 2 * least) break;
+    before = tau2; rising = up;
   }
-  return zeroIfHigher(tau2, X_flat, yi, vi, k, p, true);
+  if (found.length === 1) return first;
+  let best = first, top = logL(first.tau2);
+  for (const other of found.slice(1)) { const ll = logL(other.tau2); if (ll > top + 1e-10) { best = other; top = ll; } }
+  return best;
 }
 
 // ---------------------------------------------------------------------------
-// ML tau2 via Fisher scoring (matches tau2Core_ML in tau2.js).
+// REML (useHat) and ML, as likelihoodCore in tau2.js.
 // ---------------------------------------------------------------------------
-function tau2ML(X_flat, yi, vi, k, p, tol, maxIter) {
-  let tau2 = tau2DL(X_flat, yi, vi, k, p), least = Math.min(...vi);
-  for (let iter = 0; iter < maxIter; iter++) {
+function tau2Likelihood(X_flat, yi, vi, k, p, tol, maxIter, useHat) {
+  let at = tau2 => {
     let w = new Float64Array(k);
     for (let i = 0; i < k; i++) w[i] = 1.0 / (vi[i] + tau2);
     let res = wlsSolve(X_flat, yi, w, k, p);
-    if (res === null) break;
-    let e = residuals(res, X_flat, yi, k, p);
+    if (res === null) return null;
+    let e = residuals(res, X_flat, yi, k, p), free = useHat ? freeOf(res, X_flat, w, k, p) : null;
     let score = 0.0, info = 0.0;
     for (let i = 0; i < k; i++) {
-      let vi_tau = vi[i] + tau2;
-      score += e[i] * e[i] / (vi_tau * vi_tau) - 1.0 / vi_tau;
-      info  += 1.0 / (vi_tau * vi_tau);
+      let c = useHat ? free[i] : 1;
+      score += w[i] * w[i] * e[i] * e[i] - c * w[i];
+      info  += c * w[i] * w[i];
     }
-    if (info <= 0) break;
-    let step = score / info;
-    let newTau2 = tau2 + step;
-    let sh = 0;
-    while (newTau2 < 0 && sh++ < 20) { step /= 2; newTau2 = tau2 + step; }
-    newTau2 = Math.max(0, newTau2);
-    if (tau2Settled(newTau2 - tau2, newTau2, tol, least)) { tau2 = newTau2; break; }
-    tau2 = newTau2;
-  }
-  return zeroIfHigher(tau2, X_flat, yi, vi, k, p, false);
-}
-
-// Use tau2 = 0 if its likelihood is higher (see zeroIfHigher in tau2.js)
-function zeroIfHigher(tau2, X_flat, yi, vi, k, p, isREML) {
-  if (tau2 > 0 && logLikAt(X_flat, yi, vi, k, p, 0, isREML) > logLikAt(X_flat, yi, vi, k, p, tau2, isREML) + 1e-10) return 0;
-  return tau2;
+    return [score, info];
+  };
+  return highestTau2(vi, at, tau2 => logLikAt(X_flat, yi, vi, k, p, tau2, useHat), tau2DL(X_flat, yi, vi, k, p), tol, maxIter).tau2;
 }
 
 function logLikAt(X_flat, yi, vi, k, p, tau2, isREML) {
@@ -595,8 +599,8 @@ function tau2HE(X_flat, yi, vi, k, p) {
 // ---------------------------------------------------------------------------
 function estimateTau2(X_flat, yi, vi, k, p, method, chi2Median) {
   let TOL = tau2Step(vi), MAX_ITER = 100;
-  if (method === 'REML' || method === 'EBLUP') return tau2REML(X_flat, yi, vi, k, p, TOL, MAX_ITER);
-  if (method === 'ML')   return tau2ML  (X_flat, yi, vi, k, p, TOL, MAX_ITER);
+  if (method === 'REML' || method === 'EBLUP') return tau2Likelihood(X_flat, yi, vi, k, p, TOL, MAX_ITER, true);
+  if (method === 'ML')   return tau2Likelihood(X_flat, yi, vi, k, p, TOL, MAX_ITER, false);
   if (method === 'PM' || method === 'EB' || method === 'DLIT')
     return tau2PM(X_flat, yi, vi, k, p, TOL, MAX_ITER, k - p);
   if (method === 'PMM' || method === 'GENQM')

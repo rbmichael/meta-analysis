@@ -147,7 +147,7 @@ if (!PART || PART === "2" || PART === "5") {
 if (!PART || PART === "2") {
   await table("Bias, Bayesian, clusters", [
     ["useTrimFill", false, "pubBiasStats", null, "Fill: OFF"],
-    ["tfEstimator", "R0", "pubBiasStats", /k₀ = (\d+)/, "ON (R0 estimator"], ["tfEstimator", "Q0", "pubBiasStats", /\((..) estimator/, "ON (Q0 estimator"],
+    ["tfEstimator", "R0", "pubBiasStats", /k₀ = (\d+)/, "ON (R0 estimator"], ["tfEstimator", "Q0", "pubBiasStats", /(..) estimator/, "with the Q0 estimator has no result"],     // metafor stops with an error for these data
     ["useTFAdjusted", true, "results", null, "(trim-and-fill adjusted)"],
     ["fsnTrivial", 0.2, "pubBiasStats", /Orwin \(trivial = [\d.]+\): (\d+)/, "Orwin, trivial = 0.2)"],
     ["cumulativeOrder", "precision_desc", "results", null, "Studies added from most to least precise"], ["cumulativeOrder", "precision_asc", "results", null, "Studies added from least to most precise"],

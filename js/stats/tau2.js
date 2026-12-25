@@ -112,34 +112,59 @@ function freeMean(w, W) {
 }
 
 // ================= FISHER SCORING CORE =================
-// Shared loop for REML (useHat=true) and ML (useHat=false).
-// fitFn(tau2) → { e: residual[], free: (1 − hat-diagonal)[], W: sumW } | null
-function fisherScoringCore(vi, fitFn, seed, tol, maxIter, useHat) {
-  const k = vi.length, least = Math.min(...vi);
-  let tau2 = seed;
-  let iters = 0;
-  let converged = false;
-  for (; iters < maxIter; iters++) {
-    const fit = fitFn(tau2);
-    if (!fit) break;
-    const { e, free } = fit;
-    let score = 0, info = 0;
-    for (let i = 0; i < k; i++) {
-      const wi = 1 / (vi[i] + tau2);
-      const c = useHat ? free[i] : 1;
-      score += wi * wi * e[i] * e[i] - c * wi;
-      info  += c * wi * wi;
+// The τ² ≥ 0 with the highest (restricted) likelihood. at(τ²) → [its derivative, the information] (both times 2), or null; logL(τ²) → the log-likelihood.
+// perm.worker.js has a copy.
+//
+// climb(): Fisher scoring to the nearest maximum. With unequal variances its steps can be far too long, and jump to and fro without getting smaller, or far too
+// short. If the last two show this, the step is corrected (secant method). [lo, hi] keeps the nearest points on both sides of the maximum: a step that leaves
+// them, or that goes back and is not below half of the last one, goes to the middle instead.
+//
+// There can be more than one maximum if the variances are very unequal, also one at 0. The derivative is A(τ²) − B(τ²), with A = Σ cⱼ/(aⱼ + τ²)² and B = Σ 1/(aⱼ + τ²),
+// for ML B = Σ 1/(vᵢ + τ²): cⱼ ≥ 0, and all aⱼ are between the smallest and the largest vᵢ (see tau2Core_PM). It follows that once it is negative at some
+// τ² ≥ max(vᵢ) − 2·min(vᵢ), it stays negative. Up to there, its sign is looked at in steps of a factor 2 in min(vᵢ) + τ², and where it changes from + to − away from the
+// maximum that was found, there is another one. The highest one counts.
+export function highestTau2(vi, at, logL, seed, tol, maxIter) {
+  const least = Math.min(...vi), most = Math.max(...vi);
+  const climb = (tau2, lo, hi) => {
+    let last = 0, was = 0, iters = 0;
+    for (; iters < maxIter; iters++) {
+      const now = at(tau2);
+      if (now === null || !(now[1] > 0)) break;
+      if (now[0] > 0) lo = tau2; else hi = tau2;
+      let step = now[0] / now[1];
+      const rate = last ? (was - step) / last : 1;                   // 1: this step goes straight to the maximum
+      was = step;
+      if (Math.abs(rate - 1) > 0.5) step /= Math.max(rate, 0.001);
+      let next = tau2 + step;
+      if (next <= 0 && tau2 > 0 && lo < 0) {                         // past 0: is there a maximum?
+        const end = at(0);
+        if (end !== null && end[0] <= 0) return { tau2: 0, converged: true, iters: iters + 1 };
+        lo = 0;
+      }
+      if (lo >= 0 && hi < Infinity && (next <= lo || next >= hi || (next - tau2) * last < 0 && Math.abs(next - tau2) > Math.abs(last) / 2)) next = (lo + hi) / 2;
+      next = Math.max(0, next);
+      last = next - tau2; tau2 = next;
+      if (tau2Settled(last, tau2, tol, least)) return { tau2, converged: true, iters: iters + 1 };
     }
-    if (info <= 0) break;
-    let step = score / info;
-    let newTau2 = tau2 + step;
-    let sh = 0;
-    while (newTau2 < 0 && sh++ < 20) { step /= 2; newTau2 = tau2 + step; }
-    newTau2 = Math.max(0, newTau2);
-    if (tau2Settled(newTau2 - tau2, newTau2, tol, least)) { tau2 = newTau2; converged = true; iters++; break; }
-    tau2 = newTau2;
+    return { tau2, converged: false, iters };
+  };
+  const first = climb(seed, -1, Infinity);
+  if (!(least > 0 && most > 2 * least && Number.isFinite(first.tau2))) return first;     // the last: data that cannot be used
+
+  const found = [first];
+  let before = 0, rising = false;
+  for (let v = least; v < Infinity; v *= 2) {
+    const tau2 = v - least, now = at(tau2);
+    if (now === null) break;
+    const up = now[0] > 0;
+    if (!up && (rising || tau2 === 0) && !(first.tau2 >= before && first.tau2 <= tau2)) found.push(tau2 === 0 ? { tau2, converged: true, iters: first.iters } : climb((before + tau2) / 2, before, tau2));
+    if (!up && tau2 >= first.tau2 && tau2 >= most - 2 * least) break;
+    before = tau2; rising = up;
   }
-  return { tau2, converged, iters, maxIters: maxIter, tau2Boundary: converged && tau2 === 0 };
+  if (found.length === 1) return first;
+  let best = first, top = logL(first.tau2);
+  for (const other of found.slice(1)) { const ll = logL(other.tau2); if (ll > top + 1e-10) { best = other; top = ll; } }
+  return best;
 }
 
 // ================= ML TAU² =================
@@ -418,17 +443,27 @@ export function tau2_GENQ(studies) {
 // Each function accepts a fitFn callback that supplies residuals + hat diagonals,
 // allowing the same algorithm to serve both intercept-only and regression paths.
 
-// The likelihood can have one peak at τ² = 0 and another above it. Fisher scoring stops at the
-// nearest one, so τ² = 0 is used if its likelihood is higher, as in metafor's rma.uni().
-function zeroIfHigher(r, vi, fitFn, isREML) {
-  if (!(r.tau2 > 0)) return r;
+// REML (useHat = true) and ML: fitFn as in tau2Core_REML()
+function likelihoodCore(vi, fitFn, seed, tol, maxIter, useHat) {
+  const at = tau2 => {
+    const fit = fitFn(tau2);
+    if (!fit) return null;
+    let score = 0, info = 0;
+    for (let i = 0; i < vi.length; i++) {
+      const wi = 1 / (vi[i] + tau2), c = useHat ? fit.free[i] : 1;
+      score += wi * wi * fit.e[i] * fit.e[i] - c * wi;
+      info  += c * wi * wi;
+    }
+    return [score, info];
+  };
   const logL = tau2 => {
     const fit = fitFn(tau2);
     if (!fit) return NaN;
     const ll = -0.5 * vi.reduce((s, v, i) => s + Math.log(v + tau2) + fit.e[i] ** 2 / (v + tau2), 0);
-    return isREML ? ll + 0.5 * logDetVcov(fit) : ll;
+    return useHat ? ll + 0.5 * logDetVcov(fit) : ll;
   };
-  return logL(0) > logL(r.tau2) + 1e-10 ? { ...r, tau2: 0, tau2Boundary: r.converged } : r;
+  const r = highestTau2(vi, at, logL, seed, tol, maxIter);
+  return { ...r, maxIters: maxIter, tau2Boundary: r.converged && r.tau2 === 0 };
 }
 
 // log|(X'WX)⁻¹|, from the correlation matrix so that it does not depend on the units of X
@@ -442,13 +477,13 @@ function logDetVcov({ vcov, W, logDetV }) {
 // REML core: Fisher scoring with leverage correction.
 // fitFn(tau2) → { e: residual[], free: (1 − hat-diagonal)[], W: sumW, vcov: (X'WX)⁻¹ if there are moderators, logDetV: its log-determinant if already known } | null
 export function tau2Core_REML(vi, fitFn, seed = 0, tol = tau2Step(vi), maxIter = 100) {
-  return zeroIfHigher(fisherScoringCore(vi, fitFn, seed, tol, maxIter, true), vi, fitFn, true);
+  return likelihoodCore(vi, fitFn, seed, tol, maxIter, true);
 }
 
 // ML core: Fisher scoring without leverage correction.
 // fitFn(tau2) → { e: residual[], W: sumW } | null
 export function tau2Core_ML(vi, fitFn, seed = 0, tol = tau2Step(vi), maxIter = 100) {
-  return zeroIfHigher(fisherScoringCore(vi, fitFn, seed, tol, maxIter, false), vi, fitFn, false);
+  return likelihoodCore(vi, fitFn, seed, tol, maxIter, false);
 }
 
 // PM core: Q(τ²) = Σ eᵢ²/(vᵢ+τ²) = df, where df = k − p, or the median of χ² for PMM, by Newton steps for 1/Q(τ²) = 1/df. The derivative of Q is

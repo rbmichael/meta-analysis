@@ -182,6 +182,15 @@ export function runCrosscheck(log = console.log) {
       const { filled } = trimFill(s, "DL", opt), m = meta([...s, ...filled], "DL");
       return { k0: filled.length, est: m.RE, se: m.seRE };
     }
+    if (name === "Highest maximum,") {      // pooled, or a regression on a, b and c; and the search of the worker of the permutation test, for the same model
+      const mods = ["a", "b", "c"].filter(key => key in s[0]), fit = mods.length ? metaRegression(s, mods.map(key => ({ key, type: "continuous" })), opt) : meta(s, opt);
+      const X = s.map(d => [1, ...mods.map(key => d[key])]), search = new Function("self", readFileSync(new URL("../../workers/perm.worker.js", import.meta.url), "utf8") + "\nreturn estimateTau2;")({});
+      return { tau2: fit.tau2, converged: Number(fit.convergence.converged), worker: search(Float64Array.from(X.flat()), Float64Array.from(s, d => d.yi), Float64Array.from(s, d => d.vi), s.length, X[0].length, opt) };
+    }
+    if (name === "Trim-and-fill,") {        // the side, and [L0, R0, Q0]: no number where metafor stops with an error, because Q0 is not defined or k₀ goes round in circles
+      const fits = ["L0", "R0", "Q0"].map(est => trimFill(s, opt, est)), pooled = fits.map(f => f.convergence.converged ? meta([...s, ...f.filled], opt) : null);
+      return { right: Number(fits[0].side === "right"), k0: fits.map((f, i) => pooled[i] ? f.filled.length : NaN), est: pooled.map(m => m?.RE), se: pooled.map(m => m?.seRE) };
+    }
     if (name === "Leave-one-out") return { tau2: influenceDiagnostics(s, opt).map(d => d.tau2_loo) };
     throw new Error("unknown analysis " + kind);
   };

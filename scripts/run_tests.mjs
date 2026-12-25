@@ -84,7 +84,7 @@ runTests();
   chk("perm.worker.js tau2Settled matches tau2.js",  settledOf(permWorker) !== undefined && settledOf(permWorker) === settledOf(read("../js/stats/tau2.js")));
   // Copies of whole functions
   const copyOf = (src, start) => { const at = src.replace(/\r/g, "").replace(/^export /gm, ""), i = at.indexOf(start); return i < 0 ? null : at.slice(i, at.indexOf(start.startsWith("function") ? "\n}" : "\n", i)); };
-  for (const [name, start, file] of [["separateHeavy", "function separateHeavy(", "core/linalg.js"], ["UNEVEN", "const UNEVEN =", "core/linalg.js"], ["fromTypical", "function fromTypical(", "core/utils.js"], ["withoutNoise", "const withoutNoise =", "core/utils.js"]]) {
+  for (const [name, start, file] of [["separateHeavy", "function separateHeavy(", "core/linalg.js"], ["UNEVEN", "const UNEVEN =", "core/linalg.js"], ["fromTypical", "function fromTypical(", "core/utils.js"], ["withoutNoise", "const withoutNoise =", "core/utils.js"], ["highestTau2", "function highestTau2(", "stats/tau2.js"]]) {
     const original = copyOf(read(`../js/${file}`), start);
     chk(`perm.worker.js ${name} matches ${file}`, original !== null && original.length > 15 && copyOf(permWorker, start) === original);
   }
@@ -208,6 +208,27 @@ runTests();
   }
 
   if (wiringPass) origLog("  ✅ All section*/doc* functions wired in body arrays");
+}
+
+// ===== CSS VARIABLES =====
+// Every variable that the style sheets, the page and the scripts use must be defined: with an undefined one the browser silently ignores the whole declaration, or
+// uses a fallback that does not follow the theme. In the scripts, also a name on its own in quotes counts as used, as in `var(${bad ? "--color-error" : "--fg-muted"})`.
+// Defined: "--x:" (style sheets, also the one of the HTML report) or setProperty("--x"). A name built from parts, such as `--plot-group-${i}`, stands for all that begin with it.
+{
+  origLog("\n===== CSS VARIABLES =====\n");
+  const ROOT = fileURLToPath(new URL("..", import.meta.url));
+  const files = ["index.html", ...["css", ...["core", "io", "plots", "ui"].map(d => join("js", d))].flatMap(d => readdirSync(join(ROOT, d)).filter(f => /\.(css|js)$/.test(f)).map(f => join(d, f)))];
+  const defined = new Set(), used = new Map();
+  for (const file of files) {
+    const text = readFileSync(join(ROOT, file), "utf8").replace(/\/\*[^]*?\*\/|<!--[^]*?-->/g, "").replace(file.endsWith(".js") ? /(^|\s)\/\/.*/gm : /$^/g, "$1");
+    for (const [, name] of text.matchAll(/(?<![\w-])(--[a-z][\w-]*)\s*:/g)) defined.add(name);
+    for (const [, name] of text.matchAll(/setProperty\(\s*["'`](--[a-z][\w-]*)/g)) defined.add(name);
+    for (const [, name] of text.matchAll(file.endsWith(".js") ? /(?:var\(\s*|["'`])(--[a-z][\w-]*)(?=["'`),\s$])/g : /var\(\s*(--[a-z][\w-]*)/g)) used.set(name, (used.get(name) ?? new Set()).add(file));
+  }
+  const missing = [...used].filter(([name]) => !(name.endsWith("-") ? [...defined].some(d => d.startsWith(name)) : defined.has(name)));
+  for (const [name, where] of missing) origLog(`  ❌ ${name} is not defined: ${[...where].join(", ")}`);
+  if (missing.length || used.size < 50) { failed = true; if (used.size < 50) origLog(`  ❌ only ${used.size} variables found: is this check still right?`); }
+  else origLog(`  ✅ All ${used.size} CSS variables that are used are defined`);
 }
 
 // ===== PLOT SMOKE TESTS =====

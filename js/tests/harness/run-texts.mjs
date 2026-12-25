@@ -582,7 +582,8 @@ console.log("--- Formulas of the analyses ---");
       const { filled, convergence } = trimFill(set, "DL", est), n = set.length;
       if (!convergence.converged) continue;
       // The side with too many studies, and the centre without the studies that were trimmed
-      const side = line(set.map(s => s.se), set.map(s => s.yi), set.map(s => s.w)).slope < 0 ? -1 : 1, sorted = set.map(s => ({ ...s, yi: side * s.yi })).sort((a, b) => a.yi - b.yi);
+      const { tau2 } = A.metaRegression(set.map(s => ({ ...s, mods: { se: s.se } })), [{ key: "se", type: "continuous" }], "DL");
+      const side = line(set.map(s => s.se), set.map(s => s.yi), set.map(s => 1 / (s.vi + tau2))).slope < 0 ? -1 : 1, sorted = set.map(s => ({ ...s, yi: side * s.yi })).sort((a, b) => a.yi - b.yi);
       const centre = A.meta(sorted.slice(0, n - filled.length), "DL").RE, order = sorted.map(s => s.yi - centre).sort((a, b) => Math.abs(a) - Math.abs(b));
       const S = sum(order, (d, j) => d > 0 ? j + 1 : 0), other = Math.max(0, ...order.map((d, j) => d < 0 ? j + 1 : 0));
       const raw = printed("guide-trimfill", `${est}${est === "L0" ? " (default)" : ""}: k₀ = `, { k: n, S, "largest rank on the other side": other });

@@ -1522,15 +1522,23 @@ Table II of the paper has p-values for both tests, but the study data (Cochrane 
 
 ### Benchmark PB-7: Trim-and-fill (L0, R0, Q0 estimators)
 
-**Algorithm** (Duval & Tweedie 2000; metafor 4.8-0 implementation):
+**Algorithm** (Duval & Tweedie 2000; as in metafor 5.2-1):
 
-Side detection: WLS regression yᵢ ~ [1, √vᵢ] with weights 1/vᵢ. Slope < 0 →
-side="right" (imputed studies are on the right; negate all yᵢ so the excess
-side becomes the most negative). Fallback to count-based detection when
-regression is singular (e.g. all vᵢ equal).
+Side detection: random-effects regression yᵢ ~ [1, √vᵢ] with the τ² estimator of
+the model, so with weights 1/(vᵢ + τ²). Slope < 0 → side="right" (imputed studies
+are on the right; all yᵢ are negated), otherwise side="left". Until 2026-12 the app
+used the weights 1/vᵢ of Egger's test, which gives another side in about 5% of random
+datasets. A published example is Konstantopoulos (2011, `dat.konstantopoulos2011`,
+k = 56, REML, L0): metafor imputes 11 studies on the right, pooled 0.206 instead of 0.128;
+the fixed-effect slope has the other sign, and the app imputed none.
+
+If all vᵢ are equal there is no slope, and metafor stops with an error. The app then
+counts the studies on both sides of the pooled estimate, and fills in on the side
+with fewer. A slope below 1e-10 of its SE counts as 0 (side="left"): it is the rounding
+error of effects that are symmetric.
 
 Working-scale convention: after optional negation all further calculations treat
-the excess side as the left (negative) end of the sorted array.
+the excess side as the right (largest) end of the sorted array.
 
 Iterative algorithm (same structure for L0, R0, Q0):
 1. Sort yᵢ ascending (in working scale). Initialise k0 = 0.
@@ -1602,20 +1610,20 @@ tf_Q0 <- trimfill(res_rr, estimator="Q0")
 
 This dataset was constructed to produce clearly different k0 values across the
 three estimators (L0=4, R0=3, Q0=6), making it ideal for unit-testing all paths.
-Side detection: side="right" (negated internally); filling adds studies on the
+Side detection: side="left" (positive slope, not negated); filling adds studies on the
 left (negative yi) side.
 
 Data:
 ```
-yi:  −1.0  −0.8  −0.6  −0.4  −0.2   0.0   0.2   0.4   0.5   0.8   1.2   1.8
-vi:   0.30  0.20  0.40  0.10  0.15  0.20  0.25  0.35  0.80  1.00  1.20  1.50
+yi:  −1.0  −0.8  −0.6  −0.4  −0.2   0.0   0.1   0.3   0.5   0.8   1.2   1.8
+vi:   0.30  0.20  0.40  0.10  0.15  0.20  0.50  0.60  0.80  1.00  1.20  1.50
 ```
 
-R code (metafor 4.8-0):
+R code (metafor 5.2-1):
 ```r
 library(metafor)
-yi <- c(-1.0,-0.8,-0.6,-0.4,-0.2, 0.0, 0.2, 0.4, 0.5, 0.8, 1.2, 1.8)
-vi <- c( 0.30,0.20,0.40,0.10,0.15,0.20,0.25,0.35,0.80,1.00,1.20,1.50)
+yi <- c(-1.0,-0.8,-0.6,-0.4,-0.2, 0.0, 0.1, 0.3, 0.5, 0.8, 1.2, 1.8)
+vi <- c( 0.30,0.20,0.40,0.10,0.15,0.20,0.50,0.60,0.80,1.00,1.20,1.50)
 res <- rma(yi, vi, method="DL")
 for (est in c("L0","R0","Q0")) {
   tf <- trimfill(res, estimator=est)
@@ -1629,7 +1637,7 @@ for (est in c("L0","R0","Q0")) {
 | R0        |  3 |  −0.3302   |
 | Q0        |  6 |  −0.4490   |
 
-All values verified against metafor 4.8-0 (tolerance 0.001).
+All values verified against metafor 5.2-1 (tolerance 0.001).
 
 ---
 
@@ -1647,21 +1655,26 @@ Warning: NaNs produced
 Error in if (k0.new < 0) ... : missing value where TRUE/FALSE needed
 ```
 
-The discriminant `2k² − 4·Sr + ¼` goes negative on the trimmed dataset, making
-the Q0 formula undefined. R cannot recover from this.
+The discriminant `2k² − 4·Sr + ¼` is negative for the centre of the trimmed data, so Q0 has no value.
 
-JS behaviour (trimfill.js): the iterative algorithm tries k0=3 on the first pass
-(full-k discriminant is positive: disc=4.25), then re-runs with 3 studies trimmed.
-On the trimmed set of 3 studies the discriminant becomes −3.75 < 0. JS detects
-`disc < 0` and breaks immediately with `k0=0`, `converged=false`,
-`reason='q0_disc_negative'` — no fill is applied. This is a graceful degradation
-where R errors fatally.
+**Trim-and-fill has no result** in the app where `trimfill()` stops with an error:
 
-**Expected JS output (no fill; pooled = original 6 studies, DL):**
+| Case | `convergence.reason` | metafor 5.2-1 |
+|---|---|---|
+| fewer than 3 studies | `few_studies` | error |
+| k0 does not settle in 100 rounds | `max_iters` | "Trim and fill algorithm did not converge." |
+| negative number under the root of Q0 | `q0_disc_negative` | the error above |
+| R0, and all effects are on one side of the centre or at it | `r0_one_side` | "argument must be coercible to non-negative integer" |
+
+`trimFill()` then returns no filled studies. The screen and both reports give the reason (`trimFillProblem()` in `sections.js`), and no k0 or adjusted estimate.
+Before, they said "k₀ = 0", or gave the last k0 with an adjusted estimate. The one exception is data with equal vᵢ, where metafor has no slope for the side and the app counts (see PB-7).
+The interval of the adjusted estimate uses the chosen CI method; metafor's is always the normal one.
+
+**Expected in the benchmark (no filled studies, so the pooled result of the 6 studies, DL):**
 
 | Field   | Value       |
 |---------|-------------|
-| k0      | 0           |
+| filled  | 0           |
 | b_tf    | 0.19309212  |
 | se_tf   | 0.13800816  |
 | tau2_tf | 0.02782229  |
@@ -3312,6 +3325,25 @@ Checked with 900 random datasets made to cause this (k = 3 to 14, one very preci
 search of the likelihood. τ² = 0 was better than the app's estimate in 130 with ML and 1 with REML before, and in none after. With ML, metafor is
 still below the best likelihood in 79.
 
+**REML and ML find the highest maximum (2026-12-26).** Plain Fisher scoring can step to and fro over the maximum ("did not converge", with a τ² that can be far off), or stop at the lower of two maxima, also if that is not at 0.
+`highestTau2()` in `tau2.js` corrects a step when the last two show that it is far too long or too short, and then looks for other maxima; it explains why it can stop looking at max(vᵢ) − 2·min(vᵢ). The worker of the permutation test has a copy.
+The tolerance and the largest number of iterations are the same. Checked against a dense search of the likelihood (k = 3 to 23, SEs from 0.02 to 1, τ from 0 to 1):
+
+| Random data | | below the highest maximum | not converged | mean iterations |
+|---|---|---|---|---|
+| 2.6 million, pooled | REML | 890 → 5 | 863 → 0 | 11.2 → 8.1 |
+| | ML | 784 → 49 | 4608 → 0 | 10.0 → 7.0 |
+| 174,000, 1 to 3 moderators | REML | 125 → 1 | 652 → 0 | 11.5 → 8.1 |
+| | ML | 28 → 1 | 382 → 0 | 10.4 → 5.7 |
+
+- Where the old result had converged at the highest maximum, τ² is the same to 1e-9 (in one dataset it now is at a higher maximum, which the dense search had missed).
+- **What is left** is a very narrow maximum close to 0, where the other one is: the log-likelihood is then less than 0.01 below the highest one, and τ² is 0 instead of about 0.0001 to 0.002. That is about 2 in a million datasets with REML and 2 in 100,000 with ML.
+  Rarer still, two maxima lie within one step of the search; the difference in log-likelihood was then below 0.01 too.
+- With 1 to 3 variances of 1e-8 to 1e-4 next to much larger ones, no result for 78,000 datasets was below the highest maximum, and all converged (before, 2.5% did not in regressions with REML).
+- **metafor** 5.2-1 mostly stops with an error where Fisher scoring steps to and fro, and reaches the maximum with `control = list(stepadj = .5, maxiter = 1000)`. With two maxima it can also stop at the lower one.
+- So "Highest maximum" in `crosscheck.R` compares 14 of these datasets (page and worker) with an own maximisation in R, not with `rma()`.
+- The three-level and multivariate models have searches of their own, from several starting points; the location-scale model is described below.
+
 **The iterations for τ² stop at a step of 1e-10 × max(1, typical variance) (2026-12-25).** It was 1e-10, whatever the units. If the variances are about 1e6 or more, that is below the rounding errors of τ²,
 and the app said "did not converge" although the results were right. The typical variance is the median, which one study with a very large or very small variance does not change. Share of 500 random datasets
 (k = 5 to 24, vi = 0.01 to 0.3, effects and SEs multiplied by a factor) that were flagged, before and after:
@@ -3358,9 +3390,9 @@ there: with yᵢ = (10, 110, 50, −80, 220), vᵢ = (1e-8, 1e4, 1e4, 1e4, 1e4) 
 Results for 1000 random datasets with 1 to 3 variances of 1e-8 to 1e-4 and the others 1 to 1e7 (k = 4 to 13), checked with exact fractions:
 
 - **PM and PMM**, with and without a moderator (EB and DLIT use the same function): τ² was the solution of its equation in all. Before, it was not in about 15%, mostly without a warning.
-- **REML and ML:** every result without a warning was a stationary point of the likelihood, or 0. "Did not converge" remains for 0.3 to 0.4%, and in regressions for 0.7% (ML) and 2.8% (REML), where Fisher scoring is slow. Before, 2 to 6% had
-  another value without a warning. Which of two maxima is found has not changed, and can differ from metafor: for yᵢ = (1000, 1100, 5000, −8000, 12000, 3000), vᵢ = (1e-4, 1e-4, 1e7, 1e7, 1e7, 1e7) REML gives 5048.8 (restricted log-likelihood −48.40
-  without the constant), metafor 28368413 (−47.07).
+- **REML and ML:** every result without a warning was a stationary point of the likelihood, or 0. Before, 2 to 6% had
+  another value without a warning. Of several maxima the highest is now taken, and all converge (see "REML and ML find the highest maximum" above): for yᵢ = (1000, 1100, 5000, −8000, 12000, 3000), vᵢ = (1e-4, 1e-4, 1e7, 1e7, 1e7, 1e7) REML gave 5048.8 (restricted log-likelihood −48.40
+  without the constant), and now, as metafor, 28368413 (−47.07).
 
 **Regression with such weights.** If a study has more than a million times the weight of another, X′WX loses the contribution of the other studies in rounding, and from a ratio of 1e14 a regression was called collinear. The columns of X are then combined so that
 the studies with the most weight are apart (`separateHeavy()` in `linalg.js`). Other data are calculated as before. For these studies 1 − h, the residual and log|(X′WX)⁻¹|

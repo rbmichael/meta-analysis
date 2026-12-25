@@ -3857,6 +3857,20 @@ export function runTests() {
     tfchk("maxIter=0 → k0=0 regardless of data", trimFill(asym, "DL", 0).filled.length, 0);
   }
 
+  // ---- The side on which studies are missing ----
+  // run-crosscheck.mjs compares it with metafor for random data. Here: effects that are symmetric, so that the slope is 0 (metafor 5.2-1: "left" for all of these),
+  // and equal variances, for which there is no slope and metafor has no result: the side with fewer studies
+  console.log("--- side ---");
+  {
+    const set = (yi, vi, u = 1) => yi.map((y, i) => ({ label: `S${i + 1}`, yi: y * u, vi: vi[i] * u * u }));
+    for (const u of [1, 3, 0.1]) for (const method of ["DL", "REML"])
+      tfchk(`symmetric effects times ${u}, ${method}`, trimFill(set([-2, -1, -0.5, 0.5, 1, 2], [0.4, 0.1, 0.05, 0.05, 0.1, 0.4], u), method).side, "left");
+    const uneven = [0, 0.1, 1.5, 2, 2.5], equal = Array(5).fill(0.04);
+    tfchk("equal variances, more studies above the centre", trimFill(set(uneven, equal)).side, "left");
+    tfchk("  and below it", trimFill(set(uneven.map(y => -y), equal)).side, "right");
+    tfchk("fewer than 3 studies: no side", trimFill(set([1, 2], equal)).side, null);
+  }
+
   // ---- BCG log-OR DL: k0=0 (cross-validated against metafor 4.8-0) ----
   // All three estimators give k0=0; trim-and-fill detects no asymmetry.
   // Previous tests asserted k0=10, which was derived from an incorrect algorithm.
@@ -8690,8 +8704,8 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
   console.log("--- the same data on a larger scale ---");
   {
     const bcg = BENCHMARKS[0].data.map((s, i) => ({ yi: s.yi, vi: s.vi, mods: { x: i % 5 } })), x = [{ key: "x", type: "continuous" }], methods = ["REML", "ML", "EBLUP", "PM", "EB", "PMM", "GENQM", "DLIT"];
-    // Here the iterations of ML need more than 100 steps: also on another scale
-    const slow = { ML: [[-0.08, 0.47, 0.59, 0.45, -0.16, -0.2], [0.004, 0.07, 0.3, 0.09, 0.001, 0.4]] };
+    // Plain Fisher scoring needs more than 100 steps for ML here. The highest maximum is at 0 (R: highest() in scripts/crosscheck.R)
+    const slow = [-0.08, 0.47, 0.59, 0.45, -0.16, -0.2].map((yi, i) => ({ yi, vi: [0.004, 0.07, 0.3, 0.09, 0.001, 0.4][i] }));
     const times = (rows, c) => rows.map(s => ({ ...s, yi: c * s.yi, vi: c * c * s.vi })), near = (a, b) => Math.abs(a - b) <= 1e-8 * Math.abs(b), base = {};
     for (const c of [1, 1e3, 1e4, 1e5, 1e6, 1e7]) {
       const wrong = [], rows = times(bcg, c);
@@ -8702,11 +8716,21 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
         if (!r.convergence.converged || !g.convergence.converged || !now.every((v, i) => near(v, base[m][i]))) wrong.push(m);
       }
       cpTrue(`effects × ${c}: converged, the same results${wrong.length ? ` (not ${wrong.join()})` : ""}`, wrong.length === 0);
-      cpTrue(`effects × ${c}: a real failure is still reported`, Object.entries(slow).every(([m, [yi, vi]]) => !meta(times(yi.map((y, i) => ({ yi: y, vi: vi[i] })), c), m).convergence.converged));
+      const found = meta(times(slow, c), "ML");
+      cpTrue(`effects × ${c}: data with slow iterations: the highest maximum`, found.convergence.converged && found.tau2 === 0);
+      cpTrue(`effects × ${c}: a real failure is still reported`, [tau2_REML, tau2_ML].every(f => !f(rows, undefined, 2).converged));      // 2 steps are too few
     }
     const step = v => tau2Step(v) / 1e-10;
     cpTrue("step: 1e-10 up to a median variance of 1", tau2Step([0.2, 1, 1e8]) === 1e-10);
     cpTrue("step: one huge or tiny variance does not count", Math.abs(step([100, 1e12]) - 100) < 1e-9 && Math.abs(step([1e-6, 400, 500]) - 400) < 1e-9);
+  }
+
+  console.log("--- REML and ML: data that cannot be used give an answer, not an endless search ---");
+  {
+    const make = (yi, vi) => yi.map((y, i) => ({ yi: y, vi: vi[i], se: Math.sqrt(vi[i]), w: 1 / vi[i] })), vi = [0.1, 0.5, 1, 3];
+    const cases = { "effects of 1e306": make([-1.24e51, 5.92e302, 2.68e264, -4.68e306, -1.28e136], [1.5e-5, 1.2e-6, 2.2e-5, 1.7e-4, 1.7e-4]), "an effect that is NaN": make([1, NaN, 2, 3], vi),
+      "an infinite effect": make([1, Infinity, 2, 3], vi), "a variance of 0": make([1, 5, 2, 3], [0, 0.5, 1, 3]), "a negative variance": make([1, 5, 2, 3], [-0.1, 0.5, 1, 3]) };
+    for (const [name, rows] of Object.entries(cases)) cpTrue(`${name}: REML and ML end`, [tau2_REML, tau2_ML].every(f => typeof f(rows).tau2 === "number"));
   }
 
   console.log("--- location-scale model: a better solution, with small variances ---");
