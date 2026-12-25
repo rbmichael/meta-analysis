@@ -2495,7 +2495,7 @@ export const PUB_BIAS_BENCHMARKS = [
   // ----------------------------------------------------------------
   // BCG Vaccine — Orwin fail-safe N with non-default trivial threshold
   // Same 13-study dataset as PUB_BIAS_BENCHMARKS[0].
-  // trivial=0.2, direction="auto" (FE<0 → signMul=-1, same Rosenthal N due to squaring)
+  // trivial=0.2; Rosenthal's N does not depend on it
   // Orwin = max(0, k * (|FE| − |trivial|) / |trivial|)
   //       = max(0, 13 * (0.4361 − 0.2) / 0.2) ≈ 15.35 → 15
   // R: fsn(yi, vi, data=bcg_esc, type="Orwin", target=0.2)
@@ -2524,7 +2524,6 @@ export const PUB_BIAS_BENCHMARKS = [
       failSafe: { rosenthal: 607, orwin: 16 },
     },
     fsnTrivial: 0.2,
-    fsnDirection: "auto",
     citation: "Colditz et al. (1994) JAMA 271:698–702. dat.bcg in metafor. Orwin FSN with trivial=0.2, R-verified (generate.R FSN-2).",
   },
 
@@ -3923,7 +3922,7 @@ export const THREE_LEVEL_BENCHMARKS = [
       df:           11,
       k:            12,
       kCluster:     4,
-      logLik:       7.6244283846,
+      logLik:       -1.24144216,
     },
   },
   {
@@ -3965,7 +3964,7 @@ export const THREE_LEVEL_BENCHMARKS = [
       df:           13,
       k:            14,
       kCluster:     5,
-      logLik:       6.4180830762,
+      logLik:       -4.20858919,
     },
   },
   {
@@ -4004,7 +4003,7 @@ export const THREE_LEVEL_BENCHMARKS = [
       df:           11,
       k:            12,
       kCluster:     4,
-      logLik:       9.4393719911,
+      logLik:       -1.58789041,
     },
   },
   {
@@ -4044,15 +4043,14 @@ export const THREE_LEVEL_BENCHMARKS = [
       df:           13,
       k:            14,
       kCluster:     5,
-      logLik:       8.6849558354,
+      logLik:       -4.18018363,
     },
   },
 ];
 
 // LS_BENCHMARKS — Location-scale model (lsModel) benchmarks
 // All values R-verified (metafor 4.8.0, rma(..., scale=~..., method="ML")).
-// LL uses JS convention: omits -k/2·log(2π) constant.
-// JS LL = R_LL + k/2·log(2π).
+// LL is metafor's logLik().
 // R field names: b=location(beta), alpha=scale(gamma), va=vcov(gamma), vb=vcov(beta).
 // R QS = Wald test for scale moderators (= JS QM_scale); matches JS QM_scale exactly.
 // generate.R block: ## LS-A, ## LS-B, ## LS-C
@@ -4090,12 +4088,12 @@ export const LS_BENCHMARKS = [
       tau2_mean: 0.2800279,
       QE:        152.2330,
       QEdf:      12,
-      LL:        -0.7188754,
+      LL:        -12.6650763,
       k: 13, p: 1, q: 1,
       locColNames:   ["intercept"],
       scaleColNames: ["intercept"],
     },
-    citation: "Colditz et al. (1994) dat.bcg. R-verified (metafor 4.8.0, rma(yi,vi,scale=~1,method='ML')). LL uses JS convention (omits -k/2·log(2π)).",
+    citation: "Colditz et al. (1994) dat.bcg. R-verified (metafor 4.8.0, rma(yi,vi,scale=~1,method='ML')).",
   },
 
   // ----------------------------------------------------------------
@@ -4129,7 +4127,7 @@ export const LS_BENCHMARKS = [
       se_gamma:  [3.150041, 0.0934749],
       tau2_i:    [0.2945970, 0.3100670, 0.2918680, 0.3057690, 0.2550280, 0.2945970,
                   0.2622480, 0.2550280, 0.2721930, 0.2918680, 0.2610300, 0.2798990, 0.2798990],
-      LL:        -0.7176281,
+      LL:        -12.663829,
       QM_scale:  0.0024776,
       QM_scaleDf: 1,
       k: 13, p: 1, q: 2,
@@ -4176,7 +4174,7 @@ export const LS_BENCHMARKS = [
       QM_locDf:  1,
       QM_scale:  0.2791713,
       QM_scaleDf: 1,
-      LL:        4.406911,
+      LL:        -7.5392903,
       k: 13, p: 2, q: 2,
       locColNames:   ["intercept", "ablat"],
       scaleColNames: ["intercept", "ablat"],

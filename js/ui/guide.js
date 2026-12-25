@@ -1461,7 +1461,8 @@ mean μ is concentrated out analytically (REML concentrated likelihood), reducin
 optimisation to a 2-dimensional problem over (log σ²<sub>within</sub>,
 log σ²<sub>between</sub>). BFGS is used for optimisation.</p>
 <p>The pooled estimate μ̂ and its standard error then follow from the
-estimated components, and inference uses a standard normal (z) distribution.</p>
+estimated components, and inference uses a standard normal (z) distribution. The log-likelihood that is shown
+has all its constants, as in metafor's <code>rma.mv()</code>. Do not compare one of REML with one of ML.</p>
 
 <h4>Variance components and decomposed I²</h4>
 <p>With a typical sampling variance v* = (k − 1) / (Σw − Σw² / Σw), where w = 1/v<sub>ij</sub> and k is the
@@ -1829,9 +1830,8 @@ rule of thumb: FSN &gt; 5k + 10 suggests robustness.</p>
 FSN can be very large even when the evidence base is fragile. Trim-and-fill
 and selection models are generally preferred as they also adjust the point
 estimate.</p>
-<p><strong>Direction:</strong> the <em>Direction</em> setting sets the sign of
-Rosenthal's sum of z-values. It does not change either number, because the sum is
-squared and Orwin's fail-safe N uses the size of the effect.</p>`,
+<p>The direction of the effect does not matter: Rosenthal's sum of z-values is squared, and Orwin's
+fail-safe N uses the size of the effect. Studies in opposite directions do cancel out in both.</p>`,
         citations: [
           "Rosenthal, R. (1979). The file drawer problem and tolerance for null results. <em>Psychological Bulletin, 86</em>(3), 638–641.",
           "Becker, B. J. (2005). Failsafe N or file-drawer number. In H. R. Rothstein, A. J. Sutton, & M. Borenstein (Eds.), <em>Publication bias in meta-analysis</em> (pp. 111–125). Wiley.",
@@ -2420,8 +2420,9 @@ approximations used by the standard Wald test can be anti-conservative.</p>
   the same method as the original model, then refit WLS.</li>
   <li>Repeat nPerm times to build the null distribution of Q<sub>M</sub> under
   H₀: no moderator relationship.</li>
-  <li>Permutation p-value = #{Q<sub>M,perm</sub> ≥ Q<sub>M,obs</sub>} / nPerm
-  (the observed Q<sub>M</sub> is placed at position 0, so it always counts once).</li>
+  <li>Permutation p-value = #{Q<sub>M,perm</sub> ≥ Q<sub>M,obs</sub>} / nPerm. The observed order is
+  one of the nPerm, so it counts once. Statistics that differ from Q<sub>M,obs</sub> by less than 1.5 × 10<sup>−8</sup>,
+  so only by rounding error, count as equal, as in metafor.</li>
 </ol>
 <p><strong>Interpretation:</strong> The permutation p-value is exact (up to Monte
 Carlo error) for the null hypothesis that there is no relationship between the
@@ -2437,8 +2438,8 @@ Knapp-Hartung factor of each permuted fit for Knapp-Hartung, F-statistics for t,
   null — the effect sizes and sampling variances remain paired, only the
   moderator labels are shuffled.</li>
   <li>Very small k (< 5) limits the minimum achievable p-value:
-  with k = 5 there are only 5! = 120 distinct permutations, so p < 0.01 is
-  impossible without ties.</li>
+  with k = 5 there are only 5! = 120 orders, so p cannot be below 1/120 = .008,
+  and the limit is higher if studies share a moderator value.</li>
   <li>Re-estimating τ² per permutation matches the default behaviour of
   metafor's <code>permutest()</code> and gives exact inference under the
   random-effects model.</li>
@@ -2842,8 +2843,8 @@ the range within which a new study's true effect is expected to fall with
 substantial heterogeneity.</p>
 <p>An axis shows only values that the measure can have, such as 0 to 1 for a proportion. An
 interval that goes beyond them is cut off at the edge of the axis and has an arrow there, and the
-title of the axis says so. For arcsine proportions (PAS, PFT) and R² (ZR2) such a limit is shown as 0 or 1, and the
-interval ends there without an arrow. A limit without end (∞) has an arrow too. This is the same in the other
+title of the axis says so. For proportions (PR, PLN, PAS, PFT), R² (ZR2) and Cronbach's α (ABT, AHW) such a limit is
+shown as 0 or 1, and the interval ends there without an arrow. A limit without end (∞) has an arrow too. This is the same in the other
 plots of effects.</p>
 <p>With groups, the studies stand under the name of their group, and the diamond is the pooled
 estimate of all studies. The estimate of each group is in the subgroup table and the orchard plot.</p>`,
@@ -3569,6 +3570,9 @@ when exported.</p>`,
   <li><strong>ABT</strong> — Bonett's (2002) log transform gives better variance stabilisation across a wide range of α values and is generally preferred over ARAW. The pooled estimate is back-transformed to the α scale for display.</li>
   <li><strong>AHW</strong> — Hakstian &amp; Whalen's (1976) cube-root transform. Similar properties to ABT. The pooled estimate is back-transformed to the α scale for display.</li>
 </ul>
+<p>With ABT and AHW, a confidence limit that comes out below α = 0 is shown as 0, and with AHW one above 1 as 1, as in metafor
+(<code>transf.iabt</code>, <code>transf.iahw</code>). For α = 0.05 with 3 items and 12 people, ABT gives 0.050 [0.000, 0.675]. ARAW has no
+transformation, so its limits are shown as they are.</p>
 
 <p>All three implementations match metafor's <code>escalc(measure="ARAW"/"ABT"/"AHW")</code> formulas.</p>`,
         citations: [

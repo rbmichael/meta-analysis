@@ -115,7 +115,7 @@ Output files follow the pattern `results_<SPEC>.txt`. They are committed alongsi
 
 Each snapshot's `=== KNOWN DIVERGENCES ===` section lists expected differences between the app and metafor. Recurring ones:
 
-- **Log-likelihood constants** — JS `evalLL` omits normalising constants (`-k/2·log(2π)`, `+½·log|X'X|`) that are constant in θ and irrelevant for optimisation. LRTs cancel the offset; raw LL values differ by a fixed constant documented per script.
+- **Log-likelihood constants, selection models** — the log-likelihoods that `compare_selection.R` prints can differ from the app's by a constant; its snapshots say how. LRTs do not depend on it. The other models have the same log-likelihood as metafor.
 - **Beta selection model se_mu** — metafor's default integration is too coarse for this SE. See `docs/benchmark-data.md`, "Continuous selection models".
 - **Cook's D** — metafor normalises by `(p+1)`; JS uses `W·Δ²` directly. Values differ by a factor of 2 for intercept-only models.
 - **Externally vs internally studentized residuals** — metafor `rstudent` uses LOO variance; JS `stdResidual` uses full-model variance.

@@ -14,8 +14,7 @@
 //                     rveRho                                    (RVE within-cluster correlation),
 //                     rveMode                                   ("corr" | "hier" — RVE weighting mode),
 //                     threeLevelMethod                          ("REML" | "ML" — three-level estimation),
-//                     fsnTrivial                                (Orwin trivial threshold, default 0.1),
-//                     fsnDirection                              ("auto" | "positive" | "negative")
+//                     fsnTrivial                                (Orwin trivial threshold, default 0.1)
 //                     Typed settings (bayesMu0, bayesSigmaMu, bayesSigmaTau, fsnTrivial, selCuts, selWeights, mv.rho)
 //                     are saved as the text in the field, also if it cannot be used. Numbers are accepted.
 //   moderators    — array of { name, type } objects
@@ -36,7 +35,7 @@ export const SESSION_VERSION = 1;
 //                     tfEstimator, useTFAdjusted, bayesMu0, bayesSigmaMu, bayesSigmaTau,
 //                     selMode, selPreset, selWeightFn, selSides, selCuts, selWeights, selDirection,
 //                     mccMethod, rveRho, rveMode,
-//                     threeLevelMethod, fsnTrivial, fsnDirection }
+//                     threeLevelMethod, fsnTrivial }
 // savedModerators — array of { name, type }
 // studies         — array of { study, inputs, group, moderators }
 // rob             — { domains: string[], data: { [label]: { [domain]: string } } }

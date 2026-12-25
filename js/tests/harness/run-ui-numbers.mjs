@@ -173,8 +173,8 @@ for (const [label, text] of [["the exported file", csv], ["a file from version 1
   chk(`importing ${label} gives the same table`, tableValues() === before, tableValues());
 }
 
-console.log("--- Limits that a proportion or R² cannot have ---");
-// e <- escalc(type, xi, ni) (ZR2: r2i, ni, mi = 1), r <- rma(yi, vi, data = e, control = list(threshold = 1e-12)), f = transf.iarcsin (ZR2: transf.ztor2(pmax(x, 0))):
+console.log("--- Limits that a proportion, R² or Cronbach's α cannot have ---");
+// e <- escalc(type, xi, ni) (ZR2: r2i, ni, mi = 1; ABT and AHW: ai, mi, ni), r <- rma(yi, vi, data = e, control = list(threshold = 1e-12)), f = transf.iarcsin (ZR2: transf.ztor2(pmax(x, 0)), ABT: transf.iabt, AHW: transf.iahw):
 // predict(r, transf = f), the same with method = "EE", summary(e, transf = f), leave1out(r, transf = f), cumul(r, transf = f), the rows 1, 3, 5 and 2, 4, 6 with rma(),
 // f() of the estimate and the t limits of lm(yi ~ sqrt(vi), weights = 1/vi), and of those of hc() with method = "DL"
 const BEYOND = {
@@ -193,10 +193,20 @@ const BEYOND = {
     loo: ["0.102 0.011 0.254", "0.095 0.006 0.258", "0.045 0.002 0.139", "0.086 0.003 0.248", "0.108 0.012 0.269", "0.059 0.000 0.204"],
     cum: ["0.001 0.000 0.192", "0.010 0.000 0.129", "0.087 0.000 0.372", "0.081 0.000 0.280", "0.059 0.000 0.204", "0.081 0.007 0.214"],
     groups: ["0.075 0.000 0.355", "0.092 0.008 0.241"], pet: "0.263 0.000 0.956", hc: "0.086 0.002 0.259" },
+  ABT: { rows: [[0.05, 3, 12], [0.3, 5, 30], [0.5, 4, 25], [0.12, 6, 15], [0.62, 8, 40], [0.2, 3, 14]], pooled: "0.408 0.173 0.576", pi: "0.002 0.648", fe: "0.432 0.249 0.570",
+    study: ["0.050 0.000 0.675", "0.300 0.000 0.610", "0.500 0.025 0.743", "0.120 0.000 0.621", "0.620 0.385 0.765", "0.200 0.000 0.700"],
+    loo: ["0.434 0.201 0.599", "0.426 0.143 0.615", "0.369 0.051 0.581", "0.443 0.211 0.607", "0.302 0.017 0.505", "0.425 0.177 0.598"],
+    cum: ["0.050 0.000 0.675", "0.249 0.000 0.551", "0.355 0.030 0.571", "0.316 0.013 0.526", "0.425 0.177 0.598", "0.408 0.173 0.576"],
+    groups: ["0.538 0.329 0.683", "0.237 0.000 0.505"], pet: "0.785 0.427 0.919", hc: "0.432 0.230 0.581" },
+  AHW: { rows: [[0.9, 2, 3], [0.99, 3, 4], [0.6, 2, 4], [0.97, 4, 5], [0.1, 2, 6], [0.8, 2, 5]], pooled: "0.917 0.738 0.987", pi: "0.409 1.000", fe: "0.966 0.921 0.989",
+    study: ["0.900 0.152 1.000", "0.990 0.950 1.000", "0.600 0.000 0.997", "0.970 0.885 0.998", "0.100 0.000 0.947", "0.800 0.032 0.994"],
+    loo: ["0.907 0.659 0.991", "0.859 0.569 0.977", "0.937 0.787 0.992", "0.866 0.511 0.987", "0.961 0.886 0.993", "0.927 0.730 0.993"],
+    cum: ["0.900 0.152 1.000", "0.987 0.944 0.999", "0.951 0.715 1.000", "0.977 0.939 0.995", "0.927 0.730 0.993", "0.917 0.738 0.987"],
+    groups: ["0.679 0.000 0.950", "0.977 0.937 0.995"], pet: "1.000 0.989 1.000", hc: "0.966 0.765 1.000" },
 };
 const three = text => (text?.replace(/−/g, "-").match(/-?\d+(?:\.\d+)?/g) ?? []).map(v => Number(v).toFixed(3)).join(" ");
 const names = ["Alba", "Bora", "Cato", "Dina", "Egon", "Fred"], groupOf = ["odd", "even"];
-const plain = text => text.replace(/SE(?: \([^)]*\))? = [\d.]+|95% CI/g, "");
+const plain = text => text.replace(/SE(?: \([^=]*\))? = [\d.]+|95% CI/g, "");
 for (const [type, e] of Object.entries(BEYOND)) {
   fill(type, e.rows.map((r, i) => [names[i], ...r, groupOf[i % 2], ""]));
   await run();
@@ -218,7 +228,7 @@ for (const [type, e] of Object.entries(BEYOND)) {
   const html = await report(), forest = reportPlots(html, "Forest Plot")[0].textContent;
   const texts = { "on screen": ["results", "studyTable", "subgroupTable", "sensitivityPanel", "pubBiasStats", "forestPlot"].map(screenText).join(" | "), "in the HTML report": htmlText(html), "in the Word report": await wordText() };
   for (const [where, text] of Object.entries(texts)) {
-    const found = [...text.matchAll(/(\d\.\d+)(?:, SE[^=]*= [\d.]+)?,?(?: 95% CI)? \[(-?[\d.]+), (-?[\d.]+)\]/g)], wrong = found.filter(([, y, lo, hi]) => !(+lo <= +y && +y <= +hi));
+    const found = [...text.replace(/−/g, "-").matchAll(/(-?\d\.\d+)(?:, SE[^=]*= [\d.]+)?,?(?: 95% CI)? \[(-?[\d.]+), (-?[\d.]+)\]/g)], wrong = found.filter(([, y, lo, hi]) => !(+lo <= +y && +y <= +hi));
     chk(`${type}: ${found.length} estimates inside their intervals ${where}`, found.length > 5 && !wrong.length, wrong.map(w => w[0]).slice(0, 5));
   }
   chk(`${type}: the forest plot of the report`, e.study.every(w => three(forest.replace(/%/g, "% ")).includes(w)), forest.slice(0, 300));
@@ -335,5 +345,19 @@ await run();
 chk("  and the RVE settings are back", $("rveSettings").style.display !== "none" && $("rveSection").style.display !== "none", [$("rveSettings").style.display, $("rveSection").style.display]);
 const left = ["results", "studyTable", "subgroupTable", "sensitivityPanel", "influenceDiagTable", "pubBiasStats", "selectionModelPanel"].filter(id => $(id).style.display !== "none" && screenText(id).includes("GLMM"));
 chk("with REML the notes are gone", [...notes, "pUniformNote"].every(id => $(id).hidden && !$(id).textContent) && !left.length, [notes.filter(id => !$(id).hidden), left]);
+
+console.log("--- Permutation test: the observed order counts once ---");
+// No other order comes near: permutest(rma(yi, vi, mods = ~ x + z), iter = 99, exact = FALSE) gives 1/99 for the model and for x with every seed; for z it depends on the seed
+fill("GENERIC", [0.11, 0.19, 0.42, 0.5, 0.88, 1.12, 1.6, 2.31].map((y, i) => [`T${i + 1}`, y, [0.02, 0.03, 0.015, 0.04, 0.02, 0.05, 0.03, 0.02][i], "", ""]));
+addModerator("x", [1, 2, 4, 5, 9, 11, 16, 23]); addModerator("z", [3, 1, 4, 1, 5, 9, 2, 6]);
+choose("tauMethod", "REML"); choose("ciMethod", "normal"); choose("permIter", "99");
+await run();
+$("permRunBtn").click();
+await until("permutation test", () => $("permResults").textContent);
+const permTexts = { "on screen": screenText("permResults"), "in the HTML report": htmlText(await report()).split(/Permutation Test Results/).at(-1), "in the Word report": (await wordText()).split(/Permutation Test Results/).at(-1) };
+for (const [where, text] of Object.entries(permTexts)) {
+  const p = [...text.slice(0, 700).matchAll(/(?<!\d)0?\.010(?!\d)/g)].length;
+  chk(`p = 1/99 for the model and for x ${where}`, p === 2, text.slice(0, 700));
+}
 
 finish("tests of numbers on screen and in reports");

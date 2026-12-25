@@ -98,10 +98,25 @@ job_bayes <- function(j) {
 job_perm <- function(j) {                                     # all orders of 6 studies
   suppressPackageStartupMessages(library(metafor)); r <- rma(j$yi, j$vi, mods = cbind(j$x, j$z), method = "DL", test = j$test)
   p <- permutest(r, exact = TRUE, progbar = FALSE)
-  list(kind = "Permutation test", data = j, expected = list(QMp = p$QMp))
+  list(kind = "Permutation test", data = list(yi = j$yi, vi = j$vi, mods = list(x = j$x, z = j$z), transform = c("linear", "linear"), method = "DL", test = j$test), expected = list(orders = length(p$QM.perm), QMp = p$QMp))
+}
+# The same for each moderator too (as btt). Equal groups or equal effects: many orders have the same statistic (no random data)
+perm_jobs <- function() {
+  y <- c(.31, -.12, .45, .08, .62, .27, -.35, .5); v <- c(.04, .09, .02, .05, .12, .03, .08, .015); g4 <- rep(c("a", "b"), 4); half <- rep(c("a", "b"), each = 4)
+  sets <- list(list(yi = y, vi = v, mods = list(g = half)), list(yi = y, vi = v, mods = list(g = g4)), list(yi = y, vi = rep(.05, 8), mods = list(g = half)), list(yi = c(.1, .1, .4, .4, .1, .4, .7, .7), vi = rep(.02, 8), mods = list(g = g4)),
+               list(yi = 1000 * y, vi = 1e6 * v, mods = list(g = half)), list(yi = y[1:7], vi = v[1:7], mods = list(g = c("a", "b", "c", "a", "b", "c", "a"))), list(yi = y[1:6], vi = v[1:6], mods = list(g = g4[1:6], x = c(1, 2, 2, 5, 3, 3))),
+               list(yi = y[1:6], vi = v[1:6], mods = list(x = c(-1, 0, 1, -1, 0, 1))), list(yi = y[1:6], vi = rep(.05, 6), mods = list(x = c(1, 2, 3, 4, 5, 6), g = g4[1:6])))
+  unlist(lapply(sets, function(d) lapply(c("REML", "DL"), function(m) lapply(c("z", "knha", "t"), function(test) list(job = "orders", data = c(d, list(method = m, test = test)))))), recursive = FALSE) |> unlist(recursive = FALSE)
+}
+job_orders <- function(j) {
+  suppressPackageStartupMessages(library(metafor)); d <- j$data; X <- model.matrix(~ ., as.data.frame(d$mods)); terms <- attr(X, "assign")
+  tight <- replace(TIGHT, "threshold", TIGHT$threshold * max(1, median(d$vi)))         # in units of vi: else REML fails for some orders, and permutest() leaves those out
+  p <- function(btt) permutest(rma(d$yi, d$vi, mods = X, intercept = FALSE, btt = btt, method = d$method, test = d$test, control = tight), exact = TRUE, progbar = FALSE)
+  a <- p(which(terms > 0)); each <- if (max(terms) == 1) a$QMp else sapply(1:max(terms), function(t) p(which(terms == t))$QMp)
+  list(kind = "Permutation test", data = c(d, list(transform = I(ifelse(names(d$mods) == "g", "group", "linear")))), expected = list(orders = sum(!is.na(a$QM.perm)), QMp = a$QMp, terms = I(each)))
 }
 job_quick <- function(j) { suppressPackageStartupMessages(library(metafor)); set.seed(j$seed); quick_checks() }
-run_job <- function(j) switch(j$job, mv = job_mv(j), ls = job_ls(j), step = job_step(j), bayes = job_bayes(j), perm = job_perm(j), quick = job_quick(j))
+run_job <- function(j) switch(j$job, mv = job_mv(j), ls = job_ls(j), step = job_step(j), bayes = job_bayes(j), perm = job_perm(j), orders = job_orders(j), quick = job_quick(j))
 
 model_jobs <- function() {
   jobs <- list(); add <- function(...) jobs[[length(jobs) + 1]] <<- list(...)
@@ -314,9 +329,9 @@ helper_checks <- function() {
 }
 
 crosscheck_models <- function(cl) {
-  parallel::clusterExport(cl, c("num1", "try0", "TIGHT", "job_mv", "job_ls", "job_step", "job_bayes", "job_perm", "job_quick", "quick_checks", "edge_sets"))
+  parallel::clusterExport(cl, c("num1", "try0", "TIGHT", "job_mv", "job_ls", "job_step", "job_bayes", "job_perm", "job_orders", "job_quick", "quick_checks", "edge_sets"))
   # The quick analyses are one job; each job returns a list of records or one record.
-  jobs <- c(list(list(job = "quick", seed = sample.int(1e6, 1))), model_jobs())
+  jobs <- c(list(list(job = "quick", seed = sample.int(1e6, 1))), model_jobs(), perm_jobs())
   res <- unlist(lapply(parallel::parLapplyLB(cl, jobs, run_job, chunk.size = 1), function(r) if (is.null(r) || is.null(r$kind)) r else list(r)), recursive = FALSE)
   res <- c(res, moderator_checks(), helper_checks())
   rapply(res, function(x) { x[] <- signif(x, 10); x }, classes = "numeric", how = "replace")   # keeps the file small

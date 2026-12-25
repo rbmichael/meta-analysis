@@ -353,6 +353,7 @@ for (const bm of THREE_LEVEL_BENCHMARKS) {
   chk(label, r.tau2_between, ex.tau2_between, 'tau2');
   chk(label, r.I2_within,    ex.I2_within,    'default');
   chk(label, r.I2_between,   ex.I2_between,   'default');
+  chk(label, r.logLik,       ex.logLik,       'default');
 }
 
 // ---- LS_BENCHMARKS ----
@@ -374,6 +375,7 @@ for (const bm of LS_BENCHMARKS) {
   if (seGammaR && seGammaEx) seGammaR.forEach((v, i) => chk(`${label} se_gamma[${i}]`, v, seGammaEx[i], 'default'));
   if (r.tau2_mean !== undefined)
     chk(label, r.tau2_mean, ex.tau2_mean, 'tau2');
+  chk(label, r.LL, ex.LL, 'default');
 }
 
 // ---- CONTRAST_BENCHMARKS ----

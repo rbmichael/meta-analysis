@@ -149,7 +149,7 @@ if (!PART || PART === "2") {
     ["useTrimFill", false, "pubBiasStats", null, "Fill: OFF"],
     ["tfEstimator", "R0", "pubBiasStats", /k₀ = (\d+)/, "ON (R0 estimator"], ["tfEstimator", "Q0", "pubBiasStats", /\((..) estimator/, "ON (Q0 estimator"],
     ["useTFAdjusted", true, "results", null, "(trim-and-fill adjusted)"],
-    ["fsnTrivial", 0.2, "pubBiasStats", /dir = auto\): (\d+)/, "0.2, dir"], ["fsnDirection", "negative", "pubBiasStats", /dir = (\w+)/, "negative"],
+    ["fsnTrivial", 0.2, "pubBiasStats", /Orwin \(trivial = [\d.]+\): (\d+)/, "Orwin, trivial = 0.2)"],
     ["cumulativeOrder", "precision_desc", "results", null, "Studies added from most to least precise"], ["cumulativeOrder", "precision_asc", "results", null, "Studies added from least to most precise"],
     ["cumulativeOrder", "effect_asc", "results", null, "Studies added from smallest to largest effect"], ["cumulativeOrder", "effect_desc", "results", null, "Studies added from largest to smallest effect"],
     ["bayesPreset", "weakly", "bayesSummary", /95% CrI (\[[^\]]*\])/, "N(0, 2²)", "HalfNormal(1)"], ["bayesPreset", "sceptical", "bayesSummary", /95% CrI (\[[^\]]*\])/],

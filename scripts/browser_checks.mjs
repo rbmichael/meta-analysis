@@ -677,7 +677,7 @@ async function checkTypedSettings(t) {
     await page.clickOn("#toggleInput");
     await page.run();
     await page.openSections();
-    if (!/Orwin \(trivial = 0\.5,/.test(await results("pubBiasStats")) || !/N\(0, 0\.5²\)/.test(await results("bayesSummary")))
+    if (!/Orwin \(trivial = 0\.5\)/.test(await results("pubBiasStats")) || !/N\(0, 0\.5²\)/.test(await results("bayesSummary")))
       throw new Error("0,5 was not used as 0.5");
     await page.clickOn("#toggleInput");
     await page.clickOn('[data-popover="advancedSettings"]');

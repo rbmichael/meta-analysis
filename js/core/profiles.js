@@ -18,8 +18,8 @@
 //                     plots draw no reference line for it, and their axes fit the studies.
 //   axisRange         [lowest, highest] value that the measure can have, on the analysis scale, if it has such limits. For the axes of plots only:
 //                     an interval that goes beyond is cut off there, with an arrow (cutDomain() in plotHelpers.js).
-//   endsAtRange       true if a confidence limit beyond axisRange is shown as the end of the range, so 0 or 1, in numbers and plots. The back-transform
-//                     is a square, which would rise again there: transform() gives the end of the range instead, as metafor's transf.iarcsin().
+//   endsAtRange       true if a confidence limit beyond axisRange is shown as the end of the range, so 0 or 1, in numbers and plots. transform() gives
+//                     it, as metafor's transf.iarcsin(), transf.iabt() and transf.iahw(). Set it for every type whose transform() does this (tests.js checks it).
 //   analysisScaleLabel  String label for the analysis scale (e.g. "Fisher z scale",
 //                     "logit scale"). When present, the results panel appends a
 //                     secondary "<label>: raw_value | SE | CI" line alongside the
@@ -1419,6 +1419,7 @@ const _profileSpecs = {
     label:  "Proportion (raw; PR)",
     group:  "Proportions",
     axisRange: [0, 1],
+    endsAtRange: true,
     noReference: true,
     inputs: ["x", "n"],
     compute(s) {
@@ -1448,6 +1449,7 @@ const _profileSpecs = {
     label:  "Proportion (log; PLN)",
     group:  "Proportions",
     axisRange: [-Infinity, 0],
+    endsAtRange: true,
     noReference: true,
     isTransformedScale: true,
     isLog: true,
@@ -2082,7 +2084,7 @@ const _profileSpecs = {
   // ABT — Cronbach's α (log-transformed, Bonett 2002)
   //   yi = −ln(1−α)      (increasing in α, so CI bounds keep their order)
   //   vi = 2k / ((k−1)(n−2))
-  // Back-transform: α = 1 − exp(−yi)
+  // Back-transform: α = 1 − exp(−yi); 0 below yi = 0, as metafor's transf.iabt()
   // Source: Bonett, D. G. (2002). Sample size requirements for testing and
   //   estimating coefficient alpha. Journal of Educational and Behavioral
   //   Statistics, 27(4), 335–340.
@@ -2090,6 +2092,8 @@ const _profileSpecs = {
   "ABT": {
     label: "Cronbach's α (log transform; ABT)",
     group: "Reliability",
+    axisRange: [0, Infinity],
+    endsAtRange: true,
     noReference: true,
     isTransformedScale: true,
     analysisScaleLabel: "−log(1−α) scale",
@@ -2100,7 +2104,7 @@ const _profileSpecs = {
       const vi = clampVi(2 * k / ((k - 1) * (n - 2)));
       return { yi, vi };
     },
-    transform: (x) => 1 - Math.exp(-x),
+    transform: (x) => 1 - Math.exp(-Math.max(0, x)),
 
     validate(s) {
       const errors = {};
@@ -2132,7 +2136,7 @@ const _profileSpecs = {
   // AHW — Cronbach's α (cube-root transform, Hakstian & Whalen 1976)
   //   yi = 1 − (1−α)^(1/3)
   //   vi = 18k(n−1)(1−α)^(2/3) / ((k−1)(9n−11)²)
-  // Back-transform: α = 1 − (1−yi)³
+  // Back-transform: α = 1 − (1−yi)³; 0 below yi = 0 and 1 above yi = 1, as metafor's transf.iahw()
   // Source: Hakstian, A. R., & Whalen, T. E. (1976). A k-sample significance
   //   test for independent alpha coefficients.
   //   Psychometrika, 41(2), 219–231.
@@ -2140,7 +2144,8 @@ const _profileSpecs = {
   "AHW": {
     label: "Cronbach's α (cube-root transform; AHW)",
     group: "Reliability",
-    axisRange: [-Infinity, 1],
+    axisRange: [0, 1],
+    endsAtRange: true,
     noReference: true,
     isTransformedScale: true,
     analysisScaleLabel: "cube-root scale",
@@ -2152,7 +2157,7 @@ const _profileSpecs = {
       const vi = clampVi(18 * k * (n - 1) * c * c / ((k - 1) * (9 * n - 11) ** 2));
       return { yi, vi };
     },
-    transform: (x) => 1 - (1 - x) ** 3,
+    transform: (x) => 1 - (1 - clamp01(x)) ** 3,
 
     validate(s) {
       const errors = {};

@@ -299,7 +299,7 @@ chk("counts separated by commas stay counts", lines() === "a|10,20|15,25||\nb|5,
 
 console.log("--- Every setting ends the offer to undo ---");
 const SETTINGS = ["tauMethod", "ciMethod", "ciLevel", "mccMethod", "cumulativeOrder", "tfEstimator", "useTrimFill", "useTFAdjusted", "selMode", "selPreset", "selSides", "selWeightFn",
-  "selDirection", "selCuts", "selWeights", "bayesPreset", "bayesMu0", "bayesSigmaMu", "bayesSigmaTau", "rveWeighting", "rveRho", "threeLevelMethod", "fsnTrivial", "fsnDirection",
+  "selDirection", "selCuts", "selWeights", "bayesPreset", "bayesMu0", "bayesSigmaMu", "bayesSigmaTau", "rveWeighting", "rveRho", "threeLevelMethod", "fsnTrivial",
   "mvStruct", "mvMethod", "mvCiMethod", "mvSlopes", "mvCiLevel", "mvRho"];
 const stillOpen = [];
 for (const id of SETTINGS) {

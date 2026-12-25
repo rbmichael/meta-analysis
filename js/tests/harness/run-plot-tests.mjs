@@ -87,7 +87,7 @@ const BASE_OPTS = {
   selModeVal: 'mle', selPreset: 'b5', selWeightFn: 'vevea-hedges', selSides: 2,
   selCuts: [0.025, 0.05, 1.0],
   bayesMu0: 0, bayesSigmaMu: 1, bayesSigmaTau: 0.5,
-  fsnTrivial: 0.1, fsnDirection: 'auto',
+  fsnTrivial: 0.1,
 };
 
 // Bubble plots of a meta-regression with a GLMM. Data: rows of crosscheck_glmm_reg.json. Expected values: from the coefficients (ml$beta) and their
@@ -231,9 +231,10 @@ function drawingChecks(expect) {
   expect('the size of the numbers at an axis is in the drawing, so that a file has it too', $$('#funnelPlot .tick text').every(t => t.closest('[style*="font-size"], [font-size]')));
 
   // A limit that the measure cannot have: the interval ends at the edge of the axis with an arrow, and the axis title says so.
-  // For PAS, PFT and ZR2 the numbers say 0 or 1 there (`end`: the lower or the upper limit): the interval ends at the edge of the axis without an arrow
-  const CUT = 'arrow = limit beyond the possible values', rates = (type, list) => analysis(type, list.map(([x, n], i) => ({ label: `S${i + 1}`, x, r2: x, n })));
-  const beyond = [['PAS', rates('PAS', [[0, 20], [0, 15], [2, 40], [5, 60]]), 0, 1, 0], ['PFT', rates('PFT', [[20, 20], [15, 15], [38, 40], [55, 60]]), 0, 1, 1], ['ZR2', rates('ZR2', [[0.001, 20], [0.02, 30], [0.15, 40], [0.05, 25]]), 0, 1, 0],
+  // For PR, PLN, PAS, PFT, ZR2, ABT and AHW the numbers say 0 or 1 there (`end`: the lower or the upper limit): the interval ends at the edge of the axis without an arrow
+  const CUT = 'arrow = limit beyond the possible values', rates = (type, list) => analysis(type, list.map(([x, n], i) => ({ label: `S${i + 1}`, x, r2: x, n }))), alphas = (type, list) => analysis(type, list.map(([alpha, k, n], i) => ({ label: `S${i + 1}`, alpha, k, n })));
+  const beyond = [['PAS', rates('PAS', [[0, 20], [0, 15], [2, 40], [5, 60]]), 0, 1, 0], ['PFT', rates('PFT', [[20, 20], [15, 15], [38, 40], [55, 60]]), 0, 1, 1], ['PR', rates('PR', [[1, 20], [1, 15], [2, 40], [5, 60]]), 0, 1, 0], ['PLN', rates('PLN', [[19, 20], [14, 15], [38, 40], [55, 60]]), 0, 1, 1],
+    ['ABT', alphas('ABT', [[0.05, 3, 12], [0.3, 5, 30], [0.12, 4, 15], [0.5, 6, 20]]), 0, 1, 0], ['AHW', alphas('AHW', [[0.9, 2, 3], [0.99, 3, 4], [0.8, 2, 3], [0.97, 4, 5]]), 0, 1, 1], ['ZR2', rates('ZR2', [[0.001, 20], [0.02, 30], [0.15, 40], [0.05, 25]]), 0, 1, 0],
     ['RD', analysis('RD', [[9, 1, 1, 9], [8, 0, 1, 7], [6, 1, 0, 8]].map(([a, b, c, d], i) => ({ label: `S${i + 1}`, a, b, c, d }))), -1, 1]];
   for (const [type, r, least, most, end] of beyond)
     for (const [id, draw] of [['forestPlot', () => drawForest(r.studies, r.m, { profile: r.profile, ciMethod: 'normal', pooledDisplay: 'RE' })], ['caterpillarPlot', () => drawCaterpillarPlot(r.studies, r.m, r.profile, {})]]) {

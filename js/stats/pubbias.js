@@ -458,14 +458,8 @@ export function rueckerTau2Test(studies) {
 //
 //   Nfs = (Σzᵢ / z_α)² − k   where zᵢ = yᵢ/seᵢ (signed)
 //
-// direction controls sign convention for zᵢ:
-//   "positive" (default) — zᵢ = yᵢ/seᵢ; positive effects support the hypothesis
-//   "negative"           — zᵢ = −yᵢ/seᵢ; negative effects support the hypothesis
-//   "auto"               — sign from FE pooled estimate; sumZ is always ≥ 0
-//
-// Mixed-direction studies contribute with opposite sign (cancel instead of
-// inflate), matching metafor::fsn(). Previous absolute-value formula inflated
-// Nfs when some studies ran counter to the dominant direction.
+// Studies in opposite directions cancel out, as in metafor::fsn(). The direction that is expected does not matter: the sum is squared here, and Orwin's
+// fail-safe N uses the size of the effect.
 //
 // Also computes Orwin's (1983) fail-safe N: studies needed to bring the
 // pooled RE below a trivial threshold |effect_trivial|.
@@ -473,28 +467,22 @@ export function rueckerTau2Test(studies) {
 //   N_orwin = k · (|RE| − |trivial|) / |trivial|   (clamped to 0)
 //
 // Returns: { rosenthal, orwin, sumZ, z_crit, k }
-export function failSafeN(studies, alpha = 0.05, trivial = 0.1, direction = "positive") {
+export function failSafeN(studies, alpha = 0.05, trivial = 0.1) {
   const valid = validStudies(studies);
   const k = valid.length;
   if (k < 1) return { rosenthal: NaN, orwin: NaN, sumZ: NaN, z_crit: NaN, k: 0 };
 
-  // FE pooled estimate — needed for Orwin and "auto" direction
+  // FE pooled estimate — needed for Orwin
   const w0 = valid.map(s => 1 / s.vi);
   const W  = sum(w0);
   const FE = valid.reduce((acc, d, i) => acc + w0[i] * d.yi, 0) / W;
 
-  // Sign multiplier: "auto" aligns with FE direction so sumZ ≥ 0
-  const signMul = direction === "negative" ? -1
-                : direction === "auto"     ? (FE >= 0 ? 1 : -1)
-                : 1;  // "positive"
-
   // Signed z for each study (Rosenthal 1979; matches metafor::fsn)
-  const sumZ = valid.reduce((acc, d) => acc + signMul * d.yi / Math.sqrt(d.vi), 0);
+  const sumZ = valid.reduce((acc, d) => acc + d.yi / Math.sqrt(d.vi), 0);
 
   // Critical z for the chosen alpha (one-tailed; for α=0.05, z_crit ≈ 1.6449)
   const z_crit = bisect(mid => (1 - alpha) - normalCDF(mid), 0, 10);
 
-  // Squaring means sign of sumZ does not affect rosenthal — both directions give same N
   // Math.ceil matches metafor::fsn() rounding convention (need whole studies).
   // 1e-9: rounding error must not add a study when the value is a whole number.
   const roundUp   = n => Math.max(0, Math.ceil(n - 1e-9 * Math.max(1, Math.abs(n))));

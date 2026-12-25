@@ -1372,7 +1372,7 @@ block PET-PEESE-1.
 *Rosenthal (1979)*: How many null studies (yᵢ = 0) are needed to push the
 combined effect to non-significance?
 
-  sumZ = Σ |yᵢ|/SEᵢ  (absolute z-statistics; all studies counted positive)
+  sumZ = Σ yᵢ/SEᵢ  (with sign: studies in opposite directions cancel out, as in metafor's fsn(); the sign of the sum is squared away)
   N_fs = (sumZ / z_{α})² − k,  z_{α} = Φ⁻¹(0.95) = 1.6449
 
 *Orwin (1983)*: How many null studies to reduce |RE_FE| below a trivial threshold?
@@ -1381,15 +1381,15 @@ combined effect to non-significance?
 
 **Derivation** (k=13):
 
-sumZ = Σ|zᵢ| = 42.555
-N_Rosenthal = (42.555/1.6449)² − 13 = (25.870)² − 13 = 669.3 − 13 = 656.3 ≈ 656
+sumZ = Σzᵢ = −40.953
+N_Rosenthal = (−40.953/1.6449)² − 13 = 619.9 − 13 = 606.9 ≈ 607
 
 FE = −0.436
 N_Orwin = 13 · (0.436 − 0.1) / 0.1 = 13 · 3.36 = 43.7 ≈ 44
 
 | Statistic  | Value |
 |------------|------:|
-| rosenthal  |   656 |
+| rosenthal  |   607 |
 | orwin      |    44 |
 
 ---
@@ -2397,8 +2397,9 @@ Estimates, SEs, intervals, σ² and the likelihood have not changed.
 
 In metafor's sigma2 vector: `sigma2[1]` = between-cluster (= `tau2_between`),
 `sigma2[2]` = within-cluster (= `tau2_within`).  
-`logLik` from R includes −k/2·log(2π); the JS implementation omits this constant
-(cancels in optimisation).
+`logLik` is metafor's, with all constants (since 2026-12-25). The search itself leaves out −(k − 1)/2·log(2π) + ½·log|X′X| with REML, where |X′X| = k, and
+−k/2·log(2π) with ML; `meta3level()` adds them. Before, the app left out ½·log(k) with REML: −9.971 instead of −7.959 for `dat.konstantopoulos2011` (k = 56).
+Estimates did not change. `diff_benchmarks.mjs` and `run-crosscheck.mjs` compare it, with REML and ML.
 
 Agreement with R (metafor 4.8.0):
 
@@ -3191,8 +3192,12 @@ n = 100 per study, using DL. yi and vi come from metafor `escalc()`, and the app
 | Type | yi | vi | Back-transform |
 |------|----|----|----------------|
 | ARAW | α | 2k(1−α)² / [(k−1)(n−2)] | none |
-| ABT | −ln(1−α) | 2k / [(k−1)(n−2)] | 1 − exp(−yi) |
-| AHW | 1 − (1−α)^(1/3) | 18k(n−1)(1−α)^(2/3) / [(k−1)(9n−11)²] | 1 − (1−yi)³ |
+| ABT | −ln(1−α) | 2k / [(k−1)(n−2)] | 1 − exp(−yi), 0 below yi = 0 |
+| AHW | 1 − (1−α)^(1/3) | 18k(n−1)(1−α)^(2/3) / [(k−1)(9n−11)²] | 1 − (1−yi)³, 0 below yi = 0 and 1 above yi = 1 |
+
+**Limits beyond 0 and 1 (changed 2026-12-25).** As in metafor's `transf.iabt()` and `transf.iahw()`. Before, a confidence or prediction limit could be shown below 0, and with AHW above 1:
+α = 0.05 with 3 items and 12 people was 0.050 [−1.779, 0.675] with ABT and is now 0.050 [0.000, 0.675]. An observed α is never below 0, so only limits and estimates of models change.
+`run-crosscheck.mjs` ("Shown ABT", "Shown AHW") and `run-ui-numbers.mjs` compare the shown values. ARAW is not transformed: its limits are shown as they are, as in metafor.
 
 **Bug fixed 2026-12-23.** The app had k² instead of k in the ARAW and AHW variances, so they were too
 large by a factor of about k. The benchmarks missed it because `generate.R` and `compare.R` used copies of
@@ -3321,6 +3326,9 @@ and the app said "did not converge" although the results were right. The typical
 What is left in this table are searches that do not finish on any scale. A step of 1e-12·τ² or less also counts, because of the rounding errors of a τ² far larger than the variances: without that, the app said "did not converge" for
 15 to 35% of random datasets with an SD between studies of 10,000 times the typical SE, and now for none of 400. The pooled estimate and its SE differ from before by at most about 1e-9 SE, and not at all if the median variance is at most 1.
 
+**Location-scale model: log-likelihood (2026-12-25).** It now has −k/2·log(2π), as metafor's `logLik()`: −12.665 instead of −0.719 for benchmark LS-A (k = 13).
+Tests and estimates did not change, because the constant cancels out.
+
 **Location-scale model: a better solution elsewhere (2026-12-25).** The likelihood can have several maxima, and the search can end in one that is not the highest. The estimates stay as they are, in line with
 metafor, but the app does a wider search and warns if it finds a log-likelihood that is at least 0.1 higher. In 2220 random datasets (k = 8 to 100) such a solution existed in 85, according to a much denser search, and the app warned
 in 83 of them and in no other. In another 600, R (`optim()` from 60 starting points, and the likelihood at the solutions of the app) confirmed all 20 warnings; 2 were missed. Of these 20, metafor gave an error for 4 and
@@ -3375,6 +3383,11 @@ influence diagnostics and BLUPs: see their sections. Also:
 - **Meta-regression:** Knapp-Hartung without raising s² to 1, and t and F tests with the t method, as in metafor. Residuals include the
   leverage, as in `rstandard()`.
 - **Permutation test:** with Knapp-Hartung, the observed F was compared with permuted χ² values. Both now use the same statistic.
+  Since 2026-12-25 the p-value is counted as in `permutest()`: the share of all statistics, the observed one included, that are at least the observed one − 1.5e-8 (`comptol`). Before, the
+  page and the reports used (1 + number)/(N + 1), which counts the observed order twice, and rounding decided about orders with the same statistic. `run-crosscheck.mjs` ("Permutation test")
+  gives the app all orders and compares with `permutest(exact = TRUE)`. Two differences are left: metafor itself changes to all orders when there are no more of them than permutations
+  asked for, while the app always draws at random; and metafor draws again if an order gives no statistic (collinear columns), while the app leaves it out, as metafor does with all orders.
+  An order that the model fits exactly has no statistic with Knapp-Hartung, in both.
 - **Step-function selection model:** standard errors when τ² = 0, and data in very small or large units.
 - **Confidence level:** profile likelihood, BLUPs, WAAP and the estimator comparison were always 95%.
 

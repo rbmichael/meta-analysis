@@ -14,12 +14,13 @@
 //   Orwin  metafor's weighted version
 //   Studies with identical effects  metafor gives no values, the app gives 0; not in the data
 //   Bayesian  bayesmeta's own error in the quantiles of μ is about 0.001 posterior SDs
-//   Permutation test  metafor runs all 720 orders, the app 5000 random ones
+//   Permutation test  all orders, in metafor and in the app; statistics that are equal apart from rounding error count as equal
 // =============================================================================
 import { meta, compute, influenceDiagnostics, blupMeta, cumulativeMeta, subgroupAnalysis, metaRegression, testContrast, lsModel, veveaHedges,
   henmiCopas, robustMeta, petPeeseTest, failSafeN, waapWls, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, bayesMeta, profileLikTau2,
   vcalc, mvMeta, clES, priorSensitivity, estimatorComparison, baujat, leaveOneOut, adjustPvals } from "../../stats/analysis.js";
-import { permTestSync } from "../../stats/perm.js";
+import { permTestSync, permPval, permModPval } from "../../stats/perm.js";
+import { permutationDesign } from "../../stats/regression.js";
 
 const CI = { z: "normal", t: "t", knha: "KH" };
 const arr = x => [].concat(x);
@@ -35,6 +36,16 @@ const cont = key => ({ key, type: "continuous" });
 const modOf = (key, transform) => transform === "group" ? { key, type: "categorical" } : { ...cont(key), transform };
 // Moderators as typed in the table: "" where R has NA
 const withMods = d => studies({ yi: d.yi, vi: d.vi }).map((s, i) => ({ ...s, mods: Object.fromEntries(Object.entries(d.mods).map(([key, v]) => [key, v[i] ?? ""])) }));
+// Every different order of the rows of X, the given one first
+const orders = X => {
+  const keys = X.map(row => row.join()), id = keys.map(key => keys.indexOf(key)), rows = [...new Set(id)], left = new Map(rows.map(r => [r, id.filter(i => i === r).length])), out = [];
+  const go = order => {
+    if (order.length === X.length) { out.push(order); return; }
+    for (const r of rows) if (left.get(r)) { left.set(r, left.get(r) - 1); go([...order, r]); left.set(r, left.get(r) + 1); }
+  };
+  go([]);
+  return [id, ...out.filter(order => order.join() !== id.join())].map(order => order.map(r => X[r]));
+};
 const farFrom0 = d => studies({ yi: d.yi, vi: d.vi }).map((s, i) => ({ ...s, mods: { x: d.x[i] + d.m, z: d.z[i], xz: (d.x[i] + d.m) * d.z[i] } }));
 
 // Each analysis returns [name, app value(s), reference, scale, tolerance] rows. Default tolerance 1e-4.
@@ -51,10 +62,10 @@ const ANALYSES = {
       ["AIC", o.AIC, e.AIC, 1, 1e-3], ["BIC", o.BIC, e.BIC, 1, 1e-3], ["AICc", o.AICc, e.AICc, 1, 1e-3]]);
   },
   "Location-scale"(d, e) {
-    const o = lsModel(studies(d), d.loc ? [cont("x")] : [], [cont("z")], { ciMethod: CI[d.test] }), c = d.yi.length / 2 * Math.log(2 * Math.PI);
-    const same = [["log-likelihood without moderator", o.LL0 - c, e.ll0, 1], ["QE", o.QE, e.QE, Math.max(1, e.QE), 1e-6]];
-    if (!o.convergence.converged) return { rows: [...same, ["best log-likelihood", Math.max(o.LL - c, e.ll), o.LL - c, 1, LL_TOL]], note: "scale coefficients not estimable" };
-    return fitted(o.LL - c, e.ll, [
+    const o = lsModel(studies(d), d.loc ? [cont("x")] : [], [cont("z")], { ciMethod: CI[d.test] });
+    const same = [["log-likelihood without moderator", o.LL0, e.ll0, 1], ["QE", o.QE, e.QE, Math.max(1, e.QE), 1e-6]];
+    if (!o.convergence.converged) return { rows: [...same, ["best log-likelihood", Math.max(o.LL, e.ll), o.LL, 1, LL_TOL]], note: "scale coefficients not estimable" };
+    return fitted(o.LL, e.ll, [
       ["beta", o.beta, e.beta, e.se, 1e-2], ["se", o.se_beta, e.se, e.se, 1e-2], ["p", o.pval_beta, e.p, 1, 1e-2],
       ["gamma", o.gamma, e.alpha, e.sealpha, 1e-2], ["se gamma", o.se_gamma, e.sealpha, e.sealpha, 1e-2], ["p gamma", o.pval_gamma, e.palpha, 1, 1e-2],
       ["scale test p", o.QM_scaleP, e.QSp, 1, 1e-2], ...(d.loc ? [["location test p", o.QM_locP, e.QMp, 1, 1e-2]] : [])], same);
@@ -113,7 +124,7 @@ const ANALYSES = {
     return [["PET", get(fat, "intercept"), e.pet], ["FAT", get(fat, "slope"), e.fat], ["PEESE", get(peese, "intercept"), e.peese]].map(([n, a, r]) => [n, a, r, [r[1], r[1], 1, 1]]).concat([["PET one-sided p", petP1, e.petP1, 1]]);
   },
   "Fail-safe N"(d, e) {
-    const o = failSafeN(studies(d), 0.05, 0.1, "auto");
+    const o = failSafeN(studies(d), 0.05, 0.1);
     return [["Rosenthal", o.rosenthal, e.rosenthal, 1], ["Orwin", o.orwin, e.orwin, 1]];
   },
   "WAAP-WLS"(d, e) {
@@ -137,8 +148,8 @@ const ANALYSES = {
       ["log-likelihood", r.LL, e.ll, 1], ["QM per moderator", r.modTests.map(t => t.QM), e.terms, arr(e.terms).map(q => Math.max(1, q))]];
   },
   "Location-scale, missing values"(d, e) {
-    const o = lsModel(withMods(d), [modOf("grade", "group"), modOf("length", "rcs3")], [cont("meta"), cont("wic")], {}), c = o.k / 2 * Math.log(2 * Math.PI);
-    return [["k", o.k, e.studies, 1], ["log-likelihood", o.LL - c, e.ll, 1], ["QE", o.QE, e.QE, e.QE, 1e-6], ["QM", o.QM_loc, e.QM, e.QM, 1e-3], ["QM scale", o.QM_scale, e.QS, Math.max(1, e.QS), 1e-3],
+    const o = lsModel(withMods(d), [modOf("grade", "group"), modOf("length", "rcs3")], [cont("meta"), cont("wic")], {});
+    return [["k", o.k, e.studies, 1], ["log-likelihood", o.LL, e.ll, 1], ["QE", o.QE, e.QE, e.QE, 1e-6], ["QM", o.QM_loc, e.QM, e.QM, 1e-3], ["QM scale", o.QM_scale, e.QS, Math.max(1, e.QS), 1e-3],
       ["gamma", o.gamma, e.alpha, 1, 1e-3], ["QM per moderator", o.locModTests.map(t => t.QM), e.terms, arr(e.terms).map(q => Math.max(1, q)), 1e-3]];
   },
   "Regression, moderator far from 0"(d, e) {
@@ -147,8 +158,8 @@ const ANALYSES = {
       ["QMp", r.QMp, e.QMp, 1], ["log-likelihood", r.LL, e.ll, 1], ["QM per moderator", r.modTests.map(t => t.QM), e.terms, arr(e.terms).map(q => Math.max(1, q))]];
   },
   "Location-scale, moderator far from 0"(d, e) {
-    const all = ["x", "z", "xz"].map(cont), o = lsModel(farFrom0(d), all, all, {}), c = o.k / 2 * Math.log(2 * Math.PI);
-    return [["log-likelihood", o.LL - c, e.ll, 1], ["beta", o.beta, e.beta, e.se, 1e-3], ["se", o.se_beta, e.se, e.se, 1e-3], ["QM", o.QM_loc, e.QM, e.QM, 1e-3], ["QE", o.QE, e.QE, e.QE, 1e-6],
+    const all = ["x", "z", "xz"].map(cont), o = lsModel(farFrom0(d), all, all, {});
+    return [["log-likelihood", o.LL, e.ll, 1], ["beta", o.beta, e.beta, e.se, 1e-3], ["se", o.se_beta, e.se, e.se, 1e-3], ["QM", o.QM_loc, e.QM, e.QM, 1e-3], ["QE", o.QE, e.QE, e.QE, 1e-6],
       ["QM scale", o.QM_scale, e.QS, Math.max(1, e.QS), 1e-3], ["gamma", o.gamma, e.alpha, e.sealpha, 1e-3], ["se gamma", o.se_gamma, e.sealpha, e.sealpha, 1e-3]];
   },
   "Multivariate, moderator far from 0"(d, e) {
@@ -191,9 +202,14 @@ const ANALYSES = {
       ["diagnostics, estimate", i.map(r => r.RE_loo), e.est, e.se], ["diagnostics, tau2", i.map(r => r.tau2_loo), e.tau2, e.tau2.map(t => Math.max(t, 1e-3 * Math.min(v, 1)))]];
   },
   "Permutation test"(d, e) {
-    const o = metaRegression(studies(d), [cont("x"), cont("z")], "DL", CI[d.test]);
-    const { QM_dist } = permTestSync({ yi: o.yi, vi: o.vi, Xf: o.Xf, modTests: [], QM_obs: o.QM, nPerm: 5000, seed: 1, method: "DL", test: o.test });
-    return [["p", mean(QM_dist.map ? Array.from(QM_dist, q => +(q >= o.QM * (1 - 1e-9))) : []), e.QMp, 1, 0.03]];
+    const o = metaRegression(withMods(d), Object.keys(d.mods).map((key, i) => modOf(key, arr(d.transform)[i])), d.method, CI[d.test]), { X, modRows } = permutationDesign(o), all = orders(X);
+    // The first moderator is the whole model: then permTestSync() calculates the omnibus statistic of the order that it gets
+    const slopes = X[0].slice(1).map((_, i) => X[0].map((_, c) => +(c === i + 1))), rows = [slopes, ...modRows], nMods = rows.length;
+    const modQM_dist = all.flatMap(Xf => [...permTestSync({ yi: o.yi, vi: o.vi, Xf, modRows: rows, modTests: rows, QM_obs: 1, nPerm: 1, method: d.method, test: o.test }).modQM_dist]), result = { modQM_dist, nPerm: all.length, nMods };
+    // The same with orders drawn at random, as on the page
+    const { X: Xf, ...design } = permutationDesign(o), drawn = d.method === "DL" ? permTestSync({ yi: o.yi, vi: o.vi, Xf, ...design, modTests: o.modTests, QM_obs: o.QM, nPerm: 2000, seed: 1, method: d.method, test: o.test }) : null;
+    return [["orders", all.length, e.orders, 1, 0], ...(drawn ? [["p, random orders", permPval(drawn.QM_dist, o.QM), e.QMp, 1, 0.04]] : []), ["p", permPval(modQM_dist.filter((_, i) => i % nMods === 0), o.QM), e.QMp, 1, 1e-9],
+      ...(e.terms ? [["p per moderator", o.modTests.map((t, m) => permModPval(result, m + 1, t.QM)), e.terms, 1, 1e-9]] : [])];
   },
 };
 

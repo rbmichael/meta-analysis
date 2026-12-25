@@ -526,7 +526,7 @@ export const HELP = {
     body:  "Meta-analysis of Cronbach's α using Bonett's (2002) log transformation: yi = −ln(1−α). " +
            "Inputs: α (observed reliability), k (number of items), n (sample size). " +
            "Variance: 2k / [(k−1)(n−2)]. " +
-           "The pooled estimate is back-transformed to the α scale (1 − exp(−RE)) for display. " +
+           "The pooled estimate is back-transformed to the α scale (1 − exp(−RE)) for display, and a limit below 0 is shown as 0. " +
            "Generally preferred over ARAW for better variance stabilisation across the full range of α.",
   },
 
@@ -536,7 +536,7 @@ export const HELP = {
            "yi = 1 − (1−α)^(1/3). " +
            "Inputs: α (observed reliability), k (number of items), n (sample size). " +
            "Variance: 18k(n−1)(1−α)^(2/3) / [(k−1)(9n−11)²]. " +
-           "The pooled estimate is back-transformed to the α scale (1 − (1−RE)³) for display. " +
+           "The pooled estimate is back-transformed to the α scale (1 − (1−RE)³) for display, and a limit below 0 or above 1 is shown as 0 or 1. " +
            "Similar properties to ABT.",
   },
 
@@ -897,7 +897,6 @@ export const HELP = {
            "(Orwin, 1983). Set 'Orwin trivial threshold' to the smallest effect considered meaningful " +
            "(default 0.1 on the analysis scale). " +
            "The threshold must be 0.001 or more; it can be typed with a decimal point or a decimal comma (1,000 is not accepted, as it could mean a thousand). " +
-           "'Direction' sets the sign of Rosenthal's sum of z-values; it does not change either number, because the sum is squared and Orwin uses the size of the effect. " +
            "Both statistics are widely criticised as too lenient; selection models and trim-and-fill are preferred.",
   },
 
@@ -1257,7 +1256,7 @@ export const HELP = {
     body:  "Non-parametric test of the omnibus moderator effect (QM). " +
            "Shuffles the moderator values across studies, estimates τ² again, " +
            "refits the regression, and records the resulting QM statistic. " +
-           "Repeating this nPerm times builds a null distribution; the permutation p-value is " +
+           "Repeating this builds a null distribution; the permutation p-value is the " +
            "share of the nPerm statistics, including the observed one, that are at least the observed QM. " +
            "As in metafor's permutest(), the statistic follows the CI method: F for t and Knapp-Hartung, otherwise χ². " +
            "Useful when k is small (< 20) and parametric χ² or F approximations are unreliable. " +
@@ -1270,7 +1269,7 @@ export const HELP = {
     body:  "Number of random label permutations used to build the null QM distribution. " +
            "More permutations give a more precise p-value: with nPerm = 999 the Monte Carlo " +
            "standard error of a p = 0.05 result is ≈ 0.007; with nPerm = 4999 it is ≈ 0.003. " +
-           "The minimum achievable p-value is 1/(nPerm + 1).",
+           "The observed order is one of them, so the smallest possible p-value is 1/nPerm.",
   },
 
   "mreg.contrasts": {

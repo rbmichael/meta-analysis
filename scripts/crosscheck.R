@@ -177,7 +177,7 @@ for (i in 1:8) {                                             # 2x2 pooling; odd 
   for (m in c("OR", "RR", "RD")) { r <- quiet(rma.mh(measure = m, ai = t2$a, bi = t2$b, ci = t2$c, di = t2$d, correct = FALSE)); rec(paste0("MH-", m), t2, est = num(r$beta), se = num(r$se), p = num(r$pval)) }
   r <- quiet(rma.peto(ai = t2$a, bi = t2$b, ci = t2$c, di = t2$d)); rec("Peto", t2, est = num(r$beta), se = num(r$se), Q = num(r$QE), p = num(r$pval))
 }
-three_level <- function(d) quiet(rma.mv(yi, vi, random = ~ 1 | cluster/id, data = d, control = list(rel.tol = 1e-10, iter.max = 2000, eval.max = 4000)))
+three_level <- function(d, method = "REML") quiet(rma.mv(yi, vi, random = ~ 1 | cluster/id, data = d, method = method, control = list(rel.tol = 1e-10, iter.max = 2000, eval.max = 4000)))
 mv_I2 <- function(r) {                                       # rma.mv() has no I2: metafor's website, "I^2 for Multilevel and Multivariate Models"
   W <- solve(as.matrix(r$V)); X <- model.matrix(r); P <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
   100 * r$sigma2 / (sum(r$sigma2) + (r$k - r$p) / sum(diag(P)))
@@ -190,7 +190,8 @@ for (i in 1:8) {                                             # clustered effects
   r <- robust(quiet(rma.mv(yi, V, data = d)), cluster = d$cluster, adjust = TRUE)
   rec("RVE", d, est = num(r$beta), se = num(r$se), lo = num(r$ci.lb), hi = num(r$ci.ub), p = num(r$pval))
   r <- three_level(d)
-  rec("Three-level", d, est = num(r$beta), se = num(r$se), between = num(r$sigma2[1]), within = num(r$sigma2[2]), I2between = mv_I2(r)[1], I2within = mv_I2(r)[2])
+  rec("Three-level", d, est = num(r$beta), se = num(r$se), between = num(r$sigma2[1]), within = num(r$sigma2[2]), I2between = mv_I2(r)[1], I2within = mv_I2(r)[2],
+      ll = num(logLik(r)), llML = num(logLik(three_level(d, "ML"))))
 }
 clustered <- function(yi, vi, cluster) data.frame(cluster = as.integer(factor(cluster)), id = seq_along(yi), vi = as.numeric(vi), yi = as.numeric(yi))
 kon <- dat.konstantopoulos2011; ass <- dat.assink2016; ber <- dat.berkey1998
@@ -226,6 +227,8 @@ shown <- function(type, e, f) {
 for (d in shares) for (type in c("PAS", "PFT")) shown(type, escalc(type, xi = d$xi, ni = d$ni), transf.iarcsin)
 # transf.ztor2() squares a negative limit too; R² is 0 there
 for (d in list(list(r2 = c(.001, .02, .15, .05), n = c(20, 30, 40, 25)), list(r2 = c(.9, .98, .7), n = c(6, 5, 7)))) shown("ZR2", escalc("ZR2", r2i = d$r2, ni = d$n, mi = rep(1, length(d$n))), function(x) transf.ztor2(pmax(x, 0)))
+for (d in list(list(alpha = c(.05, .3, .12, .5), k = c(3, 5, 4, 6), n = c(12, 30, 15, 20)), list(alpha = c(.9, .99, .6, .97), k = c(2, 3, 2, 4), n = c(3, 4, 3, 5)), list(alpha = c(.7, .85, .8), k = c(10, 8, 12), n = c(100, 80, 150))))
+  for (type in c("ABT", "AHW")) shown(type, escalc(type, ai = d$alpha, mi = d$k, ni = d$n), if (type == "ABT") transf.iabt else transf.iahw)
 for (d in pool[sapply(pool, function(d) length(d$yi) >= 5)]) {  # bias tests, trim-and-fill, leave-one-out
   dd <- list(yi = d$yi, vi = d$vi); r <- fit(d$yi, d$vi, "DL")
   e <- regtest(d$yi, d$vi, model = "lm"); b <- quiet(ranktest(d$yi, d$vi))

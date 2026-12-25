@@ -304,18 +304,18 @@ choose("tauMethod", "GLMM");
 chk("GLMM: the note on trim-and-fill", note() === "Trim & Fill is not available with a GLMM, so it is now off.", note());
 choose("tauMethod", "REML");
 
-// What the app says about the direction of the fail-safe N, which changes no number
+// The fail-safe N has no direction: it changed no number
 const { HELP } = await import("../../ui/help.js"), { GUIDE } = await import("../../ui/guide.js");
 const topic = GUIDE.flatMap(group => group.topics ?? group).find(t => t.id === "guide-fsn");
-chk("the title of the direction, the hint, the help and the guide agree", [$("fsnDirection").title, $("fsnDirection").closest(".settings-section").querySelector(".settings-hint").textContent,
-  HELP["bias.fsn"].body, topic.body.replace(/\s+/g, " ")].every(t => /does not change either number/i.test(t)), $("fsnDirection").title);
+chk("no setting for the direction of the fail-safe N, and the help does not name one", !$("fsnDirection") && !/Direction/.test($("fsnTrivial").closest(".settings-section").textContent + HELP["bias.fsn"].body)
+  && /direction of the effect does not matter/.test(topic.body.replace(/\s+/g, " ")));
 
 // ── Session files with values that cannot be used ────────────────────────────
 console.log("--- Session files ---");
 fill("OR", bcg);
 const good = await session();
 const SELECTS = ["tauMethod", "ciMethod", "ciLevel", "cumulativeOrder", "tfEstimator", "selMode", "selPreset", "selSides", "selWeightFn",
-  "selDirection", "mccMethod", "threeLevelMethod", "fsnDirection"];
+  "selDirection", "mccMethod", "threeLevelMethod"];
 const blank = () => [...SELECTS, "effectType", "rveWeighting", "mvStruct", "mvMethod", "mvCiMethod", "mvSlopes"].filter(id => $(id).selectedIndex < 0);
 for (const [label, value] of [["a value that the list lacks", "nothing like this"], ["quotes", 'x"]'], ["the name of a built-in", "constructor"], ["null", null], ["an array", ["95"]]]) {
   const file = structuredClone(good);
@@ -329,6 +329,12 @@ for (const [label, value] of [["a value that the list lacks", "nothing like this
     && ["τ² method", "confidence level", "selection model preset", "RVE weighting", "multivariate Ψ structure", "multivariate slopes"].every(n => warning.includes(n)),
     `blank ${blank()}, not default ${wrong}, "${warning}"`);
 }
+const older = structuredClone(good);
+Object.assign(older.settings, { fsnDirection: "negative", fsnTrivial: "0.2" });
+$("csvWarning").style.display = "none";
+await load(older);
+chk("session with the direction of the fail-safe N, which older versions had: loaded without a message", $("csvWarning").style.display === "none" && $("fsnTrivial").value === "0.2"
+  && !("fsnDirection" in (await session()).settings), screenText("csvWarning"));
 const typed = structuredClone(good);
 Object.assign(typed.settings, { useTrimFill: "yes", useTFAdjusted: 1, bayesMu0: null, bayesSigmaMu: ["1"], bayesSigmaTau: {}, fsnTrivial: true, selCuts: null, selWeights: 3.5, rveRho: 1.5 });
 $("csvWarning").style.display = "none";

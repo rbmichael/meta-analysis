@@ -39,7 +39,7 @@ const RUN = {
     const s = studies(bm), m = meta(s, bm.tauMethod ?? "DL"), added = trimFill(s, bm.tauMethod ?? "DL", "L0").filled, hc = henmiCopas(s, 0.05);
     const one = bm.tests.deeks ? deeksTest(s) : bm.tests.ruecker ? rueckerTest(s) : bm.tests.rueckerTau2 ? rueckerTau2Test(s) : {};
     return { ...pick(m, ["FE", "RE", "tau2", "I2"]), begg: beggTest(s), egger: pick(eggerTest(s), ["intercept", "slope", "t", "p", "df"]), fatPet: fatPetTest(s),
-      failSafe: Object.fromEntries(Object.entries(pick(failSafeN(s, 0.05, bm.fsnTrivial ?? 0.1, bm.fsnDirection ?? "positive"), ["rosenthal", "orwin"])).map(([k, v]) => [k, Math.round(v)])),
+      failSafe: Object.fromEntries(Object.entries(pick(failSafeN(s, 0.05, bm.fsnTrivial ?? 0.1), ["rosenthal", "orwin"])).map(([k, v]) => [k, Math.round(v)])),
       harbord: harbordTest(s), peters: petersTest(s), trimFill: { k0: added.length, adjustedRE: meta([...s, ...added], bm.tauMethod ?? "DL").RE }, tes: tesTest(s, m),
       hc: { beta: hc.beta, tau2: hc.tau2, ciLb: hc.ci?.[0], ciUb: hc.ci?.[1] }, waap: waap(waapWls(s)), ...one };
   },

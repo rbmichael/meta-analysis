@@ -130,7 +130,6 @@ export function gatherSessionState(mods, scaleMods, ixs, robState) {
     rveMode:          document.getElementById("rveWeighting")?.value ?? "corr",
     threeLevelMethod: document.getElementById("threeLevelMethod")?.value ?? "REML",
     fsnTrivial:       document.getElementById("fsnTrivial").value,
-    fsnDirection:     document.getElementById("fsnDirection")?.value ?? "auto",
   };
 
   const savedModerators = mods.map(m => ({ name: m.name, type: m.type, transform: m.transform || "linear" }));

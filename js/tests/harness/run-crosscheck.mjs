@@ -155,7 +155,7 @@ export function runCrosscheck(log = console.log) {
       return { est: f(m.RE), lo: f(m.ciLow), hi: f(m.ciHigh), piLo: f(m.RE - 1.959964 * Math.hypot(m.seRE, Math.sqrt(m.tau2))), piHi: f(m.RE + 1.959964 * Math.hypot(m.seRE, Math.sqrt(m.tau2))),
         study: s.map(d => f(d.yi)), studyLo: each(-1), studyHi: each(1) };
     }
-    if (kind === "Three-level") { const r = meta3level(s); return { est: r.mu, se: r.se, between: r.tau2_between, within: r.tau2_within, I2between: r.I2_between, I2within: r.I2_within }; }
+    if (kind === "Three-level") { const r = meta3level(s); return { ll: r.logLik, llML: meta3level(s, { method: "ML" }).logLik, est: r.mu, se: r.se, between: r.tau2_between, within: r.tau2_within, I2between: r.I2_between, I2within: r.I2_within }; }
     if (kind === "Three-level I2") { const r = meta3level(s); return { I2: r.I2_within + r.I2_between, I2between: r.I2_between, I2within: r.I2_within }; }
     if (kind === "Egger") return eggerTest(s);
     if (kind === "Begg")  return beggTest(s);
@@ -191,8 +191,8 @@ export function runCrosscheck(log = console.log) {
       const s = Array.from({ length: n }, (_, j) => { const r = at(o.data, j); if ("vi" in r) { r.se = Math.sqrt(r.vi); r.w = 1 / r.vi; } if ("cluster" in r) r.cluster = String(r.cluster); return r; });
       const got = run(kind, s);
       for (const [key, r] of Object.entries(o.expected))
-        [].concat(r).forEach((x, j) => chk(`#${i} ${key} ${j}`, [].concat(got[key])[j], x, /^Fixed weights|^Selection interval/.test(kind) ? 2e-3 : /^Three-level/.test(kind) ? (/^I2/.test(key) ? 1e-4 : 1e-3) : key === "chi2" ? 1e-4 : 1e-5,   // chi2: metafor cuts its integral over the true effects at ±5τ
-          /^Three-level/.test(kind) && /^I2/.test(key) ? 100 : /^p$|^p_|P$|^QMp$/.test(key) ? 1 : !/^Fixed weights|^Selection interval/.test(kind) ? undefined : key === "tau2" ? Math.max(x, 0.1) : o.expected.se));
+        [].concat(r).forEach((x, j) => chk(`#${i} ${key} ${j}`, [].concat(got[key])[j], x, /^Fixed weights|^Selection interval/.test(kind) ? 2e-3 : /^Three-level/.test(kind) ? (/^I2|^ll/.test(key) ? 1e-4 : 1e-3) : key === "chi2" ? 1e-4 : 1e-5,   // chi2: metafor cuts its integral over the true effects at ±5τ
+          /^Three-level/.test(kind) && /^I2/.test(key) ? 100 : /^ll/.test(key) ? 1 : /^p$|^p_|P$|^QMp$/.test(key) ? 1 : !/^Fixed weights|^Selection interval/.test(kind) ? undefined : key === "tau2" ? Math.max(x, 0.1) : o.expected.se));
     }));
 
   log("--- Continuous selection models ---");

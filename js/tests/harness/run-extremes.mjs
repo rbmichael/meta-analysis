@@ -86,7 +86,7 @@ const ANALYSES = {
   ...list(["CS", "Diag", "UN"], "multivariate", (s, struct) => mv(s, struct, "REML", [])), "multivariate ML, moderator": s => mv(s, "CS", "ML", REG.x),
   "selection model, half-normal": s => A.halfNormalSelModel(s, {}), "selection model, exponential": s => A.negexpSelModel(s, {}), "selection model, power": s => A.powerSelModel(s, {}), "selection model, beta": s => A.betaSelModel(s, {}),
   "selection model, steps": s => A.veveaHedges(s, [0.025, 0.5, 1], 1, null, "auto"), "selection model, fixed weights": s => { const p = A.SELECTION_PRESETS.severe2; return A.veveaHedges(s, p.cuts, p.sides, p.omega, "auto"); },
-  Egger: A.eggerTest, Begg: A.beggTest, "FAT-PET": A.fatPetTest, "PET-PEESE": A.petPeeseTest, "fail-safe N": s => A.failSafeN(s, 0.05, 0.1, "auto"), TES: s => A.tesTest(s, A.meta(s, "REML")), "WAAP-WLS": s => A.waapWls(s),
+  Egger: A.eggerTest, Begg: A.beggTest, "FAT-PET": A.fatPetTest, "PET-PEESE": A.petPeeseTest, "fail-safe N": s => A.failSafeN(s, 0.05, 0.1), TES: s => A.tesTest(s, A.meta(s, "REML")), "WAAP-WLS": s => A.waapWls(s),
   "Henmi-Copas": s => A.henmiCopas(s), "p-curve": A.pCurve, "p-uniform": s => A.pUniform(s), ...list(["L0", "R0", "Q0"], "trim-and-fill", (s, e) => trimFill(s, "REML", e)),
   ...list(["normal", "KH"], "influence", (s, ci) => A.influenceDiagnostics(s, "REML", ci)), ...list(["normal", "KH"], "leave-one-out", (s, ci) => A.leaveOneOut(s, "PM", ci).rows), "cumulative": s => A.cumulativeMeta(s, "REML", "KH"),
   Baujat: A.baujat, BLUP: s => A.blupMeta(s, A.meta(s, "SJ")), "all estimators": s => A.estimatorComparison(s, "normal"), weights: s => A.studyWeights(s, A.meta(s, "REML")),

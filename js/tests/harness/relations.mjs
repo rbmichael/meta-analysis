@@ -244,7 +244,7 @@ const STUDY_RELATIONS = {
   "moderator rescaled": d => changeMods(d, m => ({ x: m.x / -365, z: m.z * 40 })),
   "reference category": d => changeMods(d, m => ({ cat: { b: "Z", 10: "Y", 2: "X", A: "W" }[m.cat] })),
   // A study without information. The likelihood of τ² then stays the same; estimators that count the studies (k − 1, or without weights) do change
-  "huge variance": (d, g) => ({ d: { ...d, studies: [...d.studies, { ...withVi({}, d.studies[0].yi + 1, 1e11), label: "Huge", group: d.studies[0].group, cluster: "alone", mods: { ...d.studies[0].mods, x: g.between(1950, 2020), z: g.normal() } }] }, t: { ...SAME, added: Math.log(1e11) / 2 }, huge: true }),
+  "huge variance": (d, g) => ({ d: { ...d, studies: [...d.studies, { ...withVi({}, d.studies[0].yi + 1, 1e11), label: "Huge", group: d.studies[0].group, cluster: "alone", mods: { ...d.studies[0].mods, x: g.between(1950, 2020), z: g.normal() } }] }, t: { ...SAME, added: log(2 * PI * 1e11) / 2 }, huge: true }),
 };
 const MODERATOR = ["moderator shifted", "moderator rescaled", "reference category"];
 
@@ -301,7 +301,7 @@ const STUDIES = [
   } },
   { name: "excess significance", tol: iterated, not: { shift: "significance changes" }, kinds: { O: "inv", E: "inv", chi2: "inv", p: "inv", powers: "@inv", sig: "@inv" }, run: d => tesTest(d.studies, meta(d.studies, d.o.method)) },
   { name: "WAAP", tol: 1e-7, not: { shift: "power changes" }, kinds: { estimate: "loc", se: "se", ci: "locCI", t: "sgn", p: "inv", kAdequate: "inv", wlsEstimate: "loc" }, run: (d, alpha) => waapWls(d.studies, alpha) },
-  { name: "fail-safe N", tol: 1e-9, not: { shift: "significance changes" }, kinds: { rosenthal: "inv~", orwin: "inv", sumZ: "inv" }, run: (d, alpha) => failSafeN(d.studies, alpha, d.t.c * d.o.slope, "auto") },
+  { name: "fail-safe N", tol: 1e-9, not: { shift: "significance changes" }, kinds: { rosenthal: "inv~", orwin: "inv", sumZ: "sgn" }, run: (d, alpha) => failSafeN(d.studies, alpha, d.t.c * d.o.slope) },
   { name: "Henmi-Copas", tol: 1e-7, kinds: { beta: "loc", se: "se", ci: "locCI", tau2: "var", error: "inv" }, run: (d, alpha) => henmiCopas(d.studies, alpha) },
   { name: "p-curve", tol: 1e-9, not: { shift: "p-values change" }, kinds: { k: "inv", kHalf: "inv", rightSkewZ: "inv", rightSkewP: "inv", rightSkewHalfZ: "inv", rightSkewBinomP: "inv", flatnessZ: "inv", flatnessHalfZ: "inv", flatnessBinomP: "inv", verdict: "inv" }, run: d => pCurve(d.studies) },
   { name: "p-uniform", tol: 1e-7, not: { shift: "p-values change" }, kinds: { k: "inv", kOpposite: "inv", estimate: "loc", ci: "locCI", fe: "loc", fixed: "locCI", Z_sig: "inv", p_sig: "inv", p_bias: "inv" }, run: (d, alpha) => { const r = pUniform(d.studies, alpha); return { ...r, ci: [r.ciLow, r.ciHigh], fixed: [r.feLow, r.feHigh] }; } },

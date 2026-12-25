@@ -119,7 +119,7 @@ import { effectProfiles, getProfile } from "../core/profiles.js";
 import { trimFill } from "../stats/trimfill.js";
 import { drawForest, drawFunnel, drawBubble, drawPartialResidualBubble, drawInfluencePlot, drawCumulativeForest, drawCumulativeFunnel, drawOrchardPlot, drawCaterpillarPlot, drawBlupPlot, drawBaujatPlot, drawLabbe, drawRoBTrafficLight, drawRoBSummary, drawGoshPlot, drawProfileLikTau2, drawBayesTauPosterior, drawBayesMuPosterior, drawQQPlot, drawRadialPlot, drawPCurve, drawPUniform, setTooltipElement } from "../plots/plots.js";
 import { goshCompute, GOSH_MAX_K } from "../stats/gosh.js";
-import { permTestSync, permPval } from "../stats/perm.js";
+import { permTestSync } from "../stats/perm.js";
 import { parseNumber, readNumber, showFieldProblem, parseSelectionLists } from "./ui-settings.js";
 import { permutationDesign } from "../stats/regression.js";
 import { makeNavRenderer } from "./ui-nav.js";
@@ -501,7 +501,7 @@ function _checkAdvancedBadge() {
     selDiffers("selMode") || selDiffers("selPreset") || selDiffers("selSides") || selDiffers("selWeightFn") || selDiffers("selDirection") ||
     valDiffers("bayesMu0") || valDiffers("bayesSigmaMu") || valDiffers("bayesSigmaTau") ||
     valDiffers("selCuts") || valDiffers("selWeights") || valDiffers("rveRho") || selDiffers("rveWeighting") || selDiffers("threeLevelMethod") ||
-    valDiffers("fsnTrivial") || selDiffers("fsnDirection");
+    valDiffers("fsnTrivial");
 
   const badge = document.getElementById("advancedBadge");
   if (badge) badge.style.display = custom ? "" : "none";
@@ -1636,7 +1636,7 @@ document.getElementById("ciMethod").addEventListener("change", () => {
 });
 document.getElementById("ciLevel").addEventListener("change", () => { scheduleSave(); markStale(); });
 document.getElementById("mccMethod").addEventListener("change", markStale);
-["fsnTrivial", "fsnDirection"].forEach(id => ["input", "change"].forEach(type => document.getElementById(id).addEventListener(type, markStale)));
+["input", "change"].forEach(type => document.getElementById("fsnTrivial").addEventListener(type, markStale));
 // ---------------- BAYESIAN PRESETS ----------------
 const BAYES_PRESETS = {
   default:   { mu0: 0,   sigmaMu: 1,    sigmaTau: 0.5  },
@@ -1755,7 +1755,7 @@ _checkAdvancedBadge();
 const MAIN_SETTINGS     = ["tauMethod", "ciMethod"];
 const ADVANCED_SETTINGS = ["ciLevel", "mccMethod", "cumulativeOrder", "tfEstimator", "useTrimFill", "useTFAdjusted",
   "selMode", "selPreset", "selSides", "selWeightFn", "selDirection", "selCuts", "selWeights",
-  "bayesPreset", "bayesMu0", "bayesSigmaMu", "bayesSigmaTau", "rveWeighting", "rveRho", "threeLevelMethod", "fsnTrivial", "fsnDirection"];
+  "bayesPreset", "bayesMu0", "bayesSigmaMu", "bayesSigmaTau", "rveWeighting", "rveRho", "threeLevelMethod", "fsnTrivial"];
 const MV_SETTINGS       = ["mvStruct", "mvMethod", "mvCiMethod", "mvSlopes", "mvCiLevel", "mvRho"];
 
 // Back to the defaults in index.html
@@ -1975,7 +1975,6 @@ function applySession(session) {
     el("rveRho").dispatchEvent(new Event("input"));
   }
   takeText("fsnTrivial",    s.fsnTrivial,   "Orwin threshold");
-  choose("fsnDirection", s.fsnDirection, "fail-safe N direction");
 
   // Rebuild moderators (this also removes the scale moderators)
   const addSaved = (saved, add) => saved.forEach(m => {
@@ -3253,7 +3252,7 @@ function _renderRveThreeLevel(ctx) {
               ${hBtn("threelevel.tau2")}σ²<sub>within</sub> = ${fmtVar(tl.tau2_within, tl.viTypical)} &nbsp;·&nbsp; σ²<sub>between</sub> = ${fmtVar(tl.tau2_between, tl.viTypical)}<br>
               ${hBtn("threelevel.I2")}<em>I</em>²<sub>within</sub> = ${fmtPct(tl.I2_within)} &nbsp;·&nbsp; <em>I</em>²<sub>between</sub> = ${fmtPct(tl.I2_between)}<br>
               ${hBtn("het.Q")}<em>Q</em>(${tl.df}) = ${fmt(tl.Q)} | method = ${ctx.opts.threeLevelMethod ?? "REML"}<br>
-              LL = ${fmt(tl.logLikFull ?? tl.logLik)} (${ctx.opts.threeLevelMethod ?? "REML"})
+              LL = ${fmt(tl.logLik)} (${ctx.opts.threeLevelMethod ?? "REML"})
             </div>
           `;
         }
@@ -3423,7 +3422,7 @@ function _renderPooledPanel(ctx) {
 function _renderPubBiasPanel(ctx) {
   const { profile, m, egger, begg, fatpet, petpeese, fsn, tes, waap, hc,
           harbord, peters, deeks, ruecker, rueckerTau2, mAdjusted, tf } = ctx;
-  const { alpha, tfEstimator, useTF, fsnTrivial = 0.1, fsnDirection = "auto" } = ctx.opts;
+  const { alpha, tfEstimator, useTF, fsnTrivial = 0.1 } = ctx.opts;
 
   const eggerRobustNote  = egger.clustersUsed  ? ` | <em>p</em><sub>robust</sub> ${fmtPval(egger.robustInterceptP)}` : "";
   const fatpetRobustNote = fatpet.clustersUsed ? ` | <em>p</em><sub>FAT,rob</sub> ${fmtPval(fatpet.robustSlopeP)} · <em>p</em><sub>PET,rob</sub> ${fmtPval(fatpet.robustInterceptP)}` : "";
@@ -3482,7 +3481,7 @@ function _renderPubBiasPanel(ctx) {
     &nbsp;&nbsp;${hBtn("bias.begg")}Begg: ${why(beggStats, noBeggTest(begg))}<br>
     &nbsp;&nbsp;${hBtn("bias.fatpet")}FAT (bias): ${why(fatStats, noBiasTest(fatpet))} &nbsp;·&nbsp; PET (effect at SE→0): ${why(petStats, noBiasTest(fatpet))}${fatpetRobustNote}<br>
     &nbsp;&nbsp;${hBtn("bias.petpeese")}${petpeese.usePeese?"<b>":""}PET-PEESE (corrected): ${why(ppStats, noBiasTest(ppSrc))}${petpeese.usePeese?"</b>":""}<br>
-    &nbsp;&nbsp;${hBtn("bias.fsn")}Fail-safe N (Rosenthal): ${fmtCount(fsn.rosenthal)} &nbsp;·&nbsp; ${ctx.opts.orwinProblem ? `<span class="reg-warn">⚠ ${escapeHTML(orwinNotCalculated(ctx.opts.orwinProblem))}</span>` : `Orwin (trivial = ${fsnTrivial}, dir = ${fsnDirection}): ${fmtCount(fsn.orwin)}`}<br>
+    &nbsp;&nbsp;${hBtn("bias.fsn")}Fail-safe N (Rosenthal): ${fmtCount(fsn.rosenthal)} &nbsp;·&nbsp; ${ctx.opts.orwinProblem ? `<span class="reg-warn">⚠ ${escapeHTML(orwinNotCalculated(ctx.opts.orwinProblem))}</span>` : `Orwin (trivial = ${fsnTrivial}): ${fmtCount(fsn.orwin)}`}<br>
     &nbsp;&nbsp;${hBtn("bias.tes")}TES: ${isFinite(tes.p) ? `O = ${tes.O} | E = ${fmt(tes.E)} | <em>p</em> ${fmtPval(tes.p)} (exact, one-sided)${tes.p<0.1?" <span style='color:var(--color-warning)'>⚠ excess</span>":""}` : `— ${tes.k<2?"(k<2)":"(not available for Mantel-Haenszel or Peto)"}`}<br>
     &nbsp;&nbsp;${hBtn("bias.waap")}WAAP-WLS: ${waapStats}<br>
     &nbsp;&nbsp;${hBtn("bias.hc")}Henmi-Copas: ${hcStats}<br>
@@ -3525,7 +3524,7 @@ function _renderForestAndBubbles(ctx) {
           pcurve, puniform, subgroup, missingCorrelation } = ctx;
   const { mAdjusted } = ctx;
   const { method, ciMethod, alpha, isMHorPeto, isGLMM, hasClusters, useTF,
-          selModeVal, selPreset, fsnTrivial, fsnDirection, tfEstimator, cumulativeOrder } = ctx.opts;
+          selModeVal, selPreset, fsnTrivial, tfEstimator, cumulativeOrder } = ctx.opts;
 
   // ── Bubble plots ─────────────────────────────────────────────────────────────
   const bubbleResult = ls ? {
@@ -3574,7 +3573,7 @@ function _renderForestAndBubbles(ctx) {
     influence, subgroup, method, ciMethod,
     rveResult, threeLevelResult,
     rveRho: ctx.opts.rveRho, rveMode: ctx.opts.rveMode, threeLevelMethod: ctx.opts.threeLevelMethod,
-    fsnTrivial, fsnDirection, orwinProblem: ctx.opts.orwinProblem,
+    fsnTrivial, orwinProblem: ctx.opts.orwinProblem,
     permResult: permState.lastResult ?? null,
     ciLevel:   document.getElementById("ciLevel")?.value   ?? "95",
     mccMethod: document.getElementById("mccMethod")?.value ?? "none",
@@ -3838,7 +3837,6 @@ function _runStandardAnalysis() {
   const selWeightFn = document.getElementById("selWeightFn").value;
   const selSides    = parseInt(document.getElementById("selSides").value, 10);
   const selDirection = document.getElementById("selDirection").value;
-  const fsnDirection = document.getElementById("fsnDirection")?.value ?? "auto";
 
   // Typed settings. A value that cannot be used is NaN, and the analysis that needs it gets the reason instead of a number
   const typed = readTypedSettings();
@@ -3854,7 +3852,7 @@ function _runStandardAnalysis() {
     isMHorPeto, hasClusters, rveRho, rveMode, threeLevelMethod, modSpec, scaleModSpec, interactionSpec, cumulativeOrder,
     selModeVal, selPreset, selWeightFn, selSides, selCuts, selWeights, selDirection,
     bayesMu0, bayesSigmaMu, bayesSigmaTau,
-    fsnTrivial, fsnDirection,
+    fsnTrivial,
     selProblem, bayesProblem, orwinProblem,
   };
 

@@ -1108,7 +1108,7 @@ function betterScaleFit({ yi, vi, Zloc, Zscale, Zstd, shown }) {
  *
  * Estimation: ML (not REML) — profile likelihood over γ with β profiled out.
  *   β̂(γ) = (X'W(γ)X)⁻¹ X'W(γ) y,  wᵢ = 1/(vᵢ + exp(Zᵢγ))
- *   LL(γ) = −½ Σ [ log(vᵢ + τᵢ²) + (yᵢ − Xᵢ β̂)²/(vᵢ + τᵢ²) ]
+ *   LL(γ) = −½ Σ [ log(2π) + log(vᵢ + τᵢ²) + (yᵢ − Xᵢ β̂)²/(vᵢ + τᵢ²) ],  as metafor's logLik(). The search leaves out log(2π): LL, LL0 and better.LL have it
  *
  * @param {object[]} studies      - array of study objects with yi, vi
  * @param {object[]} locMods      - location moderators { key, type, transform }
@@ -1324,6 +1324,7 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
   // ---- Fitted values and residuals ----
   const fitted    = rows.map((_, i) => dot(Zloc[i], coef));
   const residuals = yi.map((y, i) => y - fitted[i]);
+  const constant  = kf / 2 * Math.log(2 * Math.PI);
 
   return {
     beta, se_beta, zval_beta, pval_beta, ci_beta,
@@ -1334,8 +1335,8 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     QM_loc, QM_locDf, QM_locP,
     QM_scale, QM_scaleDf, QM_scaleP,
     LRchi2, LRdf, LRp,
-    LL, LL0, I2,
-    better,
+    LL: LL - constant, LL0: LL0 - constant, I2,
+    better: better && { ...better, LL: better.LL - constant },
     Xf: Xloc,
     locColNames: locDM.colNames,
     scaleColNames: scaleDM.colNames,
@@ -1757,7 +1758,7 @@ export function meta3level(studies, opts = {}) {
     error: msg, mu: NaN, se: NaN, ci: [NaN, NaN], z: NaN, p: NaN,
     tau2_within: NaN, tau2_between: NaN, I2_within: NaN, I2_between: NaN,
     Q: NaN, df: NaN, k: Array.isArray(studies) ? studies.length : NaN,
-    kCluster: NaN, logLik: NaN, logLikFull: NaN,
+    kCluster: NaN, logLik: NaN,
     convergence: { converged: false, iters: 0, maxIters: 400, reason: 'max_iters', source: 'bfgs_meta3level' },
   });
 
@@ -1885,12 +1886,8 @@ export function meta3level(studies, opts = {}) {
   const I2_within  = tot > 0 ? 100 * tau2u / tot : 0;
   const I2_between = tot > 0 ? 100 * tau2t / tot : 0;
 
-  // Full Gaussian logLik: add −(k−p)/2·log(2π) omitted during optimisation.
-  // For REML (p=1 intercept): full = logLik − (k−1)/2·log(2π); for ML: − k/2·log(2π).
-  // logLikFull matches metafor logLik(res) output.
-  const logLik     = -res.fval;
-  const kAdj       = method === "REML" ? k - 1 : k;
-  const logLikFull = logLik - kAdj / 2 * Math.log(2 * Math.PI);
+  // With all constants, as metafor's logLik(): the search leaves out −½·(k − p)·log(2π), and with REML also ½·log|X′X| = ½·log(k); p = 1 for REML, 0 for ML
+  const logLik = -res.fval - (method === "REML" ? k - 1 : k) / 2 * Math.log(2 * Math.PI) + (method === "REML" ? Math.log(k) / 2 : 0);
 
   return {
     mu, se, ci, z: zval, p: pval,
@@ -1900,7 +1897,7 @@ export function meta3level(studies, opts = {}) {
     viTypical,
     Q, df: k - 1,
     k, kCluster: m,
-    logLik, logLikFull,
+    logLik,
     convergence: { converged: res.converged, iters: res.iters, maxIters: 400,
                    reason: res.converged ? null : 'max_iters', source: 'bfgs_meta3level' },
   };

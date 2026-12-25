@@ -100,9 +100,6 @@ dat$yi <- as.numeric(dat$yi)
 dat$vi <- as.numeric(dat$vi)
 k      <- nrow(dat)
 C      <- length(unique(dat$cluster))
-# REML LL offset: evalLL_JS = R_logLik + (k-p)/2*log(2π) - ½*log|X'X|
-# For intercept-only (p=1, X'X=k): offset = (k-1)/2*log(2π) - ½*log(k)
-ll_offset <- (k - 1L) / 2 * log(2 * pi) - 0.5 * log(k)
 
 # ---------------------------------------------------------------------------
 # Header
@@ -308,7 +305,6 @@ if (mode_arg == "rve") {
   I2b    <- if (tot3 > 0) 100 * s2b / tot3 else 0
 
   ll_R  <- as.numeric(logLik(res3))[1]
-  ll_JS <- ll_R + ll_offset
 
   lp("--- POOLED ESTIMATE ---")
   lp("mu:           ", fmt(mu3))
@@ -331,10 +327,7 @@ if (mode_arg == "rve") {
   lp("")
 
   lp("--- LOG-LIKELIHOOD ---")
-  lp("LL (R convention):   ", fmt(ll_R, 7))
-  lp("  JS LL = R_LL + (k-1)/2*log(2*pi) - (1/2)*log(k)")
-  lp("       = R_LL + ", fmt(ll_offset, 4))
-  lp("  JS LL ≈ ", fmt(ll_JS, 7))
+  lp("LL:           ", fmt(ll_R, 7))
   lp("")
 }
 
@@ -379,21 +372,13 @@ if (mode_arg == "rve") {
   lp("   metafor: sigma2[1] = between-cluster, sigma2[2] = within-cluster.")
   lp("   App (meta3level): tau2_between = sigma2[1], tau2_within = sigma2[2].")
   lp("")
-  lp("2. LOG-LIKELIHOOD CONSTANT")
-  lp("   JS meta3level evalLL omits normalising constants (valid for optimisation).")
-  lp("   R logLik() uses full REML: -(k-p)/2*log(2π) - ½*log|Σ| - ½*QF - ½*log(X'Σ⁻¹X) + ½*log|X'X|")
-  lp("   JS evalLL omits -(k-p)/2*log(2π) and +½*log|X'X| (both constant in θ).")
-  lp("   For intercept-only (p=1, X'X=k):")
-  lp("     JS_LL = R_LL + (k-1)/2*log(2π) - ½*log(k) = R_LL + ", fmt(ll_offset, 4))
-  lp("   Use 'JS LL' line above to compare against app display.")
-  lp("")
-  lp("3. I² FORMULA")
+  lp("2. I² FORMULA")
   lp("   rma.mv() gives no I². Typical variance as on metafor's website: vi_typical = (k-p)/tr(P), P = W - WX(X'WX)^-1X'W, W = V^-1.")
   lp("   I2_between = tau2_between / (tau2_between + tau2_within + vi_typical).")
   lp("   I2_within  = tau2_within  / (tau2_between + tau2_within + vi_typical).")
   lp("   Same as in generate.R, blocks THREE-1 to THREE-4.")
   lp("")
-  lp("4. DISPLAY PRECISION")
+  lp("3. DISPLAY PRECISION")
   lp("   This script prints 4 decimal places; app displays 3.")
 }
 lp("")

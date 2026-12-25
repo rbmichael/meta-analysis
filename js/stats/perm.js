@@ -8,6 +8,7 @@
 // Exports
 // -------
 //   permTestSync(params) → PermResult | { error: string }
+//   permPval(dist, observed), permModPval(result, m, observed) → p-values, for the screen and both reports
 //
 //   params: {
 //     yi:       number[]   — effect sizes (k)
@@ -31,7 +32,7 @@
 //     nMods:      number
 //   }
 //
-// p-value formula: mean(QM_dist >= QM_obs)  [observed at dist[0] always counts]
+// p-value: the share of QM_dist that is at least QM_obs, see permPval()
 //
 // Dependencies: matInverse, wls from analysis.js
 // =============================================================================
@@ -270,15 +271,27 @@ export function permTestSync(params) {
 }
 
 // ---------------------------------------------------------------------------
-// permPval — compute permutation p-value.
-// dist[0] is the observed QM (always counts as an exceedance).
-// Formula: mean(dist >= observed) = #{dist >= observed} / dist.length
+// permPval — the p-value of a permutation test, as in metafor's permutest(): #{dist ≥ observed − PERM_TOL} / number of values.
+// dist[0] is the observed order, so p is at least 1/N and nothing is added. A statistic that is equal apart from rounding error counts as equal: with two
+// equal groups, for example, every division of the studies occurs twice. Left out is an order without a statistic: NaN, or ∞ (an
+// exact fit with Knapp-Hartung, for which metafor gives none).
 // ---------------------------------------------------------------------------
+export const PERM_TOL = Math.sqrt(Number.EPSILON);          // 1.5e-8, metafor's comptol. Absolute, as there
+
 export function permPval(dist, observed) {
   if (!isFinite(observed)) return NaN;
-  let exceeds = 0;
-  for (let i = 0; i < dist.length; i++) {
-    if (isFinite(dist[i]) && dist[i] >= observed) exceeds++;
+  let n = 0, atLeast = 0;
+  for (const x of dist) {
+    if (!Number.isFinite(x)) continue;
+    n++;
+    if (x >= observed - PERM_TOL) atLeast++;
   }
-  return exceeds / dist.length;
+  return atLeast / n;
+}
+
+// The same for moderator m. The observed statistic takes its place in the distribution, as QM_obs does in QM_dist
+export function permModPval({ modQM_dist, nPerm, nMods }, m, observed) {
+  const dist = Float64Array.from({ length: nPerm }, (_, i) => modQM_dist[i * nMods + m]);
+  dist[0] = observed;
+  return permPval(dist, observed);
 }

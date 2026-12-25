@@ -4,7 +4,7 @@ Input:         regression_data.csv
 Method:        REML
 CI Method:     normal (Normal (z-distribution))
 Studies (k):   13
-Generated:     2026-05-16 20:46:29
+Generated:     2026-12-25 17:03:26
 
 Dataset: BCG vaccine data (Colditz et al. 1994).
 yi = log risk ratio; vi = sampling variance.
@@ -136,9 +136,7 @@ QM_scale:  0.0025  df = 1  p = 0.9603
 LRT:  0.0025  df = 1  p = 0.9602
 
 --- LOG-LIKELIHOOD ---
-LL (R convention):   -12.6638290
-  JS LL = R_LL + k/2*log(2*pi) = R_LL + 11.9462
-  JS LL ≈ -0.7176281
+LL:   -12.6638290
 
 === SECTION 5: LOCATION-SCALE — ablat location + ablat scale ===
 (Cross-validates LS-C benchmark in js/benchmarks.js)
@@ -192,8 +190,7 @@ LRT:  0.2928  df = 1  p = 0.5885
 LRT:  10.2491  df = 1  p = 0.0014
 
 --- LOG-LIKELIHOOD ---
-LL (R convention):   -7.5392903
-  JS LL = R_LL + k/2*log(2*pi) ≈ 4.4069107
+LL:   -7.5392903
 
 === SECTION 6: PERMUTATION TEST — ablat moderator ===
 (--perm iter = 1000, --seed = 42)
@@ -231,17 +228,12 @@ All differences below are expected. None indicate computation errors.
    app modTests[*].lrt always refits with ML even if model method = REML.
    This script does the same: computes 2*(ll_full - ll_reduced) with ML models.
 
-5. LOCATION-SCALE LOG-LIKELIHOOD CONSTANT (Sections 4-5)
-   JS lsModel omits the -k/2*log(2*pi) normalisation constant from LL.
-   JS_LL = R_logLik + k/2*log(2*pi) = R_logLik + 11.9462
-   R logLik() includes the constant. To compare with app: subtract 11.9462
-
-6. PERMUTATION PRNG DIVERGENCE (Section 6)
+5. PERMUTATION PRNG DIVERGENCE (Section 6)
    JS perm.js uses mulberry32 seeded with --seed; R uses Mersenne-Twister via set.seed().
    Permuted p-values will differ numerically but be directionally consistent for iter >= 1000.
    Observed QM must match exactly (Wald-based, not random).
 
-7. DISPLAY PRECISION
+6. DISPLAY PRECISION
    This script prints 4 decimal places; app displays 3.
    Differences of 0.001 may be rounding only.
 

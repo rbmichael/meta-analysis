@@ -10,7 +10,7 @@
 //   - Permutes X[sample(k), ] (moderator assignment), not yi
 //   - Re-estimates tau2 using the same method as the original model
 //   - Inserts QM_obs at position 0 of the distribution
-//   - p-value = mean(QM_dist >= QM_obs)  [observed always counts once]
+//   - p-values: permPval() in perm.js, not here
 //
 // Protocol
 // --------

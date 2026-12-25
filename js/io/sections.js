@@ -12,6 +12,7 @@ import { MIN_VAR, Z_95 } from "../core/constants.js";
 import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
 import { SEL_SHAPE_MAX } from "../stats/selection.js";
 import { studyWeights } from "../stats/binary.js";
+import { permPval, permModPval } from "../stats/perm.js";
 
 // ---------------------------------------------------------------------------
 // cellRich — renderer-agnostic run parser
@@ -278,7 +279,7 @@ export const orwinNotCalculated = problem => `Fail-safe N (Orwin): not calculate
 
 export function pubBiasData(args) {
   const { egger, begg, fatpet, petpeese, fsn, tes, waap, harbord, peters, deeks, ruecker, rueckerTau2, hc,
-          profile, fsnTrivial = 0.1, fsnDirection = "auto", ciLevel = "95" } = args;
+          profile, fsnTrivial = 0.1, ciLevel = "95" } = args;
 
   // "estimate, SE = …, 95% CI [lo, hi]" of a regression coefficient, with t critical values as on screen
   const alpha = 1 - ciLevel / 100;
@@ -334,7 +335,7 @@ export function pubBiasData(args) {
   const orwin = fmtCount(fsn?.orwin);
   const fsnLine = [
     `Fail-safe N (Rosenthal): ${fmtCount(fsn?.rosenthal)}`,
-    args.orwinProblem ? orwinNotCalculated(args.orwinProblem) : `Fail-safe N (Orwin, trivial = ${fsnTrivial}, dir = ${fsnDirection}): ${orwin}`,
+    args.orwinProblem ? orwinNotCalculated(args.orwinProblem) : `Fail-safe N (Orwin, trivial = ${fsnTrivial}): ${orwin}`,
     `Trim & Fill: ${trimFillText(args)}`,
   ].join("  ·  ");
 
@@ -1014,16 +1015,12 @@ export function regressionFittedData(reg) {
 // Permutation test
 // ---------------------------------------------------------------------------
 
-export function permPval(dist, observed) {
-  if (!isFinite(observed)) return NaN;
-  let exceeds = 0;
-  for (let i = 0; i < dist.length; i++) { if (dist[i] >= observed) exceeds++; }
-  return (1 + exceeds) / (dist.length + 1);
-}
+// Under the table in both reports
+export const permutationNote = nPerm => `${nPerm} permutations, including the observed order; τ² re-estimated per permutation. Permutation p = share of the statistics that are at least the observed one.`;
 
 export function permutationData(permResult, reg) {
   if (!permResult || !reg) return null;
-  const { QM_dist, modQM_dist, nPerm, nMods } = permResult;
+  const { QM_dist, nPerm, nMods } = permResult;
   if (!QM_dist || !nPerm) return null;
 
   const omniLabel = reg.QMdist === "F"
@@ -1039,12 +1036,10 @@ export function permutationData(permResult, reg) {
         mods.push({ name: mt.name, label: "—", observed: NaN, p: NaN });
         continue;
       }
-      const colDist = new Float64Array(nPerm);
-      for (let r = 0; r < nPerm; r++) colDist[r] = modQM_dist[r * nMods + mi];
       const dfLabel = reg.QMdist === "F"
         ? `<em>F</em>(${mt.QMdf}, ${reg.QEdf})`
         : `χ\xB2(${mt.QMdf})`;
-      mods.push({ name: mt.name, label: dfLabel, observed: mt.QM, p: permPval(colDist, mt.QM) });
+      mods.push({ name: mt.name, label: dfLabel, observed: mt.QM, p: permModPval(permResult, mi, mt.QM) });
     }
   }
 
@@ -1114,7 +1109,7 @@ export function threeLevelData(args) {
     ["Estimation", method],
     ["m (clusters)", String(tl.kCluster)],
     ["<em>k</em> (studies)", String(tl.k)],
-    ["Log-likelihood", fmt(tl.logLikFull ?? tl.logLik)],
+    ["Log-likelihood", fmt(tl.logLik)],
   ];
   const note = `Three-level model: studies nested within clusters. σ²<sub>within</sub> = within-cluster, σ²<sub>between</sub> = between-cluster between-study heterogeneity. ${method} estimation.`;
   return { headers: ["Parameter", "Value"], rows, note, convergence: convergenceBadge(tl.convergence) };

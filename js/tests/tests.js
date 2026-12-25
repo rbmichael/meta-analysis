@@ -5,7 +5,7 @@ import { GL20_X, GL20_W, GH30_X, GH30_W } from "../core/quadrature.js";
 import { continuousNLL } from "../stats/selection.js";
 import { msgMinVarClamp } from "../ui/ui-warnings.js";
 import { BENCHMARKS, PUB_BIAS_BENCHMARKS, INFLUENCE_BENCHMARKS, META_REGRESSION_BENCHMARKS, VH_BENCHMARKS, MH_BENCHMARKS, CLUSTER_BENCHMARKS, RVE_BENCHMARKS, RVE_MOM_BENCHMARKS, THREE_LEVEL_BENCHMARKS, LS_BENCHMARKS, CONTRAST_BENCHMARKS, INTERACTION_BENCHMARKS, HALFNORM_BENCHMARKS, POWER_BENCHMARKS, NEGEXP_BENCHMARKS, BETA_BENCHMARKS, PERM_BENCHMARKS, TRIMFILL_BENCHMARKS, CUMULATIVE_BENCHMARKS, HC_BENCHMARKS, WAAP_BENCHMARKS, PCURVE_BENCHMARKS, PUNIFORM_BENCHMARKS, MULTIVARIATE_BENCHMARKS } from "./benchmarks.js";
-import { permTestSync, permPval } from "../stats/perm.js";
+import { permTestSync, permPval, permModPval } from "../stats/perm.js";
 import { compute, meta, metaMH, metaPeto, glmm, glmmLogLik, robustMeta, sandwichVar, robustWlsResult, metaRegression, testContrast, tau2_HS, tau2_HE, tau2_ML, tau2_REML, tau2_SJ, tau2Step, quadraticFormCDF, beggTest, eggerTest, fatPetTest, petPeeseTest, failSafeN, tesTest, heterogeneityCIs, cumulativeMeta, influenceDiagnostics, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, leaveOneOut, baujat, blupMeta, pCurve, pUniform, estimatorComparison, subgroupAnalysis, logLik, bfgs, selIntervalProbs, selIntervalIdx, selectionLogLik, SEL_CUTS_ONE_SIDED, SEL_CUTS_TWO_SIDED, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, profileLikCI, bayesMeta, priorSensitivity, rvePooled, meta3level, lsModel, adjustPvals, henmiCopas, waapWls, clES, vcalc, mvMeta, validStudies } from "../stats/analysis.js";
 import { wls } from "../core/linalg.js";
 import { permutationDesign, tau2_metaReg } from "../stats/regression.js";
@@ -3330,7 +3330,7 @@ export function runTests() {
     }
 
     if (exp.failSafe) {
-      const f = failSafeN(studies, 0.05, bm.fsnTrivial ?? 0.1, bm.fsnDirection ?? "positive");
+      const f = failSafeN(studies, 0.05, bm.fsnTrivial ?? 0.1);
       if (exp.failSafe.rosenthal !== undefined) pbchk("failSafe.rosenthal", f.rosenthal, exp.failSafe.rosenthal, 1);
       if (exp.failSafe.orwin    !== undefined) pbchk("failSafe.orwin",    f.orwin,    exp.failSafe.orwin,    1);
     }
@@ -6846,7 +6846,7 @@ export function runTests() {
     const two = meta3level(make([-0.288, 0.0708, -0.424, 0.352, -0.0099, 0.348], [0.110, 0.897, 0.046, 1.8e-5, 0.696, 2.36e-5], ["c0", "c1", "c0", "c1", "c1", "c1"]), { method: "ML" });
     near("three levels, two maxima: μ", two.mu, 0.0280177293, 1e-4);
     near("three levels, two maxima: SE", two.se, 0.2556917290, 1e-4);
-    near("three levels, two maxima: log-likelihood", two.logLikFull, 1.318008122, 1e-5);
+    near("three levels, two maxima: log-likelihood", two.logLik, 1.318008122, 1e-5);
 
     // Searches from several places end at the same maximum, but the one that is higher by a rounding difference did not meet its criteria. Same call, "REML"
     const same = meta3level(make([0.398, -0.577, -0.894, 0.25, 0.375], [0.000532, 0.0454, 0.0546, 0.157, 0.0136], ["c0", "c1", "c1", "c0", "c0"]), { method: "REML" });
@@ -7499,6 +7499,14 @@ export function runTests() {
     permChk('permutation p-value ≤ 0.05 (BCG ablat is significant)', pval <= 0.05 ? 0 : 1, 0, 0.5);
     console.log(`  note  permutation p = ${pval.toFixed(4)} (R seed=42 gives 0.0040; different seeds expected)`);
   }
+
+  // As in permutest(): mean(stat >= observed - sqrt(.Machine$double.eps), na.rm = TRUE)
+  permChk('p: the observed order counts once', permPval([5, 1, 2, 3], 5), 1 / 4, 0);
+  permChk('p: equal apart from rounding error counts as equal', permPval([5, 5 - 1e-9, 5 + 1e-9, 5 - 1e-7], 5), 3 / 4, 0);
+  permChk('p: an order without a statistic is left out', permPval([5, NaN, 1, 6], 5), 2 / 3, 0);
+  permChk('p: an exact fit with Knapp-Hartung is left out', permPval([5, Infinity, 1, 2], 5), 1 / 3, 0);
+  permChk('p: no observed statistic, no p', +Number.isNaN(permPval([NaN, 1, 2], NaN)), 1, 0);
+  permChk('p of a moderator: its own column, the observed statistic first', permModPval({ modQM_dist: [9, 4, 1, 5, 1, 3], nPerm: 3, nMods: 2 }, 1, 4), 2 / 3, 0);
 
   // Edge case: p < 2 → error
   const edgeResult = permTestSync({ yi: [1,2,3], vi: [1,1,1], Xf: [[1],[1],[1]], QM_obs: 0, nPerm: 99, seed: 1, method: 'REML', modTests: [] });
@@ -8371,6 +8379,19 @@ export function runTests() {
     console.log(`  ${type} back-transform → ${ok ? "PASS" : "FAIL"}`);
     if (!ok) ecPass = false;
   }
+  // transf.iabt(c(-0.5, 0, 0.3, 1.2)) and transf.iahw(c(-0.5, 0, 0.3, 1.2)) in metafor
+  for (const [type, wanted] of [["ABT", [0, 0, 0.2591817793, 0.6988057881]], ["AHW", [0, 0, 0.657, 1]]]) {
+    const got = [-0.5, 0, 0.3, 1.2].map(getProfile(type).transform), ok = got.every((v, i) => Math.abs(v - wanted[i]) < 1e-9);
+    console.log(`  ${type} back-transform beyond the range of α → ${ok ? "PASS" : `FAIL (${got})`}`);
+    if (!ok) ecPass = false;
+  }
+  // The numbers and the plots must agree: where transform() gives the end of the range for every value beyond it, the profile says endsAtRange
+  for (const [type, p] of Object.entries(effectProfiles)) {
+    const [least, most] = p.axisRange ?? [-Infinity, Infinity], stops = (end, step) => Number.isFinite(end) && [1, 2].every(n => p.transform(end + n * step) === p.transform(end));
+    const flat = [-3, -2, 0.5, 2, 3].some(x => p.transform(x) === p.transform(x + 0.25));          // also for a type without axisRange
+    const ends = [[least, -0.1], [most, 0.1]].filter(([end]) => Number.isFinite(end)), ok = p.endsAtRange ? ends.length > 0 && ends.every(e => stops(...e)) : !flat && !ends.some(e => stops(...e));
+    if (!ok) { console.error(`  ${type}: endsAtRange agrees with transform() → FAIL`); ecPass = false; }
+  }
 
   // ── GENERIC ──────────────────────────────────────────────────────────────
   console.log("--- GENERIC ---");
@@ -8692,19 +8713,20 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
   {
     // τ² is at least 1e-8 in lsModel(). With variances below about 1e-6 that changes the likelihood, and gives it maxima that the model does not have.
     // Highest log-likelihood in R: optim() from 400 starting points, without that limit; that of metafor's rma(yi, vi, scale = ~ x, method = "ML") is 11.689553
-    // for the first dataset and 5.205518 for the second
+    // for the first dataset and 5.205518 for the second. All without −k/2·log(2π), which lsModel() includes
+    const constant = k => k / 2 * Math.log(2 * Math.PI);
     const sets = [
       { name: "no better solution", best: 11.689553, better: false, yi: [-0.01, 0.45, -0.09, 0.24, 0.27, 0.16, 0.23, 0.17, 0.13], vi: [0.057, 0.019, 0.0022, 0.4, 0.0012, 0.016, 0.0013, 0.00074, 0.0027], x: [0.2, 1.4, 0.4, -1.2, -1.9, 1.3, -0.1, 1, 0.1] },
       { name: "a better solution", best: 5.8958998, better: true, yi: [0.45, 0.54, 0.17, 0.14, 0.51, 1.06, 0.04, 0.79, 1.57, 0.62], vi: [0.028, 0.061, 0.04, 0.104, 0.099, 0.089, 0.132, 0.026, 0.151, 0.035], x: [8, 13, 8, 1, 18, 3, 17, 7, 19, 1] },
     ];
     for (const { name, best, better, yi, vi, x } of sets) for (const c of [1, 0.01, 0.001, 0.0001, 1e4]) {
       const r = lsModel(yi.map((y, i) => ({ yi: c * y, vi: c * c * vi[i], mods: { x: x[i] } })), [], [{ key: "x", type: "continuous" }]).better;
-      cpTrue(`${name}, effects × ${c}`, better ? Math.abs(r?.LL + yi.length * Math.log(c) - best) < 1e-5 : r === null);
+      cpTrue(`${name}, effects × ${c}`, better ? Math.abs(r?.LL + constant(yi.length) + yi.length * Math.log(c) - best) < 1e-5 : r === null);
     }
     // Here the limit keeps the estimates from the best solution, only in small units: rma() with yi/1000 and vi/1e6 finds a log-likelihood of 160.5214408 (without k/2·log 2π), as optim()
     const y = [0.103, 0.11, -0.123, 0.427, 0.00566, 0.148, 0.343, 0.123, 0.0216, 0.0149, 0.0599, 0.567, 0.11, 0.25, 0.0312, 0.123, 0.0157, -0.178, 0.0545, 0.252], v = [0.116, 0.102, 0.11, 0.0694, 0.0309, 0.037, 0.0727, 0.0361, 0.0416, 0.121, 0.155, 0.145, 0.0575, 0.155, 0.113, 0.105, 0.0525, 0.0974, 0.0274, 0.162], x = [6.97, 2.02, 0.75, 6.59, 10.2, 18.5, 9.94, 10.7, 13.7, 3.18, 2.28, 13.1, 8.99, 7.61, 12.1, 13.9, 16.7, 8.49, 2.07, 5.61];
     const limited = c => lsModel(y.map((yi, i) => ({ yi: c * yi, vi: c * c * v[i], mods: { x: x[i] } })), [], [{ key: "x", type: "continuous" }]).better;
-    cpTrue("the limit on τ² keeps the estimates from the best solution: a warning", Math.abs(limited(0.001)?.LL - 160.5214408) < 1e-5 && limited(1) === null);
+    cpTrue("the limit on τ² keeps the estimates from the best solution: a warning", Math.abs(limited(0.001)?.LL + constant(y.length) - 160.5214408) < 1e-5 && limited(1) === null);
   }
 
   // continuous selection models (BCG data, all four weight functions)

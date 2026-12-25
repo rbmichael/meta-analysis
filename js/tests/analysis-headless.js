@@ -22,7 +22,7 @@
 //   modSpec, scaleModSpec, interactionSpec, cumulativeOrder,
 //   selModeVal, selPreset, selWeightFn, selSides, selCuts, selDirection, selWeights,
 //   bayesMu0, bayesSigmaMu, bayesSigmaTau,
-//   fsnTrivial, fsnDirection,
+//   fsnTrivial,
 //   selProblem, bayesProblem, orwinProblem (optional): why a typed setting cannot be used. The analysis that needs it then gives no numbers.
 //
 // method "GLMM" (OR, IRR, PLO, IR): the pooled result, subgroups, leave-one-out, cumulative analysis and meta-regression are GLMMs. A meta-regression
@@ -98,14 +98,14 @@ function _runBayesBatch(studies, m, opts) {
 function _runPubBiasBatch(studies, iv, opts) {
   const { alpha, selModeVal, selPreset, selWeightFn, selSides, selCuts,
           selDirection = "auto", selWeights = [],
-          fsnTrivial = 0.1, fsnDirection = "auto",
+          fsnTrivial = 0.1,
           modSpec = [], scaleModSpec = [] } = opts;
 
   const egger    = eggerTest(studies);
   const begg     = beggTest(studies);
   const petpeese = petPeeseTest(studies);
   const fatpet   = petpeese.fat;
-  const fsn      = failSafeN(studies, alpha, fsnTrivial, fsnDirection);
+  const fsn      = failSafeN(studies, alpha, fsnTrivial);
   const tes      = tesTest(studies, iv.m);
   const waap     = waapWls(studies, alpha);
   const pcurve   = pCurve(studies);
@@ -294,7 +294,7 @@ export function buildReportArgs(r, settings = {}) {
 
   const { method, ciMethod, alpha, selModeVal, selPreset,
           rveRho, rveMode, threeLevelMethod,
-          fsnTrivial, fsnDirection, useTF, tfEstimator, cumulativeOrder } = opts;
+          fsnTrivial, useTF, tfEstimator, cumulativeOrder } = opts;
 
   const SMD_TYPES = new Set(["SMD", "SMDH", "SMD_paired", "SMD1", "SMCC"]);
   const cles = SMD_TYPES.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
@@ -315,7 +315,7 @@ export function buildReportArgs(r, settings = {}) {
     influence, subgroup, method, ciMethod,
     rveResult, threeLevelResult,
     rveRho, rveMode, threeLevelMethod,
-    fsnTrivial, fsnDirection, orwinProblem: opts.orwinProblem,
+    fsnTrivial, orwinProblem: opts.orwinProblem,
     permResult: null, ciLevel, mccMethod,
     useTF, tfEstimator, mAdjusted,
     sel: selResult, selLabel: selectionLabel(selModeVal, selPreset),

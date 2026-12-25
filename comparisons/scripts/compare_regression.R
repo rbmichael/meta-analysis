@@ -446,11 +446,8 @@ lp("LRT:  ", fmt(lrt_ls_b$LRT), "  df = ", lrt_ls_b$df, "  p = ", fmt_p(lrt_ls_b
 lp("")
 
 ll_b    <- as.numeric(logLik(res_ls_b))[1]
-k_const <- k / 2 * log(2 * pi)
 lp("--- LOG-LIKELIHOOD ---")
-lp("LL (R convention):   ", fmt(ll_b, 7))
-lp("  JS LL = R_LL + k/2*log(2*pi) = R_LL + ", fmt(k_const, 4))
-lp("  JS LL ≈ ", fmt(ll_b + k_const, 7))
+lp("LL:   ", fmt(ll_b, 7))
 lp("")
 
 # ===========================================================================
@@ -549,8 +546,7 @@ lp("")
 
 ll_c <- as.numeric(logLik(res_ls_c))[1]
 lp("--- LOG-LIKELIHOOD ---")
-lp("LL (R convention):   ", fmt(ll_c, 7))
-lp("  JS LL = R_LL + k/2*log(2*pi) ≈ ", fmt(ll_c + k_const, 7))
+lp("LL:   ", fmt(ll_c, 7))
 lp("")
 
 # ===========================================================================
@@ -625,12 +621,6 @@ lp("")
 note_div("LRT ALWAYS ML (Sections 1-2)")
 lp("   app modTests[*].lrt always refits with ML even if model method = REML.")
 lp("   This script does the same: computes 2*(ll_full - ll_reduced) with ML models.")
-lp("")
-
-note_div("LOCATION-SCALE LOG-LIKELIHOOD CONSTANT (Sections 4-5)")
-lp("   JS lsModel omits the -k/2*log(2*pi) normalisation constant from LL.")
-lp("   JS_LL = R_logLik + k/2*log(2*pi) = R_logLik + ", fmt(k_const, 4))
-lp("   R logLik() includes the constant. To compare with app: subtract ", fmt(k_const, 4))
 lp("")
 
 note_div("PERMUTATION PRNG DIVERGENCE (Section 6)")

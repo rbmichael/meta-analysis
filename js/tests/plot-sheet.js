@@ -20,7 +20,7 @@ const OPTIONS = {
   method: "REML", ciMethod: "normal", alpha: 0.05, useTF: false, tfEstimator: "L0", useTFAdjusted: false, isMHorPeto: false, hasClusters: false,
   rveRho: 0.8, rveMode: "corr", threeLevelMethod: "REML", modSpec: [], scaleModSpec: [], interactionSpec: [], cumulativeOrder: "input",
   selModeVal: "off", selPreset: "b5", selWeightFn: "vevea-hedges", selSides: 2, selCuts: [0.025, 0.05, 1],
-  bayesMu0: 0, bayesSigmaMu: 1, bayesSigmaTau: 0.5, fsnTrivial: 0.1, fsnDirection: "auto",
+  bayesMu0: 0, bayesSigmaMu: 1, bayesSigmaTau: 0.5, fsnTrivial: 0.1,
 };
 const BCG = [
   ["Aronson 1948", 4, 119, 11, 128, "random"], ["Ferguson & Simes 1949", 6, 300, 29, 274, ""], ["Rosenthal 1960", 3, 228, 11, 209, "random"],
@@ -98,9 +98,9 @@ function analysis(name) {
 // From the number at a tick to the analysis scale
 const BACK = { ZCOR: Math.atanh, PLO: p => Math.log(p / (1 - p)), ZR2: r2 => Math.atanh(Math.sqrt(r2)), PAS: p => Math.asin(Math.sqrt(p)), PFT: p => Math.asin(Math.sqrt(p)), AHW: a => 1 - Math.cbrt(1 - a) };
 // The values that a measure can have, on the analysis scale. A limit beyond them, or without end, is an arrow at the edge of the axis
-const POSSIBLE = { AS: [-Math.PI / 2, Math.PI / 2], AHW: [-Infinity, 1], ZR2: [0, Infinity], R2: [0, 1], PR: [0, 1], PAS: [0, Math.PI / 2], PFT: [0, Math.PI / 2], RD: [-1, 1] };
+const POSSIBLE = { AS: [-Math.PI / 2, Math.PI / 2], ABT: [0, Infinity], AHW: [0, 1], ZR2: [0, Infinity], R2: [0, 1], PR: [0, 1], PLN: [-Infinity, 0], PAS: [0, Math.PI / 2], PFT: [0, Math.PI / 2], RD: [-1, 1] };
 // For these the numbers give the last possible value instead, and the interval ends there without an arrow
-const ENDS = ["PAS", "PFT", "ZR2"];
+const ENDS = ["PR", "PLN", "PAS", "PFT", "ZR2", "ABT", "AHW"];
 const same = v => v;
 // The quantile of the normal distribution for each of the sorted values: Blom, as in qqnorm() up to 10 values
 const blom = list => list.map((v, i) => [v, normalQuantile((i + 0.625) / (list.length + 0.25))]);

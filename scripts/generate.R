@@ -740,14 +740,14 @@ BENCH[["PB"]]$fatPet <- list(
 
 # -----------------------------------------------------------------
 # PB-4. Fail-safe N (Rosenthal and Orwin)
-# JS default direction="positive": sumZ = Σ(yi/sei) (signed), matches metafor::fsn().
+# sumZ = sum(yi/sei) with the signs of the effects, as in metafor's fsn().
 # Previous JS used Σ|yi/sei| which inflated Nfs for mixed-direction datasets.
 # The BCG data has 2 studies with positive log-OR (opposite direction); signed
 # formula correctly cancels them, giving a more conservative Nfs.
 # -----------------------------------------------------------------
 cat("\n## PB-4. Fail-safe N\n")
 {
-  zi_signed <- bcg_esc$yi / sqrt(bcg_esc$vi)   # signed, direction="positive"
+  zi_signed <- bcg_esc$yi / sqrt(bcg_esc$vi)   # signed
   sumZ      <- sum(zi_signed)
   k_bcg     <- nrow(bcg_esc)
   z_crit    <- qnorm(1 - 0.05)                  # one-tailed 1.6449
@@ -1636,8 +1636,7 @@ BENCH[["RVE-MoM-3"]] <- list(
 #   I2_between = 100 * sigma2[1] / (sum(sigma2) + typical variance)
 # AUDITED: I² calculated here because rma.mv() has none (2026-12-25); metafor's website is canonical; see docs/benchmark-data.md §THREE_LEVEL_BENCHMARKS
 #
-# Note: logLik from metafor includes the -k/2*log(2*pi) constant;
-#   the JS implementation omits this constant (optimisation-equivalent).
+# logLik: with all constants; with REML also 1/2 log|X'X| = 1/2 log(k). The app shows the same.
 # =================================================================
 
 cat("\n## THREE-1. Synthetic 4-cluster x 3-study (12 studies, REML)\n")
@@ -1665,8 +1664,8 @@ cat("Q            =", sprintf("%.10f", res_t1$QE),                 "\n")
 cat("df           =", res_t1$k - 1,                                "\n")
 cat("k            =", res_t1$k,                                    "\n")
 cat("kCluster     =", length(unique(cl_t1)),                       "\n")
-cat("logLik (R)   =", sprintf("%.10f", as.numeric(logLik(res_t1))), "(includes -k/2*log(2pi))\n")
-BENCH[["THREE-1"]] <- list(mu=round(as.numeric(coef(res_t1)),8), se=round(res_t1$se,8), tau2_within=round(s2w_t1,8), tau2_between=round(s2b_t1,8), I2_within=round(100*s2w_t1/tot_t1,6), I2_between=round(100*s2b_t1/tot_t1,6))
+cat("logLik (R)   =", sprintf("%.10f", as.numeric(logLik(res_t1))), "\n")
+BENCH[["THREE-1"]] <- list(mu=round(as.numeric(coef(res_t1)),8), se=round(res_t1$se,8), tau2_within=round(s2w_t1,8), tau2_between=round(s2b_t1,8), I2_within=round(100*s2w_t1/tot_t1,6), I2_between=round(100*s2b_t1/tot_t1,6), logLik=round(as.numeric(logLik(res_t1)),8))
 
 cat("\n## THREE-2. Synthetic 5-cluster unequal sizes (14 studies, REML)\n")
 yi_t2 <- c(0.10,0.70,0.40, 0.80,1.20, 0.05,0.45,0.25,0.90, 0.60,1.00, 0.35,0.75,0.55)
@@ -1693,8 +1692,8 @@ cat("Q            =", sprintf("%.10f", res_t2$QE),                 "\n")
 cat("df           =", res_t2$k - 1,                                "\n")
 cat("k            =", res_t2$k,                                    "\n")
 cat("kCluster     =", length(unique(cl_t2)),                       "\n")
-cat("logLik (R)   =", sprintf("%.10f", as.numeric(logLik(res_t2))), "(includes -k/2*log(2pi))\n")
-BENCH[["THREE-2"]] <- list(mu=round(as.numeric(coef(res_t2)),8), se=round(res_t2$se,8), tau2_within=round(s2w_t2,8), tau2_between=round(s2b_t2,8), I2_within=round(100*s2w_t2/tot_t2,6), I2_between=round(100*s2b_t2/tot_t2,6))
+cat("logLik (R)   =", sprintf("%.10f", as.numeric(logLik(res_t2))), "\n")
+BENCH[["THREE-2"]] <- list(mu=round(as.numeric(coef(res_t2)),8), se=round(res_t2$se,8), tau2_within=round(s2w_t2,8), tau2_between=round(s2b_t2,8), I2_within=round(100*s2w_t2/tot_t2,6), I2_between=round(100*s2b_t2/tot_t2,6), logLik=round(as.numeric(logLik(res_t2)),8))
 
 cat("\n## THREE-3. Synthetic 4-cluster x 3-study (12 studies, ML) — same data as THREE-1\n")
 dat_t3 <- dat_t1
@@ -1717,8 +1716,8 @@ cat("Q            =", sprintf("%.10f", res_t3$QE),                 "\n")
 cat("df           =", res_t3$k - 1,                                "\n")
 cat("k            =", res_t3$k,                                    "\n")
 cat("kCluster     =", length(unique(cl_t1)),                       "\n")
-cat("logLik (R)   =", sprintf("%.10f", as.numeric(logLik(res_t3))), "(includes -k/2*log(2pi))\n")
-BENCH[["THREE-3"]] <- list(mu=round(as.numeric(coef(res_t3)),8), se=round(res_t3$se,8), tau2_within=round(s2w_t3,8), tau2_between=round(s2b_t3,8), I2_within=round(100*s2w_t3/tot_t3,6), I2_between=round(100*s2b_t3/tot_t3,6))
+cat("logLik (R)   =", sprintf("%.10f", as.numeric(logLik(res_t3))), "\n")
+BENCH[["THREE-3"]] <- list(mu=round(as.numeric(coef(res_t3)),8), se=round(res_t3$se,8), tau2_within=round(s2w_t3,8), tau2_between=round(s2b_t3,8), I2_within=round(100*s2w_t3/tot_t3,6), I2_between=round(100*s2b_t3/tot_t3,6), logLik=round(as.numeric(logLik(res_t3)),8))
 
 cat("\n## THREE-4. Synthetic 5-cluster unequal sizes (14 studies, ML) — same data as THREE-2\n")
 dat_t4 <- dat_t2
@@ -1741,8 +1740,8 @@ cat("Q            =", sprintf("%.10f", res_t4$QE),                 "\n")
 cat("df           =", res_t4$k - 1,                                "\n")
 cat("k            =", res_t4$k,                                    "\n")
 cat("kCluster     =", length(unique(cl_t2)),                       "\n")
-cat("logLik (R)   =", sprintf("%.10f", as.numeric(logLik(res_t4))), "(includes -k/2*log(2pi))\n")
-BENCH[["THREE-4"]] <- list(mu=round(as.numeric(coef(res_t4)),8), se=round(res_t4$se,8), tau2_within=round(s2w_t4,8), tau2_between=round(s2b_t4,8), I2_within=round(100*s2w_t4/tot_t4,6), I2_between=round(100*s2b_t4/tot_t4,6))
+cat("logLik (R)   =", sprintf("%.10f", as.numeric(logLik(res_t4))), "\n")
+BENCH[["THREE-4"]] <- list(mu=round(as.numeric(coef(res_t4)),8), se=round(res_t4$se,8), tau2_within=round(s2w_t4,8), tau2_between=round(s2b_t4,8), I2_within=round(100*s2w_t4/tot_t4,6), I2_between=round(100*s2b_t4/tot_t4,6), logLik=round(as.numeric(logLik(res_t4)),8))
 
 cat("\n=== Done ===\n")
 
@@ -1844,8 +1843,8 @@ cat("alpha=", round(res0$alpha, 7), "\n")
 cat("se_beta =", round(res0$se, 7), "\n")
 cat("se_alpha=", round(res0$se.alpha, 7), "\n")
 cat("tau2 =", round(mean(res0$tau2), 7), "\n")
-cat("LL-const=", round(as.numeric(logLik(res0))+k/2*log(2*pi), 7), "\n")
-BENCH[["LS-A"]] <- list(beta=round(as.vector(res0$b),7), gamma=round(as.vector(res0$alpha),7), se_beta=round(as.vector(res0$se),7), se_gamma=round(as.vector(res0$se.alpha),7), tau2_mean=round(mean(res0$tau2),7))
+cat("LL =", round(as.numeric(logLik(res0)), 7), "\n")
+BENCH[["LS-A"]] <- list(beta=round(as.vector(res0$b),7), gamma=round(as.vector(res0$alpha),7), se_beta=round(as.vector(res0$se),7), se_gamma=round(as.vector(res0$se.alpha),7), tau2_mean=round(mean(res0$tau2),7), LL=round(as.numeric(logLik(res0)),7))
 
 ## LS-B: BCG data, ablat scale — rma(yi, vi, scale = ~ ablat, method="ML")
 cat("\n## LS-B: BCG data, ablat scale\n")
@@ -1856,8 +1855,8 @@ cat("se_beta =", round(res1$se, 7), "\n")
 cat("se_alpha=", round(res1$se.alpha, 7), "\n")
 cat("tau2_i =", round(res1$tau2, 6), "\n")
 cat("QS =", round(res1$QS, 7), "df=", res1$QSdf, "p=", round(res1$QSp, 7), "\n")
-cat("LL-const=", round(as.numeric(logLik(res1))+k/2*log(2*pi), 7), "\n")
-BENCH[["LS-B"]] <- list(beta=round(as.vector(res1$b),7), gamma=round(as.vector(res1$alpha),7), se_beta=round(as.vector(res1$se),7), se_gamma=round(as.vector(res1$se.alpha),7))
+cat("LL =", round(as.numeric(logLik(res1)), 7), "\n")
+BENCH[["LS-B"]] <- list(beta=round(as.vector(res1$b),7), gamma=round(as.vector(res1$alpha),7), se_beta=round(as.vector(res1$se),7), se_gamma=round(as.vector(res1$se.alpha),7), LL=round(as.numeric(logLik(res1)),7))
 
 ## LS-C: BCG data, ablat location + ablat scale — rma(yi, vi, mods=~ablat, scale=~ablat, method="ML")
 cat("\n## LS-C: BCG data, ablat location + ablat scale\n")
@@ -1870,8 +1869,8 @@ cat("tau2_i =", round(res2$tau2, 6), "\n")
 cat("QE =", round(res2$QE, 6), "p=", round(res2$QEp, 6), "\n")
 cat("QM =", round(res2$QM, 7), "df=", res2$QMdf, "p=", round(res2$QMp, 7), "\n")
 cat("QS =", round(res2$QS, 7), "df=", res2$QSdf, "p=", round(res2$QSp, 7), "\n")
-cat("LL-const=", round(as.numeric(logLik(res2))+k/2*log(2*pi), 7), "\n")
-BENCH[["LS-C"]] <- list(beta=round(as.vector(res2$b),7), gamma=round(as.vector(res2$alpha),7), se_beta=round(as.vector(res2$se),7), se_gamma=round(as.vector(res2$se.alpha),7))
+cat("LL =", round(as.numeric(logLik(res2)), 7), "\n")
+BENCH[["LS-C"]] <- list(beta=round(as.vector(res2$b),7), gamma=round(as.vector(res2$alpha),7), se_beta=round(as.vector(res2$se),7), se_gamma=round(as.vector(res2$se.alpha),7), LL=round(as.numeric(logLik(res2)),7))
 
 ## AS-1 — BCG Vaccine (dat.bcg, DL)
 {

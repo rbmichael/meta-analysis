@@ -35,9 +35,8 @@ chk("removed when the effect type changes", !goshShown() && !(await report()).in
 
 console.log("--- Settings ---");
 $("fsnTrivial").value = "0.2";
-$("fsnDirection").value = "positive";
 await run();
-chk("fail-safe N settings in the report", (await report()).includes("trivial = 0.2, dir = positive"));
+chk("the threshold of the fail-safe N in the report", (await report()).includes("Fail-safe N (Orwin, trivial = 0.2):"));
 
 console.log("--- Plots ---");
 chk("L'Abbé plot in the report for OR", (await report()).includes("Abbé plot of event rates"));

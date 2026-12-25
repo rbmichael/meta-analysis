@@ -25,7 +25,7 @@ import { adjustPvals } from "../stats/regression.js";
 import { CITATIONS, collectCitations } from "./report.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
-         regressionFittedData, locationScaleData, permutationData, regressionProblem,
+         regressionFittedData, locationScaleData, permutationData, permutationNote, regressionProblem,
          rveData, threeLevelData, sensitivityData, figureTexts, ciMethodName,
          pooledK, inverseVarianceNote,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge,
@@ -589,10 +589,9 @@ function docPermutation(args, ctx) {
     run(fmtP(m.p)),
   ]);
   const rows = [omniRow, ...modRows];
-  const note = `${d.nPerm} permutations; τ\xB2 re-estimated per permutation. Permutation p = (1 + #≥observed) / (B + 1).`;
   return [
     paraText("Permutation Test", "Heading1"),
-    ...apaTableDocx(ctx.nextTable(), "Permutation Test Results", headers, rows, note),
+    ...apaTableDocx(ctx.nextTable(), "Permutation Test Results", headers, rows, permutationNote(d.nPerm)),
   ];
 }
 

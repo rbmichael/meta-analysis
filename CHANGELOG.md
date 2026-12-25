@@ -25,10 +25,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Plots:** the forest plot has column headings, numbers and an axis on every page, and name and number columns as wide as they need to be. Legends stand above the plots and show the line or marker, ticks are at round numbers, and the pooled diamond has a solid
   outline also with Knapp-Hartung. Outliers are hollow in the Black & white style. Up to eight groups have different colours, dark enough to read; the ninth starts again, with another marker.
 - **Axis of effects:** measures without a value of "no effect" (such as proportions, rates, means and reliabilities), and effects far from it, no longer have an axis around 0 in the funnel, caterpillar, orchard and BLUP plots, with all studies at its edge. The axes of the L'Abbé plot end just above the highest rate.
-  An axis shows only values that the measure can have: an interval that goes beyond them is cut off there and has an arrow, and the axis title says so. For arcsine proportions and
-  R² (Fisher's z) the numbers say 0 or 1 there, and the interval ends without an arrow.
+  An axis shows only values that the measure can have: an interval that goes beyond them is cut off there and has an arrow, and the axis title says so. For proportions (PR, PLN, PAS, PFT),
+  R² (Fisher's z) and Cronbach's α (ABT, AHW) the numbers say 0 or 1 there, and the interval ends without an arrow.
 - **Risk-of-bias plots:** each rating has a sign as well as a colour (+ Low, − Some concerns, × High, ? No information), and "Not rated" is told apart from "No information".
 - **Printed report:** plots no longer each start on a new page; a plot stays with its title and note.
+
+### Removed
+- **Fail-safe N, the setting "Direction".** It changed no number: Rosenthal's sum of z-values is squared, and Orwin's fail-safe N uses the size of the effect. Sessions saved with it still load.
 
 ### Fixed
 - **Three-level model, I² within and between clusters were too high,** often far too high. The typical sampling variance in their formula left out the number of effects; it is now the one of the
@@ -39,6 +42,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   has no I². With moderators, a common slope counts for each outcome in proportion to its number of effects, and a note says so. The pooled estimates, their standard errors, confidence intervals and p-values, τ² and the correlations have not changed.
 - **Arcsine proportions (PAS, PFT) and R² (ZR2): confidence limits beyond 0 or 1** were mirrored back, so that an interval could leave out its own estimate: 0 of 20 events with PAS was 0.000 [0.047, 0.047].
   Such a limit is now 0 or 1, here [0.000, 0.047], as in metafor. This affects the intervals of studies, pooled results, subgroups and all other analyses, and prediction intervals, when they reach 0 or 1.
+- **Permutation test, p-value:** the observed order was counted twice, and rounding decided about orders with the same statistic, which are common with groups of equal size. **Expect slightly other p-values:** at most 0.001 lower
+  with 999 permutations from the first, and .015 to .03 higher for two groups of four studies from the second. They are now counted as in metafor's `permutest()`, for the model and for each moderator, on screen and in both reports.
+- **Log-likelihood of the three-level model (REML) and the location-scale model** left out a constant, so that it could not be compared with metafor: −9.971 instead of −7.959 for the data of Konstantopoulos (2011). It is now that of
+  metafor's `logLik()`. Estimates and tests have not changed.
+- **Cronbach's α with the ABT and AHW transforms:** a confidence or prediction limit could be shown below 0, and with AHW above 1. Such a limit is now 0 or 1, as in metafor: 0.050 [0.000, 0.675] instead of 0.050 [−1.779, 0.675].
 - **Robust variance estimation with moderators** (`rvePooled()`): standard errors were too small, because the correction for few clusters was m/(m − 1) instead of m/(m − p). The app never showed such a result: it uses this
   analysis without moderators, where the two are the same.
 - **Studies without a group** came under a heading without a name in the forest plot, and had no name in legends. They are under "No group", on screen and in both reports.

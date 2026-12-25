@@ -40,7 +40,7 @@ import { adjustPvals } from "../stats/regression.js";
 import { serializeSVG, liveSVG, collectPagedSVGs, hasLightColours } from "./export.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
-         regressionFittedData, locationScaleData, permutationData, regressionProblem,
+         regressionFittedData, locationScaleData, permutationData, permutationNote, regressionProblem,
          rveData, threeLevelData, sensitivityData, figureTexts, ciMethodName,
          poolingLabel, pooledK, inverseVarianceNote, orwinNotCalculated, goshSampleLine,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge } from "./sections.js";
@@ -385,11 +385,11 @@ function sectionSummary(args) {
 // "NA (k < 3)" is shown for any test that requires at least 3 studies.
 function sectionPubBias(args) {
   const { nextTable, nextFigure, profile,
-          fsnTrivial = 0.1, fsnDirection = "auto" } = args;
+          fsnTrivial = 0.1 } = args;
 
   const d = pubBiasData(args);
   const orwin = args.orwinProblem ? esc(orwinNotCalculated(args.orwinProblem))
-    : `Fail-safe N (Orwin, trivial = ${fsnTrivial}, dir = ${fsnDirection}): <strong>${fmtCount(args.fsn.orwin)}</strong>`;
+    : `Fail-safe N (Orwin, trivial = ${fsnTrivial}): <strong>${fmtCount(args.fsn.orwin)}</strong>`;
   const fsnProse = `
   <p style="margin-top:10px">
     Fail-safe N (Rosenthal): <strong>${fmtCount(args.fsn.rosenthal)}</strong>
@@ -693,8 +693,7 @@ function sectionPermutation(permResult, reg, nextTable) {
       `<tr><td>${esc(m.name)}</td><td>${renderRich(m.label)}</td><td>${fmt(m.observed)}</td><td>${fmtP(m.p)}</td></tr>`
     ),
   ];
-  const note = `${d.nPerm} permutations; τ² re-estimated per permutation. Permutation p = (1 + #≥observed) / (B + 1).`;
-  const table = buildTableAPA(nextTable(), "Permutation Test Results", headers, allRows, esc(note));
+  const table = buildTableAPA(nextTable(), "Permutation Test Results", headers, allRows, esc(permutationNote(d.nPerm)));
   return `
 <section>
   <h2>Permutation Test</h2>

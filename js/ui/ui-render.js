@@ -15,7 +15,8 @@ import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
 import { adjustPvals } from "../stats/regression.js";
 import { studyWeights } from "../stats/binary.js";
 import { chiSquareCDF, normalQuantile } from "../core/utils.js";
-import { permPval, selModelData, sdScaleNote, bayesScaleNote, h2, termLabel, lsTau2, seName, residualSize, deltaTau2Text, deltaEstimateText, subgroupCells, centredNote, REG_CI_LABEL, convergenceBadge, betterSolutionNote, influenceFlags, influenceThresholds,
+import { permPval, permModPval } from "../stats/perm.js";
+import { selModelData, sdScaleNote, bayesScaleNote, h2, termLabel, lsTau2, seName, residualSize, deltaTau2Text, deltaEstimateText, subgroupCells, centredNote, REG_CI_LABEL, convergenceBadge, betterSolutionNote, influenceFlags, influenceThresholds,
   summaryData, subgroupData, poolingLabel, regressionMethod, clusterProblem, regressionProblem, exactFitNote, looNote, noResidualNote, changesSignificance, influenceNote, regressionModelNote, regressionStudyNote, hasRegressionLrt, regressionLrtNote,
   REG_GLMM_FITTED_NOTE, glmmTableNote, glmmLooNote, GLMM_ESTIMATOR_NOTE } from "../io/sections.js";
 import { drawPCurve, drawPUniform } from "../plots/plots.js";
@@ -1152,7 +1153,7 @@ export function renderPermResults(permResult, reg) {
   const el = document.getElementById("permResults");
   if (!el) return;
 
-  const { QM_dist, modQM_dist, nPerm, nMods } = permResult;
+  const { QM_dist, nPerm, nMods } = permResult;
 
   const omniP   = permPval(QM_dist, reg.QM);
   const omniLabel = reg.QMdist === "F"
@@ -1164,9 +1165,7 @@ export function renderPermResults(permResult, reg) {
     modRows = reg.modTests.map((mt, mi) => {
       if (mt.QMdf === 0 || !mt.colIdxs || mt.colIdxs.length === 0)
         return `<tr><td>${escapeHTML(mt.name)}</td><td colspan="2"><i>degenerate</i></td></tr>`;
-      const colDist = new Float64Array(nPerm);
-      for (let r = 0; r < nPerm; r++) colDist[r] = modQM_dist[r * nMods + mi];
-      const mp = permPval(colDist, mt.QM);
+      const mp = permModPval(permResult, mi, mt.QM);
       const dfLabel = reg.QMdist === "F"
         ? `F(${mt.QMdf}, ${reg.QEdf})`
         : `χ²(${mt.QMdf})`;
