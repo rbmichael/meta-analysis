@@ -68,6 +68,9 @@ export function fromTypical(yi) {
 // A weighted residual sum of squares Σ wᵢeᵢ², for the Knapp-Hartung factor: 0 if it is only rounding error, as in metafor. It has no units
 export const withoutNoise = rss => rss <= Number.EPSILON ? 0 : rss;
 export function clamp01(v) { return Math.min(1, Math.max(0, v)); }
+
+// sin²(x), the proportion of an arcsine. A value outside 0 to π/2, such as the limit of an interval, gives 0 or 1, as metafor's transf.iarcsin()
+export const fromArcsine = x => Math.sin(Math.min(Math.PI / 2, Math.max(0, x))) ** 2;
 // Exact Hedges' J correction factor using the log-gamma recurrence.
 // Γ(df/2) / [√(df/2) · Γ((df-1)/2)] — matches metafor escalc() exactly.
 // Falls back to the 1-3/(4df-1) approximation when df ≤ 0 (should not occur).
@@ -661,8 +664,8 @@ const _TRANSFORMS = {
   PR:  x => _clamp01(x),
   PLN: x => _clamp01(Math.exp(x)),
   PLO: x => _clamp01(1 / (1 + Math.exp(-x))),
-  PAS: x => _clamp01(Math.sin(x) ** 2),
-  PFT: x => _clamp01(Math.sin(x) ** 2),
+  PAS: fromArcsine,
+  PFT: fromArcsine,
 };
 
 export function transformEffect(x, type) {

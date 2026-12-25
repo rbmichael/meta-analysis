@@ -138,6 +138,8 @@ const ALLOWED = [
   [/^leave-one-out KH/, /^\[\]\.pval$/, "equal effects: the Knapp-Hartung SE is 0", noSpread],
   [/^multivariate/, /^(rho_between|corPsi\[\]\[\])$/, "no study has two outcomes: the page has a warning", r => r.warnings.some(w => w.includes("cannot be estimated"))],
   [/^multivariate/, /^rho_between$/, "τ² is 0, and a note says so", r => r.tau2.every(t => t === 0) && mvHeterogeneityData(r).note.includes("≈ 0")],
+  [/^multivariate/, /^I2\[\]$/, "an outcome with no more studies than coefficients has no I², and a note says so",
+    (r, s) => r.I2.every((v, o) => Number.isFinite(v) || s.filter((_, i) => i % 2 === o).length <= r.beta.length / 2 && mvHeterogeneityData(r).note.includes(`No I² for o${o}`))],
   [/^GLMM/, /^ci(Low|High)$/, "the likelihood has no limit: shown as −∞ or ∞"],
   // Not shown
   [/^regression KH none/, /^(R2|QM|QMp)$/, "no moderators"],

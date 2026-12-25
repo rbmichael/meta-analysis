@@ -30,19 +30,33 @@ edge_sets <- function() {
 job_mv <- function(j) {
   suppressPackageStartupMessages(library(metafor)); d <- j$rows; P <- length(unique(d$outcome))
   V <- vcalc(vi, cluster = study, obs = outcome, rho = j$rho, data = d)
-  mods <- switch(j$mod, none = ~ outcome - 1, separate = ~ outcome - 1 + outcome:x, common = ~ outcome - 1 + x)
-  btt <- if (j$mod != "none") (P + 1):(if (j$mod == "separate") 2 * P else P + 1)   # QM tests the moderator only
+  if (j$mod == "levels") d <- cbind(d, g2 = as.numeric(d$x == 2), g3 = as.numeric(d$x == 3))                                    # a moderator with three categories
+  mods <- switch(j$mod, levels = ~ outcome - 1 + g2 + g3, none = ~ outcome - 1, separate = ~ outcome - 1 + outcome:x, common = ~ outcome - 1 + x)
+  btt <- if (j$mod != "none") (P + 1):(P + switch(j$mod, separate = P, levels = 2, 1))   # QM tests the moderator only
+  fit <- function(o) try0(rma.mv(yi, V, mods = mods, btt = btt, random = ~ outcome | study, struct = c(CS = "CS", Diag = "DIAG", UN = "UN")[[j$struct]],
+    method = j$method, data = d, test = j$test, control = o))
   fits <- Filter(Negate(is.null), lapply(list(
     list(optimizer = "nlminb", rel.tol = 1e-13, iter.max = 5000, eval.max = 5000),
     list(optimizer = "optim", optmethod = "BFGS", reltol = 1e-14, maxit = 5000),
-    list(optimizer = "optim", optmethod = "Nelder-Mead", reltol = 1e-14, maxit = 20000)), function(o)
-      try0(rma.mv(yi, V, mods = mods, btt = btt, random = ~ outcome | study, struct = c(CS = "CS", Diag = "DIAG", UN = "UN")[[j$struct]],
-                  method = j$method, data = d, test = j$test, control = o))))
+    list(optimizer = "optim", optmethod = "Nelder-Mead", reltol = 1e-14, maxit = 20000)), fit))
   if (!length(fits)) return(NULL)
   f <- fits[[which.max(sapply(fits, function(f) as.numeric(logLik(f))))]]
+  # Near rho = 1 all three can stop short of the maximum: once more from the best values
+  again <- fit(c(list(optimizer = "optim", optmethod = "Nelder-Mead", reltol = 1e-12, maxit = 20000, tau2.init = f$tau2), if (j$struct != "Diag") list(rho.init = f$rho)))
+  if (!is.null(again) && as.numeric(logLik(again)) > as.numeric(logLik(f)) + 1e-7) f <- again
   # metafor's CS allows rho down to -1, where the 3 x 3 matrix is not a covariance matrix
   if (j$struct == "CS" && f$rho < -1 / (P - 1) + 1e-3) return(NULL)
-  list(kind = "Multivariate", data = j, expected = list(ll = as.numeric(logLik(f)), names = I(rownames(f$beta)), beta = I(as.numeric(f$beta)),
+  # I2 per outcome from V and X of the fitted model: 100 tau2 / (tau2 + left / tr(P)), as on metafor's website ("I^2 for Multilevel and Multivariate
+  # Models"), where left is the number of effects minus 1. The website has no formula per outcome with moderators. The app's rule: the number of effects
+  # minus the coefficients of that outcome alone, minus a part of each shared slope: n / (number of effects on the outcomes in which its column varies)
+  W <- solve(as.matrix(f$V)); X <- model.matrix(f); Pm <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
+  n <- as.vector(table(d$outcome)); left <- n
+  for (i in seq_len(ncol(X))) {
+    shares <- as.vector(tapply(X[, i], d$outcome, function(v) any(v != v[1]))); if (!any(shares)) shares <- as.vector(tapply(X[, i], d$outcome, function(v) any(v != 0)))
+    left <- left - shares * n / sum(n[shares])
+  }
+  I2 <- 100 * f$tau2 / (f$tau2 + left / as.vector(tapply(diag(Pm), d$outcome, sum)))
+  list(kind = "Multivariate", data = j, expected = list(I2 = I(ifelse(left > 1e-8, I2, NA)), outcomes = I(sort(unique(d$outcome))), ll = as.numeric(logLik(f)), names = I(rownames(f$beta)), beta = I(as.numeric(f$beta)),
     se = I(as.numeric(f$se)), lo = I(as.numeric(f$ci.lb)), p = I(as.numeric(f$pval)), QE = f$QE, QM = f$QM, QMp = f$QMp,
     AIC = num1(AIC(f)), BIC = num1(BIC(f)), AICc = num1(AIC(f, correct = TRUE))))
 }
@@ -107,6 +121,21 @@ model_jobs <- function() {
   for (K in c(5, 12, 25)) for (P in 2:3) mv(sprintf("K%d P%d", K, P), K, P, sample(c(0, .3), 1))
   mv("tau 0", 10, 2, 0); mv("large units", 10, 2, .3, units = 300); mv("huge units", 10, 2, .3, units = 3000); mv("tiny units", 10, 2, .3, units = .01)
   mv("unequal v", 12, 2, .3, uneq = TRUE); mv("negative", 10, 2, .2, mu = c(-1, -.5)); mv("few studies", 4, 2, .2, miss = 0); mv("sparse", 12, 3, .3, miss = .5); mv("P4", 15, 4, .3)
+  # A common slope: two small datasets with rho near 1, rho from 0 to .99, a moderator with three categories, missing outcomes, and a moderator that does not
+  # vary within one outcome
+  common <- function(name, study, outcome, x, yi, vi, rho, struct = "UN", mod = "common", method = "REML") for (r in rho) for (s in struct)
+    add(job = "mv", name = name, rows = data.frame(study = study, outcome = outcome, x = x, vi = vi, yi = yi), struct = s, method = method, rho = r, mod = mod, test = "z")
+  common("common slope, rho .95", c(1, 1, 2, 3, 3, 4, 4), c("a", "b", "b", "a", "b", "a", "b"), c(3.6, 3.6, -1.4, .4, .4, -3, -3), c(.332, .346, .11, .231, .302, .338, .357),
+    c(.0074, .0133, .0116, .0049, .0087, .0074, .0133), .95)
+  common("common slope, rho .99", rep(1:4, each = 2), rep(c("a", "b"), 4), rep(c(.6, 0, 0, -1.2), each = 2), c(.399, .51, .134, .073, -.08, -.258, .313, -.049),
+    c(.0051, .0091, .0063, .0113, .0101, .0182, .0068, .0122), .99)
+  i <- 1:36; all <- data.frame(study = rep(1:12, each = 3), outcome = rep(c("a", "b", "c"), 12)); all$x <- round(2 * sin(1.7 * all$study), 2)
+  all$vi <- round(.004 + .02 * (cos(2.3 * i) + 1), 4); all$yi <- round(.3 + .1 * all$x + .25 * sin(2.9 * all$study) + .15 * cos(5.1 * i), 3)
+  some <- all[!(i %in% c(2, 6, 9, 11, 14, 18, 21, 24, 27, 30, 33)), ]                                          # 12 effects on a, 9 on b, 4 on c
+  for (d in list(all, some)) { name <- if (nrow(d) == 36) "common slope" else "common slope, missing outcomes"
+    common(name, d$study, d$outcome, d$x, d$yi, d$vi, c(0, .3, .6, .9, .99), c("UN", "Diag"))
+    common(paste0(name, ", three categories"), d$study, d$outcome, d$study %% 3 + 1, d$yi, d$vi, c(0, .5, .95), c("UN", "CS"), mod = "levels", method = "ML") }
+  common("common slope, x constant in b", some$study, some$outcome, ifelse(some$outcome == "b", 1, some$x), some$yi, some$vi, .5)
   # location-scale
   ls <- function(name, k, tau, units = 1, z = round(rnorm(k), 3), mu = .3) {
     v <- exp(runif(k, -4, -1)); x <- round(rnorm(k), 3); t2 <- exp(tau[1] + tau[2] * as.numeric(scale(z)))

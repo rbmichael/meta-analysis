@@ -4,7 +4,7 @@ import { MIN_VAR } from "../core/constants.js";
 import { GL20_X, GL20_W, GH30_X, GH30_W } from "../core/quadrature.js";
 import { continuousNLL } from "../stats/selection.js";
 import { msgMinVarClamp } from "../ui/ui-warnings.js";
-import { BENCHMARKS, PUB_BIAS_BENCHMARKS, INFLUENCE_BENCHMARKS, META_REGRESSION_BENCHMARKS, VH_BENCHMARKS, MH_BENCHMARKS, CLUSTER_BENCHMARKS, RVE_BENCHMARKS, RVE_MOM_BENCHMARKS, THREE_LEVEL_BENCHMARKS, LS_BENCHMARKS, CONTRAST_BENCHMARKS, INTERACTION_BENCHMARKS, HALFNORM_BENCHMARKS, POWER_BENCHMARKS, NEGEXP_BENCHMARKS, BETA_BENCHMARKS, PERM_BENCHMARKS, TRIMFILL_BENCHMARKS, CUMULATIVE_BENCHMARKS, HC_BENCHMARKS, WAAP_BENCHMARKS, PCURVE_BENCHMARKS, PUNIFORM_BENCHMARKS } from "./benchmarks.js";
+import { BENCHMARKS, PUB_BIAS_BENCHMARKS, INFLUENCE_BENCHMARKS, META_REGRESSION_BENCHMARKS, VH_BENCHMARKS, MH_BENCHMARKS, CLUSTER_BENCHMARKS, RVE_BENCHMARKS, RVE_MOM_BENCHMARKS, THREE_LEVEL_BENCHMARKS, LS_BENCHMARKS, CONTRAST_BENCHMARKS, INTERACTION_BENCHMARKS, HALFNORM_BENCHMARKS, POWER_BENCHMARKS, NEGEXP_BENCHMARKS, BETA_BENCHMARKS, PERM_BENCHMARKS, TRIMFILL_BENCHMARKS, CUMULATIVE_BENCHMARKS, HC_BENCHMARKS, WAAP_BENCHMARKS, PCURVE_BENCHMARKS, PUNIFORM_BENCHMARKS, MULTIVARIATE_BENCHMARKS } from "./benchmarks.js";
 import { permTestSync, permPval } from "../stats/perm.js";
 import { compute, meta, metaMH, metaPeto, glmm, glmmLogLik, robustMeta, sandwichVar, robustWlsResult, metaRegression, testContrast, tau2_HS, tau2_HE, tau2_ML, tau2_REML, tau2_SJ, tau2Step, quadraticFormCDF, beggTest, eggerTest, fatPetTest, petPeeseTest, failSafeN, tesTest, heterogeneityCIs, cumulativeMeta, influenceDiagnostics, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, leaveOneOut, baujat, blupMeta, pCurve, pUniform, estimatorComparison, subgroupAnalysis, logLik, bfgs, selIntervalProbs, selIntervalIdx, selectionLogLik, SEL_CUTS_ONE_SIDED, SEL_CUTS_TWO_SIDED, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, profileLikCI, bayesMeta, priorSensitivity, rvePooled, meta3level, lsModel, adjustPvals, henmiCopas, waapWls, clES, vcalc, mvMeta, validStudies } from "../stats/analysis.js";
 import { wls } from "../core/linalg.js";
@@ -409,6 +409,25 @@ export function runTests() {
   pchkNaN("PR  x>n   → NaN", compute({ x: 110, n: 100 }, "PR").yi);
   pchkNaN("PLN n=0   → NaN", compute({ x: 0, n: 0 }, "PLN").yi);
   pchkNaN("PFT n<1   → NaN", compute({ x: 0, n: 0 }, "PFT").yi);
+
+  // Limits beyond 0 and 1. metafor: summary(escalc("PAS", xi = 0, ni = 20), transf = transf.iarcsin) = 0.0000 [0.0000, 0.0473], and the same with xi = 20:
+  // 1.0000 [0.9527, 1.0000]. The square rises again beyond the range, so without a limit it gave [0.0473, 0.0473]
+  console.log("--- A limit beyond 0 or 1 is 0 or 1 ---");
+  for (const [x, low, high] of [[0, 0, 0.0473], [20, 0.9527, 1]]) {
+    const { yi, se } = compute({ x, n: 20 }, "PAS"), { transform } = effectProfiles.PAS;
+    pchk(`PAS ${x}/20: lower limit`, transform(yi - 1.959964 * se), low, 5e-5);
+    pchk(`PAS ${x}/20: upper limit`, transform(yi + 1.959964 * se), high, 5e-5);
+  }
+  for (const type of ["PAS", "PFT"]) for (const f of [effectProfiles[type].transform, v => transformEffect(v, type)])
+    pchk(`${type}: 0 below 0, 1 above π/2`, [-3, -0.2, 0, Math.PI / 2, 1.8, 4].map(f).join() === "0,0,0,1,1,1" ? 1 : 0, 1, 0);
+  // transf.ztor2() is tanh(), squared; it has no limits, and R² of a value below 0 is 0
+  pchk("ZR2: 0 below 0", effectProfiles.ZR2.transform(-0.4), 0, 0);
+  pchk("ZR2: tanh(0.4)² above", effectProfiles.ZR2.transform(0.4), 0.14436, 5e-6);
+  // Every back-transform rises, or stays the same, over all values: an interval cannot turn round
+  for (const [type, { transform }] of Object.entries(effectProfiles)) {
+    const values = Array.from({ length: 801 }, (_, i) => transform(i / 100 - 4)).filter(v => !Number.isNaN(v));
+    if (!values.every((v, i) => !i || v >= values[i - 1])) pchk(`${type}: the back-transform rises`, 0, 1, 0);
+  }
 
   console.log(propPass ? "\n✅ ALL PROPORTION UNIT TESTS PASSED" : "\n❌ SOME PROPORTION UNIT TESTS FAILED");
 
@@ -5320,7 +5339,7 @@ export function runTests() {
     }
 
     betachk("mu",    r.mu,    exp.mu,    0.03);
-    betachk("se_mu", r.se_mu, exp.se_mu, Math.max(0.05, 0.6 * Math.abs(exp.se_mu))); // optimizer-sensitive
+    betachk("se_mu", r.se_mu, exp.se_mu, 1e-4);
     betachk("tau2",  r.tau2,  exp.tau2,  Math.max(0.01, 0.05 * Math.abs(exp.tau2)));
     betachk("a",     r.a,     exp.a,     Math.max(0.1, 0.6 * Math.abs(exp.a)));
     betachk("b",     r.b,     exp.b,     Math.max(0.1, 0.6 * Math.abs(exp.b)));
@@ -7053,10 +7072,8 @@ export function runTests() {
         return;
       }
 
-      bchk("est",    r.est,    bm.expected.est,    1e-5);
-      bchk("se",     r.se,     bm.expected.se,     1e-5);
-      bchk("t",      r.t,      bm.expected.t,      1e-5);
-      bchk("p",      r.p,      bm.expected.p,      1e-5);
+      for (const field of ["est", "se", "t", "p"])                    // with a moderator there is one value for each coefficient
+        [].concat(bm.expected[field]).forEach((value, i) => bchk(`${r.coefs[i].name} ${field}`, r.coefs[i][field], value, 1e-5));
       bchk("omega2", r.omega2, bm.expected.omega2, 1e-5);
       bchk("tau2",   r.tau2,   bm.expected.tau2,   1e-5);
       if (r.df !== bm.expected.df) { console.error(`  FAIL df: got ${r.df}, expected ${bm.expected.df}`); rveMomPass = false; }
@@ -7953,6 +7970,52 @@ export function runTests() {
     mvchkTrue("t: pF in (0,1)",      isFinite(rT.pF) && rT.pF >= 0 && rT.pF <= 1);
     // ciMethod="normal": pF is NaN (F-test not applicable)
     mvchkTrue("z: pF is NaN",        !isFinite(rZ.pF));
+  }
+
+  // 15. I² per outcome: from all studies and their correlations, as on metafor's website
+  console.log("--- I² per outcome ---");
+  {
+    for (const bm of MULTIVARIATE_BENCHMARKS) {
+      const r = mvMeta(bm.data, vcalc(bm.data, { rho: bm.rho }), { struct: bm.struct, method: bm.method, moderators: bm.moderators ?? [], slopes: bm.slopes ?? "separate" });
+      bm.expected.I2.forEach((v, o) => mvchk(`${bm.rBlock}: I² of ${r.outcomeIds[o]}`, r.I2[o], v, 0.1));
+    }
+    // By definition: if all variances of an outcome are v and the errors are independent, the typical variance is v, with moderators too
+    const equal = mvRows.map((r, i) => ({ ...r, vi: r.outcome_id === "A" ? 0.02 : 0.05, x: i >> 1 }));
+    for (const slopes of [null, "separate", "common"]) {
+      const r = mvMeta(equal, vcalc(equal, { rho: 0 }), { struct: "UN", method: "REML", moderators: slopes ? [{ key: "x", type: "continuous" }] : [], slopes: slopes ?? "separate" });
+      if (slopes !== "common") [0.02, 0.05].forEach((v, o) => mvchk(`equal variances, slopes ${slopes}: typical variance ${o + 1}`, r.viTypical[o], v, 1e-12));
+      else mvchkTrue("  common slope: finite", r.I2.every(isFinite));
+    }
+    // Another unit of an outcome changes nothing
+    const berkey = MULTIVARIATE_BENCHMARKS.find(b => b.rBlock === "MV-UN-1").data, opts = { struct: "UN", method: "REML" };
+    const scaled = berkey.map(r => r.outcome_id === "AL" ? { ...r, yi: 1000 * r.yi, vi: 1e6 * r.vi } : r);
+    const one = mvMeta(berkey, vcalc(berkey, { rho: 0.5 }), opts), other = mvMeta(scaled, vcalc(scaled, { rho: 0.5 }), opts);
+    one.I2.forEach((v, o) => mvchk(`outcome AL in other units: the same I² ${o + 1}`, other.I2[o], v, 1e-3));
+    // An outcome with one study has no I², but its τ² still needs a scale
+    const lone = mvRows.filter(r => r.outcome_id === "A" || r.study_id === "S1"), rl = mvMeta(lone, vcalc(lone, { rho: 0.5 }), { struct: "CS", method: "REML" });
+    mvchkTrue("one study for outcome B: I² of A only", !rl.error && rl.I2[0] >= 0 && Number.isNaN(rl.I2[1]) && rl.viTypical.every(v => v > 0));
+    mvchkTrue("  and a note says so", mvHeterogeneityData(rl).note.includes("No I² for B: too few studies."));
+    // One variance far smaller than the others, separate slopes. By hand, for a variance of 0: diag(P) = 1/(5·1e7), 0.8/1e7, 0.2/1e7,
+    // so ṽ = 1e7/1.2. R, with h <- rowSums(qr.Q(qr(sqrt(1/v) * X))^2) and Σ(1 − h) / Σ((1 − h)/v), gives 8333364 (rounding)
+    const uneven = [1000, 1100, 5000, -8000, 12000, 3000].map((yi, i) => ({ yi, vi: i < 2 ? 1e-4 : 1e7, x: i, study_id: `s${i}`, outcome_id: "ab"[i % 2] }));
+    const ru = mvMeta(uneven, vcalc(uneven, { rho: 0.5 }), { struct: "CS", method: "ML", moderators: [{ key: "x", type: "continuous" }] });
+    ru.viTypical.forEach((v, o) => mvchkRel(`variances from 1e-4 to 1e7: typical variance ${o + 1}`, v, 1e7 / 1.2, 1e-7));
+    // A common slope is divided between the outcomes by their numbers of effects, whatever ρ is. With trⱼ(PV) in place of that, the first dataset gave
+    // I² = 100% and the second none for a. R: typical variance and I² from V and X of rma.mv(yi, V, mods = ~ outcome - 1 + x, struct = "UN")
+    const rows = (study, outcome, x, yi, vi) => study.map((id, i) => ({ study_id: `s${id}`, outcome_id: outcome[i], x: x[i], yi: yi[i], vi: vi[i] }));
+    for (const [rho, data, typical, I2] of [
+      [0.95, rows([0, 0, 1, 2, 2, 3, 3], "abbabab", [3.6, 3.6, -1.4, 0.4, 0.4, -3, -3], [0.332, 0.346, 0.11, 0.231, 0.302, 0.338, 0.357], [0.0074, 0.0133, 0.0116, 0.0049, 0.0087, 0.0074, 0.0133]),
+        [0.000663868629, 0.001483482421], [95.63333, 87.20362]],
+      [0.99, rows([0, 0, 2, 2, 3, 3, 4, 4], "abababab", [0.6, 0.6, 0, 0, 0, 0, -1.2, -1.2], [0.399, 0.51, 0.134, 0.073, -0.08, -0.258, 0.313, -0.049], [0.0051, 0.0091, 0.0063, 0.0113, 0.0101, 0.0182, 0.0068, 0.0122]),
+        [0.000164762449, 0.000278715534], [99.95610, 99.95723]]]) {
+      const r = mvMeta(data, vcalc(data, { rho }), { struct: "UN", method: "REML", moderators: [{ key: "x", type: "continuous" }], slopes: "common" });
+      typical.forEach((v, o) => mvchkRel(`common slope, ρ = ${rho}: typical variance ${o + 1}`, r.viTypical[o], v, 1e-8));
+      I2.forEach((v, o) => mvchk(`  I² ${o + 1}`, r.I2[o], v, 1e-3));
+      mvchkTrue("  the note says how the slope counts", /common slope.*choice of this app/.test(mvHeterogeneityData(r).note) && !mvHeterogeneityData(r).note.includes("No I²"));
+    }
+    // Correlations close to 1
+    const close = mvMeta(berkey, vcalc(berkey, { rho: 0.99 }), opts);
+    mvchkTrue("ρ = 0.99: above 0, below 100", close.I2.every(v => v > 0 && v < 100));
   }
 
   console.log(mvPass ? "\n✅ ALL mvMeta TESTS PASSED" : "\n❌ SOME mvMeta TESTS FAILED");

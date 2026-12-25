@@ -6,7 +6,7 @@ Method:        REML
 RVE rho:       0.8
 Studies (k):   8
 Clusters (C):  4
-Generated:     2026-05-16 21:22:38
+Generated:     2026-12-25 15:58:37
 
 Dataset: Synthetic 4-cluster dataset (cluster_data.csv).
 yi = effect size; vi = sampling variance; cluster = cluster ID; mod = continuous moderator.
@@ -56,7 +56,7 @@ R2:                         100.0000%
 === SECTION 3: RVE POOLED ESTIMATE (Hedges-Tipton-Johnson 2010) ===
 (Cross-validates js/regression.js rvePooled — RVE_BENCHMARKS style)
 Working model: V_i[j,j]=vi_j, V_i[j,k]=rho*sqrt(vi_j*vi_k), rho=0.8
-Manual implementation matching app rvePooled (omega^2=0, uses vi directly).
+metafor: rma.mv() with this V and no random effects, then robust().
 Reference: Hedges, Tipton & Johnson (2010, Res Synth Methods 1:39-65).
 
 --- RVE ESTIMATE ---
@@ -89,9 +89,9 @@ All differences below are expected. None indicate computation errors.
    V_rob = (C/(C-p)) * A * B * A  (A=(X'WX)^-1, B=meat).
    Verified in generate.R blocks CL-1 through CL-3.
 
-4. HTJ RVE FORMULA MATCHES APP rvePooled EXACTLY
-   rve_pooled() above replicates generate.R rve_manual() which is verified
-   against js/regression.js rvePooled in generate.R blocks RVE-1 through RVE-3.
+4. RVE FROM METAFOR
+   rve_pooled() above uses rma.mv() with V of vcalc(), then robust(), as in generate.R
+   blocks RVE-1 through RVE-3.
 
 5. DF FORMULAS
    CR1 sections: df = C - p  (C=clusters, p=params; p=1 S1, p=2 S2).

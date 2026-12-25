@@ -215,6 +215,53 @@ export function vcalc(rows, { rho = 0.5, type = "constant" } = {}) {
   return { blocks, n, studyIds: [...studyMap.keys()], outcomeIds: [...allOutcomeIdSet], rho, type, warnings };
 }
 
+// The number of effects left on each outcome j after the fixed effects: nⱼ minus the coefficients that belong to j alone (its intercept, its own
+// slopes), minus a part of each common slope: nⱼ / (the number of effects on the outcomes that share it). An outcome in which a moderator has one
+// value has no part in its slope. This depends only on the design, not on ρ or the variances, and adds up to n − p over all outcomes.
+function _effectsLeft(rowsOf, slopes, moderators) {
+  const left = rowsOf.map(rows => rows.length - 1);
+  for (const { key } of moderators) {
+    const sharing = rowsOf.map((_, o) => o).filter(o => slopes !== "common" || rowsOf[o].some(r => Number(modValue(r, key)) !== Number(modValue(rowsOf[o][0], key))));
+    const total = sharing.reduce((t, o) => t + rowsOf[o].length, 0);
+    for (const o of sharing) left[o] -= slopes === "common" ? rowsOf[o].length / total : 1;
+  }
+  return left;
+}
+
+// The typical sampling variance of each outcome, for its I²: ṽⱼ = (effects left on j) / trⱼ(P), P = W − WX(X′WX)⁻¹X′W, W = V⁻¹, where trⱼ sums the
+// diagonal elements of the effects on j. Without moderators it is (nⱼ − 1) / trⱼ(P), as on metafor's website ("I² for Multilevel and Multivariate Models").
+// The website has no formula per outcome for a model with moderators: that a common slope is divided as in _effectsLeft() is a choice of this app.
+// trⱼ(PV) is no substitute. It is the same without a common slope, but with one, PV is not symmetric, and with ρ near 1 the part of an outcome in the
+// slope can be below 0 or above 1.
+// NaN if nothing is left for an outcome, such as one with a single effect. viTypical is then the harmonic mean of its variances: it is only used to
+// tell whether a τ² is negligible (sections.js), which has to work there too.
+// V is block-diagonal: V = LL′ study by study, and no n×n matrix is inverted. With R = I − QQ′, where the columns of Q are L⁻¹X made orthonormal, P = L⁻ᵀRL⁻¹:
+// Pᵢᵢ = |R L⁻¹eᵢ|². This is not a difference of large numbers, so it stays right if one variance is far smaller than the others.
+function _typicalVariances(blocks, units, left) {
+  const n = blocks.reduce((t, b) => t + b.idx.length, 0), p = blocks[0].X[0].length, Q = [];
+  const dot = (a, b) => { let t = 0; for (let i = 0; i < n; i++) t += a[i] * b[i]; return t; };
+  const project = z => { for (let pass = 0; pass < 2; pass++) for (const q of Q) { const c = dot(q, z); for (let i = 0; i < n; i++) z[i] -= c * q[i]; } return z; };
+  // L⁻¹z for the effects of one study
+  const solveL = (L, z) => { const out = []; for (let i = 0; i < z.length; i++) { let t = z[i]; for (let j = 0; j < i; j++) t -= L[i][j] * out[j]; out.push(t / L[i][i]); } return out; };
+  for (let c = 0; c < p; c++) {
+    const z = project(Float64Array.from(blocks.flatMap(b => solveL(b.L, b.X.map(row => row[c]))))), size = Math.sqrt(dot(z, z));
+    if (size > 0) Q.push(z.map(v => v / size));
+  }
+  const traceP = units.map(() => 0);
+  let start = 0;
+  for (const { idx, L } of blocks) {
+    idx.forEach((o, i) => {
+      const z = new Float64Array(n);
+      solveL(L, idx.map((_, j) => +(i === j))).forEach((v, j) => { z[start + j] = v; });
+      const whole = dot(z, z), rest = dot(project(z), z);
+      if (rest > 1e-24 * whole) traceP[o] += rest;                       // below it is only rounding error: the model fits this effect exactly
+    });
+    start += idx.length;
+  }
+  const typical = units.map((_, o) => left[o] > 1e-9 && traceP[o] > 0 ? left[o] / traceP[o] : NaN);
+  return { typical, viTypical: typical.map((v, o) => Number.isNaN(v) ? units[o] ** 2 : v) };
+}
+
 // =============================================================================
 // mvMeta — multivariate random-effects meta-analysis (REML or ML)
 // =============================================================================
@@ -536,9 +583,11 @@ export function mvMeta(rows, V, opts = {}) {
   let yVy = 0;
   const XVX = Array.from({ length: q_total }, () => new Array(q_total).fill(0));
   const XVy = new Array(q_total).fill(0);
-  for (const { p, y, Vmat, Xrows } of studyData) {
+  const blocks = [];                           // per study: the outcomes of its effects, the Cholesky factor of its V, and its rows of X
+  for (const { p, y, idx, Vmat, Xrows } of studyData) {
     const Lv = cholFactor(Vmat);
     if (Lv === null) continue;                 // V validated at entry; shouldn't happen
+    blocks.push({ idx, L: Lv, X: Xrows });
     const Viy = cholSolveVec(Lv, y);
     for (let j = 0; j < p; j++) yVy += y[j] * Viy[j];
     for (let j = 0; j < p; j++) {
@@ -583,23 +632,9 @@ export function mvMeta(rows, V, opts = {}) {
     })
   );
 
-  // The median sampling variance of each outcome, and I² per outcome: 100 · τ²ⱼ / (τ²ⱼ + median vᵢⱼ)
-  const viTypical = V.outcomeIds.map(oid => {
-    const vis = V.blocks
-      .filter(b => b.outcomeIds.includes(oid))
-      .map(b => {
-        const li = b.outcomeIds.indexOf(oid);
-        return b.matrix[li][li];   // sampling variance for this outcome in this study
-      });
-    if (vis.length === 0) return NaN;
-    vis.sort((a, b) => a - b);
-    const mid = Math.floor(vis.length / 2);
-    return vis.length % 2 === 0 ? (vis[mid - 1] + vis[mid]) / 2 : vis[mid];
-  });
-  const I2 = viTypical.map((medVi, o) => {
-    const tau2_o = Math.max(0, Psi[o][o]);
-    return Number.isNaN(medVi) ? NaN : tau2_o + medVi > 0 ? 100 * tau2_o / (tau2_o + medVi) : 0;
-  });
+  const rowsOf = V.outcomeIds.map(id => V.blocks.flatMap(b => b.rows.filter(r => r._oid === id)));
+  const { typical, viTypical } = _typicalVariances(blocks, units, _effectsLeft(rowsOf, slopes, moderators));
+  const I2 = typical.map((v, o) => 100 * Math.max(0, Psi[o][o]) / (Math.max(0, Psi[o][o]) + v));
 
   // Full log-likelihood at (β̂, Ψ*):  −½[n·log(2π) + log|Ω| + y'Ω⁻¹y − crossTerm]
   let logL = -0.5 * (n * Math.log(2 * Math.PI) + logDetSum + residOmega);
@@ -650,7 +685,7 @@ export function mvMeta(rows, V, opts = {}) {
     // Residual heterogeneity
     QE, df_QE, pQE,
 
-    // Per-outcome I², and the typical sampling variance it is computed with
+    // Per-outcome I² (NaN if it cannot be calculated), and the typical sampling variance it is computed with (always a number)
     I2, viTypical,
 
     // Fit

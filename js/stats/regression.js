@@ -1540,10 +1540,10 @@ function _rveHIERMoM(clusterMap, m, k, p, moderators, xVec, alpha) {
 //
 //   Approach               WLS weights          ρ in WLS?  Var components   SE scale
 //   ─────────────────────  ───────────────────  ─────────  ───────────────  ────────
-//   App default (HTJ CR1)  Σᵢ⁻¹ (ρ-structured) yes        none (ω²=0)      m/(m−1)
+//   App default (HTJ CR1)  Σᵢ⁻¹ (ρ-structured) yes        none (ω²=0)      m/(m−p)
 //   App MoM (omega2:"MoM") 1/(vᵢⱼ+τ²+ω²)       no         ω²+τ² via MoM   m/(m−p)
 //   robumeta CORR (default) 1/(kᵢ·avg_v+τ²)    no         τ² only          m/(m−p)
-//   metafor robust()        1/(vᵢⱼ+τ²_rma)     no         τ² from rma()    m/(m−1)
+//   metafor robust()        1/(vᵢⱼ+τ²_rma)     no         τ² from rma()    m/(m−p)
 //
 // App default is most faithful to HTJ 2010; it is the only approach that
 // uses ρ in the GLS weights (Sherman-Morrison inverse of the block-diagonal
@@ -1583,7 +1583,7 @@ function _rveHIERMoM(clusterMap, m, k, p, moderators, xVec, alpha) {
 //
 // Sandwich SE (CR1 small-sample correction):
 //   gᵢ  = Xᵢ'Vᵢ⁻¹eᵢ = (WXEᵢ − ρ/cᵢ · SXᵢ·SEᵢ) / (1−ρ)
-//   V̂(β̂) = m/(m−1) · B⁻¹ · (Σgᵢgᵢ') · B⁻¹   where B = ΣAᵢ
+//   V̂(β̂) = m/(m−p) · B⁻¹ · (Σgᵢgᵢ') · B⁻¹   where B = ΣAᵢ
 //   df = m − p,  t = β̂ⱼ/SE(β̂ⱼ),  p = two-tailed t-test
 //
 // Parameters
@@ -1699,8 +1699,8 @@ export function rvePooled(studies, opts = {}) {
     return WXE.map((v, r) => (v - rho * SX[r] * SE / ci) / rho1);
   });
 
-  // --- Sandwich covariance: V̂(β̂) = m/(m−1) · B⁻¹ · Σgᵢgᵢ' · B⁻¹; only its diagonal is needed ---
-  const scale = m / (m - 1);
+  // --- Sandwich covariance: V̂(β̂) = m/(m−p) · B⁻¹ · Σgᵢgᵢ' · B⁻¹; only its diagonal is needed. The factor is that of metafor's robust() and robumeta ---
+  const scale = m / (m - p);
 
   // --- Build per-coefficient results ---
   const crit       = tCritical(df, alpha);

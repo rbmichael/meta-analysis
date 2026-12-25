@@ -1275,12 +1275,14 @@ export function mvPsi(res, i, j) {
   return fmtVar(zero ? 0 : res.Psi[i][j], Math.sqrt(mvTypical(res, i) * mvTypical(res, j)));
 }
 
-// Outcomes whose τ² is estimated as 0. Shown on screen and as the note of the heterogeneity table.
+// Outcomes whose τ² is estimated as 0, those without I², and what I² means with a common slope. Shown on screen and as the note of the heterogeneity table.
 export function mvBoundaryNote(res) {
   const ids = res.outcomeIds.filter((_, o) => negligibleVar(res.tau2[o], mvTypical(res, o))).map(String);
-  return ids.length
-    ? `τ² ≈ 0 for ${ids.join(", ")} — estimate is at the boundary; no detectable between-study heterogeneity for these outcomes.`
-    : "";
+  const without = res.outcomeIds.filter((_, o) => Number.isNaN(res.I2[o])).map(String);
+  return [ids.length ? `τ² ≈ 0 for ${ids.join(", ")} — estimate is at the boundary; no detectable between-study heterogeneity for these outcomes.` : "",
+    without.length ? `No I² for ${without.join(", ")}: too few studies.` : "",
+    res.slopes === "common" && res.beta.length > res.P
+      ? "I² with a common slope: the slope counts for each outcome in proportion to its number of effects. This division is a choice of this app: metafor's website has no formula for I² per outcome with moderators." : ""].filter(Boolean).join(" ");
 }
 
 export function mvHeterogeneityData(res) {

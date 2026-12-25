@@ -83,6 +83,24 @@ sav <- function(id, res) {
     vi   = round(vi_v, 10)
   )
 }
+# Typical sampling variance of an rma.mv() model for I², as on metafor's website ("I^2 for Multilevel and Multivariate Models"):
+# P = W - W X (X'WX)^-1 X'W, W = V^-1, from V and X of the fitted model. For the whole model (k - p) / tr(P). Per outcome, tr(P) of its effects and
+# the number of them that is left after the fixed effects: n - 1 without moderators. The website has no formula per outcome with moderators:
+# dividing a shared slope between the outcomes is a choice, see docs/benchmark-data.md, "I² per outcome".
+p_matrix  <- function(res) { W <- solve(as.matrix(res$V)); X <- model.matrix(res); W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W }
+# Effects left: their number minus the coefficients of that outcome alone (intercept, own slopes), minus a part of each shared slope,
+# n / (number of effects on the outcomes that share it: those in which the column varies)
+effects_left <- function(X, outcome) {
+  n <- table(outcome); left <- as.vector(n)
+  for (j in seq_len(ncol(X))) {
+    shares <- tapply(X[, j], outcome, function(v) any(v != v[1]))
+    if (!any(shares)) shares <- tapply(X[, j], outcome, function(v) any(v != 0))      # an intercept
+    left <- left - shares * as.vector(n) / sum(n[shares])
+  }
+  as.vector(left)
+}
+typical_v <- function(res, outcome = rep(1, res$k)) effects_left(model.matrix(res), outcome) / as.vector(tapply(diag(p_matrix(res)), outcome, sum))
+mv_I2 <- function(res, outcome) round(as.vector(100 * res$tau2 / (res$tau2 + typical_v(res, outcome))), 6)
 yis <- function(esc) {
   cat("   yi:", paste(round(esc$yi, 4), collapse=", "), "\n")
   if (!is.null(.cur_id) && !is.null(BENCH[[.cur_id]]))
@@ -499,8 +517,8 @@ sho(res); sav("31", res)
 
 # =================================================================
 # Block 32 — PCOR  (Synthetic partial correlation, DL)
-# yi = ri,  vi = (1−ri²)² / (ni−mi−1)   [Olkin & Siotani 1976]
-# mi = number of covariates (called p in the app)
+# yi = ri,  vi = (1−ri²)² / (ni−mi)   [Olkin & Siotani 1976]
+# mi = number of predictors in the regression: the one of interest and the covariates, so p + 1 with the p of the app
 # =================================================================
 hdr(32, "PCOR — Synthetic raw partial correlation (DL)")
 pcor_dat <- data.frame(
@@ -508,17 +526,17 @@ pcor_dat <- data.frame(
   n = c(  80,   65,  110,   90,  130),
   p = c(   2,    2,    3,    2,    4)
 )
-esc <- escalc("PCOR", ri=r, ni=n, mi=p, data=pcor_dat)
+esc <- escalc("PCOR", ri=r, ni=n, mi=p+1, data=pcor_dat)
 res <- rma(yi, vi, data=esc, method="DL")
 sho(res); yis(esc)
 
 # =================================================================
 # Block 33 — ZPCOR  (Synthetic partial correlation, Fisher z, DL)
-# yi = atanh(ri),  vi = 1 / (ni−mi−3)
+# yi = atanh(ri),  vi = 1 / (ni−mi−2)
 # Back-transform: tanh(pooled z) → r scale
 # =================================================================
 hdr(33, "ZPCOR — Synthetic Fisher-z partial correlation (DL)")
-esc <- escalc("ZPCOR", ri=r, ni=n, mi=p, data=pcor_dat)
+esc <- escalc("ZPCOR", ri=r, ni=n, mi=p+1, data=pcor_dat)
 res <- rma(yi, vi, data=esc, method="DL")
 sho(res); yis(esc)
 cat(sprintf("   Back-transformed RE: tanh(%.4f) = %.4f\n",
@@ -1151,41 +1169,58 @@ withCallingHandlers({
 # These blocks produce expected values for js/benchmarks.js HALFNORM_BENCHMARKS.
 # =============================================================================
 
-# ---- Block HN-1: BCG (OR), half-normal weight function, two-sided ----
+# ---- Block HN-1: BCG (RR), half-normal weight function, two-sided ----
 .cur_id <- "HN-1"
-cat("\n## HN-1. Half-normal selection model: BCG (OR), two-sided\n")
+cat("\n## HN-1. Half-normal selection model: BCG (RR), two-sided\n")
 withCallingHandlers({
   sel_hn1 <- selmodel(res_bcg_ml, type = "halfnorm", alternative = "two.sided")
-  print_sel(sel_hn1, res_bcg_ml, "BCG-OR half-normal two-sided")
+  print_sel(sel_hn1, res_bcg_ml, "BCG-RR half-normal two-sided")
 }, warning = function(w) { cat("WARN:", conditionMessage(w), "\n"); invokeRestart("muffleWarning") })
 .cur_id <- NULL
 
-# ---- Block PWR-1: BCG (OR), power weight function, two-sided ----
+# ---- Block PWR-1: BCG (RR), power weight function, two-sided ----
 .cur_id <- "PWR-1"
-cat("\n## PWR-1. Power selection model: BCG (OR), two-sided\n")
+cat("\n## PWR-1. Power selection model: BCG (RR), two-sided\n")
 withCallingHandlers({
   sel_pwr1 <- selmodel(res_bcg_ml, type = "power", alternative = "two.sided")
-  print_sel(sel_pwr1, res_bcg_ml, "BCG-OR power two-sided")
+  print_sel(sel_pwr1, res_bcg_ml, "BCG-RR power two-sided")
 }, warning = function(w) { cat("WARN:", conditionMessage(w), "\n"); invokeRestart("muffleWarning") })
 .cur_id <- NULL
 
-# ---- Block NEG-1: BCG (OR), negative exponential weight function, two-sided ----
+# ---- Block NEG-1: BCG (RR), negative exponential weight function, two-sided ----
 .cur_id <- "NEG-1"
-cat("\n## NEG-1. Negative exponential selection model: BCG (OR), two-sided\n")
+cat("\n## NEG-1. Negative exponential selection model: BCG (RR), two-sided\n")
 withCallingHandlers({
   sel_neg1 <- selmodel(res_bcg_ml, type = "negexp", alternative = "two.sided")
-  print_sel(sel_neg1, res_bcg_ml, "BCG-OR negexp two-sided")
+  print_sel(sel_neg1, res_bcg_ml, "BCG-RR negexp two-sided")
 }, warning = function(w) { cat("WARN:", conditionMessage(w), "\n"); invokeRestart("muffleWarning") })
 .cur_id <- NULL
 
-# ---- Block BETA-1: BCG (OR), beta weight function, two-sided ----
+# ---- Block BETA-1: BCG (RR), beta weight function, two-sided ----
 # Beta model has two selection parameters (a, b); use custom print.
 .cur_id <- "BETA-1"
-cat("\n## BETA-1. Beta selection model: BCG (OR), two-sided\n")
+cat("\n## BETA-1. Beta selection model: BCG (RR), two-sided\n")
+# metafor's SE is half the right one: its integrals are not precise enough for the Hessian (docs/benchmark-data.md, F-33). So SE, z and p are from an own
+# maximisation: metafor's likelihood, p-values kept between 1e-5 and 1 - 1e-5 as in selmodel(), with integrate() on pieces between which it is smooth.
+beta_ml <- function(y, v, start) {
+  nll <- function(q) {
+    mu <- q[1]; tau2 <- exp(q[2])
+    -sum(mapply(function(yi, vi) {
+      S <- sqrt(tau2 + vi); sd <- sqrt(vi)
+      wt <- function(x) { p <- pmin(pmax(2 * pnorm(-abs(x) / sd), 1e-5), 1 - 1e-5); p^(q[3] - 1) * (1 - p)^(q[4] - 1) }
+      kinks <- c(qnorm(1 - .5e-5), qnorm(.5 + .5e-5)) * sd
+      at <- sort(c(-kinks, kinks, 0, mu + S * c(-12, -3, -1, 0, 1, 3, 12)))
+      A <- sum(sapply(which(diff(at) > 1e-12), function(i) integrate(function(x) wt(x) * dnorm(x, mu, S), at[i], at[i + 1], rel.tol = 1e-9, subdivisions = 2000)$value))
+      dnorm(yi, mu, S, log = TRUE) + log(wt(yi)) - log(A)
+    }, y, v))
+  }
+  r <- optim(start, nll, method = "BFGS", control = list(reltol = 1e-13)); se <- sqrt(solve(optimHess(r$par, nll))[1, 1])
+  c(mu = r$par[1], se = se, z = r$par[1] / se, p = 2 * pnorm(-abs(r$par[1] / se)))
+}
 withCallingHandlers({
   sel_beta1 <- selmodel(res_bcg_ml, type = "beta", alternative = "two.sided")
   delta_vals <- as.numeric(sel_beta1$delta)
-  cat(sprintf("\n[BCG-OR beta two-sided]\n"))
+  cat(sprintf("\n[BCG-RR beta two-sided]\n"))
   cat("   mu        =", round(as.numeric(sel_beta1$b),          8), "\n")
   cat("   se_mu     =", round(as.numeric(sel_beta1$se),         8), "\n")
   cat("   zval_mu   =", round(as.numeric(sel_beta1$zval),       8), "\n")
@@ -1200,11 +1235,13 @@ withCallingHandlers({
   cat("   ll_unsel  =", round(as.numeric(logLik(res_bcg_ml)),   8), "\n")
   cat("   RE_unsel  =", round(as.numeric(res_bcg_ml$b),         8), "\n")
   cat("   tau2_unsel=", round(as.numeric(res_bcg_ml$tau2),      8), "\n")
+  own <- beta_ml(bcg_yi, bcg_vi, c(sel_beta1$b, log(sel_beta1$tau2), delta_vals))
+  cat("   own maximisation: ", paste(names(own), signif(own, 8), collapse = ", "), "\n")
   BENCH[["BETA-1"]] <- list(
     mu       = round(as.numeric(sel_beta1$b),    8),
-    se_mu    = round(as.numeric(sel_beta1$se),   8),
-    zval_mu  = round(as.numeric(sel_beta1$zval), 6),
-    pval_mu  = round(as.numeric(sel_beta1$pval), 8),
+    se_mu    = round(own[["se"]], 8),
+    zval_mu  = round(own[["z"]],  6),
+    pval_mu  = round(own[["p"]],  8),
     tau2     = round(as.numeric(sel_beta1$tau2), 8),
     a        = round(delta_vals[1],              8),
     b        = round(delta_vals[2],              8),
@@ -1446,68 +1483,20 @@ cat("PEESE slopeP =",     sprintf("%.7f", coef(sm_peese)[2,"Pr(>|t|)"]),  "\n")
 # =============================================================================
 # RVE_BENCHMARKS — Robust Variance Estimation (rvePooled) benchmarks
 #
-# Implements the same closed-form Sherman-Morrison formula as rvePooled() in
-# analysis.js.  Working model: V_i[j,j]=vi_j, V_i[j,k]=rho*sqrt(vi_j*vi_k).
-# CR1 sandwich SE; df = m - p (p = number of predictors incl. intercept).
+# From metafor: rma.mv() with V of vcalc(), then robust(), as the reference for rvePooled().
+# Working model: V_i[j,j]=vi_j, V_i[j,k]=rho*sqrt(vi_j*vi_k).
+# Sandwich SE with factor m/(m - p); df = m - p (p = number of coefficients incl. intercept).
 #
 # Reference: Hedges, Tipton & Johnson (2010, Res Synth Methods 1:39-65).
-# Note: robu() from robumeta additionally estimates omega^2; this manual
-# implementation matches rvePooled() which uses vi directly (omega^2 = 0).
+# Note: robu() from robumeta additionally estimates omega^2; here the sampling
+# variances are used as they are (omega^2 = 0).
 # =============================================================================
 
-rve_metafor <- function(yi, vi, cluster, rho = 0.80) {
+rve_metafor <- function(yi, vi, cluster, rho = 0.80, mods = NULL) {
   V <- vcalc(vi, cluster=cluster, obs=seq_along(yi), rho=rho)
-  r <- robust(rma.mv(yi, V), cluster=cluster, adjust=TRUE)
+  r <- robust(if (is.null(mods)) rma.mv(yi, V) else rma.mv(yi, V, mods=mods), cluster=cluster, adjust=TRUE)
   list(est=as.numeric(r$beta), se=as.numeric(r$se), ciLow=as.numeric(r$ci.lb), ciHigh=as.numeric(r$ci.ub),
-       t=as.numeric(r$zval), p=as.numeric(r$pval), df=length(unique(cluster)) - 1, kCluster=length(unique(cluster)))
-}
-
-rve_manual_reg <- function(yi, vi, cluster, x_mod, rho = 0.80, alpha = 0.05) {
-  # Meta-regression: X = [1, x_mod]. Same Sherman-Morrison formulas, p=2.
-  rho1 <- 1 - rho; p <- 2
-  cl_ids <- unique(as.character(cluster))
-  m <- length(cl_ids)
-
-  B    <- matrix(0, p, p); bvec <- numeric(p)
-  clList <- list()
-  for (id in cl_ids) {
-    idx  <- which(as.character(cluster) == id)
-    yi_i <- yi[idx]; vi_i <- vi[idx]; xi <- x_mod[idx]
-    ki   <- length(idx); ci <- rho1 + rho * ki
-    wi   <- 1/vi_i; si <- sqrt(wi)
-    X_i  <- cbind(1, xi)
-    # WXX = sum_j w_j * x_j %o% x_j
-    WXX  <- matrix(0, p, p)
-    for (j in seq_along(yi_i)) WXX <- WXX + wi[j] * outer(X_i[j,], X_i[j,])
-    SX   <- colSums(si * X_i)       # p-vector
-    WXY  <- colSums(wi * yi_i * X_i) # p-vector
-    SY   <- sum(si * yi_i)
-    Ai   <- (WXX - rho/ci * outer(SX, SX)) / rho1
-    bi   <- (WXY - rho/ci * SX * SY)       / rho1
-    B    <- B + Ai; bvec <- bvec + bi
-    clList[[id]] <- list(wi=wi, si=si, xi=xi, yi=yi_i, Si=SX, ci=ci, ki=ki)
-  }
-  beta <- solve(B, bvec)
-
-  Meat <- matrix(0, p, p)
-  for (cl in clList) {
-    ei   <- cl$yi - (beta[1] + beta[2] * cl$xi)
-    X_i  <- cbind(1, cl$xi)
-    WXEi <- colSums(cl$wi * ei * X_i)
-    SEi  <- sum(cl$si * ei)
-    gi   <- (WXEi - rho * cl$Si * SEi / cl$ci) / rho1
-    Meat <- Meat + outer(gi, gi)
-  }
-
-  df   <- m - p
-  Binv <- solve(B)
-  Vhat <- (m/(m-1)) * Binv %*% Meat %*% Binv
-  crit <- qt(1 - alpha/2, df)
-  se   <- sqrt(diag(Vhat))
-  t    <- beta / se
-  pv   <- 2*(1 - pt(abs(t), df))
-  list(beta=beta, se=se, t=t, p=pv, df=df,
-       ciLow=beta-crit*se, ciHigh=beta+crit*se, kCluster=m)
+       t=as.numeric(r$zval), p=as.numeric(r$pval), df=length(unique(cluster)) - r$p, kCluster=length(unique(cluster)))
 }
 
 cat("\n## RVE-1. 3-cluster 6-study intercept-only (rho=0.80)\n")
@@ -1545,18 +1534,18 @@ yi3 <- c(0.10, 0.30, 0.50, 0.70, 0.20, 0.80, 0.40, 0.60)
 vi3 <- c(0.04, 0.05, 0.03, 0.06, 0.04, 0.05, 0.03, 0.04)
 cl3 <- c( "1",  "1",  "2",  "2",  "3",  "3",  "4",  "4")
 x3  <- c(   1,    2,    3,    4,    2,    5,    3,    6)
-rv3 <- rve_manual_reg(yi3, vi3, cl3, x3, rho=0.80)
-cat("intercept est =", sprintf("%.7f", rv3$beta[1]),   "\n")
+rv3 <- rve_metafor(yi3, vi3, cl3, rho=0.80, mods=~x3)
+cat("intercept est =", sprintf("%.7f", rv3$est[1]),   "\n")
 cat("intercept se =",  sprintf("%.7f", rv3$se[1]),     "\n")
 cat("intercept t =",   sprintf("%.7f", rv3$t[1]),      "\n")
 cat("intercept p =",   sprintf("%.7f", rv3$p[1]),      "\n")
-cat("slope est =",     sprintf("%.7f", rv3$beta[2]),   "\n")
+cat("slope est =",     sprintf("%.7f", rv3$est[2]),   "\n")
 cat("slope se =",      sprintf("%.7f", rv3$se[2]),     "\n")
 cat("slope t =",       sprintf("%.7f", rv3$t[2]),      "\n")
 cat("slope p =",       sprintf("%.7f", rv3$p[2]),      "\n")
 cat("df =",            rv3$df,                         "\n")
 cat("kCluster =",      rv3$kCluster,                   "\n")
-BENCH[["RVE-3"]] <- list(beta=round(rv3$beta,7), se=round(rv3$se,7), t=round(rv3$t,7), p=round(rv3$p,7), df=as.integer(rv3$df), kCluster=as.integer(rv3$kCluster))
+BENCH[["RVE-3"]] <- list(beta=round(rv3$est,7), se=round(rv3$se,7), t=round(rv3$t,7), p=round(rv3$p,7), df=as.integer(rv3$df), kCluster=as.integer(rv3$kCluster))
 
 # =================================================================
 # RVE-MoM BENCHMARKS — rvePooled(omega2:"MoM")
@@ -1620,6 +1609,18 @@ BENCH[["RVE-MoM-2"]] <- list(
   df=as.integer(rm2$reg_table$dfs),
   omega2=round(rm2$mod_info$omega.sq,7), tau2=round(rm2$mod_info$tau.sq,7))
 
+cat("\n## RVE-MoM-3. 6-cluster 12-study meta-regression 1 moderator (robu HIER small=FALSE)\n")
+d3  <- data.frame(yi=c(0.10, 0.35, 0.95, 1.20, 0.20, 0.80, -0.10, 0.30, 1.25, 0.70, 0.05, 0.15),
+                  vi=c(0.04, 0.05, 0.03, 0.06, 0.04, 0.05, 0.03, 0.04, 0.02, 0.05, 0.03, 0.06),
+                  cl=rep(1:6, each=2), x=c(1, 2, 3, 4, 2, 5, 3, 6, 4, 1, 2, 3))
+rm3 <- robu(yi ~ x, data=d3, studynum=cl, var.eff.size=vi, modelweights="HIER", rho=0.80, small=FALSE)
+print(rm3)
+BENCH[["RVE-MoM-3"]] <- list(
+  beta=round(rm3$reg_table$b.r,7), se=round(rm3$reg_table$SE,7),
+  t=round(rm3$reg_table$t,7),      p=round(rm3$reg_table$prob,7),
+  df=as.integer(rm3$reg_table$dfs[1]),
+  omega2=round(as.numeric(rm3$mod_info$omega.sq),7), tau2=round(as.numeric(rm3$mod_info$tau.sq),7))
+
 # =================================================================
 # THREE-LEVEL BENCHMARKS — meta3level()
 # Requires: metafor (rma.mv with nested random effects)
@@ -1638,12 +1639,6 @@ BENCH[["RVE-MoM-2"]] <- list(
 # Note: logLik from metafor includes the -k/2*log(2*pi) constant;
 #   the JS implementation omits this constant (optimisation-equivalent).
 # =================================================================
-
-typical_v <- function(res) {
-  W <- solve(as.matrix(res$V)); X <- model.matrix(res)
-  P <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
-  (res$k - res$p) / sum(diag(P))
-}
 
 cat("\n## THREE-1. Synthetic 4-cluster x 3-study (12 studies, REML)\n")
 yi_t1 <- c(0.00, 0.40, 0.20, 0.60, 1.00, 0.80, 0.10, 0.50, 0.30, 0.70, 1.10, 0.90)
@@ -2807,6 +2802,7 @@ BENCH[["PB-synth"]]$waap <- waap_lm(c(-0.1, 0.3, 0.1, 0.9, 1.4, 0.5), c(0.04, 0.
     se     = round(as.numeric(sqrt(diag(vcov(res1)))), 8),
     tau2   = round(res1$tau2, 8),
     rho    = round(res1$rho, 8),
+    I2     = mv_I2(res1, berkey98$outcome),
     QM     = round(res1$QM, 8),
     QMdf   = res1$QMdf,
     QMp    = round(res1$QMp, 8),
@@ -2826,6 +2822,7 @@ BENCH[["PB-synth"]]$waap <- waap_lm(c(-0.1, 0.3, 0.1, 0.9, 1.4, 0.5), c(0.04, 0.
     se     = round(as.numeric(sqrt(diag(vcov(res2mv)))), 8),
     tau2   = round(res2mv$tau2, 8),
     rho    = round(res2mv$rho, 8),
+    I2     = mv_I2(res2mv, berkey98$outcome),
     QM     = round(res2mv$QM, 8),
     QMdf   = res2mv$QMdf,
     QMp    = round(res2mv$QMp, 8),
@@ -2848,6 +2845,7 @@ BENCH[["PB-synth"]]$waap <- waap_lm(c(-0.1, 0.3, 0.1, 0.9, 1.4, 0.5), c(0.04, 0.
     se     = round(as.numeric(sqrt(diag(vcov(res3)))), 8),
     tau2   = round(res3$tau2, 8),
     rho    = round(res3$rho, 8),
+    I2     = mv_I2(res3, mv3_dat$outcome),
     QM     = round(res3$QM, 8),
     QMdf   = res3$QMdf,
     QMp    = round(res3$QMp, 8),
@@ -2868,6 +2866,7 @@ BENCH[["PB-synth"]]$waap <- waap_lm(c(-0.1, 0.3, 0.1, 0.9, 1.4, 0.5), c(0.04, 0.
     se     = round(as.numeric(sqrt(diag(vcov(res_un1)))), 8),
     tau2   = round(res_un1$tau2, 8),
     rho    = round(res_un1$rho, 8),
+    I2     = mv_I2(res_un1, berkey98$outcome),
     QM     = round(res_un1$QM, 8),
     QMdf   = res_un1$QMdf,
     QMp    = round(res_un1$QMp, 8),
@@ -2891,6 +2890,7 @@ BENCH[["PB-synth"]]$waap <- waap_lm(c(-0.1, 0.3, 0.1, 0.9, 1.4, 0.5), c(0.04, 0.
     se     = round(as.numeric(sqrt(diag(vcov(res4)))), 8),
     tau2   = round(res4$tau2, 8),
     rho    = round(res4$rho, 8),
+    I2     = mv_I2(res4, berkey98$outcome),
     QM     = round(res4$QM, 8),
     QMdf   = res4$QMdf,
     QMp    = round(res4$QMp, 8),
@@ -2911,6 +2911,7 @@ BENCH[["PB-synth"]]$waap <- waap_lm(c(-0.1, 0.3, 0.1, 0.9, 1.4, 0.5), c(0.04, 0.
   BENCH[["MV-1-t"]] <- list(
     beta   = round(as.numeric(coef(res1t)), 8),
     se     = round(as.numeric(sqrt(diag(vcov(res1t)))), 8),
+    I2     = mv_I2(res1t, berkey98$outcome),
     ci_lb  = round(as.numeric(res1t$ci.lb), 8),
     ci_ub  = round(as.numeric(res1t$ci.ub), 8),
     Fstat  = round(res1t$QM, 8),
@@ -3153,6 +3154,7 @@ BENCH[["WAAP-NORMAND"]] <- waap_lm(as.vector(.nw$yi), as.vector(.nw$vi))
     se     = round(as.numeric(sqrt(diag(vcov(.res_un2)))),        8),
     tau2   = round(.res_un2$tau2,                                 8),
     rho    = round(.res_un2$rho,                                  8),
+    I2     = mv_I2(.res_un2, .mv2_outcome),
     QM     = round(.res_un2$QM,                                   8),
     QMdf   = .res_un2$QMdf,
     QMp    = round(.res_un2$QMp,                                  8),

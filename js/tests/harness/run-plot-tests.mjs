@@ -230,16 +230,22 @@ function drawingChecks(expect) {
   drawFunnel(far.studies, far.m, far.profile, {});
   expect('the size of the numbers at an axis is in the drawing, so that a file has it too', $$('#funnelPlot .tick text').every(t => t.closest('[style*="font-size"], [font-size]')));
 
-  // A limit that the measure cannot have: the interval ends at the edge of the axis with an arrow, and the axis title says so
+  // A limit that the measure cannot have: the interval ends at the edge of the axis with an arrow, and the axis title says so.
+  // For PAS, PFT and ZR2 the numbers say 0 or 1 there (`end`: the lower or the upper limit): the interval ends at the edge of the axis without an arrow
   const CUT = 'arrow = limit beyond the possible values', rates = (type, list) => analysis(type, list.map(([x, n], i) => ({ label: `S${i + 1}`, x, r2: x, n })));
-  const beyond = [['PAS', rates('PAS', [[0, 20], [1, 30], [2, 40], [5, 60]]), 0, 1], ['PFT', rates('PFT', [[20, 20], [29, 30], [38, 40], [55, 60]]), 0, 1], ['ZR2', rates('ZR2', [[0.001, 20], [0.02, 30], [0.15, 40], [0.05, 25]]), 0, 1],
+  const beyond = [['PAS', rates('PAS', [[0, 20], [0, 15], [2, 40], [5, 60]]), 0, 1, 0], ['PFT', rates('PFT', [[20, 20], [15, 15], [38, 40], [55, 60]]), 0, 1, 1], ['ZR2', rates('ZR2', [[0.001, 20], [0.02, 30], [0.15, 40], [0.05, 25]]), 0, 1, 0],
     ['RD', analysis('RD', [[9, 1, 1, 9], [8, 0, 1, 7], [6, 1, 0, 8]].map(([a, b, c, d], i) => ({ label: `S${i + 1}`, a, b, c, d }))), -1, 1]];
-  for (const [type, r, least, most] of beyond)
+  for (const [type, r, least, most, end] of beyond)
     for (const [id, draw] of [['forestPlot', () => drawForest(r.studies, r.m, { profile: r.profile, ciMethod: 'normal', pooledDisplay: 'RE' })], ['caterpillarPlot', () => drawCaterpillarPlot(r.studies, r.m, r.profile, {})]]) {
       draw();
       const at = ticks(`#${id}`);
       expect(`${type}, ${id}: the axis has only values from ${least} to ${most}, rising`, at.length > 2 && at.every((v, i) => v >= least && v <= most && (!i || v > at[i - 1])));
-      expect(`${type}, ${id}: a limit beyond them is an arrow, and the title of the axis says so`, $$(`#${id} .open-end`).length > 0 && texts(`#${id}`).some(t => t.endsWith(CUT)));
+      const arrows = $$(`#${id} .open-end`).length, titled = texts(`#${id}`).some(t => t.endsWith(CUT));
+      if (end === undefined) { expect(`${type}, ${id}: a limit beyond them is an arrow, and the title of the axis says so`, arrows > 0 && titled); continue; }
+      expect(`${type}, ${id}: no arrow, and nothing about arrows in the title of the axis`, !arrows && !titled);
+      const xs = $$(`#${id} line`).filter(l => l.getAttribute('y1') === l.getAttribute('y2') && l.getAttribute('stroke-width') === (id === 'forestPlot' ? '1.5' : '1.4')).map(l => +l.getAttribute(end ? 'x2' : 'x1'));
+      const edge = end ? Math.max(...xs) : Math.min(...xs), tick = $$(`#${id} .tick`).find(t => +t.textContent === end);
+      expect(`${type}, ${id}: the intervals end at ${end}, the edge of the axis`, xs.length >= 4 && xs.filter(x => Math.abs(x - edge) < 0.01).length >= 2 && (!tick || Math.abs(+tick.getAttribute('transform').match(/[\d.]+/)[0] - edge) < 0.6));
     }
   drawForest(rare.studies, rare.m, { profile: rare.profile, ciMethod: 'normal', pooledDisplay: 'RE' });
   expect('odds ratios: no arrow and no such title', !$$('#forestPlot .open-end').length && !texts('#forestPlot').some(t => t.includes(CUT)));

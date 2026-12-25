@@ -173,6 +173,58 @@ for (const [label, text] of [["the exported file", csv], ["a file from version 1
   chk(`importing ${label} gives the same table`, tableValues() === before, tableValues());
 }
 
+console.log("--- Limits that a proportion or R² cannot have ---");
+// e <- escalc(type, xi, ni) (ZR2: r2i, ni, mi = 1), r <- rma(yi, vi, data = e, control = list(threshold = 1e-12)), f = transf.iarcsin (ZR2: transf.ztor2(pmax(x, 0))):
+// predict(r, transf = f), the same with method = "EE", summary(e, transf = f), leave1out(r, transf = f), cumul(r, transf = f), the rows 1, 3, 5 and 2, 4, 6 with rma(),
+// f() of the estimate and the t limits of lm(yi ~ sqrt(vi), weights = 1/vi), and of those of hc() with method = "DL"
+const BEYOND = {
+  PAS: { rows: [[0, 20], [1, 30], [8, 25], [0, 15], [1, 28], [0, 60]], pooled: "0.027 0.000 0.117", pi: "0.000 0.334", fe: "0.021 0.005 0.047",
+    study: ["0.000 0.000 0.047", "0.033 0.000 0.126", "0.320 0.155 0.512", "0.000 0.000 0.063", "0.036 0.000 0.134", "0.000 0.000 0.016"],
+    loo: ["0.037 0.000 0.158", "0.025 0.000 0.143", "0.006 0.000 0.029", "0.037 0.000 0.155", "0.025 0.000 0.142", "0.040 0.000 0.163"],
+    cum: ["0.000 0.000 0.047", "0.011 0.000 0.077", "0.068 0.000 0.328", "0.040 0.000 0.214", "0.040 0.000 0.163", "0.027 0.000 0.117"],
+    groups: ["0.069 0.000 0.330", "0.004 0.000 0.034"], pet: "0.000 0.000 0.818", hc: "0.021 0.000 0.156" },
+  PFT: { rows: [[20, 20], [29, 30], [17, 25], [15, 15], [27, 28], [60, 60]], pooled: "0.950 0.860 0.996", pi: "0.680 1.000", fe: "0.959 0.926 0.983",
+    study: ["0.988 0.897 1.000", "0.953 0.851 0.998", "0.673 0.483 0.838", "0.984 0.866 1.000", "0.950 0.841 0.998", "0.996 0.964 1.000"],
+    loo: ["0.941 0.824 0.996", "0.950 0.832 0.999", "0.981 0.953 0.997", "0.943 0.828 0.997", "0.950 0.833 0.999", "0.933 0.818 0.993"],
+    cum: ["0.988 0.897 1.000", "0.970 0.906 0.999", "0.905 0.673 1.000", "0.928 0.768 0.998", "0.933 0.818 0.993", "0.950 0.860 0.996"],
+    groups: ["0.903 0.671 0.999", "0.985 0.948 1.000"], pet: "1.000 0.324 1.000", hc: "0.959 0.829 1.000" },
+  ZR2: { rows: [[0.001, 20], [0.02, 30], [0.35, 40], [0.05, 25], [0.01, 60], [0.2, 50]], pooled: "0.081 0.007 0.214", pi: "0.000 0.387", fe: "0.086 0.029 0.166",
+    study: ["0.001 0.000 0.192", "0.020 0.000 0.214", "0.350 0.125 0.574", "0.050 0.000 0.303", "0.010 0.000 0.115", "0.200 0.041 0.410"],
+    loo: ["0.102 0.011 0.254", "0.095 0.006 0.258", "0.045 0.002 0.139", "0.086 0.003 0.248", "0.108 0.012 0.269", "0.059 0.000 0.204"],
+    cum: ["0.001 0.000 0.192", "0.010 0.000 0.129", "0.087 0.000 0.372", "0.081 0.000 0.280", "0.059 0.000 0.204", "0.081 0.007 0.214"],
+    groups: ["0.075 0.000 0.355", "0.092 0.008 0.241"], pet: "0.263 0.000 0.956", hc: "0.086 0.002 0.259" },
+};
+const three = text => (text?.replace(/−/g, "-").match(/-?\d+(?:\.\d+)?/g) ?? []).map(v => Number(v).toFixed(3)).join(" ");
+const names = ["Alba", "Bora", "Cato", "Dina", "Egon", "Fred"], groupOf = ["odd", "even"];
+const plain = text => text.replace(/SE(?: \([^)]*\))? = [\d.]+|95% CI/g, "");
+for (const [type, e] of Object.entries(BEYOND)) {
+  fill(type, e.rows.map((r, i) => [names[i], ...r, groupOf[i % 2], ""]));
+  await run();
+  const summary = screenText("results"), stats = screenText("pubBiasStats");
+  const same = (what, text, wanted) => chk(`${type}, ${what}: ${wanted}`, three(text).includes(wanted), text.slice(0, 400));
+  same("pooled", plain(summary), e.pooled);
+  same("fixed effect", plain(summary), e.fe);
+  same("prediction interval", plain(summary), e.pi);
+  same("FAT-PET", plain(stats), e.pet);
+  same("Henmi-Copas", plain(stats), e.hc);
+  $("cumulativeSection").open = true;
+  await until("cumulative plot", () => !$("cumulativeSection").dataset.dirty);
+  const steps = [...$("cumulativePlot").querySelectorAll("rect[fill=transparent]")].map(tooltipOf);
+  const tables = [["study table", e.study.map((_, i) => row("studyTable", names[i])), e.study], ["leave-one-out", e.loo.map((_, i) => row("sensitivityPanel", names[i])), e.loo],
+    ["cumulative", e.cum.map((_, i) => steps[i].replace("95% CI", "")), e.cum], ["subgroups", groupOf.map(g => row("subgroupTable", g).replace(/ \S+ \[/, " [")), e.groups]];
+  for (const [what, shown, wanted] of tables) chk(`${type}, ${what}`, wanted.every((w, i) => three(shown[i]).includes(w)), shown);
+
+  // Everywhere: an estimate is inside its interval, and both are from 0 to 1. The forest plot, the reports and their plots have the same numbers
+  const html = await report(), forest = reportPlots(html, "Forest Plot")[0].textContent;
+  const texts = { "on screen": ["results", "studyTable", "subgroupTable", "sensitivityPanel", "pubBiasStats", "forestPlot"].map(screenText).join(" | "), "in the HTML report": htmlText(html), "in the Word report": await wordText() };
+  for (const [where, text] of Object.entries(texts)) {
+    const found = [...text.matchAll(/(\d\.\d+)(?:, SE[^=]*= [\d.]+)?,?(?: 95% CI)? \[(-?[\d.]+), (-?[\d.]+)\]/g)], wrong = found.filter(([, y, lo, hi]) => !(+lo <= +y && +y <= +hi));
+    chk(`${type}: ${found.length} estimates inside their intervals ${where}`, found.length > 5 && !wrong.length, wrong.map(w => w[0]).slice(0, 5));
+  }
+  chk(`${type}: the forest plot of the report`, e.study.every(w => three(forest.replace(/%/g, "% ")).includes(w)), forest.slice(0, 300));
+  chk(`${type}: no arrow in the forest plot`, !$("forestPlot").querySelector(".open-end") && !$("forestPlot").textContent.includes("arrow"), $("forestPlot").textContent.slice(-200));
+}
+
 console.log("--- Generalized linear mixed model (GLMM) ---");
 // Field `ml` of each fit: the highest point of the same likelihood found by another optimizer in R. A normal CI is est ∓ qnorm × se.
 const GLMM = JSON.parse(readFileSync(new URL("../crosscheck_glmm.json", import.meta.url)));

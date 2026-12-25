@@ -3,11 +3,12 @@ Script:            compare_mv.R
 Input:             mv_berkey98.csv
 Structure (Psi):   CS (Compound Symmetric)
 Estimator:         REML
+CI method:         normal (z)
 Within-study rho:  0.5000
 Studies (k):       5
 Outcomes (P):      2  [PD, AL]
 Observations (n):  10
-Generated:         2026-05-15 16:05:15
+Generated:         2026-12-25 16:27:50
 
 --- POOLED EFFECTS PER OUTCOME ---
 Outcome   Estimate         SE                  95% CI   z-value    p-value
@@ -19,11 +20,11 @@ AL    -0.0837     0.0715       [-0.2239, 0.0564]   -1.1708     0.2417
 Shared tau2:       0.021039
 rho_between:       -0.8908  [NOTE: boundary-sensitive; see KNOWN DIVERGENCES]
 
-I2 per outcome (app formula: 100 * tau2 / (tau2 + median_vi)):
-Outcome          tau2     median_vi        I2
+I2 per outcome: 100 * tau2 / (tau2 + typical_vi)
+Outcome          tau2    typical_vi        I2
 ---------------------------------------------
-PD      0.021039      0.005100     80.5%
-AL      0.021039      0.004000     84.0%
+PD      0.021039      0.004535     82.3%
+AL      0.021039      0.002730     88.5%
 
 --- HYPOTHESIS TESTS ---
   Omnibus test of pooled effects (QM):  chi2(2) = 19.5066,  p = < 0.0001
@@ -76,29 +77,19 @@ All differences below are expected. None indicate computation errors.
    rho_between does not affect pooled estimates; only tau2 matters for beta/SE.
    The benchmark diff tool does not check rho_between for this reason.
 
-4. I2 FORMULA (no divergence — app formula applied in both)
-   metafor's rma.mv() does not output I2 directly. Both this script and the app
-   use the Cheung (2014) multivariate extension:
-     I2_j = 100 * tau2_j / (tau2_j + median_vi_j)
-   where median_vi_j is the median sampling variance for outcome j.
-   The I2 values above should match the app exactly (subject to tau2 agreement).
+4. I2 FORMULA (no divergence)
+   metafor's rma.mv() does not output I2 directly. This script calculates it as on
+   metafor's website, from V and X of the fitted model:
+     I2_j = 100 * tau2_j / (tau2_j + typical_vi_j),  typical_vi_j = (n_j - 1) / sum(diag(P))_j
+   The app gives the same values.
 
-5. STANDARD ERROR ORDERING — CS/REML only (SE values are swapped between JS app and R)
-   R (metafor): se = [0.074709, 0.071521] (PD, AL)
-   JS (benchmarks.js, rho=0.5): se = [0.071521, 0.074709] (PD, AL)
-   The SE values are the same two numbers but assigned to opposite outcomes.
-   The POINT ESTIMATES (beta) agree exactly between JS and R.
-   Root cause: the JS and R multivariate GLS implementations differ in how they
-   propagate between-study covariance into per-outcome precision under CS/REML.
-   NOTE: For Diag and UN structures the SEs agree between JS and R.
-
-6. QM TEST NOT DISPLAYED IN APP FOR BASE MODEL
+5. QM TEST NOT DISPLAYED IN APP FOR BASE MODEL
    The app computes QM but displays it only when explicit moderators are present.
    For the base model (outcome intercepts only), only QE appears in the app UI.
    The QM value above (chi2(2) = 19.5066) should match
    the app's internally computed QM exactly; it just won't be visible in the UI.
 
-7. DISPLAY PRECISION
+6. DISPLAY PRECISION
    The app displays 3–4 decimal places; this script prints 4.
    Differences of ±0.001 in the last displayed digit may be rounding only.
 

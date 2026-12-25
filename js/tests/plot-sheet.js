@@ -99,6 +99,8 @@ function analysis(name) {
 const BACK = { ZCOR: Math.atanh, PLO: p => Math.log(p / (1 - p)), ZR2: r2 => Math.atanh(Math.sqrt(r2)), PAS: p => Math.asin(Math.sqrt(p)), PFT: p => Math.asin(Math.sqrt(p)), AHW: a => 1 - Math.cbrt(1 - a) };
 // The values that a measure can have, on the analysis scale. A limit beyond them, or without end, is an arrow at the edge of the axis
 const POSSIBLE = { AS: [-Math.PI / 2, Math.PI / 2], AHW: [-Infinity, 1], ZR2: [0, Infinity], R2: [0, 1], PR: [0, 1], PAS: [0, Math.PI / 2], PFT: [0, Math.PI / 2], RD: [-1, 1] };
+// For these the numbers give the last possible value instead, and the interval ends there without an arrow
+const ENDS = ["PAS", "PFT", "ZR2"];
 const same = v => v;
 // The quantile of the normal distribution for each of the sorted values: Blom, as in qqnorm() up to 10 values
 const blom = list => list.map((v, i) => [v, normalQuantile((i + 0.625) / (list.length + 0.25))]);
@@ -164,6 +166,12 @@ function plots(name, theme, page) {
     ["traffic light", "robTrafficLight", () => P.drawRoBTrafficLight(studies, DOMAINS, r.rob, t)],
     ["risk of bias summary", "robSummary", () => P.drawRoBSummary(studies, DOMAINS, r.rob, t)],
   ]];
+  if (ENDS.includes(type)) for (const plot of list) for (const row of plot?.[3]?.rows ?? []) {
+    const own = row.diamond?.[0] ?? row.apex ?? pooled, into = (limits, estimate) => limits.map(v => Math.min(Math.max(v, Math.min(possible[0], estimate)), Math.max(possible[1], estimate)));
+    if (Array.isArray(row.ticks)) row.ticks = into(row.ticks, own);
+    for (const key of ["lines", "bands"]) if (row[key]) row[key] = row[key].map((l, i) => into(l, row.marks?.[i] ?? own));
+    if (row.diamond) row.diamond = [own, ...into(row.diamond.slice(1), own)];
+  }
   return list.filter(Boolean);
 }
 

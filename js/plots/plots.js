@@ -208,10 +208,17 @@ function setSvgSize(sel, w, h) {
 const pooledOf = m => isFinite(m.RE) ? m.RE : m.FE;
 
 // An interval runs to the edge of the axis, where an arrow shows that it goes on, if it has no limit on that side (possible with a GLMM),
-// or if the limit is a value that the measure cannot have (see cutDomain()): the axis ends there.
+// or if the limit is a value that the measure cannot have (see cutDomain()): the axis ends there. Where the numbers give the last possible
+// value instead (endsAtRange in profiles.js), the interval ends at that value, without an arrow: endsOf().
 const isOpen   = v => v === Infinity || v === -Infinity;
 const isBeyond = (x, v) => v < x.domain()[0] || v > x.domain()[1];
 const atLimit  = (x, v) => x(Math.max(x.domain()[0], Math.min(x.domain()[1], v)));
+// The limits of an interval as they are drawn. An estimate that is itself beyond the range (an imputed study) stays in its interval
+const endsOf = (profile, estimate, lo, hi) => {
+  if (!profile?.endsAtRange) return [lo, hi];
+  const [least, most] = profile.axisRange;
+  return [Math.max(lo, Math.min(least, estimate)), Math.min(hi, Math.max(most, estimate))];
+};
 function drawOpenEnds(g, x, limits, y, colour) {
   limits.filter(v => isBeyond(x, v)).forEach(v => {
     const side = v < x.domain()[0] ? -1 : 1, tip = atLimit(x, v), back = tip - side * 8;
@@ -892,16 +899,17 @@ function forestDrawStudyRows(ctx, pageStudies, studies, studyCrit, widthCiLabel,
   const { svg, x, L, T, profile } = ctx;
   const wMax = d3.max(studies, d => weights.get(d));
   const half = d => Math.max(1.5, 1.3 * L.boxHalf * Math.sqrt(weights.get(d) / wMax));   // half the side: area ∝ weight
+  const ends = d => endsOf(profile, d.yi, d.yi - studyCrit * d.se, d.yi + studyCrit * d.se);
 
   svg.selectAll("line.ci")
     .data(pageStudies).enter().append("line")
-    .attr("x1", d => atLimit(x, d.yi - studyCrit * d.se))
-    .attr("x2", d => atLimit(x, d.yi + studyCrit * d.se))
+    .attr("x1", d => atLimit(x, ends(d)[0]))
+    .attr("x2", d => atLimit(x, ends(d)[1]))
     .attr("y1", d => yPos.get(d)).attr("y2", d => yPos.get(d))
     .attr("stroke", d => d.filled ? T.fgMuted : T.fgSubtle)
     .attr("stroke-width", T.ciStrokeWidth);
 
-  pageStudies.forEach(d => drawOpenEnds(svg, x, [d.yi - studyCrit * d.se, d.yi + studyCrit * d.se], yPos.get(d), d.filled ? T.fgMuted : T.fgSubtle));
+  pageStudies.forEach(d => drawOpenEnds(svg, x, ends(d), yPos.get(d), d.filled ? T.fgMuted : T.fgSubtle));
 
   // Weight boxes — wMax uses the full study array so sizes are comparable across pages.
   attachTooltip(
@@ -943,11 +951,12 @@ function forestDrawStudyLabels(ctx, pageStudies, yPos) {
 //   tooltipText         — SVG <title> shown on hover
 //   diamondHH           — half-height of the diamond in pixels
 function forestDrawDiamond(ctx, center, ciLow, ciHigh, yMid, fillColor, labelColor, labelText, tooltipText, diamondHH) {
-  const { svg, x, L, T } = ctx;
+  const { svg, x, L, T, profile } = ctx;
+  const [lo, hi] = endsOf(profile, center, ciLow, ciHigh);
   const pts = [
-    [atLimit(x, ciLow),  yMid],
+    [atLimit(x, lo), yMid],
     [x(center), yMid - diamondHH],
-    [atLimit(x, ciHigh), yMid],
+    [atLimit(x, hi), yMid],
     [x(center), yMid + diamondHH],
   ];
   if (isFinite(center)) svg.append("polygon")
@@ -955,7 +964,7 @@ function forestDrawDiamond(ctx, center, ciLow, ciHigh, yMid, fillColor, labelCol
     .attr("fill",   fillColor).attr("stroke", fillColor)
     .attr("stroke-width", T.diamondStrokeWidth)
     .append("title").text(tooltipText);
-  if (isFinite(center)) drawOpenEnds(svg, x, [ciLow, ciHigh], yMid, fillColor);
+  if (isFinite(center)) drawOpenEnds(svg, x, [lo, hi], yMid, fillColor);
 
   svg.append("text")
     .attr("x", L.labelW - 8).attr("y", yMid + 4)
@@ -1071,15 +1080,16 @@ function forestDrawAnnotations(ctx, pageStudies, yPos, studies, studyCrit, m,
 function forestDrawPredictionInterval(ctx, m, showRE) {
   const { svg, x, L, T, profile } = ctx;
   if (!showRE || !isFinite(m.predLow) || !isFinite(m.predHigh)) return;
+  const ends = endsOf(profile, m.RE, m.predLow, m.predHigh);
 
   svg.append("line")
-    .attr("x1", atLimit(x, m.predLow)).attr("x2", atLimit(x, m.predHigh))
+    .attr("x1", atLimit(x, ends[0])).attr("x2", atLimit(x, ends[1]))
     .attr("y1", L.piY).attr("y2", L.piY)
     .attr("stroke", T.pi).attr("stroke-width", T.piStrokeWidth).attr("stroke-dasharray", T.piDash)
     .append("title").text("Prediction interval: expected range of true effects in future studies");
 
-  drawOpenEnds(svg, x, [m.predLow, m.predHigh], L.piY, T.pi);
-  [m.predLow, m.predHigh].filter(v => !isBeyond(x, v)).forEach(v => svg.append("line")
+  drawOpenEnds(svg, x, ends, L.piY, T.pi);
+  ends.filter(v => !isBeyond(x, v)).forEach(v => svg.append("line")
     .attr("x1", x(v)).attr("x2", x(v))
     .attr("y1", L.piY - 5).attr("y2", L.piY + 5)
     .attr("stroke", T.pi).attr("stroke-width", T.piStrokeWidth));
@@ -1836,8 +1846,9 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
       .style("font-size", FONT_SIZE.axisLabel)
       .attr("fill", colour), r.addedLabel ?? "", margin.left - 10, 11, T);
 
-    const x1 = isNaN(r.ciLow)  ? null : atLimit(xScale, r.ciLow);
-    const x2 = isNaN(r.ciHigh) ? null : atLimit(xScale, r.ciHigh);
+    const [lo, hi] = endsOf(profile, r.RE, r.ciLow, r.ciHigh);
+    const x1 = isNaN(lo) ? null : atLimit(xScale, lo);
+    const x2 = isNaN(hi) ? null : atLimit(xScale, hi);
     const cx = isFinite(r.RE)     ? xScale(r.RE)     : null;
 
     // CI line
@@ -1846,7 +1857,7 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
         .attr("x1", x1).attr("x2", x2)
         .attr("y1", cy).attr("y2", cy)
         .attr("stroke", colour).attr("stroke-width", 1.5);
-      drawOpenEnds(g, xScale, [r.ciLow, r.ciHigh], cy, colour);
+      drawOpenEnds(g, xScale, [lo, hi], cy, colour);
     }
 
     // Marker: diamond for final row, filled circle for others
@@ -2261,7 +2272,8 @@ export function drawPUniform(result, m, profile, options = {}) {
       color:    T.colorInfo,
       shape:    "circle",
     },
-  ].filter(r => isFinite(r.estimate) && !isNaN(r.lo) && !isNaN(r.hi));
+  ].filter(r => isFinite(r.estimate) && !isNaN(r.lo) && !isNaN(r.hi))
+    .map(r => { const [lo, hi] = endsOf(profile, r.estimate, r.lo, r.hi); return { ...r, lo, hi }; });
 
   if (rows.length === 0) return;
 
@@ -2428,7 +2440,8 @@ export function drawOrchardPlot(studies, m, profile, options = {}) {
   bands.forEach((band, bi) => {
     const cy      = laneH * bi + laneH / 2;   // lane centre
     const color   = band.muted ? T.fgSubtle : hasGroups ? groupColor(T, bi) : T.accent;     // each band has its name beside it
-    const { studies: bStudies, est, ciLow, ciHigh, piLow, piHigh } = band;
+    const { studies: bStudies, est } = band;
+    const [ciLow, ciHigh] = endsOf(profile, est, band.ciLow, band.ciHigh), [piLow, piHigh] = endsOf(profile, est, band.piLow, band.piHigh);
 
     const jitterRange = drawH * 0.40;
 
@@ -2650,9 +2663,10 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
 
     // CI line
     const ciDash = groupDash(gi);
-    drawOpenEnds(g, x, [lo, hi], cy, color);
+    const ends = endsOf(profile, s.yi, lo, hi);
+    drawOpenEnds(g, x, ends, cy, color);
     g.append("line")
-      .attr("x1", atLimit(x, lo)).attr("x2", atLimit(x, hi))
+      .attr("x1", atLimit(x, ends[0])).attr("x2", atLimit(x, ends[1]))
       .attr("y1", cy).attr("y2", cy)
       .attr("stroke", color)
       .attr("stroke-width", s.filled ? 1 : 1.4)
@@ -2660,7 +2674,7 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
       .attr("stroke-dasharray", ciDash === "none" ? null : ciDash);
 
     // CI end ticks
-    [lo, hi].filter(v => !isBeyond(x, v)).forEach(v => {
+    ends.filter(v => !isBeyond(x, v)).forEach(v => {
       g.append("line")
         .attr("x1", x(v)).attr("x2", x(v))
         .attr("y1", cy - 3).attr("y2", cy + 3)
@@ -2829,8 +2843,7 @@ export function drawBlupPlot(result, profile, options = {}) {
     const cy = i * ROW_H + ROW_H / 2;
 
     // Observed CI (gray)
-    const obsLow  = s.yi - crit * s.se_obs;
-    const obsHigh = s.yi + crit * s.se_obs;
+    const [obsLow, obsHigh] = endsOf(profile, s.yi, s.yi - crit * s.se_obs, s.yi + crit * s.se_obs);
     if (isFinite(obsLow) && isFinite(obsHigh)) {
       g.append("line")
         .attr("x1", atLimit(x, obsLow)).attr("x2", atLimit(x, obsHigh))
@@ -2857,13 +2870,14 @@ export function drawBlupPlot(result, profile, options = {}) {
 
     // BLUP CI (accent)
     if (isFinite(s.ci_lb) && isFinite(s.ci_ub)) {
+      const ends = endsOf(profile, s.blup, s.ci_lb, s.ci_ub);
       g.append("line")
-        .attr("x1", atLimit(x, s.ci_lb)).attr("x2", atLimit(x, s.ci_ub))
+        .attr("x1", atLimit(x, ends[0])).attr("x2", atLimit(x, ends[1]))
         .attr("y1", cy).attr("y2", cy)
         .attr("stroke", T.accent).attr("stroke-width", 2);
-      drawOpenEnds(g, x, [s.ci_lb, s.ci_ub], cy, T.accent);
+      drawOpenEnds(g, x, ends, cy, T.accent);
       // End-tick caps
-      [s.ci_lb, s.ci_ub].filter(v => !isBeyond(x, v)).forEach(v => {
+      ends.filter(v => !isBeyond(x, v)).forEach(v => {
         g.append("line")
           .attr("x1", x(v)).attr("x2", x(v))
           .attr("y1", cy - 3).attr("y2", cy + 3)

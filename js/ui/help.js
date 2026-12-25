@@ -434,7 +434,7 @@ export const HELP = {
            "Back-transformation: R² = tanh(yi)². " +
            "Inputs: r2 (R² value, 0 ≤ r² ≤ 1) and n (total sample size). " +
            "Preferred over R2 when there is heterogeneity — variance-stabilises the scale and linearises effects. " +
-           "Pooled estimate displayed as R² after back-transformation.",
+           "Pooled estimate displayed as R² after back-transformation. A confidence limit below 0 is shown as 0.",
   },
 
   "effect.PHI": {
@@ -492,7 +492,8 @@ export const HELP = {
     body:  "Proportion pooled after the arcsine square-root transformation: " +
            "arcsin(√p). Variance-stabilising across a wide range of p. " +
            "Recommended by some authors for sparse data, though the Freeman-Tukey " +
-           "double arcsine (PFT) often performs better near the boundaries.",
+           "double arcsine (PFT) often performs better near the boundaries. " +
+           "Results are transformed back with sin²(x). A confidence limit beyond the possible values is shown as 0 or 1.",
   },
 
   "effect.PFT": {
@@ -500,7 +501,7 @@ export const HELP = {
     body:  "Applies the Freeman-Tukey double arcsine transformation for better " +
            "variance stabilisation near 0 and 1 than the plain arcsine (PAS). " +
            "Particularly useful for very rare or very common events. " +
-           "Back-transformation uses the harmonic mean of sample sizes.",
+           "Results are transformed back with sin²(x). A confidence limit beyond the possible values is shown as 0 or 1.",
   },
 
   "effect.GENERIC": {
@@ -1390,13 +1391,13 @@ export const HELP = {
            "ρ·√(vⱼ·vₖ), where ρ is the assumed within-cluster correlation (default 0.80). " +
            "Sherman-Morrison inversion gives the WLS estimate without explicit matrix ops. " +
            "The sandwich (CR1) SE is valid regardless of whether ρ is correct: " +
-           "SE² = m/(m−1) · Σg²ᵢ / (ΣAᵢ)².\n\n" +
+           "SE² = m/(m−p) · Σg²ᵢ / (ΣAᵢ)².\n\n" +
            "HIER MoM (robumeta model): estimates ω² (between-cluster) and τ² (within-cluster) " +
            "via method-of-moments in two steps — (1) initial 1/vⱼ WLS gives residuals used to " +
            "compute ω² and τ²; (2) updated weights 1/(vⱼ + τ² + ω²) give the final estimate. " +
            "ρ is not used. Sandwich SE scale: m/(m−p). " +
            "Equivalent to robu(..., modelweights='HIER', small=FALSE) in R.\n\n" +
-           "Both modes: df = m − p (m = clusters, p = predictors). " +
+           "Both modes: df = m − p (m = clusters, p = coefficients with the intercept). " +
            "Unlike the cluster-robust SE in the summary line above (which post-hoc adjusts a RE " +
            "estimate), RVE uses a separate WLS estimator. " +
            "Choose mode in the RVE settings row; re-run fires automatically.",
@@ -1643,6 +1644,7 @@ export const HELP = {
            "This value is rarely reported in primary studies and must be assumed. " +
            "ρ = 0 treats outcomes as independent within studies (conservative); " +
            "ρ = 0.5 is the app default and is commonly used in practice. " +
+           "It affects the pooled estimates, their SEs, Ψ and I². " +
            "Sensitivity to this assumption can be checked by re-running with ρ = 0 and ρ = 0.8. " +
            "ρ must be between −0.999 and 0.999, and above −1/(m − 1) if a study has m different outcomes; otherwise there are no results. " +
            "It is not used if no study has two outcomes.",

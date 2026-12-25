@@ -40,13 +40,14 @@ const farFrom0 = d => studies({ yi: d.yi, vi: d.vi }).map((s, i) => ({ ...s, mod
 // Each analysis returns [name, app value(s), reference, scale, tolerance] rows. Default tolerance 1e-4.
 const ANALYSES = {
   "Multivariate"(d, e) {
-    const c = d.rows, rows = c.yi.map((yi, i) => ({ study_id: c.study[i], outcome_id: c.outcome[i], yi, vi: c.vi[i], x: c.x[i] }));
+    const c = d.rows, rows = c.yi.map((yi, i) => ({ study_id: c.study[i], outcome_id: c.outcome[i], yi, vi: c.vi[i], x: c.x[i], g2: +(c.x[i] === 2), g3: +(c.x[i] === 3) }));
     const o = mvMeta(rows, vcalc(rows, { rho: d.rho }), { struct: d.struct, method: d.method, ciMethod: CI[d.test],
-      slopes: d.mod === "common" ? "common" : "separate", moderators: d.mod === "none" ? [] : [cont("x")] });
+      slopes: /common|levels/.test(d.mod) ? "common" : "separate", moderators: { none: [], levels: [cont("g2"), cont("g3")] }[d.mod] ?? [cont("x")] });
     const ix = arr(e.names).map(s => o.betaNames.indexOf(s === "x" ? "x" : s.replace("outcome", ""))), pick = a => ix.map(i => a[i]);
+    const I2 = arr(e.outcomes).map(name => o.I2[o.outcomeIds.indexOf(name)]);
     return fitted(o.logLik, e.ll, [
       ["beta", pick(o.beta), e.beta, e.se, 1e-3], ["se", pick(o.se), e.se, e.se, 1e-3], ["lower", pick(o.ci).map(x => x[0]), e.lo, e.se, 2e-3],
-      ["p", pick(o.pval), e.p, 1, 1e-3], ["QM", d.test === "t" ? o.Fstat : o.QM, e.QM, Math.max(1, e.QM), 1e-3], ["QM p", d.test === "t" ? o.pF : o.pQM, e.QMp, 1, 1e-3], ["QE", o.QE, e.QE, Math.max(1, e.QE), 1e-6],
+      ["p", pick(o.pval), e.p, 1, 1e-3], ["QM", d.test === "t" ? o.Fstat : o.QM, e.QM, Math.max(1, e.QM), 1e-3], ["QM p", d.test === "t" ? o.pF : o.pQM, e.QMp, 1, 1e-3], ["QE", o.QE, e.QE, Math.max(1, e.QE), 1e-6], ["I2", I2, e.I2, 100, 1e-3],
       ["AIC", o.AIC, e.AIC, 1, 1e-3], ["BIC", o.BIC, e.BIC, 1, 1e-3], ["AICc", o.AICc, e.AICc, 1, 1e-3]]);
   },
   "Location-scale"(d, e) {

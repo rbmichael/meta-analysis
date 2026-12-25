@@ -36,7 +36,7 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Lehmann et al. 2018 | abstract | REML with Knapp-Hartung, CI for I² |
 | Henmi & Copas 2010 | p. 2978 | OR, DL, Henmi-Copas CI |
 | Assink & Wibbelink 2016 | pp. 160, 163–164 | three-level model, I² within and between |
-| Berkey et al. 1998 | Table II | multivariate, ML, unstructured, moderator; meta-regression, EB |
+| Berkey et al. 1998 | Table II; I² from [metafor's website](https://www.metafor-project.org/doku.php/tips:i2_multilevel_multivariate) | multivariate, ML, unstructured, moderator, I² per outcome; meta-regression, EB |
 | Fisher & Tipton 2015 | section 6.7 | robust variance, hierarchical weights, moderators |
 | Demir et al. 2024 | abstract | Cronbach's α, Bonett transformation |
 | Michael et al. 2013 | Results | MD, DL |

@@ -688,7 +688,8 @@ sizes are large.</p>
 pooling, analogous to the ZCOR transformation for correlations. The
 transformation and its variance are:</p>
 <p style="margin-left:1.5em"><code>yi = atanh(√R²),  vi = 1/n</code></p>
-<p>The back-transformation is <code>R² = tanh(yi)²</code>. ZR2 is preferred over
+<p>The back-transformation is <code>R² = tanh(yi)²</code>. A confidence limit below 0 on the analysis scale is
+shown as R² = 0, the lowest possible value. ZR2 is preferred over
 R2 for heterogeneous sets because it variance-stabilises the effect and
 linearises the scale. Note that vi = 1/n — not 1/(n−3) as with ZCOR —
 because the sampling distribution differs.</p>
@@ -715,8 +716,10 @@ variance formula.</p>`,
   <li><strong>PAS</strong> — arcsine √p; variance-stabilising across a wide
   range of p.</li>
   <li><strong>PFT</strong> — Freeman-Tukey double arcsine; best variance
-  stabilisation near 0 and 1; back-transformation uses harmonic mean of n.</li>
+  stabilisation near 0 and 1.</li>
 </ul>
+<p>PAS and PFT are transformed back with sin²(x). A confidence limit can be beyond the range of the arcsine, 0 to π/2:
+it is then shown as 0 or 1, as in metafor (<code>transf.iarcsin</code>). For 0 of 20 events, PAS gives 0.000 [0.000, 0.047].</p>
 <p><strong>When to use:</strong> PLO is the standard choice. Use PFT for very
 rare (&lt;1%) or very common (&gt;99%) events where PLO boundary issues arise, or pool
 PLO with a <a href="#guide-glmm">GLMM</a>, which needs no continuity correction.</p>`,
@@ -1377,7 +1380,9 @@ generalise to a p×p matrix and p-vector respectively, solved by matrix inversio
 <p>The residual score for cluster <em>i</em> is
 g<sub>i</sub> = (WXE<sub>i</sub> − ρ · S<sub>i</sub> · SE<sub>i</sub> / c<sub>i</sub>) / (1 − ρ),
 where e<sub>j</sub> = y<sub>j</sub> − β̂ are residuals. The CR1 sandwich variance is:</p>
-<pre>V̂(β̂) = m/(m−1) · Σg<sub>i</sub>² / (ΣA<sub>i</sub>)²</pre>
+<pre>V̂(β̂) = m/(m−p) · Σg<sub>i</sub>² / (ΣA<sub>i</sub>)²</pre>
+<p>Here m is the number of clusters and p the number of coefficients, so without moderators the factor is
+m/(m−1). It is the factor of metafor's <code>robust()</code> and of robumeta.</p>
 <p>df = m − p; a t-distribution with these degrees of freedom is used for the CI.
 If all effects are equal there are no residuals, and so no SE (&ldquo;—&rdquo;).</p>
 
@@ -2837,7 +2842,8 @@ the range within which a new study's true effect is expected to fall with
 substantial heterogeneity.</p>
 <p>An axis shows only values that the measure can have, such as 0 to 1 for a proportion. An
 interval that goes beyond them is cut off at the edge of the axis and has an arrow there, and the
-title of the axis says so. A limit without end (∞) has an arrow too. This is the same in the other
+title of the axis says so. For arcsine proportions (PAS, PFT) and R² (ZR2) such a limit is shown as 0 or 1, and the
+interval ends there without an arrow. A limit without end (∞) has an arrow too. This is the same in the other
 plots of effects.</p>
 <p>With groups, the studies stand under the name of their group, and the diamond is the pooled
 estimate of all studies. The estimate of each group is in the subgroup table and the orchard plot.</p>`,
@@ -3657,8 +3663,12 @@ common slopes (one β per moderator, shared across all outcomes) or separate slo
   <li><strong>Q<sub>E</sub></strong> — residual Cochran Q, evaluated at Ψ = 0 (V-only).
     Tests whether the observed spread of effects exceeds sampling error after accounting
     for fixed effects. df = n − q (n = observations, q = fixed-effect parameters).</li>
-  <li><strong>I²</strong> — per-outcome I²: τ²_j / (τ²_j + median v_ij), generalising
-    Higgins' I² to the multivariate setting (Cheung, 2014).</li>
+  <li><strong>I²</strong> — for each outcome j: τ²<sub>j</sub> / (τ²<sub>j</sub> + ṽ<sub>j</sub>), as on metafor's website
+    (&ldquo;I² for Multilevel and Multivariate Models&rdquo;). The typical sampling variance ṽ<sub>j</sub> uses all studies and the
+    correlations of their sampling errors, so I² also depends on the chosen ρ: ṽ<sub>j</sub> = (n<sub>j</sub> − 1) / Σdiag(P)<sub>j</sub>, with
+    P = W − WX(XʹWX)⁻¹XʹW, W = V⁻¹ and n<sub>j</sub> the number of effects on outcome j. With moderators, n<sub>j</sub> − 1 becomes n<sub>j</sub> minus
+    the coefficients of outcome j. A common slope counts for n<sub>j</sub> / n of a coefficient, where n is the number of effects on all outcomes
+    in which the moderator varies. That division is a choice of this app: metafor's website has no formula per outcome for a model with moderators. An outcome with a single study has no I² (&ldquo;—&rdquo;).</li>
   <li><strong>Q<sub>M</sub></strong> — omnibus Wald test that all moderator coefficients are 0;
     χ²(m), where m is their number. The pooled effects are not part of the test. Shown only when moderators are present.
     Matches <code>anova(res, btt = ...)</code> in metafor with the moderator coefficients; the Q<sub>M</sub> that
@@ -3691,7 +3701,6 @@ needs at least 3–5 studies to estimate reliably; the app will warn when the ra
 is unfavourable. The CS structure is a reasonable default when k is small.</p>`,
         citations: [
           "Berkey, C. S., Hoaglin, D. C., Antczak-Bouckoms, A., Mosteller, F., &amp; Colditz, G. A. (1998). Meta-analysis of multiple outcomes by regression with random effects. <em>Statistics in Medicine</em>, 17(22), 2537–2550.",
-          "Cheung, M. W.-L. (2014). Modeling dependent effect sizes with three-level meta-analyses: a structural equation modeling approach. <em>Psychological Methods</em>, 19(2), 211–229.",
           "Jackson, D., Riley, R., &amp; White, I. R. (2011). Multivariate meta-analysis: Potential and promise. <em>Statistics in Medicine</em>, 30(20), 2481–2498.",
           "Riley, R. D., Abrams, K. R., Sutton, A. J., Lambert, P. C., &amp; Thompson, J. R. (2007). Bivariate random-effects meta-analysis and the estimation of between-study correlation. <em>BMC Medical Research Methodology</em>, 7, 3.",
           "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software</em>, 36(3), 1–48.",

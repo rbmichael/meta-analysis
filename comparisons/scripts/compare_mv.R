@@ -150,15 +150,15 @@ if (struct_arg == "CS") {
   }
 }
 
-# ── I2 per outcome — app formula (Cheung 2014) ────────────────────────────────
-# 100 * tau2_j / (tau2_j + median sampling variance for outcome j)
-I2_per_outcome <- sapply(seq_len(P), function(o) {
-  oid    <- outcome_ids[o]
-  vis    <- dat$vi[as.character(dat$outcome_id) == oid]
-  tau2_o <- max(0, tau2_per_outcome[o])
-  med_vi <- median(vis)
-  if (tau2_o + med_vi > 0) 100 * tau2_o / (tau2_o + med_vi) else 0
+# ── I2 per outcome ────────────────────────────────────────────────────────────
+# rma.mv() gives no I2. As on metafor's website ("I^2 for Multilevel and Multivariate Models"), from V and X of the fitted model
+W_mat <- solve(as.matrix(res$V)); X_mat <- model.matrix(res)
+P_mat <- W_mat - W_mat %*% X_mat %*% solve(t(X_mat) %*% W_mat %*% X_mat) %*% t(X_mat) %*% W_mat
+typical_vi <- sapply(outcome_ids, function(oid) {
+  rows <- as.character(dat$outcome_id) == oid
+  (sum(rows) - 1) / sum(diag(P_mat)[rows])
 })
+I2_per_outcome <- 100 * tau2_per_outcome / (tau2_per_outcome + typical_vi)
 
 # ── Fit statistics (app formula) ─────────────────────────────────────────────
 # Log-likelihood from metafor. The app uses its own BFGS computation; small
@@ -233,38 +233,34 @@ lp("")
 
 # ── Between-study heterogeneity ───────────────────────────────────────────────
 lp("--- BETWEEN-STUDY HETEROGENEITY (Psi, ", struct_arg, " structure) ---")
-het_hdr <- sprintf("%-*s  %12s  %12s  %8s", col_w, "Outcome", "tau2", "median_vi", "I2")
+het_hdr <- sprintf("%-*s  %12s  %12s  %8s", col_w, "Outcome", "tau2", "typical_vi", "I2")
 
 if (struct_arg == "CS") {
   lp("Shared tau2:       ", fmt(tau2_shared, 6))
   lp("rho_between:       ", fmt(rho_between, 4),
      "  [NOTE: boundary-sensitive; see KNOWN DIVERGENCES]")
   lp("")
-  lp("I2 per outcome (app formula: 100 * tau2 / (tau2 + median_vi)):")
+  lp("I2 per outcome: 100 * tau2 / (tau2 + typical_vi)")
   lp(het_hdr)
   lp(strrep("-", nchar(het_hdr)))
   for (o in seq_len(P)) {
     oid    <- outcome_ids[o]
-    vis    <- dat$vi[as.character(dat$outcome_id) == oid]
-    med_vi <- median(vis)
     lp(sprintf("%-*s  %12s  %12s  %8s",
                col_w, oid,
-               fmt(tau2_per_outcome[o], 6), fmt(med_vi, 6),
+               fmt(tau2_per_outcome[o], 6), fmt(typical_vi[o], 6),
                fmt_pct(I2_per_outcome[o])))
   }
 } else if (struct_arg == "Diag") {
   lp("(No between-study correlation — Diagonal Psi)")
   lp("")
-  lp("I2 per outcome (app formula: 100 * tau2 / (tau2 + median_vi)):")
+  lp("I2 per outcome: 100 * tau2 / (tau2 + typical_vi)")
   lp(het_hdr)
   lp(strrep("-", nchar(het_hdr)))
   for (o in seq_len(P)) {
     oid    <- outcome_ids[o]
-    vis    <- dat$vi[as.character(dat$outcome_id) == oid]
-    med_vi <- median(vis)
     lp(sprintf("%-*s  %12s  %12s  %8s",
                col_w, oid,
-               fmt(tau2_per_outcome[o], 6), fmt(med_vi, 6),
+               fmt(tau2_per_outcome[o], 6), fmt(typical_vi[o], 6),
                fmt_pct(I2_per_outcome[o])))
   }
 } else {  # UN
@@ -289,16 +285,14 @@ if (struct_arg == "CS") {
     lp(sprintf("%-*s  %s", col_w, outcome_ids[i], cells))
   }
   lp("")
-  lp("I2 per outcome (app formula: 100 * tau2 / (tau2 + median_vi)):")
+  lp("I2 per outcome: 100 * tau2 / (tau2 + typical_vi)")
   lp(het_hdr)
   lp(strrep("-", nchar(het_hdr)))
   for (o in seq_len(P)) {
     oid    <- outcome_ids[o]
-    vis    <- dat$vi[as.character(dat$outcome_id) == oid]
-    med_vi <- median(vis)
     lp(sprintf("%-*s  %12s  %12s  %8s",
                col_w, oid,
-               fmt(tau2_per_outcome[o], 6), fmt(med_vi, 6),
+               fmt(tau2_per_outcome[o], 6), fmt(typical_vi[o], 6),
                fmt_pct(I2_per_outcome[o])))
   }
 }
@@ -346,6 +340,7 @@ ps_hdr  <- sprintf("%-*s  %-*s  %8s  %9s  %8s  %10s  %10s",
                    "yi", "vi", "SE", "CI Lower", "CI Upper")
 lp(ps_hdr)
 lp(strrep("-", nchar(ps_hdr)))
+z95 <- qnorm(0.975)
 for (i in seq_len(nrow(dat))) {
   se_i <- sqrt(dat$vi[i])
   lp(sprintf("%-*s  %-*s  %8s  %9s  %8s  %10s  %10s",
@@ -392,31 +387,13 @@ if (struct_arg %in% c("CS", "UN")) {
   div_n <- div_n + 1L
 }
 
-lp(div_n, ". I2 FORMULA (no divergence — app formula applied in both)")
-lp("   metafor's rma.mv() does not output I2 directly. Both this script and the app")
-lp("   use the Cheung (2014) multivariate extension:")
-lp("     I2_j = 100 * tau2_j / (tau2_j + median_vi_j)")
-lp("   where median_vi_j is the median sampling variance for outcome j.")
-lp("   The I2 values above should match the app exactly (subject to tau2 agreement).")
+lp(div_n, ". I2 FORMULA (no divergence)")
+lp("   metafor's rma.mv() does not output I2 directly. This script calculates it as on")
+lp("   metafor's website, from V and X of the fitted model:")
+lp("     I2_j = 100 * tau2_j / (tau2_j + typical_vi_j),  typical_vi_j = (n_j - 1) / sum(diag(P))_j")
+lp("   The app gives the same values.")
 lp("")
 div_n <- div_n + 1L
-
-if (struct_arg == "CS" && method_arg == "REML") {
-  lp(div_n, ". STANDARD ERROR ORDERING — CS/REML only (SE values are swapped between JS app and R)")
-  lp("   R (metafor): se = [", fmt(as.numeric(res$se)[1], 6), ", ", fmt(as.numeric(res$se)[2], 6), "] (PD, AL)")
-  if (abs(rho_arg - 0.5) < 1e-9) {
-    lp("   JS (benchmarks.js, rho=0.5): se = [0.071521, 0.074709] (PD, AL)")
-    lp("   The SE values are the same two numbers but assigned to opposite outcomes.")
-  } else {
-    lp("   JS app SE ordering for this rho has no benchmark reference — verify manually.")
-  }
-  lp("   The POINT ESTIMATES (beta) agree exactly between JS and R.")
-  lp("   Root cause: the JS and R multivariate GLS implementations differ in how they")
-  lp("   propagate between-study covariance into per-outcome precision under CS/REML.")
-  lp("   NOTE: For Diag and UN structures the SEs agree between JS and R.")
-  lp("")
-  div_n <- div_n + 1L
-}
 
 lp(div_n, ". QM TEST NOT DISPLAYED IN APP FOR BASE MODEL")
 lp("   The app computes QM but displays it only when explicit moderators are present.")

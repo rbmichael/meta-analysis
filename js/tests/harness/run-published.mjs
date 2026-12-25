@@ -118,6 +118,7 @@ const ANALYSES = {
     const V = vcalc(d, { rho: 0 });
     for (const b of V.blocks) b.matrix[0][1] = b.matrix[1][0] = b.rows.find(r => r.outcome_id === "PD").v2;
     const m = mvMeta(d, V, { struct: "UN", method: "ML", moderators: [{ key: "y", type: "continuous" }] });
+    const { I2 } = mvMeta(d, V, { struct: "UN", method: "REML" });               // on metafor's website, without the moderator
     const at = name => m.betaNames.indexOf(name), PD = V.outcomeIds.indexOf("PD"), AL = V.outcomeIds.indexOf("AL");
     const coef = (label, name) => ({ [label]: m.beta[at(name)], [`SE ${label}`]: m.se[at(name)] });
     const eb = name => {                                                       // one outcome at a time, empirical Bayes
@@ -127,7 +128,7 @@ const ANALYSES = {
     return {
       ...eb("PD"), ...eb("AL"),
       ...coef("PD", "PD"), ...coef("AL", "AL"), ...coef("PD year", "PD:y"), ...coef("AL year", "AL:y"),
-      "tau2 PD": m.Psi[PD][PD], "tau2 AL": m.Psi[AL][AL], "covariance": m.Psi[PD][AL],
+      "tau2 PD": m.Psi[PD][PD], "tau2 AL": m.Psi[AL][AL], "covariance": m.Psi[PD][AL], "I2 PD": I2[PD], "I2 AL": I2[AL],
     };
   },
   robumeta_hier: s => {

@@ -3,11 +3,12 @@ Script:            compare_mv.R
 Input:             mv_berkey98.csv
 Structure (Psi):   Diag (Diagonal)
 Estimator:         REML
+CI method:         normal (z)
 Within-study rho:  0.5000
 Studies (k):       5
 Outcomes (P):      2  [PD, AL]
 Observations (n):  10
-Generated:         2026-05-15 15:56:53
+Generated:         2026-12-25 16:27:52
 
 --- POOLED EFFECTS PER OUTCOME ---
 Outcome   Estimate         SE                  95% CI   z-value    p-value
@@ -18,11 +19,11 @@ AL    -0.0948     0.0801       [-0.2518, 0.0623]   -1.1826     0.2369
 --- BETWEEN-STUDY HETEROGENEITY (Psi, Diag structure) ---
 (No between-study correlation — Diagonal Psi)
 
-I2 per outcome (app formula: 100 * tau2 / (tau2 + median_vi)):
-Outcome          tau2     median_vi        I2
+I2 per outcome: 100 * tau2 / (tau2 + typical_vi)
+Outcome          tau2    typical_vi        I2
 ---------------------------------------------
-PD      0.016252      0.005100     76.1%
-AL      0.026516      0.004000     86.9%
+PD      0.016252      0.004535     78.2%
+AL      0.026516      0.002730     90.7%
 
 --- HYPOTHESIS TESTS ---
   Omnibus test of pooled effects (QM):  chi2(2) = 18.3177,  p = 0.0001
@@ -68,12 +69,11 @@ All differences below are expected. None indicate computation errors.
    metafor's AIC(rma.mv) may use a different convention for REML models.
    Use the 'AIC (app)' row above to match the app display; disregard metafor AIC.
 
-3. I2 FORMULA (no divergence — app formula applied in both)
-   metafor's rma.mv() does not output I2 directly. Both this script and the app
-   use the Cheung (2014) multivariate extension:
-     I2_j = 100 * tau2_j / (tau2_j + median_vi_j)
-   where median_vi_j is the median sampling variance for outcome j.
-   The I2 values above should match the app exactly (subject to tau2 agreement).
+3. I2 FORMULA (no divergence)
+   metafor's rma.mv() does not output I2 directly. This script calculates it as on
+   metafor's website, from V and X of the fitted model:
+     I2_j = 100 * tau2_j / (tau2_j + typical_vi_j),  typical_vi_j = (n_j - 1) / sum(diag(P))_j
+   The app gives the same values.
 
 4. QM TEST NOT DISPLAYED IN APP FOR BASE MODEL
    The app computes QM but displays it only when explicit moderators are present.

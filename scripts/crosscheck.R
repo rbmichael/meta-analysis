@@ -207,6 +207,25 @@ for (n in names(I2_sets)) {
   I2 <- if (own) num(rma(yi, vi, data = d, method = "REML", control = list(threshold = 1e-12, maxiter = 1000))$I2) else mv_I2(three_level(d))
   do.call(rec, c(list("Three-level I2", c(list(name = rep(n, nrow(d))), d), I2 = sum(I2)), if (!own) list(I2between = I2[1], I2within = I2[2])))
 }
+rve_sets <- list(                                            # RVE with moderators: published data, few clusters, clusters of one effect
+  data.frame(cluster = kon$district, x = kon$year - 1990, z = kon$school, yi = as.numeric(kon$yi), vi = as.numeric(kon$vi)),
+  data.frame(cluster = ass$study, x = ass$year, z = ass$pubstatus, yi = as.numeric(ass$yi), vi = as.numeric(ass$vi)),
+  data.frame(cluster = ber$trial, x = ber$year - 1983, z = as.integer(ber$outcome == "PD"), yi = as.numeric(ber$yi), vi = as.numeric(ber$vi)),
+  data.frame(cluster = c(1, 1, 2, 2, 3, 3, 4, 4), x = c(1, 2, 3, 4, 2, 5, 3, 6), z = c(0, 1, 1, 0, 1, 1, 0, 0), yi = c(.1, .3, .5, .7, .2, .8, .4, .6), vi = c(.04, .05, .03, .06, .04, .05, .03, .04)),
+  data.frame(cluster = 1:7, x = c(3, 1, 4, 1, 5, 9, 2), z = c(0, 0, 1, 1, 0, 1, 0), yi = c(.2, .1, .5, -.1, .4, .9, .3), vi = c(.02, .05, .01, .04, .03, .06, .02)))
+for (d in rve_sets) for (f in c(~ x, ~ x + z)) {
+  V <- vcalc(vi, cluster = cluster, obs = seq_len(nrow(d)), rho = .8, data = d); r <- robust(rma.mv(yi, V, mods = f, data = d), cluster = d$cluster, adjust = TRUE)
+  rec(if (r$p == 2) "RVE, moderator" else "RVE, two moderators", d, est = num(r$beta), se = num(r$se), lo = num(r$ci.lb), hi = num(r$ci.ub), p = num(r$pval))
+}
+shares <- list(                                              # limits beyond 0 and 1, on the scale that is shown
+  list(xi = c(0, 1, 0), ni = c(20, 30, 25)), list(xi = c(20, 29, 38, 15, 55), ni = c(20, 30, 40, 15, 60)), list(xi = c(0, 4, 2, 5), ni = c(6, 5, 7, 5)), list(xi = c(15, 40, 5), ni = c(80, 120, 60)))
+shown <- function(type, e, f) {
+  r <- fit(as.numeric(e$yi), as.numeric(e$vi), "REML"); p <- predict(r, transf = f); s <- summary(e, transf = f)
+  rec(paste("Shown", type), list(yi = as.numeric(e$yi), vi = as.numeric(e$vi)), est = p$pred, lo = p$ci.lb, hi = p$ci.ub, piLo = p$pi.lb, piHi = p$pi.ub, study = s$yi, studyLo = s$ci.lb, studyHi = s$ci.ub)
+}
+for (d in shares) for (type in c("PAS", "PFT")) shown(type, escalc(type, xi = d$xi, ni = d$ni), transf.iarcsin)
+# transf.ztor2() squares a negative limit too; R² is 0 there
+for (d in list(list(r2 = c(.001, .02, .15, .05), n = c(20, 30, 40, 25)), list(r2 = c(.9, .98, .7), n = c(6, 5, 7)))) shown("ZR2", escalc("ZR2", r2i = d$r2, ni = d$n, mi = rep(1, length(d$n))), function(x) transf.ztor2(pmax(x, 0)))
 for (d in pool[sapply(pool, function(d) length(d$yi) >= 5)]) {  # bias tests, trim-and-fill, leave-one-out
   dd <- list(yi = d$yi, vi = d$vi); r <- fit(d$yi, d$vi, "DL")
   e <- regtest(d$yi, d$vi, model = "lm"); b <- quiet(ranktest(d$yi, d$vi))

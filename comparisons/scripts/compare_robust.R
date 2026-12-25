@@ -240,48 +240,16 @@ if (mode_arg == "rve") {
   lp("=== SECTION 3: RVE POOLED ESTIMATE (Hedges-Tipton-Johnson 2010) ===")
   lp("(Cross-validates js/regression.js rvePooled — RVE_BENCHMARKS style)")
   lp("Working model: V_i[j,j]=vi_j, V_i[j,k]=rho*sqrt(vi_j*vi_k), rho=", rho_arg)
-  lp("Manual implementation matching app rvePooled (omega^2=0, uses vi directly).")
+  lp("metafor: rma.mv() with this V and no random effects, then robust().")
   lp("Reference: Hedges, Tipton & Johnson (2010, Res Synth Methods 1:39-65).")
   lp("")
 
-  # Replicated from generate.R rve_manual — same formula as js/regression.js rvePooled
-  rve_pooled <- function(yi, vi, cluster, rho = 0.80, alpha = 0.05) {
-    rho1   <- 1 - rho
-    cl_ids <- unique(as.character(cluster))
-    m      <- length(cl_ids)
-
-    sumA <- 0; sumB <- 0; clList <- list()
-    for (id in cl_ids) {
-      idx  <- which(as.character(cluster) == id)
-      yi_i <- yi[idx]; vi_i <- vi[idx]; ki <- length(idx)
-      ci   <- rho1 + rho * ki
-      wi   <- 1/vi_i; si <- sqrt(wi)
-      Wi   <- sum(wi); WYi <- sum(wi * yi_i)
-      Si   <- sum(si); SYi <- sum(si * yi_i)
-      Ai   <- (Wi - rho * Si^2 / ci) / rho1
-      bi   <- (WYi - rho * Si * SYi / ci) / rho1
-      sumA <- sumA + Ai; sumB <- sumB + bi
-      clList[[id]] <- list(Ai=Ai, wi=wi, si=si, yi=yi_i, Si=Si, ci=ci)
-    }
-    est <- sumB / sumA
-
-    sumEps2 <- 0
-    for (cl in clList) {
-      ei   <- cl$yi - est
-      WXEi <- sum(cl$wi * ei)
-      SEi  <- sum(cl$si * ei)
-      gi   <- (WXEi - rho * cl$Si * SEi / cl$ci) / rho1
-      sumEps2 <- sumEps2 + gi^2
-    }
-    varEst <- (m / (m - 1)) * sumEps2 / sumA^2
-    se   <- sqrt(varEst)
-    df   <- m - 1
-    crit <- qt(1 - alpha/2, df)
-    tval <- est / se
-    pval <- 2 * (1 - pt(abs(tval), df))
-    list(est=est, se=se, df=df,
-         ciLow=est-crit*se, ciHigh=est+crit*se,
-         t=tval, p=pval, m=m)
+  # metafor: the working covariance matrix of vcalc(), then robust()
+  rve_pooled <- function(yi, vi, cluster, rho = 0.80) {
+    V <- vcalc(vi, cluster = cluster, obs = seq_along(yi), rho = rho)
+    r <- robust(rma.mv(yi, V), cluster = cluster, adjust = TRUE)
+    m <- length(unique(cluster))
+    list(est = as.numeric(r$beta), se = r$se, df = m - 1, ciLow = r$ci.lb, ciHigh = r$ci.ub, t = r$zval, p = r$pval, m = m)
   }
 
   rve <- rve_pooled(dat$yi, dat$vi, dat$cluster, rho = rho_arg)
@@ -395,9 +363,9 @@ if (mode_arg == "rve") {
   lp("   V_rob = (C/(C-p)) * A * B * A  (A=(X'WX)^-1, B=meat).")
   lp("   Verified in generate.R blocks CL-1 through CL-3.")
   lp("")
-  lp("4. HTJ RVE FORMULA MATCHES APP rvePooled EXACTLY")
-  lp("   rve_pooled() above replicates generate.R rve_manual() which is verified")
-  lp("   against js/regression.js rvePooled in generate.R blocks RVE-1 through RVE-3.")
+  lp("4. RVE FROM METAFOR")
+  lp("   rve_pooled() above uses rma.mv() with V of vcalc(), then robust(), as in generate.R")
+  lp("   blocks RVE-1 through RVE-3.")
   lp("")
   lp("5. DF FORMULAS")
   lp("   CR1 sections: df = C - p  (C=clusters, p=params; p=1 S1, p=2 S2).")

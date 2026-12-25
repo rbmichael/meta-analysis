@@ -146,6 +146,15 @@ export function runCrosscheck(log = console.log) {
       return { est: m.FE, se: m.seFE, Q: m.Q, p: m.pval };
     }
     if (kind === "RVE") { const r = rvePooled(s, { rho: 0.8 }); return { ...r, lo: r.ci[0], hi: r.ci[1] }; }
+    if (kind.startsWith("RVE, ")) {
+      const { coefs } = rvePooled(s, { rho: 0.8, moderators: kind === "RVE, moderator" ? ["x"] : ["x", "z"] });
+      return { est: coefs.map(c => c.est), se: coefs.map(c => c.se), lo: coefs.map(c => c.ci[0]), hi: coefs.map(c => c.ci[1]), p: coefs.map(c => c.p) };
+    }
+    if (name === "Shown") {                 // the numbers on the scale that is shown, with limits that no proportion or R² can have
+      const m = meta(s, "REML"), f = effectProfiles[opt].transform, each = side => s.map(d => f(d.yi + side * 1.959964 * d.se));
+      return { est: f(m.RE), lo: f(m.ciLow), hi: f(m.ciHigh), piLo: f(m.RE - 1.959964 * Math.hypot(m.seRE, Math.sqrt(m.tau2))), piHi: f(m.RE + 1.959964 * Math.hypot(m.seRE, Math.sqrt(m.tau2))),
+        study: s.map(d => f(d.yi)), studyLo: each(-1), studyHi: each(1) };
+    }
     if (kind === "Three-level") { const r = meta3level(s); return { est: r.mu, se: r.se, between: r.tau2_between, within: r.tau2_within, I2between: r.I2_between, I2within: r.I2_within }; }
     if (kind === "Three-level I2") { const r = meta3level(s); return { I2: r.I2_within + r.I2_between, I2between: r.I2_between, I2within: r.I2_within }; }
     if (kind === "Egger") return eggerTest(s);

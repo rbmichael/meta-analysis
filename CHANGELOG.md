@@ -25,7 +25,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Plots:** the forest plot has column headings, numbers and an axis on every page, and name and number columns as wide as they need to be. Legends stand above the plots and show the line or marker, ticks are at round numbers, and the pooled diamond has a solid
   outline also with Knapp-Hartung. Outliers are hollow in the Black & white style. Up to eight groups have different colours, dark enough to read; the ninth starts again, with another marker.
 - **Axis of effects:** measures without a value of "no effect" (such as proportions, rates, means and reliabilities), and effects far from it, no longer have an axis around 0 in the funnel, caterpillar, orchard and BLUP plots, with all studies at its edge. The axes of the L'Abbé plot end just above the highest rate.
-  An axis shows only values that the measure can have: an interval that goes beyond them is cut off there and has an arrow, and the axis title says so.
+  An axis shows only values that the measure can have: an interval that goes beyond them is cut off there and has an arrow, and the axis title says so. For arcsine proportions and
+  R² (Fisher's z) the numbers say 0 or 1 there, and the interval ends without an arrow.
 - **Risk-of-bias plots:** each rating has a sign as well as a colour (+ Low, − Some concerns, × High, ? No information), and "Not rated" is told apart from "No information".
 - **Printed report:** plots no longer each start on a new page; a plot stays with its title and note.
 
@@ -33,6 +34,13 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Three-level model, I² within and between clusters were too high,** often far too high. The typical sampling variance in their formula left out the number of effects; it is now the one of the
   ordinary I² (Higgins & Thompson 2002). **Expect lower values than before:** the sum of the two goes from 99.9% to 95.2% for the school data of Konstantopoulos (2011), and from 67.0% to 20.1% for a small example with little
   heterogeneity. I² of this model from earlier versions should not be used. The pooled estimate, its standard error, confidence interval and p-value, σ² within and between, and Q have not changed.
+- **Multivariate mode, I² per outcome** used the median sampling variance, which ignores very precise studies and the correlation within studies. It is now calculated as on metafor's website, from all studies and ρ.
+  **Expect other values than before, mostly higher:** 63.5% instead of 44.3% for overall survival in Riley (2003), 78.6% instead of 69.2% for probing depth in Berkey et al. (1998), both with ρ = 0.5. An outcome with one study
+  has no I². With moderators, a common slope counts for each outcome in proportion to its number of effects, and a note says so. The pooled estimates, their standard errors, confidence intervals and p-values, τ² and the correlations have not changed.
+- **Arcsine proportions (PAS, PFT) and R² (ZR2): confidence limits beyond 0 or 1** were mirrored back, so that an interval could leave out its own estimate: 0 of 20 events with PAS was 0.000 [0.047, 0.047].
+  Such a limit is now 0 or 1, here [0.000, 0.047], as in metafor. This affects the intervals of studies, pooled results, subgroups and all other analyses, and prediction intervals, when they reach 0 or 1.
+- **Robust variance estimation with moderators** (`rvePooled()`): standard errors were too small, because the correction for few clusters was m/(m − 1) instead of m/(m − p). The app never showed such a result: it uses this
+  analysis without moderators, where the two are the same.
 - **Studies without a group** came under a heading without a name in the forest plot, and had no name in legends. They are under "No group", on screen and in both reports.
 - **Names cut off in plots** at 8 to 40 characters although there was room, and names over each other in the Baujat, L'Abbé, radial and funnel plots. A name that is still too long ends in "…" and is shown whole when pointed at; names are only written beside points where there is room.
 - **Points without a tooltip** in the funnel plot now name their study.

@@ -81,7 +81,7 @@ export function effectDomain(values, { pad = 0.1, reference = true } = {}) {
 }
 
 // An axis does not go on beyond the values that the measure can have (axisRange in profiles.js): there is no proportion below 0, and the
-// back-transform of an arcsine or of Fisher's z of R turns round there. Only a point can be beyond, such as a study imputed by trim-and-fill.
+// back-transform of an arcsine or of Fisher's z of R stays the same there. Only a point can be beyond, such as a study imputed by trim-and-fill.
 export function cutDomain([d0, d1], profile, points = []) {
   const [lo, hi] = profile?.axisRange ?? [-Infinity, Infinity], p = points.filter(Number.isFinite);
   return [Math.max(d0, Math.min(lo, ...p)), Math.min(d1, Math.max(hi, ...p))];

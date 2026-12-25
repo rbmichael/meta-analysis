@@ -443,7 +443,12 @@ Equal vi → RE = FE = 0.513. Pooled (DL): τ²=0.02186, I²=89.7%
 App formula (half-sum, matches metafor `escalc("PFT")`):
 yi = ½(arcsin(√(x/(n+1))) + arcsin(√((x+1)/(n+1)))),  vi = 1/(4(n+0.5))
 
-Back-transform: sin²(yi).
+Back-transform: sin²(yi), for PAS and PFT. metafor also has Miller's inversion for PFT (`transf.ipft(x, n)`), which needs a sample size; the app does not use it.
+
+**A limit beyond the range (corrected 2026-12-25).** sin²(x) rises again below 0 and falls above π/2. Before, a limit there was mirrored back into the range: 0 of 20 with PAS gave
+0.000 [0.047, 0.047]. It is now 0 or 1, as in metafor's `transf.iarcsin()`: 0.000 [0.000, 0.047]. The same holds for ZR2, whose tanh² rises again below 0. metafor's `transf.ztor2()`
+is tanh² without a limit and still mirrors, so its reference values are `transf.ztor2(pmax(x, 0))`. `run-crosscheck.mjs` ("Shown PAS", "Shown PFT", "Shown ZR2") and `run-ui-numbers.mjs`
+compare the shown limits. The back-transforms of all other types rise, or stay the same, everywhere; `tests.js` checks this.
 
 | Label   |      yi |       vi |
 |---------|--------:|---------:|
@@ -2172,18 +2177,15 @@ app returns the model without selection (δ = 0) whenever that fits as well.
 
 ### BETA selection model se_mu Hessian divergence (F-33)
 
-The app gives se_mu = 0.310 for BETA-1 (BCG, two-sided) and metafor 4.8.0 0.153, with the same estimates and
-likelihood. metafor's value is an artefact of its integration tolerance, see the section above. The app's value was
-also confirmed with a different integration scheme and by the profile likelihood (0.30–0.33).
+The app gives se_mu = 0.310 for BETA-1 (BCG, risk ratios, two-sided) and metafor 0.153, with the same estimates and
+likelihood. metafor's value is an artefact of its integration tolerance, see the section above.
 
-**diff_benchmarks.mjs tolerance:** `se_mu` for the BETA model uses
-`approxEqual(..., 'betaDelta')`, which allows 20% of max(|expected|, 1). For
-values below 1 that is ±0.20 absolute, so it covers the 0.157 gap but is a weak
-regression check. `tests.js` checks the JS value to within
-`max(0.05, 0.6 × |expected|)`.
+`generate.R` therefore takes se_mu, z and p of BETA-1 from an own maximisation of the same likelihood, with `integrate()` on
+pieces between the points where the weights are not smooth: SE 0.310096, z −3.17942, p .001476. The app gives 0.310095, −3.17944 and
+.001476. `diff_benchmarks.mjs` compares them with the default tolerance (±0.0001). The other values of the block are metafor's.
 
-**Impact on inference:** the JS confidence interval for μ is about twice as wide
-as metafor's on this dataset, which can change conclusions. Do not adjust the JS
+**Impact on inference:** the app's confidence interval for μ is about twice as wide
+as metafor's on this dataset, which can change conclusions. Do not adjust the app's
 value to match metafor's.
 
 ### META_REGRESSION_BENCHMARKS — R-verified with one documented QE difference
@@ -2216,7 +2218,7 @@ df = k − p internally.
 
 ## RVE_BENCHMARKS (rvePooled) — derivation notes
 
-Five benchmark entries covering `rvePooled()` in `regression.js`: RVE-1 through RVE-3 (default ω²=0 mode) and RVE-MoM-1/2 (MoM mode).
+Six benchmark entries covering `rvePooled()` in `regression.js`: RVE-1 through RVE-3 (default ω²=0 mode) and RVE-MoM-1 through RVE-MoM-3 (MoM mode).
 
 ### Landscape of RVE approaches
 
@@ -2224,10 +2226,10 @@ Four distinct approaches exist in the literature and major packages. None is ide
 
 | Approach | WLS weights | ρ in WLS? | Variance components | Sandwich scale | Package |
 |----------|------------|-----------|--------------------|----|---------|
-| **App default** (HTJ 2010 CR1) | Σᵢ⁻¹ via Sherman-Morrison (ρ-structured) | ✓ | none (ω²=0 assumed) | m/(m−1) | — |
+| **App default** (HTJ 2010 CR1) | Σᵢ⁻¹ via Sherman-Morrison (ρ-structured) | ✓ | none (ω²=0 assumed) | m/(m−p) | — |
 | **App MoM** (`omega2:"MoM"`) | 1/(vᵢⱼ+τ²+ω²) from 2-step | ✗ | ω² (between-cluster) + τ² (within-cluster) via MoM | m/(m−p) | robumeta HIER |
 | **robumeta CORR** (default) | 1/(kᵢ·avg\_vᵢ+τ²) from 1-step | ✗ | τ² only (single component), cluster-average weights | m/(m−p) | robumeta |
-| **metafor `robust()`** | 1/(vᵢⱼ+τ²\_rma) from fitted rma() | ✗ | uses τ² from prior rma() fit, not re-estimated | m/(m−1) | metafor |
+| **metafor `robust()`** | 1/(vᵢⱼ+τ²\_rma) from fitted rma() | ✗ | uses τ² from prior rma() fit, not re-estimated | m/(m−p), its C/(C−p) | metafor |
 
 **Key differences:**
 
@@ -2237,7 +2239,16 @@ Four distinct approaches exist in the literature and major packages. None is ide
 
 - **robumeta CORR vs HIER:** Both robumeta models use no ρ in WLS, but differ in what they estimate. CORR (robumeta default) uses cluster-average initial weights and estimates a single τ² component. HIER uses 1/vᵢⱼ initial weights and estimates two components (ω² between-cluster, τ² within-cluster). CORR is conceptually closer to a GLS with exchangeable within-cluster correlation; HIER is a two-level random effects model.
 
-- **SE scale:** The app default uses m/(m−1) (standard CR1 finite-sample correction). The MoM mode uses m/(m−p) matching robumeta's `sqrt(N/(N−(p+1)))` — equivalent for intercept-only (p=1), larger for regression.
+- **SE scale:** All four use m/(m−p), where p counts the intercept: robumeta's `sqrt(N/(N−(p+1)))`, with p without the intercept, is the same. Without moderators it is m/(m−1).
+
+  **Corrected 2026-12-25:** the app default used m/(m−1) with moderators too, so SEs were too small by √((m−p)/(m−1)). `generate.R` had a copy of the formula with the same factor, so RVE-3 agreed with it. RVE-3 now
+  comes from metafor: `rma.mv()` with the working V of `vcalc()`, then `robust()`. The page never calculated this: its RVE has no moderators, where the two factors are equal.
+
+  | Data, moderator | Coefficient | SE before | SE now, metafor | p before | p now, metafor |
+  |---|---|---|---|---|---|
+  | RVE-3 (4 clusters) | intercept | 0.1241 | 0.1520 | .935 | .947 |
+  | RVE-3 | x | 0.0481 | 0.0590 | .111 | .155 |
+  | `dat.konstantopoulos2011`, year (11 clusters) | year | 0.00988 | 0.01041 | .206 | .228 |
 
 - **When they diverge materially:** If ω²>0 (real between-cluster heterogeneity beyond sampling error), the MoM approaches re-weight studies toward equal-weight-per-cluster, changing point estimates. The app default keeps ρ-structured GLS weights unchanged. For datasets with no between-cluster heterogeneity (ω²≈0), all approaches converge.
 
@@ -2270,11 +2281,11 @@ b_i = (WY_i − ρ·S_i·SY_i/c_i) / (1−ρ) where WY_i = Σwⱼyⱼ, SY_i = Σ
 
 ```
 g_i = (WXE_i − ρ·S_i·SE_i/c_i) / (1−ρ)   residual score, WXE_i = Σwⱼeⱼ, SE_i = Σ√wⱼeⱼ
-V̂(β̂) = m/(m−1) · Σg_i² / (ΣA_i)²
+V̂(β̂) = m/(m−p) · Σg_i² / (ΣA_i)²
 df = m − p  (m = cluster count, p = num predictors including intercept)
 ```
 
-For meta-regression (p > 1), A_i and b_i are p×p and p-vectors respectively; V̂(β̂) = m/(m−1)·B⁻¹·(Σg_ig_i')·B⁻¹.
+For meta-regression (p > 1), A_i and b_i are p×p and p-vectors respectively; V̂(β̂) = m/(m−p)·B⁻¹·(Σg_ig_i')·B⁻¹.
 
 ### MoM mode formula (omega2:"MoM")
 
@@ -2306,9 +2317,9 @@ where `sumXJX = Σᵢ sumXᵢ·sumXᵢ'`, `sumXWJWX = Σᵢ SXᵢ·SXᵢ'`, `sum
 
 ### R reference code
 
-`generate.R` blocks RVE-1 through RVE-3 implement `rve_manual()` and `rve_manual_reg()` — pure-R functions that mirror the exact formula above (no external packages required). Expected values match JS output to 7 d.p.
+`generate.R` blocks RVE-1 through RVE-3 use metafor: `robust(rma.mv(yi, V, mods), cluster, adjust = TRUE)` with V from `vcalc()`, the working covariance matrix. The app agrees to 7 d.p.
 
-Blocks RVE-MoM-1 and RVE-MoM-2 use `robu(..., modelweights="HIER", small=FALSE)` from the `robumeta` package for cross-validation of the MoM mode. Requires `install.packages("robumeta")`.
+Blocks RVE-MoM-1 through RVE-MoM-3 use `robu(..., modelweights="HIER", small=FALSE)` from the `robumeta` package for the MoM mode. Requires `install.packages("robumeta")`.
 
 ### Benchmark entries
 
@@ -2319,6 +2330,7 @@ Blocks RVE-MoM-1 and RVE-MoM-2 use `robu(..., modelweights="HIER", small=FALSE)`
 | RVE-3 | 4-cluster 8-study | `x` (continuous) | 0.80 | 4 | 8 | 2 | ω²=0 (default) |
 | RVE-MoM-1 | same as RVE-1 | none | n/a | 3 | 6 | 2 | MoM: ω²=0.0224, τ²=0.0094 |
 | RVE-MoM-2 | same as RVE-2 | none | n/a | 4 | 8 | 3 | MoM: ω²=0.0323, τ²=0.0258 |
+| RVE-MoM-3 | 6-cluster 12-study | `x` (continuous) | n/a | 6 | 12 | 4 | MoM: ω²=0.0076, τ²=0.2082 |
 
 ### I² in RVE output (F-06)
 
@@ -2408,6 +2420,7 @@ Agreement with R (metafor 4.8.0):
 
 Compared with `rma.mv()` on 180 fits in the session of 2026-12-23, 44 of which are in `scripts/crosscheck_models.R`.
 
+- **I² per outcome (corrected 2026-12-25):** see below.
 - **AIC, BIC, AICc (F-09, resolved 2026-12-23):** now equal to metafor's, for REML and ML. They count the fixed effects and the
   parameters of Ψ; BIC uses n − q observations for REML. Before, REML left out the fixed effects.
 - **Several maxima:** the app searched from one starting point and could stop at a lower maximum. It now starts from several
@@ -2420,6 +2433,50 @@ Compared with `rma.mv()` on 180 fits in the session of 2026-12-23, 44 of which a
   tested all coefficients, including the pooled effects, which is metafor's default for a model without an intercept
   (`mods = ~ outcome + x - 1`), although the app calls it a test of moderators. In MV-4 QM was 30.25 (df = 3, p < .001) and is
   now 3.49 (df = 1, p = .062). Without moderators QM still tests all pooled effects.
+
+### I² per outcome
+
+```
+I²ⱼ = 100 · τ²ⱼ / (τ²ⱼ + ṽⱼ),   ṽⱼ = (nⱼ − 1) / trⱼ(P),   P = W − WX(X′WX)⁻¹X′W,   W = V⁻¹
+```
+
+trⱼ sums the diagonal elements of the effects on outcome j. This is the formula of metafor's website ("I² for Multilevel and Multivariate Models") for a model with one mean per outcome.
+
+**With moderators** nⱼ − 1 becomes nⱼ − pⱼ, where pⱼ counts the coefficients of outcome j:
+
+- its intercept and its separate slopes count as 1 each;
+- a common slope counts as nⱼ / n, where n is the number of effects on the outcomes that share it. An outcome in which the moderator has one value has no part in the slope.
+
+**This is a choice of the app.** metafor's website has no formula per outcome for a model with moderators, and no example. The rule depends only on the design, not on ρ or the variances, and nⱼ − pⱼ always adds up
+to n − p, the number that the website uses for the whole model. It is nⱼ − 1 without moderators. With a common slope the app shows a note below the table.
+
+trⱼ(PV) is no substitute, where PV = I − WX(X′WX)⁻¹X′ takes the fixed effects out. It is the same without a common slope. But PV is not symmetric, and with a common slope and ρ near 1 the part of one outcome in
+the slope can be below 0 or above 1. In two small datasets (in `tests.js`) the parts were −1.04 and 2.04 (ρ = .95), and −3.02 and 4.02 (ρ = .99).
+
+`generate.R` (MV-4) and `crosscheck_models.R` calculate nⱼ − pⱼ from X and trⱼ(P) from V and X of the fitted `rma.mv()` object. The cross-check has common slopes with ρ from 0 to .99, a moderator with three categories
+(two columns), missing outcomes, and a moderator that does not vary within one outcome.
+
+**No I²** ("—", with a note) if nⱼ − pⱼ is 0 or less, such as for an outcome with one study.
+
+**Calculation:** V is block-diagonal, so P comes from the Cholesky factor of each study's V and an orthonormal basis of the whitened X; no n×n matrix is inverted. The fit is about as fast as before.
+
+**When is τ² shown as 0.000?** Below 0.01% of ṽⱼ (`viTypical`). For an outcome with one study that is the harmonic mean of its variances, here its only variance.
+ṽⱼ is the right scale, because it is what τ² is compared with in I²: with ρ near 1 it is far below the variances, and a limit relative to them would call a τ² with an I² above 1% zero.
+
+**Before,** the app used the median sampling variance of the outcome. That ignores very precise studies and the correlations, and gave a lower I² in 5 of the 6 cases that were looked at. REML, UN:
+
+| Data | Outcome | App before | metafor's website, app now |
+|------|---------|------------|----------------------------|
+| `dat.berkey1998`, its own covariances | AL | 95.6 | 94.9 |
+| | PD | 67.3 | 75.2 |
+| `dat.berkey1998`, ρ = 0.5 | AL | 95.6 | 95.3 |
+| | PD | 69.2 | 78.6 |
+| `dat.riley2003`, ρ = 0.5 | DFS | 59.3 | 67.3 |
+| | OS | 44.3 | 63.5 |
+| `dat.kalaian1996`, ρ = 0.66 | math | 11.5 | 34.2 |
+| | verbal | 3.5 | 8.6 |
+
+The website prints 94.86 and 75.19 for the first; `published.js` has these. `run-crosscheck.mjs` ("Multivariate") compares I² of 77 fits, 62 of them with moderators. Estimates, SEs, intervals, Ψ and the likelihood have not changed.
 
 ---
 
@@ -3498,6 +3555,30 @@ likelihood). The authors had loosened the optimizer's tolerance to 1e-4 to make 
 at −0.801.
 Stijnen's P-values for heterogeneity are not compared. For the hypergeometric model (0.06) a likelihood ratio test of τ² = 0 against χ²(1) fits (0.063), but for the
 binomial approximation in the same table (0.11) it does not (0.094), so it is not clear which test they are.
+
+---
+
+## Every value of the reference
+
+The sections of `diff_benchmarks.mjs` need a line for each value and an expected value in `benchmarks.js`, so values could be left out without notice: ci limits of 41 blocks, I² of MH, Peto and the
+interactions, ρ, QMp and QEp of the multivariate blocks, z and p of the selection models. Its last section therefore compares the app itself (`scripts/benchmark_app.mjs`) with every value of every
+block. It fails if a value is compared with nothing, if a block has no entry in `benchmarks.js`, and if an exception is not needed. Three lists hold the exceptions: `NOT_COMPARED`, `EMPTY`
+(values that are null, "NA" or {} in the reference; they are printed) and `KNOWN`, the largest difference that is allowed.
+
+`EMPTY` has 10 values: `QEdf` of INT-1 and INT-2, which `rma()` does not return, and the second df of the χ² tests (`QMdf`) of INT-1, INT-2 and the six multivariate blocks, which does not exist.
+
+| Block | Largest difference | Why |
+|---|---|---|
+| MR-A, INT-2, PERM-1 (QM) | 0.0013 | metafor stops looking for τ² at a step of 1e-5. With `control = list(threshold = 1e-14)` it gives the app's values |
+| CONTRAST-1 | 0.0002 | The coefficients and covariances are typed with 4 and 8 decimals in `benchmarks.js` |
+| 47 | 0.0006 in μ, 0.024 in z | metafor stops just above τ² = 0, see "VH-C" |
+| HN-1, NEG-1, PWR-1 | 0.0006 in z, 0.004 for PWR-1 | metafor's integration tolerance. An own calculation in R with an exact integral gives SE 0.189614, 0.203403 and 0.18773, the app 0.189614, 0.203403 and 0.187737 |
+| HN-EDGE-HIGH | 1 in δ | δ is not identified, see "Continuous selection models" |
+| BETA-1 | 0.0004 in μ | The same tolerance. An own maximisation in R gives μ = −0.985925, the app −0.985926. SE, z and p are compared with that maximisation (F-33) |
+| PERM-1 (p, distribution) | 0.001 in p | Random orders: R and the app draw other ones |
+
+Block 37 is compared with the app's Wald interval: its limits are those of `rma()`, because metafor has no profile likelihood interval for μ. The profile interval of the app is checked in the
+published results and in `tests.js`.
 
 ---
 

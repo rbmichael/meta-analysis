@@ -156,8 +156,8 @@ export const PUBLISHED = [
     note: "the metadat copy of the data gives a slightly different Q and I2 in metafor too, probably from rounding",
   },
   {
-    id: "berkey", covers: "multivariate, ML, unstructured, moderator; meta-regression, EB",
-    source: "Berkey et al. 1998, Stat Med 17:2537", where: "Table II",
+    id: "berkey", covers: "multivariate, ML, unstructured, moderator, I² per outcome; meta-regression, EB",
+    source: "Berkey et al. 1998, Stat Med 17:2537", where: "Table II; I2 per outcome: metafor's website, I^2 for Multilevel and Multivariate Models",
     url: "https://doi.org/10.1002/(SICI)1097-0258(19981130)17:22%3C2537::AID-SIM953%3E3.0.CO;2-C",
     printed: {
       "PD": "0.348", "SE PD": "0.052", "AL": "-0.335", "SE AL": "0.079",
@@ -165,6 +165,7 @@ export const PUBLISHED = [
       "tau2 PD": "0.008", "tau2 AL": "0.025", "covariance": "0.009",
       "EB PD": "0.363", "SE EB PD": "0.073", "EB PD year": "0.005", "SE EB PD year": "0.022", "EB tau2 PD": "0.020",
       "EB AL": "-0.340", "SE EB AL": "0.092", "EB AL year": "-0.014", "SE EB AL year": "0.028", "EB tau2 AL": "0.036",
+      "I2 AL": "94.8571", "I2 PD": "75.1876",
     },
   },
   {

@@ -18,6 +18,8 @@
 //                     plots draw no reference line for it, and their axes fit the studies.
 //   axisRange         [lowest, highest] value that the measure can have, on the analysis scale, if it has such limits. For the axes of plots only:
 //                     an interval that goes beyond is cut off there, with an arrow (cutDomain() in plotHelpers.js).
+//   endsAtRange       true if a confidence limit beyond axisRange is shown as the end of the range, so 0 or 1, in numbers and plots. The back-transform
+//                     is a square, which would rise again there: transform() gives the end of the range instead, as metafor's transf.iarcsin().
 //   analysisScaleLabel  String label for the analysis scale (e.g. "Fisher z scale",
 //                     "logit scale"). When present, the results panel appends a
 //                     secondary "<label>: raw_value | SE | CI" line alongside the
@@ -49,7 +51,7 @@
 // Dependencies: utils.js, constants.js
 // =============================================================================
 
-import { hedgesG, parseCounts, gorFromCounts, tetrachoricFromCounts, continuityCorrect, hyperg2F1_ucor, normalQuantile, hedgesJ, clamp01 } from "./utils.js";
+import { hedgesG, parseCounts, gorFromCounts, tetrachoricFromCounts, continuityCorrect, hyperg2F1_ucor, normalQuantile, hedgesJ, clamp01, fromArcsine } from "./utils.js";
 import { MIN_VAR, Z_95 } from "./constants.js";
 
 function clampVi(x) { return x < MIN_VAR ? MIN_VAR : x; }
@@ -1249,7 +1251,7 @@ const _profileSpecs = {
   //   yi = atanh(√R²)   (Fisher's z of the "equivalent correlation" √R²)
   //   vi = 1 / n
   //      (metafor escalc("ZR2") formula; does not include n−3 correction)
-  //   Back-transform: tanh(yi)²  → R²  (display axis in R² units)
+  //   Back-transform: tanh(yi)²  → R²  (display axis in R² units); 0 below yi = 0
   //
   //   More stable than raw R2 for pooling because the Fisher-z transformation
   //   compresses large R² values and stabilises variance. Back-transform
@@ -1259,6 +1261,7 @@ const _profileSpecs = {
     label:  "R-squared (Fisher's z of √R²; ZR2)",
     group:  "Correlations",
     axisRange: [0, Infinity],
+    endsAtRange: true,
     isTransformedScale: true,
     analysisScaleLabel: "Fisher z scale",
     inputs: ["r2", "n"],
@@ -1268,7 +1271,7 @@ const _profileSpecs = {
       const vi = clampVi(1 / n);
       return { yi, vi };
     },
-    transform: (x) => Math.tanh(x) ** 2,
+    transform: (x) => Math.tanh(Math.max(0, x)) ** 2,
 
     validate(s) {
       const errors = {};
@@ -1506,6 +1509,7 @@ const _profileSpecs = {
     label:  "Proportion (arcsine; PAS)",
     group:  "Proportions",
     axisRange: [0, Math.PI / 2],
+    endsAtRange: true,
     noReference: true,
     isTransformedScale: true,
     analysisScaleLabel: "arcsine scale",
@@ -1517,7 +1521,7 @@ const _profileSpecs = {
       const vi = clampVi(1 / (4 * n));
       return { yi, vi };
     },
-    transform:   (x) => clamp01(Math.sin(x) ** 2),
+    transform: fromArcsine,
 
     validate: validateProportion,
     softWarnings: softWarnProportion,
@@ -1536,6 +1540,7 @@ const _profileSpecs = {
     label:  "Proportion (Freeman-Tukey; PFT)",
     group:  "Proportions",
     axisRange: [0, Math.PI / 2],
+    endsAtRange: true,
     noReference: true,
     isTransformedScale: true,
     analysisScaleLabel: "double-arcsine scale",
@@ -1548,7 +1553,7 @@ const _profileSpecs = {
       const vi = clampVi(1 / (4 * (n + 0.5)));
       return { yi, vi };
     },
-    transform:   (x) => clamp01(Math.sin(x) ** 2),
+    transform: fromArcsine,
 
     validate: validateProportion,
     softWarnings: softWarnProportion,
