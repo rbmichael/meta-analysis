@@ -3287,11 +3287,15 @@ intervals, bias tests, permutation tests and the Bayesian analysis. References: 
 analysis; R's `lm()` for PET-PEESE, Peters, Deeks and WAAP, because metafor has no equivalent or uses other weights.
 `meta::metabias()` would be a second check of Peters and Deeks; the package `meta` is not installed here.
 
+The location-scale model is compared with ML and REML, on the same data, with AIC and BIC; the scale moderator is a number or a category.
+
 Fitted models can have several maxima. Each metafor fit is repeated with several optimizers and tight settings. The app must reach a
 likelihood at least as high; estimates are compared if both found the same maximum. Differences allowed for:
 
 - **Location-scale, τ² = 0 for some or all studies:** the scale coefficients go to minus infinity or are not identified. metafor
   prints whatever values its search stopped at. The app reports no standard errors and says why.
+- **Location-scale, very small sampling variances:** the app keeps τ² at least 1e-8 (`MIN_VAR`), metafor does not. With variances of about 1e-5 and less, a category with τ² = 0 then has a lower likelihood in the app. In 20 random studies with
+  vᵢ from 2e-6 to 3.4e-5 and three categories (ML): 73.67244 against 73.67322, β within 0.001 SE, its SE within 0.12%. R with the same limit gives the app's numbers. So these data in tiny units are compared with REML only, where no τ² is 0 and the two agree.
 - **Step function:** metafor stops weights at 100, the app does not.
 - **Orwin's N** equals metafor's with `weighted = TRUE`.
 
@@ -3371,6 +3375,18 @@ LL = −(k − p)/2·log(2π) + ½·log|X′X| − ½·Σ log(vᵢ + τᵢ²) �
 - **metafor in these cases** stops with an error ("singular matrix"), or keeps what its search began with, sometimes with an SE. y = 0.1, 0.5, 0.3, 0.9, −0.2, 0.4, 0.6, 1.4 and v = 0.02, 0.03, 0.05, 0.04, 0.02, 0.06, 0.03, 0.05, with the last study in a category of its own: the start values −3, 3 and 10 give
   the same log-likelihood (−2.4507736) and SEs of 0.27, 1.47 and 47.9 for the location coefficient of that category. With another study in that category (y = 0.2, v = 0.04) and a τ² for each, three starts give the same log-likelihood (−3.7054601), but −0.11, 0.44 and 0.99 for that coefficient, with SEs of 0.27, 0.62 and 0.28.
   So with two studies the estimate itself is arbitrary, not only its SE. This is so in the app too. The coefficients of the other categories do not depend on it.
+- **A better solution elsewhere, with REML.** The wider search and its threshold of 0.1 are those of ML, with the restricted likelihood. Checked on 6660 random datasets (k = 8 to 100; half with one location and one scale
+  moderator and k up to 50, half with 0 to 3 location and 1 to 3 scale moderators, other units, skewed moderators and coarse data) against a much denser search with an own likelihood without the limit for τ²: 160 BFGS searches from the best
+  and from random ones of several thousand starting points (five times as many changed nothing in 120 fits).
+
+| Same 6660 datasets | a better solution exists | warned, rightly | warned, wrongly | missed |
+|---|---|---|---|---|
+| REML | 87 | 83 | 0 | 4 |
+| ML | 112 | 106 | 0 | 6 |
+
+  R, with the likelihood written from the formula, confirmed all 83 REML warnings at the solutions of the app, and the 4 missed ones. In another 600 datasets, R (`optim()` from 60 starting points, and the likelihood at the solutions of the
+  app) confirmed all 11 warnings; `optim()` found 10 of them itself and no better solution where the app did not warn. In all, R confirmed 94 REML warnings, and `optim()` alone reached 84 of them. The missed ones have a gain of 0.12 to 1.00,
+  three scale moderators, and a τ² of about 0 in most studies. (The 2 in 85 for ML above are from other random data.)
 
 ### Data at the limits (2026-12-25)
 

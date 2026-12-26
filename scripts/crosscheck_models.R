@@ -62,16 +62,18 @@ job_mv <- function(j) {
 }
 job_ls <- function(j) {
   suppressPackageStartupMessages(library(metafor))
-  a <- list(yi = j$yi, vi = j$vi, method = "ML", test = j$test); if (j$loc) a$mods <- cbind(x = j$x)
-  r0 <- try0(do.call(rma, c(a, list(control = TIGHT)))); if (is.null(r0)) r0 <- try0(do.call(rma, a)); a$scale <- ~ z; a$data <- data.frame(z = j$z); fits <- list()
+  a <- list(yi = j$yi, vi = j$vi, method = if (is.null(j$method)) "ML" else j$method, test = j$test); if (j$loc) a$mods <- cbind(x = j$x)
+  r0 <- try0(do.call(rma, c(a, list(control = TIGHT)))); if (is.null(r0)) r0 <- try0(do.call(rma, a)); fits <- list()
+  if (is.null(j$group)) { a$scale <- ~ z; a$data <- data.frame(z = j$z) } else { a$scale <- ~ group; a$data <- data.frame(group = j$group) }      # numbers, or categories
+  start <- c(log(mean(j$vi)), rep(.3, if (is.null(j$group)) 1 else length(unique(j$group)) - 1))
   for (o in list(list(optimizer = "nlminb"), list(optimizer = "optim", optmethod = "BFGS", maxit = 5000, reltol = 1e-14),
                  list(optimizer = "optim", optmethod = "Nelder-Mead", maxit = 3000, reltol = 1e-13)))
-    for (st in list(NULL, c(log(mean(j$vi)), .3))) { o$alpha.init <- st; f <- try0(do.call(rma, c(a, list(control = o)))); if (!is.null(f)) fits <- c(fits, list(f)) }
+    for (st in list(NULL, start)) { o$alpha.init <- st; f <- try0(do.call(rma, c(a, list(control = o)))); if (!is.null(f)) fits <- c(fits, list(f)) }
   if (!length(fits)) return(NULL)
   f <- fits[[which.max(sapply(fits, function(f) as.numeric(logLik(f))))]]
   list(kind = "Location-scale", data = j, expected = list(ll = as.numeric(logLik(f)), ll0 = if (is.null(r0)) NA else as.numeric(logLik(r0)),
     beta = I(as.numeric(f$beta)), se = I(as.numeric(f$se)), p = I(as.numeric(f$pval)), alpha = I(as.numeric(f$alpha)), sealpha = I(as.numeric(f$se.alpha)),
-    palpha = I(as.numeric(f$pval.alpha)), QE = f$QE, QM = num1(f$QM), QMp = num1(f$QMp), QS = num1(f$QS), QSp = num1(f$QSp)))
+    palpha = I(as.numeric(f$pval.alpha)), QE = f$QE, QM = num1(f$QM), QMp = num1(f$QMp), QS = num1(f$QS), QSp = num1(f$QSp), AIC = num1(AIC(f)), BIC = num1(BIC(f))))
 }
 job_step <- function(j) {
   suppressPackageStartupMessages(library(metafor)); r <- rma(j$yi, j$vi, method = "ML", control = TIGHT)
@@ -151,13 +153,17 @@ model_jobs <- function() {
     common(name, d$study, d$outcome, d$x, d$yi, d$vi, c(0, .3, .6, .9, .99), c("UN", "Diag"))
     common(paste0(name, ", three categories"), d$study, d$outcome, d$study %% 3 + 1, d$yi, d$vi, c(0, .5, .95), c("UN", "CS"), mod = "levels", method = "ML") }
   common("common slope, x constant in b", some$study, some$outcome, ifelse(some$outcome == "b", 1, some$x), some$yi, some$vi, .5)
-  # location-scale
+  # location-scale: ML, and REML for the same data
   ls <- function(name, k, tau, units = 1, z = round(rnorm(k), 3), mu = .3) {
     v <- exp(runif(k, -4, -1)); x <- round(rnorm(k), 3); t2 <- exp(tau[1] + tau[2] * as.numeric(scale(z)))
     d <- list(yi = signif((mu + .2 * x + rnorm(k, 0, sqrt(v + t2))) * units, 8), vi = signif(v * units^2, 6))
-    for (loc in c(FALSE, TRUE)) { lsn <<- lsn + 1; add(job = "ls", name = name, yi = d$yi, vi = d$vi, x = x, z = z, loc = loc, test = c("z", "knha", "t")[lsn %% 3 + 1]) }
+    both <- function(..., ml = TRUE) { if (ml) add(job = "ls", name = name, yi = d$yi, vi = d$vi, x = x, ...); add(job = "ls", name = name, yi = d$yi, vi = d$vi, x = x, ..., method = "REML") }
+    for (loc in c(FALSE, TRUE)) { lsn <<- lsn + 1; both(z = z, loc = loc, test = c("z", "knha", "t")[lsn %% 3 + 1]) }
+    # A categorical scale moderator: the thirds of z, so that nothing more is drawn. In tiny units not with ML: a category with τ² = 0 then stops at the app's lower
+    # limit of 1e-8 for τ² (MIN_VAR), which metafor does not have, so that the app's log-likelihood is lower by 0.0008 (docs/benchmark-data.md)
+    if (k >= 12) { cats <<- cats + 1; both(group = c("a", "b", "c")[ceiling(rank(z, ties.method = "first") * 3 / k)], loc = cats %% 2 == 0, test = c("z", "knha", "t")[cats %% 3 + 1], ml = units >= 1) }
   }
-  lsn <- 0
+  lsn <- cats <- 0
   for (k in c(8, 10, 15, 20, 30, 50)) ls(paste0("k", k), k, c(-1.5, sample(c(0, 1), 1)))
   ls("tau2=0", 12, c(-Inf, 0)); ls("large units", 15, c(-1.5, .7), 300); ls("huge units", 20, c(-1.5, .7), 3000); ls("tiny units", 20, c(-1.5, .7), .01)
   ls("year", 25, c(-1.5, .7), z = sample(1980:2020, 25, TRUE)); ls("sample size", 25, c(-1.5, -.7), z = sample(20:3000, 25))
@@ -255,11 +261,12 @@ moderator_checks <- function() {
         tau2 = num1(r$tau2), QE = num1(r$QE), I2 = num1(r$I2), ll = num1(logLik(r)), terms = n1(tests(r, m[[5]])))
   }
   u <- used(s, c("grade", "length", "meta", "wic")); X <- model.matrix(~ grade + rcs3(length), u)[, -1]
-  ls <- function(X, Z, d, ...) { f <- lapply(list(list(optimizer = "nlminb"), list(optimizer = "optim", optmethod = "BFGS", maxit = 5000, reltol = 1e-14), list(optimizer = "optim", optmethod = "Nelder-Mead", maxit = 20000, reltol = 1e-15)),
-      function(o) try0(rma(yi, vi, mods = X, scale = Z, data = d, method = "ML", control = o))); f <- Filter(Negate(is.null), f); f[[which.max(sapply(f, function(r) as.numeric(logLik(r))))]] }
-  r <- ls(X, ~ meta + wic, u)
-  rec("Location-scale, missing values", c(as.list(s[c("yi", "vi")]), list(mods = as.list(s[c("grade", "length", "meta", "wic")]))), studies = r$k, ll = num1(logLik(r)), QE = num1(r$QE), QM = num1(r$QM), QS = num1(r$QS),
-      alpha = n1(r$alpha), terms = n1(tests(r, list(2:4, 5:6))))
+  ls <- function(X, Z, d, method) { f <- lapply(list(list(optimizer = "nlminb"), list(optimizer = "optim", optmethod = "BFGS", maxit = 5000, reltol = 1e-14), list(optimizer = "optim", optmethod = "Nelder-Mead", maxit = 20000, reltol = 1e-15)),
+      function(o) try0(rma(yi, vi, mods = X, scale = Z, data = d, method = method, control = o))); f <- Filter(Negate(is.null), f); f[[which.max(sapply(f, function(r) as.numeric(logLik(r))))]] }
+  reml <- function(method) if (method == "REML") list(method = method)               # in the data of a record; without it: ML
+  for (me in c("ML", "REML")) { r <- ls(X, ~ meta + wic, u, me)
+    rec("Location-scale, missing values", c(as.list(s[c("yi", "vi")]), list(mods = as.list(s[c("grade", "length", "meta", "wic")])), reml(me)), studies = r$k, ll = num1(logLik(r)), QE = num1(r$QE), QM = num1(r$QM), QS = num1(r$QS),
+        alpha = n1(r$alpha), terms = n1(tests(r, list(2:4, 5:6))), AIC = num1(AIC(r)), BIC = num1(BIC(r))) }
 
   # 2. x + m in place of x, with the product of x and z in the model. metafor stops, or loses digits, if m is large. But it is the same model:
   #    only the intercept and the coefficient of z differ, by -m times the coefficients of x and x*z. So the values are those of the model with x
@@ -273,9 +280,10 @@ moderator_checks <- function() {
     for (test in c("z", "knha")) { r <- rma(yi, vi, mods = ~ x * z, data = b, test = test, control = TIGHT); a <- at(r, m, 4, ix)
       rec("Regression, moderator far from 0", c(as.list(b), list(m = m, test = test)), beta = a$beta, se = a$se, QM = num1(r$QM), QMp = num1(r$QMp), tau2 = num1(r$tau2), QE = num1(r$QE), I2 = num1(r$I2),
           ll = num1(logLik(r)), terms = c(num1(anova(r, btt = 2)$QM), num1(anova(r, X = rbind(c(0, 0, 1, -m)))$QM), num1(anova(r, btt = 4)$QM))) }
-    X <- cbind(s$x, s$z, s$x * s$z); r <- ls(X, ~ x * z, s); a <- at(r, m, 4, ix); L <- diag(4); L[1, 2] <- -m; L[3, 4] <- -m
-    rec("Location-scale, moderator far from 0", c(as.list(s), list(m = m)), ll = num1(logLik(r)), beta = a$beta, se = a$se, QM = num1(r$QM), QE = num1(r$QE), QS = num1(r$QS),
-        alpha = n1(L %*% r$alpha), sealpha = sqrt(diag(L %*% r$va %*% t(L))))
+    X <- cbind(s$x, s$z, s$x * s$z); L <- diag(4); L[1, 2] <- -m; L[3, 4] <- -m
+    for (me in c("ML", "REML")) { r <- ls(X, ~ x * z, s, me); a <- at(r, m, 4, ix)
+      rec("Location-scale, moderator far from 0", c(as.list(s), list(m = m), reml(me)), ll = num1(logLik(r)), beta = a$beta, se = a$se, QM = num1(r$QM), QE = num1(r$QE), QS = num1(r$QS),
+          alpha = n1(L %*% r$alpha), sealpha = sqrt(diag(L %*% r$va %*% t(L))), AIC = num1(AIC(r)), BIC = num1(BIC(r))) }
     V <- vcalc(vi, cluster = study, obs = outcome, rho = .5, data = o); r <- rma.mv(yi, V, mods = ~ outcome + x * z - 1, btt = 3:5, random = ~ outcome | study, struct = "CS", data = o, control = list(optimizer = "optim", optmethod = "BFGS", reltol = 1e-14, maxit = 5000))
     a <- at(r, m, 5, list(first = 1:2, x = 3, z = 4, xz = 5))
     rec("Multivariate, moderator far from 0", c(as.list(o), list(m = m)), ll = num1(logLik(r)), beta = a$beta, se = a$se, QM = num1(r$QM), QE = num1(r$QE))

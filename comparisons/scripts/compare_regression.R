@@ -21,8 +21,8 @@
 #   1. Meta-regression: year + ablat  (validates MR-A in js/tests/benchmarks.js)
 #   2. Meta-regression: ablat + region, ref="AS"  (validates MR-B / MR-C)
 #   3. Subgroup analysis: region  (Q_between via FE Q decomposition)
-#   4. Location-scale: intercept location + ablat scale  (validates LS-B)
-#   5. Location-scale: ablat location + ablat scale  (validates LS-C)
+#   4. Location-scale: intercept location + ablat scale, ML and REML  (validates LS-B and LS-E)
+#   5. Location-scale: ablat location + ablat scale, ML and REML  (validates LS-C and LS-F)
 #   6. Permutation test: ablat moderator
 
 suppressPackageStartupMessages(library(metafor))
@@ -375,12 +375,16 @@ lp("")
 # SECTION 4: Location-scale — intercept location + ablat scale  (LS-B)
 # ===========================================================================
 lp("=== SECTION 4: LOCATION-SCALE — intercept location + ablat scale ===")
-lp("(Cross-validates LS-B benchmark in js/tests/benchmarks.js)")
-lp("Always uses method = \"ML\" — same as app's lsModel.")
-lp("rma(yi, vi, scale = ~ ablat, method = \"ML\", data = dat)")
+lp("(Cross-validates LS-B (ML) and LS-E (REML) in js/tests/benchmarks.js)")
+lp("The app's lsModel has method = \"ML\" and \"REML\"; --method does not change this section.")
 lp("")
 
-res_ls_b <- rma(yi, vi, scale = ~ ablat, method = "ML", data = dat)
+for (ls_method in c("ML", "REML")) {
+lp("########## ", ls_method, " ##########")
+lp("rma(yi, vi, scale = ~ ablat, method = \"", ls_method, "\", data = dat)")
+lp("")
+
+res_ls_b <- rma(yi, vi, scale = ~ ablat, method = ls_method, data = dat)
 
 # SE from vcov diagonal; $b = location betas, $alpha = scale gammas
 se_beta_b  <- sqrt(diag(as.matrix(res_ls_b$vb)))
@@ -439,27 +443,33 @@ lp("QM_scale:  ", fmt(s1(res_ls_b$QS)), "  df = ", si(res_ls_b$QSdf),
 lp("")
 
 # LRT: LS-B vs LS-A (intercept-only scale)
-res_ls_a <- rma(yi, vi, scale = ~ 1, method = "ML", data = dat)
+res_ls_a <- rma(yi, vi, scale = ~ 1, method = ls_method, data = dat)
 lrt_ls_b <- safe_lrt(res_ls_b, res_ls_a)
 lp("--- LR TEST: ablat scale vs. intercept-only scale ---")
-lp("(rma(scale=~ablat) vs. rma(scale=~1), both ML)")
+lp("(rma(scale=~ablat) vs. rma(scale=~1), both ", ls_method, ")")
 lp("LRT:  ", fmt(lrt_ls_b$LRT), "  df = ", lrt_ls_b$df, "  p = ", fmt_p(lrt_ls_b$p))
 lp("")
 
 ll_b    <- as.numeric(logLik(res_ls_b))[1]
 lp("--- LOG-LIKELIHOOD ---")
 lp("LL:   ", fmt(ll_b, 7))
+lp("AIC:  ", fmt(AIC(res_ls_b), 7), "  BIC: ", fmt(BIC(res_ls_b), 7))
 lp("")
+}
 
 # ===========================================================================
 # SECTION 5: Location-scale — ablat location + ablat scale  (LS-C)
 # ===========================================================================
 lp("=== SECTION 5: LOCATION-SCALE — ablat location + ablat scale ===")
-lp("(Cross-validates LS-C benchmark in js/tests/benchmarks.js)")
-lp("rma(yi, vi, mods = ~ ablat, scale = ~ ablat, method = \"ML\", data = dat)")
+lp("(Cross-validates LS-C (ML) and LS-F (REML) in js/tests/benchmarks.js)")
 lp("")
 
-res_ls_c <- rma(yi, vi, mods = ~ ablat, scale = ~ ablat, method = "ML", data = dat)
+for (ls_method in c("ML", "REML")) {
+lp("########## ", ls_method, " ##########")
+lp("rma(yi, vi, mods = ~ ablat, scale = ~ ablat, method = \"", ls_method, "\", data = dat)")
+lp("")
+
+res_ls_c <- rma(yi, vi, mods = ~ ablat, scale = ~ ablat, method = ls_method, data = dat)
 st_ls_c  <- mstats(res_ls_c)
 
 se_beta_c  <- sqrt(diag(as.matrix(res_ls_c$vb)))
@@ -530,25 +540,30 @@ lp("QM_scale:  ", fmt(s1(res_ls_c$QS)), "  df = ", si(res_ls_c$QSdf),
 lp("")
 
 # LRT: LS-C vs ablat-location + intercept-only scale  (validates app LRchi2 / "LR test scale mods")
-res_ls_c_null <- rma(yi, vi, mods = ~ ablat, scale = ~ 1, method = "ML", data = dat)
+res_ls_c_null <- rma(yi, vi, mods = ~ ablat, scale = ~ 1, method = ls_method, data = dat)
 lrt_ls_c_scale <- safe_lrt(res_ls_c, res_ls_c_null)
 lp("--- LR TEST (scale mods): LS-C vs. ablat location + intercept-only scale ---")
-lp("(rma(mods=~ablat, scale=~ablat) vs. rma(mods=~ablat, scale=~1), both ML)")
-lp("(Cross-validates app 'LR test (scale mods)' for LS-C)")
+lp("(rma(mods=~ablat, scale=~ablat) vs. rma(mods=~ablat, scale=~1), both ", ls_method, ")")
+lp("(Cross-validates app 'LR test (scale mods)')")
 lp("LRT:  ", fmt(lrt_ls_c_scale$LRT), "  df = ", lrt_ls_c_scale$df, "  p = ", fmt_p(lrt_ls_c_scale$p))
 lp("")
 
-# LRT: LS-C vs LS-B  (add ablat to location)
-lrt_ls_c <- safe_lrt(res_ls_c, res_ls_b)
+# LRT: LS-C vs LS-B  (add ablat to location). Not with REML: the restricted likelihoods of models with other location moderators cannot be compared
+if (ls_method == "ML") {
+res_ls_b_ml <- rma(yi, vi, scale = ~ ablat, method = "ML", data = dat)
+lrt_ls_c <- safe_lrt(res_ls_c, res_ls_b_ml)
 lp("--- LR TEST: LS-C vs. LS-B (add ablat to location) ---")
 lp("(rma(mods=~ablat, scale=~ablat) vs. rma(scale=~ablat), both ML)")
 lp("LRT:  ", fmt(lrt_ls_c$LRT), "  df = ", lrt_ls_c$df, "  p = ", fmt_p(lrt_ls_c$p))
 lp("")
+}
 
 ll_c <- as.numeric(logLik(res_ls_c))[1]
 lp("--- LOG-LIKELIHOOD ---")
 lp("LL:   ", fmt(ll_c, 7))
+lp("AIC:  ", fmt(AIC(res_ls_c), 7), "  BIC: ", fmt(BIC(res_ls_c), 7))
 lp("")
+}
 
 # ===========================================================================
 # SECTION 6: Permutation test — ablat moderator

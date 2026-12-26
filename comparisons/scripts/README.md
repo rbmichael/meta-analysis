@@ -37,7 +37,7 @@ Known formula divergences between the app and metafor are documented in each scr
 |--------|-------------------|-----------------|
 | `scripts/compare.R` | 42 effect types; τ² estimators (REML/DL/ML/HE/PM/SJ/HS/EB/GENQ/PMM/GENQM); CI methods (normal/KH/t/PL); MH and Peto fixed-effects | effect-dependent (see table below) |
 | `scripts/compare_mv.R` | Multivariate MA (CS/Diag/UN); REML/ML; ρ ∈ {0.1, 0.5, 0.9} | `data/mv_berkey98.csv` |
-| `scripts/compare_regression.R` | Meta-regression; subgroup with Q_between; location-scale; permutation test | `data/regression_data.csv` |
+| `scripts/compare_regression.R` | Meta-regression; subgroup with Q_between; location-scale (ML and REML); permutation test | `data/regression_data.csv` |
 | `scripts/compare_robust.R` | RVE / cluster-robust SE; three-level rma.mv | `data/cluster_data.csv` |
 | `scripts/compare_selection.R` | Vevea-Hedges step-function; half-normal/power/neg-exp/beta selection models; trim-fill; p-curve; p-uniform | `data/selection_data.csv` |
 | `scripts/compare_influence.R` | Leave-one-out; influence diagnostics; Baujat; cumulative meta; BLUP | `data/smd_data.csv` |

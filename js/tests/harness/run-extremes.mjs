@@ -81,6 +81,7 @@ const ANALYSES = {
   "interaction": s => A.metaRegression(s, REG["x, cat"], "REML", "normal", { interactions: [{ name: "x×cat", termA: "x", termB: "cat" }] }),
   ...list(["normal", "KH"], "contrast", (s, ci) => { const r = A.metaRegression(s, REG.cat, "DL", ci); return r.rankDeficient ? r : A.testContrast(r, r.colNames.map((_, j) => +(j > 0))); }),
   ...list(["x", "cat", "x, z"], "location-scale", (s, n) => A.lsModel(s, REG.x, REG[n], { method: "ML", ciMethod: "KH" })), "location-scale without location": s => A.lsModel(s, [], REG.x, { method: "ML" }),
+  ...list(["x", "cat", "x, z"], "location-scale REML", (s, n) => A.lsModel(s, REG.x, REG[n], { method: "REML", ciMethod: "KH" })), "location-scale without location, REML": s => A.lsModel(s, [], REG.x, { method: "REML" }),
   ...list([0, "MoM"], "RVE", (s, omega2) => A.rvePooled(s, { rho: 0.8, omega2 })), ...list([0, "MoM"], "RVE with moderators", (s, omega2) => A.rvePooled(s, { rho: 0.8, omega2, moderators: ["x", "z"] })),
   "cluster-robust": s => A.robustMeta(s, "REML", "normal"), ...list(["REML", "ML"], "three-level", (s, method) => A.meta3level(s, { method })), ...list(["REML", "ML"], "profile likelihood", (s, method) => A.profileLikTau2(s, { method })),
   ...list(["CS", "Diag", "UN"], "multivariate", (s, struct) => mv(s, struct, "REML", [])), "multivariate ML, moderator": s => mv(s, "CS", "ML", REG.x),

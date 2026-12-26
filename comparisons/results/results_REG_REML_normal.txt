@@ -4,7 +4,7 @@ Input:         regression_data.csv
 Method:        REML
 CI Method:     normal (Normal (z-distribution))
 Studies (k):   13
-Generated:     2026-12-26 01:10:25
+Generated:     2026-12-26 18:50:23
 
 Dataset: BCG vaccine data (Colditz et al. 1994).
 yi = log risk ratio; vi = sampling variance.
@@ -97,8 +97,10 @@ Q_between:                  109.5993  df = 2  p = < 0.0001
   NA      7    -0.5606     0.1873    -0.9278    -0.1935   0.160182      82.3%
 
 === SECTION 4: LOCATION-SCALE — intercept location + ablat scale ===
-(Cross-validates LS-B benchmark in js/tests/benchmarks.js)
-Always uses method = "ML" — same as app's lsModel.
+(Cross-validates LS-B (ML) and LS-E (REML) in js/tests/benchmarks.js)
+The app's lsModel has method = "ML" and "REML"; --method does not change this section.
+
+########## ML ##########
 rma(yi, vi, scale = ~ ablat, method = "ML", data = dat)
 
 --- LOCATION COEFFICIENTS (beta) ---
@@ -137,9 +139,53 @@ LRT:  0.0025  df = 1  p = 0.9602
 
 --- LOG-LIKELIHOOD ---
 LL:   -12.6638290
+AIC:  31.3276580  BIC: 33.0225061
+
+########## REML ##########
+rma(yi, vi, scale = ~ ablat, method = "REML", data = dat)
+
+--- LOCATION COEFFICIENTS (beta) ---
+  term               beta         SE   CI Lower   CI Upper          z          p
+  intercept       -0.7156     0.1798    -1.0680    -0.3632    -3.9801   < 0.0001
+
+--- SCALE COEFFICIENTS (gamma) ---
+  term              gamma         SE   CI Lower   CI Upper          z          p
+  ------------  ---------  ---------  ---------  ---------  ---------  ---------
+  intercept       -1.1536     2.3700    -5.7986     3.4915    -0.4868     0.6264
+  ablat           -0.0002     0.0702    -0.1377     0.1373    -0.0031     0.9975
+
+--- PER-STUDY tau2_i = exp(gamma0 + gamma1*ablat) ---
+  Study                            ablat     tau2_i
+  ------------------------------  ------  ---------
+  Aronson 1948                        44  0.3124858
+  Ferguson & Simes 1949               55  0.3117360
+  Rosenthal 1960                      42  0.3126223
+  Hart & Sutherland 1977              52  0.3119403
+  Frimodt-Moller 1973                 13  0.3146087
+  Stein & Aronson 1953                44  0.3124858
+  Vandiviere 1973                     19  0.3141967
+  TPT Madras 1980                     13  0.3146087
+  Coetzee & Berjak 1968               27  0.3136482
+  Rosenthal 1961                      42  0.3126223
+  Comstock 1974                       18  0.3142654
+  Comstock & Webster 1969             33  0.3132375
+  Comstock 1976                       33  0.3132375
+
+--- SCALE WALD TEST (QM_scale / QS) ---
+QM_scale:  0.0000  df = 1  p = 0.9975
+
+--- LR TEST: ablat scale vs. intercept-only scale ---
+(rma(scale=~ablat) vs. rma(scale=~1), both REML)
+LRT:  0.0000  df = 1  p = 0.9975
+
+--- LOG-LIKELIHOOD ---
+LL:   -12.2023666
+AIC:  30.4047331  BIC: 31.8594531
 
 === SECTION 5: LOCATION-SCALE — ablat location + ablat scale ===
-(Cross-validates LS-C benchmark in js/tests/benchmarks.js)
+(Cross-validates LS-C (ML) and LS-F (REML) in js/tests/benchmarks.js)
+
+########## ML ##########
 rma(yi, vi, mods = ~ ablat, scale = ~ ablat, method = "ML", data = dat)
 
 --- LOCATION COEFFICIENTS (beta) ---
@@ -182,7 +228,7 @@ QM_scale:  0.2792  df = 1  p = 0.5972
 
 --- LR TEST (scale mods): LS-C vs. ablat location + intercept-only scale ---
 (rma(mods=~ablat, scale=~ablat) vs. rma(mods=~ablat, scale=~1), both ML)
-(Cross-validates app 'LR test (scale mods)' for LS-C)
+(Cross-validates app 'LR test (scale mods)')
 LRT:  0.2928  df = 1  p = 0.5885
 
 --- LR TEST: LS-C vs. LS-B (add ablat to location) ---
@@ -191,6 +237,57 @@ LRT:  10.2491  df = 1  p = 0.0014
 
 --- LOG-LIKELIHOOD ---
 LL:   -7.5392903
+AIC:  23.0785805  BIC: 25.3383779
+
+########## REML ##########
+rma(yi, vi, mods = ~ ablat, scale = ~ ablat, method = "REML", data = dat)
+
+--- LOCATION COEFFICIENTS (beta) ---
+  term               beta         SE   CI Lower   CI Upper          z          p
+  ------------  ---------  ---------  ---------  ---------  ---------  ---------
+  intercept        0.2515     0.2506    -0.2396     0.7426     1.0036     0.3156
+  ablat           -0.0291     0.0072    -0.0433    -0.0150    -4.0346   < 0.0001
+
+--- SCALE COEFFICIENTS (gamma) ---
+  term              gamma         SE   CI Lower   CI Upper          z          p
+  ------------  ---------  ---------  ---------  ---------  ---------  ---------
+  intercept       -2.5425     3.4198    -9.2453     4.1603    -0.7435     0.4572
+  ablat           -0.0007     0.0796    -0.1567     0.1552    -0.0092     0.9927
+
+--- PER-STUDY tau2_i = exp(gamma0 + gamma1*ablat) ---
+  Study                            ablat     tau2_i
+  ------------------------------  ------  ---------
+  Aronson 1948                        44  0.0761822
+  Ferguson & Simes 1949               55  0.0755728
+  Rosenthal 1960                      42  0.0762935
+  Hart & Sutherland 1977              52  0.0757385
+  Frimodt-Moller 1973                 13  0.0779262
+  Stein & Aronson 1953                44  0.0761822
+  Vandiviere 1973                     19  0.0775856
+  TPT Madras 1980                     13  0.0779262
+  Coetzee & Berjak 1968               27  0.0771337
+  Rosenthal 1961                      42  0.0762935
+  Comstock 1974                       18  0.0776422
+  Comstock & Webster 1969             33  0.0767965
+  Comstock 1976                       33  0.0767965
+
+--- QM_loc (Wald test for location moderators) ---
+QM_loc:    16.2778  df = 1  p = < 0.0001
+
+--- QE (residual heterogeneity) ---
+QE:        30.7331  df = 11  p = 0.0012
+
+--- SCALE WALD TEST (QM_scale / QS) ---
+QM_scale:  0.0001  df = 1  p = 0.9927
+
+--- LR TEST (scale mods): LS-C vs. ablat location + intercept-only scale ---
+(rma(mods=~ablat, scale=~ablat) vs. rma(mods=~ablat, scale=~1), both REML)
+(Cross-validates app 'LR test (scale mods)')
+LRT:  0.0001  df = 1  p = 0.9927
+
+--- LOG-LIKELIHOOD ---
+LL:   -8.0872779
+AIC:  24.1745559  BIC: 25.7661369
 
 === SECTION 6: PERMUTATION TEST — ablat moderator ===
 (--perm iter = 1000, --seed = 42)
