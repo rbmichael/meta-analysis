@@ -680,6 +680,13 @@ console.log("--- Formulas of the analyses ---");
       near(`${id}: AIC with ${method}`, printed(id, "AIC = ", { LL: r.LL, npar }, " BIC"), r.AIC); near(`${id}: BIC with ${method}`, printed(id, "BIC = ", { LL: r.LL, npar, n }), r.BIC); });
   }
 
+  // The same for a location-scale model, which has p + q parameters
+  for (const [id, ...rest] of [["reg.aic", "With REML, n = ", "estimators, n = "], ["guide-aic-bic", "). REML: n = ", "except REML: n = "]]) for (const method of ["REML", "ML"]) {
+    const x = [{ key: "x", type: "continuous" }], r = A.lsModel(studies, x, x, { method }), p = 2, q = 2;
+    attempt(id, () => { const npar = printed(id, "location-scale model, npar = ", { p, q }), n = printed(id, method === "REML" ? rest[0] : rest[1], { k, p });
+      near(`${id}: AIC of a location-scale model with ${method}`, printed(id, "AIC = ", { LL: r.LL, npar }, " BIC"), r.AIC); near(`${id}: BIC of a location-scale model with ${method}`, printed(id, "BIC = ", { LL: r.LL, npar, n }), r.BIC); });
+  }
+
   // Selection models: the likelihood with the printed weight function, integrated here
   const vi = studies.map(s => s.vi).slice(0, 3), y = studies.map(s => -s.yi).slice(0, 3), μ = 0.7, t2 = 0.1;
   for (const [fn, shapes, names] of [["halfnorm", [2], { δ: 2 }], ["power", [2], { δ: 2 }], ["negexp", [2], { δ: 2 }], ["beta", [1.6, 2.4], { a: 1.6, b: 2.4 }]]) for (const id of [`sel.${fn}`, `guide-sel-${fn}`]) attempt(id, () => {

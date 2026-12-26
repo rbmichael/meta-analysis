@@ -1274,12 +1274,18 @@
 
       <p><strong>Location-scale model</strong> — add scale moderators (log τ² = Zγ) to
       model heterogeneity simultaneously with mean effects. Each study gets its own
-      τ̂²ᵢ = exp(Zᵢγ̂). Estimated by ML via profile likelihood (BFGS optimizer).
+      τ̂²ᵢ = exp(Zᵢγ̂). Estimated by REML via profile likelihood (BFGS optimizer), or by
+      ML if ML or a GLMM is the chosen τ² estimator (a GLMM then uses inverse variance). With every other
+      estimator, and with Mantel-Haenszel and Peto, it uses REML and says so. REML is preferred because
+      ML estimates of variances are too low on average.
       Output includes separate coefficient tables for location (β) and scale (γ),
       a Wald test per moderator, and a likelihood ratio test comparing the full scale
       model against the intercept-only scale model. A warning appears if a wider search
-      finds a solution that fits clearly better. Equivalent to
-      <code>rma(..., scale = ~ ..., method = "ML")</code> in metafor, also with the t and
+      finds a solution that fits clearly better. With REML, the scale coefficients can be undetermined,
+      usually when a category has only one or two studies; a warning says so. AIC, BIC and the
+      log-likelihood are comparable only between fits with the same estimator and studies; REML's AIC, BIC
+      and likelihood ratio test are meant for models with the same location moderators. Equivalent to
+      <code>rma(..., scale = ~ ..., method = "REML")</code> (or <code>"ML"</code>) in metafor, also with the t and
       Knapp-Hartung methods (Viechtbauer &amp; López-López, 2022).</p>
 
       <!-- ---- Subgroup analysis ---- -->

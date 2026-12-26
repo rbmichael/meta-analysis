@@ -573,7 +573,7 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
       ${reg.p > 1 ? `&nbsp;·&nbsp; R² = ${fmtPct(reg.R2 * 100)}` : ""}
       &nbsp;·&nbsp; <em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${regFmtP(reg.QEp, true)}
       ${QMrow}
-      <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmtIC(reg.AIC)} &nbsp;·&nbsp; BIC&nbsp;=&nbsp;${fmtIC(reg.BIC)} &nbsp;·&nbsp; LL&nbsp;=&nbsp;${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` &nbsp;·&nbsp; KH&nbsp;<em>s</em>²&nbsp;=&nbsp;${fmt(reg.s2)}` : ""}${reg.isGLMM ? "" : `&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${shownMethod}; compare ${method === "REML" ? "models with same predictors only" : "any nested models"})</span>`}</span>
+      <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmtIC(reg.AIC)} &nbsp;·&nbsp; BIC&nbsp;=&nbsp;${fmtIC(reg.BIC)} &nbsp;·&nbsp; LL&nbsp;=&nbsp;${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` &nbsp;·&nbsp; KH&nbsp;<em>s</em>²&nbsp;=&nbsp;${fmt(reg.s2)}` : ""}${reg.isGLMM ? "" : `&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${shownMethod}; compare ${method === "REML" ? "models with same predictors only" : "any nested meta-regressions"})</span>`}</span>
     </div>
     <div class="reg-body">
       ${renderConvergenceBadge(reg.convergence)}${_noteHTML(note)}${_noteHTML(exactFitNote(reg))}${clusterRegNote}${reg.isGLMM ? studyNoteHTML : excludedWarning}${lowDfWarning}${vifWarning}

@@ -79,7 +79,7 @@ export const HELP = {
            "Type a column name, choose a type and click + Add. If the table has no column with that name yet, it is added; " +
            "the name of an existing moderator uses its column. " +
            "Adding any scale moderator switches the analysis from standard meta-regression " +
-           "to the location-scale model, estimated with ML. " +
+           "to the location-scale model, estimated with REML (with ML if ML or a GLMM is the chosen τ² estimator). " +
            "Same as rma() with the scale argument in metafor (Viechtbauer & López-López, 2022).",
   },
 
@@ -1197,13 +1197,18 @@ export const HELP = {
     body:  "Fits separate moderator models for the mean effect (location: E[yᵢ] = Xᵢβ) " +
            "and between-study heterogeneity (scale: log τᵢ² = Zᵢγ). " +
            "Each study gets its own τ̂²ᵢ = exp(Zᵢγ̂) > 0. " +
-           "Always estimated with ML. " +
+           "Estimated with REML, or with ML if ML or a GLMM is the chosen τ² estimator (a GLMM then uses inverse variance). " +
+           "With every other estimator, and with Mantel-Haenszel and Peto, it uses REML and says so. " +
+           "REML is preferred because ML estimates of variances are too low on average. " +
            "QM (location): Wald test for location moderators. " +
            "QM (scale): Wald test for scale moderators. " +
            "LR test: likelihood ratio test comparing the full scale model vs intercept-only scale. " +
            "If a wider search finds a solution that fits clearly better, a warning says so. " +
            "With the t and Knapp-Hartung CI methods, t and F tests replace z and χ². " +
-           "Same as metafor rma(..., scale = ~ ..., method = 'ML') (Viechtbauer & López-López, 2022).",
+           "With REML, the scale coefficients can be undetermined, usually when a category has only one or two studies; a warning says so. " +
+           "Compare AIC, BIC and LL only between fits with the same estimator and studies; REML's AIC, BIC and LR test " +
+           "are meant for models with the same location moderators. " +
+           "Same as metafor rma(..., scale = ~ ..., method = 'REML' or 'ML') (Viechtbauer & López-López, 2022).",
   },
 
   "mreg.lrt": {
@@ -1248,13 +1253,15 @@ export const HELP = {
   },
 
   "reg.aic": {
-    title: "AIC / BIC (meta-regression)",
+    title: "AIC / BIC (meta-regression and location-scale model)",
     body:  "AIC (Akaike Information Criterion) and BIC (Bayesian Information Criterion) measure model fit penalised for " +
            "complexity: AIC = −2·LL + 2·npar; BIC = −2·LL + npar·log(n). For meta-regression, npar = p + 1 (p fixed-effect " +
-           "coefficients + τ²). With REML, n = k − p; with all other estimators, n = k (number of studies). Lower is " +
+           "coefficients + τ²). For the location-scale model, npar = p + q (p location and q scale coefficients, intercepts " +
+           "included); it is fitted with REML or ML only. With REML, n = k − p; with all other estimators, n = k (number of studies). Lower is " +
            "better. Rule of thumb for AIC (Burnham & Anderson 2002): with a difference below 2 the models are about equally " +
-           "good; above 10 the model with the higher AIC has essentially no support. REML AIC/BIC can only be compared " +
-           "across models with identical predictors; ML AIC/BIC can compare models with different numbers of predictors. LL " +
+           "good; above 10 the model with the higher AIC has essentially no support. Strictly, REML AIC/BIC can only be compared " +
+           "across models with identical predictors (in the location-scale model: the same location moderators); ML AIC/BIC " +
+           "can compare models with different numbers of predictors. Compare only fits with the same estimator and studies. LL " +
            "is the log-likelihood: restricted with REML, ordinary with all other estimators. With a GLMM, LL is that of the " +
            "numbers of events and n = k: compare AIC and BIC only between GLMM regressions on the same studies.",
   },
