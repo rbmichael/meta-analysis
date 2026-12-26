@@ -335,11 +335,49 @@ helper_checks <- function() {
   out
 }
 
+# Location-scale models in which some scale coefficients are infinite, because the effects of one or two categories are too equal for a tau2 above 0 (no random data).
+# metafor gives an SE of 1,000 or much more for an infinite coefficient, or no SEs at all. So one infinite coefficient per such category (hold) is kept at a fixed value, with
+# alpha =. The log-likelihood must stay that of the free fit, and the SEs of the finite coefficients are then those of metafor without trouble.
+# none: the coefficients without a finite value. If the reference category (the intercept) has tau2 = 0, these are all coefficients of its moderator.
+infinite_scale_checks <- function() {
+  out <- list(); i <- 1:30; wave <- function(x) sin(2.3 * x) + cos(4.1 * x)
+  base <- data.frame(g = rep(c("a", "b", "c"), 10), h = rep(c("u", "v", "v", "u", "u"), 6), x = round(2 * sin(1.9 * i), 2), n = round(20 * exp(8.5 * ((11 * i) %% 30) / 30)), vi = round(.02 + .015 * cos(3.7 * i), 4))
+  cases <- list(
+    list("category b", zero = "b", scale = ~ g, hold = "gb"),
+    list("category c, and a number", zero = "c", scale = ~ g + x, hold = "gc"),
+    list("category b, and sample size", zero = "b", scale = ~ g + n, hold = "gb"),
+    list("reference category, and a number", zero = "a", scale = ~ g + x, hold = "intrcpt", none = c("intrcpt", "gb", "gc")),
+    list("reference category, and another category", zero = "a", scale = ~ h + g, hold = "intrcpt", none = c("intrcpt", "gb", "gc")),
+    list("category b, and another with a test", zero = "b", scale = ~ h + g + x, hold = "gb"),
+    list("a category of h, and the 3 categories of g", zero = "v", scale = ~ h + g, hold = "hv"),
+    list("two categories, and a number", zero = c("b", "c"), scale = ~ g + x, hold = c("gb", "gc")),
+    list("reference category only", zero = "a", scale = ~ g, hold = "intrcpt", none = c("intrcpt", "gb", "gc")),
+    list("all studies", zero = c("a", "b", "c"), scale = ~ g, hold = "intrcpt", none = c("intrcpt", "gb", "gc")))
+  run <- 0
+  for (case in cases) for (method in c("REML", "ML")) {
+    run <- run + 1; units <- c(1, 1000, .001)[run %% 5 %% 3 + 1]; test <- c("z", "t", "knha")[run %% 3 + 1]; loc <- run %% 4 > 1; d <- base; q <- ncol(model.matrix(case$scale, d))
+    d$yi <- signif(units * round(.3 + loc * .1 * d$x + ifelse(d$g %in% case$zero | d$h %in% case$zero, .1 * sqrt(d$vi), .35) * wave(i), 3), 8); d$vi <- signif(units^2 * d$vi, 8)
+    names <- sub("(Intercept)", "intrcpt", colnames(model.matrix(case$scale, d)), fixed = TRUE); level <- log(mean(d$vi)); none <- if (is.null(case$none)) case$hold else case$none
+    fit <- function(alpha, start, ...) { f <- Filter(Negate(is.null), lapply(c(-1, 1), function(more) try0(rma(yi, vi, mods = if (loc) ~ x else ~ 1, scale = case$scale, data = transform(d, n = n / 1e4), method = method, test = test,
+      alpha = alpha, control = list(alpha.init = start + more * (names == names[!(names %in% case$hold)][1]), ...))))); f[[which.max(sapply(f, function(r) as.numeric(logLik(r))))]] }
+    free <- held <- fit(NA, ifelse(names == "intrcpt", level, 0))
+    if (length(none) < q) {                                   # metafor searches better with n in units of 10,000
+      at <- if (case$hold[1] == "intrcpt") ifelse(names == "intrcpt", level - 25, ifelse(names %in% none, 25, 0)) else ifelse(names == "intrcpt", level, ifelse(names %in% none, -25, 0))
+      held <- fit(ifelse(names %in% case$hold, at, NA), at, optimizer = "optim", optmethod = "BFGS", maxit = 5000, reltol = 1e-15); stopifnot(abs(as.numeric(logLik(held)) - as.numeric(logLik(free))) < 1e-5) }
+    terms <- attr(model.matrix(case$scale, d), "assign"); ok <- !(names %in% none); whole <- sapply(seq_len(max(terms)), function(t) all(ok[terms == t]))
+    tests <- lapply(seq_len(max(terms)), function(t) if (whole[t]) anova(held, att = which(terms == t)) else NULL); num <- function(x) ifelse(ok, as.numeric(x) / ifelse(names == "n", 1e4, 1), NA)
+    out[[run]] <- list(kind = "Location-scale, infinite coefficients", data = list(name = case[[1]], yi = d$yi, vi = d$vi, mods = as.list(d[c("g", "h", "x", "n")]), scale = base::I(all.vars(case$scale)), loc = loc, method = method, test = test),
+      expected = list(ll = as.numeric(logLik(free)), beta = base::I(as.numeric(free$beta)), se = base::I(as.numeric(free$se)), none = base::I(as.numeric(!ok)), alpha = base::I(num(held$alpha)), sealpha = base::I(num(held$se.alpha)), palpha = base::I(ifelse(ok, held$pval.alpha, NA)),
+        lo = base::I(num(held$ci.lb.alpha)), terms = base::I(sapply(tests, function(t) if (is.null(t)) NA else num1(t$QS))), termsP = base::I(sapply(tests, function(t) if (is.null(t)) NA else num1(t$QSp)))))
+  }
+  out
+}
+
 crosscheck_models <- function(cl) {
   parallel::clusterExport(cl, c("num1", "try0", "TIGHT", "job_mv", "job_ls", "job_step", "job_bayes", "job_perm", "job_orders", "job_quick", "quick_checks", "edge_sets"))
   # The quick analyses are one job; each job returns a list of records or one record.
   jobs <- c(list(list(job = "quick", seed = sample.int(1e6, 1))), model_jobs(), perm_jobs())
   res <- unlist(lapply(parallel::parLapplyLB(cl, jobs, run_job, chunk.size = 1), function(r) if (is.null(r) || is.null(r$kind)) r else list(r)), recursive = FALSE)
-  res <- c(res, moderator_checks(), helper_checks())
+  res <- c(res, moderator_checks(), helper_checks(), infinite_scale_checks())
   rapply(res, function(x) { x[] <- signif(x, 10); x }, classes = "numeric", how = "replace")   # keeps the file small
 }

@@ -13,7 +13,7 @@ import { wls, wlsCholesky, cholFactor, matInverse, logDet, numericalHessian, dia
 import { normalCDF, normalQuantile, tCDF, tCritical, fTailP, chiSquareCDF, chiSquareQuantile, median, sum, bisect, modValue, withoutNoise, fromTypical, typicalVariance as typicalOf } from "../core/utils.js";
 import { bfgs } from "./selection.js";
 import { select, likelihood } from "./glmm-core.js";
-import { glmmRegression, uncorrelated, independent, testable, testRows } from "./glmm-regression.js";
+import { glmmRegression, uncorrelated, independent, testable, testRows, spanOf, split } from "./glmm-regression.js";
 
 // ================= SUBGROUP =================
 // Pools each group, and tests the difference between groups with Q between = Q total − Q within.
@@ -1022,7 +1022,7 @@ export function adjustPvals(pvals, method) {
 // equal: those that fit exactly as well, with clearly other τ²ᵢ. Example: two studies alone in a category, with 1 and −1 for a scale moderator that is 0 for all others.
 //   The restricted likelihood depends on the sum of their two τ² only, so γ and −γ fit equally well. A list of γ (for Zstd), mostly empty.
 //
-// reml: with the restricted likelihood. shown: { gamma (for Zstd), raw (γ itself), resid, LL, sure: has SEs of γ } of the estimates. profileAt: of lsModel(), more exact with
+// reml: with the restricted likelihood. shown: { gamma (for Zstd), raw (γ itself), resid, LL, sure: has SEs of γ, or of some } of the estimates. profileAt: of lsModel(), more exact with
 // very unequal variances than the likelihood used here.
 // Each LL here is without the constant, as in the search of lsModel().
 //
@@ -1201,6 +1201,45 @@ function scaleDetermined(Zloc, Zstd) {
   return cholFactor(size.map((row, a) => row.map((x, b) => a === b ? x - 1e-14 : x))) !== null;                 // positive definite: every eigenvalue is above 1e-14
 }
 
+// The search for γ in lsModel() went off to infinity, because τ² is estimated as 0 for some studies, such as those of one category. Which coefficients are still
+// finite, and what are their SEs? In the limit the τ² of those studies is exactly 0. The likelihood then depends on γ only through log τᵢ² = zᵢ′γ of the other
+// studies. So a coefficient is finite if it is a combination of these zᵢ′γ, and any value of the others fits equally well.
+// This is an ordinary problem with fewer coefficients, u, for uncorrelated columns. SE: from the Hessian of −LL over u.
+// A τ² may also be tiny with finite coefficients, such as far down a slope: if zᵢ is a combination of those of the other studies, the study keeps its own τ².
+//
+// profileOf: of lsModel(), for any τᵢ². tau2_i and LL: the estimates shown.
+// Returns { finite, back, gamma, vcov }: finite[j] says whether γⱼ has an SE. If so, γⱼ = back[j]·gamma, as γ = M·gamma in lsModel(), and vcov is the covariance of gamma.
+// null if no coefficient is finite, or if it is not certain that the search was going to this limit: the limit must fit as well as the estimates, and be a maximum over u.
+// ZERO_TAU2: relative to the sampling variance. In random data fewer than 1 in 100 studies have a τ² between 1e-7 and 1e-4 times that
+const ZERO_TAU2 = 1e-5;
+function finiteScale({ vi, Zloc, Zstd, M, reml, tau2_i, LL, profileOf }) {
+  const size = x => Math.sqrt(dot(x, x)), some = tau2_i.map((t, i) => t >= ZERO_TAU2 * vi[i]), basis = spanOf(Zstd.filter((_, i) => some[i]), 1e-10);
+  if (basis.length === 0 || basis.length === M.length) return null;
+  // The coordinates of a vector for this basis, and whether it is a combination of it. What rounding errors leave of a combination is below 1e-13, of any other above 1e-5
+  const partOf = x => { const rest = x.slice(), along = split(rest, basis); return { along, inside: size(rest) <= 1e-9 * size(x) }; };
+  const studies = Zstd.map(partOf), coefs = M.map(partOf);
+  const own = coefs.some(c => c.inside) ? uncorrelated(studies.filter((_, i) => some[i]).map(s => s.along)) : null;
+  if (!own) return null;
+
+  const toOwn = ({ along }) => own.back.map((_, j) => own.back.reduce((acc, row, i) => acc + along[i] * row[j], 0));
+  const U = studies.map(s => s.inside ? toOwn(s) : null);                    // null: τ² = 0
+  if (reml && !scaleDetermined(Zloc, U.map(row => row ?? own.back.map(() => 0)))) return null;
+  const used = U.filter((_, i) => some[i]), logT = tau2_i.filter((_, i) => some[i]).map(Math.log), u = own.back.map((_, j) => dot(used.map(row => row[j]), logT) / used.length);
+  const negLL = x => { const res = profileOf(U.map(row => row ? Math.exp(dot(row, x)) : 0)); return res ? -res.LL : 1e10; };
+  if (!(Math.abs(negLL(u) + LL) <= EQUAL_LL)) return null;
+  const steps = hessianSteps(u), vcov = usableInverse(numericalHessian(negLL, u, undefined, steps));
+  if (!vcov || !(couldGain(negLL, u, vcov, steps) <= 1e-8)) return null;
+  return { finite: coefs.map(c => c.inside), back: coefs.map(toOwn), gamma: u, vcov };
+}
+
+// For the numerical derivatives of −LL in lsModel(). Steps of at most 0.001: if γ runs off to infinity, longer ones give an SE that is not there
+const hessianSteps = x => x.map(g => Math.min(1e-3, Math.max(1e-4, 1e-4 * Math.abs(g))));
+// The inverse of the Hessian, or null if the likelihood stays flat in some direction: the Hessian is not positive definite, or an SE of log τ² is enormous
+function usableInverse(H) {
+  const inv = cholFactor(H) === null ? null : matInverse(H);
+  return inv?.every((row, j) => row[j] < 100 ** 2) ? inv : null;
+}
+
 /**
  * Location-scale meta-regression (rma.ls equivalent).
  *
@@ -1295,8 +1334,8 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
 
   // ---- Likelihood over γ (for Zstd), with the best β for each γ ----
   // Returns { coef (of Zloc), tau2_i, w, resid, LL } for a given gamma vector; null if there is no finite likelihood.
-  function profileAt(gamma) {
-    const tau2_i = Zstd.map(z => Math.exp(dot(z, gamma)));
+  const profileAt = gamma => profileOf(Zstd.map(z => Math.exp(dot(z, gamma))));
+  function profileOf(tau2_i) {
     const w      = vi.map((v, i) => 1 / (v + tau2_i[i]));
     const { beta: coef, rankDeficient, logDetV } = wls(Zloc, yi, w);
     if (rankDeficient) return null;
@@ -1347,20 +1386,16 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
   const vcov_coef = vcov_coef0.map(row => row.map(v => v * s2)), { beta, vcov: vcov_beta } = backToX(back, coef, vcov_coef);
 
   // ---- SE for γ: numerical Hessian of negLL at γ̂ ----
-  // Steps of at most 0.001: if γ runs off to infinity, longer ones give an SE that is not there
-  const steps   = gamma_std.map(g => Math.min(1e-3, Math.max(1e-4, 1e-4 * Math.abs(g))));
-  const H_gamma = numericalHessian(negLL, gamma_std, undefined, steps);
-
-  // γ is not estimable when the likelihood stays flat in some direction, for example when τ² is
-  // estimated as 0. Then the Hessian is not positive definite, or an SE of log τ² is enormous.
-  const H_inv = cholFactor(H_gamma) === null ? null : matInverse(H_gamma);
+  // γ is not estimable when the likelihood stays flat in some direction, for example when τ² is estimated as 0: see usableInverse().
   // With REML the model itself can have such a direction. Rounding errors can then look like a finite SE, so this is not left to the Hessian.
-  const flat = reml && !scaleDetermined(Zloc, Zstd);
-  const vcov_gamma_raw = !flat && H_inv?.every((row, j) => row[j] < 100 ** 2) ? H_inv : null;
-  const vcov_gamma = vcov_gamma_raw
-    ? M.map(r => M.map(c => r.reduce((acc, a, i) => acc + a * dot(vcov_gamma_raw[i], c), 0)))   // M V M'
-    : Array.from({ length: q }, () => Array(q).fill(NaN));
-  const rdGamma    = vcov_gamma_raw === null;
+  const steps = hessianSteps(gamma_std), flat = reml && !scaleDetermined(Zloc, Zstd);
+  const vcov_gamma_raw = flat ? null : usableInverse(numericalHessian(negLL, gamma_std, undefined, steps));
+  const rdGamma = vcov_gamma_raw === null;
+  // Without that: the coefficients that are finite all the same. `scale`: γ = back·gamma, and the covariance of gamma
+  const partial = rdGamma && !flat ? finiteScale({ vi, Zloc, Zstd, M, reml, tau2_i, LL, profileOf }) : null;
+  const scale = partial ?? (rdGamma ? null : { back: M, gamma: gamma_std, vcov: vcov_gamma_raw }), hasSE = cols => !!scale && cols.every(j => partial?.finite[j] ?? true);
+  const vcov_gamma = Array.from({ length: q }, (_, i) => Array.from({ length: q }, (_, j) => !hasSE([i, j]) ? NaN
+    : scale.back[i].reduce((acc, a, l) => acc + a * dot(scale.vcov[l], scale.back[j]), 0)));              // back V back'
 
   // The search can stop at the maximum and still say that it did not converge: close to it, a step changes the likelihood by less than its rounding errors.
   // So what counts then is how much the log-likelihood could still rise, with gradient g and Hessian H of −LL: ½·g′H⁻¹g.
@@ -1405,8 +1440,8 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
   const QM_locDf = p - 1, { stat: QM_loc, p: QM_locP } = p > 1 ? waldLoc(Array.from({ length: p - 1 }, (_, i) => i + 1)) : { stat: NaN, p: NaN };
 
   // ---- QM for scale moderators (Wald test on γ[1..q-1]) ----
-  const waldScale = cols => waldOf({ back: M, gamma: gamma_std, vcov: vcov_gamma_raw }, cols, df_gamma);
-  const QM_scaleDf = q - 1, { stat: QM_scale, p: QM_scaleP } = q > 1 && !rdGamma ? waldScale(Array.from({ length: q - 1 }, (_, i) => i + 1)) : { stat: NaN, p: NaN };
+  const waldScale = cols => waldOf(scale, cols, df_gamma), allScale = Array.from({ length: q - 1 }, (_, i) => i + 1);
+  const QM_scaleDf = q - 1, { stat: QM_scale, p: QM_scaleP } = q > 1 && hasSE(allScale) ? waldScale(allScale) : { stat: NaN, p: NaN };
 
   // ---- Likelihood ratio test for scale moderators ----
   // Compare full model (q scale params) vs intercept-only scale model (1 scale param). With REML too: X is the same in both (Viechtbauer & López-López,
@@ -1440,13 +1475,13 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
   const scaleModTests = scaleMods.map(({ key }) => {
     const colIdxs = scaleDM.modColMap[key] ?? [];
     const df = colIdxs.length;
-    if (df === 0 || rdGamma) return { name: key, colIdxs, QM: NaN, QMdf: 0, QMp: NaN };
+    if (df === 0 || !hasSE(colIdxs)) return { name: key, colIdxs, QM: NaN, QMdf: 0, QMp: NaN, ...(partial ? { withoutSE: colIdxs.filter(j => !hasSE([j])).length } : {}) };       // how many of its coefficients
     const { stat, p: pv } = waldScale(colIdxs);
     return { name: key, colIdxs, QM: stat, QMdf: df, QMp: pv };
   });
 
   // ---- Are there other solutions, better or equally good? ----
-  const { better, equal } = otherScaleFits({ vi, Zloc, Zscale, Zstd, reml, shown: { gamma: gamma_std, raw: gamma_hat, resid, LL, sure: converged }, profileAt });
+  const { better, equal } = otherScaleFits({ vi, Zloc, Zscale, Zstd, reml, shown: { gamma: gamma_std, raw: gamma_hat, resid, LL, sure: converged || !!partial }, profileAt });
 
   // ---- Fitted values and residuals ----
   const fitted    = rows.map((_, i) => dot(Zloc[i], coef));
@@ -1483,6 +1518,7 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     rankDeficient: false,
     convergence: { converged, iters: opt.iters, maxIters: maxIter,
                    reason: rdGamma ? 'singular_hessian' : !converged ? 'max_iters' : null,        // the first says why there are no SEs
+                   withoutSE: partial && scaleDM.colNames.filter((_, j) => !hasSE([j])),            // the names of the coefficients without an SE if only some have none: see finiteScale(). Otherwise null
                    flat,                               // true: with REML, no data for this model determine γ (scaleDetermined()). The reason is then 'singular_hessian'
                    source: 'bfgs_locScale' },
     studiesUsed: rows,

@@ -38,12 +38,20 @@ export function cellRich(s) {
 // Returns null when converged (or no convergence info), otherwise a
 // structured warning object consumed by ui-render.js, report.js, docx.js.
 // better: a better solution of a location-scale model was found, so other values do not fit "equally well": see betterSolutionNote()
+// equal: the other solutions that fit as well, see equalSolutionNote()
+// convergence.withoutSE: only these scale coefficients have no SEs, because they run off to infinity: see finiteScale() in regression.js
 // convergence.flat: with REML, the design itself leaves the scale coefficients of a location-scale model undetermined: see scaleDetermined() in regression.js
-export function convergenceBadge(convergence, better = null) {
+export function convergenceBadge(convergence, better = null, equal = null) {
   if (!convergence || convergence.converged !== false) return null;
   if (convergence.flat)
     return { severity: 'warn', text: "The scale coefficients cannot be estimated with REML, usually because a category has only one or two studies. One study alone says nothing about its own τ², and two studies that each have their own τ² only about the sum of the two. "
       + `So there are no SEs of γ${better ? "" : ", and other values fit equally well"}. Not valid either: the LR test of the scale moderators, the test of the location moderators, I², and the location coefficients that involve such a category, or their SEs. Combine categories, or use fewer moderators.` };
+  if (convergence.withoutSE) {
+    const names = convergence.withoutSE.map(termLabel), one = names.length === 1;
+    return { severity: 'warn', text: (`${one ? "There is no SE for the scale coefficient" : "There are no SEs for the scale coefficients"} ${listed(names)}, because τ² is estimated as 0 for some studies. `
+      + (better ? "" : `Other values of ${one ? "this coefficient" : "these coefficients"} fit equally well. `)
+      + (better || equal?.length ? "" : "This does not affect the SEs that are shown.")).trim() };
+  }
   if (convergence.reason === 'singular_hessian')
     return { severity: 'warn', text: `The scale coefficients cannot be estimated reliably, usually because τ² is estimated as 0 for some or all studies. Their SEs are not available${better ? "" : ", and other values of γ fit equally well"}. If τ² is 0 for some studies but not for all, I² and the largest τ² are only approximate.` };
   if (GLMM_PROBLEM[convergence.reason])
@@ -768,7 +776,9 @@ export function regressionStudyNote(reg, studies) {
 
 // Why a term has no test of its own, "" if it has one. t: of modTests, locModTests or scaleModTests. A term without columns is a category that all studies
 // have, or an interaction with one: a number that is the same in all studies gives no fit at all
-export const noTermTest = t => t.QMdf > 0 ? "" : t.colIdxs.length ? "no test: there are no SEs of γ"
+// withoutSE: how many coefficients of this term have no SE, if other scale coefficients have one
+export const noTermTest = t => t.QMdf > 0 ? "" : t.withoutSE ? `no test: ${t.withoutSE < t.colIdxs.length ? "some of its coefficients have no SE" : t.withoutSE > 1 ? "its coefficients have no SEs" : "its coefficient has no SE"}`
+  : t.colIdxs.length ? "no test: there are no SEs of γ"
   : t.interaction ? "no test: a moderator in it has only one category in the studies used" : "no test: only one category in the studies used";
 // Are the tests per moderator shown? With one moderator the test is that of the whole model. If it has none, nothing else would say why
 export const showsTermTests = tests => tests?.length > 1 || !!tests?.some(noTermTest);
@@ -1006,21 +1016,29 @@ export function betterSolutionNote(ls) {
   return { severity: 'warn', text: `Another solution of this model fits the data better than the one shown here: its log-likelihood is ${fmt(gain)} higher. So treat these estimates with caution.${sentence(extreme)}` };
 }
 
-// Another solution fits exactly as well, with other scale coefficients: see otherScaleFits() in regression.js. null if there is nothing to say
+// Another solution fits exactly as well, with other scale coefficients: see otherScaleFits() in regression.js. null if there is none.
+// If some coefficients are infinite, the note gives no values of the other solution, because a coefficient can be finite here and infinite there. It only says what cannot be relied on
 export function equalSolutionNote(ls) {
   if (!ls?.equal?.length) return null;
-  const and = list => list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0], several = ls.equal.length > 1;
-  // The coefficients that are clearly different in one of these solutions, with their value there
+  const several = ls.equal.length > 1;
+  // The coefficients that are clearly different in one of these solutions, with their value there. Not those without an SE
   const changed = (names, key, se) => names.flatMap((name, j) => {
     const other = ls.equal.find(f => Math.abs(f[key][j] - ls[key][j]) > 0.001 * se[j]);
     return other ? [{ name: termLabel(name), now: fmtEst(ls[key][j], se[j]), then: fmtEst(other[key][j], se[j]) }] : [];
   });
   const scale = changed(ls.scaleColNames, "gamma", ls.se_gamma), location = changed(ls.locColNames, "beta", ls.se_beta);
+  const usual = "The usual cause is a category with only two studies: often only the sum of their two τ² is known, not which of the two is larger.";
+  if (ls.convergence.withoutSE) {
+    const signs = ls.convergence.withoutSE.filter(name => { const j = ls.scaleColNames.indexOf(name); return ls.equal.some(f => f.gamma[j] * ls.gamma[j] < 0); });
+    const of = (what, names) => names.length ? [`${what} coefficient${names.length > 1 ? "s" : ""} of ${listed(names)}`] : [];
+    const doubtful = [...of("the scale", scale.map(t => t.name)), ...of("the sign of the scale", signs.map(termLabel)), ...of("the location", location.map(t => t.name))];
+    return { severity: "warn", text: "Another solution of this model fits the data exactly as well as the one shown here, with another τ² for some studies. So these data do not tell which is right: do not draw conclusions from "
+      + `${doubtful.length > 1 ? `${doubtful.slice(0, -1).join(", from ")}, or from ${doubtful.at(-1)}` : doubtful[0] ?? "the τ² of single studies"}. ${usual}` };
+  }
   if (!scale.length) return null;
-  return { severity: "warn", text: `${several ? "Other solutions of this model fit" : "Another solution of this model fits"} the data exactly as well as the one shown here, with other scale coefficients: ${and(scale.map(t => `${t.then} in place of ${t.now} for ${t.name}`))}. `
+  return { severity: "warn", text: `${several ? "Other solutions of this model fit" : "Another solution of this model fits"} the data exactly as well as the one shown here, with other scale coefficients: ${listed(scale.map(t => `${t.then} in place of ${t.now} for ${t.name}`))}. `
     + "So these data do not tell which is right: do not draw conclusions from these coefficients, their sign, p-values or intervals"
-    + (location.length ? `, nor from the location coefficient${location.length > 1 ? "s" : ""} of ${and(location.map(t => t.name))}, which differ${location.length > 1 ? "" : "s"} too. ` : ". ")
-    + "The usual cause is a category with only two studies: often only the sum of their two τ² is known, not which of the two is larger." };
+    + (location.length ? `, nor from the location coefficient${location.length > 1 ? "s" : ""} of ${listed(location.map(t => t.name))}, which differ${location.length > 1 ? "" : "s"} too. ` : ". ") + usual };
 }
 
 // note: locationScaleNote(); studies: all studies of the run
@@ -1082,7 +1100,7 @@ export function locationScaleData(ls, ciLevel, note, studies) {
     };
   }
 
-  return { metaLine, locCoef: { headers: locHeaders, rows: locRows, note: locNote }, scaleCoef: { headers: scaleHeaders, rows: scaleRows, note: scaleNote }, modTests, fitted, convergence: convergenceBadge(ls.convergence, ls.better), better: betterSolutionNote(ls), equal: equalSolutionNote(ls) };
+  return { metaLine, locCoef: { headers: locHeaders, rows: locRows, note: locNote }, scaleCoef: { headers: scaleHeaders, rows: scaleRows, note: scaleNote }, modTests, fitted, convergence: convergenceBadge(ls.convergence, ls.better, ls.equal), better: betterSolutionNote(ls), equal: equalSolutionNote(ls) };
 }
 
 // ---------------------------------------------------------------------------

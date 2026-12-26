@@ -2578,15 +2578,21 @@ extreme effects or moderator values. The LR test compares the solution shown wit
 scale moderators, so with the better solution its χ² would be larger.</p>
 <p>No warning does not prove that there is no better solution: no search can promise that. A better one can be missed above all
 with a spline or several scale moderators.</p>
-<p><strong>&ldquo;The scale coefficients cannot be estimated reliably&rdquo;:</strong><br>
+<p><strong>&ldquo;The scale coefficients cannot be estimated reliably&rdquo;, or &ldquo;There is no SE for the scale coefficient ...&rdquo;:</strong><br>
 Usually τ² is estimated as 0 for some or all studies. As log τ² has no lowest value, a scale coefficient then runs off to infinity: the search stops somewhere
-on the way, and there is no SE. If τ² is 0 for some studies only, the other τ² can still change a little on that way, so I² and the largest τ² are only approximate.</p>
+on the way, and there is no SE. If no scale coefficient has an SE and τ² is 0 for some studies only,
+the other τ² can still change a little on that way, so I² and the largest τ² are then only approximate.</p>
+<p>If τ² is 0 for some studies only, such as those of one category, the other scale coefficients can be finite. These have an SE, a test and a confidence interval, and
+the warning names those that do not. If τ² is 0 in the reference category, the intercept and all other categories of that moderator have no SE, because each category is compared with
+the reference. metafor also gives an SE for an infinite coefficient, often of 1,000 or more. That number means nothing, so the app leaves it out.
+If it is not certain which coefficients are finite, none has an SE.</p>
 <p><strong>&ldquo;Another solution fits the data exactly as well&rdquo;:</strong><br>
 Two different sets of scale coefficients can have the same likelihood. The usual cause is a category of a location
 moderator with only two studies. With REML, these two mostly tell only how large the sum of their two τ² is, not which of the
 two is larger. If a scale moderator is +1 and −1 for these two, and 0 for all other studies, then γ and −γ fit exactly
 equally well. The p-value can be very small all the same, in the app and in metafor. The app shows one of the
-solutions and names the coefficients that are different in the other one. Do not draw conclusions from those. Combine categories, or
+solutions and names the coefficients that are different in the other one. If some scale coefficients are infinite, it names them without
+their values there. Do not draw conclusions from what it names. Combine categories, or
 leave out this scale moderator. With ML this is rare: the two studies must also have the same standard error.</p>
 <p><strong>Tests:</strong> z and χ² with the Normal (z) CI method. With t and Knapp-Hartung, t and F with
 k − p degrees of freedom for location and k − q for scale coefficients; Knapp-Hartung also rescales the
@@ -2607,12 +2613,12 @@ SEs of β. As in metafor.</p>
   <li><strong>Scale table:</strong> γ coefficients with SEs, z, p, and CIs.
   The row of the intercept also shows exp(γ₀), as e<sup>x</sup>: the τ² of a study with 0 on all scale
   moderators. QM<sub>scale</sub> is the omnibus Wald test for scale
-  moderators (excluding intercept).</li>
+  moderators (excluding intercept). It is shown only if all their coefficients have an SE.</li>
   <li><strong>LR test:</strong> Likelihood ratio test comparing the model with and
   without scale moderators, both with the same estimator and location moderators. χ²(q−1) under H₀, where q is the
   number of scale parameters.</li>
   <li><strong>Per-moderator tests:</strong> a Wald test for each moderator, shown when the location or the scale model has two or
-  more. A moderator without a test is always shown, with the reason: all studies used are in one category, or γ has no SEs.</li>
+  more. A moderator without a test is always shown, with the reason: all studies used are in one category, or a scale coefficient of it has no SE.</li>
   <li><strong>AIC, BIC and LL:</strong> see <a href="#guide-aic-bic">AIC / BIC</a>.</li>
   <li><strong>Fitted values table:</strong> Shows study-specific τ̂²ᵢ = exp(Zᵢγ̂).</li>
 </ul>
@@ -2642,8 +2648,8 @@ A significant scale coefficient γⱼ means that moderator j predicts heterogene
   Then γ has no SEs or tests, and a warning says what else is not valid. Combine categories, or use fewer
   moderators.</li>
   <li>With few studies scale coefficients are very uncertain: look at their SEs and at warnings
-  before you interpret γ. If τ² is estimated as 0 for some or all studies, γ has no
-  finite estimate; the app then shows a warning and no SEs for γ.</li>
+  before you interpret γ. If τ² is estimated as 0 for some or all studies, some or
+  all scale coefficients have no finite estimate. The app then shows a warning, and no SEs for those.</li>
   <li>Removing all scale moderators restores the standard meta-regression.</li>
 </ul>`,
         citations: [

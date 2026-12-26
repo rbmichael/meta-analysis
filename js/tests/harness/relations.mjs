@@ -214,7 +214,7 @@ function drawStudies(g) {
   const ends = g.pick([[0.005, 0.3], [0.02, 0.06], [0.0005, 0.5]]), names = g.shuffle(["b", "10", "2", "A"]);
   const studies = Array.from({ length: k }, (_, i) => {
     const vi = g.random() < 0.1 ? ends[0] : g.log(...ends), x = g.between(1950, 2020), z = g.normal(), group = names[i < nGroups ? i : g.whole(0, nGroups - 1)];
-    return { label: `Study ${i}`, some: i < 9, group, cluster: `c${i < nClusters ? i : g.whole(0, nClusters - 1)}`, mods: { x, z, cat: group }, ...withVi({}, mu + 0.004 * (x - 1985) + tau * g.normal() + sqrt(vi) * g.normal(), vi) };
+    return { label: `Study ${i}`, some: i < 9, first: group === names[0], group, cluster: `c${i < nClusters ? i : g.whole(0, nClusters - 1)}`, mods: { x, z, cat: group }, ...withVi({}, mu + 0.004 * (x - 1985) + tau * g.normal() + sqrt(vi) * g.normal(), vi) };
   });
   const num = (key, transform = "linear") => ({ key, type: "continuous", transform }), cat = { key: "cat", type: "categorical" }, by = (a, b) => ({ name: `${a}×${b}`, termA: a, termB: b });
   const o = {
@@ -292,6 +292,7 @@ function halfLogXX(d) {
 // changed data, and that moves β by about 1e-4 of its SE. (In `run-relations.mjs 60 17`, dataset 10, it moves LL by 1e-5 too, and that is not tolerated: two studies have almost the same value
 // of the scale moderator, γ is about −30,000, and with ML the search stops 0.0005 below the highest log-likelihood. The app gives no SEs of γ.) For a limit of an interval close to 0, that is much compared with the limit itself: 0.0353 or 0.0358, with an SE of 3
 const nearZero = r => r.convergence?.reason === "singular_hessian" && r.ci_beta[0].some(x => Math.abs(x) < 0.02 * r.se_beta[0]);
+const nearlyEqual = studies => { const same = studies.filter(s => s.first), mean = same.reduce((a, s) => a + s.yi, 0) / same.length; return studies.map(s => s.first ? { ...s, yi: mean + 0.02 * (s.yi - mean) } : s); };
 function locationScale(method) {
   const reml = method === "REML", name = reml ? "location-scale, REML" : "location-scale";
   return [
@@ -306,6 +307,12 @@ function locationScale(method) {
       loose: { LL: 1e-7, LRchi2: 2e-4, se_gamma: x => 5e-3 + APART(x), ciScale0: x => 5e-3 + APART(x), ciScale: x => 5e-3 + APART(x) },
       kinds: { b0: "loc", b: "dif", se_beta: "se", seZ: "se", gam0: "gam", gam: "inv", se_gamma: "inv", tau2_i: "@var", QM_loc: "inv", QM_scale: "inv", LL: reml ? "ll:kp" : "ll:k", LRchi2: "inv", fitted: "@loc", ci0: "locCI", ci: "difCI", ciScale0: "gamCI", ciScale: "invCI", free: "inv", freeScale: "inv", gain: "inv" },
       run: (d, alpha) => { const r = fitScale(d, method, { ciMethod: d.o.ciMethod, alpha }); return { ...r, kp: r.k - r.p, halfLogXX: halfLogXX(d), gain: r.better?.gain ?? 0, seZ: at(r.se_beta, x => x / sqrt(r.s2)), b0: r.beta[0], b: r.beta.slice(1), gam0: r.gamma[0], gam: r.gamma.slice(1), ci0: r.ci_beta[0], ci: r.ci_beta.slice(1), ciScale0: r.ci_gamma[0], ciScale: r.ci_gamma.slice(1), free: r.locModTests?.map(m => m.QM), freeScale: r.scaleModTests?.map(m => m.QM) }; } },
+    // Data in which some scale coefficients are infinite: the effects of the first category are made nearly equal, so its τ² is 0. Which coefficients have an SE (`has`) must not change, except
+    // with another reference category: if that is the one with τ² = 0, no coefficient of its moderator is finite. The number beside it must keep its test
+    { name: `${name}, infinite coefficients`, tol: x => 5e-3 + APART(x), moderators: true, maximum: "LL", severalMaxima: () => 1e-4, ...(reml ? { added: "halfLogXX" } : {}), loose: { LL: 1e-7 }, keep: ["LL", "hasSlope", "slope"],
+      kinds: { has: "inv", hasSlope: "inv", names: "inv", se: "inv", slope: "inv", LL: reml ? "ll:kp" : "ll:k" },
+      run: d => { const r = lsModel(nearlyEqual(d.studies), [], [{ key: "cat", type: "categorical" }, { key: "z", type: "continuous" }], { method }), has = r.se_gamma.map(Number.isFinite);
+        return { ...r, kp: r.k - r.p, halfLogXX: halfLogXX({ studies: d.studies, o: { mods: [] } }), has, hasSlope: has.at(-1), names: r.convergence.withoutSE ?? null, se: r.se_gamma, slope: r.scaleModTests[1].QM }; } },
     // A better solution must exist in both units or in none. `level`: the log-likelihood made independent of the units
     { name: `${name}, better solution`, tol: 2e-3, only: ["very small scale"], kinds: { gain: "inv", level: "inv" },
       run: d => { const r = fitScale(d, method), part = reml ? (r.k - r.p) / r.k : 1; return { gain: r.better?.gain ?? 0, level: r.vi.reduce((a, v) => a + part * Math.log(v) / 2, r.LL) }; } },

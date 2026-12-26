@@ -8848,6 +8848,27 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
       [0.053, 0.083, 0.037, 0.061, 0.068, 0.029, 0.085, 0.06, 0.109, 0.078, 0.117, 0.022, 0.031, 0.069, 0.021, 0.022, 0.118, 0.097, 0.078, 0.055, 0.027, 0.051, 0.074, 0.11, 0.03, 0.073, 0.075, 0.036, 0.035, 0.087, 0.101, 0.046, 0.08, 0.111, 0.07, 0.051, 0.114, 0.095, 0.1, 0.087, 0.027, 0.077, 0.057, 0.028, 0.046, 0.102, 0.082, 0.025, 0.025, 0.094],
       { g: [..."a".repeat(48), "b", "b"], z: [...Array(48).fill(0), 3, -1] }), cat, [num("z")], { method: "REML" });
     cpTrue("  50 studies, not a mirror image", close([many.LL], [-26.598995333]) && both(many, [-2.360355658, -4.367697716, 0.356803590, -1.357712619], [-2.360355990, 1.454913133, 0.356803589, 1.341003304]));
+
+    // The same pair in data in which category b of g has τ² = 0: its coefficient is infinite, all others are finite. Expected: metafor, rma(yi, vi, mods = ~ l, scale = ~ g + z), from two starting
+    // points (alpha.init), and with g:b kept at −60 (alpha), because it stops at −20 otherwise: the same log-likelihood for each. Without that it gives an SE of 5,786 for g:b
+    const zeroRows = make([0.1, 0.9, 0.3, 1.2, -0.4, 0.4, 0.3, 0.31, 0.29, 0.3, 0.32, 1.9, -1.2], [0.02, 0.03, 0.05, 0.04, 0.02, 0.06, 0.03, 0.05, 0.04, 0.03, 0.04, 0.03, 0.05], { l: [..."aaaaaaaaaaabb"], g: [..."aaaaaabbbbbaa"], z: [...Array(11).fill(0), 1, -1] });
+    const zero = lsModel(zeroRows, [{ key: "l", type: "categorical" }], [...cat, num("z")]);
+    cpTrue("one infinite scale coefficient: SEs of the others", close([zero.LL, zero.gamma[0], Math.abs(zero.gamma[2]), zero.se_gamma[0], zero.se_gamma[2], zero.pval_gamma[2], zero.scaleModTests[1].QM], [-3.767781406, -1.34168063, 3.595373055, 0.648582132, 1.569008818, 0.021934904, 5.250941137]));
+    cpTrue("  not converged, none for the infinite one, and its name", zero.convergence.converged === false && zero.convergence.reason === "singular_hessian" && zero.convergence.withoutSE.join() === "g:b"
+      && [zero.se_gamma[1], zero.zval_gamma[1], zero.pval_gamma[1], ...zero.ci_gamma[1], ...zero.vcov_gamma[1], zero.vcov_gamma[0][1], zero.QM_scale, zero.QM_scaleP, zero.scaleModTests[0].QM].every(Number.isNaN) && close([zero.vcov_gamma[0][2], zero.vcov_gamma[2][0]].map(v => v * Math.sign(zero.gamma[2])), [-0.421293212, -0.421293212]));
+    cpTrue("  another solution fits exactly as well: also said then", zero.equal.length === 1 && close([zero.equal[0].gamma[2], Math.abs(zero.beta[1] - zero.equal[0].beta[1])], [-zero.gamma[2], 1.571380719 + 1.498183368]));
+    // The pair in category b, so that z is infinite too: ∞ for one solution, −∞ for the other. Expected: metafor from two starting points (alpha.init, z = 30 and −30), LL −3.7677814061 for both
+    const inZero = lsModel(zeroRows.map((r, i) => i > 10 ? { ...r, mods: { ...r.mods, g: "b" } } : r), [{ key: "l", type: "categorical" }], [...cat, num("z")]), sides = [inZero, ...inZero.equal].sort((a, c) => a.beta[1] - c.beta[1]);
+    cpTrue("  a coefficient that is infinite to either side", inZero.convergence.withoutSE.join() === "g:b,z" && sides.length === 2 && close([inZero.LL, sides[0].beta[1], sides[1].beta[1], inZero.gamma[0], inZero.se_gamma[0]], [-3.7677814061, -1.5004981, 1.5736954, -1.341681, 0.6485821])
+      && sides[0].gamma[2] > 0 && sides[1].gamma[2] < 0);
+    // A study with a tiny τ² may only be far down the slope of x (here one of category a and one of c, with τ² of about 3e-6 times vᵢ): it keeps that τ². With 0 the likelihood is
+    // not quite that of the solution, and all SEs are lost. Expected: metafor, rma(yi, vi, scale = ~ x + g, method = "ML"), also with g:b kept at −20.4 (alpha)
+    const slopeRows = make([1.007, 0.26, 0.413, 0.61, 0.473, 0.234, 0.619, 0.667, 0.222, 0.308, 0.351, 0.158, 0.007, -0.302, 0.44, 0.314, -0.81], [0.031, 0.049, 0.105, 0.088, 0.087, 0.019, 0.145, 0.022, 0.019, 0.158, 0.018, 0.1, 0.106, 0.155, 0.159, 0.03, 0.151],
+      { x: [0.64, -0.03, -1.05, 1.47, -0.05, 0.01, 1, 1.23, -0.12, -0.44, -0.07, -1.96, 0.91, 0.35, 0.21, 0.04, -0.23], g: [..."abccacccaacacbcba"] });
+    const steep = lsModel(slopeRows, [], [num("x"), ...cat], { method: "ML" });
+    cpTrue("  a study far down a slope keeps its own τ²", steep.convergence.withoutSE?.join() === "g:b" && close([steep.LL, ...[0, 1, 3].flatMap(j => [steep.gamma[j], steep.se_gamma[j], steep.pval_gamma[j]])],
+      [-3.173251517, -4.3328011, 3.824252, 0.25722, 5.4554514, 6.085899, 0.37003, -5.1143337, 4.469072, 0.25246]));
+    cpTrue("no field withoutSE if all coefficients have an SE, or none", [mirror, alone, lsModel(zeroRows.slice(6, 11), [], [])].every(f => f.convergence.withoutSE === null));
     // An effect that is a typing error of 5 digits: rounding errors must not look like another solution. In R, optim() from 300 starting points finds one highest maximum only: all 217 fits that reach it have
     // the same γ within 4e-6
     const typo = lsModel(make([191660, -1.4864, -0.47543, 0.76249, -0.71258, -1.3935, 0.40133], [0.09964, 0.1112, 0.06969, 0.03293, 0.1009, 0.02647, 0.1085], { a: [1.62, -1.22, 0.25, -1.21, -0.42, 1.05, 0.33], b: [-1.87, -0.48, 0.14, 0.76, 0.28, -2.58, 0.79],

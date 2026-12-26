@@ -236,22 +236,24 @@ console.log("--- Tests per moderator, moderators with one category, studies left
 }
 
 console.log("--- Location-scale model: a category with one study ---");
-// With REML, that study says nothing about a τ² of its own; with ML it does, but its best τ² is 0. metafor stops with an error for both
+// With REML, that study says nothing about a τ² of its own; with ML it does, but its best τ² is 0. metafor stops with an error for both.
+// With ML and the coefficient of that category kept at −40 (alpha =), metafor gives the SE of the other one
 {
   const yi = [.1, .5, .3, .9, -.2, .4, .6, 1.4], vi = [.02, .03, .05, .04, .02, .06, .03, .05];
   fill("GENERIC", yi.map((y, i) => [`S${i + 1}`, y, vi[i], "", ""]));
   $("modType").value = $("scaleModType").value = "categorical";
   addModerator("g", [..."aaaaaaab"]); addModerator("g", [..."aaaaaaab"], "scaleMod"); addModerator("h", [..."cccccccc"], "scaleMod");
   $("modType").value = $("scaleModType").value = "linear";
-  const DESIGN = "⚠ The scale coefficients cannot be estimated with REML, usually because a category has only one or two studies.", ZERO = "usually because τ² is estimated as 0";
+  const DESIGN = "⚠ The scale coefficients cannot be estimated with REML, usually because a category has only one or two studies.", ZERO = "There is no SE for the scale coefficient g:b, because τ² is estimated as 0 for some studies.";
   for (const [method, says, not] of [["REML", DESIGN, ZERO], ["DL", DESIGN, ZERO], ["ML", ZERO, "with REML"]]) {
     choose("tauMethod", method);
     await run();
     const texts = [screenText("regressionPanel"), ...(await reports()).map(t => between(t, "Location-Scale Model |", "References |"))];
     chk(`${method}: the reason why there are no SEs, on screen and in both reports`, texts.every(t => t.includes(says) && !t.includes(not)), texts[0].slice(0, 900));
     if (method !== "ML") chk("  and that the LR test of the scale moderators is not valid", texts.every(t => t.includes("LR test (scale mods): χ²(1) = 0.000, p > .999") && t.includes("Not valid either: the LR test of the scale moderators,")), texts[0].slice(0, 900));
-    const rows = ["Scale | g | no test: there are no SEs of γ", "Scale | h | no test: only one category in the studies used"];
-    chk("  no test of g, because there are no SEs; only h has one category: on screen and in both reports", rows.every(r => termRows().includes(r) && texts.slice(1).every(t => t.includes(` | ${r} | `))), termRows().join("\n"));
+    if (method === "ML") chk("  the SE, test and interval of the intercept are those of metafor", texts[0].includes("intercept -2.455 0.709 -3.462 < .001 [-3.845, -1.065]") && texts.slice(1).every(t => t.includes(" | intercept | -2.455 | 0.709 | -3.462 | < .001 | [-3.845, -1.065] | ")), texts[1].slice(0, 2500));
+    const rows = [`Scale | g | ${method === "ML" ? "no test: its coefficient has no SE" : "no test: there are no SEs of γ"}`, "Scale | h | no test: only one category in the studies used"];
+    chk("  no test of g, because it has no SE; only h has one category: on screen and in both reports", rows.every(r => termRows().includes(r) && texts.slice(1).every(t => t.includes(` | ${r} | `))), termRows().join("\n"));
     chk("  no message that the search did not converge", $("convergenceToast").hidden, $("convergenceToast").textContent);
   }
   choose("tauMethod", "REML");
@@ -276,6 +278,86 @@ console.log("--- Location-scale model: a category with one study ---");
   chk("very small variances: no SEs, and no message that the search did not converge", $("convergenceToast").hidden && screenText("regressionPanel").includes("Their SEs are not available"), $("convergenceToast").textContent + screenText("regressionPanel").slice(0, 700));
   await has("very small variances", "Their SEs are not available");
   removeTag("scaleModTags", "z"); choose("tauMethod", "REML");
+}
+
+console.log("--- Location-scale model: only some scale coefficients are infinite ---");
+// The effects of studies 11 to 15 are nearly equal, so the τ² of their category is 0. Expected: metafor, rma(yi, vi, scale = ~ g + x), REML, with the infinite coefficient kept at −40 (alpha =).
+// Without that it gives the same, and SEs of about 60,000 for the infinite ones. The names must not be read as HTML
+{
+  const yi = [.1, .9, .3, 1.2, -.4, .3, .7, -.1, .5, .95, .3, .31, .29, .3, .32], vi = [.02, .03, .05, .04, .02, .03, .02, .04, .03, .05, .05, .04, .03, .04, .03], x = [1, 3, 2, 5, 4, 2, 1, 4, 3, 5, 1, 2, 3, 4, 5], NAME = "a<b>c & d";
+  const OLD = "The scale coefficients cannot be estimated reliably, usually because τ² is estimated as 0 for some or all studies. Their SEs are not available, and other values of γ fit equally well. If τ² is 0 for some studies but not for all, I² and the largest τ² are only approximate.";
+  const WHY = "because τ² is estimated as 0 for some studies.", USE = "This does not affect the SEs that are shown.", APPROXIMATE = "only approximate";
+  const start = (groups, withX = true) => {
+    fill("GENERIC", yi.map((y, i) => [`S${i + 1}`, y, vi[i], "", ""]));
+    $("scaleModType").value = "categorical"; addModerator(NAME, groups, "scaleMod"); $("scaleModType").value = "linear";
+    if (withX) addModerator("x", x, "scaleMod");
+  };
+  const all = async () => { await run(); return [screenText("regressionPanel"), ...(await reports()).map(t => between(t, "Location-Scale Model |", "References |"))]; };
+  const stop = names => { for (const name of names) removeTag("scaleModTags", name); };
+  // The numbers of a row of the scale table, the last one with this name: SE, statistic, p and interval
+  const scaleRow = name => [...$("regressionPanel").querySelectorAll("tr")].filter(r => r.cells[0]?.textContent.trim() === name && r.cells.length === 7).map(r => [...r.cells].slice(0, 6).map(c => c.textContent.trim()).join(" | ")).at(-1);
+
+  start([..."aaaaabbbbbccccc"]);
+  for (const [ci, x_row, first] of [["normal", "x | 0.614 | 0.423 | 1.453 | .146 | [-0.214, 1.442]", "intercept | -3.461 | 1.636 | -2.116 | .034 | [-6.666, -0.255]"], ["t", "x | 0.614 | 0.423 | 1.453 | .174 | [-0.316, 1.544]", "intercept | -3.461 | 1.636 | -2.116 | .058 | [-7.060, 0.139]"]]) {
+    choose("ciMethod", ci);
+    const texts = await all(), note = `⚠ There is no SE for the scale coefficient ${NAME}:c, ${WHY} Other values of this coefficient fit equally well. ${USE}`;
+    chk(`${ci}: the note names the infinite coefficient, on screen and in both reports`, texts.every(t => t.includes(note) && !t.includes(APPROXIMATE)), texts.map(t => t.slice(0, 700)).join("\n"));
+    chk(`${ci}: SEs, tests and intervals of the finite ones are those of metafor`, scaleRow("x") === x_row && scaleRow("intercept") === first && texts.slice(1).every(t => t.includes(` | ${x_row} | `) && t.includes(` | ${first} | `)), [scaleRow("x"), scaleRow("intercept"), texts[1].slice(0, 2500)].join("\n"));
+    chk(`${ci}: none for the infinite one`, / \| -\d+(\.\d+)? \| — \| — \| — \| [^\d]*$/.test(scaleRow(`${NAME}:c`)) && texts.slice(1).every(t => t.includes(` | ${scaleRow(`${NAME}:c`)} | `)), scaleRow(`${NAME}:c`));
+    const rows = [`Scale | ${NAME} | no test: some of its coefficients have no SE`, `Scale | x | 2.112 | ${ci === "t" ? "F(1, 11)" : "χ²(1)"} | ${ci === "t" ? ".174" : ".146"}`];
+    chk(`${ci}: a test of x, and why there is none of the category`, rows.every(r => termRows().includes(r) && texts.slice(1).every(t => t.includes(` | ${r} | `))) && !texts.some(t => /QMscale|M scale/.test(t)), termRows().join("\n"));
+    chk(`${ci}: no message that the search did not converge`, $("convergenceToast").hidden, $("convergenceToast").textContent);
+  }
+  choose("ciMethod", "normal");
+  stop([NAME, "x"]);
+
+  // The reference category has τ² = 0: every coefficient of this moderator is infinite, also the intercept
+  start([..."bbbbbcccccaaaaa"]);
+  let texts = await all();
+  chk("the reference category: the intercept and all its categories are named", texts.every(t => t.includes(`⚠ There are no SEs for the scale coefficients intercept, ${NAME}:b and ${NAME}:c, ${WHY} Other values of these coefficients fit equally well. ${USE}`)), texts[0].slice(0, 700));
+  chk("  the other one has its SE", scaleRow("x") === "x | 0.614 | 0.423 | 1.453 | .146 | [-0.214, 1.442]" && termRows().includes(`Scale | ${NAME} | no test: its coefficients have no SEs`), [scaleRow("x"), ...termRows()].join("\n"));
+  stop([NAME, "x"]);
+  // No scale coefficient is finite then without x: the old note, word for word
+  start([..."bbbbbcccccaaaaa"], false);
+  texts = await all();
+  chk("no coefficient is finite: no SEs, and the note for that", texts.every(t => t.includes(`⚠ ${OLD}`) && !t.includes(USE)) && termRows().includes(`Scale | ${NAME} | no test: there are no SEs of γ`), texts[0].slice(0, 700));
+  stop([NAME]);
+
+  // Another solution fits exactly as well (tests.js: "one infinite scale coefficient"): then the SEs do not make z usable
+  const SAME = "Another solution of this model fits the data exactly as well as the one shown here, with another τ² for some studies. So these data do not tell which is right: do not draw conclusions from";
+  const pair = [.1, .9, .3, 1.2, -.4, .4, .3, .31, .29, .3, .32, 1.9, -1.2], v = [.02, .03, .05, .04, .02, .06, .03, .05, .04, .03, .04, .03, .05];
+  fill("GENERIC", pair.map((y, i) => [`S${i + 1}`, y, v[i], "", ""]));
+  $("modType").value = $("scaleModType").value = "categorical"; addModerator("l", [..."aaaaaaaaaaabb"]); addModerator("g", [..."aaaaaabbbbbaa"], "scaleMod"); $("modType").value = $("scaleModType").value = "linear";
+  addModerator("z", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, -1], "scaleMod");
+  texts = await all();
+  chk("another solution fits exactly as well: both notes, without a contradiction", texts.every(t => t.includes(`There is no SE for the scale coefficient g:b, ${WHY} Other values of this coefficient fit equally well.`) && !t.includes(USE) && !t.includes(APPROXIMATE)
+    && t.includes(`${SAME} the scale coefficient of z, or from the location coefficient of l:b. The usual cause`)), texts[0].slice(0, 1200));
+  stop(["g", "z"]);
+  // The two studies in the category with τ² = 0: z is infinite too, to either side. metafor from two starting points: the same log-likelihood, and −1.500 or 1.574 for l:b (p < .001 for both)
+  $("scaleModType").value = "categorical"; addModerator("g", [..."aaaaaabbbbbbb"], "scaleMod"); $("scaleModType").value = "linear"; addModerator("z", [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, -1], "scaleMod");
+  texts = await all();
+  chk("the same with an infinite coefficient: the note names its sign and the location coefficient", texts.every(t => t.includes(`There are no SEs for the scale coefficients g:b and z, ${WHY} Other values of these coefficients fit equally well.`) && !t.includes(USE)
+    && t.includes(`${SAME} the sign of the scale coefficient of z, or from the location coefficient of l:b. `
+      + "The usual cause is a category with only two studies: often only the sum of their two τ² is known, not which of the two is larger.")), texts[0].slice(0, 1400));
+  chk("  and the location coefficient is one of the two of metafor", texts.every(t => /l:b( \||) (-1\.500( \||) 0\.237|1\.574( \||) 0\.190)( \||) /.test(t)), texts[0].slice(0, 1400));
+  removeTag("modTags", "l"); stop(["g", "z"]);
+  // z is finite here (−0.650) and infinite in the other solution, where the search stops at 8.438. metafor with z kept at 8.438, 15 or 30: the same log-likelihood. So that number must not be shown
+  const y10 = [.013, -.044, .018, .001, .284, -.167, -.477, .304, .635, .156], v10 = [.0326, .033, .0203, .0226, .0222, .0459, .0332, .0419, .0327, .0416];
+  fill("GENERIC", y10.map((y, i) => [`S${i + 1}`, y, v10[i], "", ""]));
+  $("modType").value = $("scaleModType").value = "categorical"; addModerator("l", [..."aaaaaaaapp"]); addModerator("g", [..."aaaabbbbab"], "scaleMod"); $("modType").value = $("scaleModType").value = "linear";
+  addModerator("z", [0, 0, 0, 0, 0, 0, 0, 0, 3, -1], "scaleMod");
+  texts = await all();
+  chk("finite here, infinite in the other solution: no number of that one", texts.every(t => t.includes(`${SAME} the scale coefficient of z, or from the location coefficient of l:p. The usual cause`) && !t.includes("8.438")), texts[0].slice(0, 1400));
+  removeTag("modTags", "l"); stop(["g", "z"]);
+
+  // Another solution fits better (R: by 0.188, the highest of optim() from 600 starting points). metafor, with the two infinite coefficients kept at −30: SE 3.457 and 4.928
+  const rows = [[.571, .1139, -.633], [.715, .0643, .575], [.451, .1545, 1.688], [-.313, .1219, -.835], [.482, .1445, .186], [.116, .0143, -1.367], [.291, .0715, .723], [.246, .0274, -.631], [.176, .0279, -1.553], [.38, .0397, .799], [.012, .1107, -.829]];
+  fill("GENERIC", rows.map(([y, w], i) => [`S${i + 1}`, y, w, "", ""])); choose("tauMethod", "ML");
+  addModerator("x", rows.map(r => r[2]), "scaleMod"); $("scaleModType").value = "categorical"; addModerator("g", [..."babcaaacaca"], "scaleMod"); $("scaleModType").value = "linear";
+  texts = await all();
+  chk("another solution fits better: both notes, without a contradiction", texts.every(t => t.includes(`There are no SEs for the scale coefficients g:b and g:c, ${WHY}`) && !t.includes(APPROXIMATE) && t.includes(`${ANOTHER} than the one shown here: its log-likelihood is 0.188 higher`) && !t.includes(USE) && !t.includes("fit equally well")), texts[0].slice(0, 1200));
+  chk("  and the SEs of metafor", scaleRow("intercept") === "intercept | -4.603 | 3.457 | -1.332 | .183 | [-11.379, 2.172]" && scaleRow("x") === "x | 2.299 | 4.928 | 0.467 | .641 | [-7.360, 11.959]", [scaleRow("intercept"), scaleRow("x")].join("\n"));
+  stop(["x", "g"]); choose("tauMethod", "REML");
 }
 
 console.log("--- Location-scale model: another solution fits exactly as well ---");

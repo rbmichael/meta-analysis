@@ -1206,6 +1206,7 @@ export const HELP = {
            "If a wider search finds a solution that fits clearly better, or another one that fits exactly as well, a warning says so. " +
            "With the t and Knapp-Hartung CI methods, t and F tests replace z and χ². " +
            "With REML, the scale coefficients can be undetermined, usually when a category has only one or two studies that each have a τ² of their own; a warning says so. " +
+           "If τ² is estimated as 0 for some studies, such as those of one category, a scale coefficient can be infinite. It then has no SE, and a warning says so. " +
            "Compare AIC, BIC and LL only between fits with the same estimator and studies; REML's AIC, BIC and LR test " +
            "are meant for models with the same location moderators. " +
            "Same as metafor rma(..., scale = ~ ..., method = 'REML' or 'ML') (Viechtbauer & López-López, 2022).",

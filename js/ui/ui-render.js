@@ -24,8 +24,8 @@ import { HELP_LABELS } from "./help-labels.js";
 
 // Returns an HTML string for a yellow convergence-warning chip, or "" if converged.
 const _badgeHTML = badge => badge ? `<div class="convergence-warning">⚠ ${escapeHTML(badge.text)}</div>` : "";
-export function renderConvergenceBadge(convergence, better) {
-  return _badgeHTML(convergenceBadge(convergence, better));
+export function renderConvergenceBadge(convergence, better, equal) {
+  return _badgeHTML(convergenceBadge(convergence, better, equal));
 }
 
 // Build a <span class="mod-tag"> with label text and a remove button.
@@ -390,7 +390,7 @@ export function renderLocationScalePanel(ls, studies, alpha = 0.05, note = "") {
       <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmtIC(ls.AIC)} &nbsp;·&nbsp; BIC&nbsp;=&nbsp;${fmtIC(ls.BIC)} &nbsp;·&nbsp; LL&nbsp;=&nbsp;${fmt(ls.LL)}&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${locationScaleCompare(ls)})</span></span>
     </div>
     <div class="reg-body">
-      ${_noteHTML(note)}${renderConvergenceBadge(ls.convergence, ls.better)}${_badgeHTML(betterSolutionNote(ls))}${_badgeHTML(equalSolutionNote(ls))}${_noteHTML(exactFitNote(ls))}${_studyNoteHTML(ls, studies)}
+      ${_noteHTML(note)}${renderConvergenceBadge(ls.convergence, ls.better, ls.equal)}${_badgeHTML(betterSolutionNote(ls))}${_badgeHTML(equalSolutionNote(ls))}${_noteHTML(exactFitNote(ls))}${_studyNoteHTML(ls, studies)}
       <p style="margin:4px 0 2px;font-weight:600;font-size:0.95em">Location model — E[yᵢ] = Xᵢβ</p>
       <table class="reg-table">
         <thead><tr>
