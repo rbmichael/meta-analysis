@@ -2004,6 +2004,9 @@ given that they are significant, are uniformly distributed at the true effect.</
 direction of the fixed-effect estimate. Significant results in the opposite direction are left
 out, as the authors recommend, and their number is shown. If there are many, p-uniform is not
 a good choice.</p>
+<p><strong>P-values used:</strong> they come from each study's effect and standard error, using
+the normal distribution. If a paper decides by each study's t-test which results are significant,
+its results can differ from the app's, mainly with small studies.</p>
 <p><strong>Key quantities:</strong></p>
 <ul>
   <li><strong>Estimate</strong> — the effect size at which the conditional p-values average
