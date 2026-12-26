@@ -7770,12 +7770,14 @@ var App = (() => {
       return { a, b, c };
     };
     const x = tieStats(t), y = tieStats(vi);
+    if (x.b === k * (k - 1) || y.b === k * (k - 1))
+      return { tau: NaN, S: 0, z: NaN, p: NaN, same: y.b === k * (k - 1) ? "variance" : "effect" };
     const varS = (k * (k - 1) * (2 * k + 5) - x.a - y.a) / 18 + x.b * y.b / (2 * k * (k - 1)) + x.c * y.c / (9 * k * (k - 1) * (k - 2));
-    const z = varS > 0 ? S / Math.sqrt(varS) : 0;
+    const z = S / Math.sqrt(varS);
     const p = x.b === 0 && y.b === 0 && k < 50 ? kendallExactP(S, k) : Math.min(1, 2 * (1 - normalCDF(Math.abs(z))));
     const pairs = k * (k - 1);
     const denom = Math.sqrt((pairs - x.b) * (pairs - y.b)) / 2;
-    return { tau: denom > 0 ? S / denom : 0, S, z, p };
+    return { tau: S / denom, S, z, p };
   }
   function kendallExactP(S, k) {
     let prob = [1];
@@ -8544,6 +8546,9 @@ var App = (() => {
       ci: [transform(ci[0]), transform(ci[1])]
     };
   }
+  function clesOf(type, m) {
+    return Object.hasOwn(CLES_TYPES, type) ? { ...clES(m.RE, [m.ciLow, m.ciHigh]), rough: CLES_TYPES[type] } : null;
+  }
   function estimateTau2(studies, method) {
     const r = (TAU2_FN[method] ?? TAU2_FN.DL)(studies, null);
     return typeof r === "object" ? r.tau2 : r;
@@ -8677,7 +8682,7 @@ var App = (() => {
     _byMethod.set(_cacheKey, _result);
     return _result;
   }
-  var _metaCache, _ITER_REML, _ITER_ML, _ITER_PM, _ITER_STD, TAU2_FN;
+  var CLES_TYPES, _metaCache, _ITER_REML, _ITER_ML, _ITER_PM, _ITER_STD, TAU2_FN;
   var init_analysis = __esm({
     "js/stats/analysis.js"() {
       init_utils();
@@ -8696,6 +8701,7 @@ var App = (() => {
       init_regression();
       init_selection();
       init_robust();
+      CLES_TYPES = { SMD: false, SMDH: false, SMD_paired: true, SMD1: true, SMCC: true };
       _metaCache = /* @__PURE__ */ new WeakMap();
       _ITER_REML = 500;
       _ITER_ML = 100;
@@ -9254,7 +9260,7 @@ var App = (() => {
       [profile.label + " \u2014 Fixed Effect (FE)", `${fmtEst(FE_disp)}, ${seName(profile)} = ${fmtEst(m.seFE)}, ${widthCiLabel} ${fmtInterval(feCi.lb, feCi.ub)}${onScale(m.FE, m.FE - feZ * m.seFE, m.FE + feZ * m.seFE)}`],
       ...!isMHorPeto ? [[profile.label + " \u2014 Random Effects (RE)", `${fmtEst(RE_disp)}, ${seName(profile)} = ${fmtEst(m.seRE)}, ${widthCiLabel} ${fmtInterval(ci.lb, ci.ub)}${onScale(m.RE, m.ciLow, m.ciHigh)}`]] : [],
       ...isMHorPeto ? [[widthCiLabel, `${fmtInterval(ci.lb, ci.ub)}  \xB7  ${seName(profile)} = ${fmtEst(m.seFE)}`]] : [],
-      ...cles ? [["CLES (RE)", `${fmtEst(cles.estimate)} ${fmtInterval(cles.ci[0], cles.ci[1])}`]] : [],
+      ...cles ? [["CLES (RE)", `${fmtEst(cles.estimate)} ${fmtInterval(cles.ci[0], cles.ci[1])}${cles.rough ? ` (${CLES_ROUGH})` : ""}`]] : [],
       ...RE_adj !== null ? [[
         "RE (trim-and-fill adjusted)",
         `${fmtEst(RE_adj)}, ${seName(profile)} = ${fmtEst(mAdjusted.seRE)}, ${widthCiLabel} ${fmtInterval(profile.transform(mAdjusted.ciLow), profile.transform(mAdjusted.ciHigh))}  \xB7  \u03C4\xB2 = ${fmtEst(mAdjusted.tau2)}` + (anyCluster(studies) ? "  \xB7  not cluster-robust" : "")
@@ -9270,7 +9276,7 @@ var App = (() => {
         `${fmtInterval(profile.transform(m.robustCiLow), profile.transform(m.robustCiHigh))}  \xB7  ${seName(profile)}\u202F=\u202F${fmtEst(m.robustSE)}  \xB7  <em>t</em>(${m.robustDf})\u202F=\u202F${fmt(m.robustStat)}, <em>p</em> ${fmtP_APA(m.robustPval)}${m.allSingletons ? "  \xB7  all singletons (HC-robust)" : ""}`
       ]] : []
     ];
-    const note = isMHorPeto ? `Fixed-effect pooling (${methodLabel}) \u2014 RE estimate, \u03C4\xB2, and prediction interval not applicable. FE = fixed effect; CI = confidence interval.` : `FE = fixed effect${m.isGLMM ? " (the same model with \u03C4\xB2 = 0)" : ""}; RE = random effects; CI = confidence interval; PI = prediction interval${isFinite(m.predLow) ? ` (Higgins et al., 2009, with ${ciMethod === "normal" ? "the normal distribution" : "t(k \u2212 1)"} instead of t(k \u2212 2))` : ""}.${cles ? " CLES = common language effect size = \u03A6(g/\u221A2); probability that a randomly drawn score from group 1 exceeds group 2 (McGraw & Wong, 1992)." : ""}${sentence(noSpreadNote(m))}${m.isClustered ? " Robust CI uses cluster-robust (sandwich) standard errors." : ""}${m.isGLMM ? sentence(GLMM_NOTE) + (rows.some(([, v]) => v.includes("\u221E")) ? " \u221E = no limit on that side." : "") + sentence(leftOutNote(m)) : ""}`;
+    const note = isMHorPeto ? `Fixed-effect pooling (${methodLabel}) \u2014 RE estimate, \u03C4\xB2, and prediction interval not applicable. FE = fixed effect; CI = confidence interval.` : `FE = fixed effect${m.isGLMM ? " (the same model with \u03C4\xB2 = 0)" : ""}; RE = random effects; CI = confidence interval; PI = prediction interval${isFinite(m.predLow) ? ` (Higgins et al., 2009, with ${ciMethod === "normal" ? "the normal distribution" : "t(k \u2212 1)"} instead of t(k \u2212 2))` : ""}.${cles ? ` CLES = common language effect size = \u03A6(g/\u221A2)${cles.rough ? "" : "; probability that a randomly drawn score from group 1 exceeds group 2"} (McGraw & Wong, 1992).` : ""}${sentence(noSpreadNote(m))}${m.isClustered ? " Robust CI uses cluster-robust (sandwich) standard errors." : ""}${m.isGLMM ? sentence(GLMM_NOTE) + (rows.some(([, v]) => v.includes("\u221E")) ? " \u221E = no limit on that side." : "") + sentence(leftOutNote(m)) : ""}`;
     return {
       settings,
       rows: noResult(m) ? rows.map(([label]) => [label, "\u2014"]) : rows,
@@ -10139,7 +10145,7 @@ var App = (() => {
     });
     return { title: "Individual study effect sizes", headers, rows: dataRows };
   }
-  var MISSING_R_NOTE, BAYES_CLUSTER_NOTE, GLMM_MODEL, GLMM_PROBLEM, poolingLabel, noResult, h2, termLabel, lsTau2, seName, pooledK, leftOutNote, GLMM_COUNTS_NOTE, GLMM_NOTE, GLMM_STUDY_NOTE, GLMM_WEIGHT_NOTE, GLMM_MARKER_NOTE, NO_ESTIMATE_NOTE, arrowNote, inverseVarianceNote, regressionMethod, locationScaleMethod, locationScaleNote, locationScaleCompare, AIC_APPROXIMATE, regressionCompare, withNote, ciMethodName, glmmTableNote, glmmForestNote, glmmLooNote, GLMM_ESTIMATOR_NOTE, pubBiasIvNote, noSpreadNote, flat, exactFitNote, NO_ROBUST_SE, rveNote, changesSignificance, looNote, influenceNote, LEFT_OUT, noBiasTest, noBeggTest, noWaapTest, anyCluster, subgroupNotes, orchardNote, sdScaleNote, sentence, centredNote, TRIM_FILL_REASONS, trimFillProblem, trimFillText, CUMULATIVE_ORDER, cumulativeNote, qPvalue, goshSampleLine, orwinNotCalculated, P_CURVE_VERDICT, isThere, pCurveProblem, pUniformProblem, SEL_WEIGHT_FN, selModelProblem, influenceFlags, influenceThresholds, deltaTau2Text, deltaEstimateText, REG_CI_LABEL, regressionModelNote, noTermTest, showsTermTests, termTestCount, hasRegressionLrt, regressionLrtNote, REG_GLMM_FITTED_NOTE, listed, NONE_IN_A_GROUP, ALL_LACK, EMPTY_COMBINATION, ALL_AT_AN_END, collinearText, splineText, residualSize, noResidualNote, permutationNote, TAU_METHOD_LABELS, LOO_TOO_FEW, bayesScaleNote, mvTypical, mvTau2;
+  var MISSING_R_NOTE, BAYES_CLUSTER_NOTE, GLMM_MODEL, GLMM_PROBLEM, poolingLabel, noResult, h2, termLabel, lsTau2, seName, pooledK, leftOutNote, GLMM_COUNTS_NOTE, GLMM_NOTE, GLMM_STUDY_NOTE, GLMM_WEIGHT_NOTE, GLMM_MARKER_NOTE, NO_ESTIMATE_NOTE, arrowNote, inverseVarianceNote, regressionMethod, locationScaleMethod, locationScaleNote, locationScaleCompare, AIC_APPROXIMATE, regressionCompare, withNote, ciMethodName, glmmTableNote, glmmForestNote, glmmLooNote, GLMM_ESTIMATOR_NOTE, pubBiasIvNote, noSpreadNote, flat, exactFitNote, NO_ROBUST_SE, rveNote, changesSignificance, looNote, influenceNote, LEFT_OUT, noBiasTest, noBeggTest, CLES_ROUGH, noWaapTest, anyCluster, subgroupNotes, orchardNote, sdScaleNote, sentence, centredNote, TRIM_FILL_REASONS, trimFillProblem, trimFillText, CUMULATIVE_ORDER, cumulativeNote, qPvalue, goshSampleLine, orwinNotCalculated, P_CURVE_VERDICT, isThere, pCurveProblem, pUniformProblem, SEL_WEIGHT_FN, selModelProblem, influenceFlags, influenceThresholds, deltaTau2Text, deltaEstimateText, REG_CI_LABEL, regressionModelNote, noTermTest, showsTermTests, termTestCount, hasRegressionLrt, regressionLrtNote, REG_GLMM_FITTED_NOTE, listed, NONE_IN_A_GROUP, ALL_LACK, EMPTY_COMBINATION, ALL_AT_AN_END, collinearText, splineText, residualSize, noResidualNote, permutationNote, TAU_METHOD_LABELS, LOO_TOO_FEW, bayesScaleNote, mvTypical, mvTau2;
   var init_sections = __esm({
     "js/io/sections.js"() {
       init_format();
@@ -10202,7 +10208,8 @@ var App = (() => {
       influenceNote = (rows) => rows.some((r) => ["DFBETA", "DFFITS", "covRatio", "cookD", "stdResidual"].some((key) => !isFinite(r[key]))) ? "\u2014 = cannot be calculated: an SE is 0, because the effects do not differ, or because one study has all the weight." : "";
       LEFT_OUT = { counts: "no 2\xD72 counts", sizes: "no sample sizes", tiny: "a sample size below 2", empty: "a group without people", none: "no events", all: "only events" };
       noBiasTest = (r) => !r || isFinite(r.interceptP) ? "" : r.singularMatrix ? `the same ${r.same ?? "precision"} in all studies` : r.noResiduals ? "all studies are exactly on the line" : tooFew(r);
-      noBeggTest = (r) => isFinite(r?.p) ? "" : "k < 3";
+      noBeggTest = (r) => isFinite(r?.p) ? "" : r?.same ? `the same ${r.same} in all studies` : "k < 3";
+      CLES_ROUGH = "only rough: the formula is for two independent groups";
       noWaapTest = (r) => isFinite(r?.p) ? "" : !(r?.k > 1) ? "one study" : r.fallback || r.kAdequate === r.k ? "the effects do not differ" : `the effects of the ${r.kAdequate} studies with enough power do not differ`;
       anyCluster = (studies) => studies.some((s) => !s.filled && s.cluster?.trim());
       subgroupNotes = ({ subgroup, m, studies = [] }) => [
@@ -12026,7 +12033,7 @@ var App = (() => {
     }
     const symbolOf = (p) => hasGroups ? groupSymbol(T, allGroups.indexOf(p.group)) : { index: 0, fill: T.accent, stroke: T.bgSurface };
     const labels = [];
-    pts.forEach((p) => {
+    [...pts].sort((a, b) => b.N - a.N).forEach((p) => {
       const cx = x(p.px);
       const cy = y(p.py);
       const r = Math.max(rScale(p.N), 3);
@@ -13131,7 +13138,7 @@ var App = (() => {
       msgLoneGroup = (group, label) => `Group \u201C${escapeHTML(group)}\u201D has only one study (${escapeHTML(label)}).`;
       msgFewStudies = (minK, context) => `Fewer than ${minK} studies \u2014 ${context}`;
       msgTinyVariance = () => "One or more studies have extremely small variance (may inflate weights)";
-      msgMinVarClamp = (label) => `${escapeHTML(label)}: variance clamped to minimum floor (1e-8) \u2014 study assigned minimum weight`;
+      msgMinVarClamp = (label) => `${label}: the variance is set to 1e-8, the lowest that the app uses. The study can get a very large weight, and trim-and-fill can find another number of missing studies.`;
     }
   });
 
@@ -13334,6 +13341,44 @@ var App = (() => {
     }
   });
 
+  // js/io/png.js
+  function crc32(bytes) {
+    let c = 4294967295;
+    for (const b of bytes) {
+      c ^= b;
+      for (let i = 0; i < 8; i++) c = c & 1 ? c >>> 1 ^ 3988292384 : c >>> 1;
+    }
+    return (c ^ 4294967295) >>> 0;
+  }
+  function pngWithDpi(bytes, dpi) {
+    const chunk = new Uint8Array(21), view = new DataView(chunk.buffer), perMetre = Math.round(dpi / 0.0254);
+    view.setUint32(0, 9);
+    chunk.set([112, 72, 89, 115], 4);
+    view.setUint32(8, perMetre);
+    view.setUint32(12, perMetre);
+    chunk[16] = 1;
+    view.setUint32(17, crc32(chunk.subarray(4, 17)));
+    const parts = [bytes.subarray(0, HEADER_END), chunk], old = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    for (let at2 = HEADER_END; at2 + 12 <= bytes.length; ) {
+      const end = at2 + 12 + old.getUint32(at2);
+      if (String.fromCharCode(...bytes.subarray(at2 + 4, at2 + 8)) !== "pHYs") parts.push(bytes.subarray(at2, end));
+      at2 = end;
+    }
+    const out2 = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0;
+    for (const p of parts) {
+      out2.set(p, at);
+      at += p.length;
+    }
+    return out2;
+  }
+  var HEADER_END;
+  var init_png = __esm({
+    "js/io/png.js"() {
+      HEADER_END = 33;
+    }
+  });
+
   // js/io/export.js
   function resolveCSSColor(cssExpr) {
     const el = document.createElement("span");
@@ -13489,13 +13534,14 @@ var App = (() => {
   function exportPNG(svgEl, filename = "plot.png", scale = 3) {
     if (!svgEl) return;
     rasteriseSVG(svgEl, scale).then(({ canvas }) => {
-      canvas.toBlob((blob) => {
+      canvas.toBlob(async (blob) => {
         if (!blob) {
           console.error("exportPNG: canvas.toBlob returned null. Falling back to SVG export.");
           exportSVG(svgEl, filename.replace(/\.png$/i, ".svg"));
           return;
         }
-        downloadBlobObject(blob, filename);
+        const bytes = pngWithDpi(new Uint8Array(await blob.arrayBuffer()), scale * 96);
+        downloadBlobObject(new Blob([bytes], { type: "image/png" }), filename);
       }, "image/png");
     }).catch(() => {
       console.error("exportPNG: failed to rasterise SVG. Falling back to SVG export.");
@@ -13519,6 +13565,7 @@ var App = (() => {
     "js/io/export.js"() {
       init_io();
       init_tiff();
+      init_png();
       init_utils_html();
       VAR_RE = /var\(\s*(--[\w-]+)\s*\)/g;
       onPaper = false;
@@ -14411,8 +14458,7 @@ var App = (() => {
       tfEstimator,
       cumulativeOrder
     } = opts;
-    const SMD_TYPES = /* @__PURE__ */ new Set(["SMD", "SMDH", "SMD_paired", "SMD1", "SMCC"]);
-    const cles = SMD_TYPES.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
+    const cles = clesOf(type, m);
     const ciPct = Math.round((1 - alpha) * 100);
     const ciLabel = `${ciPct}% CI`;
     const forestOptions = {
@@ -17630,7 +17676,7 @@ For large n (\u2265 50) and moderate |r| (0.2\u20130.7) the correction is typica
   the r scale with bias correction.</li>
   <li>Very large studies (n \u2265 200) where the correction is negligible.</li>
 </ul>
-<p>Same as <code>escalc("UCOR")</code> in metafor.</p>`,
+<p>Same as <code>escalc("UCOR")</code> in metafor, except with n = 4: metafor then gives no result.</p>`,
               citations: [
                 "Olkin, I., & Pratt, J. W. (1958). Unbiased estimation of certain correlation coefficients. <em>Annals of Mathematical Statistics, 29</em>(1), 201\u2013211.",
                 "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1\u201348."
@@ -17747,6 +17793,8 @@ variance formula.</p>`,
 correction.</p>
 <p>PAS and PFT are transformed back with sin\xB2(x). A confidence limit can be beyond the range of the arcsine, 0 to \u03C0/2:
 it is then shown as 0 or 1, as in metafor (<code>transf.iarcsin</code>). For 0 of 20 events, PAS gives 0.000 [0.000, 0.047].</p>
+<p>For PFT, metafor also has another back-transformation, <code>transf.ipft</code>. It needs a sample size, and for a pooled result there is
+no single right one: the result depends on the one chosen. The app does not use it, so results that were transformed back with it can differ a little.</p>
 <p><strong>When to use:</strong> PLO is the standard choice. With very rare or very common events the correction of PLO matters: then use PFT or PAS, or pool
 PLO with a <a href="#guide-glmm">GLMM</a>, which needs no continuity correction.</p>`,
               citations: [
@@ -17912,7 +17960,7 @@ and upper limits of the RE confidence interval for d:</p>
 SMD1, and SMCC. Not shown for mean differences (MD), correlations,
 or ratio-scale effects. The formula assumes normality and equal within-group
 variances, and two independent groups. SMD paired, SMD1 and SMCC do not compare two independent groups, so there
-the CLES is only a rough translation of d.</p>`,
+the CLES is only a rough translation of d. The results and the reports say so.</p>`,
               citations: [
                 "McGraw, K. O., & Wong, S. P. (1992). A common language effect size statistic. <em>Psychological Bulletin, 111</em>(2), 361\u2013365."
               ]
@@ -18698,7 +18746,7 @@ variances. It tests whether small studies have systematically larger or smaller 
 large ones.</p>
 <p>It usually has less power than Egger's test, but one extreme study matters less. The app gives a result from
 3 studies on, but the test has little power with few studies. The p-value is exact with fewer than 50 studies and
-no ties, and otherwise uses the normal distribution.</p>`,
+no ties, and otherwise uses the normal distribution. If all effects or all variances are equal, there is nothing to rank, and so no test.</p>`,
               citations: [
                 "Begg, C. B., & Mazumdar, M. (1994). Operating characteristics of a rank correlation test for publication bias. <em>Biometrics, 50</em>(4), 1088\u20131101."
               ]
@@ -20451,7 +20499,8 @@ server.</p>`,
 (<code>transf.iabt</code>, <code>transf.iahw</code>). For \u03B1 = 0.05 with 3 items and 12 people, ABT gives 0.050 [0.000, 0.675]. ARAW has no
 transformation, so its limits are shown as they are.</p>
 
-<p>All three are the same as in metafor's <code>escalc()</code>.</p>`,
+<p>All three are the same as in metafor's <code>escalc()</code>, but the app leaves out a study with an \u03B1 of 0 or below, which metafor accepts.
+Such an \u03B1 means that the items do not measure the same thing, or that some of them were not reversed before scoring.</p>`,
               citations: [
                 "Feldt, L. S. (1965). The approximate sampling distribution of Kuder-Richardson reliability coefficient twenty. <em>Psychometrika, 30</em>(3), 357\u2013370.",
                 "Bonett, D. G. (2002). Sample size requirements for testing and estimating coefficient alpha. <em>Journal of Educational and Behavioral Statistics, 27</em>(4), 335\u2013340.",
@@ -27423,13 +27472,16 @@ structure then.</p>`,
     const { chk: bchk, chkNaN: bchkNaN, chkTrue: bchkTrue } = makeChk(() => {
       biasPass = false;
     }, 1e-4);
-    console.log("--- Begg: symmetric funnel (equal vi) ---");
+    console.log("--- Begg: equal variances, or equal effects ---");
     {
       const s = [{ yi: 0, vi: 1, se: 1 }, { yi: 1, vi: 1, se: 1 }, { yi: 3, vi: 1, se: 1 }];
       const b = beggTest(s);
-      bchk("S = 0", b.S, 0, 1e-9);
-      bchk("\u03C4 = 0", b.tau, 0, 1e-9);
-      bchk("p = 1", b.p, 1, 1e-6);
+      bchkNaN("equal variances: no \u03C4", b.tau);
+      bchkNaN("equal variances: no p", b.p);
+      bchkTrue("equal variances: reason", noBeggTest(b) === "the same variance in all studies");
+      const e = beggTest([0.1, 0.2, 0.4].map((vi) => ({ yi: 0.3, vi, se: Math.sqrt(vi) })));
+      bchkTrue("equal effects: no test, and the reason", isNaN(e.tau) && isNaN(e.p) && noBeggTest(e) === "the same effect in all studies");
+      bchkTrue("two equal variances of three: a test", isFinite(beggTest([[0, 1], [1, 1], [3, 2]].map(([yi2, vi]) => ({ yi: yi2, vi, se: Math.sqrt(vi) }))).p));
     }
     console.log("--- Begg: all-discordant funnel (S = \u22123) ---");
     {
@@ -27445,6 +27497,7 @@ structure then.</p>`,
     }
     console.log("--- Begg: k < 3 \u2192 NaN ---");
     bchkNaN("k=2 \u2192 NaN p", beggTest([{ yi: 0, vi: 1 }, { yi: 1, vi: 1 }]).p);
+    bchkTrue("k=2: reason", noBeggTest(beggTest([{ yi: 0, vi: 1 }, { yi: 1, vi: 1 }])) === "k < 3");
     console.log("--- FAT-PET: pure effect (yi = 0.5, varying vi) ---");
     {
       const s = [
@@ -32872,6 +32925,7 @@ structure then.</p>`,
       init_utils();
       init_profiles();
       init_constants();
+      init_png();
       init_quadrature();
       init_selection();
       init_ui_warnings();
@@ -33919,7 +33973,8 @@ structure then.</p>`,
         }
         console.log("--- bfgs (maxIter=1) ---");
         {
-          const r = bfgs(([x]) => ({ f: (x - 10) ** 2, g: [2 * (x - 10)] }), [0], { maxIter: 1 });
+          const f = ([x, y]) => (1 - x) ** 2 + 100 * (y - x * x) ** 2, r = bfgs(f, [-1.2, 1], { maxIter: 1 });
+          cpTrue("one step down, not at the minimum", f(r.x) < f([-1.2, 1]) && f(r.x) > 1);
           cpTrue("converged === false", r.converged === false);
           cpTrue("iters = 1", r.iters === 1);
         }
@@ -34519,8 +34574,15 @@ structure then.</p>`,
           const msg = msgMinVarClamp("Smith 2023");
           mvChkTrue("msgMinVarClamp contains label", msg.includes("Smith 2023"));
           mvChkTrue("msgMinVarClamp contains 1e-8", msg.includes("1e-8"));
-          const escaped = msgMinVarClamp("<script>");
-          mvChkTrue("msgMinVarClamp escapes HTML", !escaped.includes("<script>") && escaped.includes("&lt;script&gt;"));
+          mvChkTrue("msgMinVarClamp is plain text", msgMinVarClamp("A & B").startsWith("A & B: "));
+          mvChkTrue("msgMinVarClamp: a large weight", /large weight/.test(msg) && !/minimum weight/.test(msg));
+        }
+        {
+          const PHYS = "000000097048597300002c4b00002c4b01a53d96a9";
+          const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+          const png = Uint8Array.from([...Array(33).keys(), 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]), out2 = pngWithDpi(png, 288);
+          mvChkTrue("PNG, 288 dpi: the chunk, and the rest as it was", hex(out2) === hex(png.subarray(0, 33)) + PHYS + hex(png.subarray(33)));
+          mvChkTrue("PNG with a resolution: replaced, not added", hex(pngWithDpi(pngWithDpi(png, 96), 288)) === hex(out2));
         }
         console.log(mvPass ? "\n\u2705 ALL MIN_VAR AUDIT TRAIL TESTS PASSED" : "\n\u274C SOME MIN_VAR AUDIT TRAIL TESTS FAILED");
       }
@@ -34688,7 +34750,7 @@ structure then.</p>`,
           const s = metaRegression(set(Y).map((d, i) => ({ ...d, x: +(i === 0) })), [reg("x")], "DL"), t = regressionFittedData(s);
           exTrue("regression: why a study has no standardized residual", Number.isNaN(s.stdResiduals[0]) && t.note.includes("alone determines a coefficient"));
         }
-        exTrue("Begg: p is at most 1", [equal, set(Y, Array(10).fill(0.04))].every((d) => beggTest(d).p <= 1) && beggTest(equal).p === 1);
+        exTrue("Begg: no test if the effects or the variances do not differ", [equal, set(Y, Array(10).fill(0.04))].every((d) => Number.isNaN(beggTest(d).p)));
         {
           const y = [100000.02, 100900, 99800, 101100, 99500, 100300, 99900, 100700], v = [1e-8, 1e6, 8e5, 12e5, 9e5, 7e5, 14e5, 11e5], x = [0.3, 1.1, -0.6, 0.8, -1.2, 0.1, -0.4, 1.7];
           for (const less of [0, 1e5]) near(
@@ -41112,9 +41174,8 @@ structure then.</p>`,
     const clusterBanner = hasClusters ? clusterWarning ? `<div class="reg-note" style="color:var(${clusterWarning.severity === "info" ? "--fg-muted" : "--color-warning"});margin:2px 0 6px">${clusterWarning.severity === "info" ? "\u2139" : "\u26A0"} ${escapeHTML(clusterWarning.text)}</div>` : m.isClustered ? `<div class="reg-note" style="margin:2px 0 6px">Cluster-robust SEs active (C&nbsp;=&nbsp;${m.clustersUsed} cluster${m.clustersUsed === 1 ? "" : "s"}${m.allSingletons ? " \u2014 all singletons (HC-robust)" : ""}).</div>` : "" : "";
     const robust_ci_disp = m.isClustered ? { lb: profile.transform(m.robustCiLow), ub: profile.transform(m.robustCiHigh) } : null;
     const robustCILine = m.isClustered ? `Robust ${fmtLevel(alpha)} CI ${fmtInterval(robust_ci_disp.lb, robust_ci_disp.ub)} | ${seName(profile)} = ${fmtEst(m.robustSE)} | <em>t</em>(${m.robustDf}) = ${fmt(m.robustStat)} | <em>p</em> ${fmtP_APA(m.robustPval)}${hBtn("cluster.robust")}<br>` : "";
-    const SMD_TYPES = /* @__PURE__ */ new Set(["SMD", "SMDH", "SMD_paired", "SMD1", "SMCC"]);
-    const cles = SMD_TYPES.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
-    const clesLine = cles ? `CLES: ${fmtEst(cles.estimate)} ${fmtInterval(cles.ci[0], cles.ci[1])}${hBtn("pool.cles")}<br>` : "";
+    const cles = clesOf(type, m);
+    const clesLine = cles ? `CLES: ${fmtEst(cles.estimate)} ${fmtInterval(cles.ci[0], cles.ci[1])}${cles.rough ? ` (${CLES_ROUGH})` : ""}${hBtn("pool.cles")}<br>` : "";
     const ciLbl = fmtLevel(alpha) + " CI";
     const showLogScale = !!profile.isLog;
     const seSpan = (se2) => showLogScale || profile.analysisScaleLabel ? "" : `<span class="result-se">SE = ${fmtEst(se2)}</span>`;
@@ -41354,8 +41415,7 @@ structure then.</p>`,
     const { totalPages } = drawForest(all, mForest, { ...forestOpts, page: forestPlot.page });
     renderForestNav(totalPages);
     const elProfileLikScale = document.getElementById("profileLikScale");
-    const SMD_TYPES_REP = /* @__PURE__ */ new Set(["SMD", "SMDH", "SMD_paired", "SMD1", "SMCC"]);
-    const cles = SMD_TYPES_REP.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
+    const cles = clesOf(type, m);
     appState.reportArgs = {
       studies: all,
       m,
@@ -41598,7 +41658,7 @@ structure then.</p>`,
       const _allTermMods = [...moderators, ...interactions.map((ix) => ({ name: ix.name }))];
       renderRegressionPanel(reg ?? {}, method, ciMethod, _allTermMods, alpha, studies, ctx.m.isMH || ctx.m.isPeto ? ivNote : "");
     }
-    document.getElementById("permSection").style.display = appState.results.reg && !appState.results.reg.isGLMM ? "" : "none";
+    document.getElementById("permSection").style.display = appState.results.reg?.p > 1 && !appState.results.reg.isGLMM ? "" : "none";
     appState.results.alpha = alpha;
     _renderForestAndBubbles(ctx);
     if (goshState.result) renderGoshInfo(goshState.result, inverseVarianceNote(ctx, ""));

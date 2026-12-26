@@ -590,7 +590,7 @@ For large n (≥ 50) and moderate |r| (0.2–0.7) the correction is typically
   the r scale with bias correction.</li>
   <li>Very large studies (n ≥ 200) where the correction is negligible.</li>
 </ul>
-<p>Same as <code>escalc("UCOR")</code> in metafor.</p>`,
+<p>Same as <code>escalc("UCOR")</code> in metafor, except with n = 4: metafor then gives no result.</p>`,
         citations: [
           "Olkin, I., & Pratt, J. W. (1958). Unbiased estimation of certain correlation coefficients. <em>Annals of Mathematical Statistics, 29</em>(1), 201–211.",
           "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1–48.",
@@ -711,6 +711,8 @@ variance formula.</p>`,
 correction.</p>
 <p>PAS and PFT are transformed back with sin²(x). A confidence limit can be beyond the range of the arcsine, 0 to π/2:
 it is then shown as 0 or 1, as in metafor (<code>transf.iarcsin</code>). For 0 of 20 events, PAS gives 0.000 [0.000, 0.047].</p>
+<p>For PFT, metafor also has another back-transformation, <code>transf.ipft</code>. It needs a sample size, and for a pooled result there is
+no single right one: the result depends on the one chosen. The app does not use it, so results that were transformed back with it can differ a little.</p>
 <p><strong>When to use:</strong> PLO is the standard choice. With very rare or very common events the correction of PLO matters: then use PFT or PAS, or pool
 PLO with a <a href="#guide-glmm">GLMM</a>, which needs no continuity correction.</p>`,
         citations: [
@@ -884,7 +886,7 @@ and upper limits of the RE confidence interval for d:</p>
 SMD1, and SMCC. Not shown for mean differences (MD), correlations,
 or ratio-scale effects. The formula assumes normality and equal within-group
 variances, and two independent groups. SMD paired, SMD1 and SMCC do not compare two independent groups, so there
-the CLES is only a rough translation of d.</p>`,
+the CLES is only a rough translation of d. The results and the reports say so.</p>`,
         citations: [
           "McGraw, K. O., & Wong, S. P. (1992). A common language effect size statistic. <em>Psychological Bulletin, 111</em>(2), 361–365.",
         ],
@@ -1695,7 +1697,7 @@ variances. It tests whether small studies have systematically larger or smaller 
 large ones.</p>
 <p>It usually has less power than Egger's test, but one extreme study matters less. The app gives a result from
 3 studies on, but the test has little power with few studies. The p-value is exact with fewer than 50 studies and
-no ties, and otherwise uses the normal distribution.</p>`,
+no ties, and otherwise uses the normal distribution. If all effects or all variances are equal, there is nothing to rank, and so no test.</p>`,
         citations: [
           "Begg, C. B., & Mazumdar, M. (1994). Operating characteristics of a rank correlation test for publication bias. <em>Biometrics, 50</em>(4), 1088–1101.",
         ],
@@ -3498,7 +3500,8 @@ server.</p>`,
 (<code>transf.iabt</code>, <code>transf.iahw</code>). For α = 0.05 with 3 items and 12 people, ABT gives 0.050 [0.000, 0.675]. ARAW has no
 transformation, so its limits are shown as they are.</p>
 
-<p>All three are the same as in metafor's <code>escalc()</code>.</p>`,
+<p>All three are the same as in metafor's <code>escalc()</code>, but the app leaves out a study with an α of 0 or below, which metafor accepts.
+Such an α means that the items do not measure the same thing, or that some of them were not reversed before scoring.</p>`,
         citations: [
           "Feldt, L. S. (1965). The approximate sampling distribution of Kuder-Richardson reliability coefficient twenty. <em>Psychometrika, 30</em>(3), 357–370.",
           "Bonett, D. G. (2002). Sample size requirements for testing and estimating coefficient alpha. <em>Journal of Educational and Behavioral Statistics, 27</em>(4), 335–340.",

@@ -110,16 +110,18 @@ export function beggTest(studies) {
     return { a, b, c };
   };
   const x = tieStats(t), y = tieStats(vi);
+  if (x.b === k * (k - 1) || y.b === k * (k - 1))                            // nothing to rank: no test, as in metafor
+    return { tau: NaN, S: 0, z: NaN, p: NaN, same: y.b === k * (k - 1) ? "variance" : "effect" };
   const varS = (k * (k - 1) * (2 * k + 5) - x.a - y.a) / 18
              + x.b * y.b / (2 * k * (k - 1))
              + x.c * y.c / (9 * k * (k - 1) * (k - 2));
 
-  const z = varS > 0 ? S / Math.sqrt(varS) : 0;
+  const z = S / Math.sqrt(varS);
   const p = x.b === 0 && y.b === 0 && k < 50 ? kendallExactP(S, k) : Math.min(1, 2 * (1 - normalCDF(Math.abs(z))));      // normalCDF(0) is not exactly 0.5
 
   const pairs = k * (k - 1);
   const denom = Math.sqrt((pairs - x.b) * (pairs - y.b)) / 2;
-  return { tau: denom > 0 ? S / denom : 0, S, z, p };
+  return { tau: S / denom, S, z, p };
 }
 
 // Exact two-tailed p-value of Kendall's S for k untied pairs.

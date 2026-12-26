@@ -310,6 +310,8 @@ function drawingChecks(expect) {
 
   console.log('--- What the help says ---');
   drawLabbe(crowd.studies, crowd.m, crowd.profile, { type: 'OR' });
+  const sizes = $$('#labbePlot g > [fill-opacity]').map(e => e.__data__.N);
+  expect("L'Abbé plot: the largest studies are drawn first, so that they do not hide small ones", sizes.length === 65 && new Set(sizes).size > 5 && sizes.every((n, i) => !i || n <= sizes[i - 1]));
   const dash = e => (e.getAttribute('stroke-dasharray') ?? 'none') === 'none' ? 'solid' : 'dashed';
   const curve = $$('#labbePlot path[clip-path]')[0], diagonal = $$('#labbePlot line').find(l => +l.getAttribute('x2') > 100 && +l.getAttribute('y2') === 0);
   expect("L'Abbé plot: line of no effect and pooled curve are as the help says", !!curve && !!diagonal && HELP['diag.labbe'].body.includes(`The ${dash(diagonal)} diagonal`) && HELP['diag.labbe'].body.includes(`The ${dash(curve)} curve`));
@@ -560,6 +562,7 @@ export function runPlotTests() {
 
   console.log('--- Groups: a study without a group ---');
   const groupOf = i => ['', 'A', 'B'][i % 3];                                    // the first study has none
+  const looksPerGroup = (marks, look) => ['A', 'B', ''].map(name => new Set(marks.filter(el => (el.__data__.group || '') === name).map(look)).size);
   const grouped = baujatRes => ({ ...baujatRes, points: baujatRes.points.map((p, i) => ({ ...p, group: groupOf(i) })) });
   const labbeGrouped = labbeBinaryStudies.map((s, i) => ({ ...s, group: groupOf(i) }));
   for (const theme of ['default', 'bw'])
@@ -569,7 +572,7 @@ export function runPlotTests() {
       smoke(`${name} theme=${theme}, a study without a group`, id, draw);
       const marks = [...document.querySelectorAll(`#${id} g > [fill-opacity]`)], look = el => [el.getAttribute('fill'), theme === 'bw' ? el.getAttribute('d')?.replace(/[-\d.]+/g, '') : ''].join();
       const labels = [...document.querySelectorAll(`#${id} .legend-text`)].map(t => t.textContent);
-      const ok = marks.length === dots && new Set(marks.map(look)).size === 3 && look(marks[0]) !== look(marks[1]) && ['A', 'B', 'No group'].every(l => labels.includes(l));
+      const ok = marks.length === dots && new Set(marks.map(look)).size === 3 && looksPerGroup(marks, look).every(n => n === 1) && ['A', 'B', 'No group'].every(l => labels.includes(l));
       console.log(`  ${name} theme=${theme}: every study drawn, 3 kinds of marker, "No group" in the legend: ${ok ? 'PASS' : '→ FAIL'}`); ok ? pass++ : fail++;
     }
 

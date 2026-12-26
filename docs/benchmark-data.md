@@ -3442,7 +3442,7 @@ reason. The finite ones are compared with metafor on a sample of these data: "Ta
 
 - **Knapp-Hartung if the effects do not differ at all**, or a regression fits every study: the SE is 0. metafor then prints t = Inf and p < .0001; the app gives the interval without width, but no t or p, and says why. As in metafor, a weighted
   residual sum of squares of at most 2.2e-16 counts as 0.
-- **Begg's test with equal effects or equal variances:** metafor gives no τ and no p. The app gives τ = 0 and p = 1. (Before, equal effects could give τ = 1 with p < .001, from rounding errors.)
+- **Begg's test with equal effects or equal variances:** as metafor, the app gives no τ and no p, and says why. (Until 1.9.0 it gave τ = 0 and p = 1.)
 - **Henmi-Copas with very unequal variances:** metafor's `hc()` stops with an error or uses an integral that is too coarse. With that integral cut into small steps, metafor's own code gives the interval of the app to 9 digits.
 - **GENQM with very unequal variances:** `rma()` stops with an error, so there is no comparison.
 

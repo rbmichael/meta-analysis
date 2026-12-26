@@ -222,11 +222,13 @@ console.log("--- Tests per moderator, moderators with one category, studies left
   choose("mccMethod", "none"); await run();
   $("permRunBtn").click();
   await until("permutation test", () => /\d+ permutations/.test($("permResults").textContent));
+  chk("permutation test: offered", $("permSection").style.display === "");
   chk("permutation test: the same reason", termRows("permResults").includes(`${SITE} | ${ONE}`) && await both(t => t.includes(` | ${SITE} | ${ONE} | — | `) && t.split(ONE).length === 3), termRows("permResults").join("\n"));
   removeTag("modTags", "year");
   fill("OR", bcg); bcg.forEach((_, i) => { modCell(i + 1, SITE).value = "a"; });
   await run();
   chk("the only moderator has one category: said on screen, not folded away, and in both reports", termRows().join() === `${SITE} | ${ONE}` && $("regressionPanel").querySelector("details[open]") && await both(t => t.includes(` | ${SITE} | ${ONE} | — | — | `) && !t.includes("left out of the regression")), termRows().join());
+  chk("  and no permutation test is offered, as there is nothing to permute", $("permSection").style.display === "none");
   // Two such moderators: nothing to correct, so no word about a correction
   add("country", bcg.map(() => "x"), "categorical"); choose("mccMethod", "holm");
   await run();

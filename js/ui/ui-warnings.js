@@ -77,8 +77,9 @@ const msgFewStudies = (minK, context) =>
 const msgTinyVariance = () =>
   "One or more studies have extremely small variance (may inflate weights)";
 
+// Plain text, like the other warnings of collectStudies(): updateValidationWarnings() escapes them
 export const msgMinVarClamp = (label) =>
-  `${escapeHTML(label)}: variance clamped to minimum floor (1e-8) — study assigned minimum weight`;
+  `${label}: the variance is set to 1e-8, the lowest that the app uses. The study can get a very large weight, and trim-and-fill can find another number of missing studies.`;
 
 /**
  * Shared analysis-level pre-checks: no-studies, k<minK, k<3 bias-test, tiny vi.

@@ -544,6 +544,32 @@ async function checkPlotSheet(t) {
   }));
 }
 
+// check "png": the PNG file of a plot says its resolution (pngWithDpi in js/io/png.js), and the browser can still read it
+async function checkPNG(t) {
+  const page = await Page.open(t.browser, t.url, {});
+  try {
+    for (const scale of [1, 3]) {
+      const got = await page.evaluate(async scale => {
+        const { exportPNG } = await import("/js/io/export.js");
+        const host = document.createElement("div");
+        host.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="50"><circle cx="60" cy="25" r="20" fill="red"/></svg>';
+        document.body.append(host);
+        const blob = await new Promise((yes, no) => {
+          URL.createObjectURL = b => { yes(b); return "#"; };
+          HTMLAnchorElement.prototype.click = () => {};
+          setTimeout(() => no(new Error("no file after 10 s")), 10_000);
+          exportPNG(host.firstChild, "plot.png", scale);
+        });
+        const bytes = new Uint8Array(await blob.arrayBuffer()), view = new DataView(bytes.buffer), image = await createImageBitmap(blob);
+        return [blob.type, image.width, image.height, String.fromCharCode(...bytes.subarray(37, 41)), view.getUint32(41), view.getUint32(45), bytes[49]].join();
+      }, scale);
+      const perMetre = { 1: 3780, 3: 11339 }[scale], want = ["image/png", 120 * scale, 50 * scale, "pHYs", perMetre, perMetre, 1].join();   // 96 and 288 dpi
+      if (got !== want) await t.fail("png", `scale ${scale}: ${got}, not ${want}`, page);
+    }
+  } catch (e) { await t.fail("png", e.message, page); }
+  await page.close();
+}
+
 // check "paper": Word reports and prints are for white paper. With the "App default" plot style they must be the same from a dark app as from a
 // light one, colour by colour: every plot of the sheet, the printed report, and the pictures in the Word file. An HTML report saved from a dark
 // app is dark on screen, but printed it has the colours of one from a light app
@@ -2370,8 +2396,8 @@ const PARTS = [
     if (t.wants("gosh-worker")) await checkGoshWorker(t);
     if (t.wants("permutation-worker")) await checkPermutationWorker(t);
   } },
-  { name: "plots", checks: ["plots", "paper"], run: async t => {
-    await Promise.all([["plots", checkPlotSheet], ["paper", checkPaper]].filter(([check]) => t.wants(check)).map(([check, run]) => run(t).catch(e => t.fail(check, e.message))));
+  { name: "plots", checks: ["plots", "png", "paper"], run: async t => {
+    await Promise.all([["plots", checkPlotSheet], ["png", checkPNG], ["paper", checkPaper]].filter(([check]) => t.wants(check)).map(([check, run]) => run(t).catch(e => t.fail(check, e.message))));
   } },
   { name: "offline", checks: ["offline-build"], run: checkOfflineBuild },
   { name: "settings", checks: ["typed-settings"], run: checkTypedSettings },
