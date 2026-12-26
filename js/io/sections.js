@@ -176,7 +176,8 @@ function tooFew({ kUsed, kGiven, leftOut = [] }) {
 }
 export const noBiasTest = r => !r || isFinite(r.interceptP) ? ""
   : r.singularMatrix ? `the same ${r.same ?? "precision"} in all studies` : r.noResiduals ? "all studies are exactly on the line" : tooFew(r);
-export const noBeggTest = r => isFinite(r?.p) ? "" : "k < 3";
+export const noBeggTest = r => isFinite(r?.p) ? "" : r?.same ? `the same ${r.same} in all studies` : "k < 3";
+export const CLES_ROUGH = "only rough: the formula is for two independent groups";
 export const noWaapTest = r => isFinite(r?.p) ? "" : !(r?.k > 1) ? "one study"
   : r.fallback || r.kAdequate === r.k ? "the effects do not differ" : `the effects of the ${r.kAdequate} studies with enough power do not differ`;
 
@@ -276,7 +277,7 @@ export function summaryData(args) {
     [profile.label + " — Fixed Effect (FE)", `${fmtEst(FE_disp)}, ${seName(profile)} = ${fmtEst(m.seFE)}, ${widthCiLabel} ${fmtInterval(feCi.lb, feCi.ub)}${onScale(m.FE, m.FE - feZ * m.seFE, m.FE + feZ * m.seFE)}`],
     ...(!isMHorPeto ? [[profile.label + " — Random Effects (RE)", `${fmtEst(RE_disp)}, ${seName(profile)} = ${fmtEst(m.seRE)}, ${widthCiLabel} ${fmtInterval(ci.lb, ci.ub)}${onScale(m.RE, m.ciLow, m.ciHigh)}`]] : []),
     ...(isMHorPeto  ? [[widthCiLabel, `${fmtInterval(ci.lb, ci.ub)}  ·  ${seName(profile)} = ${fmtEst(m.seFE)}`]] : []),
-    ...(cles        ? [["CLES (RE)", `${fmtEst(cles.estimate)} ${fmtInterval(cles.ci[0], cles.ci[1])}`]] : []),
+    ...(cles        ? [["CLES (RE)", `${fmtEst(cles.estimate)} ${fmtInterval(cles.ci[0], cles.ci[1])}${cles.rough ? ` (${CLES_ROUGH})` : ""}`]] : []),
     ...(RE_adj !== null ? [["RE (trim-and-fill adjusted)",
       `${fmtEst(RE_adj)}, ${seName(profile)} = ${fmtEst(mAdjusted.seRE)}, ${widthCiLabel} ${fmtInterval(profile.transform(mAdjusted.ciLow), profile.transform(mAdjusted.ciHigh))}  ·  τ² = ${fmtEst(mAdjusted.tau2)}`
       + (anyCluster(studies) ? "  ·  not cluster-robust" : "")]] : []),
@@ -294,7 +295,7 @@ export function summaryData(args) {
 
   const note = isMHorPeto
     ? `Fixed-effect pooling (${methodLabel}) — RE estimate, τ², and prediction interval not applicable. FE = fixed effect; CI = confidence interval.`
-    : `FE = fixed effect${m.isGLMM ? " (the same model with τ² = 0)" : ""}; RE = random effects; CI = confidence interval; PI = prediction interval${isFinite(m.predLow) ? ` (Higgins et al., 2009, with ${ciMethod === "normal" ? "the normal distribution" : "t(k − 1)"} instead of t(k − 2))` : ""}.${cles ? " CLES = common language effect size = Φ(g/√2); probability that a randomly drawn score from group 1 exceeds group 2 (McGraw & Wong, 1992)." : ""}${sentence(noSpreadNote(m))}${m.isClustered ? " Robust CI uses cluster-robust (sandwich) standard errors." : ""}${m.isGLMM ? sentence(GLMM_NOTE) + (rows.some(([, v]) => v.includes("∞")) ? " ∞ = no limit on that side." : "") + sentence(leftOutNote(m)) : ""}`;
+    : `FE = fixed effect${m.isGLMM ? " (the same model with τ² = 0)" : ""}; RE = random effects; CI = confidence interval; PI = prediction interval${isFinite(m.predLow) ? ` (Higgins et al., 2009, with ${ciMethod === "normal" ? "the normal distribution" : "t(k − 1)"} instead of t(k − 2))` : ""}.${cles ? ` CLES = common language effect size = Φ(g/√2)${cles.rough ? "" : "; probability that a randomly drawn score from group 1 exceeds group 2"} (McGraw & Wong, 1992).` : ""}${sentence(noSpreadNote(m))}${m.isClustered ? " Robust CI uses cluster-robust (sandwich) standard errors." : ""}${m.isGLMM ? sentence(GLMM_NOTE) + (rows.some(([, v]) => v.includes("∞")) ? " ∞ = no limit on that side." : "") + sentence(leftOutNote(m)) : ""}`;
 
   return {
     settings,

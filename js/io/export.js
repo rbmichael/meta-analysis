@@ -47,11 +47,12 @@
 //      presets embed their own white rect via drawForest(); the default theme
 //      does not, so a dark fallback rect is injected here).
 //
-// Dependencies: io.js (downloadBlob, downloadBlobObject), tiff.js (encodeTIFF)
+// Dependencies: io.js (downloadBlob, downloadBlobObject), tiff.js (encodeTIFF), png.js (pngWithDpi)
 // =============================================================================
 
 import { downloadBlob, downloadBlobObject } from "./io.js";
 import { encodeTIFF } from "./tiff.js";
+import { pngWithDpi } from "./png.js";
 import { xmlSafe } from "../core/utils-html.js";
 
 // Regex that matches a single var(--token) reference (one level, no fallback).
@@ -289,18 +290,20 @@ function rasteriseSVG(svgEl, scale) {
 }
 
 // Download the given SVG element as a .png file.
-// scale controls output resolution (3 = 3× the SVG's pixel dimensions, ~288 dpi).
+// scale controls output resolution (3 = 3× the SVG's pixel dimensions, 288 dpi).
+// The dpi, scale × 96, is written into the file.
 export function exportPNG(svgEl, filename = "plot.png", scale = 3) {
   if (!svgEl) return;
 
   rasteriseSVG(svgEl, scale).then(({ canvas }) => {
-    canvas.toBlob(blob => {
+    canvas.toBlob(async blob => {
       if (!blob) {
         console.error("exportPNG: canvas.toBlob returned null. Falling back to SVG export.");
         exportSVG(svgEl, filename.replace(/\.png$/i, ".svg"));
         return;
       }
-      downloadBlobObject(blob, filename);
+      const bytes = pngWithDpi(new Uint8Array(await blob.arrayBuffer()), scale * 96);
+      downloadBlobObject(new Blob([bytes], { type: "image/png" }), filename);
     }, "image/png");
   }).catch(() => {
     console.error("exportPNG: failed to rasterise SVG. Falling back to SVG export.");

@@ -172,7 +172,17 @@ choose("ciMethod", "normal");
 
 fill("SMD");
 await run();
-await compare("standardised mean differences", `${GENERIC} ${REML} PETERS SUBGROUP ${FIXED_WEIGHTS} CLES`);
+{
+  const ROUGH = "(only rough: the formula is for two independent groups)", EXCEEDS = "a randomly drawn score from group 1 exceeds group 2";
+  const both = await compare("standardised mean differences", `${GENERIC} ${REML} PETERS SUBGROUP ${FIXED_WEIGHTS} CLES`);
+  chk("CLES of two groups: no caution", screenText("results").includes("CLES: ") && !screenText("results").includes(ROUGH) && both.every(t => t.includes(EXCEEDS) && !t.includes(ROUGH)));
+  for (const type of ["SMD_paired", "SMD1", "SMCC"]) {
+    fill(type);
+    await run();
+    const texts = [htmlText(await report()), await wordText()];
+    chk(`CLES of ${type}: only rough, on screen and in both reports`, screenText("results").includes(ROUGH) && texts.every(t => t.includes(ROUGH) && !t.includes(EXCEEDS)), screenText("results").slice(0, 500));
+  }
+}
 
 console.log("--- Few studies: why an analysis has no result, on screen and in both reports ---");
 for (const [name, rows, pcurve, puniform, selection, cites] of [
@@ -211,10 +221,10 @@ await run();
     chk(`one cluster: ${heading}, why there is no result`, sentence.length > 20 && screenText(id).includes(sentence) && both.every(t => t.includes(`${heading} | ⚠`)), `report: ${sentence}; screen: ${screenText(id)}`);
   }
 }
-// Equal effects with equal variances: no FAT-PET, so its paper is not named either
+// Equal effects with equal variances: no Egger, Begg or FAT-PET, so their papers are not named either
 fill("GENERIC", generic([[.5, .04], [.5, .04], [.5, .04], [.5, .04]]));
 await run();
-const EQUAL = `${without(GENERIC, "EGGER FAT FATPET PET10 BLUP")} ${REML} ${FIXED_WEIGHTS}`;
+const EQUAL = `${without(GENERIC, "EGGER BEGG FAT FATPET PET10 BLUP")} ${REML} ${FIXED_WEIGHTS}`;
 await compare("equal effects", EQUAL);
 choose("ciMethod", "KH");
 await run();

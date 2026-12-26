@@ -111,7 +111,7 @@
 //   ui.js calls init() on DOMContentLoaded, which populates dropdowns,
 //   restores any autosave draft, and attaches all event listeners.
 // =============================================================================
-import { clES, testContrast, cumulativeMeta, SELECTION_PRESETS } from "../stats/analysis.js";
+import { clesOf, testContrast, cumulativeMeta, SELECTION_PRESETS } from "../stats/analysis.js";
 import { normalQuantile, chiSquareQuantile, tCritical } from "../core/utils.js";
 import { fmt, fmtBy, fmtCount, fmtEst, fmtInterval, fmtLevel, fmtP_APA as fmtPval, fmtPct, fmtSE, fmtVar } from "../core/format.js";
 import { escapeHTML } from "../core/utils-html.js";
@@ -149,7 +149,7 @@ function getGuide()      { return (_guideMod      ??= import(`./guide.js${_cb}` 
 function getOnboarding() { return (_onboardingMod ??= import(`./onboarding.js${_cb}`).catch(e => { _onboardingMod = null; throw e; })); }
 import { serializeSession, parseSession, missingInputCols } from "../io/session.js";
 import { saveDraft, loadDraft, clearDraft, isOtherDraft, draftStillStored, storedItem, storeItem, DRAFT_KEY } from "../io/autosave.js";
-import { qPvalue, rveDirection, MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, noSpreadNote, rveNote, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, locationScaleNote, orwinNotCalculated, trimFillProblem, pubBiasIvNote,
+import { qPvalue, CLES_ROUGH, rveDirection, MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, noSpreadNote, rveNote, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, locationScaleNote, orwinNotCalculated, trimFillProblem, pubBiasIvNote,
          regressionProblem, regressionBubbleNote, glmmForestNote, cumulativeNote, orchardNote, arrowNote, h2, seName } from "../io/sections.js";
 import { downloadBlob, readTextFile, serializeCSV } from "../io/io.js";
 import { renderLocationScalePanel, renderRegressionPanel,
@@ -3332,10 +3332,9 @@ function _renderPooledPanel(ctx) {
     ? `Robust ${fmtLevel(alpha)} CI ${fmtInterval(robust_ci_disp.lb, robust_ci_disp.ub)} | ${seName(profile)} = ${fmtEst(m.robustSE)} | <em>t</em>(${m.robustDf}) = ${fmt(m.robustStat)} | <em>p</em> ${fmtPval(m.robustPval)}${hBtn("cluster.robust")}<br>`
     : "";
 
-  const SMD_TYPES = new Set(["SMD","SMDH","SMD_paired","SMD1","SMCC"]);
-  const cles = SMD_TYPES.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
+  const cles = clesOf(type, m);
   const clesLine = cles
-    ? `CLES: ${fmtEst(cles.estimate)} ${fmtInterval(cles.ci[0], cles.ci[1])}${hBtn("pool.cles")}<br>`
+    ? `CLES: ${fmtEst(cles.estimate)} ${fmtInterval(cles.ci[0], cles.ci[1])}${cles.rough ? ` (${CLES_ROUGH})` : ""}${hBtn("pool.cles")}<br>`
     : "";
 
   const ciLbl = fmtLevel(alpha) + " CI";
@@ -3553,8 +3552,7 @@ function _renderForestAndBubbles(ctx) {
 
   // ── Report args cache ─────────────────────────────────────────────────────────
   const elProfileLikScale = document.getElementById("profileLikScale");
-  const SMD_TYPES_REP = new Set(["SMD","SMDH","SMD_paired","SMD1","SMCC"]);
-  const cles = SMD_TYPES_REP.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
+  const cles = clesOf(type, m);
 
   appState.reportArgs = {
     studies: all, m, ivMethod: ctx.ivMethod, mIV: ctx.mIV, profile, reg, ls,
@@ -3763,7 +3761,8 @@ function _renderAllResults(ctx) {
     const _allTermMods = [...moderators, ...interactions.map(ix => ({ name: ix.name }))];
     renderRegressionPanel(reg ?? {}, method, ciMethod, _allTermMods, alpha, studies, ctx.m.isMH || ctx.m.isPeto ? ivNote : "");
   }
-  document.getElementById("permSection").style.display = appState.results.reg && !appState.results.reg.isGLMM ? "" : "none";   // not for location-scale models or a GLMM
+  // Not for location-scale models or a GLMM, nor without a coefficient to test (only an intercept, if each moderator has one category)
+  document.getElementById("permSection").style.display = appState.results.reg?.p > 1 && !appState.results.reg.isGLMM ? "" : "none";
 
   appState.results.alpha = alpha;   // of this run, for contrasts tested later
 

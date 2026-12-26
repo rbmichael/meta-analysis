@@ -37,6 +37,8 @@
 //
 //   clES(d, ci)
 //     Common Language Effect Size Φ(d/√2); transforms d CI endpoints.
+//   clesOf(type, m)
+//     The same for a pooled result, or null if the effect type has no CLES.
 //
 // Re-exported from sub-modules via export * (import from here or directly — same binding)
 // -------------------------------------------------------------------------------------
@@ -169,6 +171,14 @@ export function clES(d, ci) {
     estimate: transform(d),
     ci: [transform(ci[0]), transform(ci[1])],
   };
+}
+
+// The effect types with a CLES. True: they do not compare two independent groups, so it is only rough, and is shown with a note (CLES_ROUGH in sections.js)
+const CLES_TYPES = { SMD: false, SMDH: false, SMD_paired: true, SMD1: true, SMCC: true };
+
+/** The CLES of a pooled result m, with `rough`; null for an effect type without one. */
+export function clesOf(type, m) {
+  return Object.hasOwn(CLES_TYPES, type) ? { ...clES(m.RE, [m.ciLow, m.ciHigh]), rough: CLES_TYPES[type] } : null;
 }
 
 // ================ META-ANALYSIS ===============

@@ -38,7 +38,7 @@ import {
   veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel,
   negexpSelModel, betaSelModel, profileLikTau2, bayesMeta, rvePooled,
   meta3level, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, lsModel,
-  henmiCopas, isValidStudy, compute, clES, priorSensitivity,
+  henmiCopas, isValidStudy, compute, clesOf, priorSensitivity,
 } from "../stats/analysis.js";
 import { effectProfiles } from "../core/profiles.js";
 import { trimFill } from "../stats/trimfill.js";
@@ -299,8 +299,7 @@ export function buildReportArgs(r, settings = {}) {
           rveRho, rveMode, threeLevelMethod,
           fsnTrivial, useTF, tfEstimator, cumulativeOrder } = opts;
 
-  const SMD_TYPES = new Set(["SMD", "SMDH", "SMD_paired", "SMD1", "SMCC"]);
-  const cles = SMD_TYPES.has(type) ? clES(m.RE, [m.ciLow, m.ciHigh]) : null;
+  const cles = clesOf(type, m);
 
 
   const ciPct = Math.round((1 - alpha) * 100);

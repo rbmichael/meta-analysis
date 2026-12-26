@@ -3174,10 +3174,10 @@ export function drawLabbe(studies, m, profile, options = {}) {
   // ---- Group colours ----
   const symbolOf = p => hasGroups ? groupSymbol(T, allGroups.indexOf(p.group)) : { index: 0, fill: T.accent, stroke: T.bgSurface };
 
-  // ---- Bubbles ----
+  // ---- Bubbles, the largest first: a small one must not be hidden below it ----
   const labels = [];
 
-  pts.forEach(p => {
+  [...pts].sort((a, b) => b.N - a.N).forEach(p => {
     const cx = x(p.px);
     const cy = y(p.py);
     const r  = Math.max(rScale(p.N), 3);

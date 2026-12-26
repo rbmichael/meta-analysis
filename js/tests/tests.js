@@ -1,6 +1,7 @@
 import { round, transformEffect, chiSquareCDF, chiSquareQuantile, parseCounts, bivariateNormalCDF, normalQuantile, tCritical, fCDF, fTailP, normalCDF, tCDF, logGamma, typicalVariance } from "../core/utils.js";
 import { validateStudy, effectProfiles } from "../core/profiles.js";
 import { MIN_VAR } from "../core/constants.js";
+import { pngWithDpi } from "../io/png.js";
 import { GL20_X, GL20_W, GH30_X, GH30_W } from "../core/quadrature.js";
 import { continuousNLL } from "../stats/selection.js";
 import { msgMinVarClamp } from "../ui/ui-warnings.js";
@@ -18,7 +19,7 @@ import { fmt, fmtBy, fmtEst, fmtSE, fmtVar, fmtSigned, fmtInterval, fmtPct, fmtW
 import { runAnalysisHeadless, computeStudies, buildReportArgs } from "./analysis-headless.js";
 import { summaryData, pubBiasData, regressionData, regressionFittedData, locationScaleData, locationScaleNote, influenceData, subgroupData, studyTableData,
          selModelData, pCurveData, puniformData, rveData, threeLevelData, bayesData,
-         mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData, regressionProblem, noWaapTest, noBiasTest, sensitivityData } from "../io/sections.js";
+         mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData, regressionProblem, noWaapTest, noBiasTest, noBeggTest, sensitivityData } from "../io/sections.js";
 import { buildTableAPA } from "../io/report.js";
 import { docSectionXML, docMVSectionXML } from "../io/docx.js";
 import fixtureSmReml     from "./fixtures/fixture_smd_reml_normal.mjs";
@@ -580,14 +581,17 @@ export function runTests() {
   const { chk: bchk, chkNaN: bchkNaN, chkTrue: bchkTrue } = makeChk(() => { biasPass = false; }, 1e-4);
 
   // ---- Begg's test ----
-  // Equal vi → all sign(vi_i − vi_j) = 0 → S = 0, τ = 0, p = 1
-  console.log("--- Begg: symmetric funnel (equal vi) ---");
+  // Equal vi, or equal yi: nothing to rank, so no test (metafor's ranktest() gives NA), but a reason
+  console.log("--- Begg: equal variances, or equal effects ---");
   {
     const s = [{ yi: 0, vi: 1, se: 1 }, { yi: 1, vi: 1, se: 1 }, { yi: 3, vi: 1, se: 1 }];
     const b = beggTest(s);
-    bchk("S = 0",   b.S,   0, 1e-9);
-    bchk("τ = 0",   b.tau, 0, 1e-9);
-    bchk("p = 1",   b.p,   1, 1e-6);
+    bchkNaN("equal variances: no τ", b.tau);
+    bchkNaN("equal variances: no p", b.p);
+    bchkTrue("equal variances: reason", noBeggTest(b) === "the same variance in all studies");
+    const e = beggTest([0.1, 0.2, 0.4].map(vi => ({ yi: 0.3, vi, se: Math.sqrt(vi) })));
+    bchkTrue("equal effects: no test, and the reason", isNaN(e.tau) && isNaN(e.p) && noBeggTest(e) === "the same effect in all studies");
+    bchkTrue("two equal variances of three: a test", isFinite(beggTest([[0, 1], [1, 1], [3, 2]].map(([yi, vi]) => ({ yi, vi, se: Math.sqrt(vi) }))).p));
   }
 
   // Designed asymmetric case: larger studies (smaller vi) have larger effects.
@@ -610,6 +614,7 @@ export function runTests() {
   // k < 3 → NaN
   console.log("--- Begg: k < 3 → NaN ---");
   bchkNaN("k=2 → NaN p", beggTest([{ yi: 0, vi: 1 }, { yi: 1, vi: 1 }]).p);
+  bchkTrue("k=2: reason", noBeggTest(beggTest([{ yi: 0, vi: 1 }, { yi: 1, vi: 1 }])) === "k < 3");
 
   // ---- FAT-PET ----
   // Pure effect (yi constant, no relationship with SE):
@@ -8651,8 +8656,9 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
 
   console.log("--- bfgs (maxIter=1) ---");
   {
-    // f(x) = (x−10)², minimum at x=10; starting at 0 — one step never suffices.
-    const r = bfgs(([x]) => ({ f: (x - 10) ** 2, g: [2 * (x - 10)] }), [0], { maxIter: 1 });
+    // Rosenbrock's function, minimum 0 at (1, 1): one step cannot reach it. (For a parabola the first step can.)
+    const f = ([x, y]) => (1 - x) ** 2 + 100 * (y - x * x) ** 2, r = bfgs(f, [-1.2, 1], { maxIter: 1 });
+    cpTrue("one step down, not at the minimum", f(r.x) < f([-1.2, 1]) && f(r.x) > 1);
     cpTrue("converged === false", r.converged === false);
     cpTrue("iters = 1",          r.iters === 1);
   }
@@ -9395,7 +9401,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
 //   PR type with x=0, n=100: corrected to 0.5/101, so no clamp
 //   GENERIC type with vi=1e-20: direct tiny positive vi → clampVi(1e-20) = MIN_VAR
 //   PR type with x=10, n=100: p=0.1, vi = 0.0009 > MIN_VAR → no clamp
-//   msgMinVarClamp: output contains the study label and escapes HTML characters
+//   msgMinVarClamp: contains the study label, as plain text (updateValidationWarnings() escapes it)
 {
   console.log("\n===== MIN_VAR AUDIT TRAIL TESTS (A.4) =====\n");
   let mvPass = true;
@@ -9437,8 +9443,17 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
     const msg = msgMinVarClamp("Smith 2023");
     mvChkTrue("msgMinVarClamp contains label",    msg.includes("Smith 2023"));
     mvChkTrue("msgMinVarClamp contains 1e-8",     msg.includes("1e-8"));
-    const escaped = msgMinVarClamp("<script>");
-    mvChkTrue("msgMinVarClamp escapes HTML",      !escaped.includes("<script>") && escaped.includes("&lt;script&gt;"));
+    mvChkTrue("msgMinVarClamp is plain text",     msgMinVarClamp("A & B").startsWith("A & B: "));
+    mvChkTrue("msgMinVarClamp: a large weight",   /large weight/.test(msg) && !/minimum weight/.test(msg));
+  }
+
+  // --- pngWithDpi: the pHYs chunk directly after the header. Its bytes for 288 dpi, with the CRC, are from Python's zlib ---
+  {
+    const PHYS = "000000097048597300002c4b00002c4b01a53d96a9";
+    const hex = bytes => [...bytes].map(b => b.toString(16).padStart(2, "0")).join("");
+    const png = Uint8Array.from([...Array(33).keys(), 0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]), out = pngWithDpi(png, 288);
+    mvChkTrue("PNG, 288 dpi: the chunk, and the rest as it was", hex(out) === hex(png.subarray(0, 33)) + PHYS + hex(png.subarray(33)));
+    mvChkTrue("PNG with a resolution: replaced, not added",      hex(pngWithDpi(pngWithDpi(png, 96), 288)) === hex(out));
   }
 
   console.log(mvPass
@@ -9586,7 +9601,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
   { const d = set([0.5, 0.5, 0.5, 0.52], [0.01, 0.02, 0.03, 0.02]), l = leaveOneOut(d, "DL", "KH"), m = meta(d, "DL", "KH"), t = sensitivityData({ studies: d, m, method: "DL", ciMethod: "KH", profile: effectProfiles.GENERIC }).loo;
     exTrue("leave-one-out: a row without a test is not a change of significance", Number.isNaN(l.rows[3].pval) && !t.sigChanges[3] && t.note.includes("no test")); }
   { const s = metaRegression(set(Y).map((d, i) => ({ ...d, x: +(i === 0) })), [reg("x")], "DL"), t = regressionFittedData(s); exTrue("regression: why a study has no standardized residual", Number.isNaN(s.stdResiduals[0]) && t.note.includes("alone determines a coefficient")); }
-  exTrue("Begg: p is at most 1", [equal, set(Y, Array(10).fill(0.04))].every(d => beggTest(d).p <= 1) && beggTest(equal).p === 1);
+  exTrue("Begg: no test if the effects or the variances do not differ", [equal, set(Y, Array(10).fill(0.04))].every(d => Number.isNaN(beggTest(d).p)));
 
   // A study with nearly all the weight and effects around 100,000. Its standardized residual is its deleted residual: from rma() on the others, minus 100,000
   { const y = [100000.02, 100900, 99800, 101100, 99500, 100300, 99900, 100700], v = [1e-8, 1e6, 8e5, 1.2e6, 9e5, 7e5, 1.4e6, 1.1e6], x = [0.3, 1.1, -0.6, 0.8, -1.2, 0.1, -0.4, 1.7];

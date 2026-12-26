@@ -6,6 +6,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Changed
+- **Begg's test:** if all effects or all variances are equal, there is nothing to rank. The app now gives no test and says why, as metafor does; before, it gave τ = 0 and p = 1.
+- **CLES** for paired and one-group standardised mean differences: the results and both reports now say that it is only rough, because the formula is for two independent groups.
+- **PNG files of plots** now contain their resolution (dpi), as TIFF files already did.
+- **L'Abbé plot:** small studies are drawn on top of large ones, so that they are not hidden.
+- **Guide:** differences from metafor for PFT (transforming back), UCOR with n = 4, and Cronbach's α of 0 or below.
+
+### Fixed
+- **Warning for a variance below 1e-8:** it said that the study gets the minimum weight, but a small variance gives a large weight. It now also says that trim-and-fill can be affected. A study name with a character such as & was shown wrongly in it.
+- **Permutation test:** it is no longer offered if no moderator has more than one category. It could only give an error.
+
+---
+
 ## [1.9.0] — 2026-12-27
 
 ### Results that change

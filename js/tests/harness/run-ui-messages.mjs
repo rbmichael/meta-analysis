@@ -136,6 +136,8 @@ for (const [effect, cells, said] of CASES) {
   await typeRows(effect, [["s", ...cells, "", ""]]);
   same(`${effect} ${cells.join(" | ")}`, messages().filter(m => m.startsWith("s: ") && m.endsWith(LEFT)), said ? [`s: ${said}${LEFT}`] : []);
 }
+await typeRows("GENERIC", [["A & B", "0.3", "1e-12", "", ""], G[0]]);
+chk("a variance below 1e-8: a large weight, and the name as it was typed", messages().some(m => m.startsWith("A & B: the variance is set to 1e-8") && m.includes("large weight")), messages().join(" | "));
 await typeRows("MD", [["small", "1", "2", "5", "8", "2", "28", "g", ""], ["bad", "", "2", "5", "8", "2", "28", "g", ""]]);
 chk("advice only for rows that are analysed, without a second warning sign", messages().includes("small: small sample size (n1 < 10)") && !messages().some(m => m.startsWith("bad: small")) && !$("validationWarnings").textContent.includes("⚠️"), messages().join(" | "));
 chk("  a group is counted with those only", messages().includes("Group “g” has only one study (small)."), messages().join(" | "));
