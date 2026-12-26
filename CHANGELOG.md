@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.9.0] — 2026-12-27
 
 ### Results that change
 - **Location-scale model:** it is now fitted with REML, unless ML or the GLMM is the chosen τ² estimator; before, it always used ML. So all its numbers change: with REML the τ² of the studies is on
