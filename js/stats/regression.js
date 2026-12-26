@@ -1097,6 +1097,16 @@ function betterScaleFit({ yi, vi, Zloc, Zscale, Zstd, shown }) {
   return gain >= BETTER_LL ? { gain, LL, tau2_i: Zstd.map(z => unit * Math.exp(dot(z, found.x))) } : null;
 }
 
+// How much lower f could still become near x, if it is a parabola there: ½·g′H⁻¹g. inv: H⁻¹, the inverse of the Hessian at x.
+// steps: those of the numerical derivatives, one per parameter. NaN if f cannot be calculated around x
+function couldGain(f, x, inv, steps) {
+  const g = steps.map((h, j) => {
+    const at = d => f(x.map((v, i) => i === j ? v + d : v));
+    return (at(h) - at(-h)) / (2 * h);
+  });
+  return quadForm(inv, g) / 2;
+}
+
 /**
  * Location-scale meta-regression (rma.ls equivalent).
  *
@@ -1115,11 +1125,13 @@ function betterScaleFit({ yi, vi, Zloc, Zscale, Zstd, shown }) {
  *   ciMethod  "normal"|"t"|"KH"  (default "normal"). "t" and "KH": t and F tests with k−p df
  *             (location) and k−q df (scale); "KH" also rescales the location SEs
  *   alpha     confidence level (default 0.05)
+ *   maxIter   most iterations of the search (default 600)
  * @returns structured result object
  */
 export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
   const ciMethod    = opts.ciMethod    ?? "normal";
   const alpha       = opts.alpha       ?? 0.05;
+  const maxIter     = opts.maxIter     ?? 600;
   const locInteractions = opts.locInteractions ?? [];
 
   // ---- Filter valid studies ----
@@ -1170,7 +1182,7 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
   // such as a year or a sample size.
   const scaleBasis = independent(Zscale);
   if (!scaleBasis) return { ...emptyResult, rankDeficientCause: "collinear", error: "Collinear scale moderators",       // also a constant moderator
-    convergence: { converged: false, iters: 0, maxIters: 600, reason: 'singular_hessian', source: 'bfgs_locScale' } };
+    convergence: { converged: false, iters: 0, maxIters: maxIter, reason: 'singular_hessian', source: 'bfgs_locScale' } };
   const { Z: Zstd, back: M } = scaleBasis;
 
   // ---- Profile likelihood over γ (for Zstd) ----
@@ -1195,7 +1207,7 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
 
   // ---- Model without scale moderators (one τ²): baseline of the LR test and a start ----
   const best    = fits => fits.reduce((a, b) => b.fval < a.fval ? b : a);
-  const search  = (fn, start) => bfgs(fn, start, { maxIter: 600, gtol: 1e-7 });
+  const search  = (fn, start) => bfgs(fn, start, { maxIter, gtol: 1e-7 });
   const medVi   = median(vi);
   const tau2ML  = tau2_metaReg(yi, vi, Zloc, "ML").tau2;
   const logTau2 = [tau2ML, medVi * 0.1, medVi].filter(t => t > 0).map(Math.log);
@@ -1226,7 +1238,8 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
   const vcov_coef = vcov_coef0.map(row => row.map(v => v * s2)), { beta, vcov: vcov_beta } = backToX(back, coef, vcov_coef);
 
   // ---- SE for γ: numerical Hessian of negLL at γ̂ ----
-  const H_gamma = numericalHessian(negLL, gamma_std);
+  const steps   = gamma_std.map(g => Math.max(1e-4, 1e-4 * Math.abs(g)));
+  const H_gamma = numericalHessian(negLL, gamma_std, undefined, steps);
 
   // γ is not estimable when the likelihood stays flat in some direction, for example when τ² is
   // estimated as 0. Then the Hessian is not positive definite, or an SE of log τ² is enormous.
@@ -1236,6 +1249,13 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     ? M.map(r => M.map(c => r.reduce((acc, a, i) => acc + a * dot(vcov_gamma_raw[i], c), 0)))   // M V M'
     : Array.from({ length: q }, () => Array(q).fill(NaN));
   const rdGamma    = vcov_gamma_raw === null;
+
+  // The search can stop at the maximum and still say that it did not converge: close to it, a step changes the likelihood by less than its rounding errors.
+  // So what counts then is how much the log-likelihood could still rise, with gradient g and Hessian H of −LL: ½·g′H⁻¹g.
+  // Not if a τ² is at its limit, MIN_VAR: the likelihood has a kink there, so it has no Hessian. "At": the steps of the derivatives, at most all of them
+  // together, can reach the limit.
+  const atLimit   = Zstd.some(z => Math.abs(dot(z, gamma_std) - Math.log(MIN_VAR)) <= dot(z.map(Math.abs), steps));
+  const converged = !rdGamma && (opt.converged || (!atLimit && couldGain(negLL, gamma_std, vcov_gamma_raw, steps) <= 1e-8));
 
   // ---- Inference for β ----
   const df_beta = kf - p, df_gamma = kf - q;
@@ -1346,8 +1366,8 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     locModTests, scaleModTests,
     k: kf, p, q,
     rankDeficient: false,
-    convergence: { converged: opt.converged && !rdGamma, iters: opt.iters, maxIters: 600,
-                   reason: rdGamma ? 'singular_hessian' : !opt.converged ? 'max_iters' : null,        // the first says why there are no SEs
+    convergence: { converged, iters: opt.iters, maxIters: maxIter,
+                   reason: rdGamma ? 'singular_hessian' : !converged ? 'max_iters' : null,        // the first says why there are no SEs
                    source: 'bfgs_locScale' },
     studiesUsed: rows,
     fitted, residuals,

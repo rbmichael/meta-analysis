@@ -8702,6 +8702,30 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
     cpTrue("lsModel: shape ok",   convShape(r.convergence));
   }
 
+  console.log("--- location-scale model: at the maximum, or stopped too early ---");
+  {
+    // Bangert-Drowns et al. (2004). Close to the maximum the search finds no better point any more, because of rounding errors. It is at the maximum all the same.
+    // Expected: metafor, rma(yi, vi, mods = ~ I(ni/100), scale = ~ I(ni/100), data = dat.bangertdrowns2004, method = "ML")
+    const yi = [0.65, -0.75, -0.21, -0.04, 0.23, 0.03, 0.26, 0.06, 0.06, 0.12, 0.77, 0, 0.52, 0.54, 0.2, 0.2, -0.16, 0.42, 0.6, 0.51, 0.58, 0.54, 0.09, 0.37, -0.01, -0.13, 0.18, 0.27, -0.02, 0.33, 0.59, 0.84, -0.32, 0.12, 1.12, -0.12, -0.44, -0.07, 0.7, 0.49, 0.2, 0.58, 0.15, 0.63, 0.04, 1.46, 0.04, 0.25];
+    const vi = [0.07, 0.126, 0.042, 0.019, 0.022, 0.009, 0.106, 0.007, 0.04, 0.052, 0.107, 0.021, 0.037, 0.083, 0.086, 0.091, 0.167, 0.052, 0.091, 0.065, 0.073, 0.061, 0.1, 0.06, 0.083, 0.037, 0.069, 0.018, 0.009, 0.053, 0.017, 0.112, 0.06, 0.044, 0.129, 0.023, 0.205, 0.033, 0.265, 0.039, 0.021, 0.067, 0.014, 0.168, 0.016, 0.099, 0.087, 0.072];
+    const ni = [60, 34, 95, 209, 182, 462, 38, 542, 99, 77, 40, 190, 113, 50, 47, 44, 24, 78, 46, 64, 57, 68, 40, 68, 48, 107, 58, 225, 446, 77, 243, 39, 67, 91, 36, 177, 20, 120, 16, 105, 195, 62, 289, 25, 250, 51, 46, 56];
+    const size = [{ key: "size", type: "continuous" }], rows = yi.map((y, i) => ({ yi: y, vi: vi[i], mods: { size: ni[i] / 100 } }));
+    const all = r => [...r.gamma, ...r.se_gamma, ...r.beta, ...r.se_beta, r.LL], expected = [-1.90495552, -0.99285390, 0.66142002, 0.50887586, 0.30031855, -0.05499478, 0.06506821, 0.01940075, -13.23754381];
+    const r = lsModel(rows, size, size);
+    cpTrue("Bangert-Drowns: the numbers of metafor", all(r).every((v, i) => Math.abs(v - expected[i]) < 1e-5));
+    cpTrue("Bangert-Drowns: converged, no reason", r.convergence.converged === true && r.convergence.reason === null);
+    // After 1 to 4 iterations the log-likelihood is still lower. The model has SEs there, so this is not a singular Hessian
+    for (const maxIter of [1, 2, 3, 4]) {
+      const early = lsModel(rows, size, size, { maxIter }), { converged, reason, maxIters } = early.convergence;
+      cpTrue(`stopped after ${maxIter}: not converged`, early.LL < r.LL - 1e-6 && converged === false && reason === "max_iters" && maxIters === maxIter);
+    }
+    // τ² is at least 1e-8. Here the search stops where that begins to hold for the fourth study, and the likelihood has a kink there: derivatives say that nothing is
+    // to be gained. In R, optim() with "Nelder-Mead", which needs no derivatives, goes from there up to 33.178837, with the likelihood of the model and that limit
+    const z = [0.7, 0.1, -0.9, -1.7, -1.8, 1.3, 1.7], kink = lsModel([-3.2, 2.5, -2.7, -1.6, 8.2, -2.3, -0.7].map((y, i) => ({ yi: y / 1000, vi: [12, 11, 3, 2, 19, 13, 1][i] / 1e6, mods: { z: z[i] } })), [], [{ key: "z", type: "continuous" }]);
+    cpTrue("τ² of a study at its limit: the search stopped there", Math.abs(kink.tau2_i[3] / 1e-8 - 1) < 1e-3 && kink.LL < 33.178837 - 0.5 && kink.se_gamma.every(Number.isFinite));
+    cpTrue("τ² of a study at its limit: not converged", kink.convergence.converged === false && kink.convergence.reason === "max_iters");
+  }
+
   // The iterations for tau2 stop at 1e-10 × max(1, median vi). With effects on a large scale, a step of 1e-10 is below the rounding errors of tau2
   console.log("--- the same data on a larger scale ---");
   {

@@ -6,6 +6,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **Location-scale model: "did not converge" for a right result.** In a few datasets the warning appeared although the estimates were at the maximum of the likelihood, for example with the data of Bangert-Drowns et al. (2004)
+  and the sample size as moderator. It is now left out if the log-likelihood can practically not rise any more; in rare cases it still appears for a right result. The estimates have not changed.
+
+---
+
 ## [1.8.1] — 2026-12-26
 
 ### Results that change
