@@ -1016,7 +1016,8 @@ export function adjustPvals(pvals, method) {
 // ================= LOCATION-SCALE MODEL =================
 
 // The search in lsModel() can end in a maximum of the likelihood that is not the highest, mostly the same one as in metafor. This is a wider search, only to
-// say so. shown: { gamma (for Zstd), LL } of the estimates. Returns null, or { gain, LL, tau2_i } of a solution that fits clearly better.
+// say so. reml: with the restricted likelihood. shown: { gamma (for Zstd), LL } of the estimates. Returns null, or { gain, LL, tau2_i } of a solution that fits
+// clearly better. Each LL here is without the constant, as in the search of lsModel().
 // Clearly: the log-likelihood is at least 0.1 higher, so the data are 10% more likely, and the χ² of the LR test rises by 0.2.
 // lsModel() keeps τ² above MIN_VAR. With sampling variances of about 1e-6 or less that is not "practically 0": it bends log τ² = Zγ, and has maxima of its own.
 // So the search has no such limit, and the estimates get the higher of their two log-likelihoods, with and without it. With variances that small, the better
@@ -1025,7 +1026,7 @@ export function adjustPvals(pvals, method) {
 // many cuts: in every direction (a moderator, or the sum or difference of two), between the studies, with several slopes and values of τ². It then goes on from
 // the best two of each direction, 20 at most.
 const BETTER_LL = 0.1;
-function betterScaleFit({ yi, vi, Zloc, Zscale, Zstd, shown }) {
+function betterScaleFit({ yi, vi, Zloc, Zscale, Zstd, reml, shown }) {
   const k = yi.length, p = Zloc[0].length, q = Zstd[0].length;
   if (q < 2) return null;            // one τ² for all studies
 
@@ -1055,6 +1056,7 @@ function betterScaleFit({ yi, vi, Zloc, Zscale, Zstd, shown }) {
       for (let j = 0; j < r; j++) b[r] -= A[r][j] * b[j];
       b[r] /= A[r][r];
       sum -= b[r] * b[r];
+      if (reml) sum += 2 * Math.log(A[r][r]);        // log|Z′WZ|
     }
     return Number.isFinite(sum) ? sum / 2 : 1e10;
   };
@@ -1089,7 +1091,7 @@ function betterScaleFit({ yi, vi, Zloc, Zscale, Zstd, shown }) {
     }
     starts.push(...tried.sort((a, c) => a.f - c.f).slice(0, 2));
   }
-  const toLL = f => -f - k / 2 * Math.log(unit);
+  const toLL = f => -f - (reml ? k - p : k) / 2 * Math.log(unit);
   const found = starts.sort((a, c) => a.f - c.f).slice(0, 20).map(s => bfgs(negLL, s.x, { maxIter: 600, gtol: 1e-7 })).reduce((a, c) => c.fval < a.fval ? c : a), LL = toLL(found.fval);
   const own = shown.gamma.slice();
   own[0] -= Math.log(unit);          // the first column of Zstd is all 1
@@ -1107,6 +1109,32 @@ function couldGain(f, x, inv, steps) {
   return quadForm(inv, g) / 2;
 }
 
+// With REML, do the location and scale moderators leave γ determined? Not if a continuous range of values of γ gives the same restricted likelihood, for any data:
+//   - a study that alone determines a coefficient of β, such as the only one of its category, says nothing about its own τ², because it fits exactly
+//   - two studies in a category say something about the sum of their two τ² only, not about each one
+//   - and so on: with M = I − X(X′X)⁻¹X′, that likelihood depends on the τᵢ² only through the matrix Σᵢ (vᵢ + τᵢ²)·mᵢmᵢ′, mᵢ: column i of M
+// So γ is not determined if some change of it, that is a change of the τᵢ² by cᵢ, changes nothing in that matrix: Σᵢ cᵢ·mᵢmᵢ′ = 0. The size of this sum (squares of all its
+// numbers) is c′(M∘M)c, with M∘M: every number of M squared. The smallest it can be if Σ cᵢ² = 1 is the smallest eigenvalue of Q′(M∘M)Q, with Q an orthonormal
+// basis of all possible c. It counts as 0 up to 1e-14, the limit of wls() for squares.
+// c depends on γ, but whether there is such a change is the same for all γ, apart from exceptional ones, such as a slope of exactly 0. So this is calculated at an arbitrary γ, in which τ² differs
+// between the studies by a factor of at most e²: the data and the estimates do not count, and large differences between variances give no rounding errors.
+// Zloc, Zstd: the two design matrices with uncorrelated columns
+function scaleDetermined(Zloc, Zstd) {
+  const k = Zloc.length, logT = Zstd.map(z => z.reduce((acc, x, j) => acc + x * Math.cos(j + 1), 0)), most = Math.max(...logT.map(Math.abs));
+  const basis = uncorrelated(Zstd.map((z, i) => z.map(x => x * Math.exp(logT[i] / most))));
+  if (!basis) return false;
+  const Q = basis.Z, size = Q[0].map(() => Q[0].map(() => 0));                     // Q′Q = k·I
+  for (let i = 0; i < k; i++) {
+    const sums = Q[0].map(() => 0);                    // row i of (M∘M)Q
+    for (let l = 0; l < k; l++) {
+      const m2 = ((i === l ? 1 : 0) - dot(Zloc[i], Zloc[l]) / k) ** 2;
+      Q[l].forEach((x, j) => { sums[j] += m2 * x; });
+    }
+    Q[i].forEach((x, a) => sums.forEach((y, b) => { size[a][b] += x * y / k; }));
+  }
+  return cholFactor(size.map((row, a) => row.map((x, b) => a === b ? x - 1e-14 : x))) !== null;                 // positive definite: every eigenvalue is above 1e-14
+}
+
 /**
  * Location-scale meta-regression (rma.ls equivalent).
  *
@@ -1114,14 +1142,19 @@ function couldGain(f, x, inv, steps) {
  *   Location (mean):  E[yᵢ] = Xᵢ β
  *   Scale (log τ²):   log(τᵢ²) = Zᵢ γ  →  τᵢ² = exp(Zᵢ γ)
  *
- * Estimation: ML (not REML) — profile likelihood over γ with β profiled out.
+ * Estimation: REML or ML, over γ only, because γ determines the best β:
  *   β̂(γ) = (X'W(γ)X)⁻¹ X'W(γ) y,  wᵢ = 1/(vᵢ + exp(Zᵢγ))
- *   LL(γ) = −½ Σ [ log(2π) + log(vᵢ + τᵢ²) + (yᵢ − Xᵢ β̂)²/(vᵢ + τᵢ²) ],  as metafor's logLik(). The search leaves out log(2π): LL, LL0 and better.LL have it
+ *   ML:   LL(γ) = −½ Σ [ log(2π) + log(vᵢ + τᵢ²) + (yᵢ − Xᵢ β̂)²/(vᵢ + τᵢ²) ]
+ *   REML: LL(γ) = the same with (k − p)/2·log(2π) in place of k/2·log(2π), + ½ log|X'X| − ½ log|X'W(γ)X|   (Viechtbauer & López-López, 2022, eq. 9)
+ *   Both as metafor's logLik(). The search leaves out what does not depend on γ, log(2π) and log|X'X|: LL, LL0 and better.LL have it.
+ *   AIC and BIC count p + q parameters, and BIC k studies with ML, k − p with REML. With REML, LL, AIC and BIC of two models can only be compared if X is
+ *   the same. That is so in the LR test of the scale moderators.
  *
  * @param {object[]} studies      - array of study objects with yi, vi
  * @param {object[]} locMods      - location moderators { key, type, transform }
  * @param {object[]} scaleMods    - scale moderators { key, type, transform }
  * @param {object}   [opts]
+ *   method    "REML"|"ML"  (default "REML"). Any other one gives an error
  *   ciMethod  "normal"|"t"|"KH"  (default "normal"). "t" and "KH": t and F tests with k−p df
  *             (location) and k−q df (scale); "KH" also rescales the location SEs
  *   alpha     confidence level (default 0.05)
@@ -1129,6 +1162,7 @@ function couldGain(f, x, inv, steps) {
  * @returns structured result object
  */
 export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
+  const method      = opts.method      ?? "REML";
   const ciMethod    = opts.ciMethod    ?? "normal";
   const alpha       = opts.alpha       ?? 0.05;
   const maxIter     = opts.maxIter     ?? 600;
@@ -1161,7 +1195,7 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     QM_loc: NaN, QM_locDf: p - 1, QM_locP: NaN,
     QM_scale: NaN, QM_scaleDf: q - 1, QM_scaleP: NaN,
     LRchi2: NaN, LRdf: q - 1, LRp: NaN,
-    LL: NaN, LL0: NaN, I2: NaN,
+    method, LL: NaN, LL0: NaN, AIC: NaN, BIC: NaN, I2: NaN,
     locColNames: locDM.colNames, scaleColNames: scaleDM.colNames,
     locColMap: locDM.modColMap, scaleColMap: scaleDM.modColMap,
     locKnots: locDM.modKnots, scaleKnots: scaleDM.modKnots,
@@ -1170,6 +1204,8 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     studiesUsed: rows, yi, vi,
   };
 
+  if (method !== "REML" && method !== "ML") return { ...emptyResult, rankDeficientCause: null, error: "The location-scale model needs REML or ML" };
+  const reml = method === "REML";
   if (noSpline) return { ...emptyResult, rankDeficientCause: "few_values", error: noSpline, shortSplines: [...complete.shortSplines, ...scaleSpline.shortSplines] };
   if (kf < p + q) return { ...emptyResult, rankDeficientCause: "insufficient_k", error: "Insufficient studies for a location-scale model" };
 
@@ -1185,21 +1221,28 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     convergence: { converged: false, iters: 0, maxIters: maxIter, reason: 'singular_hessian', source: 'bfgs_locScale' } };
   const { Z: Zstd, back: M } = scaleBasis;
 
-  // ---- Profile likelihood over γ (for Zstd) ----
-  // Returns { coef (of Zloc), tau2_i, w, resid, LL } for a given gamma vector.
+  // log|Z′WZ| (Z: Zloc) for REML. The search can try a τ² of about 1e200 for every study. The determinant itself is then too small for a number and becomes 0,
+  // and LL = +∞, although in fact LL goes to −∞ there. logDet() adds logarithms, so it has no such limit.
+  // logDetV: of wls(), log|(Z′WZ)⁻¹| if some weights are far larger than others
+  const logDetInfo = (w, logDetV) => logDetV !== undefined ? -logDetV
+    : logDet(back.map((_, r) => back.map((_, c) => Zloc.reduce((acc, z, i) => acc + w[i] * z[r] * z[c], 0))));
+
+  // ---- Likelihood over γ (for Zstd), with the best β for each γ ----
+  // Returns { coef (of Zloc), tau2_i, w, resid, LL } for a given gamma vector; null if there is no finite likelihood.
   function profileAt(gamma) {
     const tau2_i = Zstd.map(z => Math.max(MIN_VAR, Math.exp(dot(z, gamma))));
     const w      = vi.map((v, i) => 1 / (v + tau2_i[i]));
-    const { beta: coef, rankDeficient } = wls(Zloc, yi, w);
+    const { beta: coef, rankDeficient, logDetV } = wls(Zloc, yi, w);
     if (rankDeficient) return null;
     const resid = yi.map((y, i) => y - dot(Zloc[i], coef));
-    const LL    = -0.5 * resid.reduce((acc, e, i) => {
+    const ML    = -0.5 * resid.reduce((acc, e, i) => {
       return acc + Math.log(vi[i] + tau2_i[i]) + e * e * w[i];
     }, 0);
-    return { coef, tau2_i, w, resid, LL };
+    const LL    = reml ? ML - logDetInfo(w, logDetV) / 2 : ML;
+    return Number.isFinite(LL) ? { coef, tau2_i, w, resid, LL } : null;
   }
 
-  // Objective: negative profile LL (minimise).
+  // Objective: −LL (minimise).
   function negLL(gamma) {
     const res = profileAt(gamma);
     return res ? -res.LL : 1e10;
@@ -1209,8 +1252,8 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
   const best    = fits => fits.reduce((a, b) => b.fval < a.fval ? b : a);
   const search  = (fn, start) => bfgs(fn, start, { maxIter, gtol: 1e-7 });
   const medVi   = median(vi);
-  const tau2ML  = tau2_metaReg(yi, vi, Zloc, "ML").tau2;
-  const logTau2 = [tau2ML, medVi * 0.1, medVi].filter(t => t > 0).map(Math.log);
+  const tau2One = tau2_metaReg(yi, vi, Zloc, method).tau2;
+  const logTau2 = [tau2One, medVi * 0.1, medVi].filter(t => t > 0).map(Math.log);
   const null1   = g => negLL([g[0], ...Array(q - 1).fill(0)]);
   const opt0    = best(logTau2.map(g => search(null1, [g])));
 
@@ -1244,7 +1287,9 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
   // γ is not estimable when the likelihood stays flat in some direction, for example when τ² is
   // estimated as 0. Then the Hessian is not positive definite, or an SE of log τ² is enormous.
   const H_inv = cholFactor(H_gamma) === null ? null : matInverse(H_gamma);
-  const vcov_gamma_raw = H_inv?.every((row, j) => row[j] < 100 ** 2) ? H_inv : null;
+  // With REML the model itself can have such a direction. Rounding errors can then look like a finite SE, so this is not left to the Hessian.
+  const flat = reml && !scaleDetermined(Zloc, Zstd);
+  const vcov_gamma_raw = !flat && H_inv?.every((row, j) => row[j] < 100 ** 2) ? H_inv : null;
   const vcov_gamma = vcov_gamma_raw
     ? M.map(r => M.map(c => r.reduce((acc, a, i) => acc + a * dot(vcov_gamma_raw[i], c), 0)))   // M V M'
     : Array.from({ length: q }, () => Array(q).fill(NaN));
@@ -1300,7 +1345,8 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
   const QM_scaleDf = q - 1, { stat: QM_scale, p: QM_scaleP } = q > 1 && !rdGamma ? waldScale(Array.from({ length: q - 1 }, (_, i) => i + 1)) : { stat: NaN, p: NaN };
 
   // ---- Likelihood ratio test for scale moderators ----
-  // Compare full model (q scale params) vs intercept-only scale model (1 scale param).
+  // Compare full model (q scale params) vs intercept-only scale model (1 scale param). With REML too: X is the same in both (Viechtbauer & López-López,
+  // 2022, section 2.5.3).
   let LRchi2 = NaN, LRdf = q - 1, LRp = NaN, LL0 = NaN;
   if (q > 1) {
     LL0    = -opt0.fval;
@@ -1336,12 +1382,16 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
   });
 
   // ---- Is there a better solution? ----
-  const better = betterScaleFit({ yi, vi, Zloc, Zscale, Zstd, shown: { gamma: gamma_std, LL } });
+  const better = betterScaleFit({ yi, vi, Zloc, Zscale, Zstd, reml, shown: { gamma: gamma_std, LL } });
 
   // ---- Fitted values and residuals ----
   const fitted    = rows.map((_, i) => dot(Zloc[i], coef));
   const residuals = yi.map((y, i) => y - fitted[i]);
-  const constant  = kf / 2 * Math.log(2 * Math.PI);
+
+  // ---- Log-likelihood with the parts that do not depend on γ, AIC, BIC ----
+  // Z′Z = k·I, as in metaRegression()
+  const constant  = (reml ? kf - p : kf) / 2 * Math.log(2 * Math.PI) - (reml ? p / 2 * Math.log(kf) : 0);
+  const { AIC, BIC } = informationCriteria(LL - constant, p + q, reml ? Math.max(kf - p, 1) : kf);
 
   return {
     beta, se_beta, zval_beta, pval_beta, ci_beta,
@@ -1352,7 +1402,7 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     QM_loc, QM_locDf, QM_locP,
     QM_scale, QM_scaleDf, QM_scaleP,
     LRchi2, LRdf, LRp,
-    LL: LL - constant, LL0: LL0 - constant, I2,
+    method, LL: LL - constant, LL0: LL0 - constant, AIC, BIC, I2,
     better: better && { ...better, LL: better.LL - constant },
     Xf: Xloc,
     locColNames: locDM.colNames,
@@ -1368,6 +1418,7 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     rankDeficient: false,
     convergence: { converged, iters: opt.iters, maxIters: maxIter,
                    reason: rdGamma ? 'singular_hessian' : !converged ? 'max_iters' : null,        // the first says why there are no SEs
+                   flat,                               // true: with REML, no data for this model determine γ (scaleDetermined()). The reason is then 'singular_hessian'
                    source: 'bfgs_locScale' },
     studiesUsed: rows,
     fitted, residuals,

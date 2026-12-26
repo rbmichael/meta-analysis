@@ -62,7 +62,7 @@ const ANALYSES = {
       ["AIC", o.AIC, e.AIC, 1, 1e-3], ["BIC", o.BIC, e.BIC, 1, 1e-3], ["AICc", o.AICc, e.AICc, 1, 1e-3]]);
   },
   "Location-scale"(d, e) {
-    const o = lsModel(studies(d), d.loc ? [cont("x")] : [], [cont("z")], { ciMethod: CI[d.test] });
+    const o = lsModel(studies(d), d.loc ? [cont("x")] : [], [cont("z")], { method: "ML", ciMethod: CI[d.test] });
     const same = [["log-likelihood without moderator", o.LL0, e.ll0, 1], ["QE", o.QE, e.QE, Math.max(1, e.QE), 1e-6]];
     if (!o.convergence.converged) return { rows: [...same, ["best log-likelihood", Math.max(o.LL, e.ll), o.LL, 1, LL_TOL]], note: "scale coefficients not estimable" };
     return fitted(o.LL, e.ll, [
@@ -148,7 +148,7 @@ const ANALYSES = {
       ["log-likelihood", r.LL, e.ll, 1], ["QM per moderator", r.modTests.map(t => t.QM), e.terms, arr(e.terms).map(q => Math.max(1, q))]];
   },
   "Location-scale, missing values"(d, e) {
-    const o = lsModel(withMods(d), [modOf("grade", "group"), modOf("length", "rcs3")], [cont("meta"), cont("wic")], {});
+    const o = lsModel(withMods(d), [modOf("grade", "group"), modOf("length", "rcs3")], [cont("meta"), cont("wic")], { method: "ML" });
     return [["k", o.k, e.studies, 1], ["log-likelihood", o.LL, e.ll, 1], ["QE", o.QE, e.QE, e.QE, 1e-6], ["QM", o.QM_loc, e.QM, e.QM, 1e-3], ["QM scale", o.QM_scale, e.QS, Math.max(1, e.QS), 1e-3],
       ["gamma", o.gamma, e.alpha, 1, 1e-3], ["QM per moderator", o.locModTests.map(t => t.QM), e.terms, arr(e.terms).map(q => Math.max(1, q)), 1e-3]];
   },
@@ -158,7 +158,7 @@ const ANALYSES = {
       ["QMp", r.QMp, e.QMp, 1], ["log-likelihood", r.LL, e.ll, 1], ["QM per moderator", r.modTests.map(t => t.QM), e.terms, arr(e.terms).map(q => Math.max(1, q))]];
   },
   "Location-scale, moderator far from 0"(d, e) {
-    const all = ["x", "z", "xz"].map(cont), o = lsModel(farFrom0(d), all, all, {});
+    const all = ["x", "z", "xz"].map(cont), o = lsModel(farFrom0(d), all, all, { method: "ML" });
     return [["log-likelihood", o.LL, e.ll, 1], ["beta", o.beta, e.beta, e.se, 1e-3], ["se", o.se_beta, e.se, e.se, 1e-3], ["QM", o.QM_loc, e.QM, e.QM, 1e-3], ["QE", o.QE, e.QE, e.QE, 1e-6],
       ["QM scale", o.QM_scale, e.QS, Math.max(1, e.QS), 1e-3], ["gamma", o.gamma, e.alpha, e.sealpha, 1e-3], ["se gamma", o.se_gamma, e.sealpha, e.sealpha, 1e-3]];
   },

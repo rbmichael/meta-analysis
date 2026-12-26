@@ -3348,6 +3348,30 @@ For the estimates, τ² is at least 1e-8 (`MIN_VAR`). With sampling variances of
 there were 33 warnings, the same at × 10,000, 32 at × 0.01, and 121 at × 0.001 (typical variance about 1e-7). There the limit changes the estimates themselves, and the better solution is often the one that metafor gives. R, with a
 likelihood without the limit, confirmed 40 of the 96 warnings that were not there at the original scale (the 40 checked). In larger units, per 1,000 for example, the limit does not matter.
 
+**Location-scale model: REML (2026-12-26).** `lsModel()` can use REML or ML (`method`). The formula is eq. 9 of Viechtbauer & López-López (2022), with metafor's default `REMLf = TRUE`; wᵢ = 1/(vᵢ + τᵢ²), and p and q count the coefficients with the intercepts:
+
+LL = −(k − p)/2·log(2π) + ½·log|X′X| − ½·Σ log(vᵢ + τᵢ²) − ½·log|X′WX| − ½·Σ wᵢ(yᵢ − xᵢ′β̂)²
+
+- **LR test of the scale moderators:** twice the difference of the two restricted log-likelihoods. X is the same in both models (section 2.5.3 of the paper).
+- **AIC and BIC:** p + q parameters, and for BIC k studies with ML, k − p with REML (eqs. 19 and 20).
+- **Benchmarks:** LS-A, LS-B and LS-C are `rma(yi, vi, mods = , scale = , method = "ML")` for the BCG data, without a moderator, with `ablat` for the scale, and with `ablat` for both. LS-D, LS-E and LS-F are the same three with
+  `method = "REML"`. All numbers come from metafor (`logLik()`, `AIC()`, `BIC()`), none from own R code.
+- **300 random datasets** (k = 8 to 50, one location and one scale moderator) against the best of six fits of metafor (three optimizers, two starting points). In 285 both had SEs for γ and the same likelihood (within 1e-6): β and γ within 1e-6 SE, the SE of β within 1e-7 of its size.
+  The SE of γ was within 0.01%, except in two datasets, where metafor's numerical Hessian was off by 0.5% and 0.3%
+  (checked for the first with the exact gradient: the app has the right one to 7 digits). In 12 γ could not be estimated; the likelihood was the same. In two metafor had a higher likelihood (by 0.25 and 0.16), and the app warned for both that another solution fits better. In one the app had the higher one.
+- **τ² of about 1e200.** The search can try such values. |X′WX| is then too small for a number, becomes 0, and its logarithm gives LL = +∞, although in fact LL goes to −∞. The app adds logarithms (`logDet()`), which has no such limit, and never uses a likelihood that is not finite.
+  Either of the two is enough. With the plain determinant and no such check, about 1 in 200 random datasets with k = 8 to 11 ended with an infinite likelihood (1 in 90 if `wls()` did the same for very unequal weights).
+- **Scale coefficients that REML cannot determine.** The restricted likelihood depends on the variances only through Σᵢ (vᵢ + τᵢ²)·mᵢmᵢ′, where mᵢ is column i of M = I − X(X′X)⁻¹X′. If γ can move along a line or curve without changing this sum, every γ on it fits equally well, whatever the data are. Two examples:
+  - A study that alone determines a location coefficient, such as the only one of its category (mᵢ = 0), and that has a scale coefficient of its own. Nothing is known about its τ².
+  - Two studies in a category, each with a scale coefficient of its own. Only the sum of the two τ² is known. Three studies in a category do determine three τ².
+
+  The app then gives no SEs or tests of γ (`convergence.flat` is true). It looks at the design only (`scaleDetermined()`), not at the estimates, because rounding errors can look like a finite SE. In 18,000 random datasets of these two kinds (SD of log vᵢ 0.5 to 6) all were found; without this check 37 had SEs or "did not converge".
+  In 4,500 datasets of 18 other kinds no result with SEs was refused, and of the designs with up to 45 studies (4,317) R gave the same answer for each (rank of the matrix of these sums).
+  The expected information at the estimates found the 18,000 too, but refused sound fits: when a scale moderator is +1 and −1 for two studies in a category, for example, the maximum is often at a slope of 0, where the expected information is 0 but the likelihood does fall on both sides.
+- **metafor in these cases** stops with an error ("singular matrix"), or keeps what its search began with, sometimes with an SE. y = 0.1, 0.5, 0.3, 0.9, −0.2, 0.4, 0.6, 1.4 and v = 0.02, 0.03, 0.05, 0.04, 0.02, 0.06, 0.03, 0.05, with the last study in a category of its own: the start values −3, 3 and 10 give
+  the same log-likelihood (−2.4507736) and SEs of 0.27, 1.47 and 47.9 for the location coefficient of that category. With another study in that category (y = 0.2, v = 0.04) and a τ² for each, three starts give the same log-likelihood (−3.7054601), but −0.11, 0.44 and 0.99 for that coefficient, with SEs of 0.27, 0.62 and 0.28.
+  So with two studies the estimate itself is arbitrary, not only its SE. This is so in the app too. The coefficients of the other categories do not depend on it.
+
 ### Data at the limits (2026-12-25)
 
 `js/tests/harness/run-extremes.mjs` runs every analysis on data at the limits: 1 to 3 studies, equal effects, variances from 1e-8 to 1e6 in one dataset, empty cells, one cluster, collinear moderators. Each result must be finite or have a

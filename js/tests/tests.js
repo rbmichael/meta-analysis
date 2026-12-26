@@ -6588,7 +6588,7 @@ export function runTests() {
       gTrue(`run, ${ciMethod}: GLMM for the pooled result, subgroups, cumulative analysis and meta-regression`, r.m.isGLMM && r.m.type === "OR" && r.m.RE === glmm(data, "OR", ciMethod).RE && r.subgroup.isGLMM && r.subgroup.groups.A.y === glmm(data.slice(0, 2), "OR", ciMethod).RE && r.cumResults[8].RE === r.m.RE && r.cumResults[8].k === 6
         && r.reg.isGLMM && same(r.reg, metaRegression(data, opts.modSpec, "GLMM", ciMethod, { type: "OR" })) && args.reg === r.reg);
       gTrue("  inverse variance with ML for the rest", r.ivMethod === "ML" && same(r.mIV, meta(data, "ML", ciMethod)) && args.mIV === r.mIV && args.ivMethod === "ML"
-        && same(r.influence, influenceDiagnostics(data, "ML", ciMethod)) && same(r.tes, tesTest(data, meta(data, "ML"))) && same(runAnalysisHeadless(data, "OR", { ...opts, scaleModSpec: opts.modSpec, method: "GLMM", ciMethod }).ls, lsModel(data, opts.modSpec, opts.modSpec, { ciMethod, alpha: 0.05, locInteractions: [] }))
+        && same(r.influence, influenceDiagnostics(data, "ML", ciMethod)) && same(r.tes, tesTest(data, meta(data, "ML"))) && same(runAnalysisHeadless(data, "OR", { ...opts, scaleModSpec: opts.modSpec, method: "GLMM", ciMethod }).ls, lsModel(data, opts.modSpec, opts.modSpec, { method: "ML", ciMethod, alpha: 0.05, locInteractions: [] }))
         && ["baujatResult", "qqResiduals"].every(f => same(r[f], ml[f])));
       gTrue("  bias tests, selection model, p-curve: as with ML", ["egger", "begg", "petpeese", "fsn", "waap", "pcurve", "puniform", "harbord", "peters", "deeks", "ruecker", "rueckerTau2", "hc", "selResult"].every(f => same(r[f], ml[f])));
       gTrue("  off: trim-and-fill, cluster-robust, RVE, three-level, Bayesian, BLUPs, τ² profile", r.tf.length === 0 && r.all.length === 9 && r.m.isClustered === undefined && [r.mAdjusted, r.rveResult, r.threeLevelResult, r.bayesResult, r.sensitivityRows, r.blupResult, r.profileLikResult].every(v => v === null));
@@ -7279,7 +7279,7 @@ export function runTests() {
 
     LS_BENCHMARKS.forEach(bm => {
       console.log(`--- Benchmark: ${bm.name} ---`);
-      const r = lsModel(bm.data, bm.locMods, bm.scaleMods, {});
+      const r = lsModel(bm.data, bm.locMods, bm.scaleMods, { method: bm.method });
 
       if (r.rankDeficient) {
         console.error("  FAIL: unexpected rankDeficient");
@@ -7309,8 +7309,11 @@ export function runTests() {
 
       // LL
       bchkLS("LL", r.LL, ex.LL, 1e-4);
+      bchkLS("AIC", r.AIC, ex.AIC, 1e-4);
+      bchkLS("BIC", r.BIC, ex.BIC, 1e-4);
 
       // Structural
+      bchkLSExact("method", r.method, bm.method);
       bchkLSExact("k", r.k, ex.k);
       bchkLSExact("p", r.p, ex.p);
       bchkLSExact("q", r.q, ex.q);
@@ -8697,7 +8700,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
   // lsModel (BCG + ablat scale moderator)
   {
     const bm = LS_BENCHMARKS[1];
-    const r = lsModel(bm.data, bm.locMods, bm.scaleMods);
+    const r = lsModel(bm.data, bm.locMods, bm.scaleMods, { method: bm.method });
     cpTrue("lsModel: no error",   !r.error && !r.rankDeficient);
     cpTrue("lsModel: shape ok",   convShape(r.convergence));
   }
@@ -8711,19 +8714,101 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
     const ni = [60, 34, 95, 209, 182, 462, 38, 542, 99, 77, 40, 190, 113, 50, 47, 44, 24, 78, 46, 64, 57, 68, 40, 68, 48, 107, 58, 225, 446, 77, 243, 39, 67, 91, 36, 177, 20, 120, 16, 105, 195, 62, 289, 25, 250, 51, 46, 56];
     const size = [{ key: "size", type: "continuous" }], rows = yi.map((y, i) => ({ yi: y, vi: vi[i], mods: { size: ni[i] / 100 } }));
     const all = r => [...r.gamma, ...r.se_gamma, ...r.beta, ...r.se_beta, r.LL], expected = [-1.90495552, -0.99285390, 0.66142002, 0.50887586, 0.30031855, -0.05499478, 0.06506821, 0.01940075, -13.23754381];
-    const r = lsModel(rows, size, size);
+    const r = lsModel(rows, size, size, { method: "ML" });
     cpTrue("Bangert-Drowns: the numbers of metafor", all(r).every((v, i) => Math.abs(v - expected[i]) < 1e-5));
     cpTrue("Bangert-Drowns: converged, no reason", r.convergence.converged === true && r.convergence.reason === null);
     // After 1 to 4 iterations the log-likelihood is still lower. The model has SEs there, so this is not a singular Hessian
     for (const maxIter of [1, 2, 3, 4]) {
-      const early = lsModel(rows, size, size, { maxIter }), { converged, reason, maxIters } = early.convergence;
+      const early = lsModel(rows, size, size, { method: "ML", maxIter }), { converged, reason, maxIters } = early.convergence;
       cpTrue(`stopped after ${maxIter}: not converged`, early.LL < r.LL - 1e-6 && converged === false && reason === "max_iters" && maxIters === maxIter);
+    }
+    // The same with REML. Without studies 22 and 24, bfgs() stops at the maximum and says that it did not converge
+    const reml = [["all studies", rows, [-1.92087855, -0.91742877, 0.66898242, 0.51406477, 0.30168136, -0.05526633, 0.06611616, 0.01975462, -14.65056200]],
+      ["without 22 and 24", rows.filter((_, i) => i !== 21 && i !== 23), [-1.81064719, -0.96067957, 0.65975897, 0.51257024, 0.29069150, -0.05269755, 0.06867240, 0.02012890, -14.44695734]]];
+    for (const [name, used, want] of reml) {
+      const f = lsModel(used, size, size, { method: "REML" });
+      cpTrue(`Bangert-Drowns, REML, ${name}: the numbers of metafor`, all(f).every((v, i) => Math.abs(v - want[i]) < 1e-5));
+      cpTrue(`Bangert-Drowns, REML, ${name}: converged, no reason`, f.convergence.converged === true && f.convergence.reason === null);
+      const early = lsModel(used, size, size, { method: "REML", maxIter: 3 });
+      cpTrue(`Bangert-Drowns, REML, ${name}, stopped after 3: not converged`, early.LL < f.LL - 1e-6 && early.convergence.reason === "max_iters");
     }
     // τ² is at least 1e-8. Here the search stops where that begins to hold for the fourth study, and the likelihood has a kink there: derivatives say that nothing is
     // to be gained. In R, optim() with "Nelder-Mead", which needs no derivatives, goes from there up to 33.178837, with the likelihood of the model and that limit
-    const z = [0.7, 0.1, -0.9, -1.7, -1.8, 1.3, 1.7], kink = lsModel([-3.2, 2.5, -2.7, -1.6, 8.2, -2.3, -0.7].map((y, i) => ({ yi: y / 1000, vi: [12, 11, 3, 2, 19, 13, 1][i] / 1e6, mods: { z: z[i] } })), [], [{ key: "z", type: "continuous" }]);
+    const z = [0.7, 0.1, -0.9, -1.7, -1.8, 1.3, 1.7], kink = lsModel([-3.2, 2.5, -2.7, -1.6, 8.2, -2.3, -0.7].map((y, i) => ({ yi: y / 1000, vi: [12, 11, 3, 2, 19, 13, 1][i] / 1e6, mods: { z: z[i] } })), [], [{ key: "z", type: "continuous" }], { method: "ML" });
     cpTrue("τ² of a study at its limit: the search stopped there", Math.abs(kink.tau2_i[3] / 1e-8 - 1) < 1e-3 && kink.LL < 33.178837 - 0.5 && kink.se_gamma.every(Number.isFinite));
     cpTrue("τ² of a study at its limit: not converged", kink.convergence.converged === false && kink.convergence.reason === "max_iters");
+  }
+
+  console.log("--- location-scale model: REML ---");
+  {
+    const num = key => ({ key, type: "continuous" }), cat = [{ key: "g", type: "categorical" }], close = (got, want, tol = 1e-5) => got.length === want.length && got.every((v, i) => Math.abs(v - want[i]) < tol);
+    const make = (y, v, mods) => y.map((yi, i) => ({ yi, vi: v[i], mods: Object.fromEntries(Object.entries(mods).map(([key, x]) => [key, x[i]])) }));
+
+    // In both datasets the search tries τ² of about 1e200 for all studies. |X′WX| itself is then too small for a number and becomes 0, and LL = +∞.
+    // Here the weights also differ by a factor of more than a million, so log|X′WX| comes from wls() (logDetV), which has no such problem.
+    // Expected: metafor, rma(yi, vi, mods = ~ x, scale = ~ z, method = "REML"), the same with three optimizers; LL0: without scale
+    const far = make([0.07149113, 1.247147, -0.05302872, 0.06723094, -0.2647475, 0.8455489, 0.5365651, -0.1764428, -1.011782, 0.005288941],
+      [0.019844, 0.11889, 0.028577, 0.023764, 0.3516, 0.33344, 0.078451, 0.075356, 0.16343, 0.02442],
+      { x: [-0.227, 1.063, -0.637, 1.45, -1.106, 1.315, 0.85, -0.643, -1.655, 0.597], z: [-1.634, 0.294, 0.683, -0.789, 0.555, -0.072, -0.775, -0.515, 0.913, -1.058] });
+    const r = lsModel(far, [num("x")], [num("z")]), same = lsModel(far, [num("x")], [num("z")], { method: "REML" });
+    cpTrue("enormous τ²: no infinite likelihood, the numbers of metafor", close([...r.gamma, ...r.se_gamma, ...r.beta, ...r.se_beta, r.LL, r.LL0, r.AIC, r.BIC],
+      [-2.1935204, 0.7393739, 0.9417646, 1.6245203, 0.0318883, 0.2943122, 0.1232273, 0.1383429, -4.2732640, -4.3819262, 16.5465279, 16.8642941]));
+    cpTrue("enormous τ²: converged, no better solution", r.convergence.converged && r.better === null);
+    // Here the weights are more alike, and lsModel() itself calculates log|X′WX|. With the logarithm of the determinant, and without the check that LL is finite,
+    // this gives LL = +∞
+    const even = lsModel(make([0.34, 0.04, 0.21, 0.94, 0.81, 0.44, 0.89, 0.02], [0.019, 0.024, 0.16, 0.22, 0.11, 0.084, 0.02, 0.027],
+      { x: [-0.7, -0.5, 1.7, 1, 0.3, 0.2, 0.2, -0.8], z: [0.3, -1, -0.4, 0.6, 1.3, 0.4, 0.1, -0.3] }), [num("x")], [num("z")], { method: "REML" });
+    cpTrue("enormous τ², similar weights: no infinite likelihood, the numbers of metafor", even.convergence.converged && close([...even.gamma, ...even.se_gamma, ...even.beta, ...even.se_beta, even.LL, even.LL0, even.AIC, even.BIC],
+      [-2.81764618, -1.38870682, 1.08401838, 2.14655389, 0.50608766, 0.24672033, 0.12159512, 0.17879433, -2.18531767, -2.39792823, 12.37063533, 11.53767321]));
+    cpTrue("LR test: twice the difference of the two log-likelihoods", close([r.LRchi2], [2 * (4.3819262 - 4.2732640)]));
+    cpTrue("REML is the default", r.method === "REML" && JSON.stringify(r) === JSON.stringify(same));
+
+    // Study b alone determines a coefficient, and has a τ² of its own. With REML every value of that τ² fits equally well. metafor stops with an error ("singular matrix"), or
+    // keeps the value that the search began with (alpha.init). The other numbers are the same each time
+    const alone = lsModel(make([0.1, 0.5, 0.3, 0.9, -0.2, 0.4, 0.6, 1.4], [0.02, 0.03, 0.05, 0.04, 0.02, 0.06, 0.03, 0.05], { g: [..."aaaaaaab"] }), cat, cat, { method: "REML" });
+    const flat = f => f.convergence.converged === false && f.convergence.reason === "singular_hessian" && f.se_gamma.every(Number.isNaN) && Number.isNaN(f.QM_scaleP);
+    cpTrue("a category with one study: γ cannot be estimated", flat(alone));
+    cpTrue("a category with one study: the rest as metafor", close([...alone.beta, alone.gamma[0], alone.se_beta[0], alone.LL, alone.AIC, alone.BIC], [0.35659296, 1.043407, -2.2626668, 0.14063161, -2.4507736, 12.901547, 12.068585]));
+    // Here rounding errors look like a likelihood that is not flat: the Hessian gives an SE
+    const uneven = lsModel(make([0.3, -6.6, 0.7, 0.4, 0.8, 0.4, 7.7, 13.5], [0.00013, 61, 26, 0.00072, 0.95, 0.011, 270, 500], { g: [..."aaaaaaab"] }), cat, cat, { method: "REML" });
+    cpTrue("a category with one study, unequal variances: γ cannot be estimated", flat(uneven));
+    cpTrue("a category with one study, unequal variances: the rest as metafor", close([...uneven.beta, uneven.gamma[0], uneven.se_beta[0], uneven.LL], [0.3533184, 13.1466816, -5.6521746, 0.0414808, -7.8524058]));
+    // Two studies in a category, each with a τ² of its own: only the sum of the two is determined. For each split of it the likelihood is the same, but the other
+    // coefficient of β is not (−47, −24 or −0.1 for the first data, from three starting values in metafor). Without the check there is an SE of γ for both, and
+    // p = .000003 in the scale test for the first. Expected: metafor, the same for each start
+    const pair = (y, v) => lsModel(make(y, v, { g: [..."aaaaaabb"], h: [..."aaaaaabc"] }), cat, [{ key: "h", type: "categorical" }], { method: "REML" });
+    for (const [name, f, want] of [["unequal variances", pair([-0.14, -0.1, -0.12, 1.27, -0.24, 0.18, -0.2, -68.95], [1.4, 0.00068, 0.1, 83, 0.0017, 0.0000019, 0.00019, 1500]), [-0.0568299, 0.1084777, -3.2659231, -8.9634214]],
+      ["ordinary variances", pair([-0.49, 0.31, -0.42, -0.05, -0.01, -0.7, -0.07, -0.01], [0.058, 0.06, 0.024, 0.023, 0.04, 0.19, 0.033, 0.0051]), [-0.1826835, 0.1288356, -2.9782180, -0.7591172]]]) {
+      cpTrue(`two studies with a τ² each in one category, ${name}: γ cannot be estimated`, flat(f));
+      cpTrue(`two studies with a τ² each in one category, ${name}: the rest as metafor`, close([f.beta[0], f.se_beta[0], f.gamma[0], f.LL], want));
+    }
+    cpTrue("the result says that REML does not determine γ", alone.convergence.flat === true && uneven.convergence.flat === true);
+    // Three studies in a category do determine three τ²: in R, other splits of the same sum give another likelihood. (One τ² is then estimated as 0, so there are no SEs either.)
+    const three = lsModel(make([0.1, 0.5, 0.3, 0.9, -0.2, 0.4, 0.6, 1.4, 0.2, 0.9], [0.02, 0.03, 0.05, 0.04, 0.02, 0.06, 0.03, 0.05, 0.04, 0.03], { g: [..."aaaaaaabbb"], h: [..."aaaaaaabcd"] }), cat, [{ key: "h", type: "categorical" }], { method: "REML" });
+    cpTrue("three studies with a τ² each in one category: determined", three.convergence.flat === false);
+    // With ML each of these τ² counts
+    cpTrue("ML: never flat in this way", lsModel(make([0.1, 0.5, 0.3, 0.9, -0.2, 0.4, 0.6, 1.4], [0.02, 0.03, 0.05, 0.04, 0.02, 0.06, 0.03, 0.05], { g: [..."aaaaaaab"] }), cat, cat, { method: "ML" }).convergence.flat === false);
+
+    // If the scale has no τ² for that study alone, γ can be estimated. metafor: scale = ~ 1, and scale = ~ x
+    const one = lsModel(make([0.1, 0.5, 0.3, 0.9, -0.2, 0.4, 0.6, 1.4], [0.02, 0.03, 0.05, 0.04, 0.02, 0.06, 0.03, 0.05], { g: [..."aaaaaaab"] }), cat, [], { method: "REML" });
+    cpTrue("a category with one study, one τ²: converged", one.convergence.converged && close([one.gamma[0], one.se_gamma[0]], [-2.2626668, 0.7329263]));
+    const slope = lsModel(make([0.1, 0.5, 0.3, 0.9, -0.2, 0.4, 0.6, 1.4], [0.02, 0.03, 0.05, 0.04, 0.02, 0.06, 0.03, 0.05], { g: [..."aaaaaaab"], x: [1.2, 0.4, 0.8, 2.1, 1.9, 0.3, 0.6, 1] }), cat, [num("x")], { method: "REML" });
+    cpTrue("a category with one study, a number for the scale: converged", slope.convergence.converged && !slope.convergence.flat
+      && close([...slope.gamma, ...slope.se_gamma, ...slope.beta, ...slope.se_beta, slope.LL], [-6.0762121, 2.4954920, 2.9666096, 1.7503394, 0.4059475, 0.9940525, 0.0982381, 0.2958147, -0.8017075]));
+
+    // Without scale moderators this is the ordinary regression, which finds τ² in another way
+    const x = [num("x"), num("z")], ls = lsModel(far, x, [], { ciMethod: "KH" }), reg = metaRegression(far, x, "REML", "KH");
+    cpTrue("without scale moderators: as metaRegression()", close([...ls.tau2_i, ...ls.beta, ...ls.se_beta, ...ls.pval_beta, ls.QM_loc, ls.LL, ls.AIC, ls.BIC], [...far.map(() => reg.tau2), ...reg.beta, ...reg.se, ...reg.pval, reg.QM, reg.LL, reg.AIC, reg.BIC], 1e-6));
+
+    // Another solution fits better. Expected: R, the highest of optim() from 400 starting points, with the likelihood written from the formula. The estimates are those of metafor
+    const y = [0.45, 0.54, 0.17, 0.14, 0.51, 1.06, 0.04, 0.79, 1.57, 0.62], v = [0.028, 0.061, 0.04, 0.104, 0.099, 0.089, 0.132, 0.026, 0.151, 0.035], dose = [8, 13, 8, 1, 18, 3, 17, 7, 19, 1];
+    for (const c of [1, 0.01, 1e4]) {
+      const f = lsModel(make(y.map(e => c * e), v.map(e => c * c * e), { x: dose }), [num("x")], [num("x")], { method: "REML" }), units = (10 - 2) * Math.log(c);
+      cpTrue(`a better solution, effects × ${c}`, close([f.LL + units, (f.better?.LL ?? NaN) + units], [-4.2212852, -3.6765764]));
+    }
+
+    const other = lsModel(far, [num("x")], [num("z")], { method: "DL" });
+    cpTrue("another estimator: an error, no numbers", /REML or ML/.test(other.error) && other.rankDeficient && other.method === "DL" && [other.LL, other.AIC, other.BIC, ...other.beta, ...other.gamma].every(Number.isNaN));
   }
 
   // The iterations for tau2 stop at 1e-10 × max(1, median vi). With effects on a large scale, a step of 1e-10 is below the rounding errors of tau2
@@ -8770,12 +8855,12 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
       { name: "a better solution", best: 5.8958998, better: true, yi: [0.45, 0.54, 0.17, 0.14, 0.51, 1.06, 0.04, 0.79, 1.57, 0.62], vi: [0.028, 0.061, 0.04, 0.104, 0.099, 0.089, 0.132, 0.026, 0.151, 0.035], x: [8, 13, 8, 1, 18, 3, 17, 7, 19, 1] },
     ];
     for (const { name, best, better, yi, vi, x } of sets) for (const c of [1, 0.01, 0.001, 0.0001, 1e4]) {
-      const r = lsModel(yi.map((y, i) => ({ yi: c * y, vi: c * c * vi[i], mods: { x: x[i] } })), [], [{ key: "x", type: "continuous" }]).better;
+      const r = lsModel(yi.map((y, i) => ({ yi: c * y, vi: c * c * vi[i], mods: { x: x[i] } })), [], [{ key: "x", type: "continuous" }], { method: "ML" }).better;
       cpTrue(`${name}, effects × ${c}`, better ? Math.abs(r?.LL + constant(yi.length) + yi.length * Math.log(c) - best) < 1e-5 : r === null);
     }
     // Here the limit keeps the estimates from the best solution, only in small units: rma() with yi/1000 and vi/1e6 finds a log-likelihood of 160.5214408 (without k/2·log 2π), as optim()
     const y = [0.103, 0.11, -0.123, 0.427, 0.00566, 0.148, 0.343, 0.123, 0.0216, 0.0149, 0.0599, 0.567, 0.11, 0.25, 0.0312, 0.123, 0.0157, -0.178, 0.0545, 0.252], v = [0.116, 0.102, 0.11, 0.0694, 0.0309, 0.037, 0.0727, 0.0361, 0.0416, 0.121, 0.155, 0.145, 0.0575, 0.155, 0.113, 0.105, 0.0525, 0.0974, 0.0274, 0.162], x = [6.97, 2.02, 0.75, 6.59, 10.2, 18.5, 9.94, 10.7, 13.7, 3.18, 2.28, 13.1, 8.99, 7.61, 12.1, 13.9, 16.7, 8.49, 2.07, 5.61];
-    const limited = c => lsModel(y.map((yi, i) => ({ yi: c * yi, vi: c * c * v[i], mods: { x: x[i] } })), [], [{ key: "x", type: "continuous" }]).better;
+    const limited = c => lsModel(y.map((yi, i) => ({ yi: c * yi, vi: c * c * v[i], mods: { x: x[i] } })), [], [{ key: "x", type: "continuous" }], { method: "ML" }).better;
     cpTrue("the limit on τ² keeps the estimates from the best solution: a warning", Math.abs(limited(0.001)?.LL + constant(y.length) - 160.5214408) < 1e-5 && limited(1) === null);
   }
 
@@ -9207,7 +9292,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
       { label: "S5", yi: -0.218, vi: 0.051, zero: 0 },
       { label: "S6", yi: -0.786, vi: 0.007, zero: 0 },
     ];
-    const r = lsModel(rows, [], [{ key: "zero", type: "continuous" }], { alpha: 0.05 });
+    const r = lsModel(rows, [], [{ key: "zero", type: "continuous" }], { method: "ML", alpha: 0.05 });
     singChkTrue("lsModel zero scale mod → converged:false",          r.convergence?.converged === false);
     singChkTrue("lsModel zero scale mod → reason:'singular_hessian'", r.convergence?.reason === 'singular_hessian');
   }
@@ -9376,8 +9461,8 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
     near("RVE, large units: ω²", r.omega2, 5.873034143e12, 1e-6); near("RVE, large units: estimate", r.est, 2.842785841e6, 1e-6); }
 
   // The location-scale model says what is wrong
-  exTrue("location-scale model, 2 studies: reason", /[Ii]nsufficient/.test(lsModel(set(Y.slice(0, 2)), [], [reg("x")], {}).error ?? ""));
-  exTrue("location-scale model, constant moderator: reason", /[Cc]ollinear/.test(lsModel(set(Y).map(s => ({ ...s, x: 5 })), [], [reg("x")], {}).error ?? ""));
+  exTrue("location-scale model, 2 studies: reason", /[Ii]nsufficient/.test(lsModel(set(Y.slice(0, 2)), [], [reg("x")], { method: "ML" }).error ?? ""));
+  exTrue("location-scale model, constant moderator: reason", /[Cc]ollinear/.test(lsModel(set(Y).map(s => ({ ...s, x: 5 })), [], [reg("x")], { method: "ML" }).error ?? ""));
   exTrue("pooling without studies: reason", !!meta([], "REML").error);
 
   // Egger and PEESE without a line, or with all studies on it
@@ -9426,7 +9511,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
       metaRegression(y.map((yi, i) => ({ yi: yi - less, vi: v[i], x: x[i] })), [reg("x")], "DL").stdResiduals[0], -0.947306422205, less ? 1e-9 : 1e-6); }     // 0.02 itself has a rounding error of 1e-11 in 100000.02
   // I² of a regression with one tiny variance, from exact fractions; rma() has rounding errors here. The location-scale model has the same typical variance, 6/c
   { const y = [244.36, -547.91, -240.75, -41.723, -180.14, -257.56, 110.99, -70.699], x = [0.168, 2.298, 0.591, -0.401, 0.026, 0.564, -0.857, -0.471], d = y.map((yi, i) => ({ yi, vi: [1e-8, 5700, 6940, 10700, 9860, 11900, 13600, 12300][i], x: x[i] }));
-    const r = metaRegression(d, [reg("x")], "DL"), ls = lsModel(d, [reg("x")], [], {}), mean = ls.tau2_i.reduce((a, b) => a + b, 0) / 8, typical = r.tau2 * (100 / 94.63046274049738 - 1);
+    const r = metaRegression(d, [reg("x")], "DL"), ls = lsModel(d, [reg("x")], [], { method: "ML" }), mean = ls.tau2_i.reduce((a, b) => a + b, 0) / 8, typical = r.tau2 * (100 / 94.63046274049738 - 1);
     near("regression, one tiny variance: τ²", r.tau2, 83204.26401430008, 1e-9); near("regression, one tiny variance: I²", r.I2, 94.63046274049738, 1e-9);
     near("location-scale model, one tiny variance: I²", ls.I2, 100 * mean / (mean + typical), 1e-9); }
   // PM and PMM with effects of 1e8: rma() on the same effects minus 1e8

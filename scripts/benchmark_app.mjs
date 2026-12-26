@@ -57,7 +57,7 @@ const RUN = {
   RVE_BENCHMARKS: rve,
   RVE_MOM_BENCHMARKS: rve,
   THREE_LEVEL_BENCHMARKS: bm => meta3level(bm.data, { method: bm.method }),
-  LS_BENCHMARKS: bm => lsModel(bm.data, bm.locMods, bm.scaleMods, {}),
+  LS_BENCHMARKS: bm => lsModel(bm.data, bm.locMods, bm.scaleMods, { method: bm.method }),
   MULTIVARIATE_BENCHMARKS(bm) {
     const r = mvMeta(bm.data, vcalc(bm.data, { rho: bm.rho }), { struct: bm.struct, method: bm.method, moderators: bm.moderators ?? [], slopes: bm.slopes ?? "separate", ciMethod: bm.ciMethod ?? "normal" });
     return { ...pick(r, ["beta", "se", "I2", "QM", "QE", "Fstat", "logLik"]), tau2: bm.struct === "CS" ? r.tau2[0] : r.tau2, rho: bm.struct === "CS" ? r.rho_between : upper(r.corPsi),
