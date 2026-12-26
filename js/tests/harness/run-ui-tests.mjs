@@ -178,7 +178,7 @@ const panel = () => screenText("regressionPanel"), shownBlock = id => $(id).styl
 const sectionOf = (t, heading) => { const at = t.indexOf(`${heading} |`); return at < 0 ? "" : t.slice(at); };
 // Only the reason, on screen and in the reports, and nothing that works with the numbers: also not after the plot style changes
 const onlyReason = async (label, text, studies = "") => {
-  const all = `⚠ ${text}`, wanted = `Meta-Regression? ${all}${studies ? `${/no value/.test(studies) ? "⚠" : "ℹ"} ${studies}` : ""}`;
+  const all = `⚠ ${text}`, wanted = `Meta-Regression? ${all}${studies ? `${/no usable value/.test(studies) ? "⚠" : "ℹ"} ${studies}` : ""}`;
   chk(`${label}: only the reason on screen`, shownBlock("regressionSection") && panel() === wanted, panel());
   chk("  no bubble plot, permutation test, contrast or covariance matrix", !$("bubblePlots").innerHTML && !shownBlock("permSection") && !$("regressionPanel").querySelector("table, input, .vcov-download-btn"));
   choose("plotTheme", "bw"); choose("plotTheme", "default");
@@ -206,7 +206,7 @@ await onlyReason("infinite coefficient, and a name that is not HTML", `No finite
   + `This happens, for example, when all studies of a category ${LACK}. Combine categories, or leave the moderator out. If that category is the reference category, the coefficients of all the other categories are named.`);
 apart.mods.group.forEach((_, i) => { modCell(i + 1, "<i>arm</i>").value = i ? "" : "a"; });
 await run();
-await onlyReason("too few studies", "Too few studies for the meta-regression: 1 can be used, and 1 coefficient needs at least 2.", "6 studies left out of the regression, because they have no value for a moderator.");
+await onlyReason("too few studies", "Too few studies for the meta-regression: 1 can be used, and 1 coefficient needs at least 2.", "6 studies left out of the regression, because they have no usable value for a moderator.");
 clearMods();
 typeMod("dose", [1, 2, 2, 2, 2, 2, 2], "rcs3");
 await run();
@@ -227,14 +227,14 @@ const [fewer, two] = ["random, categorical, no information, missing", "bcg, lati
 typeData("OR", fewer.data, i => `c${i % 5}`); choose("tauMethod", "GLMM");
 typeMod("group", fewer.mods.group, "categorical");
 await run();
-const LEFT = "2 studies left out of the regression, because a study with no events, or only events, in both groups, or with an empty group, says nothing about the odds ratio. 1 study left out of the regression, because it has no value for a moderator.";
+const LEFT = "2 studies left out of the regression, because a study with no events, or only events, in both groups, or with an empty group, says nothing about the odds ratio. 1 study left out of the regression, because it has no usable value for a moderator.";
 const CLUSTERS = "The regression does not use the clusters: a GLMM has no cluster-robust SE.";
 chk("studies left out and studies without a value: two sentences", panel().includes(`⚠ ${LEFT}`) && !panel().includes("excluded from regression"), panel().slice(0, 700));
 chk("clusters not used: said, without cluster-robust columns", panel().includes(`ℹ ${CLUSTERS}`) && !panel().includes("Rob."), panel().slice(0, 700));
 typeData("OR", fewer.data); choose("tauMethod", "GLMM");
 fewer.mods.group.forEach((v, i) => { modCell(i + 1, "group").value = v ?? "a"; });
 await run();
-chk("no such notes without clusters and with all values", !panel().includes("clusters") && panel().includes(`ℹ ${LEFT.split(". ")[0]}.`) && !panel().includes("no value"), panel().slice(0, 700));
+chk("no such notes without clusters and with all values", !panel().includes("clusters") && panel().includes(`ℹ ${LEFT.split(". ")[0]}.`) && !panel().includes("no usable value"), panel().slice(0, 700));
 clearMods();
 
 typeData("OR", two.data); choose("tauMethod", "REML");

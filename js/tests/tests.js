@@ -35,7 +35,7 @@ import fixtureMvUn  from "./fixtures/fixture_mv_unstructured.mjs";
 import fixtureBinaryBias from "./fixtures/fixture_binary_bias.mjs";
 import fixtureGlmm       from "./fixtures/fixture_glmm.mjs";
 import fixtureGlmmReg    from "./fixtures/fixture_glmmRegression.mjs";
-import fixtureLocScale   from "./fixtures/fixture_location_scale.mjs";
+import fixtureLocScale, { perModerator as fixtureLocScaleTests } from "./fixtures/fixture_location_scale.mjs";
 
 // Tolerances vary by field:
 //   FE, RE  — absolute 0.01   (pooled estimates are on a stable scale)
@@ -6238,6 +6238,10 @@ export function runTests() {
     ps.forEach((_, i) => mccChkTrue(`holm[${i}] ≤ bonf[${i}]`, holm[i] <= bonf[i] + 1e-12));
   }
 
+  // ---- A moderator without a test does not count. Expected: R, p.adjust(c(.03, NA, .01, NA, .02), method) ----
+  for (const [method, expected] of [["bonferroni", [0.09, NaN, 0.03, NaN, 0.06]], ["holm", [0.04, NaN, 0.03, NaN, 0.04]]])
+    adjustPvals([0.03, NaN, 0.01, NaN, 0.02], method).forEach((p, i) => mccChkTrue(`${method}, without a test [${i}]`, isNaN(expected[i]) ? isNaN(p) : Math.abs(p - expected[i]) < 1e-12));
+
   // ---- 9. Empty array returns empty array ----
   {
     console.log("--- 9. empty array ---");
@@ -9071,8 +9075,8 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
         + buildTableAPA(3, "Fitted Values", fd.headers, fd.rows.map(row => row.cells), fd.note);
     }
     if (name === "locationScale") {
-      const d = locationScaleData(reportArgs.ls, reportArgs.ciLevel, locationScaleNote(reportArgs));
-      return d.metaLine + [d.locCoef, d.scaleCoef, d.fitted].map((t, i) => buildTableAPA(i + 1, "Location-Scale Model", t.headers, t.rows, t.note)).join("");
+      const d = locationScaleData(reportArgs.ls, reportArgs.ciLevel, locationScaleNote(reportArgs), reportArgs.studies);
+      return d.metaLine + [d.locCoef, d.scaleCoef, d.modTests, d.fitted].filter(Boolean).map((t, i) => buildTableAPA(i + 1, "Location-Scale Model", t.headers, t.rows, t.note)).join("");
     }
     if (name === "influence") {
       const d = influenceData(reportArgs);
@@ -9265,6 +9269,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
   runParityFixture(fixtureGlmm);
   runParityFixture(fixtureGlmmReg);
   runParityFixture(fixtureLocScale);
+  runParityFixture(fixtureLocScaleTests);
 
   console.log(parityPass
     ? "\n✅ ALL EXPORT PARITY TESTS PASSED"

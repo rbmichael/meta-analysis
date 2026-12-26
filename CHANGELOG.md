@@ -17,9 +17,17 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Location-scale model:** AIC and BIC, on screen and in both reports, with a note on which models can be compared by them. That is only models fitted with the same estimator, and with REML only those with the same location moderators.
 - **Location-scale model:** a warning of its own when REML cannot estimate the scale coefficients because of the design, for example because a category has only one or two studies that each have a τ² of their own.
 - **Location-scale model:** a warning when another solution, with other scale coefficients, fits the data exactly as well as the one shown. This happens when two studies are alone in a category and only the sum of their two τ² is known. The sign of a scale coefficient is then arbitrary, although its p-value can be very small.
+- **Location-scale model:** both reports have the tests per moderator. They are shown, there and on screen, when the location or the scale model has two or more moderators, or when a moderator has no test; the reason is then given.
+- **Studies left out of a meta-regression or location-scale model** because a moderator has no usable value: both reports say how many, in the words of the screen, and the screen says it also when the model has no result. Before, only a GLMM did.
 - **Published results:** the location-scale example of Viechtbauer & López-López (2022) is reproduced, except for what the app does not have: AICc, profile likelihood intervals, predictions, and one F test of a model with an infinite scale coefficient.
 
+### Changed
+- **AIC and BIC of a meta-regression with an estimator other than ML and REML** (DerSimonian-Laird, Paule-Mandel, ...): the app said that they can compare any nested models. Now the screen and both reports say that they are only approximate, and to choose ML to compare models. The numbers are the same.
+
 ### Fixed
+- **Bonferroni and Holm in a meta-regression:** a moderator without a test, because it has only one category, was counted as a test. So the corrected p-values of the others were too large.
+- **A categorical moderator with only one category** in the studies used has no coefficient and no test. The reports left it out without a word, or showed only dashes; if it was the only moderator, so did the screen. Now the screen and both reports say
+  "no test: only one category in the studies used", in place of "degenerate (≤ 1 level)". For an interaction with such a moderator, they say that.
 - **Location-scale model: "did not converge" for a right result.** In a few datasets the warning appeared although the estimates were at the maximum of the likelihood, for example with the data of Bangert-Drowns et al. (2004)
   and the sample size as moderator. It is now left out if the log-likelihood can practically not rise any more. In more than 10,000 random datasets, each with REML and with ML, it does not appear any more.
 - **Location-scale model: no lower limit for τ² any more.** The app kept the τ² of each study above 0.00000001, metafor does not. With standard errors below about 0.005, the log-likelihood was a little too low, "did not converge" could appear for a right result,

@@ -243,7 +243,7 @@ const cellMargin = size => size < 24 ? 60 : 108;                         // left
 
 // Estimated width in twips of text in 12 pt Times New Roman
 const textW = (s, isBold) => [...s].reduce((w, c) =>
-  w + (/[ .,;:'|!ijltfI\-()[\]·]/.test(c) ? 75 : /[A-Zmw%—+=<>≥≤]/.test(c) ? 165 : 120), 0) * (isBold ? 1.07 : 1);
+  w + (c === "W" ? 240 : /[ .,;:'|!ijltfI\-()[\]·]/.test(c) ? 75 : /[A-Zmw%—+=<>≥≤]/.test(c) ? 165 : 120), 0) * (isBold ? 1.07 : 1);
 
 // Column widths by content, and the font size in half-points. No word or interval is broken and only the widest columns wrap.
 // The font is smaller if the table does not fit otherwise. headers, rows: run XML of each cell
@@ -556,9 +556,9 @@ function docThreeLevel(args, ctx) {
 }
 
 function docLocationScale(args, ctx) {
-  const d = locationScaleData(args.ls, args.ciLevel ?? "95", locationScaleNote(args));
+  const d = locationScaleData(args.ls, args.ciLevel ?? "95", locationScaleNote(args), args.studies);
   if (!d) return [];
-  if (d.problem) return [paraText("Location-Scale Model", "Heading1"), ...convWarnPara(d.problem)];
+  if (d.problem) return [paraText("Location-Scale Model", "Heading1"), ...convWarnPara(d.problem), ...(d.studyNote ? [paraText(d.studyNote)] : [])];
   const chunks = [
     paraText("Location-Scale Model", "Heading1"),
     introText(d.metaLine),
@@ -570,6 +570,13 @@ function docLocationScale(args, ctx) {
     ...apaTableDocx(ctx.nextTable(), "Scale Model Coefficients",
       d.scaleCoef.headers, d.scaleCoef.rows.map(r => r.map(richRuns)), d.scaleCoef.note),
   ];
+  if (d.modTests) {
+    chunks.push(
+      paraText("Per-moderator tests", "Heading2"),
+      ...apaTableDocx(ctx.nextTable(), "Location-Scale Tests per Moderator",
+        d.modTests.headers, d.modTests.rows.map(r => r.map(richRuns)), d.modTests.note),
+    );
+  }
   if (d.fitted) {
     chunks.push(
       paraText("Fitted values & study-specific τ²ᵢ", "Heading2"),
@@ -758,7 +765,7 @@ export async function buildDocx(args) {
 
   const mccLabel  = mccMethod === "bonferroni" ? "Bonferroni" : mccMethod === "holm" ? "Holm" : "";
   const rawModPs  = Array.isArray(reg?.modTests) ? reg.modTests.map(mt => mt.QMp) : [];
-  const adjPs     = mccMethod !== "none" && rawModPs.length > 1 ? adjustPvals(rawModPs, mccMethod) : null;
+  const adjPs     = mccMethod !== "none" && rawModPs.length > 1 && rawModPs.some(isFinite) ? adjustPvals(rawModPs, mccMethod) : null;
 
   // Augment args so section helpers can access CI width labels and MCC data
   const docArgs = { ...args, widthCiLabel, widthCrLabel, adjPs, mccLabel };
@@ -1143,7 +1150,7 @@ export function buildDocxBodyXML(args) {
   const widthCrLabel = (ciLevel ?? "95") + "% CrI";
   const mccLabel  = mccMethod === "bonferroni" ? "Bonferroni" : mccMethod === "holm" ? "Holm" : "";
   const rawModPs  = Array.isArray(reg?.modTests) ? reg.modTests.map(mt => mt.QMp) : [];
-  const adjPs     = mccMethod !== "none" && rawModPs.length > 1 ? adjustPvals(rawModPs, mccMethod) : null;
+  const adjPs     = mccMethod !== "none" && rawModPs.length > 1 && rawModPs.some(isFinite) ? adjustPvals(rawModPs, mccMethod) : null;
 
   const getImgs  = () => [];
   const docArgs  = { ...args, widthCiLabel, widthCrLabel, adjPs, mccLabel, getImgs };

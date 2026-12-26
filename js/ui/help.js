@@ -1261,7 +1261,9 @@ export const HELP = {
            "better. Rule of thumb for AIC (Burnham & Anderson 2002): with a difference below 2 the models are about equally " +
            "good; above 10 the model with the higher AIC has essentially no support. Strictly, REML AIC/BIC can only be compared " +
            "across models with identical predictors (in the location-scale model: the same location moderators); ML AIC/BIC " +
-           "can compare models with different numbers of predictors. Compare only fits with the same estimator and studies. LL " +
+           "can compare models with different numbers of predictors. With another estimator (DL, PM, …) AIC and BIC are only " +
+           "approximate, because its τ² does not give the highest LL: choose ML to compare models. " +
+           "Compare only fits with the same estimator and studies. LL " +
            "is the log-likelihood: restricted with REML, ordinary with all other estimators. With a GLMM, LL is that of the " +
            "numbers of events and n = k: compare AIC and BIC only between GLMM regressions on the same studies.",
   },
@@ -1274,7 +1276,7 @@ export const HELP = {
            "Holm: the smallest p-value × m, the next × (m − 1), and so on, never letting a p-value become smaller than the one before; " +
            "as safe as Bonferroni and at least as powerful. " +
            "Adjusted p-values appear in the per-moderator tests table alongside raw values. " +
-           "With a single moderator (m = 1), all methods give the same result.",
+           "A moderator without a test, because it has only one category, does not count. With one test (m = 1), all methods give the same result.",
   },
 
   "diag.subgroup": {

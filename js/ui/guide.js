@@ -2251,7 +2251,7 @@ model is different: see <em>With a GLMM</em> below.</p>
   group.</li>
 </ul>
 <p><strong>Missing values:</strong> a study without a value for one of the moderators is left out
-of the regression. Categories, the reference category, spline knots and centring then come from the
+of the regression, and a note says how many. Categories, the reference category, spline knots and centring then come from the
 studies that are used.</p>
 <p><strong>Key output:</strong></p>
 <ul>
@@ -2267,7 +2267,8 @@ studies that are used.</p>
   <li><strong>VIF</strong> — variance inflation factors; above 10 the app warns that moderators overlap so much
   that their coefficients are uncertain. With curves and interactions this is normal.</li>
   <li><strong>Per-moderator tests</strong> — when 2+ moderators are present,
-  each moderator is tested individually. Two complementary statistics are shown:
+  each moderator is tested individually. A categorical moderator has no test if all studies used are in one
+  category; the table says so. Two complementary statistics are shown:
   <ul>
     <li><strong>Wald QM</strong> — based on the estimated coefficients and their
     covariance matrix. Always available regardless of the τ² estimator.</li>
@@ -2605,6 +2606,8 @@ SEs of β. As in metafor.</p>
   <li><strong>LR test:</strong> Likelihood ratio test comparing the model with and
   without scale moderators, both with the same estimator and location moderators. χ²(q−1) under H₀, where q is the
   number of scale parameters.</li>
+  <li><strong>Per-moderator tests:</strong> a Wald test for each moderator, shown when the location or the scale model has two or
+  more. A moderator without a test is always shown, with the reason: all studies used are in one category, or γ has no SEs.</li>
   <li><strong>AIC, BIC and LL:</strong> see <a href="#guide-aic-bic">AIC / BIC</a>.</li>
   <li><strong>Fitted values table:</strong> Shows study-specific τ̂²ᵢ = exp(Zᵢγ̂).</li>
 </ul>
@@ -2622,7 +2625,7 @@ A significant scale coefficient γⱼ means that moderator j predicts heterogene
   <li>Click <em>Run</em>. The Location-Scale Model panel replaces the
   Meta-Regression panel.</li>
 </ol>
-<p>A study without a value for one of the location or scale moderators is left out.</p>
+<p>A study without a value for one of the location or scale moderators is left out, and a note says how many.</p>
 
 <p><strong>Caution:</strong></p>
 <ul>
@@ -2700,6 +2703,10 @@ where W = diag(1/(vᵢ+τ²)) (Harville 1977).</p>
   differ.</li>
   <li><strong>ML AIC/BIC</strong> — can compare models with different
   moderators, on the same studies. Select ML as the τ² estimator for this.</li>
+  <li><strong>AIC/BIC with another estimator</strong> (DL, PM, SJ, HE, …) — only approximate. LL is then calculated with
+  a τ² that does not give the highest LL, so a difference in AIC also depends on the estimator. For example, one more
+  coefficient can raise AIC by more than 2, which is impossible with ML. metafor gives the same values. Select ML to
+  compare models.</li>
   <li>Compare only fits with the same estimator and the same studies.</li>
 </ul>`,
         citations: [
@@ -2719,7 +2726,8 @@ where W = diag(1/(vᵢ+τ²)) (Harville 1977).</p>
 probability that at least one of them is significant by chance.
 The correction limits it by adjusting the Q<sub>M</sub> p-value of each
 moderator. The p-values of the separate coefficients are not adjusted. Choose the method under
-<em>Multiple-test correction</em> in the settings.</p>
+<em>Multiple-test correction</em> in the settings. A moderator without a test, because it has only one
+category, does not count in <em>m</em>.</p>
 
 <p><strong>Bonferroni correction</strong> (most conservative):</p>
 <p style="text-align:center">p<sub>adj,i</sub> = min(1, m · p<sub>i</sub>)</p>

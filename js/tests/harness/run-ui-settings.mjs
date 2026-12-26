@@ -240,6 +240,18 @@ if (!PART || PART === "3") {
   }
   $("modType").value = "linear";
 
+  // AIC and BIC can compare meta-regressions only with ML and, with the same moderators, REML; not where τ² does not maximise the likelihood
+  addModerator("m", REF.bcg.ablat);
+  for (const [method, used, says] of [["REML", "REML", "compare models with same predictors only"], ["ML", "ML", "compare any nested meta-regressions"], ...["DL", "PM", "SJ", "HE", "EBLUP", "MH"].map(m => [m, m === "MH" ? "DL" : m, "AIC and BIC are only approximate; choose ML to compare models"])]) {
+    choose("tauMethod", method);
+    await run();
+    const text = "AIC and BIC are only approximate; choose ML to compare models.";
+    chk(`tauMethod = ${method}: the reports say if AIC and BIC are only approximate`, (await reports()).every(([, t]) => t.includes(text) === says.startsWith("AIC")));
+    chk(`tauMethod = ${method}: what AIC and BIC of a meta-regression can compare`, screenText("regressionPanel").includes(`(${used}; ${says})`), screenText("regressionPanel").slice(0, 400));
+  }
+  choose("tauMethod", "REML");
+  $("modTags").querySelector("button").click();
+
   // The τ² estimator and the location-scale model, which has only REML and ML
   // d <- escalc("OR", dat.bcg); r <- rma(yi, vi, mods = ~ year, scale = ~ ablat, data = d, method = "REML" or "ML"): coef(r), logLik(r), AIC(r), BIC(r)
   const LS_FIT = {

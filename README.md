@@ -119,7 +119,7 @@ Estimation by REML or ML. Moderators have a separate slope for each outcome or o
 
 ### Meta-regression
 
-Numeric (linear or curved) and categorical moderators. Multiple moderators may be added simultaneously. Results include coefficients, standard errors, *z*/*t* statistics, *p*-values, *R*² (proportion of heterogeneity explained), and model-fit indices (AIC, BIC, log-likelihood) for comparing competing models. A bubble plot is drawn for each numeric moderator.
+Numeric (linear or curved) and categorical moderators. Multiple moderators may be added simultaneously. Results include coefficients, standard errors, *z*/*t* statistics, *p*-values, *R*² (proportion of heterogeneity explained), and model-fit indices (AIC, BIC, log-likelihood) for comparing competing models. With an estimator other than ML and REML, AIC and BIC are only approximate: choose ML to compare models. A bubble plot is drawn for each numeric moderator.
 
 **With a GLMM** (OR, IRR, PLO, IR) the meta-regression is a generalized linear mixed model of the numbers of events, fitted by maximum likelihood without a continuity correction, as `rma.glmm(mods = )` in metafor (`model = "CM.EL"` for OR and IRR). *Q*<sub>E</sub> and the per-moderator LRTs are likelihood ratio tests, *R*² compares τ² with that of a GLMM without moderators on the same studies, and AIC/BIC can only be compared between GLMM regressions on the same studies. There are no standardized residuals, no cluster-robust SE and no permutation test, and bubble sizes show precision, not weights. If a coefficient would be infinite or the model does not converge, the app says so and gives no numbers. Scale moderators (location-scale model) use inverse variance with ML.
 
@@ -129,7 +129,7 @@ Numeric (linear or curved) and categorical moderators. Multiple moderators may b
 
 **Per-moderator tests** — when 2+ moderators are present, each moderator is tested individually via both a **Wald QM** statistic and a **Likelihood Ratio Test (LRT)**. LRT = 2·(LL<sub>ML,full</sub> − LL<sub>ML,reduced</sub>) ~ χ²(df); with a τ² estimator it always uses ML internally, whichever is selected, since REML log-likelihoods cannot be compared across different fixed-effect structures. With few studies the two tests can differ.
 
-**Multiple comparison correction** — Bonferroni or Holm adjustment of per-moderator omnibus QM p-values when m ≥ 2 moderators are tested simultaneously. Adjusted p-values displayed alongside raw values in the per-moderator tests table. Matches `p.adjust(method="bonferroni"/"holm")` in R (Holm, 1979).
+**Multiple comparison correction** — Bonferroni or Holm adjustment of per-moderator omnibus QM p-values when m ≥ 2 moderators are tested simultaneously; a moderator without a test does not count. Adjusted p-values displayed alongside raw values in the per-moderator tests table. Matches `p.adjust(method="bonferroni"/"holm")` in R (Holm, 1979).
 
 **Coefficient covariance matrix export** — the *Download vcov as CSV* button saves the covariance matrix of the coefficients (rows and columns labelled by predictor name), for calculations of your own.
 

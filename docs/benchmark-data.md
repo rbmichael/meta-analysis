@@ -2011,6 +2011,10 @@ coefficients + 1 variance component τ²). Matches `parms` in metafor
 - ML: n = k (number of studies)
 - REML: n = k − p (error contrasts; metafor `BIC.rma()` uses `k-p`)
 
+**Other estimators** (DL, PM, SJ, HE, ..., not a GLMM): LL_ML at a τ² that does not maximise it, as in metafor. So AIC and BIC are only
+approximate, and the app says so. metafor 5.2-1, BCG data (log RR), AIC of `~ ablat + year` minus that of `~ ablat`: ML 1.92, DL 2.27, PM 2.56,
+SJ 2.35, HE 2.46. With ML, one more coefficient can never raise AIC by more than 2.
+
 **Verification** (R, metafor 4.8.0):
 
 ```r

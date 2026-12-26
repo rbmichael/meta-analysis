@@ -3753,16 +3753,15 @@ function _renderAllResults(ctx) {
   renderSelectionModelPanel(selResult, selectionLabel(selModeVal, selPreset), profile, ciLevel, ivMethod);
 
   // ── Regression panel ─────────────────────────────────────────────────────────
-  const kExcluded = (reg ?? ls) ? studies.length - (reg ?? ls).k : 0;
   if (ls) {
     appState.results.reg = null;
     appState.results.ls  = ls.rankDeficient ? null : ls;
-    renderLocationScalePanel(ls, kExcluded, alpha, locationScaleNote({ ...ctx, method }));
+    renderLocationScalePanel(ls, studies, alpha, locationScaleNote({ ...ctx, method }));
   } else {
     appState.results.ls  = null;
     appState.results.reg = _withNumbers(reg);
     const _allTermMods = [...moderators, ...interactions.map(ix => ({ name: ix.name }))];
-    renderRegressionPanel(reg ?? {}, method, ciMethod, kExcluded, _allTermMods, alpha, studies, ctx.m.isMH || ctx.m.isPeto ? ivNote : "");
+    renderRegressionPanel(reg ?? {}, method, ciMethod, _allTermMods, alpha, studies, ctx.m.isMH || ctx.m.isPeto ? ivNote : "");
   }
   document.getElementById("permSection").style.display = appState.results.reg && !appState.results.reg.isGLMM ? "" : "none";   // not for location-scale models or a GLMM
 

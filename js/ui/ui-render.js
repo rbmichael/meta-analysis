@@ -14,7 +14,7 @@ import { adjustPvals } from "../stats/regression.js";
 import { studyWeights } from "../stats/binary.js";
 import { normalQuantile } from "../core/utils.js";
 import { permPval, permModPval } from "../stats/perm.js";
-import { selModelData, sdScaleNote, bayesScaleNote, h2, termLabel, lsTau2, seName, residualSize, deltaTau2Text, deltaEstimateText, subgroupCells, centredNote, REG_CI_LABEL, convergenceBadge, betterSolutionNote, equalSolutionNote, locationScaleCompare, influenceFlags, influenceThresholds,
+import { selModelData, sdScaleNote, bayesScaleNote, h2, termLabel, lsTau2, seName, residualSize, deltaTau2Text, deltaEstimateText, subgroupCells, centredNote, REG_CI_LABEL, convergenceBadge, betterSolutionNote, equalSolutionNote, locationScaleCompare, regressionCompare, noTermTest, showsTermTests, scaleTermTests, termTestCount, cellRich, influenceFlags, influenceThresholds,
   summaryData, qPvalue, subgroupData, poolingLabel, regressionMethod, clusterProblem, regressionProblem, exactFitNote, looNote, noResidualNote, changesSignificance, influenceNote, regressionModelNote, regressionStudyNote, hasRegressionLrt, regressionLrtNote,
   REG_GLMM_FITTED_NOTE, glmmTableNote, glmmLooNote, GLMM_ESTIMATOR_NOTE,
   TAU_METHOD_LABELS, LOO_TOO_FEW, P_CURVE_VERDICT, pCurveProblem, pUniformProblem, selModelProblem } from "../io/sections.js";
@@ -55,6 +55,12 @@ const _centredHTML = centres => {
   return note ? `<div class="reg-note">ℹ ${escapeHTML(note)}</div>` : "";
 };
 const _noteHTML = note => note ? `<div class="reg-note">ℹ ${escapeHTML(note)}</div>` : "";
+// Studies left out of a regression or location-scale model: a warning if values are missing, otherwise only a note
+const _studyNoteHTML = (reg, studies) => {
+  const note = regressionStudyNote(reg, studies);
+  return note && (!reg.isGLMM || reg.kMissing > 0) ? `<div class="reg-note reg-warn">⚠ ${note}</div>` : _noteHTML(note);
+};
+const _richHTML = s => cellRich(s).map(r => r.italic ? `<em>${escapeHTML(r.text)}</em>` : r.sub ? `<sub>${escapeHTML(r.text)}</sub>` : escapeHTML(r.text)).join("");
 const _ciLabel = alpha => fmtLevel(alpha) + " CI";
 
 // ---------------- POOLED RESULT OF A GLMM ----------------
@@ -292,8 +298,8 @@ function _contrastBlock(colNames, detailsClass, summaryHTML, noteHTML) {
 }
 
 // ---- Location-scale model panel ----
-// note: locationScaleNote()
-export function renderLocationScalePanel(ls, kExcluded = 0, alpha = 0.05, note = "") {
+// studies: all studies of the run; note: locationScaleNote()
+export function renderLocationScalePanel(ls, studies, alpha = 0.05, note = "") {
   const panel   = document.getElementById("regressionPanel");
   const section = document.getElementById("regressionSection");
   section.style.display = "";
@@ -303,7 +309,7 @@ export function renderLocationScalePanel(ls, kExcluded = 0, alpha = 0.05, note =
       <div class="reg-header">
         <span class="reg-title">Location-Scale Model${hBtn("diag.locationscale")}</span>
       </div>
-      <div class="reg-body"><div class="reg-note reg-warn">⚠ ${escapeHTML(regressionProblem(ls).text)}</div></div>`;
+      <div class="reg-body"><div class="reg-note reg-warn">⚠ ${escapeHTML(regressionProblem(ls).text)}</div>${_studyNoteHTML(ls, studies)}</div>`;
     return;
   }
 
@@ -348,10 +354,6 @@ export function renderLocationScalePanel(ls, kExcluded = 0, alpha = 0.05, note =
     </tr>`).join("");
   }
 
-  const excWarn = kExcluded > 0
-    ? `<div class="reg-note reg-warn">⚠ ${kExcluded} ${kExcluded === 1 ? "study" : "studies"} excluded (missing moderator value${kExcluded === 1 ? "" : "s"}).</div>`
-    : "";
-
   const QM_locRow = ls.p > 1 && isFinite(ls.QM_loc)
     ? ` &nbsp;·&nbsp; <em>Q</em>M<sub>loc</sub> ${QMlabelLoc(ls.QM_locDf)} = ${fmt(ls.QM_loc)}, <em>p</em> ${regFmtP(ls.QM_locP, true)}`
     : "";
@@ -363,6 +365,17 @@ export function renderLocationScalePanel(ls, kExcluded = 0, alpha = 0.05, note =
     : "";
 
   const fRows = fittedRows();
+
+  const tests = scaleTermTests(ls);
+  const modTestsBlock = !tests ? "" : `
+      <details${tests.rows.some(t => t.why) ? " open" : ""}>
+        <summary>Per-moderator tests (${tests.rows.length})</summary>
+        <table class="reg-table">
+          <thead><tr>${tests.headers.map(h => `<th>${h}</th>`).join("")}</tr></thead>
+          <tbody>${tests.rows.map(t => `<tr><td>${t.model}</td><td>${escapeHTML(t.name)}</td>${t.why ? `<td colspan="3"><i>${t.why}</i></td>`
+            : `${t.cells.map(c => `<td>${_richHTML(c)}</td>`).join("")}<td>${regFmtP(t.p)}</td>`}</tr>`).join("")}</tbody>
+        </table>
+      </details>`;
 
   panel.innerHTML = `
     <div class="reg-header">
@@ -377,7 +390,7 @@ export function renderLocationScalePanel(ls, kExcluded = 0, alpha = 0.05, note =
       <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmtIC(ls.AIC)} &nbsp;·&nbsp; BIC&nbsp;=&nbsp;${fmtIC(ls.BIC)} &nbsp;·&nbsp; LL&nbsp;=&nbsp;${fmt(ls.LL)}&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${locationScaleCompare(ls)})</span></span>
     </div>
     <div class="reg-body">
-      ${_noteHTML(note)}${renderConvergenceBadge(ls.convergence, ls.better)}${_badgeHTML(betterSolutionNote(ls))}${_badgeHTML(equalSolutionNote(ls))}${_noteHTML(exactFitNote(ls))}${excWarn}
+      ${_noteHTML(note)}${renderConvergenceBadge(ls.convergence, ls.better)}${_badgeHTML(betterSolutionNote(ls))}${_badgeHTML(equalSolutionNote(ls))}${_noteHTML(exactFitNote(ls))}${_studyNoteHTML(ls, studies)}
       <p style="margin:4px 0 2px;font-weight:600;font-size:0.95em">Location model — E[yᵢ] = Xᵢβ</p>
       <table class="reg-table">
         <thead><tr>
@@ -407,30 +420,7 @@ export function renderLocationScalePanel(ls, kExcluded = 0, alpha = 0.05, note =
           <tbody>${fRows}</tbody>
         </table>
       </details>` : ""}
-      ${(ls.locModTests.length + ls.scaleModTests.length) > 0 ? (() => {
-        function modTestRows(tests, QMlabel) {
-          return tests.map(mt => {
-            if (mt.QMdf === 0) return `<tr><td>${escapeHTML(mt.name)}</td><td colspan="3"><i>${mt.colIdxs.length ? "no test: there are no SEs of γ" : "degenerate (≤ 1 level)"}</i></td></tr>`;
-            return `<tr>
-              <td>${escapeHTML(mt.name)}</td>
-              <td>${fmt(mt.QM)}</td>
-              <td>${QMlabel(mt.QMdf)}</td>
-              <td>${regFmtP(mt.QMp)}</td>
-            </tr>`;
-          }).join("");
-        }
-        const locBlock = ls.locModTests.length > 0
-          ? `<p style="margin:6px 0 2px;font-weight:600;font-size:0.93em">Location model</p>
-             <table class="reg-table"><thead><tr>
-               <th>Moderator</th><th><em>Q</em>M (Wald)</th><th>df</th><th><em>p</em></th>
-             </tr></thead><tbody>${modTestRows(ls.locModTests, QMlabelLoc)}</tbody></table>` : "";
-        const scaleBlock = ls.scaleModTests.length > 0
-          ? `<p style="margin:8px 0 2px;font-weight:600;font-size:0.93em">Scale model</p>
-             <table class="reg-table"><thead><tr>
-               <th>Moderator</th><th><em>Q</em>M (Wald)</th><th>df</th><th><em>p</em></th>
-             </tr></thead><tbody>${modTestRows(ls.scaleModTests, QMlabelScale)}</tbody></table>` : "";
-        return `<details><summary>Per-moderator tests</summary>${locBlock}${scaleBlock}</details>`;
-      })() : ""}
+      ${modTestsBlock}
       ${_contrastBlock(
         ls.locColNames,
         "ls-contrast-section",
@@ -453,15 +443,14 @@ export function renderLocationScalePanel(ls, kExcluded = 0, alpha = 0.05, note =
 
 // studies: all studies of the run. The texts of a GLMM regression are those of the reports, from sections.js
 // note: that an MH or Peto analysis has no meta-regression of its own
-export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods = [], alpha = 0.05, studies = [], note = "") {
+export function renderRegressionPanel(reg, method, ciMethod, mods = [], alpha = 0.05, studies = [], note = "") {
   const panel = document.getElementById("regressionPanel");
   const section = document.getElementById("regressionSection");
 
   if (!mods.length) { section.style.display = "none"; return; }
   section.style.display = "";
 
-  const studyNote = regressionStudyNote(reg);              // the note is a warning if values are missing
-  const studyNoteHTML = !studyNote ? "" : reg.kMissing > 0 ? `<div class="reg-note reg-warn">⚠ ${studyNote}</div>` : _noteHTML(studyNote);
+  const studyNoteHTML = _studyNoteHTML(reg, studies);
   const problem = regressionProblem(reg);
   if (problem) {
     panel.innerHTML = `
@@ -485,7 +474,7 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
 
   const mccMethod = document.getElementById("mccMethod")?.value ?? "none";
   const rawModPs  = Array.isArray(reg.modTests) ? reg.modTests.map(mt => mt.QMp) : [];
-  const adjModPs  = mccMethod !== "none" && rawModPs.length > 1
+  const adjModPs  = mccMethod !== "none" && rawModPs.length > 1 && rawModPs.some(isFinite)
     ? adjustPvals(rawModPs, mccMethod) : null;
 
   const rows       = buildRegCoeffRows(reg, adjModPs, mods);
@@ -493,9 +482,6 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
 
   const lowDfWarning = reg.QEdf < 3
     ? `<div class="reg-note reg-warn">⚠ Very few residual df (k − p = ${reg.QEdf}) — estimates may be unreliable.</div>`
-    : "";
-  const excludedWarning = kExcluded > 0
-    ? `<div class="reg-note reg-warn">⚠ ${kExcluded} ${kExcluded === 1 ? "study" : "studies"} excluded from regression (missing moderator value${kExcluded === 1 ? "" : "s"}).</div>`
     : "";
   const vifWarning = isFinite(reg.maxVIF) && reg.maxVIF > 10
     ? `<div class="reg-note reg-warn">⚠ High collinearity detected (max VIF = ${fmt(reg.maxVIF, 2)}) — coefficient estimates may be unstable.</div>`
@@ -506,15 +492,14 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
       ? `<div class="reg-note reg-warn">⚠ Cluster-robust SE: ${reg.robustError}</div>`
       : _noteHTML(reg.isGLMM && clusterProblem(reg, studies, "regression")?.text));
 
-  // Per-moderator test block — only rendered when there are 2+ moderators.
+  // Per-moderator test block, open if a moderator has no test: the table of coefficients does not have it either.
   const mccLabel = mccMethod === "bonferroni" ? "Bonferroni"
                  : mccMethod === "holm"       ? "Holm"
                  : "";
   const hasAdjPs = adjModPs !== null && adjModPs.length > 0;
   const hasLRT = hasRegressionLrt(reg);
-  const modTestsBlock = mods.length >= 2
-    && Array.isArray(reg.modTests) && reg.modTests.length > 0
-    ? `<details>
+  const modTestsBlock = showsTermTests(reg.modTests)
+    ? `<details${reg.modTests.some(noTermTest) ? " open" : ""}>
         <summary>Per-moderator tests (${reg.modTests.length}${hasAdjPs ? `, ${mccLabel} adj.` : ""})</summary>
         <table class="reg-table">
           <thead><tr>
@@ -529,7 +514,7 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
           <tbody>
             ${reg.modTests.map((mt, mi) => {
               if (mt.QMdf === 0) {
-                return `<tr><td>${escapeHTML(mt.name)}</td><td colspan="${(hasAdjPs ? 1 : 0) + (hasLRT ? 2 : 0) + 3}"><i>degenerate (≤ 1 level)</i></td></tr>`;
+                return `<tr><td>${escapeHTML(mt.name)}</td><td colspan="${(hasAdjPs ? 1 : 0) + (hasLRT ? 2 : 0) + 3}"><i>${noTermTest(mt)}</i></td></tr>`;
               }
               const dfLabel = reg.QMdist === "F"
                 ? `F(${mt.QMdf},\u2009${reg.QEdf})`
@@ -555,7 +540,7 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
           </tbody>
         </table>
         ${hasLRT ? `<div class="reg-note">${reg.isGLMM ? regressionLrtNote(reg) : "LRT\u202F=\u202FLikelihood Ratio Test; uses ML estimation internally regardless of τ² method selected."}</div>` : ""}
-        ${hasAdjPs ? `<div class="reg-note">${mccLabel} correction applied across m\u2009=\u2009${rawModPs.length} moderator tests.</div>` : ""}
+        ${hasAdjPs ? `<div class="reg-note">${mccLabel} correction applied across m\u2009=\u2009${termTestCount(reg)} moderator test${termTestCount(reg) === 1 ? "" : "s"}.</div>` : ""}
       </details>`
     : "";
 
@@ -573,10 +558,10 @@ export function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods
       ${reg.p > 1 ? `&nbsp;·&nbsp; R² = ${fmtPct(reg.R2 * 100)}` : ""}
       &nbsp;·&nbsp; <em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${regFmtP(reg.QEp, true)}
       ${QMrow}
-      <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmtIC(reg.AIC)} &nbsp;·&nbsp; BIC&nbsp;=&nbsp;${fmtIC(reg.BIC)} &nbsp;·&nbsp; LL&nbsp;=&nbsp;${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` &nbsp;·&nbsp; KH&nbsp;<em>s</em>²&nbsp;=&nbsp;${fmt(reg.s2)}` : ""}${reg.isGLMM ? "" : `&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${shownMethod}; compare ${method === "REML" ? "models with same predictors only" : "any nested meta-regressions"})</span>`}</span>
+      <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmtIC(reg.AIC)} &nbsp;·&nbsp; BIC&nbsp;=&nbsp;${fmtIC(reg.BIC)} &nbsp;·&nbsp; LL&nbsp;=&nbsp;${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` &nbsp;·&nbsp; KH&nbsp;<em>s</em>²&nbsp;=&nbsp;${fmt(reg.s2)}` : ""}${reg.isGLMM ? "" : `&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${shownMethod}; ${regressionCompare(shownMethod)})</span>`}</span>
     </div>
     <div class="reg-body">
-      ${renderConvergenceBadge(reg.convergence)}${_noteHTML(note)}${_noteHTML(exactFitNote(reg))}${clusterRegNote}${reg.isGLMM ? studyNoteHTML : excludedWarning}${lowDfWarning}${vifWarning}
+      ${renderConvergenceBadge(reg.convergence)}${_noteHTML(note)}${_noteHTML(exactFitNote(reg))}${clusterRegNote}${studyNoteHTML}${lowDfWarning}${vifWarning}
       <table class="reg-table">
         <thead><tr>
           <th>Term</th><th>β</th><th>SE</th><th>${statLabel}</th>
@@ -1136,7 +1121,7 @@ export function renderPermResults(permResult, reg) {
   if (nMods > 0 && Array.isArray(reg.modTests)) {
     modRows = reg.modTests.map((mt, mi) => {
       if (mt.QMdf === 0 || !mt.colIdxs || mt.colIdxs.length === 0)
-        return `<tr><td>${escapeHTML(mt.name)}</td><td colspan="2"><i>degenerate</i></td></tr>`;
+        return `<tr><td>${escapeHTML(mt.name)}</td><td colspan="2"><i>${noTermTest(mt)}</i></td></tr>`;
       const mp = permModPval(permResult, mi, mt.QM);
       const dfLabel = reg.QMdist === "F"
         ? `F(${mt.QMdf}, ${reg.QEdf})`

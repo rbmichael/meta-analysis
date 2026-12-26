@@ -8,7 +8,7 @@
 //   LR test: 2 * (logLik(r) - logLik(r0)); fitted value: r$X %*% r$beta
 // Catches: a coefficient, test, fit index, fitted value or study-specific τ² of this model that is missing from a report, or that comes from ML.
 
-export default {
+const fixture = {
   name: 'Location-scale model: BCG, year and ablat (DL chosen, so REML; t-distribution)',
 
   rawData: [
@@ -71,5 +71,37 @@ export default {
     { section: 'locationScale', path: 'ls.tau2_i.1', ref: 1.6142171706, label: 'τ² of study 2, the largest' },
     { section: 'locationScale', path: 'ls.tau2_i.3', ref: 0.8509717132, label: 'τ² of study 4' },
     { section: 'locationScale', path: 'ls.fitted.0', ref: -1.4918361347, label: 'fitted value of study 1' },
+  ],
+};
+export default fixture;
+
+// The tests per moderator: year and the way of allocation for the mean, ablat and year for τ². Study 3 has no year; without it, "site" has only one category.
+//   d <- escalc("OR", ...)[-3, ]
+//   r <- rma(yi, vi, mods = ~ I(year - 1966) + alloc, scale = ~ I((ablat - 33) / 10) + I((year - 1966) / 10), data = d, method = "REML", test = "t",
+//            control = list(optimizer = "BFGS", reltol = 1e-14, maxit = 1e5)); anova(r, btt = 2); anova(r, btt = 3:4); anova(r, att = 2); anova(r, att = 3)
+// A Wald test does not depend on the origin and unit of a moderator.
+// Catches: a test per moderator that is missing from a report, a moderator without a test and without the reason, and studies left out without a word.
+const ALLOC = ['random', 'random', 'random', 'random', 'alternate', 'alternate', 'random', 'random', 'random', 'systematic', 'systematic', 'systematic', 'systematic'];
+export const perModerator = {
+  ...fixture,
+  name: 'Location-scale model, tests per moderator: BCG without study 3 (t-distribution)',
+  rawData: fixture.rawData.map((s, i) => ({ ...s, mods: { ...s.mods, year: i === 2 ? NaN : s.mods.year, alloc: ALLOC[i], site: i === 2 ? 'b' : 'a' } })),
+  opts: {
+    ...fixture.opts, method: 'REML',
+    modSpec: [{ key: 'year', type: 'continuous' }, { key: 'alloc', type: 'categorical' }],
+    scaleModSpec: [{ key: 'ablat', type: 'continuous' }, { key: 'year', type: 'continuous' }, { key: 'site', type: 'categorical' }],
+  },
+  says: [
+    { section: 'locationScale', text: 'k = 12  ·  REML  ·  ' },
+    { section: 'locationScale', text: '1 study left out of the location-scale model, because it has no usable value for a moderator.' },
+    { section: 'locationScale', text: 'no test: only one category in the studies used' },
+    // p of the four tests
+    ...['.007', '.510', '.476', '.367'].map(text => ({ section: 'locationScale', text })),
+  ],
+  expected: [
+    { section: 'locationScale', path: 'ls.locModTests.0.QM', ref: 13.245958887, label: 'F, year for the mean' },
+    { section: 'locationScale', path: 'ls.locModTests.1.QM', ref: 0.733984750996, label: 'F, allocation for the mean' },
+    { section: 'locationScale', path: 'ls.scaleModTests.0.QM', ref: 0.553720089864, label: 'F, ablat for τ²' },
+    { section: 'locationScale', path: 'ls.scaleModTests.1.QM', ref: 0.903939874682, label: 'F, year for τ²' },
   ],
 };

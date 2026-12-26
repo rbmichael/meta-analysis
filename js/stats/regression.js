@@ -497,9 +497,9 @@ function waldTest(b, V, df, s2 = 1) {
 
 // One Wald test per input moderator and per interaction term, restricted to the columns that term contributed to the design matrix.
 // wald(colIdxs) gives [statistic, p]
-const termTests = (moderators, interactions, modColMap, wald) => [...moderators.map(m => m.key), ...interactions.map(ix => ix.name)].map(name => {
+const termTests = (moderators, interactions, modColMap, wald) => [...moderators.map(m => m.key), ...interactions.map(ix => ix.name)].map((name, i) => {
   const colIdxs = modColMap[name] ?? [], [QM, QMp] = colIdxs.length ? wald(colIdxs) : [NaN, NaN];
-  return { name, colIdxs, QM, QMdf: colIdxs.length, QMp };
+  return { name, interaction: i >= moderators.length, colIdxs, QM, QMdf: colIdxs.length, QMp };
 });
 
 // Likelihood ratio test per term, added to each entry of modTests as {lrt, lrtDf, lrtP}: 2·(LL − LL without the columns of that term) ~ χ².
@@ -602,7 +602,7 @@ const noRegression = ({ colNames, modColMap, modKnots, modCentres, p }, k, cause
 //   QMdf       — df for QM (p − 1, i.e. excluding intercept)
 //   QMp        — p-value for QM
 //   modTests   — per-moderator omnibus tests (one entry per input moderator):
-//                  { name, colIdxs, QM, QMdf, QMp }
+//                  { name, interaction (true or false), colIdxs, QM, QMdf, QMp }
 //                Same chi-sq/F logic as the global QM but restricted to each
 //                moderator's own columns.  Identical to global QM when there is
 //                exactly one moderator.  QMdf = 0 for degenerate moderators.
@@ -976,13 +976,13 @@ export function testContrast(reg, L) {
 
 // ================= MULTIPLE COMPARISON CORRECTION =================
 /**
- * Adjust an array of p-values for multiple comparisons.
- * @param {number[]} pvals  - raw p-values (length m)
+ * Adjust an array of p-values for multiple comparisons. NaN (no test) stays NaN and does not count as a test, as in R's p.adjust().
+ * @param {number[]} pvals  - raw p-values, m of them not NaN
  * @param {string}   method - "none" | "bonferroni" | "holm"
  * @returns {number[]} adjusted p-values (same length, each in [0,1])
  */
 export function adjustPvals(pvals, method) {
-  const m = pvals.length;
+  const m = pvals.filter(p => isFinite(p)).length;
   if (!m || method === "none") return pvals.slice();
 
   if (method === "bonferroni") {
@@ -997,9 +997,9 @@ export function adjustPvals(pvals, method) {
       if (!isFinite(pvals[b])) return -1;
       return pvals[a] - pvals[b];
     });
-    const adj = new Array(m);
+    const adj = new Array(pvals.length);
     let runMax = 0;
-    for (let rank = 0; rank < m; rank++) {
+    for (let rank = 0; rank < pvals.length; rank++) {            // those without a p-value come last
       const i = order[rank];
       const raw = pvals[i];
       const a = isFinite(raw) ? Math.min(1, raw * (m - rank)) : NaN;
@@ -1428,12 +1428,12 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     ...locMods.map(m => m.key),
     ...locInteractions.map(ix => ix.name),
   ];
-  const locModTests = _allLocTermKeys.map(key => {
+  const locModTests = _allLocTermKeys.map((key, i) => {
     const colIdxs = locDM.modColMap[key] ?? [];
-    const df = colIdxs.length;
-    if (df === 0) return { name: key, colIdxs, QM: NaN, QMdf: 0, QMp: NaN };
+    const df = colIdxs.length, interaction = i >= locMods.length;
+    if (df === 0) return { name: key, interaction, colIdxs, QM: NaN, QMdf: 0, QMp: NaN };
     const { stat, p: pv } = waldLoc(colIdxs);
-    return { name: key, colIdxs, QM: stat, QMdf: df, QMp: pv };
+    return { name: key, interaction, colIdxs, QM: stat, QMdf: df, QMp: pv };
   });
 
   // ---- Per-scale-moderator Wald tests ----

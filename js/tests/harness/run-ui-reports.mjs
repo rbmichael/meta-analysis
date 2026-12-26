@@ -6,7 +6,7 @@
 // One block per bug found on 2026-12-23. The numbers themselves are tested in run-ui-datasets.mjs.
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { $, window, until, choose, fill, fillMV, addModerator, removeTag, run, report, download, screenText, htmlText, wordText, reportPlots, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, fill, fillMV, addModerator, modCell, removeTag, run, report, download, screenText, htmlText, wordText, reportPlots, chk, finish } from "./ui-test-env.mjs";
 
 const REF = JSON.parse(readFileSync(new URL("../ui_reference.json", import.meta.url)));
 const bcg = REF.bcg.counts.map((c, i) => [`T${i + 1}`, ...c, "", ""]);
@@ -168,6 +168,73 @@ choose("tauMethod", "ML");
 }
 choose("tauMethod", "REML");
 
+// The rows of the tests per moderator on screen, as they are in the text of a report
+const termRows = (id = "regressionPanel") => [...[...$(id).querySelectorAll("details")].find(d => d.textContent.includes("Per-moderator"))?.querySelectorAll("tbody tr") ?? []].map(r => [...r.cells].map(c => c.textContent.trim()).join(" | "));
+
+console.log("--- Tests per moderator, moderators with one category, studies left out ---");
+{
+  const ONE = "no test: only one category in the studies used", IN_ONE = "no test: a moderator in it has only one category in the studies used", SITE = "A & B <i>site</i>", LEFT = "2 studies left out of the location-scale model, because they have no usable value for a moderator.";
+  const add = (name, values, type = "linear", prefix = "mod") => { $(`${prefix}Type`).value = type; addModerator(name, values, prefix); $(`${prefix}Type`).value = "linear"; };
+  // Without studies 3 (no year) and 14 (a year that is not a number), the site is the same everywhere. R: the tests of the fixture "tests per moderator", fixture_location_scale.mjs
+  fill("OR", [...bcg, ["T14", 5, 95, 10, 90, "", ""]]);
+  add("year", [...REF_YEAR.map((y, i) => i === 2 ? "" : y), "abc"]); add("alloc", [...REF.bcg.alloc, "random"], "categorical");
+  add("ablat", [...REF.bcg.ablat, 40], "linear", "scaleMod"); add(SITE, REF_YEAR.map((_, i) => i === 2 ? "b" : "a").concat("c"), "categorical", "scaleMod");
+  choose("ciMethod", "t");
+  await run();
+  // R: as in the fixture, with scale = ~ I((ablat - 33) / 10)
+  const rows = ["Location | year | 4.183 | F(1, 8) | .075", "Location | alloc | 0.615 | F(2, 8) | .565", "Scale | ablat | 0.195 | F(1, 10) | .668", `Scale | ${SITE} | ${ONE}`];
+  const texts = await reports();
+  chk("location-scale model: the rows on screen", termRows().join("\n") === rows.join("\n"), termRows().join("\n"));
+  for (const r of rows) chk(`  in both reports: ${r}`, texts.every(t => t.includes(` | ${r} | `)), texts.map(t => between(t, "Per-moderator tests", "Fitted values")).join("\n"));
+  chk("  a name is not read as HTML", ![...$("regressionPanel").querySelectorAll("i")].some(i => i.textContent === "site"));
+  chk("  studies left out, on screen and once in each report", screenText("regressionPanel").includes(`⚠ ${LEFT}`) && texts.every(t => t.split(LEFT).length === 2), screenText("regressionPanel").slice(0, 700));
+  chk("  the bubble plots and tables do not show the study without a year", texts.every(t => t.includes("Location-Scale Model | k = 12 ·")));
+
+  // One moderator for each part: these tests are those of the whole model, which are shown already
+  removeTag("modTags", "alloc"); removeTag("scaleModTags", SITE);
+  await run();
+  chk("one location and one scale moderator: no separate tests, but the studies left out", !termRows().length && await both(t => !t.includes("Per-moderator tests") && t.includes(LEFT)) && screenText("regressionPanel").includes(LEFT), screenText("regressionPanel").slice(0, 600));
+
+  // Without a result, the reason and the studies left out
+  add("same", [...REF_YEAR.map((_, i) => i === 2 ? 5 : 1), 2]);
+  await run();
+  chk("location-scale model without a result: also the studies left out", screenText("regressionPanel").endsWith(LEFT) && await both(t => /has the same value in all studies[^|]*\| 2 studies left out of the location-scale model/.test(t)), screenText("regressionPanel"));
+  removeTag("scaleModTags", "ablat");
+  const REG_LEFT = LEFT.replace("the location-scale model", "the regression");
+  for (const method of ["REML", "GLMM"]) {
+    choose("tauMethod", method); await run();
+    chk(`${method}: a meta-regression without a result, too`, screenText("regressionPanel").endsWith(REG_LEFT) && await both(t => t.split(REG_LEFT).length === 2), screenText("regressionPanel"));
+  }
+  removeTag("modTags", "same");
+
+  // Meta-regression, inverse variance and GLMM
+  add(SITE, REF_YEAR.map((_, i) => i === 2 ? "b" : "a").concat("c"), "categorical");
+  $("interactTermA").value = "year"; $("interactTermB").value = SITE; $("addInteraction").click();
+  for (const method of ["GLMM", "REML"]) {
+    choose("tauMethod", method); await run();
+    const got = await reports();
+    chk(`${method}: a moderator with one category, and its interaction, on screen`, termRows().includes(`${SITE} | ${ONE}`) && termRows().includes(`year×${SITE} | ${IN_ONE}`), termRows().join("\n"));
+    chk(`${method}: in both reports`, got.every(t => t.includes(` | ${SITE} | ${ONE} | — | `) && t.includes(` | year×${SITE} | ${IN_ONE} | — | `)), between(got[0], "Per-moderator omnibus", "Fitted"));
+    chk(`${method}: the studies left out, once`, screenText("regressionPanel").split(REG_LEFT).length === 2 && got.every(t => t.split(REG_LEFT).length === 2), screenText("regressionPanel").slice(0, 700));
+  }
+  choose("mccMethod", "bonferroni"); await run();
+  chk("Bonferroni: moderators without a test do not count", (c => c.length === 7 && c[6] === c[4])(termRows().find(r => r.startsWith("year |")).split(" | ")) && screenText("regressionPanel").includes("across m = 1 moderator test.") && await both(t => t.includes("Bonferroni correction applied across 1 moderator test.")), termRows().join("\n"));
+  choose("mccMethod", "none"); await run();
+  $("permRunBtn").click();
+  await until("permutation test", () => /\d+ permutations/.test($("permResults").textContent));
+  chk("permutation test: the same reason", termRows("permResults").includes(`${SITE} | ${ONE}`) && await both(t => t.includes(` | ${SITE} | ${ONE} | — | `) && t.split(ONE).length === 3), termRows("permResults").join("\n"));
+  removeTag("modTags", "year");
+  fill("OR", bcg); bcg.forEach((_, i) => { modCell(i + 1, SITE).value = "a"; });
+  await run();
+  chk("the only moderator has one category: said on screen, not folded away, and in both reports", termRows().join() === `${SITE} | ${ONE}` && $("regressionPanel").querySelector("details[open]") && await both(t => t.includes(` | ${SITE} | ${ONE} | — | — | `) && !t.includes("left out of the regression")), termRows().join());
+  // Two such moderators: nothing to correct, so no word about a correction
+  add("country", bcg.map(() => "x"), "categorical"); choose("mccMethod", "holm");
+  await run();
+  chk("no moderator has a test: no Holm correction, column or reference", termRows().length === 2 && !/Holm/.test(screenText("regressionPanel")) && await both(t => t.includes(` | country | ${ONE} | `) && !t.includes("Holm")), screenText("regressionPanel").slice(-900));
+  removeTag("modTags", "country"); choose("mccMethod", "none");
+  removeTag("modTags", SITE); choose("ciMethod", "normal");
+}
+
 console.log("--- Location-scale model: a category with one study ---");
 // With REML, that study says nothing about a τ² of its own; with ML it does, but its best τ² is 0. metafor stops with an error for both
 {
@@ -183,8 +250,8 @@ console.log("--- Location-scale model: a category with one study ---");
     const texts = [screenText("regressionPanel"), ...(await reports()).map(t => between(t, "Location-Scale Model |", "References |"))];
     chk(`${method}: the reason why there are no SEs, on screen and in both reports`, texts.every(t => t.includes(says) && !t.includes(not)), texts[0].slice(0, 900));
     if (method !== "ML") chk("  and that the LR test of the scale moderators is not valid", texts.every(t => t.includes("LR test (scale mods): χ²(1) = 0.000, p > .999") && t.includes("Not valid either: the LR test of the scale moderators,")), texts[0].slice(0, 900));
-    const tests = [...$("regressionPanel").querySelectorAll("details")].find(d => d.textContent.includes("Per-moderator tests")).textContent.replace(/\s+/g, " ").split("Scale model")[1];
-    chk("  no test of g, because there are no SEs; only h has one level", tests.includes("gno test: there are no SEs of γ") && tests.includes("hdegenerate (≤ 1 level)"), tests);
+    const rows = ["Scale | g | no test: there are no SEs of γ", "Scale | h | no test: only one category in the studies used"];
+    chk("  no test of g, because there are no SEs; only h has one category: on screen and in both reports", rows.every(r => termRows().includes(r) && texts.slice(1).every(t => t.includes(` | ${r} | `))), termRows().join("\n"));
     chk("  no message that the search did not converge", $("convergenceToast").hidden, $("convergenceToast").textContent);
   }
   choose("tauMethod", "REML");
@@ -240,7 +307,7 @@ $("modType").value = "categorical"; addModerator("A & B <i>x</i>", REF.bcg.alloc
 await run();
 const regNotes = [...$("regressionPanel").querySelectorAll(".reg-note"), ...$("bubblePlots").querySelectorAll(".reg-note")].map(n => n.textContent.replace(/\s+/g, " ").replace(/^[ℹ⚠\s]+/, "").trim())
   .filter(t => !/^(\*\*\* p|Enter a weight|The \d+×\d+ variance|Very few|High collinearity)/.test(t));
-chk("the panel has its notes: model, studies, clusters, tests, fitted values, plot", ["saturated model", "left out of the regression, because it has no value", "does not use the clusters", "LRT = ", "Standardized residuals are not", "partial residuals"].every(t => regNotes.some(n => n.includes(t))) && regNotes.length === 6, regNotes.join(" // "));
+chk("the panel has its notes: model, studies, clusters, tests, fitted values, plot", ["saturated model", "left out of the regression, because it has no usable value", "does not use the clusters", "LRT = ", "Standardized residuals are not", "partial residuals"].every(t => regNotes.some(n => n.includes(t))) && regNotes.length === 6, regNotes.join(" // "));
 {
   const texts = await reports();
   for (const n of regNotes) chk(`in both reports: ${n.slice(0, 60)}…`, texts.every(t => t.includes(n)), n);

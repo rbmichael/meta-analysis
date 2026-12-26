@@ -7,7 +7,7 @@
 // The list of references must have exactly the works that are given by hand for the analysis. At the end: can the colours of the text be read?
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { $, window, until, choose, fill, fillMV, addModerator, run, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, fill, fillMV, addModerator, removeTag, run, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
 
 const REF = JSON.parse(readFileSync(new URL("../ui_reference.json", import.meta.url)));
 const bcg = (group = () => "", cluster = () => "") => REF.bcg.counts.map((c, i) => [`T${i + 1}`, ...c, group(i), cluster(i)]);
@@ -281,6 +281,15 @@ $("modType").value = "rcs3"; addModerator("x", REF.bcg.ablat); $("modType").valu
 addModerator("w", REF.bcg.ablat, "scaleMod");
 await run();
 await compare("spline and location-scale model", `${ODDS} ${REML} SUBGROUP SPLINE LS AIC BIC`);
+// Tests per moderator, one that cannot be done, and a study left out
+$("scaleModType").value = "categorical"; addModerator("site", REF.bcg.ablat.map((_, i) => i ? "a" : ""), "scaleMod"); $("scaleModType").value = "linear";
+await run();
+{
+  const both = await compare("location-scale model, tests per moderator", `${ODDS} ${REML} SUBGROUP SPLINE LS AIC BIC`);
+  says("tests per moderator", both, "regressionPanel", "Scalesiteno test: only one category in the studies used", "| Scale | site | no test: only one category in the studies used |");
+  says("a study left out", both, "regressionPanel", "1 study left out of the location-scale model, because it has no usable value for a moderator.");
+}
+removeTag("scaleModTags", "site");
 // REML is cited for this model also where the pooling uses another estimator. Its note is not said twice: "a line is not repeated in another"
 const MODEL = "Location-Scale Model | k = 13 · REML ·";
 for (const [method, works, note, start = MODEL] of [
