@@ -83,7 +83,12 @@ cells <- function(...) setNames(as.data.frame(matrix(c(...), ncol = 4, byrow = T
 jackson_pneumonia <- cells(1,155,12,69, 0,89,3,40, 1,43,6,32, 13,64,27,53, 2,157,5,165, 4,43,6,43, 6,76,0,148)
 jackson_diarrhoea <- cells(5,45,12,38, 2,42,5,32, 8,151,7,163, 0,175,1,80)
 jackson_otitis    <- cells(3,57,7,52, 1,43,2,35, 0,195,0,180, 5,154,12,158, 1,85,0,38)
-stopifnot(nrow(francis) == 18, nrow(carter) == 118, nrow(depletion) == 116)
+# Viechtbauer & López-López 2022: the total sample size in hundreds, and the subjects in the three groups that give the paper's numbers of studies
+maths    <- c("Algebra", "Calculus", "Math", "Math in Science", "Statistics")
+sciences <- c("Biology", "Chemistry", "Comp Science and Chemistry", "Earth Science", "Natural Resources", "Nursing", "Science")
+bangert  <- with(dat.bangertdrowns2004, data.frame(yi = as.numeric(yi), vi = vi, ni100 = ni / 100,
+  subject = ifelse(subject %in% maths, "Math", ifelse(subject %in% sciences, "Science", "Social"))))
+stopifnot(nrow(francis) == 18, nrow(carter) == 118, nrow(depletion) == 116, table(bangert$subject) == c(28, 9, 11))
 
 out <- list(
   carter         = data.frame(outcome = carter$outcome, yi = carter$g, vi = carter$v)[carter$outcome %in% outcomes, ],
@@ -122,7 +127,8 @@ out <- list(
   power_posing   = data.frame(yi = qnorm(pp_p / 2, lower.tail = FALSE), vi = 1),
   rabelo         = pick(rab, yv),
   student_ratings = pick(dat.cohen1981, r = "ri", n = "ni"),
-  teachers       = pick(dat.raudenbush1985, yv, weeks = "weeks")
+  teachers       = pick(dat.raudenbush1985, yv, weeks = "weeks"),
+  bangert        = bangert
 )
 
 # ---- Independent values for the known differences ----

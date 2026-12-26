@@ -2004,6 +2004,9 @@ given that they are significant, are uniformly distributed at the true effect.</
 direction of the fixed-effect estimate. Significant results in the opposite direction are left
 out, as the authors recommend, and their number is shown. If there are many, p-uniform is not
 a good choice.</p>
+<p><strong>P-values used:</strong> they come from each study's effect and standard error, using
+the normal distribution. If a paper decides by each study's t-test which results are significant,
+its results can differ from the app's, mainly with small studies.</p>
 <p><strong>Key quantities:</strong></p>
 <ul>
   <li><strong>Estimate</strong> — the effect size at which the conditional p-values average
@@ -2248,7 +2251,7 @@ model is different: see <em>With a GLMM</em> below.</p>
   group.</li>
 </ul>
 <p><strong>Missing values:</strong> a study without a value for one of the moderators is left out
-of the regression. Categories, the reference category, spline knots and centring then come from the
+of the regression, and a note says how many. Categories, the reference category, spline knots and centring then come from the
 studies that are used.</p>
 <p><strong>Key output:</strong></p>
 <ul>
@@ -2264,7 +2267,8 @@ studies that are used.</p>
   <li><strong>VIF</strong> — variance inflation factors; above 10 the app warns that moderators overlap so much
   that their coefficients are uncertain. With curves and interactions this is normal.</li>
   <li><strong>Per-moderator tests</strong> — when 2+ moderators are present,
-  each moderator is tested individually. Two complementary statistics are shown:
+  each moderator is tested individually. A categorical moderator has no test if all studies used are in one
+  category; the table says so. Two complementary statistics are shown:
   <ul>
     <li><strong>Wald QM</strong> — based on the estimated coefficients and their
     covariance matrix. Always available regardless of the τ² estimator.</li>
@@ -2555,10 +2559,15 @@ heterogeneity τ². It answers the question: do some kinds of study not only hav
   <li><strong>Total variance:</strong> σᵢ² = vᵢ + τᵢ² (within-study + study-specific heterogeneity).</li>
 </ul>
 
-<p><strong>Estimation (ML):</strong><br>
-The app searches for the γ with the highest likelihood. For each γ, β follows from weighted least squares with weights
-1/σᵢ². Scale moderators are standardised during the search, so their units do not matter,
-and the search starts from several points because the likelihood can have more than one maximum.</p>
+<p><strong>Estimation (REML or ML):</strong><br>
+The model is fitted with REML. It uses ML if ML is the chosen τ² estimator, or a GLMM (then with inverse-variance
+effects, because this model has no GLMM version). It has only these two: with every other estimator, such as DL or PM,
+and with Mantel-Haenszel and Peto, it uses REML, and a note says so (not with EBLUP, which is REML). (metafor stops with an error for them.) REML is
+preferred because ML estimates of variances are too low on average (Viechtbauer &amp; López-López, 2022, section 2.4).
+In metafor it is <code>rma(yi, vi, mods = ~ ..., scale = ~ ..., method = "REML")</code>, or <code>method = "ML"</code>.</p>
+<p>The app searches for the γ with the highest likelihood (with REML, the restricted likelihood). For each γ, β follows
+from weighted least squares with weights 1/σᵢ². Scale moderators are standardised during the search, so their units do
+not matter, and the search starts from several points because the likelihood can have more than one maximum.</p>
 <p><strong>&ldquo;Another solution fits the data better&rdquo;:</strong><br>
 In a few percent of datasets the search ends at a maximum of the likelihood that is not the highest one. metafor then mostly gives the same estimates, so the app keeps them. But it also does
 a wider search, and warns if that finds a solution with a log-likelihood that is at least 0.1 higher. That
@@ -2566,9 +2575,25 @@ solution is usually not one to report instead: often its scale coefficients are 
 τ² = 0 for all studies but one or a few. The warning means that these data do not determine the scale coefficients
 well. Use fewer scale moderators, or see if one study causes it, by leaving out the studies with the most
 extreme effects or moderator values. The LR test compares the solution shown with the model without
-scale moderators, so with the better solution its χ² would be larger. With very small sampling variances
-(about 1e-7 or less) there can be another cause: for the estimates, the app keeps τ² above 1e-8. Then enter the effects
-in larger units, per 1,000 for example.</p>
+scale moderators, so with the better solution its χ² would be larger.</p>
+<p>No warning does not prove that there is no better solution: no search can promise that. A better one can be missed above all
+with a spline or several scale moderators.</p>
+<p><strong>&ldquo;The scale coefficients cannot be estimated reliably&rdquo;, or &ldquo;There is no SE for the scale coefficient ...&rdquo;:</strong><br>
+Usually τ² is estimated as 0 for some or all studies. As log τ² has no lowest value, a scale coefficient then runs off to infinity: the search stops somewhere
+on the way, and there is no SE. If no scale coefficient has an SE and τ² is 0 for some studies only,
+the other τ² can still change a little on that way, so I² and the largest τ² are then only approximate.</p>
+<p>If τ² is 0 for some studies only, such as those of one category, the other scale coefficients can be finite. These have an SE, a test and a confidence interval, and
+the warning names those that do not. If τ² is 0 in the reference category, the intercept and all other categories of that moderator have no SE, because each category is compared with
+the reference. metafor also gives an SE for an infinite coefficient, often of 1,000 or more. That number means nothing, so the app leaves it out.
+If it is not certain which coefficients are finite, none has an SE.</p>
+<p><strong>&ldquo;Another solution fits the data exactly as well&rdquo;:</strong><br>
+Two different sets of scale coefficients can have the same likelihood. The usual cause is a category of a location
+moderator with only two studies. With REML, these two mostly tell only how large the sum of their two τ² is, not which of the
+two is larger. If a scale moderator is +1 and −1 for these two, and 0 for all other studies, then γ and −γ fit exactly
+equally well. The p-value can be very small all the same, in the app and in metafor. The app shows one of the
+solutions and names the coefficients that are different in the other one. If some scale coefficients are infinite, it names them without
+their values there. Do not draw conclusions from what it names. Combine categories, or
+leave out this scale moderator. With ML this is rare: the two studies must also have the same standard error.</p>
 <p><strong>Tests:</strong> z and χ² with the Normal (z) CI method. With t and Knapp-Hartung, t and F with
 k − p degrees of freedom for location and k − q for scale coefficients; Knapp-Hartung also rescales the
 SEs of β. As in metafor.</p>
@@ -2576,8 +2601,8 @@ SEs of β. As in metafor.</p>
 <p><strong>Special cases:</strong></p>
 <ul>
   <li>Without scale moderators, τ² = exp(γ₀) is the same for all studies: this is the ordinary
-  meta-regression with ML.</li>
-  <li>Without location moderators either, it is the ordinary random-effects model with ML.</li>
+  meta-regression with the same estimator (REML or ML).</li>
+  <li>Without location moderators either, it is the ordinary random-effects model with that estimator.</li>
 </ul>
 
 <p><strong>Output panels:</strong></p>
@@ -2588,10 +2613,13 @@ SEs of β. As in metafor.</p>
   <li><strong>Scale table:</strong> γ coefficients with SEs, z, p, and CIs.
   The row of the intercept also shows exp(γ₀), as e<sup>x</sup>: the τ² of a study with 0 on all scale
   moderators. QM<sub>scale</sub> is the omnibus Wald test for scale
-  moderators (excluding intercept).</li>
+  moderators (excluding intercept). It is shown only if all their coefficients have an SE.</li>
   <li><strong>LR test:</strong> Likelihood ratio test comparing the model with and
-  without scale moderators. χ²(q−1) under H₀, where q is the
+  without scale moderators, both with the same estimator and location moderators. χ²(q−1) under H₀, where q is the
   number of scale parameters.</li>
+  <li><strong>Per-moderator tests:</strong> a Wald test for each moderator, shown when the location or the scale model has two or
+  more. A moderator without a test is always shown, with the reason: all studies used are in one category, or a scale coefficient of it has no SE.</li>
+  <li><strong>AIC, BIC and LL:</strong> see <a href="#guide-aic-bic">AIC / BIC</a>.</li>
   <li><strong>Fitted values table:</strong> Shows study-specific τ̂²ᵢ = exp(Zᵢγ̂).</li>
 </ul>
 
@@ -2608,15 +2636,20 @@ A significant scale coefficient γⱼ means that moderator j predicts heterogene
   <li>Click <em>Run</em>. The Location-Scale Model panel replaces the
   Meta-Regression panel.</li>
 </ol>
-<p>A study without a value for one of the location or scale moderators is left out.</p>
+<p>A study without a value for one of the location or scale moderators is left out, and a note says how many.</p>
 
 <p><strong>Caution:</strong></p>
 <ul>
-  <li>The model uses ML, not REML, also if REML is selected. In metafor it is
-  <code>rma(yi, vi, mods = ~ ..., scale = ~ ..., method = "ML")</code>.</li>
+  <li>Compare AIC, BIC and LL only between fits with the same estimator and the same studies. With REML, AIC, BIC and
+  the LR test are meant for models with the same location moderators. Viechtbauer &amp; López-López (2022, section 2.9)
+  note that AIC and BIC may still work when these differ, although strictly speaking that is not valid.</li>
+  <li>With REML, the scale coefficients can be undetermined, usually when a category has only one or two studies that
+  each have a τ² of their own. One study alone says nothing about its own τ², and two only about the sum of the two.
+  Then γ has no SEs or tests, and a warning says what else is not valid. Combine categories, or use fewer
+  moderators.</li>
   <li>With few studies scale coefficients are very uncertain: look at their SEs and at warnings
-  before you interpret γ. If τ² is estimated as 0 for some or all studies, γ has no
-  finite estimate; the app then shows a warning and no SEs for γ.</li>
+  before you interpret γ. If τ² is estimated as 0 for some or all studies, some or
+  all scale coefficients have no finite estimate. The app then shows a warning, and no SEs for those.</li>
   <li>Removing all scale moderators restores the standard meta-regression.</li>
 </ul>`,
         citations: [
@@ -2629,7 +2662,7 @@ A significant scale coefficient γⱼ means that moderator j predicts heterogene
         id: "guide-aic-bic",
         title: "AIC / BIC for model comparison",
         body: `<p>AIC and BIC are information criteria used to compare competing
-meta-regression models. Both reward fit (via the log-likelihood) and penalise
+meta-regression and location-scale models. Both reward fit (via the log-likelihood) and penalise
 complexity (via the number of parameters), but with different penalties.</p>
 
 <p><strong>Formulas:</strong></p>
@@ -2640,6 +2673,10 @@ complexity (via the number of parameters), but with different penalties.</p>
 <p>where LL is the log-likelihood at the fitted parameters, npar = p + 1
 (p fixed-effect coefficients + 1 variance component τ²), and n is the
 effective sample size.</p>
+
+<p>In a <a href="#guide-location-scale">location-scale model</a>, npar = p + q (p location and q scale coefficients,
+intercepts included), and each study has its own τᵢ² in place of τ² in LL. This model is fitted with REML or ML only;
+n follows from that, as below.</p>
 
 <p><strong>With a <a href="#guide-glmm">GLMM</a></strong>, LL is the log-likelihood of the
 numbers of events, with all constants (for OR and IRR, given the total number of events),
@@ -2671,15 +2708,23 @@ where W = diag(1/(vᵢ+τ²)) (Harville 1977).</p>
 
 <p><strong>Which estimator to use for model comparison?</strong></p>
 <ul>
-  <li><strong>REML AIC/BIC</strong> — can only compare models with
-  the <em>same</em> moderators, so it is of no use for choosing moderators.</li>
+  <li><strong>REML AIC/BIC</strong> — strictly, can only compare models with the <em>same</em> moderators, so use ML
+  to choose moderators. In a location-scale model the location moderators must be the same; the scale moderators may
+  differ. Viechtbauer &amp; López-López (2022) note that REML AIC/BIC may still work when the location moderators
+  differ.</li>
   <li><strong>ML AIC/BIC</strong> — can compare models with different
   moderators, on the same studies. Select ML as the τ² estimator for this.</li>
+  <li><strong>AIC/BIC with another estimator</strong> (DL, PM, SJ, HE, …) — only approximate. LL is then calculated with
+  a τ² that does not give the highest LL, so a difference in AIC also depends on the estimator. For example, one more
+  coefficient can raise AIC by more than 2, which is impossible with ML. metafor gives the same values. Select ML to
+  compare models.</li>
+  <li>Compare only fits with the same estimator and the same studies.</li>
 </ul>`,
         citations: [
           "Akaike, H. (1974). A new look at the statistical model identification. <em>IEEE Transactions on Automatic Control, 19</em>(6), 716–723.",
           "Schwarz, G. (1978). Estimating the dimension of a model. <em>Annals of Statistics, 6</em>(2), 461–464.",
           "Burnham, K. P., & Anderson, D. R. (2002). <em>Model selection and multimodel inference: A practical information-theoretic approach</em> (2nd ed.). Springer.",
+          "Viechtbauer, W., & López-López, J. A. (2022). Location-scale models for meta-analysis. <em>Research Synthesis Methods, 13</em>(6), 697–715.",
           "Harville, D. A. (1977). Maximum likelihood approaches to variance component estimation and to related problems. <em>Journal of the American Statistical Association, 72</em>(358), 320–338.",
           "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1–48.",
         ],
@@ -2692,7 +2737,8 @@ where W = diag(1/(vᵢ+τ²)) (Harville 1977).</p>
 probability that at least one of them is significant by chance.
 The correction limits it by adjusting the Q<sub>M</sub> p-value of each
 moderator. The p-values of the separate coefficients are not adjusted. Choose the method under
-<em>Multiple-test correction</em> in the settings.</p>
+<em>Multiple-test correction</em> in the settings. A moderator without a test, because it has only one
+category, does not count in <em>m</em>.</p>
 
 <p><strong>Bonferroni correction</strong> (most conservative):</p>
 <p style="text-align:center">p<sub>adj,i</sub> = min(1, m · p<sub>i</sub>)</p>

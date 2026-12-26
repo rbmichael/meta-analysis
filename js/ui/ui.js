@@ -149,7 +149,7 @@ function getGuide()      { return (_guideMod      ??= import(`./guide.js${_cb}` 
 function getOnboarding() { return (_onboardingMod ??= import(`./onboarding.js${_cb}`).catch(e => { _onboardingMod = null; throw e; })); }
 import { serializeSession, parseSession, missingInputCols } from "../io/session.js";
 import { saveDraft, loadDraft, clearDraft, isOtherDraft, draftStillStored, storedItem, storeItem, DRAFT_KEY } from "../io/autosave.js";
-import { qPvalue, rveDirection, MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, noSpreadNote, rveNote, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, orwinNotCalculated, trimFillProblem, pubBiasIvNote,
+import { qPvalue, rveDirection, MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, noSpreadNote, rveNote, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, locationScaleNote, orwinNotCalculated, trimFillProblem, pubBiasIvNote,
          regressionProblem, regressionBubbleNote, glmmForestNote, cumulativeNote, orchardNote, arrowNote, h2, seName } from "../io/sections.js";
 import { downloadBlob, readTextFile, serializeCSV } from "../io/io.js";
 import { renderLocationScalePanel, renderRegressionPanel,
@@ -3753,16 +3753,15 @@ function _renderAllResults(ctx) {
   renderSelectionModelPanel(selResult, selectionLabel(selModeVal, selPreset), profile, ciLevel, ivMethod);
 
   // ── Regression panel ─────────────────────────────────────────────────────────
-  const kExcluded = (reg ?? ls) ? studies.length - (reg ?? ls).k : 0;
   if (ls) {
     appState.results.reg = null;
     appState.results.ls  = ls.rankDeficient ? null : ls;
-    renderLocationScalePanel(ls, kExcluded, alpha, inverseVarianceNote(ctx, ivMethod ? undefined : ""));
+    renderLocationScalePanel(ls, studies, alpha, locationScaleNote({ ...ctx, method }));
   } else {
     appState.results.ls  = null;
     appState.results.reg = _withNumbers(reg);
     const _allTermMods = [...moderators, ...interactions.map(ix => ({ name: ix.name }))];
-    renderRegressionPanel(reg ?? {}, method, ciMethod, kExcluded, _allTermMods, alpha, studies, ctx.m.isMH || ctx.m.isPeto ? ivNote : "");
+    renderRegressionPanel(reg ?? {}, method, ciMethod, _allTermMods, alpha, studies, ctx.m.isMH || ctx.m.isPeto ? ivNote : "");
   }
   document.getElementById("permSection").style.display = appState.results.reg && !appState.results.reg.isGLMM ? "" : "none";   // not for location-scale models or a GLMM
 
@@ -3851,7 +3850,7 @@ function _runStandardAnalysis() {
       m.convergence,
       threeLevelResult?.convergence,
       r.reg?.convergence,
-      r.ls?.convergence,
+      r.ls?.convergence?.reason === "singular_hessian" ? null : r.ls?.convergence,       // not the search failed: there are no SEs of γ, and the panel says why
       r.selResult?.convergence,
     ].filter(c => c && c.converged === false);
     if (nonConverged.length) {

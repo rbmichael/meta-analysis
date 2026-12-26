@@ -172,10 +172,10 @@ export function collectCitations(args, plotShown = () => false) {
   if (reg && !reg.rankDeficient && !regressionProblem(reg)) {
     add("REG");
     if (isFinite(reg.AIC)) add("AIC", "BIC");
-    if (args.mccMethod === "holm" && reg.modTests?.length > 1) add("HOLM");
+    if (args.mccMethod === "holm" && reg.modTests?.length > 1 && reg.modTests.some(t => isFinite(t.QMp))) add("HOLM");
     if (permResult?.nPerm > 0) add("PERM");
   }
-  if (ls && !regressionProblem(ls)) add("LS");
+  if (ls && !regressionProblem(ls)) add("LS", ESTIMATOR[ls.method], "AIC", "BIC");
   const splines = (r, ...fields) => r && !regressionProblem(r) && fields.some(f => Object.keys(r[f] ?? {}).length);
   if (splines(reg, "modKnots") || splines(ls, "locKnots", "scaleKnots")) add("SPLINE");
 

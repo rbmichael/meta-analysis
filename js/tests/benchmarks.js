@@ -4048,11 +4048,26 @@ export const THREE_LEVEL_BENCHMARKS = [
 ];
 
 // LS_BENCHMARKS — Location-scale model (lsModel) benchmarks
-// All values R-verified (metafor 4.8.0, rma(..., scale=~..., method="ML")).
-// LL is metafor's logLik().
+// All values from R (metafor, rma(..., scale=~..., method="ML") or "REML").
+// LL is metafor's logLik(). AIC, BIC: with p + q parameters, and k (ML) or k − p (REML) studies for BIC.
 // R field names: b=location(beta), alpha=scale(gamma), va=vcov(gamma), vb=vcov(beta).
 // R QS = Wald test for scale moderators (= JS QM_scale); matches JS QM_scale exactly.
-// generate.R block: ## LS-A, ## LS-B, ## LS-C
+// generate.R block: ## LS-A to ## LS-C (ML), ## LS-D to ## LS-F (REML)
+const _LS_BCG = [
+    { label: "Aronson 1948",            yi: -0.8893113339202054, vi: 0.3255847650039614,    ablat: 44 },
+    { label: "Ferguson & Simes 1949",   yi: -1.5853886572014306, vi: 0.19458112139814387,   ablat: 55 },
+    { label: "Rosenthal 1960",          yi: -1.348073148299693,  vi: 0.41536796536796533,   ablat: 42 },
+    { label: "Hart & Sutherland 1977",  yi: -1.4415511900213054, vi: 0.020010031902247573,  ablat: 52 },
+    { label: "Frimodt-Moller 1973",     yi: -0.2175473222112957, vi: 0.05121017216963086,   ablat: 13 },
+    { label: "Stein & Aronson 1953",    yi: -0.786115585818864,  vi: 0.0069056184559087574, ablat: 44 },
+    { label: "Vandiviere 1973",         yi: -1.6208982235983924, vi: 0.22301724757231517,   ablat: 19 },
+    { label: "TPT Madras 1980",         yi:  0.011952333523841173,vi: 0.00396157929781773,  ablat: 13 },
+    { label: "Coetzee & Berjak 1968",   yi: -0.4694176487381487, vi: 0.056434210463248966,  ablat: 27 },
+    { label: "Rosenthal 1961",          yi: -1.3713448034727846, vi: 0.07302479361302891,   ablat: 42 },
+    { label: "Comstock 1974",           yi: -0.33935882833839015,vi: 0.01241221397155972,   ablat: 18 },
+    { label: "Comstock & Webster 1969", yi:  0.4459134005713783, vi: 0.5325058452001528,    ablat: 33 },
+    { label: "Comstock 1976",           yi: -0.017313948216879493,vi: 0.0714046596839863,   ablat: 33 },
+];
 export const LS_BENCHMARKS = [
 
   // ----------------------------------------------------------------
@@ -4062,23 +4077,10 @@ export const LS_BENCHMARKS = [
   {
     name: "LS-A: BCG data, intercept-only scale",
     rBlock: "LS-A",
+    method: "ML",
     locMods:   [],
     scaleMods: [],
-    data: [
-      { label: "Aronson 1948",            yi: -0.8893113339202054, vi: 0.3255847650039614,    ablat: 44 },
-      { label: "Ferguson & Simes 1949",   yi: -1.5853886572014306, vi: 0.19458112139814387,   ablat: 55 },
-      { label: "Rosenthal 1960",          yi: -1.348073148299693,  vi: 0.41536796536796533,   ablat: 42 },
-      { label: "Hart & Sutherland 1977",  yi: -1.4415511900213054, vi: 0.020010031902247573,  ablat: 52 },
-      { label: "Frimodt-Moller 1973",     yi: -0.2175473222112957, vi: 0.05121017216963086,   ablat: 13 },
-      { label: "Stein & Aronson 1953",    yi: -0.786115585818864,  vi: 0.0069056184559087574, ablat: 44 },
-      { label: "Vandiviere 1973",         yi: -1.6208982235983924, vi: 0.22301724757231517,   ablat: 19 },
-      { label: "TPT Madras 1980",         yi:  0.011952333523841173,vi: 0.00396157929781773,  ablat: 13 },
-      { label: "Coetzee & Berjak 1968",   yi: -0.4694176487381487, vi: 0.056434210463248966,  ablat: 27 },
-      { label: "Rosenthal 1961",          yi: -1.3713448034727846, vi: 0.07302479361302891,   ablat: 42 },
-      { label: "Comstock 1974",           yi: -0.33935882833839015,vi: 0.01241221397155972,   ablat: 18 },
-      { label: "Comstock & Webster 1969", yi:  0.4459134005713783, vi: 0.5325058452001528,    ablat: 33 },
-      { label: "Comstock 1976",           yi: -0.017313948216879493,vi: 0.0714046596839863,   ablat: 33 },
-    ],
+    data: _LS_BCG,
     expected: {
       beta:      [-0.7111991],
       se_beta:   [0.1718967],
@@ -4088,6 +4090,7 @@ export const LS_BENCHMARKS = [
       QE:        152.2330,
       QEdf:      12,
       LL:        -12.6650763,
+      AIC: 29.3301527, BIC: 30.4600514,
       k: 13, p: 1, q: 1,
       locColNames:   ["intercept"],
       scaleColNames: ["intercept"],
@@ -4102,23 +4105,10 @@ export const LS_BENCHMARKS = [
   {
     name: "LS-B: BCG data, ablat scale moderator",
     rBlock: "LS-B",
+    method: "ML",
     locMods:   [],
     scaleMods: [{ key: "ablat", type: "continuous" }],
-    data: [
-      { label: "Aronson 1948",            yi: -0.8893113339202054, vi: 0.3255847650039614,    ablat: 44 },
-      { label: "Ferguson & Simes 1949",   yi: -1.5853886572014306, vi: 0.19458112139814387,   ablat: 55 },
-      { label: "Rosenthal 1960",          yi: -1.348073148299693,  vi: 0.41536796536796533,   ablat: 42 },
-      { label: "Hart & Sutherland 1977",  yi: -1.4415511900213054, vi: 0.020010031902247573,  ablat: 52 },
-      { label: "Frimodt-Moller 1973",     yi: -0.2175473222112957, vi: 0.05121017216963086,   ablat: 13 },
-      { label: "Stein & Aronson 1953",    yi: -0.786115585818864,  vi: 0.0069056184559087574, ablat: 44 },
-      { label: "Vandiviere 1973",         yi: -1.6208982235983924, vi: 0.22301724757231517,   ablat: 19 },
-      { label: "TPT Madras 1980",         yi:  0.011952333523841173,vi: 0.00396157929781773,  ablat: 13 },
-      { label: "Coetzee & Berjak 1968",   yi: -0.4694176487381487, vi: 0.056434210463248966,  ablat: 27 },
-      { label: "Rosenthal 1961",          yi: -1.3713448034727846, vi: 0.07302479361302891,   ablat: 42 },
-      { label: "Comstock 1974",           yi: -0.33935882833839015,vi: 0.01241221397155972,   ablat: 18 },
-      { label: "Comstock & Webster 1969", yi:  0.4459134005713783, vi: 0.5325058452001528,    ablat: 33 },
-      { label: "Comstock 1976",           yi: -0.017313948216879493,vi: 0.0714046596839863,   ablat: 33 },
-    ],
+    data: _LS_BCG,
     expected: {
       beta:      [-0.6875877],
       se_beta:   [0.1712479],
@@ -4127,6 +4117,7 @@ export const LS_BENCHMARKS = [
       tau2_i:    [0.2945970, 0.3100670, 0.2918680, 0.3057690, 0.2550280, 0.2945970,
                   0.2622480, 0.2550280, 0.2721930, 0.2918680, 0.2610300, 0.2798990, 0.2798990],
       LL:        -12.663829,
+      AIC: 31.327658, BIC: 33.0225061,
       QM_scale:  0.0024776,
       QM_scaleDf: 1,
       k: 13, p: 1, q: 2,
@@ -4143,23 +4134,10 @@ export const LS_BENCHMARKS = [
   {
     name: "LS-C: BCG data, ablat location + ablat scale",
     rBlock: "LS-C",
+    method: "ML",
     locMods:   [{ key: "ablat", type: "continuous" }],
     scaleMods: [{ key: "ablat", type: "continuous" }],
-    data: [
-      { label: "Aronson 1948",            yi: -0.8893113339202054, vi: 0.3255847650039614,    ablat: 44 },
-      { label: "Ferguson & Simes 1949",   yi: -1.5853886572014306, vi: 0.19458112139814387,   ablat: 55 },
-      { label: "Rosenthal 1960",          yi: -1.348073148299693,  vi: 0.41536796536796533,   ablat: 42 },
-      { label: "Hart & Sutherland 1977",  yi: -1.4415511900213054, vi: 0.020010031902247573,  ablat: 52 },
-      { label: "Frimodt-Moller 1973",     yi: -0.2175473222112957, vi: 0.05121017216963086,   ablat: 13 },
-      { label: "Stein & Aronson 1953",    yi: -0.786115585818864,  vi: 0.0069056184559087574, ablat: 44 },
-      { label: "Vandiviere 1973",         yi: -1.6208982235983924, vi: 0.22301724757231517,   ablat: 19 },
-      { label: "TPT Madras 1980",         yi:  0.011952333523841173,vi: 0.00396157929781773,  ablat: 13 },
-      { label: "Coetzee & Berjak 1968",   yi: -0.4694176487381487, vi: 0.056434210463248966,  ablat: 27 },
-      { label: "Rosenthal 1961",          yi: -1.3713448034727846, vi: 0.07302479361302891,   ablat: 42 },
-      { label: "Comstock 1974",           yi: -0.33935882833839015,vi: 0.01241221397155972,   ablat: 18 },
-      { label: "Comstock & Webster 1969", yi:  0.4459134005713783, vi: 0.5325058452001528,    ablat: 33 },
-      { label: "Comstock 1976",           yi: -0.017313948216879493,vi: 0.0714046596839863,   ablat: 33 },
-    ],
+    data: _LS_BCG,
     expected: {
       beta:      [0.304468, -0.0297727],
       se_beta:   [0.1437904, 0.0049839],
@@ -4174,11 +4152,98 @@ export const LS_BENCHMARKS = [
       QM_scale:  0.2791713,
       QM_scaleDf: 1,
       LL:        -7.5392903,
+      AIC: 23.0785805, BIC: 25.3383779,
       k: 13, p: 2, q: 2,
       locColNames:   ["intercept", "ablat"],
       scaleColNames: ["intercept", "ablat"],
     },
     citation: "Colditz et al. (1994) dat.bcg. R-verified (metafor 4.8.0, rma(yi,vi,mods=~ablat,scale=~ablat,method='ML')). QM_loc and QM_scale are Wald tests matching R QM and QS respectively.",
+  },
+
+  // ----------------------------------------------------------------
+  // LS-D: as LS-A, with REML
+  // rma(yi, vi, scale = ~ 1, method="REML")
+  // ----------------------------------------------------------------
+  {
+    name: "LS-D: BCG data, intercept-only scale, REML",
+    rBlock: "LS-D",
+    method: "REML",
+    locMods:   [],
+    scaleMods: [],
+    data: _LS_BCG,
+    expected: {
+      beta:      [-0.7145323],
+      se_beta:   [0.1797815],
+      gamma:     [-1.1607761],
+      se_gamma:  [0.5357763],
+      tau2_mean: 0.313243,
+      QE:        152.2330,
+      QEdf:      12,
+      LL:        -12.2023714,
+      AIC: 28.4047428, BIC: 29.3745561,
+      k: 13, p: 1, q: 1,
+    },
+    citation: "Colditz et al. (1994) dat.bcg. metafor 5.2-1, rma(yi, vi, scale = ~ 1, method='REML').",
+  },
+
+  // ----------------------------------------------------------------
+  // LS-E: as LS-B, with REML
+  // rma(yi, vi, scale = ~ ablat, method="REML")
+  // ----------------------------------------------------------------
+  {
+    name: "LS-E: BCG data, ablat scale moderator, REML",
+    rBlock: "LS-E",
+    method: "REML",
+    locMods:   [],
+    scaleMods: [{ key: "ablat", type: "continuous" }],
+    data: _LS_BCG,
+    expected: {
+      beta:      [-0.7156381],
+      se_beta:   [0.1798028],
+      gamma:     [-1.1535862, -0.0002184],
+      se_gamma:  [2.369971, 0.0701502],
+      tau2_i:    [0.3124858, 0.311736, 0.3126223, 0.3119403, 0.3146087, 0.3124858,
+                  0.3141967, 0.3146087, 0.3136482, 0.3126223, 0.3142654, 0.3132375, 0.3132375],
+      QE:        152.2330,
+      QEdf:      12,
+      LL:        -12.2023666,
+      AIC: 30.4047331, BIC: 31.8594531,
+      QM_scale:  0.0000097,
+      QM_scaleDf: 1,
+      k: 13, p: 1, q: 2,
+    },
+    citation: "Colditz et al. (1994) dat.bcg. metafor 5.2-1, rma(yi, vi, scale = ~ ablat, method='REML').",
+  },
+
+  // ----------------------------------------------------------------
+  // LS-F: as LS-C, with REML
+  // rma(yi, vi, mods = ~ ablat, scale = ~ ablat, method="REML")
+  // ----------------------------------------------------------------
+  {
+    name: "LS-F: BCG data, ablat location + ablat scale, REML",
+    rBlock: "LS-F",
+    method: "REML",
+    locMods:   [{ key: "ablat", type: "continuous" }],
+    scaleMods: [{ key: "ablat", type: "continuous" }],
+    data: _LS_BCG,
+    expected: {
+      beta:      [0.251476, -0.0291105],
+      se_beta:   [0.25057, 0.0072153],
+      gamma:     [-2.542501, -0.0007301],
+      se_gamma:  [3.4198476, 0.0795758],
+      tau2_i:    [0.0761822, 0.0755728, 0.0762935, 0.0757385, 0.0779262, 0.0761822,
+                  0.0775856, 0.0779262, 0.0771337, 0.0762935, 0.0776422, 0.0767965, 0.0767965],
+      QE:        30.73309,
+      QEdf:      11,
+      QM_loc:    16.27776,
+      QM_locDf:  1,
+      QM_scale:  0.0000842,
+      QM_scaleDf: 1,
+      LL:        -8.0872779,
+      AIC: 24.1745559, BIC: 25.7661369,
+      k: 13, p: 2, q: 2,
+    },
+    citation: "Colditz et al. (1994) dat.bcg. metafor 5.2-1, rma(yi, vi, mods = ~ ablat, scale = ~ ablat, method='REML').",
   },
 ];
 

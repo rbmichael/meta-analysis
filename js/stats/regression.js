@@ -11,10 +11,9 @@ import { meta, glmmSubset, robustWlsResult, robustSEof, validStudies, resolveClu
 import { tau2Core_REML, tau2Core_ML, tau2Core_PM, tau2Core_DL, tau2Core_HS, tau2Core_HE, tau2Core_SJ, tau2Core_GENQ, tau2Core_GENQM, tau2Step } from "./tau2.js";
 import { wls, wlsCholesky, cholFactor, matInverse, logDet, numericalHessian, diagSE } from "../core/linalg.js";
 import { normalCDF, normalQuantile, tCDF, tCritical, fTailP, chiSquareCDF, chiSquareQuantile, median, sum, bisect, modValue, withoutNoise, fromTypical, typicalVariance as typicalOf } from "../core/utils.js";
-import { MIN_VAR } from "../core/constants.js";
 import { bfgs } from "./selection.js";
 import { select, likelihood } from "./glmm-core.js";
-import { glmmRegression, uncorrelated, independent, testable, testRows } from "./glmm-regression.js";
+import { glmmRegression, uncorrelated, independent, testable, testRows, spanOf, split } from "./glmm-regression.js";
 
 // ================= SUBGROUP =================
 // Pools each group, and tests the difference between groups with Q between = Q total − Q within.
@@ -498,9 +497,9 @@ function waldTest(b, V, df, s2 = 1) {
 
 // One Wald test per input moderator and per interaction term, restricted to the columns that term contributed to the design matrix.
 // wald(colIdxs) gives [statistic, p]
-const termTests = (moderators, interactions, modColMap, wald) => [...moderators.map(m => m.key), ...interactions.map(ix => ix.name)].map(name => {
+const termTests = (moderators, interactions, modColMap, wald) => [...moderators.map(m => m.key), ...interactions.map(ix => ix.name)].map((name, i) => {
   const colIdxs = modColMap[name] ?? [], [QM, QMp] = colIdxs.length ? wald(colIdxs) : [NaN, NaN];
-  return { name, colIdxs, QM, QMdf: colIdxs.length, QMp };
+  return { name, interaction: i >= moderators.length, colIdxs, QM, QMdf: colIdxs.length, QMp };
 });
 
 // Likelihood ratio test per term, added to each entry of modTests as {lrt, lrtDf, lrtP}: 2·(LL − LL without the columns of that term) ~ χ².
@@ -603,7 +602,7 @@ const noRegression = ({ colNames, modColMap, modKnots, modCentres, p }, k, cause
 //   QMdf       — df for QM (p − 1, i.e. excluding intercept)
 //   QMp        — p-value for QM
 //   modTests   — per-moderator omnibus tests (one entry per input moderator):
-//                  { name, colIdxs, QM, QMdf, QMp }
+//                  { name, interaction (true or false), colIdxs, QM, QMdf, QMp }
 //                Same chi-sq/F logic as the global QM but restricted to each
 //                moderator's own columns.  Identical to global QM when there is
 //                exactly one moderator.  QMdf = 0 for degenerate moderators.
@@ -977,13 +976,13 @@ export function testContrast(reg, L) {
 
 // ================= MULTIPLE COMPARISON CORRECTION =================
 /**
- * Adjust an array of p-values for multiple comparisons.
- * @param {number[]} pvals  - raw p-values (length m)
+ * Adjust an array of p-values for multiple comparisons. NaN (no test) stays NaN and does not count as a test, as in R's p.adjust().
+ * @param {number[]} pvals  - raw p-values, m of them not NaN
  * @param {string}   method - "none" | "bonferroni" | "holm"
  * @returns {number[]} adjusted p-values (same length, each in [0,1])
  */
 export function adjustPvals(pvals, method) {
-  const m = pvals.length;
+  const m = pvals.filter(p => isFinite(p)).length;
   if (!m || method === "none") return pvals.slice();
 
   if (method === "bonferroni") {
@@ -998,9 +997,9 @@ export function adjustPvals(pvals, method) {
       if (!isFinite(pvals[b])) return -1;
       return pvals[a] - pvals[b];
     });
-    const adj = new Array(m);
+    const adj = new Array(pvals.length);
     let runMax = 0;
-    for (let rank = 0; rank < m; rank++) {
+    for (let rank = 0; rank < pvals.length; rank++) {            // those without a p-value come last
       const i = order[rank];
       const raw = pvals[i];
       const a = isFinite(raw) ? Math.min(1, raw * (m - rank)) : NaN;
@@ -1015,86 +1014,230 @@ export function adjustPvals(pvals, method) {
 
 // ================= LOCATION-SCALE MODEL =================
 
-// The search in lsModel() can end in a maximum of the likelihood that is not the highest, mostly the same one as in metafor. This is a wider search, only to
-// say so. shown: { gamma (for Zstd), LL } of the estimates. Returns null, or { gain, LL, tau2_i } of a solution that fits clearly better.
-// Clearly: the log-likelihood is at least 0.1 higher, so the data are 10% more likely, and the χ² of the LR test rises by 0.2.
-// lsModel() keeps τ² above MIN_VAR. With sampling variances of about 1e-6 or less that is not "practically 0": it bends log τ² = Zγ, and has maxima of its own.
-// So the search has no such limit, and the estimates get the higher of their two log-likelihoods, with and without it. With variances that small, the better
-// solution can also be the one that the estimates would move to without the limit.
-// A better solution is mostly one in which τ² is about 0 on one side of a cut, for the studies with a small value of a moderator, for example. So it tries
-// many cuts: in every direction (a moderator, or the sum or difference of two), between the studies, with several slopes and values of τ². It then goes on from
-// the best two of each direction, 20 at most.
-const BETTER_LL = 0.1;
-function betterScaleFit({ yi, vi, Zloc, Zscale, Zstd, shown }) {
-  const k = yi.length, p = Zloc[0].length, q = Zstd[0].length;
-  if (q < 2) return null;            // one τ² for all studies
+// Other solutions of a location-scale model than the one that lsModel() found, only to say that they are there. Two kinds:
+//
+// better: one that fits clearly better. The likelihood can have several maxima, and the search in lsModel() can end in one that is not the highest, mostly the same
+//   one as in metafor. Clearly: the log-likelihood is at least 0.1 higher, so the data are 10% more likely, and the χ² of the LR test rises by 0.2.
+//   null, or { gain, LL, tau2_i }.
+// equal: those that fit exactly as well, with clearly other τ²ᵢ. Example: two studies alone in a category, with 1 and −1 for a scale moderator that is 0 for all others.
+//   The restricted likelihood depends on the sum of their two τ² only, so γ and −γ fit equally well. A list of γ (for Zstd), mostly empty.
+//
+// reml: with the restricted likelihood. shown: { gamma (for Zstd), raw (γ itself), resid, LL, sure: has SEs of γ, or of some } of the estimates. profileAt: of lsModel(), more exact with
+// very unequal variances than the likelihood used here.
+// Each LL here is without the constant, as in the search of lsModel().
+//
+// A better solution is mostly one in which τ² is about 0 for all studies but one to five: those beyond a cut, in some direction in the space of the scale moderators.
+// So this tries, in many directions, the cuts that leave 1, 2, 4, 8, ... studies, with several slopes and values of τ². It goes on from the best ones, at most two
+// with the same studies beyond the cut: others would mostly lead to the same place.
+const BETTER_LL = 0.1, EQUAL_LL = 1e-6;
+function otherScaleFits({ vi, Zloc, Zscale, Zstd, reml, shown, profileAt }) {
+  const k = vi.length, p = Zloc[0].length, q = Zstd[0].length;
+  if (q < 2) return { better: null, equal: [] };            // one τ² for all studies
 
-  // −LL as in lsModel(), without the other results, which makes it several times faster. In units of the typical variance: the same search for the same data in
-  // other units. Effects minus the unweighted fit: against rounding errors
-  const unit = median(vi), { beta } = wls(Zloc, yi, vi.map(() => 1)), e = yi.map((y, i) => (y - dot(Zloc[i], beta)) / Math.sqrt(unit)), vu = vi.map(v => v / unit);
-  const A = Array.from({ length: p }, () => new Float64Array(p)), b = new Float64Array(p);
+  // −LL as in lsModel(), without the other results, which makes it many times faster. In units of the typical variance: the same search for the same data in
+  // other units. Effects minus the fit shown: against rounding errors, also with an enormous effect in a study that hardly counts there. To save time, it takes one logarithm of a product of many variances, and no exponential if
+  // a τ² is so small (below e⁻⁴⁰ = 4e-18 times the variance) that it does not change the sum
+  const unit = median(vi), e = Float64Array.from(shown.resid, x => x / Math.sqrt(unit)), vu = Float64Array.from(vi, v => v / unit);
+  const none = vu.map(v => Math.log(v) - 40);
+  const X = Float64Array.from(Zloc.flat()), Z = Float64Array.from(Zstd.flat()), A = new Float64Array(p * p), b = new Float64Array(p);        // matrices, row by row
+  const tau2 = new Float64Array(k), solved = new Float64Array(p);
   const negLL = gamma => {
-    let sum = 0;
-    for (let r = 0; r < p; r++) { b[r] = 0; A[r].fill(0); }
-    for (let i = 0; i < k; i++) {
-      const z = Zloc[i], s = Zstd[i];
+    let total = 0, product = 1;
+    A.fill(0); b.fill(0);
+    for (let i = 0, x = 0, z = 0; i < k; i++, x += p, z += q) {
       let logT = 0;
-      for (let j = 0; j < q; j++) logT += s[j] * gamma[j];
-      const v = vu[i] + Math.exp(logT), w = 1 / v;
-      sum += Math.log(v) + w * e[i] * e[i];
-      for (let r = 0; r < p; r++) { b[r] += w * z[r] * e[i]; for (let c = 0; c <= r; c++) A[r][c] += w * z[r] * z[c]; }
-    }
-    for (let r = 0; r < p; r++) {                      // Cholesky: A = LL′, and b becomes L⁻¹b
-      const whole = A[r][r];
-      for (let c = 0; c <= r; c++) {
-        for (let j = 0; j < c; j++) A[r][c] -= A[r][j] * A[c][j];
-        if (c < r) A[r][c] /= A[c][c];
-        else if (A[r][r] > 1e-10 * whole) A[r][r] = Math.sqrt(A[r][r]);
-        else return 1e10;                            // what is left is a rounding error
+      for (let j = 0; j < q; j++) logT += Z[z + j] * gamma[j];
+      tau2[i] = logT < none[i] ? 0 : Math.exp(logT);
+      const v = vu[i] + tau2[i], w = 1 / v, ei = e[i];
+      product *= v;
+      if (product > 1e50 || product < 1e-50) { total += Math.log(product); product = 1; }
+      total += w * ei * ei;
+      for (let r = 0; r < p; r++) {
+        const wx = w * X[x + r];
+        b[r] += wx * ei;
+        for (let c = 0; c <= r; c++) A[r * p + c] += wx * X[x + c];
       }
-      for (let j = 0; j < r; j++) b[r] -= A[r][j] * b[j];
-      b[r] /= A[r][r];
-      sum -= b[r] * b[r];
     }
-    return Number.isFinite(sum) ? sum / 2 : 1e10;
+    total += Math.log(product);
+    for (let r = 0; r < p; r++) {                      // Cholesky: A = LL′, and b becomes L⁻¹b
+      const whole = A[r * p + r];
+      for (let c = 0; c <= r; c++) {
+        let a = A[r * p + c];
+        for (let j = 0; j < c; j++) a -= A[r * p + j] * A[c * p + j];
+        if (c < r) a /= A[c * p + c];
+        else if (a > 1e-10 * whole) a = Math.sqrt(a);
+        else return 1e10;                            // what is left is a rounding error
+        A[r * p + c] = a;
+      }
+      for (let j = 0; j < r; j++) b[r] -= A[r * p + j] * b[j];
+      b[r] /= A[r * p + r];
+      total -= b[r] * b[r];
+      if (reml) total += 2 * Math.log(A[r * p + r]);        // log|Z′WZ|
+    }
+    return Number.isFinite(total) ? total / 2 : 1e10;
+  };
+  // Its derivatives: with vᵢ + τᵢ² = 1/w, ∂(−LL)/∂τᵢ² = ½·(w − w²·residual² − w²·x′A⁻¹x), the last term with REML only, and ∂τᵢ²/∂γ = τᵢ²·zᵢ
+  const slopes = gamma => {
+    const g = new Array(q).fill(0);
+    if (negLL(gamma) === 1e10) return g;               // also calculates tau2, A and b
+    for (let i = 0, x = 0, z = 0; i < k; i++, x += p, z += q) if (tau2[i] > 0) {
+      const w = 1 / (vu[i] + tau2[i]);
+      let residual = e[i], size = 0;
+      for (let r = 0; r < p; r++) {                    // L⁻¹x
+        let a = X[x + r];
+        for (let c = 0; c < r; c++) a -= A[r * p + c] * solved[c];
+        solved[r] = a / A[r * p + r];
+        residual -= solved[r] * b[r];
+        size += solved[r] * solved[r];
+      }
+      const d = tau2[i] * w * (1 - w * residual * residual - (reml ? w * size : 0)) / 2;
+      for (let j = 0; j < q; j++) g[j] += d * Z[z + j];
+    }
+    return g;
   };
 
+  // Directions: each scale moderator, the sum and the difference of two, and with several moderators also others, spread evenly (a sequence of Kronecker type:
+  // multiples of the powers of 1/root, root^q = root + 1, without their whole part). At most 100, and fewer with many studies, to save time
   const standard = x => {
     const mean = sum(x) / k, sd = Math.sqrt(x.reduce((acc, v) => acc + (v - mean) ** 2, 0) / k);
     return sd > 0 ? x.map(v => (v - mean) / sd) : null;
   };
-  const directions = [], add = x => {
+  const fewer = Math.min(1, (100 / k) ** 1.25), most = Math.max(20, Math.round(100 * fewer)), directions = [], add = x => {
     const u = standard(x);
-    if (u && !directions.some(d => Math.abs(dot(d, u)) > 0.9999 * k)) directions.push(u);
+    if (u && directions.length < most && !directions.some(d => Math.abs(dot(d, u)) > 0.9999 * k)) directions.push(u);
   };
-  for (const Z of [Zscale, Zstd]) for (let j = 1; j < q; j++) {
-    const x = standard(Z.map(z => z[j]));
-    add(x);
-    for (let l = 1; l < j; l++) { const y = standard(Z.map(z => z[l])); add(x.map((v, i) => v + y[i])); add(x.map((v, i) => v - y[i])); }
+  for (const Z of [Zscale, Zstd]) for (let j = 1; j < q; j++) add(Z.map(z => z[j]));
+  for (const Z of [Zscale, Zstd]) for (let j = 1; j < q; j++) for (let l = 1; l < j; l++) {
+    const x = standard(Z.map(z => z[j])), y = standard(Z.map(z => z[l]));
+    add(x.map((v, i) => v + y[i])); add(x.map((v, i) => v - y[i]));
+  }
+  if (q > 2) {
+    let root = 2;
+    for (let i = 0; i < 60; i++) root = (1 + root) ** (1 / q);
+    for (let i = 1; i <= most; i++) {
+      const c = Zstd[0].map((_, j) => j === 0 ? 0 : normalQuantile((0.5 + i * root ** -j) % 1));
+      add(Zstd.map(z => dot(z, c)));
+    }
   }
 
-  const most = directions.length > 16 ? 4 : 12, starts = [];
+  const tried = [];
   for (const d of directions) for (const sign of [1, -1]) {
     // Different values only: equal sums of moderators can differ by a rounding error
-    const u = d.map(v => sign * v), values = u.slice().sort((a, c) => a - c).filter((v, i, all) => i === 0 || v - all[i - 1] > 1e-6), gaps = values.length - 1;
-    const cuts = Array.from({ length: Math.min(gaps, most) }, (_, i) => gaps <= most ? i : Math.round(i / (most - 1) * (gaps - 1)));      // the first and the last gap too
-    const along = Zstd[0].map((_, j) => dot(Zstd.map(z => z[j]), u) / k), tried = [];                     // u = Zstd·along: the columns of Zstd are uncorrelated
-    for (const i of cuts) {
-      const gap = values[i + 1] - values[i];
-      for (const slope of [3, 10, 30, ...(gap < 1 / 3 ? [10 / gap] : [])]) for (const logT of [-1, 1, 3]) {    // 10/gap: between two studies that are close
-        const x = along.map(v => v * slope);
-        x[0] = logT - slope * (values[i] + values[i + 1]) / 2;
-        tried.push({ x, f: negLL(x) });
-      }
+    const u = d.map(v => sign * v), values = u.slice().sort((a, c) => c - a).filter((v, i, all) => i === 0 || all[i - 1] - v > 1e-6);
+    const along = Zstd[0].map((_, j) => dot(Zstd.map(z => z[j]), u) / k);                     // u = Zstd·along: the columns of Zstd are uncorrelated
+    for (let n = 1; n < values.length; n *= 2) for (const slope of [5, 20, 80]) for (const logT of [-1, 1, 3]) {
+      const x = along.map(v => v * slope);
+      x[0] = logT - slope * (values[n - 1] + values[n]) / 2;
+      tried.push({ x, f: negLL(x) });
     }
-    starts.push(...tried.sort((a, c) => a.f - c.f).slice(0, 2));
   }
-  const toLL = f => -f - k / 2 * Math.log(unit);
-  const found = starts.sort((a, c) => a.f - c.f).slice(0, 20).map(s => bfgs(negLL, s.x, { maxIter: 600, gtol: 1e-7 })).reduce((a, c) => c.fval < a.fval ? c : a), LL = toLL(found.fval);
-  const own = shown.gamma.slice();
-  own[0] -= Math.log(unit);          // the first column of Zstd is all 1
-  const gain = LL - Math.max(shown.LL, toLL(negLL(own)));
-  return gain >= BETTER_LL ? { gain, LL, tau2_i: Zstd.map(z => unit * Math.exp(dot(z, found.x))) } : null;
+  const starts = [], count = {}, enough = Math.max(4, Math.round(150 * fewer));
+  for (const { x } of tried.sort((a, c) => a.f - c.f)) {
+    if (starts.length === enough) break;
+    const beyond = Zstd.map((z, i) => dot(z, x) > Math.log(vu[i]) ? 1 : 0).join("");
+    count[beyond] = (count[beyond] ?? 0) + 1;
+    if (count[beyond] <= 2) starts.push(x);
+  }
+
+  // Where an equal solution is to be expected: with the other sign for one uncorrelated column, or with another slope for one moderator. For the second, all other coefficients stay
+  // as they are, and τ² at the median of the moderator too (0 in the example, so only the two studies change). The slopes tried go from 0.05 to 1000 for the study farthest from the median, on the
+  // log scale of τ², in steps of 7%, in both directions. In the example, also with 3 and −1 in place of 1 and −1, the equal solution is on this line: it is a maximum there. So each maximum is a start
+  const inUnits = (x, factor) => x.map((v, j) => j === 0 ? v + factor * Math.log(unit) : v);          // the first column of Zstd is all 1
+  const own = inUnits(shown.gamma, -1), slopesTried = Array.from({ length: 148 }, (_, i) => 0.05 * 1.07 ** i), line = [...slopesTried.map(v => -v).reverse(), 0, ...slopesTried];
+  for (let j = 1; j < q; j++) {
+    starts.push(own.map((v, l) => l === j ? -v : v));
+    const x = Zscale.map(z => z[j]), middle = median(x), far = Math.max(...x.map(v => Math.abs(v - middle))), column = own.map((_, l) => dot(Zstd.map(z => z[l]), x.map(v => v - middle)) / k);
+    const at = slope => own.map((v, l) => v + (slope / far - shown.raw[j]) * column[l]), now = shown.raw[j] * far, f = line.map(slope => negLL(at(slope)));
+    for (let i = 1; i < line.length - 1; i++)
+      if (f[i] < f[i - 1] && f[i] <= f[i + 1] && !(line[i - 1] <= now && now <= line[i + 1])) starts.push(at(line[i]));      // the last: not the solution shown
+  }
+
+  const fits = starts.map(x => bfgs(negLL, x, { maxIter: 600, gtol: 1e-7, grad: slopes })), best = fits.reduce((a, c) => c.fval < a.fval ? c : a);
+  const found = profileAt(inUnits(best.x, 1)), gain = found ? found.LL - shown.LL : 0;
+
+  // Equal: a maximum of its own, so the likelihood is lower between the two
+  const tau2Of = x => Zstd.map(z => unit * Math.exp(dot(z, x))), equal = [], differ = (s, t) => s.some((v, i) => Math.abs(v - t[i]) > 0.01 * (vi[i] + Math.max(v, t[i]))), f0 = negLL(own), known = [tau2Of(own)];
+  if (shown.sure) for (const { x, fval } of fits) {
+    if (!(Math.abs(fval - f0) <= EQUAL_LL && negLL(x.map((v, j) => (v + own[j]) / 2)) > Math.max(fval, f0) + EQUAL_LL)) continue;
+    const tau2 = tau2Of(x);
+    if (known.every(t => differ(t, tau2))) { known.push(tau2); equal.push(inUnits(x, 1)); }
+  }
+  return { better: gain >= BETTER_LL ? { gain, LL: found.LL, tau2_i: found.tau2_i } : null, equal };
+}
+
+// How much lower f could still become near x, if it is a parabola there: ½·g′H⁻¹g. inv: H⁻¹, the inverse of the Hessian at x.
+// steps: those of the numerical derivatives, one per parameter. NaN if f cannot be calculated around x
+function couldGain(f, x, inv, steps) {
+  const g = steps.map((h, j) => {
+    const at = d => f(x.map((v, i) => i === j ? v + d : v));
+    return (at(h) - at(-h)) / (2 * h);
+  });
+  return quadForm(inv, g) / 2;
+}
+
+// With REML, do the location and scale moderators leave γ determined? Not if a continuous range of values of γ gives the same restricted likelihood, for any data:
+//   - a study that alone determines a coefficient of β, such as the only one of its category, says nothing about its own τ², because it fits exactly
+//   - two studies in a category say something about the sum of their two τ² only, not about each one
+//   - and so on: with M = I − X(X′X)⁻¹X′, that likelihood depends on the τᵢ² only through the matrix Σᵢ (vᵢ + τᵢ²)·mᵢmᵢ′, mᵢ: column i of M
+// So γ is not determined if some change of it, that is a change of the τᵢ² by cᵢ, changes nothing in that matrix: Σᵢ cᵢ·mᵢmᵢ′ = 0. The size of this sum (squares of all its
+// numbers) is c′(M∘M)c, with M∘M: every number of M squared. The smallest it can be if Σ cᵢ² = 1 is the smallest eigenvalue of Q′(M∘M)Q, with Q an orthonormal
+// basis of all possible c. It counts as 0 up to 1e-14, the limit of wls() for squares.
+// c depends on γ, but whether there is such a change is the same for all γ, apart from exceptional ones, such as a slope of exactly 0. So this is calculated at an arbitrary γ, in which τ² differs
+// between the studies by a factor of at most e²: the data and the estimates do not count, and large differences between variances give no rounding errors.
+// Zloc, Zstd: the two design matrices with uncorrelated columns
+function scaleDetermined(Zloc, Zstd) {
+  const k = Zloc.length, logT = Zstd.map(z => z.reduce((acc, x, j) => acc + x * Math.cos(j + 1), 0)), most = Math.max(...logT.map(Math.abs));
+  const basis = uncorrelated(Zstd.map((z, i) => z.map(x => x * Math.exp(logT[i] / most))));
+  if (!basis) return false;
+  const Q = basis.Z, size = Q[0].map(() => Q[0].map(() => 0));                     // Q′Q = k·I
+  for (let i = 0; i < k; i++) {
+    const sums = Q[0].map(() => 0);                    // row i of (M∘M)Q
+    for (let l = 0; l < k; l++) {
+      const m2 = ((i === l ? 1 : 0) - dot(Zloc[i], Zloc[l]) / k) ** 2;
+      Q[l].forEach((x, j) => { sums[j] += m2 * x; });
+    }
+    Q[i].forEach((x, a) => sums.forEach((y, b) => { size[a][b] += x * y / k; }));
+  }
+  return cholFactor(size.map((row, a) => row.map((x, b) => a === b ? x - 1e-14 : x))) !== null;                 // positive definite: every eigenvalue is above 1e-14
+}
+
+// The search for γ in lsModel() went off to infinity, because τ² is estimated as 0 for some studies, such as those of one category. Which coefficients are still
+// finite, and what are their SEs? In the limit the τ² of those studies is exactly 0. The likelihood then depends on γ only through log τᵢ² = zᵢ′γ of the other
+// studies. So a coefficient is finite if it is a combination of these zᵢ′γ, and any value of the others fits equally well.
+// This is an ordinary problem with fewer coefficients, u, for uncorrelated columns. SE: from the Hessian of −LL over u.
+// A τ² may also be tiny with finite coefficients, such as far down a slope: if zᵢ is a combination of those of the other studies, the study keeps its own τ².
+//
+// profileOf: of lsModel(), for any τᵢ². tau2_i and LL: the estimates shown.
+// Returns { finite, back, gamma, vcov }: finite[j] says whether γⱼ has an SE. If so, γⱼ = back[j]·gamma, as γ = M·gamma in lsModel(), and vcov is the covariance of gamma.
+// null if no coefficient is finite, or if it is not certain that the search was going to this limit: the limit must fit as well as the estimates, and be a maximum over u.
+// ZERO_TAU2: relative to the sampling variance. In random data fewer than 1 in 100 studies have a τ² between 1e-7 and 1e-4 times that
+const ZERO_TAU2 = 1e-5;
+function finiteScale({ vi, Zloc, Zstd, M, reml, tau2_i, LL, profileOf }) {
+  const size = x => Math.sqrt(dot(x, x)), some = tau2_i.map((t, i) => t >= ZERO_TAU2 * vi[i]), basis = spanOf(Zstd.filter((_, i) => some[i]), 1e-10);
+  if (basis.length === 0 || basis.length === M.length) return null;
+  // The coordinates of a vector for this basis, and whether it is a combination of it. What rounding errors leave of a combination is below 1e-13, of any other above 1e-5
+  const partOf = x => { const rest = x.slice(), along = split(rest, basis); return { along, inside: size(rest) <= 1e-9 * size(x) }; };
+  const studies = Zstd.map(partOf), coefs = M.map(partOf);
+  const own = coefs.some(c => c.inside) ? uncorrelated(studies.filter((_, i) => some[i]).map(s => s.along)) : null;
+  if (!own) return null;
+
+  const toOwn = ({ along }) => own.back.map((_, j) => own.back.reduce((acc, row, i) => acc + along[i] * row[j], 0));
+  const U = studies.map(s => s.inside ? toOwn(s) : null);                    // null: τ² = 0
+  if (reml && !scaleDetermined(Zloc, U.map(row => row ?? own.back.map(() => 0)))) return null;
+  const used = U.filter((_, i) => some[i]), logT = tau2_i.filter((_, i) => some[i]).map(Math.log), u = own.back.map((_, j) => dot(used.map(row => row[j]), logT) / used.length);
+  const negLL = x => { const res = profileOf(U.map(row => row ? Math.exp(dot(row, x)) : 0)); return res ? -res.LL : 1e10; };
+  if (!(Math.abs(negLL(u) + LL) <= EQUAL_LL)) return null;
+  const steps = hessianSteps(u), vcov = usableInverse(numericalHessian(negLL, u, undefined, steps));
+  if (!vcov || !(couldGain(negLL, u, vcov, steps) <= 1e-8)) return null;
+  return { finite: coefs.map(c => c.inside), back: coefs.map(toOwn), gamma: u, vcov };
+}
+
+// For the numerical derivatives of −LL in lsModel(). Steps of at most 0.001: if γ runs off to infinity, longer ones give an SE that is not there
+const hessianSteps = x => x.map(g => Math.min(1e-3, Math.max(1e-4, 1e-4 * Math.abs(g))));
+// The inverse of the Hessian, or null if the likelihood stays flat in some direction: the Hessian is not positive definite, or an SE of log τ² is enormous
+function usableInverse(H) {
+  const inv = cholFactor(H) === null ? null : matInverse(H);
+  return inv?.every((row, j) => row[j] < 100 ** 2) ? inv : null;
 }
 
 /**
@@ -1104,22 +1247,30 @@ function betterScaleFit({ yi, vi, Zloc, Zscale, Zstd, shown }) {
  *   Location (mean):  E[yᵢ] = Xᵢ β
  *   Scale (log τ²):   log(τᵢ²) = Zᵢ γ  →  τᵢ² = exp(Zᵢ γ)
  *
- * Estimation: ML (not REML) — profile likelihood over γ with β profiled out.
+ * Estimation: REML or ML, over γ only, because γ determines the best β:
  *   β̂(γ) = (X'W(γ)X)⁻¹ X'W(γ) y,  wᵢ = 1/(vᵢ + exp(Zᵢγ))
- *   LL(γ) = −½ Σ [ log(2π) + log(vᵢ + τᵢ²) + (yᵢ − Xᵢ β̂)²/(vᵢ + τᵢ²) ],  as metafor's logLik(). The search leaves out log(2π): LL, LL0 and better.LL have it
+ *   ML:   LL(γ) = −½ Σ [ log(2π) + log(vᵢ + τᵢ²) + (yᵢ − Xᵢ β̂)²/(vᵢ + τᵢ²) ]
+ *   REML: LL(γ) = the same with (k − p)/2·log(2π) in place of k/2·log(2π), + ½ log|X'X| − ½ log|X'W(γ)X|   (Viechtbauer & López-López, 2022, eq. 9)
+ *   Both as metafor's logLik(). The search leaves out what does not depend on γ, log(2π) and log|X'X|: LL, LL0 and better.LL have it.
+ *   AIC and BIC count p + q parameters, and BIC k studies with ML, k − p with REML. With REML, LL, AIC and BIC of two models can only be compared if X is
+ *   the same. That is so in the LR test of the scale moderators.
  *
  * @param {object[]} studies      - array of study objects with yi, vi
  * @param {object[]} locMods      - location moderators { key, type, transform }
  * @param {object[]} scaleMods    - scale moderators { key, type, transform }
  * @param {object}   [opts]
+ *   method    "REML"|"ML"  (default "REML"). Any other one gives an error
  *   ciMethod  "normal"|"t"|"KH"  (default "normal"). "t" and "KH": t and F tests with k−p df
  *             (location) and k−q df (scale); "KH" also rescales the location SEs
  *   alpha     confidence level (default 0.05)
+ *   maxIter   most iterations of the search (default 600)
  * @returns structured result object
  */
 export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
+  const method      = opts.method      ?? "REML";
   const ciMethod    = opts.ciMethod    ?? "normal";
   const alpha       = opts.alpha       ?? 0.05;
+  const maxIter     = opts.maxIter     ?? 600;
   const locInteractions = opts.locInteractions ?? [];
 
   // ---- Filter valid studies ----
@@ -1149,7 +1300,7 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     QM_loc: NaN, QM_locDf: p - 1, QM_locP: NaN,
     QM_scale: NaN, QM_scaleDf: q - 1, QM_scaleP: NaN,
     LRchi2: NaN, LRdf: q - 1, LRp: NaN,
-    LL: NaN, LL0: NaN, I2: NaN,
+    method, LL: NaN, LL0: NaN, AIC: NaN, BIC: NaN, I2: NaN, better: null, equal: [],
     locColNames: locDM.colNames, scaleColNames: scaleDM.colNames,
     locColMap: locDM.modColMap, scaleColMap: scaleDM.modColMap,
     locKnots: locDM.modKnots, scaleKnots: scaleDM.modKnots,
@@ -1158,6 +1309,8 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     studiesUsed: rows, yi, vi,
   };
 
+  if (method !== "REML" && method !== "ML") return { ...emptyResult, rankDeficientCause: null, error: "The location-scale model needs REML or ML" };
+  const reml = method === "REML";
   if (noSpline) return { ...emptyResult, rankDeficientCause: "few_values", error: noSpline, shortSplines: [...complete.shortSplines, ...scaleSpline.shortSplines] };
   if (kf < p + q) return { ...emptyResult, rankDeficientCause: "insufficient_k", error: "Insufficient studies for a location-scale model" };
 
@@ -1170,24 +1323,31 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
   // such as a year or a sample size.
   const scaleBasis = independent(Zscale);
   if (!scaleBasis) return { ...emptyResult, rankDeficientCause: "collinear", error: "Collinear scale moderators",       // also a constant moderator
-    convergence: { converged: false, iters: 0, maxIters: 600, reason: 'singular_hessian', source: 'bfgs_locScale' } };
+    convergence: { converged: false, iters: 0, maxIters: maxIter, reason: 'singular_hessian', source: 'bfgs_locScale' } };
   const { Z: Zstd, back: M } = scaleBasis;
 
-  // ---- Profile likelihood over γ (for Zstd) ----
-  // Returns { coef (of Zloc), tau2_i, w, resid, LL } for a given gamma vector.
-  function profileAt(gamma) {
-    const tau2_i = Zstd.map(z => Math.max(MIN_VAR, Math.exp(dot(z, gamma))));
+  // log|Z′WZ| (Z: Zloc) for REML. The search can try a τ² of about 1e200 for every study. The determinant itself is then too small for a number and becomes 0,
+  // and LL = +∞, although in fact LL goes to −∞ there. logDet() adds logarithms, so it has no such limit.
+  // logDetV: of wls(), log|(Z′WZ)⁻¹| if some weights are far larger than others
+  const logDetInfo = (w, logDetV) => logDetV !== undefined ? -logDetV
+    : logDet(back.map((_, r) => back.map((_, c) => Zloc.reduce((acc, z, i) => acc + w[i] * z[r] * z[c], 0))));
+
+  // ---- Likelihood over γ (for Zstd), with the best β for each γ ----
+  // Returns { coef (of Zloc), tau2_i, w, resid, LL } for a given gamma vector; null if there is no finite likelihood.
+  const profileAt = gamma => profileOf(Zstd.map(z => Math.exp(dot(z, gamma))));
+  function profileOf(tau2_i) {
     const w      = vi.map((v, i) => 1 / (v + tau2_i[i]));
-    const { beta: coef, rankDeficient } = wls(Zloc, yi, w);
+    const { beta: coef, rankDeficient, logDetV } = wls(Zloc, yi, w);
     if (rankDeficient) return null;
     const resid = yi.map((y, i) => y - dot(Zloc[i], coef));
-    const LL    = -0.5 * resid.reduce((acc, e, i) => {
+    const ML    = -0.5 * resid.reduce((acc, e, i) => {
       return acc + Math.log(vi[i] + tau2_i[i]) + e * e * w[i];
     }, 0);
-    return { coef, tau2_i, w, resid, LL };
+    const LL    = reml ? ML - logDetInfo(w, logDetV) / 2 : ML;
+    return Number.isFinite(LL) ? { coef, tau2_i, w, resid, LL } : null;
   }
 
-  // Objective: negative profile LL (minimise).
+  // Objective: −LL (minimise).
   function negLL(gamma) {
     const res = profileAt(gamma);
     return res ? -res.LL : 1e10;
@@ -1195,10 +1355,10 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
 
   // ---- Model without scale moderators (one τ²): baseline of the LR test and a start ----
   const best    = fits => fits.reduce((a, b) => b.fval < a.fval ? b : a);
-  const search  = (fn, start) => bfgs(fn, start, { maxIter: 600, gtol: 1e-7 });
+  const search  = (fn, start) => bfgs(fn, start, { maxIter, gtol: 1e-7 });
   const medVi   = median(vi);
-  const tau2ML  = tau2_metaReg(yi, vi, Zloc, "ML").tau2;
-  const logTau2 = [tau2ML, medVi * 0.1, medVi].filter(t => t > 0).map(Math.log);
+  const tau2One = tau2_metaReg(yi, vi, Zloc, method).tau2;
+  const logTau2 = [tau2One, medVi * 0.1, medVi].filter(t => t > 0).map(Math.log);
   const null1   = g => negLL([g[0], ...Array(q - 1).fill(0)]);
   const opt0    = best(logTau2.map(g => search(null1, [g])));
 
@@ -1226,16 +1386,20 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
   const vcov_coef = vcov_coef0.map(row => row.map(v => v * s2)), { beta, vcov: vcov_beta } = backToX(back, coef, vcov_coef);
 
   // ---- SE for γ: numerical Hessian of negLL at γ̂ ----
-  const H_gamma = numericalHessian(negLL, gamma_std);
+  // γ is not estimable when the likelihood stays flat in some direction, for example when τ² is estimated as 0: see usableInverse().
+  // With REML the model itself can have such a direction. Rounding errors can then look like a finite SE, so this is not left to the Hessian.
+  const steps = hessianSteps(gamma_std), flat = reml && !scaleDetermined(Zloc, Zstd);
+  const vcov_gamma_raw = flat ? null : usableInverse(numericalHessian(negLL, gamma_std, undefined, steps));
+  const rdGamma = vcov_gamma_raw === null;
+  // Without that: the coefficients that are finite all the same. `scale`: γ = back·gamma, and the covariance of gamma
+  const partial = rdGamma && !flat ? finiteScale({ vi, Zloc, Zstd, M, reml, tau2_i, LL, profileOf }) : null;
+  const scale = partial ?? (rdGamma ? null : { back: M, gamma: gamma_std, vcov: vcov_gamma_raw }), hasSE = cols => !!scale && cols.every(j => partial?.finite[j] ?? true);
+  const vcov_gamma = Array.from({ length: q }, (_, i) => Array.from({ length: q }, (_, j) => !hasSE([i, j]) ? NaN
+    : scale.back[i].reduce((acc, a, l) => acc + a * dot(scale.vcov[l], scale.back[j]), 0)));              // back V back'
 
-  // γ is not estimable when the likelihood stays flat in some direction, for example when τ² is
-  // estimated as 0. Then the Hessian is not positive definite, or an SE of log τ² is enormous.
-  const H_inv = cholFactor(H_gamma) === null ? null : matInverse(H_gamma);
-  const vcov_gamma_raw = H_inv?.every((row, j) => row[j] < 100 ** 2) ? H_inv : null;
-  const vcov_gamma = vcov_gamma_raw
-    ? M.map(r => M.map(c => r.reduce((acc, a, i) => acc + a * dot(vcov_gamma_raw[i], c), 0)))   // M V M'
-    : Array.from({ length: q }, () => Array(q).fill(NaN));
-  const rdGamma    = vcov_gamma_raw === null;
+  // The search can stop at the maximum and still say that it did not converge: close to it, a step changes the likelihood by less than its rounding errors.
+  // So what counts then is how much the log-likelihood could still rise, with gradient g and Hessian H of −LL: ½·g′H⁻¹g.
+  const converged = !rdGamma && (opt.converged || couldGain(negLL, gamma_std, vcov_gamma_raw, steps) <= 1e-8);
 
   // ---- Inference for β ----
   const df_beta = kf - p, df_gamma = kf - q;
@@ -1276,11 +1440,12 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
   const QM_locDf = p - 1, { stat: QM_loc, p: QM_locP } = p > 1 ? waldLoc(Array.from({ length: p - 1 }, (_, i) => i + 1)) : { stat: NaN, p: NaN };
 
   // ---- QM for scale moderators (Wald test on γ[1..q-1]) ----
-  const waldScale = cols => waldOf({ back: M, gamma: gamma_std, vcov: vcov_gamma_raw }, cols, df_gamma);
-  const QM_scaleDf = q - 1, { stat: QM_scale, p: QM_scaleP } = q > 1 && !rdGamma ? waldScale(Array.from({ length: q - 1 }, (_, i) => i + 1)) : { stat: NaN, p: NaN };
+  const waldScale = cols => waldOf(scale, cols, df_gamma), allScale = Array.from({ length: q - 1 }, (_, i) => i + 1);
+  const QM_scaleDf = q - 1, { stat: QM_scale, p: QM_scaleP } = q > 1 && hasSE(allScale) ? waldScale(allScale) : { stat: NaN, p: NaN };
 
   // ---- Likelihood ratio test for scale moderators ----
-  // Compare full model (q scale params) vs intercept-only scale model (1 scale param).
+  // Compare full model (q scale params) vs intercept-only scale model (1 scale param). With REML too: X is the same in both (Viechtbauer & López-López,
+  // 2022, section 2.5.3).
   let LRchi2 = NaN, LRdf = q - 1, LRp = NaN, LL0 = NaN;
   if (q > 1) {
     LL0    = -opt0.fval;
@@ -1298,30 +1463,34 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     ...locMods.map(m => m.key),
     ...locInteractions.map(ix => ix.name),
   ];
-  const locModTests = _allLocTermKeys.map(key => {
+  const locModTests = _allLocTermKeys.map((key, i) => {
     const colIdxs = locDM.modColMap[key] ?? [];
-    const df = colIdxs.length;
-    if (df === 0) return { name: key, colIdxs, QM: NaN, QMdf: 0, QMp: NaN };
+    const df = colIdxs.length, interaction = i >= locMods.length;
+    if (df === 0) return { name: key, interaction, colIdxs, QM: NaN, QMdf: 0, QMp: NaN };
     const { stat, p: pv } = waldLoc(colIdxs);
-    return { name: key, colIdxs, QM: stat, QMdf: df, QMp: pv };
+    return { name: key, interaction, colIdxs, QM: stat, QMdf: df, QMp: pv };
   });
 
   // ---- Per-scale-moderator Wald tests ----
   const scaleModTests = scaleMods.map(({ key }) => {
     const colIdxs = scaleDM.modColMap[key] ?? [];
     const df = colIdxs.length;
-    if (df === 0 || rdGamma) return { name: key, colIdxs, QM: NaN, QMdf: 0, QMp: NaN };
+    if (df === 0 || !hasSE(colIdxs)) return { name: key, colIdxs, QM: NaN, QMdf: 0, QMp: NaN, ...(partial ? { withoutSE: colIdxs.filter(j => !hasSE([j])).length } : {}) };       // how many of its coefficients
     const { stat, p: pv } = waldScale(colIdxs);
     return { name: key, colIdxs, QM: stat, QMdf: df, QMp: pv };
   });
 
-  // ---- Is there a better solution? ----
-  const better = betterScaleFit({ yi, vi, Zloc, Zscale, Zstd, shown: { gamma: gamma_std, LL } });
+  // ---- Are there other solutions, better or equally good? ----
+  const { better, equal } = otherScaleFits({ vi, Zloc, Zscale, Zstd, reml, shown: { gamma: gamma_std, raw: gamma_hat, resid, LL, sure: converged || !!partial }, profileAt });
 
   // ---- Fitted values and residuals ----
   const fitted    = rows.map((_, i) => dot(Zloc[i], coef));
   const residuals = yi.map((y, i) => y - fitted[i]);
-  const constant  = kf / 2 * Math.log(2 * Math.PI);
+
+  // ---- Log-likelihood with the parts that do not depend on γ, AIC, BIC ----
+  // Z′Z = k·I, as in metaRegression()
+  const constant  = (reml ? kf - p : kf) / 2 * Math.log(2 * Math.PI) - (reml ? p / 2 * Math.log(kf) : 0);
+  const { AIC, BIC } = informationCriteria(LL - constant, p + q, reml ? Math.max(kf - p, 1) : kf);
 
   return {
     beta, se_beta, zval_beta, pval_beta, ci_beta,
@@ -1332,8 +1501,9 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     QM_loc, QM_locDf, QM_locP,
     QM_scale, QM_scaleDf, QM_scaleP,
     LRchi2, LRdf, LRp,
-    LL: LL - constant, LL0: LL0 - constant, I2,
-    better: better && { ...better, LL: better.LL - constant },
+    method, LL: LL - constant, LL0: LL0 - constant, AIC, BIC, I2,
+    better: better && { ...better, LL: better.LL - constant },                                                                   // see otherScaleFits()
+    equal: equal.map(x => { const at = profileAt(x); return { gamma: M.map(row => dot(row, x)), beta: back.map(row => dot(row, at.coef)), tau2_i: at.tau2_i }; }),
     Xf: Xloc,
     locColNames: locDM.colNames,
     scaleColNames: scaleDM.colNames,
@@ -1346,8 +1516,10 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
     locModTests, scaleModTests,
     k: kf, p, q,
     rankDeficient: false,
-    convergence: { converged: opt.converged && !rdGamma, iters: opt.iters, maxIters: 600,
-                   reason: rdGamma ? 'singular_hessian' : !opt.converged ? 'max_iters' : null,        // the first says why there are no SEs
+    convergence: { converged, iters: opt.iters, maxIters: maxIter,
+                   reason: rdGamma ? 'singular_hessian' : !converged ? 'max_iters' : null,        // the first says why there are no SEs
+                   withoutSE: partial && scaleDM.colNames.filter((_, j) => !hasSE([j])),            // the names of the coefficients without an SE if only some have none: see finiteScale(). Otherwise null
+                   flat,                               // true: with REML, no data for this model determine γ (scaleDetermined()). The reason is then 'singular_hessian'
                    source: 'bfgs_locScale' },
     studiesUsed: rows,
     fitted, residuals,

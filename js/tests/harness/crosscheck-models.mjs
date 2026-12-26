@@ -5,8 +5,9 @@
 //   Fitted models (multivariate, location-scale, step function)  the likelihood can have several maxima,
 //          and metafor stops selection weights at 100. So the app must find a likelihood at least as high
 //          as the best of several metafor fits; the estimates are compared if both found the same maximum.
-//   Location-scale  if τ² is 0 for some or all studies, the scale coefficients have no finite estimate. The
-//          app then says so and gives no SE for them; only the likelihood is compared.
+//   Location-scale  if τ² is 0 for some or all studies, some or all scale coefficients have no finite estimate. The
+//          app then says so and gives no SE for them; metafor gives one of 1,000 or much more, or none for any of them. So
+//          for the finite ones, the infinite ones are kept at a fixed value in metafor (infinite_scale_checks() in crosscheck_models.R).
 //   Multivariate, CS  metafor allows ρ below −1/(outcomes − 1), where the between-study matrix is not a
 //          covariance matrix. crosscheck_models.R leaves such fits out.
 //   Cluster-robust  fits use normal tests: with Knapp-Hartung, metafor's robust() counts the factor s² in its
@@ -62,13 +63,30 @@ const ANALYSES = {
       ["AIC", o.AIC, e.AIC, 1, 1e-3], ["BIC", o.BIC, e.BIC, 1, 1e-3], ["AICc", o.AICc, e.AICc, 1, 1e-3]]);
   },
   "Location-scale"(d, e) {
-    const o = lsModel(studies(d), d.loc ? [cont("x")] : [], [cont("z")], { ciMethod: CI[d.test] });
+    const scale = d.group ? { key: "group", type: "categorical" } : cont("z");
+    const o = lsModel(studies(d), d.loc ? [cont("x")] : [], [scale], { method: d.method ?? "ML", ciMethod: CI[d.test] });
     const same = [["log-likelihood without moderator", o.LL0, e.ll0, 1], ["QE", o.QE, e.QE, Math.max(1, e.QE), 1e-6]];
-    if (!o.convergence.converged) return { rows: [...same, ["best log-likelihood", Math.max(o.LL, e.ll), o.LL, 1, LL_TOL]], note: "scale coefficients not estimable" };
-    return fitted(o.LL, e.ll, [
+    // AIC and BIC come from the log-likelihood, so they are compared if that is the same. So are β and its SE, unless REML leaves a τ² undetermined
+    const criteria = [["AIC", o.AIC, e.AIC, 1], ["BIC", o.BIC, e.BIC, 1]];
+    // SEs that the app gives although other coefficients are infinite
+    const some = o.convergence.withoutSE ? o.se_gamma.flatMap((s, j) => Number.isNaN(s) ? [] : [[`gamma ${j}`, o.gamma[j], e.alpha[j], e.sealpha[j], 1e-2], [`se gamma ${j}`, s, e.sealpha[j], e.sealpha[j], 1e-2], [`p gamma ${j}`, o.pval_gamma[j], e.palpha[j], 1, 1e-2]]) : [];
+    if (!o.convergence.converged)
+      return { rows: [...same, ["best log-likelihood", Math.max(o.LL, e.ll), o.LL, 1, LL_TOL], ...(Math.abs(o.LL - e.ll) < LL_TOL ? criteria : []),
+        ...(Math.abs(o.LL - e.ll) < LL_TOL && !o.convergence.flat ? [["beta", o.beta, e.beta, e.se, 1e-2], ["se", o.se_beta, e.se, e.se, 1e-2], ...some] : [])], note: some.length ? "some scale coefficients not estimable" : "scale coefficients not estimable" };
+    return fitted(o.LL, e.ll, [...criteria,
       ["beta", o.beta, e.beta, e.se, 1e-2], ["se", o.se_beta, e.se, e.se, 1e-2], ["p", o.pval_beta, e.p, 1, 1e-2],
       ["gamma", o.gamma, e.alpha, e.sealpha, 1e-2], ["se gamma", o.se_gamma, e.sealpha, e.sealpha, 1e-2], ["p gamma", o.pval_gamma, e.palpha, 1, 1e-2],
       ["scale test p", o.QM_scaleP, e.QSp, 1, 1e-2], ...(d.loc ? [["location test p", o.QM_locP, e.QMp, 1, 1e-2]] : [])], same);
+  },
+  "Location-scale, infinite coefficients"(d, e) {
+    const o = lsModel(withMods(d), d.loc ? [cont("x")] : [], arr(d.scale).map(key => modOf(key, "gh".includes(key) ? "group" : "linear")), { method: d.method, ciMethod: CI[d.test] });
+    const se = e.sealpha, finite = se.some(s => s !== null);                 // null: an infinite coefficient, also in the other lists of e
+    const listed = o.convergence.withoutSE ?? (finite ? [] : o.scaleColNames);
+    return [["log-likelihood", o.LL, e.ll, 1, 1e-5], ["beta", o.beta, e.beta, e.se, 1e-3], ["se", o.se_beta, e.se, e.se, 1e-3], ["without an SE", o.scaleColNames.map(name => +listed.includes(name)), e.none, 1, 0],
+      ["reported as not converged", [+o.convergence.converged, +(o.convergence.reason === "singular_hessian"), +o.convergence.flat, Number.isNaN(o.QM_scale) ? 1 : 0], [0, 1, 0, 1], 1, 0],
+      ["gamma", o.gamma.map((g, j) => e.none[j] ? NaN : g), e.alpha, se, 1e-3], ["se gamma", o.se_gamma, se, se, 1e-3], ["p gamma", o.pval_gamma, e.palpha, 1, 1e-3], ["lower limit", o.ci_gamma.map(ci => ci[0]), e.lo, se, 3e-3],
+      ["QM per moderator", o.scaleModTests.map(t => t.QM), e.terms, arr(e.terms).map(q => Math.max(1, q)), 2e-3], ["p per moderator", o.scaleModTests.map(t => t.QMp), e.termsP, 1, 1e-3],
+      ["covariances", o.vcov_gamma.flatMap((row, i) => row.map((v, j) => Number.isNaN(v) ? 1 : 0)), e.none.flatMap(a => e.none.map(b => a || b ? 1 : 0)), 1, 0]];
   },
   "Step function"(d, e) {
     const o = veveaHedges(studies(d), [...arr(d.steps), 1], d.alt === "two.sided" ? 2 : 1, null, d.alt === "less" ? "negative" : "positive");
@@ -148,8 +166,8 @@ const ANALYSES = {
       ["log-likelihood", r.LL, e.ll, 1], ["QM per moderator", r.modTests.map(t => t.QM), e.terms, arr(e.terms).map(q => Math.max(1, q))]];
   },
   "Location-scale, missing values"(d, e) {
-    const o = lsModel(withMods(d), [modOf("grade", "group"), modOf("length", "rcs3")], [cont("meta"), cont("wic")], {});
-    return [["k", o.k, e.studies, 1], ["log-likelihood", o.LL, e.ll, 1], ["QE", o.QE, e.QE, e.QE, 1e-6], ["QM", o.QM_loc, e.QM, e.QM, 1e-3], ["QM scale", o.QM_scale, e.QS, Math.max(1, e.QS), 1e-3],
+    const o = lsModel(withMods(d), [modOf("grade", "group"), modOf("length", "rcs3")], [cont("meta"), cont("wic")], { method: d.method ?? "ML" });
+    return [["k", o.k, e.studies, 1], ["log-likelihood", o.LL, e.ll, 1], ["AIC", o.AIC, e.AIC, 1], ["BIC", o.BIC, e.BIC, 1], ["QE", o.QE, e.QE, e.QE, 1e-6], ["QM", o.QM_loc, e.QM, e.QM, 1e-3], ["QM scale", o.QM_scale, e.QS, Math.max(1, e.QS), 1e-3],
       ["gamma", o.gamma, e.alpha, 1, 1e-3], ["QM per moderator", o.locModTests.map(t => t.QM), e.terms, arr(e.terms).map(q => Math.max(1, q)), 1e-3]];
   },
   "Regression, moderator far from 0"(d, e) {
@@ -158,8 +176,8 @@ const ANALYSES = {
       ["QMp", r.QMp, e.QMp, 1], ["log-likelihood", r.LL, e.ll, 1], ["QM per moderator", r.modTests.map(t => t.QM), e.terms, arr(e.terms).map(q => Math.max(1, q))]];
   },
   "Location-scale, moderator far from 0"(d, e) {
-    const all = ["x", "z", "xz"].map(cont), o = lsModel(farFrom0(d), all, all, {});
-    return [["log-likelihood", o.LL, e.ll, 1], ["beta", o.beta, e.beta, e.se, 1e-3], ["se", o.se_beta, e.se, e.se, 1e-3], ["QM", o.QM_loc, e.QM, e.QM, 1e-3], ["QE", o.QE, e.QE, e.QE, 1e-6],
+    const all = ["x", "z", "xz"].map(cont), o = lsModel(farFrom0(d), all, all, { method: d.method ?? "ML" });
+    return [["log-likelihood", o.LL, e.ll, 1], ["AIC", o.AIC, e.AIC, 1], ["BIC", o.BIC, e.BIC, 1], ["beta", o.beta, e.beta, e.se, 1e-3], ["se", o.se_beta, e.se, e.se, 1e-3], ["QM", o.QM_loc, e.QM, e.QM, 1e-3], ["QE", o.QE, e.QE, e.QE, 1e-6],
       ["QM scale", o.QM_scale, e.QS, Math.max(1, e.QS), 1e-3], ["gamma", o.gamma, e.alpha, e.sealpha, 1e-3], ["se gamma", o.se_gamma, e.sealpha, e.sealpha, 1e-3]];
   },
   "Multivariate, moderator far from 0"(d, e) {

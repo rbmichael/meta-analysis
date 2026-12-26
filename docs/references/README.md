@@ -46,7 +46,7 @@ File names are first author and year. To add one, save it in this folder and add
 | `vanhouwelingen2002.pdf` | van Houwelingen, Arends & Stijnen 2002, Advanced methods in meta-analysis | 10.1002/sim.1040 | published results: ML, profile likelihood, meta-regression |
 | `vevea2005.pdf` | Vevea & Woods 2005, Sensitivity analysis using a priori weight functions | 10.1037/1082-989X.10.4.428 | selection model weights; published results |
 | `viechtbauer2006.pdf` | Viechtbauer 2007 (online 2006), Confidence intervals for the amount of heterogeneity in meta-analysis | 10.1002/sim.2514 | intervals for τ²; published results (Table II) |
-| `viechtbauer2022.pdf` | Viechtbauer & López-López 2022, Location-scale models for meta-analysis | 10.1002/jrsm.1562 | location-scale model |
+| `viechtbauer2022.pdf` | Viechtbauer & López-López 2022, Location-scale models for meta-analysis | 10.1002/jrsm.1562 | location-scale model: likelihoods and tests (section 2); published results (section 3, Tables 1 to 3) |
 
 ## Wanted
 

@@ -116,7 +116,7 @@ for (const bm of INFLUENCE_BENCHMARKS) {
 }
 
 // ---- META_REGRESSION_BENCHMARKS + INTERACTION_BENCHMARKS ----
-for (const bm of [...META_REGRESSION_BENCHMARKS, ...INTERACTION_BENCHMARKS, ...LS_BENCHMARKS,
+for (const bm of [...META_REGRESSION_BENCHMARKS, ...INTERACTION_BENCHMARKS,
                    ...CONTRAST_BENCHMARKS, ...PERM_BENCHMARKS]) {
   if (!bm.rBlock) continue;
   const r = ref[bm.rBlock];
@@ -134,6 +134,15 @@ for (const bm of [...META_REGRESSION_BENCHMARKS, ...INTERACTION_BENCHMARKS, ...L
     const es = Array.isArray(bm.expected.se) ? bm.expected.se : [bm.expected.se];
     rs.forEach((v, i) => cmp(`${label} se[${i}]`, v, es[i], 'se'));
   }
+}
+
+// ---- LS_BENCHMARKS ----
+for (const bm of LS_BENCHMARKS) {
+  const r = ref[bm.rBlock];
+  if (!r) continue;
+  const label = `[${bm.rBlock}] ${bm.name}`;
+  for (const f of ['tau2_mean', 'LL', 'AIC', 'BIC']) cmp(`${label} ${f}`, r[f], bm.expected[f], f);
+  for (const f of ['beta', 'se_beta', 'gamma', 'se_gamma']) [r[f]].flat().forEach((v, i) => cmp(`${label} ${f}[${i}]`, v, bm.expected[f][i], f));
 }
 
 // ---- VH_BENCHMARKS + HALFNORM/POWER/NEGEXP/BETA ----

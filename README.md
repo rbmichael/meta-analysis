@@ -12,7 +12,7 @@ A browser-based meta-analysis tool. No installation, no server, no dependencies 
 
 The numerical results are checked against R, mostly the package [metafor](https://github.com/wviechtb/metafor); where metafor has no such method, against other packages (such as `puniform`, `bayesmeta` and `genodds`) or R's own `lm()`. The pipeline:
 
-1. `Rscript scripts/generate.R` — runs 151 named R/metafor blocks and writes `benchmark_reference.json`. `Rscript scripts/crosscheck.R` adds metafor results for random data and 24 published datasets, which the test suite also checks; `Rscript scripts/crosscheck_glmm.R` does the same for the GLMM, and `Rscript scripts/crosscheck_glmm_reg.R` for meta-regression with a GLMM. The suite also checks the app against the results reported by 29 published meta-analyses ([`docs/published-results.md`](docs/published-results.md)).
+1. `Rscript scripts/generate.R` — runs 154 named R/metafor blocks and writes `benchmark_reference.json`. `Rscript scripts/crosscheck.R` adds metafor results for random data and 24 published datasets, which the test suite also checks; `Rscript scripts/crosscheck_glmm.R` does the same for the GLMM, and `Rscript scripts/crosscheck_glmm_reg.R` for meta-regression with a GLMM. The suite also checks the app against the results reported by 31 published meta-analyses ([`docs/published-results.md`](docs/published-results.md)).
 2. `node scripts/diff_benchmarks.mjs` — compares every block against `js/tests/benchmarks.js` within documented tolerances. Exit 0 = all match.
 3. `node scripts/run_tests.mjs` — full test suite (benchmarks, unit tests, reports, plots, and the page itself). Exit 0 required before every release.
 
@@ -119,7 +119,7 @@ Estimation by REML or ML. Moderators have a separate slope for each outcome or o
 
 ### Meta-regression
 
-Numeric (linear or curved) and categorical moderators. Multiple moderators may be added simultaneously. Results include coefficients, standard errors, *z*/*t* statistics, *p*-values, *R*² (proportion of heterogeneity explained), and model-fit indices (AIC, BIC, log-likelihood) for comparing competing models. A bubble plot is drawn for each numeric moderator.
+Numeric (linear or curved) and categorical moderators. Multiple moderators may be added simultaneously. Results include coefficients, standard errors, *z*/*t* statistics, *p*-values, *R*² (proportion of heterogeneity explained), and model-fit indices (AIC, BIC, log-likelihood) for comparing competing models. With an estimator other than ML and REML, AIC and BIC are only approximate: choose ML to compare models. A bubble plot is drawn for each numeric moderator.
 
 **With a GLMM** (OR, IRR, PLO, IR) the meta-regression is a generalized linear mixed model of the numbers of events, fitted by maximum likelihood without a continuity correction, as `rma.glmm(mods = )` in metafor (`model = "CM.EL"` for OR and IRR). *Q*<sub>E</sub> and the per-moderator LRTs are likelihood ratio tests, *R*² compares τ² with that of a GLMM without moderators on the same studies, and AIC/BIC can only be compared between GLMM regressions on the same studies. There are no standardized residuals, no cluster-robust SE and no permutation test, and bubble sizes show precision, not weights. If a coefficient would be infinite or the model does not converge, the app says so and gives no numbers. Scale moderators (location-scale model) use inverse variance with ML.
 
@@ -129,7 +129,7 @@ Numeric (linear or curved) and categorical moderators. Multiple moderators may b
 
 **Per-moderator tests** — when 2+ moderators are present, each moderator is tested individually via both a **Wald QM** statistic and a **Likelihood Ratio Test (LRT)**. LRT = 2·(LL<sub>ML,full</sub> − LL<sub>ML,reduced</sub>) ~ χ²(df); with a τ² estimator it always uses ML internally, whichever is selected, since REML log-likelihoods cannot be compared across different fixed-effect structures. With few studies the two tests can differ.
 
-**Multiple comparison correction** — Bonferroni or Holm adjustment of per-moderator omnibus QM p-values when m ≥ 2 moderators are tested simultaneously. Adjusted p-values displayed alongside raw values in the per-moderator tests table. Matches `p.adjust(method="bonferroni"/"holm")` in R (Holm, 1979).
+**Multiple comparison correction** — Bonferroni or Holm adjustment of per-moderator omnibus QM p-values when m ≥ 2 moderators are tested simultaneously; a moderator without a test does not count. Adjusted p-values displayed alongside raw values in the per-moderator tests table. Matches `p.adjust(method="bonferroni"/"holm")` in R (Holm, 1979).
 
 **Coefficient covariance matrix export** — the *Download vcov as CSV* button saves the covariance matrix of the coefficients (rows and columns labelled by predictor name), for calculations of your own.
 
@@ -137,7 +137,7 @@ Numeric (linear or curved) and categorical moderators. Multiple moderators may b
 
 **Permutation tests** — after running meta-regression, click *Run permutation test* to compute non-parametric p-values for the omnibus Q<sub>M</sub> and per-moderator Q<sub>M</sub> statistics. Shuffles moderator values across studies, estimating τ² again each time, to build the null distribution. Choose 99, 999 or 4999 permutations. Most useful with fewer than about 20 studies, when the usual p-values can be too small (Higgins & Thompson, 2004). Runs in the background with a progress bar; the same test as `permutest()` in metafor. Not available with a GLMM.
 
-**Location-scale model** — add scale moderators (log τ² = Zγ) to model heterogeneity simultaneously with the mean effect. Each study gets its own τ̂²<sub>i</sub> = exp(Z<sub>i</sub>γ̂). Estimated by ML via profile likelihood, with a warning if a wider search finds a solution that fits clearly better. Equivalent to `rma(..., scale = ~ ..., method = "ML")` in metafor, also with the t and Knapp-Hartung methods (Viechtbauer & López-López, 2022).
+**Location-scale model** — add scale moderators (log τ² = Zγ) to model heterogeneity simultaneously with the mean effect. Each study gets its own τ̂²<sub>i</sub> = exp(Z<sub>i</sub>γ̂). Estimated by REML via profile likelihood, or by ML if ML or a GLMM is the chosen τ² estimator (a GLMM then uses inverse variance); with every other estimator, and with Mantel-Haenszel and Peto, it uses REML and says so (EBLUP is REML). REML is preferred because ML estimates of variances are too low on average. A warning appears if a wider search finds a solution that fits clearly better, if another solution with other scale coefficients fits exactly as well, or if REML cannot determine the scale coefficients (usually because a category has only one or two studies that each have a τ² of their own). Reports AIC and BIC; REML's AIC, BIC and likelihood ratio test are meant for models with the same location moderators. Equivalent to `rma(..., scale = ~ ..., method = "REML")` (or `"ML"`) in metafor, also with the t and Knapp-Hartung methods (Viechtbauer & López-López, 2022).
 
 ### Subgroup analysis
 
@@ -419,7 +419,7 @@ git checkout offline
 
 If you use FOSMA in published work, please cite:
 
-> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.8.1). Zenodo. https://doi.org/10.5281/zenodo.20470389
+> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.9.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
 
 This DOI covers all versions and resolves to the latest. To cite one exact version, use its own DOI from the Zenodo page (v1.0.0: `10.5281/zenodo.20470390`).
 
@@ -430,7 +430,7 @@ BibTeX:
   author    = {Michael, R. B.},
   title     = {Free and Open-Source Meta-Analysis ({FOSMA}): a browser-based meta-analysis tool},
   year      = {2026},
-  version   = {1.8.1},
+  version   = {1.9.0},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.20470389},
   url       = {https://doi.org/10.5281/zenodo.20470389}

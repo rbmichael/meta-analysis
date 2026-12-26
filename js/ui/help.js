@@ -79,7 +79,7 @@ export const HELP = {
            "Type a column name, choose a type and click + Add. If the table has no column with that name yet, it is added; " +
            "the name of an existing moderator uses its column. " +
            "Adding any scale moderator switches the analysis from standard meta-regression " +
-           "to the location-scale model, estimated with ML. " +
+           "to the location-scale model, estimated with REML (with ML if ML or a GLMM is the chosen τ² estimator). " +
            "Same as rma() with the scale argument in metafor (Viechtbauer & López-López, 2022).",
   },
 
@@ -1197,13 +1197,19 @@ export const HELP = {
     body:  "Fits separate moderator models for the mean effect (location: E[yᵢ] = Xᵢβ) " +
            "and between-study heterogeneity (scale: log τᵢ² = Zᵢγ). " +
            "Each study gets its own τ̂²ᵢ = exp(Zᵢγ̂) > 0. " +
-           "Always estimated with ML. " +
+           "Estimated with REML, or with ML if ML or a GLMM is the chosen τ² estimator (a GLMM then uses inverse variance). " +
+           "With every other estimator, and with Mantel-Haenszel and Peto, it uses REML and says so (EBLUP is REML). " +
+           "REML is preferred because ML estimates of variances are too low on average. " +
            "QM (location): Wald test for location moderators. " +
            "QM (scale): Wald test for scale moderators. " +
            "LR test: likelihood ratio test comparing the full scale model vs intercept-only scale. " +
-           "If a wider search finds a solution that fits clearly better, a warning says so. " +
+           "If a wider search finds a solution that fits clearly better, or another one that fits exactly as well, a warning says so. " +
            "With the t and Knapp-Hartung CI methods, t and F tests replace z and χ². " +
-           "Same as metafor rma(..., scale = ~ ..., method = 'ML') (Viechtbauer & López-López, 2022).",
+           "With REML, the scale coefficients can be undetermined, usually when a category has only one or two studies that each have a τ² of their own; a warning says so. " +
+           "If τ² is estimated as 0 for some studies, such as those of one category, a scale coefficient can be infinite. It then has no SE, and a warning says so. " +
+           "Compare AIC, BIC and LL only between fits with the same estimator and studies; REML's AIC, BIC and LR test " +
+           "are meant for models with the same location moderators. " +
+           "Same as metafor rma(..., scale = ~ ..., method = 'REML' or 'ML') (Viechtbauer & López-López, 2022).",
   },
 
   "mreg.lrt": {
@@ -1248,13 +1254,17 @@ export const HELP = {
   },
 
   "reg.aic": {
-    title: "AIC / BIC (meta-regression)",
+    title: "AIC / BIC (meta-regression and location-scale model)",
     body:  "AIC (Akaike Information Criterion) and BIC (Bayesian Information Criterion) measure model fit penalised for " +
            "complexity: AIC = −2·LL + 2·npar; BIC = −2·LL + npar·log(n). For meta-regression, npar = p + 1 (p fixed-effect " +
-           "coefficients + τ²). With REML, n = k − p; with all other estimators, n = k (number of studies). Lower is " +
+           "coefficients + τ²). For the location-scale model, npar = p + q (p location and q scale coefficients, intercepts " +
+           "included); it is fitted with REML or ML only. With REML, n = k − p; with all other estimators, n = k (number of studies). Lower is " +
            "better. Rule of thumb for AIC (Burnham & Anderson 2002): with a difference below 2 the models are about equally " +
-           "good; above 10 the model with the higher AIC has essentially no support. REML AIC/BIC can only be compared " +
-           "across models with identical predictors; ML AIC/BIC can compare models with different numbers of predictors. LL " +
+           "good; above 10 the model with the higher AIC has essentially no support. Strictly, REML AIC/BIC can only be compared " +
+           "across models with identical predictors (in the location-scale model: the same location moderators); ML AIC/BIC " +
+           "can compare models with different numbers of predictors. With another estimator (DL, PM, …) AIC and BIC are only " +
+           "approximate, because its τ² does not give the highest LL: choose ML to compare models. " +
+           "Compare only fits with the same estimator and studies. LL " +
            "is the log-likelihood: restricted with REML, ordinary with all other estimators. With a GLMM, LL is that of the " +
            "numbers of events and n = k: compare AIC and BIC only between GLMM regressions on the same studies.",
   },
@@ -1267,7 +1277,7 @@ export const HELP = {
            "Holm: the smallest p-value × m, the next × (m − 1), and so on, never letting a p-value become smaller than the one before; " +
            "as safe as Bonferroni and at least as powerful. " +
            "Adjusted p-values appear in the per-moderator tests table alongside raw values. " +
-           "With a single moderator (m = 1), all methods give the same result.",
+           "A moderator without a test, because it has only one category, does not count. With one test (m = 1), all methods give the same result.",
   },
 
   "diag.subgroup": {

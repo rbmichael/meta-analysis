@@ -13,8 +13,8 @@ import { pathToFileURL } from "node:url";
 import { PUBLISHED } from "../published.js";
 import { effectProfiles } from "../../core/profiles.js";
 import { meta, metaMH, metaPeto, glmm, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, eggerTest, petPeeseTest, tesTest, pCurve, pUniform, veveaHedges, selectionLogLik, continuousNLL, betaSelModel, halfNormalSelModel, negexpSelModel, bfgs, SELECTION_PRESETS } from "../../stats/analysis.js";
-import { metaRegression } from "../../stats/regression.js";
-import { tCritical } from "../../core/utils.js";
+import { metaRegression, lsModel } from "../../stats/regression.js";
+import { tCritical, chiSquareCDF } from "../../core/utils.js";
 import { trimFill } from "../../stats/trimfill.js";
 
 const { exp } = Math;
@@ -247,6 +247,48 @@ const ANALYSES = {
       "Egger": e.intercept, "Egger SE": e.se, "Egger t": e.t, "Egger df": e.df, "Egger p": e.p, "Egger lower": e.intercept - half, "Egger upper": e.intercept + half,
       "limit": e.slope, "REML slope": g.beta[1], "REML SE": g.se[1], "REML z": g.beta[1] / g.se[1], "REML p": g.pval[1],
     };
+  },
+  bangert: s => {
+    const d = s("bangert"), size = { key: "ni100", type: "continuous" }, subject = { key: "subject", type: "categorical" };
+    const fit = (loc, scale, method = "REML", data = d) => lsModel(data, loc, scale, { method, ciMethod: "KH" });
+    const MODELS = { "none": [[], []], "size": [[size], [size]], "subject": [[subject], [subject]], "both": [[size, subject], [size, subject]], "size/subject": [[size], [subject]] };
+    const out = {};
+    // Estimate, limits and p-value of coefficient j of the location or the scale part
+    const coef = (label, f, part, j) => {
+      const [est, ci, p] = part === "location" ? [f.beta, f.ci_beta, f.pval_beta] : [f.gamma, f.ci_gamma, f.pval_gamma];
+      Object.assign(out, { [label]: est[j], [`${label} lower`]: ci[j][0], [`${label} upper`]: ci[j][1], [`${label} p`]: p[j] });
+    };
+    const coefs = (model, f, part, names) => names.forEach((name, j) => coef(`${model}: ${part} ${name}`, f, part, j));
+    const test = (label, F, p) => Object.assign(out, { [label]: F, [`${label} p`]: p });
+    for (const method of ["ML", "REML"])
+      for (const [name, [loc, scale]] of Object.entries(MODELS)) {
+        const f = fit(loc, scale, method);
+        Object.assign(out, { [`${method} ${name} logLik`]: f.LL, [`${method} ${name} AIC`]: f.AIC, [`${method} ${name} BIC`]: f.BIC });
+      }
+    const none = fit(...MODELS.none), sized = fit(...MODELS.size), subj = fit(...MODELS.subject), both = fit(...MODELS.both), mixed = fit(...MODELS["size/subject"]);
+    coefs("none", none, "location", ["intercept"]);
+    coefs("none", none, "scale", ["intercept"]);
+    Object.assign(out, { "none: scale intercept SE": none.se_gamma[0], "none: tau2": none.tau2_i[0], "none: tau2 lower": Math.exp(none.ci_gamma[0][0]), "none: tau2 upper": Math.exp(none.ci_gamma[0][1]) });
+    coefs("size", sized, "location", ["intercept", "size"]);
+    coefs("size", sized, "scale", ["intercept", "size"]);
+    coefs("subject", subj, "location", ["math", "science", "social"]);
+    // The mean of each group with its interval: the intercept when that group is the reference, i.e. first in the alphabet
+    for (const group of ["Math", "Science", "Social"])
+      coef(`subject: ${group.toLowerCase()}`, fit(...MODELS.subject, "REML", d.map(x => x.subject === group ? { ...x, subject: `0 ${group}` } : x)), "location", 0);
+    test("subject: F location", subj.QM_loc, subj.QM_locP);
+    for (const group of ["Math", "Science", "Social"]) out[`subject: tau2 ${group.toLowerCase()}`] = subj.tau2_i[subj.studiesUsed.findIndex(x => x.subject === group)];
+    coefs("both", both, "location", ["intercept", "size", "science", "social"]);
+    coefs("both", both, "scale", ["intercept", "size", "science", "social"]);
+    test("both: F location", both.QM_loc, both.QM_locP);
+    test("both: F scale", both.QM_scale, both.QM_scaleP);
+    for (const [part, tests] of [["location", both.locModTests], ["scale", both.scaleModTests]]) {
+      const t = tests.find(x => x.name === "subject");
+      test(`both: F ${part} subject`, t.QM, t.QMp);
+    }
+    coefs("size/subject", mixed, "location", ["intercept", "size"]);
+    coefs("size/subject", mixed, "scale", ["intercept", "science", "social"]);
+    const X2 = 2 * (out["ML both logLik"] - out["ML size/subject logLik"]);
+    return { ...out, "LRT": X2, "LRT p": 1 - chiSquareCDF(X2, 3) };
   },
   holgado: s => {
     const d = s("holgado"), m = meta(d, "REML"), g = metaRegression(d, [{ key: "se", type: "continuous" }], "REML");

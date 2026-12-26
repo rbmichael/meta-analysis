@@ -214,7 +214,7 @@ function drawStudies(g) {
   const ends = g.pick([[0.005, 0.3], [0.02, 0.06], [0.0005, 0.5]]), names = g.shuffle(["b", "10", "2", "A"]);
   const studies = Array.from({ length: k }, (_, i) => {
     const vi = g.random() < 0.1 ? ends[0] : g.log(...ends), x = g.between(1950, 2020), z = g.normal(), group = names[i < nGroups ? i : g.whole(0, nGroups - 1)];
-    return { label: `Study ${i}`, some: i < 9, group, cluster: `c${i < nClusters ? i : g.whole(0, nClusters - 1)}`, mods: { x, z, cat: group }, ...withVi({}, mu + 0.004 * (x - 1985) + tau * g.normal() + sqrt(vi) * g.normal(), vi) };
+    return { label: `Study ${i}`, some: i < 9, first: group === names[0], group, cluster: `c${i < nClusters ? i : g.whole(0, nClusters - 1)}`, mods: { x, z, cat: group }, ...withVi({}, mu + 0.004 * (x - 1985) + tau * g.normal() + sqrt(vi) * g.normal(), vi) };
   });
   const num = (key, transform = "linear") => ({ key, type: "continuous", transform }), cat = { key: "cat", type: "categorical" }, by = (a, b) => ({ name: `${a}×${b}`, termA: a, termB: b });
   const o = {
@@ -277,9 +277,47 @@ const close = original => original.convergence?.iters > 60 ? ["converged"] : [];
 // A search over several parameters ends within about 1e-7 of the highest log-likelihood, so with the estimates within √(2·1e-7) = 4.5e-4 of their SE.
 // In other cases the difference between the two log-likelihoods (`gap`) says how far the estimates can be apart; an SE can be more than the yardstick
 const SEARCH = 5e-4, APART = ({ gap }) => SEARCH + 5 * sqrt(2 * gap);
-// The location-scale model keeps τ² above MIN_VAR = 1e-8, whatever the units, which changes the log-likelihood and the weights by the order of 1e-8/vi
-const FLOOR = ({ least }) => 1e-7 + 3e-8 / least, LS = x => APART(x) + 1e-7 / x.least;
 const notDone = r => r.convergence?.converged === false;
+// The location-scale model with one location moderator. With REML the log-likelihood is a restricted one, of k − p values, and it has ½·log|X′X|
+const locationModerator = d => d.o.mods.find(m => m.type === "categorical" || m.transform === "linear");
+const fitScale = (d, method, more) => { const mod = locationModerator(d); return lsModel(d.studies, mod ? [mod] : [], d.o.scale, { method, ...more }); };
+function halfLogXX(d) {
+  const mod = locationModerator(d), values = d.studies.map(s => mod && s.mods[mod.key]);
+  if (!mod) return log(d.studies.length) / 2;
+  if (mod.type === "categorical") return [...new Set(values)].reduce((a, v) => a + log(values.filter(x => x === v).length) / 2, 0);      // |X′X| is the product of the group sizes
+  const mean = values.reduce((a, v) => a + v, 0) / values.length;
+  return (log(values.length) + log(values.reduce((a, v) => a + (v - mean) ** 2, 0))) / 2;
+}
+// Without SEs of the scale coefficients, γ often runs off to infinity. The search then stops where the log-likelihood practically does not rise any more, which can be at another point for the
+// changed data, and that moves β by about 1e-4 of its SE. (In `run-relations.mjs 60 17`, dataset 10, it moves LL by 1e-5 too, and that is not tolerated: two studies have almost the same value
+// of the scale moderator, γ is about −30,000, and with ML the search stops 0.0005 below the highest log-likelihood. The app gives no SEs of γ.) For a limit of an interval close to 0, that is much compared with the limit itself: 0.0353 or 0.0358, with an SE of 3
+const nearZero = r => r.convergence?.reason === "singular_hessian" && r.ci_beta[0].some(x => Math.abs(x) < 0.02 * r.se_beta[0]);
+const nearlyEqual = studies => { const same = studies.filter(s => s.first), mean = same.reduce((a, s) => a + s.yi, 0) / same.length; return studies.map(s => s.first ? { ...s, yi: mean + 0.02 * (s.yi - mean) } : s); };
+function locationScale(method) {
+  const reml = method === "REML", name = reml ? "location-scale, REML" : "location-scale";
+  return [
+    { name, tol: APART, moderators: true, maximum: "LL", severalMaxima: () => 1e-4, ...(reml ? { added: "halfLogXX" } : {}),
+      // No SE of the scale coefficients, or a τ² so far below the sampling variances that other values fit as well
+      // With REML, studies that alone determine location coefficients can leave γ undetermined (`flat`), and then those coefficients (two studies in a category) or their SEs (one study) too
+      undetermined: r => [...(r.convergence?.converged && Math.min(...r.tau2_i) > 1e-3 * Math.min(...r.vi) ? [] : ["gam0", "gam", "se_gamma", "QM_scale", "freeScale", "ciScale0", "ciScale", "tau2_i"]),
+        ...(nearZero(r) ? ["ci0"] : []),
+        ...(r.convergence?.flat ? ["b0", "b", "se_beta", "seZ", "ci0", "ci", "fitted", "QM_loc", "free"] : [])],
+      keep: ["fitted", "QM_loc", "QM_scale", "LL", "LRchi2", "tau2_i", "free", "freeScale", "gain"], huge: ["b0", "b", "seZ", "gam0", "gam", "se_gamma"], // The SEs of the scale coefficients come from second differences of the log-likelihood in steps of 1e-4, with rounding errors of up to 1e-7. An SE can be 100 or more:
+      // then the second derivative is only 1e-4
+      loose: { LL: 1e-7, LRchi2: 2e-4, se_gamma: x => 5e-3 + APART(x), ciScale0: x => 5e-3 + APART(x), ciScale: x => 5e-3 + APART(x) },
+      kinds: { b0: "loc", b: "dif", se_beta: "se", seZ: "se", gam0: "gam", gam: "inv", se_gamma: "inv", tau2_i: "@var", QM_loc: "inv", QM_scale: "inv", LL: reml ? "ll:kp" : "ll:k", LRchi2: "inv", fitted: "@loc", ci0: "locCI", ci: "difCI", ciScale0: "gamCI", ciScale: "invCI", free: "inv", freeScale: "inv", gain: "inv" },
+      run: (d, alpha) => { const r = fitScale(d, method, { ciMethod: d.o.ciMethod, alpha }); return { ...r, kp: r.k - r.p, halfLogXX: halfLogXX(d), gain: r.better?.gain ?? 0, seZ: at(r.se_beta, x => x / sqrt(r.s2)), b0: r.beta[0], b: r.beta.slice(1), gam0: r.gamma[0], gam: r.gamma.slice(1), ci0: r.ci_beta[0], ci: r.ci_beta.slice(1), ciScale0: r.ci_gamma[0], ciScale: r.ci_gamma.slice(1), free: r.locModTests?.map(m => m.QM), freeScale: r.scaleModTests?.map(m => m.QM) }; } },
+    // Data in which some scale coefficients are infinite: the effects of the first category are made nearly equal, so its τ² is 0. Which coefficients have an SE (`has`) must not change, except
+    // with another reference category: if that is the one with τ² = 0, no coefficient of its moderator is finite. The number beside it must keep its test
+    { name: `${name}, infinite coefficients`, tol: x => 5e-3 + APART(x), moderators: true, maximum: "LL", severalMaxima: () => 1e-4, ...(reml ? { added: "halfLogXX" } : {}), loose: { LL: 1e-7 }, keep: ["LL", "hasSlope", "slope"],
+      kinds: { has: "inv", hasSlope: "inv", names: "inv", se: "inv", slope: "inv", LL: reml ? "ll:kp" : "ll:k" },
+      run: d => { const r = lsModel(nearlyEqual(d.studies), [], [{ key: "cat", type: "categorical" }, { key: "z", type: "continuous" }], { method }), has = r.se_gamma.map(Number.isFinite);
+        return { ...r, kp: r.k - r.p, halfLogXX: halfLogXX({ studies: d.studies, o: { mods: [] } }), has, hasSlope: has.at(-1), names: r.convergence.withoutSE ?? null, se: r.se_gamma, slope: r.scaleModTests[1].QM }; } },
+    // A better solution must exist in both units or in none. `level`: the log-likelihood made independent of the units
+    { name: `${name}, better solution`, tol: 2e-3, only: ["very small scale"], kinds: { gain: "inv", level: "inv" },
+      run: d => { const r = fitScale(d, method), part = reml ? (r.k - r.p) / r.k : 1; return { gain: r.better?.gain ?? 0, level: r.vi.reduce((a, v) => a + part * Math.log(v) / 2, r.LL) }; } },
+  ];
+}
 // Fisher scoring for τ² stops after 100 iterations, as in metafor, and then says so: 1 in 3000 datasets with ML. An extra study then gives another τ²
 const slow = (r, huge) => huge && notDone(r);
 const STUDIES = [
@@ -336,16 +374,7 @@ const STUDIES = [
     undetermined: (r, unit, original) => original.error ? ["tau2", "fitted", "QM"] : [],        // too few studies without the extra one
     // The knots of a spline are percentiles, so every study counts for them
     run: (d, alpha) => { const r = d.o.mods.some(m => m.transform?.startsWith("rcs")) ? { error: "a spline" } : regression({ ...d, o: { ...d.o, ciMethod: "normal" } }, alpha, d.o.form); return { ...r, fitted: r.fitted?.filter((_, i) => r.studiesUsed[i].label !== "Huge") }; } },
-  { name: "location-scale", tol: LS, moderators: true, maximum: "LL", severalMaxima: () => 1e-4, 
-    // No SE of the scale coefficients, or a τ² so far below the sampling variances that other values fit as well
-    undetermined: r => r.convergence?.converged && Math.min(...r.tau2_i) > 1e-3 * Math.min(...r.vi) ? [] : ["gam0", "gam", "se_gamma", "QM_scale", "freeScale", "ciScale0", "ciScale", "tau2_i"], keep: ["fitted", "QM_loc", "QM_scale", "LL", "LRchi2", "tau2_i", "free", "freeScale", "gain"], huge: ["b0", "b", "seZ", "gam0", "gam", "se_gamma"], // The SEs of the scale coefficients come from second differences of the log-likelihood in steps of 1e-4, with rounding errors of up to 1e-7. An SE can be 100 or more:
-    // then the second derivative is only 1e-4
-    loose: { LL: FLOOR, LRchi2: x => 2e-4 + 2 * FLOOR(x), se_gamma: x => 5e-3 + LS(x), ciScale0: x => 5e-3 + LS(x), ciScale: x => 5e-3 + LS(x) },
-    kinds: { b0: "loc", b: "dif", se_beta: "se", seZ: "se", gam0: "gam", gam: "inv", se_gamma: "inv", tau2_i: "@var", QM_loc: "inv", QM_scale: "inv", LL: "ll:k", LRchi2: "inv", fitted: "@loc", ci0: "locCI", ci: "difCI", ciScale0: "gamCI", ciScale: "invCI", free: "inv", freeScale: "inv", gain: "inv" },
-    run: (d, alpha) => { const r = lsModel(d.studies, d.o.mods.filter(m => m.type === "categorical" || m.transform === "linear").slice(0, 1), d.o.scale, { ciMethod: d.o.ciMethod, alpha }); return { ...r, gain: r.better?.gain ?? 0, seZ: at(r.se_beta, x => x / sqrt(r.s2)), b0: r.beta[0], b: r.beta.slice(1), gam0: r.gamma[0], gam: r.gamma.slice(1), ci0: r.ci_beta[0], ci: r.ci_beta.slice(1), ciScale0: r.ci_gamma[0], ciScale: r.ci_gamma.slice(1), free: r.locModTests?.map(m => m.QM), freeScale: r.scaleModTests?.map(m => m.QM) }; } },
-  // In lsModel() τ² is at least MIN_VAR, so in very small units it can end elsewhere. If it does not, a better solution must exist in both units or in none
-  { name: "location-scale, better solution", tol: 2e-3, only: ["very small scale"], undetermined: (r, unit, original) => Math.abs(r.level - original.level) > 1e-3 ? ["gain", "level"] : [], kinds: { gain: "inv", level: "inv" },
-    run: d => { const r = lsModel(d.studies, d.o.mods.filter(m => m.type === "categorical" || m.transform === "linear").slice(0, 1), d.o.scale); return { gain: r.better?.gain ?? 0, level: r.vi.reduce((a, v) => a + Math.log(v) / 2, r.LL) }; } },
+  ...locationScale("ML"), ...locationScale("REML"),
   { name: "GOSH", tol: ({ far }) => 1e-5 + 2e-7 * far,       // single precision (Float32Array): 7 digits
      kinds: { mu: "#loc", Q: "#inv", I2: "#pct" }, run: d => { const s = d.studies.filter(x => x.some); return goshCompute(at(s, x => x.yi), at(s, x => x.vi)); } },
 ];
@@ -487,14 +516,16 @@ function checkDataset(name, d, g, report, where, { count, which }) {
       if ((not && !leave.length) || (a.only && !a.only.includes(relation)) || (huge && !a.huge) || (special && !a.only) || (a.relations && !a.relations.includes(relation)) || (t.mods && !a.moderators && !a.relations)) continue;
       const other = run(changed, 0.05);
       count.checks++;
-      const compared = a.maximum && !leave.includes(a.maximum), gap = compared ? Math.abs(expected(base[a.maximum], parse(a.kinds[a.maximum]), t, base) - other[a.maximum]) : a.maximum ? 1e-6 : 0;       // 1e-6: about the most between two searches of the multivariate model
+      // `added`: the name of what an added study changes in the log-likelihood besides its own part
+      const u = huge && a.added ? { ...t, added: t.added - (other[a.added] - base[a.added]) } : t;
+      const compared = a.maximum && !leave.includes(a.maximum), gap = compared ? Math.abs(expected(base[a.maximum], parse(a.kinds[a.maximum]), u, base) - other[a.maximum]) : a.maximum ? 1e-6 : 0;       // 1e-6: about the most between two searches of the multivariate model
       const several = a.severalMaxima?.(huge);
       if (several || a.unfinished) {
         count.pairs++;
         if (a.unfinished?.(base, huge) || a.unfinished?.(other, huge) || (several && gap > Math.max(several, tolerance(a.loose[a.maximum], context(d, t))))) { count.ends++; continue; }
       }
       if (a.undetermined) leave.push(...a.undetermined(base, d.unit, base), ...a.undetermined(other, d.unit * t.c, base));
-      compare(a, base, other, t, d, gap, huge ? a.huge : t.mods ? a.keep : null, leave, count.seen, say(relation));
+      compare(a, base, other, u, d, gap, huge ? a.huge : t.mods ? a.keep : null, leave, count.seen, say(relation));
     }
     if (!a.only && Object.values(a.kinds).some(k => parse(k).ci)) { nested(a, [run(d, 0.1), base, run(d, 0.01)], d.unit, say("levels")); count.checks++; }
   }

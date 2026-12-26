@@ -3726,10 +3726,11 @@ var App = (() => {
         (_, i) => Array.from({ length: n }, (_2, j) => i === j ? 1 : 0)
       );
     }
+    const grad = opts.grad ?? numGrad;
     let H = eye();
     let x = x0.slice();
     let fval = f(x);
-    let g = numGrad(x);
+    let g = grad(x);
     let iters = 0;
     let converged = false;
     for (; iters < maxIter; iters++) {
@@ -3759,7 +3760,7 @@ var App = (() => {
       }
       if (!accepted) break;
       const s = d.map((v) => v * alpha);
-      const gnew = numGrad(xnew);
+      const gnew = grad(xnew);
       const y = gnew.map((gi, j) => gi - g[j]);
       const sy = dot3(s, y);
       const ss = dot3(s, s);
@@ -5846,7 +5847,7 @@ var App = (() => {
     return { est, se: se2, stat, p, ci };
   }
   function adjustPvals(pvals, method) {
-    const m = pvals.length;
+    const m = pvals.filter((p) => isFinite(p)).length;
     if (!m || method === "none") return pvals.slice();
     if (method === "bonferroni") {
       return pvals.map((p) => Math.min(1, isFinite(p) ? p * m : NaN));
@@ -5858,9 +5859,9 @@ var App = (() => {
         if (!isFinite(pvals[b])) return -1;
         return pvals[a] - pvals[b];
       });
-      const adj = new Array(m);
+      const adj = new Array(pvals.length);
       let runMax = 0;
-      for (let rank = 0; rank < m; rank++) {
+      for (let rank = 0; rank < pvals.length; rank++) {
         const i = order[rank];
         const raw = pvals[i];
         const a = isFinite(raw) ? Math.min(1, raw * (m - rank)) : NaN;
@@ -5871,84 +5872,189 @@ var App = (() => {
     }
     return pvals.slice();
   }
-  function betterScaleFit({ yi: yi2, vi, Zloc, Zscale, Zstd, shown }) {
-    const k = yi2.length, p = Zloc[0].length, q = Zstd[0].length;
-    if (q < 2) return null;
-    const unit = median(vi), { beta } = wls(Zloc, yi2, vi.map(() => 1)), e = yi2.map((y, i) => (y - dot2(Zloc[i], beta)) / Math.sqrt(unit)), vu = vi.map((v) => v / unit);
-    const A = Array.from({ length: p }, () => new Float64Array(p)), b = new Float64Array(p);
+  function otherScaleFits({ vi, Zloc, Zscale, Zstd, reml, shown, profileAt }) {
+    const k = vi.length, p = Zloc[0].length, q = Zstd[0].length;
+    if (q < 2) return { better: null, equal: [] };
+    const unit = median(vi), e = Float64Array.from(shown.resid, (x) => x / Math.sqrt(unit)), vu = Float64Array.from(vi, (v) => v / unit);
+    const none = vu.map((v) => Math.log(v) - 40);
+    const X2 = Float64Array.from(Zloc.flat()), Z = Float64Array.from(Zstd.flat()), A = new Float64Array(p * p), b = new Float64Array(p);
+    const tau2 = new Float64Array(k), solved = new Float64Array(p);
     const negLL = (gamma) => {
-      let sum2 = 0;
-      for (let r = 0; r < p; r++) {
-        b[r] = 0;
-        A[r].fill(0);
-      }
-      for (let i = 0; i < k; i++) {
-        const z = Zloc[i], s = Zstd[i];
+      let total = 0, product = 1;
+      A.fill(0);
+      b.fill(0);
+      for (let i = 0, x = 0, z = 0; i < k; i++, x += p, z += q) {
         let logT = 0;
-        for (let j = 0; j < q; j++) logT += s[j] * gamma[j];
-        const v = vu[i] + Math.exp(logT), w = 1 / v;
-        sum2 += Math.log(v) + w * e[i] * e[i];
+        for (let j = 0; j < q; j++) logT += Z[z + j] * gamma[j];
+        tau2[i] = logT < none[i] ? 0 : Math.exp(logT);
+        const v = vu[i] + tau2[i], w = 1 / v, ei = e[i];
+        product *= v;
+        if (product > 1e50 || product < 1e-50) {
+          total += Math.log(product);
+          product = 1;
+        }
+        total += w * ei * ei;
         for (let r = 0; r < p; r++) {
-          b[r] += w * z[r] * e[i];
-          for (let c = 0; c <= r; c++) A[r][c] += w * z[r] * z[c];
+          const wx = w * X2[x + r];
+          b[r] += wx * ei;
+          for (let c = 0; c <= r; c++) A[r * p + c] += wx * X2[x + c];
         }
       }
+      total += Math.log(product);
       for (let r = 0; r < p; r++) {
-        const whole = A[r][r];
+        const whole = A[r * p + r];
         for (let c = 0; c <= r; c++) {
-          for (let j = 0; j < c; j++) A[r][c] -= A[r][j] * A[c][j];
-          if (c < r) A[r][c] /= A[c][c];
-          else if (A[r][r] > 1e-10 * whole) A[r][r] = Math.sqrt(A[r][r]);
+          let a = A[r * p + c];
+          for (let j = 0; j < c; j++) a -= A[r * p + j] * A[c * p + j];
+          if (c < r) a /= A[c * p + c];
+          else if (a > 1e-10 * whole) a = Math.sqrt(a);
           else return 1e10;
+          A[r * p + c] = a;
         }
-        for (let j = 0; j < r; j++) b[r] -= A[r][j] * b[j];
-        b[r] /= A[r][r];
-        sum2 -= b[r] * b[r];
+        for (let j = 0; j < r; j++) b[r] -= A[r * p + j] * b[j];
+        b[r] /= A[r * p + r];
+        total -= b[r] * b[r];
+        if (reml) total += 2 * Math.log(A[r * p + r]);
       }
-      return Number.isFinite(sum2) ? sum2 / 2 : 1e10;
+      return Number.isFinite(total) ? total / 2 : 1e10;
+    };
+    const slopes = (gamma) => {
+      const g = new Array(q).fill(0);
+      if (negLL(gamma) === 1e10) return g;
+      for (let i = 0, x = 0, z = 0; i < k; i++, x += p, z += q) if (tau2[i] > 0) {
+        const w = 1 / (vu[i] + tau2[i]);
+        let residual = e[i], size = 0;
+        for (let r = 0; r < p; r++) {
+          let a = X2[x + r];
+          for (let c = 0; c < r; c++) a -= A[r * p + c] * solved[c];
+          solved[r] = a / A[r * p + r];
+          residual -= solved[r] * b[r];
+          size += solved[r] * solved[r];
+        }
+        const d = tau2[i] * w * (1 - w * residual * residual - (reml ? w * size : 0)) / 2;
+        for (let j = 0; j < q; j++) g[j] += d * Z[z + j];
+      }
+      return g;
     };
     const standard = (x) => {
       const mean2 = sum(x) / k, sd = Math.sqrt(x.reduce((acc, v) => acc + (v - mean2) ** 2, 0) / k);
       return sd > 0 ? x.map((v) => (v - mean2) / sd) : null;
     };
-    const directions = [], add = (x) => {
+    const fewer = Math.min(1, (100 / k) ** 1.25), most = Math.max(20, Math.round(100 * fewer)), directions = [], add = (x) => {
       const u = standard(x);
-      if (u && !directions.some((d) => Math.abs(dot2(d, u)) > 0.9999 * k)) directions.push(u);
+      if (u && directions.length < most && !directions.some((d) => Math.abs(dot2(d, u)) > 0.9999 * k)) directions.push(u);
     };
-    for (const Z of [Zscale, Zstd]) for (let j = 1; j < q; j++) {
-      const x = standard(Z.map((z) => z[j]));
-      add(x);
-      for (let l = 1; l < j; l++) {
-        const y = standard(Z.map((z) => z[l]));
-        add(x.map((v, i) => v + y[i]));
-        add(x.map((v, i) => v - y[i]));
+    for (const Z2 of [Zscale, Zstd]) for (let j = 1; j < q; j++) add(Z2.map((z) => z[j]));
+    for (const Z2 of [Zscale, Zstd]) for (let j = 1; j < q; j++) for (let l = 1; l < j; l++) {
+      const x = standard(Z2.map((z) => z[j])), y = standard(Z2.map((z) => z[l]));
+      add(x.map((v, i) => v + y[i]));
+      add(x.map((v, i) => v - y[i]));
+    }
+    if (q > 2) {
+      let root = 2;
+      for (let i = 0; i < 60; i++) root = (1 + root) ** (1 / q);
+      for (let i = 1; i <= most; i++) {
+        const c = Zstd[0].map((_, j) => j === 0 ? 0 : normalQuantile((0.5 + i * root ** -j) % 1));
+        add(Zstd.map((z) => dot2(z, c)));
       }
     }
-    const most = directions.length > 16 ? 4 : 12, starts = [];
+    const tried = [];
     for (const d of directions) for (const sign of [1, -1]) {
-      const u = d.map((v) => sign * v), values = u.slice().sort((a, c) => a - c).filter((v, i, all) => i === 0 || v - all[i - 1] > 1e-6), gaps = values.length - 1;
-      const cuts = Array.from({ length: Math.min(gaps, most) }, (_, i) => gaps <= most ? i : Math.round(i / (most - 1) * (gaps - 1)));
-      const along = Zstd[0].map((_, j) => dot2(Zstd.map((z) => z[j]), u) / k), tried = [];
-      for (const i of cuts) {
-        const gap = values[i + 1] - values[i];
-        for (const slope of [3, 10, 30, ...gap < 1 / 3 ? [10 / gap] : []]) for (const logT of [-1, 1, 3]) {
-          const x = along.map((v) => v * slope);
-          x[0] = logT - slope * (values[i] + values[i + 1]) / 2;
-          tried.push({ x, f: negLL(x) });
-        }
+      const u = d.map((v) => sign * v), values = u.slice().sort((a, c) => c - a).filter((v, i, all) => i === 0 || all[i - 1] - v > 1e-6);
+      const along = Zstd[0].map((_, j) => dot2(Zstd.map((z) => z[j]), u) / k);
+      for (let n = 1; n < values.length; n *= 2) for (const slope of [5, 20, 80]) for (const logT of [-1, 1, 3]) {
+        const x = along.map((v) => v * slope);
+        x[0] = logT - slope * (values[n - 1] + values[n]) / 2;
+        tried.push({ x, f: negLL(x) });
       }
-      starts.push(...tried.sort((a, c) => a.f - c.f).slice(0, 2));
     }
-    const toLL = (f) => -f - k / 2 * Math.log(unit);
-    const found = starts.sort((a, c) => a.f - c.f).slice(0, 20).map((s) => bfgs(negLL, s.x, { maxIter: 600, gtol: 1e-7 })).reduce((a, c) => c.fval < a.fval ? c : a), LL = toLL(found.fval);
-    const own = shown.gamma.slice();
-    own[0] -= Math.log(unit);
-    const gain = LL - Math.max(shown.LL, toLL(negLL(own)));
-    return gain >= BETTER_LL ? { gain, LL, tau2_i: Zstd.map((z) => unit * Math.exp(dot2(z, found.x))) } : null;
+    const starts = [], count = {}, enough = Math.max(4, Math.round(150 * fewer));
+    for (const { x } of tried.sort((a, c) => a.f - c.f)) {
+      if (starts.length === enough) break;
+      const beyond = Zstd.map((z, i) => dot2(z, x) > Math.log(vu[i]) ? 1 : 0).join("");
+      count[beyond] = (count[beyond] ?? 0) + 1;
+      if (count[beyond] <= 2) starts.push(x);
+    }
+    const inUnits = (x, factor) => x.map((v, j) => j === 0 ? v + factor * Math.log(unit) : v);
+    const own = inUnits(shown.gamma, -1), slopesTried = Array.from({ length: 148 }, (_, i) => 0.05 * 1.07 ** i), line = [...slopesTried.map((v) => -v).reverse(), 0, ...slopesTried];
+    for (let j = 1; j < q; j++) {
+      starts.push(own.map((v, l) => l === j ? -v : v));
+      const x = Zscale.map((z) => z[j]), middle = median(x), far = Math.max(...x.map((v) => Math.abs(v - middle))), column = own.map((_, l) => dot2(Zstd.map((z) => z[l]), x.map((v) => v - middle)) / k);
+      const at = (slope) => own.map((v, l) => v + (slope / far - shown.raw[j]) * column[l]), now = shown.raw[j] * far, f = line.map((slope) => negLL(at(slope)));
+      for (let i = 1; i < line.length - 1; i++)
+        if (f[i] < f[i - 1] && f[i] <= f[i + 1] && !(line[i - 1] <= now && now <= line[i + 1])) starts.push(at(line[i]));
+    }
+    const fits = starts.map((x) => bfgs(negLL, x, { maxIter: 600, gtol: 1e-7, grad: slopes })), best = fits.reduce((a, c) => c.fval < a.fval ? c : a);
+    const found = profileAt(inUnits(best.x, 1)), gain = found ? found.LL - shown.LL : 0;
+    const tau2Of = (x) => Zstd.map((z) => unit * Math.exp(dot2(z, x))), equal = [], differ = (s, t) => s.some((v, i) => Math.abs(v - t[i]) > 0.01 * (vi[i] + Math.max(v, t[i]))), f0 = negLL(own), known = [tau2Of(own)];
+    if (shown.sure) for (const { x, fval } of fits) {
+      if (!(Math.abs(fval - f0) <= EQUAL_LL && negLL(x.map((v, j) => (v + own[j]) / 2)) > Math.max(fval, f0) + EQUAL_LL)) continue;
+      const tau22 = tau2Of(x);
+      if (known.every((t) => differ(t, tau22))) {
+        known.push(tau22);
+        equal.push(inUnits(x, 1));
+      }
+    }
+    return { better: gain >= BETTER_LL ? { gain, LL: found.LL, tau2_i: found.tau2_i } : null, equal };
+  }
+  function couldGain(f, x, inv, steps) {
+    const g = steps.map((h, j) => {
+      const at = (d) => f(x.map((v, i) => i === j ? v + d : v));
+      return (at(h) - at(-h)) / (2 * h);
+    });
+    return quadForm(inv, g) / 2;
+  }
+  function scaleDetermined(Zloc, Zstd) {
+    const k = Zloc.length, logT = Zstd.map((z) => z.reduce((acc, x, j) => acc + x * Math.cos(j + 1), 0)), most = Math.max(...logT.map(Math.abs));
+    const basis = uncorrelated(Zstd.map((z, i) => z.map((x) => x * Math.exp(logT[i] / most))));
+    if (!basis) return false;
+    const Q = basis.Z, size = Q[0].map(() => Q[0].map(() => 0));
+    for (let i = 0; i < k; i++) {
+      const sums = Q[0].map(() => 0);
+      for (let l = 0; l < k; l++) {
+        const m2 = ((i === l ? 1 : 0) - dot2(Zloc[i], Zloc[l]) / k) ** 2;
+        Q[l].forEach((x, j) => {
+          sums[j] += m2 * x;
+        });
+      }
+      Q[i].forEach((x, a) => sums.forEach((y, b) => {
+        size[a][b] += x * y / k;
+      }));
+    }
+    return cholFactor(size.map((row, a) => row.map((x, b) => a === b ? x - 1e-14 : x))) !== null;
+  }
+  function finiteScale({ vi, Zloc, Zstd, M, reml, tau2_i, LL, profileOf }) {
+    const size = (x) => Math.sqrt(dot2(x, x)), some = tau2_i.map((t, i) => t >= ZERO_TAU2 * vi[i]), basis = spanOf(Zstd.filter((_, i) => some[i]), 1e-10);
+    if (basis.length === 0 || basis.length === M.length) return null;
+    const partOf = (x) => {
+      const rest = x.slice(), along = split(rest, basis);
+      return { along, inside: size(rest) <= 1e-9 * size(x) };
+    };
+    const studies = Zstd.map(partOf), coefs = M.map(partOf);
+    const own = coefs.some((c) => c.inside) ? uncorrelated(studies.filter((_, i) => some[i]).map((s) => s.along)) : null;
+    if (!own) return null;
+    const toOwn = ({ along }) => own.back.map((_, j) => own.back.reduce((acc, row, i) => acc + along[i] * row[j], 0));
+    const U = studies.map((s) => s.inside ? toOwn(s) : null);
+    if (reml && !scaleDetermined(Zloc, U.map((row) => row ?? own.back.map(() => 0)))) return null;
+    const used = U.filter((_, i) => some[i]), logT = tau2_i.filter((_, i) => some[i]).map(Math.log), u = own.back.map((_, j) => dot2(used.map((row) => row[j]), logT) / used.length);
+    const negLL = (x) => {
+      const res = profileOf(U.map((row) => row ? Math.exp(dot2(row, x)) : 0));
+      return res ? -res.LL : 1e10;
+    };
+    if (!(Math.abs(negLL(u) + LL) <= EQUAL_LL)) return null;
+    const steps = hessianSteps(u), vcov = usableInverse(numericalHessian(negLL, u, void 0, steps));
+    if (!vcov || !(couldGain(negLL, u, vcov, steps) <= 1e-8)) return null;
+    return { finite: coefs.map((c) => c.inside), back: coefs.map(toOwn), gamma: u, vcov };
+  }
+  function usableInverse(H) {
+    const inv = cholFactor(H) === null ? null : matInverse(H);
+    return inv?.every((row, j) => row[j] < 100 ** 2) ? inv : null;
   }
   function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
+    const method = opts.method ?? "REML";
     const ciMethod = opts.ciMethod ?? "normal";
     const alpha = opts.alpha ?? 0.05;
+    const maxIter = opts.maxIter ?? 600;
     const locInteractions = opts.locInteractions ?? [];
     const valid = validStudies(studies);
     const complete = completeDesign(completeDesign(valid, scaleMods).rows, locMods, locInteractions), rows = complete.rows;
@@ -5985,9 +6091,14 @@ var App = (() => {
       LRchi2: NaN,
       LRdf: q - 1,
       LRp: NaN,
+      method,
       LL: NaN,
       LL0: NaN,
+      AIC: NaN,
+      BIC: NaN,
       I2: NaN,
+      better: null,
+      equal: [],
       locColNames: locDM.colNames,
       scaleColNames: scaleDM.colNames,
       locColMap: locDM.modColMap,
@@ -6005,6 +6116,8 @@ var App = (() => {
       yi: yi2,
       vi
     };
+    if (method !== "REML" && method !== "ML") return { ...emptyResult, rankDeficientCause: null, error: "The location-scale model needs REML or ML" };
+    const reml = method === "REML";
     if (noSpline) return { ...emptyResult, rankDeficientCause: "few_values", error: noSpline, shortSplines: [...complete.shortSplines, ...scaleSpline.shortSplines] };
     if (kf < p + q) return { ...emptyResult, rankDeficientCause: "insufficient_k", error: "Insufficient studies for a location-scale model" };
     const basis = independent(Xloc);
@@ -6016,29 +6129,31 @@ var App = (() => {
       rankDeficientCause: "collinear",
       error: "Collinear scale moderators",
       // also a constant moderator
-      convergence: { converged: false, iters: 0, maxIters: 600, reason: "singular_hessian", source: "bfgs_locScale" }
+      convergence: { converged: false, iters: 0, maxIters: maxIter, reason: "singular_hessian", source: "bfgs_locScale" }
     };
     const { Z: Zstd, back: M } = scaleBasis;
-    function profileAt(gamma) {
-      const tau2_i2 = Zstd.map((z) => Math.max(MIN_VAR, Math.exp(dot2(z, gamma))));
+    const logDetInfo = (w2, logDetV) => logDetV !== void 0 ? -logDetV : logDet(back.map((_, r) => back.map((_2, c) => Zloc.reduce((acc, z, i) => acc + w2[i] * z[r] * z[c], 0))));
+    const profileAt = (gamma) => profileOf(Zstd.map((z) => Math.exp(dot2(z, gamma))));
+    function profileOf(tau2_i2) {
       const w2 = vi.map((v, i) => 1 / (v + tau2_i2[i]));
-      const { beta: coef2, rankDeficient } = wls(Zloc, yi2, w2);
+      const { beta: coef2, rankDeficient, logDetV } = wls(Zloc, yi2, w2);
       if (rankDeficient) return null;
       const resid2 = yi2.map((y, i) => y - dot2(Zloc[i], coef2));
-      const LL2 = -0.5 * resid2.reduce((acc, e, i) => {
+      const ML = -0.5 * resid2.reduce((acc, e, i) => {
         return acc + Math.log(vi[i] + tau2_i2[i]) + e * e * w2[i];
       }, 0);
-      return { coef: coef2, tau2_i: tau2_i2, w: w2, resid: resid2, LL: LL2 };
+      const LL2 = reml ? ML - logDetInfo(w2, logDetV) / 2 : ML;
+      return Number.isFinite(LL2) ? { coef: coef2, tau2_i: tau2_i2, w: w2, resid: resid2, LL: LL2 } : null;
     }
     function negLL(gamma) {
       const res = profileAt(gamma);
       return res ? -res.LL : 1e10;
     }
     const best = (fits) => fits.reduce((a, b) => b.fval < a.fval ? b : a);
-    const search = (fn, start) => bfgs(fn, start, { maxIter: 600, gtol: 1e-7 });
+    const search = (fn, start) => bfgs(fn, start, { maxIter, gtol: 1e-7 });
     const medVi = median(vi);
-    const tau2ML = tau2_metaReg(yi2, vi, Zloc, "ML").tau2;
-    const logTau2 = [tau2ML, medVi * 0.1, medVi].filter((t) => t > 0).map(Math.log);
+    const tau2One = tau2_metaReg(yi2, vi, Zloc, method).tau2;
+    const logTau2 = [tau2One, medVi * 0.1, medVi].filter((t) => t > 0).map(Math.log);
     const null1 = (g) => negLL([g[0], ...Array(q - 1).fill(0)]);
     const opt0 = best(logTau2.map((g) => search(null1, [g])));
     const starts = [opt0.x[0], ...logTau2].map((g) => [g, ...Array(q - 1).fill(0)]);
@@ -6056,11 +6171,13 @@ var App = (() => {
     const useT = ciMethod === "t" || ciMethod === "KH";
     const s2 = ciMethod === "KH" ? withoutNoise(resid.reduce((acc, e, i) => acc + w[i] * e * e, 0)) / (kf - p) : 1;
     const vcov_coef = vcov_coef0.map((row) => row.map((v) => v * s2)), { beta, vcov: vcov_beta } = backToX(back, coef, vcov_coef);
-    const H_gamma = numericalHessian(negLL, gamma_std);
-    const H_inv = cholFactor(H_gamma) === null ? null : matInverse(H_gamma);
-    const vcov_gamma_raw = H_inv?.every((row, j) => row[j] < 100 ** 2) ? H_inv : null;
-    const vcov_gamma = vcov_gamma_raw ? M.map((r) => M.map((c) => r.reduce((acc, a, i) => acc + a * dot2(vcov_gamma_raw[i], c), 0))) : Array.from({ length: q }, () => Array(q).fill(NaN));
+    const steps = hessianSteps(gamma_std), flat2 = reml && !scaleDetermined(Zloc, Zstd);
+    const vcov_gamma_raw = flat2 ? null : usableInverse(numericalHessian(negLL, gamma_std, void 0, steps));
     const rdGamma = vcov_gamma_raw === null;
+    const partial = rdGamma && !flat2 ? finiteScale({ vi, Zloc, Zstd, M, reml, tau2_i, LL, profileOf }) : null;
+    const scale = partial ?? (rdGamma ? null : { back: M, gamma: gamma_std, vcov: vcov_gamma_raw }), hasSE = (cols) => !!scale && cols.every((j) => partial?.finite[j] ?? true);
+    const vcov_gamma = Array.from({ length: q }, (_, i) => Array.from({ length: q }, (_2, j) => !hasSE([i, j]) ? NaN : scale.back[i].reduce((acc, a, l) => acc + a * dot2(scale.vcov[l], scale.back[j]), 0)));
+    const converged = !rdGamma && (opt.converged || couldGain(negLL, gamma_std, vcov_gamma_raw, steps) <= 1e-8);
     const df_beta = kf - p, df_gamma = kf - q;
     const critFor = (df) => useT ? tCritical(df, alpha) : normalQuantile(1 - alpha / 2);
     const pFor = (stat, df) => useT ? 2 * tCDF(-Math.abs(stat), df) : 2 * (1 - normalCDF(Math.abs(stat)));
@@ -6088,8 +6205,8 @@ var App = (() => {
     };
     const waldLoc = (cols) => waldOf({ back, gamma: coef, vcov: vcov_coef }, cols, df_beta);
     const QM_locDf = p - 1, { stat: QM_loc, p: QM_locP } = p > 1 ? waldLoc(Array.from({ length: p - 1 }, (_, i) => i + 1)) : { stat: NaN, p: NaN };
-    const waldScale = (cols) => waldOf({ back: M, gamma: gamma_std, vcov: vcov_gamma_raw }, cols, df_gamma);
-    const QM_scaleDf = q - 1, { stat: QM_scale, p: QM_scaleP } = q > 1 && !rdGamma ? waldScale(Array.from({ length: q - 1 }, (_, i) => i + 1)) : { stat: NaN, p: NaN };
+    const waldScale = (cols) => waldOf(scale, cols, df_gamma), allScale = Array.from({ length: q - 1 }, (_, i) => i + 1);
+    const QM_scaleDf = q - 1, { stat: QM_scale, p: QM_scaleP } = q > 1 && hasSE(allScale) ? waldScale(allScale) : { stat: NaN, p: NaN };
     let LRchi2 = NaN, LRdf = q - 1, LRp = NaN, LL0 = NaN;
     if (q > 1) {
       LL0 = -opt0.fval;
@@ -6103,24 +6220,25 @@ var App = (() => {
       ...locMods.map((m) => m.key),
       ...locInteractions.map((ix) => ix.name)
     ];
-    const locModTests = _allLocTermKeys.map((key) => {
+    const locModTests = _allLocTermKeys.map((key, i) => {
       const colIdxs = locDM.modColMap[key] ?? [];
-      const df = colIdxs.length;
-      if (df === 0) return { name: key, colIdxs, QM: NaN, QMdf: 0, QMp: NaN };
+      const df = colIdxs.length, interaction = i >= locMods.length;
+      if (df === 0) return { name: key, interaction, colIdxs, QM: NaN, QMdf: 0, QMp: NaN };
       const { stat, p: pv } = waldLoc(colIdxs);
-      return { name: key, colIdxs, QM: stat, QMdf: df, QMp: pv };
+      return { name: key, interaction, colIdxs, QM: stat, QMdf: df, QMp: pv };
     });
     const scaleModTests = scaleMods.map(({ key }) => {
       const colIdxs = scaleDM.modColMap[key] ?? [];
       const df = colIdxs.length;
-      if (df === 0 || rdGamma) return { name: key, colIdxs, QM: NaN, QMdf: 0, QMp: NaN };
+      if (df === 0 || !hasSE(colIdxs)) return { name: key, colIdxs, QM: NaN, QMdf: 0, QMp: NaN, ...partial ? { withoutSE: colIdxs.filter((j) => !hasSE([j])).length } : {} };
       const { stat, p: pv } = waldScale(colIdxs);
       return { name: key, colIdxs, QM: stat, QMdf: df, QMp: pv };
     });
-    const better = betterScaleFit({ yi: yi2, vi, Zloc, Zscale, Zstd, shown: { gamma: gamma_std, LL } });
+    const { better, equal } = otherScaleFits({ vi, Zloc, Zscale, Zstd, reml, shown: { gamma: gamma_std, raw: gamma_hat, resid, LL, sure: converged || !!partial }, profileAt });
     const fitted2 = rows.map((_, i) => dot2(Zloc[i], coef));
     const residuals = yi2.map((y, i) => y - fitted2[i]);
-    const constant = kf / 2 * Math.log(2 * Math.PI);
+    const constant = (reml ? kf - p : kf) / 2 * Math.log(2 * Math.PI) - (reml ? p / 2 * Math.log(kf) : 0);
+    const { AIC, BIC } = informationCriteria(LL - constant, p + q, reml ? Math.max(kf - p, 1) : kf);
     return {
       beta,
       se_beta,
@@ -6149,10 +6267,18 @@ var App = (() => {
       LRchi2,
       LRdf,
       LRp,
+      method,
       LL: LL - constant,
       LL0: LL0 - constant,
+      AIC,
+      BIC,
       I2,
       better: better && { ...better, LL: better.LL - constant },
+      // see otherScaleFits()
+      equal: equal.map((x) => {
+        const at = profileAt(x);
+        return { gamma: M.map((row) => dot2(row, x)), beta: back.map((row) => dot2(row, at.coef)), tau2_i: at.tau2_i };
+      }),
       Xf: Xloc,
       locColNames: locDM.colNames,
       scaleColNames: scaleDM.colNames,
@@ -6169,11 +6295,15 @@ var App = (() => {
       q,
       rankDeficient: false,
       convergence: {
-        converged: opt.converged && !rdGamma,
+        converged,
         iters: opt.iters,
-        maxIters: 600,
-        reason: rdGamma ? "singular_hessian" : !opt.converged ? "max_iters" : null,
+        maxIters: maxIter,
+        reason: rdGamma ? "singular_hessian" : !converged ? "max_iters" : null,
         // the first says why there are no SEs
+        withoutSE: partial && scaleDM.colNames.filter((_, j) => !hasSE([j])),
+        // the names of the coefficients without an SE if only some have none: see finiteScale(). Otherwise null
+        flat: flat2,
+        // true: with REML, no data for this model determine γ (scaleDetermined()). The reason is then 'singular_hessian'
         source: "bfgs_locScale"
       },
       studiesUsed: rows,
@@ -6513,14 +6643,13 @@ var App = (() => {
       }
     };
   }
-  var POLY_CENTRE_SDS, isBlank, chiSquareP, backToX, termTests, residualI2, pseudoR2, informationCriteria, noRegression, BETTER_LL;
+  var POLY_CENTRE_SDS, isBlank, chiSquareP, backToX, termTests, residualI2, pseudoR2, informationCriteria, noRegression, BETTER_LL, EQUAL_LL, ZERO_TAU2, hessianSteps;
   var init_regression = __esm({
     "js/stats/regression.js"() {
       init_analysis();
       init_tau2();
       init_linalg();
       init_utils();
-      init_constants();
       init_selection();
       init_glmm_core();
       init_glmm_regression();
@@ -6531,9 +6660,9 @@ var App = (() => {
         const half = vcov.map((v) => dot2(v, r));
         return back.map((c) => dot2(c, half));
       }) });
-      termTests = (moderators2, interactions2, modColMap, wald) => [...moderators2.map((m) => m.key), ...interactions2.map((ix) => ix.name)].map((name) => {
+      termTests = (moderators2, interactions2, modColMap, wald) => [...moderators2.map((m) => m.key), ...interactions2.map((ix) => ix.name)].map((name, i) => {
         const colIdxs = modColMap[name] ?? [], [QM, QMp] = colIdxs.length ? wald(colIdxs) : [NaN, NaN];
-        return { name, colIdxs, QM, QMdf: colIdxs.length, QMp };
+        return { name, interaction: i >= moderators2.length, colIdxs, QM, QMdf: colIdxs.length, QMp };
       });
       residualI2 = (tau2, typical) => Math.max(0, tau2 / (tau2 + typical) * 100);
       pseudoR2 = (tau2_0, tau2, p) => p > 1 && tau2_0 > 0 ? Math.max(0, (tau2_0 - tau2) / tau2_0) : NaN;
@@ -6566,6 +6695,9 @@ var App = (() => {
         error
       });
       BETTER_LL = 0.1;
+      EQUAL_LL = 1e-6;
+      ZERO_TAU2 = 1e-5;
+      hessianSteps = (x) => x.map((g) => Math.min(1e-3, Math.max(1e-4, 1e-4 * Math.abs(g))));
     }
   });
 
@@ -9062,10 +9194,16 @@ var App = (() => {
     }
     return runs.length ? runs : [{ text: str }];
   }
-  function convergenceBadge(convergence, better = null) {
+  function convergenceBadge(convergence, better = null, equal = null) {
     if (!convergence || convergence.converged !== false) return null;
+    if (convergence.flat)
+      return { severity: "warn", text: `The scale coefficients cannot be estimated with REML, usually because a category has only one or two studies. One study alone says nothing about its own \u03C4\xB2, and two studies that each have their own \u03C4\xB2 only about the sum of the two. So there are no SEs of \u03B3${better ? "" : ", and other values fit equally well"}. Not valid either: the LR test of the scale moderators, the test of the location moderators, I\xB2, and the location coefficients that involve such a category, or their SEs. Combine categories, or use fewer moderators.` };
+    if (convergence.withoutSE) {
+      const names = convergence.withoutSE.map(termLabel), one = names.length === 1;
+      return { severity: "warn", text: (`${one ? "There is no SE for the scale coefficient" : "There are no SEs for the scale coefficients"} ${listed(names)}, because \u03C4\xB2 is estimated as 0 for some studies. ` + (better ? "" : `Other values of ${one ? "this coefficient" : "these coefficients"} fit equally well. `) + (better || equal?.length ? "" : "This does not affect the SEs that are shown.")).trim() };
+    }
     if (convergence.reason === "singular_hessian")
-      return { severity: "warn", text: `The scale coefficients cannot be estimated reliably, usually because \u03C4\xB2 is estimated as 0 for some or all studies. Their SEs are not available${better ? "" : ", and other values of \u03B3 fit equally well"}.` };
+      return { severity: "warn", text: `The scale coefficients cannot be estimated reliably, usually because \u03C4\xB2 is estimated as 0 for some or all studies. Their SEs are not available${better ? "" : ", and other values of \u03B3 fit equally well"}. If \u03C4\xB2 is 0 for some studies but not for all, I\xB2 and the largest \u03C4\xB2 are only approximate.` };
     if (GLMM_PROBLEM[convergence.reason])
       return { severity: "warn", text: `The generalized linear mixed model did not converge: ${GLMM_PROBLEM[convergence.reason]} There is no pooled result.` };
     const src = convergence.source ?? "optimizer";
@@ -9458,6 +9596,29 @@ var App = (() => {
     const subtitle = hasWeights ? "Study-Level Effect Sizes and Weights" : "Study-Level Effect Sizes";
     return { subtitle, headers, rows, pooledRow, note, showFEcol, filled, seLabel };
   }
+  function regressionStudyNote(reg, studies) {
+    if (!reg || reg.rankDeficientCause === "exception" || !reg.isGLMM && reg.rankDeficientCause === "insufficient_k") return "";
+    const model = reg.q === void 0 ? "the regression" : "the location-scale model";
+    const n = reg.isGLMM ? reg.kMissing : validStudies(studies).filter((s) => !s.filled).length - reg.k;
+    return [
+      leftOutNote(reg, model),
+      n > 0 && `${n} ${n === 1 ? "study" : "studies"} left out of ${model}, because ${n === 1 ? "it has" : "they have"} no usable value for a moderator.`
+    ].filter(Boolean).join(" ");
+  }
+  function scaleTermTests(ls) {
+    if (![ls.locModTests, ls.scaleModTests].some(showsTermTests)) return null;
+    const rows = (model, tests, df2) => tests.map((t) => ({
+      model,
+      name: t.name,
+      why: noTermTest(t),
+      p: t.QMp,
+      cells: [fmt(t.QM), ls.QMdist === "F" ? `<em>F</em>(${t.QMdf}, ${df2})` : `\u03C7\xB2(${t.QMdf})`]
+    }));
+    return {
+      headers: ["Model", "Moderator", "<em>Q</em>M (Wald)", "<em>df</em>", "<em>p</em>"],
+      rows: [...rows("Location", ls.locModTests, ls.df_beta), ...rows("Scale", ls.scaleModTests, ls.df_gamma)]
+    };
+  }
   function regressionBubbleNote(reg) {
     if (!reg?.isGLMM) return "";
     if (reg.modTests.length < 2) return `Line and band = the GLMM meta-regression and its confidence interval. ${GLMM_MARKER_NOTE}`;
@@ -9515,7 +9676,7 @@ var App = (() => {
   function regressionData(args) {
     const { reg, ciMethod, ciLevel = "95", adjPs = null, mccLabel = "" } = args;
     const problem = regressionProblem(reg);
-    if (problem) return { problem, studyNote: regressionStudyNote(reg) };
+    if (problem) return { problem, studyNote: regressionStudyNote(reg, args.studies) };
     if (!reg || reg.rankDeficient || !reg.colNames) return null;
     const method = poolingLabel(reg, regressionMethod(args.method));
     const widthCiLabel = ciLevel + "% CI";
@@ -9551,11 +9712,11 @@ var App = (() => {
     });
     const R2str = reg.p > 1 && isFinite(reg.R2) ? ` <em>R</em>\xB2 = ${fmtPct(reg.R2 * 100)}.` : "";
     const clusterNote = hasRobust ? ` Cluster-robust SE (CR1): C = ${reg.clustersUsed} cluster${reg.clustersUsed === 1 ? "" : "s"}${reg.allSingletons ? "; all singletons (HC-robust)" : ""}.` : "";
-    const coefNote = `\u03B2 = unstandardised regression coefficient. SE = standard error. CI = confidence interval. <em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${fmtP_APA(reg.QEp)}.` + (reg.p > 1 ? ` <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> ${fmtP_APA(reg.QMp)}.` : "") + R2str + (args.m?.isMH || args.m?.isPeto ? sentence(inverseVarianceNote(args)) : "") + sentence(exactFitNote(reg)) + clusterNote + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres)) + (reg.isGLMM ? sentence(regressionModelNote(reg)) + sentence(regressionStudyNote(reg)) + sentence(clusterProblem(reg, args.studies, "regression")?.text) : "");
+    const coefNote = `\u03B2 = unstandardised regression coefficient. SE = standard error. CI = confidence interval. <em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${fmtP_APA(reg.QEp)}.` + (reg.p > 1 ? ` <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> ${fmtP_APA(reg.QMp)}.` : "") + R2str + (args.m?.isMH || args.m?.isPeto ? sentence(inverseVarianceNote(args)) : "") + sentence(exactFitNote(reg)) + clusterNote + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres)) + (isFinite(reg.AIC) && regressionCompare(regressionMethod(args.method)) === AIC_APPROXIMATE ? ` ${AIC_APPROXIMATE}.` : "") + sentence(regressionModelNote(reg)) + sentence(regressionStudyNote(reg, args.studies)) + (reg.isGLMM ? sentence(clusterProblem(reg, args.studies, "regression")?.text) : "");
     const metaLine = `k\u202F=\u202F${reg.k}  \xB7  ${method}  \xB7  ${ciLabel}  \xB7  \u03C4\xB2\u202F=\u202F${fmtEst(reg.tau2)}  \xB7  I\xB2\u202F=\u202F${fmtPct(reg.I2)}`;
     const metaExtra = (reg.p > 1 && isFinite(reg.R2) ? ` \xB7 R\xB2 = ${fmtPct(reg.R2 * 100)}` : "") + (isFinite(reg.AIC) ? ` \xB7 AIC = ${fmtIC(reg.AIC)} \xB7 BIC = ${fmtIC(reg.BIC)} \xB7 LL = ${fmt(reg.LL)}` + (ciMethod === "KH" && isFinite(reg.s2) ? ` \xB7 KH s\xB2 = ${fmt(reg.s2)}` : "") : "");
     let modTests = null;
-    if (reg.modTests && reg.modTests.length > 1) {
+    if (showsTermTests(reg.modTests)) {
       const modQlabel = reg.QMdist === "F" ? "<em>F</em>" : "\u03C7\xB2";
       const hasLRT = hasRegressionLrt(reg);
       const hasAdj = Array.isArray(adjPs) && adjPs.length === reg.modTests.length;
@@ -9568,7 +9729,7 @@ var App = (() => {
         ...hasLRT ? ["<em>p</em> (LRT)"] : [],
         ...hasAdj ? [`<em>p</em> (${mccLabel})`] : []
       ];
-      const modRows = reg.modTests.map((mt, mi) => [
+      const modRows = reg.modTests.map((mt, mi) => noTermTest(mt) ? [mt.name, noTermTest(mt), ...modHeaders.slice(2).map(() => "\u2014")] : [
         mt.name,
         fmt(mt.QM),
         ...hasLRT ? [fmt(mt.lrt)] : [],
@@ -9578,7 +9739,7 @@ var App = (() => {
         ...hasAdj ? [fmtP(adjPs[mi])] : []
       ]);
       const lrtNote = !hasLRT ? "" : reg.isGLMM ? regressionLrtNote(reg) : "LRT = Likelihood Ratio Test; uses ML estimation internally regardless of \u03C4\xB2 method.";
-      const adjNote = hasAdj ? ` ${mccLabel} correction applied across ${reg.modTests.length} moderator tests.` : "";
+      const adjNote = hasAdj ? ` ${mccLabel} correction applied across ${termTestCount(reg)} moderator test${termTestCount(reg) === 1 ? "" : "s"}.` : "";
       modTests = {
         headers: modHeaders,
         rows: modRows,
@@ -9599,16 +9760,37 @@ var App = (() => {
     const extreme = Math.max(...tau2_i) < 1e3 * Math.min(...tau2_i) ? "" : `The scale coefficients of that solution are extreme${none > 0 && none < ls.k ? `: \u03C4\xB2 is practically 0 for ${none} of the ${ls.k} studies` : ""}.`;
     return { severity: "warn", text: `Another solution of this model fits the data better than the one shown here: its log-likelihood is ${fmt(gain)} higher. So treat these estimates with caution.${sentence(extreme)}` };
   }
-  function locationScaleData(ls, ciLevel = "95", note = "") {
-    const problem = regressionProblem(ls);
-    if (problem) return { problem };
+  function equalSolutionNote(ls) {
+    if (!ls?.equal?.length) return null;
+    const several = ls.equal.length > 1;
+    const changed = (names, key, se2) => names.flatMap((name, j) => {
+      const other = ls.equal.find((f) => Math.abs(f[key][j] - ls[key][j]) > 1e-3 * se2[j]);
+      return other ? [{ name: termLabel(name), now: fmtEst(ls[key][j], se2[j]), then: fmtEst(other[key][j], se2[j]) }] : [];
+    });
+    const scale = changed(ls.scaleColNames, "gamma", ls.se_gamma), location2 = changed(ls.locColNames, "beta", ls.se_beta);
+    const usual = "The usual cause is a category with only two studies: often only the sum of their two \u03C4\xB2 is known, not which of the two is larger.";
+    if (ls.convergence.withoutSE) {
+      const signs = ls.convergence.withoutSE.filter((name) => {
+        const j = ls.scaleColNames.indexOf(name);
+        return ls.equal.some((f) => f.gamma[j] * ls.gamma[j] < 0);
+      });
+      const of = (what, names) => names.length ? [`${what} coefficient${names.length > 1 ? "s" : ""} of ${listed(names)}`] : [];
+      const doubtful = [...of("the scale", scale.map((t) => t.name)), ...of("the sign of the scale", signs.map(termLabel)), ...of("the location", location2.map((t) => t.name))];
+      return { severity: "warn", text: `Another solution of this model fits the data exactly as well as the one shown here, with another \u03C4\xB2 for some studies. So these data do not tell which is right: do not draw conclusions from ${doubtful.length > 1 ? `${doubtful.slice(0, -1).join(", from ")}, or from ${doubtful.at(-1)}` : doubtful[0] ?? "the \u03C4\xB2 of single studies"}. ${usual}` };
+    }
+    if (!scale.length) return null;
+    return { severity: "warn", text: `${several ? "Other solutions of this model fit" : "Another solution of this model fits"} the data exactly as well as the one shown here, with other scale coefficients: ${listed(scale.map((t) => `${t.then} in place of ${t.now} for ${t.name}`))}. So these data do not tell which is right: do not draw conclusions from these coefficients, their sign, p-values or intervals` + (location2.length ? `, nor from the location coefficient${location2.length > 1 ? "s" : ""} of ${listed(location2.map((t) => t.name))}, which differ${location2.length > 1 ? "" : "s"} too. ` : ". ") + usual };
+  }
+  function locationScaleData(ls, ciLevel, note, studies) {
+    const problem = regressionProblem(ls), studyNote = regressionStudyNote(ls, studies);
+    if (problem) return { problem, studyNote };
     if (!ls || ls.rankDeficient) return null;
     const widthCiLabel = ciLevel + "% CI";
     const tau2min = ls.tau2_i ? Math.min(...ls.tau2_i) : NaN;
     const tau2max = ls.tau2_i ? Math.max(...ls.tau2_i) : NaN;
     const tau2 = lsTau2(ls);
     const tau2rng = ls.q > 1 ? `\u03C4\xB2 range: ${fmtInterval(tau2min, tau2max, tau2)}` : `\u03C4\xB2 = ${tau2(ls.tau2_mean)}`;
-    const metaLine = `k = ${ls.k}  \xB7  ML  \xB7  ${REG_CI_LABEL[ls.test]}  \xB7  ${tau2rng}  \xB7  I\xB2 = ${fmtPct(ls.I2)}  \xB7  LL = ${fmt(ls.LL)}`;
+    const metaLine = `k = ${ls.k}  \xB7  ${ls.method}  \xB7  ${REG_CI_LABEL[ls.test]}  \xB7  ${tau2rng}  \xB7  I\xB2 = ${fmtPct(ls.I2)}  \xB7  AIC = ${fmtIC(ls.AIC)}  \xB7  BIC = ${fmtIC(ls.BIC)}  \xB7  LL = ${fmt(ls.LL)}`;
     const statLabel = (df) => ls.dist === "t" ? `<em>t</em>(${df})` : "<em>z</em>";
     const QMlabel = (df, df2) => ls.QMdist === "F" ? `<em>F</em>(${df}, ${df2})` : `\u03C7\xB2(${df})`;
     const locHeaders = ["Term", "\u03B2", "SE", statLabel(ls.df_beta), "<em>p</em>", widthCiLabel];
@@ -9617,7 +9799,7 @@ var App = (() => {
       return [termLabel(name), fmtEst(ls.beta[j], ls.se_beta[j]), fmtSE(ls.se_beta[j]), fmt(ls.zval_beta[j]), fmtP(ls.pval_beta[j]), fmtInterval(lo, hi, fmtBy(ls.se_beta[j]))];
     });
     const QMlocStr = ls.p > 1 && isFinite(ls.QM_loc) ? ` <em>Q</em>M<sub>loc</sub> ${QMlabel(ls.QM_locDf, ls.df_beta)} = ${fmt(ls.QM_loc)}, <em>p</em> ${fmtP_APA(ls.QM_locP)}.` : "";
-    const locNote = `\u03B2 = location coefficient. <em>Q</em>E(${ls.QEdf}) = ${fmt(ls.QE)}, <em>p</em> ${fmtP_APA(ls.QEp)}.${QMlocStr}${sentence(exactFitNote(ls))}${sentence(centredNote(ls.locCentres))}${sentence(note)}`;
+    const locNote = `\u03B2 = location coefficient. <em>Q</em>E(${ls.QEdf}) = ${fmt(ls.QE)}, <em>p</em> ${fmtP_APA(ls.QEp)}.${QMlocStr}${sentence(exactFitNote(ls))}${sentence(centredNote(ls.locCentres))}${sentence(note)}${sentence(studyNote)}`;
     const scaleHeaders = ["Term", "\u03B3", "SE", statLabel(ls.df_gamma), "<em>p</em>", widthCiLabel, "exp(\u03B3)"];
     const scaleRows = ls.scaleColNames.map((name, j) => {
       const [lo, hi] = ls.ci_gamma[j];
@@ -9633,7 +9815,9 @@ var App = (() => {
     });
     const QMscaleStr = ls.q > 1 && isFinite(ls.QM_scale) ? ` <em>Q</em>M<sub>scale</sub> ${QMlabel(ls.QM_scaleDf, ls.df_gamma)} = ${fmt(ls.QM_scale)}, <em>p</em> ${fmtP_APA(ls.QM_scaleP)}.` : "";
     const LRstr = ls.q > 1 && isFinite(ls.LRchi2) ? ` LR test (scale mods): \u03C7\xB2(${ls.LRdf}) = ${fmt(ls.LRchi2)}, <em>p</em> ${fmtP_APA(ls.LRp)}.` : "";
-    const scaleNote = `\u03B3 = scale coefficient (log \u03C4\xB2\u1D62 = Z\u1D62\u03B3). exp(\u03B3\u2080) = \u03C4\xB2 when all scale predictors = 0.${QMscaleStr}${LRstr}${sentence(centredNote(ls.scaleCentres))}`;
+    const scaleNote = `\u03B3 = scale coefficient (log \u03C4\xB2\u1D62 = Z\u1D62\u03B3). exp(\u03B3\u2080) = \u03C4\xB2 when all scale predictors = 0.${QMscaleStr}${LRstr} AIC, BIC and LL: ${locationScaleCompare(ls)}.${sentence(centredNote(ls.scaleCentres))}`;
+    const tests = scaleTermTests(ls);
+    const modTests = tests && { headers: tests.headers, rows: tests.rows.map((t) => [t.model, t.name, ...t.why ? [t.why, "\u2014", "\u2014"] : [...t.cells, fmtP(t.p)]]), note: "" };
     let fitted2 = null;
     if (ls.labels && ls.fitted) {
       fitted2 = {
@@ -9648,7 +9832,7 @@ var App = (() => {
         note: "\u03C4\xB2\u1D62 = study-specific between-study variance from the scale model."
       };
     }
-    return { metaLine, locCoef: { headers: locHeaders, rows: locRows, note: locNote }, scaleCoef: { headers: scaleHeaders, rows: scaleRows, note: scaleNote }, fitted: fitted2, convergence: convergenceBadge(ls.convergence, ls.better), better: betterSolutionNote(ls) };
+    return { metaLine, locCoef: { headers: locHeaders, rows: locRows, note: locNote }, scaleCoef: { headers: scaleHeaders, rows: scaleRows, note: scaleNote }, modTests, fitted: fitted2, convergence: convergenceBadge(ls.convergence, ls.better, ls.equal), better: betterSolutionNote(ls), equal: equalSolutionNote(ls) };
   }
   function regressionFittedData(reg) {
     if (!reg || !reg.labels || !reg.fitted || regressionProblem(reg)) return null;
@@ -9673,7 +9857,7 @@ var App = (() => {
       for (let mi = 0; mi < reg.modTests.length; mi++) {
         const mt = reg.modTests[mi];
         if (mt.QMdf === 0 || !mt.colIdxs || mt.colIdxs.length === 0) {
-          mods.push({ name: mt.name, label: "\u2014", observed: NaN, p: NaN });
+          mods.push({ name: mt.name, label: noTermTest(mt), observed: NaN, p: NaN });
           continue;
         }
         const dfLabel = reg.QMdist === "F" ? `<em>F</em>(${mt.QMdf}, ${reg.QEdf})` : `\u03C7\xB2(${mt.QMdf})`;
@@ -9955,7 +10139,7 @@ var App = (() => {
     });
     return { title: "Individual study effect sizes", headers, rows: dataRows };
   }
-  var MISSING_R_NOTE, BAYES_CLUSTER_NOTE, GLMM_MODEL, GLMM_PROBLEM, poolingLabel, noResult, h2, termLabel, lsTau2, seName, pooledK, leftOutNote, GLMM_COUNTS_NOTE, GLMM_NOTE, GLMM_STUDY_NOTE, GLMM_WEIGHT_NOTE, GLMM_MARKER_NOTE, NO_ESTIMATE_NOTE, arrowNote, inverseVarianceNote, regressionMethod, withNote, ciMethodName, glmmTableNote, glmmForestNote, glmmLooNote, GLMM_ESTIMATOR_NOTE, pubBiasIvNote, noSpreadNote, flat, exactFitNote, NO_ROBUST_SE, rveNote, changesSignificance, looNote, influenceNote, LEFT_OUT, noBiasTest, noBeggTest, noWaapTest, anyCluster, subgroupNotes, orchardNote, sdScaleNote, sentence, centredNote, TRIM_FILL_REASONS, trimFillProblem, trimFillText, CUMULATIVE_ORDER, cumulativeNote, qPvalue, goshSampleLine, orwinNotCalculated, P_CURVE_VERDICT, isThere, pCurveProblem, pUniformProblem, SEL_WEIGHT_FN, selModelProblem, influenceFlags, influenceThresholds, deltaTau2Text, deltaEstimateText, REG_CI_LABEL, regressionModelNote, regressionStudyNote, hasRegressionLrt, regressionLrtNote, REG_GLMM_FITTED_NOTE, listed, NONE_IN_A_GROUP, ALL_LACK, EMPTY_COMBINATION, ALL_AT_AN_END, collinearText, splineText, residualSize, noResidualNote, permutationNote, TAU_METHOD_LABELS, LOO_TOO_FEW, bayesScaleNote, mvTypical, mvTau2;
+  var MISSING_R_NOTE, BAYES_CLUSTER_NOTE, GLMM_MODEL, GLMM_PROBLEM, poolingLabel, noResult, h2, termLabel, lsTau2, seName, pooledK, leftOutNote, GLMM_COUNTS_NOTE, GLMM_NOTE, GLMM_STUDY_NOTE, GLMM_WEIGHT_NOTE, GLMM_MARKER_NOTE, NO_ESTIMATE_NOTE, arrowNote, inverseVarianceNote, regressionMethod, locationScaleMethod, locationScaleNote, locationScaleCompare, AIC_APPROXIMATE, regressionCompare, withNote, ciMethodName, glmmTableNote, glmmForestNote, glmmLooNote, GLMM_ESTIMATOR_NOTE, pubBiasIvNote, noSpreadNote, flat, exactFitNote, NO_ROBUST_SE, rveNote, changesSignificance, looNote, influenceNote, LEFT_OUT, noBiasTest, noBeggTest, noWaapTest, anyCluster, subgroupNotes, orchardNote, sdScaleNote, sentence, centredNote, TRIM_FILL_REASONS, trimFillProblem, trimFillText, CUMULATIVE_ORDER, cumulativeNote, qPvalue, goshSampleLine, orwinNotCalculated, P_CURVE_VERDICT, isThere, pCurveProblem, pUniformProblem, SEL_WEIGHT_FN, selModelProblem, influenceFlags, influenceThresholds, deltaTau2Text, deltaEstimateText, REG_CI_LABEL, regressionModelNote, noTermTest, showsTermTests, termTestCount, hasRegressionLrt, regressionLrtNote, REG_GLMM_FITTED_NOTE, listed, NONE_IN_A_GROUP, ALL_LACK, EMPTY_COMBINATION, ALL_AT_AN_END, collinearText, splineText, residualSize, noResidualNote, permutationNote, TAU_METHOD_LABELS, LOO_TOO_FEW, bayesScaleNote, mvTypical, mvTau2;
   var init_sections = __esm({
     "js/io/sections.js"() {
       init_format();
@@ -9964,6 +10148,7 @@ var App = (() => {
       init_influence();
       init_selection();
       init_binary();
+      init_analysis();
       init_perm();
       MISSING_R_NOTE = "Some paired studies are missing correlation (r). Assumed r = 0.5 for computation.";
       BAYES_CLUSTER_NOTE = "Bayesian analysis does not incorporate cluster-robust adjustment.";
@@ -9976,7 +10161,7 @@ var App = (() => {
       noResult = (m) => !!m.isGLMM && m.convergence?.converged === false;
       h2 = (I2) => I2 >= 0 ? 1 / (1 - I2 / 100) : NaN;
       termLabel = (name) => String(name).replace(/_rcs(\d+)/g, " (spline $1)");
-      lsTau2 = (ls) => (v) => fmtVar(v <= MIN_VAR * (1 + 1e-9) ? 0 : v, ls.viTypical);
+      lsTau2 = (ls) => (v) => fmtVar(v, ls.viTypical);
       seName = (profile) => profile?.isLog ? "SE (log scale)" : profile?.analysisScaleLabel ? `SE (${profile.analysisScaleLabel})` : "SE";
       pooledK = (m, studies) => m.isGLMM ? m.k : studies.filter((d) => !d.filled).length;
       leftOutNote = (m, from = "the pooled result") => !(m?.isGLMM && m.kLeftOut > 0) ? "" : `${m.kLeftOut} ${m.kLeftOut === 1 ? "study" : "studies"} left out of ${from}, because ${m.type === "OR" ? "a study with no events, or only events, in both groups, or with an empty group, says nothing about the odds ratio" : "a study without events in either group says nothing about the rate ratio"}.`;
@@ -9992,6 +10177,11 @@ var App = (() => {
         return !pooling ? "" : `This analysis has no ${pooling} version. It uses inverse-variance pooling${model}, with a continuity correction where needed.` + (m?.kLeftOut > 0 ? " Studies that the GLMM leaves out are included." : "");
       };
       regressionMethod = (method) => method === "MH" || method === "Peto" ? "DL" : method;
+      locationScaleMethod = (method) => method === "ML" || method === "GLMM" ? "ML" : "REML";
+      locationScaleNote = (args) => inverseVarianceNote(args, ` with ${locationScaleMethod(args.method)}`) || (["REML", "EBLUP", "ML"].includes(args.method) ? "" : `This model can be estimated only with REML or ML. It uses REML, not ${args.method}.`);
+      locationScaleCompare = (ls) => ls.method === "REML" ? "compare only REML fits with the same location moderators and studies" : "compare only ML fits of the same studies, not a GLMM";
+      AIC_APPROXIMATE = "AIC and BIC are only approximate; choose ML to compare models";
+      regressionCompare = (method) => method === "GLMM" ? "" : method === "REML" ? "compare models with same predictors only" : method === "ML" ? "compare any nested meta-regressions" : AIC_APPROXIMATE;
       withNote = (text, note) => [text, note].filter(Boolean).join(" ");
       ciMethodName = (ciMethod) => ({ KH: "Knapp-Hartung", t: "t-distribution", PL: "Profile Likelihood" })[ciMethod] ?? "Normal (z)";
       glmmTableNote = (m) => [GLMM_WEIGHT_NOTE, GLMM_STUDY_NOTE, leftOutNote(m)].filter(Boolean).join(" ");
@@ -10086,10 +10276,9 @@ var App = (() => {
         reg.p > 1 && isFinite(reg.R2) && "<em>R</em>\xB2 compares \u03C4\xB2 with that of a GLMM without moderators on the same studies.",
         "LL, AIC and BIC are those of the numbers of events: compare them only between GLMM regressions on the same studies."
       ].filter(Boolean).join(" ");
-      regressionStudyNote = (reg) => !reg?.isGLMM ? "" : [
-        leftOutNote(reg, "the regression"),
-        reg.kMissing > 0 && `${reg.kMissing} ${reg.kMissing === 1 ? "study" : "studies"} left out of the regression, because ${reg.kMissing === 1 ? "it has" : "they have"} no value for a moderator.`
-      ].filter(Boolean).join(" ");
+      noTermTest = (t) => t.QMdf > 0 ? "" : t.withoutSE ? `no test: ${t.withoutSE < t.colIdxs.length ? "some of its coefficients have no SE" : t.withoutSE > 1 ? "its coefficients have no SEs" : "its coefficient has no SE"}` : t.colIdxs.length ? "no test: there are no SEs of \u03B3" : t.interaction ? "no test: a moderator in it has only one category in the studies used" : "no test: only one category in the studies used";
+      showsTermTests = (tests) => tests?.length > 1 || !!tests?.some(noTermTest);
+      termTestCount = (reg) => reg.modTests.filter((t) => isFinite(t.QMp)).length;
       hasRegressionLrt = (reg) => (reg.modTests ?? []).some((mt) => isFinite(mt.lrt) || reg.isGLMM && mt.QMdf > 0);
       regressionLrtNote = (reg) => !reg?.isGLMM ? "" : "LRT = likelihood ratio test against a GLMM on the same studies without the coefficients of that row." + (reg.modTests.some((mt) => mt.QMdf > 0 && !isFinite(mt.lrt)) ? " \u2014 = the model without those coefficients has no estimate." : "");
       REG_GLMM_FITTED_NOTE = "<em>y</em>\u1D62 = estimate of each study by itself, with a continuity correction where needed, such as for zero events; the meta-regression does not use it. <em>\u0177</em>\u1D62 = value of the meta-regression for the study; <em>e</em>\u1D62 = <em>y</em>\u1D62 \u2212 <em>\u0177</em>\u1D62. Standardized residuals are not calculated with a GLMM.";
@@ -13381,10 +13570,10 @@ var App = (() => {
     if (reg && !reg.rankDeficient && !regressionProblem(reg)) {
       add("REG");
       if (isFinite(reg.AIC)) add("AIC", "BIC");
-      if (args.mccMethod === "holm" && reg.modTests?.length > 1) add("HOLM");
+      if (args.mccMethod === "holm" && reg.modTests?.length > 1 && reg.modTests.some((t) => isFinite(t.QMp))) add("HOLM");
       if (permResult?.nPerm > 0) add("PERM");
     }
-    if (ls && !regressionProblem(ls)) add("LS");
+    if (ls && !regressionProblem(ls)) add("LS", ESTIMATOR[ls.method], "AIC", "BIC");
     const splines = (r, ...fields) => r && !regressionProblem(r) && fields.some((f) => Object.keys(r[f] ?? {}).length);
     if (splines(reg, "modKnots") || splines(ls, "locKnots", "scaleKnots")) add("SPLINE");
     if (args.studies.filter((d) => !d.filled).length >= 2) add("TAU2");
@@ -14066,7 +14255,7 @@ var App = (() => {
     const subgroup = subgroupAnalysis(studies, method, ciMethod, alpha, type);
     let reg = null, ls = null;
     if (scaleModSpec.length > 0) {
-      ls = _orReason("location-scale model", () => lsModel(studies, modSpec, scaleModSpec, { ciMethod, alpha, locInteractions: interactionSpec }));
+      ls = _orReason("location-scale model", () => lsModel(studies, modSpec, scaleModSpec, { method: locationScaleMethod(method), ciMethod, alpha, locInteractions: interactionSpec }));
     } else if (modSpec.length > 0 || interactionSpec.length > 0) {
       reg = _orReason("meta-regression", () => metaRegression(studies, modSpec, method, ciMethod, { type, alpha, interactions: interactionSpec }), method === "GLMM" ? { isGLMM: true, type } : {});
     }
@@ -14303,6 +14492,7 @@ var App = (() => {
       init_analysis();
       init_profiles();
       init_trimfill();
+      init_sections();
       selectionLabel = (mode, preset) => mode === "mle" ? "MLE" : SELECTION_PRESETS[preset]?.label ?? "Custom";
     }
   });
@@ -14586,13 +14776,13 @@ ${noteBlock}
   ${convWarn(d.convergence)}${buildTableAPA(nextTable(), "Three-Level Model Estimates", d.headers, bodyRows, renderRich(d.note))}
 </section>`;
   }
-  function sectionLocationScale(ls, nextTable, widthCiLabel = "95% CI", note = "") {
-    const d = locationScaleData(ls, widthCiLabel.replace("% CI", ""), note);
+  function sectionLocationScale(ls, args, nextTable, widthCiLabel = "95% CI") {
+    const d = locationScaleData(ls, widthCiLabel.replace("% CI", ""), locationScaleNote(args), args.studies);
     if (!d) return "";
     if (d.problem) return `
 <section>
   <h2>Location-Scale Model</h2>
-  ${convWarn(d.problem)}
+  ${convWarn(d.problem)}${d.studyNote ? `<p class="meta-line">${esc(d.studyNote)}</p>` : ""}
 </section>`;
     if (!d) return "";
     const locRows = d.locCoef.rows.map((r, j) => {
@@ -14605,6 +14795,14 @@ ${noteBlock}
     });
     const locTable = buildTableAPA(nextTable(), "Location Model Coefficients", d.locCoef.headers, locRows, renderRich(d.locCoef.note));
     const scaleTable = buildTableAPA(nextTable(), "Scale Model Coefficients", d.scaleCoef.headers, scaleRows, renderRich(d.scaleCoef.note));
+    const modTestsTable = d.modTests ? `<h3>Per-moderator tests</h3>
+  ${buildTableAPA(
+      nextTable(),
+      "Location-Scale Tests per Moderator",
+      d.modTests.headers,
+      d.modTests.rows.map((r) => `<tr>${r.map((c) => `<td>${renderRich(c)}</td>`).join("")}</tr>`),
+      renderRich(d.modTests.note)
+    )}` : "";
     const fittedTable = d.fitted ? `<h3>Fitted values &amp; study-specific \u03C4\xB2\u1D62</h3>
   ${buildTableAPA(
       nextTable(),
@@ -14617,8 +14815,9 @@ ${noteBlock}
 <section>
   <h2>Location-Scale Model</h2>
   <p class="meta-line">${renderRich(d.metaLine)}</p>
-  ${convWarn(d.convergence)}${convWarn(d.better)}${locTable}
+  ${convWarn(d.convergence)}${convWarn(d.better)}${convWarn(d.equal)}${locTable}
   ${scaleTable}
+  ${modTestsTable}
   ${fittedTable}
 </section>`;
   }
@@ -14809,7 +15008,7 @@ ${noteBlock}
     })();
     const mccLabel = mccMethod === "bonferroni" ? "Bonferroni" : mccMethod === "holm" ? "Holm" : "";
     const rawModPs = Array.isArray(reg?.modTests) ? reg.modTests.map((mt) => mt.QMp) : [];
-    const adjRegPs = mccMethod !== "none" && rawModPs.length > 1 ? adjustPvals(rawModPs, mccMethod) : null;
+    const adjRegPs = mccMethod !== "none" && rawModPs.length > 1 && rawModPs.some(isFinite) ? adjustPvals(rawModPs, mccMethod) : null;
     const rArgs = {
       ...args,
       nextTable,
@@ -14857,7 +15056,7 @@ ${noteBlock}
       sectionGosh(gosh ?? null, nextFigure, figure.gosh),
       sectionPlot("Risk-of-bias Traffic Light", [liveSVG("robTrafficLight")], nextFigure, figure.robTraffic),
       sectionPlot("Risk-of-bias Summary", [liveSVG("robSummary")], nextFigure, figure.robSummary),
-      sectionLocationScale(ls, nextTable, widthCiLabel, inverseVarianceNote(args, args.ivMethod ? void 0 : "")),
+      sectionLocationScale(ls, args, nextTable, widthCiLabel),
       sectionRegression(reg, args, nextTable, widthCiLabel, adjRegPs, mccLabel),
       sectionPermutation(permResult, reg, nextTable),
       ...(regressionProblem(reg) ? [] : bubbleSVGs).map(
@@ -15540,14 +15739,15 @@ ${bodyRowsXML}
     ];
   }
   function docLocationScale(args, ctx) {
-    const d = locationScaleData(args.ls, args.ciLevel ?? "95", inverseVarianceNote(args, args.ivMethod ? void 0 : ""));
+    const d = locationScaleData(args.ls, args.ciLevel ?? "95", locationScaleNote(args), args.studies);
     if (!d) return [];
-    if (d.problem) return [paraText("Location-Scale Model", "Heading1"), ...convWarnPara(d.problem)];
+    if (d.problem) return [paraText("Location-Scale Model", "Heading1"), ...convWarnPara(d.problem), ...d.studyNote ? [paraText(d.studyNote)] : []];
     const chunks = [
       paraText("Location-Scale Model", "Heading1"),
       introText(d.metaLine),
       ...convWarnPara(d.convergence),
       ...convWarnPara(d.better),
+      ...convWarnPara(d.equal),
       ...apaTableDocx(
         ctx.nextTable(),
         "Location Model Coefficients",
@@ -15563,6 +15763,18 @@ ${bodyRowsXML}
         d.scaleCoef.note
       )
     ];
+    if (d.modTests) {
+      chunks.push(
+        paraText("Per-moderator tests", "Heading2"),
+        ...apaTableDocx(
+          ctx.nextTable(),
+          "Location-Scale Tests per Moderator",
+          d.modTests.headers,
+          d.modTests.rows.map((r) => r.map(richRuns)),
+          d.modTests.note
+        )
+      );
+    }
     if (d.fitted) {
       chunks.push(
         paraText("Fitted values & study-specific \u03C4\xB2\u1D62", "Heading2"),
@@ -15748,7 +15960,7 @@ ${linkRels}
     const widthCrLabel = (ciLevel ?? "95") + "% CrI";
     const mccLabel = mccMethod === "bonferroni" ? "Bonferroni" : mccMethod === "holm" ? "Holm" : "";
     const rawModPs = Array.isArray(reg?.modTests) ? reg.modTests.map((mt) => mt.QMp) : [];
-    const adjPs = mccMethod !== "none" && rawModPs.length > 1 ? adjustPvals(rawModPs, mccMethod) : null;
+    const adjPs = mccMethod !== "none" && rawModPs.length > 1 && rawModPs.some(isFinite) ? adjustPvals(rawModPs, mccMethod) : null;
     const docArgs = { ...args, widthCiLabel, widthCrLabel, adjPs, mccLabel };
     const svgArrays = /* @__PURE__ */ new Map();
     svgArrays.set(
@@ -16037,7 +16249,7 @@ ${linkRels}
     const widthCrLabel = (ciLevel ?? "95") + "% CrI";
     const mccLabel = mccMethod === "bonferroni" ? "Bonferroni" : mccMethod === "holm" ? "Holm" : "";
     const rawModPs = Array.isArray(reg?.modTests) ? reg.modTests.map((mt) => mt.QMp) : [];
-    const adjPs = mccMethod !== "none" && rawModPs.length > 1 ? adjustPvals(rawModPs, mccMethod) : null;
+    const adjPs = mccMethod !== "none" && rawModPs.length > 1 && rawModPs.some(isFinite) ? adjustPvals(rawModPs, mccMethod) : null;
     const getImgs = () => [];
     const docArgs = { ...args, widthCiLabel, widthCrLabel, adjPs, mccLabel, getImgs };
     const linkMgr = new HyperlinkManager();
@@ -16115,7 +16327,7 @@ ${linkRels}
       introText = (text) => `<w:p><w:pPr><w:keepNext/></w:pPr>${run(text)}</w:p>`;
       TABLE_W = 9360;
       cellMargin = (size) => size < 24 ? 60 : 108;
-      textW = (s, isBold) => [...s].reduce((w, c) => w + (/[ .,;:'|!ijltfI\-()[\]·]/.test(c) ? 75 : /[A-Zmw%—+=<>≥≤]/.test(c) ? 165 : 120), 0) * (isBold ? 1.07 : 1);
+      textW = (s, isBold) => [...s].reduce((w, c) => w + (c === "W" ? 240 : /[ .,;:'|!ijltfI\-()[\]·]/.test(c) ? 75 : /[A-Zmw%—+=<>≥≤]/.test(c) ? 165 : 120), 0) * (isBold ? 1.07 : 1);
       problemParas = (title, text, severity = "info") => [paraText(title, "Heading1"), ...convWarnPara({ severity, text })];
     }
   });
@@ -16154,7 +16366,7 @@ ${linkRels}
         },
         "input.scaleModerators": {
           title: "Scale moderators (log \u03C4\xB2)",
-          body: "Variables that predict between-study heterogeneity \u03C4\xB2 in a location-scale model. The scale model is log(\u03C4\u1D62\xB2) = Z\u1D62\u03B3, so \u03C4\u1D62\xB2 = exp(Z\u1D62\u03B3) varies by study. Type a column name, choose a type and click + Add. If the table has no column with that name yet, it is added; the name of an existing moderator uses its column. Adding any scale moderator switches the analysis from standard meta-regression to the location-scale model, estimated with ML. Same as rma() with the scale argument in metafor (Viechtbauer & L\xF3pez-L\xF3pez, 2022)."
+          body: "Variables that predict between-study heterogeneity \u03C4\xB2 in a location-scale model. The scale model is log(\u03C4\u1D62\xB2) = Z\u1D62\u03B3, so \u03C4\u1D62\xB2 = exp(Z\u1D62\u03B3) varies by study. Type a column name, choose a type and click + Add. If the table has no column with that name yet, it is added; the name of an existing moderator uses its column. Adding any scale moderator switches the analysis from standard meta-regression to the location-scale model, estimated with REML (with ML if ML or a GLMM is the chosen \u03C4\xB2 estimator). Same as rma() with the scale argument in metafor (Viechtbauer & L\xF3pez-L\xF3pez, 2022)."
         },
         "input.rob": {
           title: "Risk-of-bias domains",
@@ -16629,7 +16841,7 @@ Power is averaged over the estimated distribution of true effects, a normal dist
         },
         "diag.locationscale": {
           title: "Location-scale model",
-          body: "Fits separate moderator models for the mean effect (location: E[y\u1D62] = X\u1D62\u03B2) and between-study heterogeneity (scale: log \u03C4\u1D62\xB2 = Z\u1D62\u03B3). Each study gets its own \u03C4\u0302\xB2\u1D62 = exp(Z\u1D62\u03B3\u0302) > 0. Always estimated with ML. QM (location): Wald test for location moderators. QM (scale): Wald test for scale moderators. LR test: likelihood ratio test comparing the full scale model vs intercept-only scale. If a wider search finds a solution that fits clearly better, a warning says so. With the t and Knapp-Hartung CI methods, t and F tests replace z and \u03C7\xB2. Same as metafor rma(..., scale = ~ ..., method = 'ML') (Viechtbauer & L\xF3pez-L\xF3pez, 2022)."
+          body: "Fits separate moderator models for the mean effect (location: E[y\u1D62] = X\u1D62\u03B2) and between-study heterogeneity (scale: log \u03C4\u1D62\xB2 = Z\u1D62\u03B3). Each study gets its own \u03C4\u0302\xB2\u1D62 = exp(Z\u1D62\u03B3\u0302) > 0. Estimated with REML, or with ML if ML or a GLMM is the chosen \u03C4\xB2 estimator (a GLMM then uses inverse variance). With every other estimator, and with Mantel-Haenszel and Peto, it uses REML and says so (EBLUP is REML). REML is preferred because ML estimates of variances are too low on average. QM (location): Wald test for location moderators. QM (scale): Wald test for scale moderators. LR test: likelihood ratio test comparing the full scale model vs intercept-only scale. If a wider search finds a solution that fits clearly better, or another one that fits exactly as well, a warning says so. With the t and Knapp-Hartung CI methods, t and F tests replace z and \u03C7\xB2. With REML, the scale coefficients can be undetermined, usually when a category has only one or two studies that each have a \u03C4\xB2 of their own; a warning says so. If \u03C4\xB2 is estimated as 0 for some studies, such as those of one category, a scale coefficient can be infinite. It then has no SE, and a warning says so. Compare AIC, BIC and LL only between fits with the same estimator and studies; REML's AIC, BIC and LR test are meant for models with the same location moderators. Same as metafor rma(..., scale = ~ ..., method = 'REML' or 'ML') (Viechtbauer & L\xF3pez-L\xF3pez, 2022)."
         },
         "mreg.lrt": {
           title: "Likelihood Ratio Test (LRT) \u2014 meta-regression",
@@ -16648,12 +16860,12 @@ Power is averaged over the estimated distribution of true effects, a normal dist
           body: "Tests a linear combination L\xB7\u03B2 = 0, where L is a weight vector you supply and \u03B2 is the full vector of regression coefficients. SE = \u221A(L\u2032VL) where V is the variance\u2013covariance matrix of \u03B2\u0302. Typical use: set weight +1 for one categorical level and \u22121 for another to test whether they differ (rather than each vs. the reference category)."
         },
         "reg.aic": {
-          title: "AIC / BIC (meta-regression)",
-          body: "AIC (Akaike Information Criterion) and BIC (Bayesian Information Criterion) measure model fit penalised for complexity: AIC = \u22122\xB7LL + 2\xB7npar; BIC = \u22122\xB7LL + npar\xB7log(n). For meta-regression, npar = p + 1 (p fixed-effect coefficients + \u03C4\xB2). With REML, n = k \u2212 p; with all other estimators, n = k (number of studies). Lower is better. Rule of thumb for AIC (Burnham & Anderson 2002): with a difference below 2 the models are about equally good; above 10 the model with the higher AIC has essentially no support. REML AIC/BIC can only be compared across models with identical predictors; ML AIC/BIC can compare models with different numbers of predictors. LL is the log-likelihood: restricted with REML, ordinary with all other estimators. With a GLMM, LL is that of the numbers of events and n = k: compare AIC and BIC only between GLMM regressions on the same studies."
+          title: "AIC / BIC (meta-regression and location-scale model)",
+          body: "AIC (Akaike Information Criterion) and BIC (Bayesian Information Criterion) measure model fit penalised for complexity: AIC = \u22122\xB7LL + 2\xB7npar; BIC = \u22122\xB7LL + npar\xB7log(n). For meta-regression, npar = p + 1 (p fixed-effect coefficients + \u03C4\xB2). For the location-scale model, npar = p + q (p location and q scale coefficients, intercepts included); it is fitted with REML or ML only. With REML, n = k \u2212 p; with all other estimators, n = k (number of studies). Lower is better. Rule of thumb for AIC (Burnham & Anderson 2002): with a difference below 2 the models are about equally good; above 10 the model with the higher AIC has essentially no support. Strictly, REML AIC/BIC can only be compared across models with identical predictors (in the location-scale model: the same location moderators); ML AIC/BIC can compare models with different numbers of predictors. With another estimator (DL, PM, \u2026) AIC and BIC are only approximate, because its \u03C4\xB2 does not give the highest LL: choose ML to compare models. Compare only fits with the same estimator and studies. LL is the log-likelihood: restricted with REML, ordinary with all other estimators. With a GLMM, LL is that of the numbers of events and n = k: compare AIC and BIC only between GLMM regressions on the same studies."
         },
         "reg.mcc": {
           title: "Multiple comparison correction (regression)",
-          body: "When a meta-regression includes m moderators, conducting m tests makes a false positive somewhere more likely. The correction adjusts the QM p-value of each moderator. Bonferroni: p \xD7 m, at most 1; simple, and stricter than needed. Holm: the smallest p-value \xD7 m, the next \xD7 (m \u2212 1), and so on, never letting a p-value become smaller than the one before; as safe as Bonferroni and at least as powerful. Adjusted p-values appear in the per-moderator tests table alongside raw values. With a single moderator (m = 1), all methods give the same result."
+          body: "When a meta-regression includes m moderators, conducting m tests makes a false positive somewhere more likely. The correction adjusts the QM p-value of each moderator. Bonferroni: p \xD7 m, at most 1; simple, and stricter than needed. Holm: the smallest p-value \xD7 m, the next \xD7 (m \u2212 1), and so on, never letting a p-value become smaller than the one before; as safe as Bonferroni and at least as powerful. Adjusted p-values appear in the per-moderator tests table alongside raw values. A moderator without a test, because it has only one category, does not count. With one test (m = 1), all methods give the same result."
         },
         "diag.subgroup": {
           title: "Subgroup analysis",
@@ -18786,6 +18998,9 @@ given that they are significant, are uniformly distributed at the true effect.</
 direction of the fixed-effect estimate. Significant results in the opposite direction are left
 out, as the authors recommend, and their number is shown. If there are many, p-uniform is not
 a good choice.</p>
+<p><strong>P-values used:</strong> they come from each study's effect and standard error, using
+the normal distribution. If a paper decides by each study's t-test which results are significant,
+its results can differ from the app's, mainly with small studies.</p>
 <p><strong>Key quantities:</strong></p>
 <ul>
   <li><strong>Estimate</strong> \u2014 the effect size at which the conditional p-values average
@@ -19021,7 +19236,7 @@ model is different: see <em>With a GLMM</em> below.</p>
   group.</li>
 </ul>
 <p><strong>Missing values:</strong> a study without a value for one of the moderators is left out
-of the regression. Categories, the reference category, spline knots and centring then come from the
+of the regression, and a note says how many. Categories, the reference category, spline knots and centring then come from the
 studies that are used.</p>
 <p><strong>Key output:</strong></p>
 <ul>
@@ -19037,7 +19252,8 @@ studies that are used.</p>
   <li><strong>VIF</strong> \u2014 variance inflation factors; above 10 the app warns that moderators overlap so much
   that their coefficients are uncertain. With curves and interactions this is normal.</li>
   <li><strong>Per-moderator tests</strong> \u2014 when 2+ moderators are present,
-  each moderator is tested individually. Two complementary statistics are shown:
+  each moderator is tested individually. A categorical moderator has no test if all studies used are in one
+  category; the table says so. Two complementary statistics are shown:
   <ul>
     <li><strong>Wald QM</strong> \u2014 based on the estimated coefficients and their
     covariance matrix. Always available regardless of the \u03C4\xB2 estimator.</li>
@@ -19323,10 +19539,15 @@ heterogeneity \u03C4\xB2. It answers the question: do some kinds of study not on
   <li><strong>Total variance:</strong> \u03C3\u1D62\xB2 = v\u1D62 + \u03C4\u1D62\xB2 (within-study + study-specific heterogeneity).</li>
 </ul>
 
-<p><strong>Estimation (ML):</strong><br>
-The app searches for the \u03B3 with the highest likelihood. For each \u03B3, \u03B2 follows from weighted least squares with weights
-1/\u03C3\u1D62\xB2. Scale moderators are standardised during the search, so their units do not matter,
-and the search starts from several points because the likelihood can have more than one maximum.</p>
+<p><strong>Estimation (REML or ML):</strong><br>
+The model is fitted with REML. It uses ML if ML is the chosen \u03C4\xB2 estimator, or a GLMM (then with inverse-variance
+effects, because this model has no GLMM version). It has only these two: with every other estimator, such as DL or PM,
+and with Mantel-Haenszel and Peto, it uses REML, and a note says so (not with EBLUP, which is REML). (metafor stops with an error for them.) REML is
+preferred because ML estimates of variances are too low on average (Viechtbauer &amp; L\xF3pez-L\xF3pez, 2022, section 2.4).
+In metafor it is <code>rma(yi, vi, mods = ~ ..., scale = ~ ..., method = "REML")</code>, or <code>method = "ML"</code>.</p>
+<p>The app searches for the \u03B3 with the highest likelihood (with REML, the restricted likelihood). For each \u03B3, \u03B2 follows
+from weighted least squares with weights 1/\u03C3\u1D62\xB2. Scale moderators are standardised during the search, so their units do
+not matter, and the search starts from several points because the likelihood can have more than one maximum.</p>
 <p><strong>&ldquo;Another solution fits the data better&rdquo;:</strong><br>
 In a few percent of datasets the search ends at a maximum of the likelihood that is not the highest one. metafor then mostly gives the same estimates, so the app keeps them. But it also does
 a wider search, and warns if that finds a solution with a log-likelihood that is at least 0.1 higher. That
@@ -19334,9 +19555,25 @@ solution is usually not one to report instead: often its scale coefficients are 
 \u03C4\xB2 = 0 for all studies but one or a few. The warning means that these data do not determine the scale coefficients
 well. Use fewer scale moderators, or see if one study causes it, by leaving out the studies with the most
 extreme effects or moderator values. The LR test compares the solution shown with the model without
-scale moderators, so with the better solution its \u03C7\xB2 would be larger. With very small sampling variances
-(about 1e-7 or less) there can be another cause: for the estimates, the app keeps \u03C4\xB2 above 1e-8. Then enter the effects
-in larger units, per 1,000 for example.</p>
+scale moderators, so with the better solution its \u03C7\xB2 would be larger.</p>
+<p>No warning does not prove that there is no better solution: no search can promise that. A better one can be missed above all
+with a spline or several scale moderators.</p>
+<p><strong>&ldquo;The scale coefficients cannot be estimated reliably&rdquo;, or &ldquo;There is no SE for the scale coefficient ...&rdquo;:</strong><br>
+Usually \u03C4\xB2 is estimated as 0 for some or all studies. As log \u03C4\xB2 has no lowest value, a scale coefficient then runs off to infinity: the search stops somewhere
+on the way, and there is no SE. If no scale coefficient has an SE and \u03C4\xB2 is 0 for some studies only,
+the other \u03C4\xB2 can still change a little on that way, so I\xB2 and the largest \u03C4\xB2 are then only approximate.</p>
+<p>If \u03C4\xB2 is 0 for some studies only, such as those of one category, the other scale coefficients can be finite. These have an SE, a test and a confidence interval, and
+the warning names those that do not. If \u03C4\xB2 is 0 in the reference category, the intercept and all other categories of that moderator have no SE, because each category is compared with
+the reference. metafor also gives an SE for an infinite coefficient, often of 1,000 or more. That number means nothing, so the app leaves it out.
+If it is not certain which coefficients are finite, none has an SE.</p>
+<p><strong>&ldquo;Another solution fits the data exactly as well&rdquo;:</strong><br>
+Two different sets of scale coefficients can have the same likelihood. The usual cause is a category of a location
+moderator with only two studies. With REML, these two mostly tell only how large the sum of their two \u03C4\xB2 is, not which of the
+two is larger. If a scale moderator is +1 and \u22121 for these two, and 0 for all other studies, then \u03B3 and \u2212\u03B3 fit exactly
+equally well. The p-value can be very small all the same, in the app and in metafor. The app shows one of the
+solutions and names the coefficients that are different in the other one. If some scale coefficients are infinite, it names them without
+their values there. Do not draw conclusions from what it names. Combine categories, or
+leave out this scale moderator. With ML this is rare: the two studies must also have the same standard error.</p>
 <p><strong>Tests:</strong> z and \u03C7\xB2 with the Normal (z) CI method. With t and Knapp-Hartung, t and F with
 k \u2212 p degrees of freedom for location and k \u2212 q for scale coefficients; Knapp-Hartung also rescales the
 SEs of \u03B2. As in metafor.</p>
@@ -19344,8 +19581,8 @@ SEs of \u03B2. As in metafor.</p>
 <p><strong>Special cases:</strong></p>
 <ul>
   <li>Without scale moderators, \u03C4\xB2 = exp(\u03B3\u2080) is the same for all studies: this is the ordinary
-  meta-regression with ML.</li>
-  <li>Without location moderators either, it is the ordinary random-effects model with ML.</li>
+  meta-regression with the same estimator (REML or ML).</li>
+  <li>Without location moderators either, it is the ordinary random-effects model with that estimator.</li>
 </ul>
 
 <p><strong>Output panels:</strong></p>
@@ -19356,10 +19593,13 @@ SEs of \u03B2. As in metafor.</p>
   <li><strong>Scale table:</strong> \u03B3 coefficients with SEs, z, p, and CIs.
   The row of the intercept also shows exp(\u03B3\u2080), as e<sup>x</sup>: the \u03C4\xB2 of a study with 0 on all scale
   moderators. QM<sub>scale</sub> is the omnibus Wald test for scale
-  moderators (excluding intercept).</li>
+  moderators (excluding intercept). It is shown only if all their coefficients have an SE.</li>
   <li><strong>LR test:</strong> Likelihood ratio test comparing the model with and
-  without scale moderators. \u03C7\xB2(q\u22121) under H\u2080, where q is the
+  without scale moderators, both with the same estimator and location moderators. \u03C7\xB2(q\u22121) under H\u2080, where q is the
   number of scale parameters.</li>
+  <li><strong>Per-moderator tests:</strong> a Wald test for each moderator, shown when the location or the scale model has two or
+  more. A moderator without a test is always shown, with the reason: all studies used are in one category, or a scale coefficient of it has no SE.</li>
+  <li><strong>AIC, BIC and LL:</strong> see <a href="#guide-aic-bic">AIC / BIC</a>.</li>
   <li><strong>Fitted values table:</strong> Shows study-specific \u03C4\u0302\xB2\u1D62 = exp(Z\u1D62\u03B3\u0302).</li>
 </ul>
 
@@ -19376,15 +19616,20 @@ A significant scale coefficient \u03B3\u2C7C means that moderator j predicts het
   <li>Click <em>Run</em>. The Location-Scale Model panel replaces the
   Meta-Regression panel.</li>
 </ol>
-<p>A study without a value for one of the location or scale moderators is left out.</p>
+<p>A study without a value for one of the location or scale moderators is left out, and a note says how many.</p>
 
 <p><strong>Caution:</strong></p>
 <ul>
-  <li>The model uses ML, not REML, also if REML is selected. In metafor it is
-  <code>rma(yi, vi, mods = ~ ..., scale = ~ ..., method = "ML")</code>.</li>
+  <li>Compare AIC, BIC and LL only between fits with the same estimator and the same studies. With REML, AIC, BIC and
+  the LR test are meant for models with the same location moderators. Viechtbauer &amp; L\xF3pez-L\xF3pez (2022, section 2.9)
+  note that AIC and BIC may still work when these differ, although strictly speaking that is not valid.</li>
+  <li>With REML, the scale coefficients can be undetermined, usually when a category has only one or two studies that
+  each have a \u03C4\xB2 of their own. One study alone says nothing about its own \u03C4\xB2, and two only about the sum of the two.
+  Then \u03B3 has no SEs or tests, and a warning says what else is not valid. Combine categories, or use fewer
+  moderators.</li>
   <li>With few studies scale coefficients are very uncertain: look at their SEs and at warnings
-  before you interpret \u03B3. If \u03C4\xB2 is estimated as 0 for some or all studies, \u03B3 has no
-  finite estimate; the app then shows a warning and no SEs for \u03B3.</li>
+  before you interpret \u03B3. If \u03C4\xB2 is estimated as 0 for some or all studies, some or
+  all scale coefficients have no finite estimate. The app then shows a warning, and no SEs for those.</li>
   <li>Removing all scale moderators restores the standard meta-regression.</li>
 </ul>`,
               citations: [
@@ -19396,7 +19641,7 @@ A significant scale coefficient \u03B3\u2C7C means that moderator j predicts het
               id: "guide-aic-bic",
               title: "AIC / BIC for model comparison",
               body: `<p>AIC and BIC are information criteria used to compare competing
-meta-regression models. Both reward fit (via the log-likelihood) and penalise
+meta-regression and location-scale models. Both reward fit (via the log-likelihood) and penalise
 complexity (via the number of parameters), but with different penalties.</p>
 
 <p><strong>Formulas:</strong></p>
@@ -19407,6 +19652,10 @@ complexity (via the number of parameters), but with different penalties.</p>
 <p>where LL is the log-likelihood at the fitted parameters, npar = p + 1
 (p fixed-effect coefficients + 1 variance component \u03C4\xB2), and n is the
 effective sample size.</p>
+
+<p>In a <a href="#guide-location-scale">location-scale model</a>, npar = p + q (p location and q scale coefficients,
+intercepts included), and each study has its own \u03C4\u1D62\xB2 in place of \u03C4\xB2 in LL. This model is fitted with REML or ML only;
+n follows from that, as below.</p>
 
 <p><strong>With a <a href="#guide-glmm">GLMM</a></strong>, LL is the log-likelihood of the
 numbers of events, with all constants (for OR and IRR, given the total number of events),
@@ -19438,15 +19687,23 @@ where W = diag(1/(v\u1D62+\u03C4\xB2)) (Harville 1977).</p>
 
 <p><strong>Which estimator to use for model comparison?</strong></p>
 <ul>
-  <li><strong>REML AIC/BIC</strong> \u2014 can only compare models with
-  the <em>same</em> moderators, so it is of no use for choosing moderators.</li>
+  <li><strong>REML AIC/BIC</strong> \u2014 strictly, can only compare models with the <em>same</em> moderators, so use ML
+  to choose moderators. In a location-scale model the location moderators must be the same; the scale moderators may
+  differ. Viechtbauer &amp; L\xF3pez-L\xF3pez (2022) note that REML AIC/BIC may still work when the location moderators
+  differ.</li>
   <li><strong>ML AIC/BIC</strong> \u2014 can compare models with different
   moderators, on the same studies. Select ML as the \u03C4\xB2 estimator for this.</li>
+  <li><strong>AIC/BIC with another estimator</strong> (DL, PM, SJ, HE, \u2026) \u2014 only approximate. LL is then calculated with
+  a \u03C4\xB2 that does not give the highest LL, so a difference in AIC also depends on the estimator. For example, one more
+  coefficient can raise AIC by more than 2, which is impossible with ML. metafor gives the same values. Select ML to
+  compare models.</li>
+  <li>Compare only fits with the same estimator and the same studies.</li>
 </ul>`,
               citations: [
                 "Akaike, H. (1974). A new look at the statistical model identification. <em>IEEE Transactions on Automatic Control, 19</em>(6), 716\u2013723.",
                 "Schwarz, G. (1978). Estimating the dimension of a model. <em>Annals of Statistics, 6</em>(2), 461\u2013464.",
                 "Burnham, K. P., & Anderson, D. R. (2002). <em>Model selection and multimodel inference: A practical information-theoretic approach</em> (2nd ed.). Springer.",
+                "Viechtbauer, W., & L\xF3pez-L\xF3pez, J. A. (2022). Location-scale models for meta-analysis. <em>Research Synthesis Methods, 13</em>(6), 697\u2013715.",
                 "Harville, D. A. (1977). Maximum likelihood approaches to variance component estimation and to related problems. <em>Journal of the American Statistical Association, 72</em>(358), 320\u2013338.",
                 "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1\u201348."
               ]
@@ -19459,7 +19716,8 @@ where W = diag(1/(v\u1D62+\u03C4\xB2)) (Harville 1977).</p>
 probability that at least one of them is significant by chance.
 The correction limits it by adjusting the Q<sub>M</sub> p-value of each
 moderator. The p-values of the separate coefficients are not adjusted. Choose the method under
-<em>Multiple-test correction</em> in the settings.</p>
+<em>Multiple-test correction</em> in the settings. A moderator without a test, because it has only one
+category, does not count in <em>m</em>.</p>
 
 <p><strong>Bonferroni correction</strong> (most conservative):</p>
 <p style="text-align:center">p<sub>adj,i</sub> = min(1, m \xB7 p<sub>i</sub>)</p>
@@ -20846,7 +21104,7 @@ structure then.</p>`,
   });
 
   // js/tests/benchmarks.js
-  var BENCHMARKS, PUB_BIAS_BENCHMARKS, INFLUENCE_BENCHMARKS, META_REGRESSION_BENCHMARKS, VH_BENCHMARKS, HALFNORM_BENCHMARKS, POWER_BENCHMARKS, NEGEXP_BENCHMARKS, BETA_BENCHMARKS, MH_BENCHMARKS, CLUSTER_BENCHMARKS, RVE_BENCHMARKS, RVE_MOM_BENCHMARKS, THREE_LEVEL_BENCHMARKS, LS_BENCHMARKS, CONTRAST_BENCHMARKS, INTERACTION_BENCHMARKS, _BERKEY98, MULTIVARIATE_BENCHMARKS, _BCG_2x2, _NORMAND_MD, _SYNTH_FUNNEL, TRIMFILL_BENCHMARKS, CUMULATIVE_BENCHMARKS, HC_BENCHMARKS, WAAP_BENCHMARKS, _genericRows, _NEAR05, _MIXED, PCURVE_BENCHMARKS, PUNIFORM_BENCHMARKS;
+  var BENCHMARKS, PUB_BIAS_BENCHMARKS, INFLUENCE_BENCHMARKS, META_REGRESSION_BENCHMARKS, VH_BENCHMARKS, HALFNORM_BENCHMARKS, POWER_BENCHMARKS, NEGEXP_BENCHMARKS, BETA_BENCHMARKS, MH_BENCHMARKS, CLUSTER_BENCHMARKS, RVE_BENCHMARKS, RVE_MOM_BENCHMARKS, THREE_LEVEL_BENCHMARKS, _LS_BCG, LS_BENCHMARKS, CONTRAST_BENCHMARKS, INTERACTION_BENCHMARKS, _BERKEY98, MULTIVARIATE_BENCHMARKS, _BCG_2x2, _NORMAND_MD, _SYNTH_FUNNEL, TRIMFILL_BENCHMARKS, CUMULATIVE_BENCHMARKS, HC_BENCHMARKS, WAAP_BENCHMARKS, _genericRows, _NEAR05, _MIXED, PCURVE_BENCHMARKS, PUNIFORM_BENCHMARKS;
   var init_benchmarks = __esm({
     "js/tests/benchmarks.js"() {
       BENCHMARKS = [
@@ -24760,6 +25018,21 @@ structure then.</p>`,
           }
         }
       ];
+      _LS_BCG = [
+        { label: "Aronson 1948", yi: -0.8893113339202054, vi: 0.3255847650039614, ablat: 44 },
+        { label: "Ferguson & Simes 1949", yi: -1.5853886572014306, vi: 0.19458112139814387, ablat: 55 },
+        { label: "Rosenthal 1960", yi: -1.348073148299693, vi: 0.41536796536796533, ablat: 42 },
+        { label: "Hart & Sutherland 1977", yi: -1.4415511900213054, vi: 0.020010031902247573, ablat: 52 },
+        { label: "Frimodt-Moller 1973", yi: -0.2175473222112957, vi: 0.05121017216963086, ablat: 13 },
+        { label: "Stein & Aronson 1953", yi: -0.786115585818864, vi: 0.0069056184559087574, ablat: 44 },
+        { label: "Vandiviere 1973", yi: -1.6208982235983924, vi: 0.22301724757231517, ablat: 19 },
+        { label: "TPT Madras 1980", yi: 0.011952333523841173, vi: 0.00396157929781773, ablat: 13 },
+        { label: "Coetzee & Berjak 1968", yi: -0.4694176487381487, vi: 0.056434210463248966, ablat: 27 },
+        { label: "Rosenthal 1961", yi: -1.3713448034727846, vi: 0.07302479361302891, ablat: 42 },
+        { label: "Comstock 1974", yi: -0.33935882833839015, vi: 0.01241221397155972, ablat: 18 },
+        { label: "Comstock & Webster 1969", yi: 0.4459134005713783, vi: 0.5325058452001528, ablat: 33 },
+        { label: "Comstock 1976", yi: -0.017313948216879493, vi: 0.0714046596839863, ablat: 33 }
+      ];
       LS_BENCHMARKS = [
         // ----------------------------------------------------------------
         // LS-A: BCG data, intercept-only scale (= standard meta-analysis via ML)
@@ -24768,23 +25041,10 @@ structure then.</p>`,
         {
           name: "LS-A: BCG data, intercept-only scale",
           rBlock: "LS-A",
+          method: "ML",
           locMods: [],
           scaleMods: [],
-          data: [
-            { label: "Aronson 1948", yi: -0.8893113339202054, vi: 0.3255847650039614, ablat: 44 },
-            { label: "Ferguson & Simes 1949", yi: -1.5853886572014306, vi: 0.19458112139814387, ablat: 55 },
-            { label: "Rosenthal 1960", yi: -1.348073148299693, vi: 0.41536796536796533, ablat: 42 },
-            { label: "Hart & Sutherland 1977", yi: -1.4415511900213054, vi: 0.020010031902247573, ablat: 52 },
-            { label: "Frimodt-Moller 1973", yi: -0.2175473222112957, vi: 0.05121017216963086, ablat: 13 },
-            { label: "Stein & Aronson 1953", yi: -0.786115585818864, vi: 0.0069056184559087574, ablat: 44 },
-            { label: "Vandiviere 1973", yi: -1.6208982235983924, vi: 0.22301724757231517, ablat: 19 },
-            { label: "TPT Madras 1980", yi: 0.011952333523841173, vi: 0.00396157929781773, ablat: 13 },
-            { label: "Coetzee & Berjak 1968", yi: -0.4694176487381487, vi: 0.056434210463248966, ablat: 27 },
-            { label: "Rosenthal 1961", yi: -1.3713448034727846, vi: 0.07302479361302891, ablat: 42 },
-            { label: "Comstock 1974", yi: -0.33935882833839015, vi: 0.01241221397155972, ablat: 18 },
-            { label: "Comstock & Webster 1969", yi: 0.4459134005713783, vi: 0.5325058452001528, ablat: 33 },
-            { label: "Comstock 1976", yi: -0.017313948216879493, vi: 0.0714046596839863, ablat: 33 }
-          ],
+          data: _LS_BCG,
           expected: {
             beta: [-0.7111991],
             se_beta: [0.1718967],
@@ -24794,6 +25054,8 @@ structure then.</p>`,
             QE: 152.233,
             QEdf: 12,
             LL: -12.6650763,
+            AIC: 29.3301527,
+            BIC: 30.4600514,
             k: 13,
             p: 1,
             q: 1,
@@ -24809,23 +25071,10 @@ structure then.</p>`,
         {
           name: "LS-B: BCG data, ablat scale moderator",
           rBlock: "LS-B",
+          method: "ML",
           locMods: [],
           scaleMods: [{ key: "ablat", type: "continuous" }],
-          data: [
-            { label: "Aronson 1948", yi: -0.8893113339202054, vi: 0.3255847650039614, ablat: 44 },
-            { label: "Ferguson & Simes 1949", yi: -1.5853886572014306, vi: 0.19458112139814387, ablat: 55 },
-            { label: "Rosenthal 1960", yi: -1.348073148299693, vi: 0.41536796536796533, ablat: 42 },
-            { label: "Hart & Sutherland 1977", yi: -1.4415511900213054, vi: 0.020010031902247573, ablat: 52 },
-            { label: "Frimodt-Moller 1973", yi: -0.2175473222112957, vi: 0.05121017216963086, ablat: 13 },
-            { label: "Stein & Aronson 1953", yi: -0.786115585818864, vi: 0.0069056184559087574, ablat: 44 },
-            { label: "Vandiviere 1973", yi: -1.6208982235983924, vi: 0.22301724757231517, ablat: 19 },
-            { label: "TPT Madras 1980", yi: 0.011952333523841173, vi: 0.00396157929781773, ablat: 13 },
-            { label: "Coetzee & Berjak 1968", yi: -0.4694176487381487, vi: 0.056434210463248966, ablat: 27 },
-            { label: "Rosenthal 1961", yi: -1.3713448034727846, vi: 0.07302479361302891, ablat: 42 },
-            { label: "Comstock 1974", yi: -0.33935882833839015, vi: 0.01241221397155972, ablat: 18 },
-            { label: "Comstock & Webster 1969", yi: 0.4459134005713783, vi: 0.5325058452001528, ablat: 33 },
-            { label: "Comstock 1976", yi: -0.017313948216879493, vi: 0.0714046596839863, ablat: 33 }
-          ],
+          data: _LS_BCG,
           expected: {
             beta: [-0.6875877],
             se_beta: [0.1712479],
@@ -24847,6 +25096,8 @@ structure then.</p>`,
               0.279899
             ],
             LL: -12.663829,
+            AIC: 31.327658,
+            BIC: 33.0225061,
             QM_scale: 24776e-7,
             QM_scaleDf: 1,
             k: 13,
@@ -24864,23 +25115,10 @@ structure then.</p>`,
         {
           name: "LS-C: BCG data, ablat location + ablat scale",
           rBlock: "LS-C",
+          method: "ML",
           locMods: [{ key: "ablat", type: "continuous" }],
           scaleMods: [{ key: "ablat", type: "continuous" }],
-          data: [
-            { label: "Aronson 1948", yi: -0.8893113339202054, vi: 0.3255847650039614, ablat: 44 },
-            { label: "Ferguson & Simes 1949", yi: -1.5853886572014306, vi: 0.19458112139814387, ablat: 55 },
-            { label: "Rosenthal 1960", yi: -1.348073148299693, vi: 0.41536796536796533, ablat: 42 },
-            { label: "Hart & Sutherland 1977", yi: -1.4415511900213054, vi: 0.020010031902247573, ablat: 52 },
-            { label: "Frimodt-Moller 1973", yi: -0.2175473222112957, vi: 0.05121017216963086, ablat: 13 },
-            { label: "Stein & Aronson 1953", yi: -0.786115585818864, vi: 0.0069056184559087574, ablat: 44 },
-            { label: "Vandiviere 1973", yi: -1.6208982235983924, vi: 0.22301724757231517, ablat: 19 },
-            { label: "TPT Madras 1980", yi: 0.011952333523841173, vi: 0.00396157929781773, ablat: 13 },
-            { label: "Coetzee & Berjak 1968", yi: -0.4694176487381487, vi: 0.056434210463248966, ablat: 27 },
-            { label: "Rosenthal 1961", yi: -1.3713448034727846, vi: 0.07302479361302891, ablat: 42 },
-            { label: "Comstock 1974", yi: -0.33935882833839015, vi: 0.01241221397155972, ablat: 18 },
-            { label: "Comstock & Webster 1969", yi: 0.4459134005713783, vi: 0.5325058452001528, ablat: 33 },
-            { label: "Comstock 1976", yi: -0.017313948216879493, vi: 0.0714046596839863, ablat: 33 }
-          ],
+          data: _LS_BCG,
           expected: {
             beta: [0.304468, -0.0297727],
             se_beta: [0.1437904, 49839e-7],
@@ -24908,6 +25146,8 @@ structure then.</p>`,
             QM_scale: 0.2791713,
             QM_scaleDf: 1,
             LL: -7.5392903,
+            AIC: 23.0785805,
+            BIC: 25.3383779,
             k: 13,
             p: 2,
             q: 2,
@@ -24915,6 +25155,124 @@ structure then.</p>`,
             scaleColNames: ["intercept", "ablat"]
           },
           citation: "Colditz et al. (1994) dat.bcg. R-verified (metafor 4.8.0, rma(yi,vi,mods=~ablat,scale=~ablat,method='ML')). QM_loc and QM_scale are Wald tests matching R QM and QS respectively."
+        },
+        // ----------------------------------------------------------------
+        // LS-D: as LS-A, with REML
+        // rma(yi, vi, scale = ~ 1, method="REML")
+        // ----------------------------------------------------------------
+        {
+          name: "LS-D: BCG data, intercept-only scale, REML",
+          rBlock: "LS-D",
+          method: "REML",
+          locMods: [],
+          scaleMods: [],
+          data: _LS_BCG,
+          expected: {
+            beta: [-0.7145323],
+            se_beta: [0.1797815],
+            gamma: [-1.1607761],
+            se_gamma: [0.5357763],
+            tau2_mean: 0.313243,
+            QE: 152.233,
+            QEdf: 12,
+            LL: -12.2023714,
+            AIC: 28.4047428,
+            BIC: 29.3745561,
+            k: 13,
+            p: 1,
+            q: 1
+          },
+          citation: "Colditz et al. (1994) dat.bcg. metafor 5.2-1, rma(yi, vi, scale = ~ 1, method='REML')."
+        },
+        // ----------------------------------------------------------------
+        // LS-E: as LS-B, with REML
+        // rma(yi, vi, scale = ~ ablat, method="REML")
+        // ----------------------------------------------------------------
+        {
+          name: "LS-E: BCG data, ablat scale moderator, REML",
+          rBlock: "LS-E",
+          method: "REML",
+          locMods: [],
+          scaleMods: [{ key: "ablat", type: "continuous" }],
+          data: _LS_BCG,
+          expected: {
+            beta: [-0.7156381],
+            se_beta: [0.1798028],
+            gamma: [-1.1535862, -2184e-7],
+            se_gamma: [2.369971, 0.0701502],
+            tau2_i: [
+              0.3124858,
+              0.311736,
+              0.3126223,
+              0.3119403,
+              0.3146087,
+              0.3124858,
+              0.3141967,
+              0.3146087,
+              0.3136482,
+              0.3126223,
+              0.3142654,
+              0.3132375,
+              0.3132375
+            ],
+            QE: 152.233,
+            QEdf: 12,
+            LL: -12.2023666,
+            AIC: 30.4047331,
+            BIC: 31.8594531,
+            QM_scale: 97e-7,
+            QM_scaleDf: 1,
+            k: 13,
+            p: 1,
+            q: 2
+          },
+          citation: "Colditz et al. (1994) dat.bcg. metafor 5.2-1, rma(yi, vi, scale = ~ ablat, method='REML')."
+        },
+        // ----------------------------------------------------------------
+        // LS-F: as LS-C, with REML
+        // rma(yi, vi, mods = ~ ablat, scale = ~ ablat, method="REML")
+        // ----------------------------------------------------------------
+        {
+          name: "LS-F: BCG data, ablat location + ablat scale, REML",
+          rBlock: "LS-F",
+          method: "REML",
+          locMods: [{ key: "ablat", type: "continuous" }],
+          scaleMods: [{ key: "ablat", type: "continuous" }],
+          data: _LS_BCG,
+          expected: {
+            beta: [0.251476, -0.0291105],
+            se_beta: [0.25057, 72153e-7],
+            gamma: [-2.542501, -7301e-7],
+            se_gamma: [3.4198476, 0.0795758],
+            tau2_i: [
+              0.0761822,
+              0.0755728,
+              0.0762935,
+              0.0757385,
+              0.0779262,
+              0.0761822,
+              0.0775856,
+              0.0779262,
+              0.0771337,
+              0.0762935,
+              0.0776422,
+              0.0767965,
+              0.0767965
+            ],
+            QE: 30.73309,
+            QEdf: 11,
+            QM_loc: 16.27776,
+            QM_locDf: 1,
+            QM_scale: 842e-7,
+            QM_scaleDf: 1,
+            LL: -8.0872779,
+            AIC: 24.1745559,
+            BIC: 25.7661369,
+            k: 13,
+            p: 2,
+            q: 2
+          },
+          citation: "Colditz et al. (1994) dat.bcg. metafor 5.2-1, rma(yi, vi, mods = ~ ablat, scale = ~ ablat, method='REML')."
         }
       ];
       CONTRAST_BENCHMARKS = [
@@ -26540,6 +26898,111 @@ structure then.</p>`,
           { section: "regression", path: "reg.modTests.1.QM", ref: 3.3975681280846, label: "Wald, region" },
           { section: "regression", path: "reg.modTests.1.lrt", ref: 2.9912611486018, label: "LRT, region" },
           { section: "regression", path: "reg.fitted.0", ref: -1.341151202817746, label: "fitted value of study 1" }
+        ]
+      };
+    }
+  });
+
+  // js/tests/fixtures/fixture_location_scale.mjs
+  var fixture2, fixture_location_scale_default, ALLOC, perModerator;
+  var init_fixture_location_scale = __esm({
+    "js/tests/fixtures/fixture_location_scale.mjs"() {
+      fixture2 = {
+        name: "Location-scale model: BCG, year and ablat (DL chosen, so REML; t-distribution)",
+        rawData: [
+          { label: "Study 1", yi: -0.93869414087, vi: 0.357124952254, mods: { year: 1948, ablat: 44 } },
+          { label: "Study 2", yi: -1.66619072903, vi: 0.208132393657, mods: { year: 1949, ablat: 55 } },
+          { label: "Study 3", yi: -1.38629436112, vi: 0.43341307815, mods: { year: 1960, ablat: 42 } },
+          { label: "Study 4", yi: -1.45644354931, vi: 0.0203144129732, mods: { year: 1977, ablat: 52 } },
+          { label: "Study 5", yi: -0.219141085675, vi: 0.0519517773171, mods: { year: 1973, ablat: 13 } },
+          { label: "Study 6", yi: -0.958122040776, vi: 0.00990526551534, mods: { year: 1953, ablat: 44 } },
+          { label: "Study 7", yi: -1.63377583823, vi: 0.227009675223, mods: { year: 1973, ablat: 19 } },
+          { label: "Study 8", yi: 0.0120206014527, vi: 0.00400696201215, mods: { year: 1980, ablat: 13 } },
+          { label: "Study 9", yi: -0.471746035839, vi: 0.0569771239878, mods: { year: 1968, ablat: 27 } },
+          { label: "Study 10", yi: -1.40121013928, vi: 0.0754217263149, mods: { year: 1961, ablat: 42 } },
+          { label: "Study 11", yi: -0.340849646366, vi: 0.0125251338202, mods: { year: 1974, ablat: 18 } },
+          { label: "Study 12", yi: 0.446634682274, vi: 0.534162172475, mods: { year: 1969, ablat: 33 } },
+          { label: "Study 13", yi: -0.0173418739291, vi: 0.0716351172957, mods: { year: 1976, ablat: 33 } }
+        ],
+        type: "GENERIC",
+        opts: {
+          method: "DL",
+          ciMethod: "t",
+          alpha: 0.05,
+          useTF: false,
+          tfEstimator: "L0",
+          useTFAdjusted: false,
+          isMHorPeto: false,
+          hasClusters: false,
+          rveRho: 0.8,
+          rveMode: "corr",
+          threeLevelMethod: "REML",
+          modSpec: [{ key: "year", type: "continuous" }],
+          scaleModSpec: [{ key: "ablat", type: "continuous" }],
+          interactionSpec: [],
+          cumulativeOrder: "input",
+          selModeVal: "mle",
+          selPreset: "b5",
+          selWeightFn: "vevea-hedges",
+          selSides: 2,
+          selCuts: [0.025, 0.05, 1],
+          bayesMu0: 0,
+          bayesSigmaMu: 1,
+          bayesSigmaTau: 0.5,
+          fsnTrivial: 0.1
+        },
+        reportSettings: { ciLevel: "95" },
+        says: [{ section: "locationScale", text: "This model can be estimated only with REML or ML. It uses REML, not DL." }, { section: "locationScale", text: "k = 13  \xB7  REML  \xB7  " }],
+        expected: [
+          { section: "locationScale", path: "ls.beta.0", ref: -91.8042235454, label: "\u03B2, intercept" },
+          { section: "locationScale", path: "ls.se_beta.0", ref: 17.9046478383, label: "SE, intercept" },
+          { section: "locationScale", path: "ls.beta.1", ref: 0.0463615952, label: "\u03B2, year" },
+          { section: "locationScale", path: "ls.se_beta.1", ref: 0.0090579299, label: "SE, year" },
+          { section: "locationScale", path: "ls.zval_beta.1", ref: 5.1183433526, label: "t, year" },
+          { section: "locationScale", path: "ls.ci_beta.1.0", ref: 0.0264252259, label: "lower limit, year" },
+          { section: "locationScale", path: "ls.gamma.0", ref: -11.2586358184, label: "\u03B3, intercept" },
+          { section: "locationScale", path: "ls.se_gamma.0", ref: 6.4566667089, label: "SE of \u03B3, intercept" },
+          { section: "locationScale", path: "ls.gamma.1", ref: 0.2134088352, label: "\u03B3, ablat" },
+          { section: "locationScale", path: "ls.se_gamma.1", ref: 0.1331071858, label: "SE of \u03B3, ablat" },
+          { section: "locationScale", path: "ls.zval_gamma.1", ref: 1.6032856074, label: "t, ablat" },
+          { section: "locationScale", path: "ls.ci_gamma.1.1", ref: 0.5063757757, label: "upper limit, ablat" },
+          { section: "locationScale", path: "ls.QE", ref: 96.018578808, label: "QE" },
+          { section: "locationScale", path: "ls.QM_loc", ref: 26.1974386749, label: "test of the location moderators" },
+          { section: "locationScale", path: "ls.QM_scale", ref: 2.5705247389, label: "test of the scale moderators" },
+          { section: "locationScale", path: "ls.LRchi2", ref: 4.503803727, label: "LR test of the scale moderators" },
+          { section: "locationScale", path: "ls.LL", ref: -8.2500650347, label: "log-likelihood" },
+          { section: "locationScale", path: "ls.AIC", ref: 24.5001300693, label: "AIC", d: 2 },
+          { section: "locationScale", path: "ls.BIC", ref: 26.0917111605, label: "BIC", d: 2 },
+          { section: "locationScale", path: "ls.I2", label: "I\xB2", pct: true },
+          { section: "locationScale", path: "ls.tau2_i.1", ref: 1.6142171706, label: "\u03C4\xB2 of study 2, the largest" },
+          { section: "locationScale", path: "ls.tau2_i.3", ref: 0.8509717132, label: "\u03C4\xB2 of study 4" },
+          { section: "locationScale", path: "ls.fitted.0", ref: -1.4918361347, label: "fitted value of study 1" }
+        ]
+      };
+      fixture_location_scale_default = fixture2;
+      ALLOC = ["random", "random", "random", "random", "alternate", "alternate", "random", "random", "random", "systematic", "systematic", "systematic", "systematic"];
+      perModerator = {
+        ...fixture2,
+        name: "Location-scale model, tests per moderator: BCG without study 3 (t-distribution)",
+        rawData: fixture2.rawData.map((s, i) => ({ ...s, mods: { ...s.mods, year: i === 2 ? NaN : s.mods.year, alloc: ALLOC[i], site: i === 2 ? "b" : "a" } })),
+        opts: {
+          ...fixture2.opts,
+          method: "REML",
+          modSpec: [{ key: "year", type: "continuous" }, { key: "alloc", type: "categorical" }],
+          scaleModSpec: [{ key: "ablat", type: "continuous" }, { key: "year", type: "continuous" }, { key: "site", type: "categorical" }]
+        },
+        says: [
+          { section: "locationScale", text: "k = 12  \xB7  REML  \xB7  " },
+          { section: "locationScale", text: "1 study left out of the location-scale model, because it has no usable value for a moderator." },
+          { section: "locationScale", text: "no test: only one category in the studies used" },
+          // p of the four tests
+          ...[".007", ".510", ".476", ".367"].map((text) => ({ section: "locationScale", text }))
+        ],
+        expected: [
+          { section: "locationScale", path: "ls.locModTests.0.QM", ref: 13.245958887, label: "F, year for the mean" },
+          { section: "locationScale", path: "ls.locModTests.1.QM", ref: 0.733984750996, label: "F, allocation for the mean" },
+          { section: "locationScale", path: "ls.scaleModTests.0.QM", ref: 0.553720089864, label: "F, ablat for \u03C4\xB2" },
+          { section: "locationScale", path: "ls.scaleModTests.1.QM", ref: 0.903939874682, label: "F, year for \u03C4\xB2" }
         ]
       };
     }
@@ -31259,6 +31722,8 @@ structure then.</p>`,
       const bonf = adjustPvals(ps, "bonferroni");
       ps.forEach((_, i) => mccChkTrue(`holm[${i}] \u2264 bonf[${i}]`, holm[i] <= bonf[i] + 1e-12));
     }
+    for (const [method, expected] of [["bonferroni", [0.09, NaN, 0.03, NaN, 0.06]], ["holm", [0.04, NaN, 0.03, NaN, 0.04]]])
+      adjustPvals([0.03, NaN, 0.01, NaN, 0.02], method).forEach((p, i) => mccChkTrue(`${method}, without a test [${i}]`, isNaN(expected[i]) ? isNaN(p) : Math.abs(p - expected[i]) < 1e-12));
     {
       console.log("--- 9. empty array ---");
       ["none", "bonferroni", "holm"].forEach((m) => {
@@ -31596,7 +32061,7 @@ structure then.</p>`,
       for (const ciMethod of ["normal", "t", "PL"]) {
         const r = runAnalysisHeadless(data, "OR", { ...opts, method: "GLMM", ciMethod }), ml2 = runAnalysisHeadless(data, "OR", { ...opts, method: "ML", ciMethod, hasClusters: false }), args = buildReportArgs(r);
         gTrue(`run, ${ciMethod}: GLMM for the pooled result, subgroups, cumulative analysis and meta-regression`, r.m.isGLMM && r.m.type === "OR" && r.m.RE === glmm(data, "OR", ciMethod).RE && r.subgroup.isGLMM && r.subgroup.groups.A.y === glmm(data.slice(0, 2), "OR", ciMethod).RE && r.cumResults[8].RE === r.m.RE && r.cumResults[8].k === 6 && r.reg.isGLMM && same(r.reg, metaRegression(data, opts.modSpec, "GLMM", ciMethod, { type: "OR" })) && args.reg === r.reg);
-        gTrue("  inverse variance with ML for the rest", r.ivMethod === "ML" && same(r.mIV, meta(data, "ML", ciMethod)) && args.mIV === r.mIV && args.ivMethod === "ML" && same(r.influence, influenceDiagnostics(data, "ML", ciMethod)) && same(r.tes, tesTest(data, meta(data, "ML"))) && same(runAnalysisHeadless(data, "OR", { ...opts, scaleModSpec: opts.modSpec, method: "GLMM", ciMethod }).ls, lsModel(data, opts.modSpec, opts.modSpec, { ciMethod, alpha: 0.05, locInteractions: [] })) && ["baujatResult", "qqResiduals"].every((f) => same(r[f], ml2[f])));
+        gTrue("  inverse variance with ML for the rest", r.ivMethod === "ML" && same(r.mIV, meta(data, "ML", ciMethod)) && args.mIV === r.mIV && args.ivMethod === "ML" && same(r.influence, influenceDiagnostics(data, "ML", ciMethod)) && same(r.tes, tesTest(data, meta(data, "ML"))) && same(runAnalysisHeadless(data, "OR", { ...opts, scaleModSpec: opts.modSpec, method: "GLMM", ciMethod }).ls, lsModel(data, opts.modSpec, opts.modSpec, { method: "ML", ciMethod, alpha: 0.05, locInteractions: [] })) && ["baujatResult", "qqResiduals"].every((f) => same(r[f], ml2[f])));
         gTrue("  bias tests, selection model, p-curve: as with ML", ["egger", "begg", "petpeese", "fsn", "waap", "pcurve", "puniform", "harbord", "peters", "deeks", "ruecker", "rueckerTau2", "hc", "selResult"].every((f) => same(r[f], ml2[f])));
         gTrue("  off: trim-and-fill, cluster-robust, RVE, three-level, Bayesian, BLUPs, \u03C4\xB2 profile", r.tf.length === 0 && r.all.length === 9 && r.m.isClustered === void 0 && [r.mAdjusted, r.rveResult, r.threeLevelResult, r.bayesResult, r.sensitivityRows, r.blupResult, r.profileLikResult].every((v) => v === null));
         gTrue("  options: isGLMM only with this method", r.opts.isGLMM === true && ml2.opts.isGLMM === false && ml2.ivMethod === null && ml2.mIV === null);
@@ -32244,7 +32709,7 @@ structure then.</p>`,
       };
       LS_BENCHMARKS.forEach((bm) => {
         console.log(`--- Benchmark: ${bm.name} ---`);
-        const r = lsModel(bm.data, bm.locMods, bm.scaleMods, {});
+        const r = lsModel(bm.data, bm.locMods, bm.scaleMods, { method: bm.method });
         if (r.rankDeficient) {
           console.error("  FAIL: unexpected rankDeficient");
           lsBmPass = false;
@@ -32262,6 +32727,9 @@ structure then.</p>`,
         if (ex.QM_loc !== void 0) bchkLS("QM_loc", r.QM_loc, ex.QM_loc, 1e-3);
         if (ex.QM_scale !== void 0) bchkLS("QM_scale", r.QM_scale, ex.QM_scale, 1e-4);
         bchkLS("LL", r.LL, ex.LL, 1e-4);
+        bchkLS("AIC", r.AIC, ex.AIC, 1e-4);
+        bchkLS("BIC", r.BIC, ex.BIC, 1e-4);
+        bchkLSExact("method", r.method, bm.method);
         bchkLSExact("k", r.k, ex.k);
         bchkLSExact("p", r.p, ex.p);
         bchkLSExact("q", r.q, ex.q);
@@ -32435,6 +32903,7 @@ structure then.</p>`,
       init_fixture_binary_bias();
       init_fixture_glmm();
       init_fixture_glmmRegression();
+      init_fixture_location_scale();
       {
         console.log("\n===== PERMUTATION TEST BENCHMARKS =====\n");
         let permPass = true;
@@ -33488,9 +33957,154 @@ structure then.</p>`,
         }
         {
           const bm = LS_BENCHMARKS[1];
-          const r = lsModel(bm.data, bm.locMods, bm.scaleMods);
+          const r = lsModel(bm.data, bm.locMods, bm.scaleMods, { method: bm.method });
           cpTrue("lsModel: no error", !r.error && !r.rankDeficient);
           cpTrue("lsModel: shape ok", convShape(r.convergence));
+        }
+        console.log("--- location-scale model: at the maximum, or stopped too early ---");
+        {
+          const yi2 = [0.65, -0.75, -0.21, -0.04, 0.23, 0.03, 0.26, 0.06, 0.06, 0.12, 0.77, 0, 0.52, 0.54, 0.2, 0.2, -0.16, 0.42, 0.6, 0.51, 0.58, 0.54, 0.09, 0.37, -0.01, -0.13, 0.18, 0.27, -0.02, 0.33, 0.59, 0.84, -0.32, 0.12, 1.12, -0.12, -0.44, -0.07, 0.7, 0.49, 0.2, 0.58, 0.15, 0.63, 0.04, 1.46, 0.04, 0.25];
+          const vi = [0.07, 0.126, 0.042, 0.019, 0.022, 9e-3, 0.106, 7e-3, 0.04, 0.052, 0.107, 0.021, 0.037, 0.083, 0.086, 0.091, 0.167, 0.052, 0.091, 0.065, 0.073, 0.061, 0.1, 0.06, 0.083, 0.037, 0.069, 0.018, 9e-3, 0.053, 0.017, 0.112, 0.06, 0.044, 0.129, 0.023, 0.205, 0.033, 0.265, 0.039, 0.021, 0.067, 0.014, 0.168, 0.016, 0.099, 0.087, 0.072];
+          const ni = [60, 34, 95, 209, 182, 462, 38, 542, 99, 77, 40, 190, 113, 50, 47, 44, 24, 78, 46, 64, 57, 68, 40, 68, 48, 107, 58, 225, 446, 77, 243, 39, 67, 91, 36, 177, 20, 120, 16, 105, 195, 62, 289, 25, 250, 51, 46, 56];
+          const size = [{ key: "size", type: "continuous" }], rows = yi2.map((y, i) => ({ yi: y, vi: vi[i], mods: { size: ni[i] / 100 } }));
+          const all = (r2) => [...r2.gamma, ...r2.se_gamma, ...r2.beta, ...r2.se_beta, r2.LL], expected = [-1.90495552, -0.9928539, 0.66142002, 0.50887586, 0.30031855, -0.05499478, 0.06506821, 0.01940075, -13.23754381];
+          const r = lsModel(rows, size, size, { method: "ML" });
+          cpTrue("Bangert-Drowns: the numbers of metafor", all(r).every((v, i) => Math.abs(v - expected[i]) < 1e-5));
+          cpTrue("Bangert-Drowns: converged, no reason", r.convergence.converged === true && r.convergence.reason === null);
+          for (const maxIter of [1, 2, 3, 4]) {
+            const early = lsModel(rows, size, size, { method: "ML", maxIter }), { converged, reason, maxIters } = early.convergence;
+            cpTrue(`stopped after ${maxIter}: not converged`, early.LL < r.LL - 1e-6 && converged === false && reason === "max_iters" && maxIters === maxIter);
+          }
+          const reml = [
+            ["all studies", rows, [-1.92087855, -0.91742877, 0.66898242, 0.51406477, 0.30168136, -0.05526633, 0.06611616, 0.01975462, -14.650562]],
+            ["without 22 and 24", rows.filter((_, i) => i !== 21 && i !== 23), [-1.81064719, -0.96067957, 0.65975897, 0.51257024, 0.2906915, -0.05269755, 0.0686724, 0.0201289, -14.44695734]]
+          ];
+          for (const [name, used, want] of reml) {
+            const f = lsModel(used, size, size, { method: "REML" });
+            cpTrue(`Bangert-Drowns, REML, ${name}: the numbers of metafor`, all(f).every((v, i) => Math.abs(v - want[i]) < 1e-5));
+            cpTrue(`Bangert-Drowns, REML, ${name}: converged, no reason`, f.convergence.converged === true && f.convergence.reason === null);
+            const early = lsModel(used, size, size, { method: "REML", maxIter: 3 });
+            cpTrue(`Bangert-Drowns, REML, ${name}, stopped after 3: not converged`, early.LL < f.LL - 1e-6 && early.convergence.reason === "max_iters");
+          }
+          const z = [0.7, 0.1, -0.9, -1.7, -1.8, 1.3, 1.7];
+          for (const c of [1, 1e3]) {
+            const f = lsModel([-3.2, 2.5, -2.7, -1.6, 8.2, -2.3, -0.7].map((y, i) => ({ yi: c * y / 1e3, vi: c * c * [12, 11, 3, 2, 19, 13, 1][i] / 1e6, mods: { z: z[i] } })), [], [{ key: "z", type: "continuous" }], { method: "ML" });
+            cpTrue(`very small variances, effects \xD7 ${c}: the numbers of metafor`, [f.LL + 7 * Math.log(c), f.beta[0] / c, f.se_beta[0] / c].every((v, i) => Math.abs(v - [32.1627527, -0.0010222764, 6840447e-10][i]) < [1e-6, 1e-9, 1e-9][i]));
+            cpTrue(`very small variances, effects \xD7 ${c}: \u03B3 cannot be estimated`, f.convergence.reason === "singular_hessian" && f.se_gamma.every(Number.isNaN));
+          }
+          const x = [2.025, 1.407, -0.1162, 0.5816, -1.544, -0.5258, -0.482, -0.224, -0.9375, -1.008, 0.2574, -0.1315, -0.2977, -0.299], w = [-1.78, 0.3564, -1.744, -2.779, -1.911, -0.5738, 0.3542, -0.3203, 0.8705, 0.5303, 1.375, 1.604, 0.4141, 1.61];
+          const away = [0.5823272, 0.7519373, 0.3585947, 0.0826343, 1.104884, 0.02963712, 0.04499855, 0.1545091, 0.4659323, -0.1994129, 0.4487971, 0.4015787, 0.167286, 0.5300232].map((y, i) => ({ yi: y, vi: [0.31408, 0.22609, 0.093752, 0.11934, 0.31051, 0.13226, 0.14395, 0.06691, 0.18683, 0.15602, 0.32667, 0.19585, 0.057374, 0.027854][i], mods: { x: x[i], w: w[i] } }));
+          const off = lsModel(away, [{ key: "x", type: "continuous" }], [{ key: "w", type: "continuous" }], { method: "ML" });
+          cpTrue("\u03B3 runs off to infinity: no SEs", off.convergence.reason === "singular_hessian" && off.se_gamma.every(Number.isNaN));
+          cpTrue("  the rest as metafor (\u03B2 and its SE within 0.001 SE: the search ends somewhere along \u03B3 \u2192 \u2212\u221E)", Math.abs(off.LL + 3.2776425) < 1e-6 && [...off.beta, ...off.se_beta].every((v, i) => Math.abs(v - [0.297848, 0.0768357, 0.0981172, 0.1449378][i]) < 1e-3 * [0.0981172, 0.1449378][i % 2]));
+        }
+        console.log("--- location-scale model: REML ---");
+        {
+          const num = (key) => ({ key, type: "continuous" }), cat = [{ key: "g", type: "categorical" }], close = (got, want, tol = 1e-5) => got.length === want.length && got.every((v2, i) => Math.abs(v2 - want[i]) < tol);
+          const make = (y2, v2, mods) => y2.map((yi2, i) => ({ yi: yi2, vi: v2[i], mods: Object.fromEntries(Object.entries(mods).map(([key, x2]) => [key, x2[i]])) }));
+          const far = make(
+            [0.07149113, 1.247147, -0.05302872, 0.06723094, -0.2647475, 0.8455489, 0.5365651, -0.1764428, -1.011782, 5288941e-9],
+            [0.019844, 0.11889, 0.028577, 0.023764, 0.3516, 0.33344, 0.078451, 0.075356, 0.16343, 0.02442],
+            { x: [-0.227, 1.063, -0.637, 1.45, -1.106, 1.315, 0.85, -0.643, -1.655, 0.597], z: [-1.634, 0.294, 0.683, -0.789, 0.555, -0.072, -0.775, -0.515, 0.913, -1.058] }
+          );
+          const r = lsModel(far, [num("x")], [num("z")]), same = lsModel(far, [num("x")], [num("z")], { method: "REML" });
+          cpTrue("enormous \u03C4\xB2: no infinite likelihood, the numbers of metafor", close(
+            [...r.gamma, ...r.se_gamma, ...r.beta, ...r.se_beta, r.LL, r.LL0, r.AIC, r.BIC],
+            [-2.1935204, 0.7393739, 0.9417646, 1.6245203, 0.0318883, 0.2943122, 0.1232273, 0.1383429, -4.273264, -4.3819262, 16.5465279, 16.8642941]
+          ));
+          cpTrue("enormous \u03C4\xB2: converged, no better solution", r.convergence.converged && r.better === null);
+          const even = lsModel(make(
+            [0.34, 0.04, 0.21, 0.94, 0.81, 0.44, 0.89, 0.02],
+            [0.019, 0.024, 0.16, 0.22, 0.11, 0.084, 0.02, 0.027],
+            { x: [-0.7, -0.5, 1.7, 1, 0.3, 0.2, 0.2, -0.8], z: [0.3, -1, -0.4, 0.6, 1.3, 0.4, 0.1, -0.3] }
+          ), [num("x")], [num("z")], { method: "REML" });
+          cpTrue("enormous \u03C4\xB2, similar weights: no infinite likelihood, the numbers of metafor", even.convergence.converged && close(
+            [...even.gamma, ...even.se_gamma, ...even.beta, ...even.se_beta, even.LL, even.LL0, even.AIC, even.BIC],
+            [-2.81764618, -1.38870682, 1.08401838, 2.14655389, 0.50608766, 0.24672033, 0.12159512, 0.17879433, -2.18531767, -2.39792823, 12.37063533, 11.53767321]
+          ));
+          cpTrue("LR test: twice the difference of the two log-likelihoods", close([r.LRchi2], [2 * (4.3819262 - 4.273264)]));
+          cpTrue("REML is the default", r.method === "REML" && JSON.stringify(r) === JSON.stringify(same));
+          const alone = lsModel(make([0.1, 0.5, 0.3, 0.9, -0.2, 0.4, 0.6, 1.4], [0.02, 0.03, 0.05, 0.04, 0.02, 0.06, 0.03, 0.05], { g: [..."aaaaaaab"] }), cat, cat, { method: "REML" });
+          const flat2 = (f) => f.convergence.converged === false && f.convergence.reason === "singular_hessian" && f.se_gamma.every(Number.isNaN) && Number.isNaN(f.QM_scaleP);
+          cpTrue("a category with one study: \u03B3 cannot be estimated", flat2(alone));
+          cpTrue("a category with one study: the rest as metafor", close([...alone.beta, alone.gamma[0], alone.se_beta[0], alone.LL, alone.AIC, alone.BIC], [0.35659296, 1.043407, -2.2626668, 0.14063161, -2.4507736, 12.901547, 12.068585]));
+          const uneven = lsModel(make([0.3, -6.6, 0.7, 0.4, 0.8, 0.4, 7.7, 13.5], [13e-5, 61, 26, 72e-5, 0.95, 0.011, 270, 500], { g: [..."aaaaaaab"] }), cat, cat, { method: "REML" });
+          cpTrue("a category with one study, unequal variances: \u03B3 cannot be estimated", flat2(uneven));
+          cpTrue("a category with one study, unequal variances: the rest as metafor", close([...uneven.beta, uneven.gamma[0], uneven.se_beta[0], uneven.LL], [0.3533184, 13.1466816, -5.6521746, 0.0414808, -7.8524058]));
+          const pair = (y2, v2) => lsModel(make(y2, v2, { g: [..."aaaaaabb"], h: [..."aaaaaabc"] }), cat, [{ key: "h", type: "categorical" }], { method: "REML" });
+          for (const [name, f, want] of [
+            ["unequal variances", pair([-0.14, -0.1, -0.12, 1.27, -0.24, 0.18, -0.2, -68.95], [1.4, 68e-5, 0.1, 83, 17e-4, 19e-7, 19e-5, 1500]), [-0.0568299, 0.1084777, -3.2659231, -8.9634214]],
+            ["ordinary variances", pair([-0.49, 0.31, -0.42, -0.05, -0.01, -0.7, -0.07, -0.01], [0.058, 0.06, 0.024, 0.023, 0.04, 0.19, 0.033, 51e-4]), [-0.1826835, 0.1288356, -2.978218, -0.7591172]]
+          ]) {
+            cpTrue(`two studies with a \u03C4\xB2 each in one category, ${name}: \u03B3 cannot be estimated`, flat2(f));
+            cpTrue(`two studies with a \u03C4\xB2 each in one category, ${name}: the rest as metafor`, close([f.beta[0], f.se_beta[0], f.gamma[0], f.LL], want));
+          }
+          cpTrue("the result says that REML does not determine \u03B3", alone.convergence.flat === true && uneven.convergence.flat === true);
+          const three = lsModel(make([0.1, 0.5, 0.3, 0.9, -0.2, 0.4, 0.6, 1.4, 0.2, 0.9], [0.02, 0.03, 0.05, 0.04, 0.02, 0.06, 0.03, 0.05, 0.04, 0.03], { g: [..."aaaaaaabbb"], h: [..."aaaaaaabcd"] }), cat, [{ key: "h", type: "categorical" }], { method: "REML" });
+          cpTrue("three studies with a \u03C4\xB2 each in one category: determined", three.convergence.flat === false);
+          cpTrue("ML: never flat in this way", lsModel(make([0.1, 0.5, 0.3, 0.9, -0.2, 0.4, 0.6, 1.4], [0.02, 0.03, 0.05, 0.04, 0.02, 0.06, 0.03, 0.05], { g: [..."aaaaaaab"] }), cat, cat, { method: "ML" }).convergence.flat === false);
+          const one = lsModel(make([0.1, 0.5, 0.3, 0.9, -0.2, 0.4, 0.6, 1.4], [0.02, 0.03, 0.05, 0.04, 0.02, 0.06, 0.03, 0.05], { g: [..."aaaaaaab"] }), cat, [], { method: "REML" });
+          cpTrue("a category with one study, one \u03C4\xB2: converged", one.convergence.converged && close([one.gamma[0], one.se_gamma[0]], [-2.2626668, 0.7329263]));
+          const slope = lsModel(make([0.1, 0.5, 0.3, 0.9, -0.2, 0.4, 0.6, 1.4], [0.02, 0.03, 0.05, 0.04, 0.02, 0.06, 0.03, 0.05], { g: [..."aaaaaaab"], x: [1.2, 0.4, 0.8, 2.1, 1.9, 0.3, 0.6, 1] }), cat, [num("x")], { method: "REML" });
+          cpTrue("a category with one study, a number for the scale: converged", slope.convergence.converged && !slope.convergence.flat && close([...slope.gamma, ...slope.se_gamma, ...slope.beta, ...slope.se_beta, slope.LL], [-6.0762121, 2.495492, 2.9666096, 1.7503394, 0.4059475, 0.9940525, 0.0982381, 0.2958147, -0.8017075]));
+          const x = [num("x"), num("z")], ls = lsModel(far, x, [], { ciMethod: "KH" }), reg = metaRegression(far, x, "REML", "KH");
+          cpTrue("without scale moderators: as metaRegression()", close([...ls.tau2_i, ...ls.beta, ...ls.se_beta, ...ls.pval_beta, ls.QM_loc, ls.LL, ls.AIC, ls.BIC], [...far.map(() => reg.tau2), ...reg.beta, ...reg.se, ...reg.pval, reg.QM, reg.LL, reg.AIC, reg.BIC], 1e-6));
+          const y = [0.45, 0.54, 0.17, 0.14, 0.51, 1.06, 0.04, 0.79, 1.57, 0.62], v = [0.028, 0.061, 0.04, 0.104, 0.099, 0.089, 0.132, 0.026, 0.151, 0.035], dose = [8, 13, 8, 1, 18, 3, 17, 7, 19, 1];
+          for (const c of [1, 0.01, 1e4]) {
+            const f = lsModel(make(y.map((e) => c * e), v.map((e) => c * c * e), { x: dose }), [num("x")], [num("x")], { method: "REML" }), units = (10 - 2) * Math.log(c);
+            cpTrue(`a better solution, effects \xD7 ${c}`, close([f.LL + units, (f.better?.LL ?? NaN) + units], [-4.2212852, -3.6765764]));
+          }
+          const three_z = make([1.237193, 0.6096116, 0.2736168, 1.090793, 0.7588847, -0.176138, -0.1880703, 2.907637, 0.5144226, 0.9560008], [0.25337, 0.30425, 0.19238, 0.12792, 0.15343, 0.019169, 0.20972, 0.35975, 0.18881, 0.18243], {
+            a: [-1.41, 0.5454, -0.7104, -0.06363, -1.645, 0.7846, 0.301, -0.4739, 1.116, -0.5097],
+            b: [-0.235, 0.8645, 2.339, 1.079, 1.974, 1.084, -0.1161, 0.04548, -0.2495, -0.4515],
+            c: [-0.1579, -1.487, 0.7424, 0.8197, 1.207, 0.4221, -0.4712, 0.3005, -0.7697, -0.8015]
+          });
+          for (const [method, shown, best] of [["REML", -8.1850116, -7.830389], ["ML", -8.5343274, -8.0488836]]) {
+            const f = lsModel(three_z, [], ["a", "b", "c"].map(num), { method });
+            cpTrue(`a better solution, three scale moderators, ${method}`, close([f.LL], [shown]) && close([f.better?.LL ?? NaN], [best], 1e-4));
+          }
+          const lone = (z, method, v2 = 0.05) => lsModel(make([0.1, 0.5, 0.3, 0.9, -0.2, 0.4, 1.9, -1.2], [0.02, 0.03, 0.05, 0.04, 0.02, 0.06, 0.03, v2], { g: [..."aaaaaabb"], z }), cat, [num("z")], { method });
+          const both = (f, one2, two) => f.convergence.converged && f.equal.length === 1 && [[f, f.equal[0]], [f.equal[0], f]].some(([s, t]) => close([...s.gamma, ...t.gamma, ...s.beta, ...t.beta], [one2, two, one2, two].flatMap((x2, i) => i < 2 ? x2.slice(0, 2) : x2.slice(2)), 1e-4));
+          const mirror = lone([0, 0, 0, 0, 0, 0, 1, -1], "REML");
+          cpTrue("two studies alone in a category: \u03B3 and \u2212\u03B3 fit equally well", both(mirror, [-2.163004526, 4.417303636, 0.3159352151, -1.499358627], [-2.163004526, -4.417303636, 0.3159352151, 1.57393981]));
+          cpTrue("  the estimates, SEs and p stay those of metafor", close([mirror.LL, Math.abs(mirror.gamma[1]), ...mirror.se_gamma, ...mirror.pval_gamma], [-4.470491055, 4.417303636, 0.7955626841, 1.633460326, 0.0065512066, 0.0068456422]));
+          cpTrue("  the same with other numbers for the moderator", both(lone([2, 2, 2, 2, 2, 2, 3, 1], "REML"), [-10.9976118, 4.417303636, 0.3159352151, -1.499358627], [6.671602746, -4.417303636, 0.3159352151, 1.57393981]));
+          cpTrue("  not a mirror image", both(lone([0, 0, 0, 0, 0, 0, 3, -1], "REML"), [-2.163004588, 1.471558616, 0.3159352142, -1.49129152], [-2.163004688, -4.417449804, 0.3159352128, 1.574387307]));
+          const many = lsModel(make(
+            [0.73, 0.7, -0.02, -0.12, -0.23, 0.83, -0.22, 0.62, 0.92, 0.2, 0.8, 0.23, 0.27, 0.3, 0.88, 0.23, 0.59, 0.09, 0.2, -0.14, 0.47, 0.46, 0.52, 1.38, 0.3, 0.87, 0.37, 0.32, 0.72, 1.05, -0.58, 0.64, 0.75, -0.15, 0.48, 0.03, 0.49, 0.88, 0.67, 0.39, 0.48, 0.22, -0.6, 0.04, 0.39, -0.3, 0.23, 0.02, -1.01, 1.74],
+            [0.053, 0.083, 0.037, 0.061, 0.068, 0.029, 0.085, 0.06, 0.109, 0.078, 0.117, 0.022, 0.031, 0.069, 0.021, 0.022, 0.118, 0.097, 0.078, 0.055, 0.027, 0.051, 0.074, 0.11, 0.03, 0.073, 0.075, 0.036, 0.035, 0.087, 0.101, 0.046, 0.08, 0.111, 0.07, 0.051, 0.114, 0.095, 0.1, 0.087, 0.027, 0.077, 0.057, 0.028, 0.046, 0.102, 0.082, 0.025, 0.025, 0.094],
+            { g: [..."a".repeat(48), "b", "b"], z: [...Array(48).fill(0), 3, -1] }
+          ), cat, [num("z")], { method: "REML" });
+          cpTrue("  50 studies, not a mirror image", close([many.LL], [-26.598995333]) && both(many, [-2.360355658, -4.367697716, 0.35680359, -1.357712619], [-2.36035599, 1.454913133, 0.356803589, 1.341003304]));
+          const zeroRows = make([0.1, 0.9, 0.3, 1.2, -0.4, 0.4, 0.3, 0.31, 0.29, 0.3, 0.32, 1.9, -1.2], [0.02, 0.03, 0.05, 0.04, 0.02, 0.06, 0.03, 0.05, 0.04, 0.03, 0.04, 0.03, 0.05], { l: [..."aaaaaaaaaaabb"], g: [..."aaaaaabbbbbaa"], z: [...Array(11).fill(0), 1, -1] });
+          const zero = lsModel(zeroRows, [{ key: "l", type: "categorical" }], [...cat, num("z")]);
+          cpTrue("one infinite scale coefficient: SEs of the others", close([zero.LL, zero.gamma[0], Math.abs(zero.gamma[2]), zero.se_gamma[0], zero.se_gamma[2], zero.pval_gamma[2], zero.scaleModTests[1].QM], [-3.767781406, -1.34168063, 3.595373055, 0.648582132, 1.569008818, 0.021934904, 5.250941137]));
+          cpTrue("  not converged, none for the infinite one, and its name", zero.convergence.converged === false && zero.convergence.reason === "singular_hessian" && zero.convergence.withoutSE.join() === "g:b" && [zero.se_gamma[1], zero.zval_gamma[1], zero.pval_gamma[1], ...zero.ci_gamma[1], ...zero.vcov_gamma[1], zero.vcov_gamma[0][1], zero.QM_scale, zero.QM_scaleP, zero.scaleModTests[0].QM].every(Number.isNaN) && close([zero.vcov_gamma[0][2], zero.vcov_gamma[2][0]].map((v2) => v2 * Math.sign(zero.gamma[2])), [-0.421293212, -0.421293212]));
+          cpTrue("  another solution fits exactly as well: also said then", zero.equal.length === 1 && close([zero.equal[0].gamma[2], Math.abs(zero.beta[1] - zero.equal[0].beta[1])], [-zero.gamma[2], 1.571380719 + 1.498183368]));
+          const inZero = lsModel(zeroRows.map((r2, i) => i > 10 ? { ...r2, mods: { ...r2.mods, g: "b" } } : r2), [{ key: "l", type: "categorical" }], [...cat, num("z")]), sides = [inZero, ...inZero.equal].sort((a, c) => a.beta[1] - c.beta[1]);
+          cpTrue("  a coefficient that is infinite to either side", inZero.convergence.withoutSE.join() === "g:b,z" && sides.length === 2 && close([inZero.LL, sides[0].beta[1], sides[1].beta[1], inZero.gamma[0], inZero.se_gamma[0]], [-3.7677814061, -1.5004981, 1.5736954, -1.341681, 0.6485821]) && sides[0].gamma[2] > 0 && sides[1].gamma[2] < 0);
+          const slopeRows = make(
+            [1.007, 0.26, 0.413, 0.61, 0.473, 0.234, 0.619, 0.667, 0.222, 0.308, 0.351, 0.158, 7e-3, -0.302, 0.44, 0.314, -0.81],
+            [0.031, 0.049, 0.105, 0.088, 0.087, 0.019, 0.145, 0.022, 0.019, 0.158, 0.018, 0.1, 0.106, 0.155, 0.159, 0.03, 0.151],
+            { x: [0.64, -0.03, -1.05, 1.47, -0.05, 0.01, 1, 1.23, -0.12, -0.44, -0.07, -1.96, 0.91, 0.35, 0.21, 0.04, -0.23], g: [..."abccacccaacacbcba"] }
+          );
+          const steep = lsModel(slopeRows, [], [num("x"), ...cat], { method: "ML" });
+          cpTrue("  a study far down a slope keeps its own \u03C4\xB2", steep.convergence.withoutSE?.join() === "g:b" && close(
+            [steep.LL, ...[0, 1, 3].flatMap((j) => [steep.gamma[j], steep.se_gamma[j], steep.pval_gamma[j]])],
+            [-3.173251517, -4.3328011, 3.824252, 0.25722, 5.4554514, 6.085899, 0.37003, -5.1143337, 4.469072, 0.25246]
+          ));
+          cpTrue("no field withoutSE if all coefficients have an SE, or none", [mirror, alone, lsModel(zeroRows.slice(6, 11), [], [])].every((f) => f.convergence.withoutSE === null));
+          const typo = lsModel(make([191660, -1.4864, -0.47543, 0.76249, -0.71258, -1.3935, 0.40133], [0.09964, 0.1112, 0.06969, 0.03293, 0.1009, 0.02647, 0.1085], {
+            a: [1.62, -1.22, 0.25, -1.21, -0.42, 1.05, 0.33],
+            b: [-1.87, -0.48, 0.14, 0.76, 0.28, -2.58, 0.79],
+            z: [0.04, 0.52, 0.29, 1.5, 0.36, -1.99, 0.09],
+            w: [-0.78, -0.94, 0.15, 0.76, 0.4, 0.75, -1.03]
+          }), [num("a"), num("b")], [num("z"), num("w")], { method: "REML" });
+          cpTrue("  an enormous effect: no other solution", typo.convergence.converged && close(typo.gamma, [4.466715, -9.643725, -24.4369], 1e-4) && typo.equal.length === 0);
+          cpTrue("  ML, the same variance", close(lone([0, 0, 0, 0, 0, 0, 1, -1], "ML", 0.03).equal.flatMap((f) => f.gamma.map(Math.abs)), [2.407060163, 4.687800333], 1e-4));
+          cpTrue("  ML, other variances, and data without such studies: none", lone([0, 0, 0, 0, 0, 0, 1, -1], "ML").equal.length === 0 && [r, even, ls].every((f) => f.equal.length === 0));
+          const other = lsModel(far, [num("x")], [num("z")], { method: "DL" });
+          cpTrue("another estimator: an error, no numbers", /REML or ML/.test(other.error) && other.rankDeficient && other.method === "DL" && [other.LL, other.AIC, other.BIC, ...other.beta, ...other.gamma].every(Number.isNaN));
         }
         console.log("--- the same data on a larger scale ---");
         {
@@ -33534,12 +34148,14 @@ structure then.</p>`,
             { name: "a better solution", best: 5.8958998, better: true, yi: [0.45, 0.54, 0.17, 0.14, 0.51, 1.06, 0.04, 0.79, 1.57, 0.62], vi: [0.028, 0.061, 0.04, 0.104, 0.099, 0.089, 0.132, 0.026, 0.151, 0.035], x: [8, 13, 8, 1, 18, 3, 17, 7, 19, 1] }
           ];
           for (const { name, best, better, yi: yi2, vi, x: x2 } of sets) for (const c of [1, 0.01, 1e-3, 1e-4, 1e4]) {
-            const r = lsModel(yi2.map((y2, i) => ({ yi: c * y2, vi: c * c * vi[i], mods: { x: x2[i] } })), [], [{ key: "x", type: "continuous" }]).better;
+            const r = lsModel(yi2.map((y2, i) => ({ yi: c * y2, vi: c * c * vi[i], mods: { x: x2[i] } })), [], [{ key: "x", type: "continuous" }], { method: "ML" }).better;
             cpTrue(`${name}, effects \xD7 ${c}`, better ? Math.abs(r?.LL + constant(yi2.length) + yi2.length * Math.log(c) - best) < 1e-5 : r === null);
           }
           const y = [0.103, 0.11, -0.123, 0.427, 566e-5, 0.148, 0.343, 0.123, 0.0216, 0.0149, 0.0599, 0.567, 0.11, 0.25, 0.0312, 0.123, 0.0157, -0.178, 0.0545, 0.252], v = [0.116, 0.102, 0.11, 0.0694, 0.0309, 0.037, 0.0727, 0.0361, 0.0416, 0.121, 0.155, 0.145, 0.0575, 0.155, 0.113, 0.105, 0.0525, 0.0974, 0.0274, 0.162], x = [6.97, 2.02, 0.75, 6.59, 10.2, 18.5, 9.94, 10.7, 13.7, 3.18, 2.28, 13.1, 8.99, 7.61, 12.1, 13.9, 16.7, 8.49, 2.07, 5.61];
-          const limited = (c) => lsModel(y.map((yi2, i) => ({ yi: c * yi2, vi: c * c * v[i], mods: { x: x[i] } })), [], [{ key: "x", type: "continuous" }]).better;
-          cpTrue("the limit on \u03C4\xB2 keeps the estimates from the best solution: a warning", Math.abs(limited(1e-3)?.LL + constant(y.length) - 160.5214408) < 1e-5 && limited(1) === null);
+          for (const c of [1, 1e-3]) {
+            const f = lsModel(y.map((yi2, i) => ({ yi: c * yi2, vi: c * c * v[i], mods: { x: x[i] } })), [], [{ key: "x", type: "continuous" }], { method: "ML" });
+            cpTrue(`the numbers of metafor in very small units too, effects \xD7 ${c}`, Math.abs(f.LL + constant(y.length) + y.length * Math.log(1e3 * c) - 160.5214408) < 1e-5 && f.better === null);
+          }
         }
         for (const [label, fn] of [
           ["halfNormalSelModel", halfNormalSelModel],
@@ -33628,6 +34244,10 @@ structure then.</p>`,
             const fd = regressionFittedData(reportArgs.reg);
             return d.metaLine + d.metaExtra + buildTableAPA(1, "Meta-Regression", d.coef.headers, d.coef.rows, d.coef.note ?? "") + (d.modTests ? buildTableAPA(2, "Per-Moderator Omnibus Tests", d.modTests.headers, d.modTests.rows, d.modTests.note) : "") + buildTableAPA(3, "Fitted Values", fd.headers, fd.rows.map((row) => row.cells), fd.note);
           }
+          if (name === "locationScale") {
+            const d = locationScaleData(reportArgs.ls, reportArgs.ciLevel, locationScaleNote(reportArgs), reportArgs.studies);
+            return d.metaLine + [d.locCoef, d.scaleCoef, d.modTests, d.fitted].filter(Boolean).map((t, i) => buildTableAPA(i + 1, "Location-Scale Model", t.headers, t.rows, t.note)).join("");
+          }
           if (name === "influence") {
             const d = influenceData(reportArgs);
             if (!d) return "";
@@ -33688,10 +34308,10 @@ structure then.</p>`,
             return buildTableAPA(1, d.title, d.headers, d.rows, "");
           }
           return "";
-        }, runParityFixture = function(fixture2) {
-          console.log(`--- ${fixture2.name} ---`);
-          if (fixture2.mode === "mv") {
-            const { rawData: rawData2, mvOpts, expected: expected2 } = fixture2;
+        }, runParityFixture = function(fixture3) {
+          console.log(`--- ${fixture3.name} ---`);
+          if (fixture3.mode === "mv") {
+            const { rawData: rawData2, mvOpts, expected: expected2 } = fixture3;
             const V = vcalc(rawData2, { rho: mvOpts.rho });
             const r2 = mvMeta(rawData2, V, mvOpts);
             if (r2.error) {
@@ -33725,7 +34345,7 @@ structure then.</p>`,
             if (!fixtureOk2) onParityFail();
             return;
           }
-          const { name, rawData, type, opts, reportSettings = {}, expected } = fixture2;
+          const { name, rawData, type, opts, reportSettings = {}, expected, says = [] } = fixture3;
           const studies = computeStudies(rawData, type);
           if (!studies.length) {
             console.log("  FAIL: no valid studies after compute");
@@ -33766,6 +34386,11 @@ structure then.</p>`,
               console.log(`  ok  ${label}${skipDocx ? " (HTML; DOCX image-gated)" : ""}`);
             }
           }
+          for (const { section, text } of says) {
+            const missing = [["HTML", sectionHtml(section, reportArgs)], ["DOCX", extractWt(docSectionXML(section, reportArgs))]].filter(([, t]) => !t.includes(text)).map(([where]) => where);
+            console.log(missing.length ? `  FAIL: ${section} ${missing.join(" + ")} does not say "${text}"` : `  ok  says "${text}"`);
+            if (missing.length) fixtureOk = false;
+          }
           if (!fixtureOk) onParityFail();
         };
         console.log("\n===== EXPORT PARITY TESTS =====\n");
@@ -33789,6 +34414,8 @@ structure then.</p>`,
         runParityFixture(fixture_binary_bias_default);
         runParityFixture(fixture_glmm_default);
         runParityFixture(fixture_glmmRegression_default);
+        runParityFixture(fixture_location_scale_default);
+        runParityFixture(perModerator);
         console.log(parityPass ? "\n\u2705 ALL EXPORT PARITY TESTS PASSED" : "\n\u274C SOME EXPORT PARITY TESTS FAILED");
         console.log("\n===== SINGULAR-MATRIX GUARDING UNIT TESTS =====\n");
         let singPass = true;
@@ -33852,7 +34479,7 @@ structure then.</p>`,
             { label: "S5", yi: -0.218, vi: 0.051, zero: 0 },
             { label: "S6", yi: -0.786, vi: 7e-3, zero: 0 }
           ];
-          const r = lsModel(rows, [], [{ key: "zero", type: "continuous" }], { alpha: 0.05 });
+          const r = lsModel(rows, [], [{ key: "zero", type: "continuous" }], { method: "ML", alpha: 0.05 });
           singChkTrue("lsModel zero scale mod \u2192 converged:false", r.convergence?.converged === false);
           singChkTrue("lsModel zero scale mod \u2192 reason:'singular_hessian'", r.convergence?.reason === "singular_hessian");
         }
@@ -33998,8 +34625,8 @@ structure then.</p>`,
           near("RVE, large units: \u03C9\xB2", r.omega2, 5873034143e3, 1e-6);
           near("RVE, large units: estimate", r.est, 2842785841e-3, 1e-6);
         }
-        exTrue("location-scale model, 2 studies: reason", /[Ii]nsufficient/.test(lsModel(set(Y.slice(0, 2)), [], [reg("x")], {}).error ?? ""));
-        exTrue("location-scale model, constant moderator: reason", /[Cc]ollinear/.test(lsModel(set(Y).map((s) => ({ ...s, x: 5 })), [], [reg("x")], {}).error ?? ""));
+        exTrue("location-scale model, 2 studies: reason", /[Ii]nsufficient/.test(lsModel(set(Y.slice(0, 2)), [], [reg("x")], { method: "ML" }).error ?? ""));
+        exTrue("location-scale model, constant moderator: reason", /[Cc]ollinear/.test(lsModel(set(Y).map((s) => ({ ...s, x: 5 })), [], [reg("x")], { method: "ML" }).error ?? ""));
         exTrue("pooling without studies: reason", !!meta([], "REML").error);
         exTrue("Egger, equal SEs: no line", eggerTest(set(Y, Array(10).fill(0.04))).singularMatrix === true);
         {
@@ -34073,7 +34700,7 @@ structure then.</p>`,
         }
         {
           const y = [244.36, -547.91, -240.75, -41.723, -180.14, -257.56, 110.99, -70.699], x = [0.168, 2.298, 0.591, -0.401, 0.026, 0.564, -0.857, -0.471], d = y.map((yi2, i) => ({ yi: yi2, vi: [1e-8, 5700, 6940, 10700, 9860, 11900, 13600, 12300][i], x: x[i] }));
-          const r = metaRegression(d, [reg("x")], "DL"), ls = lsModel(d, [reg("x")], [], {}), mean2 = ls.tau2_i.reduce((a, b) => a + b, 0) / 8, typical = r.tau2 * (100 / 94.63046274049738 - 1);
+          const r = metaRegression(d, [reg("x")], "DL"), ls = lsModel(d, [reg("x")], [], { method: "ML" }), mean2 = ls.tau2_i.reduce((a, b) => a + b, 0) / 8, typical = r.tau2 * (100 / 94.63046274049738 - 1);
           near("regression, one tiny variance: \u03C4\xB2", r.tau2, 83204.26401430008, 1e-9);
           near("regression, one tiny variance: I\xB2", r.I2, 94.63046274049738, 1e-9);
           near("location-scale model, one tiny variance: I\xB2", ls.I2, 100 * mean2 / (mean2 + typical), 1e-9);
@@ -34544,9 +35171,9 @@ structure then.</p>`,
   };
 
   // js/ui/ui-render.js
-  var _badgeHTML = (badge) => badge ? `<div class="convergence-warning">\u26A0 ${badge.text}</div>` : "";
-  function renderConvergenceBadge(convergence, better) {
-    return _badgeHTML(convergenceBadge(convergence, better));
+  var _badgeHTML = (badge) => badge ? `<div class="convergence-warning">\u26A0 ${escapeHTML(badge.text)}</div>` : "";
+  function renderConvergenceBadge(convergence, better, equal) {
+    return _badgeHTML(convergenceBadge(convergence, better, equal));
   }
   function buildTag(label, onRemove, title = "Remove") {
     const span = document.createElement("span");
@@ -34572,6 +35199,11 @@ structure then.</p>`,
     return note ? `<div class="reg-note">\u2139 ${escapeHTML(note)}</div>` : "";
   };
   var _noteHTML = (note) => note ? `<div class="reg-note">\u2139 ${escapeHTML(note)}</div>` : "";
+  var _studyNoteHTML = (reg, studies) => {
+    const note = regressionStudyNote(reg, studies);
+    return note && (!reg.isGLMM || reg.kMissing > 0) ? `<div class="reg-note reg-warn">\u26A0 ${note}</div>` : _noteHTML(note);
+  };
+  var _richHTML = (s) => cellRich(s).map((r) => r.italic ? `<em>${escapeHTML(r.text)}</em>` : r.sub ? `<sub>${escapeHTML(r.text)}</sub>` : escapeHTML(r.text)).join("");
   var _ciLabel = (alpha) => fmtLevel(alpha) + " CI";
   function buildGLMMPooledHTML({ m, profile, studies, method, ciMethod, alpha }) {
     const ciLevel = fmtLevel(alpha).slice(0, -1), ciLbl = _ciLabel(alpha);
@@ -34761,7 +35393,7 @@ structure then.</p>`,
       <div class="contrast-result"></div>
     </details>`;
   }
-  function renderLocationScalePanel(ls, kExcluded = 0, alpha = 0.05, note = "") {
+  function renderLocationScalePanel(ls, studies, alpha = 0.05, note = "") {
     const panel = document.getElementById("regressionPanel");
     const section = document.getElementById("regressionSection");
     section.style.display = "";
@@ -34770,7 +35402,7 @@ structure then.</p>`,
       <div class="reg-header">
         <span class="reg-title">Location-Scale Model${hBtn("diag.locationscale")}</span>
       </div>
-      <div class="reg-body"><div class="reg-note reg-warn">\u26A0 ${escapeHTML(regressionProblem(ls).text)}</div></div>`;
+      <div class="reg-body"><div class="reg-note reg-warn">\u26A0 ${escapeHTML(regressionProblem(ls).text)}</div>${_studyNoteHTML(ls, studies)}</div>`;
       return;
     }
     const statLabel = (df) => ls.dist === "t" ? `<em>t</em>(${df})` : "<em>z</em>";
@@ -34813,25 +35445,33 @@ structure then.</p>`,
       <td>${tau2(ls.tau2_i[i])}</td>
     </tr>`).join("");
     }
-    const excWarn = kExcluded > 0 ? `<div class="reg-note reg-warn">\u26A0 ${kExcluded} ${kExcluded === 1 ? "study" : "studies"} excluded (missing moderator value${kExcluded === 1 ? "" : "s"}).</div>` : "";
     const QM_locRow = ls.p > 1 && isFinite(ls.QM_loc) ? ` &nbsp;\xB7&nbsp; <em>Q</em>M<sub>loc</sub> ${QMlabelLoc(ls.QM_locDf)} = ${fmt(ls.QM_loc)}, <em>p</em> ${regFmtP(ls.QM_locP, true)}` : "";
     const QM_scaleRow = ls.q > 1 && isFinite(ls.QM_scale) ? ` &nbsp;\xB7&nbsp; <em>Q</em>M<sub>scale</sub> ${QMlabelScale(ls.QM_scaleDf)} = ${fmt(ls.QM_scale)}, <em>p</em> ${regFmtP(ls.QM_scaleP, true)}` : "";
     const lrRow = ls.q > 1 && isFinite(ls.LRchi2) ? `<br><span style="color:var(--fg-muted);font-size:0.93em">LR test (scale mods): \u03C7\xB2(${ls.LRdf}) = ${fmt(ls.LRchi2)}, <em>p</em> ${regFmtP(ls.LRp, true)}</span>` : "";
     const fRows = fittedRows();
+    const tests = scaleTermTests(ls);
+    const modTestsBlock = !tests ? "" : `
+      <details${tests.rows.some((t) => t.why) ? " open" : ""}>
+        <summary>Per-moderator tests (${tests.rows.length})</summary>
+        <table class="reg-table">
+          <thead><tr>${tests.headers.map((h) => `<th>${h}</th>`).join("")}</tr></thead>
+          <tbody>${tests.rows.map((t) => `<tr><td>${t.model}</td><td>${escapeHTML(t.name)}</td>${t.why ? `<td colspan="3"><i>${t.why}</i></td>` : `${t.cells.map((c) => `<td>${_richHTML(c)}</td>`).join("")}<td>${regFmtP(t.p)}</td>`}</tr>`).join("")}</tbody>
+        </table>
+      </details>`;
     panel.innerHTML = `
     <div class="reg-header">
       <span class="reg-title">Location-Scale Model${hBtn("diag.locationscale")}</span>
-      <span class="reg-meta">k = ${ls.k} &nbsp;\xB7&nbsp; ML &nbsp;\xB7&nbsp; ${REG_CI_LABEL[ls.test]}</span>
+      <span class="reg-meta">k = ${ls.k} &nbsp;\xB7&nbsp; ${ls.method} &nbsp;\xB7&nbsp; ${REG_CI_LABEL[ls.test]}</span>
     </div>
     <div class="reg-het">
       ${tau2rng} &nbsp;\xB7&nbsp; I\xB2 = ${fmtPct(ls.I2)}
       &nbsp;\xB7&nbsp; <em>Q</em>E(${ls.QEdf}) = ${fmt(ls.QE)}, <em>p</em> ${regFmtP(ls.QEp, true)}
       ${QM_locRow}${QM_scaleRow}
       ${lrRow}
-      <br><span style="color:var(--fg-muted);font-size:0.93em">LL = ${fmt(ls.LL)} (ML; log \u03C4\xB2\u1D62 = Z\u1D62\u03B3)</span>
+      <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmtIC(ls.AIC)} &nbsp;\xB7&nbsp; BIC&nbsp;=&nbsp;${fmtIC(ls.BIC)} &nbsp;\xB7&nbsp; LL&nbsp;=&nbsp;${fmt(ls.LL)}&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${locationScaleCompare(ls)})</span></span>
     </div>
     <div class="reg-body">
-      ${_noteHTML(note)}${renderConvergenceBadge(ls.convergence, ls.better)}${_badgeHTML(betterSolutionNote(ls))}${_noteHTML(exactFitNote(ls))}${excWarn}
+      ${_noteHTML(note)}${renderConvergenceBadge(ls.convergence, ls.better, ls.equal)}${_badgeHTML(betterSolutionNote(ls))}${_badgeHTML(equalSolutionNote(ls))}${_noteHTML(exactFitNote(ls))}${_studyNoteHTML(ls, studies)}
       <p style="margin:4px 0 2px;font-weight:600;font-size:0.95em">Location model \u2014 E[y\u1D62] = X\u1D62\u03B2</p>
       <table class="reg-table">
         <thead><tr>
@@ -34861,28 +35501,7 @@ structure then.</p>`,
           <tbody>${fRows}</tbody>
         </table>
       </details>` : ""}
-      ${ls.locModTests.length + ls.scaleModTests.length > 0 ? (() => {
-      function modTestRows(tests, QMlabel) {
-        return tests.map((mt) => {
-          if (mt.QMdf === 0) return `<tr><td>${escapeHTML(mt.name)}</td><td colspan="3"><i>degenerate (\u2264 1 level)</i></td></tr>`;
-          return `<tr>
-              <td>${escapeHTML(mt.name)}</td>
-              <td>${fmt(mt.QM)}</td>
-              <td>${QMlabel(mt.QMdf)}</td>
-              <td>${regFmtP(mt.QMp)}</td>
-            </tr>`;
-        }).join("");
-      }
-      const locBlock = ls.locModTests.length > 0 ? `<p style="margin:6px 0 2px;font-weight:600;font-size:0.93em">Location model</p>
-             <table class="reg-table"><thead><tr>
-               <th>Moderator</th><th><em>Q</em>M (Wald)</th><th>df</th><th><em>p</em></th>
-             </tr></thead><tbody>${modTestRows(ls.locModTests, QMlabelLoc)}</tbody></table>` : "";
-      const scaleBlock = ls.scaleModTests.length > 0 ? `<p style="margin:8px 0 2px;font-weight:600;font-size:0.93em">Scale model</p>
-             <table class="reg-table"><thead><tr>
-               <th>Moderator</th><th><em>Q</em>M (Wald)</th><th>df</th><th><em>p</em></th>
-             </tr></thead><tbody>${modTestRows(ls.scaleModTests, QMlabelScale)}</tbody></table>` : "";
-      return `<details><summary>Per-moderator tests</summary>${locBlock}${scaleBlock}</details>`;
-    })() : ""}
+      ${modTestsBlock}
       ${_contrastBlock(
       ls.locColNames,
       "ls-contrast-section",
@@ -34902,7 +35521,7 @@ structure then.</p>`,
       </details>` : ""}
     </div>`;
   }
-  function renderRegressionPanel(reg, method, ciMethod, kExcluded = 0, mods = [], alpha = 0.05, studies = [], note = "") {
+  function renderRegressionPanel(reg, method, ciMethod, mods = [], alpha = 0.05, studies = [], note = "") {
     const panel = document.getElementById("regressionPanel");
     const section = document.getElementById("regressionSection");
     if (!mods.length) {
@@ -34910,8 +35529,7 @@ structure then.</p>`,
       return;
     }
     section.style.display = "";
-    const studyNote = regressionStudyNote(reg);
-    const studyNoteHTML = !studyNote ? "" : reg.kMissing > 0 ? `<div class="reg-note reg-warn">\u26A0 ${studyNote}</div>` : _noteHTML(studyNote);
+    const studyNoteHTML = _studyNoteHTML(reg, studies);
     const problem = regressionProblem(reg);
     if (problem) {
       panel.innerHTML = `
@@ -34928,17 +35546,16 @@ structure then.</p>`,
     const QMrow = reg.p > 1 ? ` &nbsp;\xB7&nbsp; <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> ${regFmtP(reg.QMp, true)}` : "";
     const mccMethod = document.getElementById("mccMethod")?.value ?? "none";
     const rawModPs = Array.isArray(reg.modTests) ? reg.modTests.map((mt) => mt.QMp) : [];
-    const adjModPs = mccMethod !== "none" && rawModPs.length > 1 ? adjustPvals(rawModPs, mccMethod) : null;
+    const adjModPs = mccMethod !== "none" && rawModPs.length > 1 && rawModPs.some(isFinite) ? adjustPvals(rawModPs, mccMethod) : null;
     const rows = buildRegCoeffRows(reg, adjModPs, mods);
     const fittedRows = buildRegFittedRows(reg);
     const lowDfWarning = reg.QEdf < 3 ? `<div class="reg-note reg-warn">\u26A0 Very few residual df (k \u2212 p = ${reg.QEdf}) \u2014 estimates may be unreliable.</div>` : "";
-    const excludedWarning = kExcluded > 0 ? `<div class="reg-note reg-warn">\u26A0 ${kExcluded} ${kExcluded === 1 ? "study" : "studies"} excluded from regression (missing moderator value${kExcluded === 1 ? "" : "s"}).</div>` : "";
     const vifWarning = isFinite(reg.maxVIF) && reg.maxVIF > 10 ? `<div class="reg-note reg-warn">\u26A0 High collinearity detected (max VIF = ${fmt(reg.maxVIF, 2)}) \u2014 coefficient estimates may be unstable.</div>` : "";
     const clusterRegNote = reg.isClustered ? `<div class="reg-note" style="margin:2px 0 6px">Cluster-robust SEs active (C&nbsp;=&nbsp;${reg.clustersUsed} cluster${reg.clustersUsed === 1 ? "" : "s"}${reg.allSingletons ? " \u2014 all singletons (HC-robust)" : ""}).</div>` : reg.robustError ? `<div class="reg-note reg-warn">\u26A0 Cluster-robust SE: ${reg.robustError}</div>` : _noteHTML(reg.isGLMM && clusterProblem(reg, studies, "regression")?.text);
     const mccLabel = mccMethod === "bonferroni" ? "Bonferroni" : mccMethod === "holm" ? "Holm" : "";
     const hasAdjPs = adjModPs !== null && adjModPs.length > 0;
     const hasLRT = hasRegressionLrt(reg);
-    const modTestsBlock = mods.length >= 2 && Array.isArray(reg.modTests) && reg.modTests.length > 0 ? `<details>
+    const modTestsBlock = showsTermTests(reg.modTests) ? `<details${reg.modTests.some(noTermTest) ? " open" : ""}>
         <summary>Per-moderator tests (${reg.modTests.length}${hasAdjPs ? `, ${mccLabel} adj.` : ""})</summary>
         <table class="reg-table">
           <thead><tr>
@@ -34953,7 +35570,7 @@ structure then.</p>`,
           <tbody>
             ${reg.modTests.map((mt, mi) => {
       if (mt.QMdf === 0) {
-        return `<tr><td>${escapeHTML(mt.name)}</td><td colspan="${(hasAdjPs ? 1 : 0) + (hasLRT ? 2 : 0) + 3}"><i>degenerate (\u2264 1 level)</i></td></tr>`;
+        return `<tr><td>${escapeHTML(mt.name)}</td><td colspan="${(hasAdjPs ? 1 : 0) + (hasLRT ? 2 : 0) + 3}"><i>${noTermTest(mt)}</i></td></tr>`;
       }
       const dfLabel = reg.QMdist === "F" ? `F(${mt.QMdf},\u2009${reg.QEdf})` : `\u03C7\xB2(${mt.QMdf})`;
       const lrtStatCell = hasLRT ? `<td>${fmt(mt.lrt)}</td>` : "";
@@ -34972,7 +35589,7 @@ structure then.</p>`,
           </tbody>
         </table>
         ${hasLRT ? `<div class="reg-note">${reg.isGLMM ? regressionLrtNote(reg) : "LRT\u202F=\u202FLikelihood Ratio Test; uses ML estimation internally regardless of \u03C4\xB2 method selected."}</div>` : ""}
-        ${hasAdjPs ? `<div class="reg-note">${mccLabel} correction applied across m\u2009=\u2009${rawModPs.length} moderator tests.</div>` : ""}
+        ${hasAdjPs ? `<div class="reg-note">${mccLabel} correction applied across m\u2009=\u2009${termTestCount(reg)} moderator test${termTestCount(reg) === 1 ? "" : "s"}.</div>` : ""}
       </details>` : "";
     const robustHeaders = reg.isClustered ? `<th>Rob. SE</th><th>Rob. <em>t</em></th><th>Rob. <em>p</em></th><th>Rob. ${_ciLabel(alpha)}</th>` : "";
     panel.innerHTML = `
@@ -34985,10 +35602,10 @@ structure then.</p>`,
       ${reg.p > 1 ? `&nbsp;\xB7&nbsp; R\xB2 = ${fmtPct(reg.R2 * 100)}` : ""}
       &nbsp;\xB7&nbsp; <em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${regFmtP(reg.QEp, true)}
       ${QMrow}
-      <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmtIC(reg.AIC)} &nbsp;\xB7&nbsp; BIC&nbsp;=&nbsp;${fmtIC(reg.BIC)} &nbsp;\xB7&nbsp; LL&nbsp;=&nbsp;${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` &nbsp;\xB7&nbsp; KH&nbsp;<em>s</em>\xB2&nbsp;=&nbsp;${fmt(reg.s2)}` : ""}${reg.isGLMM ? "" : `&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${shownMethod}; compare ${method === "REML" ? "models with same predictors only" : "any nested models"})</span>`}</span>
+      <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmtIC(reg.AIC)} &nbsp;\xB7&nbsp; BIC&nbsp;=&nbsp;${fmtIC(reg.BIC)} &nbsp;\xB7&nbsp; LL&nbsp;=&nbsp;${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` &nbsp;\xB7&nbsp; KH&nbsp;<em>s</em>\xB2&nbsp;=&nbsp;${fmt(reg.s2)}` : ""}${reg.isGLMM ? "" : `&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${shownMethod}; ${regressionCompare(shownMethod)})</span>`}</span>
     </div>
     <div class="reg-body">
-      ${renderConvergenceBadge(reg.convergence)}${_noteHTML(note)}${_noteHTML(exactFitNote(reg))}${clusterRegNote}${reg.isGLMM ? studyNoteHTML : excludedWarning}${lowDfWarning}${vifWarning}
+      ${renderConvergenceBadge(reg.convergence)}${_noteHTML(note)}${_noteHTML(exactFitNote(reg))}${clusterRegNote}${studyNoteHTML}${lowDfWarning}${vifWarning}
       <table class="reg-table">
         <thead><tr>
           <th>Term</th><th>\u03B2</th><th>SE</th><th>${statLabel}</th>
@@ -35451,7 +36068,7 @@ structure then.</p>`,
     if (nMods > 0 && Array.isArray(reg.modTests)) {
       modRows = reg.modTests.map((mt, mi) => {
         if (mt.QMdf === 0 || !mt.colIdxs || mt.colIdxs.length === 0)
-          return `<tr><td>${escapeHTML(mt.name)}</td><td colspan="2"><i>degenerate</i></td></tr>`;
+          return `<tr><td>${escapeHTML(mt.name)}</td><td colspan="2"><i>${noTermTest(mt)}</i></td></tr>`;
         const mp = permModPval(permResult, mi, mt.QM);
         const dfLabel = reg.QMdist === "F" ? `F(${mt.QMdf},\u2009${reg.QEdf})` : `\u03C7\xB2(${mt.QMdf})`;
         return `<tr>
@@ -40971,16 +41588,15 @@ structure then.</p>`,
     renderPCurvePanel(pcurve, { theme: appState.plotTheme });
     renderPUniformPanel(puniform, m, profile, { theme: appState.plotTheme, ciLabel: `${ciLevel}% CI` });
     renderSelectionModelPanel(selResult, selectionLabel(selModeVal, selPreset), profile, ciLevel, ivMethod);
-    const kExcluded = reg ?? ls ? studies.length - (reg ?? ls).k : 0;
     if (ls) {
       appState.results.reg = null;
       appState.results.ls = ls.rankDeficient ? null : ls;
-      renderLocationScalePanel(ls, kExcluded, alpha, inverseVarianceNote(ctx, ivMethod ? void 0 : ""));
+      renderLocationScalePanel(ls, studies, alpha, locationScaleNote({ ...ctx, method }));
     } else {
       appState.results.ls = null;
       appState.results.reg = _withNumbers(reg);
       const _allTermMods = [...moderators, ...interactions.map((ix) => ({ name: ix.name }))];
-      renderRegressionPanel(reg ?? {}, method, ciMethod, kExcluded, _allTermMods, alpha, studies, ctx.m.isMH || ctx.m.isPeto ? ivNote : "");
+      renderRegressionPanel(reg ?? {}, method, ciMethod, _allTermMods, alpha, studies, ctx.m.isMH || ctx.m.isPeto ? ivNote : "");
     }
     document.getElementById("permSection").style.display = appState.results.reg && !appState.results.reg.isGLMM ? "" : "none";
     appState.results.alpha = alpha;
@@ -41073,7 +41689,8 @@ structure then.</p>`,
         m.convergence,
         threeLevelResult?.convergence,
         r.reg?.convergence,
-        r.ls?.convergence,
+        r.ls?.convergence?.reason === "singular_hessian" ? null : r.ls?.convergence,
+        // not the search failed: there are no SEs of γ, and the panel says why
         r.selResult?.convergence
       ].filter((c) => c && c.converged === false);
       if (nonConverged.length) {

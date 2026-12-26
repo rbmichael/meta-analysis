@@ -8,10 +8,11 @@
 
 import { fmt, fmtBF, fmtBy, fmtCount, fmtEst, fmtIC, fmtInterval, fmtLevel, fmtP, fmtP_APA, fmtPct, fmtSE, fmtSigned, fmtVar, fmtWeight, negligibleVar } from "../core/format.js";
 import { chiSquareCDF, normalQuantile, tCritical } from "../core/utils.js";
-import { MIN_VAR, Z_95 } from "../core/constants.js";
+import { Z_95 } from "../core/constants.js";
 import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
 import { SEL_SHAPE_MAX } from "../stats/selection.js";
 import { studyWeights } from "../stats/binary.js";
+import { validStudies } from "../stats/analysis.js";
 import { permPval, permModPval } from "../stats/perm.js";
 
 // ---------------------------------------------------------------------------
@@ -37,10 +38,22 @@ export function cellRich(s) {
 // Returns null when converged (or no convergence info), otherwise a
 // structured warning object consumed by ui-render.js, report.js, docx.js.
 // better: a better solution of a location-scale model was found, so other values do not fit "equally well": see betterSolutionNote()
-export function convergenceBadge(convergence, better = null) {
+// equal: the other solutions that fit as well, see equalSolutionNote()
+// convergence.withoutSE: only these scale coefficients have no SEs, because they run off to infinity: see finiteScale() in regression.js
+// convergence.flat: with REML, the design itself leaves the scale coefficients of a location-scale model undetermined: see scaleDetermined() in regression.js
+export function convergenceBadge(convergence, better = null, equal = null) {
   if (!convergence || convergence.converged !== false) return null;
+  if (convergence.flat)
+    return { severity: 'warn', text: "The scale coefficients cannot be estimated with REML, usually because a category has only one or two studies. One study alone says nothing about its own τ², and two studies that each have their own τ² only about the sum of the two. "
+      + `So there are no SEs of γ${better ? "" : ", and other values fit equally well"}. Not valid either: the LR test of the scale moderators, the test of the location moderators, I², and the location coefficients that involve such a category, or their SEs. Combine categories, or use fewer moderators.` };
+  if (convergence.withoutSE) {
+    const names = convergence.withoutSE.map(termLabel), one = names.length === 1;
+    return { severity: 'warn', text: (`${one ? "There is no SE for the scale coefficient" : "There are no SEs for the scale coefficients"} ${listed(names)}, because τ² is estimated as 0 for some studies. `
+      + (better ? "" : `Other values of ${one ? "this coefficient" : "these coefficients"} fit equally well. `)
+      + (better || equal?.length ? "" : "This does not affect the SEs that are shown.")).trim() };
+  }
   if (convergence.reason === 'singular_hessian')
-    return { severity: 'warn', text: `The scale coefficients cannot be estimated reliably, usually because τ² is estimated as 0 for some or all studies. Their SEs are not available${better ? "" : ", and other values of γ fit equally well"}.` };
+    return { severity: 'warn', text: `The scale coefficients cannot be estimated reliably, usually because τ² is estimated as 0 for some or all studies. Their SEs are not available${better ? "" : ", and other values of γ fit equally well"}. If τ² is 0 for some studies but not for all, I² and the largest τ² are only approximate.` };
   if (GLMM_PROBLEM[convergence.reason])
     return { severity: 'warn', text: `The generalized linear mixed model did not converge: ${GLMM_PROBLEM[convergence.reason]} There is no pooled result.` };
   const src  = convergence.source ?? 'optimizer';
@@ -75,8 +88,8 @@ export const h2 = I2 => I2 >= 0 ? 1 / (1 - I2 / 100) : NaN;
 // The name of a term of a regression as it is shown: the columns of a spline are "x_rcs1" inside
 export const termLabel = name => String(name).replace(/_rcs(\d+)/g, " (spline $1)");
 
-// τ²ᵢ of a location-scale model, see fmtVar(). The model keeps them at MIN_VAR or more, so a τ²ᵢ there is one without heterogeneity
-export const lsTau2 = ls => v => fmtVar(v <= MIN_VAR * (1 + 1e-9) ? 0 : v, ls.viTypical);
+// τ²ᵢ of a location-scale model, see fmtVar()
+export const lsTau2 = ls => v => fmtVar(v, ls.viTypical);
 // The name of the SE of a pooled estimate or a study: it is on the scale of the analysis, also where the estimate beside it is back-transformed
 export const seName = profile => profile?.isLog ? "SE (log scale)" : profile?.analysisScaleLabel ? `SE (${profile.analysisScaleLabel})` : "SE";
 
@@ -110,6 +123,19 @@ export const inverseVarianceNote = ({ ivMethod, m }, model = ` with ${ivMethod ?
 
 // A meta-regression of an MH or Peto analysis estimates τ² with DL
 export const regressionMethod = method => method === "MH" || method === "Peto" ? "DL" : method;
+
+// The location-scale model has only REML and ML. EBLUP is REML under another name; a GLMM uses ML, as its other analyses with inverse variance; all others use REML
+export const locationScaleMethod = method => method === "ML" || method === "GLMM" ? "ML" : "REML";
+// How the model differs from the main analysis. args: as for inverseVarianceNote(), and the method of the main analysis
+export const locationScaleNote = args => inverseVarianceNote(args, ` with ${locationScaleMethod(args.method)}`)
+  || (["REML", "EBLUP", "ML"].includes(args.method) ? "" : `This model can be estimated only with REML or ML. It uses REML, not ${args.method}.`);
+// Which models can be compared by AIC, BIC and the log-likelihood. Not with a regression by another estimator, which has the ordinary likelihood, or a GLMM, which has that of the counts
+export const locationScaleCompare = ls => ls.method === "REML" ? "compare only REML fits with the same location moderators and studies" : "compare only ML fits of the same studies, not a GLMM";
+// The same for a meta-regression, by the τ² estimator of the regression; "" with a GLMM, see regressionModelNote(). The log-likelihood of any estimator but ML and
+// REML (also EBLUP, as in metafor) is the ordinary one at a τ² that does not maximise it, so AIC can rise by more than 2 for one more coefficient
+const AIC_APPROXIMATE = "AIC and BIC are only approximate; choose ML to compare models";
+export const regressionCompare = method => method === "GLMM" ? "" : method === "REML" ? "compare models with same predictors only" : method === "ML" ? "compare any nested meta-regressions"
+  : AIC_APPROXIMATE;
 const withNote = (text, note) => [text, note].filter(Boolean).join(" ");
 export const ciMethodName = ciMethod => ({ KH: "Knapp-Hartung", t: "t-distribution", PL: "Profile Likelihood" })[ciMethod] ?? "Normal (z)";
 
@@ -736,11 +762,38 @@ export const regressionModelNote = reg => !reg?.isGLMM ? "" : [
   "LL, AIC and BIC are those of the numbers of events: compare them only between GLMM regressions on the same studies.",
 ].filter(Boolean).join(" ");
 
-// Studies that are not used, by reason
-export const regressionStudyNote = reg => !reg?.isGLMM ? "" : [
-  leftOutNote(reg, "the regression"),
-  reg.kMissing > 0 && `${reg.kMissing} ${reg.kMissing === 1 ? "study" : "studies"} left out of the regression, because ${reg.kMissing === 1 ? "it has" : "they have"} no value for a moderator.`,
-].filter(Boolean).join(" ");
+// Studies that are not used, by reason. reg: result of metaRegression() or lsModel(), any method; studies: all studies of the run.
+// "usable": a cell with a text in a column of numbers counts as missing too. Without enough studies, the reason (noFitText()) already says it
+export function regressionStudyNote(reg, studies) {
+  if (!reg || reg.rankDeficientCause === "exception" || (!reg.isGLMM && reg.rankDeficientCause === "insufficient_k")) return "";
+  const model = reg.q === undefined ? "the regression" : "the location-scale model";
+  const n = reg.isGLMM ? reg.kMissing : validStudies(studies).filter(s => !s.filled).length - reg.k;
+  return [
+    leftOutNote(reg, model),
+    n > 0 && `${n} ${n === 1 ? "study" : "studies"} left out of ${model}, because ${n === 1 ? "it has" : "they have"} no usable value for a moderator.`,
+  ].filter(Boolean).join(" ");
+}
+
+// Why a term has no test of its own, "" if it has one. t: of modTests, locModTests or scaleModTests. A term without columns is a category that all studies
+// have, or an interaction with one: a number that is the same in all studies gives no fit at all
+// withoutSE: how many coefficients of this term have no SE, if other scale coefficients have one
+export const noTermTest = t => t.QMdf > 0 ? "" : t.withoutSE ? `no test: ${t.withoutSE < t.colIdxs.length ? "some of its coefficients have no SE" : t.withoutSE > 1 ? "its coefficients have no SEs" : "its coefficient has no SE"}`
+  : t.colIdxs.length ? "no test: there are no SEs of γ"
+  : t.interaction ? "no test: a moderator in it has only one category in the studies used" : "no test: only one category in the studies used";
+// Are the tests per moderator shown? With one moderator the test is that of the whole model. If it has none, nothing else would say why
+export const showsTermTests = tests => tests?.length > 1 || !!tests?.some(noTermTest);
+
+// The number of tests that a correction of the p-values counts: a term without a test is none
+export const termTestCount = reg => reg.modTests.filter(t => isFinite(t.QMp)).length;
+
+// The tests per moderator of a location-scale model, or null: { headers, rows: [{ model, name, why, cells: [statistic, df], p }] }. why: noTermTest()
+export function scaleTermTests(ls) {
+  if (![ls.locModTests, ls.scaleModTests].some(showsTermTests)) return null;
+  const rows = (model, tests, df2) => tests.map(t => ({ model, name: t.name, why: noTermTest(t), p: t.QMp,
+    cells: [fmt(t.QM), ls.QMdist === "F" ? `<em>F</em>(${t.QMdf}, ${df2})` : `χ²(${t.QMdf})`] }));
+  return { headers: ["Model", "Moderator", "<em>Q</em>M (Wald)", "<em>df</em>", "<em>p</em>"],
+    rows: [...rows("Location", ls.locModTests, ls.df_beta), ...rows("Scale", ls.scaleModTests, ls.df_gamma)] };
+}
 
 // Whether the per-moderator tests have a column for the LRT. With a GLMM also without any: "—" then says that a model has no estimate
 export const hasRegressionLrt = reg => (reg.modTests ?? []).some(mt => isFinite(mt.lrt) || (reg.isGLMM && mt.QMdf > 0));
@@ -860,7 +913,7 @@ export function regressionProblem(reg) {
 export function regressionData(args) {
   const { reg, ciMethod, ciLevel = "95", adjPs = null, mccLabel = "" } = args;
   const problem = regressionProblem(reg);            // no numbers: only the reason
-  if (problem) return { problem, studyNote: regressionStudyNote(reg) };
+  if (problem) return { problem, studyNote: regressionStudyNote(reg, args.studies) };
   if (!reg || reg.rankDeficient || !reg.colNames) return null;
   const method = poolingLabel(reg, regressionMethod(args.method));
   const widthCiLabel = ciLevel + "% CI";
@@ -904,7 +957,7 @@ export function regressionData(args) {
     + `<em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${fmtP_APA(reg.QEp)}.`
     + (reg.p > 1 ? ` <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> ${fmtP_APA(reg.QMp)}.` : "")
     + R2str + (args.m?.isMH || args.m?.isPeto ? sentence(inverseVarianceNote(args)) : "") + sentence(exactFitNote(reg)) + clusterNote + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres))
-    + (reg.isGLMM ? sentence(regressionModelNote(reg)) + sentence(regressionStudyNote(reg)) + sentence(clusterProblem(reg, args.studies, "regression")?.text) : "");
+    + (isFinite(reg.AIC) && regressionCompare(regressionMethod(args.method)) === AIC_APPROXIMATE ? ` ${AIC_APPROXIMATE}.` : "") + sentence(regressionModelNote(reg)) + sentence(regressionStudyNote(reg, args.studies)) + (reg.isGLMM ? sentence(clusterProblem(reg, args.studies, "regression")?.text) : "");
 
   const metaLine  = `k = ${reg.k}  ·  ${method}  ·  ${ciLabel}  ·  τ² = ${fmtEst(reg.tau2)}  ·  I² = ${fmtPct(reg.I2)}`;
   const metaExtra = (reg.p > 1 && isFinite(reg.R2) ? ` · R² = ${fmtPct(reg.R2 * 100)}` : "")
@@ -914,7 +967,7 @@ export function regressionData(args) {
       : "");
 
   let modTests = null;
-  if (reg.modTests && reg.modTests.length > 1) {
+  if (showsTermTests(reg.modTests)) {
     const modQlabel = reg.QMdist === "F" ? "<em>F</em>" : "χ²";
     const hasLRT    = hasRegressionLrt(reg);
     const hasAdj    = Array.isArray(adjPs) && adjPs.length === reg.modTests.length;
@@ -925,7 +978,7 @@ export function regressionData(args) {
       ...(hasLRT ? ["<em>p</em> (LRT)"] : []),
       ...(hasAdj ? [`<em>p</em> (${mccLabel})`] : []),
     ];
-    const modRows = reg.modTests.map((mt, mi) => [
+    const modRows = reg.modTests.map((mt, mi) => noTermTest(mt) ? [mt.name, noTermTest(mt), ...modHeaders.slice(2).map(() => "—")] : [
       mt.name, fmt(mt.QM),
       ...(hasLRT ? [fmt(mt.lrt)] : []),
       String(mt.QMdf), fmtP(mt.QMp),
@@ -933,7 +986,7 @@ export function regressionData(args) {
       ...(hasAdj ? [fmtP(adjPs[mi])] : []),
     ]);
     const lrtNote = !hasLRT ? "" : reg.isGLMM ? regressionLrtNote(reg) : "LRT = Likelihood Ratio Test; uses ML estimation internally regardless of τ² method.";
-    const adjNote = hasAdj ? ` ${mccLabel} correction applied across ${reg.modTests.length} moderator tests.` : "";
+    const adjNote = hasAdj ? ` ${mccLabel} correction applied across ${termTestCount(reg)} moderator test${termTestCount(reg) === 1 ? "" : "s"}.` : "";
     modTests = {
       headers: modHeaders,
       rows:    modRows,
@@ -954,7 +1007,7 @@ export function regressionData(args) {
 // Location-scale model
 // ---------------------------------------------------------------------------
 
-// The search ended at a solution that is not the best one: see betterScaleFit() in regression.js. null if there is nothing to say
+// The search ended at a solution that is not the best one: see otherScaleFits() in regression.js. null if there is nothing to say
 export function betterSolutionNote(ls) {
   if (!ls?.better) return null;
   const { gain, tau2_i } = ls.better, none = tau2_i.filter((t, i) => t < 1e-3 * ls.vi[i]).length;
@@ -963,10 +1016,35 @@ export function betterSolutionNote(ls) {
   return { severity: 'warn', text: `Another solution of this model fits the data better than the one shown here: its log-likelihood is ${fmt(gain)} higher. So treat these estimates with caution.${sentence(extreme)}` };
 }
 
-// note: inverseVarianceNote(), with a GLMM
-export function locationScaleData(ls, ciLevel = "95", note = "") {
-  const problem = regressionProblem(ls);
-  if (problem) return { problem };
+// Another solution fits exactly as well, with other scale coefficients: see otherScaleFits() in regression.js. null if there is none.
+// If some coefficients are infinite, the note gives no values of the other solution, because a coefficient can be finite here and infinite there. It only says what cannot be relied on
+export function equalSolutionNote(ls) {
+  if (!ls?.equal?.length) return null;
+  const several = ls.equal.length > 1;
+  // The coefficients that are clearly different in one of these solutions, with their value there. Not those without an SE
+  const changed = (names, key, se) => names.flatMap((name, j) => {
+    const other = ls.equal.find(f => Math.abs(f[key][j] - ls[key][j]) > 0.001 * se[j]);
+    return other ? [{ name: termLabel(name), now: fmtEst(ls[key][j], se[j]), then: fmtEst(other[key][j], se[j]) }] : [];
+  });
+  const scale = changed(ls.scaleColNames, "gamma", ls.se_gamma), location = changed(ls.locColNames, "beta", ls.se_beta);
+  const usual = "The usual cause is a category with only two studies: often only the sum of their two τ² is known, not which of the two is larger.";
+  if (ls.convergence.withoutSE) {
+    const signs = ls.convergence.withoutSE.filter(name => { const j = ls.scaleColNames.indexOf(name); return ls.equal.some(f => f.gamma[j] * ls.gamma[j] < 0); });
+    const of = (what, names) => names.length ? [`${what} coefficient${names.length > 1 ? "s" : ""} of ${listed(names)}`] : [];
+    const doubtful = [...of("the scale", scale.map(t => t.name)), ...of("the sign of the scale", signs.map(termLabel)), ...of("the location", location.map(t => t.name))];
+    return { severity: "warn", text: "Another solution of this model fits the data exactly as well as the one shown here, with another τ² for some studies. So these data do not tell which is right: do not draw conclusions from "
+      + `${doubtful.length > 1 ? `${doubtful.slice(0, -1).join(", from ")}, or from ${doubtful.at(-1)}` : doubtful[0] ?? "the τ² of single studies"}. ${usual}` };
+  }
+  if (!scale.length) return null;
+  return { severity: "warn", text: `${several ? "Other solutions of this model fit" : "Another solution of this model fits"} the data exactly as well as the one shown here, with other scale coefficients: ${listed(scale.map(t => `${t.then} in place of ${t.now} for ${t.name}`))}. `
+    + "So these data do not tell which is right: do not draw conclusions from these coefficients, their sign, p-values or intervals"
+    + (location.length ? `, nor from the location coefficient${location.length > 1 ? "s" : ""} of ${listed(location.map(t => t.name))}, which differ${location.length > 1 ? "" : "s"} too. ` : ". ") + usual };
+}
+
+// note: locationScaleNote(); studies: all studies of the run
+export function locationScaleData(ls, ciLevel, note, studies) {
+  const problem = regressionProblem(ls), studyNote = regressionStudyNote(ls, studies);
+  if (problem) return { problem, studyNote };
   if (!ls || ls.rankDeficient) return null;
   const widthCiLabel = ciLevel + "% CI";
 
@@ -976,7 +1054,7 @@ export function locationScaleData(ls, ciLevel = "95", note = "") {
   const tau2rng = ls.q > 1
     ? `τ² range: ${fmtInterval(tau2min, tau2max, tau2)}`
     : `τ² = ${tau2(ls.tau2_mean)}`;
-  const metaLine = `k = ${ls.k}  ·  ML  ·  ${REG_CI_LABEL[ls.test]}  ·  ${tau2rng}  ·  I² = ${fmtPct(ls.I2)}  ·  LL = ${fmt(ls.LL)}`;
+  const metaLine = `k = ${ls.k}  ·  ${ls.method}  ·  ${REG_CI_LABEL[ls.test]}  ·  ${tau2rng}  ·  I² = ${fmtPct(ls.I2)}  ·  AIC = ${fmtIC(ls.AIC)}  ·  BIC = ${fmtIC(ls.BIC)}  ·  LL = ${fmt(ls.LL)}`;
 
   const statLabel = df => ls.dist === "t" ? `<em>t</em>(${df})` : "<em>z</em>";
   const QMlabel   = (df, df2) => ls.QMdist === "F" ? `<em>F</em>(${df}, ${df2})` : `χ²(${df})`;
@@ -990,7 +1068,7 @@ export function locationScaleData(ls, ciLevel = "95", note = "") {
   const QMlocStr = ls.p > 1 && isFinite(ls.QM_loc)
     ? ` <em>Q</em>M<sub>loc</sub> ${QMlabel(ls.QM_locDf, ls.df_beta)} = ${fmt(ls.QM_loc)}, <em>p</em> ${fmtP_APA(ls.QM_locP)}.`
     : "";
-  const locNote = `β = location coefficient. <em>Q</em>E(${ls.QEdf}) = ${fmt(ls.QE)}, <em>p</em> ${fmtP_APA(ls.QEp)}.${QMlocStr}${sentence(exactFitNote(ls))}${sentence(centredNote(ls.locCentres))}${sentence(note)}`;
+  const locNote = `β = location coefficient. <em>Q</em>E(${ls.QEdf}) = ${fmt(ls.QE)}, <em>p</em> ${fmtP_APA(ls.QEp)}.${QMlocStr}${sentence(exactFitNote(ls))}${sentence(centredNote(ls.locCentres))}${sentence(note)}${sentence(studyNote)}`;
 
   // Scale coefficients (log τ²ᵢ = Zᵢγ)
   const scaleHeaders = ["Term", "γ", "SE", statLabel(ls.df_gamma), "<em>p</em>", widthCiLabel, "exp(γ)"];
@@ -1005,7 +1083,10 @@ export function locationScaleData(ls, ciLevel = "95", note = "") {
   const LRstr = ls.q > 1 && isFinite(ls.LRchi2)
     ? ` LR test (scale mods): χ²(${ls.LRdf}) = ${fmt(ls.LRchi2)}, <em>p</em> ${fmtP_APA(ls.LRp)}.`
     : "";
-  const scaleNote = `γ = scale coefficient (log τ²ᵢ = Zᵢγ). exp(γ₀) = τ² when all scale predictors = 0.${QMscaleStr}${LRstr}${sentence(centredNote(ls.scaleCentres))}`;
+  const scaleNote = `γ = scale coefficient (log τ²ᵢ = Zᵢγ). exp(γ₀) = τ² when all scale predictors = 0.${QMscaleStr}${LRstr} AIC, BIC and LL: ${locationScaleCompare(ls)}.${sentence(centredNote(ls.scaleCentres))}`;
+
+  const tests = scaleTermTests(ls);
+  const modTests = tests && { headers: tests.headers, rows: tests.rows.map(t => [t.model, t.name, ...(t.why ? [t.why, "—", "—"] : [...t.cells, fmtP(t.p)])]), note: "" };
 
   // Fitted values + study-specific τ²ᵢ
   let fitted = null;
@@ -1019,7 +1100,7 @@ export function locationScaleData(ls, ciLevel = "95", note = "") {
     };
   }
 
-  return { metaLine, locCoef: { headers: locHeaders, rows: locRows, note: locNote }, scaleCoef: { headers: scaleHeaders, rows: scaleRows, note: scaleNote }, fitted, convergence: convergenceBadge(ls.convergence, ls.better), better: betterSolutionNote(ls) };
+  return { metaLine, locCoef: { headers: locHeaders, rows: locRows, note: locNote }, scaleCoef: { headers: scaleHeaders, rows: scaleRows, note: scaleNote }, modTests, fitted, convergence: convergenceBadge(ls.convergence, ls.better, ls.equal), better: betterSolutionNote(ls), equal: equalSolutionNote(ls) };
 }
 
 // ---------------------------------------------------------------------------
@@ -1066,7 +1147,7 @@ export function permutationData(permResult, reg) {
     for (let mi = 0; mi < reg.modTests.length; mi++) {
       const mt = reg.modTests[mi];
       if (mt.QMdf === 0 || !mt.colIdxs || mt.colIdxs.length === 0) {
-        mods.push({ name: mt.name, label: "—", observed: NaN, p: NaN });
+        mods.push({ name: mt.name, label: noTermTest(mt), observed: NaN, p: NaN });
         continue;
       }
       const dfLabel = reg.QMdist === "F"

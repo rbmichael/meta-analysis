@@ -10,6 +10,7 @@
 //   testable(fit, cols)                        what a Wald test of some of its coefficients needs, without loss of digits
 //   uncorrelated(X), independent(X)            uncorrelated columns with the same span as those of X
 //   testRows(back, cols)                       the part of testable() that depends on the design matrix only
+//   split(v, basis), spanOf(rows, tol)         orthonormal vectors
 // Internal: analysis.js does not re-export them. metaRegression() in regression.js makes the full result.
 //
 // The design matrix is replaced by one with uncorrelated columns, Z = X·R⁻¹, and γ = Rβ is fitted. So the units of a moderator, or how far it is from 0
@@ -29,13 +30,13 @@ const zeros = n => new Array(n).fill(0);
 // ================= ORTHOGONAL VECTORS =================
 // Takes from v its part along each of the orthonormal vectors `basis`: returns that part, and leaves the rest in v. Twice, because after once the
 // rest of an almost dependent v is not orthogonal to them
-function split(v, basis) {
+export function split(v, basis) {
   const along = zeros(basis.length);
   for (let twice = 0; twice < 2; twice++) basis.forEach((q, j) => { const c = dot(q, v); along[j] += c; for (let i = 0; i < v.length; i++) v[i] -= c * q[i]; });
   return along;
 }
 // An orthonormal basis of all combinations of `rows`, the longest rest first. Rests up to `tol` are rounding errors
-function spanOf(rows, tol) {
+export function spanOf(rows, tol) {
   const basis = [];
   let rests = rows.map(r => r.slice());
   while (rests.length) {

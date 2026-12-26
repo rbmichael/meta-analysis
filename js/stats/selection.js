@@ -272,7 +272,7 @@ export function bfgs(f, x0, opts = {}) {
   const c1      = opts.c1      ?? 1e-4;
   const n       = x0.length;
 
-  // Central-difference numerical gradient
+  // Central-difference numerical gradient, if there is no opts.grad
   function numGrad(x) {
     const g = new Array(n);
     for (let j = 0; j < n; j++) {
@@ -305,10 +305,11 @@ export function bfgs(f, x0, opts = {}) {
     );
   }
 
+  const grad = opts.grad ?? numGrad;
   let H    = eye();
   let x    = x0.slice();
   let fval = f(x);
-  let g    = numGrad(x);
+  let g    = grad(x);
 
   let iters = 0;
   let converged = false;
@@ -342,7 +343,7 @@ export function bfgs(f, x0, opts = {}) {
     if (!accepted) break;   // line search failed — return best point so far
 
     const s    = d.map(v => v * alpha);
-    const gnew = numGrad(xnew);
+    const gnew = grad(xnew);
     const y    = gnew.map((gi, j) => gi - g[j]);
 
     const sy = dot(s, y);

@@ -472,7 +472,7 @@ export async function runExportTests() {
   {
     const row = rowNamed('OR', 'random, categorical, no information, missing');
     const reports = await glmmRegression(row, { names: { group: ODD }, levels: { b: ODD_LEVEL }, clusters: true });
-    const LEFT = '2 studies left out of the regression, because a study with no events, or only events, in both groups, or with an empty group, says nothing about the odds ratio. 1 study left out of the regression, because it has no value for a moderator.';
+    const LEFT = '2 studies left out of the regression, because a study with no events, or only events, in both groups, or with an empty group, says nothing about the odds ratio. 1 study left out of the regression, because it has no usable value for a moderator.';
     const names = ['intercept', `${ODD}:${ODD_LEVEL}`, `${ODD}:c`];
     inBoth('regression with a GLMM, with the numbers of R', reports, { 'Meta-Regression': [
       metaLine(row, 'hypergeometric-normal'), ...coefficients(row, names), `QE(${row.QEdf}) = ${fmt(row.QE)}`, `QM χ²(2) = ${fmt(row.ml.z.QM)}`, ...fittedValues(row),
@@ -488,7 +488,7 @@ export async function runExportTests() {
       metaLine(row, 'binomial-normal'), ...coefficients(row, ['intercept', 'dose', `${ODD}:${ODD_LEVEL}`, `${ODD}:c`]),
       ...row.terms.map((t, i) => `|${t.name === 'group' ? ODD : t.name}|${fmt(row.ml.z.mods[i].QM)}|${fmt(t.lrt)}|${t.df}|`), `${LRT}|`,
       '2 studies left out of the regression, because a study without events in either group says nothing about the rate ratio.',
-    ], 'Bubble Plot — dose': [`${PARTIAL}; band = its confidence interval with the other moderators at their plain mean. ${MARKERS}`] }, ['no value for a moderator', 'does not use the clusters']);
+    ], 'Bubble Plot — dose': [`${PARTIAL}; band = its confidence interval with the other moderators at their plain mean. ${MARKERS}`] }, ['no usable value for a moderator', 'does not use the clusters']);
     regressionClean('two moderators', reports, ['— = the model']);
   }
 
@@ -577,7 +577,7 @@ export async function runExportTests() {
   onlyReason('separated, the reference combination', await glmmRegression(one('PLO', { x: [0, 5, 0, 6, 9, 4, 7, 2], n: eight.n },
     { g, r: 'n,s,n,n,s,s,s,s'.split(',') }, [category('g'), category('r')], INTERACTION)),
     `${lead('g:b, r:s and g:b×r:s', true)} Combining categories, or leaving out the interaction or one of these moderators, can be enough, but not always.`);
-  const MISSING = '|2 studies left out of the regression, because they have no value for a moderator.';
+  const MISSING = '|2 studies left out of the regression, because they have no usable value for a moderator.';
   const lacking = { x: [0, 0, 0, 5, 6], n: [10, 12, 14, 16, 18] };
   onlyReason('separated, the intercept', await glmmRegression(one('PLO', lacking, { g: ['a', 'a', 'a', null, null] }, [category('g')])),
     `⚠ No finite estimate for the intercept: no study used in the regression has an event.${MISSING}`);

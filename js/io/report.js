@@ -40,9 +40,9 @@ import { serializeSVG, liveSVG, plotShown, collectPagedSVGs, hasLightColours } f
 import { collectCitations, references } from "./citations.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
-         regressionFittedData, locationScaleData, permutationData, regressionProblem,
+         regressionFittedData, locationScaleData, locationScaleNote, permutationData, regressionProblem,
          rveData, threeLevelData, sensitivityData, LOO_TOO_FEW, figureTexts, ciMethodName,
-         poolingLabel, pooledK, inverseVarianceNote,
+         poolingLabel, pooledK,
          bayesData, bayesSensitivityData, cellRich } from "./sections.js";
 
 // serializeSVG, liveSVG and collectPagedSVGs are imported from export.js.
@@ -411,13 +411,13 @@ function sectionThreeLevel(args, nextTable) {
 </section>`;
 }
 
-function sectionLocationScale(ls, nextTable, widthCiLabel = "95% CI", note = "") {
-  const d = locationScaleData(ls, widthCiLabel.replace("% CI", ""), note);
+function sectionLocationScale(ls, args, nextTable, widthCiLabel = "95% CI") {
+  const d = locationScaleData(ls, widthCiLabel.replace("% CI", ""), locationScaleNote(args), args.studies);
   if (!d) return "";
   if (d.problem) return `
 <section>
   <h2>Location-Scale Model</h2>
-  ${convWarn(d.problem)}
+  ${convWarn(d.problem)}${d.studyNote ? `<p class="meta-line">${esc(d.studyNote)}</p>` : ""}
 </section>`;
   if (!d) return "";
 
@@ -431,6 +431,12 @@ function sectionLocationScale(ls, nextTable, widthCiLabel = "95% CI", note = "")
   });
   const locTable   = buildTableAPA(nextTable(), "Location Model Coefficients",   d.locCoef.headers,   locRows,   renderRich(d.locCoef.note));
   const scaleTable = buildTableAPA(nextTable(), "Scale Model Coefficients",       d.scaleCoef.headers, scaleRows, renderRich(d.scaleCoef.note));
+  const modTestsTable = d.modTests
+    ? `<h3>Per-moderator tests</h3>
+  ${buildTableAPA(nextTable(), "Location-Scale Tests per Moderator", d.modTests.headers,
+    d.modTests.rows.map(r => `<tr>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`),
+    renderRich(d.modTests.note))}`
+    : "";
   const fittedTable = d.fitted
     ? `<h3>Fitted values &amp; study-specific τ²ᵢ</h3>
   ${buildTableAPA(nextTable(), "Location-Scale Fitted Values", d.fitted.headers,
@@ -442,8 +448,9 @@ function sectionLocationScale(ls, nextTable, widthCiLabel = "95% CI", note = "")
 <section>
   <h2>Location-Scale Model</h2>
   <p class="meta-line">${renderRich(d.metaLine)}</p>
-  ${convWarn(d.convergence)}${convWarn(d.better)}${locTable}
+  ${convWarn(d.convergence)}${convWarn(d.better)}${convWarn(d.equal)}${locTable}
   ${scaleTable}
+  ${modTestsTable}
   ${fittedTable}
 </section>`;
 }
@@ -833,7 +840,7 @@ export function buildReport(args) {
   // Multiple comparison correction for per-moderator tests.
   const mccLabel  = mccMethod === "bonferroni" ? "Bonferroni" : mccMethod === "holm" ? "Holm" : "";
   const rawModPs  = Array.isArray(reg?.modTests) ? reg.modTests.map(mt => mt.QMp) : [];
-  const adjRegPs  = mccMethod !== "none" && rawModPs.length > 1 ? adjustPvals(rawModPs, mccMethod) : null;
+  const adjRegPs  = mccMethod !== "none" && rawModPs.length > 1 && rawModPs.some(isFinite) ? adjustPvals(rawModPs, mccMethod) : null;
 
   // Augmented args passed to every section builder.
   const rArgs = { ...args, nextTable, nextFigure, funnelSVG: liveSVG("funnelPlot"),
@@ -879,7 +886,7 @@ export function buildReport(args) {
     sectionGosh(gosh ?? null, nextFigure, figure.gosh),
     sectionPlot("Risk-of-bias Traffic Light", [liveSVG("robTrafficLight")], nextFigure, figure.robTraffic),
     sectionPlot("Risk-of-bias Summary", [liveSVG("robSummary")], nextFigure, figure.robSummary),
-    sectionLocationScale(ls, nextTable, widthCiLabel, inverseVarianceNote(args, args.ivMethod ? undefined : "")),
+    sectionLocationScale(ls, args, nextTable, widthCiLabel),
     sectionRegression(reg, args, nextTable, widthCiLabel, adjRegPs, mccLabel),
     sectionPermutation(permResult, reg, nextTable),
     ...(regressionProblem(reg) ? [] : bubbleSVGs).map(({ svg, moderator }) =>

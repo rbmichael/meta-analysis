@@ -375,7 +375,7 @@ for (const bm of LS_BENCHMARKS) {
   if (seGammaR && seGammaEx) seGammaR.forEach((v, i) => chk(`${label} se_gamma[${i}]`, v, seGammaEx[i], 'default'));
   if (r.tau2_mean !== undefined)
     chk(label, r.tau2_mean, ex.tau2_mean, 'tau2');
-  chk(label, r.LL, ex.LL, 'default');
+  for (const f of ['LL', 'AIC', 'BIC']) chk(`${label} ${f}`, r[f], ex[f], 'default');
 }
 
 // ---- CONTRAST_BENCHMARKS ----
