@@ -2574,9 +2574,14 @@ solution is usually not one to report instead: often its scale coefficients are 
 τ² = 0 for all studies but one or a few. The warning means that these data do not determine the scale coefficients
 well. Use fewer scale moderators, or see if one study causes it, by leaving out the studies with the most
 extreme effects or moderator values. The LR test compares the solution shown with the model without
-scale moderators, so with the better solution its χ² would be larger. With very small sampling variances
-(about 1e-7 or less) there can be another cause: for the estimates, the app keeps τ² above 1e-8. Then enter the effects
-in larger units, per 1,000 for example.</p>
+scale moderators, so with the better solution its χ² would be larger.</p>
+<p><strong>&ldquo;Another solution fits the data exactly as well&rdquo;:</strong><br>
+Two different sets of scale coefficients can have the same likelihood. The usual cause is a category of a location
+moderator with only two studies. With REML, these two mostly tell only how large the sum of their two τ² is, not which of the
+two is larger. If a scale moderator is +1 and −1 for these two, and 0 for all other studies, then γ and −γ fit exactly
+equally well. The p-value can be very small all the same, in the app and in metafor. The app shows one of the
+solutions and names the coefficients that are different in the other one. Do not draw conclusions from those. Combine categories, or
+leave out this scale moderator. With ML this is rare: the two studies must also have the same standard error.</p>
 <p><strong>Tests:</strong> z and χ² with the Normal (z) CI method. With t and Knapp-Hartung, t and F with
 k − p degrees of freedom for location and k − q for scale coefficients; Knapp-Hartung also rescales the
 SEs of β. As in metafor.</p>

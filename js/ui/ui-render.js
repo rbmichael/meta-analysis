@@ -14,7 +14,7 @@ import { adjustPvals } from "../stats/regression.js";
 import { studyWeights } from "../stats/binary.js";
 import { normalQuantile } from "../core/utils.js";
 import { permPval, permModPval } from "../stats/perm.js";
-import { selModelData, sdScaleNote, bayesScaleNote, h2, termLabel, lsTau2, seName, residualSize, deltaTau2Text, deltaEstimateText, subgroupCells, centredNote, REG_CI_LABEL, convergenceBadge, betterSolutionNote, locationScaleCompare, influenceFlags, influenceThresholds,
+import { selModelData, sdScaleNote, bayesScaleNote, h2, termLabel, lsTau2, seName, residualSize, deltaTau2Text, deltaEstimateText, subgroupCells, centredNote, REG_CI_LABEL, convergenceBadge, betterSolutionNote, equalSolutionNote, locationScaleCompare, influenceFlags, influenceThresholds,
   summaryData, qPvalue, subgroupData, poolingLabel, regressionMethod, clusterProblem, regressionProblem, exactFitNote, looNote, noResidualNote, changesSignificance, influenceNote, regressionModelNote, regressionStudyNote, hasRegressionLrt, regressionLrtNote,
   REG_GLMM_FITTED_NOTE, glmmTableNote, glmmLooNote, GLMM_ESTIMATOR_NOTE,
   TAU_METHOD_LABELS, LOO_TOO_FEW, P_CURVE_VERDICT, pCurveProblem, pUniformProblem, selModelProblem } from "../io/sections.js";
@@ -23,7 +23,7 @@ import { escapeHTML } from "../core/utils-html.js";
 import { HELP_LABELS } from "./help-labels.js";
 
 // Returns an HTML string for a yellow convergence-warning chip, or "" if converged.
-const _badgeHTML = badge => badge ? `<div class="convergence-warning">⚠ ${badge.text}</div>` : "";
+const _badgeHTML = badge => badge ? `<div class="convergence-warning">⚠ ${escapeHTML(badge.text)}</div>` : "";
 export function renderConvergenceBadge(convergence, better) {
   return _badgeHTML(convergenceBadge(convergence, better));
 }
@@ -377,7 +377,7 @@ export function renderLocationScalePanel(ls, kExcluded = 0, alpha = 0.05, note =
       <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmtIC(ls.AIC)} &nbsp;·&nbsp; BIC&nbsp;=&nbsp;${fmtIC(ls.BIC)} &nbsp;·&nbsp; LL&nbsp;=&nbsp;${fmt(ls.LL)}&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${locationScaleCompare(ls)})</span></span>
     </div>
     <div class="reg-body">
-      ${_noteHTML(note)}${renderConvergenceBadge(ls.convergence, ls.better)}${_badgeHTML(betterSolutionNote(ls))}${_noteHTML(exactFitNote(ls))}${excWarn}
+      ${_noteHTML(note)}${renderConvergenceBadge(ls.convergence, ls.better)}${_badgeHTML(betterSolutionNote(ls))}${_badgeHTML(equalSolutionNote(ls))}${_noteHTML(exactFitNote(ls))}${excWarn}
       <p style="margin:4px 0 2px;font-weight:600;font-size:0.95em">Location model — E[yᵢ] = Xᵢβ</p>
       <table class="reg-table">
         <thead><tr>

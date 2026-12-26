@@ -3294,8 +3294,6 @@ likelihood at least as high; estimates are compared if both found the same maxim
 
 - **Location-scale, τ² = 0 for some or all studies:** the scale coefficients go to minus infinity or are not identified. metafor
   prints whatever values its search stopped at. The app reports no standard errors and says why.
-- **Location-scale, very small sampling variances:** the app keeps τ² at least 1e-8 (`MIN_VAR`), metafor does not. With variances of about 1e-5 and less, a category with τ² = 0 then has a lower likelihood in the app. In 20 random studies with
-  vᵢ from 2e-6 to 3.4e-5 and three categories (ML): 73.67244 against 73.67322, β within 0.001 SE, its SE within 0.12%. R with the same limit gives the app's numbers. So these data in tiny units are compared with REML only, where no τ² is 0 and the two agree.
 - **Step function:** metafor stops weights at 100, the app does not.
 - **Orwin's N** equals metafor's with `weighted = TRUE`.
 
@@ -3342,15 +3340,53 @@ What is left in this table are searches that do not finish on any scale. A step 
 **Location-scale model: log-likelihood (2026-12-25).** It now has −k/2·log(2π), as metafor's `logLik()`: −12.665 instead of −0.719 for benchmark LS-A (k = 13).
 Tests and estimates did not change, because the constant cancels out.
 
-**Location-scale model: a better solution elsewhere (2026-12-25).** The likelihood can have several maxima, and the search can end in one that is not the highest. The estimates stay as they are, in line with
-metafor, but the app does a wider search and warns if it finds a log-likelihood that is at least 0.1 higher. In 2220 random datasets (k = 8 to 100) such a solution existed in 85, according to a much denser search, and the app warned
-in 83 of them and in no other. In another 600, R (`optim()` from 60 starting points, and the likelihood at the solutions of the app) confirmed all 20 warnings; 2 were missed. Of these 20, metafor gave an error for 4 and
-ended at the same place as the app for the other 16. In all these solutions τ² differs by a factor of more than 1,000 between studies, and in most it is about 0 for all studies but one to three. An example with
-metafor's numbers is in `scripts/ui_reference.R` (`otherSolution`).
+**Location-scale model: a better solution elsewhere (2026-12-26).** The likelihood can have several maxima, and the search can end in one that is not the highest. The estimates stay as they are, in line with
+metafor, but the app does a wider search and warns if it finds a log-likelihood that is at least 0.1 higher (`otherScaleFits()`). In most of these solutions τ² is about 0 for all studies but one to five: these are beyond a cut in some direction
+of the space of the scale moderators. So the search tries, in up to 100 directions, the cuts that leave 1, 2, 4, 8, ... studies, and goes on from the best starting points, up to 150 (fewer directions and points if k > 100). An example with metafor's numbers is in
+`scripts/ui_reference.R` (`otherSolution`).
 
-For the estimates, τ² is at least 1e-8 (`MIN_VAR`). With sampling variances of about 1e-6 or less that changes the likelihood, so the wider search has no such limit. In 1000 other random datasets (k = 5 to 24, vi = 0.02 to 0.17)
-there were 33 warnings, the same at × 10,000, 32 at × 0.01, and 121 at × 0.001 (typical variance about 1e-7). There the limit changes the estimates themselves, and the better solution is often the one that metafor gives. R, with a
-likelihood without the limit, confirmed 40 of the 96 warnings that were not there at the original scale (the 40 checked). In larger units, per 1,000 for example, the limit does not matter.
+Checked on 6660 new random datasets that were not used to choose the directions and starting points (k = 8 to 100; half with one location and one scale moderator and k up to 50, half with 0 to 3 location and 1 to 3 scale moderators, other
+units, skewed moderators and coarse data), against a much denser search with an own likelihood: 160 BFGS searches from the best and from random ones of several thousand starting points.
+
+| New random data, 6658 fits each | a better solution exists | warned, rightly | warned, wrongly | missed |
+|---|---|---|---|---|
+| REML | 91 | 91 | 0 | 0 |
+| ML | 109 | 109 | 0 | 0 |
+
+R, with the likelihood written from the formula, confirmed all 200 warnings at the solutions of the app. The denser search itself had missed 2 of them. In 600 of these fits (seeds 50001 to 50300), `optim()` in R from 60 starting points found the 2 better solutions that the app warned of, and no other.
+The search before this one (20 starting points, 12 cuts in the directions of the moderators and their sums and differences) misses 7 of 89 with REML and 7 of 105 with ML in the same data. In the 10,260 datasets that the new search was tuned on (20,520 fits), it
+misses 1 of 329: k = 8, with two location and three scale moderators. The whole model takes 15 ms at the median and 31 ms on average for the new data (5 and 13 ms before), 0.1 s with three scale moderators and k from 60 to 100, and 1.5 s with nine location and nine scale moderators and k = 100 (0.9 s before). With k = 1,000 it takes as long as before with up to three moderators of each kind (0.07 to 0.5 s), and less with more.
+With more than three scale moderators the search has been checked for time only. These data have no splines. In 2798 other fits, a part of them with a spline as scale moderator, 56 have a better solution and the app missed one (gain 0.43): τ² is clearly above 0
+there only for the studies in a narrow band of the moderator, not beyond a cut.
+
+**Location-scale model: no lower limit for τ² (2026-12-26).** τᵢ² = exp(zᵢ′γ), as in metafor. Before, `lsModel()` kept it at 1e-8 or more (`MIN_VAR`), whatever the units. That put a kink in the likelihood. With standard errors below about
+0.005 the log-likelihood could be too low (for 20 studies with vᵢ from 2e-6 to 3.4e-5, three categories and ML: 73.67244 against 73.67322), a right result could be called "did not converge", and γ could have SEs that mean nothing. The results
+no longer depend on the units. Compared for 20,520 fits (10,260 random datasets, each with REML and ML), before and after:
+
+- **"Did not converge":** 42 before, none after. Two changes did this: no limit, and steps of at most 0.001 for the second derivatives. Where γ runs off to infinity, longer steps gave an SE that is not there.
+- **SEs of γ:** with second derivatives from the exact gradient, 18,894 of 18,895 fits that should have SEs have them, within 0.6% (99.9% within 0.08%), and none of the 1,625 others. Before, 77 fits had SEs that they should not have, and 141 should have had them but were refused or called "did not converge".
+- **The estimates:** in 18,228 fits with a typical standard error of 0.005 or more, 4 ended at another maximum of the likelihood: 3 lower (by 0.06, 0.36 and 2.40; all three now have the warning that another solution fits better) and 1 higher (by 0.30). All others have the same log-likelihood within 0.00013.
+  80 have no SEs of γ any more, because γ runs off to infinity. In 25 of the 16,793 with SEs before and after, γ or an SE moved by more than 0.1% of the SE, 8 of them by more than 1%: these have a slope that is almost undetermined, or one of the other maxima.
+  In 2292 fits with smaller standard errors, 4 ended elsewhere: 14.48 higher, and 0.46, 0.26 and 0.06 lower. The last one has no warning, because the best solution is only 0.064 higher. metafor with its default optimizer ends at the lower maximum too in four of these six (in the others it stopped with an error or ended higher).
+- **Against metafor:** 400 other random datasets, each with REML and ML, and six fits of metafor for each (three optimizers, two starting points). The best of the six has the same log-likelihood (within 1e-6) in 791 of 800, and a lower one in 3.
+  In 3 it is higher by 2e-6, in 1 by 0.058 (below the threshold of 0.1 for a warning), and in 1 dataset by 0.65 with REML and 1.06 with ML: the app warns there, and its own search found 0.65 and 1.18. In the 741 with the same likelihood and SEs in both, β and γ agree within 3e-5 SE and the SEs of β within 1e-6.
+  The SE of γ differs by more than 1% in 11, by up to 77%: there the app agrees within 1e-5 with second derivatives from the exact gradient in R, and metafor's numerical ones are off. In 51 only metafor gives SEs of γ: in all of them the likelihood is almost flat in some direction
+  (least eigenvalue of the information below 3e-5 in uncorrelated columns; the app gives no SEs below 1e-4).
+
+**Location-scale model: another solution that fits exactly as well (2026-12-26).** With REML, two studies that are alone in a category say something about the sum of their two τ² only. If a scale moderator is 1 and −1 for these two and 0 for all others, γ and −γ
+have the same likelihood, but the p-value can be very small. y = 0.1, 0.5, 0.3, 0.9, −0.2, 0.4, 1.9, −1.2 and v = 0.02, 0.03, 0.05, 0.04, 0.02, 0.06, 0.03, 0.05, with the last two studies in a category of their own: metafor gives γ = 4.417 or −4.417
+(SE 1.633, p = .007), depending on the starting point, with the same log-likelihood (−4.4704911), and −1.499 or 1.574 for the location coefficient of that category. The app keeps the estimates, SEs and p-values, as metafor, but says that they are arbitrary (`equal`, `equalSolutionNote()`).
+
+- **How it is found:** for each scale moderator the app calculates the likelihood along a line: only the slope of that moderator changes, and τ² at its median stays the same (0 in the example, so only the two studies change). The other solution is on this line, whatever the two values are.
+  The line has 297 slopes, in steps of 7%, up to a change of 1000 in log τ² for the study farthest from the median. A search starts from each maximum on it, and from the mirror image in the uncorrelated columns. All solutions of the wider search count too.
+  A solution is equal if its log-likelihood is within 1e-6, if the likelihood is lower halfway between the two (by more than 1e-6), and if vᵢ + τᵢ² differs by more than 1% for some study. So the app does not look at the design, and also finds other forms: 3 and 1 with 2 for all others,
+  3 and −1 (the other solution is then not the mirror image: 1.472 and −4.417), several such categories, a second scale moderator, and ML if the two studies have the same variance.
+- **Checked** on 11,000 random datasets with such a pair (REML; 100 for each of eleven designs and k = 8, 10, 12, 16, 25, 40, 50, 60, 100 and 200). The other solution was calculated from the sum of the two τ². The designs: 1 and −1, 3 and −1, 1 and −3, 5 and −0.2, 20 and −0.1, 3 and 1 with 2 for all others;
+  the first, second and fourth also with a second scale moderator; and two pairs, with the same moderator or one each. 8439 have another solution, and the app found it in all but one. There the two slopes are −0.31 and −0.24, and the likelihood between them is lower by 6e-7 only, so they count as one.
+  In 2277 there is no other one, and no warning: the best sum of the two τ² is about the lowest one that the model can have (for 1 and −1 the slope is then 0; p = 1). 284 have no SEs of γ.
+  With starts at mirror images only, 231 of the 8439 were missed, nearly all with k of 40 or more and a pair that is no mirror image: up to a third with k = 200. An example with k = 50 and metafor's numbers is in `tests.js`.
+- **Ordinary data:** no such warning in 33,836 fits (the 20,520 and the 13,316 above). Nor in 3000 fits of 1500 small random datasets with one effect that is 10,000 to 2,000,000 (`tests.js` has an example): the residuals there are those of the fit shown. With residuals of an unweighted fit, rounding errors looked like another solution in 35.
+- **Not found:** a solution to which neither these lines nor the wider search lead. And nothing is said if γ has no SEs, because another warning then says that it cannot be estimated. A category with a τ² for each of its two studies is another matter: γ is then undetermined along a curve (`convergence.flat`, below).
 
 **Location-scale model: REML (2026-12-26).** `lsModel()` can use REML or ML (`method`). The app uses ML if ML or a GLMM is chosen, and REML otherwise: also with DL, PM, MH, Peto and so on, with a note, where metafor stops with an error. The formula is eq. 9 of Viechtbauer & López-López (2022), with metafor's default `REMLf = TRUE`; wᵢ = 1/(vᵢ + τᵢ²), and p and q count the coefficients with the intercepts:
 
@@ -3375,18 +3411,7 @@ LL = −(k − p)/2·log(2π) + ½·log|X′X| − ½·Σ log(vᵢ + τᵢ²) �
 - **metafor in these cases** stops with an error ("singular matrix"), or keeps what its search began with, sometimes with an SE. y = 0.1, 0.5, 0.3, 0.9, −0.2, 0.4, 0.6, 1.4 and v = 0.02, 0.03, 0.05, 0.04, 0.02, 0.06, 0.03, 0.05, with the last study in a category of its own: the start values −3, 3 and 10 give
   the same log-likelihood (−2.4507736) and SEs of 0.27, 1.47 and 47.9 for the location coefficient of that category. With another study in that category (y = 0.2, v = 0.04) and a τ² for each, three starts give the same log-likelihood (−3.7054601), but −0.11, 0.44 and 0.99 for that coefficient, with SEs of 0.27, 0.62 and 0.28.
   So with two studies the estimate itself is arbitrary, not only its SE. This is so in the app too. The coefficients of the other categories do not depend on it.
-- **A better solution elsewhere, with REML.** The wider search and its threshold of 0.1 are those of ML, with the restricted likelihood. Checked on 6660 random datasets (k = 8 to 100; half with one location and one scale
-  moderator and k up to 50, half with 0 to 3 location and 1 to 3 scale moderators, other units, skewed moderators and coarse data) against a much denser search with an own likelihood without the limit for τ²: 160 BFGS searches from the best
-  and from random ones of several thousand starting points (five times as many changed nothing in 120 fits).
-
-| Same 6660 datasets | a better solution exists | warned, rightly | warned, wrongly | missed |
-|---|---|---|---|---|
-| REML | 87 | 83 | 0 | 4 |
-| ML | 112 | 106 | 0 | 6 |
-
-  R, with the likelihood written from the formula, confirmed all 83 REML warnings at the solutions of the app, and the 4 missed ones. In another 600 datasets, R (`optim()` from 60 starting points, and the likelihood at the solutions of the
-  app) confirmed all 11 warnings; `optim()` found 10 of them itself and no better solution where the app did not warn. In all, R confirmed 94 REML warnings, and `optim()` alone reached 84 of them. The missed ones have a gain of 0.12 to 1.00,
-  three scale moderators, and a τ² of about 0 in most studies. (The 2 in 85 for ML above are from other random data.)
+- **A better solution elsewhere, with REML:** see above.
 
 ### Data at the limits (2026-12-25)
 

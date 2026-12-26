@@ -157,11 +157,10 @@ model_jobs <- function() {
   ls <- function(name, k, tau, units = 1, z = round(rnorm(k), 3), mu = .3) {
     v <- exp(runif(k, -4, -1)); x <- round(rnorm(k), 3); t2 <- exp(tau[1] + tau[2] * as.numeric(scale(z)))
     d <- list(yi = signif((mu + .2 * x + rnorm(k, 0, sqrt(v + t2))) * units, 8), vi = signif(v * units^2, 6))
-    both <- function(..., ml = TRUE) { if (ml) add(job = "ls", name = name, yi = d$yi, vi = d$vi, x = x, ...); add(job = "ls", name = name, yi = d$yi, vi = d$vi, x = x, ..., method = "REML") }
+    both <- function(...) { add(job = "ls", name = name, yi = d$yi, vi = d$vi, x = x, ...); add(job = "ls", name = name, yi = d$yi, vi = d$vi, x = x, ..., method = "REML") }
     for (loc in c(FALSE, TRUE)) { lsn <<- lsn + 1; both(z = z, loc = loc, test = c("z", "knha", "t")[lsn %% 3 + 1]) }
-    # A categorical scale moderator: the thirds of z, so that nothing more is drawn. In tiny units not with ML: a category with τ² = 0 then stops at the app's lower
-    # limit of 1e-8 for τ² (MIN_VAR), which metafor does not have, so that the app's log-likelihood is lower by 0.0008 (docs/benchmark-data.md)
-    if (k >= 12) { cats <<- cats + 1; both(group = c("a", "b", "c")[ceiling(rank(z, ties.method = "first") * 3 / k)], loc = cats %% 2 == 0, test = c("z", "knha", "t")[cats %% 3 + 1], ml = units >= 1) }
+    # A categorical scale moderator: the thirds of z, so that nothing more is drawn
+    if (k >= 12) { cats <<- cats + 1; both(group = c("a", "b", "c")[ceiling(rank(z, ties.method = "first") * 3 / k)], loc = cats %% 2 == 0, test = c("z", "knha", "t")[cats %% 3 + 1]) }
   }
   lsn <- cats <- 0
   for (k in c(8, 10, 15, 20, 30, 50)) ls(paste0("k", k), k, c(-1.5, sample(c(0, 1), 1)))

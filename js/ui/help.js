@@ -1203,7 +1203,7 @@ export const HELP = {
            "QM (location): Wald test for location moderators. " +
            "QM (scale): Wald test for scale moderators. " +
            "LR test: likelihood ratio test comparing the full scale model vs intercept-only scale. " +
-           "If a wider search finds a solution that fits clearly better, a warning says so. " +
+           "If a wider search finds a solution that fits clearly better, or another one that fits exactly as well, a warning says so. " +
            "With the t and Knapp-Hartung CI methods, t and F tests replace z and χ². " +
            "With REML, the scale coefficients can be undetermined, usually when a category has only one or two studies that each have a τ² of their own; a warning says so. " +
            "Compare AIC, BIC and LL only between fits with the same estimator and studies; REML's AIC, BIC and LR test " +

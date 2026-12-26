@@ -202,12 +202,33 @@ console.log("--- Location-scale model: a category with one study ---");
   chk("with another solution that fits better: both warnings, without a contradiction", texts.every(t => t.includes(DESIGN) && t.includes("So there are no SEs of γ. Not valid either") && t.includes(`${ANOTHER} than the one shown here: its log-likelihood is 0.596 higher`) && !t.includes("fit equally well")), texts[0].slice(0, 1200));
   for (const [tags, name] of [["modTags", "g"], ["scaleModTags", "g"], ["scaleModTags", "x"]]) removeTag(tags, name);
 
-  // Here the search does stop too early, at the lower limit of τ² (tests.js: "τ² of a study at its limit")
+  // With a lower limit for τ², the search stopped too early here, and a message said so (tests.js: "very small variances")
   fill("GENERIC", [-3.2, 2.5, -2.7, -1.6, 8.2, -2.3, -.7].map((y, i) => [`S${i + 1}`, y / 1000, [12, 11, 3, 2, 19, 13, 1][i] / 1e6, "", ""]));
   addModerator("z", [.7, .1, -.9, -1.7, -1.8, 1.3, 1.7], "scaleMod"); choose("tauMethod", "ML");
   await run();
-  chk("a search that did stop too early: the message is there", !$("convergenceToast").hidden && $("convergenceToast").textContent.includes("bfgs_locScale"), $("convergenceToast").textContent);
+  chk("very small variances: no SEs, and no message that the search did not converge", $("convergenceToast").hidden && screenText("regressionPanel").includes("Their SEs are not available"), $("convergenceToast").textContent + screenText("regressionPanel").slice(0, 700));
+  await has("very small variances", "Their SEs are not available");
   removeTag("scaleModTags", "z"); choose("tauMethod", "REML");
+}
+
+console.log("--- Location-scale model: another solution fits exactly as well ---");
+// metafor, from two starting points (tests.js: "two studies alone in a category"): the same log-likelihood with γ = 4.417 and −4.417. The name must not be read as HTML
+{
+  const vi = [.02, .03, .05, .04, .02, .06, .03, .05], z = [0, 0, 0, 0, 0, 0, 1, -1], name = "a<b>c", EQUAL = "of this model fits the data exactly as well as the one shown here";
+  fill("GENERIC", [.1, .5, .3, .9, -.2, .4, 1.9, -1.2].map((y, i) => [`S${i + 1}`, y, vi[i], "", ""]));
+  $("modType").value = "categorical"; addModerator("g", [..."aaaaaabb"]); $("modType").value = "linear";
+  addModerator(name, z, "scaleMod");
+  await run();
+  const texts = [screenText("regressionPanel"), ...await reports()], one = texts[0].includes(`${name} 4.417`), at = one ? "4.417" : "-4.417", other = one ? "-4.417" : "4.417";
+  const note = `⚠ Another solution ${EQUAL}, with other scale coefficients: ${other} in place of ${at} for ${name}. So these data do not tell which is right: do not draw conclusions from these coefficients, their sign, p-values or intervals, `
+    + "nor from the location coefficient of g:b, which differs too. The usual cause is a category with only two studies: often only the sum of their two τ² is known, not which of the two is larger.";
+  for (const [i, where] of ["on screen", "in the HTML report", "in the Word report"].entries()) chk(`${where}`, texts[i].includes(note), texts[i].slice(texts[i].indexOf("Another solution") - 100, texts[i].indexOf("Another solution") + 700));
+  chk("  the estimates and p stay those of metafor", texts.every(t => t.replace(/ \| /g, " ").includes(`${name} ${at} 1.633 ${one ? "" : "-"}2.704 .007`)), texts[0].slice(0, 1200));
+  choose("tauMethod", "ML");
+  await run();
+  chk("with ML the other solution does not fit as well: no such warning", !screenText("regressionPanel").includes(EQUAL) && await both(t => !t.includes(EQUAL)));
+  choose("tauMethod", "REML");
+  for (const [tags, tag] of [["modTags", "g"], ["scaleModTags", name]]) removeTag(tags, tag);
 }
 
 console.log("--- Meta-regression with a GLMM ---");

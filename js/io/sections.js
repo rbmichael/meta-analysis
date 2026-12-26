@@ -8,7 +8,7 @@
 
 import { fmt, fmtBF, fmtBy, fmtCount, fmtEst, fmtIC, fmtInterval, fmtLevel, fmtP, fmtP_APA, fmtPct, fmtSE, fmtSigned, fmtVar, fmtWeight, negligibleVar } from "../core/format.js";
 import { chiSquareCDF, normalQuantile, tCritical } from "../core/utils.js";
-import { MIN_VAR, Z_95 } from "../core/constants.js";
+import { Z_95 } from "../core/constants.js";
 import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
 import { SEL_SHAPE_MAX } from "../stats/selection.js";
 import { studyWeights } from "../stats/binary.js";
@@ -79,8 +79,8 @@ export const h2 = I2 => I2 >= 0 ? 1 / (1 - I2 / 100) : NaN;
 // The name of a term of a regression as it is shown: the columns of a spline are "x_rcs1" inside
 export const termLabel = name => String(name).replace(/_rcs(\d+)/g, " (spline $1)");
 
-// τ²ᵢ of a location-scale model, see fmtVar(). The model keeps them at MIN_VAR or more, so a τ²ᵢ there is one without heterogeneity
-export const lsTau2 = ls => v => fmtVar(v <= MIN_VAR * (1 + 1e-9) ? 0 : v, ls.viTypical);
+// τ²ᵢ of a location-scale model, see fmtVar()
+export const lsTau2 = ls => v => fmtVar(v, ls.viTypical);
 // The name of the SE of a pooled estimate or a study: it is on the scale of the analysis, also where the estimate beside it is back-transformed
 export const seName = profile => profile?.isLog ? "SE (log scale)" : profile?.analysisScaleLabel ? `SE (${profile.analysisScaleLabel})` : "SE";
 
@@ -966,13 +966,30 @@ export function regressionData(args) {
 // Location-scale model
 // ---------------------------------------------------------------------------
 
-// The search ended at a solution that is not the best one: see betterScaleFit() in regression.js. null if there is nothing to say
+// The search ended at a solution that is not the best one: see otherScaleFits() in regression.js. null if there is nothing to say
 export function betterSolutionNote(ls) {
   if (!ls?.better) return null;
   const { gain, tau2_i } = ls.better, none = tau2_i.filter((t, i) => t < 1e-3 * ls.vi[i]).length;
   const extreme = Math.max(...tau2_i) < 1000 * Math.min(...tau2_i) ? ""
     : `The scale coefficients of that solution are extreme${none > 0 && none < ls.k ? `: τ² is practically 0 for ${none} of the ${ls.k} studies` : ""}.`;
   return { severity: 'warn', text: `Another solution of this model fits the data better than the one shown here: its log-likelihood is ${fmt(gain)} higher. So treat these estimates with caution.${sentence(extreme)}` };
+}
+
+// Another solution fits exactly as well, with other scale coefficients: see otherScaleFits() in regression.js. null if there is nothing to say
+export function equalSolutionNote(ls) {
+  if (!ls?.equal?.length) return null;
+  const and = list => list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0], several = ls.equal.length > 1;
+  // The coefficients that are clearly different in one of these solutions, with their value there
+  const changed = (names, key, se) => names.flatMap((name, j) => {
+    const other = ls.equal.find(f => Math.abs(f[key][j] - ls[key][j]) > 0.001 * se[j]);
+    return other ? [{ name: termLabel(name), now: fmtEst(ls[key][j], se[j]), then: fmtEst(other[key][j], se[j]) }] : [];
+  });
+  const scale = changed(ls.scaleColNames, "gamma", ls.se_gamma), location = changed(ls.locColNames, "beta", ls.se_beta);
+  if (!scale.length) return null;
+  return { severity: "warn", text: `${several ? "Other solutions of this model fit" : "Another solution of this model fits"} the data exactly as well as the one shown here, with other scale coefficients: ${and(scale.map(t => `${t.then} in place of ${t.now} for ${t.name}`))}. `
+    + "So these data do not tell which is right: do not draw conclusions from these coefficients, their sign, p-values or intervals"
+    + (location.length ? `, nor from the location coefficient${location.length > 1 ? "s" : ""} of ${and(location.map(t => t.name))}, which differ${location.length > 1 ? "" : "s"} too. ` : ". ")
+    + "The usual cause is a category with only two studies: often only the sum of their two τ² is known, not which of the two is larger." };
 }
 
 // note: locationScaleNote()
@@ -1031,7 +1048,7 @@ export function locationScaleData(ls, ciLevel = "95", note = "") {
     };
   }
 
-  return { metaLine, locCoef: { headers: locHeaders, rows: locRows, note: locNote }, scaleCoef: { headers: scaleHeaders, rows: scaleRows, note: scaleNote }, fitted, convergence: convergenceBadge(ls.convergence, ls.better), better: betterSolutionNote(ls) };
+  return { metaLine, locCoef: { headers: locHeaders, rows: locRows, note: locNote }, scaleCoef: { headers: scaleHeaders, rows: scaleRows, note: scaleNote }, fitted, convergence: convergenceBadge(ls.convergence, ls.better), better: betterSolutionNote(ls), equal: equalSolutionNote(ls) };
 }
 
 // ---------------------------------------------------------------------------

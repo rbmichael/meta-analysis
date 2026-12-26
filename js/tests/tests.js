@@ -8733,11 +8733,24 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
       const early = lsModel(used, size, size, { method: "REML", maxIter: 3 });
       cpTrue(`Bangert-Drowns, REML, ${name}, stopped after 3: not converged`, early.LL < f.LL - 1e-6 && early.convergence.reason === "max_iters");
     }
-    // τ² is at least 1e-8. Here the search stops where that begins to hold for the fourth study, and the likelihood has a kink there: derivatives say that nothing is
-    // to be gained. In R, optim() with "Nelder-Mead", which needs no derivatives, goes from there up to 33.178837, with the likelihood of the model and that limit
-    const z = [0.7, 0.1, -0.9, -1.7, -1.8, 1.3, 1.7], kink = lsModel([-3.2, 2.5, -2.7, -1.6, 8.2, -2.3, -0.7].map((y, i) => ({ yi: y / 1000, vi: [12, 11, 3, 2, 19, 13, 1][i] / 1e6, mods: { z: z[i] } })), [], [{ key: "z", type: "continuous" }], { method: "ML" });
-    cpTrue("τ² of a study at its limit: the search stopped there", Math.abs(kink.tau2_i[3] / 1e-8 - 1) < 1e-3 && kink.LL < 33.178837 - 0.5 && kink.se_gamma.every(Number.isFinite));
-    cpTrue("τ² of a study at its limit: not converged", kink.convergence.converged === false && kink.convergence.reason === "max_iters");
+    // τ² has no lower limit. With one of 1e-8, the search stopped where it began to hold for the fourth study: LL = 32.15665, with SEs, and "did not converge".
+    // Expected: metafor, rma(yi, vi, scale = ~ z, method = "ML"), the same with "nlminb" (default), "Nelder-Mead", and "BFGS" with reltol = 1e-16 (its default stops earlier, at 32.1626514).
+    // γ is not determined: the SE of its slope depends on the optimizer, from 72 to 7,300, or there is none
+    const z = [0.7, 0.1, -0.9, -1.7, -1.8, 1.3, 1.7];
+    for (const c of [1, 1000]) {
+      const f = lsModel([-3.2, 2.5, -2.7, -1.6, 8.2, -2.3, -0.7].map((y, i) => ({ yi: c * y / 1000, vi: c * c * [12, 11, 3, 2, 19, 13, 1][i] / 1e6, mods: { z: z[i] } })), [], [{ key: "z", type: "continuous" }], { method: "ML" });
+      cpTrue(`very small variances, effects × ${c}: the numbers of metafor`, [f.LL + 7 * Math.log(c), f.beta[0] / c, f.se_beta[0] / c].every((v, i) => Math.abs(v - [32.1627527, -0.0010222764, 0.0006840447][i]) < [1e-6, 1e-9, 1e-9][i]));
+      cpTrue(`very small variances, effects × ${c}: γ cannot be estimated`, f.convergence.reason === "singular_hessian" && f.se_gamma.every(Number.isNaN));
+    }
+    // Ordinary variances, and γ runs off to infinity (−20,000 and more). Second derivatives in steps of 1e-4·γ gave SEs of about 4 here, and "did not converge".
+    // Expected: metafor, rma(yi, vi, mods = ~ x, scale = ~ z, method = "ML") with "Nelder-Mead" and reltol = 1e-15, which has no SEs of γ either
+    const x = [2.025, 1.407, -0.1162, 0.5816, -1.544, -0.5258, -0.482, -0.224, -0.9375, -1.008, 0.2574, -0.1315, -0.2977, -0.299], w = [-1.78, 0.3564, -1.744, -2.779, -1.911, -0.5738, 0.3542, -0.3203, 0.8705, 0.5303, 1.375, 1.604, 0.4141, 1.61];
+    const away = [0.5823272, 0.7519373, 0.3585947, 0.0826343, 1.104884, 0.02963712, 0.04499855, 0.1545091, 0.4659323, -0.1994129, 0.4487971, 0.4015787, 0.167286, 0.5300232]
+      .map((y, i) => ({ yi: y, vi: [0.31408, 0.22609, 0.093752, 0.11934, 0.31051, 0.13226, 0.14395, 0.06691, 0.18683, 0.15602, 0.32667, 0.19585, 0.057374, 0.027854][i], mods: { x: x[i], w: w[i] } }));
+    const off = lsModel(away, [{ key: "x", type: "continuous" }], [{ key: "w", type: "continuous" }], { method: "ML" });
+    cpTrue("γ runs off to infinity: no SEs", off.convergence.reason === "singular_hessian" && off.se_gamma.every(Number.isNaN));
+    cpTrue("  the rest as metafor (β and its SE within 0.001 SE: the search ends somewhere along γ → −∞)", Math.abs(off.LL + 3.2776425) < 1e-6
+      && [...off.beta, ...off.se_beta].every((v, i) => Math.abs(v - [0.2978480, 0.0768357, 0.0981172, 0.1449378][i]) < 0.001 * [0.0981172, 0.1449378][i % 2]));
   }
 
   console.log("--- location-scale model: REML ---");
@@ -8808,6 +8821,37 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
       cpTrue(`a better solution, effects × ${c}`, close([f.LL + units, (f.better?.LL ?? NaN) + units], [-4.2212852, -3.6765764]));
     }
 
+    // The same with three scale moderators: this better solution needs a search in many directions. The estimates are those of metafor, the highest log-likelihoods come from optim() in R,
+    // from many starting points
+    const three_z = make([1.237193, 0.6096116, 0.2736168, 1.090793, 0.7588847, -0.176138, -0.1880703, 2.907637, 0.5144226, 0.9560008], [0.25337, 0.30425, 0.19238, 0.12792, 0.15343, 0.019169, 0.20972, 0.35975, 0.18881, 0.18243], {
+      a: [-1.41, 0.5454, -0.7104, -0.06363, -1.645, 0.7846, 0.301, -0.4739, 1.116, -0.5097], b: [-0.235, 0.8645, 2.339, 1.079, 1.974, 1.084, -0.1161, 0.04548, -0.2495, -0.4515], c: [-0.1579, -1.487, 0.7424, 0.8197, 1.207, 0.4221, -0.4712, 0.3005, -0.7697, -0.8015] });
+    for (const [method, shown, best] of [["REML", -8.1850116, -7.830389], ["ML", -8.5343274, -8.0488836]]) {
+      const f = lsModel(three_z, [], ["a", "b", "c"].map(num), { method });
+      cpTrue(`a better solution, three scale moderators, ${method}`, close([f.LL], [shown]) && close([f.better?.LL ?? NaN], [best], 1e-4));
+    }
+
+    // Two studies alone in a category: with REML only the sum of their two τ² is known. Expected: metafor, from two starting points (alpha.init), with the same
+    // log-likelihood for both, −4.4704911. With ML the other solution fits less well, unless the two studies have the same variance. z = 3 and −1: no mirror image, but the same sum
+    const lone = (z, method, v = 0.05) => lsModel(make([0.1, 0.5, 0.3, 0.9, -0.2, 0.4, 1.9, -1.2], [0.02, 0.03, 0.05, 0.04, 0.02, 0.06, 0.03, v], { g: [..."aaaaaabb"], z }), cat, [num("z")], { method });
+    const both = (f, one, two) => f.convergence.converged && f.equal.length === 1 && [[f, f.equal[0]], [f.equal[0], f]].some(([s, t]) => close([...s.gamma, ...t.gamma, ...s.beta, ...t.beta], [one, two, one, two].flatMap((x, i) => i < 2 ? x.slice(0, 2) : x.slice(2)), 1e-4));
+    const mirror = lone([0, 0, 0, 0, 0, 0, 1, -1], "REML");
+    cpTrue("two studies alone in a category: γ and −γ fit equally well", both(mirror, [-2.163004526, 4.417303636, 0.3159352151, -1.499358627], [-2.163004526, -4.417303636, 0.3159352151, 1.57393981]));
+    cpTrue("  the estimates, SEs and p stay those of metafor", close([mirror.LL, Math.abs(mirror.gamma[1]), ...mirror.se_gamma, ...mirror.pval_gamma], [-4.470491055, 4.417303636, 0.7955626841, 1.633460326, 0.0065512066, 0.0068456422]));
+    cpTrue("  the same with other numbers for the moderator", both(lone([2, 2, 2, 2, 2, 2, 3, 1], "REML"), [-10.9976118, 4.417303636, 0.3159352151, -1.499358627], [6.671602746, -4.417303636, 0.3159352151, 1.57393981]));
+    cpTrue("  not a mirror image", both(lone([0, 0, 0, 0, 0, 0, 3, -1], "REML"), [-2.163004588, 1.471558616, 0.3159352142, -1.49129152], [-2.163004688, -4.417449804, 0.3159352128, 1.574387307]));
+    // Where most studies are not in the pair, the other solution is far away in the uncorrelated columns. Expected: metafor (optim, BFGS, reltol = 1e-14), LL −26.5989953 from both starting points
+    const many = lsModel(make([0.73, 0.7, -0.02, -0.12, -0.23, 0.83, -0.22, 0.62, 0.92, 0.2, 0.8, 0.23, 0.27, 0.3, 0.88, 0.23, 0.59, 0.09, 0.2, -0.14, 0.47, 0.46, 0.52, 1.38, 0.3, 0.87, 0.37, 0.32, 0.72, 1.05, -0.58, 0.64, 0.75, -0.15, 0.48, 0.03, 0.49, 0.88, 0.67, 0.39, 0.48, 0.22, -0.6, 0.04, 0.39, -0.3, 0.23, 0.02, -1.01, 1.74],
+      [0.053, 0.083, 0.037, 0.061, 0.068, 0.029, 0.085, 0.06, 0.109, 0.078, 0.117, 0.022, 0.031, 0.069, 0.021, 0.022, 0.118, 0.097, 0.078, 0.055, 0.027, 0.051, 0.074, 0.11, 0.03, 0.073, 0.075, 0.036, 0.035, 0.087, 0.101, 0.046, 0.08, 0.111, 0.07, 0.051, 0.114, 0.095, 0.1, 0.087, 0.027, 0.077, 0.057, 0.028, 0.046, 0.102, 0.082, 0.025, 0.025, 0.094],
+      { g: [..."a".repeat(48), "b", "b"], z: [...Array(48).fill(0), 3, -1] }), cat, [num("z")], { method: "REML" });
+    cpTrue("  50 studies, not a mirror image", close([many.LL], [-26.598995333]) && both(many, [-2.360355658, -4.367697716, 0.356803590, -1.357712619], [-2.360355990, 1.454913133, 0.356803589, 1.341003304]));
+    // An effect that is a typing error of 5 digits: rounding errors must not look like another solution. In R, optim() from 300 starting points finds one highest maximum only: all 217 fits that reach it have
+    // the same γ within 4e-6
+    const typo = lsModel(make([191660, -1.4864, -0.47543, 0.76249, -0.71258, -1.3935, 0.40133], [0.09964, 0.1112, 0.06969, 0.03293, 0.1009, 0.02647, 0.1085], { a: [1.62, -1.22, 0.25, -1.21, -0.42, 1.05, 0.33], b: [-1.87, -0.48, 0.14, 0.76, 0.28, -2.58, 0.79],
+      z: [0.04, 0.52, 0.29, 1.5, 0.36, -1.99, 0.09], w: [-0.78, -0.94, 0.15, 0.76, 0.4, 0.75, -1.03] }), [num("a"), num("b")], [num("z"), num("w")], { method: "REML" });
+    cpTrue("  an enormous effect: no other solution", typo.convergence.converged && close(typo.gamma, [4.466715, -9.643725, -24.436900], 1e-4) && typo.equal.length === 0);
+    cpTrue("  ML, the same variance", close(lone([0, 0, 0, 0, 0, 0, 1, -1], "ML", 0.03).equal.flatMap(f => f.gamma.map(Math.abs)), [2.407060163, 4.687800333], 1e-4));
+    cpTrue("  ML, other variances, and data without such studies: none", lone([0, 0, 0, 0, 0, 0, 1, -1], "ML").equal.length === 0 && [r, even, ls].every(f => f.equal.length === 0));
+
     const other = lsModel(far, [num("x")], [num("z")], { method: "DL" });
     cpTrue("another estimator: an error, no numbers", /REML or ML/.test(other.error) && other.rankDeficient && other.method === "DL" && [other.LL, other.AIC, other.BIC, ...other.beta, ...other.gamma].every(Number.isNaN));
   }
@@ -8847,8 +8891,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
 
   console.log("--- location-scale model: a better solution, with small variances ---");
   {
-    // τ² is at least 1e-8 in lsModel(). With variances below about 1e-6 that changes the likelihood, and gives it maxima that the model does not have.
-    // Highest log-likelihood in R: optim() from 400 starting points, without that limit; that of metafor's rma(yi, vi, scale = ~ x, method = "ML") is 11.689553
+    // Highest log-likelihood in R: optim() from 400 starting points; that of metafor's rma(yi, vi, scale = ~ x, method = "ML") is 11.689553
     // for the first dataset and 5.205518 for the second. All without −k/2·log(2π), which lsModel() includes
     const constant = k => k / 2 * Math.log(2 * Math.PI);
     const sets = [
@@ -8859,10 +8902,13 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
       const r = lsModel(yi.map((y, i) => ({ yi: c * y, vi: c * c * vi[i], mods: { x: x[i] } })), [], [{ key: "x", type: "continuous" }], { method: "ML" }).better;
       cpTrue(`${name}, effects × ${c}`, better ? Math.abs(r?.LL + constant(yi.length) + yi.length * Math.log(c) - best) < 1e-5 : r === null);
     }
-    // Here the limit keeps the estimates from the best solution, only in small units: rma() with yi/1000 and vi/1e6 finds a log-likelihood of 160.5214408 (without k/2·log 2π), as optim()
+    // With a lower limit of 1e-8 for τ², the estimates were not at the maximum here, only in small units. rma() with yi/1000 and vi/1e6 finds a log-likelihood of
+    // 160.5214408 (without k/2·log 2π), as optim()
     const y = [0.103, 0.11, -0.123, 0.427, 0.00566, 0.148, 0.343, 0.123, 0.0216, 0.0149, 0.0599, 0.567, 0.11, 0.25, 0.0312, 0.123, 0.0157, -0.178, 0.0545, 0.252], v = [0.116, 0.102, 0.11, 0.0694, 0.0309, 0.037, 0.0727, 0.0361, 0.0416, 0.121, 0.155, 0.145, 0.0575, 0.155, 0.113, 0.105, 0.0525, 0.0974, 0.0274, 0.162], x = [6.97, 2.02, 0.75, 6.59, 10.2, 18.5, 9.94, 10.7, 13.7, 3.18, 2.28, 13.1, 8.99, 7.61, 12.1, 13.9, 16.7, 8.49, 2.07, 5.61];
-    const limited = c => lsModel(y.map((yi, i) => ({ yi: c * yi, vi: c * c * v[i], mods: { x: x[i] } })), [], [{ key: "x", type: "continuous" }], { method: "ML" }).better;
-    cpTrue("the limit on τ² keeps the estimates from the best solution: a warning", Math.abs(limited(0.001)?.LL + constant(y.length) - 160.5214408) < 1e-5 && limited(1) === null);
+    for (const c of [1, 0.001]) {
+      const f = lsModel(y.map((yi, i) => ({ yi: c * yi, vi: c * c * v[i], mods: { x: x[i] } })), [], [{ key: "x", type: "continuous" }], { method: "ML" });
+      cpTrue(`the numbers of metafor in very small units too, effects × ${c}`, Math.abs(f.LL + constant(y.length) + y.length * Math.log(1000 * c) - 160.5214408) < 1e-5 && f.better === null);
+    }
   }
 
   // continuous selection models (BCG data, all four weight functions)

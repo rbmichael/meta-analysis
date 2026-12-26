@@ -16,11 +16,15 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ### Added
 - **Location-scale model:** AIC and BIC, on screen and in both reports, with a note on which models can be compared by them. That is only models fitted with the same estimator, and with REML only those with the same location moderators.
 - **Location-scale model:** a warning of its own when REML cannot estimate the scale coefficients because of the design, for example because a category has only one or two studies that each have a τ² of their own.
+- **Location-scale model:** a warning when another solution, with other scale coefficients, fits the data exactly as well as the one shown. This happens when two studies are alone in a category and only the sum of their two τ² is known. The sign of a scale coefficient is then arbitrary, although its p-value can be very small.
 - **Published results:** the location-scale example of Viechtbauer & López-López (2022) is reproduced, except for what the app does not have: AICc, profile likelihood intervals, predictions, and one F test of a model with an infinite scale coefficient.
 
 ### Fixed
 - **Location-scale model: "did not converge" for a right result.** In a few datasets the warning appeared although the estimates were at the maximum of the likelihood, for example with the data of Bangert-Drowns et al. (2004)
-  and the sample size as moderator. It is now left out if the log-likelihood can practically not rise any more; in rare cases it still appears for a right result. The estimates have not changed.
+  and the sample size as moderator. It is now left out if the log-likelihood can practically not rise any more. In more than 10,000 random datasets, each with REML and with ML, it does not appear any more.
+- **Location-scale model: no lower limit for τ² any more.** The app kept the τ² of each study above 0.00000001, metafor does not. With standard errors below about 0.005, the log-likelihood was a little too low, "did not converge" could appear for a right result,
+  and the SEs of the scale coefficients could be meaningless if the τ² of some studies is 0. Now the app says in such cases that there are no SEs. In random data with larger standard errors, this took away meaningless SEs in about 1 in 230 analyses. The estimates stay the same, except in rare cases (about 1 in 5,000 analyses) in which the likelihood has several maxima and the search ends at another one, mostly the one of metafor.
+- **Location-scale model: "another solution fits the data better" misses fewer cases.** The wider search tries more starting points. In new random data, 200 analyses have such a solution (91 with REML, 109 with ML). The search missed none of these; before, it missed about 7 in 100.
 - **Location-scale model without SEs of the scale coefficients:** a message still said that the optimizer did not converge, and the tests per moderator called a scale moderator with several levels "degenerate (≤ 1 level)". Neither was true.
 
 ---

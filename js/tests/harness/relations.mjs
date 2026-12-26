@@ -277,8 +277,6 @@ const close = original => original.convergence?.iters > 60 ? ["converged"] : [];
 // A search over several parameters ends within about 1e-7 of the highest log-likelihood, so with the estimates within √(2·1e-7) = 4.5e-4 of their SE.
 // In other cases the difference between the two log-likelihoods (`gap`) says how far the estimates can be apart; an SE can be more than the yardstick
 const SEARCH = 5e-4, APART = ({ gap }) => SEARCH + 5 * sqrt(2 * gap);
-// The location-scale model keeps τ² above MIN_VAR = 1e-8, whatever the units, which changes the log-likelihood and the weights by the order of 1e-8/vi
-const FLOOR = ({ least }) => 1e-7 + 3e-8 / least, LS = x => APART(x) + 1e-7 / x.least;
 const notDone = r => r.convergence?.converged === false;
 // The location-scale model with one location moderator. With REML the log-likelihood is a restricted one, of k − p values, and it has ½·log|X′X|
 const locationModerator = d => d.o.mods.find(m => m.type === "categorical" || m.transform === "linear");
@@ -290,22 +288,26 @@ function halfLogXX(d) {
   const mean = values.reduce((a, v) => a + v, 0) / values.length;
   return (log(values.length) + log(values.reduce((a, v) => a + (v - mean) ** 2, 0))) / 2;
 }
+// Without SEs of the scale coefficients, γ often runs off to infinity. The search then stops where the log-likelihood practically does not rise any more, which can be at another point for the
+// changed data, and that moves β by about 1e-4 of its SE. (In `run-relations.mjs 60 17`, dataset 10, it moves LL by 1e-5 too, and that is not tolerated: two studies have almost the same value
+// of the scale moderator, γ is about −30,000, and with ML the search stops 0.0005 below the highest log-likelihood. The app gives no SEs of γ.) For a limit of an interval close to 0, that is much compared with the limit itself: 0.0353 or 0.0358, with an SE of 3
+const nearZero = r => r.convergence?.reason === "singular_hessian" && r.ci_beta[0].some(x => Math.abs(x) < 0.02 * r.se_beta[0]);
 function locationScale(method) {
   const reml = method === "REML", name = reml ? "location-scale, REML" : "location-scale";
   return [
-    { name, tol: LS, moderators: true, maximum: "LL", severalMaxima: () => 1e-4, ...(reml ? { added: "halfLogXX" } : {}),
+    { name, tol: APART, moderators: true, maximum: "LL", severalMaxima: () => 1e-4, ...(reml ? { added: "halfLogXX" } : {}),
       // No SE of the scale coefficients, or a τ² so far below the sampling variances that other values fit as well
       // With REML, studies that alone determine location coefficients can leave γ undetermined (`flat`), and then those coefficients (two studies in a category) or their SEs (one study) too
       undetermined: r => [...(r.convergence?.converged && Math.min(...r.tau2_i) > 1e-3 * Math.min(...r.vi) ? [] : ["gam0", "gam", "se_gamma", "QM_scale", "freeScale", "ciScale0", "ciScale", "tau2_i"]),
+        ...(nearZero(r) ? ["ci0"] : []),
         ...(r.convergence?.flat ? ["b0", "b", "se_beta", "seZ", "ci0", "ci", "fitted", "QM_loc", "free"] : [])],
       keep: ["fitted", "QM_loc", "QM_scale", "LL", "LRchi2", "tau2_i", "free", "freeScale", "gain"], huge: ["b0", "b", "seZ", "gam0", "gam", "se_gamma"], // The SEs of the scale coefficients come from second differences of the log-likelihood in steps of 1e-4, with rounding errors of up to 1e-7. An SE can be 100 or more:
       // then the second derivative is only 1e-4
-      loose: { LL: FLOOR, LRchi2: x => 2e-4 + 2 * FLOOR(x), se_gamma: x => 5e-3 + LS(x), ciScale0: x => 5e-3 + LS(x), ciScale: x => 5e-3 + LS(x) },
+      loose: { LL: 1e-7, LRchi2: 2e-4, se_gamma: x => 5e-3 + APART(x), ciScale0: x => 5e-3 + APART(x), ciScale: x => 5e-3 + APART(x) },
       kinds: { b0: "loc", b: "dif", se_beta: "se", seZ: "se", gam0: "gam", gam: "inv", se_gamma: "inv", tau2_i: "@var", QM_loc: "inv", QM_scale: "inv", LL: reml ? "ll:kp" : "ll:k", LRchi2: "inv", fitted: "@loc", ci0: "locCI", ci: "difCI", ciScale0: "gamCI", ciScale: "invCI", free: "inv", freeScale: "inv", gain: "inv" },
       run: (d, alpha) => { const r = fitScale(d, method, { ciMethod: d.o.ciMethod, alpha }); return { ...r, kp: r.k - r.p, halfLogXX: halfLogXX(d), gain: r.better?.gain ?? 0, seZ: at(r.se_beta, x => x / sqrt(r.s2)), b0: r.beta[0], b: r.beta.slice(1), gam0: r.gamma[0], gam: r.gamma.slice(1), ci0: r.ci_beta[0], ci: r.ci_beta.slice(1), ciScale0: r.ci_gamma[0], ciScale: r.ci_gamma.slice(1), free: r.locModTests?.map(m => m.QM), freeScale: r.scaleModTests?.map(m => m.QM) }; } },
-    // In lsModel() τ² is at least MIN_VAR, so in very small units it can end elsewhere. If it does not, a better solution must exist in both units or in none.
-    // `level`: the log-likelihood made independent of the units
-    { name: `${name}, better solution`, tol: 2e-3, only: ["very small scale"], undetermined: (r, unit, original) => Math.abs(r.level - original.level) > 1e-3 ? ["gain", "level"] : [], kinds: { gain: "inv", level: "inv" },
+    // A better solution must exist in both units or in none. `level`: the log-likelihood made independent of the units
+    { name: `${name}, better solution`, tol: 2e-3, only: ["very small scale"], kinds: { gain: "inv", level: "inv" },
       run: d => { const r = fitScale(d, method), part = reml ? (r.k - r.p) / r.k : 1; return { gain: r.better?.gain ?? 0, level: r.vi.reduce((a, v) => a + part * Math.log(v) / 2, r.LL) }; } },
   ];
 }

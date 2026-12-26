@@ -442,7 +442,7 @@ function sectionLocationScale(ls, nextTable, widthCiLabel = "95% CI", note = "")
 <section>
   <h2>Location-Scale Model</h2>
   <p class="meta-line">${renderRich(d.metaLine)}</p>
-  ${convWarn(d.convergence)}${convWarn(d.better)}${locTable}
+  ${convWarn(d.convergence)}${convWarn(d.better)}${convWarn(d.equal)}${locTable}
   ${scaleTable}
   ${fittedTable}
 </section>`;
