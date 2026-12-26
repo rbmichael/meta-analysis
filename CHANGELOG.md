@@ -16,6 +16,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ### Added
 - **Location-scale model:** AIC and BIC, on screen and in both reports, with a note on which models can be compared by them. That is only models fitted with the same estimator, and with REML only those with the same location moderators.
 - **Location-scale model:** a warning of its own when REML cannot estimate the scale coefficients because of the design, for example because a category has only one or two studies.
+- **Published results:** the location-scale example of Viechtbauer & López-López (2022) is reproduced, except for what the app does not have: AICc, profile likelihood intervals, predictions, and one F test of a model with an infinite scale coefficient.
 
 ### Fixed
 - **Location-scale model: "did not converge" for a right result.** In a few datasets the warning appeared although the estimates were at the maximum of the likelihood, for example with the data of Bangert-Drowns et al. (2004)

@@ -1,6 +1,6 @@
 # Published meta-analyses reproduced by the app
 
-The app is run on the data of 30 published meta-analyses and compared with the results they report. It passes
+The app is run on the data of 31 published meta-analyses and compared with the results they report. It passes
 if its result rounds to the reported number. This runs in the test suite, or alone with
 `node js/tests/harness/run-published.mjs`.
 
@@ -10,8 +10,9 @@ if its result rounds to the reported number. This runs in the test suite, or alo
 | `js/tests/published_data.json` | study data from the R packages metadat, robumeta and puniform, typed from the paper, or from the authors' data file; written by `Rscript scripts/published.R` |
 | `js/tests/harness/run-published.mjs` | runs the app and compares |
 
-Every reported number is reproduced except the 60 under [Known differences](#known-differences). There the
-app must match an independent R value instead, so a known difference cannot hide a bug.
+Every reported number is reproduced except the 64 under [Known differences](#known-differences). There the
+app must match an independent R value instead, so a known difference cannot hide a bug. Two of the 64 are a test
+that the app does not give (location-scale model): they are not compared.
 
 For two publications the study data are printed with only two decimals, so the results cannot be reproduced to the digit.
 There the app must equal R on the same data, and every printed number must be possible: within the range the results take
@@ -55,6 +56,7 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Viechtbauer 2010 (BCG data) | p. 30 | RR, Egger's test |
 | Stata 19 manual, `meta bias` (teacher expectancy) | Examples 1 and 2 | Egger's test, classic and as a mixed-effects model |
 | Holgado et al. 2020, correction (mental fatigue) | correction (10.5334/joc.178), results | REML, Egger's test as a mixed-effects model, selection model with estimated weights |
+| Viechtbauer & López-López 2022 (writing-to-learn, data of Bangert-Drowns et al.) | section 3, pp. 9–14, Tables 1–3 | location-scale model, REML and ML, Knapp-Hartung, AIC, BIC, likelihood ratio test |
 
 ## Known differences
 
@@ -84,6 +86,7 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Stanley & Doucouliagos 2014 | FAT slope (t) | 1.09 (2.38) | 1.10 (3.01) | The slope is 1.097, cut off instead of rounded. The printed t uses robust (HC3) standard errors, which give 2.376; the t of PET in the same table is the ordinary one. `lm()` gives the app's values. |
 | Holgado et al. 2020, correction | lower limit; Egger intercept; selection model estimate and p of the likelihood ratio test | −0.76; 0.83; −0.14; .012 | −0.77; 0.84; −0.15; .013 | The values are −0.769, 0.838, −0.149 and .0126, cut off instead of rounded. |
 | Citkowicz 2012 | a, b, adjusted mean and χ² of the beta selection model | 1.61, 1.53, 1.33; 5.82 | 0.00, 2.45, −0.41; 9.91 | The likelihood has several maxima. The reported one is real, and the app's likelihood gives all its numbers from a start nearby, but it is not the highest. metafor finds the app's solution, and so does the author's own code (appendix, p. 149) from a start near it. The author doubts the reported mean too: it is larger than every observed effect. |
+| Viechtbauer & López-López 2022, p. 11 | location-scale model with the subject: F test of the scale part (p) | F(2, 45) = 3.32 (.045) | not given | The τ² of the social science studies is estimated as 0, so a scale coefficient is infinite. The app then gives no standard errors or tests of the scale part, and says so. metafor gives the reported values. |
 | Francis 2012 | expected number of significant studies | 4.65 | 4.67 | The paper calculates power from the t distribution, the app and metafor from the normal one. |
 | Preston 2004 | half-normal and negative exponential models: CI for the OR; SE of b | 0.45–1.13, 0.41–1.4; 3.23, 2.65 | 0.49–1.04, 0.48–1.20; 2.99, 2.35 | τ² is estimated as 0. The paper still counts it as estimated, the app and metafor as known. A likelihood written in R from equations 3.1–3.6, with the expected information matrix and τ² counted, gives 0.449–1.133 and 0.411–1.395; 3.238 and 2.653. |
 | Preston 2004 | negative exponential model: OR | 0.75 | 0.76 | The value is 0.7573, probably cut off: b matches. metafor gives the app's value. |
@@ -146,6 +149,10 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
   `docs/benchmark-data.md`.
 - **Vevea & Woods, Table 3:** the paper uses a moderator and no τ². The app has no selection model for that, so only
   the likelihood function is tested, separately for the two groups. Table 4 needs a continuous moderator and is left out.
+- **Viechtbauer & López-López 2022:** the study data are `dat.bangertdrowns2004`, with the sample size divided by 100 and the subjects in three groups
+  (mathematics, science, social science) of 28, 9 and 11 studies, as in the paper. The paper's mean effects of the science and social science studies are
+  the intercept of the app when that group is the reference. The likelihood ratio test (4.83) is calculated from the app's two log-likelihoods: the app has
+  no button for it. The paper used metafor, so this result is published, but not independent of the metafor cross-check. Not compared: what is not in the app (see [Not covered](#not-covered)), and "p < .001".
 
 - **Viechtbauer 2010:** this is the paper that introduced metafor, so its Egger result was calculated with metafor. It is
   published, but not independent of the metafor cross-check. The Stata example is.
@@ -165,5 +172,5 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 
 - **Power selection model:** no published result found (searched 2026-12-23). It is checked against metafor.
 - **Egger, other results:** Baskerville et al. 2012 reports p = .003 for both Egger and Begg; metafor gives .002 and .005.
-- **Location-scale models:** Viechtbauer & López-López 2022 use REML; the app offers ML only.
+- **Location-scale models:** the paper's AICc, profile likelihood intervals and predictions are not in the app.
 - **SMD from means and SDs:** covered against metafor in `scripts/crosscheck.R`, but not here.

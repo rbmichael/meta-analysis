@@ -368,4 +368,59 @@ export const PUBLISHED = [
       "limit": "-.1797108", "REML slope": "1.83", "REML SE": "0.724", "REML z": "2.53", "REML p": "0.0115",
     },
   },
+  {
+    id: "bangert", covers: "location-scale model, REML and ML, Knapp-Hartung, AIC, BIC, LR test",
+    source: "Viechtbauer & López-López 2022, Res Synth Methods (school-based writing-to-learn, data of Bangert-Drowns et al. 2004)",
+    where: "section 3, pp. 9-14, Tables 1-3",
+    url: "https://doi.org/10.1002/jrsm.1562",
+    // "location" is b (the size of the effects), "scale" is the log of τ². The F test of the scale part for the subject model (F = 3.32, p = .045, p. 11)
+    // is not here: a scale coefficient of that model is infinite, and then the app gives no tests of the scale part.
+    printed: {
+      // p. 9: without moderators. The mean effect, the log of τ² with its SE, and τ² with its limits
+      "none: location intercept": "0.22", "none: location intercept lower": "0.12", "none: location intercept upper": "0.32",
+      "none: scale intercept": "-2.997", "none: scale intercept SE": "0.4603", "none: tau2": "0.050", "none: tau2 lower": "0.020", "none: tau2 upper": "0.126",
+      // p. 10: sample size / 100 for both parts
+      "size: location size": "-0.055", "size: location size lower": "-0.095", "size: location size upper": "-0.015", "size: location size p": ".008",
+      "size: scale size": "-0.917", "size: scale size lower": "-1.952", "size: scale size upper": "0.117", "size: scale size p": "0.081",
+      // p. 11: subject for both parts. Mean effect of each group, social science against math, and the F test of the location part
+      "subject: math": "0.25", "subject: math lower": "0.14", "subject: math upper": "0.36",
+      "subject: science": "0.22", "subject: science lower": "-0.22", "subject: science upper": "0.67", "subject: science p": "0.31",
+      "subject: social": "0.08", "subject: social lower": "-0.04", "subject: social upper": "0.19", "subject: social p": "0.18",
+      "subject: location social": "-0.17", "subject: location social lower": "-0.33", "subject: location social upper": "-0.01", "subject: location social p": "0.034",
+      "subject: F location": "2.43", "subject: F location p": "0.099",
+      "subject: tau2 math": "0.030", "subject: tau2 science": "0.306", "subject: tau2 social": "0.000",
+      // Table 1, p. 12: sample size and subject for both parts
+      "both: location intercept": "0.344", "both: location intercept lower": "0.210", "both: location intercept upper": "0.478",
+      "both: location size": "-0.058", "both: location size lower": "-0.099", "both: location size upper": "-0.018",
+      "both: location science": "-0.080", "both: location science lower": "-0.487", "both: location science upper": "0.327",
+      "both: location social": "-0.109", "both: location social lower": "-0.274", "both: location social upper": "0.057",
+      "both: scale intercept": "-3.102", "both: scale intercept lower": "-5.100", "both: scale intercept upper": "-1.105",
+      "both: scale size": "-0.539", "both: scale size lower": "-1.682", "both: scale size upper": "0.604",
+      "both: scale science": "2.233", "both: scale science lower": "0.122", "both: scale science upper": "4.344",
+      "both: scale social": "0.401", "both: scale social lower": "-2.425", "both: scale social upper": "3.227",
+      // p. 13: the same model, p-values and F tests
+      "both: location size p": "0.006", "both: scale size p": "0.35", "both: scale science p": "0.039",
+      "both: F location": "3.44", "both: F location p": "0.025", "both: F scale": "2.70", "both: F scale p": "0.057",
+      "both: F location subject": "0.91", "both: F location subject p": "0.41", "both: F scale subject": "2.39", "both: F scale subject p": "0.10",
+      // Table 2, p. 13: sample size for location, subject for scale
+      "size/subject: location intercept": "0.319", "size/subject: location intercept lower": "0.190", "size/subject: location intercept upper": "0.448",
+      "size/subject: location size": "-0.062", "size/subject: location size lower": "-0.116", "size/subject: location size upper": "-0.008", "size/subject: location size p": "0.026",
+      "size/subject: scale intercept": "-3.957", "size/subject: scale intercept lower": "-5.511", "size/subject: scale intercept upper": "-2.402",
+      "size/subject: scale science": "2.597", "size/subject: scale science lower": "0.529", "size/subject: scale science upper": "4.666", "size/subject: scale science p": "0.015",
+      "size/subject: scale social": "0.520", "size/subject: scale social lower": "-2.739", "size/subject: scale social upper": "3.779", "size/subject: scale social p": "0.75",
+      // p. 14: likelihood ratio test (3 df) of the model with both in both parts against the one before, fitted with ML
+      "LRT": "4.83", "LRT p": "0.18",
+      // Table 3, p. 14: the five models, fitted with ML and with REML
+      "ML none logLik": "-18.26", "ML none AIC": "40.52", "ML none BIC": "44.27",
+      "ML size logLik": "-13.24", "ML size AIC": "34.48", "ML size BIC": "41.96",
+      "ML subject logLik": "-13.20", "ML subject AIC": "38.40", "ML subject BIC": "49.62",
+      "ML both logLik": "-10.08", "ML both AIC": "36.16", "ML both BIC": "51.13",
+      "ML size/subject logLik": "-12.50", "ML size/subject AIC": "35.00", "ML size/subject BIC": "44.35",
+      "REML none logLik": "-18.49", "REML none AIC": "40.99", "REML none BIC": "44.69",
+      "REML size logLik": "-14.65", "REML size AIC": "37.30", "REML size BIC": "44.62",
+      "REML subject logLik": "-13.99", "REML subject AIC": "39.97", "REML subject BIC": "50.81",
+      "REML both logLik": "-11.89", "REML both AIC": "39.78", "REML both BIC": "54.06",
+      "REML size/subject logLik": "-13.55", "REML size/subject AIC": "37.10", "REML size/subject BIC": "46.24",
+    },
+  },
 ];
