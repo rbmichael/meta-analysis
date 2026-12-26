@@ -2561,7 +2561,7 @@ heterogeneity τ². It answers the question: do some kinds of study not only hav
 <p><strong>Estimation (REML or ML):</strong><br>
 The model is fitted with REML. It uses ML if ML is the chosen τ² estimator, or a GLMM (then with inverse-variance
 effects, because this model has no GLMM version). It has only these two: with every other estimator, such as DL or PM,
-and with Mantel-Haenszel and Peto, it uses REML, and a note says so. (metafor stops with an error for them.) REML is
+and with Mantel-Haenszel and Peto, it uses REML, and a note says so (not with EBLUP, which is REML). (metafor stops with an error for them.) REML is
 preferred because ML estimates of variances are too low on average (Viechtbauer &amp; López-López, 2022, section 2.4).
 In metafor it is <code>rma(yi, vi, mods = ~ ..., scale = ~ ..., method = "REML")</code>, or <code>method = "ML"</code>.</p>
 <p>The app searches for the γ with the highest likelihood (with REML, the restricted likelihood). For each γ, β follows

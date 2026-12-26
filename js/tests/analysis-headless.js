@@ -6,8 +6,8 @@
 // references — every input arrives as a plain argument.
 //
 // Import chain:
-//   analysis-headless.js  → analysis.js, profiles.js, trimfill.js
-//   All three are pure JS with no browser API dependencies.
+//   analysis-headless.js  → analysis.js, profiles.js, trimfill.js, io/sections.js
+//   All of them run without a browser.
 //
 // Exports:
 //   runAnalysisHeadless(studies, type, opts) → result object

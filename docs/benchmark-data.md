@@ -3352,7 +3352,7 @@ For the estimates, τ² is at least 1e-8 (`MIN_VAR`). With sampling variances of
 there were 33 warnings, the same at × 10,000, 32 at × 0.01, and 121 at × 0.001 (typical variance about 1e-7). There the limit changes the estimates themselves, and the better solution is often the one that metafor gives. R, with a
 likelihood without the limit, confirmed 40 of the 96 warnings that were not there at the original scale (the 40 checked). In larger units, per 1,000 for example, the limit does not matter.
 
-**Location-scale model: REML (2026-12-26).** `lsModel()` can use REML or ML (`method`). The formula is eq. 9 of Viechtbauer & López-López (2022), with metafor's default `REMLf = TRUE`; wᵢ = 1/(vᵢ + τᵢ²), and p and q count the coefficients with the intercepts:
+**Location-scale model: REML (2026-12-26).** `lsModel()` can use REML or ML (`method`). The app uses ML if ML or a GLMM is chosen, and REML otherwise: also with DL, PM, MH, Peto and so on, with a note, where metafor stops with an error. The formula is eq. 9 of Viechtbauer & López-López (2022), with metafor's default `REMLf = TRUE`; wᵢ = 1/(vᵢ + τᵢ²), and p and q count the coefficients with the intercepts:
 
 LL = −(k − p)/2·log(2π) + ½·log|X′X| − ½·Σ log(vᵢ + τᵢ²) − ½·log|X′WX| − ½·Σ wᵢ(yᵢ − xᵢ′β̂)²
 
