@@ -45,7 +45,7 @@ export function convergenceBadge(convergence, better = null) {
     return { severity: 'warn', text: "The scale coefficients cannot be estimated with REML, usually because a category has only one or two studies. One study alone says nothing about its own τ², and two studies that each have their own τ² only about the sum of the two. "
       + `So there are no SEs of γ${better ? "" : ", and other values fit equally well"}. Not valid either: the LR test of the scale moderators, the test of the location moderators, I², and the location coefficients that involve such a category, or their SEs. Combine categories, or use fewer moderators.` };
   if (convergence.reason === 'singular_hessian')
-    return { severity: 'warn', text: `The scale coefficients cannot be estimated reliably, usually because τ² is estimated as 0 for some or all studies. Their SEs are not available${better ? "" : ", and other values of γ fit equally well"}.` };
+    return { severity: 'warn', text: `The scale coefficients cannot be estimated reliably, usually because τ² is estimated as 0 for some or all studies. Their SEs are not available${better ? "" : ", and other values of γ fit equally well"}. If τ² is 0 for some studies but not for all, I² and the largest τ² are only approximate.` };
   if (GLMM_PROBLEM[convergence.reason])
     return { severity: 'warn', text: `The generalized linear mixed model did not converge: ${GLMM_PROBLEM[convergence.reason]} There is no pooled result.` };
   const src  = convergence.source ?? 'optimizer';

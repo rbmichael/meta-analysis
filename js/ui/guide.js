@@ -2576,6 +2576,11 @@ solution is usually not one to report instead: often its scale coefficients are 
 well. Use fewer scale moderators, or see if one study causes it, by leaving out the studies with the most
 extreme effects or moderator values. The LR test compares the solution shown with the model without
 scale moderators, so with the better solution its χ² would be larger.</p>
+<p>No warning does not prove that there is no better solution: no search can promise that. A better one can be missed above all
+with a spline or several scale moderators.</p>
+<p><strong>&ldquo;The scale coefficients cannot be estimated reliably&rdquo;:</strong><br>
+Usually τ² is estimated as 0 for some or all studies. As log τ² has no lowest value, a scale coefficient then runs off to infinity: the search stops somewhere
+on the way, and there is no SE. If τ² is 0 for some studies only, the other τ² can still change a little on that way, so I² and the largest τ² are only approximate.</p>
 <p><strong>&ldquo;Another solution fits the data exactly as well&rdquo;:</strong><br>
 Two different sets of scale coefficients can have the same likelihood. The usual cause is a category of a location
 moderator with only two studies. With REML, these two mostly tell only how large the sum of their two τ² is, not which of the
