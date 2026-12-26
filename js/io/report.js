@@ -40,9 +40,9 @@ import { serializeSVG, liveSVG, plotShown, collectPagedSVGs, hasLightColours } f
 import { collectCitations, references } from "./citations.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
-         regressionFittedData, locationScaleData, permutationData, regressionProblem,
+         regressionFittedData, locationScaleData, locationScaleNote, permutationData, regressionProblem,
          rveData, threeLevelData, sensitivityData, LOO_TOO_FEW, figureTexts, ciMethodName,
-         poolingLabel, pooledK, inverseVarianceNote,
+         poolingLabel, pooledK,
          bayesData, bayesSensitivityData, cellRich } from "./sections.js";
 
 // serializeSVG, liveSVG and collectPagedSVGs are imported from export.js.
@@ -879,7 +879,7 @@ export function buildReport(args) {
     sectionGosh(gosh ?? null, nextFigure, figure.gosh),
     sectionPlot("Risk-of-bias Traffic Light", [liveSVG("robTrafficLight")], nextFigure, figure.robTraffic),
     sectionPlot("Risk-of-bias Summary", [liveSVG("robSummary")], nextFigure, figure.robSummary),
-    sectionLocationScale(ls, nextTable, widthCiLabel, inverseVarianceNote(args, args.ivMethod ? undefined : "")),
+    sectionLocationScale(ls, nextTable, widthCiLabel, locationScaleNote(args)),
     sectionRegression(reg, args, nextTable, widthCiLabel, adjRegPs, mccLabel),
     sectionPermutation(permResult, reg, nextTable),
     ...(regressionProblem(reg) ? [] : bubbleSVGs).map(({ svg, moderator }) =>

@@ -37,8 +37,12 @@ export function cellRich(s) {
 // Returns null when converged (or no convergence info), otherwise a
 // structured warning object consumed by ui-render.js, report.js, docx.js.
 // better: a better solution of a location-scale model was found, so other values do not fit "equally well": see betterSolutionNote()
+// convergence.flat: with REML, the design itself leaves the scale coefficients of a location-scale model undetermined: see scaleDetermined() in regression.js
 export function convergenceBadge(convergence, better = null) {
   if (!convergence || convergence.converged !== false) return null;
+  if (convergence.flat)
+    return { severity: 'warn', text: "The scale coefficients cannot be estimated with REML, usually because a category has only one or two studies. One study alone says nothing about its own τ², and two studies that each have their own τ² only about the sum of the two. "
+      + `So there are no SEs of γ${better ? "" : ", and other values fit equally well"}. Not valid either: the LR test of the scale moderators, the test of the location moderators, I², and the location coefficients that involve such a category, or their SEs. Combine categories, or use fewer moderators.` };
   if (convergence.reason === 'singular_hessian')
     return { severity: 'warn', text: `The scale coefficients cannot be estimated reliably, usually because τ² is estimated as 0 for some or all studies. Their SEs are not available${better ? "" : ", and other values of γ fit equally well"}.` };
   if (GLMM_PROBLEM[convergence.reason])
@@ -110,6 +114,14 @@ export const inverseVarianceNote = ({ ivMethod, m }, model = ` with ${ivMethod ?
 
 // A meta-regression of an MH or Peto analysis estimates τ² with DL
 export const regressionMethod = method => method === "MH" || method === "Peto" ? "DL" : method;
+
+// The location-scale model has only REML and ML. EBLUP is REML under another name; a GLMM uses ML, as its other analyses with inverse variance; all others use REML
+export const locationScaleMethod = method => method === "ML" || method === "GLMM" ? "ML" : "REML";
+// How the model differs from the main analysis. args: as for inverseVarianceNote(), and the method of the main analysis
+export const locationScaleNote = args => inverseVarianceNote(args, ` with ${locationScaleMethod(args.method)}`)
+  || (["REML", "EBLUP", "ML"].includes(args.method) ? "" : `This model can be estimated only with REML or ML. It uses REML, not ${args.method}.`);
+// Which models can be compared by AIC, BIC and the log-likelihood. Not with a regression by another estimator, which has the ordinary likelihood, or a GLMM, which has that of the counts
+export const locationScaleCompare = ls => ls.method === "REML" ? "compare only REML fits with the same location moderators and studies" : "compare only ML fits of the same studies, not a GLMM";
 const withNote = (text, note) => [text, note].filter(Boolean).join(" ");
 export const ciMethodName = ciMethod => ({ KH: "Knapp-Hartung", t: "t-distribution", PL: "Profile Likelihood" })[ciMethod] ?? "Normal (z)";
 
@@ -963,7 +975,7 @@ export function betterSolutionNote(ls) {
   return { severity: 'warn', text: `Another solution of this model fits the data better than the one shown here: its log-likelihood is ${fmt(gain)} higher. So treat these estimates with caution.${sentence(extreme)}` };
 }
 
-// note: inverseVarianceNote(), with a GLMM
+// note: locationScaleNote()
 export function locationScaleData(ls, ciLevel = "95", note = "") {
   const problem = regressionProblem(ls);
   if (problem) return { problem };
@@ -976,7 +988,7 @@ export function locationScaleData(ls, ciLevel = "95", note = "") {
   const tau2rng = ls.q > 1
     ? `τ² range: ${fmtInterval(tau2min, tau2max, tau2)}`
     : `τ² = ${tau2(ls.tau2_mean)}`;
-  const metaLine = `k = ${ls.k}  ·  ML  ·  ${REG_CI_LABEL[ls.test]}  ·  ${tau2rng}  ·  I² = ${fmtPct(ls.I2)}  ·  LL = ${fmt(ls.LL)}`;
+  const metaLine = `k = ${ls.k}  ·  ${ls.method}  ·  ${REG_CI_LABEL[ls.test]}  ·  ${tau2rng}  ·  I² = ${fmtPct(ls.I2)}  ·  AIC = ${fmtIC(ls.AIC)}  ·  BIC = ${fmtIC(ls.BIC)}  ·  LL = ${fmt(ls.LL)}`;
 
   const statLabel = df => ls.dist === "t" ? `<em>t</em>(${df})` : "<em>z</em>";
   const QMlabel   = (df, df2) => ls.QMdist === "F" ? `<em>F</em>(${df}, ${df2})` : `χ²(${df})`;
@@ -1005,7 +1017,7 @@ export function locationScaleData(ls, ciLevel = "95", note = "") {
   const LRstr = ls.q > 1 && isFinite(ls.LRchi2)
     ? ` LR test (scale mods): χ²(${ls.LRdf}) = ${fmt(ls.LRchi2)}, <em>p</em> ${fmtP_APA(ls.LRp)}.`
     : "";
-  const scaleNote = `γ = scale coefficient (log τ²ᵢ = Zᵢγ). exp(γ₀) = τ² when all scale predictors = 0.${QMscaleStr}${LRstr}${sentence(centredNote(ls.scaleCentres))}`;
+  const scaleNote = `γ = scale coefficient (log τ²ᵢ = Zᵢγ). exp(γ₀) = τ² when all scale predictors = 0.${QMscaleStr}${LRstr} AIC, BIC and LL: ${locationScaleCompare(ls)}.${sentence(centredNote(ls.scaleCentres))}`;
 
   // Fitted values + study-specific τ²ᵢ
   let fitted = null;

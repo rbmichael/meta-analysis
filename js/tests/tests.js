@@ -16,7 +16,7 @@ import { goshCompute, GOSH_MAX_ENUM_K, GOSH_MAX_K, GOSH_DEFAULT_MAX_SUBSETS } fr
 // ── Export-parity harness imports ────────────────────────────────────────────
 import { fmt, fmtBy, fmtEst, fmtSE, fmtVar, fmtSigned, fmtInterval, fmtPct, fmtWeight, fmtIC, fmtCount, fmtBF, fmtP, fmtP_APA, fmtLevel } from "../core/format.js";
 import { runAnalysisHeadless, computeStudies, buildReportArgs } from "./analysis-headless.js";
-import { summaryData, pubBiasData, regressionData, regressionFittedData, influenceData, subgroupData, studyTableData,
+import { summaryData, pubBiasData, regressionData, regressionFittedData, locationScaleData, locationScaleNote, influenceData, subgroupData, studyTableData,
          selModelData, pCurveData, puniformData, rveData, threeLevelData, bayesData,
          mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData, regressionProblem, noWaapTest, noBiasTest, sensitivityData } from "../io/sections.js";
 import { buildTableAPA } from "../io/report.js";
@@ -35,6 +35,7 @@ import fixtureMvUn  from "./fixtures/fixture_mv_unstructured.mjs";
 import fixtureBinaryBias from "./fixtures/fixture_binary_bias.mjs";
 import fixtureGlmm       from "./fixtures/fixture_glmm.mjs";
 import fixtureGlmmReg    from "./fixtures/fixture_glmmRegression.mjs";
+import fixtureLocScale   from "./fixtures/fixture_location_scale.mjs";
 
 // Tolerances vary by field:
 //   FE, RE  — absolute 0.01   (pooled estimates are on a stable scale)
@@ -9023,6 +9024,10 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
         + (d.modTests ? buildTableAPA(2, "Per-Moderator Omnibus Tests", d.modTests.headers, d.modTests.rows, d.modTests.note) : "")
         + buildTableAPA(3, "Fitted Values", fd.headers, fd.rows.map(row => row.cells), fd.note);
     }
+    if (name === "locationScale") {
+      const d = locationScaleData(reportArgs.ls, reportArgs.ciLevel, locationScaleNote(reportArgs));
+      return d.metaLine + [d.locCoef, d.scaleCoef, d.fitted].map((t, i) => buildTableAPA(i + 1, "Location-Scale Model", t.headers, t.rows, t.note)).join("");
+    }
     if (name === "influence") {
       const d = influenceData(reportArgs);
       if (!d) return "";
@@ -9138,7 +9143,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
     }
 
     // ── Standard (single-outcome) path ──────────────────────────────────────
-    const { name, rawData, type, opts, reportSettings = {}, expected } = fixture;
+    const { name, rawData, type, opts, reportSettings = {}, expected, says = [] } = fixture;      // says: texts that a section must have
 
     const studies = computeStudies(rawData, type);
     if (!studies.length) {
@@ -9189,6 +9194,11 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
         console.log(`  ok  ${label}${skipDocx ? " (HTML; DOCX image-gated)" : ""}`);
       }
     }
+    for (const { section, text } of says) {
+      const missing = [["HTML", sectionHtml(section, reportArgs)], ["DOCX", extractWt(docSectionXML(section, reportArgs))]].filter(([, t]) => !t.includes(text)).map(([where]) => where);
+      console.log(missing.length ? `  FAIL: ${section} ${missing.join(" + ")} does not say "${text}"` : `  ok  says "${text}"`);
+      if (missing.length) fixtureOk = false;
+    }
 
     if (!fixtureOk) onParityFail();
   }
@@ -9208,6 +9218,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
   runParityFixture(fixtureBinaryBias);
   runParityFixture(fixtureGlmm);
   runParityFixture(fixtureGlmmReg);
+  runParityFixture(fixtureLocScale);
 
   console.log(parityPass
     ? "\n✅ ALL EXPORT PARITY TESTS PASSED"

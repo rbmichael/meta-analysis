@@ -240,6 +240,31 @@ if (!PART || PART === "3") {
   }
   $("modType").value = "linear";
 
+  // The τ² estimator and the location-scale model, which has only REML and ML
+  // d <- escalc("OR", dat.bcg); r <- rma(yi, vi, mods = ~ year, scale = ~ ablat, data = d, method = "REML" or "ML"): coef(r), logLik(r), AIC(r), BIC(r)
+  const LS_FIT = {
+    REML: { LL: "-8.250", AIC: "24.50", BIC: "26.09", year: "0.046 0.009", ablat: "0.213 0.133" },
+    ML:   { LL: "-7.284", AIC: "22.57", BIC: "24.83", year: "0.046 0.009", ablat: "0.240 0.138" },
+  };
+  const LS_NOTE = { MH: "This analysis has no Mantel-Haenszel version. It uses inverse-variance pooling with REML,", Peto: "This analysis has no Peto version. It uses inverse-variance pooling with REML,", GLMM: "This analysis has no GLMM version. It uses inverse-variance pooling with ML," };
+  const LS_COMPARE = { REML: "compare only REML fits with the same location moderators and studies", ML: "compare only ML fits of the same studies, not a GLMM" };
+  addModerator("year", [1948, 1949, 1960, 1977, 1973, 1953, 1973, 1980, 1968, 1961, 1974, 1969, 1976]);
+  addModerator("ablat", REF.bcg.ablat, "scaleMod");
+  for (const [method, used] of [["REML", "REML"], ["ML", "ML"], ["EBLUP", "REML"], ["GLMM", "ML"], ["MH", "REML"], ["Peto", "REML"], ...["DL", "PM", "EB", "HSk", "GENQM"].map(m => [m, "REML"])]) {
+    choose("tauMethod", method);
+    await run();
+    const { LL, AIC, BIC, year, ablat } = LS_FIT[used], note = LS_NOTE[method] ?? (["REML", "ML", "EBLUP"].includes(method) ? "" : `This model can be estimated only with REML or ML. It uses REML, not ${method}.`);
+    const texts = [["screen", screenText("regressionPanel").replace(/\u00a0/g, " ")], ...(await reports()).map(([name, t]) => [name, t.slice(t.indexOf("Location-Scale Model |"), t.indexOf("References |")).replace(/ \| /g, " ")])], problems = [];
+    for (const [name, t] of texts) {
+      for (const s of [`k = 13 · ${used} · `, `AIC = ${AIC} · BIC = ${BIC} · LL = ${LL}`, `year ${year}`, `ablat ${ablat}`, LS_COMPARE[used], note]) if (!t.includes(s)) problems.push(`${name} lacks "${s}"`);
+      const notes = t.split(/This model can be estimated only|This analysis has no/).length - 1;
+      if (notes !== (note ? 1 : 0)) problems.push(`${name} has ${notes} notes`);
+    }
+    chk(`location-scale model, tauMethod = ${method}: fitted with ${used}`, !problems.length, `${problems.join("; ")}: ${texts[0][1].slice(0, 500)}`);
+  }
+  choose("tauMethod", "REML");
+  for (const id of ["modTags", "scaleModTags"]) $(id).querySelector("button").click();
+
   // The form of a scale moderator (location-scale model)
   const scaleFits = new Set();
   for (const type of ["linear", "poly2"]) {

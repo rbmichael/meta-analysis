@@ -21,9 +21,9 @@ import { adjustPvals } from "../stats/regression.js";
 import { collectCitations, mvCitations, references } from "./citations.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, regressionData,
-         regressionFittedData, locationScaleData, permutationData, regressionProblem,
+         regressionFittedData, locationScaleData, locationScaleNote, permutationData, regressionProblem,
          rveData, threeLevelData, sensitivityData, LOO_TOO_FEW, figureTexts, ciMethodName,
-         pooledK, inverseVarianceNote,
+         pooledK,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge,
          mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData,
          mvTables, mvFitLine, mvStudyData } from "./sections.js";
@@ -556,7 +556,7 @@ function docThreeLevel(args, ctx) {
 }
 
 function docLocationScale(args, ctx) {
-  const d = locationScaleData(args.ls, args.ciLevel ?? "95", inverseVarianceNote(args, args.ivMethod ? undefined : ""));
+  const d = locationScaleData(args.ls, args.ciLevel ?? "95", locationScaleNote(args));
   if (!d) return [];
   if (d.problem) return [paraText("Location-Scale Model", "Heading1"), ...convWarnPara(d.problem)];
   const chunks = [

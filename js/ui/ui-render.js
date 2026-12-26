@@ -14,7 +14,7 @@ import { adjustPvals } from "../stats/regression.js";
 import { studyWeights } from "../stats/binary.js";
 import { normalQuantile } from "../core/utils.js";
 import { permPval, permModPval } from "../stats/perm.js";
-import { selModelData, sdScaleNote, bayesScaleNote, h2, termLabel, lsTau2, seName, residualSize, deltaTau2Text, deltaEstimateText, subgroupCells, centredNote, REG_CI_LABEL, convergenceBadge, betterSolutionNote, influenceFlags, influenceThresholds,
+import { selModelData, sdScaleNote, bayesScaleNote, h2, termLabel, lsTau2, seName, residualSize, deltaTau2Text, deltaEstimateText, subgroupCells, centredNote, REG_CI_LABEL, convergenceBadge, betterSolutionNote, locationScaleCompare, influenceFlags, influenceThresholds,
   summaryData, qPvalue, subgroupData, poolingLabel, regressionMethod, clusterProblem, regressionProblem, exactFitNote, looNote, noResidualNote, changesSignificance, influenceNote, regressionModelNote, regressionStudyNote, hasRegressionLrt, regressionLrtNote,
   REG_GLMM_FITTED_NOTE, glmmTableNote, glmmLooNote, GLMM_ESTIMATOR_NOTE,
   TAU_METHOD_LABELS, LOO_TOO_FEW, P_CURVE_VERDICT, pCurveProblem, pUniformProblem, selModelProblem } from "../io/sections.js";
@@ -292,7 +292,7 @@ function _contrastBlock(colNames, detailsClass, summaryHTML, noteHTML) {
 }
 
 // ---- Location-scale model panel ----
-// note: inverseVarianceNote(), with a GLMM
+// note: locationScaleNote()
 export function renderLocationScalePanel(ls, kExcluded = 0, alpha = 0.05, note = "") {
   const panel   = document.getElementById("regressionPanel");
   const section = document.getElementById("regressionSection");
@@ -367,14 +367,14 @@ export function renderLocationScalePanel(ls, kExcluded = 0, alpha = 0.05, note =
   panel.innerHTML = `
     <div class="reg-header">
       <span class="reg-title">Location-Scale Model${hBtn("diag.locationscale")}</span>
-      <span class="reg-meta">k = ${ls.k} &nbsp;·&nbsp; ML &nbsp;·&nbsp; ${REG_CI_LABEL[ls.test]}</span>
+      <span class="reg-meta">k = ${ls.k} &nbsp;·&nbsp; ${ls.method} &nbsp;·&nbsp; ${REG_CI_LABEL[ls.test]}</span>
     </div>
     <div class="reg-het">
       ${tau2rng} &nbsp;·&nbsp; I² = ${fmtPct(ls.I2)}
       &nbsp;·&nbsp; <em>Q</em>E(${ls.QEdf}) = ${fmt(ls.QE)}, <em>p</em> ${regFmtP(ls.QEp, true)}
       ${QM_locRow}${QM_scaleRow}
       ${lrRow}
-      <br><span style="color:var(--fg-muted);font-size:0.93em">LL = ${fmt(ls.LL)} (ML; log τ²ᵢ = Zᵢγ)</span>
+      <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmtIC(ls.AIC)} &nbsp;·&nbsp; BIC&nbsp;=&nbsp;${fmtIC(ls.BIC)} &nbsp;·&nbsp; LL&nbsp;=&nbsp;${fmt(ls.LL)}&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${locationScaleCompare(ls)})</span></span>
     </div>
     <div class="reg-body">
       ${_noteHTML(note)}${renderConvergenceBadge(ls.convergence, ls.better)}${_badgeHTML(betterSolutionNote(ls))}${_noteHTML(exactFitNote(ls))}${excWarn}
@@ -410,7 +410,7 @@ export function renderLocationScalePanel(ls, kExcluded = 0, alpha = 0.05, note =
       ${(ls.locModTests.length + ls.scaleModTests.length) > 0 ? (() => {
         function modTestRows(tests, QMlabel) {
           return tests.map(mt => {
-            if (mt.QMdf === 0) return `<tr><td>${escapeHTML(mt.name)}</td><td colspan="3"><i>degenerate (≤ 1 level)</i></td></tr>`;
+            if (mt.QMdf === 0) return `<tr><td>${escapeHTML(mt.name)}</td><td colspan="3"><i>${mt.colIdxs.length ? "no test: there are no SEs of γ" : "degenerate (≤ 1 level)"}</i></td></tr>`;
             return `<tr>
               <td>${escapeHTML(mt.name)}</td>
               <td>${fmt(mt.QM)}</td>

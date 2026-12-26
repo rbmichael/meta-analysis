@@ -8,9 +8,19 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Results that change
+- **Location-scale model:** it is now fitted with REML, unless ML or the GLMM is the chosen τ² estimator; before, it always used ML. So all its numbers change: with REML the τ² of the studies is on
+  average mostly a bit higher, and so are the SEs of the location coefficients. For the numbers of before, choose ML. This model has only REML and ML, so with another estimator, such as DerSimonian-Laird, or with Mantel-Haenszel or Peto
+  it uses REML, and says so on screen and in both reports.
+
+### Added
+- **Location-scale model:** AIC and BIC, on screen and in both reports, with a note on which models can be compared by them. That is only models fitted with the same estimator, and with REML only those with the same location moderators.
+- **Location-scale model:** a warning of its own when REML cannot estimate the scale coefficients because of the design, for example because a category has only one or two studies.
+
 ### Fixed
 - **Location-scale model: "did not converge" for a right result.** In a few datasets the warning appeared although the estimates were at the maximum of the likelihood, for example with the data of Bangert-Drowns et al. (2004)
   and the sample size as moderator. It is now left out if the log-likelihood can practically not rise any more; in rare cases it still appears for a right result. The estimates have not changed.
+- **Location-scale model without SEs of the scale coefficients:** a message still said that the optimizer did not converge, and the tests per moderator called a scale moderator with several levels "degenerate (≤ 1 level)". Neither was true.
 
 ---
 

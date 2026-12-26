@@ -136,18 +136,19 @@ chk("the bubble plot has its curve and band", clean(bubbles()) && bubbles().ever
 const curve = [...bubbles()[0].querySelectorAll("path")].map(e => e.getAttribute("d")).filter(d => d && !d.includes("Z")).sort((a, b) => b.length - a.length)[0];
 const ys = [...curve.matchAll(/[ML,]?(-?[\d.]+),(-?[\d.]+)/g)].map(m => +m[2]);
 chk("  and the curve runs through the plot", ys.length > 50 && ys.every(y => y > -50 && y < 350), `${Math.min(...ys)} to ${Math.max(...ys)}`);
-// rma(yi, vi, mods = ~ x + I(x^2), scale = ~ ablat, data = d, method = "ML")
+// rma(yi, vi, mods = ~ x + I(x^2), scale = ~ ablat, data = d, method = "REML")
 addModerator("ablat", REF.bcg.ablat, "scaleMod");
 await run();
-chk("location-scale model, quadratic term of the year", ["year is centred at 1966.2", "year 0.037 0.005", "ablat 0.558 0.504"].every(t => screenText("regressionPanel").includes(t)), screenText("regressionPanel").slice(0, 700));
-await has("location-scale model", "year is centred at 1966.2", "year | 0.037 | 0.005", "ablat | 0.558 | 0.504");
+chk("location-scale model, quadratic term of the year", ["year is centred at 1966.2", "year 0.041 0.010", "ablat 0.230 0.166"].every(t => screenText("regressionPanel").includes(t)), screenText("regressionPanel").slice(0, 700));
+await has("location-scale model", "year is centred at 1966.2", "year | 0.041 | 0.010", "ablat | 0.230 | 0.166");
 const ANOTHER = "Another solution of this model fits the data better";
 chk("  and no other solution fits better: no warning", !screenText("regressionPanel").includes(ANOTHER) && await both(t => !t.includes(ANOTHER)));
 removeTag("scaleModTags", "ablat");
 removeTag("modTags", "year");
 
 console.log("--- Location-scale model: another solution fits better ---");
-// The numbers shown are those that metafor finds, and so is the better solution (scripts/ui_reference.R)
+// The numbers shown are those that metafor finds with ML, and so is the better solution (scripts/ui_reference.R)
+choose("tauMethod", "ML");
 {
   const { rows, alpha, se, gain, zero } = REF.otherSolution, f = v => v.toFixed(3), k = rows.length;
   fill("GENERIC", rows.map(([yi, vi], i) => [`S${i + 1}`, yi, vi, "", ""])); addModerator("x", rows.map(r => r[2]), "scaleMod");
@@ -164,6 +165,49 @@ console.log("--- Location-scale model: another solution fits better ---");
   const texts = [screenText("regressionPanel"), ...await reports()];
   chk("with the note that there are no SEs: both, and they do not contradict each other", texts.every(t => t.includes("Their SEs are not available.") && t.includes(ANOTHER) && !t.includes("fit equally well")), texts[0].slice(0, 700));
   removeTag("scaleModTags", "x");
+}
+choose("tauMethod", "REML");
+
+console.log("--- Location-scale model: a category with one study ---");
+// With REML, that study says nothing about a τ² of its own; with ML it does, but its best τ² is 0. metafor stops with an error for both
+{
+  const yi = [.1, .5, .3, .9, -.2, .4, .6, 1.4], vi = [.02, .03, .05, .04, .02, .06, .03, .05];
+  fill("GENERIC", yi.map((y, i) => [`S${i + 1}`, y, vi[i], "", ""]));
+  $("modType").value = $("scaleModType").value = "categorical";
+  addModerator("g", [..."aaaaaaab"]); addModerator("g", [..."aaaaaaab"], "scaleMod"); addModerator("h", [..."cccccccc"], "scaleMod");
+  $("modType").value = $("scaleModType").value = "linear";
+  const DESIGN = "⚠ The scale coefficients cannot be estimated with REML, usually because a category has only one or two studies.", ZERO = "usually because τ² is estimated as 0";
+  for (const [method, says, not] of [["REML", DESIGN, ZERO], ["DL", DESIGN, ZERO], ["ML", ZERO, "with REML"]]) {
+    choose("tauMethod", method);
+    await run();
+    const texts = [screenText("regressionPanel"), ...(await reports()).map(t => between(t, "Location-Scale Model |", "References |"))];
+    chk(`${method}: the reason why there are no SEs, on screen and in both reports`, texts.every(t => t.includes(says) && !t.includes(not)), texts[0].slice(0, 900));
+    if (method !== "ML") chk("  and that the LR test of the scale moderators is not valid", texts.every(t => t.includes("LR test (scale mods): χ²(1) = 0.000, p > .999") && t.includes("Not valid either: the LR test of the scale moderators,")), texts[0].slice(0, 900));
+    const tests = [...$("regressionPanel").querySelectorAll("details")].find(d => d.textContent.includes("Per-moderator tests")).textContent.replace(/\s+/g, " ").split("Scale model")[1];
+    chk("  no test of g, because there are no SEs; only h has one level", tests.includes("gno test: there are no SEs of γ") && tests.includes("hdegenerate (≤ 1 level)"), tests);
+    chk("  no message that the search did not converge", $("convergenceToast").hidden, $("convergenceToast").textContent);
+  }
+  choose("tauMethod", "REML");
+  for (const [tags, name] of [["modTags", "g"], ["scaleModTags", "g"], ["scaleModTags", "h"]]) removeTag(tags, name);
+
+  // The same, and another solution fits better (R: by 0.596, with the restricted likelihood and optim() from many starting points): both are said, and they do not contradict each other
+  const rows = [[.31, .06, .81], [-.59, .11, -3.49], [.71, .03, -2.14], [.06, .07, -.23], [.05, .04, 2.92], [.43, .01, 2.78], [.72, .04, -1.18], [.6, .04, -3.41], [.64, .1, -3.12], [.34, .07, -.96], [.62, .13, .87]];
+  fill("GENERIC", rows.map(([y, v], i) => [`S${i + 1}`, y, v, "", ""]));
+  $("modType").value = $("scaleModType").value = "categorical";
+  addModerator("g", [..."aaaaaaaaaab"]); addModerator("g", [..."aaaaaaaaaab"], "scaleMod");
+  $("modType").value = $("scaleModType").value = "linear";
+  addModerator("x", rows.map(r => r[2]), "scaleMod");
+  await run();
+  const texts = [screenText("regressionPanel"), ...await reports()];
+  chk("with another solution that fits better: both warnings, without a contradiction", texts.every(t => t.includes(DESIGN) && t.includes("So there are no SEs of γ. Not valid either") && t.includes(`${ANOTHER} than the one shown here: its log-likelihood is 0.596 higher`) && !t.includes("fit equally well")), texts[0].slice(0, 1200));
+  for (const [tags, name] of [["modTags", "g"], ["scaleModTags", "g"], ["scaleModTags", "x"]]) removeTag(tags, name);
+
+  // Here the search does stop too early, at the lower limit of τ² (tests.js: "τ² of a study at its limit")
+  fill("GENERIC", [-3.2, 2.5, -2.7, -1.6, 8.2, -2.3, -.7].map((y, i) => [`S${i + 1}`, y / 1000, [12, 11, 3, 2, 19, 13, 1][i] / 1e6, "", ""]));
+  addModerator("z", [.7, .1, -.9, -1.7, -1.8, 1.3, 1.7], "scaleMod"); choose("tauMethod", "ML");
+  await run();
+  chk("a search that did stop too early: the message is there", !$("convergenceToast").hidden && $("convergenceToast").textContent.includes("bfgs_locScale"), $("convergenceToast").textContent);
+  removeTag("scaleModTags", "z"); choose("tauMethod", "REML");
 }
 
 console.log("--- Meta-regression with a GLMM ---");

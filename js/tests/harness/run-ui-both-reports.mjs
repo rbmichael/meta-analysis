@@ -280,7 +280,21 @@ noModerators();
 $("modType").value = "rcs3"; addModerator("x", REF.bcg.ablat); $("modType").value = "linear";
 addModerator("w", REF.bcg.ablat, "scaleMod");
 await run();
-await compare("spline and location-scale model", `${ODDS} ${REML} SUBGROUP SPLINE LS`);
+await compare("spline and location-scale model", `${ODDS} ${REML} SUBGROUP SPLINE LS AIC BIC`);
+// REML is cited for this model also where the pooling uses another estimator. Its note is not said twice: "a line is not repeated in another"
+const MODEL = "Location-Scale Model | k = 13 · REML ·";
+for (const [method, works, note, start = MODEL] of [
+  ["DL", `${ODDS} DL REML`, "This model can be estimated only with REML or ML. It uses REML, not DL."],
+  ["MH", `${without(FIXED, FIXED_WEIGHTS)} REML MH MH_OR`, "This analysis has no Mantel-Haenszel version. It uses inverse-variance pooling with REML, with a continuity correction where needed."],
+  ["GLMM", MIXED, "This analysis has no GLMM version. It uses inverse-variance pooling with ML, with a continuity correction where needed.", MODEL.replace("REML", "ML")],
+]) {
+  choose("tauMethod", method);
+  await run();
+  const both = await compare(`location-scale model, ${method}`, `${works} SUBGROUP SPLINE LS AIC BIC`);
+  says(`location-scale model, ${method}`, both, "regressionPanel", note);
+  chk(`location-scale model, ${method}: its estimator`, both.every(t => t.includes(start)), both[0].match(/Location-Scale Model \| .{60}/)?.[0]);
+}
+choose("tauMethod", "REML");
 noModerators();
 // Three studies: τ² = 0, so no BLUPs, and fewer than three significant results
 const FEW = `${without(ODDS, "BLUP PCURVE2")} ${REML}`;

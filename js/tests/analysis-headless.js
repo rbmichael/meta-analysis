@@ -42,6 +42,7 @@ import {
 } from "../stats/analysis.js";
 import { effectProfiles } from "../core/profiles.js";
 import { trimFill } from "../stats/trimfill.js";
+import { locationScaleMethod } from "../io/sections.js";
 
 // ── Batch helpers ─────────────────────────────────────────────────────────────
 
@@ -183,7 +184,7 @@ function _runRegressionBatch(studies, opts) {
   const subgroup = subgroupAnalysis(studies, method, ciMethod, alpha, type);
   let reg = null, ls = null;
   if (scaleModSpec.length > 0) {
-    ls = _orReason("location-scale model", () => lsModel(studies, modSpec, scaleModSpec, { method: "ML", ciMethod, alpha, locInteractions: interactionSpec }));
+    ls = _orReason("location-scale model", () => lsModel(studies, modSpec, scaleModSpec, { method: locationScaleMethod(method), ciMethod, alpha, locInteractions: interactionSpec }));
   } else if (modSpec.length > 0 || interactionSpec.length > 0) {
     reg = _orReason("meta-regression", () => metaRegression(studies, modSpec, method, ciMethod, { type, alpha, interactions: interactionSpec }), method === "GLMM" ? { isGLMM: true, type } : {});
   }
