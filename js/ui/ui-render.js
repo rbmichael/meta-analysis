@@ -14,7 +14,7 @@ import { adjustPvals } from "../stats/regression.js";
 import { studyWeights } from "../stats/binary.js";
 import { normalQuantile } from "../core/utils.js";
 import { permPval, permModPval } from "../stats/perm.js";
-import { selModelData, sdScaleNote, bayesScaleNote, h2, termLabel, lsTau2, seName, residualSize, deltaTau2Text, deltaEstimateText, subgroupCells, centredNote, REG_CI_LABEL, convergenceBadge, betterSolutionNote, equalSolutionNote, locationScaleCompare, regressionCompare, noTermTest, showsTermTests, scaleTermTests, termTestCount, robustQMText, robustTestsNote, robustTermsNote, robustAdjusted, adjustNote, robustContrastText, cellRich, influenceFlags, influenceThresholds,
+import { selModelData, sdScaleNote, bayesScaleNote, h2, termLabel, lsTau2, seName, residualSize, deltaTau2Text, deltaEstimateText, subgroupCells, centredNote, REG_CI_LABEL, convergenceBadge, betterSolutionNote, equalSolutionNote, locationScaleCompare, regressionCompare, noTermTest, showsTermTests, scaleTermTests, termTestCount, robustQMText, robustTestsNote, robustTermsNote, robustAdjusted, adjustNote, robustContrastText, permutationClusterNote, cellRich, influenceFlags, influenceThresholds,
   summaryData, qPvalue, subgroupData, poolingLabel, regressionMethod, clusterProblem, regressionProblem, exactFitNote, clusterNote, lowDfNote, robustDf, looNote, noResidualNote, changesSignificance, influenceNote, regressionModelNote, regressionStudyNote, hasRegressionLrt, regressionLrtNote,
   REG_GLMM_FITTED_NOTE, glmmTableNote, glmmLooNote, GLMM_ESTIMATOR_NOTE,
   TAU_METHOD_LABELS, LOO_TOO_FEW, P_CURVE_VERDICT, pCurveProblem, pUniformProblem, selModelProblem } from "../io/sections.js";
@@ -529,7 +529,7 @@ export function renderRegressionPanel(reg, method, ciMethod, mods = [], alpha = 
             <th><em>p</em> (Wald)</th>
             ${hasLRT ? `<th><em>p</em> (LRT)</th>` : ""}
             ${hasAdjPs ? `<th><em>p</em> (${mccLabel})</th>` : ""}
-            ${robustTests ? `<th>Rob. <em>F</em></th><th>Rob. df</th><th>Rob. <em>p</em></th>` : ""}
+            ${robustTests ? `<th>Rob. <em>F</em>${hBtn("mreg.robust")}</th><th>Rob. df</th><th>Rob. <em>p</em></th>` : ""}
             ${robustAdj ? `<th>Rob. <em>p</em> (${mccLabel})</th>` : ""}
           </tr></thead>
           <tbody>
@@ -583,7 +583,7 @@ export function renderRegressionPanel(reg, method, ciMethod, mods = [], alpha = 
       ${reg.p > 1 ? `&nbsp;·&nbsp; R² = ${fmtPct(reg.R2 * 100)}` : ""}
       &nbsp;·&nbsp; <em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${regFmtP(reg.QEp, true)}
       ${QMrow}
-      ${robustQM ? `<br>${robustQM}` : ""}
+      ${robustQM ? `<br>${robustQM}${hBtn("mreg.robust")}` : ""}
       <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmtIC(reg.AIC)} &nbsp;·&nbsp; BIC&nbsp;=&nbsp;${fmtIC(reg.BIC)} &nbsp;·&nbsp; LL&nbsp;=&nbsp;${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` &nbsp;·&nbsp; KH&nbsp;<em>s</em>²&nbsp;=&nbsp;${fmt(reg.s2)}` : ""}${reg.isGLMM ? "" : `&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${shownMethod}; ${regressionCompare(shownMethod)})</span>`}</span>
     </div>
     <div class="reg-body">
@@ -1177,6 +1177,7 @@ export function renderPermResults(permResult, reg) {
       permutation <em>p</em> <strong>${escapeHTML(fmtPval(omniP))}</strong>
       <span class="reg-note" style="display:inline;margin-left:8px">(${nPerm} permutations, τ² re-estimated per permutation)</span>
     </div>
+    ${_noteHTML(permutationClusterNote(reg))}
     ${modTable}`;
 }
 

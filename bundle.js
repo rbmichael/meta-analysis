@@ -10117,7 +10117,7 @@ var App = (() => {
       mods,
       headers: ["Test", "Statistic", "Observed", "<em>p</em> (perm.)"],
       rows: [["Omnibus <em>Q</em>M", omniLabel, fmt(reg.QM), fmtP(omniP)], ...mods.map((m) => [m.name, m.label, fmt(m.observed), fmtP(m.p)])],
-      note: permutationNote(nPerm)
+      note: permutationNote(nPerm) + sentence(permutationClusterNote(reg))
     };
   }
   function rveDirection(rveResult, m) {
@@ -10384,7 +10384,7 @@ var App = (() => {
     });
     return { title: "Individual study effect sizes", headers, rows: dataRows };
   }
-  var MISSING_R_NOTE, BAYES_CLUSTER_NOTE, GLMM_MODEL, GLMM_PROBLEM, poolingLabel, noResult, h2, termLabel, lsTau2, seName, pooledK, leftOutNote, GLMM_COUNTS_NOTE, GLMM_NOTE, GLMM_STUDY_NOTE, GLMM_WEIGHT_NOTE, GLMM_MARKER_NOTE, NO_ESTIMATE_NOTE, arrowNote, inverseVarianceNote, regressionMethod, locationScaleMethod, locationScaleNote, locationScaleCompare, AIC_APPROXIMATE, regressionCompare, withNote, ciMethodName, glmmTableNote, glmmForestNote, glmmLooNote, GLMM_ESTIMATOR_NOTE, pubBiasIvNote, noSpreadNote, flat, exactFitNote, noPooledRobustSE, rveNote, noRobustBiasTest, correctionName, fewDf, robustDf, robustT, clusterNote, lowDf, lowDfNote, NO_ROBUST_TEST, tested, hasRobustResult, hasHTZ, robustAdjusted, robustContrastText, BIAS_TESTS, biasCorrectionNote, biasLowDfNote, changesSignificance, looNote, influenceNote, LEFT_OUT, noBiasTest, noBeggTest, CLES_ROUGH, noWaapTest, anyCluster, subgroupNotes, orchardNote, sdScaleNote, sentence, centredNote, TRIM_FILL_REASONS, trimFillProblem, trimFillText, CUMULATIVE_ORDER, cumulativeNote, qPvalue, goshSampleLine, orwinNotCalculated, P_CURVE_VERDICT, isThere, pCurveProblem, pUniformProblem, SEL_WEIGHT_FN, selModelProblem, influenceFlags, influenceThresholds, deltaTau2Text, deltaEstimateText, REG_CI_LABEL, regressionModelNote, noTermTest, showsTermTests, termTestCount, hasRegressionLrt, regressionLrtNote, REG_GLMM_FITTED_NOTE, listed, NONE_IN_A_GROUP, ALL_LACK, EMPTY_COMBINATION, ALL_AT_AN_END, collinearText, splineText, residualSize, noResidualNote, permutationNote, TAU_METHOD_LABELS, LOO_TOO_FEW, bayesScaleNote, mvTypical, mvTau2;
+  var MISSING_R_NOTE, BAYES_CLUSTER_NOTE, GLMM_MODEL, GLMM_PROBLEM, poolingLabel, noResult, h2, termLabel, lsTau2, seName, pooledK, leftOutNote, GLMM_COUNTS_NOTE, GLMM_NOTE, GLMM_STUDY_NOTE, GLMM_WEIGHT_NOTE, GLMM_MARKER_NOTE, NO_ESTIMATE_NOTE, arrowNote, inverseVarianceNote, regressionMethod, locationScaleMethod, locationScaleNote, locationScaleCompare, AIC_APPROXIMATE, regressionCompare, withNote, ciMethodName, glmmTableNote, glmmForestNote, glmmLooNote, GLMM_ESTIMATOR_NOTE, pubBiasIvNote, noSpreadNote, flat, exactFitNote, noPooledRobustSE, rveNote, noRobustBiasTest, correctionName, fewDf, robustDf, robustT, clusterNote, lowDf, lowDfNote, NO_ROBUST_TEST, tested, hasRobustResult, hasHTZ, robustAdjusted, robustContrastText, BIAS_TESTS, biasCorrectionNote, biasLowDfNote, changesSignificance, looNote, influenceNote, LEFT_OUT, noBiasTest, noBeggTest, CLES_ROUGH, noWaapTest, anyCluster, subgroupNotes, orchardNote, sdScaleNote, sentence, centredNote, TRIM_FILL_REASONS, trimFillProblem, trimFillText, CUMULATIVE_ORDER, cumulativeNote, qPvalue, goshSampleLine, orwinNotCalculated, P_CURVE_VERDICT, isThere, pCurveProblem, pUniformProblem, SEL_WEIGHT_FN, selModelProblem, influenceFlags, influenceThresholds, deltaTau2Text, deltaEstimateText, REG_CI_LABEL, regressionModelNote, noTermTest, showsTermTests, termTestCount, hasRegressionLrt, regressionLrtNote, REG_GLMM_FITTED_NOTE, listed, NONE_IN_A_GROUP, ALL_LACK, EMPTY_COMBINATION, ALL_AT_AN_END, collinearText, splineText, residualSize, noResidualNote, permutationNote, permutationClusterNote, TAU_METHOD_LABELS, LOO_TOO_FEW, bayesScaleNote, mvTypical, mvTau2;
   var init_sections = __esm({
     "js/io/sections.js"() {
       init_format();
@@ -10424,7 +10424,10 @@ var App = (() => {
       };
       regressionMethod = (method) => method === "MH" || method === "Peto" ? "DL" : method;
       locationScaleMethod = (method) => method === "ML" || method === "GLMM" ? "ML" : "REML";
-      locationScaleNote = (args) => inverseVarianceNote(args, ` with ${locationScaleMethod(args.method)}`) || (["REML", "EBLUP", "ML"].includes(args.method) ? "" : `This model can be estimated only with REML or ML. It uses REML, not ${args.method}.`);
+      locationScaleNote = (args) => [
+        inverseVarianceNote(args, ` with ${locationScaleMethod(args.method)}`) || (["REML", "EBLUP", "ML"].includes(args.method) ? "" : `This model can be estimated only with REML or ML. It uses REML, not ${args.method}.`),
+        anyCluster(args.studies ?? []) ? "The location-scale model ignores the clusters: its SEs are not cluster-robust." : ""
+      ].filter(Boolean).join(" ");
       locationScaleCompare = (ls) => ls.method === "REML" ? "compare only REML fits with the same location moderators and studies" : "compare only ML fits of the same studies, not a GLMM";
       AIC_APPROXIMATE = "AIC and BIC are only approximate; choose ML to compare models";
       regressionCompare = (method) => method === "GLMM" ? "" : method === "REML" ? "compare models with same predictors only" : method === "ML" ? "compare any nested meta-regressions" : AIC_APPROXIMATE;
@@ -10593,6 +10596,7 @@ var App = (() => {
       residualSize = (r, i) => Math.max(Math.abs(r.yi[i]), Math.sqrt(r.vi[i]));
       noResidualNote = (reg) => reg.stdResiduals?.some((r) => !isFinite(r)) ? "\u2014 = this study alone determines a coefficient, so the model fits it exactly." : "";
       permutationNote = (nPerm) => `${nPerm} permutations, including the observed order; \u03C4\xB2 re-estimated per permutation. Permutation p = share of the statistics that are at least the observed one.`;
+      permutationClusterNote = (reg) => reg.clustersUsed || reg.robustError ? "The permutation test ignores the clusters: it treats all effects as independent." : "";
       TAU_METHOD_LABELS = {
         REML: "REML",
         DL: "DerSimonian-Laird (DL)",
@@ -17178,11 +17182,15 @@ Power is averaged over the estimated distribution of true effects, a normal dist
         },
         "perm.run": {
           title: "Permutation test",
-          body: "Non-parametric test of the omnibus moderator effect (QM). Shuffles the moderator values across studies, estimates \u03C4\xB2 again, refits the regression, and records the resulting QM. Repeating this builds a null distribution; the permutation p-value is the share of the nPerm statistics, including the observed one, that are at least the observed QM. As in metafor's permutest(), the statistic follows the CI method: F for t and Knapp-Hartung, otherwise \u03C7\xB2. Useful when k is small (< 20) and parametric \u03C7\xB2 or F approximations are unreliable. A fixed random seed (12345) is used so results are fully reproducible across runs for the same data and nPerm setting."
+          body: "Non-parametric test of the omnibus moderator effect (QM). Shuffles the moderator values across studies, estimates \u03C4\xB2 again, refits the regression, and records the resulting QM. Repeating this builds a null distribution; the permutation p-value is the share of the nPerm statistics, including the observed one, that are at least the observed QM. As in metafor's permutest(), the statistic follows the CI method: F for t and Knapp-Hartung, otherwise \u03C7\xB2. Useful when k is small (< 20) and parametric \u03C7\xB2 or F approximations are unreliable. A fixed random seed (12345) is used so results are fully reproducible across runs for the same data and nPerm setting. The test ignores Cluster IDs: it treats all effects as independent."
         },
         "perm.iter": {
           title: "Number of permutations",
           body: "Number of random label permutations used to build the null QM distribution. More permutations give a more precise p-value: with nPerm = 999 the Monte Carlo standard error of a p = 0.05 result is \u2248 0.007; with nPerm = 4999 it is \u2248 0.003. The observed order is one of them, so the smallest possible p-value is 1/nPerm."
+        },
+        "mreg.robust": {
+          title: "Cluster-robust tests of moderators",
+          body: "Robust QM tests all moderators together, Rob. F each moderator, with the cluster-robust SEs. Unlike the ordinary QM and the LRT, they allow for effects of the same cluster being related. With CR2 (default) this is the HTZ test (Tipton & Pustejovsky, 2015): an F test whose denominator df are estimated from the clusters. With CR1 it is the Wald statistic divided by the number of coefficients, with C \u2212 p denominator df, for C clusters and p coefficients. With few denominator df the HTZ test has very little power, so a result that is not significant then says next to nothing. \u2014 means that there is no test; a note says why."
         },
         "mreg.contrasts": {
           title: "Custom contrasts",
@@ -18747,9 +18755,9 @@ If all effects are equal there are no residuals, and so no SE (&ldquo;\u2014&rdq
   <tr><td style="padding:3px 10px 3px 0">SE</td>
       <td style="padding:3px 10px">Sandwich, for the RE estimate</td>
       <td style="padding:3px 10px">Sandwich, for the RVE estimate</td></tr>
-  <tr><td style="padding:3px 10px 3px 0">\u03C4\xB2 required?</td>
-      <td style="padding:3px 10px">Yes (REML/DL etc.)</td>
-      <td style="padding:3px 10px">Both estimate their own</td></tr>
+  <tr><td style="padding:3px 10px 3px 0">Heterogeneity</td>
+      <td style="padding:3px 10px">\u03C4\xB2 of the RE model</td>
+      <td style="padding:3px 10px">Its own estimate: \u03C4\xB2 with CORR, \u03C4\xB2 and \u03C9\xB2 with HIER</td></tr>
   <tr><td style="padding:3px 10px 3px 0">Your choice</td>
       <td style="padding:3px 10px">\u03C4\xB2 estimator</td>
       <td style="padding:3px 10px">CORR (with \u03C1) or HIER</td></tr>
@@ -18845,8 +18853,8 @@ study has a non-blank Cluster ID and the pooling method is not M-H/Peto or a
 
 <h4>Limitations</h4>
 <ul>
-  <li>Inference is based on the z-distribution; with few clusters (&lt; 10)
-      its interval can be too narrow.</li>
+  <li>Inference is based on the z-distribution, which ignores how uncertain the estimates of \u03C3\xB2 are. With few clusters
+      the interval can be too narrow.</li>
   <li>The model assumes equal within-cluster variance across all clusters
       (homogeneous \u03C3\xB2<sub>within</sub>). Cluster-specific variances are not
       estimated.</li>
@@ -19734,6 +19742,8 @@ Knapp-Hartung factor of each permuted fit for Knapp-Hartung, F-statistics for t,
 <ul>
   <li>The test assumes that, without a relationship, every order of the moderator values is equally
   likely.</li>
+  <li>It ignores Cluster IDs and treats all effects as independent. With several effects per study, use the
+  <a href="#guide-cluster-robust">cluster-robust tests</a> instead.</li>
   <li>The smallest possible p-value is 1/nPerm: .010, .001 or .0002.</li>
   <li>With very few studies there are few different orders. With k = 5 there are only 5! = 120, so p stays at about
   1/120 = .008 or more, and the limit is higher if studies share a moderator value.</li>
@@ -21069,6 +21079,7 @@ structure then.</p>`,
         "diag.metaregression": "guide-metaregression",
         "mreg.lrt": "guide-metaregression",
         "mreg.contrasts": "guide-custom-contrasts",
+        "mreg.robust": "guide-cluster-robust",
         "perm.run": "guide-permutation-test",
         "perm.iter": "guide-permutation-test",
         "diag.locationscale": "guide-location-scale",
@@ -35686,6 +35697,7 @@ structure then.</p>`,
     "perm.run": "Permutation test",
     "perm.iter": "Number of permutations",
     "mreg.contrasts": "Custom contrasts",
+    "mreg.robust": "Cluster-robust tests of moderators",
     // Multivariate
     "mv.model": "Multivariate meta-analysis",
     "mv.struct": "\u03A8 structure",
@@ -36109,7 +36121,7 @@ structure then.</p>`,
             <th><em>p</em> (Wald)</th>
             ${hasLRT ? `<th><em>p</em> (LRT)</th>` : ""}
             ${hasAdjPs ? `<th><em>p</em> (${mccLabel})</th>` : ""}
-            ${robustTests ? `<th>Rob. <em>F</em></th><th>Rob. df</th><th>Rob. <em>p</em></th>` : ""}
+            ${robustTests ? `<th>Rob. <em>F</em>${hBtn("mreg.robust")}</th><th>Rob. df</th><th>Rob. <em>p</em></th>` : ""}
             ${robustAdj ? `<th>Rob. <em>p</em> (${mccLabel})</th>` : ""}
           </tr></thead>
           <tbody>
@@ -36150,7 +36162,7 @@ structure then.</p>`,
       ${reg.p > 1 ? `&nbsp;\xB7&nbsp; R\xB2 = ${fmtPct(reg.R2 * 100)}` : ""}
       &nbsp;\xB7&nbsp; <em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${regFmtP(reg.QEp, true)}
       ${QMrow}
-      ${robustQM ? `<br>${robustQM}` : ""}
+      ${robustQM ? `<br>${robustQM}${hBtn("mreg.robust")}` : ""}
       <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmtIC(reg.AIC)} &nbsp;\xB7&nbsp; BIC&nbsp;=&nbsp;${fmtIC(reg.BIC)} &nbsp;\xB7&nbsp; LL&nbsp;=&nbsp;${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` &nbsp;\xB7&nbsp; KH&nbsp;<em>s</em>\xB2&nbsp;=&nbsp;${fmt(reg.s2)}` : ""}${reg.isGLMM ? "" : `&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${shownMethod}; ${regressionCompare(shownMethod)})</span>`}</span>
     </div>
     <div class="reg-body">
@@ -36641,6 +36653,7 @@ structure then.</p>`,
       permutation <em>p</em> <strong>${escapeHTML(fmtP_APA(omniP))}</strong>
       <span class="reg-note" style="display:inline;margin-left:8px">(${nPerm} permutations, \u03C4\xB2 re-estimated per permutation)</span>
     </div>
+    ${_noteHTML(permutationClusterNote(reg))}
     ${modTable}`;
   }
   function renderGoshInfo(result, note = "") {

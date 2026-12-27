@@ -1399,9 +1399,9 @@ If all effects are equal there are no residuals, and so no SE (&ldquo;—&rdquo;
   <tr><td style="padding:3px 10px 3px 0">SE</td>
       <td style="padding:3px 10px">Sandwich, for the RE estimate</td>
       <td style="padding:3px 10px">Sandwich, for the RVE estimate</td></tr>
-  <tr><td style="padding:3px 10px 3px 0">τ² required?</td>
-      <td style="padding:3px 10px">Yes (REML/DL etc.)</td>
-      <td style="padding:3px 10px">Both estimate their own</td></tr>
+  <tr><td style="padding:3px 10px 3px 0">Heterogeneity</td>
+      <td style="padding:3px 10px">τ² of the RE model</td>
+      <td style="padding:3px 10px">Its own estimate: τ² with CORR, τ² and ω² with HIER</td></tr>
   <tr><td style="padding:3px 10px 3px 0">Your choice</td>
       <td style="padding:3px 10px">τ² estimator</td>
       <td style="padding:3px 10px">CORR (with ρ) or HIER</td></tr>
@@ -1498,8 +1498,8 @@ study has a non-blank Cluster ID and the pooling method is not M-H/Peto or a
 
 <h4>Limitations</h4>
 <ul>
-  <li>Inference is based on the z-distribution; with few clusters (&lt; 10)
-      its interval can be too narrow.</li>
+  <li>Inference is based on the z-distribution, which ignores how uncertain the estimates of σ² are. With few clusters
+      the interval can be too narrow.</li>
   <li>The model assumes equal within-cluster variance across all clusters
       (homogeneous σ²<sub>within</sub>). Cluster-specific variances are not
       estimated.</li>
@@ -2417,6 +2417,8 @@ Knapp-Hartung factor of each permuted fit for Knapp-Hartung, F-statistics for t,
 <ul>
   <li>The test assumes that, without a relationship, every order of the moderator values is equally
   likely.</li>
+  <li>It ignores Cluster IDs and treats all effects as independent. With several effects per study, use the
+  <a href="#guide-cluster-robust">cluster-robust tests</a> instead.</li>
   <li>The smallest possible p-value is 1/nPerm: .010, .001 or .0002.</li>
   <li>With very few studies there are few different orders. With k = 5 there are only 5! = 120, so p stays at about
   1/120 = .008 or more, and the limit is higher if studies share a moderator value.</li>
@@ -3791,6 +3793,7 @@ export const HELP_TO_GUIDE = {
   "diag.metaregression": "guide-metaregression",
   "mreg.lrt":            "guide-metaregression",
   "mreg.contrasts":      "guide-custom-contrasts",
+  "mreg.robust":         "guide-cluster-robust",
   "perm.run":            "guide-permutation-test",
   "perm.iter":           "guide-permutation-test",
   "diag.locationscale":  "guide-location-scale",

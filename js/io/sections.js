@@ -127,9 +127,10 @@ export const regressionMethod = method => method === "MH" || method === "Peto" ?
 
 // The location-scale model has only REML and ML. EBLUP is REML under another name; a GLMM uses ML, as its other analyses with inverse variance; all others use REML
 export const locationScaleMethod = method => method === "ML" || method === "GLMM" ? "ML" : "REML";
-// How the model differs from the main analysis. args: as for inverseVarianceNote(), and the method of the main analysis
-export const locationScaleNote = args => inverseVarianceNote(args, ` with ${locationScaleMethod(args.method)}`)
-  || (["REML", "EBLUP", "ML"].includes(args.method) ? "" : `This model can be estimated only with REML or ML. It uses REML, not ${args.method}.`);
+// How the model differs from the main analysis. args: as for inverseVarianceNote(), and the method and studies of the main analysis
+export const locationScaleNote = args => [inverseVarianceNote(args, ` with ${locationScaleMethod(args.method)}`)
+  || (["REML", "EBLUP", "ML"].includes(args.method) ? "" : `This model can be estimated only with REML or ML. It uses REML, not ${args.method}.`),
+  anyCluster(args.studies ?? []) ? "The location-scale model ignores the clusters: its SEs are not cluster-robust." : ""].filter(Boolean).join(" ");
 // Which models can be compared by AIC, BIC and the log-likelihood. Not with a regression by another estimator, which has the ordinary likelihood, or a GLMM, which has that of the counts
 export const locationScaleCompare = ls => ls.method === "REML" ? "compare only REML fits with the same location moderators and studies" : "compare only ML fits of the same studies, not a GLMM";
 // The same for a meta-regression, by the τ² estimator of the regression; "" with a GLMM, see regressionModelNote(). The log-likelihood of any estimator but ML and
@@ -1237,6 +1238,9 @@ export function regressionFittedData(reg) {
 // Under the table in both reports
 const permutationNote = nPerm => `${nPerm} permutations, including the observed order; τ² re-estimated per permutation. Permutation p = share of the statistics that are at least the observed one.`;
 
+// Also on screen. reg has one of these fields if there are Cluster IDs
+export const permutationClusterNote = reg => reg.clustersUsed || reg.robustError ? "The permutation test ignores the clusters: it treats all effects as independent." : "";
+
 export function permutationData(permResult, reg) {
   if (!permResult || !reg) return null;
   const { QM_dist, nPerm, nMods } = permResult;
@@ -1266,7 +1270,7 @@ export function permutationData(permResult, reg) {
     nPerm, omniLabel, omniObserved: reg.QM, omniP, mods,
     headers: ["Test", "Statistic", "Observed", "<em>p</em> (perm.)"],
     rows: [["Omnibus <em>Q</em>M", omniLabel, fmt(reg.QM), fmtP(omniP)], ...mods.map(m => [m.name, m.label, fmt(m.observed), fmtP(m.p)])],
-    note: permutationNote(nPerm),
+    note: permutationNote(nPerm) + sentence(permutationClusterNote(reg)),
   };
 }
 

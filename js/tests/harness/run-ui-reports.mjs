@@ -198,7 +198,7 @@ console.log("--- Cluster-robust tests of a meta-regression ---");
       chk(`${cr}: robust test of ${t.name}, adjusted with Holm, on screen and in both reports`, row?.endsWith(` | ${cells}`) && texts.every(r => r.includes(` | ${cells} |`)), `${cells}\n${rows.join("\n")}`);
     }
     const head = "Rob. F | Rob. df | Rob. p | Rob. p (Holm)";
-    chk(`${cr}: the columns of the table`, [...$("regressionPanel").querySelectorAll("th")].map(h => h.textContent.trim()).join(" | ").includes(head) && texts.every(t => t.includes(head)));
+    chk(`${cr}: the columns of the table`, [...$("regressionPanel").querySelectorAll("th")].map(h => h.textContent.replace("?", "").trim()).join(" | ").includes(head) && texts.every(t => t.includes(head)));
     const method = cr === "CR2" ? "Robust QM and Rob. F: HTZ test with the cluster-robust SEs (Tipton & Pustejovsky, 2015)." : "Robust QM and Rob. F: F = Wald statistic with the cluster-robust SEs, divided by the number of coefficients tested; C − p denominator df.";
     const ignore = "The ordinary QM, the ordinary tests and the LRT ignore the clusters.";
     chk(`${cr}: what the tests are, and which ignore the clusters`, [panel(), ...texts].every(t => t.includes(method) && t.includes(ignore) && t.includes("Rob. df = denominator df of Rob. F.")), panel().slice(0, 900));
@@ -354,6 +354,9 @@ console.log("--- Tests per moderator, moderators with one category, studies left
   chk("  studies left out, on screen and once in each report", screenText("regressionPanel").includes(`⚠ ${LEFT}`) && texts.every(t => t.split(LEFT).length === 2), screenText("regressionPanel").slice(0, 700));
   chk("  the bubble plots and tables do not show the study without a year", texts.every(t => t.includes("Location-Scale Model | k = 12 ·")));
 
+  const IGNORES = "The location-scale model ignores the clusters: its SEs are not cluster-robust.";
+  chk("  no Cluster IDs: no note on clusters", [screenText("regressionPanel"), ...texts].every(t => !t.includes("ignores the clusters")));
+
   // One moderator for each part: these tests are those of the whole model, which are shown already
   removeTag("modTags", "alloc"); removeTag("scaleModTags", SITE);
   await run();
@@ -363,7 +366,25 @@ console.log("--- Tests per moderator, moderators with one category, studies left
   add("same", [...REF_YEAR.map((_, i) => i === 2 ? 5 : 1), 2]);
   await run();
   chk("location-scale model without a result: also the studies left out", screenText("regressionPanel").endsWith(LEFT) && await both(t => /has the same value in all studies[^|]*\| 2 studies left out of the location-scale model/.test(t)), screenText("regressionPanel"));
+  // With Cluster IDs: the location-scale model and the permutation test ignore them, and say so
+  removeTag("modTags", "same");
+  fill("OR", bcg.map((r, i) => [...r.slice(0, -1), `c${i % 6}`]));
+  removeTag("modTags", "year"); removeTag("scaleModTags", "ablat");
+  add("ablat", REF.bcg.ablat, "linear", "scaleMod"); add("year", REF_YEAR);
+  await run();
+  chk("location-scale model with Cluster IDs: it ignores them, once in each text", [screenText("regressionPanel"), ...await reports()].every(t => t.split(IGNORES).length === 2), screenText("regressionPanel").slice(0, 700));
   removeTag("scaleModTags", "ablat");
+  const permutation = async () => { choose("permIter", "99"); $("permRunBtn").click(); await until("permutation test", () => $("permResults").textContent); return [screenText("permResults"), ...await reports()]; };
+  const PERM = "The permutation test ignores the clusters: it treats all effects as independent.";
+  await run();
+  chk("permutation test with Cluster IDs: it ignores them, once in each text", (await permutation()).every(t => t.split(PERM).length === 2), screenText("permResults"));
+  chk("  the robust QM has a help button", $("regressionPanel").querySelectorAll('[data-help="mreg.robust"]').length === 1);
+  fill("OR", bcg); removeTag("modTags", "year"); add("year", REF_YEAR);
+  await run();
+  chk("  without Cluster IDs: no note, no button", (await permutation()).every(t => !t.includes("ignores the clusters")) && !$("regressionPanel").querySelector('[data-help="mreg.robust"]'));
+  removeTag("modTags", "year");
+  fill("OR", [...bcg, ["T14", 5, 95, 10, 90, "", ""]]);
+  add("year", [...REF_YEAR.map((y, i) => i === 2 ? "" : y), "abc"]); add("same", [...REF_YEAR.map((_, i) => i === 2 ? 5 : 1), 2]);
   const REG_LEFT = LEFT.replace("the location-scale model", "the regression");
   for (const method of ["REML", "GLMM"]) {
     choose("tauMethod", method); await run();
