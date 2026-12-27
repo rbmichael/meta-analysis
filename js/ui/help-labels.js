@@ -92,6 +92,7 @@ export const HELP_LABELS = {
   "perm.run":              "Permutation test",
   "perm.iter":             "Number of permutations",
   "mreg.contrasts":        "Custom contrasts",
+  "mreg.robust":           "Cluster-robust tests of moderators",
   // Multivariate
   "mv.model":              "Multivariate meta-analysis",
   "mv.struct":             "Ψ structure",

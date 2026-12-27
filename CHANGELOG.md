@@ -6,6 +6,14 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Changed
+- **Clusters:** the permutation test and the location-scale model now say, on screen and in both reports, that they ignore the clusters. Before, only the guide said so.
+- **Help and guide:** the cluster-robust tests of moderators have a help text of their own. Two unclear lines about RVE and the three-level model are rewritten.
+
+---
+
 ## [1.10.0] — 2026-12-27
 
 ### Results that change

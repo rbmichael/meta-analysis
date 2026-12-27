@@ -1233,7 +1233,8 @@ export const HELP = {
            "As in metafor's permutest(), the statistic follows the CI method: F for t and Knapp-Hartung, otherwise χ². " +
            "Useful when k is small (< 20) and parametric χ² or F approximations are unreliable. " +
            "A fixed random seed (12345) is used so results are fully reproducible across runs " +
-           "for the same data and nPerm setting.",
+           "for the same data and nPerm setting. " +
+           "The test ignores Cluster IDs: it treats all effects as independent.",
   },
 
   "perm.iter": {
@@ -1242,6 +1243,16 @@ export const HELP = {
            "More permutations give a more precise p-value: with nPerm = 999 the Monte Carlo " +
            "standard error of a p = 0.05 result is ≈ 0.007; with nPerm = 4999 it is ≈ 0.003. " +
            "The observed order is one of them, so the smallest possible p-value is 1/nPerm.",
+  },
+
+  "mreg.robust": {
+    title: "Cluster-robust tests of moderators",
+    body:  "Robust QM tests all moderators together, Rob. F each moderator, with the cluster-robust SEs. Unlike the ordinary QM and the LRT, " +
+           "they allow for effects of the same cluster being related. " +
+           "With CR2 (default) this is the HTZ test (Tipton & Pustejovsky, 2015): an F test whose denominator df are estimated from the clusters. " +
+           "With CR1 it is the Wald statistic divided by the number of coefficients, with C − p denominator df, for C clusters and p coefficients. " +
+           "With few denominator df the HTZ test has very little power, so a result that is not significant then says next to nothing. " +
+           "— means that there is no test; a note says why.",
   },
 
   "mreg.contrasts": {
