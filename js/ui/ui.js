@@ -149,7 +149,7 @@ function getGuide()      { return (_guideMod      ??= import(`./guide.js${_cb}` 
 function getOnboarding() { return (_onboardingMod ??= import(`./onboarding.js${_cb}`).catch(e => { _onboardingMod = null; throw e; })); }
 import { serializeSession, parseSession, missingInputCols } from "../io/session.js";
 import { saveDraft, loadDraft, clearDraft, isOtherDraft, draftStillStored, storedItem, storeItem, DRAFT_KEY } from "../io/autosave.js";
-import { qPvalue, CLES_ROUGH, rveDirection, MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, noSpreadNote, rveNote, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, locationScaleNote, orwinNotCalculated, trimFillProblem, pubBiasIvNote,
+import { qPvalue, CLES_ROUGH, rveDirection, MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, noSpreadNote, rveNote, robustT, noRobustBiasTest, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, locationScaleNote, orwinNotCalculated, trimFillProblem, pubBiasIvNote,
          regressionProblem, regressionBubbleNote, glmmForestNote, cumulativeNote, orchardNote, arrowNote, h2, seName } from "../io/sections.js";
 import { downloadBlob, readTextFile, serializeCSV } from "../io/io.js";
 import { renderLocationScalePanel, renderRegressionPanel,
@@ -3201,7 +3201,7 @@ function _renderRveThreeLevel(ctx) {
           elRveSummary.innerHTML = `
             <div style="font-size:0.8125rem;line-height:1.9;margin-bottom:8px">
               ${hBtn("rve.model")}<b>RVE pooled estimate:</b> ${fmtEst(rveEst)}<br>
-              ${fmtLevel(alpha)} CI ${fmtInterval(rveLo, rveHi)} | ${seName(profile)} = ${fmtEst(rveResult.se)} | <em>t</em>(${rveResult.df}) = ${fmt(rveResult.t)} | <em>p</em> ${fmtPval(rveResult.p)}<br>
+              ${fmtLevel(alpha)} CI ${fmtInterval(rveLo, rveHi)} | ${seName(profile)} = ${fmtEst(rveResult.se)} | ${robustT(rveResult.df)} = ${fmt(rveResult.t)} | <em>p</em> ${fmtPval(rveResult.p)}<br>
               ${rveLine3}<br>
               <span style="color:var(--fg-muted);font-size:0.93em">RE (cluster-robust): ${fmtEst(reDisp)} &nbsp;·&nbsp; RVE estimate is ${rveDirection(rveResult, m)}.</span>
             </div>
@@ -3329,7 +3329,7 @@ function _renderPooledPanel(ctx) {
     ? { lb: profile.transform(m.robustCiLow), ub: profile.transform(m.robustCiHigh) }
     : null;
   const robustCILine = m.isClustered
-    ? `Robust ${fmtLevel(alpha)} CI ${fmtInterval(robust_ci_disp.lb, robust_ci_disp.ub)} | ${seName(profile)} = ${fmtEst(m.robustSE)} | <em>t</em>(${m.robustDf}) = ${fmt(m.robustStat)} | <em>p</em> ${fmtPval(m.robustPval)}${hBtn("cluster.robust")}<br>`
+    ? `Robust ${fmtLevel(alpha)} CI ${fmtInterval(robust_ci_disp.lb, robust_ci_disp.ub)} | ${seName(profile)} = ${fmtEst(m.robustSE)} | ${robustT(m.robustDf)} = ${fmt(m.robustStat)} | <em>p</em> ${fmtPval(m.robustPval)}${hBtn("cluster.robust")}<br>`
     : "";
 
   const cles = clesOf(type, m);
@@ -3411,14 +3411,14 @@ function _renderPubBiasPanel(ctx) {
           harbord, peters, deeks, ruecker, rueckerTau2, mAdjusted, tf, tfReason } = ctx;
   const { alpha, tfEstimator, useTF, fsnTrivial = 0.1 } = ctx.opts;
 
-  const eggerRobustNote  = egger.clustersUsed  ? ` | <em>p</em><sub>robust</sub> ${fmtPval(egger.robustInterceptP)}` : "";
-  const fatpetRobustNote = fatpet.clustersUsed ? ` | <em>p</em><sub>FAT,rob</sub> ${fmtPval(fatpet.robustSlopeP)} · <em>p</em><sub>PET,rob</sub> ${fmtPval(fatpet.robustInterceptP)}` : "";
-
   const ciPct    = `${fmtLevel(alpha)} CI`;
   const eggerTC  = isFinite(egger.df)  ? tCritical(egger.df,  alpha) : NaN;
   const fatpetTC = isFinite(fatpet.df) ? tCritical(fatpet.df, alpha) : NaN;
 
   const why = (text, reason) => reason ? `${text} (${escapeHTML(reason)})` : text;
+  const robustP  = (r, coef, label) => why(`<em>p</em><sub>${label}</sub> ${fmtPval(r[`robust${coef}P`])}`, noRobustBiasTest(r, coef));
+  const eggerRobustNote  = egger.clustersUsed  ? ` | ${robustP(egger, "Intercept", "robust")}` : "";
+  const fatpetRobustNote = fatpet.clustersUsed ? ` | ${robustP(fatpet, "Slope", "FAT,rob")} · ${robustP(fatpet, "Intercept", "PET,rob")}` : "";
   const eggerStats = isFinite(egger.intercept)
     ? `intercept = ${fmtEst(egger.intercept, egger.se)}, SE = ${fmtSE(egger.se)}, ${ciPct} ${fmtInterval(egger.intercept - eggerTC * egger.se, egger.intercept + eggerTC * egger.se, fmtBy(egger.se))}, <em>t</em>(${egger.df}) = ${fmt(egger.t)}, <em>p</em> ${fmtPval(egger.p)}`
     : "intercept";

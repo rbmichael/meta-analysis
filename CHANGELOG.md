@@ -11,6 +11,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ### Results that change
 - **Robust variance estimation with HIER weights, if every cluster has only one effect:** τ² and ω² were both set to 0, so the heterogeneity was ignored and the weights were 1/v. Now τ² is the heterogeneity between
   the effects, as with CORR weights. Example: −0.714 instead of −0.430 for the 13 BCG trials.
+- **Cluster-robust SEs in a meta-regression, if a coefficient rests on one cluster,** for example because a category occurs in only one cluster, or because a slope goes through two clusters: the app now gives no
+  robust SE, test and interval for it, and says why on screen and in both reports. Before, it gave an SE that was far too small, as metafor's `robust()` still does: it cannot show how much such a coefficient
+  would differ between clusters. The same for the cluster-robust p-values of Egger's test, FAT and PET, if only one cluster has studies with another SE. The estimates and all other coefficients stay the same.
 
 ### Changed
 - **Begg's test:** if all effects or all variances are equal, there is nothing to rank. The app now gives no test and says why, as metafor does; before, it gave τ = 0 and p = 1.

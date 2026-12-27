@@ -402,6 +402,30 @@ data(hierdat); data(corrdat)
 real("hierdat", "robumeta; cluster: studyid; x: followup; g: sreport (yes, no)", hierdat$studyid, hierdat$effectsize, hierdat$var, hierdat$followup, ifelse(hierdat$sreport == 1, "yes", "no"))
 real("corrdat", "robumeta; cluster: studyid; x: males; g: college (yes, no)", corrdat$studyid, corrdat$effectsize, corrdat$var, corrdat$males, ifelse(corrdat$college == 1, "yes", "no"))
 
+# ---- One study far more precise than the other in its cluster ----
+# B = Theta_c - X_c M X_c' then has a very small eigenvalue that is not 0. Only pooled and FAT-PET. The effects are drawn until tau2 = 0, so that the weights
+# of the pooled effect are 1/vi: with a larger tau2 they are about equal.
+for (precise in c(5e-6, 1e-6, 1e-10)) {
+  repeat {
+    d <- data.frame(cluster = rep(1:10, each = 2), vi = as.vector(vapply(1:10, function(c) if (c %% 2) c(precise, .5) else c(.5, precise), c(0, 0))))
+    d$yi <- signif(.3 + rnorm(20, 0, sqrt(d$vi)), 12); d <- d[c("cluster", "yi", "vi")]
+    if (rma_fit(d$yi, d$vi, NULL)$tau2 == 0) break
+  }
+  name <- paste("one precise study,", format(precise))
+  datasets[[length(datasets) + 1]] <- list(name = name, kind = "very unequal variances in a cluster", source = "made by this script", design = NULL, levels = NULL, lonely = NULL, data = as.list(d),
+    cases = c(if (precise >= 1e-8) list(rma_case(name, "pooled", "pooled", d, NULL, "intercept")),
+              list(rma_case(name, "fat", "fat", d, ~ sqrt(vi), c("intercept", "sqrt(vi)"), method = "FE"))))
+  if (precise < 1e-8) skip(name, "pooled", "the app pools with weights of at most 1e8 (MIN_VAR in js/core/constants.js), rma() with 1/vi: not the same model")
+}
+
+# And one in which a cluster almost alone determines the slope (nearly the same x in all the others): the small eigenvalue needs all its digits. Found by a search
+# with random data for a case in which clubSandwich still has them, checked with 70 digits.
+d <- data.frame(cluster = c(1, 1, 2, 2, 3, 4, 4), yi = c(.2942, .3013, .2083, .3289, .4561, .3128, .3011), vi = c(.0018199, 2.0548e-6, .015631, .0021784, .033731, 1.6992e-5, 1.6758e-4),
+                x = c(.136604, -.077995, 1.000071, .999971, .999789, .999534, 1.000685))
+name <- "one cluster far from the others"
+datasets[[length(datasets) + 1]] <- list(name = name, kind = "very unequal variances in a cluster", source = "made by a search", design = NULL, levels = NULL, lonely = NULL, data = as.list(d),
+  cases = list(rma_case(name, "x", "regression", d, ~ x, c("intercept", "x"), list(QM = 2), extra = list(moderators = list(list(key = "x", type = "continuous")), interactions = list()))))
+
 out <- file.path("js", "tests", "crosscheck_cluster.json")
 write_json(list(meta = list(clubSandwich = as.character(packageVersion("clubSandwich")), robumeta = as.character(packageVersion("robumeta")),
                             metafor = as.character(packageVersion("metafor")), metadat = as.character(packageVersion("metadat")),

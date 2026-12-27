@@ -99,6 +99,21 @@ await run();
 const why = "Cluster-robust SE: Need at least 2 clusters for robust SE.";
 chk("one cluster: on screen", screenText("results").includes(why), screenText("results").slice(0, 200));
 await has("one cluster", why);
+// metafor: robust(rma(y, v, mods = ~ g), cluster). Category z occurs only in cluster c5, so its coefficient has no robust SE: R gives 0.030, which leaves out what is not known about z
+fill("GENERIC", small(i => `c${i % 6}`));
+$("modType").value = "categorical"; addModerator("kind", Y.map((_, i) => "aabbbz"[i % 6]));
+await run();
+const lonely = "— = the robust SE of kind:z cannot be determined: without one of the clusters, this coefficient could not be estimated, or only very poorly. For example, a category occurs in only one cluster, or a slope rests on two clusters.";
+const cells = name => [...document.querySelectorAll("#regressionPanel .reg-table tr")].filter(tr => tr.cells[0].textContent.trim() === name).map(tr => [...tr.cells].slice(-4).map(td => td.textContent.trim()).join(" | "))[0];
+chk("a category in one cluster: on screen, with the reason", screenText("regressionPanel").includes(lonely) && cells("kind:z") === "— | — | — | [—, —]" && cells("kind:b").startsWith("0.085 | 1.860 | "), `${cells("kind:z")}; ${cells("kind:b")}`);
+await has("a category in one cluster", lonely, "| 0.085 | 1.860 | .160 |", "| — | — | — | [—, —] |");
+removeTag("modTags", "kind"); $("modType").value = "linear";
+// Only cluster c0 has other SEs than the rest, so the line of Egger's test rests on it
+fill("GENERIC", Y.map((y, i) => [`S${i + 1}`, y, i === 0 ? 0.02 : i === 6 ? 0.09 : 0.04, "", `c${i % 6}`]));
+await run();
+const noLine = "(without one of the clusters, this coefficient could not be estimated, or only very poorly)";
+chk("Egger, FAT and PET rest on one cluster: on screen", screenText("pubBiasStats").split(noLine).length === 4, screenText("pubBiasStats").slice(0, 900));
+await has("Egger, FAT and PET rest on one cluster", `Egger’s test, cluster-robust (C = 6) | SE = — ${noLine} | —`, `FAT, cluster-robust (C = 6) | SE = — ${noLine} | —`, `PET, cluster-robust (C = 6) | SE = — ${noLine} | —`);
 fill("OR", bcg.map((r, i) => [...r.slice(0, -1), `c${i % 5}`]));
 choose("tauMethod", "MH");
 await run();

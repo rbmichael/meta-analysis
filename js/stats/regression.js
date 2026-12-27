@@ -7,7 +7,7 @@
 // =============================================================================
 
 // Circular imports — safe: these are only called inside function bodies.
-import { meta, glmmSubset, robustWlsResult, robustSEof, validStudies, resolveClusterIds, groupByCluster } from "./analysis.js";
+import { meta, glmmSubset, robustWlsResult, validStudies, resolveClusterIds, groupByCluster } from "./analysis.js";
 import { tau2Core_REML, tau2Core_ML, tau2Core_PM, tau2Core_DL, tau2Core_HS, tau2Core_HE, tau2Core_SJ, tau2Core_GENQ, tau2Core_GENQM, tau2Step } from "./tau2.js";
 import { wls, wlsCholesky, cholFactor, matInverse, logDet, numericalHessian, diagSE } from "../core/linalg.js";
 import { normalCDF, normalQuantile, tCDF, tCritical, fTailP, chiSquareCDF, chiSquareQuantile, median, sum, bisect, modValue, withoutNoise, fromTypical, typicalVariance as typicalOf } from "../core/utils.js";
@@ -646,7 +646,7 @@ const noRegression = ({ colNames, modColMap, modKnots, modCentres, p }, k, cause
  * @param {{ key: string, type: "continuous"|"categorical" }[]} [moderators=[]]
  * @param {string} [method="REML"]     - τ² estimator: "REML","DL","PM","ML", …, or "GLMM".
  * @param {string} [ciMethod="normal"] - "KH" (Knapp-Hartung) or "t": t and F tests with k−p df; anything else: z and χ².
- * @param {{ alpha?: number, interactions?: object[], type?: string }} [opts] - type: only for "GLMM".
+ * @param {{ alpha?: number, interactions?: object[], type?: string, correction?: "CR1"|"CR2" }} [opts] - type: only for "GLMM"; correction: of the cluster-robust SEs.
  * @returns {{ beta: number[], se: number[], zval: number[], pval: number[],
  *             ci: {lb: number, ub: number}[], tau2: number,
  *             QE: number, QEp: number, QM: number, QMp: number,
@@ -655,7 +655,7 @@ const noRegression = ({ colNames, modColMap, modKnots, modCentres, p }, k, cause
  */
 export function metaRegression(studies, moderators = [], method = "REML", ciMethod = "normal", opts = {}) {
   if (method === "GLMM") return glmmMetaRegression(studies, moderators, ciMethod, opts);
-  const { alpha = 0.05, interactions = [] } = opts;
+  const { alpha = 0.05, interactions = [], correction = "CR1" } = opts;
   // Filter to studies with finite yi and vi
   const valid = validStudies(studies);
 
@@ -763,22 +763,7 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
 
   // ---- Cluster-robust SEs for regression coefficients ----
   // Reads study.cluster from each study in rows (the filtered set used in the fit).
-  let robustSE, robustZ, robustP, robustCi, robustDf, robustC, robustError, allSingletons;
-  if (rows.some(s => s.cluster?.trim())) {
-    const clusters = resolveClusterIds(rows);
-    const rob = robustWlsResult(Z, w, yi, gamma, clusters, alpha, back);
-    if (!rob.error) {
-      robustSE      = rob.robustSE;
-      robustZ       = rob.robustZ;
-      robustP       = rob.robustP;
-      robustCi      = rob.robustCi;
-      robustDf      = rob.df;
-      robustC       = rob.C;
-      allSingletons = rob.allSingletons;
-    } else {
-      robustError = rob.error;
-    }
-  }
+  const rob = rows.some(s => s.cluster?.trim()) ? robustWlsResult(Z, w, yi, gamma, resolveClusterIds(rows), { alpha, back, correction }) : {};
 
   // ---- Log-likelihood, AIC, BIC ----
   //
@@ -872,11 +857,11 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
     yi, vi,    // pass through for display
     // Model-fit indices
     LL, LL_ML, LL_REML, AIC, BIC, npar, kBIC,
-    // Cluster-robust fields (undefined when no clusters present)
-    robustSE, robustZ, robustP, robustCi, robustDf,
-    clustersUsed: robustC, allSingletons,
-    robustError,
-    isClustered: robustSE !== undefined,
+    // Cluster-robust fields (undefined when no clusters present), each with one value per coefficient. robustFit: for robustOf(), of any combination of them
+    robustSE: rob.robustSE, robustZ: rob.robustZ, robustP: rob.robustP, robustCi: rob.robustCi, robustDf: rob.robustDf, robustUndetermined: rob.robustUndetermined,
+    robustFit: rob.fit, clustersUsed: rob.C, allSingletons: rob.allSingletons,
+    robustError: rob.error,
+    isClustered: rob.robustSE !== undefined,
     convergence: { converged: tau2Res.converged, iters: tau2Res.iters, maxIters: tau2Res.maxIters,
                    reason: tau2Res.converged ? null : 'max_iters', source: 'tau2_' + method },
   };
@@ -1537,7 +1522,8 @@ export function lsModel(studies, locMods = [], scaleMods = [], opts = {}) {
 // Step 1: 1/vᵢⱼ WLS → β₀, residuals
 // Step 2: τ² (between clusters) and ω² (within clusters), named as in robumeta
 // Step 3: rveFit() with the weights 1/(vᵢⱼ + τ² + ω²)
-function _rveHIERMoM(clusterMap, m, k, p, columns, xVec, alpha) {
+function _rveHIERMoM(clusterMap, k, p, columns, xVec, options) {
+  const m = clusterMap.size;
   // ── Step 1: initial WLS with Wᵢ = diag(1/vᵢⱼ) ──
   const B0    = Array.from({ length: p }, () => new Array(p).fill(0));
   const bVec0 = new Array(p).fill(0);
@@ -1645,7 +1631,7 @@ function _rveHIERMoM(clusterMap, m, k, p, columns, xVec, alpha) {
     tau2   = Math.max(0, (Qe - C2) / A2 - omega2 * (B2 / A2));
   }
 
-  const fit = rveFit([...clusterMap.values()], s => 1 / (s.vi + omega2 + tau2), xVec, columns, m - p, alpha);
+  const fit = rveFit([...clusterMap.values()], s => 1 / (s.vi + omega2 + tau2), xVec, columns, options);
   return fit.error ? fit : { ...fit, k, omega2, tau2 };
 }
 
@@ -1665,11 +1651,11 @@ function _rveHIERMoM(clusterMap, m, k, p, columns, xVec, alpha) {
 //
 // Parameters
 //   studies     — [{yi, vi, cluster?, <mod>?}] — cluster absent/blank → singleton
-//   opts        — { rho: 0.80 (0 to 1), alpha: 0.05, moderators: [], omega2: 0 | "MoM" }
+//   opts        — { rho: 0.80 (0 to 1), alpha: 0.05, moderators: [], omega2: 0 | "MoM", correction: "CR1" | "CR2" }
 //     moderators — names of the covariates; the intercept is always included, and studies without a value are left out
 // Returns
 //   { est, se, ci: [lo, hi], df, t, p, coefs, kCluster, k, tau2 }, and rho (CORR) or omega2 (HIER)
-//   coefs: [{ name, est, se, ci, t, p }] — coefs[0] is the intercept / pooled effect, and also in est, se, …
+//   coefs: [{ name, est, se, ci, df, t, p, undetermined }] — coefs[0] is the intercept / pooled effect, and also in est, se, …
 //   or { error: string }
 //
 export function rvePooled(studies, opts = {}) {
@@ -1677,6 +1663,7 @@ export function rvePooled(studies, opts = {}) {
   const alpha      = opts.alpha      ?? 0.05;
   const omega2opt  = opts.omega2     ?? 0;    // 0 | "MoM"
   const moderators = opts.moderators ?? [];   // array of covariate names
+  const correction = opts.correction ?? "CR1";
 
   if (!(rho >= 0 && rho <= 1)) return { error: "ρ must be from 0 to 1." };
 
@@ -1696,8 +1683,7 @@ export function rvePooled(studies, opts = {}) {
   const m = clusterMap.size;
   if (m < 2) return { error: "Need at least 2 clusters for RVE." };
 
-  const df = m - p;
-  if (df < 1) return { error: `Too few clusters (m=${m}) for ${p} predictors; need m > p.` };
+  if (m <= p) return { error: `Too few clusters (m=${m}) for ${p} predictors; need m > p.` };
 
   // Row of the design matrix for a study: [1, mod1, mod2, ...], with moderators as uncorrelated columns. β = back·γ
   const X = valid.map(s => [1, ...moderators.map(mod => modValue(s, mod))]);
@@ -1706,7 +1692,7 @@ export function rvePooled(studies, opts = {}) {
   const rows = new Map(valid.map((s, i) => [s, basis.Z[i]])), xVec = s => rows.get(s);
   const columns = ["intercept", ...moderators].map((name, i) => ({ name, back: basis.back[i] }));
 
-  if (omega2opt === "MoM") return _rveHIERMoM(clusterMap, m, k, p, columns, xVec, alpha);
+  if (omega2opt === "MoM") return _rveHIERMoM(clusterMap, k, p, columns, xVec, { alpha, correction });
 
   const clusters = [...clusterMap.values()];
   const meanV = new Map(clusters.flatMap(cl => { const mean = cl.reduce((a, s) => a + s.vi, 0) / cl.length; return cl.map(s => [s, { k: cl.length, v: mean }]); }));
@@ -1734,7 +1720,7 @@ export function rvePooled(studies, opts = {}) {
   const denom = sumW - trWJW;
   const tau2 = denom > 1e-10 * sumW ? Math.max(0, (QE - m + trXX + rho * trXJX) / denom) : 0;       // relative, so that the units of the effects do not matter
 
-  const fit = rveFit(clusters, weight(tau2), xVec, columns, df, alpha);
+  const fit = rveFit(clusters, weight(tau2), xVec, columns, { alpha, correction });
   return fit.error ? fit : { ...fit, k, rho, tau2 };
 }
 
@@ -1754,27 +1740,16 @@ function rveWls(clusters, weight, xVec, p) {
 }
 
 // ---- Internal: the estimates with the final weights, and their robust SEs, for both models ----
-// V̂(β̂) = m/(m−p) · V · Σgᵢgᵢ' · V with gᵢ = Xᵢ'Wᵢeᵢ (eqs. 6 and 7), and t with m − p degrees of freedom (eqs. 8 and 9)
-function rveFit(clusters, weight, xVec, columns, df, alpha) {
-  const m = clusters.length, fit = rveWls(clusters, weight, xVec, m - df);
+// The working model is that of the final weights (eqs. 6 to 9): m/(m−p) · V · Σgᵢgᵢ' · V with gᵢ = Xᵢ'Wᵢeᵢ and t(m − p) with "CR1"; "CR2": see robust.js
+function rveFit(clusters, weight, xVec, columns, options) {
+  const fit = rveWls(clusters, weight, xVec, columns.length);
   if (fit.error) return fit;
-  const { V, beta } = fit;
-  const scores = clusters.map(cl => {
-    const g = new Array(beta.length).fill(0);
-    for (const s of cl) {
-      const w = weight(s), x = xVec(s), e = s.yi - x.reduce((acc, v, j) => acc + v * beta[j], 0);
-      x.forEach((v, r) => { g[r] += w * v * e; });
-    }
-    return g;
-  });
-  const crit  = tCritical(df, alpha);
-  const coefs = columns.map(({ name, back }) => {
-    const est = back.reduce((acc, v, j) => acc + v * beta[j], 0), se = robustSEof(V, scores, m / df, back);   // NaN if there are no residuals
-    const t = se > 0 ? est / se : NaN;
-    return { name, est, se, ci: [est - crit * se, est + crit * se], t, p: isFinite(t) ? 2 * tCDF(-Math.abs(t), df) : NaN };
-  });
-  const { est, se, ci, t, p } = coefs[0];
-  return { est, se, ci, t, p, df, coefs, kCluster: m };
+  const rows = clusters.flat(), back = columns.map(c => c.back);
+  const rob = robustWlsResult(rows.map(xVec), rows.map(weight), rows.map(s => s.yi), fit.beta, resolveClusterIds(rows), { ...options, back });
+  if (rob.error) return { error: rob.error };
+  const coefs = columns.map(({ name }, j) => ({ name, est: dot(back[j], fit.beta), se: rob.robustSE[j], ci: rob.robustCi[j], df: rob.robustDf[j], t: rob.robustZ[j], p: rob.robustP[j], undetermined: rob.robustUndetermined[j] }));
+  const { name: _, ...pooled } = coefs[0];
+  return { ...pooled, coefs, kCluster: clusters.length };
 }
 
 // =============================================================================

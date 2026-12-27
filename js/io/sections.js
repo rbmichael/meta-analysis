@@ -156,10 +156,26 @@ const flat = reg => reg.test === "KH" && (reg.se ?? reg.se_beta).every(se => se 
 // reg: result of metaRegression() or lsModel()
 export const exactFitNote = reg => [
   flat(reg) && "The model fits every study exactly, so the Knapp-Hartung SEs are 0: the intervals have no width, and there are no tests.",
-  reg.isClustered && reg.robustSE.some(isNaN) && "— = the robust SE of this coefficient cannot be determined: the studies on which it depends have no residuals.",
+  ...(reg.isClustered ? noRobustSE(reg) : []),
 ].filter(Boolean).join(" ");
-const NO_ROBUST_SE = "The SE cannot be determined: the deviations of the studies from the pooled estimate are 0, or cancel out within each cluster.";
-export const rveNote = rve => rve.error || isFinite(rve.se) ? "" : NO_ROBUST_SE;
+// The coefficients without a robust SE, by the reason: see clusterRobust() and robustOf() in robust.js
+function noRobustSE({ colNames, robustSE, robustUndetermined }) {
+  const names = f => colNames.filter((_, j) => isNaN(robustSE[j]) && f(j)).map(termLabel);
+  const say = (which, why) => which.length > 0 && `— = the robust SE of ${listed(which)} cannot be determined: ${why(which.length > 1)}`;
+  return [
+    say(names(j => robustUndetermined[j]), many => `without one of the clusters, ${many ? "these coefficients" : "this coefficient"} could not be estimated, or only very poorly. For example, a category occurs in only one cluster, or a slope rests on two clusters.`),
+    say(names(j => !robustUndetermined[j]), many => `the studies on which ${many ? "they depend" : "it depends"} have no residuals.`),
+  ];
+}
+// For a pooled estimate. alone: of the result, robustUndetermined or undetermined
+const noPooledRobustSE = alone => alone ? "The SE cannot be determined: one cluster has nearly all the weight."
+  : "The SE cannot be determined: the deviations of the studies from the pooled estimate are 0, or cancel out within each cluster.";
+export const rveNote = rve => rve.error || isFinite(rve.se) ? "" : noPooledRobustSE(rve.undetermined);
+// Why a test for bias has no cluster-robust p. r: result of eggerTest() or fatPetTest(); coef: "Intercept" or "Slope"
+export const noRobustBiasTest = (r, coef) => r?.[`robust${coef}Undetermined`] ? "without one of the clusters, this coefficient could not be estimated, or only very poorly"
+  : r?.clustersUsed && isNaN(r[`robust${coef}SE`]) && !noBiasTest(r) ? "the residuals cancel out within each cluster" : "";
+// t with its df, of a robust test; without the df if there is no test
+export const robustT = df => `<em>t</em>${isFinite(df) ? `(${df})` : ""}`;
 // Does leaving out a study change whether p < .05? row, full: of leaveOneOut(). Not if one of them has no test
 export const changesSignificance = (row, full) => isFinite(row.pval) && isFinite(full.pval) && row.significant !== (full.pval < 0.05);
 // Below the leave-one-out table and the influence diagnostics. rows: of leaveOneOut() or influenceDiagnostics()
@@ -190,7 +206,7 @@ export function clusterProblem(m, studies, what = "pooled result") {
   if (m.isMH || m.isPeto) return { severity: "info", text: "Cluster-robust SE is not available for M-H/Peto methods." };
   if (m.isGLMM) return { severity: "info", text: `The ${what} does not use the clusters: a GLMM has no cluster-robust SE.` };
   return m.robustError ? { severity: "warn", text: `Cluster-robust SE: ${m.robustError}` }
-    : m.isClustered && isNaN(m.robustSE) ? { severity: "warn", text: `Cluster-robust SE: ${NO_ROBUST_SE}` } : null;
+    : m.isClustered && isNaN(m.robustSE) ? { severity: "warn", text: `Cluster-robust SE: ${noPooledRobustSE(m.robustUndetermined)}` } : null;
 }
 
 // How the groups were pooled, where it differs from the main analysis. Below the subgroup table and the orchard plot
@@ -289,7 +305,7 @@ export function summaryData(args) {
     ...(m.dist ? [[m.dist === "t" ? `<em>t</em>(${m.df})-statistic` : `${m.dist}-statistic`, `${fmt(m.stat)}, <em>p</em> ${fmtP_APA(m.pval)}`]] : []),
     ...(m.isClustered ? [[
       `Robust ${widthCiLabel} (C = ${m.clustersUsed} clusters)`,
-      `${fmtInterval(profile.transform(m.robustCiLow), profile.transform(m.robustCiHigh))}  ·  ${seName(profile)} = ${fmtEst(m.robustSE)}  ·  <em>t</em>(${m.robustDf}) = ${fmt(m.robustStat)}, <em>p</em> ${fmtP_APA(m.robustPval)}${m.allSingletons ? "  ·  all singletons (HC-robust)" : ""}`,
+      `${fmtInterval(profile.transform(m.robustCiLow), profile.transform(m.robustCiHigh))}  ·  ${seName(profile)} = ${fmtEst(m.robustSE)}  ·  ${robustT(m.robustDf)} = ${fmt(m.robustStat)}, <em>p</em> ${fmtP_APA(m.robustPval)}${m.allSingletons ? "  ·  all singletons (HC-robust)" : ""}`,
     ]] : []),
   ];
 
@@ -336,17 +352,17 @@ export function pubBiasData(args) {
   };
   const why = (text, reason) => reason ? `${text ?? "—"} (${reason})` : text;
   const effect = r => withCI(r?.intercept, r?.interceptSE, r?.df, profile.transform, seName(profile));
-  const robust = (name, r, se, p, seLabel = "SE") => r?.clustersUsed
-    ? [[`${name}, cluster-robust (C = ${r.clustersUsed})`, `${seLabel} = ${fmtSE(r[se])}`, fmtP(r[p])]] : [];
+  const robust = (name, r, coef, seLabel = "SE") => r?.clustersUsed
+    ? [[`${name}, cluster-robust (C = ${r.clustersUsed})`, why(`${seLabel} = ${fmtSE(r[`robust${coef}SE`])}`, noRobustBiasTest(r, coef)), fmtP(r[`robust${coef}P`])]] : [];
 
   const rows = [
     ["Egger’s test (intercept)", why(withCI(egger?.intercept, egger?.se, egger?.df), noBiasTest(egger)), fmtP(egger?.p)],
-    ...robust("Egger’s test", egger, "robustInterceptSE", "robustInterceptP"),
+    ...robust("Egger’s test", egger, "Intercept"),
     ["Begg’s test (rank correlation τ)", why(isFinite(begg?.tau) ? fmt(begg.tau) : null, noBeggTest(begg)), fmtP(begg?.p)],
     ["FAT — β₁ (bias)", why(isFinite(fatpet?.slope) ? `${fmtEst(fatpet.slope, fatpet.slopeSE)}, SE = ${fmtSE(fatpet.slopeSE)}` : null, noBiasTest(fatpet)), fmtP(fatpet?.slopeP)],
-    ...robust("FAT", fatpet, "robustSlopeSE", "robustSlopeP"),
+    ...robust("FAT", fatpet, "Slope"),
     ["PET — effect at SE → 0", why(effect(fatpet), noBiasTest(fatpet)), fmtP(fatpet?.interceptP)],
-    ...robust("PET", fatpet, "robustInterceptSE", "robustInterceptP", seName(profile)),
+    ...robust("PET", fatpet, "Intercept", seName(profile)),
     isFinite(petpeese?.peese?.intercept)
       ? [`PEESE — effect at vᵢ → 0${petpeese.usePeese ? " ✓" : ""}`,
          why(effect(petpeese.peese), noBiasTest(petpeese.peese)),
@@ -1199,7 +1215,7 @@ export function rveData(args) {
   const rows = [
     ["Pooled estimate", `${fmtEst(est)}, ${widthCiLabel} ${fmtInterval(lo, hi)}`],
     [seName(profile), fmtEst(rveResult.se)],
-    [`<em>t</em>(${rveResult.df})`, fmt(rveResult.t)],
+    [robustT(rveResult.df), fmt(rveResult.t)],
     ["<em>p</em>", fmtP(rveResult.p)],
     ...weightRows,
     ["m (clusters)", String(rveResult.kCluster)],
