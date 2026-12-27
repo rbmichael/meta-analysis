@@ -648,7 +648,7 @@ const noRegression = ({ colNames, modColMap, modKnots, modCentres, p }, k, cause
  * @param {{ key: string, type: "continuous"|"categorical" }[]} [moderators=[]]
  * @param {string} [method="REML"]     - τ² estimator: "REML","DL","PM","ML", …, or "GLMM".
  * @param {string} [ciMethod="normal"] - "KH" (Knapp-Hartung) or "t": t and F tests with k−p df; anything else: z and χ².
- * @param {{ alpha?: number, interactions?: object[], type?: string, correction?: "CR1"|"CR2" }} [opts] - type: only for "GLMM"; correction: of the cluster-robust SEs.
+ * @param {{ alpha?: number, interactions?: object[], type?: string, correction?: "CR2"|"CR1" }} [opts] - type: only for "GLMM"; correction: of the cluster-robust SEs, by default "CR2".
  * @returns {{ beta: number[], se: number[], zval: number[], pval: number[],
  *             ci: {lb: number, ub: number}[], tau2: number,
  *             QE: number, QEp: number, QM: number, QMp: number,
@@ -657,7 +657,7 @@ const noRegression = ({ colNames, modColMap, modKnots, modCentres, p }, k, cause
  */
 export function metaRegression(studies, moderators = [], method = "REML", ciMethod = "normal", opts = {}) {
   if (method === "GLMM") return glmmMetaRegression(studies, moderators, ciMethod, opts);
-  const { alpha = 0.05, interactions = [], correction = "CR1" } = opts;
+  const { alpha = 0.05, interactions = [], correction = "CR2" } = opts;
   // Filter to studies with finite yi and vi
   const valid = validStudies(studies);
 
@@ -864,7 +864,7 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
     alpha,
     // Cluster-robust fields (undefined when no clusters present; the tests are then null), each with one value per coefficient. robustFit: for robustOf(), of any combination of them
     robustSE: rob.robustSE, robustZ: rob.robustZ, robustP: rob.robustP, robustCi: rob.robustCi, robustDf: rob.robustDf, robustUndetermined: rob.robustUndetermined,
-    robustFit: rob.fit, clustersUsed: rob.C, allSingletons: rob.allSingletons,
+    robustFit: rob.fit, clustersUsed: rob.C, allSingletons: rob.allSingletons, correction: rob.fit?.correction,
     robustError: rob.error, robustQM,
     isClustered: rob.robustSE !== undefined,
     convergence: { converged: tau2Res.converged, iters: tau2Res.iters, maxIters: tau2Res.maxIters,
@@ -1666,10 +1666,10 @@ function _rveHIERMoM(clusterMap, k, p, columns, xVec, options) {
 //
 // Parameters
 //   studies     — [{yi, vi, cluster?, <mod>?}] — cluster absent/blank → singleton
-//   opts        — { rho: 0.80 (0 to 1), alpha: 0.05, moderators: [], omega2: 0 | "MoM", correction: "CR1" | "CR2" }
+//   opts        — { rho: 0.80 (0 to 1), alpha: 0.05, moderators: [], omega2: 0 | "MoM", correction: "CR2" | "CR1" }
 //     moderators — names of the covariates; the intercept is always included, and studies without a value are left out
 // Returns
-//   { est, se, ci: [lo, hi], df, t, p, coefs, kCluster, k, tau2 }, and rho (CORR) or omega2 (HIER)
+//   { est, se, ci: [lo, hi], df, t, p, coefs, kCluster, k, tau2, correction }, and rho (CORR) or omega2 (HIER)
 //   coefs: [{ name, est, se, ci, df, t, p, undetermined }] — coefs[0] is the intercept / pooled effect, and also in est, se, …
 //   robustFit: for robustTest(), of several coefficients. The app has no such tests for RVE; run-cluster.mjs compares them with R
 //   or { error: string }
@@ -1679,7 +1679,7 @@ export function rvePooled(studies, opts = {}) {
   const alpha      = opts.alpha      ?? 0.05;
   const omega2opt  = opts.omega2     ?? 0;    // 0 | "MoM"
   const moderators = opts.moderators ?? [];   // array of covariate names
-  const correction = opts.correction ?? "CR1";
+  const correction = opts.correction ?? "CR2";
 
   if (!(rho >= 0 && rho <= 1)) return { error: "ρ must be from 0 to 1." };
 
@@ -1765,7 +1765,7 @@ function rveFit(clusters, weight, xVec, columns, options) {
   if (rob.error) return { error: rob.error };
   const coefs = columns.map(({ name }, j) => ({ name, est: dot(back[j], fit.beta), se: rob.robustSE[j], ci: rob.robustCi[j], df: rob.robustDf[j], t: rob.robustZ[j], p: rob.robustP[j], undetermined: rob.robustUndetermined[j] }));
   const { name: _, ...pooled } = coefs[0];
-  return { ...pooled, coefs, kCluster: clusters.length, robustFit: rob.fit };
+  return { ...pooled, coefs, kCluster: clusters.length, correction: rob.fit.correction, robustFit: rob.fit };
 }
 
 // =============================================================================

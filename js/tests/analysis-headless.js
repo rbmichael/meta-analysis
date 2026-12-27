@@ -18,7 +18,7 @@
 //
 // opts shape (all fields required unless noted):
 //   method, ciMethod, alpha, useTF, tfEstimator, useTFAdjusted,
-//   isMHorPeto, hasClusters, rveRho, rveMode, threeLevelMethod,
+//   isMHorPeto, hasClusters, clusterCorrection ("CR2", also if it is absent, or "CR1"), rveRho, rveMode, threeLevelMethod,
 //   modSpec, scaleModSpec, interactionSpec, cumulativeOrder,
 //   selModeVal, selPreset, selWeightFn, selSides, selCuts, selDirection, selWeights,
 //   bayesMu0, bayesSigmaMu, bayesSigmaTau,
@@ -48,7 +48,7 @@ import { locationScaleMethod } from "../io/sections.js";
 
 function _runCoreMeta(studies, opts) {
   const { method, ciMethod, alpha, type, useTF, tfEstimator, useTFAdjusted,
-          isMHorPeto, isGLMM, hasClusters, rveRho, rveMode, threeLevelMethod } = opts;
+          isMHorPeto, isGLMM, hasClusters, clusterCorrection, rveRho, rveMode, threeLevelMethod } = opts;
   const isIV = !isMHorPeto && !isGLMM;       // pooled by inverse variance
 
   let tf = [], tfReason = null, all = studies;     // tfReason: why trim-and-fill has no result, see trimFillProblem() in sections.js
@@ -63,7 +63,7 @@ function _runCoreMeta(studies, opts) {
   if      (method === "MH"  ) m = metaMH(studies, type, alpha);
   else if (method === "Peto") m = metaPeto(studies, alpha);
   else if (isGLMM)            m = glmmResult(studies, type, ciMethod, alpha);
-  else if (hasClusters)       m = robustMeta(studies, method, ciMethod, alpha);
+  else if (hasClusters)       m = robustMeta(studies, method, ciMethod, alpha, clusterCorrection);
   else                        m = meta(studies, method, ciMethod, alpha);
 
   if (m.error) return { m, tf, tfReason, all, profileLikResult: null, mAdjusted: null, rveResult: null, threeLevelResult: null };
@@ -78,7 +78,7 @@ function _runCoreMeta(studies, opts) {
     : null;
 
   const rveResult = (hasClusters && isIV)
-    ? rvePooled(studies, { rho: rveRho, alpha, omega2: rveMode === "hier" ? "MoM" : 0 })
+    ? rvePooled(studies, { rho: rveRho, alpha, omega2: rveMode === "hier" ? "MoM" : 0, correction: clusterCorrection })
     : null;
 
   const threeLevelResult = (hasClusters && isIV)
@@ -99,14 +99,14 @@ function _runBayesBatch(studies, m, opts) {
 }
 
 function _runPubBiasBatch(studies, iv, opts) {
-  const { alpha, selModeVal, selPreset, selWeightFn, selSides, selCuts,
+  const { alpha, clusterCorrection, selModeVal, selPreset, selWeightFn, selSides, selCuts,
           selDirection = "auto", selWeights = [],
           fsnTrivial = 0.1,
           modSpec = [], scaleModSpec = [] } = opts;
 
-  const egger    = eggerTest(studies);
+  const egger    = eggerTest(studies, clusterCorrection);
   const begg     = beggTest(studies);
-  const petpeese = petPeeseTest(studies);
+  const petpeese = petPeeseTest(studies, clusterCorrection);
   const fatpet   = petpeese.fat;
   const fsn      = failSafeN(studies, alpha, fsnTrivial);
   const tes      = tesTest(studies, iv.m);
@@ -179,14 +179,14 @@ function _orReason(name, fit, extra = {}) {
 }
 
 function _runRegressionBatch(studies, opts) {
-  const { type, method, ciMethod, alpha, modSpec, scaleModSpec, interactionSpec } = opts;
+  const { type, method, ciMethod, alpha, modSpec, scaleModSpec, interactionSpec, clusterCorrection } = opts;
 
   const subgroup = subgroupAnalysis(studies, method, ciMethod, alpha, type);
   let reg = null, ls = null;
   if (scaleModSpec.length > 0) {
     ls = _orReason("location-scale model", () => lsModel(studies, modSpec, scaleModSpec, { method: locationScaleMethod(method), ciMethod, alpha, locInteractions: interactionSpec }));
   } else if (modSpec.length > 0 || interactionSpec.length > 0) {
-    reg = _orReason("meta-regression", () => metaRegression(studies, modSpec, method, ciMethod, { type, alpha, interactions: interactionSpec }), method === "GLMM" ? { isGLMM: true, type } : {});
+    reg = _orReason("meta-regression", () => metaRegression(studies, modSpec, method, ciMethod, { type, alpha, interactions: interactionSpec, correction: clusterCorrection }), method === "GLMM" ? { isGLMM: true, type } : {});
   }
   return { subgroup, reg, ls };
 }

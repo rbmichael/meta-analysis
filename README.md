@@ -95,8 +95,8 @@ When a primary study contributes multiple effect sizes (different outcomes, subg
 
 | Method | What changes | User parameter |
 |---|---|---|
-| **Cluster-robust SE** | SE only (point estimate unchanged); sandwich estimator with correction C/(C − p) and a t-distribution, as in metafor's `robust()` | — |
-| **RVE (Robust Variance Estimation)** | Separate estimate with weights from a working model, and a sandwich SE with correction m/(m − 1). CORR: sampling errors in a cluster are correlated; HIER: true effects vary between and within clusters. Does not use moderators | CORR or HIER; with CORR also ρ, the correlation within a cluster (default 0.80) |
+| **Cluster-robust SE** | SE only (point estimate unchanged); sandwich estimator with a t-distribution, corrected for few clusters: CR2 with Satterthwaite df, or CR1 with the factor C/(C − p) and C − p df, the default of metafor's `robust()` | CR2 or CR1 (default CR2) |
+| **RVE (Robust Variance Estimation)** | Separate estimate with weights from a working model, and a sandwich SE with the same corrections, CR2 or CR1. CORR: sampling errors in a cluster are correlated; HIER: true effects vary between and within clusters. Does not use moderators | CORR or HIER; with CORR also ρ, the correlation within a cluster (default 0.80) |
 | **Three-Level Meta-Analysis** | Explicit variance decomposition: σ²<sub>within</sub> (level 2) and σ²<sub>between</sub> (level 3); decomposed I² | REML (default) or ML |
 
 Not available with M-H or Peto. With a GLMM, RVE and the three-level model are not available, and neither the pooled result nor the meta-regression has a cluster-robust SE.

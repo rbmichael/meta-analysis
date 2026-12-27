@@ -149,7 +149,7 @@ function getGuide()      { return (_guideMod      ??= import(`./guide.js${_cb}` 
 function getOnboarding() { return (_onboardingMod ??= import(`./onboarding.js${_cb}`).catch(e => { _onboardingMod = null; throw e; })); }
 import { serializeSession, parseSession, missingInputCols } from "../io/session.js";
 import { saveDraft, loadDraft, clearDraft, isOtherDraft, draftStillStored, storedItem, storeItem, DRAFT_KEY } from "../io/autosave.js";
-import { qPvalue, CLES_ROUGH, rveDirection, MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, noSpreadNote, rveNote, robustT, noRobustBiasTest, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, locationScaleNote, orwinNotCalculated, trimFillProblem, pubBiasIvNote,
+import { qPvalue, CLES_ROUGH, rveDirection, MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, clusterNote, correctionName, biasCorrectionNote, biasLowDfNote, noSpreadNote, rveNote, robustT, noRobustBiasTest, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, locationScaleNote, orwinNotCalculated, trimFillProblem, pubBiasIvNote,
          regressionProblem, regressionBubbleNote, glmmForestNote, cumulativeNote, orchardNote, arrowNote, h2, seName } from "../io/sections.js";
 import { downloadBlob, readTextFile, serializeCSV } from "../io/io.js";
 import { renderLocationScalePanel, renderRegressionPanel,
@@ -491,7 +491,7 @@ function _checkAdvancedBadge() {
     selDiffers("tfEstimator") || chkDiffers("useTrimFill") || chkDiffers("useTFAdjusted") ||
     selDiffers("selMode") || selDiffers("selPreset") || selDiffers("selSides") || selDiffers("selWeightFn") || selDiffers("selDirection") ||
     valDiffers("bayesMu0") || valDiffers("bayesSigmaMu") || valDiffers("bayesSigmaTau") ||
-    valDiffers("selCuts") || valDiffers("selWeights") || valDiffers("rveRho") || selDiffers("rveWeighting") || selDiffers("threeLevelMethod") ||
+    valDiffers("selCuts") || valDiffers("selWeights") || valDiffers("rveRho") || selDiffers("rveWeighting") || selDiffers("threeLevelMethod") || selDiffers("clusterCorrection") ||
     valDiffers("fsnTrivial");
 
   const badge = document.getElementById("advancedBadge");
@@ -1739,7 +1739,7 @@ _checkAdvancedBadge();
 const MAIN_SETTINGS     = ["tauMethod", "ciMethod"];
 const ADVANCED_SETTINGS = ["ciLevel", "mccMethod", "cumulativeOrder", "tfEstimator", "useTrimFill", "useTFAdjusted",
   "selMode", "selPreset", "selSides", "selWeightFn", "selDirection", "selCuts", "selWeights",
-  "bayesPreset", "bayesMu0", "bayesSigmaMu", "bayesSigmaTau", "rveWeighting", "rveRho", "threeLevelMethod", "fsnTrivial"];
+  "bayesPreset", "bayesMu0", "bayesSigmaMu", "bayesSigmaTau", "clusterCorrection", "rveWeighting", "rveRho", "threeLevelMethod", "fsnTrivial"];
 const MV_SETTINGS       = ["mvStruct", "mvMethod", "mvCiMethod", "mvSlopes", "mvRho"];   // and ciLevel, which both modes use
 
 // The confidence level has a menu in each mode. The analyses, sessions and reports read #ciLevel, so the other one must always show the same.
@@ -1836,6 +1836,7 @@ document.getElementById("resetMv").addEventListener("click", resetMvSettings);
   rveRhoSlider.addEventListener("input", () => { syncRhoDisplay(); markStale(); });
   rveWeightingEl?.addEventListener("change", () => { syncWeighting(); markStale(); });
   document.getElementById("threeLevelMethod")?.addEventListener("change", markStale);
+  document.getElementById("clusterCorrection").addEventListener("change", markStale);
 }
 
 // ---------------- GOSH ----------------
@@ -1938,6 +1939,7 @@ function applySession(session) {
 
   // Display / reporting settings
   choose("mccMethod",        s.mccMethod,        "multiple comparison correction");
+  choose("clusterCorrection", s.clusterCorrection, "correction of the cluster-robust SEs");
   choose("rveWeighting",     s.rveMode,          "RVE weighting");
   el("rveWeighting").dispatchEvent(new Event("change"));
   choose("threeLevelMethod", s.threeLevelMethod, "three-level estimation");
@@ -2188,14 +2190,15 @@ function syncPLAvailability() {
 
 // MH is available for OR, RR, RD; Peto is available for OR only.
 // When MH or Peto is selected: lock CI method to "normal" and disable trim-and-fill.
-// Show #rveSettings whenever the table has any non-empty cluster cell and the
-// current method is not MH, Peto or GLMM.  Called eagerly on table edits, CSV import,
+// Show #clusterSettings whenever the table has any non-empty cluster cell: the tests for bias use the clusters with every method.
+// Show #rveSettings if also the current method is not MH, Peto or GLMM.  Called eagerly on table edits, CSV import,
 // session restore, and method change — not gated on a Run.
 function syncRveVisibility() {
   const method = document.getElementById("tauMethod")?.value ?? "";
   const noClusters = method === "MH" || method === "Peto" || method === "GLMM";
   const hasClusters = [...document.querySelectorAll("#inputTable .cluster")]
     .some(el => el.value.trim() !== "");
+  setVisible(document.getElementById("clusterSettings"), hasClusters);
   setVisible(document.getElementById("rveSettings"), hasClusters && !noClusters);
 }
 
@@ -3201,8 +3204,8 @@ function _renderRveThreeLevel(ctx) {
           elRveSummary.innerHTML = `
             <div style="font-size:0.8125rem;line-height:1.9;margin-bottom:8px">
               ${hBtn("rve.model")}<b>RVE pooled estimate:</b> ${fmtEst(rveEst)}<br>
-              ${fmtLevel(alpha)} CI ${fmtInterval(rveLo, rveHi)} | ${seName(profile)} = ${fmtEst(rveResult.se)} | ${robustT(rveResult.df)} = ${fmt(rveResult.t)} | <em>p</em> ${fmtPval(rveResult.p)}<br>
-              ${rveLine3}<br>
+              ${fmtLevel(alpha)} CI ${fmtInterval(rveLo, rveHi)} | ${seName(profile)} = ${fmtEst(rveResult.se)} | ${robustT(rveResult.df, rveResult.correction)} = ${fmt(rveResult.t)} | <em>p</em> ${fmtPval(rveResult.p)}<br>
+              ${rveLine3} &nbsp;·&nbsp; robust SE: ${correctionName(rveResult.correction, "m − 1")}<br>
               <span style="color:var(--fg-muted);font-size:0.93em">RE (cluster-robust): ${fmtEst(reDisp)} &nbsp;·&nbsp; RVE estimate is ${rveDirection(rveResult, m)}.</span>
             </div>
             ${rveNote(rveResult) ? `<div class="reg-note reg-warn">⚠ ${rveNote(rveResult)}</div>` : ""}
@@ -3319,17 +3322,16 @@ function _renderPooledPanel(ctx) {
   const clusterWarning = clusterProblem(m, studies);
   const clusterBanner = hasClusters
     ? (clusterWarning
-      ? `<div class="reg-note" style="color:var(${clusterWarning.severity === "info" ? "--fg-muted" : "--color-warning"});margin:2px 0 6px">${clusterWarning.severity === "info" ? "ℹ" : "⚠"} ${escapeHTML(clusterWarning.text)}</div>`
-      : (m.isClustered
-        ? `<div class="reg-note" style="margin:2px 0 6px">Cluster-robust SEs active (C&nbsp;=&nbsp;${m.clustersUsed} cluster${m.clustersUsed === 1 ? "" : "s"}${m.allSingletons ? " — all singletons (HC-robust)" : ""}).</div>`
-        : ""))
+      ? `<div class="reg-note${clusterWarning.severity === "info" ? "" : " reg-warn"}" style="margin:2px 0 6px">${clusterWarning.severity === "info" ? "ℹ" : "⚠"} ${escapeHTML(clusterWarning.text)}</div>`
+      : "")
+      + (m.isClustered && isFinite(m.robustSE) ? `<div class="reg-note" style="margin:2px 0 6px">${clusterNote(m, "C − 1")}</div>` : "")
     : "";
 
   const robust_ci_disp = m.isClustered
     ? { lb: profile.transform(m.robustCiLow), ub: profile.transform(m.robustCiHigh) }
     : null;
   const robustCILine = m.isClustered
-    ? `Robust ${fmtLevel(alpha)} CI ${fmtInterval(robust_ci_disp.lb, robust_ci_disp.ub)} | ${seName(profile)} = ${fmtEst(m.robustSE)} | ${robustT(m.robustDf)} = ${fmt(m.robustStat)} | <em>p</em> ${fmtPval(m.robustPval)}${hBtn("cluster.robust")}<br>`
+    ? `Robust ${fmtLevel(alpha)} CI ${fmtInterval(robust_ci_disp.lb, robust_ci_disp.ub)} | ${seName(profile)} = ${fmtEst(m.robustSE)} | ${robustT(m.robustDf, m.correction)} = ${fmt(m.robustStat)} | <em>p</em> ${fmtPval(m.robustPval)}${hBtn("cluster.robust")}<br>`
     : "";
 
   const cles = clesOf(type, m);
@@ -3416,7 +3418,7 @@ function _renderPubBiasPanel(ctx) {
   const fatpetTC = isFinite(fatpet.df) ? tCritical(fatpet.df, alpha) : NaN;
 
   const why = (text, reason) => reason ? `${text} (${escapeHTML(reason)})` : text;
-  const robustP  = (r, coef, label) => why(`<em>p</em><sub>${label}</sub> ${fmtPval(r[`robust${coef}P`])}`, noRobustBiasTest(r, coef));
+  const robustP  = (r, coef, label) => why(`${isFinite(r[`robust${coef}Z`]) ? `${robustT(r[`robust${coef}Df`], r.correction)} = ${fmt(r[`robust${coef}Z`])}, ` : ""}<em>p</em><sub>${label}</sub> ${fmtPval(r[`robust${coef}P`])}`, noRobustBiasTest(r, coef));
   const eggerRobustNote  = egger.clustersUsed  ? ` | ${robustP(egger, "Intercept", "robust")}` : "";
   const fatpetRobustNote = fatpet.clustersUsed ? ` | ${robustP(fatpet, "Slope", "FAT,rob")} · ${robustP(fatpet, "Intercept", "PET,rob")}` : "";
   const eggerStats = isFinite(egger.intercept)
@@ -3495,6 +3497,8 @@ function _renderPubBiasPanel(ctx) {
         ).join("<br>\n        ")}
       </div>
     </details>
+    ${biasCorrectionNote(ctx) ? `<div class="reg-note">ℹ ${escapeHTML(biasCorrectionNote(ctx))}</div>` : ""}
+    ${biasLowDfNote(ctx) ? `<div class="reg-note reg-warn">⚠ ${escapeHTML(biasLowDfNote(ctx))}</div>` : ""}
     ${ctx.ivMethod ? `<div class="reg-note">ℹ ${escapeHTML(pubBiasIvNote(ctx.ivMethod))}</div>` : ""}
   `;
   _animateFresh(document.getElementById("results"));
@@ -3807,6 +3811,7 @@ function _runStandardAnalysis() {
   const rveRho             = readRveRho();
   const rveMode            = document.getElementById("rveWeighting")?.value ?? "corr";
   const threeLevelMethod   = document.getElementById("threeLevelMethod")?.value ?? "REML";
+  const clusterCorrection  = document.getElementById("clusterCorrection").value;
   const modSpec       = moderators.map(mod => ({ key: mod.name, type: mod.type, transform: mod.transform || "linear" }));
   const scaleModSpec  = scaleModerators.map(mod => ({ key: mod.name, type: mod.type, transform: mod.transform || "linear" }));
   const interactionSpec = interactions.map(ix => ({ name: ix.name, termA: ix.termA, termB: ix.termB }));
@@ -3830,7 +3835,7 @@ function _runStandardAnalysis() {
 
   const opts = {
     method, ciMethod, alpha, type, useTF, tfEstimator, useTFAdjusted,
-    isMHorPeto, hasClusters, rveRho, rveMode, threeLevelMethod, modSpec, scaleModSpec, interactionSpec, cumulativeOrder,
+    isMHorPeto, hasClusters, clusterCorrection, rveRho, rveMode, threeLevelMethod, modSpec, scaleModSpec, interactionSpec, cumulativeOrder,
     selModeVal, selPreset, selWeightFn, selSides, selCuts, selWeights, selDirection,
     bayesMu0, bayesSigmaMu, bayesSigmaTau,
     fsnTrivial,

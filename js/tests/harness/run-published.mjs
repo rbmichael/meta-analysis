@@ -132,11 +132,11 @@ const ANALYSES = {
     };
   },
   robumeta_hier: s => {
-    const r = rvePooled(s("robumeta_hier"), { omega2: "MoM", moderators: ["followup_c", "followup_m", "binge"] });
+    const r = rvePooled(s("robumeta_hier"), { omega2: "MoM", moderators: ["followup_c", "followup_m", "binge"], correction: "CR1" });
     return { "omega2": r.omega2, "tau2": r.tau2, ...Object.fromEntries(r.coefs.map(c => [c.name, c.est])) };
   },
   hedges_reading: s => {
-    const { tau2, coefs: [b0, b1] } = rvePooled(s("hedges_reading"), { rho: 0.8, moderators: ["phonics"] });
+    const { tau2, coefs: [b0, b1] } = rvePooled(s("hedges_reading"), { rho: 0.8, moderators: ["phonics"], correction: "CR1" });
     return { tau2, "b0": b0.est, "SE b0": b0.se, "b1": b1.est, "SE b1": b1.se };
   },
   demir: s => {

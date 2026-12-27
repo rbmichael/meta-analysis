@@ -72,13 +72,13 @@ const cross = (A, B) => A[0].map((_, i) => B[0].map((_, j) => { let s = 0; for (
 // w, y, beta — weights, effects and coefficients of the WLS fit
 // clusterIds — k strings, see resolveClusterIds()
 // back       — matrix: the coefficients to report are back·beta (metaRegression() fits with uncorrelated columns). Default: beta itself
-// correction — "CR1" (default) or "CR2"
+// correction — "CR2" (default) or "CR1"
 //
 // Returns { error } if C < 2 or C ≤ p, or plain data for robustOf() and tests of several coefficients:
 //   C, p, correction, back, T, alone, allSingletons (each cluster has one study)
 //   estimate — the coefficients of the columns of U: T⁻¹·beta, so that a combination l′·beta is also u′·estimate
 //   clusters — for each cluster { score: s_c }, and with CR2 also K: K_c and H: H_c (p×p), and for a cluster of fewer than p studies G: G_c and U: U_c, of which H is made
-export function clusterRobust(X, w, y, beta, clusterIds, { back = null, correction = "CR1" } = {}) {
+export function clusterRobust(X, w, y, beta, clusterIds, { back = null, correction = "CR2" } = {}) {
   const k = X.length, p = X[0].length, rowsOf = new Map();
   clusterIds.forEach((id, i) => { if (rowsOf.has(id)) rowsOf.get(id).push(i); else rowsOf.set(id, [i]); });
   const C = rowsOf.size;
@@ -229,7 +229,7 @@ function totalVariance(clusters, W) {
 // Returns { error }, or for each coefficient
 //   robustSE, robustDf, robustZ (the t statistic), robustP, robustCi, robustUndetermined; NaN where clusterRobust() and robustOf() say so
 // and C, allSingletons, fit (of clusterRobust(), for tests of combinations)
-export function robustWlsResult(X, w, y, beta, clusterIds, { alpha = 0.05, back = null, correction = "CR1" } = {}) {
+export function robustWlsResult(X, w, y, beta, clusterIds, { alpha = 0.05, back = null, correction = "CR2" } = {}) {
   const fit = clusterRobust(X, w, y, beta, clusterIds, { back, correction });
   if (fit.error) return { error: fit.error };
 
@@ -252,16 +252,16 @@ export function robustWlsResult(X, w, y, beta, clusterIds, { alpha = 0.05, back 
 //   studies    — array of study objects (must have yi, vi, and optionally cluster)
 //   method     — τ² estimator string, forwarded to meta()
 //   ciMethod   — CI method string, forwarded to meta()
-//   correction — "CR1" (default) or "CR2"
+//   correction — "CR2" (default) or "CR1"
 //
 // Returns
 // -------
 //   meta() result extended with:
 //     robustSE, robustCiLow, robustCiHigh, robustStat, robustPval, robustUndetermined,
-//     robustDf, clustersUsed, isClustered, allSingletons
+//     robustDf, clustersUsed, isClustered, allSingletons, correction
 //   Falls back to plain meta() result when no studies carry a cluster ID.
 //   Adds robustError when clusterRobust() fails (robust fields are then absent).
-export function robustMeta(studies, method, ciMethod, alpha = 0.05, correction = "CR1") {
+export function robustMeta(studies, method, ciMethod, alpha = 0.05, correction = "CR2") {
   const m = meta(studies, method, ciMethod, alpha);
 
   if (!studies.some(s => s.cluster?.trim())) return m;
@@ -281,5 +281,6 @@ export function robustMeta(studies, method, ciMethod, alpha = 0.05, correction =
     clustersUsed: rob.C,
     isClustered:  true,
     allSingletons: rob.allSingletons,
+    correction,
   };
 }

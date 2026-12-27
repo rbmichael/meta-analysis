@@ -109,12 +109,16 @@ for (const L of LEVELS) {
   choose("ciMethod", "normal");
 
   fill("GENERIC", REF.konstantopoulos.rows.map(([y, v, c], i) => [label(i), y, v, "", `d${c}`]));
-  await run(); await readReports();
-  const c = REF.konstantopoulos.clustered[L], [mu, se, lo, hi, z] = c.three, [rLo, rHi, rSE, rT] = c.robust;
-  compare("Konstantopoulos, cluster-robust interval", {
-    screen: ["results", `Robust ${L}% CI ${ci(rLo, rHi)} SE = ${f(rSE)} t(${c.robustDf}) = ${f(rT)} p ${p(c.robustP)}`],
-    reports: [`| ${ci(rLo, rHi)} · SE = ${f(rSE)} · t(${c.robustDf}) = ${f(rT)}, p ${p(c.robustP)}`],
-  });
+  const c = REF.konstantopoulos.clustered[L], [mu, se, lo, hi, z] = c.three;
+  for (const correction of ["CR1", "CR2"]) {                                   // CR2, the default, last
+    choose("clusterCorrection", correction);
+    await run(); await readReports();
+    const r = c[correction], df = r.df.toFixed(correction === "CR1" ? 0 : 1);
+    compare(`Konstantopoulos, cluster-robust interval, ${correction}`, {
+      screen: ["results", `Robust ${L}% CI ${ci(...r.ci)} SE = ${f(r.se)} t(${df}) = ${f(r.t)} p ${p(r.p)}`],
+      reports: [`| ${ci(...r.ci)} · SE = ${f(r.se)} · t(${df}) = ${f(r.t)}, p ${p(r.p)}`],
+    });
+  }
   compare("Konstantopoulos, three-level model", {
     screen: ["threeLevelSummary", `estimate: ${f(mu)} ${L}% CI ${ci(lo, hi)} SE = ${f(se)} z = ${f(z)}`, `σ²within = ${f(c.sigma2[1])} · σ²between = ${f(c.sigma2[0])}`],
     reports: [`Pooled estimate | ${f(mu)}, ${L}% CI ${ci(lo, hi)}`, `σ²within | ${f(c.sigma2[1])} | σ²between | ${f(c.sigma2[0])}`],

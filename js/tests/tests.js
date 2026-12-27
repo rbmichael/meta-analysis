@@ -19,13 +19,14 @@ import { fmt, fmtBy, fmtEst, fmtSE, fmtVar, fmtSigned, fmtInterval, fmtPct, fmtW
 import { runAnalysisHeadless, computeStudies, buildReportArgs } from "./analysis-headless.js";
 import { summaryData, pubBiasData, regressionData, regressionFittedData, locationScaleData, locationScaleNote, influenceData, subgroupData, studyTableData,
          selModelData, pCurveData, puniformData, rveData, threeLevelData, bayesData,
-         mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData, regressionProblem, exactFitNote, noWaapTest, noBiasTest, noRobustBiasTest, noBeggTest, sensitivityData } from "../io/sections.js";
+         mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData, regressionProblem, exactFitNote, noWaapTest, noBiasTest, noRobustBiasTest, noBeggTest, sensitivityData, clusterProblem, rveNote, robustDf } from "../io/sections.js";
 import { buildTableAPA } from "../io/report.js";
 import { docSectionXML, docMVSectionXML } from "../io/docx.js";
 import fixtureSmReml     from "./fixtures/fixture_smd_reml_normal.mjs";
 import fixtureSmKh       from "./fixtures/fixture_smd_reml_kh.mjs";
 import fixtureBcgReg     from "./fixtures/fixture_bcg_regression.mjs";
 import fixtureClusterRve from "./fixtures/fixture_cluster_rve.mjs";
+import fixtureClusterReg from "./fixtures/fixture_cluster_regression.mjs";
 import fixtureVhSel      from "./fixtures/fixture_vh_selection.mjs";
 import fixtureSelFixed   from "./fixtures/fixture_selection_fixed.mjs";
 import fixturePcurve, { puniform90 as fixturePuniform90 } from "./fixtures/fixture_pcurve_puniform.mjs";
@@ -6636,7 +6637,7 @@ export function runTests() {
     const studies = bm.data.map(d => ({
       yi: d.yi, vi: d.vi, se: Math.sqrt(d.vi), cluster: d.cluster
     }));
-    const m = robustMeta(studies, bm.method, "normal");
+    const m = robustMeta(studies, bm.method, "normal", 0.05, "CR1");
     clchkTrue("no robustError",     !m.robustError);
     clchkTrue("isClustered",        m.isClustered === true);
     clchk("RE",           m.RE,           bm.expected.RE,           0.001);
@@ -6686,7 +6687,7 @@ export function runTests() {
     const w = [1, 1, 1];
     const residuals = [0.1, -0.2, 0.1];
     const clusterIds = ["A", "B", "C"];
-    const rob = robustWlsResult(X, w, residuals, [0], clusterIds);      // effects with the estimate 0, so these are the residuals
+    const rob = robustWlsResult(X, w, residuals, [0], clusterIds, { correction: "CR1" });      // effects with the estimate 0, so these are the residuals
     // B = 0.1² + (-0.2)² + 0.1² = 0.06; W=3; cr1=1.5; V_rob = 1.5*0.06/9 = 0.01
     clchkTrue("no error",     !rob.error);
     clchk("SE_rob = 0.1",     rob.robustSE[0], 0.1, 1e-10);
@@ -6726,7 +6727,7 @@ export function runTests() {
       yi: d.yi, vi: d.vi, se: Math.sqrt(d.vi), cluster: d.cluster
     }));
     const mPlain  = meta(studies, bm.method, "normal");
-    const mRobust = robustMeta(studies, bm.method, "normal");
+    const mRobust = robustMeta(studies, bm.method, "normal", 0.05, "CR1");
     clchk("RE unchanged", mRobust.RE, mPlain.RE, 1e-12);
     clchk("tau2 unchanged", mRobust.tau2, mPlain.tau2, 1e-12);
   }
@@ -6738,7 +6739,7 @@ export function runTests() {
       const studies = bm.data.map(d => ({
         yi: d.yi, vi: d.vi, se: Math.sqrt(d.vi), cluster: d.cluster
       }));
-      const m = robustMeta(studies, bm.method, "normal");
+      const m = robustMeta(studies, bm.method, "normal", 0.05, "CR1");
       clchkTrue(`${bm.name}: robustSE > 0`, m.robustSE > 0 && isFinite(m.robustSE));
     });
   }
@@ -6750,7 +6751,7 @@ export function runTests() {
       const studies = bm.data.map(d => ({
         yi: d.yi, vi: d.vi, se: Math.sqrt(d.vi), cluster: d.cluster
       }));
-      const m = robustMeta(studies, bm.method, "normal");
+      const m = robustMeta(studies, bm.method, "normal", 0.05, "CR1");
       const expectedDf = bm.expected.clustersUsed - 1;  // p = 1 for pooled estimate
       clchkExact(`${bm.name}: df`, m.robustDf, expectedDf);
     });
@@ -6763,7 +6764,7 @@ export function runTests() {
       const studies = bm.data.map(d => ({
         yi: d.yi, vi: d.vi, se: Math.sqrt(d.vi), cluster: d.cluster
       }));
-      const m = robustMeta(studies, bm.method, "normal");
+      const m = robustMeta(studies, bm.method, "normal", 0.05, "CR1");
       clchkTrue(`${bm.name}: CI straddles RE`,
         m.robustCiLow < m.RE && m.RE < m.robustCiHigh);
     });
@@ -6828,6 +6829,18 @@ export function runTests() {
     const v = [0.04, 0.04, 0.09, 0.09, 0.16, 0.16], e = [0.1, -0.1, 0.1, -0.1, 0.1, -0.1];
     const egger = eggerTest(v.map((vi, i) => ({ yi: 0.2 + 0.5 * Math.sqrt(vi) + e[i], vi, se: Math.sqrt(vi), w: 1 / vi, cluster: "ABC"[i >> 1] })));
     clchkTrue("Egger: a p, but no robust one, with the reason", isFinite(egger.p) && Number.isNaN(egger.robustInterceptP) && noRobustBiasTest(egger, "Intercept") === "the residuals cancel out within each cluster");
+  }
+
+  // ---- The warning for fewer than 4 df: not with 5 equal clusters, where the df are exactly 4 but for rounding errors ----
+  {
+    const equal = (C, n, vi) => Array.from({ length: C * n }, (_, i) => ({ yi: Math.sin(3 * i), vi, se: Math.sqrt(vi), w: 1 / vi, cluster: `c${i % C}` }));
+    const warns = (studies, correction) => [clusterProblem(robustMeta(studies, "REML", "normal", 0.05, correction), studies)?.text, ...[0, "MoM"].map(omega2 => rveNote(rvePooled(studies, { omega2, correction })))].map(t => t || null);
+    const cases = [1, 2, 3, 4, 5].flatMap(n => [0.05, 1 / 47, 0.3, 0.011].map(vi => [n, vi]));
+    clchkTrue("5 equal clusters, 4 df: no warning", cases.every(([n, vi]) => ["CR2", "CR1"].every(c => warns(equal(5, n, vi), c).every(t => t === null))));
+    clchkTrue("  some of these df are below 4 by rounding", cases.some(([n, vi]) => { const { df } = rvePooled(equal(5, n, vi), {}); return df < 4 && df > 4 - 1e-9; }));
+    const few = " has fewer than 4 df: its p-value and confidence interval cannot be trusted. There are too few clusters";
+    for (const [c, end] of [["CR1", "."], ["CR2", ", or a few of them decide the result."]]) clchkTrue(`4 clusters, ${c}: the warning`, warns(equal(4, 2, 0.05), c).join() === ["the pooled effect", "the RVE estimate", "the RVE estimate"].map(w => `The cluster-robust test of ${w}${few}${end}`).join());
+    clchkTrue("df below 4 are not shown as 4", [3.94, 3.96, 3.997, 3.99999, 4 - 1e-15, 4.04].map(df => robustDf(df, "CR2")).join() === "3.9,3.96,3.99,3.99,4.0,4.0" && robustDf(3, "CR1") === "3");
   }
 
   // ---- Unit 13: Single cluster for all rows → C=1 → error ----
@@ -7116,7 +7129,7 @@ export function runTests() {
 
     RVE_BENCHMARKS.forEach(bm => {
       console.log(`--- Benchmark: ${bm.name} ---`);
-      const r = rvePooled(bm.data, { rho: bm.rho, moderators: bm.moderators });
+      const r = rvePooled(bm.data, { rho: bm.rho, moderators: bm.moderators, correction: "CR1" });
 
       if (r.error) {
         console.error(`  FAIL: unexpected error — ${r.error}`);
@@ -7166,7 +7179,7 @@ export function runTests() {
 
     RVE_MOM_BENCHMARKS.forEach(bm => {
       console.log(`--- Benchmark: ${bm.name} ---`);
-      const r = rvePooled(bm.data, { rho: bm.rho, moderators: bm.moderators, omega2: "MoM" });
+      const r = rvePooled(bm.data, { rho: bm.rho, moderators: bm.moderators, omega2: "MoM", correction: "CR1" });
 
       if (r.error) {
         console.error(`  FAIL: unexpected error — ${r.error}`);
@@ -7219,7 +7232,7 @@ export function runTests() {
     rvechk("m<=p returns error",   rvePooled(s6, { rho: 0.5, moderators: ["x", "x"] }).error !== undefined);
 
     // --- Valid intercept-only result ---
-    const r = rvePooled(s6, { rho: 0.80 });
+    const r = rvePooled(s6, { rho: 0.80, correction: "CR1" });
     rvechk("no error on valid input", !r.error);
     if (!r.error) {
       rvechk("intercept-only: df = m−p = 2",  r.df === 2);
@@ -7241,7 +7254,7 @@ export function runTests() {
     }
 
     // robumeta: robu(yi ~ 1, studynum = cl, var.eff.size = vi, rho = 1, small = FALSE)
-    { const r1 = rvePooled(s6, { rho: 1 });
+    { const r1 = rvePooled(s6, { rho: 1, correction: "CR1" });
       rvechk("ρ = 1 as robumeta", Math.abs(r1.est - 0.3601633394) < 1e-9 && Math.abs(r1.se - 0.0542086429) < 1e-9 && r1.tau2 === 0); }
     // One effect per cluster: eq. 15 is then the DerSimonian-Laird estimator, whatever ρ is
     { const own = [[0.1, 0.04], [0.9, 0.02], [-0.3, 0.05], [0.4, 0.01], [0.7, 0.09]].map(([yi, vi]) => ({ yi, vi, se: Math.sqrt(vi), w: 1 / vi })), dl = meta(own, "DL");
@@ -7258,15 +7271,15 @@ export function runTests() {
       { yi: 0.5, vi: 0.06 },
       { yi: 0.2, vi: 0.07 },
     ];
-    const rSing = rvePooled(sNoCluster, { rho: 0.50 });
+    const rSing = rvePooled(sNoCluster, { rho: 0.50, correction: "CR1" });
     rvechk("no-cluster: no error",     !rSing.error);
     rvechk("no-cluster: kCluster = 4", !rSing.error && rSing.kCluster === 4);
     rvechk("no-cluster: df = 3",       !rSing.error && rSing.df === 3);
 
     // --- CI width ordering ---
     if (!r.error) {
-      const r90 = rvePooled(s6, { rho: 0.80, alpha: 0.10 });
-      const r99 = rvePooled(s6, { rho: 0.80, alpha: 0.01 });
+      const r90 = rvePooled(s6, { rho: 0.80, alpha: 0.10, correction: "CR1" });
+      const r99 = rvePooled(s6, { rho: 0.80, alpha: 0.01, correction: "CR1" });
       if (!r90.error && !r99.error) {
         const w = x => x.ci[1] - x.ci[0];
         rvechk("CI width: 90% < 95%", w(r90) < w(r));
@@ -7275,7 +7288,7 @@ export function runTests() {
     }
 
     // --- RVE meta-regression (1 moderator) ---
-    const rMod = rvePooled(s6, { rho: 0.80, moderators: ["x"] });
+    const rMod = rvePooled(s6, { rho: 0.80, moderators: ["x"], correction: "CR1" });
     rvechk("mod: no error",           !rMod.error);
     if (!rMod.error) {
       // df = m − p = 3 − 2 = 1
@@ -9361,6 +9374,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
   runParityFixture(fixtureSmKh);
   runParityFixture(fixtureBcgReg);
   runParityFixture(fixtureClusterRve);
+  runParityFixture(fixtureClusterReg);
   runParityFixture(fixtureVhSel);
   runParityFixture(fixtureSelFixed);
   runParityFixture(fixturePcurve);

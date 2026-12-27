@@ -43,6 +43,7 @@ export const CITATIONS = {
 
   // Dependent effects
   RVE: `Hedges, L. V., Tipton, E., &amp; Johnson, M. C. (2010). Robust variance estimation in meta-regression with dependent effect size estimates. <em>Research Synthesis Methods, 1</em>(1), 39–65. <a href="https://doi.org/10.1002/jrsm.5">https://doi.org/10.1002/jrsm.5</a>`,
+  CR2: `Tipton, E. (2015). Small sample adjustments for robust variance estimation with meta-regression. <em>Psychological Methods, 20</em>(3), 375–393. <a href="https://doi.org/10.1037/met0000011">https://doi.org/10.1037/met0000011</a>`,
   THREE: `Cheung, M. W.-L. (2014). Modeling dependent effect sizes with three-level meta-analyses: A structural equation modeling approach. <em>Psychological Methods, 19</em>(2), 211–229. <a href="https://doi.org/10.1037/a0032968">https://doi.org/10.1037/a0032968</a>`,
   THREE2: `Konstantopoulos, S. (2011). Fixed effects and variance components estimation in three-level meta-analysis. <em>Research Synthesis Methods, 2</em>(1), 61–76. <a href="https://doi.org/10.1002/jrsm.35">https://doi.org/10.1002/jrsm.35</a>`,
 
@@ -144,6 +145,7 @@ export function collectCitations(args, plotShown = () => false) {
   // Dependent effects
   if (m.isClustered || reg?.isClustered) add("RVE");
   if (args.rveResult && !args.rveResult.error) add("RVE");
+  if ([m, reg, args.rveResult, args.egger, args.fatpet].some(r => r?.correction === "CR2")) add("CR2");
   if (args.threeLevelResult && !args.threeLevelResult.error) add("THREE", "THREE2");
 
   // Publication bias

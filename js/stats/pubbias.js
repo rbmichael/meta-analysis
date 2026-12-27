@@ -8,7 +8,7 @@
 // -------
 //   eggerTest(studies, correction)
 //   beggTest(studies)
-//   fatPetTest(studies, correction)      correction: of cluster-robust SEs, "CR1" (default) or "CR2"; see robust.js
+//   fatPetTest(studies, correction)      correction: of cluster-robust SEs, "CR2" (default) or "CR1"; see robust.js
 //   petPeeseTest(studies, correction)
 //   harbordTest(studies)
 //   petersTest(studies)
@@ -40,11 +40,11 @@ function _addRobust(result, studies, beta, names, correction) {
   const rob = robustWlsResult(se.map(x => [1, x]), se.map(x => 1 / (x * x)), studies.map(s => s.yi), beta, resolveClusterIds(studies), { correction });
   if (rob.error) return { ...result, robustError: rob.error };
   names.forEach((name, j) => { for (const field of ["SE", "Z", "P", "Df", "Undetermined"]) result[`robust${name}${field}`] = rob[`robust${field}`][j]; });
-  return { ...result, clustersUsed: rob.C, allSingletons: rob.allSingletons };
+  return { ...result, clustersUsed: rob.C, allSingletons: rob.allSingletons, correction };
 }
 
 // ================= EGGER TEST =================
-export function eggerTest(studies, correction = "CR1"){
+export function eggerTest(studies, correction = "CR2"){
   const k = studies.length;
   if(k < 3) return { ..._pubBiasNaN(NaN), se: NaN, t: NaN, p: NaN };
   const Z = studies.map(d => d.yi / d.se);
@@ -189,8 +189,8 @@ function _coefTests(beta, vcov, s2, df) {
 //
 // Returns: { intercept, interceptSE, interceptT, interceptP,
 //            slope,     slopeSE,     slopeT,     slopeP,     df }
-// With cluster IDs, as eggerTest(): also robustError, or clustersUsed, allSingletons, and for each of Intercept and Slope robustInterceptSE, …Z (t), …P, …Df, …Undetermined
-export function fatPetTest(studies, correction = "CR1") {
+// With cluster IDs, as eggerTest(): also robustError, or clustersUsed, allSingletons, correction, and for each of Intercept and Slope robustInterceptSE, …Z (t), …P, …Df, …Undetermined
+export function fatPetTest(studies, correction = "CR2") {
   const valid = validStudies(studies);
   const k = valid.length;
   if (k < 3) return _pubBiasNaN(k - 2);
@@ -224,7 +224,7 @@ export function fatPetTest(studies, correction = "CR1") {
 //
 // Returns: { fat, peese, petP1, usePeese }
 //   fat/peese each have the same shape as _wlsFinish output.
-export function petPeeseTest(studies, correction = "CR1") {
+export function petPeeseTest(studies, correction = "CR2") {
   const fat = fatPetTest(studies, correction);
   const valid = validStudies(studies);
   const k = valid.length;

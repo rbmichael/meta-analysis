@@ -1,8 +1,10 @@
 // =============================================================================
 // run-ui-reports.mjs — what the screen says must also be in the HTML and Word reports
 //
-//   node js/tests/harness/run-ui-reports.mjs           (also part of run_tests.mjs, as its own process)
+//   node js/tests/harness/run-ui-reports.mjs [part]        (1, 2 or 3; run_tests.mjs runs each part as its own process)
 //
+// 1: moderator names, bubble plots, messages, cluster-robust results. 2: location-scale models, tests per moderator.
+// 3: posterior SD, curved moderators, GLMM regression, subgroups, layout, risk of bias, dark app, titles and notes.
 // One block per bug found on 2026-12-23. The numbers themselves are tested in run-ui-datasets.mjs.
 // =============================================================================
 import { readFileSync } from "node:fs";
@@ -14,7 +16,19 @@ const reports = async () => [htmlText(await report()), await wordText()];
 const both = async test => (await reports()).every(test);
 
 const REF_YEAR = [1948, 1949, 1960, 1977, 1973, 1953, 1973, 1980, 1968, 1961, 1974, 1969, 1976];      // dat.bcg$year
+const [Y, V] = [[.05, .12, .1, .2, .35, .3, .62, .7, .95, 1.1, 1.3, .15], [.01, .012, .015, .02, .04, .05, .08, .1, .14, .2, .25, .013]];
+const small = cluster => Y.map((y, i) => [`S${i + 1}`, y, V[i], "", cluster(i)]);
+const setCheck = (id, on) => { if ($(id).checked !== on) $(id).click(); };
+const has = async (name, ...texts) => { const got = await reports(); for (const t of texts) chk(`${name}: ${t}`, got.every(r => r.includes(t)), got.map(r => r.includes(t)).join()); };
+const between = (t, from, to) => t.slice(t.indexOf(from), t.indexOf(to, t.indexOf(from)));
+const bubbles = () => [...document.querySelectorAll("#regressionSection svg, [id*=ubble] svg")];
+const clean = svgs => svgs.length > 0 && !svgs.some(s => /NaN|undefined/.test(s.outerHTML));
+const ANOTHER = "Another solution of this model fits the data better";
+// The rows of the tests per moderator on screen, as they are in the text of a report
+const termRows = (id = "regressionPanel") => [...[...$(id).querySelectorAll("details")].find(d => d.textContent.includes("Per-moderator"))?.querySelectorAll("tbody tr") ?? []].map(r => [...r.cells].map(c => c.textContent.trim()).join(" | "));
 
+const PART = process.argv[2];
+if (!PART || PART === "1") {
 console.log("--- Moderators named like an internal field ---");
 const OR = `${Math.exp(REF.bcg.OR["95"].RE[0]).toFixed(3)} 95% CI [${Math.exp(REF.bcg.OR["95"].RE[2]).toFixed(3)}, ${Math.exp(REF.bcg.OR["95"].RE[3]).toFixed(3)}]`;
 for (const name of ["vi", "yi", "se", "w", "cluster", "group", "label", "a", "filled"]) {
@@ -26,13 +40,11 @@ for (const name of ["vi", "yi", "se", "w", "cluster", "group", "label", "a", "fi
 }
 
 console.log("--- Bubble plots ---");
-const bubbles = () => [...document.querySelectorAll("#regressionSection svg, [id*=ubble] svg")];
 fill("OR", bcg);
 addModerator("ablat", REF.bcg.ablat);
 $("modType").value = "categorical"; addModerator("alloc", REF.bcg.alloc); $("modType").value = "poly2";
 addModerator("size", bcg.map((_, i) => i % 5)); $("modType").value = "linear";
 await run();
-const clean = svgs => svgs.length > 0 && !svgs.some(s => /NaN|undefined/.test(s.outerHTML));
 chk("line and band with a categorical and a quadratic moderator", clean(bubbles()) && bubbles().every(s => s.querySelectorAll("path").length > 2), bubbles().map(s => s.querySelectorAll("path").length).join());
 chk("the same in the report", !/<svg[^]*?NaN[^]*?<\/svg>/.test(await report()));
 removeTag("modTags", "size"); removeTag("modTags", "alloc");
@@ -79,18 +91,18 @@ for (const r of ["", 0.6]) {
 console.log("--- Numbers that were only on screen ---");
 // R: rma, trimfill (L0), lm for Egger, PET (yi ~ se) and PEESE (yi ~ vi), robust(rma(yi, vi, mods = ~ se, method = "FE"), cluster),
 // hc, and bayesmeta with the app's default priors
-const [Y, V] = [[.05, .12, .1, .2, .35, .3, .62, .7, .95, 1.1, 1.3, .15], [.01, .012, .015, .02, .04, .05, .08, .1, .14, .2, .25, .013]];
-const small = cluster => Y.map((y, i) => [`S${i + 1}`, y, V[i], "", cluster(i)]);
-const setCheck = (id, on) => { if ($(id).checked !== on) $(id).click(); };
-const has = async (name, ...texts) => { const got = await reports(); for (const t of texts) chk(`${name}: ${t}`, got.every(r => r.includes(t)), got.map(r => r.includes(t)).join()); };
 fill("GENERIC", small(i => `c${i % 4}`));
+choose("clusterCorrection", "CR1");
 setCheck("useTrimFill", true); setCheck("useTFAdjusted", true);
 await run();
 await has("trim-and-fill", "RE (trim-and-fill adjusted) | 0.157, SE = 0.113, 95% CI [-0.063, 0.378] · τ² = 0.140");
 await has("bias tests", "Egger’s test (intercept) | 2.931, SE = 0.168, 95% CI [2.558, 3.304]", "FAT — β₁ (bias) | 2.931, SE = 0.168",
   "PET — effect at SE → 0 | -0.226, SE = 0.027, 95% CI [-0.286, -0.165]", "0.044, SE = 0.019, 95% CI [0.001, 0.087]", "0.196, SE = 0.079, 95% CI [0.011, 0.381]");
-await has("cluster-robust bias tests", "Egger’s test, cluster-robust (C = 4) | SE = 0.211 | .005", "PET, cluster-robust (C = 4) | SE = 0.039 | .028");
+await has("cluster-robust bias tests", "Egger’s test, cluster-robust (C = 4) | SE = 0.211, t(2) = 13.870 | .005", "PET, cluster-robust (C = 4) | SE = 0.039, t(2) = -5.799 | .028");
 await has("Bayes factor", "log(BF₁₀) | 3.518", "does not incorporate cluster-robust adjustment");
+choose("clusterCorrection", "CR2");
+await run();
+await has("cluster-robust bias tests, CR2", "Egger’s test, cluster-robust (C = 4) | SE = 0.171, t(2.8) = 17.182 | < .001", "PET, cluster-robust (C = 4) | SE = 0.032, t(2.9) = -7.110 | .006");
 setCheck("useTFAdjusted", false); setCheck("useTrimFill", false);
 
 console.log("--- Why there is no cluster-robust interval ---");
@@ -99,14 +111,19 @@ await run();
 const why = "Cluster-robust SE: Need at least 2 clusters for robust SE.";
 chk("one cluster: on screen", screenText("results").includes(why), screenText("results").slice(0, 200));
 await has("one cluster", why);
-// metafor: robust(rma(y, v, mods = ~ g), cluster). Category z occurs only in cluster c5, so its coefficient has no robust SE: R gives 0.030, which leaves out what is not known about z
+// metafor: robust(rma(y, v, mods = ~ g), cluster). Category z occurs only in cluster c5, so its coefficient has no robust SE: R gives 0.030 (CR2: 0.034), which leaves out what is not known about z
 fill("GENERIC", small(i => `c${i % 6}`));
 $("modType").value = "categorical"; addModerator("kind", Y.map((_, i) => "aabbbz"[i % 6]));
-await run();
 const lonely = "— = the robust SE of kind:z cannot be determined: without one of the clusters, this coefficient could not be estimated, or only very poorly. For example, a category occurs in only one cluster, or a slope rests on two clusters.";
-const cells = name => [...document.querySelectorAll("#regressionPanel .reg-table tr")].filter(tr => tr.cells[0].textContent.trim() === name).map(tr => [...tr.cells].slice(-4).map(td => td.textContent.trim()).join(" | "))[0];
-chk("a category in one cluster: on screen, with the reason", screenText("regressionPanel").includes(lonely) && cells("kind:z") === "— | — | — | [—, —]" && cells("kind:b").startsWith("0.085 | 1.860 | "), `${cells("kind:z")}; ${cells("kind:b")}`);
-await has("a category in one cluster", lonely, "| 0.085 | 1.860 | .160 |", "| — | — | — | [—, —] |");
+const cells = name => [...document.querySelectorAll("#regressionPanel .reg-table tr")].filter(tr => tr.cells[0].textContent.trim() === name).map(tr => [...tr.cells].slice(-5).map(td => td.textContent.trim()).join(" | "))[0];
+for (const [correction, numbers] of [["CR1", "0.085 | 1.860 | 3 | .160"], ["CR2", "0.074 | 2.145 | 2.5 | .138"]]) {
+  choose("clusterCorrection", correction);
+  await run();
+  chk(`a category in one cluster, ${correction}: on screen, with the reason`, screenText("regressionPanel").includes(lonely) && cells("kind:z") === "— | — | — | — | [—, —]" && cells("kind:b").startsWith(`${numbers} | `), `${cells("kind:z")}; ${cells("kind:b")}`);
+  await has(`a category in one cluster, ${correction}`, lonely, `| ${numbers} |`, "| — | — | — | — | [—, —] |");
+}
+// The warning names the tests that have fewer than 4 df, and not the coefficient that has no test
+chk("  the warning about few df does not name a coefficient without a test", /tests? of intercept and kind:b ha/.test(screenText("regressionPanel")) && !/tests? of [^.]*kind:z/.test(screenText("regressionPanel")), screenText("regressionPanel").match(/⚠.{200}/)?.[0]);
 removeTag("modTags", "kind"); $("modType").value = "linear";
 // Only cluster c0 has other SEs than the rest, so the line of Egger's test rests on it
 fill("GENERIC", Y.map((y, i) => [`S${i + 1}`, y, i === 0 ? 0.02 : i === 6 ? 0.09 : 0.04, "", `c${i % 6}`]));
@@ -123,7 +140,6 @@ await has("Mantel-Haenszel", noMH);
 fill("OR", bcg.map((r, i) => [...r.slice(0, -2), i ? "ab"[i % 2] : "", `c${i % 5}`]));
 await run();
 const NOTES = ["1 study without a group not included.", "SEs within groups are not cluster-robust.", "Groups are pooled with inverse-variance (DL) weights."];
-const between = (t, from, to) => t.slice(t.indexOf(from), t.indexOf(to, t.indexOf(from)));
 for (const [i, t] of (await reports()).entries())
   for (const [what, from, to] of [["subgroup table", "Subgroup Analysis", "Influence"], ["orchard plot", "Orchard plot of", "Caterpillar"]])
     chk(`${what}: notes on the groups in the ${["HTML", "Word"][i]} report`, NOTES.every(n => between(t, from, to).includes(n)), between(t, from, to).slice(-300));
@@ -131,7 +147,9 @@ choose("tauMethod", "REML");
 fill("OR", bcg);
 await run();
 chk("no such message without clusters", (await reports()).every(t => !t.includes("Cluster-robust SE")));
+}
 
+if (!PART || PART === "3") {
 console.log("--- Scale of the posterior SD ---");
 for (const [type, scale] of [["OR", " (log)"], ["ZCOR", " (Fisher z scale)"], ["PLO", " (logit scale)"], ["AHW", " (cube-root scale)"], ["SMD", ""]]) {
   fill(type);
@@ -156,11 +174,12 @@ addModerator("ablat", REF.bcg.ablat, "scaleMod");
 await run();
 chk("location-scale model, quadratic term of the year", ["year is centred at 1966.2", "year 0.041 0.010", "ablat 0.230 0.166"].every(t => screenText("regressionPanel").includes(t)), screenText("regressionPanel").slice(0, 700));
 await has("location-scale model", "year is centred at 1966.2", "year | 0.041 | 0.010", "ablat | 0.230 | 0.166");
-const ANOTHER = "Another solution of this model fits the data better";
 chk("  and no other solution fits better: no warning", !screenText("regressionPanel").includes(ANOTHER) && await both(t => !t.includes(ANOTHER)));
 removeTag("scaleModTags", "ablat");
 removeTag("modTags", "year");
+}
 
+if (!PART || PART === "2") {
 console.log("--- Location-scale model: another solution fits better ---");
 // The numbers shown are those that metafor finds with ML, and so is the better solution (scripts/ui_reference.R)
 choose("tauMethod", "ML");
@@ -182,9 +201,6 @@ choose("tauMethod", "ML");
   removeTag("scaleModTags", "x");
 }
 choose("tauMethod", "REML");
-
-// The rows of the tests per moderator on screen, as they are in the text of a report
-const termRows = (id = "regressionPanel") => [...[...$(id).querySelectorAll("details")].find(d => d.textContent.includes("Per-moderator"))?.querySelectorAll("tbody tr") ?? []].map(r => [...r.cells].map(c => c.textContent.trim()).join(" | "));
 
 console.log("--- Tests per moderator, moderators with one category, studies left out ---");
 {
@@ -396,7 +412,9 @@ console.log("--- Location-scale model: another solution fits exactly as well ---
   choose("tauMethod", "REML");
   for (const [tags, tag] of [["modTags", "g"], ["scaleModTags", name]]) removeTag(tags, tag);
 }
+}
 
+if (!PART || PART === "3") {
 console.log("--- Meta-regression with a GLMM ---");
 // Every note of the panel and below the bubble plot must be in both reports. The first study has no events, and one has no value for a moderator
 fill("OR", bcg.map((r, i) => [r[0], ...(i ? r.slice(1, 5) : [0, 100, 0, 100]), "", `c${i % 5}`]));
@@ -579,5 +597,6 @@ choose("tauMethod", "REML"); choose("ciMethod", "normal"); removeTag("modTags", 
 fillMV([1, 2, 3, 4, 5].flatMap(s => [[`S${s}`, "Pain", s / 10, 0.02 * s], [`S${s}`, "Function", s / 7, 0.03]]));
 await run();
 await sameCaptions("Multivariate", 4);
+}
 
-finish("tests of what the reports say");
+finish(`tests of what the reports say${PART ? `, part ${PART}` : ""}`);

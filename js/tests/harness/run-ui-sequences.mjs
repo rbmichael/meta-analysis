@@ -22,7 +22,7 @@ const X = [44, 55, 42, 52, 13, 44, 19, 13, 27, 42], W = [2.1, 2.5, 2.4, 4.4, 4, 
 // `after` is done after the comparison, to leave as much as possible behind for the next analysis
 const ANALYSES = {
   everything: { type: "GENERIC", rows: generic(10, i => "xy"[i % 2], i => `c${i % 4}`), mods: { x: X, w: W }, interaction: ["x", "w"], rob: ["Low", "High", "NI"],
-    set: { useTrimFill: true, useTFAdjusted: true, ciLevel: "90", mccMethod: "holm", rveWeighting: "hier", threeLevelMethod: "ML", cumulativeOrder: "effect_desc", fsnTrivial: "0.2" }, after: "tests" },
+    set: { useTrimFill: true, useTFAdjusted: true, ciLevel: "90", mccMethod: "holm", clusterCorrection: "CR1", rveWeighting: "hier", threeLevelMethod: "ML", cumulativeOrder: "effect_desc", fsnTrivial: "0.2" }, after: "tests" },
   "fewer studies": { type: "GENERIC", rows: generic(6) },
   "location-scale": { type: "GENERIC", rows: generic(10), mods: { x: X }, scale: { w: W }, set: { ciLevel: "99" } },
   regression: { type: "GENERIC", rows: generic(10), mods: { x: X }, after: "tests" },
@@ -87,7 +87,7 @@ const snapshot = async () => {
   await new Promise(r => setTimeout(r, 200));                  // panels fade out
   return {
     settings: settings.map(el => `${el.id}=${el.type === "checkbox" ? el.checked : el.value}${el.closest("#mvSettings, #mvStripControls") ? "" : el.disabled ? " disabled" : ""}`),
-    hints: ["rveRhoDisplay", "advancedBadge", "mvBadge", "rveSettings"].map(id => `${id}: ${visible($(id))}`),
+    hints: ["rveRhoDisplay", "advancedBadge", "mvBadge", "clusterSettings", "rveSettings"].map(id => `${id}: ${visible($(id))}`),
     screen: visible($("outputSection")).split("\n"), "jump list": visible($("jumpPill")).split("\n"),
     messages: visible($($("modeStandard").classList.contains("active") ? "validationWarnings" : "mvValidationWarnings")).split("\n"),
     HTML: htmlText(html).split(" | "), "plots in HTML": html.match(/<svg[\s\S]*?<\/svg>/g) ?? [], Word: word.split(" | "),

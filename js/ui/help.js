@@ -1333,16 +1333,29 @@ export const HELP = {
     title: "Cluster-robust SE",
     body:  "The cluster-robust (sandwich) standard error accounts for dependence among effect sizes " +
            "that share a Cluster ID. It replaces the model-based SE without changing the point estimate. " +
-           "The small-sample correction C / (C − p) is applied, and a t-distribution with " +
+           "The correction for few clusters is chosen in the settings, under Clusters. By default it is CR2 with " +
+           "Satterthwaite degrees of freedom. With CR1, the small-sample correction C / (C − p) is applied, and a t-distribution with " +
            "C − p degrees of freedom is used for the confidence interval and p-value, " +
            "as in metafor's robust(). " +
-           "When every row has a distinct cluster ID the result is the HC1 " +
+           "When every row has a distinct cluster ID the result is the HC2 (with CR2) or HC1 (with CR1) " +
            "SE, robust to unequal variances only. " +
            "Not available for M-H/Peto methods or for the pooled result of a GLMM. " +
            "Based on Hedges, Tipton & Johnson (2010).",
   },
 
   // RVE                                                                  //
+  "cluster.correction": {
+    title: "Correction of cluster-robust SEs",
+    body:  "Without a correction, cluster-robust standard errors are too small if there are few clusters, or if a few clusters are much larger " +
+           "than the others. This setting is for every result that uses the Cluster IDs, except the three-level model: the robust interval of the pooled effect, RVE, " +
+           "the robust columns of a meta-regression, and the robust versions of Egger's test, FAT and PET. The estimates do not change.\n\n" +
+           "CR2 with Satterthwaite df (default): bias-reduced linearization (Tipton, 2015), with degrees of freedom that are estimated for each coefficient. " +
+           "They are low if few clusters decide the result, even if there are many clusters. With fewer than 4 df, do not trust the p-value and the interval; the app then shows a warning. " +
+           "Same as robust(..., clubSandwich = TRUE) in metafor and robu(..., small = TRUE) in robumeta.\n\n" +
+           "CR1 with C − p df: the simple factor C / (C − p), for C clusters and p coefficients. Its intervals are often too narrow with fewer than about 40 clusters. " +
+           "Choose it to reproduce the default of metafor's robust(), robu(..., small = FALSE), or an older paper.",
+  },
+
   "rve.model": {
     title: "RVE (Robust Variance Estimation)",
     body:  "Robust variance estimation (Hedges, Tipton & Johnson 2010) pools effect sizes that depend on each other. It " +
@@ -1351,11 +1364,11 @@ export const HELP = {
            "the same cluster are assumed to have correlated sampling errors, for example several outcomes of the same people. " +
            "Each effect in cluster i gets the weight 1/(kᵢ · (v̄ᵢ + τ²)), where kᵢ is the number of effects in the cluster and " +
            "v̄ᵢ their mean variance. So a cluster does not count more because it has more effects. τ² is estimated with the correlation ρ " +
-           "that you set (default 0.80), which usually matters little. Same as robu(..., modelweights = \"CORR\", small = FALSE) in the R package robumeta.\n\nHIER MoM: the true effects are assumed to vary between clusters (τ²) and within clusters (ω²). " +
+           "that you set (default 0.80), which usually matters little. Same as robu(..., modelweights = \"CORR\") in the R package robumeta.\n\nHIER MoM: the true effects are assumed to vary between clusters (τ²) and within clusters (ω²). " +
            "Both are estimated, and study j has the weight 1/(vⱼ + τ² + ω²). ρ is not used. Same as robu(..., " +
-           "modelweights = \"HIER\", small = FALSE) in robumeta.\n\nIn both, the SE is estimated from the residuals of the " +
+           "modelweights = \"HIER\") in robumeta.\n\nIn both, the SE is estimated from the residuals of the " +
            "clusters, so it also holds if these assumptions are wrong, provided there are enough clusters. The CI uses " +
-           "a t-distribution with m − 1 df, where m is the number of clusters. Moderators are not used.",
+           "a t-distribution with Satterthwaite df or, with CR1, m − 1 df, where m is the number of clusters; choose the correction in the settings, under Clusters. Moderators are not used.",
   },
 
   // Three-level meta-analysis                                           //

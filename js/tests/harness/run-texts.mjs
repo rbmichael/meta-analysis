@@ -640,15 +640,15 @@ console.log("--- Formulas of the analyses ---");
 
   // Clusters: the factors C/(C − 1) and C/(C − p), RVE
   const groups = [...new Set(studies.map(s => s.cluster))].map(c => studies.map((s, i) => i).filter(i => studies[i].cluster === c)), C = groups.length;
-  const robust = A.robustMeta(studies, "REML"), meat = sum(groups, g => sum(g, i => W[i] * (studies[i].yi - m.RE)) ** 2) / sumW ** 2;
+  const robust = A.robustMeta(studies, "REML", "normal", 0.05, "CR1"), meat = sum(groups, g => sum(g, i => W[i] * (studies[i].yi - m.RE)) ** 2) / sumW ** 2;
   same("factor of the pooled SE", "guide-cluster-robust", "correction: multiply by ", { C }, robust.robustSE ** 2 / meat);
-  const reg = A.metaRegression(studies, [{ key: "x", type: "continuous" }], "REML"), x = studies.map(s => s.mods.x), Wr = studies.map(s => 1 / (s.vi + reg.tau2));
+  const reg = A.metaRegression(studies, [{ key: "x", type: "continuous" }], "REML", "normal", { correction: "CR1" }), x = studies.map(s => s.mods.x), Wr = studies.map(s => 1 / (s.vi + reg.tau2));
   const mean = sum(x, (v, i) => v * Wr[i]) / sum(Wr), slope = sum(groups, g => sum(g, i => Wr[i] * (x[i] - mean) * reg.residuals[i]) ** 2) / sum(x, (v, i) => Wr[i] * (v - mean) ** 2) ** 2;
   for (const [id, start] of [["cluster.robust", "small-sample correction "], ["guide-cluster-robust", "multiplied by "]]) {
     same("factor of the SEs of a regression", id, start, { C, p: 2 }, reg.robustSE[1] ** 2 / slope);
     same("the same for the pooled SE", id, start, { C, p: 1 }, robust.robustSE ** 2 / meat);
   }
-  const ρ = 0.6, corr = A.rvePooled(studies, { rho: ρ }), hier = A.rvePooled(studies, { omega2: "MoM" }), id = "guide-rve";
+  const ρ = 0.6, corr = A.rvePooled(studies, { rho: ρ, correction: "CR1" }), hier = A.rvePooled(studies, { omega2: "MoM", correction: "CR1" }), id = "guide-rve";
   const finish = (what, sums, r) => { const ΣA = sum(sums, s => s.A), β = sum(sums, s => s.b) / ΣA, Σg = sum(sums, s => printed(id, "is gi = ", { bi: s.b, Ai: s.A, "β̂": β }) ** 2);
     near(`${id}: estimate, ${what}`, β, r.est); near(`${id}: SE, ${what}`, printed(id, "V̂(β̂) = ", { m: C, "Σgi²": Σg, "ΣAi": ΣA }), r.se ** 2); };
   const inCluster = g => ({ ρ, ki: g.length, "v̄i": sum(g, i => studies[i].vi) / g.length }), effects = g => g.map(i => studies[i].yi);

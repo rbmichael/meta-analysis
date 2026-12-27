@@ -15,7 +15,7 @@ import { studyWeights } from "../stats/binary.js";
 import { normalQuantile } from "../core/utils.js";
 import { permPval, permModPval } from "../stats/perm.js";
 import { selModelData, sdScaleNote, bayesScaleNote, h2, termLabel, lsTau2, seName, residualSize, deltaTau2Text, deltaEstimateText, subgroupCells, centredNote, REG_CI_LABEL, convergenceBadge, betterSolutionNote, equalSolutionNote, locationScaleCompare, regressionCompare, noTermTest, showsTermTests, scaleTermTests, termTestCount, cellRich, influenceFlags, influenceThresholds,
-  summaryData, qPvalue, subgroupData, poolingLabel, regressionMethod, clusterProblem, regressionProblem, exactFitNote, looNote, noResidualNote, changesSignificance, influenceNote, regressionModelNote, regressionStudyNote, hasRegressionLrt, regressionLrtNote,
+  summaryData, qPvalue, subgroupData, poolingLabel, regressionMethod, clusterProblem, regressionProblem, exactFitNote, clusterNote, lowDfNote, robustDf, looNote, noResidualNote, changesSignificance, influenceNote, regressionModelNote, regressionStudyNote, hasRegressionLrt, regressionLrtNote,
   REG_GLMM_FITTED_NOTE, glmmTableNote, glmmLooNote, GLMM_ESTIMATOR_NOTE,
   TAU_METHOD_LABELS, LOO_TOO_FEW, P_CURVE_VERDICT, pCurveProblem, pUniformProblem, selModelProblem } from "../io/sections.js";
 import { drawPCurve, drawPUniform } from "../plots/plots.js";
@@ -166,7 +166,7 @@ function buildRegCoeffRows(reg, adjPs = null, mods = []) {
   // column indices are tracked in modTests.
   const multiMod = mods.length > 1
     && Array.isArray(reg.modTests) && reg.modTests.length > 0;
-  const colCount = 8 + (hasRobust ? 4 : 0);  // Term + β + SE + stat + p + CI + VIF + stars [+ Rob.SE + Rob.t + Rob.p + Rob.CI]
+  const colCount = 8 + (hasRobust ? 5 : 0);  // Term + β + SE + stat + p + CI + VIF + stars [+ Rob.SE + Rob.t + Rob.df + Rob.p + Rob.CI]
 
   function vifCell(j) {
     if (!hasVif || j === 0) return `<td class="reg-vif">—</td>`;
@@ -182,6 +182,7 @@ function buildRegCoeffRows(reg, adjPs = null, mods = []) {
       const rci = Array.isArray(reg.robustCi?.[j]) ? reg.robustCi[j] : [NaN, NaN];
       return `<td>${fmtSE(reg.robustSE[j])}</td>`
            + `<td>${fmt(reg.robustZ?.[j])}</td>`
+           + `<td>${robustDf(reg.robustDf[j], reg.correction)}</td>`
            + `<td>${regFmtP(reg.robustP[j])}</td>`
            + `<td>${fmtInterval(rci[0], rci[1], fmtBy(reg.robustSE[j]))}</td>`;
     })() : "";
@@ -487,7 +488,7 @@ export function renderRegressionPanel(reg, method, ciMethod, mods = [], alpha = 
     ? `<div class="reg-note reg-warn">⚠ High collinearity detected (max VIF = ${fmt(reg.maxVIF, 2)}) — coefficient estimates may be unstable.</div>`
     : "";
   const clusterRegNote = reg.isClustered
-    ? `<div class="reg-note" style="margin:2px 0 6px">Cluster-robust SEs active (C&nbsp;=&nbsp;${reg.clustersUsed} cluster${reg.clustersUsed === 1 ? "" : "s"}${reg.allSingletons ? " — all singletons (HC-robust)" : ""}).</div>`
+    ? `<div class="reg-note" style="margin:2px 0 6px">${clusterNote(reg)}</div>${lowDfNote(reg) ? `<div class="reg-note reg-warn">⚠ ${escapeHTML(lowDfNote(reg))}</div>` : ""}`
     : (reg.robustError
       ? `<div class="reg-note reg-warn">⚠ Cluster-robust SE: ${reg.robustError}</div>`
       : _noteHTML(reg.isGLMM && clusterProblem(reg, studies, "regression")?.text));
@@ -545,7 +546,7 @@ export function renderRegressionPanel(reg, method, ciMethod, mods = [], alpha = 
     : "";
 
   const robustHeaders = reg.isClustered
-    ? `<th>Rob. SE</th><th>Rob. <em>t</em></th><th>Rob. <em>p</em></th><th>Rob. ${_ciLabel(alpha)}</th>`
+    ? `<th>Rob. SE</th><th>Rob. <em>t</em></th><th>Rob. df</th><th>Rob. <em>p</em></th><th>Rob. ${_ciLabel(alpha)}</th>`
     : "";
 
   panel.innerHTML = `

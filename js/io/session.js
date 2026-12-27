@@ -11,6 +11,7 @@
 //                     selSides, selCuts, selWeights,
 //                     selDirection ("auto" | "positive" | "negative")   (selection model),
 //                     mccMethod                                 (multiple-comparison correction),
+//                     clusterCorrection                         ("CR2" | "CR1" — correction of the cluster-robust SEs),
 //                     rveRho                                    (RVE within-cluster correlation),
 //                     rveMode                                   ("corr" | "hier" — RVE weighting mode),
 //                     threeLevelMethod                          ("REML" | "ML" — three-level estimation),
@@ -34,7 +35,7 @@ const SESSION_VERSION = 1;
 // settings        — { effectType, tauMethod, ciMethod, ciLevel, cumulativeOrder, useTrimFill,
 //                     tfEstimator, useTFAdjusted, bayesMu0, bayesSigmaMu, bayesSigmaTau,
 //                     selMode, selPreset, selWeightFn, selSides, selCuts, selWeights, selDirection,
-//                     mccMethod, rveRho, rveMode,
+//                     mccMethod, clusterCorrection, rveRho, rveMode,
 //                     threeLevelMethod, fsnTrivial }
 // savedModerators — array of { name, type }
 // studies         — array of { study, inputs, group, moderators }

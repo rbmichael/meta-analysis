@@ -1,8 +1,9 @@
 // =============================================================================
 // run-ui-both-reports.mjs — the HTML and the Word report say the same, and cite the methods used
 //
-//   node js/tests/harness/run-ui-both-reports.mjs           (also part of run_tests.mjs, as its own process)
+//   node js/tests/harness/run-ui-both-reports.mjs [part]        (1, 2 or 3; run_tests.mjs runs each part as its own process)
 //
+// 1: estimators of τ². 2: other pooling methods, intervals, few studies. 3: publication bias, clusters, subgroups, regression, Multivariate mode.
 // For analyses with other settings each time, the whole text of both reports is compared, in its order and without the plots themselves.
 // The list of references must have exactly the works that are given by hand for the analysis. At the end: can the colours of the text be read?
 // =============================================================================
@@ -48,6 +49,7 @@ const WORKS = {
   QPROFILE: "Viechtbauer, W. (2007)",
   CLES: "McGraw, K. O., & Wong, S. P. (1992)",
   RVE: "Hedges, L. V., Tipton, E., & Johnson, M. C. (2010)",
+  CR2: "Tipton, E. (2015)",
   THREE: "Cheung, M. W.-L. (2014)",
   THREE2: "Konstantopoulos, S. (2011)",
   EGGER: "Egger, M., Davey Smith, G., Schneider, M., & Minder, C. (1997)",
@@ -103,7 +105,7 @@ const WORKS = {
 };
 // What an analysis of independent studies with inverse variance cites, in groups; k ≥ 3 and results that are not all the same
 const POOLED = "I2 Q QPROFILE PI TAU2", BIAS = "EGGER BEGG FAT FATPET PET10 FSN_R FSN_O TES TES2 TES3 WAAP WLS HC", BINARY = "HARBORD PETERS DEEKS RUECKER THOMPSON_SHARP LABBE",
-  PVALUES = "PCURVE PCURVE2 PUNIF", PLOTS = "INFL BLUP BAUJAT RADIAL CUMULATIVE ORCHARD", BAYES = "BAYES BAYES_PRIOR BF", CLUSTERS = "RVE THREE THREE2", FIXED_WEIGHTS = "VH VW", REGRESSION = "REG AIC BIC";
+  PVALUES = "PCURVE PCURVE2 PUNIF", PLOTS = "INFL BLUP BAUJAT RADIAL CUMULATIVE ORCHARD", BAYES = "BAYES BAYES_PRIOR BF", CLUSTERS = "RVE CR2 THREE THREE2", FIXED_WEIGHTS = "VH VW", REGRESSION = "REG AIC BIC";
 const GENERIC = `${POOLED} ${BIAS} ${PVALUES} ${PLOTS} ${BAYES}`, ODDS = `${GENERIC} ${BINARY}`;      // and the estimator of τ² with its plot, and a selection model
 const REML = "REML PL";                                       // PL: the profile likelihood plot of τ², also with ML
 
@@ -134,10 +136,17 @@ async function compare(name, cites) {
   return [a.join(" | "), b.join(" | ")];
 }
 
+// These have no prediction interval, TES, BLUPs, radial plot or Bayesian analysis (a GLMM has the first two); the other analyses beside them use
+// inverse variance with DL, with a GLMM ML. There, Q is a likelihood ratio test, and the interval of τ² a profile likelihood one
+const without = (works, not) => works.split(" ").filter(w => !not.split(" ").includes(w)).join(" ");
+const NO_IV = "BLUP RADIAL BAYES BAYES_PRIOR BF", FIXED = `${without(ODDS, `${NO_IV} PI TES TES2 TES3`)} DL ${FIXED_WEIGHTS}`, MIXED = `${without(ODDS, `${NO_IV} Q QPROFILE`)} ${REML} GLMM`;
+
 // What the screen says in one place, and both reports in theirs
 const says = (name, reports, id, onScreen, inReport = onScreen) => chk(`${name}: "${inReport}" on screen and in both reports`,
   screenText(id).replace(/\u00a0/g, " ").includes(onScreen) && reports.every(t => t.includes(inReport)), `screen: ${screenText(id).slice(0, 700)}\n  report: ${reports[0].slice(0, 1500)}`);
 
+const PART = process.argv[2];
+if (!PART || PART === "1") {
 console.log("--- Pooling, τ² and intervals ---");
 fill("OR", bcg());
 await run();
@@ -149,10 +158,11 @@ for (const [method, works] of Object.entries(ESTIMATORS)) {
   await run();
   await compare(method, `${ODDS} ${works} ${FIXED_WEIGHTS}`);
 }
-// These have no prediction interval, TES, BLUPs, radial plot or Bayesian analysis (a GLMM has the first two); the other analyses beside them use
-// inverse variance with DL, with a GLMM ML. There, Q is a likelihood ratio test, and the interval of τ² a profile likelihood one
-const without = (works, not) => works.split(" ").filter(w => !not.split(" ").includes(w)).join(" ");
-const NO_IV = "BLUP RADIAL BAYES BAYES_PRIOR BF", FIXED = `${without(ODDS, `${NO_IV} PI TES TES2 TES3`)} DL ${FIXED_WEIGHTS}`, MIXED = `${without(ODDS, `${NO_IV} Q QPROFILE`)} ${REML} GLMM`;
+choose("tauMethod", "REML");
+}
+
+if (!PART || PART === "2") {
+console.log("--- Other pooling methods and intervals ---");
 for (const [method, type, works] of [["MH", "OR", `${FIXED} MH MH_OR`], ["MH", "RR", `${FIXED} MH MH_RR`], ["MH", "RD", `${FIXED} MH MH_RR MH_RD`],
   ["Peto", "OR", `${FIXED} PETO`], ["GLMM", "OR", `${MIXED} ${FIXED_WEIGHTS}`]]) {
   fill(type, bcg());
@@ -233,10 +243,13 @@ choose("ciMethod", "normal");
 // Each study in a cluster of its own
 fill("GENERIC", generic(SMALL_STUDIES).map((r, i) => [...r.slice(0, -1), `c${i}`]));
 await run();
-says("a cluster for each study", await compare("a cluster for each study", `${GENERIC} ${REML} RVE THREE THREE2 ${FIXED_WEIGHTS}`), "results", "all singletons (HC-robust)");
+says("a cluster for each study", await compare("a cluster for each study", `${GENERIC} ${REML} ${CLUSTERS} ${FIXED_WEIGHTS}`), "results", "all singletons (HC-robust)");
 choose("selMode", "mle");
+}
 
+if (!PART || PART === "3") {
 console.log("--- Publication bias ---");
+choose("selMode", "mle");
 fill("GENERIC", generic(SMALL_STUDIES).map((r, i) => [...r.slice(0, -1), `c${i % 5}`]));
 choose("selCuts", "0.025, 0.5, 1");
 set("useTrimFill", true); set("useTFAdjusted", true);
@@ -264,6 +277,10 @@ await compare("GOSH", `${GENERIC} ${REML} ${CLUSTERS} BETA GOSH`);              
 await run();
 await compare("RVE with hierarchical weights, three-level model with ML", `${GENERIC} ${REML} ${CLUSTERS} ${FIXED_WEIGHTS} GOSH`);
 choose("rveWeighting", "corr"); choose("threeLevelMethod", "REML");
+choose("clusterCorrection", "CR1");
+await run();
+await compare("cluster-robust SEs with CR1", `${GENERIC} ${REML} ${without(CLUSTERS, "CR2")} ${FIXED_WEIGHTS} GOSH`);
+choose("clusterCorrection", "CR2");
 
 console.log("--- Subgroups and regression ---");
 const NAME = "Mean dose (mg) & é";
@@ -334,6 +351,7 @@ for (const [name, change] of [["CS", () => {}], ["UN, ML and t", () => { choose(
   await run();
   await compare(`multivariate, ${name}`, "MV MV2 MV3 Q I2 REML AIC BIC");
 }
+}
 
 console.log("--- Colours of the HTML report ---");
 // The contrast of WCAG 2.1 (https://www.w3.org/TR/WCAG21/#dfn-contrast-ratio), at least 4.5 for text (criterion 1.4.3, level AA)
@@ -343,14 +361,14 @@ const luminance = hex => {
 };
 const contrast = (a, b) => { const [lo, hi] = [luminance(a), luminance(b)].sort((x, y) => x - y); return (hi + 0.05) / (lo + 0.05); };
 // The numbers of the standard: 21 for black on white, and #767676 is the lightest grey with 4.5 on white
-chk("contrast: 21 and 4.54", contrast("#000", "#fff").toFixed(2) === "21.00" && contrast("#767676", "#ffffff").toFixed(2) === "4.54", [contrast("#000", "#fff"), contrast("#767676", "#fff")]);
+if (!PART || PART === "3") chk("contrast: 21 and 4.54", contrast("#000", "#fff").toFixed(2) === "21.00" && contrast("#767676", "#ffffff").toFixed(2) === "4.54", [contrast("#000", "#fff"), contrast("#767676", "#fff")]);
 
 // Every class of the style sheet, in every place where it can stand; the saved reports below have only some of the combinations
 const ROWS = ["", "", "imputed", "imputed", "pooled", "pooled", "intercept", "intercept", "flagged", "flagged", "imputed flagged", "intercept flagged"].map(c => `<tr class="${c}"><td>1</td><td>2</td></tr>`).join("");
 const EVERYTHING = ["stat-table", "stat-table study-tbl", "apa-table"].map(c => `<table class="${c}"><thead><tr><th>a</th><th>b</th></tr></thead><tbody>${ROWS}</tbody><tfoot><tr><td colspan="2"><span class="apa-note">n</span></td></tr></tfoot></table>`).join("")
   + ["meta-line", "note", "report-meta", "report-warning", "convergence-warning", "apa-table-title", "apa-table-subtitle", "apa-figure-num", "apa-figure-title", "apa-figure-note", ""].map(c => `<p class="${c}">t</p>`).join("")
   + `<h1>1</h1><h2>2</h2><h3>3</h3><ol class="apa-references"><li>r <a href="#">l</a></li></ol>`;
-savedReports.set("every class", `<body>${EVERYTHING}<section>${EVERYTHING}</section></body>`);
+if (!PART || PART === "3") savedReports.set("every class", `<body>${EVERYTHING}<section>${EVERYTHING}</section></body>`);
 
 const specificity = s => [/#[\w-]+/g, /\.[\w-]+|\[[^\]]*\]|:(?!not|has|:)[\w-]+(\([^)]*\))?/g, /(^|[\s>+~(])[a-z][\w-]*/g].reduce((sum, re) => sum * 100 + (s.match(re) ?? []).length, 0);
 function lowContrast(css, html, paper) {
@@ -395,7 +413,10 @@ for (const theme of ["light", "dark"]) {
   }
 }
 
-// I² is in every report; each other work must be expected in at least one analysis above, and in at least one not
-for (const [key, set] of seen) chk(`${key} is cited in some analyses${key === "I2" ? "" : " and not in others"}`, set.has(true) && (key === "I2" || set.has(false)), [...set]);
+// I² is in every report; each other work must be expected in at least one analysis above, and in at least one not. Each part does this for the works named here,
+// part 3 for all others: a new work must be in one of its analyses, or be named here
+const CITED = { 1: "REML PM EB MEDIAN HE HS HSk SJ GENQ PL DL", 2: "MH MH_OR MH_RR MH_RD PETO GLMM KH T CLES" }, elsewhere = Object.values(CITED).join(" ").split(" ");
+for (const [key, set] of seen) if (!PART || (CITED[PART] ? CITED[PART].split(" ").includes(key) : !elsewhere.includes(key)))
+  chk(`${key} is cited in some analyses${key === "I2" ? "" : " and not in others"}`, set.has(true) && (key === "I2" || set.has(false)), [...set]);
 
-finish("comparisons of the two reports");
+finish(`comparisons of the two reports${PART ? `, part ${PART}` : ""}`);

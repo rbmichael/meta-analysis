@@ -170,12 +170,39 @@ function noRobustSE({ colNames, robustSE, robustUndetermined }) {
 // For a pooled estimate. alone: of the result, robustUndetermined or undetermined
 const noPooledRobustSE = alone => alone ? "The SE cannot be determined: one cluster has nearly all the weight."
   : "The SE cannot be determined: the deviations of the studies from the pooled estimate are 0, or cancel out within each cluster.";
-export const rveNote = rve => rve.error || isFinite(rve.se) ? "" : noPooledRobustSE(rve.undetermined);
+export const rveNote = rve => rve.error ? "" : !isFinite(rve.se) ? noPooledRobustSE(rve.undetermined) : fewDf(rve.df) ? lowDf(["the RVE estimate"], rve.correction) : "";
 // Why a test for bias has no cluster-robust p. r: result of eggerTest() or fatPetTest(); coef: "Intercept" or "Slope"
 export const noRobustBiasTest = (r, coef) => r?.[`robust${coef}Undetermined`] ? "without one of the clusters, this coefficient could not be estimated, or only very poorly"
   : r?.clustersUsed && isNaN(r[`robust${coef}SE`]) && !noBiasTest(r) ? "the residuals cancel out within each cluster" : "";
+
+// ---- The correction of the cluster-robust SEs ----
+// Each result with a robust SE has its `correction`, "CR2" or "CR1": those of robustMeta(), metaRegression(), rvePooled(), eggerTest() and fatPetTest()
+// df: what C − p is for this result
+export const correctionName = (correction, df = "C − p") => correction === "CR1" ? `CR1 with ${df} df` : "CR2 with Satterthwaite df";
+// Fewer than 4 df: then the t distribution is not a good approximation (Tipton, 2015). With 5 equal clusters the df are exactly 4, but for rounding errors
+const fewDf = df => df < 4 - 1e-6;
+// The df of a robust test: whole numbers with CR1. 3.97 is not shown as 4.0, nor 3.997 as 4.00, because the warning is for fewer than 4
+export const robustDf = (df, correction) => correction === "CR1" && isFinite(df) ? String(df) : fewDf(df) && fmt(df, 1) === "4.0" ? fmt(Math.min(df, 3.99), 2) : fmt(df, 1);
 // t with its df, of a robust test; without the df if there is no test
-export const robustT = df => `<em>t</em>${isFinite(df) ? `(${df})` : ""}`;
+export const robustT = (df, correction) => `<em>t</em>${isFinite(df) ? `(${robustDf(df, correction)})` : ""}`;
+// The clusters and the correction, of the pooled result or a regression
+export const clusterNote = (r, df) => `Cluster-robust SEs: ${correctionName(r.correction, df)}; C = ${r.clustersUsed} cluster${r.clustersUsed === 1 ? "" : "s"}${r.allSingletons ? "; all singletons (HC-robust)" : ""}.`;
+// The warning for fewer than 4 df. names: the tests or coefficients with so few; what: what they give
+const lowDf = (names, correction, what = "The cluster-robust test", gives = ["p-value", "confidence interval"]) => {
+  const many = names.length > 1, s = many ? "s" : "";
+  return !names.length ? "" : `${what}${s} of ${listed(names)} ${many ? "have" : "has"} fewer than 4 df: ${many ? "their" : "its"} ${gives.map(g => g + s).join(" and ")} cannot be trusted. ${
+    correction === "CR1" ? "There are too few clusters." : "There are too few clusters, or a few of them decide the result."}`;
+};
+// The coefficients of a regression with fewer than 4 df, of those that have a robust test
+export const lowDfNote = reg => reg.isClustered ? lowDf(reg.colNames.filter((_, j) => fewDf(reg.robustDf[j]) && isFinite(reg.robustP[j])).map(termLabel), reg.correction) : "";
+// The same for the tests for bias. The names of the tests are those of the tables
+const BIAS_TESTS = [["Egger’s test", "egger", "Intercept"], ["FAT", "fatpet", "Slope"], ["PET", "fatpet", "Intercept"]];
+export const biasCorrectionNote = args => {
+  const r = [args.egger, args.fatpet].find(x => x?.clustersUsed);
+  return r ? `Cluster-robust versions of Egger’s test, FAT and PET: ${correctionName(r.correction, "C − 2")}.` : "";
+};
+export const biasLowDfNote = args => lowDf(BIAS_TESTS.filter(([, key, coef]) => fewDf(args[key]?.[`robust${coef}Df`]) && isFinite(args[key][`robust${coef}P`])).map(([name]) => name),
+  (args.egger ?? args.fatpet)?.correction, "The cluster-robust version", ["p-value"]);
 // Does leaving out a study change whether p < .05? row, full: of leaveOneOut(). Not if one of them has no test
 export const changesSignificance = (row, full) => isFinite(row.pval) && isFinite(full.pval) && row.significant !== (full.pval < 0.05);
 // Below the leave-one-out table and the influence diagnostics. rows: of leaveOneOut() or influenceDiagnostics()
@@ -199,14 +226,15 @@ export const noWaapTest = r => isFinite(r?.p) ? "" : !(r?.k > 1) ? "one study"
 
 const anyCluster = studies => studies.some(s => !s.filled && s.cluster?.trim());
 
-// Why there is no cluster-robust interval although clusters were entered; null if there is one, or no clusters.
+// Why there is no cluster-robust interval although clusters were entered, or why it cannot be trusted; null if neither, or no clusters.
 // what: what `m` is the result of, for a GLMM: clusterProblem(reg, studies, "regression")
 export function clusterProblem(m, studies, what = "pooled result") {
   if (!anyCluster(studies)) return null;
   if (m.isMH || m.isPeto) return { severity: "info", text: "Cluster-robust SE is not available for M-H/Peto methods." };
   if (m.isGLMM) return { severity: "info", text: `The ${what} does not use the clusters: a GLMM has no cluster-robust SE.` };
   return m.robustError ? { severity: "warn", text: `Cluster-robust SE: ${m.robustError}` }
-    : m.isClustered && isNaN(m.robustSE) ? { severity: "warn", text: `Cluster-robust SE: ${noPooledRobustSE(m.robustUndetermined)}` } : null;
+    : m.isClustered && isNaN(m.robustSE) ? { severity: "warn", text: `Cluster-robust SE: ${noPooledRobustSE(m.robustUndetermined)}` }
+    : m.isClustered && fewDf(m.robustDf) ? { severity: "warn", text: lowDf(["the pooled effect"], m.correction) } : null;
 }
 
 // How the groups were pooled, where it differs from the main analysis. Below the subgroup table and the orchard plot
@@ -305,13 +333,13 @@ export function summaryData(args) {
     ...(m.dist ? [[m.dist === "t" ? `<em>t</em>(${m.df})-statistic` : `${m.dist}-statistic`, `${fmt(m.stat)}, <em>p</em> ${fmtP_APA(m.pval)}`]] : []),
     ...(m.isClustered ? [[
       `Robust ${widthCiLabel} (C = ${m.clustersUsed} clusters)`,
-      `${fmtInterval(profile.transform(m.robustCiLow), profile.transform(m.robustCiHigh))}  ·  ${seName(profile)} = ${fmtEst(m.robustSE)}  ·  ${robustT(m.robustDf)} = ${fmt(m.robustStat)}, <em>p</em> ${fmtP_APA(m.robustPval)}${m.allSingletons ? "  ·  all singletons (HC-robust)" : ""}`,
+      `${fmtInterval(profile.transform(m.robustCiLow), profile.transform(m.robustCiHigh))}  ·  ${seName(profile)} = ${fmtEst(m.robustSE)}  ·  ${robustT(m.robustDf, m.correction)} = ${fmt(m.robustStat)}, <em>p</em> ${fmtP_APA(m.robustPval)}${m.allSingletons ? "  ·  all singletons (HC-robust)" : ""}`,
     ]] : []),
   ];
 
   const note = isMHorPeto
     ? `Fixed-effect pooling (${methodLabel}) — RE estimate, τ², and prediction interval not applicable. FE = fixed effect; CI = confidence interval.`
-    : `FE = fixed effect${m.isGLMM ? " (the same model with τ² = 0)" : ""}; RE = random effects; CI = confidence interval; PI = prediction interval${isFinite(m.predLow) ? ` (Higgins et al., 2009, with ${ciMethod === "normal" ? "the normal distribution" : "t(k − 1)"} instead of t(k − 2))` : ""}.${cles ? ` CLES = common language effect size = Φ(g/√2)${cles.rough ? "" : "; probability that a randomly drawn score from group 1 exceeds group 2"} (McGraw & Wong, 1992).` : ""}${sentence(noSpreadNote(m))}${m.isClustered ? " Robust CI uses cluster-robust (sandwich) standard errors." : ""}${m.isGLMM ? sentence(GLMM_NOTE) + (rows.some(([, v]) => v.includes("∞")) ? " ∞ = no limit on that side." : "") + sentence(leftOutNote(m)) : ""}`;
+    : `FE = fixed effect${m.isGLMM ? " (the same model with τ² = 0)" : ""}; RE = random effects; CI = confidence interval; PI = prediction interval${isFinite(m.predLow) ? ` (Higgins et al., 2009, with ${ciMethod === "normal" ? "the normal distribution" : "t(k − 1)"} instead of t(k − 2))` : ""}.${cles ? ` CLES = common language effect size = Φ(g/√2)${cles.rough ? "" : "; probability that a randomly drawn score from group 1 exceeds group 2"} (McGraw & Wong, 1992).` : ""}${sentence(noSpreadNote(m))}${m.isClustered ? ` Robust CI = CI with a cluster-robust (sandwich) SE, ${correctionName(m.correction, "C − 1")}.` : ""}${m.isGLMM ? sentence(GLMM_NOTE) + (rows.some(([, v]) => v.includes("∞")) ? " ∞ = no limit on that side." : "") + sentence(leftOutNote(m)) : ""}`;
 
   return {
     settings,
@@ -353,7 +381,7 @@ export function pubBiasData(args) {
   const why = (text, reason) => reason ? `${text ?? "—"} (${reason})` : text;
   const effect = r => withCI(r?.intercept, r?.interceptSE, r?.df, profile.transform, seName(profile));
   const robust = (name, r, coef, seLabel = "SE") => r?.clustersUsed
-    ? [[`${name}, cluster-robust (C = ${r.clustersUsed})`, why(`${seLabel} = ${fmtSE(r[`robust${coef}SE`])}`, noRobustBiasTest(r, coef)), fmtP(r[`robust${coef}P`])]] : [];
+    ? [[`${name}, cluster-robust (C = ${r.clustersUsed})`, why(`${seLabel} = ${fmtSE(r[`robust${coef}SE`])}${isFinite(r[`robust${coef}Z`]) ? `, ${robustT(r[`robust${coef}Df`], r.correction)} = ${fmt(r[`robust${coef}Z`])}` : ""}`, noRobustBiasTest(r, coef)), fmtP(r[`robust${coef}P`])]] : [];
 
   const rows = [
     ["Egger’s test (intercept)", why(withCI(egger?.intercept, egger?.se, egger?.df), noBiasTest(egger)), fmtP(egger?.p)],
@@ -406,7 +434,7 @@ export function pubBiasData(args) {
     + "WAAP-WLS = weighted average of the studies with enough power (at least 80%), by unrestricted weighted least squares; "
     + "Henmi-Copas = CI around the fixed-effect estimate with the τ² of DerSimonian-Laird (DL), less sensitive to publication bias than the usual random-effects CI, but not corrected for it. "
     + "— = no value; where a test cannot be done, the column before <em>p</em> says why."
-    + sentence(pubBiasIvNote(args.ivMethod));
+    + sentence(biasCorrectionNote(args)) + sentence(biasLowDfNote(args)) + sentence(pubBiasIvNote(args.ivMethod));
 
   return { headers: ["Test", "Statistic", "<em>p</em>"], rows, note, lines: [fsnLine, `Trim & Fill: ${trimFillText(args)}`] };
 }
@@ -945,7 +973,7 @@ export function regressionData(args) {
 
   const coefHeaders = ["Predictor", "β", "SE", statLabel, "<em>p</em>", widthCiLabel];
   if (hasVif) coefHeaders.push("VIF");
-  if (hasRobust) coefHeaders.push("Rob. SE", "Rob. <em>t</em>", "Rob. <em>p</em>", `Rob. ${widthCiLabel}`);
+  if (hasRobust) coefHeaders.push("Rob. SE", "Rob. <em>t</em>", "Rob. df", "Rob. <em>p</em>", `Rob. ${widthCiLabel}`);
 
   const coefRows = reg.colNames.map((name, j) => {
     const [lo, hi] = reg.ci[j];
@@ -959,6 +987,7 @@ export function regressionData(args) {
       cells.push(
         fmtSE(reg.robustSE[j]),
         fmt(reg.robustZ?.[j]),
+        robustDf(reg.robustDf[j], reg.correction),
         fmtP(reg.robustP?.[j]),
         fmtInterval(rci[0], rci[1], fmtBy(reg.robustSE[j])),
       );
@@ -967,13 +996,10 @@ export function regressionData(args) {
   });
 
   const R2str    = reg.p > 1 && isFinite(reg.R2) ? ` <em>R</em>² = ${fmtPct(reg.R2 * 100)}.` : "";
-  const clusterNote = hasRobust
-    ? ` Cluster-robust SE (CR1): C = ${reg.clustersUsed} cluster${reg.clustersUsed === 1 ? "" : "s"}${reg.allSingletons ? "; all singletons (HC-robust)" : ""}.`
-    : "";
   const coefNote = `β = unstandardised regression coefficient. SE = standard error. CI = confidence interval. `
     + `<em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${fmtP_APA(reg.QEp)}.`
     + (reg.p > 1 ? ` <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> ${fmtP_APA(reg.QMp)}.` : "")
-    + R2str + (args.m?.isMH || args.m?.isPeto ? sentence(inverseVarianceNote(args)) : "") + sentence(exactFitNote(reg)) + clusterNote + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres))
+    + R2str + (args.m?.isMH || args.m?.isPeto ? sentence(inverseVarianceNote(args)) : "") + sentence(exactFitNote(reg)) + (hasRobust ? sentence(clusterNote(reg)) + sentence(lowDfNote(reg)) : "") + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres))
     + (isFinite(reg.AIC) && regressionCompare(regressionMethod(args.method)) === AIC_APPROXIMATE ? ` ${AIC_APPROXIMATE}.` : "") + sentence(regressionModelNote(reg)) + sentence(regressionStudyNote(reg, args.studies)) + (reg.isGLMM ? sentence(clusterProblem(reg, args.studies, "regression")?.text) : "");
 
   const metaLine  = `k = ${reg.k}  ·  ${method}  ·  ${ciLabel}  ·  τ² = ${fmtEst(reg.tau2)}  ·  I² = ${fmtPct(reg.I2)}`;
@@ -1215,7 +1241,7 @@ export function rveData(args) {
   const rows = [
     ["Pooled estimate", `${fmtEst(est)}, ${widthCiLabel} ${fmtInterval(lo, hi)}`],
     [seName(profile), fmtEst(rveResult.se)],
-    [robustT(rveResult.df), fmt(rveResult.t)],
+    [robustT(rveResult.df, rveResult.correction), fmt(rveResult.t)],
     ["<em>p</em>", fmtP(rveResult.p)],
     ...weightRows,
     ["m (clusters)", String(rveResult.kCluster)],
@@ -1223,9 +1249,9 @@ export function rveData(args) {
     ...(args.m ? [["RE (cluster-robust), for comparison", `${fmtEst(profile.transform(args.m.RE))}  ·  RVE estimate is ${rveDirection(rveResult, args.m)}`]] : []),
   ];
   const note = isHier
-    ? "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). HIER MoM: τ² (between-cluster) and ω² (within-cluster) estimated via method-of-moments; weights = 1/(vⱼ + τ² + ω²); sandwich SE scale m/(m−p)."
-    : "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). CORR: the effects in a cluster have correlated sampling errors; τ² (between-cluster) estimated via method-of-moments, with the assumed ρ; weights = 1/(kᵢ(v̄ᵢ + τ²)), with kᵢ the number and v̄ᵢ the mean variance of the effects in cluster i; sandwich SE scale m/(m−p).";
-  return { headers: ["Parameter", "Value"], rows, note: note + sentence(rveNote(rveResult)) };
+    ? "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). HIER MoM: τ² (between-cluster) and ω² (within-cluster) estimated via method-of-moments; weights = 1/(vⱼ + τ² + ω²); robust SE: "
+    : "RVE = robust variance estimation (Hedges, Tipton & Johnson, 2010). CORR: the effects in a cluster have correlated sampling errors; τ² (between-cluster) estimated via method-of-moments, with the assumed ρ; weights = 1/(kᵢ(v̄ᵢ + τ²)), with kᵢ the number and v̄ᵢ the mean variance of the effects in cluster i; robust SE: ";
+  return { headers: ["Parameter", "Value"], rows, note: `${note}${correctionName(rveResult.correction, "m − 1")}.${sentence(rveNote(rveResult))}` };
 }
 
 // ---------------------------------------------------------------------------

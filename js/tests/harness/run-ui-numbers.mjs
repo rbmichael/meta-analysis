@@ -68,8 +68,9 @@ level("95");
 removeTag("modTags", "ablat");
 
 console.log("--- RVE with ρ = 0 ---");
-// robumeta: robu(yi ~ 1, data = d, studynum = rep(1:5, length.out = 13), var.eff.size = vi, rho = 0, small = FALSE); with ρ = 0.8, τ² = 0.371
+// robumeta: robu(yi ~ 1, data = d, studynum = rep(1:5, length.out = 13), var.eff.size = vi, rho = 0, small = FALSE), so CR1; with ρ = 0.8, τ² = 0.371
 fill("OR", bcg(i => `c${i % 5}`));
+choose("clusterCorrection", "CR1");
 choose("rveRho", "0");
 await run();
 chk("is calculated with 0, not 0.8", screenText("rveSummary").includes("ρ = 0.000") && screenText("rveSummary").includes("τ² = 0.360") && screenText("rveSummary").includes("[0.356, 0.577]"), screenText("rveSummary"));
@@ -96,7 +97,86 @@ for (const [where, effect, tau2, omega2, ci] of NESTED) {
 chk("the hint under the setting has the same names", $("rveHierHint").textContent.includes("τ² (between-cluster) and ω² (within-cluster)"), $("rveHierHint").textContent);
 for (const [id, body] of [["rve.model", HELP["rve.model"].body], ["guide-rve", GUIDE.flatMap(s => s.topics).find(t => t.id === "guide-rve").body]])
   chk(`${id}: and so has the text`, /between clusters \((variance )?τ²\)[^.]*within (a cluster|clusters) \((variance )?ω²\)/.test(body.replace(/\s+/g, " ")));
-choose("rveWeighting", "corr");
+choose("rveWeighting", "corr"); choose("clusterCorrection", "CR2");
+
+console.log("--- Cluster-robust SEs: CR2 with Satterthwaite df, CR1 with C − p df ---");
+// All numbers from clubSandwich, metafor and robumeta: scripts/crosscheck_cluster.R, with the R calls
+{
+  const f = v => v !== 0 && Math.abs(v) < 0.00095 ? v.toFixed(1 - Math.floor(Math.log10(Math.abs(v)))) : v.toFixed(3), p3 = v => v < 0.001 ? "< .001" : v.toFixed(3).slice(1), running = v => v < 0.001 ? "< .001" : `= ${p3(v)}`;
+  const { datasets } = JSON.parse(readFileSync(new URL("../crosscheck_cluster.json", import.meta.url))), few = "There are too few clusters, or a few of them decide the result.";
+  const shownPanel = id => screenText(id).replace(/\u00a0/g, " ").replace(/ \| /g, " ");
+  // The rows of the coefficients, as they are in the text of a report
+  const tableRows = () => [...$("regressionPanel").querySelectorAll("tr")].map(r => [...r.cells].map(c => c.textContent.trim()).join(" | "));
+  // With both datasets x + g has coefficients with fewer than 4 df: 3.97 in the second, which must not be shown as 4.0
+  for (const [name, correction, L] of [["konstantopoulos2011", "CR2", "95"], ["konstantopoulos2011", "CR2", "90"], ["konstantopoulos2011", "CR1", "95"], ["bcg, random or not", "CR2", "95"]]) {
+    const { data: { yi, vi, cluster, x, g }, cases } = datasets.find(d => d.name === name), C = new Set(cluster).size, at = `${name}, ${correction}, ${L}%`;
+    const of = label => { const c = cases.find(c => c.label === label), r = c[correction]; return { names: c.colNames, low: c.colNames.filter((_, j) => r.df[j] < 4),
+      rows: c.colNames.map((_, j) => ({ se: f(r.se[j]), t: f(r.t[j]), df: correction === "CR1" ? String(r.df[j]) : r.df[j].toFixed(r.df[j] < 4 && r.df[j] > 3.95 ? 2 : 1), p: r.p[j], ci: `[${f(r[`lo${L}`][j])}, ${f(r[`hi${L}`][j])}]` })) }; };
+    fill("GENERIC", yi.map((y, i) => [`S${i + 1}`, y, vi[i], "", `c${cluster[i]}`]));
+    addModerator("x", x);
+    $("modType").value = "categorical"; addModerator("g", g); $("modType").value = "linear";
+    choose("clusterCorrection", correction); level(L);
+    await run();
+    const both = [htmlText(await report()), await wordText()], problems = [], named = { CR2: () => "CR2 with Satterthwaite df", CR1: df => `CR1 with ${df} df` }[correction];
+    const want = (where, screen, inReport = screen) => { if (!(Array.isArray(screen) ? screen : [screen]).every(s => shownPanel(where).includes(s))) problems.push(`${where} lacks ${screen}: ${shownPanel(where).slice(0, 600)}`);
+      both.forEach((t, i) => { if (!t.includes(inReport)) problems.push(`${["HTML", "Word"][i]} lacks ${inReport}`); }); };
+    const [m] = of("pooled").rows, [pet, fat] = of("fat").rows, [rve] = of("rve CORR 1").rows, reg = of("x+g"), singletons = C === yi.length ? "; all singletons (HC-robust)" : "";
+    want("results", `Robust ${L}% CI ${m.ci} SE = ${m.se} t(${m.df}) = ${m.t} p ${running(m.p)}`, `Robust ${L}% CI (C = ${C} clusters) | ${m.ci} · SE = ${m.se} · t(${m.df}) = ${m.t}, p ${running(m.p)}`);
+    want("results", `Cluster-robust SEs: ${named("C − 1")}; C = ${C} clusters${singletons}.`, `Robust CI = CI with a cluster-robust (sandwich) SE, ${named("C − 1")}.`);
+    want("rveSummary", [`${L}% CI ${rve.ci} SE = ${rve.se} t(${rve.df}) = ${rve.t} p ${running(rve.p)}`, `robust SE: ${named("m − 1")}`], `| SE | ${rve.se} | t(${rve.df}) | ${rve.t} | p | ${p3(rve.p)} |`);
+    want("rveSummary", rve.ci, `robust SE: ${named("m − 1")}.`);
+    reg.names.forEach((n, j) => { const { se, t, df, p, ci } = reg.rows[j], cells = `| ${se} | ${t} | ${df} | ${p3(p)} | ${ci}`;
+      if (!tableRows().some(r => r.startsWith(`${n} |`) && r.endsWith(cells))) problems.push(`screen lacks ${n} ${cells}: ${tableRows().join("\n")}`);
+      want("regressionPanel", n, `${cells} |`); });
+    const head = "| Rob. SE | Rob. t | Rob. df | Rob. p |";
+    if (!tableRows()[0].includes(head)) problems.push(`screen: ${tableRows()[0]}`);
+    want("regressionPanel", "Rob. df", head);
+    want("regressionPanel", `Cluster-robust SEs: ${named("C − p")}; C = ${C} clusters${singletons}.`);
+    // Egger's intercept is the coefficient of the SE, as the slope of FAT
+    for (const [test, r, label] of [["Egger’s test", fat, "robust"], ["FAT", fat, "FAT,rob"], ["PET", pet, "PET,rob"]])
+      want("pubBiasStats", `t(${r.df}) = ${r.t}, p${label} ${running(r.p)}`, `${test}, cluster-robust (C = ${C}) | SE = ${r.se}, t(${r.df}) = ${r.t} | ${p3(r.p)}`);
+    want("pubBiasStats", `Cluster-robust versions of Egger’s test, FAT and PET: ${named("C − 2")}.`);
+    chk(`${at}: pooled effect, RVE, regression and tests for bias, on screen and in both reports`, !problems.length, problems.join("\n    "));
+
+    const low = reg.low.length === reg.names.length ? "intercept, x and g:late" : "intercept", many = reg.low.length > 1;
+    const warnings = [["regressionPanel", many ? `The cluster-robust tests of ${low} have fewer than 4 df: their p-values and confidence intervals cannot be trusted. ${few}` : `The cluster-robust test of ${low} has fewer than 4 df: its p-value and confidence interval cannot be trusted. ${few}`],
+      ["pubBiasStats", `The cluster-robust version of PET has fewer than 4 df: its p-value cannot be trusted. ${few}`]];
+    const all = [...["results", "rveSummary", "regressionPanel", "pubBiasStats"].map(shownPanel), ...both];
+    chk(`${at}: ${correction === "CR2" ? "warnings only for the tests with fewer than 4 df" : "no warning, all have 8 df or more"}`, correction === "CR2" ? warnings.every(([id, w]) => shownPanel(id).includes(`⚠ ${w}`) && both.every(t => t.split(w).length === 2)) && all.join().split("fewer than 4 df").length === 7
+      : all.every(t => !t.includes("fewer than 4 df")), all.map(t => t.match(/.{60}fewer than 4 df.{80}/g)?.join(" / ")).join("\n    "));
+    ["x", "g"].forEach(n => removeTag("modTags", n));
+  }
+  level("95");
+
+  // HIER, and few clusters: every robust result has fewer than 4 df. robust(rma(Y, V, control = list(threshold = 1e-12)), cluster, clubSandwich = TRUE); robust(rma(Y, V, mods = ~ sqrt(V), method = "FE"), …)
+  const c = datasets.find(d => d.name === "hierdat"), [h] = c.cases.filter(x => x.label === "rve HIER 1").map(x => x.CR2);
+  fill("GENERIC", c.data.yi.map((y, i) => [`S${i + 1}`, y, c.data.vi[i], "", `c${c.data.cluster[i]}`]));
+  choose("rveWeighting", "hier");
+  await run();
+  chk("RVE with HIER, CR2", shownPanel("rveSummary").includes(`[${f(h.lo95[0])}, ${f(h.hi95[0])}] SE = ${f(h.se[0])} t(${h.df[0].toFixed(1)}) = ${f(h.t[0])} p = ${p3(h.p[0])}`), shownPanel("rveSummary"));
+  await inReports("RVE with HIER, CR2", `| SE | ${f(h.se[0])} | t(${h.df[0].toFixed(1)}) | ${f(h.t[0])} | p | ${p3(h.p[0])} |`);
+  choose("rveWeighting", "corr");
+  const Y = [.05, .12, .1, .2, .35, .3, .62, .7, .95, 1.1, 1.3, .15], V = [.01, .012, .015, .02, .04, .05, .08, .1, .14, .2, .25, .013];
+  fill("GENERIC", Y.map((y, i) => [`S${i + 1}`, y, V[i], "", `c${i % 4}`]));
+  await run();
+  const LOW = [["results", "Robust 95% CI [0.196, 0.303] SE = 0.017 t(2.9) = 15.068 p < .001", `The cluster-robust test of the pooled effect has fewer than 4 df: its p-value and confidence interval cannot be trusted. ${few}`],
+    ["rveSummary", "robust SE: CR2 with Satterthwaite df", `The cluster-robust test of the RVE estimate has fewer than 4 df: its p-value and confidence interval cannot be trusted. ${few}`],
+    ["pubBiasStats", "t(2.8) = 17.182, probust < .001", `The cluster-robust versions of Egger’s test, FAT and PET have fewer than 4 df: their p-values cannot be trusted. ${few}`]];
+  for (const [id, numbers, warning] of LOW) chk(`4 clusters, ${id}: the numbers, with the warning`, shownPanel(id).includes(numbers) && shownPanel(id).includes(`⚠ ${warning}`), shownPanel(id).slice(0, 900));
+  await inReports("4 clusters", ...LOW.map(([,, w]) => w), "[0.196, 0.303] · SE = 0.017 · t(2.9) = 15.068, p < .001", "Egger’s test, cluster-robust (C = 4) | SE = 0.171, t(2.8) = 17.182 | < .001", "PET, cluster-robust (C = 4) | SE = 0.032, t(2.9) = -7.110 | .006");
+
+  // Mantel-Haenszel and a GLMM have no robust pooled effect, but the tests for bias use the clusters and so the setting:
+  // d <- escalc("OR", dat.bcg); robust(rma(yi, vi, mods = ~ sqrt(vi), method = "FE", data = d), cluster = 1:13, clubSandwich = TRUE), and FALSE for CR1
+  const EGGER = [["CR2", "1.616", "t(7.9) = -1.451", ".185"], ["CR1", "1.285", "t(11) = -1.825", ".095"]];
+  fill("OR", bcg(i => `c${i}`));
+  for (const method of ["MH", "Peto", "GLMM"]) for (const [correction, se, t, p] of EGGER) {
+    choose("tauMethod", method); choose("clusterCorrection", correction);
+    await run();
+    chk(`${method}, ${correction}: Egger's test uses the clusters`, shownPanel("pubBiasStats").includes(`${t}, probust = ${p}`) && !shownPanel("results").includes("Cluster-robust SEs:"), shownPanel("pubBiasStats").slice(0, 500));
+    await inReports(`${method}, ${correction}`, `Egger’s test, cluster-robust (C = 13) | SE = ${se}, ${t} | ${p}`);
+  }
+  choose("tauMethod", "REML"); choose("clusterCorrection", "CR2");
+}
 
 console.log("--- Confidence level of the sensitivity tables ---");
 // leave1out(rma(yi, vi, data = d, level = 90), transf = exp); rma(yi, vi, data = d, method = "DL", level = 90)

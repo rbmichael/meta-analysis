@@ -1264,29 +1264,28 @@ model (intercept only, design matrix <strong>X</strong> = <strong>1</strong><sub
       g<sub>c</sub> = Σ<sub>i∈c</sub> w<sub>i</sub> ê<sub>i</sub>.</li>
   <li>Sum of squares: B = Σ<sub>c</sub> g<sub>c</sub>².</li>
   <li>Robust variance: V<sub>rob</sub> = B / W², where W = Σw<sub>i</sub>.</li>
-  <li>Apply the small-sample correction: multiply by C / (C − 1).</li>
+  <li>With CR1, apply the small-sample correction: multiply by C / (C − 1).</li>
 </ol>
+<p>CR2, the default, corrects the residuals of each cluster instead, before step 2 (Tipton, 2015). Choose the correction in the settings, under <em>Clusters</em>.</p>
 <p>For meta-regression with a <em>p</em>-column design matrix, the formula
 generalises to V<sub>rob</sub> = (X′WX)<sup>−1</sup> B (X′WX)<sup>−1</sup>
 with g<sub>c</sub> a <em>p</em>-vector and B = Σ<sub>c</sub> g<sub>c</sub> g<sub>c</sub>′,
-multiplied by C / (C − p), as in metafor's <code>robust()</code>. The CR1 estimator of
+with CR1 multiplied by C / (C − p), as in metafor's <code>robust()</code>. The CR1 estimator of
 <code>clubSandwich</code> uses C / (C − 1) instead, so it is slightly smaller when p &gt; 1.</p>
 
 <h4>Confidence intervals and degrees of freedom</h4>
-<p>The robust CI and p-value use a t-distribution with C − p degrees of freedom
+<p>With CR2, the robust CI and p-value use a t-distribution with Satterthwaite degrees of freedom, estimated for each coefficient. They are low if
+few clusters decide the result; with fewer than 4, do not trust the CI and p-value (Tipton, 2015). With CR1 there are C − p degrees of freedom
 (p = 1 for the pooled estimate, p = number of regression coefficients for
 meta-regression).</p>
 <p>A robust SE can be missing (&ldquo;—&rdquo;). It is estimated from the residuals, so there is
 none if the studies behind a coefficient have no residuals: all effects are equal, or the
 reference category has only one study.</p>
 <p><strong>Recommendation:</strong> prefer at least C ≥ 10 clusters. With
-fewer clusters the t-correction may still under-cover; consider a sensitivity
-analysis using Satterthwaite-corrected df from the
-<code>clubSandwich</code> R package.</p>
+fewer clusters the intervals of CR1 are too narrow; use CR2, and look at its df.</p>
 
 <h4>If every row has its own cluster ID</h4>
-<p>There is then no dependence to correct for. The SE is still robust to wrong variances (the HC1
-estimator; White, 1980), and can be somewhat larger or smaller than the model-based SE. The results say
+<p>There is then no dependence to correct for. The SE is still robust to wrong variances (White, 1980; the HC2 estimator with CR2, HC1 with CR1), and can be somewhat larger or smaller than the model-based SE. The results say
 that it is HC-robust, not cluster-robust.</p>
 
 <h4>Comparison with multivariate meta-analysis</h4>
@@ -1303,9 +1302,8 @@ estimator does not need them.</p>
       corrected. If the clustering structure also biases the estimate
       (e.g. severe imbalance in cluster sizes), a multivariate model is
       more appropriate.</li>
-  <li>With very few clusters (C &lt; 10) the t-correction may not fully
-      restore nominal coverage; bootstrap methods or clubSandwich's
-      Satterthwaite df are preferable in that regime.</li>
+  <li>With few clusters (C &lt; 10) the intervals of CR1 are too narrow. Those of CR2 are better, but
+      not reliable with fewer than 4 df.</li>
   <li>Not applicable to M-H/Peto methods, which do not use a WLS regression
       model. A note is shown in the results panel when these methods are
       selected alongside a cluster column.</li>
@@ -1344,18 +1342,18 @@ the weights w<sub>i</sub> = W<sub>i</sub>/k<sub>i</sub>:</p>
 <pre>Q  = Σw<sub>i</sub>(y<sub>j</sub> − β₀)²
 R  = ΣW<sub>i</sub> · (1 + ρ(k<sub>i</sub> − 1))/k<sub>i</sub>
 τ² = (Q − m + R/ΣW<sub>i</sub>) / (ΣW<sub>i</sub> − ΣW<sub>i</sub>²/ΣW<sub>i</sub>), or 0 if this is negative</pre>
-<p>This is the method that Hedges, Tipton &amp; Johnson recommend, and <code>robu(..., modelweights = "CORR", small = FALSE)</code> in the R package robumeta.</p>
+<p>This is the method that Hedges, Tipton &amp; Johnson recommend, and <code>robu(..., modelweights = "CORR")</code> in the R package robumeta.</p>
 <h4>HIER MoM: true effects that vary between and within clusters</h4>
 <p>For example for clusters of several studies by the same laboratory. The true effects vary between clusters (variance τ²) and between the effects within a cluster (variance ω²). Both are estimated with the
 method of moments, and study j has the weight 1/(v<sub>j</sub> + τ² + ω²). ρ is not used. This is
-<code>robu(..., modelweights = "HIER", small = FALSE)</code> in robumeta. If every cluster has only one effect, the two cannot be told apart: τ² is then their sum, and ω² is 0.</p>
+<code>robu(..., modelweights = "HIER")</code> in robumeta. If every cluster has only one effect, the two cannot be told apart: τ² is then their sum, and ω² is 0.</p>
 
 <h4>Standard error</h4>
 <p>The estimate is β̂ = Σb<sub>i</sub> / ΣA<sub>i</sub>, where A<sub>i</sub> is the sum of the weights in cluster <em>i</em> and b<sub>i</sub> that of the
-weighted effects. The sum of the weighted residuals of the cluster is g<sub>i</sub> = b<sub>i</sub> − β̂·A<sub>i</sub>. Then:</p>
+weighted effects. The sum of the weighted residuals of the cluster is g<sub>i</sub> = b<sub>i</sub> − β̂·A<sub>i</sub>. With the correction CR1:</p>
 <pre>V̂(β̂) = m/(m−1) · Σg<sub>i</sub>² / (ΣA<sub>i</sub>)²</pre>
-<p>where m is the number of clusters. The factor m/(m−1) is that of metafor's <code>robust()</code> and of robumeta.
-The CI uses a t-distribution with m − 1 degrees of freedom.
+<p>where m is the number of clusters. The factor m/(m−1) is that of metafor's <code>robust()</code> and of robumeta with <code>small = FALSE</code>.
+The CI then uses a t-distribution with m − 1 degrees of freedom. By default the app uses CR2 with Satterthwaite degrees of freedom instead, as robumeta does; choose the correction in the settings, under <em>Clusters</em>.
 If all effects are equal there are no residuals, and so no SE (&ldquo;—&rdquo;).</p>
 
 <h4>Comparison with cluster-robust SE</h4>
@@ -1385,8 +1383,7 @@ The default of 0.80 is also that of robumeta. To check, run the analysis with se
 <ul>
   <li>RVE gives one pooled effect. It does not use moderators: with moderators, use the cluster-robust SEs of the
   <a href="#guide-metaregression">meta-regression</a>.</li>
-  <li>With few clusters the SE can still be too small. The better corrections for that (CR2, with Satterthwaite
-  degrees of freedom; Tipton, 2015) are not in the app; use robumeta or <em>clubSandwich</em> in R.</li>
+  <li>With few clusters the SE of CR1 is too small. CR2 is better, but do not trust its CI and p-value with fewer than 4 df (Tipton, 2015).</li>
   <li>Not available with Mantel-Haenszel, Peto or a <a href="#guide-glmm">GLMM</a>.</li>
 </ul>`,
         citations: [
@@ -3784,6 +3781,7 @@ export const HELP_TO_GUIDE = {
   "tau.GLMM":            "guide-glmm",
   "cluster.id":          "guide-cluster-robust",
   "cluster.robust":      "guide-cluster-robust",
+  "cluster.correction":  "guide-cluster-robust",
   "rve.model":           "guide-rve",
   "threelevel.model":    "guide-three-level",
   "threelevel.tau2":     "guide-three-level",

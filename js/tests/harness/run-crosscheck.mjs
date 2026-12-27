@@ -146,7 +146,7 @@ export function runCrosscheck(log = console.log) {
       return { est: m.FE, se: m.seFE, Q: m.Q, p: m.pval };
     }
     if (kind.startsWith("RVE ")) {
-      const { coefs, tau2, omega2 } = rvePooled(s, { rho: 0.8, omega2: kind.startsWith("RVE HIER") ? "MoM" : 0, moderators: kind.endsWith(", moderator") ? ["x"] : kind.endsWith("moderators") ? ["x", "z"] : [] });
+      const { coefs, tau2, omega2 } = rvePooled(s, { rho: 0.8, omega2: kind.startsWith("RVE HIER") ? "MoM" : 0, moderators: kind.endsWith(", moderator") ? ["x"] : kind.endsWith("moderators") ? ["x", "z"] : [], correction: "CR1" });
       return { tau2, omega2, est: coefs.map(c => c.est), se: coefs.map(c => c.se), lo: coefs.map(c => c.ci[0]), hi: coefs.map(c => c.ci[1]), p: coefs.map(c => c.p) };
     }
     if (name === "Shown") {                 // the numbers on the scale that is shown, with limits that no proportion or R² can have

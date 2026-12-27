@@ -400,6 +400,20 @@
             </div>
           </div>
 
+          <!-- Clusters (shown when there are Cluster IDs, with every method) -->
+          <div class="settings-section" id="clusterSettings" style="display:none">
+            <span class="settings-group-label">Clusters<button class="help-btn" data-help="cluster.correction" title="Help">?</button></span>
+            <div class="settings-section-controls">
+              <label class="inline">Cluster-robust SEs:
+                <select id="clusterCorrection">
+                  <option value="CR2" selected>CR2 with Satterthwaite df (default)</option>
+                  <option value="CR1">CR1 with C − p df</option>
+                </select>
+              </label>
+            </div>
+            <p class="settings-hint">For all results that use the Cluster IDs, except the three-level model. C = number of clusters, p = number of coefficients.</p>
+          </div>
+
           <!-- RVE (shown when clusters present) -->
           <div class="settings-section" id="rveSettings" style="display:none">
             <span class="settings-group-label">RVE (robust variance estimation)<button class="help-btn" data-help="rve.model" title="Help">?</button></span>
@@ -1327,12 +1341,12 @@
         <tbody>
           <tr>
             <td><strong>Cluster-robust SE</strong></td>
-            <td>SE only (point estimate unchanged); sandwich estimator with correction C/(C − p) and a t-distribution, as in metafor's <code>robust()</code></td>
-            <td>—</td>
+            <td>SE only (point estimate unchanged); sandwich estimator with a t-distribution, corrected for few clusters: CR2 with Satterthwaite df, or CR1 with the factor C/(C − p) and C − p df, the default of metafor's <code>robust()</code></td>
+            <td>CR2 or CR1 (default CR2)</td>
           </tr>
           <tr>
             <td><strong>RVE</strong></td>
-            <td>Separate estimate with weights from a working model, and a sandwich SE with correction m/(m − 1). CORR: sampling errors in a cluster are correlated; HIER: true effects vary between and within clusters. Does not use moderators</td>
+            <td>Separate estimate with weights from a working model, and a sandwich SE with the same corrections, CR2 or CR1. CORR: sampling errors in a cluster are correlated; HIER: true effects vary between and within clusters. Does not use moderators</td>
             <td>CORR or HIER; with CORR also ρ, the correlation within a cluster (default 0.80)</td>
           </tr>
           <tr>
