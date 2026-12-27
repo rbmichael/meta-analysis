@@ -114,6 +114,9 @@ const tinyP = s => s.every(d => Math.abs(d.yi) / d.se > 5);
 const without = (f, s, i) => { const r = f(s.filter((_, j) => j !== i)), all = f(s); return r.rankDeficient || r.p < all.p; };       // without study i the model has one coefficient less
 // Without one cluster it could not be estimated, or that cluster has all the weight (more than 1 − 1e-10): the page says so
 const alone = (se, undetermined) => se.every((x, j) => Number.isFinite(x) || undetermined[j]);
+// A cluster-robust test without numbers gives the reason, and it must be true. cols: the columns that are tested
+const trueReason = (r, s, { reason, df1, F, df2, p }, cols) => reason === null ? [F, df2, p].every(Number.isFinite) : [F, df2, p].every(Number.isNaN) && {
+  no_coefficients: df1 === 0, undetermined: cols.some(j => r.robustUndetermined[j]), no_variance: onLine(r, s), few_clusters: df1 > 1 && r.robustDf.some(df => df < df1) }[reason] === true;
 const ALLOWED = [
   // The page says why, with a sentence below the table or instead of it
   [/^fail-safe N$|^WAAP|^all estimators$/, /./, "no studies: the page does not start the analysis", few(1)],
@@ -124,6 +127,8 @@ const ALLOWED = [
   [/^contrast|^regression KH cat$/, /^(stat|p|QM|QMp)$|^modTests/, "a moderator with one category has no coefficient", (r, s) => s === DATA["constant moderators"]],
   [/^regression|^interaction/, /^robust(SE|Z|P|Ci)\b/, "cluster-robust: no residuals", onLine],
   [/^regression|^interaction/, /^robust(SE|Z|P|Ci|Df)\b/, "cluster-robust: it rests on one cluster", r => alone(r.robustSE, r.robustUndetermined) && exactFitNote(r).includes("without one of the clusters")],
+  [/^regression|^interaction/, /^(robustQM|modTests\[\]\.robust)\.(F|df2|p)$/, "no cluster-robust test, for the reason it gives", (r, s) => trueReason(r, s, r.robustQM, r.colNames.map((_, j) => j).slice(1)) && r.modTests.every(t => trueReason(r, s, t.robust, t.colIdxs))],
+  [/^contrast/, /^robust\.(se|stat|df|p|ci\[\])$/, "no cluster-robust test of the contrast, for the reason it gives", (r, s) => { const g = A.metaRegression(s, REG.cat, "DL"); return { undetermined: g.robustUndetermined.slice(1).some(Boolean), no_variance: onLine(g, s), no_coefficients: g.p === 1 }[r.robust.reason] === true; }],
   [/^regression|^interaction/, /^stdResiduals\[\]$/, "a study that alone determines a coefficient has no residual", (r, s, f) => r.stdResiduals.every((x, i) => Number.isFinite(x) || without(f, s, i))],
   [/^location-scale/, /_gamma\[\]|^QM_scaleP?$|^scaleModTests/, "τ² is 0 for some or all studies: the page says that the scale coefficients cannot be estimated, or names those that cannot",
     r => r.convergence?.reason === "singular_hessian" && r.scaleColNames.filter((_, j) => !Number.isFinite(r.se_gamma[j])).join() === (r.convergence.withoutSE ?? r.scaleColNames).join()],

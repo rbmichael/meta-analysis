@@ -8,6 +8,9 @@
 //   robustOf(fit, row)
 //     From these: { se, df, undetermined } of any combination of the coefficients.
 //
+//   robustTest(fit, rows)
+//     From these: the test that several combinations are all 0, { F, df1, df2, p, reason }.
+//
 //   robustWlsResult(X, w, y, beta, clusterIds, { alpha, back, correction })
 //     Robust SE, df, test and interval of each coefficient of a WLS fit.
 //
@@ -20,22 +23,23 @@
 // The two corrections
 // -------------------
 //   "CR1"  the variance times C/(C − p), and t with C − p df: the default of metafor's robust()
-//   "CR2"  bias-reduced linearization with Satterthwaite df: Tipton (2015), Tipton & Pustejovsky (2015); clubSandwich, robust(clubSandwich = TRUE)
+//   "CR2"  bias-reduced linearization with Satterthwaite df: Tipton (2015), Tipton & Pustejovsky (2015); clubSandwich, robust(clubSandwich = TRUE).
+//          Tests of several coefficients: HTZ, an approximate Hotelling's T² (Tipton & Pustejovsky 2015)
 //
 // Dependencies
 // ------------
-//   linalg.js          — symmetricEigen, jacobiEigen
-//   glmm-regression.js — uncorrelated
-//   utils.js           — tCritical, tCDF
+//   linalg.js          — symmetricEigen, jacobiEigen, cholFactor
+//   glmm-regression.js — uncorrelated, testRows
+//   utils.js           — tCritical, tCDF, fTailP
 //   constants.js       — MIN_VAR
 //   analysis.js        — meta  (circular import: robust → analysis → robust via re-export;
 //                        safe because meta is only called inside robustMeta's function body,
 //                        never at module initialisation time)
 // =============================================================================
 
-import { symmetricEigen, jacobiEigen } from "../core/linalg.js";
-import { uncorrelated } from "./glmm-regression.js";
-import { tCritical, tCDF } from "../core/utils.js";
+import { symmetricEigen, jacobiEigen, cholFactor } from "../core/linalg.js";
+import { uncorrelated, testRows } from "./glmm-regression.js";
+import { tCritical, tCDF, fTailP } from "../core/utils.js";
 import { MIN_VAR } from "../core/constants.js";
 // Circular import — safe: meta() only called inside robustMeta function body.
 import { meta, resolveClusterIds } from "./analysis.js";
@@ -72,7 +76,8 @@ const cross = (A, B) => A[0].map((_, i) => B[0].map((_, j) => { let s = 0; for (
 //
 // Returns { error } if C < 2 or C ≤ p, or plain data for robustOf() and tests of several coefficients:
 //   C, p, correction, back, T, alone, allSingletons (each cluster has one study)
-//   clusters — for each cluster { score: s_c }, and with CR2 also K: K_c and H: H_c (p×p)
+//   estimate — the coefficients of the columns of U: T⁻¹·beta, so that a combination l′·beta is also u′·estimate
+//   clusters — for each cluster { score: s_c }, and with CR2 also K: K_c and H: H_c (p×p), and for a cluster of fewer than p studies G: G_c and U: U_c, of which H is made
 export function clusterRobust(X, w, y, beta, clusterIds, { back = null, correction = "CR1" } = {}) {
   const k = X.length, p = X[0].length, rowsOf = new Map();
   clusterIds.forEach((id, i) => { if (rowsOf.has(id)) rowsOf.get(id).push(i); else rowsOf.set(id, [i]); });
@@ -110,9 +115,12 @@ export function clusterRobust(X, w, y, beta, clusterIds, { back = null, correcti
     kept = kept.filter(([, value]) => value > 0);
     const along = kept.map(([v]) => own.map((_, j) => { let s = 0; for (let i = 0; i < v.length; i++) s += v[i] * Uc[i][j]; return s; }));
     const G = Uc.map((row, i) => row.map((_, j) => { let s = 0; for (let e = 0; e < kept.length; e++) s += kept[e][0][i] * along[e][j] / Math.sqrt(kept[e][1]); return theta[i] * s; }));
-    return { score: cross(G, rc).map(([s]) => s), K: kept.length ? cross(along, along) : own.map(row => row.map(() => 0)), H: cross(G, Uc) };
+    return { score: cross(G, rc).map(([s]) => s), K: kept.length ? cross(along, along) : own.map(row => row.map(() => 0)), H: cross(G, Uc), ...(rows.length < p ? { G, U: Uc } : {}) };
   });
-  return { C, p, correction, back, T, alone, clusters, allSingletons: C === k };
+  // T is upper triangular. From the last one back, so that a large intercept adds no rounding errors to the others
+  const estimate = Array(p).fill(0);
+  for (let j = p - 1; j >= 0; j--) { let s = beta[j]; for (let i = j + 1; i < p; i++) s -= T[j][i] * estimate[i]; estimate[j] = s / T[j][j]; }
+  return { C, p, correction, back, T, estimate, alone, clusters, allSingletons: C === k };
 }
 const DETERMINED = 1 - 1e-10;
 
@@ -138,6 +146,81 @@ function satterthwaite(clusters, u) {
     for (let d = 0; d < c; d++) squares += 2 * dot(h[c], h[d]) ** 2;
   });
   return trace ** 2 / squares;
+}
+
+// ================= TEST OF SEVERAL COMBINATIONS =================
+// H₀: every combination in `rows` is 0; rows as for robustOf(). The test depends on the space they span only, so it uses q combinations with that span that are uncorrelated
+// under the model and have variance 1: orthonormal u₁ … u_q. With b their estimates and V their robust covariance matrix, Q = b′V⁻¹b.
+//   CR1: F = Q/q with q and C − p df, as metafor's robust()
+//   CR2: HTZ (Tipton & Pustejovsky 2015, eqs. 6 to 10 and 14). D = Ω^(−½)·V·Ω^(−½) is treated as a Wishart matrix with η df, with the same total variance:
+//          η = q(q + 1)/Σ_st Var(d_st),  F = (η − q + 1)/(ηq)·Q  with q and η − q + 1 df.  For q = 1 it is the t test squared.
+//        Ω is the expected value of V under the model. It is not I (their CMC′) if a direction was left out of B, see above.
+//        With P_cd as above, now for two combinations s and t: P_cd(s,t) = [c = d]·u_s′K_c u_t − [c ≠ d]·(H_c′u_s)′(H_d′u_t), and eq. 8,
+//          Σ_st Var(d_st) = Σ_cd [ (Σ_s P_cd(s,s))² + Σ_st P_cd(s,t)·P_cd(t,s) ],  after the u are changed so that Ω = I.
+//        Any root of Ω gives the same sum, so that of Cholesky will do.
+//
+// Returns { F, df1, df2, p, reason }. df1 = q. If there is no test, F, df2 and p are NaN, and reason (otherwise null) is
+//   "no_coefficients"  there is nothing to test: `rows` is empty
+//   "undetermined"     some combination of the rows is not determined, see above. Also if each row itself is, or if it is only the difference of two of them
+//   "no_variance"      some combination has a robust variance of 0, but for rounding errors: the limit of robustOf(). Its studies have no residuals, or, with CR1, there are too few
+//                      clusters: the scores of the two clusters of a category with a slope of its own always cancel out
+//   "few_clusters"     η − q + 1 ≤ 0: too few clusters, or too unequal ones, for a test of q combinations. Only with CR2; with CR1 such a test can have a robust variance of 0
+//   "rounding"         rounding errors hide how many different combinations there are, as in testable()
+export function robustTest({ C, p, correction, T, estimate, alone, clusters }, rows) {
+  const q = rows.length, none = reason => ({ F: NaN, df1: q, df2: NaN, p: NaN, reason });
+  if (!q) return none("no_coefficients");
+  const all = rows.map((_, i) => i), inBeta = testRows(rows, all), U = inBeta && testRows(inBeta.map(row => T[0].map((_, j) => dot(row, T.map(t => t[j])))), all);
+  if (!U) return none("rounding");
+
+  if (alone.length) {                            // the combination that rests most on a single cluster
+    const along = alone.map(a => U.map(u => dot(u, a)));
+    if (Math.max(...symmetricEigen(cross(along, along)).values) > 1e-6) return none("undetermined");
+  }
+
+  // V = S′S for the scores S (C×q). S and b are turned until V is diagonal: twice, because the second time the small variances have all their digits
+  let S = clusters.map(c => U.map(u => dot(u, c.score))), b = U.map(u => dot(u, estimate));
+  for (let twice = 0; twice < 2; twice++) { const { vectors } = jacobiEigen(cross(S, S)); S = S.map(s => vectors.map(v => dot(v, s))); b = vectors.map(v => dot(v, b)); }
+  const factor = correction === "CR1" ? C / (C - p) : 1, variances = b.map((_, j) => factor * S.reduce((sum, s) => sum + s[j] ** 2, 0));
+  if (!variances.every(v => v > 100 * Number.EPSILON)) return none("no_variance");
+  const Q = b.reduce((s, x, j) => s + x * x / variances[j], 0);
+  if (correction === "CR1") return { F: Q / q, df1: q, df2: C - p, p: fTailP(Q / q, q, C - p), reason: null };
+
+  const eta = q === 1 ? satterthwaite(clusters, U[0]) : wishartDf(clusters, U), df2 = eta - q + 1;
+  if (Number.isNaN(eta)) return none("undetermined");
+  if (!(df2 > 1e-6)) return none("few_clusters");                      // it can be exactly 0, but for rounding errors
+  const F = df2 / (eta * q) * Q;
+  return { F, df1: q, df2, p: fTailP(F, q, df2), reason: null };
+}
+
+// η, for more than one combination
+function wishartDf(clusters, U) {
+  const q = U.length, p = U[0].length, expected = U[0].map((_, i) => U[0].map((_, j) => clusters.reduce((s, { K }) => s + K[i][j], 0)));
+  const L = cholFactor(U.map(u => { const half = expected.map(row => dot(row, u)); return U.map(v => dot(half, v)); }));             // of Ω
+  if (!L) return NaN;                            // not seen: Ω is close to I if every combination is determined
+  const W = U.map(u => u.slice());               // L⁻¹·U
+  W.forEach((w, s) => { for (let t = 0; t < s; t++) for (let j = 0; j < p; j++) w[j] -= L[s][t] * W[t][j]; for (let j = 0; j < p; j++) w[j] /= L[s][s]; });
+  return q * (q + 1) / totalVariance(clusters, W);
+}
+
+// Σ_st Var(d_st), pair by pair for the reason given at satterthwaite(). For c ≠ d, P_cd = L_c′·R_cR_d′·L_d with L_c = G_c·(u₁ … u_q) and R_c = U_c, which have a row per study. So its trace is
+// that of Z = R_cR_d′·L_dL_c′, and that of its square the trace of Z²: small matrices for small clusters, whatever q is. For a cluster of p or more studies, L_c = H_c′·(u₁ … u_q) and R_c = I
+function totalVariance(clusters, W) {
+  const q = W.length, p = W[0].length, flat = M => Float64Array.from(M.flat());
+  const parts = clusters.map(({ G, U, H }) => { const left = G ?? H[0].map((_, j) => H.map(row => row[j])); return { n: left.length, L: flat(left.map(g => W.map(w => dot(g, w)))), R: flat(U ?? H.map((_, i) => H.map((_, j) => +(i === j)))) }; });
+  const times = (A, B, n, m, size, out) => { for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { let x = 0; for (let l = 0; l < size; l++) x += A[i * size + l] * B[j * size + l]; out[i * m + j] = x; } };         // A·B′
+  const moment = (Z, n) => { let trace = 0, squares = 0; for (let i = 0; i < n; i++) { trace += Z[i * n + i]; for (let j = 0; j < n; j++) squares += Z[i * n + j] * Z[j * n + i]; } return trace ** 2 + squares; };
+  const RR = new Float64Array(p * p), LL = new Float64Array(p * p), Z = new Float64Array(p * p);
+  let total = 0;
+  clusters.forEach(({ K }, c) => {
+    total += moment(W.flatMap(w => { const half = K.map(row => dot(row, w)); return W.map(v => dot(half, v)); }), q);
+    const { n, L, R } = parts[c];
+    for (let d = 0; d < c; d++) {
+      const { n: m, L: Ld, R: Rd } = parts[d];
+      times(R, Rd, n, m, p, RR); times(L, Ld, n, m, q, LL); times(RR, LL, n, n, m, Z);
+      total += 2 * moment(Z, n);
+    }
+  });
+  return total;
 }
 
 // ================= EACH COEFFICIENT OF A WLS FIT =================

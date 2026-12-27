@@ -264,7 +264,8 @@ const selection = (name, fit, extra = {}) => ({ name, tol: 1e-4, not: { shift: "
 }, ...extra });
 const regression = (d, alpha, method = d.o.method) => metaRegression(d.studies, d.o.mods, method, d.o.ciMethod === "PL" ? "normal" : d.o.ciMethod, { alpha, interactions: d.o.by ?? [] });
 // Tests of a term that is also in an interaction change with the zero point of the other moderator, and with the reference category: they test another hypothesis
-const freeTerms = (o, tests) => tests.filter(m => !(o.by ?? []).some(b => b.termA === m.name || b.termB === m.name)).map(m => [m.QM, m.QMp, m.lrt]);
+const freeTerms = (o, tests, numbersOf = m => [m.QM, m.QMp, m.lrt]) => tests.filter(m => !(o.by ?? []).some(b => b.termA === m.name || b.termB === m.name)).map(numbersOf);
+const numbers = test => test && [test.F, test.df1, test.df2, test.p, test.reason];       // of a cluster-robust test
 
 // The iterations for τ² stop at a step of 1e-10 × max(1, typical variance): tau2Step() in tau2.js. Each step is at most about 0.95 of the one before: up to 20
 // times that is left. Compared with the variances that is most in the smallest units, because the typical variance is below 1 before the change of units
@@ -362,10 +363,11 @@ const STUDIES = [
   { name: "cluster-robust", tol: iterated, kinds: { RE: "loc", robustSE: "se", ci: "locCI", robustPval: "inv0", robustDf: "inv" }, run: (d, alpha) => { const r = robustMeta(d.studies, d.o.method, "normal", alpha); return { ...r, ci: [r.robustCiLow, r.robustCiHigh] }; } },
   { name: "cluster-robust, CR2", tol: iterated, kinds: { robustSE: "se", ci: "locCI", robustPval: "inv0", robustDf: "inv" }, run: (d, alpha) => { const r = robustMeta(d.studies, d.o.method, "normal", alpha, "CR2"); return { ...r, ci: [r.robustCiLow, r.robustCiHigh] }; } },
   // The SE and df of the regression line at each study do not depend on the zero point and unit of a moderator, or on the reference category. With as many coefficients as clusters there
-  // is an error instead
-  ...["CR1", "CR2"].map(correction => ({ name: `meta-regression, ${correction}`, tol: iterated, moderators: true, keep: ["lineSE", "lineDf", "error"], kinds: { se: "se", df: "inv", p: "inv", ci: "difCI", lineSE: "@se", lineDf: "@inv", error: "inv" }, run: (d, alpha) => {
+  // is an error instead. Nor does the joint test of all slopes, or that of a term that is not in an interaction
+  ...["CR1", "CR2"].map(correction => ({ name: `meta-regression, ${correction}`, tol: iterated, moderators: true, keep: ["lineSE", "lineDf", "error", "joint", "free"], kinds: { se: "se", df: "inv", p: "inv", ci: "difCI", lineSE: "@se", lineDf: "@inv", error: "inv", joint: "inv", free: "inv", terms: "inv" }, run: (d, alpha) => {
     const r = metaRegression(d.studies, d.o.mods, d.o.method, "normal", { alpha, interactions: d.o.by ?? [], correction }), fit = r.robustFit, line = at(r.Xf ?? d.studies, x => fit ? robustOf(fit, fit.back[0].map((_, i) => x.reduce((s, l, j) => s + l * fit.back[j][i], 0))) : { se: NaN, df: NaN });
-    return { error: r.robustError, se: r.robustSE, df: r.robustDf, p: r.robustP?.slice(1), ci: r.robustCi?.slice(1), lineSE: at(line, x => x.se), lineDf: at(line, x => x.df) };
+    return { error: r.robustError, se: r.robustSE, df: r.robustDf, p: r.robustP?.slice(1), ci: r.robustCi?.slice(1), lineSE: at(line, x => x.se), lineDf: at(line, x => x.df),
+      joint: numbers(r.robustQM), free: freeTerms(d.o, r.modTests, m => numbers(m.robust)), terms: r.modTests.map(m => numbers(m.robust)) };
   } })),
   { name: "RVE, CR2", tol: 1e-8, kinds: { se: "se", ci: "locCI", p: "inv0", df: "inv" }, run: (d, alpha) => rvePooled(d.studies, { rho: d.o.rho, alpha, omega2: d.o.form === "ML" ? "MoM" : 0, correction: "CR2" }) },
   { name: "RVE", tol: 1e-8, kinds: { est: "loc", se: "se", ci: "locCI", p: "inv0", df: "inv", omega2: "var", tau2: "var" }, run: (d, alpha) => rvePooled(d.studies, { rho: d.o.rho, alpha, omega2: d.o.form === "ML" ? "MoM" : 0 }) },

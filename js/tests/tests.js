@@ -4035,6 +4035,12 @@ export function runTests() {
     if (!ok) { console.error(`  FAIL fTailP(3,2,2) ≠ 1-fCDF(3,2,2): diff=${diff}`); fcdfPass = false; }
     else console.log("  ok  fTailP(3,2,2) = 1−fCDF(3,2,2) (correctness)");
   }
+  // The df of a cluster-robust joint test can be any number above 0. From R's pf(F, d1, d2, lower.tail = FALSE)
+  for (const [f, d1, d2, want] of [[3, 2, 0.05, 0.887013777907], [1e6, 3, 0.46, 0.03069108146577], [9.5, 10, 2.5, 0.06588432341169], [213, 7, 10000, 5.264554411131e-296], [1e10, 2, 60, 2.058911135645e-256]]) {
+    const got = fTailP(f, d1, d2), ok = Math.abs(got / want - 1) < 1e-9;
+    if (!ok) { console.error(`  FAIL fTailP(${f},${d1},${d2}): got ${got}, R ${want}`); fcdfPass = false; }
+    else console.log(`  ok  fTailP(${f},${d1},${d2}) = ${want}`);
+  }
 
   console.log(fcdfPass ? "\n✅ ALL fCDF TESTS PASSED" : "\n❌ SOME fCDF TESTS FAILED");
 

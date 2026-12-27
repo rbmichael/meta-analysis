@@ -7,7 +7,7 @@
 // =============================================================================
 
 // Circular imports — safe: these are only called inside function bodies.
-import { meta, glmmSubset, robustWlsResult, validStudies, resolveClusterIds, groupByCluster } from "./analysis.js";
+import { meta, glmmSubset, robustWlsResult, robustOf, robustTest, validStudies, resolveClusterIds, groupByCluster } from "./analysis.js";
 import { tau2Core_REML, tau2Core_ML, tau2Core_PM, tau2Core_DL, tau2Core_HS, tau2Core_HE, tau2Core_SJ, tau2Core_GENQ, tau2Core_GENQM, tau2Step } from "./tau2.js";
 import { wls, wlsCholesky, cholFactor, matInverse, logDet, numericalHessian, diagSE } from "../core/linalg.js";
 import { normalCDF, normalQuantile, tCDF, tCritical, fTailP, chiSquareCDF, chiSquareQuantile, median, sum, bisect, modValue, withoutNoise, fromTypical, typicalVariance as typicalOf } from "../core/utils.js";
@@ -499,7 +499,7 @@ function waldTest(b, V, df, s2 = 1) {
 // wald(colIdxs) gives [statistic, p]
 const termTests = (moderators, interactions, modColMap, wald) => [...moderators.map(m => m.key), ...interactions.map(ix => ix.name)].map((name, i) => {
   const colIdxs = modColMap[name] ?? [], [QM, QMp] = colIdxs.length ? wald(colIdxs) : [NaN, NaN];
-  return { name, interaction: i >= moderators.length, colIdxs, QM, QMdf: colIdxs.length, QMp };
+  return { name, interaction: i >= moderators.length, colIdxs, QM, QMdf: colIdxs.length, QMp, robust: null };
 });
 
 // Likelihood ratio test per term, added to each entry of modTests as {lrt, lrtDf, lrtP}: 2·(LL − LL without the columns of that term) ~ χ².
@@ -572,7 +572,7 @@ const noRegression = ({ colNames, modColMap, modKnots, modCentres, p }, k, cause
   zval: Array(p).fill(NaN), pval: Array(p).fill(NaN),
   ci: Array(p).fill([NaN, NaN]),
   tau2: NaN, QE: NaN, QEdf: k - p, QEp: NaN,
-  QM: NaN, QMdf: p - 1, QMp: NaN, modTests: [],
+  QM: NaN, QMdf: p - 1, QMp: NaN, robustQM: null, modTests: [],
   vif: Array(p).fill(NaN), maxVIF: NaN, I2: NaN,
   colNames, modColMap, modKnots, modCentres, k, p, rankDeficient: true, rankDeficientCause: cause,
   error
@@ -602,10 +602,12 @@ const noRegression = ({ colNames, modColMap, modKnots, modCentres, p }, k, cause
 //   QMdf       — df for QM (p − 1, i.e. excluding intercept)
 //   QMp        — p-value for QM
 //   modTests   — per-moderator omnibus tests (one entry per input moderator):
-//                  { name, interaction (true or false), colIdxs, QM, QMdf, QMp }
+//                  { name, interaction (true or false), colIdxs, QM, QMdf, QMp, robust }
 //                Same chi-sq/F logic as the global QM but restricted to each
 //                moderator's own columns.  Identical to global QM when there is
 //                exactly one moderator.  QMdf = 0 for degenerate moderators.
+//   robustQM, and `robust` of each entry of modTests — the same tests with the cluster-robust covariance matrix: { F, df1, df2, p, reason }, see
+//                robustTest() in robust.js; reason says why there is no test. null without cluster-robust results: no cluster IDs, robustError, a GLMM, or no fit
 //   vif        — p-length array; vif[0] = NaN (intercept), vif[j] = VIF for
 //                column j.  VIF_j = 1/(1 − R²_j) where R²_j is from unweighted
 //                OLS of X[:,j] on all other columns.  NaN when the auxiliary
@@ -627,7 +629,7 @@ const noRegression = ({ colNames, modColMap, modKnots, modCentres, p }, k, cause
 //   R2, tau2_0   — tau2_0 from a GLMM without moderators; NaN if that has no estimate
 //   lrt          — from GLMMs on the same studies; NaN if the model without the moderator has no estimate
 //   LL (= LL_ML) — with all constants; for OR and IRR conditional on the totals. Not comparable with that of another method. LL_REML: NaN
-//   stdResiduals — null; no fields of a cluster-robust SE, except isClustered: false
+//   stdResiduals — null; no fields of a cluster-robust SE, except isClustered: false and the tests, which are null
 //   The next three are there to say why there are no numbers (regressionProblem() in sections.js):
 //   colKinds     — for each column: "intercept", "category", "number" (a linear term), "curve" (of a poly or rcs moderator), "categories" (of an
 //                  interaction of two categorical moderators) or "interaction" (of another one)
@@ -764,6 +766,8 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
   // ---- Cluster-robust SEs for regression coefficients ----
   // Reads study.cluster from each study in rows (the filtered set used in the fit).
   const rob = rows.some(s => s.cluster?.trim()) ? robustWlsResult(Z, w, yi, gamma, resolveClusterIds(rows), { alpha, back, correction }) : {};
+  const slopes = back.slice(1), robustQM = rob.fit ? robustTest(rob.fit, slopes) : null;
+  if (rob.fit) for (const t of modTests) t.robust = t.colIdxs.length === slopes.length ? robustQM : robustTest(rob.fit, t.colIdxs.map(j => back[j]));
 
   // ---- Log-likelihood, AIC, BIC ----
   //
@@ -857,10 +861,11 @@ export function metaRegression(studies, moderators = [], method = "REML", ciMeth
     yi, vi,    // pass through for display
     // Model-fit indices
     LL, LL_ML, LL_REML, AIC, BIC, npar, kBIC,
-    // Cluster-robust fields (undefined when no clusters present), each with one value per coefficient. robustFit: for robustOf(), of any combination of them
+    alpha,
+    // Cluster-robust fields (undefined when no clusters present; the tests are then null), each with one value per coefficient. robustFit: for robustOf(), of any combination of them
     robustSE: rob.robustSE, robustZ: rob.robustZ, robustP: rob.robustP, robustCi: rob.robustCi, robustDf: rob.robustDf, robustUndetermined: rob.robustUndetermined,
     robustFit: rob.fit, clustersUsed: rob.C, allSingletons: rob.allSingletons,
-    robustError: rob.error,
+    robustError: rob.error, robustQM,
     isClustered: rob.robustSE !== undefined,
     convergence: { converged: tau2Res.converged, iters: tau2Res.iters, maxIters: tau2Res.maxIters,
                    reason: tau2Res.converged ? null : 'max_iters', source: 'tau2_' + method },
@@ -921,7 +926,7 @@ function glmmMetaRegression(studies, moderators, ciMethod, { alpha = 0.05, inter
     beta, se, zval, pval, ci, vcov, crit: ok ? crit : NaN, s2: 1,
     tau2, tau2_0, R2: pseudoR2(tau2_0, tau2, p),
     QE, QEdf, QEp: isFinite(QE) ? chiSquareP(QE, QEdf) : NaN,
-    QM, QMdf: p - 1, QMp, QMdist: useT ? "F" : "chi2",
+    QM, QMdf: p - 1, QMp, QMdist: useT ? "F" : "chi2", robustQM: null,
     test: useT ? "t" : "z",
     modTests, ...(ok ? inflation(X) : { vif: noNumbers.slice(), maxVIF: NaN }),
     I2: residualI2(tau2, typical), colNames, modColMap, modKnots, modCentres, k, p, rankDeficient: false, dist,
@@ -943,7 +948,10 @@ function glmmMetaRegression(studies, moderators, ciMethod, { alpha = 0.05, inter
  *
  * @param {object}   reg  metaRegression() result (must not be rankDeficient)
  * @param {number[]} L    contrast vector, length reg.p
- * @returns {{ est: number, se: number, stat: number, p: number, ci: [number,number] }}
+ * @returns {{ est: number, se: number, stat: number, p: number, ci: [number,number],
+ *             robust: { se: number, stat: number, df: number, p: number, ci: [number,number], reason: string|null }|null }}
+ *   robust: with the cluster-robust SE, a t test with df degrees of freedom. Without a test all are NaN (df can be a number), and reason is "no_coefficients" (L is 0),
+ *   "undetermined" or "no_variance", as in robustTest(). null if reg has no cluster-robust results.
  */
 export function testContrast(reg, L) {
   const { beta, vcov, crit, dist, QEdf, s2 = 1 } = reg;   // vcov excludes the Knapp-Hartung factor s2
@@ -956,7 +964,14 @@ export function testContrast(reg, L) {
     ? 2 * tCDF(-Math.abs(stat), QEdf)
     : 2 * (1 - normalCDF(Math.abs(stat)));
   const ci = [est - crit * se, est + crit * se];
-  return { est, se, stat, p, ci };
+  return { est, se, stat, p, ci, robust: reg.robustFit ? robustContrast(reg, L, est) : null };
+}
+
+function robustContrast({ robustFit: fit, alpha }, L, est) {
+  const { se, df, undetermined } = robustOf(fit, fit.back[0].map((_, i) => L.reduce((s, l, j) => s + l * fit.back[j][i], 0)));
+  const stat = est / se, half = tCritical(df, alpha) * se;
+  const reason = L.every(l => l === 0) ? "no_coefficients" : undetermined ? "undetermined" : Number.isNaN(se) ? "no_variance" : null;
+  return { se, stat, df, p: 2 * tCDF(-Math.abs(stat), df), ci: [est - half, est + half], reason };
 }
 
 // ================= MULTIPLE COMPARISON CORRECTION =================
@@ -1656,6 +1671,7 @@ function _rveHIERMoM(clusterMap, k, p, columns, xVec, options) {
 // Returns
 //   { est, se, ci: [lo, hi], df, t, p, coefs, kCluster, k, tau2 }, and rho (CORR) or omega2 (HIER)
 //   coefs: [{ name, est, se, ci, df, t, p, undetermined }] — coefs[0] is the intercept / pooled effect, and also in est, se, …
+//   robustFit: for robustTest(), of several coefficients. The app has no such tests for RVE; run-cluster.mjs compares them with R
 //   or { error: string }
 //
 export function rvePooled(studies, opts = {}) {
@@ -1749,7 +1765,7 @@ function rveFit(clusters, weight, xVec, columns, options) {
   if (rob.error) return { error: rob.error };
   const coefs = columns.map(({ name }, j) => ({ name, est: dot(back[j], fit.beta), se: rob.robustSE[j], ci: rob.robustCi[j], df: rob.robustDf[j], t: rob.robustZ[j], p: rob.robustP[j], undetermined: rob.robustUndetermined[j] }));
   const { name: _, ...pooled } = coefs[0];
-  return { ...pooled, coefs, kCluster: clusters.length };
+  return { ...pooled, coefs, kCluster: clusters.length, robustFit: rob.fit };
 }
 
 // =============================================================================
