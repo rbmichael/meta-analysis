@@ -6840,7 +6840,7 @@ export function runTests() {
     clchkTrue("  some of these df are below 4 by rounding", cases.some(([n, vi]) => { const { df } = rvePooled(equal(5, n, vi), {}); return df < 4 && df > 4 - 1e-9; }));
     const few = " has fewer than 4 df: its p-value and confidence interval cannot be trusted. There are too few clusters";
     for (const [c, end] of [["CR1", "."], ["CR2", ", or a few of them decide the result."]]) clchkTrue(`4 clusters, ${c}: the warning`, warns(equal(4, 2, 0.05), c).join() === ["the pooled effect", "the RVE estimate", "the RVE estimate"].map(w => `The cluster-robust test of ${w}${few}${end}`).join());
-    clchkTrue("df below 4 are not shown as 4", [3.94, 3.96, 3.997, 3.99999, 4 - 1e-15, 4.04].map(df => robustDf(df, "CR2")).join() === "3.9,3.96,3.99,3.99,4.0,4.0" && robustDf(3, "CR1") === "3");
+    clchkTrue("df below 4 are not shown as 4, nor those near 0 as 0", [3.94, 3.96, 3.997, 3.99999, 4 - 1e-15, 4.04, 0.06, 0.04].map(df => robustDf(df, "CR2")).join() === "3.9,3.96,3.99,3.99,4.0,4.0,0.1,0.040" && robustDf(3, "CR1") === "3");
   }
 
   // ---- Unit 13: Single cluster for all rows → C=1 → error ----

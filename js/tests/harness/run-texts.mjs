@@ -128,7 +128,9 @@ console.log("--- References ---");
     const s = plain(c), [, first, year] = s.match(/^([^,.(]+).*?\((\d{4})\)/) ?? [];
     chk(`${t.id}: a reference has an author and a year`, !!year, s);
     chk(`${t.id}: a reference has a title in italics and ends as it should`, /<em>/.test(c) || /https?:/.test(c), s);
-    const work = `${first} ${year} ${s.slice(s.indexOf(year) + 6).replace(/\W+/g, " ").trim().toLowerCase().slice(0, 25)}`;
+    const title = s.slice(s.indexOf(year) + 6).replace(/\W+/g, " ").trim().toLowerCase();
+    // Tipton (2015) and Tipton & Pustejovsky (2015) are two works whose titles begin alike: these two need more of the title
+    const work = `${first} ${year} ${title.slice(0, title.startsWith("small sample adjustments for ") ? 40 : 25)}`;
     if (!byWork.has(work)) byWork.set(work, new Set());
     byWork.get(work).add(c);
   }

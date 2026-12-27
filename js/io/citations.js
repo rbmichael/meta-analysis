@@ -7,7 +7,7 @@
 //   mvCitations()                     → the same for the Multivariate reports
 //   references(keys)                  → their texts as HTML, in alphabetical order
 
-import { pCurveProblem, regressionProblem, selModelProblem } from "./sections.js";
+import { hasHTZ, pCurveProblem, regressionProblem, selModelProblem } from "./sections.js";
 
 export const CITATIONS = {
   // Pooling
@@ -44,6 +44,7 @@ export const CITATIONS = {
   // Dependent effects
   RVE: `Hedges, L. V., Tipton, E., &amp; Johnson, M. C. (2010). Robust variance estimation in meta-regression with dependent effect size estimates. <em>Research Synthesis Methods, 1</em>(1), 39–65. <a href="https://doi.org/10.1002/jrsm.5">https://doi.org/10.1002/jrsm.5</a>`,
   CR2: `Tipton, E. (2015). Small sample adjustments for robust variance estimation with meta-regression. <em>Psychological Methods, 20</em>(3), 375–393. <a href="https://doi.org/10.1037/met0000011">https://doi.org/10.1037/met0000011</a>`,
+  HTZ: `Tipton, E., &amp; Pustejovsky, J. E. (2015). Small-sample adjustments for tests of moderators and model fit using robust variance estimation in meta-regression. <em>Journal of Educational and Behavioral Statistics, 40</em>(6), 604–634. <a href="https://doi.org/10.3102/1076998615606099">https://doi.org/10.3102/1076998615606099</a>`,
   THREE: `Cheung, M. W.-L. (2014). Modeling dependent effect sizes with three-level meta-analyses: A structural equation modeling approach. <em>Psychological Methods, 19</em>(2), 211–229. <a href="https://doi.org/10.1037/a0032968">https://doi.org/10.1037/a0032968</a>`,
   THREE2: `Konstantopoulos, S. (2011). Fixed effects and variance components estimation in three-level meta-analysis. <em>Research Synthesis Methods, 2</em>(1), 61–76. <a href="https://doi.org/10.1002/jrsm.35">https://doi.org/10.1002/jrsm.35</a>`,
 
@@ -173,6 +174,7 @@ export function collectCitations(args, plotShown = () => false) {
   if (args.subgroup?.G >= 2) add("SUBGROUP");
   if (reg && !reg.rankDeficient && !regressionProblem(reg)) {
     add("REG");
+    if (hasHTZ(reg)) add("HTZ");
     if (isFinite(reg.AIC)) add("AIC", "BIC");
     if (args.mccMethod === "holm" && reg.modTests?.length > 1 && reg.modTests.some(t => isFinite(t.QMp))) add("HOLM");
     if (permResult?.nPerm > 0) add("PERM");

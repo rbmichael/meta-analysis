@@ -1287,6 +1287,10 @@
       variance–covariance matrix. Typical use: set +1 and −1 weights on two categorical
       levels to directly compare them.</p>
 
+      <p><strong>Cluster-robust tests</strong> — with Cluster IDs, a meta-regression also tests all moderators together, each moderator and a custom
+      contrast with the cluster-robust SEs (CR2 or CR1). With CR2, a test of several coefficients is the HTZ test (Tipton &amp; Pustejovsky, 2015).
+      The ordinary tests stay beside them; they ignore the clusters.</p>
+
       <p><strong>Location-scale model</strong> — add scale moderators (log τ² = Zγ) to
       model heterogeneity simultaneously with mean effects. Each study gets its own
       τ̂²ᵢ = exp(Zᵢγ̂). Estimated by REML via profile likelihood (BFGS optimizer), or by
@@ -1564,6 +1568,7 @@
         <li>Thompson, S. G., &amp; Sharp, S. J. (1999). Explaining heterogeneity in meta-analysis: A comparison of methods. <em>Statistics in Medicine, 18</em>(20), 2693–2708.</li>
         <li>Tierney, J. F., Stewart, L. A., Ghersi, D., Burdett, S., &amp; Sydes, M. R. (2007). Practical methods for incorporating summary time-to-event data into meta-analysis. <em>Trials, 8</em>, 16.</li>
         <li>Tipton, E. (2015). Small sample adjustments for robust variance estimation with meta-regression. <em>Psychological Methods, 20</em>(3), 375–393.</li>
+        <li>Tipton, E., &amp; Pustejovsky, J. E. (2015). Small-sample adjustments for tests of moderators and model fit using robust variance estimation in meta-regression. <em>Journal of Educational and Behavioral Statistics, 40</em>(6), 604–634.</li>
         <li>Turner, R. M., Davey, J., Clarke, M. J., Thompson, S. G., &amp; Higgins, J. P. T. (2012). Predicting the extent of heterogeneity in meta-analysis, using empirical data from the Cochrane Database of Systematic Reviews. <em>International Journal of Epidemiology, 41</em>(3), 818–827.</li>
         <li>van Aert, R. C. M., Wicherts, J. M., &amp; van Assen, M. A. L. M. (2016). Conducting meta-analyses based on p values: Reservations and recommendations for applying p-uniform and p-curve. <em>Perspectives on Psychological Science, 11</em>(5), 713–729.</li>
         <li>van Assen, M. A. L. M., van Aert, R. C. M., &amp; Wicherts, J. M. (2015). Meta-analysis using effect size distributions of only statistically significant studies. <em>Psychological Methods, 20</em>(3), 293–309.</li>

@@ -6,7 +6,9 @@
 //   robust(rma(yi, vi, mods = ~ year + ablat, control = ctl), cluster = cl, clubSandwich = TRUE)
 //   robust(rma(yi, vi, mods = ~ sqrt(vi), method = "FE"), cluster = cl, clubSandwich = TRUE)       (Egger's test and FAT: the slope; PET: the intercept)
 //   robu(yi ~ 1, studynum = cl, var.eff.size = vi, rho = 0.8, small = TRUE)
-// Catches: a column of robust results that is missing, and an export that names another correction than the one used.
+//   m <- rma(yi, vi, mods = ~ year + ablat, control = ctl)          (the robust tests of all moderators and of each one)
+//   Wald_test(m, constraints = constrain_zero(2:3), vcov = "CR2", cluster = cl, test = "HTZ"), and with constrain_zero(2) and (3)
+// Catches: a column of robust results that is missing, a robust test that is missing, and an export that names another correction than the one used.
 import bcg from "./fixture_bcg_regression.mjs";
 
 const FEW = "There are too few clusters, or a few of them decide the result.";
@@ -26,6 +28,11 @@ export default {
     { section: 'regression', path: 'reg.robustDf.0', label: 'Df of the intercept', ref: 2.148226, d: 1 },
     { section: 'regression', path: 'reg.robustDf.1', label: 'Df of year',          ref: 2.158142, d: 1 },
     { section: 'regression', path: 'reg.robustDf.2', label: 'Df of ablat',         ref: 1.974920, d: 1 },
+    { section: 'regression', path: 'reg.robustQM.F',   label: 'Robust QM',     ref: 4.549144 },
+    { section: 'regression', path: 'reg.robustQM.df2', label: 'Df of robust QM', ref: 1.653961, d: 1 },
+    { section: 'regression', path: 'reg.modTests.0.robust.F',   label: 'Robust F of year',   ref: 0.009409 },
+    { section: 'regression', path: 'reg.modTests.1.robust.F',   label: 'Robust F of ablat',  ref: 5.887065 },
+    { section: 'regression', path: 'reg.modTests.1.robust.df2', label: 'Robust df of ablat', ref: 1.974920, d: 1 },
     { section: 'rve', path: 'rveResult.est', label: 'RVE estimate', ref: -0.7633784 },
     { section: 'rve', path: 'rveResult.se',  label: 'RVE SE',       ref: 0.08934267 },
     { section: 'rve', path: 'rveResult.df',  label: 'RVE df',       ref: 3.852875, d: 1 },
@@ -35,6 +42,12 @@ export default {
     { section: 'summary', text: '(3.9)\u202f=\u202f-4.787, ' },
     { section: 'summary', text: 'SE, CR2 with Satterthwaite df.' },
     { section: 'regression', text: 'Rob. df' },
+    { section: 'regression', text: '(2, 1.7) = 4.549, ' },
+    { section: 'regression', text: '= .213.' },                                        // its p, as it is written: .212660
+    { section: 'regression', text: '.138' },                                          // of ablat: .137628
+    { section: 'regression', text: 'HTZ test with the cluster-robust SEs' },
+    { section: 'regression', text: 'The ordinary QM, the ordinary tests and the LRT ignore the clusters.' },
+    { section: 'regression', text: 'Rob. df = denominator df of Rob. F.' },
     { section: 'regression', text: 'Cluster-robust SEs: CR2 with Satterthwaite df; C = 5 clusters.' },
     { section: 'regression', text: `The cluster-robust tests of intercept, year and ablat have fewer than 4 df: their p-values and confidence intervals cannot be trusted. ${FEW}` },
     { section: 'pubBias', text: '(2.8) = -1.986' },

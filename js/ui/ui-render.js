@@ -14,7 +14,7 @@ import { adjustPvals } from "../stats/regression.js";
 import { studyWeights } from "../stats/binary.js";
 import { normalQuantile } from "../core/utils.js";
 import { permPval, permModPval } from "../stats/perm.js";
-import { selModelData, sdScaleNote, bayesScaleNote, h2, termLabel, lsTau2, seName, residualSize, deltaTau2Text, deltaEstimateText, subgroupCells, centredNote, REG_CI_LABEL, convergenceBadge, betterSolutionNote, equalSolutionNote, locationScaleCompare, regressionCompare, noTermTest, showsTermTests, scaleTermTests, termTestCount, cellRich, influenceFlags, influenceThresholds,
+import { selModelData, sdScaleNote, bayesScaleNote, h2, termLabel, lsTau2, seName, residualSize, deltaTau2Text, deltaEstimateText, subgroupCells, centredNote, REG_CI_LABEL, convergenceBadge, betterSolutionNote, equalSolutionNote, locationScaleCompare, regressionCompare, noTermTest, showsTermTests, scaleTermTests, termTestCount, robustQMText, robustTestsNote, robustTermsNote, robustAdjusted, adjustNote, robustContrastText, cellRich, influenceFlags, influenceThresholds,
   summaryData, qPvalue, subgroupData, poolingLabel, regressionMethod, clusterProblem, regressionProblem, exactFitNote, clusterNote, lowDfNote, robustDf, looNote, noResidualNote, changesSignificance, influenceNote, regressionModelNote, regressionStudyNote, hasRegressionLrt, regressionLrtNote,
   REG_GLMM_FITTED_NOTE, glmmTableNote, glmmLooNote, GLMM_ESTIMATOR_NOTE,
   TAU_METHOD_LABELS, LOO_TOO_FEW, P_CURVE_VERDICT, pCurveProblem, pUniformProblem, selModelProblem } from "../io/sections.js";
@@ -116,11 +116,11 @@ export function buildGLMMPooledHTML({ m, profile, studies, method, ciMethod, alp
 /**
  * formatContrastResult(result, reg)
  * Returns an HTML string for the contrast test result row.
- * @param {{ est, se, stat, p, ci }} result  from testContrast()
- * @param {{ dist: string, QEdf: number }} reg  the regression result object
+ * @param {{ est, se, stat, p, ci, robust }} result  from testContrast(). robust: a second line with the cluster-robust SE, or null
+ * @param {{ dist: string, QEdf: number, correction?: string }} reg  the regression result object
  */
 export function formatContrastResult(result, reg, alpha = 0.05) {
-  const { est, se, stat, p, ci } = result;
+  const { est, se, stat, p, ci, robust } = result;
   const statLabel = reg.dist === "t" ? `<em>t</em>(${reg.QEdf})` : "<em>z</em>";
   const ciLabel   = _ciLabel(alpha);
   if (!isFinite(est)) {
@@ -128,19 +128,34 @@ export function formatContrastResult(result, reg, alpha = 0.05) {
       ⚠ Contrast SE is zero — all weights may be zero or the contrast is not estimable.
     </div>`;
   }
-  return `
+  const cells = (se, stat, df, p, ci) => `<td>${fmtEst(est, se)}</td>
+        <td>${fmtSE(se)}</td>
+        <td>${fmt(stat)}</td>${df === null ? "" : `<td>${df}</td>`}
+        <td>${regFmtP(p)}</td>
+        <td>${fmtInterval(ci[0], ci[1], fmtBy(se))}</td>`;
+  if (!robust) return `
     <table class="reg-table" style="margin-top:8px">
       <thead><tr>
         <th>Estimate</th><th>SE</th><th>${statLabel}</th><th><em>p</em></th><th>${ciLabel}</th>
       </tr></thead>
       <tbody><tr>
-        <td>${fmtEst(est, se)}</td>
-        <td>${fmtSE(se)}</td>
-        <td>${fmt(stat)}</td>
-        <td>${regFmtP(p)}</td>
-        <td>${fmtInterval(ci[0], ci[1], fmtBy(se))}</td>
+        ${cells(se, stat, null, p, ci)}
       </tr></tbody>
     </table>`;
+  // Two lines: the df of the robust test are other than those of the ordinary one, so they have a column
+  const { note, warning } = robustContrastText(robust, reg.correction), none = robust.reason !== null;
+  return `
+    <table class="reg-table" style="margin-top:8px">
+      <thead><tr>
+        <th>Test</th><th>Estimate</th><th>SE</th><th>${reg.dist === "t" ? "<em>t</em>" : "<em>z</em> or <em>t</em>"}</th><th>df</th><th><em>p</em></th><th>${ciLabel}</th>
+      </tr></thead>
+      <tbody><tr>
+        <td>Ordinary</td>${cells(se, stat, reg.dist === "t" ? reg.QEdf : "", p, ci)}
+      </tr><tr>
+        <td>Robust</td>${cells(robust.se, robust.stat, none ? "—" : robustDf(robust.df, reg.correction), robust.p, robust.ci)}
+      </tr></tbody>
+    </table>
+    <div class="reg-note">${escapeHTML(note)}</div>${warning ? `<div class="reg-note reg-warn">⚠ ${escapeHTML(warning)}</div>` : ""}`;
 }
 
 function regStars(p) {
@@ -472,6 +487,7 @@ export function renderRegressionPanel(reg, method, ciMethod, mods = [], alpha = 
   const QMrow = reg.p > 1
     ? ` &nbsp;·&nbsp; <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> ${regFmtP(reg.QMp, true)}`
     : "";
+  const robustQM = robustQMText(reg, p => regFmtP(p, true)).replace(/\.$/, "");       // below the ordinary one; none without cluster-robust results
 
   const mccMethod = document.getElementById("mccMethod")?.value ?? "none";
   const rawModPs  = Array.isArray(reg.modTests) ? reg.modTests.map(mt => mt.QMp) : [];
@@ -488,7 +504,7 @@ export function renderRegressionPanel(reg, method, ciMethod, mods = [], alpha = 
     ? `<div class="reg-note reg-warn">⚠ High collinearity detected (max VIF = ${fmt(reg.maxVIF, 2)}) — coefficient estimates may be unstable.</div>`
     : "";
   const clusterRegNote = reg.isClustered
-    ? `<div class="reg-note" style="margin:2px 0 6px">${clusterNote(reg)}</div>${lowDfNote(reg) ? `<div class="reg-note reg-warn">⚠ ${escapeHTML(lowDfNote(reg))}</div>` : ""}`
+    ? `<div class="reg-note" style="margin:2px 0 6px">${clusterNote(reg)} ${escapeHTML(robustTestsNote(reg))}</div>${lowDfNote(reg) ? `<div class="reg-note reg-warn">⚠ ${escapeHTML(lowDfNote(reg))}</div>` : ""}`
     : (reg.robustError
       ? `<div class="reg-note reg-warn">⚠ Cluster-robust SE: ${reg.robustError}</div>`
       : _noteHTML(reg.isGLMM && clusterProblem(reg, studies, "regression")?.text));
@@ -499,6 +515,8 @@ export function renderRegressionPanel(reg, method, ciMethod, mods = [], alpha = 
                  : "";
   const hasAdjPs = adjModPs !== null && adjModPs.length > 0;
   const hasLRT = hasRegressionLrt(reg);
+  const robustTests = !!reg.robustQM;
+  const robustAdj = hasAdjPs ? robustAdjusted(reg, mccMethod) : null;
   const modTestsBlock = showsTermTests(reg.modTests)
     ? `<details${reg.modTests.some(noTermTest) ? " open" : ""}>
         <summary>Per-moderator tests (${reg.modTests.length}${hasAdjPs ? `, ${mccLabel} adj.` : ""})</summary>
@@ -511,11 +529,13 @@ export function renderRegressionPanel(reg, method, ciMethod, mods = [], alpha = 
             <th><em>p</em> (Wald)</th>
             ${hasLRT ? `<th><em>p</em> (LRT)</th>` : ""}
             ${hasAdjPs ? `<th><em>p</em> (${mccLabel})</th>` : ""}
+            ${robustTests ? `<th>Rob. <em>F</em></th><th>Rob. df</th><th>Rob. <em>p</em></th>` : ""}
+            ${robustAdj ? `<th>Rob. <em>p</em> (${mccLabel})</th>` : ""}
           </tr></thead>
           <tbody>
             ${reg.modTests.map((mt, mi) => {
               if (mt.QMdf === 0) {
-                return `<tr><td>${escapeHTML(mt.name)}</td><td colspan="${(hasAdjPs ? 1 : 0) + (hasLRT ? 2 : 0) + 3}"><i>${noTermTest(mt)}</i></td></tr>`;
+                return `<tr><td>${escapeHTML(mt.name)}</td><td colspan="${(hasAdjPs ? 1 : 0) + (hasLRT ? 2 : 0) + (robustTests ? 3 : 0) + (robustAdj ? 1 : 0) + 3}"><i>${noTermTest(mt)}</i></td></tr>`;
               }
               const dfLabel = reg.QMdist === "F"
                 ? `F(${mt.QMdf},\u2009${reg.QEdf})`
@@ -528,6 +548,8 @@ export function renderRegressionPanel(reg, method, ciMethod, mods = [], alpha = 
                 : "";
               const adjCell = hasAdjPs
                 ? `<td>${regFmtP(adjModPs[mi])}</td>` : "";
+              const robustCells = !robustTests ? "" : `<td>${fmt(mt.robust.F)}</td> <td>${robustDf(mt.robust.df2, reg.correction)}</td> <td>${regFmtP(mt.robust.p)}</td>`
+                + (robustAdj ? ` <td>${regFmtP(robustAdj[mi])}</td>` : "");
               return `<tr>
                 <td>${escapeHTML(mt.name)}</td>
                 <td>${fmt(mt.QM)}</td>
@@ -536,12 +558,14 @@ export function renderRegressionPanel(reg, method, ciMethod, mods = [], alpha = 
                 <td>${regFmtP(mt.QMp)}</td>
                 ${lrtPCell}
                 ${adjCell}
+                ${robustCells}
               </tr>`;
             }).join("")}
           </tbody>
         </table>
         ${hasLRT ? `<div class="reg-note">${reg.isGLMM ? regressionLrtNote(reg) : "LRT\u202F=\u202FLikelihood Ratio Test; uses ML estimation internally regardless of τ² method selected."}</div>` : ""}
-        ${hasAdjPs ? `<div class="reg-note">${mccLabel} correction applied across m\u2009=\u2009${termTestCount(reg)} moderator test${termTestCount(reg) === 1 ? "" : "s"}.</div>` : ""}
+        ${hasAdjPs ? `<div class="reg-note">${adjustNote(reg, mccLabel, !!robustAdj, "m\u2009=\u2009")}</div>` : ""}
+        ${robustTests ? `<div class="reg-note">${escapeHTML(robustTermsNote(reg))}</div>` : ""}
       </details>`
     : "";
 
@@ -559,6 +583,7 @@ export function renderRegressionPanel(reg, method, ciMethod, mods = [], alpha = 
       ${reg.p > 1 ? `&nbsp;·&nbsp; R² = ${fmtPct(reg.R2 * 100)}` : ""}
       &nbsp;·&nbsp; <em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${regFmtP(reg.QEp, true)}
       ${QMrow}
+      ${robustQM ? `<br>${robustQM}` : ""}
       <br><span style="color:var(--fg-muted);font-size:0.93em">${hBtn("reg.aic")}AIC&nbsp;=&nbsp;${fmtIC(reg.AIC)} &nbsp;·&nbsp; BIC&nbsp;=&nbsp;${fmtIC(reg.BIC)} &nbsp;·&nbsp; LL&nbsp;=&nbsp;${fmt(reg.LL)}${ciMethod === "KH" && isFinite(reg.s2) ? ` &nbsp;·&nbsp; KH&nbsp;<em>s</em>²&nbsp;=&nbsp;${fmt(reg.s2)}` : ""}${reg.isGLMM ? "" : `&nbsp;&nbsp;<span style="font-size:0.9em;opacity:0.75">(${shownMethod}; ${regressionCompare(shownMethod)})</span>`}</span>
     </div>
     <div class="reg-body">

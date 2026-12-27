@@ -1281,6 +1281,13 @@ meta-regression).</p>
 <p>A robust SE can be missing (&ldquo;—&rdquo;). It is estimated from the residuals, so there is
 none if the studies behind a coefficient have no residuals: all effects are equal, or the
 reference category has only one study.</p>
+
+<h4>Tests of moderators</h4>
+<p>A meta-regression with Cluster IDs also tests the moderators with the cluster-robust SEs: all of them together (Robust Q<sub>M</sub>), each one
+(Rob. F) and, on screen, a custom contrast. With CR2, a test of several coefficients is the HTZ test (Tipton &amp; Pustejovsky, 2015), an F test whose
+denominator degrees of freedom are estimated from the clusters. With CR1 it is the Wald statistic divided by the number of coefficients, with C − p
+denominator df. The ordinary Q<sub>M</sub>, the ordinary tests, the likelihood ratio tests and the permutation test ignore the clusters.
+&ldquo;—&rdquo; means that there is no test; the reason is given.</p>
 <p><strong>Recommendation:</strong> prefer at least C ≥ 10 clusters. With
 fewer clusters the intervals of CR1 are too narrow; use CR2, and look at its df.</p>
 
@@ -1315,6 +1322,7 @@ estimator does not need them.</p>
         citations: [
           "Hedges, L. V., Tipton, E., & Johnson, M. C. (2010). Robust variance estimation in meta-regression with dependent effect size estimates. <em>Research Synthesis Methods, 1</em>(1), 39–65.",
           "Tipton, E. (2015). Small sample adjustments for robust variance estimation with meta-regression. <em>Psychological Methods, 20</em>(3), 375–393.",
+          "Tipton, E., & Pustejovsky, J. E. (2015). Small-sample adjustments for tests of moderators and model fit using robust variance estimation in meta-regression. <em>Journal of Educational and Behavioral Statistics, 40</em>(6), 604–634.",
           "Pustejovsky, J. E. (2026). <em>clubSandwich: Cluster-robust (sandwich) variance estimators with small-sample corrections</em>. R package. https://CRAN.R-project.org/package=clubSandwich",
           "White, H. (1980). A heteroskedasticity-consistent covariance matrix estimator and a direct test for heteroskedasticity. <em>Econometrica, 48</em>(4), 817–838.",
         ],

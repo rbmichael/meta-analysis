@@ -50,6 +50,7 @@ const WORKS = {
   CLES: "McGraw, K. O., & Wong, S. P. (1992)",
   RVE: "Hedges, L. V., Tipton, E., & Johnson, M. C. (2010)",
   CR2: "Tipton, E. (2015)",
+  HTZ: "Tipton, E., & Pustejovsky, J. E. (2015)",
   THREE: "Cheung, M. W.-L. (2014)",
   THREE2: "Konstantopoulos, S. (2011)",
   EGGER: "Egger, M., Davey Smith, G., Schneider, M., & Minder, C. (1997)",
@@ -281,6 +282,16 @@ choose("clusterCorrection", "CR1");
 await run();
 await compare("cluster-robust SEs with CR1", `${GENERIC} ${REML} ${without(CLUSTERS, "CR2")} ${FIXED_WEIGHTS} GOSH`);
 choose("clusterCorrection", "CR2");
+// The robust tests of a meta-regression: with CR2 they are HTZ tests, and their paper is cited
+fill("OR", bcg(() => "", i => `c${i % 5}`));
+addModerator("ablat", REF.bcg.ablat); addModerator("size", REF.bcg.counts.map(([a, b]) => Math.round(Math.log(a + b) * 100) / 100));
+for (const [correction, works] of [["CR2", `${CLUSTERS} HTZ`], ["CR1", without(CLUSTERS, "CR2")]]) {
+  choose("clusterCorrection", correction);
+  await run();
+  await compare(`meta-regression with clusters, ${correction}`, `${ODDS} ${REML} ${REGRESSION} ${works}`);
+}
+choose("clusterCorrection", "CR2");
+noModerators();
 
 console.log("--- Subgroups and regression ---");
 const NAME = "Mean dose (mg) & é";

@@ -87,6 +87,11 @@ if (!PART || PART === "4") {
   addModerator("ablat", REF.bcg.ablat); addModerator("year", REF.bcg.counts.map((_, i) => 1948 + (i * 7) % 33));
   const FIT = /BIC = (-?\d+\.\d+)/, SLOPE = /ablat -?\d\.\d+ .*?(\[[^\]]*\])/;
   choose("tauMethod", "REML");
+  // The robust tests of a meta-regression: of all moderators, and of each one (of the first row, the first number with 3 decimals after its ordinary df)
+  await table("Cluster-robust tests of a meta-regression", [
+    ["clusterCorrection", "CR1", "regressionPanel", /Robust QM F\([^)]*\) = (\d+\.\d+)/, "Robust QM and Rob. F: F = Wald statistic with the cluster-robust SEs"],
+    ["clusterCorrection", "CR1", "regressionPanel", /Rob\. p ablat .*?χ²\(1\) .*? (\d+\.\d{3}) /, "C − p denominator df."],
+  ]);
   await table("Regression with a GLMM", [["tauMethod", "GLMM", "regressionPanel", FIT, "· Generalized linear mixed model (GLMM), hypergeometric-normal, ML · Normal (z) · τ² ="]]);
   choose("tauMethod", "GLMM");
   await table("Regression with a GLMM, its settings", [

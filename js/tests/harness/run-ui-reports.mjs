@@ -3,7 +3,7 @@
 //
 //   node js/tests/harness/run-ui-reports.mjs [part]        (1, 2 or 3; run_tests.mjs runs each part as its own process)
 //
-// 1: moderator names, bubble plots, messages, cluster-robust results. 2: location-scale models, tests per moderator.
+// 1: moderator names, bubble plots, messages, cluster-robust results and tests of a meta-regression. 2: location-scale models, tests per moderator.
 // 3: posterior SD, curved moderators, GLMM regression, subgroups, layout, risk of bias, dark app, titles and notes.
 // One block per bug found on 2026-12-23. The numbers themselves are tested in run-ui-datasets.mjs.
 // =============================================================================
@@ -147,6 +147,132 @@ choose("tauMethod", "REML");
 fill("OR", bcg);
 await run();
 chk("no such message without clusters", (await reports()).every(t => !t.includes("Cluster-robust SE")));
+
+console.log("--- Cluster-robust tests of a meta-regression ---");
+// Every number from clubSandwich (CR2: Wald_test with HTZ, linear_contrast) and metafor's robust() (CR1): scripts/crosscheck_cluster.R, with the R calls
+{
+  const { datasets } = JSON.parse(readFileSync(new URL("../crosscheck_cluster.json", import.meta.url)));
+  // p.adjust(c(x, g), "holm") of the p-values of the two tests of "random 16" (x+g) in R
+  const HOLM = { CR2: { x: 0.0113079729856, g: 0.0652662193194 }, CR1: { x: 0.0164811809499, g: 0.0860309221586 } };
+  const f = v => v !== 0 && Math.abs(v) < 0.00095 ? v.toFixed(1 - Math.floor(Math.log10(Math.abs(v)))) : v.toFixed(3);
+  const p3 = v => v < 0.001 ? "< .001" : v.toFixed(3).slice(1), running = v => v < 0.001 ? "< .001" : `= ${p3(v)}`, dfOf = (df, cr) => cr === "CR1" ? String(df) : df.toFixed(1);
+  const panel = () => screenText("regressionPanel").replace(/\u00a0/g, " ");
+  const load = name => {
+    const d = datasets.find(d => d.name === name), { yi, vi, cluster, x, g } = d.data;
+    fill("GENERIC", yi.map((y, i) => [`S${i + 1}`, y, vi[i], "", `c${cluster[i]}`]));
+    addModerator("x", x); $("modType").value = "categorical"; addModerator("g", g); $("modType").value = "linear";
+    return d.cases.find(c => c.label === "x+g");
+  };
+  const unload = () => ["x", "g"].forEach(n => removeTag("modTags", n));
+  // The result of a contrast on screen: the cells of its two lines, and the notes
+  const contrast = L => {
+    const section = $("regressionPanel").querySelector(".contrast-section"), inputs = [...section.querySelectorAll(".contrast-weight")];
+    inputs.forEach((input, i) => { input.value = String(L[i] ?? 0); });
+    section.querySelector(".contrast-test-btn").click();
+    const out = section.querySelector(".contrast-result");
+    return { rows: [...out.querySelectorAll("tbody tr")].map(r => [...r.cells].map(c => c.textContent.trim())), notes: out.textContent.replace(/\s+/g, " "), head: [...out.querySelectorAll("th")].map(c => c.textContent.trim()).join(" | ") };
+  };
+  const NONE = "—,—,—,—,[—, —]";                                           // SE, t, df, p and interval of a robust contrast without a test
+  const FEW = "The cluster-robust test of this contrast has fewer than 4 df: its p-value and confidence interval cannot be trusted. ";
+
+  // A number and a category of three levels, 10 clusters
+  const c = load("random 16");
+  chk("random 16: three levels of g", c.colNames.join() === "intercept,x,g:b,g:c", c.colNames.join());
+  choose("mccMethod", "holm");
+  for (const cr of ["CR2", "CR1"]) {
+    choose("clusterCorrection", cr);
+    await run();
+    const [QM, ...terms] = c.tests, texts = await reports(), [html] = [await report()];
+    const q = QM[cr], line = `Robust QM F(${q.df1}, ${dfOf(q.df2, cr)}) = ${f(q.F)}, p ${running(q.p)}`;
+    chk(`${cr}: robust QM below the ordinary one`, panel().includes(line) && panel().indexOf(line) > panel().indexOf(" QM χ²(3)") && panel().includes(" QM χ²(3)") && texts.every(t => t.includes(line)), `${line}\n${panel().slice(0, 500)}`);
+    const rows = termRows();
+    for (const t of terms) {
+      const w = t[cr], cells = `${f(w.F)} | ${dfOf(w.df2, cr)} | ${p3(w.p)} | ${p3(HOLM[cr][t.name])}`, row = rows.find(r => r.startsWith(`${t.name} |`));
+      chk(`${cr}: robust test of ${t.name}, adjusted with Holm, on screen and in both reports`, row?.endsWith(` | ${cells}`) && texts.every(r => r.includes(` | ${cells} |`)), `${cells}\n${rows.join("\n")}`);
+    }
+    const head = "Rob. F | Rob. df | Rob. p | Rob. p (Holm)";
+    chk(`${cr}: the columns of the table`, [...$("regressionPanel").querySelectorAll("th")].map(h => h.textContent.trim()).join(" | ").includes(head) && texts.every(t => t.includes(head)));
+    const method = cr === "CR2" ? "Robust QM and Rob. F: HTZ test with the cluster-robust SEs (Tipton & Pustejovsky, 2015)." : "Robust QM and Rob. F: F = Wald statistic with the cluster-robust SEs, divided by the number of coefficients tested; C − p denominator df.";
+    const ignore = "The ordinary QM, the ordinary tests and the LRT ignore the clusters.";
+    chk(`${cr}: what the tests are, and which ignore the clusters`, [panel(), ...texts].every(t => t.includes(method) && t.includes(ignore) && t.includes("Rob. df = denominator df of Rob. F.")), panel().slice(0, 900));
+    chk(`${cr}: the paper of the HTZ test is cited with CR2 only`, texts.every(t => t.includes("Tipton, E., & Pustejovsky, J. E. (2015)") === (cr === "CR2")) && html.includes("10.3102/1076998615606099") === (cr === "CR2"));
+    for (const { L, [cr]: w } of c.contrasts) {
+      const got = contrast(L), want = ["Robust", null, f(w.se[0]), f(w.t[0]), dfOf(w.df[0], cr), p3(w.p[0]), `[${f(w.lo95[0])}, ${f(w.hi95[0])}]`];
+      chk(`${cr}: contrast ${L}: a second line with the robust t test`, got.rows.length === 2 && got.rows[0][0] === "Ordinary" && want.every((v, i) => v === null || got.rows[1][i] === v) && got.rows[1][1] === got.rows[0][1]
+        && got.head === "Test | Estimate | SE | z or t | df | p | 95% CI" && got.notes.includes(`Robust = with the cluster-robust SE, ${cr === "CR2" ? "CR2 with Satterthwaite df" : "CR1 with C − p df"}.`) && !got.notes.includes("fewer than 4 df"), `${want.join(" | ")}\n${got.rows.join("\n")}`);
+    }
+  }
+  choose("mccMethod", "none"); choose("clusterCorrection", "CR2");
+  await run();
+  chk("without a correction for several tests: no adjusted robust p", panel().includes("Rob. F") && !panel().includes("(Holm)") && await both(t => !t.includes("(Holm)")));
+  unload();
+
+  // lonely 1: a level of g in one cluster only. No test of all moderators, of g, or of a contrast with that level; x has one
+  {
+    const d = load("lonely 1"), why = "without one of the clusters, some combination of the coefficients could not be estimated, or only very poorly";
+    await run();
+    const texts = [panel(), ...await reports()], x = d.tests.find(t => t.name === "x").CR2;
+    chk("a level in one cluster: why there is no robust QM", texts.every(t => t.includes(`Robust QM: — (no test: ${why})`)), panel().slice(0, 600));
+    const note = "— = no robust test of g: without one of the clusters, the coefficient could not be estimated, or only very poorly.";
+    chk("  nor a test of g, and x has one", texts.every(t => t.includes(note)) && termRows().find(r => r.startsWith("g |"))?.endsWith(" | — | — | —") && termRows().find(r => r.startsWith("x |"))?.endsWith(` | ${f(x.F)} | ${x.df2.toFixed(1)} | ${p3(x.p)}`), termRows().join("\n"));
+    const got = contrast(d.contrasts[0].L);
+    chk("  nor of a contrast with that level", got.rows[1].slice(2).join() === NONE && got.notes.includes("— = no robust test: without one of the clusters, this combination of the coefficients could not be estimated, or only very poorly."), `${got.rows.join("\n")}\n${got.notes}`);
+    // g has no robust test and does not count: p of x, .00058 in R, stays as it is (with two tests it would be .001)
+    choose("mccMethod", "holm"); await run();
+    const holm = [panel(), ...await reports()];
+    chk("  the robust tests are counted on their own", holm.every(t => /Holm correction applied across (m\s*=\s*)?2 moderator tests, and across 1 robust test\./.test(t)) && termRows().find(r => r.startsWith("x |"))?.endsWith(" | < .001 | < .001"), `${termRows().join("\n")}\n${holm[0].match(/Holm correction[^.]*\./)?.[0]}`);
+    choose("mccMethod", "none");
+    unload();
+  }
+
+  // random 17: too few clusters for the joint test of all moderators with CR2 (df2 < 0 in R); the others have one. With CR1 there is one
+  {
+    const d = load("random 17"), why = "there are too few clusters, or they are too unequal, for a test of so many coefficients at once";
+    await run();
+    const texts = [panel(), ...await reports()];
+    chk("too few clusters for so many coefficients: why there is no robust QM", d.tests[0].CR2.F === null && texts.every(t => t.includes(`Robust QM: — (no test: ${why})`)), panel().slice(0, 600));
+    chk("  the tests of x and of g are there", ["x", "g"].every(n => { const w = d.tests.find(t => t.name === n).CR2; return termRows().find(r => r.startsWith(`${n} |`))?.endsWith(` | ${f(w.F)} | ${dfOf(w.df2, "CR2")} | ${p3(w.p)}`); }), termRows().join("\n"));
+    // No warning for the joint tests, although x has 1.3 denominator df: it is one coefficient, and the warning for the coefficients names it
+    chk("  one warning for the coefficients, none for the joint tests", panel().split("fewer than 4 df").length === 2 && panel().includes("The cluster-robust tests of intercept, x, g:b and g:c have fewer than 4 df"), panel().match(/.{200}fewer than 4 df/g)?.join(" / "));
+    // A contrast with 1.4 df: the numbers, and the warning
+    const w = d.contrasts[0].CR2, got = contrast(d.contrasts[0].L);
+    chk("a contrast with fewer than 4 df: the warning at the contrast", w.df[0] < 4 && got.rows[1][4] === w.df[0].toFixed(1) && got.rows[1][5] === p3(w.p[0]) && got.notes.includes(`⚠ ${FEW}`), `${got.rows.join("\n")}\n${got.notes}`);
+    choose("clusterCorrection", "CR1");
+    await run();
+    const q = d.tests[0].CR1;
+    chk("  and with CR1 the test of all moderators", [panel(), ...await reports()].every(t => t.includes(`Robust QM F(${q.df1}, ${q.df2}) = ${f(q.F)}, p ${running(q.p)}`)), panel().slice(0, 600));
+    choose("clusterCorrection", "CR2");
+    unload();
+  }
+
+  // Levels b and c without residuals: their coefficients have SEs, but their difference has no variance. And a moderator with one category, which has no test at all
+  {
+    const sets = [["a", 6, 0.1], ["b", 4, 0], ["c", 4, 0]], rows = sets.flatMap(([g, clusters, spread], n) => Array.from({ length: 3 * clusters }, (_, i) => {
+      const cl = Math.floor(i / 3); return { g, row: [`${g}${i}`, 0.2 * n + spread * Math.sin(7 * n + 3 * cl + i), 0.01, "", `${g}${cl}`] }; }));
+    fill("GENERIC", rows.map(r => r.row));
+    $("modType").value = "categorical"; addModerator("g", rows.map(r => r.g)); addModerator("one", rows.map(() => "same")); $("modType").value = "linear";
+    for (const cr of ["CR2", "CR1"]) {
+      choose("clusterCorrection", cr);
+      await run();
+      const why = `the cluster-robust variance of some combination of the coefficients is 0, because its studies have no residuals${cr === "CR1" ? ", or because there are too few clusters" : ""}`;
+      const texts = [panel(), ...await reports()];
+      chk(`${cr}: a difference without residuals: why there is no test of all moderators, and of g`, texts.every(t => t.includes(`Robust QM: — (no test: ${why})`) && t.includes(`— = no robust test of g: ${why}.`)) && termRows()[0].endsWith(" | — | — | —"), `${panel().slice(0, 700)}\n${termRows().join("\n")}`);
+      chk(`  ${cr}: a moderator with one category has no robust test either`, termRows()[1]?.startsWith("one | no test: only one category") && (await reports()).every(t => /one \| no test: only one category in the studies used \|( — \|){6}/.test(t)), termRows()[1]);
+      const got = contrast([0, -1, 1]);
+      chk(`  ${cr}: nor of the contrast`, got.rows[1].slice(2).join() === NONE && got.notes.includes(`— = no robust test: ${why.replace("some combination", "this combination")}.`), `${got.rows.join("\n")}\n${got.notes}`);
+    }
+    choose("clusterCorrection", "CR2");
+    ["g", "one"].forEach(n => removeTag("modTags", n));
+  }
+
+  // Without Cluster IDs there are no robust tests, and nothing about them
+  fill("GENERIC", datasets.find(d => d.name === "random 16").data.yi.map((y, i) => [`S${i + 1}`, y, 0.05, "", ""]));
+  addModerator("x", datasets.find(d => d.name === "random 16").data.x);
+  await run();
+  const bare = contrast([0, 1]);
+  chk("no Cluster IDs: no robust test, column or note, and one line for a contrast", [panel(), ...await reports()].every(t => !/Robust QM|Rob\. |ignore the clusters/.test(t)) && bare.rows.length === 1 && !bare.notes.includes("Robust"), panel().slice(0, 600));
+  removeTag("modTags", "x");
+}
 }
 
 if (!PART || PART === "3") {

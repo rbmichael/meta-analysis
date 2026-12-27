@@ -13,6 +13,7 @@ import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
 import { SEL_SHAPE_MAX } from "../stats/selection.js";
 import { studyWeights } from "../stats/binary.js";
 import { validStudies } from "../stats/analysis.js";
+import { adjustPvals } from "../stats/regression.js";
 import { permPval, permModPval } from "../stats/perm.js";
 
 // ---------------------------------------------------------------------------
@@ -181,8 +182,8 @@ export const noRobustBiasTest = (r, coef) => r?.[`robust${coef}Undetermined`] ? 
 export const correctionName = (correction, df = "C − p") => correction === "CR1" ? `CR1 with ${df} df` : "CR2 with Satterthwaite df";
 // Fewer than 4 df: then the t distribution is not a good approximation (Tipton, 2015). With 5 equal clusters the df are exactly 4, but for rounding errors
 const fewDf = df => df < 4 - 1e-6;
-// The df of a robust test: whole numbers with CR1. 3.97 is not shown as 4.0, nor 3.997 as 4.00, because the warning is for fewer than 4
-export const robustDf = (df, correction) => correction === "CR1" && isFinite(df) ? String(df) : fewDf(df) && fmt(df, 1) === "4.0" ? fmt(Math.min(df, 3.99), 2) : fmt(df, 1);
+// The df of a robust test: whole numbers with CR1. 3.97 is not shown as 4.0, nor 3.997 as 4.00, because the warning is for fewer than 4. A joint test can have a df near 0: not shown as 0.0
+export const robustDf = (df, correction) => correction === "CR1" && isFinite(df) ? String(df) : fewDf(df) && fmt(df, 1) === "4.0" ? fmt(Math.min(df, 3.99), 2) : df < 0.05 ? fmtEst(df) : fmt(df, 1);
 // t with its df, of a robust test; without the df if there is no test
 export const robustT = (df, correction) => `<em>t</em>${isFinite(df) ? `(${robustDf(df, correction)})` : ""}`;
 // The clusters and the correction, of the pooled result or a regression
@@ -195,6 +196,60 @@ const lowDf = (names, correction, what = "The cluster-robust test", gives = ["p-
 };
 // The coefficients of a regression with fewer than 4 df, of those that have a robust test
 export const lowDfNote = reg => reg.isClustered ? lowDf(reg.colNames.filter((_, j) => fewDf(reg.robustDf[j]) && isFinite(reg.robustP[j])).map(termLabel), reg.correction) : "";
+
+// ---- The cluster-robust tests of a meta-regression: of all moderators (reg.robustQM), of each one (modTests[].robust) and of a contrast (testContrast().robust) ----
+// reg.robustQM is null if there are none. Why one of them has no result, by the reason of robustTest() in robust.js. what: the coefficients that it tests
+const NO_ROBUST_TEST = {
+  undetermined: what => `without one of the clusters, ${what} could not be estimated, or only very poorly`,
+  no_variance: (what, correction) => `the cluster-robust variance of ${what} is 0, because its studies have no residuals${correction === "CR1" ? ", or because there are too few clusters" : ""}`,
+  few_clusters: () => "there are too few clusters, or they are too unequal, for a test of so many coefficients at once",
+  no_coefficients: () => "there is no coefficient to test",
+  rounding: () => "it cannot be calculated accurately, because of rounding errors",
+};
+const tested = df1 => df1 > 1 ? "some combination of the coefficients" : "the coefficient";
+const hasRobustResult = reg => !!reg.robustQM && [reg.robustQM, ...reg.modTests.map(t => t.robust)].some(t => isFinite(t.p));
+// Below the ordinary QM. showP: how to write p
+export function robustQMText(reg, showP = fmtP_APA) {
+  const r = reg.robustQM;
+  if (!r || reg.p < 2) return "";
+  return r.reason ? `Robust <em>Q</em>M: — (no test: ${NO_ROBUST_TEST[r.reason](tested(r.df1), reg.correction)}).`
+    : `Robust <em>Q</em>M <em>F</em>(${r.df1}, ${robustDf(r.df2, reg.correction)}) = ${fmt(r.F)}, <em>p</em> ${showP(r.p)}.`;
+}
+// Has the regression a result of the HTZ test? Then its paper is named, and cited
+export const hasHTZ = reg => reg.correction === "CR2" && hasRobustResult(reg);
+// What the robust tests are, and which tests ignore the clusters
+export function robustTestsNote(reg) {
+  if (!reg.robustQM) return "";
+  const columns = showsTermTests(reg.modTests), names = columns ? "Robust QM and Rob. F" : "Robust QM";
+  const method = !hasRobustResult(reg) ? ""
+    : reg.correction === "CR1" ? `${names}: F = Wald statistic with the cluster-robust SEs, divided by the number of coefficients tested; C − p denominator df.`
+    : `${names}: HTZ test with the cluster-robust SEs (Tipton & Pustejovsky, 2015).`;
+  const ignore = reg.p < 2 ? "The ordinary tests" : columns && hasRegressionLrt(reg) ? "The ordinary QM, the ordinary tests and the LRT" : "The ordinary QM and the ordinary tests";
+  return [method, `${ignore} ignore the clusters.`].filter(Boolean).join(" ");
+}
+// The adjusted p-values of the robust tests per moderator, or null. A term without a test does not count. method: "bonferroni", "holm" or "none"
+export const robustAdjusted = (reg, method = "none") => reg.robustQM && method !== "none" && reg.modTests.length > 1 ? adjustPvals(reg.modTests.map(t => t.robust.p), method) : null;
+// Below the table of the tests per moderator. A row without a test says itself why
+export function robustTermsNote(reg) {
+  if (!reg.robustQM) return "";
+  const why = new Map();
+  for (const t of reg.modTests) if (t.QMdf > 0 && t.robust.reason) {
+    const reason = NO_ROBUST_TEST[t.robust.reason](tested(t.QMdf), reg.correction);
+    why.set(reason, [...why.get(reason) ?? [], t.name]);
+  }
+  return ["Rob. df = denominator df of Rob. F.", ...[...why].map(([reason, names]) => `— = no robust test of ${listed(names)}: ${reason}.`)].join(" ");
+}
+// How many tests a correction for several tests counts. m: written before the number
+export function adjustNote(reg, label, withRobust, m = "") {
+  const n = termTestCount(reg), robust = withRobust && reg.robustQM ? reg.modTests.filter(t => isFinite(t.robust.p)).length : 0;
+  return `${label} correction applied across ${m}${n} moderator test${n === 1 ? "" : "s"}${robust && robust !== n ? `, and across ${robust} robust test${robust === 1 ? "" : "s"}` : ""}.`;
+}
+// At a custom contrast, on screen only. robust: of testContrast(). The note below the table, and the warning for fewer than 4 df
+export const robustContrastText = (robust, correction) => ({
+  note: `Robust = with the cluster-robust SE, ${correctionName(correction)}.`
+    + (robust.reason ? ` — = no robust test: ${NO_ROBUST_TEST[robust.reason]("this combination of the coefficients", correction)}.` : ""),
+  warning: fewDf(robust.df) && isFinite(robust.p) ? lowDf(["this contrast"], correction) : "",
+});
 // The same for the tests for bias. The names of the tests are those of the tables
 const BIAS_TESTS = [["Egger’s test", "egger", "Intercept"], ["FAT", "fatpet", "Slope"], ["PET", "fatpet", "Intercept"]];
 export const biasCorrectionNote = args => {
@@ -998,8 +1053,8 @@ export function regressionData(args) {
   const R2str    = reg.p > 1 && isFinite(reg.R2) ? ` <em>R</em>² = ${fmtPct(reg.R2 * 100)}.` : "";
   const coefNote = `β = unstandardised regression coefficient. SE = standard error. CI = confidence interval. `
     + `<em>Q</em>E(${reg.QEdf}) = ${fmt(reg.QE)}, <em>p</em> ${fmtP_APA(reg.QEp)}.`
-    + (reg.p > 1 ? ` <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> ${fmtP_APA(reg.QMp)}.` : "")
-    + R2str + (args.m?.isMH || args.m?.isPeto ? sentence(inverseVarianceNote(args)) : "") + sentence(exactFitNote(reg)) + (hasRobust ? sentence(clusterNote(reg)) + sentence(lowDfNote(reg)) : "") + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres))
+    + (reg.p > 1 ? ` <em>Q</em>M ${QMlabel} = ${fmt(reg.QM)}, <em>p</em> ${fmtP_APA(reg.QMp)}.` : "") + sentence(robustQMText(reg))
+    + R2str + (args.m?.isMH || args.m?.isPeto ? sentence(inverseVarianceNote(args)) : "") + sentence(exactFitNote(reg)) + (hasRobust ? sentence(clusterNote(reg)) + sentence(lowDfNote(reg)) + sentence(robustTestsNote(reg)) : "") + (reg.robustError ? ` Cluster-robust SE: ${reg.robustError}` : "") + sentence(centredNote(reg.modCentres))
     + (isFinite(reg.AIC) && regressionCompare(regressionMethod(args.method)) === AIC_APPROXIMATE ? ` ${AIC_APPROXIMATE}.` : "") + sentence(regressionModelNote(reg)) + sentence(regressionStudyNote(reg, args.studies)) + (reg.isGLMM ? sentence(clusterProblem(reg, args.studies, "regression")?.text) : "");
 
   const metaLine  = `k = ${reg.k}  ·  ${method}  ·  ${ciLabel}  ·  τ² = ${fmtEst(reg.tau2)}  ·  I² = ${fmtPct(reg.I2)}`;
@@ -1014,12 +1069,16 @@ export function regressionData(args) {
     const modQlabel = reg.QMdist === "F" ? "<em>F</em>" : "χ²";
     const hasLRT    = hasRegressionLrt(reg);
     const hasAdj    = Array.isArray(adjPs) && adjPs.length === reg.modTests.length;
+    const robust    = !!reg.robustQM;
+    const robustAdj = hasAdj ? robustAdjusted(reg, args.mccMethod) : null;
     const modHeaders = [
       "Moderator", `${modQlabel} (Wald)`,
       ...(hasLRT ? ["LRT χ²"] : []),
       "<em>df</em>", "<em>p</em> (Wald)",
       ...(hasLRT ? ["<em>p</em> (LRT)"] : []),
       ...(hasAdj ? [`<em>p</em> (${mccLabel})`] : []),
+      ...(robust ? ["Rob. <em>F</em>", "Rob. df", "Rob. <em>p</em>"] : []),
+      ...(robustAdj ? [`Rob. <em>p</em> (${mccLabel})`] : []),
     ];
     const modRows = reg.modTests.map((mt, mi) => noTermTest(mt) ? [mt.name, noTermTest(mt), ...modHeaders.slice(2).map(() => "—")] : [
       mt.name, fmt(mt.QM),
@@ -1027,13 +1086,15 @@ export function regressionData(args) {
       String(mt.QMdf), fmtP(mt.QMp),
       ...(hasLRT ? [fmtP(mt.lrtP)] : []),
       ...(hasAdj ? [fmtP(adjPs[mi])] : []),
+      ...(robust ? [fmt(mt.robust.F), robustDf(mt.robust.df2, reg.correction), fmtP(mt.robust.p)] : []),
+      ...(robustAdj ? [fmtP(robustAdj[mi])] : []),
     ]);
     const lrtNote = !hasLRT ? "" : reg.isGLMM ? regressionLrtNote(reg) : "LRT = Likelihood Ratio Test; uses ML estimation internally regardless of τ² method.";
-    const adjNote = hasAdj ? ` ${mccLabel} correction applied across ${termTestCount(reg)} moderator test${termTestCount(reg) === 1 ? "" : "s"}.` : "";
+    const adjNote = hasAdj ? ` ${adjustNote(reg, mccLabel, !!robustAdj)}` : "";
     modTests = {
       headers: modHeaders,
       rows:    modRows,
-      note:    lrtNote + adjNote,
+      note:    lrtNote + adjNote + sentence(robustTermsNote(reg)),
     };
   }
 

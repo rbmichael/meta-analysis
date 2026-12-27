@@ -21,6 +21,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   would differ between clusters. The same for the cluster-robust p-values of Egger's test, FAT and PET, if only one cluster has studies with another SE. The estimates and all other coefficients stay the same.
 
 ### Added
+- **Cluster-robust tests in a meta-regression with Cluster IDs:** a robust Q<sub>M</sub> test of all moderators below the ordinary one and, with two or more moderators, a robust F test of each one, with Bonferroni or Holm also adjusted; a custom contrast
+  gets a second line with a robust t test (on screen). With CR2 a test of several coefficients is the HTZ test (Tipton & Pustejovsky, 2015), as `Wald_test()` of clubSandwich; with CR1 it is an F test with C − p df, as metafor's `robust()`. Where there is no test,
+  the app says why. The ordinary tests and the likelihood ratio tests stay; they ignore the clusters, and the screen and both reports now say so.
 - **Clusters: a choice between CR2 with Satterthwaite df and CR1 with C − p df,** for all results that use the Cluster IDs except the three-level model. The screen and both reports say which one was used, and give the df
   of every cluster-robust test; the coefficient table has a new column "Rob. df".
 - **A warning for a cluster-robust test with fewer than 4 df:** its p-value and confidence interval cannot be trusted. It names the tests and coefficients, on screen and in both reports.
