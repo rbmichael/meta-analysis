@@ -3,7 +3,7 @@
 #
 #   Rscript scripts/published.R      writes js/tests/published_data.json
 #
-# The study data come from the packages metadat, robumeta and puniform, or are copied from the
+# The study data come from the packages metadat, robumeta, clubSandwich and puniform, or are copied from the
 # paper where noted (Carter et al. 2015: scripts/carter2015.csv; Hedges et al. 2010: scripts/hedges2010.csv; Jackson et al. 2018: below), or are the authors' own file (scripts/holgado2020.csv). The results printed in each
 # paper are typed by hand in js/tests/published.js, and js/tests/harness/run-published.mjs
 # compares the app with them. Sources and known differences: docs/published-results.md
@@ -23,6 +23,25 @@ yv   <- c(yi = "yi", vi = "vi")
 data(hierdat, package = "robumeta")                   # prepared as in section 6.6 of the robumeta paper
 hierdat$followup_m <- group.mean(hierdat$followup, hierdat$studyid)
 hierdat$followup_c <- group.center(hierdat$followup, hierdat$studyid)
+
+data(oswald2013.ex1, package = "robumeta")            # section 6.1 of the robumeta paper
+# Tipton 2015, Table 6: the wave of measurement divided into the mean of the study and the difference from it
+data(corrdat.sm, package = "robumeta")
+corrdat.sm$wave_m <- group.mean(corrdat.sm$wave, corrdat.sm$studynum)
+corrdat.sm$wave_c <- group.center(corrdat.sm$wave, corrdat.sm$studynum)
+# Tipton & Pustejovsky 2015, Table 1: the categories as columns of 0 and 1, for all studies and for the subset of 32. A category
+# without studies is dropped first: in the subset that is the first level of evaluator_independence
+data(dropoutPrevention, package = "clubSandwich")
+dropout_columns <- function(d) {
+  d <- droplevels(d)
+  X <- model.matrix(~ study_design + attrition + group_equivalence + adjusted + outcome + evaluator_independence + male_pct +
+    white_pct + average_age + implementation_quality + program_site + duration + service_hrs, d)[, -1]
+  colnames(X) <- make.names(colnames(X))
+  data.frame(yi = d$LOR1, vi = d$varLOR, cluster = as.character(d$studyID), X)
+}
+dropout_32  <- dropout_columns(subset(dropoutPrevention, big_study))
+dropout_152 <- dropout_columns(dropoutPrevention)
+stopifnot(nrow(dropout_152) == 385, length(unique(dropout_32$cluster)) == 32, ncol(dropout_32) == 23, ncol(dropout_152) == 24)
 
 # Normand used one pooled SD per study; the app (like metafor) uses the two SDs separately
 nm <- dat.normand1999
@@ -119,6 +138,11 @@ out <- list(
   berkey         = pick(dat.berkey1998, study_id = "trial", outcome_id = "outcome", yi = "yi", v1 = "v1i", v2 = "v2i", year = "year"),
   robumeta_hier  = pick(hierdat, yi = "effectsize", vi = "var", cluster = "studyid",
                         followup_c = "followup_c", followup_m = "followup_m", binge = "binge"),
+  robumeta_corr  = pick(oswald2013.ex1, yi = "effect.size", vi = "var.eff.size", cluster = "Study"),
+  tipton         = pick(corrdat.sm, yi = "effect.size", vi = "var.eff.size", cluster = "studynum",
+                        personal = "personal", perwhite = "perwhite", wave_c = "wave_c", wave_m = "wave_m"),
+  dropout_32     = dropout_32,
+  dropout_152    = dropout_152,
   hedges_reading = pick(reading, yi = "d", vi = "v", cluster = "study", phonics = "phonics"),
   demir          = pick(dat.demir2022, alpha = "alpha", k = "items", n = "n"),
   michael        = pick(brain, m1 = "Brain_m", sd1 = "Brain_s", n1 = "Brain_n", m2 = "No_brain_m", sd2 = "No_brain_s", n2 = "No_brain_n"),
@@ -163,7 +187,12 @@ pre_sel <- function(type) { s <- selmodel(pre_iv, type = type, alternative = "le
 glmm_or <- function(d, ...) rma.glmm(measure = "OR", model = "CM.EL", ai = a, bi = b, ci = c, di = d, data = d, ...)
 glmm_ir <- function(d) rma.glmm(measure = "IRLN", xi = x, ti = t, data = d, nAGQ = 25, control = list(glmerCtrl = list(optimizer = "bobyqa", tolPwrss = 1e-10, optCtrl = list(rhobeg = .2, rhoend = 1e-8))))
 rate_trt <- glmm_ir(out$stijnen_rate_trt); otitis <- glmm_or(out$jackson_otitis, method = "EE")
+# Tipton 2015, Table 6: MBBS is small = TRUE, HTJ small = FALSE
+tipton <- function(small) robu(effect.size ~ personal + perwhite + wave_c + wave_m, data = corrdat.sm, studynum = studynum,
+  var.eff.size = var.eff.size, rho = .8, small = small)$reg_table
+mbbs <- tipton(TRUE); htj <- tipton(FALSE)
 independent <- list(
+  tipton = c(list(intercept = htj$b.r[1], p = mbbs$prob[1]), setNames(as.list(mbbs$SE / htj$SE), paste("ratio", c("intercept", "personal", "perwhite", "wave_c", "wave_m")))),
   jackson = list(tau2 = glmm_or(out$jackson_pneumonia)$tau2, est = otitis$beta[1], zero = otitis$tau2),
   preston = c(list(mhLo = exp(pre_mh$ci.lb), mhUp = exp(pre_mh$ci.ub), Q = pre_mh$QE), hn = pre_sel("halfnorm"), ne = pre_sel("negexp")),
   citkowicz = list(a = cit$delta[1], b = cit$delta[2], mu = cit$b[1], lrt = cit$LRT),
@@ -207,7 +236,7 @@ ranges <- list(
   carter = do.call(c, lapply(outcomes, function(o) { d <- carter[carter$outcome == o, ]; r <- rounding_range(carter_stats, d$g, d$v); setNames(r, paste(o, names(r))) })),
   depletion = rounding_range(depletion_stats, depletion$yi, depletion$vi))
 
-write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), metadat = as.character(packageVersion("metadat")), robumeta = as.character(packageVersion("robumeta")), puniform = as.character(packageVersion("puniform"))),
+write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), metadat = as.character(packageVersion("metadat")), robumeta = as.character(packageVersion("robumeta")), clubSandwich = as.character(packageVersion("clubSandwich")), puniform = as.character(packageVersion("puniform"))),
                 data = out, independent = independent, ranges = ranges),
            file.path("js", "tests", "published_data.json"), digits = I(13), auto_unbox = TRUE, dataframe = "columns")
 cat(paste0(names(out), "=", sapply(out, nrow), collapse = "  "), "\n")

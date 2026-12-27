@@ -26,6 +26,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   the app says why. The ordinary tests and the likelihood ratio tests stay; they ignore the clusters, and the screen and both reports now say so.
 - **Clusters: a choice between CR2 with Satterthwaite df and CR1 with C − p df,** for all results that use the Cluster IDs except the three-level model. The screen and both reports say which one was used, and give the df
   of every cluster-robust test; the coefficient table has a new column "Rob. df".
+- **Published results:** the cluster-robust SEs, df, p-values, intervals and joint tests are checked against the numbers printed by Fisher & Tipton (2015), Tipton (2015) and Tipton & Pustejovsky (2015). All are reproduced, except a misprint and
+  five differences by rounding.
 - **A warning for a cluster-robust test with fewer than 4 df:** its p-value and confidence interval cannot be trusted. It names the tests and coefficients, on screen and in both reports.
 
 ### Changed
