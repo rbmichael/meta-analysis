@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.10.0] — 2026-12-27
 
 ### Results that change
 - **All cluster-robust results:** the default is now CR2 (bias-reduced linearization) with Satterthwaite degrees of freedom (Tipton, 2015), as in the R package clubSandwich; before, it was CR1 with C − p df. This holds for
