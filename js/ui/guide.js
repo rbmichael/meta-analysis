@@ -1348,7 +1348,7 @@ R  = ΣW<sub>i</sub> · (1 + ρ(k<sub>i</sub> − 1))/k<sub>i</sub>
 <h4>HIER MoM: true effects that vary between and within clusters</h4>
 <p>For example for clusters of several studies by the same laboratory. The true effects vary between clusters (variance τ²) and between the effects within a cluster (variance ω²). Both are estimated with the
 method of moments, and study j has the weight 1/(v<sub>j</sub> + τ² + ω²). ρ is not used. This is
-<code>robu(..., modelweights = "HIER", small = FALSE)</code> in robumeta.</p>
+<code>robu(..., modelweights = "HIER", small = FALSE)</code> in robumeta. If every cluster has only one effect, the two cannot be told apart: τ² is then their sum, and ω² is 0.</p>
 
 <h4>Standard error</h4>
 <p>The estimate is β̂ = Σb<sub>i</sub> / ΣA<sub>i</sub>, where A<sub>i</sub> is the sum of the weights in cluster <em>i</em> and b<sub>i</sub> that of the

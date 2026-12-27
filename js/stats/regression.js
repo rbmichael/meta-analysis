@@ -1638,8 +1638,9 @@ function _rveHIERMoM(clusterMap, m, k, p, columns, xVec, alpha) {
   const B2 = sumW   - trQWWX;
 
   const momDen = B1 * A2 - B2 * A1;
-  let omega2 = 0, tau2 = 0;
-  if (Math.abs(momDen) > 1e-10 * (Math.abs(B1 * A2) + Math.abs(B2 * A1))) {         // relative, so that the units of the effects do not matter
+  // With one effect per cluster A1 = B1 and A2 = B2, so only τ² + ω² can be estimated: it is then τ², as with CORR. The same if a moderator takes the only pairs apart.
+  let omega2 = 0, tau2 = A2 > 1e-10 * sumW ? Math.max(0, (Qe - C2) / A2) : 0;
+  if (m < k && Math.abs(momDen) > 1e-10 * (Math.abs(B1 * A2) + Math.abs(B2 * A1))) {         // relative, so that the units of the effects do not matter
     omega2 = Math.max(0, ((Qa - C1) * A2 - (Qe - C2) * A1) / momDen);
     tau2   = Math.max(0, (Qe - C2) / A2 - omega2 * (B2 / A2));
   }

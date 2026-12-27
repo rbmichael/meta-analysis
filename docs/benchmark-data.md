@@ -2305,6 +2305,10 @@ C2 = k − p
 
 where `sumXJX = Σᵢ sumXᵢ·sumXᵢ'`, `sumXWJWX = Σᵢ SXᵢ·SXᵢ'`, `sumXWJX = Σᵢ SXᵢ·sumXᵢ'`, etc., with SXᵢ = Σⱼ(1/vᵢⱼ)xᵢⱼ and sumXᵢ = Σⱼ xᵢⱼ. Traces of rank-1 products exploit `tr(Q·u·v') = v'·Q·u`.
 
+**One effect per cluster:** then A1 = B1 and A2 = B2, so the denominator is 0 and only the sum τ² + ω² can be estimated. The app takes ω² = 0 and τ² = max(0, (Qe−C2)/A2), which is the τ² of CORR.
+`robu()` divides by 0: if the numerator is negative it gives the same as the app, if it is positive ω² is infinite and it stops ("system is exactly singular"), as for `dat.bcg`. Until 2026-12-27 the app set
+both to 0, and so ignored the heterogeneity: −0.430 instead of −0.714 for `dat.bcg`. Checked by `run-cluster.mjs`.
+
 **Step 3 — updated weights:** wᵢⱼ = 1/(vᵢⱼ + τ² + ω²); second WLS → β̂ᵣ.
 
 **Step 4 — sandwich SE:** V̂(β̂ᵣ) = m/(m−p) · Qᵣ · (Σgᵢgᵢ') · Qᵣ, where gᵢ = Σⱼ wᵢⱼ·xᵢⱼ·eᵣᵢⱼ and eᵣᵢⱼ are second-pass residuals. Scale m/(m−p) matches `robu(..., small=FALSE)` exactly.

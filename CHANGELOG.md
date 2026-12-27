@@ -8,6 +8,10 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Results that change
+- **Robust variance estimation with HIER weights, if every cluster has only one effect:** τ² and ω² were both set to 0, so the heterogeneity was ignored and the weights were 1/v. Now τ² is the heterogeneity between
+  the effects, as with CORR weights. Example: −0.714 instead of −0.430 for the 13 BCG trials.
+
 ### Changed
 - **Begg's test:** if all effects or all variances are equal, there is nothing to rank. The app now gives no test and says why, as metafor does; before, it gave τ = 0 and p = 1.
 - **CLES** for paired and one-group standardised mean differences: the results and both reports now say that it is only rough, because the formula is for two independent groups.
