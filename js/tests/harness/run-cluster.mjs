@@ -62,7 +62,7 @@ function compareTest(where, got, want, undetermined, count = true) {
   if (none && !undetermined && /df2/.test(want.why)) { withoutHTZ += count; claim(`${where}: the reason is not the df`, got.reason === "few_clusters", got.reason); }
   if (!none) for (const f of ["F", "df2", "p"]) compare(`${where}, ${f}`, got[f], want[f]);
 }
-const REASON = /^(Fewer clusters|Too few clusters)/;                         // C ≤ p
+const REASON = /^(\d+ clusters are too few|Too few clusters)/;                         // C ≤ p
 for (const d of datasets) {
   const studies = studiesOf(d);
   for (const c of d.cases) for (const analysis of c.analysis === "fat" ? ["fat", "Egger"] : [c.analysis]) for (const correction of ["CR2", "CR1"]) for (const [alpha, level] of LEVELS) {

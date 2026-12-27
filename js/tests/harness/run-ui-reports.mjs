@@ -131,10 +131,17 @@ await run();
 const noLine = "(without one of the clusters, this coefficient could not be estimated, or only very poorly)";
 chk("Egger, FAT and PET rest on one cluster: on screen", screenText("pubBiasStats").split(noLine).length === 4, screenText("pubBiasStats").slice(0, 900));
 await has("Egger, FAT and PET rest on one cluster", `Egger’s test, cluster-robust (C = 6) | SE = — ${noLine} | —`, `FAT, cluster-robust (C = 6) | SE = — ${noLine} | —`, `PET, cluster-robust (C = 6) | SE = — ${noLine} | —`);
+// 2 clusters: a pooled effect has a robust SE, the tests for bias and a regression (2 coefficients) have none
+fill("GENERIC", small(i => `c${i % 2}`)); addModerator("x", Y.map((_, i) => i));
+await run();
+const noBias = "No cluster-robust versions of Egger’s test, FAT and PET: they need at least 3 clusters.", noReg = "Cluster-robust SE: 2 clusters are too few for 2 coefficients; robust SE not available.";
+chk("2 clusters: on screen", screenText("pubBiasStats").includes(noBias) && screenText("regressionPanel").includes(noReg), `${screenText("pubBiasStats").slice(-400)}\n${screenText("regressionPanel").slice(0, 400)}`);
+await has("2 clusters", noBias, noReg);
+removeTag("modTags", "x");
 fill("OR", bcg.map((r, i) => [...r.slice(0, -1), `c${i % 5}`]));
 choose("tauMethod", "MH");
 await run();
-const noMH = "Cluster-robust SE is not available for M-H/Peto methods.";
+const noMH = "The pooled result does not use the clusters: M-H and Peto have no cluster-robust SE.";
 chk("Mantel-Haenszel: on screen", screenText("results").includes(noMH));
 await has("Mantel-Haenszel", noMH);
 fill("OR", bcg.map((r, i) => [...r.slice(0, -2), i ? "ab"[i % 2] : "", `c${i % 5}`]));

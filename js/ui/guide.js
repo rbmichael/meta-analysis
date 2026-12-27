@@ -1335,7 +1335,7 @@ estimator does not need them.</p>
   <li>Subgroup analysis, trim-and-fill, leave-one-out, the permutation test, and the multivariate and location-scale models do not use
       cluster-robust SEs.</li>
   <li>Not available for the pooled result of M-H/Peto methods, which do not use a WLS regression
-      model (the tests for bias still use the clusters). A note is shown in the results panel when these methods are
+      model (the meta-regression and the tests for bias still use the clusters). A note is shown in the results panel when these methods are
       selected alongside a cluster column.</li>
   <li>Not available for the pooled result or the meta-regression of a <a href="#guide-glmm">GLMM</a>.
       Tests that fit a regression of their own, such as Egger&rsquo;s test, still use the clusters.</li>

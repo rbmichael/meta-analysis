@@ -253,8 +253,9 @@ export const robustContrastText = (robust, correction) => ({
 // The same for the tests for bias. The names of the tests are those of the tables
 const BIAS_TESTS = [["Egger’s test", "egger", "Intercept"], ["FAT", "fatpet", "Slope"], ["PET", "fatpet", "Intercept"]];
 export const biasCorrectionNote = args => {
-  const r = [args.egger, args.fatpet].find(x => x?.clustersUsed);
-  return r ? `Cluster-robust versions of Egger’s test, FAT and PET: ${correctionName(r.correction, "C − 2")}.` : "";
+  const tests = [args.egger, args.fatpet], r = tests.find(x => x?.clustersUsed);
+  return r ? `Cluster-robust versions of Egger’s test, FAT and PET: ${correctionName(r.correction, "C − 2")}.`
+    : tests.some(x => x?.robustError) ? "No cluster-robust versions of Egger’s test, FAT and PET: they need at least 3 clusters." : "";
 };
 export const biasLowDfNote = args => lowDf(BIAS_TESTS.filter(([, key, coef]) => fewDf(args[key]?.[`robust${coef}Df`]) && isFinite(args[key][`robust${coef}P`])).map(([name]) => name),
   (args.egger ?? args.fatpet)?.correction, "The cluster-robust version", ["p-value"]);
@@ -285,7 +286,7 @@ const anyCluster = studies => studies.some(s => !s.filled && s.cluster?.trim());
 // what: what `m` is the result of, for a GLMM: clusterProblem(reg, studies, "regression")
 export function clusterProblem(m, studies, what = "pooled result") {
   if (!anyCluster(studies)) return null;
-  if (m.isMH || m.isPeto) return { severity: "info", text: "Cluster-robust SE is not available for M-H/Peto methods." };
+  if (m.isMH || m.isPeto) return { severity: "info", text: "The pooled result does not use the clusters: M-H and Peto have no cluster-robust SE." };
   if (m.isGLMM) return { severity: "info", text: `The ${what} does not use the clusters: a GLMM has no cluster-robust SE.` };
   return m.robustError ? { severity: "warn", text: `Cluster-robust SE: ${m.robustError}` }
     : m.isClustered && isNaN(m.robustSE) ? { severity: "warn", text: `Cluster-robust SE: ${noPooledRobustSE(m.robustUndetermined)}` }

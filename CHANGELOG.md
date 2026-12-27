@@ -28,7 +28,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
   of every cluster-robust test; the coefficient table has a new column "Rob. df".
 - **Published results:** the cluster-robust SEs, df, p-values, intervals and joint tests are checked against the numbers printed by Fisher & Tipton (2015), Tipton (2015) and Tipton & Pustejovsky (2015). All are reproduced, except a misprint and
   five differences by rounding.
-- **A warning for a cluster-robust test with fewer than 4 df:** its p-value and confidence interval cannot be trusted. It names the tests and coefficients, on screen and in both reports.
+- **A warning for a cluster-robust test with fewer than 4 df:** its p-value and confidence interval cannot be trusted. It names the tests and coefficients, on screen and in both reports. With only 2 clusters, the app says that there are no cluster-robust tests for bias.
 
 ### Changed
 - **Begg's test:** if all effects or all variances are equal, there is nothing to rank. The app now gives no test and says why, as metafor does; before, it gave τ = 0 and p = 1.

@@ -1345,7 +1345,7 @@ export const HELP = {
            "With fewer than 4 df, do not trust the p-value and the interval (Tipton, 2015). " +
            "A coefficient that cannot be estimated without one of the clusters, such as a category in only one cluster, has no robust SE. " +
            "A meta-regression also gets robust tests of its moderators, and a custom contrast a second line with a robust test. " +
-           "Not available for M-H/Peto methods or for the pooled result of a GLMM. " +
+           "Not available for the pooled result of M-H, Peto or a GLMM, or for a meta-regression with a GLMM. " +
            "Based on Hedges, Tipton & Johnson (2010).",
   },
 

@@ -83,7 +83,7 @@ export function clusterRobust(X, w, y, beta, clusterIds, { back = null, correcti
   clusterIds.forEach((id, i) => { if (rowsOf.has(id)) rowsOf.get(id).push(i); else rowsOf.set(id, [i]); });
   const C = rowsOf.size;
   if (C < 2)  return { error: "Need at least 2 clusters for robust SE." };
-  if (C <= p) return { error: `Fewer clusters (C=${C}) than parameters (p=${p}); robust SE not available.` };
+  if (C <= p) return { error: `${C} clusters are too few for ${p} coefficients; robust SE not available.` };
 
   const root = w.map(Math.sqrt), basis = uncorrelated(X.map((x, i) => x.map(v => root[i] * v)));
   if (!basis) return { error: "Design matrix is singular; robust SE not available." };
