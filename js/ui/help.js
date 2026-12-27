@@ -1250,7 +1250,9 @@ export const HELP = {
            "and β is the full vector of regression coefficients. " +
            "SE = √(L′VL) where V is the variance–covariance matrix of β̂. " +
            "Typical use: set weight +1 for one categorical level and −1 for another " +
-           "to test whether they differ (rather than each vs. the reference category).",
+           "to test whether they differ (rather than each vs. the reference category). " +
+           "With Cluster IDs a second line, Robust, gives a t-test of the same combination with the cluster-robust SE: with its own Satterthwaite df (CR2), " +
+           "or C − p df (CR1).",
   },
 
   "reg.aic": {
@@ -1326,19 +1328,23 @@ export const HELP = {
            "In the main result the Cluster ID does not change the pooled estimate, but gives it a cluster-robust standard error. " +
            "It also adds the RVE and three-level results, which have estimates of their own. " +
            "Leave blank for independent studies. " +
-           "At least 2 clusters are required; 10 or more is recommended for reliable inference.",
+           "At least 2 clusters are needed, and more clusters than coefficients. With few clusters the robust results are uncertain: see Correction of " +
+           "cluster-robust SEs in the settings, under Clusters, and look at the df.",
   },
 
   "cluster.robust": {
     title: "Cluster-robust SE",
     body:  "The cluster-robust (sandwich) standard error accounts for dependence among effect sizes " +
-           "that share a Cluster ID. It replaces the model-based SE without changing the point estimate. " +
+           "that share a Cluster ID. It is shown beside the model-based one; the point estimate does not change. " +
            "The correction for few clusters is chosen in the settings, under Clusters. By default it is CR2 with " +
-           "Satterthwaite degrees of freedom. With CR1, the small-sample correction C / (C − p) is applied, and a t-distribution with " +
+           "Satterthwaite degrees of freedom: the residuals of each cluster are adjusted for how much that cluster has determined the fit. With CR1, the small-sample correction C / (C − p) is applied, and a t-distribution with " +
            "C − p degrees of freedom is used for the confidence interval and p-value, " +
            "as in metafor's robust(). " +
            "When every row has a distinct cluster ID the result is the HC2 (with CR2) or HC1 (with CR1) " +
            "SE, robust to unequal variances only. " +
+           "With fewer than 4 df, do not trust the p-value and the interval (Tipton, 2015). " +
+           "A coefficient that cannot be estimated without one of the clusters, such as a category in only one cluster, has no robust SE. " +
+           "A meta-regression also gets robust tests of its moderators, and a custom contrast a second line with a robust test. " +
            "Not available for M-H/Peto methods or for the pooled result of a GLMM. " +
            "Based on Hedges, Tipton & Johnson (2010).",
   },
@@ -1352,8 +1358,9 @@ export const HELP = {
            "CR2 with Satterthwaite df (default): bias-reduced linearization (Tipton, 2015), with degrees of freedom that are estimated for each coefficient. " +
            "They are low if few clusters decide the result, even if there are many clusters. With fewer than 4 df, do not trust the p-value and the interval; the app then shows a warning. " +
            "Same as robust(..., clubSandwich = TRUE) in metafor and robu(..., small = TRUE) in robumeta.\n\n" +
-           "CR1 with C − p df: the simple factor C / (C − p), for C clusters and p coefficients. Its intervals are often too narrow with fewer than about 40 clusters. " +
-           "Choose it to reproduce the default of metafor's robust(), robu(..., small = FALSE), or an older paper.",
+           "CR1 with C − p df: the simple factor C / (C − p), for C clusters and p coefficients. Its intervals are often too narrow with fewer than about 40 clusters, above all for moderators. " +
+           "It is enough with many clusters of similar size. Choose it also to reproduce the default of metafor's robust(), robu(..., small = FALSE), or an older paper.\n\n" +
+           "With either correction, a coefficient that cannot be estimated without one of the clusters, such as a category in only one cluster, has no robust SE and no robust test.",
   },
 
   "rve.model": {
@@ -1368,7 +1375,8 @@ export const HELP = {
            "Both are estimated, and study j has the weight 1/(vⱼ + τ² + ω²). ρ is not used. Same as robu(..., " +
            "modelweights = \"HIER\") in robumeta.\n\nIn both, the SE is estimated from the residuals of the " +
            "clusters, so it also holds if these assumptions are wrong, provided there are enough clusters. The CI uses " +
-           "a t-distribution with Satterthwaite df or, with CR1, m − 1 df, where m is the number of clusters; choose the correction in the settings, under Clusters. Moderators are not used.",
+           "a t-distribution with Satterthwaite df or, with CR1, m − 1 df, where m is the number of clusters; choose the correction in the settings, under Clusters. With fewer than 4 df, do not trust the p-value and the CI; " +
+           "the app then shows a warning (Tipton, 2015). Moderators are not used.",
   },
 
   // Three-level meta-analysis                                           //

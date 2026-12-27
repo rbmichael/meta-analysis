@@ -1269,7 +1269,8 @@
       <p><strong>Multiple comparison correction</strong> — when m moderators are tested
       simultaneously, Bonferroni (p<sub>adj</sub> = min(1, m·p)) or Holm (step-down, uniformly
       more powerful than Bonferroni) correction is applied to the per-moderator omnibus QM
-      p-values. A moderator without a test does not count. Adjusted p-values appear alongside raw values in the per-moderator tests table.
+      p-values. A moderator without a test does not count. Adjusted p-values appear alongside raw values in the per-moderator tests table. The cluster-robust
+      p-values are adjusted too, counted on their own.
       Matches R's <code>p.adjust(method="bonferroni"/"holm")</code>.</p>
 
       <p><strong>Permutation tests</strong> — after running meta-regression, click
@@ -1289,7 +1290,8 @@
 
       <p><strong>Cluster-robust tests</strong> — with Cluster IDs, a meta-regression also tests all moderators together, each moderator and a custom
       contrast with the cluster-robust SEs (CR2 or CR1). With CR2, a test of several coefficients is the HTZ test (Tipton &amp; Pustejovsky, 2015).
-      The ordinary tests stay beside them; they ignore the clusters.</p>
+      With few df the HTZ test does not give too many false positives, but it has very little power. The ordinary tests stay beside them; they
+      ignore the clusters.</p>
 
       <p><strong>Location-scale model</strong> — add scale moderators (log τ² = Zγ) to
       model heterogeneity simultaneously with mean effects. Each study gets its own
@@ -1363,6 +1365,13 @@
       <p>Not available with M-H or Peto pooling methods. With a GLMM, RVE and the three-level model are
       not available, and neither the pooled result nor the meta-regression has a cluster-robust SE.
       Based on Hedges, Tipton &amp; Johnson (2010), Cheung (2014) and Van den Noortgate et al. (2013).</p>
+
+      <p><strong>CR2 or CR1</strong> — the fit is pulled towards each cluster, so an uncorrected cluster-robust SE is too small, above all with few or
+      unequal clusters. CR2 (bias-reduced linearization, the default; Tipton, 2015) adjusts the residuals of each cluster for this, and tests each
+      coefficient with its own Satterthwaite degrees of freedom, which can be low even with many clusters. CR1 is enough with many clusters of similar
+      size, and reproduces metafor's <code>robust()</code> and older papers. With fewer than 4 df the p-value and the interval cannot be trusted, and the
+      app says so. A coefficient that cannot be estimated without one of the clusters, such as a category that occurs in only one cluster, has no robust SE
+      or test with either correction. One setting, under Clusters, is for the pooled effect, meta-regression, RVE, Egger's test, FAT and PET.</p>
 
       <!-- ---- Multivariate meta-analysis ---- -->
       <h2>Multivariate meta-analysis</h2>

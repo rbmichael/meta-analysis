@@ -101,6 +101,8 @@ When a primary study contributes multiple effect sizes (different outcomes, subg
 
 Not available with M-H or Peto. With a GLMM, RVE and the three-level model are not available, and neither the pooled result nor the meta-regression has a cluster-robust SE.
 
+**CR2 or CR1** — the fit is pulled towards each cluster, so an uncorrected cluster-robust SE is too small, above all with few or unequal clusters. CR2 (bias-reduced linearization, the default; Tipton, 2015) adjusts the residuals of each cluster for this, and tests each coefficient with its own Satterthwaite degrees of freedom, which can be low even with many clusters. CR1 is enough with many clusters of similar size, and reproduces metafor's `robust()` and older papers. With fewer than 4 df the p-value and the interval cannot be trusted, and the app says so. A coefficient that cannot be estimated without one of the clusters, such as a category that occurs in only one cluster, has no robust SE or test with either correction. One setting is for the pooled effect, meta-regression, RVE, Egger's test, FAT and PET.
+
 The three-level model fits the marginal covariance Σ<sub>i</sub> = diag(v<sub>ij</sub> + σ²<sub>within</sub>) + σ²<sub>between</sub>·**1**·**1**ᵀ per cluster. Based on Hedges, Tipton & Johnson (2010), Cheung (2014) and Van den Noortgate et al. (2013).
 
 ### Multivariate meta-analysis
@@ -129,9 +131,9 @@ Numeric (linear or curved) and categorical moderators. Multiple moderators may b
 
 **Per-moderator tests** — when 2+ moderators are present, each moderator is tested individually via both a **Wald QM** statistic and a **Likelihood Ratio Test (LRT)**. LRT = 2·(LL<sub>ML,full</sub> − LL<sub>ML,reduced</sub>) ~ χ²(df); with a τ² estimator it always uses ML internally, whichever is selected, since REML log-likelihoods cannot be compared across different fixed-effect structures. With few studies the two tests can differ.
 
-**Cluster-robust tests** — with Cluster IDs, a meta-regression also tests all moderators together, each moderator and a custom contrast with the cluster-robust SEs (CR2 or CR1). With CR2, a test of several coefficients is the HTZ test (Tipton & Pustejovsky, 2015). The ordinary tests stay beside them; they ignore the clusters.
+**Cluster-robust tests** — with Cluster IDs, a meta-regression also tests all moderators together, each moderator and a custom contrast with the cluster-robust SEs (CR2 or CR1). With CR2, a test of several coefficients is the HTZ test (Tipton & Pustejovsky, 2015). With few df the HTZ test does not give too many false positives, but it has very little power. The ordinary tests stay beside them; they ignore the clusters.
 
-**Multiple comparison correction** — Bonferroni or Holm adjustment of per-moderator omnibus QM p-values when m ≥ 2 moderators are tested simultaneously; a moderator without a test does not count. Adjusted p-values displayed alongside raw values in the per-moderator tests table. Matches `p.adjust(method="bonferroni"/"holm")` in R (Holm, 1979).
+**Multiple comparison correction** — Bonferroni or Holm adjustment of per-moderator omnibus QM p-values when m ≥ 2 moderators are tested simultaneously; a moderator without a test does not count. Adjusted p-values displayed alongside raw values in the per-moderator tests table. The cluster-robust p-values are adjusted too, counted on their own. Matches `p.adjust(method="bonferroni"/"holm")` in R (Holm, 1979).
 
 **Coefficient covariance matrix export** — the *Download vcov as CSV* button saves the covariance matrix of the coefficients (rows and columns labelled by predictor name), for calculations of your own.
 

@@ -1266,30 +1266,52 @@ model (intercept only, design matrix <strong>X</strong> = <strong>1</strong><sub
   <li>Robust variance: V<sub>rob</sub> = B / W², where W = Σw<sub>i</sub>.</li>
   <li>With CR1, apply the small-sample correction: multiply by C / (C − 1).</li>
 </ol>
-<p>CR2, the default, corrects the residuals of each cluster instead, before step 2 (Tipton, 2015). Choose the correction in the settings, under <em>Clusters</em>.</p>
 <p>For meta-regression with a <em>p</em>-column design matrix, the formula
 generalises to V<sub>rob</sub> = (X′WX)<sup>−1</sup> B (X′WX)<sup>−1</sup>
 with g<sub>c</sub> a <em>p</em>-vector and B = Σ<sub>c</sub> g<sub>c</sub> g<sub>c</sub>′,
 with CR1 multiplied by C / (C − p), as in metafor's <code>robust()</code>. The CR1 estimator of
 <code>clubSandwich</code> uses C / (C − 1) instead, so it is slightly smaller when p &gt; 1.</p>
 
+<h4>CR2 or CR1</h4>
+<p>The fit is pulled towards each cluster, so the residuals of a cluster are on average too small, and so is the SE calculated from them. This matters
+most with few clusters, and for a cluster with much of the weight. Choose the correction in the settings, under <em>Clusters</em>:</p>
+<ul>
+  <li><strong>CR2</strong> (default; bias-reduced linearization, Tipton, 2015) adjusts the residuals of each cluster before step 2, the more so the more that
+  cluster has determined the fit (its <em>leverage</em>). For this it assumes a simple working model: independent effects with the variances 1/w<sub>i</sub>.
+  The SE comes from the residuals, so it does not rely on that model being right. This is <code>robust(..., clubSandwich = TRUE)</code> in metafor.</li>
+  <li><strong>CR1</strong> only multiplies the variance by C / (C − p) (step 5), the same for every coefficient and cluster. It is enough with many clusters of
+  similar size. With fewer than about 40 clusters its intervals are often too narrow, above all for moderators (Tipton, 2015). Choose it to compare with the
+  default of metafor's <code>robust()</code> or with an older paper.</li>
+</ul>
+<p>The correction is used for the pooled effect, the meta-regression, RVE, and the cluster-robust versions of Egger&rsquo;s test, FAT and PET. The estimates
+do not change. The three-level model does not use it.</p>
+
 <h4>Confidence intervals and degrees of freedom</h4>
-<p>With CR2, the robust CI and p-value use a t-distribution with Satterthwaite degrees of freedom, estimated for each coefficient. They are low if
-few clusters decide the result; with fewer than 4, do not trust the CI and p-value (Tipton, 2015). With CR1 there are C − p degrees of freedom
-(p = 1 for the pooled estimate, p = number of regression coefficients for
-meta-regression).</p>
-<p>A robust SE can be missing (&ldquo;—&rdquo;). It is estimated from the residuals, so there is
-none if the studies behind a coefficient have no residuals: all effects are equal, or the
-reference category has only one study.</p>
+<p>The robust CI and p-value use a t-distribution. Its degrees of freedom (df) say how much information the robust SE rests on: the fewer df, the more
+uncertain the SE, and the wider the interval. With CR1 they are C − p for every coefficient (p = 1 for the pooled estimate, p = number of regression
+coefficients for meta-regression). With CR2 they are Satterthwaite df, estimated for each coefficient from the weights and the clusters. For the pooled
+effect with C equal clusters they are C − 1. They are lower, sometimes much lower, if a few clusters decide the result: if clusters differ much in weight,
+or a moderator separates only a few clusters from the others. So they can be low even with many clusters.</p>
+<p>With fewer than 4 df, do not trust the p-value and the CI (Tipton, 2015). The app then shows a warning that names the coefficients and tests.</p>
+
+<h4>When there is no robust SE (&ldquo;—&rdquo;)</h4>
+<ul>
+  <li><strong>A coefficient cannot be estimated without one of the clusters</strong>, for example because a category occurs in only one cluster, or because
+  a slope rests on two clusters. The other clusters then show nothing about how much this coefficient would differ between clusters. It has no robust SE and no
+  robust test, with CR2 and with CR1. The other coefficients are not affected.</li>
+  <li><strong>The studies behind it have no residuals,</strong> for example because all effects are equal. The same if the residuals cancel out within each cluster.</li>
+  <li>There must be at least 2 clusters, and more clusters than coefficients.</li>
+</ul>
 
 <h4>Tests of moderators</h4>
 <p>A meta-regression with Cluster IDs also tests the moderators with the cluster-robust SEs: all of them together (Robust Q<sub>M</sub>), each one
-(Rob. F) and, on screen, a custom contrast. With CR2, a test of several coefficients is the HTZ test (Tipton &amp; Pustejovsky, 2015), an F test whose
+(Rob. F) and, on screen, a <a href="#guide-custom-contrasts">custom contrast</a>. With CR2, a test of several coefficients is the HTZ test (Tipton &amp; Pustejovsky, 2015), an F test whose
 denominator degrees of freedom are estimated from the clusters. With CR1 it is the Wald statistic divided by the number of coefficients, with C − p
 denominator df. The ordinary Q<sub>M</sub>, the ordinary tests, the likelihood ratio tests and the permutation test ignore the clusters.
 &ldquo;—&rdquo; means that there is no test; the reason is given.</p>
-<p><strong>Recommendation:</strong> prefer at least C ≥ 10 clusters. With
-fewer clusters the intervals of CR1 are too narrow; use CR2, and look at its df.</p>
+<p>The HTZ test of several coefficients does not give too many false positives, even with few df (Tipton &amp; Pustejovsky, 2015, p. 628), so the app gives no warning for it.
+But with few df it has very little power: a result that is not significant then says next to nothing. The warning for fewer than 4 df is for tests of one
+coefficient.</p>
 
 <h4>If every row has its own cluster ID</h4>
 <p>There is then no dependence to correct for. The SE is still robust to wrong variances (White, 1980; the HC2 estimator with CR2, HC1 with CR1), and can be somewhat larger or smaller than the model-based SE. The results say
@@ -1309,10 +1331,11 @@ estimator does not need them.</p>
       corrected. If the clustering structure also biases the estimate
       (e.g. severe imbalance in cluster sizes), a multivariate model is
       more appropriate.</li>
-  <li>With few clusters (C &lt; 10) the intervals of CR1 are too narrow. Those of CR2 are better, but
-      not reliable with fewer than 4 df.</li>
-  <li>Not applicable to M-H/Peto methods, which do not use a WLS regression
-      model. A note is shown in the results panel when these methods are
+  <li>With few clusters no correction makes up for the missing information: with CR2, look at the df.</li>
+  <li>Subgroup analysis, trim-and-fill, leave-one-out, the permutation test, and the multivariate and location-scale models do not use
+      cluster-robust SEs.</li>
+  <li>Not available for the pooled result of M-H/Peto methods, which do not use a WLS regression
+      model (the tests for bias still use the clusters). A note is shown in the results panel when these methods are
       selected alongside a cluster column.</li>
   <li>Not available for the pooled result or the meta-regression of a <a href="#guide-glmm">GLMM</a>.
       Tests that fit a regression of their own, such as Egger&rsquo;s test, still use the clusters.</li>
@@ -1361,7 +1384,8 @@ method of moments, and study j has the weight 1/(v<sub>j</sub> + τ² + ω²). �
 weighted effects. The sum of the weighted residuals of the cluster is g<sub>i</sub> = b<sub>i</sub> − β̂·A<sub>i</sub>. With the correction CR1:</p>
 <pre>V̂(β̂) = m/(m−1) · Σg<sub>i</sub>² / (ΣA<sub>i</sub>)²</pre>
 <p>where m is the number of clusters. The factor m/(m−1) is that of metafor's <code>robust()</code> and of robumeta with <code>small = FALSE</code>.
-The CI then uses a t-distribution with m − 1 degrees of freedom. By default the app uses CR2 with Satterthwaite degrees of freedom instead, as robumeta does; choose the correction in the settings, under <em>Clusters</em>.
+The CI then uses a t-distribution with m − 1 degrees of freedom. By default the app uses CR2 with Satterthwaite degrees of freedom instead, as robumeta does: the residuals of each cluster are adjusted for its leverage, with
+the final weights as the working model (see <a href="#guide-cluster-robust">Cluster-robust standard errors</a>). Choose the correction in the settings, under <em>Clusters</em>.
 If all effects are equal there are no residuals, and so no SE (&ldquo;—&rdquo;).</p>
 
 <h4>Comparison with cluster-robust SE</h4>
@@ -1391,7 +1415,7 @@ The default of 0.80 is also that of robumeta. To check, run the analysis with se
 <ul>
   <li>RVE gives one pooled effect. It does not use moderators: with moderators, use the cluster-robust SEs of the
   <a href="#guide-metaregression">meta-regression</a>.</li>
-  <li>With few clusters the SE of CR1 is too small. CR2 is better, but do not trust its CI and p-value with fewer than 4 df (Tipton, 2015).</li>
+  <li>With few clusters the CI of CR1 is often too narrow. Use CR2, and do not trust its CI and p-value with fewer than 4 df (Tipton, 2015); the app then shows a warning.</li>
   <li>Not available with Mantel-Haenszel, Peto or a <a href="#guide-glmm">GLMM</a>.</li>
 </ul>`,
         citations: [
@@ -1606,7 +1630,8 @@ on one side suggests that small negative studies may be unpublished
 A significant non-zero intercept indicates funnel-plot asymmetry.</p>
 <p><strong>Formula:</strong><br>
 <code>yᵢ/SEᵢ = a + b·(1/SEᵢ) + εᵢ</code><br>
-The intercept a is tested against zero with a t-test (df = k − 2). With Cluster IDs the test uses a cluster-robust SE.</p>
+The intercept a is tested against zero with a t-test (df = k − 2). With Cluster IDs a <a href="#guide-cluster-robust">cluster-robust</a> version is shown beside it, with the correction
+chosen under <em>Clusters</em>.</p>
 <p><strong>Limitation:</strong> Has inflated Type I error for ratio measures
 (OR, RR) because the effect size and SE share variance components. Use
 Harbord's or Peters' test for binary outcomes.</p>
@@ -2290,6 +2315,8 @@ studies that are used.</p>
   <li><strong>Coefficient covariance matrix (vcov)</strong> — the
   <em>Download vcov as CSV</em> button gives the variances and covariances of the
   estimated coefficients, for calculations of your own. With Cluster IDs these are still the model-based ones.</li>
+  <li><strong>With Cluster IDs</strong> — a cluster-robust SE, df, test and CI of each coefficient, and robust tests of the moderators, beside the ordinary
+  results (see <a href="#guide-cluster-robust">Cluster-robust standard errors</a>).</li>
 </ul>
 <h4>With a GLMM</h4>
 <p>With a <a href="#guide-glmm">GLMM</a> selected (OR, IRR, PLO or IR), the meta-regression is
@@ -2469,6 +2496,9 @@ intercept.</p>
 The output shows the estimated contrast, its standard error, test statistic,
 two-tailed p-value, and confidence interval — all on the analysis scale (log
 scale for OR/RR/HR; raw scale for MD/r).</p>
+<p><strong>With Cluster IDs</strong> a second line, Robust, tests the same combination with the <a href="#guide-cluster-robust">cluster-robust</a> SE: a t-test
+with its own Satterthwaite df (CR2), or with C − p df (CR1). With fewer than 4 df a warning is shown. The line shows &ldquo;—&rdquo; and the reason if there is
+no robust test, for example if the combination cannot be estimated without one of the clusters.</p>
 <p><strong>Cautionary notes:</strong></p>
 <ul>
   <li>The p-value is not corrected for the number of contrasts you try. Correct it yourself, for example with
@@ -2771,7 +2801,8 @@ uses the same algorithm.</p>
   <li>It matters most when you try many possible moderators without a hypothesis for each.</li>
 </ul>
 <p>The table of tests per moderator shows the adjusted p-values beside the
-unadjusted ones.</p>`,
+unadjusted ones. With Cluster IDs, the cluster-robust p-values are adjusted too, on their own: a moderator without
+a robust test does not count among them.</p>`,
         citations: [
           "Holm, S. (1979). A simple sequentially rejective multiple test procedure. <em>Scandinavian Journal of Statistics, 6</em>(2), 65–70.",
         ],
