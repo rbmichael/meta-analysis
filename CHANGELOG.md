@@ -6,7 +6,29 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.10.0] — 2026-12-27
+
+### Results that change
+- **All cluster-robust results:** the default is now CR2 (bias-reduced linearization) with Satterthwaite degrees of freedom (Tipton, 2015), as in the R package clubSandwich; before, it was CR1 with C − p df. This holds for
+  the pooled effect, meta-regression, RVE, and Egger's test, FAT and PET. The estimates stay the same; the SEs, df, p-values and intervals change. With 40 clusters of the same size hardly anything changes. With few
+  clusters, or if a few of them decide the result, the change can be large, because CR1 gives p-values that are too small then. Example: 68 effects in 15 clusters (`hierdat` of robumeta), pooled effect: the SE is 0.059 instead of 0.060,
+  but the df are 4.3 instead of 14, so p = .012 instead of p < .001. In a random dataset with one very large cluster, the SE was 2.5 times as large. For the numbers of before, choose "CR1 with C − p df" (see
+  Added). An old session has no such setting, so it gets CR2.
+- **Cluster-robust SEs in a meta-regression, if a coefficient rests on one cluster,** for example because a category occurs in only one cluster, or because a slope goes through two clusters: the app now gives no
+  robust SE, test or interval for it, with either correction, and says why on screen and in both reports. Before, it gave an SE that was far too small, as metafor's `robust()` still does: it cannot show how much such a coefficient
+  would differ between clusters. The same for the cluster-robust p-values of Egger's test, FAT and PET, if only one cluster has studies with another SE. The estimates and all other coefficients stay the same.
+- **Robust variance estimation with HIER weights, if every cluster has only one effect:** τ² and ω² were both set to 0, so the heterogeneity was ignored and the weights were 1/v. Now τ² is the heterogeneity between
+  the effects, as with CORR weights. Example: −0.714 instead of −0.430 for the 13 BCG trials.
+
+### Added
+- **Cluster-robust tests in a meta-regression with Cluster IDs:** a robust Q<sub>M</sub> test of all moderators below the ordinary one and, with two or more moderators, a robust F test of each one, with Bonferroni or Holm also adjusted; a custom contrast
+  gets a second line with a robust t test (on screen). With CR2 a test of several coefficients is the HTZ test (Tipton & Pustejovsky, 2015), as `Wald_test()` of clubSandwich; with CR1 it is an F test with C − p df, as metafor's `robust()`. Where there is no test,
+  the app says why. The ordinary tests and the likelihood ratio tests stay; they ignore the clusters, and the screen and both reports now say so.
+- **A setting "Clusters": CR2 with Satterthwaite df or CR1 with C − p df,** for all results that use the Cluster IDs except the three-level model. The screen and both reports say which one was used, and give the df
+  of every cluster-robust test; the coefficient table has a new column "Rob. df".
+- **Published results:** the cluster-robust SEs, df, p-values, intervals and joint tests are checked against the numbers printed by Fisher & Tipton (2015), Tipton (2015) and Tipton & Pustejovsky (2015). All are reproduced, except a misprint and
+  five differences by rounding.
+- **A warning for a cluster-robust test with fewer than 4 df:** its p-value and confidence interval cannot be trusted. It names the tests and coefficients, on screen and in both reports. With only 2 clusters, the app says that there are no cluster-robust tests for bias.
 
 ### Changed
 - **Begg's test:** if all effects or all variances are equal, there is nothing to rank. The app now gives no test and says why, as metafor does; before, it gave τ = 0 and p = 1.

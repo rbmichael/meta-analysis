@@ -13,7 +13,7 @@
 // Usage: node js/tests/harness/run-extremes.mjs [analyses | reports | part of the name of an analysis]
 //        Without an argument: all, about 17 s. The suite runs "analyses" and "reports" side by side.
 // =============================================================================
-import { selModelData, exactFitNote, mvHeterogeneityData } from "../../io/sections.js";
+import { selModelData, exactFitNote, rveNote, clusterProblem, noRobustBiasTest, mvHeterogeneityData } from "../../io/sections.js";
 import { setup } from "./plot-test-env.mjs";
 import * as A from "../../stats/analysis.js";
 import { permutationDesign } from "../../stats/regression.js";
@@ -83,7 +83,9 @@ const ANALYSES = {
   ...list(["x", "cat", "x, z"], "location-scale", (s, n) => A.lsModel(s, REG.x, REG[n], { method: "ML", ciMethod: "KH" })), "location-scale without location": s => A.lsModel(s, [], REG.x, { method: "ML" }),
   ...list(["x", "cat", "x, z"], "location-scale REML", (s, n) => A.lsModel(s, REG.x, REG[n], { method: "REML", ciMethod: "KH" })), "location-scale without location, REML": s => A.lsModel(s, [], REG.x, { method: "REML" }),
   ...list([0, "MoM"], "RVE", (s, omega2) => A.rvePooled(s, { rho: 0.8, omega2 })), ...list([0, "MoM"], "RVE with moderators", (s, omega2) => A.rvePooled(s, { rho: 0.8, omega2, moderators: ["x", "z"] })),
-  "cluster-robust": s => A.robustMeta(s, "REML", "normal"), ...list(["REML", "ML"], "three-level", (s, method) => A.meta3level(s, { method })), ...list(["REML", "ML"], "profile likelihood", (s, method) => A.profileLikTau2(s, { method })),
+  "cluster-robust": s => A.robustMeta(s, "REML", "normal"), "cluster-robust, CR1": s => A.robustMeta(s, "REML", "normal", 0.05, "CR1"), ...list([0, "MoM"], "RVE, CR1", (s, omega2) => A.rvePooled(s, { rho: 0.8, omega2, moderators: ["x"], correction: "CR1" })),
+  ...list(["x", "x, z", "x, cat", "poly2", "rcs3"], "regression CR1", (s, n) => A.metaRegression(s, REG[n], "REML", "normal", { correction: "CR1" })), "Egger, CR1": s => A.eggerTest(s, "CR1"),
+  ...list(["REML", "ML"], "three-level", (s, method) => A.meta3level(s, { method })), ...list(["REML", "ML"], "profile likelihood", (s, method) => A.profileLikTau2(s, { method })),
   ...list(["CS", "Diag", "UN"], "multivariate", (s, struct) => mv(s, struct, "REML", [])), "multivariate ML, moderator": s => mv(s, "CS", "ML", REG.x),
   "selection model, half-normal": s => A.halfNormalSelModel(s, {}), "selection model, exponential": s => A.negexpSelModel(s, {}), "selection model, power": s => A.powerSelModel(s, {}), "selection model, beta": s => A.betaSelModel(s, {}),
   "selection model, steps": s => A.veveaHedges(s, [0.025, 0.5, 1], 1, null, "auto"), "selection model, fixed weights": s => { const p = A.SELECTION_PRESETS.severe2; return A.veveaHedges(s, p.cuts, p.sides, p.omega, "auto"); },
@@ -110,6 +112,11 @@ const equalSE = (r, s) => new Set(s.map(d => d.vi)).size < 2;
 const selNote = sel => selModelData({ sel, profile: effectProfiles.GENERIC }).note;
 const tinyP = s => s.every(d => Math.abs(d.yi) / d.se > 5);
 const without = (f, s, i) => { const r = f(s.filter((_, j) => j !== i)), all = f(s); return r.rankDeficient || r.p < all.p; };       // without study i the model has one coefficient less
+// Without one cluster it could not be estimated, or that cluster has all the weight (more than 1 − 1e-10): the page says so
+const alone = (se, undetermined) => se.every((x, j) => Number.isFinite(x) || undetermined[j]);
+// A cluster-robust test without numbers gives the reason, and it must be true. cols: the columns that are tested
+const trueReason = (r, s, { reason, df1, F, df2, p }, cols) => reason === null ? [F, df2, p].every(Number.isFinite) : [F, df2, p].every(Number.isNaN) && {
+  no_coefficients: df1 === 0, undetermined: cols.some(j => r.robustUndetermined[j]), no_variance: onLine(r, s), few_clusters: df1 > 1 && r.robustDf.some(df => df < df1) }[reason] === true;
 const ALLOWED = [
   // The page says why, with a sentence below the table or instead of it
   [/^fail-safe N$|^WAAP|^all estimators$/, /./, "no studies: the page does not start the analysis", few(1)],
@@ -119,12 +126,17 @@ const ALLOWED = [
   [/^regression|^interaction|^contrast/, /^(zval|pval)\[\]$|^(QM|QMp|stat|p)$|^modTests/, "every effect is on the line: the Knapp-Hartung SE is 0", (r, s) => r.s2 === 0 || onLine(r, s)],
   [/^contrast|^regression KH cat$/, /^(stat|p|QM|QMp)$|^modTests/, "a moderator with one category has no coefficient", (r, s) => s === DATA["constant moderators"]],
   [/^regression|^interaction/, /^robust(SE|Z|P|Ci)\b/, "cluster-robust: no residuals", onLine],
+  [/^regression|^interaction/, /^robust(SE|Z|P|Ci|Df)\b/, "cluster-robust: it rests on one cluster", r => alone(r.robustSE, r.robustUndetermined) && exactFitNote(r).includes("without one of the clusters")],
+  [/^regression|^interaction/, /^(robustQM|modTests\[\]\.robust)\.(F|df2|p)$/, "no cluster-robust test, for the reason it gives", (r, s) => trueReason(r, s, r.robustQM, r.colNames.map((_, j) => j).slice(1)) && r.modTests.every(t => trueReason(r, s, t.robust, t.colIdxs))],
+  [/^contrast/, /^robust\.(se|stat|df|p|ci\[\])$/, "no cluster-robust test of the contrast, for the reason it gives", (r, s) => { const g = A.metaRegression(s, REG.cat, "DL"); return { undetermined: g.robustUndetermined.slice(1).some(Boolean), no_variance: onLine(g, s), no_coefficients: g.p === 1 }[r.robust.reason] === true; }],
   [/^regression|^interaction/, /^stdResiduals\[\]$/, "a study that alone determines a coefficient has no residual", (r, s, f) => r.stdResiduals.every((x, i) => Number.isFinite(x) || without(f, s, i))],
   [/^location-scale/, /_gamma\[\]|^QM_scaleP?$|^scaleModTests/, "τ² is 0 for some or all studies: the page says that the scale coefficients cannot be estimated, or names those that cannot",
     r => r.convergence?.reason === "singular_hessian" && r.scaleColNames.filter((_, j) => !Number.isFinite(r.se_gamma[j])).join() === (r.convergence.withoutSE ?? r.scaleColNames).join()],
   [/^location-scale/, /^[zp]val_beta\[\]$|^QM_locP?$|^locModTests/, "the model fits every study: the Knapp-Hartung SEs are 0, and the page says so", r => exactFitNote(r).includes("fits every study exactly")],
   [/^regression|^interaction/, /^R2$/, "no heterogeneity without the moderators, or no moderators with a coefficient", r => !(r.tau2_0 > 0) || r.p < 2],
   [/^RVE|^cluster-robust/, /^(se|t|p|ci\[\]|robust\w+)$|^coefs/, "no residuals", onLine],
+  [/^RVE|^cluster-robust/, /^(se|df|t|p|ci\[\]|robust\w+)$|^coefs/, "it rests on one cluster", (r, s) => r.coefs ? alone(r.coefs.map(c => c.se), r.coefs.map(c => c.undetermined)) && (!r.undetermined || rveNote(r).includes("one cluster"))
+    : alone([r.robustSE], [r.robustUndetermined]) && clusterProblem(r, s).text.includes("one cluster")],
   [/^selection model/, /^(se_\w+(\[\])?|[zp]val_mu|ci_mu\[\])$/, "no standard errors: the page says that the data do not determine all parameters", r => !Number.isFinite(r.se_mu) && selNote(r).includes("the data do not determine all parameters")],
   [/^selection model/, /^se_tau2$/, "not shown; τ² is 0, or the likelihood has no selection", (r, s) => r.referenceEmpty || r.tau2 < Math.max(1e-4, 0.001 * Math.min(...s.map(d => d.vi)))],
   [/^selection model/, /^se_delta$/, "δ = 0: the page says that it is at its limit, or that every p-value is almost 0", (r, s) => r.delta === 0 && selNote(r).includes(tinyP(s) ? "do not determine δ" : "δ is at its lower limit")],
@@ -132,6 +144,7 @@ const ALLOWED = [
   [/^selection model, beta/, /^se_[ab]$/, "a or b is at its limit", r => ["a", "b"].every(x => Number.isFinite(r[`se_${x}`]) || (r[x] === 100 || r[x] === 1e-5) && selNote(r).includes(` ${x} is at its `))],
   [/^selection model, (steps|fixed)/, /^se_(omega|alpha)\[\]$/, "weight of the first interval, of an empty one, or chosen by the user", r => r.fixed || r.se_omega.every((x, j) => Number.isFinite(x) || j === 0 || r.referenceEmpty || !r.nPerInterval[j])],
   [/^Egger|^FAT-PET|^PET-PEESE/, /./, "too few studies, equal SEs, or no residuals", (r, s) => s.length < 3 || equalSE(r, s) || onLine(r, s)],
+  [/^Egger|^FAT-PET|^PET-PEESE/, /^(fat\.)?robust/, "it rests on one cluster", r => ["Intercept", "Slope"].every(c => { const f = r.fat ?? r; return Number.isFinite(f[`robust${c}SE`]) || f[`robust${c}Undetermined`] && noRobustBiasTest(f, c).startsWith("without one of the clusters"); })],
   [/^Begg|^Harbord|^Peters|^Deeks|^Rücker/, /./, "too few studies, or nothing that differs between them", (r, s) => s.length < 3 || (r.fat ?? r).singularMatrix || r.k < 3 || !(r.k >= 0)],
   [/^WAAP/, /^(se|t|p|ci\[\])$/, "one study, or no residuals", (r, s) => s.length < 2 || noSpread(r, s)],
   [/^p-(curve|uniform)$/, /./, "fewer than 3 significant results", r => r.k < 3],

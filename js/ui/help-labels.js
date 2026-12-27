@@ -53,6 +53,7 @@ export const HELP_LABELS = {
   "het.tau2":              "τ² between-study variance",
   // Models
   "rve.model":             "Robust variance estimation",
+  "cluster.correction":    "Correction of cluster-robust SEs",
   "cluster.robust":        "Robust confidence interval",
   "threelevel.model":      "Three-level model",
   "threelevel.tau2":       "Three-level variance components",

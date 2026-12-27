@@ -1,17 +1,17 @@
 # Published meta-analyses reproduced by the app
 
-The app is run on the data of 31 published meta-analyses and compared with the results they report. It passes
+The app is run on the data of 34 published meta-analyses and compared with the results they report. It passes
 if its result rounds to the reported number. This runs in the test suite, or alone with
 `node js/tests/harness/run-published.mjs`.
 
 | File | Contents |
 |---|---|
 | `js/tests/published.js` | reported numbers, typed by hand, with source and table or page |
-| `js/tests/published_data.json` | study data from the R packages metadat, robumeta and puniform, typed from the paper, or from the authors' data file; written by `Rscript scripts/published.R` |
+| `js/tests/published_data.json` | study data from the R packages metadat, robumeta, clubSandwich and puniform, typed from the paper, or from the authors' data file; written by `Rscript scripts/published.R` |
 | `js/tests/harness/run-published.mjs` | runs the app and compares |
 
-Every reported number is reproduced except the 64 under [Known differences](#known-differences). There the
-app must match an independent R value instead, so a known difference cannot hide a bug. Two of the 64 are a test
+Every reported number is reproduced except the 70 under [Known differences](#known-differences). There the
+app must match an independent R value instead, so a known difference cannot hide a bug. Two of the 70 are a test
 that the app does not give (location-scale model): they are not compared.
 
 For two publications the study data are printed with only two decimals, so the results cannot be reproduced to the digit.
@@ -39,7 +39,10 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Assink & Wibbelink 2016 | pp. 160, 163–164 | three-level model, I² within and between |
 | Berkey et al. 1998 | Table II; I² from [metafor's website](https://www.metafor-project.org/doku.php/tips:i2_multilevel_multivariate) | multivariate, ML, unstructured, moderator, I² per outcome; meta-regression, EB |
 | Hedges, Tipton & Johnson 2010 (phonics instruction) | Table IV, last row | robust variance, correlated effects, moderator |
-| Fisher & Tipton 2015 | section 6.7 | robust variance, hierarchical weights, moderators |
+| Fisher & Tipton 2015 | section 6.7 | robust variance, hierarchical weights, moderators; SEs and df with CR2 |
+| Fisher & Tipton 2015 (Oswald et al. data) | sections 6.2, 6.3 | robust variance, correlated effects, CR2 with Satterthwaite df |
+| Tipton 2015 (brief alcohol interventions) | Table 6 | robust variance, meta-regression, CR1 and CR2 |
+| Tipton & Pustejovsky 2015 (dropout prevention) | Table 1 | robust joint tests (HTZ) |
 | Demir et al. 2024 | abstract | Cronbach's α, Bonett transformation |
 | Michael et al. 2013 | Results | MD, DL |
 | van Assen et al. 2015 (McCall & Carriger data) | pp. 304–305 | ZCOR (fixed), Begg, trim-and-fill (L0, R0), TES |
@@ -86,6 +89,9 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Stanley & Doucouliagos 2014 | FAT slope (t) | 1.09 (2.38) | 1.10 (3.01) | The slope is 1.097, cut off instead of rounded. The printed t uses robust (HC3) standard errors, which give 2.376; the t of PET in the same table is the ordinary one. `lm()` gives the app's values. |
 | Holgado et al. 2020, correction | lower limit; Egger intercept; selection model estimate and p of the likelihood ratio test | −0.76; 0.83; −0.14; .012 | −0.77; 0.84; −0.15; .013 | The values are −0.769, 0.838, −0.149 and .0126, cut off instead of rounded. |
 | Citkowicz 2012 | a, b, adjusted mean and χ² of the beta selection model | 1.61, 1.53, 1.33; 5.82 | 0.00, 2.45, −0.41; 9.91 | The likelihood has several maxima. The reported one is real, and the app's likelihood gives all its numbers from a start nearby, but it is not the highest. metafor finds the app's solution, and so does the author's own code (appendix, p. 149) from a start near it. The author doubts the reported mean too: it is larger than every observed effect. |
+| Tipton 2015, Table 6 | intercept | 0.704 | 0.740 | Misprint: the printed SE (0.320) and p (.030) are those of 0.740. |
+| Tipton 2015, Table 6 | CR2 SE / CR1 SE: intercept, personal, wave_c, wave_m | 1.044, 1.087, 0.920, 0.991 | 1.045, 1.084, 0.935, 0.987 | The paper divided the SEs rounded to 3 decimals, which gives all five printed ratios. `robumeta` gives the app's values. |
+| Tipton 2015, Table 6 | p of the intercept with CR2 | .055 | .054 | Probably rounded twice: .05445, then .0545, then .055. `robumeta` gives the app's value. |
 | Viechtbauer & López-López 2022, p. 11 | location-scale model with the subject: F test of the scale part (p) | F(2, 45) = 3.32 (.045) | not given | The τ² of the social science studies is estimated as 0, so a scale coefficient is infinite. The app then gives no standard error for it and no test of the scale part, and says so. metafor gives the reported values. |
 | Francis 2012 | expected number of significant studies | 4.65 | 4.67 | The paper calculates power from the t distribution, the app and metafor from the normal one. |
 | Preston 2004 | half-normal and negative exponential models: CI for the OR; SE of b | 0.45–1.13, 0.41–1.4; 3.23, 2.65 | 0.49–1.04, 0.48–1.20; 2.99, 2.35 | τ² is estimated as 0. The paper still counts it as estimated, the app and metafor as known. A likelihood written in R from equations 3.1–3.6, with the expected information matrix and τ² counted, gives 0.449–1.133 and 0.411–1.395; 3.238 and 2.653. |
@@ -106,8 +112,14 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 - **Assink:** the paper uses t-based intervals and the app normal ones, so the CI is not compared.
 - **Hedges, Tipton & Johnson:** the study data are Table A1 (`scripts/hedges2010.csv`), with the variance of *d* for two equal groups, 4/n + d²/(2(n − 2)), which gives the
   variances printed in Appendix B. The first two rows of Table IV average the effects of each study first, which the app does not do.
-- **Fisher & Tipton:** the paper's SEs use a small-sample correction the app does not have, so only coefficients
-  and variance components are compared.
+- **Fisher & Tipton:** the paper uses `small = TRUE`, which is CR2 with Satterthwaite df. I² is not compared: the app
+  gives none for this model.
+- **Tipton 2015:** the column HTJ is CR1 in the app (the factor m/(m − p) and m − p df), the column MBBS is CR2. The wave of measurement is entered as two
+  moderators, the mean of each study and the difference from it, as in the paper. The jackknife (JKS) is not in the app.
+  For the p-value of wave_c with MBBS, the text on p. 391 has .037 and the table .039; the table is compared, and the app gives .0389.
+- **Tipton & Pustejovsky 2015:** the categories are entered as moderators of 0 and 1, and each factor is tested by a joint test of its columns (no button for this:
+  the app has RVE without moderators on screen). In the subset of 32 studies, one category of the evaluator's independence has no studies, so that factor has 2
+  columns, as in the paper. The naive F-test (CR2 with m − p df) is not in the app, and "p < .001" is not compared.
 - **Berkey:** each study has its own within-study covariance, which the app's screen cannot take (it asks for one
   correlation). Only the underlying function is tested. The fixed-effect results for attachment level are not compared:
   the paper has −0.394 and −0.012, metafor −0.398 and −0.013. The study variances are printed with 4 decimals (one is 0.0008),

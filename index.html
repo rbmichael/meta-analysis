@@ -389,6 +389,20 @@
             </div>
           </div>
 
+          <!-- Clusters (shown when there are Cluster IDs, with every method) -->
+          <div class="settings-section" id="clusterSettings" style="display:none">
+            <span class="settings-group-label">Clusters<button class="help-btn" data-help="cluster.correction" title="Help">?</button></span>
+            <div class="settings-section-controls">
+              <label class="inline">Cluster-robust SEs:
+                <select id="clusterCorrection">
+                  <option value="CR2" selected>CR2 with Satterthwaite df (default)</option>
+                  <option value="CR1">CR1 with C − p df</option>
+                </select>
+              </label>
+            </div>
+            <p class="settings-hint">For all results that use the Cluster IDs, except the three-level model. C = number of clusters, p = number of coefficients.</p>
+          </div>
+
           <!-- RVE (shown when clusters present) -->
           <div class="settings-section" id="rveSettings" style="display:none">
             <span class="settings-group-label">RVE (robust variance estimation)<button class="help-btn" data-help="rve.model" title="Help">?</button></span>
@@ -1052,7 +1066,7 @@
       dependencies beyond a modern browser. All computation runs locally in JavaScript — data
       never leaves the machine.</p>
 
-	  <p>Version 1.9.0 · <a href="https://github.com/rbmichael/meta-analysis" target="_blank" rel="noopener">GitHub</a> · DOI: <a href="https://doi.org/10.5281/zenodo.20470389">10.5281/zenodo.20470389</a></p>
+	  <p>Version 1.10.0 · <a href="https://github.com/rbmichael/meta-analysis" target="_blank" rel="noopener">GitHub</a> · DOI: <a href="https://doi.org/10.5281/zenodo.20470389">10.5281/zenodo.20470389</a></p>
 
       <section class="about-author">
         <h2>Author</h2>
@@ -1064,7 +1078,7 @@
         <p>If you use FOSMA in published work, please cite:</p>
         <blockquote class="about-citation">
           Michael, R. B. (2026). <em>Free and Open-Source Meta-Analysis (FOSMA): a browser-based
-          meta-analysis tool</em> (Version 1.9.0). Zenodo.
+          meta-analysis tool</em> (Version 1.10.0). Zenodo.
           <a href="https://doi.org/10.5281/zenodo.20470389">https://doi.org/10.5281/zenodo.20470389</a>
         </blockquote>
         <p><em>The author declares no conflicts of interest. This work received no external funding.</em></p>
@@ -1244,7 +1258,8 @@
       <p><strong>Multiple comparison correction</strong> — when m moderators are tested
       simultaneously, Bonferroni (p<sub>adj</sub> = min(1, m·p)) or Holm (step-down, uniformly
       more powerful than Bonferroni) correction is applied to the per-moderator omnibus QM
-      p-values. A moderator without a test does not count. Adjusted p-values appear alongside raw values in the per-moderator tests table.
+      p-values. A moderator without a test does not count. Adjusted p-values appear alongside raw values in the per-moderator tests table. The cluster-robust
+      p-values are adjusted too, counted on their own.
       Matches R's <code>p.adjust(method="bonferroni"/"holm")</code>.</p>
 
       <p><strong>Permutation tests</strong> — after running meta-regression, click
@@ -1261,6 +1276,11 @@
       H₀: L·β = 0, where L is a weight vector you supply. SE = √(L′VL) using the full
       variance–covariance matrix. Typical use: set +1 and −1 weights on two categorical
       levels to directly compare them.</p>
+
+      <p><strong>Cluster-robust tests</strong> — with Cluster IDs, a meta-regression also tests all moderators together, each moderator and a custom
+      contrast with the cluster-robust SEs (CR2 or CR1). With CR2, a test of several coefficients is the HTZ test (Tipton &amp; Pustejovsky, 2015).
+      With few df the HTZ test does not give too many false positives, but it has very little power. The ordinary tests stay beside them; they
+      ignore the clusters.</p>
 
       <p><strong>Location-scale model</strong> — add scale moderators (log τ² = Zγ) to
       model heterogeneity simultaneously with mean effects. Each study gets its own
@@ -1316,12 +1336,12 @@
         <tbody>
           <tr>
             <td><strong>Cluster-robust SE</strong></td>
-            <td>SE only (point estimate unchanged); sandwich estimator with correction C/(C − p) and a t-distribution, as in metafor's <code>robust()</code></td>
-            <td>—</td>
+            <td>SE only (point estimate unchanged); sandwich estimator with a t-distribution, corrected for few clusters: CR2 with Satterthwaite df, or CR1 with the factor C/(C − p) and C − p df, the default of metafor's <code>robust()</code></td>
+            <td>CR2 or CR1 (default CR2)</td>
           </tr>
           <tr>
             <td><strong>RVE</strong></td>
-            <td>Separate estimate with weights from a working model, and a sandwich SE with correction m/(m − 1). CORR: sampling errors in a cluster are correlated; HIER: true effects vary between and within clusters. Does not use moderators</td>
+            <td>Separate estimate with weights from a working model, and a sandwich SE with the same corrections, CR2 or CR1. CORR: sampling errors in a cluster are correlated; HIER: true effects vary between and within clusters. Does not use moderators</td>
             <td>CORR or HIER; with CORR also ρ, the correlation within a cluster (default 0.80)</td>
           </tr>
           <tr>
@@ -1331,9 +1351,16 @@
           </tr>
         </tbody>
       </table>
-      <p>Not available with M-H or Peto pooling methods. With a GLMM, RVE and the three-level model are
-      not available, and neither the pooled result nor the meta-regression has a cluster-robust SE.
+      <p>With M-H, Peto or a GLMM, RVE and the three-level model are not available, and the pooled result has
+      no cluster-robust SE. With a GLMM the meta-regression has none either.
       Based on Hedges, Tipton &amp; Johnson (2010), Cheung (2014) and Van den Noortgate et al. (2013).</p>
+
+      <p><strong>CR2 or CR1</strong> — the fit is pulled towards each cluster, so an uncorrected cluster-robust SE is too small, above all with few or
+      unequal clusters. CR2 (bias-reduced linearization, the default; Tipton, 2015) adjusts the residuals of each cluster for this, and tests each
+      coefficient with its own Satterthwaite degrees of freedom, which can be low even with many clusters. CR1 is enough with many clusters of similar
+      size, and reproduces metafor's <code>robust()</code> and older papers. With fewer than 4 df the p-value and the interval cannot be trusted, and the
+      app says so. A coefficient that cannot be estimated without one of the clusters, such as a category that occurs in only one cluster, has no robust SE
+      or test with either correction. One setting, under Clusters, is for the pooled effect, meta-regression, RVE, Egger's test, FAT and PET.</p>
 
       <!-- ---- Multivariate meta-analysis ---- -->
       <h2>Multivariate meta-analysis</h2>
@@ -1539,6 +1566,7 @@
         <li>Thompson, S. G., &amp; Sharp, S. J. (1999). Explaining heterogeneity in meta-analysis: A comparison of methods. <em>Statistics in Medicine, 18</em>(20), 2693–2708.</li>
         <li>Tierney, J. F., Stewart, L. A., Ghersi, D., Burdett, S., &amp; Sydes, M. R. (2007). Practical methods for incorporating summary time-to-event data into meta-analysis. <em>Trials, 8</em>, 16.</li>
         <li>Tipton, E. (2015). Small sample adjustments for robust variance estimation with meta-regression. <em>Psychological Methods, 20</em>(3), 375–393.</li>
+        <li>Tipton, E., &amp; Pustejovsky, J. E. (2015). Small-sample adjustments for tests of moderators and model fit using robust variance estimation in meta-regression. <em>Journal of Educational and Behavioral Statistics, 40</em>(6), 604–634.</li>
         <li>Turner, R. M., Davey, J., Clarke, M. J., Thompson, S. G., &amp; Higgins, J. P. T. (2012). Predicting the extent of heterogeneity in meta-analysis, using empirical data from the Cochrane Database of Systematic Reviews. <em>International Journal of Epidemiology, 41</em>(3), 818–827.</li>
         <li>van Aert, R. C. M., Wicherts, J. M., &amp; van Assen, M. A. L. M. (2016). Conducting meta-analyses based on p values: Reservations and recommendations for applying p-uniform and p-curve. <em>Perspectives on Psychological Science, 11</em>(5), 713–729.</li>
         <li>van Assen, M. A. L. M., van Aert, R. C. M., &amp; Wicherts, J. M. (2015). Meta-analysis using effect size distributions of only statistically significant studies. <em>Psychological Methods, 20</em>(3), 293–309.</li>

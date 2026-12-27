@@ -11,6 +11,8 @@
 //   separateHeavy(X, w)       — columns of X combined so that studies with far more weight than others do not hide them
 //   diagSE(vcov, s2)          — diagonal SEs: √max(0, vcov[j][j]·s2) for each j
 //   matInverse(A)             — Gauss-Jordan inverse; returns null if singular
+//   symmetricEigen(A)         — eigenvalues and eigenvectors of a symmetric matrix
+//   jacobiEigen(A)            — the same, slower, but small eigenvalues of a matrix with rows of very different size keep their digits
 //   logDet(A)                 — log|det(A)| via Gaussian elimination
 //   numericalHessian(f,x)     — central-difference n×n Hessian; fval and h optional
 //   cholFactor(m)             — lower-triangular L s.t. m = LL'; null if not PD
@@ -173,6 +175,121 @@ export function matInverse(A) {
 
   // The right half of M is now (D·A·D)⁻¹, and A⁻¹ = D·(D·A·D)⁻¹·D
   return M.map((row, i) => row.slice(p).map((v, j) => v * d[i] * d[j]));
+}
+
+/**
+ * Eigenvalues and eigenvectors of a symmetric matrix: Householder reflections to a tridiagonal one, then QL iterations with implicit shifts (tred2 and tql2 of
+ * EISPACK, Bowdler et al. 1968; Wilkinson & Reinsch 1971). An eigenvalue has an error of about 1e-16 of the largest one.
+ * @param {ArrayLike<number>[]} A - only the lower triangle is used
+ * @returns {{ values: Float64Array, vectors: Float64Array[] }} vectors[i], of length 1, belongs to values[i]; in no particular order
+ */
+export function symmetricEigen(A) {
+  const n = A.length, d = new Float64Array(n), e = new Float64Array(n);
+  const V = Array.from({ length: n }, (_, j) => Float64Array.from({ length: n }, (_, i) => i >= j ? A[i][j] : A[j][i]));      // V[j] is column j: the loops then run along memory
+
+  // ---- Tridiagonal: d on the diagonal, e below it ----
+  for (let j = 0; j < n; j++) d[j] = V[j][n - 1];
+  for (let i = n - 1; i > 0; i--) {
+    let scale = 0, h = 0;
+    for (let k = 0; k < i; k++) scale += Math.abs(d[k]);
+    if (scale === 0) {
+      e[i] = d[i - 1];
+      for (let j = 0; j < i; j++) { d[j] = V[j][i - 1]; V[j][i] = 0; V[i][j] = 0; }
+    } else {
+      for (let k = 0; k < i; k++) { d[k] /= scale; h += d[k] * d[k]; }
+      const f = d[i - 1], g = f > 0 ? -Math.sqrt(h) : Math.sqrt(h);
+      e[i] = scale * g; h -= f * g; d[i - 1] = f - g;
+      e.fill(0, 0, i);
+      for (let j = 0; j < i; j++) {
+        const v = V[j], dj = d[j];
+        let sum = e[j] + v[j] * dj;
+        V[i][j] = dj;
+        for (let k = j + 1; k < i; k++) { sum += v[k] * d[k]; e[k] += v[k] * dj; }
+        e[j] = sum;
+      }
+      let ed = 0;
+      for (let j = 0; j < i; j++) { e[j] /= h; ed += e[j] * d[j]; }
+      for (let j = 0; j < i; j++) e[j] -= ed / (h + h) * d[j];
+      for (let j = 0; j < i; j++) {
+        const v = V[j], dj = d[j], ej = e[j];
+        for (let k = j; k < i; k++) v[k] -= dj * e[k] + ej * d[k];
+        d[j] = v[i - 1]; v[i] = 0;
+      }
+    }
+    d[i] = h;
+  }
+  // ---- The product of the reflections ----
+  for (let i = 0; i < n - 1; i++) {
+    const next = V[i + 1], h = d[i + 1];
+    V[i][n - 1] = V[i][i]; V[i][i] = 1;
+    if (h !== 0) {
+      for (let k = 0; k <= i; k++) d[k] = next[k] / h;
+      for (let j = 0; j <= i; j++) {
+        const v = V[j];
+        let g = 0;
+        for (let k = 0; k <= i; k++) g += next[k] * v[k];
+        for (let k = 0; k <= i; k++) v[k] -= g * d[k];
+      }
+    }
+    next.fill(0, 0, i + 1);
+  }
+  for (let j = 0; j < n; j++) { d[j] = V[j][n - 1]; V[j][n - 1] = 0; }
+  V[n - 1][n - 1] = 1;
+  e.copyWithin(0, 1); e[n - 1] = 0;
+
+  // ---- Diagonal ----
+  let shift = 0, largest = 0;
+  for (let l = 0; l < n; l++) {
+    largest = Math.max(largest, Math.abs(d[l]) + Math.abs(e[l]));
+    let m = l;
+    while (m < n - 1 && Math.abs(e[m]) > Number.EPSILON * largest) m++;
+    for (let iter = 0; m > l && Math.abs(e[l]) > Number.EPSILON * largest && iter < 100; iter++) {
+      let g = d[l], p = (d[l + 1] - g) / (2 * e[l]), r = p < 0 ? -Math.hypot(p, 1) : Math.hypot(p, 1);
+      d[l] = e[l] / (p + r); d[l + 1] = e[l] * (p + r);
+      const below = d[l + 1], first = e[l + 1], h = g - d[l];
+      for (let i = l + 2; i < n; i++) d[i] -= h;
+      shift += h; p = d[m];
+      let c = 1, c2 = 1, c3 = 1, s = 0, s2 = 0;
+      for (let i = m - 1; i >= l; i--) {
+        c3 = c2; c2 = c; s2 = s;
+        g = c * e[i];
+        const ph = c * p;
+        r = Math.hypot(p, e[i]);
+        e[i + 1] = s * r; s = e[i] / r; c = p / r;
+        p = c * d[i] - s * g;
+        d[i + 1] = ph + s * (c * g + s * d[i]);
+        const a = V[i], b = V[i + 1];
+        for (let k = 0; k < n; k++) { const x = b[k]; b[k] = s * a[k] + c * x; a[k] = c * a[k] - s * x; }
+      }
+      p = -s * s2 * c3 * first * e[l] / below;
+      e[l] = s * p; d[l] = c * p;
+    }
+    d[l] += shift; e[l] = 0;
+  }
+  return { values: d, vectors: V };
+}
+
+/**
+ * The same by Jacobi rotations. Slower (500 × 500: 1.2 s, about 6 times), but if the rows and columns of a positive definite matrix differ in size, an eigenvalue far below the
+ * largest one keeps its digits too (Demmel & Veselić 1992): each rotation stops at an element that is small beside its own two diagonal elements, not beside the largest one.
+ */
+export function jacobiEigen(A) {
+  const n = A.length, M = A.map(row => Float64Array.from(row)), V = A.map((_, i) => Float64Array.from(A, (_, j) => +(i === j)));
+  for (let sweep = 0, rotated = true; rotated && sweep < 30; sweep++) {
+    rotated = false;
+    for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) {
+      const x = M[p][q];
+      if (!(Math.abs(x) > Number.EPSILON * Math.sqrt(Math.abs(M[p][p] * M[q][q])))) continue;
+      rotated = true;
+      const half = (M[q][q] - M[p][p]) / (2 * x), t = (half < 0 ? -1 : 1) / (Math.abs(half) + Math.hypot(half, 1)), c = 1 / Math.hypot(t, 1), s = t * c;
+      M[p][p] -= t * x; M[q][q] += t * x; M[p][q] = M[q][p] = 0;
+      for (let k = 0; k < n; k++) {
+        if (k !== p && k !== q) { const a = M[p][k], b = M[q][k]; M[p][k] = M[k][p] = c * a - s * b; M[q][k] = M[k][q] = s * a + c * b; }
+        const a = V[p][k], b = V[q][k]; V[p][k] = c * a - s * b; V[q][k] = s * a + c * b;
+      }
+    }
+  }
+  return { values: Float64Array.from(M, (row, i) => row[i]), vectors: V };
 }
 
 // numericalHessian(f, x, fval?, h?) → n×n matrix

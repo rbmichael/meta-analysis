@@ -53,7 +53,7 @@ const RUN = {
     const s = bm.data.map(d => compute(d, bm.type)), r = bm.rBlock === "MH-PETO" ? metaPeto(s) : metaMH(s, bm.type);
     return { est: r.FE, se: r.seFE, ...pick(r, ["ciLow", "ciHigh", "I2"]) };
   },
-  CLUSTER_BENCHMARKS(bm) { const r = robustMeta(studies(bm), bm.method, "normal"); return { ...pick(r, ["RE", "tau2", "robustSE", "robustCiLow", "robustCiHigh"]), df: r.robustDf }; },
+  CLUSTER_BENCHMARKS(bm) { const r = robustMeta(studies(bm), bm.method, "normal", 0.05, "CR1"); return { ...pick(r, ["RE", "tau2", "robustSE", "robustCiLow", "robustCiHigh"]), df: r.robustDf }; },
   RVE_BENCHMARKS: rve,
   RVE_MOM_BENCHMARKS: rve,
   THREE_LEVEL_BENCHMARKS: bm => meta3level(bm.data, { method: bm.method }),
@@ -84,7 +84,7 @@ const RUN = {
 };
 
 function rve(bm) {
-  const r = rvePooled(bm.data, { rho: bm.rho, moderators: bm.moderators, omega2: bm.rBlock.startsWith("RVE-MoM") ? "MoM" : 0 }), all = key => r.coefs.map(c => c[key]);
+  const r = rvePooled(bm.data, { rho: bm.rho, moderators: bm.moderators, omega2: bm.rBlock.startsWith("RVE-MoM") ? "MoM" : 0, correction: "CR1" }), all = key => r.coefs.map(c => c[key]);
   return { ...pick(r, ["df", "kCluster", "omega2", "tau2"]), ...(bm.moderators.length ? { beta: all("est"), se: all("se"), t: all("t"), p: all("p") } : { ...pick(r, ["est", "se", "t", "p"]), ciLow: r.ci[0], ciHigh: r.ci[1] }) };
 }
 const ABLAT = [44, 55, 42, 52, 13, 44, 19, 13, 27, 42, 18, 33, 33];

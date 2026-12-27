@@ -130,11 +130,11 @@ const ANALYSES = {
     return [["tau2", [o.ciLow, o.ciHigh], e.tau2, e.tau2[1]]];
   },
   "Cluster-robust"(d, e) {
-    const m = robustMeta(studies(d), "REML", "normal");
+    const m = robustMeta(studies(d), "REML", "normal", 0.05, "CR1");
     return [["est", m.RE, e.est, e.se], ["se", m.robustSE, e.se], ["CI", [m.robustCiLow, m.robustCiHigh], [e.lo, e.hi], e.se], ["p", m.robustPval, e.p, 1]];
   },
   "Cluster-robust regression"(d, e) {
-    const m = metaRegression(studies(d), [cont("x")], "REML", "normal");
+    const m = metaRegression(studies(d), [cont("x")], "REML", "normal", { correction: "CR1" });
     return [["est", m.beta, e.est, e.se], ["se", m.robustSE, e.se], ["lower", m.robustCi.map(c => c[0]), e.lo, e.se], ["p", m.robustP, e.p, 1]];
   },
   "PET-PEESE"(d, e) {

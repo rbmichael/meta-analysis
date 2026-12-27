@@ -2087,7 +2087,7 @@ Blocks MH-1 through MH-4 (`rma.mh` / `rma.peto`). All values match
 
 Blocks CL-1 through CL-3 (REML/DL + metafor `robust()`). All values match
 to 7 decimal places: RE, tau2, robustSE, robustCiLow, robustCiHigh. df and
-clustersUsed are exact integers.
+clustersUsed are exact integers. These blocks are for CR1, which was the only correction until CR2 became the default (next section).
 
 **Changed 2026-12-23.** As in metafor's `robust()`, the correction is C/(C − p) and tests use a t-distribution with C − p df.
 Before, the app used C/(C − 1), the CR1 of clubSandwich, which is smaller with moderators, and a normal distribution from
@@ -2097,6 +2097,84 @@ Before, the app used C/(C − 1), the CR1 of clubSandwich, which is smaller with
 s², so its robust standard errors are s² times larger. The app does not do this. For BCG OR with ablat and year (s² = 1.284) the SE of
 ablat is 0.00838 in the app and in clubSandwich (`CR1p`, for either fit), and 0.01077 from `robust()` on the Knapp-Hartung fit.
 The cross-check therefore uses fits with normal tests.
+
+### Cluster-robust inference: CR2, Satterthwaite df, HTZ and CR1
+
+One function (`js/stats/robust.js`) serves the pooled effect, the meta-regression, RVE (CORR and HIER), Egger's test and FAT-PET. CR2 is the default, CR1 can be
+chosen. CR2 because in a simulation of a pooled effect with unequal clusters the 95% intervals of CR1 covered 85% with 4 to 6 clusters, 87% with 10 and 93% with 40,
+those of CR2 94 to 96%. Papers: Tipton (2015), Tipton & Pustejovsky (2015; "T&P").
+
+**Working model** of each analysis: Θ = W⁻¹, independent effects with variance 1/w, where w are the weights of the fit: 1/(vᵢ + τ²) for the pooled effect and the
+regression (no Knapp-Hartung factor), the final weights for RVE CORR and HIER, 1/vᵢ for Egger and FAT-PET. X is the design matrix, M = (X′WX)⁻¹, e the residuals,
+c a cluster.
+
+**Egger and FAT-PET** use the weighted form for both, y on se with w = 1/v, as `robust(rma(yi, vi, mods = ~ sqrt(vi), method = "FE"), clubSandwich = TRUE)`.
+So Egger's intercept and the FAT slope have the same robust SE, df and p. Egger's unweighted form (z on 1/se) is the same fit, but CR2 then has another working model
+and gives slightly different SEs (1% for `dat.assink2016`). With CR1 the two forms give the same.
+
+**CR2** (T&P eq. 4):
+
+```
+V  = M · (Σ_c X_c′W_cA_c e_c e_c′A_cW_cX_c) · M
+A_c = D · [D(Θ_c − X_c M X_c′)D]^(−1/2) · D,  D = Θ_c^(1/2)
+```
+
+with the symmetric root of the pseudo-inverse. **Not** the shorter p × p form (I − G_c)^(−1/2): it is another root if the variances within a cluster differ, and
+differs from R by up to 3%.
+
+**Which eigenvalues the pseudo-inverse leaves out.** As many as cluster c alone determines: with Q = W^(1/2)X in orthonormal columns, the number of eigenvalues 1 of
+Q_c′Q_c. The first rule, a limit of 1e-10 times the largest entry of Θ_c², was wrong: a study far more precise than others in its cluster has a small eigenvalue too
+(about its variance squared), and was dropped. With v = .5 and 5e-6 in a cluster the SE was 200 times too small. clubSandwich agrees with the present rule.
+
+**Satterthwaite df** of l′β (T&P eqs. 5 and 8):
+
+```
+g_c  = l′M X_c′W_cA_c
+P_cd = δ_cd · g_cΘ_cg_c′ − g_cX_c M X_d′g_d′
+df   = (tr P)² / Σ_cd P_cd²
+```
+
+**CR1:** V = C/(C − p) · M(Σ_c X_c′W_c e_c e_c′W_cX_c)M, with C − p df, as metafor's `robust()`.
+
+**Joint tests** of q coefficients or contrasts, Q = b′V⁻¹b. CR2: HTZ (T&P eqs. 6 to 10 and 14): η = q(q + 1)/Σ_st Var(d_st), F = (η − q + 1)/(ηq) · Q with q and
+η − q + 1 df; for q = 1 it is the t test squared. Ω, by which d is standardised, is the expected value of C V C′ under the working model, as in clubSandwich, not
+C M C′: they differ if the pseudo-inverse left out a direction (3% in one case). CR1: F = Q/q with q and C − p df, as `anova()` of metafor's `robust()`.
+There is no test if df2 = η − q + 1 ≤ 1e-6 (it can be exactly 0 but for rounding).
+
+**When a coefficient is undetermined.** l′β is not determined if there is a cluster without which it cannot be estimated any more (l is not in the row space of X
+without cluster c): a category in one cluster, but also a slope that rests on two clusters. In the columns of Q: the eigenvectors a of Q_c′Q_c with an eigenvalue
+≥ 1 − 1e-10 span what only cluster c determines, and l′β is not determined if Σ_c Σ_a (l′a)²/(l′l) > 1e-6. No SE, df, test or interval then, with CR2 and with CR1,
+also for a joint test with such a combination in it. The first rule, tr P/(l′Ml) < 1 − 1e-6, was wrong: it also refused determined coefficients when the variances
+differ within the lonely cluster (95% of 2,000 random sets).
+
+**Fewer than 4 df** in a t test or a test of one contrast: the numbers are shown with a warning (Tipton 2015). Not for q > 1, where HTZ keeps its level (T&P p. 628).
+
+**C ≤ p** (p coefficients): no robust results, although clubSandwich gives CR2 values for some such fits.
+
+#### R calls
+
+| Result | CR2 | CR1 |
+|---|---|---|
+| Fit | `rma()`; `robu(small = TRUE)` for RVE | `rma()`; `robu(small = FALSE)` |
+| Variance | `vcovCR(fit, cluster, type = "CR2")`, or `robust(fit, cluster, clubSandwich = TRUE)` | `robust(fit, cluster)` |
+| Coefficients, intervals | `coef_test(test = "Satterthwaite")`, `conf_int()` | from `robust()` |
+| Joint tests | `Wald_test(constraints = constrain_zero(i), vcov = V, test = "HTZ")` | `anova(rob, btt = i)` |
+| Contrasts | `linear_contrast(contrasts = L)` | `anova(rob, X = L)`, `predict()` |
+
+For RVE, `robu(small = TRUE)` itself gives the same as clubSandwich on that fit, except the df of one fit with undetermined coefficients. Where metafor gives no number
+for a determined quantity, because another coefficient has no variance, the CR1 reference is clubSandwich's `CR1p` with `naive-tp`.
+
+**References:** `scripts/crosscheck_cluster.R` (needs metafor, metadat, clubSandwich, robumeta) writes `js/tests/crosscheck_cluster.json`; `js/tests/harness/run-cluster.mjs`
+compares the app with it. All numbers come from the packages. Published results: `docs/published-results.md`.
+
+#### Known differences from R
+
+- **Undetermined coefficients:** R gives a number, the app none. The number is far too small: in 300 simulated datasets without a difference, p < .05 in 50%.
+- **Very unequal variances in a cluster** (by 1e7 or more): clubSandwich itself is up to about 18 times off, as found with a calculation to 70 digits.
+  The app's worst error against that calculation, in 6,000 random sets, was 1e-7.
+- **Robust variance of 0** (CR1, a combination whose cluster scores cancel out): `anova()` of `robust()` gives F around 1e15, the app no test.
+- **HTZ with df2 ≤ 1e-6:** no test.
+- **CR1 with Knapp-Hartung:** see above.
 
 ### VH_BENCHMARKS — R-verified
 
@@ -2240,13 +2318,16 @@ Both models are those of Hedges, Tipton & Johnson (2010, *Research Synthesis Met
 
 ### Landscape of RVE approaches
 
-| Approach | WLS weights | Variance components | Sandwich scale | Same as |
+| Approach | WLS weights | Variance components | Sandwich scale with CR1 | Same as, with CR1 |
 |----------|------------|---------------------|----|---------|
 | **CORR** (default), eqs. 13–17 | 1/(kᵢ(v̄ᵢ + τ²)) | τ², method of moments with an assumed ρ | m/(m−p) | `robu(modelweights = "CORR", small = FALSE)` |
 | **HIER** (`omega2:"MoM"`), eqs. 18–20 | 1/(vᵢⱼ + τ² + ω²) | τ² (between clusters) and ω² (within), method of moments | m/(m−p) | `robu(modelweights = "HIER", small = FALSE)` |
 | **Cluster-robust SE** (not RVE in the app) | 1/(vᵢⱼ + τ²) | τ² of the RE model | m/(m−p) | metafor `robust(rma())` |
 
 The factor m/(m−p) and the t distribution with m−p degrees of freedom are eqs. 7 to 9. p counts the intercept: robumeta's `sqrt(N/(N−(p+1)))`, with p without the intercept, is the same.
+
+That is CR1. The default is CR2 with Satterthwaite df, with the final weights as the working model (see "Cluster-robust inference" above): the same as `robu(small = TRUE)`.
+The formulas and benchmarks below are for CR1.
 
 ### Changed 2026-12-26: CORR is now the model of the paper
 
@@ -2304,6 +2385,10 @@ C2 = k − p
 ```
 
 where `sumXJX = Σᵢ sumXᵢ·sumXᵢ'`, `sumXWJWX = Σᵢ SXᵢ·SXᵢ'`, `sumXWJX = Σᵢ SXᵢ·sumXᵢ'`, etc., with SXᵢ = Σⱼ(1/vᵢⱼ)xᵢⱼ and sumXᵢ = Σⱼ xᵢⱼ. Traces of rank-1 products exploit `tr(Q·u·v') = v'·Q·u`.
+
+**One effect per cluster:** then A1 = B1 and A2 = B2, so the denominator is 0 and only the sum τ² + ω² can be estimated. The app takes ω² = 0 and τ² = max(0, (Qe−C2)/A2), which is the τ² of CORR.
+`robu()` divides by 0: if the numerator is negative it gives the same as the app, if it is positive ω² is infinite and it stops ("system is exactly singular"), as for `dat.bcg`. Until 2026-12-27 the app set
+both to 0, and so ignored the heterogeneity: −0.430 instead of −0.714 for `dat.bcg`. Checked by `run-cluster.mjs`.
 
 **Step 3 — updated weights:** wᵢⱼ = 1/(vᵢⱼ + τ² + ω²); second WLS → β̂ᵣ.
 

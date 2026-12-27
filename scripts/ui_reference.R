@@ -51,8 +51,8 @@ no <- escalc("MD", m1i = m1i, sd1i = sd1i, n1i = n1i, m2i = m2i, sd2i = sd2i, n2
 ko <- dat.konstantopoulos2011
 clustered <- function(level) {
   m <- rma.mv(yi, vi, random = ~ 1 | district/school, data = ko, level = level, control = list(rel.tol = 1e-12, iter.max = 5000, eval.max = 5000))
-  b <- robust(rma(yi, vi, data = ko, level = level, control = TIGHT), cluster = ko$district, adjust = TRUE)
-  list(three = c(m$beta, m$se, m$ci.lb, m$ci.ub, m$zval), sigma2 = m$sigma2, robust = c(b$ci.lb, b$ci.ub, b$se, b$zval), robustP = b$pval, robustDf = b$dfs)
+  robustly <- function(...) { b <- robust(rma(yi, vi, data = ko, level = level, control = TIGHT), cluster = ko$district, ...); list(ci = c(b$ci.lb, b$ci.ub), se = b$se, t = b$zval, p = b$pval, df = b$dfs) }
+  list(three = c(m$beta, m$se, m$ci.lb, m$ci.ub, m$zval), sigma2 = m$sigma2, CR2 = robustly(clubSandwich = TRUE), CR1 = robustly(adjust = TRUE))
 }
 regression <- function(level) {
   r <- rma(yi, vi, mods = ~ ablat + alloc, data = or, test = "knha", level = level, control = TIGHT)

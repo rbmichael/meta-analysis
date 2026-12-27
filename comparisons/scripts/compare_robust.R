@@ -20,6 +20,7 @@
 #
 # Sections (--mode rve):
 #   1. Pooled estimate + cluster-robust SE — intercept only (CR1 sandwich)
+#      To see the same in the app, choose CR1 in the settings, under Clusters (the default there is CR2)
 #      Validates: js/stats/robust.js robustMeta (CLUSTER_BENCHMARKS CL-style)
 #   2. Meta-regression + cluster-robust SEs — intercept + mod moderator
 #      Validates: js/stats/regression.js metaRegression with cluster IDs

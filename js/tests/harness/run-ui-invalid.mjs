@@ -1,11 +1,12 @@
 // =============================================================================
 // run-ui-invalid.mjs — a setting that cannot be used gives a reason, never a number from another value
 //
-//   node js/tests/harness/run-ui-invalid.mjs [part]        (1 or 2; run_tests.mjs runs each part as its own process)
+//   node js/tests/harness/run-ui-invalid.mjs [part]        (1, 2 or 3; run_tests.mjs runs each part as its own process)
 //
-// 1: for every typed setting of Standard mode and each kind of bad value: the field keeps what was typed and says why, the
+// 1 and 3: for every typed setting of Standard mode and each kind of bad value: the field keeps what was typed and says why, the
 //    analysis that needs it has no numbers on screen and in both reports and says the same there, the other analyses are
-//    unchanged, and a saved session brings back the same field and message.
+//    unchanged, and a saved session brings back the same field and message. 1: priors and Orwin's threshold. 3: cutpoints and
+//    weights, priors that are too extreme, other ways to type a number, and fields that the chosen mode does not use.
 // 2: contrast weights, choices that exclude each other, the multivariate ρ, and session files with values that cannot be used.
 // That the numbers are right is tested elsewhere.
 // =============================================================================
@@ -29,7 +30,7 @@ const said = input => {
 const PART = process.argv[2];
 fill("OR", bcg);
 
-if (!PART || PART === "1") {
+if (!PART || PART === "1" || PART === "3") {
 // ── Typed settings of Standard mode ──────────────────────────────────────────
 const PANELS = ["results", "bayesSummary", "selectionModelPanel", "pubBiasStats"];
 const snapshot = () => Object.fromEntries(PANELS.map(id => [id, screenText(id)]));
@@ -69,7 +70,7 @@ const start = snapshot(), startReports = await reports();
 chk("the analyses have numbers to start with", Object.values(ANALYSES).every(a => a.screen.test(start[a.panel]) && startReports.every(([, t]) => a.report.test(t))),
   Object.entries(ANALYSES).map(([n, a]) => `${n}: ${a.screen.test(start[a.panel])} ${startReports.map(([, t]) => a.report.test(t))}`).join("; "));
 
-for (const [id, typed, name, message] of BAD) {
+for (const [id, typed, name, message] of BAD.filter(([,, name]) => !PART || (name === "sel") === (PART === "3"))) {
   const analysis = ANALYSES[name], good = $(id).value, problems = [];
   const reason = name === "orwin" ? `Fail-safe N (Orwin): not calculated. Threshold: ${message}` : (LABEL[id] ?? "") + message;
   choose(id, typed);
@@ -100,6 +101,7 @@ for (const [id, typed, name, message] of BAD) {
 await run();
 chk("with good values again, the numbers are back", PANELS.every(p => snapshot()[p] === start[p]) && ["bayesMu0", "fsnTrivial", "selCuts", "selWeights"].every(id => !said($(id))));
 
+if (PART !== "1") {
 // Priors whose numbers cannot be calculated: the values are numbers, so the fields have nothing to say
 for (const [id, typed] of [["bayesMu0", "1e200"], ["bayesSigmaMu", "1e200"], ["bayesSigmaTau", "1e200"]]) {
   const good = $(id).value, message = "The posterior cannot be calculated with these priors: the numbers are too extreme.";
@@ -138,6 +140,7 @@ choose("bayesSigmaMu", "0");
 choose("bayesPreset", "weakly");
 chk("a prior preset replaces a bad value and its message", $("bayesSigmaMu").value === "2" && !said($("bayesSigmaMu")) && $("bayesPreset").value === "weakly");
 choose("bayesPreset", "default");
+}
 }
 
 if (!PART || PART === "2") {
@@ -315,7 +318,7 @@ console.log("--- Session files ---");
 fill("OR", bcg);
 const good = await session();
 const SELECTS = ["tauMethod", "ciMethod", "ciLevel", "cumulativeOrder", "tfEstimator", "selMode", "selPreset", "selSides", "selWeightFn",
-  "selDirection", "mccMethod", "threeLevelMethod"];
+  "selDirection", "mccMethod", "threeLevelMethod", "clusterCorrection"];
 const blank = () => [...SELECTS, "effectType", "rveWeighting", "mvStruct", "mvMethod", "mvCiMethod", "mvSlopes"].filter(id => $(id).selectedIndex < 0);
 for (const [label, value] of [["a value that the list lacks", "nothing like this"], ["quotes", 'x"]'], ["the name of a built-in", "constructor"], ["null", null], ["an array", ["95"]]]) {
   const file = structuredClone(good);

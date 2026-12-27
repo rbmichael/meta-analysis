@@ -26,7 +26,7 @@
 // =============================================================================
 import { compute, meta, metaMH, metaPeto, glmm, robustMeta, profileLikTau2, bayesMeta, priorSensitivity, eggerTest, beggTest, fatPetTest, petPeeseTest, harbordTest, petersTest, deeksTest,
   rueckerTest, rueckerTau2Test, failSafeN, henmiCopas, tesTest, waapWls, pCurve, pUniform, veveaHedges, halfNormalSelModel, negexpSelModel, powerSelModel, betaSelModel, SELECTION_PRESETS,
-  influenceDiagnostics, leaveOneOut, cumulativeMeta, estimatorComparison, baujat, blupMeta, subgroupAnalysis, metaRegression, testContrast, lsModel, rvePooled, meta3level, vcalc, mvMeta, studyWeights } from "../../stats/analysis.js";
+  influenceDiagnostics, leaveOneOut, cumulativeMeta, estimatorComparison, baujat, blupMeta, subgroupAnalysis, metaRegression, testContrast, robustOf, lsModel, rvePooled, meta3level, vcalc, mvMeta, studyWeights } from "../../stats/analysis.js";
 import { permutationDesign } from "../../stats/regression.js";
 import { permTestSync } from "../../stats/perm.js";
 import { goshCompute } from "../../stats/gosh.js";
@@ -250,7 +250,7 @@ const MODERATOR = ["moderator shifted", "moderator rescaled", "reference categor
 
 const metaFields = { FE: "loc", seFE: "se", RE: "loc", seRE: "se", tau2: "var", Q: "inv", df: "inv", I2: "pct", tauCI: "varCI", I2CI: "pctCI", H2CI: "invCI", ci: "locCI", pi: "locCI", crit: "inv~", stat: "sgn0", pval: "inv0", dist: "inv" };
 const flat = m => ({ ...m, ci: [m.ciLow, m.ciHigh], pi: [m.predLow, m.predHigh] });
-const testFields = { intercept: "sgn", interceptSE: "inv", interceptT: "sgn", interceptP: "inv", slope: "loc", robustInterceptSE: "inv", robustInterceptZ: "sgn", robustInterceptP: "inv", robustSlopeSE: "se", robustSlopeZ: "sgn0", robustSlopeP: "inv0", robustDf: "inv" };
+const testFields = { intercept: "sgn", interceptSE: "inv", interceptT: "sgn", interceptP: "inv", slope: "loc", robustInterceptSE: "inv", robustInterceptZ: "sgn", robustInterceptP: "inv", robustSlopeSE: "se", robustSlopeZ: "sgn0", robustSlopeP: "inv0", robustInterceptDf: "inv", robustSlopeDf: "inv" };
 const selFields = { mu: "loc", se_mu: "se", ci_mu: "locCI", tau2: "var", LRT: "inv", LRTp: "inv", logLikSel: "ll:k", logLikUnsel: "ll:k", RE_unsel: "loc", tau2_unsel: "var", shape: "inv", k: "inv", error: "inv" };
 const { LRT: _lrt, LRTp: _lrtP, ...withoutLRT } = selFields;                           // given weights: nothing to test
 const selection = (name, fit, extra = {}) => ({ name, tol: 1e-4, not: { shift: "p-values change" }, kinds: selFields, unfinished: r => notDone(r),
@@ -264,7 +264,8 @@ const selection = (name, fit, extra = {}) => ({ name, tol: 1e-4, not: { shift: "
 }, ...extra });
 const regression = (d, alpha, method = d.o.method) => metaRegression(d.studies, d.o.mods, method, d.o.ciMethod === "PL" ? "normal" : d.o.ciMethod, { alpha, interactions: d.o.by ?? [] });
 // Tests of a term that is also in an interaction change with the zero point of the other moderator, and with the reference category: they test another hypothesis
-const freeTerms = (o, tests) => tests.filter(m => !(o.by ?? []).some(b => b.termA === m.name || b.termB === m.name)).map(m => [m.QM, m.QMp, m.lrt]);
+const freeTerms = (o, tests, numbersOf = m => [m.QM, m.QMp, m.lrt]) => tests.filter(m => !(o.by ?? []).some(b => b.termA === m.name || b.termB === m.name)).map(numbersOf);
+const numbers = test => test && [test.F, test.df1, test.df2, test.p, test.reason];       // of a cluster-robust test
 
 // The iterations for τ² stop at a step of 1e-10 × max(1, typical variance): tau2Step() in tau2.js. Each step is at most about 0.95 of the one before: up to 20
 // times that is left. Compared with the variances that is most in the smallest units, because the typical variance is below 1 before the change of units
@@ -332,6 +333,7 @@ const STUDIES = [
   { name: "Bayesian, other priors", tol: 1e-7, not: { scale: "fixed priors" }, kinds: { mean: "loc", ci: "locCI", BF: "inv0" }, run: (d, alpha) => { const r = priorSensitivity(d.studies, { mu0: RULES.loc(d.o.prior[0], d.t), alpha }); return { mean: at(r, x => x.muMean), ci: at(r, x => x.muCI), BF: at(r, x => x.BF10) }; } },
   { name: "trim-and-fill", tol: iterated, kinds: { filled: "#loc", RE: "loc", tau2: "var" }, run: d => { const { filled } = trimFill(d.studies, d.o.method, d.o.side), m = meta([...d.studies, ...filled], d.o.method); return { filled: at(filled, s => s.yi), RE: m.RE, tau2: m.tau2 }; } },
   { name: "Egger", tol: 1e-9, kinds: testFields, run: d => eggerTest(d.studies) },
+  { name: "Egger, CR1", tol: 1e-9, kinds: testFields, run: d => eggerTest(d.studies, "CR1") },
   { name: "Begg", tol: 1e-9, kinds: { tau: "sgn", S: "sgn", z: "sgn", p: "inv" }, run: d => beggTest(d.studies) },
   { name: "PET-PEESE", tol: 1e-9, kinds: { a: "loc", aSE: "se", aT: "sgn0", aP: "inv0", b: "sgn", bSE: "inv", bP: "inv", c: "loc", cSE: "se", e: "per", eP: "inv", petP1: "inv0", usePeese: "inv0", robust: "inv" }, run: d => {
     const { fat, peese, petP1, usePeese } = petPeeseTest(d.studies);
@@ -359,6 +361,15 @@ const STUDIES = [
   { name: "subgroups", tol: iterated, kinds: { y: "loc", se: "se", tau2: "var", I2: "pct", ci: "locCI", Qbetween: "inv", p: "inv", Qtotal: "inv" }, run: (d, alpha) => { const r = subgroupAnalysis(d.studies, d.o.method, d.o.ciMethod, alpha), all = r.groupNames.slice().sort().map(n => r.groups[n]); return { ...r, ...Object.fromEntries(["y", "se", "tau2", "I2"].map(f => [f, at(all, x => x[f])])), ci: at(all, x => [x.ci.lb, x.ci.ub]) }; } },
   { name: "weights", tol: iterated, kinds: { w: "@inv" }, run: d => ({ w: studyWeights(d.studies, meta(d.studies, d.o.method)) }) },
   { name: "cluster-robust", tol: iterated, kinds: { RE: "loc", robustSE: "se", ci: "locCI", robustPval: "inv0", robustDf: "inv" }, run: (d, alpha) => { const r = robustMeta(d.studies, d.o.method, "normal", alpha); return { ...r, ci: [r.robustCiLow, r.robustCiHigh] }; } },
+  { name: "cluster-robust, CR1", tol: iterated, kinds: { robustSE: "se", ci: "locCI", robustPval: "inv0", robustDf: "inv" }, run: (d, alpha) => { const r = robustMeta(d.studies, d.o.method, "normal", alpha, "CR1"); return { ...r, ci: [r.robustCiLow, r.robustCiHigh] }; } },
+  // The SE and df of the regression line at each study do not depend on the zero point and unit of a moderator, or on the reference category. With as many coefficients as clusters there
+  // is an error instead. Nor does the joint test of all slopes, or that of a term that is not in an interaction
+  ...["CR1", "CR2"].map(correction => ({ name: `meta-regression, ${correction}`, tol: iterated, moderators: true, keep: ["lineSE", "lineDf", "error", "joint", "free"], kinds: { se: "se", df: "inv", p: "inv", ci: "difCI", lineSE: "@se", lineDf: "@inv", error: "inv", joint: "inv", free: "inv", terms: "inv" }, run: (d, alpha) => {
+    const r = metaRegression(d.studies, d.o.mods, d.o.method, "normal", { alpha, interactions: d.o.by ?? [], correction }), fit = r.robustFit, line = at(r.Xf ?? d.studies, x => fit ? robustOf(fit, fit.back[0].map((_, i) => x.reduce((s, l, j) => s + l * fit.back[j][i], 0))) : { se: NaN, df: NaN });
+    return { error: r.robustError, se: r.robustSE, df: r.robustDf, p: r.robustP?.slice(1), ci: r.robustCi?.slice(1), lineSE: at(line, x => x.se), lineDf: at(line, x => x.df),
+      joint: numbers(r.robustQM), free: freeTerms(d.o, r.modTests, m => numbers(m.robust)), terms: r.modTests.map(m => numbers(m.robust)) };
+  } })),
+  { name: "RVE, CR1", tol: 1e-8, kinds: { se: "se", ci: "locCI", p: "inv0", df: "inv" }, run: (d, alpha) => rvePooled(d.studies, { rho: d.o.rho, alpha, omega2: d.o.form === "ML" ? "MoM" : 0, correction: "CR1" }) },
   { name: "RVE", tol: 1e-8, kinds: { est: "loc", se: "se", ci: "locCI", p: "inv0", df: "inv", omega2: "var", tau2: "var" }, run: (d, alpha) => rvePooled(d.studies, { rho: d.o.rho, alpha, omega2: d.o.form === "ML" ? "MoM" : 0 }) },
   { name: "RVE with moderators", tol: 1e-6, relations: MODERATOR.slice(0, 2), kinds: { fitted: "@loc" }, run: d => { const r = rvePooled(d.studies, { rho: d.o.rho, moderators: ["x", "z"], omega2: d.o.form === "ML" ? "MoM" : 0 }); return { fitted: at(d.studies, s => r.coefs[0].est + r.coefs[1].est * s.mods.x + r.coefs[2].est * s.mods.z) }; }, keep: ["fitted"] },
   { name: "three levels", tol: SEARCH, kinds: { mu: "loc", se: "se", ci: "locCI", tau2_within: "var", tau2_between: "var", logLik: "ll:kLL", Q: "inv", I2_within: "pct", I2_between: "pct" }, huge: ["mu", "se", "tau2_within", "tau2_between"], loose: { logLik: 1e-6 }, run: (d, alpha) => { const r = meta3level(d.studies, { method: d.o.form, alpha }); return { ...r, kLL: d.o.form === "REML" ? r.k - 1 : r.k }; } },

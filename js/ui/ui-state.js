@@ -125,6 +125,7 @@ export function gatherSessionState(mods, scaleMods, ixs, robState) {
     selDirection:    document.getElementById("selDirection")?.value ?? "auto",
     // Display / reporting settings
     mccMethod:       document.getElementById("mccMethod")?.value    ?? "none",
+    clusterCorrection: document.getElementById("clusterCorrection").value,
     rveRho:           readRveRho(),
     rveMode:          document.getElementById("rveWeighting")?.value ?? "corr",
     threeLevelMethod: document.getElementById("threeLevelMethod")?.value ?? "REML",

@@ -16,6 +16,7 @@ import { meta, metaMH, metaPeto, glmm, meta3level, rvePooled, henmiCopas, profil
 import { metaRegression, lsModel } from "../../stats/regression.js";
 import { tCritical, chiSquareCDF } from "../../core/utils.js";
 import { trimFill } from "../../stats/trimfill.js";
+import { robustTest } from "../../stats/robust.js";
 
 const { exp } = Math;
 const VW = { "moderate one-tailed": "moderate1", "severe one-tailed": "severe1", "moderate two-tailed": "moderate2", "severe two-tailed": "severe2" };
@@ -132,11 +133,42 @@ const ANALYSES = {
     };
   },
   robumeta_hier: s => {
-    const r = rvePooled(s("robumeta_hier"), { omega2: "MoM", moderators: ["followup_c", "followup_m", "binge"] });
-    return { "omega2": r.omega2, "tau2": r.tau2, ...Object.fromEntries(r.coefs.map(c => [c.name, c.est])) };
+    const r = rvePooled(s("robumeta_hier"), { omega2: "MoM", moderators: ["followup_c", "followup_m", "binge"] });    // CR2, as with small = TRUE
+    return { "omega2": r.omega2, "tau2": r.tau2, ...Object.fromEntries(r.coefs.flatMap(c => [[c.name, c.est],
+      ...Object.entries({ SE: c.se, t: c.t, df: c.df, p: c.p, lower: c.ci[0], upper: c.ci[1] }).map(([k, v]) => [`${k} ${c.name}`, v])])) };
+  },
+  robumeta_corr: s => {
+    const r = rvePooled(s("robumeta_corr"), { rho: 0.8 });
+    return { "tau2": r.tau2, "estimate": r.est, "SE": r.se, "t": r.t, "df": r.df, "p": r.p, "lower": r.ci[0], "upper": r.ci[1],
+      ...Object.fromEntries([0, 0.2, 0.4, 0.6, 0.8, 1].flatMap(rho => {
+        const q = rvePooled(s("robumeta_corr"), { rho });
+        return [[`estimate, rho ${rho}`, q.est], [`SE, rho ${rho}`, q.se], [`tau2, rho ${rho}`, q.tau2]];
+      })) };
+  },
+  tipton: s => {
+    const d = s("tipton"), opts = { rho: 0.8, moderators: ["personal", "perwhite", "wave_c", "wave_m"] };
+    const mbbs = rvePooled(d, opts), htj = rvePooled(d, { ...opts, correction: "CR1" });
+    return { "tau2": htj.tau2, ...Object.fromEntries(htj.coefs.flatMap((c, j) => {
+      const m = mbbs.coefs[j];
+      return [[c.name, c.est], [`SE ${c.name}`, c.se], [`ratio ${c.name}`, m.se / c.se], [`df ${c.name}`, m.df], [`p HTJ ${c.name}`, c.p], [`p MBBS ${c.name}`, m.p]];
+    })) };
+  },
+  dropout: (s, rows) => {
+    const out = {};
+    const FACTORS = { "study design": "study_design", "outcome measure": "outcome", "evaluator independence": "evaluator_independence",
+      "implementation quality": "implementation_quality", "program format": "program_site" };
+    for (const [sample, name] of [["32 studies", "dropout_32"], ["152 studies", "dropout_152"]]) {
+      const moderators = Object.keys(rows(name)[0]).filter(c => !["yi", "vi", "cluster"].includes(c));
+      const { robustFit } = rvePooled(s(name), { omega2: "MoM", moderators });
+      for (const [factor, prefix] of Object.entries(FACTORS)) {
+        const t = robustTest(robustFit, moderators.flatMap((c, j) => c.startsWith(prefix) ? [robustFit.back[j + 1]] : []));   // + 1: the intercept
+        Object.assign(out, { [`${sample}, ${factor} F`]: t.F, [`${sample}, ${factor} df`]: t.df2, [`${sample}, ${factor} p`]: t.p });
+      }
+    }
+    return out;
   },
   hedges_reading: s => {
-    const { tau2, coefs: [b0, b1] } = rvePooled(s("hedges_reading"), { rho: 0.8, moderators: ["phonics"] });
+    const { tau2, coefs: [b0, b1] } = rvePooled(s("hedges_reading"), { rho: 0.8, moderators: ["phonics"], correction: "CR1" });
     return { tau2, "b0": b0.est, "SE b0": b0.se, "b1": b1.est, "SE b1": b1.se };
   },
   demir: s => {

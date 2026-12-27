@@ -7,8 +7,8 @@ import { continuousNLL } from "../stats/selection.js";
 import { msgMinVarClamp } from "../ui/ui-warnings.js";
 import { BENCHMARKS, PUB_BIAS_BENCHMARKS, INFLUENCE_BENCHMARKS, META_REGRESSION_BENCHMARKS, VH_BENCHMARKS, MH_BENCHMARKS, CLUSTER_BENCHMARKS, RVE_BENCHMARKS, RVE_MOM_BENCHMARKS, THREE_LEVEL_BENCHMARKS, LS_BENCHMARKS, CONTRAST_BENCHMARKS, INTERACTION_BENCHMARKS, HALFNORM_BENCHMARKS, POWER_BENCHMARKS, NEGEXP_BENCHMARKS, BETA_BENCHMARKS, PERM_BENCHMARKS, TRIMFILL_BENCHMARKS, CUMULATIVE_BENCHMARKS, HC_BENCHMARKS, WAAP_BENCHMARKS, PCURVE_BENCHMARKS, PUNIFORM_BENCHMARKS, MULTIVARIATE_BENCHMARKS } from "./benchmarks.js";
 import { permTestSync, permPval, permModPval } from "../stats/perm.js";
-import { compute, meta, metaMH, metaPeto, glmm, glmmLogLik, robustMeta, sandwichVar, robustWlsResult, metaRegression, testContrast, tau2_HS, tau2_HE, tau2_ML, tau2_REML, tau2_SJ, tau2Step, quadraticFormCDF, beggTest, eggerTest, fatPetTest, petPeeseTest, failSafeN, tesTest, heterogeneityCIs, cumulativeMeta, influenceDiagnostics, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, leaveOneOut, baujat, blupMeta, pCurve, pUniform, estimatorComparison, subgroupAnalysis, logLik, bfgs, selIntervalProbs, selIntervalIdx, selectionLogLik, SEL_CUTS_ONE_SIDED, SEL_CUTS_TWO_SIDED, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, profileLikCI, bayesMeta, priorSensitivity, rvePooled, meta3level, lsModel, adjustPvals, henmiCopas, waapWls, clES, vcalc, mvMeta, validStudies } from "../stats/analysis.js";
-import { wls } from "../core/linalg.js";
+import { compute, meta, metaMH, metaPeto, glmm, glmmLogLik, robustMeta, clusterRobust, robustOf, robustWlsResult, metaRegression, testContrast, tau2_HS, tau2_HE, tau2_ML, tau2_REML, tau2_SJ, tau2Step, quadraticFormCDF, beggTest, eggerTest, fatPetTest, petPeeseTest, failSafeN, tesTest, heterogeneityCIs, cumulativeMeta, influenceDiagnostics, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, leaveOneOut, baujat, blupMeta, pCurve, pUniform, estimatorComparison, subgroupAnalysis, logLik, bfgs, selIntervalProbs, selIntervalIdx, selectionLogLik, SEL_CUTS_ONE_SIDED, SEL_CUTS_TWO_SIDED, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, profileLikCI, bayesMeta, priorSensitivity, rvePooled, meta3level, lsModel, adjustPvals, henmiCopas, waapWls, clES, vcalc, mvMeta, validStudies } from "../stats/analysis.js";
+import { wls, symmetricEigen, jacobiEigen } from "../core/linalg.js";
 import { permutationDesign, tau2_metaReg } from "../stats/regression.js";
 import { trimFill } from "../stats/trimfill.js";
 import { getProfile } from "../core/profiles.js";
@@ -19,13 +19,14 @@ import { fmt, fmtBy, fmtEst, fmtSE, fmtVar, fmtSigned, fmtInterval, fmtPct, fmtW
 import { runAnalysisHeadless, computeStudies, buildReportArgs } from "./analysis-headless.js";
 import { summaryData, pubBiasData, regressionData, regressionFittedData, locationScaleData, locationScaleNote, influenceData, subgroupData, studyTableData,
          selModelData, pCurveData, puniformData, rveData, threeLevelData, bayesData,
-         mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData, regressionProblem, noWaapTest, noBiasTest, noBeggTest, sensitivityData } from "../io/sections.js";
+         mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData, regressionProblem, exactFitNote, noWaapTest, noBiasTest, noRobustBiasTest, noBeggTest, sensitivityData, clusterProblem, rveNote, robustDf } from "../io/sections.js";
 import { buildTableAPA } from "../io/report.js";
 import { docSectionXML, docMVSectionXML } from "../io/docx.js";
 import fixtureSmReml     from "./fixtures/fixture_smd_reml_normal.mjs";
 import fixtureSmKh       from "./fixtures/fixture_smd_reml_kh.mjs";
 import fixtureBcgReg     from "./fixtures/fixture_bcg_regression.mjs";
 import fixtureClusterRve from "./fixtures/fixture_cluster_rve.mjs";
+import fixtureClusterReg from "./fixtures/fixture_cluster_regression.mjs";
 import fixtureVhSel      from "./fixtures/fixture_vh_selection.mjs";
 import fixtureSelFixed   from "./fixtures/fixture_selection_fixed.mjs";
 import fixturePcurve, { puniform90 as fixturePuniform90 } from "./fixtures/fixture_pcurve_puniform.mjs";
@@ -4035,6 +4036,12 @@ export function runTests() {
     if (!ok) { console.error(`  FAIL fTailP(3,2,2) ≠ 1-fCDF(3,2,2): diff=${diff}`); fcdfPass = false; }
     else console.log("  ok  fTailP(3,2,2) = 1−fCDF(3,2,2) (correctness)");
   }
+  // The df of a cluster-robust joint test can be any number above 0. From R's pf(F, d1, d2, lower.tail = FALSE)
+  for (const [f, d1, d2, want] of [[3, 2, 0.05, 0.887013777907], [1e6, 3, 0.46, 0.03069108146577], [9.5, 10, 2.5, 0.06588432341169], [213, 7, 10000, 5.264554411131e-296], [1e10, 2, 60, 2.058911135645e-256]]) {
+    const got = fTailP(f, d1, d2), ok = Math.abs(got / want - 1) < 1e-9;
+    if (!ok) { console.error(`  FAIL fTailP(${f},${d1},${d2}): got ${got}, R ${want}`); fcdfPass = false; }
+    else console.log(`  ok  fTailP(${f},${d1},${d2}) = ${want}`);
+  }
 
   console.log(fcdfPass ? "\n✅ ALL fCDF TESTS PASSED" : "\n❌ SOME fCDF TESTS FAILED");
 
@@ -6630,7 +6637,7 @@ export function runTests() {
     const studies = bm.data.map(d => ({
       yi: d.yi, vi: d.vi, se: Math.sqrt(d.vi), cluster: d.cluster
     }));
-    const m = robustMeta(studies, bm.method, "normal");
+    const m = robustMeta(studies, bm.method, "normal", 0.05, "CR1");
     clchkTrue("no robustError",     !m.robustError);
     clchkTrue("isClustered",        m.isClustered === true);
     clchk("RE",           m.RE,           bm.expected.RE,           0.001);
@@ -6680,11 +6687,11 @@ export function runTests() {
     const w = [1, 1, 1];
     const residuals = [0.1, -0.2, 0.1];
     const clusterIds = ["A", "B", "C"];
-    const rob = sandwichVar(X, w, residuals, clusterIds);
+    const rob = robustWlsResult(X, w, residuals, [0], clusterIds, { correction: "CR1" });      // effects with the estimate 0, so these are the residuals
     // B = 0.1² + (-0.2)² + 0.1² = 0.06; W=3; cr1=1.5; V_rob = 1.5*0.06/9 = 0.01
     clchkTrue("no error",     !rob.error);
-    clchk("SE_rob = 0.1",     rob.SE_rob[0], 0.1, 1e-10);
-    clchkExact("df = 2",      rob.df, 2);
+    clchk("SE_rob = 0.1",     rob.robustSE[0], 0.1, 1e-10);
+    clchkExact("df = 2",      rob.robustDf[0], 2);
     clchkExact("C = 3",       rob.C,  3);
   }
 
@@ -6695,7 +6702,7 @@ export function runTests() {
     const w = [1, 1, 1];
     const res = [0.1, 0.2, 0.3];
     // All in same cluster → C = 1
-    const rob = sandwichVar(X, w, res, ["A", "A", "A"]);
+    const rob = clusterRobust(X, w, res, [0], ["A", "A", "A"]);
     clchkTrue("C=1 → error", !!rob.error);
     clchkTrue("error mentions clusters", typeof rob.error === "string");
   }
@@ -6708,7 +6715,7 @@ export function runTests() {
     const w = [1, 1, 1, 1];
     const res = [0.1, -0.1, 0.1, -0.1];
     const clIds = ["A", "A", "B", "B"];   // C=2, p=2 → C ≤ p
-    const rob = sandwichVar(X, w, res, clIds);
+    const rob = clusterRobust(X, w, res, [0, 0], clIds);
     clchkTrue("C=p → error", !!rob.error);
   }
 
@@ -6720,7 +6727,7 @@ export function runTests() {
       yi: d.yi, vi: d.vi, se: Math.sqrt(d.vi), cluster: d.cluster
     }));
     const mPlain  = meta(studies, bm.method, "normal");
-    const mRobust = robustMeta(studies, bm.method, "normal");
+    const mRobust = robustMeta(studies, bm.method, "normal", 0.05, "CR1");
     clchk("RE unchanged", mRobust.RE, mPlain.RE, 1e-12);
     clchk("tau2 unchanged", mRobust.tau2, mPlain.tau2, 1e-12);
   }
@@ -6732,7 +6739,7 @@ export function runTests() {
       const studies = bm.data.map(d => ({
         yi: d.yi, vi: d.vi, se: Math.sqrt(d.vi), cluster: d.cluster
       }));
-      const m = robustMeta(studies, bm.method, "normal");
+      const m = robustMeta(studies, bm.method, "normal", 0.05, "CR1");
       clchkTrue(`${bm.name}: robustSE > 0`, m.robustSE > 0 && isFinite(m.robustSE));
     });
   }
@@ -6744,7 +6751,7 @@ export function runTests() {
       const studies = bm.data.map(d => ({
         yi: d.yi, vi: d.vi, se: Math.sqrt(d.vi), cluster: d.cluster
       }));
-      const m = robustMeta(studies, bm.method, "normal");
+      const m = robustMeta(studies, bm.method, "normal", 0.05, "CR1");
       const expectedDf = bm.expected.clustersUsed - 1;  // p = 1 for pooled estimate
       clchkExact(`${bm.name}: df`, m.robustDf, expectedDf);
     });
@@ -6757,7 +6764,7 @@ export function runTests() {
       const studies = bm.data.map(d => ({
         yi: d.yi, vi: d.vi, se: Math.sqrt(d.vi), cluster: d.cluster
       }));
-      const m = robustMeta(studies, bm.method, "normal");
+      const m = robustMeta(studies, bm.method, "normal", 0.05, "CR1");
       clchkTrue(`${bm.name}: CI straddles RE`,
         m.robustCiLow < m.RE && m.RE < m.robustCiHigh);
     });
@@ -6802,18 +6809,38 @@ export function runTests() {
     clchkTrue("robustCi length 3",    Array.isArray(rob.robustCi) && rob.robustCi.length === 3);
   }
 
-  // ---- Unit 12: Residuals cancel within clusters → B ≈ 0 → SE ≈ 0 ----
+  // ---- Unit 12: Residuals cancel within clusters → a robust variance of 0 → no SE ----
   // Cluster A: w=4, e=0.5 and w=4, e=-0.5 → g_A = 4*0.5 + 4*(-0.5) = 0
   // Cluster B: w=5, e=0.4 and w=5, e=-0.4 → g_B = 5*0.4 + 5*(-0.4) = 0
   {
-    console.log("--- Unit 12: Residuals cancel within clusters → SE ≈ 0 ---");
+    console.log("--- Unit 12: Residuals cancel within clusters → no SE ---");
     const X = [[1], [1], [1], [1]];
     const w = [4, 4, 5, 5];
     const residuals = [0.5, -0.5, 0.4, -0.4];
     const clIds = ["A", "A", "B", "B"];
-    const rob = sandwichVar(X, w, residuals, clIds);
+    const rob = robustWlsResult(X, w, residuals, [0], clIds);
     clchkTrue("no error",     !rob.error);
-    clchkTrue("SE_rob ≈ 0",   rob.SE_rob[0] < 1e-10);
+    clchkTrue("scores ≈ 0",   rob.fit.clusters.every(c => Math.abs(c.score[0]) < 1e-10));
+    clchkTrue("no SE",        Number.isNaN(rob.robustSE[0]) && rob.robustUndetermined[0] === false);
+  }
+
+  // The same in Egger's test: v is the same within each cluster and the residuals are ±, so the ordinary test has a p and the robust one a reason
+  {
+    const v = [0.04, 0.04, 0.09, 0.09, 0.16, 0.16], e = [0.1, -0.1, 0.1, -0.1, 0.1, -0.1];
+    const egger = eggerTest(v.map((vi, i) => ({ yi: 0.2 + 0.5 * Math.sqrt(vi) + e[i], vi, se: Math.sqrt(vi), w: 1 / vi, cluster: "ABC"[i >> 1] })));
+    clchkTrue("Egger: a p, but no robust one, with the reason", isFinite(egger.p) && Number.isNaN(egger.robustInterceptP) && noRobustBiasTest(egger, "Intercept") === "the residuals cancel out within each cluster");
+  }
+
+  // ---- The warning for fewer than 4 df: not with 5 equal clusters, where the df are exactly 4 but for rounding errors ----
+  {
+    const equal = (C, n, vi) => Array.from({ length: C * n }, (_, i) => ({ yi: Math.sin(3 * i), vi, se: Math.sqrt(vi), w: 1 / vi, cluster: `c${i % C}` }));
+    const warns = (studies, correction) => [clusterProblem(robustMeta(studies, "REML", "normal", 0.05, correction), studies)?.text, ...[0, "MoM"].map(omega2 => rveNote(rvePooled(studies, { omega2, correction })))].map(t => t || null);
+    const cases = [1, 2, 3, 4, 5].flatMap(n => [0.05, 1 / 47, 0.3, 0.011].map(vi => [n, vi]));
+    clchkTrue("5 equal clusters, 4 df: no warning", cases.every(([n, vi]) => ["CR2", "CR1"].every(c => warns(equal(5, n, vi), c).every(t => t === null))));
+    clchkTrue("  some of these df are below 4 by rounding", cases.some(([n, vi]) => { const { df } = rvePooled(equal(5, n, vi), {}); return df < 4 && df > 4 - 1e-9; }));
+    const few = " has fewer than 4 df: its p-value and confidence interval cannot be trusted. There are too few clusters";
+    for (const [c, end] of [["CR1", "."], ["CR2", ", or a few of them decide the result."]]) clchkTrue(`4 clusters, ${c}: the warning`, warns(equal(4, 2, 0.05), c).join() === ["the pooled effect", "the RVE estimate", "the RVE estimate"].map(w => `The cluster-robust test of ${w}${few}${end}`).join());
+    clchkTrue("df below 4 are not shown as 4, nor those near 0 as 0", [3.94, 3.96, 3.997, 3.99999, 4 - 1e-15, 4.04, 0.06, 0.04].map(df => robustDf(df, "CR2")).join() === "3.9,3.96,3.99,3.99,4.0,4.0,0.1,0.040" && robustDf(3, "CR1") === "3");
   }
 
   // ---- Unit 13: Single cluster for all rows → C=1 → error ----
@@ -6822,20 +6849,32 @@ export function runTests() {
     const X = [[1], [1], [1]];
     const w = [1, 1, 1];
     const res = [0.1, 0.2, 0.3];
-    const rob = sandwichVar(X, w, res, ["X", "X", "X"]);
+    const rob = clusterRobust(X, w, res, [0], ["X", "X", "X"]);
     clchkTrue("single cluster → error", !!rob.error);
   }
 
   // ---- Unit 14: a coefficient that rests on studies without residuals has no robust SE ----
-  // Category "10" has two studies and a slope of its own. metafor 5.2.1: robust(rma(y, v, mods = ~ z * g, method = "HSk"), cluster) gives NA, NA and these four
+  // Category "10", the reference, has two studies in clusters c1 and c2 and a slope of its own. Without c2 its line, and so every coefficient, cannot be estimated any more (in R: the rank of the
+  // design matrix without c2 and with the coefficient added is higher), so none is determined. metafor 5.2.1 gives NA for the intercept and z, but for the others the SEs 0.5860213, 0.6679293,
+  // 0.3743839 and 0.9608677, which leave out what is not known about category "10"
   {
     console.log("--- Unit 14: robust variance of 0 → no SE and no test ---");
     const y = [0.108, 0.291, -0.360, 0.718, 0.047, -1.089, 0.112, -0.130], v = [0.0212, 0.02, 0.0315, 0.0499, 0.0425, 0.0589, 0.0445, 0.0311];
     const z = [-1.08, -1.10, 0.83, -0.82, -1.53, 0.32, -0.35, 0.96], g = ["b", "10", "2", "b", "2", "2", "b", "10"], cluster = ["c0", "c1", "c2", "c3", "c4", "c5", "c6", "c2"];
     const studies = y.map((yi, i) => ({ label: `S${i}`, yi, vi: v[i], se: Math.sqrt(v[i]), w: 1 / v[i], cluster: cluster[i], mods: { z: z[i], g: g[i] } }));
     const reg = metaRegression(studies, [{ key: "z", type: "continuous", transform: "linear" }, { key: "g", type: "categorical" }], "HSk", "normal", { interactions: [{ name: "z×g", termA: "z", termB: "g" }] });
-    clchkTrue("intercept and z: no SE, no p", [0, 1].every(j => Number.isNaN(reg.robustSE[j]) && Number.isNaN(reg.robustP[j]) && reg.robustCi[j].every(Number.isNaN)));
-    [0.5860213, 0.6679293, 0.3743839, 0.9608677].forEach((se, j) => clchk(`robust SE ${j + 2}`, reg.robustSE[j + 2], se, 1e-5));
+    clchkTrue("a line through two clusters: no SE, df, p or interval", reg.robustSE.length === 6 && reg.robustUndetermined.every(u => u === true)
+      && [0, 1, 2, 3, 4, 5].every(j => [reg.robustSE[j], reg.robustDf[j], reg.robustZ[j], reg.robustP[j], ...reg.robustCi[j]].every(Number.isNaN)));
+    clchkTrue("  the note names them", exactFitNote(reg) === "— = the robust SE of intercept, z, g:2, g:b, z×g:2 and z×g:b cannot be determined: without one of the clusters, these coefficients could not be estimated, or only very poorly. For example, a category occurs in only one cluster, or a slope rests on two clusters.");
+    // Category a has the same effect in two clusters: without residuals its mean, the intercept, has no SE, but it is determined. Category b keeps its SE.
+    // metafor: robust(rma(y, v, mods = ~ g, control = list(threshold = 1e-14, maxiter = 10000)), cluster) gives NA and these; CR2: robust(…, clubSandwich = TRUE)
+    const flat = [0.3, 0.3, 0.1, 0.5, 0.45, -0.2].map((yi, i) => ({ yi, vi: [0.02, 0.05, 0.03, 0.04, 0.05, 0.06][i], cluster: "123445"[i], mods: { g: "aabbbb"[i] } }));
+    for (const [correction, se, df, p] of [["CR1", 0.19883888796, 3, 0.73013651125], ["CR2", 0.20135515916, 2.14922060267, 0.74214120582]]) {
+      const r = metaRegression(flat, [{ key: "g", type: "categorical" }], "REML", "normal", { correction });
+      clchkTrue(`${correction}, no residuals in one category: no SE and p`, Number.isNaN(r.robustSE[0]) && Number.isNaN(r.robustP[0]) && r.robustUndetermined.join() === "false,false");
+      clchkTrue("  the note says so", exactFitNote(r) === "— = the robust SE of intercept cannot be determined: the studies on which it depends have no residuals.");
+      clchk("  the other: SE", r.robustSE[1], se, 1e-6); clchk("  df", r.robustDf[1], df, 1e-6); clchk("  p", r.robustP[1], p, 1e-6);
+    }
     // All effects equal: metafor gives NA for the robust SE and p-value
     const same = robustMeta(studies.map(s => ({ ...s, yi: 0.3 })), "REML", "normal");
     clchkTrue("equal effects: no SE, no p", Number.isNaN(same.robustSE) && Number.isNaN(same.robustPval));
@@ -6845,6 +6884,57 @@ export function runTests() {
       const r = rvePooled(equal, { rho: 0.8, omega2, moderators });
       clchkTrue(`RVE, equal effects, ${omega2 || "CORR"}, ${moderators.length} moderators: no SE, no p`, r.coefs.every(c => Number.isNaN(c.se) && Number.isNaN(c.p) && c.ci.every(Number.isNaN)) && Math.abs(r.est - 0.3) < 1e-12);
     }
+  }
+
+  // ---- Unit 15: Egger and FAT-PET where only one cluster has another SE: the line rests on it ----
+  {
+    console.log("--- Unit 15: Egger and FAT-PET, one cluster with another SE ---");
+    const studies = [.05, .12, .1, .2, .35, .3, .62, .7, .95, 1.1, 1.3, .15].map((yi, i) => { const vi = i === 0 ? 0.02 : i === 6 ? 0.09 : 0.04; return { yi, vi, se: Math.sqrt(vi), cluster: `c${i % 6}` }; });
+    for (const correction of ["CR1", "CR2"]) for (const r of [eggerTest(studies, correction), fatPetTest(studies, correction)])
+      clchkTrue(`${correction}: ordinary p, but no robust one for the slope on SE`, isFinite(r.interceptP) && r.robustInterceptUndetermined && r.robustSlopeUndetermined && ["SE", "Df", "Z", "P"].every(f => Number.isNaN(r[`robustSlope${f}`])));
+  }
+
+  // ---- Unit 16: symmetricEigen() and jacobiEigen() ----
+  {
+    console.log("--- Unit 16: eigenvalues and eigenvectors ---");
+    for (const eigen of [symmetricEigen, jacobiEigen]) {
+      const near = (name, A, want) => {                              // want: ascending
+        const { values, vectors } = eigen(A), n = A.length, of = v => A.map(row => row.reduce((s, a, j) => s + a * v[j], 0)), dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+        const size = Math.max(...want.map(Math.abs)), off = Math.max(...Array.from(values).sort((a, b) => a - b).map((x, i) => Math.abs(x - want[i]) / size),
+          ...vectors.flatMap((v, i) => [...of(v).map((x, j) => Math.abs(x - values[i] * v[j]) / size), ...vectors.map((u, j) => Math.abs(dot(u, v) - (i === j)))]));
+        clchkTrue(`${eigen.name}, ${name}: ${n} × ${n}`, values.length === n && off < 1e-13);
+      };
+      const make = (n, f) => Array.from({ length: n }, (_, i) => Array.from({ length: n }, (_, j) => f(i, j)));
+      near("one number", [[-3]], [-3]);
+      near("zeros", make(3, () => 0).map((r, i) => r.map((_, j) => i === j && i === 2 ? 5 : 0)), [0, 0, 5]);
+      near("2 and 1", [[2, 1], [1, 2]], [1, 3]);
+      near("identity", make(5, (i, j) => +(i === j)), Array(5).fill(1));
+      for (const n of [3, 10, 60]) {
+        near("second differences", make(n, (i, j) => i === j ? 2 : Math.abs(i - j) === 1 ? -1 : 0), Array.from({ length: n }, (_, i) => 2 - 2 * Math.cos(Math.PI * (i + 1) / (n + 1))));
+        near("I − uu′ with u′u = 1", make(n, (i, j) => (i === j) - 1 / n), [0, ...Array(n - 1).fill(1)]);
+      }
+    }
+    // Rows of very different size: D·M·D with M the second differences (2 on the diagonal, −1 beside it). The eigenvalues are then the pivots 2, 3/2 and 4/3 times D², up to 1e-12 of each
+    for (const order of [[0, 1, 2], [2, 1, 0], [1, 2, 0]]) {
+      const D = [1, 1e-6, 1e-12], values = Array.from(jacobiEigen(order.map(i => order.map(j => D[i] * D[j] * (i === j ? 2 : Math.abs(i - j) === 1 ? -1 : 0)))).values).sort((a, b) => b - a);
+      clchkTrue(`small eigenvalues, rows in the order ${order.join(" ")}`, [2, 3 / 2 * 1e-12, 4 / 3 * 1e-24].every((x, i) => Math.abs(values[i] - x) < 1e-11 * x));
+    }
+  }
+
+  // ---- Unit 17: which direction a cluster alone determines ----
+  // Category b occurs only in cluster 1, so the mean of a and its CR2 SE are the same without those studies. Cluster 1 also has a study of a that is 1e12 times more precise
+  // than another: its small eigenvalue must stay, and that of b, which is 0 up to rounding, go.
+  {
+    console.log("--- Unit 17: a category in one cluster, beside a very precise study ---");
+    const rows = [[1, "b", .5, .4], [1, "a", 1e-12, .3], [1, "b", .3, .1], [1, "a", .2, .5], [1, "b", .4, .2]];          // cluster, category, variance, effect
+    for (let c = 2; c <= 5; c++) rows.push([c, "a", .1 * c, .1 * c], [c, "a", c * 1e-12, .3 + 3e-7 * (c - 3.4)]);
+    const fit = (rows, columns) => {
+      const X = rows.map(columns), w = rows.map(r => 1 / r[2]), y = rows.map(r => r[3]), { beta } = wls(X, y, w), r = robustWlsResult(X, w, y, beta, rows.map(r => String(r[0])), { correction: "CR2" });
+      return { se: r.robustSE[0], df: r.robustDf[0], undetermined: r.robustUndetermined };
+    };
+    const all = fit(rows, r => [1, +(r[1] === "b")]), only = fit(rows.filter(r => r[1] === "a"), () => [1]);
+    clchkTrue("b is not determined, a is", all.undetermined.join() === "false,true" && only.undetermined.join() === "false");
+    clchkTrue("SE and df of a", Math.abs(all.se / only.se - 1) < 1e-5 && Math.abs(all.df / only.df - 1) < 1e-5, `${all.se} ${only.se} ${all.df} ${only.df}`);
   }
 
   console.log(clPass ? "\n✅ ALL CLUSTER-ROBUST SE TESTS PASSED" : "\n❌ SOME CLUSTER-ROBUST SE TESTS FAILED");
@@ -7039,7 +7129,7 @@ export function runTests() {
 
     RVE_BENCHMARKS.forEach(bm => {
       console.log(`--- Benchmark: ${bm.name} ---`);
-      const r = rvePooled(bm.data, { rho: bm.rho, moderators: bm.moderators });
+      const r = rvePooled(bm.data, { rho: bm.rho, moderators: bm.moderators, correction: "CR1" });
 
       if (r.error) {
         console.error(`  FAIL: unexpected error — ${r.error}`);
@@ -7089,7 +7179,7 @@ export function runTests() {
 
     RVE_MOM_BENCHMARKS.forEach(bm => {
       console.log(`--- Benchmark: ${bm.name} ---`);
-      const r = rvePooled(bm.data, { rho: bm.rho, moderators: bm.moderators, omega2: "MoM" });
+      const r = rvePooled(bm.data, { rho: bm.rho, moderators: bm.moderators, omega2: "MoM", correction: "CR1" });
 
       if (r.error) {
         console.error(`  FAIL: unexpected error — ${r.error}`);
@@ -7142,7 +7232,7 @@ export function runTests() {
     rvechk("m<=p returns error",   rvePooled(s6, { rho: 0.5, moderators: ["x", "x"] }).error !== undefined);
 
     // --- Valid intercept-only result ---
-    const r = rvePooled(s6, { rho: 0.80 });
+    const r = rvePooled(s6, { rho: 0.80, correction: "CR1" });
     rvechk("no error on valid input", !r.error);
     if (!r.error) {
       rvechk("intercept-only: df = m−p = 2",  r.df === 2);
@@ -7164,7 +7254,7 @@ export function runTests() {
     }
 
     // robumeta: robu(yi ~ 1, studynum = cl, var.eff.size = vi, rho = 1, small = FALSE)
-    { const r1 = rvePooled(s6, { rho: 1 });
+    { const r1 = rvePooled(s6, { rho: 1, correction: "CR1" });
       rvechk("ρ = 1 as robumeta", Math.abs(r1.est - 0.3601633394) < 1e-9 && Math.abs(r1.se - 0.0542086429) < 1e-9 && r1.tau2 === 0); }
     // One effect per cluster: eq. 15 is then the DerSimonian-Laird estimator, whatever ρ is
     { const own = [[0.1, 0.04], [0.9, 0.02], [-0.3, 0.05], [0.4, 0.01], [0.7, 0.09]].map(([yi, vi]) => ({ yi, vi, se: Math.sqrt(vi), w: 1 / vi })), dl = meta(own, "DL");
@@ -7181,15 +7271,15 @@ export function runTests() {
       { yi: 0.5, vi: 0.06 },
       { yi: 0.2, vi: 0.07 },
     ];
-    const rSing = rvePooled(sNoCluster, { rho: 0.50 });
+    const rSing = rvePooled(sNoCluster, { rho: 0.50, correction: "CR1" });
     rvechk("no-cluster: no error",     !rSing.error);
     rvechk("no-cluster: kCluster = 4", !rSing.error && rSing.kCluster === 4);
     rvechk("no-cluster: df = 3",       !rSing.error && rSing.df === 3);
 
     // --- CI width ordering ---
     if (!r.error) {
-      const r90 = rvePooled(s6, { rho: 0.80, alpha: 0.10 });
-      const r99 = rvePooled(s6, { rho: 0.80, alpha: 0.01 });
+      const r90 = rvePooled(s6, { rho: 0.80, alpha: 0.10, correction: "CR1" });
+      const r99 = rvePooled(s6, { rho: 0.80, alpha: 0.01, correction: "CR1" });
       if (!r90.error && !r99.error) {
         const w = x => x.ci[1] - x.ci[0];
         rvechk("CI width: 90% < 95%", w(r90) < w(r));
@@ -7198,7 +7288,7 @@ export function runTests() {
     }
 
     // --- RVE meta-regression (1 moderator) ---
-    const rMod = rvePooled(s6, { rho: 0.80, moderators: ["x"] });
+    const rMod = rvePooled(s6, { rho: 0.80, moderators: ["x"], correction: "CR1" });
     rvechk("mod: no error",           !rMod.error);
     if (!rMod.error) {
       // df = m − p = 3 − 2 = 1
@@ -9284,6 +9374,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
   runParityFixture(fixtureSmKh);
   runParityFixture(fixtureBcgReg);
   runParityFixture(fixtureClusterRve);
+  runParityFixture(fixtureClusterReg);
   runParityFixture(fixtureVhSel);
   runParityFixture(fixtureSelFixed);
   runParityFixture(fixturePcurve);
@@ -9349,15 +9440,15 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
     singChkTrue("metaRegression collinear → error string",       typeof r.error === "string" && r.error.length > 0);
   }
 
-  // 5. sandwichVar: all studies in a single cluster → explicit error (C < 2)
+  // 5. clusterRobust: all studies in a single cluster → explicit error (C < 2)
   {
     const X     = [[1], [1], [1], [1]];
     const w     = [25, 25, 25, 25];
     const resid = [0.05, -0.05, 0.10, -0.10];
     const ids   = ["A", "A", "A", "A"];
-    const r = sandwichVar(X, w, resid, ids);
-    singChkTrue("sandwichVar 1 cluster → error string", typeof r.error === "string" && r.error.length > 0);
-    singChkTrue("sandwichVar 1 cluster → no V_rob",     r.V_rob === undefined);
+    const r = clusterRobust(X, w, resid, [0], ids);
+    singChkTrue("clusterRobust 1 cluster → error string", typeof r.error === "string" && r.error.length > 0);
+    singChkTrue("clusterRobust 1 cluster → no results", r.clusters === undefined);
   }
 
   // 6. pub-bias k-too-small path is NOT confused with singular:

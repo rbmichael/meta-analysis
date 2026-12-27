@@ -87,6 +87,11 @@ if (!PART || PART === "4") {
   addModerator("ablat", REF.bcg.ablat); addModerator("year", REF.bcg.counts.map((_, i) => 1948 + (i * 7) % 33));
   const FIT = /BIC = (-?\d+\.\d+)/, SLOPE = /ablat -?\d\.\d+ .*?(\[[^\]]*\])/;
   choose("tauMethod", "REML");
+  // The robust tests of a meta-regression: of all moderators, and of each one (of the first row, the first number with 3 decimals after its ordinary df)
+  await table("Cluster-robust tests of a meta-regression", [
+    ["clusterCorrection", "CR1", "regressionPanel", /Robust QM F\([^)]*\) = (\d+\.\d+)/, "Robust QM and Rob. F: F = Wald statistic with the cluster-robust SEs"],
+    ["clusterCorrection", "CR1", "regressionPanel", /Rob\. p ablat .*?χ²\(1\) .*? (\d+\.\d{3}) /, "C − p denominator df."],
+  ]);
   await table("Regression with a GLMM", [["tauMethod", "GLMM", "regressionPanel", FIT, "· Generalized linear mixed model (GLMM), hypergeometric-normal, ML · Normal (z) · τ² ="]]);
   choose("tauMethod", "GLMM");
   await table("Regression with a GLMM, its settings", [
@@ -135,6 +140,14 @@ if (!PART || PART === "4") {
   const rve = async method => { choose("tauMethod", method); await new Promise(r => setTimeout(r, 200)); return $("rveSettings").style.display; };    // they fade out
   const shownThen = [await rve("REML"), await rve("GLMM"), await rve("REML")];
   chk("no RVE settings for a GLMM", shownThen.join() === ",none,", shownThen.join());
+  // The correction of the cluster-robust SEs has a group of its own: shown whenever there are Cluster IDs
+  const group = $("clusterSettings"), inSettings = [];
+  for (const method of ["REML", "GLMM", "MH", "Peto"]) { await rve(method); inSettings.push(group.style.display); }
+  chk("the correction for clusters: also with a GLMM, Mantel-Haenszel and Peto", inSettings.join() === ",,,", inSettings.join());
+  fill("OR", bcg.map(r => [...r.slice(0, -1), ""]));
+  await rve("REML");
+  await run();
+  chk("  but not without Cluster IDs", group.style.display === "none", group.style.display);
 }
 
 if (!PART || PART === "2" || PART === "5") {
@@ -155,6 +168,8 @@ if (!PART || PART === "2") {
     ["bayesPreset", "weakly", "bayesSummary", /95% CrI (\[[^\]]*\])/, "N(0, 2²)", "HalfNormal(1)"], ["bayesPreset", "sceptical", "bayesSummary", /95% CrI (\[[^\]]*\])/],
     ["bayesMu0", 0.7, "bayesSummary", /95% CrI (\[[^\]]*\])/, "N(0.7, 1²)"], ["bayesSigmaMu", 0.2, "bayesSummary", /95% CrI (\[[^\]]*\])/, "N(0, 0.2²)"],
     ["bayesSigmaTau", 0.1, "bayesSummary", /95% CrI (\[[^\]]*\])/, "HalfNormal(0.1)"],
+    ["clusterCorrection", "CR1", "results", /Robust 95% CI (\[[^\]]*\])/, "Robust CI = CI with a cluster-robust (sandwich) SE, CR1 with C − 1 df.", "robust SE: CR1 with m − 1 df."], ["clusterCorrection", "CR1", "rveSummary", /t\([\d.]+\) = ([\d.]+)/],
+    ["clusterCorrection", "CR1", "pubBiasStats", /(t\([\d.]+\) = [\d.]+), probust/, "Cluster-robust versions of Egger’s test, FAT and PET: CR1 with C − 2 df."],
     ["rveRho", 0.2, "rveSummary", /τ² = (\d\.\d+)/, "correlation) | 0.200"], ["rveWeighting", "hier", "rveSummary", /SE = (\d\.\d+)/, "HIER"],
     ["threeLevelMethod", "ML", "threeLevelSummary", /within = (\d\.\d+)/, "Estimation | ML"],
   ]);

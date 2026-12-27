@@ -336,7 +336,8 @@ same("Multivariate: by study and outcome", labels(1, "mvTable").slice(0, 3), ["S
 standard();
 
 console.log("--- Where the focus is, and what is said ---");
-const said = async (ms = 150) => { await wait(ms); return $("announcer")?.textContent ?? "(nothing)"; };
+// What was announced: it is written 100 ms after the last message, and another message in that time starts the wait again, so an empty announcer is looked at again, for a second
+const said = async (ms = 150) => { await wait(ms); for (let i = 0; i < 20 && $("announcer")?.textContent === ""; i++) await wait(50); return $("announcer")?.textContent ?? "(nothing)"; };
 const mouse = el => { fire(el, "pointerdown"); el.click(); };
 const active = () => document.activeElement.getAttribute("aria-label") ?? document.activeElement.id;
 await typeRows("GENERIC", [G[0], G[1], G[2]]);

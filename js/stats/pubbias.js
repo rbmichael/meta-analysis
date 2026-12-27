@@ -6,10 +6,10 @@
 //
 // Exports
 // -------
-//   eggerTest(studies)
+//   eggerTest(studies, correction)
 //   beggTest(studies)
-//   fatPetTest(studies)
-//   petPeeseTest(studies)
+//   fatPetTest(studies, correction)      correction: of cluster-robust SEs, "CR2" (default) or "CR1"; see robust.js
+//   petPeeseTest(studies, correction)
 //   harbordTest(studies)
 //   petersTest(studies)
 //   deeksTest(studies)
@@ -31,8 +31,20 @@ import { wls, diagSE } from "../core/linalg.js";
 import { normalCDF, normalQuantile, tCDF, tCritical, regularizedGammaP, sum, mean, bisect, withoutNoise } from "../core/utils.js";
 import { BISECTION_ITERS } from "../core/constants.js";
 
+// Adds the cluster-robust results, if there are clusters. The regression is that of the effects on their SEs, with the weights 1/v, for Egger's test too: as z on 1/SE it is
+// the same fit, but with CR2 its robust SE would be a little different. So Egger's intercept and the slope of FAT have the same robust SE, df and p.
+// beta: intercept and slope of that regression. names: what these two are called in the result
+function _addRobust(result, studies, beta, names, correction) {
+  if (!studies.some(s => s.cluster?.trim())) return result;
+  const se = studies.map(s => s.se ?? Math.sqrt(s.vi));
+  const rob = robustWlsResult(se.map(x => [1, x]), se.map(x => 1 / (x * x)), studies.map(s => s.yi), beta, resolveClusterIds(studies), { correction });
+  if (rob.error) return { ...result, robustError: rob.error };
+  names.forEach((name, j) => { for (const field of ["SE", "Z", "P", "Df", "Undetermined"]) result[`robust${name}${field}`] = rob[`robust${field}`][j]; });
+  return { ...result, clustersUsed: rob.C, allSingletons: rob.allSingletons, correction };
+}
+
 // ================= EGGER TEST =================
-export function eggerTest(studies){
+export function eggerTest(studies, correction = "CR2"){
   const k = studies.length;
   if(k < 3) return { ..._pubBiasNaN(NaN), se: NaN, t: NaN, p: NaN };
   const Z = studies.map(d => d.yi / d.se);
@@ -50,28 +62,7 @@ export function eggerTest(studies){
   const t = noResiduals ? NaN : intercept/se;
   const p = 2 * tCDF(-Math.abs(t), df);
   const result = { intercept, slope, se, t, df, p, interceptSE: se, interceptT: t, interceptP: p, ...(noResiduals ? { noResiduals } : {}) };
-
-  // Cluster-robust extension: reads study.cluster (set by ui.js)
-  if (studies.some(s => s.cluster?.trim())) {
-    const clusters = resolveClusterIds(studies);
-    const X2d = studies.map((_, i) => [1, X[i]]);
-    const wUnit = Array(k).fill(1);
-    const rob = robustWlsResult(X2d, wUnit, Z, [intercept, slope], clusters);
-    if (!rob.error) {
-      result.robustInterceptSE = rob.robustSE[0];
-      result.robustInterceptZ  = rob.robustZ[0];
-      result.robustInterceptP  = rob.robustP[0];
-      result.robustSlopeSE     = rob.robustSE[1];
-      result.robustSlopeZ      = rob.robustZ[1];
-      result.robustSlopeP      = rob.robustP[1];
-      result.robustDf          = rob.df;
-      result.clustersUsed      = rob.C;
-      result.allSingletons     = rob.allSingletons;
-    } else {
-      result.robustError = rob.error;
-    }
-  }
-  return result;
+  return _addRobust(result, studies, [slope, intercept], ["Slope", "Intercept"], correction);
 }
 
 // ================= BEGG'S RANK CORRELATION TEST =================
@@ -198,7 +189,8 @@ function _coefTests(beta, vcov, s2, df) {
 //
 // Returns: { intercept, interceptSE, interceptT, interceptP,
 //            slope,     slopeSE,     slopeT,     slopeP,     df }
-export function fatPetTest(studies) {
+// With cluster IDs, as eggerTest(): also robustError, or clustersUsed, allSingletons, correction, and for each of Intercept and Slope robustInterceptSE, …Z (t), …P, …Df, …Undetermined
+export function fatPetTest(studies, correction = "CR2") {
   const valid = validStudies(studies);
   const k = valid.length;
   if (k < 3) return _pubBiasNaN(k - 2);
@@ -211,27 +203,7 @@ export function fatPetTest(studies) {
   const { beta, vcov, rankDeficient } = wls(X, ys, ws);
   if (rankDeficient) return _pubBiasNaN(k - 2, true);
 
-  const result = _wlsFinish(beta, vcov, ys, xs, ws, k - 2);
-
-  // Cluster-robust extension: reads study.cluster (set by ui.js)
-  if (valid.some(s => s.cluster?.trim())) {
-    const clusters = resolveClusterIds(valid);
-    const rob = robustWlsResult(X, ws, ys, beta, clusters);
-    if (!rob.error) {
-      result.robustInterceptSE = rob.robustSE[0];
-      result.robustInterceptZ  = rob.robustZ[0];
-      result.robustInterceptP  = rob.robustP[0];
-      result.robustSlopeSE     = rob.robustSE[1];
-      result.robustSlopeZ      = rob.robustZ[1];
-      result.robustSlopeP      = rob.robustP[1];
-      result.robustDf          = rob.df;
-      result.clustersUsed      = rob.C;
-      result.allSingletons     = rob.allSingletons;
-    } else {
-      result.robustError = rob.error;
-    }
-  }
-  return result;
+  return _addRobust(_wlsFinish(beta, vcov, ys, xs, ws, k - 2), valid, beta, ["Intercept", "Slope"], correction);
 }
 
 // ================= PET-PEESE =================
@@ -252,8 +224,8 @@ export function fatPetTest(studies) {
 //
 // Returns: { fat, peese, petP1, usePeese }
 //   fat/peese each have the same shape as _wlsFinish output.
-export function petPeeseTest(studies) {
-  const fat = fatPetTest(studies);
+export function petPeeseTest(studies, correction = "CR2") {
+  const fat = fatPetTest(studies, correction);
   const valid = validStudies(studies);
   const k = valid.length;
   let peese = _pubBiasNaN(k - 2, fat.singularMatrix);
