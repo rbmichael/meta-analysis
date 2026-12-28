@@ -190,7 +190,7 @@ function openConvert(row, opener) {
   });
   observer.observe(table, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "data-type"] });
 
-  _open = { row, type, opener, entries, cells, inerted, observer };
+  _open = { row, opener, entries, cells, inerted, observer };
   showResults();
   $("convertWindow").hidden = false;
   $("convertWindow").scrollTop = 0;

@@ -1431,6 +1431,7 @@
       <h2>Data input</h2>
       <ul>
         <li><strong>Manual entry</strong> — inline editable table with per-field validation, error highlighting and a message that says what is missing or wrong; rows in which nothing is typed are ignored; rows can be reordered by drag-and-drop or <kbd>Alt+↑</kbd> / <kbd>Alt+↓</kbd></li>
+        <li><strong>Median, SE or CI</strong> — for a study without a mean or SD, the <strong>±</strong> button of its row takes an SE, a CI, or a median with quartiles and/or minimum and maximum, in the effect types that need means or SDs. From an SE or CI the calculation is exact. From quantiles it is an estimate (Luo et al., 2018; Wan et al., 2014; Shi et al., 2020), for normal or log-normal data, with a test for skewness (Shi et al., 2023). Results and reports name the studies with estimated values and also give the pooled result without them</li>
         <li><strong>CSV import</strong> — auto-detects delimiter and effect type from column headers; reads UTF-8, UTF-16 and Windows-1252 files; preview panel with column-mapping controls, and what cannot be read, before committing</li>
         <li><strong>Session save / load</strong> — full application state (data, settings, moderators, RoB ratings) serialised to JSON</li>
         <li><strong>Auto-save</strong> — the work is saved in the browser (<code>localStorage</code>) and restored on the next load; the page says when it cannot save, or when another tab has saved other work</li>
@@ -1439,7 +1440,7 @@
       </ul>
       <p>CSV column names match the input fields for each effect type (e.g. <code>m1, sd1, n1, m2, sd2, n2</code>
       for MD; <code>a, b, c, d</code> for OR). A <code>Study</code> column with the study names is optional but recommended.
-      A <code>Group</code> column assigns studies to subgroups, a <code>Cluster</code> column to clusters. Every other named column becomes a moderator.</p>
+      A <code>Group</code> column assigns studies to subgroups, a <code>Cluster</code> column to clusters. Columns for a median, SE or CI are read as such if a mean or SD is missing (see the guide). Every other named column becomes a moderator.</p>
 
       <!-- ---- Export ---- -->
       <h2>Export</h2>
@@ -1529,6 +1530,7 @@
         <li>Lau, J., Schmid, C. H., &amp; Chalmers, T. C. (1995). Cumulative meta-analysis of clinical trials builds evidence for exemplary medical care. <em>Journal of Clinical Epidemiology, 48</em>(1), 45–57.</li>
         <li>Lee, M. D., &amp; Wagenmakers, E.-J. (2013). <em>Bayesian cognitive modeling: A practical course</em>. Cambridge University Press.</li>
         <li>Lewis, S., &amp; Clarke, M. (2001). Forest plots: Trying to see the wood and the trees. <em>BMJ, 322</em>(7300), 1479–1480.</li>
+        <li>Luo, D., Wan, X., Liu, J., &amp; Tong, T. (2018). Optimally estimating the sample mean from the sample size, median, mid-range, and/or mid-quartile range. <em>Statistical Methods in Medical Research, 27</em>(6), 1785–1805.</li>
         <li>Mantel, N., &amp; Haenszel, W. (1959). Statistical aspects of the analysis of data from retrospective studies of disease. <em>Journal of the National Cancer Institute, 22</em>(4), 719–748.</li>
         <li>McGraw, K. O., &amp; Wong, S. P. (1992). A common language effect size statistic. <em>Psychological Bulletin, 111</em>(2), 361–365.</li>
         <li>Morris, C. N. (1983). Parametric empirical Bayes inference: Theory and applications. <em>Journal of the American Statistical Association, 78</em>(381), 47–55.</li>
@@ -1558,6 +1560,9 @@
         <li>Sato, T., Greenland, S., &amp; Robins, J. M. (1989). On the variance estimator for the Mantel-Haenszel risk difference. <em>Biometrics, 45</em>(4), 1323–1324.</li>
         <li>Schwarz, G. (1978). Estimating the dimension of a model. <em>Annals of Statistics, 6</em>(2), 461–464.</li>
         <li>Senior, A. M., Viechtbauer, W., &amp; Nakagawa, S. (2020). Revisiting and expanding the meta-analysis of variation: The log coefficient of variation ratio. <em>Research Synthesis Methods, 11</em>(4), 553–567.</li>
+        <li>Shi, J., Luo, D., Wan, X., Liu, Y., Liu, J., Bian, Z., &amp; Tong, T. (2023). Detecting the skewness of data from the five-number summary and its application in meta-analysis. <em>Statistical Methods in Medical Research, 32</em>(7), 1338–1360.</li>
+        <li>Shi, J., Luo, D., Weng, H., Zeng, X.-T., Lin, L., Chu, H., &amp; Tong, T. (2020). Optimally estimating the sample standard deviation from the five-number summary. <em>Research Synthesis Methods, 11</em>(5), 641–654.</li>
+        <li>Shi, J., Tong, T., Wang, Y., &amp; Genton, M. G. (2020). Estimating the mean and variance from the five-number summary of a log-normal distribution. <em>Statistics and Its Interface, 13</em>(4), 519–531.</li>
         <li>Sidik, K., &amp; Jonkman, J. N. (2005). Simple heterogeneity variance estimation for meta-analysis. <em>Journal of the Royal Statistical Society: Series C (Applied Statistics), 54</em>(2), 367–384.</li>
         <li>Simonsohn, U., Nelson, L. D., &amp; Simmons, J. P. (2014). P-curve: A key to the file-drawer. <em>Journal of Experimental Psychology: General, 143</em>(2), 534–547.</li>
         <li>Simonsohn, U., Simmons, J. P., &amp; Nelson, L. D. (2015). Better p-curves: Making p-curve analysis more robust to errors, fraud, and ambitious p-hacking, a reply to Ulrich and Miller (2015). <em>Journal of Experimental Psychology: General, 144</em>(6), 1146–1152.</li>
@@ -1592,6 +1597,7 @@
         <li>Viechtbauer, W., &amp; Cheung, M. W.-L. (2010). Outlier and influence diagnostics for meta-analysis. <em>Research Synthesis Methods, 1</em>(2), 112–125.</li>
         <li>Viechtbauer, W., &amp; López-López, J. A. (2022). Location-scale models for meta-analysis. <em>Research Synthesis Methods, 13</em>(6), 697–715.</li>
         <li>Wagenmakers, E.-J., Lodewyckx, T., Kuriyal, H., &amp; Grasman, R. (2010). Bayesian hypothesis testing for psychologists: A tutorial on the Savage-Dickey method. <em>Cognitive Psychology, 60</em>(3), 158–189.</li>
+        <li>Wan, X., Wang, W., Liu, J., &amp; Tong, T. (2014). Estimating the sample mean and standard deviation from the sample size, median, range and/or interquartile range. <em>BMC Medical Research Methodology, 14</em>, 135.</li>
         <li>White, H. (1980). A heteroskedasticity-consistent covariance matrix estimator and a direct test for heteroskedasticity. <em>Econometrica, 48</em>(4), 817–838.</li>
         <li>Yule, G. U. (1900). On the association of attributes in statistics. <em>Philosophical Transactions of the Royal Society of London, Series A, 194</em>, 257–319.</li>
         <li>Yule, G. U. (1912). On the methods of measuring association between two attributes. <em>Journal of the Royal Statistical Society, 75</em>(6), 579–642.</li>

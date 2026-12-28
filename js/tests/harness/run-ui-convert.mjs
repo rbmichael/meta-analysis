@@ -43,7 +43,7 @@ const key = (el, k, more) => el.dispatchEvent(new window.KeyboardEvent("keydown"
 const texts = values => Object.fromEntries(Object.entries(values).map(([k, v]) => [k, typeof v === "boolean" ? v : String(v)]));
 const keyOf = k => k === "one" ? "" : k;
 
-// ---- Shared by both parts ----
+// ---- Shared by the parts ----
 const typedStudy = (s, i) => ({ study: `S${i + 1}`, inputs: Object.fromEntries(effectProfiles[s.type].inputs.map(c => [c, String(s.inputs[c] ?? "")])), group: "", cluster: "", moderators: {},
   summary: Object.fromEntries(Object.entries(s.summary).map(([k, v]) => [keyOf(k), texts(v)])) });
 const Q = { q1: "3", med: "5", q3: "7.2" }, FULL = { m2: "8", sd2: "2", n2: "28" };

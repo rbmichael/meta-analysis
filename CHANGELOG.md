@@ -8,9 +8,18 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Means and SDs from a median, SE or CI:** a study that does not report a mean or SD can be entered with what it does report: an SE, a confidence interval, or a median with quartiles and/or minimum and maximum. The new **±** button of a row opens a window for it, in every effect type that needs means or SDs. From an SE or CI the calculation is exact. From quantiles it is an estimate, as in metafor's `conv.fivenum()` (Luo et al., 2018; Wan et al., 2014; Shi et al., 2020), for normal or log-normal data. A test for skewness (Shi et al., 2023) stops the estimate if the data are clearly skewed, unless you ask for it anyway.
+- **What the results say about it:** a note names the studies with estimated values (their variances are usually too small), a line gives the pooled result without them, and a table in the results and in both reports shows what each study reported and how its mean and SD were found.
+- **CSV files and sessions** keep these values. The CSV columns are `q1_1`, `med_1`, `cilo_1` and so on. A file with columns of these names, and without a mean or SD in some row, is now read this way; before, they became moderators.
+- **Published results:** the app is also checked against Shi et al. (2023) and Luo et al. (2018), which estimate means and SDs from medians. That makes 36 published meta-analyses.
+
 ### Changed
 - **Clusters:** the permutation test and the location-scale model now say, on screen and in both reports, that they ignore the clusters. Before, only the guide said so.
 - **Help and guide:** the cluster-robust tests of moderators have a help text of their own. Two unclear lines about RVE and the three-level model are rewritten.
+
+### Fixed
+- **CSV import:** a cell with NA no longer keeps the app from recognising decimal commas in the file.
 
 ---
 

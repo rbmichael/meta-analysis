@@ -3460,13 +3460,137 @@ in the reports.</p>`,
 <p><strong>Import CSV:</strong> the first row must hold the column names. The app chooses the effect type that
 fits these names (e.g. m1, sd1, n1, m2, sd2, n2 for MD). Columns named Study, Group and Cluster
 are recognised, and every other column with a name becomes a moderator. Before anything changes, a preview shows how the columns were
-matched. There you can choose another effect type.</p>
+matched. There you can choose another effect type. Columns for a median, SE or CI are the exception: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>
 <p>Importing a file or loading a session replaces the data and removes the old results. It can be undone. Click
 <em>Run</em> afterwards.</p>
 <p><strong>Saved work:</strong> the app also keeps your work in this browser and restores it when you open the page again. If
 you clear the data of the browser it is gone, so save a session of work that matters. Nothing is sent to a
 server.</p>`,
         citations: [],
+      },
+
+      {
+        id: "guide-summaries",
+        title: "Means and SDs from a median, SE or CI",
+        body: `<p>Some studies do not report a mean or SD, but an SE, a confidence interval (CI), or a median with quartiles
+or with the minimum and maximum. For the effect types that need means or SDs (MD, SMD, SMDH, ROM, CVR, VR, MD paired,
+SMD paired, SMCC, SMD1, MN and MNLN) the app can calculate them from these values. Multivariate mode has no such entry.</p>
+
+<h4>Entry</h4>
+<p>Open the window with the <strong>±</strong> button of a row. It holds, for each group (for paired designs: pre and post):
+n, Mean, SD, SE, the limits and level of a CI (90, 95 or 99%), Minimum, q1, Median, q3 and Maximum. <em>Assume</em> says whether the
+data are taken to be normal (default) or log-normal. Below each group the window shows the result and where it comes from, or why
+there is none. <em>Apply</em> keeps the values with the row, <em>Remove summary</em> takes them away (both can be undone), and <em>Cancel</em> leaves the
+row as it was. A calculated mean or SD appears in its cell in italics, with a dotted line, and cannot be typed over. Click it, or
+press Enter on it, to open the window.</p>
+<p>What you type is never replaced. The SD is the typed one, else it comes from the SE, else from the CI, else from the median,
+quartiles or range. The mean is the typed one, else the middle of the CI, else it is estimated from the median, quartiles or range.
+So a study with a mean and quartiles gets only an SD.</p>
+
+<h4>From an SE or a CI (exact)</h4>
+<p><code>SD = SE·√n</code><br>
+<code>mean = (lower + upper) / 2</code><br>
+<code>SD = √n·(upper − lower) / 2t</code></p>
+<p>Here t is the quantile of the t distribution with n − 1 degrees of freedom at the level of the CI (for 95%, the 0.975
+quantile). A blank level is 95%. n must be at least 2. The SE or CI must be that of
+one group's mean, on the scale of the data: not of a difference between groups, and in a paired design not of the change. If a CI was made with 1.96
+in place of t, the SD comes out too low in a small group (13% at n = 10).
+A typed mean that is more than 10% of the CI's width from its middle gives a warning.</p>
+
+<h4>From a median, quartiles or range (estimates)</h4>
+<p>n must be at least 5. Enter q1 and q3, the minimum and maximum, or all four. An estimate of the mean also needs the median. The
+mean is that of Luo et al. (2018):</p>
+<p>Median, minimum and maximum:<br>
+<code>w = 4 / (4 + n<sup>0.75</sup>)</code><br>
+<code>mean = w(min + max)/2 + (1 − w)·med</code></p>
+<p>Median, q1 and q3:<br>
+<code>w = 0.7 + 0.39/n</code><br>
+<code>mean = w(q1 + q3)/2 + (1 − w)·med</code></p>
+<p>All five values:<br>
+<code>w<sub>1</sub> = 2.2 / (2.2 + n<sup>0.75</sup>)</code><br>
+<code>w<sub>2</sub> = 0.7 − 0.72/n<sup>0.55</sup></code><br>
+<code>mean = w<sub>1</sub>(min + max)/2 + w<sub>2</sub>(q1 + q3)/2 + (1 − w<sub>1</sub> − w<sub>2</sub>)·med</code></p>
+<p>The SD is that of Wan et al. (2014) for the range or the quartiles, and of Shi, Luo et al. (2020) for all five values.
+Φ⁻¹ is the quantile function of the standard normal distribution.</p>
+<p><code>ξ = 2Φ⁻¹((n − 0.375) / (n + 0.25))</code><br>
+<code>η = 2Φ⁻¹((0.75n − 0.125) / (n + 0.25))</code></p>
+<p>Minimum and maximum: <code>SD = (max − min) / ξ</code><br>
+q1 and q3: <code>SD = (q3 − q1) / η</code><br>
+All five values: <code>w = 1 / (1 + 0.07n<sup>0.6</sup>)</code>, <code>SD = w(max − min)/ξ + (1 − w)(q3 − q1)/η</code></p>
+<p>For example, with n = 50, q1 = 10, median 14 and q3 = 20 the mean is 14.71 and the SD 7.63.</p>
+
+<h4>Log-normal data</h4>
+<p>For values that are all above 0, with a long tail to the right, choose log-normal. The logarithms of the values are used to
+estimate the mean and SD of the logarithms, which are then transformed back to the mean and SD of the data (Shi, Tong et al.
+2020), with corrections for small samples. All values must be above 0, and the median is needed.</p>
+
+<h4>The test for skewness</h4>
+<p>The formulas above assume normal data (or, with log-normal, normal logarithms). With a median, n of at least 5, and quartiles
+or a range, the app tests this assumption for skewness (Shi et al. 2023), at the 5% level:</p>
+<p>Minimum and maximum: <code>T<sub>r</sub> = |min + max − 2·med| / (max − min)</code>, critical value
+<code>c<sub>r</sub> = 1/ln(n + 9) + 2.5/(n + 1)</code><br>
+q1 and q3: <code>T<sub>q</sub> = |q1 + q3 − 2·med| / (q3 − q1)</code>, critical value
+<code>c<sub>q</sub> = 2.65/√n − 6/n²</code><br>
+All five values: the value is the larger of <code>(2.65·ln(0.6n)/√n)·T<sub>r</sub></code> and T<sub>q</sub>, with critical value
+<code>c<sub>5</sub> = 3/√n − 40/n³</code></p>
+<p><strong>Significant</strong> means that the test value is at least the critical value: the values are more lopsided than
+normal data would usually give. Then nothing is estimated from these values, also not an SD beside a reported mean. If a mean
+or SD had to come from them, the study is left out, with the reason in the messages below the table. You can assume log-normal data if that is plausible (they have their own test),
+or tick <em>Estimate also if the test is significant</em>. The result can then be far off.</p>
+<p>A test that is <strong>not</strong> significant does <em>not</em> show that the assumed distribution is right. In a small group
+it often misses clear skewness. Without a median there is no test, and the window and the table in the results say so. If q1 equals q3
+there is none either, and an estimate comes with a warning.</p>
+
+<h4>How good are the estimates?</h4>
+<p>They are least reliable when the data are not what is assumed. In a simulation of log-normal data (σ = 0.6 for the logarithms,
+n = 30, quartiles and median only), assuming normal data gave a mean that was on average 11% too low and an SD 21% too low, and
+the test noticed this in only 10% of the datasets. With the log-normal choice the mean was right on average and the SD 7% too
+low (in half of the datasets more than 11% too low).</p>
+
+<h4>Precision of the effect</h4>
+<p>The variance of an effect is calculated as usual, as if the mean and SD had been reported. It does not include the uncertainty
+of the estimates, so it is usually too small. In simulations of normal data, the real variance of an estimated mean was about the
+same as the usual s²/n at n = 10. At n = 100 it was about 1.1 times as large with quartiles or all five values, and 1.4 times with
+only minimum, median and maximum. Values calculated from an SE or CI have no such extra uncertainty.</p>
+<p><strong>For VR and CVR the error is much larger,</strong> because they compare the SDs themselves. In the same kind of simulation, with
+both SDs estimated, the real variance was almost 3 times the one that is used: with quartiles at every n from 10 to 100, with minimum,
+median and maximum at n = 100. A 95% CI of such a study then contained the true value in only about 75 to 80% of the cases. For these two types, rely on the
+result without the estimated studies.</p>
+
+<h4>What stops a result</h4>
+<p>Mistakes in what is entered leave the study out, also if its mean and SD are both typed: values in the wrong order
+(minimum ≤ q1 ≤ median ≤ q3 ≤ maximum), only one of minimum and maximum, of q1 and q3 or of the two CI limits, an SE of 0 or
+less, a lower limit that is not below the upper one, or a mean outside the CI or the range. There is also no result if a mean or
+SD is needed and the n is too small, only the median is given, or the SD would be 0.</p>
+
+<h4>In the results and reports</h4>
+<ul>
+  <li>A note names the studies with estimated values, says that their variances are usually too small, and names those calculated
+  from an SE or CI.</li>
+  <li>With estimated values, a line gives the random-effects result without those studies, with the same settings. With clusters it
+  is not cluster-robust.</li>
+  <li>A table lists what each of these studies reports, the n, mean and SD that are used, and how they were found. It stands with
+  the table of the studies.</li>
+</ul>
+<p>A study that is left out is not named in the reports, and the forest plot does not mark estimated studies.</p>
+
+<h4>Sessions and CSV files</h4>
+<p>Sessions and the saved work keep what you entered. A CSV file has a column for each value: <code>min</code>, <code>q1</code>,
+<code>med</code>, <code>q3</code>, <code>max</code>, <code>se</code>, <code>cilo</code>, <code>cihi</code>, <code>cilevel</code>
+(blank = 95) and <code>dist</code> (blank or <code>normal</code>, <code>lognormal</code>, <code>normal anyway</code>,
+<code>lognormal anyway</code>). For two groups the names end in <code>_1</code> and <code>_2</code>, for paired designs in
+<code>_pre</code> and <code>_post</code>: <code>q1_1</code>, <code>med_pre</code>. With one group there is no ending. Export writes
+only the columns that hold something, and leaves calculated means and SDs blank, so that no estimate passes as a reported value.
+On import such a column is read as a summary only if at least one row lacks a mean or SD that the effect type needs. Otherwise it
+becomes a moderator.</p>`,
+        citations: [
+          "Luo, D., Wan, X., Liu, J., & Tong, T. (2018). Optimally estimating the sample mean from the sample size, median, mid-range, and/or mid-quartile range. <em>Statistical Methods in Medical Research, 27</em>(6), 1785–1805.",
+          "Shi, J., Luo, D., Wan, X., Liu, Y., Liu, J., Bian, Z., & Tong, T. (2023). Detecting the skewness of data from the five-number summary and its application in meta-analysis. <em>Statistical Methods in Medical Research, 32</em>(7), 1338–1360.",
+          "Shi, J., Luo, D., Weng, H., Zeng, X.-T., Lin, L., Chu, H., & Tong, T. (2020). Optimally estimating the sample standard deviation from the five-number summary. <em>Research Synthesis Methods, 11</em>(5), 641–654.",
+          "Shi, J., Tong, T., Wang, Y., & Genton, M. G. (2020). Estimating the mean and variance from the five-number summary of a log-normal distribution. <em>Statistics and Its Interface, 13</em>(4), 519–531.",
+          "Wan, X., Wang, W., Liu, J., & Tong, T. (2014). Estimating the sample mean and standard deviation from the sample size, median, range and/or interquartile range. <em>BMC Medical Research Methodology, 14</em>, 135.",
+        ],
       },
 
       {
@@ -3480,6 +3604,7 @@ server.</p>`,
     <tr><td style="padding:3px 8px"><kbd>Ctrl+Shift+C</kbd> / <kbd>Cmd+Shift+C</kbd></td><td style="padding:3px 8px">Clear the table that is shown (can be undone)</td></tr>
     <tr><td style="padding:3px 8px"><kbd>Alt+↑</kbd> / <kbd>Alt+↓</kbd></td><td style="padding:3px 8px">Move the focused row up or down (keyboard alternative to drag-reorder)</td></tr>
     <tr><td style="padding:3px 8px"><kbd>←</kbd> / <kbd>→</kbd></td><td style="padding:3px 8px">Navigate forest plot pages (when the Results tab is active and the focus is not in a field)</td></tr>
+    <tr><td style="padding:3px 8px"><kbd>Enter</kbd></td><td style="padding:3px 8px">On a calculated mean or SD: open the window for a median, SE or CI. In a field of that window: apply</td></tr>
     <tr><td style="padding:3px 8px"><kbd>Escape</kbd></td><td style="padding:3px 8px">Close what is on top: the help, the window for a median, SE or CI, a settings panel or the import preview</td></tr>
   </tbody>
 </table>`,
@@ -3829,8 +3954,8 @@ export const HELP_TO_GUIDE = {
   "threelevel.tau2":     "guide-three-level",
   "threelevel.I2":       "guide-three-level",
   "keyboard.shortcuts":  "guide-keyboard-shortcuts",
-  "convert.window":      "guide-md",
-  "convert.assume":      "guide-md",
+  "convert.window":      "guide-summaries",
+  "convert.assume":      "guide-summaries",
   "effect.ARAW":         "guide-cronbach-alpha",
   "effect.ABT":          "guide-cronbach-alpha",
   "effect.AHW":          "guide-cronbach-alpha",
