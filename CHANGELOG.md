@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.11.0] — 2026-12-28
 
 ### Added
 - **Means and SDs from a median, SE or CI:** a study that does not report a mean or SD can be entered with what it does report: an SE, a confidence interval, or a median with quartiles and/or minimum and maximum. The new **±** button of a row opens a window for it (a message points to it if a mean or SD is missing), in every effect type that needs means or SDs. From an SE or CI the calculation is exact. From quantiles it is an estimate, as in metafor's `conv.fivenum()` (Luo et al., 2018; Wan et al., 2014; Shi et al., 2020), for normal or log-normal data. A test for skewness (Shi et al., 2023) stops the estimate if the data are clearly skewed, unless you ask for it anyway.
