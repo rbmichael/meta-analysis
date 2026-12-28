@@ -92,6 +92,28 @@ export const HELP = {
            "in the Risk of Bias section of the results.",
   },
 
+  "convert.window": {
+    title: "Median, SE or CI instead of a mean and SD",
+    body:  "For a study that does not report a mean or SD: enter what it reports. A mean or SD that is entered is used as " +
+           "it is. One that is left empty is calculated and shown in its cell in italics, with a dotted line.\n" +
+           "From an SE: SD = SE·√n. From the limits of a CI: the mean is the middle of the CI, and SD = √n·(upper − lower)/(2t), " +
+           "where t is the quantile of the t distribution with n − 1 degrees of freedom. These are exact.\n" +
+           "From the median with q1 and q3, the minimum and maximum, or all four (n of 5 or more): the mean and SD are " +
+           "estimated, and a test says whether the data are skewed. The variance of the effect does not count the " +
+           "uncertainty of the estimate, so it is too small.\n" +
+           "Apply, or Enter in a field, keeps the values with the row. Cancel or Escape leaves the row as it was.",
+  },
+
+  "convert.assume": {
+    title: "Assume normal or log-normal data",
+    body:  "What the data of this group are taken to be when the mean and SD are estimated from the median, quartiles, " +
+           "minimum or maximum. Normal is the default. Log-normal is for values that are all above 0, with a long tail to " +
+           "the right; the mean and SD are still those of the data, not of their logarithms.\n" +
+           "A test looks for skewness, of the logarithms with log-normal. If it is significant, nothing is estimated, unless " +
+           "you choose to estimate also then. A test that is not significant does not show that the data are normal: in a " +
+           "small group it often misses clear skewness.",
+  },
+
   // ------------------------------------------------------------------ //
   // Effect types                                                         //
   // ------------------------------------------------------------------ //
@@ -1436,7 +1458,8 @@ export const HELP = {
     body:  "Ctrl+Enter (Cmd+Enter on Mac) — run analysis and switch to Results.\n" +
            "Ctrl+Shift+C (Cmd+Shift+C) — clear the table that is shown (can be undone).\n" +
            "Alt+↑ / Alt+↓ — move the focused row up or down.\n" +
-           "Escape — close what is on top: this help, a settings panel or the import preview.\n" +
+           "Escape — close what is on top: this help, the window for a median, SE or CI, a settings panel or the import preview.\n" +
+           "Enter on a calculated mean or SD — open the window for a median, SE or CI.\n" +
            "← / → arrow keys — navigate forest plot pages (when Results tab is active " +
            "and focus is not in a field).",
   },

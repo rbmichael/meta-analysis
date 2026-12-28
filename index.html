@@ -1605,6 +1605,24 @@
 
 <div class="tooltip" id="tooltip" aria-hidden="true"></div>
 
+<!-- A median, SE or CI in place of a mean and SD (ui-convert.js). Before the help popover, which is shown over it (css/convert.css) -->
+<div id="convertWindow" hidden>
+  <div id="convertBox" role="dialog" aria-modal="true" aria-labelledby="convertTitle" tabindex="-1">
+    <div class="convert-header">
+      <h2 id="convertTitle"></h2>
+      <button type="button" class="help-btn" data-help="convert.window" title="Help">?</button>
+    </div>
+    <p class="convert-intro">Enter what the study reports. A mean or SD that you enter is used as it is; one that is left empty is calculated. Enter applies, Escape cancels.</p>
+    <div id="convertShared"></div>
+    <div id="convertGroups"></div>
+    <div class="convert-actions">
+      <button type="button" id="convertApply" class="btn--primary">Apply</button>
+      <button type="button" id="convertRemove">Remove summary</button>
+      <button type="button" id="convertCancel">Cancel</button>
+    </div>
+  </div>
+</div>
+
 <div id="helpPopover" role="dialog" aria-modal="true" aria-labelledby="helpPopoverTitle" style="display:none">
   <div class="help-popover-header">
     <span id="helpPopoverTitle" class="help-popover-title"></span>

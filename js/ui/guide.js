@@ -3480,7 +3480,7 @@ server.</p>`,
     <tr><td style="padding:3px 8px"><kbd>Ctrl+Shift+C</kbd> / <kbd>Cmd+Shift+C</kbd></td><td style="padding:3px 8px">Clear the table that is shown (can be undone)</td></tr>
     <tr><td style="padding:3px 8px"><kbd>Alt+↑</kbd> / <kbd>Alt+↓</kbd></td><td style="padding:3px 8px">Move the focused row up or down (keyboard alternative to drag-reorder)</td></tr>
     <tr><td style="padding:3px 8px"><kbd>←</kbd> / <kbd>→</kbd></td><td style="padding:3px 8px">Navigate forest plot pages (when the Results tab is active and the focus is not in a field)</td></tr>
-    <tr><td style="padding:3px 8px"><kbd>Escape</kbd></td><td style="padding:3px 8px">Close what is on top: the help, a settings panel or the import preview</td></tr>
+    <tr><td style="padding:3px 8px"><kbd>Escape</kbd></td><td style="padding:3px 8px">Close what is on top: the help, the window for a median, SE or CI, a settings panel or the import preview</td></tr>
   </tbody>
 </table>`,
         citations: [],
@@ -3829,6 +3829,8 @@ export const HELP_TO_GUIDE = {
   "threelevel.tau2":     "guide-three-level",
   "threelevel.I2":       "guide-three-level",
   "keyboard.shortcuts":  "guide-keyboard-shortcuts",
+  "convert.window":      "guide-md",
+  "convert.assume":      "guide-md",
   "effect.ARAW":         "guide-cronbach-alpha",
   "effect.ABT":          "guide-cronbach-alpha",
   "effect.AHW":          "guide-cronbach-alpha",

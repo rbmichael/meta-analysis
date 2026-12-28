@@ -38,6 +38,12 @@ export function announceSettled(key, text, ms = 1000) {
   }, ms);
 }
 
+/** What announceSettled() is still waiting to say for key is no longer wanted */
+export function forgetSettled(key) {
+  clearTimeout(_settled.get(key)?.timer);
+  _settled.delete(key);
+}
+
 // A message box: said when it appears, and when its text changes. textEl: the part of it that is the message.
 export function watchMessage(box, textEl = box) {
   if (!box || !textEl) return;
@@ -168,7 +174,8 @@ export function watchInputTable(table, idColumns) {
       const rowName = !label ? number : count.get(label) > 1 ? `${label}, ${number}` : label;
       for (let c = 0; c < row.cells.length; c++) {
         for (const el of row.cells[c].children) {
-          const text = el.classList.contains("remove-btn") ? (label ? `Remove study, ${rowName}` : `Remove ${number}`)
+          const text = el.classList.contains("convert-btn") ? `Median, SE or CI, ${rowName}`
+            : el.classList.contains("remove-btn") ? (label ? `Remove study, ${rowName}` : `Remove ${number}`)
             : el.classList.contains("clear-btn") ? (label ? `Clear row, ${rowName}` : `Clear ${number}`)
             : `${columns[c]}, ${c < idColumns ? number : rowName}${NOT_TYPED[el.dataset.from] ?? ""}`;
           setAttr(el, "aria-label", text);

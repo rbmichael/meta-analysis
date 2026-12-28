@@ -158,6 +158,7 @@ html::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-thumb-hover); 
 
   /* Exempt small utility / icon buttons from the touch-target min-height */
   .help-btn,
+  .convert-btn,
   .remove-btn,
   .clear-btn,
   .mod-tag button,

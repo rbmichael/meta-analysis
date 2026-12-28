@@ -11,6 +11,8 @@ export const HELP_LABELS = {
   "input.scaleModerators": "Location-scale model moderators",
   "input.rob":             "Risk of bias",
   "cluster.id":            "Cluster ID",
+  "convert.window":        "Median, SE or CI",
+  "convert.assume":        "Assumed distribution",
   "keyboard.shortcuts":    "Keyboard shortcuts",
   // Settings
   "ci.width":              "Confidence interval width",

@@ -77,13 +77,21 @@ function showCalculated(input, from, text, leaving) {
     input.value = "";
     input.readOnly = false;
     delete input.dataset.from;
+    input.removeAttribute("title");
     return;
   }
   // The user has just emptied this cell, perhaps to type another value: it is filled when the focus leaves it
   if (!input.dataset.from && input === document.activeElement && input !== leaving) return;
   if (input.value !== text) input.value = text;
   input.readOnly = true;
+  input.title = "Calculated from a median, SE or CI. Click or press Enter to change it.";
   if (input.dataset.from !== from) input.dataset.from = from;
+}
+
+// Puts a value that the user has entered elsewhere into a cell, which may show a calculated one. convertRow() is then needed
+export function typeInCell(input, text) {
+  showCalculated(input, null);
+  input.value = text;
 }
 
 /**

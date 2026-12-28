@@ -44,7 +44,8 @@
 //                     report.js, session.js, autosave.js,
 //                     export.js, io.js, help.js, utils.js,
 //                     ui-table.js, ui-render.js, ui-state.js,
-//                     ui-mv.js, ui-nav.js
+//                     ui-mv.js, ui-nav.js, ui-convert.js
+//   ui-convert.js   → profiles.js, format.js, ui-state.js, ui-table.js, ui-settings.js, ui-a11y.js, help-labels.js
 //   ui-mv.js        → multivariate.js, utils.js, format.js, utils-html.js,
 //                     plotThemes.js, export.js, io.js, ui-table.js
 //   ui-nav.js       (no imports — pure DOM factory)
@@ -171,6 +172,7 @@ import { initTable, moderators, doAddModerator, clearModerators,
          refreshPreviewUI, previewCSV, commitImport, cancelImport, getPendingImport,
          reparseWithDelimiter, updatePendingDecimal, changeTableType, setKept, setSummary, offerUndo, dropUndoOffer, msgModeratorRemoved }
   from "./ui-table.js";
+import { initConvert, isConvertOpen, closeConvert } from "./ui-convert.js";
 import { runAnalysisHeadless, selectionLabel } from "../tests/analysis-headless.js";
 
 const USE_EXAMPLES = new URLSearchParams(window.location.search).has("tests");
@@ -330,8 +332,8 @@ async function showHelp(anchorEl, key) {
   _helpTitle.textContent = entry.title;
   _helpBody.textContent  = entry.body;
 
-  // Show/hide "More detail →" cross-link to guide
-  const guideId = HELP_TO_GUIDE[key];
+  // Show/hide "More detail →" cross-link to guide. Not from the window for a median, SE or CI, which would stay over the guide
+  const guideId = anchorEl.closest("#convertWindow") ? null : HELP_TO_GUIDE[key];
   if (guideId) {
     _helpGuideLink.style.display = "";
     _helpGuideLink.onclick = (e) => {
@@ -1013,11 +1015,12 @@ function _restore(session) {
 }
 document.getElementById("previewCancel").addEventListener("click", cancelImport);
 
-// Escape closes what is on top, and only that: help, then a settings panel, then the import preview
+// Escape closes what is on top, and only that: help, then the window for a median, SE or CI, a settings panel, the import preview
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape" || e.defaultPrevented) return;
   if (document.querySelector(".onboarding-tip")?.style.display === "") return;     // the tour closes itself
   if (_helpPopover.style.display === "block") hideHelp();
+  else if (isConvertOpen()) closeConvert();
   else if (document.querySelector(".settings-popover:not([hidden])")) _closeAllPopovers();
   else if (document.getElementById("importPreview").style.display !== "none") cancelImport();
   else return;
@@ -1141,6 +1144,12 @@ document.addEventListener("keydown", e => {
   const tag = (document.activeElement?.tagName ?? "").toUpperCase();
   const inEditable = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT"
     || document.activeElement?.isContentEditable;
+
+  // While the window for a median, SE or CI is open, no shortcut acts on the page behind it
+  if (isConvertOpen()) {
+    if ((e.ctrlKey || e.metaKey) && (e.key === "Enter" || (e.shiftKey && e.key.toLowerCase() === "c"))) e.preventDefault();
+    return;
+  }
 
   // Ctrl/Cmd+Enter — run and show results
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === "Enter") {
@@ -2273,6 +2282,9 @@ function init() {
     undoable,
     onPreviewChanged: _nameImportButton,
   });
+
+  // The window for a median, SE or CI (ui-convert.js)
+  initConvert({ undoable, markStale, scheduleSave });
 
   // Inject callbacks into ui-mv.js (required before MV table or session operations)
   initMV({

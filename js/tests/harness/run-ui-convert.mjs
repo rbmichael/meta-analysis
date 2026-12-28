@@ -1,17 +1,20 @@
 // =============================================================================
-// run-ui-convert.mjs — a median, SE or CI in place of a mean and SD, as part of a table row
+// run-ui-convert.mjs — a median, SE or CI in place of a mean and SD: as part of a table row, and the window that enters it
 //
 //   node js/tests/harness/run-ui-convert.mjs        (also part of run_tests.mjs, as its own process)
 //
 // Effects: js/tests/crosscheck_convert.json, `studies` (metafor's escalc() on the values of conv.fivenum() or of raw data),
-// written by scripts/crosscheck_convert.R. The calculation itself is tested in run-convert.mjs.
+// written by scripts/crosscheck_convert.R. What the window shows: `groups` (conv.fivenum()) and `raw` (t.test()) of the same file.
+// The calculation itself is tested in run-convert.mjs.
 // =============================================================================
 import { readFileSync } from "node:fs";
 import { $, window, until, choose, cell, fill, addModerator, removeTag, upload, run, download, report, screenText, chk, finish } from "./ui-test-env.mjs";
 import { effectProfiles } from "../../core/profiles.js";
 import { collectStudies } from "../../ui/ui-table.js";
+import { fmt, fmtEst, fmtSE } from "../../core/format.js";
 
-const REF = JSON.parse(readFileSync(new URL("../crosscheck_convert.json", import.meta.url), "utf8")).studies;
+const JSON_REF = JSON.parse(readFileSync(new URL("../crosscheck_convert.json", import.meta.url), "utf8"));
+const REF = JSON_REF.studies;
 const TOL = 1e-6;
 const pageErrors = [];
 window.addEventListener("error", e => pageErrors.push(e.message));
@@ -250,6 +253,273 @@ const csv = (await download("export")).replace(/^\uFEFF/, "").trim().split(/\r?\
 same("a CSV file has no calculated values", csv, ["Study,m1,sd1,n1,m2,sd2,n2,Group,Cluster,dose", "s,,,30,,,28,x,c,3", "other,10,2,30,8.5,2.5,28,,,"]);
 fill("MD");
 chk("other data", studies().length === effectProfiles.MD.exampleData.length && !studies().some(s => s.converted) && !$("inputTable").querySelector("[data-from]"));
+console.log("--- The window: what opens it ---");
+const button = i => row(i).querySelector(".convert-btn");
+const win = () => !$("convertWindow").hidden;
+const lines = group => [...$(`conv-${group}-result`).children].map(p => p.textContent);
+const enter = values => { for (const [id, value] of Object.entries(values)) {
+  const el = $(`conv-${id}`);
+  if (el.type === "checkbox") el.checked = value; else el.value = value;
+  el.dispatchEvent(new window.Event("input", { bubbles: true }));
+} };
+const field = id => $(`conv-${id}`).value;
+const press = (el, k, more) => { const e = new window.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more }); el.dispatchEvent(e); return e; };
+const toast = () => $("undoToast").hidden ? "" : $("undoToastLabel").textContent;
+const tableText = () => [...$("inputTable").rows].slice(1).map(r => [...r.querySelectorAll("input")].map(state).join(" ")).join("\n");
+const inert = () => [...document.body.children].filter(el => el.hasAttribute("inert")).map(el => el.id || el.localName);
+const focused = () => document.activeElement;
+
+const EVERY = Object.keys(effectProfiles), withButton = [];
+for (const t of EVERY) {
+  fill(t);
+  const found = $("inputTable").querySelectorAll(".convert-btn").length;
+  if (found === effectProfiles[t].exampleData.length) withButton.push(t); else if (found) withButton.push(`${t}: ${found}`);
+}
+same("a button in each row of the types that need means and SDs, and of no other", withButton.sort(), withGroups.map(([t]) => t).sort());
+await load(of("MD", S, withMod));
+same("its name", [button(1).getAttribute("aria-label"), button(2).getAttribute("aria-label")], ["Median, SE or CI, s", "Median, SE or CI, other"]);
+$("advancedSettings").hidden = true;
+press(button(2), "Enter");                                 // the last thing done was a key press
+button(2).focus();
+button(2).click();                                         // which a browser does for Enter on a button
+chk("by keyboard: to the first field", win() && focused() === $("conv-1-n"), focused()?.id);
+const box = $("convertBox");
+same("a dialog with a name", [box.getAttribute("role"), box.getAttribute("aria-modal"), box.getAttribute("aria-labelledby"), $("convertTitle").textContent], ["dialog", "true", "convertTitle", "Median, SE or CI: other"]);
+chk("the page behind it cannot be used, its help and announcements can", ["appHeader", "appLayout", "undoToast"].every(id => $(id).hasAttribute("inert")) && ![$("announcer"), $("helpPopover"), $("convertWindow")].some(el => el.hasAttribute("inert")), inert().join());
+chk("a row without a summary has nothing to remove", $("convertRemove").disabled);
+same("its cells", ["1-n", "1-mean", "1-sd", "2-n", "2-mean", "2-sd"].map(field), ["30", "10", "2", "28", "8.5", "2.5"]);
+same("  and nothing to calculate", [lines("1"), lines("2")], [["Nothing to calculate: the mean and SD are reported."], ["Nothing to calculate: the mean and SD are reported."]]);
+const named = group => [...$(`conv-${group}-result`).parentElement.querySelectorAll("input, select")].map(el => el.getAttribute("aria-label"));
+same("the fields are named with their group", named("2"), ["n", "Mean", "SD", "SE", "Lower limit of the CI", "Upper limit of the CI", "Level of the CI", "Minimum", "q1", "Median", "q3", "Maximum", "Assume", "Estimate also if the test is significant"].map(n => `${n}, group 2`));
+press(focused(), "Escape");
+chk("Escape closes it, and the focus is back on the button", !win() && focused() === button(2) && !inert().length, `${focused()?.outerHTML.slice(0, 60)} ${inert()}`);
+$("appLayout").dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true }));
+button(1).click();
+chk("by pointer: to the window itself", win() && focused() === box, focused()?.id);
+chk("a row with a summary can have it removed", !$("convertRemove").disabled);
+same("the summary is in the fields, and the calculated cells are empty there", ["1-n", "1-mean", "1-sd", "1-q1", "1-med", "1-q3", "1-dist", "1-level", "2-lo", "2-hi", "2-level", "2-dist"].map(field).concat($("conv-1-anyway").checked), ["30", "", "", "3", "5", "7.2", "lognormal", "95", "7", "9.0", "90", "normal", true]);
+$("convertCancel").click();
+chk("Cancel closes it", !win() && focused() === button(1));
+at(1, "m1").click();
+chk("a click on a calculated cell opens it", win() && $("convertTitle").textContent === "Median, SE or CI: s");
+$("convertCancel").click();
+chk("  and the focus comes back to the cell", focused() === at(1, "m1"));
+at(2, "m1").click();
+chk("a click on a typed cell does not", !win());
+chk("a calculated cell says how to change it", /Enter/.test(at(1, "m1").title) && !at(2, "m1").title);
+press(at(1, "sd1"), "Enter", { ctrlKey: true });
+chk("Ctrl+Enter on it runs, and does not open it", !win());
+await until("run", () => !$("run").disabled);
+const enterKey = press(at(1, "sd1"), "Enter");
+chk("Enter on a calculated cell opens it", win() && enterKey.defaultPrevented);
+$("convertCancel").click();
+
+console.log("--- The window: fields by type ---");
+await load(of("VR", [{ study: "s", inputs: { sd1: "", n1: "30", sd2: "2", n2: "28" } }]));
+button(1).click();
+chk("VR has no mean", !$("conv-1-mean") && !$("conv-2-mean") && !!$("conv-1-sd"));
+same("  and asks only for the SD", [lines("1"), lines("2")], [["Enter the SD, or what it can be calculated from."], ["Nothing to calculate: the SD is reported."]]);
+$("convertCancel").click();
+await load(of("SMCC", [{ study: "s", inputs: { m_pre: "1", sd_pre: "2", m_post: "8", sd_post: "2", n: "20", r: "0.5" } }]));
+button(1).click();
+chk("a paired design has one n", !!$("conv-n") && !$("conv-pre-n") && !$("conv-post-n") && $("conv-n").parentElement.textContent === "n, for pre-test and post-test" && field("n") === "20" && $("convertGroups").querySelectorAll("legend").length === 2);
+same("  and the names of its groups", [...$("convertGroups").querySelectorAll("legend")].map(l => l.textContent), ["Pre-test", "Post-test"]);
+enter({ "pre-se": "1", "pre-sd": "", n: "25" });
+same("  which both use", lines("pre"), ["Mean 1, reported.", "SD 5.000, calculated from the SE."]);
+press($("conv-pre-se"), "Enter");
+chk("Enter in a field applies", !win() && at(1, "n").value === "25" && at(1, "sd_pre").value === "5.000" && at(1, "sd_pre").readOnly, `${at(1, "n").value} ${state(at(1, "sd_pre"))}`);
+await load(of("MN", [{ study: "s", inputs: { m: "4", sd: "1", n: "20" } }]));
+button(1).click();
+chk("one group: no legend", !$("convertGroups").querySelector("legend") && $("conv-one-se").getAttribute("aria-label") === "SE" && $("convertBox").classList.contains("convert-single"));
+$("convertCancel").click();
+
+console.log("--- The window: what it shows, against conv.fivenum() and t.test() ---");
+await load(of("MD", [{ study: "s", inputs: { m1: "", sd1: "", n1: "", m2: "", sd2: "", n2: "" } }]));
+button(1).click();
+const EMPTY = { "1-mean": "", "1-sd": "", "1-n": "", "1-se": "", "1-lo": "", "1-hi": "", "1-level": "95", "1-min": "", "1-q1": "", "1-med": "", "1-q3": "", "1-max": "", "1-dist": "normal", "1-anyway": false };
+const FROM = "estimated from the median, quartiles or range";
+const skewLine = ({ t, crit, significant }, log, estimated) => `Skewness test${log ? " of the logarithms" : ""}: value ${fmt(t)}, critical value ${fmt(crit)}. ` + (significant
+  ? `Significant: the ${log ? "logarithms of the data" : "data"} are skewed.${estimated ? " Estimated anyway, so the result can be far off." : ""}`
+  : `Not significant. This does not show that the data are ${log ? "log-normal" : "normal"}.`);
+const estimates = (r, skew, log) => [`Mean ${fmtEst(r.mean, r.sd)}, ${FROM}.`, `SD ${fmtSE(r.sd)}, ${FROM}.`, skewLine(skew, log, true)];
+const wanted = new Map();                                  // one group of each kind: the quantiles given, the distribution, significant or not
+for (const g of JSON_REF.groups.filter(g => g.kind === "random")) for (const dist of ["normal", "lognormal"]) {
+  if (!g[dist]?.skew) continue;
+  const kind = `${["min", "q1"].filter(k => k in g.values).join("+")} ${dist}${g[dist].skew.significant ? " significant" : ""}`;
+  if (!wanted.has(kind)) wanted.set(kind, [g, dist]);
+}
+chk("the references have all twelve kinds", wanted.size === 12, [...wanted.keys()].join("; "));
+for (const [kind, [g, dist]] of wanted) {
+  const r = g[dist], log = dist === "lognormal";
+  enter({ ...EMPTY, "1-dist": dist, ...Object.fromEntries(Object.entries(g.values).map(([k, v]) => [`1-${k}`, String(v)])) });
+  if (!r.skew.significant) same(kind, lines("1"), estimates(r.tested, r.skew, log));
+  else {
+    const got = lines("1");
+    chk(`${kind}: no result, and the test`, got.length === 2 && got[0].startsWith(`No result: The ${log ? "logarithms of the data" : "data"} are significantly skewed, so nothing is estimated.`) && got[1] === skewLine(r.skew, log, false), got.join(" | "));
+    enter({ "1-anyway": true });
+    same("  estimated anyway", lines("1"), estimates(r.anyway, r.skew, log));
+  }
+}
+const RAW = JSON_REF.raw.find(r => r.n > 10);
+enter({ ...EMPTY, "1-n": String(RAW.n), "1-se": String(RAW.se) });
+same("an SE, without a mean", lines("1"), ["No mean: enter it, the limits of a CI, or the median with quartiles or the minimum and maximum.", `SD ${fmtSE(RAW.sd)}, calculated from the SE.`]);
+RAW.level.forEach((level, i) => {
+  enter({ ...EMPTY, "1-n": String(RAW.n), "1-lo": String(RAW.lo[i]), "1-hi": String(RAW.hi[i]), "1-level": String(level) });
+  same(`a CI of ${level}%`, lines("1"), [`Mean ${fmtEst(RAW.mean, RAW.sd)}, calculated from the CI.`, `SD ${fmtSE(RAW.sd)}, calculated from the CI.`]);
+});
+
+console.log("--- The window: problems and warnings ---");
+const shows = (label, values, want) => { enter({ ...EMPTY, ...values }); same(label, lines("1"), want); };
+const marked = () => [...box.querySelectorAll("[aria-invalid]")].map(el => el.id.replace("conv-", ""));
+shows("nothing", {}, ["Enter the mean and SD, or what they can be calculated from."]);
+shows("a text that is no number", { "1-n": "20", "1-q1": "3", "1-med": "abc", "1-q3": "5" }, ["No result: median: “abc” is not a number."]);
+same("  the field is marked", marked(), ["1-med"]);
+shows("  also a mean, with nothing else", { "1-mean": "x", "1-n": "20" }, ["No result: m1: “x” is not a number."]);
+same("  and marked", marked(), ["1-mean"]);
+shows("n missing", { "1-se": "1" }, ["No result: n1 is missing."]);
+same("  no field is marked", marked(), []);
+shows("half a range", { "1-n": "20", "1-min": "1" }, ["No result: Enter both the minimum and the maximum, or neither."]);
+shows("the median alone", { "1-n": "20", "1-med": "4" }, ["No result: The median alone is not enough: enter also q1 and q3, or the minimum and maximum, or both."]);
+const NOMED = JSON_REF.groups.find(g => g.name === "quartiles, mean, no median");
+shows("quartiles without a median: an SD, and no test", Object.fromEntries(Object.entries(NOMED.values).map(([k, v]) => [`1-${k}`, String(v)])),
+  [`Mean ${NOMED.values.mean}, reported.`, `SD ${fmtSE(NOMED.normal.tested.sd)}, ${FROM}.`, "Not tested for skewness: the test needs the median."]);
+enter({ ...EMPTY, "1-n": "20", "1-q1": "4", "1-med": "4", "1-q3": "5" });
+chk("no test with q1 = q3 is not said, but q1 = median is tested", lines("1").some(l => l.startsWith("Skewness test: value 1.000")), lines("1").join(" | "));
+enter({ ...EMPTY, "1-n": "20", "1-min": "1", "1-q1": "4", "1-med": "4", "1-q3": "4", "1-max": "9" });
+chk("q1 = q3: the warning says that there is no test, and only that", lines("1").at(-1).startsWith("Warning: q1 and q3 are equal, so it could not be tested") && !lines("1").some(l => /Not tested|Skewness test/.test(l)), lines("1").join(" | "));
+shows("a mean that is not near the middle of its CI", { "1-n": "20", "1-mean": "5.8", "1-sd": "1", "1-lo": "4", "1-hi": "6" }, ["Mean 5.8, reported.", "SD 1, reported.", "Warning: The mean is not near the middle of its CI. Check for a typing error, or a CI from another scale, such as logarithms."]);
+chk("a warning is told from a problem", $("conv-1-result").lastElementChild.className === "convert-warning");
+enter({ ...EMPTY, "1-n": "100", "1-q1": "2", "1-med": "4", "1-q3": "9" });
+chk("a problem is told from a result", $("conv-1-result").firstElementChild.className === "convert-problem" && !$("conv-1-result").lastElementChild.className);
+
+$("announcer").textContent = "";
+enter({ ...EMPTY, "1-n": "25", "1-mean": "3", "1-se": "1" });
+await wait(300);
+chk("not said at each key", !$("announcer").textContent.includes("Group 1"), $("announcer").textContent);
+await wait(1100);
+chk("said when it has stayed the same, with the group", $("announcer").textContent.endsWith("Group 1: Mean 3, reported. SD 5.000, calculated from the SE."), $("announcer").textContent);
+$("convertCancel").click();
+
+console.log("--- The window: Apply, Remove summary, Cancel ---");
+await load(of("MD", [md({}, { m1: "5", sd1: "2" }), OTHER]));
+await run();
+const first = await session(), stale = () => !$("inputStaleBadge").hidden;
+const offered = toast();                                   // of the session that was loaded
+button(1).click();
+enter({ "1-mean": "", "1-sd": "", "1-q1": "3", "1-med": "5", "1-q3": "7.2" });
+chk("nothing is changed before Apply", at(1, "m1").value === "5" && !stale() && JSON.stringify(await session()) === JSON.stringify(first));
+$("convertCancel").click();
+chk("  nor by Cancel", at(1, "m1").value === "5" && !stale() && toast() === offered && JSON.stringify(await session()) === JSON.stringify(first));
+button(1).click();
+enter({ "1-mean": "", "1-sd": "", "1-q1": "3", "1-med": "5", "1-q3": "7.2" });
+press($("conv-1-q1"), "Escape");
+chk("  or Escape", !win() && !stale() && JSON.stringify(await session()) === JSON.stringify(first));
+button(1).click();
+chk("  and the window has forgotten it", field("1-q1") === "" && field("1-mean") === "5");
+enter({ "1-mean": "", "1-sd": "", "1-q1": "3", "1-med": "5", "1-q3": "7.2" });
+$("convertApply").click();
+const applied = await session();
+same("Apply: the summary and the emptied cells are saved", [applied.studies[0].summary, applied.studies[0].inputs.m1, applied.studies[0].inputs.sd1], [{ 1: Q }, "", ""]);
+chk("  the cells show the result", !win() && ["m1", "sd1"].every(c => at(1, c).readOnly && at(1, c).dataset.from === "quantiles"), `${state(at(1, "m1"))} ${state(at(1, "sd1"))}`);
+chk("  the results are out of date, and it can be undone", stale() && toast() === "Summary applied", toast());
+$("undoToastBtn").click();
+chk("  Undo", JSON.stringify(await session()) === JSON.stringify(first) && at(1, "m1").value === "5" && !at(1, "m1").readOnly);
+
+await load(of("MD", S, withMod));
+await run();
+for (const [what, open] of [["Apply without a change", () => $("convertApply").click()], ["Enter without a change", () => press($("conv-2-hi"), "Enter")]]) {
+  const offer = toast();
+  button(1).click();
+  open();
+  chk(what, !win() && !stale() && toast() === offer && focused() === button(1) && JSON.stringify(await session()) === JSON.stringify(saved), `${stale()} ${toast()}`);
+}
+const sorted = o => JSON.stringify(o, (_, v) => v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort()) : v);   // in any order
+for (const [what, values] of [["only the distribution, without a value", { "1-dist": "lognormal", "1-anyway": true }], ["only the level, without a CI", { "2-level": "99" }]]) {
+  const offer = toast();
+  button(2).click();                                         // `other`, which has no summary
+  enter(values);
+  $("convertApply").click();
+  chk(`changed, but nothing to keep: ${what}`, !win() && !stale() && toast() === offer && JSON.stringify(await session()) === JSON.stringify(saved), `${stale()} ${toast()}`);
+}
+const ODD = md({ 1: { ...Q, dist: "gamma", level: "80", lo: "1", hi: "9" }, 2: { se: "0.4", dist: "normal", level: "99" } }, { sd2: "" });
+await load(of("MD", [ODD, OTHER]));
+button(1).click();
+same("a level and a distribution that the menus do not have are shown", [field("1-level"), field("1-dist")], ["80", "gamma"]);
+$("convertApply").click();
+same("  and stay", sorted((await session()).studies[0].summary), sorted(ODD.summary));
+button(1).click();
+enter({ "1-q1": "4" });
+$("convertApply").click();
+same("  also when another field of the group is changed, and the other group is not touched", sorted((await session()).studies[0].summary), sorted({ 1: { ...ODD.summary[1], q1: "4" }, 2: ODD.summary[2] }));
+
+await load(of("MD", [md({ 1: Q, pre: { se: "1" }, "": { se: "2" } }, {}), OTHER]));
+button(1).click();
+$("convertRemove").click();
+same("Remove summary takes away those of this effect type only", (await session()).studies[0].summary, { pre: { se: "1" }, "": { se: "2" } });
+chk("  the cells are empty and can be typed in", !win() && ["m1", "sd1"].every(c => state(at(1, c)) === "|false|") && toast() === "Summary removed", `${state(at(1, "m1"))} ${toast()}`);
+$("undoToastBtn").click();
+same("  Undo", (await session()).studies[0].summary, { 1: Q, pre: { se: "1" }, "": { se: "2" } });
+
+await load(of("MD", S, withMod));
+const untyped = tableText();
+button(1).click();
+enter({ "1-med": "", "1-q1": "", "1-q3": "", "1-mean": "5", "1-sd": "1.5", "1-n": "31" });
+$("convertApply").click();
+const retyped = (await session()).studies[0];
+chk("emptying a summary and typing the values", state(at(1, "m1")) === "5|false|" && state(at(1, "sd1")) === "1.5|false|" && at(1, "n1").value === "31" && !("1" in retyped.summary) && "2" in retyped.summary && toast() === "Summary applied", `${state(at(1, "m1"))} ${JSON.stringify(retyped.summary)}`);
+$("undoToastBtn").click();
+chk("  Undo brings back the cells of n, mean and SD too", tableText() === untyped && JSON.stringify(await session()) === JSON.stringify(saved), tableText());
+button(2).click();
+enter({ "1-n": "33" });
+$("convertApply").click();
+chk("only n changed: the cell, and no summary", at(2, "n1").value === "33" && toast() === "Row changed" && !("summary" in (await session()).studies[1]), toast());
+
+console.log("--- The window: while it is open ---");
+await load(of("MD", S, withMod));
+const openTable = tableText();
+await run();
+$("toggleInput").click();
+const offeredThen = toast();
+button(1).click();
+press(focused(), "C", { ctrlKey: true, shiftKey: true });
+chk("Ctrl+Shift+C does not clear the table", tableText() === openTable && toast() === offeredThen && win(), toast());
+$("announcer").textContent = "";
+const ctrlEnter = press($("conv-1-q1"), "Enter", { ctrlKey: true });
+chk("Ctrl+Enter neither runs nor applies", ctrlEnter.defaultPrevented && win() && !$("run").disabled && $("outputSection").style.display === "none", $("outputSection").style.display);
+press(focused(), "ArrowUp", { altKey: true });
+chk("Alt+↑ does not move a row", tableText() === openTable);
+const stops = [...box.querySelectorAll("button, input, select")].filter(el => !el.disabled);
+stops.at(-1).focus();
+press(stops.at(-1), "Tab");
+chk("Tab from the last goes to the first", focused() === stops[0], focused()?.outerHTML.slice(0, 80));
+press(stops[0], "Tab", { shiftKey: true });
+chk("  and Shift+Tab back", focused() === stops.at(-1));
+const help = box.querySelector('[data-help="convert.assume"]');
+help.click();
+await until("the help", () => $("helpPopover").style.display === "block");
+chk("the help of a field, without a link that would leave the window", $("helpPopoverTitle").textContent === "Assume normal or log-normal data" && /does not show that the data are normal/.test($("helpPopoverBody").textContent) && $("helpPopoverGuideLink").style.display === "none" && !$("helpPopover").hasAttribute("inert"));
+press(focused(), "Escape");
+chk("Escape closes the help first", $("helpPopover").style.display === "none" && win() && focused() === help);
+press(focused(), "Escape");
+chk("  and then the window", !win());
+button(1).click();
+choose("effectType", "OR");                                  // not by a user, who cannot reach it
+await until("closed", () => !win());
+chk("another effect type closes it", !inert().length);
+choose("effectType", "MD");
+button(1).click();
+row(1).querySelector(".remove-btn").click();                 // nor this
+await until("closed", () => !win());
+chk("so does the removal of its row", !inert().length);
+$("undoToastBtn").click();
+await load(of("MD", [{ ...OTHER, study: EVIL }]));
+button(1).click();
+chk("a name is not markup", $("convertTitle").textContent === `Median, SE or CI: ${EVIL}` && !document.querySelector("img[src=x]"));
+$("convertCancel").click();
+await load(of("MD", [{ ...OTHER, study: "" }, { ...OTHER, study: "" }]));
+button(2).click();
+same("a row without a name", $("convertTitle").textContent, "Median, SE or CI: row 2");
+$("convertCancel").click();
 chk("no errors on the page", !pageErrors.length, pageErrors.join("; "));
 
 finish("tests of means and SDs from a median, SE or CI in the table");

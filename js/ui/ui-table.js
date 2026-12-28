@@ -284,7 +284,7 @@ export function updateTableHeaders() {
   // Actions column
   const thActions = document.createElement("th");
   thActions.textContent = "Actions";
-  thActions.title = "Row controls: clear or delete the study";
+  thActions.title = `Row controls: ${profile.groups ? "enter a median, SE or CI, or " : ""}clear or delete the study`;
   headerRow.appendChild(thActions);
 }
 
@@ -409,9 +409,10 @@ export function addRow(values) {
     row.appendChild(td);
   });
 
-  // Actions
+  // Actions. The first button opens the window of ui-convert.js, for an effect type that needs means or SDs
   const actionCell = row.insertCell();
-  actionCell.innerHTML = `<button class="remove-btn" aria-label="Remove study">✖</button> <button class="clear-btn" aria-label="Clear row">🧹</button>`;
+  const convertButton = profile.groups ? `<button class="convert-btn" aria-label="Median, SE or CI" title="Enter a median, SE or CI">±</button> ` : "";
+  actionCell.innerHTML = `${convertButton}<button class="remove-btn" aria-label="Remove study">✖</button> <button class="clear-btn" aria-label="Clear row">🧹</button>`;
 
   // Input listeners — mod inputs are wired by makeModTd; skip them here to avoid double-firing.
   let _valTimer;
@@ -452,6 +453,10 @@ export function setKept(row, values) {
 // The groups that a summary can belong to, of all effect types: key → name
 const GROUP_NAMES = new Map(Object.values(effectProfiles).flatMap(p => p.groups ?? []).map(group => [group.key, group.name]));
 
+// Does one group of a summary hold a number, or a text where one belongs? The level of the CI, the distribution and the choice
+// to estimate anyway say nothing without a value that they are about
+export const holdsSummary = texts => Object.keys(SUMMARY_FIELDS).some(field => field !== "level" && !isMissingText(texts[field] ?? ""));
+
 /**
  * Gives a row what the study reports in place of means and SDs (row._summary, see ui-state.js), or takes it away (null), and shows
  * the means and SDs that come out of it. Unknown names are dropped, and so is a group without any number.
@@ -466,8 +471,7 @@ export function setSummary(row, summary) {
       const text = String((Object.hasOwn(values, field) ? values[field] : null) ?? "");
       if (text !== "") texts[field] = text;
     }
-    // The level, the distribution and the choice to estimate anyway say nothing without a value that they are about
-    if (Object.keys(SUMMARY_FIELDS).every(field => field === "level" || isMissingText(texts[field] ?? ""))) continue;
+    if (!holdsSummary(texts)) continue;
     if (values.anyway === true) texts.anyway = true;
     groups[key] = texts;
   }
