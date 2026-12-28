@@ -33,7 +33,7 @@
 //   export.js    serializeSVG(), liveSVG(), collectPagedSVGs()
 
 import { escHTML } from "../core/format.js";
-import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot } from "../plots/plots.js";
+import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot, drawRoBTrafficLight } from "../plots/plots.js";
 import { downloadBlob } from "./io.js";
 import { adjustPvals } from "../stats/regression.js";
 import { serializeSVG, liveSVG, plotShown, collectPagedSVGs, hasLightColours } from "./export.js";
@@ -786,7 +786,7 @@ export function buildReport(args) {
     studies, m, profile, reg, ls, tf, influence,
     rveResult, threeLevelResult, rveRho,
     method, ciMethod, forestOptions,
-    cumForestOptions, caterpillarOptions, blupOptions,
+    cumForestOptions, caterpillarOptions, blupOptions, robOptions,
     pcurve, puniform,
     sel, selLabel,
     gosh,
@@ -831,6 +831,10 @@ export function buildReport(args) {
 
   const blupSVGs          = blupOptions
     ? collectPagedSVGs("blupPlot", drawBlupPlot, [blupOptions.result, profile], { ...blupOptions, theme })
+    : [];
+
+  const robSVGs           = robOptions
+    ? collectPagedSVGs("robTrafficLight", drawRoBTrafficLight, [robOptions.studies, robOptions.domains, robOptions.data], { ...robOptions, theme })
     : [];
 
   // Collect bubble plot SVGs with their moderator names (set via data-moderator
@@ -896,7 +900,7 @@ export function buildReport(args) {
     sectionPlot("P-uniform", [liveSVG("pUniformPlot")], nextFigure, figure.puniform),
     sectionSelectionModel(sel ?? null, profile, selLabel ?? "", nextTable, args.ciLevel ?? "95", args.ivMethod),
     sectionGosh(gosh ?? null, nextFigure, figure.gosh),
-    sectionPlot("Risk-of-bias Traffic Light", [liveSVG("robTrafficLight")], nextFigure, figure.robTraffic),
+    sectionPlot("Risk-of-bias Traffic Light", robSVGs.length ? robSVGs : [liveSVG("robTrafficLight")], nextFigure, figure.robTraffic),
     sectionPlot("Risk-of-bias Summary", [liveSVG("robSummary")], nextFigure, figure.robSummary),
     sectionLocationScale(ls, args, nextTable, widthCiLabel),
     sectionRegression(reg, args, nextTable, widthCiLabel, adjRegPs, mccLabel),

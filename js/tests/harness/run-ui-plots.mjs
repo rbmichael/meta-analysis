@@ -262,4 +262,53 @@ chk("names with & and < as they were typed", [outcome, study].every(name => mvTe
 const areas = [...mvSVG.querySelectorAll("rect")].map(r => +r.getAttribute("width")).filter(w => w > 0 && w < 40).map(w => w * w);
 chk("areas of the squares as 1/vᵢ, also when all vᵢ are above 1", areas.length === 8 && near(areas[0] / areas[1], 9 / 4) && near(areas[0] / areas[2], 16 / 4) && Math.sqrt(areas[0]) > 8, areas.map(v => v.toFixed(1)).join());
 
+console.log("--- Risk-of-bias plots: titles and pages ---");
+$("modeStandard").click();
+while ($("modTags").querySelector("button")) $("modTags").querySelector("button").click();
+const many = k => Array.from({ length: k }, (_, i) => [`R${i + 1}`, 3 + i % 4, 40, 6 + (i * 5) % 7, 38 + i % 9, "", ""]);
+const namesIn = svg => [...svg.querySelectorAll("text")].map(t => t.textContent).filter(t => /^R\d+$/.test(t));
+const eachOnce = (names, k) => names.join() === Array.from({ length: k }, (_, i) => `R${i + 1}`).join();
+const robNav = () => $("robTrafficLightNav").textContent;
+const openRob = () => { $("robSection").open = true; $("robSection").dispatchEvent(new window.Event("toggle")); };   // a run closes it
+const titleOf = id => texts(id).find(t => t.startsWith("Risk"));
+const pagesOf = async () => ({ html: reportPlots(await report(), "Risk-of-bias Traffic Light"),
+  word: (await download("exportReportDOCX")).split("Risk-of-bias Traffic Light")[1]?.split("Risk-of-bias Summary")[0].match(/<w:drawing>/g)?.length ?? 0 });
+fill("OR", many(65));
+$("robDomainInput").value = "Randomisation"; $("addRobDomain").click();
+$("robSection").open = false;
+await run();
+const unopened = await pagesOf();                                          // closed section: drawn for the report
+chk("section never opened: both reports have the 3 pages", unopened.html.length === 3 && unopened.word === 3, `${unopened.html.length} / ${unopened.word}`);
+openRob();
+chk("title with k and the page", titleOf("robTrafficLight") === "Risk of bias — k = 65 (page 1 of 3)", titleOf("robTrafficLight"));
+chk("title of the summary, which is one plot", titleOf("robSummary") === "Risk-of-bias summary — k = 65", titleOf("robSummary"));
+const seen = [], sizes = [];
+for (let p = 1; p <= 3; p++) {
+  const svg = $("robTrafficLight");
+  seen.push(...namesIn(svg)); sizes.push(+svg.getAttribute("width"));
+  chk(`page ${p}: its title, the domain and the legend, and the page buttons`, titleOf("robTrafficLight")?.endsWith(`(page ${p} of 3)`) && ["Randomisation", "Low", "Not rated"].every(t => texts("robTrafficLight").includes(t)) && robNav().includes(`Page ${p} of 3`), robNav());
+  if (p < 3) $("robNext")?.click();
+}
+chk("each study on one page, in the order of the table", eachOnce(seen, 65), seen.join(" "));
+chk("the pages are equally wide", new Set(sizes).size === 1, sizes.join());
+$("robPrev")?.click();
+choose("plotTheme", "bw");
+chk("another plot style keeps the page", titleOf("robTrafficLight")?.endsWith("(page 2 of 3)") && namesIn($("robTrafficLight"))[0] === "R31" && robNav().includes("Page 2 of 3"), titleOf("robTrafficLight"));
+choose("plotTheme", "default");
+const onScreen = $("robTrafficLight").outerHTML;
+const both = await pagesOf();
+chk("HTML report: 3 images, each study once", both.html.length === 3 && eachOnce(both.html.flatMap(namesIn), 65), `${both.html.length}: ${both.html.flatMap(namesIn).length}`);
+chk("Word report: 3 images", both.word === 3, both.word);
+chk("the page on screen comes back after the reports", $("robTrafficLight").outerHTML === onScreen, titleOf("robTrafficLight"));
+await run();
+openRob();
+chk("page 1 after a run", titleOf("robTrafficLight")?.endsWith("(page 1 of 3)") && robNav().includes("Page 1 of 3"), titleOf("robTrafficLight"));
+$("robNext")?.click();
+fill("OR", many(5));
+await run();
+openRob();
+const few = await pagesOf();
+chk("5 studies: one page, no page number and no buttons", titleOf("robTrafficLight") === "Risk of bias — k = 5" && eachOnce(namesIn($("robTrafficLight")), 5) && !robNav() && !$("robNext"), `${titleOf("robTrafficLight")} / ${robNav()}`);
+chk("  and one image in each report", few.html.length === 1 && few.word === 1, `${few.html.length} / ${few.word}`);
+
 finish("tests of plots and workers");

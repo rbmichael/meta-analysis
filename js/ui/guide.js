@@ -3328,7 +3328,8 @@ the grid that the <em>RoB</em> button opens. The button appears once there is a 
   <li><strong>Traffic light plot:</strong> A study × domain grid showing each
   study's rating for each domain as a coloured symbol with a sign:
   + Low, − Some concerns, × High, ? No information; a dash where nothing was entered. Useful for identifying patterns: e.g. all studies
-  have high RoB for a specific domain.</li>
+  have high RoB for a specific domain. A page shows up to 30 studies, in the order of the table, with the domain names
+  and the legend on each; the buttons below the plot turn the pages, and both reports include all of them.</li>
   <li><strong>Summary bar chart:</strong> Stacked horizontal bars per domain
   showing the percentage of studies at each rating level. It shows
   where the evidence is weakest.</li>

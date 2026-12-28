@@ -1021,6 +1021,7 @@
               <button class="export-btn" data-target="robTrafficLight" data-format="tiff">TIFF</button>
             </div>
             <div class="plot-scroll"><svg id="robTrafficLight" role="img" aria-label="Risk of bias traffic light" width="500" height="400"></svg></div>
+            <div id="robTrafficLightNav"></div>
           </div>
           <div class="plot-block" id="robSummaryBlock">
             <h4 class="plot-label">Risk-of-bias summary</h4>
@@ -1416,7 +1417,7 @@
             <tr><td>Caterpillar plot</td><td>Studies sorted by effect size with their CIs; group colour-coding. Paginated.</td></tr>
             <tr><td>P-curve</td><td>Distribution of significant <em>p</em>-values with right-skew and flatness tests.</td></tr>
             <tr><td>P-uniform</td><td>Publication-bias-corrected effect size estimate.</td></tr>
-            <tr><td>RoB traffic light</td><td>Per-study, per-domain ratings as a colour-coded grid.</td></tr>
+            <tr><td>RoB traffic light</td><td>Per-study, per-domain ratings as a colour-coded grid. Paginated (30 studies a page).</td></tr>
             <tr><td>RoB summary</td><td>Stacked bar chart of domain-level rating distributions.</td></tr>
             <tr><td>Bubble plots</td><td>Meta-regression fit per numeric moderator, bubbles sized by weight (with a GLMM, by precision, 1/v<sub>i</sub>).</td></tr>
             <tr><td>GOSH plot</td><td>Graphical display of study heterogeneity: I² and μ̂ for every non-empty subset of studies. Reveals influential studies and heterogeneity patterns invisible to leave-one-out. All subsets for k ≤ 15, a random sample for k = 16 to 30.</td></tr>

@@ -1421,6 +1421,7 @@ function standardReportArgs() {
     cumForestOptions:   paged(args.cumForestOptions, cumForestPlot.page),
     caterpillarOptions: paged(args.caterpillarOptions, caterpillarPlot.page),
     blupOptions:        blupPlot.result ? { result: blupPlot.result, pageSize: blupPlot.pageSize, currentPage: blupPlot.page } : undefined,
+    robOptions:         robOfRun ? { studies: robOfRun.studies, domains: robOfRun.domains, data: robOfRun.data, currentPage: robOfRun.page } : undefined,
     gosh:      goshState.result ?? args.gosh,             // may have been computed after the run
     goshXAxis: document.getElementById("goshXAxis")?.value ?? args.goshXAxis ?? "I2",
     plotTheme: appState.plotTheme,
@@ -2508,7 +2509,7 @@ const robPlotState    = {        // what is typed now
   domains: [],  // string[] — ordered domain names
   data:    {},  // { [studyLabel]: { [domain]: "Low"|"Some concerns"|"High"|"NI"|"" } }
 };
-let robOfRun = null;             // { studies, domains, data } of the last run: what the plots and the reports show
+let robOfRun = null;             // { studies, domains, data, page } of the last run: what the plots and the reports show
 
 // Without prototypes, because a study or a domain may be named "constructor" or "__proto__"
 function _copyRatings(data) {
@@ -2516,10 +2517,15 @@ function _copyRatings(data) {
   for (const [label, ratings] of Object.entries(data ?? {})) copy[label] = Object.assign(Object.create(null), ratings);
   return copy;
 }
+function _drawRoBTrafficLightPage(page) {
+  const { studies, domains, data } = robOfRun;
+  return drawRoBTrafficLight(studies, domains, data, { page, theme: appState.plotTheme });
+}
 function _drawRoBPlots() {
   if (!robOfRun) return;
-  const { studies, domains, data } = robOfRun;
-  drawRoBTrafficLight(studies, domains, data, { theme: appState.plotTheme });
+  const { studies, domains, data, page } = robOfRun;
+  const { totalPages } = _drawRoBTrafficLightPage(page);
+  renderRobNav(totalPages);
   drawRoBSummary(studies, domains, data, { theme: appState.plotTheme });
 }
 
@@ -2720,6 +2726,18 @@ const renderBlupNav = makeNavRenderer({
   getPage: () => blupPlot.page,
   setPage: p  => { blupPlot.page = p; },
   redraw:  p  => drawBlupPlot(blupPlot.result, blupPlot.profile, { pageSize: blupPlot.pageSize, page: p, theme: appState.plotTheme }),
+});
+
+const renderRobNav = makeNavRenderer({
+  navId:   "robTrafficLightNav",
+  plot:    "risk-of-bias traffic light",
+  prevId:  "robPrev",
+  nextId:  "robNext",
+  note:    k => `All ${k} studies, in the order of the table`,
+  getKAll: () => robOfRun?.studies.length ?? "?",
+  getPage: () => robOfRun?.page ?? 0,
+  setPage: p  => { robOfRun.page = p; },
+  redraw:  _drawRoBTrafficLightPage,
 });
 
 const renderCumulativeForestNav = makeNavRenderer({
@@ -3718,7 +3736,7 @@ function _renderForestAndBubbles(ctx) {
   const elRobSection = document.getElementById("robSection");
   const hasRoB = robPlotState.domains.length > 0 && studies.length > 0;
   elRobSection.style.display = hasRoB ? "" : "none";
-  robOfRun = hasRoB ? { studies, domains: [...robPlotState.domains], data: _copyRatings(robPlotState.data) } : null;
+  robOfRun = hasRoB ? { studies, domains: [...robPlotState.domains], data: _copyRatings(robPlotState.data), page: 0 } : null;
   if (hasRoB) drawIfVisible("robSection", _drawRoBPlots);
 
   // ── Validation warnings + run-state badges ────────────────────────────────────

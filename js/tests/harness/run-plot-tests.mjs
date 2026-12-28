@@ -381,6 +381,22 @@ function drawingChecks(expect) {
     expect(`${name}: the legend says what they mean`, ['Low', 'Some concerns', 'High', 'No information', 'Not rated'].every(s => t.includes(s)));
     expect(`${name}: a domain of 42 characters is whole`, t.includes(domains[0]));
   }
+  {
+    // A long name on page 1 only, and a study without a rating on page 2 only: the width and the legend come from all studies
+    const studies = Array.from({ length: 45 }, (_, i) => ({ label: i === 2 ? 'A study with a much longer name than the others, 2019' : `S ${i + 1}` }));
+    const five = ['D1', 'D2', 'D3', 'D4', 'D5'];                 // so many that the names set the width, not the legend
+    const ratings = Object.fromEntries(studies.filter((_, i) => i !== 40).map(st => [st.label, Object.fromEntries(five.map(d => [d, 'Low']))]));
+    const page = p => {
+      const result = drawRoBTrafficLight(studies, five, ratings, { page: p });
+      return { totalPages: result?.totalPages, t: texts('#robTrafficLight'), width: $$('#robTrafficLight')[0].getAttribute('width') };
+    };
+    const [a, b] = [page(0), page(1)];
+    expect('traffic light: 30 studies a page, the rest on the next', a.totalPages === 2 && b.totalPages === 2 && a.t.includes('S 30') && !a.t.includes('S 31') && b.t.includes('S 31') && b.t.includes('S 45') && !b.t.includes('S 30'));
+    expect('traffic light: the title has k and the page', a.t.includes('Risk of bias — k = 45 (page 1 of 2)') && b.t.includes('Risk of bias — k = 45 (page 2 of 2)'));
+    expect('traffic light: domain names and legend on each page, pages equally wide', [a, b].every(x => x.t.includes('D1') && x.t.includes('Not rated')) && a.width === b.width && b.t.includes('S 45'));
+    drawRoBSummary(studies, ['D1'], {}, {});
+    expect('summary: the title has k', texts('#robSummary').includes('Risk-of-bias summary — k = 45'));
+  }
 }
 
 export function runPlotTests() {

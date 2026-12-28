@@ -3291,15 +3291,26 @@ function drawRobLegend(svg, items, cx, y, T, emptyBar = false) {
   }
 }
 
+const ROB_TITLE_H = 24;
+function drawRobTitle(svg, text, width, T) {
+  svg.append("text")
+    .attr("x", width / 2).attr("y", 20)
+    .attr("text-anchor", "middle")
+    .attr("fill", T.fg)
+    .style("font-size", FONT_SIZE.title).style("font-weight", "600")
+    .text(text);
+}
+
 // ── drawRoBTrafficLight ──────────────────────────────────────────────────────
 // Traffic-light grid: studies (rows) × domains (columns), coloured circles.
 // studies  — array of study objects (used for labels)
 // domains  — string[]
 // robData  — { [studyLabel]: { [domain]: string } }  ("Low"|"Some concerns"|"High"|"NI"|"")
+// Paginated: options { pageSize, page }. Returns { totalPages }. Domain names and legend are on every page.
 export function drawRoBTrafficLight(studies, domains, robData, options = {}) {
   const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
   const svg = initSvg("#robTrafficLight", "Risk of bias traffic light", T);
-  if (!studies || !domains || domains.length === 0) { drawNoDataPlaceholder(svg, +svg.attr("width") || 500, +svg.attr("height") || 300); return; }
+  if (!studies || !domains || domains.length === 0) { drawNoDataPlaceholder(svg, +svg.attr("width") || 500, +svg.attr("height") || 300); return { totalPages: 1 }; }
 
   const CELL_W   = 44;
   const CELL_H   = 22;
@@ -3307,16 +3318,21 @@ export function drawRoBTrafficLight(studies, domains, robData, options = {}) {
 
   const k        = studies.length;
   const d        = domains.length;
+  const { page, totalPages, items: pageStudies } = paginate(studies, options);
+  const title    = n => `Risk of bias — k = ${k}${totalPages > 1 ? ` (page ${n} of ${totalPages})` : ""}`;
 
+  // Widths come from all studies, so that the pages are equally wide
   const LEFT = nameColumn(studies.map(s => s.label ?? s.study ?? ""), 11, T);
 
   // Room above and at the right for the domain labels, which go up at 45 degrees
   const domainText = domains.map(dom => fitText(dom, 240, 11, { family: T.fontFamily }));
   const slant      = domainText.map(text => textWidth(text, 11, { family: T.fontFamily }) * Math.SQRT1_2 + 8);
-  const TOP        = Math.max(40, Math.ceil(Math.max(...slant)) + 12);
+  const TOP        = ROB_TITLE_H + Math.max(30, Math.ceil(Math.max(...slant)) + 12);
   const legend     = robLegendItems(studies.some(s => domains.some(dom => !robRating(robData, s, dom))));
-  const svgW       = Math.ceil(Math.max(robLegendW(legend) + 20, LEFT + d * CELL_W + 10, ...slant.map((w, di) => LEFT + (di + 0.5) * CELL_W + w + 6)));
-  const svgH     = TOP + k * CELL_H + LEGEND_H + 10 + (T.signalColorNote ? 14 : 0);
+  const titleW     = textWidth(title(totalPages), 12, { bold: true, family: T.fontFamily });
+  const svgW       = Math.ceil(Math.max(titleW + 20, robLegendW(legend) + 20, LEFT + d * CELL_W + 10, ...slant.map((w, di) => LEFT + (di + 0.5) * CELL_W + w + 6)));
+  const rowsH    = pageStudies.length * CELL_H;
+  const svgH     = TOP + rowsH + LEGEND_H + 10 + (T.signalColorNote ? 14 : 0);
 
   setSvgSize(svg, svgW, svgH);
 
@@ -3325,6 +3341,7 @@ export function drawRoBTrafficLight(studies, domains, robData, options = {}) {
       .attr("width", svgW).attr("height", svgH).attr("fill", T.bg);
   }
   svg.style("font-family", T.fontFamily);
+  drawRobTitle(svg, title(page + 1), svgW, T);
 
   // ── Domain header labels (rotated −45°) ──
   domains.forEach((dom, di) => {
@@ -3337,7 +3354,7 @@ export function drawRoBTrafficLight(studies, domains, robData, options = {}) {
   });
 
   // ── Rows ──
-  studies.forEach((s, si) => {
+  pageStudies.forEach((s, si) => {
     const label = s.label ?? s.study ?? "";
     const cy    = TOP + si * CELL_H + CELL_H / 2;
 
@@ -3359,7 +3376,7 @@ export function drawRoBTrafficLight(studies, domains, robData, options = {}) {
   });
 
   // ── Legend ──
-  drawRobLegend(svg, legend, svgW / 2, TOP + k * CELL_H + 18, T);
+  drawRobLegend(svg, legend, svgW / 2, TOP + rowsH + 18, T);
 
   if (T.signalColorNote) {
     svg.append("text")
@@ -3370,6 +3387,7 @@ export function drawRoBTrafficLight(studies, domains, robData, options = {}) {
       .style("font-size", FONT_SIZE.annot)
       .text(T.signalColorNote);
   }
+  return { totalPages };
 }
 
 // ── drawRoBSummary ───────────────────────────────────────────────────────────
@@ -3387,15 +3405,16 @@ export function drawRoBSummary(studies, domains, robData, options = {}) {
 
   const BAR_H    = 22;
   const BAR_GAP  = 6;
-  const TOP      = 20;
+  const TOP      = 20 + ROB_TITLE_H;
   const LEGEND_H = 30;
   const RIGHT    = 20;
 
-  const d   = domains.length;
+  const d     = domains.length;
+  const title = `Risk-of-bias summary — k = ${studies.length}`;
 
   const LEFT   = nameColumn(domains, 11, T);
   const legend = robLegendItems(studies.some(s => domains.some(dom => !robRating(robData, s, dom))));
-  const svgW   = Math.ceil(Math.max(LEFT + 320, robLegendW(legend) + 20));
+  const svgW   = Math.ceil(Math.max(LEFT + 320, robLegendW(legend) + 20, textWidth(title, 12, { bold: true, family: T.fontFamily }) + 20));
   const svgH = TOP + d * (BAR_H + BAR_GAP) + LEGEND_H + 10 + (T.signalColorNote ? 14 : 0);
 
   setSvgSize(svg, svgW, svgH);
@@ -3405,6 +3424,7 @@ export function drawRoBSummary(studies, domains, robData, options = {}) {
       .attr("width", svgW).attr("height", svgH).attr("fill", T.bg);
   }
   svg.style("font-family", T.fontFamily);
+  drawRobTitle(svg, title, svgW, T);
 
   const barW = svgW - LEFT - RIGHT;
   const xScale = d3.scaleLinear().domain([0, 1]).range([0, barW]);

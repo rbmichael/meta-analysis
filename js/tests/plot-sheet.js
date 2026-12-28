@@ -214,7 +214,7 @@ export function drawSheet(names, themes) {
     sheet = document.body.appendChild(Object.assign(document.createElement("div"), { id: "plotSheet" }));
     sheet.style.cssText = "position:absolute;left:0;top:0;z-index:99999;display:flex;flex-wrap:wrap;gap:6px;width:1600px;align-items:flex-start;background:var(--bg-base)";
   }
-  const paged = ["forest", "BLUP", "cumulative forest", "caterpillar"];
+  const paged = ["forest", "BLUP", "cumulative forest", "caterpillar", "traffic light"];
   const jobs = names.flatMap(name => themes.flatMap(theme => Array.from({ length: Math.ceil(DATA[name].rows.length / 30) }, (_, i) => i).flatMap(page =>
     plots(name, theme, page).filter(([plot]) => !page || paged.includes(plot)).map(job => [name, theme, page, ...job]))));
   for (const [name, theme, page, plot, id, draw, where] of jobs) {

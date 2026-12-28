@@ -15,7 +15,7 @@
 //   citations.js collectCitations(), mvCitations(), references()
 
 import { xmlSafe } from "../core/utils-html.js";
-import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot } from "../plots/plots.js";
+import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot, drawRoBTrafficLight } from "../plots/plots.js";
 import { serializeSVG, liveSVG, plotShown, collectPagedSVGs } from "./export.js";
 import { adjustPvals } from "../stats/regression.js";
 import { collectCitations, mvCitations, references } from "./citations.js";
@@ -763,7 +763,7 @@ export async function buildDocx(args) {
   const {
     studies, m, profile, reg, tf,
     method, ciMethod, ciLevel,
-    forestOptions, cumForestOptions, caterpillarOptions, blupOptions,
+    forestOptions, cumForestOptions, caterpillarOptions, blupOptions, robOptions,
     gosh,
     bayesResult,
     plotTheme,
@@ -822,7 +822,10 @@ export async function buildDocx(args) {
           { ...caterpillarOptions, theme })
       : [liveSVG("caterpillarPlot")].filter(Boolean));
 
-  svgArrays.set("robTL",        [liveSVG("robTrafficLight")].filter(Boolean));
+  svgArrays.set("robTL",
+    robOptions
+      ? collectPagedSVGs("robTrafficLight", drawRoBTrafficLight, [robOptions.studies, robOptions.domains, robOptions.data], { ...robOptions, theme })
+      : [liveSVG("robTrafficLight")].filter(Boolean));
   svgArrays.set("robSummary",   [liveSVG("robSummary")].filter(Boolean));
 
   // Bubble plots (one key per moderator)

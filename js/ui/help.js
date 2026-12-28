@@ -1533,7 +1533,8 @@ export const HELP = {
   "plot.rob": {
     title: "Risk-of-bias plots",
     body:  "Traffic light plot: study × domain grid with a colour and a sign for each rating " +
-           "(+ Low, − Some concerns, × High, ? No information; a dash where nothing was entered). " +
+           "(+ Low, − Some concerns, × High, ? No information; a dash where nothing was entered), " +
+           "30 studies to a page. " +
            "Summary bar chart: stacked horizontal bars per domain showing the " +
            "percentage of studies at each rating level. The domains are user-defined.",
   },

@@ -9,6 +9,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- **Risk-of-bias plots:** both now have a title with the number of studies. The traffic light shows 30 studies a page, with the domain names and the legend on each, and page buttons below it; both reports include every page. Before, it was one plot, which became very small on paper with many studies.
 - **SMD paired:** a post-test SD that would come from skewed quantiles no longer leaves the study out if the post-test mean is reported. The effect type does not use this SD: it is estimated all the same, and the **±** window says that it changes no result.
 - **Guide:** the topic of each effect type that needs means or SDs now links to the topic on means and SDs from a median, SE or CI.
 - **Forest plot:** a study with a mean or SD that is estimated from the median, quartiles or range now has a dagger (†) after its name, and a line below the plot says what it means. This is so on screen, in both reports and in the exported image files.
