@@ -23,6 +23,10 @@
 //     best-matching effect type.
 //     Returns { type, confidence, matched, missing }.
 //
+//   SUMMARY_COLUMNS, summaryColumn(field, group), readDist(text), writeDist(dist, anyway), givenBySummary(profile, names)
+//     The columns for what a study reports in place of a mean or SD: an SE, a CI, or a median with quartiles and/or
+//     minimum and maximum.
+//
 // Dependencies
 // ------------
 //   profiles.js  (effectProfiles — passed in as `profiles` argument)
@@ -48,6 +52,41 @@ export function parseNumberWithDecimal(s, decimal) {
 function normalizeCell(s, decimal) {
   if (decimal !== ",") return s;
   return s.replace(/^([+\-\u2212]?\d*),(\d+(?:[eE][+\-\u2212]?\d+)?)$/, "$1.$2");
+}
+
+// ---------------------------------------------------------------------------
+// Columns for what a study reports in place of a mean or SD
+// ---------------------------------------------------------------------------
+
+// Field of row._summary (ui-state.js) → name of its column, which the key of its group follows: q1_1, med_pre, and cilo
+// for a type with one group. The only place where the two sets of names meet.
+export const SUMMARY_COLUMNS = { min: "min", q1: "q1", med: "med", q3: "q3", max: "max", se: "se", lo: "cilo", hi: "cihi", level: "cilevel", dist: "dist" };
+export const summaryColumn = (field, group) => group.key ? `${SUMMARY_COLUMNS[field]}_${group.key}` : SUMMARY_COLUMNS[field];
+
+// One word of the `dist` column says two things: what is assumed, and whether to estimate also if the test is significant.
+// As the window does, nothing is kept for "normal", which applies without a word. A word that is not known is kept as typed,
+// so that the message about it can name it.
+export function readDist(text) {
+  const [, word, anyway] = /^(.*?)(\s+anyway)?$/i.exec(text.trim());
+  const dist = /^(log)?normal$/i.test(word) ? word.toLowerCase() : word;
+  return { ...(dist !== "normal" && { dist }), ...(anyway && { anyway: true }) };
+}
+
+// The word for a row; "" for what applies to a blank cell
+export function writeDist(dist, anyway) {
+  const word = dist?.trim() || "normal";
+  return anyway ? `${word} anyway` : word === "normal" ? "" : word;
+}
+
+// The means and SDs (names of inputs) that are no column of a file but can come out of its summary columns.
+// names: the column names of the file, in lower case
+export function givenBySummary(profile, names) {
+  return (profile.groups ?? []).flatMap(group => {
+    const has = field => names.has(summaryColumn(field, group));
+    const ci = has("lo") && has("hi"), quantiles = has("q1") && has("q3") || has("min") && has("max");
+    return [[group.mean, ci || has("med") && quantiles], [group.sd, has("se") || ci || quantiles]]
+      .filter(([input, given]) => input && given && !names.has(input.toLowerCase())).map(([input]) => input);
+  });
 }
 
 // Columns of text: a comma in a label is not a decimal comma, nor one between the counts of the categories (10,20)
@@ -199,14 +238,21 @@ export function detectCsvFormat(text) {
   // A numeric-looking cell matches ^[+-]?\d+([.,]\d+)?([eE][+-]?\d+)?$ (the minus sign may be U+2212).
   // Those like 1,000 say nothing, and those like 1.000 only where no value has a decimal comma.
   const numRe = /^[+\-\u2212]?\d*([.,]\d+)?([eE][+\-\u2212]?\d+)?$/;
-  let dotCols = 0, commaCols = 0, weakDotCols = 0;
+  // sparse: columns that are numbers only if NA, as R writes a missing value, is taken as blank; a column of summaries can
+  // have more of these than numbers. values: the cells that have a decimal separator
+  const full = { dot: 0, comma: 0, weak: 0, values: 0 }, sparse = { ...full };
 
   for (let col = 0; col < colCount; col++) {
     if (TEXT_COLUMNS.has(allRows[0][col].toLowerCase())) continue;
     const cells = dataRows.map(r => (r[col] ?? "").trim()).filter(Boolean);
     if (cells.length === 0) continue;
     const numeric = cells.filter(c => /\d/.test(c) && numRe.test(c));
-    if (numeric.length / cells.length < 0.8) continue;
+    let tally = full;
+    if (numeric.length / cells.length < 0.8) {
+      const filled = cells.filter(c => !/^(na|nan|n\/a)$/i.test(c)).length;
+      if (numeric.length === 0 || numeric.length / filled < 0.8) continue;
+      tally = sparse;
+    }
 
     let dots = 0, commas = 0, weakDots = 0;
     for (const c of numeric) {
@@ -215,15 +261,19 @@ export function detectCsvFormat(text) {
       else if (/,\d/.test(c) && !COMMA_THOUSANDS.test(c)) commas++;
     }
     if (dots === 0 && commas === 0) {       // integer column \u2014 uninformative, unless it has values like 1.000
-      if (weakDots) weakDotCols++;
+      if (weakDots) { tally.weak++; tally.values += weakDots; }
       continue;
     }
-    if (dots > 0 && commas === 0) dotCols++;
-    else if (commas > 0 && dots === 0) commaCols++;
-    // Mixed within a single column: skip as inconsistent
+    if (dots > 0 && commas === 0) tally.dot++;
+    else if (commas > 0 && dots === 0) tally.comma++;
+    else continue;                          // mixed within a single column: skip as inconsistent
+    tally.values += dots + commas;
   }
 
-  if (commaCols === 0) dotCols += weakDotCols;
+  // The columns that need NA taken out decide only if no other column does
+  const used = full.dot || full.comma || full.weak ? full : sparse;
+  const commaCols = used.comma, weakDotCols = used.weak;
+  const dotCols = used.dot + (commaCols === 0 ? weakDotCols : 0);
 
   // Decision rules (see Plan A.5 edge cases).
   let decimal, confidence;
@@ -248,6 +298,9 @@ export function detectCsvFormat(text) {
     decimal = ".";
     confidence = "low";
   }
+
+  // One or two values among many NA can be a list or a date: the preview then asks to check the separators
+  if (used === sparse && sparse.values < 3 && confidence === "high") confidence = "medium";
 
   // Single-column files: delimiter selection was arbitrary, downgrade confidence.
   if (colCount <= 1) {
@@ -313,12 +366,25 @@ export function parseCSV(text, opts = {}) {
 export function detectEffectType(headers, currentType, profiles) {
   const lowerHeaders = new Set(headers.map(h => h.toLowerCase()));
 
-  // Score every profile: proportion of its required inputs present in headers.
+  // Score every profile: proportion of its required inputs that are columns of the file. A mean or SD that the summary
+  // columns can give counts too, but only if no mean or SD of the type is then lacking. Such names are also common beside
+  // other effect sizes (yi with se, or with cilo and cihi): they count for a type only in a file with one of its mean or
+  // median columns, or without any other column, which could be that effect size. Better no type than a wrong one.
   const scored = Object.entries(profiles).map(([type, profile]) => {
-    const required   = profile.inputs.map(i => i.toLowerCase());
-    const matchCount = required.filter(c => lowerHeaders.has(c)).length;
-    const score      = required.length > 0 ? matchCount / required.length : 0;
-    return { type, score, inputCount: required.length };
+    const required = profile.inputs.map(i => i.toLowerCase());
+    const named    = required.filter(c => lowerHeaders.has(c)).length;
+    const groups   = profile.groups ?? [];
+    const counted  = new Set(lowerHeaders);
+    const ofMeans  = groups.some(g => g.mean && lowerHeaders.has(g.mean.toLowerCase()) || lowerHeaders.has(summaryColumn("med", g)));
+    const known    = new Set(["", "study", "group", "cluster", ...required, ...groups.flatMap(g => Object.keys(SUMMARY_COLUMNS).map(field => summaryColumn(field, g)))]);
+    if (!ofMeans && [...lowerHeaders].some(h => !known.has(h)))
+      groups.forEach(g => Object.keys(SUMMARY_COLUMNS).forEach(field => counted.delete(summaryColumn(field, g))));
+    let given      = givenBySummary(profile, counted);
+    const lacking  = groups.flatMap(g => [g.mean, g.sd])
+      .filter(c => c && !lowerHeaders.has(c.toLowerCase()) && !given.includes(c));
+    if (lacking.length) given = [];
+    const score = required.length > 0 ? (named + given.length) / required.length : 0;
+    return { type, score, named, given, inputCount: required.length };
   });
 
   const maxScore = Math.max(...scored.map(s => s.score));
@@ -339,7 +405,11 @@ export function detectEffectType(headers, currentType, profiles) {
   //   1. currentType (keeps the user's existing selection when ambiguous)
   //   2. Profile with the most required inputs (more specific match wins)
   //   3. First in definition order (stable fallback)
-  const candidates = scored.filter(s => s.score === maxScore);
+  // A type that needs summary columns to get that far does not beat one with more columns of its own names, such as
+  // proportions (x, n) beside the columns med, q1 and q3
+  const top        = scored.filter(s => s.score === maxScore);
+  const ownNames   = Math.max(0, ...top.filter(c => !c.given.length).map(c => c.named));
+  const candidates = top.filter(c => !c.given.length || c.named >= ownNames);
 
   const best =
     candidates.find(c => c.type === currentType) ??
@@ -348,7 +418,8 @@ export function detectEffectType(headers, currentType, profiles) {
   const profile  = profiles[best.type];
   const required = profile.inputs.map(i => i.toLowerCase());
   const matched  = required.filter(c => lowerHeaders.has(c));
-  const missing  = required.filter(c => !lowerHeaders.has(c));
+  const given    = best.given.map(c => c.toLowerCase());
+  const missing  = required.filter(c => !lowerHeaders.has(c) && !given.includes(c));
 
   return {
     type:       best.type,

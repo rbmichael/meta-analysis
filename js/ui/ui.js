@@ -170,7 +170,7 @@ import { initTable, moderators, doAddModerator, clearModerators,
          updateTableHeaders, addRow, commitPendingDelete,
          updateValidationWarnings, revalidateTable, collectStudies, ensureModColumn, removeModColumn, modColumns,
          refreshPreviewUI, previewCSV, commitImport, cancelImport, getPendingImport,
-         reparseWithDelimiter, updatePendingDecimal, changeTableType, setKept, setSummary, offerUndo, dropUndoOffer, msgModeratorRemoved }
+         reparseWithDelimiter, updatePendingDecimal, changeTableType, setKept, setSummary, summaryColumnsOf, summaryExport, offerUndo, dropUndoOffer, msgModeratorRemoved }
   from "./ui-table.js";
 import { initConvert, isConvertOpen, closeConvert } from "./ui-convert.js";
 import { runAnalysisHeadless, selectionLabel } from "../tests/analysis-headless.js";
@@ -904,6 +904,7 @@ function _applyModeToggle() {
   document.getElementById("mvTableWrap").style.display       = isMV ? ""     : "none";
   document.getElementById("mvAddRow").style.display          = isMV ? ""     : "none";
   _nameImportButton();
+  refreshPreviewUI(document.getElementById("previewEffectType").value);   // its notes differ between the two tables
   _closeAllPopovers();
 }
 
@@ -2134,14 +2135,32 @@ function exportCSV() {
 
   const profile = effectProfiles[tableType()];
 
-  const headers = ["Study", ...profile.inputs, "Group", "Cluster", ...modColumns().map(m => m.name)];
+  const tableRows = [...document.querySelectorAll("#inputTable tr")].slice(1).filter(r => !r.classList.contains("row-pending-delete"));
+  // What studies report in place of means and SDs comes before the moderators: where no mean or SD is lacking, such a
+  // column is read back as a moderator, in the same place
+  const summaries = summaryExport(tableRows);
+  const beforeMods = 1 + profile.inputs.length + 2;
+  const headers = ["Study", ...profile.inputs, "Group", "Cluster", ...summaries.names, ...modColumns().map(m => m.name)];
   const rows    = [];
 
-  document.querySelectorAll("#inputTable tr").forEach((r, i) => {
-    if (i === 0 || r.classList.contains("row-pending-delete")) return; // skip header row
+  tableRows.forEach((r, i) => {
     const vals = [...r.querySelectorAll("input")].map(typedValue);     // blank for a calculated mean or SD: it was not reported
+    vals.splice(beforeMods, 0, ...summaries.cells[i]);
     if (vals.some(v => v !== "")) rows.push(vals);
   });
+
+  // Each moderator with the name, in any case, of a summary column that the file has, or that would be read back as one
+  // (such as se), gets another name: else the one would be read for the other
+  const lower = name => name.toLowerCase();
+  const reserved = new Set([...summaries.names, ...summaryColumnsOf(headers, rows, tableType()).map(c => headers[c.idx])].map(lower));
+  const used = new Set(headers.map(lower));
+  for (let i = beforeMods + summaries.names.length; i < headers.length; i++) {
+    if (!reserved.has(lower(headers[i]))) continue;
+    let name = `${headers[i]} (moderator)`;
+    for (let n = 2; used.has(lower(name)); n++) name = `${headers[i]} (moderator ${n})`;
+    used.add(lower(name));
+    headers[i] = name;
+  }
 
   downloadBlob(serializeCSV(headers, rows), "meta_data.csv", "text/csv;charset=utf-8;");
 }
@@ -2281,6 +2300,7 @@ function init() {
     clearScaleModerators: () => { scaleModerators = []; renderScaleModTags(); },
     undoable,
     onPreviewChanged: _nameImportButton,
+    importsToMV: _importsToMV,
   });
 
   // The window for a median, SE or CI (ui-convert.js)

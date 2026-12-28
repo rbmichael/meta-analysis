@@ -1,7 +1,8 @@
 // =============================================================================
-// run-ui-convert.mjs — a median, SE or CI in place of a mean and SD: as part of a table row, and the window that enters it
+// run-ui-convert.mjs — a median, SE or CI in place of a mean and SD: as part of a table row, the window that enters it, and
+// CSV files
 //
-//   node js/tests/harness/run-ui-convert.mjs        (also part of run_tests.mjs, as its own process)
+//   node js/tests/harness/run-ui-convert.mjs [1|2]  (also part of run_tests.mjs, each part in its own process)
 //
 // Effects: js/tests/crosscheck_convert.json, `studies` (metafor's escalc() on the values of conv.fivenum() or of raw data),
 // written by scripts/crosscheck_convert.R. What the window shows: `groups` (conv.fivenum()) and `raw` (t.test()) of the same file.
@@ -12,6 +13,7 @@ import { $, window, until, choose, cell, fill, addModerator, removeTag, upload, 
 import { effectProfiles } from "../../core/profiles.js";
 import { collectStudies } from "../../ui/ui-table.js";
 import { fmt, fmtEst, fmtSE } from "../../core/format.js";
+import { detectCsvFormat } from "../../io/csv.js";
 
 const JSON_REF = JSON.parse(readFileSync(new URL("../crosscheck_convert.json", import.meta.url), "utf8"));
 const REF = JSON_REF.studies;
@@ -39,6 +41,22 @@ const key = (el, k, more) => el.dispatchEvent(new window.KeyboardEvent("keydown"
 const texts = values => Object.fromEntries(Object.entries(values).map(([k, v]) => [k, typeof v === "boolean" ? v : String(v)]));
 const keyOf = k => k === "one" ? "" : k;
 
+// ---- Shared by both parts ----
+const typedStudy = (s, i) => ({ study: `S${i + 1}`, inputs: Object.fromEntries(effectProfiles[s.type].inputs.map(c => [c, String(s.inputs[c] ?? "")])), group: "", cluster: "", moderators: {},
+  summary: Object.fromEntries(Object.entries(s.summary).map(([k, v]) => [keyOf(k), texts(v)])) });
+const Q = { q1: "3", med: "5", q3: "7.2" }, FULL = { m2: "8", sd2: "2", n2: "28" };
+const md = (summary, inputs = {}, more = {}) => ({ study: "s", inputs: { m1: "", sd1: "", n1: "30", ...FULL, ...inputs }, summary, ...more });
+const OTHER = { study: "other", inputs: { m1: "10", sd1: "2", n1: "30", m2: "8.5", sd2: "2.5", n2: "28" } };
+const S = [md({ 1: { ...Q, dist: "lognormal", anyway: true }, 2: { lo: "7", hi: "9.0", level: "90" } }, { m2: "", sd2: "" }, { group: "x", cluster: "c", moderators: { dose: "3" } }), OTHER];
+const withMod = { moderators: [{ name: "dose", type: "continuous" }] };
+const EVIL = "<img src=x onerror=boom()>";
+const button = i => row(i).querySelector(".convert-btn");
+const lines = group => [...$(`conv-${group}-result`).children].map(p => p.textContent);
+const tableText = () => [...$("inputTable").rows].slice(1).map(r => [...r.querySelectorAll("input")].map(state).join(" ")).join("\n");
+const sorted = o => JSON.stringify(o, (_, v) => v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort()) : v);   // in any order
+
+const PART = process.argv[2];               // "1": the table and the window, "2": CSV files, none: both
+if (PART !== "2") {
 console.log("--- Which effect types ---");
 const withGroups = Object.entries(effectProfiles).filter(([, p]) => p.groups);
 same("the 12 types that need means and SDs", withGroups.map(([t]) => t).sort(), ["CVR", "MD", "MD_paired", "MN", "MNLN", "ROM", "SMCC", "SMD", "SMD1", "SMDH", "SMD_paired", "VR"]);
@@ -47,8 +65,6 @@ chk("each input that is a mean, SD or n belongs to a group, and the others do no
 
 console.log("--- Effects against escalc() ---");
 // As they would be in a session: nothing in the cells that were not typed
-const typedStudy = (s, i) => ({ study: `S${i + 1}`, inputs: Object.fromEntries(effectProfiles[s.type].inputs.map(c => [c, String(s.inputs[c] ?? "")])), group: "", cluster: "", moderators: {},
-  summary: Object.fromEntries(Object.entries(s.summary).map(([k, v]) => [keyOf(k), texts(v)])) });
 for (const [t, profile] of withGroups) {
   const refs = REF.filter(s => s.type === t);
   await load(of(t, refs.map(typedStudy)));
@@ -84,9 +100,6 @@ for (const [t, profile] of withGroups) {
 }
 
 console.log("--- What the cells show ---");
-const Q = { q1: "3", med: "5", q3: "7.2" }, FULL = { m2: "8", sd2: "2", n2: "28" };
-const md = (summary, inputs = {}, more = {}) => ({ study: "s", inputs: { m1: "", sd1: "", n1: "30", ...FULL, ...inputs }, summary, ...more });
-const OTHER = { study: "other", inputs: { m1: "10", sd1: "2", n1: "30", m2: "8.5", sd2: "2.5", n2: "28" } };
 const one = async (summary, inputs, more) => { await load(of("MD", [md(summary, inputs, more), OTHER])); };
 // SD = SE·√n: 1 with 1/√25, 1e-5 with 2e-6, 1.2e9 with 2.4e8
 for (const [mean, se, shownSD, sd] of [["10.123456789", "0.2", "1.000", 1], ["0.5", "0.000002", "0.000010", 1e-5], ["5e9", "240000000", "1.20 × 10⁹", 1.2e9]]) {
@@ -172,8 +185,6 @@ await one({ 1: { se: "0.3" } }, { m1: "5", sd1: "2" });
 chk("a summary beside a typed mean and SD: nothing is converted", !left().length && !("converted" in studies()[0]) && !("converted" in studies()[1]) && at(1, "sd1").value === "2");
 
 console.log("--- Sessions and saved work ---");
-const S = [md({ 1: { ...Q, dist: "lognormal", anyway: true }, 2: { lo: "7", hi: "9.0", level: "90" } }, { m2: "", sd2: "" }, { group: "x", cluster: "c", moderators: { dose: "3" } }), OTHER];
-const withMod = { moderators: [{ name: "dose", type: "continuous" }] };
 await load(of("MD", S, withMod));
 const saved = await session(), shown = () => [...$("inputTable").rows].slice(1).map(r => [...r.querySelectorAll("input")].map(state).join(" ")).join("\n"), table = shown();
 same("the summary is saved as typed, and nothing in the calculated cells", [saved.studies[0].summary, saved.studies[0].inputs, saved.studies[1].summary], [S[0].summary, { m1: "", sd1: "", n1: "30", m2: "", sd2: "", n2: "28" }, undefined]);
@@ -198,7 +209,6 @@ for (const summary of [null, [], "x", 3, { 1: null }, { 1: "x" }, { 1: [1] }, { 
 await load(`{"version":1,"settings":{"effectType":"MD"},"studies":[{"study":"s","inputs":{"m1":"5","sd1":"","n1":30,"m2":8,"sd2":2,"n2":28},
   "summary":{"1":{"se":0.3,"q1":null,"__proto__":"1","what":"2","anyway":"yes"},"__proto__":{"se":"1"},"constructor":{"se":"1"},"7":{"se":"1"},"pre":{}}}]}`);
 same("numbers are taken as texts, and unknown names dropped", [(await session()).studies[0].summary, state(at(1, "sd1")), pageErrors.length], [{ 1: { se: "0.3" } }, "1.643|true|se", 0]);
-const EVIL = "<img src=x onerror=boom()>";
 await load(of("MD", [md({ 1: { ...Q, med: EVIL } }), md({ 1: { ...Q, dist: EVIL } }), OTHER, { ...OTHER, study: "o2" }]));
 await run();
 chk("no text of it runs as markup", left().filter(m => m.includes(EVIL)).length === 2 && !document.querySelector("img[src=x]") && (await report()).includes("other") && !/<img src=x/.test(await report()), left().join(" "));
@@ -250,13 +260,12 @@ $("addStudy").click();
 chk("a new row has none", !row(3).querySelector("[data-from]") && (await session()).studies.length === 2);
 await load(of("MD", S, withMod));
 const csv = (await download("export")).replace(/^\uFEFF/, "").trim().split(/\r?\n/);
-same("a CSV file has no calculated values", csv, ["Study,m1,sd1,n1,m2,sd2,n2,Group,Cluster,dose", "s,,,30,,,28,x,c,3", "other,10,2,30,8.5,2.5,28,,,"]);
+same("a CSV file has the summaries, and no calculated values", csv, ["Study,m1,sd1,n1,m2,sd2,n2,Group,Cluster,q1_1,med_1,q3_1,dist_1,cilo_2,cihi_2,cilevel_2,dose",
+  "s,,,30,,,28,x,c,3,5,7.2,lognormal anyway,7,9.0,90,3", "other,10,2,30,8.5,2.5,28,,,,,,,,,,"]);
 fill("MD");
 chk("other data", studies().length === effectProfiles.MD.exampleData.length && !studies().some(s => s.converted) && !$("inputTable").querySelector("[data-from]"));
 console.log("--- The window: what opens it ---");
-const button = i => row(i).querySelector(".convert-btn");
 const win = () => !$("convertWindow").hidden;
-const lines = group => [...$(`conv-${group}-result`).children].map(p => p.textContent);
 const enter = values => { for (const [id, value] of Object.entries(values)) {
   const el = $(`conv-${id}`);
   if (el.type === "checkbox") el.checked = value; else el.value = value;
@@ -265,7 +274,6 @@ const enter = values => { for (const [id, value] of Object.entries(values)) {
 const field = id => $(`conv-${id}`).value;
 const press = (el, k, more) => { const e = new window.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more }); el.dispatchEvent(e); return e; };
 const toast = () => $("undoToast").hidden ? "" : $("undoToastLabel").textContent;
-const tableText = () => [...$("inputTable").rows].slice(1).map(r => [...r.querySelectorAll("input")].map(state).join(" ")).join("\n");
 const inert = () => [...document.body.children].filter(el => el.hasAttribute("inert")).map(el => el.id || el.localName);
 const focused = () => document.activeElement;
 
@@ -433,7 +441,6 @@ for (const [what, open] of [["Apply without a change", () => $("convertApply").c
   open();
   chk(what, !win() && !stale() && toast() === offer && focused() === button(1) && JSON.stringify(await session()) === JSON.stringify(saved), `${stale()} ${toast()}`);
 }
-const sorted = o => JSON.stringify(o, (_, v) => v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort()) : v);   // in any order
 for (const [what, values] of [["only the distribution, without a value", { "1-dist": "lognormal", "1-anyway": true }], ["only the level, without a CI", { "2-level": "99" }]]) {
   const offer = toast();
   button(2).click();                                         // `other`, which has no summary
@@ -520,6 +527,278 @@ await load(of("MD", [{ ...OTHER, study: "" }, { ...OTHER, study: "" }]));
 button(2).click();
 same("a row without a name", $("convertTitle").textContent, "Median, SE or CI: row 2");
 $("convertCancel").click();
+}
+if (PART !== "1") {
+console.log("--- CSV files: there and back ---");
+const csvFile = async () => (await download("export")).replace(/^\uFEFF/, "");
+const give = text => upload("csvFile", "data.csv", text);
+const importCSV = async (text, type) => { await give(text); if (type) choose("previewEffectType", type); $("previewImport").click(); await settle(); };
+const chips = () => [...$("previewMapping").children].map(c => c.textContent);
+const marks = sign => chips().filter(c => c.startsWith(sign)).map(c => c.slice(2));
+const headers = text => text.split(/\r?\n/)[0].split(",");
+const results = () => JSON.stringify(studies().map(s => [s.label, s.yi, s.vi, s.group, s.cluster, s.mods, s.converted]));
+const summaries = async () => (await session()).studies.map(s => sorted(s.summary ?? null));
+const modNames = () => [...$("inputTable").rows[0].cells].map(c => c.dataset.mod).filter(Boolean);
+const againstR = refs => { const got = studies(); return got.length === refs.length && refs.every((r, i) => close(got[i].yi, r.yi) && close(got[i].vi, r.vi)); };
+const blank = () => load(of("GENERIC", []));
+const note = () => [...$("previewProblems").children].map(d => d.textContent.slice(2));
+const READ = "Read as what a study reports in place of a mean or SD (marked ±): ";
+
+// One type of each kind of groups: two, two without means, pre-test and post-test, one
+for (const t of ["MD", "VR", "SMCC", "MN"]) {
+  const refs = REF.filter(s => s.type === t);
+  const rows = refs.map(typedStudy).map((s, i) => ({ ...s, study: i ? s.study : 'A, "B"', group: i % 2 ? "x" : "y", cluster: `c${i}`, moderators: { dose: String(i) } }));
+  await load(of(t, rows, withMod));
+  const first = await csvFile(), had = results(), cells = tableText(), kept = await summaries();
+  await blank();
+  await give(first);
+  choose("previewEffectType", t);
+  const columns = headers(first).filter(h => /^(min|q1|med|q3|max|se|cilo|cihi|cilevel|dist)(_|$)/.test(h));
+  chk(`${t}: the summary columns are recognised`, columns.length > 3 && sorted(marks("±")) === sorted(columns) && !marks("✗").length && marks("~").join() === "dose" && note()[0]?.startsWith(READ), chips().join(" "));
+  $("previewImport").click();
+  await settle();
+  chk("  the same results, and as escalc()", results() === had && againstR(refs) && tableText() === cells, `${results().slice(0, 200)} ${had.slice(0, 200)}`);
+  same("  the same summaries", await summaries(), kept);
+  same("  and the same file again", await csvFile(), first);
+}
+
+console.log("--- CSV files: from R ---");
+// write.csv() and write.csv2() of the MD studies of crosscheck_convert.json that have only n and summaries
+const R_POINT = `"study","n1","n2","min_1","q1_1","med_1","q3_1","max_1","cilo_1","cihi_1","cilevel_1","dist_1","min_2","q1_2","med_2","q3_2","max_2","cilo_2","cihi_2","cilevel_2","dist_2"
+"Study 1",46,80,NA,NA,NA,NA,NA,36.4586645116306,41.5543743928709,NA,NA,NA,14.1875240806773,20.5752714809671,41.1101498591346,NA,NA,NA,NA,"normal anyway"
+"Study 2",37,33,24.3857940913182,33.8458051905137,40.7036708148185,45.2355992571111,54.547817793228,NA,NA,NA,NA,NA,NA,NA,NA,NA,36.4240219926351,41.146754108012,90,NA
+"Study 3",53,83,NA,15.2924099875528,18.8727864934419,24.1604301197464,NA,NA,NA,NA,"lognormal",NA,NA,NA,NA,NA,37.6704549221777,42.5028273787847,99,NA
+"Study 4",33,58,NA,11.1053745505517,17.7305911030612,36.4532073395027,NA,NA,NA,NA,"normal anyway",22.1070429290321,NA,43.3044114944203,NA,55.4282231884404,NA,NA,NA,NA
+"Study 5",35,21,NA,NA,NA,NA,NA,36.3380917228263,43.5675110864036,99,NA,NA,NA,NA,NA,NA,39.5141378293422,48.1453420337598,NA,NA
+"Study 6",37,78,NA,8.88337778612496,11.8002606780923,34.3310018887525,NA,NA,NA,NA,"lognormal anyway",21.0095530369576,35.439459298903,40.8016632736534,46.8887604615628,66.5417161527192,NA,NA,NA,NA`;
+const R_COMMA = `"study";"n1";"n2";"min_1";"q1_1";"med_1";"q3_1";"max_1";"cilo_1";"cihi_1";"cilevel_1";"dist_1";"min_2";"q1_2";"med_2";"q3_2";"max_2";"cilo_2";"cihi_2";"cilevel_2";"dist_2"
+"Study 1";46;80;NA;NA;NA;NA;NA;36,4586645116306;41,5543743928709;NA;NA;NA;14,1875240806773;20,5752714809671;41,1101498591346;NA;NA;NA;NA;"normal anyway"
+"Study 2";37;33;24,3857940913182;33,8458051905137;40,7036708148185;45,2355992571111;54,547817793228;NA;NA;NA;NA;NA;NA;NA;NA;NA;36,4240219926351;41,146754108012;90;NA
+"Study 3";53;83;NA;15,2924099875528;18,8727864934419;24,1604301197464;NA;NA;NA;NA;"lognormal";NA;NA;NA;NA;NA;37,6704549221777;42,5028273787847;99;NA
+"Study 4";33;58;NA;11,1053745505517;17,7305911030612;36,4532073395027;NA;NA;NA;NA;"normal anyway";22,1070429290321;NA;43,3044114944203;NA;55,4282231884404;NA;NA;NA;NA
+"Study 5";35;21;NA;NA;NA;NA;NA;36,3380917228263;43,5675110864036;99;NA;NA;NA;NA;NA;NA;39,5141378293422;48,1453420337598;NA;NA
+"Study 6";37;78;NA;8,88337778612496;11,8002606780923;34,3310018887525;NA;NA;NA;NA;"lognormal anyway";21,0095530369576;35,439459298903;40,8016632736534;46,8887604615628;66,5417161527192;NA;NA;NA;NA`;
+const ONLY = REF.filter(s => s.type === "MD" && Object.keys(s.inputs).every(k => k === "n1" || k === "n2"));
+const columns = R_POINT.split("\n")[0].replace(/"/g, "").split(",").slice(3);
+await blank();
+await give(R_POINT);
+same("only n and summaries: recognised", [$("previewEffectType").value, marks("✓"), marks("±").sort(), marks("✗"), marks("~")], ["MD", ["n1", "n2"], [...columns].sort(), [], []]);
+chk("  and said", note().length === 1 && note()[0].startsWith(READ) && note()[0].includes("another name") && !$("previewImport").disabled, note().join(" "));
+for (const [type, sign, names] of [["OR", "~", columns.length + 2], ["VR", "±", columns.length], ["MD", "±", columns.length]]) {
+  choose("previewEffectType", type);
+  chk(`  with ${type} chosen`, marks(sign).length === names && (sign === "~") === !note().some(m => m.startsWith(READ)), chips().join(" "));
+}
+choose("previewDelimSep", "|");
+chk("  with another separator", !marks("±").length && !$("previewImport").disabled, chips().join(" "));
+choose("previewDelimSep", ",");
+same("  and back", marks("±").length, columns.length);
+$("previewImport").click();
+await settle();
+chk("the effects of escalc()", ONLY.length === 6 && againstR(ONLY) && !left().length && $("csvWarning").style.display === "none", `${left().join(" ")} ${results().slice(0, 300)}`);
+const fromPoint = results(), exported = await csvFile();
+chk("  NA is not kept in a summary", !JSON.stringify((await session()).studies).includes('"NA"') && !exported.includes("NA"));
+await blank();
+await give(R_COMMA);
+same("with decimal commas: recognised", [$("previewDelimSep").value, $("previewDecimalSep").value, $("previewEffectType").value, marks("✗")], [";", ",", "MD", []]);
+choose("previewDecimalSep", ".");
+choose("previewDecimalSep", ",");
+$("previewImport").click();
+await settle();
+same("  the same results", results(), fromPoint);
+chk("  no comma reaches a row", (await session()).studies.every(s => Object.values(s.summary).every(g => Object.values(g).every(v => !String(v).includes(",")))));
+same("  and the same file", await csvFile(), exported);
+
+console.log("--- CSV files: names that are moderators ---");
+const complete = "study,m,sd,n,se,min,max,dist\nA,5,1,20,0.3,1,9,12\nB,6,2,30,0.4,2,11,30";
+await blank();
+await give(complete);
+choose("previewEffectType", "MN");
+const AS_MODERATORS = what => `Imported as moderators, because every row has its ${what}: `;
+same("beside complete means and SDs", [marks("±"), marks("~"), note()], [[], ["se", "min", "max", "dist"], [`${AS_MODERATORS("mean and SD")}se, min, max.`]]);
+$("previewImport").click();
+await settle();
+chk("  and after the import", modNames().join() === "se,min,max,dist" && studies().length === 2 && !studies().some(s => s.converted) && (await session()).studies.every(s => !s.summary) && studies()[1].mods.se === 0.4, `${modNames()} ${left().join(" ")}`);
+same("  in the file they keep their names", headers(await csvFile()), ["Study", "m", "sd", "n", "Group", "Cluster", "se", "min", "max", "dist"]);
+await give("study,m1,sd1,n1,m2,sd2,n2,se_1,med_2\nA,5,1,20,4,1,20,0.3,7");
+choose("previewEffectType", "MD");
+same("two groups", [marks("±"), marks("~"), note()], [[], ["se_1", "med_2"], [`${AS_MODERATORS("mean and SD")}se_1, med_2.`]]);
+await give("study,m,sd,n,se\nA,5,1,20,0.3\nB,6,NA,30,0.4");
+choose("previewEffectType", "MN");
+same("one SD is missing: se is the SE", [marks("±"), marks("~")], [["se"], []]);
+chk("  which is said", note().some(m => m === `${READ}se. A column among these that is a moderator needs another name in the file.`), note().join(" "));
+$("previewImport").click();
+await settle();
+chk("  and calculated with", close(studies()[1].sd, 0.4 * Math.sqrt(30)) && studies()[0].sd === 1 && !modNames().length, results());
+await give("study,m,sd,n,dist\nA,5,,20,12\nB,6,2,30,7");
+choose("previewEffectType", "MN");
+same("a dist of numbers alone is a distance", [marks("±"), marks("~"), note()], [[], ["dist"], []]);
+await give("study,m,sd,n,cilevel\nA,5,1,20,95");
+choose("previewEffectType", "MN");
+same("  and a level alone says nothing", note(), []);
+await give("study,sd1,n1,sd2,n2,se_1,cilevel_1,dist_2\nA,1,20,1,20,0.3,95,near");
+choose("previewEffectType", "VR");
+same("VR, which has no means", note(), [`${AS_MODERATORS("SD")}se_1, cilevel_1, dist_2.`]);
+
+// A moderator of the table with such a name, and a study that needs its summary
+const mods = [{ name: "se", type: "continuous" }, { name: "Max", type: "continuous" }];
+const mnStudy = (study, inputs, se, summary) => ({ study, inputs: { m: "", sd: "", n: "40", ...inputs }, moderators: { se, Max: "3" }, ...(summary && { summary: { "": summary } }) });
+await load(of("MN", [mnStudy("A", {}, "1", Q), mnStudy("B", { m: "4", sd: "1" }, "2")], { moderators: mods }));
+const clash = await csvFile(), clashResults = studies().map(s => [s.yi, s.vi]);
+same("moderators with these names get another one", headers(clash), ["Study", "m", "sd", "n", "Group", "Cluster", "q1", "med", "q3", "se (moderator)", "Max (moderator)"]);
+await blank();
+await importCSV(clash, "MN");
+same("  and are moderators again", [modNames(), studies().map(s => [s.yi, s.vi]), studies().map(s => s.mods["se (moderator)"])], [["se (moderator)", "Max (moderator)"], clashResults, [1, 2]]);
+same("  with the same file", await csvFile(), clash);
+await load(of("MN", [mnStudy("A", { m: "5" }, "1", { se: "0.5" }), mnStudy("B", { m: "4", sd: "1" }, "2")], { moderators: mods.slice(0, 1) }));
+const both = await csvFile(), bothResults = studies().map(s => [s.yi, s.vi]);
+same("a column se for the SE, and a moderator se", headers(both), ["Study", "m", "sd", "n", "Group", "Cluster", "se", "se (moderator)"]);
+await blank();
+await give(both);
+choose("previewEffectType", "MN");
+same("  one is the SE, the other the moderator", [marks("±"), marks("~")], [["se"], ["se (moderator)"]]);
+$("previewImport").click();
+await settle();
+same("  and both keep their values", [modNames(), studies().map(s => [s.yi, s.vi]), studies().map(s => s.mods["se (moderator)"]), (await session()).studies[0].summary], [["se (moderator)"], bothResults, [1, 2], { "": { se: "0.5" } }]);
+same("  with the same file", await csvFile(), both);
+await load(of("MD", [md({ 1: { se: "0.3" } }, { m1: "5", sd1: "2" }), OTHER], {}));
+const beside = await csvFile();
+await blank();
+await importCSV(beside, "MD");
+same("a summary that adds nothing comes back as a moderator", [modNames(), studies().map(s => s.converted ?? null), await csvFile()], [["se_1"], [null, null], beside]);
+
+// Names that differ only in case, that are taken, or that an exported summary has: the moderators' values are the last ones
+const trip = async (label, type, names, studyRows, wanted) => {
+  await load(of(type, studyRows, { moderators: names.map(name => ({ name, type: "continuous" })) }));
+  const file = await csvFile(), had = studies().map(s => [s.yi, s.vi, Object.values(s.mods)]), out = left().length;
+  await blank();
+  await importCSV(file, type);
+  same(label, headers(file).slice(headers(file).indexOf("Cluster") + 1), wanted);
+  same("  the same results and values", [studies().map(s => [s.yi, s.vi, Object.values(s.mods).slice(-names.length)]), left().length], [had, out]);
+  same("  and the same file", await csvFile(), file);
+};
+const row2 = (study, inputs, values, summary) => ({ study, inputs, moderators: values, ...(summary && { summary }) });
+const oneGroup = (m, sd) => ({ m, sd, n: "40" });
+await trip("se and SE", "MN", ["se", "SE"], [row2("A", oneGroup("", ""), { se: "1", SE: "2" }, { "": Q }), row2("B", oneGroup("4", "1"), { se: "3", SE: "4" })],
+  ["q1", "med", "q3", "se (moderator)", "SE (moderator 2)"]);
+await trip("min and Min, without a summary", "MN", ["min", "Min"], [row2("A", oneGroup("5", "1"), { min: "1", Min: "2" }), row2("B", oneGroup("4", ""), { min: "3", Min: "4" })],
+  ["min (moderator)", "Min (moderator 2)"]);
+const mdRow = (study, m1, sd1, values, summary) => row2(study, { m1, sd1, n1: "30", m2: "8", sd2: "2", n2: "28" }, values, summary);
+await trip("se_1 and Se_1", "MD", ["se_1", "Se_1"], [mdRow("A", "", "", { se_1: "1", Se_1: "2" }, { 1: Q }), mdRow("B", "5", "1", { se_1: "3", Se_1: "4" })],
+  ["q1_1", "med_1", "q3_1", "se_1 (moderator)", "Se_1 (moderator 2)"]);
+await trip("a moderator that has the new name already", "MN", ["se (moderator)", "se"], [row2("A", oneGroup("", ""), { "se (moderator)": "7", se: "1" }, { "": Q }), row2("B", oneGroup("4", "1"), { "se (moderator)": "8", se: "3" })],
+  ["q1", "med", "q3", "se (moderator)", "se (moderator 2)"]);
+await trip("an SE that adds nothing, and a moderator se", "MN", ["se"], [row2("A", oneGroup("5", "1"), { se: "11" }, { "": { se: "0.5" } }), row2("B", oneGroup("4", "1"), { se: "12" })],
+  ["se", "se (moderator)"]);
+await blank();
+await give("study,m,sd,n,se,se\nA,5,,40,0.5,1");
+choose("previewEffectType", "MN");
+same("a file with two columns se: the first is the SE", [marks("±"), marks("~"), note().filter(m => m.startsWith("There is more than one column “se”")).length], [["se"], ["se"], 1]);
+
+console.log("--- CSV files: the decimal separator where NA is frequent ---");
+const table4 = rows => ["study;yi;vi;x", ...rows.map((x, i) => `S${i};0,${i + 1};0,1;${x}`)].join("\n");
+const counts = (...x) => ["study;m;sd;n;x", ...x.map((v, i) => `S${i};${5 + i};1;20;${v}`)].join("\n");
+const dots = "study;m;sd;n;x\nA;5.5;1.5;20;NA\nB;6.1;2.5;30;NA\nC;6.1;2.5;30;1,3";
+for (const [what, text, decimal, confidence] of [
+  ["a date beside decimal commas", table4(["NA", "NA", "NA", "03.2021"]), ",", "high"],
+  ["a version", table4(["NA", "NA", "NA", "1.5"]), ",", "high"],
+  ["decimal points elsewhere", dots, ".", "medium"],
+  ["only one value among NA", counts("NA", "NA", "1,3"), ",", "medium"],
+  ["two", counts("0,3", "NA", "NA", "0,5"), ",", "medium"],
+  ["three", counts("0,3", "0,4", "NA", "0,5", "NA"), ",", "high"],
+]) {
+  const got = detectCsvFormat(text);
+  same(what, [got.decimal, got.confidence], [decimal, confidence]);
+}
+await give(counts("NA", "NA", "1,3"));
+chk("  a few values: the preview asks to check", $("previewLocaleWarn").style.display === "block", $("previewLocaleWarn").style.display);
+await give(R_COMMA);
+chk("  many, as from R: it does not", $("previewLocaleWarn").style.display === "none", $("previewLocaleWarn").style.display);
+
+console.log("--- CSV files: a file that could go to the Multivariate table ---");
+await blank();
+await give("study,outcome,yi,vi,n,med,q1,q3\nA,o,1,.1,40,5,3,7");
+choose("previewEffectType", "MN");
+const read = () => note().filter(m => m.startsWith(READ)).length;
+same("into the Standard table: what is read is said", [read(), $("previewImport").textContent], [1, "Import to Standard Table"]);
+$("modeMultivariate").click();
+same("  not into the Multivariate table", [read(), $("previewImport").textContent], [0, "Import to MV Table"]);
+$("modeStandard").click();
+same("  and again", read(), 1);
+await give("study,outcome,yi,vi,m,sd,n,se\nA,o,1,.1,5,1,40,0.2");
+choose("previewEffectType", "MN");
+same("what is imported as a moderator too", note(), [`${AS_MODERATORS("mean and SD")}se.`]);
+$("previewCancel").click();
+
+console.log("--- CSV files: distributions ---");
+await blank();
+await give(`Study,n1,n2,M2,SD2,m1,sd1,Q1_1,MED_1,q3_1,dist_1
+A,30,28,8,2,,,3,5,7.2,Gamma
+B,30,28,8,2,5,2,,,,gamma anyway
+C,30,28,8,2,,,3,5,7.2,LogNormal  ANYWAY
+D,30,28,8,2,,,3,5,7.2,NA
+E,30,28,8,2,,,3,5,7.2,log-normal`);
+choose("previewEffectType", "MD");
+same("names in any case", marks("±"), ["Q1_1", "MED_1", "q3_1", "dist_1"]);
+$("previewImport").click();
+await settle();
+const UNKNOWN = word => `group 1: “${word}” is not a distribution that can be assumed: choose normal or lognormal. This row is left out.`;
+same("an unknown word is shown, and never read as normal", left(), [`A: ${UNKNOWN("Gamma")}`, `B: ${UNKNOWN("gamma")}`, `E: ${UNKNOWN("log-normal")}`]);
+same("  a known one in any case", [studies().map(s => [s.label, s.converted[0].dist]), (await session()).studies.map(s => s.summary[1].dist ?? "", null), (await session()).studies[2].summary[1].anyway], [[["C", "lognormal"], ["D", "normal"]], ["Gamma", "gamma", "lognormal", "", "log-normal"], true]);
+const words = await csvFile();
+same("  and written", words.split(/\r\n/).slice(1).map(l => l.split(",").at(-1)), ["Gamma", "gamma anyway", "lognormal anyway", "", "log-normal"]);
+await blank();
+await importCSV(words, "MD");
+same("  and read again", [left().length, await csvFile()], [3, words]);
+button(2).click();
+chk("the window shows it too, also without a value", lines("1")[0] === `No result: “gamma” is not a distribution that can be assumed: choose normal or lognormal.`, lines("1").join(" | "));
+$("convertCancel").click();
+await importCSV("study,m,sd,n,dist\nA,,,20,gamma", "MN");
+chk("a column of words is one of distributions, also alone", left()[0]?.startsWith("A: “gamma” is not a distribution") && !modNames().length, `${left()} ${modNames()}`);
+
+console.log("--- CSV files: what is not there ---");
+await load(of("MD", [{ study: "", inputs: {}, summary: { 1: { med: "5", dist: "normal" }, 2: { se: "1", anyway: true }, pre: { se: "3" }, "": { se: "4" } } }, OTHER]));
+const lone = await csvFile();
+same("a row with only a summary is written; summaries of other effect types are not", lone.split(/\r\n/), ["Study,m1,sd1,n1,m2,sd2,n2,Group,Cluster,med_1,se_2,dist_2", ",,,,,,,,,5,1,normal anyway", "other,10,2,30,8.5,2.5,28,,,,,"]);
+await blank();
+await importCSV(lone, "MD");
+same("  and read", [(await session()).studies[0].summary, await csvFile()], [{ 1: { med: "5" }, 2: { se: "1", anyway: true } }, lone]);
+for (const [what, text, missing] of [["no column for mean, SD or n", "study,se_1,se_2\nA,0.2,0.3", "m1, n1, m2, n2"], ["no column for n", "study,q1_1,med_1,q3_1,q1_2,med_2,q3_2\nA,3,5,7,4,6,8", "n1, n2"]]) {
+  await blank();
+  await give(text);
+  choose("previewEffectType", "MD");
+  same(`${what}: said before the import`, marks("✗").join(", "), missing);
+  $("previewImport").click();
+  same("  and after it", $("csvWarning").textContent, `Warning: CSV is missing required columns: ${missing}`);
+}
+await load(of("MD", S, withMod));
+const whole = sorted(await session());
+await importCSV("study,m1,sd1,n1,m2,sd2,n2\nA,5,1,20,4,1,20");
+chk("an import over a table with summaries", studies().length === 1 && !$("inputTable").querySelector("[data-from]"));
+$("undoToastBtn").click();
+same("  Undo", sorted(await session()), whole);
+const proportions = Object.keys(effectProfiles).filter(t => effectProfiles[t].inputs.join() === "x,n");
+for (const [file, types] of [["study,hr,ci_lo,ci_hi\nA,0.8,0.6,1.1", ["HR"]], ["study,x,n,cilo,cihi\nA,5,20,0.1,0.4", proportions], ["study,x,n,med,q1,q3\nA,5,20,4,3,6", proportions],
+                             ["study,yi,se,n\nA,0.5,0.1,20", Object.keys(effectProfiles).filter(t => !effectProfiles[t].groups)],
+                             ["study,hr,cilo,cihi\nA,0.8,0.6,1.1", ["HR"]], ["study,hr,n,cilo,cihi\nA,0.8,100,0.6,1.1", ["COR"]], ["study,or,cilo,cihi,n\nA,0.8,0.6,1.1,100", ["COR"]], ["study,events,n,cilo,cihi\nA,9,100,0.1,0.4", ["COR"]], ["study,yi,se,n,cilo,cihi\nA,0.5,0.1,100,0.3,0.7", ["GENERIC"]],
+                             ["study,yi,se,cilo,cihi\nA,0.5,0.1,0.3,0.7", ["GENERIC"]], ["study,alpha,n,cilo,cihi\nA,0.8,100,0.7,0.9", ["ARAW"]], ["study,p,n,cilo,cihi\nA,2,100,0.1,0.4", ["PCOR"]], ["study,yi,n1,n2,min_1,max_1,min_2,max_2\nA,0.5,40,40,1,9,2,8", ["GENERIC"]],
+                             ["study,yi,se,n1,n2,se_1,se_2\nA,0.5,0.1,20,20,0.3,0.3", ["GENERIC"]]]) {
+  await blank();
+  await give(file);
+  chk(`${file.split("\n")[0]}: not taken for a file of means`, types.includes($("previewEffectType").value) && !marks("±").length, `${$("previewEffectType").value} ${chips().join(" ")}`);
+  $("previewCancel").click();
+}
+for (const [file, type, marked] of [["study,n,cilo,cihi\nA,40,3,7", "MN", 2], ['"","study","n","cilo","cihi"\n"1","A",40,3,7', "MN", 2], ["study,n1,n2,cilo_1,cihi_1,cilo_2,cihi_2\nA,40,40,3,7,4,8", "MD", 4],
+                                   ["study,yi,m,n,se\nA,0.5,4,40,0.3", "MN", 1], ["study,hr,n,med,cilo,cihi\nA,0.8,40,5,3,7", "MN", 3], ["study,m1,m2,n1,n2,se_1,se_2\nA,5,4,40,40,0.3,0.3", "MD", 2]]) {
+  await blank();
+  await give(file);
+  same(`${file.split("\n")[0]}: means`, [$("previewEffectType").value, marks("±").length, marks("✗")], [type, marked, []]);
+  $("previewCancel").click();
+}
+await blank();
+await give(`study,n,med,q1,q3,${EVIL}\nA,40,5,3,7.2,1`);
+chk("a column name is not markup", marks("~").join() === EVIL && marks("±").join() === "med,q1,q3" && !document.querySelector("img[src=x]"), chips().join(" "));
+$("previewImport").click();
+}
 chk("no errors on the page", !pageErrors.length, pageErrors.join("; "));
 
 finish("tests of means and SDs from a median, SE or CI in the table");

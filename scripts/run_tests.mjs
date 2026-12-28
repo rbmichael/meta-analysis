@@ -13,10 +13,10 @@ import { availableParallelism } from "node:os";
 // below, and could not start the next one when a process ends.
 const queue = ["run-crosscheck.mjs", "run-ui-settings.mjs 3", "run-ui-numbers.mjs", "run-ui-tests.mjs", "run-ui-format.mjs", "run-ui-files.mjs", "run-ui-invalid.mjs 3",
   "run-ui-reports.mjs 2", "run-ui-reports.mjs 3", "run-ui-invalid.mjs 1", "run-ui-sequences.mjs 2", "run-ui-settings.mjs 1", "run-ui-settings.mjs 5", "run-ui-reports.mjs 1",
-  "run-ui-both-reports.mjs 3", "run-ui-datasets.mjs", "run-ui-sequences.mjs 1", "run-ui-messages.mjs", "run-extremes.mjs analyses", "run-ui-settings.mjs 2", "run-ui-both-reports.mjs 2",
+  "run-ui-both-reports.mjs 3", "run-ui-datasets.mjs", "run-ui-sequences.mjs 1", "run-ui-messages.mjs", "run-ui-convert.mjs 1", "run-ui-convert.mjs 2", "run-extremes.mjs analyses", "run-ui-settings.mjs 2", "run-ui-both-reports.mjs 2",
   "run-ui-plots.mjs", "run-ui-both-reports.mjs 1", "run-ui-sweep.mjs 1 3", "run-ui-sweep.mjs 2 3", "run-ui-sweep.mjs 3 3", "run-export-tests.mjs", "run-ui-roundtrips.mjs",
   "run-ui-settings.mjs 4", "run-ui-invalid.mjs 2", "run-ui-glmm-regression.mjs", "run-relations.mjs", "run-ui-busy.mjs", "run-glmm-work.mjs", "run-extremes.mjs reports", "run-cluster.mjs",
-  "run-ui-tutorial.mjs", "run-texts.mjs", "run-ui-convert.mjs", "run-convert.mjs", "../../../build-offline.mjs --check"];
+  "run-ui-tutorial.mjs", "run-texts.mjs", "run-convert.mjs", "../../../build-offline.mjs --check"];
 const processes = new Promise((resolve, reject) => {
   const thread = new Worker(new URL("./run_ui_queue.mjs", import.meta.url), { workerData: { queue, atOnce: Math.min(6, Math.max(2, availableParallelism() - 1)) } });
   thread.on("message", resolve); thread.on("error", reject);
