@@ -1764,7 +1764,8 @@ export function drawInfluencePlot(influence, options = {}) {
 
 // ================= CUMULATIVE FOREST =================
 // Draws a cumulative meta-analysis plot: each row shows the pooled RE
-// estimate and 95% CI after adding one more study in accumulation order.
+// estimate and CI after adding one more study in accumulation order, and
+// prints both at the right (level: options.ciLabel).
 // The final row uses a diamond marker; earlier rows use filled circles.
 //
 // Parameters:
@@ -1778,16 +1779,23 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
 
   const rowH       = 22;
   const leftMargin = nameColumn(cumulativeResults.map(r => r.addedLabel ?? ""), 11, T, { min: 70 });
-  const margin = { top: 40, right: 90, bottom: 46, left: leftMargin };
   const plotW  = 580;
-  const totalW = margin.left + plotW + margin.right;
 
   // Positions are on the analysis scale, as in the forest plot (so a log axis for ratios); numbers are back-transformed.
   const rows = cumulativeResults.map(r => {
     const re_disp = profile.transform(r.RE);
     const ci      = { lb: profile.transform(r.ciLow), ub: profile.transform(r.ciHigh) };
-    return { ...r, re_disp, lo_disp: ci.lb, hi_disp: ci.ub };
+    const text    = Number.isNaN(re_disp) ? fmtEst(re_disp) : `${fmtEst(re_disp)} ${fmtInterval(ci.lb, ci.ub)}`;   // a step without an estimate: —
+    return { ...r, re_disp, lo_disp: ci.lb, hi_disp: ci.ub, text };
   });
+  const heading = `Effect [${options.ciLabel ?? "95% CI"}]`;
+
+  // Room for the numbers at the right: as the widest of all steps needs, so that all pages are equally wide
+  const family = T.fontFamily;
+  const textW  = Math.max(textWidth(heading, parseFloat(FONT_SIZE.axisLabel), { family }),
+    ...rows.map(r => textWidth(r.text, parseFloat(FONT_SIZE.tickLabel), { family })));
+  const margin = { top: 40, right: Math.ceil(textW) + 12, bottom: 46, left: leftMargin };
+  const totalW = margin.left + plotW + margin.right;
 
   // ---- Pagination ----
   const { page, pageSize, totalPages, items: pageRows } = paginate(rows, options);
@@ -1824,6 +1832,13 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
     .attr("fill", T.fg)
     .style("font-size", FONT_SIZE.title).style("font-weight", "600")
     .text(`Cumulative meta-analysis — k = ${k}${pageNote}`);
+
+  // Heading of the numbers at the right
+  svg.append("text")
+    .attr("x", margin.left + plotW + 6).attr("y", margin.top - 6)
+    .style("font-size", FONT_SIZE.axisLabel)
+    .attr("fill", T.fgMuted)
+    .text(heading);
 
   // Null reference line (0 on the analysis scale, so 1 for OR/RR), if it is within the axis
   if (showsReference(xScale, profile)) {
@@ -1878,12 +1893,12 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
       }
     }
 
-    // RE value text (right of plot)
+    // Estimate and CI (right of plot)
     svg.append("text")
       .attr("x", margin.left + plotW + 6).attr("y", margin.top + cy + 4)
       .style("font-size", FONT_SIZE.tickLabel)
       .attr("fill", colour)
-      .text(fmtEst(r.re_disp));
+      .text(r.text);
 
     // Invisible hit rect for tooltip
     const hitX1 = Math.min(x1 ?? cx ?? 0, cx ?? 0);

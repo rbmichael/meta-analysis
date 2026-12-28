@@ -3308,7 +3308,8 @@ precision developed, and whether the last studies still changed the result. For
 development over time, put the studies in the table in order of their date.</p>
 <p><em>Sort by</em> has five orders: input order (as in the table), most or least precise first,
 and effect ascending or descending.</p>
-<p>For ratios (OR, RR, HR) the forest plot has a log axis, as the other plots.</p>
+<p>At the right of each step the forest plot prints the estimate and its CI, at the chosen confidence level.
+For ratios (OR, RR, HR) it has a log axis, as the other plots.</p>
 <p>With a <a href="#guide-glmm">GLMM</a>, each step is a GLMM of its own. The first step is that study's
 own estimate, or empty if the study says nothing about the effect.</p>
 <p>A <strong>cumulative funnel plot</strong> is also generated, with a

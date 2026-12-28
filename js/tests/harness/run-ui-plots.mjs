@@ -311,4 +311,38 @@ const few = await pagesOf();
 chk("5 studies: one page, no page number and no buttons", titleOf("robTrafficLight") === "Risk of bias — k = 5" && eachOnce(namesIn($("robTrafficLight")), 5) && !robNav() && !$("robNext"), `${titleOf("robTrafficLight")} / ${robNav()}`);
 chk("  and one image in each report", few.html.length === 1 && few.word === 1, `${few.html.length} / ${few.word}`);
 
+console.log("--- Cumulative forest plot: the CI at the right, on every page ---");
+while ($("robDomainTags").querySelector("button")) $("robDomainTags").querySelector("button").click();
+// The last study makes the numbers of the last two steps much wider than all others, and they are on page 2
+fill("GENERIC", Array.from({ length: 35 }, (_, i) => [`C${i + 1}`, i < 33 ? i % 3 / 10 : 1e7, 1, "", ""]));
+choose("ciLevel", "90");
+await run();
+$("cumulativeSection").open = true;
+await until("cumulative plot", () => !$("cumulativeSection").dataset.dirty);
+const look = svg => ({ width: +svg.getAttribute("width"), heading: [...svg.querySelectorAll("text")].map(t => t.textContent).filter(t => t.startsWith("Effect [")).join(),
+  numbers: [...svg.querySelectorAll("text")].map(t => t.textContent).filter(t => t.endsWith("]") && !t.startsWith("Effect")) });
+const widths = [], at90 = (what, rowsWanted) => {
+  const got = look($("cumulativePlot"));
+  widths.push(got.width);
+  chk(`${what}: "Effect [90% CI]" and a CI in each of the ${rowsWanted} rows`, got.heading === "Effect [90% CI]" && got.numbers.length === rowsWanted, `${got.heading}, ${got.numbers.length} rows: ${got.numbers.slice(0, 2).join(" / ")}`);
+};
+at90("page 1", 30);
+$("cumForestNext")?.click();
+at90("page 2", 5);
+choose("plotTheme", "bw");
+at90("another plot style", 5);
+choose("plotTheme", "default");
+const pages = reportPlots(await report(), "Cumulative Forest Plot").map(look);
+chk("HTML report: both pages with the heading and the numbers, as wide as on screen", pages.map(p => `${p.heading}:${p.numbers.length}:${p.width}`).join() === [30, 5].map(k => `Effect [90% CI]:${k}:${widths[0]}`).join(), JSON.stringify(pages.map(p => [p.heading, p.numbers.length, p.width])));
+choose("cumulativeForestPageSize", "all");
+at90("all on one page", 35);
+choose("cumulativeForestPageSize", "30");
+at90("30 a page again", 30);
+choose("cumulativeOrder", "effect_asc");
+await until("new order", () => $("busyOverlay").hidden && texts("cumulativePlot").indexOf("C4") < texts("cumulativePlot").indexOf("C2"));   // C4 has a smaller effect than C2
+at90("another order", 30);
+chk("all of these are equally wide", new Set(widths).size === 1, widths.join());
+choose("cumulativeOrder", "input");
+choose("ciLevel", "95");
+
 finish("tests of plots and workers");

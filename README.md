@@ -174,7 +174,7 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 | Normal Q-Q plot | Normal probability plot of standardised residuals z<sub>i</sub> = (y<sub>i</sub> − μ̂) / √((v<sub>i</sub> + τ²)(1 − h<sub>i</sub>)), with h<sub>i</sub> the study's share of the weight. Reference line through Q1/Q3. Orange = potential outliers (more than 2 from 0). |
 | Radial (Galbraith) plot | Precision (1/se<sub>i</sub>) vs. standardised effect (y<sub>i</sub>/se<sub>i</sub>). Solid line through origin: slope = FE pooled estimate. Dashed ±2 band. Orange = outliers. Right axis: effect-size scale. |
 | L'Abbé plot | Treatment vs. control event rate per study (binary outcomes). Reference diagonal = no effect; solid curve = pooled estimate. |
-| Cumulative forest plot | Cumulative pooled estimate as studies are added in sequence. Log axis for ratios. Paginated. |
+| Cumulative forest plot | Cumulative pooled estimate and CI, drawn and printed, as studies are added in sequence. Log axis for ratios. Paginated. |
 | Cumulative funnel plot | Funnel view at each cumulative step; slider-controlled. |
 | Orchard plot | Effect estimates as dots sized by precision, with RE diamond, CI and prediction interval; with subgroups, the estimate and CI of each group. |
 | Caterpillar plot | Studies sorted by effect size with their CIs; group colour-coding. Paginated. |

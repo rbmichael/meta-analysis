@@ -647,6 +647,37 @@ export function runPlotTests() {
   const glmmRun = (type, raw, ciMethod = 'PL') => runAnalysisHeadless(computeStudies(raw, type), type, { ...BASE_OPTS, method: 'GLMM', ciMethod });
   const text = id => [...document.querySelectorAll(`#${id} text`)].map(t => t.textContent).join('|');
   const expect = (name, ok) => { console.log(`  ${name}: ${ok ? 'PASS' : '→ FAIL'}`); ok ? pass++ : fail++; };
+
+  console.log('--- Cumulative forest plot: the numbers at the right ---');
+  {
+    // Steps 33 and 34, on page 2, have much wider numbers than all others; step 2 has no estimate, step 3 limits without end
+    const steps = Array.from({ length: 35 }, (_, i) => ({ k: i + 1, addedLabel: `S${i + 1}`, RE: 0.5, ciLow: 0.25, ciHigh: 0.75, tau2: 0, I2: 0 }));
+    Object.assign(steps[1], { RE: NaN, ciLow: NaN, ciHigh: NaN });
+    Object.assign(steps[2], { RE: 1.5, ciLow: -Infinity, ciHigh: Infinity });
+    Object.assign(steps[32], { RE: 123456.789, ciLow: -234567.891, ciHigh: 345678.912 });
+    Object.assign(steps[33], steps[32], { k: 34, addedLabel: 'S34' });
+    const prof = { label: 'MD', transform: x => x };
+    for (const theme of Object.keys(PLOT_THEMES)) {
+      const widths = [], rows = [], headings = [];
+      let outside = 0;
+      for (const page of [0, 1]) {
+        drawCumulativeForest(steps, prof, { theme, page, ciLabel: '99% CI' });
+        const svg = document.getElementById('cumulativePlot'), W = +svg.getAttribute('width'), texts = [...svg.querySelectorAll('text')];
+        widths.push(W);
+        for (const t of texts.filter(t => t.textContent.endsWith(']') || t.textContent === '—')) {
+          const x = +t.getAttribute('x'), own = textWidth(t.textContent, parseFloat(t.style.fontSize), { family: PLOT_THEMES[theme].fontFamily });
+          if (x + own > W) outside++;
+          (t.textContent.startsWith('Effect') ? headings : rows).push(t.textContent);
+        }
+      }
+      expect(`theme=${theme}: estimate [lower, upper] in each row, ∞ and — where there is no limit or estimate`, rows.length === 35 && rows[0] === '0.500 [0.250, 0.750]'
+        && rows[1] === '—' && rows[2] === '1.500 [-∞, ∞]' && rows[32] === '123456.789 [-234567.891, 345678.912]');
+      expect(`theme=${theme}: "Effect [99% CI]" on both pages`, headings.join() === 'Effect [99% CI],Effect [99% CI]');
+      expect(`theme=${theme}: every number inside the plot, and both pages equally wide (${widths.join(', ')})`, outside === 0 && widths[0] === widths[1]);
+    }
+    drawCumulativeForest(steps, prof, {});
+    expect('95% CI if no level is given', text('cumulativePlot').includes('|Effect [95% CI]|'));
+  }
   const bcg = glmmRun('OR', BCG_BINARY, 'normal');
   const [large, small] = ['TPT Madras 1980', 'Comstock 1974'].map(name => bcg.studies.findIndex(s => s.label === name));
   for (const theme of ['default', 'cochrane', 'jama', 'bw']) {

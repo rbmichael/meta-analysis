@@ -1508,7 +1508,7 @@ export const HELP = {
   "plot.cumulative": {
     title: "Cumulative meta-analysis",
     body:  "Re-runs the analysis after each study is added in the chosen order. " +
-           "The cumulative forest plot tracks how the pooled estimate and CI evolved. " +
+           "The cumulative forest plot tracks how the pooled estimate and CI evolved, and prints both at the right of each step. " +
            "The cumulative funnel plot (slider-controlled) shows the funnel shape " +
            "at each step — useful for spotting when the evidence base converged.",
   },

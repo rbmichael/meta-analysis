@@ -7,7 +7,7 @@
 // ui_reference.json at 90%, 95% and 99%. That file comes from scripts/ui_reference.R. Never put app output in it.
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { $, choose, fill, fillMV, addModerator, run, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
+import { $, choose, fill, fillMV, addModerator, run, report, screenText, htmlText, wordText, reportPlots, until, chk, finish } from "./ui-test-env.mjs";
 
 const REF = JSON.parse(readFileSync(new URL("../ui_reference.json", import.meta.url)));
 const LEVELS = ["90", "95", "99"];
@@ -73,6 +73,17 @@ const pooled = (name, L, r, T) => {
   });
 };
 
+// The cumulative forest plot prints each step, estimate [lower, upper], on screen and in the report: cumul() in ui_reference.R
+const printed = async (name, L, steps, T) => {
+  $("cumulativeSection").open = true;                                    // draws the plot
+  await until("cumulative plot", () => !$("cumulativeSection").dataset.dirty);
+  const wanted = [`Effect [${L}% CI]`, ...steps.map(([y, lo, hi]) => `${f(T(y))} ${ci(T(lo), T(hi))}`)];
+  for (const [where, svg] of [["on screen", $("cumulativePlot")], ["in the report", reportPlots(await report(), "Cumulative Forest Plot")[0]]]) {
+    const got = [...svg?.querySelectorAll("text") ?? []].map(t => t.textContent).filter(t => t.endsWith("]"));
+    chk(`${name}: cumulative forest plot ${where}, ${L}% CI after each study`, got.join(" / ") === wanted.join(" / "), got.join(" / "));
+  }
+};
+
 const same = x => x, bcg = REF.bcg.counts.map((c, i) => [label(i), ...c, "", ""]);
 for (const L of LEVELS) {
   console.log(`--- ${L}% ---`);
@@ -81,6 +92,7 @@ for (const L of LEVELS) {
     fill(type, bcg);
     await run(); await readReports();
     pooled(`BCG, ${type}`, L, REF.bcg[type][L], Math.exp);
+    await printed(`BCG, ${type}`, L, REF.bcg.cum[type][L], Math.exp);
     if (type === "OR") {
       const grid = REF.bcg.bayes.map(b => [...b.sigma.map(String), f(Math.exp(b.mean)), ci(...b.ci[L].map(Math.exp)), f(b.BF10)]);
       compare("BCG, OR: prior sensitivity", { screen: ["bayesSensitivity", `${L}% CrI`, ...grid.map(g => g.join(" "))], reports: [`${L}% CrI | BF₁₀`, ...grid.map(g => g.join(" | "))] });
