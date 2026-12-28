@@ -2364,6 +2364,174 @@ async function checkColumnHeadings(t) {
   await page.close();
 }
 
+// ── The window for a median, SE or CI ────────────────────────────────────────
+// check "summary": the window and the cells that it fills fit a narrow window, also with large text; targets, contrast in both themes, names,
+// the keyboard; and a calculated cell is told from a typed one by its shape, also in a row with an error
+const Q = { q1: "3", med: "5", q3: "7.2" };
+const mdRow = (study, summary, inputs) => ({ study, summary, inputs: { m1: "", sd1: "", n1: "30", m2: "8", sd2: "2", n2: "28", ...inputs } });
+const SUMMARIES = { version: 1, settings: { effectType: "MD" }, moderators: [], studies: [
+  mdRow("Reported", undefined, { m1: "10", sd1: "2" }),
+  mdRow("Abdel-Rahman & Vandenberghe-Oosterhuis (2019)", { 1: Q, 2: { se: "0.4" } }, { sd2: "" }),
+  mdRow("Skewed", { 1: { q1: "2", med: "4", q3: "9" } }, { n1: "100" }),
+  mdRow("An error beside", { 1: Q }, { m2: "abc" }),
+] };
+
+// In the page: the calculated cells that only their colour tells from typed ones
+const byColourAlone = () => [...document.querySelectorAll("#inputTable input[data-from]")].filter(input => {
+  const s = getComputedStyle(input);
+  return s.fontStyle !== "italic" || (s.borderBottomStyle !== "dotted" && !input.classList.contains("input-error"));
+}).map(input => input.getAttribute("aria-label"));
+
+// Three parts, which run beside each other: 1 the narrow window, 2 the wide one, 3 large text and the keyboard
+const SUMMARY_SIZES = { 1: [390, 844], 2: [1366, 768] };
+async function checkSummaryWindow(t, dir, part) {
+  const session = join(dir, "summaries.json");
+  writeFileSync(session, JSON.stringify(SUMMARIES));
+  const open = async (size, scheme) => {
+    const page = await Page.open(t.browser, t.url, { ...size, scheme });
+    await giveFile(page, "#sessionFile", session);
+    await page.waitFor("the session", () => document.querySelectorAll("#inputTable input[data-from]").length > 0);
+    return page;
+  };
+  const rowButton = i => `#inputTable tr:nth-child(${i + 1}) .convert-btn`;
+  const isOpen = () => !document.getElementById("convertWindow").hidden;
+  const enter = (page, values) => page.evaluate(values => {
+    for (const [id, value] of Object.entries(values)) {
+      const el = document.getElementById(id);
+      el.value = value;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  }, values);
+
+  // A click once the element is in view and the page has come to rest: after a sideways scroll, ui-scroll.js marks the box, which moves the page
+  const tap = async (page, selector) => {
+    await page.evaluate(selector => {
+      document.querySelector(selector).scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    }, selector);
+    await page.clickOn(selector);
+  };
+
+  // The states of the window, and the table behind it: calls look(name)
+  const visit = async (page, look) => {
+    await look("table");
+    const byColour = await page.evaluate(byColourAlone);
+    if (byColour.length) await t.fail("summary", `only the colour tells that these are calculated: ${byColour.join("; ")}`, page);
+    for (const [i, name] of [[1, "nothing to calculate"], [2, "a result"], [3, "a problem"]]) {
+      await tap(page, rowButton(i));
+      await page.waitFor(`the window of row ${i}`, isOpen);
+      await look(name);
+      await page.evaluate(() => { document.getElementById("convertWindow").scrollTop = 1e6; });
+      await look(`${name}, the end`);
+      await tap(page, "#convertCancel");
+    }
+    await tap(page, rowButton(1));
+    await enter(page, { "conv-1-lo": "4", "conv-1-hi": "6", "conv-2-med": "x" });
+    await page.evaluate(() => document.getElementById("conv-1-result").scrollIntoView({ block: "center" }));
+    await look("a warning and a text that is no number");
+    await tap(page, '#convertGroups [data-help="convert.assume"]');
+    await page.waitFor("the help", () => document.getElementById("helpPopover").style.display === "block");
+    const onTop = await page.evaluate(() => {
+      const help = document.getElementById("helpPopover"), r = help.getBoundingClientRect();
+      return help.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+    });
+    if (!onTop) await t.fail("summary", "the help of a ? button is behind the window", page);
+    await look("the help of Assume");
+    await page.press("Escape");
+    await tap(page, "#convertCancel");
+    await page.chooseType("SMCC");
+    await tap(page, rowButton(1));
+    await look("a paired design");
+    const sameLook = await page.evaluate(() => getComputedStyle(document.getElementById("convertRemove")).color === getComputedStyle(document.getElementById("convertCancel")).color);
+    if (sameLook) await t.fail("summary", "Remove summary looks usable where there is nothing to remove", page);
+    await page.press("Escape");
+    await page.chooseType("MN");
+    await tap(page, rowButton(1));
+    await look("one group");
+    await page.press("Escape");
+  };
+
+  for (const scheme of SUMMARY_SIZES[part] ? ["light", "dark"] : []) {
+    const [width, height] = SUMMARY_SIZES[part];
+    const label = `${width} px, ${scheme}`, found = new Set();
+    const page = await open({ width, height }, scheme);
+    const report = async (state, problems) => {
+      for (const problem of problems) {
+        const key = problem.replace(/“[^”]*”|\(.*\)|[\d.]+/g, "");
+        if (!found.has(key)) { found.add(key); await t.fail("summary", `${label}, ${state}: ${problem}`, page); }
+      }
+    };
+    try {
+      await visit(page, async state => {
+        await sleep(250);                                                // fades and transitions
+        await page.evaluate(colourTools);
+        await report(state, await page.evaluate(lowContrast));
+        await report(state, await page.evaluate(layoutProblems));
+        if (width < 1366) await report(state, await page.evaluate(smallTargets));
+        if (!FIREFOX && scheme === "light") {
+          await auditNames(t, page, state);
+          if (state !== "table" && !/help/.test(state)) await checkLabels(t, page, state);
+        }
+      });
+    } catch (e) { await t.fail("summary", `${label}: ${e.message}`, page); }
+    await checkNoErrors(t, page, `${label}, console`, "summary");
+    await page.close();
+  }
+
+  if (part !== 3) return;
+
+  // Large text, as "zoom text only" gives it
+  const large = await open({ width: 390, height: 844 }, "light");
+  try {
+    for (const i of [2, 3]) {
+      await tap(large, rowButton(i));
+      await large.evaluate(() => {
+        const elements = [...document.querySelectorAll("#convertWindow *")].filter(e => !e.dataset.enlarged);
+        const sizes = elements.map(e => parseFloat(getComputedStyle(e).fontSize));
+        elements.forEach((e, i) => { e.dataset.enlarged = 1; e.style.setProperty("font-size", `${2 * sizes[i]}px`, "important"); });
+      });
+      await sleep(250);
+      const problems = await large.evaluate(layoutProblems);
+      if (problems.length) await t.fail("summary", `large text, row ${i}: ${problems.slice(0, 6).join("; ")}`, large);
+      await large.press("Escape");
+    }
+  } catch (e) { await t.fail("summary", `large text: ${e.message}`, large); }
+  await checkNoErrors(t, large, "large text, console", "summary");
+  await large.close();
+
+  // By keyboard alone
+  for (const scheme of ["light", "dark"]) {
+    const page = await open({ width: 390, height: 844 }, scheme), k = keyboard(t, page), seen = new Set();
+    await k.step(`the window by keyboard, ${scheme}`, async () => {
+      await page.send("Page.bringToFront");
+      await k.key(rowButton(2));
+      await k.check("Enter on the button of a row opens the window", () => !document.getElementById("convertWindow").hidden);
+      await k.expect("opened", "#conv-1-n");
+      const stops = await page.evaluate(() => [...document.querySelectorAll("#convertBox button, #convertBox input, #convertBox select")].filter(el => !el.disabled).length);
+      const visited = await tabThrough(t, page, `the window, ${scheme}`, seen, () => !document.activeElement.closest("#convertWindow"));
+      if (visited !== stops) await t.fail("keyboard", `Tab reaches ${visited} of the ${stops} controls of the window`, page);
+      await k.press("Tab", { shift: true });
+      await k.expect("Shift+Tab", "#convertWindow *");
+      await k.key("#conv-1-q1", "Enter", { ctrl: true });
+      await k.check("Ctrl+Enter does nothing", () => !document.getElementById("convertWindow").hidden && document.getElementById("outputSection").style.display === "none");
+      await k.press("Escape");
+      await k.expect("Escape", rowButton(2));
+      await k.key("#inputTable tr:nth-child(3) td:nth-child(2) input");
+      await k.check("Enter on a calculated cell opens the window", () => !document.getElementById("convertWindow").hidden);
+      await page.evaluate(() => document.getElementById("conv-1-q1").select());
+      await k.focus("#conv-1-q1");
+      await page.send("Input.insertText", { text: "3.5" });
+      await k.press("Enter");
+      await k.check("Enter in a field applies", () => document.getElementById("convertWindow").hidden && !document.getElementById("undoToast").hidden);
+      await k.expect("applied", "#undoToastBtn");
+      await k.press("Tab");
+      await k.expect("Tab from Undo", "#inputTable tr:nth-child(3) td:nth-child(2) input");
+    });
+    await checkNoErrors(t, page, `keyboard, ${scheme}`, "summary");
+    await page.close();
+  }
+}
+
 // Firefox puts a chunk "deBG" of its own, which differs each time, into the PNG of a canvas
 function withoutMark(text) {
   return text.replace(/data:image\/png;base64,([A-Za-z0-9+/=]+)/g, (_, base64) => {
@@ -2412,6 +2580,7 @@ const PARTS = [
   { name: "busy", checks: ["busy"], run: checkBusy },
   { name: "names", checks: ["names", "contrast"], run: t => withFolder(dir => checkNamesAndContrast(t, dir)) },
   { name: "keyboard", checks: ["keyboard"], run: t => withFolder(dir => checkKeyboard(t, dir)) },
+  ...[1, 2, 3].map(n => ({ name: `summary-${n}`, checks: ["summary"], run: t => withFolder(dir => checkSummaryWindow(t, dir, n)) })),
 ];
 
 async function runPart(part, wanted, { exe, url, shots }) {

@@ -11,13 +11,14 @@
 // =============================================================================
 
 import { effectProfiles } from "../core/profiles.js";
-import { validateRow, getSoftWarnings, readModValue, isEmptyRow, tableType } from "./ui-state.js";
+import { validateRow, getSoftWarnings, readModValue, isEmptyRow, tableType, typedValue, convertRow, ofGroup } from "./ui-state.js";
+import { SUMMARY_FIELDS } from "../core/convert.js";
 import { cellNumber, isMissingText, isNumberLike } from "./ui-settings.js";
 import { escapeHTML } from "../core/utils-html.js";
-import { renderWarningBlocks, EMPTY_HINT, describeProblems, msgExcluded, msgNonNumericMod, msgLoneGroup, msgMinVarClamp, msgKept, analysisChecks } from "./ui-warnings.js";
+import { renderWarningBlocks, EMPTY_HINT, CONVERT_HINT, describeProblems, msgExcluded, msgNonNumericMod, msgLoneGroup, msgMinVarClamp, msgKept, analysisChecks } from "./ui-warnings.js";
 import { MIN_VAR } from "../core/constants.js";
 import { buildTag } from "./ui-render.js";
-import { parseCSV, detectCsvFormat, detectEffectType } from "../io/csv.js";
+import { parseCSV, detectCsvFormat, detectEffectType, SUMMARY_COLUMNS, summaryColumn, readDist, writeDist, givenBySummary } from "../io/csv.js";
 import { readTextFile } from "../io/io.js";
 import { announce, byKeyboard, focusFirst, focusSpot, renameRows, rescueFocus } from "./ui-a11y.js";
 
@@ -55,6 +56,7 @@ let _cb = {
   removeScaleModerator: (_name) => {},
   clearScaleModerators: () => {},
   onPreviewChanged:     () => {},  // the file in the import preview, or how it is read, has changed
+  importsToMV:          () => false,  // does the file in the preview go into the Multivariate table?
   undoable:             (_text, action) => action(),   // runs an action that removes typed data, and offers to undo it
 };
 
@@ -68,6 +70,12 @@ let _cb = {
 export function initTable(callbacks) {
   _cb = { ..._cb, ...callbacks };
   _wireUndoToast();
+
+  // A calculated value is not put into a cell while the user is in it (showCalculated() in ui-state.js), but when it is left
+  document.getElementById("inputTable").addEventListener("focusout", e => {
+    const row = e.target.closest("tr");
+    if (row?._summary) convertRow(row, e.target);
+  });
 
   // Keyboard row reorder: Alt+Up / Alt+Down while any cell in a row is focused.
   document.getElementById("inputTable").addEventListener("keydown", e => {
@@ -278,7 +286,7 @@ export function updateTableHeaders() {
   // Actions column
   const thActions = document.createElement("th");
   thActions.textContent = "Actions";
-  thActions.title = "Row controls: clear or delete the study";
+  thActions.title = `Row controls: ${profile.groups ? "enter a median, SE or CI, or " : ""}clear or delete the study`;
   headerRow.appendChild(thActions);
 }
 
@@ -403,9 +411,10 @@ export function addRow(values) {
     row.appendChild(td);
   });
 
-  // Actions
+  // Actions. The first button opens the window of ui-convert.js, for an effect type that needs means or SDs
   const actionCell = row.insertCell();
-  actionCell.innerHTML = `<button class="remove-btn" aria-label="Remove study">✖</button> <button class="clear-btn" aria-label="Clear row">🧹</button>`;
+  const convertButton = profile.groups ? `<button class="convert-btn" aria-label="Median, SE or CI" title="Enter a median, SE or CI">±</button> ` : "";
+  actionCell.innerHTML = `${convertButton}<button class="remove-btn" aria-label="Remove study">✖</button> <button class="clear-btn" aria-label="Clear row">🧹</button>`;
 
   // Input listeners — mod inputs are wired by makeModTd; skip them here to avoid double-firing.
   let _valTimer;
@@ -443,6 +452,36 @@ export function setKept(row, values) {
   row._kept = Object.fromEntries(known.map(([key, v]) => [key, String(v)]));
 }
 
+// The groups that a summary can belong to, of all effect types: key → name
+const GROUP_NAMES = new Map(Object.values(effectProfiles).flatMap(p => p.groups ?? []).map(group => [group.key, group.name]));
+
+// Does one group of a summary hold a number, or a text where one belongs, or a distribution that does not exist, which must be
+// said? The level of the CI, a distribution that does exist and the choice to estimate anyway say nothing without a value
+export const holdsSummary = texts => Object.keys(SUMMARY_FIELDS).some(field => field !== "level" && !isMissingText(texts[field] ?? ""))
+  || !isMissingText(texts.dist ?? "") && !/^(log)?normal$/.test(texts.dist.trim());
+
+/**
+ * Gives a row what the study reports in place of means and SDs (row._summary, see ui-state.js), or takes it away (null), and shows
+ * the means and SDs that come out of it. Unknown names are dropped, and so is a group that holdsSummary() does not count.
+ * @param {object|null} summary  { [key of the group]: { min, q1, med, q3, max, se, lo, hi, level, dist, anyway } }
+ */
+export function setSummary(row, summary) {
+  const groups = {};
+  for (const [key, values] of Object.entries(summary ?? {})) {
+    if (!GROUP_NAMES.has(key)) continue;
+    const texts = {};
+    for (const field of [...Object.keys(SUMMARY_FIELDS), "dist"]) {
+      const text = String((Object.hasOwn(values, field) ? values[field] : null) ?? "");
+      if (text !== "") texts[field] = text;
+    }
+    if (!holdsSummary(texts)) continue;
+    if (values.anyway === true) texts.anyway = true;
+    groups[key] = texts;
+  }
+  if (Object.keys(groups).length) row._summary = groups; else delete row._summary;
+  convertRow(row);
+}
+
 /** Gives the table the columns of another effect type, and each row its values in them. */
 export function changeTableType(type) {
   const table = document.getElementById("inputTable");
@@ -450,22 +489,24 @@ export function changeTableType(type) {
   const rows = [...table.rows].slice(1).map(row => {
     const inputs = [...row.querySelectorAll("input")], values = { ...row._kept };
     effectProfiles[old].inputs.forEach((col, i) => {
-      const value = inputs[i + 1].value;
+      const value = typedValue(inputs[i + 1]);
       if (value !== "") values[keyOf(old, col)] = value;
     });
-    return { label: inputs[0].value, values, group: row.querySelector(".group").value, cluster: row.querySelector(".cluster").value,
+    return { label: inputs[0].value, values, summary: row._summary, group: row.querySelector(".group").value, cluster: row.querySelector(".cluster").value,
       mods: new Map(columns.map(name => [name, readModValue(row, name)])) };
   });
   updateTableHeaders();
   const order = modColumns().map(m => m.name);          // the new headers can have them in another order
   while (table.rows.length > 1) table.deleteRow(1);
-  for (const { label, values, group, cluster, mods } of rows) {
+  for (const { label, values, summary, group, cluster, mods } of rows) {
     const inputs = effectProfiles[type].inputs.map(col => {
       const key = keyOf(type, col), value = values[key] ?? "";
       delete values[key];
       return value;
     });
-    addRow([label, ...inputs, group, cluster, ...order.map(name => mods.get(name))])._kept = values;
+    const row = addRow([label, ...inputs, group, cluster, ...order.map(name => mods.get(name))]);
+    row._kept = values;
+    setSummary(row, summary);
   }
   if (!rows.length) addRow();
 }
@@ -611,8 +652,10 @@ function removeRow(btn) {
 }
 
 export function clearRow(btn) {
-  btn.closest("tr").querySelectorAll("input").forEach(input => { input.value = ""; });
-  delete btn.closest("tr")._kept;
+  const row = btn.closest("tr");
+  setSummary(row, null);
+  row.querySelectorAll("input").forEach(input => { input.value = ""; });
+  delete row._kept;
   renameRows();                                     // the study may have lost its label
   revalidateTable();
   _cb.markStale();
@@ -636,7 +679,9 @@ export function updateValidationWarnings(studies, excluded, softWarnings) {
 
   // Values of another effect type, which are not on screen
   const kept = [...new Set(rows.flatMap(row => Object.keys(row._kept ?? {})))];
-  const keptLines = kept.length ? [msgKept(kept)] : [];
+  const inUse = new Set((effectProfiles[tableType()]?.groups ?? []).map(group => group.key));
+  const keptGroups = [...GROUP_NAMES.keys()].filter(key => !inUse.has(key) && rows.some(row => row._summary?.[key]));
+  const keptLines = kept.length || keptGroups.length ? [msgKept(kept, keptGroups.map(key => GROUP_NAMES.get(key)))] : [];
 
   // Nothing typed: only what to do
   if (rows.every(isEmptyRow)) { renderWarningBlocks(warningDiv, { hint: EMPTY_HINT, warnings: keptLines }); return; }
@@ -646,6 +691,7 @@ export function updateValidationWarnings(studies, excluded, softWarnings) {
 
   // Rows that are left out, one line each
   excluded.forEach(e => warnLines.push(msgExcluded(e.label, e.reason)));
+  if (excluded.some(e => e.noMeanOrSD)) warnLines.push(CONVERT_HINT);
 
   // Continuous moderator inputs with non-numeric values, of the rows that are analysed
   rows.forEach((row, idx) => {
@@ -707,9 +753,10 @@ export function collectStudies(extraMods = []) {
     const row = rows[i];
     if (row.classList.contains("row-pending-delete")) continue;
     idx++;
-    const inputs = [...row.querySelectorAll("input")].map(x => x.value);
+    const converted = convertRow(row), calculated = Object.assign({}, ...converted.map(c => c.calculated));
+    const inputs = [...row.querySelectorAll("input")].map(typedValue);
 
-    const isValid = validateRow(row);
+    const isValid = validateRow(row, converted);
     if (isEmptyRow(row)) continue;
 
     const group   = row.querySelector(".group")?.value.trim() || "";
@@ -719,7 +766,7 @@ export function collectStudies(extraMods = []) {
     const studyInput = { label };
     profile.inputs.forEach((key, idx) => {
       const text = inputs[idx + 1];                            // an empty cell is 0 here; validate() has said if it may be
-      studyInput[key] = profile.rawInputs?.has(key) ? text : text.trim() === "" ? 0 : cellNumber(text);
+      studyInput[key] = key in calculated ? calculated[key] : profile.rawInputs?.has(key) ? text : text.trim() === "" ? 0 : cellNumber(text);
     });
 
     // Paired designs: compute() assumes r = 0.5 when r is missing. +"" is 0, not missing.
@@ -730,7 +777,10 @@ export function collectStudies(extraMods = []) {
 
     if (!isValid) {
       const problems = JSON.parse(row.dataset.validationErrors);
-      excluded.push({ label, reason: describeProblems(profile.inputs.filter(key => problems[key]).map(key => problems[key])) });
+      const order = [...profile.inputs, ...converted.map(c => `summary ${c.group.key}`)];
+      // Only a mean or SD of a group with an n is missing: perhaps the study reports something else
+      const noMeanOrSD = (profile.groups ?? []).some(g => !row._summary?.[g.key] && !problems[g.n] && [g.mean, g.sd].some(key => key && problems[key] === `${key} is missing`));
+      excluded.push({ label, reason: describeProblems(order.filter(key => problems[key]).map(key => problems[key])), noMeanOrSD });
       continue;
     }
 
@@ -741,11 +791,16 @@ export function collectStudies(extraMods = []) {
       continue;
     }
 
+    softWarnings.push(...converted.filter(c => c.warning).map(c => `${label}: ${ofGroup(c.group, c.warning)}`));
     softWarnings.push(...getSoftWarnings(studyInput, type, label));
     if (study.vi === MIN_VAR) softWarnings.push(msgMinVarClamp(label));
 
     study.group   = group;
     study.cluster = cluster;
+    // Where a mean or SD was not typed. values: the numbers that the study reports; the mean, SD and n are those of the study itself
+    const notTyped = converted.filter(c => Object.keys(c.calculated).length)
+      .map(({ group: { key, name }, values, meanFrom, sdFrom, dist, skew }) => ({ key, name, values, meanFrom, sdFrom, dist, skew }));
+    if (notTyped.length) study.converted = notTyped;
 
     study.mods = Object.create(null);           // read with modValue(). A moderator may be named "__proto__"
     const readMod = ({ name, type: mtype }) => {
@@ -762,6 +817,66 @@ export function collectStudies(extraMods = []) {
 }
 
 // =============================================================================
+// CSV — the columns of what studies report in place of means and SDs (their names: csv.js)
+// =============================================================================
+
+// Where the first column of a file with this name is, in any case; -1 if there is none
+const columnAt = (headers, name) => headers.findIndex(h => h.toLowerCase() === name.toLowerCase());
+
+/**
+ * The columns of a file with the names of summary columns of one effect type. A level of a CI says nothing by itself, nor
+ * does a distribution that is a number (a distance): a group has such columns if one of them has a value, or `dist` a word.
+ * @returns {{ group: object, field: string, idx: number }[]}  field: of row._summary; idx: of the column
+ */
+function summaryNamed(headers, rows, type) {
+  const at = name => columnAt(headers, name);
+  return (effectProfiles[type].groups ?? []).flatMap(group => {
+    const columns = Object.keys(SUMMARY_COLUMNS).map(field => ({ group, field, idx: at(summaryColumn(field, group)) })).filter(c => c.idx >= 0);
+    const says = ({ field, idx }) => field === "dist" ? rows.some(r => !isMissingText(r[idx]) && !isNumberLike(r[idx])) : field !== "level";
+    return columns.some(says) ? columns : [];
+  });
+}
+
+/**
+ * Those of them that hold summaries: all, if at least one row lacks a mean or SD that the type needs, and otherwise none,
+ * as such a name is then that of a moderator.
+ */
+export function summaryColumnsOf(headers, rows, type) {
+  const needed = (effectProfiles[type].groups ?? []).flatMap(g => [g.mean, g.sd]).filter(Boolean).map(name => columnAt(headers, name));
+  return rows.some(r => needed.some(i => i < 0 || isMissingText(r[i]))) ? summaryNamed(headers, rows, type) : [];
+}
+
+/**
+ * What a CSV file holds of the summaries of these rows of the table: only the columns that have something in them. Like
+ * the values of another effect type (row._kept), the summaries of groups that this type does not have are not written.
+ * @returns {{ names: string[], cells: string[][] }}  the column names, and their cells for each row
+ */
+export function summaryExport(rows) {
+  const groups = effectProfiles[tableType()].groups ?? [];
+  const texts = rows.map(row => Object.fromEntries(groups.flatMap(group => {
+    const summary = row._summary?.[group.key];
+    if (!summary) return [];
+    return Object.keys(SUMMARY_COLUMNS).map(field => {
+      const text = field === "dist" ? writeDist(summary.dist, summary.anyway) : summary[field] ?? "";
+      return [summaryColumn(field, group), isMissingText(text) ? "" : text.trim()];
+    });
+  })));
+  const names = groups.flatMap(group => Object.keys(SUMMARY_COLUMNS).map(field => summaryColumn(field, group)))
+    .filter(name => texts.some(t => t[name]));
+  return { names, cells: texts.map(t => names.map(name => t[name] ?? "")) };
+}
+
+// The summary of one row of a file, as setSummary() takes it
+function rowSummary(columns, values) {
+  const summary = {};
+  for (const { group, field, idx } of columns) {
+    const text = values[idx];
+    if (!isMissingText(text)) Object.assign(summary[group.key] ??= {}, field === "dist" ? readDist(text) : { [field]: text });
+  }
+  return summary;
+}
+
+// =============================================================================
 // CSV IMPORT — preview helpers
 // classifyColumns and refreshPreviewUI are used by the import preview dialog.
 // The full previewCSV / commitImport / cancelImport orchestration lives in
@@ -769,24 +884,28 @@ export function collectStudies(extraMods = []) {
 // =============================================================================
 
 /**
- * Classify CSV headers against the chosen effect profile.
- * @returns {{ matched: string[], missing: string[], modCols: string[],
+ * Classify the columns of a CSV file for the chosen effect type. A mean or SD that is no column, but that the summary
+ * columns can give, is not missing.
+ * @returns {{ matched: string[], summary: string[], missing: string[], modCols: string[],
  *             structural: string[], confidence: "full"|"partial"|"none" }}
  */
-function classifyColumns(headers, type) {
+function classifyColumns(headers, rows, type) {
   const profile    = effectProfiles[type];
   const structural = new Set(["study", "group", "cluster"]);
   const lowerHdr   = new Set(headers.map(h => h.toLowerCase()));
 
+  const found      = new Set(summaryColumnsOf(headers, rows, type).map(c => c.idx));
+  const summary    = headers.filter((_, i) => found.has(i));                    // in the order of the file
+  const given      = givenBySummary(profile, lowerHdr);
   const matched    = profile.inputs.filter(i =>  lowerHdr.has(i.toLowerCase()));
-  const missing    = profile.inputs.filter(i => !lowerHdr.has(i.toLowerCase()));
-  const modCols    = mapColumns(headers, [...structural, ...profile.inputs]).modCols.map(c => c.name);
+  const missing    = profile.inputs.filter(i => !lowerHdr.has(i.toLowerCase()) && !given.includes(i));
+  const modCols    = mapColumns(headers, [...structural, ...profile.inputs, ...summary]).modCols.map(c => c.name);
   const structCols = headers.filter(h =>  structural.has(h.toLowerCase()));
 
-  const score      = profile.inputs.length > 0 ? matched.length / profile.inputs.length : 0;
+  const score      = profile.inputs.length > 0 ? (profile.inputs.length - missing.length) / profile.inputs.length : 0;
   const confidence = score === 1 ? "full" : score > 0 ? "partial" : "none";
 
-  return { matched, missing, modCols, structural: structCols, confidence };
+  return { matched, summary, missing, modCols, structural: structCols, confidence };
 }
 
 // An input of the table holds one line, and would join the lines of a cell without a space
@@ -861,11 +980,24 @@ function previewMessages(type) {
   const unnamed = headers.map((h, i) => !h && rows.some(r => r[i]) ? i + 1 : 0).filter(Boolean);
   if (unnamed.length)
     notes.push(`Not imported, because ${unnamed.length === 1 ? "it has" : "they have"} no column name: column ${unnamed.join(", ")}.`);
-  const known = new Set(["study", "group", "cluster", ...(mvHeaders ? ["study_id", "outcome_id"] : []), ...effectProfiles[type].inputs].map(c => c.toLowerCase()));
+  const { summary, confidence } = classifyColumns(headers, rows, type);
+  if (!_cb.importsToMV()) {
+    if (summary.length)
+      notes.push(`Read as what a study reports in place of a mean or SD (marked ±): ${summary.join(", ")}. A column among these that is a moderator needs another name in the file.`);
+    // The same names as moderators: a study that a wrong summary left out of the table is in again
+    const asModerators = summary.length || !rows.length ? [] : summaryNamed(headers, rows, type)
+      .filter(c => c.field !== "dist" || rows.some(r => !isMissingText(r[c.idx]) && !isNumberLike(r[c.idx])));
+    if (asModerators.length) {
+      const what = effectProfiles[type].groups.some(g => g.mean) ? "mean and SD" : "SD";
+      const names = headers.filter((_, i) => asModerators.some(c => c.idx === i));
+      notes.push(`Imported as moderators, because every row has its ${what}: ${names.join(", ")}.`);
+    }
+  }
+  const known = new Set(["study", "group", "cluster", ...(mvHeaders ? ["study_id", "outcome_id"] : []), ...effectProfiles[type].inputs, ...summary].map(c => c.toLowerCase()));
   const lower = headers.map(h => h.toLowerCase());
   for (const name of new Set(headers.filter((h, i) => known.has(lower[i]) && lower.indexOf(lower[i]) < i)))
     notes.push(`There is more than one column “${name}”: the first is used, the others become moderators.`);
-  if (!mvHeaders && classifyColumns(headers, type).confidence === "none")
+  if (!mvHeaders && confidence === "none")
     notes.push("No column has the name of an input. The first row of the file must hold the column names.");
   return { problems, notes };
 }
@@ -874,7 +1006,7 @@ function previewMessages(type) {
 export function refreshPreviewUI(type) {
   if (!_pendingImport) return;
   const { headers, rows } = _pendingImport.parsed;
-  const cls = classifyColumns(headers, type);
+  const cls = classifyColumns(headers, rows, type);
 
   const confEl = document.getElementById("previewConfidence");
   const isAutoDetected = _pendingImport.tied && type === _pendingImport.detectedType;
@@ -892,7 +1024,7 @@ export function refreshPreviewUI(type) {
   confEl.textContent = confText[displayConf];
   confEl.className   = `badge-pill conf-${displayConf}`;
 
-  const lowerMatched    = new Set(cls.matched.map(c => c.toLowerCase()));
+  const lowerMatched    = new Set([...cls.matched, ...cls.summary].map(c => c.toLowerCase()));
   const lowerStructural = new Set(cls.structural.map(c => c.toLowerCase()));
 
   function colClass(h) {
@@ -905,6 +1037,7 @@ export function refreshPreviewUI(type) {
   let chips = "";
   cls.structural.forEach(c => chips += `<span class="badge-pill chip-ignored">${escapeHTML(c)}</span>`);
   cls.matched.forEach(c    => chips += `<span class="badge-pill chip-matched">✓ ${escapeHTML(c)}</span>`);
+  cls.summary.forEach(c    => chips += `<span class="badge-pill chip-matched">± ${escapeHTML(c)}</span>`);
   cls.missing.forEach(c    => chips += `<span class="badge-pill chip-missing">✗ ${escapeHTML(c)}</span>`);
   cls.modCols.forEach(c    => chips += `<span class="badge-pill chip-moderator">~ ${escapeHTML(c)}</span>`);
   document.getElementById("previewMapping").innerHTML = chips;
@@ -1032,8 +1165,8 @@ export function updatePendingDecimal(decimal) {
 
 /**
  * Phase 2 — commit the parsed CSV to the table.
- * Infers moderators, rebuilds the table, and dismisses the preview.
- * Returns the list of required columns absent from the CSV (may be empty).
+ * Infers moderators, rebuilds the table with the summaries of its rows, and dismisses the preview.
+ * Returns the list of required columns that are absent from the CSV and that no summary column can give (may be empty).
  * @returns {string[]} missingCols
  */
 export function commitImport() {
@@ -1046,7 +1179,8 @@ export function commitImport() {
 
   commitPendingDelete();   // else its timer could remove the risk-of-bias ratings of an imported study
 
-  const { headerMap, modCols } = mapColumns(headers, ["study", "group", "cluster", ...profile.inputs]);
+  const summaryCols = summaryColumnsOf(headers, rows, type);
+  const { headerMap, modCols } = mapColumns(headers, ["study", "group", "cluster", ...profile.inputs, ...summaryCols.map(c => headers[c.idx])]);
 
   // Infer moderator types and register them
   clearModerators();
@@ -1070,12 +1204,14 @@ export function commitImport() {
     v.push(values[headerMap["group"]]   ?? "");
     v.push(values[headerMap["cluster"]] ?? "");
     modColumns().forEach(m => v.push(values[modCols.find(c => c.name === m.name).idx] ?? ""));
-    addRow(v);
+    const row = addRow(v);
+    if (summaryCols.length) setSummary(row, rowSummary(summaryCols, values));
   });
 
   cancelImport();
 
-  return profile.inputs.filter(c => !(c.toLowerCase() in headerMap));
+  const given = givenBySummary(profile, new Set(headers.map(h => h.toLowerCase())));
+  return profile.inputs.filter(c => !(c.toLowerCase() in headerMap) && !given.includes(c));
 }
 
 /** Dismiss the preview panel and reset the file input. */

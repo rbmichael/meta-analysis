@@ -36,6 +36,8 @@ const ANALYSES = {
   "multivariate CS": { mv: MV.slice(0, 6), set: { mvRho: "0" } },
   "two studies": { type: "SMD", rows: [["A", 5, 1, 20, 4, 1.2, 22, "", ""], ["B", 5.5, 1.1, 30, 4.9, 1, 31, "", ""]] },
   "selection model": { type: "GENERIC", rows: generic(10), set: { selMode: "mle", selWeightFn: "power", bayesPreset: "sceptical" } },
+  medians: { type: "MD", rows: [["M1", "", "", 30, 8, 2, 28, "", "a"], ["M2", 9, "", 40, 8.4, 2.2, 41, "", "b"], ["M3", 10.1, 2.4, 35, 8.8, 2.1, 33, "", "c"], ["M4", "", "", 52, 7.7, "", 50, "", "d"], ["M5", 9.6, 2, 44, 9.1, 1.9, 45, "", "a"]], set: { ciMethod: "KH" },
+    summaries: [[1, "1", { q1: "8.1", med: "9.5", q3: "11" }], [2, "1", { se: "0.35" }], [4, "1", { min: "4.2", q1: "7", med: "8.6", q3: "10.9", max: "17", dist: "lognormal" }], [4, "2", { q1: "6", med: "6.2", q3: "9.9", anyway: true }]] },
   means: { type: "MD_paired", rows: [["P1", 10, 2.2, 12, 2, 30, "", "", ""], ["P2", 11, 3.1, 15, 3.5, 40, "", "", ""], ["P3", 8, 2, 9, 1.8, 25, "", "", ""]], set: { tauMethod: "DL" } },
 };
 
@@ -62,6 +64,13 @@ const type = a => {
   if (a.mv) fillMV(a.mv.map((r, i) => a.values ? [...r, a.values[i]] : r), a.mods);
   else {
     fill(a.type, a.rows);
+    // A median, SE or CI, through its window: [row, key of the group, values]
+    for (const [row, key, values] of a.summaries ?? []) {
+      $("inputTable").rows[row].querySelector(".convert-btn").click();
+      for (const [field, value] of Object.entries(values)) if (value === true) $(`conv-${key}-${field}`).click(); else choose(`conv-${key}-${field}`, value);
+      $("convertApply").click();
+      if (!$("inputTable").rows[row].querySelector("input[data-from]")) throw new Error(`row ${row}: no mean or SD came out of ${JSON.stringify(values)}`);
+    }
     for (const [name, v] of Object.entries(a.mods ?? {})) addModerator(name, v.slice(0, a.rows.length));
     for (const [name, v] of Object.entries(a.scale ?? {})) addModerator(name, v, "scaleMod");
     if (a.interaction) { [$("interactTermA").value, $("interactTermB").value] = a.interaction; $("addInteraction").click(); }
@@ -102,8 +111,8 @@ if (process.argv[2] === "fresh") {
 }
 
 const PART = process.argv[2];
-const FROM_SESSION = ["everything", "multivariate CS", "location-scale", "Mantel-Haenszel", "multivariate UN", "GLMM", "means", "GLMM regression", "selection model"];
-const FROM_CSV     = ["odds ratios", "regression", "multivariate UN", "fewer studies", "multivariate CS", "GLMM", "two studies"];
+const FROM_SESSION = ["everything", "multivariate CS", "location-scale", "Mantel-Haenszel", "multivariate UN", "GLMM", "medians", "means", "GLMM regression", "selection model"];
+const FROM_CSV     = ["odds ratios", "regression", "multivariate UN", "fewer studies", "multivariate CS", "GLMM", "medians", "two studies"];
 const queue = PART === "2" ? [...new Set([...FROM_SESSION, ...FROM_CSV])] : Object.keys(ANALYSES), fresh = {}, waiting = {};
 for (const name of queue) fresh[name] = new Promise(r => { waiting[name] = r; });
 for (let i = 0; i < 3; i++) (async () => {

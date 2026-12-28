@@ -15,9 +15,9 @@ import { getProfile } from "../core/profiles.js";
 import { parseCSV, detectCsvFormat, parseNumberWithDecimal } from "../io/csv.js";
 import { goshCompute, GOSH_MAX_ENUM_K, GOSH_MAX_K, GOSH_DEFAULT_MAX_SUBSETS } from "../stats/gosh.js";
 // ── Export-parity harness imports ────────────────────────────────────────────
-import { fmt, fmtBy, fmtEst, fmtSE, fmtVar, fmtSigned, fmtInterval, fmtPct, fmtWeight, fmtIC, fmtCount, fmtBF, fmtP, fmtP_APA, fmtLevel } from "../core/format.js";
+import { fmt, fmtBy, fmtEst, fmtSE, fmtVar, fmtSigned, fmtInterval, fmtPct, fmtReported, fmtWeight, fmtIC, fmtCount, fmtBF, fmtP, fmtP_APA, fmtLevel } from "../core/format.js";
 import { runAnalysisHeadless, computeStudies, buildReportArgs } from "./analysis-headless.js";
-import { summaryData, pubBiasData, regressionData, regressionFittedData, locationScaleData, locationScaleNote, influenceData, subgroupData, studyTableData,
+import { summaryData, pubBiasData, regressionData, regressionFittedData, locationScaleData, locationScaleNote, influenceData, subgroupData, studyTableData, conversionData,
          selModelData, pCurveData, puniformData, rveData, threeLevelData, bayesData,
          mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData, regressionProblem, exactFitNote, noWaapTest, noBiasTest, noRobustBiasTest, noBeggTest, sensitivityData, clusterProblem, rveNote, robustDf } from "../io/sections.js";
 import { buildTableAPA } from "../io/report.js";
@@ -37,6 +37,7 @@ import fixtureMvUn  from "./fixtures/fixture_mv_unstructured.mjs";
 import fixtureBinaryBias from "./fixtures/fixture_binary_bias.mjs";
 import fixtureGlmm       from "./fixtures/fixture_glmm.mjs";
 import fixtureGlmmReg    from "./fixtures/fixture_glmmRegression.mjs";
+import fixtureConvert    from "./fixtures/fixture_convert.mjs";
 import fixtureLocScale, { perModerator as fixtureLocScaleTests } from "./fixtures/fixture_location_scale.mjs";
 
 // Tolerances vary by field:
@@ -9176,7 +9177,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
   function sectionHtml(name, reportArgs) {
     if (name === "summary") {
       const d = summaryData(reportArgs);
-      return buildTableAPA(1, d.subtitle, d.headers, d.rows, d.note ?? "");
+      return (d.conversion?.text ?? "") + buildTableAPA(1, d.subtitle, d.headers, d.rows, d.note ?? "");
     }
     if (name === "pubBias") {
       const d = pubBiasData(reportArgs);
@@ -9207,6 +9208,10 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
     if (name === "studyTable") {
       const d = studyTableData(reportArgs);
       return buildTableAPA(1, d.subtitle, d.headers, [...d.rows, d.pooledRow], d.note);
+    }
+    if (name === "conversion") {
+      const d = conversionData(reportArgs);
+      return d ? buildTableAPA(1, d.subtitle, d.headers, d.rows, d.note) : "";
     }
     if (name === "selModel") {
       const d = selModelData(reportArgs);
@@ -9388,6 +9393,7 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
   runParityFixture(fixtureGlmmReg);
   runParityFixture(fixtureLocScale);
   runParityFixture(fixtureLocScaleTests);
+  runParityFixture(fixtureConvert);
 
   console.log(parityPass
     ? "\n✅ ALL EXPORT PARITY TESTS PASSED"
@@ -9729,6 +9735,9 @@ for (const [name, benchmarks, run] of [["P-CURVE", PCURVE_BENCHMARKS, pCurve], [
       [999999.9999, sci("1.00", "⁶")], [-10786256711909864, sci("-1.08", "¹⁶")]]],
     ["fmtEst", fmtEst, [[-0.0342, "-0.034"], [0.0002, "0.00020"], [-0.00004, "-0.000040"], [0.000499, "0.00050"], [0.000001, "0.0000010"], [0.000213, "0.00021"], [-0.0000072, "-0.0000072"], [0.000996, "0.001"], [0.0006, "0.00060"], [-0.00099, "-0.00099"], [0.001, "0.001"], [0.00000096, sci("9.60", "⁻⁷")], [-4e-11, sci("-4.00", "⁻¹¹")],
       [1e-17, "0.000"], [-1e-17, "0.000"], [0, "0.000"], [Infinity, "∞"], [-Infinity, "-∞"], [NaN, "—"], [12345678, sci("1.23", "⁷")]]],
+    // All digits of a typed number: String() gives them, but its exponents have another form here
+    ["fmtReported", fmtReported, [[5, "5"], [7.20, "7.2"], [100, "100"], [0, "0"], [-0, "0"], [-3.50, "-3.5"], [0.0125, "0.0125"], [36.9862, "36.9862"], [1234567, "1234567"], [-1236567.25, "-1236567.25"], [0.0000012, "0.0000012"],
+      [1e-7, sci("1", "⁻⁷")], [-1.25e-7, sci("-1.25", "⁻⁷")], [1e20, "100000000000000000000"], [1.5e21, sci("1.5", "²¹")], [NaN, "—"], [undefined, "—"], [Infinity, "—"]]],
     ["fmtPct", fmtPct, [[41.133, "41.1%"], [100, "100.0%"], [0, "0.0%"], [-0, "0.0%"], [-0.01, "0.0%"], [NaN, "—"], [null, "—"]]],
     ["fmtWeight", fmtWeight, [[12.34, "12.3%"], [0.06, "0.1%"], [0.004, "<0.1%"], [1e-9, "<0.1%"], [0, "0.0%"], [NaN, "—"], [undefined, "—"]]],
     ["fmtIC", fmtIC, [[80.212, "80.21"], [-0.001, "0.00"], [NaN, "—"]]],

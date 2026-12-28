@@ -150,6 +150,7 @@
 }
 /* Targets of at least 24 by 24 px (WCAG 2.2) */
 @media (max-width: 1365.98px), (pointer: coarse) {
+  .convert-btn,
   .remove-btn,
   .clear-btn,
   .export-btn,

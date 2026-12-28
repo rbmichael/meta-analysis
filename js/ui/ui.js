@@ -44,7 +44,8 @@
 //                     report.js, session.js, autosave.js,
 //                     export.js, io.js, help.js, utils.js,
 //                     ui-table.js, ui-render.js, ui-state.js,
-//                     ui-mv.js, ui-nav.js
+//                     ui-mv.js, ui-nav.js, ui-convert.js
+//   ui-convert.js   → profiles.js, format.js, ui-state.js, ui-table.js, ui-settings.js, ui-a11y.js, help-labels.js
 //   ui-mv.js        → multivariate.js, utils.js, format.js, utils-html.js,
 //                     plotThemes.js, export.js, io.js, ui-table.js
 //   ui-nav.js       (no imports — pure DOM factory)
@@ -149,7 +150,7 @@ function getGuide()      { return (_guideMod      ??= import(`./guide.js${_cb}` 
 function getOnboarding() { return (_onboardingMod ??= import(`./onboarding.js${_cb}`).catch(e => { _onboardingMod = null; throw e; })); }
 import { serializeSession, parseSession, missingInputCols } from "../io/session.js";
 import { saveDraft, loadDraft, clearDraft, isOtherDraft, draftStillStored, storedItem, storeItem, DRAFT_KEY } from "../io/autosave.js";
-import { qPvalue, CLES_ROUGH, rveDirection, MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, clusterNote, correctionName, biasCorrectionNote, biasLowDfNote, noSpreadNote, rveNote, robustT, noRobustBiasTest, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, locationScaleNote, orwinNotCalculated, trimFillProblem, pubBiasIvNote,
+import { qPvalue, CLES_ROUGH, rveDirection, MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, clusterNote, correctionName, biasCorrectionNote, biasLowDfNote, noSpreadNote, rveNote, robustT, noRobustBiasTest, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, locationScaleNote, orwinNotCalculated, trimFillProblem, conversionNote, withoutEstimatedRow, pubBiasIvNote,
          regressionProblem, regressionBubbleNote, glmmForestNote, cumulativeNote, orchardNote, arrowNote, h2, seName } from "../io/sections.js";
 import { downloadBlob, readTextFile, serializeCSV } from "../io/io.js";
 import { renderLocationScalePanel, renderRegressionPanel,
@@ -159,7 +160,7 @@ import { renderLocationScalePanel, renderRegressionPanel,
          buildSensitivityHTML, buildSubgroupHTML, renderGoshInfo,
          formatContrastResult, renderPermResults, buildTag, renderConvergenceBadge, buildGLMMPooledHTML, hBtn }
   from "./ui-render.js";
-import { validateRow, gatherSessionState, readRveRho, isEmptyRow, tableType } from "./ui-state.js";
+import { validateRow, gatherSessionState, readRveRho, isEmptyRow, tableType, typedValue } from "./ui-state.js";
 import { NOTHING_TO_RUN } from "./ui-warnings.js";
 import { announce, byKeyboard, focusFirst, focusSpot, passFocus, rescueFocus, scrollBehavior, watchContent, watchInputTable, watchMessage } from "./ui-a11y.js";
 import { whileBusy } from "./ui-busy.js";
@@ -169,8 +170,9 @@ import { initTable, moderators, doAddModerator, clearModerators,
          updateTableHeaders, addRow, commitPendingDelete,
          updateValidationWarnings, revalidateTable, collectStudies, ensureModColumn, removeModColumn, modColumns,
          refreshPreviewUI, previewCSV, commitImport, cancelImport, getPendingImport,
-         reparseWithDelimiter, updatePendingDecimal, changeTableType, setKept, offerUndo, dropUndoOffer, msgModeratorRemoved }
+         reparseWithDelimiter, updatePendingDecimal, changeTableType, setKept, setSummary, summaryColumnsOf, summaryExport, offerUndo, dropUndoOffer, msgModeratorRemoved }
   from "./ui-table.js";
+import { initConvert, isConvertOpen, closeConvert } from "./ui-convert.js";
 import { runAnalysisHeadless, selectionLabel } from "../tests/analysis-headless.js";
 
 const USE_EXAMPLES = new URLSearchParams(window.location.search).has("tests");
@@ -330,8 +332,8 @@ async function showHelp(anchorEl, key) {
   _helpTitle.textContent = entry.title;
   _helpBody.textContent  = entry.body;
 
-  // Show/hide "More detail →" cross-link to guide
-  const guideId = HELP_TO_GUIDE[key];
+  // Show/hide "More detail →" cross-link to guide. Not from the window for a median, SE or CI, which would stay over the guide
+  const guideId = anchorEl.closest("#convertWindow") ? null : HELP_TO_GUIDE[key];
   if (guideId) {
     _helpGuideLink.style.display = "";
     _helpGuideLink.onclick = (e) => {
@@ -902,6 +904,7 @@ function _applyModeToggle() {
   document.getElementById("mvTableWrap").style.display       = isMV ? ""     : "none";
   document.getElementById("mvAddRow").style.display          = isMV ? ""     : "none";
   _nameImportButton();
+  refreshPreviewUI(document.getElementById("previewEffectType").value);   // its notes differ between the two tables
   _closeAllPopovers();
 }
 
@@ -1013,11 +1016,12 @@ function _restore(session) {
 }
 document.getElementById("previewCancel").addEventListener("click", cancelImport);
 
-// Escape closes what is on top, and only that: help, then a settings panel, then the import preview
+// Escape closes what is on top, and only that: help, then the window for a median, SE or CI, a settings panel, the import preview
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape" || e.defaultPrevented) return;
   if (document.querySelector(".onboarding-tip")?.style.display === "") return;     // the tour closes itself
   if (_helpPopover.style.display === "block") hideHelp();
+  else if (isConvertOpen()) closeConvert();
   else if (document.querySelector(".settings-popover:not([hidden])")) _closeAllPopovers();
   else if (document.getElementById("importPreview").style.display !== "none") cancelImport();
   else return;
@@ -1141,6 +1145,12 @@ document.addEventListener("keydown", e => {
   const tag = (document.activeElement?.tagName ?? "").toUpperCase();
   const inEditable = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT"
     || document.activeElement?.isContentEditable;
+
+  // While the window for a median, SE or CI is open, no shortcut acts on the page behind it
+  if (isConvertOpen()) {
+    if ((e.ctrlKey || e.metaKey) && (e.key === "Enter" || (e.shiftKey && e.key.toLowerCase() === "c"))) e.preventDefault();
+    return;
+  }
 
   // Ctrl/Cmd+Enter — run and show results
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === "Enter") {
@@ -1989,7 +1999,9 @@ function applySession(session) {
     v.push(row.group ?? "");
     v.push(row.cluster ?? "");
     modColumns().forEach(m => v.push(own(row.moderators, m.name) ?? ""));
-    setKept(addRow(v), row.kept);
+    const tr = addRow(v);
+    setKept(tr, row.kept);
+    setSummary(tr, row.summary);
   });
   if (!savedStudies.length) addRow();   // a table without a row has nowhere to type
 
@@ -2123,14 +2135,32 @@ function exportCSV() {
 
   const profile = effectProfiles[tableType()];
 
-  const headers = ["Study", ...profile.inputs, "Group", "Cluster", ...modColumns().map(m => m.name)];
+  const tableRows = [...document.querySelectorAll("#inputTable tr")].slice(1).filter(r => !r.classList.contains("row-pending-delete"));
+  // What studies report in place of means and SDs comes before the moderators: where no mean or SD is lacking, such a
+  // column is read back as a moderator, in the same place
+  const summaries = summaryExport(tableRows);
+  const beforeMods = 1 + profile.inputs.length + 2;
+  const headers = ["Study", ...profile.inputs, "Group", "Cluster", ...summaries.names, ...modColumns().map(m => m.name)];
   const rows    = [];
 
-  document.querySelectorAll("#inputTable tr").forEach((r, i) => {
-    if (i === 0 || r.classList.contains("row-pending-delete")) return; // skip header row
-    const vals = [...r.querySelectorAll("input")].map(x => x.value);
+  tableRows.forEach((r, i) => {
+    const vals = [...r.querySelectorAll("input")].map(typedValue);     // blank for a calculated mean or SD: it was not reported
+    vals.splice(beforeMods, 0, ...summaries.cells[i]);
     if (vals.some(v => v !== "")) rows.push(vals);
   });
+
+  // Each moderator with the name, in any case, of a summary column that the file has, or that would be read back as one
+  // (such as se), gets another name: else the one would be read for the other
+  const lower = name => name.toLowerCase();
+  const reserved = new Set([...summaries.names, ...summaryColumnsOf(headers, rows, tableType()).map(c => headers[c.idx])].map(lower));
+  const used = new Set(headers.map(lower));
+  for (let i = beforeMods + summaries.names.length; i < headers.length; i++) {
+    if (!reserved.has(lower(headers[i]))) continue;
+    let name = `${headers[i]} (moderator)`;
+    for (let n = 2; used.has(lower(name)); n++) name = `${headers[i]} (moderator ${n})`;
+    used.add(lower(name));
+    headers[i] = name;
+  }
 
   downloadBlob(serializeCSV(headers, rows), "meta_data.csv", "text/csv;charset=utf-8;");
 }
@@ -2270,7 +2300,11 @@ function init() {
     clearScaleModerators: () => { scaleModerators = []; renderScaleModTags(); },
     undoable,
     onPreviewChanged: _nameImportButton,
+    importsToMV: _importsToMV,
   });
+
+  // The window for a median, SE or CI (ui-convert.js)
+  initConvert({ undoable, markStale, scheduleSave });
 
   // Inject callbacks into ui-mv.js (required before MV table or session operations)
   initMV({
@@ -3318,6 +3352,13 @@ function _renderPooledPanel(ctx) {
        </div>`
     : "";
 
+  // Means and SDs from a median, SE or CI: which studies, and the result without those with estimates
+  const conversion = conversionNote({ studies, profile });
+  const conversionHTML = conversion
+    ? `<div class="reg-note${conversion.severity === "info" ? "" : " reg-warn"}" style="margin:2px 0 6px">${conversion.severity === "info" ? "ℹ" : "⚠"} ${escapeHTML(conversion.text)}</div>`
+    : "";
+  const without = withoutEstimatedRow({ ...ctx, ciLevel: fmtLevel(alpha).slice(0, -1) });
+
   const methodLabel = m.isMH ? "MH" : m.isPeto ? "Peto" : "";
   const clusterWarning = clusterProblem(m, studies);
   const clusterBanner = hasClusters
@@ -3355,7 +3396,7 @@ function _renderPooledPanel(ctx) {
   const analysisScaleFELine = analysisScaleLabel
     ? `<div class="result-log-note">${analysisScaleLabel}: ${fmtEst(m.FE)} | SE = ${fmtEst(m.seFE)} | ${ciLbl} ${fmtInterval(m.FE - feZ * m.seFE, m.FE + feZ * m.seFE)}</div>`
     : "";
-  document.getElementById("results").innerHTML = warningHTML + clusterBanner + (isGLMM ? buildGLMMPooledHTML({ m, profile, studies, method, ciMethod, alpha }) : isMHorPeto ? `
+  document.getElementById("results").innerHTML = warningHTML + conversionHTML + clusterBanner + (isGLMM ? buildGLMMPooledHTML({ m, profile, studies, method, ciMethod, alpha }) : isMHorPeto ? `
     <div class="result-re-primary">
       <span class="result-label">${profile.label} (${methodLabel})</span>
       <span class="result-re-value">${fmtEst(FE_disp)}</span>
@@ -3382,6 +3423,7 @@ function _renderPooledPanel(ctx) {
     </div>
     ${logScaleRELine}${analysisScaleRELine}
     ${useTF && mAdjusted ? `<div class="result-re-adjusted">RE (adjusted): <b>${fmtEst(RE_adj_disp)}</b>${hasClusters ? ` <span class="result-note">(cluster-robust not applied to imputed studies)</span>` : ""}</div>` : ""}
+    ${without ? `<div class="result-re-adjusted">${escapeHTML(without.join(": "))}</div>` : ""}
     <div class="result-stat-row">
       <span class="result-row-label">Test of pooled effect</span>
       <span class="result-stat-value">${m.dist === "t" ? `<em>t</em>(${m.df})` : "<em>z</em>"} = ${fmt(m.stat)}, <em>p</em> ${fmtPval(m.pval)}</span>
@@ -3559,7 +3601,7 @@ function _renderForestAndBubbles(ctx) {
   const cles = clesOf(type, m);
 
   appState.reportArgs = {
-    studies: all, m, ivMethod: ctx.ivMethod, mIV: ctx.mIV, profile, reg, ls,
+    studies: all, m, ivMethod: ctx.ivMethod, mIV: ctx.mIV, withoutEstimated: ctx.withoutEstimated, profile, reg, ls,
     tf, egger, begg, fatpet, petpeese, fsn, tes, waap, cles, pcurve, puniform,
     harbord, peters, deeks, ruecker, rueckerTau2, hc, baujatResult,
     influence, subgroup, method, ciMethod,

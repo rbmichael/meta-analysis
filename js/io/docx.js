@@ -20,7 +20,7 @@ import { serializeSVG, liveSVG, plotShown, collectPagedSVGs } from "./export.js"
 import { adjustPvals } from "../stats/regression.js";
 import { collectCitations, mvCitations, references } from "./citations.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
-         influenceData, subgroupData, studyTableData, regressionData,
+         influenceData, subgroupData, studyTableData, conversionData, regressionData,
          regressionFittedData, locationScaleData, locationScaleNote, permutationData, regressionProblem,
          rveData, threeLevelData, sensitivityData, LOO_TOO_FEW, figureTexts, ciMethodName,
          pooledK,
@@ -236,6 +236,8 @@ function citationToRunXML(htmlStr, linkMgr) {
 // ---------------------------------------------------------------------------
 // headers : string[]
 // rows    : Array<Array<string>>  — each inner string is pre-built OOXML run XML
+// largest : font size to start with, in half-points
+// plain   : the note is shown as it is, because it has names that a user typed: <em> in it is no markup
 // Returns an array of XML string chunks (title para, subtitle para, tbl, note para).
 
 const TABLE_W = 9360; // twips; 6.5" usable width
@@ -246,8 +248,8 @@ const textW = (s, isBold) => [...s].reduce((w, c) =>
   w + (c === "W" ? 240 : /[ .,;:'|!ijltfI\-()[\]·]/.test(c) ? 75 : /[A-Zmw%—+=<>≥≤]/.test(c) ? 165 : 120), 0) * (isBold ? 1.07 : 1);
 
 // Column widths by content, and the font size in half-points. No word or interval is broken and only the widest columns wrap.
-// The font is smaller if the table does not fit otherwise. headers, rows: run XML of each cell
-function columnLayout(headers, rows) {
+// The font is smaller if the table does not fit otherwise. headers, rows: run XML of each cell; largest: the font size to start with
+function columnLayout(headers, rows, largest) {
   const measure = xml => {
     const s = [...(xml || "").matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map(r => r[1]).join("").replace(/&\w+;/g, "&");
     const b = /<w:b\/>/.test(xml);
@@ -260,7 +262,7 @@ function columnLayout(headers, rows) {
   });
   const sum = a => a.reduce((s, v) => s + v, 0);
   let size, cols;
-  for (size of [24, 22, 20, 18, 16]) {
+  for (size of [24, 22, 20, 18, 16].filter(s => s <= largest)) {
     const width = w => w * size / 24 + 2 * cellMargin(size) + 40;        // 40: room for error
     cols = cells.map(c => ({ min: width(c.min), body: width(c.body), full: width(c.full) }));
     if (sum(cols.map(c => c.min)) <= TABLE_W) break;
@@ -277,9 +279,9 @@ function columnLayout(headers, rows) {
   return { size, widths: capped(lo).map(v => Math.floor(v * scale)) };
 }
 
-function apaTableDocx(tableNum, subtitle, headers, rows, note) {
+function apaTableDocx(tableNum, subtitle, headers, rows, note, { largest = 24, plain = false } = {}) {
   const headerXML = headers.map(h => richRuns(h, { bold: true }));
-  const { size, widths } = columnLayout(headerXML, rows);
+  const { size, widths } = columnLayout(headerXML, rows, largest);
   const pPr       = size < 24 ? `<w:pPr><w:pStyle w:val="APATableText${size}"/></w:pPr>` : "";
   const tcW       = i => `<w:tcW w:w="${widths[i]}" w:type="dxa"/>`;
   const gridCols  = widths.map(w => `<w:gridCol w:w="${w}"/>`).join("");
@@ -318,7 +320,7 @@ ${bodyRowsXML}
 </w:tbl>`;
 
   const notePara = note
-    ? `<w:p><w:pPr><w:pStyle w:val="APANote"/></w:pPr>${italic("Note.")}${richRuns(" " + note)}</w:p>`
+    ? `<w:p><w:pPr><w:pStyle w:val="APANote"/></w:pPr>${italic("Note.")}${(plain ? run : richRuns)(" " + note)}</w:p>`
     : "";
 
   return [
@@ -368,6 +370,7 @@ function docSummary(args, ctx) {
     paraText("Summary", "Heading1"),
     introText(d.settings),
     ...convWarnPara(d.missingR),
+    ...convWarnPara(d.conversion),
     ...convWarnPara(d.cluster),
     ...convWarnPara(d.convergence),
     ...apaTableDocx(ctx.nextTable(), d.subtitle, d.headers,
@@ -476,6 +479,16 @@ function docStudyTable(args, ctx) {
     paraText("Study-Level Results", "Heading1"),
     ...apaTableDocx(ctx.nextTable(), d.subtitle,
       d.headers, bodyRows, d.note),
+  ];
+}
+
+// Means and SDs from a median, SE or CI
+function docConversion(args, ctx) {
+  const d = conversionData(args);
+  if (!d) return [];
+  return [
+    paraText(d.title, "Heading1"),
+    ...apaTableDocx(ctx.nextTable(), d.subtitle, d.headers, d.rows.map(r => r.map(c => run(c))), d.note, { largest: 20, plain: true }),   // 10 pt: two columns with sentences
   ];
 }
 
@@ -906,6 +919,7 @@ export async function buildDocx(args) {
 
     // Individual studies table
     ...docStudyTable(docArgs, ctx),
+    ...docConversion(docArgs, ctx),
 
     // Profile likelihood
     ...(() => {
@@ -1094,7 +1108,7 @@ export async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 
 //
 // Sections supported: summary | pubBias | regression | locationScale | influence |
 //                     selModel | pCurve | pUniform | rve | threeLevel | bayes |
-//                     subgroup | studyTable
+//                     subgroup | studyTable | conversion
 // (Bayes is image-gated inside docBayes: it returns "" unless reportArgs.getImgs
 // supplies figures.)
 //
@@ -1120,6 +1134,7 @@ export function docSectionXML(sectionName, reportArgs) {
     case "influence":  chunks = docInfluence(args, ctx);       break;
     case "subgroup":   chunks = docSubgroup(args, ctx);        break;
     case "studyTable": chunks = docStudyTable(args, ctx);      break;
+    case "conversion": chunks = docConversion(args, ctx);      break;
     case "selModel":   chunks = docSelectionModel(args, ctx);  break;
     case "pCurve":     chunks = docPCurve(args, ctx);          break;
     case "pUniform":   chunks = docPUniform(args, ctx);        break;
@@ -1161,6 +1176,7 @@ export function buildDocxBodyXML(args) {
   return [
     ...docSummary(docArgs, ctx),
     ...docStudyTable(docArgs, ctx),
+    ...docConversion(docArgs, ctx),
     ...docBayes(docArgs, ctx),          // returns [] — image-gated (no getImgs)
     ...docRve(docArgs, ctx),
     ...docThreeLevel(docArgs, ctx),

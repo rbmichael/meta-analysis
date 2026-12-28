@@ -1,0 +1,170 @@
+/* ================================================================
+   THE WINDOW FOR A MEDIAN, SE OR CI (ui-convert.js)
+   Over the whole page; it scrolls if it is higher than the window.
+   ================================================================ */
+#convertWindow {
+  position: fixed;
+  inset: 0;
+  z-index: 10500;                       /* above the notices and the Undo toast */
+  display: flex;
+  overflow-y: auto;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+#convertWindow[hidden] { display: none; }
+
+/* The help of its ? buttons is above it */
+#convertWindow:not([hidden]) ~ #helpPopover { z-index: 10600; }
+
+#convertBox {
+  box-sizing: border-box;
+  width: min(54rem, 100%);
+  margin: auto;                         /* in the middle; a box that is too high starts at the top */
+  padding: 12px 14px;
+  background: var(--bg-base);
+  border: 1px solid var(--border-accent);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  font-size: var(--font-size-base);
+  overflow-wrap: anywhere;
+}
+
+#convertBox.convert-single { width: min(32rem, 100%); }
+
+.convert-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+#convertTitle {
+  margin: 0;
+  min-width: 0;
+  font-size: 1.15em;
+  font-weight: 600;
+}
+
+.convert-header .help-btn { margin-right: 6px; }
+
+.convert-intro {
+  margin: 6px 0 10px;
+  color: var(--fg-muted);
+}
+
+#convertGroups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24em), 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+#convertShared:not(:empty) { margin-bottom: 10px; }
+
+.convert-group {
+  min-width: 0;
+  margin: 0;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-sm);
+}
+
+.convert-group legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+
+/* Fields side by side, as many as there is room for. The widths are in em, so that large text gets fewer in a line */
+.convert-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 5em), 1fr));
+  gap: 6px;
+  align-items: end;                     /* a name may need two lines */
+  margin-bottom: 8px;
+}
+
+.convert-row.convert-wide { grid-template-columns: repeat(auto-fill, minmax(min(100%, 7em), 1fr)); }
+
+/* Narrow: minimum, q1 and median in one line, q3 and maximum in the next */
+@media (max-width: 600px) {
+  .convert-row.convert-quantiles { grid-template-columns: repeat(auto-fill, minmax(min(100%, 6em), 1fr)); }
+}
+
+/* The one n of a pre-post design */
+#convertShared input { width: 7em; max-width: 100%; }
+
+.convert-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  color: var(--fg-muted);
+}
+
+.convert-field input,
+.convert-field select,
+.convert-assume select {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 28px;
+  padding: 3px 6px;
+}
+
+.convert-field input,
+.convert-field select { width: 100%; }
+
+#convertBox [aria-invalid="true"] { border-color: var(--color-error); }
+
+.convert-assume {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 6px;
+}
+
+.convert-assume label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.convert-assume .help-btn { margin: 0 0 0 4px; }
+
+.convert-anyway {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.convert-anyway input { flex-shrink: 0; margin: 0; }
+
+.convert-result {
+  margin-top: 8px;
+  padding: 6px 10px;
+  background: var(--bg-surface);
+  border-left: 3px solid var(--border-accent-strong);
+  border-radius: var(--radius-xs);
+}
+
+.convert-result p { margin: 2px 0; }
+
+.convert-result .convert-problem { color: var(--color-error); }
+.convert-result .convert-warning { color: var(--color-warning); }
+
+.convert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.convert-actions button:disabled {
+  color: var(--fg-disabled);
+  border-color: var(--border-disabled);
+  background: transparent;
+  cursor: default;
+}

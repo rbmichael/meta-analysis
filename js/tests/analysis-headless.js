@@ -29,6 +29,10 @@
 // without an estimate still has a `reg`: regressionProblem() in sections.js says why it has no numbers. Every other analysis that needs a τ² estimator
 // gets `iv`, the inverse-variance fit with ML, so "GLMM" reaches none of them. The result then has ivMethod "ML" and mIV, that fit (both null for the
 // other methods), and opts.isGLMM is true (false for the other methods). If the GLMM did not converge, its numbers in m are NaN.
+//
+// Studies whose means or SDs are estimated from a median, quartiles or range (study.converted, see collectStudies() in ui-table.js): withoutEstimated is
+// the pooled result without them, { m, k, kAll }: m is that of meta() with the same settings, or null if fewer than 2 of the kAll studies are left.
+// withoutEstimated itself is null if no study has such values.
 // =============================================================================
 
 import {
@@ -42,7 +46,7 @@ import {
 } from "../stats/analysis.js";
 import { effectProfiles } from "../core/profiles.js";
 import { trimFill } from "../stats/trimfill.js";
-import { locationScaleMethod } from "../io/sections.js";
+import { hasEstimates, locationScaleMethod } from "../io/sections.js";
 
 // ── Batch helpers ─────────────────────────────────────────────────────────────
 
@@ -86,6 +90,12 @@ function _runCoreMeta(studies, opts) {
     : null;
 
   return { m, tf, tfReason, all, profileLikResult, mAdjusted, rveResult, threeLevelResult };
+}
+
+function _runWithoutEstimated(studies, profile, { method, ciMethod, alpha, isMHorPeto, isGLMM }) {
+  const rest = studies.filter(s => !hasEstimates(s, profile)), k = rest.length, kAll = studies.length;
+  if (k === kAll || isMHorPeto || isGLMM) return null;           // those are for counts, which are never estimated
+  return { m: k < 2 ? null : meta(rest, method, ciMethod, alpha), k, kAll };
 }
 
 function _runBayesBatch(studies, m, opts) {
@@ -208,7 +218,7 @@ export const selectionLabel = (mode, preset) =>
  *                    profileLikResult, mAdjusted, rveResult, threeLevelResult,
  *                    bayesResult, reMeanRef, plus all pub-bias, sensitivity, and
  *                    regression fields, plus profile and type for convenience.
- *                    ivMethod and mIV: see the module header.
+ *                    ivMethod, mIV and withoutEstimated: see the module header.
  */
 export function runAnalysisHeadless(studies, type, opts) {
   const profile = effectProfiles[type];
@@ -220,7 +230,7 @@ export function runAnalysisHeadless(studies, type, opts) {
   // Early exit on fatal error — return a partial result so the caller can
   // surface m.error without having to destructure before checking.
   if (m.error) {
-    return { m, ivMethod: null, mIV: null, tf, tfReason, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
+    return { m, ivMethod: null, mIV: null, withoutEstimated: null, tf, tfReason, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
              bayesResult: null, reMeanRef: NaN, sensitivityRows: null,
              egger: null, begg: null, petpeese: null, fatpet: null, fsn: null,
              tes: null, waap: null, pcurve: null, puniform: null,
@@ -241,7 +251,7 @@ export function runAnalysisHeadless(studies, type, opts) {
   const regression  = _runRegressionBatch(studies, opts);
 
   return {
-    m, ivMethod: opts.isGLMM ? iv.method : null, mIV: opts.isGLMM ? iv.m : null, tf, tfReason, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
+    m, ivMethod: opts.isGLMM ? iv.method : null, mIV: opts.isGLMM ? iv.m : null, withoutEstimated: _runWithoutEstimated(studies, profile, opts), tf, tfReason, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
     bayesResult, reMeanRef, sensitivityRows,
     ...pubBias,
     ...sensitivity,
@@ -289,7 +299,7 @@ export function buildReportArgs(r, settings = {}) {
   const { ciLevel = "95", mccMethod = "none",
           goshXAxis = "I2", profileLikXScale = "tau2" } = settings;
 
-  const { m, ivMethod, mIV, tf, tfReason, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
+  const { m, ivMethod, mIV, withoutEstimated, tf, tfReason, all, profileLikResult, mAdjusted, rveResult, threeLevelResult,
           bayesResult, egger, begg, fatpet, petpeese, fsn, tes, waap, pcurve,
           puniform, harbord, peters, deeks, ruecker, rueckerTau2, hc, selResult,
           influence, baujatResult, blupResult, qqResiduals, qqLabels, cumResults,
@@ -311,7 +321,7 @@ export function buildReportArgs(r, settings = {}) {
   };
 
   return {
-    studies: all, m, ivMethod, mIV, profile, reg, ls,
+    studies: all, m, ivMethod, mIV, withoutEstimated, profile, reg, ls,
     tf, egger, begg, fatpet, petpeese, fsn, tes, waap, cles, pcurve, puniform,
     harbord, peters, deeks, ruecker, rueckerTau2, hc, baujatResult,
     influence, subgroup, method, ciMethod,

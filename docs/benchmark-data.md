@@ -3761,6 +3761,66 @@ binomial approximation in the same table (0.11) it does not (0.094), so it is no
 
 ---
 
+## Means and SDs from medians, SEs and CIs
+
+`js/core/convert.js` calculates the mean and SD of a group that a study does not report, for the 12 effect types that need them (MD, SMD, SMDH, ROM, CVR, VR, MD_paired, SMD_paired, SMCC, SMD1, MN, MNLN).
+
+- **SE and CI:** SD = SE·√n; SD = √n·(upper − lower) / (2·t(n − 1)); mean = middle of the CI. Exact (Cochrane Handbook, section 6.5.2.2). CI level 90, 95 or 99%, blank = 95; n of 2 or more.
+- **Median, quartiles, range:** metafor's `conv.fivenum()` with its default `method = "luo/wan/shi"`: mean from Luo et al. (2018), eqs. 7, 11, 15; SD from Wan et al. (2014), eqs. 9, 16, and Shi et al. (2020a), eq. 10; log-normal data from Shi et al. (2020b), back-transformed as `transf = TRUE`; skewness test from Shi et al. (2023). n of 5 or more.
+
+### What it is checked against
+
+`Rscript scripts/crosscheck_convert.R` writes `js/tests/crosscheck_convert.json`. Every number in it comes from R (`conv.fivenum()`, `t.test()`, `escalc()`, `rma()`), never from a copy of an app formula.
+
+| Part of the file | Content | Compared by |
+|---|---|---|
+| `groups` | random and hand-picked groups of quantiles: `conv.fivenum()` for `dist = "norm"` and `"lnorm"`, with `test = TRUE` and `FALSE`; test value, critical value, decision | `run-convert.mjs`, `run-ui-convert.mjs` (window) |
+| `raw` | SE and CIs at 90, 95 and 99% from `t.test()` on raw data, whose `mean()` and `sd()` must come back | `run-convert.mjs`, `run-ui-convert.mjs` |
+| `studies` | yi and vi of `escalc()` on the converted means and SDs, for each of the 12 effect types | `run-ui-convert.mjs` |
+| `pooled` | `rma()` on all studies and on those without an estimated mean or SD | `run-ui-convert.mjs` |
+
+**Tolerance:** 1e-6, relative to the value of R. A mean is compared relative to the SD if that is larger, and a test value relative to the critical value (both can be near 0). The app's normal and t quantiles agree with R's far more closely than that.
+
+For SMD1, `escalc()` has no measure with the app's variance, so the file holds SMN and the variance without an effect (see "One-sample SMD").
+
+### Where the app differs from metafor
+
+- **Log-normal SD of quantiles very close together** (such as 1,000,000 ± 3): `conv.fivenum()` subtracts two nearly equal numbers and is off by 8e-5 to 5e-4 of the value. These three SDs are compared with values calculated with 60 digits (`EXACT` in `run-convert.mjs`).
+- **q1 = q3** (with minimum and maximum): the test is 0/0 and there is no decision. The app keeps the estimate, as metafor does, and warns that skewness could not be tested.
+- **SD of 0** (q1 = q3, or minimum = maximum): metafor returns 0, the app gives no result and says why.
+
+Deliberately stricter than, or outside, `conv.fivenum()`:
+
+- What is typed is checked even where no result needs it: an incomplete pair (only one of minimum and maximum, of q1 and q3, or of the CI limits), a mean outside its CI or outside minimum to maximum, the middle of a CI outside that range, an SE of 0 or less. The study is then left out, also if its mean and SD are both typed.
+- If the test is significant, nothing is estimated from the quantiles, also not an SD beside a reported mean, unless the user asks for it.
+- A typed mean more than 10% of the CI's width from its middle gives a warning.
+- For VR, which uses no mean, no mean is estimated. For SMD_paired, an estimate of the post-test SD, which changes no result, does not count as an estimated value in the notes and in the result without the estimated studies.
+
+### Variances
+
+The variances of the effects are the usual ones, as with metafor: they do not count the uncertainty of an estimated mean or SD. The app says so, and gives the pooled result without the studies with estimated values. No bootstrap or corrected variances.
+
+How far they are off, simulated with `conv.fivenum()` and `escalc()` (normal data, equal groups, both estimated; 20,000 datasets, 8,000 for n = 300 and 1000): real variance of the effect / mean of the variance used, and coverage of the usual 95% CI.
+
+| Known values | n per group | VR | CVR | SMD | MD | ROM |
+|---|---|---|---|---|---|---|
+| quartiles | 10 | 2.76 (77%) | 2.61 (79%) | 1.20 (94%) | 0.97 (92%) | 0.96 (92%) |
+| quartiles | 100 | 2.73 (76%) | 2.62 (78%) | 1.21 (92%) | 1.14 (93%) | 1.14 (93%) |
+| quartiles | 300 | 2.71 (76%) | 2.62 (77%) | 1.19 (93%) | 1.15 (93%) | 1.15 (93%) |
+| minimum, median, maximum | 10 | 1.29 (91%) | 1.25 (92%) | 1.07 (95%) | 1.04 (93%) | 1.03 (93%) |
+| minimum, median, maximum | 100 | 2.85 (75%) | 2.75 (76%) | 1.47 (90%) | 1.41 (90%) | 1.40 (90%) |
+| minimum, median, maximum | 300 | 5.21 (61%) | 4.96 (62%) | 1.64 (87%) | 1.49 (89%) | 1.49 (89%) |
+| minimum, median, maximum | 1000 | 11.63 (45%) | 10.95 (45%) | 1.85 (85%) | 1.50 (89%) | 1.50 (89%) |
+| all five | 10 | 1.16 (93%) | 1.13 (93%) | 0.98 (96%) | 0.96 (94%) | 0.95 (94%) |
+| all five | 100 | 1.57 (88%) | 1.53 (88%) | 1.12 (94%) | 1.10 (94%) | 1.10 (93%) |
+| all five | 300 | 1.90 (84%) | 1.87 (85%) | 1.15 (93%) | 1.13 (94%) | 1.13 (94%) |
+
+### Published results
+
+Shi et al. (2023), Tables 2 and 3 and Fig. 7b, and Luo et al. (2018), Tables 1 and 3, are in `js/tests/published.js`; the known differences are in [`published-results.md`](published-results.md).
+
+---
+
 ## Every value of the reference
 
 The sections of `diff_benchmarks.mjs` need a line for each value and an expected value in `benchmarks.js`, so values could be left out without notice: ci limits of 41 blocks, I² of MH, Peto and the

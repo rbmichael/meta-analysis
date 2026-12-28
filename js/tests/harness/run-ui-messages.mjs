@@ -136,6 +136,14 @@ for (const [effect, cells, said] of CASES) {
   await typeRows(effect, [["s", ...cells, "", ""]]);
   same(`${effect} ${cells.join(" | ")}`, messages().filter(m => m.startsWith("s: ") && m.endsWith(LEFT)), said ? [`s: ${said}${LEFT}`] : []);
 }
+// Where ± is, said once: only if a mean or SD of a group that has an n is missing, and there is no summary yet
+const WHERE = "Does a study report a median, SE or CI instead of a mean or SD? Click ± in its row to enter it.";
+const FULL = ["8", "2", "28", "", ""], hints = () => messages().filter(m => m === WHERE).length;
+for (const [what, effect, rows, n] of [
+  ["a mean", "MD", [["s", "", "2", "30", ...FULL]], 1], ["an SD", "MD", [["s", "1", "", "30", ...FULL]], 1], ["both, in two rows", "MD", [["s", "", "", "30", ...FULL], ["t", "NA", "", "30", ...FULL]], 1],
+  ["an SD of VR", "VR", [["s", "", "30", "2", "28", "", ""]], 1], ["the n too: still being typed", "MD", [["s", "", "", "", ...FULL]], 0], ["only the n", "MD", [["s", "1", "2", "", ...FULL]], 0],
+  ["nothing", "MD", [["s", "1", "2", "30", ...FULL]], 0], ["nothing, but a mean is no number", "MD", [["s", "x", "2", "30", ...FULL]], 0], ["a count of an odds ratio", "OR", [["s", "1", "", "3", "4", "", ""]], 0],
+]) { await typeRows(effect, rows); same(`missing: ${what}`, hints(), n); }
 await typeRows("GENERIC", [["A & B", "0.3", "1e-12", "", ""], G[0]]);
 chk("a variance below 1e-8: a large weight, and the name as it was typed", messages().some(m => m.startsWith("A & B: the variance is set to 1e-8") && m.includes("large weight")), messages().join(" | "));
 await typeRows("MD", [["small", "1", "2", "5", "8", "2", "28", "g", ""], ["bad", "", "2", "5", "8", "2", "28", "g", ""]]);

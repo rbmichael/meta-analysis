@@ -12,7 +12,7 @@ A browser-based meta-analysis tool. No installation, no server, no dependencies 
 
 The numerical results are checked against R, mostly the package [metafor](https://github.com/wviechtb/metafor); where metafor has no such method, against other packages (such as `puniform`, `bayesmeta` and `genodds`) or R's own `lm()`. The pipeline:
 
-1. `Rscript scripts/generate.R` — runs 154 named R/metafor blocks and writes `benchmark_reference.json`. `Rscript scripts/crosscheck.R` adds metafor results for random data and 24 published datasets, which the test suite also checks; `Rscript scripts/crosscheck_glmm.R` does the same for the GLMM, and `Rscript scripts/crosscheck_glmm_reg.R` for meta-regression with a GLMM. `Rscript scripts/crosscheck_cluster.R` does it for effects in clusters, with clubSandwich, robumeta and metafor. The suite also checks the app against the results reported by 34 published meta-analyses ([`docs/published-results.md`](docs/published-results.md)).
+1. `Rscript scripts/generate.R` — runs 154 named R/metafor blocks and writes `benchmark_reference.json`. `Rscript scripts/crosscheck.R` adds metafor results for random data and 24 published datasets, which the test suite also checks; `Rscript scripts/crosscheck_glmm.R` does the same for the GLMM, and `Rscript scripts/crosscheck_glmm_reg.R` for meta-regression with a GLMM. `Rscript scripts/crosscheck_cluster.R` does it for effects in clusters, with clubSandwich, robumeta and metafor, and `Rscript scripts/crosscheck_convert.R` for means and SDs from medians, SEs and CIs. The suite also checks the app against the results reported by 36 published meta-analyses ([`docs/published-results.md`](docs/published-results.md)).
 2. `node scripts/diff_benchmarks.mjs` — compares every block against `js/tests/benchmarks.js` within documented tolerances. Exit 0 = all match.
 3. `node scripts/run_tests.mjs` — full test suite (benchmarks, unit tests, reports, plots, and the page itself). Exit 0 required before every release.
 
@@ -193,13 +193,14 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 ## Data input
 
 - **Manual entry** — inline editable table; rows validate on input with per-field error highlighting and a message that says what is missing or wrong; rows in which nothing is typed are ignored; reorder rows by drag-and-drop or Alt+↑ / Alt+↓
+- **Median, SE or CI** — for a study without a mean or SD, the **±** button of its row takes an SE, a CI, or a median with quartiles and/or minimum and maximum, in the effect types that need means or SDs. From an SE or CI the calculation is exact. From quantiles it is an estimate (Luo et al., 2018; Wan et al., 2014; Shi et al., 2020), for normal or log-normal data, with a test for skewness (Shi et al., 2023). Results and reports name the studies with estimated values and also give the pooled result without them
 - **CSV import** — auto-detects delimiter and effect type from column headers; reads UTF-8, UTF-16 and Windows-1252 files; shows a preview panel with column-mapping controls, and what cannot be read, before committing
 - **Session save / load** — full application state (data, settings, moderators, RoB ratings) serialised to JSON
 - **Auto-save** — the work is saved in the browser (`localStorage`) and restored on the next load; the page says when it cannot save, or when another tab has saved other work
 - **Undo** — for clearing, importing, loading a session and removing rows, moderators and risk-of-bias domains; a change of effect type keeps what was typed
 - **Cluster ID column** — optional study identifier for dependent effect sizes (e.g. multiple outcomes or subgroups from the same trial); activates cluster-robust SE, RVE, and three-level meta-analysis sections in the results panel
 
-CSV column names match the input fields for each effect type (e.g. `m1,sd1,n1,m2,sd2,n2` for MD; `a,b,c,d` for OR). A `Study` column with the study names is optional but recommended. A `Group` column assigns studies to subgroups, a `Cluster` column to clusters. Every other named column becomes a moderator.
+CSV column names match the input fields for each effect type (e.g. `m1,sd1,n1,m2,sd2,n2` for MD; `a,b,c,d` for OR). A `Study` column with the study names is optional but recommended. A `Group` column assigns studies to subgroups, a `Cluster` column to clusters. Columns for a median, SE or CI are read as such if a mean or SD is missing (see the guide). Every other named column becomes a moderator.
 
 ---
 
@@ -350,6 +351,7 @@ git checkout offline
 - Lau, J., Schmid, C. H., & Chalmers, T. C. (1995). Cumulative meta-analysis of clinical trials builds evidence for exemplary medical care. *Journal of Clinical Epidemiology, 48*(1), 45–57.
 - Lee, M. D., & Wagenmakers, E.-J. (2013). *Bayesian cognitive modeling: A practical course*. Cambridge University Press.
 - Lewis, S., & Clarke, M. (2001). Forest plots: Trying to see the wood and the trees. *BMJ, 322*(7300), 1479–1480.
+- Luo, D., Wan, X., Liu, J., & Tong, T. (2018). Optimally estimating the sample mean from the sample size, median, mid-range, and/or mid-quartile range. *Statistical Methods in Medical Research, 27*(6), 1785–1805.
 - Mantel, N., & Haenszel, W. (1959). Statistical aspects of the analysis of data from retrospective studies of disease. *Journal of the National Cancer Institute, 22*(4), 719–748.
 - McGraw, K. O., & Wong, S. P. (1992). A common language effect size statistic. *Psychological Bulletin, 111*(2), 361–365.
 - Morris, C. N. (1983). Parametric empirical Bayes inference: Theory and applications. *Journal of the American Statistical Association, 78*(381), 47–55.
@@ -379,6 +381,9 @@ git checkout offline
 - Sato, T., Greenland, S., & Robins, J. M. (1989). On the variance estimator for the Mantel-Haenszel risk difference. *Biometrics, 45*(4), 1323–1324.
 - Schwarz, G. (1978). Estimating the dimension of a model. *Annals of Statistics, 6*(2), 461–464.
 - Senior, A. M., Viechtbauer, W., & Nakagawa, S. (2020). Revisiting and expanding the meta-analysis of variation: The log coefficient of variation ratio. *Research Synthesis Methods, 11*(4), 553–567.
+- Shi, J., Luo, D., Wan, X., Liu, Y., Liu, J., Bian, Z., & Tong, T. (2023). Detecting the skewness of data from the five-number summary and its application in meta-analysis. *Statistical Methods in Medical Research, 32*(7), 1338–1360.
+- Shi, J., Luo, D., Weng, H., Zeng, X.-T., Lin, L., Chu, H., & Tong, T. (2020). Optimally estimating the sample standard deviation from the five-number summary. *Research Synthesis Methods, 11*(5), 641–654.
+- Shi, J., Tong, T., Wang, Y., & Genton, M. G. (2020). Estimating the mean and variance from the five-number summary of a log-normal distribution. *Statistics and Its Interface, 13*(4), 519–531.
 - Sidik, K., & Jonkman, J. N. (2005). Simple heterogeneity variance estimation for meta-analysis. *Journal of the Royal Statistical Society: Series C (Applied Statistics), 54*(2), 367–384.
 - Simonsohn, U., Nelson, L. D., & Simmons, J. P. (2014). P-curve: A key to the file-drawer. *Journal of Experimental Psychology: General, 143*(2), 534–547.
 - Simonsohn, U., Simmons, J. P., & Nelson, L. D. (2015). Better p-curves: Making p-curve analysis more robust to errors, fraud, and ambitious p-hacking, a reply to Ulrich and Miller (2015). *Journal of Experimental Psychology: General, 144*(6), 1146–1152.
@@ -413,6 +418,7 @@ git checkout offline
 - Viechtbauer, W., & Cheung, M. W.-L. (2010). Outlier and influence diagnostics for meta-analysis. *Research Synthesis Methods, 1*(2), 112–125.
 - Viechtbauer, W., & López-López, J. A. (2022). Location-scale models for meta-analysis. *Research Synthesis Methods, 13*(6), 697–715.
 - Wagenmakers, E.-J., Lodewyckx, T., Kuriyal, H., & Grasman, R. (2010). Bayesian hypothesis testing for psychologists: A tutorial on the Savage-Dickey method. *Cognitive Psychology, 60*(3), 158–189.
+- Wan, X., Wang, W., Liu, J., & Tong, T. (2014). Estimating the sample mean and standard deviation from the sample size, median, range and/or interquartile range. *BMC Medical Research Methodology, 14*, 135.
 - White, H. (1980). A heteroskedasticity-consistent covariance matrix estimator and a direct test for heteroskedasticity. *Econometrica, 48*(4), 817–838.
 - Yule, G. U. (1900). On the association of attributes in statistics. *Philosophical Transactions of the Royal Society of London, Series A, 194*, 257–319.
 - Yule, G. U. (1912). On the methods of measuring association between two attributes. *Journal of the Royal Statistical Society, 75*(6), 579–642.
@@ -424,7 +430,7 @@ git checkout offline
 
 If you use FOSMA in published work, please cite:
 
-> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.10.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
+> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.11.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
 
 This DOI covers all versions and resolves to the latest. To cite one exact version, use its own DOI from the Zenodo page (v1.0.0: `10.5281/zenodo.20470390`).
 
@@ -435,7 +441,7 @@ BibTeX:
   author    = {Michael, R. B.},
   title     = {Free and Open-Source Meta-Analysis ({FOSMA}): a browser-based meta-analysis tool},
   year      = {2026},
-  version   = {1.10.0},
+  version   = {1.11.0},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.20470389},
   url       = {https://doi.org/10.5281/zenodo.20470389}

@@ -21,6 +21,8 @@ import { trimFill } from "../../stats/trimfill.js";
 import { GOSH_DEFAULT_MAX_SUBSETS, GOSH_MAX_ENUM_K, GOSH_MAX_K, goshCompute } from "../../stats/gosh.js";
 import { mvMeta, vcalc } from "../../stats/multivariate.js";
 import { CITATIONS } from "../../io/citations.js";
+import { convertGroup } from "../../core/convert.js";
+import { SUMMARY_COLUMNS, readDist, summaryColumn } from "../../io/csv.js";
 
 let passed = 0, failed = 0;
 const chk = (label, ok, got = "") => {
@@ -87,7 +89,8 @@ console.log("--- Keys and links ---");
 console.log("--- Markup ---");
 {
   // Names of columns, which have an underscore in the table too, and of options in R
-  const names = new Set([...Object.keys(effectProfiles), ...Object.values(effectProfiles).flatMap(p => p.inputs)]);
+  const names = new Set([...Object.keys(effectProfiles), ...Object.values(effectProfiles).flatMap(p => p.inputs),
+    ...Object.values(effectProfiles).flatMap(p => p.groups ?? []).flatMap(group => Object.keys(SUMMARY_COLUMNS).map(field => summaryColumn(field, group)))]);
   const underscores = s => (s.replace(/[²³]/g, " ").match(/[\p{L}\p{N}\u0302\u0304)]+_[\p{L}\p{N}{(]+/gu) ?? []).filter(w => !names.has(w));
   for (const [key, { title, body }] of Object.entries(HELP)) {
     const s = `${title} ${body}`;
@@ -853,6 +856,79 @@ console.log("--- Examples ---");
   chk("guide-ucor: the correction is below 0.01 from 50 people on", [0.2, 0.45, 0.7].every(r => Math.abs(A.compute({ r, n: 50 }, "UCOR").yi - r) < 0.01));
   chk("guide-ucor: the approximation", [0.2, 0.5, 0.7].every(r => Math.abs(A.compute({ r, n: 50 }, "UCOR").yi - r * (1 + (1 - r * r) / (2 * 47))) < 2e-4));
   chk("guide-binary-bias and guide-tau2: 68% within one τ", Math.round(100 * (2 * normalCDF(1) - 1)) === says("guide-tau2", /≈(\d+)% of true/));
+}
+
+// ── Means and SDs from a median, SE or CI ────────────────────────────────────
+console.log("--- Median, SE or CI ---");
+{
+  const id = "guide-summaries", body = topic(id)?.body ?? "";
+  // The formulas of the topic by their left side, in the order in which they stand
+  const F = {};
+  for (const [, code] of body.matchAll(/<code>([\s\S]*?)<\/code>/g)) {
+    const at = code.indexOf(" = ");
+    if (at > 0) (F[plain(code.slice(0, at))] ??= []).push(code.slice(at + 3));
+  }
+  // The test value of the range and of the quartiles stands between bars
+  const absolute = (formula, scope) => Math.abs(calculate(formula.replace(/\|([^|]*)\|/, "($1)"), scope));
+  const same = (what, printed, app) => chk(`${id}: ${what}`, Math.abs(printed - app) <= 1e-9 * Math.abs(app), `${printed}, app ${app}`);
+  try {
+    // Quantiles with no two distances equal, so that no part of a formula drops out. n: small, so that the corrections count
+    const five = { min: 4, q1: 9, med: 12, q3: 18, max: 31 }, n = 23, v = { ...five, n };
+    const app = keys => convertGroup({ ...Object.fromEntries(keys.map(k => [k, five[k]])), n, anyway: true });
+    const range = app(["min", "med", "max"]), quartiles = app(["q1", "med", "q3"]), all = app(["min", "q1", "med", "q3", "max"]);
+    const [wr, wq, wa] = F.w, means = F.mean.slice(1), sds = F.SD.slice(2);
+    same("mean from minimum, median, maximum", calculate(means[0], { ...v, w: calculate(wr, v) }), range.mean);
+    same("mean from q1, median, q3", calculate(means[1], { ...v, w: calculate(wq, v) }), quartiles.mean);
+    same("mean from all five", calculate(means[2], { ...v, w1: calculate(F.w1[0], v), w2: calculate(F.w2[0], v) }), all.mean);
+    const spread = { ...v, "ξ": calculate(F["ξ"][0], v), "η": calculate(F["η"][0], v) };
+    same("SD from minimum and maximum", calculate(sds[0], spread), range.sd);
+    same("SD from q1 and q3", calculate(sds[1], spread), quartiles.sd);
+    same("SD from all five", calculate(sds[2], { ...spread, w: calculate(wa, v) }), all.sd);
+    const Tr = absolute(F.Tr[0], v), Tq = absolute(F.Tq[0], v), larger = body.match(/larger of <code>([\s\S]*?)<\/code>/)[1];
+    same("test value of the range", Tr, range.skew.t);
+    same("critical value of the range", calculate(F.cr[0], v), range.skew.crit);
+    same("test value of the quartiles", Tq, quartiles.skew.t);
+    same("critical value of the quartiles", calculate(F.cq[0], v), quartiles.skew.crit);
+    same("test value of all five", Math.max(calculate(larger, { ...v, Tr, Tq }), Tq), all.skew.t);
+    same("critical value of all five", calculate(F.c5[0], v), all.skew.crit);
+    // SE and CI: t from R's qt(), as printed beside t.test() in crosscheck_convert.json
+    const { raw } = JSON.parse(read("../crosscheck_convert.json")), r = raw.find(x => x.n === 10);
+    same("SD from an SE", calculate(F.SD[0], { SE: r.se, n: r.n }), convertGroup({ mean: r.mean, se: r.se, n: r.n }).sd);
+    const ci = { lower: r.lo[1], upper: r.hi[1], n: r.n }, fromCI = convertGroup({ lo: ci.lower, hi: ci.upper, level: 95, n: r.n });
+    same("mean from a CI", calculate(F.mean[0], ci), fromCI.mean);
+    same("SD from a CI", calculate(F.SD[1], { ...ci, t: 2.262157162798205 }), fromCI.sd);          // qt(0.975, 9) in R
+  } catch (e) { chk(`${id}: formulas`, false, e.message); }
+
+  const ex = body.match(/For example, with n = (\d+), q1 = (\d+), median (\d+) and q3 = (\d+) the mean is ([\d.]+) and the SD ([\d.]+)\./);
+  if (!ex) chk(`${id}: the worked example`, false);
+  else {
+    const [n, q1, med, q3] = ex.slice(1, 5).map(Number), got = convertGroup({ n, q1, med, q3 });
+    chk(`${id}: the worked example`, got.mean.toFixed(2) === ex[5] && got.sd.toFixed(2) === ex[6], `${got.mean} ${got.sd}`);
+  }
+
+  // Limits and defaults
+  const q = { q1: 2, med: 3, q3: 5 }, least = input => { for (let n = 1; n <= 20; n++) if (!convertGroup({ ...input, n }).problem) return n; return "none"; };
+  agree("the smallest n for an estimate", least(q), [id, /n must be at least (\d+)\. Enter q1/], ["convert.window", /\(n of (\d+) or more\)/]);
+  agree("the smallest n for the test", [1, 2, 3, 4, 5, 6].find(n => convertGroup({ ...q, mean: 3, sd: 1, n }).skew), [id, /n of at least (\d+), and quartiles/]);
+  agree("the smallest n for an SE", least({ mean: 1, se: 1 }), [id, /n must be at least (\d+)\. The SE or CI must/]);
+  const levels = [80, 90, 95, 98, 99].filter(level => !convertGroup({ lo: 1, hi: 2, level, n: 9 }).problem);
+  chk(`${id}: the levels of a CI`, text(id).includes(`level of a CI (${levels.slice(0, -1).join(", ")} or ${levels.at(-1)}%)`), levels.join());
+  // The page takes a blank level as 95: ui-state.js, convertTexts()
+  agree("the level if blank", Number(read("../../ui/ui-state.js").match(/values\.level \?\?= (\d+)/)?.[1]), [id, /A blank level is (\d+)%/], [id, /\(blank = (\d+)\)/]);
+  const warns = share => !!convertGroup({ lo: 0, hi: 100, level: 95, n: 9, mean: 50 + share }).warning;
+  agree("the share of the CI's width that gives a warning", [...Array(50).keys()].find(x => warns(x + 0.01)), [id, /more than (\d+)% of the CI's width/]);
+
+  // The effect types, and the columns of a CSV file
+  const withGroups = Object.keys(effectProfiles).filter(t => effectProfiles[t].groups), list = text(id).match(/need means or SDs \(([^)]*)\)/)?.[1] ?? "";
+  chk(`${id}: the effect types`, list.replace(/ paired/g, "_paired").split(/, | and /).sort().join() === withGroups.sort().join(), list);
+  const codes = [...body.matchAll(/<code>([^<]*)<\/code>/g)].map(m => m[1]), columns = Object.values(SUMMARY_COLUMNS);
+  none(`${id}: a column that the topic does not name`, columns.filter(c => !codes.includes(c)));
+  const groups = [...new Set(withGroups.flatMap(t => effectProfiles[t].groups.map(g => g.key)))];
+  none(`${id}: an ending that the topic does not name`, groups.filter(key => key && !codes.includes(`_${key}`)));
+  none(`${id}: an example of a column that there is none of`, codes.filter(c => /^\w+_(1|pre)$/.test(c)).filter(c => !columns.some(f => groups.some(key => summaryColumn(Object.keys(SUMMARY_COLUMNS).find(k => SUMMARY_COLUMNS[k] === f), { key }) === c))));
+  const words = codes.filter(c => /normal/.test(c));
+  chk(`${id}: the words of the column dist`, words.join() === "normal,lognormal,normal anyway,lognormal anyway"
+    && words.every(w => (readDist(w).dist ?? "normal") === w.split(" ")[0] && !!readDist(w).anyway === w.endsWith(" anyway")), words.join());
 }
 
 console.log(`\n${failed ? "FAILED" : "PASSED"} ${passed}/${passed + failed} tests of the help texts, the guide, About and README`);

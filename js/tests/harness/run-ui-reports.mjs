@@ -8,7 +8,7 @@
 // One block per bug found on 2026-12-23. The numbers themselves are tested in run-ui-datasets.mjs.
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { $, window, until, choose, fill, fillMV, addModerator, modCell, removeTag, run, report, download, screenText, htmlText, wordText, reportPlots, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, fill, fillMV, addModerator, modCell, removeTag, upload, run, report, download, screenText, htmlText, wordText, reportPlots, chk, finish } from "./ui-test-env.mjs";
 
 const REF = JSON.parse(readFileSync(new URL("../ui_reference.json", import.meta.url)));
 const bcg = REF.bcg.counts.map((c, i) => [`T${i + 1}`, ...c, "", ""]);
@@ -86,6 +86,21 @@ for (const r of ["", 0.6]) {
   fill("MD_paired", paired.map((v, i) => [`S${i + 1}`, ...v, r, "", ""]));
   await run();
   chk(r === "" ? "blank r: the reports say that 0.5 was assumed" : "no such message when r is given", says(screenText("results")) === (r === "") && await both(t => says(t) === (r === "")), screenText("results").slice(0, 200));
+}
+
+console.log("--- Means and SDs from medians, SEs and CIs ---");
+{
+  // The studies of an analysis in crosscheck_convert.json, with clusters. shown: est, lo and hi of rma() without the studies that have estimated values
+  const p = JSON.parse(readFileSync(new URL("../crosscheck_convert.json", import.meta.url))).pooled.find(x => x.type === "ROM"), texts = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v === true ? v : String(v)]));
+  await upload("sessionFile", "session.json", JSON.stringify({ version: 1, settings: { effectType: p.type, tauMethod: p.method, ciMethod: p.ciMethod, ciLevel: String(p.level) }, moderators: [],
+    studies: p.studies.map((s, i) => ({ study: `S${i + 1}`, inputs: texts(s.inputs), cluster: `c${i % 4}`, summary: Object.fromEntries(Object.entries(s.summary).map(([k, v]) => [k, texts(v)])) })) }));
+  await run();
+  const [est, lo, hi] = p.without.shown.map(v => v.toFixed(3)), note = [...$("results").querySelectorAll(".reg-note")].map(el => el.textContent).find(t => t.includes("estimated from"));
+  const line = screenText("results").match(/(RE without the studies with estimated values): (.*? not cluster-robust)/)?.slice(1) ?? [];
+  chk("medians: the line on screen", line[1]?.startsWith(`${est}, SE (log scale) = ${p.without.se.toFixed(3)}, 90% CI [${lo}, ${hi}]`), line);
+  await has("medians", line.join(" | "), note, $("studyTable").querySelector(".conversion-title").textContent, $("studyTable").lastElementChild.textContent,
+    [...$("studyTable").querySelectorAll(".conversion-table tr")].map(r => [...r.cells].map(c => c.textContent).join(" | ")).join(" | "));
+  choose("ciLevel", "95"); choose("tauMethod", "REML");
 }
 
 console.log("--- Numbers that were only on screen ---");

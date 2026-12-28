@@ -1,7 +1,9 @@
 // =============================================================================
 // ui-a11y.js — names, announcements and focus, for keyboard and screen reader users
-// Leaf module: no imports.
+// Leaf module: imports only the words of convert.js.
 // =============================================================================
+
+import { SOURCES } from "../core/convert.js";
 
 const setAttr = (el, name, value) => { if (el.getAttribute(name) !== value) el.setAttribute(name, value); };
 
@@ -36,6 +38,12 @@ export function announceSettled(key, text, ms = 1000) {
   entry.timer = setTimeout(() => {
     if (text !== entry.said) { entry.said = text; announce(text); }
   }, ms);
+}
+
+/** What announceSettled() is still waiting to say for key is no longer wanted */
+export function forgetSettled(key) {
+  clearTimeout(_settled.get(key)?.timer);
+  _settled.delete(key);
 }
 
 // A message box: said when it appears, and when its text changes. textEl: the part of it that is the message.
@@ -166,9 +174,11 @@ export function watchInputTable(table, idColumns) {
       const rowName = !label ? number : count.get(label) > 1 ? `${label}, ${number}` : label;
       for (let c = 0; c < row.cells.length; c++) {
         for (const el of row.cells[c].children) {
-          const text = el.classList.contains("remove-btn") ? (label ? `Remove study, ${rowName}` : `Remove ${number}`)
+          const text = el.classList.contains("convert-btn") ? `Median, SE or CI, ${rowName}`
+            : el.classList.contains("remove-btn") ? (label ? `Remove study, ${rowName}` : `Remove ${number}`)
             : el.classList.contains("clear-btn") ? (label ? `Clear row, ${rowName}` : `Clear ${number}`)
-            : `${columns[c]}, ${c < idColumns ? number : rowName}`;
+            // A mean or SD that was not typed: where it comes from (data-from, set in ui-state.js)
+            : `${columns[c]}, ${c < idColumns ? number : rowName}${el.dataset.from ? `, ${SOURCES[el.dataset.from]}` : ""}`;
           setAttr(el, "aria-label", text);
         }
       }
@@ -181,7 +191,7 @@ export function watchInputTable(table, idColumns) {
     queued = true;
     queueMicrotask(() => { queued = false; name(); });
   };
-  new window.MutationObserver(soon).observe(table, { childList: true, subtree: true, attributes: true, attributeFilter: ["inert"] });
+  new window.MutationObserver(soon).observe(table, { childList: true, subtree: true, attributes: true, attributeFilter: ["inert", "data-from"] });
   table.addEventListener("input", e => {
     if (!(e.target.closest("td")?.cellIndex < idColumns)) return;   // only a label changes names
     clearTimeout(typing);

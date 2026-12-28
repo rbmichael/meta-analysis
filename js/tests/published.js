@@ -476,4 +476,43 @@ export const PUBLISHED = [
       "REML size/subject logLik": "-13.55", "REML size/subject AIC": "37.10", "REML size/subject BIC": "46.24",
     },
   },
+  {
+    id: "shi", covers: "skewness test; means and SDs from quartiles, normal and log-normal; SMD, DL",
+    source: "Shi et al. 2023, Stat Methods Med Res (ALT level in COVID-19, data of Wu and Yang)", where: "Table 2 (p. 7), Table 3 and Fig. 7b (pp. 22-23) of arXiv 2010.05749v2",
+    url: "https://doi.org/10.1177/09622802231172043",
+    // 1 = nonsurvivors, 2 = survivors. "reject" is the decision of Table 3 (1 = Reject). "log" is the test on the logarithms, "rounded log"
+    // the same test on logarithms rounded to 2 decimals, which is what the paper calculated
+    printed: {
+      // Table 3a: original data
+      "T2 Chen 1": "0.310", "crit Chen 1": "0.249", "reject Chen 1": "1", "T2 Chen 2": "0.395", "crit Chen 2": "0.209", "reject Chen 2": "1",
+      "T2 Du 1": "0.176", "crit Du 1": "0.565", "reject Du 1": "0", "T2 Du 2": "0.396", "crit Du 2": "0.211", "reject Du 2": "1",
+      "T2 Wang 1": "0.667", "crit Wang 1": "0.327", "reject Wang 1": "1", "T2 Wang 2": "0.154", "crit Wang 2": "0.160", "reject Wang 2": "0",
+      "T2 Zhou 1": "0.185", "crit Zhou 1": "0.359", "reject Zhou 1": "0", "T2 Zhou 2": "0.04", "crit Zhou 2": "0.228", "reject Zhou 2": "0",
+      // Table 3b: log scale
+      "rounded log T2 Chen 1": "0.083", "rounded log T2 Chen 2": "0.205", "rounded log T2 Du 1": "0.016",
+      "rounded log T2 Du 2": "0.151", "rounded log T2 Wang 1": "0.495", "rounded log T2 Wang 2": "0.075",
+      "log reject Chen 1": "0", "log reject Du 1": "0", "log reject Du 2": "0", "log reject Wang 1": "1", "log reject Wang 2": "0",
+      // Fig. 7b: Chen and Du log-normal, Zhou normal, Wang left out
+      "SD Chen 1": "29.4", "mean Chen 2": "25.0", "SD Chen 2": "15.4", "mean Du 2": "31.7", "SD Du 2": "28.7",
+      "mean Zhou 1": "38.2", "SD Zhou 1": "20.6", "mean Zhou 2": "27.4", "SD Zhou 2": "18.7",
+      "SMD Chen": "0.54", "SMD Du": "-0.06", "Du lower": "-0.51", "Du upper": "0.40", "SMD Zhou": "0.56", "Zhou lower": "0.24", "Zhou upper": "0.88",
+      "random lower": "0.07", "random upper": "0.72", "fixed lower": "0.28", "fixed upper": "0.63", "I2": "65", "Q p": "0.06",
+    },
+    differs: {
+      "log T2 Chen 1": { printed: "0.083", key: "t_chen1" }, "log T2 Chen 2": { printed: "0.205", key: "t_chen2" },
+      "log reject Chen 2": { printed: "0", key: "reject_chen2" }, "log T2 Du 1": { printed: "0.016", key: "t_du1" },
+      "log T2 Du 2": { printed: "0.151", key: "t_du2" }, "log T2 Wang 1": { printed: "0.495", key: "t_wang1" },
+      "mean Chen 1": { printed: "37.1", key: "mean_chen1" }, "mean Du 1": { printed: "30.2", key: "mean_du1" }, "SD Du 1": { printed: "14.2", key: "sd_du1" },
+      "Chen lower": { printed: "0.30", key: "chen_lower" }, "Chen upper": { printed: "0.79", key: "chen_upper" },
+      "random": { printed: "0.40", key: "re" }, "fixed": { printed: "0.46", key: "fe" }, "tau2": { printed: "0.0527", key: "tau2" },
+    },
+    note: "the paper's log-scale tests used logarithms rounded to 2 decimals; its means and SD of the nonsurvivors differ, probably by slips in two correction terms (a reconstruction), and Chen's CI, the pooled results and tau2 follow from them",
+  },
+  {
+    id: "luo", covers: "means and SDs from median and range, SD from mean and range; Cohen's d",
+    source: "Luo et al. 2018, Stat Methods Med Res 27:1785 (vitamin D and tuberculosis, data of Nnoaham and Clarke)", where: "Tables 1 and 3",
+    url: "https://doi.org/10.1177/0962280216669183",
+    // Cohen's d of studies 1 to 5 and 7; study 6 reports an odds ratio only
+    printed: { "d 1": "0.6622", "d 2": "0.1588", "d 3": "0.9852", "d 4": "0.9637", "d 5": "0.3353", "d 7": "0.9084" },
+  },
 ];

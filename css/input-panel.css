@@ -55,6 +55,15 @@
   box-shadow: none;
 }
 
+/* A mean or SD that was not typed, but calculated from an SE, a CI or a median: told by its shape, not only its colour.
+   (An underline of the text would be cut off by the field.) */
+#inputTable td input[data-from] {
+  font-style: italic;
+  color: var(--fg-muted);
+  border-bottom: 2px dotted var(--fg-muted);
+}
+#inputTable tbody tr[draggable="true"] input[data-from] { cursor: pointer; }
+
 /* Study name column — left-aligned */
 #inputTable td:first-child input {
   text-align: left;
@@ -72,7 +81,8 @@
   padding: 3px 4px;
 }
 
-/* Remove / clear row buttons */
+/* Remove / clear row buttons, and the one for a median, SE or CI */
+.convert-btn,
 .remove-btn,
 .clear-btn {
   padding: 2px 6px;
@@ -82,6 +92,9 @@
   line-height: 1.4;
   min-width: 0;
 }
+
+/* ± is a small character: larger, in a button of the same height */
+.convert-btn { font-size: 1rem; line-height: 0.98; }
 
 .remove-btn:hover {
   background: var(--badge-error-bg-hover);

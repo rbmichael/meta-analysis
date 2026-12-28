@@ -39,7 +39,7 @@ import { adjustPvals } from "../stats/regression.js";
 import { serializeSVG, liveSVG, plotShown, collectPagedSVGs, hasLightColours } from "./export.js";
 import { collectCitations, references } from "./citations.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
-         influenceData, subgroupData, studyTableData, regressionData,
+         influenceData, subgroupData, studyTableData, conversionData, regressionData,
          regressionFittedData, locationScaleData, locationScaleNote, permutationData, regressionProblem,
          rveData, threeLevelData, sensitivityData, LOO_TOO_FEW, figureTexts, ciMethodName,
          poolingLabel, pooledK,
@@ -155,7 +155,7 @@ function sectionSummary(args) {
 <section>
   <h2>Summary</h2>
   ${settingsProse}
-  ${convWarn(d.missingR)}${convWarn(d.cluster)}${convWarn(d.convergence)}${statsTable}
+  ${convWarn(d.missingR)}${convWarn(d.conversion)}${convWarn(d.cluster)}${convWarn(d.convergence)}${statsTable}
 </section>`;
 }
 
@@ -305,6 +305,17 @@ function sectionStudyTable(args) {
   <p class="apa-table-title">Table ${nextTable()}</p>
   <p class="apa-table-subtitle">${d.subtitle}</p>
   ${apaTable(ncols, head + body + foot)}
+</section>`;
+}
+
+// Means and SDs from a median, SE or CI: what the studies report, and what is used. "" if every mean and SD was typed
+function sectionConversion(args, nextTable) {
+  const d = conversionData(args);
+  if (!d) return "";
+  return `
+<section>
+  <h2>${esc(d.title)}</h2>
+  ${buildTableAPA(nextTable(), d.subtitle, d.headers, d.rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join("")}</tr>`), esc(d.note))}
 </section>`;
 }
 
@@ -852,6 +863,7 @@ export function buildReport(args) {
     sectionSummary(rArgs),
     sectionPlot("Forest Plot", forestSVGs, nextFigure, figure.forest),
     sectionStudyTable(rArgs),
+    sectionConversion(args, nextTable),
     (() => {
       const svg = liveSVG("profileLikTau2Plot");
       if (!svg) return "";

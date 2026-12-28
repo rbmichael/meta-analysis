@@ -313,13 +313,13 @@ var App = (() => {
     }
     return x + Math.log(2.5066282746310007 * ser / z0);
   }
-  function hedgesG(s, options = {}) {
+  function hedgesG(s, options2 = {}) {
     const n1 = s.n1, n2 = s.n2;
     const df = n1 + n2 - 2;
     if (df < 1) return { es: NaN, var: NaN };
     const sp = Math.sqrt(((n1 - 1) * s.sd1 ** 2 + (n2 - 1) * s.sd2 ** 2) / df);
     const d = (s.m1 - s.m2) / sp;
-    const applyHedges = options.hedgesCorrection ?? true;
+    const applyHedges = options2.hedgesCorrection ?? true;
     const J = hedgesJ(df);
     const g = applyHedges ? d * J : d;
     const varBase = (n1 + n2) / (n1 * n2) + g * g / (2 * (n1 + n2));
@@ -1174,9 +1174,9 @@ var App = (() => {
           for (let r = j + 1; r < p; r++) {
             const fr = (re[r][j] * pr + im[r][j] * pi) / m2, fi = (im[r][j] * pr - re[r][j] * pi) / m2;
             for (let c = j; c < p; c++) {
-              const xr = re[j][c], xi = im[j][c];
-              re[r][c] -= fr * xr - fi * xi;
-              im[r][c] -= fr * xi + fi * xr;
+              const xr = re[j][c], xi2 = im[j][c];
+              re[r][c] -= fr * xr - fi * xi2;
+              im[r][c] -= fr * xi2 + fi * xr;
             }
           }
         }
@@ -1382,7 +1382,9 @@ var App = (() => {
 
   // js/core/format.js
   function scientific(v) {
-    const [mantissa, exponent] = v.toExponential(2).split("e");
+    return timesPowerOfTen(...v.toExponential(2).split("e"));
+  }
+  function timesPowerOfTen(mantissa, exponent) {
     return `${mantissa}\xA0\xD7\xA010${exponent < 0 ? "\u207B" : ""}${[...String(Math.abs(exponent))].map((c) => SUPERSCRIPT[c]).join("")}`;
   }
   function fmt(v, d = 3) {
@@ -1404,6 +1406,11 @@ var App = (() => {
   function fmtSigned(v, size) {
     const s = fmtEst(v, size);
     return hasValue(v) && s !== "0.000" && !s.startsWith("-") ? "+" + s : s;
+  }
+  function fmtReported(v) {
+    if (!hasValue(v)) return NONE;
+    const [mantissa, exponent] = String(+v).split("e");
+    return exponent === void 0 ? mantissa : timesPowerOfTen(mantissa, exponent);
   }
   function fmtCount(n) {
     if (!hasValue(n)) return NONE;
@@ -1550,18 +1557,24 @@ var App = (() => {
     if ("a" in s && "b" in s && "c" in s && "d" in s) return "OR";
     return null;
   }
-  var _profileSpecs, effectProfiles;
+  var TWO_GROUPS, TWO_GROUPS_SD, PRE_POST, PRE_POST_BY_PRE_SD, ONE_GROUP, _profileSpecs, effectProfiles;
   var init_profiles = __esm({
     "js/core/profiles.js"() {
       init_utils();
       init_constants();
       init_format();
+      TWO_GROUPS = [{ key: "1", name: "group 1", mean: "m1", sd: "sd1", n: "n1" }, { key: "2", name: "group 2", mean: "m2", sd: "sd2", n: "n2" }];
+      TWO_GROUPS_SD = TWO_GROUPS.map(({ mean: mean2, ...group }) => group);
+      PRE_POST = [{ key: "pre", name: "pre-test", mean: "m_pre", sd: "sd_pre", n: "n" }, { key: "post", name: "post-test", mean: "m_post", sd: "sd_post", n: "n" }];
+      PRE_POST_BY_PRE_SD = PRE_POST.map((group) => group.key === "post" ? { ...group, notUsed: "sd" } : group);
+      ONE_GROUP = [{ key: "", name: "", mean: "m", sd: "sd", n: "n" }];
       _profileSpecs = {
         // ------------------------------------------------------------------ //
         "MD": {
           label: "Mean Difference (MD)",
           group: "Continuous (two groups)",
           inputs: ["m1", "sd1", "n1", "m2", "sd2", "n2"],
+          groups: TWO_GROUPS,
           compute(s) {
             const varMD = clampVi(s.sd1 ** 2 / s.n1 + s.sd2 ** 2 / s.n2);
             return { yi: s.m1 - s.m2, vi: varMD, md: s.m1 - s.m2, varMD };
@@ -1582,6 +1595,7 @@ var App = (() => {
           label: "Standardized Mean Difference (Hedges' g; SMD)",
           group: "Continuous (two groups)",
           inputs: ["m1", "sd1", "n1", "m2", "sd2", "n2"],
+          groups: TWO_GROUPS,
           compute(s) {
             const g = hedgesG(s, { hedgesCorrection: true });
             return { yi: g.es, vi: g.var, md: g.es, varMD: g.var };
@@ -1605,6 +1619,7 @@ var App = (() => {
           label: "Standardized Mean Difference (heteroscedastic; SMDH)",
           group: "Continuous (two groups)",
           inputs: ["m1", "sd1", "n1", "m2", "sd2", "n2"],
+          groups: TWO_GROUPS,
           compute(s) {
             const { m1, sd1, n1, m2, sd2, n2 } = s;
             const df = n1 + n2 - 2;
@@ -1640,6 +1655,7 @@ var App = (() => {
           label: "Mean Difference (paired; MD_paired)",
           group: "Continuous (paired)",
           inputs: ["m_pre", "sd_pre", "m_post", "sd_post", "n", "r"],
+          groups: PRE_POST,
           compute(s) {
             const { m_pre, m_post, sd_pre, sd_post, n, r } = s;
             const corr = isFinite(r) ? r : 0.5;
@@ -1665,6 +1681,7 @@ var App = (() => {
           label: "Standardized Mean Change (SMD_paired)",
           group: "Continuous (paired)",
           inputs: ["m_pre", "sd_pre", "m_post", "sd_post", "n", "r"],
+          groups: PRE_POST_BY_PRE_SD,
           compute(s) {
             const { m_pre, m_post, sd_pre, n, r } = s;
             const corr = isFinite(r) ? r : 0.5;
@@ -1696,6 +1713,7 @@ var App = (() => {
           label: "Standardized Mean Change (change-score SD; SMCC)",
           group: "Continuous (paired)",
           inputs: ["m_pre", "sd_pre", "m_post", "sd_post", "n", "r"],
+          groups: PRE_POST,
           compute(s) {
             const { m_pre, m_post, sd_pre, sd_post, n, r } = s;
             const corr = isFinite(r) ? r : 0.5;
@@ -1741,6 +1759,7 @@ var App = (() => {
           isTransformedScale: true,
           isLog: true,
           inputs: ["m1", "sd1", "n1", "m2", "sd2", "n2"],
+          groups: TWO_GROUPS,
           compute(s) {
             const { m1, sd1, n1, m2, sd2, n2 } = s;
             const a1 = sd1 ** 2 / (n1 * m1 ** 2);
@@ -1798,10 +1817,12 @@ var App = (() => {
         //            itself is large; the higher-order terms become substantial.
         "CVR": {
           label: "Coefficient of Variation Ratio (CVR)",
+          comparesSDs: true,
           group: "Variability",
           isTransformedScale: true,
           isLog: true,
           inputs: ["m1", "sd1", "n1", "m2", "sd2", "n2"],
+          groups: TWO_GROUPS,
           compute(s) {
             const { m1, sd1, n1, m2, sd2, n2 } = s;
             const cv1 = sd1 / m1;
@@ -1860,10 +1881,12 @@ var App = (() => {
         //                   error rather than a genuine variability difference.
         "VR": {
           label: "Variability Ratio (VR)",
+          comparesSDs: true,
           group: "Variability",
           isTransformedScale: true,
           isLog: true,
           inputs: ["sd1", "n1", "sd2", "n2"],
+          groups: TWO_GROUPS_SD,
           compute(s) {
             const { sd1, n1, sd2, n2 } = s;
             const yi2 = Math.log(sd1 / sd2) + 1 / (2 * (n1 - 1)) - 1 / (2 * (n2 - 1));
@@ -3061,6 +3084,7 @@ var App = (() => {
           label: "Standardized Mean Difference \u2014 one sample (SMD1)",
           group: "Continuous (single group)",
           inputs: ["m", "sd", "n", "ref"],
+          groups: ONE_GROUP,
           compute(s) {
             const { m, sd, n } = s;
             const ref = isFinite(s.ref) ? s.ref : 0;
@@ -3105,6 +3129,7 @@ var App = (() => {
           group: "Continuous (single group)",
           noReference: true,
           inputs: ["m", "sd", "n"],
+          groups: ONE_GROUP,
           compute(s) {
             const vi = clampVi(s.sd ** 2 / s.n);
             return { yi: s.m, vi };
@@ -3146,6 +3171,7 @@ var App = (() => {
           isTransformedScale: true,
           isLog: true,
           inputs: ["m", "sd", "n"],
+          groups: ONE_GROUP,
           compute(s) {
             const vi = clampVi(s.sd ** 2 / (s.n * s.m ** 2));
             return { yi: Math.log(s.m), vi };
@@ -3889,7 +3915,7 @@ var App = (() => {
       let xnew, fnew;
       let accepted = false;
       for (let sh = 0; sh < 20; sh++) {
-        xnew = x.map((xi, j) => xi + alpha * d[j]);
+        xnew = x.map((xi2, j) => xi2 + alpha * d[j]);
         fnew = f(xnew);
         if (fnew <= fval + c1 * alpha * dg) {
           accepted = true;
@@ -5581,7 +5607,7 @@ var App = (() => {
     const fitW = (w) => {
       const { beta, vcov, rankDeficient, free: exact, logDetV } = wlsCholesky(X2, yi2, w);
       if (rankDeficient) return null;
-      const h = X2.map((xi, i) => w[i] * quadForm(vcov, xi)), free2 = h.map((hi) => 1 - hi), e = yi2.map((y, i) => y - dot2(X2[i], beta));
+      const h = X2.map((xi2, i) => w[i] * quadForm(vcov, xi2)), free2 = h.map((hi) => 1 - hi), e = yi2.map((y, i) => y - dot2(X2[i], beta));
       exact?.forEach(([i, f, residual]) => {
         free2[i] = f;
         e[i] = residual;
@@ -5914,7 +5940,7 @@ var App = (() => {
     const yi2 = rows.map((s) => s.yi), vi = rows.map((s) => s.vi), w = vi.map((v) => 1 / v);
     const U = uncorrelated(uncorrelated(X2).Z.map((row, i) => row.map((x) => x * Math.sqrt(w[i]))))?.Z;
     const typical = U ? typicalVariance2(w, U.map((row, i) => row.map((x) => x / Math.sqrt(w[i]))), X2[0].map((_, r) => X2[0].map((_2, c) => r === c ? 1 / k : 0))) : NaN;
-    const fitted2 = X2.map((xi) => dot2(xi, beta)), npar = p + 1;
+    const fitted2 = X2.map((xi2) => dot2(xi2, beta)), npar = p + 1;
     return {
       beta,
       se: se2,
@@ -6460,7 +6486,7 @@ var App = (() => {
       df_gamma
     };
   }
-  function _rveHIERMoM(clusterMap, k, p, columns, xVec, options) {
+  function _rveHIERMoM(clusterMap, k, p, columns, xVec, options2) {
     const m = clusterMap.size;
     const B0 = Array.from({ length: p }, () => new Array(p).fill(0));
     const bVec0 = new Array(p).fill(0);
@@ -6550,7 +6576,7 @@ var App = (() => {
       omega2 = Math.max(0, ((Qa - C1) * A2 - (Qe - C2) * A1) / momDen);
       tau2 = Math.max(0, (Qe - C2) / A2 - omega2 * (B2 / A2));
     }
-    const fit2 = rveFit([...clusterMap.values()], (s) => 1 / (s.vi + omega2 + tau2), xVec, columns, options);
+    const fit2 = rveFit([...clusterMap.values()], (s) => 1 / (s.vi + omega2 + tau2), xVec, columns, options2);
     return fit2.error ? fit2 : { ...fit2, k, omega2, tau2 };
   }
   function rvePooled(studies, opts = {}) {
@@ -6626,11 +6652,11 @@ var App = (() => {
     if (V === null) return { error: "Design matrix is singular (collinear moderators?)." };
     return { V, beta: V.map((row) => row.reduce((acc, v, j) => acc + v * b[j], 0)) };
   }
-  function rveFit(clusters, weight, xVec, columns, options) {
+  function rveFit(clusters, weight, xVec, columns, options2) {
     const fit2 = rveWls(clusters, weight, xVec, columns.length);
     if (fit2.error) return fit2;
     const rows = clusters.flat(), back = columns.map((c) => c.back);
-    const rob = robustWlsResult(rows.map(xVec), rows.map(weight), rows.map((s) => s.yi), fit2.beta, resolveClusterIds(rows), { ...options, back });
+    const rob = robustWlsResult(rows.map(xVec), rows.map(weight), rows.map((s) => s.yi), fit2.beta, resolveClusterIds(rows), { ...options2, back });
     if (rob.error) return { error: rob.error };
     const coefs = columns.map(({ name }, j) => ({ name, est: dot2(back[j], fit2.beta), se: rob.robustSE[j], ci: rob.robustCi[j], df: rob.robustDf[j], t: rob.robustZ[j], p: rob.robustP[j], undetermined: rob.robustUndetermined[j] }));
     const { name: _, ...pooled } = coefs[0];
@@ -8583,10 +8609,10 @@ var App = (() => {
     if (!variances.every((v) => v > 100 * Number.EPSILON)) return none("no_variance");
     const Q = b.reduce((s, x, j) => s + x * x / variances[j], 0);
     if (correction === "CR1") return { F: Q / q, df1: q, df2: C - p, p: fTailP(Q / q, q, C - p), reason: null };
-    const eta = q === 1 ? satterthwaite(clusters, U[0]) : wishartDf(clusters, U), df2 = eta - q + 1;
-    if (Number.isNaN(eta)) return none("undetermined");
+    const eta2 = q === 1 ? satterthwaite(clusters, U[0]) : wishartDf(clusters, U), df2 = eta2 - q + 1;
+    if (Number.isNaN(eta2)) return none("undetermined");
     if (!(df2 > 1e-6)) return none("few_clusters");
-    const F = df2 / (eta * q) * Q;
+    const F = df2 / (eta2 * q) * Q;
     return { F, df1: q, df2, p: fTailP(F, q, df2), reason: null };
   }
   function wishartDf(clusters, U) {
@@ -9194,6 +9220,180 @@ var App = (() => {
     }
   });
 
+  // js/core/convert.js
+  function backTransformed(form, logs, n) {
+    const m = form.mean(logs, n), spread = form.spread(logs, n), s2 = spread ** 2 / form.z(n), s4 = spread ** 4 / form.d(n);
+    const phi = 1 + (form.a[0] * s2 + form.a[1] * s4) / n, phi1 = 1 + (form.b * s2 + 4 * form.c * s4) / n, phi2 = 1 + (form.b * s2 + form.c * s4) / n;
+    const middle = Math.exp(m + s2 / 2);
+    return { mean: middle / phi, sd: middle * Math.sqrt((Math.expm1(s2) * phi2 - 3 * form.c * s4 / n) / (phi1 * phi2)) };
+  }
+  function contradiction({ mean: mean2, se: se2, lo, hi, level, min, q1, med, q3, max, dist }) {
+    if (dist !== "normal" && dist !== "lognormal") return `\u201C${dist}\u201D is not a distribution that can be assumed: choose normal or lognormal.`;
+    if (has(min) !== has(max)) return "Enter both the minimum and the maximum, or neither.";
+    if (has(q1) !== has(q3)) return "Enter both q1 and q3, or neither.";
+    if (has(lo) !== has(hi)) return "Enter both limits of the CI, or neither.";
+    if ([min, q1, med, q3, max].filter(has).some((x, i, all) => i && x < all[i - 1])) return "The values must be in this order: minimum \u2264 q1 \u2264 median \u2264 q3 \u2264 maximum.";
+    if (has(se2) && se2 <= 0) return "The SE must be above 0.";
+    if (has(lo)) {
+      if (lo >= hi) return "The lower limit of the CI must be below the upper limit.";
+      if (![90, 95, 99].includes(level)) return "The level of the CI must be 90, 95 or 99%.";
+      if (mean2 < lo || mean2 > hi) return "The mean is outside its CI.";
+    }
+    if (mean2 < min || mean2 > max) return "The mean is not between the minimum and the maximum.";
+    const middle = (lo + hi) / 2;
+    if (!has(mean2) && (middle < min || middle > max)) return "The middle of the CI is not between the minimum and the maximum.";
+    return null;
+  }
+  function convertGroup({
+    mean: mean2 = NaN,
+    sd = NaN,
+    n = NaN,
+    se: se2 = NaN,
+    lo = NaN,
+    hi = NaN,
+    level = NaN,
+    min = NaN,
+    q1 = NaN,
+    med = NaN,
+    q3 = NaN,
+    max = NaN,
+    dist = "normal",
+    anyway = false,
+    needsMean = true
+  } = {}) {
+    const typed = { mean: mean2, sd, meanFrom: has(mean2) ? "reported" : null, sdFrom: has(sd) ? "reported" : null };
+    let skew = null;
+    const no = (problem) => ({ ...typed, skew, problem, warning: null });
+    const wrong = contradiction({ mean: mean2, se: se2, lo, hi, level, min, q1, med, q3, max, dist: dist || "normal" });
+    if (wrong) return no(wrong);
+    const values = { min, q1, med, q3, max }, given = Object.values(values).filter(has), log = dist === "lognormal", positive = given.every((x) => x > 0);
+    const form = has(min) ? has(q1) ? CASES.all : CASES.range : has(q1) ? CASES.quartiles : null;
+    const logs = Object.fromEntries(Object.entries(values).map(([key, x]) => [key, Math.log(x)])), scaled = log ? logs : values;
+    if (form && has(med) && n >= 5 && (positive || !log)) {
+      const t = form.test(scaled, n), crit = form.critical(n);
+      if (has(t)) skew = { t, crit, significant: t >= crit };
+    }
+    const result = { ...typed };
+    if (!result.meanFrom && has(lo)) {
+      result.mean = (lo + hi) / 2;
+      result.meanFrom = "ci";
+    }
+    if (!result.sdFrom && (has(se2) || has(lo))) {
+      const from = has(se2) ? "SE" : "CI";
+      if (!has(n)) return no(`n is needed to calculate the SD from the ${from}.`);
+      if (n < 2) return no(`n must be 2 or more to calculate the SD from the ${from}.`);
+      result.sd = has(se2) ? se2 * Math.sqrt(n) : Math.sqrt(n) * (hi - lo) / (2 * tCritical(n - 1, 1 - level / 100));
+      result.sdFrom = from.toLowerCase();
+    }
+    const wantsMean = !result.meanFrom && needsMean, wantsSD = !result.sdFrom;
+    if (given.length && (wantsMean || wantsSD)) {
+      if (!form) return no("The median alone is not enough: enter also q1 and q3, or the minimum and maximum, or both.");
+      if (!has(n)) return no("n is needed to estimate from the median, quartiles, minimum or maximum.");
+      if (n < 5) return no("n must be 5 or more to estimate from the median, quartiles, minimum or maximum.");
+      if (log && !positive) return no("Log-normal data are always above 0, but not all of these values are.");
+      if (log && wantsSD && !has(med)) return no("The median is needed to estimate from log-normal data.");
+      if (skew?.significant && !anyway) {
+        const logHelps = !log && positive && form.test(logs, n) < skew.crit;
+        return no(`The ${log ? "logarithms of the data" : "data"} are significantly skewed, so nothing is estimated. ${logHelps ? "If log-normal data are plausible, assume that. You can also" : "You can"} choose to estimate anyway, but the result can be far off.`);
+      }
+      const estimate = log ? backTransformed(form, scaled, n) : { mean: form.mean(values, n), sd: form.spread(values, n) };
+      if (wantsSD) {
+        if (form.spread(scaled, n) === 0) return no(form.noSpread);
+        result.sd = estimate.sd;
+        result.sdFrom = "quantiles";
+      }
+      if (wantsMean && has(med)) {
+        result.mean = estimate.mean;
+        result.meanFrom = "quantiles";
+      }
+    }
+    if (result.meanFrom && !has(result.mean) || result.sdFrom && result.sdFrom !== "reported" && !(has(result.sd) && result.sd > 0))
+      return no("No usable mean and SD come out of these values. Check them.");
+    const untested = [result.meanFrom, result.sdFrom].includes("quantiles") && has(med) && scaled.q1 === scaled.q3 && min !== max;
+    const offCentre = has(mean2) && Math.abs(mean2 - (lo + hi) / 2) > 0.1 * (hi - lo);
+    return {
+      ...result,
+      skew,
+      problem: null,
+      warning: offCentre ? "The mean is not near the middle of its CI. Check for a typing error, or a CI from another scale, such as logarithms." : untested ? `q1 and q3 are equal, so it could not be tested whether the ${log ? "logarithms of the data" : "data"} are skewed. If they are, the estimate can be far off.` : null
+    };
+  }
+  var SUMMARY_FIELDS, SOURCES, has, xi, eta, rangeSkew, quartileSkew, CASES;
+  var init_convert = __esm({
+    "js/core/convert.js"() {
+      init_utils();
+      SUMMARY_FIELDS = {
+        min: "minimum",
+        q1: "q1",
+        med: "median",
+        q3: "q3",
+        max: "maximum",
+        se: "SE",
+        lo: "lower limit of the CI",
+        hi: "upper limit of the CI",
+        level: "level of the CI"
+      };
+      SOURCES = { reported: "reported", se: "calculated from the SE", ci: "calculated from the CI", quantiles: "estimated from the median, quartiles or range" };
+      has = Number.isFinite;
+      xi = (n) => 2 * normalQuantile((n - 0.375) / (n + 0.25));
+      eta = (n) => 2 * normalQuantile((0.75 * n - 0.125) / (n + 0.25));
+      rangeSkew = (v) => Math.abs((v.min + v.max - 2 * v.med) / (v.max - v.min));
+      quartileSkew = (v) => Math.abs((v.q1 + v.q3 - 2 * v.med) / (v.q3 - v.q1));
+      CASES = {
+        range: {
+          // minimum, median, maximum
+          test: rangeSkew,
+          critical: (n) => 1 / Math.log(n + 9) + 2.5 / (n + 1),
+          mean(v, n) {
+            const w = 4 / (4 + n ** 0.75);
+            return w * (v.min + v.max) / 2 + (1 - w) * v.med;
+          },
+          spread: (v, n) => (v.max - v.min) / xi(n),
+          z: (n) => 1.01 + 0.25 / Math.log(n) ** 2,
+          d: (n) => 1 + 2.23 / Math.log(n) ** 2,
+          a: [0.565, 0.37],
+          b: 2.26,
+          c: 1.48,
+          noSpread: "The minimum and maximum are equal, so the SD would be 0."
+        },
+        quartiles: {
+          // q1, median, q3
+          test: quartileSkew,
+          critical: (n) => 2.65 / Math.sqrt(n) - 6 / n ** 2,
+          mean(v, n) {
+            const w = 0.7 + 0.39 / n;
+            return w * (v.q1 + v.q3) / 2 + (1 - w) * v.med;
+          },
+          spread: (v, n) => (v.q3 - v.q1) / eta(n),
+          z: (n) => 1 + 1.58 / n,
+          d: (n) => 1 + 19.2 / n ** 1.2,
+          a: [0.57, 0.75],
+          b: 2.28,
+          c: 3,
+          noSpread: "q1 and q3 are equal, so the SD would be 0."
+        },
+        all: {
+          test: (v, n) => Math.max(2.65 * Math.log(0.6 * n) / Math.sqrt(n) * rangeSkew(v), quartileSkew(v)),
+          critical: (n) => 3 / Math.sqrt(n) - 40 / n ** 3,
+          mean(v, n) {
+            const w1 = 2.2 / (2.2 + n ** 0.75), w2 = 0.7 - 0.72 / n ** 0.55;
+            return w1 * (v.min + v.max) / 2 + w2 * (v.q1 + v.q3) / 2 + (1 - w1 - w2) * v.med;
+          },
+          spread(v, n) {
+            const w = 1 / (1 + 0.07 * n ** 0.6);
+            return w * (v.max - v.min) / xi(n) + (1 - w) * (v.q3 - v.q1) / eta(n);
+          },
+          z: (n) => 1 + 0.28 / Math.log(n) ** 2,
+          d: (n) => 1 + 3.93 / n,
+          a: [0.405, 0.315],
+          b: 1.62,
+          c: 1.26,
+          noSpread: "The minimum and maximum are equal, so the SD would be 0."
+        }
+      };
+    }
+  });
+
   // js/stats/perm.js
   function mulberry32(seed) {
     let s = seed >>> 0;
@@ -9245,7 +9445,7 @@ var App = (() => {
       const w0 = vi.map((v) => 1 / v);
       const { beta, vcov: V, rankDeficient: rd, free: exact } = wlsCholesky(X2, yi2, w0);
       if (rd) return null;
-      const e = yi2.map((y, i) => y - X2[i].reduce((a, xi, j) => a + xi * beta[j], 0));
+      const e = yi2.map((y, i) => y - X2[i].reduce((a, xi2, j) => a + xi2 * beta[j], 0));
       const h = vi.map((v, i) => 1 / v * quadForm2(V, X2[i]));
       const W2 = w0.reduce((s, wi) => s + wi, 0);
       return { e, h, free: free(h, e, exact), W: W2 };
@@ -9256,7 +9456,7 @@ var App = (() => {
       const w = vi.map((v) => 1 / (v + tau2));
       const { beta, vcov: V, rankDeficient: rd, free: exact, logDetV } = wlsCholesky(X2, yi2, w);
       if (rd) return null;
-      const e = yi2.map((y, i) => y - X2[i].reduce((a, xi, j) => a + xi * beta[j], 0));
+      const e = yi2.map((y, i) => y - X2[i].reduce((a, xi2, j) => a + xi2 * beta[j], 0));
       const h = w.map((wi, i) => wi * quadForm2(V, X2[i]));
       const W2 = w.reduce((s, wi) => s + wi, 0);
       return { e, h, free: free(h, e, exact), W: W2, vcov: V, logDetV };
@@ -9461,6 +9661,93 @@ var App = (() => {
     if (m.isGLMM) return { severity: "info", text: `The ${what} does not use the clusters: a GLMM has no cluster-robust SE.` };
     return m.robustError ? { severity: "warn", text: `Cluster-robust SE: ${m.robustError}` } : m.isClustered && isNaN(m.robustSE) ? { severity: "warn", text: `Cluster-robust SE: ${noPooledRobustSE(m.robustUndetermined)}` } : m.isClustered && fewDf(m.robustDf) ? { severity: "warn", text: lowDf(["the pooled effect"], m.correction) } : null;
   }
+  function conversionNote({ studies, profile }) {
+    const named = (test) => wereConverted(studies).filter((s) => inUse(s, profile).some(test)).map((s) => s.label);
+    const estimated = named(isEstimated), skewed = named((c) => isEstimated(c) && c.skew?.significant), calculated = named(isCalculated);
+    if (!estimated.length && !calculated.length) return null;
+    const what = hasMeans(profile) ? "Means or SDs" : "SDs";
+    return { severity: estimated.length ? "warn" : "info", text: [
+      estimated.length > 0 && `${what} ${SOURCES.quantiles}: ${listed(estimated)}. ${estimated.length > 1 ? "The variances of these studies do" : "The variance of this study does"} not include the uncertainty of the estimates, so ${estimated.length > 1 ? "they are" : "it is"} usually too small.${profile.comparesSDs ? " With this effect type, which compares SDs, the true variance can be several times as large." : ""}`,
+      skewed.length > 0 && `Estimated although the skewness test is significant, so the result can be far off: ${listed(skewed)}.`,
+      calculated.length > 0 && `${what} ${SOURCES.se} or CI, which is exact: ${listed(calculated)}.`
+    ].filter(Boolean).join(" ") };
+  }
+  function withoutEstimatedRow({ withoutEstimated: rest, profile, studies, ciLevel = "95" }) {
+    if (!rest) return null;
+    const { m, k, kAll } = rest;
+    return ["RE without the studies with estimated values", !m ? `\u2014 (${k ? "only 1 study is" : "no studies are"} left)` : [
+      `${fmtEst(profile.transform(m.RE))}, ${seName(profile)} = ${fmtEst(m.seRE)}, ${ciLevel}% CI ${fmtInterval(profile.transform(m.ciLow), profile.transform(m.ciHigh))}`,
+      `\u03C4\xB2 = ${fmtEst(m.tau2Boundary ? 0 : m.tau2)}`,
+      `k = ${k} of ${kAll}`,
+      anyCluster(studies) && "not cluster-robust",
+      convergenceBadge(m.convergence)?.text,
+      noSpreadNote(m)
+    ].filter(Boolean).join("  \xB7  ")];
+  }
+  function conversionWorks({ studies, profile }) {
+    const works = /* @__PURE__ */ new Set();
+    for (const c of wereConverted(studies).flatMap((s) => inUse(s, profile)).filter(isEstimated)) {
+      const log = c.dist === "lognormal";
+      if (log || c.meanFrom === "quantiles") works.add("LUO");
+      if (log || c.sdFrom === "quantiles") works.add("min" in c.values && "q1" in c.values ? "SHI_SD" : "WAN");
+      if (log) works.add("SHI_LOG");
+      if (c.skew) works.add("SHI_TEST");
+    }
+    return works;
+  }
+  function conversionData({ studies, profile }) {
+    const found = wereConverted(studies).flatMap((study) => study.converted.map((c) => ({ study, c, group: groupOf(c, profile) })));
+    if (!found.length) return null;
+    const withMean = hasMeans(profile), withGroup = found.some(({ c }) => c.name), Means = withMean ? "Means and SDs" : "SDs";
+    const values = ({ lo, hi, level, ...rest }) => [
+      ...Object.keys(SUMMARY_FIELDS).filter((key) => key in rest).map((key) => `${SUMMARY_FIELDS[key]} ${fmtReported(rest[key])}`),
+      lo !== void 0 && `${level}% CI ${fmtInterval(lo, hi, fmtReported)}`
+    ].filter(Boolean).join(", ");
+    const method = (c) => (!withMean ? `SD ${SOURCES[c.sdFrom]}` : c.meanFrom === c.sdFrom ? `Mean and SD ${SOURCES[c.sdFrom]}` : `Mean ${SOURCES[c.meanFrom]}; SD ${SOURCES[c.sdFrom]}`) + (isEstimated(c) && c.dist === "lognormal" ? ", assuming log-normal data" : "");
+    const rows = found.map(({ study, c, group }) => [
+      study.label,
+      ...withGroup ? [c.name] : [],
+      values(c.values),
+      fmtCount(study[group.n]),
+      ...withMean ? [fmtEst(study[group.mean], study[group.sd])] : [],
+      fmtSE(study[group.sd]),
+      method(c)
+    ]);
+    const works = conversionWorks({ studies, profile }), estimated = wereConverted(studies).flatMap((study) => inUse(study, profile).map((c) => ({ study, c }))).filter(({ c }) => isEstimated(c));
+    const name = ({ study, c }, ...more) => {
+      const all = [c.name, ...more].filter(Boolean);
+      return study.label + (all.length ? ` (${all.join("; ")})` : "");
+    };
+    const significant = estimated.filter(({ c }) => c.skew?.significant), others = estimated.filter(({ c }) => c.skew && !c.skew.significant), untested = estimated.filter(({ c }) => !c.skew);
+    const from = (key, source) => found.some(({ c }) => c[key] === source);
+    const ofWhat = (what, key) => estimated.some(({ c }) => c[key] === "quantiles") ? what : `${what} of the logarithms`, mean2 = ofWhat("mean", "meanFrom"), sd = ofWhat("SD", "sdFrom");
+    const by = [
+      works.has("LUO") && `Luo et al. (2018) for the ${mean2}`,
+      works.has("WAN") && `Wan et al. (2014) for the ${sd} from the quartiles or the range`,
+      works.has("SHI_SD") && `Shi, Luo et al. (2020) for the ${sd} from the quartiles and the range`
+    ].filter(Boolean);
+    const byCI = [from("meanFrom", "ci") && "mean = its middle", from("sdFrom", "ci") && "SD = \u221An \xD7 (upper limit \u2212 lower limit) / (2 \xD7 t), where t has n \u2212 1 df"].filter(Boolean);
+    const notUsed = found.find(({ c, group }) => group.notUsed === "sd" && c.sdFrom !== "reported");
+    const NOT_SHOWN = "which does not show that the assumed distribution is right";
+    const note = [
+      by.length > 0 && `Methods of the estimates: ${listed(by)}${works.has("SHI_LOG") ? "; for log-normal data, these methods with the logarithms, transformed back as in Shi, Tong et al. (2020)" : ""}.`,
+      works.has("SHI_TEST") && `Skewness test (Shi et al., 2023)${works.has("SHI_LOG") ? ", for log-normal data of the logarithms" : ""}: ${[
+        significant.length > 0 && `significant for ${listed(significant.map((f) => name(f, `value ${fmt(f.c.skew.t)}, critical value ${fmt(f.c.skew.crit)}`)))}, estimated anyway`,
+        others.length > 0 && `not significant${significant.length ? " for the others" : ""}, ${NOT_SHOWN}`
+      ].filter(Boolean).join("; ")}.`,
+      untested.length > 0 && `Not tested for skewness, because the reported values give no test: ${listed(untested.map((f) => name(f)))}.`,
+      from("sdFrom", "se") && "SD from an SE = SE \xD7 \u221An.",
+      byCI.length > 0 && `From a CI: ${byCI.join(", ")}.`,
+      notUsed && `This effect type does not use the ${notUsed.c.name} SD, so how it was found changes no result.`
+    ].filter(Boolean).join(" ");
+    return {
+      title: `${Means} Not Reported`,
+      subtitle: `${Means} That the Studies Do Not Report, and the Values That They Do`,
+      headers: ["Study", ...withGroup ? ["Group"] : [], "Reported values", "n", ...withMean ? ["Mean"] : [], "SD", "Method"],
+      rows,
+      note
+    };
+  }
   function summaryData(args) {
     const {
       m,
@@ -9498,6 +9785,7 @@ var App = (() => {
         "RE (trim-and-fill adjusted)",
         `${fmtEst(RE_adj)}, ${seName(profile)} = ${fmtEst(mAdjusted.seRE)}, ${widthCiLabel} ${fmtInterval(profile.transform(mAdjusted.ciLow), profile.transform(mAdjusted.ciHigh))}  \xB7  \u03C4\xB2 = ${fmtEst(mAdjusted.tau2)}` + (anyCluster(studies) ? "  \xB7  not cluster-robust" : "")
       ]] : [],
+      ...args.withoutEstimated ? [withoutEstimatedRow(args)] : [],
       ...!isMHorPeto ? [[`${ciLevel}% Prediction interval (PI)`, isFinite(m.predLow) ? fmtInterval(pred.lb, pred.ub) + onScale(null, m.predLow, m.predHigh) : "\u2014 (k < 3)"]] : [],
       ...!isMHorPeto ? [["\u03C4\xB2", `${m.tau2Boundary ? `${fmtEst(0)} (boundary)` : fmtEst(m.tau2)}, ${widthCiLabel} ${fmtInterval(m.tauCI?.[0], m.tauCI?.[1])}`]] : [],
       ["<em>I</em>\xB2", `${fmtPct(m.I2)}, ${widthCiLabel} ${fmtInterval(m.I2CI?.[0], m.I2CI?.[1], fmtPct)}`],
@@ -9519,6 +9807,7 @@ var App = (() => {
       reRowIdx: !isMHorPeto ? 1 : -1,
       convergence: convergenceBadge(m.convergence),
       cluster: clusterProblem(m, studies),
+      conversion: conversionNote(args),
       missingR: args.missingCorrelation ? { severity: "warn", text: MISSING_R_NOTE } : null
     };
   }
@@ -10384,12 +10673,13 @@ var App = (() => {
     });
     return { title: "Individual study effect sizes", headers, rows: dataRows };
   }
-  var MISSING_R_NOTE, BAYES_CLUSTER_NOTE, GLMM_MODEL, GLMM_PROBLEM, poolingLabel, noResult, h2, termLabel, lsTau2, seName, pooledK, leftOutNote, GLMM_COUNTS_NOTE, GLMM_NOTE, GLMM_STUDY_NOTE, GLMM_WEIGHT_NOTE, GLMM_MARKER_NOTE, NO_ESTIMATE_NOTE, arrowNote, inverseVarianceNote, regressionMethod, locationScaleMethod, locationScaleNote, locationScaleCompare, AIC_APPROXIMATE, regressionCompare, withNote, ciMethodName, glmmTableNote, glmmForestNote, glmmLooNote, GLMM_ESTIMATOR_NOTE, pubBiasIvNote, noSpreadNote, flat, exactFitNote, noPooledRobustSE, rveNote, noRobustBiasTest, correctionName, fewDf, robustDf, robustT, clusterNote, lowDf, lowDfNote, NO_ROBUST_TEST, tested, hasRobustResult, hasHTZ, robustAdjusted, robustContrastText, BIAS_TESTS, biasCorrectionNote, biasLowDfNote, changesSignificance, looNote, influenceNote, LEFT_OUT, noBiasTest, noBeggTest, CLES_ROUGH, noWaapTest, anyCluster, subgroupNotes, orchardNote, sdScaleNote, sentence, centredNote, TRIM_FILL_REASONS, trimFillProblem, trimFillText, CUMULATIVE_ORDER, cumulativeNote, qPvalue, goshSampleLine, orwinNotCalculated, P_CURVE_VERDICT, isThere, pCurveProblem, pUniformProblem, SEL_WEIGHT_FN, selModelProblem, influenceFlags, influenceThresholds, deltaTau2Text, deltaEstimateText, REG_CI_LABEL, regressionModelNote, noTermTest, showsTermTests, termTestCount, hasRegressionLrt, regressionLrtNote, REG_GLMM_FITTED_NOTE, listed, NONE_IN_A_GROUP, ALL_LACK, EMPTY_COMBINATION, ALL_AT_AN_END, collinearText, splineText, residualSize, noResidualNote, permutationNote, permutationClusterNote, TAU_METHOD_LABELS, LOO_TOO_FEW, bayesScaleNote, mvTypical, mvTau2;
+  var MISSING_R_NOTE, BAYES_CLUSTER_NOTE, GLMM_MODEL, GLMM_PROBLEM, poolingLabel, noResult, h2, termLabel, lsTau2, seName, pooledK, leftOutNote, GLMM_COUNTS_NOTE, GLMM_NOTE, GLMM_STUDY_NOTE, GLMM_WEIGHT_NOTE, GLMM_MARKER_NOTE, NO_ESTIMATE_NOTE, arrowNote, inverseVarianceNote, regressionMethod, locationScaleMethod, locationScaleNote, locationScaleCompare, AIC_APPROXIMATE, regressionCompare, withNote, ciMethodName, glmmTableNote, glmmForestNote, glmmLooNote, GLMM_ESTIMATOR_NOTE, pubBiasIvNote, noSpreadNote, flat, exactFitNote, noPooledRobustSE, rveNote, noRobustBiasTest, correctionName, fewDf, robustDf, robustT, clusterNote, lowDf, lowDfNote, NO_ROBUST_TEST, tested, hasRobustResult, hasHTZ, robustAdjusted, robustContrastText, BIAS_TESTS, biasCorrectionNote, biasLowDfNote, changesSignificance, looNote, influenceNote, LEFT_OUT, noBiasTest, noBeggTest, CLES_ROUGH, noWaapTest, anyCluster, subgroupNotes, orchardNote, sdScaleNote, sentence, centredNote, TRIM_FILL_REASONS, trimFillProblem, trimFillText, isEstimated, isCalculated, wereConverted, groupOf, inUse, hasEstimates, hasMeans, CUMULATIVE_ORDER, cumulativeNote, qPvalue, goshSampleLine, orwinNotCalculated, P_CURVE_VERDICT, isThere, pCurveProblem, pUniformProblem, SEL_WEIGHT_FN, selModelProblem, influenceFlags, influenceThresholds, deltaTau2Text, deltaEstimateText, REG_CI_LABEL, regressionModelNote, noTermTest, showsTermTests, termTestCount, hasRegressionLrt, regressionLrtNote, REG_GLMM_FITTED_NOTE, listed, NONE_IN_A_GROUP, ALL_LACK, EMPTY_COMBINATION, ALL_AT_AN_END, collinearText, splineText, residualSize, noResidualNote, permutationNote, permutationClusterNote, TAU_METHOD_LABELS, LOO_TOO_FEW, bayesScaleNote, mvTypical, mvTau2;
   var init_sections = __esm({
     "js/io/sections.js"() {
       init_format();
       init_utils();
       init_constants();
+      init_convert();
       init_influence();
       init_selection();
       init_binary();
@@ -10515,6 +10805,13 @@ var App = (() => {
       };
       trimFillProblem = ({ useTF, tfReason, tfEstimator }) => !useTF || !tfReason ? "" : `Trim-and-fill with the ${tfEstimator} estimator has no result for these data: ${TRIM_FILL_REASONS[tfReason]}.`;
       trimFillText = (args) => !args.useTF ? "OFF" : trimFillProblem(args) || `ON (${args.tfEstimator ? `${args.tfEstimator} estimator, ` : ""}${args.tf?.length ?? 0} filled)`;
+      isEstimated = (c) => c.meanFrom === "quantiles" || c.sdFrom === "quantiles";
+      isCalculated = (c) => [c.meanFrom, c.sdFrom].some((from) => from === "se" || from === "ci");
+      wereConverted = (studies) => studies.filter((s) => !s.filled && s.converted?.length);
+      groupOf = (c, profile) => profile.groups.find((g) => g.key === c.key);
+      inUse = (study, profile) => (study.converted ?? []).map((c) => ({ ...c, ...groupOf(c, profile).notUsed === "sd" && { sdFrom: null } }));
+      hasEstimates = (study, profile) => inUse(study, profile).some(isEstimated);
+      hasMeans = (profile) => profile.groups.some((g) => g.mean);
       CUMULATIVE_ORDER = {
         input: "in dataset order",
         precision_desc: "from most to least precise",
@@ -10585,11 +10882,11 @@ var App = (() => {
         IR: { "-1": "no study used in the regression has an event" }
       };
       collinearText = ({ colKinds }) => {
-        const has = (kind) => colKinds.includes(kind);
+        const has2 = (kind) => colKinds.includes(kind);
         return [
-          "The coefficients cannot be estimated, because terms of the model are collinear. This happens " + (["number", "curve", "interaction"].some(has) ? "with a number that is the same in every study used (leave it out), or " : "") + "with two moderators that carry the same information, or partly the same (leave one out).",
-          (has("categories") || has("interaction")) && "It also happens with a combination of categories (or a part of the interaction) that no study has" + (!has("interaction") ? "" : has("curve") ? ", or with a number that is the same, or for a curve has only a few different values, in the studies of a category" : ", or with a number that is the same in every study of a category") + " (leave out the interaction).",
-          has("curve") && "It also happens with a curve for a moderator with only a few different values (use a linear term)."
+          "The coefficients cannot be estimated, because terms of the model are collinear. This happens " + (["number", "curve", "interaction"].some(has2) ? "with a number that is the same in every study used (leave it out), or " : "") + "with two moderators that carry the same information, or partly the same (leave one out).",
+          (has2("categories") || has2("interaction")) && "It also happens with a combination of categories (or a part of the interaction) that no study has" + (!has2("interaction") ? "" : has2("curve") ? ", or with a number that is the same, or for a curve has only a few different values, in the studies of a category" : ", or with a number that is the same in every study of a category") + " (leave out the interaction).",
+          has2("curve") && "It also happens with a curve for a moderator with only a few different values (use a linear term)."
         ].filter(Boolean).join(" ");
       };
       splineText = ({ name, knots }) => `The studies used have too few different values of ${name} for a spline with ${knots} knots, or too many of them share one value. ` + (knots > 3 ? "Use fewer knots, or a linear term." : "Use a linear term.");
@@ -10647,14 +10944,14 @@ var App = (() => {
     }
     return [...s].reduce((w, ch) => w + estimatedEm(ch), 0) * px * (bold2 ? 1.08 : 1);
   }
-  function fitText(text, maxPx, px, options) {
+  function fitText(text, maxPx, px, options2) {
     const s = String(text ?? "");
-    if (textWidth(s, px, options) <= maxPx) return s;
+    if (textWidth(s, px, options2) <= maxPx) return s;
     const parts = graphemes(s);
     let lo = 1, hi = parts.length;
     while (lo < hi) {
       const mid = lo + hi + 1 >> 1;
-      if (textWidth(parts.slice(0, mid).join("").trimEnd() + "\u2026", px, options) <= maxPx) lo = mid;
+      if (textWidth(parts.slice(0, mid).join("").trimEnd() + "\u2026", px, options2) <= maxPx) lo = mid;
       else hi = mid - 1;
     }
     return parts.slice(0, lo).join("").trimEnd() + "\u2026";
@@ -10813,10 +11110,10 @@ var App = (() => {
     if (fontSize) tickText.style("font-size", fontSize);
     if (fontFamily) tickText.style("font-family", fontFamily);
   }
-  function paginate(arr, options = {}) {
-    const rawPageSize = options.pageSize ?? 30;
+  function paginate(arr, options2 = {}) {
+    const rawPageSize = options2.pageSize ?? 30;
     const pageSize = rawPageSize === Infinity ? arr.length : rawPageSize;
-    const page = options.page ?? 0;
+    const page = options2.page ?? 0;
     const totalPages = Math.max(1, Math.ceil(arr.length / pageSize));
     const items = arr.slice(page * pageSize, (page + 1) * pageSize);
     return { page, pageSize, totalPages, items, isLastPage: page >= totalPages - 1 };
@@ -11028,13 +11325,13 @@ var App = (() => {
     g.append("text").attr("transform", "rotate(-90)").attr("x", -BUBBLE_IH / 2).attr("y", -44).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.axisLabel).text(yLabel);
     svg.append("text").attr("x", BUBBLE_W / 2).attr("y", 16).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).text(`${fitText(modName, room, 12, { family: T.fontFamily })}  (${titleSuffix})`);
   }
-  function drawBubble(studies, reg, mod, container, options = {}) {
+  function drawBubble(studies, reg, mod, container, options2 = {}) {
     const modName = mod.name;
     const transform = mod.transform || "linear";
     if (noBubbleNumbers(reg)) return;
     const valid = studies.filter((s) => isFinite(modValue(s, modName)) && isFinite(s.yi) && isFinite(s.vi));
     if (valid.length < 2) return;
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const weights = bubbleWeights(reg, valid);
     const colIdxs = reg.modColMap && reg.modColMap[modName] || [];
     const centre = reg.modCentres?.[modName] ?? 0;
@@ -11074,18 +11371,18 @@ var App = (() => {
       xScale,
       yScale,
       modName,
-      yLabel: `Effect size yi${sdScaleNote(options.profile ?? {})}`,
+      yLabel: `Effect size yi${sdScaleNote(options2.profile ?? {})}`,
       titleSuffix,
       T
     });
   }
-  function drawPartialResidualBubble(studies, reg, mod, container, options = {}) {
+  function drawPartialResidualBubble(studies, reg, mod, container, options2 = {}) {
     const modName = mod.name;
     const transform = mod.transform || "linear";
     if (noBubbleNumbers(reg)) return;
     const valid = studies.filter((s) => isFinite(modValue(s, modName)) && isFinite(s.yi) && isFinite(s.vi));
     if (valid.length < 2) return;
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const weights = bubbleWeights(reg, valid);
     const colIdxs = reg.modColMap && reg.modColMap[modName] || [];
     const centre = reg.modCentres?.[modName] ?? 0;
@@ -11131,7 +11428,7 @@ var App = (() => {
       xScale,
       yScale,
       modName,
-      yLabel: `Partial residual${sdScaleNote(options.profile ?? {})}`,
+      yLabel: `Partial residual${sdScaleNote(options2.profile ?? {})}`,
       titleSuffix,
       T
     });
@@ -11241,18 +11538,18 @@ var App = (() => {
       t.append("tspan").text(` ${fmtP_APA(Qp)}`);
     }
   }
-  function drawForest(studies, m, options = {}) {
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+  function drawForest(studies, m, options2 = {}) {
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const svg = initSvg("#forestPlot", "Forest plot", T);
-    const ciMethod = options.ciMethod || "normal";
-    const profile = options.profile || { transform: (x2) => x2 };
-    const pooledDisplay = options.pooledDisplay || "RE";
+    const ciMethod = options2.ciMethod || "normal";
+    const profile = options2.profile || { transform: (x2) => x2 };
+    const pooledDisplay = options2.pooledDisplay || "RE";
     const fixedName = m.isMH ? "Mantel-Haenszel" : m.isPeto ? "Peto" : "";
     const showFE = !fixedName && (pooledDisplay === "FE" || pooledDisplay === "Both");
     const showRE = !!fixedName || pooledDisplay === "RE" || pooledDisplay === "Both";
     const showBoth = showFE && showRE;
-    const alpha = options.alpha ?? 0.05;
-    const widthCiLabel = options.ciLabel ?? "95% CI";
+    const alpha = options2.alpha ?? 0.05;
+    const widthCiLabel = options2.ciLabel ?? "95% CI";
     const studyCrit = normalQuantile(1 - alpha / 2);
     const feCiLow = isFinite(m.FE) ? m.FE - studyCrit * m.seFE : NaN;
     const feCiHigh = isFinite(m.FE) ? m.FE + studyCrit * m.seFE : NaN;
@@ -11275,10 +11572,10 @@ var App = (() => {
     const groupOrder = groupNames(studies);
     const hasGroups = groupOrder.length > 0;
     if (hasGroups) {
-      const rank = new Map(groupOrder.map((g, i) => [g, i])), rankOf = (s) => rank.get(groupOf(s)) ?? groupOrder.length;
+      const rank = new Map(groupOrder.map((g, i) => [g, i])), rankOf = (s) => rank.get(groupOf2(s)) ?? groupOrder.length;
       studies = [...studies].sort((a, b) => rankOf(a) - rankOf(b));
     }
-    const { page, totalPages, items: pageStudies, isLastPage } = paginate(studies, options);
+    const { page, totalPages, items: pageStudies, isLastPage } = paginate(studies, options2);
     const k = studies.length;
     if (k === 0) {
       drawNoDataPlaceholder(svg, +svg.attr("width") || 600, +svg.attr("height") || 200);
@@ -11303,7 +11600,7 @@ var App = (() => {
     const separators = [];
     let cursor = L.studyY0, prevGroup = null;
     pageStudies.forEach((d) => {
-      const group = groupOf(d);
+      const group = groupOf2(d);
       if (hasGroups && group !== prevGroup) {
         separators.push({ y: cursor, group });
         cursor += L.sepH;
@@ -11489,18 +11786,18 @@ var App = (() => {
       { z: 1.645, fill: bgColor, label: "p \u2265 0.10" }
     ] };
   }
-  function drawFunnel(studies, m, profile, options = {}) {
-    const egger = options.egger ?? null;
+  function drawFunnel(studies, m, profile, options2 = {}) {
+    const egger = options2.egger ?? null;
     profile = profile || { transform: (x2) => x2 };
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const svg = initSvg("#funnelPlot", "Funnel plot", T);
     if (!studies || studies.length === 0) {
       drawNoDataPlaceholder(svg, +svg.attr("width") || 500, +svg.attr("height") || 400);
       return;
     }
-    const contours = !!options.contours;
+    const contours = !!options2.contours;
     const { bgColor, BANDS } = funnelBands(contours, T);
-    const W2 = 500, legend = legendRows(funnelLegend(BANDS, options.petpeese ? null : egger, options.petpeese ?? null, T), W2 - 40);
+    const W2 = 500, legend = legendRows(funnelLegend(BANDS, options2.petpeese ? null : egger, options2.petpeese ?? null, T), W2 - 40);
     const margin = { top: legendTop(legend) + 5, right: 20, bottom: 52, left: 60 };
     const H = 400 + legend.length * LEGEND_ROW_H;
     const iW = W2 - margin.left - margin.right;
@@ -11535,14 +11832,14 @@ var App = (() => {
     if (isFinite(apex)) funnelDrawArms(svg, x, y, seMax, apex, borderClr, _funnelClipId);
     if (isFinite(pooled)) funnelDrawPooledLine(svg, x, y, seMax, pooled, T);
     funnelDrawStudies(svg, studies, x, y, dotFill, dotStroke, dotFillImp, dotStrImp, profile);
-    if (options.petpeese) funnelDrawPeeseLines(svg, options.petpeese, studies, x, y, T, _funnelClipId);
+    if (options2.petpeese) funnelDrawPeeseLines(svg, options2.petpeese, studies, x, y, T, _funnelClipId);
     else funnelDrawEggerLine(svg, egger, studies, x, y, T, _funnelClipId);
     funnelDrawAxesAndLabels(svg, x, y, margin, H, iW, iH, profile, borderClr, fgColor);
     drawLegendRows(svg, legend, margin.left + iW / 2, T);
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(`Funnel plot \u2014 ${kText(studies)}`);
   }
-  function drawInfluencePlot(influence, options = {}) {
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+  function drawInfluencePlot(influence, options2 = {}) {
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const svg = initSvg("#influencePlot", "Influence plot", T);
     if (!influence || influence.length < 2) {
       drawNoDataPlaceholder(svg, +svg.attr("width") || 500, +svg.attr("height") || 400, influence?.length === 1 ? "Need \u2265 2 studies" : "No data");
@@ -11621,8 +11918,8 @@ var App = (() => {
     const titleText = T.useBwShapes ? "Influence plot  (\u25C7 = both flags, \u25A1/\u25B3 = one flag)" : "Influence plot  (red = both flags, orange = one flag)";
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.axisLabel).text(titleText);
   }
-  function drawCumulativeForest(cumulativeResults, profile, options = {}) {
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+  function drawCumulativeForest(cumulativeResults, profile, options2 = {}) {
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const svg = initSvg("#cumulativePlot", "Cumulative forest plot", T);
     if (!cumulativeResults || cumulativeResults.length === 0) {
       drawNoDataPlaceholder(svg, +svg.attr("width") || 580, +svg.attr("height") || 400);
@@ -11638,7 +11935,7 @@ var App = (() => {
       const ci = { lb: profile.transform(r.ciLow), ub: profile.transform(r.ciHigh) };
       return { ...r, re_disp, lo_disp: ci.lb, hi_disp: ci.ub };
     });
-    const { page, pageSize, totalPages, items: pageRows } = paginate(rows, options);
+    const { page, pageSize, totalPages, items: pageRows } = paginate(rows, options2);
     const pk = pageRows.length;
     const k = rows.length;
     const totalH = margin.top + pk * rowH + margin.bottom;
@@ -11687,7 +11984,7 @@ var App = (() => {
       const hitX2 = Math.max(x2 ?? cx ?? plotW, cx ?? plotW);
       attachTooltip(
         g.append("rect").attr("x", hitX1 - 4).attr("y", cy - rowH / 2).attr("width", Math.max(hitX2 - hitX1 + 8, 20)).attr("height", rowH).attr("fill", "transparent"),
-        () => `<b>After: ${escapeHTML(r.addedLabel)}</b> (k = ${r.k})<br>RE = ${fmtEst(r.re_disp)}&nbsp; ${options.ciLabel ?? "95% CI"} ${fmtInterval(r.lo_disp, r.hi_disp)}<br>\u03C4\xB2 = ${fmtEst(r.tau2)}&nbsp; I\xB2 = ${fmtPct(r.I2)}`
+        () => `<b>After: ${escapeHTML(r.addedLabel)}</b> (k = ${r.k})<br>RE = ${fmtEst(r.re_disp)}&nbsp; ${options2.ciLabel ?? "95% CI"} ${fmtInterval(r.lo_disp, r.hi_disp)}<br>\u03C4\xB2 = ${fmtEst(r.tau2)}&nbsp; I\xB2 = ${fmtPct(r.I2)}`
       );
     });
     const axisG = g.append("g").attr("transform", `translate(0,${pk * rowH + 6})`).call(effectAxis(d3.axisBottom, xScale, profile, { count: 8 }));
@@ -11695,9 +11992,9 @@ var App = (() => {
     placeIntervalAxisTitle(svg.append("text").attr("y", totalH - 6).attr("text-anchor", "middle").style("font-size", FONT_SIZE.axisLabel).attr("fill", T.fgMuted), svg, margin.left + plotW / 2, profile, T);
     return { totalPages };
   }
-  function drawCumulativeFunnel(cumulativeStudies, cumResults, profile, stepIdx, options = {}) {
+  function drawCumulativeFunnel(cumulativeStudies, cumResults, profile, stepIdx, options2 = {}) {
     profile = profile || { transform: (x2) => x2 };
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const svg = initSvg("#cumulativeFunnelPlot", "Cumulative funnel plot", T);
     if (!cumulativeStudies || cumulativeStudies.length === 0 || !cumResults) {
       drawNoDataPlaceholder(svg, +svg.attr("width") || 500, +svg.attr("height") || 420);
@@ -11752,8 +12049,8 @@ var App = (() => {
     }
     funnelDrawAxesAndLabels(svg, x, y, margin, H, iW, iH, profile, borderClr, fgColor);
   }
-  function drawPCurve(result, options = {}) {
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+  function drawPCurve(result, options2 = {}) {
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const svg = initSvg("#pCurvePlot", "p-curve plot", T);
     if (!result || result.k === 0) {
       drawNoDataPlaceholder(svg, +svg.attr("width") || 500, +svg.attr("height") || 380, "No significant p-values");
@@ -11807,8 +12104,8 @@ var App = (() => {
     drawLegendRows(svg, legend, margin.left + iW / 2, T);
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(`p-curve \u2014 k = ${result.k}`);
   }
-  function drawPUniform(result, m, profile, options = {}) {
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+  function drawPUniform(result, m, profile, options2 = {}) {
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const svg = initSvg("#pUniformPlot", "p-uniform plot", T);
     if (!result || result.k === 0 || !isFinite(result.estimate)) {
       drawNoDataPlaceholder(svg, +svg.attr("width") || 500, +svg.attr("height") || 170, "No significant p-values");
@@ -11883,18 +12180,18 @@ var App = (() => {
     placeIntervalAxisTitle(svg.append("text").attr("y", H - 6).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.axisLabel), svg, margin.left + iW / 2, profile, T);
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(`p-uniform \u2014 k = ${result.k}`);
   }
-  function drawOrchardPlot(studies, m, profile, options = {}) {
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+  function drawOrchardPlot(studies, m, profile, options2 = {}) {
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const svg = initSvg("#orchardPlot", "Orchard plot", T);
     if (!studies || studies.length === 0) {
       drawNoDataPlaceholder(svg, +svg.attr("width") || 520, +svg.attr("height") || 340);
       return;
     }
     profile = profile || { transform: (x2) => x2, label: "Effect" };
-    const subgroup = options.subgroup;
+    const subgroup = options2.subgroup;
     const hasGroups = subgroup?.G > 1;
     const allGroups = hasGroups ? groupNames(studies).filter((g2) => subgroup.groups[g2]) : [];
-    const inGroup = (s, name) => !s.filled && groupOf(s) === name;
+    const inGroup = (s, name) => !s.filled && groupOf2(s) === name;
     const bands = hasGroups ? [...allGroups.map((name) => {
       const r = subgroup.groups[name];
       return { name, studies: studies.filter((s) => inGroup(s, name)), ...r.k > 1 ? { est: r.y, ciLow: r.ci.lb, ciHigh: r.ci.ub } : {} };
@@ -11989,9 +12286,9 @@ var App = (() => {
     }
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(`Orchard plot \u2014 ${kText(studies)}`);
   }
-  function drawCaterpillarPlot(studies, m, profile, options = {}) {
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
-    const crit = normalQuantile(1 - (options.alpha ?? 0.05) / 2);
+  function drawCaterpillarPlot(studies, m, profile, options2 = {}) {
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
+    const crit = normalQuantile(1 - (options2.alpha ?? 0.05) / 2);
     const svg = initSvg("#caterpillarPlot", "Caterpillar plot", T);
     if (!studies || studies.length === 0) {
       drawNoDataPlaceholder(svg, +svg.attr("width") || 520, +svg.attr("height") || 300);
@@ -12004,7 +12301,7 @@ var App = (() => {
       drawNoDataPlaceholder(svg, +svg.attr("width") || 520, +svg.attr("height") || 300, "No valid studies", T);
       return;
     }
-    const { page, totalPages, items: pageStudies } = paginate(sorted, options);
+    const { page, totalPages, items: pageStudies } = paginate(sorted, options2);
     const pk = pageStudies.length;
     const ROW_H = 16;
     const leftMargin = nameColumn(sorted.map((s) => s.label ?? ""), 10, T, { min: 50 });
@@ -12012,7 +12309,7 @@ var App = (() => {
     const allGroups = groupNames(studies);
     const hasGroups = allGroups.length > 1;
     const groupDash = (i) => T.useBwShapes && i >= 0 ? BW_DASHES[i % BW_DASHES.length] : "none";
-    const legend = groupLegendRows(hasGroups ? groupLegend(allGroups, T, studies.some((s) => !s.filled && !groupOf(s))).map((item, i) => ({ ...item, line: { stroke: item.text === NO_GROUP && i === allGroups.length ? T.fgSubtle : groupColor(T, i), width: 1.4, dash: groupDash(i < allGroups.length ? i : -1) } })) : [], W2 - 40);
+    const legend = groupLegendRows(hasGroups ? groupLegend(allGroups, T, studies.some((s) => !s.filled && !groupOf2(s))).map((item, i) => ({ ...item, line: { stroke: item.text === NO_GROUP && i === allGroups.length ? T.fgSubtle : groupColor(T, i), width: 1.4, dash: groupDash(i < allGroups.length ? i : -1) } })) : [], W2 - 40);
     const margin = { top: 40 + legend.length * LEGEND_ROW_H, right: 20, bottom: 40, left: leftMargin };
     const pooled = pooledOf(m);
     const H = margin.top + pk * ROW_H + margin.bottom;
@@ -12036,7 +12333,7 @@ var App = (() => {
       const cy = i * ROW_H + ROW_H / 2;
       const lo = s.yi - crit * (s.se || Math.sqrt(s.vi));
       const hi = s.yi + crit * (s.se || Math.sqrt(s.vi));
-      const gi = hasGroups && groupOf(s) ? allGroups.indexOf(groupOf(s)) : -1;
+      const gi = hasGroups && groupOf2(s) ? allGroups.indexOf(groupOf2(s)) : -1;
       const color = gi >= 0 ? groupColor(T, gi) : T.fgSubtle;
       const symbol = hasGroups ? groupSymbol(T, gi) : { index: 0, fill: color, stroke: color };
       const ciDash = groupDash(gi);
@@ -12080,8 +12377,8 @@ var App = (() => {
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", 16).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text("Caterpillar plot");
     return { totalPages };
   }
-  function drawBlupPlot(result, profile, options = {}) {
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+  function drawBlupPlot(result, profile, options2 = {}) {
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const crit = normalQuantile(1 - (result?.alpha ?? 0.05) / 2);
     const svg = initSvg("#blupPlot", "BLUP forest plot", T);
     if (!result || !result.studies || result.studies.length === 0) {
@@ -12090,7 +12387,7 @@ var App = (() => {
     }
     profile = profile || { transform: (x2) => x2, label: "Effect" };
     const sorted = result.studies.slice().sort((a, b) => b.yi - a.yi);
-    const { totalPages, items: pageStudies } = paginate(sorted, options);
+    const { totalPages, items: pageStudies } = paginate(sorted, options2);
     const pk = pageStudies.length;
     const ROW_H = 18;
     {
@@ -12163,8 +12460,8 @@ var App = (() => {
     drawLegendRows(svg, legend, margin.left + iW / 2, T);
     return { totalPages };
   }
-  function drawBaujatPlot(result, profile, options = {}) {
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+  function drawBaujatPlot(result, profile, options2 = {}) {
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const svg = initSvg("#baujatPlot", "Baujat plot", T);
     if (!result || result.k < 2) {
       drawNoDataPlaceholder(svg, +svg.attr("width") || 500, +svg.attr("height") || 420, result?.k === 1 ? "Need \u2265 2 studies" : "No data");
@@ -12176,7 +12473,7 @@ var App = (() => {
     const muFE_t = profile.transform(result.muFE);
     const W2 = 500, legend = [
       [{ text: `Q = ${fmt(result.Q)}` }, ...isFinite(muFE_t) ? [{ text: `FE = ${fmtEst(muFE_t)}` }] : []],
-      ...hasGroups ? groupLegendRows(groupLegend(allGroups, T, result.points.some((p) => !groupOf(p))), W2 - 40) : []
+      ...hasGroups ? groupLegendRows(groupLegend(allGroups, T, result.points.some((p) => !groupOf2(p))), W2 - 40) : []
     ];
     const H = 420 + (legend.length - 1) * LEGEND_ROW_H;
     setSvgSize(svg, W2, H);
@@ -12193,7 +12490,7 @@ var App = (() => {
     const yMax = Math.max(...points.map((p) => p.influence)) * 1.15 || 1;
     const x = d3.scaleLinear().domain([0, xMax]).range([0, iW]);
     const y = d3.scaleLinear().domain([0, yMax]).range([iH, 0]);
-    const symbolOf = (p) => hasGroups ? groupSymbol(T, allGroups.indexOf(groupOf(p))) : { index: 0, fill: T.accent, stroke: T.bgSurface };
+    const symbolOf = (p) => hasGroups ? groupSymbol(T, allGroups.indexOf(groupOf2(p))) : { index: 0, fill: T.accent, stroke: T.bgSurface };
     const meanX = points.reduce((s, p) => s + p.x, 0) / points.length;
     const meanY = points.reduce((s, p) => s + p.influence, 0) / points.length;
     [{ val: meanX, axis: "x" }, { val: meanY, axis: "y" }].forEach(({ val, axis }) => {
@@ -12228,9 +12525,9 @@ var App = (() => {
     drawLegendRows(svg, legend, margin.left + iW / 2, T);
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(`Baujat plot \u2014 k = ${result.k}`);
   }
-  function drawLabbe(studies, m, profile, options = {}) {
-    const type = options.type ?? "OR";
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+  function drawLabbe(studies, m, profile, options2 = {}) {
+    const type = options2.type ?? "OR";
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const svg = initSvg("#labbePlot", "L'Abb\xE9 plot", T);
     if (!studies || studies.length === 0) {
       drawNoDataPlaceholder(svg, +svg.attr("width") || 500, +svg.attr("height") || 420);
@@ -12238,7 +12535,7 @@ var App = (() => {
     }
     const pts = studies.filter((s) => isFinite(s.a) && isFinite(s.b) && isFinite(s.c) && isFinite(s.d) && s.a + s.b > 0 && s.c + s.d > 0).map((s) => ({
       label: s.label,
-      group: groupOf(s),
+      group: groupOf2(s),
       px: s.c / (s.c + s.d),
       // control rate
       py: s.a / (s.a + s.b),
@@ -12356,8 +12653,8 @@ var App = (() => {
       x += 15 + textWidth(robName(rating), 10) + LEGEND_GAP;
     }
   }
-  function drawRoBTrafficLight(studies, domains, robData, options = {}) {
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+  function drawRoBTrafficLight(studies, domains, robData, options2 = {}) {
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const svg = initSvg("#robTrafficLight", "Risk of bias traffic light", T);
     if (!studies || !domains || domains.length === 0) {
       drawNoDataPlaceholder(svg, +svg.attr("width") || 500, +svg.attr("height") || 300);
@@ -12402,8 +12699,8 @@ var App = (() => {
       svg.append("text").attr("x", svgW / 2).attr("y", svgH - 4).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.annot).text(T.signalColorNote);
     }
   }
-  function drawRoBSummary(studies, domains, robData, options = {}) {
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+  function drawRoBSummary(studies, domains, robData, options2 = {}) {
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const svg = initSvg("#robSummary", "Risk of bias summary", T);
     if (!studies || !domains || domains.length === 0) {
       drawNoDataPlaceholder(svg, +svg.attr("width") || 500, +svg.attr("height") || 300);
@@ -12460,8 +12757,8 @@ var App = (() => {
       svg.append("text").attr("x", svgW / 2).attr("y", svgH - 4).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.annot).text(T.signalColorNote);
     }
   }
-  function drawGoshPlot(result, profile, options = {}) {
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+  function drawGoshPlot(result, profile, options2 = {}) {
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const svg = initSvg("#goshPlot", "GOSH plot", T);
     if (!result || result.error || !result.count) {
       drawNoDataPlaceholder(svg, +svg.attr("width") || 500, +svg.attr("height") || 400, result?.error || "No data");
@@ -12469,8 +12766,8 @@ var App = (() => {
     }
     profile = profile || { transform: (x) => x, label: "Effect" };
     const { mu: muArr, I2: I2Arr, Q: QArr, n: nArr, count, k, sampled } = result;
-    const xAxis = options.xAxis || "I2";
-    const forReport = options.forReport || false;
+    const xAxis = options2.xAxis || "I2";
+    const forReport = options2.forReport || false;
     const W2 = +svg.attr("width") || 520;
     const H = +svg.attr("height") || 420;
     setSvgSize(svg, W2, H);
@@ -12637,14 +12934,14 @@ var App = (() => {
       `rotate(-90) translate(${-(margin.top + legY + legH / 2)},${margin.left + legX + legW + 30})`
     ).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.annot).text("n (subset size)");
   }
-  function drawProfileLikTau2(result, options = {}) {
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+  function drawProfileLikTau2(result, options2 = {}) {
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const svg = initSvg("#profileLikTau2Plot", "Profile likelihood plot for \u03C4\xB2", T);
     if (!result || result.error) {
       drawNoDataPlaceholder(svg, +svg.attr("width") || 500, +svg.attr("height") || 340, result?.error || "No data");
       return;
     }
-    const xScale = options.xScale || "tau2";
+    const xScale = options2.xScale || "tau2";
     const { grid, ll, tau2hat, lCritRel, ciLow, ciHigh, alpha = 0.05, method, k } = result;
     const margin = { ...MARGIN_DENSITY };
     const W2 = +svg.attr("width") || 500;
@@ -12696,8 +12993,8 @@ var App = (() => {
     svg.append("text").attr("transform", "rotate(-90)").attr("x", -(margin.top + iH / 2)).attr("y", 14).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.axisLabel).text("Profile log-likelihood (relative)");
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", 14).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.axisLabel).style("font-weight", "600").text(`Profile likelihood \u2014 \u03C4\xB2 \u2014 ${method} \u2014 k\u202F=\u202F${k}`);
   }
-  function drawBayesTauPosterior(result, options = {}) {
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+  function drawBayesTauPosterior(result, options2 = {}) {
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const svg = initSvg("#bayesTauPlot", "Bayesian posterior for \u03C4", T);
     if (!result || result.error) {
       drawNoDataPlaceholder(svg, +svg.attr("width") || 500, +svg.attr("height") || 340, result?.error || "No data");
@@ -12755,8 +13052,8 @@ var App = (() => {
     svg.append("text").attr("transform", "rotate(-90)").attr("x", -(margin.top + iH / 2)).attr("y", 14).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.axisLabel).text("Posterior density");
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", 14).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").call(withSubscripts, ["Posterior of \u03C4 \u2014 HalfNormal(\u03C3", "\u03C4", `\u202F=\u202F${sigma_tau}) \u2014 k\u202F=\u202F${k}`]);
   }
-  function drawBayesMuPosterior(result, options = {}) {
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+  function drawBayesMuPosterior(result, options2 = {}) {
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const svg = initSvg("#bayesMuPlot", "Bayesian posterior for \u03BC", T);
     if (!result || result.error) {
       drawNoDataPlaceholder(svg, +svg.attr("width") || 500, +svg.attr("height") || 340, result?.error || "No data");
@@ -12767,7 +13064,7 @@ var App = (() => {
     const dMu = nMu > 1 ? muGrid[1] - muGrid[0] : 1;
     const muMin = muGrid[0];
     const muMax = muGrid[nMu - 1];
-    const reMean = options.reMean;
+    const reMean = options2.reMean;
     const hasRE = reMean !== void 0 && isFinite(reMean) && reMean >= muMin && reMean <= muMax;
     const meanLine = { stroke: T.accent, width: 2, dash: "6,3" }, reLine = { stroke: T.fgMuted, width: 1.5, dash: "3,2" };
     const legend = [[
@@ -12820,9 +13117,9 @@ var App = (() => {
     svg.append("text").attr("transform", "rotate(-90)").attr("x", -(margin.top + iH / 2)).attr("y", 14).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.axisLabel).text("Posterior density");
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", 14).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").call(withSubscripts, ["Posterior of \u03BC \u2014 N(\u03BC", "0", `\u202F=\u202F${mu0}, \u03C3`, "\u03BC", `\u202F=\u202F${sigma_mu}) \u2014 k\u202F=\u202F${k}`]);
   }
-  function drawQQPlot(stdResiduals, labels, options = {}) {
-    const containerId = options.containerId || "#qqPlot";
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+  function drawQQPlot(stdResiduals, labels, options2 = {}) {
+    const containerId = options2.containerId || "#qqPlot";
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const svg = initSvg(containerId, "Normal Q-Q plot of standardised residuals", T);
     const k = stdResiduals.length;
     if (k < 3) {
@@ -12906,9 +13203,9 @@ var App = (() => {
     drawLegendRows(svg, legend, margin.left + iW / 2, T);
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(`Normal Q-Q plot \u2014 k\u202F=\u202F${k}`);
   }
-  function drawRadialPlot(studies, m, profile, options = {}) {
-    const containerId = options.containerId || "#radialPlot";
-    const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
+  function drawRadialPlot(studies, m, profile, options2 = {}) {
+    const containerId = options2.containerId || "#radialPlot";
+    const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const svg = initSvg(containerId, "Radial (Galbraith) plot", T);
     const valid = validStudies(studies);
     const k = valid.length;
@@ -12934,9 +13231,9 @@ var App = (() => {
     svg.style("font-family", T.fontFamily);
     const pts = valid.map((s) => {
       const se2 = Math.sqrt(s.vi);
-      const xi = 1 / se2;
+      const xi2 = 1 / se2;
       const yi2 = s.yi / se2;
-      return { xi, yi: yi2, label: s.label || "", se: se2, raw: s.yi, outlier: isOutlier(s) };
+      return { xi: xi2, yi: yi2, label: s.label || "", se: se2, raw: s.yi, outlier: isOutlier(s) };
     });
     const theta = m.FE;
     const isTransformed = profile && profile.isTransformedScale;
@@ -13005,7 +13302,7 @@ var App = (() => {
     const outNote = nOut > 0 ? ` \u2014 ${nOut} outlier${nOut > 1 ? "s" : ""}` : "";
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(`Radial (Galbraith) plot \u2014 k\u202F=\u202F${k}${outNote}`);
   }
-  var FONT_SIZE, MARGIN_DENSITY, TOOLTIP_OFFSET, _tooltipEl, NO_GROUP, groupColor, groupSymbol, outlierStyle, groupOf, groupNames, pooledOf, isOpen, isBeyond, atLimit, endsOf, effectAxis, effectAxisTitle, intervalAxisTitle, hasReference, showsReference, LEGEND_ROW_H, LEGEND_KEY_W, LEGEND_GAP, legendKeyW, legendItemW, legendTop, groupLegend, MAX_LEGEND_ROWS, BUBBLE_W, BUBBLE_H, BUBBLE_MARGIN, BUBBLE_IW, BUBBLE_IH, BUBBLE_RMAX, bubbleRadius, noBubbleNumbers, columnMean, ROB_SIGNS, ROB_NAMES, robName, robRating, robLegendItems, robLegendW, GOSH_SVG_REPORT_MAX;
+  var FONT_SIZE, MARGIN_DENSITY, TOOLTIP_OFFSET, _tooltipEl, NO_GROUP, groupColor, groupSymbol, outlierStyle, groupOf2, groupNames, pooledOf, isOpen, isBeyond, atLimit, endsOf, effectAxis, effectAxisTitle, intervalAxisTitle, hasReference, showsReference, LEGEND_ROW_H, LEGEND_KEY_W, LEGEND_GAP, legendKeyW, legendItemW, legendTop, groupLegend, MAX_LEGEND_ROWS, BUBBLE_W, BUBBLE_H, BUBBLE_MARGIN, BUBBLE_IW, BUBBLE_IH, BUBBLE_RMAX, bubbleRadius, noBubbleNumbers, columnMean, ROB_SIGNS, ROB_NAMES, robName, robRating, robLegendItems, robLegendW, GOSH_SVG_REPORT_MAX;
   var init_plots = __esm({
     "js/plots/plots.js"() {
       init_utils();
@@ -13038,8 +13335,8 @@ var App = (() => {
         return { index: T.useBwShapes ? i : i < 0 ? 0 : Math.floor(i / T.groupColors.length), fill: hollow ? T.bg : groupColor(T, i), stroke: hollow ? T.fg : T.bgSurface };
       };
       outlierStyle = (T, usual) => ({ fill: T.useBwShapes ? T.bg : T.colorWarning, stroke: T.useBwShapes ? T.fg : usual, index: 0 });
-      groupOf = (s) => String(s.group ?? "").trim();
-      groupNames = (studies) => [...new Set(studies.map(groupOf).filter(Boolean))];
+      groupOf2 = (s) => String(s.group ?? "").trim();
+      groupNames = (studies) => [...new Set(studies.map(groupOf2).filter(Boolean))];
       pooledOf = (m) => isFinite(m.RE) ? m.RE : m.FE;
       isOpen = (v) => v === Infinity || v === -Infinity;
       isBeyond = (x, v) => v < x.domain()[0] || v > x.domain()[1];
@@ -13049,8 +13346,8 @@ var App = (() => {
         const [least, most] = profile.axisRange;
         return [Math.max(lo, Math.min(least, estimate)), Math.min(hi, Math.max(most, estimate))];
       };
-      effectAxis = (axis, scale, profile, options) => {
-        const { values, label } = effectTicks(scale, profile, options);
+      effectAxis = (axis, scale, profile, options2) => {
+        const { values, label } = effectTicks(scale, profile, options2);
         return axis(scale).tickValues(values).tickFormat(label);
       };
       effectAxisTitle = (profile) => (profile.label ?? "") + (profile.isLog ? " (log scale)" : "");
@@ -13206,6 +13503,10 @@ var App = (() => {
       }
     }, ms);
   }
+  function forgetSettled(key) {
+    clearTimeout(_settled.get(key)?.timer);
+    _settled.delete(key);
+  }
   function watchMessage(box, textEl = box) {
     if (!box || !textEl) return;
     let said = "";
@@ -13265,7 +13566,7 @@ var App = (() => {
         const rowName = !label ? number : count.get(label) > 1 ? `${label}, ${number}` : label;
         for (let c = 0; c < row.cells.length; c++) {
           for (const el of row.cells[c].children) {
-            const text = el.classList.contains("remove-btn") ? label ? `Remove study, ${rowName}` : `Remove ${number}` : el.classList.contains("clear-btn") ? label ? `Clear row, ${rowName}` : `Clear ${number}` : `${columns[c]}, ${c < idColumns ? number : rowName}`;
+            const text = el.classList.contains("convert-btn") ? `Median, SE or CI, ${rowName}` : el.classList.contains("remove-btn") ? label ? `Remove study, ${rowName}` : `Remove ${number}` : el.classList.contains("clear-btn") ? label ? `Clear row, ${rowName}` : `Clear ${number}` : `${columns[c]}, ${c < idColumns ? number : rowName}${el.dataset.from ? `, ${SOURCES[el.dataset.from]}` : ""}`;
             setAttr(el, "aria-label", text);
           }
         }
@@ -13280,7 +13581,7 @@ var App = (() => {
         name();
       });
     };
-    new window.MutationObserver(soon).observe(table, { childList: true, subtree: true, attributes: true, attributeFilter: ["inert"] });
+    new window.MutationObserver(soon).observe(table, { childList: true, subtree: true, attributes: true, attributeFilter: ["inert", "data-from"] });
     table.addEventListener("input", (e) => {
       if (!(e.target.closest("td")?.cellIndex < idColumns)) return;
       clearTimeout(typing);
@@ -13327,6 +13628,7 @@ var App = (() => {
   var setAttr, _queue, _timer, _settled, _keyboard, byKeyboard, isUsable, focusFirst, BOXES, tableStart, scrollBehavior, announcePage, quietHelp, headerText, _inputTables, renameRows, NAMING_COLUMNS;
   var init_ui_a11y = __esm({
     "js/ui/ui-a11y.js"() {
+      init_convert();
       setAttr = (el, name, value) => {
         if (el.getAttribute(name) !== value) el.setAttribute(name, value);
       };
@@ -13343,7 +13645,7 @@ var App = (() => {
       }
       byKeyboard = () => _keyboard;
       isUsable = (el) => !!el?.isConnected && !el.disabled && !el.closest("[inert], [hidden]") && (el.checkVisibility?.({ visibilityProperty: true }) ?? true);
-      focusFirst = (candidates, options) => candidates.find(isUsable)?.focus(options);
+      focusFirst = (candidates, options2) => candidates.find(isUsable)?.focus(options2);
       BOXES = "#inputTable, #mvTableBody, #modTags, #scaleModTags, #interactionTags, #robDomainTags, #mvModTags";
       tableStart = () => [...document.querySelectorAll("#inputTable input"), ...document.querySelectorAll("#mvTableBody input"), document.getElementById("run")];
       if (typeof document !== "undefined") {
@@ -13399,23 +13701,24 @@ var App = (() => {
     }
     return { errors, warnings };
   }
-  var EMPTY_HINT, EMPTY_HINT_MV, NOTHING_TO_RUN, msgExcluded, msgNonNumericMod, msgRepeatedOutcome, KEPT_NAMES, msgKept, msgLoneGroup, msgFewStudies, msgTinyVariance, msgMinVarClamp;
+  var EMPTY_HINT, EMPTY_HINT_MV, CONVERT_HINT, NOTHING_TO_RUN, msgExcluded, msgNonNumericMod, msgRepeatedOutcome, KEPT_NAMES, listed2, msgKept, msgLoneGroup, msgFewStudies, msgTinyVariance, msgMinVarClamp;
   var init_ui_warnings = __esm({
     "js/ui/ui-warnings.js"() {
       init_utils_html();
       init_ui_a11y();
       EMPTY_HINT = "Type one study per row, or import a CSV file. Then click Run.";
       EMPTY_HINT_MV = "Type one row per study and outcome, or import a CSV file. Then click Run.";
+      CONVERT_HINT = "Does a study report a median, SE or CI instead of a mean or SD? Click \xB1 in its row to enter it.";
       NOTHING_TO_RUN = "Nothing to analyse yet: type your studies into the table, or import a CSV file.";
       msgExcluded = (label, reason) => `${escapeHTML(label)}: ${escapeHTML(reason)}. This row is left out.`;
       msgNonNumericMod = (label, value, modName) => `${escapeHTML(label)}: ${escapeHTML(modName)} is \u201C${escapeHTML(value)}\u201D, which is not a number. This row is left out of the meta-regression.`;
       msgRepeatedOutcome = (label) => `${escapeHTML(label)}: a second row with this Study ID and Outcome ID. Only the first one is used.`;
       KEPT_NAMES = { r: "r (correlation)", r_pre_post: "r (pre-post)", p: "p (number of predictors)", p_group1: "p (proportion in group 1)" };
-      msgKept = (keys) => {
-        const names = keys.map((k) => KEPT_NAMES[k] ?? k);
-        const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-        return `Values typed under ${escapeHTML(list)} are not used by this effect type. They are kept, and come back with an effect type that has ${names.length === 1 ? "this column" : "these columns"}.`;
-      };
+      listed2 = (names) => names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+      msgKept = (keys, groups = []) => [
+        keys.length && `Values typed under ${escapeHTML(listed2(keys.map((k) => KEPT_NAMES[k] ?? k)))} are not used by this effect type. They are kept, and come back with an effect type that has ${keys.length === 1 ? "this column" : "these columns"}.`,
+        groups.length && `The median, SE or CI entered for ${escapeHTML(listed2(groups.map((name) => name || "a single group")))} is not used by this effect type. It is kept, and comes back with an effect type that has ${groups.length === 1 ? "this group" : "these groups"}.`
+      ].filter(Boolean).join(" ");
       msgLoneGroup = (group, label) => `Group \u201C${escapeHTML(group)}\u201D has only one study (${escapeHTML(label)}).`;
       msgFewStudies = (minK, context) => `Fewer than ${minK} studies \u2014 ${context}`;
       msgTinyVariance = () => "One or more studies have extremely small variance (may inflate weights)";
@@ -13468,7 +13771,7 @@ var App = (() => {
       isModerators = (v) => isList(v, (m) => isRecord(m) && isName(m.name));
       PARTS = {
         settings: isRecord,
-        studies: (v) => isList(v, (row) => isRecord(row) && [row.study, row.group, row.cluster].every((x) => absentOr(x, isScalar)) && absentOr(row.inputs, isValues) && absentOr(row.moderators, isValues) && absentOr(row.kept, isValues)),
+        studies: (v) => isList(v, (row) => isRecord(row) && [row.study, row.group, row.cluster].every((x) => absentOr(x, isScalar)) && absentOr(row.inputs, isValues) && absentOr(row.moderators, isValues) && absentOr(row.kept, isValues) && absentOr(row.summary, (groups) => isRecord(groups) && Object.values(groups).every(isValues))),
         moderators: isModerators,
         scaleModerators: isModerators,
         interactions: (v) => isList(v, (ix) => isRecord(ix) && isName(ix.termA) && isName(ix.termB)),
@@ -13759,13 +14062,13 @@ var App = (() => {
     const el = document.getElementById(id);
     return Boolean(el?.childElementCount) && ![".plot-block", ".results-section"].some((s) => el.closest(s)?.style.display === "none");
   }
-  function collectPagedSVGs(svgId, drawFn, drawArgs, options) {
+  function collectPagedSVGs(svgId, drawFn, drawArgs, options2) {
     const svgEl = document.getElementById(svgId);
     if (!svgEl) return [];
     const svgs = [];
     let totalPages = 1;
     try {
-      ({ totalPages } = drawFn(...drawArgs, { ...options, page: 0 }));
+      ({ totalPages } = drawFn(...drawArgs, { ...options2, page: 0 }));
       svgs.push(serializeSVG(svgEl));
     } catch (e) {
       console.error(`collectPagedSVGs(${svgId}): failed to render page 0`, e);
@@ -13773,14 +14076,14 @@ var App = (() => {
     }
     for (let p = 1; p < totalPages; p++) {
       try {
-        drawFn(...drawArgs, { ...options, page: p });
+        drawFn(...drawArgs, { ...options2, page: p });
         svgs.push(serializeSVG(svgEl));
       } catch (e) {
         console.error(`collectPagedSVGs(${svgId}): failed to render page ${p}`, e);
       }
     }
     try {
-      drawFn(...drawArgs, { ...options, page: options.currentPage ?? 0 });
+      drawFn(...drawArgs, { ...options2, page: options2.currentPage ?? 0 });
     } catch (e) {
       console.error(`collectPagedSVGs(${svgId}): failed to restore page`, e);
     }
@@ -13860,7 +14163,7 @@ var App = (() => {
     const { m, ciMethod, sel, reg, ls, pcurve, puniform, petpeese, waap, gosh, permResult, tes } = args;
     const keys = /* @__PURE__ */ new Set();
     const add = (...names) => names.forEach((name) => keys.add(name));
-    const has = (r, field) => r && isFinite(r[field]);
+    const has2 = (r, field) => r && isFinite(r[field]);
     if (m.isMH) add("MH", ...{ OR: ["MH_OR"], RR: ["MH_RR"], RD: ["MH_RR", "MH_RD"] }[m.type] ?? []);
     if (m.isPeto) add("PETO");
     if (m.isGLMM) add("GLMM", "PL");
@@ -13872,23 +14175,24 @@ var App = (() => {
     if (ciMethod === "PL") add("PL");
     if (isFinite(m.predLow)) add("PI");
     if (args.cles) add("CLES");
+    add(...conversionWorks(args));
     if (m.isClustered || reg?.isClustered) add("RVE");
     if (args.rveResult && !args.rveResult.error) add("RVE");
     if ([m, reg, args.rveResult, args.egger, args.fatpet].some((r) => r?.correction === "CR2")) add("CR2");
     if (args.threeLevelResult && !args.threeLevelResult.error) add("THREE", "THREE2");
-    if (has(args.egger, "p")) add("EGGER");
-    if (has(args.begg, "p")) add("BEGG");
-    if (has(args.fatpet, "slopeP")) add("FAT", "FATPET");
-    if (has(petpeese?.peese, "intercept")) add("PET10");
-    if (has(args.harbord, "interceptP")) add("HARBORD");
-    if (has(args.peters, "slopeP")) add("PETERS");
-    if (has(args.deeks, "slopeP")) add("DEEKS");
-    if (has(args.ruecker, "interceptP")) add("RUECKER");
-    if (has(args.rueckerTau2, "slopeP")) add("RUECKER", "THOMPSON_SHARP");
-    if (has(args.fsn, "rosenthal")) add("FSN_R");
-    if (has(args.fsn, "orwin")) add("FSN_O");
-    if (has(tes, "p")) add("TES", "TES2", "TES3");
-    if (has(waap, "estimate")) add("WAAP", "WLS");
+    if (has2(args.egger, "p")) add("EGGER");
+    if (has2(args.begg, "p")) add("BEGG");
+    if (has2(args.fatpet, "slopeP")) add("FAT", "FATPET");
+    if (has2(petpeese?.peese, "intercept")) add("PET10");
+    if (has2(args.harbord, "interceptP")) add("HARBORD");
+    if (has2(args.peters, "slopeP")) add("PETERS");
+    if (has2(args.deeks, "slopeP")) add("DEEKS");
+    if (has2(args.ruecker, "interceptP")) add("RUECKER");
+    if (has2(args.rueckerTau2, "slopeP")) add("RUECKER", "THOMPSON_SHARP");
+    if (has2(args.fsn, "rosenthal")) add("FSN_R");
+    if (has2(args.fsn, "orwin")) add("FSN_O");
+    if (has2(tes, "p")) add("TES", "TES2", "TES3");
+    if (has2(waap, "estimate")) add("WAAP", "WLS");
     if (args.hc && !args.hc.error) add("HC");
     if (args.useTF) add("TF");
     if (args.funnelContours && plotShown2("funnelPlot")) add("CONTOUR");
@@ -13946,6 +14250,12 @@ var App = (() => {
         I2: `Higgins, J. P. T., &amp; Thompson, S. G. (2002). Quantifying heterogeneity in a meta-analysis. <em>Statistics in Medicine, 21</em>(11), 1539\u20131558. <a href="https://doi.org/10.1002/sim.1186">https://doi.org/10.1002/sim.1186</a>`,
         QPROFILE: `Viechtbauer, W. (2007). Confidence intervals for the amount of heterogeneity in meta-analysis. <em>Statistics in Medicine, 26</em>(1), 37\u201352. <a href="https://doi.org/10.1002/sim.2514">https://doi.org/10.1002/sim.2514</a>`,
         CLES: `McGraw, K. O., &amp; Wong, S. P. (1992). A common language effect size statistic. <em>Psychological Bulletin, 111</em>(2), 361\u2013365. <a href="https://doi.org/10.1037/0033-2909.111.2.361">https://doi.org/10.1037/0033-2909.111.2.361</a>`,
+        // Means and SDs from medians, quartiles, minimum and maximum
+        LUO: `Luo, D., Wan, X., Liu, J., &amp; Tong, T. (2018). Optimally estimating the sample mean from the sample size, median, mid-range, and/or mid-quartile range. <em>Statistical Methods in Medical Research, 27</em>(6), 1785\u20131805. <a href="https://doi.org/10.1177/0962280216669183">https://doi.org/10.1177/0962280216669183</a>`,
+        WAN: `Wan, X., Wang, W., Liu, J., &amp; Tong, T. (2014). Estimating the sample mean and standard deviation from the sample size, median, range and/or interquartile range. <em>BMC Medical Research Methodology, 14</em>, 135. <a href="https://doi.org/10.1186/1471-2288-14-135">https://doi.org/10.1186/1471-2288-14-135</a>`,
+        SHI_SD: `Shi, J., Luo, D., Weng, H., Zeng, X.-T., Lin, L., Chu, H., &amp; Tong, T. (2020). Optimally estimating the sample standard deviation from the five-number summary. <em>Research Synthesis Methods, 11</em>(5), 641\u2013654. <a href="https://doi.org/10.1002/jrsm.1429">https://doi.org/10.1002/jrsm.1429</a>`,
+        SHI_LOG: `Shi, J., Tong, T., Wang, Y., &amp; Genton, M. G. (2020). Estimating the mean and variance from the five-number summary of a log-normal distribution. <em>Statistics and Its Interface, 13</em>(4), 519\u2013531. <a href="https://doi.org/10.4310/sii.2020.v13.n4.a9">https://doi.org/10.4310/sii.2020.v13.n4.a9</a>`,
+        SHI_TEST: `Shi, J., Luo, D., Wan, X., Liu, Y., Liu, J., Bian, Z., &amp; Tong, T. (2023). Detecting the skewness of data from the five-number summary and its application in meta-analysis. <em>Statistical Methods in Medical Research, 32</em>(7), 1338\u20131360. <a href="https://doi.org/10.1177/09622802231172043">https://doi.org/10.1177/09622802231172043</a>`,
         // Dependent effects
         RVE: `Hedges, L. V., Tipton, E., &amp; Johnson, M. C. (2010). Robust variance estimation in meta-regression with dependent effect size estimates. <em>Research Synthesis Methods, 1</em>(1), 39\u201365. <a href="https://doi.org/10.1002/jrsm.5">https://doi.org/10.1002/jrsm.5</a>`,
         CR2: `Tipton, E. (2015). Small sample adjustments for robust variance estimation with meta-regression. <em>Psychological Methods, 20</em>(3), 375\u2013393. <a href="https://doi.org/10.1037/met0000011">https://doi.org/10.1037/met0000011</a>`,
@@ -14054,6 +14364,22 @@ var App = (() => {
     if (decimal !== ",") return s;
     return s.replace(/^([+\-\u2212]?\d*),(\d+(?:[eE][+\-\u2212]?\d+)?)$/, "$1.$2");
   }
+  function readDist(text) {
+    const [, word, anyway] = /^(.*?)(\s+anyway)?$/i.exec(text.trim());
+    const dist = /^(log)?normal$/i.test(word) ? word.toLowerCase() : word;
+    return { ...dist !== "normal" && { dist }, ...anyway && { anyway: true } };
+  }
+  function writeDist(dist, anyway) {
+    const word = dist?.trim() || "normal";
+    return anyway ? `${word} anyway` : word === "normal" ? "" : word;
+  }
+  function givenBySummary(profile, names) {
+    return (profile.groups ?? []).flatMap((group) => {
+      const has2 = (field) => names.has(summaryColumn(field, group));
+      const ci = has2("lo") && has2("hi"), quantiles = has2("q1") && has2("q3") || has2("min") && has2("max");
+      return [[group.mean, ci || has2("med") && quantiles], [group.sd, has2("se") || ci || quantiles]].filter(([input, given]) => input && given && !names.has(input.toLowerCase())).map(([input]) => input);
+    });
+  }
   function headerDelimiter(text) {
     const counts = new Map(["	", ";", ",", "|"].map((d) => [d, 0]));
     let quoted = false, named = false, last = "";
@@ -14159,13 +14485,18 @@ var App = (() => {
     const dataRows = allRows.slice(1);
     const colCount = allRows[0].length;
     const numRe = /^[+\-\u2212]?\d*([.,]\d+)?([eE][+\-\u2212]?\d+)?$/;
-    let dotCols = 0, commaCols = 0, weakDotCols = 0;
+    const full = { dot: 0, comma: 0, weak: 0, values: 0 }, sparse = { ...full };
     for (let col = 0; col < colCount; col++) {
       if (TEXT_COLUMNS.has(allRows[0][col].toLowerCase())) continue;
       const cells = dataRows.map((r) => (r[col] ?? "").trim()).filter(Boolean);
       if (cells.length === 0) continue;
       const numeric = cells.filter((c) => /\d/.test(c) && numRe.test(c));
-      if (numeric.length / cells.length < 0.8) continue;
+      let tally = full;
+      if (numeric.length / cells.length < 0.8) {
+        const filled = cells.filter((c) => !/^(na|nan|n\/a)$/i.test(c)).length;
+        if (numeric.length === 0 || numeric.length / filled < 0.8) continue;
+        tally = sparse;
+      }
       let dots = 0, commas = 0, weakDots = 0;
       for (const c of numeric) {
         if (DOT_THOUSANDS.test(c)) weakDots++;
@@ -14173,13 +14504,20 @@ var App = (() => {
         else if (/,\d/.test(c) && !COMMA_THOUSANDS.test(c)) commas++;
       }
       if (dots === 0 && commas === 0) {
-        if (weakDots) weakDotCols++;
+        if (weakDots) {
+          tally.weak++;
+          tally.values += weakDots;
+        }
         continue;
       }
-      if (dots > 0 && commas === 0) dotCols++;
-      else if (commas > 0 && dots === 0) commaCols++;
+      if (dots > 0 && commas === 0) tally.dot++;
+      else if (commas > 0 && dots === 0) tally.comma++;
+      else continue;
+      tally.values += dots + commas;
     }
-    if (commaCols === 0) dotCols += weakDotCols;
+    const used = full.dot || full.comma || full.weak ? full : sparse;
+    const commaCols = used.comma, weakDotCols = used.weak;
+    const dotCols = used.dot + (commaCols === 0 ? weakDotCols : 0);
     let decimal, confidence;
     if (dotCols > 0 && commaCols === 0) {
       decimal = ".";
@@ -14198,6 +14536,7 @@ var App = (() => {
       decimal = ".";
       confidence = "low";
     }
+    if (used === sparse && sparse.values < 3 && confidence === "high") confidence = "medium";
     if (colCount <= 1) {
       if (confidence === "high") confidence = "medium";
     }
@@ -14238,9 +14577,18 @@ var App = (() => {
     const lowerHeaders = new Set(headers.map((h) => h.toLowerCase()));
     const scored = Object.entries(profiles).map(([type, profile2]) => {
       const required2 = profile2.inputs.map((i) => i.toLowerCase());
-      const matchCount = required2.filter((c) => lowerHeaders.has(c)).length;
-      const score = required2.length > 0 ? matchCount / required2.length : 0;
-      return { type, score, inputCount: required2.length };
+      const named = required2.filter((c) => lowerHeaders.has(c)).length;
+      const groups = profile2.groups ?? [];
+      const counted = new Set(lowerHeaders);
+      const ofMeans = groups.some((g) => g.mean && lowerHeaders.has(g.mean.toLowerCase()) || lowerHeaders.has(summaryColumn("med", g)));
+      const known = /* @__PURE__ */ new Set(["", "study", "group", "cluster", ...required2, ...groups.flatMap((g) => Object.keys(SUMMARY_COLUMNS).map((field) => summaryColumn(field, g)))]);
+      if (!ofMeans && [...lowerHeaders].some((h) => !known.has(h)))
+        groups.forEach((g) => Object.keys(SUMMARY_COLUMNS).forEach((field) => counted.delete(summaryColumn(field, g))));
+      let given2 = givenBySummary(profile2, counted);
+      const lacking = groups.flatMap((g) => [g.mean, g.sd]).filter((c) => c && !lowerHeaders.has(c.toLowerCase()) && !given2.includes(c));
+      if (lacking.length) given2 = [];
+      const score = required2.length > 0 ? (named + given2.length) / required2.length : 0;
+      return { type, score, named, given: given2, inputCount: required2.length };
     });
     const maxScore = Math.max(...scored.map((s) => s.score));
     if (maxScore === 0) {
@@ -14253,12 +14601,15 @@ var App = (() => {
         missing: required2
       };
     }
-    const candidates = scored.filter((s) => s.score === maxScore);
+    const top = scored.filter((s) => s.score === maxScore);
+    const ownNames = Math.max(0, ...top.filter((c) => !c.given.length).map((c) => c.named));
+    const candidates = top.filter((c) => !c.given.length || c.named >= ownNames);
     const best = candidates.find((c) => c.type === currentType) ?? candidates.reduce((a, b) => b.inputCount > a.inputCount ? b : a);
     const profile = profiles[best.type];
     const required = profile.inputs.map((i) => i.toLowerCase());
     const matched = required.filter((c) => lowerHeaders.has(c));
-    const missing = required.filter((c) => !lowerHeaders.has(c));
+    const given = best.given.map((c) => c.toLowerCase());
+    const missing = required.filter((c) => !lowerHeaders.has(c) && !given.includes(c));
     return {
       type: best.type,
       confidence: maxScore === 1 ? "full" : "partial",
@@ -14268,9 +14619,11 @@ var App = (() => {
       missing
     };
   }
-  var TEXT_COLUMNS, COMMA_THOUSANDS, DOT_THOUSANDS;
+  var SUMMARY_COLUMNS, summaryColumn, TEXT_COLUMNS, COMMA_THOUSANDS, DOT_THOUSANDS;
   var init_csv = __esm({
     "js/io/csv.js"() {
+      SUMMARY_COLUMNS = { min: "min", q1: "q1", med: "med", q3: "q3", max: "max", se: "se", lo: "cilo", hi: "cihi", level: "cilevel", dist: "dist" };
+      summaryColumn = (field, group) => group.key ? `${SUMMARY_COLUMNS[field]}_${group.key}` : SUMMARY_COLUMNS[field];
       TEXT_COLUMNS = /* @__PURE__ */ new Set(["study", "group", "cluster", "study_id", "outcome_id", "outcome", "counts1", "counts2"]);
       COMMA_THOUSANDS = /^[+\-\u2212]?[1-9]\d{0,2},\d{3}$/;
       DOT_THOUSANDS = /^[+\-\u2212]?[1-9]\d{0,2}\.\d{3}$/;
@@ -14483,6 +14836,11 @@ var App = (() => {
     const threeLevelResult = hasClusters && isIV ? meta3level(studies, { method: threeLevelMethod ?? "REML", alpha }) : null;
     return { m, tf, tfReason, all, profileLikResult, mAdjusted, rveResult, threeLevelResult };
   }
+  function _runWithoutEstimated(studies, profile, { method, ciMethod, alpha, isMHorPeto, isGLMM }) {
+    const rest = studies.filter((s) => !hasEstimates(s, profile)), k = rest.length, kAll = studies.length;
+    if (k === kAll || isMHorPeto || isGLMM) return null;
+    return { m: k < 2 ? null : meta(rest, method, ciMethod, alpha), k, kAll };
+  }
   function _runBayesBatch(studies, m, opts) {
     const { bayesMu0, bayesSigmaMu, bayesSigmaTau, bayesProblem, alpha, isMHorPeto, isGLMM } = opts;
     if (studies.length < 2 || isMHorPeto || isGLMM) return { bayesResult: null, reMeanRef: NaN, sensitivityRows: null };
@@ -14605,6 +14963,7 @@ var App = (() => {
         m,
         ivMethod: null,
         mIV: null,
+        withoutEstimated: null,
         tf,
         tfReason,
         all,
@@ -14656,6 +15015,7 @@ var App = (() => {
       m,
       ivMethod: opts.isGLMM ? iv.method : null,
       mIV: opts.isGLMM ? iv.m : null,
+      withoutEstimated: _runWithoutEstimated(studies, profile, opts),
       tf,
       tfReason,
       all,
@@ -14692,6 +15052,7 @@ var App = (() => {
       m,
       ivMethod,
       mIV,
+      withoutEstimated,
       tf,
       tfReason,
       all,
@@ -14763,6 +15124,7 @@ var App = (() => {
       m,
       ivMethod,
       mIV,
+      withoutEstimated,
       profile,
       reg,
       ls,
@@ -14889,7 +15251,7 @@ ${noteBlock}
 <section>
   <h2>Summary</h2>
   ${settingsProse}
-  ${convWarn(d.missingR)}${convWarn(d.cluster)}${convWarn(d.convergence)}${statsTable}
+  ${convWarn(d.missingR)}${convWarn(d.conversion)}${convWarn(d.cluster)}${convWarn(d.convergence)}${statsTable}
 </section>`;
   }
   function sectionPubBias(args) {
@@ -15013,6 +15375,15 @@ ${noteBlock}
   <p class="apa-table-title">Table ${nextTable()}</p>
   <p class="apa-table-subtitle">${d.subtitle}</p>
   ${apaTable(ncols, head + body + foot)}
+</section>`;
+  }
+  function sectionConversion(args, nextTable) {
+    const d = conversionData(args);
+    if (!d) return "";
+    return `
+<section>
+  <h2>${esc(d.title)}</h2>
+  ${buildTableAPA(nextTable(), d.subtitle, d.headers, d.rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`), esc(d.note))}
 </section>`;
   }
   function sectionRegression(reg, args, nextTable, widthCiLabel = "95% CI", adjPs = null, mccLabel = "") {
@@ -15355,6 +15726,7 @@ ${noteBlock}
       sectionSummary(rArgs),
       sectionPlot("Forest Plot", forestSVGs, nextFigure, figure.forest),
       sectionStudyTable(rArgs),
+      sectionConversion(args, nextTable),
       (() => {
         const svg = liveSVG("profileLikTau2Plot");
         if (!svg) return "";
@@ -15722,7 +16094,7 @@ ${noteBlock}
     if (after) parts.push(run(after));
     return parts.join("");
   }
-  function columnLayout(headers, rows) {
+  function columnLayout(headers, rows, largest2) {
     const measure = (xml) => {
       const s = [...(xml || "").matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map((r) => r[1]).join("").replace(/&\w+;/g, "&");
       const b = /<w:b\/>/.test(xml);
@@ -15735,7 +16107,7 @@ ${noteBlock}
     });
     const sum2 = (a) => a.reduce((s, v) => s + v, 0);
     let size, cols;
-    for (size of [24, 22, 20, 18, 16]) {
+    for (size of [24, 22, 20, 18, 16].filter((s) => s <= largest2)) {
       const width = (w) => w * size / 24 + 2 * cellMargin(size) + 40;
       cols = cells.map((c) => ({ min: width(c.min), body: width(c.body), full: width(c.full) }));
       if (sum2(cols.map((c) => c.min)) <= TABLE_W) break;
@@ -15751,9 +16123,9 @@ ${noteBlock}
     const scale = TABLE_W / sum2(capped(lo));
     return { size, widths: capped(lo).map((v) => Math.floor(v * scale)) };
   }
-  function apaTableDocx(tableNum, subtitle, headers, rows, note) {
+  function apaTableDocx(tableNum, subtitle, headers, rows, note, { largest: largest2 = 24, plain: plain2 = false } = {}) {
     const headerXML = headers.map((h) => richRuns(h, { bold: true }));
-    const { size, widths } = columnLayout(headerXML, rows);
+    const { size, widths } = columnLayout(headerXML, rows, largest2);
     const pPr = size < 24 ? `<w:pPr><w:pStyle w:val="APATableText${size}"/></w:pPr>` : "";
     const tcW = (i) => `<w:tcW w:w="${widths[i]}" w:type="dxa"/>`;
     const gridCols = widths.map((w) => `<w:gridCol w:w="${w}"/>`).join("");
@@ -15787,7 +16159,7 @@ ${noteBlock}
 ${headerRow}
 ${bodyRowsXML}
 </w:tbl>`;
-    const notePara = note ? `<w:p><w:pPr><w:pStyle w:val="APANote"/></w:pPr>${italic("Note.")}${richRuns(" " + note)}</w:p>` : "";
+    const notePara = note ? `<w:p><w:pPr><w:pStyle w:val="APANote"/></w:pPr>${italic("Note.")}${(plain2 ? run : richRuns)(" " + note)}</w:p>` : "";
     return [
       paraText(`Table ${tableNum}`, "APATableTitle"),
       paraText(subtitle, "APATableSubtitle"),
@@ -15817,6 +16189,7 @@ ${bodyRowsXML}
       paraText("Summary", "Heading1"),
       introText(d.settings),
       ...convWarnPara(d.missingR),
+      ...convWarnPara(d.conversion),
       ...convWarnPara(d.cluster),
       ...convWarnPara(d.convergence),
       ...apaTableDocx(
@@ -15962,6 +16335,15 @@ ${bodyRowsXML}
         bodyRows,
         d.note
       )
+    ];
+  }
+  function docConversion(args, ctx) {
+    const d = conversionData(args);
+    if (!d) return [];
+    return [
+      paraText(d.title, "Heading1"),
+      ...apaTableDocx(ctx.nextTable(), d.subtitle, d.headers, d.rows.map((r) => r.map((c) => run(c))), d.note, { largest: 20, plain: true })
+      // 10 pt: two columns with sentences
     ];
   }
   function docRegression(args, ctx) {
@@ -16396,6 +16778,7 @@ ${linkRels}
       ...figSection("Forest Plot", "forest", figure.forest),
       // Individual studies table
       ...docStudyTable(docArgs, ctx),
+      ...docConversion(docArgs, ctx),
       // Profile likelihood
       ...(() => {
         const imgs = getImgs("profileLik");
@@ -16553,6 +16936,9 @@ ${linkRels}
       case "studyTable":
         chunks = docStudyTable(args, ctx);
         break;
+      case "conversion":
+        chunks = docConversion(args, ctx);
+        break;
       case "selModel":
         chunks = docSelectionModel(args, ctx);
         break;
@@ -16591,6 +16977,7 @@ ${linkRels}
     return [
       ...docSummary(docArgs, ctx),
       ...docStudyTable(docArgs, ctx),
+      ...docConversion(docArgs, ctx),
       ...docBayes(docArgs, ctx),
       // returns [] — image-gated (no getImgs)
       ...docRve(docArgs, ctx),
@@ -16704,6 +17091,14 @@ ${linkRels}
         "input.rob": {
           title: "Risk-of-bias domains",
           body: "User-defined assessment domains (e.g. Randomisation, Blinding, Attrition). Each domain gets a Low / Some concerns / High / NI (no information) rating per study, entered in the grid that the RoB button opens; the button appears once there is a domain. Results are visualised as a per-study traffic light grid and a per-domain summary bar chart in the Risk of Bias section of the results."
+        },
+        "convert.window": {
+          title: "Median, SE or CI instead of a mean and SD",
+          body: "For a study that does not report a mean or SD: enter what it reports. A mean or SD that is entered is used as it is. One that is left empty is calculated and shown in its cell in italics, with a dotted line.\nFrom an SE: SD = SE\xB7\u221An. From the limits of a CI: the mean is the middle of the CI, and SD = \u221An\xB7(upper \u2212 lower)/(2t), where t is the quantile of the t distribution with n \u2212 1 degrees of freedom. These are exact.\nFrom the median with q1 and q3, the minimum and maximum, or all four (n of 5 or more): the mean and SD are estimated, and a test looks for clear skewness. The variance of the effect does not count the uncertainty of the estimate, so it is usually too small.\nApply, or Enter in a field, keeps the values with the row. Cancel or Escape leaves the row as it was."
+        },
+        "convert.assume": {
+          title: "Assume normal or log-normal data",
+          body: "What the data of this group are taken to be when the mean and SD are estimated from the median, quartiles, minimum or maximum. Normal is the default. Log-normal is for values that are all above 0, with a long tail to the right; the mean and SD are still those of the data, not of their logarithms.\nA test looks for skewness, of the logarithms with log-normal. If it is significant, nothing is estimated, unless you choose to estimate also then. A test that is not significant does not show that the data are normal: in a small group it often misses clear skewness."
         },
         // ------------------------------------------------------------------ //
         // Effect types                                                         //
@@ -17254,7 +17649,7 @@ Power is averaged over the estimated distribution of true effects, a normal dist
         // Keyboard shortcuts                                                  //
         "keyboard.shortcuts": {
           title: "Keyboard shortcuts",
-          body: "Ctrl+Enter (Cmd+Enter on Mac) \u2014 run analysis and switch to Results.\nCtrl+Shift+C (Cmd+Shift+C) \u2014 clear the table that is shown (can be undone).\nAlt+\u2191 / Alt+\u2193 \u2014 move the focused row up or down.\nEscape \u2014 close what is on top: this help, a settings panel or the import preview.\n\u2190 / \u2192 arrow keys \u2014 navigate forest plot pages (when Results tab is active and focus is not in a field)."
+          body: "Ctrl+Enter (Cmd+Enter on Mac) \u2014 run analysis and switch to Results.\nCtrl+Shift+C (Cmd+Shift+C) \u2014 clear the table that is shown (can be undone).\nAlt+\u2191 / Alt+\u2193 \u2014 move the focused row up or down.\nEscape \u2014 close what is on top: this help, the window for a median, SE or CI, a settings panel or the import preview.\nEnter on a calculated mean or SD \u2014 open the window for a median, SE or CI.\n\u2190 / \u2192 arrow keys \u2014 navigate forest plot pages (when Results tab is active and focus is not in a field)."
         },
         // Plots                                                               //
         "plot.theme": {
@@ -20757,13 +21152,137 @@ in the reports.</p>`,
 <p><strong>Import CSV:</strong> the first row must hold the column names. The app chooses the effect type that
 fits these names (e.g. m1, sd1, n1, m2, sd2, n2 for MD). Columns named Study, Group and Cluster
 are recognised, and every other column with a name becomes a moderator. Before anything changes, a preview shows how the columns were
-matched. There you can choose another effect type.</p>
+matched. There you can choose another effect type. Columns for a median, SE or CI are the exception: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>
 <p>Importing a file or loading a session replaces the data and removes the old results. It can be undone. Click
 <em>Run</em> afterwards.</p>
 <p><strong>Saved work:</strong> the app also keeps your work in this browser and restores it when you open the page again. If
 you clear the data of the browser it is gone, so save a session of work that matters. Nothing is sent to a
 server.</p>`,
               citations: []
+            },
+            {
+              id: "guide-summaries",
+              title: "Means and SDs from a median, SE or CI",
+              body: `<p>Some studies do not report a mean or SD, but an SE, a confidence interval (CI), or a median with quartiles
+or with the minimum and maximum. For the effect types that need means or SDs (MD, SMD, SMDH, ROM, CVR, VR, MD paired,
+SMD paired, SMCC, SMD1, MN and MNLN) the app can calculate them from these values. Multivariate mode has no such entry.</p>
+
+<h4>Entry</h4>
+<p>Open the window with the <strong>\xB1</strong> button of a row. It holds, for each group (for paired designs: pre and post):
+n, Mean, SD, SE, the limits and level of a CI (90, 95 or 99%), Minimum, q1, Median, q3 and Maximum. <em>Assume</em> says whether the
+data are taken to be normal (default) or log-normal. Below each group the window shows the result and where it comes from, or why
+there is none. <em>Apply</em> keeps the values with the row, <em>Remove summary</em> takes them away (both can be undone), and <em>Cancel</em> leaves the
+row as it was. A calculated mean or SD appears in its cell in italics, with a dotted line, and cannot be typed over. Click it, or
+press Enter on it, to open the window.</p>
+<p>What you type is never replaced. The SD is the typed one, else it comes from the SE, else from the CI, else from the median,
+quartiles or range. The mean is the typed one, else the middle of the CI, else it is estimated from the median, quartiles or range.
+So a study with a mean and quartiles gets only an SD.</p>
+
+<h4>From an SE or a CI (exact)</h4>
+<p><code>SD = SE\xB7\u221An</code><br>
+<code>mean = (lower + upper) / 2</code><br>
+<code>SD = \u221An\xB7(upper \u2212 lower) / 2t</code></p>
+<p>Here t is the quantile of the t distribution with n \u2212 1 degrees of freedom at the level of the CI (for 95%, the 0.975
+quantile). A blank level is 95%. n must be at least 2. The SE or CI must be that of
+one group's mean, on the scale of the data: not of a difference between groups, and in a paired design not of the change. If a CI was made with 1.96
+in place of t, the SD comes out too low in a small group (13% at n = 10).
+A typed mean that is more than 10% of the CI's width from its middle gives a warning.</p>
+
+<h4>From a median, quartiles or range (estimates)</h4>
+<p>n must be at least 5. Enter q1 and q3, the minimum and maximum, or all four. An estimate of the mean also needs the median. The
+mean is that of Luo et al. (2018):</p>
+<p>Median, minimum and maximum:<br>
+<code>w = 4 / (4 + n<sup>0.75</sup>)</code><br>
+<code>mean = w(min + max)/2 + (1 \u2212 w)\xB7med</code></p>
+<p>Median, q1 and q3:<br>
+<code>w = 0.7 + 0.39/n</code><br>
+<code>mean = w(q1 + q3)/2 + (1 \u2212 w)\xB7med</code></p>
+<p>All five values:<br>
+<code>w<sub>1</sub> = 2.2 / (2.2 + n<sup>0.75</sup>)</code><br>
+<code>w<sub>2</sub> = 0.7 \u2212 0.72/n<sup>0.55</sup></code><br>
+<code>mean = w<sub>1</sub>(min + max)/2 + w<sub>2</sub>(q1 + q3)/2 + (1 \u2212 w<sub>1</sub> \u2212 w<sub>2</sub>)\xB7med</code></p>
+<p>The SD is that of Wan et al. (2014) for the range or the quartiles, and of Shi, Luo et al. (2020) for all five values.
+\u03A6\u207B\xB9 is the quantile function of the standard normal distribution.</p>
+<p><code>\u03BE = 2\u03A6\u207B\xB9((n \u2212 0.375) / (n + 0.25))</code><br>
+<code>\u03B7 = 2\u03A6\u207B\xB9((0.75n \u2212 0.125) / (n + 0.25))</code></p>
+<p>Minimum and maximum: <code>SD = (max \u2212 min) / \u03BE</code><br>
+q1 and q3: <code>SD = (q3 \u2212 q1) / \u03B7</code><br>
+All five values: <code>w = 1 / (1 + 0.07n<sup>0.6</sup>)</code>, <code>SD = w(max \u2212 min)/\u03BE + (1 \u2212 w)(q3 \u2212 q1)/\u03B7</code></p>
+<p>For example, with n = 50, q1 = 10, median 14 and q3 = 20 the mean is 14.71 and the SD 7.63.</p>
+
+<h4>Log-normal data</h4>
+<p>For values that are all above 0, with a long tail to the right, choose log-normal. The logarithms of the values are used to
+estimate the mean and SD of the logarithms, which are then transformed back to the mean and SD of the data (Shi, Tong et al.
+2020), with corrections for small samples. All values must be above 0, and the median is needed.</p>
+
+<h4>The test for skewness</h4>
+<p>The formulas above assume normal data (or, with log-normal, normal logarithms). With a median, n of at least 5, and quartiles
+or a range, the app tests this assumption for skewness (Shi et al. 2023), at the 5% level:</p>
+<p>Minimum and maximum: <code>T<sub>r</sub> = |min + max \u2212 2\xB7med| / (max \u2212 min)</code>, critical value
+<code>c<sub>r</sub> = 1/ln(n + 9) + 2.5/(n + 1)</code><br>
+q1 and q3: <code>T<sub>q</sub> = |q1 + q3 \u2212 2\xB7med| / (q3 \u2212 q1)</code>, critical value
+<code>c<sub>q</sub> = 2.65/\u221An \u2212 6/n\xB2</code><br>
+All five values: the value is the larger of <code>(2.65\xB7ln(0.6n)/\u221An)\xB7T<sub>r</sub></code> and T<sub>q</sub>, with critical value
+<code>c<sub>5</sub> = 3/\u221An \u2212 40/n\xB3</code></p>
+<p><strong>Significant</strong> means that the test value is at least the critical value: the values are more lopsided than
+normal data would usually give. Then nothing is estimated from these values, also not an SD beside a reported mean. If a mean
+or SD had to come from them, the study is left out, with the reason in the messages below the table. You can assume log-normal data if that is plausible (they have their own test),
+or tick <em>Estimate also if the test is significant</em>. The result can then be far off.</p>
+<p>A test that is <strong>not</strong> significant does <em>not</em> show that the assumed distribution is right. In a small group
+it often misses clear skewness. Without a median there is no test, and the window and the table in the results say so. If q1 equals q3
+there is none either, and an estimate comes with a warning.</p>
+
+<h4>How good are the estimates?</h4>
+<p>They are least reliable when the data are not what is assumed. In a simulation of log-normal data (\u03C3 = 0.6 for the logarithms,
+n = 30, quartiles and median only), assuming normal data gave a mean that was on average 11% too low and an SD 21% too low, and
+the test noticed this in only 10% of the datasets. With the log-normal choice the mean was right on average and the SD 7% too
+low (in half of the datasets more than 11% too low).</p>
+
+<h4>Precision of the effect</h4>
+<p>The variance of an effect is calculated as usual, as if the mean and SD had been reported. It does not include the uncertainty
+of the estimates, so it is usually too small. In simulations of normal data, the real variance of an estimated mean was about the
+same as the usual s\xB2/n at n = 10. At n = 100 it was about 1.1 times as large with quartiles or all five values, and 1.4 times with
+only minimum, median and maximum. Values calculated from an SE or CI have no such extra uncertainty.</p>
+<p><strong>For VR and CVR the error is much larger,</strong> because they compare the SDs themselves. In the same kind of simulation, with
+both SDs estimated from quartiles, the real variance was almost 3 times the one that is used, and a 95% CI of such a study contained the
+true value in only 75 to 80% of the cases, whatever the n. With only minimum, median and maximum the error grows with n: 3 times at
+n = 100 and 5 times at n = 300 (a 95% CI then contains the true value in about 60% of the cases). With all five values it was about 1.6 times at n = 100 and 1.9
+times at n = 300. For these two types, rely on the result without the estimated studies.</p>
+
+<h4>What stops a result</h4>
+<p>Mistakes in what is entered leave the study out, also if its mean and SD are both typed: values in the wrong order
+(minimum \u2264 q1 \u2264 median \u2264 q3 \u2264 maximum), only one of minimum and maximum, of q1 and q3 or of the two CI limits, an SE of 0 or
+less, a lower limit that is not below the upper one, or a mean outside the CI or the range. There is also no result if a mean or
+SD is needed and the n is too small, only the median is given, or the SD would be 0.</p>
+
+<h4>In the results and reports</h4>
+<ul>
+  <li>A note names the studies with estimated values, says that their variances are usually too small, and names those calculated
+  from an SE or CI.</li>
+  <li>With estimated values, a line gives the random-effects result without those studies, with the same settings. With clusters it
+  is not cluster-robust.</li>
+  <li>A table lists what each of these studies reports, the n, mean and SD that are used, and how they were found. It stands with
+  the table of the studies.</li>
+</ul>
+<p>A study that is left out is not named in the reports, and the forest plot does not mark estimated studies.</p>
+
+<h4>Sessions and CSV files</h4>
+<p>Sessions and the saved work keep what you entered. A CSV file has a column for each value: <code>min</code>, <code>q1</code>,
+<code>med</code>, <code>q3</code>, <code>max</code>, <code>se</code>, <code>cilo</code>, <code>cihi</code>, <code>cilevel</code>
+(blank = 95) and <code>dist</code> (blank or <code>normal</code>, <code>lognormal</code>, <code>normal anyway</code>,
+<code>lognormal anyway</code>). For two groups the names end in <code>_1</code> and <code>_2</code>, for paired designs in
+<code>_pre</code> and <code>_post</code>: <code>q1_1</code>, <code>med_pre</code>. With one group there is no ending. Export writes
+only the columns that hold something, and leaves calculated means and SDs blank, so that no estimate passes as a reported value.
+On import such a column is read as a summary only if at least one row lacks a mean or SD that the effect type needs. Otherwise it
+becomes a moderator.</p>`,
+              citations: [
+                "Luo, D., Wan, X., Liu, J., & Tong, T. (2018). Optimally estimating the sample mean from the sample size, median, mid-range, and/or mid-quartile range. <em>Statistical Methods in Medical Research, 27</em>(6), 1785\u20131805.",
+                "Shi, J., Luo, D., Wan, X., Liu, Y., Liu, J., Bian, Z., & Tong, T. (2023). Detecting the skewness of data from the five-number summary and its application in meta-analysis. <em>Statistical Methods in Medical Research, 32</em>(7), 1338\u20131360.",
+                "Shi, J., Luo, D., Weng, H., Zeng, X.-T., Lin, L., Chu, H., & Tong, T. (2020). Optimally estimating the sample standard deviation from the five-number summary. <em>Research Synthesis Methods, 11</em>(5), 641\u2013654.",
+                "Shi, J., Tong, T., Wang, Y., & Genton, M. G. (2020). Estimating the mean and variance from the five-number summary of a log-normal distribution. <em>Statistics and Its Interface, 13</em>(4), 519\u2013531.",
+                "Wan, X., Wang, W., Liu, J., & Tong, T. (2014). Estimating the sample mean and standard deviation from the sample size, median, range and/or interquartile range. <em>BMC Medical Research Methodology, 14</em>, 135."
+              ]
             },
             {
               id: "guide-keyboard-shortcuts",
@@ -20776,7 +21295,8 @@ server.</p>`,
     <tr><td style="padding:3px 8px"><kbd>Ctrl+Shift+C</kbd> / <kbd>Cmd+Shift+C</kbd></td><td style="padding:3px 8px">Clear the table that is shown (can be undone)</td></tr>
     <tr><td style="padding:3px 8px"><kbd>Alt+\u2191</kbd> / <kbd>Alt+\u2193</kbd></td><td style="padding:3px 8px">Move the focused row up or down (keyboard alternative to drag-reorder)</td></tr>
     <tr><td style="padding:3px 8px"><kbd>\u2190</kbd> / <kbd>\u2192</kbd></td><td style="padding:3px 8px">Navigate forest plot pages (when the Results tab is active and the focus is not in a field)</td></tr>
-    <tr><td style="padding:3px 8px"><kbd>Escape</kbd></td><td style="padding:3px 8px">Close what is on top: the help, a settings panel or the import preview</td></tr>
+    <tr><td style="padding:3px 8px"><kbd>Enter</kbd></td><td style="padding:3px 8px">On a calculated mean or SD: open the window for a median, SE or CI. In a field of that window: apply</td></tr>
+    <tr><td style="padding:3px 8px"><kbd>Escape</kbd></td><td style="padding:3px 8px">Close what is on top: the help, the window for a median, SE or CI, a settings panel or the import preview</td></tr>
   </tbody>
 </table>`,
               citations: []
@@ -21115,6 +21635,8 @@ structure then.</p>`,
         "threelevel.tau2": "guide-three-level",
         "threelevel.I2": "guide-three-level",
         "keyboard.shortcuts": "guide-keyboard-shortcuts",
+        "convert.window": "guide-summaries",
+        "convert.assume": "guide-summaries",
         "effect.ARAW": "guide-cronbach-alpha",
         "effect.ABT": "guide-cronbach-alpha",
         "effect.AHW": "guide-cronbach-alpha"
@@ -27341,6 +27863,162 @@ structure then.</p>`,
     }
   });
 
+  // js/tests/fixtures/fixture_convert.mjs
+  var fixture_convert_default;
+  var init_fixture_convert = __esm({
+    "js/tests/fixtures/fixture_convert.mjs"() {
+      fixture_convert_default = {
+        name: "Means and SDs from medians, SEs and CIs \u2014 MD, REML",
+        rawData: [
+          {
+            label: "Study 1",
+            n1: 61,
+            m1: 41.3201160557325,
+            sd1: 8.15467270407116,
+            n2: 68,
+            m2: 38.7983861122081,
+            sd2: 7.4865987142172,
+            converted: [
+              { key: "1", name: "group 1", values: { se: 1.04409884990322 }, meanFrom: "reported", sdFrom: "se", dist: "normal", skew: null },
+              { key: "2", name: "group 2", values: { lo: 36.986243162975, hi: 40.6105290614412, level: 95 }, meanFrom: "ci", sdFrom: "ci", dist: "normal", skew: null }
+            ]
+          },
+          {
+            label: "Study 2",
+            n1: 41,
+            m1: 40.1283853162728,
+            sd1: 6.70254657727798,
+            n2: 33,
+            m2: 40.3742165112033,
+            sd2: 7.22363900451435,
+            converted: [{ key: "1", name: "group 1", values: { q1: 35.6897277820401, med: 40.3149671927477, q3: 44.4142625033886 }, meanFrom: "quantiles", sdFrom: "quantiles", dist: "normal", skew: { t: 0.06028334082, crit: 0.410291165, significant: false } }]
+          },
+          { label: "Study 3", n1: 86, m1: 39.3177358677421, sd1: 8.47806475118299, n2: 30, m2: 41.0076272729904, sd2: 8.15644610713632 },
+          {
+            label: "Study 4",
+            n1: 60,
+            m1: 25.5388236082623,
+            sd1: 17.6080217836691,
+            n2: 38,
+            m2: 39.4849061956428,
+            sd2: 6.50007406997322,
+            converted: [
+              { key: "1", name: "group 1", values: { q1: 13.4653890637528, med: 21.2799796053944, q3: 31.8209983273729 }, meanFrom: "quantiles", sdFrom: "quantiles", dist: "lognormal", skew: { t: 0.06428389823, crit: 0.3404468622, significant: false } },
+              { key: "2", name: "group 2", values: { se: 1.05445125308628 }, meanFrom: "reported", sdFrom: "se", dist: "normal", skew: null }
+            ]
+          },
+          {
+            label: "Study 5",
+            n1: 52,
+            m1: 39.0587499012243,
+            sd1: 8.00450546619594,
+            n2: 58,
+            m2: 38.2293333067771,
+            sd2: 8.74315360442122,
+            converted: [{ key: "1", name: "group 1", values: { lo: 36.0886308247449, hi: 42.0288689777037, level: 99 }, meanFrom: "ci", sdFrom: "ci", dist: "normal", skew: null }]
+          },
+          {
+            label: "Study 6",
+            n1: 79,
+            m1: 41.1484948465065,
+            sd1: 8.43277702538558,
+            n2: 65,
+            m2: 25.3730476297587,
+            sd2: 18.7645311986844,
+            converted: [{ key: "2", name: "group 2", values: { q1: 14.27730340059, med: 22.3008596265701, q3: 39.0274980145577 }, meanFrom: "quantiles", sdFrom: "quantiles", dist: "normal", skew: { t: 0.3516369183, crit: 0.3272719283, significant: true } }]
+          },
+          {
+            label: "Study 7",
+            n1: 44,
+            m1: 39.3667670353655,
+            sd1: 7.54754206176332,
+            n2: 51,
+            m2: 39.7158571785387,
+            sd2: 7.3662619428494,
+            converted: [{ key: "2", name: "group 2", values: { se: 1.03148298923055 }, meanFrom: "reported", sdFrom: "se", dist: "normal", skew: null }]
+          },
+          {
+            label: "Study 8",
+            n1: 84,
+            m1: 38.4184019594322,
+            sd1: 8.79947804240614,
+            n2: 67,
+            m2: 41.6395778424041,
+            sd2: 8.76275958730647,
+            converted: [
+              { key: "1", name: "group 1", values: { min: 12.2477836553514, q1: 32.888073324082, med: 38.4819724084516, q3: 43.7893635567958, max: 65.4699939329742 }, meanFrom: "quantiles", sdFrom: "reported", dist: "normal", skew: { t: 0.02628202074, crit: 0.327259348, significant: false } },
+              { key: "2", name: "group 2", values: { lo: 39.8536250740637, hi: 43.4255306107446, level: 90 }, meanFrom: "ci", sdFrom: "ci", dist: "normal", skew: null }
+            ]
+          },
+          {
+            label: "Study 9",
+            n1: 60,
+            m1: 40.0220490696968,
+            sd1: 7.11213258497249,
+            n2: 51,
+            m2: 40.3481695362229,
+            sd2: 7.89976129053384,
+            converted: [
+              { key: "1", name: "group 1", values: { lo: 38.4876976222803, hi: 41.5564005171133, level: 90 }, meanFrom: "ci", sdFrom: "ci", dist: "normal", skew: null },
+              { key: "2", name: "group 2", values: { se: 1.10618784037099 }, meanFrom: "reported", sdFrom: "se", dist: "normal", skew: null }
+            ]
+          }
+        ],
+        type: "MD",
+        opts: {
+          method: "REML",
+          ciMethod: "normal",
+          alpha: 0.05,
+          useTF: false,
+          tfEstimator: "L0",
+          useTFAdjusted: false,
+          isMHorPeto: false,
+          hasClusters: false,
+          rveRho: 0.8,
+          rveMode: "corr",
+          threeLevelMethod: "REML",
+          modSpec: [],
+          scaleModSpec: [],
+          interactionSpec: [],
+          cumulativeOrder: "input",
+          selModeVal: "sensitivity",
+          selPreset: "moderate1",
+          selWeightFn: "stepfun",
+          selSides: 1,
+          selCuts: [0.025, 0.05, 1],
+          bayesMu0: 0,
+          bayesSigmaMu: 1,
+          bayesSigmaTau: 0.5,
+          fsnTrivial: 0.1
+        },
+        reportSettings: { ciLevel: "95" },
+        expected: [
+          { section: "summary", path: "m.RE", label: "RE, all studies", ref: -0.0868484728750316 },
+          { section: "summary", path: "withoutEstimated.m.RE", label: "RE without estimated values", ref: 0.345789934217161 },
+          { section: "summary", path: "withoutEstimated.m.seRE", label: "its SE", ref: 0.725597256691391 },
+          { section: "summary", path: "withoutEstimated.m.ciLow", label: "its lower limit", ref: -1.07635455617903 },
+          { section: "summary", path: "withoutEstimated.m.ciHigh", label: "its upper limit", ref: 1.76793442461335 },
+          { section: "summary", path: "withoutEstimated.m.tau2", label: "its \u03C4\xB2", ref: 0.299941803841262 },
+          { section: "conversion", path: "studies.1.m1", label: "an estimated mean", ref: 40.1283853162728 },
+          { section: "conversion", path: "studies.1.sd1", label: "an estimated SD", ref: 6.70254657727798 },
+          { section: "conversion", path: "studies.3.sd1", label: "an SD of log-normal data", ref: 17.6080217836691 },
+          { section: "conversion", path: "studies.8.sd1", label: "an SD from a CI", ref: 7.11213258497249 }
+        ],
+        says: [
+          { section: "summary", text: "k = 5 of 9" },
+          { section: "summary", text: "Means or SDs estimated from the median, quartiles or range: Study 2, Study 4, Study 6 and Study 8. The variances of these studies do not include the uncertainty of the estimates, so they are usually too small." },
+          { section: "summary", text: "Estimated although the skewness test is significant, so the result can be far off: Study 6." },
+          { section: "summary", text: "Means or SDs calculated from the SE or CI, which is exact: Study 1, Study 4, Study 5, Study 7, Study 8 and Study 9." },
+          { section: "conversion", text: "q1 35.6897277820401, median 40.3149671927477, q3 44.4142625033886" },
+          { section: "conversion", text: "[36.0886308247449, 42.0288689777037]" },
+          { section: "conversion", text: "Mean reported; SD calculated from the SE" },
+          { section: "conversion", text: "Mean and SD estimated from the median, quartiles or range, assuming log-normal data" },
+          { section: "conversion", text: "significant for Study 6 (group 2; value 0.352, critical value 0.327), estimated anyway; not significant for the others" }
+        ]
+      };
+    }
+  });
+
   // js/tests/fixtures/fixture_location_scale.mjs
   var fixture2, fixture_location_scale_default, ALLOC, perModerator;
   var init_fixture_location_scale = __esm({
@@ -29758,8 +30436,8 @@ structure then.</p>`,
       const cases = [0.04, 0.16, 0.25, 0.49];
       cases.forEach((r2) => {
         const s = compute({ r2, n: 100 }, "ZR2");
-        const backTransformed = Math.tanh(s.yi) ** 2;
-        r2chk(`tanh(atanh(\u221A${r2}))\xB2 \u2248 ${r2}`, backTransformed, r2);
+        const backTransformed2 = Math.tanh(s.yi) ** 2;
+        r2chk(`tanh(atanh(\u221A${r2}))\xB2 \u2248 ${r2}`, backTransformed2, r2);
       });
     }
     console.log("--- ZR2 3. Benchmark per-study yi/vi ---");
@@ -33429,6 +34107,7 @@ structure then.</p>`,
       init_fixture_binary_bias();
       init_fixture_glmm();
       init_fixture_glmmRegression();
+      init_fixture_convert();
       init_fixture_location_scale();
       {
         console.log("\n===== PERMUTATION TEST BENCHMARKS =====\n");
@@ -34759,7 +35438,7 @@ structure then.</p>`,
         }, sectionHtml = function(name, reportArgs) {
           if (name === "summary") {
             const d = summaryData(reportArgs);
-            return buildTableAPA(1, d.subtitle, d.headers, d.rows, d.note ?? "");
+            return (d.conversion?.text ?? "") + buildTableAPA(1, d.subtitle, d.headers, d.rows, d.note ?? "");
           }
           if (name === "pubBias") {
             const d = pubBiasData(reportArgs);
@@ -34787,6 +35466,10 @@ structure then.</p>`,
           if (name === "studyTable") {
             const d = studyTableData(reportArgs);
             return buildTableAPA(1, d.subtitle, d.headers, [...d.rows, d.pooledRow], d.note);
+          }
+          if (name === "conversion") {
+            const d = conversionData(reportArgs);
+            return d ? buildTableAPA(1, d.subtitle, d.headers, d.rows, d.note) : "";
           }
           if (name === "selModel") {
             const d = selModelData(reportArgs);
@@ -34944,6 +35627,7 @@ structure then.</p>`,
         runParityFixture(fixture_glmmRegression_default);
         runParityFixture(fixture_location_scale_default);
         runParityFixture(perModerator);
+        runParityFixture(fixture_convert_default);
         console.log(parityPass ? "\n\u2705 ALL EXPORT PARITY TESTS PASSED" : "\n\u274C SOME EXPORT PARITY TESTS FAILED");
         console.log("\n===== SINGULAR-MATRIX GUARDING UNIT TESTS =====\n");
         let singPass = true;
@@ -35294,6 +35978,27 @@ structure then.</p>`,
             [NaN, "\u2014"],
             [12345678, sci("1.23", "\u2077")]
           ]],
+          // All digits of a typed number: String() gives them, but its exponents have another form here
+          ["fmtReported", fmtReported, [
+            [5, "5"],
+            [7.2, "7.2"],
+            [100, "100"],
+            [0, "0"],
+            [-0, "0"],
+            [-3.5, "-3.5"],
+            [0.0125, "0.0125"],
+            [36.9862, "36.9862"],
+            [1234567, "1234567"],
+            [-123656725e-2, "-1236567.25"],
+            [12e-7, "0.0000012"],
+            [1e-7, sci("1", "\u207B\u2077")],
+            [-125e-9, sci("-1.25", "\u207B\u2077")],
+            [1e20, "100000000000000000000"],
+            [15e20, sci("1.5", "\xB2\xB9")],
+            [NaN, "\u2014"],
+            [void 0, "\u2014"],
+            [Infinity, "\u2014"]
+          ]],
           ["fmtPct", fmtPct, [[41.133, "41.1%"], [100, "100.0%"], [0, "0.0%"], [-0, "0.0%"], [-0.01, "0.0%"], [NaN, "\u2014"], [null, "\u2014"]]],
           ["fmtWeight", fmtWeight, [[12.34, "12.3%"], [0.06, "0.1%"], [4e-3, "<0.1%"], [1e-9, "<0.1%"], [0, "0.0%"], [NaN, "\u2014"], [void 0, "\u2014"]]],
           ["fmtIC", fmtIC, [[80.212, "80.21"], [-1e-3, "0.00"], [NaN, "\u2014"]]],
@@ -35462,15 +36167,76 @@ structure then.</p>`,
   init_ui_warnings();
 
   // js/ui/ui-state.js
+  init_convert();
+  init_format();
   init_session();
   init_profiles();
+  var typedValue = (input) => input.dataset.from ? "" : input.value;
   function isEmptyRow(row) {
-    return [...row.querySelectorAll("input")].every((input) => input.value.trim() === "");
+    return !usedGroups(row).length && [...row.querySelectorAll("input")].every((input) => typedValue(input).trim() === "");
   }
   function tableType() {
     return document.getElementById("inputTable").dataset.type || document.getElementById("effectType").value;
   }
-  function validateRow(row) {
+  var usedGroups = (row) => row._summary ? (getProfile(tableType())?.groups ?? []).filter((group) => row._summary[group.key]) : [];
+  function convertTexts(group, cells, summary) {
+    const values = {}, typed = {}, unreadable = [], dist = isMissingText(summary.dist ?? "") ? "normal" : summary.dist.trim();
+    const no = (problem, at = null) => ({ mean: NaN, sd: NaN, meanFrom: null, sdFrom: null, skew: null, warning: null, problem, at, values, dist });
+    for (const [field, name] of Object.entries(SUMMARY_FIELDS)) {
+      const text = summary[field] ?? "", x = cellNumber(text);
+      if (Number.isFinite(x)) values[field] = x;
+      else if (!isMissingText(text)) unreadable.push(cellProblem(name, text));
+    }
+    if (unreadable.length) return no(unreadable.join("; "));
+    if ("lo" in values || "hi" in values) values.level ??= 95;
+    else delete values.level;
+    for (const what of ["mean", "sd", "n"].filter((what2) => group[what2])) {
+      const text = cells[what], x = cellNumber(text);
+      if (Number.isFinite(x)) typed[what] = x;
+      else if (!isMissingText(text)) return no(cellProblem(group[what], text), group[what]);
+      else if (what === "n") return no(`${group.n} is missing`, group.n);
+    }
+    const result = { ...convertGroup({ ...values, ...typed, dist, anyway: summary.anyway === true, needsMean: !!group.mean }), at: null, values, dist };
+    return group.mean ? result : { ...result, mean: NaN, meanFrom: null };
+  }
+  function showCalculated(input, from, text, leaving) {
+    if (!from) {
+      if (!input.dataset.from) return;
+      input.value = "";
+      input.readOnly = false;
+      delete input.dataset.from;
+      input.removeAttribute("title");
+      return;
+    }
+    if (!input.dataset.from && input === document.activeElement && input !== leaving) return;
+    if (input.value !== text) input.value = text;
+    input.readOnly = true;
+    input.title = "Calculated from a median, SE or CI. Click or press Enter to change it.";
+    if (input.dataset.from !== from) input.dataset.from = from;
+  }
+  function typeInCell(input, text) {
+    showCalculated(input, null);
+    input.value = text;
+  }
+  function convertRow(row, leaving) {
+    const profile = getProfile(tableType()), used = new Set(usedGroups(row));
+    if (!profile?.groups || !(used.size || row.querySelector("input[data-from]"))) return [];
+    const inputs = row.querySelectorAll("input"), results = [];
+    for (const group of profile.groups) {
+      const cells = Object.fromEntries(["mean", "sd", "n"].filter((what) => group[what]).map((what) => [what, inputs[profile.inputs.indexOf(group[what]) + 1]]));
+      const result = used.has(group) ? convertTexts(group, Object.fromEntries(Object.entries(cells).map(([what, input]) => [what, typedValue(input)])), row._summary[group.key]) : null;
+      const calculated = {};
+      for (const what of ["mean", "sd"].filter((what2) => cells[what2])) {
+        const from = result?.[`${what}From`] ?? null, isNew = from !== null && from !== "reported";
+        if (isNew) calculated[group[what]] = result[what];
+        showCalculated(cells[what], isNew ? from : null, isNew ? what === "mean" ? fmtEst(result.mean, result.sd) : fmtSE(result.sd) : "", leaving);
+      }
+      if (result) results.push({ ...result, group, calculated });
+    }
+    return results;
+  }
+  var ofGroup = (group, text) => `${group.name ? `${group.name}: ` : ""}${text.replace(/\.$/, "")}`;
+  function validateRow(row, converted = convertRow(row)) {
     const type = tableType();
     const profile = getProfile(type);
     const inputs = row.querySelectorAll("input");
@@ -35480,10 +36246,14 @@ structure then.</p>`,
       row.classList.remove("row-error");
       return true;
     }
-    const studyObj = {}, typed = {};
+    const studyObj = {}, typed = {}, calculated = Object.assign({}, ...converted.map((c) => c.calculated));
     inputs.forEach((input, idx) => {
       if (idx === 0 || input.classList.contains("group") || input.classList.contains("cluster") || "mod" in input.dataset) return;
       const key = profile.inputs[idx - 1];
+      if (key in calculated) {
+        studyObj[key] = calculated[key];
+        return;
+      }
       const val = input.value.trim();
       typed[key] = val;
       studyObj[key] = profile.rawInputs?.has(key) ? val : cellNumber(val);
@@ -35495,11 +36265,21 @@ structure then.</p>`,
       else if (!missing && !profile.rawInputs?.has(key) && !Number.isFinite(cellNumber(val)))
         errors[key] = cellProblem(key, val);
     }
+    const unfilled = /* @__PURE__ */ new Set();
+    for (const { group, problem, at } of converted) {
+      if (!problem) continue;
+      for (const key of [group.mean, group.sd].filter(Boolean)) if (isMissingText(typed[key])) {
+        unfilled.add(key);
+        delete errors[key];
+      }
+      if (at) errors[at] ??= problem;
+      else errors[`summary ${group.key}`] = ofGroup(group, problem);
+    }
     const valid = Object.keys(errors).length === 0;
     inputs.forEach((input, idx) => {
       if (idx === 0 || input.classList.contains("group") || input.classList.contains("cluster") || "mod" in input.dataset) return;
       const key = profile.inputs[idx - 1];
-      if (errors[key]) input.classList.add("input-error");
+      if (errors[key] || unfilled.has(key)) input.classList.add("input-error");
     });
     row.dataset.validationErrors = JSON.stringify(errors);
     row.classList.toggle("row-error", !valid);
@@ -35563,7 +36343,7 @@ structure then.</p>`,
       const study = inputs[0]?.value ?? "";
       const effectInputs = {};
       profile.inputs.forEach((col, idx) => {
-        effectInputs[col] = inputs[idx + 1]?.value ?? "";
+        effectInputs[col] = inputs[idx + 1] ? typedValue(inputs[idx + 1]) : "";
       });
       const group = inputs[profile.inputs.length + 1]?.value ?? "";
       const cluster = inputs[profile.inputs.length + 2]?.value ?? "";
@@ -35572,9 +36352,10 @@ structure then.</p>`,
         modValues[m.name] = readModValue(r, m.name);
       });
       const kept = r._kept && Object.keys(r._kept).length ? { ...r._kept } : null;
+      const summary = r._summary ?? null;
       const allVals = [study, ...Object.values(effectInputs), group, cluster, ...Object.values(modValues)];
-      if (!kept && allVals.every((v) => v === "")) return;
-      studies.push({ study, inputs: effectInputs, group, cluster, moderators: modValues, ...kept && { kept } });
+      if (!kept && !summary && allVals.every((v) => v === "")) return;
+      studies.push({ study, inputs: effectInputs, group, cluster, moderators: modValues, ...kept && { kept }, ...summary && { summary } });
     });
     return buildSession(settings, savedModerators, studies, robState, savedScaleModerators, savedInteractions);
   }
@@ -35589,6 +36370,7 @@ structure then.</p>`,
 
   // js/ui/ui-table.js
   init_profiles();
+  init_convert();
   init_utils_html();
   init_ui_warnings();
   init_constants();
@@ -35616,6 +36398,8 @@ structure then.</p>`,
     "input.scaleModerators": "Location-scale model moderators",
     "input.rob": "Risk of bias",
     "cluster.id": "Cluster ID",
+    "convert.window": "Median, SE or CI",
+    "convert.assume": "Assumed distribution",
     "keyboard.shortcuts": "Keyboard shortcuts",
     // Settings
     "ci.width": "Confidence interval width",
@@ -36383,9 +37167,18 @@ structure then.</p>`,
       ${hasWeights ? "<td>100%</td>" : ""}
       ${showFEcol ? "<td>\u2014</td>" : ""}
     </tr>`;
-    container.innerHTML = `<table class="study-table">${headerRow}${studyRows}${feRow}${pooledRow}</table>` + (m.isGLMM ? `<div class="reg-note">${escapeHTML(glmmTableNote(m))}</div>` : "");
+    container.innerHTML = `<table class="study-table">${headerRow}${studyRows}${feRow}${pooledRow}</table>` + (m.isGLMM ? `<div class="reg-note">${escapeHTML(glmmTableNote(m))}</div>` : "") + _conversionHTML(studies, profile);
   }
-  function renderPCurvePanel(pcurve, options = {}) {
+  function _conversionHTML(studies, profile) {
+    const d = conversionData({ studies, profile });
+    if (!d) return "";
+    const KIND = { Study: "text", Group: "group", "Reported values": "long", Method: "long" };
+    const cells = (row, tag) => row.map((text, i) => `<${tag} class="${KIND[d.headers[i]] ?? "number"}">${escapeHTML(text)}</${tag}>`).join("");
+    return `<h4 class="conversion-title">${escapeHTML(d.title)}</h4>
+    <table class="study-table conversion-table"><tr>${cells(d.headers, "th")}</tr>${d.rows.map((r) => `<tr>${cells(r, "td")}</tr>`).join("")}</table>
+    <div class="reg-note">${escapeHTML(d.note)}</div>`;
+  }
+  function renderPCurvePanel(pcurve, options2 = {}) {
     const panel = document.getElementById("pCurvePanel");
     const plotBlock = document.getElementById("pCurvePlotBlock");
     if (!panel || !plotBlock) return;
@@ -36404,9 +37197,9 @@ structure then.</p>`,
       <span>Flatness test: ${curve("full", pcurve.flatnessZ, pcurve.flatnessP)}; ${curve("half", pcurve.flatnessHalfZ, pcurve.flatnessHalfP)}; binomial <em>p</em> <strong>${escapeHTML(fmtP_APA(pcurve.flatnessBinomP))}</strong></span>
       ${problem || `<span class="status-pill ${pcurve.verdict}">${P_CURVE_VERDICT[pcurve.verdict] ?? pcurve.verdict}</span>`}
     </div>`;
-    drawPCurve(pcurve, options);
+    drawPCurve(pcurve, options2);
   }
-  function renderPUniformPanel(puniform, m, profile, options = {}) {
+  function renderPUniformPanel(puniform, m, profile, options2 = {}) {
     const panel = document.getElementById("pUniformPanel");
     const plotBlock = document.getElementById("pUniformPlotBlock");
     if (!panel || !plotBlock) return;
@@ -36428,12 +37221,12 @@ structure then.</p>`,
     panel.innerHTML = `
     <div class="puniform-summary">
       <span>P-uniform &nbsp;\xB7&nbsp; <strong>${puniform.k}</strong> significant result${puniform.k !== 1 ? "s" : ""} (p &lt; .05)${puniform.kOpposite ? `; ${puniform.kOpposite} in the opposite direction left out` : ""}</span>
-      <span>Estimate: <strong>${shown(puniform.estimate)}</strong> ${options.ciLabel ?? "95% CI"} ${fmtInterval(puniform.ciLow, puniform.ciHigh, shown)}</span>
+      <span>Estimate: <strong>${shown(puniform.estimate)}</strong> ${options2.ciLabel ?? "95% CI"} ${fmtInterval(puniform.ciLow, puniform.ciHigh, shown)}</span>
       <span>Significance test: <em>Z</em> = <strong>${fmt(puniform.Z_sig)}</strong>, <em>p</em> <strong>${escapeHTML(fmtP_APA(puniform.p_sig))}</strong></span>
       <span>Bias test (fixed-effect estimate ${shown(puniform.fe)}): <em>Z</em> = <strong>${fmt(puniform.Z_bias)}</strong>, <em>p</em> <strong>${escapeHTML(fmtP_APA(puniform.p_bias))}</strong></span>
       ${flags.join(" ")}
     </div>`;
-    drawPUniform(puniform, m, profile, options);
+    drawPUniform(puniform, m, profile, options2);
   }
   var SEL_FORMULA = {
     halfnorm: "w(p; \u03B4) = e<sup>\u2212\u03B4p\xB2</sup>",
@@ -36727,12 +37520,18 @@ structure then.</p>`,
     onPreviewChanged: () => {
     },
     // the file in the import preview, or how it is read, has changed
+    importsToMV: () => false,
+    // does the file in the preview go into the Multivariate table?
     undoable: (_text, action) => action()
     // runs an action that removes typed data, and offers to undo it
   };
   function initTable(callbacks) {
     _cb = { ..._cb, ...callbacks };
     _wireUndoToast();
+    document.getElementById("inputTable").addEventListener("focusout", (e) => {
+      const row = e.target.closest("tr");
+      if (row?._summary) convertRow(row, e.target);
+    });
     document.getElementById("inputTable").addEventListener("keydown", (e) => {
       if (!e.altKey || e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
       const row = e.target.closest("tr");
@@ -36877,7 +37676,7 @@ structure then.</p>`,
     new Set([...moderators, ..._cb.getScaleModerators()].map((m) => m.name)).forEach((name) => headerRow.appendChild(makeModTh(name)));
     const thActions = document.createElement("th");
     thActions.textContent = "Actions";
-    thActions.title = "Row controls: clear or delete the study";
+    thActions.title = `Row controls: ${profile.groups ? "enter a median, SE or CI, or " : ""}clear or delete the study`;
     headerRow.appendChild(thActions);
   }
   var _dragRow = null;
@@ -36970,7 +37769,8 @@ structure then.</p>`,
       row.appendChild(td);
     });
     const actionCell = row.insertCell();
-    actionCell.innerHTML = `<button class="remove-btn" aria-label="Remove study">\u2716</button> <button class="clear-btn" aria-label="Clear row">\u{1F9F9}</button>`;
+    const convertButton = profile.groups ? `<button class="convert-btn" aria-label="Median, SE or CI" title="Enter a median, SE or CI">\xB1</button> ` : "";
+    actionCell.innerHTML = `${convertButton}<button class="remove-btn" aria-label="Remove study">\u2716</button> <button class="clear-btn" aria-label="Clear row">\u{1F9F9}</button>`;
     let _valTimer;
     row.querySelectorAll("input:not([data-mod])").forEach((input) => {
       input.addEventListener("input", () => {
@@ -36992,18 +37792,38 @@ structure then.</p>`,
     const known = Object.entries(values ?? {}).filter(([key, v]) => KEPT_KEYS.has(key) && v !== null && v !== "");
     row._kept = Object.fromEntries(known.map(([key, v]) => [key, String(v)]));
   }
+  var GROUP_NAMES = new Map(Object.values(effectProfiles).flatMap((p) => p.groups ?? []).map((group) => [group.key, group.name]));
+  var holdsSummary = (texts) => Object.keys(SUMMARY_FIELDS).some((field) => field !== "level" && !isMissingText(texts[field] ?? "")) || !isMissingText(texts.dist ?? "") && !/^(log)?normal$/.test(texts.dist.trim());
+  function setSummary(row, summary) {
+    const groups = {};
+    for (const [key, values] of Object.entries(summary ?? {})) {
+      if (!GROUP_NAMES.has(key)) continue;
+      const texts = {};
+      for (const field of [...Object.keys(SUMMARY_FIELDS), "dist"]) {
+        const text = String((Object.hasOwn(values, field) ? values[field] : null) ?? "");
+        if (text !== "") texts[field] = text;
+      }
+      if (!holdsSummary(texts)) continue;
+      if (values.anyway === true) texts.anyway = true;
+      groups[key] = texts;
+    }
+    if (Object.keys(groups).length) row._summary = groups;
+    else delete row._summary;
+    convertRow(row);
+  }
   function changeTableType(type) {
     const table = document.getElementById("inputTable");
     const old = table.dataset.type, columns = modColumns().map((m) => m.name);
     const rows = [...table.rows].slice(1).map((row) => {
       const inputs = [...row.querySelectorAll("input")], values = { ...row._kept };
       effectProfiles[old].inputs.forEach((col, i) => {
-        const value = inputs[i + 1].value;
+        const value = typedValue(inputs[i + 1]);
         if (value !== "") values[keyOf(old, col)] = value;
       });
       return {
         label: inputs[0].value,
         values,
+        summary: row._summary,
         group: row.querySelector(".group").value,
         cluster: row.querySelector(".cluster").value,
         mods: new Map(columns.map((name) => [name, readModValue(row, name)]))
@@ -37012,13 +37832,15 @@ structure then.</p>`,
     updateTableHeaders();
     const order = modColumns().map((m) => m.name);
     while (table.rows.length > 1) table.deleteRow(1);
-    for (const { label, values, group, cluster, mods } of rows) {
+    for (const { label, values, summary, group, cluster, mods } of rows) {
       const inputs = effectProfiles[type].inputs.map((col) => {
         const key = keyOf(type, col), value = values[key] ?? "";
         delete values[key];
         return value;
       });
-      addRow([label, ...inputs, group, cluster, ...order.map((name) => mods.get(name))])._kept = values;
+      const row = addRow([label, ...inputs, group, cluster, ...order.map((name) => mods.get(name))]);
+      row._kept = values;
+      setSummary(row, summary);
     }
     if (!rows.length) addRow();
   }
@@ -37137,10 +37959,12 @@ structure then.</p>`,
     _cb.scheduleSave();
   }
   function clearRow(btn) {
-    btn.closest("tr").querySelectorAll("input").forEach((input) => {
+    const row = btn.closest("tr");
+    setSummary(row, null);
+    row.querySelectorAll("input").forEach((input) => {
       input.value = "";
     });
-    delete btn.closest("tr")._kept;
+    delete row._kept;
     renameRows();
     revalidateTable();
     _cb.markStale();
@@ -37155,7 +37979,9 @@ structure then.</p>`,
     const warningDiv = document.getElementById("validationWarnings");
     const rows = [...table.rows].slice(1).filter((row) => !row.classList.contains("row-pending-delete"));
     const kept = [...new Set(rows.flatMap((row) => Object.keys(row._kept ?? {})))];
-    const keptLines = kept.length ? [msgKept(kept)] : [];
+    const inUse2 = new Set((effectProfiles[tableType()]?.groups ?? []).map((group) => group.key));
+    const keptGroups = [...GROUP_NAMES.keys()].filter((key) => !inUse2.has(key) && rows.some((row) => row._summary?.[key]));
+    const keptLines = kept.length || keptGroups.length ? [msgKept(kept, keptGroups.map((key) => GROUP_NAMES.get(key)))] : [];
     if (rows.every(isEmptyRow)) {
       renderWarningBlocks(warningDiv, { hint: EMPTY_HINT, warnings: keptLines });
       return;
@@ -37163,6 +37989,7 @@ structure then.</p>`,
     const errLines = [];
     const warnLines = [...keptLines];
     excluded.forEach((e) => warnLines.push(msgExcluded(e.label, e.reason)));
+    if (excluded.some((e) => e.noMeanOrSD)) warnLines.push(CONVERT_HINT);
     rows.forEach((row, idx) => {
       if (row.classList.contains("row-error")) return;
       row.querySelectorAll("input[data-mod]").forEach((inp) => {
@@ -37201,8 +38028,9 @@ structure then.</p>`,
       const row = rows[i];
       if (row.classList.contains("row-pending-delete")) continue;
       idx++;
-      const inputs = [...row.querySelectorAll("input")].map((x) => x.value);
-      const isValid = validateRow(row);
+      const converted = convertRow(row), calculated = Object.assign({}, ...converted.map((c) => c.calculated));
+      const inputs = [...row.querySelectorAll("input")].map(typedValue);
+      const isValid = validateRow(row, converted);
       if (isEmptyRow(row)) continue;
       const group = row.querySelector(".group")?.value.trim() || "";
       const cluster = row.querySelector(".cluster")?.value.trim() || "";
@@ -37210,7 +38038,7 @@ structure then.</p>`,
       const studyInput = { label };
       profile.inputs.forEach((key, idx2) => {
         const text = inputs[idx2 + 1];
-        studyInput[key] = profile.rawInputs?.has(key) ? text : text.trim() === "" ? 0 : cellNumber(text);
+        studyInput[key] = key in calculated ? calculated[key] : profile.rawInputs?.has(key) ? text : text.trim() === "" ? 0 : cellNumber(text);
       });
       if (PAIRED_TYPES.has(type)) {
         if (inputs[profile.inputs.indexOf("r") + 1].trim() === "") studyInput.r = NaN;
@@ -37218,7 +38046,9 @@ structure then.</p>`,
       }
       if (!isValid) {
         const problems = JSON.parse(row.dataset.validationErrors);
-        excluded.push({ label, reason: describeProblems(profile.inputs.filter((key) => problems[key]).map((key) => problems[key])) });
+        const order = [...profile.inputs, ...converted.map((c) => `summary ${c.group.key}`)];
+        const noMeanOrSD = (profile.groups ?? []).some((g) => !row._summary?.[g.key] && !problems[g.n] && [g.mean, g.sd].some((key) => key && problems[key] === `${key} is missing`));
+        excluded.push({ label, reason: describeProblems(order.filter((key) => problems[key]).map((key) => problems[key])), noMeanOrSD });
         continue;
       }
       const study = profile.compute(studyInput);
@@ -37226,10 +38056,13 @@ structure then.</p>`,
         excluded.push({ label, reason: "no effect size can be calculated from these numbers (are some far too large or too small?)" });
         continue;
       }
+      softWarnings.push(...converted.filter((c) => c.warning).map((c) => `${label}: ${ofGroup(c.group, c.warning)}`));
       softWarnings.push(...getSoftWarnings(studyInput, type, label));
       if (study.vi === MIN_VAR) softWarnings.push(msgMinVarClamp(label));
       study.group = group;
       study.cluster = cluster;
+      const notTyped = converted.filter((c) => Object.keys(c.calculated).length).map(({ group: { key, name }, values, meanFrom, sdFrom, dist, skew }) => ({ key, name, values, meanFrom, sdFrom, dist, skew }));
+      if (notTyped.length) study.converted = notTyped;
       study.mods = /* @__PURE__ */ Object.create(null);
       const readMod = ({ name, type: mtype }) => {
         const raw = readModValue(row, name).trim();
@@ -37243,17 +38076,54 @@ structure then.</p>`,
     }
     return { studies, excluded, softWarnings, missingCorrelation };
   }
-  function classifyColumns(headers, type) {
+  var columnAt = (headers, name) => headers.findIndex((h) => h.toLowerCase() === name.toLowerCase());
+  function summaryNamed(headers, rows, type) {
+    const at = (name) => columnAt(headers, name);
+    return (effectProfiles[type].groups ?? []).flatMap((group) => {
+      const columns = Object.keys(SUMMARY_COLUMNS).map((field) => ({ group, field, idx: at(summaryColumn(field, group)) })).filter((c) => c.idx >= 0);
+      const says = ({ field, idx }) => field === "dist" ? rows.some((r) => !isMissingText(r[idx]) && !isNumberLike(r[idx])) : field !== "level";
+      return columns.some(says) ? columns : [];
+    });
+  }
+  function summaryColumnsOf(headers, rows, type) {
+    const needed = (effectProfiles[type].groups ?? []).flatMap((g) => [g.mean, g.sd]).filter(Boolean).map((name) => columnAt(headers, name));
+    return rows.some((r) => needed.some((i) => i < 0 || isMissingText(r[i]))) ? summaryNamed(headers, rows, type) : [];
+  }
+  function summaryExport(rows) {
+    const groups = effectProfiles[tableType()].groups ?? [];
+    const texts = rows.map((row) => Object.fromEntries(groups.flatMap((group) => {
+      const summary = row._summary?.[group.key];
+      if (!summary) return [];
+      return Object.keys(SUMMARY_COLUMNS).map((field) => {
+        const text = field === "dist" ? writeDist(summary.dist, summary.anyway) : summary[field] ?? "";
+        return [summaryColumn(field, group), isMissingText(text) ? "" : text.trim()];
+      });
+    })));
+    const names = groups.flatMap((group) => Object.keys(SUMMARY_COLUMNS).map((field) => summaryColumn(field, group))).filter((name) => texts.some((t) => t[name]));
+    return { names, cells: texts.map((t) => names.map((name) => t[name] ?? "")) };
+  }
+  function rowSummary(columns, values) {
+    const summary = {};
+    for (const { group, field, idx } of columns) {
+      const text = values[idx];
+      if (!isMissingText(text)) Object.assign(summary[group.key] ??= {}, field === "dist" ? readDist(text) : { [field]: text });
+    }
+    return summary;
+  }
+  function classifyColumns(headers, rows, type) {
     const profile = effectProfiles[type];
     const structural = /* @__PURE__ */ new Set(["study", "group", "cluster"]);
     const lowerHdr = new Set(headers.map((h) => h.toLowerCase()));
+    const found = new Set(summaryColumnsOf(headers, rows, type).map((c) => c.idx));
+    const summary = headers.filter((_, i) => found.has(i));
+    const given = givenBySummary(profile, lowerHdr);
     const matched = profile.inputs.filter((i) => lowerHdr.has(i.toLowerCase()));
-    const missing = profile.inputs.filter((i) => !lowerHdr.has(i.toLowerCase()));
-    const modCols = mapColumns(headers, [...structural, ...profile.inputs]).modCols.map((c) => c.name);
+    const missing = profile.inputs.filter((i) => !lowerHdr.has(i.toLowerCase()) && !given.includes(i));
+    const modCols = mapColumns(headers, [...structural, ...profile.inputs, ...summary]).modCols.map((c) => c.name);
     const structCols = headers.filter((h) => structural.has(h.toLowerCase()));
-    const score = profile.inputs.length > 0 ? matched.length / profile.inputs.length : 0;
+    const score = profile.inputs.length > 0 ? (profile.inputs.length - missing.length) / profile.inputs.length : 0;
     const confidence = score === 1 ? "full" : score > 0 ? "partial" : "none";
-    return { matched, missing, modCols, structural: structCols, confidence };
+    return { matched, summary, missing, modCols, structural: structCols, confidence };
   }
   var oneLine = (text) => text.replace(/\s*(\r\n|\r|\n)\s*/g, " ");
   function mapColumns(headers, known) {
@@ -37313,18 +38183,29 @@ structure then.</p>`,
     const unnamed = headers.map((h, i) => !h && rows.some((r) => r[i]) ? i + 1 : 0).filter(Boolean);
     if (unnamed.length)
       notes.push(`Not imported, because ${unnamed.length === 1 ? "it has" : "they have"} no column name: column ${unnamed.join(", ")}.`);
-    const known = new Set(["study", "group", "cluster", ...mvHeaders ? ["study_id", "outcome_id"] : [], ...effectProfiles[type].inputs].map((c) => c.toLowerCase()));
+    const { summary, confidence } = classifyColumns(headers, rows, type);
+    if (!_cb.importsToMV()) {
+      if (summary.length)
+        notes.push(`Read as what a study reports in place of a mean or SD (marked \xB1): ${summary.join(", ")}. A column among these that is a moderator needs another name in the file.`);
+      const asModerators = summary.length || !rows.length ? [] : summaryNamed(headers, rows, type).filter((c) => c.field !== "dist" || rows.some((r) => !isMissingText(r[c.idx]) && !isNumberLike(r[c.idx])));
+      if (asModerators.length) {
+        const what = effectProfiles[type].groups.some((g) => g.mean) ? "mean and SD" : "SD";
+        const names = headers.filter((_, i) => asModerators.some((c) => c.idx === i));
+        notes.push(`Imported as moderators, because every row has its ${what}: ${names.join(", ")}.`);
+      }
+    }
+    const known = new Set(["study", "group", "cluster", ...mvHeaders ? ["study_id", "outcome_id"] : [], ...effectProfiles[type].inputs, ...summary].map((c) => c.toLowerCase()));
     const lower = headers.map((h) => h.toLowerCase());
     for (const name of new Set(headers.filter((h, i) => known.has(lower[i]) && lower.indexOf(lower[i]) < i)))
       notes.push(`There is more than one column \u201C${name}\u201D: the first is used, the others become moderators.`);
-    if (!mvHeaders && classifyColumns(headers, type).confidence === "none")
+    if (!mvHeaders && confidence === "none")
       notes.push("No column has the name of an input. The first row of the file must hold the column names.");
     return { problems, notes };
   }
   function refreshPreviewUI(type) {
     if (!_pendingImport) return;
     const { headers, rows } = _pendingImport.parsed;
-    const cls = classifyColumns(headers, type);
+    const cls = classifyColumns(headers, rows, type);
     const confEl = document.getElementById("previewConfidence");
     const isAutoDetected = _pendingImport.tied && type === _pendingImport.detectedType;
     const displayConf = isAutoDetected && cls.confidence === "full" ? "tied" : cls.confidence;
@@ -37338,7 +38219,7 @@ structure then.</p>`,
     };
     confEl.textContent = confText[displayConf];
     confEl.className = `badge-pill conf-${displayConf}`;
-    const lowerMatched = new Set(cls.matched.map((c) => c.toLowerCase()));
+    const lowerMatched = new Set([...cls.matched, ...cls.summary].map((c) => c.toLowerCase()));
     const lowerStructural = new Set(cls.structural.map((c) => c.toLowerCase()));
     function colClass(h) {
       const hl = h.toLowerCase();
@@ -37349,6 +38230,7 @@ structure then.</p>`,
     let chips = "";
     cls.structural.forEach((c) => chips += `<span class="badge-pill chip-ignored">${escapeHTML(c)}</span>`);
     cls.matched.forEach((c) => chips += `<span class="badge-pill chip-matched">\u2713 ${escapeHTML(c)}</span>`);
+    cls.summary.forEach((c) => chips += `<span class="badge-pill chip-matched">\xB1 ${escapeHTML(c)}</span>`);
     cls.missing.forEach((c) => chips += `<span class="badge-pill chip-missing">\u2717 ${escapeHTML(c)}</span>`);
     cls.modCols.forEach((c) => chips += `<span class="badge-pill chip-moderator">~ ${escapeHTML(c)}</span>`);
     document.getElementById("previewMapping").innerHTML = chips;
@@ -37460,7 +38342,8 @@ structure then.</p>`,
     const type = document.getElementById("previewEffectType").value;
     const profile = effectProfiles[type];
     commitPendingDelete();
-    const { headerMap, modCols } = mapColumns(headers, ["study", "group", "cluster", ...profile.inputs]);
+    const summaryCols = summaryColumnsOf(headers, rows, type);
+    const { headerMap, modCols } = mapColumns(headers, ["study", "group", "cluster", ...profile.inputs, ...summaryCols.map((c) => headers[c.idx])]);
     clearModerators();
     modCols.forEach(({ name, idx }) => {
       const vals = rows.map((r) => r[idx] ?? "").filter((v) => !isMissingText(v));
@@ -37479,10 +38362,12 @@ structure then.</p>`,
       v.push(values[headerMap["group"]] ?? "");
       v.push(values[headerMap["cluster"]] ?? "");
       modColumns().forEach((m) => v.push(values[modCols.find((c) => c.name === m.name).idx] ?? ""));
-      addRow(v);
+      const row = addRow(v);
+      if (summaryCols.length) setSummary(row, rowSummary(summaryCols, values));
     });
     cancelImport();
-    return profile.inputs.filter((c) => !(c.toLowerCase() in headerMap));
+    const given = givenBySummary(profile, new Set(headers.map((h) => h.toLowerCase())));
+    return profile.inputs.filter((c) => !(c.toLowerCase() in headerMap) && !given.includes(c));
   }
   function cancelImport() {
     _pendingImport = null;
@@ -38772,6 +39657,244 @@ structure then.</p>`,
     soon();
   }
 
+  // js/ui/ui-convert.js
+  init_profiles();
+  init_convert();
+  init_format();
+  init_ui_a11y();
+  var LEVELS = [["90", "90%"], ["95", "95%"], ["99", "99%"]];
+  var DISTRIBUTIONS = [["normal", "normal"], ["lognormal", "log-normal"]];
+  var NAMES = { n: "n", mean: "Mean", sd: "SD", ...Object.fromEntries(Object.entries(SUMMARY_FIELDS).map(([key, name]) => [key, /^q\d/.test(name) ? name : name.charAt(0).toUpperCase() + name.slice(1)])) };
+  var _cb2 = { undoable: (_text, action) => action(), markStale: () => {
+  }, scheduleSave: () => {
+  } };
+  var _open = null;
+  var $ = (id) => document.getElementById(id);
+  var capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+  var isConvertOpen = () => _open !== null;
+  var textField = (id, label, group) => `<label class="convert-field">${label}<input type="text" id="${id}" aria-label="${group ? `${label}, ${group}` : label}" autocomplete="off" spellcheck="false"></label>`;
+  var options = (list) => list.map(([value, text]) => `<option value="${value}">${text}</option>`).join("");
+  function groupMarkup(group, id, sharedN) {
+    const name = group.name, named = (label) => name ? `${label}, ${name}` : label;
+    const fields = (...keys) => keys.map((key) => textField(`${id}-${key}`, NAMES[key], name)).join("");
+    const cells = [!sharedN && "n", group.mean && "mean", "sd"].filter(Boolean);
+    return `<${name ? "fieldset" : "div"} class="convert-group">
+    ${name ? `<legend>${capital(name)}</legend>` : ""}
+    <div class="convert-row">${fields(...cells)}</div>
+    <div class="convert-row convert-wide">${fields("se", "lo", "hi")}
+      <label class="convert-field">${NAMES.level}<select id="${id}-level" aria-label="${named(NAMES.level)}">${options(LEVELS)}</select></label>
+    </div>
+    <div class="convert-row convert-quantiles">${fields("min", "q1", "med", "q3", "max")}</div>
+    <div class="convert-assume">
+      <label>Assume <select id="${id}-dist" aria-label="${named("Assume")}">${options(DISTRIBUTIONS)}</select></label>
+      <button type="button" class="help-btn" data-help="convert.assume" aria-label="Help: ${HELP_LABELS["convert.assume"]}" aria-description="" title="Help">?</button>
+    </div>
+    <label class="convert-anyway"><input type="checkbox" id="${id}-anyway" aria-label="${named("Estimate also if the test is significant")}"> Estimate also if the test is significant</label>
+    <div class="convert-result" id="${id}-result"></div>
+  </${name ? "fieldset" : "div"}>`;
+  }
+  function choose(select2, value) {
+    if (![...select2.options].some((o) => o.value === value)) {
+      const option = document.createElement("option");
+      option.value = option.textContent = value;
+      select2.appendChild(option);
+    }
+    select2.value = value;
+  }
+  function summaryOf(els) {
+    const texts = {};
+    for (const key of Object.keys(SUMMARY_FIELDS)) if (key !== "level" && els[key].value !== "") texts[key] = els[key].value;
+    if ("lo" in texts || "hi" in texts) texts.level = els.level.value;
+    if (els.dist.value !== "normal") texts.dist = els.dist.value;
+    if (els.anyway.checked) texts.anyway = true;
+    return texts;
+  }
+  var stateOf = (els) => JSON.stringify([...Object.keys(SUMMARY_FIELDS), "dist"].map((key) => els[key].value).concat(els.anyway.checked));
+  var asText = (texts) => texts ? JSON.stringify(Object.entries(texts).sort()) : "";
+  function resultLines({ group, cellEls, els }) {
+    const cells = Object.fromEntries(Object.entries(cellEls).map(([what, el]) => [what, el.value]));
+    const summary = summaryOf(els), result = convertTexts(group, cells, summary), needed = group.mean ? ["mean", "sd"] : ["sd"];
+    if (!holdsSummary(summary) && (!result.problem || isMissingText(cells.n))) {
+      const what = group.mean ? "mean and SD" : "SD";
+      return [[needed.every((key) => !isMissingText(cells[key])) ? `Nothing to calculate: the ${what} ${group.mean ? "are" : "is"} reported.` : `Enter the ${what}, or what ${group.mean ? "they" : "it"} can be calculated from.`]];
+    }
+    const lines = [];
+    if (result.problem) lines.push([`No result: ${result.problem}${/[.!?]$/.test(result.problem) ? "" : "."}`, "problem"]);
+    else for (const key of needed) {
+      const from = result[`${key}From`], name = NAMES[key];
+      if (!from) lines.push([key === "mean" ? "No mean: enter it, the limits of a CI, or the median with quartiles or the minimum and maximum." : "No SD: enter it, the SE, the limits of a CI, or quartiles or the minimum and maximum.", "problem"]);
+      else {
+        const value = from === "reported" ? cells[key].trim() : key === "mean" ? fmtEst(result.mean, result.sd) : fmtSE(result.sd);
+        lines.push([`${name} ${value}, ${SOURCES[from]}.`]);
+      }
+    }
+    const estimated = !result.problem && needed.some((key) => result[`${key}From`] === "quantiles"), log = result.dist === "lognormal";
+    if (result.skew) {
+      const { t, crit, significant } = result.skew;
+      const meaning = !significant ? `Not significant. This does not show that the data are ${log ? "log-normal" : "normal"}.` : `Significant: the ${log ? "logarithms of the data" : "data"} are skewed.${estimated ? " Estimated anyway, so the result can be far off." : ""}`;
+      lines.push([`Skewness test${log ? " of the logarithms" : ""}: value ${fmt(t)}, critical value ${fmt(crit)}. ${meaning}`]);
+    } else if (estimated && !result.warning) {
+      lines.push([`Not tested for skewness: ${"med" in result.values ? "these values give no test" : "the test needs the median"}.`]);
+    }
+    if (result.warning) lines.push([`Warning: ${result.warning}`, "warning"]);
+    return lines;
+  }
+  function showResults(changed) {
+    for (const entry of _open.entries) {
+      const lines = resultLines(entry);
+      entry.result.replaceChildren(...lines.map(([text, kind]) => {
+        const p = document.createElement("p");
+        p.textContent = text;
+        if (kind) p.className = `convert-${kind}`;
+        return p;
+      }));
+      const texts = [...Object.values(entry.cellEls), ...Object.keys(SUMMARY_FIELDS).filter((key) => key !== "level").map((key) => entry.els[key])];
+      for (const el of texts) {
+        if (!isMissingText(el.value) && !Number.isFinite(cellNumber(el.value))) el.setAttribute("aria-invalid", "true");
+        else el.removeAttribute("aria-invalid");
+      }
+      if (changed && (entry.box.contains(changed) || $("convertShared").contains(changed)))
+        announceSettled(`convert-${entry.group.key}`, `${entry.group.name ? `${capital(entry.group.name)}: ` : ""}${lines.map(([text]) => text).join(" ")}`);
+    }
+  }
+  function openConvert(row, opener) {
+    const type = tableType(), profile = getProfile(type), table = $("inputTable");
+    if (_open || !profile?.groups || row.classList.contains("row-pending-delete")) return;
+    const { groups } = profile, inputs = row.querySelectorAll("input");
+    const cellOf = (column) => inputs[profile.inputs.indexOf(column) + 1];
+    const sharedN = groups.length > 1 && new Set(groups.map((group) => group.n)).size === 1;
+    const idOf = (group) => `conv-${group.key || "one"}`;
+    const rows = [...table.rows].slice(1).filter((r) => !r.classList.contains("row-pending-delete"));
+    $("convertTitle").textContent = `Median, SE or CI: ${inputs[0].value.trim() || `row ${rows.indexOf(row) + 1}`}`;
+    $("convertShared").innerHTML = sharedN ? textField("conv-n", `n, for ${groups.map((group) => group.name).join(" and ")}`) : "";
+    $("convertGroups").innerHTML = groups.map((group) => groupMarkup(group, idOf(group), sharedN)).join("");
+    $("convertBox").classList.toggle("convert-single", groups.length === 1);
+    const cells = [];
+    const edits = (field, column) => {
+      field.value = typedValue(cellOf(column));
+      cells.push([field, cellOf(column), field.value]);
+      return field;
+    };
+    const shared = sharedN ? edits($("conv-n"), groups[0].n) : null;
+    const entries = groups.map((group) => {
+      const id = idOf(group), stored = row._summary?.[group.key] ?? {};
+      const els = Object.fromEntries([...Object.keys(SUMMARY_FIELDS), "dist", "anyway"].map((key) => [key, $(`${id}-${key}`)]));
+      for (const key of Object.keys(SUMMARY_FIELDS)) if (key !== "level") els[key].value = stored[key] ?? "";
+      choose(els.level, stored.level ?? "95");
+      choose(els.dist, stored.dist ?? "normal");
+      els.anyway.checked = stored.anyway === true;
+      const cellEls = {
+        ...group.mean && { mean: edits($(`${id}-mean`), group.mean) },
+        sd: edits($(`${id}-sd`), group.sd),
+        n: shared ?? edits($(`${id}-n`), group.n)
+      };
+      return { group, els, cellEls, box: els.se.closest(".convert-group"), result: $(`${id}-result`), before: stateOf(els) };
+    });
+    $("convertRemove").disabled = !groups.some((group) => row._summary?.[group.key]);
+    const inerted = [...document.body.children].filter((el) => !el.matches("#convertWindow, #helpPopover, #announcer, #busyOverlay, script") && !el.hasAttribute("inert"));
+    inerted.forEach((el) => el.setAttribute("inert", ""));
+    const observer = new window.MutationObserver(() => {
+      if (!row.isConnected || tableType() !== type || row.classList.contains("row-pending-delete")) closeConvert();
+    });
+    observer.observe(table, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "data-type"] });
+    _open = { row, opener, entries, cells, inerted, observer };
+    showResults();
+    $("convertWindow").hidden = false;
+    $("convertWindow").scrollTop = 0;
+    if (byKeyboard()) $("convertBox").querySelector("input").focus();
+    else $("convertBox").focus({ preventScroll: true });
+  }
+  function closeConvert() {
+    if (!_open) return;
+    const { row, opener, entries, inerted, observer } = _open;
+    _open = null;
+    observer.disconnect();
+    entries.forEach(({ group }) => forgetSettled(`convert-${group.key}`));
+    inerted.forEach((el) => el.removeAttribute("inert"));
+    $("convertWindow").hidden = true;
+    focusFirst([opener, row.querySelector(".convert-btn"), $("addStudy")]);
+  }
+  function changeRow(text, row, change2) {
+    closeConvert();
+    _cb2.undoable(text, () => {
+      change2(row);
+      revalidateTable();
+      _cb2.markStale();
+      _cb2.scheduleSave();
+    });
+  }
+  function apply() {
+    const { row, entries, cells } = _open;
+    const typed = cells.filter(([field, , before]) => field.value !== before);
+    const summary = { ...row._summary };
+    let changed = typed.length > 0;
+    for (const { group, els, before } of entries) {
+      if (stateOf(els) === before) continue;
+      const texts = summaryOf(els), kept = holdsSummary(texts) ? texts : void 0;
+      if (asText(kept) === asText(summary[group.key])) continue;
+      if (kept) summary[group.key] = kept;
+      else delete summary[group.key];
+      changed = true;
+    }
+    if (!changed) {
+      closeConvert();
+      return;
+    }
+    const has2 = (values) => entries.some(({ group }) => values?.[group.key]);
+    changeRow(has2(summary) ? "Summary applied" : has2(row._summary) ? "Summary removed" : "Row changed", row, () => {
+      for (const [field, cell] of typed) typeInCell(cell, field.value);
+      setSummary(row, summary);
+    });
+  }
+  function remove() {
+    const { row, entries } = _open;
+    const summary = { ...row._summary };
+    entries.forEach(({ group }) => delete summary[group.key]);
+    changeRow("Summary removed", row, () => setSummary(row, summary));
+  }
+  function trapTab(e) {
+    const box = $("convertBox"), stops = [...box.querySelectorAll("button, input, select")].filter((el) => !el.disabled);
+    const first = stops[0], last = stops.at(-1), at = document.activeElement;
+    if (e.shiftKey && (at === first || at === box)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && at === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+  function initConvert(callbacks) {
+    _cb2 = { ..._cb2, ...callbacks };
+    const table = $("inputTable"), win = $("convertWindow");
+    table.addEventListener("click", (e) => {
+      const opener = e.target.closest(".convert-btn, input[data-from]");
+      if (opener) openConvert(opener.closest("tr"), opener);
+    });
+    table.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !e.target.matches("input[data-from]")) return;
+      e.preventDefault();
+      openConvert(e.target.closest("tr"), e.target);
+    });
+    win.addEventListener("keydown", (e) => {
+      if (!_open) return;
+      if (e.key === "Tab") trapTab(e);
+      if (e.key !== "Enter" || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.isComposing) return;
+      if (!e.target.matches("input:not([type=checkbox])")) return;
+      e.preventDefault();
+      apply();
+    });
+    for (const type of ["input", "change"]) win.addEventListener(type, (e) => {
+      if (_open) showResults(e.target);
+    });
+    $("convertApply").addEventListener("click", () => {
+      if (_open) apply();
+    });
+    $("convertRemove").addEventListener("click", () => {
+      if (_open) remove();
+    });
+    $("convertCancel").addEventListener("click", closeConvert);
+  }
+
   // js/ui/ui.js
   init_analysis_headless();
   var import_meta = {};
@@ -38802,38 +39925,38 @@ structure then.</p>`,
   });
 
   // js/ui/ui.js
-  var _cb2 = "";
+  var _cb3 = "";
   var _reportMod;
   var _docxMod;
   var _helpMod;
   var _guideMod;
   var _onboardingMod;
   function getReport() {
-    return _reportMod ??= globImport_io_report_js(`../io/report.js${_cb2}`).catch((e) => {
+    return _reportMod ??= globImport_io_report_js(`../io/report.js${_cb3}`).catch((e) => {
       _reportMod = null;
       throw e;
     });
   }
   function getDocx() {
-    return _docxMod ??= globImport_io_docx_js(`../io/docx.js${_cb2}`).catch((e) => {
+    return _docxMod ??= globImport_io_docx_js(`../io/docx.js${_cb3}`).catch((e) => {
       _docxMod = null;
       throw e;
     });
   }
   function getHelp() {
-    return _helpMod ??= globImport_help_js(`./help.js${_cb2}`).catch((e) => {
+    return _helpMod ??= globImport_help_js(`./help.js${_cb3}`).catch((e) => {
       _helpMod = null;
       throw e;
     });
   }
   function getGuide() {
-    return _guideMod ??= globImport_guide_js(`./guide.js${_cb2}`).catch((e) => {
+    return _guideMod ??= globImport_guide_js(`./guide.js${_cb3}`).catch((e) => {
       _guideMod = null;
       throw e;
     });
   }
   function getOnboarding() {
-    return _onboardingMod ??= globImport_onboarding_js(`./onboarding.js${_cb2}`).catch((e) => {
+    return _onboardingMod ??= globImport_onboarding_js(`./onboarding.js${_cb3}`).catch((e) => {
       _onboardingMod = null;
       throw e;
     });
@@ -38960,7 +40083,7 @@ structure then.</p>`,
     }
     _helpTitle.textContent = entry.title;
     _helpBody.textContent = entry.body;
-    const guideId = HELP_TO_GUIDE2[key];
+    const guideId = anchorEl.closest("#convertWindow") ? null : HELP_TO_GUIDE2[key];
     if (guideId) {
       _helpGuideLink.style.display = "";
       _helpGuideLink.onclick = (e) => {
@@ -39416,6 +40539,7 @@ structure then.</p>`,
     document.getElementById("mvTableWrap").style.display = isMV ? "" : "none";
     document.getElementById("mvAddRow").style.display = isMV ? "" : "none";
     _nameImportButton();
+    refreshPreviewUI(document.getElementById("previewEffectType").value);
     _closeAllPopovers();
   }
   var _importsToMV = () => mvState.active && !!getPendingImport()?.mvHeaders;
@@ -39520,6 +40644,7 @@ structure then.</p>`,
     if (e.key !== "Escape" || e.defaultPrevented) return;
     if (document.querySelector(".onboarding-tip")?.style.display === "") return;
     if (_helpPopover.style.display === "block") hideHelp();
+    else if (isConvertOpen()) closeConvert();
     else if (document.querySelector(".settings-popover:not([hidden])")) _closeAllPopovers();
     else if (document.getElementById("importPreview").style.display !== "none") cancelImport();
     else return;
@@ -39647,6 +40772,10 @@ structure then.</p>`,
   document.addEventListener("keydown", (e) => {
     const tag = (document.activeElement?.tagName ?? "").toUpperCase();
     const inEditable = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || document.activeElement?.isContentEditable;
+    if (isConvertOpen()) {
+      if ((e.ctrlKey || e.metaKey) && (e.key === "Enter" || e.shiftKey && e.key.toLowerCase() === "c")) e.preventDefault();
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === "Enter") {
       e.preventDefault();
       runAndShow();
@@ -39871,7 +41000,7 @@ structure then.</p>`,
   }
   function standardReportArgs() {
     const args = appState.reportArgs;
-    const paged = (options, page) => options ? { ...options, currentPage: page } : void 0;
+    const paged = (options2, page) => options2 ? { ...options2, currentPage: page } : void 0;
     return {
       ...args,
       forestOptions: paged(args.forestOptions, forestPlot.page),
@@ -40372,7 +41501,7 @@ structure then.</p>`,
     const unusable = [];
     const el = (id) => document.getElementById(id);
     const isText = (v) => typeof v === "string" || typeof v === "number" && isFinite(v);
-    const choose = (id, value, label) => {
+    const choose2 = (id, value, label) => {
       if (value === void 0) return;
       if (isText(value) && [...el(id).options].some((o) => o.value === String(value))) el(id).value = value;
       else unusable.push(label);
@@ -40388,31 +41517,31 @@ structure then.</p>`,
       else unusable.push(label);
     };
     el("effectType").value = "SMD";
-    choose("effectType", s.effectType, "effect type");
-    choose("tauMethod", s.tauMethod, "\u03C4\xB2 method");
-    choose("ciMethod", s.ciMethod, "CI method");
-    choose("ciLevel", s.ciLevel, "confidence level");
+    choose2("effectType", s.effectType, "effect type");
+    choose2("tauMethod", s.tauMethod, "\u03C4\xB2 method");
+    choose2("ciMethod", s.ciMethod, "CI method");
+    choose2("ciLevel", s.ciLevel, "confidence level");
     _syncCiLevel();
-    choose("cumulativeOrder", s.cumulativeOrder, "cumulative order");
+    choose2("cumulativeOrder", s.cumulativeOrder, "cumulative order");
     check("useTrimFill", s.useTrimFill, "trim and fill");
-    choose("tfEstimator", s.tfEstimator, "trim-and-fill estimator");
+    choose2("tfEstimator", s.tfEstimator, "trim-and-fill estimator");
     check("useTFAdjusted", s.useTFAdjusted, "adjusted estimate");
     takeText("bayesMu0", s.bayesMu0, "prior mean \u03BC\u2080");
     takeText("bayesSigmaMu", s.bayesSigmaMu, "prior SD of \u03BC");
     takeText("bayesSigmaTau", s.bayesSigmaTau, "prior SD of \u03C4");
-    choose("selMode", s.selMode, "selection model mode");
-    choose("selPreset", s.selPreset, "selection model preset");
-    choose("selSides", s.selSides, "selection model sides");
-    choose("selWeightFn", s.selWeightFn, "selection model weight function");
-    choose("selDirection", s.selDirection, "selection model direction");
+    choose2("selMode", s.selMode, "selection model mode");
+    choose2("selPreset", s.selPreset, "selection model preset");
+    choose2("selSides", s.selSides, "selection model sides");
+    choose2("selWeightFn", s.selWeightFn, "selection model weight function");
+    choose2("selDirection", s.selDirection, "selection model direction");
     takeText("selCuts", s.selCuts, "p-value cutpoints");
     takeText("selWeights", s.selWeights, "selection weights");
     syncSelControls();
-    choose("mccMethod", s.mccMethod, "multiple comparison correction");
-    choose("clusterCorrection", s.clusterCorrection, "correction of the cluster-robust SEs");
-    choose("rveWeighting", s.rveMode, "RVE weighting");
+    choose2("mccMethod", s.mccMethod, "multiple comparison correction");
+    choose2("clusterCorrection", s.clusterCorrection, "correction of the cluster-robust SEs");
+    choose2("rveWeighting", s.rveMode, "RVE weighting");
     el("rveWeighting").dispatchEvent(new Event("change"));
-    choose("threeLevelMethod", s.threeLevelMethod, "three-level estimation");
+    choose2("threeLevelMethod", s.threeLevelMethod, "three-level estimation");
     if (s.rveRho !== void 0) {
       if (isText(s.rveRho)) el("rveRho").value = s.rveRho;
       if (!isText(s.rveRho) || Number(el("rveRho").value) !== Number(s.rveRho)) {
@@ -40453,7 +41582,9 @@ structure then.</p>`,
       v.push(row.group ?? "");
       v.push(row.cluster ?? "");
       modColumns().forEach((m) => v.push(own(row.moderators, m.name) ?? ""));
-      setKept(addRow(v), row.kept);
+      const tr = addRow(v);
+      setKept(tr, row.kept);
+      setSummary(tr, row.summary);
     });
     if (!savedStudies.length) addRow();
     robPlotState.domains = Array.isArray(rob.domains) ? [...rob.domains] : [];
@@ -40470,10 +41601,10 @@ structure then.</p>`,
     if (mv && typeof mv === "object") {
       mvState.active = mv.active !== false;
       _applyModeToggle();
-      choose("mvStruct", mv.struct, "multivariate \u03A8 structure");
-      choose("mvMethod", mv.method, "multivariate method");
-      choose("mvCiMethod", mv.ciMethod, "multivariate CI method");
-      choose("mvSlopes", mv.slopes, "multivariate slopes");
+      choose2("mvStruct", mv.struct, "multivariate \u03A8 structure");
+      choose2("mvMethod", mv.method, "multivariate method");
+      choose2("mvCiMethod", mv.ciMethod, "multivariate CI method");
+      choose2("mvSlopes", mv.slopes, "multivariate slopes");
       takeText("mvRho", mv.rho, "within-study correlation \u03C1");
       if (Array.isArray(mv.moderators)) mv.moderators.forEach((n) => {
         if (n) mvModerators.push(n);
@@ -40567,13 +41698,26 @@ structure then.</p>`,
       return;
     }
     const profile = effectProfiles[tableType()];
-    const headers = ["Study", ...profile.inputs, "Group", "Cluster", ...modColumns().map((m) => m.name)];
+    const tableRows = [...document.querySelectorAll("#inputTable tr")].slice(1).filter((r) => !r.classList.contains("row-pending-delete"));
+    const summaries = summaryExport(tableRows);
+    const beforeMods = 1 + profile.inputs.length + 2;
+    const headers = ["Study", ...profile.inputs, "Group", "Cluster", ...summaries.names, ...modColumns().map((m) => m.name)];
     const rows = [];
-    document.querySelectorAll("#inputTable tr").forEach((r, i) => {
-      if (i === 0 || r.classList.contains("row-pending-delete")) return;
-      const vals = [...r.querySelectorAll("input")].map((x) => x.value);
+    tableRows.forEach((r, i) => {
+      const vals = [...r.querySelectorAll("input")].map(typedValue);
+      vals.splice(beforeMods, 0, ...summaries.cells[i]);
       if (vals.some((v) => v !== "")) rows.push(vals);
     });
+    const lower = (name) => name.toLowerCase();
+    const reserved = new Set([...summaries.names, ...summaryColumnsOf(headers, rows, tableType()).map((c) => headers[c.idx])].map(lower));
+    const used = new Set(headers.map(lower));
+    for (let i = beforeMods + summaries.names.length; i < headers.length; i++) {
+      if (!reserved.has(lower(headers[i]))) continue;
+      let name = `${headers[i]} (moderator)`;
+      for (let n = 2; used.has(lower(name)); n++) name = `${headers[i]} (moderator ${n})`;
+      used.add(lower(name));
+      headers[i] = name;
+    }
     downloadBlob(serializeCSV(headers, rows), "meta_data.csv", "text/csv;charset=utf-8;");
   }
   var EFFECT_GROUP_ORDER = [
@@ -40683,8 +41827,10 @@ structure then.</p>`,
         renderScaleModTags();
       },
       undoable,
-      onPreviewChanged: _nameImportButton
+      onPreviewChanged: _nameImportButton,
+      importsToMV: _importsToMV
     });
+    initConvert({ undoable, markStale, scheduleSave });
     initMV({
       appState,
       markStale: () => {
@@ -41673,6 +42819,9 @@ structure then.</p>`,
     const warningHTML = missingCorrelation ? `<div style="color:var(--color-warning);font-weight:bold;">
          \u26A0\uFE0F ${MISSING_R_NOTE}
        </div>` : "";
+    const conversion = conversionNote({ studies, profile });
+    const conversionHTML = conversion ? `<div class="reg-note${conversion.severity === "info" ? "" : " reg-warn"}" style="margin:2px 0 6px">${conversion.severity === "info" ? "\u2139" : "\u26A0"} ${escapeHTML(conversion.text)}</div>` : "";
+    const without = withoutEstimatedRow({ ...ctx, ciLevel: fmtLevel(alpha).slice(0, -1) });
     const methodLabel = m.isMH ? "MH" : m.isPeto ? "Peto" : "";
     const clusterWarning = clusterProblem(m, studies);
     const clusterBanner = hasClusters ? (clusterWarning ? `<div class="reg-note${clusterWarning.severity === "info" ? "" : " reg-warn"}" style="margin:2px 0 6px">${clusterWarning.severity === "info" ? "\u2139" : "\u26A0"} ${escapeHTML(clusterWarning.text)}</div>` : "") + (m.isClustered && isFinite(m.robustSE) ? `<div class="reg-note" style="margin:2px 0 6px">${clusterNote(m, "C \u2212 1")}</div>` : "") : "";
@@ -41688,7 +42837,7 @@ structure then.</p>`,
     const analysisScaleLabel = profile.analysisScaleLabel ?? null;
     const analysisScaleRELine = analysisScaleLabel ? `<div class="result-log-note">${analysisScaleLabel}: ${fmtEst(m.RE)} | SE = ${fmtEst(m.seRE)} | ${ciLbl} ${fmtInterval(m.ciLow, m.ciHigh)}</div>` : "";
     const analysisScaleFELine = analysisScaleLabel ? `<div class="result-log-note">${analysisScaleLabel}: ${fmtEst(m.FE)} | SE = ${fmtEst(m.seFE)} | ${ciLbl} ${fmtInterval(m.FE - feZ * m.seFE, m.FE + feZ * m.seFE)}</div>` : "";
-    document.getElementById("results").innerHTML = warningHTML + clusterBanner + (isGLMM ? buildGLMMPooledHTML({ m, profile, studies, method, ciMethod, alpha }) : isMHorPeto ? `
+    document.getElementById("results").innerHTML = warningHTML + conversionHTML + clusterBanner + (isGLMM ? buildGLMMPooledHTML({ m, profile, studies, method, ciMethod, alpha }) : isMHorPeto ? `
     <div class="result-re-primary">
       <span class="result-label">${profile.label} (${methodLabel})</span>
       <span class="result-re-value">${fmtEst(FE_disp)}</span>
@@ -41715,6 +42864,7 @@ structure then.</p>`,
     </div>
     ${logScaleRELine}${analysisScaleRELine}
     ${useTF && mAdjusted ? `<div class="result-re-adjusted">RE (adjusted): <b>${fmtEst(RE_adj_disp)}</b>${hasClusters ? ` <span class="result-note">(cluster-robust not applied to imputed studies)</span>` : ""}</div>` : ""}
+    ${without ? `<div class="result-re-adjusted">${escapeHTML(without.join(": "))}</div>` : ""}
     <div class="result-stat-row">
       <span class="result-row-label">Test of pooled effect</span>
       <span class="result-stat-value">${m.dist === "t" ? `<em>t</em>(${m.df})` : "<em>z</em>"} = ${fmt(m.stat)}, <em>p</em> ${fmtP_APA(m.pval)}</span>
@@ -41928,6 +43078,7 @@ structure then.</p>`,
       m,
       ivMethod: ctx.ivMethod,
       mIV: ctx.mIV,
+      withoutEstimated: ctx.withoutEstimated,
       profile,
       reg,
       ls,

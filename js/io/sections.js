@@ -6,9 +6,10 @@
 // Notes use plain text or <em>…</em> only (no <sub>, no HTML entities).
 // Rows are string[][] — renderers wrap cells in <td> or OOXML <w:r>.
 
-import { fmt, fmtBF, fmtBy, fmtCount, fmtEst, fmtIC, fmtInterval, fmtLevel, fmtP, fmtP_APA, fmtPct, fmtSE, fmtSigned, fmtVar, fmtWeight, negligibleVar } from "../core/format.js";
+import { fmt, fmtBF, fmtBy, fmtCount, fmtEst, fmtIC, fmtInterval, fmtLevel, fmtP, fmtP_APA, fmtPct, fmtReported, fmtSE, fmtSigned, fmtVar, fmtWeight, negligibleVar } from "../core/format.js";
 import { chiSquareCDF, normalQuantile, tCritical } from "../core/utils.js";
 import { Z_95 } from "../core/constants.js";
+import { SOURCES, SUMMARY_FIELDS } from "../core/convert.js";
 import { leaveOneOut, estimatorComparison } from "../stats/influence.js";
 import { SEL_SHAPE_MAX } from "../stats/selection.js";
 import { studyWeights } from "../stats/binary.js";
@@ -331,6 +332,97 @@ export const trimFillProblem = ({ useTF, tfReason, tfEstimator }) => !useTF || !
 const trimFillText = args => !args.useTF ? "OFF"
   : trimFillProblem(args) || `ON (${args.tfEstimator ? `${args.tfEstimator} estimator, ` : ""}${args.tf?.length ?? 0} filled)`;
 
+// ---- Means and SDs that a study does not report ----
+// study.converted (collectStudies() in ui-table.js): one entry for each group with a mean or SD that was not typed. No study with one: no note, no
+// table and no line. "Estimated" is only what comes from the median, quartiles or range; what comes from an SE or CI is exact
+const isEstimated = c => c.meanFrom === "quantiles" || c.sdFrom === "quantiles", isCalculated = c => [c.meanFrom, c.sdFrom].some(from => from === "se" || from === "ci");
+const wereConverted = studies => studies.filter(s => !s.filled && s.converted?.length);        // trim-and-fill copies the studies
+// Only what the effect type uses counts, for all but the table: a value that is asked for but not used (notUsed in profiles.js) changes no result
+const groupOf = (c, profile) => profile.groups.find(g => g.key === c.key);
+const inUse = (study, profile) => (study.converted ?? []).map(c => ({ ...c, ...(groupOf(c, profile).notUsed === "sd" && { sdFrom: null }) }));
+export const hasEstimates = (study, profile) => inUse(study, profile).some(isEstimated);
+const hasMeans = profile => profile.groups.some(g => g.mean);                                  // not VR
+
+// Which studies have such values, and what that means for them. null, or { severity, text }: a warning only if something is estimated
+export function conversionNote({ studies, profile }) {
+  const named = test => wereConverted(studies).filter(s => inUse(s, profile).some(test)).map(s => s.label);
+  const estimated = named(isEstimated), skewed = named(c => isEstimated(c) && c.skew?.significant), calculated = named(isCalculated);
+  if (!estimated.length && !calculated.length) return null;
+  const what = hasMeans(profile) ? "Means or SDs" : "SDs";
+  return { severity: estimated.length ? "warn" : "info", text: [
+    estimated.length > 0 && `${what} ${SOURCES.quantiles}: ${listed(estimated)}. ${estimated.length > 1 ? "The variances of these studies do" : "The variance of this study does"} not include the uncertainty of the estimates, so ${estimated.length > 1 ? "they are" : "it is"} usually too small.${profile.comparesSDs ? " With this effect type, which compares SDs, the true variance can be several times as large." : ""}`,
+    skewed.length > 0 && `Estimated although the skewness test is significant, so the result can be far off: ${listed(skewed)}.`,
+    calculated.length > 0 && `${what} ${SOURCES.se} or CI, which is exact: ${listed(calculated)}.`,
+  ].filter(Boolean).join(" ") };
+}
+
+// The pooled result without the studies that have estimated values: [label, value], or null. args.withoutEstimated: see analysis-headless.js
+export function withoutEstimatedRow({ withoutEstimated: rest, profile, studies, ciLevel = "95" }) {
+  if (!rest) return null;
+  const { m, k, kAll } = rest;
+  return ["RE without the studies with estimated values", !m ? `— (${k ? "only 1 study is" : "no studies are"} left)`
+    : [`${fmtEst(profile.transform(m.RE))}, ${seName(profile)} = ${fmtEst(m.seRE)}, ${ciLevel}% CI ${fmtInterval(profile.transform(m.ciLow), profile.transform(m.ciHigh))}`,
+      `τ² = ${fmtEst(m.tau2Boundary ? 0 : m.tau2)}`, `k = ${k} of ${kAll}`, anyCluster(studies) && "not cluster-robust", convergenceBadge(m.convergence)?.text, noSpreadNote(m)].filter(Boolean).join("  ·  ")];
+}
+
+// The papers whose methods gave the values, by their keys in citations.js. Log-normal data: the methods for normal data are used on the logarithms
+// (Shi, Tong et al., 2020, section 2), and both the mean and the SD that come back depend on the mean and the SD of the logarithms
+export function conversionWorks({ studies, profile }) {
+  const works = new Set();
+  for (const c of wereConverted(studies).flatMap(s => inUse(s, profile)).filter(isEstimated)) {
+    const log = c.dist === "lognormal";
+    if (log || c.meanFrom === "quantiles") works.add("LUO");
+    if (log || c.sdFrom === "quantiles") works.add("min" in c.values && "q1" in c.values ? "SHI_SD" : "WAN");
+    if (log) works.add("SHI_LOG");
+    if (c.skew) works.add("SHI_TEST");
+  }
+  return works;
+}
+
+// What the studies report, and the means and SDs that are used. null if every mean and SD was typed
+export function conversionData({ studies, profile }) {
+  const found = wereConverted(studies).flatMap(study => study.converted.map(c => ({ study, c, group: groupOf(c, profile) })));
+  if (!found.length) return null;
+  const withMean = hasMeans(profile), withGroup = found.some(({ c }) => c.name), Means = withMean ? "Means and SDs" : "SDs";
+
+  const values = ({ lo, hi, level, ...rest }) => [
+    ...Object.keys(SUMMARY_FIELDS).filter(key => key in rest).map(key => `${SUMMARY_FIELDS[key]} ${fmtReported(rest[key])}`),
+    lo !== undefined && `${level}% CI ${fmtInterval(lo, hi, fmtReported)}`,
+  ].filter(Boolean).join(", ");
+  const method = c => (!withMean ? `SD ${SOURCES[c.sdFrom]}` : c.meanFrom === c.sdFrom ? `Mean and SD ${SOURCES[c.sdFrom]}` : `Mean ${SOURCES[c.meanFrom]}; SD ${SOURCES[c.sdFrom]}`)
+    + (isEstimated(c) && c.dist === "lognormal" ? ", assuming log-normal data" : "");
+  const rows = found.map(({ study, c, group }) => [
+    study.label, ...(withGroup ? [c.name] : []), values(c.values), fmtCount(study[group.n]),
+    ...(withMean ? [fmtEst(study[group.mean], study[group.sd])] : []), fmtSE(study[group.sd]), method(c),
+  ]);
+
+  // The note: how the values were found, and the skewness test of each group with estimates
+  const works = conversionWorks({ studies, profile }), estimated = wereConverted(studies).flatMap(study => inUse(study, profile).map(c => ({ study, c }))).filter(({ c }) => isEstimated(c));
+  const name = ({ study, c }, ...more) => { const all = [c.name, ...more].filter(Boolean); return study.label + (all.length ? ` (${all.join("; ")})` : ""); };
+  const significant = estimated.filter(({ c }) => c.skew?.significant), others = estimated.filter(({ c }) => c.skew && !c.skew.significant), untested = estimated.filter(({ c }) => !c.skew);
+  const from = (key, source) => found.some(({ c }) => c[key] === source);
+  // With log-normal data a mean needs the SD of the logarithms, and an SD their mean, also if only one of the two is estimated
+  const ofWhat = (what, key) => estimated.some(({ c }) => c[key] === "quantiles") ? what : `${what} of the logarithms`, mean = ofWhat("mean", "meanFrom"), sd = ofWhat("SD", "sdFrom");
+  const by = [works.has("LUO") && `Luo et al. (2018) for the ${mean}`, works.has("WAN") && `Wan et al. (2014) for the ${sd} from the quartiles or the range`,
+    works.has("SHI_SD") && `Shi, Luo et al. (2020) for the ${sd} from the quartiles and the range`].filter(Boolean);
+  const byCI = [from("meanFrom", "ci") && "mean = its middle", from("sdFrom", "ci") && "SD = √n × (upper limit − lower limit) / (2 × t), where t has n − 1 df"].filter(Boolean);
+  const notUsed = found.find(({ c, group }) => group.notUsed === "sd" && c.sdFrom !== "reported");
+  const NOT_SHOWN = "which does not show that the assumed distribution is right";
+  const note = [
+    by.length > 0 && `Methods of the estimates: ${listed(by)}${works.has("SHI_LOG") ? "; for log-normal data, these methods with the logarithms, transformed back as in Shi, Tong et al. (2020)" : ""}.`,
+    works.has("SHI_TEST") && `Skewness test (Shi et al., 2023)${works.has("SHI_LOG") ? ", for log-normal data of the logarithms" : ""}: ${[
+      significant.length > 0 && `significant for ${listed(significant.map(f => name(f, `value ${fmt(f.c.skew.t)}, critical value ${fmt(f.c.skew.crit)}`)))}, estimated anyway`,
+      others.length > 0 && `not significant${significant.length ? " for the others" : ""}, ${NOT_SHOWN}`].filter(Boolean).join("; ")}.`,
+    untested.length > 0 && `Not tested for skewness, because the reported values give no test: ${listed(untested.map(f => name(f)))}.`,
+    from("sdFrom", "se") && "SD from an SE = SE × √n.",
+    byCI.length > 0 && `From a CI: ${byCI.join(", ")}.`,
+    notUsed && `This effect type does not use the ${notUsed.c.name} SD, so how it was found changes no result.`,
+  ].filter(Boolean).join(" ");
+
+  return { title: `${Means} Not Reported`, subtitle: `${Means} That the Studies Do Not Report, and the Values That They Do`,
+    headers: ["Study", ...(withGroup ? ["Group"] : []), "Reported values", "n", ...(withMean ? ["Mean"] : []), "SD", "Method"], rows, note };
+}
+
 const CUMULATIVE_ORDER = {
   input:          "in dataset order",
   precision_desc: "from most to least precise",
@@ -382,6 +474,7 @@ export function summaryData(args) {
     ...(RE_adj !== null ? [["RE (trim-and-fill adjusted)",
       `${fmtEst(RE_adj)}, ${seName(profile)} = ${fmtEst(mAdjusted.seRE)}, ${widthCiLabel} ${fmtInterval(profile.transform(mAdjusted.ciLow), profile.transform(mAdjusted.ciHigh))}  ·  τ² = ${fmtEst(mAdjusted.tau2)}`
       + (anyCluster(studies) ? "  ·  not cluster-robust" : "")]] : []),
+    ...(args.withoutEstimated ? [withoutEstimatedRow(args)] : []),
     ...(!isMHorPeto ? [[`${ciLevel}% Prediction interval (PI)`, isFinite(m.predLow) ? fmtInterval(pred.lb, pred.ub) + onScale(null, m.predLow, m.predHigh) : "— (k < 3)"]] : []),
     ...(!isMHorPeto ? [["τ²", `${m.tau2Boundary ? `${fmtEst(0)} (boundary)` : fmtEst(m.tau2)}, ${widthCiLabel} ${fmtInterval(m.tauCI?.[0], m.tauCI?.[1])}`]] : []),
     ["<em>I</em>²", `${fmtPct(m.I2)}, ${widthCiLabel} ${fmtInterval(m.I2CI?.[0], m.I2CI?.[1], fmtPct)}`],
@@ -407,6 +500,7 @@ export function summaryData(args) {
     reRowIdx:    !isMHorPeto ? 1 : -1,
     convergence: convergenceBadge(m.convergence),
     cluster:     clusterProblem(m, studies),
+    conversion:  conversionNote(args),
     missingR:    args.missingCorrelation ? { severity: "warn", text: MISSING_R_NOTE } : null,
   };
 }
