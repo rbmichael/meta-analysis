@@ -3330,7 +3330,8 @@ the grid that the <em>RoB</em> button opens. The button appears once there is a 
   study's rating for each domain as a coloured symbol with a sign:
   + Low, − Some concerns, × High, ? No information; a dash where nothing was entered. Useful for identifying patterns: e.g. all studies
   have high RoB for a specific domain. A page shows up to 30 studies, in the order of the table, with the domain names
-  and the legend on each; the buttons below the plot turn the pages, and both reports include all of them.</li>
+  and the legend on each; the buttons below the plot turn the pages. Both reports include all pages; an exported image file
+  holds the page that is shown.</li>
   <li><strong>Summary bar chart:</strong> Stacked horizontal bars per domain
   showing the percentage of studies at each rating level. It shows
   where the evidence is weakest.</li>
@@ -3640,7 +3641,7 @@ becomes a moderator.</p>`,
     <tr><td style="padding:3px 8px"><kbd>Ctrl+Shift+C</kbd> / <kbd>Cmd+Shift+C</kbd></td><td style="padding:3px 8px">Clear the table that is shown (can be undone)</td></tr>
     <tr><td style="padding:3px 8px"><kbd>Alt+↑</kbd> / <kbd>Alt+↓</kbd></td><td style="padding:3px 8px">Move the focused row up or down (keyboard alternative to drag-reorder)</td></tr>
     <tr><td style="padding:3px 8px"><kbd>←</kbd> / <kbd>→</kbd></td><td style="padding:3px 8px">Navigate forest plot pages (when the Results tab is active and the focus is not in a field or on a point of a plot)</td></tr>
-    <tr><td style="padding:3px 8px"><kbd>Tab</kbd></td><td style="padding:3px 8px">Each plot with points is one stop: the focus goes to the point that was visited last, at first the first one</td></tr>
+    <tr><td style="padding:3px 8px"><kbd>Tab</kbd></td><td style="padding:3px 8px">Each plot with points is one stop: the focus goes to the point that was visited last, at first the first one. A plot that is wider than its place has a stop before that, the box that scrolls it</td></tr>
     <tr><td style="padding:3px 8px"><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd>, <kbd>Home</kbd>, <kbd>End</kbd></td><td style="padding:3px 8px">On a point of a plot: → and ↓ go to the next point, ← and ↑ to the one before, Home and End to the first and last. The tooltip goes with the focus</td></tr>
     <tr><td style="padding:3px 8px"><kbd>Enter</kbd></td><td style="padding:3px 8px">On a calculated mean or SD: open the window for a median, SE or CI. In a field of that window: apply</td></tr>
     <tr><td style="padding:3px 8px"><kbd>Escape</kbd></td><td style="padding:3px 8px">Close what is on top: the help, the window for a median, SE or CI, a settings panel or the import preview</td></tr>

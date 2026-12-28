@@ -1425,10 +1425,7 @@ function funnelDrawEggerLine(svg, egger, studies, x, y, T, clipId) {
   const seMin = d3.min(studies, d => d.se);
   const seMax = d3.max(studies, d => d.se);
   if (seMin === seMax) return;
-  const lineData = d3.range(seMin, seMax, (seMax - seMin) / 50).map(se => ({
-    yi_hat: egger.intercept * se + egger.slope,
-    se,
-  }));
+  const lineData = [seMin, seMax].map(se => ({ yi_hat: egger.intercept * se + egger.slope, se }));
   const eggerDash = T.useBwShapes ? BW_DASHES[2] : "4,2";
   svg.append("path")
     .datum(lineData)

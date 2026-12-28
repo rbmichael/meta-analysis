@@ -526,7 +526,7 @@ async function checkOfflineBuild(t) {
 }
 
 // check "plots": every plot for data of many kinds (js/tests/plot-sheet.js), in each plot style: is a text cut off or over another, are the ticks different
-// and the points inside the axes and where the data are?
+// and the points inside the axes, and the points and lines where the numbers say?
 async function checkPlotSheet(t) {
   await Promise.all(["default", "cochrane", "jama", "bw"].map(async theme => {
     const page = await Page.open(t.browser, t.url, { width: 1600, height: 1000 });
