@@ -1,0 +1,192 @@
+// =============================================================================
+// run-convert.mjs — means and SDs from medians, SEs and CIs (js/core/convert.js) against metafor's conv.fivenum() and R's t.test()
+//
+//   node js/tests/harness/run-convert.mjs               (under a second, also part of run_tests.mjs)
+//
+// Reference values: js/tests/crosscheck_convert.json, written by scripts/crosscheck_convert.R. What its fields mean is in its `about`.
+// The rest checks each reason, each warning, and that nothing that is typed is replaced.
+// =============================================================================
+import { readFileSync } from "node:fs";
+import { convertGroup } from "../../core/convert.js";
+
+const { groups, raw } = JSON.parse(readFileSync(new URL("../crosscheck_convert.json", import.meta.url), "utf8"));
+const TOL = 1e-6;
+let checks = 0, failed = 0;
+function claim(where, ok, got = "") {
+  checks++;
+  if (ok) return;
+  failed++;
+  console.log(`❌ ${where}: ${typeof got === "string" ? got : JSON.stringify(got)}`);
+}
+// Relative to the value from R, or to `scale` if that is larger: a mean near 0 is as exact as its SD, a test value near 0 as its critical value
+const compare = (where, got, want, scale = 0) => claim(where, Math.abs(got - want) <= TOL * Math.max(Math.abs(want), scale), `app ${got}, R ${want}`);
+const NONE = [undefined, null];
+
+// ---- Quantiles: every group, both distributions, with and without the test ----
+// The one place where R's own digits are not enough: for quantiles this close together on the log scale (1e6 ± 3), conv.fivenum() subtracts two nearly
+// equal numbers for the SD, and is off by 8e-5 to 5e-4 of its value. These three SDs are the formulas of Shi et al. (2020b), eqs. 18, 22 and 26, calculated
+// apart from the app with 60 and, by someone else, with 70 digits (Python's decimal): the two agree to 15 digits.
+const EXACT = { "range, far from 0": 1.3241136281290096, "quartiles, far from 0": 1.574526743903114, "all, far from 0": 1.4429581313697102 };
+const counts = { groups: 0, significant: 0, noTest: 0 }, untested = new Set();
+for (const { name, kind, values, normal, lognormal } of groups) for (const [dist, want] of [["normal", normal], ["lognormal", lognormal]]) for (const anyway of [false, true]) {
+  const where = `${kind}: ${name}, n = ${values.n}, ${dist}${anyway ? ", anyway" : ""}`, got = convertGroup({ ...values, dist, anyway });
+  const typed = { mean: values.mean ?? NaN, sd: values.sd ?? NaN };
+  const source = from => ["mean", "sd"].map(key => !Number.isNaN(typed[key]) ? "reported" : from);
+  const nothing = why => claim(`${where}: ${why}, but`, got.problem && Object.is(got.mean, typed.mean) && Object.is(got.sd, typed.sd) && got.meanFrom === source(null)[0] && got.sdFrom === source(null)[1], got);
+  if (!want) { nothing("log-normal with a value of 0 or less"); claim(`${where}: the reason`, /above 0/.test(got.problem), got); continue; }
+  counts.groups++;
+  // The test
+  if (NONE.includes(want.skew.t)) { counts.noTest++; claim(`${where}: a test without one in R`, got.skew === null, got); }
+  else if (want.skew.crit === null) claim(`${where}: a test without n`, got.skew === null && !("n" in values), got);
+  else {
+    if (!got.skew) { claim(`${where}: no test`, false, got); continue; }
+    compare(`${where}, test value`, got.skew.t, want.skew.t, want.skew.crit);
+    compare(`${where}, critical value`, got.skew.crit, want.skew.crit);
+    claim(`${where}, significant`, got.skew.significant === want.skew.significant, got);
+  }
+  // Mean and SD. R gives an SD of 0 if the quantiles are equal, the app a reason
+  const { mean, sd } = want[anyway ? "anyway" : "tested"], blocked = want.skew.significant && !anyway;
+  if (sd === null || sd === 0 || blocked && (mean === null || sd === null)) {
+    nothing(blocked ? "significant" : sd === 0 ? "an SD of 0" : "no SD in R");
+    claim(`${where}: the reason`, /significantly skewed/.test(got.problem) === blocked && /so the SD would be 0/.test(got.problem) === (sd === 0), got);
+    counts.significant += blocked;
+    continue;
+  }
+  // No test because q1 = q3: R's numbers all the same, but with a warning
+  const estimated = ["mean", "sd"].some(key => !(key in values) && want.anyway[key] !== null), noTest = estimated && NONE.includes(want.skew.t) && "med" in values;
+  claim(`${where}: a problem`, got.problem === null, got);
+  claim(`${where}: ${noTest ? "no" : "a"} warning`, noTest ? /^q1 and q3 are equal, so it could not be tested/.test(got.warning) : got.warning === null, got);
+  if (noTest) untested.add(name);
+  if (mean === null) claim(`${where}: a mean without one in R`, Number.isNaN(got.mean) && got.meanFrom === null && !("med" in values), got);
+  else { compare(`${where}, mean`, got.mean, mean, sd); claim(`${where}, mean from`, got.meanFrom === source("quantiles")[0], got); }
+  if (dist === "lognormal" && name in EXACT) {
+    compare(`${where}, SD with 60 digits`, got.sd, EXACT[name]);
+    claim(`${where}, SD to 3 digits`, Math.abs(got.sd / sd - 1) < 1e-3, `app ${got.sd}, R ${sd}`);
+  } else compare(`${where}, SD`, got.sd, sd);
+  claim(`${where}, SD from`, got.sdFrom === source("quantiles")[1], got);
+}
+claim("the file has groups of each kind", counts.groups > 1000 && counts.significant > 200 && counts.noTest > 40, counts);
+claim("the groups without a test because q1 = q3", [...untested].sort().join("; ") === "all, q1 = q3; all, q1 = q3, very skewed; quartiles, q1 = q3, SD reported", [...untested]);
+claim("the groups with SDs of 60 digits are in the file", Object.keys(EXACT).every(name => groups.some(g => g.name === name)));
+
+// ---- SE and CI: the mean and SD of the raw data come back ----
+for (const { name, n, mean, sd, se, level, lo, hi } of raw) {
+  const where = `raw data, ${name}, n = ${n}`, fromSE = convertGroup({ mean, se, n });
+  compare(`${where}, SD from the SE`, fromSE.sd, sd);
+  claim(`${where}, SE`, fromSE.mean === mean && fromSE.meanFrom === "reported" && fromSE.sdFrom === "se" && fromSE.problem === null && fromSE.skew === null, fromSE);
+  level.forEach((l, i) => {
+    const got = convertGroup({ lo: lo[i], hi: hi[i], level: l, n }), typed = convertGroup({ mean, lo: lo[i], hi: hi[i], level: l, n });
+    compare(`${where}, SD from the ${l}% CI`, got.sd, sd);
+    compare(`${where}, mean from the ${l}% CI`, got.mean, mean, sd);
+    claim(`${where}, ${l}% CI`, got.meanFrom === "ci" && got.sdFrom === "ci" && got.problem === null && got.warning === null, got);
+    claim(`${where}, ${l}% CI beside the mean`, typed.mean === mean && typed.meanFrom === "reported" && typed.sd === got.sd && typed.problem === null && typed.warning === null, typed);
+  });
+}
+
+// ---- What is typed is never replaced, and which value comes from where: every combination ----
+// Unskewed quantiles, and an SE and a CI that would give another SD, so that each source can be told from the others
+const PARTS = { mean: { mean: 10.1 }, sd: { sd: 2.5 }, se: { se: 0.4 }, ci: { lo: 9, hi: 11, level: 95 }, range: { min: 4, max: 16.2 }, quartiles: { q1: 8, q3: 12.1 }, median: { med: 10 } }, names = Object.keys(PARTS);
+for (let bits = 0; bits < 2 ** names.length; bits++) for (const dist of ["normal", "lognormal"]) {
+  const chosen = names.filter((_, i) => bits >> i & 1), on = part => chosen.includes(part), input = Object.assign({ n: 25, dist }, ...chosen.map(part => PARTS[part]));
+  const got = convertGroup(input), where = `${chosen.join(" + ") || "nothing"}, ${dist}`;
+  const spread = on("range") || on("quartiles"), quantiles = Object.assign({ n: 25, dist }, ...["range", "quartiles", "median"].filter(on).map(part => PARTS[part])), alone = convertGroup(quantiles);
+  const wantsMean = !on("mean") && !on("ci"), wantsSD = !on("sd") && !on("se") && !on("ci");
+  const fails = on("median") ? !spread && (wantsMean || wantsSD) : spread && wantsSD && dist === "lognormal";
+  claim(`${where}: a problem`, !!got.problem === fails, got);
+  const meanFrom = on("mean") ? "reported" : fails ? null : on("ci") ? "ci" : spread && on("median") ? "quantiles" : null;
+  const sdFrom = on("sd") ? "reported" : fails ? null : on("se") ? "se" : on("ci") ? "ci" : spread ? "quantiles" : null;
+  claim(`${where}: from`, got.meanFrom === meanFrom && got.sdFrom === sdFrom, got);
+  claim(`${where}: the mean`, Object.is(got.mean, { reported: 10.1, ci: 10, quantiles: alone.mean, null: NaN }[meanFrom]), got);
+  claim(`${where}: the SD`, Object.is(got.sd, { reported: 2.5, se: 2, ci: convertGroup({ ...PARTS.ci, n: 25 }).sd, quantiles: alone.sd, null: NaN }[sdFrom]), got);
+  claim(`${where}: the test`, spread && on("median") ? got.skew.t === alone.skew.t && !got.skew.significant : got.skew === null, got);
+}
+
+// ---- Each reason. Without a problem elsewhere, and with nothing estimated ----
+const reason = (what, input, text, keeps = {}) => {
+  const got = convertGroup(input), { mean = NaN, sd = NaN } = keeps;
+  claim(`${what}: the reason`, text.test(got.problem ?? ""), got);
+  claim(`${what}: values`, Object.is(got.mean, mean) && Object.is(got.sd, sd) && got.meanFrom === ("mean" in keeps ? "reported" : null) && got.sdFrom === ("sd" in keeps ? "reported" : null) && got.warning === null, got);
+};
+const five = { min: 1, q1: 3, med: 5, q3: 7, max: 10, n: 40 }, quartiles = { q1: 3, med: 5, q3: 7, n: 40 }, ci = { lo: 4, hi: 6, level: 95, n: 40 }, without = (o, ...keys) => Object.fromEntries(Object.entries(o).filter(([key]) => !keys.includes(key)));
+claim("the starting points of the next checks are fine", [five, quartiles, ci].every(x => convertGroup(x).problem === null));
+for (const [change, name] of [[{ min: 3.1 }, "min > q1"], [{ q1: 5.1 }, "q1 > median"], [{ med: 7.1 }, "median > q3"], [{ q3: 10.1 }, "q3 > max"]]) reason(name, { ...five, ...change }, /in this order: minimum ≤ q1 ≤ median ≤ q3 ≤ maximum/);
+reason("q1 > q3 without a median", { q1: 7, q3: 3, n: 40 }, /in this order/);
+reason("min > median without quartiles", { min: 6, med: 5, max: 9, n: 40 }, /in this order/);
+for (const key of ["min", "max"]) reason(`all without ${key}`, without(five, key), /both the minimum and the maximum/);
+for (const key of ["q1", "q3"]) reason(`all without ${key}`, without(five, key), /both q1 and q3/);
+for (const key of ["lo", "hi"]) reason(`CI without ${key}`, without(ci, key), /both limits of the CI/);
+reason("median only", { med: 5, n: 40 }, /median alone is not enough/);
+reason("median only, mean typed", { med: 5, n: 40, mean: 5 }, /median alone is not enough/, { mean: 5 });
+reason("CI: limits exchanged", { ...ci, lo: 6, hi: 4 }, /lower limit of the CI must be below/);
+reason("CI: equal limits", { ...ci, lo: 6 }, /lower limit of the CI must be below/);
+for (const level of [NaN, undefined, 0.95, 80, 100]) reason(`CI at ${level}%`, { ...ci, level }, /level of the CI must be 90, 95 or 99%/);
+for (const se of [0, -1]) reason(`SE of ${se}`, { mean: 5, se, n: 40 }, /SE must be above 0/, { mean: 5 });
+for (const mean of [3.9, 6.1]) reason(`mean ${mean} outside the CI`, { ...ci, mean }, /mean is outside its CI/, { mean });
+for (const mean of [0.9, 10.1]) reason(`mean ${mean} outside min to max`, { ...five, mean }, /mean is not between the minimum and the maximum/, { mean });
+reason("CI below the minimum", { ...ci, min: 6, max: 9 }, /middle of the CI is not between the minimum and the maximum/);
+reason("CI above the maximum", { ...ci, min: 1, max: 4.5 }, /middle of the CI is not between the minimum and the maximum/);
+reason("n = 1 with an SE", { mean: 5, se: 1, n: 1 }, /n must be 2 or more to calculate the SD from the SE/, { mean: 5 });
+reason("n = 1 with a CI", { ...ci, n: 1 }, /n must be 2 or more to calculate the SD from the CI/);
+reason("no n with an SE", { mean: 5, se: 1 }, /n is needed to calculate the SD from the SE/, { mean: 5 });
+reason("no n with a CI", without(ci, "n"), /n is needed to calculate the SD from the CI/);
+reason("no n with quartiles", without(quartiles, "n"), /n is needed to estimate/);
+reason("n = 4 with quartiles", { ...quartiles, n: 4 }, /n must be 5 or more to estimate/);
+reason("n = 4 with quartiles, SD typed", { ...quartiles, n: 4, sd: 2 }, /n must be 5 or more to estimate/, { sd: 2 });
+reason("q1 = q3", { ...quartiles, q1: 5, q3: 5 }, /^q1 and q3 are equal, so the SD would be 0/);
+reason("min = max", { min: 5, med: 5, max: 5, n: 40 }, /^The minimum and maximum are equal, so the SD would be 0/);
+reason("min = max with quartiles", { min: 5, q1: 5, med: 5, q3: 5, max: 5, n: 40 }, /^The minimum and maximum are equal/);
+reason("an SD of 0 on the log scale", { ...quartiles, q1: 5, q3: 5, dist: "lognormal" }, /^q1 and q3 are equal/);
+reason("log-normal with 0", { ...quartiles, q1: 0, dist: "lognormal" }, /always above 0/);
+reason("log-normal without a median", { q1: 3, q3: 7, n: 40, dist: "lognormal", mean: 5 }, /median is needed to estimate from log-normal data/, { mean: 5 });
+reason("overflow in log-normal", { min: 1e-200, med: 1, max: 1e200, n: 20, dist: "lognormal" }, /No usable mean and SD/);
+reason("overflow in normal", { min: -1.7e308, med: 0, max: 1.7e308, n: 20 }, /No usable mean and SD/);
+reason("an unknown distribution", { ...quartiles, dist: "gamma" }, /“gamma” is not a distribution/);
+for (const dist of [undefined, ""]) claim(`distribution ${JSON.stringify(dist)} is normal`, JSON.stringify(convertGroup({ ...quartiles, dist })) === JSON.stringify(convertGroup({ ...quartiles, dist: "normal" })));
+
+// Significant: no estimate, also not the SD beside a reported mean, and the test is still there. What helps depends on the data
+const skewed = { q1: 2, med: 4, q3: 9, n: 100 };                               // test value 0.43, of the logarithms 0.08; critical value 0.26
+// Log-normal is advised only where it helps
+const ANYWAY = "choose to estimate anyway, but the result can be far off\\.$", HELPS = new RegExp(`^The data are significantly skewed, so nothing is estimated\\. If log-normal data are plausible, assume that\\. You can also ${ANYWAY}`);
+const NO_HELP = new RegExp(`^The data are significantly skewed, so nothing is estimated\\. You can ${ANYWAY}`), LOGS = new RegExp(`^The logarithms of the data are significantly skewed, so nothing is estimated\\. You can ${ANYWAY}`);
+reason("significant", skewed, HELPS);
+claim("significant: log-normal helps", convertGroup({ ...skewed, dist: "lognormal" }).problem === null);
+reason("significant with a negative value", { q1: -1, med: -0.8, q3: 5, n: 100 }, NO_HELP);
+for (const [what, input] of [["skewed to the left", { q1: 1, med: 7.8, q3: 9, n: 100 }], ["skewed to the right, also on the log scale", { q1: 3, med: 3.2, q3: 9, n: 100 }]]) {
+  reason(what, input, NO_HELP);
+  reason(`${what}, log-normal`, { ...input, dist: "lognormal" }, LOGS);
+}
+reason("significant beside a mean", { ...skewed, mean: 5 }, /significantly skewed/, { mean: 5 });
+reason("significant beside an SD", { ...skewed, sd: 4 }, /significantly skewed/, { sd: 4 });
+reason("significant beside an SE: no mean", { ...skewed, se: 0.4 }, /significantly skewed/);
+claim("significant: the test is given", convertGroup(skewed).skew.significant && convertGroup({ ...skewed, anyway: true }).skew.significant && convertGroup({ ...skewed, anyway: true }).problem === null);
+// It does not matter if nothing is needed from the quantiles
+for (const [what, input, from] of [["mean and SD", { mean: 5, sd: 4 }, "reported"], ["mean and SE", { mean: 5, se: 0.4 }, "se"], ["CI", { lo: 4, hi: 6, level: 95 }, "ci"]]) {
+  const got = convertGroup({ ...skewed, ...input });
+  claim(`significant, but ${what} are there`, got.problem === null && got.sdFrom === from && got.mean === 5 && got.skew.significant, got);
+}
+// An effect type without means: no mean is estimated, so that none can fail
+const onlySD = convertGroup({ ...skewed, se: 0.4, needsMean: false }), estimated = convertGroup({ ...quartiles, needsMean: false });
+claim("only the SD is needed: from the SE beside skewed quartiles", onlySD.problem === null && onlySD.sd === 4 && Number.isNaN(onlySD.mean) && onlySD.meanFrom === null, onlySD);
+claim("only the SD is needed: from the quartiles", estimated.problem === null && estimated.sd === convertGroup(quartiles).sd && Number.isNaN(estimated.mean), estimated);
+claim("only the SD is needed: from skewed quartiles", /significantly skewed/.test(convertGroup({ ...skewed, needsMean: false }).problem));
+
+// ---- The warning: a mean more than 10% of the CI's width from its middle ----
+for (const [mean, warns] of [[5, false], [5.19, false], [4.81, false], [5.21, true], [4.79, true]]) for (const extra of [{}, { sd: 3 }, { se: 0.5 }]) {
+  const got = convertGroup({ ...ci, ...extra, mean });
+  claim(`mean ${mean} in a CI from 4 to 6 ${JSON.stringify(extra)}`, got.problem === null && got.mean === mean && got.sd > 0 && (warns ? /not near the middle of its CI/.test(got.warning) : got.warning === null), got);
+}
+
+// ---- The other warning: q1 = q3, so no test for skewness, although something is estimated ----
+const equal = { min: 1, q1: 2, med: 2, q3: 2, max: 30, n: 200 }, noTest = /^q1 and q3 are equal, so it could not be tested whether the data are skewed\. If they are, the estimate can be far off\.$/;
+for (const [what, input, text] of [["both estimated", {}, noTest], ["anyway", { anyway: true }, noTest], ["log-normal", { dist: "lognormal" }, /whether the logarithms of the data are skewed/],
+  ["mean typed", { mean: 3 }, noTest], ["SD typed", { sd: 3 }, noTest], ["mean from the quantiles beside an SE", { se: 0.2 }, noTest], ["only the SD needed", { needsMean: false }, noTest],
+  ["mean and SD typed", { mean: 3, sd: 3 }, null], ["mean and SE typed", { mean: 3, se: 0.2 }, null], ["CI", { lo: 2, hi: 4, level: 95 }, null], ["only the SD needed, from the SE", { se: 0.2, needsMean: false }, null],
+  ["CI with the mean far from its middle", { mean: 2.1, lo: 2, hi: 4, level: 95 }, /^The mean is not near the middle of its CI[^]*logarithms\.$/]]) {
+  const got = convertGroup({ ...equal, ...input });
+  claim(`q1 = q3, ${what}`, got.problem === null && got.skew === null && (text ? text.test(got.warning) : got.warning === null), got);
+}
+claim("q1 = q3 without a median: no test is expected", convertGroup({ min: 1, q1: 2, q3: 2, max: 30, n: 200, mean: 3 }).warning === null);
+claim("all values equal: no warning", convertGroup({ min: 2, q1: 2, med: 2, q3: 2, max: 2, n: 200, sd: 3 }).warning === null);
+
+console.log(failed ? `→ FAIL: ${failed} of ${checks} checks of means and SDs from medians, SEs and CIs` : `✅ Means and SDs from medians, SEs and CIs: ${checks} checks, against metafor and t.test()`);
+process.exit(failed ? 1 : 0);

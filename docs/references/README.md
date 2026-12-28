@@ -27,12 +27,16 @@ File names are first author and year. To add one, save it in this folder and add
 | `ioannidis2013.pdf` | Ioannidis 2013, Clarifications on the test for excess significance | 10.1016/j.jmp.2013.03.002 | TES |
 | `jackson2018.pdf` | Jackson, Law, Stijnen, Viechtbauer & White 2018, A comparison of seven random-effects models for meta-analyses that estimate the summary odds ratio | 10.1002/sim.7588 | GLMM: model 7 is the one for OR; published result (Table 4); advice on use |
 | `lehmann2018.xml` | Lehmann, Elliot & Calin-Jageman 2018, Red and perceived attractiveness | 10.1177/1474704918802412 | published result: REML with Knapp-Hartung |
+| `luo2016.pdf` | Luo, Wan, Liu & Tong 2018 (online 2016), Optimally estimating the sample mean from the sample size, median, mid-range, and/or mid-quartile range | 10.1177/0962280216669183 | mean from a median with quartiles and/or minimum and maximum (eqs. 7, 11, 15) |
 | `macaskill2001.pdf` | Macaskill, Walter & Irwig 2001, A comparison of methods to detect publication bias in meta-analysis | 10.1002/sim.698 | weights of Peters' test (section 2) |
 | `normand1999.pdf` | Normand 1999, Meta-analysis: formulating, evaluating, combining, and reporting | 10.1002/(SICI)1097-0258(19990215)18:3<321::AID-SIM28>3.0.CO;2-P | published results (Tables VII, VIII, X) |
 | `peters2006.pdf` | Peters et al. 2006, Comparison of two methods to detect publication bias | 10.1001/jama.295.6.676 | Peters' test |
 | `preston2004.pdf` | Preston, Ashby & Smyth 2004, Adjusting for publication bias: modelling the selection process | 10.1111/j.1365-2753.2003.00457.x | half-normal and negative exponential selection models; published result (Figs. 2 and 7, Table 1) |
 | `10.1002@jrsm.1475.pdf` | Röver et al. 2021, On weakly informative prior distributions for the heterogeneity parameter in Bayesian random-effects meta-analysis | 10.1002/jrsm.1475 | Bayesian analysis: how to choose the prior on τ for each kind of effect (section 4), examples (section 5) |
 | `rucker2008.pdf` | Rücker, Schwarzer & Carpenter 2008, Arcsine test for publication bias in meta-analyses with binary outcomes | 10.1002/sim.2971 | Rücker's tests without and with τ² (section 2, "AS-Egger" and "AS-Thompson") |
+| `shi2020.pdf` | Shi, Luo, Weng, Zeng, Lin, Chu & Tong 2020, Optimally estimating the sample standard deviation from the five-number summary | 10.1002/jrsm.1429 | SD from quartiles with minimum and maximum (eq. 10) |
+| `shi2020-2.pdf` | Shi, Tong, Wang & Genton 2020, Estimating the mean and variance from the five-number summary of a log-normal distribution | 10.4310/sii.2020.v13.n4.a9 | mean and SD from the same values of log-normal data, with bias correction (sections 2 and 3) |
+| `shi2023.pdf` | Shi, Luo, Wan, Liu, Liu, Bian & Tong 2023, Detecting the skewness of data from the five-number summary and its application in meta-analysis (arXiv version 2010.05749v2) | 10.1177/09622802231172043 | tests for skewness and their critical values (section 3) |
 | `simmons2017.pdf`, `simmons2017_disclosure.xlsx` | Simmons & Simonsohn 2017, Power posing: P-curving the evidence, and its disclosure table | 10.1177/0956797616658563 | published result: p-curve |
 | `simonsohn2014.pdf` | Simonsohn, Nelson & Simmons 2014, P-curve: A key to the file-drawer | 10.1037/a0033242 | p-curve |
 | `simonsohn2015.pdf` | Simonsohn, Simmons & Nelson 2015, Better P-curves | 10.1037/xge0000104 | p-curve: Stouffer's method, half curve, rule for "evidential value" |
@@ -49,6 +53,7 @@ File names are first author and year. To add one, save it in this folder and add
 | `vevea2005.pdf` | Vevea & Woods 2005, Sensitivity analysis using a priori weight functions | 10.1037/1082-989X.10.4.428 | selection model weights; published results |
 | `viechtbauer2006.pdf` | Viechtbauer 2007 (online 2006), Confidence intervals for the amount of heterogeneity in meta-analysis | 10.1002/sim.2514 | intervals for τ²; published results (Table II) |
 | `viechtbauer2022.pdf` | Viechtbauer & López-López 2022, Location-scale models for meta-analysis | 10.1002/jrsm.1562 | location-scale model: likelihoods and tests (section 2); published results (section 3, Tables 1 to 3) |
+| `wan2014.pdf` | Wan, Wang, Liu & Tong 2014, Estimating the sample mean and standard deviation from the sample size, median, range and/or interquartile range | 10.1186/1471-2288-14-135 | SD from quartiles, or from minimum and maximum (eqs. 9 and 16) |
 
 ## Wanted
 
