@@ -25,6 +25,9 @@
 //                     secondary "<label>: raw_value | SE | CI" line alongside the
 //                     primary back-transformed display.
 //   inputs            Ordered array of column names expected in the data table.
+//   groups            The groups of a type that needs means and SDs: [{ key, name, mean, sd, n }], the last three as in `inputs`. A mean or SD
+//                     can be calculated from what the study reports instead (convert.js). VR has no `mean`. A summary that was
+//                     entered is kept under `key`, so types with the same keys share it.
 //   rawInputs         (GOR only) Set of input fields that receive raw text
 //                     rather than a numeric value.
 //   compute(s)        Derives { yi, vi, se, w } from a raw study object s.
@@ -188,6 +191,11 @@ function makeProfile(spec) {
   };
 }
 
+const TWO_GROUPS = [{ key: "1", name: "group 1", mean: "m1", sd: "sd1", n: "n1" }, { key: "2", name: "group 2", mean: "m2", sd: "sd2", n: "n2" }];
+const TWO_GROUPS_SD = TWO_GROUPS.map(({ mean, ...group }) => group);
+const PRE_POST = [{ key: "pre", name: "pre-test", mean: "m_pre", sd: "sd_pre", n: "n" }, { key: "post", name: "post-test", mean: "m_post", sd: "sd_post", n: "n" }];
+const ONE_GROUP = [{ key: "", name: "", mean: "m", sd: "sd", n: "n" }];
+
 const _profileSpecs = {
 
   // ------------------------------------------------------------------ //
@@ -195,6 +203,7 @@ const _profileSpecs = {
     label:  "Mean Difference (MD)",
     group:  "Continuous (two groups)",
     inputs: ["m1", "sd1", "n1", "m2", "sd2", "n2"],
+    groups: TWO_GROUPS,
     compute(s) {
       const varMD = clampVi(s.sd1**2/s.n1 + s.sd2**2/s.n2);
       return { yi: s.m1 - s.m2, vi: varMD, md: s.m1 - s.m2, varMD };
@@ -217,6 +226,7 @@ const _profileSpecs = {
     label:  "Standardized Mean Difference (Hedges' g; SMD)",
     group:  "Continuous (two groups)",
     inputs: ["m1", "sd1", "n1", "m2", "sd2", "n2"],
+    groups: TWO_GROUPS,
     compute(s) {
       const g = hedgesG(s, { hedgesCorrection: true });
       return { yi: g.es, vi: g.var, md: g.es, varMD: g.var };
@@ -242,6 +252,7 @@ const _profileSpecs = {
     label:  "Standardized Mean Difference (heteroscedastic; SMDH)",
     group:  "Continuous (two groups)",
     inputs: ["m1", "sd1", "n1", "m2", "sd2", "n2"],
+    groups: TWO_GROUPS,
     compute(s) {
       const { m1, sd1, n1, m2, sd2, n2 } = s;
       const df   = n1 + n2 - 2;
@@ -284,6 +295,7 @@ const _profileSpecs = {
     label:  "Mean Difference (paired; MD_paired)",
     group:  "Continuous (paired)",
     inputs: ["m_pre", "sd_pre", "m_post", "sd_post", "n", "r"],
+    groups: PRE_POST,
     compute(s) {
       const { m_pre, m_post, sd_pre, sd_post, n, r } = s;
       const corr = isFinite(r) ? r : 0.5;
@@ -310,6 +322,7 @@ const _profileSpecs = {
     label:  "Standardized Mean Change (SMD_paired)",
     group:  "Continuous (paired)",
     inputs: ["m_pre", "sd_pre", "m_post", "sd_post", "n", "r"],
+    groups: PRE_POST,
     compute(s) {
       const { m_pre, m_post, sd_pre, n, r } = s;
       const corr = isFinite(r) ? r : 0.5;
@@ -344,6 +357,7 @@ const _profileSpecs = {
     label:  "Standardized Mean Change (change-score SD; SMCC)",
     group:  "Continuous (paired)",
     inputs: ["m_pre", "sd_pre", "m_post", "sd_post", "n", "r"],
+    groups: PRE_POST,
     compute(s) {
       const { m_pre, m_post, sd_pre, sd_post, n, r } = s;
       const corr = isFinite(r) ? r : 0.5;
@@ -395,6 +409,7 @@ const _profileSpecs = {
     isTransformedScale: true,
     isLog: true,
     inputs: ["m1", "sd1", "n1", "m2", "sd2", "n2"],
+    groups: TWO_GROUPS,
     compute(s) {
       const { m1, sd1, n1, m2, sd2, n2 } = s;
       const a1 = (sd1 ** 2) / (n1 * m1 ** 2);
@@ -462,6 +477,7 @@ const _profileSpecs = {
     isTransformedScale: true,
     isLog: true,
     inputs: ["m1", "sd1", "n1", "m2", "sd2", "n2"],
+    groups: TWO_GROUPS,
     compute(s) {
       const { m1, sd1, n1, m2, sd2, n2 } = s;
       const cv1 = sd1 / m1;
@@ -533,6 +549,7 @@ const _profileSpecs = {
     isTransformedScale: true,
     isLog: true,
     inputs: ["sd1", "n1", "sd2", "n2"],
+    groups: TWO_GROUPS_SD,
     compute(s) {
       const { sd1, n1, sd2, n2 } = s;
       // Bias correction for log(S): E[log S] ≈ log σ − 1/(2(n−1)); add back.
@@ -1836,6 +1853,7 @@ const _profileSpecs = {
     label:  "Standardized Mean Difference — one sample (SMD1)",
     group:  "Continuous (single group)",
     inputs: ["m", "sd", "n", "ref"],
+    groups: ONE_GROUP,
     compute(s) {
       const { m, sd, n } = s;
       const ref = isFinite(s.ref) ? s.ref : 0;
@@ -1885,6 +1903,7 @@ const _profileSpecs = {
     group:  "Continuous (single group)",
     noReference: true,
     inputs: ["m", "sd", "n"],
+    groups: ONE_GROUP,
     compute(s) {
       const vi = clampVi(s.sd ** 2 / s.n);
       return { yi: s.m, vi };
@@ -1930,6 +1949,7 @@ const _profileSpecs = {
     isTransformedScale: true,
     isLog: true,
     inputs: ["m", "sd", "n"],
+    groups: ONE_GROUP,
     compute(s) {
       const vi = clampVi(s.sd ** 2 / (s.n * s.m ** 2));
       return { yi: Math.log(s.m), vi };

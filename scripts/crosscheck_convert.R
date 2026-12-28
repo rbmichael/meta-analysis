@@ -6,6 +6,7 @@
 # Quantiles  conv.fivenum() with method "luo/wan/shi" (its default), for normal and log-normal data, with and without the test for skewness.
 #            Where a study also reports a mean or an SD: with replace = "ifna", so that only the missing one is estimated.
 # SE and CI  t.test() on raw data; the mean and SD that must come back are mean() and sd() of the same data.
+# Studies    escalc() on these means and SDs, for each effect type that needs them.
 #
 # RULE: every number comes from one of these functions. Never copy a formula from the app.
 # What the fields of the JSON file mean is in its `about`.
@@ -19,7 +20,8 @@ about <- list(
   normal = "conv.fivenum(..., dist = \"norm\"). `lognormal`: dist = \"lnorm\", transf = TRUE; null if a value is not above 0: conv.fivenum() then stops. For values close together on the log scale its SD has fewer digits (see run-convert.mjs).",
   skew = "t, crit and significant: attributes \"tval\", \"crit\" and \"sig\", which do not depend on the argument `test`. t is null if R has none (n below 5, no median, 0/0, or a mix of values that is no case of its own).",
   tested = "mean and sd with test = TRUE: null if the test is significant, or if R cannot estimate them. `anyway`: the same with test = FALSE. A reported mean or SD is kept (replace = \"ifna\").",
-  raw = "One entry per set of raw data (not kept): n, mean() and sd() of the data, the standard error of t.test(), and its confidence limits at 90, 95 and 99%.")
+  raw = "One entry per set of raw data (not kept): n, mean() and sd() of the data, the standard error of t.test(), and its confidence limits at 90, 95 and 99%.",
+  studies = "Whole studies for each effect type that needs means and SDs. `inputs`: what is typed in the table; a mean or SD that is not reported is left out. `summary`: what is reported in place of it, by group (\"one\" for a type with one group). `means`: the mean and SD of each group from conv.fivenum(), or mean() and sd() of the raw data for an SE or CI. `yi` and `vi`: escalc(`measure`) with these. For SMD1, `measure` is SMN, which has 2n in the variance where the app has 2(n - 1); `vi0` is its variance without an effect, as in crosscheck.R.")
 
 # ---- conv.fivenum() ----
 KEYS <- c("min", "q1", "med", "q3", "max", "n", "mean", "sd")
@@ -112,8 +114,55 @@ for (n in c(2, 2, 3, 3, 4, 5, 7, 10, 15, 22, 30, 48, 75, 120, 240, 500, 1500, 10
   raw[[length(raw) + 1]] <- list(name = shape, n = n, mean = mean(x), sd = sd(x), se = tests[[1]]$stderr, level = base::I(c(90, 95, 99)), lo = limits(1), hi = limits(2))
 }
 
+# ---- Whole studies: escalc() on the means and SDs ----
+HOW <- c("range", "se", "quartiles", "ci95", "all", "mean, quartiles", "log-normal", "typed", "anyway", "ci90", "sd, all", "ci99", "log-normal, anyway")
+# One group: what is typed in its cells, its summary, and its mean and SD
+report <- function(n, how) repeat {
+  x <- if (grepl("anyway", how)) rlnorm(n, 3, .9) else if (grepl("log-normal", how)) rlnorm(n, 3, .4) else rnorm(n, 40, 8)
+  digits <- function(v) lapply(v, function(value) signif(as.numeric(value), 15))
+  typed <- list(mean = signif(mean(x), 15), sd = signif(sd(x), 15))
+  if (how == "typed") return(list(typed = typed, summary = NULL, mean = typed$mean, sd = typed$sd))
+  if (how == "se") return(list(typed = typed["mean"], summary = digits(list(se = t.test(x)$stderr)), mean = typed$mean, sd = sd(x)))
+  if (grepl("^ci", how)) {
+    level <- as.numeric(substr(how, 3, 4)); limits <- t.test(x, conf.level = level / 100)$conf.int
+    return(list(typed = list(), summary = c(digits(list(lo = limits[1], hi = limits[2])), if (level != 95) list(level = level)), mean = mean(x), sd = sd(x)))
+  }
+  typed <- typed[c("mean", "sd")[c(grepl("^mean", how), grepl("^sd", how))]]
+  q <- digits(pick(quantile(x, names = FALSE), switch(how, range = "range", all = , "sd, all" = "all", "quartiles")))
+  e <- estimate(c(q, typed, n = n), if (grepl("log-normal", how)) "lnorm" else "norm")
+  anyway <- grepl("anyway", how)
+  if (e$skew$significant != anyway) next                                      # another sample: the test decides if there is an estimate
+  from <- if (anyway) e$anyway else e$tested
+  return(list(typed = typed, summary = c(q, if (grepl("log-normal", how)) list(dist = "lognormal"), if (anyway) list(anyway = TRUE)), mean = from$mean, sd = from$sd))
+}
+studies <- list()
+study <- function(type, measure, columns, sizes, more, effect) for (i in seq_along(HOW)) {
+  keys <- names(columns); n <- if (sizes == 1) rep(sample(20:90, 1), length(keys)) else sample(20:90, length(keys))
+  g <- lapply(seq_along(keys), function(j) report(n[j], HOW[(i - 1 + 5 * (j - 1)) %% length(HOW) + 1]))
+  inputs <- list()
+  for (j in seq_along(keys)) {
+    cells <- c(g[[j]]$typed, n = n[j]); cells <- cells[names(cells) %in% names(columns[[j]])]
+    inputs[columns[[j]][names(cells)]] <- cells
+  }
+  names(g) <- names(n) <- keys
+  extra <- more(); e <- suppressWarnings(effect(measure, lapply(g, `[[`, "mean"), lapply(g, `[[`, "sd"), as.list(n), extra))                    # it warns of effects above 2
+  studies[[length(studies) + 1]] <<- c(list(type = type, measure = measure, inputs = c(inputs, extra), summary = Filter(Negate(is.null), lapply(g, `[[`, "summary")),
+    means = lapply(g, function(x) x[c("mean", "sd")]), yi = as.numeric(e$yi), vi = as.numeric(e$vi)), if (type == "SMD1") list(vi0 = as.numeric(escalc("SMN", mi = 0, sdi = g[[1]]$sd, ni = n[[1]])$vi)))
+}
+nothing <- function() list()
+two <- list("1" = c(mean = "m1", sd = "sd1", n = "n1"), "2" = c(mean = "m2", sd = "sd2", n = "n2"))
+for (m in c("MD", "SMD", "SMDH", "ROM", "CVR")) study(m, m, two, 2, nothing, function(m, mean, sd, n, x) escalc(m, m1i = mean$`1`, sd1i = sd$`1`, n1i = n$`1`, m2i = mean$`2`, sd2i = sd$`2`, n2i = n$`2`))
+study("VR", "VR", lapply(two, `[`, c("sd", "n")), 2, nothing, function(m, mean, sd, n, x) escalc(m, sd1i = sd$`1`, n1i = n$`1`, sd2i = sd$`2`, n2i = n$`2`))
+paired <- list(pre = c(mean = "m_pre", sd = "sd_pre", n = "n"), post = c(mean = "m_post", sd = "sd_post", n = "n")); r <- function() list(r = round(runif(1, .1, .9), 2))
+for (m in c("MD_paired", "SMCC")) study(m, c(MD_paired = "MC", SMCC = "SMCC")[[m]], paired, 1, r, function(m, mean, sd, n, x) escalc(m, m1i = mean$post, m2i = mean$pre, sd1i = sd$post, sd2i = sd$pre, ni = n$pre, ri = x$r))
+study("SMD_paired", "SMCR", paired, 1, r, function(m, mean, sd, n, x) escalc(m, m1i = mean$post, m2i = mean$pre, sd1i = sd$pre, ni = n$pre, ri = x$r))
+# The one group has the key "" in the app. A list in R cannot have that name, so it is "one" here
+one <- list(one = c(mean = "m", sd = "sd", n = "n"))
+for (m in c("MN", "MNLN")) study(m, m, one, 1, nothing, function(m, mean, sd, n, x) escalc(m, mi = mean$one, sdi = sd$one, ni = n$one))
+study("SMD1", "SMN", one, 1, function() list(ref = sample(20:35, 1)), function(m, mean, sd, n, x) escalc(m, mi = mean$one - x$ref, sdi = sd$one, ni = n$one))
+
 out <- file.path("js", "tests", "crosscheck_convert.json")
-write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), R = paste(R.version$major, R.version$minor, sep = ".")), about = about, groups = groups, raw = raw),
+write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), R = paste(R.version$major, R.version$minor, sep = ".")), about = about, groups = groups, raw = raw, studies = studies),
            out, digits = base::I(15), na = "null", null = "null", auto_unbox = TRUE)
-cat(sum(vapply(groups, function(g) g$kind == "random", TRUE)), "random groups,", length(groups), "in all;", length(raw), "sets of raw data;",
+cat(sum(vapply(groups, function(g) g$kind == "random", TRUE)), "random groups,", length(groups), "in all;", length(raw), "sets of raw data;", length(studies), "studies;",
     round(as.numeric(difftime(Sys.time(), started, units = "secs"))), "seconds\n")

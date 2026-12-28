@@ -142,6 +142,8 @@ function describeHeader(th, scope) {
 }
 
 const _inputTables = [];
+// Added to the name of a cell with a mean or SD that was not typed: where it comes from (data-from, set in ui-state.js)
+const NOT_TYPED = { se: ", calculated from the SE", ci: ", calculated from the CI", quantiles: ", estimated from the median, quartiles or range" };
 
 /**
  * Names every field and button of an input table by its column and its row ("yi, Smith 2001", or "yi, row 3" without
@@ -168,7 +170,7 @@ export function watchInputTable(table, idColumns) {
         for (const el of row.cells[c].children) {
           const text = el.classList.contains("remove-btn") ? (label ? `Remove study, ${rowName}` : `Remove ${number}`)
             : el.classList.contains("clear-btn") ? (label ? `Clear row, ${rowName}` : `Clear ${number}`)
-            : `${columns[c]}, ${c < idColumns ? number : rowName}`;
+            : `${columns[c]}, ${c < idColumns ? number : rowName}${NOT_TYPED[el.dataset.from] ?? ""}`;
           setAttr(el, "aria-label", text);
         }
       }
@@ -181,7 +183,7 @@ export function watchInputTable(table, idColumns) {
     queued = true;
     queueMicrotask(() => { queued = false; name(); });
   };
-  new window.MutationObserver(soon).observe(table, { childList: true, subtree: true, attributes: true, attributeFilter: ["inert"] });
+  new window.MutationObserver(soon).observe(table, { childList: true, subtree: true, attributes: true, attributeFilter: ["inert", "data-from"] });
   table.addEventListener("input", e => {
     if (!(e.target.closest("td")?.cellIndex < idColumns)) return;   // only a label changes names
     clearTimeout(typing);

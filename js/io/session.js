@@ -21,7 +21,10 @@
 //   moderators    — array of { name, type } objects
 //   interactions  — array of { name, termA, termB } interaction term specs
 //   studies       — array of { study, inputs: {col: value}, group, cluster, moderators: {name: value},
-//                     kept?: {col: value} }   (typed for another effect type, in columns that this one lacks)
+//                     kept?: {col: value},    (typed for another effect type, in columns that this one lacks)
+//                     summary?: { [group]: { min, q1, med, q3, max, se, lo, hi, level, dist, anyway } } }
+//                     What the study reports in place of a mean or SD. Group: "1", "2", "pre", "post" or "" (`groups` in
+//                     profiles.js). The texts as typed; anyway: true. The mean and SD calculated from it are "" in inputs.
 //   mv            — multivariate mode state (up to 1.3.1 only present when MV data exists):
 //                     struct, method, ciMethod ("normal"|"t"), slopes, rho,
 //                     moderators: string[], active: boolean,
@@ -65,7 +68,8 @@ const isModerators = v => isList(v, m => isRecord(m) && isName(m.name));
 const PARTS = {
   settings: isRecord,
   studies: v => isList(v, row => isRecord(row) && [row.study, row.group, row.cluster].every(x => absentOr(x, isScalar))
-    && absentOr(row.inputs, isValues) && absentOr(row.moderators, isValues) && absentOr(row.kept, isValues)),
+    && absentOr(row.inputs, isValues) && absentOr(row.moderators, isValues) && absentOr(row.kept, isValues)
+    && absentOr(row.summary, groups => isRecord(groups) && Object.values(groups).every(isValues))),
   moderators: isModerators,
   scaleModerators: isModerators,
   interactions: v => isList(v, ix => isRecord(ix) && isName(ix.termA) && isName(ix.termB)),

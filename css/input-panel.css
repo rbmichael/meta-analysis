@@ -55,6 +55,12 @@
   box-shadow: none;
 }
 
+/* A mean or SD that was not typed, but calculated from an SE, a CI or a median */
+#inputTable td input[data-from] {
+  font-style: italic;
+  color: var(--fg-muted);
+}
+
 /* Study name column — left-aligned */
 #inputTable td:first-child input {
   text-align: left;

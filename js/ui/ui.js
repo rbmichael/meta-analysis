@@ -159,7 +159,7 @@ import { renderLocationScalePanel, renderRegressionPanel,
          buildSensitivityHTML, buildSubgroupHTML, renderGoshInfo,
          formatContrastResult, renderPermResults, buildTag, renderConvergenceBadge, buildGLMMPooledHTML, hBtn }
   from "./ui-render.js";
-import { validateRow, gatherSessionState, readRveRho, isEmptyRow, tableType } from "./ui-state.js";
+import { validateRow, gatherSessionState, readRveRho, isEmptyRow, tableType, typedValue } from "./ui-state.js";
 import { NOTHING_TO_RUN } from "./ui-warnings.js";
 import { announce, byKeyboard, focusFirst, focusSpot, passFocus, rescueFocus, scrollBehavior, watchContent, watchInputTable, watchMessage } from "./ui-a11y.js";
 import { whileBusy } from "./ui-busy.js";
@@ -169,7 +169,7 @@ import { initTable, moderators, doAddModerator, clearModerators,
          updateTableHeaders, addRow, commitPendingDelete,
          updateValidationWarnings, revalidateTable, collectStudies, ensureModColumn, removeModColumn, modColumns,
          refreshPreviewUI, previewCSV, commitImport, cancelImport, getPendingImport,
-         reparseWithDelimiter, updatePendingDecimal, changeTableType, setKept, offerUndo, dropUndoOffer, msgModeratorRemoved }
+         reparseWithDelimiter, updatePendingDecimal, changeTableType, setKept, setSummary, offerUndo, dropUndoOffer, msgModeratorRemoved }
   from "./ui-table.js";
 import { runAnalysisHeadless, selectionLabel } from "../tests/analysis-headless.js";
 
@@ -1989,7 +1989,9 @@ function applySession(session) {
     v.push(row.group ?? "");
     v.push(row.cluster ?? "");
     modColumns().forEach(m => v.push(own(row.moderators, m.name) ?? ""));
-    setKept(addRow(v), row.kept);
+    const tr = addRow(v);
+    setKept(tr, row.kept);
+    setSummary(tr, row.summary);
   });
   if (!savedStudies.length) addRow();   // a table without a row has nowhere to type
 
@@ -2128,7 +2130,7 @@ function exportCSV() {
 
   document.querySelectorAll("#inputTable tr").forEach((r, i) => {
     if (i === 0 || r.classList.contains("row-pending-delete")) return; // skip header row
-    const vals = [...r.querySelectorAll("input")].map(x => x.value);
+    const vals = [...r.querySelectorAll("input")].map(typedValue);     // blank for a calculated mean or SD: it was not reported
     if (vals.some(v => v !== "")) rows.push(vals);
   });
 

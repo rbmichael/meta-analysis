@@ -11,7 +11,7 @@
 // =============================================================================
 
 import { effectProfiles } from "../core/profiles.js";
-import { validateRow, getSoftWarnings, readModValue, isEmptyRow, tableType } from "./ui-state.js";
+import { validateRow, getSoftWarnings, readModValue, isEmptyRow, tableType, typedValue, convertRow, ofGroup, SUMMARY_FIELDS } from "./ui-state.js";
 import { cellNumber, isMissingText, isNumberLike } from "./ui-settings.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { renderWarningBlocks, EMPTY_HINT, describeProblems, msgExcluded, msgNonNumericMod, msgLoneGroup, msgMinVarClamp, msgKept, analysisChecks } from "./ui-warnings.js";
@@ -68,6 +68,12 @@ let _cb = {
 export function initTable(callbacks) {
   _cb = { ..._cb, ...callbacks };
   _wireUndoToast();
+
+  // A calculated value is not put into a cell while the user is in it (showCalculated() in ui-state.js), but when it is left
+  document.getElementById("inputTable").addEventListener("focusout", e => {
+    const row = e.target.closest("tr");
+    if (row?._summary) convertRow(row, e.target);
+  });
 
   // Keyboard row reorder: Alt+Up / Alt+Down while any cell in a row is focused.
   document.getElementById("inputTable").addEventListener("keydown", e => {
@@ -443,6 +449,32 @@ export function setKept(row, values) {
   row._kept = Object.fromEntries(known.map(([key, v]) => [key, String(v)]));
 }
 
+// The groups that a summary can belong to, of all effect types: key → name
+const GROUP_NAMES = new Map(Object.values(effectProfiles).flatMap(p => p.groups ?? []).map(group => [group.key, group.name]));
+
+/**
+ * Gives a row what the study reports in place of means and SDs (row._summary, see ui-state.js), or takes it away (null), and shows
+ * the means and SDs that come out of it. Unknown names are dropped, and so is a group without any number.
+ * @param {object|null} summary  { [key of the group]: { min, q1, med, q3, max, se, lo, hi, level, dist, anyway } }
+ */
+export function setSummary(row, summary) {
+  const groups = {};
+  for (const [key, values] of Object.entries(summary ?? {})) {
+    if (!GROUP_NAMES.has(key)) continue;
+    const texts = {};
+    for (const field of [...Object.keys(SUMMARY_FIELDS), "dist"]) {
+      const text = String((Object.hasOwn(values, field) ? values[field] : null) ?? "");
+      if (text !== "") texts[field] = text;
+    }
+    // The level, the distribution and the choice to estimate anyway say nothing without a value that they are about
+    if (Object.keys(SUMMARY_FIELDS).every(field => field === "level" || isMissingText(texts[field] ?? ""))) continue;
+    if (values.anyway === true) texts.anyway = true;
+    groups[key] = texts;
+  }
+  if (Object.keys(groups).length) row._summary = groups; else delete row._summary;
+  convertRow(row);
+}
+
 /** Gives the table the columns of another effect type, and each row its values in them. */
 export function changeTableType(type) {
   const table = document.getElementById("inputTable");
@@ -450,22 +482,24 @@ export function changeTableType(type) {
   const rows = [...table.rows].slice(1).map(row => {
     const inputs = [...row.querySelectorAll("input")], values = { ...row._kept };
     effectProfiles[old].inputs.forEach((col, i) => {
-      const value = inputs[i + 1].value;
+      const value = typedValue(inputs[i + 1]);
       if (value !== "") values[keyOf(old, col)] = value;
     });
-    return { label: inputs[0].value, values, group: row.querySelector(".group").value, cluster: row.querySelector(".cluster").value,
+    return { label: inputs[0].value, values, summary: row._summary, group: row.querySelector(".group").value, cluster: row.querySelector(".cluster").value,
       mods: new Map(columns.map(name => [name, readModValue(row, name)])) };
   });
   updateTableHeaders();
   const order = modColumns().map(m => m.name);          // the new headers can have them in another order
   while (table.rows.length > 1) table.deleteRow(1);
-  for (const { label, values, group, cluster, mods } of rows) {
+  for (const { label, values, summary, group, cluster, mods } of rows) {
     const inputs = effectProfiles[type].inputs.map(col => {
       const key = keyOf(type, col), value = values[key] ?? "";
       delete values[key];
       return value;
     });
-    addRow([label, ...inputs, group, cluster, ...order.map(name => mods.get(name))])._kept = values;
+    const row = addRow([label, ...inputs, group, cluster, ...order.map(name => mods.get(name))]);
+    row._kept = values;
+    setSummary(row, summary);
   }
   if (!rows.length) addRow();
 }
@@ -611,8 +645,10 @@ function removeRow(btn) {
 }
 
 export function clearRow(btn) {
-  btn.closest("tr").querySelectorAll("input").forEach(input => { input.value = ""; });
-  delete btn.closest("tr")._kept;
+  const row = btn.closest("tr");
+  setSummary(row, null);
+  row.querySelectorAll("input").forEach(input => { input.value = ""; });
+  delete row._kept;
   renameRows();                                     // the study may have lost its label
   revalidateTable();
   _cb.markStale();
@@ -636,7 +672,9 @@ export function updateValidationWarnings(studies, excluded, softWarnings) {
 
   // Values of another effect type, which are not on screen
   const kept = [...new Set(rows.flatMap(row => Object.keys(row._kept ?? {})))];
-  const keptLines = kept.length ? [msgKept(kept)] : [];
+  const inUse = new Set((effectProfiles[tableType()]?.groups ?? []).map(group => group.key));
+  const keptGroups = [...GROUP_NAMES.keys()].filter(key => !inUse.has(key) && rows.some(row => row._summary?.[key]));
+  const keptLines = kept.length || keptGroups.length ? [msgKept(kept, keptGroups.map(key => GROUP_NAMES.get(key)))] : [];
 
   // Nothing typed: only what to do
   if (rows.every(isEmptyRow)) { renderWarningBlocks(warningDiv, { hint: EMPTY_HINT, warnings: keptLines }); return; }
@@ -707,9 +745,10 @@ export function collectStudies(extraMods = []) {
     const row = rows[i];
     if (row.classList.contains("row-pending-delete")) continue;
     idx++;
-    const inputs = [...row.querySelectorAll("input")].map(x => x.value);
+    const converted = convertRow(row), calculated = Object.assign({}, ...converted.map(c => c.calculated));
+    const inputs = [...row.querySelectorAll("input")].map(typedValue);
 
-    const isValid = validateRow(row);
+    const isValid = validateRow(row, converted);
     if (isEmptyRow(row)) continue;
 
     const group   = row.querySelector(".group")?.value.trim() || "";
@@ -719,7 +758,7 @@ export function collectStudies(extraMods = []) {
     const studyInput = { label };
     profile.inputs.forEach((key, idx) => {
       const text = inputs[idx + 1];                            // an empty cell is 0 here; validate() has said if it may be
-      studyInput[key] = profile.rawInputs?.has(key) ? text : text.trim() === "" ? 0 : cellNumber(text);
+      studyInput[key] = key in calculated ? calculated[key] : profile.rawInputs?.has(key) ? text : text.trim() === "" ? 0 : cellNumber(text);
     });
 
     // Paired designs: compute() assumes r = 0.5 when r is missing. +"" is 0, not missing.
@@ -730,7 +769,8 @@ export function collectStudies(extraMods = []) {
 
     if (!isValid) {
       const problems = JSON.parse(row.dataset.validationErrors);
-      excluded.push({ label, reason: describeProblems(profile.inputs.filter(key => problems[key]).map(key => problems[key])) });
+      const order = [...profile.inputs, ...converted.map(c => `summary ${c.group.key}`)];
+      excluded.push({ label, reason: describeProblems(order.filter(key => problems[key]).map(key => problems[key])) });
       continue;
     }
 
@@ -741,11 +781,16 @@ export function collectStudies(extraMods = []) {
       continue;
     }
 
+    softWarnings.push(...converted.filter(c => c.warning).map(c => `${label}: ${ofGroup(c.group, c.warning)}`));
     softWarnings.push(...getSoftWarnings(studyInput, type, label));
     if (study.vi === MIN_VAR) softWarnings.push(msgMinVarClamp(label));
 
     study.group   = group;
     study.cluster = cluster;
+    // Where a mean or SD was not typed. values: the numbers that the study reports; the mean, SD and n are those of the study itself
+    const notTyped = converted.filter(c => Object.keys(c.calculated).length)
+      .map(({ group: { key, name }, values, meanFrom, sdFrom, dist, skew }) => ({ key, name, values, meanFrom, sdFrom, dist, skew }));
+    if (notTyped.length) study.converted = notTyped;
 
     study.mods = Object.create(null);           // read with modValue(). A moderator may be named "__proto__"
     const readMod = ({ name, type: mtype }) => {
