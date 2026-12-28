@@ -9,6 +9,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- **Forest plot:** a study with a mean or SD that is estimated from the median, quartiles or range now has a dagger (†) after its name, and a line below the plot says what it means. This is so on screen, in both reports and in the exported image files.
 - **Reports:** the note of the study table, in the HTML and Word reports, now names every row of the input table that was left out, with the reason. Before, only the screen said so.
 
 ---

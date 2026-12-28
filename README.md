@@ -166,7 +166,7 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 
 | Plot | Description |
 |---|---|
-| Forest plot | Study CIs + pooled diamond(s). Toggle FE only, RE only, or both. Paginated for large datasets. |
+| Forest plot | Study CIs + pooled diamond(s). Toggle FE only, RE only, or both. A dagger (†) marks studies with an estimated mean or SD. Paginated for large datasets. |
 | Funnel plot | Effect vs. SE, with the line of FAT-PET, which is also that of Egger's test, and the PEESE curve. Standard or contour-enhanced (p-value regions). |
 | Influence plot | Hat value (weight share) and Cook's distance of each study, with their thresholds. |
 | BLUPs | Dual caterpillar: observed y<sub>i</sub> (gray) vs. shrunken BLUP (accent) per study. Shrinkage lines, hover tooltips. Only when τ² > 0. |

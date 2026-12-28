@@ -17,6 +17,7 @@ import { computeStudies, runAnalysisHeadless } from "../analysis-headless.js";
 import { meta, influenceDiagnostics, baujat, blupMeta, pCurve, pUniform,
          metaRegression, profileLikTau2, bayesMeta, cumulativeMeta, compute } from "../../stats/analysis.js";
 import { goshCompute } from "../../stats/gosh.js";
+import { textWidth } from "../../plots/plotHelpers.js";
 import {
   drawForest, drawFunnel,
   drawBubble, drawPartialResidualBubble,
@@ -212,6 +213,56 @@ function drawingChecks(expect) {
   document.querySelector('#forestPlot .cut-name')?.dispatchEvent(new window.MouseEvent('mousemove'));
   setTooltipElement(null);
   expect('a name that is cut off is in the tooltip', !!cut && cut.textContent.endsWith('…') && tooltip.textContent === long);
+
+  console.log('--- Estimated means and SDs ---');
+  // converted: as collectStudies() in ui-table.js gives it
+  const from = source => ({ converted: [{ key: '1', meanFrom: source, sdFrom: source }] });
+  const mdRows = n => Array.from({ length: n }, (_, i) => ({ label: `S${i + 1}`, n1: 40, m1: 11 + i / n, sd1: 3, n2: 40, m2: 10, sd2: 3 }));
+  const names = () => texts('#forestPlot').filter(t => t.endsWith(' †')), notes = () => texts('#forestPlot').filter(t => t.startsWith('†'));
+  const height = () => +document.querySelector('#forestPlot').getAttribute('height');
+  const MARK_NOTE = '† Mean or SD estimated from the median, quartiles or range';
+  const paged = analysis('MD', mdRows(40), {}, i => i === 34 ? from('quantiles') : i === 2 ? from('se') : i === 3 ? from('ci') : {});
+  const forest = (r, more = {}) => drawForest(r.studies, r.m, { profile: r.profile, ciMethod: 'normal', pooledDisplay: 'RE', ...more });
+  forest(paged);
+  expect('page 1: no estimated study, so no dagger and no line, also with studies calculated from an SE and a CI', !names().length && !notes().length);
+  forest(paged, { page: 1 });
+  expect('page 2: the dagger after the estimated study, and the line', String(names()) === 'S35 †' && String(notes()) === MARK_NOTE);
+  const pointNames = () => $$('#forestPlot rect[aria-label]').map(e => e.getAttribute('aria-label')).filter(t => t.endsWith('mean or SD estimated'));
+  expect('the name of its point says so, and no other', pointNames().length === 1 && pointNames()[0].startsWith('S35,'));
+  forest(paged, { pageSize: Infinity });
+  expect('one page: the line once', names().length === 1 && notes().length === 1);
+  const first = analysis('MD', mdRows(40), {}, i => i === 0 ? from('quantiles') : {});
+  forest(first);
+  expect('a page that is not the last: the line below the axis and its title, within the drawing', (() => {
+    const note = document.querySelector('#forestPlot .estimate-note'), title = document.querySelector('#forestPlot .axis-title');
+    return String(notes()) === MARK_NOTE && +note.getAttribute('y') >= +title.getAttribute('y') + 12 && +note.getAttribute('y') < height() && texts('#forestPlot').some(t => t.includes('page 1 of 2')); })());
+  forest(first, { page: 1 });
+  expect('  and not on the next page, which has no such study', !notes().length);
+  const plain = analysis('MD', mdRows(5)), one = analysis('MD', mdRows(5), {}, i => i === 1 ? from('quantiles') : {});
+  forest(plain);
+  const without = height();
+  forest(one);
+  expect('the drawing is higher by the line', height() === without + 16);
+  for (const theme of ['default', 'cochrane', 'jama', 'bw']) {
+    forest(one, { theme });
+    expect(`theme ${theme}: the dagger and the line`, String(names()) === 'S2 †' && String(notes()) === MARK_NOTE);
+  }
+  drawCaterpillarPlot(one.studies, one.m, one.profile, {});
+  expect('not in the caterpillar plot', !texts('#caterpillarPlot').some(t => t.includes('†')));
+  const filled = analysis('MD', mdRows(5), {}, i => ({ ...from('quantiles'), filled: i > 0 }));
+  forest(filled);
+  expect('not on imputed studies', String(names()) === 'S1 †');
+  const longName = '王小明、李雷與韓梅梅 等人的多中心隨機對照試驗研究以及長期隨訪結果的系統評價 '.repeat(3).trim();
+  const cutOff = analysis('MD', mdRows(3).map((s, i) => i ? s : { ...s, label: longName }), {}, i => i ? {} : from('quantiles'));
+  forest(cutOff);
+  expect('a name that is cut off keeps the dagger', String(names()).endsWith('… †') && longName.startsWith(String(names()).slice(0, -3)));
+  const cutText = $$('#forestPlot text').find(t => t.textContent.endsWith('… †'));
+  expect('  and stays within the drawing', !!cutText && +cutText.getAttribute('x') - textWidth(cutText.textContent, parseFloat(cutText.style.fontSize)) >= 0);
+  forest(analysis('MD', mdRows(3).map((s, i) => i ? s : { ...s, label: middle }), {}, i => i ? {} : from('quantiles')));
+  expect('the column leaves room for the dagger: a name of 36 characters is whole', String(names()) === `${middle} †`);
+  const vrRows = Array.from({ length: 3 }, (_, i) => ({ label: `S${i + 1}`, n1: 30, sd1: 3 + i, n2: 30, sd2: 3 }));
+  forest(analysis('VR', vrRows, {}, i => i ? {} : from('quantiles')));
+  expect('VR, which has no means: the SD', String(notes()) === '† SD estimated from the median, quartiles or range' && $$('#forestPlot rect[aria-label$="SD estimated"]').length === 1 && !pointNames().length);
 
   console.log('--- Axes ---');
   const far = analysis('MD', [0, 1, 2, 3].map(i => ({ label: `S${i + 1}`, n1: 50, m1: 112 + i, sd1: 6, n2: 50, m2: 10, sd2: 6 })));

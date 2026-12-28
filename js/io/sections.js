@@ -342,6 +342,10 @@ const groupOf = (c, profile) => profile.groups.find(g => g.key === c.key);
 const inUse = (study, profile) => (study.converted ?? []).map(c => ({ ...c, ...(groupOf(c, profile).notUsed === "sd" && { sdFrom: null }) }));
 export const hasEstimates = (study, profile) => inUse(study, profile).some(isEstimated);
 const hasMeans = profile => profile.groups.some(g => g.mean);                                  // not VR
+// The forest plot puts this mark after the name of such a study, says below the plot what it means, and says so in the name of its point
+export const ESTIMATE_MARK = " †";
+export const forestEstimateNote = profile => `† ${hasMeans(profile) ? "Mean or SD" : "SD"} ${SOURCES.quantiles}`;
+export const estimatedPointName = profile => `${hasMeans(profile) ? "mean or SD" : "SD"} estimated`;
 
 // Which studies have such values, and what that means for them. null, or { severity, text }: a warning only if something is estimated
 export function conversionNote({ studies, profile }) {

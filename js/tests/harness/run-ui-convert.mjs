@@ -973,6 +973,26 @@ const untrimmed = lineNow();
 await show("MD", WITH, { useTrimFill: true, useTFAdjusted: true });
 chk("trim-and-fill: the same line, and the added studies are not named", $("studyTable").querySelector(".imputed-row") && untrimmed && lineNow() === untrimmed && table().length === 1 && await everywhere(t => t.includes("range: x. The variance") && t.includes("k = 5 of 6")), `${untrimmed}; ${lineNow()}; ${JSON.stringify(table())}`);
 
+console.log("--- The dagger in the forest plot ---");
+const forestTexts = () => [...document.querySelectorAll("#forestPlot text")].map(t => t.textContent);
+const marked = () => ({ names: forestTexts().filter(t => t.endsWith(" †")), note: forestTexts().filter(t => t.startsWith("†")),
+  points: [...document.querySelectorAll("#forestPlot rect[aria-label]")].map(e => e.getAttribute("aria-label")).filter(t => / estimated$/.test(t)).map(t => t.split(",")[0]) });
+const none = { names: [], note: [], points: [] }, only = (names, what = "Mean or SD") => ({ names: names.map(n => `${n} †`), note: [`† ${what} estimated from the median, quartiles or range`], points: names });
+await show("MD", MIXED);
+same("quantiles: after the names of those studies, one line, and the names of their points", marked(), only(["x", "y"]));
+await show("MD", [...TYPED, ...EXACT]);
+same("an SE or CI, which are exact: no dagger", marked(), none);
+await show("VR", vr(Q));
+same("VR: the SD", marked(), only(["x"], "SD"));
+await show("SMD_paired", [...PAIRS, pair("x", { post: Q }, { sd_post: "" })]);
+same("SMD_paired, only an SD that is not used: no dagger", marked(), none);
+await show("SMD_paired", [...PAIRS, pair("x", { post: Q }, { m_post: "", sd_post: "" })]);
+same("  but for the post-test mean", marked(), only(["x"]));
+await show("MD", WITH, { useTrimFill: true, useTFAdjusted: true });
+const copies = [...$("studyTable").querySelectorAll(".imputed-row")].map(r => r.cells[0].textContent);
+chk("trim-and-fill has added a copy of the estimated study", copies.some(t => /\bx\b/.test(t)), JSON.stringify(copies));
+same("  which has no dagger", marked(), only(["x"]));
+
 console.log("--- Names, later changes of the table, other data ---");
 const TAGS = "x <em>very</em> <sub>2</sub>";
 both = await show("MD", [...TYPED, T(TAGS, { 1: { ...Q, med: "3.2", anyway: true } }), T(`${TAGS} b`, { 1: { min: "1", q1: "5", med: "5", q3: "5", max: "9" } })]);

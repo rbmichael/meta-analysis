@@ -2837,6 +2837,9 @@ interval that goes beyond them is cut off at the edge of the axis and has an arr
 title of the axis says so. For proportions (PR, PLN, PAS, PFT), R² (ZR2) and Cronbach's α (ABT, AHW) such a limit is
 shown as 0 or 1, and the interval ends there without an arrow. A limit without end (∞) has an arrow too. This is the same in the other
 plots of effects.</p>
+<p>A dagger (†) after the name of a study says that its mean or SD (with VR, its SD) is
+<a href="#guide-summaries">estimated from the median, quartiles or range</a>. A line below the plot says so too, on each page that
+has such a study. A value calculated from an SE or CI is exact and gets no mark.</p>
 <p>With groups, the studies stand under the name of their group, and the diamond is the pooled
 estimate of all studies. The estimate of each group is in the subgroup table and the orchard plot.</p>`,
         citations: [
@@ -3574,7 +3577,10 @@ SD is needed and the n is too small, only the median is given, or the SD would b
   <li>A table lists what each of these studies reports, the n, mean and SD that are used, and how they were found. It stands with
   the table of the studies.</li>
 </ul>
-<p>Both reports name each study that is left out, with the reason, in the note of the study table. The forest plot does not mark estimated studies.</p>
+<p>Both reports name each study that is left out, with the reason, in the note of the study table.</p>
+<p>The <a href="#guide-forest">forest plot</a>, also in the reports and in exported files, has a dagger (†) after the name of each study
+with an estimated value that the effect type uses, and a line below the plot that explains it. Studies added by trim-and-fill and values
+calculated from an SE or CI get no mark. The other plots do not mark these studies.</p>
 
 <h4>Sessions and CSV files</h4>
 <p>Sessions and the saved work keep what you entered. A CSV file has a column for each value: <code>min</code>, <code>q1</code>,

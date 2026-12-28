@@ -1482,7 +1482,8 @@ export const HELP = {
     body:  "Each row shows one study's effect estimate (square, area ∝ weight in the model shown) " +
            "with its confidence interval. The pooled estimate is a diamond spanning its CI. " +
            "A dashed prediction interval is shown when k ≥ 3, indicating where a new " +
-           "study's true effect is expected to lie, with the probability set under CI width.",
+           "study's true effect is expected to lie, with the probability set under CI width. " +
+           "A dagger (†) marks a study whose mean or SD is estimated from the median, quartiles or range.",
   },
 
   "plot.funnel": {

@@ -46,12 +46,19 @@ const smd = (n, m, extra = () => ({})) => ({ type: "SMD", rows: Array.from({ len
 const YEAR = "Year of publication of the first report";
 const counts = (type, list) => ({ type, rows: list.map(([x, n], i) => ({ label: `Study ${i + 1}`, x, r2: x, n })) });
 
+// Means and SDs that are estimated: `converted` as collectStudies() in ui-table.js gives it. The sheet checks the drawing, not these numbers
+const estimated = (rows, which) => rows.map((r, i) => which(i) ? { ...r, converted: [{ key: "1", meanFrom: "quantiles", sdFrom: "quantiles" }] } : r);
+
 export const DATA = {
   groups:   { type: "OR", rows: BCG, opts: { modSpec: ["latitude", YEAR].map(key => ({ key, type: "continuous" })) } },   // two studies without a group
   two:      { type: "MD", rows: [{ label: "Smith 2001", n1: 20, m1: 5.1, sd1: 2, n2: 22, m2: 4, sd2: 2.1 }, { label: "Jones 2003", n1: 40, m1: 6.1, sd1: 2.4, n2: 41, m2: 4.4, sd2: 2.2 }] },
   long:     { type: "OR", rows: LONG.map((label, i) => ({ label, a: 5 + 3 * i, b: 40 - i, c: 9 + 2 * i, d: 35,
               group: i < 3 ? "Randomised controlled trials with a low risk of bias in all of the domains" : i < 6 ? "観察研究と症例対照研究" : "" })) },
   many:     smd(60, 0.9, i => ({ group: ["Children", "Adults", "Older adults", "Mixed"][i % 4] })),
+  // long names and estimated studies, on two pages, with groups; and a type without means
+  estimated: { type: "MD", rows: estimated(Array.from({ length: 34 }, (_, i) => ({ label: i < LONG.length ? LONG[i] : `Study ${i + 1}`, n1: 40, m1: 11 + spread(i, 34), sd1: 3, n2: 40, m2: 10, sd2: 3,
+                 group: i % 2 ? "Adults" : "Children" })), i => i < LONG.length || i % 3 !== 2) },
+  estimatedVR: { type: "VR", rows: estimated(LONG.slice(0, 4).map((label, i) => ({ label, n1: 30, sd1: 3 + i / 2, n2: 30, sd2: 3 })), i => i < 2) },
   regions:  smd(24, 0.3, i => ({ group: `Region ${i % 8 + 1}` })),
   imputed:  { type: "SMD", rows: Array.from({ length: 12 }, (_, i) => { const se = 0.1 + 0.4 * i / 11, n = Math.round(4 / se ** 2);
               return { label: `Study ${i + 1}`, n1: n, m1: 10 + 3 * (0.2 + 1.6 * se * (0.9 + 0.6 * spread(i, 12))), sd1: 3, n2: n, m2: 10, sd2: 3 }; }), opts: { useTF: true } },
@@ -128,7 +135,7 @@ function plots(name, theme, page) {
   const groups = [...new Set(all.map(s => s.group || ""))].filter(Boolean), byGroup = [...groups, ""].flatMap(g => all.filter(s => (s.group || "") === g));
   const byEffect = [...all].sort((a, b) => b.yi - a.yi), pooled = Number.isFinite(m.RE) ? m.RE : m.FE;
   const intervals = { x: effect, possible, reference };
-  const forestRows = [...onPage(byGroup).map(s => ({ name: s.label, lines: [limits(s)], marks: [s.yi] })), ...(!isLast ? [] : [
+  const forestRows = [...onPage(byGroup).map(s => ({ name: s.label + (s.converted ? " †" : ""), lines: [limits(s)], marks: [s.yi] })), ...(!isLast ? [] : [
     Number.isFinite(m.FE) && { name: "Fixed", diamond: [m.FE, m.FE - Z * m.seFE, m.FE + Z * m.seFE] }, { name: "Random", diamond: [m.RE, m.ciLow, m.ciHigh] },
     Number.isFinite(m.predLow) && { name: "Prediction interval", below: 11, lines: [[m.predLow, m.predHigh]], ticks: true }].filter(Boolean))];
   const bands = r.subgroup?.G > 1 ? [...groups.filter(g => r.subgroup.groups[g]).map(g => ({ name: g, ...r.subgroup.groups[g] })).map(({ name, k, y, ci }) => k > 1 ? { name, apex: y, bands: [[ci.lb, ci.ub]] } : { name, bands: [] }),
@@ -291,9 +298,12 @@ function checkShapes(svg, where, { px, py, edges, say, off }) {
   const polygons = inPlot("polygon").map(p => { const at = [...p.points].map(q => place(p, q.x, q.y)), xs = at.map(q => q[0]), ys = at.map(q => q[1]), top = Math.min(...ys);
     return { y: (top + Math.max(...ys)) / 2, apex: at.find(q => q[1] === top)[0], left: Math.min(...xs), right: Math.max(...xs) }; });
   const arrows = inPlot(".open-end").map(p => { const [tip, back] = pathPoints(p).map(([u, v]) => place(p, u, v)); return { y: tip[1], at: [tip[0], back[0]] }; });
+  // A name that is cut off ends with "…", and keeps the dagger after that
+  const DAGGER = / †$/, cut = (text, name) => { const [t, n] = [text, name].map(s => s.replace(DAGGER, ""));
+    return DAGGER.test(text) === DAGGER.test(name) && t.endsWith("…") && n.startsWith(t.slice(0, -1).trimEnd()); };
   const used = new Set();
   for (const row of where.rows) {
-    const name = row.name && names.find(n => !used.has(n) && (n.text === row.name || (row.below && n.text.startsWith(row.name)) || (n.text.endsWith("…") && row.name.startsWith(n.text.slice(0, -1).trimEnd()))));
+    const name = row.name && names.find(n => !used.has(n) && (n.text === row.name || (row.below && n.text.startsWith(row.name)) || cut(n.text, row.name)));
     if (row.name && !name) { say(`${row.name}: no such row`); continue; }
     used.add(name);
     const what = row.name ?? "pooled result", height = row.name ? name.y - (row.below ?? 0) : polygons[0]?.y ?? NaN, here = list => list.filter(e => Math.abs(e.y - height) < 5), at = list => here(list).map(e => e.at);

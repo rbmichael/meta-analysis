@@ -129,7 +129,7 @@ import { Z_95 } from "../core/constants.js";
 import { PLOT_THEMES, ROB_COLORS, ROB_BORDERS, BW_DASHES } from "./plotThemes.js";
 import { rcsBasis, studyWeights, validStudies } from "../stats/analysis.js";
 import { fmt, fmtEst, fmtInterval, fmtLevel, fmtP_APA, fmtPct, fmtWeight } from "../core/format.js";
-import { GLMM_MARKER_NOTE, sdScaleNote, ciMethodName, seName } from "../io/sections.js";
+import { GLMM_MARKER_NOTE, ESTIMATE_MARK, forestEstimateNote, estimatedPointName, hasEstimates, sdScaleNote, ciMethodName, seName } from "../io/sections.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { textWidth, fitText, nameColumn, effectDomain, cutDomain, effectTicks, tickLabel, placeLabels } from "./plotHelpers.js";
 
@@ -325,11 +325,12 @@ function pointName(html) {
   return html.replace(/<br\s*\/?>/g, ", ").replace(/<[^>]*>/g, "").replace(/&(lt|gt|quot|#39|#x27|nbsp|amp);/g, (_, e) => ENTITIES[e]);
 }
 
-// setName(sel, name, maxPx, px, T, bold)
-// Writes a name into a text element. If it is cut off ("…"), the mouse shows it in full.
-function setName(sel, name, maxPx, px, T, bold = false) {
-  const text = fitText(name, maxPx, px, { bold, family: T.fontFamily });
-  sel.text(text);
+// setName(sel, name, maxPx, px, T, bold, mark)
+// Writes a name into a text element. If it is cut off ("…"), the mouse shows it in full. A mark stands after the name, also after a cut one.
+function setName(sel, name, maxPx, px, T, bold = false, mark = "") {
+  const font = { bold, family: T.fontFamily };
+  const text = fitText(name, maxPx - (mark && textWidth(mark, px, font)), px, font);
+  sel.text(text + mark);
   if (text === name) return sel;
   const tt = selTooltip();
   return sel.attr("class", "cut-name").style("cursor", "help")
@@ -886,10 +887,10 @@ export function drawPartialResidualBubble(studies, reg, mod, container, options 
 //   (last page) diamond(s) → PI bracket → heterogeneity annotation
 // -----------------------------------------------------------------------------
 // ── Forest plot sub-renderers ────────────────────────────────────────────────
-// All accept a render context: ctx = { svg, x, L, T, profile }
+// All accept a render context: ctx = { svg, x, L, T, profile, marked }. marked: the studies with an estimated mean or SD.
 
 function forestDrawStudyRows(ctx, pageStudies, studies, studyCrit, widthCiLabel, ciMethodLabel, yPos, weights) {
-  const { svg, x, L, T, profile } = ctx;
+  const { svg, x, L, T, profile, marked } = ctx;
   const wMax = d3.max(studies, d => weights.get(d));
   const half = d => Math.max(1.5, 1.3 * L.boxHalf * Math.sqrt(weights.get(d) / wMax));   // half the side: area ∝ weight
   const ends = d => endsOf(profile, d.yi, d.yi - studyCrit * d.se, d.yi + studyCrit * d.se);
@@ -919,19 +920,20 @@ function forestDrawStudyRows(ctx, pageStudies, studies, studyCrit, widthCiLabel,
       const lo_disp = profile.transform(d.yi - studyCrit * d.se);
       const hi_disp = profile.transform(d.yi + studyCrit * d.se);
       return `${escapeHTML(d.label)}<br>Effect: ${fmtEst(ef_disp)}<br>` +
-        `${widthCiLabel} (${ciMethodLabel}): ${fmtInterval(lo_disp, hi_disp)}`;
+        `${widthCiLabel} (${ciMethodLabel}): ${fmtInterval(lo_disp, hi_disp)}` +
+        (marked.has(d) ? `<br>${estimatedPointName(profile)}` : "");
     }
   );
 }
 
 function forestDrawStudyLabels(ctx, pageStudies, yPos) {
-  const { svg, L, T } = ctx;
+  const { svg, L, T, marked } = ctx;
   pageStudies.forEach(d => {
     setName(svg.append("text")
       .attr("x", L.labelW - 8).attr("y", yPos.get(d) + 4)
       .attr("text-anchor", "end")
       .style("font-size", L.labelFontSize).style("font-family", T.fontFamily)
-      .attr("fill", d.filled ? T.fgMuted : T.fg), d.label ?? "", L.labelW - 12, L.labelPx, T);
+      .attr("fill", d.filled ? T.fgMuted : T.fg), d.label ?? "", L.labelW - 12, L.labelPx, T, false, marked.has(d) ? ESTIMATE_MARK : "");
   });
 }
 
@@ -1166,7 +1168,9 @@ export function drawForest(studies, m, options = {}) {
   L.plotW = 440; L.headerH = 28; L.labelPx = parseFloat(L.labelFontSize);
 
   const pooledNames = [fixedName, showBoth ? "Random" : showRE ? "Random-effects" : "Fixed-effect"];
-  L.labelW  = Math.max(nameColumn(studies.map(d => d.label ?? ""), L.labelPx, T, { min: 70, gap: 16 }), nameColumn(pooledNames, L.labelPx, T, { min: 70, gap: 16, bold: true }));
+  // Studies with a mean or SD from a median, quartiles or range. Not those that trim-and-fill adds, which are copies.
+  const marked = new Set(studies.filter(d => !d.filled && hasEstimates(d, profile)));
+  L.labelW  = Math.max(nameColumn(studies.map(d => (d.label ?? "") + (marked.has(d) ? ESTIMATE_MARK : "")), L.labelPx, T, { min: 70, gap: 16 }), nameColumn(pooledNames, L.labelPx, T, { min: 70, gap: 16, bold: true }));
   // No column of weights with a GLMM. Wider if the numbers need it
   const numbersW = Math.max(...[...studies.map(d => [d.yi, d.yi - studyCrit * d.se, d.yi + studyCrit * d.se]), [m.RE, m.ciLow, m.ciHigh], [m.FE, feCiLow, feCiHigh]]
     .map(row => { const [e, lo, hi] = row.map(profile.transform); return textWidth(`${fmtEst(e)} ${fmtInterval(lo, hi)}`, parseFloat(L.annotFontSize), { family: T.fontFamily }); }));
@@ -1204,6 +1208,8 @@ export function drawForest(studies, m, options = {}) {
   L.piY        = showBoth ? L.studyY1 + 60 : L.studyY1 + 44;
   L.hetY       = showBoth ? L.studyY1 + 98 : L.studyY1 + 80;
   L.annotX0    = L.labelW + L.plotW;
+  const hasMarked = pageStudies.some(d => marked.has(d));
+  if (hasMarked) L.totalH += 16;                                        // for the line that says what the mark means
 
   setSvgSize(svg, L.totalW, L.totalH);
   if (T.bg && T.bg !== "transparent") {
@@ -1226,7 +1232,7 @@ export function drawForest(studies, m, options = {}) {
   const x = d3.scaleLinear().domain(d3.extent(domainVals)).nice().range([L.labelW, L.labelW + L.plotW]);
   x.domain(cutDomain(x.domain(), profile, [...studies.map(d => d.yi), m.RE, m.FE]));
 
-  const ctx = { svg, x, L, T, profile };
+  const ctx = { svg, x, L, T, profile, marked };
 
   // ----------- TITLE -----------
   svg.append("text")
@@ -1266,6 +1272,10 @@ export function drawForest(studies, m, options = {}) {
   }
 
   forestDrawStudyLabels(ctx, pageStudies, yPos);
+  if (hasMarked) svg.append("text").attr("class", "estimate-note")
+    .attr("x", 8).attr("y", L.totalH - 5)
+    .style("font-size", L.annotFontSize).style("font-family", T.fontFamily)
+    .attr("fill", T.fgMuted).text(forestEstimateNote(profile));
   const hY = L.headerH / 2 + 5;
   forestDrawColumnHeaders(ctx, separators, hY);
   forestDrawAnnotations(ctx, pageStudies, yPos, studyCrit, m, showFE, showRE, showBoth, feCiLow, feCiHigh, hY, widthCiLabel, m.isGLMM ? null : weights, isLastPage);
