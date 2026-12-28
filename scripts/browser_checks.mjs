@@ -1561,7 +1561,11 @@ async function fillMultivariate(page) {
 
 // Goes through everything that the app shows, and calls look(name of the state). In two halves, so that they can run side by side
 async function visitStates(page, csv, mode, look) {
-  const settle = () => sleep(350);                                       // fades and transitions
+  // Fades and transitions: a text that is still fading in has too little contrast, and on a busy computer 350 ms can be too short. Not the bar of Undo (5 s)
+  const settle = async () => {
+    await sleep(350);
+    await page.waitFor("the end of the fades", () => document.getAnimations().every(a => a.playState !== "running" || a.effect.getComputedTiming().endTime > 1000));
+  };
   const click = async selector => { await page.clickOn(selector); await settle(); };
   const popovers = async prefix => {
     for (const id of await page.evaluate(() => [...document.querySelectorAll("[data-popover]")].filter(b => b.checkVisibility()).map(b => b.id))) {
