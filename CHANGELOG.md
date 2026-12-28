@@ -9,6 +9,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- **Keyboard, plots:** each plot with points is now one Tab stop, so that one press passes it; before, every point was a stop, up to 5,000 in a GOSH plot. On a point, → and ↓ go to the next one, ← and ↑ to the one before, Home and End to the first and last, and the tooltip goes with the focus. There ← and → no longer turn the pages of the forest plot. Exported plot files and the HTML report have no Tab stops in their plots any more.
 - **Cumulative forest plot:** at the right of each step it now prints the confidence interval after the estimate, under the heading "Effect [95% CI]" (with the chosen level), as the forest plot does. This is so on screen, in both reports and in the exported image files.
 - **Risk-of-bias plots:** both now have a title with the number of studies. The traffic light shows 30 studies a page, with the domain names and the legend on each, and page buttons below it; both reports include every page. Before, it was one plot, which became very small on paper with many studies.
 - **SMD paired:** a post-test SD that would come from skewed quantiles no longer leaves the study out if the post-test mean is reported. The effect type does not use this SD: it is estimated all the same, and the **±** window says that it changes no result.

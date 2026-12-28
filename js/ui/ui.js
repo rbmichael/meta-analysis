@@ -1182,8 +1182,9 @@ document.addEventListener("keydown", e => {
     return;
   }
 
-  // ← / → — paginate forest plot (results view only, not in text inputs). ↑ / ↓ are left to scroll the page.
-  if (inEditable || e.altKey || e.ctrlKey || e.metaKey) return;
+  // ← / → — paginate forest plot (results view only, not in text inputs, and not if the keys were used: on a point of a
+  // plot they go to the next point). ↑ / ↓ are left to scroll the page.
+  if (inEditable || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
   if (_outputSection.style.display === "none") return;
 
   if (e.key === "ArrowRight") {

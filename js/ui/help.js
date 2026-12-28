@@ -1462,7 +1462,9 @@ export const HELP = {
            "Escape — close what is on top: this help, the window for a median, SE or CI, a settings panel or the import preview.\n" +
            "Enter on a calculated mean or SD — open the window for a median, SE or CI.\n" +
            "← / → arrow keys — navigate forest plot pages (when Results tab is active " +
-           "and focus is not in a field).",
+           "and focus is not in a field or on a point of a plot).\n" +
+           "On a point of a plot: each plot with points is one Tab stop. ← → ↑ ↓ go to the point before or after, " +
+           "Home and End to the first and last one; Escape hides the tooltip.",
   },
 
   // Plots                                                               //

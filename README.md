@@ -220,7 +220,7 @@ CSV column names match the input fields for each effect type (e.g. `m1,sd1,n1,m2
 - **Panels for what not every analysis needs** — *Variables ▾* (moderators, interactions, scale moderators, risk-of-bias domains) and *Settings ▾* (CI width, trim-and-fill, selection model, priors and others)
 - **Collapsible results sections** — only the pooled result and the forest plot are open after a run; click a heading to open a section
 - **Light and dark themes** — follows system preference by default; the button at the top right switches
-- **Keyboard shortcuts** — Ctrl+Enter runs the analysis, Ctrl+Shift+C clears the table, Alt+↑ / Alt+↓ moves a row, ← / → turns the pages of the forest plot, Esc closes what is on top; Cmd instead of Ctrl on a Mac
+- **Keyboard shortcuts** — Ctrl+Enter runs the analysis, Ctrl+Shift+C clears the table, Alt+↑ / Alt+↓ moves a row, ← / → turns the pages of the forest plot, a plot with points is one Tab stop (there the arrow keys, Home and End go from point to point), Esc closes what is on top; Cmd instead of Ctrl on a Mac
 - **In-app methodology guide** — reference documentation for every statistical method in the tool, accessible from the Guide tab or via contextual help buttons (?) throughout the interface
 - **First-visit onboarding tour** — a three-step inline tour (effect type → columns → Run) fires automatically on first visit; dismissed with Skip or Esc, and replayable from the About tab
 

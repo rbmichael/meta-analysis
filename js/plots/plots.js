@@ -119,7 +119,7 @@
 //   clearAndSelectSVG() — select + clear an SVG; used at the top of each function
 //   styleAxis()         — apply stroke/fill/fontFamily to a D3 axis group
 //   paginate()          — slice an array to one page + return pagination metadata
-//   attachTooltip()     — wire mousemove/mouseout tooltip onto a D3 selection
+//   attachTooltip()     — the points of a plot: tooltip, name and keys (one Tab stop per plot)
 //
 // Dependencies: utils.js, constants.js, plotThemes.js, plotHelpers.js (widths, axes, labels), D3 (global)
 // =============================================================================
@@ -300,14 +300,44 @@ function hideOnMouseOut(sel, tt) {
     .on("mouseout", event => { if (!(touch && document.activeElement === event.currentTarget)) tt.style("opacity", 0); });
 }
 
+// One Tab stop per plot: of the points of an <svg>, the one visited last (at first the first one) has tabindex 0 and
+// the others -1. The arrow keys, Home and End go from point to point (movePointFocus). The stop of each <svg> is kept
+// here, so that no point has to search for it; after a redraw it is no longer in the plot, and there is a new one.
+const pointStops = new WeakMap();
+
+function setPointStop(node) {
+  const svg = node.ownerSVGElement;
+  pointStops.get(svg)?.setAttribute("tabindex", -1);
+  node.setAttribute("tabindex", 0);
+  pointStops.set(svg, node);
+}
+
+// How far a key goes, in the order of the document
+const POINT_KEYS = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1, Home: -Infinity, End: Infinity };
+
+// At the first and the last point the focus stays. preventDefault() keeps the page from scrolling, and tells the page's
+// own handler that ← and → are not for the pages of the forest plot.
+function movePointFocus(event) {
+  const step = POINT_KEYS[event.key];
+  if (step === undefined || event.ctrlKey || event.altKey || event.metaKey) return;
+  event.preventDefault();
+  const points = [...event.currentTarget.ownerSVGElement.querySelectorAll("[tabindex]")];
+  points[Math.max(0, Math.min(points.length - 1, points.indexOf(event.currentTarget) + step))].focus();
+}
+
 // attachTooltip(sel, htmlFn)
-// Wires mousemove/mouseout D3 tooltip handlers onto a selection `sel`.
+// Makes the elements of a selection `sel`, already in their <svg>, the points of a plot: a tooltip for the mouse and
+// for the keyboard, the same text as their name, and the keys above.
 // htmlFn(d) — called with the datum; returns the tooltip HTML string.
 // Returns `sel` for chaining.
 function attachTooltip(sel, htmlFn) {
   const tt = selTooltip();
+  sel.each(function () {
+    const svg = this.ownerSVGElement, stop = pointStops.get(svg);
+    if (stop && svg.contains(stop)) this.setAttribute("tabindex", -1);
+    else setPointStop(this);
+  });
   return hideOnMouseOut(sel, tt)
-    .attr("tabindex", 0)
     .attr("role", "img")
     .attr("aria-label", d => pointName(htmlFn(d)))
     .on("mousemove", (event, d) => showTooltip(tt, htmlFn(d), event.pageX + TOOLTIP_OFFSET.x, event.pageY + TOOLTIP_OFFSET.y))
@@ -315,8 +345,12 @@ function attachTooltip(sel, htmlFn) {
       const rect = event.target.getBoundingClientRect();
       showTooltip(tt, htmlFn(d), rect.right + window.scrollX + TOOLTIP_OFFSET.x, rect.top + window.scrollY + TOOLTIP_OFFSET.y);
     })
+    .on("focus.stop", event => setPointStop(event.currentTarget))        // also by a click or a tap
     .on("blur",    () => tt.style("opacity", 0))
-    .on("keydown", (event) => { if (event.key === "Escape") tt.style("opacity", 0); });
+    .on("keydown", (event) => {
+      if (event.key === "Escape") tt.style("opacity", 0);
+      else movePointFocus(event);
+    });
 }
 
 // The text of a tooltip on one line, as the name of its point for screen readers
@@ -2647,8 +2681,6 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
   const allCiHighs = sorted.map(s => s.yi + crit * (s.se || Math.sqrt(s.vi)));
   const x = d3.scaleLinear().domain(cutDomain(effectDomain([...allCiLows, ...allCiHighs, pooled], { pad: 0.08, reference: hasReference(profile) }), profile, [...sorted.map(s => s.yi), pooled])).range([0, iW]);
 
-  const tooltip = selTooltip();
-
   // ---- Null reference line (dashed) ----
   if (showsReference(x, profile)) g.append("line")
     .attr("x1", x(0)).attr("x2", x(0))
@@ -2701,24 +2733,13 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
     // Point estimate: a circle, or the marker of the group
     const tip = `<b>${escapeHTML(s.label)}</b><br>Effect: ${fmtEst(profile.transform(s.yi))} ${fmtInterval(profile.transform(lo), profile.transform(hi))}`
       + `<br>${seName(profile)}: ${fmtEst(s.se || Math.sqrt(s.vi))}${s.filled ? "<br><i>(imputed)</i>" : ""}`;
-    const showTip = (x0, y0) => showTooltip(tooltip, tip, x0, y0);
     const mark = symbol.index
       ? g.append("path").attr("transform", `translate(${x(s.yi)},${cy})`).attr("d", bwSymbolPath(symbol.index, s.filled ? 24 : 40))
       : g.append("circle").attr("cx", x(s.yi)).attr("cy", cy).attr("r", s.filled ? 2.5 : 3.2);
-    hideOnMouseOut(mark, tooltip)
+    attachTooltip(mark, () => tip)
       .attr("fill", symbol.fill)
       .attr("fill-opacity", s.filled ? 0.40 : 1)
-      .attr("stroke", symbol.fill === T.bg ? symbol.stroke : null)
-      .attr("tabindex", 0)
-      .attr("role", "img")
-      .attr("aria-label", pointName(tip))
-      .on("mousemove", (event) => showTip(event.pageX + TOOLTIP_OFFSET.x, event.pageY + TOOLTIP_OFFSET.y))
-      .on("focus", (event) => {
-        const rect = event.target.getBoundingClientRect();
-        showTip(rect.right + window.scrollX + TOOLTIP_OFFSET.x, rect.top + window.scrollY + TOOLTIP_OFFSET.y);
-      })
-      .on("blur",    () => tooltip.style("opacity", 0))
-      .on("keydown", (event) => { if (event.key === "Escape") tooltip.style("opacity", 0); });
+      .attr("stroke", symbol.fill === T.bg ? symbol.stroke : null);
 
     // Study label (left margin)
     setName(g.append("text")

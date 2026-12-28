@@ -1,5 +1,5 @@
 // =============================================================================
-// run-ui-plots.mjs — what the plots say, and the GOSH and permutation workers
+// run-ui-plots.mjs — what the plots say, the keys on their points, and the GOSH and permutation workers
 //
 //   node js/tests/harness/run-ui-plots.mjs          (also part of run_tests.mjs, as its own process)
 //
@@ -344,5 +344,100 @@ at90("another order", 30);
 chk("all of these are equally wide", new Set(widths).size === 1, widths.join());
 choose("cumulativeOrder", "input");
 choose("ciLevel", "95");
+
+console.log("--- One Tab stop per plot ---");
+// The points are what has a name of its own in a plot; the arrow keys go from one to the next
+const pointsOf = svg => [...svg.querySelectorAll("[role=img][aria-label]")];
+const stopsOf = svg => [...svg.querySelectorAll("[tabindex='0']")];
+const plotsWithPoints = () => [...document.querySelectorAll("#outputSection svg")].filter(svg => pointsOf(svg).length);
+// Exactly one point of each plot is a Tab stop, and every point can take the focus
+const oneStop = svg => stopsOf(svg).length === 1 && pointsOf(svg).every(el => ["0", "-1"].includes(el.getAttribute("tabindex")))
+  && svg.querySelectorAll("[tabindex]").length === pointsOf(svg).length;
+const notOneStop = () => plotsWithPoints().filter(svg => !oneStop(svg)).map(svg => `${svg.id}: ${stopsOf(svg).length} of ${pointsOf(svg).length}`).join();
+const press = (key, more) => {
+  const e = new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more });
+  (document.activeElement ?? document.body).dispatchEvent(e);
+  return e;
+};
+const focused = () => document.activeElement;
+const tooltipShown = () => $("tooltip").style.opacity === "1";
+const openAll = () => document.querySelectorAll(".results-section").forEach(s => { s.open = true; s.dispatchEvent(new window.Event("toggle")); });
+const groups = (k, group = i => ["a", "b"][i % 2]) => Array.from({ length: k }, (_, i) => [`K${i + 1}`, 2 + (i * 7) % 19, 30, 4 + (i * 5) % 13, 28 + i % 9, group(i), ""]);
+fill("OR", groups(25));
+addModerator("year", Array.from({ length: 25 }, (_, i) => 1950 + i));
+$("robDomainInput").value = "Randomisation"; $("addRobDomain").click();
+choose("forestPageSize", "20");
+await run();
+openAll();
+await until("cumulative plot", () => !$("cumulativeSection").dataset.dirty);
+const WITH_POINTS = ["forestPlot", "funnelPlot", "influencePlot", "baujatPlot", "qqPlot", "radialPlot", "labbePlot", "orchardPlot", "caterpillarPlot",
+  "blupPlot", "cumulativePlot", "cumulativeFunnelPlot", "bubblePlot_0", "robTrafficLight", "robSummary"];
+const ids = plotsWithPoints().map(svg => svg.id);
+chk("the plots with points", WITH_POINTS.every(id => ids.includes(id)) && ids.length === WITH_POINTS.length, ids.join(" "));
+chk("in each of them exactly one point is a Tab stop", !notOneStop(), notOneStop());
+chk("  at first the first one", plotsWithPoints().every(svg => stopsOf(svg)[0] === pointsOf(svg)[0]));
+const forestPage = () => $("forestNav").textContent;
+chk("the forest plot has two pages", /Page 1 of 2/.test(forestPage()), forestPage());
+const missed = [];
+for (const svg of plotsWithPoints()) {
+  const points = pointsOf(svg), seen = [];
+  points[0].focus();
+  for (let i = 0; i <= points.length; i++) { seen.push(focused()); press("ArrowRight"); }         // once more at the end
+  if (!(seen.every((el, i) => el === points[Math.min(i, points.length - 1)]) && focused() === points.at(-1) && oneStop(svg) && stopsOf(svg)[0] === points.at(-1)))
+    missed.push(`${svg.id}: ${new Set(seen).size} of ${points.length}`);
+}
+chk("→ reaches every point in the order of the document, stays at the last, and the stop goes with it", !missed.length, missed.join());
+chk("  and the forest plot keeps its page", /Page 1 of 2/.test(forestPage()), forestPage());
+{
+  const svg = $("caterpillarPlot"), points = pointsOf(svg), at = () => points.indexOf(focused());
+  const steps = [["Home", 0], ["ArrowLeft", 0], ["ArrowUp", 0], ["ArrowDown", 1], ["ArrowDown", 2], ["ArrowUp", 1], ["End", 24], ["ArrowDown", 24], ["ArrowLeft", 23], ["Home", 0]];
+  points[3].focus();
+  chk("a point that gets the focus is the one stop", oneStop(svg) && stopsOf(svg)[0] === points[3] && tooltipShown());
+  const got = steps.map(([key]) => { const e = press(key); return e.defaultPrevented ? at() : "not used"; });
+  chk("Home, End, ← ↑ ↓, and the focus stays at an end", got.join() === steps.map(s => s[1]).join(), got.join());
+  press("ArrowRight");
+  chk("the tooltip goes with the focus", tooltipShown() && $("tooltip").textContent.startsWith(points[1].__data__?.label ?? points[1].getAttribute("aria-label").split(",")[0]), $("tooltip").textContent);
+  press("Escape");
+  chk("Escape hides the tooltip, the focus stays", !tooltipShown() && focused() === points[1]);
+  const modified = [{ ctrlKey: true }, { altKey: true }, { metaKey: true }].flatMap(more => ["ArrowRight", "End"].map(key => press(key, more).defaultPrevented));
+  chk("with Ctrl, Alt or Meta the keys are not used", modified.every(v => !v) && focused() === points[1], modified.join());
+}
+{
+  const svg = $("forestPlot"), points = pointsOf(svg);
+  points.at(-1).focus();
+  press("ArrowRight"); press("ArrowLeft"); press("ArrowLeft");
+  chk("← and → on a point of the forest plot do not turn its page", /Page 1 of 2/.test(forestPage()) && focused() === points.at(-3), forestPage());
+  focused().blur();
+  press("ArrowRight");
+  chk("  elsewhere they do, and the new page has one stop, its first point", /Page 2 of 2/.test(forestPage()) && oneStop(svg) && pointsOf(svg).length === 5 && stopsOf(svg)[0] === pointsOf(svg)[0], `${forestPage()} / ${stopsOf(svg).length}`);
+  press("ArrowLeft");
+}
+for (const svg of plotsWithPoints()) pointsOf(svg).at(-1).focus();
+choose("plotTheme", "bw");                                              // draws every plot again, also the one with the focus
+openAll();
+await until("cumulative plot", () => !$("cumulativeSection").dataset.dirty);
+chk("drawn again, each plot still has exactly one stop", plotsWithPoints().length === WITH_POINTS.length && !notOneStop(), notOneStop() || plotsWithPoints().map(svg => svg.id).join(" "));
+pointsOf($("caterpillarPlot"))[2].focus();
+const withStops = reportPlots(await report(), "Forest Plot").concat(reportPlots(await report(), "Caterpillar Plot"));
+chk("the plots of the HTML report have no Tab stops, and keep the names of the points", withStops.length >= 2 && withStops.every(svg => !svg.querySelector("[tabindex]") && pointsOf(svg).length), withStops.map(svg => svg.querySelectorAll("[tabindex]").length).join());
+document.querySelector('[data-target="caterpillarPlot"][data-format="svg"]').id = "caterpillarSVG";
+const file = await download("caterpillarSVG");
+chk("  nor has an exported SVG file", file.includes("aria-label=") && !file.includes("tabindex"));
+chk("  and the plot on screen keeps its stop", oneStop($("caterpillarPlot")));
+choose("plotTheme", "default");
+choose("forestPageSize", "30");
+while ($("modTags").querySelector("button")) $("modTags").querySelector("button").click();
+while ($("robDomainTags").querySelector("button")) $("robDomainTags").querySelector("button").click();
+fill("OR", groups(12));
+await run();
+hold = false;                                                            // the workers answer again
+await gosh();
+{
+  const svg = $("goshPlot"), points = pointsOf(svg);
+  chk("GOSH: 4095 points, one Tab stop", points.length === 4095 && oneStop(svg), `${points.length} / ${stopsOf(svg).length}`);
+  stopsOf(svg)[0]?.focus();
+  const got = ["ArrowRight", "ArrowRight", "End", "ArrowLeft", "Home"].map(key => { press(key); return points.indexOf(focused()); });
+  chk("GOSH: → End ← Home", got.join() === "1,2,4094,4093,0" && oneStop(svg), got.join());
+}
 
 finish("tests of plots and workers");
