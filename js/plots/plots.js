@@ -35,8 +35,8 @@
 //     Returns { totalPages }.
 //
 //   drawFunnel(studies, m, profile, options)
-//     Funnel plot (effect vs. SE) with optional Egger regression line.
-//     options: { egger, contours, petpeese }
+//     Funnel plot (effect vs. SE) with optional lines of FAT-PET and PEESE.
+//     options: { contours, petpeese }
 //
 //   drawInfluencePlot(influence)
 //     Influence diagnostics plot (Cook's D, hat values, DFFITS per study).
@@ -590,8 +590,8 @@ const bubbleRadius = (size, sizeMax) => Math.max(3, BUBBLE_RMAX * Math.sqrt(size
 const noBubbleNumbers = reg => !!reg.isGLMM && (reg.rankDeficient || !reg.convergence.converged);
 
 // Weighted mean of column i of the design matrix. NaN for an interaction (a×b): the slope then depends on the other
-// moderator, so no single line or band describes it.
-const columnMean = (reg, i, studies, valid, w, wSum) => reg.colNames[i].includes("×") ? NaN
+// moderator, so no single line or band describes it. Not told by the name: a moderator or a category may have a × in its own
+const columnMean = (reg, i, studies, valid, w, wSum) => reg.modTests.some(t => t.interaction && t.colIdxs.includes(i)) ? NaN
   : valid.reduce((sum, s, k) => sum + w[k] * reg.Xf[studies.indexOf(s)][i], 0) / wSum;
 
 // Delta-method SE factory — identical implementation in both bubble functions.
@@ -1420,23 +1420,6 @@ function funnelDrawStudies(svg, studies, x, y, dotFill, dotStroke, dotFillImp, d
     d => `<b>${escapeHTML(d.label ?? "")}</b><br>Effect: ${fmtEst(profile.transform(d.yi))}<br>${seName(profile)}: ${fmtEst(d.se)}${d.filled ? "<br><i>(imputed)</i>" : ""}`);
 }
 
-function funnelDrawEggerLine(svg, egger, studies, x, y, T, clipId) {
-  if (!egger || !isFinite(egger.slope)) return;
-  const seMin = d3.min(studies, d => d.se);
-  const seMax = d3.max(studies, d => d.se);
-  if (seMin === seMax) return;
-  const lineData = [seMin, seMax].map(se => ({ yi_hat: egger.intercept * se + egger.slope, se }));
-  const eggerDash = T.useBwShapes ? BW_DASHES[2] : "4,2";
-  svg.append("path")
-    .datum(lineData)
-    .attr("fill", "none")
-    .attr("stroke", T.colorError)
-    .attr("stroke-width", 2)
-    .attr("stroke-dasharray", eggerDash)
-    .attr("clip-path", `url(#${clipId})`)
-    .attr("d", d3.line().x(d => x(d.yi_hat)).y(d => y(d.se)));
-}
-
 // Draw FAT-PET line and PEESE curve on funnel plot.
 // FAT-PET is a straight line: yi = fat.intercept + fat.slope * se
 // PEESE is a parabola:        yi = peese.intercept + peese.slope * vi = peese.intercept + peese.slope * se²
@@ -1508,11 +1491,9 @@ function funnelDrawAxesAndLabels(svg, x, y, margin, H, iW, iH, profile, borderCl
     .text("Standard Error");
 }
 
-// Keys of the significance bands and of the lines of Egger's test, FAT-PET and PEESE, for a legend between title and plot
-function funnelLegend(BANDS, egger, petpeese, T) {
+// Keys of the significance bands and of the lines of FAT-PET and PEESE, for a legend between title and plot
+function funnelLegend(BANDS, petpeese, T) {
   const items = [];
-  if (egger && isFinite(egger.slope))
-    items.push({ text: "Egger", line: { stroke: T.colorError, dash: T.useBwShapes ? BW_DASHES[2] : "4,2", width: 2 } });
   if (petpeese) {
     const { fat, peese, usePeese } = petpeese;
     if (isFinite(fat?.intercept) && isFinite(fat?.slope))
@@ -1541,11 +1522,10 @@ function funnelBands(contours, T) {
 }
 
 // ================= FUNNEL =================
-// drawFunnel(studies, m, egger, profile, options)
+// drawFunnel(studies, m, profile, options)
 //
 // studies  — study objects with .yi (effect), .se (standard error), .filled flag
 // m        — pooled result object; uses its pooled estimate for the funnel and the vertical line
-// egger    — eggerTest() result { intercept, slope, p }; null to suppress line
 // profile  — effect-type profile with .label, .transform, .isLog
 // options  — { contours: false }
 //              contours: true  draws four significance bands (Peters et al. 2008)
@@ -1565,11 +1545,10 @@ function funnelBands(contours, T) {
 //                         [contour mode] from the null, as the bands.
 //   2. Pooled line      — vertical dashed accent line at the pooled estimate.
 //   3. Study circles    — filled for real studies, hollow for trim-and-fill imputed.
-//   4. Egger line       — red dashed regression line when egger.slope is finite.
+//   4. FAT-PET and PEESE lines, with options.petpeese. FAT-PET is also the line of Egger's test: the same regression.
 //   5. Axes + labels    — bottom x (effect measure) and left y ("Standard Error").
 //   6. Legend between title and plot: the bands with their p-values, and the lines.
 export function drawFunnel(studies, m, profile, options = {}) {
-  const egger = options.egger ?? null;
   profile = profile || { transform: x => x };
   const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
   const svg = initSvg("#funnelPlot", "Funnel plot", T);
@@ -1579,9 +1558,7 @@ export function drawFunnel(studies, m, profile, options = {}) {
   // ---- Layout ----
   const contours = !!options.contours;
   const { bgColor, BANDS } = funnelBands(contours, T);
-  // FAT-PET is algebraically identical to Egger (same WLS regression, swapped labels),
-  // so draw the Egger line only when FAT-PET is not present.
-  const W = 500, legend = legendRows(funnelLegend(BANDS, options.petpeese ? null : egger, options.petpeese ?? null, T), W - 40);
+  const W = 500, legend = legendRows(funnelLegend(BANDS, options.petpeese ?? null, T), W - 40);
   const margin = { top: legendTop(legend) + 5, right: 20, bottom: 52, left: 60 };
   const H = 400 + legend.length * LEGEND_ROW_H;
   const iW = W - margin.left - margin.right;
@@ -1634,7 +1611,6 @@ export function drawFunnel(studies, m, profile, options = {}) {
   if (isFinite(pooled)) funnelDrawPooledLine(svg, x, y, seMax, pooled, T);
   funnelDrawStudies(svg, studies, x, y, dotFill, dotStroke, dotFillImp, dotStrImp, profile);
   if (options.petpeese) funnelDrawPeeseLines(svg, options.petpeese, studies, x, y, T, _funnelClipId);
-  else funnelDrawEggerLine(svg, egger, studies, x, y, T, _funnelClipId);
   funnelDrawAxesAndLabels(svg, x, y, margin, H, iW, iH, profile, borderClr, fgColor);
   drawLegendRows(svg, legend, margin.left + iW / 2, T);
 

@@ -371,8 +371,9 @@ export function withoutEstimatedRow({ withoutEstimated: rest, profile, studies, 
 
 // The papers whose methods gave the values, by their keys in citations.js. Log-normal data: the methods for normal data are used on the logarithms
 // (Shi, Tong et al., 2020, section 2), and both the mean and the SD that come back depend on the mean and the SD of the logarithms
-export function conversionWorks({ studies, profile }) {
-  const works = new Set();
+// excluded: a study that is left out because of the test is named in the reports, with that reason
+export function conversionWorks({ studies, profile, excluded = [] }) {
+  const works = new Set(excluded.some(e => e.skewed) ? ["SHI_TEST"] : []);
   for (const c of wereConverted(studies).flatMap(s => inUse(s, profile)).filter(isEstimated)) {
     const log = c.dist === "lognormal";
     if (log || c.meanFrom === "quantiles") works.add("LUO");
@@ -893,7 +894,7 @@ export function figureTexts(args) {
     robTraffic:  ["Risk-of-bias traffic-light plot", ""],
     robSummary:  ["Risk-of-bias summary plot", ""],
     bubble: moderator => [`Bubble plot of ${moderator || "meta-regression moderator"} against ${label}`,
-      reg?.isGLMM ? regressionBubbleNote(reg) : "Line = meta-regression fit. Point area proportional to random-effects weight."],
+      regressionBubbleNote(reg, args.ls)],
   };
 }
 
@@ -937,8 +938,8 @@ export function studyTableData(args) {
   const weightNote = m.isGLMM ? glmmTableNote(m) : showFEcol ? "RE and FE weights shown." : `${m.isMH ? "Mantel-Haenszel" : "Peto"} weights shown.`;
   const note = `Effect size = ${profile.label}. SE = standard error. CI = confidence interval. ${weightNote}`
     + (studies.some(d => d.filled) ? " Trim-and-fill imputed rows are included." : "")
-    // Rows of the input table that give no study, with the reasons shown below the table. Labels are typed by the user: the note is plain text
-    + (excluded.length ? ` Left out: ${excluded.map(e => `${e.label} (${e.reason})`).join("; ")}.` : "");
+    // Rows of the input table that give no study, with the reasons shown below the table, without the advice there. Labels are typed by the user: the note is plain text
+    + (excluded.length ? ` Left out: ${excluded.map(e => `${e.label} (${e.report ?? e.reason})`).join("; ")}.` : "");
 
   const filled = studies.map(d => !!(d.filled));
 
@@ -1011,8 +1012,17 @@ export const REG_GLMM_FITTED_NOTE = "<em>y</em>ᵢ = estimate of each study by i
   + "<em>ŷ</em>ᵢ = value of the meta-regression for the study; <em>e</em>ᵢ = <em>y</em>ᵢ − <em>ŷ</em>ᵢ. Standardized residuals are not calculated with a GLMM.";
 
 // Below a bubble plot. With several moderators it is a partial residual plot (drawPartialResidualBubble() in plots.js)
-export function regressionBubbleNote(reg) {
-  if (!reg?.isGLMM) return "";
+// ls: a location-scale model, whose plots take the place of those of the regression
+export function regressionBubbleNote(reg, ls) {
+  const modTests = (ls ? ls.locModTests : reg?.modTests) ?? [];
+  if (ls || !reg?.isGLMM) {
+    const area = `Point area proportional to ${ls ? "1/(variance + mean τ²)" : "random-effects weight"}.`, crossed = modTests.some(t => t.interaction && t.colIdxs.length);
+    const model = !ls && reg?.isClustered && !crossed ? " The band is not cluster-robust." : "";
+    if (modTests.length < 2) return `Line and band = the ${ls ? "location model" : "meta-regression"} and its confidence interval.${model} ${area}`;
+    return "The points are partial residuals: the residual of each study plus the effect of this moderator. Line = the effect of this moderator, placed at the weighted mean of the residuals"
+      + (crossed ? ". Interactions are not included in the points and the line, and there is no band." : "; band = its confidence interval with the other moderators at their weighted mean.")
+      + `${model} ${area}`;
+  }
   if (reg.modTests.length < 2) return `Line and band = the GLMM meta-regression and its confidence interval. ${GLMM_MARKER_NOTE}`;
   const crossed = reg.colKinds.some(kind => kind === "categories" || kind === "interaction");
   return "The points are partial residuals: the residual of each study plus the effect of this moderator. Line = the effect of this moderator in the GLMM, placed at the mean of the residuals"

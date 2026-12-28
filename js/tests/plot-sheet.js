@@ -61,7 +61,7 @@ const FUNNEL = {
 };
 const funnels = ({ line, curve }) => {
   const both = [{ name: "FAT-PET", key: "FAT-PET", ...line }, { name: "PEESE", key: "PEESE", ...curve }];
-  return { "funnel": both, "funnel with contours": both, "funnel with Egger's line": [{ name: "Egger", key: "Egger", ...line }] };
+  return { "funnel": both, "funnel with contours": both };
 };
 const LINES = {
   groups: {
@@ -201,8 +201,7 @@ function plots(name, theme, page) {
   const qq = blom(r.qqResiduals.map((v, i) => [r.qqLabels[i], v]).sort((a, b) => a[1] - b[1])).map(([[label, v], q]) => [label, q, v]);
   const [last, list] = [(r.cumulativeStudies ?? []).length - 1, [
     ["forest", "forestPlot", () => P.drawForest(all, m, forest), { ...intervals, rules: true, at: ofStudy(onPage(byGroup), yi), rows: forestRows, upright: [] }],
-    ["funnel", "funnelPlot", () => P.drawFunnel(all, m, profile, { egger: r.egger, petpeese: r.petpeese, ...t }), { ...funnel, upright: [pooled], arms: pooled }],   // as the app does: FAT-PET is Egger's line
-    LINES[name]?.["funnel with Egger's line"] && ["funnel with Egger's line", "funnelPlot", () => P.drawFunnel(all, m, profile, { egger: r.egger, ...t }), { ...funnel, upright: [pooled], arms: pooled }],
+    ["funnel", "funnelPlot", () => P.drawFunnel(all, m, profile, { petpeese: r.petpeese, ...t }), { ...funnel, upright: [pooled], arms: pooled }],
     ["funnel with contours", "funnelPlot", () => P.drawFunnel(all, m, profile, { contours: true, petpeese: r.petpeese, ...t }), { ...funnel, upright: [pooled], arms: 0 }],
     ["influence", "influencePlot", () => P.drawInfluencePlot(r.influence, t), { x: same, y: same, at: ofStudy(r.influence, d => d.hat, d => d.cookD) }],
     ["Baujat", "baujatPlot", () => P.drawBaujatPlot(r.baujatResult, profile, t), { x: same, y: same, at: ofStudy(r.baujatResult.points, d => d.x, d => d.influence) }],

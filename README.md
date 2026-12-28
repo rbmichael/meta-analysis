@@ -180,7 +180,7 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 | Caterpillar plot | Studies sorted by effect size with their CIs; group colour-coding. Paginated. |
 | P-curve | Distribution of significant p-values with right-skew and flatness tests. |
 | P-uniform | Publication-bias-corrected effect size estimate. |
-| RoB traffic light | Per-study, per-domain risk-of-bias ratings as a colour-coded grid. Paginated (30 studies a page). |
+| RoB traffic light | Per-study, per-domain risk-of-bias ratings as a colour-coded grid. Paginated. |
 | RoB summary | Stacked bar chart showing domain-level rating distributions. |
 | GOSH plot | Fixed-effect μ̂ and I² for every non-empty subset of studies. All subsets for k ≤ 15, a random sample for k = 16 to 30. |
 | Profile likelihood (τ²) | Profile log-likelihood curve for τ² with a CI from likelihood-ratio inversion (LRT). x-axis toggles between τ² and τ. ML/REML only. |

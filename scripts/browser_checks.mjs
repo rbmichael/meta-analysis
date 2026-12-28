@@ -1785,6 +1785,27 @@ async function pointsByKeys(t, page, kb) {
       tip: tt.style.opacity === "1" && words(tt.textContent).startsWith(words(el.getAttribute("aria-label").split(",")[0])) && Math.abs(tip.top - r.top) < 120,
       page: document.getElementById("forestNav").textContent.match(/Page \d+/)?.[0] };
   });
+  // A plot that is wider than its place: on its box ← and → scroll it, and do not turn the page, also at the end. Without the focus there they turn the page
+  const box = () => page.evaluate(() => { const b = document.getElementById("forestPlot").parentElement;
+    return { left: b.scrollLeft, end: b.scrollLeft >= b.scrollWidth - b.clientWidth - 1, stop: b.matches("[data-scrollbox]"), page: document.getElementById("forestNav").textContent.match(/Page \d+/)?.[0] }; });
+  await page.evaluate(() => { document.getElementById("forestPlot").parentElement.style.width = "400px"; });
+  await page.waitFor("the box of the forest plot that scrolls", () => document.getElementById("forestPlot").parentElement.matches("[data-scrollbox]"));
+  await kb.focus(".plot-scroll:has(> #forestPlot)");
+  await kb.press("ArrowRight");
+  await page.waitFor("the forest plot to scroll", () => document.getElementById("forestPlot").parentElement.scrollLeft > 0, { ms: 3000 }).catch(() => {});
+  const scrolled = await box();
+  if (!(scrolled.left > 0) || scrolled.page !== "Page 1") await t.fail("keyboard", `→ on the box of the forest plot: scrolled ${scrolled.left} px, ${scrolled.page}`, page);
+  await page.evaluate(() => { document.getElementById("forestPlot").parentElement.scrollTo({ left: 1e4, behavior: "instant" }); });
+  await kb.press("ArrowRight");
+  await kb.settle();
+  const atEnd = await box();
+  if (!atEnd.end || atEnd.page !== "Page 1") await t.fail("keyboard", `→ at the end of the box of the forest plot: ${atEnd.page}`, page);
+  await page.evaluate(() => { const b = document.getElementById("forestPlot").parentElement; b.style.width = ""; b.scrollTo({ left: 0, behavior: "instant" }); document.activeElement.blur(); });
+  for (const [key, want] of [["ArrowRight", "Page 2"], ["ArrowLeft", "Page 1"]]) {
+    await kb.press(key);
+    const { page: now } = await box();
+    if (now !== want) await t.fail("keyboard", `${key} without the focus on a plot: ${now}, not ${want}`, page);
+  }
   for (const id of ["forestPlot", "caterpillarPlot"]) {
     await page.evaluate(id => document.querySelector(`#${id} [tabindex="0"]`).scrollIntoView({ block: "center", behavior: "instant" }), id);
     await kb.focus(`#${id} [tabindex="0"]`);

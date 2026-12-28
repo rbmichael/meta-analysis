@@ -9,15 +9,21 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
-- **Keyboard, plots:** each plot with points is now one Tab stop, so that one press passes it (two if the plot is wider than its place, because a box that scrolls is a stop too); before, every point was a stop, up to 5,000 in a GOSH plot. On a point, → and ↓ go to the next one, ← and ↑ to the one before, Home and End to the first and last, and the tooltip goes with the focus. There ← and → no longer turn the pages of the forest plot. Exported plot files and the HTML report have no Tab stops in their plots any more.
+- **Keyboard, plots:** each plot with points is now one Tab stop, so that one press passes it (two if the plot is wider than its place, because a box that scrolls is a stop too); before, every point was a stop, up to 5,000 in a GOSH plot. On a point, → and ↓ go to the next one, ← and ↑ to the one before, Home and End to the first and last, and the tooltip goes with the focus. There ← and → no longer turn the pages of the forest plot, nor do they on a plot that scrolls sideways: they scroll it. Exported plot files and the HTML report have no Tab stops in their plots any more.
 - **Cumulative forest plot:** at the right of each step it now prints the confidence interval after the estimate, under the heading "Effect [95% CI]" (with the chosen level), as the forest plot does. This is so on screen, in both reports and in the exported image files.
-- **Risk-of-bias plots:** both now have a title with the number of studies. The traffic light shows 30 studies a page, with the domain names and the legend on each, and page buttons below it; both reports include every page, and an exported image file holds the page that is shown. Before, it was one plot, which became very small on paper with many studies.
+- **Risk-of-bias plots:** both now have a title with the number of studies. The traffic light shows 30 studies a page, with the domain names and the legend on each, and page buttons below it. A new menu, **Studies per page**, changes the number. Both reports include every page, and an exported image file holds the page that is shown: with **All**, every study. Before, it was one plot, which became very small on paper with many studies.
 - **SMD paired:** a post-test SD that would come from skewed quantiles no longer leaves the study out if the post-test mean is reported. The effect type does not use this SD: it is estimated all the same, and the **±** window says that it changes no result.
 - **Guide:** the topic of each effect type that needs means or SDs now links to the topic on means and SDs from a median, SE or CI.
 - **Forest plot:** a study with a mean or SD that is estimated from the median, quartiles or range now has a dagger (†) after its name, and a line below the plot says what it means. This is so on screen, in both reports and in the exported image files.
-- **Reports:** the note of the study table, in the HTML and Word reports, now names every row of the input table that was left out, with the reason. Before, only the screen said so.
+- **Reports:** the note of the study table, in the HTML and Word reports, now names every row of the input table that was left out, with the reason. Before, only the screen said so. If the reason is a significant skewness test, the reference list has its paper.
 - **CSV import, decimal comma:** if a column has values such as 1,000, which may be meant as a thousand, and none such as 0,512 that shows them to be decimals, the preview now asks to check the separators. The decimal comma stays chosen.
 - **CSV import, effect type:** in a file of one group with a median and no mean, columns of an SE or CI beside a column of an effect size (such as `hr`, `or` or `yi`) no longer count towards a type that needs means, as they can belong to that effect. Quartiles and ranges still count.
+- **Page buttons:** they look the same below every plot, also in Multivariate mode.
+
+### Fixed
+- **Bubble plots:** the text below a partial-residual plot said that the other moderators are held at zero. They are at their weighted mean, as the band always was. The text now says so, and what the points, line and band are; it is the same on screen and in both reports. A moderator or category with a "×" in its name is no longer taken for an interaction, for which there is no band.
+- **p-uniform plot of a ratio (such as OR or RR):** with one significant study, the axis could have labels such as "0 0 0 1". It now has powers of ten.
+- **SMD paired:** with q1 = q3 for the post-test, a warning said that the estimate can be far off, also if only the SD was estimated, which this effect type does not use.
 
 ---
 

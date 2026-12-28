@@ -630,7 +630,7 @@
               </label>
             </div>
             <div class="plot-scroll"><svg id="forestPlot" role="img" aria-label="Forest plot" width="900" height="420"></svg></div>
-            <div id="forestNav"></div>
+            <div id="forestNav" class="forest-nav"></div>
             <p class="plot-note" id="forestNote" hidden></p>
           </div>
         </div>
@@ -812,7 +812,7 @@
               </label>
             </div>
             <div class="plot-scroll"><svg id="blupPlot" role="img" aria-label="BLUP caterpillar plot" width="560"></svg></div>
-            <div id="blupNav"></div>
+            <div id="blupNav" class="forest-nav"></div>
           </div>
           <div class="plot-block" id="baujatPlotBlock" style="display:none">
             <h4 class="plot-label">Baujat plot<button class="help-btn" data-help="diag.baujat" title="Help">?</button></h4>
@@ -886,7 +886,7 @@
               </label>
             </div>
             <div class="plot-scroll"><svg id="cumulativePlot" role="img" aria-label="Cumulative forest plot" width="900" height="420"></svg></div>
-            <div id="cumulativeForestNav"></div>
+            <div id="cumulativeForestNav" class="forest-nav"></div>
             <p class="plot-note" id="cumulativeNote" hidden></p>
           </div>
           <div class="plot-block" id="cumulativeFunnelBlock" style="display:none">
@@ -936,7 +936,7 @@
               </label>
             </div>
             <div class="plot-scroll"><svg id="caterpillarPlot" role="img" aria-label="Caterpillar plot" width="520" height="400"></svg></div>
-            <div id="caterpillarNav"></div>
+            <div id="caterpillarNav" class="forest-nav"></div>
           </div>
         </details>
 
@@ -1019,9 +1019,18 @@
               <button class="export-btn" data-target="robTrafficLight" data-format="svg">SVG</button>
               <button class="export-btn" data-target="robTrafficLight" data-format="png">PNG</button>
               <button class="export-btn" data-target="robTrafficLight" data-format="tiff">TIFF</button>
+              <label class="forest-pagesize-label">
+                Studies per page
+                <select id="robPageSize" aria-label="Studies per page, risk-of-bias traffic light">
+                  <option value="20">20</option>
+                  <option value="30" selected>30</option>
+                  <option value="50">50</option>
+                  <option value="all">All</option>
+                </select>
+              </label>
             </div>
             <div class="plot-scroll"><svg id="robTrafficLight" role="img" aria-label="Risk of bias traffic light" width="500" height="400"></svg></div>
-            <div id="robTrafficLightNav"></div>
+            <div id="robTrafficLightNav" class="forest-nav"></div>
           </div>
           <div class="plot-block" id="robSummaryBlock">
             <h4 class="plot-label">Risk-of-bias summary</h4>
@@ -1417,7 +1426,7 @@
             <tr><td>Caterpillar plot</td><td>Studies sorted by effect size with their CIs; group colour-coding. Paginated.</td></tr>
             <tr><td>P-curve</td><td>Distribution of significant <em>p</em>-values with right-skew and flatness tests.</td></tr>
             <tr><td>P-uniform</td><td>Publication-bias-corrected effect size estimate.</td></tr>
-            <tr><td>RoB traffic light</td><td>Per-study, per-domain ratings as a colour-coded grid. Paginated (30 studies a page).</td></tr>
+            <tr><td>RoB traffic light</td><td>Per-study, per-domain ratings as a colour-coded grid. Paginated.</td></tr>
             <tr><td>RoB summary</td><td>Stacked bar chart of domain-level rating distributions.</td></tr>
             <tr><td>Bubble plots</td><td>Meta-regression fit per numeric moderator, bubbles sized by weight (with a GLMM, by precision, 1/v<sub>i</sub>).</td></tr>
             <tr><td>GOSH plot</td><td>Graphical display of study heterogeneity: I² and μ̂ for every non-empty subset of studies. Reveals influential studies and heterogeneity patterns invisible to leave-one-out. All subsets for k ≤ 15, a random sample for k = 16 to 30.</td></tr>

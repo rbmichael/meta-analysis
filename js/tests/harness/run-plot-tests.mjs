@@ -17,6 +17,8 @@ import { computeStudies, runAnalysisHeadless } from "../analysis-headless.js";
 import { meta, influenceDiagnostics, baujat, blupMeta, pCurve, pUniform,
          metaRegression, profileLikTau2, bayesMeta, cumulativeMeta, compute } from "../../stats/analysis.js";
 import { goshCompute } from "../../stats/gosh.js";
+import { effectProfiles } from "../../core/profiles.js";
+import { regressionBubbleNote } from "../../io/sections.js";
 import { textWidth } from "../../plots/plotHelpers.js";
 import {
   drawForest, drawFunnel,
@@ -758,6 +760,32 @@ export function runPlotTests() {
     expect(`REML, ${transform}: the line at 3 values, as in R`, BCG_CURVES.x.every((v, i) => near(plot.lineAt(xPx(v)), line[i])));
     expect(`REML, ${transform}: the band at 3 values, as in R`, BCG_CURVES.x.every((v, i) => { const [lo, hi] = plot.bandAt(xPx(v)); return near(lo, lower[i]) && near(hi, upper[i]); }));
     expect(`REML, ${transform}: the points, as in R`, plot.circles.length === y.length && plot.circles.every((c, i) => near(c.y, y[i])));
+  }
+
+  console.log('--- A moderator with × in its name is not an interaction ---');
+  {
+    const named = bcgCurve.map(s => ({ ...s, mods: { ...s.mods, 'dose×freq': s.mods.ablat } }));
+    const mods = [{ key: 'dose×freq', type: 'continuous' }, { key: 'year', type: 'continuous' }], cross = [{ name: 'dose×freq×year', termA: 'dose×freq', termB: 'year' }];
+    const bands = reg => mods.map(({ key }) => { const wrap = document.body.appendChild(document.createElement('div')); drawPartialResidualBubble(reg.studiesUsed, reg, { name: key, transform: 'linear' }, wrap);
+      const n = wrap.querySelectorAll('path[stroke="none"][clip-path]').length; wrap.remove(); return n; }).join();
+    const plain = metaRegression(named, mods, 'REML', 'normal', { alpha: 0.05 }), crossed = metaRegression(named, mods, 'REML', 'normal', { alpha: 0.05, interactions: cross });
+    const clustered = metaRegression(named.map((s, i) => ({ ...s, cluster: `c${i % 5}` })), mods, 'REML', 'normal', { alpha: 0.05 }), noBand = 'and there is no band', robust = 'The band is not cluster-robust.';
+    expect('without an interaction: a band in both plots, and the note says so', bands(plain) === '1,1' && regressionBubbleNote(plain).includes('band = its confidence interval') && !regressionBubbleNote(plain).includes(noBand));
+    expect('with an interaction: no band, and the note says so', crossed.modTests.length === 3 && bands(crossed) === '0,0' && regressionBubbleNote(crossed).includes(noBand));
+    expect('with clusters the note says that the band is not cluster-robust, and only then', clustered.isClustered && regressionBubbleNote(clustered).includes(robust) && ![plain, crossed].some(r => regressionBubbleNote(r).includes(robust)));
+  }
+
+  console.log('--- An axis of a ratio that is too wide for its numbers ---');
+  // p-uniform with one study, z = 2 and SE = 1: its lower limit is log OR = -1140.68, and exp() of that is 0
+  for (const [low, high, name] of [[-1140.6831966364043, 10.160707840858581, 'p-uniform, one study'], [-4556.389785464757, 10.26, 'z = 1.97'], [-10, 800, 'an upper limit of Infinity']]) {
+    document.body.insertAdjacentHTML('beforeend', '<svg id="pUniformPlot" width="500" height="170"></svg>');
+    drawPUniform({ k: 1, estimate: (low + high) / 2, ciLow: low, ciHigh: high }, { RE: 0.2, ciLow: -0.1, ciHigh: 0.5 }, effectProfiles.OR, {});
+    const svg = document.getElementById('pUniformPlot'), ticks = [...svg.querySelectorAll('.tick')].map(t => [t.textContent, +t.getAttribute('transform').match(/[\d.]+/)[0]]);
+    const one = ticks.find(([text]) => text === '1'), others = ticks.filter(t => t !== one), power = text => +/^1e(-?\d+)$/.exec(text)?.[1];
+    const perPower = others.map(([text, x]) => (x - one?.[1]) / power(text));
+    expect(`${name}: every tick is 1 or a power of ten, none twice, at its place (${ticks.map(t => t[0]).join(' ')})`, !!one && others.length >= 2 && new Set(ticks.map(t => t[0])).size === ticks.length
+      && perPower.every(v => v > 0 && Math.abs(v / perPower[0] - 1) < 0.02));
+    svg.remove();
   }
 
   console.log('--- Bubble plots: the band and the curve stay in the plot area ---');

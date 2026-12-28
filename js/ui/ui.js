@@ -1120,6 +1120,13 @@ document.getElementById("cumulativeForestPageSize").addEventListener("change", (
   }
 });
 
+document.getElementById("robPageSize").addEventListener("change", () => {
+  if (!robOfRun) return;
+  robOfRun.pageSize = _robPageSize();
+  robOfRun.page = 0;
+  renderRobNav(_drawRoBTrafficLightPage(0).totalPages);
+});
+
 document.getElementById("forestPageSize").addEventListener("change", () => {
   if (!forestPlot.args) return;
   forestPlot.page = 0;
@@ -1140,7 +1147,7 @@ document.getElementById("forestPageSize").addEventListener("change", () => {
 // Ctrl/Cmd+Enter       — run analysis, switch to results
 // Ctrl/Cmd+Shift+C     — clear all study rows
 // Escape               — close help popover
-// ← / → (results view) — paginate forest plot
+// ← / → (results view) — paginate forest plot, unless the focus is on a point of a plot or on a box that scrolls sideways
 document.addEventListener("keydown", e => {
   const tag = (document.activeElement?.tagName ?? "").toUpperCase();
   const inEditable = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT"
@@ -1186,6 +1193,8 @@ document.addEventListener("keydown", e => {
   // plot they go to the next point). ↑ / ↓ are left to scroll the page.
   if (inEditable || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
   if (_outputSection.style.display === "none") return;
+  const box = document.activeElement;                    // a box that scrolls sideways (ui-scroll.js) keeps them, also at its end
+  if (box?.matches("[data-scrollbox]") && box.scrollWidth - box.clientWidth > 1) return;
 
   if (e.key === "ArrowRight") {
     const btn = document.getElementById("forestNext");
@@ -1422,7 +1431,7 @@ function standardReportArgs() {
     cumForestOptions:   paged(args.cumForestOptions, cumForestPlot.page),
     caterpillarOptions: paged(args.caterpillarOptions, caterpillarPlot.page),
     blupOptions:        blupPlot.result ? { result: blupPlot.result, pageSize: blupPlot.pageSize, currentPage: blupPlot.page } : undefined,
-    robOptions:         robOfRun ? { studies: robOfRun.studies, domains: robOfRun.domains, data: robOfRun.data, currentPage: robOfRun.page } : undefined,
+    robOptions:         robOfRun ? { studies: robOfRun.studies, domains: robOfRun.domains, data: robOfRun.data, pageSize: robOfRun.pageSize, currentPage: robOfRun.page } : undefined,
     gosh:      goshState.result ?? args.gosh,             // may have been computed after the run
     goshXAxis: document.getElementById("goshXAxis")?.value ?? args.goshXAxis ?? "I2",
     plotTheme: appState.plotTheme,
@@ -2472,7 +2481,7 @@ const cumForestPlot = {
 };
 
 const funnelPlot = {
-  args:     null,           // [studies, m, egger, profile] — cached for mode toggle
+  args:     null,           // [studies, m, profile] — cached for mode toggle
   contours: false,
 };
 
@@ -2510,7 +2519,7 @@ const robPlotState    = {        // what is typed now
   domains: [],  // string[] — ordered domain names
   data:    {},  // { [studyLabel]: { [domain]: "Low"|"Some concerns"|"High"|"NI"|"" } }
 };
-let robOfRun = null;             // { studies, domains, data, page } of the last run: what the plots and the reports show
+let robOfRun = null;             // { studies, domains, data, pageSize, page } of the last run: what the plots and the reports show
 
 // Without prototypes, because a study or a domain may be named "constructor" or "__proto__"
 function _copyRatings(data) {
@@ -2518,9 +2527,10 @@ function _copyRatings(data) {
   for (const [label, ratings] of Object.entries(data ?? {})) copy[label] = Object.assign(Object.create(null), ratings);
   return copy;
 }
+const _robPageSize = () => { const raw = document.getElementById("robPageSize").value; return raw === "all" ? Infinity : +raw; };
 function _drawRoBTrafficLightPage(page) {
-  const { studies, domains, data } = robOfRun;
-  return drawRoBTrafficLight(studies, domains, data, { page, theme: appState.plotTheme });
+  const { studies, domains, data, pageSize } = robOfRun;
+  return drawRoBTrafficLight(studies, domains, data, { page, pageSize, theme: appState.plotTheme });
 }
 function _drawRoBPlots() {
   if (!robOfRun) return;
@@ -2589,13 +2599,10 @@ function _drawBubblePlots() {
       wrap.append(exportDiv, box);
       box.append(bubbleSvg);
     }
-    const text = regressionBubbleNote(bubbleResult) || (usePartialBubble ? "Partial residual plot — other predictors held at zero (residuals)." : "");
-    if (text) {
-      const note = document.createElement("p");
-      note.className = "reg-note";
-      note.textContent = text;
-      wrap.appendChild(note);
-    }
+    const note = document.createElement("p");
+    note.className = "reg-note";
+    note.textContent = bubblePlotState.note;
+    wrap.appendChild(note);
   });
 }
 
@@ -2608,7 +2615,7 @@ function redrawCachedPlots() {
     renderForestNav(totalPages);
   }
   if (funnelPlot.args) {
-    drawFunnel(...funnelPlot.args, { egger: funnelPlot.egger, contours: funnelPlot.contours, petpeese: funnelPlot.petpeese, theme });
+    drawFunnel(...funnelPlot.args, { contours: funnelPlot.contours, petpeese: funnelPlot.petpeese, theme });
   }
   if (cumForestPlot.args) {
     const { totalPages } = redrawCumForest();
@@ -2670,7 +2677,7 @@ document.querySelectorAll(".funnel-mode-btn").forEach(btn => {
       b.classList.toggle("active", b === btn);
       b.setAttribute("aria-pressed", String(b === btn));
     });
-    drawFunnel(...funnelPlot.args, { egger: funnelPlot.egger, contours: funnelPlot.contours, petpeese: funnelPlot.petpeese, theme: appState.plotTheme });
+    drawFunnel(...funnelPlot.args, { contours: funnelPlot.contours, petpeese: funnelPlot.petpeese, theme: appState.plotTheme });
   });
 });
 
@@ -3596,11 +3603,13 @@ function _renderForestAndBubbles(ctx) {
     residuals:   ls.residuals,
     studiesUsed: ls.studiesUsed,
     rankDeficient: ls.rankDeficient,
+    modTests:    ls.locModTests,
   } : reg;
   bubblePlotState.bubbleResult     = _withNumbers(bubbleResult);
   bubblePlotState.moderators       = moderators.filter(mod => mod.type === "continuous");
   bubblePlotState.usePartialBubble = moderators.length > 1;
   bubblePlotState.profile          = profile;
+  bubblePlotState.note             = regressionBubbleNote(reg, ls);
   _drawBubblePlots();
 
   // ── Forest plot ───────────────────────────────────────────────────────────────
@@ -3644,10 +3653,9 @@ function _renderForestAndBubbles(ctx) {
 
   // ── Funnel plot ───────────────────────────────────────────────────────────────
   funnelPlot.args = [all, m, profile];
-  funnelPlot.egger = egger;
   funnelPlot.petpeese = petpeese;
   drawIfVisible("pubBiasSection", () => {
-    drawFunnel(...funnelPlot.args, { egger: funnelPlot.egger, contours: funnelPlot.contours, petpeese: funnelPlot.petpeese, theme: appState.plotTheme });
+    drawFunnel(...funnelPlot.args, { contours: funnelPlot.contours, petpeese: funnelPlot.petpeese, theme: appState.plotTheme });
   });
 
   // ── BLUPs, Baujat, QQ, Radial, L'Abbé ────────────────────────────────────────
@@ -3737,7 +3745,7 @@ function _renderForestAndBubbles(ctx) {
   const elRobSection = document.getElementById("robSection");
   const hasRoB = robPlotState.domains.length > 0 && studies.length > 0;
   elRobSection.style.display = hasRoB ? "" : "none";
-  robOfRun = hasRoB ? { studies, domains: [...robPlotState.domains], data: _copyRatings(robPlotState.data), page: 0 } : null;
+  robOfRun = hasRoB ? { studies, domains: [...robPlotState.domains], data: _copyRatings(robPlotState.data), pageSize: _robPageSize(), page: 0 } : null;
   if (hasRoB) drawIfVisible("robSection", _drawRoBPlots);
 
   // ── Validation warnings + run-state badges ────────────────────────────────────

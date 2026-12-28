@@ -303,6 +303,20 @@ chk("the page on screen comes back after the reports", $("robTrafficLight").oute
 await run();
 openRob();
 chk("page 1 after a run", titleOf("robTrafficLight")?.endsWith("(page 1 of 3)") && robNav().includes("Page 1 of 3"), titleOf("robTrafficLight"));
+const allPages = [];
+for (const [size, pages] of [["20", 4], ["50", 2], ["all", 1]]) {
+  $("robNext")?.click();
+  choose("robPageSize", size);
+  const now = await pagesOf(), first = titleOf("robTrafficLight");
+  allPages.push(`${size}: ${first} / ${now.html.length} / ${now.word}`);
+  chk(`${size} studies per page: from page 1, and as many pages in both reports`, first === `Risk of bias — k = 65${pages > 1 ? ` (page 1 of ${pages})` : ""}` && now.html.length === pages && now.word === pages
+    && eachOnce(now.html.flatMap(namesIn), 65) && robNav().includes(`of ${pages}`) === pages > 1, allPages.at(-1));
+}
+chk("  All: one image has every study", eachOnce(namesIn($("robTrafficLight")), 65));
+await run();
+openRob();
+chk("  the choice stays after a run", eachOnce(namesIn($("robTrafficLight")), 65) && $("robPageSize").value === "all", titleOf("robTrafficLight"));
+choose("robPageSize", "30");
 $("robNext")?.click();
 fill("OR", many(5));
 await run();

@@ -114,8 +114,10 @@ console.log("--- Rows of the table that are left out ---");
   await load(studies);
   await run();
   const shown = [...$("validationWarnings").textContent.matchAll(/(Smith 2001|Jones 2003|C <b>& <em>x<\/em>): (.*?)\. This row is left out\./g)];
-  chk("left out: three rows on screen, one for the skewness", shown.length === 3 && /skew/i.test(shown[1]?.[2]), $("validationWarnings").textContent);
-  const line = `Left out: ${shown.map(([, label, reason]) => `${label} (${reason})`).join("; ")}.`;
+  // The reasons of the screen, but for skewed data the reports name the test instead of the advice on what to choose
+  const SKEWED = "group 1: The data are significantly skewed", ADVICE = `${SKEWED}, so nothing is estimated. You can choose to estimate anyway, but the result can be far off`;
+  chk("left out: three rows on screen, one for the skewness", shown.length === 3 && shown[1][2] === ADVICE, $("validationWarnings").textContent);
+  const line = `Left out: ${shown.map(([, label, reason]) => `${label} (${reason === ADVICE ? `${SKEWED} in the test of Shi et al., 2023, so nothing is estimated` : reason})`).join("; ")}.`;
   await has("left out, in the order of the table", line);
   await load(studies.filter(s => /^S\d/.test(s.study)));
   await run();

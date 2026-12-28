@@ -61,8 +61,8 @@
   fill: var(--fg-muted);
 }
 
-/* ---- Forest plot page navigation ---- */
-#forestNav {
+/* ---- Page buttons below a plot ---- */
+.forest-nav {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -71,20 +71,20 @@
   color: var(--fg-muted);
 }
 
-#forestNav button {
+.forest-nav button {
   padding: 3px 10px;
   background: transparent;
   border-radius: var(--radius-xs);
   font-size: 0.9em;
 }
 
-#forestNav button:hover:not(:disabled) {
+.forest-nav button:hover:not(:disabled) {
   background: var(--bg-surface-hover);
   color: var(--fg);
   border-color: var(--border-hover);
 }
 
-#forestNav button:disabled {
+.forest-nav button:disabled {
   color: var(--fg-disabled);
   border-color: var(--border-disabled);
   cursor: default;

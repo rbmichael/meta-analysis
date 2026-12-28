@@ -198,6 +198,15 @@ await load(of("SMD_paired", [prePost({ post: SKEWED })]));
 chk("SMD_paired, skewed post-test quartiles beside a typed mean: the study stays", !left().length && messages().every(m => !/skew|far off/i.test(m)) && at(1, "sd_post").dataset.from === "quantiles"
   && at(1, "m_post").value === "8" && studies()[0]?.converted[0].skew.significant, `${messages().join(" ")} ${state(at(1, "sd_post"))}`);
 const estimatedSD = studies()[0];
+// q1 = q3: no test is possible. A warning if the estimate counts, none if it does not
+const flat = { min: "1", q1: "5", med: "5", q3: "5", max: "9" }, noTestText = () => messages().filter(m => /could not be tested/.test(m)).length;
+await load(of("SMD_paired", [prePost({ post: flat })]));
+chk("  q1 = q3: no warning about an SD that changes no result", !left().length && !noTestText() && studies().length === 1, messages().join(" "));
+await load(of("SMD_paired", [prePost({ post: flat }, { m_post: "" })]));
+chk("    but one if the mean comes from the same values", !left().length && noTestText() === 1, messages().join(" "));
+await load(of("SMCC", [prePost({ post: flat })]));
+chk("    and with a type that uses the SD", !left().length && noTestText() === 1, messages().join(" "));
+await load(of("SMD_paired", [prePost({ post: SKEWED })]));
 await load(of("SMD_paired", [prePost({}, { sd_post: "99" })]));
 chk("  with the yi and vi of any typed post-test SD", !!estimatedSD && estimatedSD.yi === studies()[0].yi && estimatedSD.vi === studies()[0].vi && estimatedSD.sd_post !== 99, `${estimatedSD?.yi} ${studies()[0].yi}`);
 await load(of("SMD_paired", [prePost({ post: SKEWED }, { m_post: "" })]));
@@ -1084,10 +1093,10 @@ await show("MD", MIXED);
 fill("OR");
 await run();
 chk("another effect type: nothing is left", await everywhere(NOTHING) && !document.querySelector(".conversion-table"));
-// A study that is left out, because its data are skewed, is in no result, and the paper of the test is not cited. Both reports name it once, with the reason
+// A study that is left out, because its data are skewed, is in no result. Both reports name it once, with the reason, and cite the paper of the test; the advice is only on screen
 const without = await show("MD", [...TYPED, T("skewed one", { 1: { q1: "1", med: "1.2", q3: "9" } }, { n1: "200" })]);
-chk("a study that is left out is in no result", await everywhere(NOTHING) && !screenText("results").includes("skewed one") && !screenText("studyTable").includes("skewed one") && without.every(t => cited(t) === ""), screenText("results").slice(0, 300));
-chk("  and both reports name it once, as left out", without.every(t => t.split("skewed one").length === 2 && /Left out: skewed one \([^|]*significantly skewed/.test(t)), without.map(t => t.slice(t.indexOf("skewed one") - 60, t.indexOf("skewed one") + 200)).join(" // "));
+chk("a study that is left out is in no result", await everywhere(NOTHING) && !screenText("results").includes("skewed one") && !screenText("studyTable").includes("skewed one") && without.every(t => cited(t) === "SHI_TEST"), `${without.map(cited)} ${screenText("results").slice(0, 300)}`);
+chk("  and both reports name it once, as left out", without.every(t => t.split("skewed one").length === 2 && t.includes("Left out: skewed one (group 1: The data are significantly skewed in the test of Shi et al., 2023, so nothing is estimated).") && !/estimate anyway/.test(t)) && messages().some(m => m.includes("You can also choose to estimate anyway") || m.includes("You can choose to estimate anyway")), without.map(t => t.slice(t.indexOf("skewed one") - 60, t.indexOf("skewed one") + 200)).join(" // "));
 }
 }
 chk("no errors on the page", !pageErrors.length, pageErrors.join("; "));

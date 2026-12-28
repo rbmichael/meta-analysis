@@ -107,6 +107,14 @@ export function effectTicks(scale, profile, { count = 6, px = 11, horizontal = t
   const plain = () => ({ values: scale.ticks(count).filter(v => v >= d0 && v <= d1), label: v => { const t = transform(v); return Number.isFinite(t) ? tickLabel(+t.toPrecision(3)) : ""; } });
   if (!profile?.isTransformedScale) return { ...plain(), label: tickLabel };
   const t0 = transform(d0), t1 = transform(d1);
+  // So wide that an end is 0 or infinite as a number, such as exp(−1140), a limit of p-uniform with one study: powers of ten, from their exponents
+  if (profile.isLog && !(t0 > 0 && t1 < Infinity)) {
+    for (let n = count; n >= 1; n--) {
+      const list = d3.ticks(d0 / Math.LN10, d1 / Math.LN10, n).map(e => ({ v: e * Math.LN10, text: e === 0 ? "1" : `1e${e}` }));
+      if (list.every((tick, i) => !i || (horizontal ? Math.abs(scale(tick.v) - scale(list[i - 1].v)) >= (textWidth(tick.text, px) + textWidth(list[i - 1].text, px)) / 2 + 10 : true)))
+        return { values: list.map(tick => tick.v), label: v => list.find(tick => tick.v === v)?.text ?? "" };
+    }
+  }
   if (!Number.isFinite(t0) || !Number.isFinite(t1) || t0 === t1) return plain();
   const lo = Math.min(t0, t1), hi = Math.max(t0, t1), rising = t1 > t0;
   // The value whose back-transform is t
