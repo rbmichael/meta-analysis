@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.12.0] — 2026-12-29
 
 ### Changed
 - **Keyboard, plots:** each plot with points is now one Tab stop, so that one press passes it (two if the plot is wider than its place, because a box that scrolls is a stop too); before, every point was a stop, up to 5,000 in a GOSH plot. On a point, → and ↓ go to the next one, ← and ↑ to the one before, Home and End to the first and last, and the tooltip goes with the focus. There ← and → no longer turn the pages of the forest plot, nor do they on a plot that scrolls sideways: they scroll it. Exported plot files and the HTML report have no Tab stops in their plots any more.
