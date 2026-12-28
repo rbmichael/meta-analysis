@@ -3574,7 +3574,7 @@ SD is needed and the n is too small, only the median is given, or the SD would b
   <li>A table lists what each of these studies reports, the n, mean and SD that are used, and how they were found. It stands with
   the table of the studies.</li>
 </ul>
-<p>A study that is left out is not named in the reports, and the forest plot does not mark estimated studies.</p>
+<p>Both reports name each study that is left out, with the reason, in the note of the study table. The forest plot does not mark estimated studies.</p>
 
 <h4>Sessions and CSV files</h4>
 <p>Sessions and the saved work keep what you entered. A CSV file has a column for each value: <code>min</code>, <code>q1</code>,

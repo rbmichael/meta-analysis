@@ -892,7 +892,7 @@ export function figureTexts(args) {
 }
 
 export function studyTableData(args) {
-  const { studies, m, profile, ciLevel = "95" } = args;
+  const { studies, m, profile, ciLevel = "95", excluded = [] } = args;
   const widthCiLabel = ciLevel + "% CI";
   const hasWeights = !m.isGLMM;
   const isRE       = !m.isMH && !m.isPeto;
@@ -930,7 +930,9 @@ export function studyTableData(args) {
 
   const weightNote = m.isGLMM ? glmmTableNote(m) : showFEcol ? "RE and FE weights shown." : `${m.isMH ? "Mantel-Haenszel" : "Peto"} weights shown.`;
   const note = `Effect size = ${profile.label}. SE = standard error. CI = confidence interval. ${weightNote}`
-    + (studies.some(d => d.filled) ? " Trim-and-fill imputed rows are included." : "");
+    + (studies.some(d => d.filled) ? " Trim-and-fill imputed rows are included." : "")
+    // Rows of the input table that give no study, with the reasons shown below the table. Labels are typed by the user: the note is plain text
+    + (excluded.length ? ` Left out: ${excluded.map(e => `${e.label} (${e.reason})`).join("; ")}.` : "");
 
   const filled = studies.map(d => !!(d.filled));
 

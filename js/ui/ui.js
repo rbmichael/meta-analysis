@@ -3611,7 +3611,7 @@ function _renderForestAndBubbles(ctx) {
     permResult: permState.lastResult ?? null,
     ciLevel:   document.getElementById("ciLevel")?.value   ?? "95",
     mccMethod: document.getElementById("mccMethod")?.value ?? "none",
-    useTF, tfEstimator, tfReason, mAdjusted, missingCorrelation,
+    useTF, tfEstimator, tfReason, mAdjusted, missingCorrelation, excluded,
     sel: selResult, selLabel: selectionLabel(selModeVal, selPreset),
     gosh: goshState.result,
     goshXAxis: document.getElementById("goshXAxis")?.value ?? "I2",

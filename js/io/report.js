@@ -285,8 +285,8 @@ function sectionSubgroup(args, nextTable) {
 }
 
 function sectionStudyTable(args) {
-  const { studies, m, profile, nextTable, ciLevel } = args;
-  const d = studyTableData({ studies, m, profile, ciLevel: ciLevel ?? "95" });
+  const { studies, m, profile, nextTable, ciLevel, excluded } = args;
+  const d = studyTableData({ studies, m, profile, ciLevel: ciLevel ?? "95", excluded });
   const bodyRows = d.rows.map((r, i) => {
     const cls = d.filled[i] ? ' class="imputed"' : "";
     return `<tr${cls}>${r.map(c => `<td>${renderRich(c)}</td>`).join("")}</tr>`;
@@ -297,7 +297,7 @@ function sectionStudyTable(args) {
   const body = `<tbody>${keepTogether(bodyRows.join(""))}</tbody>`;
   const foot = `<tfoot>
     ${pooled}
-    <tr><td colspan="${ncols}"><span class="apa-note"><em>Note.</em> ${renderRich(d.note)}</span></td></tr>
+    <tr><td colspan="${ncols}"><span class="apa-note"><em>Note.</em> ${esc(d.note)}</span></td></tr>
   </tfoot>`;
   return `
 <section>

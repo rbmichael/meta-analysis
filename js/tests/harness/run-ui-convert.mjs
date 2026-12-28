@@ -997,9 +997,10 @@ await show("MD", MIXED);
 fill("OR");
 await run();
 chk("another effect type: nothing is left", await everywhere(NOTHING) && !document.querySelector(".conversion-table"));
-// A study that is left out, because its data are skewed, is not in the results: neither its name nor the paper of the test
-await show("MD", [...TYPED, T("skewed", { 1: { q1: "1", med: "1.2", q3: "9" } }, { n1: "200" })]);
-chk("a study that is left out is not named", await everywhere(t => NOTHING(t) && !t.includes("skewed")) && (await reports()).every(t => cited(t) === ""), screenText("results").slice(0, 300));
+// A study that is left out, because its data are skewed, is in no result, and the paper of the test is not cited. Both reports name it once, with the reason
+const without = await show("MD", [...TYPED, T("skewed one", { 1: { q1: "1", med: "1.2", q3: "9" } }, { n1: "200" })]);
+chk("a study that is left out is in no result", await everywhere(NOTHING) && !screenText("results").includes("skewed one") && !screenText("studyTable").includes("skewed one") && without.every(t => cited(t) === ""), screenText("results").slice(0, 300));
+chk("  and both reports name it once, as left out", without.every(t => t.split("skewed one").length === 2 && /Left out: skewed one \([^|]*significantly skewed/.test(t)), without.map(t => t.slice(t.indexOf("skewed one") - 60, t.indexOf("skewed one") + 200)).join(" // "));
 }
 }
 chk("no errors on the page", !pageErrors.length, pageErrors.join("; "));

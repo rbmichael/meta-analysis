@@ -478,7 +478,7 @@ function docStudyTable(args, ctx) {
   return [
     paraText("Study-Level Results", "Heading1"),
     ...apaTableDocx(ctx.nextTable(), d.subtitle,
-      d.headers, bodyRows, d.note),
+      d.headers, bodyRows, d.note, { plain: true }),   // the note has the labels of the rows left out
   ];
 }
 
