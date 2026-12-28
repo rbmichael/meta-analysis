@@ -112,8 +112,10 @@ function resultLines({ group, cellEls, els }) {
   const estimated = !result.problem && needed.some(key => result[`${key}From`] === "quantiles"), log = result.dist === "lognormal";
   if (result.skew) {
     const { t, crit, significant } = result.skew;
+    // An SD that the effect type does not use is estimated whatever the test says (needsSD in convert.js): nothing can be far off then
+    const unused = group.notUsed === "sd" && result.meanFrom !== "quantiles";
     const meaning = !significant ? `Not significant. This does not show that the data are ${log ? "log-normal" : "normal"}.`
-      : `Significant: the ${log ? "logarithms of the data" : "data"} are skewed.${estimated ? " Estimated anyway, so the result can be far off." : ""}`;
+      : `Significant: the ${log ? "logarithms of the data" : "data"} are skewed.${!estimated ? "" : unused ? " This SD changes no result." : " Estimated anyway, so the result can be far off."}`;
     lines.push([`Skewness test${log ? " of the logarithms" : ""}: value ${fmt(t)}, critical value ${fmt(crit)}. ${meaning}`]);
   } else if (estimated && !result.warning) {          // a warning says why there is none
     lines.push([`Not tested for skewness: ${"med" in result.values ? "these values give no test" : "the test needs the median"}.`]);

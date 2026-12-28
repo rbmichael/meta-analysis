@@ -110,7 +110,8 @@ export const HELP = {
            "minimum or maximum. Normal is the default. Log-normal is for values that are all above 0, with a long tail to " +
            "the right; the mean and SD are still those of the data, not of their logarithms.\n" +
            "A test looks for skewness, of the logarithms with log-normal. If it is significant, nothing is estimated, unless " +
-           "you choose to estimate also then. A test that is not significant does not show that the data are normal: in a " +
+           "you choose to estimate also then. The post-test SD of SMD paired, which changes no result, " +
+           "is estimated also then, unless the post-test mean is estimated from the same values. A test that is not significant does not show that the data are normal: in a " +
            "small group it often misses clear skewness.",
   },
 

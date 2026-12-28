@@ -404,6 +404,8 @@ export function conversionData({ studies, profile }) {
   const works = conversionWorks({ studies, profile }), estimated = wereConverted(studies).flatMap(study => inUse(study, profile).map(c => ({ study, c }))).filter(({ c }) => isEstimated(c));
   const name = ({ study, c }, ...more) => { const all = [c.name, ...more].filter(Boolean); return study.label + (all.length ? ` (${all.join("; ")})` : ""); };
   const significant = estimated.filter(({ c }) => c.skew?.significant), others = estimated.filter(({ c }) => c.skew && !c.skew.significant), untested = estimated.filter(({ c }) => !c.skew);
+  // The table also shows an estimated SD that is not used. Its own test can be significant, so "not significant" then says for which groups
+  const unusedTest = found.some(({ study, c }) => c.skew && isEstimated(c) && !estimated.some(f => f.study === study && f.c.key === c.key));
   const from = (key, source) => found.some(({ c }) => c[key] === source);
   // With log-normal data a mean needs the SD of the logarithms, and an SD their mean, also if only one of the two is estimated
   const ofWhat = (what, key) => estimated.some(({ c }) => c[key] === "quantiles") ? what : `${what} of the logarithms`, mean = ofWhat("mean", "meanFrom"), sd = ofWhat("SD", "sdFrom");
@@ -416,7 +418,7 @@ export function conversionData({ studies, profile }) {
     by.length > 0 && `Methods of the estimates: ${listed(by)}${works.has("SHI_LOG") ? "; for log-normal data, these methods with the logarithms, transformed back as in Shi, Tong et al. (2020)" : ""}.`,
     works.has("SHI_TEST") && `Skewness test (Shi et al., 2023)${works.has("SHI_LOG") ? ", for log-normal data of the logarithms" : ""}: ${[
       significant.length > 0 && `significant for ${listed(significant.map(f => name(f, `value ${fmt(f.c.skew.t)}, critical value ${fmt(f.c.skew.crit)}`)))}, estimated anyway`,
-      others.length > 0 && `not significant${significant.length ? " for the others" : ""}, ${NOT_SHOWN}`].filter(Boolean).join("; ")}.`,
+      others.length > 0 && `not significant${unusedTest ? ` for ${listed(others.map(f => name(f)))}` : significant.length ? " for the others" : ""}, ${NOT_SHOWN}`].filter(Boolean).join("; ")}.`,
     untested.length > 0 && `Not tested for skewness, because the reported values give no test: ${listed(untested.map(f => name(f)))}.`,
     from("sdFrom", "se") && "SD from an SE = SE × √n.",
     byCI.length > 0 && `From a CI: ${byCI.join(", ")}.`,

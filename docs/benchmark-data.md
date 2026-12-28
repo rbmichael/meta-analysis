@@ -3792,7 +3792,7 @@ For SMD1, `escalc()` has no measure with the app's variance, so the file holds S
 Deliberately stricter than, or outside, `conv.fivenum()`:
 
 - What is typed is checked even where no result needs it: an incomplete pair (only one of minimum and maximum, of q1 and q3, or of the CI limits), a mean outside its CI or outside minimum to maximum, the middle of a CI outside that range, an SE of 0 or less. The study is then left out, also if its mean and SD are both typed.
-- If the test is significant, nothing is estimated from the quantiles, also not an SD beside a reported mean, unless the user asks for it.
+- If the test is significant, nothing is estimated from the quantiles, also not an SD beside a reported mean, unless the user asks for it. The exception is the post-test SD of SMD_paired, which changes no result (`needsSD: false`): it is estimated all the same, unless the post-test mean is estimated from the quantiles too.
 - A typed mean more than 10% of the CI's width from its middle gives a warning.
 - For VR, which uses no mean, no mean is estimated. For SMD_paired, an estimate of the post-test SD, which changes no result, does not count as an estimated value in the notes and in the result without the estimated studies.
 

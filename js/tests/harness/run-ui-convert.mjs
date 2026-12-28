@@ -190,6 +190,25 @@ for (const [what, effect, study, want] of [
   await load(of(effect, [study]));
   same(what, left(), [want + LEFT]);
 }
+// A post-test SD that SMD paired asks for and does not use: a significant test does not leave the study out, unless the mean comes from the same quantiles
+const prePost = (summary, inputs = {}) => ({ study: "s", summary, inputs: { m_pre: "10", sd_pre: "2", m_post: "8", sd_post: "", n: "100", r: "0.5", ...inputs } });
+const SKEW_LEFT = group => [new RegExp(`^s: ${group}: The data are significantly skewed, so nothing is estimated\\.`)];
+const leftAs = (label, want) => chk(label, left().length === want.length && want.every((w, i) => w.test(left()[i])), left().join(" "));
+await load(of("SMD_paired", [prePost({ post: SKEWED })]));
+chk("SMD_paired, skewed post-test quartiles beside a typed mean: the study stays", !left().length && messages().every(m => !/skew|far off/i.test(m)) && at(1, "sd_post").dataset.from === "quantiles"
+  && at(1, "m_post").value === "8" && studies()[0]?.converted[0].skew.significant, `${messages().join(" ")} ${state(at(1, "sd_post"))}`);
+const estimatedSD = studies()[0];
+await load(of("SMD_paired", [prePost({}, { sd_post: "99" })]));
+chk("  with the yi and vi of any typed post-test SD", !!estimatedSD && estimatedSD.yi === studies()[0].yi && estimatedSD.vi === studies()[0].vi && estimatedSD.sd_post !== 99, `${estimatedSD?.yi} ${studies()[0].yi}`);
+await load(of("SMD_paired", [prePost({ post: SKEWED }, { m_post: "" })]));
+leftAs("  without a typed mean it is left out", SKEW_LEFT("post-test"));
+await load(of("SMD_paired", [prePost({ pre: SKEWED }, { sd_pre: "", sd_post: "2" })]));
+leftAs("  and for skewed pre-test quartiles, whose SD is used", SKEW_LEFT("pre-test"));
+for (const type of ["SMCC", "MD_paired"]) {
+  await load(of(type, [prePost({ post: SKEWED })]));
+  leftAs(`  ${type}, which uses the post-test SD: left out`, SKEW_LEFT("post-test"));
+}
+
 await load(of("VR", [{ study: "s", inputs: { sd1: "", n1: "30", sd2: "2", n2: "28" }, summary: { 1: { se: "0.3" } } }]));
 chk("without a mean, where the type has none", !left().length && at(1, "sd1").dataset.from === "se" && studies()[0].converted[0].meanFrom === null, left().join(" "));
 await one({ 1: { lo: "4", hi: "6" } }, { m1: "5.8" });
@@ -355,6 +374,32 @@ await load(of("MN", [{ study: "s", inputs: { m: "4", sd: "1", n: "20" } }]));
 button(1).click();
 chk("one group: no legend", !$("convertGroups").querySelector("legend") && $("conv-one-se").getAttribute("aria-label") === "SE" && $("convertBox").classList.contains("convert-single"));
 $("convertCancel").click();
+
+console.log("--- The window: a significant test and an SD that is not used ---");
+for (const [type, unused] of [["SMD_paired", true], ["SMCC", false], ["MD_paired", false]]) {
+  await load(of(type, [{ study: "s", inputs: { m_pre: "10", sd_pre: "2", m_post: "8", sd_post: "", n: "100", r: "0.5" } }]));
+  button(1).click();
+  enter({ "post-q1": "2", "post-med": "4", "post-q3": "9" });
+  if (!unused) {
+    chk(`${type}: no result`, lines("post")[0].startsWith("No result: The data are significantly skewed"), lines("post").join(" | "));
+    enter({ "post-anyway": true });
+    chk("  estimated anyway: the result can be far off", lines("post").at(-1).endsWith("Significant: the data are skewed. Estimated anyway, so the result can be far off."), lines("post").join(" | "));
+  } else {
+    for (const anyway of [false, true]) {
+      enter({ "post-anyway": anyway });
+      const got = lines("post");
+      chk(`${type}${anyway ? ", ticked to estimate anyway" : ""}: the SD changes no result, and nothing is far off`, got.length === 3 && got[0] === "Mean 8, reported." && /^SD [\d.]+, estimated from/.test(got[1])
+        && got[2].endsWith("Significant: the data are skewed. This SD changes no result."), got.join(" | "));
+    }
+    enter({ "post-mean": "", "post-anyway": false });
+    chk("  no result without a mean", lines("post")[0].startsWith("No result: The data are significantly skewed"), lines("post").join(" | "));
+    enter({ "post-anyway": true });
+    chk("  with the mean from the same quartiles, estimated anyway: the result can be far off", lines("post").at(-1).endsWith("Estimated anyway, so the result can be far off."), lines("post").join(" | "));
+    enter({ "post-mean": "8", "post-anyway": false, "post-q1": "", "post-med": "", "post-q3": "", "pre-sd": "", "pre-q1": "2", "pre-med": "4", "pre-q3": "9", "pre-anyway": true });
+    chk("  and for the pre-test SD, which is used", lines("pre").at(-1).endsWith("Estimated anyway, so the result can be far off."), lines("pre").join(" | "));
+  }
+  $("convertCancel").click();
+}
 
 console.log("--- The window: what it shows, against conv.fivenum() and t.test() ---");
 await load(of("MD", [{ study: "s", inputs: { m1: "", sd1: "", n1: "", m2: "", sd2: "", n2: "" } }]));
@@ -924,12 +969,25 @@ for (const [name, summary, inputs, type, want] of [["mean and SD from a CI", CI,
 console.log("--- An SD that the effect type does not use ---");
 const pair = (study, summary, inputs) => ({ study, summary, inputs: { m_pre: "10", sd_pre: "2", m_post: "8", sd_post: "2.2", n: "30", r: "0.5", ...inputs } });
 const PAIRS = [pair("A", {}), pair("B", {}, { m_post: "9.5" }), pair("C", {}, { m_post: "7" })], UNUSED = "This effect type does not use the post-test SD, so how it was found changes no result.";
-for (const [name, summary, more] of [["quartiles", Q, ""], ["log-normal", { ...Q, dist: "lognormal" }, ""], ["skewed, anyway", { ...Q, med: "3.2", anyway: true }, ""], ["an SE", { se: "0.4" }, "SD from an SE = SE × √n. "]]) {
+for (const [name, summary, more] of [["quartiles", Q, ""], ["log-normal", { ...Q, dist: "lognormal" }, ""], ["skewed, anyway", { ...Q, med: "3.2", anyway: true }, ""], ["skewed", { ...Q, med: "3.2" }, ""], ["an SE", { se: "0.4" }, "SD from an SE = SE × √n. "]]) {
   const both = await show("SMD_paired", [...PAIRS, pair("x", { post: summary }, { sd_post: "" })]), screen = plain(screenText("results"));
   chk(`SMD_paired, only the post-test SD from ${name}: not called estimated or calculated`, [...both, screen].every(t => !TOO_SMALL.test(t) && !t.includes(LINE) && !/skewness test|which is exact/i.test(t)) && both.every(t => cited(t) === ""), both.map(cited).join("; ") + screen.slice(0, 400));
   chk("  but it is in the table, and the note says that it is not used", table().length === 1 && rowOf("x")[1] === "post-test" && tableNote() === more + UNUSED && both.every(t => t.includes(more + UNUSED)), tableNote());
+  chk("  no text says that it can be far off or was estimated anyway", [...both, screen, plain(screenText("studyTable")), messages().join(" ")].every(t => !/far off|estimated anyway|left out:/i.test(t)) && !left().length, left().join(" "));
   const s = studies(), alone = effectProfiles.SMD_paired.compute({ ...s[3], sd_post: 99 });
-  chk("  and its yi and vi are the usual ones", s[3].yi === alone.yi && s[3].vi === alone.vi);
+  chk("  and its yi and vi are the usual ones", s.length === 4 && s[3].yi === alone.yi && s[3].vi === alone.vi);
+}
+// Beside other estimates: the note must not call the significant test of the SD that is not used "not significant"
+const SKEW = { q1: "2", med: "2.5", q3: "9" }, EVEN = { q1: "3", med: "5", q3: "7.2" }, big = (study, summary, inputs) => pair(study, summary, { n: "100", ...inputs });
+const X = big("x", { post: SKEW }, { sd_post: "" }), E = big("e", { pre: { ...SKEW, anyway: true } }, { sd_pre: "" }), F = big("f", { pre: EVEN }, { sd_pre: "" });
+const testOf = () => tableNote().match(/Skewness test \(Shi et al\., 2023\): (.*?), which does not show/)?.[1];
+for (const [what, rows, want] of [["a study that is not skewed", [F, X], "not significant for f (pre-test)"],
+  ["one that is, and one that is not", [E, F, X], "significant for e (pre-test; value 0.857, critical value 0.264), estimated anyway; not significant for f (pre-test)"],
+  ["both groups of one study", [big("y", { pre: EVEN, post: SKEW }, { sd_pre: "", sd_post: "" })], "not significant for y (pre-test)"],
+  ["without an SD that is not used", [E, F], "significant for e (pre-test; value 0.857, critical value 0.264), estimated anyway; not significant for the others"]]) {
+  await show("SMD_paired", [...PAIRS, ...rows]);
+  same(`the test in the note: ${what}`, testOf(), want);
+  chk("  the same in both reports", await all3(`${want}, which does not show`));
 }
 both = await show("SMD_paired", [...PAIRS, pair("x", { post: Q }, { m_post: "", sd_post: "" })]);
 chk("SMD_paired: a post-test mean that is estimated counts, its SD does not", both.every(t => t.includes("range: x. The variance") && t.includes("k = 3 of 4") && cited(t) === "LUO SHI_TEST") && await all3("Methods of the estimates: Luo et al. (2018) for the mean.") && await all3(UNUSED), `${both.map(cited)}; ${tableNote()}`);
@@ -986,6 +1044,8 @@ await show("VR", vr(Q));
 same("VR: the SD", marked(), only(["x"], "SD"));
 await show("SMD_paired", [...PAIRS, pair("x", { post: Q }, { sd_post: "" })]);
 same("SMD_paired, only an SD that is not used: no dagger", marked(), none);
+await show("SMD_paired", [...PAIRS, pair("x", { post: { ...Q, med: "3.2" } }, { sd_post: "" })]);
+chk("  the same from skewed quartiles, and the study is in the plot", marked().note.length === 0 && marked().names.length === 0 && marked().points.length === 0 && forestTexts().includes("x"), JSON.stringify(marked()));
 await show("SMD_paired", [...PAIRS, pair("x", { post: Q }, { m_post: "", sd_post: "" })]);
 same("  but for the post-test mean", marked(), only(["x"]));
 await show("MD", WITH, { useTrimFill: true, useTFAdjusted: true });

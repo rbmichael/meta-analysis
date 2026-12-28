@@ -9,6 +9,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- **SMD paired:** a post-test SD that would come from skewed quantiles no longer leaves the study out if the post-test mean is reported. The effect type does not use this SD: it is estimated all the same, and the **±** window says that it changes no result.
+- **Guide:** the topic of each effect type that needs means or SDs now links to the topic on means and SDs from a median, SE or CI.
 - **Forest plot:** a study with a mean or SD that is estimated from the median, quartiles or range now has a dagger (†) after its name, and a line below the plot says what it means. This is so on screen, in both reports and in the exported image files.
 - **Reports:** the note of the study table, in the HTML and Word reports, now names every row of the input table that was left out, with the reason. Before, only the screen said so.
 

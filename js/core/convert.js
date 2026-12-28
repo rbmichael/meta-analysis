@@ -102,6 +102,8 @@ function contradiction({ mean, se, lo, hi, level, min, q1, med, q3, max, dist })
  *   dist       "normal" (also if left out or "") or "lognormal": assumed for the quantiles
  *   anyway     true: estimate also if the test for skewness is significant
  *   needsMean  false for an effect type that uses only the SD: then a mean is not estimated from the quantiles, and cannot fail
+ *   needsSD    false for an SD that the effect type asks for but does not use: then a significant test does not stop it, unless the mean is
+ *              estimated from the quantiles too. The SD is calculated and returned all the same
  *
  * Returns { mean, sd, meanFrom, sdFrom, skew, problem, warning }
  *   …From      "reported" (typed), "se", "ci" or "quantiles"; null if there is no value
@@ -113,7 +115,7 @@ function contradiction({ mean, se, lo, hi, level, min, q1, med, q3, max, dist })
  *              values equal), so that there is no test for skewness. The second also with `anyway`, which is about a test that is significant
  */
 export function convertGroup({ mean = NaN, sd = NaN, n = NaN, se = NaN, lo = NaN, hi = NaN, level = NaN, min = NaN, q1 = NaN, med = NaN, q3 = NaN, max = NaN,
-                               dist = "normal", anyway = false, needsMean = true } = {}) {
+                               dist = "normal", anyway = false, needsMean = true, needsSD = true } = {}) {
   const typed = { mean, sd, meanFrom: has(mean) ? "reported" : null, sdFrom: has(sd) ? "reported" : null };
   let skew = null;
   const no = problem => ({ ...typed, skew, problem, warning: null });
@@ -147,7 +149,7 @@ export function convertGroup({ mean = NaN, sd = NaN, n = NaN, se = NaN, lo = NaN
     if (n < 5) return no("n must be 5 or more to estimate from the median, quartiles, minimum or maximum.");
     if (log && !positive) return no("Log-normal data are always above 0, but not all of these values are.");
     if (log && wantsSD && !has(med)) return no("The median is needed to estimate from log-normal data.");
-    if (skew?.significant && !anyway) {
+    if (skew?.significant && !anyway && (wantsMean || needsSD)) {
       const logHelps = !log && positive && form.test(logs, n) < skew.crit;    // not for data skewed to the left, for example
       return no(`The ${log ? "logarithms of the data" : "data"} are significantly skewed, so nothing is estimated. ${
         logHelps ? "If log-normal data are plausible, assume that. You can also" : "You can"} choose to estimate anyway, but the result can be far off.`);

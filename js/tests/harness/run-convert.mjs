@@ -169,6 +169,16 @@ const onlySD = convertGroup({ ...skewed, se: 0.4, needsMean: false }), estimated
 claim("only the SD is needed: from the SE beside skewed quartiles", onlySD.problem === null && onlySD.sd === 4 && Number.isNaN(onlySD.mean) && onlySD.meanFrom === null, onlySD);
 claim("only the SD is needed: from the quartiles", estimated.problem === null && estimated.sd === convertGroup(quartiles).sd && Number.isNaN(estimated.mean), estimated);
 claim("only the SD is needed: from skewed quartiles", /significantly skewed/.test(convertGroup({ ...skewed, needsMean: false }).problem));
+// An SD that is not used (needsSD: false): the test does not stop it, unless the mean comes from the same quantiles
+const unused = convertGroup({ ...skewed, mean: 5, needsSD: false }), asked = convertGroup({ ...skewed, mean: 5, anyway: true });
+claim("an SD that is not used, beside a reported mean: estimated as it would be anyway", unused.problem === null && unused.mean === 5 && unused.meanFrom === "reported"
+  && unused.sdFrom === "quantiles" && unused.sd > 0 && unused.sd === asked.sd && unused.skew.significant && unused.warning === null, unused);
+const unusedLog = convertGroup({ q1: 3, med: 3.2, q3: 9, n: 100, mean: 5, dist: "lognormal", needsSD: false });
+claim("  also with log-normal data", unusedLog.problem === null && unusedLog.sdFrom === "quantiles" && unusedLog.skew.significant && unusedLog.sd === convertGroup({ q1: 3, med: 3.2, q3: 9, n: 100, dist: "lognormal", anyway: true }).sd, unusedLog);
+reason("an SD that is not used, but the mean would come from the skewed quantiles too", { ...skewed, needsSD: false }, /significantly skewed/);
+reason("  also beside a typed SD", { ...skewed, sd: 4, needsSD: false }, /significantly skewed/, { sd: 4 });
+reason("  also beside an SE", { ...skewed, se: 0.4, needsSD: false }, /significantly skewed/);
+reason("an SD that is used, beside a reported mean", { ...skewed, mean: 5, needsSD: true }, /significantly skewed/, { mean: 5 });
 
 // ---- The warning: a mean more than 10% of the CI's width from its middle ----
 for (const [mean, warns] of [[5, false], [5.19, false], [4.81, false], [5.21, true], [4.79, true]]) for (const extra of [{}, { sd: 3 }, { se: 0.5 }]) {
