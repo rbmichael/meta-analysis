@@ -12,9 +12,10 @@ import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { PUBLISHED } from "../published.js";
 import { effectProfiles } from "../../core/profiles.js";
+import { convertGroup } from "../../core/convert.js";
 import { meta, metaMH, metaPeto, glmm, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, eggerTest, petPeeseTest, tesTest, pCurve, pUniform, veveaHedges, selectionLogLik, continuousNLL, betaSelModel, halfNormalSelModel, negexpSelModel, bfgs, SELECTION_PRESETS } from "../../stats/analysis.js";
 import { metaRegression, lsModel } from "../../stats/regression.js";
-import { tCritical, chiSquareCDF } from "../../core/utils.js";
+import { tCritical, chiSquareCDF, hedgesJ } from "../../core/utils.js";
 import { trimFill } from "../../stats/trimfill.js";
 import { robustTest } from "../../stats/robust.js";
 
@@ -321,6 +322,41 @@ const ANALYSES = {
     coefs("size/subject", mixed, "scale", ["intercept", "science", "social"]);
     const X2 = 2 * (out["ML both logLik"] - out["ML size/subject logLik"]);
     return { ...out, "LRT": X2, "LRT p": 1 - chiSquareCDF(X2, 3) };
+  },
+  shi: (_, rows) => {
+    const out = {}, used = [], round = x => Math.round(100 * Math.log(x)) / 100;
+    for (const r of rows("shi")) {
+      const groups = [1, 2].map(k => {
+        const five = { q1: r[`q1_${k}`], med: r[`med_${k}`], q3: r[`q3_${k}`], n: r[`n${k}`] }, at = `${r.study} ${k}`;
+        const original = convertGroup(five).skew, log = convertGroup({ ...five, dist: "lognormal" }).skew;
+        const rounded = convertGroup({ q1: round(five.q1), med: round(five.med), q3: round(five.q3), n: five.n }).skew;
+        Object.assign(out, { [`T2 ${at}`]: original.t, [`crit ${at}`]: original.crit, [`reject ${at}`]: +original.significant,
+          [`log T2 ${at}`]: log.t, [`log reject ${at}`]: +log.significant, [`rounded log T2 ${at}`]: rounded.t });
+        // Fig. 7b: Chen and Du log-normal, Zhou normal. Only Chen's survivors need "estimate anyway"
+        const x = convertGroup({ ...five, dist: r.study === "Zhou" ? "normal" : "lognormal", anyway: at === "Chen 2" });
+        Object.assign(out, { [`mean ${at}`]: x.mean, [`SD ${at}`]: x.sd });
+        return x;
+      });
+      if (r.study === "Wang") continue;
+      const [a, b] = groups, e = effectProfiles.SMD.compute({ m1: a.mean, sd1: a.sd, n1: r.n1, m2: b.mean, sd2: b.sd, n2: r.n2 });
+      used.push({ ...e, se: Math.sqrt(e.vi), w: 1 / e.vi });
+      Object.assign(out, { [`SMD ${r.study}`]: e.yi, [`${r.study} lower`]: e.yi - 1.959964 * Math.sqrt(e.vi), [`${r.study} upper`]: e.yi + 1.959964 * Math.sqrt(e.vi) });
+    }
+    const m = meta(used, "DL");
+    return { ...out, "random": m.RE, "random lower": m.ciLow, "random upper": m.ciHigh, "tau2": m.tau2, "I2": m.I2, "Q p": 1 - chiSquareCDF(m.Q, m.df),
+      "fixed": m.FE, "fixed lower": m.FE - 1.959964 * m.seFE, "fixed upper": m.FE + 1.959964 * m.seFE };
+  },
+  luo: (_, rows) => {
+    // Every median study is estimated anyway, as in the paper (studies 1 and 2 are significantly skewed)
+    const median = rows("luo_median").map(r => ({ n1: r.n1, n2: r.n2, groups: [1, 2].map(k =>
+      convertGroup({ min: r[`min${k}`], med: r[`med${k}`], max: r[`max${k}`], n: r[`n${k}`], anyway: true })) }));
+    const reported = rows("luo_reported").map(r => ({ n1: r.n1, n2: r.n2, groups: [1, 2].map(k => ({ mean: r[`m${k}`], sd: r[`sd${k}`] })) }));
+    const range = rows("luo_range").map(r => ({ n1: r.n1, n2: r.n2, groups: [1, 2].map(k =>
+      convertGroup({ mean: r[`m${k}`], min: r[`min${k}`], max: r[`max${k}`], n: r[`n${k}`] })) }));
+    // The app gives Hedges' g = J·d
+    const names = ["d 1", "d 2", "d 3", "d 4", "d 5", "d 7"];
+    return Object.fromEntries([...median, ...reported, ...range].map(({ n1, n2, groups: [a, b] }, i) =>
+      [names[i], effectProfiles.SMD.compute({ m1: a.mean, sd1: a.sd, n1, m2: b.mean, sd2: b.sd, n2 }).yi / hedgesJ(n1 + n2 - 2)]));
   },
   holgado: s => {
     const d = s("holgado"), m = meta(d, "REML"), g = metaRegression(d, [{ key: "se", type: "continuous" }], "REML");

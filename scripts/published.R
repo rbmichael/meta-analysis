@@ -107,6 +107,17 @@ maths    <- c("Algebra", "Calculus", "Math", "Math in Science", "Statistics")
 sciences <- c("Biology", "Chemistry", "Comp Science and Chemistry", "Earth Science", "Natural Resources", "Nursing", "Science")
 bangert  <- with(dat.bangertdrowns2004, data.frame(yi = as.numeric(yi), vi = vi, ni100 = ni / 100,
   subject = ifelse(subject %in% maths, "Math", ifelse(subject %in% sciences, "Science", "Social"))))
+# Shi et al. 2023, Table 2: median (q1-q3) and group size of the ALT level, 1 = nonsurvivors, 2 = survivors
+shi <- data.frame(study = c("Chen", "Du", "Wang", "Zhou"),
+  q1_1 = c(18, 20, 19, 24), med_1 = c(28, 27, 24, 40), q3_1 = c(47, 37, 49, 51), n1 = c(113, 21, 65, 54),
+  q1_2 = c(14.8, 14, 17, 15), med_2 = c(20, 22, 28, 27), q3_2 = c(32, 40.5, 43, 40), n2 = c(161, 158, 274, 135))
+# Luo et al. 2018, Table 1: serum vitamin D, 1 = controls, 2 = cases, so that the effect is positive as in Table 3. Studies 1 to 3 report
+# median and range, 4 and 5 mean and SD, 7 mean and range (6 reports an odds ratio only). The sizes of study 5 are 24 and 24 in Table 1
+# but 22 and 23 in Tables 2 and 3, and only the latter give its printed d
+luo_median <- data.frame(min1 = c(9, 48.5, 26.25), med1 = c(27.25, 69.5, 65.5), max1 = c(132.5, 125, 114.75), n1 = c(40, 38, 15),
+  min2 = c(2.25, 43.75, 16.75), med2 = c(16, 65.75, 39.75), max2 = c(74.25, 130.5, 89.25), n2 = c(40, 40, 15))
+luo_reported <- data.frame(m1 = c(95.5, 52.25), sd1 = c(29.25, 15.75), n1 = c(51, 23), m2 = c(69.5, 46.5), sd2 = c(24.5, 18.5), n2 = c(51, 22))
+luo_range <- data.frame(m1 = 48.5, min1 = 22.5, max1 = 145, n1 = 16, m2 = 26.75, min2 = 2.5, max2 = 75, n2 = 35)
 stopifnot(nrow(francis) == 18, nrow(carter) == 118, nrow(depletion) == 116, table(bangert$subject) == c(28, 9, 11))
 
 out <- list(
@@ -152,7 +163,9 @@ out <- list(
   rabelo         = pick(rab, yv),
   student_ratings = pick(dat.cohen1981, r = "ri", n = "ni"),
   teachers       = pick(dat.raudenbush1985, yv, weeks = "weeks"),
-  bangert        = bangert
+  bangert        = bangert,
+  shi            = shi,
+  luo_median     = luo_median, luo_reported = luo_reported, luo_range = luo_range
 )
 
 # ---- Independent values for the known differences ----
@@ -191,7 +204,23 @@ rate_trt <- glmm_ir(out$stijnen_rate_trt); otitis <- glmm_or(out$jackson_otitis,
 tipton <- function(small) robu(effect.size ~ personal + perwhite + wave_c + wave_m, data = corrdat.sm, studynum = studynum,
   var.eff.size = var.eff.size, rho = .8, small = small)$reg_table
 mbbs <- tipton(TRUE); htj <- tipton(FALSE)
+# Shi et al. 2023 with metafor's conv.fivenum() on the values as printed. Log-normal for Chen and Du (test = FALSE: with exact
+# logarithms Chen's survivors are significantly skewed), normal for Zhou, Wang left out. The paper's means and SD of the nonsurvivors
+# differ (docs/published-results.md), and its Chen CI, pooled results and tau2 with them
+five <- function(group, dist) do.call(rbind, lapply(seq_len(nrow(shi)), function(i) {
+  x <- conv.fivenum(q1 = shi[[paste0("q1_", group)]][i], median = shi[[paste0("med_", group)]][i], q3 = shi[[paste0("q3_", group)]][i],
+    n = shi[[paste0("n", group)]][i], dist = dist, test = FALSE)
+  data.frame(mean = as.numeric(x$mean), sd = as.numeric(x$sd), t = attr(x$mean, "tval"), reject = as.numeric(attr(x$mean, "sig"))) }))
+log1 <- five(1, "lnorm"); log2 <- five(2, "lnorm")
+used <- c(1, 2, 4)                                                  # Chen, Du, Zhou
+m1 <- rbind(log1[1:2, ], five(1, "norm")[4, ]); m2 <- rbind(log2[1:2, ], five(2, "norm")[4, ])
+g <- escalc("SMD", m1i = m1$mean, sd1i = m1$sd, n1i = shi$n1[used], m2i = m2$mean, sd2i = m2$sd, n2i = shi$n2[used])
+chen <- summary(g)[1, ]
+pooled <- rma(yi, vi, data = g, method = "DL")
 independent <- list(
+  shi = list(t_chen1 = log1$t[1], t_chen2 = log2$t[1], reject_chen2 = log2$reject[1], t_du1 = log1$t[2], t_du2 = log2$t[2], t_wang1 = log1$t[3],
+    mean_chen1 = m1$mean[1], mean_du1 = m1$mean[2], sd_du1 = m1$sd[2], chen_lower = chen$ci.lb, chen_upper = chen$ci.ub,
+    re = pooled$b[1], tau2 = pooled$tau2, fe = rma(yi, vi, data = g, method = "EE")$b[1]),
   tipton = c(list(intercept = htj$b.r[1], p = mbbs$prob[1]), setNames(as.list(mbbs$SE / htj$SE), paste("ratio", c("intercept", "personal", "perwhite", "wave_c", "wave_m")))),
   jackson = list(tau2 = glmm_or(out$jackson_pneumonia)$tau2, est = otitis$beta[1], zero = otitis$tau2),
   preston = c(list(mhLo = exp(pre_mh$ci.lb), mhUp = exp(pre_mh$ci.ub), Q = pre_mh$QE), hn = pre_sel("halfnorm"), ne = pre_sel("negexp")),

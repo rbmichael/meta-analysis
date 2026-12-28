@@ -1,6 +1,6 @@
 # Published meta-analyses reproduced by the app
 
-The app is run on the data of 34 published meta-analyses and compared with the results they report. It passes
+The app is run on the data of 36 published meta-analyses and compared with the results they report. It passes
 if its result rounds to the reported number. This runs in the test suite, or alone with
 `node js/tests/harness/run-published.mjs`.
 
@@ -10,8 +10,8 @@ if its result rounds to the reported number. This runs in the test suite, or alo
 | `js/tests/published_data.json` | study data from the R packages metadat, robumeta, clubSandwich and puniform, typed from the paper, or from the authors' data file; written by `Rscript scripts/published.R` |
 | `js/tests/harness/run-published.mjs` | runs the app and compares |
 
-Every reported number is reproduced except the 70 under [Known differences](#known-differences). There the
-app must match an independent R value instead, so a known difference cannot hide a bug. Two of the 70 are a test
+Every reported number is reproduced except the 84 under [Known differences](#known-differences). There the
+app must match an independent R value instead, so a known difference cannot hide a bug. Two of the 84 are a test
 that the app does not give (location-scale model): they are not compared.
 
 For two publications the study data are printed with only two decimals, so the results cannot be reproduced to the digit.
@@ -60,6 +60,8 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Stata 19 manual, `meta bias` (teacher expectancy) | Examples 1 and 2 | Egger's test, classic and as a mixed-effects model |
 | Holgado et al. 2020, correction (mental fatigue) | correction (10.5334/joc.178), results | REML, Egger's test as a mixed-effects model, selection model with estimated weights |
 | Viechtbauer & López-López 2022 (writing-to-learn, data of Bangert-Drowns et al.) | section 3, pp. 9–14, Tables 1–3 | location-scale model, REML and ML, Knapp-Hartung, AIC, BIC, likelihood ratio test |
+| Shi et al. 2023 (ALT level in COVID-19, data of Wu and Yang) | Tables 2 and 3, Fig. 7b (arXiv 2010.05749v2: Table 2 on p. 7, the others on pp. 22–23) | skewness test; means and SDs from quartiles, normal and log-normal; SMD, DL |
+| Luo et al. 2018 (vitamin D and tuberculosis, data of Nnoaham and Clarke) | Tables 1 and 3 | means and SDs from median and range, SD from mean and range; Cohen's *d* |
 
 ## Known differences
 
@@ -97,6 +99,11 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Preston 2004 | half-normal and negative exponential models: CI for the OR; SE of b | 0.45–1.13, 0.41–1.4; 3.23, 2.65 | 0.49–1.04, 0.48–1.20; 2.99, 2.35 | τ² is estimated as 0. The paper still counts it as estimated, the app and metafor as known. A likelihood written in R from equations 3.1–3.6, with the expected information matrix and τ² counted, gives 0.449–1.133 and 0.411–1.395; 3.238 and 2.653. |
 | Preston 2004 | negative exponential model: OR | 0.75 | 0.76 | The value is 0.7573, probably cut off: b matches. metafor gives the app's value. |
 | Preston 2004 | MH: CI; Q | 0.47–0.81; 6.52 | 0.46–0.80; 6.53 | CI unknown; metafor gives the app's. Q is 6.528, probably cut off. |
+| Shi 2023, Table 3b | \|T2\| of the logarithms: Chen, nonsurvivors and survivors; Du, nonsurvivors and survivors; Wang, nonsurvivors | 0.083, 0.205; 0.016, 0.151; 0.495 | 0.079, 0.219; 0.024, 0.149; 0.507 | The paper rounded the logarithms to 2 decimals: with that the app gives all six values of the table (the sixth, Wang's survivors, rounds to the same either way). `conv.fivenum()` gives the app's values. |
+| Shi 2023, Table 3b | decision for Chen's survivors (critical value 0.209) | not reject | reject | As above: 0.219 with exact logarithms. So in Fig. 7b that group is estimated only with "Estimate also if the test is significant". |
+| Shi 2023, Fig. 7b | mean of Chen's nonsurvivors; mean and SD of Du's nonsurvivors | 37.1; 30.2, 14.2 | 37.0; 30.1, 14.3 | `conv.fivenum()` gives the app's values. Probably slips in two correction terms of the log-normal formulas (Shi et al. 2020b, eqs. 20 and 22): without the 0.75·σ⁴/n term in the correction of the mean, and with σ⁴ divided by 1 + 3.93/n (the constant for all five values) instead of 1 + 19.2/n^1.2 for the SD, all eight printed log-normal means and SDs come out. A reconstruction, found by trying variants, not a proof. |
+| Shi 2023, Fig. 7b | CI of Chen's SMD | 0.30, 0.79 | 0.29, 0.78 | Follows from the means and SDs above: with the printed ones, and with the reconstructed ones, metafor's limits round to the paper's. |
+| Shi 2023, Fig. 7b | pooled SMD: random effects, fixed effect, τ² | 0.40, 0.46, 0.0527 | 0.39 (0.395), 0.45 (0.454), 0.0522 | Follows from the means and SDs above: with the reconstructed ones metafor gives 0.395, 0.455 and 0.0527; with the printed (rounded) ones 0.395, 0.455 and 0.0519. |
 
 ## Choices made
 
@@ -146,6 +153,12 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
   direction. The app also counts nine, but one is in the other direction (h = −0.675), and one that the paper must count is just
   short of significance (probably h = 0.307, z = 1.94). For that reason the exact p without the two negative studies (.090) is not compared. The other example,
   Bem 2011, uses one-tailed tests, which the app does not.
+- **Shi et al. 2023:** the medians, quartiles and group sizes are Table 2. As in the paper, Chen and Du are estimated as log-normal and Zhou as normal, and Wang is
+  left out (its nonsurvivors are significantly skewed, also on the log scale). Nonsurvivors are group 1. The pooled results are Hedges' *g*, as in the app.
+- **Luo et al. 2018:** the values are typed from Table 1. The app gives Hedges' *g*, so *g*/J is compared with the *d* of Table 3 (controls minus cases). Studies 1 to 3
+  are estimated anyway, as in the paper: studies 1 and 2 are significantly skewed. Study 7 reports mean and range, so only its SDs are estimated. Study 5 has 24 and 24
+  people in Table 1 but 22 and 23 in Tables 2 and 3; 22 and 23 are used, which give the printed *d* (0.3353; 24 and 24 give 0.3347). Not compared: study 6, which
+  reports an odds ratio only; the column "SE", which holds variances of another formula; the weights and the pooled result, which follow from those.
 - **Lehmann, Assink, Berkey, Hedges, Fisher & Tipton:** entered as effects and variances, so these test the pooling, not
   the effect-size formulas.
 
@@ -185,4 +198,5 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 - **Power selection model:** no published result found (searched 2026-12-23). It is checked against metafor.
 - **Egger, other results:** Baskerville et al. 2012 reports p = .003 for both Egger and Begg; metafor gives .002 and .005.
 - **Location-scale models:** the paper's AICc, profile likelihood intervals and predictions are not in the app.
-- **SMD from means and SDs:** covered against metafor in `scripts/crosscheck.R`, but not here.
+- **SMD from reported means and SDs:** covered against metafor in `scripts/crosscheck.R`; here only in studies 4 and 5 of Luo.
+- **Means and SDs from an SE or a CI, and from all five quantiles:** no published result here; checked against R (`js/tests/crosscheck_convert.json`).
