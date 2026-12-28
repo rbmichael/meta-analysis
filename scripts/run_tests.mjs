@@ -11,9 +11,9 @@ import { availableParallelism } from "node:os";
 // These run as processes of their own, side by side with the tests below, up to 6 at a time, the slowest first: the export tests, the comparison with
 // metafor, every analysis on extreme data, whether the offline version can be built, and the page tests, which each need their own page with the real index.html. A thread starts them, because this one is busy with the tests
 // below, and could not start the next one when a process ends.
-const queue = ["run-crosscheck.mjs", "run-ui-settings.mjs 3", "run-ui-numbers.mjs", "run-ui-tests.mjs", "run-ui-format.mjs", "run-ui-files.mjs", "run-ui-invalid.mjs 3",
+const queue = ["run-crosscheck.mjs", "run-ui-settings.mjs 3", "run-ui-numbers.mjs", "run-ui-tests.mjs", "run-ui-format.mjs", "run-ui-files.mjs", "run-ui-convert.mjs 4", "run-ui-invalid.mjs 3",
   "run-ui-reports.mjs 2", "run-ui-reports.mjs 3", "run-ui-invalid.mjs 1", "run-ui-sequences.mjs 2", "run-ui-settings.mjs 1", "run-ui-settings.mjs 5", "run-ui-reports.mjs 1",
-  "run-ui-both-reports.mjs 3", "run-ui-datasets.mjs", "run-ui-sequences.mjs 1", "run-ui-messages.mjs", "run-ui-convert.mjs 1", "run-ui-convert.mjs 2", "run-extremes.mjs analyses", "run-ui-settings.mjs 2", "run-ui-both-reports.mjs 2",
+  "run-ui-both-reports.mjs 3", "run-ui-datasets.mjs", "run-ui-sequences.mjs 1", "run-ui-messages.mjs", "run-ui-convert.mjs 1", "run-ui-convert.mjs 2", "run-ui-convert.mjs 3", "run-extremes.mjs analyses", "run-ui-settings.mjs 2", "run-ui-both-reports.mjs 2",
   "run-ui-plots.mjs", "run-ui-both-reports.mjs 1", "run-ui-sweep.mjs 1 3", "run-ui-sweep.mjs 2 3", "run-ui-sweep.mjs 3 3", "run-export-tests.mjs", "run-ui-roundtrips.mjs",
   "run-ui-settings.mjs 4", "run-ui-invalid.mjs 2", "run-ui-glmm-regression.mjs", "run-relations.mjs", "run-ui-busy.mjs", "run-glmm-work.mjs", "run-extremes.mjs reports", "run-cluster.mjs",
   "run-ui-tutorial.mjs", "run-texts.mjs", "run-convert.mjs", "../../../build-offline.mjs --check"];
@@ -187,14 +187,14 @@ runTests();
   if (!docxBody)   onFail("Could not locate 'const bodyChunks = [' slice in docx.js");
 
   const REPORT_SECTIONS = [
-    "sectionSummary", "sectionStudyTable", "sectionBayes",
+    "sectionSummary", "sectionStudyTable", "sectionConversion", "sectionBayes",
     "sectionRve", "sectionThreeLevel", "sectionPubBias", "sectionSensitivity",
     "sectionSubgroup", "sectionInfluence", "sectionPCurve", "sectionPUniform",
     "sectionSelectionModel", "sectionGosh", "sectionLocationScale",
     "sectionRegression", "sectionPermutation", "sectionReferences",
   ];
   const DOCX_SECTIONS = [
-    "docSummary", "docStudyTable", "docBayes",
+    "docSummary", "docStudyTable", "docConversion", "docBayes",
     "docRve", "docThreeLevel", "docPubBias", "docSensitivity",
     "docSubgroup", "docInfluence", "docPCurve", "docPUniform",
     "docSelectionModel", "docLocationScale", "docRegression",

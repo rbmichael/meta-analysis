@@ -1,7 +1,8 @@
 // =============================================================================
 // convert.js — mean and SD of a group from what a study reports instead: SE, CI, or median with quartiles and/or minimum and maximum
 // =============================================================================
-// convertGroup() is the only export. Nothing here touches the DOM.
+// convertGroup() calculates. SUMMARY_FIELDS and SOURCES are the words for what goes into it and where its results are from, for the screen and
+// the reports. Nothing here touches the DOM.
 //
 // SE and CI     SD = SE·√n;  SD = √n·(upper − lower) / (2·t(n − 1)); mean = middle of the CI. Exact.
 //               Cochrane Handbook, section 6.5.2.2
@@ -17,6 +18,12 @@
 // =============================================================================
 
 import { normalQuantile, tCritical } from "./utils.js";
+
+// The values that take the place of a mean or SD, and their names
+export const SUMMARY_FIELDS = { min: "minimum", q1: "q1", med: "median", q3: "q3", max: "maximum", se: "SE",
+  lo: "lower limit of the CI", hi: "upper limit of the CI", level: "level of the CI" };
+// Where a mean or SD is from (meanFrom and sdFrom)
+export const SOURCES = { reported: "reported", se: "calculated from the SE", ci: "calculated from the CI", quantiles: "estimated from the median, quartiles or range" };
 
 const has = Number.isFinite;
 

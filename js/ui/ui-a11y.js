@@ -1,7 +1,9 @@
 // =============================================================================
 // ui-a11y.js — names, announcements and focus, for keyboard and screen reader users
-// Leaf module: no imports.
+// Leaf module: imports only the words of convert.js.
 // =============================================================================
+
+import { SOURCES } from "../core/convert.js";
 
 const setAttr = (el, name, value) => { if (el.getAttribute(name) !== value) el.setAttribute(name, value); };
 
@@ -148,8 +150,6 @@ function describeHeader(th, scope) {
 }
 
 const _inputTables = [];
-// Added to the name of a cell with a mean or SD that was not typed: where it comes from (data-from, set in ui-state.js)
-const NOT_TYPED = { se: ", calculated from the SE", ci: ", calculated from the CI", quantiles: ", estimated from the median, quartiles or range" };
 
 /**
  * Names every field and button of an input table by its column and its row ("yi, Smith 2001", or "yi, row 3" without
@@ -177,7 +177,8 @@ export function watchInputTable(table, idColumns) {
           const text = el.classList.contains("convert-btn") ? `Median, SE or CI, ${rowName}`
             : el.classList.contains("remove-btn") ? (label ? `Remove study, ${rowName}` : `Remove ${number}`)
             : el.classList.contains("clear-btn") ? (label ? `Clear row, ${rowName}` : `Clear ${number}`)
-            : `${columns[c]}, ${c < idColumns ? number : rowName}${NOT_TYPED[el.dataset.from] ?? ""}`;
+            // A mean or SD that was not typed: where it comes from (data-from, set in ui-state.js)
+            : `${columns[c]}, ${c < idColumns ? number : rowName}${el.dataset.from ? `, ${SOURCES[el.dataset.from]}` : ""}`;
           setAttr(el, "aria-label", text);
         }
       }

@@ -7,6 +7,7 @@
 #            Where a study also reports a mean or an SD: with replace = "ifna", so that only the missing one is estimated.
 # SE and CI  t.test() on raw data; the mean and SD that must come back are mean() and sd() of the same data.
 # Studies    escalc() on these means and SDs, for each effect type that needs them.
+# Pooled     rma() on such studies: on all of them, and on those without an estimated mean or SD.
 #
 # RULE: every number comes from one of these functions. Never copy a formula from the app.
 # What the fields of the JSON file mean is in its `about`.
@@ -21,7 +22,8 @@ about <- list(
   skew = "t, crit and significant: attributes \"tval\", \"crit\" and \"sig\", which do not depend on the argument `test`. t is null if R has none (n below 5, no median, 0/0, or a mix of values that is no case of its own).",
   tested = "mean and sd with test = TRUE: null if the test is significant, or if R cannot estimate them. `anyway`: the same with test = FALSE. A reported mean or SD is kept (replace = \"ifna\").",
   raw = "One entry per set of raw data (not kept): n, mean() and sd() of the data, the standard error of t.test(), and its confidence limits at 90, 95 and 99%.",
-  studies = "Whole studies for each effect type that needs means and SDs. `inputs`: what is typed in the table; a mean or SD that is not reported is left out. `summary`: what is reported in place of it, by group (\"one\" for a type with one group). `means`: the mean and SD of each group from conv.fivenum(), or mean() and sd() of the raw data for an SE or CI. `yi` and `vi`: escalc(`measure`) with these. For SMD1, `measure` is SMN, which has 2n in the variance where the app has 2(n - 1); `vi0` is its variance without an effect, as in crosscheck.R.")
+  studies = "Whole studies for each effect type that needs means and SDs. `inputs`: what is typed in the table; a mean or SD that is not reported is left out. `summary`: what is reported in place of it, by group (\"one\" for a type with one group). `means`: the mean and SD of each group from conv.fivenum(), or mean() and sd() of the raw data for an SE or CI. `yi` and `vi`: escalc(`measure`) with these. For SMD1, `measure` is SMN, which has 2n in the variance where the app has 2(n - 1); `vi0` is its variance without an effect, as in crosscheck.R.",
+  pooled = "One analysis for each effect type but SMD1 (whose variance differs, see `studies`), and a second one for SMD_paired, in which two studies have a typed post-test mean and a post-test SD from conv.fivenum(). `studies` as above, with `estimated`: is a mean or SD that the effect type uses from conv.fivenum()? VR uses no mean, and SMCR not the post-test SD. `method`, `ciMethod` (\"normal\", \"t\" or \"KH\": test = \"z\", \"t\" or \"knha\") and `level`: the settings. `all`: rma() on all studies; `without`: on those that are not estimated. est, se, lo and hi are on the scale of the analysis; `shown`: est, lo and hi as they are shown, exp() for a type on the log scale.")
 
 # ---- conv.fivenum() ----
 KEYS <- c("min", "q1", "med", "q3", "max", "n", "mean", "sd")
@@ -135,10 +137,10 @@ report <- function(n, how) repeat {
   from <- if (anyway) e$anyway else e$tested
   return(list(typed = typed, summary = c(q, if (grepl("log-normal", how)) list(dist = "lognormal"), if (anyway) list(anyway = TRUE)), mean = from$mean, sd = from$sd))
 }
-studies <- list()
-study <- function(type, measure, columns, sizes, more, effect) for (i in seq_along(HOW)) {
+# One study. hows: how each group is reported
+one_study <- function(type, measure, columns, sizes, more, effect, hows) {
   keys <- names(columns); n <- if (sizes == 1) rep(sample(20:90, 1), length(keys)) else sample(20:90, length(keys))
-  g <- lapply(seq_along(keys), function(j) report(n[j], HOW[(i - 1 + 5 * (j - 1)) %% length(HOW) + 1]))
+  g <- lapply(seq_along(keys), function(j) report(n[j], hows[j]))
   inputs <- list()
   for (j in seq_along(keys)) {
     cells <- c(g[[j]]$typed, n = n[j]); cells <- cells[names(cells) %in% names(columns[[j]])]
@@ -146,8 +148,13 @@ study <- function(type, measure, columns, sizes, more, effect) for (i in seq_alo
   }
   names(g) <- names(n) <- keys
   extra <- more(); e <- suppressWarnings(effect(measure, lapply(g, `[[`, "mean"), lapply(g, `[[`, "sd"), as.list(n), extra))                    # it warns of effects above 2
-  studies[[length(studies) + 1]] <<- c(list(type = type, measure = measure, inputs = c(inputs, extra), summary = Filter(Negate(is.null), lapply(g, `[[`, "summary")),
+  c(list(type = type, measure = measure, inputs = c(inputs, extra), summary = Filter(Negate(is.null), lapply(g, `[[`, "summary")),
     means = lapply(g, function(x) x[c("mean", "sd")]), yi = as.numeric(e$yi), vi = as.numeric(e$vi)), if (type == "SMD1") list(vi0 = as.numeric(escalc("SMN", mi = 0, sdi = g[[1]]$sd, ni = n[[1]])$vi)))
+}
+studies <- specs <- list()
+study <- function(type, measure, columns, ...) {
+  specs[[type]] <<- list(type, measure, columns, ...)
+  for (i in seq_along(HOW)) studies[[length(studies) + 1]] <<- one_study(type, measure, columns, ..., hows = HOW[(i - 1 + 5 * (0:1)) %% length(HOW) + 1])
 }
 nothing <- function() list()
 two <- list("1" = c(mean = "m1", sd = "sd1", n = "n1"), "2" = c(mean = "m2", sd = "sd2", n = "n2"))
@@ -161,8 +168,34 @@ one <- list(one = c(mean = "m", sd = "sd", n = "n"))
 for (m in c("MN", "MNLN")) study(m, m, one, 1, nothing, function(m, mean, sd, n, x) escalc(m, mi = mean$one, sdi = sd$one, ni = n$one))
 study("SMD1", "SMN", one, 1, function() list(ref = sample(20:35, 1)), function(m, mean, sd, n, x) escalc(m, mi = mean$one - x$ref, sdi = sd$one, ni = n$one))
 
+# ---- Pooled: rma() with and without the studies that have estimated values ----
+# How the groups of each study are reported; a type with one group has the first of each pair. VR uses no mean, so "sd, all" is no estimate there,
+# and SMCR (SMD_paired) not the post-test SD, so "mean, quartiles" is none there for the second group
+PAIRS <- list(c("se", "ci95"), c("quartiles", "typed"), c("typed", "typed"), c("log-normal", "se"), c("ci99", "typed"), c("typed", "anyway"), c("typed", "se"), c("sd, all", "ci90"), c("ci90", "se"))
+SETTINGS <- list(c("REML", "normal", "95"), c("DL", "KH", "90"), c("ML", "t", "99"), c("PM", "normal", "90"), c("REML", "KH", "95"), c("HE", "t", "95"),
+  c("DL", "normal", "99"), c("REML", "t", "90"), c("EB", "KH", "95"), c("SJ", "normal", "95"), c("REML", "KH", "99"))
+pooled <- list()
+analysis <- function(type, pairs, set) {
+  spec <- specs[[type]]; groups_of <- length(spec[[3]])
+  s <- lapply(pairs, function(p) {
+    hows <- p[seq_len(groups_of)]
+    not_used <- (type == "VR" & hows == "sd, all") | (type == "SMD_paired" & seq_along(hows) == 2 & hows == "mean, quartiles")
+    c(do.call(one_study, c(spec, list(hows = hows))), list(estimated = any(!grepl("^(typed|se|ci[0-9]+)$", hows) & !not_used)))
+  })
+  yi <- vapply(s, `[[`, 0, "yi"); vi <- vapply(s, `[[`, 0, "vi"); estimated <- vapply(s, `[[`, TRUE, "estimated")
+  pool <- function(use) {
+    r <- rma(yi[use], vi[use], method = set[1], test = c(normal = "z", t = "t", KH = "knha")[[set[2]]], level = as.numeric(set[3]),
+             control = if (set[1] %in% c("REML", "ML", "EB")) list(threshold = 1e-12, maxiter = 20000, stepadj = .5) else list(tol = 1e-12))
+    p <- predict(r, transf = if (type %in% c("ROM", "CVR", "VR", "MNLN")) exp else NULL)
+    list(k = r$k, est = r$beta[[1]], se = r$se, lo = r$ci.lb, hi = r$ci.ub, tau2 = r$tau2, shown = base::I(c(p$pred, p$ci.lb, p$ci.ub)))
+  }
+  pooled[[length(pooled) + 1]] <<- list(type = type, method = set[1], ciMethod = set[2], level = as.numeric(set[3]), all = pool(TRUE | estimated), without = pool(!estimated), studies = s)
+}
+for (type in setdiff(names(specs), "SMD1")) analysis(type, PAIRS, SETTINGS[[length(pooled) + 1]])
+analysis("SMD_paired", c(PAIRS, list(c("typed", "mean, quartiles"), c("se", "mean, quartiles"))), c("PM", "KH", "95"))
+
 out <- file.path("js", "tests", "crosscheck_convert.json")
-write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), R = paste(R.version$major, R.version$minor, sep = ".")), about = about, groups = groups, raw = raw, studies = studies),
+write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), R = paste(R.version$major, R.version$minor, sep = ".")), about = about, groups = groups, raw = raw, studies = studies, pooled = pooled),
            out, digits = base::I(15), na = "null", null = "null", auto_unbox = TRUE)
-cat(sum(vapply(groups, function(g) g$kind == "random", TRUE)), "random groups,", length(groups), "in all;", length(raw), "sets of raw data;", length(studies), "studies;",
+cat(sum(vapply(groups, function(g) g$kind == "random", TRUE)), "random groups,", length(groups), "in all;", length(raw), "sets of raw data;", length(studies), "studies;", length(pooled), "analyses;",
     round(as.numeric(difftime(Sys.time(), started, units = "secs"))), "seconds\n")

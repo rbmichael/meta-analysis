@@ -4,7 +4,7 @@
 // No imports from ui.js — avoids circular dependency.
 // =============================================================================
 
-import { convertGroup } from "../core/convert.js";
+import { convertGroup, SUMMARY_FIELDS } from "../core/convert.js";
 import { fmtEst, fmtSE } from "../core/format.js";
 import { buildSession } from "../io/session.js";
 import { effectProfiles, getProfile } from "../core/profiles.js";
@@ -26,14 +26,10 @@ export function tableType() {
 
 // ---------------- MEANS AND SDS FROM A MEDIAN, SE OR CI ----------------
 // What a study reports in place of a mean or SD (its summary) belongs to the row, not to cells of its own:
-//   row._summary = { [key of the group]: { min, q1, med, q3, max, se, lo, hi, level, dist: texts as typed; anyway: true } }
+//   row._summary = { [key of the group]: { min, q1, med, q3, max, se, lo, hi, level, dist: texts as typed; anyway: true } }   (the numbers: SUMMARY_FIELDS)
 // A group without one is left out. Set it with setSummary() (ui-table.js). The mean and SD that come out of it are shown in
 // their normal cells, which are then read-only and say in data-from where the value is from ("se", "ci" or "quantiles").
 // The number itself, at full precision, is in what convertRow() returns: a study is never calculated from the text of the cell.
-
-// The texts that hold a number, and their names in messages
-export const SUMMARY_FIELDS = { min: "minimum", q1: "q1", med: "median", q3: "q3", max: "maximum", se: "SE",
-  lo: "lower limit of the CI", hi: "upper limit of the CI", level: "level of the CI" };
 
 // The groups of the effect type of the table for which the row has a summary
 const usedGroups = row => row._summary ? (getProfile(tableType())?.groups ?? []).filter(group => row._summary[group.key]) : [];

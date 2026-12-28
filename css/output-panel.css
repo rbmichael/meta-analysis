@@ -489,6 +489,13 @@
   border-top: none;
 }
 
+/* ---- Means and SDs from a median, SE or CI, below the study table ---- */
+.conversion-title { margin: 20px 0 6px; font-size: var(--font-size-base); }
+.conversion-table .text { text-align: left; }
+.conversion-table td:not(.text, .long) { white-space: nowrap; }
+.conversion-table .long { text-align: left; min-width: 12em; }
+.conversion-table .group { text-align: left; }
+
 /* ================================================================
    RESULTS ACCORDION
    ================================================================ */

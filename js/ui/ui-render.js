@@ -15,7 +15,7 @@ import { studyWeights } from "../stats/binary.js";
 import { normalQuantile } from "../core/utils.js";
 import { permPval, permModPval } from "../stats/perm.js";
 import { selModelData, sdScaleNote, bayesScaleNote, h2, termLabel, lsTau2, seName, residualSize, deltaTau2Text, deltaEstimateText, subgroupCells, centredNote, REG_CI_LABEL, convergenceBadge, betterSolutionNote, equalSolutionNote, locationScaleCompare, regressionCompare, noTermTest, showsTermTests, scaleTermTests, termTestCount, robustQMText, robustTestsNote, robustTermsNote, robustAdjusted, adjustNote, robustContrastText, permutationClusterNote, cellRich, influenceFlags, influenceThresholds,
-  summaryData, qPvalue, subgroupData, poolingLabel, regressionMethod, clusterProblem, regressionProblem, exactFitNote, clusterNote, lowDfNote, robustDf, looNote, noResidualNote, changesSignificance, influenceNote, regressionModelNote, regressionStudyNote, hasRegressionLrt, regressionLrtNote,
+  summaryData, qPvalue, subgroupData, conversionData, poolingLabel, regressionMethod, clusterProblem, regressionProblem, exactFitNote, clusterNote, lowDfNote, robustDf, looNote, noResidualNote, changesSignificance, influenceNote, regressionModelNote, regressionStudyNote, hasRegressionLrt, regressionLrtNote,
   REG_GLMM_FITTED_NOTE, glmmTableNote, glmmLooNote, GLMM_ESTIMATOR_NOTE,
   TAU_METHOD_LABELS, LOO_TOO_FEW, P_CURVE_VERDICT, pCurveProblem, pUniformProblem, selModelProblem } from "../io/sections.js";
 import { drawPCurve, drawPUniform } from "../plots/plots.js";
@@ -842,7 +842,18 @@ export function renderStudyTable(studies, m, profile, alpha = 0.05) {
     </tr>`;
 
   container.innerHTML = `<table class="study-table">${headerRow}${studyRows}${feRow}${pooledRow}</table>`
-    + (m.isGLMM ? `<div class="reg-note">${escapeHTML(glmmTableNote(m))}</div>` : "");
+    + (m.isGLMM ? `<div class="reg-note">${escapeHTML(glmmTableNote(m))}</div>` : "") + _conversionHTML(studies, profile);
+}
+
+// Below it: means and SDs from a median, SE or CI. The same table as in the reports; "" if every mean and SD was typed
+function _conversionHTML(studies, profile) {
+  const d = conversionData({ studies, profile });
+  if (!d) return "";
+  const KIND = { Study: "text", Group: "group", "Reported values": "long", Method: "long" };
+  const cells = (row, tag) => row.map((text, i) => `<${tag} class="${KIND[d.headers[i]] ?? "number"}">${escapeHTML(text)}</${tag}>`).join("");
+  return `<h4 class="conversion-title">${escapeHTML(d.title)}</h4>
+    <table class="study-table conversion-table"><tr>${cells(d.headers, "th")}</tr>${d.rows.map(r => `<tr>${cells(r, "td")}</tr>`).join("")}</table>
+    <div class="reg-note">${escapeHTML(d.note)}</div>`;
 }
 
 // ---------------- P-CURVE PANEL ----------------

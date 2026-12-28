@@ -1,18 +1,20 @@
 // =============================================================================
-// run-ui-convert.mjs — a median, SE or CI in place of a mean and SD: as part of a table row, the window that enters it, and
-// CSV files
+// run-ui-convert.mjs — a median, SE or CI in place of a mean and SD: as part of a table row, the window that enters it,
+// CSV files, and the results and both reports
 //
-//   node js/tests/harness/run-ui-convert.mjs [1|2]  (also part of run_tests.mjs, each part in its own process)
+//   node js/tests/harness/run-ui-convert.mjs [1|2|3|4]  (also part of run_tests.mjs, each part in its own process)
 //
 // Effects: js/tests/crosscheck_convert.json, `studies` (metafor's escalc() on the values of conv.fivenum() or of raw data),
 // written by scripts/crosscheck_convert.R. What the window shows: `groups` (conv.fivenum()) and `raw` (t.test()) of the same file.
-// The calculation itself is tested in run-convert.mjs.
+// Results: `pooled` (metafor's rma()). The calculation itself is tested in run-convert.mjs.
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { $, window, until, choose, cell, fill, addModerator, removeTag, upload, run, download, report, screenText, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, cell, fill, addModerator, removeTag, upload, run, download, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
 import { effectProfiles } from "../../core/profiles.js";
 import { collectStudies } from "../../ui/ui-table.js";
-import { fmt, fmtEst, fmtSE } from "../../core/format.js";
+import { fmt, fmtEst, fmtInterval, fmtSE } from "../../core/format.js";
+import { runAnalysisHeadless } from "../analysis-headless.js";
+import { HELP } from "../../ui/help.js";
 import { detectCsvFormat } from "../../io/csv.js";
 
 const JSON_REF = JSON.parse(readFileSync(new URL("../crosscheck_convert.json", import.meta.url), "utf8"));
@@ -55,13 +57,26 @@ const lines = group => [...$(`conv-${group}-result`).children].map(p => p.textCo
 const tableText = () => [...$("inputTable").rows].slice(1).map(r => [...r.querySelectorAll("input")].map(state).join(" ")).join("\n");
 const sorted = o => JSON.stringify(o, (_, v) => v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort()) : v);   // in any order
 
-const PART = process.argv[2];               // "1": the table and the window, "2": CSV files, none: both
-if (PART !== "2") {
+const PART = process.argv[2];               // "1": the table and the window, "2": CSV files, "3": results and reports against rma(), "4": what they say, none: all
+if (!PART || PART === "1") {
 console.log("--- Which effect types ---");
 const withGroups = Object.entries(effectProfiles).filter(([, p]) => p.groups);
 same("the 12 types that need means and SDs", withGroups.map(([t]) => t).sort(), ["CVR", "MD", "MD_paired", "MN", "MNLN", "ROM", "SMCC", "SMD", "SMD1", "SMDH", "SMD_paired", "VR"]);
 chk("each input that is a mean, SD or n belongs to a group, and the others do not", withGroups.every(([, p]) =>
   p.inputs.filter(c => /^(m|sd|n)(\d|_|$)/.test(c)).sort().join() === [...new Set(p.groups.flatMap(g => [g.mean, g.sd, g.n]).filter(Boolean))].sort().join()));
+
+// What a group says is not used must not change the effect, and all else must: then only that value may be left out of the note on estimates
+const NUMBERS = { m1: 10, sd1: 2, n1: 30, m2: 8, sd2: 2.5, n2: 28, m_pre: 10, sd_pre: 2, m_post: 8, sd_post: 2.5, n: 30, r: 0.6, m: 10, sd: 2, ref: 8 };
+for (const [t, p] of withGroups) {
+  const base = p.compute(NUMBERS), wrong = [];
+  for (const g of p.groups) for (const what of ["mean", "sd", "n"]) {
+    if (!g[what]) continue;
+    const got = p.compute({ ...NUMBERS, [g[what]]: NUMBERS[g[what]] * 1.5 }), changes = got.yi !== base.yi || got.vi !== base.vi;
+    if (!isFinite(got.yi + got.vi) || changes === (g.notUsed === what)) wrong.push(`${g[what]} ${changes ? "changes" : "does not change"} the effect`);
+  }
+  chk(`${t}: each mean, SD and n changes the effect, but for what is said not to be used`, isFinite(base.yi + base.vi) && !wrong.length, wrong);
+}
+same("  that is the post-test SD of SMD_paired", withGroups.flatMap(([t, p]) => p.groups.filter(g => g.notUsed).map(g => `${t} ${g.key} ${g.notUsed}`)), ["SMD_paired post sd"]);
 
 console.log("--- Effects against escalc() ---");
 // As they would be in a session: nothing in the cells that were not typed
@@ -528,7 +543,7 @@ button(2).click();
 same("a row without a name", $("convertTitle").textContent, "Median, SE or CI: row 2");
 $("convertCancel").click();
 }
-if (PART !== "1") {
+if (!PART || PART === "2") {
 console.log("--- CSV files: there and back ---");
 const csvFile = async () => (await download("export")).replace(/^\uFEFF/, "");
 const give = text => upload("csvFile", "data.csv", text);
@@ -798,6 +813,193 @@ await blank();
 await give(`study,n,med,q1,q3,${EVIL}\nA,40,5,3,7.2,1`);
 chk("a column name is not markup", marks("~").join() === EVIL && marks("±").join() === "med,q1,q3" && !document.querySelector("img[src=x]"), chips().join(" "));
 $("previewImport").click();
+}
+
+if (!PART || PART === "3" || PART === "4") {
+const reports = async () => [htmlText(await report()), await wordText()];
+const listed = names => names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+const plain = t => t.replace(/\u00a0/g, " ");
+// The parts of the text of a report: cells and paragraphs
+const cellsOf = text => text.split("|").map(t => t.trim());
+const LINE = "RE without the studies with estimated values", TOO_SMALL = /too small/, HEADING = /\| (Means and )?SDs Not Reported \|/;
+const table = () => [...$("studyTable").querySelectorAll(".conversion-table tr")].slice(1).map(r => [...r.cells].map(c => plain(c.textContent)));
+const PAPERS = { LUO: "Luo, D., Wan, X., Liu, J., & Tong, T. (2018)", WAN: "Wan, X., Wang, W., Liu, J., & Tong, T. (2014)", SHI_SD: "Shi, J., Luo, D., Weng, H.",
+  SHI_LOG: "Shi, J., Tong, T., Wang, Y.", SHI_TEST: "Shi, J., Luo, D., Wan, X." };
+const cited = text => Object.keys(PAPERS).filter(k => text.slice(text.lastIndexOf("References")).includes(PAPERS[k])).join(" ");
+const OPTS = { modSpec: [], scaleModSpec: [], interactionSpec: [], cumulativeOrder: "input", selModeVal: "sensitivity", selPreset: "moderate1", selCuts: [], bayesMu0: 0, bayesSigmaMu: 1, bayesSigmaTau: 0.5, fsnTrivial: 0.1 };
+const show = async (type, rows, settings = {}) => { await load({ version: 1, settings: { effectType: type, ...settings }, moderators: [], studies: rows }); await run(); return reports(); };
+
+if (PART !== "4") {
+console.log("--- With and without the studies with estimated values, against rma() ---");
+const LOG = ["ROM", "CVR", "VR", "MNLN"];
+for (const p of JSON_REF.pooled) {
+  const both = await show(p.type, p.studies.map(typedStudy), { tauMethod: p.method, ciMethod: p.ciMethod, ciLevel: String(p.level) }), where = [["on screen", plain(screenText("results"))], ["HTML", both[0]], ["Word", both[1]]];
+  const all = studies(), r = runAnalysisHeadless(all, p.type, { ...OPTS, method: p.method, ciMethod: p.ciMethod, alpha: 1 - p.level / 100 });
+  // An estimate near 0 is judged against its SE, τ² against the variances
+  const near = (m, w) => [[m.RE, w.est, w.se], [m.seRE, w.se, 0], [m.ciLow, w.lo, w.se], [m.ciHigh, w.hi, w.se], [m.tau2, w.tau2, w.se ** 2]].every(([a, b, size]) => Math.abs(a - b) <= TOL * Math.max(Math.abs(b), size));
+  chk(`${p.type}, ${p.method}, ${p.ciMethod}, ${p.level}%: all studies, and those without estimated values`, all.length === p.studies.length && near(r.m, p.all) && near(r.withoutEstimated.m, p.without)
+    && r.withoutEstimated.k === p.without.k && r.withoutEstimated.kAll === p.all.k, JSON.stringify([r.withoutEstimated.m, p.without]));
+  const [est, lo, hi] = p.without.shown, w = p.without;
+  const line = `${fmtEst(est)}, SE${LOG.includes(p.type) ? " (log scale)" : ""} = ${fmtEst(w.se)}, ${p.level}% CI ${fmtInterval(lo, hi)} · τ² = ${fmtEst(w.tau2)} · k = ${w.k} of ${p.all.k}`;
+  const missing = where.filter(([at, t]) => !t.includes(at === "on screen" ? `${LINE}: ${line} Test of` : `| ${LINE} | ${line} |`)).map(([at]) => at);
+  chk(`  the line "${line}" on screen and in both reports`, !missing.length, `${missing}; ${where[0][1].slice(0, 900)}`);
+
+  // Whose values are estimated and calculated, by R's file: what each study reports
+  const names = test => p.studies.flatMap((s, i) => test(s) ? [`S${i + 1}`] : []);
+  // converted: something that was not typed comes from the summary; used: something that the effect type uses
+  const what = p.type === "VR" ? "SDs" : "Means or SDs", converted = s => Object.entries(s.summary).filter(([k]) => p.type !== "VR" || !(`sd${k}` in s.inputs));
+  const used = s => converted(s).filter(([k]) => p.type !== "SMD_paired" || k !== "post" || !("m_post" in s.inputs));
+  const note = `⚠ ${what} estimated from the median, quartiles or range: ${listed(names(s => s.estimated))}. The variances of these studies do not include the uncertainty of the estimates, so they are usually too small.`;
+  const exact = `${what} calculated from the SE or CI, which is exact: ${listed(names(s => used(s).some(([, v]) => "se" in v || "lo" in v)))}.`;
+  const skewed = names(s => used(s).some(([, v]) => v.anyway)), anyway = `Estimated although the skewness test is significant, so the result can be far off: ${listed(skewed)}.`;
+  chk("  the note names the studies", where.every(([, t]) => t.includes(note) && t.includes(exact) && (skewed.length ? t.includes(anyway) : !t.includes("Estimated although"))), `${note} ${exact}\n${where[0][1].slice(0, 700)}`);
+
+  const groups = effectProfiles[p.type].groups, want = p.studies.flatMap((s, i) => groups.filter(g => converted(s).some(([k]) => keyOf(k) === g.key)).map(g => {
+    const m = s.means[g.key || "one"];
+    return [`S${i + 1}`, ...(g.name ? [g.name] : []), String(s.inputs[g.n]), ...(g.mean ? [fmtEst(m.mean, m.sd)] : []), fmtSE(m.sd)];
+  }));
+  const reported = groups[0].name ? 2 : 1, got = table();
+  same("  the table: the study, n, mean and SD", got.map(r => r.filter((_, i) => i !== reported && i !== r.length - 1)), want);
+  // As in R's file, in the order of the window; no number there is so small or large that it needs an exponent
+  const numbers = v => [["min", "minimum"], ["q1", "q1"], ["med", "median"], ["q3", "q3"], ["max", "maximum"], ["se", "SE"]].filter(([f]) => f in v).map(([f, name]) => `${name} ${v[f]}`).concat("lo" in v ? `${v.level ?? 95}% CI [${v.lo}, ${v.hi}]` : []).join(", ");
+  same("  what is reported, with all its digits", got.map(r => r[reported]), p.studies.flatMap(s => groups.flatMap(g => converted(s).filter(([k]) => keyOf(k) === g.key).map(([, v]) => numbers(v)))));
+  const unused = p.type === "SMD_paired" && p.studies.some(s => "post" in s.summary && !("sd_post" in s.inputs));
+  chk("  the note says so if an SD is not used", both.every(t => t.includes("This effect type does not use the post-test SD, so how it was found changes no result.") === unused), String(unused));
+  chk("  and the same in both reports", got.length > 0 && both.every(t => cellsOf(t).join("|").includes(got.flat().join("|"))) && both.every(t => HEADING.test(t)) && both.every(t => t.includes(plain($("studyTable").lastElementChild.textContent))), JSON.stringify(got));
+  // Quartiles alone, one group with log-normal data; the study with all five values has an SD
+  same("  the papers", both.map(cited), Array(2).fill("LUO WAN SHI_LOG SHI_TEST"));
+}
+}
+
+if (PART !== "3") {
+console.log("--- What is reported, and how the values were found ---");
+const everywhere = async test => (await reports()).every(test) && test(plain(`${screenText("results")} ${screenText("studyTable")}`));
+const T = (name, summary, inputs = {}, more = {}) => ({ ...md(summary, inputs, more), study: name });
+const TYPED = ["A", "B", "C"].map((name, i) => T(name, {}, { m1: String(8 + i), sd1: "2" }));
+const FIVE = { min: "1", q1: "3", med: "5", q3: "7", max: "9.25" }, LOGS = { min: "1.5", q1: "3", med: "5", q3: "8.3", max: "17", dist: "lognormal" };
+let both = await show("MD", [...TYPED, T("five", { 1: FIVE }), T("range", { 1: { min: "1", med: "5", max: "9" } }), T("log", { 1: LOGS }), T("no median", { 1: { q1: "3", q3: "7" } }, { m1: "5" }),
+  T("mean typed", { 1: Q }, { m1: "5" }), T("SE & CI", { 1: { se: "0.4", ...Q } }, { m1: "5" })]);
+const rowOf = name => table().find(r => r[0] === name);
+same("all five values", [rowOf("five")[2], rowOf("five").at(-1)], ["minimum 1, q1 3, median 5, q3 7, maximum 9.25", "Mean and SD estimated from the median, quartiles or range"]);
+same("log-normal", rowOf("log").at(-1), "Mean and SD estimated from the median, quartiles or range, assuming log-normal data");
+same("a mean that is reported", [rowOf("mean typed").at(-1), rowOf("no median").at(-1)], Array(2).fill("Mean reported; SD estimated from the median, quartiles or range"));
+same("an SE, beside quartiles that are not needed", [rowOf("SE & CI")[2], rowOf("SE & CI").at(-1)], ["q1 3, median 5, q3 7.2, SE 0.4", "Mean reported; SD calculated from the SE"]);
+same("the papers of each method", both.map(cited), Array(2).fill("LUO WAN SHI_SD SHI_LOG SHI_TEST"));
+chk("  only the studies with estimated values are left out", both.every(t => /· k = 4 of 9 \|/.test(t)), both[0].slice(0, 1500));
+chk("  no test without a median", both.every(t => t.includes("Not tested for skewness, because the reported values give no test: no median (group 1).")), $("studyTable").lastElementChild.textContent);
+for (const [name, summary, inputs, papers] of [["quartiles", Q, {}, "LUO WAN SHI_TEST"], ["the range", { min: "1", med: "5", max: "9" }, {}, "LUO WAN SHI_TEST"], ["all five", FIVE, {}, "LUO SHI_SD SHI_TEST"],
+  ["quartiles beside a mean", Q, { m1: "5" }, "WAN SHI_TEST"], ["quartiles beside an SD", Q, { sd1: "2" }, "LUO SHI_TEST"], ["quartiles without a median", { q1: "3", q3: "7" }, { m1: "5" }, "WAN"],
+  ["all five, log-normal", LOGS, {}, "LUO SHI_SD SHI_LOG SHI_TEST"], ["q1 = q3, no test", { min: "1", q1: "5", med: "5", q3: "5", max: "9" }, {}, "LUO SHI_SD"],
+  ["an SE", { se: "0.4" }, { m1: "5" }, ""], ["a CI", { lo: "4", hi: "6" }, {}, ""], ["an SE, beside quartiles", { se: "0.4", ...Q }, { m1: "5" }, ""]]) {
+  both = await show("MD", [...TYPED, T("x", { 1: summary }, inputs)]);
+  same(`${name}: the papers`, both.map(cited), [papers, papers]);
+}
+const tableNote = () => plain($("studyTable").lastElementChild.textContent), all3 = async text => (await reports()).every(t => t.includes(text)) && tableNote().includes(text);
+const vr = summary => [["a", {}], ["b", {}], ["x", { 1: summary }]].map(([study, summary]) => ({ study, inputs: { sd1: study === "x" ? "" : "2", n1: "30", sd2: "2", n2: "28" }, summary }));
+same("VR of log-normal data: the SD needs the mean of the logarithms", (await show("VR", vr({ ...Q, dist: "lognormal" }))).map(cited), Array(2).fill("LUO WAN SHI_LOG SHI_TEST"));
+const ofLogs = "Luo et al. (2018) for the mean of the logarithms and Wan et al. (2014) for the SD from the quartiles or the range; for log-normal data";
+chk("  and the note says so, because the table has no mean", await all3(ofLogs), tableNote());
+await show("MD", [...TYPED, T("x", { 1: { ...Q, dist: "lognormal" } }, { m1: "5" })]);
+chk("  the same if the mean is reported", await all3(ofLogs), tableNote());
+await show("MD", [...TYPED, T("x", { 1: { ...Q, dist: "lognormal" } }, { sd1: "2" })]);
+chk("  and for the SD of the logarithms", await all3("Luo et al. (2018) for the mean and Wan et al. (2014) for the SD of the logarithms from the quartiles or the range;"), tableNote());
+
+// What is reported, as it was typed. An SE of 0.0125 with n = 100 is an SD of 0.125, and one of 0.013 is not
+for (const [summary, inputs, want] of [[{ se: "0.0125" }, { m1: "5", n1: "100" }, "SE 0.0125"], [{ q1: "1234567", med: "1236567", q3: "1238567" }, {}, "q1 1234567, median 1236567, q3 1238567"],
+  [{ lo: "-4.50001", hi: "6.10", level: "99" }, {}, "99% CI [-4.50001, 6.1]"], [{ se: "1.25e-7" }, { m1: "5" }, "SE 1.25 × 10⁻⁷"]]) {
+  const both = await show("MD", [...TYPED, T("x", { 1: summary }, inputs)]);
+  chk(`“${want}”, as it was typed`, rowOf("x")[2] === want && both.every(t => t.includes(`x | group 1 | ${want} | `)), rowOf("x")[2]);
+}
+
+// A formula only for a value that was found with it
+const SD_CI = "SD = √n × (upper limit − lower limit) / (2 × t), where t has n − 1 df.", CI = { lo: "4", hi: "6" };
+for (const [name, summary, inputs, type, want] of [["mean and SD from a CI", CI, {}, "MD", `From a CI: mean = its middle, ${SD_CI}`], ["the mean is typed", CI, { m1: "5" }, "MD", `From a CI: ${SD_CI}`],
+  ["the SD is from the SE", { ...CI, se: "0.5" }, {}, "MD", "SD from an SE = SE × √n. From a CI: mean = its middle."], ["the SD is typed", CI, { sd1: "2" }, "MD", "From a CI: mean = its middle."],
+  ["an SE beside a CI and a mean", { ...CI, se: "0.5" }, { m1: "5" }, "MD", "SD from an SE = SE × √n."], ["VR", CI, {}, "VR", `From a CI: ${SD_CI}`]]) {
+  const both = await show(type, type === "VR" ? vr(summary) : [...TYPED, T("x", { 1: summary }, inputs)]);
+  chk(`the formulas: ${name}`, tableNote() === want && both.every(t => t.includes(want) && ["mean = its middle", "(2 × t)", "SE × √n"].every(f => t.includes(f) === want.includes(f))), tableNote());
+}
+
+console.log("--- An SD that the effect type does not use ---");
+const pair = (study, summary, inputs) => ({ study, summary, inputs: { m_pre: "10", sd_pre: "2", m_post: "8", sd_post: "2.2", n: "30", r: "0.5", ...inputs } });
+const PAIRS = [pair("A", {}), pair("B", {}, { m_post: "9.5" }), pair("C", {}, { m_post: "7" })], UNUSED = "This effect type does not use the post-test SD, so how it was found changes no result.";
+for (const [name, summary, more] of [["quartiles", Q, ""], ["log-normal", { ...Q, dist: "lognormal" }, ""], ["skewed, anyway", { ...Q, med: "3.2", anyway: true }, ""], ["an SE", { se: "0.4" }, "SD from an SE = SE × √n. "]]) {
+  const both = await show("SMD_paired", [...PAIRS, pair("x", { post: summary }, { sd_post: "" })]), screen = plain(screenText("results"));
+  chk(`SMD_paired, only the post-test SD from ${name}: not called estimated or calculated`, [...both, screen].every(t => !TOO_SMALL.test(t) && !t.includes(LINE) && !/skewness test|which is exact/i.test(t)) && both.every(t => cited(t) === ""), both.map(cited).join("; ") + screen.slice(0, 400));
+  chk("  but it is in the table, and the note says that it is not used", table().length === 1 && rowOf("x")[1] === "post-test" && tableNote() === more + UNUSED && both.every(t => t.includes(more + UNUSED)), tableNote());
+  const s = studies(), alone = effectProfiles.SMD_paired.compute({ ...s[3], sd_post: 99 });
+  chk("  and its yi and vi are the usual ones", s[3].yi === alone.yi && s[3].vi === alone.vi);
+}
+both = await show("SMD_paired", [...PAIRS, pair("x", { post: Q }, { m_post: "", sd_post: "" })]);
+chk("SMD_paired: a post-test mean that is estimated counts, its SD does not", both.every(t => t.includes("range: x. The variance") && t.includes("k = 3 of 4") && cited(t) === "LUO SHI_TEST") && await all3("Methods of the estimates: Luo et al. (2018) for the mean.") && await all3(UNUSED), `${both.map(cited)}; ${tableNote()}`);
+both = await show("SMD_paired", [...PAIRS, pair("x", { pre: Q }, { sd_pre: "" })]);
+chk("  and so does a pre-test SD", both.every(t => t.includes("range: x. The variance") && t.includes("k = 3 of 4") && cited(t) === "WAN SHI_TEST" && !t.includes(UNUSED)), both.map(cited).join("; "));
+await show("SMCC", [...PAIRS, pair("x", { post: Q }, { sd_post: "" })]);
+chk("  and the post-test SD of SMCC, which uses it", await everywhere(t => t.includes("range: x. The variance") && t.includes("k = 3 of 4") && !t.includes(UNUSED)), screenText("results").slice(0, 300));
+
+console.log("--- Only an SE or CI; few studies; clusters; trim-and-fill ---");
+const EXACT = [T("one", { 1: { se: "0.4" } }, { m1: "5" }), T("two", { 1: { lo: "4", hi: "6" } })];
+both = await show("MD", [...TYPED, ...EXACT]);
+chk("only an SE or CI: a plain statement", await everywhere(t => t.includes("ℹ Means or SDs calculated from the SE or CI, which is exact: one and two.") && !TOO_SMALL.test(t) && !t.includes(LINE) && !/estimated from the median|skewness test/i.test(t)), (await reports()).map(t => t.match(/.{40}(estimated from the median|skewness test|too small).{40}/i)?.[0]).join("; "));
+chk("  and the table", table().length === 2 && both.every(t => HEADING.test(t)));
+await show("MD", [TYPED[0], T("x", { 1: Q }), T("y", { 1: Q })]);
+chk("1 study is left: said, no number", await everywhere(t => /RE without the studies with estimated values(:| \|) — \(only 1 study is left\)/.test(t)) && !/NaN|undefined/.test(screenText("results")), screenText("results").slice(0, 600));
+await show("MD", [T("x", { 1: Q }), T("y", { 1: Q })]);
+chk("  the help of the window says of the variance what the note says", /does not count the uncertainty of the estimate, so it is usually too small\./.test(HELP["convert.window"].body));
+chk("no study is left", await everywhere(t => /RE without the studies with estimated values(:| \|) — \(no studies are left\)/.test(t)), screenText("results").slice(0, 600));
+await show("MD", [T("x", { 1: Q })]);
+chk("one study, which has them: “the variance of this study”", await everywhere(t => t.includes("range: x. The variance of this study does not include the uncertainty of the estimates, so it is usually too small.")), screenText("results").slice(0, 600));
+const MIXED = [...TYPED, T("D", {}, { m1: "14", sd1: "3" }), T("x", { 1: Q }), T("y", { 1: { ...Q, med: "4.7" } })];
+await show("MD", MIXED.map((s, i) => ({ ...s, cluster: `c${i % 3}` })));
+chk("clusters: said that the line is not cluster-robust", await everywhere(t => /· k = 4 of 6 · not cluster-robust/.test(t)), screenText("results").slice(0, 900));
+await show("MD", MIXED);
+chk("  and not without clusters", await everywhere(t => /· k = 4 of 6/.test(t) && !t.includes("not cluster-robust")));
+
+// The line is the main result of a run with only those studies, with each method and interval
+const lineNow = () => plain(screenText("results")).match(/RE without the studies with estimated values: (\S+), SE = (\S+), (.*?\]) · τ² = (\S+)/)?.slice(1).join(" ");
+const mainNow = () => { const t = plain(screenText("results")); return [t.match(/\(RE\) (\S+) SE = (\S+) (.*?\])/).slice(1), t.match(/τ² = (\S+)/)[1]].flat().join(" "); };
+for (const [method, ci, level] of [["REML", "PL", "95"], ["ML", "PL", "90"], ["GENQM", "KH", "99"], ["PMM", "t", "95"], ["HSk", "normal", "95"], ["SQGENQ", "normal", "95"], ["EBLUP", "KH", "95"], ["DLIT", "normal", "90"]]) {
+  const settings = { tauMethod: method, ciMethod: ci, ciLevel: level };
+  await show("MD", MIXED, settings);
+  const line = lineNow(), before = mainNow();
+  await show("MD", MIXED.slice(0, 4), settings);
+  chk(`${method}, ${ci}, ${level}%: the line is the result of those studies alone`, line && line === mainNow() && line !== before, `${line}; ${mainNow()}`);
+}
+// Studies that trim-and-fill adds are not studies with estimated values, and are not in the line
+const LOPSIDED = [[10, .5], [10.2, .7], [10.9, 1.5], [11.8, 2.5], [13, 4]].map(([m, sd], i) => T(`t${i}`, {}, { m1: String(m), sd1: String(sd), sd2: String(sd) })), WITH = [...LOPSIDED, T("x", { 1: { min: "8", med: "14", max: "21" } }, { sd2: "4" })];
+await show("MD", WITH);
+const untrimmed = lineNow();
+await show("MD", WITH, { useTrimFill: true, useTFAdjusted: true });
+chk("trim-and-fill: the same line, and the added studies are not named", $("studyTable").querySelector(".imputed-row") && untrimmed && lineNow() === untrimmed && table().length === 1 && await everywhere(t => t.includes("range: x. The variance") && t.includes("k = 5 of 6")), `${untrimmed}; ${lineNow()}; ${JSON.stringify(table())}`);
+
+console.log("--- Names, later changes of the table, other data ---");
+const TAGS = "x <em>very</em> <sub>2</sub>";
+both = await show("MD", [...TYPED, T(TAGS, { 1: { ...Q, med: "3.2", anyway: true } }), T(`${TAGS} b`, { 1: { min: "1", q1: "5", med: "5", q3: "5", max: "9" } })]);
+const inNote = [`significant for ${TAGS} (group 1; value`, `give no test: ${TAGS} b (group 1).`];
+chk("a name with tags in the note of the table", inNote.every(t => tableNote().includes(t)) && both.every(r => inNote.every(t => r.includes(t))), `${tableNote()}\n${both.map(r => r.match(/Methods of the estimates[^|]*/)?.[0]).join("\n")}`);
+both = await show("MD", [...TYPED, T(EVIL, { 1: Q }), T("a | <em>b</em> & c", { 1: { se: "0.4" } }, { m1: "5" })]);
+chk("the name of a study is not markup", !document.querySelector("#results img, #studyTable img, #studyTable em") && plain(screenText("results")).includes(`${EVIL}. The variance`) && rowOf(EVIL) && !(await report()).includes("<img src=x"), screenText("results").slice(0, 300));
+chk("  and it is the same in the table of both reports", both.every(t => t.includes(`${EVIL} | group 1 | q1 3`) && t.includes("a | <em>b</em> & c | group 1 | SE 0.4")), both[1].slice(both[1].search(HEADING), both[1].search(HEADING) + 500));
+await show("MD", MIXED);
+const shown = await reports(), screen = [screenText("results"), screenText("studyTable")];
+await type(at(5, "n1"), "300");
+at(5, "m1").closest("tr").querySelector("input").value = "renamed";
+same("a change of the table after the run changes no report", await reports(), shown);
+same("  nor the screen", [screenText("results"), screenText("studyTable")], screen);
+const NOTHING = t => !TOO_SMALL.test(t) && !HEADING.test(t) && !t.includes(LINE) && !/estimated from the median|which is exact/.test(t);
+await load(of("MD", TYPED));
+chk("loading other data: nothing is left on screen, and there is no report", $("exportReportHTML").disabled && $("results").innerHTML === "");
+await run();
+chk("  nor after a run with it", await everywhere(NOTHING) && !document.querySelector(".conversion-table"));
+same("  no paper is cited", (await reports()).map(cited), ["", ""]);
+await show("MD", MIXED);
+fill("OR");
+await run();
+chk("another effect type: nothing is left", await everywhere(NOTHING) && !document.querySelector(".conversion-table"));
+// A study that is left out, because its data are skewed, is not in the results: neither its name nor the paper of the test
+await show("MD", [...TYPED, T("skewed", { 1: { q1: "1", med: "1.2", q3: "9" } }, { n1: "200" })]);
+chk("a study that is left out is not named", await everywhere(t => NOTHING(t) && !t.includes("skewed")) && (await reports()).every(t => cited(t) === ""), screenText("results").slice(0, 300));
+}
 }
 chk("no errors on the page", !pageErrors.length, pageErrors.join("; "));
 

@@ -7,7 +7,7 @@
 //   mvCitations()                     → the same for the Multivariate reports
 //   references(keys)                  → their texts as HTML, in alphabetical order
 
-import { hasHTZ, pCurveProblem, regressionProblem, selModelProblem } from "./sections.js";
+import { conversionWorks, hasHTZ, pCurveProblem, regressionProblem, selModelProblem } from "./sections.js";
 
 export const CITATIONS = {
   // Pooling
@@ -40,6 +40,13 @@ export const CITATIONS = {
   I2: `Higgins, J. P. T., &amp; Thompson, S. G. (2002). Quantifying heterogeneity in a meta-analysis. <em>Statistics in Medicine, 21</em>(11), 1539–1558. <a href="https://doi.org/10.1002/sim.1186">https://doi.org/10.1002/sim.1186</a>`,
   QPROFILE: `Viechtbauer, W. (2007). Confidence intervals for the amount of heterogeneity in meta-analysis. <em>Statistics in Medicine, 26</em>(1), 37–52. <a href="https://doi.org/10.1002/sim.2514">https://doi.org/10.1002/sim.2514</a>`,
   CLES: `McGraw, K. O., &amp; Wong, S. P. (1992). A common language effect size statistic. <em>Psychological Bulletin, 111</em>(2), 361–365. <a href="https://doi.org/10.1037/0033-2909.111.2.361">https://doi.org/10.1037/0033-2909.111.2.361</a>`,
+
+  // Means and SDs from medians, quartiles, minimum and maximum
+  LUO: `Luo, D., Wan, X., Liu, J., &amp; Tong, T. (2018). Optimally estimating the sample mean from the sample size, median, mid-range, and/or mid-quartile range. <em>Statistical Methods in Medical Research, 27</em>(6), 1785–1805. <a href="https://doi.org/10.1177/0962280216669183">https://doi.org/10.1177/0962280216669183</a>`,
+  WAN: `Wan, X., Wang, W., Liu, J., &amp; Tong, T. (2014). Estimating the sample mean and standard deviation from the sample size, median, range and/or interquartile range. <em>BMC Medical Research Methodology, 14</em>, 135. <a href="https://doi.org/10.1186/1471-2288-14-135">https://doi.org/10.1186/1471-2288-14-135</a>`,
+  SHI_SD: `Shi, J., Luo, D., Weng, H., Zeng, X.-T., Lin, L., Chu, H., &amp; Tong, T. (2020). Optimally estimating the sample standard deviation from the five-number summary. <em>Research Synthesis Methods, 11</em>(5), 641–654. <a href="https://doi.org/10.1002/jrsm.1429">https://doi.org/10.1002/jrsm.1429</a>`,
+  SHI_LOG: `Shi, J., Tong, T., Wang, Y., &amp; Genton, M. G. (2020). Estimating the mean and variance from the five-number summary of a log-normal distribution. <em>Statistics and Its Interface, 13</em>(4), 519–531. <a href="https://doi.org/10.4310/sii.2020.v13.n4.a9">https://doi.org/10.4310/sii.2020.v13.n4.a9</a>`,
+  SHI_TEST: `Shi, J., Luo, D., Wan, X., Liu, Y., Liu, J., Bian, Z., &amp; Tong, T. (2023). Detecting the skewness of data from the five-number summary and its application in meta-analysis. <em>Statistical Methods in Medical Research, 32</em>(7), 1338–1360. <a href="https://doi.org/10.1177/09622802231172043">https://doi.org/10.1177/09622802231172043</a>`,
 
   // Dependent effects
   RVE: `Hedges, L. V., Tipton, E., &amp; Johnson, M. C. (2010). Robust variance estimation in meta-regression with dependent effect size estimates. <em>Research Synthesis Methods, 1</em>(1), 39–65. <a href="https://doi.org/10.1002/jrsm.5">https://doi.org/10.1002/jrsm.5</a>`,
@@ -142,6 +149,7 @@ export function collectCitations(args, plotShown = () => false) {
   if (ciMethod === "PL") add("PL");
   if (isFinite(m.predLow)) add("PI");
   if (args.cles) add("CLES");
+  add(...conversionWorks(args));
 
   // Dependent effects
   if (m.isClustered || reg?.isClustered) add("RVE");

@@ -11,7 +11,8 @@
 // =============================================================================
 
 import { effectProfiles } from "../core/profiles.js";
-import { validateRow, getSoftWarnings, readModValue, isEmptyRow, tableType, typedValue, convertRow, ofGroup, SUMMARY_FIELDS } from "./ui-state.js";
+import { validateRow, getSoftWarnings, readModValue, isEmptyRow, tableType, typedValue, convertRow, ofGroup } from "./ui-state.js";
+import { SUMMARY_FIELDS } from "../core/convert.js";
 import { cellNumber, isMissingText, isNumberLike } from "./ui-settings.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { renderWarningBlocks, EMPTY_HINT, describeProblems, msgExcluded, msgNonNumericMod, msgLoneGroup, msgMinVarClamp, msgKept, analysisChecks } from "./ui-warnings.js";

@@ -10,15 +10,14 @@
 // =============================================================================
 
 import { getProfile } from "../core/profiles.js";
+import { SOURCES, SUMMARY_FIELDS } from "../core/convert.js";
 import { fmt, fmtEst, fmtSE } from "../core/format.js";
 import { cellNumber, isMissingText } from "./ui-settings.js";
-import { convertTexts, tableType, typedValue, typeInCell, SUMMARY_FIELDS } from "./ui-state.js";
+import { convertTexts, tableType, typedValue, typeInCell } from "./ui-state.js";
 import { setSummary, holdsSummary, revalidateTable } from "./ui-table.js";
 import { announceSettled, forgetSettled, byKeyboard, focusFirst } from "./ui-a11y.js";
 import { HELP_LABELS } from "./help-labels.js";
 
-// Where a mean or SD is from (meanFrom and sdFrom of convertGroup())
-const SOURCES = { reported: "reported", se: "calculated from the SE", ci: "calculated from the CI", quantiles: "estimated from the median, quartiles or range" };
 const LEVELS = [["90", "90%"], ["95", "95%"], ["99", "99%"]], DISTRIBUTIONS = [["normal", "normal"], ["lognormal", "log-normal"]];
 // The names of the fields: those of the messages (SUMMARY_FIELDS), with a capital where it is a word
 const NAMES = { n: "n", mean: "Mean", sd: "SD", ...Object.fromEntries(Object.entries(SUMMARY_FIELDS)

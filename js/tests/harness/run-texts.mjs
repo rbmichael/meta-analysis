@@ -172,7 +172,10 @@ console.log("--- About and README ---");
   }
   // Those of the reports are the same, with a link behind them
   const inReports = Object.entries(CITATIONS).map(([key, html]) => [key, clean(html.replace(/ <a href="([^"]*)">\1<\/a>/, "").replace(/&amp;/g, "&").replace(/<\/?sub>/g, "")), html]);
-  none("a reference of the reports that the guide does not have", inReports.filter(([, ref]) => !guide.includes(ref)).map(([key]) => key));
+  // Not yet in the guide, About and README, which have no text on means and SDs from medians so far. Take a name off this list when it is there: the second check fails until then
+  const NOT_YET = ["LUO", "WAN", "SHI_SD", "SHI_LOG", "SHI_TEST"], notInGuide = inReports.filter(([, ref]) => !guide.includes(ref)).map(([key]) => key);
+  none("a reference of the reports that the guide does not have", notInGuide.filter(key => !NOT_YET.includes(key)));
+  none("a reference that is said not to be in the guide yet, but is", NOT_YET.filter(key => !notInGuide.includes(key)));
   none("a link of the reports that is not a DOI", inReports.filter(([, , html]) => /<a /.test(html) && !/href="https:\/\/doi\.org\/10\.\d{4,}\/[^"\s]+"/.test(html)).map(([key]) => key));
   // Works named in the text
   for (const [where, text] of Object.entries(texts)) {

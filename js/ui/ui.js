@@ -150,7 +150,7 @@ function getGuide()      { return (_guideMod      ??= import(`./guide.js${_cb}` 
 function getOnboarding() { return (_onboardingMod ??= import(`./onboarding.js${_cb}`).catch(e => { _onboardingMod = null; throw e; })); }
 import { serializeSession, parseSession, missingInputCols } from "../io/session.js";
 import { saveDraft, loadDraft, clearDraft, isOtherDraft, draftStillStored, storedItem, storeItem, DRAFT_KEY } from "../io/autosave.js";
-import { qPvalue, CLES_ROUGH, rveDirection, MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, clusterNote, correctionName, biasCorrectionNote, biasLowDfNote, noSpreadNote, rveNote, robustT, noRobustBiasTest, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, locationScaleNote, orwinNotCalculated, trimFillProblem, pubBiasIvNote,
+import { qPvalue, CLES_ROUGH, rveDirection, MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, clusterNote, correctionName, biasCorrectionNote, biasLowDfNote, noSpreadNote, rveNote, robustT, noRobustBiasTest, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, locationScaleNote, orwinNotCalculated, trimFillProblem, conversionNote, withoutEstimatedRow, pubBiasIvNote,
          regressionProblem, regressionBubbleNote, glmmForestNote, cumulativeNote, orchardNote, arrowNote, h2, seName } from "../io/sections.js";
 import { downloadBlob, readTextFile, serializeCSV } from "../io/io.js";
 import { renderLocationScalePanel, renderRegressionPanel,
@@ -3352,6 +3352,13 @@ function _renderPooledPanel(ctx) {
        </div>`
     : "";
 
+  // Means and SDs from a median, SE or CI: which studies, and the result without those with estimates
+  const conversion = conversionNote({ studies, profile });
+  const conversionHTML = conversion
+    ? `<div class="reg-note${conversion.severity === "info" ? "" : " reg-warn"}" style="margin:2px 0 6px">${conversion.severity === "info" ? "ℹ" : "⚠"} ${escapeHTML(conversion.text)}</div>`
+    : "";
+  const without = withoutEstimatedRow({ ...ctx, ciLevel: fmtLevel(alpha).slice(0, -1) });
+
   const methodLabel = m.isMH ? "MH" : m.isPeto ? "Peto" : "";
   const clusterWarning = clusterProblem(m, studies);
   const clusterBanner = hasClusters
@@ -3389,7 +3396,7 @@ function _renderPooledPanel(ctx) {
   const analysisScaleFELine = analysisScaleLabel
     ? `<div class="result-log-note">${analysisScaleLabel}: ${fmtEst(m.FE)} | SE = ${fmtEst(m.seFE)} | ${ciLbl} ${fmtInterval(m.FE - feZ * m.seFE, m.FE + feZ * m.seFE)}</div>`
     : "";
-  document.getElementById("results").innerHTML = warningHTML + clusterBanner + (isGLMM ? buildGLMMPooledHTML({ m, profile, studies, method, ciMethod, alpha }) : isMHorPeto ? `
+  document.getElementById("results").innerHTML = warningHTML + conversionHTML + clusterBanner + (isGLMM ? buildGLMMPooledHTML({ m, profile, studies, method, ciMethod, alpha }) : isMHorPeto ? `
     <div class="result-re-primary">
       <span class="result-label">${profile.label} (${methodLabel})</span>
       <span class="result-re-value">${fmtEst(FE_disp)}</span>
@@ -3416,6 +3423,7 @@ function _renderPooledPanel(ctx) {
     </div>
     ${logScaleRELine}${analysisScaleRELine}
     ${useTF && mAdjusted ? `<div class="result-re-adjusted">RE (adjusted): <b>${fmtEst(RE_adj_disp)}</b>${hasClusters ? ` <span class="result-note">(cluster-robust not applied to imputed studies)</span>` : ""}</div>` : ""}
+    ${without ? `<div class="result-re-adjusted">${escapeHTML(without.join(": "))}</div>` : ""}
     <div class="result-stat-row">
       <span class="result-row-label">Test of pooled effect</span>
       <span class="result-stat-value">${m.dist === "t" ? `<em>t</em>(${m.df})` : "<em>z</em>"} = ${fmt(m.stat)}, <em>p</em> ${fmtPval(m.pval)}</span>
@@ -3593,7 +3601,7 @@ function _renderForestAndBubbles(ctx) {
   const cles = clesOf(type, m);
 
   appState.reportArgs = {
-    studies: all, m, ivMethod: ctx.ivMethod, mIV: ctx.mIV, profile, reg, ls,
+    studies: all, m, ivMethod: ctx.ivMethod, mIV: ctx.mIV, withoutEstimated: ctx.withoutEstimated, profile, reg, ls,
     tf, egger, begg, fatpet, petpeese, fsn, tes, waap, cles, pcurve, puniform,
     harbord, peters, deeks, ruecker, rueckerTau2, hc, baujatResult,
     influence, subgroup, method, ciMethod,

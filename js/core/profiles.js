@@ -25,9 +25,10 @@
 //                     secondary "<label>: raw_value | SE | CI" line alongside the
 //                     primary back-transformed display.
 //   inputs            Ordered array of column names expected in the data table.
-//   groups            The groups of a type that needs means and SDs: [{ key, name, mean, sd, n }], the last three as in `inputs`. A mean or SD
+//   groups            The groups of a type that needs means and SDs: [{ key, name, mean, sd, n, notUsed }], mean, sd and n as in `inputs`. A mean or SD
 //                     can be calculated from what the study reports instead (convert.js). VR has no `mean`. A summary that was
-//                     entered is kept under `key`, so types with the same keys share it.
+//                     entered is kept under `key`, so types with the same keys share it. notUsed: "sd" if the SD of this group is asked for
+//                     but changes neither yi nor vi, so that it does not matter how it was found.
 //   rawInputs         (GOR only) Set of input fields that receive raw text
 //                     rather than a numeric value.
 //   compute(s)        Derives { yi, vi, se, w } from a raw study object s.
@@ -194,6 +195,7 @@ function makeProfile(spec) {
 const TWO_GROUPS = [{ key: "1", name: "group 1", mean: "m1", sd: "sd1", n: "n1" }, { key: "2", name: "group 2", mean: "m2", sd: "sd2", n: "n2" }];
 const TWO_GROUPS_SD = TWO_GROUPS.map(({ mean, ...group }) => group);
 const PRE_POST = [{ key: "pre", name: "pre-test", mean: "m_pre", sd: "sd_pre", n: "n" }, { key: "post", name: "post-test", mean: "m_post", sd: "sd_post", n: "n" }];
+const PRE_POST_BY_PRE_SD = PRE_POST.map(group => group.key === "post" ? { ...group, notUsed: "sd" } : group);
 const ONE_GROUP = [{ key: "", name: "", mean: "m", sd: "sd", n: "n" }];
 
 const _profileSpecs = {
@@ -322,7 +324,7 @@ const _profileSpecs = {
     label:  "Standardized Mean Change (SMD_paired)",
     group:  "Continuous (paired)",
     inputs: ["m_pre", "sd_pre", "m_post", "sd_post", "n", "r"],
-    groups: PRE_POST,
+    groups: PRE_POST_BY_PRE_SD,
     compute(s) {
       const { m_pre, m_post, sd_pre, n, r } = s;
       const corr = isFinite(r) ? r : 0.5;

@@ -6,7 +6,7 @@
 // (fmtP, fmtP_APA, fmtWeight). OOXML callers (docx.js) use the plain-text values directly; xmlEsc() handles XML escaping downstream.
 //
 // All of them: "—" for no value, never "-0.000", a hyphen-minus as the sign (so that numbers can be copied into R or a spreadsheet), and
-// from 1,000,000 up the form "1.08 × 10¹⁶".
+// from 1,000,000 up the form "1.08 × 10¹⁶" (but see fmtReported).
 //
 // Exports
 // -------
@@ -18,6 +18,8 @@
 //   fmtVar(v, typical) — a variance from an optimiser: "0.000" if negligible next to the typical sampling variance of the same data
 //   fmtSigned(v, size) — fmtEst() with "+", for a difference
 //   fmtInterval(lo, hi, one) — "[lo, hi]", each with `one` (fmtEst)
+//   fmtReported(v)     — a typed number, to say what a study reports: all its digits, without zeros at the end ("0.0125", "1234567"). Not for a
+//                        calculated one, whose rounding errors it would show. "1.5 × 10⁻⁷" only below 1e-6 and from 1e21 up
 //   fmtPct(v)          — I², shrinkage, rates, R²: 1 decimal and %
 //   fmtWeight(w)       — as fmtPct(), but "<0.1%" for a weight above 0 that would be 0.0%
 //   fmtIC(v)           — AIC, BIC, AICc: 2 decimals
@@ -39,7 +41,9 @@ const hasValue = v => v !== null && v !== "" && isFinite(v);
 const SUPERSCRIPT = "⁰¹²³⁴⁵⁶⁷⁸⁹";
 // "1.08 × 10¹⁶", with non-breaking spaces and superscript characters, so that it works as text in HTML, SVG and Word
 function scientific(v) {
-  const [mantissa, exponent] = v.toExponential(2).split("e");
+  return timesPowerOfTen(...v.toExponential(2).split("e"));
+}
+function timesPowerOfTen(mantissa, exponent) {
   return `${mantissa}\u00a0×\u00a010${exponent < 0 ? "⁻" : ""}${[...String(Math.abs(exponent))].map(c => SUPERSCRIPT[c]).join("")}`;
 }
 
@@ -73,6 +77,12 @@ export function fmtSigned(v, size) {
 }
 
 export const fmtInterval = (lo, hi, one = fmtEst) => `[${one(lo)}, ${one(hi)}]`;
+
+export function fmtReported(v) {
+  if (!hasValue(v)) return NONE;
+  const [mantissa, exponent] = String(+v).split("e");                    // the shortest text that gives the number back
+  return exponent === undefined ? mantissa : timesPowerOfTen(mantissa, exponent);
+}
 
 export const fmtPct = v => hasValue(v) ? fmt(v, 1) + "%" : NONE;
 

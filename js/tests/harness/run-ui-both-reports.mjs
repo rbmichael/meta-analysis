@@ -8,7 +8,7 @@
 // The list of references must have exactly the works that are given by hand for the analysis. At the end: can the colours of the text be read?
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { $, window, until, choose, fill, fillMV, addModerator, removeTag, run, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, fill, fillMV, addModerator, removeTag, upload, run, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
 
 const REF = JSON.parse(readFileSync(new URL("../ui_reference.json", import.meta.url)));
 const bcg = (group = () => "", cluster = () => "") => REF.bcg.counts.map((c, i) => [`T${i + 1}`, ...c, group(i), cluster(i)]);
@@ -48,6 +48,11 @@ const WORKS = {
   I2: "Higgins, J. P. T., & Thompson, S. G. (2002)",
   QPROFILE: "Viechtbauer, W. (2007)",
   CLES: "McGraw, K. O., & Wong, S. P. (1992)",
+  LUO: "Luo, D., Wan, X., Liu, J., & Tong, T. (2018)",
+  WAN: "Wan, X., Wang, W., Liu, J., & Tong, T. (2014)",
+  SHI_SD: "Shi, J., Luo, D., Weng, H., Zeng, X.-T., Lin, L., Chu, H., & Tong, T. (2020)",
+  SHI_LOG: "Shi, J., Tong, T., Wang, Y., & Genton, M. G. (2020)",
+  SHI_TEST: "Shi, J., Luo, D., Wan, X., Liu, Y., Liu, J., Bian, Z., & Tong, T. (2023)",
   RVE: "Hedges, L. V., Tipton, E., & Johnson, M. C. (2010)",
   CR2: "Tipton, E. (2015)",
   HTZ: "Tipton, E., & Pustejovsky, J. E. (2015)",
@@ -193,6 +198,23 @@ await run();
     const texts = [htmlText(await report()), await wordText()];
     chk(`CLES of ${type}: only rough, on screen and in both reports`, screenText("results").includes(ROUGH) && texts.every(t => t.includes(ROUGH) && !t.includes(EXCEEDS)), screenText("results").slice(0, 500));
   }
+}
+
+console.log("--- Means and SDs from medians, SEs and CIs ---");
+for (const [name, summary, works, note] of [
+  ["quartiles", { q1: "3", med: "5", q3: "7.2" }, "LUO WAN SHI_TEST", "⚠ Means or SDs estimated from the median, quartiles or range: S1."],
+  ["quartiles and range, log-normal", { min: "1.5", q1: "3", med: "5", q3: "8.3", max: "17", dist: "lognormal" }, "LUO SHI_SD SHI_LOG SHI_TEST", "⚠ Means or SDs estimated from the median, quartiles or range: S1."],
+  ["skewed, estimated anyway", { q1: "3", med: "3.3", q3: "7.2", anyway: true }, "LUO WAN SHI_TEST", "Estimated although the skewness test is significant, so the result can be far off: S1."],
+  ["CI", { lo: "4", hi: "6.1", level: "90" }, "", "ℹ Means or SDs calculated from the SE or CI, which is exact: S1."],
+]) {
+  const typed = [[5.5, 4], [5.1, 4.6], [6.2, 5], [5, 4.9], [5.9, 4.2]].map(([m1, m2], i) => ({ study: `S${i + 2}`, inputs: { m1: String(m1), sd1: "2", n1: String(30 + 9 * i), m2: String(m2), sd2: "2.2", n2: String(28 + 7 * i) } }));
+  await upload("sessionFile", "session.json", JSON.stringify({ version: 1, settings: { effectType: "MD" }, moderators: [],
+    studies: [{ study: "S1", inputs: { m1: "", sd1: "", n1: "40", m2: "4", sd2: "2", n2: "38" }, summary: { 1: summary } }, ...typed] }));
+  await run();
+  const both = await compare(name, `${GENERIC} ${REML} PETERS ${FIXED_WEIGHTS} ${works}`);
+  says(name, both, "results", note);
+  const line = screenText("results").replace(/\u00a0/g, " ").match(/RE without the studies with estimated values: (.*? k = 5 of 6)/)?.[1];
+  chk(`${name}: the result without S1`, works ? line && both.every(t => t.includes(`RE without the studies with estimated values | ${line} |`)) : !line && both.every(t => !t.includes("RE without")), line);
 }
 
 console.log("--- Few studies: why an analysis has no result, on screen and in both reports ---");
@@ -426,7 +448,7 @@ for (const theme of ["light", "dark"]) {
 
 // I² is in every report; each other work must be expected in at least one analysis above, and in at least one not. Each part does this for the works named here,
 // part 3 for all others: a new work must be in one of its analyses, or be named here
-const CITED = { 1: "REML PM EB MEDIAN HE HS HSk SJ GENQ PL DL", 2: "MH MH_OR MH_RR MH_RD PETO GLMM KH T CLES" }, elsewhere = Object.values(CITED).join(" ").split(" ");
+const CITED = { 1: "REML PM EB MEDIAN HE HS HSk SJ GENQ PL DL", 2: "MH MH_OR MH_RR MH_RD PETO GLMM KH T CLES LUO WAN SHI_SD SHI_LOG SHI_TEST" }, elsewhere = Object.values(CITED).join(" ").split(" ");
 for (const [key, set] of seen) if (!PART || (CITED[PART] ? CITED[PART].split(" ").includes(key) : !elsewhere.includes(key)))
   chk(`${key} is cited in some analyses${key === "I2" ? "" : " and not in others"}`, set.has(true) && (key === "I2" || set.has(false)), [...set]);
 

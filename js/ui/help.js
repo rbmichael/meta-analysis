@@ -100,7 +100,7 @@ export const HELP = {
            "where t is the quantile of the t distribution with n − 1 degrees of freedom. These are exact.\n" +
            "From the median with q1 and q3, the minimum and maximum, or all four (n of 5 or more): the mean and SD are " +
            "estimated, and a test says whether the data are skewed. The variance of the effect does not count the " +
-           "uncertainty of the estimate, so it is too small.\n" +
+           "uncertainty of the estimate, so it is usually too small.\n" +
            "Apply, or Enter in a field, keeps the values with the row. Cancel or Escape leaves the row as it was.",
   },
 
