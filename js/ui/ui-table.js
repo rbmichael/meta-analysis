@@ -15,7 +15,7 @@ import { validateRow, getSoftWarnings, readModValue, isEmptyRow, tableType, type
 import { SUMMARY_FIELDS } from "../core/convert.js";
 import { cellNumber, isMissingText, isNumberLike } from "./ui-settings.js";
 import { escapeHTML } from "../core/utils-html.js";
-import { renderWarningBlocks, EMPTY_HINT, describeProblems, msgExcluded, msgNonNumericMod, msgLoneGroup, msgMinVarClamp, msgKept, analysisChecks } from "./ui-warnings.js";
+import { renderWarningBlocks, EMPTY_HINT, CONVERT_HINT, describeProblems, msgExcluded, msgNonNumericMod, msgLoneGroup, msgMinVarClamp, msgKept, analysisChecks } from "./ui-warnings.js";
 import { MIN_VAR } from "../core/constants.js";
 import { buildTag } from "./ui-render.js";
 import { parseCSV, detectCsvFormat, detectEffectType, SUMMARY_COLUMNS, summaryColumn, readDist, writeDist, givenBySummary } from "../io/csv.js";
@@ -691,6 +691,7 @@ export function updateValidationWarnings(studies, excluded, softWarnings) {
 
   // Rows that are left out, one line each
   excluded.forEach(e => warnLines.push(msgExcluded(e.label, e.reason)));
+  if (excluded.some(e => e.noMeanOrSD)) warnLines.push(CONVERT_HINT);
 
   // Continuous moderator inputs with non-numeric values, of the rows that are analysed
   rows.forEach((row, idx) => {
@@ -777,7 +778,9 @@ export function collectStudies(extraMods = []) {
     if (!isValid) {
       const problems = JSON.parse(row.dataset.validationErrors);
       const order = [...profile.inputs, ...converted.map(c => `summary ${c.group.key}`)];
-      excluded.push({ label, reason: describeProblems(order.filter(key => problems[key]).map(key => problems[key])) });
+      // Only a mean or SD of a group with an n is missing: perhaps the study reports something else
+      const noMeanOrSD = (profile.groups ?? []).some(g => !row._summary?.[g.key] && !problems[g.n] && [g.mean, g.sd].some(key => key && problems[key] === `${key} is missing`));
+      excluded.push({ label, reason: describeProblems(order.filter(key => problems[key]).map(key => problems[key])), noMeanOrSD });
       continue;
     }
 

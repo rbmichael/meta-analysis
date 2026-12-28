@@ -3800,16 +3800,20 @@ Deliberately stricter than, or outside, `conv.fivenum()`:
 
 The variances of the effects are the usual ones, as with metafor: they do not count the uncertainty of an estimated mean or SD. The app says so, and gives the pooled result without the studies with estimated values. No bootstrap or corrected variances.
 
-How far they are off, simulated with `conv.fivenum()` and `escalc()` (normal data, equal groups, both estimated, 20,000 datasets): real variance of the effect / mean of the variance used, and coverage of the usual 95% CI.
+How far they are off, simulated with `conv.fivenum()` and `escalc()` (normal data, equal groups, both estimated; 20,000 datasets, 8,000 for n = 300 and 1000): real variance of the effect / mean of the variance used, and coverage of the usual 95% CI.
 
 | Known values | n per group | VR | CVR | SMD | MD | ROM |
 |---|---|---|---|---|---|---|
 | quartiles | 10 | 2.76 (77%) | 2.61 (79%) | 1.20 (94%) | 0.97 (92%) | 0.96 (92%) |
 | quartiles | 100 | 2.73 (76%) | 2.62 (78%) | 1.21 (92%) | 1.14 (93%) | 1.14 (93%) |
+| quartiles | 300 | 2.71 (76%) | 2.62 (77%) | 1.19 (93%) | 1.15 (93%) | 1.15 (93%) |
 | minimum, median, maximum | 10 | 1.29 (91%) | 1.25 (92%) | 1.07 (95%) | 1.04 (93%) | 1.03 (93%) |
 | minimum, median, maximum | 100 | 2.85 (75%) | 2.75 (76%) | 1.47 (90%) | 1.41 (90%) | 1.40 (90%) |
+| minimum, median, maximum | 300 | 5.21 (61%) | 4.96 (62%) | 1.64 (87%) | 1.49 (89%) | 1.49 (89%) |
+| minimum, median, maximum | 1000 | 11.63 (45%) | 10.95 (45%) | 1.85 (85%) | 1.50 (89%) | 1.50 (89%) |
 | all five | 10 | 1.16 (93%) | 1.13 (93%) | 0.98 (96%) | 0.96 (94%) | 0.95 (94%) |
 | all five | 100 | 1.57 (88%) | 1.53 (88%) | 1.12 (94%) | 1.10 (94%) | 1.10 (93%) |
+| all five | 300 | 1.90 (84%) | 1.87 (85%) | 1.15 (93%) | 1.13 (94%) | 1.13 (94%) |
 
 ### Published results
 

@@ -350,7 +350,7 @@ export function conversionNote({ studies, profile }) {
   if (!estimated.length && !calculated.length) return null;
   const what = hasMeans(profile) ? "Means or SDs" : "SDs";
   return { severity: estimated.length ? "warn" : "info", text: [
-    estimated.length > 0 && `${what} ${SOURCES.quantiles}: ${listed(estimated)}. ${estimated.length > 1 ? "The variances of these studies do" : "The variance of this study does"} not include the uncertainty of the estimates, so ${estimated.length > 1 ? "they are" : "it is"} usually too small.`,
+    estimated.length > 0 && `${what} ${SOURCES.quantiles}: ${listed(estimated)}. ${estimated.length > 1 ? "The variances of these studies do" : "The variance of this study does"} not include the uncertainty of the estimates, so ${estimated.length > 1 ? "they are" : "it is"} usually too small.${profile.comparesSDs ? " With this effect type, which compares SDs, the true variance can be several times as large." : ""}`,
     skewed.length > 0 && `Estimated although the skewness test is significant, so the result can be far off: ${listed(skewed)}.`,
     calculated.length > 0 && `${what} ${SOURCES.se} or CI, which is exact: ${listed(calculated)}.`,
   ].filter(Boolean).join(" ") };

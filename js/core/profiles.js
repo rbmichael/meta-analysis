@@ -29,6 +29,7 @@
 //                     can be calculated from what the study reports instead (convert.js). VR has no `mean`. A summary that was
 //                     entered is kept under `key`, so types with the same keys share it. notUsed: "sd" if the SD of this group is asked for
 //                     but changes neither yi nor vi, so that it does not matter how it was found.
+//   comparesSDs       true if the effect is (partly) a ratio of SDs: its variance is then far too small if the SDs are estimated.
 //   rawInputs         (GOR only) Set of input fields that receive raw text
 //                     rather than a numeric value.
 //   compute(s)        Derives { yi, vi, se, w } from a raw study object s.
@@ -475,6 +476,7 @@ const _profileSpecs = {
   //            itself is large; the higher-order terms become substantial.
   "CVR": {
     label:  "Coefficient of Variation Ratio (CVR)",
+    comparesSDs: true,
     group:  "Variability",
     isTransformedScale: true,
     isLog: true,
@@ -547,6 +549,7 @@ const _profileSpecs = {
   //                   error rather than a genuine variability difference.
   "VR": {
     label:  "Variability Ratio (VR)",
+    comparesSDs: true,
     group:  "Variability",
     isTransformedScale: true,
     isLog: true,

@@ -3554,9 +3554,10 @@ of the estimates, so it is usually too small. In simulations of normal data, the
 same as the usual s²/n at n = 10. At n = 100 it was about 1.1 times as large with quartiles or all five values, and 1.4 times with
 only minimum, median and maximum. Values calculated from an SE or CI have no such extra uncertainty.</p>
 <p><strong>For VR and CVR the error is much larger,</strong> because they compare the SDs themselves. In the same kind of simulation, with
-both SDs estimated, the real variance was almost 3 times the one that is used: with quartiles at every n from 10 to 100, with minimum,
-median and maximum at n = 100. A 95% CI of such a study then contained the true value in only about 75 to 80% of the cases. For these two types, rely on the
-result without the estimated studies.</p>
+both SDs estimated from quartiles, the real variance was almost 3 times the one that is used, and a 95% CI of such a study contained the
+true value in only 75 to 80% of the cases, whatever the n. With only minimum, median and maximum the error grows with n: 3 times at
+n = 100 and 5 times at n = 300 (a 95% CI then contains the true value in about 60% of the cases). With all five values it was about 1.6 times at n = 100 and 1.9
+times at n = 300. For these two types, rely on the result without the estimated studies.</p>
 
 <h4>What stops a result</h4>
 <p>Mistakes in what is entered leave the study out, also if its mean and SD are both typed: values in the wrong order

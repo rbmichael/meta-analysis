@@ -849,9 +849,10 @@ for (const p of JSON_REF.pooled) {
   // converted: something that was not typed comes from the summary; used: something that the effect type uses
   const what = p.type === "VR" ? "SDs" : "Means or SDs", converted = s => Object.entries(s.summary).filter(([k]) => p.type !== "VR" || !(`sd${k}` in s.inputs));
   const used = s => converted(s).filter(([k]) => p.type !== "SMD_paired" || k !== "post" || !("m_post" in s.inputs));
-  const note = `⚠ ${what} estimated from the median, quartiles or range: ${listed(names(s => s.estimated))}. The variances of these studies do not include the uncertainty of the estimates, so they are usually too small.`;
+  const note = `⚠ ${what} estimated from the median, quartiles or range: ${listed(names(s => s.estimated))}. The variances of these studies do not include the uncertainty of the estimates, so they are usually too small.${["VR", "CVR"].includes(p.type) ? " With this effect type, which compares SDs, the true variance can be several times as large." : ""}`;
   const exact = `${what} calculated from the SE or CI, which is exact: ${listed(names(s => used(s).some(([, v]) => "se" in v || "lo" in v)))}.`;
   const skewed = names(s => used(s).some(([, v]) => v.anyway)), anyway = `Estimated although the skewness test is significant, so the result can be far off: ${listed(skewed)}.`;
+  chk("  only VR and CVR: several times too small", where.every(([, t]) => t.includes("several times as large") === ["VR", "CVR"].includes(p.type)));
   chk("  the note names the studies", where.every(([, t]) => t.includes(note) && t.includes(exact) && (skewed.length ? t.includes(anyway) : !t.includes("Estimated although"))), `${note} ${exact}\n${where[0][1].slice(0, 700)}`);
 
   const groups = effectProfiles[p.type].groups, want = p.studies.flatMap((s, i) => groups.filter(g => converted(s).some(([k]) => keyOf(k) === g.key)).map(g => {

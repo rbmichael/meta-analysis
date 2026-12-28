@@ -34,6 +34,9 @@ export function renderWarningBlocks(targetEl, { errors = [], warnings = [], hint
 export const EMPTY_HINT    = "Type one study per row, or import a CSV file. Then click Run.";
 export const EMPTY_HINT_MV = "Type one row per study and outcome, or import a CSV file. Then click Run.";
 
+// Below the rows that are left out, if one of them lacks only a mean or SD of a group
+export const CONVERT_HINT = "Does a study report a median, SE or CI instead of a mean or SD? Click ± in its row to enter it.";
+
 // Run with only empty rows
 export const NOTHING_TO_RUN = "Nothing to analyse yet: type your studies into the table, or import a CSV file.";
 
