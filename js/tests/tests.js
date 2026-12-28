@@ -4551,6 +4551,27 @@ export function runTests() {
     fmtchk("empty: confidence",  r.confidence, "low");
   }
 
+  // 9. Values like 1,000 where the decimal comma is found: thousands, unless the column shows that they are decimals
+  for (const d of [";", "\t", "|"]) {
+    for (const [label, values, confidence] of [
+      ["an n of 1,000",                        ["250", "1,000"],         "medium"],
+      ["1,000 beside 1,5",                     ["1,5", "1,000"],         "medium"],
+      ["negative, with a minus sign",          ["3", "\u22121,000"],     "medium"],
+      ["among NA",                             ["NA", "NA", "NA", "1,000"], "medium"],
+      ["0,512 shows that 1,250 is a decimal",  ["0,512", "1,250"],       "high"],
+      ["so does 1234,567",                     ["1234,567", "1,000"],    "high"],
+    ]) {
+      const text = [["study", "yi", "n"], ...values.map((v, i) => [`S${i}`, "0,25", v])].map(r => r.join(d)).join("\n");
+      const r = detectCsvFormat(text);
+      const at = `${label}, separator ${JSON.stringify(d)}`;
+      fmtchk(`${at}: delimiter`,  r.delimiter,  d);
+      fmtchk(`${at}: decimal`,    r.decimal,    ",");
+      fmtchk(`${at}: confidence`, r.confidence, confidence);
+    }
+  }
+  // Three decimals in another column say nothing about this one
+  fmtchk("0,512 in another column", detectCsvFormat("study;yi;n\nS1;0,512;250\nS2;0,100;1,000\n").confidence, "medium");
+
   console.log(fmtPass ? "\n✅ ALL detectCsvFormat TESTS PASSED" : "\n❌ SOME detectCsvFormat TESTS FAILED");
 
   // ---- Backward-compatibility tests ----

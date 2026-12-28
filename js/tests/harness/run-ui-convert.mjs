@@ -773,6 +773,9 @@ await give(counts("NA", "NA", "1,3"));
 chk("  a few values: the preview asks to check", $("previewLocaleWarn").style.display === "block", $("previewLocaleWarn").style.display);
 await give(R_COMMA);
 chk("  many, as from R: it does not", $("previewLocaleWarn").style.display === "none", $("previewLocaleWarn").style.display);
+await give("study;m;sd;n\nA;5,5;1,5;250\nB;6,1;2,5;1,000");
+chk("an n that may be a thousand: the preview asks to check", $("previewLocaleWarn").style.display === "block", $("previewLocaleWarn").style.display);
+same("  the decimal comma is still the one chosen", [$("previewDelimSep").value, $("previewDecimalSep").value], [";", ","]);
 
 console.log("--- CSV files: a file that could go to the Multivariate table ---");
 await blank();
@@ -840,7 +843,7 @@ const proportions = Object.keys(effectProfiles).filter(t => effectProfiles[t].in
 for (const [file, types] of [["study,hr,ci_lo,ci_hi\nA,0.8,0.6,1.1", ["HR"]], ["study,x,n,cilo,cihi\nA,5,20,0.1,0.4", proportions], ["study,x,n,med,q1,q3\nA,5,20,4,3,6", proportions],
                              ["study,yi,se,n\nA,0.5,0.1,20", Object.keys(effectProfiles).filter(t => !effectProfiles[t].groups)],
                              ["study,hr,cilo,cihi\nA,0.8,0.6,1.1", ["HR"]], ["study,hr,n,cilo,cihi\nA,0.8,100,0.6,1.1", ["COR"]], ["study,or,cilo,cihi,n\nA,0.8,0.6,1.1,100", ["COR"]], ["study,events,n,cilo,cihi\nA,9,100,0.1,0.4", ["COR"]], ["study,yi,se,n,cilo,cihi\nA,0.5,0.1,100,0.3,0.7", ["GENERIC"]],
-                             ["study,yi,se,cilo,cihi\nA,0.5,0.1,0.3,0.7", ["GENERIC"]], ["study,alpha,n,cilo,cihi\nA,0.8,100,0.7,0.9", ["ARAW"]], ["study,p,n,cilo,cihi\nA,2,100,0.1,0.4", ["PCOR"]], ["study,yi,n1,n2,min_1,max_1,min_2,max_2\nA,0.5,40,40,1,9,2,8", ["GENERIC"]],
+                             ["study,yi,se,cilo,cihi\nA,0.5,0.1,0.3,0.7", ["GENERIC"]], ["study,alpha,n,cilo,cihi\nA,0.8,100,0.7,0.9", ["ARAW"]], ["study,p,n,cilo,cihi\nA,2,100,0.1,0.4", ["PCOR"]], ["study,hr,n,med,cilo,cihi\nA,0.8,40,5,3,7", ["COR"]], ["study,or,n,med,cilo,cihi\nA,0.8,40,5,3,7", ["COR"]], ["study,yi,n1,n2,min_1,max_1,min_2,max_2\nA,0.5,40,40,1,9,2,8", ["GENERIC"]],
                              ["study,yi,se,n1,n2,se_1,se_2\nA,0.5,0.1,20,20,0.3,0.3", ["GENERIC"]]]) {
   await blank();
   await give(file);
@@ -848,7 +851,11 @@ for (const [file, types] of [["study,hr,ci_lo,ci_hi\nA,0.8,0.6,1.1", ["HR"]], ["
   $("previewCancel").click();
 }
 for (const [file, type, marked] of [["study,n,cilo,cihi\nA,40,3,7", "MN", 2], ['"","study","n","cilo","cihi"\n"1","A",40,3,7', "MN", 2], ["study,n1,n2,cilo_1,cihi_1,cilo_2,cihi_2\nA,40,40,3,7,4,8", "MD", 4],
-                                   ["study,yi,m,n,se\nA,0.5,4,40,0.3", "MN", 1], ["study,hr,n,med,cilo,cihi\nA,0.8,40,5,3,7", "MN", 3], ["study,m1,m2,n1,n2,se_1,se_2\nA,5,4,40,40,0.3,0.3", "MD", 2]]) {
+                                   ["study,yi,m,n,se\nA,0.5,4,40,0.3", "MN", 1], ["study,hr,n,med,q1,q3\nA,0.8,40,5,3,7", "MN", 3], ["study,n,med,cilo,cihi\nA,40,5,3,7", "MN", 3], ["study,hr,m,n,med,cilo,cihi\nA,0.8,,40,5,3,7", "MN", 3],
+                                   // a p-value or a total n is no effect size, and an SE or CI of one of two groups cannot belong to one
+                                   ["study,n,med,cilo,cihi,p\nA,40,5,3,7,0.04", "MN", 3], ["study,n,n1,n2,med_1,cilo_1,cihi_1,med_2,cilo_2,cihi_2\nA,80,40,40,5,3,7,6,4,8", "MD", 6],
+                                   ["study,hr,n1,n2,med_1,cilo_1,cihi_1,med_2,cilo_2,cihi_2\nA,0.8,40,40,5,3,7,6,4,8", "MD", 6],
+                                   ["study,m1,m2,n1,n2,se_1,se_2\nA,5,4,40,40,0.3,0.3", "MD", 2]]) {
   await blank();
   await give(file);
   same(`${file.split("\n")[0]}: means`, [$("previewEffectType").value, marks("±").length, marks("✗")], [type, marked, []]);

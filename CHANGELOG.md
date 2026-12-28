@@ -13,6 +13,8 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 - **Guide:** the topic of each effect type that needs means or SDs now links to the topic on means and SDs from a median, SE or CI.
 - **Forest plot:** a study with a mean or SD that is estimated from the median, quartiles or range now has a dagger (†) after its name, and a line below the plot says what it means. This is so on screen, in both reports and in the exported image files.
 - **Reports:** the note of the study table, in the HTML and Word reports, now names every row of the input table that was left out, with the reason. Before, only the screen said so.
+- **CSV import, decimal comma:** if a column has values such as 1,000, which may be meant as a thousand, and none such as 0,512 that shows them to be decimals, the preview now asks to check the separators. The decimal comma stays chosen
+- **CSV import, effect type:** in a file of one group with a median and no mean, columns of an SE or CI beside a column of an effect size (such as hr, or or yi) no longer count towards a type that needs means, as they can belong to that effect. Quartiles and ranges still count
 
 ---
 
