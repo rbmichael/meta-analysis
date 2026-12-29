@@ -6,7 +6,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [1.13.0] — 2026-12-30
 
 ### Added
 - **Median with only the width of the IQR:** a study that reports, for example, "median 12 (IQR 5)" without q1 and q3 can now be entered, in the new field **Width of the IQR** of the **±** window or in the CSV columns `iqr` (`iqr_1`, `iqr_2`, `iqr_pre`, `iqr_post`). The SD is estimated from the width (Wan et al., 2014; with minimum and maximum, Shi, Luo et al., 2020). With minimum, median and maximum the mean is estimated as from these three. Without them **the median is taken as the mean, which assumes symmetric data**, and skewness cannot be tested. The width cannot be used for log-normal data, which need q1 and q3 themselves. These studies count as studies with estimated values: dagger in the forest plot, note, result without them, table in both reports. Where the median is taken as the mean, the line below the forest plot, the note and the table say so.
