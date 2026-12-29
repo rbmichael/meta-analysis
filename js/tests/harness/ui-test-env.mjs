@@ -11,6 +11,9 @@ import { effectProfiles } from "../../core/profiles.js";
 
 const html = readFileSync(new URL("../../../index.html", import.meta.url), "utf8").replace(/<script[\s\S]*?<\/script>/g, "");
 export const { window } = new JSDOM(html, { pretendToBeVisual: true, url: "http://localhost/" });
+// "#id" through getElementById(), which finds the same element: jsdom would look through the whole page each time, a sixth of the time of a test
+const { querySelector } = window.Document.prototype;
+window.Document.prototype.querySelector = function (selector) { return /^#[A-Za-z][\w-]*$/.test(selector) ? this.getElementById(selector.slice(1)) : querySelector.call(this, selector); };
 window.matchMedia = () => ({ matches: false, addEventListener() {} });
 window.Element.prototype.scrollTo = window.Element.prototype.scrollIntoView = () => {};
 window.SVGElement.prototype.getBBox = () => ({ x: 0, y: 0, width: 100, height: 20 });
