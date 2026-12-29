@@ -2126,6 +2126,23 @@ differs from R by up to 3%.
 Q_c′Q_c. The first rule, a limit of 1e-10 times the largest entry of Θ_c², was wrong: a study far more precise than others in its cluster has a small eigenvalue too
 (about its variance squared), and was dropped. With v = .5 and 5e-6 in a cluster the SE was 200 times too small. clubSandwich agrees with the present rule.
 
+**Large clusters.** The eigenvectors of B = D(Θ_c − X_c M X_c′)D take a time that grows with the cube of the number of effects n. In a cluster of more than 100 effects
+the app calculates the same matrix without them: only another numerical way, no other formula. B^(−1/2) = Σ_j w_j (B + z_j I)⁻¹, "Method 3" of Hale, Higham & Trefethen
+(2008, SIAM J. Numer. Anal. 46, 2505–2523, eqs. 4.3 to 4.5, without their factor A, which gives the inverse root), with
+
+```
+z_j = m (sn/cn)²,  w_j = 2K′√m/(πN) · dn/cn²   at u_j = (j − ½)K′/N, parameter 1 − m/M,  j = 1 … N
+M = max θ²,  m = min θ² · (1 − largest eigenvalue of Q_c′Q_c)        (B has its eigenvalues between m and M)
+N from exp(−2π²N/(ln(M/m) + 3)) ≤ 1e-16 (eq. 4.7), plus 2: 8 for M/m = 1, 77 for 1e16
+```
+
+As the paper warns, the elliptic functions lose digits for M/m above 1e6 if they are given 1 − m/M: `jacobiElliptic()` in `js/core/quadrature.js` takes √(m/M)
+(Bulirsch 1965). The error of the sum is about 1e-15 for M/m up to 1e40. B is a diagonal matrix minus one of rank p, so each term needs a p × p system only (Woodbury).
+Not used if an eigenvalue of Q_c′Q_c is above 1 − 1e-6: only the eigenvectors can leave out a direction. Old and new way in 1,770 random sets (101 to 400 effects,
+p = 1 to 6, variances up to 1e6 times apart): df within 4e-11; SEs within 1e-8 except in 7 sets, by at most 4e-8. For three of these a calculation with 45 digits showed
+that the new way is the exact one (error of G_c at most 4e-11, against 9e-10 to 2e-8 with the eigenvectors), for the others the identity F′BF = Q_c′Q_c, F = B^(−1/2)Q_c, did. A fit
+with 400 effects in one cluster takes 2 to 10 ms, before 0.1 to 0.9 s.
+
 **Satterthwaite df** of l′β (T&P eqs. 5 and 8):
 
 ```

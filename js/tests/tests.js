@@ -2,12 +2,12 @@ import { round, transformEffect, chiSquareCDF, chiSquareQuantile, parseCounts, b
 import { validateStudy, effectProfiles } from "../core/profiles.js";
 import { MIN_VAR } from "../core/constants.js";
 import { pngWithDpi } from "../io/png.js";
-import { GL20_X, GL20_W, GH30_X, GH30_W } from "../core/quadrature.js";
+import { GL20_X, GL20_W, GH30_X, GH30_W, jacobiElliptic, inverseRootRule } from "../core/quadrature.js";
 import { continuousNLL } from "../stats/selection.js";
 import { msgMinVarClamp } from "../ui/ui-warnings.js";
 import { BENCHMARKS, PUB_BIAS_BENCHMARKS, INFLUENCE_BENCHMARKS, META_REGRESSION_BENCHMARKS, VH_BENCHMARKS, MH_BENCHMARKS, CLUSTER_BENCHMARKS, RVE_BENCHMARKS, RVE_MOM_BENCHMARKS, THREE_LEVEL_BENCHMARKS, LS_BENCHMARKS, CONTRAST_BENCHMARKS, INTERACTION_BENCHMARKS, HALFNORM_BENCHMARKS, POWER_BENCHMARKS, NEGEXP_BENCHMARKS, BETA_BENCHMARKS, PERM_BENCHMARKS, TRIMFILL_BENCHMARKS, CUMULATIVE_BENCHMARKS, HC_BENCHMARKS, WAAP_BENCHMARKS, PCURVE_BENCHMARKS, PUNIFORM_BENCHMARKS, MULTIVARIATE_BENCHMARKS } from "./benchmarks.js";
 import { permTestSync, permPval, permModPval } from "../stats/perm.js";
-import { compute, meta, metaMH, metaPeto, glmm, glmmLogLik, robustMeta, clusterRobust, robustOf, robustWlsResult, metaRegression, testContrast, tau2_HS, tau2_HE, tau2_ML, tau2_REML, tau2_SJ, tau2Step, quadraticFormCDF, beggTest, eggerTest, fatPetTest, petPeeseTest, failSafeN, tesTest, heterogeneityCIs, cumulativeMeta, influenceDiagnostics, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, leaveOneOut, baujat, blupMeta, pCurve, pUniform, estimatorComparison, subgroupAnalysis, logLik, bfgs, selIntervalProbs, selIntervalIdx, selectionLogLik, SEL_CUTS_ONE_SIDED, SEL_CUTS_TWO_SIDED, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, profileLikCI, bayesMeta, priorSensitivity, rvePooled, meta3level, lsModel, adjustPvals, henmiCopas, waapWls, clES, vcalc, mvMeta, validStudies } from "../stats/analysis.js";
+import { compute, meta, metaMH, metaPeto, glmm, glmmLogLik, robustMeta, clusterRobust, largeCluster, robustOf, robustWlsResult, metaRegression, testContrast, tau2_HS, tau2_HE, tau2_ML, tau2_REML, tau2_SJ, tau2Step, quadraticFormCDF, beggTest, eggerTest, fatPetTest, petPeeseTest, failSafeN, tesTest, heterogeneityCIs, cumulativeMeta, influenceDiagnostics, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, leaveOneOut, baujat, blupMeta, pCurve, pUniform, estimatorComparison, subgroupAnalysis, logLik, bfgs, selIntervalProbs, selIntervalIdx, selectionLogLik, SEL_CUTS_ONE_SIDED, SEL_CUTS_TWO_SIDED, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, profileLikCI, bayesMeta, priorSensitivity, rvePooled, meta3level, lsModel, adjustPvals, henmiCopas, waapWls, clES, vcalc, mvMeta, validStudies } from "../stats/analysis.js";
 import { wls, symmetricEigen, jacobiEigen, numericalHessian, preciseHessian } from "../core/linalg.js";
 import { permutationDesign, tau2_metaReg } from "../stats/regression.js";
 import { trimFill } from "../stats/trimfill.js";
@@ -5443,6 +5443,24 @@ export function runTests() {
   // ∫ x^(2m) exp(−x²) dx = √π · ½ · 1½ · … · (m − ½)
   const hermiteError = m => { let exact = Math.sqrt(Math.PI); for (let i = 1; i <= m; i++) exact *= i - 0.5; return Math.abs(GH30_X.reduce((sum, x, i) => sum + GH30_W[i] * x ** (2 * m), 0) / exact - 1); };
   quadTrue("30-point Hermite rule is exact for x^0, x^2, … x^58", Array.from({ length: 30 }, (_, m) => m).every(m => hermiteError(m) < 1e-13));
+  {
+    // Jacobi elliptic functions at a share of the quarter period K. From R's package gsl, with m <- 1 - kc^2: K <- ellint_Kcomp(sqrt(m)), elljac(share * K, m)
+    const off = (kc, share, want) => { const { K, sn, cn, dn } = jacobiElliptic(share, kc); return Math.max(...[K, sn, cn, dn].map((x, i) => Math.abs(x / want[i] - 1)), Math.abs(sn * sn + cn * cn - 1), Math.abs(dn * dn + (1 - kc * kc) * sn * sn - 1)); };
+    const R = [[0.9, 0.1, [1.65461666752253, 0.164567027949624, 0.986365902346501, 0.99742386262273]], [0.9, 0.9, [1.65461666752253, 0.988913479323472, 0.148492863169731, 0.902324511901536]],
+      [0.5, 0.1, [2.15651564749964, 0.212772565435747, 0.977101752837385, 0.982876328206361]], [0.5, 0.9, [2.15651564749964, 0.994124819976575, 0.108239744579073, 0.50871100020533]],
+      [0.1, 0.1, [3.69563736298988, 0.353685703080176, 0.935364326579051, 0.936032776777777]], [0.1, 0.9, [3.69563736298988, 0.999285868812173, 0.037785610916074, 0.106833865737312]]];
+    quadTrue("elliptic functions: the values of R", R.every(([kc, share, want]) => off(kc, share, want) < 1e-13));
+    // Known exactly: in the middle sn² = 1/(1 + kc), cn² = kc/(1 + kc), dn² = kc; sine and cosine for kc = 1; K → ln(4/kc) for small kc
+    const middle = kc => off(kc, 0.5, [jacobiElliptic(0.5, kc).K, Math.sqrt(1 / (1 + kc)), Math.sqrt(kc / (1 + kc)), Math.sqrt(kc)]);
+    quadTrue("elliptic functions: exact in the middle, also for very small kc", [1, 0.7, 1e-2, 1e-5, 1e-8, 1e-12, 1e-20].every(kc => middle(kc) < 3e-14));
+    quadTrue("elliptic functions: sine and cosine for kc = 1", [0.1, 0.6, 0.99].every(x => off(1, x, [Math.PI / 2, Math.sin(x * Math.PI / 2), Math.cos(x * Math.PI / 2), 1]) < 1e-14));
+    quadTrue("elliptic functions: K for very small kc", [1e-8, 1e-12, 1e-20].every(kc => Math.abs(jacobiElliptic(0.5, kc).K / Math.log(4 / kc) - 1) < 1e-14));
+
+    // λ^(−½) as a sum of fractions, for λ from kc² to 1
+    const rootError = kc => { const { poles, weights } = inverseRootRule(kc); return Math.max(...Array.from({ length: 101 }, (_, i) => { const l = kc ** (i / 50); return Math.abs(Math.sqrt(l) * weights.reduce((sum, w, j) => sum + w / (l + poles[j]), 0) - 1); })); };
+    quadTrue("rule for λ^(−½): exact over the whole range, for ranges from 1 to 1e40", [1, 1 - 1e-9, 0.9, 0.3, 1e-2, 1e-3, 1e-5, 1e-8, 1e-12, 1e-20].every(kc => rootError(kc) < 1e-14));
+    quadTrue("rule for λ^(−½): number of points", [[1, 8], [1e-3, 34], [1e-8, 77]].every(([kc, N]) => inverseRootRule(kc).poles.length === N && inverseRootRule(kc).weights.length === N), [1, 1e-3, 1e-8].map(kc => inverseRootRule(kc).poles.length));
+  }
   for (const [type, none] of [["halfnorm", [0]], ["negexp", [0]], ["power", [0]], ["beta", [1, 1]]])
     for (const sides of [1, 2]) {                    // without selection E[w] = 1, whatever μ and τ²
       const nll = continuousNLL([0.3], [0.04], sides, type);
@@ -6991,6 +7009,36 @@ export function runTests() {
     const all = fit(rows, r => [1, +(r[1] === "b")]), only = fit(rows.filter(r => r[1] === "a"), () => [1]);
     clchkTrue("b is not determined, a is", all.undetermined.join() === "false,true" && only.undetermined.join() === "false");
     clchkTrue("SE and df of a", Math.abs(all.se / only.se - 1) < 1e-5 && Math.abs(all.df / only.df - 1) < 1e-5, `${all.se} ${only.se} ${all.df} ${only.df}`);
+  }
+
+  // ---- Unit 18: G = Θ·B^(−½)·U of a cluster of more than 100 effects, B = Θ(I − UU′)Θ ----
+  {
+    console.log("--- Unit 18: a large cluster ---");
+    // Two kinds of effects, n1 with θ = 1 and u = a and n2 with θ = t and u = b: B then has only two eigenvectors to which U is not orthogonal, and the symmetric root of a 2 × 2 matrix is
+    // known exactly: B^(−½) = adj(B + sI)/(s·√(tr B + 2s)) with s = √det B
+    const two = (n1, n2, t, share, gap) => {
+      const a = Math.sqrt(share * (1 - gap) / n1), b = -Math.sqrt((1 - share) * (1 - gap) / n2), [x, y] = [Math.sqrt(n1) * a, Math.sqrt(n2) * b];
+      const B11 = 1 - x * x, B22 = t * t * (1 - y * y), B12 = -t * x * y, s = t * Math.sqrt(gap), size = s * Math.sqrt(B11 + B22 + 2 * s);
+      const want = [((B22 + s) * x - B12 * y) / size / Math.sqrt(n1), t * ((B11 + s) * y - B12 * x) / size / Math.sqrt(n2)];
+      const kind = Array.from({ length: n1 + n2 }, (_, i) => +(i % 2 ? i < 2 * n2 : i >= 2 * n1)), G = largeCluster(kind.map(k => [[a, b][k]]), kind.map(k => [1, t][k]), 1 - gap);
+      return G && Math.max(...G.map(([g], i) => Math.abs(g / want[kind[i]] - 1)));
+    };
+    // The sum u′u of 200 rounded numbers is off by about 1e-15, and 1 − u′u, on which the root depends, by that much of the gap
+    const cases = [[60, 41, 1, .5, .5], [60, 60, .3, .2, .4], [100, 50, 1e-2, .9, .1], [150, 150, 1e-5, .5, .3], [20, 200, 1e-6, .01, 1e-2], [51, 50, 1e-8, .3, .9], [80, 70, 1, .4, 1.01e-6], [80, 70, 1e-3, .4, 1.01e-6]];
+    const off = cases.map(x => { const e = two(...x); return e === null ? NaN : e * x[4]; });
+    clchkTrue("two kinds of effects: exact", off.every(e => e < 3e-15), off);
+    clchkTrue("only for more than 100 effects", two(50, 50, .5, .5, .5) === null && two(51, 50, .5, .5, .5) < 6e-15);
+    clchkTrue("not if this cluster (almost) alone determines something", two(80, 70, .5, .5, .99e-6) === null && two(80, 70, .5, .5, 0) === null);
+
+    // More columns: F′BF = U′U for F = B^(−½)·U = Θ⁻¹G, so G′(I − UU′)G = U′U; and G′Θ⁻¹U = U′B^(−½)U is symmetric
+    const cross = (A, B) => A[0].map((_, i) => B[0].map((_, j) => A.reduce((s, a, r) => s + a[i] * B[r][j], 0)));
+    for (const [n, p, spread] of [[101, 2, 0], [150, 3, 5], [300, 6, 5], [130, 4, 10]]) {
+      const raw = Array.from({ length: n }, (_, i) => Array.from({ length: p }, (_, j) => Math.sin((j + 1) * (i + 1) ** 1.3) + (j === 0))), size = Math.max(...symmetricEigen(cross(raw, raw)).values);
+      const U = raw.map(row => row.map(x => x * Math.sqrt(.8 / size))), theta = U.map((_, i) => 10 ** (-spread * ((i * 37) % n) / (n - 1))), G = largeCluster(U, theta, .8);
+      const own = cross(U, U), H = cross(G, U), GG = cross(G, G), S = cross(G.map((g, i) => g.map(x => x / theta[i])), U), all = own.flatMap((row, a) => row.map((_, b) => [a, b])), top = Math.max(...S.flat().map(Math.abs));
+      const off = Math.max(...all.map(([a, b]) => Math.max(Math.abs(GG[a][b] - H[a].reduce((s, h, c) => s + h * H[b][c], 0) - own[a][b]), Math.abs(S[a][b] - S[b][a]) / top)));
+      clchkTrue(`${n} effects, ${p} columns, variances 1e${spread} apart: G′(I − UU′)G = U′U`, off < 1e-13, off);
+    }
   }
 
   console.log(clPass ? "\n✅ ALL CLUSTER-ROBUST SE TESTS PASSED" : "\n❌ SOME CLUSTER-ROBUST SE TESTS FAILED");
