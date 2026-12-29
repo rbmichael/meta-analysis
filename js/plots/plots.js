@@ -1332,7 +1332,7 @@ export function drawForest(studies, m, options = {}) {
   if (hasMarked) svg.append("text").attr("class", "estimate-note")
     .attr("x", 8).attr("y", L.totalH - 5)
     .style("font-size", L.annotFontSize).style("font-family", T.fontFamily)
-    .attr("fill", T.fgMuted).text(forestEstimateNote(profile));
+    .attr("fill", T.fgMuted).text(forestEstimateNote(profile, pageStudies.filter(d => marked.has(d))));
   const hY = L.headerH / 2 + 5;
   forestDrawColumnHeaders(ctx, separators, hY);
   forestDrawAnnotations(ctx, pageStudies, yPos, studyCrit, m, showFE, showRE, showBoth, feCiLow, feCiHigh, hY, widthCiLabel, m.isGLMM ? null : weights, isLastPage);

@@ -24,8 +24,8 @@
 //     Returns { type, confidence, matched, missing }.
 //
 //   SUMMARY_COLUMNS, summaryColumn(field, group), readDist(text), writeDist(dist, anyway), givenBySummary(profile, names)
-//     The columns for what a study reports in place of a mean or SD: an SE, a CI, or a median with quartiles and/or
-//     minimum and maximum.
+//     The columns for what a study reports in place of a mean or SD: an SE, a CI, or a median with quartiles (or the
+//     width of the IQR) and/or minimum and maximum.
 //
 // Dependencies
 // ------------
@@ -60,7 +60,7 @@ function normalizeCell(s, decimal) {
 
 // Field of row._summary (ui-state.js) → name of its column, which the key of its group follows: q1_1, med_pre, and cilo
 // for a type with one group. The only place where the two sets of names meet.
-export const SUMMARY_COLUMNS = { min: "min", q1: "q1", med: "med", q3: "q3", max: "max", se: "se", lo: "cilo", hi: "cihi", level: "cilevel", dist: "dist" };
+export const SUMMARY_COLUMNS = { min: "min", q1: "q1", med: "med", q3: "q3", iqr: "iqr", max: "max", se: "se", lo: "cilo", hi: "cihi", level: "cilevel", dist: "dist" };
 export const summaryColumn = (field, group) => group.key ? `${SUMMARY_COLUMNS[field]}_${group.key}` : SUMMARY_COLUMNS[field];
 
 // One word of the `dist` column says two things: what is assumed, and whether to estimate also if the test is significant.
@@ -83,7 +83,7 @@ export function writeDist(dist, anyway) {
 export function givenBySummary(profile, names) {
   return (profile.groups ?? []).flatMap(group => {
     const has = field => names.has(summaryColumn(field, group));
-    const ci = has("lo") && has("hi"), quantiles = has("q1") && has("q3") || has("min") && has("max");
+    const ci = has("lo") && has("hi"), quantiles = has("q1") && has("q3") || has("iqr") || has("min") && has("max");
     return [[group.mean, ci || has("med") && quantiles], [group.sd, has("se") || ci || quantiles]]
       .filter(([input, given]) => input && given && !names.has(input.toLowerCase())).map(([input]) => input);
   });
@@ -386,8 +386,8 @@ export function detectEffectType(headers, currentType, profiles) {
   // other effect sizes (yi with se, or with cilo and cihi): they count for a type only in a file with one of its mean or
   // median columns, or without any other column, which could be that effect size. Better no type than a wrong one.
   // In a type with one group, an SE or CI beside a median, without a mean column, does not count either if the file has a
-  // column of an effect size (EFFECT_COLUMNS): they can belong to it. Quartiles and ranges still count, and so do the
-  // columns of one of two groups (cilo_1).
+  // column of an effect size (EFFECT_COLUMNS): they can belong to it. Quartiles, widths of the IQR and ranges still
+  // count, and so do the columns of one of two groups (cilo_1).
   const ofEffects = EFFECT_COLUMNS.filter(c => lowerHeaders.has(c));
   const scored = Object.entries(profiles).map(([type, profile]) => {
     const required = profile.inputs.map(i => i.toLowerCase());

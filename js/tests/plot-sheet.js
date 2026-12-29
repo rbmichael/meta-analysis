@@ -118,7 +118,8 @@ const YEAR = "Year of publication of the first report";
 const counts = (type, list) => ({ type, rows: list.map(([x, n], i) => ({ label: `Study ${i + 1}`, x, r2: x, n })) });
 
 // Means and SDs that are estimated: `converted` as collectStudies() in ui-table.js gives it. The sheet checks the drawing, not these numbers
-const estimated = (rows, which) => rows.map((r, i) => which(i) ? { ...r, converted: [{ key: "1", meanFrom: "quantiles", sdFrom: "quantiles" }] } : r);
+// median: in these the median is taken as the mean, which gives the longest line below the forest plot
+const estimated = (rows, which, median = () => false) => rows.map((r, i) => which(i) ? { ...r, converted: [{ key: "1", meanFrom: median(i) ? "median" : "quantiles", sdFrom: "quantiles" }] } : r);
 
 export const DATA = {
   groups:   { type: "OR", rows: BCG, opts: { modSpec: ["latitude", YEAR].map(key => ({ key, type: "continuous" })) } },   // two studies without a group
@@ -128,7 +129,7 @@ export const DATA = {
   many:     smd(60, 0.9, i => ({ group: ["Children", "Adults", "Older adults", "Mixed"][i % 4] })),
   // long names and estimated studies, on two pages, with groups; and a type without means
   estimated: { type: "MD", rows: estimated(Array.from({ length: 34 }, (_, i) => ({ label: i < LONG.length ? LONG[i] : `Study ${i + 1}`, n1: 40, m1: 11 + spread(i, 34), sd1: 3, n2: 40, m2: 10, sd2: 3,
-                 group: i % 2 ? "Adults" : "Children" })), i => i < LONG.length || i % 3 !== 2) },
+                 group: i % 2 ? "Adults" : "Children" })), i => i < LONG.length || i % 3 !== 2, i => i % 4 === 1) },
   estimatedVR: { type: "VR", rows: estimated(LONG.slice(0, 4).map((label, i) => ({ label, n1: 30, sd1: 3 + i / 2, n2: 30, sd2: 3 })), i => i < 2) },
   regions:  smd(24, 0.3, i => ({ group: `Region ${i % 8 + 1}` })),
   imputed:  { type: "SMD", rows: Array.from({ length: 12 }, (_, i) => { const se = 0.1 + 0.4 * i / 11, n = Math.round(4 / se ** 2);

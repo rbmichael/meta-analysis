@@ -3619,7 +3619,7 @@ calculated from an SE or CI get no mark. The other plots do not mark these studi
 
 <h4>Sessions and CSV files</h4>
 <p>Sessions and the saved work keep what you entered. A CSV file has a column for each value: <code>min</code>, <code>q1</code>,
-<code>med</code>, <code>q3</code>, <code>max</code>, <code>se</code>, <code>cilo</code>, <code>cihi</code>, <code>cilevel</code>
+<code>med</code>, <code>q3</code>, <code>iqr</code>, <code>max</code>, <code>se</code>, <code>cilo</code>, <code>cihi</code>, <code>cilevel</code>
 (blank = 95) and <code>dist</code> (blank or <code>normal</code>, <code>lognormal</code>, <code>normal anyway</code>,
 <code>lognormal anyway</code>). For two groups the names end in <code>_1</code> and <code>_2</code>, for paired designs in
 <code>_pre</code> and <code>_post</code>: <code>q1_1</code>, <code>med_pre</code>. With one group there is no ending. Export writes

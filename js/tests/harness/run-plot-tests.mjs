@@ -218,7 +218,7 @@ function drawingChecks(expect) {
 
   console.log('--- Estimated means and SDs ---');
   // converted: as collectStudies() in ui-table.js gives it
-  const from = source => ({ converted: [{ key: '1', meanFrom: source, sdFrom: source }] });
+  const from = (source, sdFrom = source) => ({ converted: [{ key: '1', meanFrom: source, sdFrom }] });
   const mdRows = n => Array.from({ length: n }, (_, i) => ({ label: `S${i + 1}`, n1: 40, m1: 11 + i / n, sd1: 3, n2: 40, m2: 10, sd2: 3 }));
   const names = () => texts('#forestPlot').filter(t => t.endsWith(' †')), notes = () => texts('#forestPlot').filter(t => t.startsWith('†'));
   const height = () => +document.querySelector('#forestPlot').getAttribute('height');
@@ -265,6 +265,17 @@ function drawingChecks(expect) {
   const vrRows = Array.from({ length: 3 }, (_, i) => ({ label: `S${i + 1}`, n1: 30, sd1: 3 + i, n2: 30, sd2: 3 }));
   forest(analysis('VR', vrRows, {}, i => i ? {} : from('quantiles')));
   expect('VR, which has no means: the SD', String(notes()) === '† SD estimated from the median, quartiles or range' && $$('#forestPlot rect[aria-label$="SD estimated"]').length === 1 && !pointNames().length);
+  // The median taken as the mean, which only the width of the IQR leads to
+  const MEDIAN_NOTE = `${MARK_NOTE}, or the median taken as the mean, assuming symmetry`;
+  forest(analysis('MD', mdRows(5), {}, i => i === 1 ? from('median', 'quantiles') : {}));
+  expect('the median taken as the mean: the dagger, the line that says so, and the name of the point', String(names()) === 'S2 †' && String(notes()) === MEDIAN_NOTE && pointNames().length === 1);
+  forest(analysis('MD', mdRows(5), {}, i => i === 1 ? from('median', 'reported') : {}));
+  expect('  also beside a typed SD', String(names()) === 'S2 †' && String(notes()) === MEDIAN_NOTE);
+  const mixed = analysis('MD', mdRows(40), {}, i => i === 0 ? from('quantiles') : i === 34 ? from('median', 'quantiles') : {});
+  forest(mixed);
+  expect('  not said on a page without such a study', String(notes()) === MARK_NOTE);
+  forest(mixed, { page: 1 });
+  expect('    but on the page that has it', String(notes()) === MEDIAN_NOTE);
 
   console.log('--- Axes ---');
   const far = analysis('MD', [0, 1, 2, 3].map(i => ({ label: `S${i + 1}`, n1: 50, m1: 112 + i, sd1: 6, n2: 50, m2: 10, sd2: 6 })));

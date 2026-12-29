@@ -463,7 +463,7 @@ export const holdsSummary = texts => Object.keys(SUMMARY_FIELDS).some(field => f
 /**
  * Gives a row what the study reports in place of means and SDs (row._summary, see ui-state.js), or takes it away (null), and shows
  * the means and SDs that come out of it. Unknown names are dropped, and so is a group that holdsSummary() does not count.
- * @param {object|null} summary  { [key of the group]: { min, q1, med, q3, max, se, lo, hi, level, dist, anyway } }
+ * @param {object|null} summary  { [key of the group]: { min, q1, med, q3, iqr, max, se, lo, hi, level, dist, anyway } }
  */
 export function setSummary(row, summary) {
   const groups = {};

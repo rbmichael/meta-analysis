@@ -181,7 +181,7 @@ analysis <- function(type, pairs, set) {
   spec <- specs[[type]]; groups_of <- length(spec[[3]])
   s <- lapply(pairs, function(p) {
     hows <- p[seq_len(groups_of)]
-    not_used <- (type == "VR" & hows == "sd, all") | (type == "SMD_paired" & seq_along(hows) == 2 & hows == "mean, quartiles")
+    not_used <- (type == "VR" & hows == "sd, all") | (type == "SMD_paired" & seq_along(hows) == 2 & hows %in% c("mean, quartiles", "mean, width"))
     c(do.call(one_study, c(spec, list(hows = hows))), list(estimated = any(!grepl("^(typed|se|ci[0-9]+)$", hows) & !not_used)))
   })
   yi <- vapply(s, `[[`, 0, "yi"); vi <- vapply(s, `[[`, 0, "vi"); estimated <- vapply(s, `[[`, TRUE, "estimated")
@@ -258,8 +258,63 @@ for (n in c(8, 47, 900)) for (side in c(-1, 1)) {                              #
   add_width(kind = "limit", name = paste0("range and width, n = ", n, ", ", if (side < 0) "just below" else "just above", " the critical value"), min = 10, med = 50 - crit / slope * (1 + side * 1e-9), max = 90, iqr = 30, n = n)
 }
 
+# ---- Studies and analyses with groups of which only the width of the IQR is known ----
+# At the end, for the same reason. As `studies` and `pooled`, with groups from estimate_width(): report() gets the new kinds, so that one_study() and
+# analysis() can be used as they are.
+report_quantiles <- report
+report <- function(n, how) {
+  if (!grepl("width", how)) return(report_quantiles(n, how))
+  digits <- function(v) lapply(v, function(value) signif(as.numeric(value), 15))
+  repeat {
+    anyway <- grepl("anyway", how)
+    x <- if (anyway) rlnorm(n, 3, .9) else rnorm(n, 40, 8)
+    q <- quantile(x, names = FALSE)
+    v <- digits(c(if (grepl("range", how)) pick(q, "range") else list(med = q[3]), iqr = q[4] - q[2]))
+    typed <- digits(list(mean = mean(x), sd = sd(x)))[c("mean", "sd")[c(grepl("^mean", how), grepl("^sd", how))]]
+    se <- if (grepl("^se", how)) digits(list(se = t.test(x)$stderr))
+    e <- estimate_width(c(v, typed, if (!is.null(se)) list(sd = sd(x)), n = n))
+    if (e$skew$significant != anyway) next
+    from <- if (anyway) e$anyway else e$tested
+    return(list(typed = typed, summary = c(se, v, if (anyway) list(anyway = TRUE)), mean = from$mean, sd = from$sd))
+  }
+}
+WIDTH_HOW <- c("width", "range and width", "sd, width", "mean, width", "se, width", "anyway, range and width")
+WIDTH_PAIRS <- lapply(seq_along(WIDTH_HOW), function(i) WIDTH_HOW[c(i, i %% length(WIDTH_HOW) + 1)])
+width_studies <- list()
+for (type in names(specs)) for (hows in WIDTH_PAIRS) width_studies[[length(width_studies) + 1]] <- do.call(one_study, c(specs[[type]], list(hows = hows)))
+
+# analysis() adds to `pooled`, so the analyses above are put aside meanwhile. A group with a width and a typed mean has an estimated SD only: none
+# that is used in the post-test of SMCR
+quartile_pooled <- pooled
+pooled <- list()
+for (type in setdiff(names(specs), "SMD1")) {
+  pairs <- c(WIDTH_PAIRS, list(c("typed", "typed"), c("typed", "se"), c("typed", "typed")))
+  analysis(type, pairs, SETTINGS[[length(pooled) + 1]])
+  if (type == "SMD_paired") for (j in seq_along(pairs)) if (identical(pairs[[j]], c("typed", "mean, width"))) stop("not handled: an unused width alone")
+}
+width_pooled <- pooled
+pooled <- quartile_pooled
+
+# One study that reports "median 12 (IQR 5)" in group 1, added to the studies of the analysis of MD above, with its settings (REML, z, 95%)
+md <- Filter(function(p) p$type == "MD", pooled)[[1]]
+if (!identical(c(md$method, md$ciMethod, md$level), c("REML", "normal", "95"))) stop("other settings for MD")
+e <- estimate_width(list(med = 12, iqr = 5, n = 40))$tested
+effect <- escalc("MD", m1i = e$mean, sd1i = e$sd, n1i = 40, m2i = 14, sd2i = 4, n2i = 38)
+twelve <- list(type = "MD", measure = "MD", inputs = list(n1 = 40, m2 = 14, sd2 = 4, n2 = 38), summary = list("1" = list(med = 12, iqr = 5)),
+  means = list("1" = e, "2" = list(mean = 14, sd = 4)), yi = as.numeric(effect$yi), vi = as.numeric(effect$vi), estimated = TRUE)
+with_twelve <- c(md$studies, list(twelve))
+pool_of <- function(s) {
+  r <- rma(vapply(s, `[[`, 0, "yi"), vapply(s, `[[`, 0, "vi"), method = "REML", control = list(threshold = 1e-12, maxiter = 20000, stepadj = .5))
+  list(k = r$k, est = r$beta[[1]], se = r$se, lo = r$ci.lb, hi = r$ci.ub, tau2 = r$tau2, shown = base::I(c(r$beta[[1]], r$ci.lb, r$ci.ub)))
+}
+width_example <- list(study = twelve, all = pool_of(with_twelve), without = pool_of(Filter(function(s) !s$estimated, with_twelve)))
+
+about$width_studies <- "As `studies`, for groups that report the width of the IQR (iqr) in place of q1 and q3, alone with the median or with the minimum and maximum. `means` as in `widths`, or typed, or the SD from the same raw data for an SE."
+about$width_pooled <- "As `pooled`, one analysis for each effect type but SMD1, on studies as in `width_studies` and three without an estimate."
+about$width_example <- "A study that reports median 12 (IQR 5) for group 1 (`study`), and rma() on it together with the studies of the analysis of MD in `pooled` (`all`) and on those of them that are not estimated (`without`); REML, z test, 95%."
+
 out <- file.path("js", "tests", "crosscheck_convert.json")
-write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), R = paste(R.version$major, R.version$minor, sep = ".")), about = about, groups = groups, raw = raw, studies = studies, pooled = pooled, widths = widths),
+write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), R = paste(R.version$major, R.version$minor, sep = ".")), about = about, groups = groups, raw = raw, studies = studies, pooled = pooled, widths = widths, width_studies = width_studies, width_pooled = width_pooled, width_example = width_example),
            out, digits = base::I(15), na = "null", null = "null", auto_unbox = TRUE)
-cat(sum(vapply(groups, function(g) g$kind == "random", TRUE)), "random groups,", length(groups), "in all;", length(widths), "with a width of the IQR;", length(raw), "sets of raw data;", length(studies), "studies;", length(pooled), "analyses;",
+cat(sum(vapply(groups, function(g) g$kind == "random", TRUE)), "random groups,", length(groups), "in all;", length(widths), "with a width of the IQR;", length(raw), "sets of raw data;", length(studies), "studies;", length(pooled), "analyses;", length(width_studies), "studies and", length(width_pooled), "analyses with widths;",
     round(as.numeric(difftime(Sys.time(), started, units = "secs"))), "seconds\n")

@@ -2462,6 +2462,7 @@ const SUMMARIES = { version: 1, settings: { effectType: "MD" }, moderators: [], 
   mdRow("Abdel-Rahman & Vandenberghe-Oosterhuis (2019)", { 1: Q, 2: { se: "0.4" } }, { sd2: "" }),
   mdRow("Skewed", { 1: { q1: "2", med: "4", q3: "9" } }, { n1: "100" }),
   mdRow("An error beside", { 1: Q }, { m2: "abc" }),
+  mdRow("Only a width", { 1: { med: "5", iqr: "4" }, 2: { min: "2", med: "8", max: "15", iqr: "4" } }, { m2: "", sd2: "" }),
 ] };
 
 // In the page: the calculated cells that only their colour tells from typed ones

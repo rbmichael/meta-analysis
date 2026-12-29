@@ -22,7 +22,7 @@
 //   interactions  — array of { name, termA, termB } interaction term specs
 //   studies       — array of { study, inputs: {col: value}, group, cluster, moderators: {name: value},
 //                     kept?: {col: value},    (typed for another effect type, in columns that this one lacks)
-//                     summary?: { [group]: { min, q1, med, q3, max, se, lo, hi, level, dist, anyway } } }
+//                     summary?: { [group]: { min, q1, med, q3, iqr, max, se, lo, hi, level, dist, anyway } } }
 //                     What the study reports in place of a mean or SD. Group: "1", "2", "pre", "post" or "" (`groups` in
 //                     profiles.js). The texts as typed; anyway: true. The mean and SD calculated from it are "" in inputs.
 //   mv            — multivariate mode state (up to 1.3.1 only present when MV data exists):
