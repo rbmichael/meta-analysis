@@ -6,6 +6,11 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Changed
+- **Black & white plots, groups:** 16 groups can now be told apart, before 10. There are 8 markers (circle, square, triangle, diamond, cross, triangle on its point, a three-armed marker and a bow tie), filled for groups 1 to 8 and hollow for 9 to 16; then they repeat. The first five groups look as before; from the sixth on they look different. This concerns the caterpillar, Baujat and L'Abbé plots and their legends.
+
 ## [1.12.0] — 2026-12-29
 
 ### Changed

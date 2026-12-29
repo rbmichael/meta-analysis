@@ -310,7 +310,7 @@ export const PLOT_THEMES = {
     accentGlow:      "rgba(0,0,0,0.07)",    // extremely faint tint for CI bands
     accentLight:     "#333333",   // dark grey for secondary lines
     accentText:      "#000000",
-    groupColors:     ["#000000"], // markers instead of colours (useBwShapes)
+    groupColors:     ["#000000"], // markers, filled and hollow, instead of colours (useBwShapes)
 
     pi:              "#000000",
 
