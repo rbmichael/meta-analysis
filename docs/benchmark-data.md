@@ -2293,8 +2293,8 @@ The app gives se_mu = 0.310 for BETA-1 (BCG, risk ratios, two-sided) and metafor
 likelihood. metafor's value is an artefact of its integration tolerance, see the section above.
 
 `generate.R` therefore takes se_mu, z and p of BETA-1 from an own maximisation of the same likelihood, with `integrate()` on
-pieces between the points where the weights are not smooth: SE 0.310096, z −3.17942, p .001476. The app gives 0.310095, −3.17944 and
-.001476. `diff_benchmarks.mjs` compares them with the default tolerance (±0.0001). The other values of the block are metafor's.
+pieces between the points where the weights are not smooth: SE 0.310096, z −3.17942, p .001476. The app gives the
+same numbers. `diff_benchmarks.mjs` compares them with the default tolerance (±0.0001). The other values of the block are metafor's.
 
 **Impact on inference:** the app's confidence interval for μ is about twice as wide
 as metafor's on this dataset, which can change conclusions. Do not adjust the app's
@@ -3822,6 +3822,7 @@ binomial approximation in the same table (0.11) it does not (0.094), so it is no
 
 - **SE and CI:** SD = SE·√n; SD = √n·(upper − lower) / (2·t(n − 1)); mean = middle of the CI. Exact (Cochrane Handbook, section 6.5.2.2). CI level 90, 95 or 99%, blank = 95; n of 2 or more.
 - **Median, quartiles, range:** metafor's `conv.fivenum()` with its default `method = "luo/wan/shi"`: mean from Luo et al. (2018), eqs. 7, 11, 15; SD from Wan et al. (2014), eqs. 9, 16, and Shi et al. (2020a), eq. 10; log-normal data from Shi et al. (2020b), back-transformed as `transf = TRUE`; skewness test from Shi et al. (2023). n of 5 or more.
+- **Width of the IQR** (q3 − q1) without q1 and q3: SD = width / η(n) (Wan et al., eq. 16), and with minimum and maximum the formula for all five values (Shi et al. 2020a, eq. 10); both use only the widths. Mean: with minimum, median and maximum that of Luo et al., eq. 7 (the range), with its skewness test; otherwise the median, which is what eq. 11 gives if q1 and q3 are equally far from the median, so symmetry is assumed, and there is no test. Without a median there is no mean. A typed mean, or one from a CI, comes first. n of 5 or more. Normal data only.
 
 ### What it is checked against
 
@@ -3833,6 +3834,11 @@ binomial approximation in the same table (0.11) it does not (0.094), so it is no
 | `raw` | SE and CIs at 90, 95 and 99% from `t.test()` on raw data, whose `mean()` and `sd()` must come back | `run-convert.mjs`, `run-ui-convert.mjs` |
 | `studies` | yi and vi of `escalc()` on the converted means and SDs, for each of the 12 effect types | `run-ui-convert.mjs` |
 | `pooled` | `rma()` on all studies and on those without an estimated mean or SD | `run-ui-convert.mjs` |
+| `widths` | as `groups`, for groups with only the width of the IQR (`dist = "norm"`) | `run-convert.mjs`, `run-ui-convert.mjs` (window) |
+| `width_studies`, `width_pooled` | as `studies` and `pooled`, with such groups | `run-ui-convert.mjs` |
+| `width_example` | one such study, median 12, IQR 5, n 40, and `rma()` with it | `run-ui-convert.mjs`, fixture `convert` |
+
+`conv.fivenum()` has no input for a width. The reference SD is that of `conv.fivenum()` with a q1 and q3 that are the width apart (around the median, or moved to lie between minimum and maximum; the script stops if the SD depends on where they are). Without minimum and maximum the mean is from the same call. With them, mean and skewness test are those of `conv.fivenum(min, median, max)`.
 
 **Tolerance:** 1e-6, relative to the value of R. A mean is compared relative to the SD if that is larger, and a test value relative to the critical value (both can be near 0). The app's normal and t quantiles agree with R's far more closely than that.
 
@@ -3846,6 +3852,7 @@ For SMD1, `escalc()` has no measure with the app's variance, so the file holds S
 
 Deliberately stricter than, or outside, `conv.fivenum()`:
 
+- A width of the IQR (see above) is refused together with q1 or q3, also in a CSV file that has all three columns (the row is left out, with the reason), and if it is below 0 or above maximum − minimum. A width of 0 without minimum and maximum gives no SD. Log-normal data are refused with a width if anything would have to be estimated, as their logarithms need q1 and q3 themselves.
 - What is typed is checked even where no result needs it: an incomplete pair (only one of minimum and maximum, of q1 and q3, or of the CI limits), a mean outside its CI or outside minimum to maximum, the middle of a CI outside that range, an SE of 0 or less. The study is then left out, also if its mean and SD are both typed.
 - If the test is significant, nothing is estimated from the quantiles, also not an SD beside a reported mean, unless the user asks for it. The exception is the post-test SD of SMD_paired, which changes no result (`needsSD: false`): it is estimated all the same, unless the post-test mean is estimated from the quantiles too. Nor is it a problem if that SD cannot be estimated (only a median, n below 5, a spread of 0, log-normal data with values of 0 or below): it is then left empty, and `validate()` of SMD_paired accepts an empty `sd_post` (`optional` in `profiles.js`). A typed `sd_post` of 0 or below, or a text, is still refused, although it changes no result. With the mean estimated from the quantiles, each of these is a problem, as for any other group.
 - A typed mean more than 10% of the CI's width from its middle gives a warning.
@@ -3869,6 +3876,18 @@ How far they are off, simulated with `conv.fivenum()` and `escalc()` (normal dat
 | all five | 10 | 1.16 (93%) | 1.13 (93%) | 0.98 (96%) | 0.96 (94%) | 0.95 (94%) |
 | all five | 100 | 1.57 (88%) | 1.53 (88%) | 1.12 (94%) | 1.10 (94%) | 1.10 (93%) |
 | all five | 300 | 1.90 (84%) | 1.87 (85%) | 1.15 (93%) | 1.13 (94%) | 1.13 (94%) |
+| median, width of the IQR | 10 | 2.75 (77%) | 2.61 (78%) | 1.36 (92%) | 1.22 (89%) | 1.20 (90%) |
+| median, width of the IQR | 100 | 2.73 (77%) | 2.64 (77%) | 1.52 (89%) | 1.50 (89%) | 1.50 (89%) |
+| median, width of the IQR | 300 | 2.77 (76%) | 2.67 (77%) | 1.55 (88%) | 1.54 (88%) | 1.54 (88%) |
+| median, width of the IQR | 1000 | 2.77 (76%) | 2.66 (77%) | 1.58 (88%) | 1.58 (88%) | 1.58 (88%) |
+| minimum, median, maximum, width of the IQR | 10 | 1.17 (93%) | 1.15 (93%) | 1.05 (95%) | 1.05 (93%) | 1.04 (93%) |
+| minimum, median, maximum, width of the IQR | 100 | 1.56 (88%) | 1.54 (89%) | 1.39 (90%) | 1.39 (90%) | 1.39 (90%) |
+| minimum, median, maximum, width of the IQR | 300 | 1.92 (84%) | 1.89 (85%) | 1.48 (89%) | 1.48 (89%) | 1.48 (89%) |
+| minimum, median, maximum, width of the IQR | 1000 | 2.34 (80%) | 2.27 (81%) | 1.55 (88%) | 1.55 (88%) | 1.55 (88%) |
+
+The rows with the width of the IQR are from a second simulation (no difference between the groups, mean 10, SD 2; 40,000 datasets, 20,000 for n = 300 and 8,000 for n = 1000), with the
+formulas above, checked against `conv.fivenum()`. For quartiles and all five values it gave the numbers of the table within 0.07. With only the median and the width, the mean is the
+sample median, whose variance is π/2 = 1.57 times that of the mean in large samples of normal data.
 
 ### Published results
 
