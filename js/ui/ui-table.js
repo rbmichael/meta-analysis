@@ -780,7 +780,9 @@ export function collectStudies(extraMods = []) {
       const order = [...profile.inputs, ...converted.map(c => `summary ${c.group.key}`)];
       // Only a mean or SD of a group with an n is missing: perhaps the study reports something else
       const noMeanOrSD = (profile.groups ?? []).some(g => !row._summary?.[g.key] && !problems[g.n] && [g.mean, g.sd].some(key => key && problems[key] === `${key} is missing`));
-      excluded.push({ label, reason: describeProblems(order.filter(key => problems[key]).map(key => problems[key])), noMeanOrSD });
+      const texts = order.filter(key => problems[key]).map(key => problems[key]), skewed = converted.filter(c => c.reason);
+      const forReport = skewed.length ? { skewed: true, report: describeProblems(texts.map(text => { const c = skewed.find(c => ofGroup(c.group, c.problem) === text); return c ? ofGroup(c.group, c.reason) : text; })) } : {};
+      excluded.push({ label, reason: describeProblems(texts), noMeanOrSD, ...forReport });
       continue;
     }
 

@@ -34,7 +34,9 @@ comparable scales (e.g. different anxiety questionnaires). In each study the two
 groups should have about the same variance.</p>
 <p><strong>When to avoid:</strong> When intervention is expected to change
 outcome variance as well as the mean (consider SMDH); when all studies
-use the same scale (use MD instead to preserve interpretability).</p>`,
+use the same scale (use MD instead to preserve interpretability).</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
         citations: [
           "Hedges, L. V., & Olkin, I. (1985). <em>Statistical methods for meta-analysis</em>. Academic Press.",
           "Borenstein, M., Hedges, L. V., Higgins, J. P. T., & Rothstein, H. R. (2009). <em>Introduction to meta-analysis</em>. Wiley.",
@@ -57,7 +59,9 @@ Variance: <code>vi = [s₁²/(n₁−1) + s₂²/(n₂−1)] / s<sub>d</sub>² +
 shift and narrow (or widen) the distribution, making the equal-variance
 assumption of the pooled SD implausible.</p>
 <p><strong>When to avoid:</strong> When <code>s₁ ≈ s₂</code>, in which case
-SMDH and SMD agree closely and SMD is more widely understood.</p>`,
+SMDH and SMD agree closely and SMD is more widely understood.</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
         citations: [
           "Bonett, D. G. (2009). Meta-analytic interval estimation for standardized and unstandardized mean differences. <em>Psychological Methods, 14</em>(3), 225–238.",
         ],
@@ -88,7 +92,9 @@ external norm or known standard (e.g. checking whether a clinical sample
 deviates from a healthy-population mean). No control group is available.</p>
 <p><strong>When to avoid:</strong> When a control group is present — use SMD
 or SMDH instead, which use the data of both groups. Avoid when the
-reference value is itself an uncertain estimate.</p>`,
+reference value is itself an uncertain estimate.</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
         citations: [
           "Hedges, L. V. (1981). Distribution theory for Glass's estimator of effect size and related estimators. <em>Journal of Educational Statistics, 6</em>(2), 107–128.",
           "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1–48.",
@@ -107,7 +113,9 @@ interpretable effect measure when all studies share the same unit.</p>
 <p><strong>When to use:</strong> All studies report the outcome on an identical
 scale with a meaningful unit (e.g. blood pressure in mmHg, weight in kg).</p>
 <p><strong>When to avoid:</strong> Studies use different instruments or scales;
-use SMD instead.</p>`,
+use SMD instead.</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
         citations: [
           "Borenstein, M., Hedges, L. V., Higgins, J. P. T., & Rothstein, H. R. (2009). <em>Introduction to meta-analysis</em>. Wiley.",
         ],
@@ -127,7 +135,9 @@ error that is too large.</p>
 <p><strong>When to use:</strong> Studies report pre and post means with SDs
 from the same participants (within-subjects design).</p>
 <p><strong>When to avoid:</strong> Parallel-group (between-subjects) designs;
-use MD or SMD instead.</p>`,
+use MD or SMD instead.</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
         citations: [
           "Morris, S. B., & DeShon, R. P. (2002). Combining effect size estimates in meta-analysis with repeated measures and independent-groups designs. <em>Psychological Methods, 7</em>(1), 105–125.",
         ],
@@ -147,7 +157,9 @@ Hedges' correction J is applied, with n − 1 degrees of freedom.</p>
 <p><strong>When to use:</strong> The spread before the treatment is a meaningful
 yardstick, for example because the treatment may change the spread.</p>
 <p><strong>When to avoid:</strong> When you want to compare the change with how much
-the change itself varies between people; use SMCC instead.</p>`,
+the change itself varies between people; use SMCC instead.</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
         citations: [
           "Morris, S. B. (2008). Estimating effect sizes from pretest-posttest-control group designs. <em>Organizational Research Methods, 11</em>(2), 364–386.",
         ],
@@ -168,7 +180,9 @@ both SDs, with r = 0.5: s<sub>change</sub> is then that SD.</p>
 <p><strong>When to use:</strong> You want to compare the change with how much
 the change varies between people, rather than with the spread before the treatment.</p>
 <p><strong>When to avoid:</strong> When the correlation r is unknown: the effect
-itself depends on it. With SMCR (SMD paired) only the variance does.</p>`,
+itself depends on it. With SMCR (SMD paired) only the variance does.</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
         citations: [
           "Morris, S. B. (2008). Estimating effect sizes from pretest-posttest-control group designs. <em>Organizational Research Methods, 11</em>(2), 364–386.",
         ],
@@ -192,7 +206,9 @@ biomass, population abundance). The ratio scale is more interpretable than
 the raw difference.</p>
 <p><strong>When to avoid:</strong> When either mean can be zero or negative;
 when the coefficient of variation (SD/mean) exceeds 1, the delta-method
-variance approximation becomes unreliable.</p>`,
+variance approximation becomes unreliable.</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
         citations: [
           "Hedges, L. V., Gurevitch, J., & Curtis, P. S. (1999). The meta-analysis of response ratios in experimental ecology. <em>Ecology, 80</em>(4), 1150–1156.",
           "Lajeunesse, M. J. (2015). Bias and correction for the log response ratio in ecological meta-analysis. <em>Ecology, 96</em>(8), 2056–2063.",
@@ -216,7 +232,9 @@ This matches the default in metafor 5.0 and later.</p>
 specifically interested in dispersion differences after controlling for the
 mean.</p>
 <p><strong>When to avoid:</strong> When CVs exceed 1 (very skewed data), because
-the variance formula is then a poor approximation. For absolute spread, use VR.</p>`,
+the variance formula is then a poor approximation. For absolute spread, use VR.</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
         citations: [
           "Nakagawa, S., Poulin, R., Mengersen, K., Reinhold, K., Engqvist, L., Lagisz, M., & Senior, A. M. (2015). Meta-analysis of variation: Ecological and evolutionary applications and beyond. <em>Methods in Ecology and Evolution, 6</em>(2), 143–152.",
           "Senior, A. M., Viechtbauer, W., & Nakagawa, S. (2020). Revisiting and expanding the meta-analysis of variation: The log coefficient of variation ratio. <em>Research Synthesis Methods, 11</em>(4), 553–567.",
@@ -236,7 +254,9 @@ Unusually, the variance depends only on sample sizes, not on the SDs.</p>
 <p><strong>When to use:</strong> The outcome scale is fixed and meaningful, and
 you want to compare spread without reference to group means.</p>
 <p><strong>When to avoid:</strong> When means differ substantially and you want
-to control for that; use CVR instead.</p>`,
+to control for that; use CVR instead.</p>
+<p>A study that reports an SE, a CI or a median in place of an SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
         citations: [
           "Nakagawa, S., Poulin, R., Mengersen, K., Reinhold, K., Engqvist, L., Lagisz, M., & Senior, A. M. (2015). Meta-analysis of variation: Ecological and evolutionary applications and beyond. <em>Methods in Ecology and Evolution, 6</em>(2), 143–152.",
         ],
@@ -534,7 +554,9 @@ scale. No back-transformation is applied.</p>
 <p><strong>When to use:</strong> Single-arm studies where the mean is the
 quantity of interest and the sampling distribution is approximately normal.</p>
 <p><strong>When to avoid:</strong> When means are strictly positive and
-right-skewed — consider MNLN.</p>`,
+right-skewed — consider MNLN.</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
         citations: [
           "Borenstein, M., Hedges, L. V., Higgins, J. P. T., & Rothstein, H. R. (2009). <em>Introduction to meta-analysis</em>. Wiley.",
         ],
@@ -552,7 +574,9 @@ Preferable over MN when means span orders of magnitude or are right-skewed.</p>
 <p><strong>When to use:</strong> Right-skewed positive outcomes (e.g. cytokine
 concentrations, enzyme activity) measured in single-arm studies.</p>
 <p><strong>When to avoid:</strong> When the coefficient of variation (s/m̄)
-exceeds 0.5, the delta-method approximation is less accurate.</p>`,
+exceeds 0.5, the delta-method approximation is less accurate.</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
         citations: [
           "Borenstein, M., Hedges, L. V., Higgins, J. P. T., & Rothstein, H. R. (2009). <em>Introduction to meta-analysis</em>. Wiley.",
         ],
@@ -2277,7 +2301,10 @@ model is different: see <em>With a GLMM</em> below.</p>
   meta-regression</a>). With Linear, the slope
   β estimates the change in mean effect per unit increase in the moderator.
   A bubble plot shows the regression line with study bubbles sized by
-  weight (with a GLMM, by precision).</li>
+  weight (with a GLMM, by precision). The band is the confidence interval of the mean effect at each value of the moderator: single
+  studies can be outside it. With more than one moderator the points are partial residuals (the residual of a study plus the effect of this
+  moderator), and the band is that with the other moderators at their weighted mean (with a GLMM, their plain mean). With interactions there is no
+  band. It is never cluster-robust.</li>
   <li><strong>Categorical</strong> — compared with a reference category, the first in alphabetical
   order. Coefficients are mean differences from the reference
   group.</li>
@@ -2837,6 +2864,9 @@ interval that goes beyond them is cut off at the edge of the axis and has an arr
 title of the axis says so. For proportions (PR, PLN, PAS, PFT), R² (ZR2) and Cronbach's α (ABT, AHW) such a limit is
 shown as 0 or 1, and the interval ends there without an arrow. A limit without end (∞) has an arrow too. This is the same in the other
 plots of effects.</p>
+<p>A dagger (†) after the name of a study says that its mean or SD (with VR, its SD) is
+<a href="#guide-summaries">estimated from the median, quartiles or range</a>. A line below the plot says so too, on each page that
+has such a study. A value calculated from an SE or CI is exact and gets no mark.</p>
 <p>With groups, the studies stand under the name of their group, and the diamond is the pooled
 estimate of all studies. The estimate of each group is in the subgroup table and the orchard plot.</p>`,
         citations: [
@@ -3281,7 +3311,8 @@ precision developed, and whether the last studies still changed the result. For
 development over time, put the studies in the table in order of their date.</p>
 <p><em>Sort by</em> has five orders: input order (as in the table), most or least precise first,
 and effect ascending or descending.</p>
-<p>For ratios (OR, RR, HR) the forest plot has a log axis, as the other plots.</p>
+<p>At the right of each step the forest plot prints the estimate and its CI, at the chosen confidence level.
+For ratios (OR, RR, HR) it has a log axis, as the other plots.</p>
 <p>With a <a href="#guide-glmm">GLMM</a>, each step is a GLMM of its own. The first step is that study's
 own estimate, or empty if the study says nothing about the effect.</p>
 <p>A <strong>cumulative funnel plot</strong> is also generated, with a
@@ -3301,7 +3332,9 @@ the grid that the <em>RoB</em> button opens. The button appears once there is a 
   <li><strong>Traffic light plot:</strong> A study × domain grid showing each
   study's rating for each domain as a coloured symbol with a sign:
   + Low, − Some concerns, × High, ? No information; a dash where nothing was entered. Useful for identifying patterns: e.g. all studies
-  have high RoB for a specific domain.</li>
+  have high RoB for a specific domain. A page shows up to 30 studies, in the order of the table, with the domain names
+  and the legend on each; the buttons below the plot turn the pages. <em>Studies per page</em> changes the number. Both reports include all
+  pages; an exported image file holds the page that is shown, so choose <em>All</em> there for one image of all studies.</li>
   <li><strong>Summary bar chart:</strong> Stacked horizontal bars per domain
   showing the percentage of studies at each rating level. It shows
   where the evidence is weakest.</li>
@@ -3538,6 +3571,9 @@ All five values: the value is the larger of <code>(2.65·ln(0.6n)/√n)·T<sub>r
 normal data would usually give. Then nothing is estimated from these values, also not an SD beside a reported mean. If a mean
 or SD had to come from them, the study is left out, with the reason in the messages below the table. You can assume log-normal data if that is plausible (they have their own test),
 or tick <em>Estimate also if the test is significant</em>. The result can then be far off.</p>
+<p>One SD is an exception: that of the post-test in <a href="#guide-smd-paired">SMD paired</a>, which changes no result. It is
+estimated also if the test is significant, so the study is not left out for it, and the window says that the SD changes no result.
+If the post-test mean has to come from the same values, the test stops both, as for any other group.</p>
 <p>A test that is <strong>not</strong> significant does <em>not</em> show that the assumed distribution is right. In a small group
 it often misses clear skewness. Without a median there is no test, and the window and the table in the results say so. If q1 equals q3
 there is none either, and an estimate comes with a warning.</p>
@@ -3574,7 +3610,10 @@ SD is needed and the n is too small, only the median is given, or the SD would b
   <li>A table lists what each of these studies reports, the n, mean and SD that are used, and how they were found. It stands with
   the table of the studies.</li>
 </ul>
-<p>A study that is left out is not named in the reports, and the forest plot does not mark estimated studies.</p>
+<p>Both reports name each study that is left out, with the reason, in the note of the study table.</p>
+<p>The <a href="#guide-forest">forest plot</a>, also in the reports and in exported files, has a dagger (†) after the name of each study
+with an estimated value that the effect type uses, and a line below the plot that explains it. Studies added by trim-and-fill and values
+calculated from an SE or CI get no mark. The other plots do not mark these studies.</p>
 
 <h4>Sessions and CSV files</h4>
 <p>Sessions and the saved work keep what you entered. A CSV file has a column for each value: <code>min</code>, <code>q1</code>,
@@ -3604,7 +3643,9 @@ becomes a moderator.</p>`,
     <tr><td style="padding:3px 8px"><kbd>Ctrl+Enter</kbd> / <kbd>Cmd+Enter</kbd></td><td style="padding:3px 8px">Run analysis and switch to Results tab</td></tr>
     <tr><td style="padding:3px 8px"><kbd>Ctrl+Shift+C</kbd> / <kbd>Cmd+Shift+C</kbd></td><td style="padding:3px 8px">Clear the table that is shown (can be undone)</td></tr>
     <tr><td style="padding:3px 8px"><kbd>Alt+↑</kbd> / <kbd>Alt+↓</kbd></td><td style="padding:3px 8px">Move the focused row up or down (keyboard alternative to drag-reorder)</td></tr>
-    <tr><td style="padding:3px 8px"><kbd>←</kbd> / <kbd>→</kbd></td><td style="padding:3px 8px">Navigate forest plot pages (when the Results tab is active and the focus is not in a field)</td></tr>
+    <tr><td style="padding:3px 8px"><kbd>←</kbd> / <kbd>→</kbd></td><td style="padding:3px 8px">Navigate forest plot pages (when the Results tab is active and the focus is not in a field or on a point of a plot)</td></tr>
+    <tr><td style="padding:3px 8px"><kbd>Tab</kbd></td><td style="padding:3px 8px">Each plot with points is one stop: the focus goes to the point that was visited last, at first the first one. A plot that is wider than its place has a stop before that, the box that scrolls it: there ← and → scroll the plot</td></tr>
+    <tr><td style="padding:3px 8px"><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd>, <kbd>Home</kbd>, <kbd>End</kbd></td><td style="padding:3px 8px">On a point of a plot: → and ↓ go to the next point, ← and ↑ to the one before, Home and End to the first and last. The tooltip goes with the focus</td></tr>
     <tr><td style="padding:3px 8px"><kbd>Enter</kbd></td><td style="padding:3px 8px">On a calculated mean or SD: open the window for a median, SE or CI. In a field of that window: apply</td></tr>
     <tr><td style="padding:3px 8px"><kbd>Escape</kbd></td><td style="padding:3px 8px">Close what is on top: the help, the window for a median, SE or CI, a settings panel or the import preview</td></tr>
   </tbody>

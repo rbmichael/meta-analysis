@@ -34,6 +34,7 @@ const ANALYSES = {
   "Mantel-Haenszel": { type: "OR", rows: OR, set: { tauMethod: "MH" } },
   "multivariate UN": { mv: MV, mods: ["x"], values: [5, 5, 6, 6, 7, 7, 9, 9], set: { mvStruct: "UN", mvCiMethod: "t", mvSlopes: "common" }, after: "combined" },
   "multivariate CS": { mv: MV.slice(0, 6), set: { mvRho: "0" } },
+  "a row left out": { type: "SMD", rows: [["A", 5, 1, 20, 4, 1.2, 22, "", ""], ["No SD", 6, "", 25, 5, 1.1, 25, "", ""], ["B", 5.5, 1.1, 30, 4.9, 1, 31, "", ""]], says: "Left out: No SD (" },
   "two studies": { type: "SMD", rows: [["A", 5, 1, 20, 4, 1.2, 22, "", ""], ["B", 5.5, 1.1, 30, 4.9, 1, 31, "", ""]] },
   "selection model": { type: "GENERIC", rows: generic(10), set: { selMode: "mle", selWeightFn: "power", bayesPreset: "sceptical" } },
   medians: { type: "MD", rows: [["M1", "", "", 30, 8, 2, 28, "", "a"], ["M2", 9, "", 40, 8.4, 2.2, 41, "", "b"], ["M3", 10.1, 2.4, 35, 8.8, 2.1, 33, "", "c"], ["M4", "", "", 52, 7.7, "", 50, "", "d"], ["M5", 9.6, 2, 44, 9.1, 1.9, 45, "", "a"]], set: { ciMethod: "KH" },
@@ -131,6 +132,7 @@ const compare = async (label, name) => {
     if (i >= 0) problems.push(`${part}: ${clip(now[part][i])}, on a fresh page ${clip(want[part][i])}`);
   }
   chk(label, !problems.length, problems.join("\n            "));
+  return now;
 };
 
 const saved = {}, csv = {};
@@ -140,7 +142,9 @@ for (const [name, a] of Object.entries(ANALYSES)) {
   saved[name] = await download("saveSession");
   csv[name] = await download("export");
   if (PART === "2") { await run(); previous = name; continue; }
-  await compare(`${name}, after ${previous}`, name);
+  const now = await compare(`${name}, after ${previous}`, name);
+  // The next analysis, with no row left out, is compared with a fresh page: the text must be gone there
+  if (a.says) chk(`${name}: both reports say so`, ["HTML", "Word"].every(r => now[r].some(t => t.includes(a.says))));
   if (a.after === "tests") {                                    // not for data that the next analysis uses too: their GOSH plot is kept
     $("goshRun").click();
     await until("GOSH", () => $("goshPlotBlock").style.display !== "none");

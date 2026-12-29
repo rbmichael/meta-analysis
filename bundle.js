@@ -9259,11 +9259,12 @@ var App = (() => {
     max = NaN,
     dist = "normal",
     anyway = false,
-    needsMean = true
+    needsMean = true,
+    needsSD = true
   } = {}) {
     const typed = { mean: mean2, sd, meanFrom: has(mean2) ? "reported" : null, sdFrom: has(sd) ? "reported" : null };
     let skew = null;
-    const no = (problem) => ({ ...typed, skew, problem, warning: null });
+    const no = (problem, reason) => ({ ...typed, skew, problem, ...reason && { reason }, warning: null });
     const wrong = contradiction({ mean: mean2, se: se2, lo, hi, level, min, q1, med, q3, max, dist: dist || "normal" });
     if (wrong) return no(wrong);
     const values = { min, q1, med, q3, max }, given = Object.values(values).filter(has), log = dist === "lognormal", positive = given.every((x) => x > 0);
@@ -9292,9 +9293,13 @@ var App = (() => {
       if (n < 5) return no("n must be 5 or more to estimate from the median, quartiles, minimum or maximum.");
       if (log && !positive) return no("Log-normal data are always above 0, but not all of these values are.");
       if (log && wantsSD && !has(med)) return no("The median is needed to estimate from log-normal data.");
-      if (skew?.significant && !anyway) {
+      if (skew?.significant && !anyway && (wantsMean || needsSD)) {
         const logHelps = !log && positive && form.test(logs, n) < skew.crit;
-        return no(`The ${log ? "logarithms of the data" : "data"} are significantly skewed, so nothing is estimated. ${logHelps ? "If log-normal data are plausible, assume that. You can also" : "You can"} choose to estimate anyway, but the result can be far off.`);
+        const what = `The ${log ? "logarithms of the data" : "data"} are significantly skewed`;
+        return no(
+          `${what}, so nothing is estimated. ${logHelps ? "If log-normal data are plausible, assume that. You can also" : "You can"} choose to estimate anyway, but the result can be far off.`,
+          `${what} in the test of Shi et al., 2023, so nothing is estimated.`
+        );
       }
       const estimate = log ? backTransformed(form, scaled, n) : { mean: form.mean(values, n), sd: form.spread(values, n) };
       if (wantsSD) {
@@ -9309,7 +9314,7 @@ var App = (() => {
     }
     if (result.meanFrom && !has(result.mean) || result.sdFrom && result.sdFrom !== "reported" && !(has(result.sd) && result.sd > 0))
       return no("No usable mean and SD come out of these values. Check them.");
-    const untested = [result.meanFrom, result.sdFrom].includes("quantiles") && has(med) && scaled.q1 === scaled.q3 && min !== max;
+    const untested = [result.meanFrom, needsSD && result.sdFrom].includes("quantiles") && has(med) && scaled.q1 === scaled.q3 && min !== max;
     const offCentre = has(mean2) && Math.abs(mean2 - (lo + hi) / 2) > 0.1 * (hi - lo);
     return {
       ...result,
@@ -9684,8 +9689,8 @@ var App = (() => {
       noSpreadNote(m)
     ].filter(Boolean).join("  \xB7  ")];
   }
-  function conversionWorks({ studies, profile }) {
-    const works = /* @__PURE__ */ new Set();
+  function conversionWorks({ studies, profile, excluded = [] }) {
+    const works = new Set(excluded.some((e) => e.skewed) ? ["SHI_TEST"] : []);
     for (const c of wereConverted(studies).flatMap((s) => inUse(s, profile)).filter(isEstimated)) {
       const log = c.dist === "lognormal";
       if (log || c.meanFrom === "quantiles") works.add("LUO");
@@ -9719,6 +9724,7 @@ var App = (() => {
       return study.label + (all.length ? ` (${all.join("; ")})` : "");
     };
     const significant = estimated.filter(({ c }) => c.skew?.significant), others = estimated.filter(({ c }) => c.skew && !c.skew.significant), untested = estimated.filter(({ c }) => !c.skew);
+    const unusedTest = found.some(({ study, c }) => c.skew && isEstimated(c) && !estimated.some((f) => f.study === study && f.c.key === c.key));
     const from = (key, source) => found.some(({ c }) => c[key] === source);
     const ofWhat = (what, key) => estimated.some(({ c }) => c[key] === "quantiles") ? what : `${what} of the logarithms`, mean2 = ofWhat("mean", "meanFrom"), sd = ofWhat("SD", "sdFrom");
     const by = [
@@ -9733,7 +9739,7 @@ var App = (() => {
       by.length > 0 && `Methods of the estimates: ${listed(by)}${works.has("SHI_LOG") ? "; for log-normal data, these methods with the logarithms, transformed back as in Shi, Tong et al. (2020)" : ""}.`,
       works.has("SHI_TEST") && `Skewness test (Shi et al., 2023)${works.has("SHI_LOG") ? ", for log-normal data of the logarithms" : ""}: ${[
         significant.length > 0 && `significant for ${listed(significant.map((f) => name(f, `value ${fmt(f.c.skew.t)}, critical value ${fmt(f.c.skew.crit)}`)))}, estimated anyway`,
-        others.length > 0 && `not significant${significant.length ? " for the others" : ""}, ${NOT_SHOWN}`
+        others.length > 0 && `not significant${unusedTest ? ` for ${listed(others.map((f) => name(f)))}` : significant.length ? " for the others" : ""}, ${NOT_SHOWN}`
       ].filter(Boolean).join("; ")}.`,
       untested.length > 0 && `Not tested for skewness, because the reported values give no test: ${listed(untested.map((f) => name(f)))}.`,
       from("sdFrom", "se") && "SD from an SE = SE \xD7 \u221An.",
@@ -10084,12 +10090,12 @@ var App = (() => {
       robSummary: ["Risk-of-bias summary plot", ""],
       bubble: (moderator) => [
         `Bubble plot of ${moderator || "meta-regression moderator"} against ${label}`,
-        reg?.isGLMM ? regressionBubbleNote(reg) : "Line = meta-regression fit. Point area proportional to random-effects weight."
+        regressionBubbleNote(reg, args.ls)
       ]
     };
   }
   function studyTableData(args) {
-    const { studies, m, profile, ciLevel = "95" } = args;
+    const { studies, m, profile, ciLevel = "95", excluded = [] } = args;
     const widthCiLabel = ciLevel + "% CI";
     const hasWeights = !m.isGLMM;
     const isRE = !m.isMH && !m.isPeto;
@@ -10119,7 +10125,7 @@ var App = (() => {
     if (hasWeights) pooledRow.push("100%");
     if (showFEcol) pooledRow.push("100%");
     const weightNote = m.isGLMM ? glmmTableNote(m) : showFEcol ? "RE and FE weights shown." : `${m.isMH ? "Mantel-Haenszel" : "Peto"} weights shown.`;
-    const note = `Effect size = ${profile.label}. SE = standard error. CI = confidence interval. ${weightNote}` + (studies.some((d) => d.filled) ? " Trim-and-fill imputed rows are included." : "");
+    const note = `Effect size = ${profile.label}. SE = standard error. CI = confidence interval. ${weightNote}` + (studies.some((d) => d.filled) ? " Trim-and-fill imputed rows are included." : "") + (excluded.length ? ` Left out: ${excluded.map((e) => `${e.label} (${e.report ?? e.reason})`).join("; ")}.` : "");
     const filled = studies.map((d) => !!d.filled);
     const subtitle = hasWeights ? "Study-Level Effect Sizes and Weights" : "Study-Level Effect Sizes";
     return { subtitle, headers, rows, pooledRow, note, showFEcol, filled, seLabel };
@@ -10147,8 +10153,14 @@ var App = (() => {
       rows: [...rows("Location", ls.locModTests, ls.df_beta), ...rows("Scale", ls.scaleModTests, ls.df_gamma)]
     };
   }
-  function regressionBubbleNote(reg) {
-    if (!reg?.isGLMM) return "";
+  function regressionBubbleNote(reg, ls) {
+    const modTests = (ls ? ls.locModTests : reg?.modTests) ?? [];
+    if (ls || !reg?.isGLMM) {
+      const area2 = `Point area proportional to ${ls ? "1/(variance + mean \u03C4\xB2)" : "random-effects weight"}.`, crossed2 = modTests.some((t) => t.interaction && t.colIdxs.length);
+      const model = !ls && reg?.isClustered && !crossed2 ? " The band is not cluster-robust." : "";
+      if (modTests.length < 2) return `Line and band = the ${ls ? "location model" : "meta-regression"} and its confidence interval.${model} ${area2}`;
+      return "The points are partial residuals: the residual of each study plus the effect of this moderator. Line = the effect of this moderator, placed at the weighted mean of the residuals" + (crossed2 ? ". Interactions are not included in the points and the line, and there is no band." : "; band = its confidence interval with the other moderators at their weighted mean.") + `${model} ${area2}`;
+    }
     if (reg.modTests.length < 2) return `Line and band = the GLMM meta-regression and its confidence interval. ${GLMM_MARKER_NOTE}`;
     const crossed = reg.colKinds.some((kind) => kind === "categories" || kind === "interaction");
     return "The points are partial residuals: the residual of each study plus the effect of this moderator. Line = the effect of this moderator in the GLMM, placed at the mean of the residuals" + (crossed ? ". Interactions are not included in the points and the line, and there is no band." : "; band = its confidence interval with the other moderators at their plain mean.") + ` ${GLMM_MARKER_NOTE}`;
@@ -10673,7 +10685,7 @@ var App = (() => {
     });
     return { title: "Individual study effect sizes", headers, rows: dataRows };
   }
-  var MISSING_R_NOTE, BAYES_CLUSTER_NOTE, GLMM_MODEL, GLMM_PROBLEM, poolingLabel, noResult, h2, termLabel, lsTau2, seName, pooledK, leftOutNote, GLMM_COUNTS_NOTE, GLMM_NOTE, GLMM_STUDY_NOTE, GLMM_WEIGHT_NOTE, GLMM_MARKER_NOTE, NO_ESTIMATE_NOTE, arrowNote, inverseVarianceNote, regressionMethod, locationScaleMethod, locationScaleNote, locationScaleCompare, AIC_APPROXIMATE, regressionCompare, withNote, ciMethodName, glmmTableNote, glmmForestNote, glmmLooNote, GLMM_ESTIMATOR_NOTE, pubBiasIvNote, noSpreadNote, flat, exactFitNote, noPooledRobustSE, rveNote, noRobustBiasTest, correctionName, fewDf, robustDf, robustT, clusterNote, lowDf, lowDfNote, NO_ROBUST_TEST, tested, hasRobustResult, hasHTZ, robustAdjusted, robustContrastText, BIAS_TESTS, biasCorrectionNote, biasLowDfNote, changesSignificance, looNote, influenceNote, LEFT_OUT, noBiasTest, noBeggTest, CLES_ROUGH, noWaapTest, anyCluster, subgroupNotes, orchardNote, sdScaleNote, sentence, centredNote, TRIM_FILL_REASONS, trimFillProblem, trimFillText, isEstimated, isCalculated, wereConverted, groupOf, inUse, hasEstimates, hasMeans, CUMULATIVE_ORDER, cumulativeNote, qPvalue, goshSampleLine, orwinNotCalculated, P_CURVE_VERDICT, isThere, pCurveProblem, pUniformProblem, SEL_WEIGHT_FN, selModelProblem, influenceFlags, influenceThresholds, deltaTau2Text, deltaEstimateText, REG_CI_LABEL, regressionModelNote, noTermTest, showsTermTests, termTestCount, hasRegressionLrt, regressionLrtNote, REG_GLMM_FITTED_NOTE, listed, NONE_IN_A_GROUP, ALL_LACK, EMPTY_COMBINATION, ALL_AT_AN_END, collinearText, splineText, residualSize, noResidualNote, permutationNote, permutationClusterNote, TAU_METHOD_LABELS, LOO_TOO_FEW, bayesScaleNote, mvTypical, mvTau2;
+  var MISSING_R_NOTE, BAYES_CLUSTER_NOTE, GLMM_MODEL, GLMM_PROBLEM, poolingLabel, noResult, h2, termLabel, lsTau2, seName, pooledK, leftOutNote, GLMM_COUNTS_NOTE, GLMM_NOTE, GLMM_STUDY_NOTE, GLMM_WEIGHT_NOTE, GLMM_MARKER_NOTE, NO_ESTIMATE_NOTE, arrowNote, inverseVarianceNote, regressionMethod, locationScaleMethod, locationScaleNote, locationScaleCompare, AIC_APPROXIMATE, regressionCompare, withNote, ciMethodName, glmmTableNote, glmmForestNote, glmmLooNote, GLMM_ESTIMATOR_NOTE, pubBiasIvNote, noSpreadNote, flat, exactFitNote, noPooledRobustSE, rveNote, noRobustBiasTest, correctionName, fewDf, robustDf, robustT, clusterNote, lowDf, lowDfNote, NO_ROBUST_TEST, tested, hasRobustResult, hasHTZ, robustAdjusted, robustContrastText, BIAS_TESTS, biasCorrectionNote, biasLowDfNote, changesSignificance, looNote, influenceNote, LEFT_OUT, noBiasTest, noBeggTest, CLES_ROUGH, noWaapTest, anyCluster, subgroupNotes, orchardNote, sdScaleNote, sentence, centredNote, TRIM_FILL_REASONS, trimFillProblem, trimFillText, isEstimated, isCalculated, wereConverted, groupOf, inUse, hasEstimates, hasMeans, ESTIMATE_MARK, forestEstimateNote, estimatedPointName, CUMULATIVE_ORDER, cumulativeNote, qPvalue, goshSampleLine, orwinNotCalculated, P_CURVE_VERDICT, isThere, pCurveProblem, pUniformProblem, SEL_WEIGHT_FN, selModelProblem, influenceFlags, influenceThresholds, deltaTau2Text, deltaEstimateText, REG_CI_LABEL, regressionModelNote, noTermTest, showsTermTests, termTestCount, hasRegressionLrt, regressionLrtNote, REG_GLMM_FITTED_NOTE, listed, NONE_IN_A_GROUP, ALL_LACK, EMPTY_COMBINATION, ALL_AT_AN_END, collinearText, splineText, residualSize, noResidualNote, permutationNote, permutationClusterNote, TAU_METHOD_LABELS, LOO_TOO_FEW, bayesScaleNote, mvTypical, mvTau2;
   var init_sections = __esm({
     "js/io/sections.js"() {
       init_format();
@@ -10812,6 +10824,9 @@ var App = (() => {
       inUse = (study, profile) => (study.converted ?? []).map((c) => ({ ...c, ...groupOf(c, profile).notUsed === "sd" && { sdFrom: null } }));
       hasEstimates = (study, profile) => inUse(study, profile).some(isEstimated);
       hasMeans = (profile) => profile.groups.some((g) => g.mean);
+      ESTIMATE_MARK = " \u2020";
+      forestEstimateNote = (profile) => `\u2020 ${hasMeans(profile) ? "Mean or SD" : "SD"} ${SOURCES.quantiles}`;
+      estimatedPointName = (profile) => `${hasMeans(profile) ? "mean or SD" : "SD"} estimated`;
       CUMULATIVE_ORDER = {
         input: "in dataset order",
         precision_desc: "from most to least precise",
@@ -10984,6 +10999,13 @@ var App = (() => {
     } });
     if (!profile?.isTransformedScale) return { ...plain2(), label: tickLabel };
     const t0 = transform(d0), t1 = transform(d1);
+    if (profile.isLog && !(t0 > 0 && t1 < Infinity)) {
+      for (let n = count; n >= 1; n--) {
+        const list = d3.ticks(d0 / Math.LN10, d1 / Math.LN10, n).map((e) => ({ v: e * Math.LN10, text: e === 0 ? "1" : `1e${e}` }));
+        if (list.every((tick, i) => !i || (horizontal ? Math.abs(scale(tick.v) - scale(list[i - 1].v)) >= (textWidth(tick.text, px) + textWidth(list[i - 1].text, px)) / 2 + 10 : true)))
+          return { values: list.map((tick) => tick.v), label: (v) => list.find((tick) => tick.v === v)?.text ?? "" };
+      }
+    }
     if (!Number.isFinite(t0) || !Number.isFinite(t1) || t0 === t1) return plain2();
     const lo = Math.min(t0, t1), hi = Math.max(t0, t1), rising = t1 > t0;
     const back = (t) => {
@@ -11144,22 +11166,42 @@ var App = (() => {
       if (!(touch && document.activeElement === event.currentTarget)) tt.style("opacity", 0);
     });
   }
+  function setPointStop(node) {
+    const svg = node.ownerSVGElement;
+    pointStops.get(svg)?.setAttribute("tabindex", -1);
+    node.setAttribute("tabindex", 0);
+    pointStops.set(svg, node);
+  }
+  function movePointFocus(event) {
+    const step = POINT_KEYS[event.key];
+    if (step === void 0 || event.ctrlKey || event.altKey || event.metaKey) return;
+    event.preventDefault();
+    const points = [...event.currentTarget.ownerSVGElement.querySelectorAll("[tabindex]")];
+    points[Math.max(0, Math.min(points.length - 1, points.indexOf(event.currentTarget) + step))].focus();
+  }
   function attachTooltip(sel, htmlFn) {
     const tt = selTooltip();
-    return hideOnMouseOut(sel, tt).attr("tabindex", 0).attr("role", "img").attr("aria-label", (d) => pointName(htmlFn(d))).on("mousemove", (event, d) => showTooltip(tt, htmlFn(d), event.pageX + TOOLTIP_OFFSET.x, event.pageY + TOOLTIP_OFFSET.y)).on("focus", (event, d) => {
+    sel.each(function() {
+      const svg = this.ownerSVGElement, stop = pointStops.get(svg);
+      if (stop && svg.contains(stop)) this.setAttribute("tabindex", -1);
+      else setPointStop(this);
+    });
+    return hideOnMouseOut(sel, tt).attr("role", "img").attr("aria-label", (d) => pointName(htmlFn(d))).on("mousemove", (event, d) => showTooltip(tt, htmlFn(d), event.pageX + TOOLTIP_OFFSET.x, event.pageY + TOOLTIP_OFFSET.y)).on("focus", (event, d) => {
       const rect = event.target.getBoundingClientRect();
       showTooltip(tt, htmlFn(d), rect.right + window.scrollX + TOOLTIP_OFFSET.x, rect.top + window.scrollY + TOOLTIP_OFFSET.y);
-    }).on("blur", () => tt.style("opacity", 0)).on("keydown", (event) => {
+    }).on("focus.stop", (event) => setPointStop(event.currentTarget)).on("blur", () => tt.style("opacity", 0)).on("keydown", (event) => {
       if (event.key === "Escape") tt.style("opacity", 0);
+      else movePointFocus(event);
     });
   }
   function pointName(html) {
     const ENTITIES = { lt: "<", gt: ">", quot: '"', "#39": "'", "#x27": "'", nbsp: " ", amp: "&" };
     return html.replace(/<br\s*\/?>/g, ", ").replace(/<[^>]*>/g, "").replace(/&(lt|gt|quot|#39|#x27|nbsp|amp);/g, (_, e) => ENTITIES[e]);
   }
-  function setName(sel, name, maxPx, px, T, bold2 = false) {
-    const text = fitText(name, maxPx, px, { bold: bold2, family: T.fontFamily });
-    sel.text(text);
+  function setName(sel, name, maxPx, px, T, bold2 = false, mark = "") {
+    const font = { bold: bold2, family: T.fontFamily };
+    const text = fitText(name, maxPx - (mark && textWidth(mark, px, font)), px, font);
+    sel.text(text + mark);
     if (text === name) return sel;
     const tt = selTooltip();
     return sel.attr("class", "cut-name").style("cursor", "help").on("mousemove", (event) => showTooltip(tt, escapeHTML(name), event.pageX + TOOLTIP_OFFSET.x, event.pageY + TOOLTIP_OFFSET.y)).on("mouseout", () => tt.style("opacity", 0));
@@ -11434,7 +11476,7 @@ var App = (() => {
     });
   }
   function forestDrawStudyRows(ctx, pageStudies, studies, studyCrit, widthCiLabel, ciMethodLabel, yPos, weights) {
-    const { svg, x, L, T, profile } = ctx;
+    const { svg, x, L, T, profile, marked } = ctx;
     const wMax = d3.max(studies, (d) => weights.get(d));
     const half = (d) => Math.max(1.5, 1.3 * L.boxHalf * Math.sqrt(weights.get(d) / wMax));
     const ends = (d) => endsOf(profile, d.yi, d.yi - studyCrit * d.se, d.yi + studyCrit * d.se);
@@ -11446,14 +11488,14 @@ var App = (() => {
         const ef_disp = profile.transform(d.yi);
         const lo_disp = profile.transform(d.yi - studyCrit * d.se);
         const hi_disp = profile.transform(d.yi + studyCrit * d.se);
-        return `${escapeHTML(d.label)}<br>Effect: ${fmtEst(ef_disp)}<br>${widthCiLabel} (${ciMethodLabel}): ${fmtInterval(lo_disp, hi_disp)}`;
+        return `${escapeHTML(d.label)}<br>Effect: ${fmtEst(ef_disp)}<br>${widthCiLabel} (${ciMethodLabel}): ${fmtInterval(lo_disp, hi_disp)}` + (marked.has(d) ? `<br>${estimatedPointName(profile)}` : "");
       }
     );
   }
   function forestDrawStudyLabels(ctx, pageStudies, yPos) {
-    const { svg, L, T } = ctx;
+    const { svg, L, T, marked } = ctx;
     pageStudies.forEach((d) => {
-      setName(svg.append("text").attr("x", L.labelW - 8).attr("y", yPos.get(d) + 4).attr("text-anchor", "end").style("font-size", L.labelFontSize).style("font-family", T.fontFamily).attr("fill", d.filled ? T.fgMuted : T.fg), d.label ?? "", L.labelW - 12, L.labelPx, T);
+      setName(svg.append("text").attr("x", L.labelW - 8).attr("y", yPos.get(d) + 4).attr("text-anchor", "end").style("font-size", L.labelFontSize).style("font-family", T.fontFamily).attr("fill", d.filled ? T.fgMuted : T.fg), d.label ?? "", L.labelW - 12, L.labelPx, T, false, marked.has(d) ? ESTIMATE_MARK : "");
     });
   }
   function forestDrawDiamond(ctx, center, ciLow, ciHigh, yMid, fillColor, labelColor, labelText, tooltipText, diamondHH) {
@@ -11586,7 +11628,8 @@ var App = (() => {
     L.headerH = 28;
     L.labelPx = parseFloat(L.labelFontSize);
     const pooledNames = [fixedName, showBoth ? "Random" : showRE ? "Random-effects" : "Fixed-effect"];
-    L.labelW = Math.max(nameColumn(studies.map((d) => d.label ?? ""), L.labelPx, T, { min: 70, gap: 16 }), nameColumn(pooledNames, L.labelPx, T, { min: 70, gap: 16, bold: true }));
+    const marked = new Set(studies.filter((d) => !d.filled && hasEstimates(d, profile)));
+    L.labelW = Math.max(nameColumn(studies.map((d) => (d.label ?? "") + (marked.has(d) ? ESTIMATE_MARK : "")), L.labelPx, T, { min: 70, gap: 16 }), nameColumn(pooledNames, L.labelPx, T, { min: 70, gap: 16, bold: true }));
     const numbersW = Math.max(...[...studies.map((d) => [d.yi, d.yi - studyCrit * d.se, d.yi + studyCrit * d.se]), [m.RE, m.ciLow, m.ciHigh], [m.FE, feCiLow, feCiHigh]].map((row) => {
       const [e, lo, hi] = row.map(profile.transform);
       return textWidth(`${fmtEst(e)} ${fmtInterval(lo, hi)}`, parseFloat(L.annotFontSize), { family: T.fontFamily });
@@ -11618,6 +11661,8 @@ var App = (() => {
     L.piY = showBoth ? L.studyY1 + 60 : L.studyY1 + 44;
     L.hetY = showBoth ? L.studyY1 + 98 : L.studyY1 + 80;
     L.annotX0 = L.labelW + L.plotW;
+    const hasMarked = pageStudies.some((d) => marked.has(d));
+    if (hasMarked) L.totalH += 16;
     setSvgSize(svg, L.totalW, L.totalH);
     if (T.bg && T.bg !== "transparent") {
       svg.insert("rect", ":first-child").attr("width", L.totalW).attr("height", L.totalH).attr("fill", T.bg);
@@ -11635,7 +11680,7 @@ var App = (() => {
     }
     const x = d3.scaleLinear().domain(d3.extent(domainVals)).nice().range([L.labelW, L.labelW + L.plotW]);
     x.domain(cutDomain(x.domain(), profile, [...studies.map((d) => d.yi), m.RE, m.FE]));
-    const ctx = { svg, x, L, T, profile };
+    const ctx = { svg, x, L, T, profile, marked };
     svg.append("text").attr("x", L.labelW + L.plotW / 2).attr("y", L.headerH / 2 + 5).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", L.titleFontSize).style("font-family", T.fontFamily).text((m.isGLMM ? "GLMM: " : "") + (fixedName ? `${fixedName} method (fixed effect)` : showBoth ? `Fixed-effect and Random-effects models (RE: ${ciMethodLabel})` : showFE ? "Fixed-effect model" : `Random-effects model (${ciMethodLabel})`));
     const nullX = x(0);
     if (showsReference(x, profile)) {
@@ -11650,6 +11695,7 @@ var App = (() => {
       svg.append("text").attr("class", "axis-title").attr("x", L.labelW + L.plotW / 2).attr("y", L.axisY + 36).attr("text-anchor", "middle").style("font-size", L.annotFontSize).style("font-family", T.fontFamily).attr("fill", T.fgMuted).text(intervalAxisTitle(svg, profile));
     }
     forestDrawStudyLabels(ctx, pageStudies, yPos);
+    if (hasMarked) svg.append("text").attr("class", "estimate-note").attr("x", 8).attr("y", L.totalH - 5).style("font-size", L.annotFontSize).style("font-family", T.fontFamily).attr("fill", T.fgMuted).text(forestEstimateNote(profile));
     const hY = L.headerH / 2 + 5;
     forestDrawColumnHeaders(ctx, separators, hY);
     forestDrawAnnotations(ctx, pageStudies, yPos, studyCrit, m, showFE, showRE, showBoth, feCiLow, feCiHigh, hY, widthCiLabel, m.isGLMM ? null : weights, isLastPage);
@@ -11723,18 +11769,6 @@ var App = (() => {
       (d) => `<b>${escapeHTML(d.label ?? "")}</b><br>Effect: ${fmtEst(profile.transform(d.yi))}<br>${seName(profile)}: ${fmtEst(d.se)}${d.filled ? "<br><i>(imputed)</i>" : ""}`
     );
   }
-  function funnelDrawEggerLine(svg, egger, studies, x, y, T, clipId) {
-    if (!egger || !isFinite(egger.slope)) return;
-    const seMin = d3.min(studies, (d) => d.se);
-    const seMax = d3.max(studies, (d) => d.se);
-    if (seMin === seMax) return;
-    const lineData = d3.range(seMin, seMax, (seMax - seMin) / 50).map((se2) => ({
-      yi_hat: egger.intercept * se2 + egger.slope,
-      se: se2
-    }));
-    const eggerDash = T.useBwShapes ? BW_DASHES[2] : "4,2";
-    svg.append("path").datum(lineData).attr("fill", "none").attr("stroke", T.colorError).attr("stroke-width", 2).attr("stroke-dasharray", eggerDash).attr("clip-path", `url(#${clipId})`).attr("d", d3.line().x((d) => x(d.yi_hat)).y((d) => y(d.se)));
-  }
   function funnelDrawPeeseLines(svg, petpeese, studies, x, y, T, clipId) {
     const { fat, peese, usePeese } = petpeese;
     const seMin = d3.min(studies, (d) => d.se);
@@ -11762,10 +11796,8 @@ var App = (() => {
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", H - 12).attr("text-anchor", "middle").attr("fill", fgColor).style("font-size", FONT_SIZE.axisLabel).text(effectAxisTitle(profile));
     svg.append("text").attr("transform", "rotate(-90)").attr("x", -(margin.top + iH / 2)).attr("y", 12).attr("text-anchor", "middle").attr("fill", fgColor).style("font-size", FONT_SIZE.axisLabel).text("Standard Error");
   }
-  function funnelLegend(BANDS, egger, petpeese, T) {
+  function funnelLegend(BANDS, petpeese, T) {
     const items = [];
-    if (egger && isFinite(egger.slope))
-      items.push({ text: "Egger", line: { stroke: T.colorError, dash: T.useBwShapes ? BW_DASHES[2] : "4,2", width: 2 } });
     if (petpeese) {
       const { fat, peese, usePeese } = petpeese;
       if (isFinite(fat?.intercept) && isFinite(fat?.slope))
@@ -11787,7 +11819,6 @@ var App = (() => {
     ] };
   }
   function drawFunnel(studies, m, profile, options2 = {}) {
-    const egger = options2.egger ?? null;
     profile = profile || { transform: (x2) => x2 };
     const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const svg = initSvg("#funnelPlot", "Funnel plot", T);
@@ -11797,7 +11828,7 @@ var App = (() => {
     }
     const contours = !!options2.contours;
     const { bgColor, BANDS } = funnelBands(contours, T);
-    const W2 = 500, legend = legendRows(funnelLegend(BANDS, options2.petpeese ? null : egger, options2.petpeese ?? null, T), W2 - 40);
+    const W2 = 500, legend = legendRows(funnelLegend(BANDS, options2.petpeese ?? null, T), W2 - 40);
     const margin = { top: legendTop(legend) + 5, right: 20, bottom: 52, left: 60 };
     const H = 400 + legend.length * LEGEND_ROW_H;
     const iW = W2 - margin.left - margin.right;
@@ -11833,7 +11864,6 @@ var App = (() => {
     if (isFinite(pooled)) funnelDrawPooledLine(svg, x, y, seMax, pooled, T);
     funnelDrawStudies(svg, studies, x, y, dotFill, dotStroke, dotFillImp, dotStrImp, profile);
     if (options2.petpeese) funnelDrawPeeseLines(svg, options2.petpeese, studies, x, y, T, _funnelClipId);
-    else funnelDrawEggerLine(svg, egger, studies, x, y, T, _funnelClipId);
     funnelDrawAxesAndLabels(svg, x, y, margin, H, iW, iH, profile, borderClr, fgColor);
     drawLegendRows(svg, legend, margin.left + iW / 2, T);
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(`Funnel plot \u2014 ${kText(studies)}`);
@@ -11927,14 +11957,21 @@ var App = (() => {
     }
     const rowH = 22;
     const leftMargin = nameColumn(cumulativeResults.map((r) => r.addedLabel ?? ""), 11, T, { min: 70 });
-    const margin = { top: 40, right: 90, bottom: 46, left: leftMargin };
     const plotW = 580;
-    const totalW = margin.left + plotW + margin.right;
     const rows = cumulativeResults.map((r) => {
       const re_disp = profile.transform(r.RE);
       const ci = { lb: profile.transform(r.ciLow), ub: profile.transform(r.ciHigh) };
-      return { ...r, re_disp, lo_disp: ci.lb, hi_disp: ci.ub };
+      const text = Number.isNaN(re_disp) ? fmtEst(re_disp) : `${fmtEst(re_disp)} ${fmtInterval(ci.lb, ci.ub)}`;
+      return { ...r, re_disp, lo_disp: ci.lb, hi_disp: ci.ub, text };
     });
+    const heading2 = `Effect [${options2.ciLabel ?? "95% CI"}]`;
+    const family = T.fontFamily;
+    const textW2 = Math.max(
+      textWidth(heading2, parseFloat(FONT_SIZE.axisLabel), { family }),
+      ...rows.map((r) => textWidth(r.text, parseFloat(FONT_SIZE.tickLabel), { family }))
+    );
+    const margin = { top: 40, right: Math.ceil(textW2) + 12, bottom: 46, left: leftMargin };
+    const totalW = margin.left + plotW + margin.right;
     const { page, pageSize, totalPages, items: pageRows } = paginate(rows, options2);
     const pk = pageRows.length;
     const k = rows.length;
@@ -11952,6 +11989,7 @@ var App = (() => {
     const g = svg.append("g").attr("transform", `translate(${margin.left},${margin.top})`);
     const pageNote = totalPages > 1 ? ` (page ${page + 1} of ${totalPages})` : "";
     svg.append("text").attr("x", margin.left + plotW / 2).attr("y", 20).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(`Cumulative meta-analysis \u2014 k = ${k}${pageNote}`);
+    svg.append("text").attr("x", margin.left + plotW + 6).attr("y", margin.top - 6).style("font-size", FONT_SIZE.axisLabel).attr("fill", T.fgMuted).text(heading2);
     if (showsReference(xScale, profile)) {
       const nullX = xScale(0);
       g.append("line").attr("x1", nullX).attr("x2", nullX).attr("y1", 0).attr("y2", pk * rowH).attr("stroke", T.border).attr("stroke-dasharray", "4,3");
@@ -11979,7 +12017,7 @@ var App = (() => {
           g.append("circle").attr("cx", cx).attr("cy", cy).attr("r", 4).attr("fill", colour).attr("stroke", colour);
         }
       }
-      svg.append("text").attr("x", margin.left + plotW + 6).attr("y", margin.top + cy + 4).style("font-size", FONT_SIZE.tickLabel).attr("fill", colour).text(fmtEst(r.re_disp));
+      svg.append("text").attr("x", margin.left + plotW + 6).attr("y", margin.top + cy + 4).style("font-size", FONT_SIZE.tickLabel).attr("fill", colour).text(r.text);
       const hitX1 = Math.min(x1 ?? cx ?? 0, cx ?? 0);
       const hitX2 = Math.max(x2 ?? cx ?? plotW, cx ?? plotW);
       attachTooltip(
@@ -12324,7 +12362,6 @@ var App = (() => {
     const allCiLows = sorted.map((s) => s.yi - crit * (s.se || Math.sqrt(s.vi)));
     const allCiHighs = sorted.map((s) => s.yi + crit * (s.se || Math.sqrt(s.vi)));
     const x = d3.scaleLinear().domain(cutDomain(effectDomain([...allCiLows, ...allCiHighs, pooled], { pad: 0.08, reference: hasReference(profile) }), profile, [...sorted.map((s) => s.yi), pooled])).range([0, iW]);
-    const tooltip = selTooltip();
     if (showsReference(x, profile)) g.append("line").attr("x1", x(0)).attr("x2", x(0)).attr("y1", 0).attr("y2", iH).attr("stroke", T.border).attr("stroke-width", 1).attr("stroke-dasharray", "4,3");
     if (isFinite(pooled)) {
       g.append("line").attr("x1", x(pooled)).attr("x2", x(pooled)).attr("y1", 0).attr("y2", iH).attr("stroke", T.accent).attr("stroke-width", 1.2).attr("stroke-opacity", 0.55);
@@ -12344,14 +12381,8 @@ var App = (() => {
         g.append("line").attr("x1", x(v)).attr("x2", x(v)).attr("y1", cy - 3).attr("y2", cy + 3).attr("stroke", color).attr("stroke-width", s.filled ? 1 : 1.4).attr("stroke-opacity", s.filled ? 0.45 : 0.8);
       });
       const tip = `<b>${escapeHTML(s.label)}</b><br>Effect: ${fmtEst(profile.transform(s.yi))} ${fmtInterval(profile.transform(lo), profile.transform(hi))}<br>${seName(profile)}: ${fmtEst(s.se || Math.sqrt(s.vi))}${s.filled ? "<br><i>(imputed)</i>" : ""}`;
-      const showTip = (x0, y0) => showTooltip(tooltip, tip, x0, y0);
       const mark = symbol.index ? g.append("path").attr("transform", `translate(${x(s.yi)},${cy})`).attr("d", bwSymbolPath(symbol.index, s.filled ? 24 : 40)) : g.append("circle").attr("cx", x(s.yi)).attr("cy", cy).attr("r", s.filled ? 2.5 : 3.2);
-      hideOnMouseOut(mark, tooltip).attr("fill", symbol.fill).attr("fill-opacity", s.filled ? 0.4 : 1).attr("stroke", symbol.fill === T.bg ? symbol.stroke : null).attr("tabindex", 0).attr("role", "img").attr("aria-label", pointName(tip)).on("mousemove", (event) => showTip(event.pageX + TOOLTIP_OFFSET.x, event.pageY + TOOLTIP_OFFSET.y)).on("focus", (event) => {
-        const rect = event.target.getBoundingClientRect();
-        showTip(rect.right + window.scrollX + TOOLTIP_OFFSET.x, rect.top + window.scrollY + TOOLTIP_OFFSET.y);
-      }).on("blur", () => tooltip.style("opacity", 0)).on("keydown", (event) => {
-        if (event.key === "Escape") tooltip.style("opacity", 0);
-      });
+      attachTooltip(mark, () => tip).attr("fill", symbol.fill).attr("fill-opacity", s.filled ? 0.4 : 1).attr("stroke", symbol.fill === T.bg ? symbol.stroke : null);
       setName(g.append("text").attr("x", -8).attr("y", cy + 4).attr("text-anchor", "end").attr("fill", s.filled ? T.fgMuted : T.fg).style("font-size", FONT_SIZE.tickLabel), s.label ?? "", margin.left - 10, 10, T);
     });
     const axisX = g.append("g").attr("transform", `translate(0,${iH})`).call(effectAxis(d3.axisBottom, x, profile));
@@ -12653,35 +12684,43 @@ var App = (() => {
       x += 15 + textWidth(robName(rating), 10) + LEGEND_GAP;
     }
   }
+  function drawRobTitle(svg, text, width, T) {
+    svg.append("text").attr("x", width / 2).attr("y", 20).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(text);
+  }
   function drawRoBTrafficLight(studies, domains, robData, options2 = {}) {
     const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
     const svg = initSvg("#robTrafficLight", "Risk of bias traffic light", T);
     if (!studies || !domains || domains.length === 0) {
       drawNoDataPlaceholder(svg, +svg.attr("width") || 500, +svg.attr("height") || 300);
-      return;
+      return { totalPages: 1 };
     }
     const CELL_W = 44;
     const CELL_H = 22;
     const LEGEND_H = 30;
     const k = studies.length;
     const d = domains.length;
+    const { page, totalPages, items: pageStudies } = paginate(studies, options2);
+    const title = (n) => `Risk of bias \u2014 k = ${k}${totalPages > 1 ? ` (page ${n} of ${totalPages})` : ""}`;
     const LEFT = nameColumn(studies.map((s) => s.label ?? s.study ?? ""), 11, T);
     const domainText = domains.map((dom) => fitText(dom, 240, 11, { family: T.fontFamily }));
     const slant = domainText.map((text) => textWidth(text, 11, { family: T.fontFamily }) * Math.SQRT1_2 + 8);
-    const TOP = Math.max(40, Math.ceil(Math.max(...slant)) + 12);
+    const TOP = ROB_TITLE_H + Math.max(30, Math.ceil(Math.max(...slant)) + 12);
     const legend = robLegendItems(studies.some((s) => domains.some((dom) => !robRating(robData, s, dom))));
-    const svgW = Math.ceil(Math.max(robLegendW(legend) + 20, LEFT + d * CELL_W + 10, ...slant.map((w, di) => LEFT + (di + 0.5) * CELL_W + w + 6)));
-    const svgH = TOP + k * CELL_H + LEGEND_H + 10 + (T.signalColorNote ? 14 : 0);
+    const titleW = textWidth(title(totalPages), 12, { bold: true, family: T.fontFamily });
+    const svgW = Math.ceil(Math.max(titleW + 20, robLegendW(legend) + 20, LEFT + d * CELL_W + 10, ...slant.map((w, di) => LEFT + (di + 0.5) * CELL_W + w + 6)));
+    const rowsH = pageStudies.length * CELL_H;
+    const svgH = TOP + rowsH + LEGEND_H + 10 + (T.signalColorNote ? 14 : 0);
     setSvgSize(svg, svgW, svgH);
     if (T.bg && T.bg !== "transparent") {
       svg.insert("rect", ":first-child").attr("width", svgW).attr("height", svgH).attr("fill", T.bg);
     }
     svg.style("font-family", T.fontFamily);
+    drawRobTitle(svg, title(page + 1), svgW, T);
     domains.forEach((dom, di) => {
       const cx = LEFT + di * CELL_W + CELL_W / 2;
       setName(svg.append("text").attr("transform", `translate(${cx},${TOP - 4}) rotate(-45)`).attr("text-anchor", "start").attr("fill", T.fg).style("font-size", FONT_SIZE.axisLabel), dom, 240, 11, T);
     });
-    studies.forEach((s, si) => {
+    pageStudies.forEach((s, si) => {
       const label = s.label ?? s.study ?? "";
       const cy = TOP + si * CELL_H + CELL_H / 2;
       setName(svg.append("text").attr("x", LEFT - 6).attr("y", cy + 4).attr("text-anchor", "end").attr("fill", T.fg).style("font-size", FONT_SIZE.axisLabel), label, LEFT - 8, 11, T);
@@ -12694,10 +12733,11 @@ var App = (() => {
         );
       });
     });
-    drawRobLegend(svg, legend, svgW / 2, TOP + k * CELL_H + 18, T);
+    drawRobLegend(svg, legend, svgW / 2, TOP + rowsH + 18, T);
     if (T.signalColorNote) {
       svg.append("text").attr("x", svgW / 2).attr("y", svgH - 4).attr("text-anchor", "middle").attr("fill", T.fgMuted).style("font-size", FONT_SIZE.annot).text(T.signalColorNote);
     }
+    return { totalPages };
   }
   function drawRoBSummary(studies, domains, robData, options2 = {}) {
     const T = PLOT_THEMES[options2.theme] ?? PLOT_THEMES["default"];
@@ -12709,19 +12749,21 @@ var App = (() => {
     const RATINGS = ["Low", "Some concerns", "High", "NI"];
     const BAR_H = 22;
     const BAR_GAP = 6;
-    const TOP = 20;
+    const TOP = 20 + ROB_TITLE_H;
     const LEGEND_H = 30;
     const RIGHT = 20;
     const d = domains.length;
+    const title = `Risk-of-bias summary \u2014 k = ${studies.length}`;
     const LEFT = nameColumn(domains, 11, T);
     const legend = robLegendItems(studies.some((s) => domains.some((dom) => !robRating(robData, s, dom))));
-    const svgW = Math.ceil(Math.max(LEFT + 320, robLegendW(legend) + 20));
+    const svgW = Math.ceil(Math.max(LEFT + 320, robLegendW(legend) + 20, textWidth(title, 12, { bold: true, family: T.fontFamily }) + 20));
     const svgH = TOP + d * (BAR_H + BAR_GAP) + LEGEND_H + 10 + (T.signalColorNote ? 14 : 0);
     setSvgSize(svg, svgW, svgH);
     if (T.bg && T.bg !== "transparent") {
       svg.insert("rect", ":first-child").attr("width", svgW).attr("height", svgH).attr("fill", T.bg);
     }
     svg.style("font-family", T.fontFamily);
+    drawRobTitle(svg, title, svgW, T);
     const barW = svgW - LEFT - RIGHT;
     const xScale = d3.scaleLinear().domain([0, 1]).range([0, barW]);
     domains.forEach((dom, di) => {
@@ -13302,7 +13344,7 @@ var App = (() => {
     const outNote = nOut > 0 ? ` \u2014 ${nOut} outlier${nOut > 1 ? "s" : ""}` : "";
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(`Radial (Galbraith) plot \u2014 k\u202F=\u202F${k}${outNote}`);
   }
-  var FONT_SIZE, MARGIN_DENSITY, TOOLTIP_OFFSET, _tooltipEl, NO_GROUP, groupColor, groupSymbol, outlierStyle, groupOf2, groupNames, pooledOf, isOpen, isBeyond, atLimit, endsOf, effectAxis, effectAxisTitle, intervalAxisTitle, hasReference, showsReference, LEGEND_ROW_H, LEGEND_KEY_W, LEGEND_GAP, legendKeyW, legendItemW, legendTop, groupLegend, MAX_LEGEND_ROWS, BUBBLE_W, BUBBLE_H, BUBBLE_MARGIN, BUBBLE_IW, BUBBLE_IH, BUBBLE_RMAX, bubbleRadius, noBubbleNumbers, columnMean, ROB_SIGNS, ROB_NAMES, robName, robRating, robLegendItems, robLegendW, GOSH_SVG_REPORT_MAX;
+  var FONT_SIZE, MARGIN_DENSITY, TOOLTIP_OFFSET, _tooltipEl, NO_GROUP, groupColor, groupSymbol, outlierStyle, groupOf2, groupNames, pooledOf, isOpen, isBeyond, atLimit, endsOf, pointStops, POINT_KEYS, effectAxis, effectAxisTitle, intervalAxisTitle, hasReference, showsReference, LEGEND_ROW_H, LEGEND_KEY_W, LEGEND_GAP, legendKeyW, legendItemW, legendTop, groupLegend, MAX_LEGEND_ROWS, BUBBLE_W, BUBBLE_H, BUBBLE_MARGIN, BUBBLE_IW, BUBBLE_IH, BUBBLE_RMAX, bubbleRadius, noBubbleNumbers, columnMean, ROB_SIGNS, ROB_NAMES, robName, robRating, robLegendItems, robLegendW, ROB_TITLE_H, GOSH_SVG_REPORT_MAX;
   var init_plots = __esm({
     "js/plots/plots.js"() {
       init_utils();
@@ -13346,6 +13388,8 @@ var App = (() => {
         const [least, most] = profile.axisRange;
         return [Math.max(lo, Math.min(least, estimate)), Math.min(hi, Math.max(most, estimate))];
       };
+      pointStops = /* @__PURE__ */ new WeakMap();
+      POINT_KEYS = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1, Home: -Infinity, End: Infinity };
       effectAxis = (axis, scale, profile, options2) => {
         const { values, label } = effectTicks(scale, profile, options2);
         return axis(scale).tickValues(values).tickFormat(label);
@@ -13373,7 +13417,7 @@ var App = (() => {
       BUBBLE_RMAX = 15;
       bubbleRadius = (size, sizeMax) => Math.max(3, BUBBLE_RMAX * Math.sqrt(size / sizeMax));
       noBubbleNumbers = (reg) => !!reg.isGLMM && (reg.rankDeficient || !reg.convergence.converged);
-      columnMean = (reg, i, studies, valid, w, wSum) => reg.colNames[i].includes("\xD7") ? NaN : valid.reduce((sum2, s, k) => sum2 + w[k] * reg.Xf[studies.indexOf(s)][i], 0) / wSum;
+      columnMean = (reg, i, studies, valid, w, wSum) => reg.modTests.some((t) => t.interaction && t.colIdxs.includes(i)) ? NaN : valid.reduce((sum2, s, k) => sum2 + w[k] * reg.Xf[studies.indexOf(s)][i], 0) / wSum;
       ROB_SIGNS = { "Low": "+", "Some concerns": "\u2212", "High": "\xD7", "NI": "?" };
       ROB_NAMES = { "NI": "No information" };
       robName = (rating) => rating in ROB_SIGNS ? ROB_NAMES[rating] ?? rating : "Not rated";
@@ -13383,6 +13427,7 @@ var App = (() => {
       };
       robLegendItems = (unrated) => [...Object.keys(ROB_SIGNS), ...unrated ? [""] : []];
       robLegendW = (items) => items.reduce((w, r) => w + 15 + textWidth(robName(r), 10) + LEGEND_GAP, -LEGEND_GAP);
+      ROB_TITLE_H = 24;
       GOSH_SVG_REPORT_MAX = 3e3;
     }
   });
@@ -14025,8 +14070,13 @@ var App = (() => {
     const h = first.getAttribute("height");
     return w && h && !w.includes("%") && !h.includes("%");
   }
-  function prepareSVGClone(svgEl) {
+  function cloneWithoutTabStops(svgEl) {
     const clone = svgEl.cloneNode(true);
+    clone.querySelectorAll("[tabindex]").forEach((el) => el.removeAttribute("tabindex"));
+    return clone;
+  }
+  function prepareSVGClone(svgEl) {
+    const clone = cloneWithoutTabStops(svgEl);
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
     resolveThemeVars(clone);
     if (!hasEmbeddedBackground(clone)) {
@@ -14040,7 +14090,7 @@ var App = (() => {
   }
   function serializeSVG(svgEl) {
     if (!svgEl) return "";
-    const clone = svgEl.cloneNode(true);
+    const clone = cloneWithoutTabStops(svgEl);
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
     const w = clone.getAttribute("width") || String(svgEl.getBoundingClientRect().width);
     const h = clone.getAttribute("height") || String(svgEl.getBoundingClientRect().height);
@@ -14486,6 +14536,7 @@ var App = (() => {
     const colCount = allRows[0].length;
     const numRe = /^[+\-\u2212]?\d*([.,]\d+)?([eE][+\-\u2212]?\d+)?$/;
     const full = { dot: 0, comma: 0, weak: 0, values: 0 }, sparse = { ...full };
+    let thousands = false;
     for (let col = 0; col < colCount; col++) {
       if (TEXT_COLUMNS.has(allRows[0][col].toLowerCase())) continue;
       const cells = dataRows.map((r) => (r[col] ?? "").trim()).filter(Boolean);
@@ -14497,6 +14548,7 @@ var App = (() => {
         if (numeric.length === 0 || numeric.length / filled < 0.8) continue;
         tally = sparse;
       }
+      if (numeric.some((c) => COMMA_THOUSANDS.test(c)) && !numeric.some((c) => THREE_AFTER_COMMA.test(c) && !COMMA_THOUSANDS.test(c))) thousands = true;
       let dots = 0, commas = 0, weakDots = 0;
       for (const c of numeric) {
         if (DOT_THOUSANDS.test(c)) weakDots++;
@@ -14537,6 +14589,7 @@ var App = (() => {
       confidence = "low";
     }
     if (used === sparse && sparse.values < 3 && confidence === "high") confidence = "medium";
+    if (decimal === "," && thousands && confidence === "high") confidence = "medium";
     if (colCount <= 1) {
       if (confidence === "high") confidence = "medium";
     }
@@ -14575,15 +14628,17 @@ var App = (() => {
   }
   function detectEffectType(headers, currentType, profiles) {
     const lowerHeaders = new Set(headers.map((h) => h.toLowerCase()));
+    const ofEffects = EFFECT_COLUMNS.filter((c) => lowerHeaders.has(c));
     const scored = Object.entries(profiles).map(([type, profile2]) => {
       const required2 = profile2.inputs.map((i) => i.toLowerCase());
       const named = required2.filter((c) => lowerHeaders.has(c)).length;
       const groups = profile2.groups ?? [];
       const counted = new Set(lowerHeaders);
-      const ofMeans = groups.some((g) => g.mean && lowerHeaders.has(g.mean.toLowerCase()) || lowerHeaders.has(summaryColumn("med", g)));
+      const hasMean = groups.some((g) => g.mean && lowerHeaders.has(g.mean.toLowerCase()));
+      const hasMedian = groups.some((g) => lowerHeaders.has(summaryColumn("med", g)));
       const known = /* @__PURE__ */ new Set(["", "study", "group", "cluster", ...required2, ...groups.flatMap((g) => Object.keys(SUMMARY_COLUMNS).map((field) => summaryColumn(field, g)))]);
-      if (!ofMeans && [...lowerHeaders].some((h) => !known.has(h)))
-        groups.forEach((g) => Object.keys(SUMMARY_COLUMNS).forEach((field) => counted.delete(summaryColumn(field, g))));
+      const dropped = !hasMean && !hasMedian && [...lowerHeaders].some((h) => !known.has(h)) ? Object.keys(SUMMARY_COLUMNS) : !hasMean && hasMedian && groups.every((g) => !g.key) && ofEffects.length ? ["se", "lo", "hi"] : [];
+      groups.forEach((g) => dropped.forEach((field) => counted.delete(summaryColumn(field, g))));
       let given2 = givenBySummary(profile2, counted);
       const lacking = groups.flatMap((g) => [g.mean, g.sd]).filter((c) => c && !lowerHeaders.has(c.toLowerCase()) && !given2.includes(c));
       if (lacking.length) given2 = [];
@@ -14619,7 +14674,7 @@ var App = (() => {
       missing
     };
   }
-  var SUMMARY_COLUMNS, summaryColumn, TEXT_COLUMNS, COMMA_THOUSANDS, DOT_THOUSANDS;
+  var SUMMARY_COLUMNS, summaryColumn, TEXT_COLUMNS, COMMA_THOUSANDS, DOT_THOUSANDS, THREE_AFTER_COMMA, EFFECT_COLUMNS;
   var init_csv = __esm({
     "js/io/csv.js"() {
       SUMMARY_COLUMNS = { min: "min", q1: "q1", med: "med", q3: "q3", max: "max", se: "se", lo: "cilo", hi: "cihi", level: "cilevel", dist: "dist" };
@@ -14627,6 +14682,8 @@ var App = (() => {
       TEXT_COLUMNS = /* @__PURE__ */ new Set(["study", "group", "cluster", "study_id", "outcome_id", "outcome", "counts1", "counts2"]);
       COMMA_THOUSANDS = /^[+\-\u2212]?[1-9]\d{0,2},\d{3}$/;
       DOT_THOUSANDS = /^[+\-\u2212]?[1-9]\d{0,2}\.\d{3}$/;
+      THREE_AFTER_COMMA = /^[+\-\u2212]?\d*,\d{3}$/;
+      EFFECT_COLUMNS = ["yi", "hr", "or", "rr", "rd", "irr", "r", "r2", "alpha"];
     }
   });
 
@@ -15090,7 +15147,8 @@ var App = (() => {
       profile,
       type,
       studies,
-      opts
+      opts,
+      excluded = []
     } = r;
     const {
       method,
@@ -15160,6 +15218,7 @@ var App = (() => {
       permResult: null,
       ciLevel,
       mccMethod,
+      excluded,
       useTF,
       tfEstimator,
       tfReason,
@@ -15355,8 +15414,8 @@ ${noteBlock}
 </section>`;
   }
   function sectionStudyTable(args) {
-    const { studies, m, profile, nextTable, ciLevel } = args;
-    const d = studyTableData({ studies, m, profile, ciLevel: ciLevel ?? "95" });
+    const { studies, m, profile, nextTable, ciLevel, excluded } = args;
+    const d = studyTableData({ studies, m, profile, ciLevel: ciLevel ?? "95", excluded });
     const bodyRows = d.rows.map((r, i) => {
       const cls = d.filled[i] ? ' class="imputed"' : "";
       return `<tr${cls}>${r.map((c) => `<td>${renderRich(c)}</td>`).join("")}</tr>`;
@@ -15367,7 +15426,7 @@ ${noteBlock}
     const body = `<tbody>${keepTogether(bodyRows.join(""))}</tbody>`;
     const foot = `<tfoot>
     ${pooled}
-    <tr><td colspan="${ncols}"><span class="apa-note"><em>Note.</em> ${renderRich(d.note)}</span></td></tr>
+    <tr><td colspan="${ncols}"><span class="apa-note"><em>Note.</em> ${esc(d.note)}</span></td></tr>
   </tfoot>`;
     return `
 <section>
@@ -15662,6 +15721,7 @@ ${noteBlock}
       cumForestOptions,
       caterpillarOptions,
       blupOptions,
+      robOptions,
       pcurve,
       puniform,
       sel,
@@ -15703,6 +15763,7 @@ ${noteBlock}
       { ...caterpillarOptions, theme }
     ) : [];
     const blupSVGs = blupOptions ? collectPagedSVGs("blupPlot", drawBlupPlot, [blupOptions.result, profile], { ...blupOptions, theme }) : [];
+    const robSVGs = robOptions ? collectPagedSVGs("robTrafficLight", drawRoBTrafficLight, [robOptions.studies, robOptions.domains, robOptions.data], { ...robOptions, theme }) : [];
     const bubbleSVGs = (() => {
       const c = document.getElementById("bubblePlots");
       if (!c) return [];
@@ -15759,7 +15820,7 @@ ${noteBlock}
       sectionPlot("P-uniform", [liveSVG("pUniformPlot")], nextFigure, figure.puniform),
       sectionSelectionModel(sel ?? null, profile, selLabel ?? "", nextTable, args.ciLevel ?? "95", args.ivMethod),
       sectionGosh(gosh ?? null, nextFigure, figure.gosh),
-      sectionPlot("Risk-of-bias Traffic Light", [liveSVG("robTrafficLight")], nextFigure, figure.robTraffic),
+      sectionPlot("Risk-of-bias Traffic Light", robSVGs.length ? robSVGs : [liveSVG("robTrafficLight")], nextFigure, figure.robTraffic),
       sectionPlot("Risk-of-bias Summary", [liveSVG("robSummary")], nextFigure, figure.robSummary),
       sectionLocationScale(ls, args, nextTable, widthCiLabel),
       sectionRegression(reg, args, nextTable, widthCiLabel, adjRegPs, mccLabel),
@@ -16333,8 +16394,10 @@ ${bodyRowsXML}
         d.subtitle,
         d.headers,
         bodyRows,
-        d.note
+        d.note,
+        { plain: true }
       )
+      // the note has the labels of the rows left out
     ];
   }
   function docConversion(args, ctx) {
@@ -16664,6 +16727,7 @@ ${linkRels}
       cumForestOptions,
       caterpillarOptions,
       blupOptions,
+      robOptions,
       gosh,
       bayesResult,
       plotTheme,
@@ -16714,7 +16778,10 @@ ${linkRels}
         { ...caterpillarOptions, theme }
       ) : [liveSVG("caterpillarPlot")].filter(Boolean)
     );
-    svgArrays.set("robTL", [liveSVG("robTrafficLight")].filter(Boolean));
+    svgArrays.set(
+      "robTL",
+      robOptions ? collectPagedSVGs("robTrafficLight", drawRoBTrafficLight, [robOptions.studies, robOptions.domains, robOptions.data], { ...robOptions, theme }) : [liveSVG("robTrafficLight")].filter(Boolean)
+    );
     svgArrays.set("robSummary", [liveSVG("robSummary")].filter(Boolean));
     const bubbleMods = [];
     const bubbleContainer = document.getElementById("bubblePlots");
@@ -17098,7 +17165,7 @@ ${linkRels}
         },
         "convert.assume": {
           title: "Assume normal or log-normal data",
-          body: "What the data of this group are taken to be when the mean and SD are estimated from the median, quartiles, minimum or maximum. Normal is the default. Log-normal is for values that are all above 0, with a long tail to the right; the mean and SD are still those of the data, not of their logarithms.\nA test looks for skewness, of the logarithms with log-normal. If it is significant, nothing is estimated, unless you choose to estimate also then. A test that is not significant does not show that the data are normal: in a small group it often misses clear skewness."
+          body: "What the data of this group are taken to be when the mean and SD are estimated from the median, quartiles, minimum or maximum. Normal is the default. Log-normal is for values that are all above 0, with a long tail to the right; the mean and SD are still those of the data, not of their logarithms.\nA test looks for skewness, of the logarithms with log-normal. If it is significant, nothing is estimated, unless you choose to estimate also then. The post-test SD of SMD paired, which changes no result, is estimated also then, unless the post-test mean is estimated from the same values. A test that is not significant does not show that the data are normal: in a small group it often misses clear skewness."
         },
         // ------------------------------------------------------------------ //
         // Effect types                                                         //
@@ -17649,7 +17716,7 @@ Power is averaged over the estimated distribution of true effects, a normal dist
         // Keyboard shortcuts                                                  //
         "keyboard.shortcuts": {
           title: "Keyboard shortcuts",
-          body: "Ctrl+Enter (Cmd+Enter on Mac) \u2014 run analysis and switch to Results.\nCtrl+Shift+C (Cmd+Shift+C) \u2014 clear the table that is shown (can be undone).\nAlt+\u2191 / Alt+\u2193 \u2014 move the focused row up or down.\nEscape \u2014 close what is on top: this help, the window for a median, SE or CI, a settings panel or the import preview.\nEnter on a calculated mean or SD \u2014 open the window for a median, SE or CI.\n\u2190 / \u2192 arrow keys \u2014 navigate forest plot pages (when Results tab is active and focus is not in a field)."
+          body: "Ctrl+Enter (Cmd+Enter on Mac) \u2014 run analysis and switch to Results.\nCtrl+Shift+C (Cmd+Shift+C) \u2014 clear the table that is shown (can be undone).\nAlt+\u2191 / Alt+\u2193 \u2014 move the focused row up or down.\nEscape \u2014 close what is on top: this help, the window for a median, SE or CI, a settings panel or the import preview.\nEnter on a calculated mean or SD \u2014 open the window for a median, SE or CI.\n\u2190 / \u2192 arrow keys \u2014 navigate forest plot pages (when Results tab is active and focus is not in a field or on a point of a plot).\nOn a point of a plot: each plot with points is one Tab stop. \u2190 \u2192 \u2191 \u2193 go to the point before or after, Home and End to the first and last one; Escape hides the tooltip."
         },
         // Plots                                                               //
         "plot.theme": {
@@ -17658,7 +17725,7 @@ Power is averaged over the estimated distribution of true effects, a normal dist
         },
         "plot.forest": {
           title: "Forest plot",
-          body: "Each row shows one study's effect estimate (square, area \u221D weight in the model shown) with its confidence interval. The pooled estimate is a diamond spanning its CI. A dashed prediction interval is shown when k \u2265 3, indicating where a new study's true effect is expected to lie, with the probability set under CI width."
+          body: "Each row shows one study's effect estimate (square, area \u221D weight in the model shown) with its confidence interval. The pooled estimate is a diamond spanning its CI. A dashed prediction interval is shown when k \u2265 3, indicating where a new study's true effect is expected to lie, with the probability set under CI width. A dagger (\u2020) marks a study whose mean or SD is estimated from the median, quartiles or range."
         },
         "plot.funnel": {
           title: "Funnel plot",
@@ -17670,7 +17737,7 @@ Power is averaged over the estimated distribution of true effects, a normal dist
         },
         "plot.cumulative": {
           title: "Cumulative meta-analysis",
-          body: "Re-runs the analysis after each study is added in the chosen order. The cumulative forest plot tracks how the pooled estimate and CI evolved. The cumulative funnel plot (slider-controlled) shows the funnel shape at each step \u2014 useful for spotting when the evidence base converged."
+          body: "Re-runs the analysis after each study is added in the chosen order. The cumulative forest plot tracks how the pooled estimate and CI evolved, and prints both at the right of each step. The cumulative funnel plot (slider-controlled) shows the funnel shape at each step \u2014 useful for spotting when the evidence base converged."
         },
         "plot.orchard": {
           title: "Orchard plot",
@@ -17682,7 +17749,7 @@ Power is averaged over the estimated distribution of true effects, a normal dist
         },
         "plot.rob": {
           title: "Risk-of-bias plots",
-          body: "Traffic light plot: study \xD7 domain grid with a colour and a sign for each rating (+ Low, \u2212 Some concerns, \xD7 High, ? No information; a dash where nothing was entered). Summary bar chart: stacked horizontal bars per domain showing the percentage of studies at each rating level. The domains are user-defined."
+          body: "Traffic light plot: study \xD7 domain grid with a colour and a sign for each rating (+ Low, \u2212 Some concerns, \xD7 High, ? No information; a dash where nothing was entered), in pages of 30 studies, or as many as you choose. Summary bar chart: stacked horizontal bars per domain showing the percentage of studies at each rating level. The domains are user-defined."
         },
         // Bayesian                                                            //
         "bayes.sensitivity": {
@@ -17831,7 +17898,9 @@ comparable scales (e.g. different anxiety questionnaires). In each study the two
 groups should have about the same variance.</p>
 <p><strong>When to avoid:</strong> When intervention is expected to change
 outcome variance as well as the mean (consider SMDH); when all studies
-use the same scale (use MD instead to preserve interpretability).</p>`,
+use the same scale (use MD instead to preserve interpretability).</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
               citations: [
                 "Hedges, L. V., & Olkin, I. (1985). <em>Statistical methods for meta-analysis</em>. Academic Press.",
                 "Borenstein, M., Hedges, L. V., Higgins, J. P. T., & Rothstein, H. R. (2009). <em>Introduction to meta-analysis</em>. Wiley.",
@@ -17853,7 +17922,9 @@ Variance: <code>vi = [s\u2081\xB2/(n\u2081\u22121) + s\u2082\xB2/(n\u2082\u22121
 shift and narrow (or widen) the distribution, making the equal-variance
 assumption of the pooled SD implausible.</p>
 <p><strong>When to avoid:</strong> When <code>s\u2081 \u2248 s\u2082</code>, in which case
-SMDH and SMD agree closely and SMD is more widely understood.</p>`,
+SMDH and SMD agree closely and SMD is more widely understood.</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
               citations: [
                 "Bonett, D. G. (2009). Meta-analytic interval estimation for standardized and unstandardized mean differences. <em>Psychological Methods, 14</em>(3), 225\u2013238."
               ]
@@ -17883,7 +17954,9 @@ external norm or known standard (e.g. checking whether a clinical sample
 deviates from a healthy-population mean). No control group is available.</p>
 <p><strong>When to avoid:</strong> When a control group is present \u2014 use SMD
 or SMDH instead, which use the data of both groups. Avoid when the
-reference value is itself an uncertain estimate.</p>`,
+reference value is itself an uncertain estimate.</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
               citations: [
                 "Hedges, L. V. (1981). Distribution theory for Glass's estimator of effect size and related estimators. <em>Journal of Educational Statistics, 6</em>(2), 107\u2013128.",
                 "Viechtbauer, W. (2010). Conducting meta-analyses in R with the metafor package. <em>Journal of Statistical Software, 36</em>(3), 1\u201348."
@@ -17901,7 +17974,9 @@ interpretable effect measure when all studies share the same unit.</p>
 <p><strong>When to use:</strong> All studies report the outcome on an identical
 scale with a meaningful unit (e.g. blood pressure in mmHg, weight in kg).</p>
 <p><strong>When to avoid:</strong> Studies use different instruments or scales;
-use SMD instead.</p>`,
+use SMD instead.</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
               citations: [
                 "Borenstein, M., Hedges, L. V., Higgins, J. P. T., & Rothstein, H. R. (2009). <em>Introduction to meta-analysis</em>. Wiley."
               ]
@@ -17920,7 +17995,9 @@ error that is too large.</p>
 <p><strong>When to use:</strong> Studies report pre and post means with SDs
 from the same participants (within-subjects design).</p>
 <p><strong>When to avoid:</strong> Parallel-group (between-subjects) designs;
-use MD or SMD instead.</p>`,
+use MD or SMD instead.</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
               citations: [
                 "Morris, S. B., & DeShon, R. P. (2002). Combining effect size estimates in meta-analysis with repeated measures and independent-groups designs. <em>Psychological Methods, 7</em>(1), 105\u2013125."
               ]
@@ -17939,7 +18016,9 @@ Hedges' correction J is applied, with n \u2212 1 degrees of freedom.</p>
 <p><strong>When to use:</strong> The spread before the treatment is a meaningful
 yardstick, for example because the treatment may change the spread.</p>
 <p><strong>When to avoid:</strong> When you want to compare the change with how much
-the change itself varies between people; use SMCC instead.</p>`,
+the change itself varies between people; use SMCC instead.</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
               citations: [
                 "Morris, S. B. (2008). Estimating effect sizes from pretest-posttest-control group designs. <em>Organizational Research Methods, 11</em>(2), 364\u2013386."
               ]
@@ -17959,7 +18038,9 @@ both SDs, with r = 0.5: s<sub>change</sub> is then that SD.</p>
 <p><strong>When to use:</strong> You want to compare the change with how much
 the change varies between people, rather than with the spread before the treatment.</p>
 <p><strong>When to avoid:</strong> When the correlation r is unknown: the effect
-itself depends on it. With SMCR (SMD paired) only the variance does.</p>`,
+itself depends on it. With SMCR (SMD paired) only the variance does.</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
               citations: [
                 "Morris, S. B. (2008). Estimating effect sizes from pretest-posttest-control group designs. <em>Organizational Research Methods, 11</em>(2), 364\u2013386."
               ]
@@ -17982,7 +18063,9 @@ biomass, population abundance). The ratio scale is more interpretable than
 the raw difference.</p>
 <p><strong>When to avoid:</strong> When either mean can be zero or negative;
 when the coefficient of variation (SD/mean) exceeds 1, the delta-method
-variance approximation becomes unreliable.</p>`,
+variance approximation becomes unreliable.</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
               citations: [
                 "Hedges, L. V., Gurevitch, J., & Curtis, P. S. (1999). The meta-analysis of response ratios in experimental ecology. <em>Ecology, 80</em>(4), 1150\u20131156.",
                 "Lajeunesse, M. J. (2015). Bias and correction for the log response ratio in ecological meta-analysis. <em>Ecology, 96</em>(8), 2056\u20132063."
@@ -18005,7 +18088,9 @@ This matches the default in metafor 5.0 and later.</p>
 specifically interested in dispersion differences after controlling for the
 mean.</p>
 <p><strong>When to avoid:</strong> When CVs exceed 1 (very skewed data), because
-the variance formula is then a poor approximation. For absolute spread, use VR.</p>`,
+the variance formula is then a poor approximation. For absolute spread, use VR.</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
               citations: [
                 "Nakagawa, S., Poulin, R., Mengersen, K., Reinhold, K., Engqvist, L., Lagisz, M., & Senior, A. M. (2015). Meta-analysis of variation: Ecological and evolutionary applications and beyond. <em>Methods in Ecology and Evolution, 6</em>(2), 143\u2013152.",
                 "Senior, A. M., Viechtbauer, W., & Nakagawa, S. (2020). Revisiting and expanding the meta-analysis of variation: The log coefficient of variation ratio. <em>Research Synthesis Methods, 11</em>(4), 553\u2013567."
@@ -18024,7 +18109,9 @@ Unusually, the variance depends only on sample sizes, not on the SDs.</p>
 <p><strong>When to use:</strong> The outcome scale is fixed and meaningful, and
 you want to compare spread without reference to group means.</p>
 <p><strong>When to avoid:</strong> When means differ substantially and you want
-to control for that; use CVR instead.</p>`,
+to control for that; use CVR instead.</p>
+<p>A study that reports an SE, a CI or a median in place of an SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
               citations: [
                 "Nakagawa, S., Poulin, R., Mengersen, K., Reinhold, K., Engqvist, L., Lagisz, M., & Senior, A. M. (2015). Meta-analysis of variation: Ecological and evolutionary applications and beyond. <em>Methods in Ecology and Evolution, 6</em>(2), 143\u2013152."
               ]
@@ -18312,7 +18399,9 @@ scale. No back-transformation is applied.</p>
 <p><strong>When to use:</strong> Single-arm studies where the mean is the
 quantity of interest and the sampling distribution is approximately normal.</p>
 <p><strong>When to avoid:</strong> When means are strictly positive and
-right-skewed \u2014 consider MNLN.</p>`,
+right-skewed \u2014 consider MNLN.</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
               citations: [
                 "Borenstein, M., Hedges, L. V., Higgins, J. P. T., & Rothstein, H. R. (2009). <em>Introduction to meta-analysis</em>. Wiley."
               ]
@@ -18329,7 +18418,9 @@ Preferable over MN when means span orders of magnitude or are right-skewed.</p>
 <p><strong>When to use:</strong> Right-skewed positive outcomes (e.g. cytokine
 concentrations, enzyme activity) measured in single-arm studies.</p>
 <p><strong>When to avoid:</strong> When the coefficient of variation (s/m\u0304)
-exceeds 0.5, the delta-method approximation is less accurate.</p>`,
+exceeds 0.5, the delta-method approximation is less accurate.</p>
+<p>A study that reports an SE, a CI or a median in place of a mean or SD can be entered with it: see
+<a href="#guide-summaries">Means and SDs from a median, SE or CI</a>.</p>`,
               citations: [
                 "Borenstein, M., Hedges, L. V., Higgins, J. P. T., & Rothstein, H. R. (2009). <em>Introduction to meta-analysis</em>. Wiley."
               ]
@@ -19998,7 +20089,10 @@ model is different: see <em>With a GLMM</em> below.</p>
   meta-regression</a>). With Linear, the slope
   \u03B2 estimates the change in mean effect per unit increase in the moderator.
   A bubble plot shows the regression line with study bubbles sized by
-  weight (with a GLMM, by precision).</li>
+  weight (with a GLMM, by precision). The band is the confidence interval of the mean effect at each value of the moderator: single
+  studies can be outside it. With more than one moderator the points are partial residuals (the residual of a study plus the effect of this
+  moderator), and the band is that with the other moderators at their weighted mean (with a GLMM, their plain mean). With interactions there is no
+  band. It is never cluster-robust.</li>
   <li><strong>Categorical</strong> \u2014 compared with a reference category, the first in alphabetical
   order. Coefficients are mean differences from the reference
   group.</li>
@@ -20551,6 +20645,9 @@ interval that goes beyond them is cut off at the edge of the axis and has an arr
 title of the axis says so. For proportions (PR, PLN, PAS, PFT), R\xB2 (ZR2) and Cronbach's \u03B1 (ABT, AHW) such a limit is
 shown as 0 or 1, and the interval ends there without an arrow. A limit without end (\u221E) has an arrow too. This is the same in the other
 plots of effects.</p>
+<p>A dagger (\u2020) after the name of a study says that its mean or SD (with VR, its SD) is
+<a href="#guide-summaries">estimated from the median, quartiles or range</a>. A line below the plot says so too, on each page that
+has such a study. A value calculated from an SE or CI is exact and gets no mark.</p>
 <p>With groups, the studies stand under the name of their group, and the diamond is the pooled
 estimate of all studies. The estimate of each group is in the subgroup table and the orchard plot.</p>`,
               citations: [
@@ -20980,7 +21077,8 @@ precision developed, and whether the last studies still changed the result. For
 development over time, put the studies in the table in order of their date.</p>
 <p><em>Sort by</em> has five orders: input order (as in the table), most or least precise first,
 and effect ascending or descending.</p>
-<p>For ratios (OR, RR, HR) the forest plot has a log axis, as the other plots.</p>
+<p>At the right of each step the forest plot prints the estimate and its CI, at the chosen confidence level.
+For ratios (OR, RR, HR) it has a log axis, as the other plots.</p>
 <p>With a <a href="#guide-glmm">GLMM</a>, each step is a GLMM of its own. The first step is that study's
 own estimate, or empty if the study says nothing about the effect.</p>
 <p>A <strong>cumulative funnel plot</strong> is also generated, with a
@@ -20999,7 +21097,9 @@ the grid that the <em>RoB</em> button opens. The button appears once there is a 
   <li><strong>Traffic light plot:</strong> A study \xD7 domain grid showing each
   study's rating for each domain as a coloured symbol with a sign:
   + Low, \u2212 Some concerns, \xD7 High, ? No information; a dash where nothing was entered. Useful for identifying patterns: e.g. all studies
-  have high RoB for a specific domain.</li>
+  have high RoB for a specific domain. A page shows up to 30 studies, in the order of the table, with the domain names
+  and the legend on each; the buttons below the plot turn the pages. <em>Studies per page</em> changes the number. Both reports include all
+  pages; an exported image file holds the page that is shown, so choose <em>All</em> there for one image of all studies.</li>
   <li><strong>Summary bar chart:</strong> Stacked horizontal bars per domain
   showing the percentage of studies at each rating level. It shows
   where the evidence is weakest.</li>
@@ -21229,6 +21329,9 @@ All five values: the value is the larger of <code>(2.65\xB7ln(0.6n)/\u221An)\xB7
 normal data would usually give. Then nothing is estimated from these values, also not an SD beside a reported mean. If a mean
 or SD had to come from them, the study is left out, with the reason in the messages below the table. You can assume log-normal data if that is plausible (they have their own test),
 or tick <em>Estimate also if the test is significant</em>. The result can then be far off.</p>
+<p>One SD is an exception: that of the post-test in <a href="#guide-smd-paired">SMD paired</a>, which changes no result. It is
+estimated also if the test is significant, so the study is not left out for it, and the window says that the SD changes no result.
+If the post-test mean has to come from the same values, the test stops both, as for any other group.</p>
 <p>A test that is <strong>not</strong> significant does <em>not</em> show that the assumed distribution is right. In a small group
 it often misses clear skewness. Without a median there is no test, and the window and the table in the results say so. If q1 equals q3
 there is none either, and an estimate comes with a warning.</p>
@@ -21265,7 +21368,10 @@ SD is needed and the n is too small, only the median is given, or the SD would b
   <li>A table lists what each of these studies reports, the n, mean and SD that are used, and how they were found. It stands with
   the table of the studies.</li>
 </ul>
-<p>A study that is left out is not named in the reports, and the forest plot does not mark estimated studies.</p>
+<p>Both reports name each study that is left out, with the reason, in the note of the study table.</p>
+<p>The <a href="#guide-forest">forest plot</a>, also in the reports and in exported files, has a dagger (\u2020) after the name of each study
+with an estimated value that the effect type uses, and a line below the plot that explains it. Studies added by trim-and-fill and values
+calculated from an SE or CI get no mark. The other plots do not mark these studies.</p>
 
 <h4>Sessions and CSV files</h4>
 <p>Sessions and the saved work keep what you entered. A CSV file has a column for each value: <code>min</code>, <code>q1</code>,
@@ -21294,7 +21400,9 @@ becomes a moderator.</p>`,
     <tr><td style="padding:3px 8px"><kbd>Ctrl+Enter</kbd> / <kbd>Cmd+Enter</kbd></td><td style="padding:3px 8px">Run analysis and switch to Results tab</td></tr>
     <tr><td style="padding:3px 8px"><kbd>Ctrl+Shift+C</kbd> / <kbd>Cmd+Shift+C</kbd></td><td style="padding:3px 8px">Clear the table that is shown (can be undone)</td></tr>
     <tr><td style="padding:3px 8px"><kbd>Alt+\u2191</kbd> / <kbd>Alt+\u2193</kbd></td><td style="padding:3px 8px">Move the focused row up or down (keyboard alternative to drag-reorder)</td></tr>
-    <tr><td style="padding:3px 8px"><kbd>\u2190</kbd> / <kbd>\u2192</kbd></td><td style="padding:3px 8px">Navigate forest plot pages (when the Results tab is active and the focus is not in a field)</td></tr>
+    <tr><td style="padding:3px 8px"><kbd>\u2190</kbd> / <kbd>\u2192</kbd></td><td style="padding:3px 8px">Navigate forest plot pages (when the Results tab is active and the focus is not in a field or on a point of a plot)</td></tr>
+    <tr><td style="padding:3px 8px"><kbd>Tab</kbd></td><td style="padding:3px 8px">Each plot with points is one stop: the focus goes to the point that was visited last, at first the first one. A plot that is wider than its place has a stop before that, the box that scrolls it: there \u2190 and \u2192 scroll the plot</td></tr>
+    <tr><td style="padding:3px 8px"><kbd>\u2190</kbd> <kbd>\u2192</kbd> <kbd>\u2191</kbd> <kbd>\u2193</kbd>, <kbd>Home</kbd>, <kbd>End</kbd></td><td style="padding:3px 8px">On a point of a plot: \u2192 and \u2193 go to the next point, \u2190 and \u2191 to the one before, Home and End to the first and last. The tooltip goes with the focus</td></tr>
     <tr><td style="padding:3px 8px"><kbd>Enter</kbd></td><td style="padding:3px 8px">On a calculated mean or SD: open the window for a median, SE or CI. In a field of that window: apply</td></tr>
     <tr><td style="padding:3px 8px"><kbd>Escape</kbd></td><td style="padding:3px 8px">Close what is on top: the help, the window for a median, SE or CI, a settings panel or the import preview</td></tr>
   </tbody>
@@ -31477,6 +31585,24 @@ structure then.</p>`,
       fmtchk("empty: decimal", r.decimal, ".");
       fmtchk("empty: confidence", r.confidence, "low");
     }
+    for (const d of [";", "	", "|"]) {
+      for (const [label, values, confidence] of [
+        ["an n of 1,000", ["250", "1,000"], "medium"],
+        ["1,000 beside 1,5", ["1,5", "1,000"], "medium"],
+        ["negative, with a minus sign", ["3", "\u22121,000"], "medium"],
+        ["among NA", ["NA", "NA", "NA", "1,000"], "medium"],
+        ["0,512 shows that 1,250 is a decimal", ["0,512", "1,250"], "high"],
+        ["so does 1234,567", ["1234,567", "1,000"], "high"]
+      ]) {
+        const text = [["study", "yi", "n"], ...values.map((v, i) => [`S${i}`, "0,25", v])].map((r2) => r2.join(d)).join("\n");
+        const r = detectCsvFormat(text);
+        const at = `${label}, separator ${JSON.stringify(d)}`;
+        fmtchk(`${at}: delimiter`, r.delimiter, d);
+        fmtchk(`${at}: decimal`, r.decimal, ",");
+        fmtchk(`${at}: confidence`, r.confidence, confidence);
+      }
+    }
+    fmtchk("0,512 in another column", detectCsvFormat("study;yi;n\nS1;0,512;250\nS2;0,100;1,000\n").confidence, "medium");
     console.log(fmtPass ? "\n\u2705 ALL detectCsvFormat TESTS PASSED" : "\n\u274C SOME detectCsvFormat TESTS FAILED");
     console.log("\n===== BACKWARD COMPATIBILITY TESTS =====\n");
     let bcPass = true;
@@ -36196,7 +36322,8 @@ structure then.</p>`,
       else if (!isMissingText(text)) return no(cellProblem(group[what], text), group[what]);
       else if (what === "n") return no(`${group.n} is missing`, group.n);
     }
-    const result = { ...convertGroup({ ...values, ...typed, dist, anyway: summary.anyway === true, needsMean: !!group.mean }), at: null, values, dist };
+    const needs = { needsMean: !!group.mean, needsSD: group.notUsed !== "sd" };
+    const result = { ...convertGroup({ ...values, ...typed, dist, anyway: summary.anyway === true, ...needs }), at: null, values, dist };
     return group.mean ? result : { ...result, mean: NaN, meanFrom: null };
   }
   function showCalculated(input, from, text, leaving) {
@@ -38048,7 +38175,12 @@ structure then.</p>`,
         const problems = JSON.parse(row.dataset.validationErrors);
         const order = [...profile.inputs, ...converted.map((c) => `summary ${c.group.key}`)];
         const noMeanOrSD = (profile.groups ?? []).some((g) => !row._summary?.[g.key] && !problems[g.n] && [g.mean, g.sd].some((key) => key && problems[key] === `${key} is missing`));
-        excluded.push({ label, reason: describeProblems(order.filter((key) => problems[key]).map((key) => problems[key])), noMeanOrSD });
+        const texts = order.filter((key) => problems[key]).map((key) => problems[key]), skewed = converted.filter((c) => c.reason);
+        const forReport = skewed.length ? { skewed: true, report: describeProblems(texts.map((text) => {
+          const c = skewed.find((c2) => ofGroup(c2.group, c2.problem) === text);
+          return c ? ofGroup(c.group, c.reason) : text;
+        })) } : {};
+        excluded.push({ label, reason: describeProblems(texts), noMeanOrSD, ...forReport });
         continue;
       }
       const study = profile.compute(studyInput);
@@ -39731,7 +39863,8 @@ structure then.</p>`,
     const estimated = !result.problem && needed.some((key) => result[`${key}From`] === "quantiles"), log = result.dist === "lognormal";
     if (result.skew) {
       const { t, crit, significant } = result.skew;
-      const meaning = !significant ? `Not significant. This does not show that the data are ${log ? "log-normal" : "normal"}.` : `Significant: the ${log ? "logarithms of the data" : "data"} are skewed.${estimated ? " Estimated anyway, so the result can be far off." : ""}`;
+      const unused = group.notUsed === "sd" && result.meanFrom !== "quantiles";
+      const meaning = !significant ? `Not significant. This does not show that the data are ${log ? "log-normal" : "normal"}.` : `Significant: the ${log ? "logarithms of the data" : "data"} are skewed.${!estimated ? "" : unused ? " This SD changes no result." : " Estimated anyway, so the result can be far off."}`;
       lines.push([`Skewness test${log ? " of the logarithms" : ""}: value ${fmt(t)}, critical value ${fmt(crit)}. ${meaning}`]);
     } else if (estimated && !result.warning) {
       lines.push([`Not tested for skewness: ${"med" in result.values ? "these values give no test" : "the test needs the median"}.`]);
@@ -40753,6 +40886,12 @@ structure then.</p>`,
       appState.reportArgs = { ...appState.reportArgs, cumForestOptions: { ...appState.reportArgs.cumForestOptions, pageSize: cumForestPlot.args.pageSize, currentPage: 0 } };
     }
   });
+  document.getElementById("robPageSize").addEventListener("change", () => {
+    if (!robOfRun) return;
+    robOfRun.pageSize = _robPageSize();
+    robOfRun.page = 0;
+    renderRobNav(_drawRoBTrafficLightPage(0).totalPages);
+  });
   document.getElementById("forestPageSize").addEventListener("change", () => {
     if (!forestPlot.args) return;
     forestPlot.page = 0;
@@ -40802,8 +40941,10 @@ structure then.</p>`,
       });
       return;
     }
-    if (inEditable || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (inEditable || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
     if (_outputSection.style.display === "none") return;
+    const box = document.activeElement;
+    if (box?.matches("[data-scrollbox]") && box.scrollWidth - box.clientWidth > 1) return;
     if (e.key === "ArrowRight") {
       const btn = document.getElementById("forestNext");
       if (btn && !btn.disabled) {
@@ -41007,6 +41148,7 @@ structure then.</p>`,
       cumForestOptions: paged(args.cumForestOptions, cumForestPlot.page),
       caterpillarOptions: paged(args.caterpillarOptions, caterpillarPlot.page),
       blupOptions: blupPlot.result ? { result: blupPlot.result, pageSize: blupPlot.pageSize, currentPage: blupPlot.page } : void 0,
+      robOptions: robOfRun ? { studies: robOfRun.studies, domains: robOfRun.domains, data: robOfRun.data, pageSize: robOfRun.pageSize, currentPage: robOfRun.page } : void 0,
       gosh: goshState.result ?? args.gosh,
       // may have been computed after the run
       goshXAxis: document.getElementById("goshXAxis")?.value ?? args.goshXAxis ?? "I2",
@@ -41969,7 +42111,7 @@ structure then.</p>`,
   };
   var funnelPlot = {
     args: null,
-    // [studies, m, egger, profile] — cached for mode toggle
+    // [studies, m, profile] — cached for mode toggle
     contours: false
   };
   var cumFunnelPlot = {
@@ -42029,10 +42171,19 @@ structure then.</p>`,
     for (const [label, ratings] of Object.entries(data ?? {})) copy[label] = Object.assign(/* @__PURE__ */ Object.create(null), ratings);
     return copy;
   }
+  var _robPageSize = () => {
+    const raw = document.getElementById("robPageSize").value;
+    return raw === "all" ? Infinity : +raw;
+  };
+  function _drawRoBTrafficLightPage(page) {
+    const { studies, domains, data, pageSize } = robOfRun;
+    return drawRoBTrafficLight(studies, domains, data, { page, pageSize, theme: appState.plotTheme });
+  }
   function _drawRoBPlots() {
     if (!robOfRun) return;
-    const { studies, domains, data } = robOfRun;
-    drawRoBTrafficLight(studies, domains, data, { theme: appState.plotTheme });
+    const { studies, domains, data, page } = robOfRun;
+    const { totalPages } = _drawRoBTrafficLightPage(page);
+    renderRobNav(totalPages);
     drawRoBSummary(studies, domains, data, { theme: appState.plotTheme });
   }
   document.getElementById("exportScale").addEventListener("change", (e) => {
@@ -42087,13 +42238,10 @@ structure then.</p>`,
         wrap.append(exportDiv, box);
         box.append(bubbleSvg);
       }
-      const text = regressionBubbleNote(bubbleResult) || (usePartialBubble ? "Partial residual plot \u2014 other predictors held at zero (residuals)." : "");
-      if (text) {
-        const note = document.createElement("p");
-        note.className = "reg-note";
-        note.textContent = text;
-        wrap.appendChild(note);
-      }
+      const note = document.createElement("p");
+      note.className = "reg-note";
+      note.textContent = bubblePlotState.note;
+      wrap.appendChild(note);
     });
   }
   function redrawCachedPlots() {
@@ -42105,7 +42253,7 @@ structure then.</p>`,
       renderForestNav(totalPages);
     }
     if (funnelPlot.args) {
-      drawFunnel(...funnelPlot.args, { egger: funnelPlot.egger, contours: funnelPlot.contours, petpeese: funnelPlot.petpeese, theme });
+      drawFunnel(...funnelPlot.args, { contours: funnelPlot.contours, petpeese: funnelPlot.petpeese, theme });
     }
     if (cumForestPlot.args) {
       const { totalPages } = redrawCumForest();
@@ -42166,7 +42314,7 @@ structure then.</p>`,
         b.classList.toggle("active", b === btn);
         b.setAttribute("aria-pressed", String(b === btn));
       });
-      drawFunnel(...funnelPlot.args, { egger: funnelPlot.egger, contours: funnelPlot.contours, petpeese: funnelPlot.petpeese, theme: appState.plotTheme });
+      drawFunnel(...funnelPlot.args, { contours: funnelPlot.contours, petpeese: funnelPlot.petpeese, theme: appState.plotTheme });
     });
   });
   function _updateCumFunnelLabel(stepIdx) {
@@ -42222,6 +42370,19 @@ structure then.</p>`,
       blupPlot.page = p;
     },
     redraw: (p) => drawBlupPlot(blupPlot.result, blupPlot.profile, { pageSize: blupPlot.pageSize, page: p, theme: appState.plotTheme })
+  });
+  var renderRobNav = makeNavRenderer({
+    navId: "robTrafficLightNav",
+    plot: "risk-of-bias traffic light",
+    prevId: "robPrev",
+    nextId: "robNext",
+    note: (k) => `All ${k} studies, in the order of the table`,
+    getKAll: () => robOfRun?.studies.length ?? "?",
+    getPage: () => robOfRun?.page ?? 0,
+    setPage: (p) => {
+      robOfRun.page = p;
+    },
+    redraw: _drawRoBTrafficLightPage
   });
   var renderCumulativeForestNav = makeNavRenderer({
     navId: "cumulativeForestNav",
@@ -43056,12 +43217,14 @@ structure then.</p>`,
       fitted: ls.fitted,
       residuals: ls.residuals,
       studiesUsed: ls.studiesUsed,
-      rankDeficient: ls.rankDeficient
+      rankDeficient: ls.rankDeficient,
+      modTests: ls.locModTests
     } : reg;
     bubblePlotState.bubbleResult = _withNumbers(bubbleResult);
     bubblePlotState.moderators = moderators.filter((mod) => mod.type === "continuous");
     bubblePlotState.usePartialBubble = moderators.length > 1;
     bubblePlotState.profile = profile;
+    bubblePlotState.note = regressionBubbleNote(reg, ls);
     _drawBubblePlots();
     const elForestPageSize = document.getElementById("forestPageSize");
     const rawPageSize = elForestPageSize?.value ?? "30";
@@ -43119,6 +43282,7 @@ structure then.</p>`,
       tfReason,
       mAdjusted,
       missingCorrelation,
+      excluded,
       sel: selResult,
       selLabel: selectionLabel(selModeVal, selPreset),
       gosh: goshState.result,
@@ -43133,10 +43297,9 @@ structure then.</p>`,
       qqLabels
     };
     funnelPlot.args = [all, m, profile];
-    funnelPlot.egger = egger;
     funnelPlot.petpeese = petpeese;
     drawIfVisible("pubBiasSection", () => {
-      drawFunnel(...funnelPlot.args, { egger: funnelPlot.egger, contours: funnelPlot.contours, petpeese: funnelPlot.petpeese, theme: appState.plotTheme });
+      drawFunnel(...funnelPlot.args, { contours: funnelPlot.contours, petpeese: funnelPlot.petpeese, theme: appState.plotTheme });
     });
     const labbeTypes = ["OR", "RR", "RD"];
     const showLabbe = labbeTypes.includes(type);
@@ -43219,7 +43382,7 @@ structure then.</p>`,
     const elRobSection = document.getElementById("robSection");
     const hasRoB = robPlotState.domains.length > 0 && studies.length > 0;
     elRobSection.style.display = hasRoB ? "" : "none";
-    robOfRun = hasRoB ? { studies, domains: [...robPlotState.domains], data: _copyRatings(robPlotState.data) } : null;
+    robOfRun = hasRoB ? { studies, domains: [...robPlotState.domains], data: _copyRatings(robPlotState.data), pageSize: _robPageSize(), page: 0 } : null;
     if (hasRoB) drawIfVisible("robSection", _drawRoBPlots);
     _renderGLMMNotes();
     updateValidationWarnings(studies, excluded, softWarnings);

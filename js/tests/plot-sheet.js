@@ -4,7 +4,7 @@
 // Runs in the page of the app (scripts/browser_checks.mjs, check "plots"), because only a browser knows how large a text is. No Node modules.
 //
 //   drawSheet(names, themes)   draws the plots of these datasets in #plotSheet; returns what went wrong
-//   auditSheet()               text outside its plot or over other text, wrong or equal ticks, points outside the axes or not where the numbers are
+//   auditSheet()               text outside its plot or over other text, wrong or equal ticks, points outside the axes, points or lines not where the numbers are
 //   paperSheet()               the plots of the sheet as they go into a Word report or a print (without the Multivariate ones, which come as text)
 // =============================================================================
 import * as P from "../plots/plots.js";
@@ -32,6 +32,58 @@ const BCG = [
 ].map(([label, a, b, c, d, group], i) => ({ label, a, b, c, d, group, latitude: [44, 55, 42, 52, 13, 44, 19, 13, 27, 42, 18, 33, 33][i] }));
 // metafor: r <- rma(yi, vi, mods = ~ latitude + year, data = escalc("OR", …)); residuals(r) + coef(r)["year"] * year
 const PARTIAL = [10.86368194, 10.45318192, 10.35844598, 10.57647549, 10.68988101, 10.84425404, 9.44815348, 10.92104270, 10.84072625, 10.34353020, 10.71226180, 11.93201419, 11.46803763];
+// The lines and bands of some plots at a few places, from R. Each `at` has [x, y], for a band [x, lower, upper]; in a funnel plot [SE, effect] (`along: "y"`).
+// `ends`: where the line begins and ends, if that is not the whole axis. `key`: its text in the legend. metafor and base R, with these data:
+//   groups: d <- escalc("OR", ai = tpos, bi = tneg, ci = cpos, di = cneg, data = dat.bcg); lat <- dat.bcg$ablat; year <- as.numeric(dat.bcg$year)
+//   fisher: d <- escalc("ZCOR", ri = c(.8, .9, .65, .95, .4, .2), ni = c(30, 50, 40, 80, 25, 60)); dose <- c(25, 30, 50, 10, 60, 90)
+//   risk:   d <- escalc("RD", ai = c(9, 8, 6, 5), bi = c(1, 0, 1, 1), ci = c(1, 1, 0, 2), di = c(9, 7, 8, 6))
+// What they mean, and the calls. s: an SE; x: a place on the x axis
+//   Egger, FAT-PET   the effect that a study with that SE is expected to have. One line for both tests, weights 1/v, whatever the τ² estimator and the level:
+//                    b <- coef(regtest(d$yi, d$vi, model = "lm", predictor = "sei")$fit); b[1] + b[2] * s
+//   PEESE            the same with the variance as the predictor, so a curve: b <- coef(regtest(d$yi, d$vi, model = "lm", predictor = "vi")$fit); b[1] + b[2] * s^2
+//   quartiles        through the quartiles of the residuals (chosen τ² estimator) and of the normal distribution, as qqline() does:
+//                    z <- rstandard(rma(yi, vi, data = d))$z; b <- lm(quantile(z, c(.25, .75)) ~ qnorm(c(.25, .75)))$coef; b[1] + b[2] * x
+//   fixed effect     what y/SE would be if all studies had the fixed-effect estimate, whatever the τ² estimator; about 95% of them are then less than 2 from it:
+//                    coef(rma(yi, vi, data = d, method = "FE")) * x + c(0, 2, -2)
+//   pooled effect    the event rate in group 1 that belongs to a rate p in group 2 with the pooled effect (chosen τ² estimator): m <- coef(rma(yi, vi, data = d));
+//                    100 * plogis(qlogis(p) + m) for the OR, 100 * pmin(p + m, 1) for the RD
+//   regression       the mean effect at that value of the moderator, with the other moderator at its mean weighted by 1/(v + τ²); the band is the CI of that mean, not a
+//                    prediction interval, at the chosen level and with the quantile of the chosen CI method (groups: 95%, normal; fisher: 90%, t with Knapp-Hartung):
+//                    r <- rma(yi, vi, mods = ~ lat + year, data = d); predict(r, newmods = cbind(lat = weighted.mean(lat, 1 / (d$vi + r$tau2)), year = x))
+//                    r <- rma(yi, vi, mods = ~ dose + I(dose^2), data = d, test = "knha", level = 90); predict(r, newmods = cbind(dose = x, "I(dose^2)" = x^2))
+//   partial          what the moderator alone adds to the partial residuals: coef(r)["year"] * x; its band is as wide as that of the regression: p <- predict(r, …);
+//                    coef(r)["year"] * x + c(p$ci.lb, p$ci.ub) - p$pred
+const FUNNEL = {
+  groups: { line: { along: "y", at: [[0.1, -0.3916], [0.2, -0.6262], [0.4, -1.0952], [0.6, -1.5643]], ends: [0.0633, 0.7309] },
+    curve: { along: "y", at: [[0.1, -0.4034], [0.2, -0.4777], [0.4, -0.7749], [0.6, -1.2704]], ends: [0.0633, 0.7309] } },
+  fisher: { line: { along: "y", at: [[0.13, 1.2337], [0.16, 0.9638], [0.2, 0.6040]], ends: [0.1140, 0.2132] },
+    curve: { along: "y", at: [[0.13, 1.2315], [0.16, 1.0014], [0.2, 0.6207]], ends: [0.1140, 0.2132] } },
+};
+const funnels = ({ line, curve }) => {
+  const both = [{ name: "FAT-PET", key: "FAT-PET", ...line }, { name: "PEESE", key: "PEESE", ...curve }];
+  return { "funnel": both, "funnel with contours": both };
+};
+const LINES = {
+  groups: {
+    ...funnels(FUNNEL.groups),
+    "Q-Q": [{ name: "quartiles", key: "line through the quartiles", at: [[-1.5, -2.2589], [0, -0.0917], [1, 1.3530]] }, { name: "x = 0", along: "y", at: [[-1, 0], [0, 0], [1, 0]] }, { name: "y = 0", at: [[-1, 0], [0, 0], [1, 0]] }],
+    "radial": [{ name: "fixed effect", key: "fixed-effect estimate", at: [[2, -0.8723], [8, -3.4891], [14, -6.1059]] }, { name: "+2", key: "±2", at: [[2, 1.1277], [8, -1.4891], [14, -4.1059]] },
+      { name: "−2", key: "±2", at: [[2, -2.8723], [8, -5.4891], [14, -8.1059]] }, { name: "y = 0", at: [[2, 0], [8, 0], [14, 0]] }],
+    "L'Abbé": [{ name: "pooled effect", key: "RE OR = 0.475", at: [[5, 2.4373], [10, 5.0097], [20, 10.6075]] }, { name: "no effect", key: "no effect", at: [[5, 5], [10, 10], [20, 20]] }],
+    "bubble": [{ name: "regression", at: [[1950, -0.7978], [1965, -0.7160], [1980, -0.6342]] }, { name: "band", at: [[1950, -1.3507, -0.2450], [1965, -0.9605, -0.4715], [1980, -1.0135, -0.2548]] },
+      { name: "y = 0", at: [[1950, 0], [1965, 0], [1980, 0]] }],
+    "bubble with residuals": [{ name: "partial", at: [[1950, 10.6391], [1965, 10.7209], [1980, 10.8028]] }, { name: "band", at: [[1950, 10.0862, 11.1919], [1965, 10.4764, 10.9654], [1980, 10.4234, 11.1821]] }],
+  },
+  fisher: {
+    ...funnels(FUNNEL.fisher),
+    "Q-Q": [{ name: "quartiles", key: "line through the quartiles", at: [[-1, -1.1415], [0, -0.0383], [1, 1.0649]] }, { name: "x = 0", along: "y", at: [[-1, 0], [0, 0], [1, 0]] }, { name: "y = 0", at: [[-1, 0], [0, 0], [1, 0]] }],
+    "radial": [{ name: "fixed effect", key: "fixed-effect estimate", at: [[1, 1.0841], [5, 5.4207], [8, 8.6731]] }, { name: "+2", key: "±2", at: [[1, 3.0841], [5, 7.4207], [8, 10.6731]] },
+      { name: "−2", key: "±2", at: [[1, -0.9159], [5, 3.4207], [8, 6.6731]] }, { name: "y = 0", at: [[1, 0], [5, 0], [8, 0]] }],
+    "bubble": [{ name: "regression", at: [[20, 1.5142], [30, 1.2285], [45, 0.8597], [60, 0.5625]] }, { name: "band", at: [[20, 1.2488, 1.7796], [30, 0.9697, 1.4873], [45, 0.5415, 1.1779], [60, 0.2357, 0.8894]] },
+      { name: "y = 0", at: [[20, 0], [45, 0], [60, 0]] }],
+  },
+  risk: { "L'Abbé": [{ name: "pooled effect", key: "RE RD = 0.755", at: [[5, 80.4784], [15, 90.4784], [22, 97.4784], [60, 100]] }, { name: "no effect", key: "no effect", at: [[5, 5], [15, 15], [60, 60]] }] },
+};
 const LONG = [
   "Consortium for the Long-Term Evaluation of Multicentre Vaccination Programmes in Sub-Saharan Africa 2004",
   "王小明、李雷與韓梅梅 等人的多中心隨機對照試驗研究 2019", "دراسة متعددة المراكز لأحمد محمد وآخرون ٢٠١٥", "Nguyễn Thị Hồng Hạnh và cộng sự 2020",
@@ -46,12 +98,19 @@ const smd = (n, m, extra = () => ({})) => ({ type: "SMD", rows: Array.from({ len
 const YEAR = "Year of publication of the first report";
 const counts = (type, list) => ({ type, rows: list.map(([x, n], i) => ({ label: `Study ${i + 1}`, x, r2: x, n })) });
 
+// Means and SDs that are estimated: `converted` as collectStudies() in ui-table.js gives it. The sheet checks the drawing, not these numbers
+const estimated = (rows, which) => rows.map((r, i) => which(i) ? { ...r, converted: [{ key: "1", meanFrom: "quantiles", sdFrom: "quantiles" }] } : r);
+
 export const DATA = {
   groups:   { type: "OR", rows: BCG, opts: { modSpec: ["latitude", YEAR].map(key => ({ key, type: "continuous" })) } },   // two studies without a group
   two:      { type: "MD", rows: [{ label: "Smith 2001", n1: 20, m1: 5.1, sd1: 2, n2: 22, m2: 4, sd2: 2.1 }, { label: "Jones 2003", n1: 40, m1: 6.1, sd1: 2.4, n2: 41, m2: 4.4, sd2: 2.2 }] },
   long:     { type: "OR", rows: LONG.map((label, i) => ({ label, a: 5 + 3 * i, b: 40 - i, c: 9 + 2 * i, d: 35,
               group: i < 3 ? "Randomised controlled trials with a low risk of bias in all of the domains" : i < 6 ? "観察研究と症例対照研究" : "" })) },
   many:     smd(60, 0.9, i => ({ group: ["Children", "Adults", "Older adults", "Mixed"][i % 4] })),
+  // long names and estimated studies, on two pages, with groups; and a type without means
+  estimated: { type: "MD", rows: estimated(Array.from({ length: 34 }, (_, i) => ({ label: i < LONG.length ? LONG[i] : `Study ${i + 1}`, n1: 40, m1: 11 + spread(i, 34), sd1: 3, n2: 40, m2: 10, sd2: 3,
+                 group: i % 2 ? "Adults" : "Children" })), i => i < LONG.length || i % 3 !== 2) },
+  estimatedVR: { type: "VR", rows: estimated(LONG.slice(0, 4).map((label, i) => ({ label, n1: 30, sd1: 3 + i / 2, n2: 30, sd2: 3 })), i => i < 2) },
   regions:  smd(24, 0.3, i => ({ group: `Region ${i % 8 + 1}` })),
   imputed:  { type: "SMD", rows: Array.from({ length: 12 }, (_, i) => { const se = 0.1 + 0.4 * i / 11, n = Math.round(4 / se ** 2);
               return { label: `Study ${i + 1}`, n1: n, m1: 10 + 3 * (0.2 + 1.6 * se * (0.9 + 0.6 * spread(i, 12))), sd1: 3, n2: n, m2: 10, sd2: 3 }; }), opts: { useTF: true } },
@@ -62,7 +121,8 @@ export const DATA = {
               opts: { bayesSigmaMu: 1e5, bayesSigmaTau: 1e4 } },
   far:      { type: "MD", rows: [0, 1, 2, 3, 4].map(i => ({ label: `Study ${i + 1}`, n1: 50, m1: 112 + i, sd1: 6, n2: 50, m2: 10, sd2: 6 })) },
   largeOR:  { type: "OR", rows: [[40, 1, 2, 60], [55, 2, 1, 48], [30, 0, 1, 33], [70, 1, 3, 66], [25, 1, 0, 29]].map(([a, b, c, d], i) => ({ label: `Study ${i + 1}`, a, b, c, d })) },
-  fisher:   { type: "ZCOR", rows: [[0.8, 30], [0.9, 50], [0.65, 40], [0.95, 80], [0.4, 25], [0.2, 60]].map(([r, n], i) => ({ label: `Study ${i + 1}`, r, n })) },
+  fisher:   { type: "ZCOR", rows: [[0.8, 30], [0.9, 50], [0.65, 40], [0.95, 80], [0.4, 25], [0.2, 60]].map(([r, n], i) => ({ label: `Study ${i + 1}`, r, n, dose: [25, 30, 50, 10, 60, 90][i] })),
+              opts: { ciMethod: "KH", alpha: 0.1, modSpec: [{ key: "dose", type: "continuous", transform: "poly2" }] } },
   rates:    { type: "PLO", rows: [[1, 50], [3, 60], [2, 110], [9, 90], [30, 60], [5, 200]].map(([x, n], i) => ({ label: `Study ${i + 1}`, x, n })) },
   // far from 0 and close together
   near:     { ...generic([[101.8, 0.02], [102, 0.03], [102.1, 0.01], [102.3, 0.02], [102.6, 0.04]]), opts: { bayesMu0: 102 } },
@@ -112,34 +172,36 @@ const blom = list => list.map((v, i) => [v, normalQuantile((i + 0.625) / (list.l
 //             end ticks; diamond [estimate, low, high]; `below`: the text is so many px below the row; without a name, the row of the only polygon
 //   upright   the vertical lines through the plot; `reference`: is one of them "no effect"?
 //   curve, shaded, level, dots, cloud    for likelihoods, densities and GOSH
+//   traces    see LINES: every line and band in the plot area, without the middle and the sides of a funnel
 function plots(name, theme, page) {
   const { all, m, mIV, profile, input: studies, type, ...r } = analysis(name);
-  const t = { theme, page }, iv = mIV ?? m, forest = { profile, pooledDisplay: "Both", ciMethod: "KH", ...t };
+  const alpha = DATA[name].opts?.alpha ?? OPTIONS.alpha, t = { theme, page, alpha, ciLabel: `${Math.round(100 * (1 - alpha))}% CI` }, iv = mIV ?? m, forest = { profile, pooledDisplay: "Both", ciMethod: "KH", ...t };
+  const moderators = DATA[name].opts?.modSpec ?? [], { key, transform = "linear" } = moderators.at(-1) ?? {};
   const bubble = draw => () => {
     const box = document.createElement("div");
-    draw(r.reg.studiesUsed, r.reg, { name: r.reg.colNames.at(-1), transform: "linear" }, box, { profile, ...t });
+    draw(r.reg.studiesUsed, r.reg, { name: key, transform }, box, { profile, ...t });
     return box.querySelector("svg");
   };
   const possible = POSSIBLE[type] ?? [-Infinity, Infinity], reference = !profile.noReference;
   const effect = profile.isLog ? Math.log : BACK[type] ?? same, ofStudy = (list, x, y) => list.map(s => [s.label, x(s), y?.(s)]);
   const se = s => Math.sqrt(s.vi), yi = s => s.yi, funnel = { x: effect, y: same, at: ofStudy(all, yi, se) }, perStudy = { x: effect, at: ofStudy(all, yi) };
   // The studies of a page, in the order of the plot, with their own intervals; and the pooled results
-  const Z = 1.959964, limits = s => [s.yi - Z * se(s), s.yi + Z * se(s)], onPage = list => list.slice(30 * page, 30 * page + 30), isLast = 30 * page + 30 >= all.length;
+  const Z = alpha === 0.1 ? 1.644854 : 1.959964, limits = s => [s.yi - Z * se(s), s.yi + Z * se(s)], onPage = list => list.slice(30 * page, 30 * page + 30), isLast = 30 * page + 30 >= all.length;
   const groups = [...new Set(all.map(s => s.group || ""))].filter(Boolean), byGroup = [...groups, ""].flatMap(g => all.filter(s => (s.group || "") === g));
   const byEffect = [...all].sort((a, b) => b.yi - a.yi), pooled = Number.isFinite(m.RE) ? m.RE : m.FE;
   const intervals = { x: effect, possible, reference };
-  const forestRows = [...onPage(byGroup).map(s => ({ name: s.label, lines: [limits(s)], marks: [s.yi] })), ...(!isLast ? [] : [
+  const forestRows = [...onPage(byGroup).map(s => ({ name: s.label + (s.converted ? " †" : ""), lines: [limits(s)], marks: [s.yi] })), ...(!isLast ? [] : [
     Number.isFinite(m.FE) && { name: "Fixed", diamond: [m.FE, m.FE - Z * m.seFE, m.FE + Z * m.seFE] }, { name: "Random", diamond: [m.RE, m.ciLow, m.ciHigh] },
     Number.isFinite(m.predLow) && { name: "Prediction interval", below: 11, lines: [[m.predLow, m.predHigh]], ticks: true }].filter(Boolean))];
   const bands = r.subgroup?.G > 1 ? [...groups.filter(g => r.subgroup.groups[g]).map(g => ({ name: g, ...r.subgroup.groups[g] })).map(({ name, k, y, ci }) => k > 1 ? { name, apex: y, bands: [[ci.lb, ci.ub]] } : { name, bands: [] }),
     ...(all.some(s => !s.group) ? [{ name: "No group", bands: [] }] : [])] : [{ apex: pooled, bands: [[m.ciLow, m.ciHigh], ...(Number.isFinite(m.predLow) ? [[m.predLow, m.predHigh]] : [])] }];
   const steps = r.cumResults ?? [], likelihood = r.profileLikResult ?? profileLikTau2(studies, { method: "REML" }), bayes = r.bayesResult;
   const spacing = bayes?.tauGrid ? bayes.tauGrid[1] - bayes.tauGrid[0] : 1, pairs = (a, b) => Array.from(a, (v, i) => [v, b[i]]);
-  const rows = DATA[name].rows, logOR = s => Math.log(s.a * s.d / (s.b * s.c)), year = s => +s.label.slice(-4);          // from the counts, not from the app
+  const rows = DATA[name].rows, logOR = s => Math.log(s.a * s.d / (s.b * s.c)), moderator = s => key === YEAR ? +s.label.slice(-4) : s[key];          // from the counts, not from the app
   const qq = blom(r.qqResiduals.map((v, i) => [r.qqLabels[i], v]).sort((a, b) => a[1] - b[1])).map(([[label, v], q]) => [label, q, v]);
   const [last, list] = [(r.cumulativeStudies ?? []).length - 1, [
     ["forest", "forestPlot", () => P.drawForest(all, m, forest), { ...intervals, rules: true, at: ofStudy(onPage(byGroup), yi), rows: forestRows, upright: [] }],
-    ["funnel", "funnelPlot", () => P.drawFunnel(all, m, profile, { egger: r.egger, ...t }), { ...funnel, upright: [pooled], arms: pooled }],
+    ["funnel", "funnelPlot", () => P.drawFunnel(all, m, profile, { petpeese: r.petpeese, ...t }), { ...funnel, upright: [pooled], arms: pooled }],
     ["funnel with contours", "funnelPlot", () => P.drawFunnel(all, m, profile, { contours: true, petpeese: r.petpeese, ...t }), { ...funnel, upright: [pooled], arms: 0 }],
     ["influence", "influencePlot", () => P.drawInfluencePlot(r.influence, t), { x: same, y: same, at: ofStudy(r.influence, d => d.hat, d => d.cookD) }],
     ["Baujat", "baujatPlot", () => P.drawBaujatPlot(r.baujatResult, profile, t), { x: same, y: same, at: ofStudy(r.baujatResult.points, d => d.x, d => d.influence) }],
@@ -147,7 +209,7 @@ function plots(name, theme, page) {
       rows: onPage([...r.blupResult.studies].sort((a, b) => b.yi - a.yi)).map(s => ({ name: s.label, lines: [limits(s), [s.ci_lb, s.ci_ub], [s.yi, s.blup].sort((a, b) => a - b)], ticks: [s.ci_lb, s.ci_ub], marks: [s.yi, s.blup] })) }],
     ["Q-Q", "qqPlot", () => P.drawQQPlot(r.qqResiduals, r.qqLabels, t), { x: same, y: same, at: qq.length > 2 ? qq : [] }],
     ["radial", "radialPlot", () => P.drawRadialPlot(studies, iv, profile, t), { x: same, y: same, at: ofStudy(studies, s => 1 / se(s), s => s.yi / se(s)) }],
-    type === "OR" && ["L'Abbé", "labbePlot", () => P.drawLabbe(studies, m, profile, { type, ...t }), { x: same, y: same, at: rows.map(s => [s.label, 100 * s.c / (s.c + s.d), 100 * s.a / (s.a + s.b)]) }],
+    ["OR", "RD"].includes(type) && ["L'Abbé", "labbePlot", () => P.drawLabbe(studies, m, profile, { type, ...t }), { x: same, y: same, at: rows.map(s => [s.label, 100 * s.c / (s.c + s.d), 100 * s.a / (s.a + s.b)]) }],
     ["cumulative forest", "cumulativePlot", () => P.drawCumulativeForest(r.cumResults, profile, t), { ...intervals, upright: [], rows: onPage(steps).map(s => ({ name: s.addedLabel, lines: Number.isNaN(s.ciLow) ? [] : [[s.ciLow, s.ciHigh]],
       ...(s === steps.at(-1) ? { diamond: [s.RE, s.ciLow, s.ciHigh] } : { marks: Number.isFinite(s.RE) ? [s.RE] : [] }) })) }],
     ["cumulative funnel", "cumulativeFunnelPlot", () => P.drawCumulativeFunnel(r.cumulativeStudies, r.cumResults, profile, last, t), { ...funnel, at: ofStudy(r.cumulativeStudies ?? [], yi, se), upright: [steps.at(-1)?.RE], arms: steps.at(-1)?.RE }],
@@ -161,11 +223,12 @@ function plots(name, theme, page) {
       dots: [[likelihood.tau2hat, 0]], shaded: [likelihood.ciLow, likelihood.ciHigh], curve: pairs(likelihood.grid, likelihood.ll).filter(p => Number.isFinite(p[1])) }],
     ["posterior of μ", "bayesMuPlot", () => P.drawBayesMuPosterior(r.bayesResult, { reMean: r.reMeanRef, ...t }), bayes?.muGrid && { x: same, y: same, upright: [...bayes.muCI, bayes.muMean, ...(r.reMeanRef > bayes.muGrid[0] && r.reMeanRef < bayes.muGrid.at(-1) ? [r.reMeanRef] : [])], shaded: bayes.muCI, curve: pairs(bayes.muGrid, bayes.muDensity) }],
     ["posterior of τ", "bayesTauPlot", () => P.drawBayesTauPosterior(r.bayesResult, t), bayes?.tauGrid && { x: same, y: same, upright: [...bayes.tauCI, bayes.tauMean], shaded: bayes.tauCI, curve: pairs(bayes.tauGrid, bayes.tauWeights).map(([tau, w]) => [tau, w / spacing]) }],
-    r.reg?.studiesUsed && ["bubble", null, bubble(P.drawBubble), { x: same, y: same, at: rows.map(s => [s.label, year(s), logOR(s)]) }],
-    r.reg?.studiesUsed && ["bubble with residuals", null, bubble(P.drawPartialResidualBubble), { x: same, y: same, at: rows.map((s, i) => [s.label, year(s), PARTIAL[i]]) }],
+    r.reg?.studiesUsed && ["bubble", null, bubble(P.drawBubble), { x: same, y: same, at: rows.map(s => [s.label, moderator(s), type === "OR" ? logOR(s) : Math.atanh(s.r)]) }],
+    r.reg?.studiesUsed && moderators.length > 1 && ["bubble with residuals", null, bubble(P.drawPartialResidualBubble), { x: same, y: same, at: rows.map((s, i) => [s.label, moderator(s), PARTIAL[i]]) }],
     ["traffic light", "robTrafficLight", () => P.drawRoBTrafficLight(studies, DOMAINS, r.rob, t)],
     ["risk of bias summary", "robSummary", () => P.drawRoBSummary(studies, DOMAINS, r.rob, t)],
   ]];
+  for (const plot of list) if (LINES[name]?.[plot?.[0]]) plot[3].traces = LINES[name][plot[0]];
   if (ENDS.includes(type)) for (const plot of list) for (const row of plot?.[3]?.rows ?? []) {
     const own = row.diamond?.[0] ?? row.apex ?? pooled, into = (limits, estimate) => limits.map(v => Math.min(Math.max(v, Math.min(possible[0], estimate)), Math.max(possible[1], estimate)));
     if (Array.isArray(row.ticks)) row.ticks = into(row.ticks, own);
@@ -207,7 +270,7 @@ export function drawSheet(names, themes) {
     sheet = document.body.appendChild(Object.assign(document.createElement("div"), { id: "plotSheet" }));
     sheet.style.cssText = "position:absolute;left:0;top:0;z-index:99999;display:flex;flex-wrap:wrap;gap:6px;width:1600px;align-items:flex-start;background:var(--bg-base)";
   }
-  const paged = ["forest", "BLUP", "cumulative forest", "caterpillar"];
+  const paged = ["forest", "BLUP", "cumulative forest", "caterpillar", "traffic light"];
   const jobs = names.flatMap(name => themes.flatMap(theme => Array.from({ length: Math.ceil(DATA[name].rows.length / 30) }, (_, i) => i).flatMap(page =>
     plots(name, theme, page).filter(([plot]) => !page || paged.includes(plot)).map(job => [name, theme, page, ...job]))));
   for (const [name, theme, page, plot, id, draw, where] of jobs) {
@@ -247,10 +310,10 @@ const apart = (p, q) => [p, q].some(r => [0, 1].some(i => {
 const ticks = axis => [...axis.querySelectorAll(".tick")].map(t => ({ text: t.querySelector("text")?.textContent ?? "", box: t.querySelector("line").getBoundingClientRect() })).filter(t => t.text);
 
 // The intervals, estimates and curves of a drawing against `where` (see plots()), in both directions: what must be there is, and nothing else is
-function checkShapes(svg, where, { px, py, edges, say, off }) {
+function checkShapes(svg, where, { px, py, edges, sides, say, off }) {
   const place = (el, u, v) => { const m = el.getScreenCTM(); return [m.a * u + m.c * v + m.e, m.b * u + m.d * v + m.f]; };
   const inPlot = selector => [...svg.querySelectorAll(selector)].filter(el => !el.closest(".tick"));
-  const segments = inPlot("line").map(l => ({ from: place(l, l.x1.baseVal.value, l.y1.baseVal.value), to: place(l, l.x2.baseVal.value, l.y2.baseVal.value), arm: l.matches(".funnel-arm") }));
+  const segments = inPlot("line").map(l => ({ el: l, from: place(l, l.x1.baseVal.value, l.y1.baseVal.value), to: place(l, l.x2.baseVal.value, l.y2.baseVal.value), arm: l.matches(".funnel-arm"), plain: !l.classList.length }));
   const flat = segments.filter(l => l.from[1] === l.to[1] && Math.abs(l.to[0] - l.from[0]) > 0.3).map(l => ({ y: l.from[1], at: [l.from[0], l.to[0]].sort((a, b) => a - b) }));
   const upright = segments.filter(l => l.from[0] === l.to[0] && l.from[1] !== l.to[1]).map(l => ({ y: (l.from[1] + l.to[1]) / 2, at: [l.from[0]], h: Math.abs(l.to[1] - l.from[1]) }));
   const pathPoints = p => [...p.getAttribute("d").matchAll(/-?[\d.]+(?:e[-+]?\d+)?/g)].map(Number).reduce((list, v, i) => (i % 2 ? list.at(-1).push(v) : list.push([v]), list), []);
@@ -280,6 +343,60 @@ function checkShapes(svg, where, { px, py, edges, say, off }) {
     const wrong = points.filter(([u, v], i) => off(m.a * (drawn[i]?.[0] ?? NaN) + m.e, px(u)) || off(m.d * (drawn[i]?.[1] ?? NaN) + m.f, py(v))).length;
     if (wrong || drawn.length !== points.length) say(`${what}: ${wrong} of ${points.length} points are not at their numbers (${drawn.length} are drawn)`);
   }
+  if (where.traces) {
+    // Can it be seen? A band by its fill, a line by its stroke
+    const strength = colour => colour === "none" ? 0 : +(colour.match(/^rgba.*, ([\d.]+)\)$|\/ ([\d.]+)\)$/)?.slice(1).find(Boolean) ?? 1);
+    const visible = (el, paint) => {
+      const own = getComputedStyle(el);
+      let seen = strength(own[paint]) * own[`${paint}Opacity`] * (paint === "fill" || parseFloat(own.strokeWidth) >= 0.5) * (own.visibility === "visible");
+      for (let e = el; e !== svg.parentNode; e = e.parentNode) { const { opacity, display } = getComputedStyle(e); seen *= display === "none" ? 0 : opacity; }
+      return seen > 0.05;
+    };
+    // The corners of its clip rectangle: that of this drawing, because the other plots of the sheet have the same ids
+    const clip = el => {
+      const id = el.closest("[clip-path]")?.getAttribute("clip-path").match(/#([^)"]+)/)?.[1], r = id && svg.querySelector(`[id="${id}"] rect`);
+      if (!r) return id ? [[NaN, NaN], [NaN, NaN]] : [[-Infinity, -Infinity], [Infinity, Infinity]];
+      const [x, y, w, h] = ["x", "y", "width", "height"].map(k => r[k].baseVal.value);
+      return [place(el, x, y), place(el, x + w, y + h)];
+    };
+    // The line in the legend before this text, and what must be the same as in the plot
+    const keyOf = text => {
+      let e = [...svg.querySelectorAll(".legend-text")].find(t => t.textContent === text)?.previousElementSibling;
+      while (e && !e.matches("line, .legend-text")) e = e.previousElementSibling;
+      return e?.matches("line.legend-key") ? e : null;
+    };
+    const look = el => { const { stroke, strokeDasharray } = getComputedStyle(el); return `${stroke}, dashes ${strokeDasharray}`; };
+
+    const HALF = devicePixelRatio > 1 ? 0 : 0.5;                                           // d3 draws an axis and its ticks so many px to the right and down, to make them sharp
+    // Where a line crosses the place u of one axis (i: 0 for x, 1 for y), as places on the other axis: one for a line, two for the outline of a band
+    const crossings = (points, i, u) => points.slice(1).flatMap((q, j) => { const p = points[j]; return (p[i] <= u) === (q[i] <= u) ? [] : [p[1 - i] + (u - p[i]) / (q[i] - p[i]) * (q[1 - i] - p[1 - i])]; }).sort((a, b) => a - b);
+    const drawn = [...segments.filter(l => l.plain).map(l => ({ el: l.el, at: [l.from, l.to] })),
+      ...inPlot('path[fill="none"]:not(.domain):not([transform])').map(p => ({ el: p, at: pathPoints(p).map(([u, v]) => place(p, u, v)) })),
+      ...(where.traces.some(t => t.at[0].length > 2) ? inPlot('path[stroke="none"][clip-path]').map(p => ({ el: p, at: [...pathPoints(p), pathPoints(p)[0]].map(([u, v]) => place(p, u, v)) })) : []),
+    ].filter(({ at }) => at.some(p => p[1] > sides[0] - 1) && at.some(p => p[0] < edges[1] - 1));   // not the keys of a legend, nor the right axis of the radial plot
+    const wanted = where.traces.map(({ name, key, along = "x", at, ends }) => {
+      const i = along === "y" ? 1 : 0, [on, to] = (i ? [py, px] : [px, py]).map(axis => v => axis(v) - HALF);
+      return { name, key, i, at: at.map(([u, ...v]) => [on(u), v.map(to).sort((a, b) => a - b)]), ends: ends ? ends.map(on) : (i ? sides : edges).map(v => v - HALF) };
+    });
+    // The greatest distance in px between a line and the numbers, at the places and at its ends
+    const distance = (points, { i, at, ends }) => {
+      const us = points.map(p => p[i]), beyond = [Math.min(...us), Math.max(...us)].map((u, j) => Math.abs(u - ends[j]));
+      return Math.max(...beyond, ...at.flatMap(([u, vs]) => { const found = crossings(points, i, u); return found.length === vs.length ? found.map((v, j) => Math.abs(v - vs[j])) : [Infinity]; }));
+    };
+    for (const line of wanted) {
+      const { el, by } = drawn.map(d => ({ el: d.el, by: distance(d.at, line) })).reduce((a, b) => b.by < a.by ? b : a, { by: Infinity }), wrong = text => say(`line "${line.name}": ${text}`);
+      if (!(by < 1)) { wrong(by === Infinity ? "not there" : `${by.toFixed(1)} px from its numbers`); continue; }
+      if (!visible(el, line.at[0][1].length > 1 ? "fill" : "stroke")) wrong("it cannot be seen");
+      const [from, to] = clip(el), within = (v, a, b) => v >= a - 1 && v <= b + 1, places = line.at.flatMap(([u, vs]) => vs.map(v => line.i ? [v, u] : [u, v]));
+      if (!places.every(([u, v]) => within(u, ...edges) && within(v, ...sides))) wrong("outside the plot, so it cannot be seen");
+      if (!places.every(([u, v]) => within(u, from[0], to[0]) && within(v, from[1], to[1]))) wrong("cut off by its clip path");
+      if (!line.key) continue;
+      const key = keyOf(line.key);
+      if (!key) wrong(`"${line.key}" is not in the legend`);
+      else if (look(key) !== look(el)) wrong(`${look(el)}, but in the legend ${look(key)}`);
+    }
+    if (drawn.length !== wanted.length) say(`${drawn.length} lines and bands instead of ${wanted.length}`);
+  }
 
   if (!where.rows) return;
   const [least, most] = where.possible, beyond = v => v < least || v > most || Math.abs(v) === Infinity, clamp = v => beyond(v) ? edges[v > most || v === Infinity ? 1 : 0] : px(v);
@@ -291,9 +408,12 @@ function checkShapes(svg, where, { px, py, edges, say, off }) {
   const polygons = inPlot("polygon").map(p => { const at = [...p.points].map(q => place(p, q.x, q.y)), xs = at.map(q => q[0]), ys = at.map(q => q[1]), top = Math.min(...ys);
     return { y: (top + Math.max(...ys)) / 2, apex: at.find(q => q[1] === top)[0], left: Math.min(...xs), right: Math.max(...xs) }; });
   const arrows = inPlot(".open-end").map(p => { const [tip, back] = pathPoints(p).map(([u, v]) => place(p, u, v)); return { y: tip[1], at: [tip[0], back[0]] }; });
+  // A name that is cut off ends with "…", and keeps the dagger after that
+  const DAGGER = / †$/, cut = (text, name) => { const [t, n] = [text, name].map(s => s.replace(DAGGER, ""));
+    return DAGGER.test(text) === DAGGER.test(name) && t.endsWith("…") && n.startsWith(t.slice(0, -1).trimEnd()); };
   const used = new Set();
   for (const row of where.rows) {
-    const name = row.name && names.find(n => !used.has(n) && (n.text === row.name || (row.below && n.text.startsWith(row.name)) || (n.text.endsWith("…") && row.name.startsWith(n.text.slice(0, -1).trimEnd()))));
+    const name = row.name && names.find(n => !used.has(n) && (n.text === row.name || (row.below && n.text.startsWith(row.name)) || cut(n.text, row.name)));
     if (row.name && !name) { say(`${row.name}: no such row`); continue; }
     used.add(name);
     const what = row.name ?? "pooled result", height = row.name ? name.y - (row.below ?? 0) : polygons[0]?.y ?? NaN, here = list => list.filter(e => Math.abs(e.y - height) < 5), at = list => here(list).map(e => e.at);
@@ -369,7 +489,7 @@ export function auditSheet() {
       if (bars.length ? bins.some((b, i) => off(bars[i].top, py(b.count / k)) || off(bars[i].bottom, zero) || off(middle(bars[i])[0], middle(x.ticks[i].box)[0])) : k > 0) say("the bars are not as high as the shares");
       if (curve && expected33.some((v, i) => off(m.f + m.d * curve.points[i].y, py(v)))) say("the 33% curve is not at its values");
     }
-    if (where?.x && x) checkShapes(svg, where, { px, py, edges: [x.line.left, x.line.right], say, off });
+    if (where?.x && x) checkShapes(svg, where, { px, py, edges: [x.line.left, x.line.right], sides: y && [y.line.top, y.line.bottom], say, off });
     if (y && y.line.height < 150) say(`${Math.round(y.line.height)} px left for the plot`);
   }
   return problems;

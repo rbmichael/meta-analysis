@@ -35,8 +35,8 @@
 //     Returns { totalPages }.
 //
 //   drawFunnel(studies, m, profile, options)
-//     Funnel plot (effect vs. SE) with optional Egger regression line.
-//     options: { egger, contours, petpeese }
+//     Funnel plot (effect vs. SE) with optional lines of FAT-PET and PEESE.
+//     options: { contours, petpeese }
 //
 //   drawInfluencePlot(influence)
 //     Influence diagnostics plot (Cook's D, hat values, DFFITS per study).
@@ -119,7 +119,7 @@
 //   clearAndSelectSVG() — select + clear an SVG; used at the top of each function
 //   styleAxis()         — apply stroke/fill/fontFamily to a D3 axis group
 //   paginate()          — slice an array to one page + return pagination metadata
-//   attachTooltip()     — wire mousemove/mouseout tooltip onto a D3 selection
+//   attachTooltip()     — the points of a plot: tooltip, name and keys (one Tab stop per plot)
 //
 // Dependencies: utils.js, constants.js, plotThemes.js, plotHelpers.js (widths, axes, labels), D3 (global)
 // =============================================================================
@@ -129,7 +129,7 @@ import { Z_95 } from "../core/constants.js";
 import { PLOT_THEMES, ROB_COLORS, ROB_BORDERS, BW_DASHES } from "./plotThemes.js";
 import { rcsBasis, studyWeights, validStudies } from "../stats/analysis.js";
 import { fmt, fmtEst, fmtInterval, fmtLevel, fmtP_APA, fmtPct, fmtWeight } from "../core/format.js";
-import { GLMM_MARKER_NOTE, sdScaleNote, ciMethodName, seName } from "../io/sections.js";
+import { GLMM_MARKER_NOTE, ESTIMATE_MARK, forestEstimateNote, estimatedPointName, hasEstimates, sdScaleNote, ciMethodName, seName } from "../io/sections.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { textWidth, fitText, nameColumn, effectDomain, cutDomain, effectTicks, tickLabel, placeLabels } from "./plotHelpers.js";
 
@@ -300,14 +300,44 @@ function hideOnMouseOut(sel, tt) {
     .on("mouseout", event => { if (!(touch && document.activeElement === event.currentTarget)) tt.style("opacity", 0); });
 }
 
+// One Tab stop per plot: of the points of an <svg>, the one visited last (at first the first one) has tabindex 0 and
+// the others -1. The arrow keys, Home and End go from point to point (movePointFocus). The stop of each <svg> is kept
+// here, so that no point has to search for it; after a redraw it is no longer in the plot, and there is a new one.
+const pointStops = new WeakMap();
+
+function setPointStop(node) {
+  const svg = node.ownerSVGElement;
+  pointStops.get(svg)?.setAttribute("tabindex", -1);
+  node.setAttribute("tabindex", 0);
+  pointStops.set(svg, node);
+}
+
+// How far a key goes, in the order of the document
+const POINT_KEYS = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1, Home: -Infinity, End: Infinity };
+
+// At the first and the last point the focus stays. preventDefault() keeps the page from scrolling, and tells the page's
+// own handler that ← and → are not for the pages of the forest plot.
+function movePointFocus(event) {
+  const step = POINT_KEYS[event.key];
+  if (step === undefined || event.ctrlKey || event.altKey || event.metaKey) return;
+  event.preventDefault();
+  const points = [...event.currentTarget.ownerSVGElement.querySelectorAll("[tabindex]")];
+  points[Math.max(0, Math.min(points.length - 1, points.indexOf(event.currentTarget) + step))].focus();
+}
+
 // attachTooltip(sel, htmlFn)
-// Wires mousemove/mouseout D3 tooltip handlers onto a selection `sel`.
+// Makes the elements of a selection `sel`, already in their <svg>, the points of a plot: a tooltip for the mouse and
+// for the keyboard, the same text as their name, and the keys above.
 // htmlFn(d) — called with the datum; returns the tooltip HTML string.
 // Returns `sel` for chaining.
 function attachTooltip(sel, htmlFn) {
   const tt = selTooltip();
+  sel.each(function () {
+    const svg = this.ownerSVGElement, stop = pointStops.get(svg);
+    if (stop && svg.contains(stop)) this.setAttribute("tabindex", -1);
+    else setPointStop(this);
+  });
   return hideOnMouseOut(sel, tt)
-    .attr("tabindex", 0)
     .attr("role", "img")
     .attr("aria-label", d => pointName(htmlFn(d)))
     .on("mousemove", (event, d) => showTooltip(tt, htmlFn(d), event.pageX + TOOLTIP_OFFSET.x, event.pageY + TOOLTIP_OFFSET.y))
@@ -315,8 +345,12 @@ function attachTooltip(sel, htmlFn) {
       const rect = event.target.getBoundingClientRect();
       showTooltip(tt, htmlFn(d), rect.right + window.scrollX + TOOLTIP_OFFSET.x, rect.top + window.scrollY + TOOLTIP_OFFSET.y);
     })
+    .on("focus.stop", event => setPointStop(event.currentTarget))        // also by a click or a tap
     .on("blur",    () => tt.style("opacity", 0))
-    .on("keydown", (event) => { if (event.key === "Escape") tt.style("opacity", 0); });
+    .on("keydown", (event) => {
+      if (event.key === "Escape") tt.style("opacity", 0);
+      else movePointFocus(event);
+    });
 }
 
 // The text of a tooltip on one line, as the name of its point for screen readers
@@ -325,11 +359,12 @@ function pointName(html) {
   return html.replace(/<br\s*\/?>/g, ", ").replace(/<[^>]*>/g, "").replace(/&(lt|gt|quot|#39|#x27|nbsp|amp);/g, (_, e) => ENTITIES[e]);
 }
 
-// setName(sel, name, maxPx, px, T, bold)
-// Writes a name into a text element. If it is cut off ("…"), the mouse shows it in full.
-function setName(sel, name, maxPx, px, T, bold = false) {
-  const text = fitText(name, maxPx, px, { bold, family: T.fontFamily });
-  sel.text(text);
+// setName(sel, name, maxPx, px, T, bold, mark)
+// Writes a name into a text element. If it is cut off ("…"), the mouse shows it in full. A mark stands after the name, also after a cut one.
+function setName(sel, name, maxPx, px, T, bold = false, mark = "") {
+  const font = { bold, family: T.fontFamily };
+  const text = fitText(name, maxPx - (mark && textWidth(mark, px, font)), px, font);
+  sel.text(text + mark);
   if (text === name) return sel;
   const tt = selTooltip();
   return sel.attr("class", "cut-name").style("cursor", "help")
@@ -555,8 +590,8 @@ const bubbleRadius = (size, sizeMax) => Math.max(3, BUBBLE_RMAX * Math.sqrt(size
 const noBubbleNumbers = reg => !!reg.isGLMM && (reg.rankDeficient || !reg.convergence.converged);
 
 // Weighted mean of column i of the design matrix. NaN for an interaction (a×b): the slope then depends on the other
-// moderator, so no single line or band describes it.
-const columnMean = (reg, i, studies, valid, w, wSum) => reg.colNames[i].includes("×") ? NaN
+// moderator, so no single line or band describes it. Not told by the name: a moderator or a category may have a × in its own
+const columnMean = (reg, i, studies, valid, w, wSum) => reg.modTests.some(t => t.interaction && t.colIdxs.includes(i)) ? NaN
   : valid.reduce((sum, s, k) => sum + w[k] * reg.Xf[studies.indexOf(s)][i], 0) / wSum;
 
 // Delta-method SE factory — identical implementation in both bubble functions.
@@ -886,10 +921,10 @@ export function drawPartialResidualBubble(studies, reg, mod, container, options 
 //   (last page) diamond(s) → PI bracket → heterogeneity annotation
 // -----------------------------------------------------------------------------
 // ── Forest plot sub-renderers ────────────────────────────────────────────────
-// All accept a render context: ctx = { svg, x, L, T, profile }
+// All accept a render context: ctx = { svg, x, L, T, profile, marked }. marked: the studies with an estimated mean or SD.
 
 function forestDrawStudyRows(ctx, pageStudies, studies, studyCrit, widthCiLabel, ciMethodLabel, yPos, weights) {
-  const { svg, x, L, T, profile } = ctx;
+  const { svg, x, L, T, profile, marked } = ctx;
   const wMax = d3.max(studies, d => weights.get(d));
   const half = d => Math.max(1.5, 1.3 * L.boxHalf * Math.sqrt(weights.get(d) / wMax));   // half the side: area ∝ weight
   const ends = d => endsOf(profile, d.yi, d.yi - studyCrit * d.se, d.yi + studyCrit * d.se);
@@ -919,19 +954,20 @@ function forestDrawStudyRows(ctx, pageStudies, studies, studyCrit, widthCiLabel,
       const lo_disp = profile.transform(d.yi - studyCrit * d.se);
       const hi_disp = profile.transform(d.yi + studyCrit * d.se);
       return `${escapeHTML(d.label)}<br>Effect: ${fmtEst(ef_disp)}<br>` +
-        `${widthCiLabel} (${ciMethodLabel}): ${fmtInterval(lo_disp, hi_disp)}`;
+        `${widthCiLabel} (${ciMethodLabel}): ${fmtInterval(lo_disp, hi_disp)}` +
+        (marked.has(d) ? `<br>${estimatedPointName(profile)}` : "");
     }
   );
 }
 
 function forestDrawStudyLabels(ctx, pageStudies, yPos) {
-  const { svg, L, T } = ctx;
+  const { svg, L, T, marked } = ctx;
   pageStudies.forEach(d => {
     setName(svg.append("text")
       .attr("x", L.labelW - 8).attr("y", yPos.get(d) + 4)
       .attr("text-anchor", "end")
       .style("font-size", L.labelFontSize).style("font-family", T.fontFamily)
-      .attr("fill", d.filled ? T.fgMuted : T.fg), d.label ?? "", L.labelW - 12, L.labelPx, T);
+      .attr("fill", d.filled ? T.fgMuted : T.fg), d.label ?? "", L.labelW - 12, L.labelPx, T, false, marked.has(d) ? ESTIMATE_MARK : "");
   });
 }
 
@@ -1166,7 +1202,9 @@ export function drawForest(studies, m, options = {}) {
   L.plotW = 440; L.headerH = 28; L.labelPx = parseFloat(L.labelFontSize);
 
   const pooledNames = [fixedName, showBoth ? "Random" : showRE ? "Random-effects" : "Fixed-effect"];
-  L.labelW  = Math.max(nameColumn(studies.map(d => d.label ?? ""), L.labelPx, T, { min: 70, gap: 16 }), nameColumn(pooledNames, L.labelPx, T, { min: 70, gap: 16, bold: true }));
+  // Studies with a mean or SD from a median, quartiles or range. Not those that trim-and-fill adds, which are copies.
+  const marked = new Set(studies.filter(d => !d.filled && hasEstimates(d, profile)));
+  L.labelW  = Math.max(nameColumn(studies.map(d => (d.label ?? "") + (marked.has(d) ? ESTIMATE_MARK : "")), L.labelPx, T, { min: 70, gap: 16 }), nameColumn(pooledNames, L.labelPx, T, { min: 70, gap: 16, bold: true }));
   // No column of weights with a GLMM. Wider if the numbers need it
   const numbersW = Math.max(...[...studies.map(d => [d.yi, d.yi - studyCrit * d.se, d.yi + studyCrit * d.se]), [m.RE, m.ciLow, m.ciHigh], [m.FE, feCiLow, feCiHigh]]
     .map(row => { const [e, lo, hi] = row.map(profile.transform); return textWidth(`${fmtEst(e)} ${fmtInterval(lo, hi)}`, parseFloat(L.annotFontSize), { family: T.fontFamily }); }));
@@ -1204,6 +1242,8 @@ export function drawForest(studies, m, options = {}) {
   L.piY        = showBoth ? L.studyY1 + 60 : L.studyY1 + 44;
   L.hetY       = showBoth ? L.studyY1 + 98 : L.studyY1 + 80;
   L.annotX0    = L.labelW + L.plotW;
+  const hasMarked = pageStudies.some(d => marked.has(d));
+  if (hasMarked) L.totalH += 16;                                        // for the line that says what the mark means
 
   setSvgSize(svg, L.totalW, L.totalH);
   if (T.bg && T.bg !== "transparent") {
@@ -1226,7 +1266,7 @@ export function drawForest(studies, m, options = {}) {
   const x = d3.scaleLinear().domain(d3.extent(domainVals)).nice().range([L.labelW, L.labelW + L.plotW]);
   x.domain(cutDomain(x.domain(), profile, [...studies.map(d => d.yi), m.RE, m.FE]));
 
-  const ctx = { svg, x, L, T, profile };
+  const ctx = { svg, x, L, T, profile, marked };
 
   // ----------- TITLE -----------
   svg.append("text")
@@ -1266,6 +1306,10 @@ export function drawForest(studies, m, options = {}) {
   }
 
   forestDrawStudyLabels(ctx, pageStudies, yPos);
+  if (hasMarked) svg.append("text").attr("class", "estimate-note")
+    .attr("x", 8).attr("y", L.totalH - 5)
+    .style("font-size", L.annotFontSize).style("font-family", T.fontFamily)
+    .attr("fill", T.fgMuted).text(forestEstimateNote(profile));
   const hY = L.headerH / 2 + 5;
   forestDrawColumnHeaders(ctx, separators, hY);
   forestDrawAnnotations(ctx, pageStudies, yPos, studyCrit, m, showFE, showRE, showBoth, feCiLow, feCiHigh, hY, widthCiLabel, m.isGLMM ? null : weights, isLastPage);
@@ -1376,26 +1420,6 @@ function funnelDrawStudies(svg, studies, x, y, dotFill, dotStroke, dotFillImp, d
     d => `<b>${escapeHTML(d.label ?? "")}</b><br>Effect: ${fmtEst(profile.transform(d.yi))}<br>${seName(profile)}: ${fmtEst(d.se)}${d.filled ? "<br><i>(imputed)</i>" : ""}`);
 }
 
-function funnelDrawEggerLine(svg, egger, studies, x, y, T, clipId) {
-  if (!egger || !isFinite(egger.slope)) return;
-  const seMin = d3.min(studies, d => d.se);
-  const seMax = d3.max(studies, d => d.se);
-  if (seMin === seMax) return;
-  const lineData = d3.range(seMin, seMax, (seMax - seMin) / 50).map(se => ({
-    yi_hat: egger.intercept * se + egger.slope,
-    se,
-  }));
-  const eggerDash = T.useBwShapes ? BW_DASHES[2] : "4,2";
-  svg.append("path")
-    .datum(lineData)
-    .attr("fill", "none")
-    .attr("stroke", T.colorError)
-    .attr("stroke-width", 2)
-    .attr("stroke-dasharray", eggerDash)
-    .attr("clip-path", `url(#${clipId})`)
-    .attr("d", d3.line().x(d => x(d.yi_hat)).y(d => y(d.se)));
-}
-
 // Draw FAT-PET line and PEESE curve on funnel plot.
 // FAT-PET is a straight line: yi = fat.intercept + fat.slope * se
 // PEESE is a parabola:        yi = peese.intercept + peese.slope * vi = peese.intercept + peese.slope * se²
@@ -1467,11 +1491,9 @@ function funnelDrawAxesAndLabels(svg, x, y, margin, H, iW, iH, profile, borderCl
     .text("Standard Error");
 }
 
-// Keys of the significance bands and of the lines of Egger's test, FAT-PET and PEESE, for a legend between title and plot
-function funnelLegend(BANDS, egger, petpeese, T) {
+// Keys of the significance bands and of the lines of FAT-PET and PEESE, for a legend between title and plot
+function funnelLegend(BANDS, petpeese, T) {
   const items = [];
-  if (egger && isFinite(egger.slope))
-    items.push({ text: "Egger", line: { stroke: T.colorError, dash: T.useBwShapes ? BW_DASHES[2] : "4,2", width: 2 } });
   if (petpeese) {
     const { fat, peese, usePeese } = petpeese;
     if (isFinite(fat?.intercept) && isFinite(fat?.slope))
@@ -1500,11 +1522,10 @@ function funnelBands(contours, T) {
 }
 
 // ================= FUNNEL =================
-// drawFunnel(studies, m, egger, profile, options)
+// drawFunnel(studies, m, profile, options)
 //
 // studies  — study objects with .yi (effect), .se (standard error), .filled flag
 // m        — pooled result object; uses its pooled estimate for the funnel and the vertical line
-// egger    — eggerTest() result { intercept, slope, p }; null to suppress line
 // profile  — effect-type profile with .label, .transform, .isLog
 // options  — { contours: false }
 //              contours: true  draws four significance bands (Peters et al. 2008)
@@ -1524,11 +1545,10 @@ function funnelBands(contours, T) {
 //                         [contour mode] from the null, as the bands.
 //   2. Pooled line      — vertical dashed accent line at the pooled estimate.
 //   3. Study circles    — filled for real studies, hollow for trim-and-fill imputed.
-//   4. Egger line       — red dashed regression line when egger.slope is finite.
+//   4. FAT-PET and PEESE lines, with options.petpeese. FAT-PET is also the line of Egger's test: the same regression.
 //   5. Axes + labels    — bottom x (effect measure) and left y ("Standard Error").
 //   6. Legend between title and plot: the bands with their p-values, and the lines.
 export function drawFunnel(studies, m, profile, options = {}) {
-  const egger = options.egger ?? null;
   profile = profile || { transform: x => x };
   const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
   const svg = initSvg("#funnelPlot", "Funnel plot", T);
@@ -1538,9 +1558,7 @@ export function drawFunnel(studies, m, profile, options = {}) {
   // ---- Layout ----
   const contours = !!options.contours;
   const { bgColor, BANDS } = funnelBands(contours, T);
-  // FAT-PET is algebraically identical to Egger (same WLS regression, swapped labels),
-  // so draw the Egger line only when FAT-PET is not present.
-  const W = 500, legend = legendRows(funnelLegend(BANDS, options.petpeese ? null : egger, options.petpeese ?? null, T), W - 40);
+  const W = 500, legend = legendRows(funnelLegend(BANDS, options.petpeese ?? null, T), W - 40);
   const margin = { top: legendTop(legend) + 5, right: 20, bottom: 52, left: 60 };
   const H = 400 + legend.length * LEGEND_ROW_H;
   const iW = W - margin.left - margin.right;
@@ -1593,7 +1611,6 @@ export function drawFunnel(studies, m, profile, options = {}) {
   if (isFinite(pooled)) funnelDrawPooledLine(svg, x, y, seMax, pooled, T);
   funnelDrawStudies(svg, studies, x, y, dotFill, dotStroke, dotFillImp, dotStrImp, profile);
   if (options.petpeese) funnelDrawPeeseLines(svg, options.petpeese, studies, x, y, T, _funnelClipId);
-  else funnelDrawEggerLine(svg, egger, studies, x, y, T, _funnelClipId);
   funnelDrawAxesAndLabels(svg, x, y, margin, H, iW, iH, profile, borderClr, fgColor);
   drawLegendRows(svg, legend, margin.left + iW / 2, T);
 
@@ -1754,7 +1771,8 @@ export function drawInfluencePlot(influence, options = {}) {
 
 // ================= CUMULATIVE FOREST =================
 // Draws a cumulative meta-analysis plot: each row shows the pooled RE
-// estimate and 95% CI after adding one more study in accumulation order.
+// estimate and CI after adding one more study in accumulation order, and
+// prints both at the right (level: options.ciLabel).
 // The final row uses a diamond marker; earlier rows use filled circles.
 //
 // Parameters:
@@ -1768,16 +1786,23 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
 
   const rowH       = 22;
   const leftMargin = nameColumn(cumulativeResults.map(r => r.addedLabel ?? ""), 11, T, { min: 70 });
-  const margin = { top: 40, right: 90, bottom: 46, left: leftMargin };
   const plotW  = 580;
-  const totalW = margin.left + plotW + margin.right;
 
   // Positions are on the analysis scale, as in the forest plot (so a log axis for ratios); numbers are back-transformed.
   const rows = cumulativeResults.map(r => {
     const re_disp = profile.transform(r.RE);
     const ci      = { lb: profile.transform(r.ciLow), ub: profile.transform(r.ciHigh) };
-    return { ...r, re_disp, lo_disp: ci.lb, hi_disp: ci.ub };
+    const text    = Number.isNaN(re_disp) ? fmtEst(re_disp) : `${fmtEst(re_disp)} ${fmtInterval(ci.lb, ci.ub)}`;   // a step without an estimate: —
+    return { ...r, re_disp, lo_disp: ci.lb, hi_disp: ci.ub, text };
   });
+  const heading = `Effect [${options.ciLabel ?? "95% CI"}]`;
+
+  // Room for the numbers at the right: as the widest of all steps needs, so that all pages are equally wide
+  const family = T.fontFamily;
+  const textW  = Math.max(textWidth(heading, parseFloat(FONT_SIZE.axisLabel), { family }),
+    ...rows.map(r => textWidth(r.text, parseFloat(FONT_SIZE.tickLabel), { family })));
+  const margin = { top: 40, right: Math.ceil(textW) + 12, bottom: 46, left: leftMargin };
+  const totalW = margin.left + plotW + margin.right;
 
   // ---- Pagination ----
   const { page, pageSize, totalPages, items: pageRows } = paginate(rows, options);
@@ -1814,6 +1839,13 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
     .attr("fill", T.fg)
     .style("font-size", FONT_SIZE.title).style("font-weight", "600")
     .text(`Cumulative meta-analysis — k = ${k}${pageNote}`);
+
+  // Heading of the numbers at the right
+  svg.append("text")
+    .attr("x", margin.left + plotW + 6).attr("y", margin.top - 6)
+    .style("font-size", FONT_SIZE.axisLabel)
+    .attr("fill", T.fgMuted)
+    .text(heading);
 
   // Null reference line (0 on the analysis scale, so 1 for OR/RR), if it is within the axis
   if (showsReference(xScale, profile)) {
@@ -1868,12 +1900,12 @@ export function drawCumulativeForest(cumulativeResults, profile, options = {}) {
       }
     }
 
-    // RE value text (right of plot)
+    // Estimate and CI (right of plot)
     svg.append("text")
       .attr("x", margin.left + plotW + 6).attr("y", margin.top + cy + 4)
       .style("font-size", FONT_SIZE.tickLabel)
       .attr("fill", colour)
-      .text(fmtEst(r.re_disp));
+      .text(r.text);
 
     // Invisible hit rect for tooltip
     const hitX1 = Math.min(x1 ?? cx ?? 0, cx ?? 0);
@@ -2622,8 +2654,6 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
   const allCiHighs = sorted.map(s => s.yi + crit * (s.se || Math.sqrt(s.vi)));
   const x = d3.scaleLinear().domain(cutDomain(effectDomain([...allCiLows, ...allCiHighs, pooled], { pad: 0.08, reference: hasReference(profile) }), profile, [...sorted.map(s => s.yi), pooled])).range([0, iW]);
 
-  const tooltip = selTooltip();
-
   // ---- Null reference line (dashed) ----
   if (showsReference(x, profile)) g.append("line")
     .attr("x1", x(0)).attr("x2", x(0))
@@ -2676,24 +2706,13 @@ export function drawCaterpillarPlot(studies, m, profile, options = {}) {
     // Point estimate: a circle, or the marker of the group
     const tip = `<b>${escapeHTML(s.label)}</b><br>Effect: ${fmtEst(profile.transform(s.yi))} ${fmtInterval(profile.transform(lo), profile.transform(hi))}`
       + `<br>${seName(profile)}: ${fmtEst(s.se || Math.sqrt(s.vi))}${s.filled ? "<br><i>(imputed)</i>" : ""}`;
-    const showTip = (x0, y0) => showTooltip(tooltip, tip, x0, y0);
     const mark = symbol.index
       ? g.append("path").attr("transform", `translate(${x(s.yi)},${cy})`).attr("d", bwSymbolPath(symbol.index, s.filled ? 24 : 40))
       : g.append("circle").attr("cx", x(s.yi)).attr("cy", cy).attr("r", s.filled ? 2.5 : 3.2);
-    hideOnMouseOut(mark, tooltip)
+    attachTooltip(mark, () => tip)
       .attr("fill", symbol.fill)
       .attr("fill-opacity", s.filled ? 0.40 : 1)
-      .attr("stroke", symbol.fill === T.bg ? symbol.stroke : null)
-      .attr("tabindex", 0)
-      .attr("role", "img")
-      .attr("aria-label", pointName(tip))
-      .on("mousemove", (event) => showTip(event.pageX + TOOLTIP_OFFSET.x, event.pageY + TOOLTIP_OFFSET.y))
-      .on("focus", (event) => {
-        const rect = event.target.getBoundingClientRect();
-        showTip(rect.right + window.scrollX + TOOLTIP_OFFSET.x, rect.top + window.scrollY + TOOLTIP_OFFSET.y);
-      })
-      .on("blur",    () => tooltip.style("opacity", 0))
-      .on("keydown", (event) => { if (event.key === "Escape") tooltip.style("opacity", 0); });
+      .attr("stroke", symbol.fill === T.bg ? symbol.stroke : null);
 
     // Study label (left margin)
     setName(g.append("text")
@@ -3281,15 +3300,26 @@ function drawRobLegend(svg, items, cx, y, T, emptyBar = false) {
   }
 }
 
+const ROB_TITLE_H = 24;
+function drawRobTitle(svg, text, width, T) {
+  svg.append("text")
+    .attr("x", width / 2).attr("y", 20)
+    .attr("text-anchor", "middle")
+    .attr("fill", T.fg)
+    .style("font-size", FONT_SIZE.title).style("font-weight", "600")
+    .text(text);
+}
+
 // ── drawRoBTrafficLight ──────────────────────────────────────────────────────
 // Traffic-light grid: studies (rows) × domains (columns), coloured circles.
 // studies  — array of study objects (used for labels)
 // domains  — string[]
 // robData  — { [studyLabel]: { [domain]: string } }  ("Low"|"Some concerns"|"High"|"NI"|"")
+// Paginated: options { pageSize, page }. Returns { totalPages }. Domain names and legend are on every page.
 export function drawRoBTrafficLight(studies, domains, robData, options = {}) {
   const T = PLOT_THEMES[options.theme] ?? PLOT_THEMES["default"];
   const svg = initSvg("#robTrafficLight", "Risk of bias traffic light", T);
-  if (!studies || !domains || domains.length === 0) { drawNoDataPlaceholder(svg, +svg.attr("width") || 500, +svg.attr("height") || 300); return; }
+  if (!studies || !domains || domains.length === 0) { drawNoDataPlaceholder(svg, +svg.attr("width") || 500, +svg.attr("height") || 300); return { totalPages: 1 }; }
 
   const CELL_W   = 44;
   const CELL_H   = 22;
@@ -3297,16 +3327,21 @@ export function drawRoBTrafficLight(studies, domains, robData, options = {}) {
 
   const k        = studies.length;
   const d        = domains.length;
+  const { page, totalPages, items: pageStudies } = paginate(studies, options);
+  const title    = n => `Risk of bias — k = ${k}${totalPages > 1 ? ` (page ${n} of ${totalPages})` : ""}`;
 
+  // Widths come from all studies, so that the pages are equally wide
   const LEFT = nameColumn(studies.map(s => s.label ?? s.study ?? ""), 11, T);
 
   // Room above and at the right for the domain labels, which go up at 45 degrees
   const domainText = domains.map(dom => fitText(dom, 240, 11, { family: T.fontFamily }));
   const slant      = domainText.map(text => textWidth(text, 11, { family: T.fontFamily }) * Math.SQRT1_2 + 8);
-  const TOP        = Math.max(40, Math.ceil(Math.max(...slant)) + 12);
+  const TOP        = ROB_TITLE_H + Math.max(30, Math.ceil(Math.max(...slant)) + 12);
   const legend     = robLegendItems(studies.some(s => domains.some(dom => !robRating(robData, s, dom))));
-  const svgW       = Math.ceil(Math.max(robLegendW(legend) + 20, LEFT + d * CELL_W + 10, ...slant.map((w, di) => LEFT + (di + 0.5) * CELL_W + w + 6)));
-  const svgH     = TOP + k * CELL_H + LEGEND_H + 10 + (T.signalColorNote ? 14 : 0);
+  const titleW     = textWidth(title(totalPages), 12, { bold: true, family: T.fontFamily });
+  const svgW       = Math.ceil(Math.max(titleW + 20, robLegendW(legend) + 20, LEFT + d * CELL_W + 10, ...slant.map((w, di) => LEFT + (di + 0.5) * CELL_W + w + 6)));
+  const rowsH    = pageStudies.length * CELL_H;
+  const svgH     = TOP + rowsH + LEGEND_H + 10 + (T.signalColorNote ? 14 : 0);
 
   setSvgSize(svg, svgW, svgH);
 
@@ -3315,6 +3350,7 @@ export function drawRoBTrafficLight(studies, domains, robData, options = {}) {
       .attr("width", svgW).attr("height", svgH).attr("fill", T.bg);
   }
   svg.style("font-family", T.fontFamily);
+  drawRobTitle(svg, title(page + 1), svgW, T);
 
   // ── Domain header labels (rotated −45°) ──
   domains.forEach((dom, di) => {
@@ -3327,7 +3363,7 @@ export function drawRoBTrafficLight(studies, domains, robData, options = {}) {
   });
 
   // ── Rows ──
-  studies.forEach((s, si) => {
+  pageStudies.forEach((s, si) => {
     const label = s.label ?? s.study ?? "";
     const cy    = TOP + si * CELL_H + CELL_H / 2;
 
@@ -3349,7 +3385,7 @@ export function drawRoBTrafficLight(studies, domains, robData, options = {}) {
   });
 
   // ── Legend ──
-  drawRobLegend(svg, legend, svgW / 2, TOP + k * CELL_H + 18, T);
+  drawRobLegend(svg, legend, svgW / 2, TOP + rowsH + 18, T);
 
   if (T.signalColorNote) {
     svg.append("text")
@@ -3360,6 +3396,7 @@ export function drawRoBTrafficLight(studies, domains, robData, options = {}) {
       .style("font-size", FONT_SIZE.annot)
       .text(T.signalColorNote);
   }
+  return { totalPages };
 }
 
 // ── drawRoBSummary ───────────────────────────────────────────────────────────
@@ -3377,15 +3414,16 @@ export function drawRoBSummary(studies, domains, robData, options = {}) {
 
   const BAR_H    = 22;
   const BAR_GAP  = 6;
-  const TOP      = 20;
+  const TOP      = 20 + ROB_TITLE_H;
   const LEGEND_H = 30;
   const RIGHT    = 20;
 
-  const d   = domains.length;
+  const d     = domains.length;
+  const title = `Risk-of-bias summary — k = ${studies.length}`;
 
   const LEFT   = nameColumn(domains, 11, T);
   const legend = robLegendItems(studies.some(s => domains.some(dom => !robRating(robData, s, dom))));
-  const svgW   = Math.ceil(Math.max(LEFT + 320, robLegendW(legend) + 20));
+  const svgW   = Math.ceil(Math.max(LEFT + 320, robLegendW(legend) + 20, textWidth(title, 12, { bold: true, family: T.fontFamily }) + 20));
   const svgH = TOP + d * (BAR_H + BAR_GAP) + LEGEND_H + 10 + (T.signalColorNote ? 14 : 0);
 
   setSvgSize(svg, svgW, svgH);
@@ -3395,6 +3433,7 @@ export function drawRoBSummary(studies, domains, robData, options = {}) {
       .attr("width", svgW).attr("height", svgH).attr("fill", T.bg);
   }
   svg.style("font-family", T.fontFamily);
+  drawRobTitle(svg, title, svgW, T);
 
   const barW = svgW - LEFT - RIGHT;
   const xScale = d3.scaleLinear().domain([0, 1]).range([0, barW]);

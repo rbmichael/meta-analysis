@@ -17,6 +17,9 @@ import { computeStudies, runAnalysisHeadless } from "../analysis-headless.js";
 import { meta, influenceDiagnostics, baujat, blupMeta, pCurve, pUniform,
          metaRegression, profileLikTau2, bayesMeta, cumulativeMeta, compute } from "../../stats/analysis.js";
 import { goshCompute } from "../../stats/gosh.js";
+import { effectProfiles } from "../../core/profiles.js";
+import { regressionBubbleNote } from "../../io/sections.js";
+import { textWidth } from "../../plots/plotHelpers.js";
 import {
   drawForest, drawFunnel,
   drawBubble, drawPartialResidualBubble,
@@ -213,6 +216,56 @@ function drawingChecks(expect) {
   setTooltipElement(null);
   expect('a name that is cut off is in the tooltip', !!cut && cut.textContent.endsWith('…') && tooltip.textContent === long);
 
+  console.log('--- Estimated means and SDs ---');
+  // converted: as collectStudies() in ui-table.js gives it
+  const from = source => ({ converted: [{ key: '1', meanFrom: source, sdFrom: source }] });
+  const mdRows = n => Array.from({ length: n }, (_, i) => ({ label: `S${i + 1}`, n1: 40, m1: 11 + i / n, sd1: 3, n2: 40, m2: 10, sd2: 3 }));
+  const names = () => texts('#forestPlot').filter(t => t.endsWith(' †')), notes = () => texts('#forestPlot').filter(t => t.startsWith('†'));
+  const height = () => +document.querySelector('#forestPlot').getAttribute('height');
+  const MARK_NOTE = '† Mean or SD estimated from the median, quartiles or range';
+  const paged = analysis('MD', mdRows(40), {}, i => i === 34 ? from('quantiles') : i === 2 ? from('se') : i === 3 ? from('ci') : {});
+  const forest = (r, more = {}) => drawForest(r.studies, r.m, { profile: r.profile, ciMethod: 'normal', pooledDisplay: 'RE', ...more });
+  forest(paged);
+  expect('page 1: no estimated study, so no dagger and no line, also with studies calculated from an SE and a CI', !names().length && !notes().length);
+  forest(paged, { page: 1 });
+  expect('page 2: the dagger after the estimated study, and the line', String(names()) === 'S35 †' && String(notes()) === MARK_NOTE);
+  const pointNames = () => $$('#forestPlot rect[aria-label]').map(e => e.getAttribute('aria-label')).filter(t => t.endsWith('mean or SD estimated'));
+  expect('the name of its point says so, and no other', pointNames().length === 1 && pointNames()[0].startsWith('S35,'));
+  forest(paged, { pageSize: Infinity });
+  expect('one page: the line once', names().length === 1 && notes().length === 1);
+  const first = analysis('MD', mdRows(40), {}, i => i === 0 ? from('quantiles') : {});
+  forest(first);
+  expect('a page that is not the last: the line below the axis and its title, within the drawing', (() => {
+    const note = document.querySelector('#forestPlot .estimate-note'), title = document.querySelector('#forestPlot .axis-title');
+    return String(notes()) === MARK_NOTE && +note.getAttribute('y') >= +title.getAttribute('y') + 12 && +note.getAttribute('y') < height() && texts('#forestPlot').some(t => t.includes('page 1 of 2')); })());
+  forest(first, { page: 1 });
+  expect('  and not on the next page, which has no such study', !notes().length);
+  const plain = analysis('MD', mdRows(5)), one = analysis('MD', mdRows(5), {}, i => i === 1 ? from('quantiles') : {});
+  forest(plain);
+  const without = height();
+  forest(one);
+  expect('the drawing is higher by the line', height() === without + 16);
+  for (const theme of ['default', 'cochrane', 'jama', 'bw']) {
+    forest(one, { theme });
+    expect(`theme ${theme}: the dagger and the line`, String(names()) === 'S2 †' && String(notes()) === MARK_NOTE);
+  }
+  drawCaterpillarPlot(one.studies, one.m, one.profile, {});
+  expect('not in the caterpillar plot', !texts('#caterpillarPlot').some(t => t.includes('†')));
+  const filled = analysis('MD', mdRows(5), {}, i => ({ ...from('quantiles'), filled: i > 0 }));
+  forest(filled);
+  expect('not on imputed studies', String(names()) === 'S1 †');
+  const longName = '王小明、李雷與韓梅梅 等人的多中心隨機對照試驗研究以及長期隨訪結果的系統評價 '.repeat(3).trim();
+  const cutOff = analysis('MD', mdRows(3).map((s, i) => i ? s : { ...s, label: longName }), {}, i => i ? {} : from('quantiles'));
+  forest(cutOff);
+  expect('a name that is cut off keeps the dagger', String(names()).endsWith('… †') && longName.startsWith(String(names()).slice(0, -3)));
+  const cutText = $$('#forestPlot text').find(t => t.textContent.endsWith('… †'));
+  expect('  and stays within the drawing', !!cutText && +cutText.getAttribute('x') - textWidth(cutText.textContent, parseFloat(cutText.style.fontSize)) >= 0);
+  forest(analysis('MD', mdRows(3).map((s, i) => i ? s : { ...s, label: middle }), {}, i => i ? {} : from('quantiles')));
+  expect('the column leaves room for the dagger: a name of 36 characters is whole', String(names()) === `${middle} †`);
+  const vrRows = Array.from({ length: 3 }, (_, i) => ({ label: `S${i + 1}`, n1: 30, sd1: 3 + i, n2: 30, sd2: 3 }));
+  forest(analysis('VR', vrRows, {}, i => i ? {} : from('quantiles')));
+  expect('VR, which has no means: the SD', String(notes()) === '† SD estimated from the median, quartiles or range' && $$('#forestPlot rect[aria-label$="SD estimated"]').length === 1 && !pointNames().length);
+
   console.log('--- Axes ---');
   const far = analysis('MD', [0, 1, 2, 3].map(i => ({ label: `S${i + 1}`, n1: 50, m1: 112 + i, sd1: 6, n2: 50, m2: 10, sd2: 6 })));
   const farPlots = [['#caterpillarPlot', () => drawCaterpillarPlot(far.studies, far.m, far.profile, {})], ['#orchardPlot', () => drawOrchardPlot(far.studies, far.m, far.profile, {})],
@@ -329,6 +382,22 @@ function drawingChecks(expect) {
     expect(`${name}: each rating has its sign, not only a colour`, ['+', '-', '×', '?'].every(sign => t.includes(sign)));
     expect(`${name}: the legend says what they mean`, ['Low', 'Some concerns', 'High', 'No information', 'Not rated'].every(s => t.includes(s)));
     expect(`${name}: a domain of 42 characters is whole`, t.includes(domains[0]));
+  }
+  {
+    // A long name on page 1 only, and a study without a rating on page 2 only: the width and the legend come from all studies
+    const studies = Array.from({ length: 45 }, (_, i) => ({ label: i === 2 ? 'A study with a much longer name than the others, 2019' : `S ${i + 1}` }));
+    const five = ['D1', 'D2', 'D3', 'D4', 'D5'];                 // so many that the names set the width, not the legend
+    const ratings = Object.fromEntries(studies.filter((_, i) => i !== 40).map(st => [st.label, Object.fromEntries(five.map(d => [d, 'Low']))]));
+    const page = p => {
+      const result = drawRoBTrafficLight(studies, five, ratings, { page: p });
+      return { totalPages: result?.totalPages, t: texts('#robTrafficLight'), width: $$('#robTrafficLight')[0].getAttribute('width') };
+    };
+    const [a, b] = [page(0), page(1)];
+    expect('traffic light: 30 studies a page, the rest on the next', a.totalPages === 2 && b.totalPages === 2 && a.t.includes('S 30') && !a.t.includes('S 31') && b.t.includes('S 31') && b.t.includes('S 45') && !b.t.includes('S 30'));
+    expect('traffic light: the title has k and the page', a.t.includes('Risk of bias — k = 45 (page 1 of 2)') && b.t.includes('Risk of bias — k = 45 (page 2 of 2)'));
+    expect('traffic light: domain names and legend on each page, pages equally wide', [a, b].every(x => x.t.includes('D1') && x.t.includes('Not rated')) && a.width === b.width && b.t.includes('S 45'));
+    drawRoBSummary(studies, ['D1'], {}, {});
+    expect('summary: the title has k', texts('#robSummary').includes('Risk-of-bias summary — k = 45'));
   }
 }
 
@@ -580,6 +649,37 @@ export function runPlotTests() {
   const glmmRun = (type, raw, ciMethod = 'PL') => runAnalysisHeadless(computeStudies(raw, type), type, { ...BASE_OPTS, method: 'GLMM', ciMethod });
   const text = id => [...document.querySelectorAll(`#${id} text`)].map(t => t.textContent).join('|');
   const expect = (name, ok) => { console.log(`  ${name}: ${ok ? 'PASS' : '→ FAIL'}`); ok ? pass++ : fail++; };
+
+  console.log('--- Cumulative forest plot: the numbers at the right ---');
+  {
+    // Steps 33 and 34, on page 2, have much wider numbers than all others; step 2 has no estimate, step 3 limits without end
+    const steps = Array.from({ length: 35 }, (_, i) => ({ k: i + 1, addedLabel: `S${i + 1}`, RE: 0.5, ciLow: 0.25, ciHigh: 0.75, tau2: 0, I2: 0 }));
+    Object.assign(steps[1], { RE: NaN, ciLow: NaN, ciHigh: NaN });
+    Object.assign(steps[2], { RE: 1.5, ciLow: -Infinity, ciHigh: Infinity });
+    Object.assign(steps[32], { RE: 123456.789, ciLow: -234567.891, ciHigh: 345678.912 });
+    Object.assign(steps[33], steps[32], { k: 34, addedLabel: 'S34' });
+    const prof = { label: 'MD', transform: x => x };
+    for (const theme of Object.keys(PLOT_THEMES)) {
+      const widths = [], rows = [], headings = [];
+      let outside = 0;
+      for (const page of [0, 1]) {
+        drawCumulativeForest(steps, prof, { theme, page, ciLabel: '99% CI' });
+        const svg = document.getElementById('cumulativePlot'), W = +svg.getAttribute('width'), texts = [...svg.querySelectorAll('text')];
+        widths.push(W);
+        for (const t of texts.filter(t => t.textContent.endsWith(']') || t.textContent === '—')) {
+          const x = +t.getAttribute('x'), own = textWidth(t.textContent, parseFloat(t.style.fontSize), { family: PLOT_THEMES[theme].fontFamily });
+          if (x + own > W) outside++;
+          (t.textContent.startsWith('Effect') ? headings : rows).push(t.textContent);
+        }
+      }
+      expect(`theme=${theme}: estimate [lower, upper] in each row, ∞ and — where there is no limit or estimate`, rows.length === 35 && rows[0] === '0.500 [0.250, 0.750]'
+        && rows[1] === '—' && rows[2] === '1.500 [-∞, ∞]' && rows[32] === '123456.789 [-234567.891, 345678.912]');
+      expect(`theme=${theme}: "Effect [99% CI]" on both pages`, headings.join() === 'Effect [99% CI],Effect [99% CI]');
+      expect(`theme=${theme}: every number inside the plot, and both pages equally wide (${widths.join(', ')})`, outside === 0 && widths[0] === widths[1]);
+    }
+    drawCumulativeForest(steps, prof, {});
+    expect('95% CI if no level is given', text('cumulativePlot').includes('|Effect [95% CI]|'));
+  }
   const bcg = glmmRun('OR', BCG_BINARY, 'normal');
   const [large, small] = ['TPT Madras 1980', 'Comstock 1974'].map(name => bcg.studies.findIndex(s => s.label === name));
   for (const theme of ['default', 'cochrane', 'jama', 'bw']) {
@@ -660,6 +760,32 @@ export function runPlotTests() {
     expect(`REML, ${transform}: the line at 3 values, as in R`, BCG_CURVES.x.every((v, i) => near(plot.lineAt(xPx(v)), line[i])));
     expect(`REML, ${transform}: the band at 3 values, as in R`, BCG_CURVES.x.every((v, i) => { const [lo, hi] = plot.bandAt(xPx(v)); return near(lo, lower[i]) && near(hi, upper[i]); }));
     expect(`REML, ${transform}: the points, as in R`, plot.circles.length === y.length && plot.circles.every((c, i) => near(c.y, y[i])));
+  }
+
+  console.log('--- A moderator with × in its name is not an interaction ---');
+  {
+    const named = bcgCurve.map(s => ({ ...s, mods: { ...s.mods, 'dose×freq': s.mods.ablat } }));
+    const mods = [{ key: 'dose×freq', type: 'continuous' }, { key: 'year', type: 'continuous' }], cross = [{ name: 'dose×freq×year', termA: 'dose×freq', termB: 'year' }];
+    const bands = reg => mods.map(({ key }) => { const wrap = document.body.appendChild(document.createElement('div')); drawPartialResidualBubble(reg.studiesUsed, reg, { name: key, transform: 'linear' }, wrap);
+      const n = wrap.querySelectorAll('path[stroke="none"][clip-path]').length; wrap.remove(); return n; }).join();
+    const plain = metaRegression(named, mods, 'REML', 'normal', { alpha: 0.05 }), crossed = metaRegression(named, mods, 'REML', 'normal', { alpha: 0.05, interactions: cross });
+    const clustered = metaRegression(named.map((s, i) => ({ ...s, cluster: `c${i % 5}` })), mods, 'REML', 'normal', { alpha: 0.05 }), noBand = 'and there is no band', robust = 'The band is not cluster-robust.';
+    expect('without an interaction: a band in both plots, and the note says so', bands(plain) === '1,1' && regressionBubbleNote(plain).includes('band = its confidence interval') && !regressionBubbleNote(plain).includes(noBand));
+    expect('with an interaction: no band, and the note says so', crossed.modTests.length === 3 && bands(crossed) === '0,0' && regressionBubbleNote(crossed).includes(noBand));
+    expect('with clusters the note says that the band is not cluster-robust, and only then', clustered.isClustered && regressionBubbleNote(clustered).includes(robust) && ![plain, crossed].some(r => regressionBubbleNote(r).includes(robust)));
+  }
+
+  console.log('--- An axis of a ratio that is too wide for its numbers ---');
+  // p-uniform with one study, z = 2 and SE = 1: its lower limit is log OR = -1140.68, and exp() of that is 0
+  for (const [low, high, name] of [[-1140.6831966364043, 10.160707840858581, 'p-uniform, one study'], [-4556.389785464757, 10.26, 'z = 1.97'], [-10, 800, 'an upper limit of Infinity']]) {
+    document.body.insertAdjacentHTML('beforeend', '<svg id="pUniformPlot" width="500" height="170"></svg>');
+    drawPUniform({ k: 1, estimate: (low + high) / 2, ciLow: low, ciHigh: high }, { RE: 0.2, ciLow: -0.1, ciHigh: 0.5 }, effectProfiles.OR, {});
+    const svg = document.getElementById('pUniformPlot'), ticks = [...svg.querySelectorAll('.tick')].map(t => [t.textContent, +t.getAttribute('transform').match(/[\d.]+/)[0]]);
+    const one = ticks.find(([text]) => text === '1'), others = ticks.filter(t => t !== one), power = text => +/^1e(-?\d+)$/.exec(text)?.[1];
+    const perPower = others.map(([text, x]) => (x - one?.[1]) / power(text));
+    expect(`${name}: every tick is 1 or a power of ten, none twice, at its place (${ticks.map(t => t[0]).join(' ')})`, !!one && others.length >= 2 && new Set(ticks.map(t => t[0])).size === ticks.length
+      && perPower.every(v => v > 0 && Math.abs(v / perPower[0] - 1) < 0.02));
+    svg.remove();
   }
 
   console.log('--- Bubble plots: the band and the curve stay in the plot area ---');

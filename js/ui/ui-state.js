@@ -62,7 +62,8 @@ export function convertTexts(group, cells, summary) {
     else if (!isMissingText(text)) return no(cellProblem(group[what], text), group[what]);
     else if (what === "n") return no(`${group.n} is missing`, group.n);
   }
-  const result = { ...convertGroup({ ...values, ...typed, dist, anyway: summary.anyway === true, needsMean: !!group.mean }), at: null, values, dist };
+  const needs = { needsMean: !!group.mean, needsSD: group.notUsed !== "sd" };
+  const result = { ...convertGroup({ ...values, ...typed, dist, anyway: summary.anyway === true, ...needs }), at: null, values, dist };
   return group.mean ? result : { ...result, mean: NaN, meanFrom: null };
 }
 

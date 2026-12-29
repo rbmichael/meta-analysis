@@ -102,6 +102,8 @@ function contradiction({ mean, se, lo, hi, level, min, q1, med, q3, max, dist })
  *   dist       "normal" (also if left out or "") or "lognormal": assumed for the quantiles
  *   anyway     true: estimate also if the test for skewness is significant
  *   needsMean  false for an effect type that uses only the SD: then a mean is not estimated from the quantiles, and cannot fail
+ *   needsSD    false for an SD that the effect type asks for but does not use: then a significant test does not stop it, unless the mean is
+ *              estimated from the quantiles too. The SD is calculated and returned all the same
  *
  * Returns { mean, sd, meanFrom, sdFrom, skew, problem, warning }
  *   …From      "reported" (typed), "se", "ci" or "quantiles"; null if there is no value
@@ -109,14 +111,15 @@ function contradiction({ mean, se, lo, hi, level, min, q1, med, q3, max, dist })
  *              null if there is no test: no median, n below 5, q1 = q3, min = max, or nothing to take a logarithm of
  *   problem    text for the user, or null. With a problem, a mean and SD that were not typed are NaN.
  *              A mean or SD for which nothing was given is NaN without a problem: only the caller knows whether it is needed
+ *   reason     only if a significant test for skewness is the problem: the same for a report, without the advice
  *   warning    text for the user, or null: the mean is far from the middle of its CI, or something was estimated from quantiles with q1 = q3 (and not all
- *              values equal), so that there is no test for skewness. The second also with `anyway`, which is about a test that is significant
+ *              values equal), so that there is no test for skewness, but not for an SD that is not used. The second also with `anyway`, which is about a test that is significant
  */
 export function convertGroup({ mean = NaN, sd = NaN, n = NaN, se = NaN, lo = NaN, hi = NaN, level = NaN, min = NaN, q1 = NaN, med = NaN, q3 = NaN, max = NaN,
-                               dist = "normal", anyway = false, needsMean = true } = {}) {
+                               dist = "normal", anyway = false, needsMean = true, needsSD = true } = {}) {
   const typed = { mean, sd, meanFrom: has(mean) ? "reported" : null, sdFrom: has(sd) ? "reported" : null };
   let skew = null;
-  const no = problem => ({ ...typed, skew, problem, warning: null });
+  const no = (problem, reason) => ({ ...typed, skew, problem, ...(reason && { reason }), warning: null });
 
   const wrong = contradiction({ mean, se, lo, hi, level, min, q1, med, q3, max, dist: dist || "normal" });
   if (wrong) return no(wrong);
@@ -147,10 +150,12 @@ export function convertGroup({ mean = NaN, sd = NaN, n = NaN, se = NaN, lo = NaN
     if (n < 5) return no("n must be 5 or more to estimate from the median, quartiles, minimum or maximum.");
     if (log && !positive) return no("Log-normal data are always above 0, but not all of these values are.");
     if (log && wantsSD && !has(med)) return no("The median is needed to estimate from log-normal data.");
-    if (skew?.significant && !anyway) {
+    if (skew?.significant && !anyway && (wantsMean || needsSD)) {
       const logHelps = !log && positive && form.test(logs, n) < skew.crit;    // not for data skewed to the left, for example
-      return no(`The ${log ? "logarithms of the data" : "data"} are significantly skewed, so nothing is estimated. ${
-        logHelps ? "If log-normal data are plausible, assume that. You can also" : "You can"} choose to estimate anyway, but the result can be far off.`);
+      const what = `The ${log ? "logarithms of the data" : "data"} are significantly skewed`;
+      return no(`${what}, so nothing is estimated. ${
+        logHelps ? "If log-normal data are plausible, assume that. You can also" : "You can"} choose to estimate anyway, but the result can be far off.`,
+        `${what} in the test of Shi et al., 2023, so nothing is estimated.`);
     }
     const estimate = log ? backTransformed(form, scaled, n) : { mean: form.mean(values, n), sd: form.spread(values, n) };
     if (wantsSD) {
@@ -163,7 +168,7 @@ export function convertGroup({ mean = NaN, sd = NaN, n = NaN, se = NaN, lo = NaN
     return no("No usable mean and SD come out of these values. Check them.");
 
   // The two warnings never meet: with a CI, nothing is estimated from the quantiles
-  const untested = [result.meanFrom, result.sdFrom].includes("quantiles") && has(med) && scaled.q1 === scaled.q3 && min !== max;
+  const untested = [result.meanFrom, needsSD && result.sdFrom].includes("quantiles") && has(med) && scaled.q1 === scaled.q3 && min !== max;
   const offCentre = has(mean) && Math.abs(mean - (lo + hi) / 2) > 0.1 * (hi - lo);
   return { ...result, skew, problem: null,
     warning: offCentre ? "The mean is not near the middle of its CI. Check for a typing error, or a CI from another scale, such as logarithms."

@@ -619,7 +619,7 @@
               </label>
             </div>
             <div class="plot-scroll"><svg id="forestPlot" role="img" aria-label="Forest plot" width="900" height="420"></svg></div>
-            <div id="forestNav"></div>
+            <div id="forestNav" class="forest-nav"></div>
             <p class="plot-note" id="forestNote" hidden></p>
           </div>
         </div>
@@ -801,7 +801,7 @@
               </label>
             </div>
             <div class="plot-scroll"><svg id="blupPlot" role="img" aria-label="BLUP caterpillar plot" width="560"></svg></div>
-            <div id="blupNav"></div>
+            <div id="blupNav" class="forest-nav"></div>
           </div>
           <div class="plot-block" id="baujatPlotBlock" style="display:none">
             <h4 class="plot-label">Baujat plot<button class="help-btn" data-help="diag.baujat" title="Help">?</button></h4>
@@ -875,7 +875,7 @@
               </label>
             </div>
             <div class="plot-scroll"><svg id="cumulativePlot" role="img" aria-label="Cumulative forest plot" width="900" height="420"></svg></div>
-            <div id="cumulativeForestNav"></div>
+            <div id="cumulativeForestNav" class="forest-nav"></div>
             <p class="plot-note" id="cumulativeNote" hidden></p>
           </div>
           <div class="plot-block" id="cumulativeFunnelBlock" style="display:none">
@@ -925,7 +925,7 @@
               </label>
             </div>
             <div class="plot-scroll"><svg id="caterpillarPlot" role="img" aria-label="Caterpillar plot" width="520" height="400"></svg></div>
-            <div id="caterpillarNav"></div>
+            <div id="caterpillarNav" class="forest-nav"></div>
           </div>
         </details>
 
@@ -1008,8 +1008,18 @@
               <button class="export-btn" data-target="robTrafficLight" data-format="svg">SVG</button>
               <button class="export-btn" data-target="robTrafficLight" data-format="png">PNG</button>
               <button class="export-btn" data-target="robTrafficLight" data-format="tiff">TIFF</button>
+              <label class="forest-pagesize-label">
+                Studies per page
+                <select id="robPageSize" aria-label="Studies per page, risk-of-bias traffic light">
+                  <option value="20">20</option>
+                  <option value="30" selected>30</option>
+                  <option value="50">50</option>
+                  <option value="all">All</option>
+                </select>
+              </label>
             </div>
             <div class="plot-scroll"><svg id="robTrafficLight" role="img" aria-label="Risk of bias traffic light" width="500" height="400"></svg></div>
+            <div id="robTrafficLightNav" class="forest-nav"></div>
           </div>
           <div class="plot-block" id="robSummaryBlock">
             <h4 class="plot-label">Risk-of-bias summary</h4>
@@ -1066,7 +1076,7 @@
       dependencies beyond a modern browser. All computation runs locally in JavaScript — data
       never leaves the machine.</p>
 
-	  <p>Version 1.11.0 · <a href="https://github.com/rbmichael/meta-analysis" target="_blank" rel="noopener">GitHub</a> · DOI: <a href="https://doi.org/10.5281/zenodo.20470389">10.5281/zenodo.20470389</a></p>
+	  <p>Version 1.12.0 · <a href="https://github.com/rbmichael/meta-analysis" target="_blank" rel="noopener">GitHub</a> · DOI: <a href="https://doi.org/10.5281/zenodo.20470389">10.5281/zenodo.20470389</a></p>
 
       <section class="about-author">
         <h2>Author</h2>
@@ -1078,7 +1088,7 @@
         <p>If you use FOSMA in published work, please cite:</p>
         <blockquote class="about-citation">
           Michael, R. B. (2026). <em>Free and Open-Source Meta-Analysis (FOSMA): a browser-based
-          meta-analysis tool</em> (Version 1.11.0). Zenodo.
+          meta-analysis tool</em> (Version 1.12.0). Zenodo.
           <a href="https://doi.org/10.5281/zenodo.20470389">https://doi.org/10.5281/zenodo.20470389</a>
         </blockquote>
         <p><em>The author declares no conflicts of interest. This work received no external funding.</em></p>
@@ -1088,7 +1098,7 @@
 	  <h2>Keyboard shortcuts</h2>
 	  <p class="about-quickstart">
         <kbd>Ctrl+Enter</kbd> runs the analysis &middot; <kbd>Ctrl+Shift+C</kbd> clears the table &middot; <kbd>Alt+↑</kbd>&thinsp;/&thinsp;<kbd>Alt+↓</kbd> reorders table rows
-        &middot; <kbd>←</kbd>&thinsp;/&thinsp;<kbd>→</kbd> turns the pages of the forest plot &middot; <kbd>Esc</kbd> closes what is on top. On a Mac, use Cmd instead of Ctrl.
+        &middot; <kbd>←</kbd>&thinsp;/&thinsp;<kbd>→</kbd> turns the pages of the forest plot &middot; a plot with points is one <kbd>Tab</kbd> stop, where the arrow keys, <kbd>Home</kbd> and <kbd>End</kbd> go from point to point &middot; <kbd>Esc</kbd> closes what is on top. On a Mac, use Cmd instead of Ctrl.
         <a href="#" id="replayTourLink" class="about-tour-link">Replay introduction tour →</a>
       </p>
 
@@ -1391,7 +1401,7 @@
         <table class="stat-table">
           <thead><tr><th>Plot</th><th>Description</th></tr></thead>
           <tbody>
-            <tr><td>Forest plot</td><td>Study CIs + pooled diamond(s). Toggle FE / RE / both. Paginated.</td></tr>
+            <tr><td>Forest plot</td><td>Study CIs + pooled diamond(s). Toggle FE / RE / both. A dagger (†) marks studies with an estimated mean or SD. Paginated.</td></tr>
             <tr><td>Funnel plot</td><td>Effect vs. SE, with the line of FAT-PET, which is also that of Egger's test, and the PEESE curve. Standard or contour-enhanced (p-value regions).</td></tr>
             <tr><td>Influence plot</td><td>Hat value (weight share) and Cook's distance of each study, with their thresholds.</td></tr>
             <tr><td>BLUPs</td><td>Dual caterpillar: observed <em>y</em><sub>i</sub> (gray) vs. shrunken BLUP (accent) per study. Shrinkage lines and hover tooltips. Only shown when τ² > 0.</td></tr>
@@ -1399,13 +1409,13 @@
             <tr><td>Normal Q-Q plot</td><td>Normal probability plot of standardised residuals <em>z</em><sub>i</sub> = (<em>y</em><sub>i</sub> − μ̂) / √((<em>v</em><sub>i</sub> + τ²)(1 − <em>h</em><sub>i</sub>)), with <em>h</em><sub>i</sub> the study's share of the weight. Reference line through Q1/Q3. Orange points: |<em>z</em>| > 2.</td></tr>
             <tr><td>Radial (Galbraith) plot</td><td>Precision (1/seᵢ) vs. standardised effect (yᵢ/seᵢ). Solid line through origin with slope = FE pooled estimate; dashed ±2 band. Orange points: outliers (|yᵢ/seᵢ − θ·xᵢ| > 2). Right axis shows effect-size scale.</td></tr>
             <tr><td>L'Abbé plot</td><td>Treatment vs. control event rate per study (binary outcomes: OR, RR, RD). Reference diagonal = no effect; solid curve = pooled estimate.</td></tr>
-            <tr><td>Cumulative forest plot</td><td>Cumulative pooled estimate as studies are added in sequence. Log axis for ratios. Paginated.</td></tr>
+            <tr><td>Cumulative forest plot</td><td>Cumulative pooled estimate and CI, drawn and printed, as studies are added in sequence. Log axis for ratios. Paginated.</td></tr>
             <tr><td>Cumulative funnel plot</td><td>Funnel at each cumulative step; slider-controlled.</td></tr>
             <tr><td>Orchard plot</td><td>Effect estimates as precision-sized dots with RE diamond, CI and prediction interval; with subgroups, the estimate and CI of each group.</td></tr>
             <tr><td>Caterpillar plot</td><td>Studies sorted by effect size with their CIs; group colour-coding. Paginated.</td></tr>
             <tr><td>P-curve</td><td>Distribution of significant <em>p</em>-values with right-skew and flatness tests.</td></tr>
             <tr><td>P-uniform</td><td>Publication-bias-corrected effect size estimate.</td></tr>
-            <tr><td>RoB traffic light</td><td>Per-study, per-domain ratings as a colour-coded grid.</td></tr>
+            <tr><td>RoB traffic light</td><td>Per-study, per-domain ratings as a colour-coded grid. Paginated.</td></tr>
             <tr><td>RoB summary</td><td>Stacked bar chart of domain-level rating distributions.</td></tr>
             <tr><td>Bubble plots</td><td>Meta-regression fit per numeric moderator, bubbles sized by weight (with a GLMM, by precision, 1/v<sub>i</sub>).</td></tr>
             <tr><td>GOSH plot</td><td>Graphical display of study heterogeneity: I² and μ̂ for every non-empty subset of studies. Reveals influential studies and heterogeneity patterns invisible to leave-one-out. All subsets for k ≤ 15, a random sample for k = 16 to 30.</td></tr>

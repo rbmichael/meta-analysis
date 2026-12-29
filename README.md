@@ -166,7 +166,7 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 
 | Plot | Description |
 |---|---|
-| Forest plot | Study CIs + pooled diamond(s). Toggle FE only, RE only, or both. Paginated for large datasets. |
+| Forest plot | Study CIs + pooled diamond(s). Toggle FE only, RE only, or both. A dagger (†) marks studies with an estimated mean or SD. Paginated for large datasets. |
 | Funnel plot | Effect vs. SE, with the line of FAT-PET, which is also that of Egger's test, and the PEESE curve. Standard or contour-enhanced (p-value regions). |
 | Influence plot | Hat value (weight share) and Cook's distance of each study, with their thresholds. |
 | BLUPs | Dual caterpillar: observed y<sub>i</sub> (gray) vs. shrunken BLUP (accent) per study. Shrinkage lines, hover tooltips. Only when τ² > 0. |
@@ -174,13 +174,13 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 | Normal Q-Q plot | Normal probability plot of standardised residuals z<sub>i</sub> = (y<sub>i</sub> − μ̂) / √((v<sub>i</sub> + τ²)(1 − h<sub>i</sub>)), with h<sub>i</sub> the study's share of the weight. Reference line through Q1/Q3. Orange = potential outliers (more than 2 from 0). |
 | Radial (Galbraith) plot | Precision (1/se<sub>i</sub>) vs. standardised effect (y<sub>i</sub>/se<sub>i</sub>). Solid line through origin: slope = FE pooled estimate. Dashed ±2 band. Orange = outliers. Right axis: effect-size scale. |
 | L'Abbé plot | Treatment vs. control event rate per study (binary outcomes). Reference diagonal = no effect; solid curve = pooled estimate. |
-| Cumulative forest plot | Cumulative pooled estimate as studies are added in sequence. Log axis for ratios. Paginated. |
+| Cumulative forest plot | Cumulative pooled estimate and CI, drawn and printed, as studies are added in sequence. Log axis for ratios. Paginated. |
 | Cumulative funnel plot | Funnel view at each cumulative step; slider-controlled. |
 | Orchard plot | Effect estimates as dots sized by precision, with RE diamond, CI and prediction interval; with subgroups, the estimate and CI of each group. |
 | Caterpillar plot | Studies sorted by effect size with their CIs; group colour-coding. Paginated. |
 | P-curve | Distribution of significant p-values with right-skew and flatness tests. |
 | P-uniform | Publication-bias-corrected effect size estimate. |
-| RoB traffic light | Per-study, per-domain risk-of-bias ratings as a colour-coded grid. |
+| RoB traffic light | Per-study, per-domain risk-of-bias ratings as a colour-coded grid. Paginated. |
 | RoB summary | Stacked bar chart showing domain-level rating distributions. |
 | GOSH plot | Fixed-effect μ̂ and I² for every non-empty subset of studies. All subsets for k ≤ 15, a random sample for k = 16 to 30. |
 | Profile likelihood (τ²) | Profile log-likelihood curve for τ² with a CI from likelihood-ratio inversion (LRT). x-axis toggles between τ² and τ. ML/REML only. |
@@ -220,7 +220,7 @@ CSV column names match the input fields for each effect type (e.g. `m1,sd1,n1,m2
 - **Panels for what not every analysis needs** — *Variables ▾* (moderators, interactions, scale moderators, risk-of-bias domains) and *Settings ▾* (CI width, trim-and-fill, selection model, priors and others)
 - **Collapsible results sections** — only the pooled result and the forest plot are open after a run; click a heading to open a section
 - **Light and dark themes** — follows system preference by default; the button at the top right switches
-- **Keyboard shortcuts** — Ctrl+Enter runs the analysis, Ctrl+Shift+C clears the table, Alt+↑ / Alt+↓ moves a row, ← / → turns the pages of the forest plot, Esc closes what is on top; Cmd instead of Ctrl on a Mac
+- **Keyboard shortcuts** — Ctrl+Enter runs the analysis, Ctrl+Shift+C clears the table, Alt+↑ / Alt+↓ moves a row, ← / → turns the pages of the forest plot, a plot with points is one Tab stop (there the arrow keys, Home and End go from point to point), Esc closes what is on top; Cmd instead of Ctrl on a Mac
 - **In-app methodology guide** — reference documentation for every statistical method in the tool, accessible from the Guide tab or via contextual help buttons (?) throughout the interface
 - **First-visit onboarding tour** — a three-step inline tour (effect type → columns → Run) fires automatically on first visit; dismissed with Skip or Esc, and replayable from the About tab
 
@@ -430,7 +430,7 @@ git checkout offline
 
 If you use FOSMA in published work, please cite:
 
-> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.11.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
+> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.12.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
 
 This DOI covers all versions and resolves to the latest. To cite one exact version, use its own DOI from the Zenodo page (v1.0.0: `10.5281/zenodo.20470390`).
 
@@ -441,7 +441,7 @@ BibTeX:
   author    = {Michael, R. B.},
   title     = {Free and Open-Source Meta-Analysis ({FOSMA}): a browser-based meta-analysis tool},
   year      = {2026},
-  version   = {1.11.0},
+  version   = {1.12.0},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.20470389},
   url       = {https://doi.org/10.5281/zenodo.20470389}

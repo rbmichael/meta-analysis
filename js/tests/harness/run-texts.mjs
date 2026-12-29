@@ -83,6 +83,8 @@ console.log("--- Keys and links ---");
   none("no topic links to itself", links.filter(([id, href]) => href === `#${id}`).map(String));
   const reached = new Set([...Object.values(HELP_TO_GUIDE), ...links.map(l => l[1].slice(1))]);
   none("every topic is reached from a text or another topic", topics.map(t => t.id).filter(id => !reached.has(id)));
+  none("the topic of each effect type with means or SDs links to the topic on a median, SE or CI",
+    types.filter(t => effectProfiles[t].groups && !links.some(([id, href]) => id === HELP_TO_GUIDE[`effect.${t}`] && href === "#guide-summaries")));
 }
 
 // ── Markup ───────────────────────────────────────────────────────────────────

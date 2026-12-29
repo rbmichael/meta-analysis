@@ -303,7 +303,7 @@ export function buildReportArgs(r, settings = {}) {
           bayesResult, egger, begg, fatpet, petpeese, fsn, tes, waap, pcurve,
           puniform, harbord, peters, deeks, ruecker, rueckerTau2, hc, selResult,
           influence, baujatResult, blupResult, qqResiduals, qqLabels, cumResults,
-          sensitivityRows, subgroup, reg, ls, profile, type, studies, opts } = r;
+          sensitivityRows, subgroup, reg, ls, profile, type, studies, opts, excluded = [] } = r;
 
   const { method, ciMethod, alpha, selModeVal, selPreset,
           rveRho, rveMode, threeLevelMethod,
@@ -328,7 +328,7 @@ export function buildReportArgs(r, settings = {}) {
     rveResult, threeLevelResult,
     rveRho, rveMode, threeLevelMethod,
     fsnTrivial, orwinProblem: opts.orwinProblem,
-    permResult: null, ciLevel, mccMethod,
+    permResult: null, ciLevel, mccMethod, excluded,
     useTF, tfEstimator, tfReason, mAdjusted,
     sel: selResult, selLabel: selectionLabel(selModeVal, selPreset),
     gosh: null, goshXAxis,

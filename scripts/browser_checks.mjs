@@ -526,7 +526,7 @@ async function checkOfflineBuild(t) {
 }
 
 // check "plots": every plot for data of many kinds (js/tests/plot-sheet.js), in each plot style: is a text cut off or over another, are the ticks different
-// and the points inside the axes and where the data are?
+// and the points inside the axes, and the points and lines where the numbers say?
 async function checkPlotSheet(t) {
   await Promise.all(["default", "cochrane", "jama", "bw"].map(async theme => {
     const page = await Page.open(t.browser, t.url, { width: 1600, height: 1000 });
@@ -1561,7 +1561,11 @@ async function fillMultivariate(page) {
 
 // Goes through everything that the app shows, and calls look(name of the state). In two halves, so that they can run side by side
 async function visitStates(page, csv, mode, look) {
-  const settle = () => sleep(350);                                       // fades and transitions
+  // Fades and transitions: a text that is still fading in has too little contrast, and on a busy computer 350 ms can be too short. Not the bar of Undo (5 s)
+  const settle = async () => {
+    await sleep(350);
+    await page.waitFor("the end of the fades", () => document.getAnimations().every(a => a.playState !== "running" || a.effect.getComputedTiming().endTime > 1000));
+  };
   const click = async selector => { await page.clickOn(selector); await settle(); };
   const popovers = async prefix => {
     for (const id of await page.evaluate(() => [...document.querySelectorAll("[data-popover]")].filter(b => b.checkVisibility()).map(b => b.id))) {
@@ -1748,6 +1752,89 @@ function keyboard(t, page) {
   };
 }
 
+// Each plot with points is one Tab stop: one press passes it. On a point the arrow keys, Home and End go from point to
+// point, the tooltip and the focus ring follow, and neither the page nor the forest plot moves
+async function pointsByKeys(t, page, kb) {
+  await page.evaluate(colourTools);
+  // Two pages, so that a key that also turns the forest plot is noticed: the step before this one changes every list
+  const forestPage = await page.evaluate(() => {
+    const size = document.getElementById("forestPageSize");
+    size.value = "20"; size.dispatchEvent(new Event("change", { bubbles: true }));
+    return document.getElementById("forestNav").textContent.match(/Page \d+ of \d+/)?.[0];
+  });
+  if (forestPage !== "Page 1 of 2") await t.fail("keyboard", `the forest plot shows ${forestPage}, not page 1 of 2`, page);
+  const plots = await page.evaluate(() => [...document.querySelectorAll("#outputSection svg")]
+    .filter(svg => svg.querySelector("[tabindex]") && svg.checkVisibility()).map(svg => svg.id));
+  if (!["forestPlot", "funnelPlot", "caterpillarPlot"].every(id => plots.includes(id))) await t.fail("keyboard", `plots with points: ${plots.join(" ")}`, page);
+  for (const id of plots) {
+    const stops = await page.evaluate(id => document.querySelectorAll(`#${id} [tabindex="0"]`).length, id);
+    if (stops !== 1) { await t.fail("keyboard", `${id}: ${stops} Tab stops`, page); continue; }
+    await kb.focus(`#${id} [tabindex="0"]`);
+    await kb.press("Tab");
+    if (await page.evaluate(id => !!document.activeElement.closest(`#${id}`), id)) await t.fail("keyboard", `${id}: Tab does not pass the plot`, page);
+    await kb.press("Tab", { shift: true });
+    await kb.expect(`${id}: Shift+Tab back to the plot`, `#${id} [tabindex="0"]`);
+  }
+  // Where the focus is among the points, what the tooltip says and what has scrolled
+  const state = () => page.evaluate(() => {
+    const el = document.activeElement, points = [...el.ownerSVGElement?.querySelectorAll("[tabindex]") ?? []];      // none: the focus is lost
+    const tt = document.getElementById("tooltip"), r = el.getBoundingClientRect(), tip = tt.getBoundingClientRect();
+    const words = s => (s ?? "").replace(/[\s,]/g, "");
+    const scrolled = [document.scrollingElement, document.getElementById("appLayout"), el.closest(".plot-scroll")].map(e => `${e?.scrollLeft} ${e?.scrollTop}`);
+    return { at: points.indexOf(el), last: points.length - 1, stops: points.filter(p => p.tabIndex === 0).map(p => points.indexOf(p)).join(), scrolled: scrolled.join(),
+      tip: tt.style.opacity === "1" && words(tt.textContent).startsWith(words(el.getAttribute("aria-label").split(",")[0])) && Math.abs(tip.top - r.top) < 120,
+      page: document.getElementById("forestNav").textContent.match(/Page \d+/)?.[0] };
+  });
+  // A plot that is wider than its place: on its box ← and → scroll it, and do not turn the page, also at the end. Without the focus there they turn the page
+  const box = () => page.evaluate(() => { const b = document.getElementById("forestPlot").parentElement;
+    return { left: b.scrollLeft, end: b.scrollLeft >= b.scrollWidth - b.clientWidth - 1, stop: b.matches("[data-scrollbox]"), page: document.getElementById("forestNav").textContent.match(/Page \d+/)?.[0] }; });
+  await page.evaluate(() => { document.getElementById("forestPlot").parentElement.style.width = "400px"; });
+  await page.waitFor("the box of the forest plot that scrolls", () => document.getElementById("forestPlot").parentElement.matches("[data-scrollbox]"));
+  await kb.focus(".plot-scroll:has(> #forestPlot)");
+  await kb.press("ArrowRight");
+  await page.waitFor("the forest plot to scroll", () => document.getElementById("forestPlot").parentElement.scrollLeft > 0, { ms: 3000 }).catch(() => {});
+  const scrolled = await box();
+  if (!(scrolled.left > 0) || scrolled.page !== "Page 1") await t.fail("keyboard", `→ on the box of the forest plot: scrolled ${scrolled.left} px, ${scrolled.page}`, page);
+  await page.evaluate(() => { document.getElementById("forestPlot").parentElement.scrollTo({ left: 1e4, behavior: "instant" }); });
+  await kb.press("ArrowRight");
+  await kb.settle();
+  const atEnd = await box();
+  if (!atEnd.end || atEnd.page !== "Page 1") await t.fail("keyboard", `→ at the end of the box of the forest plot: ${atEnd.page}`, page);
+  await page.evaluate(() => { const b = document.getElementById("forestPlot").parentElement; b.style.width = ""; b.scrollTo({ left: 0, behavior: "instant" }); document.activeElement.blur(); });
+  for (const [key, want] of [["ArrowRight", "Page 2"], ["ArrowLeft", "Page 1"]]) {
+    await kb.press(key);
+    const { page: now } = await box();
+    if (now !== want) await t.fail("keyboard", `${key} without the focus on a plot: ${now}, not ${want}`, page);
+  }
+  for (const id of ["forestPlot", "caterpillarPlot"]) {
+    await page.evaluate(id => document.querySelector(`#${id} [tabindex="0"]`).scrollIntoView({ block: "center", behavior: "instant" }), id);
+    await kb.focus(`#${id} [tabindex="0"]`);
+    await kb.press("Home");
+    const { last, page: shown } = await state();
+    let before = (await state()).scrolled;
+    for (const [key, at] of [["ArrowRight", 1], ["ArrowDown", 2], ["ArrowLeft", 1], ["ArrowUp", 0], ["ArrowUp", 0], ["ArrowLeft", 0], ["End", last], ["ArrowDown", last], ["ArrowRight", last], ["Home", 0], ["ArrowDown", 1]]) {
+      await kb.press(key);
+      const now = await state(), ring = (await page.evaluate(focusState))?.problems ?? ["is not on the page"];
+      if (now.at !== at || now.stops !== String(at)) await t.fail("keyboard", `${id}: ${key} goes to point ${now.at}, the stop is ${now.stops}, not ${at}`, page);
+      if (!now.tip) await t.fail("keyboard", `${id}: the tooltip does not follow ${key}`, page);
+      if (ring.length) await t.fail("keyboard", `${id}: the point after ${key} ${ring.join(", ")}`, page);
+      if (now.page !== shown) await t.fail("keyboard", `${id}: ${key} turns the forest plot to ${now.page}`, page);
+      // End and Home may scroll to a point that is out of the window; a step between neighbours in view does not
+      if (!["End", "Home"].includes(key) && before !== null && now.scrolled !== before) await t.fail("keyboard", `${id}: ${key} scrolls`, page);
+      before = key === "End" || key === "Home" ? (await state()).scrolled : now.scrolled;
+    }
+    await kb.press("Escape");
+    const hidden = await page.evaluate(id => document.getElementById("tooltip").style.opacity === "0" && !!document.activeElement.closest(`#${id}`), id);
+    if (!hidden) await t.fail("keyboard", `${id}: Escape does not hide the tooltip of a point, or takes its focus`, page);
+    await page.evaluate(id => document.querySelectorAll(`#${id} [tabindex]`)[4].setAttribute("data-probe", ""), id);
+    await page.clickOn("[data-probe]");
+    await kb.settle();
+    await kb.expect(`${id}: a click on a point`, "[data-probe]");
+    if ((await state()).stops !== "4") await t.fail("keyboard", `${id}: the point that was clicked is not the one stop`, page);
+    await page.evaluate(() => document.querySelector("[data-probe]").removeAttribute("data-probe"));
+  }
+}
+
 // Twenty-five studies, so that the plots have more than one page
 async function manyStudies(page) {
   await page.chooseType("GENERIC");
@@ -1916,6 +2003,7 @@ async function checkKeyboard(t, dir) {
       await kb.expect("a button of the jump list", "summary");
       for (const lost of await big.evaluate(useEveryControl)) await t.fail("keyboard", `results: the focus is lost after ${lost}`, big);
     });
+    await kb.step("points of the plots", () => pointsByKeys(t, big, kb));
     await kb.step("permutation test", async () => {
       await big.addModerator("year", Array.from({ length: 25 }, (_, i) => 2000 + i));
       await big.run();

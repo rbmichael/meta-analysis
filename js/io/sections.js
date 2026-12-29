@@ -342,6 +342,10 @@ const groupOf = (c, profile) => profile.groups.find(g => g.key === c.key);
 const inUse = (study, profile) => (study.converted ?? []).map(c => ({ ...c, ...(groupOf(c, profile).notUsed === "sd" && { sdFrom: null }) }));
 export const hasEstimates = (study, profile) => inUse(study, profile).some(isEstimated);
 const hasMeans = profile => profile.groups.some(g => g.mean);                                  // not VR
+// The forest plot puts this mark after the name of such a study, says below the plot what it means, and says so in the name of its point
+export const ESTIMATE_MARK = " †";
+export const forestEstimateNote = profile => `† ${hasMeans(profile) ? "Mean or SD" : "SD"} ${SOURCES.quantiles}`;
+export const estimatedPointName = profile => `${hasMeans(profile) ? "mean or SD" : "SD"} estimated`;
 
 // Which studies have such values, and what that means for them. null, or { severity, text }: a warning only if something is estimated
 export function conversionNote({ studies, profile }) {
@@ -367,8 +371,9 @@ export function withoutEstimatedRow({ withoutEstimated: rest, profile, studies, 
 
 // The papers whose methods gave the values, by their keys in citations.js. Log-normal data: the methods for normal data are used on the logarithms
 // (Shi, Tong et al., 2020, section 2), and both the mean and the SD that come back depend on the mean and the SD of the logarithms
-export function conversionWorks({ studies, profile }) {
-  const works = new Set();
+// excluded: a study that is left out because of the test is named in the reports, with that reason
+export function conversionWorks({ studies, profile, excluded = [] }) {
+  const works = new Set(excluded.some(e => e.skewed) ? ["SHI_TEST"] : []);
   for (const c of wereConverted(studies).flatMap(s => inUse(s, profile)).filter(isEstimated)) {
     const log = c.dist === "lognormal";
     if (log || c.meanFrom === "quantiles") works.add("LUO");
@@ -400,6 +405,8 @@ export function conversionData({ studies, profile }) {
   const works = conversionWorks({ studies, profile }), estimated = wereConverted(studies).flatMap(study => inUse(study, profile).map(c => ({ study, c }))).filter(({ c }) => isEstimated(c));
   const name = ({ study, c }, ...more) => { const all = [c.name, ...more].filter(Boolean); return study.label + (all.length ? ` (${all.join("; ")})` : ""); };
   const significant = estimated.filter(({ c }) => c.skew?.significant), others = estimated.filter(({ c }) => c.skew && !c.skew.significant), untested = estimated.filter(({ c }) => !c.skew);
+  // The table also shows an estimated SD that is not used. Its own test can be significant, so "not significant" then says for which groups
+  const unusedTest = found.some(({ study, c }) => c.skew && isEstimated(c) && !estimated.some(f => f.study === study && f.c.key === c.key));
   const from = (key, source) => found.some(({ c }) => c[key] === source);
   // With log-normal data a mean needs the SD of the logarithms, and an SD their mean, also if only one of the two is estimated
   const ofWhat = (what, key) => estimated.some(({ c }) => c[key] === "quantiles") ? what : `${what} of the logarithms`, mean = ofWhat("mean", "meanFrom"), sd = ofWhat("SD", "sdFrom");
@@ -412,7 +419,7 @@ export function conversionData({ studies, profile }) {
     by.length > 0 && `Methods of the estimates: ${listed(by)}${works.has("SHI_LOG") ? "; for log-normal data, these methods with the logarithms, transformed back as in Shi, Tong et al. (2020)" : ""}.`,
     works.has("SHI_TEST") && `Skewness test (Shi et al., 2023)${works.has("SHI_LOG") ? ", for log-normal data of the logarithms" : ""}: ${[
       significant.length > 0 && `significant for ${listed(significant.map(f => name(f, `value ${fmt(f.c.skew.t)}, critical value ${fmt(f.c.skew.crit)}`)))}, estimated anyway`,
-      others.length > 0 && `not significant${significant.length ? " for the others" : ""}, ${NOT_SHOWN}`].filter(Boolean).join("; ")}.`,
+      others.length > 0 && `not significant${unusedTest ? ` for ${listed(others.map(f => name(f)))}` : significant.length ? " for the others" : ""}, ${NOT_SHOWN}`].filter(Boolean).join("; ")}.`,
     untested.length > 0 && `Not tested for skewness, because the reported values give no test: ${listed(untested.map(f => name(f)))}.`,
     from("sdFrom", "se") && "SD from an SE = SE × √n.",
     byCI.length > 0 && `From a CI: ${byCI.join(", ")}.`,
@@ -887,12 +894,12 @@ export function figureTexts(args) {
     robTraffic:  ["Risk-of-bias traffic-light plot", ""],
     robSummary:  ["Risk-of-bias summary plot", ""],
     bubble: moderator => [`Bubble plot of ${moderator || "meta-regression moderator"} against ${label}`,
-      reg?.isGLMM ? regressionBubbleNote(reg) : "Line = meta-regression fit. Point area proportional to random-effects weight."],
+      regressionBubbleNote(reg, args.ls)],
   };
 }
 
 export function studyTableData(args) {
-  const { studies, m, profile, ciLevel = "95" } = args;
+  const { studies, m, profile, ciLevel = "95", excluded = [] } = args;
   const widthCiLabel = ciLevel + "% CI";
   const hasWeights = !m.isGLMM;
   const isRE       = !m.isMH && !m.isPeto;
@@ -930,7 +937,9 @@ export function studyTableData(args) {
 
   const weightNote = m.isGLMM ? glmmTableNote(m) : showFEcol ? "RE and FE weights shown." : `${m.isMH ? "Mantel-Haenszel" : "Peto"} weights shown.`;
   const note = `Effect size = ${profile.label}. SE = standard error. CI = confidence interval. ${weightNote}`
-    + (studies.some(d => d.filled) ? " Trim-and-fill imputed rows are included." : "");
+    + (studies.some(d => d.filled) ? " Trim-and-fill imputed rows are included." : "")
+    // Rows of the input table that give no study, with the reasons shown below the table, without the advice there. Labels are typed by the user: the note is plain text
+    + (excluded.length ? ` Left out: ${excluded.map(e => `${e.label} (${e.report ?? e.reason})`).join("; ")}.` : "");
 
   const filled = studies.map(d => !!(d.filled));
 
@@ -1003,8 +1012,17 @@ export const REG_GLMM_FITTED_NOTE = "<em>y</em>ᵢ = estimate of each study by i
   + "<em>ŷ</em>ᵢ = value of the meta-regression for the study; <em>e</em>ᵢ = <em>y</em>ᵢ − <em>ŷ</em>ᵢ. Standardized residuals are not calculated with a GLMM.";
 
 // Below a bubble plot. With several moderators it is a partial residual plot (drawPartialResidualBubble() in plots.js)
-export function regressionBubbleNote(reg) {
-  if (!reg?.isGLMM) return "";
+// ls: a location-scale model, whose plots take the place of those of the regression
+export function regressionBubbleNote(reg, ls) {
+  const modTests = (ls ? ls.locModTests : reg?.modTests) ?? [];
+  if (ls || !reg?.isGLMM) {
+    const area = `Point area proportional to ${ls ? "1/(variance + mean τ²)" : "random-effects weight"}.`, crossed = modTests.some(t => t.interaction && t.colIdxs.length);
+    const model = !ls && reg?.isClustered && !crossed ? " The band is not cluster-robust." : "";
+    if (modTests.length < 2) return `Line and band = the ${ls ? "location model" : "meta-regression"} and its confidence interval.${model} ${area}`;
+    return "The points are partial residuals: the residual of each study plus the effect of this moderator. Line = the effect of this moderator, placed at the weighted mean of the residuals"
+      + (crossed ? ". Interactions are not included in the points and the line, and there is no band." : "; band = its confidence interval with the other moderators at their weighted mean.")
+      + `${model} ${area}`;
+  }
   if (reg.modTests.length < 2) return `Line and band = the GLMM meta-regression and its confidence interval. ${GLMM_MARKER_NOTE}`;
   const crossed = reg.colKinds.some(kind => kind === "categories" || kind === "interaction");
   return "The points are partial residuals: the residual of each study plus the effect of this moderator. Line = the effect of this moderator in the GLMM, placed at the mean of the residuals"

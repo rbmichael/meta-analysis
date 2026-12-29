@@ -211,6 +211,10 @@ for (const l of ["90", "99"]) {
   const lastStep = tooltipOf([...$("cumulativePlot").querySelectorAll("rect[fill=transparent]")].at(-1));
   chk(`${l}% named in the tooltip of the cumulative plot`, lastStep.includes(`${l}% CI`), lastStep);
   const html = await report();
+  for (const [where, svg] of [["on screen", $("cumulativePlot")], ["in the report", reportPlots(html, "Cumulative Forest Plot")[0]]]) {
+    const heading = [...svg.querySelectorAll("text")].map(t => t.textContent).filter(t => t.startsWith("Effect ["));
+    chk(`${l}% named above the numbers of the cumulative plot ${where}`, heading.join() === `Effect [${l}% CI]`, heading.join());
+  }
   for (const [heading, width] of [["Caterpillar Plot", "1.4"], ["BLUPs", "1.5"]]) {
     const z = drawnZ(reportPlots(html, heading)[0], width);
     chk(`${l}% intervals in the plot: ${heading}`, Math.abs(z - Z[l]) < 0.001, z);
@@ -326,6 +330,8 @@ for (const [type, e] of Object.entries(BEYOND)) {
   const tables = [["study table", e.study.map((_, i) => row("studyTable", names[i])), e.study], ["leave-one-out", e.loo.map((_, i) => row("sensitivityPanel", names[i])), e.loo],
     ["cumulative", e.cum.map((_, i) => steps[i].replace("95% CI", "")), e.cum], ["subgroups", groupOf.map(g => row("subgroupTable", g).replace(/ \S+ \[/, " [")), e.groups]];
   for (const [what, shown, wanted] of tables) chk(`${type}, ${what}`, wanted.every((w, i) => three(shown[i]).includes(w)), shown);
+  const atRight = [...$("cumulativePlot").querySelectorAll("text")].map(t => t.textContent).filter(t => t.endsWith("]") && !t.startsWith("Effect"));
+  chk(`${type}, printed in the cumulative plot`, atRight.map(three).join(" / ") === e.cum.join(" / "), atRight);
 
   // Everywhere: an estimate is inside its interval, and both are from 0 to 1. The forest plot, the reports and their plots have the same numbers
   const html = await report(), forest = reportPlots(html, "Forest Plot")[0].textContent;

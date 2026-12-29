@@ -59,6 +59,8 @@ regression <- function(level) {
   list(coef = rows(rownames(r$beta), as.numeric(r$beta), r$se, r$zval, r$pval, r$ci.lb, r$ci.ub), QM = c(r$QM, r$m, r$k - r$p, r$QMp), QE = c(r$QE, r$k - r$p, r$QEp),
        tau2 = r$tau2, R2 = r$R2, alloc = c(anova(r, btt = 3:4)$QM, anova(r, btt = 3:4)$QMp), fitted = rows(fitted(r), residuals(r), rstandard(r)$z))
 }
+# Estimate and limits after each study, in the order of the table
+cumulative <- function(es) by_level(function(l) { s <- quiet(cumul(rma(yi, vi, data = es, method = "REML", level = l, control = TIGHT))); rows(s$estimate, s$ci.lb, s$ci.ub) })
 be <- dat.berkey1998; be$x <- be$year - 1983
 multivariate <- function(level) {
   V <- vcalc(vi, cluster = trial, obs = outcome, rho = .5, data = be)
@@ -84,7 +86,7 @@ other <- local({
 out <- list(
   source  = paste0("metafor ", packageVersion("metafor"), ", metadat ", packageVersion("metadat"), ", bayesmeta ", packageVersion("bayesmeta"), ", R ", getRversion()),
   bcg     = list(counts = counts, ablat = bcg$ablat, alloc = bcg$alloc, OR = by_level(function(l) pooled(or$yi, or$vi, l)), RR = by_level(function(l) pooled(rr$yi, rr$vi, l)),
-                 bayes = bayes(or$yi, or$vi), regression = by_level(regression),
+                 cum = list(OR = cumulative(or), RR = cumulative(rr)), bayes = bayes(or$yi, or$vi), regression = by_level(regression),
                  weights = c(lapply(c(OR = "OR", RR = "RR", RD = "RD"), function(m) unname(weights(rma.mh(measure = m, ai = tpos, bi = tneg, ci = cpos, di = cneg, data = bcg)))),
                              list(Peto = unname(weights(rma.peto(ai = tpos, bi = tneg, ci = cpos, di = cneg, data = bcg)))))),
   normand = list(rows = with(dat.normand1999, rows(m1i, sd1i, n1i, m2i, sd2i, n2i)), MD = by_level(function(l) pooled(no$yi, no$vi, l, "knha"))),

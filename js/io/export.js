@@ -160,9 +160,17 @@ function hasEmbeddedBackground(svgEl) {
   return w && h && !w.includes("%") && !h.includes("%");
 }
 
+// The Tab stop of a plot belongs to the page, where the arrow keys go from point to point: a file has no such keys, and
+// its one stop would be the point that was visited last.
+function cloneWithoutTabStops(svgEl) {
+  const clone = svgEl.cloneNode(true);
+  clone.querySelectorAll("[tabindex]").forEach(el => el.removeAttribute("tabindex"));
+  return clone;
+}
+
 // Prepare a cloned, self-contained SVG element ready for serialisation.
 function prepareSVGClone(svgEl) {
-  const clone = svgEl.cloneNode(true);
+  const clone = cloneWithoutTabStops(svgEl);
 
   // Required for standalone SVG files and for the canvas data-URL technique.
   clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
@@ -191,7 +199,7 @@ function prepareSVGClone(svgEl) {
 // and sets explicit width/height from getBoundingClientRect when not present.
 export function serializeSVG(svgEl) {
   if (!svgEl) return "";
-  const clone = svgEl.cloneNode(true);
+  const clone = cloneWithoutTabStops(svgEl);
   clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
   const w = clone.getAttribute("width")  || String(svgEl.getBoundingClientRect().width);
   const h = clone.getAttribute("height") || String(svgEl.getBoundingClientRect().height);

@@ -110,7 +110,8 @@ export const HELP = {
            "minimum or maximum. Normal is the default. Log-normal is for values that are all above 0, with a long tail to " +
            "the right; the mean and SD are still those of the data, not of their logarithms.\n" +
            "A test looks for skewness, of the logarithms with log-normal. If it is significant, nothing is estimated, unless " +
-           "you choose to estimate also then. A test that is not significant does not show that the data are normal: in a " +
+           "you choose to estimate also then. The post-test SD of SMD paired, which changes no result, " +
+           "is estimated also then, unless the post-test mean is estimated from the same values. A test that is not significant does not show that the data are normal: in a " +
            "small group it often misses clear skewness.",
   },
 
@@ -1461,7 +1462,9 @@ export const HELP = {
            "Escape — close what is on top: this help, the window for a median, SE or CI, a settings panel or the import preview.\n" +
            "Enter on a calculated mean or SD — open the window for a median, SE or CI.\n" +
            "← / → arrow keys — navigate forest plot pages (when Results tab is active " +
-           "and focus is not in a field).",
+           "and focus is not in a field or on a point of a plot).\n" +
+           "On a point of a plot: each plot with points is one Tab stop. ← → ↑ ↓ go to the point before or after, " +
+           "Home and End to the first and last one; Escape hides the tooltip.",
   },
 
   // Plots                                                               //
@@ -1482,7 +1485,8 @@ export const HELP = {
     body:  "Each row shows one study's effect estimate (square, area ∝ weight in the model shown) " +
            "with its confidence interval. The pooled estimate is a diamond spanning its CI. " +
            "A dashed prediction interval is shown when k ≥ 3, indicating where a new " +
-           "study's true effect is expected to lie, with the probability set under CI width.",
+           "study's true effect is expected to lie, with the probability set under CI width. " +
+           "A dagger (†) marks a study whose mean or SD is estimated from the median, quartiles or range.",
   },
 
   "plot.funnel": {
@@ -1506,7 +1510,7 @@ export const HELP = {
   "plot.cumulative": {
     title: "Cumulative meta-analysis",
     body:  "Re-runs the analysis after each study is added in the chosen order. " +
-           "The cumulative forest plot tracks how the pooled estimate and CI evolved. " +
+           "The cumulative forest plot tracks how the pooled estimate and CI evolved, and prints both at the right of each step. " +
            "The cumulative funnel plot (slider-controlled) shows the funnel shape " +
            "at each step — useful for spotting when the evidence base converged.",
   },
@@ -1531,7 +1535,8 @@ export const HELP = {
   "plot.rob": {
     title: "Risk-of-bias plots",
     body:  "Traffic light plot: study × domain grid with a colour and a sign for each rating " +
-           "(+ Low, − Some concerns, × High, ? No information; a dash where nothing was entered). " +
+           "(+ Low, − Some concerns, × High, ? No information; a dash where nothing was entered), " +
+           "in pages of 30 studies, or as many as you choose. " +
            "Summary bar chart: stacked horizontal bars per domain showing the " +
            "percentage of studies at each rating level. The domains are user-defined.",
   },

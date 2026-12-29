@@ -96,6 +96,8 @@ const TEXT_COLUMNS = new Set(["study", "group", "cluster", "study_id", "outcome_
 // characters is the decimal separator
 const COMMA_THOUSANDS = /^[+\-\u2212]?[1-9]\d{0,2},\d{3}$/;
 const DOT_THOUSANDS   = /^[+\-\u2212]?[1-9]\d{0,2}\.\d{3}$/;
+// Three digits after the comma: unless it is also written like 1,000 (0,512 is not), the comma can only be a decimal one
+const THREE_AFTER_COMMA = /^[+\-\u2212]?\d*,\d{3}$/;
 
 // ---------------------------------------------------------------------------
 // parseCSV
@@ -241,6 +243,7 @@ export function detectCsvFormat(text) {
   // sparse: columns that are numbers only if NA, as R writes a missing value, is taken as blank; a column of summaries can
   // have more of these than numbers. values: the cells that have a decimal separator
   const full = { dot: 0, comma: 0, weak: 0, values: 0 }, sparse = { ...full };
+  let thousands = false;                // a column has values like 1,000, and none that shows them to be decimals
 
   for (let col = 0; col < colCount; col++) {
     if (TEXT_COLUMNS.has(allRows[0][col].toLowerCase())) continue;
@@ -253,6 +256,9 @@ export function detectCsvFormat(text) {
       if (numeric.length === 0 || numeric.length / filled < 0.8) continue;
       tally = sparse;
     }
+
+    if (numeric.some(c => COMMA_THOUSANDS.test(c)) &&
+        !numeric.some(c => THREE_AFTER_COMMA.test(c) && !COMMA_THOUSANDS.test(c))) thousands = true;
 
     let dots = 0, commas = 0, weakDots = 0;
     for (const c of numeric) {
@@ -301,6 +307,9 @@ export function detectCsvFormat(text) {
 
   // One or two values among many NA can be a list or a date: the preview then asks to check the separators
   if (used === sparse && sparse.values < 3 && confidence === "high") confidence = "medium";
+
+  // With the decimal comma, 1,000 is read as 1. In a column that may mean thousands, the preview asks to check.
+  if (decimal === "," && thousands && confidence === "high") confidence = "medium";
 
   // Single-column files: delimiter selection was arbitrary, downgrade confidence.
   if (colCount <= 1) {
@@ -361,6 +370,9 @@ export function parseCSV(text, opts = {}) {
 // detectEffectType
 // ---------------------------------------------------------------------------
 
+// Names of columns with an effect size, whose SE or CI can stand in the file under the names of those of a mean
+const EFFECT_COLUMNS = ["yi", "hr", "or", "rr", "rd", "irr", "r", "r2", "alpha"];
+
 // profiles is the effectProfiles map from ui.js, passed by the caller so
 // this module stays independent of the DOM and application state.
 export function detectEffectType(headers, currentType, profiles) {
@@ -370,15 +382,22 @@ export function detectEffectType(headers, currentType, profiles) {
   // columns can give counts too, but only if no mean or SD of the type is then lacking. Such names are also common beside
   // other effect sizes (yi with se, or with cilo and cihi): they count for a type only in a file with one of its mean or
   // median columns, or without any other column, which could be that effect size. Better no type than a wrong one.
+  // In a type with one group, an SE or CI beside a median, without a mean column, does not count either if the file has a
+  // column of an effect size (EFFECT_COLUMNS): they can belong to it. Quartiles and ranges still count, and so do the
+  // columns of one of two groups (cilo_1).
+  const ofEffects = EFFECT_COLUMNS.filter(c => lowerHeaders.has(c));
   const scored = Object.entries(profiles).map(([type, profile]) => {
     const required = profile.inputs.map(i => i.toLowerCase());
     const named    = required.filter(c => lowerHeaders.has(c)).length;
     const groups   = profile.groups ?? [];
     const counted  = new Set(lowerHeaders);
-    const ofMeans  = groups.some(g => g.mean && lowerHeaders.has(g.mean.toLowerCase()) || lowerHeaders.has(summaryColumn("med", g)));
+    const hasMean  = groups.some(g => g.mean && lowerHeaders.has(g.mean.toLowerCase()));
+    const hasMedian = groups.some(g => lowerHeaders.has(summaryColumn("med", g)));
     const known    = new Set(["", "study", "group", "cluster", ...required, ...groups.flatMap(g => Object.keys(SUMMARY_COLUMNS).map(field => summaryColumn(field, g)))]);
-    if (!ofMeans && [...lowerHeaders].some(h => !known.has(h)))
-      groups.forEach(g => Object.keys(SUMMARY_COLUMNS).forEach(field => counted.delete(summaryColumn(field, g))));
+    const dropped  = !hasMean && !hasMedian && [...lowerHeaders].some(h => !known.has(h)) ? Object.keys(SUMMARY_COLUMNS)
+                   : !hasMean && hasMedian && groups.every(g => !g.key) && ofEffects.length  ? ["se", "lo", "hi"]
+                   : [];
+    groups.forEach(g => dropped.forEach(field => counted.delete(summaryColumn(field, g))));
     let given      = givenBySummary(profile, counted);
     const lacking  = groups.flatMap(g => [g.mean, g.sd])
       .filter(c => c && !lowerHeaders.has(c.toLowerCase()) && !given.includes(c));
