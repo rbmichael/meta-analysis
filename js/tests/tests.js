@@ -8,7 +8,7 @@ import { msgMinVarClamp } from "../ui/ui-warnings.js";
 import { BENCHMARKS, PUB_BIAS_BENCHMARKS, INFLUENCE_BENCHMARKS, META_REGRESSION_BENCHMARKS, VH_BENCHMARKS, MH_BENCHMARKS, CLUSTER_BENCHMARKS, RVE_BENCHMARKS, RVE_MOM_BENCHMARKS, THREE_LEVEL_BENCHMARKS, LS_BENCHMARKS, CONTRAST_BENCHMARKS, INTERACTION_BENCHMARKS, HALFNORM_BENCHMARKS, POWER_BENCHMARKS, NEGEXP_BENCHMARKS, BETA_BENCHMARKS, PERM_BENCHMARKS, TRIMFILL_BENCHMARKS, CUMULATIVE_BENCHMARKS, HC_BENCHMARKS, WAAP_BENCHMARKS, PCURVE_BENCHMARKS, PUNIFORM_BENCHMARKS, MULTIVARIATE_BENCHMARKS } from "./benchmarks.js";
 import { permTestSync, permPval, permModPval } from "../stats/perm.js";
 import { compute, meta, metaMH, metaPeto, glmm, glmmLogLik, robustMeta, clusterRobust, robustOf, robustWlsResult, metaRegression, testContrast, tau2_HS, tau2_HE, tau2_ML, tau2_REML, tau2_SJ, tau2Step, quadraticFormCDF, beggTest, eggerTest, fatPetTest, petPeeseTest, failSafeN, tesTest, heterogeneityCIs, cumulativeMeta, influenceDiagnostics, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, leaveOneOut, baujat, blupMeta, pCurve, pUniform, estimatorComparison, subgroupAnalysis, logLik, bfgs, selIntervalProbs, selIntervalIdx, selectionLogLik, SEL_CUTS_ONE_SIDED, SEL_CUTS_TWO_SIDED, veveaHedges, SELECTION_PRESETS, halfNormalSelModel, powerSelModel, negexpSelModel, betaSelModel, profileLikTau2, profileLikCI, bayesMeta, priorSensitivity, rvePooled, meta3level, lsModel, adjustPvals, henmiCopas, waapWls, clES, vcalc, mvMeta, validStudies } from "../stats/analysis.js";
-import { wls, symmetricEigen, jacobiEigen } from "../core/linalg.js";
+import { wls, symmetricEigen, jacobiEigen, numericalHessian, preciseHessian } from "../core/linalg.js";
 import { permutationDesign, tau2_metaReg } from "../stats/regression.js";
 import { trimFill } from "../stats/trimfill.js";
 import { getProfile } from "../core/profiles.js";
@@ -5364,7 +5364,7 @@ export function runTests() {
   console.log(negPass ? "\n✅ ALL NEGEXP TESTS PASSED" : "\n❌ SOME NEGEXP TESTS FAILED");
 
   // ---- BETA_BENCHMARKS: regression against metafor::selmodel(type="beta") ----
-  console.log("\n===== BETA SELECTION MODEL TESTS (R block BETA-1) =====\n");
+  console.log("\n===== BETA SELECTION MODEL TESTS (R blocks BETA-1 to BETA-3) =====\n");
   let betaPass = true;
   const { chk: betachk, chkTrue: betachkTrue } = makeChk(() => { betaPass = false; });
 
@@ -5389,6 +5389,7 @@ export function runTests() {
 
     betachk("mu",    r.mu,    exp.mu,    0.03);
     betachk("se_mu", r.se_mu, exp.se_mu, 1e-4);
+    for (const se of ["se_mu", "se_a", "se_b"]) if (exp[se]) betachkTrue(`${se}: ${r[se]} (expected ${exp[se]}), relative 1e-4`, Math.abs(r[se] / exp[se] - 1) < 1e-4);
     betachk("tau2",  r.tau2,  exp.tau2,  Math.max(0.01, 0.05 * Math.abs(exp.tau2)));
     betachk("a",     r.a,     exp.a,     Math.max(0.1, 0.6 * Math.abs(exp.a)));
     betachk("b",     r.b,     exp.b,     Math.max(0.1, 0.6 * Math.abs(exp.b)));
@@ -5397,6 +5398,39 @@ export function runTests() {
     betachk("LRTp",  r.LRTp,  exp.LRTp,  0.05);
     betachkTrue(`converged`, r.converged);
   });
+
+  // The SE must not depend on the order of the studies: rounding errors in the second derivatives made it differ by 0.07%
+  {
+    const { data, sides, expected } = BETA_BENCHMARKS.find(b => b.rBlock === "BETA-2"), from = n => [...data.slice(n), ...data.slice(0, n)];
+    const orders = { "as drawn": data, reversed: data.slice().reverse(), "from study 2": from(1), "from study 4": from(3), "from study 8": from(7) };
+    const se = Object.entries(orders).map(([name, studies]) => {
+      const { se_mu } = betaSelModel(studies, { sides });
+      betachkTrue(`SE of BETA-2, ${name}: ${se_mu}, within 1e-4 of R, relative`, Math.abs(se_mu / expected.se_mu - 1) < 1e-4);
+      return se_mu;
+    });
+    betachkTrue("SE of BETA-2: the same in all orders, relative 2e-5", Math.max(...se) / Math.min(...se) - 1 < 2e-5);
+  }
+
+  // The search can go off to a μ of −200 and stop where the likelihood underflows. Then it mostly has no value at some of the points for the second derivatives, and
+  // standardErrors() needs the other differences: without them it throws. Rounding decides where the search stops and so whether an SE remains, so four orders of the studies
+  {
+    const v = [0.0026, 0.00077, 0.018, 0.0028, 0.096], studies = [0.11, 0.1, 0.84, 0.17, 0.76].map((yi, i) => ({ yi, vi: v[i] }));
+    for (const [name, model] of [["power", powerSelModel], ["beta", betaSelModel]]) {
+      const fits = [0, 1, 2, 3].map(n => model([...studies.slice(n), ...studies.slice(0, n)], { sides: 1 }));
+      betachkTrue(`${name}, the likelihood underflows: no exception, not converged (μ = ${fits.map(r => r.mu.toFixed(0))})`, fits.every(r => !r.error && !r.converged && r.mu < -100));
+    }
+  }
+
+  // Second derivatives of sin(x)·exp(2y) + x³y at (0.7, −0.3): known. An error of h⁴ instead of h²: 16 times smaller with half the step
+  {
+    const [x, y] = [0.7, -0.3], e = Math.exp(2 * y), exact = [-Math.sin(x) * e + 6 * x * y, 2 * Math.cos(x) * e + 3 * x * x, 4 * Math.sin(x) * e];
+    const f = ([a, b]) => Math.sin(a) * Math.exp(2 * b) + a ** 3 * b, worst = H => Math.max(Math.abs(H[0][0] - exact[0]), Math.abs(H[0][1] - exact[1]), Math.abs(H[1][1] - exact[2]));
+    const error = h => worst(preciseHessian(f, [x, y], [h, h])), ratio = error(0.1) / error(0.05), H = preciseHessian(f, [x, y], [0.01, 0.02]);
+    betachkTrue("preciseHessian: exact second derivatives", worst(H) < 1e-6 && worst(numericalHessian(f, [x, y], undefined, [0.01, 0.02])) > 1e-5 && H[0][1] === H[1][0]);
+    betachkTrue(`preciseHessian: the error goes with the fourth power of the step (${ratio.toFixed(1)})`, ratio > 15 && ratio < 17);
+    // No value at x + 2h: null, and then the standard errors come from numericalHessian()
+    betachkTrue("preciseHessian: null if a point has no value", [Infinity, NaN].every(none => preciseHessian(([a, b]) => a > 0.715 ? none : f([a, b]), [x, y], [0.01, 0.01]) === null));
+  }
 
   console.log(betaPass ? "\n✅ ALL BETA TESTS PASSED" : "\n❌ SOME BETA TESTS FAILED");
 

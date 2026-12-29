@@ -37,7 +37,7 @@
 // sections.js, and report.js in the same commit.
 
 import { meta, logLik, validStudies } from "./analysis.js";
-import { numericalHessian, cholFactor, cholInverse } from "../core/linalg.js";
+import { numericalHessian, preciseHessian, cholFactor, cholInverse } from "../core/linalg.js";
 import { normalCDF, normalQuantile, normalSF, normalMills, chiSquareCDF, bisect, median, typicalVariance } from "../core/utils.js";
 import { GL20_X, GL20_W } from "../core/quadrature.js";
 
@@ -747,10 +747,14 @@ function fitContinuousPositive(studies, sides, weightFn, alpha) {
   // Standard errors: Hessian in μ, log τ² and the shapes on their natural scale (weights are defined
   // for δ < 0 too, so δ = 0 is no obstacle). As in metafor, a τ² of practically 0 is treated as known.
   // If that has no inverse, parameters on a bound are treated as known too.
+  // The step for μ follows `scale`, the SE of μ without selection for this τ². It is never above √(vᵢ + τ²) of any study, over which the likelihood changes.
+  // se0, with the τ² of the model without selection, can be 1,000 times too small for that, or 40 times too large, if one study is very precise and the two models differ in τ²
+  // (docs/benchmark-data.md, F-33). Without a value at some point, the differences used before: then the search ended where the likelihood underflows.
   const tau2Zero = tau2 < Math.max(Math.min(minV / 10, 1e-4), minV / 1000);
   const onBound  = shapes.map(s => s >= SEL_SHAPE_MAX || s <= (isBeta ? 1e-5 : 0));
   const point = [mu, tau2Zero ? tau2 : Math.log(tau2), ...shapes];
-  const steps = [1e-3 * se0, 1e-3, ...shapes.map(s => 1e-3 * Math.max(s, 0.1))];
+  const scale = 1 / Math.sqrt(vi.reduce((sum, v) => sum + 1 / (v + tau2), 0));
+  const steps = [7e-3 * scale, 1e-3, ...shapes.map(s => 1e-3 * Math.max(s, 0.1))], before = [1e-3 * se0, ...steps.slice(1)];
   function standardErrors(known) {
     const free = point.map((_, j) => j).filter(j => !known[j]);
     const f = y => {
@@ -758,7 +762,8 @@ function fitContinuousPositive(studies, sides, weightFn, alpha) {
       free.forEach((j, i) => { x[j] = y[i]; });
       return nll(x[0], tau2Zero ? tau2 : Math.exp(x[1]), x.slice(2));
     };
-    const L = cholFactor(numericalHessian(f, free.map(j => point[j]), undefined, free.map(j => steps[j])));
+    const of = values => free.map(j => values[j]);
+    const L = cholFactor(preciseHessian(f, of(point), of(steps)) ?? numericalHessian(f, of(point), undefined, of(before)));
     if (!L) return null;
     const inv = cholInverse(L), se = point.map(() => NaN);
     free.forEach((j, i) => { se[j] = Math.sqrt(inv[i][i]); });

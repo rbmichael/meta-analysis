@@ -2283,6 +2283,44 @@ pieces between the points where the weights are not smooth: SE 0.310096, z −3.
 as metafor's on this dataset, which can change conclusions. Do not adjust the app's
 value to match metafor's.
 
+**Second derivatives (2026-12-29).** The SEs of the four continuous models (of μ, τ² and the shapes) come from numerical second derivatives of the log-likelihood at the maximum. Up to version 1.12.0 these were second-order
+central differences with steps of 0.001 (for μ: 0.001 times se₀, the SE of the model without selection). The log-likelihood has rounding errors of about 1e-12 (beta, two-sided: the integral can be small beside the largest weight),
+and they were divided by the square of these steps. If the parameters are strongly correlated, this showed in the SE: 0.63428 for BETA-2 (10 random effects; μ correlates 0.81 with a and 0.58 with log τ²), and 0.6338 to 0.6343 in
+other orders of the studies, with the same μ to 1e-6. Now `preciseHessian()` in `linalg.js` takes fourth-order differences, with points at one and two steps, and the step for μ is larger. The order alone would not help, because
+the error was rounding.
+
+*The step for μ* is 0.007 / √Σ 1/(vᵢ + τ²), with the τ² of the selection model. The likelihood changes with μ over distances of √(vᵢ + τ²), and this step is at most 0.007 times the smallest of them. The other steps are as before.
+A step that follows se₀ is wrong if one study is very precise and the two models differ in τ²:
+
+- *too large:* BETA-3 (six studies with SEs of 0.16 to 0.39 and one of 0.003). Without selection τ² is 0.048 and se₀ is 0.116; with selection τ² is 0 and the SE is 0.002814, 41 times smaller. A step of 0.01·se₀ gives 0.003082.
+- *too small:* without selection τ² is 0 and the precise study has all the weight; with selection τ² is above 0. In one random dataset se₀ was 1,200 times too small, and the SE 0.011 instead of 0.362.
+
+Of about 30 combinations of steps, 0.005 to 0.01 for μ with the others as before had the smallest largest errors. If the matrix is not positive definite, the differences of before are not tried instead: in 6,910 random fits they never had an SE where
+the new ones had none, while the new ones had one in 8 fits where those of before had none, each time rightly. If the likelihood has no value at one of the points, the differences of before are used. That was seen only where a search
+with power or beta went off to a μ of −40 to −500 and stopped, not converged, where the likelihood underflows. An SE there means nothing.
+
+*Reference:* `numDeriv::hessian()` in R, with `integrate()` for the likelihood. BETA-2 and BETA-3 are own maximisations in `generate.R`. BETA-2: SE 0.634022, the app 0.634020 to 0.634021 in five orders (`tests.js`). BETA-3: 0.00281426, the app
+too. For the 70 fits of the cross-check, with the derivatives taken at the app's estimates (64 fits; in the other 6 they have no inverse unless a parameter at its limit is held fixed), the largest relative differences from R were:
+
+| Model | Fits | SE of μ, before | now | SEs of the shapes, before | now |
+|---|---|---|---|---|---|
+| Half-normal | 17 | 7.5e-7 | 8.8e-7 | 9.2e-7 | 1.1e-6 |
+| Negative exponential | 16 | 2.4e-5 | 6.1e-7 | 2.4e-5 | 9.3e-7 |
+| Power | 16 | 3.0e-5 | 2.6e-6 | 3.5e-5 | 2.0e-6 |
+| Beta | 15 | 2.1e-3 | 1.5e-6 | 2.1e-3 | 2.5e-6 |
+
+metafor's own SEs differ from this reference by up to 0.15% (beta) in fits that the cross-check compares, because of its integration tolerance.
+
+*Small and ill-conditioned datasets.* On other random data, the SE of μ was compared with the analytic second derivatives at the same estimates (checked against R for BETA-1 to BETA-3). Fits with an SE of less than 10 times that of a typical study:
+
+| Data | Fits | Off by more than 0.01%, before | now | More than 1%, before | now | No SE, before | now |
+|---|---|---|---|---|---|---|---|
+| 4 to 12 studies, one very precise (SE 0.00003 to 0.05) | 1,823 | 26 | 6 | 11 | 1 | 1 | 0 |
+| 4 to 6 studies, variances 0.0005 to 0.3 | 921 | 15 | 2 | 3 | 0 | 0 | 0 |
+| 4 to 12 studies, one with a variance of 1e-12 | 927 | 74 | 2 | 7 | 2 | 4 | 0 |
+
+The largest errors now are 2.6%, 0.03% and 7.8%, before 47%, 5.8% and 91%. If the SE is larger still, it can be further off, also now.
+
 ### META_REGRESSION_BENCHMARKS — R-verified with one documented QE difference
 
 Blocks 42–44. The following fields match R exactly: beta, se, tau2, QM, QMp,

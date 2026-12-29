@@ -23,7 +23,7 @@
 #
 # Requirements:
 #   install.packages(c("metafor", "metadat", "jsonlite", "clubSandwich",
-#                      "robumeta", "mvtnorm", "gsl", "CompQuadForm", "puniform", "genodds"))
+#                      "robumeta", "mvtnorm", "gsl", "CompQuadForm", "puniform", "genodds", "numDeriv"))
 #   R >= 4.0, metafor >= 5.0-1 (ROM and CVR bias corrections changed in 5.0-1)
 #
 # Usage:
@@ -1202,18 +1202,19 @@ withCallingHandlers({
 cat("\n## BETA-1. Beta selection model: BCG (RR), two-sided\n")
 # metafor's SE is half the right one: its integrals are not precise enough for the Hessian (docs/benchmark-data.md, F-33). So SE, z and p are from an own
 # maximisation: metafor's likelihood, p-values kept between 1e-5 and 1 - 1e-5 as in selmodel(), with integrate() on pieces between which it is smooth.
+beta_nll <- function(y, v) function(q) {
+  mu <- q[1]; tau2 <- exp(q[2])
+  -sum(mapply(function(yi, vi) {
+    S <- sqrt(tau2 + vi); sd <- sqrt(vi)
+    wt <- function(x) { p <- pmin(pmax(2 * pnorm(-abs(x) / sd), 1e-5), 1 - 1e-5); p^(q[3] - 1) * (1 - p)^(q[4] - 1) }
+    kinks <- c(qnorm(1 - .5e-5), qnorm(.5 + .5e-5)) * sd
+    at <- sort(c(-kinks, kinks, 0, mu + S * c(-12, -3, -1, 0, 1, 3, 12)))
+    A <- sum(sapply(which(diff(at) > 1e-12), function(i) integrate(function(x) wt(x) * dnorm(x, mu, S), at[i], at[i + 1], rel.tol = 1e-9, subdivisions = 2000)$value))
+    dnorm(yi, mu, S, log = TRUE) + log(wt(yi)) - log(A)
+  }, y, v))
+}
 beta_ml <- function(y, v, start) {
-  nll <- function(q) {
-    mu <- q[1]; tau2 <- exp(q[2])
-    -sum(mapply(function(yi, vi) {
-      S <- sqrt(tau2 + vi); sd <- sqrt(vi)
-      wt <- function(x) { p <- pmin(pmax(2 * pnorm(-abs(x) / sd), 1e-5), 1 - 1e-5); p^(q[3] - 1) * (1 - p)^(q[4] - 1) }
-      kinks <- c(qnorm(1 - .5e-5), qnorm(.5 + .5e-5)) * sd
-      at <- sort(c(-kinks, kinks, 0, mu + S * c(-12, -3, -1, 0, 1, 3, 12)))
-      A <- sum(sapply(which(diff(at) > 1e-12), function(i) integrate(function(x) wt(x) * dnorm(x, mu, S), at[i], at[i + 1], rel.tol = 1e-9, subdivisions = 2000)$value))
-      dnorm(yi, mu, S, log = TRUE) + log(wt(yi)) - log(A)
-    }, y, v))
-  }
+  nll <- beta_nll(y, v)
   r <- optim(start, nll, method = "BFGS", control = list(reltol = 1e-13)); se <- sqrt(solve(optimHess(r$par, nll))[1, 1])
   c(mu = r$par[1], se = se, z = r$par[1] / se, p = 2 * pnorm(-abs(r$par[1] / se)))
 }
@@ -1250,6 +1251,39 @@ withCallingHandlers({
     LRTp     = round(as.numeric(sel_beta1$LRTp), 8)
   )
 }, warning = function(w) { cat("WARN:", conditionMessage(w), "\n"); invokeRestart("muffleWarning") })
+.cur_id <- NULL
+
+# ---- Blocks BETA-2 and BETA-3: beta weight function, two-sided, data that need exact second derivatives for the SE of mu ----
+# Second derivatives by numDeriv::hessian() (Richardson extrapolation) at the maximum. optim() several times: once stops 1e-5 short of it.
+# start: mu, log(tau2), a, b. size: the units in which the four are varied. tau2 = 0 is known (as in selmodel()) if start has -Inf for log(tau2).
+# AUDITED: own maximisation of metafor's likelihood instead of selmodel(), whose SEs are not exact enough (2026-12-29); R is canonical; see docs/benchmark-data.md §"BETA selection model se_mu Hessian divergence (F-33)"
+beta_own <- function(y, v, start, size) {
+  un <- rma(y, v, method = "ML", control = list(threshold = 1e-12, maxiter = 10000))
+  free <- is.finite(start); all4 <- function(q) { p <- start; p[free] <- q * size[free]; p }
+  full <- beta_nll(y, v); nll <- function(q) full(all4(q))
+  q <- (start / size)[free]
+  for (reltol in c(1e-13, 1e-16)) q <- optim(q, nll, method = "Nelder-Mead", control = list(reltol = reltol, maxit = 10000))$par
+  r <- optim(q, nll, method = "BFGS", control = list(reltol = 1e-16, maxit = 1000)); p <- all4(r$par)
+  V <- solve(numDeriv::hessian(nll, r$par, method.args = list(d = 0.01))); se <- size[free] * sqrt(diag(V)); z <- p[1] / se[1]
+  LRT <- 2 * (-r$value - as.numeric(logLik(un)))
+  cat("   free: ", c("mu", "log(tau2)", "a", "b")[free], "\n   estimates: ", format(p[free], digits = 9), "\n   SEs: ", format(se, digits = 9),
+      "\n   correlations with mu: ", round(cov2cor(V)[1, -1], 4), "\n   LRT: ", LRT, "\n")
+  list(mu = round(p[1], 8), se_mu = round(se[1], 8), zval_mu = round(z, 6), pval_mu = round(2 * pnorm(-abs(z)), 8), tau2 = round(exp(p[2]), 8),
+    a = round(p[3], 8), b = round(p[4], 8), LRT = round(LRT, 6), LRTdf = 2L, LRTp = round(pchisq(LRT, 2, lower.tail = FALSE), 8))
+}
+# Random data. mu correlates 0.81 with a and 0.58 with log(tau2)
+.cur_id <- "BETA-2"
+cat("\n## BETA-2. Beta selection model: random data, two-sided, own maximisation\n")
+beta2_yi <- c(0.44187970007557714, 0.09331159943201192, -0.09304626927813323, 0.05267757608843404, 0.8312302927954782,
+              0.31083688692271444, 0.0007919719883114351, -0.010984937949501346, 0.29420105915490324, 0.5789764789092515)
+beta2_vi <- c(0.04322212180887206, 0.020597270539049, 0.021808811416598687, 0.03522064226736675, 0.05522974547478229,
+              0.039844806278094114, 0.055366988677934575, 0.020634272560944668, 0.05804103923557122, 0.05854969599625584)
+BENCH[["BETA-2"]] <- beta_own(beta2_yi, beta2_vi, start = c(0.2, log(0.03), 1, 1), size = rep(1, 4))
+# One study is far more precise than the others. Without selection tau2 is 0.048, here it is 0, where the likelihood is highest: tau2 is known, and mu, a and b are free.
+# b is 96, just below the limit of 100
+.cur_id <- "BETA-3"
+cat("\n## BETA-3. Beta selection model: one very precise study, two-sided, own maximisation\n")
+BENCH[["BETA-3"]] <- beta_own(c(.52, .71, .45, .88, .60, .35, .02), c(.24, .33, .21, .39, .28, .16, .003)^2, start = c(0.02, -Inf, 3, 90), size = c(0.003, 1, 1, 30))
 .cur_id <- NULL
 
 # ---- Block MH-1: BCG Vaccine – OR (Mantel-Haenszel) ----

@@ -15,6 +15,7 @@
 //   jacobiEigen(A)            — the same, slower, but small eigenvalues of a matrix with rows of very different size keep their digits
 //   logDet(A)                 — log|det(A)| via Gaussian elimination
 //   numericalHessian(f,x)     — central-difference n×n Hessian; fval and h optional
+//   preciseHessian(f,x,h)     — the same with an error of h⁴ instead of h²; null if a point has no value
 //   cholFactor(m)             — lower-triangular L s.t. m = LL'; null if not PD
 //   cholLogDet(L)             — log|det(LL')| = 2·Σ log(Lⱼⱼ)
 //   cholSolveVec(L, b)        — solve LL'x = b via forward+back substitution
@@ -319,6 +320,23 @@ export function numericalHessian(f, x, fval, h) {
     }
   }
   return H;
+}
+
+// preciseHessian(f, x, h) → n×n matrix, or null if f has no finite value at one of the points
+// Fourth-order central differences: Richardson extrapolation of the differences of numericalHessian() with steps h and 2h, (4·D(h) − D(2h)) / 3. The error of the
+// formula goes with h⁴ instead of h². So h (an array) can be larger, and then the rounding errors of f, which are divided by h², count for less. At the same h they count for a little more.
+export function preciseHessian(f, x, h) {
+  const n = x.length, f0 = f(x), H = Array.from({ length: n }, () => new Array(n).fill(0));
+  const at = (...moves) => { const p = x.slice(); for (const [i, m] of moves) p[i] += m * h[i]; return f(p); };
+  for (let i = 0; i < n; i++) {
+    const second = m => (at([i, m]) - 2 * f0 + at([i, -m])) / (m * h[i]) ** 2;
+    H[i][i] = (4 * second(1) - second(2)) / 3;
+    for (let j = i + 1; j < n; j++) {
+      const mixed = m => (at([i, m], [j, m]) - at([i, m], [j, -m]) - at([i, -m], [j, m]) + at([i, -m], [j, -m])) / (4 * m * m * h[i] * h[j]);
+      H[i][j] = H[j][i] = (4 * mixed(1) - mixed(2)) / 3;
+    }
+  }
+  return H.every(row => row.every(Number.isFinite)) ? H : null;
 }
 
 // =============================================================================
