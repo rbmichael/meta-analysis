@@ -7,9 +7,9 @@
 // The rest checks each reason, each warning, and that nothing that is typed is replaced.
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { convertGroup } from "../../core/convert.js";
+import { convertGroup, SOURCES } from "../../core/convert.js";
 
-const { groups, raw } = JSON.parse(readFileSync(new URL("../crosscheck_convert.json", import.meta.url), "utf8"));
+const { groups, widths, raw } = JSON.parse(readFileSync(new URL("../crosscheck_convert.json", import.meta.url), "utf8"));
 const TOL = 1e-6;
 let checks = 0, failed = 0;
 function claim(where, ok, got = "") {
@@ -115,7 +115,7 @@ reason("min > median without quartiles", { min: 6, med: 5, max: 9, n: 40 }, /in 
 for (const key of ["min", "max"]) reason(`all without ${key}`, without(five, key), /both the minimum and the maximum/);
 for (const key of ["q1", "q3"]) reason(`all without ${key}`, without(five, key), /both q1 and q3/);
 for (const key of ["lo", "hi"]) reason(`CI without ${key}`, without(ci, key), /both limits of the CI/);
-reason("median only", { med: 5, n: 40 }, /median alone is not enough/);
+reason("median only", { med: 5, n: 40 }, /^The median alone is not enough: enter also q1 and q3 \(or only the width of the IQR\), or the minimum and maximum, or both\.$/);
 reason("median only, mean typed", { med: 5, n: 40, mean: 5 }, /median alone is not enough/, { mean: 5 });
 reason("CI: limits exchanged", { ...ci, lo: 6, hi: 4 }, /lower limit of the CI must be below/);
 reason("CI: equal limits", { ...ci, lo: 6 }, /lower limit of the CI must be below/);
@@ -212,6 +212,102 @@ for (const [what, input, text] of [["both estimated", {}, noTest], ["anyway", { 
 }
 claim("q1 = q3 without a median: no test is expected", convertGroup({ min: 1, q1: 2, q3: 2, max: 30, n: 200, mean: 3 }).warning === null);
 claim("all values equal: no warning", convertGroup({ min: 2, q1: 2, med: 2, q3: 2, max: 2, n: 200, sd: 3 }).warning === null);
+
+// ---- The width of the IQR: against R, with and without the test ----
+const TAIL = "so it could not be tested whether the data are skewed\\. If they are, the estimate can be far off", ONLY_WIDTH = new RegExp(`^Only the width of the IQR is known, ${TAIL}\\.$`);
+const BY_MEDIAN = new RegExp(`^Only the width of the IQR is known, ${TAIL}: the median is taken as the mean, which is right only for symmetric data\\.$`), NO_MEDIAN = new RegExp(`^The median is not known, ${TAIL}\\.$`);
+const seen = { estimated: 0, median: 0, significant: 0, none: 0 };
+for (const { name, kind, values, skew, tested, anyway: all } of widths) for (const anyway of [false, true]) {
+  const where = `width of the IQR, ${kind}: ${name}, n = ${values.n}${anyway ? ", anyway" : ""}`, got = convertGroup({ ...values, anyway });
+  const range = "min" in values, blocked = skew.significant && !anyway && !("mean" in values && "sd" in values), { mean, sd } = (anyway ? all : tested);
+  if (skew.t === null || skew.crit === null) claim(`${where}: a test without one in R`, got.skew === null, got);
+  else if (!got.skew) claim(`${where}: no test`, false, got);
+  else {
+    compare(`${where}, test value`, got.skew.t, skew.t, skew.crit);
+    compare(`${where}, critical value`, got.skew.crit, skew.crit);
+    claim(`${where}, significant`, got.skew.significant === skew.significant && range, got);
+  }
+  if (sd === null || sd === 0 || blocked) {
+    seen[blocked ? "significant" : "none"]++;
+    claim(`${where}: the reason`, (blocked ? /significantly skewed/ : sd === 0 ? /so the SD would be 0\.$/ : /^n (is needed|must be 5 or more) to estimate/).test(got.problem), got);
+    claim(`${where}: nothing estimated`, Object.is(got.mean, values.mean ?? NaN) && Object.is(got.sd, values.sd ?? NaN) && got.meanFrom === ("mean" in values ? "reported" : null) && got.sdFrom === ("sd" in values ? "reported" : null), got);
+    continue;
+  }
+  const meanFrom = "mean" in values ? "reported" : !("med" in values) ? null : range ? "quantiles" : "median", sdFrom = "sd" in values ? "reported" : "quantiles";
+  seen.estimated++; seen.median += meanFrom === "median";
+  claim(`${where}: from`, got.problem === null && got.meanFrom === meanFrom && got.sdFrom === sdFrom, got);
+  if (meanFrom) compare(`${where}, mean`, got.mean, mean, sd); else claim(`${where}: a mean without one in R`, Number.isNaN(got.mean) && mean === null, got);
+  if (meanFrom === "median") claim(`${where}: the median itself`, got.mean === values.med, got);
+  compare(`${where}, SD`, got.sd, sd);
+  const warns = sdFrom === "reported" && [null, "reported"].includes(meanFrom) || name.startsWith("all equal") ? null : range ? "med" in values ? null : NO_MEDIAN : meanFrom === "median" ? BY_MEDIAN : ONLY_WIDTH;
+  claim(`${where}: the warning`, warns ? warns.test(got.warning) : got.warning === null, got);
+}
+claim("the file has widths of each kind", seen.estimated > 280 && seen.median > 130 && seen.significant > 20 && seen.none > 8, seen);
+
+// Which value comes from where, beside what else is reported: every combination, for used and unused means and SDs
+const WIDTH = { iqr: 4 }, others = names.filter(name => name !== "quartiles");
+const parts = { range: convertGroup({ ...PARTS.range, ...PARTS.median, ...WIDTH, n: 25 }), alone: convertGroup({ ...PARTS.median, ...WIDTH, n: 25 }) };
+for (let bits = 0; bits < 2 ** others.length; bits++) for (const dist of ["normal", "lognormal"]) for (const needsMean of [true, false]) for (const needsSD of [true, false]) {
+  const chosen = others.filter((_, i) => bits >> i & 1), on = part => chosen.includes(part), got = convertGroup(Object.assign({ n: 25, dist, needsMean, needsSD, ...WIDTH }, ...chosen.map(part => PARTS[part])));
+  const where = `width + ${chosen.join(" + ") || "nothing"}, ${dist}${needsMean ? "" : ", no mean needed"}${needsSD ? "" : ", SD not used"}`;
+  const wantsMean = !on("mean") && !on("ci") && needsMean && on("median"), wantsSD = !on("sd") && !on("se") && !on("ci"), log = dist === "lognormal";
+  const fails = log && (wantsMean || wantsSD), unused = !needsSD && (on("mean") || on("ci") || !needsMean), stops = fails && !unused;
+  claim(`${where}: a problem`, stops ? got.problem.startsWith("Log-normal data need q1 and q3 themselves, not only the width of the IQR.") && / You can also leave the width out\.$/.test(got.problem) === (on("range") && on("median")) : got.problem === null, got);
+  const meanFrom = on("mean") ? "reported" : stops ? null : on("ci") ? "ci" : !wantsMean ? null : on("range") ? "quantiles" : "median";
+  const sdFrom = on("sd") ? "reported" : stops ? null : on("se") ? "se" : on("ci") ? "ci" : fails ? null : "quantiles", from = parts[on("range") ? "range" : "alone"];
+  claim(`${where}: from`, got.meanFrom === meanFrom && got.sdFrom === sdFrom, got);
+  claim(`${where}: the mean`, Object.is(got.mean, { reported: 10.1, ci: 10, quantiles: parts.range.mean, median: 10, null: NaN }[meanFrom]), got);
+  claim(`${where}: the SD`, Object.is(got.sd, { reported: 2.5, se: 2, ci: convertGroup({ ...PARTS.ci, n: 25 }).sd, quantiles: from.sd, null: NaN }[sdFrom]), got);
+  claim(`${where}: the test`, on("range") && on("median") ? got.skew && !got.skew.significant : got.skew === null, got);
+  const estimates = ["quantiles", "median"].includes(meanFrom) || needsSD && sdFrom === "quantiles";
+  const warns = !estimates || on("range") && on("median") ? null : on("range") ? NO_MEDIAN : meanFrom === "median" ? BY_MEDIAN : ONLY_WIDTH;
+  claim(`${where}: the warning`, warns ? warns.test(got.warning) : got.warning === null, got);
+}
+
+// The reasons. What contradicts itself is refused, also if nothing is needed from it
+const width = { med: 5, iqr: 4, n: 40 }, five5 = { min: 1, med: 5, max: 10, iqr: 4, n: 40 }, NOT_BOTH = /^Enter q1 and q3, or the width of the IQR, not both\.$/, TOO_WIDE = /^The width of the IQR cannot be above the maximum minus the minimum\.$/;
+claim("the starting points of the next checks are fine", [width, five5].every(x => convertGroup(x).problem === null));
+claim("the names of the sources", SOURCES.median === "the median, taken as the mean" && SOURCES.quantiles === "estimated from the median, quartiles or range", SOURCES);
+for (const [extra, name] of [[{ q1: 3, q3: 7 }, "q1 and q3"], [{ q1: 3 }, "q1"], [{ q3: 7 }, "q3"]]) for (const base of [width, five5]) {
+  reason(`a width beside ${name}`, { ...base, ...extra }, NOT_BOTH);
+  reason(`  also with a typed mean and SD`, { ...base, ...extra, mean: 5, sd: 3 }, NOT_BOTH, { mean: 5, sd: 3 });
+  reason(`  also for an SD that is not used`, { ...base, ...extra, mean: 5, needsSD: false }, NOT_BOTH, { mean: 5 });
+}
+for (const base of [width, five5]) reason("a width below 0", { ...base, iqr: -4 }, /^The width of the IQR cannot be below 0\.$/);
+reason("a width above maximum − minimum", { ...five5, iqr: 9.01 }, TOO_WIDE);
+reason("  also with a typed mean and SD", { ...five5, iqr: 9.01, mean: 5, sd: 3 }, TOO_WIDE, { mean: 5, sd: 3 });
+reason("  also without a median", { min: 1, max: 10, iqr: 9.01, n: 40 }, TOO_WIDE);
+reason("  also far from 0", { min: 1e6, med: 1e6 + 1, max: 1e6 + 2, iqr: 2.000001, n: 40 }, TOO_WIDE);
+for (const [min, max, iqr] of [[0.1, 0.3, 0.2], [1.1, 1.4, 0.3], [100.1, 100.3, 0.2], [-0.3, -0.1, 0.2], [1, 10, 9]])
+  claim(`a width of ${iqr} from ${min} to ${max} is not above the range`, convertGroup({ min, med: (min + max) / 2, max, iqr, n: 40 }).problem === null);
+for (const med of [1, 1.5, 9.5, 10]) claim(`a median of ${med} near the limits: no contradiction`, convertGroup({ ...five5, med, anyway: true }).sd === convertGroup(five5).sd);
+reason("a median outside minimum to maximum", { ...five5, med: 11 }, /in this order/);
+reason("a width of 0", { ...width, iqr: 0 }, /^The width of the IQR is 0, so the SD would be 0\.$/);
+reason("  also beside a typed mean", { ...width, iqr: 0, mean: 5 }, /^The width of the IQR is 0/, { mean: 5 });
+reason("no spread at all", { min: 5, med: 5, max: 5, iqr: 0, n: 40 }, /^The minimum and maximum are equal, so the SD would be 0/);
+reason("a width without n", { med: 5, iqr: 4 }, /^n is needed to estimate/);
+reason("a width with n = 4, SD typed", { ...width, n: 4, sd: 2 }, /^n must be 5 or more to estimate/, { sd: 2 });
+reason("log-normal with a width, below 0", { med: -5, iqr: 4, n: 40, dist: "lognormal" }, /always above 0/);
+reason("a width too large for a number", { med: 1e308, iqr: 1.7e308, n: 40, sd: NaN, min: -1e308, max: 1.7e308 }, /No usable mean and SD/);
+claim("log-normal with a width, SD typed, no median: nothing to estimate", convertGroup({ iqr: 4, n: 40, sd: 2, dist: "lognormal" }).problem === null);
+
+// Significant: the advice to assume log-normal data only where it helps, and then without the width, with which they are refused
+const wide = { min: 1, med: 4, max: 20, iqr: 5, n: 100 }, { iqr: _, ...ranged } = wide;
+reason("significant with a width", wide, new RegExp(`^The data are significantly skewed, so nothing is estimated\\. If log-normal data are plausible, assume that and leave the width of the IQR out\\. You can also ${ANYWAY}`));
+claim("  the advice helps", convertGroup({ ...ranged, dist: "lognormal" }).problem === null && convertGroup({ ...wide, dist: "lognormal" }).problem !== null);
+claim("  the reason for a report", convertGroup(wide).reason === "The data are significantly skewed in the test of Shi et al., 2023, so nothing is estimated.", convertGroup(wide));
+reason("significant with a width, log-normal does not help", { min: 1, med: 18, max: 20, iqr: 5, n: 100 }, NO_HELP);
+reason("significant with a width, beside a mean", { ...wide, mean: 5 }, /significantly skewed/, { mean: 5 });
+reason("significant with a width, beside an SE: no mean", { ...wide, se: 0.4 }, /significantly skewed/);
+const wideUnused = convertGroup({ ...wide, mean: 5, needsSD: false });
+claim("significant with a width, for an SD that is not used", wideUnused.problem === null && wideUnused.sd === convertGroup({ ...wide, anyway: true }).sd && wideUnused.skew.significant && wideUnused.warning === null, wideUnused);
+
+// An SD that is not used and cannot be estimated is no problem, unless the mean is to come from the same values
+for (const [what, input] of [["a width of 0", { med: 5, iqr: 0, n: 40 }], ["n below 5", { med: 5, iqr: 4, n: 4 }], ["log-normal", { med: 5, iqr: 4, n: 40, dist: "lognormal" }]]) {
+  const got = convertGroup({ ...input, mean: 6, needsSD: false });
+  claim(`an SD that is not used, ${what}: no problem`, got.problem === null && got.mean === 6 && Number.isNaN(got.sd) && got.sdFrom === null && got.warning === null, got);
+  claim("  but one if the mean is to come from the median", convertGroup({ ...input, needsSD: false }).problem !== null);
+}
 
 console.log(failed ? `→ FAIL: ${failed} of ${checks} checks of means and SDs from medians, SEs and CIs` : `✅ Means and SDs from medians, SEs and CIs: ${checks} checks, against metafor and t.test()`);
 process.exit(failed ? 1 : 0);

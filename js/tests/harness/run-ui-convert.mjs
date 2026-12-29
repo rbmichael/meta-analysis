@@ -514,7 +514,7 @@ same("  and marked", marked(), ["1-mean"]);
 shows("n missing", { "1-se": "1" }, ["No result: n1 is missing."]);
 same("  no field is marked", marked(), []);
 shows("half a range", { "1-n": "20", "1-min": "1" }, ["No result: Enter both the minimum and the maximum, or neither."]);
-shows("the median alone", { "1-n": "20", "1-med": "4" }, ["No result: The median alone is not enough: enter also q1 and q3, or the minimum and maximum, or both."]);
+shows("the median alone", { "1-n": "20", "1-med": "4" }, ["No result: The median alone is not enough: enter also q1 and q3 (or only the width of the IQR), or the minimum and maximum, or both."]);
 const NOMED = JSON_REF.groups.find(g => g.name === "quartiles, mean, no median");
 shows("quartiles without a median: an SD, and no test", Object.fromEntries(Object.entries(NOMED.values).map(([k, v]) => [`1-${k}`, String(v)])),
   [`Mean ${NOMED.values.mean}, reported.`, `SD ${fmtSE(NOMED.normal.tested.sd)}, ${FROM}.`, "Not tested for skewness: the test needs the median."]);

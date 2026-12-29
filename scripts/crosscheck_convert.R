@@ -5,6 +5,7 @@
 #
 # Quantiles  conv.fivenum() with method "luo/wan/shi" (its default), for normal and log-normal data, with and without the test for skewness.
 #            Where a study also reports a mean or an SD: with replace = "ifna", so that only the missing one is estimated.
+# Widths     conv.fivenum() for studies that report only the width of the IQR, not q1 and q3: see "The width of the IQR" below.
 # SE and CI  t.test() on raw data; the mean and SD that must come back are mean() and sd() of the same data.
 # Studies    escalc() on these means and SDs, for each effect type that needs them.
 # Pooled     rma() on such studies: on all of them, and on those without an estimated mean or SD.
@@ -23,6 +24,7 @@ about <- list(
   tested = "mean and sd with test = TRUE: null if the test is significant, or if R cannot estimate them. `anyway`: the same with test = FALSE. A reported mean or SD is kept (replace = \"ifna\").",
   raw = "One entry per set of raw data (not kept): n, mean() and sd() of the data, the standard error of t.test(), and its confidence limits at 90, 95 and 99%.",
   studies = "Whole studies for each effect type that needs means and SDs. `inputs`: what is typed in the table; a mean or SD that is not reported is left out. `summary`: what is reported in place of it, by group (\"one\" for a type with one group). `means`: the mean and SD of each group from conv.fivenum(), or mean() and sd() of the raw data for an SE or CI. `yi` and `vi`: escalc(`measure`) with these. For SMD1, `measure` is SMN, which has 2n in the variance where the app has 2(n - 1); `vi0` is its variance without an effect, as in crosscheck.R.",
+  widths = "Groups of which only the width of the IQR (iqr) is known, not q1 and q3; dist = \"norm\". `values` and `kind` as in `groups`. sd: conv.fivenum() with q1 and q3 that are iqr apart, around the median if they then lie between min and max. Without min and max, mean is from the same call, and there is no test (skew null: the made-up q1 and q3 say nothing about skewness). With min and max, mean and skew are those of conv.fivenum(min, median, max). `skew`, `tested` and `anyway` as in `groups`; tested has no sd either if the test is significant.",
   pooled = "One analysis for each effect type but SMD1 (whose variance differs, see `studies`), and a second one for SMD_paired, in which two studies have a typed post-test mean and a post-test SD from conv.fivenum(). `studies` as above, with `estimated`: is a mean or SD that the effect type uses from conv.fivenum()? VR uses no mean, and SMCR not the post-test SD. `method`, `ciMethod` (\"normal\", \"t\" or \"KH\": test = \"z\", \"t\" or \"knha\") and `level`: the settings. `all`: rma() on all studies; `without`: on those that are not estimated. est, se, lo and hi are on the scale of the analysis; `shown`: est, lo and hi as they are shown, exp() for a type on the log scale.")
 
 # ---- conv.fivenum() ----
@@ -194,8 +196,70 @@ analysis <- function(type, pairs, set) {
 for (type in setdiff(names(specs), "SMD1")) analysis(type, PAIRS, SETTINGS[[length(pooled) + 1]])
 analysis("SMD_paired", c(PAIRS, list(c("typed", "mean, quartiles"), c("se", "mean, quartiles"))), c("PM", "KH", "95"))
 
+# ---- The width of the IQR ----
+# At the end, so that the random numbers of the others stay the same. Method, dist and replace as in estimate(). The SD from q1 and q3 does not depend on
+# where they are, only on q3 - q1: they are put around the median, moved if that is outside minimum to maximum (conv.fivenum() stops then), and at both
+# ends of where they can be, which must give the same SD. It is taken with test = FALSE, because a test of made-up quartiles means nothing.
+estimate_width <- function(v) {
+  none <- list(skew = list(t = NA, crit = NA, significant = FALSE)); med <- if (!is.null(v$med)) v$med else if (!is.null(v$min)) (v$min + v$max) / 2 else 0
+  lowest <- max(med - v$iqr, v$min); highest <- min(med, if (is.null(v$max)) Inf else v$max - v$iqr)      # of q1
+  at <- function(q1) { v$q1 <- max(q1, v$min); v$q3 <- min(max(q1 + v$iqr, med), v$max); v$iqr <- NULL; estimate(v, "norm")$anyway }
+  e <- at(min(max(med - v$iqr / 2, lowest), highest))
+  for (q1 in c(lowest, highest)) if (!isTRUE(all.equal(at(q1)$sd, e$sd, tolerance = 1e-8))) stop("the SD depends on where q1 and q3 are")
+  if (is.null(v$min)) return(c(none, list(tested = e, anyway = e)))
+  r <- estimate(v[names(v) != "iqr"], "norm")
+  if (!is.na(r$tested$sd)) r$tested$sd <- e$sd                                  # NA if the test is significant; a reported SD is the same in both
+  r$anyway$sd <- e$sd
+  r
+}
+widths <- list()
+add_width <- function(..., kind, name) {
+  v <- Filter(function(x) !is.na(x), lapply(list(...), function(x) signif(as.numeric(x), 15)))
+  widths[[length(widths) + 1]] <<- c(list(kind = kind, name = name, values = v), estimate_width(v))
+}
+for (repeats in 1:6) for (shape in names(SHAPES)) for (case in c("width", "range and width")) {
+  i <- i + 1
+  n <- if (repeats == 1) sample(5:9, 1) else round(exp(runif(1, log(5), log(10000))))
+  q <- quantile(SHAPES[[shape]](n) * c(1, 1, 1, 1e-4, 1e5)[1 + i %% 5], names = FALSE)
+  do.call(add_width, c(kind = "random", name = paste0(case, ", ", shape), if (case == "width") list(med = q[3]) else pick(q, "range"), iqr = q[4] - q[2], n = n))
+}
+for (repeats in 1:3) for (case in c("width", "range and width")) for (what in c("mean", "sd", "mean and sd", "no median", "mean, no median", "sd, no median")) {
+  n <- round(exp(runif(1, log(5), log(500)))); x <- if (repeats %% 2) rnorm(n, 30, 6) else rlnorm(n, 3, .5); q <- quantile(x, names = FALSE)
+  v <- c(if (case == "width") list(med = q[3]) else pick(q, "range"), iqr = q[4] - q[2], n = n)
+  if (grepl("^mean", what)) v$mean <- mean(x)
+  if (grepl("sd", what)) v$sd <- sd(x)
+  if (grepl("no median", what)) v$med <- NULL
+  do.call(add_width, c(kind = "reported", name = paste0(case, ", ", what), v))
+}
+for (n in c(2, 4, 5)) { add_width(kind = "limit", name = "width, small n", med = 5, iqr = 3, n = n); add_width(kind = "limit", name = "range and width, small n", min = 2, med = 5, max = 9, iqr = 3, n = n) }
+add_width(kind = "limit", name = "width, no n", med = 5, iqr = 3)
+add_width(kind = "limit", name = "range and width, no n", min = 2, med = 5, max = 9, iqr = 3)
+add_width(kind = "limit", name = "width of 0", med = 5, iqr = 0, n = 20)
+add_width(kind = "limit", name = "width of 0, SD reported", med = 5, iqr = 0, n = 20, sd = 1)
+add_width(kind = "limit", name = "width of 0 with a range", min = 1, med = 5, max = 9, iqr = 0, n = 20)
+add_width(kind = "limit", name = "all equal", min = 5, med = 5, max = 5, iqr = 0, n = 20)
+add_width(kind = "limit", name = "all equal, SD reported", min = 5, med = 5, max = 5, iqr = 0, n = 20, sd = 1)
+add_width(kind = "limit", name = "width as large as the range", min = 1, med = 5, max = 9, iqr = 8, n = 20)
+add_width(kind = "limit", name = "width as large as the range, but for rounding", min = 0.1, med = 0.2, max = 0.3, iqr = 0.2, n = 20)
+add_width(kind = "limit", name = "quartiles around the median would be below the minimum", min = 4, med = 5, max = 16, iqr = 6, n = 12)
+add_width(kind = "limit", name = "quartiles around the median would be above the maximum", min = 4, med = 15, max = 16, iqr = 6, n = 12)
+add_width(kind = "limit", name = "median = minimum", min = 4, med = 4, max = 16, iqr = 6, n = 9)
+add_width(kind = "limit", name = "median = maximum", min = 4, med = 16, max = 16, iqr = 6, n = 9)
+add_width(kind = "limit", name = "width, median 0", med = 0, iqr = 3, n = 40)
+add_width(kind = "limit", name = "width, far from 0", med = 1e6, iqr = 2.1, n = 60)
+add_width(kind = "limit", name = "range and width, far from 0", min = 1e6 - 3, med = 1e6, max = 1e6 + 3.2, iqr = 2.1, n = 60)
+add_width(kind = "limit", name = "range and width, very small values", min = 2e-12, med = 5e-12, max = 9e-12, iqr = 3e-12, n = 30)
+add_width(kind = "limit", name = "width, very large n", med = 5, iqr = 14, n = 1e6)
+add_width(kind = "limit", name = "range and width, very large n", min = -60, med = 0, max = 61, iqr = 14, n = 1e6)
+add_width(kind = "limit", name = "significant, mean reported", min = 4, med = 4.2, max = 90, iqr = 9, n = 200, mean = 7)
+add_width(kind = "limit", name = "significant, SD reported", min = 4, med = 4.2, max = 90, iqr = 9, n = 200, sd = 9)
+for (n in c(8, 47, 900)) for (side in c(-1, 1)) {                              # as for `groups`
+  q <- list(min = 10, med = 50, max = 90); crit <- estimate(c(q, n = n), "norm")$skew$crit; q$med <- 49; slope <- estimate(c(q, n = n), "norm")$skew$t
+  add_width(kind = "limit", name = paste0("range and width, n = ", n, ", ", if (side < 0) "just below" else "just above", " the critical value"), min = 10, med = 50 - crit / slope * (1 + side * 1e-9), max = 90, iqr = 30, n = n)
+}
+
 out <- file.path("js", "tests", "crosscheck_convert.json")
-write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), R = paste(R.version$major, R.version$minor, sep = ".")), about = about, groups = groups, raw = raw, studies = studies, pooled = pooled),
+write_json(list(meta = list(metafor = as.character(packageVersion("metafor")), R = paste(R.version$major, R.version$minor, sep = ".")), about = about, groups = groups, raw = raw, studies = studies, pooled = pooled, widths = widths),
            out, digits = base::I(15), na = "null", null = "null", auto_unbox = TRUE)
-cat(sum(vapply(groups, function(g) g$kind == "random", TRUE)), "random groups,", length(groups), "in all;", length(raw), "sets of raw data;", length(studies), "studies;", length(pooled), "analyses;",
+cat(sum(vapply(groups, function(g) g$kind == "random", TRUE)), "random groups,", length(groups), "in all;", length(widths), "with a width of the IQR;", length(raw), "sets of raw data;", length(studies), "studies;", length(pooled), "analyses;",
     round(as.numeric(difftime(Sys.time(), started, units = "secs"))), "seconds\n")
