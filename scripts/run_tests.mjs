@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { availableParallelism } from "node:os";
 
-// These run as processes of their own, side by side with the tests below, up to 6 at a time, the slowest first: the export tests, the comparison with
+// These run as processes of their own, side by side with the tests below, up to 10 at a time, the slowest first: the export tests, the comparison with
 // metafor, every analysis on extreme data, whether the offline version can be built, and the page tests, which each need their own page with the real index.html. A thread starts them, because this one is busy with the tests
 // below, and could not start the next one when a process ends.
 const queue = ["run-crosscheck.mjs", "run-ui-plots.mjs", "run-ui-settings.mjs 3", "run-ui-numbers.mjs", "run-ui-tests.mjs", "run-ui-format.mjs", "run-ui-files.mjs", "run-ui-convert.mjs 4", "run-ui-invalid.mjs 3",
@@ -18,7 +18,7 @@ const queue = ["run-crosscheck.mjs", "run-ui-plots.mjs", "run-ui-settings.mjs 3"
   "run-ui-settings.mjs 4", "run-ui-invalid.mjs 2", "run-ui-glmm-regression.mjs", "run-relations.mjs", "run-ui-busy.mjs", "run-glmm-work.mjs", "run-extremes.mjs reports", "run-cluster.mjs",
   "run-ui-tutorial.mjs", "run-texts.mjs", "run-convert.mjs", "../../../build-offline.mjs --check"];
 const processes = new Promise((resolve, reject) => {
-  const thread = new Worker(new URL("./run_ui_queue.mjs", import.meta.url), { workerData: { queue, atOnce: Math.min(6, Math.max(2, availableParallelism() - 1)) } });
+  const thread = new Worker(new URL("./run_ui_queue.mjs", import.meta.url), { workerData: { queue, atOnce: Math.min(10, Math.max(2, availableParallelism() - 1)) } });
   thread.on("message", resolve); thread.on("error", reject);
 });
 
