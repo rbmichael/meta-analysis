@@ -6,7 +6,8 @@
 //
 // Effects: js/tests/crosscheck_convert.json, `studies` (metafor's escalc() on the values of conv.fivenum() or of raw data),
 // written by scripts/crosscheck_convert.R. What the window shows: `groups` (conv.fivenum()) and `raw` (t.test()) of the same file.
-// Results: `pooled` (metafor's rma()). The calculation itself is tested in run-convert.mjs.
+// Results: `pooled` (metafor's rma()). With only the width of the IQR: `width_studies`, `widths`, `width_pooled` and `width_example`.
+// The calculation itself is tested in run-convert.mjs.
 // =============================================================================
 import { readFileSync } from "node:fs";
 import { $, window, until, choose, cell, fill, addModerator, removeTag, upload, run, download, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
@@ -56,6 +57,9 @@ const button = i => row(i).querySelector(".convert-btn");
 const lines = group => [...$(`conv-${group}-result`).children].map(p => p.textContent);
 const tableText = () => [...$("inputTable").rows].slice(1).map(r => [...r.querySelectorAll("input")].map(state).join(" ")).join("\n");
 const sorted = o => JSON.stringify(o, (_, v) => v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort()) : v);   // in any order
+const WIDTHS = JSON_REF.width_studies, SAID = "the median, taken as the mean", SYMMETRY = "Median taken as the mean, assuming symmetric data";
+const NO_TEST = "Only the width of the IQR is known, so it could not be tested whether the data are skewed. If they are, the estimate can be far off";
+const ONLY_SYMMETRIC = `${NO_TEST}: the median is taken as the mean, which is right only for symmetric data`;
 
 const PART = process.argv[2];               // "1": the table and the window, "2": CSV files, "3": results and reports against rma(), "4": what they say, none: all
 if (!PART || PART === "1") {
@@ -80,8 +84,8 @@ same("  that is the post-test SD of SMD_paired", withGroups.flatMap(([t, p]) => 
 
 console.log("--- Effects against escalc() ---");
 // As they would be in a session: nothing in the cells that were not typed
-for (const [t, profile] of withGroups) {
-  const refs = REF.filter(s => s.type === t);
+for (const [list, more] of [[REF, ""], [WIDTHS, " with a width of the IQR"]]) for (const [t, profile] of withGroups) {
+  const refs = list.filter(s => s.type === t);
   await load(of(t, refs.map(typedStudy)));
   await run();
   const got = studies(), bad = [];
@@ -106,11 +110,16 @@ for (const [t, profile] of withGroups) {
       if ("lo" in numbers) numbers.level ??= 95;
       const sorted = o => JSON.stringify(Object.entries(o).sort());
       if (sorted(c.values) !== sorted(numbers) || c.dist !== dist || c.name !== g.name) bad.push(`S${i + 1}: ${JSON.stringify(c)}`);
-      if (![c.meanFrom, c.sdFrom].includes(from) || (from === "quantiles") !== !!c.skew || c.skew && c.skew.significant !== !!anyway) bad.push(`S${i + 1}: ${JSON.stringify(c)}`);
+      if ("iqr" in numbers) {
+        // The mean is the median itself without minimum and maximum, and then there is no test
+        const range = "min" in numbers, wantMean = !g.mean ? null : g.mean in want.inputs ? "reported" : range ? "quantiles" : "median";
+        const wantSD = g.sd in want.inputs ? "reported" : "se" in numbers ? "se" : "quantiles";
+        if (c.meanFrom !== wantMean || c.sdFrom !== wantSD || !!c.skew !== range || c.skew && c.skew.significant !== !!anyway) bad.push(`S${i + 1}: ${JSON.stringify(c)}`);
+      } else if (![c.meanFrom, c.sdFrom].includes(from) || (from === "quantiles") !== !!c.skew || c.skew && c.skew.significant !== !!anyway) bad.push(`S${i + 1}: ${JSON.stringify(c)}`);
       if (!g.mean && c.meanFrom !== null) bad.push(`S${i + 1}: a mean for ${t}`);
     }
   });
-  chk(`${t}: ${refs.length} studies`, !bad.length, bad.slice(0, 5).join("\n       "));
+  chk(`${t}: ${refs.length} studies${more}`, refs.length > 0 && !bad.length, bad.slice(0, 5).join("\n       "));
   chk("  they are on the results page", !$("exportReportHTML").disabled && refs.every((_, i) => screenText("studyTable").includes(`S${i + 1}`)));
 }
 
@@ -217,6 +226,48 @@ for (const type of ["SMCC", "MD_paired"]) {
   await load(of(type, [prePost({ post: SKEWED })]));
   leftAs(`  ${type}, which uses the post-test SD: left out`, SKEW_LEFT("post-test"));
 }
+
+console.log("--- SMD paired without a post-test SD ---");
+// R: escalc("SMCR", m1i = 8, m2i = 10, sd1i = 2, ni = 100, ri = 0.5), and ni = 4
+const BY_PRE = { yi: -0.9924018511144463, vi: 0.0149243071704769 }, BY_PRE_4 = { yi: -0.723601254558268, vi: 0.315449846949787 };
+const isR = (s, want) => !!s && close(s.yi, want.yi) && close(s.vi, want.vi);
+for (const sd_post of ["", "NA", "2", "99"]) {
+  await load(of("SMD_paired", [prePost({}, { sd_post })]));
+  chk(`sd_post “${sd_post}”: the effect of escalc()`, !left().length && isR(studies()[0], BY_PRE) && !at(1, "sd_post").classList.contains("input-error") && !row(1).classList.contains("row-error"),
+    `${left().join(" ")} ${studies()[0]?.yi} ${studies()[0]?.vi}`);
+}
+for (const [sd_post, reason] of [["0", "sd_post must be > 0"], ["-2", "sd_post must be > 0"], ["abc", "sd_post: “abc” is not a number"], ["1,5", "sd_post: “1,5” is not a number (use a decimal point)"]]) {
+  await load(of("SMD_paired", [prePost({}, { sd_post })]));
+  same(`sd_post “${sd_post}” is refused`, left(), [`s: ${reason}.${LEFT}`]);
+}
+for (const type of ["SMCC", "MD_paired"]) {
+  await load(of(type, [prePost({})]));
+  same(`  ${type} needs it`, left(), [`s: sd_post is missing.${LEFT}`]);
+}
+// Values that give no post-test SD
+for (const [what, post, n, want] of [["only a median", { med: "8" }, "100", BY_PRE], ["n below 5", SKEWED, "4", BY_PRE_4], ["no spread", { q1: "5", med: "5", q3: "5" }, "100", BY_PRE]]) {
+  await load(of("SMD_paired", [prePost({ post }, { n })]));
+  chk(`${what} for the post-test: the study stays, and the cell is empty`, !left().length && isR(studies()[0], want) && state(at(1, "sd_post")) === "|false|" && !("converted" in studies()[0]),
+    `${left().join(" ")} ${state(at(1, "sd_post"))} ${studies()[0]?.yi}`);
+  await load(of("SMCC", [prePost({ post }, { n })]));
+  chk("  SMCC leaves it out", left().length === 1 && left()[0].startsWith("s: post-test: ") && !studies().length, left().join(" "));
+  await load(of("SMD_paired", [prePost({ post }, { n, m_post: "" })]));
+  chk("  so does SMD_paired without a post-test mean", left().length === 1 && !studies().length, left().join(" "));
+}
+// In a run and both reports, with a second study so that there is something to pool
+await load(of("SMD_paired", [prePost({}), { ...prePost({ post: { med: "8" } }, { n: "100" }), study: "t" }]));
+await run();
+const bare = [screenText("results"), htmlText(await report()), await wordText()];
+chk("a run without post-test SDs: nothing is “NaN” or “undefined”", bare.every(t => t.includes(fmt(BY_PRE.yi)) && !/NaN|undefined/.test(t)));
+// Another effect type and back
+choose("effectType", "MD_paired"); await settle();
+chk("as MD_paired the cell is empty and asked for", at(1, "sd_post").value === "" && left()[0] === `s: sd_post is missing.${LEFT}`, left().join(" "));
+choose("effectType", "SMD_paired"); await settle();
+chk("  and back as SMD_paired the study is in again", !left().length && at(1, "sd_post").value === "" && isR(studies()[0], BY_PRE), left().join(" "));
+const blankPost = await session();
+same("a session keeps the empty cell", blankPost.studies.map(s => s.inputs.sd_post), ["", ""]);
+await load(blankPost);
+chk("  and gives the same effects from it", !left().length && at(1, "sd_post").value === "" && studies().every(s => isR(s, BY_PRE)), left().join(" "));
 
 await load(of("VR", [{ study: "s", inputs: { sd1: "", n1: "30", sd2: "2", n2: "28" }, summary: { 1: { se: "0.3" } } }]));
 chk("without a mean, where the type has none", !left().length && at(1, "sd1").dataset.from === "se" && studies()[0].converted[0].meanFrom === null, left().join(" "));
@@ -341,7 +392,7 @@ chk("a row without a summary has nothing to remove", $("convertRemove").disabled
 same("its cells", ["1-n", "1-mean", "1-sd", "2-n", "2-mean", "2-sd"].map(field), ["30", "10", "2", "28", "8.5", "2.5"]);
 same("  and nothing to calculate", [lines("1"), lines("2")], [["Nothing to calculate: the mean and SD are reported."], ["Nothing to calculate: the mean and SD are reported."]]);
 const named = group => [...$(`conv-${group}-result`).parentElement.querySelectorAll("input, select")].map(el => el.getAttribute("aria-label"));
-same("the fields are named with their group", named("2"), ["n", "Mean", "SD", "SE", "Lower limit of the CI", "Upper limit of the CI", "Level of the CI", "Minimum", "q1", "Median", "q3", "Maximum", "Assume", "Estimate also if the test is significant"].map(n => `${n}, group 2`));
+same("the fields are named with their group", named("2"), ["n", "Mean", "SD", "SE", "Lower limit of the CI", "Upper limit of the CI", "Level of the CI", "Minimum", "q1", "Median", "q3", "Width of the IQR", "Maximum", "Assume", "Estimate also if the test is significant"].map(n => `${n}, group 2`));
 press(focused(), "Escape");
 chk("Escape closes it, and the focus is back on the button", !win() && focused() === button(2) && !inert().length, `${focused()?.outerHTML.slice(0, 60)} ${inert()}`);
 $("appLayout").dispatchEvent(new window.MouseEvent("pointerdown", { bubbles: true }));
@@ -410,6 +461,22 @@ for (const [type, unused] of [["SMD_paired", true], ["SMCC", false], ["MD_paired
   $("convertCancel").click();
 }
 
+console.log("--- The window: an SD that is not used and not there ---");
+const NOTHING = "No SD: these values give none. This effect type does not use it.";
+await load(of("SMD_paired", [{ study: "s", inputs: { m_pre: "10", sd_pre: "2", m_post: "8", sd_post: "", n: "100", r: "0.5" } }]));
+button(1).click();
+same("an empty post-test SD is not asked for", lines("post"), ["Nothing to calculate: the mean is reported."]);
+enter({ "post-mean": "" });
+same("  only the mean", lines("post"), ["Enter the mean, or what it can be calculated from."]);
+enter({ "post-mean": "8", "post-med": "8" });
+same("  a median gives no SD, which is no problem", lines("post"), ["Mean 8, reported.", NOTHING]);
+chk("    and is not shown as one", !$("conv-post-result").querySelector(".convert-problem"));
+$("convertCancel").click();
+await load(of("SMCC", [{ study: "s", inputs: { m_pre: "10", sd_pre: "2", m_post: "8", sd_post: "", n: "100", r: "0.5" } }]));
+button(1).click();
+same("SMCC asks for both", lines("post"), ["Enter the mean and SD, or what they can be calculated from."]);
+$("convertCancel").click();
+
 console.log("--- The window: what it shows, against conv.fivenum() and t.test() ---");
 await load(of("MD", [{ study: "s", inputs: { m1: "", sd1: "", n1: "", m2: "", sd2: "", n2: "" } }]));
 button(1).click();
@@ -439,7 +506,7 @@ for (const [kind, [g, dist]] of wanted) {
 }
 const RAW = JSON_REF.raw.find(r => r.n > 10);
 enter({ ...EMPTY, "1-n": String(RAW.n), "1-se": String(RAW.se) });
-same("an SE, without a mean", lines("1"), ["No mean: enter it, the limits of a CI, or the median with quartiles or the minimum and maximum.", `SD ${fmtSE(RAW.sd)}, calculated from the SE.`]);
+same("an SE, without a mean", lines("1"), ["No mean: enter it, the limits of a CI, or the median with the quartiles, the width of the IQR, or the minimum and maximum.", `SD ${fmtSE(RAW.sd)}, calculated from the SE.`]);
 RAW.level.forEach((level, i) => {
   enter({ ...EMPTY, "1-n": String(RAW.n), "1-lo": String(RAW.lo[i]), "1-hi": String(RAW.hi[i]), "1-level": String(level) });
   same(`a CI of ${level}%`, lines("1"), [`Mean ${fmtEst(RAW.mean, RAW.sd)}, calculated from the CI.`, `SD ${fmtSE(RAW.sd)}, calculated from the CI.`]);
@@ -456,7 +523,7 @@ same("  and marked", marked(), ["1-mean"]);
 shows("n missing", { "1-se": "1" }, ["No result: n1 is missing."]);
 same("  no field is marked", marked(), []);
 shows("half a range", { "1-n": "20", "1-min": "1" }, ["No result: Enter both the minimum and the maximum, or neither."]);
-shows("the median alone", { "1-n": "20", "1-med": "4" }, ["No result: The median alone is not enough: enter also q1 and q3, or the minimum and maximum, or both."]);
+shows("the median alone", { "1-n": "20", "1-med": "4" }, ["No result: The median alone is not enough: enter also q1 and q3 (or only the width of the IQR), or the minimum and maximum, or both."]);
 const NOMED = JSON_REF.groups.find(g => g.name === "quartiles, mean, no median");
 shows("quartiles without a median: an SD, and no test", Object.fromEntries(Object.entries(NOMED.values).map(([k, v]) => [`1-${k}`, String(v)])),
   [`Mean ${NOMED.values.mean}, reported.`, `SD ${fmtSE(NOMED.normal.tested.sd)}, ${FROM}.`, "Not tested for skewness: the test needs the median."]);
@@ -596,6 +663,72 @@ await load(of("MD", [{ ...OTHER, study: "" }, { ...OTHER, study: "" }]));
 button(2).click();
 same("a row without a name", $("convertTitle").textContent, "Median, SE or CI: row 2");
 $("convertCancel").click();
+
+console.log("--- Only the width of the IQR: typed in the window ---");
+for (const [t] of withGroups) {
+  const refs = WIDTHS.filter(s => s.type === t);
+  // Only what is typed in the cells; the rest through the window of each row
+  await load(of(t, refs.map((s, i) => { const study = typedStudy(s, i); delete study.summary; return study; })));
+  refs.forEach((s, i) => {
+    button(i + 1).click();
+    for (const [group, values] of Object.entries(s.summary)) enter(Object.fromEntries(Object.entries(values).map(([k, v]) => [`${group}-${k}`, typeof v === "boolean" ? v : String(v)])));
+    $("convertApply").click();
+  });
+  const got = studies(), saved = await session();
+  chk(`${t}: ${refs.length} studies, as escalc()`, refs.length > 0 && !left().length && got.length === refs.length && refs.every((r, i) => {
+    const s = got[i], vi = r.vi0 === undefined ? r.vi : r.vi0 + (r.vi - r.vi0) * s.n / (s.n - 1);
+    return close(s.yi, r.yi) && close(s.vi, vi);
+  }), `${left().join(" ")} ${JSON.stringify(got[0])}`);
+  same("  what is saved", saved.studies.map(s => sorted(s.summary ?? null)), refs.map(typedStudy).map(s => sorted(s.summary)));
+  const results = JSON.stringify(got.map(s => [s.yi, s.vi, s.converted])), cells = tableText();
+  await load(of("GENERIC", []));
+  await load(saved);
+  chk("  and from the saved session: the same", JSON.stringify(studies().map(s => [s.yi, s.vi, s.converted])) === results && tableText() === cells && JSON.stringify(await session()) === JSON.stringify(saved), tableText());
+}
+
+console.log("--- Only the width of the IQR: cells, names, messages ---");
+await load(of("MD", [md({ 1: { med: "5", iqr: "4" }, 2: { se: "0.4", med: "8", iqr: "2" } }, { m2: "", sd2: "" }), OTHER]));
+same("the name of each cell says where its value is from", ["m1", "sd1", "m2", "sd2"].map(c => at(1, c).getAttribute("aria-label")),
+  [`m1, s, ${SAID}`, "sd1, s, estimated from the median, quartiles or range", `m2, s, ${SAID}`, "sd2, s, calculated from the SE"]);
+chk("  the cells are calculated, and say so", ["m1", "sd1", "m2", "sd2"].every(c => at(1, c).readOnly) && at(1, "m1").dataset.from === "median" && at(1, "m1").value === "5.000" && at(1, "m2").dataset.from === "median", `${state(at(1, "m1"))} ${state(at(1, "m2"))}`);
+same("  the warnings", messages().filter(m => /width/.test(m)), [`s: group 1: ${ONLY_SYMMETRIC}`, `s: group 2: ${ONLY_SYMMETRIC}`]);
+for (const [what, study, want] of [
+  ["q1, q3 and another width", md({ 1: { ...Q, iqr: "4" } }), "s: group 1: The width of the IQR is not q3 minus q1. Correct it, or leave it out."],
+  ["q1 and a width", md({ 1: { q1: "3", med: "5", iqr: "4" } }), "s: group 1: Enter both q1 and q3, or only the width of the IQR."],
+  ["a width that is no number", md({ 1: { med: "5", iqr: "3-7" } }), "s: group 1: width of the IQR: “3-7” is not a number."],
+  ["a width below 0", md({ 1: { med: "5", iqr: "-1" } }), "s: group 1: The width of the IQR cannot be below 0."],
+  ["a width of 0", md({ 1: { med: "5", iqr: "0" } }), "s: group 1: The width of the IQR is 0, so the SD would be 0."],
+  ["log-normal data", md({ 1: { med: "5", iqr: "4", dist: "lognormal" } }), "s: group 1: Log-normal data need q1 and q3 themselves, not only the width of the IQR."],
+]) {
+  await load(of("MD", [study]));
+  same(what, left(), [`${want} This row is left out.`]);
+}
+
+console.log("--- Only the width of the IQR: what the window shows, against conv.fivenum() ---");
+await load(of("MD", [{ study: "s", inputs: { m1: "", sd1: "", n1: "", m2: "", sd2: "", n2: "" } }]));
+button(1).click();
+const WIDE = { ...EMPTY, "1-iqr": "" };
+const asEntered = values => ({ ...WIDE, ...Object.fromEntries(Object.entries(values).map(([k, v]) => [`1-${k}`, String(v)])) });
+const found = test => JSON_REF.widths.find(g => g.kind === "random" && g.values.n > 20 && test(g));
+const alone = found(g => !("min" in g.values)), ranged = found(g => "min" in g.values && !g.skew.significant), skewedOne = found(g => g.skew.significant);
+chk("the references have the three kinds", !!(alone && ranged && skewedOne));
+enter(asEntered(alone.values));
+same("width and median", lines("1"), [`Mean ${fmtEst(alone.tested.mean, alone.tested.sd)}, ${SAID}.`, `SD ${fmtSE(alone.tested.sd)}, ${FROM}.`, `Warning: ${ONLY_SYMMETRIC}.`]);
+chk("  which is the median itself", alone.tested.mean === alone.values.med || Math.abs(alone.tested.mean - alone.values.med) <= 1e-9 * Math.abs(alone.values.med), `${alone.tested.mean} ${alone.values.med}`);
+enter(asEntered(ranged.values));
+same("width, median, minimum and maximum", lines("1"), estimates(ranged.tested, ranged.skew, false));
+enter(asEntered(skewedOne.values));
+chk("  skewed: no result, and the test", lines("1").length === 2 && lines("1")[0].startsWith("No result: The data are significantly skewed") && lines("1")[1] === skewLine(skewedOne.skew, false, false), lines("1").join(" | "));
+enter({ "1-anyway": true });
+same("  estimated anyway", lines("1"), estimates(skewedOne.anyway, skewedOne.skew, false));
+const typedSD = found(g => !("min" in g.values));
+enter({ ...asEntered(typedSD.values), "1-sd": "2" });
+same("a typed SD: the mean alone", lines("1"), [`Mean ${fmtEst(typedSD.values.med, 2)}, ${SAID}.`, "SD 2, reported.", `Warning: ${ONLY_SYMMETRIC}.`]);
+enter({ ...asEntered(typedSD.values), "1-mean": "3" });
+same("a typed mean: the SD alone, and no word of the median", lines("1"), ["Mean 3, reported.", `SD ${fmtSE(typedSD.tested.sd)}, ${FROM}.`, `Warning: ${NO_TEST}.`]);
+enter({ ...asEntered(typedSD.values), "1-med": "" });
+same("a width without a median: an SD, and no mean", lines("1"), ["No mean: enter it, the limits of a CI, or the median with the quartiles, the width of the IQR, or the minimum and maximum.", `SD ${fmtSE(typedSD.tested.sd)}, ${FROM}.`, `Warning: ${NO_TEST}.`]);
+$("convertCancel").click();
 }
 if (!PART || PART === "2") {
 console.log("--- CSV files: there and back ---");
@@ -676,6 +809,47 @@ await settle();
 same("  the same results", results(), fromPoint);
 chk("  no comma reaches a row", (await session()).studies.every(s => Object.values(s.summary).every(g => Object.values(g).every(v => !String(v).includes(",")))));
 same("  and the same file", await csvFile(), exported);
+
+console.log("--- CSV files: SMD paired without the post-test SD ---");
+// The studies of Morris (2008), treatment group; R: escalc("SMCR", ...)
+const MORRIS = [{ yi: 0.5055527858734400, vi: 0.0593895904826099 }, { yi: 1.0481248983481823, vi: 0.0253856580253739 }, { yi: 1.8054066673528193, vi: 0.2321940685845563 },
+  { yi: 1.4180817286436165, vi: 0.1225477894556434 }, { yi: 0.0800836142528634, vi: 0.0802290494739929 }];
+const NO_POST = "study,m_pre,sd_pre,m_post,n,r\nA,30.6,15,38.5,20,0.47\nB,23.5,3.1,26.8,50,0.64\nC,0.5,0.1,0.7,9,0.77\nD,53.4,14.5,75.9,10,0.89\nE,35.6,4.7,36,14,0.44";
+for (const current of ["MD", "SMCC", "MD_paired"]) {
+  await load(of(current, []));
+  await give(NO_POST);
+  same(`without the column sd_post, from ${current}: recognised as SMD_paired, nothing missing`, [$("previewEffectType").value, marks("✗")], ["SMD_paired", []]);
+}
+$("previewImport").click();
+await settle();
+chk("  the effects of escalc(), and no warning", !left().length && againstR(MORRIS) && $("csvWarning").style.display === "none", `${left().join(" ")} ${$("csvWarning").textContent}`);
+const written = await csvFile();
+chk("  the file written has the column, with empty cells", headers(written).includes("sd_post") && written.trim().split(/\r?\n/)[1].split(",")[4] === "", written);
+await blank();
+await importCSV(written, "SMD_paired");
+chk("  and gives the same effects", againstR(MORRIS) && !left().length && at(1, "sd_post").value === "", left().join(" "));
+same("  and the same file", await csvFile(), written);
+await load(of("MD", []));
+await give(NO_POST.replace(/,r\n/, "\n").replace(/,0\.\d\d(?=\n|$)/g, ""));
+same("without r too: SMD_paired, and only r is missing", [$("previewEffectType").value, marks("✗")], ["SMD_paired", ["r"]]);
+choose("previewEffectType", "SMCC");
+same("  with SMCC chosen the post-test SD is missing", marks("✗"), ["sd_post", "r"]);
+// Nor does the lack of sd_post keep a summary column from giving another SD: se_pre = sd_pre / √n
+await load(of("MD", []));
+await give(`study,m_pre,se_pre,m_post,n,r\nA,30.6,${15 / Math.sqrt(20)},38.5,20,0.47`);
+same("sd_pre from se_pre, without sd_post: recognised", [$("previewEffectType").value, marks("✗"), marks("±")], ["SMD_paired", [], ["se_pre"]]);
+$("previewImport").click();
+await settle();
+chk("  the effect of escalc()", againstR(MORRIS.slice(0, 1)), left().join(" "));
+// A file with all the columns of a type is recognised as before
+for (const [what, type, names] of [["SMCC", "SMCC", "m_pre,sd_pre,m_post,sd_post,n,r"], ["a paired type with sd_post", "MD_paired", "m_pre,sd_pre,m_post,sd_post,n"],
+  ["a generic effect beside paired columns", "GENERIC", "yi,vi,m_pre,sd_pre,m_post,n"],
+  ["correlations", "COR", "r,n"]]) {
+  await load(of(type === "SMCC" ? "SMCC" : "MD", []));
+  await give(`study,${names}\nA,${names.split(",").map(() => "1").join(",")}`);
+  same(`  ${what}`, $("previewEffectType").value, type);
+}
+await load(of("SMD_paired", []));
 
 console.log("--- CSV files: names that are moderators ---");
 const complete = "study,m,sd,n,se,min,max,dist\nA,5,1,20,0.3,1,9,12\nB,6,2,30,0.4,2,11,30";
@@ -874,6 +1048,61 @@ await blank();
 await give(`study,n,med,q1,q3,${EVIL}\nA,40,5,3,7.2,1`);
 chk("a column name is not markup", marks("~").join() === EVIL && marks("±").join() === "med,q1,q3" && !document.querySelector("img[src=x]"), chips().join(" "));
 $("previewImport").click();
+
+console.log("--- CSV files: only the width of the IQR ---");
+// The columns by their names in a file: the field, "cilo" and "cihi" not needed here, and the key of the group
+const widthFile = (type, refs) => {
+  const { inputs, groups } = effectProfiles[type];
+  const columns = groups.flatMap(g => ["min", "med", "max", "iqr", "se", "dist"].map(field => ({ key: g.key || "one", field, name: g.key ? `${field}_${g.key}` : field })));
+  return [["study", ...inputs, ...columns.map(c => c.name)], ...refs.map((s, i) => [`S${i + 1}`, ...inputs.map(c => s.inputs[c] ?? ""),
+    ...columns.map(({ key, field }) => field === "dist" ? s.summary[key]?.anyway ? "normal anyway" : "" : s.summary[key]?.[field] ?? "")])].map(r => r.join(",")).join("\n");
+};
+const inputsOf = type => effectProfiles[type].inputs.join();
+for (const t of Object.keys(effectProfiles).filter(t => effectProfiles[t].groups)) {
+  const refs = WIDTHS.filter(s => s.type === t);
+  const close_ = () => { const got = studies(); return got.length === refs.length && refs.every((r, i) => close(got[i].yi, r.yi) && close(got[i].vi, r.vi0 === undefined ? r.vi : r.vi0 + (r.vi - r.vi0) * got[i].n / (got[i].n - 1))); };
+  await blank();
+  await give(widthFile(t, refs));
+  // Types with the same columns cannot be told apart. A file with medians gives means too, so it is not taken for one of VR, which has none
+  chk(`${t}: recognised, nothing missing`, inputsOf($("previewEffectType").value) === inputsOf(t === "VR" ? "MD" : t) && !marks("✗").length, `${$("previewEffectType").value} ${chips().join(" ")}`);
+  choose("previewEffectType", t);
+  chk("  all columns are read", !marks("~").length && marks("±").includes(effectProfiles[t].groups[0].key ? `iqr_${effectProfiles[t].groups[0].key}` : "iqr"), chips().join(" "));
+  $("previewImport").click();
+  await settle();
+  chk("  as escalc()", refs.length > 0 && !left().length && close_(), `${left().join(" ")} ${results().slice(0, 300)}`);
+  const first = await csvFile(), had = results(), kept = await summaries();
+  chk("  the file written has the widths", headers(first).some(h => /^iqr(_|$)/.test(h)), headers(first).join());
+  await blank();
+  await importCSV(first, t);
+  chk("  and read back: the same", results() === had && close_(), results().slice(0, 300));
+  same("  the same summaries", await summaries(), kept);
+  same("  and the same file", await csvFile(), first);
+}
+for (const [file, type, marked] of [["study,n1,n2,med_1,iqr_1,med_2,iqr_2\nA,40,40,5,3,6,4", "MD", 4], ["study,n,med,iqr\nA,40,5,3", "MN", 2], ["study,n1,n2,iqr_1,iqr_2\nA,40,40,3,4", "VR", 2],
+                                    ["study,hr,n,med,iqr\nA,0.8,40,5,3", "MN", 2], ["study,hr,n1,n2,med_1,iqr_1,med_2,iqr_2\nA,0.8,40,40,5,3,6,4", "MD", 4]]) {
+  await blank();
+  await give(file);
+  same(`${file.split("\n")[0]}: means`, [$("previewEffectType").value, marks("±").length, marks("✗")], [type, marked, []]);
+  $("previewCancel").click();
+}
+await blank();
+await give("study,yi,se,n1,n2,iqr_1,iqr_2\nA,0.5,0.1,20,20,3,3");
+chk("widths beside effect sizes: not taken for a file of means", !effectProfiles[$("previewEffectType").value].groups && !marks("±").length, `${$("previewEffectType").value} ${chips().join(" ")}`);
+$("previewCancel").click();
+await blank();
+await give("study,m,sd,n,iqr\nA,5,1,20,3\nB,6,2,30,4");
+choose("previewEffectType", "MN");
+same("beside complete means and SDs: iqr is a moderator", [marks("±"), marks("~"), note()], [[], ["iqr"], [`${AS_MODERATORS("mean and SD")}iqr.`]]);
+$("previewCancel").click();
+await blank();
+await give("study,m1,sd1,n1,m2,sd2,n2,q1_1,med_1,q3_1,iqr_1\nA,,,40,4,2,38,3.1,5,7.2,4.1\nB,,,30,4,2,28,2,5,8,5\nC,,,40,4,2,38,3.1,5,7.2,");
+chk("q1, q3 and iqr in one file: the preview shows iqr as a summary column", $("previewEffectType").value === "MD" && marks("±").join() === "q1_1,med_1,q3_1,iqr_1" && !marks("~").length && !marks("✗").length, chips().join(" "));
+$("previewImport").click();
+await settle();
+same("  a row with another width is left out, with the reason", left(), ["B: group 1: The width of the IQR is not q3 minus q1. Correct it, or leave it out. This row is left out."]);
+chk("  one with the width that q1 and q3 have gives the same as without it", studies().length === 2 && studies()[0].yi === studies()[1].yi && studies()[0].vi === studies()[1].vi, results());
+await trip("a moderator that is named iqr", "MN", ["iqr"], [row2("A", oneGroup("", ""), { iqr: "7" }, { "": { med: "5", iqr: "4" } }), row2("B", oneGroup("4", "1"), { iqr: "8" })],
+  ["med", "iqr", "iqr (moderator)"]);
 }
 
 if (!PART || PART === "3" || PART === "4") {
@@ -883,6 +1112,7 @@ const plain = t => t.replace(/\u00a0/g, " ");
 // The parts of the text of a report: cells and paragraphs
 const cellsOf = text => text.split("|").map(t => t.trim());
 const LINE = "RE without the studies with estimated values", TOO_SMALL = /too small/, HEADING = /\| (Means and )?SDs Not Reported \|/;
+const mainLine = text => text.match(/\(RE\) (\S+ SE = \S+ .*?\])/)?.[1] ?? "";
 const table = () => [...$("studyTable").querySelectorAll(".conversion-table tr")].slice(1).map(r => [...r.cells].map(c => plain(c.textContent)));
 const PAPERS = { LUO: "Luo, D., Wan, X., Liu, J., & Tong, T. (2018)", WAN: "Wan, X., Wang, W., Liu, J., & Tong, T. (2014)", SHI_SD: "Shi, J., Luo, D., Weng, H.",
   SHI_LOG: "Shi, J., Tong, T., Wang, Y.", SHI_TEST: "Shi, J., Luo, D., Wan, X." };
@@ -893,12 +1123,13 @@ const show = async (type, rows, settings = {}) => { await load({ version: 1, set
 if (PART !== "4") {
 console.log("--- With and without the studies with estimated values, against rma() ---");
 const LOG = ["ROM", "CVR", "VR", "MNLN"];
-for (const p of JSON_REF.pooled) {
+for (const p of [...JSON_REF.pooled, ...JSON_REF.width_pooled]) {
+  const width = JSON_REF.width_pooled.includes(p);
   const both = await show(p.type, p.studies.map(typedStudy), { tauMethod: p.method, ciMethod: p.ciMethod, ciLevel: String(p.level) }), where = [["on screen", plain(screenText("results"))], ["HTML", both[0]], ["Word", both[1]]];
   const all = studies(), r = runAnalysisHeadless(all, p.type, { ...OPTS, method: p.method, ciMethod: p.ciMethod, alpha: 1 - p.level / 100 });
   // An estimate near 0 is judged against its SE, τ² against the variances
   const near = (m, w) => [[m.RE, w.est, w.se], [m.seRE, w.se, 0], [m.ciLow, w.lo, w.se], [m.ciHigh, w.hi, w.se], [m.tau2, w.tau2, w.se ** 2]].every(([a, b, size]) => Math.abs(a - b) <= TOL * Math.max(Math.abs(b), size));
-  chk(`${p.type}, ${p.method}, ${p.ciMethod}, ${p.level}%: all studies, and those without estimated values`, all.length === p.studies.length && near(r.m, p.all) && near(r.withoutEstimated.m, p.without)
+  chk(`${p.type}${width ? " with widths of the IQR" : ""}, ${p.method}, ${p.ciMethod}, ${p.level}%: all studies, and those without estimated values`, all.length === p.studies.length && near(r.m, p.all) && near(r.withoutEstimated.m, p.without)
     && r.withoutEstimated.k === p.without.k && r.withoutEstimated.kAll === p.all.k, JSON.stringify([r.withoutEstimated.m, p.without]));
   const [est, lo, hi] = p.without.shown, w = p.without;
   const line = `${fmtEst(est)}, SE${LOG.includes(p.type) ? " (log scale)" : ""} = ${fmtEst(w.se)}, ${p.level}% CI ${fmtInterval(lo, hi)} · τ² = ${fmtEst(w.tau2)} · k = ${w.k} of ${p.all.k}`;
@@ -911,8 +1142,14 @@ for (const p of JSON_REF.pooled) {
   const what = p.type === "VR" ? "SDs" : "Means or SDs", converted = s => Object.entries(s.summary).filter(([k]) => p.type !== "VR" || !(`sd${k}` in s.inputs));
   const used = s => converted(s).filter(([k]) => p.type !== "SMD_paired" || k !== "post" || !("m_post" in s.inputs));
   const note = `⚠ ${what} estimated from the median, quartiles or range: ${listed(names(s => s.estimated))}. The variances of these studies do not include the uncertainty of the estimates, so they are usually too small.${["VR", "CVR"].includes(p.type) ? " With this effect type, which compares SDs, the true variance can be several times as large." : ""}`;
-  const exact = `${what} calculated from the SE or CI, which is exact: ${listed(names(s => used(s).some(([, v]) => "se" in v || "lo" in v)))}.`;
+  // Of the post-test of SMD_paired only the mean counts, which an SE does not give
+  const exact = `${what} calculated from the SE or CI, which is exact: ${listed(names(s => used(s).some(([k, v]) => "lo" in v || "se" in v && !(p.type === "SMD_paired" && k === "post"))))}.`;
   const skewed = names(s => used(s).some(([, v]) => v.anyway)), anyway = `Estimated although the skewness test is significant, so the result can be far off: ${listed(skewed)}.`;
+  // The median is taken as the mean where the width is known without minimum and maximum, and no mean is typed
+  const medianGroups = s => p.type === "VR" ? [] : effectProfiles[p.type].groups.filter(g => { const v = s.summary[g.key || "one"]; return v && "iqr" in v && !("min" in v) && !(g.mean in s.inputs); });
+  const medians = p.studies.flatMap((s, i) => medianGroups(s).map(g => `S${i + 1}${g.name ? ` (${g.name})` : ""}`));
+  const symmetric = `Median taken as the mean, which assumes symmetric data, and skewness could not be tested: ${listed(medians)}.`;
+  chk("  the note says where the median is taken as the mean", where.every(([, t]) => medians.length ? t.includes(symmetric) : !t.includes("assumes symmetric")) && (medians.length > 0) === (width && p.type !== "VR"), `${symmetric}\n${where[0][1].slice(0, 900)}`);
   chk("  only VR and CVR: several times too small", where.every(([, t]) => t.includes("several times as large") === ["VR", "CVR"].includes(p.type)));
   chk("  the note names the studies", where.every(([, t]) => t.includes(note) && t.includes(exact) && (skewed.length ? t.includes(anyway) : !t.includes("Estimated although"))), `${note} ${exact}\n${where[0][1].slice(0, 700)}`);
 
@@ -923,13 +1160,37 @@ for (const p of JSON_REF.pooled) {
   const reported = groups[0].name ? 2 : 1, got = table();
   same("  the table: the study, n, mean and SD", got.map(r => r.filter((_, i) => i !== reported && i !== r.length - 1)), want);
   // As in R's file, in the order of the window; no number there is so small or large that it needs an exponent
-  const numbers = v => [["min", "minimum"], ["q1", "q1"], ["med", "median"], ["q3", "q3"], ["max", "maximum"], ["se", "SE"]].filter(([f]) => f in v).map(([f, name]) => `${name} ${v[f]}`).concat("lo" in v ? `${v.level ?? 95}% CI [${v.lo}, ${v.hi}]` : []).join(", ");
+  const numbers = v => [["min", "minimum"], ["q1", "q1"], ["med", "median"], ["q3", "q3"], ["max", "maximum"], ["se", "SE"]].filter(([f]) => f in v).map(([f, name]) => `${name} ${v[f]}${f === "med" && "iqr" in v ? ` (IQR ${v.iqr})` : ""}`).concat("lo" in v ? `${v.level ?? 95}% CI [${v.lo}, ${v.hi}]` : []).join(", ");
   same("  what is reported, with all its digits", got.map(r => r[reported]), p.studies.flatMap(s => groups.flatMap(g => converted(s).filter(([k]) => keyOf(k) === g.key).map(([, v]) => numbers(v)))));
   const unused = p.type === "SMD_paired" && p.studies.some(s => "post" in s.summary && !("sd_post" in s.inputs));
   chk("  the note says so if an SD is not used", both.every(t => t.includes("This effect type does not use the post-test SD, so how it was found changes no result.") === unused), String(unused));
   chk("  and the same in both reports", got.length > 0 && both.every(t => cellsOf(t).join("|").includes(got.flat().join("|"))) && both.every(t => HEADING.test(t)) && both.every(t => t.includes(plain($("studyTable").lastElementChild.textContent))), JSON.stringify(got));
-  // Quartiles alone, one group with log-normal data; the study with all five values has an SD
-  same("  the papers", both.map(cited), Array(2).fill("LUO WAN SHI_LOG SHI_TEST"));
+  if (width) {
+    // Widths alone and with minimum and maximum; VR uses no mean
+    same("  the papers", both.map(cited), Array(2).fill(p.type === "VR" ? "WAN SHI_SD SHI_TEST" : "LUO WAN SHI_SD SHI_TEST"));
+    same("  the method says so in the table, once for each such group", got.filter(r => r.at(-1).startsWith(`${SYMMETRY}; SD `)).length, p.studies.reduce((sum, s) => sum + medianGroups(s).length, 0));
+  } else {
+    // Quartiles alone, one group with log-normal data; the study with all five values has an SD
+    same("  the papers", both.map(cited), Array(2).fill("LUO WAN SHI_LOG SHI_TEST"));
+  }
+}
+
+console.log("--- Median 12 (IQR 5) ---");
+{
+  const E = JSON_REF.width_example, sd = E.study.means["1"].sd;
+  const both = await show("MD", [...JSON_REF.pooled.find(p => p.type === "MD").studies, E.study].map(typedStudy), { tauMethod: "REML", ciMethod: "normal", ciLevel: "95" });
+  const r = runAnalysisHeadless(studies(), "MD", { ...OPTS, method: "REML", ciMethod: "normal", alpha: 0.05 });
+  const near = (m, w) => [[m.RE, w.est, w.se], [m.seRE, w.se, 0], [m.ciLow, w.lo, w.se], [m.ciHigh, w.hi, w.se], [m.tau2, w.tau2, w.se ** 2]].every(([a, b, size]) => Math.abs(a - b) <= TOL * Math.max(Math.abs(b), size));
+  chk("all 10 studies and the 5 without estimates, as rma()", near(r.m, E.all) && near(r.withoutEstimated.m, E.without) && r.withoutEstimated.k === E.without.k && r.withoutEstimated.kAll === E.all.k, JSON.stringify([r.m, E.all]));
+  const screen = plain(`${screenText("results")} ${screenText("studyTable")}`), w = E.without;
+  const all = `${fmtEst(E.all.est)}`, line = `${fmtEst(w.est)}, SE = ${fmtEst(w.se)}, 95% CI ${fmtInterval(w.lo, w.hi)} · τ² = ${fmtEst(w.tau2)} · k = ${w.k} of ${E.all.k}`;
+  chk("  on screen and in both reports", mainLine(screen).startsWith(`${all} `) && both.every(t => t.includes(all)) && screen.includes(`${LINE}: ${line}`) && both.every(t => t.includes(`| ${LINE} | ${line} |`)), `${mainLine(screen)}; ${line}`);
+  const want = ["S10", "group 1", "median 12 (IQR 5)", "40", fmtEst(12, sd), fmtSE(sd), `${SYMMETRY}; SD estimated from the median, quartiles or range`];
+  same("median 12 (IQR 5): its row on screen", table().find(row => row[0] === "S10"), want);
+  chk("  and in both reports", both.every(t => cellsOf(t).join("|").includes(want.join("|"))), both[0].slice(both[0].search(HEADING), both[0].search(HEADING) + 1500));
+  for (const text of ["Median taken as the mean, which assumes symmetric data, and skewness could not be tested: S10 (group 1).",
+    "Wan et al. (2014) for the SD from the quartiles, the range or the width of the IQR", "Not tested for skewness, because the reported values give no test: S10 (group 1)."])
+    chk(`  “${text}”`, both.every(t => t.includes(text)) && screen.includes(text), screen.slice(0, 1500));
 }
 }
 
@@ -949,10 +1210,14 @@ same("an SE, beside quartiles that are not needed", [rowOf("SE & CI")[2], rowOf(
 same("the papers of each method", both.map(cited), Array(2).fill("LUO WAN SHI_SD SHI_LOG SHI_TEST"));
 chk("  only the studies with estimated values are left out", both.every(t => /· k = 4 of 9 \|/.test(t)), both[0].slice(0, 1500));
 chk("  no test without a median", both.every(t => t.includes("Not tested for skewness, because the reported values give no test: no median (group 1).")), $("studyTable").lastElementChild.textContent);
+const W = { med: "5", iqr: "4" }, RW = { min: "1", med: "5", max: "9", iqr: "4" };
 for (const [name, summary, inputs, papers] of [["quartiles", Q, {}, "LUO WAN SHI_TEST"], ["the range", { min: "1", med: "5", max: "9" }, {}, "LUO WAN SHI_TEST"], ["all five", FIVE, {}, "LUO SHI_SD SHI_TEST"],
   ["quartiles beside a mean", Q, { m1: "5" }, "WAN SHI_TEST"], ["quartiles beside an SD", Q, { sd1: "2" }, "LUO SHI_TEST"], ["quartiles without a median", { q1: "3", q3: "7" }, { m1: "5" }, "WAN"],
   ["all five, log-normal", LOGS, {}, "LUO SHI_SD SHI_LOG SHI_TEST"], ["q1 = q3, no test", { min: "1", q1: "5", med: "5", q3: "5", max: "9" }, {}, "LUO SHI_SD"],
-  ["an SE", { se: "0.4" }, { m1: "5" }, ""], ["a CI", { lo: "4", hi: "6" }, {}, ""], ["an SE, beside quartiles", { se: "0.4", ...Q }, { m1: "5" }, ""]]) {
+  ["an SE", { se: "0.4" }, { m1: "5" }, ""], ["a CI", { lo: "4", hi: "6" }, {}, ""], ["an SE, beside quartiles", { se: "0.4", ...Q }, { m1: "5" }, ""],
+  ["a width and the median", W, {}, "WAN"], ["a width, median, minimum and maximum", RW, {}, "LUO SHI_SD SHI_TEST"], ["a width beside a mean", W, { m1: "5" }, "WAN"],
+  ["a width beside an SD: the median is the mean", W, { sd1: "2" }, ""], ["an SE, beside a median and a width", { se: "0.4", ...W }, {}, ""],
+  ["a width without a median, beside a mean", { iqr: "4" }, { m1: "5" }, "WAN"], ["a width, minimum and maximum without a median", { min: "1", max: "9", iqr: "4" }, { m1: "5" }, "SHI_SD"]]) {
   both = await show("MD", [...TYPED, T("x", { 1: summary }, inputs)]);
   same(`${name}: the papers`, both.map(cited), [papers, papers]);
 }
@@ -1068,6 +1333,56 @@ await show("MD", WITH, { useTrimFill: true, useTFAdjusted: true });
 const copies = [...$("studyTable").querySelectorAll(".imputed-row")].map(r => r.cells[0].textContent);
 chk("trim-and-fill has added a copy of the estimated study", copies.some(t => /\bx\b/.test(t)), JSON.stringify(copies));
 same("  which has no dagger", marked(), only(["x"]));
+
+
+console.log("--- Only the width of the IQR: what is said ---");
+const wanFrom = what => `Wan et al. (2014) for the SD from ${what}`, shiFrom = what => `Shi, Luo et al. (2020) for the SD from ${what}`;
+for (const [name, rows, want] of [
+  ["widths alone", [T("x", { 1: W })], [wanFrom("the width of the IQR")]],
+  ["quartiles with their width", [T("x", { 1: { ...Q, iqr: "4.2" } })], [wanFrom("the quartiles or the range")]],
+  ["widths and quartiles", [T("x", { 1: W }), T("y", { 1: Q })], [wanFrom("the quartiles, the range or the width of the IQR")]],
+  ["a width with minimum and maximum", [T("x", { 1: RW })], [shiFrom("the width of the IQR and the range")]],
+  ["all five values, and a width with minimum and maximum", [T("x", { 1: RW }), T("y", { 1: FIVE })], [shiFrom("the quartiles or the width of the IQR, and the range")]],
+  ["quartiles alone, and a width with minimum and maximum", [T("x", { 1: RW }), T("y", { 1: Q })], [wanFrom("the quartiles or the range"), shiFrom("the width of the IQR and the range")]],
+  ["a width that gives the mean only, beside quartiles", [T("x", { 1: W }, { sd1: "2" }), T("y", { 1: Q })], [wanFrom("the quartiles or the range")]],
+]) {
+  await show("MD", [...TYPED, ...rows]);
+  chk(`the papers in the note: ${name}`, (await Promise.all(want.map(all3))).every(Boolean), tableNote());
+}
+const medianNote = names => `Median taken as the mean, which assumes symmetric data, and skewness could not be tested: ${names}.`;
+await show("MD", [...TYPED, T("x", { 1: W }), T("y", { 1: W }, { sd1: "2" }), T("z", { 1: RW })]);
+chk("the median taken as the mean: named on screen and in both reports", await everywhere(t => t.includes(medianNote("x (group 1) and y (group 1)")) && t.includes("k = 3 of 6")), screenText("results").slice(0, 900));
+same("  the methods", ["x", "y", "z"].map(n => rowOf(n).at(-1)), [`${SYMMETRY}; SD estimated from the median, quartiles or range`, `${SYMMETRY}; SD reported`, "Mean and SD estimated from the median, quartiles or range"]);
+same("  and what is reported", ["x", "z"].map(n => rowOf(n)[2]), ["median 5 (IQR 4)", "minimum 1, median 5 (IQR 4), maximum 9"]);
+await show("MD", [...TYPED, T("x", { 1: { se: "0.4", ...W } })]);
+chk("  beside an SE: the mean is estimated, the SD calculated", await everywhere(t => t.includes(medianNote("x (group 1)")) && t.includes("which is exact: x.") && t.includes("k = 3 of 4")) && rowOf("x").at(-1) === `${SYMMETRY}; SD calculated from the SE`, rowOf("x").join(" | "));
+await show("MD", [...TYPED, T("x", { 1: W }, { m1: "5" })]);
+chk("  a typed mean: no word of it", await everywhere(t => !t.includes("assumes symmetric") && !t.includes("taken as the mean") && t.includes("k = 3 of 4")) && rowOf("x").at(-1) === "Mean reported; SD estimated from the median, quartiles or range", rowOf("x").join(" | "));
+await show("MD", [...TYPED, T("x", { 1: { iqr: "4" } }, { m1: "5" })]);
+same("  a width without a median", [rowOf("x")[2], rowOf("x").at(-1)], ["width of the IQR 4", "Mean reported; SD estimated from the median, quartiles or range"]);
+
+// The median of one group and a significant test of the other are of the same study: the group of the median is named
+const SKEWED_ANYWAY = { q1: "2", med: "2.5", q3: "9", anyway: true };
+await show("MD", [...TYPED, T("A", { 1: W, 2: SKEWED_ANYWAY }, { n1: "40", m2: "", sd2: "", n2: "60" })]);
+chk("a median in one group, a skewed test in the other: the group is named", await everywhere(t => t.includes(medianNote("A (group 1)")) && !t.includes(medianNote("A"))
+  && t.includes("Estimated although the skewness test is significant, so the result can be far off: A.")), screenText("results").slice(0, 900));
+await show("MD", [...TYPED, T("A", { 1: W, 2: W }, { m2: "", sd2: "" })]);
+chk("  in both groups: each is named", await everywhere(t => t.includes(medianNote("A (group 1) and A (group 2)"))), screenText("results").slice(0, 900));
+await show("MN", [{ study: "A", inputs: { m: "", sd: "", n: "40" }, summary: { "": W } }, { study: "B", inputs: { m: "5", sd: "2", n: "30" } }]);
+chk("  a type with one group: the study alone", await everywhere(t => t.includes(medianNote("A"))), screenText("results").slice(0, 900));
+
+console.log("--- Only the width of the IQR: the dagger in the forest plot ---");
+const BOTH = "† Mean or SD estimated from the median, quartiles or range, or the median taken as the mean, assuming symmetry";
+await show("MD", [...TYPED, T("x", { 1: W })]);
+same("the median taken as the mean: the line says it", marked(), { ...only(["x"]), note: [BOTH] });
+await show("MD", [...TYPED, T("x", { 1: W }, { sd1: "2" })]);
+same("  also if nothing else is estimated", marked(), { ...only(["x"]), note: [BOTH] });
+await show("MD", [...TYPED, T("x", { 1: RW })]);
+same("with minimum and maximum: the usual line", marked(), only(["x"]));
+await show("MD", [...TYPED, T("x", { 1: W }, { m1: "5" })]);
+same("  and with a typed mean", marked(), only(["x"]));
+await show("VR", vr(W));
+same("VR: the SD", marked(), only(["x"], "SD"));
 
 console.log("--- Names, later changes of the table, other data ---");
 const TAGS = "x <em>very</em> <sub>2</sub>";

@@ -205,6 +205,8 @@ for (const [name, summary, works, note] of [
   ["quartiles", { q1: "3", med: "5", q3: "7.2" }, "LUO WAN SHI_TEST", "⚠ Means or SDs estimated from the median, quartiles or range: S1."],
   ["quartiles and range, log-normal", { min: "1.5", q1: "3", med: "5", q3: "8.3", max: "17", dist: "lognormal" }, "LUO SHI_SD SHI_LOG SHI_TEST", "⚠ Means or SDs estimated from the median, quartiles or range: S1."],
   ["skewed, estimated anyway", { q1: "3", med: "3.3", q3: "7.2", anyway: true }, "LUO WAN SHI_TEST", "Estimated although the skewness test is significant, so the result can be far off: S1."],
+  ["width of the IQR", { med: "5", iqr: "4.2" }, "WAN", "⚠ Means or SDs estimated from the median, quartiles or range: S1."],
+  ["width of the IQR, minimum and maximum", { min: "1.5", med: "5", max: "11", iqr: "4.2" }, "LUO SHI_SD SHI_TEST", "⚠ Means or SDs estimated from the median, quartiles or range: S1."],
   ["CI", { lo: "4", hi: "6.1", level: "90" }, "", "ℹ Means or SDs calculated from the SE or CI, which is exact: S1."],
 ]) {
   const typed = [[5.5, 4], [5.1, 4.6], [6.2, 5], [5, 4.9], [5.9, 4.2]].map(([m1, m2], i) => ({ study: `S${i + 2}`, inputs: { m1: String(m1), sd1: "2", n1: String(30 + 9 * i), m2: String(m2), sd2: "2.2", n2: String(28 + 7 * i) } }));
@@ -213,6 +215,7 @@ for (const [name, summary, works, note] of [
   await run();
   const both = await compare(name, `${GENERIC} ${REML} PETERS ${FIXED_WEIGHTS} ${works}`);
   says(name, both, "results", note);
+  if (summary.iqr && !summary.min) says(name, both, "results", "Median taken as the mean, which assumes symmetric data, and skewness could not be tested: S1 (group 1).");
   const line = screenText("results").replace(/\u00a0/g, " ").match(/RE without the studies with estimated values: (.*? k = 5 of 6)/)?.[1];
   chk(`${name}: the result without S1`, works ? line && both.every(t => t.includes(`RE without the studies with estimated values | ${line} |`)) : !line && both.every(t => !t.includes("RE without")), line);
 }

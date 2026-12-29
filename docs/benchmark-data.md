@@ -2126,6 +2126,23 @@ differs from R by up to 3%.
 Q_c′Q_c. The first rule, a limit of 1e-10 times the largest entry of Θ_c², was wrong: a study far more precise than others in its cluster has a small eigenvalue too
 (about its variance squared), and was dropped. With v = .5 and 5e-6 in a cluster the SE was 200 times too small. clubSandwich agrees with the present rule.
 
+**Large clusters.** The eigenvectors of B = D(Θ_c − X_c M X_c′)D take a time that grows with the cube of the number of effects n. In a cluster of more than 100 effects
+the app calculates the same matrix without them: only another numerical way, no other formula. B^(−1/2) = Σ_j w_j (B + z_j I)⁻¹, "Method 3" of Hale, Higham & Trefethen
+(2008, SIAM J. Numer. Anal. 46, 2505–2523, eqs. 4.3 to 4.5, without their factor A, which gives the inverse root), with
+
+```
+z_j = m (sn/cn)²,  w_j = 2K′√m/(πN) · dn/cn²   at u_j = (j − ½)K′/N, parameter 1 − m/M,  j = 1 … N
+M = max θ²,  m = min θ² · (1 − largest eigenvalue of Q_c′Q_c)        (B has its eigenvalues between m and M)
+N from exp(−2π²N/(ln(M/m) + 3)) ≤ 1e-16 (eq. 4.7), plus 2: 8 for M/m = 1, 77 for 1e16
+```
+
+As the paper warns, the elliptic functions lose digits for M/m above 1e6 if they are given 1 − m/M: `jacobiElliptic()` in `js/core/quadrature.js` takes √(m/M)
+(Bulirsch 1965). The error of the sum is about 1e-15 for M/m up to 1e40. B is a diagonal matrix minus one of rank p, so each term needs a p × p system only (Woodbury).
+Not used if an eigenvalue of Q_c′Q_c is above 1 − 1e-6: only the eigenvectors can leave out a direction. Old and new way in 1,770 random sets (101 to 400 effects,
+p = 1 to 6, variances up to 1e6 times apart): df within 4e-11; SEs within 1e-8 except in 7 sets, by at most 4e-8. For three of these a calculation with 45 digits showed
+that the new way is the exact one (error of G_c at most 4e-11, against 9e-10 to 2e-8 with the eigenvectors), for the others the identity F′BF = Q_c′Q_c, F = B^(−1/2)Q_c, did. A fit
+with 400 effects in one cluster takes 2 to 10 ms, before 0.1 to 0.9 s.
+
 **Satterthwaite df** of l′β (T&P eqs. 5 and 8):
 
 ```
@@ -2276,12 +2293,50 @@ The app gives se_mu = 0.310 for BETA-1 (BCG, risk ratios, two-sided) and metafor
 likelihood. metafor's value is an artefact of its integration tolerance, see the section above.
 
 `generate.R` therefore takes se_mu, z and p of BETA-1 from an own maximisation of the same likelihood, with `integrate()` on
-pieces between the points where the weights are not smooth: SE 0.310096, z −3.17942, p .001476. The app gives 0.310095, −3.17944 and
-.001476. `diff_benchmarks.mjs` compares them with the default tolerance (±0.0001). The other values of the block are metafor's.
+pieces between the points where the weights are not smooth: SE 0.310096, z −3.17942, p .001476. The app gives the
+same numbers. `diff_benchmarks.mjs` compares them with the default tolerance (±0.0001). The other values of the block are metafor's.
 
 **Impact on inference:** the app's confidence interval for μ is about twice as wide
 as metafor's on this dataset, which can change conclusions. Do not adjust the app's
 value to match metafor's.
+
+**Second derivatives (2026-12-29).** The SEs of the four continuous models (of μ, τ² and the shapes) come from numerical second derivatives of the log-likelihood at the maximum. Up to version 1.12.0 these were second-order
+central differences with steps of 0.001 (for μ: 0.001 times se₀, the SE of the model without selection). The log-likelihood has rounding errors of about 1e-12 (beta, two-sided: the integral can be small beside the largest weight),
+and they were divided by the square of these steps. If the parameters are strongly correlated, this showed in the SE: 0.63428 for BETA-2 (10 random effects; μ correlates 0.81 with a and 0.58 with log τ²), and 0.6338 to 0.6343 in
+other orders of the studies, with the same μ to 1e-6. Now `preciseHessian()` in `linalg.js` takes fourth-order differences, with points at one and two steps, and the step for μ is larger. The order alone would not help, because
+the error was rounding.
+
+*The step for μ* is 0.007 / √Σ 1/(vᵢ + τ²), with the τ² of the selection model. The likelihood changes with μ over distances of √(vᵢ + τ²), and this step is at most 0.007 times the smallest of them. The other steps are as before.
+A step that follows se₀ is wrong if one study is very precise and the two models differ in τ²:
+
+- *too large:* BETA-3 (six studies with SEs of 0.16 to 0.39 and one of 0.003). Without selection τ² is 0.048 and se₀ is 0.116; with selection τ² is 0 and the SE is 0.002814, 41 times smaller. A step of 0.01·se₀ gives 0.003082.
+- *too small:* without selection τ² is 0 and the precise study has all the weight; with selection τ² is above 0. In one random dataset se₀ was 1,200 times too small, and the SE 0.011 instead of 0.362.
+
+Of about 30 combinations of steps, 0.005 to 0.01 for μ with the others as before had the smallest largest errors. If the matrix is not positive definite, the differences of before are not tried instead: in 6,910 random fits they never had an SE where
+the new ones had none, while the new ones had one in 8 fits where those of before had none, each time rightly. If the likelihood has no value at one of the points, the differences of before are used. That was seen only where a search
+with power or beta went off to a μ of −40 to −500 and stopped, not converged, where the likelihood underflows. An SE there means nothing.
+
+*Reference:* `numDeriv::hessian()` in R, with `integrate()` for the likelihood. BETA-2 and BETA-3 are own maximisations in `generate.R`. BETA-2: SE 0.634022, the app 0.634020 to 0.634021 in five orders (`tests.js`). BETA-3: 0.00281426, the app
+too. For the 70 fits of the cross-check, with the derivatives taken at the app's estimates (64 fits; in the other 6 they have no inverse unless a parameter at its limit is held fixed), the largest relative differences from R were:
+
+| Model | Fits | SE of μ, before | now | SEs of the shapes, before | now |
+|---|---|---|---|---|---|
+| Half-normal | 17 | 7.5e-7 | 8.8e-7 | 9.2e-7 | 1.1e-6 |
+| Negative exponential | 16 | 2.4e-5 | 6.1e-7 | 2.4e-5 | 9.3e-7 |
+| Power | 16 | 3.0e-5 | 2.6e-6 | 3.5e-5 | 2.0e-6 |
+| Beta | 15 | 2.1e-3 | 1.5e-6 | 2.1e-3 | 2.5e-6 |
+
+metafor's own SEs differ from this reference by up to 0.15% (beta) in fits that the cross-check compares, because of its integration tolerance.
+
+*Small and ill-conditioned datasets.* On other random data, the SE of μ was compared with the analytic second derivatives at the same estimates (checked against R for BETA-1 to BETA-3). Fits with an SE of less than 10 times that of a typical study:
+
+| Data | Fits | Off by more than 0.01%, before | now | More than 1%, before | now | No SE, before | now |
+|---|---|---|---|---|---|---|---|
+| 4 to 12 studies, one very precise (SE 0.00003 to 0.05) | 1,823 | 26 | 6 | 11 | 1 | 1 | 0 |
+| 4 to 6 studies, variances 0.0005 to 0.3 | 921 | 15 | 2 | 3 | 0 | 0 | 0 |
+| 4 to 12 studies, one with a variance of 1e-12 | 927 | 74 | 2 | 7 | 2 | 4 | 0 |
+
+The largest errors now are 2.6%, 0.03% and 7.8%, before 47%, 5.8% and 91%. If the SE is larger still, it can be further off, also now.
 
 ### META_REGRESSION_BENCHMARKS — R-verified with one documented QE difference
 
@@ -3767,6 +3822,7 @@ binomial approximation in the same table (0.11) it does not (0.094), so it is no
 
 - **SE and CI:** SD = SE·√n; SD = √n·(upper − lower) / (2·t(n − 1)); mean = middle of the CI. Exact (Cochrane Handbook, section 6.5.2.2). CI level 90, 95 or 99%, blank = 95; n of 2 or more.
 - **Median, quartiles, range:** metafor's `conv.fivenum()` with its default `method = "luo/wan/shi"`: mean from Luo et al. (2018), eqs. 7, 11, 15; SD from Wan et al. (2014), eqs. 9, 16, and Shi et al. (2020a), eq. 10; log-normal data from Shi et al. (2020b), back-transformed as `transf = TRUE`; skewness test from Shi et al. (2023). n of 5 or more.
+- **Width of the IQR** (q3 − q1) without q1 and q3: SD = width / η(n) (Wan et al., eq. 16), and with minimum and maximum the formula for all five values (Shi et al. 2020a, eq. 10); both use only the widths. Mean: with minimum, median and maximum that of Luo et al., eq. 7 (the range), with its skewness test; otherwise the median, which is what eq. 11 gives if q1 and q3 are equally far from the median, so symmetry is assumed, and there is no test. Without a median there is no mean. A typed mean, or one from a CI, comes first. n of 5 or more. Normal data only.
 
 ### What it is checked against
 
@@ -3778,6 +3834,11 @@ binomial approximation in the same table (0.11) it does not (0.094), so it is no
 | `raw` | SE and CIs at 90, 95 and 99% from `t.test()` on raw data, whose `mean()` and `sd()` must come back | `run-convert.mjs`, `run-ui-convert.mjs` |
 | `studies` | yi and vi of `escalc()` on the converted means and SDs, for each of the 12 effect types | `run-ui-convert.mjs` |
 | `pooled` | `rma()` on all studies and on those without an estimated mean or SD | `run-ui-convert.mjs` |
+| `widths` | as `groups`, for groups with only the width of the IQR (`dist = "norm"`) | `run-convert.mjs`, `run-ui-convert.mjs` (window) |
+| `width_studies`, `width_pooled` | as `studies` and `pooled`, with such groups | `run-ui-convert.mjs` |
+| `width_example` | one such study, median 12, IQR 5, n 40, and `rma()` with it | `run-ui-convert.mjs`, fixture `convert` |
+
+`conv.fivenum()` has no input for a width. The reference SD is that of `conv.fivenum()` with a q1 and q3 that are the width apart (around the median, or moved to lie between minimum and maximum; the script stops if the SD depends on where they are). Without minimum and maximum the mean is from the same call. With them, mean and skewness test are those of `conv.fivenum(min, median, max)`.
 
 **Tolerance:** 1e-6, relative to the value of R. A mean is compared relative to the SD if that is larger, and a test value relative to the critical value (both can be near 0). The app's normal and t quantiles agree with R's far more closely than that.
 
@@ -3791,8 +3852,9 @@ For SMD1, `escalc()` has no measure with the app's variance, so the file holds S
 
 Deliberately stricter than, or outside, `conv.fivenum()`:
 
+- A width of the IQR (see above) is refused if it is below 0 or above maximum − minimum, beside only one of q1 and q3, and beside both if it is not q3 − q1 (apart from the rounding of the computer). If it is, it is not used: the results are those of q1 and q3, also with log-normal data. A width of 0 without minimum and maximum gives no SD. Without q1 and q3, log-normal data are refused with a width if anything would have to be estimated, as their logarithms need q1 and q3 themselves.
 - What is typed is checked even where no result needs it: an incomplete pair (only one of minimum and maximum, of q1 and q3, or of the CI limits), a mean outside its CI or outside minimum to maximum, the middle of a CI outside that range, an SE of 0 or less. The study is then left out, also if its mean and SD are both typed.
-- If the test is significant, nothing is estimated from the quantiles, also not an SD beside a reported mean, unless the user asks for it. The exception is the post-test SD of SMD_paired, which changes no result (`needsSD: false`): it is estimated all the same, unless the post-test mean is estimated from the quantiles too.
+- If the test is significant, nothing is estimated from the quantiles, also not an SD beside a reported mean, unless the user asks for it. The exception is the post-test SD of SMD_paired, which changes no result (`needsSD: false`): it is estimated all the same, unless the post-test mean is estimated from the quantiles too. Nor is it a problem if that SD cannot be estimated (only a median, n below 5, a spread of 0, log-normal data with values of 0 or below): it is then left empty, and `validate()` of SMD_paired accepts an empty `sd_post` (`optional` in `profiles.js`). A typed `sd_post` of 0 or below, or a text, is still refused, although it changes no result. With the mean estimated from the quantiles, each of these is a problem, as for any other group.
 - A typed mean more than 10% of the CI's width from its middle gives a warning.
 - For VR, which uses no mean, no mean is estimated. For SMD_paired, an estimate of the post-test SD, which changes no result, does not count as an estimated value in the notes and in the result without the estimated studies.
 
@@ -3814,6 +3876,18 @@ How far they are off, simulated with `conv.fivenum()` and `escalc()` (normal dat
 | all five | 10 | 1.16 (93%) | 1.13 (93%) | 0.98 (96%) | 0.96 (94%) | 0.95 (94%) |
 | all five | 100 | 1.57 (88%) | 1.53 (88%) | 1.12 (94%) | 1.10 (94%) | 1.10 (93%) |
 | all five | 300 | 1.90 (84%) | 1.87 (85%) | 1.15 (93%) | 1.13 (94%) | 1.13 (94%) |
+| median, width of the IQR | 10 | 2.75 (77%) | 2.61 (78%) | 1.36 (92%) | 1.22 (89%) | 1.20 (90%) |
+| median, width of the IQR | 100 | 2.73 (77%) | 2.64 (77%) | 1.52 (89%) | 1.50 (89%) | 1.50 (89%) |
+| median, width of the IQR | 300 | 2.77 (76%) | 2.67 (77%) | 1.55 (88%) | 1.54 (88%) | 1.54 (88%) |
+| median, width of the IQR | 1000 | 2.77 (76%) | 2.66 (77%) | 1.58 (88%) | 1.58 (88%) | 1.58 (88%) |
+| minimum, median, maximum, width of the IQR | 10 | 1.17 (93%) | 1.15 (93%) | 1.05 (95%) | 1.05 (93%) | 1.04 (93%) |
+| minimum, median, maximum, width of the IQR | 100 | 1.56 (88%) | 1.54 (89%) | 1.39 (90%) | 1.39 (90%) | 1.39 (90%) |
+| minimum, median, maximum, width of the IQR | 300 | 1.92 (84%) | 1.89 (85%) | 1.48 (89%) | 1.48 (89%) | 1.48 (89%) |
+| minimum, median, maximum, width of the IQR | 1000 | 2.34 (80%) | 2.27 (81%) | 1.55 (88%) | 1.55 (88%) | 1.55 (88%) |
+
+The rows with the width of the IQR are from a second simulation (no difference between the groups, mean 10, SD 2; 40,000 datasets, 20,000 for n = 300 and 8,000 for n = 1000), with the
+formulas above, checked against `conv.fivenum()`. For quartiles and all five values it gave the numbers of the table within 0.07. With only the median and the width, the mean is the
+sample median, whose variance is π/2 = 1.57 times that of the mean in large samples of normal data.
 
 ### Published results
 

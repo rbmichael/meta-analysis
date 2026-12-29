@@ -26,6 +26,35 @@ var App = (() => {
   });
 
   // js/core/quadrature.js
+  function jacobiElliptic(share, kc) {
+    const as = [], gs = [];
+    let a = 1, g = kc;
+    for (; ; ) {
+      as.push(a);
+      gs.push(g);
+      if (Math.abs(a - g) <= 1e-9 * a) break;
+      [a, g] = [(a + g) / 2, Math.sqrt(a * g)];
+    }
+    const mean2 = (a + g) / 2, angle = Math.PI / 2 * share, K = Math.PI / (2 * mean2);
+    let ratio = Math.cos(angle) / Math.sin(angle), c = mean2 * ratio, dn = 1;
+    for (let i = as.length - 1; i >= 0; i--) {
+      ratio *= c;
+      c *= dn;
+      dn = (gs[i] + ratio) / (as[i] + ratio);
+      ratio = c / as[i];
+    }
+    const sn = 1 / Math.sqrt(1 + c * c);
+    return { sn, cn: c * sn, dn, K };
+  }
+  function inverseRootRule(kc) {
+    const N = Math.ceil(Math.log(1e16) * (3 - 2 * Math.log(kc)) / (2 * Math.PI ** 2)) + 2, poles = [], weights = [];
+    for (let j = 1; j <= N; j++) {
+      const { sn, cn, dn, K } = jacobiElliptic((j - 0.5) / N, kc);
+      poles.push((kc * sn / cn) ** 2);
+      weights.push(2 * K * kc / (Math.PI * N) * dn / cn ** 2);
+    }
+    return { poles, weights };
+  }
   var X, W, GL20_X, GL20_W, HX, HW, GH30_X, GH30_W;
   var init_quadrature = __esm({
     "js/core/quadrature.js"() {
@@ -851,6 +880,23 @@ var App = (() => {
     }
     return H;
   }
+  function preciseHessian(f, x, h) {
+    const n = x.length, f0 = f(x), H = Array.from({ length: n }, () => new Array(n).fill(0));
+    const at = (...moves) => {
+      const p = x.slice();
+      for (const [i, m] of moves) p[i] += m * h[i];
+      return f(p);
+    };
+    for (let i = 0; i < n; i++) {
+      const second2 = (m) => (at([i, m]) - 2 * f0 + at([i, -m])) / (m * h[i]) ** 2;
+      H[i][i] = (4 * second2(1) - second2(2)) / 3;
+      for (let j = i + 1; j < n; j++) {
+        const mixed2 = (m) => (at([i, m], [j, m]) - at([i, m], [j, -m]) - at([i, -m], [j, m]) + at([i, -m], [j, -m])) / (4 * m * m * h[i] * h[j]);
+        H[i][j] = H[j][i] = (4 * mixed2(1) - mixed2(2)) / 3;
+      }
+    }
+    return H.every((row) => row.every(Number.isFinite)) ? H : null;
+  }
   function cholFactor(m) {
     const p = m.length;
     const L = Array.from({ length: p }, () => new Float64Array(p));
@@ -1479,12 +1525,13 @@ var App = (() => {
       w.push(`${label}: large SD imbalance`);
     return w;
   }
-  function validatePaired(s) {
+  function validatePaired(s, optional = PAIRED_OPTIONAL) {
     const errors = {};
     if (!isFinite(s.m_pre)) errors.m_pre = "m_pre must be numeric";
     if (!isFinite(s.m_post)) errors.m_post = "m_post must be numeric";
     if (!isFinite(s.sd_pre) || s.sd_pre <= 0) errors.sd_pre = "sd_pre must be > 0";
-    if (!isFinite(s.sd_post) || s.sd_post <= 0) errors.sd_post = "sd_post must be > 0";
+    const noPost = optional.includes("sd_post") && (s.sd_post === void 0 || Number.isNaN(s.sd_post));
+    if (!noPost && (!isFinite(s.sd_post) || s.sd_post <= 0)) errors.sd_post = "sd_post must be > 0";
     if (!isFinite(s.n) || s.n < 2) errors.n = "n must be \u2265 2";
     if (isFinite(s.r) && (s.r < -1 || s.r > 1)) errors.r = "r must be between -1 and 1";
     return { valid: Object.keys(errors).length === 0, errors };
@@ -1557,12 +1604,14 @@ var App = (() => {
     if ("a" in s && "b" in s && "c" in s && "d" in s) return "OR";
     return null;
   }
-  var TWO_GROUPS, TWO_GROUPS_SD, PRE_POST, PRE_POST_BY_PRE_SD, ONE_GROUP, _profileSpecs, effectProfiles;
+  var PAIRED_OPTIONAL, SMD_PAIRED_OPTIONAL, TWO_GROUPS, TWO_GROUPS_SD, PRE_POST, PRE_POST_BY_PRE_SD, ONE_GROUP, _profileSpecs, effectProfiles;
   var init_profiles = __esm({
     "js/core/profiles.js"() {
       init_utils();
       init_constants();
       init_format();
+      PAIRED_OPTIONAL = ["r"];
+      SMD_PAIRED_OPTIONAL = ["sd_post", "r"];
       TWO_GROUPS = [{ key: "1", name: "group 1", mean: "m1", sd: "sd1", n: "n1" }, { key: "2", name: "group 2", mean: "m2", sd: "sd2", n: "n2" }];
       TWO_GROUPS_SD = TWO_GROUPS.map(({ mean: mean2, ...group }) => group);
       PRE_POST = [{ key: "pre", name: "pre-test", mean: "m_pre", sd: "sd_pre", n: "n" }, { key: "post", name: "post-test", mean: "m_post", sd: "sd_post", n: "n" }];
@@ -1655,6 +1704,7 @@ var App = (() => {
           label: "Mean Difference (paired; MD_paired)",
           group: "Continuous (paired)",
           inputs: ["m_pre", "sd_pre", "m_post", "sd_post", "n", "r"],
+          optional: PAIRED_OPTIONAL,
           groups: PRE_POST,
           compute(s) {
             const { m_pre, m_post, sd_pre, sd_post, n, r } = s;
@@ -1681,6 +1731,7 @@ var App = (() => {
           label: "Standardized Mean Change (SMD_paired)",
           group: "Continuous (paired)",
           inputs: ["m_pre", "sd_pre", "m_post", "sd_post", "n", "r"],
+          optional: SMD_PAIRED_OPTIONAL,
           groups: PRE_POST_BY_PRE_SD,
           compute(s) {
             const { m_pre, m_post, sd_pre, n, r } = s;
@@ -1693,7 +1744,7 @@ var App = (() => {
             return { yi: g, vi, md: g };
           },
           transform: (x) => x,
-          validate: (s) => validatePaired(s),
+          validate: (s) => validatePaired(s, SMD_PAIRED_OPTIONAL),
           softWarnings(_s, _label) {
             return [];
           },
@@ -1713,6 +1764,7 @@ var App = (() => {
           label: "Standardized Mean Change (change-score SD; SMCC)",
           group: "Continuous (paired)",
           inputs: ["m_pre", "sd_pre", "m_post", "sd_post", "n", "r"],
+          optional: PAIRED_OPTIONAL,
           groups: PRE_POST,
           compute(s) {
             const { m_pre, m_post, sd_pre, sd_post, n, r } = s;
@@ -4137,7 +4189,8 @@ var App = (() => {
     const tau2Zero = tau2 < Math.max(Math.min(minV / 10, 1e-4), minV / 1e3);
     const onBound = shapes.map((s) => s >= SEL_SHAPE_MAX || s <= (isBeta ? 1e-5 : 0));
     const point = [mu, tau2Zero ? tau2 : Math.log(tau2), ...shapes];
-    const steps = [1e-3 * se0, 1e-3, ...shapes.map((s) => 1e-3 * Math.max(s, 0.1))];
+    const scale = 1 / Math.sqrt(vi.reduce((sum2, v) => sum2 + 1 / (v + tau2), 0));
+    const steps = [7e-3 * scale, 1e-3, ...shapes.map((s) => 1e-3 * Math.max(s, 0.1))], before = [1e-3 * se0, ...steps.slice(1)];
     function standardErrors(known) {
       const free2 = point.map((_, j) => j).filter((j) => !known[j]);
       const f = (y) => {
@@ -4147,7 +4200,8 @@ var App = (() => {
         });
         return nll(x[0], tau2Zero ? tau2 : Math.exp(x[1]), x.slice(2));
       };
-      const L = cholFactor(numericalHessian(f, free2.map((j) => point[j]), void 0, free2.map((j) => steps[j])));
+      const of = (values) => free2.map((j) => values[j]);
+      const L = cholFactor(preciseHessian(f, of(point), of(steps)) ?? numericalHessian(f, of(point), void 0, of(before)));
       if (!L) return null;
       const inv = cholInverse(L), se3 = point.map(() => NaN);
       free2.forEach((j, i) => {
@@ -8532,14 +8586,19 @@ var App = (() => {
     const alone = [], clusters = [...rowsOf.values()].map((rows) => {
       const before = alone.length;
       const Uc = rows.map((i) => U[i]), rc = rows.map((i) => [r[i]]), own = cross(Uc, Uc);
-      if (own.reduce((s, row, j) => s + row[j], 0) >= DETERMINED) {
+      let largest2 = 0;
+      if (rows.length > LARGE || own.reduce((s, row, j) => s + row[j], 0) >= DETERMINED) {
         const { values, vectors } = symmetricEigen(own);
+        largest2 = Math.max(...values);
         vectors.forEach((a, j) => {
           if (values[j] >= DETERMINED) alone.push(Array.from(a));
         });
       }
       if (correction === "CR1") return { score: cross(Uc, rc).map(([s]) => s) };
       const variances = rows.map((i) => 1 / w[i]), most = Math.max(...variances), theta = variances.map((v) => v / most);
+      const parts = (G2, K) => ({ score: cross(G2, rc).map(([s]) => s), K, H: cross(G2, Uc), ...rows.length < p ? { G: G2, U: Uc } : {} });
+      const quick = largeCluster(Uc, theta, largest2);
+      if (quick) return parts(quick, own);
       const B = Uc.map((a, i) => Uc.map((b, j) => theta[i] * ((i === j) - dot3(a, b)) * theta[j])), none = alone.slice(before).map((a) => Uc.map((x) => dot3(x, a)));
       const share = (v) => {
         const x = v.map((vi, i) => theta[i] * vi);
@@ -8563,7 +8622,7 @@ var App = (() => {
         for (let e = 0; e < kept.length; e++) s += kept[e][0][i] * along[e][j] / Math.sqrt(kept[e][1]);
         return theta[i] * s;
       }));
-      return { score: cross(G, rc).map(([s]) => s), K: kept.length ? cross(along, along) : own.map((row) => row.map(() => 0)), H: cross(G, Uc), ...rows.length < p ? { G, U: Uc } : {} };
+      return parts(G, kept.length ? cross(along, along) : own.map((row) => row.map(() => 0)));
     });
     const estimate = Array(p).fill(0);
     for (let j = p - 1; j >= 0; j--) {
@@ -8572,6 +8631,29 @@ var App = (() => {
       estimate[j] = s / T[j][j];
     }
     return { C, p, correction, back, T, estimate, alone, clusters, allSingletons: C === k };
+  }
+  function largeCluster(Uc, theta, largest2) {
+    const n = Uc.length, p = Uc[0].length, least = Math.min(...theta);
+    if (!(n > LARGE && largest2 <= 1 - 1e-6 && least > 1e-100)) return null;
+    const U = Float64Array.from(Uc.flat()), sum2 = new Float64Array(n * p), { poles, weights } = inverseRootRule(least * Math.sqrt(1 - largest2));
+    poles.forEach((pole, term) => {
+      const S = Uc[0].map((_, a) => Uc[0].map((_2, b) => +(a === b))), R = S.map((row) => row.map(() => 0)), inverse = theta.map((t) => 1 / (t * t + pole));
+      for (let i = 0; i < n; i++) for (let a = 0; a < p; a++) {
+        const x = U[i * p + a] * theta[i] * inverse[i];
+        for (let b = 0; b < p; b++) {
+          const y = x * U[i * p + b];
+          R[a][b] += y;
+          S[a][b] -= y * theta[i];
+        }
+      }
+      const L = cholFactor(S), Q = R.map((_, b) => cholSolveVec(L, R.map((row) => row[b])));
+      for (let i = 0; i < n; i++) for (let b = 0; b < p; b++) {
+        let x = 0;
+        for (let a = 0; a < p; a++) x += U[i * p + a] * Q[b][a];
+        sum2[i * p + b] += weights[term] * inverse[i] * (U[i * p + b] + theta[i] * x);
+      }
+    });
+    return Uc.map((row, i) => row.map((_, b) => theta[i] * sum2[i * p + b]));
   }
   function robustOf({ C, p, correction, T, alone, clusters }, row) {
     const u = T[0].map((_, j) => row.reduce((s, l, i) => s + l * T[i][j], 0)), model = dot3(u, u), sum2 = (f) => clusters.reduce((s, c) => s + f(c), 0);
@@ -8709,10 +8791,11 @@ var App = (() => {
       correction
     };
   }
-  var dot3, cross, DETERMINED;
+  var dot3, cross, DETERMINED, LARGE;
   var init_robust = __esm({
     "js/stats/robust.js"() {
       init_linalg();
+      init_quadrature();
       init_glmm_regression();
       init_utils();
       init_constants();
@@ -8728,6 +8811,7 @@ var App = (() => {
         return s;
       }));
       DETERMINED = 1 - 1e-10;
+      LARGE = 100;
     }
   });
 
@@ -9172,7 +9256,7 @@ var App = (() => {
           // dark grey for secondary lines
           accentText: "#000000",
           groupColors: ["#000000"],
-          // markers instead of colours (useBwShapes)
+          // markers, filled and hollow, instead of colours (useBwShapes)
           pi: "#000000",
           bgSurface: "#f0f0f0",
           bgSurfaceHover: "#d8d8d8",
@@ -9227,12 +9311,17 @@ var App = (() => {
     const middle = Math.exp(m + s2 / 2);
     return { mean: middle / phi, sd: middle * Math.sqrt((Math.expm1(s2) * phi2 - 3 * form.c * s4 / n) / (phi1 * phi2)) };
   }
-  function contradiction({ mean: mean2, se: se2, lo, hi, level, min, q1, med, q3, max, dist }) {
+  function contradiction({ mean: mean2, se: se2, lo, hi, level, min, q1, med, q3, max, iqr, dist }) {
     if (dist !== "normal" && dist !== "lognormal") return `\u201C${dist}\u201D is not a distribution that can be assumed: choose normal or lognormal.`;
     if (has(min) !== has(max)) return "Enter both the minimum and the maximum, or neither.";
+    if (has(iqr) && has(q1) !== has(q3)) return "Enter both q1 and q3, or only the width of the IQR.";
     if (has(q1) !== has(q3)) return "Enter both q1 and q3, or neither.";
     if (has(lo) !== has(hi)) return "Enter both limits of the CI, or neither.";
     if ([min, q1, med, q3, max].filter(has).some((x, i, all) => i && x < all[i - 1])) return "The values must be in this order: minimum \u2264 q1 \u2264 median \u2264 q3 \u2264 maximum.";
+    if (iqr < 0) return "The width of the IQR cannot be below 0.";
+    const rounding = (a, b) => 4 * Number.EPSILON * Math.max(Math.abs(a), Math.abs(b));
+    if (Math.abs(iqr - (q3 - q1)) > rounding(q1, q3)) return "The width of the IQR is not q3 minus q1. Correct it, or leave it out.";
+    if (iqr > max - min + rounding(min, max)) return "The width of the IQR cannot be above the maximum minus the minimum.";
     if (has(se2) && se2 <= 0) return "The SE must be above 0.";
     if (has(lo)) {
       if (lo >= hi) return "The lower limit of the CI must be below the upper limit.";
@@ -9257,6 +9346,7 @@ var App = (() => {
     med = NaN,
     q3 = NaN,
     max = NaN,
+    iqr = NaN,
     dist = "normal",
     anyway = false,
     needsMean = true,
@@ -9265,12 +9355,13 @@ var App = (() => {
     const typed = { mean: mean2, sd, meanFrom: has(mean2) ? "reported" : null, sdFrom: has(sd) ? "reported" : null };
     let skew = null;
     const no = (problem, reason) => ({ ...typed, skew, problem, ...reason && { reason }, warning: null });
-    const wrong = contradiction({ mean: mean2, se: se2, lo, hi, level, min, q1, med, q3, max, dist: dist || "normal" });
+    const wrong = contradiction({ mean: mean2, se: se2, lo, hi, level, min, q1, med, q3, max, iqr, dist: dist || "normal" });
     if (wrong) return no(wrong);
+    if (has(q1)) iqr = NaN;
     const values = { min, q1, med, q3, max }, given = Object.values(values).filter(has), log = dist === "lognormal", positive = given.every((x) => x > 0);
-    const form = has(min) ? has(q1) ? CASES.all : CASES.range : has(q1) ? CASES.quartiles : null;
-    const logs = Object.fromEntries(Object.entries(values).map(([key, x]) => [key, Math.log(x)])), scaled = log ? logs : values;
-    if (form && has(med) && n >= 5 && (positive || !log)) {
+    const form = has(iqr) ? has(min) ? CASES.rangeAndWidth : CASES.width : has(min) ? has(q1) ? CASES.all : CASES.range : has(q1) ? CASES.quartiles : null;
+    const logs = Object.fromEntries(Object.entries(values).map(([key, x]) => [key, Math.log(x)])), scaled = log ? logs : { ...values, iqr };
+    if (form?.test && has(med) && n >= 5 && (positive || !log)) {
       const t = form.test(scaled, n), crit = form.critical(n);
       if (has(t)) skew = { t, crit, significant: t >= crit };
     }
@@ -9286,22 +9377,23 @@ var App = (() => {
       result.sd = has(se2) ? se2 * Math.sqrt(n) : Math.sqrt(n) * (hi - lo) / (2 * tCritical(n - 1, 1 - level / 100));
       result.sdFrom = from.toLowerCase();
     }
-    const wantsMean = !result.meanFrom && needsMean, wantsSD = !result.sdFrom;
-    if (given.length && (wantsMean || wantsSD)) {
-      if (!form) return no("The median alone is not enough: enter also q1 and q3, or the minimum and maximum, or both.");
+    const wantsMean = !result.meanFrom && needsMean, wantsSD = !result.sdFrom, spare = !needsSD && !wantsMean;
+    const fromQuantiles = () => {
+      if (!form) return no("The median alone is not enough: enter also q1 and q3 (or only the width of the IQR), or the minimum and maximum, or both.");
       if (!has(n)) return no("n is needed to estimate from the median, quartiles, minimum or maximum.");
       if (n < 5) return no("n must be 5 or more to estimate from the median, quartiles, minimum or maximum.");
       if (log && !positive) return no("Log-normal data are always above 0, but not all of these values are.");
+      if (log && has(iqr)) return !wantsSD && !has(med) ? null : no(`Log-normal data need q1 and q3 themselves, not only the width of the IQR.${has(min) && has(med) ? " You can also leave the width out." : ""}`);
       if (log && wantsSD && !has(med)) return no("The median is needed to estimate from log-normal data.");
       if (skew?.significant && !anyway && (wantsMean || needsSD)) {
         const logHelps = !log && positive && form.test(logs, n) < skew.crit;
         const what = `The ${log ? "logarithms of the data" : "data"} are significantly skewed`;
         return no(
-          `${what}, so nothing is estimated. ${logHelps ? "If log-normal data are plausible, assume that. You can also" : "You can"} choose to estimate anyway, but the result can be far off.`,
+          `${what}, so nothing is estimated. ${logHelps ? `If log-normal data are plausible, assume that${has(iqr) ? " and leave the width of the IQR out" : ""}. You can also` : "You can"} choose to estimate anyway, but the result can be far off.`,
           `${what} in the test of Shi et al., 2023, so nothing is estimated.`
         );
       }
-      const estimate = log ? backTransformed(form, scaled, n) : { mean: form.mean(values, n), sd: form.spread(values, n) };
+      const estimate = log ? backTransformed(form, scaled, n) : { mean: form.mean(scaled, n), sd: form.spread(scaled, n) };
       if (wantsSD) {
         if (form.spread(scaled, n) === 0) return no(form.noSpread);
         result.sd = estimate.sd;
@@ -9309,21 +9401,29 @@ var App = (() => {
       }
       if (wantsMean && has(med)) {
         result.mean = estimate.mean;
-        result.meanFrom = "quantiles";
+        result.meanFrom = form.meanFrom ?? "quantiles";
       }
+      return null;
+    };
+    const failed = (given.length || has(iqr)) && (wantsMean || wantsSD) ? fromQuantiles() : null;
+    if (failed && !spare) return failed;
+    if (spare && result.sdFrom === "quantiles" && !(has(result.sd) && result.sd > 0)) {
+      result.sd = NaN;
+      result.sdFrom = null;
     }
     if (result.meanFrom && !has(result.mean) || result.sdFrom && result.sdFrom !== "reported" && !(has(result.sd) && result.sd > 0))
       return no("No usable mean and SD come out of these values. Check them.");
-    const untested = [result.meanFrom, needsSD && result.sdFrom].includes("quantiles") && has(med) && scaled.q1 === scaled.q3 && min !== max;
+    const estimated = [result.meanFrom, needsSD && result.sdFrom].some((from) => from === "quantiles" || from === "median");
+    const untested = !estimated || min === max ? null : has(iqr) ? !skew && (has(min) ? "The median is not known" : "Only the width of the IQR is known") : has(med) && scaled.q1 === scaled.q3 && "q1 and q3 are equal";
     const offCentre = has(mean2) && Math.abs(mean2 - (lo + hi) / 2) > 0.1 * (hi - lo);
     return {
       ...result,
       skew,
       problem: null,
-      warning: offCentre ? "The mean is not near the middle of its CI. Check for a typing error, or a CI from another scale, such as logarithms." : untested ? `q1 and q3 are equal, so it could not be tested whether the ${log ? "logarithms of the data" : "data"} are skewed. If they are, the estimate can be far off.` : null
+      warning: offCentre ? "The mean is not near the middle of its CI. Check for a typing error, or a CI from another scale, such as logarithms." : untested ? `${untested}, so it could not be tested whether the ${log ? "logarithms of the data" : "data"} are skewed. If they are, the estimate can be far off${result.meanFrom === "median" ? ": the median is taken as the mean, which is right only for symmetric data" : ""}.` : null
     };
   }
-  var SUMMARY_FIELDS, SOURCES, has, xi, eta, rangeSkew, quartileSkew, CASES;
+  var SUMMARY_FIELDS, SOURCES, isEstimate, has, xi, eta, rangeSkew, quartileSkew, CASES, ofWidth;
   var init_convert = __esm({
     "js/core/convert.js"() {
       init_utils();
@@ -9332,13 +9432,21 @@ var App = (() => {
         q1: "q1",
         med: "median",
         q3: "q3",
+        iqr: "width of the IQR",
         max: "maximum",
         se: "SE",
         lo: "lower limit of the CI",
         hi: "upper limit of the CI",
         level: "level of the CI"
       };
-      SOURCES = { reported: "reported", se: "calculated from the SE", ci: "calculated from the CI", quantiles: "estimated from the median, quartiles or range" };
+      SOURCES = {
+        reported: "reported",
+        se: "calculated from the SE",
+        ci: "calculated from the CI",
+        quantiles: "estimated from the median, quartiles or range",
+        median: "the median, taken as the mean"
+      };
+      isEstimate = (from) => from === "quantiles" || from === "median";
       has = Number.isFinite;
       xi = (n) => 2 * normalQuantile((n - 0.375) / (n + 0.25));
       eta = (n) => 2 * normalQuantile((0.75 * n - 0.125) / (n + 0.25));
@@ -9394,8 +9502,24 @@ var App = (() => {
           b: 1.62,
           c: 1.26,
           noSpread: "The minimum and maximum are equal, so the SD would be 0."
+        },
+        width: {
+          // width of the IQR, perhaps with the median
+          mean: (v) => v.med,
+          meanFrom: "median",
+          spread: (v, n) => CASES.quartiles.spread(ofWidth(v), n),
+          noSpread: "The width of the IQR is 0, so the SD would be 0."
+        },
+        rangeAndWidth: {
+          // width of the IQR, minimum and maximum, perhaps with the median
+          test: rangeSkew,
+          critical: (n) => CASES.range.critical(n),
+          mean: (v, n) => CASES.range.mean(v, n),
+          spread: (v, n) => CASES.all.spread(ofWidth(v), n),
+          noSpread: "The minimum and maximum are equal, so the SD would be 0."
         }
       };
+      ofWidth = (v) => ({ ...v, q1: 0, q3: v.iqr });
     }
   });
 
@@ -9669,10 +9793,12 @@ var App = (() => {
   function conversionNote({ studies, profile }) {
     const named = (test) => wereConverted(studies).filter((s) => inUse(s, profile).some(test)).map((s) => s.label);
     const estimated = named(isEstimated), skewed = named((c) => isEstimated(c) && c.skew?.significant), calculated = named(isCalculated);
+    const medians = wereConverted(studies).flatMap((study) => inUse(study, profile).filter((c) => c.meanFrom === "median").map((c) => groupInNote({ study, c })));
     if (!estimated.length && !calculated.length) return null;
     const what = hasMeans(profile) ? "Means or SDs" : "SDs";
     return { severity: estimated.length ? "warn" : "info", text: [
       estimated.length > 0 && `${what} ${SOURCES.quantiles}: ${listed(estimated)}. ${estimated.length > 1 ? "The variances of these studies do" : "The variance of this study does"} not include the uncertainty of the estimates, so ${estimated.length > 1 ? "they are" : "it is"} usually too small.${profile.comparesSDs ? " With this effect type, which compares SDs, the true variance can be several times as large." : ""}`,
+      medians.length > 0 && `Median taken as the mean, which assumes symmetric data, and skewness could not be tested: ${listed(medians)}.`,
       skewed.length > 0 && `Estimated although the skewness test is significant, so the result can be far off: ${listed(skewed)}.`,
       calculated.length > 0 && `${what} ${SOURCES.se} or CI, which is exact: ${listed(calculated)}.`
     ].filter(Boolean).join(" ") };
@@ -9694,7 +9820,7 @@ var App = (() => {
     for (const c of wereConverted(studies).flatMap((s) => inUse(s, profile)).filter(isEstimated)) {
       const log = c.dist === "lognormal";
       if (log || c.meanFrom === "quantiles") works.add("LUO");
-      if (log || c.sdFrom === "quantiles") works.add("min" in c.values && "q1" in c.values ? "SHI_SD" : "WAN");
+      if (log || c.sdFrom === "quantiles") works.add(sdWork(c));
       if (log) works.add("SHI_LOG");
       if (c.skew) works.add("SHI_TEST");
     }
@@ -9705,10 +9831,11 @@ var App = (() => {
     if (!found.length) return null;
     const withMean = hasMeans(profile), withGroup = found.some(({ c }) => c.name), Means = withMean ? "Means and SDs" : "SDs";
     const values = ({ lo, hi, level, ...rest }) => [
-      ...Object.keys(SUMMARY_FIELDS).filter((key) => key in rest).map((key) => `${SUMMARY_FIELDS[key]} ${fmtReported(rest[key])}`),
+      ...Object.keys(SUMMARY_FIELDS).filter((key) => key in rest && !(key === "iqr" && "med" in rest)).map((key) => `${SUMMARY_FIELDS[key]} ${fmtReported(rest[key])}${key === "med" && "iqr" in rest ? ` (IQR ${fmtReported(rest.iqr)})` : ""}`),
       lo !== void 0 && `${level}% CI ${fmtInterval(lo, hi, fmtReported)}`
     ].filter(Boolean).join(", ");
-    const method = (c) => (!withMean ? `SD ${SOURCES[c.sdFrom]}` : c.meanFrom === c.sdFrom ? `Mean and SD ${SOURCES[c.sdFrom]}` : `Mean ${SOURCES[c.meanFrom]}; SD ${SOURCES[c.sdFrom]}`) + (isEstimated(c) && c.dist === "lognormal" ? ", assuming log-normal data" : "");
+    const meanIs = (from2) => from2 === "median" ? "Median taken as the mean, assuming symmetric data" : `Mean ${SOURCES[from2]}`;
+    const method = (c) => (!withMean ? `SD ${SOURCES[c.sdFrom]}` : c.meanFrom === c.sdFrom ? `Mean and SD ${SOURCES[c.sdFrom]}` : `${meanIs(c.meanFrom)}; SD ${SOURCES[c.sdFrom]}`) + (isEstimated(c) && c.dist === "lognormal" ? ", assuming log-normal data" : "");
     const rows = found.map(({ study, c, group }) => [
       study.label,
       ...withGroup ? [c.name] : [],
@@ -9719,18 +9846,22 @@ var App = (() => {
       method(c)
     ]);
     const works = conversionWorks({ studies, profile }), estimated = wereConverted(studies).flatMap((study) => inUse(study, profile).map((c) => ({ study, c }))).filter(({ c }) => isEstimated(c));
-    const name = ({ study, c }, ...more) => {
-      const all = [c.name, ...more].filter(Boolean);
-      return study.label + (all.length ? ` (${all.join("; ")})` : "");
-    };
     const significant = estimated.filter(({ c }) => c.skew?.significant), others = estimated.filter(({ c }) => c.skew && !c.skew.significant), untested = estimated.filter(({ c }) => !c.skew);
     const unusedTest = found.some(({ study, c }) => c.skew && isEstimated(c) && !estimated.some((f) => f.study === study && f.c.key === c.key));
     const from = (key, source) => found.some(({ c }) => c[key] === source);
     const ofWhat = (what, key) => estimated.some(({ c }) => c[key] === "quantiles") ? what : `${what} of the logarithms`, mean2 = ofWhat("mean", "meanFrom"), sd = ofWhat("SD", "sdFrom");
+    const widths = (work2) => {
+      const values2 = estimated.filter(({ c }) => (c.dist === "lognormal" || c.sdFrom === "quantiles") && sdWork(c) === work2).map(({ c }) => c.values);
+      const inPlace = (v) => "iqr" in v && !("q1" in v);
+      return { some: values2.some(inPlace), all: values2.every(inPlace) };
+    };
+    const wan = widths("WAN"), shi = widths("SHI_SD");
+    const wanFrom = !wan.some ? "the quartiles or the range" : wan.all ? "the width of the IQR" : "the quartiles, the range or the width of the IQR";
+    const shiFrom = !shi.some ? "the quartiles and the range" : shi.all ? "the width of the IQR and the range" : "the quartiles or the width of the IQR, and the range";
     const by = [
       works.has("LUO") && `Luo et al. (2018) for the ${mean2}`,
-      works.has("WAN") && `Wan et al. (2014) for the ${sd} from the quartiles or the range`,
-      works.has("SHI_SD") && `Shi, Luo et al. (2020) for the ${sd} from the quartiles and the range`
+      works.has("WAN") && `Wan et al. (2014) for the ${sd} from ${wanFrom}`,
+      works.has("SHI_SD") && `Shi, Luo et al. (2020) for the ${sd} from ${shiFrom}`
     ].filter(Boolean);
     const byCI = [from("meanFrom", "ci") && "mean = its middle", from("sdFrom", "ci") && "SD = \u221An \xD7 (upper limit \u2212 lower limit) / (2 \xD7 t), where t has n \u2212 1 df"].filter(Boolean);
     const notUsed = found.find(({ c, group }) => group.notUsed === "sd" && c.sdFrom !== "reported");
@@ -9738,10 +9869,10 @@ var App = (() => {
     const note = [
       by.length > 0 && `Methods of the estimates: ${listed(by)}${works.has("SHI_LOG") ? "; for log-normal data, these methods with the logarithms, transformed back as in Shi, Tong et al. (2020)" : ""}.`,
       works.has("SHI_TEST") && `Skewness test (Shi et al., 2023)${works.has("SHI_LOG") ? ", for log-normal data of the logarithms" : ""}: ${[
-        significant.length > 0 && `significant for ${listed(significant.map((f) => name(f, `value ${fmt(f.c.skew.t)}, critical value ${fmt(f.c.skew.crit)}`)))}, estimated anyway`,
-        others.length > 0 && `not significant${unusedTest ? ` for ${listed(others.map((f) => name(f)))}` : significant.length ? " for the others" : ""}, ${NOT_SHOWN}`
+        significant.length > 0 && `significant for ${listed(significant.map((f) => groupInNote(f, `value ${fmt(f.c.skew.t)}, critical value ${fmt(f.c.skew.crit)}`)))}, estimated anyway`,
+        others.length > 0 && `not significant${unusedTest ? ` for ${listed(others.map((f) => groupInNote(f)))}` : significant.length ? " for the others" : ""}, ${NOT_SHOWN}`
       ].filter(Boolean).join("; ")}.`,
-      untested.length > 0 && `Not tested for skewness, because the reported values give no test: ${listed(untested.map((f) => name(f)))}.`,
+      untested.length > 0 && `Not tested for skewness, because the reported values give no test: ${listed(untested.map((f) => groupInNote(f)))}.`,
       from("sdFrom", "se") && "SD from an SE = SE \xD7 \u221An.",
       byCI.length > 0 && `From a CI: ${byCI.join(", ")}.`,
       notUsed && `This effect type does not use the ${notUsed.c.name} SD, so how it was found changes no result.`
@@ -10685,7 +10816,7 @@ var App = (() => {
     });
     return { title: "Individual study effect sizes", headers, rows: dataRows };
   }
-  var MISSING_R_NOTE, BAYES_CLUSTER_NOTE, GLMM_MODEL, GLMM_PROBLEM, poolingLabel, noResult, h2, termLabel, lsTau2, seName, pooledK, leftOutNote, GLMM_COUNTS_NOTE, GLMM_NOTE, GLMM_STUDY_NOTE, GLMM_WEIGHT_NOTE, GLMM_MARKER_NOTE, NO_ESTIMATE_NOTE, arrowNote, inverseVarianceNote, regressionMethod, locationScaleMethod, locationScaleNote, locationScaleCompare, AIC_APPROXIMATE, regressionCompare, withNote, ciMethodName, glmmTableNote, glmmForestNote, glmmLooNote, GLMM_ESTIMATOR_NOTE, pubBiasIvNote, noSpreadNote, flat, exactFitNote, noPooledRobustSE, rveNote, noRobustBiasTest, correctionName, fewDf, robustDf, robustT, clusterNote, lowDf, lowDfNote, NO_ROBUST_TEST, tested, hasRobustResult, hasHTZ, robustAdjusted, robustContrastText, BIAS_TESTS, biasCorrectionNote, biasLowDfNote, changesSignificance, looNote, influenceNote, LEFT_OUT, noBiasTest, noBeggTest, CLES_ROUGH, noWaapTest, anyCluster, subgroupNotes, orchardNote, sdScaleNote, sentence, centredNote, TRIM_FILL_REASONS, trimFillProblem, trimFillText, isEstimated, isCalculated, wereConverted, groupOf, inUse, hasEstimates, hasMeans, ESTIMATE_MARK, forestEstimateNote, estimatedPointName, CUMULATIVE_ORDER, cumulativeNote, qPvalue, goshSampleLine, orwinNotCalculated, P_CURVE_VERDICT, isThere, pCurveProblem, pUniformProblem, SEL_WEIGHT_FN, selModelProblem, influenceFlags, influenceThresholds, deltaTau2Text, deltaEstimateText, REG_CI_LABEL, regressionModelNote, noTermTest, showsTermTests, termTestCount, hasRegressionLrt, regressionLrtNote, REG_GLMM_FITTED_NOTE, listed, NONE_IN_A_GROUP, ALL_LACK, EMPTY_COMBINATION, ALL_AT_AN_END, collinearText, splineText, residualSize, noResidualNote, permutationNote, permutationClusterNote, TAU_METHOD_LABELS, LOO_TOO_FEW, bayesScaleNote, mvTypical, mvTau2;
+  var MISSING_R_NOTE, BAYES_CLUSTER_NOTE, GLMM_MODEL, GLMM_PROBLEM, poolingLabel, noResult, h2, termLabel, lsTau2, seName, pooledK, leftOutNote, GLMM_COUNTS_NOTE, GLMM_NOTE, GLMM_STUDY_NOTE, GLMM_WEIGHT_NOTE, GLMM_MARKER_NOTE, NO_ESTIMATE_NOTE, arrowNote, inverseVarianceNote, regressionMethod, locationScaleMethod, locationScaleNote, locationScaleCompare, AIC_APPROXIMATE, regressionCompare, withNote, ciMethodName, glmmTableNote, glmmForestNote, glmmLooNote, GLMM_ESTIMATOR_NOTE, pubBiasIvNote, noSpreadNote, flat, exactFitNote, noPooledRobustSE, rveNote, noRobustBiasTest, correctionName, fewDf, robustDf, robustT, clusterNote, lowDf, lowDfNote, NO_ROBUST_TEST, tested, hasRobustResult, hasHTZ, robustAdjusted, robustContrastText, BIAS_TESTS, biasCorrectionNote, biasLowDfNote, changesSignificance, looNote, influenceNote, LEFT_OUT, noBiasTest, noBeggTest, CLES_ROUGH, noWaapTest, anyCluster, subgroupNotes, orchardNote, sdScaleNote, sentence, centredNote, TRIM_FILL_REASONS, trimFillProblem, trimFillText, isEstimated, isCalculated, wereConverted, groupOf, inUse, hasEstimates, hasMeans, ESTIMATE_MARK, forestEstimateNote, estimatedPointName, groupInNote, sdWork, CUMULATIVE_ORDER, cumulativeNote, qPvalue, goshSampleLine, orwinNotCalculated, P_CURVE_VERDICT, isThere, pCurveProblem, pUniformProblem, SEL_WEIGHT_FN, selModelProblem, influenceFlags, influenceThresholds, deltaTau2Text, deltaEstimateText, REG_CI_LABEL, regressionModelNote, noTermTest, showsTermTests, termTestCount, hasRegressionLrt, regressionLrtNote, REG_GLMM_FITTED_NOTE, listed, NONE_IN_A_GROUP, ALL_LACK, EMPTY_COMBINATION, ALL_AT_AN_END, collinearText, splineText, residualSize, noResidualNote, permutationNote, permutationClusterNote, TAU_METHOD_LABELS, LOO_TOO_FEW, bayesScaleNote, mvTypical, mvTau2;
   var init_sections = __esm({
     "js/io/sections.js"() {
       init_format();
@@ -10817,7 +10948,7 @@ var App = (() => {
       };
       trimFillProblem = ({ useTF, tfReason, tfEstimator }) => !useTF || !tfReason ? "" : `Trim-and-fill with the ${tfEstimator} estimator has no result for these data: ${TRIM_FILL_REASONS[tfReason]}.`;
       trimFillText = (args) => !args.useTF ? "OFF" : trimFillProblem(args) || `ON (${args.tfEstimator ? `${args.tfEstimator} estimator, ` : ""}${args.tf?.length ?? 0} filled)`;
-      isEstimated = (c) => c.meanFrom === "quantiles" || c.sdFrom === "quantiles";
+      isEstimated = (c) => isEstimate(c.meanFrom) || isEstimate(c.sdFrom);
       isCalculated = (c) => [c.meanFrom, c.sdFrom].some((from) => from === "se" || from === "ci");
       wereConverted = (studies) => studies.filter((s) => !s.filled && s.converted?.length);
       groupOf = (c, profile) => profile.groups.find((g) => g.key === c.key);
@@ -10825,8 +10956,13 @@ var App = (() => {
       hasEstimates = (study, profile) => inUse(study, profile).some(isEstimated);
       hasMeans = (profile) => profile.groups.some((g) => g.mean);
       ESTIMATE_MARK = " \u2020";
-      forestEstimateNote = (profile) => `\u2020 ${hasMeans(profile) ? "Mean or SD" : "SD"} ${SOURCES.quantiles}`;
+      forestEstimateNote = (profile, studies) => `\u2020 ${hasMeans(profile) ? "Mean or SD" : "SD"} ${SOURCES.quantiles}${studies.some((s) => inUse(s, profile).some((c) => c.meanFrom === "median")) ? ", or the median taken as the mean, assuming symmetry" : ""}`;
       estimatedPointName = (profile) => `${hasMeans(profile) ? "mean or SD" : "SD"} estimated`;
+      groupInNote = ({ study, c }, ...more) => {
+        const all = [c.name, ...more].filter(Boolean);
+        return study.label + (all.length ? ` (${all.join("; ")})` : "");
+      };
+      sdWork = (c) => "min" in c.values && ("q1" in c.values || "iqr" in c.values) ? "SHI_SD" : "WAN";
       CUMULATIVE_ORDER = {
         input: "in dataset order",
         precision_desc: "from most to least precise",
@@ -11277,7 +11413,10 @@ var App = (() => {
       d3.symbolSquare,
       d3.symbolTriangle,
       d3.symbolDiamond,
-      d3.symbolCross
+      d3.symbolCross,
+      symbolTriangleDown,
+      d3.symbolWye,
+      symbolBowTie
     ];
     return d3.symbol().type(groupIdx < 0 ? d3.symbolStar : markers[groupIdx % markers.length]).size(size)();
   }
@@ -11695,7 +11834,7 @@ var App = (() => {
       svg.append("text").attr("class", "axis-title").attr("x", L.labelW + L.plotW / 2).attr("y", L.axisY + 36).attr("text-anchor", "middle").style("font-size", L.annotFontSize).style("font-family", T.fontFamily).attr("fill", T.fgMuted).text(intervalAxisTitle(svg, profile));
     }
     forestDrawStudyLabels(ctx, pageStudies, yPos);
-    if (hasMarked) svg.append("text").attr("class", "estimate-note").attr("x", 8).attr("y", L.totalH - 5).style("font-size", L.annotFontSize).style("font-family", T.fontFamily).attr("fill", T.fgMuted).text(forestEstimateNote(profile));
+    if (hasMarked) svg.append("text").attr("class", "estimate-note").attr("x", 8).attr("y", L.totalH - 5).style("font-size", L.annotFontSize).style("font-family", T.fontFamily).attr("fill", T.fgMuted).text(forestEstimateNote(profile, pageStudies.filter((d) => marked.has(d))));
     const hY = L.headerH / 2 + 5;
     forestDrawColumnHeaders(ctx, separators, hY);
     forestDrawAnnotations(ctx, pageStudies, yPos, studyCrit, m, showFE, showRE, showBoth, feCiLow, feCiHigh, hY, widthCiLabel, m.isGLMM ? null : weights, isLastPage);
@@ -13344,7 +13483,7 @@ var App = (() => {
     const outNote = nOut > 0 ? ` \u2014 ${nOut} outlier${nOut > 1 ? "s" : ""}` : "";
     svg.append("text").attr("x", margin.left + iW / 2).attr("y", 18).attr("text-anchor", "middle").attr("fill", T.fg).style("font-size", FONT_SIZE.title).style("font-weight", "600").text(`Radial (Galbraith) plot \u2014 k\u202F=\u202F${k}${outNote}`);
   }
-  var FONT_SIZE, MARGIN_DENSITY, TOOLTIP_OFFSET, _tooltipEl, NO_GROUP, groupColor, groupSymbol, outlierStyle, groupOf2, groupNames, pooledOf, isOpen, isBeyond, atLimit, endsOf, pointStops, POINT_KEYS, effectAxis, effectAxisTitle, intervalAxisTitle, hasReference, showsReference, LEGEND_ROW_H, LEGEND_KEY_W, LEGEND_GAP, legendKeyW, legendItemW, legendTop, groupLegend, MAX_LEGEND_ROWS, BUBBLE_W, BUBBLE_H, BUBBLE_MARGIN, BUBBLE_IW, BUBBLE_IH, BUBBLE_RMAX, bubbleRadius, noBubbleNumbers, columnMean, ROB_SIGNS, ROB_NAMES, robName, robRating, robLegendItems, robLegendW, ROB_TITLE_H, GOSH_SVG_REPORT_MAX;
+  var FONT_SIZE, MARGIN_DENSITY, TOOLTIP_OFFSET, _tooltipEl, NO_GROUP, groupColor, groupSymbol, outlierStyle, groupOf2, groupNames, pooledOf, isOpen, isBeyond, atLimit, endsOf, pointStops, POINT_KEYS, effectAxis, effectAxisTitle, intervalAxisTitle, hasReference, showsReference, LEGEND_ROW_H, LEGEND_KEY_W, LEGEND_GAP, legendKeyW, legendItemW, legendTop, groupLegend, MAX_LEGEND_ROWS, symbolTriangleDown, symbolBowTie, BUBBLE_W, BUBBLE_H, BUBBLE_MARGIN, BUBBLE_IW, BUBBLE_IH, BUBBLE_RMAX, bubbleRadius, noBubbleNumbers, columnMean, ROB_SIGNS, ROB_NAMES, robName, robRating, robLegendItems, robLegendW, ROB_TITLE_H, GOSH_SVG_REPORT_MAX;
   var init_plots = __esm({
     "js/plots/plots.js"() {
       init_utils();
@@ -13373,8 +13512,8 @@ var App = (() => {
       NO_GROUP = "No group";
       groupColor = (T, i) => T.useBwShapes ? T.fg : i < 0 ? T.fgSubtle : T.groupColors[i % T.groupColors.length];
       groupSymbol = (T, i) => {
-        const hollow = T.useBwShapes && i >= 5 && Math.floor(i / 5) % 2 === 1;
-        return { index: T.useBwShapes ? i : i < 0 ? 0 : Math.floor(i / T.groupColors.length), fill: hollow ? T.bg : groupColor(T, i), stroke: hollow ? T.fg : T.bgSurface };
+        const hollow = T.useBwShapes && i % 16 >= 8;
+        return { index: T.useBwShapes ? i % 16 : i < 0 ? 0 : Math.floor(i / T.groupColors.length), fill: hollow ? T.bg : groupColor(T, i), stroke: hollow ? T.fg : T.bgSurface };
       };
       outlierStyle = (T, usual) => ({ fill: T.useBwShapes ? T.bg : T.colorWarning, stroke: T.useBwShapes ? T.fg : usual, index: 0 });
       groupOf2 = (s) => String(s.group ?? "").trim();
@@ -13409,6 +13548,27 @@ var App = (() => {
         ...ungrouped ? [{ text: NO_GROUP, symbol: groupSymbol(T, -1) }] : []
       ];
       MAX_LEGEND_ROWS = 12;
+      symbolTriangleDown = {
+        draw(context, size) {
+          const h = Math.sqrt(size / (3 * Math.sqrt(3)));
+          context.moveTo(0, 2 * h);
+          context.lineTo(-Math.sqrt(3) * h, -h);
+          context.lineTo(Math.sqrt(3) * h, -h);
+          context.closePath();
+        }
+      };
+      symbolBowTie = {
+        // two triangles, tip to tip, in a square of twice their area
+        draw(context, size) {
+          const a = Math.sqrt(size / 2);
+          for (const side of [-a, a]) {
+            context.moveTo(0, 0);
+            context.lineTo(side, -a);
+            context.lineTo(side, a);
+            context.closePath();
+          }
+        }
+      };
       BUBBLE_W = 460;
       BUBBLE_H = 340;
       BUBBLE_MARGIN = { top: 34, right: 18, bottom: 52, left: 56 };
@@ -14426,7 +14586,7 @@ var App = (() => {
   function givenBySummary(profile, names) {
     return (profile.groups ?? []).flatMap((group) => {
       const has2 = (field) => names.has(summaryColumn(field, group));
-      const ci = has2("lo") && has2("hi"), quantiles = has2("q1") && has2("q3") || has2("min") && has2("max");
+      const ci = has2("lo") && has2("hi"), quantiles = has2("q1") && has2("q3") || has2("iqr") || has2("min") && has2("max");
       return [[group.mean, ci || has2("med") && quantiles], [group.sd, has2("se") || ci || quantiles]].filter(([input, given]) => input && given && !names.has(input.toLowerCase())).map(([input]) => input);
     });
   }
@@ -14640,11 +14800,18 @@ var App = (() => {
       const dropped = !hasMean && !hasMedian && [...lowerHeaders].some((h) => !known.has(h)) ? Object.keys(SUMMARY_COLUMNS) : !hasMean && hasMedian && groups.every((g) => !g.key) && ofEffects.length ? ["se", "lo", "hi"] : [];
       groups.forEach((g) => dropped.forEach((field) => counted.delete(summaryColumn(field, g))));
       let given2 = givenBySummary(profile2, counted);
-      const lacking = groups.flatMap((g) => [g.mean, g.sd]).filter((c) => c && !lowerHeaders.has(c.toLowerCase()) && !given2.includes(c));
+      const lacking = groups.flatMap((g) => [g.mean, g.sd]).filter((c) => c && !lowerHeaders.has(c.toLowerCase()) && !given2.includes(c) && !unusedColumns(profile2).includes(c));
       if (lacking.length) given2 = [];
       const score = required2.length > 0 ? (named + given2.length) / required2.length : 0;
       return { type, score, named, given: given2, inputCount: required2.length };
     });
+    const complete = scored.filter((s) => s.score === 1).map((s) => profiles[s.type]);
+    for (const s of scored) {
+      const profile2 = profiles[s.type], there = (c) => lowerHeaders.has(c.toLowerCase()) || s.given.includes(c);
+      const unused = unusedColumns(profile2).filter((c) => !there(c));
+      if (unused.length && profile2.inputs.every((c) => there(c) || profile2.optional?.includes(c)) && complete.every((p) => p.inputs.every((c) => profile2.inputs.includes(c))))
+        s.score = (s.named + s.given.length + unused.length) / s.inputCount;
+    }
     const maxScore = Math.max(...scored.map((s) => s.score));
     if (maxScore === 0) {
       const profile2 = profiles[currentType];
@@ -14674,11 +14841,12 @@ var App = (() => {
       missing
     };
   }
-  var SUMMARY_COLUMNS, summaryColumn, TEXT_COLUMNS, COMMA_THOUSANDS, DOT_THOUSANDS, THREE_AFTER_COMMA, EFFECT_COLUMNS;
+  var SUMMARY_COLUMNS, summaryColumn, unusedColumns, TEXT_COLUMNS, COMMA_THOUSANDS, DOT_THOUSANDS, THREE_AFTER_COMMA, EFFECT_COLUMNS;
   var init_csv = __esm({
     "js/io/csv.js"() {
-      SUMMARY_COLUMNS = { min: "min", q1: "q1", med: "med", q3: "q3", max: "max", se: "se", lo: "cilo", hi: "cihi", level: "cilevel", dist: "dist" };
+      SUMMARY_COLUMNS = { min: "min", q1: "q1", med: "med", q3: "q3", iqr: "iqr", max: "max", se: "se", lo: "cilo", hi: "cihi", level: "cilevel", dist: "dist" };
       summaryColumn = (field, group) => group.key ? `${SUMMARY_COLUMNS[field]}_${group.key}` : SUMMARY_COLUMNS[field];
+      unusedColumns = (profile) => (profile.groups ?? []).filter((group) => group.notUsed).map((group) => group[group.notUsed]);
       TEXT_COLUMNS = /* @__PURE__ */ new Set(["study", "group", "cluster", "study_id", "outcome_id", "outcome", "counts1", "counts2"]);
       COMMA_THOUSANDS = /^[+\-\u2212]?[1-9]\d{0,2},\d{3}$/;
       DOT_THOUSANDS = /^[+\-\u2212]?[1-9]\d{0,2}\.\d{3}$/;
@@ -17161,11 +17329,11 @@ ${linkRels}
         },
         "convert.window": {
           title: "Median, SE or CI instead of a mean and SD",
-          body: "For a study that does not report a mean or SD: enter what it reports. A mean or SD that is entered is used as it is. One that is left empty is calculated and shown in its cell in italics, with a dotted line.\nFrom an SE: SD = SE\xB7\u221An. From the limits of a CI: the mean is the middle of the CI, and SD = \u221An\xB7(upper \u2212 lower)/(2t), where t is the quantile of the t distribution with n \u2212 1 degrees of freedom. These are exact.\nFrom the median with q1 and q3, the minimum and maximum, or all four (n of 5 or more): the mean and SD are estimated, and a test looks for clear skewness. The variance of the effect does not count the uncertainty of the estimate, so it is usually too small.\nApply, or Enter in a field, keeps the values with the row. Cancel or Escape leaves the row as it was."
+          body: "For a study that does not report a mean or SD: enter what it reports. A mean or SD that is entered is used as it is. One that is left empty is calculated and shown in its cell in italics, with a dotted line.\nFrom an SE: SD = SE\xB7\u221An. From the limits of a CI: the mean is the middle of the CI, and SD = \u221An\xB7(upper \u2212 lower)/(2t), where t is the quantile of the t distribution with n \u2212 1 degrees of freedom. These are exact.\nFrom the median with q1 and q3, the minimum and maximum, or all four (n of 5 or more): the mean and SD are estimated, and a test looks for clear skewness. The variance of the effect does not count the uncertainty of the estimate, so it is usually too small.\nFor a study that reports the width of the IQR (q3 \u2212 q1) but not q1 and q3, enter the width. It gives the SD. Without minimum and maximum the median is then taken as the mean, which assumes symmetric data, and skewness cannot be tested.\nApply, or Enter in a field, keeps the values with the row. Cancel or Escape leaves the row as it was."
         },
         "convert.assume": {
           title: "Assume normal or log-normal data",
-          body: "What the data of this group are taken to be when the mean and SD are estimated from the median, quartiles, minimum or maximum. Normal is the default. Log-normal is for values that are all above 0, with a long tail to the right; the mean and SD are still those of the data, not of their logarithms.\nA test looks for skewness, of the logarithms with log-normal. If it is significant, nothing is estimated, unless you choose to estimate also then. The post-test SD of SMD paired, which changes no result, is estimated also then, unless the post-test mean is estimated from the same values. A test that is not significant does not show that the data are normal: in a small group it often misses clear skewness."
+          body: "What the data of this group are taken to be when the mean and SD are estimated from the median, quartiles, width of the IQR, minimum or maximum. Normal is the default. Log-normal is for values that are all above 0, with a long tail to the right; the mean and SD are still those of the data, not of their logarithms. The width of the IQR cannot be used with log-normal: it would need q1 and q3 themselves.\nA test looks for skewness, of the logarithms with log-normal. If it is significant, nothing is estimated, unless you choose to estimate also then. The post-test SD of SMD paired, which changes no result, is estimated also then, unless the post-test mean is estimated from the same values. A test that is not significant does not show that the data are normal: in a small group it often misses clear skewness. With only the width of the IQR and no minimum and maximum there is no test."
         },
         // ------------------------------------------------------------------ //
         // Effect types                                                         //
@@ -17204,7 +17372,7 @@ ${linkRels}
         },
         "effect.SMD_paired": {
           title: "Standardized Mean Change \u2014 pre-test SD (SMD paired / SMCR)",
-          body: "The pre-post mean difference standardised by the pre-measurement SD (sd_pre). Equivalent to metafor's SMCR (Morris 2008). Hedges' small-sample correction is applied: g = d\xB7J, J = \u0393(df/2)/(\u221A(df/2)\xB7\u0393((df\u22121)/2)), df = n \u2212 1. Variance: vi = 2(1\u2212r)/n + g\xB2/(2n). Needs the pre-post correlation r; a blank r is taken as 0.5, with a warning. Use it when the spread before the treatment is a meaningful yardstick. sd_post must be filled in, but does not change the result."
+          body: "The pre-post mean difference standardised by the pre-measurement SD (sd_pre). Equivalent to metafor's SMCR (Morris 2008). Hedges' small-sample correction is applied: g = d\xB7J, J = \u0393(df/2)/(\u221A(df/2)\xB7\u0393((df\u22121)/2)), df = n \u2212 1. Variance: vi = 2(1\u2212r)/n + g\xB2/(2n). Needs the pre-post correlation r; a blank r is taken as 0.5, with a warning. Use it when the spread before the treatment is a meaningful yardstick. sd_post does not change the result and may be left empty; a number that is typed must be above 0."
         },
         "effect.SMCC": {
           title: "Standardized Mean Change \u2014 change-score SD (SMCC)",
@@ -17725,7 +17893,7 @@ Power is averaged over the estimated distribution of true effects, a normal dist
         },
         "plot.forest": {
           title: "Forest plot",
-          body: "Each row shows one study's effect estimate (square, area \u221D weight in the model shown) with its confidence interval. The pooled estimate is a diamond spanning its CI. A dashed prediction interval is shown when k \u2265 3, indicating where a new study's true effect is expected to lie, with the probability set under CI width. A dagger (\u2020) marks a study whose mean or SD is estimated from the median, quartiles or range."
+          body: "Each row shows one study's effect estimate (square, area \u221D weight in the model shown) with its confidence interval. The pooled estimate is a diamond spanning its CI. A dashed prediction interval is shown when k \u2265 3, indicating where a new study's true effect is expected to lie, with the probability set under CI width. A dagger (\u2020) marks a study whose mean or SD is estimated from the median, quartiles or range, or whose median is taken as the mean."
         },
         "plot.funnel": {
           title: "Funnel plot",
@@ -18012,7 +18180,8 @@ Hedges' correction J is applied, with n \u2212 1 degrees of freedom.</p>
 <code>d = (m<sub>post</sub> \u2212 m<sub>pre</sub>) / s<sub>pre</sub></code>,&ensp;
 <code>g = d \xB7 J</code><br>
 <code>vi = 2(1\u2212r)/n + g\xB2/(2n)</code></p>
-<p>s<sub>post</sub> must be filled in, but does not change the result. A blank r is taken as 0.5, with a warning.</p>
+<p>s<sub>post</sub> does not change the result and may be left empty; a number that is typed must be above 0.
+A blank r is taken as 0.5, with a warning.</p>
 <p><strong>When to use:</strong> The spread before the treatment is a meaningful
 yardstick, for example because the treatment may change the spread.</p>
 <p><strong>When to avoid:</strong> When you want to compare the change with how much
@@ -20647,7 +20816,9 @@ shown as 0 or 1, and the interval ends there without an arrow. A limit without e
 plots of effects.</p>
 <p>A dagger (\u2020) after the name of a study says that its mean or SD (with VR, its SD) is
 <a href="#guide-summaries">estimated from the median, quartiles or range</a>. A line below the plot says so too, on each page that
-has such a study. A value calculated from an SE or CI is exact and gets no mark.</p>
+has such a study. A median that is <a href="#guide-summaries">taken as the mean</a>, as happens if only the width of the IQR is known
+beside it, is marked too, and the line then says that symmetry is assumed. A value calculated from an SE or CI is exact and gets no
+mark.</p>
 <p>With groups, the studies stand under the name of their group, and the diamond is the pooled
 estimate of all studies. The estimate of each group is in the subgroup table and the orchard plot.</p>`,
               citations: [
@@ -21265,19 +21436,20 @@ server.</p>`,
               id: "guide-summaries",
               title: "Means and SDs from a median, SE or CI",
               body: `<p>Some studies do not report a mean or SD, but an SE, a confidence interval (CI), or a median with quartiles
-or with the minimum and maximum. For the effect types that need means or SDs (MD, SMD, SMDH, ROM, CVR, VR, MD paired,
+(or only the width of the interquartile range, IQR) or with the minimum and maximum. For the effect types that need means or SDs (MD, SMD, SMDH, ROM, CVR, VR, MD paired,
 SMD paired, SMCC, SMD1, MN and MNLN) the app can calculate them from these values. Multivariate mode has no such entry.</p>
 
 <h4>Entry</h4>
 <p>Open the window with the <strong>\xB1</strong> button of a row. It holds, for each group (for paired designs: pre and post):
-n, Mean, SD, SE, the limits and level of a CI (90, 95 or 99%), Minimum, q1, Median, q3 and Maximum. <em>Assume</em> says whether the
+n, Mean, SD, SE, the limits and level of a CI (90, 95 or 99%), Minimum, q1, Median, q3, Width of the IQR and Maximum. <em>Assume</em> says whether the
 data are taken to be normal (default) or log-normal. Below each group the window shows the result and where it comes from, or why
 there is none. <em>Apply</em> keeps the values with the row, <em>Remove summary</em> takes them away (both can be undone), and <em>Cancel</em> leaves the
 row as it was. A calculated mean or SD appears in its cell in italics, with a dotted line, and cannot be typed over. Click it, or
 press Enter on it, to open the window.</p>
 <p>What you type is never replaced. The SD is the typed one, else it comes from the SE, else from the CI, else from the median,
 quartiles or range. The mean is the typed one, else the middle of the CI, else it is estimated from the median, quartiles or range.
-So a study with a mean and quartiles gets only an SD.</p>
+So a study with a mean and quartiles gets only an SD. The width of the IQR takes the place of quartiles for a study that does not report
+q1 and q3 (see below).</p>
 
 <h4>From an SE or a CI (exact)</h4>
 <p><code>SD = SE\xB7\u221An</code><br>
@@ -21311,10 +21483,31 @@ q1 and q3: <code>SD = (q3 \u2212 q1) / \u03B7</code><br>
 All five values: <code>w = 1 / (1 + 0.07n<sup>0.6</sup>)</code>, <code>SD = w(max \u2212 min)/\u03BE + (1 \u2212 w)(q3 \u2212 q1)/\u03B7</code></p>
 <p>For example, with n = 50, q1 = 10, median 14 and q3 = 20 the mean is 14.71 and the SD 7.63.</p>
 
+<h4>Only the width of the IQR</h4>
+<p>Some studies give the IQR as one number, as in "median 12 (IQR 5)", without q1 and q3. Enter it as <em>Width of the IQR</em>: it is
+q3 \u2212 q1. If a study reports q1 and q3 (an IQR written as two numbers), enter those instead. They show where the median lies between
+them, so the mean does not have to assume symmetry, there is a test for skewness, and log-normal data can be assumed. With q1
+and q3 the width is not needed; if it is there too, it must be q3 \u2212 q1, and changes nothing.</p>
+<p>The SD is that of Wan et al. (2014), which uses only q3 \u2212 q1, and with the minimum and maximum too that for all five values, which
+uses only the two widths:</p>
+<p>Width of the IQR: <code>SD = width / \u03B7</code><br>
+With minimum and maximum: <code>SD = w(max \u2212 min)/\u03BE + (1 \u2212 w)\xB7width/\u03B7</code></p>
+<p>The mean:</p>
+<ul>
+  <li><strong>Median and width:</strong> the median is taken as the mean. The formula of Luo et al. for q1, median and q3 gives exactly
+  this if q1 and q3 are equally far from the median, so <strong>symmetric data are assumed</strong>. Skewness cannot be tested, and the
+  estimate comes with a warning.</li>
+  <li><strong>Minimum, median, maximum and width:</strong> the mean and the test for skewness are those for the minimum, median and
+  maximum.</li>
+  <li><strong>Without a median</strong> there is an SD but no mean.</li>
+</ul>
+<p>For example, with n = 40, median 12 and an IQR 5 wide, the mean is 12 and the SD 3.84.</p>
+
 <h4>Log-normal data</h4>
 <p>For values that are all above 0, with a long tail to the right, choose log-normal. The logarithms of the values are used to
 estimate the mean and SD of the logarithms, which are then transformed back to the mean and SD of the data (Shi, Tong et al.
-2020), with corrections for small samples. All values must be above 0, and the median is needed.</p>
+2020), with corrections for small samples. All values must be above 0, and the median is needed. The width of the IQR cannot be used:
+the logarithms need q1 and q3 themselves. With the minimum, median and maximum as well, you can leave the width out.</p>
 
 <h4>The test for skewness</h4>
 <p>The formulas above assume normal data (or, with log-normal, normal logarithms). With a median, n of at least 5, and quartiles
@@ -21331,10 +21524,12 @@ or SD had to come from them, the study is left out, with the reason in the messa
 or tick <em>Estimate also if the test is significant</em>. The result can then be far off.</p>
 <p>One SD is an exception: that of the post-test in <a href="#guide-smd-paired">SMD paired</a>, which changes no result. It is
 estimated also if the test is significant, so the study is not left out for it, and the window says that the SD changes no result.
-If the post-test mean has to come from the same values, the test stops both, as for any other group.</p>
+Nor is the study left out if the values give no such SD (only a median, n below 5, no spread): the cell then stays empty.
+If the post-test mean has to come from the same values, all this stops both, as for any other group.</p>
 <p>A test that is <strong>not</strong> significant does <em>not</em> show that the assumed distribution is right. In a small group
 it often misses clear skewness. Without a median there is no test, and the window and the table in the results say so. If q1 equals q3
-there is none either, and an estimate comes with a warning.</p>
+there is none either, and an estimate comes with a warning. With only the width of the IQR and no minimum and maximum there is no test, and
+an estimate comes with a warning.</p>
 
 <h4>How good are the estimates?</h4>
 <p>They are least reliable when the data are not what is assumed. In a simulation of log-normal data (\u03C3 = 0.6 for the logarithms,
@@ -21346,23 +21541,25 @@ low (in half of the datasets more than 11% too low).</p>
 <p>The variance of an effect is calculated as usual, as if the mean and SD had been reported. It does not include the uncertainty
 of the estimates, so it is usually too small. In simulations of normal data, the real variance of an estimated mean was about the
 same as the usual s\xB2/n at n = 10. At n = 100 it was about 1.1 times as large with quartiles or all five values, and 1.4 times with
-only minimum, median and maximum. Values calculated from an SE or CI have no such extra uncertainty.</p>
+minimum, median and maximum but no quartiles. It was largest with only the median and the width of the IQR: 1.2 times at n = 10 and
+1.5 times at n = 100. Values calculated from an SE or CI have no such extra uncertainty.</p>
 <p><strong>For VR and CVR the error is much larger,</strong> because they compare the SDs themselves. In the same kind of simulation, with
-both SDs estimated from quartiles, the real variance was almost 3 times the one that is used, and a 95% CI of such a study contained the
+both SDs estimated from quartiles or the width of the IQR, the real variance was almost 3 times the one that is used, and a 95% CI of such a study contained the
 true value in only 75 to 80% of the cases, whatever the n. With only minimum, median and maximum the error grows with n: 3 times at
-n = 100 and 5 times at n = 300 (a 95% CI then contains the true value in about 60% of the cases). With all five values it was about 1.6 times at n = 100 and 1.9
-times at n = 300. For these two types, rely on the result without the estimated studies.</p>
+n = 100 and 5 times at n = 300 (a 95% CI then contains the true value in about 60% of the cases). With all five values, or minimum, maximum and the width of the
+IQR, it was about 1.6 times at n = 100 and 1.9 times at n = 300. For these two types, rely on the result without the estimated studies.</p>
 
 <h4>What stops a result</h4>
 <p>Mistakes in what is entered leave the study out, also if its mean and SD are both typed: values in the wrong order
-(minimum \u2264 q1 \u2264 median \u2264 q3 \u2264 maximum), only one of minimum and maximum, of q1 and q3 or of the two CI limits, an SE of 0 or
+(minimum \u2264 q1 \u2264 median \u2264 q3 \u2264 maximum), only one of minimum and maximum, of q1 and q3 or of the two CI limits, a width of the IQR
+that is below 0, above maximum \u2212 minimum or not q3 \u2212 q1, an SE of 0 or
 less, a lower limit that is not below the upper one, or a mean outside the CI or the range. There is also no result if a mean or
 SD is needed and the n is too small, only the median is given, or the SD would be 0.</p>
 
 <h4>In the results and reports</h4>
 <ul>
   <li>A note names the studies with estimated values, says that their variances are usually too small, and names those calculated
-  from an SE or CI.</li>
+  from an SE or CI. It also says for which groups the median is taken as the mean, which assumes symmetric data.</li>
   <li>With estimated values, a line gives the random-effects result without those studies, with the same settings. With clusters it
   is not cluster-robust.</li>
   <li>A table lists what each of these studies reports, the n, mean and SD that are used, and how they were found. It stands with
@@ -21370,17 +21567,17 @@ SD is needed and the n is too small, only the median is given, or the SD would b
 </ul>
 <p>Both reports name each study that is left out, with the reason, in the note of the study table.</p>
 <p>The <a href="#guide-forest">forest plot</a>, also in the reports and in exported files, has a dagger (\u2020) after the name of each study
-with an estimated value that the effect type uses, and a line below the plot that explains it. Studies added by trim-and-fill and values
+with an estimated value that the effect type uses (a median taken as the mean is one), and a line below the plot that explains it. Studies added by trim-and-fill and values
 calculated from an SE or CI get no mark. The other plots do not mark these studies.</p>
 
 <h4>Sessions and CSV files</h4>
 <p>Sessions and the saved work keep what you entered. A CSV file has a column for each value: <code>min</code>, <code>q1</code>,
-<code>med</code>, <code>q3</code>, <code>max</code>, <code>se</code>, <code>cilo</code>, <code>cihi</code>, <code>cilevel</code>
+<code>med</code>, <code>q3</code>, <code>iqr</code> (the width of the IQR), <code>max</code>, <code>se</code>, <code>cilo</code>, <code>cihi</code>, <code>cilevel</code>
 (blank = 95) and <code>dist</code> (blank or <code>normal</code>, <code>lognormal</code>, <code>normal anyway</code>,
 <code>lognormal anyway</code>). For two groups the names end in <code>_1</code> and <code>_2</code>, for paired designs in
 <code>_pre</code> and <code>_post</code>: <code>q1_1</code>, <code>med_pre</code>. With one group there is no ending. Export writes
 only the columns that hold something, and leaves calculated means and SDs blank, so that no estimate passes as a reported value.
-On import such a column is read as a summary only if at least one row lacks a mean or SD that the effect type needs. Otherwise it
+On import such a column is read as a summary only if at least one row lacks a mean or SD that the effect type asks for. Otherwise it
 becomes a moderator.</p>`,
               citations: [
                 "Luo, D., Wan, X., Liu, J., & Tong, T. (2018). Optimally estimating the sample mean from the sample size, median, mid-range, and/or mid-quartile range. <em>Statistical Methods in Medical Research, 27</em>(6), 1785\u20131805.",
@@ -25464,6 +25661,64 @@ structure then.</p>`,
             tau2_unsel: 0.2800282
           },
           citation: "Colditz et al. (1994) dat.bcg. Verified against metafor selmodel(type='beta', alternative='two.sided')."
+        },
+        // ----------------------------------------------------------------
+        // BETA-2: random data, two-sided, k=10. mu correlates 0.81 with a and 0.58 with log(tau2), so that the SE needs exact second derivatives
+        // R: own maximisation with integrate(), second derivatives by numDeriv. tests.js also compares the SE in other orders of the studies
+        // ----------------------------------------------------------------
+        {
+          name: "Random data \u2013 beta, two-sided, correlated parameters",
+          rBlock: "BETA-2",
+          sides: 2,
+          data: [
+            { yi: 0.44187970007557714, vi: 0.04322212180887206 },
+            { yi: 0.09331159943201192, vi: 0.020597270539049 },
+            { yi: -0.09304626927813323, vi: 0.021808811416598687 },
+            { yi: 0.05267757608843404, vi: 0.03522064226736675 },
+            { yi: 0.8312302927954782, vi: 0.05522974547478229 },
+            { yi: 0.31083688692271444, vi: 0.039844806278094114 },
+            { yi: 7919719883114351e-19, vi: 0.055366988677934575 },
+            { yi: -0.010984937949501346, vi: 0.020634272560944668 },
+            { yi: 0.29420105915490324, vi: 0.05804103923557122 },
+            { yi: 0.5789764789092515, vi: 0.05854969599625584 }
+          ],
+          expected: {
+            mu: 1.08376884,
+            se_mu: 0.63402233,
+            tau2: 0.14319962,
+            a: 1.5168985,
+            b: 0.53500271,
+            se_a: 0.32684916,
+            se_b: 0.22600669,
+            LRT: 6.310491,
+            LRTdf: 2,
+            LRTp: 0.04262793
+          },
+          citation: "Random data. Own maximisation in R of the likelihood of metafor's selmodel(type='beta', alternative='two.sided')."
+        },
+        // ----------------------------------------------------------------
+        // BETA-3: one study is far more precise than the others, two-sided, k=7. tau2 is 0.048 without selection, but 0 here: the steps for the second derivatives
+        // must not follow the SE of the model without selection, which is 40 times that of this one
+        // R: as BETA-2. Free: mu, a and b (96, below its limit of 100). tau2 = 0 is known, as in selmodel()
+        // ----------------------------------------------------------------
+        {
+          name: "One very precise study \u2013 beta, two-sided",
+          rBlock: "BETA-3",
+          sides: 2,
+          data: [[0.52, 0.24], [0.71, 0.33], [0.45, 0.21], [0.88, 0.39], [0.6, 0.28], [0.35, 0.16], [0.02, 3e-3]].map(([yi2, se2]) => ({ yi: yi2, vi: se2 * se2 })),
+          expected: {
+            mu: 0.02311676,
+            se_mu: 281426e-8,
+            tau2: 0,
+            a: 2.92450723,
+            b: 96.06400975,
+            se_a: 0.84965679,
+            se_b: 36.6727553,
+            LRT: 26.934036,
+            LRTdf: 2,
+            LRTp: 142e-8
+          },
+          citation: "Made-up data. Own maximisation in R of the likelihood of metafor's selmodel(type='beta', alternative='two.sided')."
         }
       ];
       MH_BENCHMARKS = [
@@ -28070,6 +28325,16 @@ structure then.</p>`,
               { key: "1", name: "group 1", values: { lo: 38.4876976222803, hi: 41.5564005171133, level: 90 }, meanFrom: "ci", sdFrom: "ci", dist: "normal", skew: null },
               { key: "2", name: "group 2", values: { se: 1.10618784037099 }, meanFrom: "reported", sdFrom: "se", dist: "normal", skew: null }
             ]
+          },
+          {
+            label: "Study 10",
+            n1: 40,
+            m1: 12,
+            sd1: 3.84464950739711,
+            n2: 38,
+            m2: 14,
+            sd2: 4,
+            converted: [{ key: "1", name: "group 1", values: { med: 12, iqr: 5 }, meanFrom: "median", sdFrom: "quantiles", dist: "normal", skew: null }]
           }
         ],
         type: "MD",
@@ -28101,7 +28366,7 @@ structure then.</p>`,
         },
         reportSettings: { ciLevel: "95" },
         expected: [
-          { section: "summary", path: "m.RE", label: "RE, all studies", ref: -0.0868484728750316 },
+          { section: "summary", path: "m.RE", label: "RE, all studies", ref: -0.289338589069544 },
           { section: "summary", path: "withoutEstimated.m.RE", label: "RE without estimated values", ref: 0.345789934217161 },
           { section: "summary", path: "withoutEstimated.m.seRE", label: "its SE", ref: 0.725597256691391 },
           { section: "summary", path: "withoutEstimated.m.ciLow", label: "its lower limit", ref: -1.07635455617903 },
@@ -28110,18 +28375,23 @@ structure then.</p>`,
           { section: "conversion", path: "studies.1.m1", label: "an estimated mean", ref: 40.1283853162728 },
           { section: "conversion", path: "studies.1.sd1", label: "an estimated SD", ref: 6.70254657727798 },
           { section: "conversion", path: "studies.3.sd1", label: "an SD of log-normal data", ref: 17.6080217836691 },
-          { section: "conversion", path: "studies.8.sd1", label: "an SD from a CI", ref: 7.11213258497249 }
+          { section: "conversion", path: "studies.8.sd1", label: "an SD from a CI", ref: 7.11213258497249 },
+          { section: "conversion", path: "studies.9.sd1", label: "an SD from the width of the IQR", ref: 3.84464950739711 }
         ],
         says: [
-          { section: "summary", text: "k = 5 of 9" },
-          { section: "summary", text: "Means or SDs estimated from the median, quartiles or range: Study 2, Study 4, Study 6 and Study 8. The variances of these studies do not include the uncertainty of the estimates, so they are usually too small." },
+          { section: "summary", text: "k = 5 of 10" },
+          { section: "summary", text: "Means or SDs estimated from the median, quartiles or range: Study 2, Study 4, Study 6, Study 8 and Study 10. The variances of these studies do not include the uncertainty of the estimates, so they are usually too small." },
+          { section: "summary", text: "Median taken as the mean, which assumes symmetric data, and skewness could not be tested: Study 10 (group 1)." },
           { section: "summary", text: "Estimated although the skewness test is significant, so the result can be far off: Study 6." },
           { section: "summary", text: "Means or SDs calculated from the SE or CI, which is exact: Study 1, Study 4, Study 5, Study 7, Study 8 and Study 9." },
           { section: "conversion", text: "q1 35.6897277820401, median 40.3149671927477, q3 44.4142625033886" },
           { section: "conversion", text: "[36.0886308247449, 42.0288689777037]" },
           { section: "conversion", text: "Mean reported; SD calculated from the SE" },
           { section: "conversion", text: "Mean and SD estimated from the median, quartiles or range, assuming log-normal data" },
-          { section: "conversion", text: "significant for Study 6 (group 2; value 0.352, critical value 0.327), estimated anyway; not significant for the others" }
+          { section: "conversion", text: "significant for Study 6 (group 2; value 0.352, critical value 0.327), estimated anyway; not significant for the others" },
+          { section: "conversion", text: "median 12 (IQR 5)" },
+          { section: "conversion", text: "Median taken as the mean, assuming symmetric data; SD estimated from the median, quartiles or range" },
+          { section: "conversion", text: "Wan et al. (2014) for the SD from the quartiles, the range or the width of the IQR" }
         ]
       };
     }
@@ -32239,7 +32509,7 @@ structure then.</p>`,
       negchkTrue(`converged`, r.converged);
     });
     console.log(negPass ? "\n\u2705 ALL NEGEXP TESTS PASSED" : "\n\u274C SOME NEGEXP TESTS FAILED");
-    console.log("\n===== BETA SELECTION MODEL TESTS (R block BETA-1) =====\n");
+    console.log("\n===== BETA SELECTION MODEL TESTS (R blocks BETA-1 to BETA-3) =====\n");
     let betaPass = true;
     const { chk: betachk, chkTrue: betachkTrue } = makeChk(() => {
       betaPass = false;
@@ -32263,6 +32533,7 @@ structure then.</p>`,
       }
       betachk("mu", r.mu, exp.mu, 0.03);
       betachk("se_mu", r.se_mu, exp.se_mu, 1e-4);
+      for (const se2 of ["se_mu", "se_a", "se_b"]) if (exp[se2]) betachkTrue(`${se2}: ${r[se2]} (expected ${exp[se2]}), relative 1e-4`, Math.abs(r[se2] / exp[se2] - 1) < 1e-4);
       betachk("tau2", r.tau2, exp.tau2, Math.max(0.01, 0.05 * Math.abs(exp.tau2)));
       betachk("a", r.a, exp.a, Math.max(0.1, 0.6 * Math.abs(exp.a)));
       betachk("b", r.b, exp.b, Math.max(0.1, 0.6 * Math.abs(exp.b)));
@@ -32271,6 +32542,31 @@ structure then.</p>`,
       betachk("LRTp", r.LRTp, exp.LRTp, 0.05);
       betachkTrue(`converged`, r.converged);
     });
+    {
+      const { data, sides, expected } = BETA_BENCHMARKS.find((b) => b.rBlock === "BETA-2"), from = (n) => [...data.slice(n), ...data.slice(0, n)];
+      const orders = { "as drawn": data, reversed: data.slice().reverse(), "from study 2": from(1), "from study 4": from(3), "from study 8": from(7) };
+      const se2 = Object.entries(orders).map(([name, studies]) => {
+        const { se_mu } = betaSelModel(studies, { sides });
+        betachkTrue(`SE of BETA-2, ${name}: ${se_mu}, within 1e-4 of R, relative`, Math.abs(se_mu / expected.se_mu - 1) < 1e-4);
+        return se_mu;
+      });
+      betachkTrue("SE of BETA-2: the same in all orders, relative 2e-5", Math.max(...se2) / Math.min(...se2) - 1 < 2e-5);
+    }
+    {
+      const v = [26e-4, 77e-5, 0.018, 28e-4, 0.096], studies = [0.11, 0.1, 0.84, 0.17, 0.76].map((yi2, i) => ({ yi: yi2, vi: v[i] }));
+      for (const [name, model] of [["power", powerSelModel], ["beta", betaSelModel]]) {
+        const fits = [0, 1, 2, 3].map((n) => model([...studies.slice(n), ...studies.slice(0, n)], { sides: 1 }));
+        betachkTrue(`${name}, the likelihood underflows: no exception, not converged (\u03BC = ${fits.map((r) => r.mu.toFixed(0))})`, fits.every((r) => !r.error && !r.converged && r.mu < -100));
+      }
+    }
+    {
+      const [x, y] = [0.7, -0.3], e = Math.exp(2 * y), exact = [-Math.sin(x) * e + 6 * x * y, 2 * Math.cos(x) * e + 3 * x * x, 4 * Math.sin(x) * e];
+      const f = ([a, b]) => Math.sin(a) * Math.exp(2 * b) + a ** 3 * b, worst = (H2) => Math.max(Math.abs(H2[0][0] - exact[0]), Math.abs(H2[0][1] - exact[1]), Math.abs(H2[1][1] - exact[2]));
+      const error = (h) => worst(preciseHessian(f, [x, y], [h, h])), ratio = error(0.1) / error(0.05), H = preciseHessian(f, [x, y], [0.01, 0.02]);
+      betachkTrue("preciseHessian: exact second derivatives", worst(H) < 1e-6 && worst(numericalHessian(f, [x, y], void 0, [0.01, 0.02])) > 1e-5 && H[0][1] === H[1][0]);
+      betachkTrue(`preciseHessian: the error goes with the fourth power of the step (${ratio.toFixed(1)})`, ratio > 15 && ratio < 17);
+      betachkTrue("preciseHessian: null if a point has no value", [Infinity, NaN].every((none) => preciseHessian(([a, b]) => a > 0.715 ? none : f([a, b]), [x, y], [0.01, 0.01]) === null));
+    }
     console.log(betaPass ? "\n\u2705 ALL BETA TESTS PASSED" : "\n\u274C SOME BETA TESTS FAILED");
     console.log("\n===== QUADRATURE TESTS =====\n");
     let quadPass = true;
@@ -32285,6 +32581,34 @@ structure then.</p>`,
       return Math.abs(GH30_X.reduce((sum2, x, i) => sum2 + GH30_W[i] * x ** (2 * m), 0) / exact - 1);
     };
     quadTrue("30-point Hermite rule is exact for x^0, x^2, \u2026 x^58", Array.from({ length: 30 }, (_, m) => m).every((m) => hermiteError(m) < 1e-13));
+    {
+      const off = (kc, share, want) => {
+        const { K: K2, sn, cn, dn } = jacobiElliptic(share, kc);
+        return Math.max(...[K2, sn, cn, dn].map((x, i) => Math.abs(x / want[i] - 1)), Math.abs(sn * sn + cn * cn - 1), Math.abs(dn * dn + (1 - kc * kc) * sn * sn - 1));
+      };
+      const R = [
+        [0.9, 0.1, [1.65461666752253, 0.164567027949624, 0.986365902346501, 0.99742386262273]],
+        [0.9, 0.9, [1.65461666752253, 0.988913479323472, 0.148492863169731, 0.902324511901536]],
+        [0.5, 0.1, [2.15651564749964, 0.212772565435747, 0.977101752837385, 0.982876328206361]],
+        [0.5, 0.9, [2.15651564749964, 0.994124819976575, 0.108239744579073, 0.50871100020533]],
+        [0.1, 0.1, [3.69563736298988, 0.353685703080176, 0.935364326579051, 0.936032776777777]],
+        [0.1, 0.9, [3.69563736298988, 0.999285868812173, 0.037785610916074, 0.106833865737312]]
+      ];
+      quadTrue("elliptic functions: the values of R", R.every(([kc, share, want]) => off(kc, share, want) < 1e-13));
+      const middle = (kc) => off(kc, 0.5, [jacobiElliptic(0.5, kc).K, Math.sqrt(1 / (1 + kc)), Math.sqrt(kc / (1 + kc)), Math.sqrt(kc)]);
+      quadTrue("elliptic functions: exact in the middle, also for very small kc", [1, 0.7, 0.01, 1e-5, 1e-8, 1e-12, 1e-20].every((kc) => middle(kc) < 3e-14));
+      quadTrue("elliptic functions: sine and cosine for kc = 1", [0.1, 0.6, 0.99].every((x) => off(1, x, [Math.PI / 2, Math.sin(x * Math.PI / 2), Math.cos(x * Math.PI / 2), 1]) < 1e-14));
+      quadTrue("elliptic functions: K for very small kc", [1e-8, 1e-12, 1e-20].every((kc) => Math.abs(jacobiElliptic(0.5, kc).K / Math.log(4 / kc) - 1) < 1e-14));
+      const rootError = (kc) => {
+        const { poles, weights } = inverseRootRule(kc);
+        return Math.max(...Array.from({ length: 101 }, (_, i) => {
+          const l = kc ** (i / 50);
+          return Math.abs(Math.sqrt(l) * weights.reduce((sum2, w, j) => sum2 + w / (l + poles[j]), 0) - 1);
+        }));
+      };
+      quadTrue("rule for \u03BB^(\u2212\xBD): exact over the whole range, for ranges from 1 to 1e40", [1, 1 - 1e-9, 0.9, 0.3, 0.01, 1e-3, 1e-5, 1e-8, 1e-12, 1e-20].every((kc) => rootError(kc) < 1e-14));
+      quadTrue("rule for \u03BB^(\u2212\xBD): number of points", [[1, 8], [1e-3, 34], [1e-8, 77]].every(([kc, N]) => inverseRootRule(kc).poles.length === N && inverseRootRule(kc).weights.length === N), [1, 1e-3, 1e-8].map((kc) => inverseRootRule(kc).poles.length));
+    }
     for (const [type, none] of [["halfnorm", [0]], ["negexp", [0]], ["power", [0]], ["beta", [1, 1]]])
       for (const sides of [1, 2]) {
         const nll = continuousNLL([0.3], [0.04], sides, type);
@@ -33614,6 +33938,32 @@ structure then.</p>`,
       const all = fit2(rows, (r) => [1, +(r[1] === "b")]), only = fit2(rows.filter((r) => r[1] === "a"), () => [1]);
       clchkTrue("b is not determined, a is", all.undetermined.join() === "false,true" && only.undetermined.join() === "false");
       clchkTrue("SE and df of a", Math.abs(all.se / only.se - 1) < 1e-5 && Math.abs(all.df / only.df - 1) < 1e-5, `${all.se} ${only.se} ${all.df} ${only.df}`);
+    }
+    {
+      console.log("--- Unit 18: a large cluster ---");
+      const two = (n1, n2, t, share, gap) => {
+        const a = Math.sqrt(share * (1 - gap) / n1), b = -Math.sqrt((1 - share) * (1 - gap) / n2), [x, y] = [Math.sqrt(n1) * a, Math.sqrt(n2) * b];
+        const B11 = 1 - x * x, B22 = t * t * (1 - y * y), B12 = -t * x * y, s = t * Math.sqrt(gap), size = s * Math.sqrt(B11 + B22 + 2 * s);
+        const want = [((B22 + s) * x - B12 * y) / size / Math.sqrt(n1), t * ((B11 + s) * y - B12 * x) / size / Math.sqrt(n2)];
+        const kind = Array.from({ length: n1 + n2 }, (_, i) => +(i % 2 ? i < 2 * n2 : i >= 2 * n1)), G = largeCluster(kind.map((k) => [[a, b][k]]), kind.map((k) => [1, t][k]), 1 - gap);
+        return G && Math.max(...G.map(([g], i) => Math.abs(g / want[kind[i]] - 1)));
+      };
+      const cases = [[60, 41, 1, 0.5, 0.5], [60, 60, 0.3, 0.2, 0.4], [100, 50, 0.01, 0.9, 0.1], [150, 150, 1e-5, 0.5, 0.3], [20, 200, 1e-6, 0.01, 0.01], [51, 50, 1e-8, 0.3, 0.9], [80, 70, 1, 0.4, 101e-8], [80, 70, 1e-3, 0.4, 101e-8]];
+      const off = cases.map((x) => {
+        const e = two(...x);
+        return e === null ? NaN : e * x[4];
+      });
+      clchkTrue("two kinds of effects: exact", off.every((e) => e < 3e-15), off);
+      clchkTrue("only for more than 100 effects", two(50, 50, 0.5, 0.5, 0.5) === null && two(51, 50, 0.5, 0.5, 0.5) < 6e-15);
+      clchkTrue("not if this cluster (almost) alone determines something", two(80, 70, 0.5, 0.5, 99e-8) === null && two(80, 70, 0.5, 0.5, 0) === null);
+      const cross2 = (A, B) => A[0].map((_, i) => B[0].map((_2, j) => A.reduce((s, a, r) => s + a[i] * B[r][j], 0)));
+      for (const [n, p, spread] of [[101, 2, 0], [150, 3, 5], [300, 6, 5], [130, 4, 10]]) {
+        const raw = Array.from({ length: n }, (_, i) => Array.from({ length: p }, (_2, j) => Math.sin((j + 1) * (i + 1) ** 1.3) + (j === 0))), size = Math.max(...symmetricEigen(cross2(raw, raw)).values);
+        const U = raw.map((row) => row.map((x) => x * Math.sqrt(0.8 / size))), theta = U.map((_, i) => 10 ** (-spread * (i * 37 % n) / (n - 1))), G = largeCluster(U, theta, 0.8);
+        const own = cross2(U, U), H = cross2(G, U), GG = cross2(G, G), S = cross2(G.map((g, i) => g.map((x) => x / theta[i])), U), all = own.flatMap((row, a) => row.map((_, b) => [a, b])), top = Math.max(...S.flat().map(Math.abs));
+        const off2 = Math.max(...all.map(([a, b]) => Math.max(Math.abs(GG[a][b] - H[a].reduce((s, h, c) => s + h * H[b][c], 0) - own[a][b]), Math.abs(S[a][b] - S[b][a]) / top)));
+        clchkTrue(`${n} effects, ${p} columns, variances 1e${spread} apart: G\u2032(I \u2212 UU\u2032)G = U\u2032U`, off2 < 1e-13, off2);
+      }
     }
     console.log(clPass ? "\n\u2705 ALL CLUSTER-ROBUST SE TESTS PASSED" : "\n\u274C SOME CLUSTER-ROBUST SE TESTS FAILED");
     console.log("\n===== HARD DATASETS =====\n");
@@ -34949,6 +35299,34 @@ structure then.</p>`,
         ecInvalid(`${type}: n=1`, type, { m_pre: 1, sd_pre: 1, m_post: 0, sd_post: 1, n: 1, r: 0.5 });
         ecInvalid(`${type}: sd_pre=0`, type, { m_pre: 1, sd_pre: 0, m_post: 0, sd_post: 1, n: 10, r: 0.5 });
         ecInvalid(`${type}: r=2`, type, { m_pre: 1, sd_pre: 1, m_post: 0, sd_post: 1, n: 10, r: 2 });
+      }
+      for (const [what, sd_post] of [["0", 0], ["-2", -2], ["a text", "abc"], ["Infinity", Infinity]])
+        ecInvalid(`SMD_paired: sd_post=${what}`, "SMD_paired", { m_pre: 1, sd_pre: 1, m_post: 0, sd_post, n: 10, r: 0.5 });
+      ecInvalid("MD_paired: sd_post missing", "MD_paired", { m_pre: 1, sd_pre: 1, m_post: 0, sd_post: NaN, n: 10, r: 0.5 });
+      ecInvalid("SMCC: sd_post missing", "SMCC", { m_pre: 1, sd_pre: 1, m_post: 0, sd_post: NaN, n: 10, r: 0.5 });
+      {
+        const rows = [
+          [30.6, 38.5, 15, 20, 0.47, 0.50555278587344, 0.0593895904826099],
+          [23.5, 26.8, 3.1, 50, 0.64, 1.0481248983481823, 0.0253856580253739],
+          [0.5, 0.7, 0.1, 9, 0.77, 1.8054066673528193, 0.2321940685845563],
+          [53.4, 75.9, 14.5, 10, 0.89, 1.4180817286436165, 0.1225477894556434],
+          [35.6, 36, 4.7, 14, 0.44, 0.0800836142528634, 0.0802290494739929]
+        ].map(([m_pre, m_post, sd_pre, n, r, yi2, vi], i) => ({ raw: { label: `S${i + 1}`, m_pre, m_post, sd_pre, n, r }, yi: yi2, vi }));
+        const close = (a, b) => Math.abs(a - b) <= 1e-9;
+        for (const [what, more] of [["missing", { sd_post: NaN }], ["left out", {}], ["2", { sd_post: 2 }], ["99", { sd_post: 99 }]]) {
+          const ok = rows.every(({ raw, yi: yi2, vi }) => {
+            const s = compute({ ...raw, ...more }, "SMD_paired");
+            return close(s.yi, yi2) && close(s.vi, vi);
+          });
+          const studies = computeStudies(rows.map((x) => ({ ...x.raw, ...more })), "SMD_paired");
+          const m = meta(studies, "DL");
+          const pooled = Math.abs(m.RE - 0.902160221973) <= 1e-9 && Math.abs(m.tau2 - 0.242518557869) <= 1e-9;
+          if (ok && pooled) console.log(`  ok    SMD_paired with sd_post ${what}: yi, vi and pooled result of escalc() and rma()`);
+          else {
+            console.error(`  FAIL  SMD_paired with sd_post ${what}: ${ok ? "pooled " + m.RE : "yi or vi"}`);
+            ecPass = false;
+          }
+        }
       }
       console.log("--- Single-group (SMD1, MN, MNLN) ---");
       ecInvalid("SMD1: n=0", "SMD1", { m: 1, sd: 1, n: 0, ref: 0 });
@@ -38165,12 +38543,10 @@ structure then.</p>`,
       const studyInput = { label };
       profile.inputs.forEach((key, idx2) => {
         const text = inputs[idx2 + 1];
-        studyInput[key] = key in calculated ? calculated[key] : profile.rawInputs?.has(key) ? text : text.trim() === "" ? 0 : cellNumber(text);
+        const empty2 = profile.optional?.includes(key) ? NaN : 0;
+        studyInput[key] = key in calculated ? calculated[key] : profile.rawInputs?.has(key) ? text : text.trim() === "" ? empty2 : cellNumber(text);
       });
-      if (PAIRED_TYPES.has(type)) {
-        if (inputs[profile.inputs.indexOf("r") + 1].trim() === "") studyInput.r = NaN;
-        if (isValid && !isFinite(studyInput.r)) missingCorrelation = true;
-      }
+      if (profile.optional?.includes("r") && isValid && !isFinite(studyInput.r)) missingCorrelation = true;
       if (!isValid) {
         const problems = JSON.parse(row.dataset.validationErrors);
         const order = [...profile.inputs, ...converted.map((c) => `summary ${c.group.key}`)];
@@ -38250,10 +38626,11 @@ structure then.</p>`,
     const summary = headers.filter((_, i) => found.has(i));
     const given = givenBySummary(profile, lowerHdr);
     const matched = profile.inputs.filter((i) => lowerHdr.has(i.toLowerCase()));
-    const missing = profile.inputs.filter((i) => !lowerHdr.has(i.toLowerCase()) && !given.includes(i));
+    const needed = profile.inputs.filter((i) => lowerHdr.has(i.toLowerCase()) || !unusedColumns(profile).includes(i));
+    const missing = needed.filter((i) => !lowerHdr.has(i.toLowerCase()) && !given.includes(i));
     const modCols = mapColumns(headers, [...structural, ...profile.inputs, ...summary]).modCols.map((c) => c.name);
     const structCols = headers.filter((h) => structural.has(h.toLowerCase()));
-    const score = profile.inputs.length > 0 ? (profile.inputs.length - missing.length) / profile.inputs.length : 0;
+    const score = needed.length > 0 ? (needed.length - missing.length) / needed.length : 0;
     const confidence = score === 1 ? "full" : score > 0 ? "partial" : "none";
     return { matched, summary, missing, modCols, structural: structCols, confidence };
   }
@@ -38498,7 +38875,7 @@ structure then.</p>`,
       if (summaryCols.length) setSummary(row, rowSummary(summaryCols, values));
     });
     cancelImport();
-    const given = givenBySummary(profile, new Set(headers.map((h) => h.toLowerCase())));
+    const given = [...givenBySummary(profile, new Set(headers.map((h) => h.toLowerCase()))), ...unusedColumns(profile)];
     return profile.inputs.filter((c) => !(c.toLowerCase() in headerMap) && !given.includes(c));
   }
   function cancelImport() {
@@ -39816,7 +40193,7 @@ structure then.</p>`,
     <div class="convert-row convert-wide">${fields("se", "lo", "hi")}
       <label class="convert-field">${NAMES.level}<select id="${id}-level" aria-label="${named(NAMES.level)}">${options(LEVELS)}</select></label>
     </div>
-    <div class="convert-row convert-quantiles">${fields("min", "q1", "med", "q3", "max")}</div>
+    <div class="convert-row convert-quantiles">${fields("min", "q1", "med", "q3", "iqr", "max")}</div>
     <div class="convert-assume">
       <label>Assume <select id="${id}-dist" aria-label="${named("Assume")}">${options(DISTRIBUTIONS)}</select></label>
       <button type="button" class="help-btn" data-help="convert.assume" aria-label="Help: ${HELP_LABELS["convert.assume"]}" aria-description="" title="Help">?</button>
@@ -39846,25 +40223,28 @@ structure then.</p>`,
   function resultLines({ group, cellEls, els }) {
     const cells = Object.fromEntries(Object.entries(cellEls).map(([what, el]) => [what, el.value]));
     const summary = summaryOf(els), result = convertTexts(group, cells, summary), needed = group.mean ? ["mean", "sd"] : ["sd"];
+    const unused = group.notUsed === "sd";
+    const asked = unused && isMissingText(cells.sd) ? needed.filter((key) => key !== "sd") : needed;
     if (!holdsSummary(summary) && (!result.problem || isMissingText(cells.n))) {
-      const what = group.mean ? "mean and SD" : "SD";
-      return [[needed.every((key) => !isMissingText(cells[key])) ? `Nothing to calculate: the ${what} ${group.mean ? "are" : "is"} reported.` : `Enter the ${what}, or what ${group.mean ? "they" : "it"} can be calculated from.`]];
+      const what = !group.mean ? "SD" : asked.includes("sd") ? "mean and SD" : "mean", many = what === "mean and SD";
+      return [[asked.every((key) => !isMissingText(cells[key])) ? `Nothing to calculate: the ${what} ${many ? "are" : "is"} reported.` : `Enter the ${what}, or what ${many ? "they" : "it"} can be calculated from.`]];
     }
     const lines = [];
     if (result.problem) lines.push([`No result: ${result.problem}${/[.!?]$/.test(result.problem) ? "" : "."}`, "problem"]);
     else for (const key of needed) {
       const from = result[`${key}From`], name = NAMES[key];
-      if (!from) lines.push([key === "mean" ? "No mean: enter it, the limits of a CI, or the median with quartiles or the minimum and maximum." : "No SD: enter it, the SE, the limits of a CI, or quartiles or the minimum and maximum.", "problem"]);
+      if (!from && key === "sd" && unused) lines.push(["No SD: these values give none. This effect type does not use it."]);
+      else if (!from) lines.push([key === "mean" ? "No mean: enter it, the limits of a CI, or the median with the quartiles, the width of the IQR, or the minimum and maximum." : "No SD: enter it, the SE, the limits of a CI, the quartiles, the width of the IQR, or the minimum and maximum.", "problem"]);
       else {
         const value = from === "reported" ? cells[key].trim() : key === "mean" ? fmtEst(result.mean, result.sd) : fmtSE(result.sd);
         lines.push([`${name} ${value}, ${SOURCES[from]}.`]);
       }
     }
-    const estimated = !result.problem && needed.some((key) => result[`${key}From`] === "quantiles"), log = result.dist === "lognormal";
+    const estimated = !result.problem && needed.some((key) => isEstimate(result[`${key}From`])), log = result.dist === "lognormal";
     if (result.skew) {
       const { t, crit, significant } = result.skew;
-      const unused = group.notUsed === "sd" && result.meanFrom !== "quantiles";
-      const meaning = !significant ? `Not significant. This does not show that the data are ${log ? "log-normal" : "normal"}.` : `Significant: the ${log ? "logarithms of the data" : "data"} are skewed.${!estimated ? "" : unused ? " This SD changes no result." : " Estimated anyway, so the result can be far off."}`;
+      const harmless = unused && !isEstimate(result.meanFrom);
+      const meaning = !significant ? `Not significant. This does not show that the data are ${log ? "log-normal" : "normal"}.` : `Significant: the ${log ? "logarithms of the data" : "data"} are skewed.${!estimated ? "" : harmless ? " This SD changes no result." : " Estimated anyway, so the result can be far off."}`;
       lines.push([`Skewness test${log ? " of the logarithms" : ""}: value ${fmt(t)}, critical value ${fmt(crit)}. ${meaning}`]);
     } else if (estimated && !result.warning) {
       lines.push([`Not tested for skewness: ${"med" in result.values ? "these values give no test" : "the test needs the median"}.`]);

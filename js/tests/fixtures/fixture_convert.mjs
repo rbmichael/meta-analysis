@@ -2,6 +2,7 @@
 // estimated values, and the pooled result without them.
 // Data and expected numbers: js/tests/crosscheck_convert.json, `pooled`, MD (scripts/crosscheck_convert.R): the means and SDs are those of metafor's
 // conv.fivenum() and of the raw data, the pooled results those of rma(). `skew`: the attributes "tval", "crit" and "sig" of conv.fivenum().
+// Study 10 reports only the width of the IQR beside the median: `width_example` of the same file, which also has the pooled results with it.
 // `converted` is what collectStudies() in ui-table.js adds to a study.
 
 export default {
@@ -29,6 +30,8 @@ export default {
     { label: 'Study 9', n1: 60, m1: 40.0220490696968, sd1: 7.11213258497249, n2: 51, m2: 40.3481695362229, sd2: 7.89976129053384,
       converted: [{ key: '1', name: 'group 1', values: { lo: 38.4876976222803, hi: 41.5564005171133, level: 90 }, meanFrom: 'ci', sdFrom: 'ci', dist: 'normal', skew: null },
         { key: '2', name: 'group 2', values: { se: 1.10618784037099 }, meanFrom: 'reported', sdFrom: 'se', dist: 'normal', skew: null }] },
+    { label: 'Study 10', n1: 40, m1: 12, sd1: 3.84464950739711, n2: 38, m2: 14, sd2: 4,
+      converted: [{ key: '1', name: 'group 1', values: { med: 12, iqr: 5 }, meanFrom: 'median', sdFrom: 'quantiles', dist: 'normal', skew: null }] },
   ],
 
   type: 'MD',
@@ -49,7 +52,7 @@ export default {
   reportSettings: { ciLevel: '95' },
 
   expected: [
-    { section: 'summary', path: 'm.RE', label: 'RE, all studies', ref: -0.0868484728750316 },
+    { section: 'summary', path: 'm.RE', label: 'RE, all studies', ref: -0.289338589069544 },
     { section: 'summary', path: 'withoutEstimated.m.RE', label: 'RE without estimated values', ref: 0.345789934217161 },
     { section: 'summary', path: 'withoutEstimated.m.seRE', label: 'its SE', ref: 0.725597256691391 },
     { section: 'summary', path: 'withoutEstimated.m.ciLow', label: 'its lower limit', ref: -1.07635455617903 },
@@ -59,10 +62,12 @@ export default {
     { section: 'conversion', path: 'studies.1.sd1', label: 'an estimated SD', ref: 6.70254657727798 },
     { section: 'conversion', path: 'studies.3.sd1', label: 'an SD of log-normal data', ref: 17.6080217836691 },
     { section: 'conversion', path: 'studies.8.sd1', label: 'an SD from a CI', ref: 7.11213258497249 },
+    { section: 'conversion', path: 'studies.9.sd1', label: 'an SD from the width of the IQR', ref: 3.84464950739711 },
   ],
   says: [
-    { section: 'summary', text: 'k = 5 of 9' },
-    { section: 'summary', text: 'Means or SDs estimated from the median, quartiles or range: Study 2, Study 4, Study 6 and Study 8. The variances of these studies do not include the uncertainty of the estimates, so they are usually too small.' },
+    { section: 'summary', text: 'k = 5 of 10' },
+    { section: 'summary', text: 'Means or SDs estimated from the median, quartiles or range: Study 2, Study 4, Study 6, Study 8 and Study 10. The variances of these studies do not include the uncertainty of the estimates, so they are usually too small.' },
+    { section: 'summary', text: 'Median taken as the mean, which assumes symmetric data, and skewness could not be tested: Study 10 (group 1).' },
     { section: 'summary', text: 'Estimated although the skewness test is significant, so the result can be far off: Study 6.' },
     { section: 'summary', text: 'Means or SDs calculated from the SE or CI, which is exact: Study 1, Study 4, Study 5, Study 7, Study 8 and Study 9.' },
     { section: 'conversion', text: 'q1 35.6897277820401, median 40.3149671927477, q3 44.4142625033886' },
@@ -70,5 +75,8 @@ export default {
     { section: 'conversion', text: 'Mean reported; SD calculated from the SE' },
     { section: 'conversion', text: 'Mean and SD estimated from the median, quartiles or range, assuming log-normal data' },
     { section: 'conversion', text: 'significant for Study 6 (group 2; value 0.352, critical value 0.327), estimated anyway; not significant for the others' },
+    { section: 'conversion', text: 'median 12 (IQR 5)' },
+    { section: 'conversion', text: 'Median taken as the mean, assuming symmetric data; SD estimated from the median, quartiles or range' },
+    { section: 'conversion', text: 'Wan et al. (2014) for the SD from the quartiles, the range or the width of the IQR' },
   ],
 };

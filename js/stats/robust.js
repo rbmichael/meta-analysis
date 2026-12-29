@@ -5,6 +5,9 @@
 // -------
 //   clusterRobust(X, w, y, beta, clusterIds, { back, correction })
 //     The parts of the robust variance of a WLS fit, for each cluster; or { error }.
+//   largeCluster(Uc, theta, largest)
+//     Part of clusterRobust() for a cluster of more than 100 effects, exported for the tests.
+//
 //   robustOf(fit, row)
 //     From these: { se, df, undetermined } of any combination of the coefficients.
 //
@@ -28,7 +31,8 @@
 //
 // Dependencies
 // ------------
-//   linalg.js          — symmetricEigen, jacobiEigen, cholFactor
+//   linalg.js          — symmetricEigen, jacobiEigen, cholFactor, cholSolveVec
+//   quadrature.js      — inverseRootRule
 //   glmm-regression.js — uncorrelated, testRows
 //   utils.js           — tCritical, tCDF, fTailP
 //   constants.js       — MIN_VAR
@@ -37,7 +41,8 @@
 //                        never at module initialisation time)
 // =============================================================================
 
-import { symmetricEigen, jacobiEigen, cholFactor } from "../core/linalg.js";
+import { symmetricEigen, jacobiEigen, cholFactor, cholSolveVec } from "../core/linalg.js";
+import { inverseRootRule } from "../core/quadrature.js";
 import { uncorrelated, testRows } from "./glmm-regression.js";
 import { tCritical, tCDF, fTailP } from "../core/utils.js";
 import { MIN_VAR } from "../core/constants.js";
@@ -60,6 +65,11 @@ const cross = (A, B) => A[0].map((_, i) => B[0].map((_, j) => { let s = 0; for (
 //        are left out. Not all those below some limit: a study far more precise than others in its cluster also has a small one, about its variance squared, and without it the SE is
 //        that of the other studies, hundreds of times too small.
 //        Not the shorter (I − U_c′U_c)^(−½), which is p × p: it is another root if the variances within a cluster differ, and up to 3% off.
+//        The eigenvectors take a time of n³. For a cluster of more than 100 effects with every eigenvalue of U_c′U_c at most 1 − 1e-6, so that nothing is left out, largeCluster()
+//        calculates the same G_c without them, in a time of n: B^(−½) is a sum of 8 to about 100 terms wⱼ·(B + zⱼI)⁻¹ (Hale, Higham & Trefethen 2008, see inverseRootRule()), for the
+//        eigenvalues of B between min θ²·(1 − largest eigenvalue of U_c′U_c) and max θ². Each needs a p×p system only (Woodbury), because B is diagonal but for p directions:
+//          (B + zI)⁻¹U_c = E⁻¹(U_c + Θ_cU_c·S⁻¹R),  E = Θ_c² + zI,  S = I − U_c′Θ_c²E⁻¹U_c,  R = U_c′Θ_cE⁻¹U_c
+//        It is about as exact as the eigenvectors, and more so if the variances are very unequal. Closer to 1, both lose digits, and only the eigenvectors can leave out a direction.
 //        df (eqs. 5 and 8), from the expected value and the variance of V(l′β) under the working model:
 //          (tr P)² / Σ_cd P_cd²,  P_cd = [c = d]·u′G_c′G_c u − (H_c′u)′(H_d′u),  H_c = G_c′U_c
 //        On the diagonal this is u′K_c u with K_c = U_c′·Π·U_c, Π the projection on the eigenvectors that are kept: without cancellation of digits.
@@ -93,13 +103,19 @@ export function clusterRobust(X, w, y, beta, clusterIds, { back = null, correcti
   const alone = [], clusters = [...rowsOf.values()].map(rows => {
     const before = alone.length;
     const Uc = rows.map(i => U[i]), rc = rows.map(i => [r[i]]), own = cross(Uc, Uc);
-    if (own.reduce((s, row, j) => s + row[j], 0) >= DETERMINED) {
+    let largest = 0;                              // eigenvalue of U_c′U_c, only if it is needed
+    if (rows.length > LARGE || own.reduce((s, row, j) => s + row[j], 0) >= DETERMINED) {
       const { values, vectors } = symmetricEigen(own);
+      largest = Math.max(...values);
       vectors.forEach((a, j) => { if (values[j] >= DETERMINED) alone.push(Array.from(a)); });
     }
     if (correction === "CR1") return { score: cross(Uc, rc).map(([s]) => s) };
 
     const variances = rows.map(i => 1 / w[i]), most = Math.max(...variances), theta = variances.map(v => v / most);
+    const parts = (G, K) => ({ score: cross(G, rc).map(([s]) => s), K, H: cross(G, Uc), ...(rows.length < p ? { G, U: Uc } : {}) });
+    const quick = largeCluster(Uc, theta, largest);
+    if (quick) return parts(quick, own);
+
     const B = Uc.map((a, i) => Uc.map((b, j) => theta[i] * ((i === j) - dot(a, b)) * theta[j])), none = alone.slice(before).map(a => Uc.map(x => dot(x, a)));
     // An eigenvector v of B has the eigenvalue 0 if Θ_c·v is a combination of the U_c·a (`none`, orthonormal)
     const share = v => { const x = v.map((vi, i) => theta[i] * vi); return none.reduce((s, n) => s + dot(x, n) ** 2, 0) / dot(x, x); };
@@ -115,7 +131,7 @@ export function clusterRobust(X, w, y, beta, clusterIds, { back = null, correcti
     kept = kept.filter(([, value]) => value > 0);
     const along = kept.map(([v]) => own.map((_, j) => { let s = 0; for (let i = 0; i < v.length; i++) s += v[i] * Uc[i][j]; return s; }));
     const G = Uc.map((row, i) => row.map((_, j) => { let s = 0; for (let e = 0; e < kept.length; e++) s += kept[e][0][i] * along[e][j] / Math.sqrt(kept[e][1]); return theta[i] * s; }));
-    return { score: cross(G, rc).map(([s]) => s), K: kept.length ? cross(along, along) : own.map(row => row.map(() => 0)), H: cross(G, Uc), ...(rows.length < p ? { G, U: Uc } : {}) };
+    return parts(G, kept.length ? cross(along, along) : own.map(row => row.map(() => 0)));
   });
   // T is upper triangular. From the last one back, so that a large intercept adds no rounding errors to the others
   const estimate = Array(p).fill(0);
@@ -123,6 +139,29 @@ export function clusterRobust(X, w, y, beta, clusterIds, { back = null, correcti
   return { C, p, correction, back, T, estimate, alone, clusters, allSingletons: C === k };
 }
 const DETERMINED = 1 - 1e-10;
+const LARGE = 100;
+
+// G_c = Θ·B^(−½)·U_c of a large cluster without the eigenvectors of B, see above; or null for a cluster that must not or need not go this way.
+// Uc (n×p), theta (the variances divided by the largest), largest (eigenvalue of U_c′U_c). The limit of 1e-100 only keeps the squares of theta in the range of numbers.
+export function largeCluster(Uc, theta, largest) {
+  const n = Uc.length, p = Uc[0].length, least = Math.min(...theta);
+  if (!(n > LARGE && largest <= 1 - 1e-6 && least > 1e-100)) return null;
+  const U = Float64Array.from(Uc.flat()), sum = new Float64Array(n * p), { poles, weights } = inverseRootRule(least * Math.sqrt(1 - largest));
+  poles.forEach((pole, term) => {
+    const S = Uc[0].map((_, a) => Uc[0].map((_, b) => +(a === b))), R = S.map(row => row.map(() => 0)), inverse = theta.map(t => 1 / (t * t + pole));          // E⁻¹
+    for (let i = 0; i < n; i++) for (let a = 0; a < p; a++) {
+      const x = U[i * p + a] * theta[i] * inverse[i];
+      for (let b = 0; b < p; b++) { const y = x * U[i * p + b]; R[a][b] += y; S[a][b] -= y * theta[i]; }
+    }
+    const L = cholFactor(S), Q = R.map((_, b) => cholSolveVec(L, R.map(row => row[b])));                                    // Q[b]: column b of S⁻¹R
+    for (let i = 0; i < n; i++) for (let b = 0; b < p; b++) {
+      let x = 0;
+      for (let a = 0; a < p; a++) x += U[i * p + a] * Q[b][a];
+      sum[i * p + b] += weights[term] * inverse[i] * (U[i * p + b] + theta[i] * x);
+    }
+  });
+  return Uc.map((row, i) => row.map((_, b) => theta[i] * sum[i * p + b]));
+}
 
 // The robust SE and df of Σⱼ row[j]·βⱼ, with β the coefficients of the fit; for the reported coefficients, take a row of fit.back or a combination of them.
 // Both are NaN if undetermined. The SE is also NaN without residuals: a coefficient that rests on studies that are all exactly on the line has a robust variance of 0 plus a

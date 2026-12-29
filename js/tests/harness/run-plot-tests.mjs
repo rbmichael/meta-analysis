@@ -218,7 +218,7 @@ function drawingChecks(expect) {
 
   console.log('--- Estimated means and SDs ---');
   // converted: as collectStudies() in ui-table.js gives it
-  const from = source => ({ converted: [{ key: '1', meanFrom: source, sdFrom: source }] });
+  const from = (source, sdFrom = source) => ({ converted: [{ key: '1', meanFrom: source, sdFrom }] });
   const mdRows = n => Array.from({ length: n }, (_, i) => ({ label: `S${i + 1}`, n1: 40, m1: 11 + i / n, sd1: 3, n2: 40, m2: 10, sd2: 3 }));
   const names = () => texts('#forestPlot').filter(t => t.endsWith(' †')), notes = () => texts('#forestPlot').filter(t => t.startsWith('†'));
   const height = () => +document.querySelector('#forestPlot').getAttribute('height');
@@ -265,6 +265,17 @@ function drawingChecks(expect) {
   const vrRows = Array.from({ length: 3 }, (_, i) => ({ label: `S${i + 1}`, n1: 30, sd1: 3 + i, n2: 30, sd2: 3 }));
   forest(analysis('VR', vrRows, {}, i => i ? {} : from('quantiles')));
   expect('VR, which has no means: the SD', String(notes()) === '† SD estimated from the median, quartiles or range' && $$('#forestPlot rect[aria-label$="SD estimated"]').length === 1 && !pointNames().length);
+  // The median taken as the mean, which only the width of the IQR leads to
+  const MEDIAN_NOTE = `${MARK_NOTE}, or the median taken as the mean, assuming symmetry`;
+  forest(analysis('MD', mdRows(5), {}, i => i === 1 ? from('median', 'quantiles') : {}));
+  expect('the median taken as the mean: the dagger, the line that says so, and the name of the point', String(names()) === 'S2 †' && String(notes()) === MEDIAN_NOTE && pointNames().length === 1);
+  forest(analysis('MD', mdRows(5), {}, i => i === 1 ? from('median', 'reported') : {}));
+  expect('  also beside a typed SD', String(names()) === 'S2 †' && String(notes()) === MEDIAN_NOTE);
+  const mixed = analysis('MD', mdRows(40), {}, i => i === 0 ? from('quantiles') : i === 34 ? from('median', 'quantiles') : {});
+  forest(mixed);
+  expect('  not said on a page without such a study', String(notes()) === MARK_NOTE);
+  forest(mixed, { page: 1 });
+  expect('    but on the page that has it', String(notes()) === MEDIAN_NOTE);
 
   console.log('--- Axes ---');
   const far = analysis('MD', [0, 1, 2, 3].map(i => ({ label: `S${i + 1}`, n1: 50, m1: 112 + i, sd1: 6, n2: 50, m2: 10, sd2: 6 })));
@@ -323,8 +334,23 @@ function drawingChecks(expect) {
   const eight = analysis('GENERIC', generic(Array.from({ length: 24 }, (_, i) => i / 10)));
   for (const theme of Object.keys(PLOT_THEMES)) {
     drawBaujatPlot({ ...eight.baujatResult, points: eight.baujatResult.points.map((p, i) => ({ ...p, group: `Region ${i % 8 + 1}` })) }, eight.profile, { theme });
-    const looks = new Set($$('#baujatPlot g > [fill-opacity]').map(e => [e.getAttribute('fill'), e.getAttribute('stroke'), e.getAttribute('d')?.replace(/[-\d.]+/g, '')].join()));
+    const looks = new Set($$('#baujatPlot g > [fill-opacity]').map(e => [e.getAttribute('fill'), e.getAttribute('stroke'), e.getAttribute('d')?.replace(/[\d.]+/g, '')].join()));
     expect(`${theme}: eight groups look different`, looks.size === 8);
+  }
+  // Black and white: 8 markers, filled and then hollow, so that 16 groups look different and the 17th like the 1st. The groups are of the same
+  // size, or the bubbles of the L'Abbé plot would differ by it. A circle is a <circle> or a path with arcs
+  const seventeen = analysis('OR', Array.from({ length: 17 }, (_, i) => ({ label: `T${i + 1}`, a: 5 + i, b: 35 - i, c: 10, d: 30 })), {}, i => ({ group: `G${i + 1}` }));
+  const look = e => `${e.tagName === 'circle' || e.getAttribute('d').includes('A') ? 'circle' : e.getAttribute('d')} ${e.getAttribute('fill')}`;
+  const sixteen = looks => looks.length === 17 && new Set(looks.slice(0, 16)).size === 16 && looks[16] === looks[0];
+  const byGroup = marks => marks.sort((a, b) => a.__data__.group.slice(1) - b.__data__.group.slice(1));
+  for (const [name, id, draw, marks] of [
+    ['caterpillar', 'caterpillarPlot', () => drawCaterpillarPlot(seventeen.studies, seventeen.m, seventeen.profile, { theme: 'bw' }),
+      () => seventeen.studies.flatMap(s => $$('#caterpillarPlot g > [aria-label]').filter(e => e.getAttribute('aria-label').startsWith(`${s.label},`)))],
+    ['Baujat', 'baujatPlot', () => drawBaujatPlot(seventeen.baujatResult, seventeen.profile, { theme: 'bw' }), () => byGroup($$('#baujatPlot g > [fill-opacity]'))],
+    ["L'Abbé", 'labbePlot', () => drawLabbe(seventeen.studies, seventeen.m, seventeen.profile, { type: 'OR', theme: 'bw' }), () => byGroup($$('#labbePlot g > [fill-opacity]'))]]) {
+    draw();
+    expect(`${name}, bw, 17 groups: 16 looks in the plot, and the 17th is that of the 1st`, sixteen(marks().map(look)));
+    expect(`${name}, bw, 17 groups: 16 looks in the legend, and the 17th is that of the 1st`, sixteen($$(`#${id} path.legend-key`).map(look)));
   }
   const crowd = analysis('OR', Array.from({ length: 65 }, (_, i) => ({ label: `T${i + 1}`, a: 5 + (i * 7) % 20, b: 30, c: 8 + (i * 5) % 15, d: 25 + i % 9 })), {}, i => ({ group: i ? `Hospital number ${i}` : '' }));
   for (const [id, draw] of [['baujatPlot', () => drawBaujatPlot(crowd.baujatResult, crowd.profile, {})], ['labbePlot', () => drawLabbe(crowd.studies, crowd.m, crowd.profile, { type: 'OR' })]]) {

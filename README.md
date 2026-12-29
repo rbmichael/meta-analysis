@@ -12,7 +12,7 @@ A browser-based meta-analysis tool. No installation, no server, no dependencies 
 
 The numerical results are checked against R, mostly the package [metafor](https://github.com/wviechtb/metafor); where metafor has no such method, against other packages (such as `puniform`, `bayesmeta` and `genodds`) or R's own `lm()`. The pipeline:
 
-1. `Rscript scripts/generate.R` — runs 154 named R/metafor blocks and writes `benchmark_reference.json`. `Rscript scripts/crosscheck.R` adds metafor results for random data and 24 published datasets, which the test suite also checks; `Rscript scripts/crosscheck_glmm.R` does the same for the GLMM, and `Rscript scripts/crosscheck_glmm_reg.R` for meta-regression with a GLMM. `Rscript scripts/crosscheck_cluster.R` does it for effects in clusters, with clubSandwich, robumeta and metafor, and `Rscript scripts/crosscheck_convert.R` for means and SDs from medians, SEs and CIs. The suite also checks the app against the results reported by 36 published meta-analyses ([`docs/published-results.md`](docs/published-results.md)).
+1. `Rscript scripts/generate.R` — runs 156 named R/metafor blocks and writes `benchmark_reference.json`. `Rscript scripts/crosscheck.R` adds metafor results for random data and 24 published datasets, which the test suite also checks; `Rscript scripts/crosscheck_glmm.R` does the same for the GLMM, and `Rscript scripts/crosscheck_glmm_reg.R` for meta-regression with a GLMM. `Rscript scripts/crosscheck_cluster.R` does it for effects in clusters, with clubSandwich, robumeta and metafor, and `Rscript scripts/crosscheck_convert.R` for means and SDs from medians, SEs and CIs. The suite also checks the app against the results reported by 36 published meta-analyses ([`docs/published-results.md`](docs/published-results.md)).
 2. `node scripts/diff_benchmarks.mjs` — compares every block against `js/tests/benchmarks.js` within documented tolerances. Exit 0 = all match.
 3. `node scripts/run_tests.mjs` — full test suite (benchmarks, unit tests, reports, plots, and the page itself). Exit 0 required before every release.
 
@@ -193,7 +193,7 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 ## Data input
 
 - **Manual entry** — inline editable table; rows validate on input with per-field error highlighting and a message that says what is missing or wrong; rows in which nothing is typed are ignored; reorder rows by drag-and-drop or Alt+↑ / Alt+↓
-- **Median, SE or CI** — for a study without a mean or SD, the **±** button of its row takes an SE, a CI, or a median with quartiles and/or minimum and maximum, in the effect types that need means or SDs. From an SE or CI the calculation is exact. From quantiles it is an estimate (Luo et al., 2018; Wan et al., 2014; Shi et al., 2020), for normal or log-normal data, with a test for skewness (Shi et al., 2023). Results and reports name the studies with estimated values and also give the pooled result without them
+- **Median, SE or CI** — for a study without a mean or SD, the **±** button of its row takes an SE, a CI, or a median with quartiles (or only the width of the IQR) and/or minimum and maximum, in the effect types that need means or SDs. From an SE or CI the calculation is exact. From quantiles it is an estimate (Luo et al., 2018; Wan et al., 2014; Shi et al., 2020), for normal or log-normal data, with a test for skewness (Shi et al., 2023). With only the width of the IQR and no minimum and maximum, the median is taken as the mean, which assumes symmetric data, and there is no test; the width cannot be used for log-normal data. Results and reports name the studies with estimated values and also give the pooled result without them
 - **CSV import** — auto-detects delimiter and effect type from column headers; reads UTF-8, UTF-16 and Windows-1252 files; shows a preview panel with column-mapping controls, and what cannot be read, before committing
 - **Session save / load** — full application state (data, settings, moderators, RoB ratings) serialised to JSON
 - **Auto-save** — the work is saved in the browser (`localStorage`) and restored on the next load; the page says when it cannot save, or when another tab has saved other work
@@ -430,7 +430,7 @@ git checkout offline
 
 If you use FOSMA in published work, please cite:
 
-> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.12.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
+> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.13.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
 
 This DOI covers all versions and resolves to the latest. To cite one exact version, use its own DOI from the Zenodo page (v1.0.0: `10.5281/zenodo.20470390`).
 
@@ -441,7 +441,7 @@ BibTeX:
   author    = {Michael, R. B.},
   title     = {Free and Open-Source Meta-Analysis ({FOSMA}): a browser-based meta-analysis tool},
   year      = {2026},
-  version   = {1.12.0},
+  version   = {1.13.0},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.20470389},
   url       = {https://doi.org/10.5281/zenodo.20470389}

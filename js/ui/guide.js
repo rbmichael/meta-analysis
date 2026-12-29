@@ -153,7 +153,8 @@ Hedges' correction J is applied, with n − 1 degrees of freedom.</p>
 <code>d = (m<sub>post</sub> − m<sub>pre</sub>) / s<sub>pre</sub></code>,&ensp;
 <code>g = d · J</code><br>
 <code>vi = 2(1−r)/n + g²/(2n)</code></p>
-<p>s<sub>post</sub> must be filled in, but does not change the result. A blank r is taken as 0.5, with a warning.</p>
+<p>s<sub>post</sub> does not change the result and may be left empty; a number that is typed must be above 0.
+A blank r is taken as 0.5, with a warning.</p>
 <p><strong>When to use:</strong> The spread before the treatment is a meaningful
 yardstick, for example because the treatment may change the spread.</p>
 <p><strong>When to avoid:</strong> When you want to compare the change with how much
@@ -2866,7 +2867,9 @@ shown as 0 or 1, and the interval ends there without an arrow. A limit without e
 plots of effects.</p>
 <p>A dagger (†) after the name of a study says that its mean or SD (with VR, its SD) is
 <a href="#guide-summaries">estimated from the median, quartiles or range</a>. A line below the plot says so too, on each page that
-has such a study. A value calculated from an SE or CI is exact and gets no mark.</p>
+has such a study. A median that is <a href="#guide-summaries">taken as the mean</a>, as happens if only the width of the IQR is known
+beside it, is marked too, and the line then says that symmetry is assumed. A value calculated from an SE or CI is exact and gets no
+mark.</p>
 <p>With groups, the studies stand under the name of their group, and the diamond is the pooled
 estimate of all studies. The estimate of each group is in the subgroup table and the orchard plot.</p>`,
         citations: [
@@ -3507,19 +3510,20 @@ server.</p>`,
         id: "guide-summaries",
         title: "Means and SDs from a median, SE or CI",
         body: `<p>Some studies do not report a mean or SD, but an SE, a confidence interval (CI), or a median with quartiles
-or with the minimum and maximum. For the effect types that need means or SDs (MD, SMD, SMDH, ROM, CVR, VR, MD paired,
+(or only the width of the interquartile range, IQR) or with the minimum and maximum. For the effect types that need means or SDs (MD, SMD, SMDH, ROM, CVR, VR, MD paired,
 SMD paired, SMCC, SMD1, MN and MNLN) the app can calculate them from these values. Multivariate mode has no such entry.</p>
 
 <h4>Entry</h4>
 <p>Open the window with the <strong>±</strong> button of a row. It holds, for each group (for paired designs: pre and post):
-n, Mean, SD, SE, the limits and level of a CI (90, 95 or 99%), Minimum, q1, Median, q3 and Maximum. <em>Assume</em> says whether the
+n, Mean, SD, SE, the limits and level of a CI (90, 95 or 99%), Minimum, q1, Median, q3, Width of the IQR and Maximum. <em>Assume</em> says whether the
 data are taken to be normal (default) or log-normal. Below each group the window shows the result and where it comes from, or why
 there is none. <em>Apply</em> keeps the values with the row, <em>Remove summary</em> takes them away (both can be undone), and <em>Cancel</em> leaves the
 row as it was. A calculated mean or SD appears in its cell in italics, with a dotted line, and cannot be typed over. Click it, or
 press Enter on it, to open the window.</p>
 <p>What you type is never replaced. The SD is the typed one, else it comes from the SE, else from the CI, else from the median,
 quartiles or range. The mean is the typed one, else the middle of the CI, else it is estimated from the median, quartiles or range.
-So a study with a mean and quartiles gets only an SD.</p>
+So a study with a mean and quartiles gets only an SD. The width of the IQR takes the place of quartiles for a study that does not report
+q1 and q3 (see below).</p>
 
 <h4>From an SE or a CI (exact)</h4>
 <p><code>SD = SE·√n</code><br>
@@ -3553,10 +3557,31 @@ q1 and q3: <code>SD = (q3 − q1) / η</code><br>
 All five values: <code>w = 1 / (1 + 0.07n<sup>0.6</sup>)</code>, <code>SD = w(max − min)/ξ + (1 − w)(q3 − q1)/η</code></p>
 <p>For example, with n = 50, q1 = 10, median 14 and q3 = 20 the mean is 14.71 and the SD 7.63.</p>
 
+<h4>Only the width of the IQR</h4>
+<p>Some studies give the IQR as one number, as in "median 12 (IQR 5)", without q1 and q3. Enter it as <em>Width of the IQR</em>: it is
+q3 − q1. If a study reports q1 and q3 (an IQR written as two numbers), enter those instead. They show where the median lies between
+them, so the mean does not have to assume symmetry, there is a test for skewness, and log-normal data can be assumed. With q1
+and q3 the width is not needed; if it is there too, it must be q3 − q1, and changes nothing.</p>
+<p>The SD is that of Wan et al. (2014), which uses only q3 − q1, and with the minimum and maximum too that for all five values, which
+uses only the two widths:</p>
+<p>Width of the IQR: <code>SD = width / η</code><br>
+With minimum and maximum: <code>SD = w(max − min)/ξ + (1 − w)·width/η</code></p>
+<p>The mean:</p>
+<ul>
+  <li><strong>Median and width:</strong> the median is taken as the mean. The formula of Luo et al. for q1, median and q3 gives exactly
+  this if q1 and q3 are equally far from the median, so <strong>symmetric data are assumed</strong>. Skewness cannot be tested, and the
+  estimate comes with a warning.</li>
+  <li><strong>Minimum, median, maximum and width:</strong> the mean and the test for skewness are those for the minimum, median and
+  maximum.</li>
+  <li><strong>Without a median</strong> there is an SD but no mean.</li>
+</ul>
+<p>For example, with n = 40, median 12 and an IQR 5 wide, the mean is 12 and the SD 3.84.</p>
+
 <h4>Log-normal data</h4>
 <p>For values that are all above 0, with a long tail to the right, choose log-normal. The logarithms of the values are used to
 estimate the mean and SD of the logarithms, which are then transformed back to the mean and SD of the data (Shi, Tong et al.
-2020), with corrections for small samples. All values must be above 0, and the median is needed.</p>
+2020), with corrections for small samples. All values must be above 0, and the median is needed. The width of the IQR cannot be used:
+the logarithms need q1 and q3 themselves. With the minimum, median and maximum as well, you can leave the width out.</p>
 
 <h4>The test for skewness</h4>
 <p>The formulas above assume normal data (or, with log-normal, normal logarithms). With a median, n of at least 5, and quartiles
@@ -3573,10 +3598,12 @@ or SD had to come from them, the study is left out, with the reason in the messa
 or tick <em>Estimate also if the test is significant</em>. The result can then be far off.</p>
 <p>One SD is an exception: that of the post-test in <a href="#guide-smd-paired">SMD paired</a>, which changes no result. It is
 estimated also if the test is significant, so the study is not left out for it, and the window says that the SD changes no result.
-If the post-test mean has to come from the same values, the test stops both, as for any other group.</p>
+Nor is the study left out if the values give no such SD (only a median, n below 5, no spread): the cell then stays empty.
+If the post-test mean has to come from the same values, all this stops both, as for any other group.</p>
 <p>A test that is <strong>not</strong> significant does <em>not</em> show that the assumed distribution is right. In a small group
 it often misses clear skewness. Without a median there is no test, and the window and the table in the results say so. If q1 equals q3
-there is none either, and an estimate comes with a warning.</p>
+there is none either, and an estimate comes with a warning. With only the width of the IQR and no minimum and maximum there is no test, and
+an estimate comes with a warning.</p>
 
 <h4>How good are the estimates?</h4>
 <p>They are least reliable when the data are not what is assumed. In a simulation of log-normal data (σ = 0.6 for the logarithms,
@@ -3588,23 +3615,25 @@ low (in half of the datasets more than 11% too low).</p>
 <p>The variance of an effect is calculated as usual, as if the mean and SD had been reported. It does not include the uncertainty
 of the estimates, so it is usually too small. In simulations of normal data, the real variance of an estimated mean was about the
 same as the usual s²/n at n = 10. At n = 100 it was about 1.1 times as large with quartiles or all five values, and 1.4 times with
-only minimum, median and maximum. Values calculated from an SE or CI have no such extra uncertainty.</p>
+minimum, median and maximum but no quartiles. It was largest with only the median and the width of the IQR: 1.2 times at n = 10 and
+1.5 times at n = 100. Values calculated from an SE or CI have no such extra uncertainty.</p>
 <p><strong>For VR and CVR the error is much larger,</strong> because they compare the SDs themselves. In the same kind of simulation, with
-both SDs estimated from quartiles, the real variance was almost 3 times the one that is used, and a 95% CI of such a study contained the
+both SDs estimated from quartiles or the width of the IQR, the real variance was almost 3 times the one that is used, and a 95% CI of such a study contained the
 true value in only 75 to 80% of the cases, whatever the n. With only minimum, median and maximum the error grows with n: 3 times at
-n = 100 and 5 times at n = 300 (a 95% CI then contains the true value in about 60% of the cases). With all five values it was about 1.6 times at n = 100 and 1.9
-times at n = 300. For these two types, rely on the result without the estimated studies.</p>
+n = 100 and 5 times at n = 300 (a 95% CI then contains the true value in about 60% of the cases). With all five values, or minimum, maximum and the width of the
+IQR, it was about 1.6 times at n = 100 and 1.9 times at n = 300. For these two types, rely on the result without the estimated studies.</p>
 
 <h4>What stops a result</h4>
 <p>Mistakes in what is entered leave the study out, also if its mean and SD are both typed: values in the wrong order
-(minimum ≤ q1 ≤ median ≤ q3 ≤ maximum), only one of minimum and maximum, of q1 and q3 or of the two CI limits, an SE of 0 or
+(minimum ≤ q1 ≤ median ≤ q3 ≤ maximum), only one of minimum and maximum, of q1 and q3 or of the two CI limits, a width of the IQR
+that is below 0, above maximum − minimum or not q3 − q1, an SE of 0 or
 less, a lower limit that is not below the upper one, or a mean outside the CI or the range. There is also no result if a mean or
 SD is needed and the n is too small, only the median is given, or the SD would be 0.</p>
 
 <h4>In the results and reports</h4>
 <ul>
   <li>A note names the studies with estimated values, says that their variances are usually too small, and names those calculated
-  from an SE or CI.</li>
+  from an SE or CI. It also says for which groups the median is taken as the mean, which assumes symmetric data.</li>
   <li>With estimated values, a line gives the random-effects result without those studies, with the same settings. With clusters it
   is not cluster-robust.</li>
   <li>A table lists what each of these studies reports, the n, mean and SD that are used, and how they were found. It stands with
@@ -3612,17 +3641,17 @@ SD is needed and the n is too small, only the median is given, or the SD would b
 </ul>
 <p>Both reports name each study that is left out, with the reason, in the note of the study table.</p>
 <p>The <a href="#guide-forest">forest plot</a>, also in the reports and in exported files, has a dagger (†) after the name of each study
-with an estimated value that the effect type uses, and a line below the plot that explains it. Studies added by trim-and-fill and values
+with an estimated value that the effect type uses (a median taken as the mean is one), and a line below the plot that explains it. Studies added by trim-and-fill and values
 calculated from an SE or CI get no mark. The other plots do not mark these studies.</p>
 
 <h4>Sessions and CSV files</h4>
 <p>Sessions and the saved work keep what you entered. A CSV file has a column for each value: <code>min</code>, <code>q1</code>,
-<code>med</code>, <code>q3</code>, <code>max</code>, <code>se</code>, <code>cilo</code>, <code>cihi</code>, <code>cilevel</code>
+<code>med</code>, <code>q3</code>, <code>iqr</code> (the width of the IQR), <code>max</code>, <code>se</code>, <code>cilo</code>, <code>cihi</code>, <code>cilevel</code>
 (blank = 95) and <code>dist</code> (blank or <code>normal</code>, <code>lognormal</code>, <code>normal anyway</code>,
 <code>lognormal anyway</code>). For two groups the names end in <code>_1</code> and <code>_2</code>, for paired designs in
 <code>_pre</code> and <code>_post</code>: <code>q1_1</code>, <code>med_pre</code>. With one group there is no ending. Export writes
 only the columns that hold something, and leaves calculated means and SDs blank, so that no estimate passes as a reported value.
-On import such a column is read as a summary only if at least one row lacks a mean or SD that the effect type needs. Otherwise it
+On import such a column is read as a summary only if at least one row lacks a mean or SD that the effect type asks for. Otherwise it
 becomes a moderator.</p>`,
         citations: [
           "Luo, D., Wan, X., Liu, J., & Tong, T. (2018). Optimally estimating the sample mean from the sample size, median, mid-range, and/or mid-quartile range. <em>Statistical Methods in Medical Research, 27</em>(6), 1785–1805.",

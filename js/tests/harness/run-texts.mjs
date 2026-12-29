@@ -886,6 +886,10 @@ console.log("--- Median, SE or CI ---");
     same("SD from minimum and maximum", calculate(sds[0], spread), range.sd);
     same("SD from q1 and q3", calculate(sds[1], spread), quartiles.sd);
     same("SD from all five", calculate(sds[2], { ...spread, w: calculate(wa, v) }), all.sd);
+    const width = five.q3 - five.q1, alone = convertGroup({ med: five.med, iqr: width, n }), ranged = convertGroup({ min: five.min, med: five.med, max: five.max, iqr: width, n, anyway: true });
+    same("SD from the width of the IQR", calculate(sds[3], { ...spread, width }), alone.sd);
+    same("SD from the width of the IQR and the range", calculate(sds[4], { ...spread, width, w: calculate(wa, v) }), ranged.sd);
+    chk(`${id}: the mean with the width of the IQR`, alone.mean === five.med && ranged.mean === range.mean, `${alone.mean} ${ranged.mean}`);
     const Tr = absolute(F.Tr[0], v), Tq = absolute(F.Tq[0], v), larger = body.match(/larger of <code>([\s\S]*?)<\/code>/)[1];
     same("test value of the range", Tr, range.skew.t);
     same("critical value of the range", calculate(F.cr[0], v), range.skew.crit);
@@ -907,6 +911,12 @@ console.log("--- Median, SE or CI ---");
     const [n, q1, med, q3] = ex.slice(1, 5).map(Number), got = convertGroup({ n, q1, med, q3 });
     chk(`${id}: the worked example`, got.mean.toFixed(2) === ex[5] && got.sd.toFixed(2) === ex[6], `${got.mean} ${got.sd}`);
   }
+
+  // Median 12, IQR 5, n 40 is `width_example` of crosscheck_convert.json: the SD is that of conv.fivenum()
+  const wide = body.match(/For example, with n = (\d+), median (\d+) and an IQR (\d+) wide, the mean is (\d+) and the SD ([\d.]+)\./);
+  const { width_example: E } = JSON.parse(read("../crosscheck_convert.json")), R = E.study.means["1"];
+  chk(`${id}: the worked example with the width of the IQR`, !!wide && +wide[1] === E.study.inputs.n1 && +wide[2] === E.study.summary["1"].med
+    && +wide[3] === E.study.summary["1"].iqr && +wide[4] === R.mean && wide[5] === R.sd.toFixed(2), wide?.[0]);
 
   // Limits and defaults
   const q = { q1: 2, med: 3, q3: 5 }, least = input => { for (let n = 1; n <= 20; n++) if (!convertGroup({ ...input, n }).problem) return n; return "none"; };

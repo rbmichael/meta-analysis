@@ -86,10 +86,8 @@
 
 .convert-row.convert-wide { grid-template-columns: repeat(auto-fill, minmax(min(100%, 7em), 1fr)); }
 
-/* Narrow: minimum, q1 and median in one line, q3 and maximum in the next */
-@media (max-width: 600px) {
-  .convert-row.convert-quantiles { grid-template-columns: repeat(auto-fill, minmax(min(100%, 6em), 1fr)); }
-}
+/* At most three in a line: minimum, q1 and median, then q3, the width of the IQR and maximum */
+.convert-row.convert-quantiles { grid-template-columns: repeat(auto-fill, minmax(min(100%, max(6em, 30%)), 1fr)); }
 
 /* The one n of a pre-post design */
 #convertShared input { width: 7em; max-width: 100%; }

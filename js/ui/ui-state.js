@@ -26,9 +26,9 @@ export function tableType() {
 
 // ---------------- MEANS AND SDS FROM A MEDIAN, SE OR CI ----------------
 // What a study reports in place of a mean or SD (its summary) belongs to the row, not to cells of its own:
-//   row._summary = { [key of the group]: { min, q1, med, q3, max, se, lo, hi, level, dist: texts as typed; anyway: true } }   (the numbers: SUMMARY_FIELDS)
+//   row._summary = { [key of the group]: { min, q1, med, q3, iqr, max, se, lo, hi, level, dist: texts as typed; anyway: true } }   (the numbers: SUMMARY_FIELDS)
 // A group without one is left out. Set it with setSummary() (ui-table.js). The mean and SD that come out of it are shown in
-// their normal cells, which are then read-only and say in data-from where the value is from ("se", "ci" or "quantiles").
+// their normal cells, which are then read-only and say in data-from where the value is from ("se", "ci", "quantiles" or "median").
 // The number itself, at full precision, is in what convertRow() returns: a study is never calculated from the text of the cell.
 
 // The groups of the effect type of the table for which the row has a summary

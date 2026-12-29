@@ -1,12 +1,14 @@
 // =============================================================================
 // run-cluster.mjs — effects in clusters: the app against clubSandwich (CR2 with Satterthwaite df), metafor's robust() (CR1) and robumeta
 //
-//   node js/tests/harness/run-cluster.mjs               (about 5 s, also part of run_tests.mjs)
+//   node js/tests/harness/run-cluster.mjs               (about 10 s, also part of run_tests.mjs)
 //
 // Reference values: js/tests/crosscheck_cluster.json, written by scripts/crosscheck_cluster.R. What its fields mean is in its `about`.
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { rvePooled, robustMeta, eggerTest, fatPetTest, metaRegression, robustOf, robustTest, testContrast, compute } from "../../stats/analysis.js";
+import { rvePooled, robustMeta, eggerTest, fatPetTest, metaRegression, robustOf, robustTest, testContrast, compute, largeCluster } from "../../stats/analysis.js";
+import { uncorrelated } from "../../stats/glmm-regression.js";
+import { symmetricEigen } from "../../core/linalg.js";
 import { tCDF, tCritical } from "../../core/utils.js";
 
 const { datasets, skipped } = JSON.parse(readFileSync(new URL("../crosscheck_cluster.json", import.meta.url), "utf8"));
@@ -155,7 +157,23 @@ for (const d of datasets.filter(d => new Set(d.data.cluster).size === d.data.clu
     corr.coefs.forEach((c, j) => { compare(`${where}, ${c.name}`, hier.coefs[j].est, c.est); compare(`${where}, SE of ${c.name}`, hier.coefs[j].se, c.se); });
   }
 }
-claim("the cases in which HTZ gives no test because of the df", withoutHTZ === 2 * 8, withoutHTZ);
+claim("the cases in which HTZ gives no test because of the df", withoutHTZ === 2 * 12, withoutHTZ);
+
+// ---- A cluster of more than 100 effects is calculated without eigenvectors, but not if it (almost) alone determines a coefficient: is each of the two ways among the cases compared above? ----
+{
+  const ways = { yes: 0, no: 0 };
+  for (const d of datasets.filter(d => d.name.startsWith("large cluster"))) for (const c of d.cases.filter(c => c.analysis !== "rve")) {
+    const { data } = d, column = { intercept: () => 1, "sqrt(vi)": i => Math.sqrt(data.vi[i]), x: i => data.x[i], z: i => data.z[i] };
+    const value = (name, i) => name.startsWith("x×g:") ? data.x[i] * (data.g[i] === name.slice(4)) : name.startsWith("g:") ? +(data.g[i] === name.slice(2)) : column[name](i);
+    const root = data.vi.map(v => Math.sqrt(1 / (v + c.tau2))), k = root.length, U = uncorrelated(root.map((r, i) => c.colNames.map(name => r * value(name, i)))).Z.map(z => z.map(v => v / Math.sqrt(k)));
+    const rows = root.map((_, i) => i).filter(i => data.cluster[i] === data.cluster.find(id => data.cluster.filter(other => other === id).length > 100)), Uc = rows.map(i => U[i]);
+    const variances = rows.map(i => root[i] ** -2), most = Math.max(...variances), largest = Math.max(...symmetricEigen(c.colNames.map((_, a) => c.colNames.map((_, b) => Uc.reduce((s, u) => s + u[a] * u[b], 0)))).values);
+    const quick = largeCluster(Uc, variances.map(v => v / most), largest) !== null, meant = !c.undetermined.length && d.name !== "large cluster far from the others";
+    claim(`${d.name}, ${c.label}: ${quick ? "without" : "with"} eigenvectors`, quick === meant, `largest eigenvalue 1 − ${1 - largest}`);
+    ways[quick ? "yes" : "no"]++;
+  }
+  claim("clusters with and without eigenvectors", ways.yes >= 10 && ways.no >= 4, JSON.stringify(ways));
+}
 if (!skipped.some(s => s.dataset === "bcg")) { failed++; console.log("❌ bcg is no longer among the cases where robu() stops"); }
 
 console.log(failed ? `→ FAIL: ${failed} of ${checks} comparisons for effects in clusters differ` : `✅ Effects in clusters: ${checks} comparisons with clubSandwich, metafor and robumeta agree`);

@@ -101,18 +101,22 @@ export const HELP = {
            "From the median with q1 and q3, the minimum and maximum, or all four (n of 5 or more): the mean and SD are " +
            "estimated, and a test looks for clear skewness. The variance of the effect does not count the " +
            "uncertainty of the estimate, so it is usually too small.\n" +
+           "For a study that reports the width of the IQR (q3 − q1) but not q1 and q3, enter the width. It gives the SD. " +
+           "Without minimum and maximum the median is then taken as the mean, which assumes symmetric data, and skewness " +
+           "cannot be tested.\n" +
            "Apply, or Enter in a field, keeps the values with the row. Cancel or Escape leaves the row as it was.",
   },
 
   "convert.assume": {
     title: "Assume normal or log-normal data",
     body:  "What the data of this group are taken to be when the mean and SD are estimated from the median, quartiles, " +
-           "minimum or maximum. Normal is the default. Log-normal is for values that are all above 0, with a long tail to " +
-           "the right; the mean and SD are still those of the data, not of their logarithms.\n" +
+           "width of the IQR, minimum or maximum. Normal is the default. Log-normal is for values that are all above 0, with a long tail to " +
+           "the right; the mean and SD are still those of the data, not of their logarithms. The width of the IQR cannot be used with " +
+           "log-normal: it would need q1 and q3 themselves.\n" +
            "A test looks for skewness, of the logarithms with log-normal. If it is significant, nothing is estimated, unless " +
            "you choose to estimate also then. The post-test SD of SMD paired, which changes no result, " +
            "is estimated also then, unless the post-test mean is estimated from the same values. A test that is not significant does not show that the data are normal: in a " +
-           "small group it often misses clear skewness.",
+           "small group it often misses clear skewness. With only the width of the IQR and no minimum and maximum there is no test.",
   },
 
   // ------------------------------------------------------------------ //
@@ -231,7 +235,7 @@ export const HELP = {
            "Variance: vi = 2(1−r)/n + g²/(2n). " +
            "Needs the pre-post correlation r; a blank r is taken as 0.5, with a warning. " +
            "Use it when the spread before the treatment is a meaningful yardstick. " +
-           "sd_post must be filled in, but does not change the result.",
+           "sd_post does not change the result and may be left empty; a number that is typed must be above 0.",
   },
 
   "effect.SMCC": {
@@ -1486,7 +1490,8 @@ export const HELP = {
            "with its confidence interval. The pooled estimate is a diamond spanning its CI. " +
            "A dashed prediction interval is shown when k ≥ 3, indicating where a new " +
            "study's true effect is expected to lie, with the probability set under CI width. " +
-           "A dagger (†) marks a study whose mean or SD is estimated from the median, quartiles or range.",
+           "A dagger (†) marks a study whose mean or SD is estimated from the median, quartiles or range, " +
+           "or whose median is taken as the mean.",
   },
 
   "plot.funnel": {

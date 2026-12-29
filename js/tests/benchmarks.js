@@ -3415,6 +3415,66 @@ export const BETA_BENCHMARKS = [
       tau2_unsel: 0.2800282
     },
     citation: "Colditz et al. (1994) dat.bcg. Verified against metafor selmodel(type='beta', alternative='two.sided')."
+  },
+
+  // ----------------------------------------------------------------
+  // BETA-2: random data, two-sided, k=10. mu correlates 0.81 with a and 0.58 with log(tau2), so that the SE needs exact second derivatives
+  // R: own maximisation with integrate(), second derivatives by numDeriv. tests.js also compares the SE in other orders of the studies
+  // ----------------------------------------------------------------
+  {
+    name: "Random data – beta, two-sided, correlated parameters",
+    rBlock: "BETA-2",
+    sides: 2,
+    data: [
+      { yi: 0.44187970007557714, vi: 0.04322212180887206 },
+      { yi: 0.09331159943201192, vi: 0.020597270539049 },
+      { yi: -0.09304626927813323, vi: 0.021808811416598687 },
+      { yi: 0.05267757608843404, vi: 0.03522064226736675 },
+      { yi: 0.8312302927954782, vi: 0.05522974547478229 },
+      { yi: 0.31083688692271444, vi: 0.039844806278094114 },
+      { yi: 0.0007919719883114351, vi: 0.055366988677934575 },
+      { yi: -0.010984937949501346, vi: 0.020634272560944668 },
+      { yi: 0.29420105915490324, vi: 0.05804103923557122 },
+      { yi: 0.5789764789092515, vi: 0.05854969599625584 }
+    ],
+    expected: {
+      mu:         1.08376884,
+      se_mu:      0.63402233,
+      tau2:       0.14319962,
+      a:          1.5168985,
+      b:          0.53500271,
+      se_a:       0.32684916,
+      se_b:       0.22600669,
+      LRT:        6.310491,
+      LRTdf:      2,
+      LRTp:       0.04262793
+    },
+    citation: "Random data. Own maximisation in R of the likelihood of metafor's selmodel(type='beta', alternative='two.sided')."
+  },
+
+  // ----------------------------------------------------------------
+  // BETA-3: one study is far more precise than the others, two-sided, k=7. tau2 is 0.048 without selection, but 0 here: the steps for the second derivatives
+  // must not follow the SE of the model without selection, which is 40 times that of this one
+  // R: as BETA-2. Free: mu, a and b (96, below its limit of 100). tau2 = 0 is known, as in selmodel()
+  // ----------------------------------------------------------------
+  {
+    name: "One very precise study – beta, two-sided",
+    rBlock: "BETA-3",
+    sides: 2,
+    data: [[0.52, 0.24], [0.71, 0.33], [0.45, 0.21], [0.88, 0.39], [0.60, 0.28], [0.35, 0.16], [0.02, 0.003]].map(([yi, se]) => ({ yi, vi: se * se })),
+    expected: {
+      mu:         0.02311676,
+      se_mu:      0.00281426,
+      tau2:       0,
+      a:          2.92450723,
+      b:         96.06400975,
+      se_a:       0.84965679,
+      se_b:      36.6727553,
+      LRT:       26.934036,
+      LRTdf:      2,
+      LRTp:       0.00000142
+    },
+    citation: "Made-up data. Own maximisation in R of the likelihood of metafor's selmodel(type='beta', alternative='two.sided')."
   }
 
 ];

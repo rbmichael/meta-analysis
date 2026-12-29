@@ -164,14 +164,14 @@ function selTooltip() { return d3.select(_tooltipEl); }
 
 // ── Shared D3 helpers ─────────────────────────────────────────────────────────
 
-// What a group looks like in every plot: a colour (with another marker when the colours have run out) or, in black and white, a
-// marker, which is hollow from the sixth group on.
+// What a group looks like in every plot: a colour (with another marker when the colours have run out) or, in black and white, one of
+// 8 markers, filled for the groups 1 to 8 and hollow for 9 to 16, then from the start again.
 // i: 0-based index of the group in dataset order, -1 for a study without a group
 const NO_GROUP = "No group";
 const groupColor  = (T, i) => T.useBwShapes ? T.fg : i < 0 ? T.fgSubtle : T.groupColors[i % T.groupColors.length];
 const groupSymbol = (T, i) => {
-  const hollow = T.useBwShapes && i >= 5 && Math.floor(i / 5) % 2 === 1;
-  return { index: T.useBwShapes ? i : i < 0 ? 0 : Math.floor(i / T.groupColors.length), fill: hollow ? T.bg : groupColor(T, i), stroke: hollow ? T.fg : T.bgSurface };
+  const hollow = T.useBwShapes && i % 16 >= 8;
+  return { index: T.useBwShapes ? i % 16 : i < 0 ? 0 : Math.floor(i / T.groupColors.length), fill: hollow ? T.bg : groupColor(T, i), stroke: hollow ? T.fg : T.bgSurface };
 };
 
 // A study with a large residual: another colour or, in black and white, hollow
@@ -495,13 +495,36 @@ function initSvg(selector, ariaLabel, T) {
   return svg;
 }
 
-// Returns a D3 symbol path string for BW-mode group differentiation.
-// groupIdx — 0-based group index (cycles through the markers); -1 for a study without a group (a star)
+// Markers that D3 does not have; `size` is their area, as for its own
+const symbolTriangleDown = {
+  draw(context, size) {
+    const h = Math.sqrt(size / (3 * Math.sqrt(3)));
+    context.moveTo(0, 2 * h);
+    context.lineTo(-Math.sqrt(3) * h, -h);
+    context.lineTo(Math.sqrt(3) * h, -h);
+    context.closePath();
+  },
+};
+const symbolBowTie = {                                  // two triangles, tip to tip, in a square of twice their area
+  draw(context, size) {
+    const a = Math.sqrt(size / 2);
+    for (const side of [-a, a]) {
+      context.moveTo(0, 0);
+      context.lineTo(side, -a);
+      context.lineTo(side, a);
+      context.closePath();
+    }
+  },
+};
+
+// Returns a D3 symbol path string: the marker of a group (8 of them, repeating).
+// groupIdx — 0-based; -1 for a study without a group (a star)
 // size     — approximate area in px² (default 64 ≈ r 5 circle)
 function bwSymbolPath(groupIdx, size = 64) {
   const markers = [
     d3.symbolCircle, d3.symbolSquare, d3.symbolTriangle,
-    d3.symbolDiamond, d3.symbolCross,
+    d3.symbolDiamond, d3.symbolCross, symbolTriangleDown,
+    d3.symbolWye, symbolBowTie,
   ];
   return d3.symbol().type(groupIdx < 0 ? d3.symbolStar : markers[groupIdx % markers.length]).size(size)();
 }
@@ -1309,7 +1332,7 @@ export function drawForest(studies, m, options = {}) {
   if (hasMarked) svg.append("text").attr("class", "estimate-note")
     .attr("x", 8).attr("y", L.totalH - 5)
     .style("font-size", L.annotFontSize).style("font-family", T.fontFamily)
-    .attr("fill", T.fgMuted).text(forestEstimateNote(profile));
+    .attr("fill", T.fgMuted).text(forestEstimateNote(profile, pageStudies.filter(d => marked.has(d))));
   const hY = L.headerH / 2 + 5;
   forestDrawColumnHeaders(ctx, separators, hY);
   forestDrawAnnotations(ctx, pageStudies, yPos, studyCrit, m, showFE, showRE, showBoth, feCiLow, feCiHigh, hY, widthCiLabel, m.isGLMM ? null : weights, isLastPage);

@@ -1,6 +1,6 @@
 // =============================================================================
 // ui-convert.js — the window for what a study reports in place of a mean or SD: an SE, a CI, or a median with quartiles
-// and/or minimum and maximum. For the effect types with `groups` (profiles.js).
+// (or the width of the IQR) and/or minimum and maximum. For the effect types with `groups` (profiles.js).
 //
 // It opens from the button of a row, and from a calculated cell (click or Enter). Its n, mean and SD are those of the
 // row's cells; the rest is the row's summary (row._summary, see ui-state.js). Nothing is changed before Apply or
@@ -10,7 +10,7 @@
 // =============================================================================
 
 import { getProfile } from "../core/profiles.js";
-import { SOURCES, SUMMARY_FIELDS } from "../core/convert.js";
+import { isEstimate, SOURCES, SUMMARY_FIELDS } from "../core/convert.js";
 import { fmt, fmtEst, fmtSE } from "../core/format.js";
 import { cellNumber, isMissingText } from "./ui-settings.js";
 import { convertTexts, tableType, typedValue, typeInCell } from "./ui-state.js";
@@ -48,7 +48,7 @@ function groupMarkup(group, id, sharedN) {
     <div class="convert-row convert-wide">${fields("se", "lo", "hi")}
       <label class="convert-field">${NAMES.level}<select id="${id}-level" aria-label="${named(NAMES.level)}">${options(LEVELS)}</select></label>
     </div>
-    <div class="convert-row convert-quantiles">${fields("min", "q1", "med", "q3", "max")}</div>
+    <div class="convert-row convert-quantiles">${fields("min", "q1", "med", "q3", "iqr", "max")}</div>
     <div class="convert-assume">
       <label>Assume <select id="${id}-dist" aria-label="${named("Assume")}">${options(DISTRIBUTIONS)}</select></label>
       <button type="button" class="help-btn" data-help="convert.assume" aria-label="Help: ${HELP_LABELS["convert.assume"]}" aria-description="" title="Help">?</button>
@@ -87,35 +87,38 @@ const asText = texts => texts ? JSON.stringify(Object.entries(texts).sort()) : "
 function resultLines({ group, cellEls, els }) {
   const cells = Object.fromEntries(Object.entries(cellEls).map(([what, el]) => [what, el.value]));
   const summary = summaryOf(els), result = convertTexts(group, cells, summary), needed = group.mean ? ["mean", "sd"] : ["sd"];
+  const unused = group.notUsed === "sd";             // then an empty SD is nothing to ask for
+  const asked = unused && isMissingText(cells.sd) ? needed.filter(key => key !== "sd") : needed;
 
   // Nothing but the mean, SD and n of the row
   if (!holdsSummary(summary) && (!result.problem || isMissingText(cells.n))) {
-    const what = group.mean ? "mean and SD" : "SD";
-    return [[needed.every(key => !isMissingText(cells[key]))
-      ? `Nothing to calculate: the ${what} ${group.mean ? "are" : "is"} reported.`
-      : `Enter the ${what}, or what ${group.mean ? "they" : "it"} can be calculated from.`]];
+    const what = !group.mean ? "SD" : asked.includes("sd") ? "mean and SD" : "mean", many = what === "mean and SD";
+    return [[asked.every(key => !isMissingText(cells[key]))
+      ? `Nothing to calculate: the ${what} ${many ? "are" : "is"} reported.`
+      : `Enter the ${what}, or what ${many ? "they" : "it"} can be calculated from.`]];
   }
 
   const lines = [];
   if (result.problem) lines.push([`No result: ${result.problem}${/[.!?]$/.test(result.problem) ? "" : "."}`, "problem"]);
   else for (const key of needed) {
     const from = result[`${key}From`], name = NAMES[key];
-    if (!from) lines.push([key === "mean"
-      ? "No mean: enter it, the limits of a CI, or the median with quartiles or the minimum and maximum."
-      : "No SD: enter it, the SE, the limits of a CI, or quartiles or the minimum and maximum.", "problem"]);
+    if (!from && key === "sd" && unused) lines.push(["No SD: these values give none. This effect type does not use it."]);
+    else if (!from) lines.push([key === "mean"
+      ? "No mean: enter it, the limits of a CI, or the median with the quartiles, the width of the IQR, or the minimum and maximum."
+      : "No SD: enter it, the SE, the limits of a CI, the quartiles, the width of the IQR, or the minimum and maximum.", "problem"]);
     else {
       const value = from === "reported" ? cells[key].trim() : key === "mean" ? fmtEst(result.mean, result.sd) : fmtSE(result.sd);
       lines.push([`${name} ${value}, ${SOURCES[from]}.`]);
     }
   }
 
-  const estimated = !result.problem && needed.some(key => result[`${key}From`] === "quantiles"), log = result.dist === "lognormal";
+  const estimated = !result.problem && needed.some(key => isEstimate(result[`${key}From`])), log = result.dist === "lognormal";
   if (result.skew) {
     const { t, crit, significant } = result.skew;
     // An SD that the effect type does not use is estimated whatever the test says (needsSD in convert.js): nothing can be far off then
-    const unused = group.notUsed === "sd" && result.meanFrom !== "quantiles";
+    const harmless = unused && !isEstimate(result.meanFrom);
     const meaning = !significant ? `Not significant. This does not show that the data are ${log ? "log-normal" : "normal"}.`
-      : `Significant: the ${log ? "logarithms of the data" : "data"} are skewed.${!estimated ? "" : unused ? " This SD changes no result." : " Estimated anyway, so the result can be far off."}`;
+      : `Significant: the ${log ? "logarithms of the data" : "data"} are skewed.${!estimated ? "" : harmless ? " This SD changes no result." : " Estimated anyway, so the result can be far off."}`;
     lines.push([`Skewness test${log ? " of the logarithms" : ""}: value ${fmt(t)}, critical value ${fmt(crit)}. ${meaning}`]);
   } else if (estimated && !result.warning) {          // a warning says why there is none
     lines.push([`Not tested for skewness: ${"med" in result.values ? "these values give no test" : "the test needs the median"}.`]);

@@ -426,6 +426,27 @@ name <- "one cluster far from the others"
 datasets[[length(datasets) + 1]] <- list(name = name, kind = "very unequal variances in a cluster", source = "made by a search", design = NULL, levels = NULL, lonely = NULL, data = as.list(d),
   cases = list(rma_case(name, "x", "regression", d, ~ x, c("intercept", "x"), list(QM = 2), extra = list(moderators = list(list(key = "x", type = "continuous")), interactions = list()))))
 
+# ---- One very large cluster ----
+# The app calculates CR2 in another way for a cluster of more than 100 effects, if it does not (almost) alone determine a coefficient: largeCluster() in js/stats/robust.js.
+# "150": variances up to 1e5 times apart, and tau2 = 0 for the pooled effect (drawn until it is), so that its weights are too. "300": up to 3e3 times apart, with heterogeneity.
+large <- function(C, n, L, orders, tau2) {
+  repeat {
+    d <- make(C, "given", "unequal", within = TRUE, L = L, n = replace(sample(1:4, C, TRUE), 2, n))
+    d$vi <- signif(10^runif(nrow(d), -.5 - orders, -.5), 6)
+    d$yi <- signif(.3 + rnorm(C, 0, if (tau2) .3 else 0)[d$cluster] + rnorm(nrow(d), 0, sqrt(d$vi)), 8)
+    if ((rma_fit(d$yi, d$vi, NULL)$tau2 > 0) == tau2) return(d)
+  }
+}
+dataset("large cluster, 150", "one very large cluster", "made by this script", large(10, 150, 2, 5, FALSE), letters[1:2], dummies = "gb")
+dataset("large cluster, 300", "one very large cluster", "made by this script", large(16, 300, 3, 3.5, TRUE), letters[1:3], dummies = c("gb", "gc"))
+# Here the app must not go that way: level b occurs in the large cluster only (cases with g), and the large cluster almost alone determines the slope of x, which is nearly the
+# same in all others (cases with x)
+alone("large cluster, lonely", "level b only in cluster 4, which has 150 effects", 9, 2, "b", 4, replace(sample(1:4, 9, TRUE), 4, 150))
+d <- large(10, 150, 2, 2, TRUE); d$x <- ifelse(d$cluster == 2, d$x, round(1 + rnorm(nrow(d), 0, 1e-3), 6))
+name <- "large cluster far from the others"
+datasets[[length(datasets) + 1]] <- list(name = name, kind = "one very large cluster", source = "made by this script", design = NULL, levels = NULL, lonely = NULL, data = as.list(d[c("cluster", "yi", "vi", "x")]),
+  cases = list(rma_case(name, "x", "regression", d, ~ x, c("intercept", "x"), list(QM = 2), extra = list(moderators = list(list(key = "x", type = "continuous")), interactions = list()))))
+
 out <- file.path("js", "tests", "crosscheck_cluster.json")
 write_json(list(meta = list(clubSandwich = as.character(packageVersion("clubSandwich")), robumeta = as.character(packageVersion("robumeta")),
                             metafor = as.character(packageVersion("metafor")), metadat = as.character(packageVersion("metadat")),
