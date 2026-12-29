@@ -53,19 +53,34 @@ const PARTIAL = [10.86368194, 10.45318192, 10.35844598, 10.57647549, 10.68988101
 //                    r <- rma(yi, vi, mods = ~ dose + I(dose^2), data = d, test = "knha", level = 90); predict(r, newmods = cbind(dose = x, "I(dose^2)" = x^2))
 //   partial          what the moderator alone adds to the partial residuals: coef(r)["year"] * x; its band is as wide as that of the regression: p <- predict(r, …);
 //                    coef(r)["year"] * x + c(p$ci.lb, p$ci.ub) - p$pred
+//   thresholds       of the influence plot, at x = 2/k and y = 4/k: k = 13 (groups), 6 (fisher)
+//   means            of the points of the Baujat plot, which are those of the fixed-effect model: pdf(NULL); a <- baujat(rma(yi, vi, data = d, method = "EE"));
+//                    x = mean(a$x) and y = mean(a$y)
+//   contours         of the funnel, around 0: a study between the borders ± z * s has a two-sided p-value of 0.10, 0.05 or 0.01; z <- qnorm(c(.95, .975, .995))
+//   RR               r <- rma(measure = "RR", ai = c(9, 8, 6, 5), bi = c(1, 0, 1, 1), ci = c(1, 1, 0, 2), di = c(9, 7, 8, 6)); 100 * pmin(exp(coef(r)) * p, 1)
+// The right axis of the radial plot has no numbers here: each of its ticks must stand where a line from the origin with the effect at the tick reaches the right
+// edge (`right` in plots()).
 const FUNNEL = {
   groups: { line: { along: "y", at: [[0.1, -0.3916], [0.2, -0.6262], [0.4, -1.0952], [0.6, -1.5643]], ends: [0.0633, 0.7309] },
     curve: { along: "y", at: [[0.1, -0.4034], [0.2, -0.4777], [0.4, -0.7749], [0.6, -1.2704]], ends: [0.0633, 0.7309] } },
   fisher: { line: { along: "y", at: [[0.13, 1.2337], [0.16, 0.9638], [0.2, 0.6040]], ends: [0.1140, 0.2132] },
     curve: { along: "y", at: [[0.13, 1.2315], [0.16, 1.0014], [0.2, 0.6207]], ends: [0.1140, 0.2132] } },
 };
-const funnels = ({ line, curve }) => {
+// `ses`: the SEs at which the borders of the contours are looked at
+const funnels = ({ line, curve }, ses) => {
   const both = [{ name: "FAT-PET", key: "FAT-PET", ...line }, { name: "PEESE", key: "PEESE", ...curve }];
-  return { "funnel": both, "funnel with contours": both };
+  const borders = [["0.10", 1.644854], ["0.05", 1.959964], ["0.01", 2.575829]].map(([p, z]) => ({ name: `contour of p = ${p}`, along: "y", at: ses.map(se => [se, -z * se, z * se]) }));
+  return { "funnel": both, "funnel with contours": [...both, ...borders] };
 };
+// The lines at 2/k and 4/k of the influence plot, and at the means of the Baujat plot: [the x of the upright line, the y of the flat one], then where to look
+const cross = (names, [x, y], xs, ys) => [{ name: names[0], along: "y", at: ys.map(v => [v, x]) }, { name: names[1], at: xs.map(u => [u, y]) }];
+const thresholds = (k, xs, ys) => cross(["x = 2/k", "y = 4/k"], [2 / k, 4 / k], xs, ys);
+const means = (at, xs, ys) => cross(["mean of x", "mean of y"], at, xs, ys);
 const LINES = {
   groups: {
-    ...funnels(FUNNEL.groups),
+    ...funnels(FUNNEL.groups, [0.2, 0.4, 0.6]),
+    "influence": thresholds(13, [0.02, 0.1, 0.2], [0.1, 0.25, 0.4]),
+    "Baujat": means([12.5511, 3.9971], [5, 20, 50], [5, 20, 40]),
     "Q-Q": [{ name: "quartiles", key: "line through the quartiles", at: [[-1.5, -2.2589], [0, -0.0917], [1, 1.3530]] }, { name: "x = 0", along: "y", at: [[-1, 0], [0, 0], [1, 0]] }, { name: "y = 0", at: [[-1, 0], [0, 0], [1, 0]] }],
     "radial": [{ name: "fixed effect", key: "fixed-effect estimate", at: [[2, -0.8723], [8, -3.4891], [14, -6.1059]] }, { name: "+2", key: "±2", at: [[2, 1.1277], [8, -1.4891], [14, -4.1059]] },
       { name: "−2", key: "±2", at: [[2, -2.8723], [8, -5.4891], [14, -8.1059]] }, { name: "y = 0", at: [[2, 0], [8, 0], [14, 0]] }],
@@ -75,7 +90,9 @@ const LINES = {
     "bubble with residuals": [{ name: "partial", at: [[1950, 10.6391], [1965, 10.7209], [1980, 10.8028]] }, { name: "band", at: [[1950, 10.0862, 11.1919], [1965, 10.4764, 10.9654], [1980, 10.4234, 11.1821]] }],
   },
   fisher: {
-    ...funnels(FUNNEL.fisher),
+    ...funnels(FUNNEL.fisher, [0.1, 0.15, 0.2]),
+    "influence": thresholds(6, [0.05, 0.2, 0.5], [0.1, 0.5, 1]),
+    "Baujat": means([17.9222, 5.4007], [2, 20, 45], [2, 10, 18]),
     "Q-Q": [{ name: "quartiles", key: "line through the quartiles", at: [[-1, -1.1415], [0, -0.0383], [1, 1.0649]] }, { name: "x = 0", along: "y", at: [[-1, 0], [0, 0], [1, 0]] }, { name: "y = 0", at: [[-1, 0], [0, 0], [1, 0]] }],
     "radial": [{ name: "fixed effect", key: "fixed-effect estimate", at: [[1, 1.0841], [5, 5.4207], [8, 8.6731]] }, { name: "+2", key: "±2", at: [[1, 3.0841], [5, 7.4207], [8, 10.6731]] },
       { name: "−2", key: "±2", at: [[1, -0.9159], [5, 3.4207], [8, 6.6731]] }, { name: "y = 0", at: [[1, 0], [5, 0], [8, 0]] }],
@@ -83,6 +100,8 @@ const LINES = {
       { name: "y = 0", at: [[20, 0], [45, 0], [60, 0]] }],
   },
   risk: { "L'Abbé": [{ name: "pooled effect", key: "RE RD = 0.755", at: [[5, 80.4784], [15, 90.4784], [22, 97.4784], [60, 100]] }, { name: "no effect", key: "no effect", at: [[5, 5], [15, 15], [60, 60]] }] },
+  ratio: { "L'Abbé": [{ name: "pooled effect", key: "RE RR = 5.386", at: [[5, 26.9285], [10, 53.8571], [15, 80.7856], [30, 100], [60, 100]] },
+    { name: "no effect", key: "no effect", at: [[5, 5], [15, 15], [60, 60]] }] },
 };
 const LONG = [
   "Consortium for the Long-Term Evaluation of Multicentre Vaccination Programmes in Sub-Saharan Africa 2004",
@@ -134,6 +153,7 @@ export const DATA = {
   squared:  counts("ZR2", [[0.001, 20], [0.02, 30], [0.15, 40], [0.05, 25], [0.01, 60]]),
   squares:  counts("R2", [[0.001, 20], [0.02, 30], [0.15, 40], [0.05, 25], [0.01, 60]]),
   risk:     { type: "RD", rows: [[9, 1, 1, 9], [8, 0, 1, 7], [6, 1, 0, 8], [5, 1, 2, 6]].map(([a, b, c, d], i) => ({ label: `Study ${i + 1}`, a, b, c, d })) },
+  ratio:    { type: "RR", rows: [[9, 1, 1, 9], [8, 0, 1, 7], [6, 1, 0, 8], [5, 1, 2, 6]].map(([a, b, c, d], i) => ({ label: `Study ${i + 1}`, a, b, c, d })) },
   arcsine:  { type: "AS", rows: [[9, 1, 1, 9], [8, 0, 0, 7], [6, 1, 2, 8]].map(([a, b, c, d], i) => ({ label: LONG[[0, 1, 4][i]], a, b, c, d })) },
   alpha:    { type: "AHW", rows: [[0.99, 8, 5], [0.9, 4, 5], [0.7, 3, 6], [0.98, 10, 4]].map(([alpha, k, n], i) => ({ label: LONG[[0, 4, 2, 6][i]], alpha, k, n })) },
   hospitals: { type: "OR", rows: Array.from({ length: 65 }, (_, i) => ({ label: `Trial ${i + 1}`, a: 5 + (i * 7) % 20, b: 30, c: 8 + (i * 5) % 15, d: 25 + i % 9, group: `Hospital number ${i + 1}` })) },
@@ -172,7 +192,8 @@ const blom = list => list.map((v, i) => [v, normalQuantile((i + 0.625) / (list.l
 //             end ticks; diamond [estimate, low, high]; `below`: the text is so many px below the row; without a name, the row of the only polygon
 //   upright   the vertical lines through the plot; `reference`: is one of them "no effect"?
 //   curve, shaded, level, dots, cloud    for likelihoods, densities and GOSH
-//   traces    see LINES: every line and band in the plot area, without the middle and the sides of a funnel
+//   traces    see LINES: every line and band in the plot area, without the middle and the sides of a funnel and the background of its contours
+//   right     the radial plot: from the number at a tick of the right axis to the analysis scale
 function plots(name, theme, page) {
   const { all, m, mIV, profile, input: studies, type, ...r } = analysis(name);
   const alpha = DATA[name].opts?.alpha ?? OPTIONS.alpha, t = { theme, page, alpha, ciLabel: `${Math.round(100 * (1 - alpha))}% CI` }, iv = mIV ?? m, forest = { profile, pooledDisplay: "Both", ciMethod: "KH", ...t };
@@ -208,8 +229,8 @@ function plots(name, theme, page) {
     r.blupResult && ["BLUP", "blupPlot", () => P.drawBlupPlot(r.blupResult, profile, t), { ...intervals, upright: [r.blupResult.mu], at: ofStudy(onPage([...r.blupResult.studies].sort((a, b) => b.yi - a.yi)), d => d.blup),
       rows: onPage([...r.blupResult.studies].sort((a, b) => b.yi - a.yi)).map(s => ({ name: s.label, lines: [limits(s), [s.ci_lb, s.ci_ub], [s.yi, s.blup].sort((a, b) => a - b)], ticks: [s.ci_lb, s.ci_ub], marks: [s.yi, s.blup] })) }],
     ["Q-Q", "qqPlot", () => P.drawQQPlot(r.qqResiduals, r.qqLabels, t), { x: same, y: same, at: qq.length > 2 ? qq : [] }],
-    ["radial", "radialPlot", () => P.drawRadialPlot(studies, iv, profile, t), { x: same, y: same, at: ofStudy(studies, s => 1 / se(s), s => s.yi / se(s)) }],
-    ["OR", "RD"].includes(type) && ["L'Abbé", "labbePlot", () => P.drawLabbe(studies, m, profile, { type, ...t }), { x: same, y: same, at: rows.map(s => [s.label, 100 * s.c / (s.c + s.d), 100 * s.a / (s.a + s.b)]) }],
+    ["radial", "radialPlot", () => P.drawRadialPlot(studies, iv, profile, t), { x: same, y: same, at: ofStudy(studies, s => 1 / se(s), s => s.yi / se(s)), right: effect }],
+    ["OR", "RR", "RD"].includes(type) && ["L'Abbé", "labbePlot", () => P.drawLabbe(studies, m, profile, { type, ...t }), { x: same, y: same, at: rows.map(s => [s.label, 100 * s.c / (s.c + s.d), 100 * s.a / (s.a + s.b)]) }],
     ["cumulative forest", "cumulativePlot", () => P.drawCumulativeForest(r.cumResults, profile, t), { ...intervals, upright: [], rows: onPage(steps).map(s => ({ name: s.addedLabel, lines: Number.isNaN(s.ciLow) ? [] : [[s.ciLow, s.ciHigh]],
       ...(s === steps.at(-1) ? { diamond: [s.RE, s.ciLow, s.ciHigh] } : { marks: Number.isFinite(s.RE) ? [s.RE] : [] }) })) }],
     ["cumulative funnel", "cumulativeFunnelPlot", () => P.drawCumulativeFunnel(r.cumulativeStudies, r.cumResults, profile, last, t), { ...funnel, at: ofStudy(r.cumulativeStudies ?? [], yi, se), upright: [steps.at(-1)?.RE], arms: steps.at(-1)?.RE }],
@@ -372,7 +393,7 @@ function checkShapes(svg, where, { px, py, edges, sides, say, off }) {
     const crossings = (points, i, u) => points.slice(1).flatMap((q, j) => { const p = points[j]; return (p[i] <= u) === (q[i] <= u) ? [] : [p[1 - i] + (u - p[i]) / (q[i] - p[i]) * (q[1 - i] - p[1 - i])]; }).sort((a, b) => a - b);
     const drawn = [...segments.filter(l => l.plain).map(l => ({ el: l.el, at: [l.from, l.to] })),
       ...inPlot('path[fill="none"]:not(.domain):not([transform])').map(p => ({ el: p, at: pathPoints(p).map(([u, v]) => place(p, u, v)) })),
-      ...(where.traces.some(t => t.at[0].length > 2) ? inPlot('path[stroke="none"][clip-path]').map(p => ({ el: p, at: [...pathPoints(p), pathPoints(p)[0]].map(([u, v]) => place(p, u, v)) })) : []),
+      ...(where.traces.some(t => t.at[0].length > 2) ? inPlot('path[stroke="none"][clip-path]').filter(p => !/[hv]/.test(p.getAttribute("d"))).map(p => ({ el: p, at: [...pathPoints(p), pathPoints(p)[0]].map(([u, v]) => place(p, u, v)) })) : []),
     ].filter(({ at }) => at.some(p => p[1] > sides[0] - 1) && at.some(p => p[0] < edges[1] - 1));   // not the keys of a legend, nor the right axis of the radial plot
     const wanted = where.traces.map(({ name, key, along = "x", at, ends }) => {
       const i = along === "y" ? 1 : 0, [on, to] = (i ? [py, px] : [px, py]).map(axis => v => axis(v) - HALF);
@@ -396,6 +417,15 @@ function checkShapes(svg, where, { px, py, edges, sides, say, off }) {
       else if (look(key) !== look(el)) wrong(`${look(el)}, but in the legend ${look(key)}`);
     }
     if (drawn.length !== wanted.length) say(`${drawn.length} lines and bands instead of ${wanted.length}`);
+  }
+
+  if (where.right) {
+    // The right edge is at u on the x axis; the line from the origin with the effect θ is there at θu
+    const u = (edges[1] - px(0)) / (px(1) - px(0)), HALF = devicePixelRatio > 1 ? 0 : 0.5;
+    const labels = [...svg.querySelectorAll("text.tick-label")], wanted = labels.map(t => [py(where.right(parseFloat(t.textContent.replace("−", "-").replace(/,/g, ""))) * u) - HALF]);
+    if (labels.length < 2) say(`${labels.length} ticks on the right axis`);
+    compare("ticks of the right axis", flat.filter(l => !off(l.at[0], edges[1] - HALF) && l.at[1] - l.at[0] < 6).map(l => [l.y]), wanted);
+    compare("numbers of the right axis", labels.map(t => [place(t, t.x.baseVal[0].value, t.y.baseVal[0].value - 4)[1]]), wanted);
   }
 
   if (!where.rows) return;
