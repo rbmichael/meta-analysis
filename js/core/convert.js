@@ -98,13 +98,16 @@ function backTransformed(form, logs, n) {
 function contradiction({ mean, se, lo, hi, level, min, q1, med, q3, max, iqr, dist }) {
   if (dist !== "normal" && dist !== "lognormal") return `“${dist}” is not a distribution that can be assumed: choose normal or lognormal.`;
   if (has(min) !== has(max)) return "Enter both the minimum and the maximum, or neither.";
-  if (has(iqr) && (has(q1) || has(q3))) return "Enter q1 and q3, or the width of the IQR, not both.";
+  if (has(iqr) && has(q1) !== has(q3)) return "Enter both q1 and q3, or only the width of the IQR.";
   if (has(q1) !== has(q3)) return "Enter both q1 and q3, or neither.";
   if (has(lo) !== has(hi)) return "Enter both limits of the CI, or neither.";
   if ([min, q1, med, q3, max].filter(has).some((x, i, all) => i && x < all[i - 1])) return "The values must be in this order: minimum ≤ q1 ≤ median ≤ q3 ≤ maximum.";
   if (iqr < 0) return "The width of the IQR cannot be below 0.";
-  // Where the quartiles are is not known, so med ± iqr / 2 may be outside minimum to maximum. 0.3 − 0.1 is just below 0.2 for a computer
-  if (iqr > max - min + 4 * Number.EPSILON * Math.max(Math.abs(min), Math.abs(max))) return "The width of the IQR cannot be above the maximum minus the minimum.";
+  // 0.3 − 0.1 is just below 0.2 for a computer
+  const rounding = (a, b) => 4 * Number.EPSILON * Math.max(Math.abs(a), Math.abs(b));
+  if (Math.abs(iqr - (q3 - q1)) > rounding(q1, q3)) return "The width of the IQR is not q3 minus q1. Correct it, or leave it out.";
+  // Where the quartiles are is not known, so med ± iqr / 2 may be outside minimum to maximum
+  if (iqr > max - min + rounding(min, max)) return "The width of the IQR cannot be above the maximum minus the minimum.";
   if (has(se) && se <= 0) return "The SE must be above 0.";
   if (has(lo)) {
     if (lo >= hi) return "The lower limit of the CI must be below the upper limit.";
@@ -123,8 +126,8 @@ function contradiction({ mean, se, lo, hi, level, min, q1, med, q3, max, iqr, di
  *   mean = typed, else the middle of the CI, else from the quantiles, or the median itself if only the width of the IQR is known beside it
  *
  * All values are numbers; one that was not given is NaN (or left out).
- *   iqr        width of the IQR, q3 − q1, for a study that does not report q1 and q3 themselves: not together with one of them, and not with
- *              "lognormal". Counts as one of the quantiles below
+ *   iqr        width of the IQR, q3 − q1, for a study that does not report q1 and q3 themselves: not with "lognormal". Counts as one of the
+ *              quantiles below. Beside q1 and q3 it must be q3 − q1, and is then not used
  *   level      of the CI, in %: 90, 95 or 99. Needed with a CI: that a blank one means 95 is up to the caller, who can tell blank from wrong
  *   dist       "normal" (also if left out or "") or "lognormal": assumed for the quantiles
  *   anyway     true: estimate also if the test for skewness is significant
@@ -154,6 +157,7 @@ export function convertGroup({ mean = NaN, sd = NaN, n = NaN, se = NaN, lo = NaN
 
   const wrong = contradiction({ mean, se, lo, hi, level, min, q1, med, q3, max, iqr, dist: dist || "normal" });
   if (wrong) return no(wrong);
+  if (has(q1)) iqr = NaN;   // it says nothing new
 
   const values = { min, q1, med, q3, max }, given = Object.values(values).filter(has), log = dist === "lognormal", positive = given.every(x => x > 0);
   const form = has(iqr) ? has(min) ? CASES.rangeAndWidth : CASES.width : has(min) ? has(q1) ? CASES.all : CASES.range : has(q1) ? CASES.quartiles : null;

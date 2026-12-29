@@ -116,7 +116,7 @@ export const HELP = {
            "A test looks for skewness, of the logarithms with log-normal. If it is significant, nothing is estimated, unless " +
            "you choose to estimate also then. The post-test SD of SMD paired, which changes no result, " +
            "is estimated also then, unless the post-test mean is estimated from the same values. A test that is not significant does not show that the data are normal: in a " +
-           "small group it often misses clear skewness. With the width of the IQR and no minimum and maximum there is no test.",
+           "small group it often misses clear skewness. With only the width of the IQR and no minimum and maximum there is no test.",
   },
 
   // ------------------------------------------------------------------ //

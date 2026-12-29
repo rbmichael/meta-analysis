@@ -265,14 +265,24 @@ for (let bits = 0; bits < 2 ** others.length; bits++) for (const dist of ["norma
 }
 
 // The reasons. What contradicts itself is refused, also if nothing is needed from it
-const width = { med: 5, iqr: 4, n: 40 }, five5 = { min: 1, med: 5, max: 10, iqr: 4, n: 40 }, NOT_BOTH = /^Enter q1 and q3, or the width of the IQR, not both\.$/, TOO_WIDE = /^The width of the IQR cannot be above the maximum minus the minimum\.$/;
+const width = { med: 5, iqr: 4, n: 40 }, five5 = { min: 1, med: 5, max: 10, iqr: 4, n: 40 }, ONE_ONLY = /^Enter both q1 and q3, or only the width of the IQR\.$/, OTHER_WIDTH = /^The width of the IQR is not q3 minus q1\. Correct it, or leave it out\.$/, TOO_WIDE = /^The width of the IQR cannot be above the maximum minus the minimum\.$/;
 claim("the starting points of the next checks are fine", [width, five5].every(x => convertGroup(x).problem === null));
 claim("the names of the sources", SOURCES.median === "the median, taken as the mean" && SOURCES.quantiles === "estimated from the median, quartiles or range", SOURCES);
-for (const [extra, name] of [[{ q1: 3, q3: 7 }, "q1 and q3"], [{ q1: 3 }, "q1"], [{ q3: 7 }, "q3"]]) for (const base of [width, five5]) {
+for (const [extra, name, NOT_BOTH] of [[{ q1: 3, q3: 7.1 }, "another q1 and q3", OTHER_WIDTH], [{ q1: 3 }, "q1", ONE_ONLY], [{ q3: 7 }, "q3", ONE_ONLY]]) for (const base of [width, five5]) {
   reason(`a width beside ${name}`, { ...base, ...extra }, NOT_BOTH);
   reason(`  also with a typed mean and SD`, { ...base, ...extra, mean: 5, sd: 3 }, NOT_BOTH, { mean: 5, sd: 3 });
   reason(`  also for an SD that is not used`, { ...base, ...extra, mean: 5, needsSD: false }, NOT_BOTH, { mean: 5 });
 }
+reason("a width below 0 beside q1 and q3", { ...quartiles, iqr: -4 }, /^The width of the IQR cannot be below 0\.$/);
+// A width that is q3 − q1 says nothing new: everything as without it, with log-normal data too. 7.2 − 3.1 is not 4.1 for a computer
+let beside = 0;
+for (const { name, values, normal } of groups) if ("q1" in values && "q3" in values && normal) for (const dist of ["normal", "lognormal"]) for (const anyway of [false, true]) {
+  const input = { ...values, dist, anyway }, alone = convertGroup(input), got = convertGroup({ ...input, iqr: values.q3 - values.q1 });
+  claim(`${name}, n = ${values.n}, ${dist}: the same with the width beside q1 and q3`, JSON.stringify(got) === JSON.stringify(alone), got);
+  beside++;
+}
+claim("many groups with the width beside q1 and q3", beside > 1000, beside);
+for (const [q1, q3, iqr] of [[3.1, 7.2, 4.1], [0.1, 0.3, 0.2], [100.1, 100.3, 0.2], [-0.3, -0.1, 0.2]]) claim(`${iqr} is ${q3} − ${q1}`, convertGroup({ q1, q3, iqr, n: 40 }).problem === null && convertGroup({ q1, q3, iqr: iqr + 0.0001, n: 40 }).problem !== null);
 for (const base of [width, five5]) reason("a width below 0", { ...base, iqr: -4 }, /^The width of the IQR cannot be below 0\.$/);
 reason("a width above maximum − minimum", { ...five5, iqr: 9.01 }, TOO_WIDE);
 reason("  also with a typed mean and SD", { ...five5, iqr: 9.01, mean: 5, sd: 3 }, TOO_WIDE, { mean: 5, sd: 3 });

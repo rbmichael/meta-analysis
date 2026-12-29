@@ -693,7 +693,8 @@ same("the name of each cell says where its value is from", ["m1", "sd1", "m2", "
 chk("  the cells are calculated, and say so", ["m1", "sd1", "m2", "sd2"].every(c => at(1, c).readOnly) && at(1, "m1").dataset.from === "median" && at(1, "m1").value === "5.000" && at(1, "m2").dataset.from === "median", `${state(at(1, "m1"))} ${state(at(1, "m2"))}`);
 same("  the warnings", messages().filter(m => /width/.test(m)), [`s: group 1: ${ONLY_SYMMETRIC}`, `s: group 2: ${ONLY_SYMMETRIC}`]);
 for (const [what, study, want] of [
-  ["q1, q3 and a width", md({ 1: { ...Q, iqr: "4" } }), "s: group 1: Enter q1 and q3, or the width of the IQR, not both."],
+  ["q1, q3 and another width", md({ 1: { ...Q, iqr: "4" } }), "s: group 1: The width of the IQR is not q3 minus q1. Correct it, or leave it out."],
+  ["q1 and a width", md({ 1: { q1: "3", med: "5", iqr: "4" } }), "s: group 1: Enter both q1 and q3, or only the width of the IQR."],
   ["a width that is no number", md({ 1: { med: "5", iqr: "3-7" } }), "s: group 1: width of the IQR: “3-7” is not a number."],
   ["a width below 0", md({ 1: { med: "5", iqr: "-1" } }), "s: group 1: The width of the IQR cannot be below 0."],
   ["a width of 0", md({ 1: { med: "5", iqr: "0" } }), "s: group 1: The width of the IQR is 0, so the SD would be 0."],
@@ -1094,12 +1095,12 @@ choose("previewEffectType", "MN");
 same("beside complete means and SDs: iqr is a moderator", [marks("±"), marks("~"), note()], [[], ["iqr"], [`${AS_MODERATORS("mean and SD")}iqr.`]]);
 $("previewCancel").click();
 await blank();
-await give("study,m1,sd1,n1,m2,sd2,n2,q1_1,med_1,q3_1,iqr_1\nA,,,40,4,2,38,3,5,7,4\nB,,,30,4,2,28,2,5,8,6");
+await give("study,m1,sd1,n1,m2,sd2,n2,q1_1,med_1,q3_1,iqr_1\nA,,,40,4,2,38,3.1,5,7.2,4.1\nB,,,30,4,2,28,2,5,8,5\nC,,,40,4,2,38,3.1,5,7.2,");
 chk("q1, q3 and iqr in one file: the preview shows iqr as a summary column", $("previewEffectType").value === "MD" && marks("±").join() === "q1_1,med_1,q3_1,iqr_1" && !marks("~").length && !marks("✗").length, chips().join(" "));
 $("previewImport").click();
 await settle();
-const NOT_BOTH = "group 1: Enter q1 and q3, or the width of the IQR, not both. This row is left out.";
-same("  and each row is left out, with the reason", left(), [`A: ${NOT_BOTH}`, `B: ${NOT_BOTH}`]);
+same("  a row with another width is left out, with the reason", left(), ["B: group 1: The width of the IQR is not q3 minus q1. Correct it, or leave it out. This row is left out."]);
+chk("  one with the width that q1 and q3 have gives the same as without it", studies().length === 2 && studies()[0].yi === studies()[1].yi && studies()[0].vi === studies()[1].vi, results());
 await trip("a moderator that is named iqr", "MN", ["iqr"], [row2("A", oneGroup("", ""), { iqr: "7" }, { "": { med: "5", iqr: "4" } }), row2("B", oneGroup("4", "1"), { iqr: "8" })],
   ["med", "iqr", "iqr (moderator)"]);
 }
@@ -1338,6 +1339,7 @@ console.log("--- Only the width of the IQR: what is said ---");
 const wanFrom = what => `Wan et al. (2014) for the SD from ${what}`, shiFrom = what => `Shi, Luo et al. (2020) for the SD from ${what}`;
 for (const [name, rows, want] of [
   ["widths alone", [T("x", { 1: W })], [wanFrom("the width of the IQR")]],
+  ["quartiles with their width", [T("x", { 1: { ...Q, iqr: "4.2" } })], [wanFrom("the quartiles or the range")]],
   ["widths and quartiles", [T("x", { 1: W }), T("y", { 1: Q })], [wanFrom("the quartiles, the range or the width of the IQR")]],
   ["a width with minimum and maximum", [T("x", { 1: RW })], [shiFrom("the width of the IQR and the range")]],
   ["all five values, and a width with minimum and maximum", [T("x", { 1: RW }), T("y", { 1: FIVE })], [shiFrom("the quartiles or the width of the IQR, and the range")]],

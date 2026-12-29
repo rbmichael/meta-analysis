@@ -3560,8 +3560,8 @@ All five values: <code>w = 1 / (1 + 0.07n<sup>0.6</sup>)</code>, <code>SD = w(ma
 <h4>Only the width of the IQR</h4>
 <p>Some studies give the IQR as one number, as in "median 12 (IQR 5)", without q1 and q3. Enter it as <em>Width of the IQR</em>: it is
 q3 − q1. If a study reports q1 and q3 (an IQR written as two numbers), enter those instead. They show where the median lies between
-them, so the mean does not have to assume symmetry, there is a test for skewness, and log-normal data can be assumed. A width cannot
-be entered together with q1 or q3.</p>
+them, so the mean does not have to assume symmetry, there is a test for skewness, and log-normal data can be assumed. With q1
+and q3 the width is not needed; if it is there too, it must be q3 − q1, and changes nothing.</p>
 <p>The SD is that of Wan et al. (2014), which uses only q3 − q1, and with the minimum and maximum too that for all five values, which
 uses only the two widths:</p>
 <p>Width of the IQR: <code>SD = width / η</code><br>
@@ -3602,7 +3602,7 @@ Nor is the study left out if the values give no such SD (only a median, n below 
 If the post-test mean has to come from the same values, all this stops both, as for any other group.</p>
 <p>A test that is <strong>not</strong> significant does <em>not</em> show that the assumed distribution is right. In a small group
 it often misses clear skewness. Without a median there is no test, and the window and the table in the results say so. If q1 equals q3
-there is none either, and an estimate comes with a warning. With the width of the IQR and no minimum and maximum there is no test, and
+there is none either, and an estimate comes with a warning. With only the width of the IQR and no minimum and maximum there is no test, and
 an estimate comes with a warning.</p>
 
 <h4>How good are the estimates?</h4>
@@ -3626,7 +3626,7 @@ IQR, it was about 1.6 times at n = 100 and 1.9 times at n = 300. For these two t
 <h4>What stops a result</h4>
 <p>Mistakes in what is entered leave the study out, also if its mean and SD are both typed: values in the wrong order
 (minimum ≤ q1 ≤ median ≤ q3 ≤ maximum), only one of minimum and maximum, of q1 and q3 or of the two CI limits, a width of the IQR
-together with q1 or q3, below 0 or above maximum − minimum, an SE of 0 or
+that is below 0, above maximum − minimum or not q3 − q1, an SE of 0 or
 less, a lower limit that is not below the upper one, or a mean outside the CI or the range. There is also no result if a mean or
 SD is needed and the n is too small, only the median is given, or the SD would be 0.</p>
 

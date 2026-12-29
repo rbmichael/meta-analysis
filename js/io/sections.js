@@ -424,10 +424,11 @@ export function conversionData({ studies, profile }) {
   const from = (key, source) => found.some(({ c }) => c[key] === source);
   // With log-normal data a mean needs the SD of the logarithms, and an SD their mean, also if only one of the two is estimated
   const ofWhat = (what, key) => estimated.some(({ c }) => c[key] === "quantiles") ? what : `${what} of the logarithms`, mean = ofWhat("mean", "meanFrom"), sd = ofWhat("SD", "sdFrom");
-  // What the SDs of a paper come from: the quartiles, the width of the IQR in their place, or both over the studies
+  // What the SDs of a paper come from: the quartiles, the width of the IQR in their place, or both over the studies. Beside q1 and q3 a width is not used
   const widths = work => {
     const values = estimated.filter(({ c }) => (c.dist === "lognormal" || c.sdFrom === "quantiles") && sdWork(c) === work).map(({ c }) => c.values);
-    return { some: values.some(v => "iqr" in v), all: values.every(v => "iqr" in v) };
+    const inPlace = v => "iqr" in v && !("q1" in v);
+    return { some: values.some(inPlace), all: values.every(inPlace) };
   };
   const wan = widths("WAN"), shi = widths("SHI_SD");
   const wanFrom = !wan.some ? "the quartiles or the range" : wan.all ? "the width of the IQR" : "the quartiles, the range or the width of the IQR";
