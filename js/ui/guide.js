@@ -153,7 +153,8 @@ Hedges' correction J is applied, with n − 1 degrees of freedom.</p>
 <code>d = (m<sub>post</sub> − m<sub>pre</sub>) / s<sub>pre</sub></code>,&ensp;
 <code>g = d · J</code><br>
 <code>vi = 2(1−r)/n + g²/(2n)</code></p>
-<p>s<sub>post</sub> must be filled in, but does not change the result. A blank r is taken as 0.5, with a warning.</p>
+<p>s<sub>post</sub> does not change the result and may be left empty; a number that is typed must be above 0.
+A blank r is taken as 0.5, with a warning.</p>
 <p><strong>When to use:</strong> The spread before the treatment is a meaningful
 yardstick, for example because the treatment may change the spread.</p>
 <p><strong>When to avoid:</strong> When you want to compare the change with how much
@@ -3573,7 +3574,8 @@ or SD had to come from them, the study is left out, with the reason in the messa
 or tick <em>Estimate also if the test is significant</em>. The result can then be far off.</p>
 <p>One SD is an exception: that of the post-test in <a href="#guide-smd-paired">SMD paired</a>, which changes no result. It is
 estimated also if the test is significant, so the study is not left out for it, and the window says that the SD changes no result.
-If the post-test mean has to come from the same values, the test stops both, as for any other group.</p>
+Nor is the study left out if the values give no such SD (only a median, n below 5, no spread): the cell then stays empty.
+If the post-test mean has to come from the same values, all this stops both, as for any other group.</p>
 <p>A test that is <strong>not</strong> significant does <em>not</em> show that the assumed distribution is right. In a small group
 it often misses clear skewness. Without a median there is no test, and the window and the table in the results say so. If q1 equals q3
 there is none either, and an estimate comes with a warning.</p>
@@ -3622,7 +3624,7 @@ calculated from an SE or CI get no mark. The other plots do not mark these studi
 <code>lognormal anyway</code>). For two groups the names end in <code>_1</code> and <code>_2</code>, for paired designs in
 <code>_pre</code> and <code>_post</code>: <code>q1_1</code>, <code>med_pre</code>. With one group there is no ending. Export writes
 only the columns that hold something, and leaves calculated means and SDs blank, so that no estimate passes as a reported value.
-On import such a column is read as a summary only if at least one row lacks a mean or SD that the effect type needs. Otherwise it
+On import such a column is read as a summary only if at least one row lacks a mean or SD that the effect type asks for. Otherwise it
 becomes a moderator.</p>`,
         citations: [
           "Luo, D., Wan, X., Liu, J., & Tong, T. (2018). Optimally estimating the sample mean from the sample size, median, mid-range, and/or mid-quartile range. <em>Statistical Methods in Medical Research, 27</em>(6), 1785–1805.",

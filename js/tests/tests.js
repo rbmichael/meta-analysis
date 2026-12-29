@@ -8413,6 +8413,28 @@ export function runTests() {
     ecInvalid(`${type}: r=2`,      type, { m_pre:1, sd_pre:1, m_post:0, sd_post:1, n:10, r:2   });
   }
 
+  // The post-test SD: SMD_paired does not use it and accepts it missing; MD_paired and SMCC need it
+  for (const [what, sd_post] of [["0", 0], ["-2", -2], ["a text", "abc"], ["Infinity", Infinity]])
+    ecInvalid(`SMD_paired: sd_post=${what}`, "SMD_paired", { m_pre:1, sd_pre:1, m_post:0, sd_post, n:10, r:0.5 });
+  ecInvalid("MD_paired: sd_post missing", "MD_paired", { m_pre:1, sd_pre:1, m_post:0, sd_post:NaN, n:10, r:0.5 });
+  ecInvalid("SMCC: sd_post missing",      "SMCC",      { m_pre:1, sd_pre:1, m_post:0, sd_post:NaN, n:10, r:0.5 });
+  {
+    // R: escalc("SMCR", m1i = m_post, m2i = m_pre, sd1i = sd_pre, ni = n, ri = r), and rma(yi, vi, method = "DL")
+    const rows = [[30.6,38.5,15.0,20,0.47, 0.5055527858734400, 0.0593895904826099], [23.5,26.8,3.1,50,0.64, 1.0481248983481823, 0.0253856580253739],
+      [0.5,0.7,0.1,9,0.77, 1.8054066673528193, 0.2321940685845563], [53.4,75.9,14.5,10,0.89, 1.4180817286436165, 0.1225477894556434],
+      [35.6,36.0,4.7,14,0.44, 0.0800836142528634, 0.0802290494739929]]
+      .map(([m_pre, m_post, sd_pre, n, r, yi, vi], i) => ({ raw: { label: `S${i + 1}`, m_pre, m_post, sd_pre, n, r }, yi, vi }));
+    const close = (a, b) => Math.abs(a - b) <= 1e-9;
+    for (const [what, more] of [["missing", { sd_post: NaN }], ["left out", {}], ["2", { sd_post: 2 }], ["99", { sd_post: 99 }]]) {
+      const ok = rows.every(({ raw, yi, vi }) => { const s = compute({ ...raw, ...more }, "SMD_paired"); return close(s.yi, yi) && close(s.vi, vi); });
+      const studies = computeStudies(rows.map(x => ({ ...x.raw, ...more })), "SMD_paired");
+      const m = meta(studies, "DL");
+      const pooled = Math.abs(m.RE - 0.902160221973) <= 1e-9 && Math.abs(m.tau2 - 0.242518557869) <= 1e-9;
+      if (ok && pooled) console.log(`  ok    SMD_paired with sd_post ${what}: yi, vi and pooled result of escalc() and rma()`);
+      else { console.error(`  FAIL  SMD_paired with sd_post ${what}: ${ok ? "pooled " + m.RE : "yi or vi"}`); ecPass = false; }
+    }
+  }
+
   // ── Single-group continuous ───────────────────────────────────────────────
   console.log("--- Single-group (SMD1, MN, MNLN) ---");
   ecInvalid("SMD1: n=0",   "SMD1",  { m:1,  sd:1, n:0,  ref:0 }); // needs n≥2

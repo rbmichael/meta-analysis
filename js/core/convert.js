@@ -102,15 +102,17 @@ function contradiction({ mean, se, lo, hi, level, min, q1, med, q3, max, dist })
  *   dist       "normal" (also if left out or "") or "lognormal": assumed for the quantiles
  *   anyway     true: estimate also if the test for skewness is significant
  *   needsMean  false for an effect type that uses only the SD: then a mean is not estimated from the quantiles, and cannot fail
- *   needsSD    false for an SD that the effect type asks for but does not use: then a significant test does not stop it, unless the mean is
- *              estimated from the quantiles too. The SD is calculated and returned all the same
+ *   needsSD    false for an SD that the effect type asks for but does not use: then a significant test does not stop it, and an SD that
+ *              cannot be estimated (only a median, n below 5, no spread) is no problem, unless the mean is to be estimated from the
+ *              quantiles too. The SD is calculated and returned all the same, if it can be
  *
  * Returns { mean, sd, meanFrom, sdFrom, skew, problem, warning }
  *   …From      "reported" (typed), "se", "ci" or "quantiles"; null if there is no value
  *   skew       { t, crit, significant }, of the logarithms with "lognormal"; also if nothing is estimated from the quantiles.
  *              null if there is no test: no median, n below 5, q1 = q3, min = max, or nothing to take a logarithm of
  *   problem    text for the user, or null. With a problem, a mean and SD that were not typed are NaN.
- *              A mean or SD for which nothing was given is NaN without a problem: only the caller knows whether it is needed
+ *              A mean or SD for which nothing was given is NaN without a problem: only the caller knows whether it is needed.
+ *              So is an SD that is not used and cannot be estimated (sdFrom null)
  *   reason     only if a significant test for skewness is the problem: the same for a report, without the advice
  *   warning    text for the user, or null: the mean is far from the middle of its CI, or something was estimated from quantiles with q1 = q3 (and not all
  *              values equal), so that there is no test for skewness, but not for an SD that is not used. The second also with `anyway`, which is about a test that is significant
@@ -142,9 +144,10 @@ export function convertGroup({ mean = NaN, sd = NaN, n = NaN, se = NaN, lo = NaN
     result.sdFrom = from.toLowerCase();
   }
 
-  // The rest from the quantiles
-  const wantsMean = !result.meanFrom && needsMean, wantsSD = !result.sdFrom;
-  if (given.length && (wantsMean || wantsSD)) {
+  // The rest from the quantiles. spare: nothing is wanted of them but an SD that is not used, if that, so no reason why
+  // they give none is a problem
+  const wantsMean = !result.meanFrom && needsMean, wantsSD = !result.sdFrom, spare = !needsSD && !wantsMean;
+  const fromQuantiles = () => {
     if (!form) return no("The median alone is not enough: enter also q1 and q3, or the minimum and maximum, or both.");
     if (!has(n)) return no("n is needed to estimate from the median, quartiles, minimum or maximum.");
     if (n < 5) return no("n must be 5 or more to estimate from the median, quartiles, minimum or maximum.");
@@ -163,7 +166,11 @@ export function convertGroup({ mean = NaN, sd = NaN, n = NaN, se = NaN, lo = NaN
       result.sd = estimate.sd; result.sdFrom = "quantiles";
     }
     if (wantsMean && has(med)) { result.mean = estimate.mean; result.meanFrom = "quantiles"; }
-  }
+    return null;
+  };
+  const failed = given.length && (wantsMean || wantsSD) ? fromQuantiles() : null;
+  if (failed && !spare) return failed;
+  if (spare && result.sdFrom === "quantiles" && !(has(result.sd) && result.sd > 0)) { result.sd = NaN; result.sdFrom = null; }
   if (result.meanFrom && !has(result.mean) || result.sdFrom && result.sdFrom !== "reported" && !(has(result.sd) && result.sd > 0))
     return no("No usable mean and SD come out of these values. Check them.");
 

@@ -18,7 +18,7 @@ import { escapeHTML } from "../core/utils-html.js";
 import { renderWarningBlocks, EMPTY_HINT, CONVERT_HINT, describeProblems, msgExcluded, msgNonNumericMod, msgLoneGroup, msgMinVarClamp, msgKept, analysisChecks } from "./ui-warnings.js";
 import { MIN_VAR } from "../core/constants.js";
 import { buildTag } from "./ui-render.js";
-import { parseCSV, detectCsvFormat, detectEffectType, SUMMARY_COLUMNS, summaryColumn, readDist, writeDist, givenBySummary } from "../io/csv.js";
+import { parseCSV, detectCsvFormat, detectEffectType, SUMMARY_COLUMNS, summaryColumn, readDist, writeDist, givenBySummary, unusedColumns } from "../io/csv.js";
 import { readTextFile } from "../io/io.js";
 import { announce, byKeyboard, focusFirst, focusSpot, renameRows, rescueFocus } from "./ui-a11y.js";
 
@@ -766,14 +766,13 @@ export function collectStudies(extraMods = []) {
     const studyInput = { label };
     profile.inputs.forEach((key, idx) => {
       const text = inputs[idx + 1];                            // an empty cell is 0 here; validate() has said if it may be
-      studyInput[key] = key in calculated ? calculated[key] : profile.rawInputs?.has(key) ? text : text.trim() === "" ? 0 : cellNumber(text);
+      // but one that may be empty (optional in profiles.js) is missing: +"" is 0, not missing
+      const empty = profile.optional?.includes(key) ? NaN : 0;
+      studyInput[key] = key in calculated ? calculated[key] : profile.rawInputs?.has(key) ? text : text.trim() === "" ? empty : cellNumber(text);
     });
 
-    // Paired designs: compute() assumes r = 0.5 when r is missing. +"" is 0, not missing.
-    if (PAIRED_TYPES.has(type)) {
-      if (inputs[profile.inputs.indexOf("r") + 1].trim() === "") studyInput.r = NaN;
-      if (isValid && !isFinite(studyInput.r)) missingCorrelation = true;
-    }
+    // Paired designs: compute() assumes r = 0.5 when r is missing
+    if (profile.optional?.includes("r") && isValid && !isFinite(studyInput.r)) missingCorrelation = true;
 
     if (!isValid) {
       const problems = JSON.parse(row.dataset.validationErrors);
@@ -840,7 +839,7 @@ function summaryNamed(headers, rows, type) {
 }
 
 /**
- * Those of them that hold summaries: all, if at least one row lacks a mean or SD that the type needs, and otherwise none,
+ * Those of them that hold summaries: all, if at least one row lacks a mean or SD that the type asks for, and otherwise none,
  * as such a name is then that of a moderator.
  */
 export function summaryColumnsOf(headers, rows, type) {
@@ -887,7 +886,7 @@ function rowSummary(columns, values) {
 
 /**
  * Classify the columns of a CSV file for the chosen effect type. A mean or SD that is no column, but that the summary
- * columns can give, is not missing.
+ * columns can give, is not missing, nor is an SD that the type does not use.
  * @returns {{ matched: string[], summary: string[], missing: string[], modCols: string[],
  *             structural: string[], confidence: "full"|"partial"|"none" }}
  */
@@ -900,11 +899,12 @@ function classifyColumns(headers, rows, type) {
   const summary    = headers.filter((_, i) => found.has(i));                    // in the order of the file
   const given      = givenBySummary(profile, lowerHdr);
   const matched    = profile.inputs.filter(i =>  lowerHdr.has(i.toLowerCase()));
-  const missing    = profile.inputs.filter(i => !lowerHdr.has(i.toLowerCase()) && !given.includes(i));
+  const needed     = profile.inputs.filter(i =>  lowerHdr.has(i.toLowerCase()) || !unusedColumns(profile).includes(i));
+  const missing    = needed.filter(i => !lowerHdr.has(i.toLowerCase()) && !given.includes(i));
   const modCols    = mapColumns(headers, [...structural, ...profile.inputs, ...summary]).modCols.map(c => c.name);
   const structCols = headers.filter(h =>  structural.has(h.toLowerCase()));
 
-  const score      = profile.inputs.length > 0 ? (profile.inputs.length - missing.length) / profile.inputs.length : 0;
+  const score      = needed.length > 0 ? (needed.length - missing.length) / needed.length : 0;
   const confidence = score === 1 ? "full" : score > 0 ? "partial" : "none";
 
   return { matched, summary, missing, modCols, structural: structCols, confidence };
@@ -1169,6 +1169,7 @@ export function updatePendingDecimal(decimal) {
  * Phase 2 — commit the parsed CSV to the table.
  * Infers moderators, rebuilds the table with the summaries of its rows, and dismisses the preview.
  * Returns the list of required columns that are absent from the CSV and that no summary column can give (may be empty).
+ * A column of an SD that the type does not use is not required.
  * @returns {string[]} missingCols
  */
 export function commitImport() {
@@ -1212,7 +1213,7 @@ export function commitImport() {
 
   cancelImport();
 
-  const given = givenBySummary(profile, new Set(headers.map(h => h.toLowerCase())));
+  const given = [...givenBySummary(profile, new Set(headers.map(h => h.toLowerCase()))), ...unusedColumns(profile)];
   return profile.inputs.filter(c => !(c.toLowerCase() in headerMap) && !given.includes(c));
 }
 

@@ -25,10 +25,11 @@
 //                     secondary "<label>: raw_value | SE | CI" line alongside the
 //                     primary back-transformed display.
 //   inputs            Ordered array of column names expected in the data table.
+//   optional          Those of them whose cell may be empty (or NA): the study then has NaN there, not 0, and validate() accepts it.
 //   groups            The groups of a type that needs means and SDs: [{ key, name, mean, sd, n, notUsed }], mean, sd and n as in `inputs`. A mean or SD
 //                     can be calculated from what the study reports instead (convert.js). VR has no `mean`. A summary that was
 //                     entered is kept under `key`, so types with the same keys share it. notUsed: "sd" if the SD of this group is asked for
-//                     but changes neither yi nor vi, so that it does not matter how it was found.
+//                     but changes neither yi nor vi, so that it does not matter how it was found, or whether it is there at all.
 //   comparesSDs       true if the effect is (partly) a ratio of SDs: its variance is then far too small if the SDs are estimated.
 //   rawInputs         (GOR only) Set of input fields that receive raw text
 //                     rather than a numeric value.
@@ -105,12 +106,16 @@ function softWarnTwoGroup(s, label) {
 
 // validatePaired(s) → { valid, errors }
 // Hard validation for the six fields shared by MD_paired, SMD_paired, and SMCC.
-function validatePaired(s) {
+// optional: the inputs that may be empty (the profile's list); a missing one is then NaN, or left out
+const PAIRED_OPTIONAL = ["r"], SMD_PAIRED_OPTIONAL = ["sd_post", "r"];
+
+function validatePaired(s, optional = PAIRED_OPTIONAL) {
   const errors = {};
   if (!isFinite(s.m_pre))                       errors.m_pre  = "m_pre must be numeric";
   if (!isFinite(s.m_post))                      errors.m_post = "m_post must be numeric";
   if (!isFinite(s.sd_pre)  || s.sd_pre  <= 0)  errors.sd_pre  = "sd_pre must be > 0";
-  if (!isFinite(s.sd_post) || s.sd_post <= 0)  errors.sd_post = "sd_post must be > 0";
+  const noPost = optional.includes("sd_post") && (s.sd_post === undefined || Number.isNaN(s.sd_post));
+  if (!noPost && (!isFinite(s.sd_post) || s.sd_post <= 0))  errors.sd_post = "sd_post must be > 0";
   if (!isFinite(s.n) || s.n < 2)               errors.n = "n must be ≥ 2";
   if (isFinite(s.r) && (s.r < -1 || s.r > 1)) errors.r = "r must be between -1 and 1";
   return { valid: Object.keys(errors).length === 0, errors };
@@ -298,6 +303,7 @@ const _profileSpecs = {
     label:  "Mean Difference (paired; MD_paired)",
     group:  "Continuous (paired)",
     inputs: ["m_pre", "sd_pre", "m_post", "sd_post", "n", "r"],
+    optional: PAIRED_OPTIONAL,
     groups: PRE_POST,
     compute(s) {
       const { m_pre, m_post, sd_pre, sd_post, n, r } = s;
@@ -325,6 +331,7 @@ const _profileSpecs = {
     label:  "Standardized Mean Change (SMD_paired)",
     group:  "Continuous (paired)",
     inputs: ["m_pre", "sd_pre", "m_post", "sd_post", "n", "r"],
+    optional: SMD_PAIRED_OPTIONAL,
     groups: PRE_POST_BY_PRE_SD,
     compute(s) {
       const { m_pre, m_post, sd_pre, n, r } = s;
@@ -340,7 +347,7 @@ const _profileSpecs = {
     },
     transform:   (x) => x,
 
-    validate:     (s) => validatePaired(s),
+    validate:     (s) => validatePaired(s, SMD_PAIRED_OPTIONAL),
     softWarnings(_s, _label) { return []; },
 
     exampleData: [
@@ -360,6 +367,7 @@ const _profileSpecs = {
     label:  "Standardized Mean Change (change-score SD; SMCC)",
     group:  "Continuous (paired)",
     inputs: ["m_pre", "sd_pre", "m_post", "sd_post", "n", "r"],
+    optional: PAIRED_OPTIONAL,
     groups: PRE_POST,
     compute(s) {
       const { m_pre, m_post, sd_pre, sd_post, n, r } = s;

@@ -179,6 +179,21 @@ reason("an SD that is not used, but the mean would come from the skewed quantile
 reason("  also beside a typed SD", { ...skewed, sd: 4, needsSD: false }, /significantly skewed/, { sd: 4 });
 reason("  also beside an SE", { ...skewed, se: 0.4, needsSD: false }, /significantly skewed/);
 reason("an SD that is used, beside a reported mean", { ...skewed, mean: 5, needsSD: true }, /significantly skewed/, { mean: 5 });
+// Nor does it stop the study if it cannot be estimated, unless the mean is to come from the same values
+const NO_SD = [["only a median", { med: 4, n: 100 }], ["n below 5", { q1: 2, med: 4, q3: 9, n: 4 }], ["q1 = q3 alone", { q1: 5, med: 5, q3: 5, n: 100 }],
+  ["all values equal", { min: 5, q1: 5, med: 5, q3: 5, max: 5, n: 100 }], ["no n", { q1: 2, med: 4, q3: 9 }], ["log-normal below 0", { q1: -1, med: 4, q3: 9, n: 100, dist: "lognormal" }],
+  ["log-normal without a median", { q1: 2, q3: 9, n: 100, dist: "lognormal" }], ["log-normal too wide for a number", { q1: 1e-300, med: 1, q3: 1e300, n: 100, dist: "lognormal" }]];
+for (const [what, values] of NO_SD) {
+  for (const [from, beside] of [["a typed mean", { mean: 5 }], ["the mean of a CI", { lo: 4, hi: 6, level: 95, needsMean: true }]]) {
+    if (from !== "a typed mean" && !(values.n >= 2)) continue;      // the SD of a CI needs n
+    const got = convertGroup({ ...values, ...beside, needsSD: false });
+    claim(`an SD that is not used, ${what}, beside ${from}: no problem`, got.problem === null && got.mean === 5
+      && (from === "a typed mean" ? got.sdFrom === null && Number.isNaN(got.sd) : got.sdFrom === "ci" && got.sd > 0), got);
+  }
+  claim(`  but a problem for an SD that is used`, convertGroup({ ...values, mean: 5 }).problem !== null);
+  claim(`  and if the mean is to come from the same values`, convertGroup({ ...values, needsSD: false }).problem !== null);
+}
+claim("an SD that is not used: values that contradict each other are still refused", /./.test(convertGroup({ q1: 9, med: 4, q3: 2, n: 100, mean: 5, needsSD: false }).problem ?? ""));
 
 // ---- The warning: a mean more than 10% of the CI's width from its middle ----
 for (const [mean, warns] of [[5, false], [5.19, false], [4.81, false], [5.21, true], [4.79, true]]) for (const extra of [{}, { sd: 3 }, { se: 0.5 }]) {

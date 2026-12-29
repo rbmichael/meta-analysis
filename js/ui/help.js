@@ -231,7 +231,7 @@ export const HELP = {
            "Variance: vi = 2(1−r)/n + g²/(2n). " +
            "Needs the pre-post correlation r; a blank r is taken as 0.5, with a warning. " +
            "Use it when the spread before the treatment is a meaningful yardstick. " +
-           "sd_post must be filled in, but does not change the result.",
+           "sd_post does not change the result and may be left empty; a number that is typed must be above 0.",
   },
 
   "effect.SMCC": {

@@ -89,6 +89,9 @@ export function givenBySummary(profile, names) {
   });
 }
 
+// The inputs that change no result of the type (notUsed in profiles.js), so that a file need not have them
+export const unusedColumns = profile => (profile.groups ?? []).filter(group => group.notUsed).map(group => group[group.notUsed]);
+
 // Columns of text: a comma in a label is not a decimal comma, nor one between the counts of the categories (10,20)
 const TEXT_COLUMNS = new Set(["study", "group", "cluster", "study_id", "outcome_id", "outcome", "counts1", "counts2"]);
 
@@ -400,11 +403,23 @@ export function detectEffectType(headers, currentType, profiles) {
     groups.forEach(g => dropped.forEach(field => counted.delete(summaryColumn(field, g))));
     let given      = givenBySummary(profile, counted);
     const lacking  = groups.flatMap(g => [g.mean, g.sd])
-      .filter(c => c && !lowerHeaders.has(c.toLowerCase()) && !given.includes(c));
+      .filter(c => c && !lowerHeaders.has(c.toLowerCase()) && !given.includes(c) && !unusedColumns(profile).includes(c));
     if (lacking.length) given = [];
     const score = required.length > 0 ? (named + given.length) / required.length : 0;
     return { type, score, named, given, inputCount: required.length };
   });
+
+  // A file need not have the column of an SD that a type does not use. It counts as there if nothing else is lacking but
+  // cells that may be empty, and if the types that have all their columns have none that this type has not: r and n of a
+  // correlation are also in a paired file, but a file with yi and vi stays one of effect sizes.
+  const complete = scored.filter(s => s.score === 1).map(s => profiles[s.type]);
+  for (const s of scored) {
+    const profile = profiles[s.type], there = c => lowerHeaders.has(c.toLowerCase()) || s.given.includes(c);
+    const unused = unusedColumns(profile).filter(c => !there(c));
+    if (unused.length && profile.inputs.every(c => there(c) || profile.optional?.includes(c))
+        && complete.every(p => p.inputs.every(c => profile.inputs.includes(c))))
+      s.score = (s.named + s.given.length + unused.length) / s.inputCount;
+  }
 
   const maxScore = Math.max(...scored.map(s => s.score));
 

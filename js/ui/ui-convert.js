@@ -87,20 +87,23 @@ const asText = texts => texts ? JSON.stringify(Object.entries(texts).sort()) : "
 function resultLines({ group, cellEls, els }) {
   const cells = Object.fromEntries(Object.entries(cellEls).map(([what, el]) => [what, el.value]));
   const summary = summaryOf(els), result = convertTexts(group, cells, summary), needed = group.mean ? ["mean", "sd"] : ["sd"];
+  const unused = group.notUsed === "sd";             // then an empty SD is nothing to ask for
+  const asked = unused && isMissingText(cells.sd) ? needed.filter(key => key !== "sd") : needed;
 
   // Nothing but the mean, SD and n of the row
   if (!holdsSummary(summary) && (!result.problem || isMissingText(cells.n))) {
-    const what = group.mean ? "mean and SD" : "SD";
-    return [[needed.every(key => !isMissingText(cells[key]))
-      ? `Nothing to calculate: the ${what} ${group.mean ? "are" : "is"} reported.`
-      : `Enter the ${what}, or what ${group.mean ? "they" : "it"} can be calculated from.`]];
+    const what = !group.mean ? "SD" : asked.includes("sd") ? "mean and SD" : "mean", many = what === "mean and SD";
+    return [[asked.every(key => !isMissingText(cells[key]))
+      ? `Nothing to calculate: the ${what} ${many ? "are" : "is"} reported.`
+      : `Enter the ${what}, or what ${many ? "they" : "it"} can be calculated from.`]];
   }
 
   const lines = [];
   if (result.problem) lines.push([`No result: ${result.problem}${/[.!?]$/.test(result.problem) ? "" : "."}`, "problem"]);
   else for (const key of needed) {
     const from = result[`${key}From`], name = NAMES[key];
-    if (!from) lines.push([key === "mean"
+    if (!from && key === "sd" && unused) lines.push(["No SD: these values give none. This effect type does not use it."]);
+    else if (!from) lines.push([key === "mean"
       ? "No mean: enter it, the limits of a CI, or the median with quartiles or the minimum and maximum."
       : "No SD: enter it, the SE, the limits of a CI, or quartiles or the minimum and maximum.", "problem"]);
     else {
@@ -113,9 +116,9 @@ function resultLines({ group, cellEls, els }) {
   if (result.skew) {
     const { t, crit, significant } = result.skew;
     // An SD that the effect type does not use is estimated whatever the test says (needsSD in convert.js): nothing can be far off then
-    const unused = group.notUsed === "sd" && result.meanFrom !== "quantiles";
+    const harmless = unused && result.meanFrom !== "quantiles";
     const meaning = !significant ? `Not significant. This does not show that the data are ${log ? "log-normal" : "normal"}.`
-      : `Significant: the ${log ? "logarithms of the data" : "data"} are skewed.${!estimated ? "" : unused ? " This SD changes no result." : " Estimated anyway, so the result can be far off."}`;
+      : `Significant: the ${log ? "logarithms of the data" : "data"} are skewed.${!estimated ? "" : harmless ? " This SD changes no result." : " Estimated anyway, so the result can be far off."}`;
     lines.push([`Skewness test${log ? " of the logarithms" : ""}: value ${fmt(t)}, critical value ${fmt(crit)}. ${meaning}`]);
   } else if (estimated && !result.warning) {          // a warning says why there is none
     lines.push([`Not tested for skewness: ${"med" in result.values ? "these values give no test" : "the test needs the median"}.`]);

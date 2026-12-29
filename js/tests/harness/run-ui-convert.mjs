@@ -218,6 +218,48 @@ for (const type of ["SMCC", "MD_paired"]) {
   leftAs(`  ${type}, which uses the post-test SD: left out`, SKEW_LEFT("post-test"));
 }
 
+console.log("--- SMD paired without a post-test SD ---");
+// R: escalc("SMCR", m1i = 8, m2i = 10, sd1i = 2, ni = 100, ri = 0.5), and ni = 4
+const BY_PRE = { yi: -0.9924018511144463, vi: 0.0149243071704769 }, BY_PRE_4 = { yi: -0.723601254558268, vi: 0.315449846949787 };
+const isR = (s, want) => !!s && close(s.yi, want.yi) && close(s.vi, want.vi);
+for (const sd_post of ["", "NA", "2", "99"]) {
+  await load(of("SMD_paired", [prePost({}, { sd_post })]));
+  chk(`sd_post “${sd_post}”: the effect of escalc()`, !left().length && isR(studies()[0], BY_PRE) && !at(1, "sd_post").classList.contains("input-error") && !row(1).classList.contains("row-error"),
+    `${left().join(" ")} ${studies()[0]?.yi} ${studies()[0]?.vi}`);
+}
+for (const [sd_post, reason] of [["0", "sd_post must be > 0"], ["-2", "sd_post must be > 0"], ["abc", "sd_post: “abc” is not a number"], ["1,5", "sd_post: “1,5” is not a number (use a decimal point)"]]) {
+  await load(of("SMD_paired", [prePost({}, { sd_post })]));
+  same(`sd_post “${sd_post}” is refused`, left(), [`s: ${reason}.${LEFT}`]);
+}
+for (const type of ["SMCC", "MD_paired"]) {
+  await load(of(type, [prePost({})]));
+  same(`  ${type} needs it`, left(), [`s: sd_post is missing.${LEFT}`]);
+}
+// Values that give no post-test SD
+for (const [what, post, n, want] of [["only a median", { med: "8" }, "100", BY_PRE], ["n below 5", SKEWED, "4", BY_PRE_4], ["no spread", { q1: "5", med: "5", q3: "5" }, "100", BY_PRE]]) {
+  await load(of("SMD_paired", [prePost({ post }, { n })]));
+  chk(`${what} for the post-test: the study stays, and the cell is empty`, !left().length && isR(studies()[0], want) && state(at(1, "sd_post")) === "|false|" && !("converted" in studies()[0]),
+    `${left().join(" ")} ${state(at(1, "sd_post"))} ${studies()[0]?.yi}`);
+  await load(of("SMCC", [prePost({ post }, { n })]));
+  chk("  SMCC leaves it out", left().length === 1 && left()[0].startsWith("s: post-test: ") && !studies().length, left().join(" "));
+  await load(of("SMD_paired", [prePost({ post }, { n, m_post: "" })]));
+  chk("  so does SMD_paired without a post-test mean", left().length === 1 && !studies().length, left().join(" "));
+}
+// In a run and both reports, with a second study so that there is something to pool
+await load(of("SMD_paired", [prePost({}), { ...prePost({ post: { med: "8" } }, { n: "100" }), study: "t" }]));
+await run();
+const bare = [screenText("results"), htmlText(await report()), await wordText()];
+chk("a run without post-test SDs: nothing is “NaN” or “undefined”", bare.every(t => t.includes(fmt(BY_PRE.yi)) && !/NaN|undefined/.test(t)));
+// Another effect type and back
+choose("effectType", "MD_paired"); await settle();
+chk("as MD_paired the cell is empty and asked for", at(1, "sd_post").value === "" && left()[0] === `s: sd_post is missing.${LEFT}`, left().join(" "));
+choose("effectType", "SMD_paired"); await settle();
+chk("  and back as SMD_paired the study is in again", !left().length && at(1, "sd_post").value === "" && isR(studies()[0], BY_PRE), left().join(" "));
+const blankPost = await session();
+same("a session keeps the empty cell", blankPost.studies.map(s => s.inputs.sd_post), ["", ""]);
+await load(blankPost);
+chk("  and gives the same effects from it", !left().length && at(1, "sd_post").value === "" && studies().every(s => isR(s, BY_PRE)), left().join(" "));
+
 await load(of("VR", [{ study: "s", inputs: { sd1: "", n1: "30", sd2: "2", n2: "28" }, summary: { 1: { se: "0.3" } } }]));
 chk("without a mean, where the type has none", !left().length && at(1, "sd1").dataset.from === "se" && studies()[0].converted[0].meanFrom === null, left().join(" "));
 await one({ 1: { lo: "4", hi: "6" } }, { m1: "5.8" });
@@ -409,6 +451,22 @@ for (const [type, unused] of [["SMD_paired", true], ["SMCC", false], ["MD_paired
   }
   $("convertCancel").click();
 }
+
+console.log("--- The window: an SD that is not used and not there ---");
+const NOTHING = "No SD: these values give none. This effect type does not use it.";
+await load(of("SMD_paired", [{ study: "s", inputs: { m_pre: "10", sd_pre: "2", m_post: "8", sd_post: "", n: "100", r: "0.5" } }]));
+button(1).click();
+same("an empty post-test SD is not asked for", lines("post"), ["Nothing to calculate: the mean is reported."]);
+enter({ "post-mean": "" });
+same("  only the mean", lines("post"), ["Enter the mean, or what it can be calculated from."]);
+enter({ "post-mean": "8", "post-med": "8" });
+same("  a median gives no SD, which is no problem", lines("post"), ["Mean 8, reported.", NOTHING]);
+chk("    and is not shown as one", !$("conv-post-result").querySelector(".convert-problem"));
+$("convertCancel").click();
+await load(of("SMCC", [{ study: "s", inputs: { m_pre: "10", sd_pre: "2", m_post: "8", sd_post: "", n: "100", r: "0.5" } }]));
+button(1).click();
+same("SMCC asks for both", lines("post"), ["Enter the mean and SD, or what they can be calculated from."]);
+$("convertCancel").click();
 
 console.log("--- The window: what it shows, against conv.fivenum() and t.test() ---");
 await load(of("MD", [{ study: "s", inputs: { m1: "", sd1: "", n1: "", m2: "", sd2: "", n2: "" } }]));
@@ -676,6 +734,47 @@ await settle();
 same("  the same results", results(), fromPoint);
 chk("  no comma reaches a row", (await session()).studies.every(s => Object.values(s.summary).every(g => Object.values(g).every(v => !String(v).includes(",")))));
 same("  and the same file", await csvFile(), exported);
+
+console.log("--- CSV files: SMD paired without the post-test SD ---");
+// The studies of Morris (2008), treatment group; R: escalc("SMCR", ...)
+const MORRIS = [{ yi: 0.5055527858734400, vi: 0.0593895904826099 }, { yi: 1.0481248983481823, vi: 0.0253856580253739 }, { yi: 1.8054066673528193, vi: 0.2321940685845563 },
+  { yi: 1.4180817286436165, vi: 0.1225477894556434 }, { yi: 0.0800836142528634, vi: 0.0802290494739929 }];
+const NO_POST = "study,m_pre,sd_pre,m_post,n,r\nA,30.6,15,38.5,20,0.47\nB,23.5,3.1,26.8,50,0.64\nC,0.5,0.1,0.7,9,0.77\nD,53.4,14.5,75.9,10,0.89\nE,35.6,4.7,36,14,0.44";
+for (const current of ["MD", "SMCC", "MD_paired"]) {
+  await load(of(current, []));
+  await give(NO_POST);
+  same(`without the column sd_post, from ${current}: recognised as SMD_paired, nothing missing`, [$("previewEffectType").value, marks("✗")], ["SMD_paired", []]);
+}
+$("previewImport").click();
+await settle();
+chk("  the effects of escalc(), and no warning", !left().length && againstR(MORRIS) && $("csvWarning").style.display === "none", `${left().join(" ")} ${$("csvWarning").textContent}`);
+const written = await csvFile();
+chk("  the file written has the column, with empty cells", headers(written).includes("sd_post") && written.trim().split(/\r?\n/)[1].split(",")[4] === "", written);
+await blank();
+await importCSV(written, "SMD_paired");
+chk("  and gives the same effects", againstR(MORRIS) && !left().length && at(1, "sd_post").value === "", left().join(" "));
+same("  and the same file", await csvFile(), written);
+await load(of("MD", []));
+await give(NO_POST.replace(/,r\n/, "\n").replace(/,0\.\d\d(?=\n|$)/g, ""));
+same("without r too: SMD_paired, and only r is missing", [$("previewEffectType").value, marks("✗")], ["SMD_paired", ["r"]]);
+choose("previewEffectType", "SMCC");
+same("  with SMCC chosen the post-test SD is missing", marks("✗"), ["sd_post", "r"]);
+// Nor does the lack of sd_post keep a summary column from giving another SD: se_pre = sd_pre / √n
+await load(of("MD", []));
+await give(`study,m_pre,se_pre,m_post,n,r\nA,30.6,${15 / Math.sqrt(20)},38.5,20,0.47`);
+same("sd_pre from se_pre, without sd_post: recognised", [$("previewEffectType").value, marks("✗"), marks("±")], ["SMD_paired", [], ["se_pre"]]);
+$("previewImport").click();
+await settle();
+chk("  the effect of escalc()", againstR(MORRIS.slice(0, 1)), left().join(" "));
+// A file with all the columns of a type is recognised as before
+for (const [what, type, names] of [["SMCC", "SMCC", "m_pre,sd_pre,m_post,sd_post,n,r"], ["a paired type with sd_post", "MD_paired", "m_pre,sd_pre,m_post,sd_post,n"],
+  ["a generic effect beside paired columns", "GENERIC", "yi,vi,m_pre,sd_pre,m_post,n"],
+  ["correlations", "COR", "r,n"]]) {
+  await load(of(type === "SMCC" ? "SMCC" : "MD", []));
+  await give(`study,${names}\nA,${names.split(",").map(() => "1").join(",")}`);
+  same(`  ${what}`, $("previewEffectType").value, type);
+}
+await load(of("SMD_paired", []));
 
 console.log("--- CSV files: names that are moderators ---");
 const complete = "study,m,sd,n,se,min,max,dist\nA,5,1,20,0.3,1,9,12\nB,6,2,30,0.4,2,11,30";

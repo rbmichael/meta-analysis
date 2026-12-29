@@ -9,6 +9,7 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Changed
+- **SMD paired, post-test SD:** the cell may now be empty, as the effect type does not use this SD. Before, the study was left out. With a reported post-test mean, a study is also no longer left out if the values entered through **±** give no post-test SD (only a median, n below 5, no spread). A typed SD of 0 or below, or a text, is still an error. A CSV file without the column `sd_post` is now recognised as SMD paired, also if MD paired or SMCC was selected, if it has all other columns (`r` may be lacking too) and does not fit another type as well. MD paired and SMCC still need this SD. No result of a study that was analysed before changes.
 - **Black & white plots, groups:** 16 groups can now be told apart, before 10. There are 8 markers (circle, square, triangle, diamond, cross, triangle on its point, a three-armed marker and a bow tie), filled for groups 1 to 8 and hollow for 9 to 16; then they repeat. The first five groups look as before; from the sixth on they look different. This concerns the caterpillar, Baujat and L'Abbé plots and their legends.
 
 ## [1.12.0] — 2026-12-29
