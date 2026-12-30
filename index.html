@@ -116,12 +116,12 @@
       <!-- Settings strip: single-row primary controls -->
       <div id="settingsStrip">
         <div id="analysisModeTabs" role="group" aria-label="Analysis mode">
-          <button id="modeStandard"      class="toggle-btn active" aria-pressed="true">Standard</button>
-          <button id="modeMultivariate"  class="toggle-btn" aria-pressed="false">Multivariate</button>
+          <button id="modeStandard"      class="toggle-btn active" data-mode="standard" aria-pressed="true">Standard</button>
+          <button id="modeMultivariate"  class="toggle-btn" data-mode="mv" aria-pressed="false">Multivariate</button>
         </div>
 
         <!-- Standard mode: effect/τ²/CI selects + Variables + Settings popover triggers -->
-        <div id="standardSettings">
+        <div id="standardSettings" data-for-mode="standard">
           <span class="io-sep" role="separator" aria-hidden="true"></span>
           <span class="strip-label"><label for="effectType">Effect</label><button class="help-btn" data-help-select="effectType" data-help-prefix="effect." title="Help">?</button><select id="effectType"></select></span>
           <span class="strip-label"><label for="tauMethod">τ²</label><button class="help-btn" data-help-select="tauMethod" data-help-prefix="tau." title="Help">?</button><select id="tauMethod">
@@ -170,7 +170,7 @@
         </div>
 
         <!-- MV mode: Ψ/τ² strip selects + Variables + Settings popover triggers -->
-        <div id="mvStripControls" style="display:none">
+        <div id="mvStripControls" data-for-mode="mv" style="display:none">
           <span class="io-sep" role="separator" aria-hidden="true"></span>
           <span class="strip-label"><label for="mvStruct">Ψ</label><button class="help-btn" data-help="mv.struct" title="Help">?</button><select id="mvStruct">
             <option value="CS">Compound symmetric (CS)</option>
@@ -511,8 +511,8 @@
       </div><!-- /#inputControls -->
 
       <div id="inputTableToolbar">
-        <button id="addStudy">Add Study</button>
-        <button id="mvAddRow" style="display:none">Add Row</button>
+        <button id="addStudy" data-for-mode="standard">Add Study</button>
+        <button id="mvAddRow" data-for-mode="mv" style="display:none">Add Row</button>
         <span class="io-sep" role="separator" aria-hidden="true"></span>
         <button id="run" class="btn--primary" title="Run analysis (Ctrl+Enter)">Run</button>
 
@@ -527,10 +527,10 @@
           <button id="loadSession">Load Session</button><button class="help-btn" data-help="input.session" title="Help">?</button>
         </div>
       </div>
-      <p id="settingsNote" class="settings-note" role="status"></p>
+      <p id="settingsNote" data-for-mode="standard" class="settings-note" role="status"></p>
 
       <!-- Data table -->
-      <div id="inputTableWrap">
+      <div id="inputTableWrap" data-for-mode="standard">
       <table id="inputTable" aria-label="Study data">
         <tr>
           <th>Study</th><th>Mean₁</th><th>SD₁</th><th>n₁</th>
@@ -545,7 +545,7 @@
       </div><!-- /#inputTableWrap -->
 
       <!-- Multivariate input table (hidden in standard mode) -->
-      <div id="mvTableWrap" style="display:none">
+      <div id="mvTableWrap" data-for-mode="mv" style="display:none">
         <div id="mvTableScroll" style="overflow-x:auto">
           <table id="mvTable" aria-label="Study data, one row per study and outcome">
             <thead>
@@ -607,7 +607,7 @@
         </div>
 
         <!-- ── Section 2: Forest plot (always open) ── -->
-        <div id="forestSection">
+        <div id="forestSection" data-results-of="standard">
           <div class="plot-block">
             <h3 class="plot-label">Forest plot<button class="help-btn" data-help="plot.forest" title="Help">?</button></h3>
             <div class="plot-export">
@@ -636,7 +636,7 @@
         </div>
 
         <!-- ── MV forest plots (shown instead of #forestSection in MV mode) ── -->
-        <div id="mvForestSection" style="display:none">
+        <div id="mvForestSection" data-results-of="mv" style="display:none">
           <div class="plot-block">
             <div class="mv-forest-toolbar">
               <h3 class="plot-label settings-hint--flush">Forest plots<button class="help-btn" data-help="mv.forest" title="Help">?</button></h3>

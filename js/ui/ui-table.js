@@ -56,7 +56,7 @@ let _cb = {
   removeScaleModerator: (_name) => {},
   clearScaleModerators: () => {},
   onPreviewChanged:     () => {},  // the file in the import preview, or how it is read, has changed
-  importsToMV:          () => false,  // does the file in the preview go into the Multivariate table?
+  importTarget:         () => "standard",  // the mode whose table the file in the preview goes into
   undoable:             (_text, action) => action(),   // runs an action that removes typed data, and offers to undo it
 };
 
@@ -521,11 +521,12 @@ export function changeTableType(type) {
 const _undoState = { row: null, robKey: null };
 const _UNDO_MS   = 5000;
 
-let _companionCommit = null;
-export function registerDeleteCompanion(fn) { _companionCommit = fn; }
+// The table of each other mode has a pending deletion of its own, which ends with that of the Standard table
+const _companionCommits = [];
+export function registerDeleteCompanion(fn) { _companionCommits.push(fn); }
 
 export function commitPendingDelete() {
-  _companionCommit?.();                     // the Multivariate table has a pending deletion of its own
+  _companionCommits.forEach(commit => commit());
   if (!_undoState.row) return;
   if (_undoState.robKey) _cb.deleteRobEntry(_undoState.robKey);
   _undoState.row._dragHandlers?.forEach(([evt, fn]) => _undoState.row.removeEventListener(evt, fn));
@@ -983,7 +984,7 @@ function previewMessages(type) {
   if (unnamed.length)
     notes.push(`Not imported, because ${unnamed.length === 1 ? "it has" : "they have"} no column name: column ${unnamed.join(", ")}.`);
   const { summary, confidence } = classifyColumns(headers, rows, type);
-  if (!_cb.importsToMV()) {
+  if (_cb.importTarget() === "standard") {
     if (summary.length)
       notes.push(`Read as what a study reports in place of a mean or SD (marked ±): ${summary.join(", ")}. A column among these that is a moderator needs another name in the file.`);
     // The same names as moderators: a study that a wrong summary left out of the table is in again

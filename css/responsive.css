@@ -84,6 +84,7 @@
 
 @media (max-width: 1199.98px) {
   #settingsStrip { flex-wrap: wrap; }
+  #analysisModeTabs { flex-wrap: wrap; }
   #settingsStrip .io-sep { display: none; }
 
   /* The jump list is a bar at the bottom that scrolls sideways, instead of a column over the results */

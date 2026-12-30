@@ -323,7 +323,7 @@ const blank = () => [...SELECTS, "effectType", "rveWeighting", "mvStruct", "mvMe
 for (const [label, value] of [["a value that the list lacks", "nothing like this"], ["quotes", 'x"]'], ["the name of a built-in", "constructor"], ["null", null], ["an array", ["95"]]]) {
   const file = structuredClone(good);
   [...SELECTS, "rveMode"].forEach(k => { file.settings[k] = value; });
-  file.mv = { ...file.mv, active: false, struct: value, method: value, ciMethod: value, slopes: value };
+  file.mv = { ...file.mv, struct: value, method: value, ciMethod: value, slopes: value };
   $("csvWarning").style.display = "none";
   await load(file);
   const warning = $("csvWarning").style.display === "block" ? screenText("csvWarning") : "";

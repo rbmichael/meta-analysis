@@ -5,7 +5,6 @@
 // for the Multivariate mode. Extracted from ui.js (R6 refactor).
 //
 // Public API (all exported):
-//   mvState           — { active: bool } — shared with ui.js
 //   mvModerators      — string[] — mutated in place by applySession
 //   mvForestState     — forest plot pagination/display state
 //   initMV(deps)      — call once from init(); wires event listeners
@@ -28,6 +27,7 @@ import { normalQuantile, tCritical } from "../core/utils.js";
 import { fmt, fmtBy, fmtEst, fmtIC, fmtInterval, fmtLevel, fmtP, fmtPct, fmtSE } from "../core/format.js";
 import { escapeHTML } from "../core/utils-html.js";
 import { renderWarningBlocks, EMPTY_HINT_MV, describeProblems, msgExcluded, msgRepeatedOutcome, analysisChecks } from "./ui-warnings.js";
+import { showResultsOf } from "./ui-mode.js";
 import { isEmptyRow } from "./ui-state.js";
 import { cellRich, mvTables, mvBoundaryNote, mvFitLine, mvStudyData, convergenceBadge, ciMethodName, mvTau2, mvPsi } from "../io/sections.js";
 import { readNumber, showFieldProblem, cellNumber, cellProblem, isMissingText } from "./ui-settings.js";
@@ -46,7 +46,6 @@ import { announcePage, focusSpot, renameRows, renderNavBar, rescueFocus } from "
 let _appState, _markStale, _getCiAlpha, _onRunSuccess, _showConvergenceToast, _undoable;
 
 // ── Shared state (exported — mutated in place by ui.js / applySession) ────────
-export const mvState = { active: false };
 export const mvModerators = [];  // array of moderator name strings
 export const mvForestState = {
   pageSize:     20,
@@ -550,18 +549,13 @@ export function runMVAnalysis() {
     _showConvergenceToast([c.source]);
   }
 
-  document.querySelectorAll(".results-section").forEach(d => { d.removeAttribute("open"); d.style.display = "none"; });
-
-  const _stdForestSection = document.getElementById("forestSection");
-  const _mvForestSection  = document.getElementById("mvForestSection");
-  if (_stdForestSection) _stdForestSection.style.display = "none";
-  if (_mvForestSection)  _mvForestSection.style.display  = "";
+  showResultsOf("mv");
 
   _renderMVResults(res, { alpha, rows });
 
   // The messages are escaped HTML; the exports take plain text.
   const toText = m => { const el = document.createElement("div"); el.innerHTML = m; return el.textContent; };
-  _appState.reportArgs = { mv: true, mvRes: res, mvRows: rows, mvAlpha: alpha, mvCiMethod: ciMethod,
+  _appState.reportArgs = { mode: "mv", mvRes: res, mvRows: rows, mvAlpha: alpha, mvCiMethod: ciMethod,
     mvRho: rho, mvMessages: runWarnings.map(toText) };
 
   const _studyTableSection = document.getElementById("studyTableSection");

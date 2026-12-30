@@ -44,10 +44,11 @@
 //                     report.js, session.js, autosave.js,
 //                     export.js, io.js, help.js, utils.js,
 //                     ui-table.js, ui-render.js, ui-state.js,
-//                     ui-mv.js, ui-nav.js, ui-convert.js
+//                     ui-mv.js, ui-nav.js, ui-convert.js, ui-mode.js
 //   ui-convert.js   → profiles.js, format.js, ui-state.js, ui-table.js, ui-settings.js, ui-a11y.js, help-labels.js
 //   ui-mv.js        → multivariate.js, utils.js, format.js, utils-html.js,
-//                     plotThemes.js, export.js, io.js, ui-table.js
+//                     plotThemes.js, export.js, io.js, ui-table.js, ui-mode.js
+//   ui-mode.js      (no imports — the current mode, what it shows and does)
 //   ui-nav.js       (no imports — pure DOM factory)
 //   ui-table.js     → profiles.js, ui-state.js, utils-html.js, csv.js, io.js
 //   ui-render.js    → analysis.js, plots.js, constants.js, utils-html.js, help-labels.js
@@ -124,7 +125,7 @@ import { parseNumber, readNumber, showFieldProblem, parseSelectionLists } from "
 import { permutationDesign } from "../stats/regression.js";
 import { makeNavRenderer } from "./ui-nav.js";
 import {
-  mvState, mvModerators, mvForestState,
+  mvModerators, mvForestState,
   initMV, gatherMVState, runMVAnalysis,
   populateMVExample, commitImportMV, redrawAllMVForestPlots,
   renderMVModTags, rebuildMVTableHeaders, addMVRow,
@@ -148,7 +149,8 @@ function getDocx()       { return (_docxMod       ??= import(`../io/docx.js${_cb
 function getHelp()       { return (_helpMod       ??= import(`./help.js${_cb}`      ).catch(e => { _helpMod       = null; throw e; })); }
 function getGuide()      { return (_guideMod      ??= import(`./guide.js${_cb}`     ).catch(e => { _guideMod      = null; throw e; })); }
 function getOnboarding() { return (_onboardingMod ??= import(`./onboarding.js${_cb}`).catch(e => { _onboardingMod = null; throw e; })); }
-import { serializeSession, parseSession, missingInputCols } from "../io/session.js";
+import { currentMode, defineModes, hideResults, isMode, modeActions, setMode, showResultsOf } from "./ui-mode.js";
+import { serializeSession, parseSession, missingInputCols, sessionMode } from "../io/session.js";
 import { saveDraft, loadDraft, clearDraft, isOtherDraft, draftStillStored, storedItem, storeItem, DRAFT_KEY } from "../io/autosave.js";
 import { qPvalue, CLES_ROUGH, rveDirection, MISSING_R_NOTE, BAYES_CLUSTER_NOTE, clusterProblem, clusterNote, correctionName, biasCorrectionNote, biasLowDfNote, noSpreadNote, rveNote, robustT, noRobustBiasTest, noBiasTest, noBeggTest, noWaapTest, convergenceBadge, inverseVarianceNote, locationScaleNote, orwinNotCalculated, trimFillProblem, conversionNote, withoutEstimatedRow, pubBiasIvNote,
          regressionProblem, regressionBubbleNote, glmmForestNote, cumulativeNote, orchardNote, arrowNote, h2, seName } from "../io/sections.js";
@@ -186,11 +188,12 @@ let _saveTimer = null;
 // Debounced autosave trigger. Resets the 1.2 s idle timer on every call; the
 // actual save fires once the user pauses for 1.2 s. Does NOT call runAnalysis()
 // — analysis is triggered separately by the callers.
-// Build a complete session object, for saving and autosave. Multivariate data and
-// settings are included also in Standard mode (active: false), so that they are not lost.
+// Build a complete session object, for saving and autosave. The data and settings of every
+// mode are included, not only of the current one, so that they are not lost.
 function _buildSession() {
   const session = gatherSessionState(moderators, scaleModerators, interactions, { domains: robPlotState.domains, data: robPlotState.data });
-  session.mv = { ...gatherMVState(), active: mvState.active };
+  session.mode = currentMode();
+  session.mv = gatherMVState();
   return session;
 }
 
@@ -890,54 +893,80 @@ function initSettingsPopovers() {
 
 initSettingsPopovers();
 
-function _applyModeToggle() {
-  const isMV = mvState.active;
-  document.getElementById("modeStandard").classList.toggle("active", !isMV);
-  document.getElementById("modeMultivariate").classList.toggle("active", isMV);
-  document.getElementById("modeStandard").setAttribute("aria-pressed", String(!isMV));
-  document.getElementById("modeMultivariate").setAttribute("aria-pressed", String(isMV));
-  document.getElementById("standardSettings").style.display  = isMV ? "none" : "";
-  document.getElementById("settingsNote").style.display      = isMV ? "none" : "";
-  document.getElementById("mvStripControls").style.display   = isMV ? ""     : "none";
-  document.getElementById("inputTableWrap").style.display    = isMV ? "none" : "";
-  document.getElementById("addStudy").style.display          = isMV ? "none" : "";
-  document.getElementById("mvTableWrap").style.display       = isMV ? ""     : "none";
-  document.getElementById("mvAddRow").style.display          = isMV ? ""     : "none";
+// ---------------- MODES ----------------
+// What each mode does. What a mode shows is in index.html (data-for-mode, data-results-of): see ui-mode.js
+defineModes({
+  standard: {
+    rows:       () => document.querySelectorAll("#inputTable tr"),     // of its table, the header too
+    validate:   () => revalidateTable(),                               // shows the messages below its table
+    clearTable: () => {
+      const table = document.getElementById("inputTable");
+      while (table.rows.length > 1) table.deleteRow(1);
+      addRow();
+      renderRoBDataGrid();
+      revalidateTable();
+    },
+    takesFile:  () => true,                                            // does the file in the preview fit its table?
+    importName: "Import to Standard Table",
+    importFile: _importStandard,
+    exportCSV:  _exportStandardCSV,
+    runNote:    _standardRunNote,                                      // what the overlay adds during a run, or ""
+    run:        _runStandardAnalysis,                                  // returns "" or, if there are no results, the reason
+    reportHTML: _standardReportHTML,                                   // of the last run, which was one in this mode
+    reportWord: _standardReportWord,
+  },
+  mv: {
+    rows:       () => document.querySelectorAll("#mvTableBody tr"),
+    validate:   () => updateMVValidationWarnings(),
+    clearTable: () => {
+      document.getElementById("mvTableBody").innerHTML = "";
+      addMVRow();
+      updateMVValidationWarnings();
+    },
+    takesFile:  pending => !!pending?.mvHeaders,
+    importName: "Import to MV Table",
+    importFile: pending => { commitImportMV(pending.parsed, pending.mvHeaders); cancelImport(); },
+    exportCSV:  _exportMVCSV,
+    runNote:    () => "",
+    run:        () => runMVAnalysis() ? "" : "No results: see the messages below the table.",
+    reportHTML: _mvReportHTML,
+    reportWord: _mvReportWord,
+  },
+});
+
+// Every change of the mode goes through here
+function _applyMode(mode) {
+  setMode(mode);
   _nameImportButton();
-  refreshPreviewUI(document.getElementById("previewEffectType").value);   // its notes differ between the two tables
+  refreshPreviewUI(document.getElementById("previewEffectType").value);   // its notes differ between the tables
   _closeAllPopovers();
 }
 
-// Does the file in the preview go into the Multivariate table? Any other file goes into the Standard table, which is then shown
-const _importsToMV = () => mvState.active && !!getPendingImport()?.mvHeaders;
+// The mode whose table the file in the preview goes into: the current one if the file fits it, otherwise Standard mode, which is then shown
+const _importTarget = () => modeActions().takesFile(getPendingImport()) ? currentMode() : "standard";
 // Called when the mode or the preview changes
 function _nameImportButton() {
-  document.getElementById("previewImport").textContent = _importsToMV() ? "Import to MV Table" : "Import to Standard Table";
-  document.getElementById("previewMvHint").style.display = getPendingImport()?.mvHeaders && !mvState.active ? "" : "none";   // it says: change the mode first
+  document.getElementById("previewImport").textContent = modeActions(_importTarget()).importName;
+  document.getElementById("previewMvHint").style.display = getPendingImport()?.mvHeaders && currentMode() !== "mv" ? "" : "none";   // it says: change the mode first
 }
 
-function _switchMode(toMV) {
-  if (mvState.active === toMV) return;
-  mvState.active = toMV;
-  _applyModeToggle();
+function _switchMode(mode) {
+  if (currentMode() === mode) return;
+  _applyMode(mode);
   _hideCsvWarning();                                          // about what was loaded into the other table
-  if (toMV) updateMVValidationWarnings(); else revalidateTable();
+  modeActions().validate();
   markStale();
 }
 
 const NO_RESULTS_YET = "Run the analysis to see results.";
 const _hideCsvWarning = () => { document.getElementById("csvWarning").style.display = "none"; };
 
-// Is nothing typed into the table of the current mode?
-function _tableIsEmpty() {
-  return [...document.querySelectorAll(mvState.active ? "#mvTableBody tr" : "#inputTable tr")]
-    .filter(row => row.querySelector("input") && !row.classList.contains("row-pending-delete"))
-    .every(isEmptyRow);
-}
+// The rows of the table of the current mode in which something is typed
+const _rowsInUse = () => [...modeActions().rows()]
+  .filter(row => row.querySelector("input") && !row.classList.contains("row-pending-delete") && !isEmptyRow(row));
 
 // ---------------- INITIALIZE ----------------
-document.getElementById("modeStandard").addEventListener("click",     () => _switchMode(false));
-document.getElementById("modeMultivariate").addEventListener("click", () => _switchMode(true));
+document.querySelectorAll("#analysisModeTabs [data-mode]").forEach(button => button.addEventListener("click", () => _switchMode(button.dataset.mode)));
 document.getElementById("addStudy").addEventListener("click", () => { addRow(); renderRoBDataGrid(); markStale(); });
 // Runs and shows the results. What had the focus on the input page (Run, a cell) is off screen then
 async function runAndShow() {
@@ -962,22 +991,18 @@ document.getElementById("csvFile").addEventListener("change", async e => {
   }
 });
 document.getElementById("previewImport").addEventListener("click", () => {
-  const pending = getPendingImport();
+  const target = _importTarget();
   commitPendingDelete();
   const before = _snapshot();
-  if (_importsToMV()) {
-    commitImportMV(pending.parsed, pending.mvHeaders);
-    cancelImport();
-    clearResults();
-    scheduleSave();
-    _offerRestore("Table replaced by the file", before);
-    return;
-  }
-  const missingCols = commitImport();
-  if (mvState.active) { mvState.active = false; _applyModeToggle(); }   // show the table that was filled
-  renderRoBDataGrid();
+  modeActions(target).importFile(getPendingImport());
+  if (currentMode() !== target) _applyMode(target);            // show the table that was filled
   clearResults();
   scheduleSave();
+  _offerRestore("Table replaced by the file", before);
+});
+function _importStandard() {
+  const missingCols = commitImport();
+  renderRoBDataGrid();
   syncMHOptions(document.getElementById("effectType").value);
   revalidateTable();
   if (missingCols.length > 0) {
@@ -985,8 +1010,7 @@ document.getElementById("previewImport").addEventListener("click", () => {
     warningDiv.textContent = `Warning: CSV is missing required columns: ${missingCols.join(", ")}`;
     warningDiv.style.display = "block";
   }
-  _offerRestore("Table replaced by the file", before);
-});
+}
 
 // ---------------- UNDO ----------------
 // What replaces or removes typed data (a file, a session, clearing the table, removing a moderator) can be undone.
@@ -1032,7 +1056,7 @@ document.getElementById("previewDelimSep").addEventListener("change", e => repar
 document.getElementById("previewDecimalSep").addEventListener("change", e => updatePendingDecimal(e.target.value));
 document.getElementById("export").addEventListener("click", e => {
   const done = flashBtn(e.currentTarget, null, "Saved \u2713");
-  exportCSV();
+  modeActions().exportCSV();
   done();
 });
 document.getElementById("saveSession").addEventListener("click", e => {
@@ -1171,17 +1195,7 @@ document.addEventListener("keydown", e => {
     e.preventDefault();
     if (_analysisRunning) return;
     undoable("Table cleared", () => {            // also ends a pending deletion, whose timer must not touch the new table
-      if (mvState.active) {
-        document.getElementById("mvTableBody").innerHTML = "";
-        addMVRow();
-        updateMVValidationWarnings();
-      } else {
-        const table = document.getElementById("inputTable");
-        while (table.rows.length > 1) table.deleteRow(1);
-        addRow();
-        renderRoBDataGrid();
-        revalidateTable();
-      }
+      modeActions().clearTable();
       _hideCsvWarning();
       clearResults();
       scheduleSave();
@@ -1445,21 +1459,24 @@ async function buildReportAndResync({ forPrint = false } = {}) {
   if (!appState.reportArgs) return null;
   return whileBusy(forPrint ? "Making the report for printing\u2026" : "Making the HTML report\u2026", () => _buildReport(forPrint));
 }
+// The results decide which report it is, not the current mode: they stay when the mode changes
 async function _buildReport(forPrint) {
   flushDeferredDraws();
-  const build = forPrint ? withLightColours : fn => fn();
+  return modeActions(appState.reportArgs.mode).reportHTML(forPrint ? withLightColours : fn => fn());
+}
 
-  if (appState.reportArgs.mv) {
-    const { reportCSS, buildTableAPA, buildFigureAPA } = await getReport();
-    const html = build(() => buildMVReportHTML(
-      appState.reportArgs.mvRes,
-      appState.reportArgs.mvRows ?? [],
-      appState.reportArgs.mvAlpha ?? 0.05,
-      { reportCSS, buildTableAPA, buildFigureAPA, rho: appState.reportArgs.mvRho, messages: appState.reportArgs.mvMessages },
-    ));
-    return { html, downloadHTML: mvDownloadHTML, openPrintPreview: mvOpenPrintPreview };
-  }
+async function _mvReportHTML(build) {
+  const { reportCSS, buildTableAPA, buildFigureAPA } = await getReport();
+  const html = build(() => buildMVReportHTML(
+    appState.reportArgs.mvRes,
+    appState.reportArgs.mvRows ?? [],
+    appState.reportArgs.mvAlpha ?? 0.05,
+    { reportCSS, buildTableAPA, buildFigureAPA, rho: appState.reportArgs.mvRho, messages: appState.reportArgs.mvMessages },
+  ));
+  return { html, downloadHTML: mvDownloadHTML, openPrintPreview: mvOpenPrintPreview };
+}
 
+async function _standardReportHTML(build) {
   const { buildReport, downloadHTML, openPrintPreview } = await getReport();
 
   const html = build(() => buildReport(standardReportArgs()));
@@ -1504,19 +1521,24 @@ document.getElementById("exportReportPDF").addEventListener("click", async e => 
 
 async function _buildWordReport() {
   flushDeferredDraws();
-  const { buildDocx, buildMVDocx } = await getDocx();
-  if (appState.reportArgs.mv) {
-    return withLightColours(() => buildMVDocx({
-      res:         appState.reportArgs.mvRes,
-      rows:        appState.reportArgs.mvRows ?? [],
-      alpha:       appState.reportArgs.mvAlpha ?? 0.05,
-      exportScale: appState.exportScale,
-      forestSVGs:  mvForestSVGs(),
-      rho:         appState.reportArgs.mvRho,
-      messages:    appState.reportArgs.mvMessages,
-    }));
-  }
-  return withLightColours(() => buildDocx({ ...standardReportArgs(), exportScale: appState.exportScale }));
+  const docx = await getDocx();
+  return withLightColours(() => modeActions(appState.reportArgs.mode).reportWord(docx));
+}
+
+function _mvReportWord({ buildMVDocx }) {
+  return buildMVDocx({
+    res:         appState.reportArgs.mvRes,
+    rows:        appState.reportArgs.mvRows ?? [],
+    alpha:       appState.reportArgs.mvAlpha ?? 0.05,
+    exportScale: appState.exportScale,
+    forestSVGs:  mvForestSVGs(),
+    rho:         appState.reportArgs.mvRho,
+    messages:    appState.reportArgs.mvMessages,
+  });
+}
+
+function _standardReportWord({ buildDocx }) {
+  return buildDocx({ ...standardReportArgs(), exportScale: appState.exportScale });
 }
 
 document.getElementById("exportReportDOCX").addEventListener("click", async () => {
@@ -2028,14 +2050,12 @@ function applySession(session) {
   renderRoBDomainTags();
   renderRoBDataGrid();
 
-  // Restore MV mode
-  const mv = session.mv;
+  // Restore the mode, and the data of Multivariate mode
+  const mode = sessionMode(session), mv = session.mv;
+  if (!isMode(mode)) unusable.push("analysis mode");
   clearMV();
-  if (mv && typeof mv === "object") {
-    // mv.active is false when user was in Standard mode but had MV data.
-    // Absent in old sessions — treat as true for backward compat.
-    mvState.active = mv.active !== false;
-    _applyModeToggle();
+  _applyMode(isMode(mode) ? mode : "standard");
+  if (mv) {
     choose("mvStruct",   mv.struct,   "multivariate Ψ structure");
     choose("mvMethod",   mv.method,   "multivariate method");
     choose("mvCiMethod", mv.ciMethod, "multivariate CI method");
@@ -2061,9 +2081,6 @@ function applySession(session) {
     }
     if (!document.getElementById("mvTableBody").children.length) addMVRow();
     updateMVValidationWarnings();
-  } else {
-    mvState.active = false;
-    _applyModeToggle();
   }
 
   syncTrimFillState();
@@ -2127,23 +2144,22 @@ function showSessionWarnings(warnings) {
 
 // ---------------- CSV EXPORT ----------------
 
-function exportCSV() {
-  if (mvState.active) {
-    const headers = ["study_id", "outcome_id", "yi", "vi", ...mvModerators];
-    const rows    = [];
-    document.querySelectorAll("#mvTableBody tr:not(.row-pending-delete)").forEach(r => {
-      const studyId   = r.querySelector(".mv-study-id")?.value  ?? "";
-      const outcomeId = r.querySelector(".mv-outcome-id")?.value ?? "";
-      const yi        = r.querySelector(".mv-yi")?.value         ?? "";
-      const vi        = r.querySelector(".mv-vi")?.value         ?? "";
-      const mods      = [...r.querySelectorAll(".mv-mod-cell")].map(x => x.value);
-      const vals      = [studyId, outcomeId, yi, vi, ...mods];
-      if (vals.some(v => v !== "")) rows.push(vals);
-    });
-    downloadBlob(serializeCSV(headers, rows), "mv_meta_data.csv", "text/csv;charset=utf-8;");
-    return;
-  }
+function _exportMVCSV() {
+  const headers = ["study_id", "outcome_id", "yi", "vi", ...mvModerators];
+  const rows    = [];
+  document.querySelectorAll("#mvTableBody tr:not(.row-pending-delete)").forEach(r => {
+    const studyId   = r.querySelector(".mv-study-id")?.value  ?? "";
+    const outcomeId = r.querySelector(".mv-outcome-id")?.value ?? "";
+    const yi        = r.querySelector(".mv-yi")?.value         ?? "";
+    const vi        = r.querySelector(".mv-vi")?.value         ?? "";
+    const mods      = [...r.querySelectorAll(".mv-mod-cell")].map(x => x.value);
+    const vals      = [studyId, outcomeId, yi, vi, ...mods];
+    if (vals.some(v => v !== "")) rows.push(vals);
+  });
+  downloadBlob(serializeCSV(headers, rows), "mv_meta_data.csv", "text/csv;charset=utf-8;");
+}
 
+function _exportStandardCSV() {
   const profile = effectProfiles[tableType()];
 
   const tableRows = [...document.querySelectorAll("#inputTable tr")].slice(1).filter(r => !r.classList.contains("row-pending-delete"));
@@ -2311,7 +2327,7 @@ function init() {
     clearScaleModerators: () => { scaleModerators = []; renderScaleModTags(); },
     undoable,
     onPreviewChanged: _nameImportButton,
-    importsToMV: _importsToMV,
+    importTarget: _importTarget,
   });
 
   // The window for a median, SE or CI (ui-convert.js)
@@ -2405,7 +2421,7 @@ function init() {
   document.getElementById("replayTourLink")?.addEventListener("click", e => {
     e.preventDefault();
     showView("input");
-    _switchMode(false);
+    _switchMode("standard");
     getOnboarding().then(m => m.startTour({ force: true })).catch(() => {});
   });
 }
@@ -2883,7 +2899,7 @@ function clearResults(problem = "") {
   _deferredDraws.clear();
 
   document.getElementById("results").innerHTML = "";
-  document.querySelectorAll("#forestSection, #mvForestSection, .results-section").forEach(el => { el.style.display = "none"; });
+  hideResults();
   _buildJumpPill();
   staleBanner.style.display = "none";
   _toggleResults.classList.remove("stale");
@@ -3629,6 +3645,7 @@ function _renderForestAndBubbles(ctx) {
   const cles = clesOf(type, m);
 
   appState.reportArgs = {
+    mode: "standard",
     studies: all, m, ivMethod: ctx.ivMethod, mIV: ctx.mIV, withoutEstimated: ctx.withoutEstimated, profile, reg, ls,
     tf, egger, begg, fatpet, petpeese, fsn, tes, waap, cles, pcurve, puniform,
     harbord, peters, deeks, ruecker, rueckerTau2, hc, baujatResult,
@@ -3847,12 +3864,7 @@ function _renderAllResults(ctx) {
 
 // The run in Standard mode. Returns "" or, if there are no results, the reason.
 function _runStandardAnalysis() {
-  document.querySelectorAll(".results-section").forEach(d => { d.removeAttribute("open"); d.style.display = ""; });
-  // Restore standard forest area (may have been hidden by a prior MV run)
-  const _sf = document.getElementById("forestSection");
-  const _mf = document.getElementById("mvForestSection");
-  if (_sf) _sf.style.display = "";
-  if (_mf) _mf.style.display = "none";
+  showResultsOf("standard");
   forestPlot.page = 0;
   caterpillarPlot.page = 0;
   cumForestPlot.page = 0;
@@ -3951,11 +3963,8 @@ function _runStandardAnalysis() {
 // A GLMM fits its model once for each study that is left out or added: with many studies a run takes seconds
 const GLMM_MANY = 100;
 const _slowNote = (method, k) => method === "GLMM" && k >= GLMM_MANY ? "With a GLMM and this many studies, this can take a while." : "";
-function _runNote() {
-  if (mvState.active || document.getElementById("tauMethod").value !== "GLMM") return "";
-  const studies = [...document.querySelectorAll("#inputTable tr")]
-    .filter(row => row.querySelector("input") && !row.classList.contains("row-pending-delete") && !isEmptyRow(row));
-  return _slowNote("GLMM", studies.length);
+function _standardRunNote() {
+  return document.getElementById("tauMethod").value === "GLMM" ? _slowNote("GLMM", _rowsInUse().length) : "";
 }
 
 async function runAnalysis() {
@@ -3969,16 +3978,15 @@ async function runAnalysis() {
       scheduleSave();
       _hideCsvWarning();
       document.getElementById("convergenceToast").hidden = true;   // of the run before
-      // In both modes: GOSH and the permutation test belong to the results that are replaced now. A switch of mode alone
+      // In every mode: GOSH and the permutation test belong to the results that are replaced now. A switch of mode alone
       // stops neither: until the next run those results are still shown, and are still what a report is made of
       _stopGosh();
       _clearPermResults();
-      if (_tableIsEmpty()) {
-        if (mvState.active) updateMVValidationWarnings(); else revalidateTable();
+      if (!_rowsInUse().length) {
+        modeActions().validate();
         problem = NOTHING_TO_RUN;
-      } else if (mvState.active) problem = runMVAnalysis() ? "" : "No results: see the messages below the table.";
-      else problem = _runStandardAnalysis();
-    }, _runNote());
+      } else problem = modeActions().run();
+    }, modeActions().runNote());
     return !problem;
   } finally {
     if (problem) clearResults(problem);

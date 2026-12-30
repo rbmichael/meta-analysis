@@ -6,6 +6,7 @@
 // That a run after loading gives the same results as typing the data is tested in run-ui-sequences.mjs.
 // =============================================================================
 import { $, window, until, choose, cell, modCell, modColumns, fill, fillMV, addModerator, removeTag, upload, run, download, report, screenText, chk, finish } from "./ui-test-env.mjs";
+import { currentMode, defineModes, isMode, modeActions, setMode } from "../../ui/ui-mode.js";
 
 const parse = text => JSON.parse(text.replace(/^\uFEFF/, ""));
 const session = async () => parse(await download("saveSession"));
@@ -181,6 +182,51 @@ await importCSV("study_id;outcome_id;yi;vi;x\ns1;o1;-0,3;0,02;1,5\ns1;o2;0,5;0,0
 chk("decimal commas", mvTable().join(" ") === "s1|o1|-0.3|0.02|1.5 s1|o2|0.5|0.03|2", mvTable().join(" "));
 await importCSV("Study,yi,vi\na,0.1,0.04\nb,0.5,0.05");
 chk("another kind of file opens in Standard mode, where its data are", $("modeStandard").classList.contains("active") && table().length === 2);
+
+console.log("--- The mode ---");
+{
+  const buttons = [...$("analysisModeTabs").querySelectorAll("[data-mode]")], names = buttons.map(b => b.dataset.mode);
+  const tagged = [...document.querySelectorAll("[data-for-mode]")], areas = [...document.querySelectorAll("[data-results-of]")];
+  const refused = action => { try { action(); return false; } catch { return true; } };
+  // The mode, and whether the pressed button and everything that is shown belong to it
+  const shown = () => {
+    const wrong = [...buttons.filter(b => b.classList.contains("active") !== (b.dataset.mode === currentMode()) || b.getAttribute("aria-pressed") !== String(b.dataset.mode === currentMode())),
+      ...tagged.filter(el => (el.style.display !== "none") !== (el.dataset.forMode === currentMode()))];
+    return wrong.length ? `${currentMode()}, but wrong: ${wrong.map(el => el.id)}` : currentMode();
+  };
+  const same = (label, got, want) => chk(label, got === want, got);
+  chk("each button and each tagged element names a mode that exists", names.length >= 2 && names.every(isMode) && [...tagged.map(el => el.dataset.forMode), ...areas.map(el => el.dataset.resultsOf)].every(m => names.includes(m)), names.join());
+  for (const button of buttons) {
+    button.click();
+    same(`the button ${button.textContent} shows its mode, and nothing of another`, shown(), button.dataset.mode);
+    const saved = await session();
+    same("  a session keeps it", saved.mode, button.dataset.mode);
+    buttons.find(b => b !== button).click();
+    await load(saved);
+    same("  and opens in it", shown(), button.dataset.mode);
+    chk("  without a message", $("csvWarning").style.display === "none", screenText("csvWarning"));
+  }
+  $("modeMultivariate").click();
+  for (const unknown of ["network", "MV", "", "constructor", undefined, null, ["mv"]]) {
+    chk(`the mode ${JSON.stringify(unknown)} is refused, and nothing changes`, !isMode(unknown) && refused(() => setMode(unknown)) && (unknown === undefined || refused(() => modeActions(unknown))) && shown() === "mv", shown());
+  }
+  chk("so is a table in which a mode lacks an action", refused(() => defineModes({ standard: { run: () => "", clear: () => "" }, mv: { run: () => "" } })) && names.every(isMode));
+
+  const { mode: _, ...old } = await session(), { mv: data, ...noData } = old;
+  for (const [label, file, want] of [["mv.active: true", { ...old, mv: { ...data, active: true } }, "mv"], ["mv.active: false", { ...old, mv: { ...data, active: false } }, "standard"],
+    ["mv without active", old, "mv"], ["no mv", noData, "standard"]]) {
+    $(want === "mv" ? "modeStandard" : "modeMultivariate").click();
+    await load(file);
+    same(`session of an older version, ${label}`, shown(), want);
+    chk("  without a message", $("csvWarning").style.display === "none", screenText("csvWarning"));
+  }
+  for (const unknown of ["network", "constructor", null, ["mv"]]) {
+    $("modeMultivariate").click();
+    await load({ ...old, mode: unknown });
+    chk(`a session with the mode ${JSON.stringify(unknown)} opens in Standard mode, with a message`, shown() === "standard" && screenText("csvWarning").includes("defaults apply instead: analysis mode"), `${shown()} / ${screenText("csvWarning")}`);
+  }
+}
+await load(BLANK);
 
 console.log("--- Results of other data are removed ---");
 fill("GENERIC", generic);
