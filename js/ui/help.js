@@ -1585,7 +1585,7 @@ export const HELP = {
            "estimated with REML or ML. " +
            "Pooled effects (one per outcome) are obtained by generalised least squares. " +
            "Numeric moderators can be included with common or separate slopes across outcomes. " +
-           "Switch to this mode using the Standard / Multivariate toggle above the data table.",
+           "Switch to this mode with the Multivariate button above the data table (beside Standard and Network).",
   },
 
   "mv.ci": {

@@ -6,6 +6,20 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Added
+- **Network meta-analysis**, in a third mode, **Network**, beside Standard and Multivariate: three or more treatments are compared from direct and indirect evidence, from arm data (one row per study and treatment) for the odds ratio, risk ratio, risk difference, mean difference, standardised mean difference and rate ratio. The model has random effects with one τ² for all comparisons (REML, ML, DL or PM), normal or t intervals and prediction intervals; studies with three arms or more are allowed for. Studies and arms that cannot be used are named, with the reason.
+- **Results:** every treatment against a reference that you choose, a league table of all pairs, P-scores (if you say whether small or large values are better), heterogeneity and inconsistency within and between designs with the test of the design-by-treatment interaction model, and direct against indirect evidence for each comparison, with the reason where there is no test.
+- **Plots and reports:** a network graph and a forest plot, in every plot style, and HTML, Word and PDF reports with all results, plots and references. The ← and → keys turn the pages of the forest plot whose results are on screen.
+- **Data:** a table of its own, import and export of CSV files with one row per arm, saving in sessions and in the browser, and undo. A guide section, help texts and a part of the [tutorial](docs/tutorial.md) explain the method.
+- **Published results:** the app is now also checked against the network meta-analyses of Rücker & Schwarzer (2015) and Balduzzi et al. (2023), which makes 39 published meta-analyses.
+
+### Changed
+- **Session files** now record the mode. Sessions saved by earlier versions still load in the right mode.
+
+---
+
 ## [1.13.0] — 2026-12-30
 
 ### Added

@@ -1,6 +1,6 @@
 # Published meta-analyses reproduced by the app
 
-The app is run on the data of 36 published meta-analyses and compared with the results they report. It passes
+The app is run on the data of 39 published meta-analyses and compared with the results they report. It passes
 if its result rounds to the reported number. This runs in the test suite, or alone with
 `node js/tests/harness/run-published.mjs`.
 
@@ -62,6 +62,9 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
 | Viechtbauer & López-López 2022 (writing-to-learn, data of Bangert-Drowns et al.) | section 3, pp. 9–14, Tables 1–3 | location-scale model, REML and ML, Knapp-Hartung, AIC, BIC, likelihood ratio test |
 | Shi et al. 2023 (ALT level in COVID-19, data of Wu and Yang) | Tables 2 and 3, Fig. 7b (arXiv 2010.05749v2: Table 2 on p. 7, the others on pp. 22–23) | skewness test; means and SDs from quartiles, normal and log-normal; SMD, DL |
 | Luo et al. 2018 (vitamin D and tuberculosis, data of Nnoaham and Clarke) | Tables 1 and 3 | means and SDs from median and range, SD from mean and range; Cohen's *d* |
+| Rücker & Schwarzer 2015 (type 2 diabetes, data of Senn et al. 2013) | Table 3 (netmeta), p. 7; τ² in Fig. 4, p. 5 | network meta-analysis: mean differences, DL, P-scores |
+| Balduzzi et al. 2023 (Parkinson's disease, data of Stowe et al. 2010) | section 5.1, pp. 19, 22, 24, 25 | network meta-analysis: mean differences, a three-arm study, Q within and between designs, design-by-treatment test, direct against indirect evidence, P-scores |
+| Balduzzi et al. 2023 (COPD, data of Baker et al. 2009) | section 5.3, pp. 31, 34 | network meta-analysis: odds ratios, multi-arm studies, Q within and between designs, P-scores |
 
 ## Known differences
 
@@ -159,6 +162,13 @@ The papers read so far are in `docs/references/` (maintainer's computer only; th
   are estimated anyway, as in the paper: studies 1 and 2 are significantly skewed. Study 7 reports mean and range, so only its SDs are estimated. Study 5 has 24 and 24
   people in Table 1 but 22 and 23 in Tables 2 and 3; 22 and 23 are used, which give the printed *d* (0.3353; 24 and 24 give 0.3347). Not compared: study 6, which
   reports an odds ratio only; the column "SE", which holds variances of another formula; the weights and the pooled result, which follow from those.
+- **Network meta-analyses (Rücker & Schwarzer; Balduzzi et al.):** both papers used netmeta with its defaults, so the app is run with DL for τ², normal intervals
+  and placebo as the reference, and "small values are better" (HbA1c, time off, exacerbations). Their study data have one row per arm, as the app takes them. netmeta's `Stowe2010` and
+  `Baker2009` are the same tables as metadat's. netmeta's `Senn2013`, which the first paper analysed, has contrasts instead, rounded to 4 decimals: the app is run on the arms
+  in metadat's `dat.senn2013`, whose differences and standard errors between arms are those contrasts. So for Senn the printed numbers are compared with a calculation from arm
+  data, not from the printed contrasts. In Baker's data one study has an event in every participant; the app leaves it out, as the paper does. Not compared: what the app
+  does not give (I² with its interval, the Q of each design and after leaving out a design, rankograms and SUCRA, the net heat plot, the component network
+  meta-analysis of the Baker data) and "p < .0001".
 - **Lehmann, Assink, Berkey, Hedges, Fisher & Tipton:** entered as effects and variances, so these test the pooling, not
   the effect-size formulas.
 

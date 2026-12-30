@@ -4,7 +4,7 @@
 //   node js/tests/harness/run-ui-tutorial.mjs           (also part of run_tests.mjs, as its own process)
 //
 // The data, numbers and names are read from the tutorial, so a changed button or a changed text in the tutorial fails here.
-// The numbers must also be those of metafor in the file that the tutorial names.
+// The numbers must also be those of metafor in the file that the tutorial names, and for the network those of R in crosscheck_network.json.
 // =============================================================================
 import { readFileSync } from "node:fs";
 import { $, choose, cell, upload, run, screenText, report, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
@@ -72,7 +72,8 @@ for (const text of [`(RE) ${est[2]} 95% CI [${lo[2]}, ${hi[2]}]`, `z = ${z[2]}, 
 chk("I² of rma()", I2[2] === "20.3%" && step(5).includes("which also gives 20.3%"));
 
 console.log("--- Step 7: names ---");
-const names = [...tutorial.matchAll(/^(?!- \*\*|#).*$|^- \*\*[^*]*\*\*(.*)$/gm)].flatMap(m => [...(m[1] ?? m[0]).matchAll(/\*\*([^*]+)\*\*/g)].map(x => x[1]));
+const namesIn = text => [...text.matchAll(/^(?!- \*\*|#).*$|^- \*\*[^*]*\*\*(.*)$/gm)].flatMap(m => [...(m[1] ?? m[0]).matchAll(/\*\*([^*]+)\*\*/g)].map(x => x[1]));
+const names = namesIn(tutorial.replace(step(8), ""));                                 // those of step 8 are checked with it
 const known = [...page(), "Ctrl+Enter"], numbers = /^[\d.[\], -]+$|^https:|:$/;
 const unknown = names.filter(n => !numbers.test(n) && !known.includes(n));
 chk("every name in bold is on the page", names.length > 20 && !unknown.length, unknown.join("; "));
@@ -89,6 +90,54 @@ for (const [method, text] of [["MH", "Q(11) | 12.490, p = .328"], ["Peto", "Q(11
   await run();
   const both = [htmlText(await report()), await wordText()];
   chk(`${method}: ${text}`, both.every(t => t.includes(text)) && screenText("results").includes(text.replace(" |", " =")), both[0].slice(0, 1500));
+}
+
+console.log("--- Step 8: a network ---");
+{
+  const NET = "comparisons/data/network_data.csv", words = plain(step(8));
+  const json = JSON.parse(read("js/tests/crosscheck_network.json")), data = json.networks.find(n => n.name === "Dogliotti 2014").rows;
+  const ref = json.analyses.find(a => a.network === "Dogliotti 2014" && a.measure === "OR"), fit = ref.fits.REML;
+  const rows = read(NET).trim().split("\n").slice(1).map(r => r.match(/"[^"]*"|[^,]+/g).map(v => v.replace(/^"|"$/g, "")));
+  chk("the file has the arms that R has", JSON.stringify(rows) === JSON.stringify(data.study.map((_, i) => ["study", "treatment", "events", "n"].map(k => String(data[k][i])))) && step(8).includes(`\`${NET}\``));
+
+  $("toggleInput").click();
+  $("modeNetwork").click();
+  const settings = ["netMeasure", "netMethod", "netCiMethod"].map(option);
+  chk("the settings that it says are already chosen", settings[0] === "Odds ratio (OR)" && settings[1].startsWith("REML") && /^Normal/.test(settings[2]) && words.includes("τ² at REML and CI at normal"), settings.join("; "));
+  await upload("csvFile", "network_data.csv", read(NET));
+  const inPreview = [...$("importPreview").querySelectorAll("button")].map(b => b.textContent.trim());
+  $("previewImport").click();
+  chk("the message about the study that is left out", screenText("netValidationWarnings").includes("WASPO, 2007") && words.includes("WASPO, 2007 is left out"), screenText("netValidationWarnings"));
+  const better = [...$("netDirection").options].find(o => words.includes(`choose ${o.textContent}`));
+  choose("netDirection", better?.value ?? "");
+  await run();
+  const unknownNames = namesIn(step(8)).filter(n => ![...page(), ...inPreview, "Estimates against VKAs"].includes(n));
+  chk("every name in bold is on the page", namesIn(step(8)).length > 8 && !unknownNames.length, unknownNames.join("; "));
+  chk("  and the heading of the estimates", [...$("networkSection").querySelectorAll("h2, h3, h4")].some(h => h.textContent.startsWith("Estimates against VKAs")));
+
+  // The numbers of R. A pair is (a, b) by the positions of ref.treatments, its estimate a − b on the log scale
+  const at = t => ref.treatments.indexOf(t), pair = (a, b) => ref.pairs.a.findIndex((x, p) => x === Math.min(at(a), at(b)) && ref.pairs.b[p] === Math.max(at(a), at(b)));
+  const sign = (a, b) => at(a) < at(b) ? 1 : -1, f3 = x => x.toFixed(3), pText = p => p.toFixed(3).replace(/^0/, ""), z = 1.959963984540054;
+  const expected = [...ref.treatments].sort((a, b) => fit.pscore[at(b)] - fit.pscore[at(a)]).map(t => {
+    if (t === "VKAs") return [t, "—", "—", f3(fit.pscore[at(t)])];
+    const p = pair(t, "VKAs"), est = sign(t, "VKAs") * fit.est[p], se = fit.se[p];
+    return [t, f3(Math.exp(est)), `[${f3(Math.exp(est - z * se))}, ${f3(Math.exp(est + z * se))}]`, f3(fit.pscore[at(t)])];
+  });
+  const [[, ...table]] = tables(step(8));
+  chk("the table of step 8: R's estimates, intervals and P-scores, best first", JSON.stringify(table) === JSON.stringify(expected), JSON.stringify(expected));
+  const results = id => screenText(id), all = plain([...document.querySelectorAll("[data-results-of=network]")].map(e => e.textContent).join(" "));
+  for (const [t, or, ci, score] of expected) chk(`on screen: ${t}`, (t === "VKAs" || results("networkEstimates").includes(`${or}${ci}`) && results("networkEstimates").includes(`${t} vs VKAs`)) && all.includes(`${t}${score}`), results("networkEstimates"));
+
+  const summary = [`19 studies · 8 treatments · τ² = ${f3(fit.tau2)}`, `I²: ${fit.I2.toFixed(1)}%`, `${f3(ref.Q.total.Q)} (df = ${ref.Q.total.df}), p = ${pText(ref.Q.total.p)}`];
+  chk("the summary in the tutorial is R's", ref.k === 19 && ref.treatments.length === 8 && words.includes(`19 studies, 8 treatments and τ² = ${f3(fit.tau2)}, with I² = ${fit.I2.toFixed(1)}%`) && words.includes(`Q = ${summary[2]}`), summary.join("; "));
+  chk("  and on screen", summary.every(t => results("networkSummary").includes(t)), results("networkSummary"));
+  chk("the number of studies in the file", words.includes(`from ${new Set(data.study).size} studies`));
+  const between = `${f3(ref.Q.random.Q)} (df = ${ref.Q.random.df}), p = ${pText(ref.Q.random.p)}`;
+  chk("the design-by-treatment test is R's", words.includes(`Q = ${between}`) && all.includes(`${f3(ref.Q.random.Q)}${ref.Q.random.df}${pText(ref.Q.random.p)}`), between);
+  const split = ref.splits.REML, s = ref.splits.direct.indexOf(pair("Aspirin", "VKAs")), turn = sign("Aspirin", "VKAs");
+  const [direct, indirect, p] = [f3(Math.exp(turn * split.dir[s])), f3(Math.exp(turn * split.ind[s])), pText(split.p[s])];
+  chk("direct against indirect, Aspirin vs VKAs, is R's", words.includes(`an odds ratio of ${direct} and the rest of the network ${indirect} (p = ${p})`) && all.includes(`Aspirin vs VKAs8${direct}${indirect}`), `${direct} ${indirect} ${p}`);
+  chk("no test finds a conflict", split.p.every(x => x === null || x > 0.05) && ref.Q.random.p > 0.05);
 }
 
 finish("steps of the tutorial");

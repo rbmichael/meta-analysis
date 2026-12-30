@@ -3836,6 +3836,39 @@ For network meta-analysis from arm data (`scripts/crosscheck_network.R`, functio
 
 ---
 
+## Network meta-analysis
+
+`js/stats/network.js` estimates every treatment against every other from arm data (OR, RR, RD, MD, SMD, IRR), with random effects and one τ² for all comparisons.
+
+**References.** `Rscript scripts/crosscheck_network.R` writes `js/tests/crosscheck_network.json`: netmeta, `rma.mv()`, `rma.uni()` on the data transformed to independent effects, and an own maximisation of the likelihood, for 73 networks (published, special and random). The script stops if they disagree, or if one of the numbers that it checks of Rücker & Schwarzer (2015) and Balduzzi et al. (2023) is not reproduced. The field `about` of the file says what each value is. `js/tests/harness/run-network.mjs` compares the app with it. The numbers that the two papers print are also checked in `js/tests/published.js` ([published-results.md](published-results.md)).
+
+**Tolerances** of `run-network.mjs`: estimates, SEs, CI and prediction limits and the direct and indirect evidence 1e-6 (in SEs), τ² 1e-5 relative, Q 1e-9, I² 1e-4 (in %), p-values of Q 1e-9, of comparisons and splits and P-scores 1e-7.
+
+**Known differences from netmeta** (version 3.9-0):
+
+- **τ² estimator.** netmeta uses DL unless told otherwise; the app uses REML by default. To compare, choose DL in the app or `method.tau = "REML"` in netmeta.
+- **I².** The app calculates τ²/(τ² + typical variance within studies) with the τ² of the chosen estimator, as elsewhere in the app. netmeta prints (Q − df)/Q with every estimator. The two agree with DL.
+- **Two maxima, REML and ML.** Where the likelihood has more than one maximum, the app takes the highest. `rma.mv()`, which netmeta uses, and `rma.uni()` can stop at a lower one; the reference is then the own maximisation (fields `tau2From` and `maxima`).
+- **SMD.** netmeta's `pairwise()` leaves out the correction J for small samples (see [SMDs of a study with more than two arms](#smds-of-a-study-with-more-than-two-arms)).
+- **Zero cells.** For RR and RD, netmeta's `pairwise()` adds 0.5 in another way than the app, which adds it to the events and non-events of all arms of the study. For OR the two agree.
+- **Rate ratio, study without events.** netmeta keeps it, with 0.5 added; the app leaves it out, as it does for OR and RR.
+- **No test of direct against indirect evidence without evidence from another design.** For example, a loop that only studies with the same three arms make. netsplit() gives an indirect estimate and a test in some of these cases; the app gives the reason instead (Dias et al., 2010, §2; Higgins et al., 2012, §2.5).
+- **Nearly all evidence direct.** By default netsplit() gives no indirect estimate if the indirect evidence has less than 0.05% of the weight. The app gives one wherever another design says something about the comparison. The reference is netsplit() with `tol.direct = 0`.
+- **How the indirect estimate is calculated.** The app takes it from the independent evidence, not as a difference 1/V_net − 1/V_dir, which loses digits when nearly all evidence is direct. The value is that of netsplit()'s back-calculation.
+
+**The same as netmeta, but not as Standard mode:**
+
+- The prediction interval uses the t-distribution with the df of Q, also with normal confidence intervals (netmeta's `method.predict = "V"`). Standard mode uses z with normal intervals and k − 1 df otherwise.
+- With t intervals, the tests of direct against indirect evidence and the P-scores use t too.
+- With df = 0, τ² is 0, there is no I² and no prediction interval, and t intervals are normal ones.
+- With the OR and RR, a study without events in any arm is left out (OR: also with events in everybody).
+
+**Limit of the app:** no effect has a variance below 1e-8, as in Standard mode: if the difference of two arms has less, the variances of the arms of that study are raised, and a message names the study.
+
+**Not in the app:** contrast data and hazard ratios; common-effect, Mantel-Haenszel and GLMM models; network meta-regression and components; comparison-adjusted funnel plot, net heat plot and contributions; rank probabilities (SUCRA); intervals for τ².
+
+---
+
 ## Means and SDs from medians, SEs and CIs
 
 `js/core/convert.js` calculates the mean and SD of a group that a study does not report, for the 12 effect types that need them (MD, SMD, SMDH, ROM, CVR, VR, MD_paired, SMD_paired, SMCC, SMD1, MN, MNLN).

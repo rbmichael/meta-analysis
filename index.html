@@ -1526,6 +1526,23 @@
       <code>rma.mv(test = "t")</code> in metafor. Based on Berkey et al. (1998) and Jackson,
       Riley &amp; White (2011).</p>
 
+      <!-- ---- Network meta-analysis ---- -->
+      <h2>Network meta-analysis</h2>
+      <p>Switch to <strong>Network</strong> mode to compare <strong>three or more treatments</strong> in one model, from direct and
+      indirect evidence (Rücker, 2012). The data are one row per arm of a study: events and n (odds ratio, risk ratio, risk
+      difference), mean, SD and n (mean difference, standardised mean difference), or events and person-time (rate ratio). Studies
+      with three arms or more are used with the correlation of their comparisons (Rücker &amp; Schwarzer, 2014).</p>
+      <ul>
+        <li><strong>Model</strong> — random effects, one τ² for all comparisons: REML (default), ML, DL (Jackson et al., 2013) or PM; normal or t intervals; prediction intervals</li>
+        <li><strong>Results</strong> — every treatment against a reference, a league table of all pairs (network and direct estimates), and P-scores (Rücker &amp; Schwarzer, 2015)</li>
+        <li><strong>Inconsistency</strong> — Q within and between designs (Krahn et al., 2013), the test of the design-by-treatment interaction model (Higgins et al., 2012), and direct against indirect evidence for each comparison (Dias et al., 2010; König et al., 2013), with the reason where there is no test</li>
+        <li><strong>Plots and reports</strong> — network graph and forest plot; all results in the HTML and Word reports and in print</li>
+        <li><strong>Data</strong> — typed, or imported from a CSV file with one row per arm, which can also be exported; saved in sessions and in the browser</li>
+      </ul>
+      <p>Arm data only: no contrasts or hazard ratios, no common-effect model, and no network meta-regression. The comparison rests
+      on transitivity, which the app cannot test (see the guide). Checked against the R package netmeta and metafor's
+      <code>rma.mv()</code>, and against published results (Balduzzi et al., 2023; Rücker &amp; Schwarzer, 2015).</p>
+
       <!-- ---- Plots ---- -->
       <h2>Plots</h2>
       <p>All plots export as SVG, PNG, or TIFF.</p>
@@ -1570,6 +1587,7 @@
         <li><strong>Auto-save</strong> — the work is saved in the browser (<code>localStorage</code>) and restored on the next load; the page says when it cannot save, or when another tab has saved other work</li>
         <li><strong>Undo</strong> — for clearing, importing, loading a session and removing rows, moderators and risk-of-bias domains; a change of effect type keeps what was typed</li>
         <li><strong>Cluster ID column</strong> — optional study identifier for dependent effect sizes (e.g. multiple outcomes or subgroups from the same trial); activates cluster-robust SE, RVE, and three-level meta-analysis sections in the results panel</li>
+        <li><strong>Network data</strong> — in Network mode, one row per study arm; the columns follow the measure</li>
       </ul>
       <p>CSV column names match the input fields for each effect type (e.g. <code>m1, sd1, n1, m2, sd2, n2</code>
       for MD; <code>a, b, c, d</code> for OR). A <code>Study</code> column with the study names is optional but recommended.
@@ -1592,6 +1610,7 @@
         <li>Agresti, A. (1980). Generalized odds ratios for ordinal data. <em>Biometrics, 36</em>(1), 59–67.</li>
         <li>Akaike, H. (1974). A new look at the statistical model identification. <em>IEEE Transactions on Automatic Control, 19</em>(6), 716–723.</li>
         <li>Anzures-Cabrera, J., &amp; Higgins, J. P. T. (2010). Graphical displays for meta-analysis: An overview with suggestions for practice. <em>Research Synthesis Methods, 1</em>(1), 66–80.</li>
+        <li>Balduzzi, S., Rücker, G., Nikolakopoulou, A., Papakonstantinou, T., Salanti, G., Efthimiou, O., &amp; Schwarzer, G. (2023). netmeta: An R package for network meta-analysis using frequentist methods. <em>Journal of Statistical Software, 106</em>(2), 1–40.</li>
         <li>Barendregt, J. J., Doi, S. A., Lee, Y. Y., Norman, R. E., &amp; Vos, T. (2013). Meta-analysis of prevalence. <em>Journal of Epidemiology and Community Health, 67</em>(11), 974–978.</li>
         <li>Baujat, B., Mahé, C., Pignon, J.-P., &amp; Hill, C. (2002). A graphical method for exploring heterogeneity in meta-analyses: Application to a meta-analysis of 65 trials. <em>Statistics in Medicine, 21</em>(18), 2641–2652.</li>
         <li>Becker, B. J. (2005). Failsafe N or file-drawer number. In H. R. Rothstein, A. J. Sutton, &amp; M. Borenstein (Eds.), <em>Publication bias in meta-analysis: Prevention, assessment and adjustments</em> (pp. 111–125). Wiley.</li>
