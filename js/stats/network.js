@@ -10,6 +10,8 @@
 //   studyContrasts(study)            the effects of a study against its first arm, and their covariance matrix
 //   networkMeta(studies, opts)       estimates of every treatment against every other, τ², I², Q; or the separate parts of the network
 //   networkComparison(res, a, b)     one comparison: estimate, SE, test, confidence and prediction interval
+//   networkInconsistency(res)        Q within and between designs, the random-effects test, and direct against indirect evidence for every comparison
+//   networkRanking(res, smallIsGood) P-scores, from best to worst
 //
 // The arm values
 // --------------
@@ -24,6 +26,13 @@
 // The contrasts of a study with one of its arms are y ~ N(Xθ, V + τ²B), with 1 on the diagonal of B and ½ beside it: one τ² for all comparisons
 // (Rücker 2012; Rücker & Schwarzer 2014). With B = LL′ and L⁻¹VL⁻ᵀ = U′DU, the elements of UL⁻¹y are independent and have the variances D + τ²: data for an
 // ordinary meta-regression, with the rows of UL⁻¹X. The estimators of τ² used here (REML, ML, DL, PM) do not depend on the choice of the arm or of U.
+//
+// Inconsistency
+// -------------
+// Q = Q within + Q between designs (Krahn et al. 2013; Higgins et al. 2012): "within" is Q of the model in which every design, a set of treatments compared in one study, has effects of
+// its own. A comparison is split into its direct and its indirect evidence (König et al. 2013, section 3.4): the direct estimate pools the studies with both treatments. The
+// indirect one comes from the studies without both and from the contrasts of multi-arm studies with both that are independent of the difference between the two. It is the same as
+// "back-calculation" from the network estimate, 1/V_ind = 1/V_net − 1/V_dir, but keeps its digits if nearly all evidence is direct.
 //
 // Dependencies: utils.js, constants.js, linalg.js, regression.js (tau2_metaReg, typicalVariance). That import is circular (regression → analysis → network →
 // regression) but safe: the two are only called inside function bodies.
@@ -167,16 +176,17 @@ const transpose = A => A[0].map((_, j) => A.map(row => row[j]));
 // A study as independent effects y with variances v (+ τ²): { set, C, y, v }. set: the treatments of its arms, as numbers; row i of C: how y[i] is made from the values of
 // these arms, so also how it depends on the treatments. The first arm of the set is the one with the smallest variance, and the others follow in that order: then
 // V keeps its digits, however different the variances are, and jacobiEigen() finds them.
+// arms: { yi, vi, t } in the order of the set, t being the number of the treatment, and shared: the data themselves.
 function independentEffects(study, numberOf) {
   const arms = study.arms.map(a => ({ yi: a.yi, vi: a.vi, t: numberOf.get(a.treatment) })).sort((a, b) => a.vi - b.vi || a.t - b.t), set = arms.map(a => a.t);
   const { yi, V } = studyContrasts({ arms, shared: study.shared }), m = yi.length, contrasts = matrix(m, m + 1, (i, j) => j === 0 ? -1 : +(j === i + 1));
   if (m === 1) {                                                             // always in the same direction, so that two treatments are a pooling, with a column of ones
     const sign = set[1] > set[0] ? 1 : -1;
-    return { set, C: [[-sign, sign]], y: [sign * yi[0]], v: [V[0][0]] };
+    return { set, C: [[-sign, sign]], y: [sign * yi[0]], v: [V[0][0]], arms, shared: study.shared };
   }
   const L = cholFactor(matrix(m, m, (i, j) => i === j ? 1 : 0.5)), { values, vectors: U } = jacobiEigen(forward(L, transpose(forward(L, V))));
   const times = M => { const T = transpose(forward(L, M)); return Array.from(U, u => T.map(column => dot(u, column))); };
-  return { set, C: times(contrasts), y: times(yi.map(y => [y])).map(row => row[0]), v: Array.from(values) };
+  return { set, C: times(contrasts), y: times(yi.map(y => [y])).map(row => row[0]), v: Array.from(values), arms, shared: study.shared };
 }
 
 // ================= THE NETWORK =================
@@ -198,6 +208,10 @@ function designsOf(sets) {
   });
   return [...designs.values()];
 }
+
+// The design matrix of the independent effects of these studies, with a column for each of these treatments
+const designMatrix = (blocks, treatments) => blocks.flatMap(({ set, C }) => { const at = treatments.map(t => set.indexOf(t)); return C.map(row => at.map(j => j < 0 ? 0 : row[j])); });
+const upTo = n => Array.from({ length: n }, (_, i) => i);
 
 // Weighted regression: { beta, vcov, free, Q }, Q = Σwe², or null. free: see typicalVariance() in regression.js
 function regress(X, y, w) {
@@ -258,7 +272,7 @@ export function networkMeta(studies, { method = "REML", ciMethod = "normal", alp
 
   // ---- τ², Q and I² ----
   const blocks = studies.map(s => independentEffects(s, numberOf)), y = blocks.flatMap(b => b.y), v = blocks.flatMap(b => b.v);
-  const X = blocks.flatMap(({ set, C }) => C.map(c => { const row = Array(t).fill(0); set.forEach((i, j) => { row[i] = c[j]; }); return row; }));
+  const X = designMatrix(blocks, upTo(t));
   // Any treatment can be the one that the others are compared with here. But if its studies are far less precise than the others, rounding errors hide what the precise ones say.
   // So with very unequal variances the coefficients are not the treatments but the comparisons of the most precise studies that connect all treatments
   const X0 = X.map(row => row.slice(1)), w0 = v.map(x => 1 / x), Z = separateHeavy(X0, w0)?.Z ?? X0, effects = y.length, df = effects - (t - 1), tooExtreme = () => noNetwork("The network could not be calculated: the numbers are too extreme.", { treatments, parts, k, designs });
@@ -292,6 +306,9 @@ export function networkMeta(studies, { method = "REML", ciMethod = "normal", alp
   };
 }
 
+// P(more than x) for the distribution of the result
+const upperTail = (res, x) => res.dist === "t" ? tCDF(-x, res.df) : normalSF(x);
+
 /**
  * One comparison of a result of networkMeta(): the effect of treatment a minus that of treatment b (their positions in `treatments`).
  * @returns {{ est, se, stat, pval, ciLow, ciHigh, predLow, predHigh, k }} k: the number of studies that compare them directly. All NaN if res has an error.
@@ -299,7 +316,158 @@ export function networkMeta(studies, { method = "REML", ciMethod = "normal", alp
 export function networkComparison(res, a, b) {
   const est = res.est[a]?.[b] ?? NaN, se = a === b ? NaN : res.se[a]?.[b] ?? NaN, stat = est / se, half = res.predCrit * Math.sqrt(se * se + res.tau2);
   return {
-    est, se, stat, pval: 2 * (res.dist === "t" ? tCDF(-Math.abs(stat), res.df) : normalSF(Math.abs(stat))),
+    est, se, stat, pval: 2 * upperTail(res, Math.abs(stat)),
     ciLow: est - res.crit * se, ciHigh: est + res.crit * se, predLow: est - half, predHigh: est + half, k: res.direct[a]?.[b] ?? NaN,
   };
+}
+
+// ================= INCONSISTENCY =================
+// Regression with weights of any size (see networkMeta()): the fitted values, Q, and the typical variance if there are more effects than columns; or null
+function fitted(X, y, w) {
+  const Z = separateHeavy(X, w)?.Z ?? X, fit = regress(Z, y, w);
+  return fit && { values: Z.map(row => dot(row, fit.beta)), Q: fit.Q, typical: y.length > Z[0].length ? typicalVariance(w, Z, fit.vcov, fit.free) : NaN };
+}
+
+// Q within and between designs, and the test between designs that allows for heterogeneity within them; or null if the numbers are too extreme
+function designTests({ blocks, designs, treatments, df }) {
+  const p = (Q, df) => df > 0 ? 1 - chiSquareCDF(Q, df) : NaN, sum = list => list.reduce((s, x) => s + x, 0), others = upTo(treatments.length).slice(1);
+  const groups = designs.map(d => {
+    const own = d.studies.map(i => blocks[i]), X = designMatrix(own, d.treatments.slice(1));
+    return { X, all: designMatrix(own, others), y: own.flatMap(b => b.y), v: own.flatMap(b => b.v), df: X.length - X[0].length };
+  });
+  const y = groups.flatMap(g => g.y), v = groups.flatMap(g => g.v), all = groups.flatMap(g => g.all), dfWithin = sum(groups.map(g => g.df)), dfBetween = df - dfWithin;
+  // Between: not as the difference of two values of Q, but Σw·(difference of the fitted values)², which is the same and loses no digits. With as many effects as parameters
+  // the fitted values of a design are the effects themselves
+  const at = tau2 => {
+    const weights = v => v.map(x => 1 / (x + tau2)), own = groups.map(g => g.df ? fitted(g.X, g.y, weights(g.v)) : { values: g.y, Q: 0 }), network = fitted(all, y, weights(v));
+    if (!network || own.some(f => !f)) return null;
+    const values = own.flatMap(f => f.values);
+    return { own, within: sum(own.map(f => f.Q)), between: dfBetween > 0 ? sum(weights(v).map((w, i) => w * (values[i] - network.values[i]) ** 2)) : 0 };
+  };
+  const fixed = at(0);
+  if (!fixed) return null;
+  // Method of moments: (Q − df)/Σw(1 − h), and Σw(1 − h) of a design is df/typical
+  const tau2 = dfWithin > 0 ? Math.max(0, (fixed.within - dfWithin) / sum(groups.map((g, i) => g.df ? g.df / fixed.own[i].typical : 0))) : 0, random = tau2 > 0 ? at(tau2) : fixed;
+  if (!random || ![fixed.within, fixed.between, tau2, random.between].every(Number.isFinite)) return null;
+  const between = dfBetween > 0 ? null : "one_design";
+  return {
+    within: { Q: fixed.within, df: dfWithin, p: p(fixed.within, dfWithin), reason: dfWithin > 0 ? null : "one_study" },
+    between: { Q: fixed.between, df: dfBetween, p: p(fixed.between, dfBetween), reason: between },
+    random: { Q: random.between, df: dfBetween, p: p(random.between, dfBetween), tau2, reason: between },
+  };
+}
+
+// The studies with both treatments: Σwy/Σw of the differences between the two arms, w = 1/(v + τ²): { est, v }
+function directEvidence({ blocks, tau2 }, a, b) {
+  let sum = 0, weights = 0;
+  for (const { arms, shared } of blocks) {
+    const p = arms.find(x => x.t === a), q = arms.find(x => x.t === b);
+    if (!p || !q) continue;
+    const y = p.yi - q.yi, w = 1 / (p.vi + q.vi + shared * y * y + tau2);
+    sum += w * y; weights += w;
+  }
+  return { est: sum / weights, v: 1 / weights };
+}
+
+// Everything else that the studies say about a minus b, δ: { est, v, linked }. est and v are NaN if that is nothing.
+// Studies without both arms give their independent effects. In a study with both and more arms, contrast i of the others is made independent of the difference d between the two:
+// cᵢ − γᵢd, with γᵢ = Cov(cᵢ, d)/Var(d). The arms have the variances vᵢ + τ²/2 here, which is the model with V + τ²B.
+//
+// linked: are the two compared by other studies, or does a third treatment of a study with both belong to the studies that a or b belongs to? If not, a treatment (or a group of
+// treatments that other studies compare) is only tied to a weighted mean of a and b, which says nothing about δ, or only because the weights in two studies are not the same
+// (or, for SMD, because of the covariance that comes from the shared SD).
+// So the effects of such a group are measured from its weighted mean in one of the studies: the column of δ then has the differences between the weights, 0 if there are none.
+function indirectEvidence({ blocks, tau2, treatments: { length: t } }, a, b) {
+  const both = set => set.includes(a) && set.includes(b), without = blocks.filter(x => !both(x.set)), multi = blocks.filter(x => x.set.length > 2 && both(x.set));
+  const part = Array(t), inLoop = () => part[a] === part[b];
+  partsOf(without.map(x => x.set), t).forEach((p, i) => p.forEach(j => { part[j] = i; }));
+  const linked = inLoop() || multi.some(({ set }) => set.some(j => j !== a && j !== b && (part[j] === part[a] || part[j] === part[b])));
+
+  // Covariance of two contrasts [p, q], p minus q, of the arms of a study
+  const covariance = shared => ([p, q], [r, s]) => (p === r) * (p.vi + tau2 / 2) + (q === s) * (q.vi + tau2 / 2) - (p === s) * (p.vi + tau2 / 2) - (q === r) * (q.vi + tau2 / 2) + shared * (p.yi - q.yi) * (r.yi - s.yi);
+  // The effect of treatment j is the coefficient of its own + mean[j]·δ; for a and b only the second part
+  const mean = Array(t).fill(NaN);
+  part.forEach((p, j) => { if (inLoop()) mean[j] = +(j === a); else if (p === part[a]) mean[j] = 1; else if (p === part[b]) mean[j] = 0; });
+  for (const { arms, shared } of multi) {
+    const cov = covariance(shared), of = j => arms.find(x => x.t === j), d = [of(a), of(b)];
+    for (const x of arms) if (Number.isNaN(mean[x.t])) { const weight = cov([x, d[1]], d) / cov(d, d); part.forEach((p, j) => { if (p === part[x.t]) mean[j] = weight; }); }
+  }
+
+  const others = upTo(t).filter(j => j !== a && j !== b), X = designMatrix(without, others), y = without.flatMap(x => x.y), w = without.flatMap(x => x.v.map(v => 1 / (v + tau2)));
+  const own = without.flatMap(({ set, C }) => C.map(c => inLoop() && set.includes(a) ? c[set.indexOf(a)] : 0));
+  X.forEach((row, i) => row.push(own[i]));
+  for (const { arms, shared } of multi) {
+    // The contrasts: the less precise of a and b against the other one, then every other arm against the most precise arm. So no variance is a small difference of large numbers
+    const cov = covariance(shared), [near, far] = arms.filter(x => x.t === a || x.t === b), d = [far, near], sign = far.t === a ? 1 : -1, contrasts = arms.slice(1).filter(x => x !== far).map(x => [x, arms[0]]);
+    const variance = cov(d, d), gamma = contrasts.map(c => cov(c, d) / variance), L = cholFactor(contrasts.map((c, i) => contrasts.map((e, j) => cov(c, e) - gamma[i] * cov(e, d))));
+    if (!L) return { est: NaN, v: NaN, linked };
+    const data = contrasts.map(([p, q], i) => [p.yi - q.yi - gamma[i] * (far.yi - near.yi), ...others.map(j => (p.t === j) - (q.t === j)), mean[p.t] - mean[q.t] - sign * gamma[i]]);
+    forward(L.map(row => row.map((x, j) => x / L[j][j])), data).forEach(([value, ...row], i) => { y.push(value); X.push(row); w.push(1 / L[i][i] ** 2); });
+  }
+  const fit = regress(X, y, w);
+  return { est: fit?.beta.at(-1) ?? NaN, v: fit?.vcov.at(-1).at(-1) ?? NaN, linked };
+}
+
+// Below this part of the evidence, what is only due to unequal weights (see indirectEvidence()) cannot be told from rounding errors and has no use. The limit of netsplit()
+const LEAST_INDIRECT = Math.sqrt(Number.EPSILON);
+
+/**
+ * Do direct and indirect evidence agree? For the whole network, and for every comparison.
+ * @param {Object} res - from networkMeta()
+ * @returns {Object}
+ *   error         absent, or why there is no result: all numbers are then NaN and `comparisons` is empty
+ *   within        heterogeneity between studies of the same design: { Q, df, p, reason }, at τ² = 0. reason: null, or "one_study": no design has more studies than it takes to
+ *                 estimate its effects, so df = 0, Q = 0 and p is NaN
+ *   between       inconsistency between designs, the same at τ² = 0. reason "one_design": no comparison has evidence from more than one design, as in a tree
+ *   random        the same with heterogeneity within designs (design-by-treatment interaction): { Q, df, p, tau2, reason }. tau2: of the model with effects of its own for each design,
+ *                 by the method of moments (DL), whatever the estimator of res is. With within.df = 0 it cannot be estimated: then it is 0, and the test is the same as `between`
+ *   comparisons   one for each pair of treatments a < b, as numbers: { a, b, k, est, se, direct, seDirect, indirect, seIndirect, diff, seDiff, stat, pval, share, reason }.
+ *                 All effects are a minus b; est and se are those of the network, k is the number of studies with both, diff is direct minus indirect. pval: normal, or t with the df of
+ *                 res if its intervals use t. share: V_net/V_dir, the share of the direct evidence; not to be shown as
+ *                 such with "one_design", where it can be below 1 although there is no other evidence (a multi-arm design with unequal weights). With a reason there is no test (diff, seDiff, stat and pval are NaN):
+ *                   "no_direct"    no study compares the two: the network estimate is the indirect one, and share = 0
+ *                   "one_design"   there is direct evidence, and no other design says anything about the two: no loop, or only that within a multi-arm study
+ *                   "no_indirect"  the comparison is part of a loop of designs, but still the other designs say nothing about the difference between the two (share = 1)
+ *                   "extreme"      the numbers are too extreme to calculate the indirect estimate
+ */
+export function networkInconsistency(res) {
+  const noTest = { Q: NaN, df: NaN, p: NaN, reason: null }, none = error => ({ error, within: noTest, between: noTest, random: { ...noTest, tau2: NaN }, comparisons: [] });
+  if (res.error) return none(res.error);
+  const tests = designTests(res), t = res.treatments.length;
+  if (!tests) return none("The tests of inconsistency could not be calculated: the numbers are too extreme.");
+
+  // Does any other design say something about the treatments of this one? Only if two of them are still connected without it
+  const hasLoop = res.designs.map((d, i) => partsOf(res.designs.filter((_, j) => j !== i).map(x => x.treatments), t).some(p => d.treatments.filter(x => p.includes(x)).length > 1));
+  const comparisons = [];
+  for (let a = 0; a < t; a++) for (let b = a + 1; b < t; b++) {
+    const k = res.direct[a][b], est = res.est[a][b], se = res.se[a][b];
+    const row = { a, b, k, est, se, direct: NaN, seDirect: NaN, indirect: NaN, seIndirect: NaN, diff: NaN, seDiff: NaN, stat: NaN, pval: NaN, share: 0, reason: null };
+    comparisons.push(row);
+    if (!k) { Object.assign(row, { indirect: est, seIndirect: se, reason: "no_direct" }); continue; }
+    const direct = directEvidence(res, a, b);
+    Object.assign(row, { direct: direct.est, seDirect: Math.sqrt(direct.v), share: se * se / direct.v });
+    if (!hasLoop[res.designs.findIndex(d => d.treatments.includes(a) && d.treatments.includes(b))]) { row.reason = "one_design"; continue; }
+    const indirect = indirectEvidence(res, a, b), share = indirect.v / (indirect.v + direct.v);
+    if (!indirect.linked && !(direct.v / (indirect.v + direct.v) >= LEAST_INDIRECT)) { Object.assign(row, { share: 1, reason: "no_indirect" }); continue; }
+    if (!(indirect.v > 0 && Number.isFinite(indirect.est) && Number.isFinite(share))) { row.reason = "extreme"; continue; }
+    const diff = direct.est - indirect.est, seDiff = Math.sqrt(direct.v + indirect.v), stat = diff / seDiff;
+    Object.assign(row, { indirect: indirect.est, seIndirect: Math.sqrt(indirect.v), diff, seDiff, stat, pval: 2 * upperTail(res, Math.abs(stat)), share });
+  }
+  return { ...tests, comparisons };
+}
+
+// ================= RANKING =================
+/**
+ * P-scores (Rücker & Schwarzer 2015): the mean, over all other treatments, of the certainty that this one is better, which is one minus the one-sided p-value.
+ * @param {Object}  res         - from networkMeta(). With t intervals the p-values are those of the t-distribution
+ * @param {boolean} smallIsGood - are small values of the outcome better? There is no default: anything but true or false is an error
+ * @returns {{ error?: string, smallIsGood: boolean|null, ranking: { treatment: number, score: number }[] }} ranking: from best to worst; treatments with the same score (to 12 decimals)
+ *   in the order of the table. Empty if there is an error
+ */
+export function networkRanking(res, smallIsGood) {
+  if (typeof smallIsGood !== "boolean") return { error: "Choose whether small or large values are better: without that, the treatments cannot be ranked.", smallIsGood: null, ranking: [] };
+  if (res.error) return { error: res.error, smallIsGood, ranking: [] };
+  const others = res.treatments.length - 1, rounded = x => Math.round(x * 1e12);
+  const ranking = res.est.map((row, a) => ({ treatment: a, score: row.reduce((s, est, b) => b === a ? s : s + upperTail(res, (smallIsGood ? est : -est) / res.se[a][b]), 0) / others }));
+  return { smallIsGood, ranking: ranking.sort((p, q) => rounded(q.score) - rounded(p.score) || p.treatment - q.treatment) };
 }
