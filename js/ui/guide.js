@@ -3939,7 +3939,7 @@ and of B against C are alike in everything that changes how much a treatment hel
 2012). For example, suppose that the trials of drug A against placebo had patients with mild disease and the trials of drug B
 against placebo patients with severe disease, and that a drug helps more in severe disease. Then the comparison of A and B
 through placebo mixes the effect of the drugs with that of severity. A difference between the trials that changes only the
-outcome with placebo, and not how much each drug helps, does no harm. "C" must also be the same thing in both sets of
+outcome with placebo, and not how much each drug helps on the chosen measure, does no harm. "C" must also be the same thing in both sets of
 studies, for example the same dose.</p>
 
 <p><strong>The app cannot test this.</strong> Before you run the analysis, compare the studies of the different comparisons:
@@ -4045,7 +4045,7 @@ direct.</p>
 estimate mixes evidence that does not fit together. Look for a difference between the studies
 (<a href="#guide-network-assumptions">transitivity</a>). With many comparisons, some small p-values are expected by chance.</p>
 
-<p><strong>A missing test</strong> does not mean that the evidence is consistent. It means that there is nothing to compare:</p>
+<p><strong>A missing test</strong> does not mean that the evidence is consistent. Mostly it means that there is nothing to compare:</p>
 <ul>
   <li><strong>No direct evidence:</strong> no study compares the two.</li>
   <li><strong>No independent indirect evidence:</strong> all evidence comes from studies that compare the same set of
@@ -4054,7 +4054,7 @@ estimate mixes evidence that does not fit together. Look for a difference betwee
   therefore has no tests of inconsistency at all.</li>
 </ul>
 <p>Where a treatment occurs only in studies with several arms, a test can still be made, and then shows a conflict between
-designs (König et al., 2013). And a test that finds nothing does not show consistency either: with few studies its power is
+designs (König et al., 2013). And a test that finds nothing does not show consistency either: its power may be
 small (Krahn et al., 2013).</p>`,
         citations: [
           "Dias, S., Welton, N. J., Caldwell, D. M., &amp; Ades, A. E. (2010). Checking consistency in mixed treatment comparison meta-analysis. <em>Statistics in Medicine, 29</em>(7–8), 932–944.",

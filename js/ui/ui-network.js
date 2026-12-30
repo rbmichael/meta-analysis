@@ -10,7 +10,7 @@
 //                             page, pageSize: of the forest plot
 //   initNetwork(deps)         call once from init(); wires the event listeners
 //   gatherNetworkState()      the data and settings for a session
-//   fillNetworkTable(measure, rows), clearNetwork(), addNetworkRow(), populateNetworkExample(), setNetworkReference(name)
+//   fillNetworkTable(measure, rows), clearNetwork(), populateNetworkExample(), setNetworkReference(name)
 //   updateNetworkWarnings()   writes the messages below the table again
 //   runNetworkAnalysis()      true if there are results
 //   redrawNetworkPlots()      in the plot style of now
@@ -115,7 +115,7 @@ export function fillNetworkTable(measure, rows) {
 }
 
 /** Adds a row; values: { field: text }. Messages are not written again, so that many rows can be added in one go */
-export function addNetworkRow(values = {}) {
+function addNetworkRow(values = {}) {
   const row = document.createElement("tr"), columns = columnsOf(tableMeasure());
   const textOf = field => Object.hasOwn(values, field) ? String(values[field] ?? "") : "";
   row.innerHTML = columns.map(field => `<td><input type="text" data-field="${field}"${field === "study" || field === "treatment" ? ` placeholder="${LABELS[field]}"` : ""}></td>`).join("")

@@ -1022,6 +1022,11 @@ function previewMessages(type) {
 /** Rebuild the mapping chips and preview table for the currently selected type. */
 export function refreshPreviewUI(type) {
   if (!_pendingImport) return;
+  // The mode has changed since the file was read: names of treatments are text in Network mode only
+  if (_pendingImport.format.network !== (currentMode() === "network")) {
+    _pendingImport.format.network = !_pendingImport.format.network;
+    _pendingImport.parsed = parseCSV(_pendingImport.rawText, _pendingImport.format);
+  }
   const { headers, rows } = _pendingImport.parsed;
   const cls = classifyColumns(headers, rows, type);
 
@@ -1101,8 +1106,10 @@ export async function previewCSV(file) {
   const notCSV = whyNotCSV(text);
   if (notCSV) { refuse(notCSV); return; }
 
-  const fmt    = detectCsvFormat(text);
-  const parsed = parseCSV(text, { delimiter: fmt.delimiter, decimal: fmt.decimal });
+  const network = currentMode() === "network";
+  const fmt     = detectCsvFormat(text, { network });
+  const format  = { delimiter: fmt.delimiter, decimal: fmt.decimal, network };
+  const parsed  = parseCSV(text, format);
 
   if (!parsed.headers.length) { refuse("The selected file is empty."); return; }
 
@@ -1113,7 +1120,7 @@ export async function previewCSV(file) {
     rawText:      text,
     encoding,
     parsed,
-    format:       { delimiter: fmt.delimiter, decimal: fmt.decimal },
+    format,
     detectedType: detection.type,
     tied:         detection.tied,
     tiedTypes:    detection.tiedTypes ?? [],
@@ -1152,8 +1159,7 @@ export async function previewCSV(file) {
  */
 export function reparseWithDelimiter(delimiter) {
   if (!_pendingImport) return;
-  const { decimal } = _pendingImport.format;
-  const parsed = parseCSV(_pendingImport.rawText, { delimiter, decimal });
+  const parsed = parseCSV(_pendingImport.rawText, { ..._pendingImport.format, delimiter });
   if (!parsed.headers.length) return;
 
   _pendingImport.parsed = parsed;
@@ -1175,8 +1181,7 @@ export function reparseWithDelimiter(delimiter) {
 /** Re-parse with a new decimal separator and refresh the preview table. */
 export function updatePendingDecimal(decimal) {
   if (!_pendingImport) return;
-  const { delimiter } = _pendingImport.format;
-  const parsed = parseCSV(_pendingImport.rawText, { delimiter, decimal });
+  const parsed = parseCSV(_pendingImport.rawText, { ..._pendingImport.format, decimal });
   if (!parsed.headers.length) return;
 
   _pendingImport.parsed = parsed;

@@ -1107,7 +1107,9 @@ async function checkNetworkFiles(t, dir) {
     const made = await page.evaluate(async () => {
       const found = new Set(), tooltip = document.getElementById("tooltip");
       const bad = root => root.querySelectorAll("img, iframe, main script, [onerror]").length;
-      for (const el of document.querySelectorAll("#networkSection svg [tabindex]")) for (const type of ["mousemove", "focus"]) {
+      const points = document.querySelectorAll("#networkSection svg [tabindex]");
+      if (!points.length) return ["no points in the plots"];
+      for (const el of points) for (const type of ["mousemove", "focus"]) {
         el.dispatchEvent(new MouseEvent(type));
         if (bad(tooltip)) { found.add(`tooltip of ${el.closest("[id]")?.id}`); tooltip.replaceChildren(); }
       }
@@ -1764,7 +1766,7 @@ async function visitStates(page, csv, mode, look) {
   await settle();
   await look("import preview");
 }
-// The second half: Multivariate mode, and the pages that both modes share
+// The second half: Multivariate mode, and the pages that all modes share
 async function visitMultivariate(page, popovers, click, look) {
   await click("#modeMultivariate");
   await fillMultivariate(page);

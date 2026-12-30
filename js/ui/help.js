@@ -1665,7 +1665,7 @@ export const HELP = {
   "net.method": {
     title: "τ² estimator (network)",
     body:  "How the variance between studies, τ², is estimated. All comparisons of the network share one τ². " +
-           "REML is the default. ML gives lower values with few studies. DL (DerSimonian-Laird) and PM (Paule-Mandel) use " +
+           "REML is the default. DL (DerSimonian-Laird) and PM (Paule-Mandel) use " +
            "the Q statistic of the whole network instead of a likelihood.",
   },
 

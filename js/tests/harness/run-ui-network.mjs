@@ -197,6 +197,25 @@ chk("  the import can be undone", (undo(), table().length === 3), table().join()
 await csv("study;treat;mean;sd;n\nMüller;1,5;0,5;1,1;20\nMüller;2,5;0,7;1,2;21\n");
 $("previewImport").click();
 chk("decimal commas, but not in the names of treatments, and another measure", table().join(" ") === "Müller|1,5|0.5|1.1|20 Müller|2,5|0.7|1.2|21" && $("netMeasure").value === "MD", `${table().join(" ")} ${$("netMeasure").value}`);
+// The same names in another mode are moderators, whose decimal commas count: a dose must not become a category
+const doses = "study;yi;vi;arm;events;n\n" + [["0,5", "0,5"], ["0,2", "1,5"], ["0,4", "2,5"], ["0,1", "0,5"]].map(([yi, arm], i) => `S${i};${yi};0,04;${arm};5;50\n`).join("");
+const doseColumn = () => [...document.querySelectorAll('#inputTable input[data-mod="arm"]')].map(i => i.value).join();
+for (const first of ["modeStandard", "modeNetwork"]) {
+  $("modeNetwork").click(); $(first).click();
+  await csv(doses);
+  if (first === "modeNetwork") {
+    chk("the arms of a file in Network mode are names", preview().includes("2,5"), preview());
+    $("modeStandard").click();                               // while the preview is open
+  }
+  chk(`a file with doses, opened in ${$(first).textContent} mode, for the Standard table: numbers in the preview`, preview().includes("2.5") && !preview().includes("2,5"), preview());
+  $("previewImport").click();
+  chk("  and in the table", doseColumn() === "0.5,1.5,2.5,0.5", doseColumn());
+}
+$("modeStandard").click();
+await csv(doses);
+$("modeNetwork").click();
+chk("  names again after a change to Network mode", preview().includes("2,5"), preview());
+$("previewCancel").click();
 const networkFile = "study,treatment,events,n\nA,x,5,50\nA,y,6,50\n";
 for (const other of ["modeStandard", "modeMultivariate"]) {
   $(other).click();
