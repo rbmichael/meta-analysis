@@ -18,6 +18,9 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 ### Changed
 - **Session files** now record the mode. Sessions saved by earlier versions still load in the right mode.
 
+### Fixed
+- **Import preview:** the green note that says a file’s columns fit is now dark enough to read in the light theme (contrast 4.0:1 before, at least 4.5:1 now).
+
 ---
 
 ## [1.13.0] — 2026-12-30

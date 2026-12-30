@@ -649,6 +649,8 @@
 .net-table thead th { border-top-width: 1px; }
 .net-table tr > :first-child { border-left-width: 1px; }
 .net-table th[scope="row"] { font-weight: 500; white-space: normal; min-width: 10em; overflow-wrap: break-word; text-align: left; }
+/* Long names wrap: a column as wide as the longest one would leave little room for the numbers beside it */
+.net-names th[scope="row"] { max-width: 18em; overflow-wrap: anywhere; }
 .net-names th[scope="row"]:first-child,
 .net-names thead th:first-child { position: sticky; left: 0; z-index: 1; background: var(--bg-elevated); }
 .net-table td.net-text { white-space: normal; min-width: 7em; overflow-wrap: break-word; text-align: left; }
