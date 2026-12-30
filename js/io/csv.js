@@ -7,8 +7,8 @@
 //
 // Exports
 // -------
-//   parseCSV(text)
-//     Parses raw CSV text into structured data.
+//   parseCSV(text, { delimiter, decimal, network })
+//     Parses raw CSV text into structured data. network: is it read in Network mode, where the names of the treatments are text?
 //     Returns { delimiter, headers, rows, unclosedQuote, longRows, dotThousands } where rows is string[][].
 //     unclosedQuote is the number of the row in which a quote is opened and never closed, or null.
 //     longRows = { count, first } counts the rows with more values than there are column names.
@@ -23,6 +23,9 @@
 //     best-matching effect type.
 //     Returns { type, confidence, matched, missing }.
 //
+//   networkColumns(headers)
+//     Which columns of a file with one row per study arm hold what, or null if it is no such file.
+//
 //   SUMMARY_COLUMNS, summaryColumn(field, group), readDist(text), writeDist(dist, anyway), givenBySummary(profile, names)
 //     The columns for what a study reports in place of a mean or SD: an SE, a CI, or a median with quartiles (or the
 //     width of the IQR) and/or minimum and maximum.
@@ -30,6 +33,9 @@
 // Dependencies
 // ------------
 //   profiles.js  (effectProfiles — passed in as `profiles` argument)
+//   network.js   (NETWORK_INPUTS)
+
+import { NETWORK_INPUTS } from "../stats/analysis.js";
 
 // ---------------------------------------------------------------------------
 // parseNumberWithDecimal
@@ -94,6 +100,33 @@ export const unusedColumns = profile => (profile.groups ?? []).filter(group => g
 
 // Columns of text: a comma in a label is not a decimal comma, nor one between the counts of the categories (10,20)
 const TEXT_COLUMNS = new Set(["study", "group", "cluster", "study_id", "outcome_id", "outcome", "counts1", "counts2"]);
+// Of these column names, the ones with text. With `network` (the file is read in Network mode) also the names of the treatments, if it fits that table: in the
+// other tables such a column is a moderator, which can be a number
+const textColumns = (headers, network) => {
+  const { study, treatment } = (network && networkColumns(headers)?.columns) || {};
+  return headers.map((h, i) => TEXT_COLUMNS.has(h.toLowerCase()) || i === study || i === treatment);
+};
+
+// ---------------------------------------------------------------------------
+// Files for Network mode: one row per study arm
+// ---------------------------------------------------------------------------
+
+// The names that a column can have, in any case. If a file has more than one of them, the first of the list counts
+const NETWORK_COLUMNS = {
+  study: ["study", "study_id", "studlab"], treatment: ["treatment", "treat", "trt", "arm"],
+  events: ["events", "event"], n: ["n"], mean: ["mean"], sd: ["sd"], time: ["time", "person_time", "person-time"],
+};
+
+/**
+ * Which column holds what, or null if this is no file for Network mode: it needs the study, the treatment and all inputs of a measure.
+ * @returns {{ columns: Object<string, number>, measures: string[] } | null}  columns: field → place of its column; measures: those that the file has the inputs of
+ */
+export function networkColumns(headers) {
+  const lower = headers.map(h => h.toLowerCase());
+  const columns = Object.fromEntries(Object.entries(NETWORK_COLUMNS).map(([field, names]) => [field, lower.indexOf(names.find(name => lower.includes(name)))]).filter(([, at]) => at >= 0));
+  const measures = Object.keys(NETWORK_INPUTS).filter(measure => ["study", "treatment", ...NETWORK_INPUTS[measure]].every(field => field in columns));
+  return measures.length ? { columns, measures } : null;
+}
 
 // A number such as 1,000 or 1.000 may be a thousand, or one with three decimals: it does not say which of the two
 // characters is the decimal separator
@@ -206,7 +239,7 @@ function parseFields(text, delim, maxRows = Infinity) {
 // Returns { delimiter, decimal, confidence } where confidence is 'high' | 'medium' | 'low'.
 // Uses RFC-4180 tokenisation for decimal analysis to avoid false positives from
 // commas embedded inside quoted fields.
-export function detectCsvFormat(text) {
+export function detectCsvFormat(text, { network = false } = {}) {
   text = text.replace(/^\uFEFF/, "");
 
   const lines = text.split(/\r\n|\r|\n/).filter(l => l.trim() !== "").slice(0, 100);
@@ -248,8 +281,9 @@ export function detectCsvFormat(text) {
   const full = { dot: 0, comma: 0, weak: 0, values: 0 }, sparse = { ...full };
   let thousands = false;                // a column has values like 1,000, and none that shows them to be decimals
 
+  const textColumn = textColumns(allRows[0], network);
   for (let col = 0; col < colCount; col++) {
-    if (TEXT_COLUMNS.has(allRows[0][col].toLowerCase())) continue;
+    if (textColumn[col]) continue;
     const cells = dataRows.map(r => (r[col] ?? "").trim()).filter(Boolean);
     if (cells.length === 0) continue;
     const numeric = cells.filter(c => /\d/.test(c) && numRe.test(c));
@@ -343,7 +377,7 @@ export function parseCSV(text, opts = {}) {
 
   const headers  = allRows[0].cells;
   const colCount = headers.length;
-  const textColumn = headers.map(h => TEXT_COLUMNS.has(h.toLowerCase()));
+  const textColumn = textColumns(headers, opts.network);
 
   // Pad every data row to the header width so callers can safely use index
   // access without bounds checks.

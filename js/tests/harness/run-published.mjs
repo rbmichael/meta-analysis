@@ -13,7 +13,7 @@ import { pathToFileURL } from "node:url";
 import { PUBLISHED } from "../published.js";
 import { effectProfiles } from "../../core/profiles.js";
 import { convertGroup } from "../../core/convert.js";
-import { meta, metaMH, metaPeto, glmm, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, eggerTest, petPeeseTest, tesTest, pCurve, pUniform, veveaHedges, selectionLogLik, continuousNLL, betaSelModel, halfNormalSelModel, negexpSelModel, bfgs, SELECTION_PRESETS } from "../../stats/analysis.js";
+import { networkArms, networkMeta, networkComparison, networkInconsistency, networkRanking, meta, metaMH, metaPeto, glmm, meta3level, rvePooled, henmiCopas, profileLikTau2, vcalc, mvMeta, beggTest, eggerTest, petPeeseTest, tesTest, pCurve, pUniform, veveaHedges, selectionLogLik, continuousNLL, betaSelModel, halfNormalSelModel, negexpSelModel, bfgs, SELECTION_PRESETS } from "../../stats/analysis.js";
 import { metaRegression, lsModel } from "../../stats/regression.js";
 import { tCritical, chiSquareCDF, hedgesJ } from "../../core/utils.js";
 import { trimFill } from "../../stats/trimfill.js";
@@ -21,6 +21,27 @@ import { robustTest } from "../../stats/robust.js";
 
 const { exp } = Math;
 const VW = { "moderate one-tailed": "moderate1", "severe one-tailed": "severe1", "moderate two-tailed": "moderate2", "severe two-tailed": "severe2" };
+
+// A network meta-analysis of arm data as the two papers on netmeta ran it: DL for τ², normal intervals. Comparisons are asked for by the names of the treatments
+function network(rows, measure, smallIsGood) {
+  const arms = networkArms(rows, measure), res = networkMeta(arms.studies, { method: "DL" }), inconsistency = networkInconsistency(res);
+  const at = name => res.treatments.indexOf(name), { ranking } = networkRanking(res, smallIsGood);
+  return {
+    res, inconsistency,
+    compare: (a, b) => networkComparison(res, at(a), at(b)),
+    score: name => ranking.find(r => r.treatment === at(name))?.score,
+    // The comparison a minus b of the direct and indirect evidence, which is kept with a and b in the order of the table
+    split: (a, b) => {
+      const i = at(a), j = at(b), c = inconsistency.comparisons.find(x => x.a === Math.min(i, j) && x.b === Math.max(i, j)), sign = i < j ? 1 : -1;
+      return { k: c.k, share: c.share, direct: sign * c.direct, indirect: sign * c.indirect, diff: sign * c.diff, stat: sign * c.stat, pval: c.pval };
+    },
+    summary: () => ({
+      "studies": res.k, "treatments": res.treatments.length, "designs": res.designs.length, "tau2": res.tau2, "tau": Math.sqrt(res.tau2), "I2": res.I2,
+      "Q": res.Q, "Q df": res.df, "Q p": res.Qp,
+      ...Object.fromEntries(["within", "between"].flatMap(k => [[`Q ${k}`, inconsistency[k].Q], [`Q ${k} df`, inconsistency[k].df], [`Q ${k} p`, inconsistency[k].p]])),
+    }),
+  };
+}
 
 // One function per publication; each returns the app's result for every name in published.js.
 const ANALYSES = {
@@ -367,6 +388,37 @@ const ANALYSES = {
       "Egger slope": g.beta[1], "SE Egger slope": g.se[1], "z Egger slope": g.beta[1] / g.se[1],
       "selection d": v.mu, "selection lower": v.ci_mu[0], "selection upper": v.ci_mu[1], "selection LRT": v.LRT, "selection LRT p": v.LRTp,
     };
+  },
+  senn: (_, rows) => {
+    const n = network(rows("senn"), "MD", true), treatments = ["rosiglitazone", "metformin", "pioglitazone", "miglitol", "acarbose", "benfluorex", "vildagliptin", "sitagliptin", "sulfonylurea"];
+    return { "tau2": n.res.tau2, ...Object.fromEntries(treatments.map(t => [t, n.compare(t, "placebo").est])),
+      ...Object.fromEntries([...treatments, "placebo"].map(t => [`P ${t}`, n.score(t)])) };
+  },
+  stowe: (_, rows) => {
+    const n = network(rows("stowe"), "MD", true), { res, inconsistency: inc } = n, name = { DA: "Dopamine Agonist", placebo: "Placebo" }, of = x => name[x] ?? x;
+    const out = { ...n.summary(), "comparisons with a test": inc.comparisons.filter(c => !c.reason).length };
+    for (const t of ["COMTI", "DA", "MAOBI"]) {
+      const c = n.compare(of(t), "Placebo");
+      Object.assign(out, { [t]: c.est, [`${t} lower`]: c.ciLow, [`${t} upper`]: c.ciHigh, [`${t} z`]: c.stat });
+    }
+    for (const [a, b] of [["COMTI", "DA"], ["COMTI", "MAOBI"], ["DA", "MAOBI"]]) {
+      const c = n.compare(of(a), of(b));
+      Object.assign(out, { [`${a} vs ${b}`]: c.est, [`${a} vs ${b} lower`]: c.ciLow, [`${a} vs ${b} upper`]: c.ciHigh });
+    }
+    for (const [a, b] of [["COMTI", "DA"], ["COMTI", "MAOBI"], ["COMTI", "placebo"], ["DA", "MAOBI"], ["DA", "placebo"], ["MAOBI", "placebo"]]) {
+      const s = n.split(of(a), of(b)), at = `${a} vs ${b}`;
+      Object.assign(out, { [`${at} studies`]: s.k, [`share ${at}`]: s.share, [`direct ${at}`]: s.direct, [`indirect ${at}`]: s.indirect, [`diff ${at}`]: s.diff, [`z ${at}`]: s.stat, [`p ${at}`]: s.pval });
+    }
+    return { ...out, "Q random": inc.random.Q, "Q random df": inc.random.df, "Q random p": inc.random.p, "tau2 within": inc.random.tau2, "tau within": Math.sqrt(inc.random.tau2),
+      ...Object.fromEntries(["DA", "MAOBI", "COMTI", "placebo"].map(t => [`P ${t}`, n.score(of(t))])) };
+  },
+  baker: (_, rows) => {
+    const n = network(rows("baker"), "OR", true), out = n.summary();
+    for (const t of n.res.treatments.filter(t => t !== "Placebo")) {
+      const c = n.compare(t, "Placebo");
+      Object.assign(out, { [t]: exp(c.est), [`${t} lower`]: exp(c.ciLow), [`${t} upper`]: exp(c.ciHigh), [`${t} z`]: c.stat, [`${t} p`]: c.pval, [`P ${t}`]: n.score(t) });
+    }
+    return { ...out, "P placebo": n.score("Placebo") };
   },
 };
 

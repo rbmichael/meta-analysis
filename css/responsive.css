@@ -18,15 +18,18 @@
 
 /* The messages below the input table stay in sight while the table is scrolled sideways */
 #validationWarnings { position: sticky; left: 0; overflow-wrap: anywhere; }
-#mvValidationWarnings { overflow-wrap: anywhere; }
+#mvValidationWarnings,
+#netValidationWarnings { overflow-wrap: anywhere; }
 
 /* A value of a few digits stays readable: the table scrolls instead */
 #inputTable td input,
-#mvTable td input { min-width: 4.5em; }
+#mvTable td input,
+#netTable td input { min-width: 4.5em; }
 #inputTable td:first-child input { min-width: 9em; }
 #inputTable td input.group,
 #inputTable td input.cluster,
-#mvTable td:nth-child(-n+2) input { min-width: 8em; }
+#mvTable td:nth-child(-n+2) input,
+#netTable td:nth-child(-n+2) input { min-width: 8em; }
 
 /* Long names wrap: nothing else shows them in full */
 .preview-type-label,
@@ -45,7 +48,8 @@
 .settings-popover select { max-width: 100%; }
 /* The tooltip of a plot is no wider than the window */
 .tooltip { white-space: normal; width: max-content; max-width: calc(100vw - 8px); box-sizing: border-box; overflow-wrap: anywhere; }
-#mvStripControls { flex-wrap: wrap; min-width: 0; }
+#mvStripControls,
+#netStripControls { flex-wrap: wrap; min-width: 0; }
 @media (max-width: 600px) {
   .report-export { min-width: 0; max-width: 100%; }
   .export-scale-label { flex-wrap: wrap; min-width: 0; max-width: 100%; }
@@ -69,13 +73,20 @@
   -webkit-mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent);
   mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent);
 }
+/* The names of the rows stay at the left edge: no fading there */
+.net-scroll.scroll-more-left { -webkit-mask-image: none; mask-image: none; }
+.net-scroll.scroll-more-left.scroll-more-right { -webkit-mask-image: linear-gradient(to left, transparent, #000 24px); mask-image: linear-gradient(to left, transparent, #000 24px); }
 .scroll-more-right > #validationWarnings { padding-right: 24px; }
 [data-scrollbox]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* ---- The settings strip: the menus give way a little before anything moves to another line. The basis is in em, so
    that larger text wraps instead of squeezing them ---- */
 #standardSettings .strip-label { flex: 1 1 15.5em; min-width: 0; max-width: max-content; }
-#standardSettings .strip-label select { flex: 1 1 auto; min-width: 0; }
+#mvStripControls,
+#netStripControls { flex: 1 1 auto; }
+#mvStripControls .strip-label { flex: 1 1 13em; min-width: 0; max-width: max-content; }
+#netStripControls .strip-label { flex: 1 1 15.5em; min-width: 0; max-width: max-content; }
+#settingsStrip .strip-label select { flex: 1 1 auto; min-width: 0; }
 
 /* ---- Header: as high as its text needs; the subtitle wraps where there is no room beside the tabs ---- */
 #appHeader { height: auto; min-height: 44px; }
@@ -84,6 +95,7 @@
 
 @media (max-width: 1199.98px) {
   #settingsStrip { flex-wrap: wrap; }
+  #analysisModeTabs { flex-wrap: wrap; }
   #settingsStrip .io-sep { display: none; }
 
   /* The jump list is a bar at the bottom that scrolls sideways, instead of a column over the results */
@@ -110,7 +122,8 @@
 
 @media (max-width: 600px) {
   #standardSettings,
-  #mvStripControls { flex: 1 1 100%; flex-wrap: wrap; }
+  #mvStripControls,
+  #netStripControls { flex: 1 1 100%; flex-wrap: wrap; }
   #settingsStrip .strip-label { flex: 1 1 100%; min-width: 0; max-width: none; }
   #settingsStrip .strip-label label { min-width: 3.5em; }
   #settingsStrip .strip-label select { flex: 1; min-width: 0; max-width: none; }
@@ -120,6 +133,8 @@
   .study-table th, .study-table td,
   .reg-table th, .reg-table td { padding: 4px 6px; }
   #results th { white-space: normal; }
+  /* A long name breaks, or the names that stay in sight would cover the table */
+  .net-names th[scope="row"] { min-width: 6em; max-width: 9em; overflow-wrap: anywhere; }
   .result-row-label, .result-label { white-space: normal; }
 
   #helpPopover { box-sizing: border-box; width: calc(100vw - 16px); max-height: calc(100vh - 16px); left: 8px !important; right: 8px !important; }

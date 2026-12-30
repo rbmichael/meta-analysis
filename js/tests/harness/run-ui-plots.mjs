@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
-import { $, window, until, choose, fill, fillMV, addModerator, cell, modCell, upload, run, report, download, screenText, htmlText, reportPlots, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, fill, fillMV, fillNetwork, addModerator, cell, modCell, upload, run, report, download, screenText, htmlText, reportPlots, chk, finish } from "./ui-test-env.mjs";
 
 const { bcg } = JSON.parse(readFileSync(new URL("../ui_reference.json", import.meta.url)));
 const rows = bcg.counts.map((c, i) => [`T${i + 1}`, ...c, "", ""]);
@@ -452,6 +452,92 @@ await gosh();
   stopsOf(svg)[0]?.focus();
   const got = ["ArrowRight", "ArrowRight", "End", "ArrowLeft", "Home"].map(key => { press(key); return points.indexOf(focused()); });
   chk("GOSH: → End ← Home", got.join() === "1,2,4094,4093,0" && oneStop(svg), got.join());
+}
+
+console.log("--- Network mode: the graph and the forest plot ---");
+{
+  const { networkState } = await import("../../ui/ui-network.js"), { drawNetworkForest } = await import("../../plots/plots.js"), { effectProfiles } = await import("../../core/profiles.js");
+  const { collectPagedSVGs, liveSVG } = await import("../../io/export.js");
+  const NETWORKS = JSON.parse(readFileSync(new URL("../crosscheck_network.json", import.meta.url))).networks;
+  const rowsOf = name => { const { rows: r } = NETWORKS.find(n => n.name === name); return r.study.map((_, i) => [r.study[i], r.treatment[i], r.events[i], r.n[i]]); };
+  const linde = rowsOf("Linde 2016"), graph = $("networkGraph"), forest = $("networkForestPlot"), PLOTS = [graph, forest], nav = () => $("netForestNav").textContent;
+  const namesOf = svg => [...svg.querySelectorAll(".net-name")].map(t => t.textContent), title = svg => [...svg.querySelectorAll("text")][0].textContent;
+  // The rows of the table of estimates, and those of the forest plot: name, direct studies, estimate with CI, prediction interval
+  const tableRows = () => [...$("networkEstimates").querySelectorAll("tbody tr")].map(tr => [...tr.cells].map(c => c.textContent)).map(([name, k, est, ci, , pi]) => [name.split(" vs ")[0], k, `${est} ${ci}`, pi].join(" | "));
+  const drawnRows = svg => { const t = [...svg.querySelectorAll("text")].filter(e => !e.closest(".tick, .legend-text")).map(e => e.textContent), from = t.findIndex(x => x.endsWith("prediction interval")) + 1;
+    return namesOf(svg).map((_, i) => t.slice(from + 4 * i, from + 4 * i + 4).join(" | ")); };
+  fillNetwork("OR", linde);
+  choose("netDirection", "large");
+  await run();
+  chk("both are drawn, with a title and a line that says what the marks mean", title(graph) === "Network graph — 93 studies, 22 treatments" && title(forest).startsWith("Network estimates vs ") && namesOf(graph).length === 22 && namesOf(forest).length === 21
+    && $("networkGraphNote").textContent.includes("width of a line = number of studies") && $("networkForestNote").textContent.includes("(large values are better)"), `${title(graph)} / ${title(forest)}`);
+  chk("the forest plot has the numbers of the table, in its order", drawnRows(forest).join() === tableRows().join() && tableRows().length === 21, drawnRows(forest).slice(0, 2).join(" / "));
+  chk("one page: no buttons", nav() === "");
+  chk("one Tab stop in each, the first point", PLOTS.every(svg => oneStop(svg) && stopsOf(svg)[0] === pointsOf(svg)[0]), PLOTS.map(svg => stopsOf(svg).length).join());
+  {
+    const points = pointsOf(graph), seen = [];
+    points[0].focus();
+    for (let i = 0; i < points.length; i++) { seen.push(focused()); press("ArrowRight"); }
+    chk("→ goes through the circles, then through the lines", seen.every((el, i) => el === points[i]) && points.slice(0, 22).every(p => p.tagName === "circle") && points.slice(22).every(p => p.tagName === "line") && points.length > 50, points.length);
+    press("Home");
+    chk("  with the tooltip", tooltipShown() && /^\S.*: \d+ stud(y|ies), \d+ participants$/.test($("tooltip").textContent), $("tooltip").textContent);
+    focused().blur();
+  }
+  choose("netForestPageSize", "20");
+  const pageOne = namesOf(forest), width = forest.getAttribute("width");
+  chk("20 a page: two pages", pageOne.length === 20 && nav().includes("Page 1 of 2") && title(forest).endsWith("(page 1 of 2)"), `${nav()} / ${title(forest)}`);
+  $("netForestNext").click();
+  chk("  the next one has the rest, and is as wide", namesOf(forest).length === 1 && !pageOne.includes(namesOf(forest)[0]) && nav().includes("Page 2 of 2") && forest.getAttribute("width") === width && oneStop(forest), nav());
+  choose("plotTheme", "bw");
+  chk("another plot style draws both again, and keeps the page", PLOTS.every(svg => svg.querySelector("rect")?.getAttribute("fill") === "#ffffff" && oneStop(svg)) && title(forest).endsWith("(page 2 of 2)") && nav().includes("Page 2 of 2"), title(forest));
+  choose("plotTheme", "default");
+  chk("  and back", !PLOTS.some(svg => svg.querySelector("rect")?.getAttribute("fill") === "#ffffff"));
+  press("ArrowLeft");
+  chk("← and → turn the page of this forest plot", nav().includes("Page 1 of 2"), nav());
+  press("ArrowRight");
+  const before = forest.innerHTML;
+  const svgs = collectPagedSVGs("networkForestPlot", drawNetworkForest, [networkState.last, effectProfiles.OR], { pageSize: networkState.pageSize, currentPage: networkState.page, theme: "default" });
+  chk("every page can go into a report, and the page on the screen comes back", svgs.length === 2 && svgs.every(s => !s.includes("tabindex")) && forest.innerHTML.replace(/ tabindex="[^"]*"/g, "") === before.replace(/ tabindex="[^"]*"/g, "") && liveSVG("networkGraph").length > 1000, svgs.length);
+  document.querySelector('[data-target="networkGraph"][data-format="svg"]').id = "graphSVG";
+  const file = await download("graphSVG");
+  chk("the graph as an SVG file, with every name", namesOf(graph).every(t => file.includes(t.replace(/&/g, "&amp;"))));
+  await run();
+  chk("a run goes back to page 1", nav().includes("Page 1 of 2") && title(forest).endsWith("(page 1 of 2)"), nav());
+  choose("netForestPageSize", "30");
+  choose("netReference", "SSRI"); await run();
+  chk("another reference: every other treatment against it", title(forest) === "Network estimates vs SSRI — sorted by P-score" && namesOf(forest).length === 21 && !namesOf(forest).includes("SSRI") && drawnRows(forest).join() === tableRows().join(), title(forest));
+  const empty = () => PLOTS.every(svg => !svg.childElementCount) && ["netForestNav", "networkGraphNote", "networkForestNote"].every(id => !$(id).textContent);
+  $("netTableBody").replaceChildren(); $("netAddRow").click();
+  await run();
+  chk("a run that fails leaves nothing of them", !networkState.last && empty());
+  choose("plotTheme", "cochrane"); choose("netForestPageSize", "20");
+  chk("  also after a change of the plot style or the page size", empty());
+  choose("plotTheme", "default"); choose("netForestPageSize", "30"); choose("netReference", "");
+
+  // The keys turn the plot that is on the screen, whatever other modes have run before
+  const page = id => /Page (\d+) of (\d+)/.exec($(id).textContent)?.slice(1).join("/") ?? "none", both = () => `${page("forestNav")} ${page("netForestNav")}`, hidden = id => $(id).style.display === "none";
+  const keys = () => { focused()?.blur?.(); const seen = [both()]; for (const key of ["ArrowRight", "ArrowLeft"]) { press(key); seen.push(both()); } return seen.join(", "); };
+  const network = async () => { fillNetwork("OR", linde); $("netForestPageSize").value = "20"; await run(); };         // without a change event, as when the browser puts the choice back
+  const standard = async () => { $("modeStandard").click(); fill("OR", groups(45)); await run(); };
+  await network();
+  chk("the page size is the one in the menu, also if it changed without an event", page("netForestNav") === "1/2" && namesOf(forest).length === 20, both());
+  await standard();
+  let got = keys();
+  chk("Network, then Standard: → and ← turn the plot of Standard", got === "1/2 1/2, 2/2 1/2, 1/2 1/2" && hidden("networkSection") && !hidden("forestSection"), got);
+  $("modeNetwork").click();
+  got = keys();
+  chk("  and after a change of mode only, still that one: its results are on the screen", got === "1/2 1/2, 2/2 1/2, 1/2 1/2" && hidden("networkSection"), got);
+  await network();
+  got = keys();
+  chk("Standard, then Network: they turn the network plot", got === "1/2 1/2, 1/2 2/2, 1/2 1/2" && hidden("forestSection") && !hidden("networkSection"), got);
+  $("modeStandard").click();
+  got = keys();
+  chk("  and after a change of mode only, still that one", got === "1/2 1/2, 1/2 2/2, 1/2 1/2", got);
+  fillMV(MV_ROWS);
+  await run();
+  got = keys();
+  chk("then Multivariate: they turn no hidden plot", got === "1/2 1/2, 1/2 1/2, 1/2 1/2" && hidden("forestSection") && hidden("networkSection") && !hidden("mvForestSection"), got);
+  $("modeStandard").click(); choose("netForestPageSize", "30");
 }
 
 finish("tests of plots and workers");

@@ -70,7 +70,7 @@
 }
 
 /* Confidence indicator modifiers */
-.conf-full    { background: var(--badge-success-bg);  color: var(--color-success); border: 1px solid var(--badge-success-border); }
+.conf-full    { background: var(--badge-success-bg);  color: color-mix(in srgb, var(--color-success) 80%, var(--fg)); border: 1px solid var(--badge-success-border); }
 .conf-tied    { background: var(--accent-glow);       color: var(--accent-light);  border: 1px solid var(--border-accent);          }
 .conf-partial { background: var(--badge-warning-bg);  color: var(--color-warning); border: 1px solid var(--badge-warning-border); }
 .conf-none    { background: var(--badge-error-bg);    color: var(--color-error);   border: 1px solid var(--badge-error-border);   }

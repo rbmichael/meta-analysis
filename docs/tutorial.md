@@ -139,6 +139,48 @@ From here you can:
 
 ---
 
+## 8. Network meta-analysis
+
+This part is separate from the steps above. It compares eight treatments to prevent stroke in
+people with atrial fibrillation, from 20 studies (data of Dogliotti et al., 2014, as in the R package
+metadat). The data are in `comparisons/data/network_data.csv`, with one row per arm of a study:
+the study, the treatment, the number of people with a stroke (events) and the number in the arm (n).
+
+1. At the top of the **Input** tab, click **Network**. Leave **Measure** at **Odds ratio (OR)**, **τ²**
+   at REML and **CI** at normal.
+2. Click **Import CSV**, choose the file, and click **Import to Network Table** in the preview. A
+   message below the table says that the study WASPO, 2007 is left out: nobody in it had a stroke.
+3. Open the list **Better** and choose **Small values**, because fewer strokes are better. Without
+   this choice the treatments are not ranked.
+4. Click **Run**.
+
+The first section says 19 studies, 8 treatments and τ² = 0.023, with I² = 22.5% and
+Q = 18.757 (df = 16), p = .281. Below it, **Estimates against VKAs** compares each treatment with
+the first one of the table, VKAs (vitamin K antagonists). An odds ratio below 1 means fewer
+strokes than with VKAs. The P-scores are in the section **Ranking**.
+
+| Treatment            | Odds ratio | 95% CI         | P-score |
+|----------------------|------------|----------------|---------|
+| Dabigatran 150mg     | 0.647      | [0.444, 0.940] | 0.934   |
+| Rivaroxaban          | 0.778      | [0.547, 1.108] | 0.779   |
+| Apixaban             | 0.805      | [0.604, 1.074] | 0.753   |
+| Dabigatran 110mg     | 0.923      | [0.642, 1.327] | 0.600   |
+| VKAs                 | —          | —              | 0.498   |
+| Aspirin+Clopidogtrel | 1.444      | [1.072, 1.945] | 0.286   |
+| Aspirin              | 1.843      | [1.492, 2.278] | 0.146   |
+| Placebo/Control      | 2.425      | [1.832, 3.210] | 0.003   |
+
+The names are those of the data. Rivaroxaban ranks second, although its interval against VKAs
+includes 1: a rank alone does not say how sure a difference is.
+
+The section **Inconsistency** tests whether direct and indirect evidence agree. The
+design-by-treatment test gives Q = 3.118 (df = 5), p = .682. For Aspirin against VKAs, for example,
+the direct studies give an odds ratio of 1.702 and the rest of the network 2.140 (p = .313). No
+test finds a conflict. That does not show that there is none; see the guide on network
+meta-analysis.
+
+---
+
 ## Further reading
 
 - `comparisons/scripts/README.md` — full coverage table for all six cross-validation scripts.

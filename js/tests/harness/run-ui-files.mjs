@@ -7,14 +7,14 @@
 // taken by another tab, markup in every text of a file, and random changes to the table. What needs a real browser is in scripts/browser_checks.mjs.
 // =============================================================================
 import { effectProfiles } from "../../core/profiles.js";
-import { $, window, until, choose, cell, modCell, modColumns, fill, fillMV, addModerator, removeTag, upload, run, download, report, screenText, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, cell, modCell, modColumns, fill, fillMV, fillNetwork, addModerator, removeTag, upload, run, download, report, screenText, chk, finish } from "./ui-test-env.mjs";
 
 const BOM = "\uFEFF", DRAFT = "meta-analysis-draft";
 const parse = text => JSON.parse(text.replace(/^\uFEFF/, ""));
 const session = async () => parse(await download("saveSession"));
 const load = data => upload("sessionFile", "session.json", typeof data === "string" ? data : JSON.stringify(data));
 const rowsOf = rows => [...rows].map(r => [...r.querySelectorAll("input")].map(i => i.value).join("|"));
-const table = () => rowsOf([...$("inputTable").rows].slice(1)), mvTable = () => rowsOf($("mvTableBody").rows);
+const table = () => rowsOf([...$("inputTable").rows].slice(1)), mvTable = () => rowsOf($("mvTableBody").rows), netTable = () => rowsOf($("netTableBody").rows);
 const lines = () => table().join("\n");
 // Fills the table and lets the page check it, as after typing
 const choosing = (type, rows) => { fill(type, rows); typeIn(cell(1, 0), cell(1, 0).value); };
@@ -197,6 +197,25 @@ $("undoToastBtn").click();
 chk("  to the table as it was", mvTable().join(" ") === mvBefore, mvTable().join(" "));
 $("modeStandard").click();
 
+console.log("--- Network ---");
+fillNetwork("OR", [["s1", "a", 5, 50], ["s1", "b", 6, 50]]); choose("netReference", "b");
+clearAll();
+chk("Ctrl+Shift+C", netTable().join() === "|||" && undo() === "Table cleared", netTable().join(" "));
+$("undoToastBtn").click();
+chk("  undone, with the reference treatment", netTable().join(" ") === "s1|a|5|50 s1|b|6|50" && $("netReference").value === "b", `${netTable().join(" ")} ${$("netReference").value}`);
+const netBefore = netTable().join(" ");
+for (const [label, content, say] of [["a quote that is never closed", 'study,treatment,events,n\ns,a,1,4\n"t,o,1,1', /never closed/], ["column names only", "study,treatment,events,n\n", /no rows of data/]]) {
+  await csv(content);
+  chk(`import: ${label} is refused`, say.test(problems()) && $("previewImport").disabled && netTable().join(" ") === netBefore, problems());
+  $("previewCancel").click();
+}
+await importCSV(Buffer.from("study;treatment;mean;sd;n\r\nMüller;a;-0,5;0,4;15\r\nMüller;b;0,2;0,5;20\r\n", "latin1"));
+chk("import: Windows-1252 and decimal commas", netTable().join(" ") === "Müller|a|-0.5|0.4|15 Müller|b|0.2|0.5|20", netTable().join(" "));
+chk("  can be undone", undo() === "Table replaced by the file", undo());
+$("undoToastBtn").click();
+chk("  to the table and the measure as they were", netTable().join(" ") === netBefore && $("netMeasure").value === "OR", netTable().join(" "));
+$("modeStandard").click();
+
 console.log("--- Names that every object has ---");
 const odd = name => ({ version: 1, settings: { effectType: "GENERIC" }, moderators: [{ name, type: "continuous" }],
   studies: Y.map(([study, yi, vi], i) => JSON.parse(`{"study":${JSON.stringify(study)},"inputs":{"yi":"${yi}","vi":"${vi}"},"moderators":{${JSON.stringify(name)}:"${i * i}"}}`)) });
@@ -300,11 +319,12 @@ chk("counts separated by commas stay counts", lines() === "a|10,20|15,25||\nb|5,
 console.log("--- Every setting ends the offer to undo ---");
 const SETTINGS = ["tauMethod", "ciMethod", "ciLevel", "mccMethod", "cumulativeOrder", "tfEstimator", "useTrimFill", "useTFAdjusted", "selMode", "selPreset", "selSides", "selWeightFn",
   "selDirection", "selCuts", "selWeights", "bayesPreset", "bayesMu0", "bayesSigmaMu", "bayesSigmaTau", "clusterCorrection", "rveWeighting", "rveRho", "threeLevelMethod", "fsnTrivial",
-  "mvStruct", "mvMethod", "mvCiMethod", "mvSlopes", "mvCiLevel", "mvRho"];
+  "mvStruct", "mvMethod", "mvCiMethod", "mvSlopes", "mvCiLevel", "mvRho", "netMeasure", "netMethod", "netCiMethod", "netReference", "netDirection", "netCiLevel"];
 const stillOpen = [];
 for (const id of SETTINGS) {
   await start();
   if (id === "useTFAdjusted") $("useTrimFill").click();                       // it can be ticked only then
+  if (id === "netReference") { fillNetwork("OR", [["A", "x", 1, 9]]); choose("netDirection", ""); $("modeStandard").click(); choose("netReference", ""); }   // its menu has the treatments
   clearAll();
   const el = $(id);
   if (!undo()) stillOpen.push(`${id}: nothing was offered`);
@@ -545,6 +565,13 @@ $("previewImport").click();
 await run();
 const mvWord = await download("exportReportDOCX"), mvHtml = await report();
 chk("Multivariate: screen and reports", !made(document).length && !made(parsed(mvHtml)).length && !xmlError(mvWord), `${made(document)} ${made(parsed(mvHtml))} ${xmlError(mvWord)}`);
+await upload("csvFile", "data.csv", ["study,treatment,events,n", ...[0, 1, 2].flatMap(s => [0, 1, 2].map(t => `"S${s}<img src=x>${C}","T${t}<img src=x>${C}",${s + 2 * t},4${t}`)), '"S1<img src=x>","T1<IMG src=x>",x,40'].join("\n"));
+$("modeNetwork").click();
+const inPreview = made(document);
+$("previewImport").click();
+choose("netReference", $("netReference").options[2].value);
+await run();
+chk("Network: preview, table, messages, menu and results", !inPreview.length && !made(document).length && $("networkSummary").textContent.includes("T1<img") && $("netValidationWarnings").textContent.includes("<IMG"), `${inPreview} ${made(document)} ${screenText("networkSummary")} ${screenText("netValidationWarnings")}`);
 $("modeStandard").click();
 
 finish("tests of files and saved work");

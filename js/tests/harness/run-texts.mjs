@@ -15,13 +15,14 @@ import { HELP_LABELS } from "../../ui/help-labels.js";
 import { GUIDE, HELP_TO_GUIDE } from "../../ui/guide.js";
 import { effectProfiles } from "../../core/profiles.js";
 import { fmt } from "../../core/format.js";
-import { bivariateNormalCDF, chiSquareQuantile, hedgesJ, logGamma, normalCDF, normalQuantile } from "../../core/utils.js";
+import { bivariateNormalCDF, chiSquareQuantile, hedgesJ, logGamma, normalCDF, normalQuantile, tCritical } from "../../core/utils.js";
 import * as A from "../../stats/analysis.js";
 import { trimFill } from "../../stats/trimfill.js";
 import { GOSH_DEFAULT_MAX_SUBSETS, GOSH_MAX_ENUM_K, GOSH_MAX_K, goshCompute } from "../../stats/gosh.js";
 import { mvMeta, vcalc } from "../../stats/multivariate.js";
 import { CITATIONS } from "../../io/citations.js";
 import { convertGroup } from "../../core/convert.js";
+import { PUBLISHED } from "../published.js";
 import { SUMMARY_COLUMNS, readDist, summaryColumn } from "../../io/csv.js";
 
 let passed = 0, failed = 0;
@@ -208,7 +209,8 @@ console.log("--- About and README ---");
     chk(`${where}: the CI widths`, options("ciLevel").every(v => text.match(/CI width ([^–—]*?%[^–—]*?%[^–—]*?%)/)?.[1].includes(`${v}%`)), options("ciLevel").join());
     const PLOTS = { drawForest: "Forest plot", drawFunnel: "Funnel plot", drawInfluencePlot: "Influence plot", drawBlupPlot: "BLUPs", drawBaujatPlot: "Baujat plot", drawQQPlot: "Normal Q-Q plot", drawRadialPlot: "Radial (Galbraith) plot", drawLabbe: "L'Abbé plot",
       drawCumulativeForest: "Cumulative forest plot", drawCumulativeFunnel: "Cumulative funnel plot", drawOrchardPlot: "Orchard plot", drawCaterpillarPlot: "Caterpillar plot", drawPCurve: "P-curve", drawPUniform: "P-uniform", drawRoBTrafficLight: "RoB traffic light",
-      drawRoBSummary: "RoB summary", drawGoshPlot: "GOSH plot", drawProfileLikTau2: "Profile likelihood (τ²)", drawBayesMuPosterior: "Bayesian posterior (μ)", drawBayesTauPosterior: "Bayesian posterior (τ)", drawBubble: "Bubble plots", drawPartialResidualBubble: "Bubble plots" };
+      drawRoBSummary: "RoB summary", drawGoshPlot: "GOSH plot", drawProfileLikTau2: "Profile likelihood (τ²)", drawBayesMuPosterior: "Bayesian posterior (μ)", drawBayesTauPosterior: "Bayesian posterior (τ)", drawBubble: "Bubble plots", drawPartialResidualBubble: "Bubble plots",
+      drawNetworkGraph: "Network graph", drawNetworkForest: "Network forest plot" };
     const drawn = [...read("../../plots/plots.js").matchAll(/^export function (draw\w+)/gm)].map(m => m[1]);
     const plots = table.slice(table.findIndex(r => r[0] === "Plot") + 1).map(r => r[0]);
     none(`${where}: plots of the app that are not in the table`, drawn.filter(f => !plots.includes(PLOTS[f])));
@@ -504,7 +506,7 @@ console.log("--- Zero cells ---");
   none("the zero cells of every type with counts are tested", Object.entries(effectProfiles).filter(([t, p]) => /^(a|x|x1)$/.test(p.inputs[0]) && !handled.includes(t)).map(([t]) => t));
   // Any other place that says that a number is added to cells or counts
   const known = new Set(ADDED.flatMap(([, , ...places]) => places.map(p => p[0])));
-  none("every text that says how much is added for a zero is tested", [...Object.keys(HELP), ...topics.map(t => t.id)].filter(id => /[\d.]+ (is )?(then )?added to|adds [\d.]+ to|correction to all cells|replaced by [\d.]+/.test(text(id)) && !known.has(id) && !["bias.deeks", "guide-binary-bias"].includes(id)));   // these two: below, with Deeks' test
+  none("every text that says how much is added for a zero is tested", [...Object.keys(HELP), ...topics.map(t => t.id)].filter(id => /[\d.]+ (is )?(then )?added to|adds [\d.]+ to|correction to all cells|replaced by [\d.]+/.test(text(id)) && !known.has(id) && !["bias.deeks", "guide-binary-bias", "guide-network"].includes(id)));   // the first two: below, with Deeks' test; the last: with the network
 }
 
 // ── Formulas of the analyses ─────────────────────────────────────────────────
@@ -941,6 +943,91 @@ console.log("--- Median, SE or CI ---");
   const words = codes.filter(c => /normal/.test(c));
   chk(`${id}: the words of the column dist`, words.join() === "normal,lognormal,normal anyway,lognormal anyway"
     && words.every(w => (readDist(w).dist ?? "normal") === w.split(" ")[0] && !!readDist(w).anyway === w.endsWith(" anyway")), words.join());
+}
+
+// ── Network meta-analysis ────────────────────────────────────────────────────
+console.log("--- Network meta-analysis ---");
+{
+  // The numbers and formulas that the guide prints, read from it and compared with the app
+  const num = s => Number(s.replace(/−/g, "-"));
+  const found = (id, pattern) => { const m = text(id).match(pattern); chk(`${id}: has ${pattern}`, m); return m ? m.slice(1) : null; };
+  const near = (printed, x) => { const d = printed.split(".")[1]?.length ?? 0; return Math.abs(num(printed) - x) <= 0.5 * 10 ** -d + 1e-9; };
+  const run = (rows, type, options) => A.networkMeta(A.networkArms(rows, type).studies, options);
+  const at = (res, t) => res.treatments.indexOf(t);
+
+  const ex = found("guide-network", /against C give (−[\d.]+) with SE ([\d.]+), and studies of B against C give (−[\d.]+) with SE ([\d.]+)\. Then A against B is (−[\d.]+) − \((−[\d.]+)\) = (−[\d.]+), with SE √\(([\d.]+)² \+ ([\d.]+)²\) = ([\d.]+)\./);
+  if (ex) {
+    const [ac, seAC, bc, seBC, first, second, ab, s1, s2, seAB] = ex, n = 2 / num(seAC) ** 2;      // two arms of this size with SD 1
+    const arm = (study, treatment, mean) => ({ study, treatment, mean, sd: 1, n });
+    const res = run([arm("1", "C", 0), arm("1", "A", num(ac)), arm("2", "C", 0), arm("2", "B", num(bc))], "MD");
+    const cmp = (a, b) => A.networkComparison(res, at(res, a), at(res, b));
+    chk("the example: the studies have these estimates and SEs", [first, ac, s1, s2].join() === [ac, ac, seAC, seBC].join() && second === bc && near(ac, cmp("A", "C").est) && near(seAC, cmp("A", "C").se) && near(bc, cmp("B", "C").est) && near(seBC, cmp("B", "C").se), `${cmp("A", "C").se} ${cmp("B", "C").se}`);
+    chk("the example: the indirect comparison", near(ab, cmp("A", "B").est) && near(seAB, cmp("A", "B").se), `${cmp("A", "B").est} ${cmp("A", "B").se}`);
+
+    const scores = found("guide-network-ranking", /= ([\d.]+), that of B ([\d.]+) and that of C ([\d.]+)\./);
+    const terms = found("guide-network-ranking", /the P-score of A is \[Φ\(([\d.]+)\/([\d.]+)\) \+ Φ\(([\d.]+)\/([\d.]+)\)\]\/2/);
+    if (scores && terms) {
+      const ranking = A.networkRanking(res, true).ranking, score = t => ranking.find(r => r.treatment === at(res, t)).score;
+      chk("the example: the P-scores", ["A", "B", "C"].every((t, i) => near(scores[i], score(t))), ["A", "B", "C"].map(score).join());
+      chk("the example: the P-score of A as printed", near(scores[0], (normalCDF(terms[0] / terms[1]) + normalCDF(terms[2] / terms[3])) / 2));
+      chk("the mean of the P-scores is 0.5", text("guide-network-ranking").includes("the mean over all treatments is 0.5") && Math.abs(ranking.reduce((sum, r) => sum + r.score, 0) / 3 - 0.5) < 1e-12);
+    }
+  }
+
+  // Zero cells: what the text says is added, added by hand, must give the effects of the app
+  const added = found("guide-network", /nobody or everybody with the event \(rates: no events\), ([\d.]+) is added to all arms of that study: to the numbers with and without the event, for rates to the events\./);
+  if (added) for (const [type, size, zero] of [["OR", "n", [0, 6]], ["RR", "n", [0, 6]], ["RD", "n", [30, 6]], ["IRR", "time", [0, 6]]]) {
+    const x = +added[0], rows = zero.map((events, i) => ({ study: "1", treatment: "AB"[i], events, [size]: 30 }));
+    const [a, b] = A.networkArms(rows, type).studies[0].arms;
+    const yi = ({ events }) => {
+      const e = events + x, total = type === "IRR" ? 30 : 30 + 2 * x;
+      return { OR: Math.log(e / (total - e)), RR: Math.log(e / total), RD: e / total, IRR: Math.log(e / total) }[type];
+    };
+    chk(`${type}: what is added for a zero`, Math.abs((b.yi - a.yi) - (yi(rows[1]) - yi(rows[0]))) < 1e-9, `${b.yi - a.yi}, by the text ${yi(rows[1]) - yi(rows[0])}`);
+  }
+
+  // Degrees of freedom
+  const dfText = found("guide-network-results", /df = Σ\(arms − 1\) − \(treatments − 1\).*three studies with two arms each and three treatments give df = (\d+)/);
+  // A network with a loop, a study with three arms and heterogeneity
+  const row = (study, treatment, mean) => ({ study, treatment, mean, sd: 2, n: 40 });
+  const rows = [row("1", "A", 1), row("1", "B", 3), row("2", "B", 2), row("2", "C", 2.5), row("3", "A", 0), row("3", "C", 2.6), row("4", "A", 1), row("4", "B", 1.2), row("4", "C", 4), row("5", "A", 2), row("5", "B", 3.9)];
+  if (dfText) {
+    const three = run(rows.slice(0, 6), "MD"), all = run(rows, "MD");
+    chk("df of three studies with two arms", three.df === +dfText[0], three.df);
+    chk("df = sum of (arms − 1) − (treatments − 1)", all.df === 6 - 2, all.df);
+    chk("I² as printed", text("guide-network-results").includes("I² = τ²/(τ² + typical variance within studies)") && all.tau2 > 0 && all.I2 > 0, `${all.tau2} ${all.I2}`);
+  }
+
+  // Prediction interval, also with normal confidence intervals
+  chk("the formula of the prediction interval", text("guide-network-results").includes("estimate ± t × √(SE² + τ²), with t from the t-distribution with the df of Q"));
+  for (const ciMethod of ["normal", "t"]) {
+    const res = run(rows, "MD", { ciMethod }), c = A.networkComparison(res, 0, 1), half = tCritical(res.df, 0.05) * Math.sqrt(c.se ** 2 + res.tau2);
+    chk(`prediction interval with ${ciMethod} intervals`, res.tau2 > 0 && Math.abs(c.predLow - (c.est - half)) < 1e-9 && Math.abs(c.predHigh - (c.est + half)) < 1e-9, `${c.predLow} ${c.predHigh}`);
+    const crit = ciMethod === "t" ? tCritical(res.df, 0.05) : normalQuantile(0.975);
+    chk(`confidence interval, ${ciMethod}`, Math.abs(c.ciHigh - (c.est + crit * c.se)) < 1e-9, c.ciHigh);
+  }
+  const none_ = run(rows.slice(0, 4), "MD", { ciMethod: "t" }), c0 = A.networkComparison(none_, 0, 1);
+  chk("df = 0: τ² is 0, no I², no prediction interval, normal intervals", none_.df === 0 && none_.tau2 === 0 && !isFinite(none_.I2) && !isFinite(c0.predLow) && Math.abs(c0.ciHigh - (c0.est + normalQuantile(0.975) * c0.se)) < 1e-9, `${none_.tau2} ${none_.I2} ${c0.predLow}`);
+
+  // Back-calculation and the test, as printed
+  const back = topic("guide-network-inconsistency").body.match(/<pre>([\s\S]*?)<\/pre>/)?.[1];
+  chk("the formulas of the indirect estimate", plain(back ?? "") === "Vi = 1 / (1/Vn − 1/Vd) di = Vi · (dn/Vn − dd/Vd)", plain(back ?? ""));
+  chk("the formulas of the test and the share", text("guide-network-inconsistency").includes("z = (dd − di) / √(Vd + Vi)") && text("guide-network-inconsistency").includes("share direct is Vn/Vd"));
+  for (const method of ["REML", "DL"]) {
+    const res = run(rows, "MD", { method }), tested = A.networkInconsistency(res).comparisons.filter(c => !c.reason);
+    chk(`${method}: the example has tests`, tested.length > 0);
+    for (const c of tested) {
+      const Vn = res.se[c.a][c.b] ** 2, Vd = c.seDirect ** 2, dn = res.est[c.a][c.b], Vi = 1 / (1 / Vn - 1 / Vd), di = Vi * (dn / Vn - c.direct / Vd);
+      chk(`${method}: indirect estimate, test and share of ${c.a}-${c.b}`, Math.abs(c.indirect - di) < 1e-8 && Math.abs(c.seIndirect - Math.sqrt(Vi)) < 1e-8
+        && Math.abs(c.stat - (c.direct - di) / Math.sqrt(Vd + Vi)) < 1e-8 && Math.abs(c.share - Vn / Vd) < 1e-8, `${c.indirect} ${di}, ${c.stat}, ${c.share} ${Vn / Vd}`);
+    }
+  }
+
+  // The count of published meta-analyses
+  for (const path of ["../../../README.md", "../../../docs/published-results.md"]) {
+    const n = read(path).match(/(\d+) published meta-analyses/)?.[1];
+    chk(`${path.slice(9)}: the number of published meta-analyses`, +n === PUBLISHED.length, `${n}, published.js has ${PUBLISHED.length}`);
+  }
 }
 
 console.log(`\n${failed ? "FAILED" : "PASSED"} ${passed}/${passed + failed} tests of the help texts, the guide, About and README`);

@@ -13,13 +13,13 @@
 
 import { readFileSync } from "node:fs";
 import { setup, makeSvg, makeContainer } from "./plot-test-env.mjs";
-import { computeStudies, runAnalysisHeadless } from "../analysis-headless.js";
+import { computeStudies, runAnalysisHeadless, runNetworkHeadless } from "../analysis-headless.js";
 import { meta, influenceDiagnostics, baujat, blupMeta, pCurve, pUniform,
          metaRegression, profileLikTau2, bayesMeta, cumulativeMeta, compute } from "../../stats/analysis.js";
 import { goshCompute } from "../../stats/gosh.js";
 import { effectProfiles } from "../../core/profiles.js";
-import { regressionBubbleNote } from "../../io/sections.js";
-import { textWidth } from "../../plots/plotHelpers.js";
+import { networkForestNote, networkGraphNote, networkTables, regressionBubbleNote } from "../../io/sections.js";
+import { textWidth, wrapText } from "../../plots/plotHelpers.js";
 import {
   drawForest, drawFunnel,
   drawBubble, drawPartialResidualBubble,
@@ -30,7 +30,7 @@ import {
   drawGoshPlot, drawProfileLikTau2,
   drawBayesTauPosterior, drawBayesMuPosterior,
   drawQQPlot, drawRadialPlot, setTooltipElement,
-  drawPCurve, drawPUniform,
+  drawPCurve, drawPUniform, drawNetworkGraph, drawNetworkForest,
 } from "../../plots/plots.js";
 import { PLOT_THEMES } from "../../plots/plotThemes.js";
 import { HELP } from "../../ui/help.js";
@@ -180,6 +180,129 @@ function readPlot(svg) {
 }
 
 // ── Exported test entry point ─────────────────────────────────────────────────
+
+// ── Network mode ──────────────────────────────────────────────────────────────
+// Numbers, order and sizes against R (js/tests/crosscheck_network.json). Whether a name is covered or cut off needs a browser: js/tests/plot-sheet.js
+const NETWORKS = JSON.parse(readFileSync(new URL('../crosscheck_network.json', import.meta.url), 'utf8'));
+function networkChecks(expect, smoke) {
+  console.log('--- Network mode ---');
+  const load = (name, measure, opts) => {
+    const { rows } = NETWORKS.networks.find(n => n.name === name), ref = NETWORKS.analyses.find(a => a.network === name && a.measure === measure);
+    const args = runNetworkHeadless(rows.study.map((_, i) => Object.fromEntries(Object.keys(rows).map(key => [key, rows[key][i]]))), measure, { reference: ref.treatments[0], ...opts });
+    return { args, ref, rows, profile: effectProfiles[measure] };
+  };
+  const $$ = selector => [...document.querySelectorAll(selector)], texts = id => $$(`#${id} text`).map(t => t.textContent), num = (el, a) => +el.getAttribute(a), near = (a, b, tol) => Math.abs(a - b) <= tol;
+  const { args, ref, rows, profile } = load('Dogliotti 2014', 'OR', { smallIsGood: true });
+  for (const theme of Object.keys(PLOT_THEMES)) {
+    smoke(`drawNetworkGraph theme=${theme}`, 'networkGraph', () => drawNetworkGraph(args, { theme }));
+    smoke(`drawNetworkForest theme=${theme}`, 'networkForestPlot', () => drawNetworkForest(args, profile, { theme }));
+    if (theme === 'bw') expect('black and white: only black, white and grey', $$('#networkGraph *, #networkForestPlot *').flatMap(e => [e.getAttribute('fill'), e.getAttribute('stroke')]).filter(c => c?.startsWith('#')).every(c => /^#(..)\1\1$/.test(c)));
+  }
+
+  // What stands where in the graph that is drawn: the treatments in the order of the rows, clockwise from the top; each line, name and number at its own place
+  const graphPlaces = (name, rows, ref, t) => {
+    const order = [...new Set(rows.treatment.filter((_, i) => !ref.leftOut.some(l => l.study === rows.study[i])))], circles = $$('#networkGraph .net-node').map(c => ({ x: num(c, 'cx'), y: num(c, 'cy'), r: num(c, 'r') }));
+    const R = Math.hypot(circles[0].x, circles[0].y), index = (x, y) => circles.findIndex(c => Math.hypot(c.x - x, c.y - y) < 0.01);
+    expect(`graph, ${name}: the circles stand in the order of the table, clockwise from the top`, order.length === t && circles.length === t && circles.every((c, i) => near(c.x, R * Math.sin(2 * Math.PI * i / t), 0.01) && near(c.y, -R * Math.cos(2 * Math.PI * i / t), 0.01)));
+    const key = (a, b) => [a, b].sort((p, q) => p - q).join(), pairs = new Map(ref.pairs.a.map((a, p) => [key(order.indexOf(ref.treatments[a]), order.indexOf(ref.treatments[ref.pairs.b[p]])), ref.pairs.k[p]]).filter(p => p[1]));
+    const ends = l => ['x1', 'y1', 'x2', 'y2'].map(a => num(l, a)), lines = $$('#networkGraph .net-line').map(l => { const [x1, y1, x2, y2] = ends(l); return { key: key(index(x1, y1), index(x2, y2)), at: ends(l), w: num(l, 'stroke-width') }; });
+    const most = Math.max(...pairs.values()), widest = Math.max(...lines.map(l => l.w));
+    expect(`graph, ${name}: a line between the circles of each pair that R has, as wide as its studies`, lines.length === pairs.size && new Set(lines.map(l => l.key)).size === pairs.size && lines.every(l => near(l.w, Math.max(0.8, widest * pairs.get(l.key) / most), 0.01)));
+    const off = (x, y, [x1, y1, x2, y2]) => { const f = Math.max(0, Math.min(1, ((x - x1) * (x2 - x1) + (y - y1) * (y2 - y1)) / ((x2 - x1) ** 2 + (y2 - y1) ** 2))); return Math.hypot(x - x1 - f * (x2 - x1), y - y1 - f * (y2 - y1)); };
+    const counts = $$('#networkGraph .net-count').map(c => ({ k: +c.textContent, on: lines.filter(l => off(num(c, 'x'), num(c, 'y') - 3.5, l.at) < 1) }));
+    if (counts.length) expect(`graph, ${name}: each number of studies on its own line`, counts.every(c => c.on.length === 1 && pairs.get(c.on[0].key) === c.k) && new Set(counts.map(c => c.on[0]?.key)).size === pairs.size);
+    // A name is nearest to its own circle, or a thin line goes from that circle to it
+    const leaders = $$('#networkGraph .net-leader').map(ends), astray = $$('#networkGraph .net-name').filter(e => {
+      const spans = [...e.children].map(s => [num(s, 'x'), num(s, 'y'), textWidth(s.textContent.trimEnd(), 11)]), anchor = e.getAttribute('text-anchor'), from = ([x, , w]) => anchor === 'start' ? x : anchor === 'end' ? x - w : x - w / 2;
+      const b = { x0: Math.min(...spans.map(from)), x1: Math.max(...spans.map(s => from(s) + s[2])), y0: spans[0][1] - 11, y1: spans.at(-1)[1] + 4 }, gap = c => Math.hypot(Math.max(b.x0 - c.x, 0, c.x - b.x1), Math.max(b.y0 - c.y, 0, c.y - b.y1)) - c.r;
+      const own = circles[order.indexOf(e.textContent)], led = leaders.some(([x1, y1, x2, y2]) => own && near(Math.hypot(x1 - own.x, y1 - own.y), own.r, 0.01) && x2 > b.x0 - 5 && x2 < b.x1 + 5 && y2 > b.y0 - 5 && y2 < b.y1 + 5);
+      return !own || !(led || gap(own) < 12 && circles.every(c => c === own || gap(c) > gap(own)));
+    });
+    expect(`graph, ${name}: each name at its own circle`, !astray.length && new Set($$('#networkGraph .net-name').map(e => e.textContent)).size === t);
+    const spots = $$('#networkGraph [aria-label]').map(e => [e.getAttribute('aria-label'), e]);
+    expect(`graph, ${name}: the tooltips are those of the circle and the line below them`, spots.length === t + pairs.size && order.every((n, i) => spots.some(([label, e]) => label.startsWith(`${n}: `) && e.tagName === 'circle' && index(num(e, 'cx'), num(e, 'cy')) === i))
+      && lines.every(l => { const [a, b] = l.key.split(',').map(i => order[i]); return spots.some(([label, e]) => e.tagName === 'line' && [`${a} vs ${b}: `, `${b} vs ${a}: `].some(s => label.startsWith(s + pairs.get(l.key) + ' stud')) && [0, 2].every(i => off(ends(e)[i], ends(e)[i + 1], l.at) < 0.01)); }));
+  };
+
+  // The graph. Participants: added up from the rows of the studies that R uses
+  drawNetworkGraph(args);
+  const size = t => rows.study.reduce((s, study, i) => rows.treatment[i] === t && !ref.leftOut.some(l => l.study === study) ? s + rows.n[i] : s, 0);
+  const points = $$('#networkGraph circle[aria-label]').map(c => c.getAttribute('aria-label')), lines = $$('#networkGraph line[aria-label]').map(c => c.getAttribute('aria-label'));
+  expect('graph: each circle says its participants', ref.treatments.every(t => points.some(p => p.startsWith(`${t}: `) && p.endsWith(`, ${size(t)} participants`))) && points.length === 8);
+  const radii = $$('#networkGraph .net-node').map(c => num(c, 'r')), sizes = args.res.treatments.map(size), top = Math.max(...sizes);
+  expect('graph: the area is in proportion to the participants', radii.every((r, i) => near(r ** 2, Math.max(...radii) ** 2 * sizes[i] / top, 0.01)));
+  const pairs = ref.pairs.a.map((a, i) => [ref.treatments[a], ref.treatments[ref.pairs.b[i]], ref.pairs.k[i]]).filter(p => p[2]);
+  const drawn = $$('#networkGraph .net-line').map(l => num(l, 'stroke-width')), shown = $$('#networkGraph line[aria-label]').map(l => l.__data__);
+  expect('graph: one line for each pair that is compared, with its number of studies', lines.length === pairs.length && pairs.every(([a, b, k]) => lines.some(l => [`${a} vs ${b}: ${k} stud`, `${b} vs ${a}: ${k} stud`].some(t => l.startsWith(t)))));
+  expect('graph: the width is in proportion to the studies', drawn.length === pairs.length && drawn.every((w, i) => near(w / drawn[0], shown[i].k / shown[0].k, 1e-9)));
+  expect('graph: the number of studies on each line', $$('#networkGraph .net-count').map(t => +t.textContent).sort().join() === pairs.map(p => p[2]).sort().join());
+  graphPlaces('Dogliotti', rows, ref, 8);
+  const inKey = ['Area = participants:', String(Math.min(...sizes)), String(top), 'Width = studies:', '1', '8'];
+  expect('graph: what area and width mean, with the smallest and the largest number', $$('#networkGraph .legend-text').map(t => t.textContent).join() === inKey.join());
+  const twoArms = $$('#networkGraph line[aria-label]').map(l => l.getAttribute('aria-label')), multi = ref.designs.filter(d => d.treatments.length > 2 && [1, 7].every(i => d.treatments.includes(i))).reduce((s, d) => s + d.k, 0);
+  expect('graph: how many of the studies have more than two arms', twoArms.some(l => l.includes('Aspirin') && l.includes('VKAs') && l.endsWith(`(${multi} with more than two arms)`)));
+  const linde = load('Linde 2016', 'OR'), fat = load('dietaryfat', 'IRR');
+  drawNetworkGraph(linde.args);
+  expect('graph: with 22 treatments every name, no numbers on the lines', linde.ref.treatments.every(t => $$('#networkGraph .net-name').some(e => e.textContent === t)) && !$$('#networkGraph .net-count').length);
+  expect('graph: the note says that small ones are drawn larger, only where they are', networkGraphNote(linde.args).includes('drawn larger') && !networkGraphNote(args).includes('drawn larger'));
+  graphPlaces('Linde', linde.rows, linde.ref, 22);
+  drawNetworkGraph(fat.args);
+  graphPlaces('dietary fat', fat.rows, fat.ref, 3);
+  const studiesOf = t => fat.rows.treatment.filter(x => x === t).length, fatRadii = $$('#networkGraph .net-node').map(c => num(c, 'r')), fatNames = [...new Set(fat.rows.treatment)];
+  expect('graph: with rate ratios the area is in proportion to the studies, not to the person-time', fatRadii.length === 3 && fatRadii.every((r, i) => near(r ** 2 / fatRadii[0] ** 2, studiesOf(fatNames[i]) / studiesOf(fatNames[0]), 0.01)));
+  expect('graph: rate ratios have no n, so the area is by studies', texts('networkGraph').includes('Area = studies:') && !$$('#networkGraph [aria-label*=participant]').length && networkGraphNote(fat.args).startsWith('Area of a circle = number of studies'));
+
+  // The forest plot: order, numbers and intervals as in R, at each level
+  for (const [alpha, level, key] of [[0.05, 95, 'ci'], [0.1, 90, 'ci90'], [0.01, 99, 'ci99']]) {
+    const { args, profile } = load('Dogliotti 2014', 'OR', { smallIsGood: true, alpha }), fit = ref.fits.REML;
+    drawNetworkForest(args, profile);
+    const order = ref.treatments.map((_, i) => i).sort((a, b) => fit.pscore[b] - fit.pscore[a]).filter(i => i), names = $$('#networkForestPlot .net-name').map(t => t.textContent);
+    expect(`forest plot, ${level}%: best treatment first`, names.join() === order.map(i => ref.treatments[i]).join());
+    const has = texts('networkForestPlot'), values = has.filter(t => /^[\d.]+ \[/.test(t)), intervals = has.filter(t => t.startsWith('[')), read = t => t.match(/[\d.]+/g).map(Number);
+    const agree = (shown, logs) => shown.length === logs.length && shown.every((v, j) => near(v, Math.exp(logs[j]), 5.1e-4 * Math.max(1, Math.exp(logs[j]) / 100)));
+    expect(`forest plot, ${level}%: the numbers`, values.length === 7 && order.every((i, row) => agree(read(values[row]), [-fit.est[i - 1], fit[key].normal[0][i - 1], fit[key].normal[1][i - 1]]) && agree(read(intervals[row]), [fit[key].prediction[0][i - 1], fit[key].prediction[1][i - 1]])));
+    // Where the marks stand, read with the ticks of the axis: the number of a tick is an odds ratio
+    const ticks = $$('#networkForestPlot .tick').map(t => [+t.getAttribute('transform').match(/\(([-\d.]+)/)[1], Math.log(+t.textContent)]), [[p, v], [q, w]] = [ticks[0], ticks.at(-1)], px = at => p + (at - v) * (q - p) / (w - v);
+    const marks = $$('#networkForestPlot circle').slice(-7).map(c => num(c, 'cx')), bars = selector => $$(`#networkForestPlot line${selector}`).filter(l => num(l, 'y1') === num(l, 'y2')).map(l => [num(l, 'x1'), num(l, 'x2')]).slice(-7);
+    const pi = bars('[stroke-dasharray="6,3"]'), solid = bars('[stroke-width="2"]:not([stroke-dasharray])');
+    expect(`forest plot, ${level}%: each circle and interval stands where the number of R is`, marks.length === 7 && order.every((i, row) => near(marks[row], px(-fit.est[i - 1]), 1)
+      && [0, 1].every(e => near(solid[row][e], px(fit[key].normal[e][i - 1]), 1) && near(pi[row][e], px(fit[key].prediction[e][i - 1]), 1))));
+    const upright = $$('#networkForestPlot line').filter(l => !l.closest('.tick') && num(l, 'x1') === num(l, 'x2')), caps = upright.filter(l => near(num(l, 'y2') - num(l, 'y1'), 8, 0.01)).map(l => num(l, 'x1'));
+    expect(`forest plot, ${level}%: the ends of the prediction intervals`, caps.length === 14 && order.every((i, row) => [0, 1].every(e => near(caps[2 * row + e], px(fit[key].prediction[e][i - 1]), 1))));
+    const none = upright.filter(l => l.getAttribute('stroke-dasharray') === PLOT_THEMES.default.nullLineDash);
+    expect(`forest plot, ${level}%: one line for no difference, at an odds ratio of 1`, none.length === 1 && near(num(none[0], 'x1'), px(0), 1));
+    const direct = $$('#networkForestPlot text').filter(t => !t.closest('.tick') && /^\d+$/.test(t.textContent)).map(t => +t.textContent);
+    expect(`forest plot, ${level}%: the number of direct studies`, direct.join() === order.map(i => ref.pairs.k[ref.pairs.a.findIndex((a, p) => a === 0 && ref.pairs.b[p] === i)]).join());
+    expect(`forest plot, ${level}%: headings, axis, legend`, ['Direct studies', `Odds ratio [${level}% CI]`, `${level}% prediction interval`, `Estimate and ${level}% CI`, 'Prediction interval', 'Odds ratio, treatment vs Apixaban (log scale)', 'Network estimates vs Apixaban — sorted by P-score'].every(t => has.includes(t)));
+  }
+  drawNetworkForest(args, profile, { page: 1, pageSize: 3 });
+  expect('forest plot: a page has its rows, its number and the same axis', (() => {
+    const at = () => $$('#networkForestPlot .tick').map(t => t.getAttribute('transform') + t.textContent).join(), second = [at(), num($$('#networkForestPlot')[0], 'width')].join(), title = texts('networkForestPlot')[0], n = $$('#networkForestPlot .net-name').length;
+    const { totalPages } = drawNetworkForest(args, profile, { page: 2, pageSize: 3 });
+    return totalPages === 3 && n === 3 && title.endsWith('(page 2 of 3)') && $$('#networkForestPlot .net-name').length === 1 && second === [at(), num($$('#networkForestPlot')[0], 'width')].join();
+  })());
+  const tree = load('tree, one study each', 'MD');
+  drawNetworkForest(tree.args, tree.profile);
+  expect('forest plot without degrees of freedom: no prediction interval, in the order of the data', !texts('networkForestPlot').some(t => /rediction/.test(t)) && !$$('#networkForestPlot [stroke-dasharray="6,3"]').length && networkForestNote(tree.args).includes('no prediction interval without degrees of freedom')
+    && $$('#networkForestPlot .net-name').map(t => t.textContent).join() === tree.args.res.treatments.filter(t => t !== 'A').join() && networkForestNote(tree.args).endsWith('In the order of the data.'));
+
+  const nasty = '<img src=x onerror=1> & "quoted" name of a treatment that goes on and on', arm = (study, treatment, events) => ({ study, treatment, events, n: 40 });
+  const named = runNetworkHeadless([arm('1', nasty, 5), arm('1', 'B', 8), arm('2', 'B', 9), arm('2', 'C', 4), arm('3', nasty, 9), arm('3', 'C', 7)], 'OR', { reference: 'B' });
+  drawNetworkGraph(named); drawNetworkForest(named, effectProfiles.OR);
+  expect('a name with signs of HTML is text, and whole in both plots', !$$('#networkGraph img, #networkForestPlot img').length && ['networkGraph', 'networkForestPlot'].every(id => texts(id).includes(nasty) && $$(`#${id} [aria-label]`).some(e => e.getAttribute('aria-label').startsWith(nasty))));
+  // A study of B and C that is left out: there is no line, though a study compares them
+  const n = (study, treatment, events, n) => ({ study, treatment, events, n }), odd = [n('1', 'A', 3, 10.4), n('1', 'B', 1, 1.4), n('2', 'A', 2, 8), n('2', 'C', 0, 1), n('3', 'B', 0, 10), n('3', 'C', 0, 12)];
+  const uneven = runNetworkHeadless(odd, 'OR');
+  drawNetworkGraph(uneven);
+  const says = $$('#networkGraph circle[aria-label]').map(e => e.getAttribute('aria-label')), total = networkTables(uneven)[0].rows.find(r => r[0] === 'Participants')[1];
+  expect('graph: a number of participants that is not whole is written as in the summary', says.join() === 'A: 2 studies, 18.400 participants,B: 1 study, 1.400 participants,C: 1 study, 1 participant' && total === '20.800' && ['1', '18.400'].every(t => texts('networkGraph').includes(t)));
+  expect('graph: the note speaks of the studies that are used', $$('#networkGraph .net-line').length === 2 && networkGraphNote(uneven).includes('No line: none of the studies used compares them directly.'));
+  expect('runNetworkHeadless(): an unknown reference is an error, and it takes the messages of the page', /reference "D"/.test(runNetworkHeadless(odd, 'OR', { reference: 'D' }).error) && uneven.reference === 0 && !uneven.messages.length
+    && runNetworkHeadless(odd, 'OR', { messages: ['m'], excluded: ['e'], notRanked: 'r' }).messages[0] === 'm');
+
+  const word = 'Pneumonoultramicroscopicsilicovolcanoconiosis', wrapped = wrapText(`a ${word} b`, 60, 11);
+  expect('wrapText(): the lines are the text, and none is too wide', wrapped.join('') === `a ${word} b` && wrapped.length > 3 && wrapped.every(l => textWidth(l.trimEnd(), 11) <= 60) && wrapText('', 60, 11).join() === '');
+}
 
 // ── What the drawings say ─────────────────────────────────────────────────────
 // Where texts and points are on the page needs a browser: js/tests/plot-sheet.js
@@ -484,7 +607,7 @@ export function runPlotTests() {
     'cumulativeFunnelPlot', 'pCurvePlot', 'pUniformPlot', 'orchardPlot',
     'caterpillarPlot', 'blupPlot', 'baujatPlot', 'labbePlot',
     'robTrafficLight', 'robSummary', 'goshPlot', 'profileLikTau2Plot',
-    'bayesTauPlot', 'bayesMuPlot', 'qqPlot', 'radialPlot',
+    'bayesTauPlot', 'bayesMuPlot', 'qqPlot', 'radialPlot', 'networkGraph', 'networkForestPlot',
   ];
   SVG_IDS.forEach(id => makeSvg(id, 600, 450));
   const bubbleContainer1 = makeContainer('bubble-year');
@@ -851,6 +974,7 @@ export function runPlotTests() {
   drawForest(ends.studies, ends.m, { profile: ends.profile });
   expect('GLMM, no convergence: no diamond', !document.querySelector('#forestPlot polygon'));
 
+  networkChecks(expect, smoke);
   drawingChecks(expect);
 
   // ── Summary ───────────────────────────────────────────────────────────────

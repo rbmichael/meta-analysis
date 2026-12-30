@@ -17,6 +17,9 @@
 //     Calls buildReport() and opens the result in a new browser tab ready for
 //     window.print().
 //
+//   buildNetworkReport(args) → string
+//     The report of Network mode, from the tables of networkReportTables().
+//
 // args shape (appState.reportArgs in ui.js; its main fields):
 //   { studies, m, profile, reg, tf, egger, begg, fatpet, fsn, tes,
 //     influence, subgroup, method, ciMethod, useTF, mAdjusted,
@@ -26,24 +29,26 @@
 // Dependencies
 // ------------
 //   format.js    escHTML
-//   citations.js collectCitations(), references()
-//   plots.js     drawForest()
+//   citations.js collectCitations(), networkCitations(), references()
+//   plots.js     drawForest(), drawNetworkForest()
 //   io.js        downloadBlob()
 //   constants.js Z_95
 //   export.js    serializeSVG(), liveSVG(), collectPagedSVGs()
 
 import { escHTML } from "../core/format.js";
-import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot, drawRoBTrafficLight } from "../plots/plots.js";
+import { effectProfiles } from "../core/profiles.js";
+import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot, drawRoBTrafficLight, drawNetworkForest } from "../plots/plots.js";
 import { downloadBlob } from "./io.js";
 import { adjustPvals } from "../stats/regression.js";
 import { serializeSVG, liveSVG, plotShown, collectPagedSVGs, hasLightColours } from "./export.js";
-import { collectCitations, references } from "./citations.js";
+import { collectCitations, networkCitations, references } from "./citations.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, conversionData, regressionData,
          regressionFittedData, locationScaleData, locationScaleNote, permutationData, regressionProblem,
          rveData, threeLevelData, sensitivityData, LOO_TOO_FEW, figureTexts, ciMethodName,
          poolingLabel, pooledK,
-         bayesData, bayesSensitivityData, cellRich } from "./sections.js";
+         bayesData, bayesSensitivityData, cellRich,
+         networkReportArgs, networkReportTables, networkReportLine, networkFigureTexts, networkCellLines, networkNoteLines, isLeagueDiagonal } from "./sections.js";
 
 // serializeSVG, liveSVG and collectPagedSVGs are imported from export.js.
 
@@ -69,19 +74,21 @@ function renderRich(s) {
 const keepTogether = rows => rows.replace(/\[[^\][<>]*, [^\][<>]*\]|(?<=<td>)&[lg]t; \.\d+(?=<\/td>)/g,
   s => `<span class="nowrap">${s}</span>`);
 // A wide table has a smaller font, so that it fits on a page
-const apaTable = (nCols, inner) =>
-  `<div class="apa-table-wrap"><table class="apa-table${nCols > 8 ? " apa-table--wide" : ""}">${inner}</table></div>`;
+const apaTable = (nCols, inner, wide = nCols > 8) =>
+  `<div class="apa-table-wrap"><table class="apa-table${wide ? " apa-table--wide" : ""}">${inner}</table></div>`;
 
-export function buildTableAPA(tableNum, subtitle, headers, rows, note = "") {
+// wide: the small font, also with few columns. grouped: the rows are in several <tbody class="apa-group">, which a page break does not cut;
+// a row that starts another group begins with </tbody><tbody class="apa-group">
+export function buildTableAPA(tableNum, subtitle, headers, rows, note = "", { wide, grouped = false } = {}) {
   const head = `<thead><tr>${headers.map(h => `<th>${h}</th>`).join("")}</tr></thead>`;
-  const body = `<tbody>${keepTogether(rows.join(""))}</tbody>`;
+  const body = `<tbody${grouped ? ` class="apa-group"` : ""}>${keepTogether(rows.join(""))}</tbody>`;
   const foot = note
     ? `<tfoot><tr><td colspan="${headers.length}"><span class="apa-note"><em>Note.</em> ${note}</span></td></tr></tfoot>`
     : "";
   return `
 <p class="apa-table-title">Table ${tableNum}</p>
 <p class="apa-table-subtitle">${esc(subtitle)}</p>
-${apaTable(headers.length, head + body + foot)}`;
+${apaTable(headers.length, head + body + foot, wide)}`;
 }
 
 // buildFigureAPA(figNum, title, svgStrings, note) → HTML string
@@ -642,6 +649,8 @@ const _REPORT_STATIC_CSS = `
     .apa-table--wide thead th, .apa-table--wide td { padding-left: 4px; padding-right: 4px; }
     .apa-table--wide .apa-note { font-size: 1em; }
     .apa-table .nowrap  { white-space: nowrap; }
+    .long-word          { overflow-wrap: anywhere; }               /* a name without spaces does not run off the page */
+    .apa-table-subtitle, .apa-figure-title, .apa-figure-note, .report-warning { overflow-wrap: break-word; }
     .apa-table-title    { font-weight: bold; margin: 16px 0 2px 0; font-size: 0.88em; }
     .apa-table-subtitle { font-style: italic; margin: 0 0 4px 0; font-size: 0.88em; }
     .apa-note           { font-size: 0.82em; color: var(--report-note-color); }
@@ -670,7 +679,8 @@ const _REPORT_STATIC_CSS = `
       .flagged td { background: #fff5f5 !important; }
       .meta-line { color: #555; }
       .note { color: #6b6b6b; }
-      .svg-wrap, .apa-figure--single, tr { break-inside: avoid; }
+      .svg-wrap, .apa-figure--single, tr, .apa-group { break-inside: avoid; }
+      tbody.apa-group:last-of-type { break-after: avoid; }          /* the note does not go to the next page alone */
       h1, h2, h3, .meta-line, .apa-table-title, .apa-table-subtitle, .apa-figure-num, .apa-figure-title { break-after: avoid; }
       .apa-figure-note { break-before: avoid; }
       .apa-table tfoot { display: table-row-group; }                      /* else the pooled row and the note are repeated on every page */
@@ -734,12 +744,12 @@ export function downloadHTML(htmlString, filename = "meta-analysis-report.html")
 //      window is already "complete" by the time the listener fires — which can
 //      happen when the HTML has no external resources — we call print()
 //      immediately.
-export function openPrintPreview(htmlString) {
+export function openPrintPreview(htmlString, filename = "meta-analysis-report.html") {
   const win = window.open("", "_blank");
   if (!win) {
     // Pop-up was blocked; fall back to a direct HTML download so the user
     // is not left with a silent failure.
-    downloadHTML(htmlString, "meta-analysis-report.html");
+    downloadHTML(htmlString, filename);
     return;
   }
 
@@ -779,6 +789,64 @@ export function sectionReferences(keys) {
     ${references(keys).map(ref => `<li>${ref}</li>`).join("\n    ")}
   </ol>
 </section>`;
+}
+
+// ---------------------------------------------------------------------------
+// Network mode
+// ---------------------------------------------------------------------------
+// The texts of its tables are plain, with names that the user typed: escaped as a whole, and a very long word may break anywhere
+const typed = text => String(text).split(" ").map(word => word.length > 20 ? `<span class="long-word">${esc(word)}</span>` : esc(word)).join(" ");
+
+/** A table of networkReportTables(); a table without rows has only its title and note, and no number */
+export function networkTableHTML(t, tableNum) {
+  const note = networkNoteLines(t).map(typed).join(" <br>");
+  if (!t.rows.length) return `<p class="apa-table-subtitle">${typed(t.title)}</p>\n<p class="apa-figure-note"><em>Note.</em> ${note}</p>`;
+  const league = t.id === "league";
+  // Only the headers, but not the names of the league table, and the labels of the summary may hold <em>
+  const headers = t.headers.map(h => league ? typed(h) : renderRich(h));
+  const cell = (text, r, i) => {
+    if (t.id === "summary" && !i) return renderRich(text);
+    const html = networkCellLines(t, text, r, i).map(typed).join(" <br>");
+    return isLeagueDiagonal(t, r, i) ? `<strong>${html}</strong>` : html;
+  };
+  const rows = t.rows.map((row, r) =>
+    `${r && t.groups?.includes(r) ? `</tbody><tbody class="apa-group">` : ""}<tr>${row.map((text, i) => `<td>${cell(text, r, i)}</td>`).join("")}</tr>`);
+  return buildTableAPA(tableNum, t.title, headers, rows, note, { wide: league || undefined, grouped: !!t.groups });
+}
+
+// args: appState.reportArgs after a run in Network mode, with plotTheme and forestPage ({ pageSize, currentPage }) of the plots
+export function buildNetworkReport(args) {
+  const shown = networkReportArgs(args), tables = networkReportTables(args), figure = networkFigureTexts(args);
+  const forestSVGs = collectPagedSVGs("networkForestPlot", drawNetworkForest, [args, effectProfiles[args.measure]],
+    { pageSize: 30, currentPage: 0, ...args.forestPage, theme: args.plotTheme ?? "default" });
+  const after = { summary: [[liveSVG("networkGraph")], figure.graph], estimates: [forestSVGs, figure.forest] };
+  let _tblN = 0, _figN = 0;
+
+  const body = [
+    convWarn(tables.find(t => t.id === "summary").convergence),
+    ...shown.messages.map(message => `<p class="report-warning">⚠ ${typed(message)}</p>`),
+    ...tables.map(t => {
+      const [svgs, [title, note]] = after[t.id] ?? [[], ["", ""]], plot = svgs.filter(Boolean);
+      return `<section>${networkTableHTML(t, t.rows.length ? ++_tblN : 0)}</section>`
+        + (plot.length ? `\n<section>${buildFigureAPA(++_figN, title, plot, esc(note))}</section>` : "");
+    }),
+    sectionReferences(networkCitations(args)),
+  ].filter(Boolean).join("\n");
+
+  const date = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Network Meta-Analysis Report</title>
+  <style>${reportCSS()}</style>
+</head>
+<body>
+  <h1>Network Meta-Analysis Report</h1>
+  <p class="report-meta">Generated ${esc(date)} &nbsp;·&nbsp; ${esc(networkReportLine(args))}</p>
+  ${body}
+</body>
+</html>`;
 }
 
 export function buildReport(args) {

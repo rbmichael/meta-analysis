@@ -12,7 +12,7 @@ A browser-based meta-analysis tool. No installation, no server, no dependencies 
 
 The numerical results are checked against R, mostly the package [metafor](https://github.com/wviechtb/metafor); where metafor has no such method, against other packages (such as `puniform`, `bayesmeta` and `genodds`) or R's own `lm()`. The pipeline:
 
-1. `Rscript scripts/generate.R` — runs 156 named R/metafor blocks and writes `benchmark_reference.json`. `Rscript scripts/crosscheck.R` adds metafor results for random data and 24 published datasets, which the test suite also checks; `Rscript scripts/crosscheck_glmm.R` does the same for the GLMM, and `Rscript scripts/crosscheck_glmm_reg.R` for meta-regression with a GLMM. `Rscript scripts/crosscheck_cluster.R` does it for effects in clusters, with clubSandwich, robumeta and metafor, and `Rscript scripts/crosscheck_convert.R` for means and SDs from medians, SEs and CIs. The suite also checks the app against the results reported by 36 published meta-analyses ([`docs/published-results.md`](docs/published-results.md)).
+1. `Rscript scripts/generate.R` — runs 156 named R/metafor blocks and writes `benchmark_reference.json`. `Rscript scripts/crosscheck.R` adds metafor results for random data and 24 published datasets, which the test suite also checks; `Rscript scripts/crosscheck_glmm.R` does the same for the GLMM, and `Rscript scripts/crosscheck_glmm_reg.R` for meta-regression with a GLMM. `Rscript scripts/crosscheck_cluster.R` does it for effects in clusters, with clubSandwich, robumeta and metafor, and `Rscript scripts/crosscheck_convert.R` for means and SDs from medians, SEs and CIs, and `Rscript scripts/crosscheck_network.R` for network meta-analysis, with netmeta and metafor. The suite also checks the app against the results reported by 39 published meta-analyses ([`docs/published-results.md`](docs/published-results.md)).
 2. `node scripts/diff_benchmarks.mjs` — compares every block against `js/tests/benchmarks.js` within documented tolerances. Exit 0 = all match.
 3. `node scripts/run_tests.mjs` — full test suite (benchmarks, unit tests, reports, plots, and the page itself). Exit 0 required before every release.
 
@@ -119,6 +119,18 @@ Estimation by REML or ML. Moderators have a separate slope for each outcome or o
 
 **CI method:** Normal (z) or t-distribution (df = n − q, where n = observations and q = fixed-effect parameters). The t-method widens CIs and turns Q<sub>M</sub> into an F-test; better with few studies. The same as `rma.mv(test = "t")` in metafor. Based on Berkey et al. (1998) and Jackson, Riley & White (2011).
 
+### Network meta-analysis
+
+A **Network** mode compares three or more treatments in one model, from direct and indirect evidence (Rücker, 2012). The data are one row per arm of a study: events and n (odds ratio, risk ratio, risk difference), mean, SD and n (mean difference, standardised mean difference), or events and person-time (rate ratio). Studies with three arms or more are used with the correlation of their comparisons (Rücker & Schwarzer, 2014).
+
+- **Model** — random effects, one τ² for all comparisons: REML (default), ML, DL (Jackson et al., 2013) or PM; normal or t intervals; prediction intervals
+- **Results** — every treatment against a reference, a league table of all pairs (network and direct estimates), and P-scores (Rücker & Schwarzer, 2015)
+- **Inconsistency** — Q within and between designs (Krahn et al., 2013), the test of the design-by-treatment interaction model (Higgins et al., 2012), and direct against indirect evidence for each comparison (Dias et al., 2010; König et al., 2013), with the reason where there is no test
+- **Plots and reports** — network graph and forest plot; all results in the HTML and Word reports and in print
+- **Data** — typed, or imported from a CSV file with one row per arm, which can also be exported; saved in sessions and in the browser; an example file is `comparisons/data/network_data.csv`
+
+Arm data only: no contrasts or hazard ratios, no common-effect model, and no network meta-regression. The comparison rests on transitivity, which the app cannot test (see the guide). Checked against the R package netmeta and metafor's `rma.mv()`, and against published results (Balduzzi et al., 2023; Rücker & Schwarzer, 2015).
+
 ### Meta-regression
 
 Numeric (linear or curved) and categorical moderators. Multiple moderators may be added simultaneously. Results include coefficients, standard errors, *z*/*t* statistics, *p*-values, *R*² (proportion of heterogeneity explained), and model-fit indices (AIC, BIC, log-likelihood) for comparing competing models. With an estimator other than ML and REML, AIC and BIC are only approximate: choose ML to compare models. A bubble plot is drawn for each numeric moderator.
@@ -182,6 +194,8 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 | P-uniform | Publication-bias-corrected effect size estimate. |
 | RoB traffic light | Per-study, per-domain risk-of-bias ratings as a colour-coded grid. Paginated. |
 | RoB summary | Stacked bar chart showing domain-level rating distributions. |
+| Network graph | Treatments on a circle in the order of the table: the area of a circle is its number of participants (or of studies, if there is no n), the width of a line the number of studies that compare the two. Network mode. |
+| Network forest plot | Network estimate of each treatment against the reference, with CI and prediction interval, sorted by P-score if a direction is chosen. Log axis for ratios. Paginated. Network mode. |
 | GOSH plot | Fixed-effect μ̂ and I² for every non-empty subset of studies. All subsets for k ≤ 15, a random sample for k = 16 to 30. |
 | Profile likelihood (τ²) | Profile log-likelihood curve for τ² with a CI from likelihood-ratio inversion (LRT). x-axis toggles between τ² and τ. ML/REML only. |
 | Bayesian posterior (μ) | Marginal posterior density of the overall effect μ with the credible interval shaded. |
@@ -199,6 +213,7 @@ All plots export as SVG, PNG, or TIFF. Log-scale effect types label the axis in 
 - **Auto-save** — the work is saved in the browser (`localStorage`) and restored on the next load; the page says when it cannot save, or when another tab has saved other work
 - **Undo** — for clearing, importing, loading a session and removing rows, moderators and risk-of-bias domains; a change of effect type keeps what was typed
 - **Cluster ID column** — optional study identifier for dependent effect sizes (e.g. multiple outcomes or subgroups from the same trial); activates cluster-robust SE, RVE, and three-level meta-analysis sections in the results panel
+- **Network data** — in Network mode, one row per study arm; the columns follow the measure
 
 CSV column names match the input fields for each effect type (e.g. `m1,sd1,n1,m2,sd2,n2` for MD; `a,b,c,d` for OR). A `Study` column with the study names is optional but recommended. A `Group` column assigns studies to subgroups, a `Cluster` column to clusters. Columns for a median, SE or CI are read as such if a mean or SD is missing (see the guide). Every other named column becomes a moderator.
 
@@ -280,6 +295,7 @@ git checkout offline
 - Agresti, A. (1980). Generalized odds ratios for ordinal data. *Biometrics, 36*(1), 59–67.
 - Akaike, H. (1974). A new look at the statistical model identification. *IEEE Transactions on Automatic Control, 19*(6), 716–723.
 - Anzures-Cabrera, J., & Higgins, J. P. T. (2010). Graphical displays for meta-analysis: An overview with suggestions for practice. *Research Synthesis Methods, 1*(1), 66–80.
+- Balduzzi, S., Rücker, G., Nikolakopoulou, A., Papakonstantinou, T., Salanti, G., Efthimiou, O., & Schwarzer, G. (2023). netmeta: An R package for network meta-analysis using frequentist methods. *Journal of Statistical Software, 106*(2), 1–40.
 - Barendregt, J. J., Doi, S. A., Lee, Y. Y., Norman, R. E., & Vos, T. (2013). Meta-analysis of prevalence. *Journal of Epidemiology and Community Health, 67*(11), 974–978.
 - Baujat, B., Mahé, C., Pignon, J.-P., & Hill, C. (2002). A graphical method for exploring heterogeneity in meta-analyses: Application to a meta-analysis of 65 trials. *Statistics in Medicine, 21*(18), 2641–2652.
 - Becker, B. J. (2005). Failsafe N or file-drawer number. In H. R. Rothstein, A. J. Sutton, & M. Borenstein (Eds.), *Publication bias in meta-analysis: Prevention, assessment and adjustments* (pp. 111–125). Wiley.
@@ -305,6 +321,7 @@ git checkout offline
 - Deeks, J. J., Macaskill, P., & Irwig, L. (2005). The performance of tests of publication bias and other sample size effects in systematic reviews of diagnostic test accuracy was assessed. *Journal of Clinical Epidemiology, 58*(9), 882–893.
 - DerSimonian, R., & Kacker, R. (2007). Random-effects model for meta-analysis of clinical trials: An update. *Contemporary Clinical Trials, 28*(2), 105–114.
 - DerSimonian, R., & Laird, N. (1986). Meta-analysis in clinical trials. *Controlled Clinical Trials, 7*(3), 177–188.
+- Dias, S., Welton, N. J., Caldwell, D. M., & Ades, A. E. (2010). Checking consistency in mixed treatment comparison meta-analysis. *Statistics in Medicine, 29*(7–8), 932–944.
 - Duval, S. (2005). The trim and fill method. In H. R. Rothstein, A. J. Sutton, & M. Borenstein (Eds.), *Publication bias in meta-analysis: Prevention, assessment and adjustments* (pp. 127–144). Wiley.
 - Duval, S., & Tweedie, R. (2000). Trim and fill: A simple funnel-plot-based method of testing and adjusting for publication bias in meta-analysis. *Biometrics, 56*(2), 455–463.
 - Egger, M., Davey Smith, G., Schneider, M., & Minder, C. (1997). Bias in meta-analysis detected by a simple, graphical test. *BMJ, 315*(7109), 629–634.
@@ -332,6 +349,7 @@ git checkout offline
 - Higgins, J. P. T., & Thompson, S. G. (2002). Quantifying heterogeneity in a meta-analysis. *Statistics in Medicine, 21*(11), 1539–1558.
 - Higgins, J. P. T., & Thompson, S. G. (2004). Controlling the risk of spurious findings from meta-regression. *Statistics in Medicine, 23*(11), 1663–1682.
 - Higgins, J. P. T., & Whitehead, A. (1996). Borrowing strength from external trials in a meta-analysis. *Statistics in Medicine, 15*(24), 2733–2749.
+- Higgins, J. P. T., Jackson, D., Barrett, J. K., Lu, G., Ades, A. E., & White, I. R. (2012). Consistency and inconsistency in network meta-analysis: Concepts and models for multi-arm studies. *Research Synthesis Methods, 3*(2), 98–110.
 - Higgins, J. P. T., Thomas, J., Chandler, J., Cumpston, M., Li, T., Page, M. J., & Welch, V. A. (Eds.). (2023). *Cochrane handbook for systematic reviews of interventions* (version 6.4). Cochrane. Chapter 10.
 - Higgins, J. P. T., Thompson, S. G., & Spiegelhalter, D. J. (2009). A re-evaluation of random-effects meta-analysis. *Journal of the Royal Statistical Society A, 172*(1), 137–159.
 - Holm, S. (1979). A simple sequentially rejective multiple test procedure. *Scandinavian Journal of Statistics, 6*(2), 65–70.
@@ -342,10 +360,13 @@ git checkout offline
 - Ioannidis, J. P. A., & Trikalinos, T. A. (2007). An exploratory test for an excess of significant findings. *Clinical Trials, 4*(3), 245–253.
 - Jackson, D., Law, M., Stijnen, T., Viechtbauer, W., & White, I. R. (2018). A comparison of seven random-effects models for meta-analyses that estimate the summary odds ratio. *Statistics in Medicine, 37*(7), 1059–1085.
 - Jackson, D., Riley, R., & White, I. R. (2011). Multivariate meta-analysis: Potential and promise. *Statistics in Medicine, 30*(20), 2481–2498.
+- Jackson, D., White, I. R., & Riley, R. D. (2013). A matrix-based method of moments for fitting the multivariate random effects model for meta-analysis and meta-regression. *Biometrical Journal, 55*(2), 231–245.
 - Jeffreys, H. (1961). *Theory of probability* (3rd ed.). Oxford University Press.
 - Knapp, G., & Hartung, J. (2003). Improved tests for a random effects meta-regression with a single covariate. *Statistics in Medicine, 22*(17), 2693–2710.
+- König, J., Krahn, U., & Binder, H. (2013). Visualizing the flow of evidence in network meta-analysis and characterizing mixed treatment comparisons. *Statistics in Medicine, 32*(30), 5414–5429.
 - Konstantopoulos, S. (2011). Fixed effects and variance components estimation in three-level meta-analysis. *Research Synthesis Methods, 2*(1), 61–76.
 - Kraemer, H. C. (1975). On estimation and hypothesis testing problems for correlation coefficients. *Psychometrika, 40*(4), 473–485.
+- Krahn, U., Binder, H., & König, J. (2013). A graphical tool for locating inconsistency in network meta-analyses. *BMC Medical Research Methodology, 13*, 35.
 - L'Abbé, K. A., Detsky, A. S., & O'Rourke, K. (1987). Meta-analysis in clinical research. *Annals of Internal Medicine, 107*(2), 224–233.
 - Lajeunesse, M. J. (2015). Bias and correction for the log response ratio in ecological meta-analysis. *Ecology, 96*(8), 2056–2063.
 - Lau, J., Schmid, C. H., & Chalmers, T. C. (1995). Cumulative meta-analysis of clinical trials builds evidence for exemplary medical care. *Journal of Clinical Epidemiology, 48*(1), 45–57.
@@ -376,6 +397,9 @@ git checkout offline
 - Rosenthal, R. (1979). The file drawer problem and tolerance for null results. *Psychological Bulletin, 86*(3), 638–641.
 - Rothman, K. J., Greenland, S., & Lash, T. L. (2008). *Modern epidemiology* (3rd ed.). Lippincott Williams & Wilkins.
 - Röver, C., Bender, R., Dias, S., Schmid, C. H., Schmidli, H., Sturtz, S., Weber, S., & Friede, T. (2021). On weakly informative prior distributions for the heterogeneity parameter in Bayesian random-effects meta-analysis. *Research Synthesis Methods, 12*(4), 448–474.
+- Rücker, G. (2012). Network meta-analysis, electrical networks and graph theory. *Research Synthesis Methods, 3*(4), 312–324.
+- Rücker, G., & Schwarzer, G. (2014). Reduce dimension or reduce weights? Comparing two approaches to multi-arm studies in network meta-analysis. *Statistics in Medicine, 33*(25), 4353–4369.
+- Rücker, G., & Schwarzer, G. (2015). Ranking treatments in frequentist network meta-analysis works without resampling methods. *BMC Medical Research Methodology, 15*, 58.
 - Rücker, G., Schwarzer, G., & Carpenter, J. (2008). Arcsine test for publication bias in meta-analyses with binary outcomes. *Statistics in Medicine, 27*(5), 746–763.
 - Rücker, G., Schwarzer, G., Carpenter, J., & Olkin, I. (2009). Why add anything to nothing? The arcsine difference as a measure of treatment effect in meta-analysis with zero cells. *Statistics in Medicine, 28*(5), 721–738.
 - Sato, T., Greenland, S., & Robins, J. M. (1989). On the variance estimator for the Mantel-Haenszel risk difference. *Biometrics, 45*(4), 1323–1324.
@@ -430,7 +454,7 @@ git checkout offline
 
 If you use FOSMA in published work, please cite:
 
-> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.13.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
+> Michael, R. B. (2026). *Free and Open-Source Meta-Analysis (FOSMA): a browser-based meta-analysis tool* (Version 1.14.0). Zenodo. https://doi.org/10.5281/zenodo.20470389
 
 This DOI covers all versions and resolves to the latest. To cite one exact version, use its own DOI from the Zenodo page (v1.0.0: `10.5281/zenodo.20470390`).
 
@@ -441,7 +465,7 @@ BibTeX:
   author    = {Michael, R. B.},
   title     = {Free and Open-Source Meta-Analysis ({FOSMA}): a browser-based meta-analysis tool},
   year      = {2026},
-  version   = {1.13.0},
+  version   = {1.14.0},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.20470389},
   url       = {https://doi.org/10.5281/zenodo.20470389}

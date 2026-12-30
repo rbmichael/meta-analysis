@@ -18,9 +18,10 @@ import { escapeHTML } from "../core/utils-html.js";
 import { renderWarningBlocks, EMPTY_HINT, CONVERT_HINT, describeProblems, msgExcluded, msgNonNumericMod, msgLoneGroup, msgMinVarClamp, msgKept, analysisChecks } from "./ui-warnings.js";
 import { MIN_VAR } from "../core/constants.js";
 import { buildTag } from "./ui-render.js";
-import { parseCSV, detectCsvFormat, detectEffectType, SUMMARY_COLUMNS, summaryColumn, readDist, writeDist, givenBySummary, unusedColumns } from "../io/csv.js";
+import { parseCSV, detectCsvFormat, detectEffectType, SUMMARY_COLUMNS, summaryColumn, readDist, writeDist, givenBySummary, unusedColumns, networkColumns } from "../io/csv.js";
 import { readTextFile } from "../io/io.js";
 import { announce, byKeyboard, focusFirst, focusSpot, renameRows, rescueFocus } from "./ui-a11y.js";
+import { currentMode } from "./ui-mode.js";
 
 // Pre-post designs, where a blank r is allowed and means 0.5
 const PAIRED_TYPES = new Set(["MD_paired", "SMD_paired", "SMCC"]);
@@ -56,7 +57,7 @@ let _cb = {
   removeScaleModerator: (_name) => {},
   clearScaleModerators: () => {},
   onPreviewChanged:     () => {},  // the file in the import preview, or how it is read, has changed
-  importsToMV:          () => false,  // does the file in the preview go into the Multivariate table?
+  importTarget:         () => "standard",  // the mode whose table the file in the preview goes into
   undoable:             (_text, action) => action(),   // runs an action that removes typed data, and offers to undo it
 };
 
@@ -521,11 +522,12 @@ export function changeTableType(type) {
 const _undoState = { row: null, robKey: null };
 const _UNDO_MS   = 5000;
 
-let _companionCommit = null;
-export function registerDeleteCompanion(fn) { _companionCommit = fn; }
+// The table of each other mode has a pending deletion of its own, which ends with that of the Standard table
+const _companionCommits = [];
+export function registerDeleteCompanion(fn) { _companionCommits.push(fn); }
 
 export function commitPendingDelete() {
-  _companionCommit?.();                     // the Multivariate table has a pending deletion of its own
+  _companionCommits.forEach(commit => commit());
   if (!_undoState.row) return;
   if (_undoState.robKey) _cb.deleteRobEntry(_undoState.robKey);
   _undoState.row._dragHandlers?.forEach(([evt, fn]) => _undoState.row.removeEventListener(evt, fn));
@@ -934,6 +936,12 @@ export function mapColumns(headers, known) {
   return { headerMap, modCols };
 }
 
+/** The measure that Network mode takes for a file: the one in its menu if the file has the columns for it, otherwise the first that it has them for */
+export function networkFileMeasure({ measures }) {
+  const current = document.getElementById("netMeasure").value;
+  return measures.includes(current) ? current : measures[0];
+}
+
 /** Columns of a multivariate file (study_id/study, outcome_id/outcome, yi, vi), or null if it is not one. */
 function findMVHeaders(headers) {
   const find = (...names) => names.map(n => headers.find(h => h.toLowerCase() === n)).find(h => h !== undefined);
@@ -963,7 +971,7 @@ export function getPendingImport() { return _pendingImport; }
 
 // Why the pending file cannot be imported, and what else the user should know before importing it (plain text)
 function previewMessages(type) {
-  const { parsed, encoding, mvHeaders } = _pendingImport;
+  const { parsed, encoding, mvHeaders, network } = _pendingImport, target = _cb.importTarget();
   const { headers, rows, unclosedQuote, longRows, dotThousands } = parsed;
   const problems = [], notes = [];
   if (unclosedQuote !== null)
@@ -982,8 +990,15 @@ function previewMessages(type) {
   const unnamed = headers.map((h, i) => !h && rows.some(r => r[i]) ? i + 1 : 0).filter(Boolean);
   if (unnamed.length)
     notes.push(`Not imported, because ${unnamed.length === 1 ? "it has" : "they have"} no column name: column ${unnamed.join(", ")}.`);
+  if (target === "network") {
+    const used = Object.values(network.columns), others = headers.filter((h, i) => h && !used.includes(i));
+    if (others.length) notes.push(`Not imported, because Network mode does not use ${others.length === 1 ? "it" : "them"}: ${others.map(oneLine).join(", ")}.`);
+    return { problems, notes };
+  }
+  if (currentMode() === "network")
+    notes.push("This file does not fit the Network table, so it goes into the Standard table. Network mode needs one row per arm, with the columns study, treatment, and events and n, or mean, sd and n, or events and time.");
   const { summary, confidence } = classifyColumns(headers, rows, type);
-  if (!_cb.importsToMV()) {
+  if (target === "standard") {
     if (summary.length)
       notes.push(`Read as what a study reports in place of a mean or SD (marked ±): ${summary.join(", ")}. A column among these that is a moderator needs another name in the file.`);
     // The same names as moderators: a study that a wrong summary left out of the table is in again
@@ -999,7 +1014,7 @@ function previewMessages(type) {
   const lower = headers.map(h => h.toLowerCase());
   for (const name of new Set(headers.filter((h, i) => known.has(lower[i]) && lower.indexOf(lower[i]) < i)))
     notes.push(`There is more than one column “${name}”: the first is used, the others become moderators.`);
-  if (!mvHeaders && confidence === "none")
+  if (!mvHeaders && !network && confidence === "none")
     notes.push("No column has the name of an input. The first row of the file must hold the column names.");
   return { problems, notes };
 }
@@ -1007,8 +1022,17 @@ function previewMessages(type) {
 /** Rebuild the mapping chips and preview table for the currently selected type. */
 export function refreshPreviewUI(type) {
   if (!_pendingImport) return;
+  // The mode has changed since the file was read: names of treatments are text in Network mode only
+  if (_pendingImport.format.network !== (currentMode() === "network")) {
+    _pendingImport.format.network = !_pendingImport.format.network;
+    _pendingImport.parsed = parseCSV(_pendingImport.rawText, _pendingImport.format);
+  }
   const { headers, rows } = _pendingImport.parsed;
   const cls = classifyColumns(headers, rows, type);
+
+  // For Network mode the effect type says nothing: its table has a measure
+  const network = _cb.importTarget() === "network" ? _pendingImport.network : null;
+  document.querySelector(".preview-type-label").style.display = network ? "none" : "";
 
   const confEl = document.getElementById("previewConfidence");
   const isAutoDetected = _pendingImport.tied && type === _pendingImport.detectedType;
@@ -1023,29 +1047,28 @@ export function refreshPreviewUI(type) {
     partial: "⚠ partial match",
     none:    "✗ no columns matched",
   };
-  confEl.textContent = confText[displayConf];
-  confEl.className   = `badge-pill conf-${displayConf}`;
+  confEl.textContent = network ? `✓ fits the Network table, measure ${networkFileMeasure(network)}` : confText[displayConf];
+  confEl.className   = `badge-pill conf-${network ? "full" : displayConf}`;
 
   const lowerMatched    = new Set([...cls.matched, ...cls.summary].map(c => c.toLowerCase()));
   const lowerStructural = new Set(cls.structural.map(c => c.toLowerCase()));
 
-  function colClass(h) {
+  const used = network && Object.values(network.columns);
+  function colClass(h, i) {
+    if (network) return used.includes(i) ? "col-matched" : "";
     const hl = h.toLowerCase();
     if (lowerStructural.has(hl)) return "";
     if (lowerMatched.has(hl))    return "col-matched";
     return "col-moderator";
   }
 
-  let chips = "";
-  cls.structural.forEach(c => chips += `<span class="badge-pill chip-ignored">${escapeHTML(c)}</span>`);
-  cls.matched.forEach(c    => chips += `<span class="badge-pill chip-matched">✓ ${escapeHTML(c)}</span>`);
-  cls.summary.forEach(c    => chips += `<span class="badge-pill chip-matched">± ${escapeHTML(c)}</span>`);
-  cls.missing.forEach(c    => chips += `<span class="badge-pill chip-missing">✗ ${escapeHTML(c)}</span>`);
-  cls.modCols.forEach(c    => chips += `<span class="badge-pill chip-moderator">~ ${escapeHTML(c)}</span>`);
-  document.getElementById("previewMapping").innerHTML = chips;
+  const chips = network ? headers.filter((_, i) => used.includes(i)).map(c => ["matched", `✓ ${c}`]) : [
+    ...cls.structural.map(c => ["ignored", c]), ...cls.matched.map(c => ["matched", `✓ ${c}`]), ...cls.summary.map(c => ["matched", `± ${c}`]),
+    ...cls.missing.map(c => ["missing", `✗ ${c}`]), ...cls.modCols.map(c => ["moderator", `~ ${c}`])];
+  document.getElementById("previewMapping").innerHTML = chips.map(([kind, text]) => `<span class="badge-pill chip-${kind}">${escapeHTML(text)}</span>`).join("");
 
   let tbl = '<table class="preview-table"><thead><tr>';
-  headers.forEach(h => { tbl += `<th class="${colClass(h)}">${escapeHTML(h)}</th>`; });
+  headers.forEach((h, i) => { tbl += `<th class="${colClass(h, i)}">${escapeHTML(h)}</th>`; });
   tbl += "</tr></thead><tbody>";
   rows.slice(0, 5).forEach(row => {
     tbl += "<tr>";
@@ -1083,8 +1106,10 @@ export async function previewCSV(file) {
   const notCSV = whyNotCSV(text);
   if (notCSV) { refuse(notCSV); return; }
 
-  const fmt    = detectCsvFormat(text);
-  const parsed = parseCSV(text, { delimiter: fmt.delimiter, decimal: fmt.decimal });
+  const network = currentMode() === "network";
+  const fmt     = detectCsvFormat(text, { network });
+  const format  = { delimiter: fmt.delimiter, decimal: fmt.decimal, network };
+  const parsed  = parseCSV(text, format);
 
   if (!parsed.headers.length) { refuse("The selected file is empty."); return; }
 
@@ -1095,11 +1120,12 @@ export async function previewCSV(file) {
     rawText:      text,
     encoding,
     parsed,
-    format:       { delimiter: fmt.delimiter, decimal: fmt.decimal },
+    format,
     detectedType: detection.type,
     tied:         detection.tied,
     tiedTypes:    detection.tiedTypes ?? [],
     mvHeaders:    findMVHeaders(parsed.headers),
+    network:      networkColumns(parsed.headers),
   };
 
   // Populate format dropdowns with detected values.
@@ -1133,8 +1159,7 @@ export async function previewCSV(file) {
  */
 export function reparseWithDelimiter(delimiter) {
   if (!_pendingImport) return;
-  const { decimal } = _pendingImport.format;
-  const parsed = parseCSV(_pendingImport.rawText, { delimiter, decimal });
+  const parsed = parseCSV(_pendingImport.rawText, { ..._pendingImport.format, delimiter });
   if (!parsed.headers.length) return;
 
   _pendingImport.parsed = parsed;
@@ -1147,6 +1172,7 @@ export function reparseWithDelimiter(delimiter) {
   _pendingImport.tied         = detection.tied;
   _pendingImport.tiedTypes    = detection.tiedTypes ?? [];
   _pendingImport.mvHeaders    = findMVHeaders(parsed.headers);
+  _pendingImport.network      = networkColumns(parsed.headers);
 
   document.getElementById("previewEffectType").value = detection.type;
   refreshPreviewUI(detection.type);
@@ -1155,8 +1181,7 @@ export function reparseWithDelimiter(delimiter) {
 /** Re-parse with a new decimal separator and refresh the preview table. */
 export function updatePendingDecimal(decimal) {
   if (!_pendingImport) return;
-  const { delimiter } = _pendingImport.format;
-  const parsed = parseCSV(_pendingImport.rawText, { delimiter, decimal });
+  const parsed = parseCSV(_pendingImport.rawText, { ..._pendingImport.format, decimal });
   if (!parsed.headers.length) return;
 
   _pendingImport.parsed = parsed;

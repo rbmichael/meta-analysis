@@ -15,6 +15,7 @@
 //     mirrors the shape of appState.reportArgs.  ui.js passes the result
 //     straight to _renderAllResults(); test harnesses pass it to buildReport()
 //     and buildDocx() to verify export-pipeline parity.
+//   runNetworkHeadless(rows, measure, opts) → the same for Network mode
 //
 // opts shape (all fields required unless noted):
 //   method, ciMethod, alpha, useTF, tfEstimator, useTFAdjusted,
@@ -43,6 +44,7 @@ import {
   negexpSelModel, betaSelModel, profileLikTau2, bayesMeta, rvePooled,
   meta3level, harbordTest, petersTest, deeksTest, rueckerTest, rueckerTau2Test, lsModel,
   henmiCopas, isValidStudy, compute, clesOf, priorSensitivity,
+  networkArms, networkInconsistency, networkMeta, networkRanking,
 } from "../stats/analysis.js";
 import { effectProfiles } from "../core/profiles.js";
 import { trimFill } from "../stats/trimfill.js";
@@ -340,5 +342,24 @@ export function buildReportArgs(r, settings = {}) {
     cumForestOptions: { results: cumResults, order: cumulativeOrder, profile, pageSize: 30, currentPage: 0, alpha, ciLabel },
     caterpillarOptions: { studies: all, m, profile, pageSize: 30, currentPage: 0, alpha },
     qqResiduals, qqLabels,
+  };
+}
+
+/**
+ * Network mode without the page: what runNetworkAnalysis() in ui-network.js puts in appState.reportArgs; or { error }.
+ * rows: one object per arm, with the numbers as numbers (see networkArms()); reference: a name, by default the first treatment.
+ * The page makes excluded, messages (lists) and notRanked (a text) from the table, and reportMessages, the words of the messages for the reports:
+ * here they are empty unless they are given in the options.
+ */
+export function runNetworkHeadless(rows, measure, { method = "REML", ciMethod = "normal", alpha = 0.05, smallIsGood = null, reference, excluded = [], messages = [], notRanked = "", reportMessages } = {}) {
+  const arms = networkArms(rows, measure);
+  if (arms.error) return { error: arms.error };
+  const res = networkMeta(arms.studies, { method, ciMethod, alpha });
+  if (res.error) return { error: res.error };
+  const position = reference === undefined ? 0 : res.treatments.indexOf(reference);
+  if (position < 0) return { error: `The reference "${reference}" is not one of the treatments of the studies that are used.` };
+  return {
+    mode: "network", measure, method, ciMethod, alpha, smallIsGood, reference: position, arms, res,
+    inconsistency: networkInconsistency(res), ranking: smallIsGood === null ? null : networkRanking(res, smallIsGood), notRanked, excluded, messages, reportMessages,
   };
 }

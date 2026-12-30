@@ -7,9 +7,10 @@
 // the Word report. The rules are those of js/core/format.js. Axis ticks are not checked. The values themselves are checked elsewhere against R;
 // here, a statistic must be the same text on screen, in HTML and in Word.
 // =============================================================================
-import { $, window, until, choose, fill, fillMV, addModerator, run, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, fill, fillMV, fillNetwork, addModerator, run, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
 import { effectProfiles } from "../../core/profiles.js";
 import { HELP } from "../../ui/help.js";
+import { networkExample } from "../../ui/network-examples.js";
 
 // ── Texts ────────────────────────────────────────────────────────────────────
 const SKIP = "select, input, button, style, script, .help-btn, g.tick, svg";
@@ -229,6 +230,27 @@ for (const struct of ["CS", "UN"]) {
     chk(`Multivariate ${struct}: outcome ${outcome} in the forest plot`, forest.includes(`${row[1]} ${row[3]}`), forest.slice(-200));
   }
 }
+
+// Network: the example of odds ratios, ranked; then mean differences of about 0.01, where a τ² of about 1e-5 must not read as 0
+const armsOf = (measure, columns, scale = x => x) => networkExample(measure).map(r => [r.study, r.treatment, ...columns.map(c => scale(Number(r[c]), c))]);
+fillNetwork("OR", armsOf("OR", ["events", "n"]));
+choose("netDirection", "small");
+await run();
+await checkForm("network, odds ratios");
+{
+  const row = (id, first, upTo) => cells(id, first)?.slice(0, upTo).join(" | ");
+  await sameInReports("network", [["an estimate", row("networkEstimates", "Placebo/Control vs VKAs")], ["a row of the league table", row("netLeague", "Placebo/Control", 4)],
+    ["a P-score", row("netRanking", "1")], ["a test", row("netInconsistency", "Between designs (inconsistency)")], ["a study arm", row("netStudies", "AFASAK-I 1989")]]);
+  const [, , estimate, interval] = cells("networkEstimates", "Placebo/Control vs VKAs");
+  chk("network: the estimate of the table is in the forest plot", svgTexts($("networkSection")).join(" ").includes(`${estimate} ${interval}`), `${estimate} ${interval}`);
+}
+choose("netDirection", "");
+fillNetwork("MD", armsOf("MD", ["mean", "sd", "n"], (x, c) => c === "n" ? x : Number((x * 1e-2).toFixed(3)) || 0.001));   // 3 decimals: the study table shows them as typed
+await run();
+await checkForm("network, small mean differences");
+chk("network, small mean differences: estimates show on which side of 0 they are", [...$("networkEstimates").querySelectorAll("tbody tr")].every(r => !/^-?0\.000$/.test(oneLine(r.cells[2].textContent))),
+  $("networkEstimates").querySelector("tbody tr").textContent);
+$("modeStandard").click();
 
 // ── Noise of an optimiser, and small values that are real ────────────────────
 const sci = (mantissa, exponent) => `${mantissa}\u00a0×\u00a010${exponent}`;

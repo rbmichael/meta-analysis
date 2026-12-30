@@ -3511,7 +3511,7 @@ server.</p>`,
         title: "Means and SDs from a median, SE or CI",
         body: `<p>Some studies do not report a mean or SD, but an SE, a confidence interval (CI), or a median with quartiles
 (or only the width of the interquartile range, IQR) or with the minimum and maximum. For the effect types that need means or SDs (MD, SMD, SMDH, ROM, CVR, VR, MD paired,
-SMD paired, SMCC, SMD1, MN and MNLN) the app can calculate them from these values. Multivariate mode has no such entry.</p>
+SMD paired, SMCC, SMD1, MN and MNLN) the app can calculate them from these values. Multivariate and Network mode have no such entry.</p>
 
 <h4>Entry</h4>
 <p>Open the window with the <strong>±</strong> button of a row. It holds, for each group (for paired designs: pre and post):
@@ -3762,7 +3762,7 @@ covariance. The covariance between studies is estimated from the data. The corre
 set it, as ρ.</p>
 
 <p><strong>Input layout:</strong> Switch to <em>Multivariate</em> mode with the buttons
-<em>Standard</em> and <em>Multivariate</em> at the top of the input panel. The settings are then:</p>
+<em>Standard</em>, <em>Multivariate</em> and <em>Network</em> at the top of the input panel. The settings are then:</p>
 <ul>
   <li><strong>Ψ</strong> — between-study covariance structure (CS / Diag / UN)</li>
   <li><strong>τ²</strong> — estimation method (REML / ML)</li>
@@ -3869,6 +3869,204 @@ structure then.</p>`,
     ],
   },
 
+  // ------------------------------------------------------------------ //
+  {
+    id: "network-ma",
+    heading: "Network Meta-Analysis",
+    topics: [
+
+      {
+        id: "guide-network",
+        title: "Network Meta-Analysis",
+        body: `<p>A network meta-analysis compares three or more treatments in one model (Rücker, 2012). It uses the direct
+comparisons within studies and the indirect ones: if some studies compare A with C and others compare B with C, they also
+say something about A and B.</p>
+
+<p><strong>When it fits:</strong> several treatments for the same problem, studied with the same outcome, and studies that
+connect all of them to one another. It is meant for randomized studies, and it rests on an assumption that the numbers
+cannot check: read <a href="#guide-network-assumptions">transitivity</a> first.</p>
+
+<p><strong>An indirect comparison</strong> (with the mean difference): studies of A against C give −1.0 with SE 0.2, and
+studies of B against C give −0.6 with SE 0.2. Then A against B is −1.0 − (−0.6) = −0.4, with SE √(0.2² + 0.2²) = 0.283. An
+indirect comparison is less precise than a direct one from studies of the same size.</p>
+
+<p><strong>Input layout:</strong> Switch to <em>Network</em> mode with the buttons at the top of the input panel. The
+table has one row for each arm of a study: the study, the treatment, and the numbers of that arm. The columns follow the
+measure: events and n (OR, RR, RD), mean, SD and n (MD, SMD), or events and person-time (rate ratio). There is no column
+for a ready effect or contrast.</p>
+
+<ul>
+  <li>Write the name of a study the same way in all its rows, and the name of a treatment the same way in all studies.
+  Spaces at the ends of a name are ignored; names that differ only in capitals or spaces are read as different, with a warning.</li>
+  <li>A study can have three arms or more. The comparisons of such a study share an arm, so they are correlated, and the
+  model allows for that (Rücker &amp; Schwarzer, 2014). The same treatment twice in one study is an error.</li>
+  <li>For the SMD, one SD is pooled over all arms of a study, and the correction for small samples is applied
+  (Hedges' <em>g</em>).</li>
+  <li>If an arm of a study has nobody or everybody with the event (rates: no events), 0.5 is added to all arms of that
+  study: to the numbers with and without the event, for rates to the events.</li>
+  <li>Left out, with the reason: a study with fewer than two usable arms; with the OR, a study in which nobody or
+  everybody has the event; with the RR and the rate ratio, a study without any event.</li>
+</ul>
+
+<p>A CSV file can be imported in this mode: one row per arm, with the columns study and treatment, and those of the
+measure. The studies must connect all treatments. If the network has separate parts, there are no results, and a
+message below the table names the parts.</p>
+
+<p><strong>Settings:</strong> the measure, the τ² estimator (<a href="#guide-network-assumptions">one τ² for all
+comparisons</a>), the CI method and CI width, the reference treatment, and whether small or large values are better, which
+is needed only to <a href="#guide-network-ranking">rank the treatments</a>. See also
+<a href="#guide-network-results">reading the results</a> and <a href="#guide-network-inconsistency">direct and indirect
+evidence</a>.</p>
+
+<p><strong>The network graph</strong> shows which treatments have been compared: a circle for each treatment, with an
+area according to its participants (for rate ratios, its studies), and a line for each pair that at least one study
+compares, with a width according to the number of studies.</p>
+
+<p><strong>Limits of this version:</strong> arm data only (no contrasts, hazard ratios or medians); random effects only,
+without a common-effect, Mantel-Haenszel or GLMM model; no network meta-regression or components; no funnel plot, net
+heat plot, contribution of studies, rank probabilities (SUCRA) or intervals for τ².</p>`,
+        citations: [
+          "Dias, S., Welton, N. J., Caldwell, D. M., &amp; Ades, A. E. (2010). Checking consistency in mixed treatment comparison meta-analysis. <em>Statistics in Medicine, 29</em>(7–8), 932–944.",
+          "Rücker, G. (2012). Network meta-analysis, electrical networks and graph theory. <em>Research Synthesis Methods, 3</em>(4), 312–324.",
+          "Rücker, G., &amp; Schwarzer, G. (2014). Reduce dimension or reduce weights? Comparing two approaches to multi-arm studies in network meta-analysis. <em>Statistics in Medicine, 33</em>(25), 4353–4369.",
+        ],
+      },
+      {
+        id: "guide-network-assumptions",
+        title: "Network meta-analysis: transitivity and one τ²",
+        body: `<p><strong>Transitivity.</strong> An indirect comparison of A and B through C is fair only if the studies of A against C
+and of B against C are alike in everything that changes how much a treatment helps (Balduzzi et al., 2023; Higgins et al.,
+2012). For example, suppose that the trials of drug A against placebo had patients with mild disease and the trials of drug B
+against placebo patients with severe disease, and that a drug helps more in severe disease. Then the comparison of A and B
+through placebo mixes the effect of the drugs with that of severity. A difference between the trials that changes only the
+outcome with placebo, and not how much each drug helps on the chosen measure, does no harm. "C" must also be the same thing in both sets of
+studies, for example the same dose.</p>
+
+<p><strong>The app cannot test this.</strong> Before you run the analysis, compare the studies of the different comparisons:
+patients, dose, length of follow-up, how the outcome was measured, and when. The tests of
+<a href="#guide-network-inconsistency">inconsistency</a> can show a conflict where the network has a loop, but their
+silence does not show that the assumption holds.</p>
+
+<p><strong>One τ² for all comparisons.</strong> The model has random effects: the true effect of a comparison varies between
+studies, with the variance τ². This τ² is assumed to be the same for every comparison (Dias et al., 2010; Balduzzi et al.,
+2023). So a comparison with only one study gets its τ² from the others. If some comparisons vary much more between studies
+than others, one τ² cannot describe both. In a study with several arms, the effects against its first arm have a
+correlation of ½ in the true effects (Dias et al., 2010).</p>
+
+<p><strong>Estimators:</strong> REML (default), ML, DL (DerSimonian-Laird, in the generalized form of Jackson et al.,
+2013) and PM (Paule-Mandel). The R package netmeta uses DL unless you
+ask for another estimator: choose DL here, or <code>method.tau = "REML"</code> there, to compare.</p>`,
+        citations: [
+          "Balduzzi, S., Rücker, G., Nikolakopoulou, A., Papakonstantinou, T., Salanti, G., Efthimiou, O., &amp; Schwarzer, G. (2023). netmeta: An R package for network meta-analysis using frequentist methods. <em>Journal of Statistical Software, 106</em>(2), 1–40.",
+          "Dias, S., Welton, N. J., Caldwell, D. M., &amp; Ades, A. E. (2010). Checking consistency in mixed treatment comparison meta-analysis. <em>Statistics in Medicine, 29</em>(7–8), 932–944.",
+          "Higgins, J. P. T., Jackson, D., Barrett, J. K., Lu, G., Ades, A. E., &amp; White, I. R. (2012). Consistency and inconsistency in network meta-analysis: Concepts and models for multi-arm studies. <em>Research Synthesis Methods, 3</em>(2), 98–110.",
+          "Jackson, D., White, I. R., &amp; Riley, R. D. (2013). A matrix-based method of moments for fitting the multivariate random effects model for meta-analysis and meta-regression. <em>Biometrical Journal, 55</em>(2), 231–245.",
+        ],
+      },
+      {
+        id: "guide-network-results",
+        title: "Network meta-analysis: reading the results",
+        body: `<p><strong>Summary.</strong> Numbers of studies, treatments and designs (a design is the set of treatments that one study
+compares), τ², I² and Q. The degrees of freedom of Q are df = Σ(arms − 1) − (treatments − 1): the number of effects in the
+studies, less the number needed to describe the treatments. For example, three studies with two arms each and three
+treatments give df = 1. I² = τ²/(τ² + typical variance within studies), in %, as elsewhere in the app.</p>
+
+<p><strong>Estimates against the reference.</strong> Each row is one treatment against the reference, from all the evidence.
+Odds, risk and rate ratios are shown as ratios (1 = no difference), differences as differences (0 = no difference). The
+reference changes only which comparisons are shown first, not their results. The forest plot shows the same numbers, and the
+<strong>league table</strong> every treatment against every other: below the diagonal the network estimates, above it the
+direct ones, from the studies that compare the two. A comparison without direct evidence has only the network estimate,
+which is then entirely indirect.</p>
+
+<p><strong>Intervals.</strong> Confidence intervals and p-values use the normal distribution, or, with the t-distribution
+setting, t with the df of Q, also for the tests of direct against indirect evidence and the P-scores. A
+<strong>prediction interval</strong> is where the effect in a new study is expected to lie:
+estimate ± t × √(SE² + τ²), with t from the t-distribution with the df of Q. This uses t also when the confidence
+intervals are normal. Standard mode differs: it uses z for the prediction interval with the normal CI method, and t with
+k − 1 df otherwise.</p>
+
+<p><strong>No degrees of freedom.</strong> If df = 0, there is only as much evidence as it takes to estimate the effects.
+Then τ² cannot be estimated and is taken as 0, which is not a finding: there is no I², no Q test and no prediction
+interval, and t intervals are then normal ones.</p>`,
+        citations: [
+          "Balduzzi, S., Rücker, G., Nikolakopoulou, A., Papakonstantinou, T., Salanti, G., Efthimiou, O., &amp; Schwarzer, G. (2023). netmeta: An R package for network meta-analysis using frequentist methods. <em>Journal of Statistical Software, 106</em>(2), 1–40.",
+          "Rücker, G., &amp; Schwarzer, G. (2014). Reduce dimension or reduce weights? Comparing two approaches to multi-arm studies in network meta-analysis. <em>Statistics in Medicine, 33</em>(25), 4353–4369.",
+        ],
+      },
+      {
+        id: "guide-network-ranking",
+        title: "Network meta-analysis: ranking by P-score",
+        body: `<p>A <strong>P-score</strong> ranks the treatments (Rücker &amp; Schwarzer, 2015). For one treatment, take the
+certainty that it is better than each other one, which is one minus the one-sided p-value, and average these values. It
+lies between 0 (certainly the worst) and 1 (certainly the best), and the mean over all treatments is 0.5. It is a
+frequentist version of SUCRA.</p>
+
+<p>If small values are better, the certainty that A is better than B is Φ(−d/SE), with d the estimate of A minus B and Φ
+the normal distribution function. In the <a href="#guide-network">example</a> with A against C −1.0, B against C −0.6 and
+SE 0.2 each, the P-score of A is [Φ(1.0/0.2) + Φ(0.4/0.283)]/2 = 0.96, that of B 0.54 and that of C 0.001. With t intervals
+the t-distribution is used.</p>
+
+<p><strong>How to read it.</strong></p>
+<ul>
+  <li>Choose first whether small or large values are better. There is no default, and until you choose, the treatments are
+  not ranked. The estimates do not depend on it.</li>
+  <li>A P-score is about certainty, not size. A treatment can rank first although the differences are small and uncertain.</li>
+  <li>Small differences between P-scores mean little. If all are near 0.5, the treatments look alike.</li>
+  <li>P-scores follow the estimates closely and add little to the estimates with their intervals, which you should always
+  report (Rücker &amp; Schwarzer, 2015).</li>
+</ul>`,
+        citations: [
+          "Rücker, G., &amp; Schwarzer, G. (2015). Ranking treatments in frequentist network meta-analysis works without resampling methods. <em>BMC Medical Research Methodology, 15</em>, 58.",
+        ],
+      },
+      {
+        id: "guide-network-inconsistency",
+        title: "Network meta-analysis: direct and indirect evidence",
+        body: `<p>Where a network has a loop, one comparison has evidence from more than one side. <strong>Inconsistency</strong> means
+that these sides disagree by more than chance (Higgins et al., 2012).</p>
+
+<p><strong>Tests for the whole network.</strong> The Q statistic is split into Q within designs (heterogeneity: studies of
+the same set of treatments differ) and Q between designs (inconsistency: the designs disagree), as in Krahn et al. (2013).
+Both are calculated with τ² = 0. The last row is the test of the design-by-treatment interaction model (Higgins et al.,
+2012), which allows for heterogeneity within designs. Its τ² is estimated by the method of moments (Jackson et al., 2013),
+whatever estimator is chosen.</p>
+
+<p><strong>Direct against indirect evidence</strong> for each comparison with direct evidence. The direct estimate
+d<sub>d</sub>, with variance V<sub>d</sub>, pools the studies that compare the two, with the τ² of the network. The indirect
+one comes from all other evidence. It equals what is left of the network estimate d<sub>n</sub> when the direct one is taken
+out (Dias et al., 2010, "back-calculation"; König et al., 2013):</p>
+<pre>V<sub>i</sub> = 1 / (1/V<sub>n</sub> − 1/V<sub>d</sub>)
+d<sub>i</sub> = V<sub>i</sub> · (d<sub>n</sub>/V<sub>n</sub> − d<sub>d</sub>/V<sub>d</sub>)</pre>
+<p>The test is z = (d<sub>d</sub> − d<sub>i</sub>) / √(V<sub>d</sub> + V<sub>i</sub>), with the normal or t-distribution.
+The <em>share direct</em> is V<sub>n</sub>/V<sub>d</sub>: the part of the evidence behind the network estimate that is
+direct.</p>
+
+<p><strong>How to read it.</strong> A small p-value says that direct and indirect evidence disagree, so that the network
+estimate mixes evidence that does not fit together. Look for a difference between the studies
+(<a href="#guide-network-assumptions">transitivity</a>). With many comparisons, some small p-values are expected by chance.</p>
+
+<p><strong>A missing test</strong> does not mean that the evidence is consistent. Mostly it means that there is nothing to compare:</p>
+<ul>
+  <li><strong>No direct evidence:</strong> no study compares the two.</li>
+  <li><strong>No independent indirect evidence:</strong> all evidence comes from studies that compare the same set of
+  treatments, or the other studies say nothing about the difference between the two. Within one study with several arms
+  there can be no inconsistency (Dias et al., 2010; Higgins et al., 2012). A network without a loop of different designs
+  therefore has no tests of inconsistency at all.</li>
+</ul>
+<p>Where a treatment occurs only in studies with several arms, a test can still be made, and then shows a conflict between
+designs (König et al., 2013). And a test that finds nothing does not show consistency either: its power may be
+small (Krahn et al., 2013).</p>`,
+        citations: [
+          "Dias, S., Welton, N. J., Caldwell, D. M., &amp; Ades, A. E. (2010). Checking consistency in mixed treatment comparison meta-analysis. <em>Statistics in Medicine, 29</em>(7–8), 932–944.",
+          "Higgins, J. P. T., Jackson, D., Barrett, J. K., Lu, G., Ades, A. E., &amp; White, I. R. (2012). Consistency and inconsistency in network meta-analysis: Concepts and models for multi-arm studies. <em>Research Synthesis Methods, 3</em>(2), 98–110.",
+          "Jackson, D., White, I. R., &amp; Riley, R. D. (2013). A matrix-based method of moments for fitting the multivariate random effects model for meta-analysis and meta-regression. <em>Biometrical Journal, 55</em>(2), 231–245.",
+          "Krahn, U., Binder, H., &amp; König, J. (2013). A graphical tool for locating inconsistency in network meta-analyses. <em>BMC Medical Research Methodology, 13</em>, 35.",
+          "König, J., Krahn, U., &amp; Binder, H. (2013). Visualizing the flow of evidence in network meta-analysis and characterizing mixed treatment comparisons. <em>Statistics in Medicine, 32</em>(30), 5414–5429.",
+        ],
+      },
+    ],
+  },
+
 ];
 
 // ------------------------------------------------------------------ //
@@ -3882,6 +4080,20 @@ export const HELP_TO_GUIDE = {
   "mv.method":        "guide-multivariate",
   "mv.rho":           "guide-multivariate",
   "mv.slopes":        "guide-multivariate",
+  "net.measure":      "guide-network",
+  "net.method":       "guide-network-assumptions",
+  "net.ci":           "guide-network-results",
+  "net.reference":    "guide-network-results",
+  "net.direction":    "guide-network-ranking",
+  "net.summary":      "guide-network-results",
+  "net.estimates":    "guide-network-results",
+  "net.graph":        "guide-network",
+  "net.forest":       "guide-network-results",
+  "net.league":       "guide-network-results",
+  "net.ranking":      "guide-network-ranking",
+  "net.tests":        "guide-network-inconsistency",
+  "net.split":        "guide-network-inconsistency",
+  "net.studies":      "guide-network",
   "effect.SMD":       "guide-smd",
   "effect.SMDH":      "guide-smdh",
   "effect.SMD1":      "guide-smd1",

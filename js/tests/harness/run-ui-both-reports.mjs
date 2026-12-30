@@ -3,12 +3,12 @@
 //
 //   node js/tests/harness/run-ui-both-reports.mjs [part]        (1, 2 or 3; run_tests.mjs runs each part as its own process)
 //
-// 1: estimators of τ². 2: other pooling methods, intervals, few studies. 3: publication bias, clusters, subgroups, regression, Multivariate mode.
+// 1: estimators of τ². 2: other pooling methods, intervals, few studies. 3: publication bias, clusters, subgroups, regression, Multivariate and Network mode.
 // For analyses with other settings each time, the whole text of both reports is compared, in its order and without the plots themselves.
 // The list of references must have exactly the works that are given by hand for the analysis. At the end: can the colours of the text be read?
 // =============================================================================
 import { readFileSync } from "node:fs";
-import { $, window, until, choose, fill, fillMV, addModerator, removeTag, upload, run, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
+import { $, window, until, choose, fill, fillMV, fillNetwork, addModerator, removeTag, upload, run, report, screenText, htmlText, wordText, chk, finish } from "./ui-test-env.mjs";
 
 const REF = JSON.parse(readFileSync(new URL("../ui_reference.json", import.meta.url)));
 const bcg = (group = () => "", cluster = () => "") => REF.bcg.counts.map((c, i) => [`T${i + 1}`, ...c, group(i), cluster(i)]);
@@ -108,6 +108,14 @@ const WORKS = {
   MV: "Berkey, C. S., Hoaglin, D. C., Antczak-Bouckoms, A., Mosteller, F., & Colditz, G. A. (1998)",
   MV2: "Jackson, D., Riley, R., & White, I. R. (2011)",
   MV3: "Riley, R. D., Abrams, K. R., Sutton, A. J., Lambert, P. C., & Thompson, J. R. (2007)",
+  NET: "Rücker, G. (2012)",
+  NET_MULTIARM: "Rücker, G., & Schwarzer, G. (2014)",
+  NET_RANK: "Rücker, G., & Schwarzer, G. (2015)",
+  NET_DL: "Jackson, D., White, I. R., & Riley, R. D. (2013)",
+  NET_Q: "Krahn, U., Binder, H., & König, J. (2013)",
+  NET_DESIGN: "Higgins, J. P. T., Jackson, D., Barrett, J. K., Lu, G., Ades, A. E., & White, I. R. (2012)",
+  NET_SPLIT: "Dias, S., Welton, N. J., Caldwell, D. M., & Ades, A. E. (2010)",
+  NET_SHARE: "König, J., Krahn, U., & Binder, H. (2013)",
 };
 // What an analysis of independent studies with inverse variance cites, in groups; k ≥ 3 and results that are not all the same
 const POOLED = "I2 Q QPROFILE PI TAU2", BIAS = "EGGER BEGG FAT FATPET PET10 FSN_R FSN_O TES TES2 TES3 WAAP WLS HC", BINARY = "HARBORD PETERS DEEKS RUECKER THOMPSON_SHARP LABBE",
@@ -124,7 +132,7 @@ const savedReports = new Map();         // some of the HTML reports, for their c
 const seen = new Map(Object.keys(WORKS).map(key => [key, new Set()]));
 async function compare(name, cites) {
   const html = await report();
-  if (["REML", "one cluster", "trim-and-fill, clusters, contours", "two moderators, Holm, permutation", "multivariate, CS"].includes(name)) savedReports.set(name, html);
+  if (["REML", "one cluster", "trim-and-fill, clusters, contours", "two moderators, Holm, permutation", "multivariate, CS", "network, with loops and studies of three arms"].includes(name)) savedReports.set(name, html);
   const [a, b] = [parts(htmlText(html.replaceAll("</li>", " | </li>"))), parts(await wordText())];
   const at = Array.from({ length: Math.max(a.length, b.length) }, (_, i) => i).find(i => a[i] !== b[i]) ?? -1;
   chk(`${name}: the same text in both reports`, a.length > 20 && at < 0, `${a.length} and ${b.length} parts; at ${at}:\n  HTML: ${around(a, at)}\n  Word: ${around(b, at)}`);
@@ -386,6 +394,45 @@ for (const [name, change] of [["CS", () => {}], ["UN, ML and t", () => { choose(
   change();
   await run();
   await compare(`multivariate, ${name}`, "MV MV2 MV3 Q I2 REML AIC BIC");
+}
+
+console.log("--- Network ---");
+// Networks of crosscheck_network.json. The studies get neutral names: "BAATAF 1990" would be read as a work that a text names
+const NETWORKS = JSON.parse(readFileSync(new URL("../crosscheck_network.json", import.meta.url))).networks;
+const arms = (network, columns) => {
+  const { rows } = NETWORKS.find(n => n.name === network), studies = [...new Set(rows.study)];
+  return rows.study.map((study, i) => [`s${studies.indexOf(study) + 1}`, rows.treatment[i], ...columns.map(column => rows[column][i])]);
+};
+const EVENTS = ["events", "n"], MEANS = ["mean", "sd", "n"];
+for (const [name, measure, rows, settings, works, ...said] of [
+  // Loops and studies of three arms: every test is made. The study without events is left out
+  ["with loops and studies of three arms", "OR", arms("Dogliotti 2014", EVENTS), { netDirection: "small" },
+    "NET NET_MULTIARM REML Q I2 PI NET_Q NET_DESIGN DL NET_DL NET_SPLIT NET_SHARE NET_RANK", "⚠ s20: no arm has events", "Ranking by P-score | Rank | Treatment | P-score"],
+  ["the same, not ranked, DL and t intervals", "OR", arms("Dogliotti 2014", EVENTS), { netMethod: "DL", netCiMethod: "t", netDirection: "" },
+    "NET NET_MULTIARM DL NET_DL Q I2 PI T NET_Q NET_DESIGN NET_SPLIT NET_SHARE", "The treatments are not ranked, because it was not said whether small or large values are better.", "95% CI, t-distribution (df = 16)"],
+  // Two treatments: a test within the one design, nothing else to compare
+  ["two treatments", "OR", arms("two treatments", EVENTS), { netMethod: "PM", netCiMethod: "normal", netDirection: "large" },
+    "NET PM Q I2 PI NET_Q NET_RANK", "The network has only two treatments, so this is an ordinary meta-analysis."],
+  // As many studies as treatments less one: no degrees of freedom, so no estimator, no test and no interval of prediction
+  ["no degrees of freedom", "MD", arms("tree, one study each", MEANS), { netMethod: "REML", netDirection: "" }, "NET", "The network has no degrees of freedom left"],
+]) {
+  fillNetwork(measure, rows);
+  for (const [id, value] of Object.entries(settings)) choose(id, value);
+  await run();
+  const both = await compare(`network, ${name}`, works);
+  for (const text of said) chk(`network, ${name}: "${text}" in both reports`, both.every(t => t.includes(text)), both[0].slice(0, 1500));
+  chk(`network, ${name}: nothing that says what to do on the page`, both.every(t => !/click Run|This row is left out|Standard mode has more|until you choose/.test(t)));
+}
+// The messages that say on the page what to do say only what is so in a report: a name written two ways, a number that is none, a reference treatment that is gone
+fillNetwork("OR", [["s1", "A", 4, 50], ["s1", "B", 9, 50], ["s2", "a ", 3, 40], ["s2", "B", 8, 40], ["s3", "A", 5, 60], ["s3", "B", 9, 60], ["s3", "C", "five", 60], ["s4", "C", 4, 30], ["s4", "B", 7, 30]]);
+choose("netDirection", "small");
+await run();
+{
+  const both = await compare("network, messages", "NET REML Q I2 PI NET_Q NET_RANK");
+  const page = screenText("netValidationWarnings");
+  chk("network, messages: the page says what to do", /This row is left out\./.test(page) && page.includes("If they are the same, write them the same way."), page);
+  chk("network, messages: the reports say what happened", both.every(t => t.includes("⚠ s3 / C: Events: “five” is not a number. This arm is left out.")
+    && t.includes("names differ only in capitals or spaces. |") && !/This row is left out|write them the same way/.test(t)), both[0].slice(0, 1500));
 }
 }
 

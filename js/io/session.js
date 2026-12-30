@@ -20,15 +20,21 @@
 //                     are saved as the text in the field, also if it cannot be used. Numbers are accepted.
 //   moderators    — array of { name, type } objects
 //   interactions  — array of { name, termA, termB } interaction term specs
+//   mode          — "standard" | "mv" | "network": the mode that was shown (up to 1.13.0 in mv.active, see sessionMode())
 //   studies       — array of { study, inputs: {col: value}, group, cluster, moderators: {name: value},
 //                     kept?: {col: value},    (typed for another effect type, in columns that this one lacks)
 //                     summary?: { [group]: { min, q1, med, q3, iqr, max, se, lo, hi, level, dist, anyway } } }
 //                     What the study reports in place of a mean or SD. Group: "1", "2", "pre", "post" or "" (`groups` in
 //                     profiles.js). The texts as typed; anyway: true. The mean and SD calculated from it are "" in inputs.
-//   mv            — multivariate mode state (up to 1.3.1 only present when MV data exists):
+//   mv            — the data and settings of Multivariate mode, whatever the mode (up to 1.3.1 only present when MV data exists):
 //                     struct, method, ciMethod ("normal"|"t"), slopes, rho,
-//                     moderators: string[], active: boolean,
+//                     moderators: string[],
 //                     rows: { study_id, outcome_id, yi, vi, mods: {name: value} }[] (up to 1.3.1 without mods: {…yi, vi, name: value})
+//   network       — the data and settings of Network mode, whatever the mode (absent up to 1.13.0):
+//                     measure ("OR"|"RR"|"RD"|"MD"|"SMD"|"IRR"), method ("REML"|"ML"|"DL"|"PM"), ciMethod ("normal"|"t"),
+//                     reference (name of a treatment, "" for the first one of the table), direction ("small"|"large": which values are better; "" if not chosen),
+//                     rows: { study, treatment, events, n, mean, sd, time }[], one per arm: the texts as typed, without the empty ones. Also those
+//                     typed for another measure, in columns that this one lacks
 
 import { effectProfiles } from "../core/profiles.js";
 
@@ -76,6 +82,7 @@ const PARTS = {
   rob: v => isRecord(v) && absentOr(v.domains, d => isList(d, isName)) && absentOr(v.data, d => isRecord(d) && Object.values(d).every(isValues)),
   mv: v => isRecord(v) && absentOr(v.moderators, names => isList(names, isName))
     && absentOr(v.rows, rows => isList(rows, row => isRecord(row) && Object.entries(row).every(([key, x]) => key === "mods" ? isValues(x) : isScalar(x)))),
+  network: v => isRecord(v) && absentOr(v.rows, rows => isList(rows, isValues)),
 };
 
 // Parse and validate a session file's text content.
@@ -97,7 +104,7 @@ export function parseSession(text) {
   const unreadable = Object.keys(PARTS).filter(key => raw[key] !== undefined && !PARTS[key](raw[key]));
   if (unreadable.length) return { ok: false, error: `Session file cannot be read: ${unreadable.join(", ")} ${unreadable.length === 1 ? "has" : "have"} the wrong form.` };
   // Loading a file without either would only empty the page
-  if (raw.settings === undefined && raw.studies === undefined && raw.mv === undefined)
+  if (raw.settings === undefined && raw.studies === undefined && raw.mv === undefined && raw.network === undefined)
     return { ok: false, error: "Session file cannot be read: it has no studies and no settings. Is it a file that Save Session wrote?" };
   // Without its effect type the columns of the studies cannot be read, so no default takes its place
   const type = raw.settings?.effectType;
@@ -105,6 +112,13 @@ export function parseSession(text) {
     return { ok: false, error: `Session file cannot be read: it has an unknown effect type (${JSON.stringify(type)}).` };
 
   return { ok: true, session: raw };
+}
+
+// The mode of a session. Up to 1.13.0 mv.active said it: false in Standard mode; without it, a session with mv was of
+// Multivariate mode. Whether the mode exists is checked where it is used.
+export function sessionMode({ mode, mv }) {
+  if (mode !== undefined) return mode;
+  return mv && mv.active !== false ? "mv" : "standard";
 }
 
 // Return the subset of inputCols that are entirely absent from savedStudies.

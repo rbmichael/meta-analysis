@@ -555,7 +555,7 @@ function inflation(X) {
 
 // Typical within-study variance for I² (metafor's vt): (k − p) / Σ wᵢ(1 − hᵢ), with weights w = 1/vᵢ, hᵢ = wᵢ·xᵢ′(X′WX)⁻¹xᵢ and vcov = (X′WX)⁻¹.
 // free: of wls(), 1 − hᵢ of studies with nearly all the weight, which a difference would lose. NaN if that sum is not above 0
-function typicalVariance(w, X, vcov, free) {
+export function typicalVariance(w, X, vcov, free) {
   const exact = new Map(free), c = w.reduce((acc, wi, i) => acc + wi * (exact.get(i) ?? 1 - wi * quadForm(vcov, X[i])), 0);
   return c > 0 ? (X.length - X[0].length) / c : NaN;
 }

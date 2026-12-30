@@ -9,16 +9,19 @@
 //
 // Dependencies
 // ------------
-//   plots.js     drawForest, drawCumulativeForest, drawCaterpillarPlot
+//   plots.js     drawForest, drawCumulativeForest, drawCaterpillarPlot, drawNetworkForest
 //   export.js    serializeSVG, liveSVG, collectPagedSVGs
 //   constants.js Z_95
-//   citations.js collectCitations(), mvCitations(), references()
+//   citations.js collectCitations(), mvCitations(), networkCitations(), references()
+//
+// buildMVDocx() and buildNetworkDocx() are the reports of Multivariate and Network mode.
 
 import { xmlSafe } from "../core/utils-html.js";
-import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot, drawRoBTrafficLight } from "../plots/plots.js";
+import { effectProfiles } from "../core/profiles.js";
+import { drawForest, drawCumulativeForest, drawCaterpillarPlot, drawBlupPlot, drawRoBTrafficLight, drawNetworkForest } from "../plots/plots.js";
 import { serializeSVG, liveSVG, plotShown, collectPagedSVGs } from "./export.js";
 import { adjustPvals } from "../stats/regression.js";
-import { collectCitations, mvCitations, references } from "./citations.js";
+import { collectCitations, mvCitations, networkCitations, references } from "./citations.js";
 import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          influenceData, subgroupData, studyTableData, conversionData, regressionData,
          regressionFittedData, locationScaleData, locationScaleNote, permutationData, regressionProblem,
@@ -26,7 +29,8 @@ import { summaryData, pubBiasData, pCurveData, puniformData, selModelData,
          pooledK,
          bayesData, bayesSensitivityData, cellRich, convergenceBadge,
          mvPooledData, mvHeterogeneityData, mvCovarianceData, mvCorrelationData, mvTestsData,
-         mvTables, mvFitLine, mvStudyData } from "./sections.js";
+         mvTables, mvFitLine, mvStudyData, textTwips,
+         networkReportArgs, networkReportTables, networkReportLine, networkFigureTexts, networkCellLines, networkNoteLines, isLeagueDiagonal } from "./sections.js";
 
 // serializeSVG, liveSVG and collectPagedSVGs are imported from export.js.
 
@@ -243,17 +247,16 @@ function citationToRunXML(htmlStr, linkMgr) {
 const TABLE_W = 9360; // twips; 6.5" usable width
 const cellMargin = size => size < 24 ? 60 : 108;                         // left and right; 108 is the default of Word
 
-// Estimated width in twips of text in 12 pt Times New Roman
-const textW = (s, isBold) => [...s].reduce((w, c) =>
-  w + (c === "W" ? 240 : /[ .,;:'|!ijltfI\-()[\]·]/.test(c) ? 75 : /[A-Zmw%—+=<>≥≤]/.test(c) ? 165 : 120), 0) * (isBold ? 1.07 : 1);
-
 // Column widths by content, and the font size in half-points. No word or interval is broken and only the widest columns wrap.
-// The font is smaller if the table does not fit otherwise. headers, rows: run XML of each cell; largest: the font size to start with
-function columnLayout(headers, rows, largest) {
+// The font is smaller if the table does not fit otherwise. headers, rows: run XML of each cell; largest: the font size to start with.
+// longWord: a word wider than this, in twips at 12 pt, does not hold its column open, and Word breaks it
+function columnLayout(headers, rows, largest, longWord = Infinity) {
   const measure = xml => {
-    const s = [...(xml || "").matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map(r => r[1]).join("").replace(/&\w+;/g, "&");
     const b = /<w:b\/>/.test(xml);
-    return { full: textW(s, b), word: Math.max(0, ...(s.match(/\[[^\]]*\][^ ]*|[^ ]+/g) ?? []).map(w => textW(w, b))) };
+    // Each line of the cell by itself
+    const lines = (xml || "").split(LINE_BREAK).map(part => [...part.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map(r => r[1]).join("").replace(/&\w+;/g, "&"));
+    const words = lines.flatMap(s => s.match(/\[[^\]]*\][^ ]*|[^ ]+/g) ?? []);
+    return { full: Math.max(...lines.map(s => textTwips(s, b))), word: Math.max(0, ...words.map(w => Math.min(textTwips(w, b), longWord))) };
   };
   const cells = headers.map((h, i) => {
     const head = measure(h), body = rows.map(r => measure(r[i]));
@@ -279,9 +282,10 @@ function columnLayout(headers, rows, largest) {
   return { size, widths: capped(lo).map(v => Math.floor(v * scale)) };
 }
 
-function apaTableDocx(tableNum, subtitle, headers, rows, note, { largest = 24, plain = false } = {}) {
-  const headerXML = headers.map(h => richRuns(h, { bold: true }));
-  const { size, widths } = columnLayout(headerXML, rows, largest);
+// plainHeaders: the headers are names that a user typed. keep: the rows that stay on the page of the next row. longWord: see columnLayout()
+function apaTableDocx(tableNum, subtitle, headers, rows, note, { largest = 24, plain = false, plainHeaders = false, keep = null, longWord } = {}) {
+  const headerXML = headers.map(h => plainHeaders ? bold(h) : richRuns(h, { bold: true }));
+  const { size, widths } = columnLayout(headerXML, rows, largest, longWord);
   const pPr       = size < 24 ? `<w:pPr><w:pStyle w:val="APATableText${size}"/></w:pPr>` : "";
   const tcW       = i => `<w:tcW w:w="${widths[i]}" w:type="dxa"/>`;
   const gridCols  = widths.map(w => `<w:gridCol w:w="${w}"/>`).join("");
@@ -296,9 +300,10 @@ function apaTableDocx(tableNum, subtitle, headers, rows, note, { largest = 24, p
   </w:tc>`).join("")}
 </w:tr>`;
 
-  const bodyRowsXML = rows.map(cells => `<w:tr>
+  const style = size < 24 ? `<w:pStyle w:val="APATableText${size}"/>` : "";
+  const bodyRowsXML = rows.map((cells, r) => `<w:tr>
   <w:trPr><w:cantSplit/></w:trPr>
-  ${cells.map((cellXML, i) => `<w:tc><w:tcPr>${tcW(i)}</w:tcPr><w:p>${pPr}${cellXML || ""}</w:p></w:tc>`).join("")}
+  ${cells.map((cellXML, i) => `<w:tc><w:tcPr>${tcW(i)}</w:tcPr><w:p>${keep?.has(r) ? `<w:pPr>${style}<w:keepNext/></w:pPr>` : pPr}${cellXML || ""}</w:p></w:tc>`).join("")}
 </w:tr>`).join("\n");
 
   const tableXML = `<w:tbl>
@@ -319,9 +324,7 @@ ${headerRow}
 ${bodyRowsXML}
 </w:tbl>`;
 
-  const notePara = note
-    ? `<w:p><w:pPr><w:pStyle w:val="APANote"/></w:pPr>${italic("Note.")}${(plain ? run : richRuns)(" " + note)}</w:p>`
-    : "";
+  const notePara = note?.length ? noteParaDocx(note, plain ? run : richRuns) : "";          // a text, or its lines
 
   return [
     paraText(`Table ${tableNum}`, "APATableTitle"),
@@ -330,6 +333,12 @@ ${bodyRowsXML}
     ...(notePara ? [notePara] : []),
   ];
 }
+
+// The note below a table. note: a text, or the lines of one
+const LINE_BREAK = "<w:r><w:br/></w:r>";
+const linesXML = (lines, write) => lines.map((line, i) => write(i < lines.length - 1 ? `${line} ` : line)).join(LINE_BREAK);
+const noteParaDocx = (note, write) =>
+  `<w:p><w:pPr><w:pStyle w:val="APANote"/></w:pPr>${italic("Note.")}${linesXML([].concat(note).map((line, i) => i ? line : ` ${line}`), write)}</w:p>`;
 
 // ---------------------------------------------------------------------------
 // APA figure builder
@@ -1098,6 +1107,75 @@ export async function buildMVDocx({ res, rows = [], alpha = 0.05, exportScale = 
   zip.file("word/settings.xml",    settingsXML());
   zip.file("word/_rels/document.xml.rels", docRelsXML(imgCounter, linkMgr));
   forestImgs.forEach((img, i) => zip.file(`word/media/image${i + 1}.png`, img.blob));
+
+  return zip.generateAsync({ type: "blob" });
+}
+
+// ---------------------------------------------------------------------------
+// Network DOCX builder
+// ---------------------------------------------------------------------------
+
+/** A table of networkReportTables(); a table without rows has only its title and note. Its texts are plain, except <em> in headers and labels of the summary */
+export function networkTableDocx(t, tableNum) {
+  const notes = networkNoteLines(t);
+  if (!t.rows.length) return [paraText(t.title, "APATableSubtitle"), noteParaDocx(notes, run)];
+  const league = t.id === "league", summary = t.id === "summary";
+  const cell = (text, r, i) => summary && !i ? richRuns(text) : linesXML(networkCellLines(t, text, r, i), isLeagueDiagonal(t, r, i) ? bold : run);
+  // A short table and a part of the league table stay on one page, and so do the rows of a study
+  const whole = league || t.rows.length <= 25;
+  const keep = new Set(t.rows.map((_, r) => r).filter(r => r < t.rows.length - 1 && (whole || (t.groups && !t.groups.includes(r + 1)))));
+  return apaTableDocx(tableNum, t.title, t.headers, t.rows.map((row, r) => row.map((text, i) => cell(text, r, i))), notes,
+    { plain: true, plainHeaders: league, keep, largest: league ? 20 : 24, longWord: TABLE_W / 4 });   // names are typed: one may have no spaces
+}
+
+// graph, forest: the images of the plots, from buildNetworkDocx()
+function networkBodyChunks(args, linkMgr, { graph = [], forest = [] } = {}) {
+  const shown = networkReportArgs(args), tables = networkReportTables(args), figure = networkFigureTexts(args);
+  const after = { summary: [graph, figure.graph], estimates: [forest, figure.forest] };
+  let _tblN = 0, _figN = 0;
+  const chunks = tables.flatMap(t => {
+    const [images, [title, note]] = after[t.id] ?? [[], ["", ""]];
+    return [...networkTableDocx(t, t.rows.length ? ++_tblN : 0), para(""), ...(images.length ? [...apaFigureDocx(++_figN, title, images, note), para("")] : [])];
+  });
+  return [
+    para(bold("Network Meta-Analysis Report"), "Heading1"),
+    paraText(`Generated ${new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" })} · ${networkReportLine(args)}`, "APANote"),
+    ...convWarnPara(tables.find(t => t.id === "summary").convergence),
+    ...shown.messages.map(message => paraText(`⚠ ${message}`)),
+    para(""),
+    ...chunks,
+    ...docReferences(networkCitations(args), linkMgr),
+  ].filter(Boolean);
+}
+
+/** The body of the Word report without its plots, for tests: no zip, no canvas */
+export const buildNetworkDocxBodyXML = args => networkBodyChunks(args, new HyperlinkManager()).join("");
+
+// args: appState.reportArgs after a run in Network mode, with plotTheme and forestPage ({ pageSize, currentPage }) of the plots
+export async function buildNetworkDocx({ exportScale = 3, ...args }) {
+  // The plots are drawn and read before the first wait, in the light colours: see withLightColours()
+  const graph = liveSVG("networkGraph");
+  const forest = collectPagedSVGs("networkForestPlot", drawNetworkForest, [args, effectProfiles[args.measure]],
+    { pageSize: 30, currentPage: 0, ...args.forestPage, theme: args.plotTheme ?? "default" });
+  const pngs = await Promise.all([graph, ...forest].map(svg => svgStringToPng(svg, exportScale)));
+  let imgCounter = 0;
+  const images = pngs.map(png => {
+    if (!png?.blob) return null;
+    imgCounter++;
+    return { ...png, rId: `rId${imgCounter}`, idx: imgCounter };
+  });
+
+  const linkMgr = new HyperlinkManager();
+  const bodyChunks = networkBodyChunks(args, linkMgr, { graph: images.slice(0, 1).filter(Boolean), forest: images.slice(1).filter(Boolean) });
+
+  const zip = new window.JSZip();
+  zip.file("[Content_Types].xml", contentTypesXML(imgCounter));
+  zip.file("_rels/.rels",          rootRelsXML());
+  zip.file("word/document.xml",    wrapDocumentXML(bodyChunks.join("\n")));
+  zip.file("word/styles.xml",      stylesXML());
+  zip.file("word/settings.xml",    settingsXML());
+  zip.file("word/_rels/document.xml.rels", docRelsXML(imgCounter, linkMgr));
+  images.filter(Boolean).forEach((img, i) => zip.file(`word/media/image${i + 1}.png`, img.blob));
 
   return zip.generateAsync({ type: "blob" });
 }
